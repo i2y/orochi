@@ -66,9 +66,7 @@
 //     ImportError, so those comparisons raise it.
 //   - The basic size, item size and offset of the weak reference list are
 //     those of a 64-bit build (CPython's, for __basicsize__,
-//     __itemsize__ and __weakrefoffset__). object.__sizeof__
-//     (typeobject.go) counts len(mv) items where CPython counts the 3 *
-//     ndim items of ob_array.
+//     __itemsize__ and __weakrefoffset__).
 
 package vm
 

@@ -2987,21 +2987,76 @@ func object___format__(ts *ThreadState, self, formatSpec Value) Value {
 	return PyObject_Str(ts, self)
 }
 
+// Py_SIZE returns the ob_size of the object ob, whose type is a
+// variable-size type (tp_itemsize is not 0): the number of its items.
+//
+// orochi: C reads ob_size from the PyVarObject header of the object
+// (Include/object.h). orochi's objects have no such header: each layout
+// holds its items in a field of its own, whose length is the ob_size that
+// C allocates the object with. The objects of the other variable-size
+// types have no items in such a field:
+//   - an int (and a bool), for which C's Py_SIZE asserts it is not called,
+//     holds the tag of its value where a PyVarObject holds ob_size, and
+//     object___sizeof__ reads that tag as ob_size all the same
+//     (_PyVarObject_CAST(self)->ob_size): Py_SIZE returns it (lv_tag);
+//   - a frame, a generator, a coroutine and an asynchronous generator have
+//     a PyObject header, after which C reads a pointer as ob_size: the
+//     frame's f_back, NULL until the frame outlives its execution, and the
+//     list of weak references of the others, NULL until they are weakly
+//     referenced. Py_SIZE returns 0, what C reads while it is NULL;
+//   - a type holds room for its members: a heap type for its tp_members
+//     (type_new_alloc allocates nslot items, PyType_FromMetaclass
+//     nmembers), a static type for none.
+func Py_SIZE(ob Value) int {
+	switch {
+	case PyLong_Check(ob):
+		return int(lv_tag(ob))
+	case PyTuple_Check(ob):
+		return PyTuple_GET_SIZE(asTuple(ob))
+	case PyBytes_Check(ob):
+		return PyBytes_GET_SIZE(ob)
+	case PyType_Check(ob):
+		t := asType(ob)
+		if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+			return 0
+		}
+		return len(t.TpMembers)
+	case PyMemoryView_Check(ob):
+		return len(_PyMemoryView_CAST(ob).obArray)
+	case PyCode_Check(ob):
+		return len(asCode(ob).code)
+	case Py_IS_TYPE(ob, &Pattern_Type):
+		return len(_PatternObject_CAST(ob).code)
+	case Py_IS_TYPE(ob, &Match_Type):
+		return len(_MatchObject_CAST(ob).mark)
+	case Py_IS_TYPE(ob, &Template_Type):
+		return len(_TemplateObject_CAST(ob).items)
+	case Py_IS_TYPE(ob, &_PyHamt_BitmapNode_Type):
+		return len(cast[PyHamtNode_Bitmap](ob.O).bArray)
+	case Py_IS_TYPE(ob, &_PyHamt_CollisionNode_Type):
+		return len(cast[PyHamtNode_Collision](ob.O).cArray)
+	}
+	// A frame, a generator, a coroutine or an asynchronous generator (see
+	// above).
+	return 0
+}
+
 // object___sizeof__ is object.__sizeof__.
 func object___sizeof__(ts *ThreadState, self Value) Value {
-	res := 0
-	t := Py_TYPE(self)
-	if t.TpItemsize != 0 {
-		isize := t.TpItemsize
-		n := PyObject_Size(ts, self)
-		if n < 0 {
-			PyErr_Clear(ts)
-			n = 0
-		}
-		res = isize * n
+	var res, isize int
+
+	res = 0
+	isize = Py_TYPE(self).TpItemsize
+	if isize > 0 {
+		/* This assumes that ob_size is valid if tp_itemsize is not 0,
+		which isn't true for PyLongObject. */
+		// orochi: _PyVarObject_CAST(self)->ob_size is Py_SIZE(self),
+		// which is what C reads for an int too.
+		res = Py_SIZE(self) * isize
 	}
-	res += t.TpBasicsize
-	return MakeInt(int64(res))
+	res += Py_TYPE(self).TpBasicsize
+
+	return PyLong_FromSsize_t(res)
 }
 
 // object___dir__ is object.__dir__: the attributes of the instance dict,

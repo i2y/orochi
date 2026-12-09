@@ -65,10 +65,6 @@
 //     in orochi, and a scanner dropped before it is exhausted (a
 //     finditer() loop left with break) keeps the buffer exported in
 //     orochi, where CPython releases it when it frees the scanner.
-//   - object.__sizeof__ counts the items of a variable-size object with its
-//     length (PyObject_Size), which re.Pattern, re.Match and
-//     _sre.SRE_Template do not have, so their __sizeof__ is their basic
-//     size, where CPython adds the size of their items (Py_SIZE).
 //   - Reference counting, GC traversal and clearing (pattern_traverse,
 //     pattern_clear, match_traverse, match_clear, scanner_traverse,
 //     scanner_clear, template_traverse, template_clear), the deallocators,

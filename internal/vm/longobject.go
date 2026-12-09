@@ -142,6 +142,21 @@ func absUint64(x int64) uint64 {
 // The inline functions of Include/internal/pycore_long.h on the value of
 // an int.
 
+// Long value tag bits:
+//   - 0-1: Sign bits value = (1-sign), ie. negative=2, positive=0, zero=1.
+//   - 2: Set to 1 for the small ints
+//   - 3+ Unsigned digit count
+//
+// orochi: orochi's ints hold no tag; lv_tag makes the one CPython's int
+// of the same value holds.
+const (
+	SIGN_MASK            = 3
+	SIGN_ZERO            = 1
+	SIGN_NEGATIVE        = 2
+	NON_SIZE_BITS        = 3
+	IMMORTALITY_BIT_MASK = 1 << 2
+)
+
 // _PyLong_IsCompact reports whether the int v has at most one of CPython's
 // digits: |v| < 2**30.
 func _PyLong_IsCompact(v Value) bool {
@@ -180,10 +195,43 @@ func _PyLong_IsPositive(v Value) bool {
 	return small > 0
 }
 
+// _PyLong_IsSmallInt reports whether the int v is a small int: one of the
+// exact ints from -_PY_NSMALLNEGINTS to _PY_NSMALLPOSINTS - 1, which
+// CPython keeps in its cache of small ints and marks with
+// IMMORTALITY_BIT_MASK. orochi: C reads that bit of the tag; CPython
+// makes every exact int in that range the cached one.
+func _PyLong_IsSmallInt(v Value) bool {
+	if !PyLong_CheckExact(v) {
+		return false
+	}
+	small, b := longValue(v)
+	return b == nil && -_PY_NSMALLNEGINTS <= small && small < _PY_NSMALLPOSINTS
+}
+
 // _PyLong_DigitCount returns the number of CPython's 30-bit digits of the
 // int v (0 for zero).
 func _PyLong_DigitCount(v Value) int64 {
 	return (_PyLong_NumBits(v) + PyLong_SHIFT - 1) / PyLong_SHIFT
+}
+
+// TAG_FROM_SIGN_AND_SIZE returns the tag of an int whose sign is sign (-1,
+// 0 or 1) and which has size digits.
+func TAG_FROM_SIGN_AND_SIZE(sign int, size int64) uintptr {
+	return uintptr(1-sign) | uintptr(size)<<NON_SIZE_BITS
+}
+
+// lv_tag returns the tag (long_value.lv_tag) of CPython's int of the value
+// of the int v: its sign and digit count, as _PyLong_SetSignAndDigitCount
+// sets them (and _PyLong_FALSE_TAG and _PyLong_TRUE_TAG for False and
+// True), with IMMORTALITY_BIT_MASK for a small int (_PyLong_DIGIT_INIT).
+// orochi: orochi's ints hold no tag; object___sizeof__ reads it in
+// place of ob_size, as C does (see Py_SIZE).
+func lv_tag(v Value) uintptr {
+	tag := TAG_FROM_SIGN_AND_SIZE(_PyLong_Sign(v), _PyLong_DigitCount(v))
+	if _PyLong_IsSmallInt(v) {
+		tag |= IMMORTALITY_BIT_MASK
+	}
+	return tag
 }
 
 // _PyLong_GetZero returns 0.

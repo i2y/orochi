@@ -1455,8 +1455,7 @@ show('view', lambda: memoryview(w))
 	{name: "sizeof", src: `
 print(memoryview(b'abcd').__sizeof__(), memoryview(b'').__sizeof__(),
       memoryview(bytes(12)).cast('B', [3, 4]).__sizeof__())
-`, difference: "object.__sizeof__ (typeobject.go) counts len(view) items where " +
-		"CPython counts ob_size, 3 * ndim"},
+`},
 	// Comparisons of views with different or non-native formats, which
 	// unpack the items with the struct module.
 	{name: "compare_struct", src: `
@@ -1508,7 +1507,8 @@ show('hash of readonly', lambda: hash(m.toreadonly()))
 m.release()
 b.append(100)
 print(b)
-`, difference: "the package does not have bytearray (PyByteArray_Type) yet"},
+`, difference: "orochi frees no objects: the dropped view of toreadonly() is " +
+		"never deallocated (memory_dealloc), so its export of b is never given back"},
 }
 
 // TestMemoryviewLong32 runs a program that uses the formats 'l' and 'L'
