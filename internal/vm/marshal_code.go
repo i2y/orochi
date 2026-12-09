@@ -42,16 +42,20 @@
 // (r_code_validate), so that no input can make the interpreter loop
 // misbehave: it runs CPython's checks (_PyCode_Validate, and the check of
 // intern_strings), decodes the three tables, checks the kinds of the
-// localsplus, the operands that the loop reads without checking (the
-// immediate operands, the registers that an instruction implies, such as
-// A+1 of OpLoadMethod) and the size of the code, runs
-// bytecode.Validate (operand kinds and ranges, jump targets, the exception
-// table, definite assignment of the temporary registers), and then
-// verifies what the loop assumes of the values in the registers it reads
-// (marshalVerifier, below). A failure is a ValueError "bad marshal data
-// (...)" naming what is wrong. The verifier models ceval_loop.go and
-// genobject.go: a change to the meaning of an instruction there must
-// change it too, and change PYC_MAGIC_NUMBER.
+// localsplus, the structure of the code as bytecode.Validate does (operand
+// kinds and ranges, runs of registers, jump targets, the exception table)
+// with what the loop reads without checking (the flags and immediate
+// operands, the registers that an instruction implies, such as A+1 of
+// OpLoadMethod), that every loop passes an OpJumpBackward, which checks
+// the eval breaker, or an OpYield, and the size of the code, then verifies
+// what the loop assumes of the values in the registers it reads, following
+// the control flow (marshalVerifier, below), and last runs
+// bytecode.Validate itself (with the definite assignment of the temporary
+// registers), whose work the size limits bound. A failure is a ValueError
+// "bad marshal data (...)" naming what is wrong. The verifier models
+// ceval_loop.go, and what frameobject.go, genobject.go and superobject.go
+// do with a frame's registers: a change to the meaning of an instruction
+// there must change it too, and change PYC_MAGIC_NUMBER.
 
 package vm
 
@@ -298,14 +302,17 @@ func marshal_read_exceptiontable(data string) ([]bytecode.Handler, error) {
 
 /* Validating and making code objects */
 
-// The limits of the size of a code object that marshal reads.
-// orochi: bytecode.Validate and marshalVerifier keep a bit per register
-// for each instruction (or block): these keep their memory in check on
-// hostile data, far above what the compiler makes.
+// The limits of the size of a code object that marshal reads. orochi:
+// bytecode.Validate keeps a bit per register for each instruction, and
+// looks up the exception table linearly, and marshalVerifier keeps a value
+// per register of its states for each block: these keep their memory and
+// time in check on hostile data, far above what the compiler makes.
 const (
-	marshal_MAX_STACKSIZE = 1 << 24 // temporary registers
-	marshal_MAX_CODE_BITS = 1 << 30 // instructions times registers
-	marshal_MAX_READS     = 1 << 26 // registers read by all the instructions
+	marshal_MAX_STACKSIZE = 1 << 22 // temporary registers
+	marshal_MAX_CODE_BITS = 1 << 30 // instructions times registers, or times handlers
+	marshal_MAX_READS     = 1 << 24 // registers that the instructions read
+	marshal_MAX_STATES    = 1 << 22 // blocks times the registers of their states
+	marshal_MAX_PASSES    = 64      // the work of the verification, in passes over the code
 )
 
 // r_code_validate is _PyCode_Validate for the code object that
@@ -413,8 +420,9 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 		nregs:       len(kinds) + con.stacksize,
 		nargs: con.argcount + con.kwonlyargcount +
 			boolToInt(con.flags&CO_VARARGS != 0) + boolToInt(con.flags&CO_VARKEYWORDS != 0),
-		nnames:  PyTuple_GET_SIZE(asTuple(con.names)),
-		ncommon: len(ts.interp.commonConsts),
+		nnames:   PyTuple_GET_SIZE(asTuple(con.names)),
+		ncommon:  len(ts.interp.commonConsts),
+		cellArg0: con.argcount > 0 && len(kinds) > 0 && kinds[0]&CO_FAST_CELL != 0,
 	}
 	if con.stacksize > marshal_MAX_STACKSIZE {
 		return fmt.Errorf("code: %d temporary registers", con.stacksize)
@@ -425,12 +433,18 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	if con.flags&CO_HAS_DOCSTRING != 0 && len(v.consts) == 0 {
 		return fmt.Errorf("code: CO_HAS_DOCSTRING without constants")
 	}
-	maxConst, err := v.precheck()
-	if err != nil {
+	if err := v.precheck(); err != nil {
 		return err
 	}
-	// bytecode.Validate reads only the numbers of the localsplus, the
-	// constants and the names.
+	if err := v.checkLoops(); err != nil {
+		return err
+	}
+	if err := v.verify(); err != nil {
+		return err
+	}
+	// bytecode.Validate comes last: its cost is bounded only by the checks
+	// above. It reads only the numbers of the localsplus, the constants and
+	// the names.
 	bc := &bytecode.Code{
 		Flags:           con.flags,
 		ArgCount:        con.argcount,
@@ -440,16 +454,13 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 		LocalsPlusNames: make([]string, len(kinds)),
 		LocalsPlusKinds: kinds,
 		NRegs:           con.stacksize,
-		Consts:          make([]bytecode.Const, maxConst+1),
+		Consts:          make([]bytecode.Const, len(v.consts)),
 		Names:           make([]string, v.nnames),
 		Instrs:          instrs,
 		Positions:       positions,
 		Handlers:        handlers,
 	}
 	if err := bytecode.Validate(bc); err != nil {
-		return err
-	}
-	if err := v.verify(); err != nil {
 		return err
 	}
 	con.instrs, con.positions, con.handlers = instrs, positions, handlers
@@ -600,43 +611,57 @@ func remove_column_info(positions []bytecode.Position) {
 /* The verification of the instructions */
 
 // marshalVerifier checks that the interpreter loop (ceval_loop.go) can run
-// a code object: that every register an instruction reads holds what the
-// loop takes it to hold. The loop reads registers without checking them
-// (it converts them with cast, which is unsafe for a value of another
-// type), so a code object that marshal makes must not contain an
-// instruction that could read, for example, an int where the loop expects
-// a cell, a tuple of the wrong length or NULL.
+// a code object. The loop reads registers without checking them: it
+// converts them with cast, which is unsafe for an object of another type,
+// takes the items of tuples it expects of some length, and passes values on
+// to functions that do not expect NULL. So the verifier proves, for each
+// instruction that can run, what each register it reads may hold.
 //
-// The verifier knows of each value a set of kinds (mk*), and whether it may
-// be NULL:
+// It knows of a value a set of kinds (mk*: a cell, a str, None, an
+// exception, ..., any other object, NULL), and more of tuples (their
+// length and the kinds of their items) and of lists (the OpBuildList that
+// made them). It follows the control flow (jumps, and the exception
+// table's edges from the instructions that can raise) from the state of a
+// new frame: the arguments bound, the cells and free variables made
+// (_PyFrame_MakeCellsAndFreeVars), the other registers NULL. A register's
+// value at an instruction is the union of what reaches it on every path
+// (an abstract interpretation; a block's state keeps only the registers
+// that some block reads before it writes them, the other registers being
+// unknown at its start).
 //
-//   - A register of the localsplus holds a cell when its kind has
-//     CO_FAST_CELL or CO_FAST_FREE (_PyFrame_MakeCellsAndFreeVars makes
-//     them, and the verifier requires that whatever an instruction writes
-//     there is a cell), and any object otherwise: frame.f_locals and
-//     sys._getframe() let Python code store any object in a local of a
-//     frame, a running one included, though never a cell in place of a
-//     cell nor NULL.
-//   - A temporary register holds what the instructions that write it write:
-//     the kinds of a temporary register are the union of the kinds of the
-//     values of all the instructions that write it (summaries).
-//   - Whether a register may be NULL, and whether a value known to be
-//     None or something else is not None, is known at each instruction
-//     (flow): an analysis of the control flow, with the edges of the
-//     exception table, from the state of a new frame: the arguments bound,
-//     the cells made, the other registers NULL.
-//
-// The lists that OpBuildList makes are followed from the instruction that
-// makes them (site): CALL_INTRINSIC_2's INTRINSIC_PREP_RERAISE_STAR reads
-// the exceptions of a list, which must hold exceptions or None, so the
-// list it reads must come from one OpBuildList whose list is only
-// appended to (no other instruction reads it: it does not escape).
+// What else changes a frame's registers is modeled too: frame.f_locals
+// writes any object to a variable that is not hidden (CO_FAST_HIDDEN) and
+// is not a cell variable holding a cell (it sets the contents of a cell
+// then), and never makes one NULL (framelocalsproxy_setitem); generator
+// methods resume a frame at its OpYield, write the sent value to its
+// register A (gen_send_ex2), raise at it (throw() and close()), and raise at
+// the first instruction of a generator that has not started. The other
+// readers of registers check what they read (framelocalsproxy_getval,
+// frame_get_var), except for _PyGen_yf, which reads the register C of an
+// OpYield with Flags&1, and super() without arguments, which reads
+// register 0 as a cell when it is an argument with CO_FAST_CELL, whenever
+// something that the frame calls calls it: so a free variable's register
+// always holds a cell, and so does register 0 of such an argument (were it
+// NULL, frame.f_locals could write another object there). No other code
+// reaches the temporary registers.
 //
 // What the loop's helpers return is what they are meant to return (for
 // example, CHECK_EG_MATCH's match and rest are exceptions or None, as the
 // compiler's code assumes, although a split() method of an exception group
-// written in Python could return anything: that is the loop's concern, as
-// in CPython).
+// written in Python could return anything; and CLEANUP_THROW's value is not
+// NULL, although that of a StopIteration that was made without calling its
+// __init__ is): those are the loop's concern, as they are in CPython.
+//
+// orochi: the verifier accepts any object for three operands that the
+// loop takes as a tuple or a dict without checking, as CPython does: the
+// defaults and the keyword defaults of OpMakeFunction and the type
+// parameters of INTRINSIC_SUBSCRIPT_GENERIC. In the compiler's own code
+// they are variables (the arguments of the function of a generic function's
+// type parameters, and the cell .type_params), which other code can change:
+// calling the code object with other arguments, or writing frame.f_locals.
+// So the code that the compiler makes needs the loop to check those, and
+// marshal accepts what the compiler makes: until the loop checks them,
+// marshal data that passes another object there crashes the interpreter.
 type marshalVerifier struct {
 	instrs      []bytecode.Instr
 	handlers    []bytecode.Handler
@@ -647,26 +672,60 @@ type marshalVerifier struct {
 	nregs       int
 	nargs       int // the registers that hold the arguments
 	nnames      int
-	ncommon     int // the constants of OpLoadCommonConstant
+	ncommon     int  // the constants of OpLoadCommonConstant
+	cellArg0    bool // register 0 is an argument with CO_FAST_CELL
 
-	reachable []bool
-	sum       []mval // the summaries of the temporary registers, by register
-	// The lists of OpBuildList, by the index of the instruction.
-	siteElems   map[int32]uint16
-	siteEscaped map[int32]bool
-	sitePoison  bool // a list that is not known to come from one site was changed
-
-	// The flow analysis: the blocks, and for each block its state on entry
-	// (nil until a path reaches it).
+	// The blocks: the block of each instruction and the first instruction
+	// of each block.
 	blockOf []int32
 	starts  []int32
-	in      [][]uint64
-	words   int
+
+	// The registers that the states of the blocks keep (gRegs), and the
+	// state of each block on entry (nil until a path reaches it) with whether
+	// it changed since it was run.
+	gRegs []int32
+	in    [][]aval
+	dirty []bool
+
+	// The state at the instruction being run: the registers whose stamp is
+	// cur have the value in work, the others are unknown. In the mode
+	// vmEffects, the registers whose stamp is cur are those written since the
+	// start of the block, and read collects the others that it reads.
+	work  []aval
+	stamp []uint32
+	cur   uint32
+	read  []bool
+
+	mode  int
+	pc    int
+	err   error
+	steps int64 // the work done, against budget
+	limit int64
+
+	// The lists that OpBuildList makes, by the index of the instruction: the
+	// kinds of their items, and whether they escape (anything but the
+	// instructions that append to them, copy them to temporary registers or
+	// read their items may get them).
+	siteElems   map[int32]uint16
+	siteEscaped map[int32]bool
+	preps       []int32 // the INTRINSIC_PREP_RERAISE_STAR and their lists
+
+	constTuples map[*Object]aval // the tuples of constKinds
+	reads       int64            // the registers that the instructions read
+	nraise      int64            // the instructions with a handler
 }
+
+// The modes of marshalVerifier.step.
+const (
+	vmEffects = iota // find the registers that a block reads before it writes them
+	vmFlow           // compute the states of the blocks, checking the instructions
+	vmFinal          // follow the lists that the blocks make
+)
 
 // The kinds of values.
 const (
-	mkCell   uint16 = 1 << iota // a cell
+	mkNull   uint16 = 1 << iota // NULL
+	mkCell                      // a cell
 	mkStr                       // a str
 	mkNone                      // None
 	mkExc                       // an exception (an instance of BaseException)
@@ -678,99 +737,828 @@ const (
 	mkLasti                     // an int that is the index of an instruction of the code
 	mkOther                     // any other object
 
-	mkAny = mkCell | mkStr | mkNone | mkExc | mkTuple | mkList | mkDict | mkInterp | mkFunc | mkLasti | mkOther
+	mkObj = mkCell | mkStr | mkNone | mkExc | mkTuple | mkList | mkDict | mkInterp | mkFunc | mkLasti | mkOther
 )
 
-// mval is what the verifier knows of the values that a register can hold
-// (NULL aside).
-type mval struct {
+// aval is what the verifier knows of the values that a register can hold.
+type aval struct {
 	k uint16 // the kinds
-	// The tuples: their length (-1: unknown or not all the same), the kinds
-	// of their items and the kinds of their first three items.
-	tlen  int32
+	// The tuples: the kinds of their items and of their first three items,
+	// and their length (-1: unknown, or not always the same).
 	elems uint16
 	pos   [3]uint16
-	// The lists: the instruction that made them (-1: none yet; -2: several
-	// or unknown).
+	tlen  int32
+	// The lists: the OpBuildList that made them (-2: unknown, or not always
+	// the same).
 	site int32
 }
 
-// mvalAny is any object.
-var mvalAny = mval{k: mkAny, tlen: -1, elems: mkAny, pos: [3]uint16{mkAny, mkAny, mkAny}, site: -2}
+var (
+	avObj       = aval{k: mkObj, elems: mkObj, pos: [3]uint16{mkObj, mkObj, mkObj}, tlen: -1, site: -2}
+	avObjOrNull = aval{k: mkObj | mkNull, elems: mkObj, pos: [3]uint16{mkObj, mkObj, mkObj}, tlen: -1, site: -2}
+	avTop       = avObjOrNull
+	avNull      = aval{k: mkNull}
+)
 
-// mvalOf returns the mval of the kinds k with nothing more known.
-func mvalOf(k uint16) mval {
-	v := mval{k: k, site: -1}
+// avOf returns the aval of the kinds k with nothing more known.
+func avOf(k uint16) aval {
+	a := aval{k: k}
 	if k&mkTuple != 0 {
-		v.tlen, v.elems, v.pos = -1, mkAny, [3]uint16{mkAny, mkAny, mkAny}
+		a.elems, a.pos, a.tlen = mkObj, [3]uint16{mkObj, mkObj, mkObj}, -1
 	}
 	if k&mkList != 0 {
-		v.site = -2
+		a.site = -2
 	}
-	return v
+	return a
 }
 
-// join adds the values of w to v, reporting whether v changed.
-func (v *mval) join(w mval) bool {
-	old := *v
-	if w.k&mkTuple != 0 {
-		if v.k&mkTuple == 0 {
-			v.tlen, v.elems, v.pos = w.tlen, w.elems, w.pos
-		} else {
-			if v.tlen != w.tlen {
-				v.tlen = -1
-			}
-			v.elems |= w.elems
-			for i := range v.pos {
-				v.pos[i] |= w.pos[i]
-			}
-		}
+// norm forgets the tuple and list fields of a without tuples and lists.
+func (a aval) norm() aval {
+	if a.k&mkTuple == 0 {
+		a.elems, a.pos, a.tlen = 0, [3]uint16{}, 0
 	}
-	if w.k&mkList != 0 {
-		if v.k&mkList == 0 {
-			v.site = w.site
-		} else if v.site != w.site {
-			v.site = -2
-		}
+	if a.k&mkList == 0 {
+		a.site = 0
 	}
-	v.k |= w.k
-	if v.k&mkTuple == 0 {
-		v.tlen, v.elems, v.pos = 0, 0, [3]uint16{}
-	}
-	if v.k&mkList == 0 {
-		v.site = -1
-	}
-	return *v != old
+	return a
 }
 
-// constKinds returns the mval of the constant c.
-func constKinds(c Value) mval {
+// constKinds returns the aval of the constant c. The tuples' are
+// remembered, as marshal data can hold a tuple many times.
+func (v *marshalVerifier) constKinds(c Value) aval {
 	switch {
 	case Is(c, Py_None):
-		return mvalOf(mkNone)
+		return avOf(mkNone)
 	case PyUnicode_Check(c):
-		return mvalOf(mkStr)
+		return avOf(mkStr)
 	case PyTuple_Check(c):
+		if a, ok := v.constTuples[c.O]; ok {
+			return a
+		}
 		items := asTuple(c).ObItem
-		v := mval{k: mkTuple, tlen: int32(len(items)), site: -1}
+		a := aval{k: mkTuple, tlen: int32(len(items))}
+		if int(a.tlen) != len(items) {
+			a.tlen = -1
+		}
 		for i, item := range items {
-			ik := constKinds(item).k
-			v.elems |= ik
-			if i < len(v.pos) {
-				v.pos[i] = ik
+			ik := v.constKinds(item).k
+			a.elems |= ik
+			if i < len(a.pos) {
+				a.pos[i] = ik
 			}
 		}
-		return v
+		v.steps += int64(len(items))
+		v.constTuples[c.O] = a
+		return a
 	case PyList_Check(c):
-		return mvalOf(mkList)
+		// The list is the constant's: it is the same list each time.
+		return avOf(mkList)
 	case PyDict_Check(c):
-		return mvalOf(mkDict)
+		return avOf(mkDict)
 	}
-	return mvalOf(mkOther)
+	return avOf(mkOther)
+}
+
+// fail records the first error of the verification.
+func (v *marshalVerifier) fail(format string, args ...any) {
+	if v.mode == vmEffects || v.err != nil {
+		return
+	}
+	in := &v.instrs[v.pc]
+	v.err = fmt.Errorf("bytecode: instruction %d (%s): "+format, append([]any{v.pc, in.Op}, args...)...)
+}
+
+// escape records that the lists that the instruction site made escape.
+func (v *marshalVerifier) escape(site int32) {
+	if site >= 0 {
+		v.siteEscaped[site] = true
+	}
+}
+
+// join adds b to a, reporting whether a changed.
+func (v *marshalVerifier) join(a *aval, b aval) bool {
+	old := *a
+	if b.k&mkTuple != 0 {
+		if a.k&mkTuple == 0 {
+			a.elems, a.pos, a.tlen = b.elems, b.pos, b.tlen
+		} else {
+			if a.tlen != b.tlen {
+				a.tlen = -1
+			}
+			a.elems |= b.elems
+			for i := range a.pos {
+				a.pos[i] |= b.pos[i]
+			}
+		}
+	}
+	if b.k&mkList != 0 {
+		if a.k&mkList == 0 {
+			a.site = b.site
+		} else if a.site != b.site {
+			v.escape(a.site)
+			v.escape(b.site)
+			a.site = -2
+		}
+	}
+	a.k |= b.k
+	return *a != old
+}
+
+// exposed reports whether frame.f_locals can write the register r: a
+// variable that is not hidden; a free variable's cell is written instead.
+func (v *marshalVerifier) exposed(r int32) bool {
+	if int(r) >= v.nlocalsplus {
+		return false
+	}
+	k := v.kinds[r]
+	return k&CO_FAST_HIDDEN == 0 && k != CO_FAST_FREE
+}
+
+// get returns the value of the register r in the state.
+func (v *marshalVerifier) get(r int32) aval {
+	if v.stamp[r] != v.cur {
+		// Not a register of the blocks' states, nor written in this block:
+		// unknown (which never happens, as the instructions read only those).
+		return avTop
+	}
+	return v.work[r]
+}
+
+// set sets the value of the register r in the state.
+func (v *marshalVerifier) set(r int32, a aval) {
+	v.work[r] = a
+	v.stamp[r] = v.cur
+}
+
+// val returns what the register r may hold when it is read: what the
+// instructions wrote to it, and any object that frame.f_locals may have
+// written instead.
+func (v *marshalVerifier) val(r int32) aval {
+	a := v.get(r)
+	if v.exposed(r) && (v.kinds[r]&CO_FAST_CELL == 0 || a.k != mkCell) {
+		v.join(&a, avObj)
+	}
+	return a
+}
+
+// How an instruction reads a register.
+const (
+	rdNull = 1 << iota // it may be NULL
+	rdCopy             // its value is copied (a list in it does not escape)
+	rdPeek             // the value is only tested (a list in it does not escape)
+	rdList             // the list is appended to, extended or its items read
+)
+
+// rd reads the register r for the instruction: need are the kinds of value
+// that it may hold (0: any object), and NULL only with rdNull. It returns
+// what the register may hold.
+func (v *marshalVerifier) rd(r int32, need uint16, flags int) aval {
+	v.steps++
+	if v.mode == vmEffects {
+		if v.stamp[r] != v.cur {
+			v.read[r] = true
+		}
+		return avTop
+	}
+	a := v.val(r)
+	if flags&rdNull == 0 && a.k&mkNull != 0 {
+		v.fail("register r%d may be NULL", r)
+	}
+	if need != 0 && a.k&^(need|mkNull) != 0 {
+		v.fail("register r%d may hold another object than the instruction reads", r)
+	}
+	if flags&(rdCopy|rdPeek|rdList) == 0 && a.k&mkList != 0 {
+		v.escape(a.site)
+	}
+	return a
+}
+
+// rdRun reads the registers start..start+n-1 as rd does, returning the
+// kinds they may hold.
+func (v *marshalVerifier) rdRun(start, n int32) uint16 {
+	k := uint16(0)
+	for i := int32(0); i < n; i++ {
+		k |= v.rd(start+i, 0, 0).k
+	}
+	return k
+}
+
+// wr writes a to the register r.
+func (v *marshalVerifier) wr(r int32, a aval) {
+	v.steps++
+	if v.mode != vmEffects && int(r) < v.nlocalsplus {
+		if v.kinds[r] == CO_FAST_FREE && a.k&^mkCell != 0 {
+			v.fail("may write another object than a cell to the free variable r%d", r)
+		}
+		if r == 0 && v.cellArg0 && a.k&^mkCell != 0 {
+			v.fail("may write another object than a cell to the cell argument r0")
+		}
+		if a.k&mkList != 0 {
+			v.escape(a.site)
+		}
+	}
+	v.set(r, a)
+}
+
+// refine replaces the value of the register r in the state by f of it.
+func (v *marshalVerifier) refine(r int32, f func(aval) aval) {
+	if v.mode != vmEffects {
+		v.set(r, f(v.get(r)).norm())
+	}
+}
+
+// flowTo joins the state into the state of the block that starts with the
+// instruction to, with the value of the register r replaced by f of it
+// when f is not nil (the refinement of the branch).
+func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
+	if v.mode != vmFlow {
+		return
+	}
+	b := v.blockOf[to]
+	st := v.in[b]
+	first := st == nil
+	if first {
+		st = make([]aval, len(v.gRegs))
+		v.in[b] = st
+	}
+	changed := first
+	for i, g := range v.gRegs {
+		a := v.get(g)
+		if g == r && f != nil {
+			a = f(a).norm()
+		}
+		if first {
+			st[i] = a
+		} else if v.join(&st[i], a) {
+			changed = true
+		}
+	}
+	v.steps += int64(len(v.gRegs))
+	if changed {
+		v.dirty[b] = true
+	}
+}
+
+// raises joins the state of the exceptional edge of the instruction into
+// its handler, if it has one: the state before the instruction, and the
+// exception (and lasti) that the loop writes (exception_unwind).
+func (v *marshalVerifier) raises() { v.raisesKeeping(0, 0) }
+
+// raisesKeeping is raises for an instruction that may have written any
+// object to the registers start..start+count-1 when it fails.
+func (v *marshalVerifier) raisesKeeping(start, count int32) {
+	if v.mode != vmFlow {
+		return
+	}
+	h := v.handlerOf(v.pc)
+	if h == nil {
+		return
+	}
+	b := v.blockOf[h.Target]
+	st := v.in[b]
+	first := st == nil
+	if first {
+		st = make([]aval, len(v.gRegs))
+		v.in[b] = st
+	}
+	changed := first
+	for i, g := range v.gRegs {
+		a := v.get(g)
+		if g >= start && g-start < count {
+			v.join(&a, avObj)
+		}
+		if g == h.Reg {
+			a = avOf(mkExc)
+		} else if h.Lasti && g == h.Reg+1 {
+			a = avOf(mkLasti)
+		}
+		if first {
+			st[i] = a
+		} else if v.join(&st[i], a) {
+			changed = true
+		}
+	}
+	v.steps += int64(len(v.gRegs))
+	if changed {
+		v.dirty[b] = true
+	}
+}
+
+// tuple checks that a, a value that rd returned of the register r, is a
+// tuple of known length that ok accepts, whose items are of the kinds
+// items.
+func (v *marshalVerifier) tuple(r int32, a aval, items uint16, ok func(int32) bool) {
+	if v.mode == vmEffects || a.k == 0 {
+		return
+	}
+	if a.tlen < 0 || a.elems&^items != 0 || !ok(a.tlen) {
+		v.fail("register r%d may hold another tuple than the instruction reads", r)
+	}
+}
+
+// step runs the instruction at pc in the state, joining what follows from
+// it into the states of the blocks it goes to, and reports whether it goes
+// on to the next instruction.
+func (v *marshalVerifier) step(pc int) (fall bool) {
+	in := &v.instrs[pc]
+	v.pc = pc
+	v.steps++
+	if pc == 0 && v.codeYields() {
+		// throw() into a generator that has not started raises at its
+		// first instruction (gen_send_ex2).
+		v.raises()
+	}
+	obj := avObj
+	effects := v.mode == vmEffects
+	switch in.Op {
+	case bytecode.OpNop:
+
+	case bytecode.OpMove:
+		v.wr(in.A, v.rd(in.B, 0, rdNull|rdCopy))
+
+	case bytecode.OpLoadConst:
+		v.wr(in.A, v.constKinds(v.consts[in.B]))
+
+	case bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpLoadNone:
+		v.wr(in.A, avOf(mkNone))
+
+	case bytecode.OpLoadNull:
+		v.wr(in.A, avNull)
+
+	case bytecode.OpCheckFast:
+		v.rd(in.A, 0, rdNull|rdPeek)
+		v.raises()
+		v.refine(in.A, func(a aval) aval { a.k &^= mkNull; return a })
+
+	case bytecode.OpDeleteFast:
+		v.rd(in.A, 0, rdNull|rdPeek)
+		v.raises()
+		v.wr(in.A, avNull)
+
+	case bytecode.OpLoadDeref:
+		v.rd(in.B, mkCell, 0)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpStoreDeref:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, mkCell, 0)
+
+	case bytecode.OpDeleteDeref:
+		v.rd(in.A, mkCell, 0)
+		v.raises()
+
+	case bytecode.OpLoadFromDictOrDeref:
+		v.rd(in.B, 0, 0)
+		v.rd(in.C, mkCell, 0)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpMakeCell:
+		v.rd(in.A, 0, rdNull)
+		v.wr(in.A, avOf(mkCell))
+
+	case bytecode.OpLoadName, bytecode.OpLoadGlobal, bytecode.OpLoadLocals, bytecode.OpLoadBuildClass:
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpStoreName, bytecode.OpStoreGlobal, bytecode.OpDeleteAttr:
+		v.rd(in.A, 0, 0)
+		v.raises()
+
+	case bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpSetupAnnotations:
+		v.raises()
+
+	case bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadAttr, bytecode.OpGetItem,
+		bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert,
+		bytecode.OpGetIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter, bytecode.OpGetANext,
+		bytecode.OpGetAwaitable, bytecode.OpImportFrom:
+		v.rd(in.B, 0, 0)
+		if in.Op == bytecode.OpGetItem {
+			v.rd(in.C, 0, 0)
+		}
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpLoadMethod, bytecode.OpLoadSpecial:
+		v.rd(in.B, 0, 0)
+		v.raises()
+		v.wr(in.A, obj)
+		v.wr(in.A+1, avObjOrNull)
+
+	case bytecode.OpStoreAttr:
+		v.rd(in.A, 0, 0)
+		v.rd(in.C, 0, 0)
+		v.raises()
+
+	case bytecode.OpLoadSuperAttr:
+		v.rd(in.B, 0, 0)
+		if in.Flags&2 != 0 {
+			v.rd(in.B+1, 0, 0)
+			v.rd(in.B+2, 0, 0)
+		}
+		v.raises()
+		v.wr(in.A, obj)
+		if in.Flags&1 != 0 {
+			v.wr(in.A+1, avObjOrNull)
+		}
+
+	case bytecode.OpStoreItem, bytecode.OpMapAdd:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, 0, 0)
+		v.rd(in.C, 0, 0)
+		v.raises()
+
+	case bytecode.OpDeleteItem, bytecode.OpDictUpdate:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, 0, 0)
+		v.raises()
+
+	case bytecode.OpDictMerge:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, 0, 0)
+		v.rd(in.C, 0, 0)
+		v.raises()
+
+	case bytecode.OpNot, bytecode.OpToBool, bytecode.OpGetLen:
+		v.rd(in.B, 0, 0)
+		v.raises()
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpIs, bytecode.OpIsNot:
+		v.rd(in.B, 0, rdPeek)
+		v.rd(in.C, 0, rdPeek)
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpIn, bytecode.OpNotIn, bytecode.OpCheckExcMatch:
+		v.rd(in.B, 0, 0)
+		v.rd(in.C, 0, 0)
+		v.raises()
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpJump:
+		v.flowTo(int(in.A), -1, nil)
+		return false
+
+	case bytecode.OpJumpBackward:
+		// The check for interrupts (_Py_HandlePending) may raise.
+		v.raises()
+		v.flowTo(int(in.A), -1, nil)
+		return false
+
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
+		v.rd(in.A, 0, 0)
+		v.raises()
+		v.flowTo(int(in.B), -1, nil)
+
+	case bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		v.rd(in.A, 0, rdPeek)
+		none := func(a aval) aval { a.k &= mkNone; return a }
+		notNone := func(a aval) aval { a.k &^= mkNone; return a }
+		if in.Op == bytecode.OpJumpIfNotNone {
+			none, notNone = notNone, none
+		}
+		v.flowTo(int(in.B), in.A, none)
+		v.refine(in.A, notNone)
+
+	case bytecode.OpForIter:
+		v.rd(in.B, 0, 0)
+		v.raises()
+		// The exhausted iterator jumps without writing A.
+		v.flowTo(int(in.C), -1, nil)
+		v.wr(in.A, obj)
+
+	case bytecode.OpEndAsyncFor:
+		v.rd(in.A, mkExc, 0)
+		v.raises()
+
+	case bytecode.OpCall, bytecode.OpCallKw:
+		v.rd(in.B, 0, 0)
+		self := v.rd(in.B+1, 0, rdNull)
+		v.rdRun(in.B+2, in.C)
+		if in.Op == bytecode.OpCallKw {
+			// The names of the keyword arguments, no more than the arguments.
+			r := in.B + in.C + 2
+			v.tuple(r, v.rd(r, mkTuple, 0), mkStr, func(n int32) bool { return n <= in.C })
+		}
+		// _MAYBE_EXPAND_METHOD: a bound method becomes its function and self.
+		v.join(&self, obj)
+		v.wr(in.B, obj)
+		v.wr(in.B+1, self)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpCallEx:
+		v.rd(in.B, 0, 0)
+		v.rd(in.B+2, 0, 0)
+		v.rd(in.B+3, mkDict, rdNull)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpMakeFunction:
+		nfree := 0
+		if !effects {
+			code := v.consts[in.B]
+			if !PyCode_Check(code) {
+				v.fail("constant %d is not a code object", in.B)
+				return false
+			}
+			nfree = asCode(code).coNfreevars
+			if (in.Flags&0x08 != 0) != (nfree > 0) {
+				v.fail("the closure does not match the %d free variables of the code", nfree)
+			}
+		}
+		// The defaults and the keyword defaults may be any object: see
+		// the comment of marshalVerifier.
+		r := in.C
+		if in.Flags&0x01 != 0 { // defaults
+			v.rd(r, 0, 0)
+			r++
+		}
+		if in.Flags&0x02 != 0 { // keyword defaults
+			v.rd(r, 0, 0)
+			r++
+		}
+		if in.Flags&0x04 != 0 { // annotations: a dict, or a tuple of pairs (func_get_annotation_dict)
+			a := v.rd(r, mkDict|mkTuple, 0)
+			if a.k&mkTuple != 0 {
+				v.tuple(r, a, mkObj, func(n int32) bool { return n%2 == 0 })
+			}
+			r++
+		}
+		if in.Flags&0x08 != 0 { // closure
+			v.tuple(r, v.rd(r, mkTuple, 0), mkCell, func(n int32) bool { return int(n) == nfree })
+			r++
+		}
+		if in.Flags&0x10 != 0 { // __annotate__
+			v.rd(r, 0, 0)
+		}
+		v.raises()
+		v.wr(in.A, avOf(mkFunc))
+
+	case bytecode.OpIntrinsic1:
+		res := obj
+		switch in.C {
+		case INTRINSIC_STOPITERATION_ERROR:
+			v.rd(in.B, mkExc, 0)
+			res = avOf(mkExc)
+		case INTRINSIC_LIST_TO_TUPLE:
+			v.rd(in.B, mkList, rdList)
+			res = avOf(mkTuple)
+		case INTRINSIC_TYPEVAR, INTRINSIC_PARAMSPEC, INTRINSIC_TYPEVARTUPLE:
+			v.rd(in.B, mkStr, 0)
+		case INTRINSIC_SUBSCRIPT_GENERIC:
+			// Any object: see the comment of marshalVerifier.
+			v.rd(in.B, 0, 0)
+		case INTRINSIC_TYPEALIAS:
+			// The name, the type parameters (None or a tuple) and the
+			// function that computes the value (_Py_make_typealias).
+			a := v.rd(in.B, mkTuple, 0)
+			if !effects && a.k != 0 && (a.tlen != 3 || a.pos[0]&^mkStr != 0 || a.pos[1]&^(mkNone|mkTuple) != 0) {
+				v.fail("register r%d may hold another tuple than the instruction reads", in.B)
+			}
+		default:
+			v.rd(in.B, 0, 0)
+		}
+		v.raises()
+		v.wr(in.A, res)
+
+	case bytecode.OpIntrinsic2:
+		res := obj
+		switch in.C {
+		case INTRINSIC_PREP_RERAISE_STAR:
+			// The exception and the list of the exceptions (or None) that
+			// the except* clauses raised (_PyExc_PrepReraiseStar).
+			v.rd(in.B, mkExc, 0)
+			l := v.rd(in.B+1, mkList, rdList)
+			if v.mode == vmFinal && l.k != 0 {
+				site := int32(-1)
+				if l.k == mkList {
+					site = l.site
+				}
+				v.preps = append(v.preps, int32(pc), site)
+			}
+			res = avOf(mkExc | mkNone)
+		case INTRINSIC_TYPEVAR_WITH_BOUND, INTRINSIC_TYPEVAR_WITH_CONSTRAINTS:
+			v.rd(in.B, mkStr, 0)
+			v.rd(in.B+1, 0, 0)
+		case INTRINSIC_SET_FUNCTION_TYPE_PARAMS:
+			v.rd(in.B, mkFunc, 0)
+			v.rd(in.B+1, 0, 0)
+			res = avOf(mkFunc)
+		default:
+			v.rd(in.B, 0, 0)
+			v.rd(in.B+1, 0, 0)
+		}
+		v.raises()
+		v.wr(in.A, res)
+
+	case bytecode.OpBuildTuple:
+		t := aval{k: mkTuple, tlen: in.C}
+		for i := int32(0); i < in.C; i++ {
+			ik := v.rd(in.B+i, 0, 0).k
+			t.elems |= ik
+			if i < int32(len(t.pos)) {
+				t.pos[i] = ik
+			}
+		}
+		v.wr(in.A, t)
+
+	case bytecode.OpBuildList:
+		k := v.rdRun(in.B, in.C)
+		if v.mode == vmFinal {
+			v.siteElems[int32(pc)] |= k
+		}
+		v.wr(in.A, aval{k: mkList, site: int32(pc)})
+
+	case bytecode.OpBuildSet:
+		v.rdRun(in.B, in.C)
+		v.raises()
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpBuildMap:
+		v.rdRun(in.B, 2*in.C)
+		v.raises()
+		v.wr(in.A, avOf(mkDict))
+
+	case bytecode.OpBuildString:
+		v.rdRun(in.B, in.C)
+		v.raises()
+		v.wr(in.A, avOf(mkStr))
+
+	case bytecode.OpBuildSlice:
+		v.rdRun(in.B, in.C)
+		v.raises()
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpBuildInterpolation:
+		v.rd(in.B, 0, 0)
+		v.rd(in.B+1, mkStr, 0)
+		if in.Flags&1 != 0 {
+			v.rd(in.B+2, mkStr, 0)
+		}
+		v.raises()
+		v.wr(in.A, avOf(mkInterp))
+
+	case bytecode.OpBuildTemplate:
+		// The strs and the interpolations between them (_PyTemplate_Build).
+		s := v.rd(in.B, mkTuple, 0)
+		v.tuple(in.B, s, mkStr, func(n int32) bool { return n >= 1 })
+		v.tuple(in.C, v.rd(in.C, mkTuple, 0), mkInterp, func(n int32) bool { return n == s.tlen-1 })
+		v.raises()
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpListAppend, bytecode.OpListExtend:
+		need := uint16(0)
+		if in.Op == bytecode.OpListExtend {
+			need = mkList
+		}
+		l := v.rd(in.A, need, rdList)
+		item := v.rd(in.B, 0, 0)
+		if v.mode == vmFinal && l.k&mkList != 0 && l.site >= 0 {
+			if in.Op == bytecode.OpListExtend {
+				item = avObj
+			}
+			v.siteElems[l.site] |= item.k
+		}
+		v.raises()
+
+	case bytecode.OpSetAdd, bytecode.OpSetUpdate:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, 0, 0)
+		v.raises()
+
+	case bytecode.OpConvertValue, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec:
+		v.rd(in.B, 0, 0)
+		if in.Op == bytecode.OpFormatWithSpec {
+			v.rd(in.C, 0, 0)
+		}
+		v.raises()
+		v.wr(in.A, avOf(mkStr))
+
+	case bytecode.OpUnpackSequence, bytecode.OpUnpackEx:
+		v.rd(in.B, 0, 0)
+		n := in.C
+		if in.Op == bytecode.OpUnpackEx {
+			n = in.C&0xff + 1 + in.C>>8
+		}
+		// A failing unpacking keeps the items it stored.
+		v.raisesKeeping(in.A, n)
+		for i := int32(0); i < n; i++ {
+			v.wr(in.A+i, obj)
+		}
+
+	case bytecode.OpReturn:
+		v.rd(in.A, 0, 0)
+		return false
+
+	case bytecode.OpYield:
+		v.rd(in.B, 0, 0)
+		if in.Flags&1 != 0 {
+			// The subiterator, which _PyGen_yf reads.
+			v.rd(in.C, 0, 0)
+		}
+		// throw() and close() raise at the OpYield.
+		v.raises()
+		// The value sent in on resumption.
+		v.wr(in.A, obj)
+
+	case bytecode.OpSend:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, 0, 0)
+		v.raises()
+		v.wr(in.A, obj)
+		v.flowTo(int(in.C), -1, nil)
+
+	case bytecode.OpCleanupThrow:
+		v.rd(in.B, mkExc, 0)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpRaise:
+		if in.A >= 0 {
+			v.rd(in.A, 0, 0)
+		}
+		if in.B >= 0 {
+			v.rd(in.B, 0, 0)
+		}
+		v.raises()
+		return false
+
+	case bytecode.OpReraise:
+		v.rd(in.A, mkExc, 0)
+		if in.B >= 0 {
+			v.rd(in.B, mkLasti, 0)
+		}
+		v.raises()
+		return false
+
+	case bytecode.OpPushExcInfo:
+		v.rd(in.B, mkExc, 0)
+		v.wr(in.A, avOf(mkExc|mkNone))
+
+	case bytecode.OpPopExcept:
+		v.rd(in.A, mkExc|mkNone, 0)
+
+	case bytecode.OpCheckEgMatch:
+		// The rest is the exception when nothing matches.
+		v.rd(in.B, mkExc|mkNone, 0)
+		v.rd(in.C, 0, 0)
+		v.raises()
+		v.wr(in.A, avOf(mkExc|mkNone))
+		v.wr(in.A+1, avOf(mkExc|mkNone))
+
+	case bytecode.OpWithExceptStart:
+		v.rd(in.B, 0, 0)
+		v.rd(in.B+1, 0, rdNull)
+		v.rd(in.C, mkExc, 0)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpImportName:
+		v.rd(in.C, 0, 0)
+		v.rd(in.C+1, 0, 0)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpMatchClass:
+		v.rd(in.B, 0, 0)
+		v.rd(in.B+1, 0, 0)
+		// The names of the keyword patterns.
+		v.tuple(in.B+2, v.rd(in.B+2, mkTuple, 0), mkStr, func(int32) bool { return true })
+		v.raises()
+		v.wr(in.A, avOf(mkTuple|mkNone))
+
+	case bytecode.OpMatchMapping, bytecode.OpMatchSequence:
+		v.rd(in.B, 0, rdPeek)
+		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpMatchKeys:
+		v.rd(in.B, 0, 0)
+		v.rd(in.C, mkTuple, 0)
+		v.raises()
+		v.wr(in.A, avOf(mkTuple|mkNone))
+
+	default:
+		if in.Op >= bytecode.OpAdd && in.Op <= bytecode.OpGe {
+			// The binary operations and the rich comparisons.
+			v.rd(in.B, 0, 0)
+			v.rd(in.C, 0, 0)
+			v.raises()
+			v.wr(in.A, obj)
+			break
+		}
+		v.err = fmt.Errorf("bytecode: instruction %d: operation %s unknown to marshal", pc, in.Op)
+		return false
+	}
+	return true
 }
 
 // isCellReg reports whether the register r is a register of the
-// localsplus that holds a cell.
+// localsplus that holds a cell at the start.
 func (v *marshalVerifier) isCellReg(r int32) bool {
 	return r >= 0 && int(r) < v.nlocalsplus && v.kinds[r]&(CO_FAST_CELL|CO_FAST_FREE) != 0
 }
@@ -812,36 +1600,50 @@ func (v *marshalVerifier) codeYields() bool {
 	return v.flags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0
 }
 
-// precheck checks what bytecode.Validate does not and needs: the flags and
-// the immediate operands that the loop reads without checking, the
-// registers an instruction implies, the registers of cells, and the size
-// of the code. It returns the greatest index of a constant that an
-// instruction names.
-func (v *marshalVerifier) precheck() (int, error) {
+// precheck checks the structure of the code, as bytecode.Validate does
+// before its definite assignment pass (operand kinds and ranges, runs of
+// registers, jump targets, the exception table), and what the loop reads
+// without checking: the flags and the immediate operands, the registers
+// an instruction implies, the registers that name variables in error
+// messages; and the size of the code, which bounds the work of the
+// verification and of bytecode.Validate.
+func (v *marshalVerifier) precheck() error {
 	n := len(v.instrs)
 	if n == 0 {
-		return 0, fmt.Errorf("code: no instructions")
+		return fmt.Errorf("code: no instructions")
 	}
 	if int64(n)*int64(v.nregs+1) > marshal_MAX_CODE_BITS {
-		return 0, fmt.Errorf("code: %d instructions of %d registers", n, v.nregs)
+		return fmt.Errorf("code: %d instructions of %d registers", n, v.nregs)
+	}
+	if int64(n)*int64(len(v.handlers)) > marshal_MAX_CODE_BITS {
+		return fmt.Errorf("code: %d instructions with %d exception handlers", n, len(v.handlers))
 	}
 	nregs := int64(v.nregs)
 	reg := func(r int64) bool { return r >= 0 && r < nregs }
 	run := func(start, count int64) bool { return count >= 0 && start >= 0 && start+count <= nregs }
-	reads := int64(0)
-	maxConst := 0
+	local := func(r int64) bool { return r >= 0 && r < int64(v.nlocalsplus) }
 	for pc, in := range v.instrs {
-		if in.Op >= bytecode.Op(len(bytecode.OperandKinds)) {
-			return 0, fmt.Errorf("bytecode: instruction %d: unknown operation %d", pc, in.Op)
+		if int(in.Op) >= len(bytecode.OperandKinds) {
+			return fmt.Errorf("bytecode: instruction %d: unknown operation %d", pc, in.Op)
 		}
 		a, b, c := int64(in.A), int64(in.B), int64(in.C)
 		for i, k := range bytecode.OperandKinds[in.Op] {
-			if k == bytecode.OperandConst {
-				x := []int64{a, b, c}[i]
-				if x < 0 || x >= int64(len(v.consts)) {
-					return 0, fmt.Errorf("bytecode: instruction %d: constant %d outside [0,%d)", pc, x, len(v.consts))
-				}
-				maxConst = max(maxConst, int(x))
+			x := []int64{a, b, c}[i]
+			ok := true
+			switch k {
+			case bytecode.OperandReg:
+				ok = reg(x)
+			case bytecode.OperandRegOpt:
+				ok = x == -1 || reg(x)
+			case bytecode.OperandConst:
+				ok = x >= 0 && x < int64(len(v.consts))
+			case bytecode.OperandName:
+				ok = x >= 0 && x < int64(v.nnames)
+			case bytecode.OperandJump:
+				ok = x >= 0 && x < int64(n)
+			}
+			if !ok {
+				return fmt.Errorf("bytecode: instruction %d (%s): operand %c %d out of range", pc, in.Op, "ABC"[i], x)
 			}
 		}
 		maxFlags := uint8(0)
@@ -849,20 +1651,19 @@ func (v *marshalVerifier) precheck() (int, error) {
 		count := int64(3)
 		switch in.Op {
 		case bytecode.OpMove:
-			// orochi: the compiler marks MAKE_CELL (comprehension.go's
-			// orochiMoveMakeCell) with the flag 1, which the loop does
-			// not act on: the instruction is a move.
+			// orochi: the compiler marks the moves of inlined
+			// comprehensions with the flag 1, which the loop does not act
+			// on.
 			maxFlags = 1
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
-		case bytecode.OpCheckFast, bytecode.OpDeleteFast:
-			ok = a < int64(v.nlocalsplus) && !v.isCellReg(in.A)
-		case bytecode.OpLoadDeref, bytecode.OpStoreDeref, bytecode.OpDeleteDeref:
-			// orochi: the loop's OpDeleteDeref empties the cell B (as
-			// ops.go says), so B is checked here.
-			ok = v.isCellReg(in.B)
+		case bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpDeleteDeref:
+			// The error messages name the variable.
+			ok = local(a)
+		case bytecode.OpLoadDeref:
+			ok = local(b)
 		case bytecode.OpLoadFromDictOrDeref:
-			ok = v.isCellReg(in.C)
+			ok = local(c)
 		case bytecode.OpLoadMethod, bytecode.OpCheckEgMatch:
 			ok = reg(a + 1)
 		case bytecode.OpLoadSpecial:
@@ -890,7 +1691,7 @@ func (v *marshalVerifier) precheck() (int, error) {
 			ok = run(b, c)
 		case bytecode.OpBuildMap:
 			count = 2*c + 1
-			ok = c >= 0 && run(b, 2*c)
+			ok = run(b, 2*c)
 		case bytecode.OpBuildSlice:
 			ok = (c == 2 || c == 3) && run(b, c)
 		case bytecode.OpBuildInterpolation:
@@ -915,376 +1716,140 @@ func (v *marshalVerifier) precheck() (int, error) {
 			ok = c >= 0 && run(b, 3)
 		}
 		if in.Flags > maxFlags {
-			return 0, fmt.Errorf("bytecode: instruction %d (%s): flags 0x%02x", pc, in.Op, in.Flags)
+			return fmt.Errorf("bytecode: instruction %d (%s): flags 0x%02x", pc, in.Op, in.Flags)
 		}
 		if !ok {
-			return 0, fmt.Errorf("bytecode: instruction %d (%s): bad operands %d, %d, %d", pc, in.Op, in.A, in.B, in.C)
+			return fmt.Errorf("bytecode: instruction %d (%s): bad operands %d, %d, %d", pc, in.Op, in.A, in.B, in.C)
 		}
-		if reads += count; reads > marshal_MAX_READS {
-			return 0, fmt.Errorf("code: too many registers read")
-		}
-	}
-	return maxConst, nil
-}
-
-// The roles of a register that an instruction reads, for the sites of
-// lists: a list escapes when an instruction reads it in another role than
-// these.
-const (
-	roleUse       = iota // any use: the value escapes
-	roleMove             // copied to a temporary register
-	roleAppend           // the list of OpListAppend
-	roleExtend           // the list of OpListExtend
-	roleReadItems        // read without being changed or kept
-)
-
-// mread is a register that an instruction reads: the kinds it must have
-// (0: any), whether it may be NULL, and its role.
-type mread struct {
-	r      int32
-	need   uint16
-	nullOK bool
-	role   uint8
-}
-
-// mwrite is a register that an instruction writes: its value (the kinds
-// of the register src for a move, when src is not -1) and whether it may
-// be NULL.
-type mwrite struct {
-	r    int32
-	val  mval
-	null bool
-	src  int32
-}
-
-// reads returns the registers that the instruction at pc reads, as
-// ceval_loop.go reads them.
-func (v *marshalVerifier) reads(pc int, buf []mread) []mread {
-	in := &v.instrs[pc]
-	rd := func(r int32, need uint16) { buf = append(buf, mread{r: r, need: need}) }
-	runOf := func(start, n int32) {
-		for i := int32(0); i < n; i++ {
-			rd(start+i, 0)
+		if v.reads += count; v.reads > marshal_MAX_READS {
+			return fmt.Errorf("code: too many registers read")
 		}
 	}
-	switch in.Op {
-	case bytecode.OpMove:
-		role := uint8(roleUse)
-		if int(in.A) >= v.nlocalsplus {
-			role = roleMove
+	end := int32(0)
+	for i, h := range v.handlers {
+		if h.Start < end || h.End <= h.Start || int(h.End) > n || h.Target < 0 || int(h.Target) >= n ||
+			!reg(int64(h.Reg)) || h.Lasti && !reg(int64(h.Reg)+1) {
+			return fmt.Errorf("bytecode: exception table entry %d is invalid", i)
 		}
-		buf = append(buf, mread{r: in.B, nullOK: true, role: role})
-	case bytecode.OpCheckFast, bytecode.OpDeleteFast:
-		buf = append(buf, mread{r: in.A, nullOK: true, role: roleReadItems})
-	case bytecode.OpLoadDeref, bytecode.OpDeleteDeref:
-		rd(in.B, mkCell)
-	case bytecode.OpStoreDeref:
-		rd(in.A, 0)
-		rd(in.B, mkCell)
-	case bytecode.OpLoadFromDictOrDeref:
-		rd(in.B, 0)
-		rd(in.C, mkCell)
-	case bytecode.OpStoreName, bytecode.OpStoreGlobal, bytecode.OpDeleteAttr, bytecode.OpReturn,
-		bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		rd(in.A, 0)
-	case bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadAttr, bytecode.OpLoadMethod, bytecode.OpLoadSpecial,
-		bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert, bytecode.OpNot, bytecode.OpToBool,
-		bytecode.OpGetIter, bytecode.OpForIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter,
-		bytecode.OpGetANext, bytecode.OpGetAwaitable, bytecode.OpConvertValue, bytecode.OpFormatSimple,
-		bytecode.OpUnpackSequence, bytecode.OpUnpackEx, bytecode.OpImportFrom,
-		bytecode.OpMatchMapping, bytecode.OpMatchSequence, bytecode.OpGetLen:
-		rd(in.B, 0)
-	case bytecode.OpStoreAttr:
-		rd(in.A, 0)
-		rd(in.C, 0)
-	case bytecode.OpLoadSuperAttr:
-		rd(in.B, 0)
-		if in.Flags&2 != 0 {
-			rd(in.B+1, 0)
-			rd(in.B+2, 0)
-		}
-	case bytecode.OpGetItem, bytecode.OpFormatWithSpec, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
-		rd(in.B, 0)
-		rd(in.C, 0)
-	case bytecode.OpStoreItem, bytecode.OpMapAdd, bytecode.OpDictMerge:
-		rd(in.A, 0)
-		rd(in.B, 0)
-		rd(in.C, 0)
-	case bytecode.OpDeleteItem, bytecode.OpSetAdd, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpSend:
-		rd(in.A, 0)
-		rd(in.B, 0)
-	case bytecode.OpEndAsyncFor:
-		rd(in.A, mkExc)
-	case bytecode.OpCall, bytecode.OpCallKw:
-		rd(in.B, 0)
-		buf = append(buf, mread{r: in.B + 1, nullOK: true})
-		runOf(in.B+2, in.C)
-		if in.Op == bytecode.OpCallKw {
-			rd(in.B+in.C+2, mkTuple)
-		}
-	case bytecode.OpCallEx:
-		rd(in.B, 0)
-		rd(in.B+2, 0)
-		buf = append(buf, mread{r: in.B + 3, need: mkDict, nullOK: true})
-	case bytecode.OpMakeFunction:
-		r := in.C
-		for _, f := range []struct {
-			flag uint8
-			need uint16
-		}{{0x01, mkTuple}, {0x02, mkDict}, {0x04, mkDict | mkTuple}, {0x08, mkTuple}, {0x10, 0}} {
-			if in.Flags&f.flag != 0 {
-				rd(r, f.need)
-				r++
+		// The exception and lasti that the loop writes.
+		for _, r := range []int32{h.Reg, h.Reg + 1} {
+			if r == h.Reg+1 && !h.Lasti {
+				break
+			}
+			if int(r) < v.nlocalsplus && v.kinds[r] == CO_FAST_FREE || r == 0 && v.cellArg0 {
+				return fmt.Errorf("bytecode: exception table entry %d stores the exception in a cell", i)
 			}
 		}
-	case bytecode.OpIntrinsic1:
-		switch in.C {
-		case INTRINSIC_STOPITERATION_ERROR:
-			rd(in.B, mkExc)
-		case INTRINSIC_LIST_TO_TUPLE:
-			buf = append(buf, mread{r: in.B, need: mkList, role: roleReadItems})
-		case INTRINSIC_TYPEVAR, INTRINSIC_PARAMSPEC, INTRINSIC_TYPEVARTUPLE:
-			rd(in.B, mkStr)
-		case INTRINSIC_SUBSCRIPT_GENERIC, INTRINSIC_TYPEALIAS:
-			rd(in.B, mkTuple)
-		default:
-			rd(in.B, 0)
-		}
-	case bytecode.OpIntrinsic2:
-		switch in.C {
-		case INTRINSIC_PREP_RERAISE_STAR:
-			rd(in.B, mkExc)
-			buf = append(buf, mread{r: in.B + 1, need: mkList, role: roleReadItems})
-		case INTRINSIC_TYPEVAR_WITH_BOUND, INTRINSIC_TYPEVAR_WITH_CONSTRAINTS:
-			rd(in.B, mkStr)
-			rd(in.B+1, 0)
-		case INTRINSIC_SET_FUNCTION_TYPE_PARAMS:
-			rd(in.B, mkFunc)
-			rd(in.B+1, 0)
-		default:
-			rd(in.B, 0)
-			rd(in.B+1, 0)
-		}
-	case bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildString, bytecode.OpBuildSlice:
-		runOf(in.B, in.C)
-	case bytecode.OpBuildMap:
-		runOf(in.B, 2*in.C)
-	case bytecode.OpBuildInterpolation:
-		rd(in.B, 0)
-		rd(in.B+1, mkStr)
-		if in.Flags&1 != 0 {
-			rd(in.B+2, mkStr)
-		}
-	case bytecode.OpBuildTemplate:
-		rd(in.B, mkTuple)
-		rd(in.C, mkTuple)
-	case bytecode.OpListAppend:
-		buf = append(buf, mread{r: in.A, role: roleAppend})
-		rd(in.B, 0)
-	case bytecode.OpListExtend:
-		buf = append(buf, mread{r: in.A, role: roleExtend})
-		rd(in.B, 0)
-	case bytecode.OpYield:
-		rd(in.B, 0)
-		if in.Flags&1 != 0 {
-			rd(in.C, 0)
-		}
-	case bytecode.OpCleanupThrow:
-		rd(in.B, mkExc)
-	case bytecode.OpRaise:
-		if in.A >= 0 {
-			rd(in.A, 0)
-		}
-		if in.B >= 0 {
-			rd(in.B, 0)
-		}
-	case bytecode.OpReraise:
-		rd(in.A, mkExc)
-		if in.B >= 0 {
-			rd(in.B, mkLasti)
-		}
-	case bytecode.OpPushExcInfo:
-		rd(in.B, mkExc)
-	case bytecode.OpPopExcept:
-		rd(in.A, mkExc|mkNone)
-	case bytecode.OpWithExceptStart:
-		rd(in.B, 0)
-		buf = append(buf, mread{r: in.B + 1, nullOK: true})
-		rd(in.C, mkExc)
-	case bytecode.OpImportName:
-		rd(in.C, 0)
-		rd(in.C+1, 0)
-	case bytecode.OpMatchClass:
-		rd(in.B, 0)
-		rd(in.B+1, 0)
-		rd(in.B+2, mkTuple)
-	case bytecode.OpMatchKeys:
-		rd(in.B, 0)
-		rd(in.C, mkTuple)
-	default:
-		// The binary operations and the comparisons.
-		if in.Op >= bytecode.OpAdd && in.Op <= bytecode.OpNotIn {
-			rd(in.B, 0)
-			rd(in.C, 0)
-		}
+		end = h.End
 	}
-	return buf
+	return nil
 }
 
-// writes returns the registers that the instruction at pc writes when it
-// goes on to the next instruction (or jumps), as ceval_loop.go writes
-// them. The partial writes of a failing instruction are partialWrites'.
-func (v *marshalVerifier) writes(pc int, buf []mwrite) []mwrite {
-	in := &v.instrs[pc]
-	wr := func(r int32, val mval) { buf = append(buf, mwrite{r: r, val: val, src: -1}) }
-	wrNull := func(r int32, val mval) { buf = append(buf, mwrite{r: r, val: val, null: true, src: -1}) }
-	any := mvalAny
-	switch in.Op {
-	case bytecode.OpMove:
-		buf = append(buf, mwrite{r: in.A, src: in.B})
-	case bytecode.OpLoadConst:
-		wr(in.A, constKinds(v.consts[in.B]))
-	case bytecode.OpLoadInt, bytecode.OpLoadCommonConstant, bytecode.OpNot, bytecode.OpToBool,
-		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn, bytecode.OpBuildSet,
-		bytecode.OpBuildSlice, bytecode.OpBuildTemplate, bytecode.OpCheckExcMatch,
-		bytecode.OpMatchMapping, bytecode.OpMatchSequence, bytecode.OpGetLen:
-		wr(in.A, mvalOf(mkOther))
-	case bytecode.OpLoadNone:
-		wr(in.A, mvalOf(mkNone))
-	case bytecode.OpLoadNull, bytecode.OpDeleteFast:
-		wrNull(in.A, mval{site: -1})
-	case bytecode.OpLoadDeref, bytecode.OpLoadFromDictOrDeref, bytecode.OpLoadName, bytecode.OpLoadGlobal,
-		bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals, bytecode.OpLoadAttr, bytecode.OpGetItem,
-		bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert,
-		bytecode.OpGetIter, bytecode.OpForIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter,
-		bytecode.OpGetANext, bytecode.OpGetAwaitable, bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx,
-		bytecode.OpLoadBuildClass, bytecode.OpYield, bytecode.OpSend, bytecode.OpCleanupThrow,
-		bytecode.OpWithExceptStart, bytecode.OpImportName, bytecode.OpImportFrom:
-		if in.Op == bytecode.OpCall || in.Op == bytecode.OpCallKw {
-			buf = v.partialWrites(pc, buf)
-		}
-		wr(in.A, any)
-	case bytecode.OpLoadMethod, bytecode.OpLoadSpecial:
-		wr(in.A, any)
-		wrNull(in.A+1, any)
-	case bytecode.OpLoadSuperAttr:
-		wr(in.A, any)
-		if in.Flags&1 != 0 {
-			wrNull(in.A+1, any)
-		}
-	case bytecode.OpMakeFunction:
-		wr(in.A, mvalOf(mkFunc))
-	case bytecode.OpIntrinsic1:
-		switch in.C {
-		case INTRINSIC_STOPITERATION_ERROR:
-			wr(in.A, mvalOf(mkExc))
-		case INTRINSIC_LIST_TO_TUPLE:
-			wr(in.A, mvalOf(mkTuple))
+// checkLoops checks that every loop of the code passes an OpJumpBackward
+// or an OpYield. orochi: inside a frame only OpJumpBackward checks the
+// eval breaker (signals, asynchronous exceptions, pending calls, another
+// thread's request for the GIL), as CPython's JUMP_BACKWARD does, and an
+// OpYield leaves the frame. The compiler makes every loop jump back with
+// an OpJumpBackward, but the loop of yield from and await, whose
+// JUMP_BACKWARD_NO_INTERRUPT (an OpJump) follows its OpYield. So no
+// marshal data can make a loop that holds the GIL for ever. The graph is
+// that of the instructions that a frame can reach from its start, with
+// the edges of the jumps, of the instructions that go on to the next one,
+// and of the exception table; without the OpJumpBackward and OpYield
+// instructions, it must have no cycle.
+func (v *marshalVerifier) checkLoops() error {
+	n := len(v.instrs)
+	// succ returns the instructions that the instruction at pc can go to.
+	succ := func(pc int) (out [3]int, k int) {
+		in := &v.instrs[pc]
+		switch in.Op {
+		case bytecode.OpJump, bytecode.OpJumpBackward:
+			out[k], k = int(in.A), k+1
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			out[k], out[k+1], k = int(in.B), pc+1, k+2
+		case bytecode.OpForIter, bytecode.OpSend:
+			out[k], out[k+1], k = int(in.C), pc+1, k+2
+		case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
 		default:
-			wr(in.A, any)
+			out[k], k = pc+1, k+1
 		}
-	case bytecode.OpIntrinsic2:
-		if in.C == INTRINSIC_PREP_RERAISE_STAR {
-			wr(in.A, mvalOf(mkExc|mkNone))
-		} else {
-			wr(in.A, any)
+		if h := v.handlerOf(pc); h != nil {
+			out[k], k = int(h.Target), k+1
 		}
-	case bytecode.OpBuildTuple:
-		t := mval{k: mkTuple, tlen: in.C, site: -1}
-		for i := int32(0); i < in.C; i++ {
-			ik := v.kindsOf(in.B+i, false).k
-			t.elems |= ik
-			if i < int32(len(t.pos)) {
-				t.pos[i] = ik
+		// Running off the end is the verifier's error.
+		j := 0
+		for _, to := range out[:k] {
+			if to < n {
+				out[j], j = to, j+1
 			}
 		}
-		wr(in.A, t)
-	case bytecode.OpBuildList:
-		wr(in.A, mval{k: mkList, site: int32(pc)})
-	case bytecode.OpBuildMap:
-		wr(in.A, mvalOf(mkDict))
-	case bytecode.OpBuildString, bytecode.OpConvertValue, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec:
-		wr(in.A, mvalOf(mkStr))
-	case bytecode.OpBuildInterpolation:
-		wr(in.A, mvalOf(mkInterp))
-	case bytecode.OpUnpackSequence:
-		for i := int32(0); i < in.C; i++ {
-			wr(in.A+i, any)
-		}
-	case bytecode.OpUnpackEx:
-		for i := int32(0); i < in.C&0xff+1+in.C>>8; i++ {
-			wr(in.A+i, any)
-		}
-	case bytecode.OpPushExcInfo:
-		wr(in.A, mvalOf(mkExc|mkNone))
-	case bytecode.OpCheckEgMatch:
-		wr(in.A, mvalOf(mkExc|mkNone))
-		wr(in.A+1, mvalOf(mkExc|mkNone))
-	case bytecode.OpMatchClass, bytecode.OpMatchKeys:
-		wr(in.A, mvalOf(mkTuple|mkNone))
-	default:
-		// The binary operations and rich comparisons.
-		if in.Op >= bytecode.OpAdd && in.Op <= bytecode.OpGe {
-			wr(in.A, any)
+		return out, j
+	}
+	cut := func(pc int) bool {
+		op := v.instrs[pc].Op
+		return op == bytecode.OpJumpBackward || op == bytecode.OpYield
+	}
+	// The instructions that a frame can reach: from the start, and through
+	// the instructions cut out of the graph (a generator goes on after its
+	// OpYield).
+	const (
+		unseen = iota
+		reached
+		open
+		done
+	)
+	state := make([]uint8, n)
+	work := []int32{0}
+	state[0] = reached
+	for len(work) > 0 {
+		pc := work[len(work)-1]
+		work = work[:len(work)-1]
+		out, k := succ(int(pc))
+		for _, to := range out[:k] {
+			if state[to] == unseen {
+				state[to] = reached
+				work = append(work, int32(to))
+			}
 		}
 	}
-	return buf
-}
-
-// partialWrites returns the registers that the instruction at pc may have
-// written when it fails: a call expands a bound method into its function
-// and self (_MAYBE_EXPAND_METHOD) before it calls, and an unpacking
-// stores the items it got.
-func (v *marshalVerifier) partialWrites(pc int, buf []mwrite) []mwrite {
-	in := &v.instrs[pc]
-	switch in.Op {
-	case bytecode.OpCall, bytecode.OpCallKw:
-		buf = append(buf, mwrite{r: in.B, val: mvalAny, src: -1}, mwrite{r: in.B + 1, val: mvalAny, null: true, src: -1})
-	case bytecode.OpUnpackSequence, bytecode.OpUnpackEx:
-		n := in.C
-		if in.Op == bytecode.OpUnpackEx {
-			n = in.C&0xff + 1 + in.C>>8
+	// A depth-first search of the graph without the instructions cut out
+	// finds a cycle as an edge to an instruction that it has not left. Its
+	// stack is as deep as the code is long, so an entry is small, and the
+	// successors are found again at each step.
+	type visit struct {
+		pc   int32
+		next int8
+	}
+	var stack []visit
+	for root := range v.instrs {
+		if state[root] != reached || cut(root) {
+			continue
 		}
-		for i := int32(0); i < n; i++ {
-			buf = append(buf, mwrite{r: in.A + i, val: mvalAny, null: true, src: -1})
+		state[root] = open
+		stack = append(stack[:0], visit{pc: int32(root)})
+		for len(stack) > 0 {
+			f := &stack[len(stack)-1]
+			out, k := succ(int(f.pc))
+			if int(f.next) == k {
+				state[f.pc] = done
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			to := out[f.next]
+			f.next++
+			if cut(to) {
+				continue
+			}
+			switch state[to] {
+			case open:
+				return fmt.Errorf("bytecode: instruction %d (%s): goes back to %d, in a loop without JumpBackward or Yield", f.pc, v.instrs[f.pc].Op, to)
+			case reached:
+				state[to] = open
+				stack = append(stack, visit{pc: int32(to)})
+			}
 		}
 	}
-	return buf
-}
-
-// kindsOf returns what the verifier knows of the register r: of a
-// localsplus, its kind; of a temporary register, its summary, without
-// None when notNone says the value is not None.
-func (v *marshalVerifier) kindsOf(r int32, notNone bool) mval {
-	if int(r) < v.nlocalsplus {
-		if v.isCellReg(r) {
-			return mvalOf(mkCell)
-		}
-		return mvalAny
-	}
-	m := v.sum[r]
-	if notNone && m.k&mkNone != 0 {
-		m.k &^= mkNone
-	}
-	return m
-}
-
-// successors returns the instructions that the instruction at pc goes on
-// to, other than through the exception table, with jump the one it goes
-// to when it jumps (-1: none) and fall whether it goes on to pc+1.
-func (v *marshalVerifier) successors(pc int) (jump int, fall bool) {
-	in := &v.instrs[pc]
-	switch in.Op {
-	case bytecode.OpJump, bytecode.OpJumpBackward:
-		return int(in.A), false
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		return int(in.B), true
-	case bytecode.OpForIter, bytecode.OpSend:
-		return int(in.C), true
-	case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
-		return -1, false
-	}
-	return -1, true
+	return nil
 }
 
 // handlerOf returns the entry of the exception table of the instruction
@@ -1308,225 +1873,23 @@ func (v *marshalVerifier) handlerOf(pc int) *bytecode.Handler {
 // verify runs the verification.
 func (v *marshalVerifier) verify() error {
 	n := len(v.instrs)
-	// Reachability, through the jumps and the exception table.
-	v.reachable = make([]bool, n)
-	stack := []int{0}
-	v.reachable[0] = true
-	visit := func(q int) {
-		if q < n && !v.reachable[q] {
-			v.reachable[q] = true
-			stack = append(stack, q)
-		}
-	}
-	for len(stack) > 0 {
-		pc := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		jump, fall := v.successors(pc)
-		if fall && pc+1 == n {
-			return fmt.Errorf("bytecode: instruction %d (%s): runs off the end of the code", pc, v.instrs[pc].Op)
-		}
-		if jump >= 0 {
-			visit(jump)
-		}
-		if fall {
-			visit(pc + 1)
-		}
-		if h := v.handlerOf(pc); h != nil {
-			visit(int(h.Target))
-		}
-	}
-
-	v.summarize()
-	v.followLists()
-	return v.flow()
-}
-
-// summarize computes the summaries of the temporary registers: the union
-// of what the reachable instructions write to each, until nothing changes.
-func (v *marshalVerifier) summarize() {
-	v.sum = make([]mval, v.nregs)
-	for i := range v.sum {
-		v.sum[i].site = -1
-	}
-	// The instructions whose writes depend on the summary of a register:
-	// the moves and OpBuildTuple.
-	deps := make(map[int32][]int)
-	var queue []int
-	var wbuf []mwrite
-	apply := func(pc int) {
-		wbuf = v.writes(pc, wbuf[:0])
-		wbuf = v.partialWrites(pc, wbuf)
-		for _, w := range wbuf {
-			if int(w.r) < v.nlocalsplus {
-				continue
-			}
-			val := w.val
-			if w.src >= 0 {
-				val = v.kindsOf(w.src, false)
-			}
-			if v.sum[w.r].join(val) {
-				queue = append(queue, deps[w.r]...)
-			}
-		}
-	}
-	for pc, in := range v.instrs {
-		if !v.reachable[pc] {
-			continue
-		}
-		switch in.Op {
-		case bytecode.OpMove:
-			deps[in.B] = append(deps[in.B], pc)
-		case bytecode.OpBuildTuple:
-			for i := int32(0); i < in.C; i++ {
-				deps[in.B+i] = append(deps[in.B+i], pc)
-			}
-		}
-	}
-	// What the loop writes when it enters a handler.
-	for i := range v.handlers {
-		h := &v.handlers[i]
-		if int(h.Reg) >= v.nlocalsplus {
-			v.sum[h.Reg].join(mvalOf(mkExc))
-		}
-		if h.Lasti && int(h.Reg+1) >= v.nlocalsplus {
-			v.sum[h.Reg+1].join(mvalOf(mkLasti))
-		}
-	}
-	for pc := range v.instrs {
-		if v.reachable[pc] {
-			apply(pc)
-		}
-	}
-	for len(queue) > 0 {
-		pc := queue[len(queue)-1]
-		queue = queue[:len(queue)-1]
-		apply(pc)
-	}
-}
-
-// followLists finds what the lists of each OpBuildList hold and whether
-// they escape.
-func (v *marshalVerifier) followLists() {
-	v.siteElems = make(map[int32]uint16)
-	v.siteEscaped = make(map[int32]bool)
-	var rbuf []mread
-	for pc, in := range v.instrs {
-		if !v.reachable[pc] {
-			continue
-		}
-		if in.Op == bytecode.OpBuildList {
-			for i := int32(0); i < in.C; i++ {
-				v.siteElems[int32(pc)] |= v.kindsOf(in.B+i, false).k
-			}
-		}
-		rbuf = v.reads(pc, rbuf[:0])
-		for _, rd := range rbuf {
-			m := v.kindsOf(rd.r, false)
-			if m.k&mkList == 0 {
-				continue
-			}
-			switch rd.role {
-			case roleMove, roleReadItems:
-			case roleAppend, roleExtend:
-				added := mkAny
-				if rd.role == roleAppend {
-					added = v.kindsOf(in.B, false).k
-				}
-				if m.site < 0 {
-					v.sitePoison = true
-				} else {
-					v.siteElems[m.site] |= added
-				}
-			default:
-				if m.site < 0 {
-					v.sitePoison = true
-				} else {
-					v.siteEscaped[m.site] = true
-				}
-			}
-		}
-	}
-}
-
-// The flow analysis. A state is two bitsets of the registers: maybeNull
-// (the register may be NULL) and then notNone (the value is known not to
-// be None).
-
-func (v *marshalVerifier) bit(s []uint64, r int32) bool {
-	return s[uint(r)/64]&(1<<(uint(r)%64)) != 0
-}
-
-func (v *marshalVerifier) setBit(s []uint64, r int32, on bool) {
-	if on {
-		s[uint(r)/64] |= 1 << (uint(r) % 64)
-	} else {
-		s[uint(r)/64] &^= 1 << (uint(r) % 64)
-	}
-}
-
-func (v *marshalVerifier) maybeNull(s []uint64, r int32) bool { return v.bit(s[:v.words], r) }
-func (v *marshalVerifier) notNone(s []uint64, r int32) bool   { return v.bit(s[v.words:], r) }
-
-// setValue records in s that the register r holds a new value: one that
-// may be NULL when null is true, and is not None when notNone is true.
-func (v *marshalVerifier) setValue(s []uint64, r int32, null, notNone bool) {
-	v.setBit(s[:v.words], r, null)
-	v.setBit(s[v.words:], r, notNone)
-}
-
-// entryState returns the state of a new frame of the code: the arguments
-// bound (initialize_locals), the cells and free variables made
-// (_PyFrame_MakeCellsAndFreeVars), the other registers NULL.
-func (v *marshalVerifier) entryState() []uint64 {
-	s := make([]uint64, 2*v.words)
-	for r := 0; r < v.nregs; r++ {
-		bound := r < v.nargs || v.isCellReg(int32(r))
-		v.setValue(s, int32(r), !bound, false)
-	}
-	return s
-}
-
-// join joins the state s into the state of the block b on entry,
-// reporting whether it changed.
-func (v *marshalVerifier) join(b int32, s []uint64) bool {
-	in := v.in[b]
-	if in == nil {
-		v.in[b] = append([]uint64(nil), s...)
-		return true
-	}
-	changed := false
-	for i := 0; i < v.words; i++ {
-		if x := in[i] | s[i]; x != in[i] {
-			in[i] = x
-			changed = true
-		}
-	}
-	for i := v.words; i < 2*v.words; i++ {
-		if x := in[i] & s[i]; x != in[i] {
-			in[i] = x
-			changed = true
-		}
-	}
-	return changed
-}
-
-// flow runs the analysis of the control flow, then checks every reachable
-// instruction in the state it runs in.
-func (v *marshalVerifier) flow() error {
-	n := len(v.instrs)
-	v.words = (v.nregs + 63) / 64
 	// The blocks: an instruction starts one when something jumps to it,
 	// when it is the target of a handler, or when the instruction before
 	// it jumps or ends.
 	leader := make([]bool, n+1)
 	leader[0] = true
-	for pc := range v.instrs {
-		jump, fall := v.successors(pc)
-		if jump >= 0 {
-			leader[jump] = true
+	for pc, in := range v.instrs {
+		switch in.Op {
+		case bytecode.OpJump, bytecode.OpJumpBackward:
+			leader[in.A] = true
 			leader[pc+1] = true
-		}
-		if !fall {
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			leader[in.B] = true
+			leader[pc+1] = true
+		case bytecode.OpForIter, bytecode.OpSend:
+			leader[in.C] = true
+			leader[pc+1] = true
+		case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
 			leader[pc+1] = true
 		}
 	}
@@ -1540,221 +1903,110 @@ func (v *marshalVerifier) flow() error {
 		}
 		v.blockOf[pc] = int32(len(v.starts) - 1)
 	}
-	v.in = make([][]uint64, len(v.starts))
-	v.join(0, v.entryState())
-	queued := make([]bool, len(v.starts))
-	queue := []int32{0}
-	queued[0] = true
-	enqueue := func(b int32) {
-		if !queued[b] {
-			queued[b] = true
-			queue = append(queue, b)
-		}
-	}
-	for len(queue) > 0 {
-		b := queue[0]
-		queue = queue[1:]
-		queued[b] = false
-		if err := v.runBlock(b, false, enqueue); err != nil {
-			return err
-		}
-	}
+	nblocks := len(v.starts)
+
+	v.work = make([]aval, v.nregs)
+	v.stamp = make([]uint32, v.nregs)
+	v.read = make([]bool, v.nregs)
+	v.siteElems = make(map[int32]uint16)
+	v.siteEscaped = make(map[int32]bool)
+	v.constTuples = make(map[*Object]aval)
+
+	// The registers of the blocks' states: those that a block reads before
+	// it writes them. A block reads the others only after it writes them.
+	v.mode = vmEffects
 	for b := range v.starts {
-		if v.in[b] != nil {
-			if err := v.runBlock(int32(b), true, nil); err != nil {
-				return err
-			}
+		v.runBlock(b)
+	}
+	for r, read := range v.read {
+		if read {
+			v.gRegs = append(v.gRegs, int32(r))
 		}
 	}
-	return nil
-}
+	if int64(nblocks)*int64(len(v.gRegs)) > marshal_MAX_STATES {
+		return fmt.Errorf("code: %d blocks of %d registers", nblocks, len(v.gRegs))
+	}
 
-// runBlock runs the block b from its state on entry, joining the states
-// that it passes on into the blocks they go to (enqueue gets those that
-// changed), and, with check, checks each instruction.
-func (v *marshalVerifier) runBlock(b int32, check bool, enqueue func(int32)) error {
-	n := len(v.instrs)
-	s := append([]uint64(nil), v.in[b]...)
-	exc := make([]uint64, len(s))
-	var rbuf []mread
-	var wbuf []mwrite
-	pass := func(to int, st []uint64) {
-		tb := v.blockOf[to]
-		if v.join(tb, st) && enqueue != nil {
-			enqueue(tb)
+	// The states of the blocks, from the state of a new frame.
+	v.mode = vmFlow
+	v.in = make([][]aval, nblocks)
+	v.dirty = make([]bool, nblocks)
+	entry := make([]aval, len(v.gRegs))
+	for i, r := range v.gRegs {
+		switch {
+		case v.isCellReg(r):
+			entry[i] = avOf(mkCell)
+		case int(r) < v.nargs:
+			entry[i] = avObj
+		default:
+			entry[i] = avNull
 		}
 	}
-	for pc := int(v.starts[b]); pc < n; pc++ {
-		if pc > int(v.starts[b]) && v.blockOf[pc] != b {
-			// The next block: the previous instruction falls through.
-			pass(pc, s)
-			return nil
-		}
-		in := &v.instrs[pc]
-		if check {
-			if err := v.checkInstr(pc, s); err != nil {
-				return err
-			}
-		}
-		// The exception table: the state before the instruction, with what
-		// a failing instruction may have written, and the exception (and
-		// lasti) that the loop stores.
-		if h := v.handlerOf(pc); h != nil {
-			copy(exc, s)
-			for _, w := range v.partialWrites(pc, wbuf[:0]) {
-				v.setValue(exc, w.r, v.maybeNull(exc, w.r), false)
-			}
-			v.setValue(exc, h.Reg, false, true)
-			if h.Lasti {
-				v.setValue(exc, h.Reg+1, false, true)
-			}
-			pass(int(h.Target), exc)
-		}
-		jump, fall := v.successors(pc)
-		// The state after the instruction, with the refinements of the
-		// branches that test None.
-		wbuf = v.writes(pc, wbuf[:0])
-		var jumpState []uint64
-		switch in.Op {
-		case bytecode.OpForIter:
-			// The exhausted iterator jumps without writing A.
-			jumpState = append([]uint64(nil), s...)
-		case bytecode.OpJumpIfNotNone:
-			jumpState = append([]uint64(nil), s...)
-			v.setBit(jumpState[v.words:], in.A, true)
-		case bytecode.OpJumpIfNone:
-			jumpState = append([]uint64(nil), s...)
-			v.setBit(s[v.words:], in.A, true)
-		case bytecode.OpCheckFast:
-			v.setBit(s[:v.words], in.A, false)
-		}
-		for _, w := range wbuf {
-			if w.src >= 0 {
-				v.setValue(s, w.r, v.maybeNull(s, w.src), v.notNone(s, w.src))
-			} else {
-				v.setValue(s, w.r, w.null, w.val.k&mkNone == 0)
-			}
-		}
-		_ = rbuf
-		if jump >= 0 {
-			if jumpState == nil {
-				jumpState = s
-			}
-			pass(jump, jumpState)
-		}
-		if !fall {
-			return nil
+	v.in[0], v.dirty[0] = entry, true
+	// The work of a pass over the blocks, and the passes that may take.
+	for pc := range v.instrs {
+		if v.handlerOf(pc) != nil {
+			v.nraise++
 		}
 	}
-	return nil
-}
-
-// checkInstr checks the instruction at pc in the state s it runs in.
-func (v *marshalVerifier) checkInstr(pc int, s []uint64) error {
-	in := &v.instrs[pc]
-	fail := func(format string, args ...any) error {
-		return fmt.Errorf("bytecode: instruction %d (%s): "+format, append([]any{pc, in.Op}, args...)...)
-	}
-	val := func(r int32) mval { return v.kindsOf(r, v.notNone(s, r)) }
-	for _, rd := range v.reads(pc, nil) {
-		if !rd.nullOK && v.maybeNull(s, rd.r) {
-			return fail("register r%d may be NULL", rd.r)
-		}
-		if rd.need != 0 {
-			if k := val(rd.r).k; k&^rd.need != 0 || k == 0 {
-				return fail("register r%d may hold another object than the instruction reads", rd.r)
-			}
-		}
-	}
-	// What the instruction writes to a register of a cell must be a cell,
-	// as must the exception of a handler.
-	for _, w := range v.writes(pc, nil) {
-		if v.isCellReg(w.r) {
-			k := w.val.k
-			if w.src >= 0 {
-				k = val(w.src).k
-			}
-			if k&^mkCell != 0 {
-				return fail("writes another object than a cell to the cell r%d", w.r)
-			}
-		}
-	}
-	for _, w := range v.partialWrites(pc, nil) {
-		if v.isCellReg(w.r) {
-			return fail("may write another object than a cell to the cell r%d", w.r)
-		}
-	}
-	if h := v.handlerOf(pc); h != nil && (v.isCellReg(h.Reg) || h.Lasti && v.isCellReg(h.Reg+1)) {
-		return fail("its handler stores the exception in a cell")
-	}
-	// The tuples and lists that the loop reads the items of.
-	tupleOf := func(r int32, items uint16, length func(int32) bool) error {
-		t := val(r)
-		if t.tlen < 0 || t.elems&^items != 0 || !length(t.tlen) {
-			return fail("register r%d may hold another tuple than the instruction reads", r)
-		}
-		return nil
-	}
-	switch in.Op {
-	case bytecode.OpCallKw:
-		// The names of the keyword arguments.
-		return tupleOf(in.B+in.C+2, mkStr, func(n int32) bool { return n <= in.C })
-	case bytecode.OpMakeFunction:
-		code := v.consts[in.B]
-		if !PyCode_Check(code) {
-			return fail("constant %d is not a code object", in.B)
-		}
-		nfree := asCode(code).coNfreevars
-		if (in.Flags&0x08 != 0) != (nfree > 0) {
-			return fail("the closure does not match the %d free variables of the code", nfree)
-		}
-		r := in.C
-		for _, flag := range []uint8{0x01, 0x02, 0x04, 0x08} {
-			if in.Flags&flag == 0 {
+	pass := 3*int64(n) + v.reads + (2*int64(nblocks)+v.nraise+1)*int64(len(v.gRegs))
+	v.limit = v.steps + marshal_MAX_PASSES*pass + 1<<20
+	for changed := true; changed; {
+		changed = false
+		for b := 0; b < nblocks; b++ {
+			if !v.dirty[b] {
 				continue
 			}
-			switch flag {
-			case 0x04:
-				// Annotations are a dict or a tuple of pairs
-				// (func_get_annotation_dict).
-				if a := val(r); a.k&mkTuple != 0 && (a.tlen < 0 || a.tlen%2 != 0) {
-					return fail("the annotations are not pairs")
-				}
-			case 0x08:
-				if err := tupleOf(r, mkCell, func(n int32) bool { return int(n) == nfree }); err != nil {
-					return err
-				}
+			v.dirty[b], changed = false, true
+			v.runBlock(b)
+			if v.err != nil {
+				return v.err
 			}
-			r++
-		}
-	case bytecode.OpIntrinsic1:
-		if in.C == INTRINSIC_TYPEALIAS {
-			// The name, the type parameters and the function that computes
-			// the value (_Py_make_typealias).
-			t := val(in.B)
-			if t.tlen != 3 || t.pos[0]&^mkStr != 0 || t.pos[1]&^(mkNone|mkTuple) != 0 {
-				return fail("register r%d may hold another tuple than the instruction reads", in.B)
+			if v.steps > v.limit {
+				return fmt.Errorf("code: too complex to verify")
 			}
 		}
-	case bytecode.OpIntrinsic2:
-		if in.C == INTRINSIC_PREP_RERAISE_STAR {
-			// The list of exceptions, which must hold exceptions or None.
-			l := val(in.B + 1)
-			if v.sitePoison || l.site < 0 || v.siteEscaped[l.site] || v.siteElems[l.site]&^(mkExc|mkNone) != 0 {
-				return fail("register r%d may hold another list than one of exceptions", in.B+1)
-			}
-		}
-	case bytecode.OpBuildTemplate:
-		// The strings and the interpolations between them
-		// (_PyTemplate_Build).
-		ns := val(in.B).tlen
-		if err := tupleOf(in.B, mkStr, func(n int32) bool { return n >= 1 }); err != nil {
-			return err
-		}
-		return tupleOf(in.C, mkInterp, func(n int32) bool { return n == ns-1 })
-	case bytecode.OpMatchClass:
-		// The names of the keyword patterns.
-		return tupleOf(in.B+2, mkStr, func(int32) bool { return true })
 	}
-	return nil
+
+	// The lists of INTRINSIC_PREP_RERAISE_STAR.
+	v.mode = vmFinal
+	for b := 0; b < nblocks; b++ {
+		if v.in[b] != nil {
+			v.runBlock(b)
+		}
+	}
+	for i := 0; i < len(v.preps); i += 2 {
+		pc, site := v.preps[i], v.preps[i+1]
+		if site < 0 || v.siteEscaped[site] || v.siteElems[site]&^(mkExc|mkNone) != 0 {
+			v.pc = int(pc)
+			v.fail("register r%d may hold another list than one of exceptions", v.instrs[pc].B+1)
+			return v.err
+		}
+	}
+	return v.err
+}
+
+// runBlock runs the block b from its state on entry.
+func (v *marshalVerifier) runBlock(b int) {
+	v.cur++
+	if v.mode != vmEffects {
+		for i, r := range v.gRegs {
+			v.set(r, v.in[b][i])
+		}
+		v.steps += int64(len(v.gRegs))
+	}
+	n := len(v.instrs)
+	for pc := int(v.starts[b]); ; pc++ {
+		if !v.step(pc) || v.err != nil {
+			return
+		}
+		if pc+1 == n {
+			v.fail("runs off the end of the code")
+			return
+		}
+		if v.blockOf[pc+1] != int32(b) {
+			v.flowTo(pc+1, -1, nil)
+			return
+		}
+	}
 }

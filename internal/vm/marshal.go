@@ -671,8 +671,9 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		if !W_SIZE(n, p) {
 			return
 		}
-		// orochi: C reads the size of the list at each step, which is
-		// the same, as writing never runs Python code.
+		// orochi: C reads the size once. Writing runs no Python code, so
+		// the list keeps it, but the loop also stops at the list's end,
+		// past which C would read.
 		for i = 0; i < n && i < PyList_GET_SIZE(l); i++ {
 			w_object(ts, PyList_GET_ITEM(l, i), p)
 		}

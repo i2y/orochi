@@ -1,0 +1,1691 @@
+package vm
+
+// Tests of marshal.go and marshal_code.go. Values are written and read as
+// CPython 3.14 writes and reads them (differential tests against CPython),
+// with the same errors. Code objects hold orochi's bytecode, which only
+// orochi reads: the tests write and read the code of the test programs
+// and of constructs that they lack, compare what they read with what was
+// written, run it, and check that data that the validation rejects fails
+// cleanly, with "bad marshal data (...)".
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// marshalInterpreter starts an interpreter as the start-up does, with the
+// configuration of -I and PYTHONHASHSEED=0, calls run with its thread
+// state, finalizes it, and returns what it wrote to its standard output
+// and error. A panic of the interpreter fails the test.
+func marshalInterpreter(t *testing.T, run func(ts *ThreadState)) (string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	var failure string
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
+			}
+		}()
+		var config PyConfig
+		PyConfig_InitIsolatedConfig(&config)
+		config.Stdin = strings.NewReader("")
+		config.Stdout = &stdout
+		config.Stderr = &stderr
+		config.WriteBytecode = 0
+		config.UseHashSeed = 1 // PYTHONHASHSEED=0, as runCPython runs CPython
+		config.HashSeed = 0
+		ts, status := Py_InitializeFromConfig(&config)
+		if _PyStatus_EXCEPTION(status) {
+			failure = fmt.Sprintf("start-up: %s: %s", status.Func, status.ErrMsg)
+			return
+		}
+		run(ts)
+		Py_FinalizeEx(ts)
+	}()
+	if failure != "" {
+		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
+	}
+	return stdout.String(), stderr.String()
+}
+
+// runMarshalProgram runs src as runOrochi does (the orochi command with
+// -P -s -B -c src) and returns what it wrote to the standard output and
+// error.
+func runMarshalProgram(t *testing.T, src string) (string, string) {
+	t.Helper()
+	out, errOut, _ := runOrochi(src)
+	return out, errOut
+}
+
+// checkMarshalProgram runs src with orochi and with CPython 3.14 and fails
+// the test when their standard output or error differ.
+func checkMarshalProgram(t *testing.T, src string) {
+	t.Helper()
+	wantOut, wantErr, _ := runCPythonFull(t, src)
+	gotOut, gotErr := runMarshalProgram(t, src)
+	if gotOut != wantOut {
+		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
+	}
+	if gotErr != wantErr {
+		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+	}
+}
+
+// marshalPrelude imports marshal and defines values, the values that the
+// differential tests write and read: one of each type that marshal writes,
+// the limits of each encoding and shared objects; show(v), a text of v and
+// of the types in it; and F, a file that marshal.dump writes to and
+// marshal.load reads from (read for orochi, readinto for CPython). The
+// strs of values are made at run time, or interned with sys.intern, so
+// that they are interned alike in both interpreters.
+//
+// orochi: there are no bytearray and memoryview yet, the other bytes-like
+// objects that marshal writes.
+const marshalPrelude = `import marshal, sys
+
+def s(*parts):
+    return ''.join(parts)
+
+def show(v, depth=0):
+    t = type(v).__name__
+    if depth > 120:
+        return t + ' ...'
+    if isinstance(v, (set, frozenset)):
+        return t + '{' + ', '.join(sorted(show(x, depth + 1) for x in v)) + '}'
+    if isinstance(v, (tuple, list)):
+        return t + '(' + ', '.join(show(x, depth + 1) for x in v) + ')'
+    if isinstance(v, dict):
+        return t + '{' + ', '.join(show(k, depth + 1) + ': ' + show(x, depth + 1) for k, x in v.items()) + '}'
+    if isinstance(v, float):
+        return t + ' ' + (v.hex() if v == v else 'nan')
+    if isinstance(v, complex):
+        return t + ' ' + show(v.real) + ' ' + show(v.imag)
+    if isinstance(v, slice):
+        return t + '(' + show(v.start) + ', ' + show(v.stop) + ', ' + show(v.step) + ')'
+    return t + ' ' + repr(v)
+
+class F:
+    def __init__(self, data=b''):
+        self.data = data
+        self.pos = 0
+        self.written = []
+    def read(self, n=-1):
+        if n < 0:
+            n = len(self.data) - self.pos
+        b = self.data[self.pos:self.pos + n]
+        self.pos += len(b)
+        return b
+    def readinto(self, m):
+        b = self.read(len(m))
+        m[:len(b)] = b
+        return len(b)
+    def write(self, b):
+        self.written.append(bytes(b))
+        return len(b)
+
+shared_str = s('sha', 'red')
+shared_tuple = (1, s('x', 'y'))
+deep = []
+for _ in range(100):
+    deep = [deep]
+values = [
+    None, True, False, ..., StopIteration,
+    0, 1, -1, 255, 256, -5, -6, 2**15, -2**15, 2**30, -2**30, 2**31 - 1, -2**31, 2**31,
+    -2**31 - 1, 2**45 - 1, 2**62, 2**63, -2**64, 2**100, -(3**200), int(s('1') * 60),
+    0.0, -0.0, 1.5, 1e300, -1e-300, float('inf'), float('-inf'), float('nan'), 1 / 3, 5e-324,
+    1j, complex(1.5, -2.5), complex(float('nan'), float('-inf')),
+    b'', b'a', bytes(range(256)), b'abc' * 100,
+    s(), s('a'), s('ab', 'c'), s('\xe9'), s('\xfcn\xefc\xf6d\xe9'), s('\u4e2d\u6587'),
+    s('\U0001f600'), s('\ud800'), s('x') * 300, s('y') * 255, s('y') * 256,
+    sys.intern(s('interned', '_name')), sys.intern(s('i')), s('\x00'),
+    sys.intern(s('long') * 100), sys.intern(s('\xe9t\xe9')),
+    (), (1,), (1, 2, 3), tuple(range(255)), tuple(range(256)), ((1, 2), (3, (4,))), (1, 2) * 100,
+    [], [1, [2, [3]]], [shared_tuple, shared_tuple], [shared_str, shared_str, (shared_str,)],
+    {}, {s('a'): 1, s('b'): [2]}, {1: 2, (1, 2): 3, None: shared_str}, {s('k'): {s('k2'): ()}},
+    set(), {1, 2, 3}, frozenset({s('a'), s('b')}), frozenset({frozenset({1}), 2}),
+    {1.5, -0.0, s('z')}, frozenset(), {(1, 2), (3,)}, {1.5, 1.5 + 0}, frozenset(range(50)),
+    slice(1, 2, 3), slice(None), slice(s('a'), (1,), None),
+    [1.5, 1.5, 7**30, 7**30], deep,
+]
+`
+
+// TestMarshalDumpsSameAsCPython compares marshal.dumps of values in every
+// version: the same bytes in versions 0 to 2, and in versions 3 to 5 the
+// same bytes but for FLAG_REF, whose objects differ (see
+// w_uniquely_referenced), so the bytes are compared with their references
+// resolved (marshalCanon).
+func TestMarshalDumpsSameAsCPython(t *testing.T) {
+	src := marshalPrelude + `
+for i, v in enumerate(values):
+    for version in range(6):
+        try:
+            print(i, version, marshal.dumps(v, version).hex())
+        except Exception as e:
+            print(i, version, type(e).__name__ + ':', e)
+`
+	want := strings.Split(runCPython(t, src), "\n")
+	gotOut, gotErr := runMarshalProgram(t, src)
+	if gotErr != "" {
+		t.Fatalf("stderr:\n%s", gotErr)
+	}
+	got := strings.Split(gotOut, "\n")
+	if len(got) != len(want) {
+		t.Fatalf("%d lines, want %d", len(got), len(want))
+	}
+	exact := 0
+	for i := range got {
+		g, w := strings.Fields(got[i]), strings.Fields(want[i])
+		if got[i] == want[i] {
+			exact++
+			if len(w) == 3 {
+				if d, ok := marshalDumpsDifferences[w[2]]; ok {
+					t.Errorf("value %s, version %s: marshal.dumps now writes CPython's bytes: "+
+						"remove them from marshalDumpsDifferences (%s)", w[0], w[1], d.reason)
+				}
+			}
+			continue
+		}
+		if len(g) != 3 || len(w) != 3 || g[0] != w[0] || g[1] != w[1] {
+			t.Errorf("got  %s\nwant %s", got[i], want[i])
+			continue
+		}
+		if d, ok := marshalDumpsDifferences[w[2]]; ok && d.got == g[2] {
+			continue
+		}
+		version, _ := strconv.Atoi(g[1])
+		gb, err1 := hex.DecodeString(g[2])
+		wb, err2 := hex.DecodeString(w[2])
+		if version < 3 || err1 != nil || err2 != nil {
+			t.Errorf("value %s, version %d:\ngot  %s\nwant %s", g[0], version, g[2], w[2])
+			continue
+		}
+		gc, err1 := marshalCanon(gb)
+		wc, err2 := marshalCanon(wb)
+		if err1 != nil || err2 != nil || gc != wc {
+			t.Errorf("value %s, version %d (%v, %v):\ngot  %s\nwant %s", g[0], version, err1, err2, g[2], w[2])
+		}
+	}
+	t.Logf("%d of %d dumps are CPython's bytes", exact, len(got)-1)
+}
+
+// marshalLatin1NotInterned is the reason of marshalDumpsDifferences.
+const marshalLatin1NotInterned = "CPython interns the strs of one Latin-1 character when it starts " +
+	"(init_global_interned_strings), orochi's unicodeobject.go only when something interns them, " +
+	"so marshal writes them with the type codes of strs that are not interned"
+
+// marshalDumpsDifferences holds bytes of TestMarshalDumpsSameAsCPython
+// that orochi does not write as CPython does, by CPython's bytes in hex:
+// orochi's bytes and the reason. The test fails when CPython's bytes are
+// written.
+var marshalDumpsDifferences = map[string]struct{ got, reason string }{
+	"f402000000c3a9": {"f502000000c3a9", marshalLatin1NotInterned}, // '\xe9', versions 3 to 5
+	"f40100000000":   {"f50100000000", marshalLatin1NotInterned},   // '\x00', version 3
+	"da0100":         {"fa0100", marshalLatin1NotInterned},         // '\x00', versions 4 and 5
+}
+
+// marshalCanon returns a text of data, marshal data without code objects,
+// in which each object's type code has no FLAG_REF and each TYPE_REF is
+// the text of the object it refers to: the texts of two dumps of a value
+// whose parts are shared differently are the same.
+func marshalCanon(data []byte) (string, error) {
+	var refs []string
+	pos := 0
+	take := func(n int) ([]byte, error) {
+		if n < 0 || n > len(data)-pos {
+			return nil, fmt.Errorf("short data at %d", pos)
+		}
+		b := data[pos : pos+n]
+		pos += n
+		return b, nil
+	}
+	long := func() (int, error) {
+		b, err := take(4)
+		if err != nil {
+			return 0, err
+		}
+		return int(int32(binary.LittleEndian.Uint32(b))), nil
+	}
+	var object func() (string, error)
+	items := func(n int) (string, error) {
+		parts := make([]string, 0, n)
+		for range n {
+			s, err := object()
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, s)
+		}
+		return "(" + strings.Join(parts, ",") + ")", nil
+	}
+	object = func() (string, error) {
+		b, err := take(1)
+		if err != nil {
+			return "", err
+		}
+		code := b[0] &^ FLAG_REF
+		idx := -1
+		if b[0]&FLAG_REF != 0 {
+			idx = len(refs)
+			refs = append(refs, "<in progress>")
+		}
+		var s string
+		var p []byte
+		var n int
+		switch code {
+		case TYPE_NULL, TYPE_NONE, TYPE_FALSE, TYPE_TRUE, TYPE_STOPITER, TYPE_ELLIPSIS:
+			s = string(code)
+		case TYPE_REF:
+			if n, err = long(); err != nil {
+				return "", err
+			}
+			if n < 0 || n >= len(refs) {
+				return "", fmt.Errorf("bad reference %d", n)
+			}
+			return refs[n], nil
+		case TYPE_INT, TYPE_BINARY_FLOAT, TYPE_BINARY_COMPLEX:
+			size := map[byte]int{TYPE_INT: 4, TYPE_BINARY_FLOAT: 8, TYPE_BINARY_COMPLEX: 16}[code]
+			if p, err = take(size); err != nil {
+				return "", err
+			}
+			s = string(code) + hex.EncodeToString(p)
+		case TYPE_LONG:
+			if n, err = long(); err != nil {
+				return "", err
+			}
+			m := n
+			if m < 0 {
+				m = -m
+			}
+			if p, err = take(2 * m); err != nil {
+				return "", err
+			}
+			s = fmt.Sprintf("l%d:%x", n, p)
+		case TYPE_FLOAT, TYPE_COMPLEX, TYPE_SHORT_ASCII, TYPE_SHORT_ASCII_INTERNED:
+			count := 1
+			if code == TYPE_COMPLEX {
+				count = 2
+			}
+			s = string(code)
+			for range count {
+				if p, err = take(1); err != nil {
+					return "", err
+				}
+				if p, err = take(int(p[0])); err != nil {
+					return "", err
+				}
+				s += ":" + hex.EncodeToString(p)
+			}
+		case TYPE_STRING, TYPE_UNICODE, TYPE_INTERNED, TYPE_ASCII, TYPE_ASCII_INTERNED:
+			if n, err = long(); err != nil {
+				return "", err
+			}
+			if p, err = take(n); err != nil {
+				return "", err
+			}
+			s = string(code) + hex.EncodeToString(p)
+		case TYPE_TUPLE, TYPE_LIST, TYPE_SET, TYPE_FROZENSET, TYPE_SMALL_TUPLE, TYPE_SLICE:
+			switch code {
+			case TYPE_SMALL_TUPLE:
+				if p, err = take(1); err != nil {
+					return "", err
+				}
+				n = int(p[0])
+			case TYPE_SLICE:
+				n = 3
+			default:
+				if n, err = long(); err != nil {
+					return "", err
+				}
+			}
+			if s, err = items(n); err != nil {
+				return "", err
+			}
+			s = string(code) + s
+		case TYPE_DICT:
+			s = "{"
+			for {
+				k, err := object()
+				if err != nil {
+					return "", err
+				}
+				if k == string(TYPE_NULL) {
+					break
+				}
+				v, err := object()
+				if err != nil {
+					return "", err
+				}
+				s += k + ":" + v + ","
+			}
+			s += "}"
+		default:
+			return "", fmt.Errorf("type code %q at %d", code, pos-1)
+		}
+		if idx >= 0 {
+			refs[idx] = s
+		}
+		return s, nil
+	}
+	s, err := object()
+	if err == nil && pos != len(data) {
+		err = fmt.Errorf("%d bytes after the object", len(data)-pos)
+	}
+	return s, err
+}
+
+// TestMarshalLoadsSameAsCPython reads what CPython writes of values in
+// every version and what orochi writes, with marshal.loads and
+// marshal.load, and compares the values read.
+func TestMarshalLoadsSameAsCPython(t *testing.T) {
+	dumps := runCPython(t, marshalPrelude+`
+for v in values:
+    d = {}
+    for version in range(6):
+        try:
+            d[version] = marshal.dumps(v, version).hex()
+        except ValueError:
+            pass
+    print(repr(d) + ',')
+`)
+	checkMarshalProgram(t, marshalPrelude+`
+dumps = [
+`+dumps+`]
+for i, (v, data) in enumerate(zip(values, dumps)):
+    for version, h in data.items():
+        x = marshal.loads(bytes.fromhex(h))
+        print(i, version, show(x), show(x) == show(v))
+        y = marshal.loads(marshal.dumps(v, version))
+        if show(y) != show(v):
+            print(i, version, 'round trip', show(y))
+for version in range(6):
+    for v in ([shared_tuple, shared_tuple], [shared_str, shared_str, (shared_str,)]):
+        x = marshal.loads(marshal.dumps(v, version))
+        print(version, x[0] is x[1], x[0] == v[0], show(x))
+    vs = values if version == 5 else [v for v in values if type(v) is not slice]
+    x = marshal.loads(marshal.dumps(vs, version))
+    print(version, len(x), show(x) == show(vs))
+f = F()
+for v in (1, s('two'), [3.0], None, values):
+    marshal.dump(v, f)
+marshal.dump(shared_tuple, f, 2)
+g = F(b''.join(f.written))
+for _ in range(7):
+    try:
+        print(show(marshal.load(g)))
+    except Exception as e:
+        print(type(e).__name__ + ':', e)
+print(len(f.written), g.pos == len(g.data))
+`)
+}
+
+// marshalBadData is marshal data that marshal.loads rejects, or that is
+// unusual and read.
+var marshalBadData = []string{
+	"",                                  // nothing
+	"?",                                 // unknown type code
+	"\x01",                              // unknown type code
+	"i\x01\x02",                         // short int
+	"l",                                 // short long
+	"l\x01\x00\x00\x00\x00\x80",         // digit out of range
+	"l\x01\x00\x00\x00\x00\x00",         // unnormalized long
+	"l\x02\x00\x00\x00\x01\x00\x00\x00", // unnormalized long
+	"l\x00\x00\x00\x80",                 // long size out of range
+	"l\xff\xff\xff\x7f",                 // short long
+	"l\x00\x00\x00\x00",                 // zero
+	"l\xfe\xff\xff\xff\x01\x00\x02\x00", // negative
+	"l\x03\x00\x00\x00\xff\x7f\xff\x7f\xff\x7f", // 2**45 - 1
+	"g\x00\x00\x00",                         // short binary float
+	"y\x00\x00\x00\x00\x00\x00\x00\x00",     // short binary complex
+	"f\x03abc",                              // bad float text
+	"f\x031.5",                              // float text
+	"f\x03inf",                              // float text
+	"f\x05",                                 // short float text
+	"x\x031.5\x01x",                         // bad complex text
+	"x\x031.5\x04-2.5",                      // complex text
+	"s\xff\xff\xff\xff",                     // bytes size out of range
+	"s\x05\x00\x00\x00ab",                   // short bytes
+	"u\x02\x00\x00\x00\xff\xfe",             // bad UTF-8
+	"u\x03\x00\x00\x00\xed\xa0\x80",         // surrogate
+	"u\xff\xff\xff\x7f",                     // short str
+	"u\xff\xff\xff\xff",                     // str size out of range
+	"a\x01\x00\x00\x00\xff",                 // ASCII that is not
+	"z\x01\xe9",                             // short ASCII that is not
+	"Z\x02ab",                               // interned short ASCII
+	"t\x02\x00\x00\x00ab",                   // interned
+	"t\x02\x00\x00\x00\xc3\xa9",             // interned, not ASCII
+	"A\x00\x00\x00\x00",                     // empty interned ASCII
+	"(\x02\x00\x00\x00N",                    // short tuple
+	"(\x00\x00\x00\x80",                     // tuple size out of range
+	")\x01",                                 // short small tuple
+	")\x020N",                               // NULL in a tuple
+	"[\xff\xff\xff\xff",                     // list size out of range
+	"[\x01\x00\x00\x000",                    // NULL in a list
+	"[\x02\x00\x00\x00N",                    // short list
+	"{N",                                    // dict without its end
+	"{0",                                    // empty dict
+	"{N0",                                   // NULL value
+	"{[\x00\x00\x00\x00N0",                  // unhashable key
+	"<\x01\x00\x00\x000",                    // NULL in a set
+	"<\xff\xff\xff\xff",                     // set size out of range
+	"<\x01\x00\x00\x00[\x00\x00\x00\x00",    // unhashable element
+	">\x00\x00\x00\x00",                     // empty frozenset
+	">\x02\x00\x00\x00NN",                   // the same element twice
+	">\x01\x00\x00\x000",                    // NULL in a frozenset
+	":NN",                                   // short slice
+	":NNN",                                  // slice
+	":N0N",                                  // NULL in a slice
+	"r\x00\x00\x00\x00",                     // invalid reference
+	"r\xff\xff\xff\xff",                     // negative reference
+	"\xdb\x01\x00\x00\x00r\x00\x00\x00\x00", // list containing itself
+	"\xa8\x01\x00\x00\x00r\x00\x00\x00\x00", // tuple containing itself
+	"\xa9\x01r\x00\x00\x00\x00",             // small tuple containing itself
+	"\xbe\x01\x00\x00\x00r\x00\x00\x00\x00", // frozenset containing itself
+	"\xbc\x01\x00\x00\x00r\x00\x00\x00\x00", // set containing itself
+	"\xfb\xe9\x01\x00\x00\x00r\x00\x00\x00\x00r\x01\x00\x00\x000", // dict containing itself
+	"\xba\xe9\x01\x00\x00\x00r\x01\x00\x00\x00r\x00\x00\x00\x00",  // slice containing itself
+	"0",                                     // NULL
+	"S",                                     // StopIteration
+	".",                                     // Ellipsis
+	"\xce",                                  // None with FLAG_REF
+	"\xe9\x01\x00\x00\x00",                  // int with FLAG_REF
+	"\xe9\x01\x00\x00\x00r\x00\x00\x00\x00", // a reference after the object
+	"N\x00",                                 // more data after the object
+	"c",                                     // short code
+	"c\x00\x00\x00\x00",                     // short code
+	strings.Repeat("[\x01\x00\x00\x00", 3000) + "N", // nested too deeply
+	strings.Repeat(")\x01", 1999) + "N",             // nested deeply
+	strings.Repeat(")\x01", 2000) + "N",             // nested too deeply
+}
+
+// TestMarshalErrorsSameAsCPython compares what marshal.loads makes of
+// marshalBadData, the errors of marshal.dumps, the versions and arguments
+// that marshal takes, and the module's names and docstrings.
+func TestMarshalErrorsSameAsCPython(t *testing.T) {
+	var data strings.Builder
+	for _, d := range marshalBadData {
+		fmt.Fprintf(&data, "    %q,\n", hex.EncodeToString([]byte(d)))
+	}
+	checkMarshalProgram(t, marshalPrelude+`
+def brief(r):
+    t = type(r).__name__
+    if isinstance(r, (tuple, list, set, frozenset, dict)):
+        items = list(r.values()) if isinstance(r, dict) else list(r)
+        return t + ' of ' + str(len(r)) + (' containing itself' if any(x is r for x in items) else '')
+    return t + ' ' + repr(r)[:300]
+
+def call(label, f):
+    try:
+        r = f()
+    except Exception as e:
+        print(label, '->', type(e).__name__ + ':', e)
+    else:
+        print(label, '->', r.hex() if isinstance(r, bytes) else brief(r))
+
+bad = [
+`+data.String()+`]
+for i, h in enumerate(bad):
+    call(i, lambda: marshal.loads(bytes.fromhex(h)))
+call('shared int', lambda: (lambda x: x[0] is x[1])(marshal.loads(b'[\x02\x00\x00\x00\xe9\x07\x00\x00\x00r\x00\x00\x00\x00')))
+
+code = compile('x = 1', 'f', 'exec')
+call('dumps code', lambda: marshal.dumps(code, allow_code=False))
+call('dumps code in a list', lambda: marshal.dumps([1, code], allow_code=False))
+call('dumps code in a set', lambda: marshal.dumps({1, code}, allow_code=False))
+call('loads code', lambda: marshal.loads(b'c' + bytes(40), allow_code=False))
+call('loads code in a tuple', lambda: marshal.loads(b'(\x01\x00\x00\x00c', allow_code=False))
+call('load code', lambda: marshal.load(F(b'c'), allow_code=False))
+call('dump code', lambda: marshal.dump(code, F(), allow_code=False))
+call('object', lambda: marshal.dumps(object()))
+call('object in a tuple', lambda: marshal.dumps([1, (2, object())]))
+call('object in a set', lambda: marshal.dumps({1, (2, object)}))
+call('object in a frozenset', lambda: marshal.dumps(frozenset({1, (2, object)})))
+call('object in a dict', lambda: marshal.dumps({1: [object()]}))
+call('object in a slice', lambda: marshal.dumps(slice(1, object())))
+class S(str): pass
+class I(int): pass
+class T(tuple): pass
+call('str subclass', lambda: marshal.dumps(S('a')))
+call('int subclass', lambda: marshal.dumps(I(1)))
+call('tuple subclass', lambda: marshal.dumps(T()))
+call('bool', lambda: marshal.dumps(True))
+call('type', lambda: marshal.dumps(int))
+nested = []
+for _ in range(3000):
+    nested = [nested]
+call('nested', lambda: marshal.dumps(nested))
+nested = ()
+for _ in range(1999):
+    nested = (nested,)
+call('nested 1999', lambda: len(marshal.dumps(nested)))
+call('nested 2000', lambda: len(marshal.dumps((nested,))))
+for version in (-1, 0, 4, 5, 6, 100, 2**31 - 1, -2**31):
+    call('version %d' % version, lambda: marshal.dumps((1, s('a'), s('1.', '5'), shared_str, shared_str), version))
+call('version 2**31', lambda: marshal.dumps(1, 2**31))
+call('version 2**64', lambda: marshal.dumps(1, 2**64))
+call('version float', lambda: marshal.dumps(1, 1.5))
+call('version str', lambda: marshal.dumps(1, '1'))
+call('version None', lambda: marshal.dumps(1, None))
+call('version bool', lambda: marshal.dumps(1.5, True))
+call('no arguments', lambda: marshal.dumps())
+call('version keyword', lambda: marshal.dumps(1, version=2))
+call('value keyword', lambda: marshal.dumps(value=1))
+call('allow_code positional', lambda: marshal.dumps(1, 2, 0))
+call('allow_code keyword', lambda: marshal.dumps(1, 2, allow_code=0))
+call('allow_code list', lambda: marshal.dumps(1, 2, allow_code=[]))
+call('unknown keyword', lambda: marshal.dumps(1, x=1))
+call('loads str', lambda: marshal.loads('N'))
+call('loads int', lambda: marshal.loads(1))
+call('loads allow_code', lambda: marshal.loads(b'N', allow_code=True))
+call('loads two', lambda: marshal.loads(b'N', b'N'))
+call('loads none', lambda: marshal.loads())
+call('dump to object', lambda: marshal.dump(1, object()))
+call('dump of object', lambda: marshal.dump(object(), F()))
+call('dump one', lambda: marshal.dump(1))
+call('dump version', lambda: marshal.dump(1, F(), 1.5))
+call('load from object', lambda: marshal.load(object()))
+class R:
+    def read(self, n):
+        return 'N'
+    def readinto(self, m):
+        return 1
+call('load str', lambda: marshal.load(R()))
+call('load empty', lambda: marshal.load(F()))
+call('load short', lambda: marshal.load(F(b'i\x01')))
+call('load bad', lambda: marshal.load(F(b'?')))
+call('load allow_code', lambda: marshal.load(F(b'N'), allow_code=0))
+print(marshal.version)
+print(sorted(k for k in dir(marshal) if not k.startswith('__')))
+print(repr(marshal.__doc__))
+for name in ('dump', 'load', 'dumps', 'loads'):
+    f = getattr(marshal, name)
+    print(name, repr(f.__doc__), f.__text_signature__)
+`)
+}
+
+// TestMarshalCodeFieldErrorsSameAsCPython compares the errors of reading
+// code objects whose fields have the wrong types or sizes, which orochi
+// checks as CPython's _PyCode_Validate and intern_strings do, before it
+// reads their bytecode.
+func TestMarshalCodeFieldErrorsSameAsCPython(t *testing.T) {
+	checkMarshalProgram(t, `import marshal
+
+def i32(n):
+    return n.to_bytes(4, 'little', signed=True)
+
+def code(argcount=0, posonly=0, kwonly=0, stacksize=0, flags=0, co_code=b'', consts=(),
+         names=(), lnames=(), lkinds=b'', filename='f', name='n', qualname='n',
+         firstlineno=1, linetable=b'', exctable=b'', raw_consts=None):
+    out = b'c' + i32(argcount) + i32(posonly) + i32(kwonly) + i32(stacksize) + i32(flags)
+    out += marshal.dumps(co_code, 2)
+    out += marshal.dumps(consts, 2) if raw_consts is None else raw_consts
+    for v in (names, lnames, lkinds, filename, name, qualname):
+        out += marshal.dumps(v, 2)
+    return out + i32(firstlineno) + marshal.dumps(linetable, 2) + marshal.dumps(exctable, 2)
+
+cases = [
+    ('code None', code(co_code=None)),
+    ('code str', code(co_code='')),
+    ('consts list', code(consts=[])),
+    ('names None', code(names=None)),
+    ('lnames list', code(lnames=[])),
+    ('lkinds str', code(lkinds='')),
+    ('kinds length', code(lnames=('a',), lkinds=b'')),
+    ('kinds length 2', code(lnames=(), lkinds=b' ')),
+    ('filename bytes', code(filename=b'f')),
+    ('name None', code(name=None)),
+    ('qualname int', code(qualname=1)),
+    ('linetable str', code(linetable='')),
+    ('exctable None', code(exctable=None)),
+    ('argcount < posonly', code(posonly=1)),
+    ('posonly < 0', code(argcount=1, posonly=-1)),
+    ('kwonly < 0', code(kwonly=-1)),
+    ('stacksize < 0', code(stacksize=-1)),
+    ('flags < 0', code(flags=-1)),
+    ('varnames too small', code(argcount=1)),
+    ('varargs too small', code(flags=0x04)),
+    ('varkeywords too small', code(flags=0x08)),
+    ('kwonly too small', code(kwonly=1)),
+    ('names int', code(names=(1,))),
+    ('names bytes', code(names=(b'a',))),
+    ('lnames int', code(lnames=(1,), lkinds=b' ')),
+    ('names and lnames', code(names=('a', 2), lnames=(None,), lkinds=b' ')),
+    ('short', code()[:-3]),
+    ('short header', code()[:9]),
+    ('code in a code', code(raw_consts=b')\x01' + code(co_code=None))),
+    ('code in a code 2', code(raw_consts=b')\x01' + code(names=(1,)))),
+]
+for label, data in cases:
+    try:
+        r = marshal.loads(data)
+    except Exception as e:
+        m = str(e)
+        if '.c:' in m:
+            # CPython's PyErr_BadInternalCall names its file and line.
+            m = m[m.index(': ') + 2:]
+        print(label, type(e).__name__ + ':', m)
+    else:
+        print(label, 'loaded', type(r).__name__)
+`)
+}
+
+// marshalCodeSource is a program with the constructs whose instructions
+// the test programs lack, which marshal's code objects must hold too.
+const marshalCodeSource = `import sys
+
+class C:
+    attr = 1
+    def m(self, x=2, *args, y=3, **kw):
+        return super().__init_subclass__, x, args, y, kw
+    @staticmethod
+    def st(*, k):
+        return k
+
+class D(C):
+    def m(self, *a, **k):
+        def inner():
+            return __class__, self
+        return super().m(*a, **k), inner()
+
+class Meta(type):
+    def __new__(mcls, name, bases, ns, **kw):
+        ns['kw'] = kw
+        return super().__new__(mcls, name, bases, ns)
+
+class K(metaclass=Meta, flag=True):
+    __slots__ = ('a',)
+    x: int = 1
+
+def f[T: int = str, *Ts = (), **P = ()](x: T = 1, *, y: int = 2) -> T:
+    return x
+
+def g[T](x, y=1):
+    return [x for x in range(y)]
+
+type Alias[K] = dict[K, int]
+
+def gen(x):
+    v = yield from x
+    w = yield v
+    try:
+        yield w
+    finally:
+        print('finally', w)
+    return w
+
+async def agen(xs):
+    for x in xs:
+        yield x
+
+class Aw:
+    def __await__(self):
+        return (yield 'suspended')
+
+class ACM:
+    async def __aenter__(self):
+        return await Aw()
+    async def __aexit__(self, *exc):
+        return False
+
+async def coro(xs):
+    out = []
+    async for x in agen(xs):
+        out.append(x)
+    try:
+        raise ExceptionGroup('eg', [ValueError(1), TypeError(2), KeyError(3)])
+    except* ValueError as e:
+        out.append(repr(e.exceptions))
+    except* (TypeError, KeyError) as e:
+        out.append(len(e.exceptions))
+    async with ACM() as v:
+        out.append(v)
+    return out
+
+def m(p):
+    match p:
+        case {'a': 1, **rest}:
+            return rest
+        case [1, *xs, 2]:
+            return xs
+        case C(attr=1) as c if c:
+            return 'C'
+        case str() | bytes():
+            return 'text'
+        case (1 | 2) as n:
+            return n
+        case _:
+            return None
+
+def outer():
+    a = 1
+    def inner():
+        nonlocal a
+        a += 1
+        b = a
+        del a
+        return b
+    return inner
+
+class W:
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        print('exit', exc[0])
+        return True
+
+def with_(n):
+    with W() as w, W():
+        if n:
+            raise KeyError(n)
+    return n, [y := 2 * x for x in range(n) if x], y if n > 1 else 0
+
+def comp(n):
+    return ({k: v for k, v in zip('ab', range(n))}, {x % 3 for x in range(n)},
+            list(x * y for x in range(n) for y in range(x)), [*range(n), *'xy'], {**{'a': 1}, 'b': 2})
+
+def loops(n):
+    out = []
+    for i in range(n):
+        if i == 1:
+            continue
+        try:
+            if i == 3:
+                break
+            out.append(i)
+        finally:
+            out.append(-i)
+    else:
+        out.append('else')
+    while n:
+        n -= 1
+    else:
+        out.append('while else')
+    return out
+
+def raising(x):
+    try:
+        try:
+            1 / x
+        except ZeroDivisionError as e:
+            raise ValueError('zero') from e
+        else:
+            return 'else'
+        finally:
+            print('finally')
+    except ValueError as e:
+        return repr(e), repr(e.__cause__)
+
+def items(xs):
+    a, *b, c = xs
+    xs[1:2] = [9]
+    del xs[0]
+    xs[0] += 1
+    return a, b, c, xs, xs[::-1], xs[1:], 1 < len(xs) <= 4, not xs, -a, ~a, +a
+
+g1 = 0
+def glob():
+    global g1
+    g1 += 1
+    del g1
+    return 'g1' in globals()
+
+gr = gen(iter([1, 2]))
+print(next(gr), next(gr), next(gr), gr.send(6), next(gr, 'done'))
+c = coro([1, 2])
+print(c.send(None), end=' ')
+try:
+    c.send('resumed')
+except StopIteration as e:
+    print(e.value)
+print(D().m(5, 6, y=7, z=8)[0][1:], C.st(k=1), f(), f.__type_params__, g(1, 3), Alias.__value__)
+print(K.kw, K.__slots__, K.__annotations__)
+print(m({'a': 1, 'b': 2}), m([1, 3, 4, 2]), m(C()), m(b'x'), m(2), m(1.5))
+print(outer()(), with_(0), with_(3), comp(4), loops(5), raising(0), raising(1))
+print(items([1, 2, 3, 4]), glob())
+print(f'{1!r:>{3}}|{"x"!a}|{2.5:.3f}|{sys.maxsize > 0}|{"s"!s:3}|{3:{"<"}{2}}')
+lam = lambda a, /, b=2, *c, d, **e: (a, b, c, d, e)
+print(lam(1, d=4, z=5), list((lambda: (yield 1))()), [*map(lambda x: x * 2, (1, 2))])
+assert lam, 'message'
+try:
+    assert not lam, 'message'
+except AssertionError as e:
+    print('assert', e)
+`
+
+// marshalTestSources returns the sources whose code objects the tests
+// write and read: marshalCodeSource and the test programs.
+func marshalTestSources(t *testing.T) map[string]string {
+	t.Helper()
+	sources := map[string]string{"<marshal>": marshalCodeSource}
+	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "programs", "*.py"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no programs in testdata/programs: %v", err)
+	}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[file] = string(src)
+	}
+	return sources
+}
+
+// marshalTestCompile compiles src as a module, failing the test when it
+// does not compile.
+func marshalTestCompile(t *testing.T, ts *ThreadState, src, filename string) *PyCodeObject {
+	t.Helper()
+	co := Py_CompileStringExFlags(ts, []byte(src), filename, Py_file_input, nil, -1)
+	if co.IsNULL() {
+		t.Fatalf("%s: %s", filename, formatExceptionForPanic(ts))
+	}
+	return asCode(co)
+}
+
+// marshalTestError returns the type and message of the exception being
+// raised, which it clears.
+func marshalTestError(ts *ThreadState) string {
+	exc := PyErr_GetRaisedException(ts)
+	if exc.IsNULL() {
+		return "no exception"
+	}
+	text := Py_TYPE(exc).TpName + ": "
+	if msg := PyObject_Str(ts, exc); msg.IsNULL() {
+		PyErr_Clear(ts)
+		text += "<str() failed>"
+	} else {
+		text += PyUnicode_AsUTF8(asStr(msg))
+	}
+	return text
+}
+
+// marshalTestLoad reads data with PyMarshal_ReadObjectFromString and
+// returns what it read, or NULL and the type and message of the exception
+// that it raised.
+func marshalTestLoad(ts *ThreadState, data string) (Value, string) {
+	v := PyMarshal_ReadObjectFromString(ts, data)
+	if !v.IsNULL() {
+		return v, ""
+	}
+	return NULL, marshalTestError(ts)
+}
+
+// marshalTestDump writes v with PyMarshal_WriteObjectToString, failing the
+// test when it cannot.
+func marshalTestDump(t *testing.T, ts *ThreadState, v Value, version int) string {
+	t.Helper()
+	data := PyMarshal_WriteObjectToString(ts, v, version)
+	if data.IsNULL() {
+		t.Fatalf("dumps: %s", marshalTestError(ts))
+	}
+	return PyBytes_AS_STRING(data)
+}
+
+// marshalTestCodeDiff returns how the code objects a and b differ, or "".
+func marshalTestCodeDiff(ts *ThreadState, a, b *PyCodeObject) string {
+	strs := func(t *TupleObject) []string {
+		out := []string{}
+		for _, v := range t.ObItem {
+			out = append(out, asStr(v).goString())
+		}
+		return out
+	}
+	fields := []struct {
+		name string
+		x, y any
+	}{
+		{"co_flags", a.coFlags, b.coFlags},
+		{"co_argcount", a.coArgcount, b.coArgcount},
+		{"co_posonlyargcount", a.coPosonlyargcount, b.coPosonlyargcount},
+		{"co_kwonlyargcount", a.coKwonlyargcount, b.coKwonlyargcount},
+		{"co_stacksize", a.coStacksize, b.coStacksize},
+		{"co_firstlineno", a.coFirstlineno, b.coFirstlineno},
+		{"co_nlocalsplus", a.coNlocalsplus, b.coNlocalsplus},
+		{"co_framesize", a.coFramesize, b.coFramesize},
+		{"co_nlocals", a.coNlocals, b.coNlocals},
+		{"co_ncellvars", a.coNcellvars, b.coNcellvars},
+		{"co_nfreevars", a.coNfreevars, b.coNfreevars},
+		{"co_filename", a.coFilename.goString(), b.coFilename.goString()},
+		{"co_name", a.coName.goString(), b.coName.goString()},
+		{"co_qualname", a.coQualname.goString(), b.coQualname.goString()},
+		{"co_names", strs(a.coNames), strs(b.coNames)},
+		{"co_localsplusnames", strs(a.coLocalsplusnames), strs(b.coLocalsplusnames)},
+		{"co_localspluskinds", a.coLocalspluskinds, b.coLocalspluskinds},
+		{"the instructions", a.code, b.code},
+		{"the positions", a.coPositions, b.coPositions},
+		{"the exception table", a.coExceptiontable, b.coExceptiontable},
+		{"the number of constants", len(a.coConsts.ObItem), len(b.coConsts.ObItem)},
+	}
+	for _, f := range fields {
+		if !reflect.DeepEqual(f.x, f.y) {
+			return fmt.Sprintf("%s: %v, %v", f.name, f.x, f.y)
+		}
+	}
+	for i, x := range a.coConsts.ObItem {
+		if d := marshalTestConstDiff(ts, x, b.coConsts.ObItem[i]); d != "" {
+			return fmt.Sprintf("constant %d: %s", i, d)
+		}
+	}
+	return ""
+}
+
+// marshalTestConstDiff returns how the constants x and y differ, or "":
+// what version 2 of marshal writes of them, which has no references and
+// does not say which strs are interned, and their code objects and slices
+// item by item.
+func marshalTestConstDiff(ts *ThreadState, x, y Value) string {
+	switch {
+	case Py_TYPE(x) != Py_TYPE(y):
+		return Py_TYPE(x).TpName + ", " + Py_TYPE(y).TpName
+	case PyCode_Check(x):
+		if d := marshalTestCodeDiff(ts, asCode(x), asCode(y)); d != "" {
+			return asCode(x).coQualname.goString() + ": " + d
+		}
+		return ""
+	case PySlice_Check(x):
+		sx, sy := asSlice(x), asSlice(y)
+		for i, p := range [][2]Value{{sx.start, sy.start}, {sx.stop, sy.stop}, {sx.step, sy.step}} {
+			if d := marshalTestConstDiff(ts, p[0], p[1]); d != "" {
+				return fmt.Sprintf("slice item %d: %s", i, d)
+			}
+		}
+		return ""
+	}
+	dx := PyMarshal_WriteObjectToString(ts, x, 2)
+	dy := PyMarshal_WriteObjectToString(ts, y, 2)
+	if dx.IsNULL() || dy.IsNULL() {
+		return "not marshallable: " + marshalTestError(ts)
+	}
+	if PyBytes_AS_STRING(dx) != PyBytes_AS_STRING(dy) {
+		return fmt.Sprintf("%x, %x", PyBytes_AS_STRING(dx), PyBytes_AS_STRING(dy))
+	}
+	return ""
+}
+
+// TestMarshalCodeRoundTrip writes the code objects of marshalTestSources
+// in every version and reads them back: what is read must be what was
+// written, and writing it again must give the same bytes.
+//
+// orochi: the compiler's code objects do not intern co_filename, co_name
+// and co_qualname, which CPython's init_code interns, and marshal reads
+// them interned, so the bytes compared are those of a second round.
+func TestMarshalCodeRoundTrip(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for name, src := range marshalTestSources(t) {
+		co := marshalTestCompile(t, ts, src, name)
+		for version := 0; version <= Py_MARSHAL_VERSION; version++ {
+			data := PyMarshal_WriteObjectToString(ts, co.value(), version)
+			if data.IsNULL() {
+				// Slices are written from version 5 on, and code objects hold
+				// constant slices, as CPython 3.14's do.
+				if msg := marshalTestError(ts); version >= 5 || msg != "ValueError: unmarshallable object" {
+					t.Fatalf("%s, version %d: dumps: %s", name, version, msg)
+				}
+				continue
+			}
+			back, msg := marshalTestLoad(ts, PyBytes_AS_STRING(data))
+			if back.IsNULL() {
+				t.Errorf("%s, version %d: loads: %s", name, version, msg)
+				continue
+			}
+			if d := marshalTestCodeDiff(ts, co, asCode(back)); d != "" {
+				t.Errorf("%s, version %d: %s", name, version, d)
+			}
+			again := marshalTestDump(t, ts, back, version)
+			back2, msg := marshalTestLoad(ts, again)
+			if back2.IsNULL() {
+				t.Errorf("%s, version %d: loads of the second round: %s", name, version, msg)
+				continue
+			}
+			if third := marshalTestDump(t, ts, back2, version); third != again {
+				t.Errorf("%s, version %d: writing what was read gives other bytes", name, version)
+			}
+		}
+	}
+}
+
+// TestMarshalCodeRuns runs the code of the test programs and of
+// marshalCodeSource after a round trip through marshal, with
+// PyEval_EvalCode in the __main__ module of a new interpreter: their
+// output must be that of the code that the compiler made.
+func TestMarshalCodeRuns(t *testing.T) {
+	for name, src := range marshalTestSources(t) {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			run := func(roundTrip bool) (string, string) {
+				return marshalInterpreter(t, func(ts *ThreadState) {
+					co := Py_CompileStringExFlags(ts, []byte(src), name, Py_file_input, nil, -1)
+					if !co.IsNULL() && roundTrip {
+						data := PyMarshal_WriteObjectToString(ts, co, Py_MARSHAL_VERSION)
+						co = NULL
+						if !data.IsNULL() {
+							co = PyMarshal_ReadObjectFromString(ts, PyBytes_AS_STRING(data))
+						}
+					}
+					if co.IsNULL() {
+						PyErr_Print(ts)
+						return
+					}
+					globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+					if PyDict_SetItemString(ts, globals, "__file__", PyUnicode_FromString(name)) < 0 ||
+						PyEval_EvalCode(ts, co, asDict(globals), globals).IsNULL() {
+						PyErr_Print(ts)
+					}
+				})
+			}
+			wantOut, wantErr := run(false)
+			gotOut, gotErr := run(true)
+			if wantOut == "" {
+				t.Errorf("the program wrote nothing; stderr:\n%s", wantErr)
+			}
+			if gotOut != wantOut {
+				t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
+			}
+			if gotErr != wantErr {
+				t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+			}
+		})
+	}
+}
+
+// marshalCodeDifferences is code that the compiler makes and that marshal
+// rejects, with the reason. The test fails when one of them loads.
+var marshalCodeDifferences = map[string]struct{ src, reason string }{
+	"template string": {
+		"def f(x):\n    return t'a{x}b'\n",
+		"compiler/expr_more.go makes OpBuildTemplate read its interpolations from the register of its strs, " +
+			"so the Template's interpolations are strs, which the loop reads as Interpolations",
+	},
+	"cell argument rebound by a comprehension": {
+		"class C:\n    def m(self):\n        g = lambda: self\n        return [self for self in range(3)]\n",
+		"the inlined comprehension stores ints in register 0, the cell of self, as CPython stores them in its slot, " +
+			"and super() without arguments, called by a special method of the iterator, reads that register as a cell " +
+			"without checking (superobject.go, as super_init_without_args in CPython 3.14.6, which crashes then)",
+	},
+}
+
+// TestMarshalCodeDifferences checks that marshal still rejects the code
+// of marshalCodeDifferences, cleanly.
+func TestMarshalCodeDifferences(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for name, d := range marshalCodeDifferences {
+		co := marshalTestCompile(t, ts, d.src, "<marshal>")
+		v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+		if !v.IsNULL() {
+			t.Errorf("%s: marshal now loads its code: remove it from marshalCodeDifferences (%s)", name, d.reason)
+		} else if !strings.HasPrefix(msg, "ValueError: bad marshal data (") {
+			t.Errorf("%s: %s", name, msg)
+		}
+	}
+}
+
+// marshalMutationSource holds the functions whose code
+// TestMarshalCodeRejected changes.
+const marshalMutationSource = `def f1(a):
+    return a
+def f2():
+    x = 1
+    return x
+def f3():
+    x = 1
+    def g():
+        return x
+    return g
+def f4(g):
+    try:
+        g()
+    except ValueError:
+        pass
+def f5(g):
+    return g(a=1)
+def f6():
+    yield 1
+class C:
+    def m(self):
+        return lambda: self
+def f7(x):
+    if x:
+        x = 2
+    return x
+def f8(x):
+    assert x
+`
+
+// marshalTestFindOp returns the index of the first instruction of co with
+// the operation op, or -1.
+func marshalTestFindOp(co *PyCodeObject, op bytecode.Op) int {
+	for i, in := range co.code {
+		if in.Op == op {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestMarshalCodeRejected changes code objects that the compiler made in
+// ways that the interpreter loop could misexecute, writes them, and checks
+// that reading them fails with the error that names the change.
+func TestMarshalCodeRejected(t *testing.T) {
+	// at returns the first instruction of co with the operation op, or nil.
+	at := func(co *PyCodeObject, op bytecode.Op) *bytecode.Instr {
+		if i := marshalTestFindOp(co, op); i >= 0 {
+			return &co.code[i]
+		}
+		return nil
+	}
+	// last returns the last instruction of co with the operation op, or
+	// nil.
+	last := func(co *PyCodeObject, op bytecode.Op) *bytecode.Instr {
+		for i := len(co.code) - 1; i >= 0; i-- {
+			if co.code[i].Op == op {
+				return &co.code[i]
+			}
+		}
+		return nil
+	}
+	cases := []struct {
+		name, qualname string
+		mutate         func(co *PyCodeObject) bool
+		want           string
+	}{
+		{"unknown operation", "f1", func(co *PyCodeObject) bool {
+			co.code[len(co.code)-1].Op = 250
+			return true
+		}, "unknown operation 250"},
+		{"register out of range", "f1", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpReturn)
+			if in != nil {
+				in.A = int32(co.coNlocalsplus + co.coStacksize)
+			}
+			return in != nil
+		}, "(Return): operand A"},
+		{"constant out of range", "f2", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpLoadConst)
+			if in != nil {
+				in.B = int32(len(co.coConsts.ObItem))
+			}
+			return in != nil
+		}, "(LoadConst): operand B"},
+		{"name out of range", "f4", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpLoadGlobal)
+			if in != nil {
+				in.B = int32(len(co.coNames.ObItem))
+			}
+			return in != nil
+		}, "(LoadGlobal): operand B"},
+		{"jump out of range", "f7", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpJumpIfFalse)
+			if in != nil {
+				in.B = int32(len(co.code))
+			}
+			return in != nil
+		}, "(JumpIfFalse): operand B"},
+		// Only OpJumpBackward checks the eval breaker, so a loop without
+		// one (or an OpYield) would never handle a signal or let another
+		// thread take the GIL.
+		{"loop without JumpBackward", "f7", func(co *PyCodeObject) bool {
+			i := marshalTestFindOp(co, bytecode.OpJumpIfFalse)
+			if i >= 0 {
+				co.code[i].B = int32(i)
+			}
+			return i >= 0
+		}, "(JumpIfFalse): goes back to"},
+		{"loop through the exception table", "f4", func(co *PyCodeObject) bool {
+			co.coExceptiontable[0].Target = co.coExceptiontable[0].Start
+			return true
+		}, "goes back to"},
+		{"flags", "f1", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpMove)
+			if in != nil {
+				in.Flags = 2
+			}
+			return in != nil
+		}, "(Move): flags 0x02"},
+		{"immediate out of range", "f6", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpIntrinsic1)
+			if in != nil {
+				in.C = 200
+			}
+			return in != nil
+		}, "(Intrinsic1): bad operands"},
+		{"common constant out of range", "f8", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpLoadCommonConstant)
+			if in != nil {
+				in.B = 99
+			}
+			return in != nil
+		}, "(LoadCommonConstant): bad operands"},
+		{"end of the code", "f1", func(co *PyCodeObject) bool {
+			n := len(co.code) - 1
+			co.code, co.coPositions = co.code[:n], co.coPositions[:n]
+			return true
+		}, "runs off the end of the code"},
+		{"NULL read", "f1", func(co *PyCodeObject) bool {
+			i := marshalTestFindOp(co, bytecode.OpMove)
+			if i >= 0 && co.code[i+1].Op == bytecode.OpReturn && co.code[i+1].A == co.code[i].A {
+				co.code[i] = bytecode.Instr{Op: bytecode.OpNop}
+				return true
+			}
+			return false
+		}, "(Return): register r1 may be NULL"},
+		{"not a cell", "f3", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpStoreDeref)
+			if in != nil {
+				in.B = in.A
+			}
+			return in != nil
+		}, "(StoreDeref): register r2 may hold another object than the instruction reads"},
+		{"not an exception", "f4", func(co *PyCodeObject) bool {
+			in := last(co, bytecode.OpReraise)
+			if in != nil {
+				in.A = 0
+			}
+			return in != nil
+		}, "(Reraise): register r0 may hold another object than the instruction reads"},
+		{"not the index of an instruction", "f4", func(co *PyCodeObject) bool {
+			in := last(co, bytecode.OpReraise)
+			if in != nil && in.B >= 0 {
+				in.B = 0
+				return true
+			}
+			return false
+		}, "(Reraise): register r0 may hold another object than the instruction reads"},
+		{"keyword names", "f5", func(co *PyCodeObject) bool {
+			for i, c := range co.coConsts.ObItem {
+				if PyTuple_CheckExact(c) {
+					co.coConsts.ObItem[i] = PyTuple_Pack(MakeInt(1))
+					return true
+				}
+			}
+			return false
+		}, "(CallKw): register r5 may hold another tuple than the instruction reads"},
+		{"keyword names past the arguments", "f5", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpCallKw)
+			if in != nil && in.C == 1 {
+				in.C = 0
+				return true
+			}
+			return false
+		}, "(CallKw): register r4 may hold another object than the instruction reads"},
+		{"not a code object", "f3", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpMakeFunction)
+			if in != nil && PyLong_CheckExact(co.coConsts.ObItem[0]) {
+				in.B = 0
+				return true
+			}
+			return false
+		}, "(MakeFunction): constant 0 is not a code object"},
+		{"closure", "f3", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpMakeFunction)
+			if in != nil {
+				in.Flags, in.C = 0, -1
+			}
+			return in != nil
+		}, "(MakeFunction): the closure does not match the 1 free variables of the code"},
+		{"yield outside a generator", "f6", func(co *PyCodeObject) bool {
+			co.coFlags &^= CO_GENERATOR
+			return true
+		}, "(Yield): bad operands"},
+		{"free variable written", "f3.<locals>.g", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpLoadDeref)
+			if in != nil {
+				in.A = in.B
+			}
+			return in != nil
+		}, "(LoadDeref): may write another object than a cell to the free variable r0"},
+		{"cell argument written", "C.m", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpMakeFunction)
+			if in != nil {
+				in.A = 0
+			}
+			return in != nil
+		}, "(MakeFunction): may write another object than a cell to the cell argument r0"},
+		{"exception table", "f4", func(co *PyCodeObject) bool {
+			co.coExceptiontable[0].Target = int32(len(co.code))
+			return true
+		}, "exception table entry 0 is invalid"},
+		{"localsplus kind", "f1", func(co *PyCodeObject) bool {
+			co.coLocalspluskinds[0] = 0xff
+			return true
+		}, "code: localsplus 0 has the kind 0xff"},
+		{"argument not a local", "f3", func(co *PyCodeObject) bool {
+			if !bytes.Equal(co.coLocalspluskinds, []byte{CO_FAST_LOCAL, CO_FAST_CELL}) {
+				return false
+			}
+			co.coLocalspluskinds[0], co.coLocalspluskinds[1] = CO_FAST_CELL, CO_FAST_LOCAL
+			co.coArgcount = 1
+			return true
+		}, "code: argument 0 is not a local"},
+		{"temporary registers", "f1", func(co *PyCodeObject) bool {
+			co.coStacksize = 1 << 23
+			return true
+		}, "code: 8388608 temporary registers"},
+		{"positions", "f1", func(co *PyCodeObject) bool {
+			co.coPositions = co.coPositions[:len(co.coPositions)-1]
+			return true
+		}, "linetable: 3 positions for 4 instructions"},
+		{"docstring", "f1", func(co *PyCodeObject) bool {
+			if marshalTestFindOp(co, bytecode.OpLoadConst) >= 0 {
+				return false
+			}
+			co.coConsts = PyTuple_New(0)
+			co.coFlags |= CO_HAS_DOCSTRING
+			return true
+		}, "code: CO_HAS_DOCSTRING without constants"},
+		{"too few variables", "f1", func(co *PyCodeObject) bool {
+			co.coArgcount = 2
+			return true
+		}, "ValueError: code: co_varnames is too small"},
+		{"name not a str", "f4", func(co *PyCodeObject) bool {
+			co.coNames.ObItem[0] = MakeInt(1)
+			return true
+		}, "SystemError: non-string found in code slot"},
+	}
+	ts := newInitializedThreadState(t)
+	for _, c := range cases {
+		module := marshalTestCompile(t, ts, marshalMutationSource, "<marshal>")
+		var co *PyCodeObject
+		var find func(x *PyCodeObject)
+		find = func(x *PyCodeObject) {
+			if x.coQualname.goString() == c.qualname {
+				co = x
+			}
+			for _, y := range x.coConsts.ObItem {
+				if PyCode_Check(y) {
+					find(asCode(y))
+				}
+			}
+		}
+		find(module)
+		if co == nil {
+			t.Fatalf("%s: no code object %s", c.name, c.qualname)
+		}
+		if before, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)); before.IsNULL() {
+			t.Fatalf("%s: the code before the change does not load: %s", c.name, msg)
+		}
+		if !c.mutate(co) {
+			t.Errorf("%s: the compiler's code of %s changed, so the change does not apply", c.name, c.qualname)
+			continue
+		}
+		v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+		switch {
+		case !v.IsNULL():
+			t.Errorf("%s: loaded", c.name)
+		case !strings.Contains(msg, c.want):
+			t.Errorf("%s: %s, want %q", c.name, msg, c.want)
+		case strings.Contains(c.want, "Error: "):
+		case !strings.HasPrefix(msg, "ValueError: bad marshal data ("):
+			t.Errorf("%s: %s", c.name, msg)
+		}
+	}
+}
+
+// TestMarshalLoadsCPythonCode reads code objects that CPython writes,
+// whose bytecode is CPython's: orochi must reject them cleanly.
+func TestMarshalLoadsCPythonCode(t *testing.T) {
+	out := runCPython(t, `import marshal
+sources = [
+    'x = 1',
+    'def f(a, *b, c=1, **d):\n    return a + c',
+    'class C:\n    def m(self):\n        return super().m()\n',
+    'try:\n    pass\nexcept* ValueError:\n    pass\n',
+    'async def f(x):\n    async with x as y:\n        yield y\n',
+    'def g():\n    x = 1\n    def h():\n        return x\n    return h\n',
+]
+for src in sources:
+    print(marshal.dumps(compile(src, 'f', 'exec')).hex())
+`)
+	ts := newInitializedThreadState(t)
+	lines := strings.Fields(out)
+	if len(lines) != 6 {
+		t.Fatalf("CPython wrote %d code objects", len(lines))
+	}
+	for i, line := range lines {
+		data, err := hex.DecodeString(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, msg := marshalTestLoad(ts, string(data))
+		if !v.IsNULL() || !strings.HasPrefix(msg, "ValueError: bad marshal data (") {
+			t.Errorf("code object %d: %s", i, msg)
+		}
+	}
+}
+
+// TestMarshalCorruptCode reads code objects whose bytes are changed at
+// random: reading must not panic, and must either fail with one of
+// marshal's errors or read what, written again, reads again.
+func TestMarshalCorruptCode(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	var samples []string
+	for _, src := range []string{marshalCodeSource, marshalMutationSource} {
+		co := marshalTestCompile(t, ts, src, "<marshal>")
+		samples = append(samples, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+		for _, c := range co.coConsts.ObItem {
+			if PyCode_Check(c) {
+				samples = append(samples, marshalTestDump(t, ts, c, 2), marshalTestDump(t, ts, c, Py_MARSHAL_VERSION))
+			}
+		}
+	}
+	rng := rand.New(rand.NewSource(1))
+	small := []byte{0x00, 0x01, 0x02, 0x7f, 0x80, 0xff, 'N', '0', 'r', ')', 'c'}
+	loaded, failed := 0, map[string]int{}
+	n := 4000
+	if testing.Short() {
+		n = 400
+	}
+	for i := range n {
+		data := []byte(samples[i%len(samples)])
+		for range 1 + rng.Intn(3) {
+			if len(data) == 0 {
+				break
+			}
+			pos := rng.Intn(len(data))
+			switch rng.Intn(6) {
+			case 0:
+				data[pos] = byte(rng.Intn(256))
+			case 1:
+				data[pos] ^= 1 << rng.Intn(8)
+			case 2:
+				data = data[:pos]
+			case 3:
+				data = append(data[:pos], data[pos+1:]...)
+			case 4:
+				data = append(data[:pos], append([]byte{byte(rng.Intn(256))}, data[pos:]...)...)
+			case 5:
+				data[pos] = small[rng.Intn(len(small))]
+			}
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("sample %d: panic: %v\n%s\ndata: %x", i, r, debug.Stack(), data)
+				}
+			}()
+			v, msg := marshalTestLoad(ts, string(data))
+			if v.IsNULL() {
+				kind, _, _ := strings.Cut(msg, ":")
+				switch kind {
+				case "ValueError", "UnicodeDecodeError", "EOFError", "TypeError", "SystemError":
+					failed[kind]++
+				default:
+					t.Errorf("sample %d: %s\ndata: %x", i, msg, data)
+				}
+				return
+			}
+			loaded++
+			again := PyMarshal_WriteObjectToString(ts, v, Py_MARSHAL_VERSION)
+			if again.IsNULL() {
+				// A value that holds itself is too deeply nested to write.
+				PyErr_Clear(ts)
+				return
+			}
+			if w, msg := marshalTestLoad(ts, PyBytes_AS_STRING(again)); w.IsNULL() {
+				t.Errorf("sample %d: what was read does not read again: %s\ndata: %x", i, msg, data)
+			}
+		}()
+	}
+	t.Logf("%d samples loaded, errors: %v", loaded, failed)
+}
+
+// TestMarshalVerifierKnowsEveryOperation checks that marshalVerifier.step
+// has a case for each operation of the bytecode (the binary operations
+// and comparisons share one), so that no operation that the compiler may
+// emit makes marshal reject code as "unknown to marshal".
+func TestMarshalVerifierKnowsEveryOperation(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "marshal_code.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "step" || fn.Recv == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if c, ok := n.(*ast.CaseClause); ok {
+				for _, e := range c.List {
+					if sel, ok := e.(*ast.SelectorExpr); ok {
+						known[sel.Sel.Name] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	if len(known) == 0 {
+		t.Fatal("no cases in marshalVerifier.step")
+	}
+	for op := range bytecode.Op(len(bytecode.OperandKinds)) {
+		if !known["Op"+op.String()] && (op < bytecode.OpAdd || op > bytecode.OpGe) {
+			t.Errorf("marshalVerifier.step has no case for %s", op)
+		}
+	}
+}
+
+// TestMarshalCodeDebugRanges reads a code object without debug ranges (-X
+// no_debug_ranges): its positions keep their lines only, as _PyCode_New
+// removes the columns of CPython's.
+func TestMarshalCodeDebugRanges(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, "x = 1\ny = (x +\n     2)\ndef f():\n    return y\n", "<marshal>")
+	data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
+	config := _Py_GetConfig(ts)
+	config.CodeDebugRanges = 0
+	back, msg := marshalTestLoad(ts, data)
+	config.CodeDebugRanges = 1
+	if back.IsNULL() {
+		t.Fatal(msg)
+	}
+	var check func(a, b *PyCodeObject)
+	check = func(a, b *PyCodeObject) {
+		for i, p := range a.coPositions {
+			want := p
+			if p.Line >= 0 {
+				want = bytecode.Position{Line: p.Line, EndLine: p.Line, Col: -1, EndCol: -1}
+			}
+			if b.coPositions[i] != want {
+				t.Errorf("%s, instruction %d: %+v, want %+v", a.coQualname.goString(), i, b.coPositions[i], want)
+			}
+		}
+		for i, c := range a.coConsts.ObItem {
+			if PyCode_Check(c) {
+				check(asCode(c), asCode(b.coConsts.ObItem[i]))
+			}
+		}
+	}
+	check(co, asCode(back))
+}
+
+// TestMarshalFileFunctions checks the PyMarshal_* functions that write to
+// and read from files.
+func TestMarshalFileFunctions(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	var buf bytes.Buffer
+	PyMarshal_WriteLongToFile(-2, &buf, Py_MARSHAL_VERSION)
+	PyMarshal_WriteLongToFile(0x12345678, &buf, Py_MARSHAL_VERSION)
+	if got := buf.String(); got != "\xfe\xff\xff\xff\x78\x56\x34\x12" {
+		t.Errorf("PyMarshal_WriteLongToFile: %x", got)
+	}
+	r := bytes.NewReader(buf.Bytes())
+	if x := PyMarshal_ReadLongFromFile(ts, r); x != -2 {
+		t.Errorf("PyMarshal_ReadLongFromFile: %d", x)
+	}
+	if x := PyMarshal_ReadShortFromFile(ts, r); x != 0x5678 {
+		t.Errorf("PyMarshal_ReadShortFromFile: %#x", x)
+	}
+	if x := PyMarshal_ReadShortFromFile(ts, r); x != 0x1234 {
+		t.Errorf("PyMarshal_ReadShortFromFile: %#x", x)
+	}
+	if x := PyMarshal_ReadShortFromFile(ts, r); x != -1 || !PyErr_ExceptionMatches(ts, PyExc_EOFError) {
+		t.Errorf("PyMarshal_ReadShortFromFile at the end: %d, %s", x, formatExceptionForPanic(ts))
+	}
+	PyErr_Clear(ts)
+
+	// The objects of a file are read one after the other. The code object
+	// is one that marshal read, whose strs are interned as marshal reads
+	// them (see TestMarshalCodeRoundTrip).
+	co := marshalTestCompile(t, ts, marshalCodeSource, "<marshal>")
+	code, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+	if code.IsNULL() {
+		t.Fatal(msg)
+	}
+	values := []Value{code, PyTuple_Pack(MakeInt(1), PyUnicode_FromString("x")), Py_None}
+	buf.Reset()
+	for _, v := range values {
+		PyMarshal_WriteObjectToFile(ts, v, &buf, Py_MARSHAL_VERSION)
+		if PyErr_Occurred(ts) != nil {
+			t.Fatal(marshalTestError(ts))
+		}
+	}
+	all := buf.String()
+	r = bytes.NewReader(buf.Bytes())
+	var read []string
+	for range values {
+		v := PyMarshal_ReadObjectFromFile(ts, r)
+		if v.IsNULL() {
+			t.Fatalf("PyMarshal_ReadObjectFromFile: %s", marshalTestError(ts))
+		}
+		read = append(read, marshalTestDump(t, ts, v, Py_MARSHAL_VERSION))
+	}
+	if strings.Join(read, "") != all || r.Len() != 0 {
+		t.Errorf("PyMarshal_ReadObjectFromFile read other objects (%d bytes left)", r.Len())
+	}
+	if v := PyMarshal_ReadObjectFromFile(ts, r); !v.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_EOFError) {
+		t.Errorf("PyMarshal_ReadObjectFromFile at the end: %s", formatExceptionForPanic(ts))
+	}
+	PyErr_Clear(ts)
+
+	// A file whose size is known is read whole.
+	path := filepath.Join(t.TempDir(), "code")
+	if err := os.WriteFile(path, []byte(read[0]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	v := PyMarshal_ReadLastObjectFromFile(ts, f)
+	if v.IsNULL() {
+		t.Fatalf("PyMarshal_ReadLastObjectFromFile: %s", marshalTestError(ts))
+	}
+	if d := marshalTestCodeDiff(ts, co, asCode(v)); d != "" {
+		t.Errorf("PyMarshal_ReadLastObjectFromFile: %s", d)
+	}
+}
