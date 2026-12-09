@@ -64,12 +64,6 @@
 //     ModuleNotFoundError (No module named 'struct'), which
 //     memory_richcompare passes on, as fix_struct_error_int does every
 //     ImportError, so those comparisons raise it.
-//   - typeslots.go has no slots for bf_getbuffer and bf_releasebuffer yet
-//     (typeobject.c's wrap_buffer, wrap_releasebuffer, slot_bf_getbuffer and
-//     slot_bf_releasebuffer, with _PyBufferWrapper_Type), so memoryview, as
-//     every type with the buffer protocol, has no __buffer__ and
-//     __release_buffer__ (PEP 688), and a class cannot define them;
-//     _PyMemoryView_FromBufferProc is here for wrap_buffer.
 //   - The basic size, item size and offset of the weak reference list are
 //     those of a 64-bit build (CPython's, for __basicsize__,
 //     __itemsize__ and __weakrefoffset__). object.__sizeof__
@@ -590,13 +584,14 @@ func PyMemoryView_FromMemory(ts *ThreadState, mem []byte, flags int) Value {
    must be able to reconstruct missing values.  */
 
 // PyMemoryView_FromBuffer returns a memoryview of the buffer info.
-// orochi: a nil info.Buf is C's NULL buf, so a caller with no memory
-// passes an empty slice that is not nil ([]byte{}).
+// orochi: a nil info.Buf is C's NULL buf only for a buffer of info.Len
+// bytes that are not 0: the memory of an empty buffer may be a nil slice
+// (that of an empty bytes object is), where C's buf points somewhere valid.
 func PyMemoryView_FromBuffer(ts *ThreadState, info *Py_buffer) Value {
 	var mbuf *_PyManagedBufferObject
 	var mv Value
 
-	if info.Buf == nil {
+	if info.Buf == nil && info.Len != 0 {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"PyMemoryView_FromBuffer(): info->buf must not be NULL")
 		return NULL

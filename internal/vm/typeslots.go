@@ -1,7 +1,8 @@
 // Translates the slot machinery of Objects/typeobject.c of CPython 3.14.6:
 // the slotdefs table, the slot_* functions that call special methods of
 // classes, the wrap_* functions behind slot wrappers (int.__add__, ...),
-// add_operators, update_slot and fixup_slot_dispatchers.
+// the buffer wrapper of PEP 688 (_PyBufferWrapper_Type), add_operators,
+// update_slot and fixup_slot_dispatchers.
 
 package vm
 
@@ -556,6 +557,58 @@ func wrap_descr_delete(ts *ThreadState, self Value, args *TupleObject, wrapped u
 	return Py_None
 }
 
+func wrap_buffer(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
+	var arg Value
+
+	if !PyArg_UnpackTuple(ts, args, "__buffer__", 1, 1, &arg) {
+		return NULL
+	}
+	flags := PyNumber_AsSsize_t(ts, arg, PyExc_OverflowError)
+	if flags == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	if flags > INT_MAX || flags < INT_MIN {
+		PyErr_SetString(ts, PyExc_OverflowError,
+			"buffer flags out of range")
+		return NULL
+	}
+
+	return _PyMemoryView_FromBufferProc(ts, self, flags,
+		asFunc[getbufferproc](wrapped))
+}
+
+func wrap_releasebuffer(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
+	var arg Value
+	if !PyArg_UnpackTuple(ts, args, "__release_buffer__", 1, 1, &arg) {
+		return NULL
+	}
+	if !PyMemoryView_Check(arg) {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"expected a memoryview object")
+		return NULL
+	}
+	mview := _PyMemoryView_CAST(arg)
+	if mview.view.Obj.IsNULL() {
+		// Already released, ignore
+		return Py_None
+	}
+	if !Is(mview.view.Obj, self) {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"memoryview's buffer is not this object")
+		return NULL
+	}
+	if mview.flags&_Py_MEMORYVIEW_RELEASED != 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"memoryview's buffer has already been released")
+		return NULL
+	}
+	res := PyObject_CallMethodNoArgs(ts, arg, internedValue(ts, "release"))
+	if res.IsNULL() {
+		return NULL
+	}
+	return Py_None
+}
+
 func wrap_init(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer, kwds *DictObject) Value {
 	if asFunc[initproc](wrapped)(ts, self, args, kwds) < 0 {
 		return NULL
@@ -1101,6 +1154,202 @@ func slot_tp_finalize(ts *ThreadState, self Value) {
 	PyErr_SetRaisedException(ts, exc)
 }
 
+// PyBufferWrapper is the object of a buffer that slot_bf_getbuffer exports:
+// it holds the memoryview that __buffer__ returned and the exporting
+// object, for bufferwrapper_releasebuf.
+//
+// orochi: the buffer slots are fields of TypeObject, not of a
+// PyBufferProcs that tp_as_buffer points to, so the checks of
+// tp_as_buffer != NULL below are gone. bufferwrapper_traverse and
+// bufferwrapper_dealloc disappear (Go collects the wrapper), and so do the
+// checks of the results of PyLong_FromLong and PyObject_GC_New in
+// slot_bf_getbuffer (a Go allocation does not fail) and the type lock of
+// the free-threaded build around releasebuffer_maybe_call_super_unlocked.
+type PyBufferWrapper struct {
+	Object
+	mv  Value
+	obj Value
+}
+
+func PyBufferWrapper_CAST(op Value) *PyBufferWrapper { return cast[PyBufferWrapper](op.O) }
+
+func bufferwrapper_releasebuf(ts *ThreadState, self Value, view *Py_buffer) {
+	bw := PyBufferWrapper_CAST(self)
+
+	if bw.mv.IsNULL() || bw.obj.IsNULL() {
+		// Already released
+		return
+	}
+
+	mv := bw.mv
+	obj := bw.obj
+
+	Py_TYPE(mv).BfReleasebuffer(ts, mv, view)
+	// We only need to call bf_releasebuffer if it's a Python function. If it's a C
+	// bf_releasebuf, it will be called when the memoryview is released.
+	if !Is(_PyMemoryView_CAST(mv).view.Obj, obj) &&
+		funcPtr(Py_TYPE(obj).BfReleasebuffer) == funcPtr(slot_bf_releasebuffer) {
+		releasebuffer_call_python(ts, obj, view)
+	}
+
+	bw.mv = NULL
+	bw.obj = NULL
+}
+
+// _PyBufferWrapper_Type is the type of the objects of the buffers that
+// slot_bf_getbuffer exports (bufferwrapper_as_buffer has only
+// bf_releasebuffer).
+var _PyBufferWrapper_Type TypeObject
+
+func init() {
+	_PyBufferWrapper_Type = TypeObject{
+		TpName:      "_buffer_wrapper",
+		TpBasicsize: 32, // sizeof(PyBufferWrapper) of a 64-bit build
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		PyBufferProcs: PyBufferProcs{ // bufferwrapper_as_buffer
+			BfReleasebuffer: bufferwrapper_releasebuf,
+		},
+		layout: layoutOf[PyBufferWrapper](0),
+	}
+	registerStaticType(&_PyBufferWrapper_Type)
+}
+
+func slot_bf_getbuffer(ts *ThreadState, self Value, buffer *Py_buffer, flags int) int {
+	flags_obj := PyLong_FromLong(int64(flags))
+	var wrapper *PyBufferWrapper
+	ret := vectorcall_method(ts, internedStr(ts, "__buffer__"), []Value{self, flags_obj})
+	if ret.IsNULL() {
+		goto fail
+	}
+	if !PyMemoryView_Check(ret) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"__buffer__ returned non-memoryview object")
+		goto fail
+	}
+
+	if PyObject_GetBuffer(ts, ret, buffer, flags) < 0 {
+		goto fail
+	}
+
+	wrapper = &PyBufferWrapper{Object: Object{ObType: &_PyBufferWrapper_Type}}
+	wrapper.mv = ret
+	wrapper.obj = self
+
+	buffer.Obj = valueOf(wrapper)
+	return 0
+
+fail:
+	return -1
+}
+
+func releasebuffer_maybe_call_super_unlocked(ts *ThreadState, self Value, buffer *Py_buffer) releasebufferproc {
+	self_type := Py_TYPE(self)
+	mro := lookup_tp_mro(self_type)
+	if mro == nil {
+		return nil
+	}
+
+	n := PyTuple_GET_SIZE(mro)
+	var i int
+
+	/* No need to check the last one: it's gonna be skipped anyway.  */
+	for i = 0; i < n-1; i++ {
+		if Is(typeValue(self_type), PyTuple_GET_ITEM(mro, i)) {
+			break
+		}
+	}
+	i++ /* skip self_type */
+	if i >= n {
+		return nil
+	}
+
+	for ; i < n; i++ {
+		obj := PyTuple_GET_ITEM(mro, i)
+		if !PyType_Check(obj) {
+			continue
+		}
+		base_type := asType(obj)
+		if base_type.BfReleasebuffer != nil &&
+			funcPtr(base_type.BfReleasebuffer) != funcPtr(slot_bf_releasebuffer) {
+			return base_type.BfReleasebuffer
+		}
+	}
+
+	return nil
+}
+
+func releasebuffer_maybe_call_super(ts *ThreadState, self Value, buffer *Py_buffer) {
+	var base_releasebuffer releasebufferproc
+
+	base_releasebuffer = releasebuffer_maybe_call_super_unlocked(ts, self, buffer)
+
+	if base_releasebuffer != nil {
+		base_releasebuffer(ts, self, buffer)
+	}
+}
+
+func releasebuffer_call_python(ts *ThreadState, self Value, buffer *Py_buffer) {
+	// bf_releasebuffer may be called while an exception is already active.
+	// We have no way to report additional errors up the stack, because
+	// this slot returns void, so we simply stash away the active exception
+	// and restore it after the call to Python returns.
+	exc := PyErr_GetRaisedException(ts)
+
+	var mv, ret Value
+	is_buffer_wrapper := Py_TYPE(buffer.Obj) == &_PyBufferWrapper_Type
+	if is_buffer_wrapper {
+		// Make sure we pass the same memoryview to
+		// __release_buffer__() that __buffer__() returned.
+		bw := PyBufferWrapper_CAST(buffer.Obj)
+		if bw.mv.IsNULL() {
+			goto end
+		}
+		mv = bw.mv
+	} else {
+		// This means we are not dealing with a memoryview returned
+		// from a Python __buffer__ function.
+		mv = PyMemoryView_FromBuffer(ts, buffer)
+		if mv.IsNULL() {
+			PyErr_FormatUnraisable(ts, "Exception ignored in bf_releasebuffer of %s", Py_TYPE(self).TpName)
+			goto end
+		}
+		// Set the memoryview to restricted mode, which forbids
+		// users from saving any reference to the underlying buffer
+		// (e.g., by doing .cast()). This is necessary to ensure
+		// no Python code retains a reference to the to-be-released
+		// buffer.
+		_PyMemoryView_CAST(mv).flags |= _Py_MEMORYVIEW_RESTRICTED
+	}
+	ret = vectorcall_method(ts, internedStr(ts, "__release_buffer__"), []Value{self, mv})
+	if ret.IsNULL() {
+		PyErr_FormatUnraisable(ts, "Exception ignored in __release_buffer__ of %s", Py_TYPE(self).TpName)
+	}
+	if !is_buffer_wrapper {
+		res := PyObject_CallMethodNoArgs(ts, mv, internedValue(ts, "release"))
+		if res.IsNULL() {
+			PyErr_FormatUnraisable(ts, "Exception ignored in bf_releasebuffer of %s", Py_TYPE(self).TpName)
+		}
+	}
+end:
+	PyErr_SetRaisedException(ts, exc)
+}
+
+/*
+ * bf_releasebuffer is very delicate, because we need to ensure that
+ * C bf_releasebuffer slots are called correctly (or we'll leak memory),
+ * but we cannot trust any __release_buffer__ implemented in Python to
+ * do so correctly. Therefore, if a base class has a C bf_releasebuffer
+ * slot, we call it directly here. That is safe because this function
+ * only gets called from C callers of the bf_releasebuffer slot. Python
+ * code that calls __release_buffer__ directly instead goes through
+ * wrap_releasebuffer(), which doesn't call the bf_releasebuffer slot
+ * directly but instead simply releases the associated memoryview.
+ */
+func slot_bf_releasebuffer(ts *ThreadState, self Value, buffer *Py_buffer) {
+	releasebuffer_call_python(ts, self, buffer)
+	releasebuffer_maybe_call_super(ts, self, buffer)
+}
+
 func slot_am_generic(ts *ThreadState, self Value, name string) Value {
 	res := _PyObject_MaybeCallSpecialNoArgs(ts, self, internedStr(ts, name))
 	if res.IsNULL() && PyErr_Occurred(ts) == nil {
@@ -1115,8 +1364,7 @@ func slot_am_anext(ts *ThreadState, self Value) Value { return slot_am_generic(t
 
 // slotdefs maps __foo__ names to slot offsets and slot_* functions.
 // Entries of one slot are consecutive. orochi: CPython's entries for the
-// char* slots tp_getattr and tp_setattr, and for the buffer protocol, are
-// left out.
+// char* slots tp_getattr and tp_setattr are left out.
 var slotdefs []wrapperbase
 
 func tpslot(name string, off uintptr, function unsafe.Pointer, wrapper wrapperfunc, doc string) wrapperbase {
@@ -1204,6 +1452,13 @@ func init() {
 		tpslot("__del__", offTpFinalize, funcPtr(slot_tp_finalize), wrap_del,
 			"__del__($self, /)\n--\n\n"+
 				"Called when the instance is about to be destroyed."),
+
+		tpslot("__buffer__", offBfGetbuffer, funcPtr(slot_bf_getbuffer), wrap_buffer,
+			"__buffer__($self, flags, /)\n--\n\n"+
+				"Return a buffer object that exposes the underlying memory of the object."),
+		tpslot("__release_buffer__", offBfReleasebuffer, funcPtr(slot_bf_releasebuffer), wrap_releasebuffer,
+			"__release_buffer__($self, buffer, /)\n--\n\n"+
+				"Release the buffer object that exposes the underlying memory of the object."),
 
 		tpslot("__await__", offAmAwait, funcPtr(slot_am_await), wrap_unaryfunc,
 			"__await__($self, /)\n--\n\nReturn an iterator to be used in await expression."),

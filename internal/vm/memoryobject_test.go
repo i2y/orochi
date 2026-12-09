@@ -31,26 +31,6 @@ func memoryviewtest_writable(ts *ThreadState, module Value, arg Value) Value {
 	return PyMemoryView_FromMemory(ts, make([]byte, n), PyBUF_WRITE)
 }
 
-// memoryviewtest_getbuffer is _memoryviewtest.getbuffer(obj, flags): what
-// obj.__buffer__(flags) returns in CPython (typeobject.c's wrap_buffer,
-// which typeslots.go does not have yet), the memoryview of the buffer that
-// obj's bf_getbuffer gives for flags.
-func memoryviewtest_getbuffer(ts *ThreadState, module Value, args []Value) Value {
-	if !_PyArg_CheckPositional(ts, "getbuffer", len(args), 2, 2) {
-		return NULL
-	}
-	flags := PyLong_AsInt(ts, args[1])
-	if flags == -1 && PyErr_Occurred(ts) != nil {
-		return NULL
-	}
-	bf := Py_TYPE(args[0]).BfGetbuffer
-	if bf == nil {
-		PyErr_Format(ts, PyExc_TypeError, "'%.200s' object has no buffer", Py_TYPE(args[0]).TpName)
-		return NULL
-	}
-	return _PyMemoryView_FromBufferProc(ts, args[0], flags, bf)
-}
-
 // memoryviewtest_get_contiguous is _testbuffer.get_contiguous(obj,
 // buffertype, order) of CPython's Modules/_testbuffer.c, with its checks
 // and messages: PyMemoryView_GetContiguous(obj, buffertype, order).
@@ -129,7 +109,6 @@ var memoryviewtestmodule = PyModuleDef{
 	MName: "_memoryviewtest",
 	MMethods: []PyMethodDef{
 		{MlName: "writable", MlMeth: methO(memoryviewtest_writable), MlFlags: METH_O},
-		{MlName: "getbuffer", MlMeth: methFastcall(memoryviewtest_getbuffer), MlFlags: METH_FASTCALL},
 		{MlName: "get_contiguous", MlMeth: methFastcall(memoryviewtest_get_contiguous), MlFlags: METH_FASTCALL},
 		{MlName: "from_format", MlMeth: methFastcall(memoryviewtest_from_format), MlFlags: METH_FASTCALL},
 	},
@@ -214,15 +193,15 @@ func runMemoryviewProgram(t *testing.T, src string) (string, string) {
 }
 
 // memoryviewPrelude defines what the programs use: writable(n),
-// getbuffer(obj, flags), get_contiguous(obj, buffertype, order) and
-// from_format(data, fmt, itemsize[, writable]) (see the functions of
-// _memoryviewtest; CPython's runs make them with bytearray, __buffer__ and
-// _testbuffer), show(label, f), which prints repr(f()) or the type and
+// get_contiguous(obj, buffertype, order) and from_format(data, fmt,
+// itemsize[, writable]) (see the functions of _memoryviewtest; CPython's
+// runs make them with bytearray and _testbuffer), getbuffer(obj, flags),
+// which is obj.__buffer__(flags), show(label, f), which prints repr(f()) or the type and
 // message of the exception f raises with the addresses in reprs masked
 // (" at 0x?"), info(label, m), which shows the attributes of the
 // memoryview m, and Idx, whose __index__ returns 7.
 const memoryviewPrelude = `try:
-    from _memoryviewtest import writable, getbuffer, get_contiguous, from_format
+    from _memoryviewtest import writable, get_contiguous, from_format
     from _memoryviewtest import PyBUF_READ, PyBUF_WRITE
 except ImportError:
     import struct
@@ -230,14 +209,15 @@ except ImportError:
     from _testbuffer import PyBUF_READ, PyBUF_WRITE
     def writable(n):
         return memoryview(bytearray(n))
-    def getbuffer(obj, flags):
-        return obj.__buffer__(flags)
     def from_format(data, fmt, itemsize, writable=False):
         items = [struct.unpack(fmt, data[i:i + itemsize])
                  for i in range(0, len(data), itemsize)]
         items = [x[0] if len(x) == 1 else x for x in items]
         return memoryview(ndarray(items, shape=[len(items)], format=fmt,
                                   flags=ND_WRITABLE if writable else 0))
+
+def getbuffer(obj, flags):
+    return obj.__buffer__(flags)
 
 def mask(s):
     out = []
@@ -1233,13 +1213,244 @@ show('P', lambda: w.__setitem__(0, I()))
 w = writable(1).cast('c')
 show('c', lambda: w.__setitem__(0, I()))
 `},
-	// The PEP 688 methods of the buffer protocol.
+	// The PEP 688 methods of the buffer protocol (typeslots.go): the slot
+	// wrappers of memoryview and bytes, in the order of slotdefs.
 	{name: "buffer_methods", src: `
 print(hasattr(memoryview, '__buffer__'), hasattr(memoryview, '__release_buffer__'),
-      hasattr(bytes, '__buffer__'))
-print(sorted(memoryview.__dict__))
-`, difference: "typeslots.go has no __buffer__ and __release_buffer__ slots " +
-		"(typeobject.c's wrap_buffer and wrap_releasebuffer)"},
+      hasattr(bytes, '__buffer__'), hasattr(bytes, '__release_buffer__'),
+      hasattr(object, '__buffer__'), hasattr(int, '__buffer__'))
+print(list(memoryview.__dict__))
+for f in (memoryview.__buffer__, memoryview.__release_buffer__, bytes.__buffer__):
+    print(type(f).__name__, f.__name__, f.__qualname__, f.__objclass__, repr(f.__doc__),
+          f.__text_signature__)
+m = memoryview(b'ab')
+show('bound', lambda: m.__buffer__)
+show('bound release', lambda: m.__release_buffer__)
+show('bytes bound', lambda: b'ab'.__buffer__)
+show('call', lambda: m.__buffer__(0x11c).tolist())
+show('unbound', lambda: memoryview.__buffer__(m, 0).tolist())
+show('unbound bytes', lambda: bytes.__buffer__(b'xy', 0).tolist())
+show('wrong self', lambda: memoryview.__buffer__(b'x', 0))
+show('wrong self release', lambda: memoryview.__release_buffer__(b'x', m))
+`},
+	// A class with __buffer__ and __release_buffer__: the buffers it
+	// exports (through slot_bf_getbuffer and a _buffer_wrapper) and their
+	// release.
+	{name: "pep688_class", src: `
+class C:
+    def __init__(self, data=b'abc'):
+        self.data = data
+        self.log = []
+    def __buffer__(self, flags):
+        self.log.append(('buffer', flags))
+        return memoryview(self.data)
+    def __release_buffer__(self, view):
+        self.log.append(('release', type(view).__name__, view.tolist(), view.obj is self.data))
+c = C()
+m = memoryview(c)
+info('m', m)
+print(c.log)
+w = m.obj
+show('obj', lambda: w)
+show('obj type', lambda: (type(w), type(w).__module__, type(w).__qualname__, type(w).__basicsize__,
+                          type(w).__itemsize__, type(w).__flags__, type(w).__base__, type(w).__doc__))
+show('obj dict', lambda: list(type(w).__dict__))
+show('new', lambda: type(w)())
+print(m.tolist(), m.tobytes(), m == b'abc', hash(m) == hash(b'abc'), m[1], m.hex())
+m.release()
+print(c.log)
+m2 = memoryview(c)
+m3 = memoryview(m2)
+m2.release()
+print(c.log[-1])
+m3.release()
+print(c.log[-1], len(c.log))
+with memoryview(c) as m4:
+    print(m4.tobytes(), c.log[-1])
+print(c.log[-1])
+c.log.clear()
+show('compare', lambda: memoryview(b'abc') == c)
+show('compare ne', lambda: memoryview(b'abd') != c)
+print(c.log)
+c.log.clear()
+show('bytes', lambda: bytes(c))
+show('join', lambda: b'-'.join([c, b'de', c]))
+print(c.log)
+show('empty', lambda: memoryview(C(b'')).tolist())
+show('cast', lambda: memoryview(C(b'abcd')).cast('h').tolist())
+class D:
+    def __buffer__(self, flags):
+        print('D.__buffer__', flags)
+        return memoryview(b'def')
+d = memoryview(D())
+print(d.tolist(), type(d.obj).__name__)
+d.release()
+show('no release method', lambda: D().__release_buffer__)
+class R:
+    def __buffer__(self, flags):
+        return b'abc'
+show('not a memoryview', lambda: memoryview(R()))
+class E:
+    def __buffer__(self, flags):
+        raise KeyError('k')
+show('raises', lambda: memoryview(E()))
+show('raises bytes', lambda: bytes(E()))
+class W:
+    def __buffer__(self, flags):
+        return memoryview(b'w')
+    def __release_buffer__(self, view):
+        raise KeyError('release')
+mw = memoryview(W())
+print(mw.tolist())
+mw.release()
+print('after release error', mask(repr(mw)))
+class F:
+    def __buffer__(self, flags):
+        return memoryview(b'abc').cast('c')
+    def __release_buffer__(self, view):
+        print('F release', view.format, view.tolist())
+mf = memoryview(F())
+print(mf.format, mf.tolist())
+show('writable', lambda: memoryview._from_flags(F(), 1))
+mf.release()
+`},
+	// The view that __release_buffer__ gets when the buffer comes from a C
+	// bf_getbuffer (a bytes subclass): a restricted memoryview, released
+	// after the call.
+	{name: "pep688_restricted", src: `
+class B(bytes):
+    def __release_buffer__(self, view):
+        global saved
+        saved = view
+        print('in release', view.tolist(), view.readonly, view.obj, view.format, view.shape,
+              view.nbytes)
+        for name, f in [('cast', lambda: view.cast('B')), ('view', lambda: memoryview(view)),
+                        ('slice', lambda: view[:1]), ('toreadonly', view.toreadonly),
+                        ('buffer', lambda: getbuffer(view, 0)), ('from_flags', lambda: memoryview._from_flags(view, 0)),
+                        ('tobytes', view.tobytes), ('hex', view.hex), ('item', lambda: view[0]),
+                        ('eq', lambda: view == b'xy'), ('list', lambda: list(view))]:
+            show('  ' + name, f)
+b = B(b'xy')
+mb = memoryview(b)
+print(mb.obj is b, mb.tolist())
+mb.release()
+show('saved after', saved.tolist)
+show('saved repr', lambda: repr(saved))
+memoryview(B(b'')).release()
+print(B.__buffer__ is bytes.__buffer__, '__buffer__' in B.__dict__, '__release_buffer__' in B.__dict__)
+with memoryview(B(b'q')) as mq:
+    print('with', mq.tobytes())
+show('compare', lambda: memoryview(b'xy') == b)
+class P:
+    def __release_buffer__(self, view):
+        print('P release', view.tolist())
+class Q(P, bytes):
+    pass
+memoryview(Q(b'q')).release()
+class Z(bytes):
+    def __release_buffer__(self, view):
+        raise KeyError('z')
+memoryview(Z(b'z')).release()
+print('done')
+`},
+	// The errors of the slot wrappers __buffer__ and __release_buffer__.
+	{name: "pep688_errors", src: `
+show('no args', lambda: b'x'.__buffer__())
+show('two args', lambda: b'x'.__buffer__(0, 1))
+show('keyword', lambda: b'x'.__buffer__(flags=0))
+show('str', lambda: b'x'.__buffer__('a'))
+show('float', lambda: b'x'.__buffer__(1.0))
+show('none', lambda: b'x'.__buffer__(None))
+show('big', lambda: b'x'.__buffer__(2**31))
+show('max', lambda: b'x'.__buffer__(2**31 - 1))
+show('neg big', lambda: b'x'.__buffer__(-2**31 - 1))
+show('min', lambda: b'x'.__buffer__(-2**31).tolist())
+show('huge', lambda: b'x'.__buffer__(2**64))
+show('neg huge', lambda: b'x'.__buffer__(-2**64))
+show('index', lambda: b'x'.__buffer__(Idx()))
+show('bool', lambda: b'x'.__buffer__(True))
+show('writable', lambda: b'x'.__buffer__(1))
+show('format', lambda: b'x'.__buffer__(4).format)
+show('mv writable', lambda: memoryview(b'x').__buffer__(1))
+show('mv released', lambda: (lambda r: (r.release(), r.__buffer__(0)))(memoryview(b'')))
+show('rel no args', lambda: memoryview(b'').__release_buffer__())
+show('rel two args', lambda: memoryview(b'').__release_buffer__(1, 2))
+show('rel int', lambda: memoryview(b'').__release_buffer__(1))
+show('rel bytes', lambda: memoryview(b'').__release_buffer__(b''))
+show('rel other', lambda: memoryview(b'a').__release_buffer__(memoryview(b'b')))
+mm = memoryview(b'ab')
+e = mm.__buffer__(0)
+show('rel own', lambda: mm.__release_buffer__(e))
+show('rel again', lambda: mm.__release_buffer__(e))
+show('e after', e.tolist)
+show('mm release', mm.release)
+mm2 = memoryview(b'ab')
+e2 = getbuffer(mm2, 0)
+e3 = memoryview(e2)
+show('rel shared', lambda: mm2.__release_buffer__(e3))
+show('mm2 release', mm2.release)
+e3.release()
+show('mm2 release after', mm2.release)
+`},
+	// Setting and deleting __buffer__ and __release_buffer__ on a class
+	// (update_slot), and their inheritance.
+	{name: "pep688_slots", src: `
+class K:
+    pass
+show('K none', lambda: memoryview(K()))
+show('K bytes', lambda: bytes(K()))
+K.__buffer__ = lambda self, flags: memoryview(b'kk')
+show('K set', lambda: memoryview(K()).tolist())
+class L(K):
+    pass
+show('L inherits', lambda: memoryview(L()).tolist())
+K.__release_buffer__ = lambda self, view: print('K release', view.tolist())
+memoryview(L()).release()
+del K.__release_buffer__
+memoryview(L()).release()
+del K.__buffer__
+show('K del', lambda: memoryview(K()))
+show('L del', lambda: memoryview(L()))
+class N:
+    __buffer__ = None
+show('None', lambda: memoryview(N()))
+class S(bytes):
+    def __buffer__(self, flags):
+        print('S.__buffer__', flags)
+        return memoryview(b'override')
+show('S', lambda: memoryview(S(b'orig')).tolist())
+show('S unbound bytes', lambda: bytes.__buffer__(S(b'orig'), 0).tolist())
+class T:
+    def __buffer__(self, flags):
+        return memoryview(b'abc')
+    def __release_buffer__(self, view):
+        print('T release', view.tolist())
+class U(T):
+    def __release_buffer__(self, view):
+        print('U release')
+        super().__release_buffer__(view)
+memoryview(U()).release()
+class V(T):
+    __release_buffer__ = None
+memoryview(V()).release()
+print('done')
+`},
+	// The __release_buffer__ of a _buffer_wrapper, called directly.
+	{name: "pep688_wrapper", src: `
+class C2:
+    def __buffer__(self, flags):
+        return memoryview(b'abc')
+    def __release_buffer__(self, view):
+        print('C2 release', view.tolist())
+m = memoryview(C2())
+w = m.obj
+show('other', lambda: w.__release_buffer__(memoryview(b'')))
+show('own', lambda: w.__release_buffer__(m))
+show('m after', m.tolist)
+show('again', lambda: w.__release_buffer__(m))
+show('getbuffer', lambda: getbuffer(w, 0))
+show('view', lambda: memoryview(w))
+`},
 	// object.__sizeof__ counts Py_SIZE(mv) = 3 * ndim items.
 	{name: "sizeof", src: `
 print(memoryview(b'abcd').__sizeof__(), memoryview(b'').__sizeof__(),
@@ -1363,7 +1574,9 @@ func TestMemoryviewFromBuffer(t *testing.T) {
 		PyErr_Clear(ts)
 	}
 
-	wantError(PyMemoryView_FromBuffer(ts, &Py_buffer{Itemsize: 1, Readonly: 1, Ndim: 1}),
+	// A nil Buf is C's NULL buf when the buffer has bytes (and the memory
+	// of an empty one, below).
+	wantError(PyMemoryView_FromBuffer(ts, &Py_buffer{Len: 1, Itemsize: 1, Readonly: 1, Ndim: 1}),
 		PyExc_ValueError, "PyMemoryView_FromBuffer(): info->buf must not be NULL")
 	wantError(PyMemoryView_FromBuffer(ts, &Py_buffer{Buf: []byte{}, Itemsize: 1, Ndim: 65}),
 		PyExc_ValueError, "memoryview: number of dimensions must not exceed 64")
@@ -1386,6 +1599,8 @@ func TestMemoryviewFromBuffer(t *testing.T) {
 			"'h' 2 0 () () () True None True 2 1027"},
 		{Py_buffer{Buf: data, Len: 0, Itemsize: 4, Readonly: 1, Ndim: 1, Shape: []int{0}, Format: "i"},
 			"'i' 4 1 (0,) (4,) () True None True 0 []"},
+		{Py_buffer{Len: 0, Itemsize: 1, Readonly: 1, Ndim: 1},
+			"'B' 1 1 (0,) (1,) () True None True 0 []"},
 	} {
 		info := c.info
 		// info.obj is a borrowed reference, which the view never releases.
