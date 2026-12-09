@@ -54,10 +54,6 @@
 //     s_pack_internal gets the rest of the buffer from the offset on and
 //     writes the byte only when it lies inside it, which leaves the same
 //     bytes as CPython where it can be seen.
-//   - bytearray (Objects/bytearrayobject.c) is not in the tree yet, so the
-//     's' and 'p' codes take bytes only: s_pack_internal leaves out the
-//     PyByteArray_Check, PyByteArray_GET_SIZE and PyByteArray_AS_STRING
-//     branches (a bytearray argument gets the error of any other type).
 //   - getargs.go has no "w*" format unit yet: s_pack_into does what
 //     PyArg_Parse(args[0], "w*", &buffer) does (convertsimple's 'w' case
 //     and vgetargs1's error for a single argument). PyLong_FromVoidPtr and
@@ -2227,16 +2223,20 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 			if e.format == 's' {
 				var n int
 				var isstring bool
-				var p string
+				var p []byte
 				isstring = PyBytes_Check(v)
-				// orochi: and !PyByteArray_Check(v) (see the header).
-				if !isstring {
+				if !isstring && !PyByteArray_Check(v) {
 					PyErr_SetString(ts, asType(state.StructError),
 						"argument for 's' must be a bytes object")
 					return -1
 				}
-				n = PyBytes_GET_SIZE(v)
-				p = PyBytes_AS_STRING(v)
+				if isstring {
+					n = PyBytes_GET_SIZE(v)
+					p = ucsSlice[uint8](PyBytes_AS_STRING(v))
+				} else {
+					n = PyByteArray_GET_SIZE(v)
+					p = PyByteArray_AS_STRING(v)
+				}
 				if n > code.size {
 					n = code.size
 				}
@@ -2246,16 +2246,20 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 			} else if e.format == 'p' {
 				var n int
 				var isstring bool
-				var p string
+				var p []byte
 				isstring = PyBytes_Check(v)
-				// orochi: and !PyByteArray_Check(v) (see the header).
-				if !isstring {
+				if !isstring && !PyByteArray_Check(v) {
 					PyErr_SetString(ts, asType(state.StructError),
 						"argument for 'p' must be a bytes object")
 					return -1
 				}
-				n = PyBytes_GET_SIZE(v)
-				p = PyBytes_AS_STRING(v)
+				if isstring {
+					n = PyBytes_GET_SIZE(v)
+					p = ucsSlice[uint8](PyBytes_AS_STRING(v))
+				} else {
+					n = PyByteArray_GET_SIZE(v)
+					p = PyByteArray_AS_STRING(v)
+				}
 				if code.size == 0 {
 					n = 0
 				} else if n > (code.size - 1) {

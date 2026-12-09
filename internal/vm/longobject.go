@@ -2155,9 +2155,16 @@ func long_new_impl(ts *ThreadState, typ *TypeObject, x, obase Value) Value {
 
 	if PyUnicode_Check(x) {
 		return PyLong_FromUnicodeObject(ts, x, base)
-	} else if PyBytes_Check(x) {
-		// orochi: bytearray comes with its object.
-		return _PyLong_FromBytes(ts, asBytes(x).obSval, base)
+	} else if PyByteArray_Check(x) || PyBytes_Check(x) {
+		// orochi: C's string is str here; the bytes of a bytearray are a
+		// copy.
+		var str string
+		if PyByteArray_Check(x) {
+			str = string(PyByteArray_AS_STRING(x))
+		} else {
+			str = PyBytes_AS_STRING(x)
+		}
+		return _PyLong_FromBytes(ts, str, base)
 	}
 	PyErr_SetString(ts, PyExc_TypeError, "int() can't convert non-string with explicit base")
 	return NULL

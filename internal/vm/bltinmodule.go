@@ -4,9 +4,6 @@
 // Python/pythonrun.c, which compile(), eval() and exec() use.
 //
 // orochi: left out are
-//   - bytearray, which the package does not have yet: the builtins module
-//     has no name for it, and ord(), sum() and _Py_SourceAsString have no
-//     branch for it;
 //   - the readline path of input() (PyOS_Readline): input() always takes
 //     CPython's fallback, which writes the prompt to sys.stdout and reads
 //     sys.stdin.readline(), as CPython does when stdin is not a terminal;
@@ -2323,9 +2320,14 @@ func builtin_ord(ts *ThreadState, module, c Value) Value {
 			ord = int64(PyUnicode_READ_CHAR(asStr(c), 0))
 			return PyLong_FromLong(ord)
 		}
+	} else if PyByteArray_Check(c) {
+		/* XXX Hopefully this is temporary */
+		size = PyByteArray_GET_SIZE(c)
+		if size == 1 {
+			ord = int64(PyByteArray_AS_STRING(c)[0])
+			return PyLong_FromLong(ord)
+		}
 	} else {
-		// orochi: the branch for bytearray (PyByteArray_Check) is left
-		// out with bytearray.
 		PyErr_Format(ts, PyExc_TypeError, "ord() expected string of length 1, but "+
 			"%.200s found", Py_TYPE(c).TpName)
 		return NULL
@@ -2908,8 +2910,10 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 			PyErr_SetString(ts, PyExc_TypeError, "sum() can't sum bytes [use b''.join(seq) instead]")
 			return NULL
 		}
-		// orochi: the check for bytearray (PyByteArray_Check) is left out
-		// with bytearray.
+		if PyByteArray_Check(result) {
+			PyErr_SetString(ts, PyExc_TypeError, "sum() can't sum bytearray [use b''.join(seq) instead]")
+			return NULL
+		}
 	}
 
 	/* Fast addition by keeping temporary sums in C instead of new Python objects.
@@ -3500,8 +3504,6 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		return PyDict_SetItemString(ts, dict, NAME, OBJECT) >= 0
 	}
 
-	// orochi: bytearray (PyByteArray_Type) is left out: the package does
-	// not have it yet.
 	if !SETBUILTIN("None", Py_None) ||
 		!SETBUILTIN("Ellipsis", Py_Ellipsis) ||
 		!SETBUILTIN("NotImplemented", Py_NotImplemented) ||
@@ -3509,6 +3511,7 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		!SETBUILTIN("True", Py_True) ||
 		!SETBUILTIN("bool", typeValue(&PyBool_Type)) ||
 		!SETBUILTIN("memoryview", typeValue(&PyMemoryView_Type)) ||
+		!SETBUILTIN("bytearray", typeValue(&PyByteArray_Type)) ||
 		!SETBUILTIN("bytes", typeValue(&PyBytes_Type)) ||
 		!SETBUILTIN("classmethod", typeValue(&PyClassMethod_Type)) ||
 		!SETBUILTIN("complex", typeValue(&PyComplex_Type)) ||
@@ -3560,13 +3563,14 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 
 // _Py_SourceAsString returns the source code that cmd, the source argument
 // of funcname (compile, eval or exec), holds: the UTF-8 of a str (which
-// sets PyCF_IGNORE_COOKIE in cf), the bytes of a bytes object, or those of
-// another object with the buffer protocol, copied to *cmd_copy. It raises
+// sets PyCF_IGNORE_COOKIE in cf), the bytes of a bytes or bytearray
+// object, or those of another object with the buffer protocol, copied to
+// *cmd_copy. It raises
 // TypeError for other objects (what names the types it takes) and
 // SyntaxError for a source with a null byte (Python/pythonrun.c).
 // orochi: it returns the source and true, or false with an exception, for
-// C's string or NULL. The branch for bytearray is left out with bytearray,
-// which the package does not have yet.
+// C's string or NULL. The bytes of a bytearray are a copy, where C points
+// into them (nothing runs before the caller compiles them).
 func _Py_SourceAsString(ts *ThreadState, cmd Value, funcname, what string, cf *PyCompilerFlags, cmd_copy *Value) ([]byte, bool) {
 	var str string
 	var view Py_buffer
@@ -3581,6 +3585,8 @@ func _Py_SourceAsString(ts *ThreadState, cmd Value, funcname, what string, cf *P
 		str = s
 	} else if PyBytes_Check(cmd) {
 		str = PyBytes_AS_STRING(cmd)
+	} else if PyByteArray_Check(cmd) {
+		str = string(PyByteArray_AS_STRING(cmd))
 	} else if PyObject_GetBuffer(ts, cmd, &view, PyBUF_SIMPLE) == 0 {
 		/* Copy to NUL-terminated buffer. */
 		*cmd_copy = bytesCopy(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(view.buf, view.len)

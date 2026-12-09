@@ -7,14 +7,15 @@
 //
 // orochi: C compiles each template once per type, with the STRINGLIB_*
 // macros of the type; here the templates are generic functions whose type
-// parameter implements stringlibBytes (bytesStringlib for bytes; bytearray
-// will bring its own). fastsearch.h, find.h, count.h and find_max_char.h,
-// which bytes_methods.c and the templates use, are the ucslib_ functions
-// of stringlib.go with uint8 code units: their byte instance is the same
-// code (memchr and memrchr are bytes.IndexByte and bytes.LastIndexByte
-// there). A C pointer and length pair (cptr, len) is a []byte of length
-// len, and a pointer into it an int offset. The character classes of
-// pyctype.h are those of pyctype.go, pystrtod.go and unicode_codecs.go.
+// parameter implements stringlibBytes (bytesStringlib for bytes,
+// bytearrayobject.go's bytearrayStringlib for bytearray). fastsearch.h,
+// find.h, count.h and find_max_char.h, which bytes_methods.c and the
+// templates use, are the ucslib_ functions of stringlib.go with uint8
+// code units: their byte instance is the same code (memchr and memrchr
+// are bytes.IndexByte and bytes.LastIndexByte there). A C pointer and
+// length pair (cptr, len) is a []byte of length len, and a pointer into
+// it an int offset. The character classes of pyctype.h are those of
+// pyctype.go, pystrtod.go and unicode_codecs.go.
 
 package vm
 
@@ -1728,11 +1729,16 @@ func stringlib_pad_args(ts *ThreadState, self Value, args []Value, name string,
 			goto exit
 		}
 		fillchar = PyBytes_AS_STRING(args[1])[0]
+	} else if PyByteArray_Check(args[1]) {
+		if PyByteArray_GET_SIZE(args[1]) != 1 {
+			PyErr_Format(ts, PyExc_TypeError,
+				"%s(): argument 2 must be a byte string of length 1, "+
+					"not a bytearray object of length %zd",
+				name, PyByteArray_GET_SIZE(args[1]))
+			goto exit
+		}
+		fillchar = PyByteArray_AS_STRING(args[1])[0]
 	} else {
-		// orochi: C accepts a bytearray of length 1 here too
-		// (PyByteArray_Check, with the message "not a bytearray object
-		// of length %zd" for other lengths); that branch comes with
-		// bytearray, which is not translated yet.
 		_PyArg_BadArgument(ts, name, "argument 2", "a byte string of length 1", args[1])
 		goto exit
 	}

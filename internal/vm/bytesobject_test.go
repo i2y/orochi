@@ -277,7 +277,7 @@ show(lambda: b'%b' % B())
 // multi-dimensional views (PyBuffer_ToContiguous), and the methods, the
 // operators and % formatting with views as their arguments, where the
 // views that are not C-contiguous fail with BufferError or TypeError as
-// in CPython. bytearray is not there yet.
+// in CPython (bytearray's are in bytearrayobject_test.go).
 func TestBytesMemoryview(t *testing.T) {
 	checkSameAsCPython(t, bytesTestPrelude+`
 m = memoryview(b'abcdef')

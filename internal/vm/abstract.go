@@ -2,8 +2,8 @@
 // interface (the number, sequence, mapping and iterator protocols,
 // isinstance and issubclass).
 //
-// orochi: the buffer protocol is not translated yet; PyNumber_Long takes
-// bytes but not other buffers.
+// orochi: the buffer protocol of abstract.c (PyObject_CheckBuffer,
+// PyObject_GetBuffer, PyBuffer_*, ...) is in buffer.go.
 
 package vm
 
@@ -796,7 +796,23 @@ func PyNumber_Long(ts *ThreadState, o Value) Value {
 		// truncate at the null.
 		return _PyLong_FromBytes(ts, asBytes(o).obSval, 10)
 	}
-	// orochi: bytearray and the buffer protocol come with their objects.
+
+	if PyByteArray_Check(o) {
+		// orochi: a copy of the bytes, where C points into them.
+		return _PyLong_FromBytes(ts, string(PyByteArray_AS_STRING(o)), 10)
+	}
+
+	var view Py_buffer
+	if PyObject_GetBuffer(ts, o, &view, PyBUF_SIMPLE) == 0 {
+		var bytes Value
+
+		/* Copy to NUL-terminated buffer. */
+		bytes = bytesCopy(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(view.buf, view.len)
+		result := _PyLong_FromBytes(ts, PyBytes_AS_STRING(bytes), 10)
+		PyBuffer_Release(ts, &view)
+		return result
+	}
+
 	return type_error(ts, "int() argument must be a string, a bytes-like object "+
 		"or a real number, not '%.200s'", o)
 }

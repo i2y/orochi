@@ -124,11 +124,12 @@ func float_from_string_inner(ts *ThreadState, s string, arg any) Value {
 	return PyFloat_FromDouble(x)
 }
 
-// PyFloat_FromString is float(v) for a str or bytes v.
-// orochi: there is no bytearray and no buffer protocol yet, so their
-// branches are left out: such objects get the TypeError.
+// PyFloat_FromString is float(v) for a str, or a bytes-like object v.
+// orochi: the bytes of a bytearray or of another buffer are a copy (C
+// points into a bytearray, and copies a buffer to NUL-terminate it).
 func PyFloat_FromString(ts *ThreadState, v Value) Value {
 	var s string
+	var view Py_buffer
 	if PyUnicode_Check(v) {
 		s_buffer := _PyUnicode_TransformDecimalAndSpaceToASCII(ts, v)
 		if s_buffer.IsNULL() {
@@ -138,13 +139,20 @@ func PyFloat_FromString(ts *ThreadState, v Value) Value {
 		s = asStr(s_buffer).data
 	} else if PyBytes_Check(v) {
 		s = asBytes(v).obSval
+	} else if PyByteArray_Check(v) {
+		s = string(PyByteArray_AS_STRING(v))
+	} else if PyObject_GetBuffer(ts, v, &view, PyBUF_SIMPLE) == 0 {
+		/* Copy to NUL-terminated buffer. */
+		s = string(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(s, len)
 	} else {
 		return PyErr_Format(ts, PyExc_TypeError,
 			"float() argument must be a string or a real number, not '%.200s'",
 			Py_TYPE(v).TpName)
 	}
-	return _Py_string_to_number_with_underscores(ts, s, "float", v, v,
+	result := _Py_string_to_number_with_underscores(ts, s, "float", v, v,
 		float_from_string_inner)
+	PyBuffer_Release(ts, &view)
+	return result
 }
 
 // _PyUnicode_TransformDecimalAndSpaceToASCII converts a Unicode object

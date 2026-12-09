@@ -255,12 +255,8 @@ show('crc_hqx bad data first', lambda: binascii.crc_hqx('x', 'y'))
 `)
 }
 
-// TestBinasciiBytearray covers bytearray and memoryview arguments. It skips
-// while orochi has no bytearray.
+// TestBinasciiBytearray covers bytearray and memoryview arguments.
 func TestBinasciiBytearray(t *testing.T) {
-	if !structHasBytearray() {
-		t.Skip("orochi has no bytearray yet (Objects/bytearrayobject.c is not in the tree)")
-	}
 	checkStructProgram(t, binasciiPrelude+`for make in (bytearray, memoryview):
     name = make.__name__
     show(('a2b_uu', name), lambda: binascii.a2b_uu(make(b'#86)C')))

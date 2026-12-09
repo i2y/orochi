@@ -169,26 +169,6 @@ def unhx(s):
     return bytes([int(s[i:i + 2], 16) for i in range(0, len(s), 2)])
 `
 
-// structHasBytearray reports whether orochi's builtins have bytearray,
-// which the tests of pack_into, of bytearray arguments and of writable
-// buffers need (Objects/bytearrayobject.c is not in the tree yet).
-var structHasBytearray = sync.OnceValue(func() bool {
-	var stdout bytes.Buffer
-	var config PyConfig
-	PyConfig_InitIsolatedConfig(&config)
-	config.Stdin = strings.NewReader("")
-	config.Stdout = &stdout
-	config.Stderr = &bytes.Buffer{}
-	config.WriteBytecode = 0
-	ts, status := Py_InitializeFromConfig(&config)
-	if _PyStatus_EXCEPTION(status) {
-		return false
-	}
-	PyRun_SimpleStringFlags(ts, []byte("import builtins\nprint(hasattr(builtins, 'bytearray'))\n"), nil)
-	Py_FinalizeEx(ts)
-	return stdout.String() == "True\n"
-})
-
 // TestStructModule compares the module, its functions, the Struct and
 // unpack_iterator types and struct.error: names, docstrings, text
 // signatures, sizes and flags.
@@ -731,12 +711,8 @@ print(calcsize(f), calcsize('h'), pack(f, 1))
 }
 
 // TestStructBytearray covers pack_into (offsets, the count byte of 0p past
-// the struct) and bytearray and memoryview arguments. It skips while
-// orochi has no bytearray.
+// the struct) and bytearray and memoryview arguments.
 func TestStructBytearray(t *testing.T) {
-	if !structHasBytearray() {
-		t.Skip("orochi has no bytearray yet (Objects/bytearrayobject.c is not in the tree)")
-	}
 	checkStructProgram(t, structPrelude+`ba = bytearray(8)
 s = Struct('<hi')
 for off in (0, 1, 2, 3, -6, -7, -8, -9, -5, 8, 100, Index(1), 2**63, -2**63-1, 1.0, '1', None):

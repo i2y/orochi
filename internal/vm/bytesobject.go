@@ -20,10 +20,9 @@
 // PyBytes_FromStringAndSize, bytesFromSlice) takes a string or slice that
 // nothing changes and keeps it. C's allocation of a huge object fails with
 // MemoryError; here an allocation past allocTooLarge (unicodeobject.go)
-// raises it. bytearray is not translated yet: the branches of
-// _PyBytesWriter for use_bytearray and the PyByteArray_Check tests of
-// _PyBytes_FormatEx, byte_converter and format_obj are marked where they
-// are left out, for bytearray's translation to fill in. Left out:
+// raises it. bytearray (bytearrayobject.go) uses _PyBytes_FormatEx, whose
+// format is a []byte so that it can be the bytes of a bytearray, and the
+// writer with use_bytearray. Left out:
 // bytes_alloc (tp_alloc; bytes_subtype_new uses PyType_GenericAlloc, which
 // orochi's types share) and the deallocation of the iterator (Go's
 // collector).
@@ -571,12 +570,9 @@ func formatlong(ts *ThreadState, v Value, flags int, prec int, typ byte) Value {
 	return NULL
 }
 
-// byte_converter stores in *p the byte that arg (an int in range(256) or
-// a bytes object of one byte) stands for. It returns 0 with an exception
-// set on error.
-//
-// orochi: the PyByteArray_Check branch (a bytearray of one byte) waits
-// for bytearray.
+// byte_converter stores in *p the byte that arg (an int in range(256), or
+// a bytes or bytearray object of one byte) stands for. It returns 0 with
+// an exception set on error.
 func byte_converter(ts *ThreadState, arg Value, p *byte) int {
 	if PyBytes_Check(arg) {
 		if PyBytes_GET_SIZE(arg) != 1 {
@@ -587,6 +583,16 @@ func byte_converter(ts *ThreadState, arg Value, p *byte) int {
 			return 0
 		}
 		*p = PyBytes_AS_STRING(arg)[0]
+		return 1
+	} else if PyByteArray_Check(arg) {
+		if PyByteArray_GET_SIZE(arg) != 1 {
+			PyErr_Format(ts, PyExc_TypeError,
+				"%%c requires an integer in range(256) or "+
+					"a single byte, not a bytearray object of length %zd",
+				PyByteArray_GET_SIZE(arg))
+			return 0
+		}
+		*p = PyByteArray_AS_STRING(arg)[0]
 		return 1
 	} else if PyIndex_Check(arg) {
 		// orochi: PyLong_AsLongAndOverflow calls __index__ itself in C.
@@ -613,14 +619,19 @@ func byte_converter(ts *ThreadState, arg Value, p *byte) int {
 // bytes_format_obj returns the object whose bytes %b and %s of v format, with
 // those bytes in *pbuf.
 //
-// orochi: C's static format_obj, renamed, as str has its own. The
-// PyByteArray_Check branch waits for bytearray (until then a bytearray
-// would take the buffer branch, which gives the same bytes).
+// orochi: C's static format_obj, renamed, as str has its own. For a
+// bytearray, *pbuf is a copy of its bytes where C points into them;
+// nothing runs between this call and the copy of *pbuf into the result,
+// so the bytes are the same.
 func bytes_format_obj(ts *ThreadState, v Value, pbuf *string) Value {
 	var fn, result Value
 	// is it a bytes object?
 	if PyBytes_Check(v) {
 		*pbuf = PyBytes_AS_STRING(v)
+		return v
+	}
+	if PyByteArray_Check(v) {
+		*pbuf = string(PyByteArray_AS_STRING(v))
 		return v
 	}
 	// does it support __bytes__?
@@ -662,12 +673,15 @@ func bytes_format_obj(ts *ThreadState, v Value, pbuf *string) Value {
 // bytearray) that the format, of format_len bytes, makes of args.
 //
 // orochi: positions in the format (fmt) and in the writer's buffer (res)
-// are offsets. The format reads as 0 past format_len, as C reads the NUL
-// that ends the bytes of a bytes or bytearray object. C's char is signed
+// are offsets. The format is a []byte, which is the memory of the
+// bytearray for bytearray % args (bytearray_mod exports it while this
+// runs, as in C) and a view of the string of the bytes object for bytes %
+// args. The format reads as 0 past format_len, as C reads the NUL that
+// ends the bytes of a bytes or bytearray object. C's char is signed
 // on the platforms CPython's results come from (macOS on arm64, x86-64),
 // so where C stores *fmt in the int c, a byte from 0x80 up is negative;
 // where it stores Py_CHARMASK(*fmt), it is not.
-func _PyBytes_FormatEx(ts *ThreadState, format string, format_len int,
+func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 	args Value, use_bytearray int) Value {
 	var fmt int
 	var res int
@@ -709,10 +723,9 @@ func _PyBytes_FormatEx(ts *ThreadState, format string, format_len int,
 		arglen = -1
 		argidx = -2
 	}
-	// orochi: C also leaves out bytearray objects (!PyByteArray_Check),
-	// which are not translated yet.
 	if Py_TYPE(args).MpSubscript != nil &&
-		!PyTuple_Check(args) && !PyBytes_Check(args) && !PyUnicode_Check(args) {
+		!PyTuple_Check(args) && !PyBytes_Check(args) && !PyUnicode_Check(args) &&
+		!PyByteArray_Check(args) {
 		dict = args
 	}
 
@@ -725,7 +738,7 @@ func _PyBytes_FormatEx(ts *ThreadState, format string, format_len int,
 			var length int
 			var pos int
 
-			pos = strings.IndexByte(format[fmt+1:fmt+1+fmtcnt], '%')
+			pos = bytes.IndexByte(format[fmt+1:fmt+1+fmtcnt], '%')
 			if pos >= 0 {
 				length = pos + 1
 			} else {
@@ -3125,7 +3138,7 @@ func bytes_mod(ts *ThreadState, self Value, arg Value) Value {
 	if !PyBytes_Check(self) {
 		return Py_NotImplemented
 	}
-	return _PyBytes_FormatEx(ts, PyBytes_AS_STRING(self), PyBytes_GET_SIZE(self),
+	return _PyBytes_FormatEx(ts, ucsSlice[uint8](PyBytes_AS_STRING(self)), PyBytes_GET_SIZE(self),
 		arg, 0)
 }
 
@@ -3833,13 +3846,11 @@ func _PyBytesWriter_Dealloc(writer *_PyBytesWriter) {
 
 // _PyBytesWriter_AsString returns the memory of writer's buffer, all
 // writer.allocated bytes of it (C's pointer to its start).
-//
-// orochi: the buffer of a bytearray waits for bytearray.
 func _PyBytesWriter_AsString(writer *_PyBytesWriter) []byte {
 	if writer.use_small_buffer != 0 {
 		return writer.small_buffer[:]
 	} else if writer.use_bytearray != 0 {
-		panic("orochi: _PyBytesWriter with use_bytearray needs bytearray, which is not translated yet")
+		return PyByteArray_AS_STRING(writer.buffer)
 	} else {
 		return bytesData(writer.buffer)
 	}
@@ -3853,8 +3864,6 @@ func _PyBytesWriter_GetSize(writer *_PyBytesWriter, str int) int {
 // _PyBytesWriter_Resize grows the buffer of writer to size bytes (more
 // when overallocating) and returns the position str in it, or -1 with an
 // exception set.
-//
-// orochi: the branches for a bytearray wait for bytearray.
 func _PyBytesWriter_Resize(ts *ThreadState, writer *_PyBytesWriter, str int, size int) int {
 	var allocated, pos int
 
@@ -3868,7 +3877,14 @@ func _PyBytesWriter_Resize(ts *ThreadState, writer *_PyBytesWriter, str int, siz
 	pos = _PyBytesWriter_GetSize(writer, str)
 	if writer.use_small_buffer == 0 {
 		if writer.use_bytearray != 0 {
-			panic("orochi: _PyBytesWriter with use_bytearray needs bytearray, which is not translated yet")
+			if PyByteArray_Resize(ts, writer.buffer, allocated) != 0 {
+				goto error
+			}
+			/* writer->allocated can be smaller than writer->buffer->ob_alloc,
+			   but we cannot use ob_alloc because bytes may need to be moved
+			   to use the whole buffer. bytearray uses an internal optimization
+			   to avoid moving or copying bytes when bytes are removed at the
+			   beginning (ex: del bytearray[:1]). */
 		} else {
 			if _PyBytes_Resize(ts, &writer.buffer, allocated) != 0 {
 				goto error
@@ -3877,7 +3893,7 @@ func _PyBytesWriter_Resize(ts *ThreadState, writer *_PyBytesWriter, str int, siz
 	} else {
 		/* convert from stack buffer to bytes object buffer */
 		if writer.use_bytearray != 0 {
-			panic("orochi: _PyBytesWriter with use_bytearray needs bytearray, which is not translated yet")
+			writer.buffer = PyByteArray_FromStringAndSize(ts, nil, allocated)
 		} else {
 			writer.buffer = PyBytes_FromStringAndSizeNULL(ts, allocated)
 		}
@@ -3887,7 +3903,11 @@ func _PyBytesWriter_Resize(ts *ThreadState, writer *_PyBytesWriter, str int, siz
 
 		if pos != 0 {
 			var dest []byte
-			dest = bytesData(writer.buffer)
+			if writer.use_bytearray != 0 {
+				dest = PyByteArray_AS_STRING(writer.buffer)
+			} else {
+				dest = bytesData(writer.buffer)
+			}
 			copy(dest[:pos], writer.small_buffer[:pos])
 		}
 
@@ -3944,8 +3964,6 @@ func _PyBytesWriter_Alloc(ts *ThreadState, writer *_PyBytesWriter, size int) int
 
 // _PyBytesWriter_Finish returns the bytes object (or bytearray) of the
 // bytes written before str, or NULL with an exception set.
-//
-// orochi: the branches for a bytearray wait for bytearray.
 func _PyBytesWriter_Finish(ts *ThreadState, writer *_PyBytesWriter, str int) Value {
 	var size int
 	var result Value
@@ -3957,7 +3975,7 @@ func _PyBytesWriter_Finish(ts *ThreadState, writer *_PyBytesWriter, str int) Val
 		result = PyBytes_FromStringAndSizeNULL(ts, 0)
 	} else if writer.use_small_buffer != 0 {
 		if writer.use_bytearray != 0 {
-			panic("orochi: _PyBytesWriter with use_bytearray needs bytearray, which is not translated yet")
+			result = PyByteArray_FromStringAndSize(ts, writer.small_buffer[:size], size)
 		} else {
 			result = bytesCopy(writer.small_buffer[:size])
 		}
@@ -3967,7 +3985,9 @@ func _PyBytesWriter_Finish(ts *ThreadState, writer *_PyBytesWriter, str int) Val
 
 		if size != writer.allocated {
 			if writer.use_bytearray != 0 {
-				panic("orochi: _PyBytesWriter with use_bytearray needs bytearray, which is not translated yet")
+				if PyByteArray_Resize(ts, result, size) != 0 {
+					return NULL
+				}
 			} else {
 				if _PyBytes_Resize(ts, &result, size) != 0 {
 					return NULL

@@ -262,7 +262,7 @@ func converttuple(ts *ThreadState, arg Value, format string, pos *int, va *argsC
 	}
 	if istuple {
 		// fallthrough
-	} else if !PySequence_Check(arg) || PyUnicode_Check(arg) || PyBytes_Check(arg) {
+	} else if !PySequence_Check(arg) || PyUnicode_Check(arg) || PyBytes_Check(arg) || PyByteArray_Check(arg) {
 		levels[0] = 0
 		return fmt.Sprintf("must be %d-item tuple, not %.50s", n, typeNameOrNone(arg))
 	} else {
@@ -522,9 +522,13 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 					"a bytes object", PyBytes_GET_SIZE(arg))
 			}
 			*p = PyBytes_AS_STRING(arg)[0]
+		} else if PyByteArray_Check(arg) {
+			if PyByteArray_GET_SIZE(arg) != 1 {
+				return convertcharerr("a byte string of length 1",
+					"a bytearray object", PyByteArray_GET_SIZE(arg))
+			}
+			*p = PyByteArray_AS_STRING(arg)[0]
 		} else {
-			// orochi: the branch for bytearray (PyByteArray_Check)
-			// comes with bytearray.
 			return converterr("a byte string of length 1", arg)
 		}
 	case 'C': // unicode char
