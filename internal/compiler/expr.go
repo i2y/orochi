@@ -22,6 +22,10 @@ func (c *compiler) emitLoadConst(loc location, dst int32, v ast.ConstantValue) i
 }
 
 func (c *compiler) emitLoadNone(loc location, dst int32) {
+	// codegen.c represents None as an ordinary constant. orochi's register
+	// operation is specialized, but the constant still participates in co_consts
+	// ordering and must survive remove_unused_consts while this operation does.
+	c.addConst(bytecode.Const{Kind: bytecode.ConstNone})
 	c.u.seq.emit(loc, bytecode.OpLoadNone, 0, dst, 0, 0)
 }
 
@@ -499,15 +503,26 @@ func (c *compiler) codegenSeq(xs []ast.ExprTy, dst int32, op bytecode.Op) *pyerr
 	return c.codegenSeqLoc(xs, dst, op, loc)
 }
 
+// _PY_STACK_USE_GUIDELINE is pycore_compile.h's bound on the stack a
+// display or call may use before codegen builds it incrementally.
+const _PY_STACK_USE_GUIDELINE = 30
+
+// codegenSeqLoc translates starunpack_helper_impl for the displays (pushed 0,
+// no injected argument). op is the display's BUILD_TUPLE, BUILD_LIST or
+// BUILD_SET; a tuple is built as C builds it, with BUILD_LIST, LIST_APPEND
+// and LIST_EXTEND, and INTRINSIC_LIST_TO_TUPLE at the end. orochi: the
+// elements C pushes before it builds the sequence are a register run.
 func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc location) *pyerr.Exception {
-	star := false
-	for _, x := range xs {
-		if _, ok := x.(*ast.Starred); ok {
-			star = true
+	n := len(xs)
+	big := n > _PY_STACK_USE_GUIDELINE
+	seenStar := false
+	for _, elt := range xs {
+		if _, ok := elt.(*ast.Starred); ok {
+			seenStar = true
 			break
 		}
 	}
-	if !star && len(xs) >= 3 && (op == bytecode.OpBuildList || op == bytecode.OpBuildSet) && allConstants(xs) {
+	if !seenStar && n >= 3 && !big && (op == bytecode.OpBuildList || op == bytecode.OpBuildSet) && allConstants(xs) {
 		// flowgraph.c optimize_lists_and_sets: a constant list/set of at
 		// least three elements is rebuilt from one constant tuple/frozenset.
 		vals := make([]bytecode.Const, len(xs))
@@ -528,39 +543,59 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 		}
 		return nil
 	}
-	if !star {
-		base := c.u.regs.allocRun(len(xs))
-		for i, x := range xs {
-			if ex := c.visitExpr(x, base+int32(i)); ex != nil {
+	if !seenStar && !big {
+		base := c.u.regs.allocRun(n)
+		for i, elt := range xs {
+			if ex := c.visitExpr(elt, base+int32(i)); ex != nil {
 				return ex
 			}
 		}
-		c.u.seq.emit(loc, op, 0, dst, base, int32(len(xs)))
+		c.u.seq.emit(loc, op, 0, dst, base, int32(n))
 		return nil
 	}
-	// Starred displays use BUILD_LIST zero, extend/update for starred values and
-	// append/add otherwise; tuples finish through INTRINSIC_LIST_TO_TUPLE.
-	c.u.seq.emit(loc, bytecode.OpBuildList, 0, dst, dst, 0)
-	for _, x := range xs {
-		v := c.u.regs.alloc()
-		if s, ok := x.(*ast.Starred); ok {
+	build, add, extend := bytecode.OpBuildList, bytecode.OpListAppend, bytecode.OpListExtend
+	if op == bytecode.OpBuildSet {
+		build, add, extend = bytecode.OpBuildSet, bytecode.OpSetAdd, bytecode.OpSetUpdate
+	}
+	sequenceBuilt := false
+	if big {
+		c.u.seq.emit(loc, build, 0, dst, dst, 0)
+		sequenceBuilt = true
+	}
+	// The elements before the first starred one, which C leaves on the stack
+	// for the build.
+	pushed := 0
+	if !sequenceBuilt {
+		for _, elt := range xs {
+			if _, ok := elt.(*ast.Starred); ok {
+				break
+			}
+			pushed++
+		}
+	}
+	base := c.u.regs.allocRun(pushed)
+	for i, elt := range xs {
+		if s, ok := elt.(*ast.Starred); ok {
+			if !sequenceBuilt {
+				if i == 0 {
+					base = dst
+				}
+				c.u.seq.emit(loc, build, 0, dst, base, int32(i))
+				sequenceBuilt = true
+			}
+			v := c.u.regs.alloc()
 			if ex := c.visitExpr(s.Value, v); ex != nil {
 				return ex
 			}
-			if op == bytecode.OpBuildSet {
-				c.u.seq.emit(LOC(x), bytecode.OpSetUpdate, 0, dst, v, 0)
-			} else {
-				c.u.seq.emit(LOC(x), bytecode.OpListExtend, 0, dst, v, 0)
-			}
-		} else {
-			if ex := c.visitExpr(x, v); ex != nil {
+			c.u.seq.emit(loc, extend, 0, dst, v, 0)
+		} else if sequenceBuilt {
+			v := c.u.regs.alloc()
+			if ex := c.visitExpr(elt, v); ex != nil {
 				return ex
 			}
-			if op == bytecode.OpBuildSet {
-				c.u.seq.emit(LOC(x), bytecode.OpSetAdd, 0, dst, v, 0)
-			} else {
-				c.u.seq.emit(LOC(x), bytecode.OpListAppend, 0, dst, v, 0)
-			}
+			c.u.seq.emit(loc, add, 0, dst, v, 0)
+		} else if ex := c.visitExpr(elt, base+int32(i)); ex != nil {
+			return ex
 		}
 	}
 	if op == bytecode.OpBuildTuple {

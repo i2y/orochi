@@ -37,16 +37,16 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 			return ex
 		}
 	} else {
-		if ex := c.codegenBody(x.Body); ex != nil {
+		if ex := c.codegenStmtSeq(x.Body); ex != nil {
 			return ex
 		}
-		if ex := c.codegenBody(x.Orelse); ex != nil {
+		if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 			return ex
 		}
 	}
 	c.popFBlock(fblockFinallyTry, bodyStart)
 	c.u.seq.useLabel(bodyEnd)
-	if ex := c.codegenBody(x.Finalbody); ex != nil {
+	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, exit, 0, 0)
@@ -60,7 +60,7 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 	c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
 	fb := fblockinfo{typ: fblockFinallyEnd, block: finalHandler, loc: noLocation, datum: nil, saveReg: save}
 	c.u.fblocks = append(c.u.fblocks, fb)
-	if ex := c.codegenBody(x.Finalbody); ex != nil {
+	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
 	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
@@ -95,12 +95,12 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	c.u.seq.useLabel(bodyStart)
 	c.u.seq.protect(bodyStart, bodyEnd, handler, exc, false)
 	c.pushFBlock(loc, fblockTryExcept, bodyStart, noLabel, nil)
-	if ex := c.codegenBody(x.Body); ex != nil {
+	if ex := c.codegenStmtSeq(x.Body); ex != nil {
 		return ex
 	}
 	c.popFBlock(fblockTryExcept, bodyStart)
 	c.u.seq.useLabel(bodyEnd)
-	if ex := c.codegenBody(x.Orelse); ex != nil {
+	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
@@ -142,7 +142,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 			c.u.seq.protect(innerStart, innerEnd, innerCleanup, innerExc, true)
 		}
 		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockHandlerCleanup, block: noLabel, loc: LOC(h), datum: name, saveReg: save})
-		if ex := c.codegenBody(h.Body); ex != nil {
+		if ex := c.codegenStmtSeq(h.Body); ex != nil {
 			return ex
 		}
 		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
@@ -217,13 +217,13 @@ func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
 			return ex
 		}
 	} else {
-		if ex := c.codegenBody(x.Body); ex != nil {
+		if ex := c.codegenStmtSeq(x.Body); ex != nil {
 			return ex
 		}
 	}
 	c.u.seq.useLabel(bodyEnd) // POP_BLOCK
 	c.popFBlock(fblockFinallyTry, body)
-	if ex := c.codegenBody(x.Finalbody); ex != nil {
+	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
 
@@ -244,7 +244,7 @@ func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
 	}
 	c.currentFBlock().saveReg = save
 
-	if ex := c.codegenBody(x.Finalbody); ex != nil {
+	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
 
@@ -280,7 +280,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	if ex := c.pushFBlock(loc, fblockTryExcept, body, noLabel, nil); ex != nil {
 		return ex
 	}
-	if ex := c.codegenBody(x.Body); ex != nil {
+	if ex := c.codegenStmtSeq(x.Body); ex != nil {
 		return ex
 	}
 	c.popFBlock(fblockTryExcept, body)
@@ -369,7 +369,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		c.currentFBlock().saveReg = save
 
 		/* second # body */
-		if ex := c.codegenBody(handler.Body); ex != nil {
+		if ex := c.codegenStmtSeq(handler.Body); ex != nil {
 			return ex
 		}
 		c.popFBlock(fblockHandlerCleanup, cleanup_body)
@@ -444,7 +444,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, cleanupExc, cleanupExc+1, 0)
 
 	c.u.seq.useLabel(orelse)
-	if ex := c.codegenBody(x.Orelse); ex != nil {
+	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 
@@ -456,7 +456,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 // items recurse so their fblocks nest in source order.
 func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, async bool) *pyerr.Exception {
 	if len(items) == 0 {
-		return c.codegenBody(body)
+		return c.codegenStmtSeq(body)
 	}
 	item := items[0]
 	loc := LOC(item.ContextExpr)
@@ -575,7 +575,7 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 	if ex := c.codegenStoreTarget(x.Target, awaitable); ex != nil {
 		return ex
 	}
-	if ex := c.codegenBody(x.Body); ex != nil {
+	if ex := c.codegenStmtSeq(x.Body); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, start, 0, 0)
@@ -583,7 +583,7 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 	c.u.seq.useLabel(except)
 	eloc := LOC(x.Iter)
 	c.u.seq.emit(eloc, bytecode.OpEndAsyncFor, 0, exc, iter, 0)
-	if ex := c.codegenBody(x.Orelse); ex != nil {
+	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 	c.u.seq.useLabel(end)

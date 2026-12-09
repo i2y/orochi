@@ -68,7 +68,7 @@ func (c *compiler) codegenUnwindFblock(loc location, fb fblockinfo, preserve boo
 		return nil
 	case fblockFinallyTry:
 		body, _ := fb.datum.([]ast.StmtTy)
-		return c.codegenBody(body)
+		return c.codegenStmtSeq(body)
 	case fblockFinallyEnd:
 		if fb.saveReg >= 0 {
 			c.u.seq.emit(loc, bytecode.OpPopExcept, 0, fb.saveReg, 0, 0)

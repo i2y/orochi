@@ -31,15 +31,23 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 	if !c.enterScope(name, scope, key, loc.Lineno, "", argc, posonly, kwonly) {
 		return nil, c.err
 	}
-	if doc, ok := getDocString(body); ok {
+	firstInstr := 0
+	if c.u.ste.SteHasDocstring {
+		doc, ok := getDocString(body)
+		if !ok {
+			c.exitScope()
+			return nil, c.systemError("ste_has_docstring without a docstring")
+		}
+		firstInstr = 1
+		// In a function the docstring is only constant zero; unlike a module or
+		// class body it is not stored into __doc__ at runtime.
 		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: cleanDoc(string(doc))})
-		body = body[1:]
 	}
 	addStop := c.u.ste.SteCoroutine || c.u.ste.SteGenerator
 	if addStop {
 		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockStopIteration, block: noLabel, loc: noLocation})
 	}
-	if ex := c.codegenBody(body); ex != nil {
+	if ex := c.codegenStmtSeq(body[firstInstr:]); ex != nil {
 		c.exitScope()
 		return nil, ex
 	}
@@ -195,43 +203,21 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 			kwdefaults = index
 		}
 	}
+	// Function annotations are compiled after the type-parameter scope and its
+	// type-parameter objects are available, and before the function body scope.
+	annotationFlag, annotate, annEx := c.codegenFunctionAnnotations(loc, args, returns)
+	if annEx != nil {
+		return annEx
+	}
+	flags |= annotationFlag
 	co, ex := c.compileFunctionBody(key, string(name), args, body, returns, scopeLoc, async)
 	if ex != nil {
 		return ex
 	}
-	var closure int32 = -1
-	for _, k := range co.LocalsPlusKinds {
-		if k&CO_FAST_FREE != 0 {
-			closure = c.u.regs.alloc()
-			flags |= MAKE_FUNCTION_CLOSURE
-			break
-		}
-	}
-	if closure >= 0 {
-		if ex := c.closureTupleFor(co, closure); ex != nil {
-			return ex
-		}
-	}
 	fn := c.u.regs.alloc()
-	attrs := []int32{}
-	if flags&MAKE_FUNCTION_DEFAULTS != 0 {
-		attrs = append(attrs, defaults)
+	if ex := c.emitMakeFunction(loc, co, flags, fn, defaults, kwdefaults, -1, annotate); ex != nil {
+		return ex
 	}
-	if flags&MAKE_FUNCTION_KWDEFAULTS != 0 {
-		attrs = append(attrs, kwdefaults)
-	}
-	if flags&MAKE_FUNCTION_CLOSURE != 0 {
-		attrs = append(attrs, closure)
-	}
-	ci := c.addConst(bytecode.Const{Kind: bytecode.ConstCode, Code: co})
-	var run int32 = -1
-	if len(attrs) != 0 {
-		run = c.u.regs.allocRun(len(attrs))
-		for i, r := range attrs {
-			c.u.seq.emit(noLocation, bytecode.OpMove, 0, run+int32(i), r, 0)
-		}
-	}
-	c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(flags), fn, int32(ci), run)
 	if isGeneric {
 		c.emitIntrinsic2(loc, fn, fn, typeParamTuple, INTRINSIC_SET_FUNCTION_TYPE_PARAMS)
 		var callArgs []int32
@@ -262,6 +248,20 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 // defaults, into a new register.
 func (c *compiler) codegenDefaults(args ast.ArgumentsTy, loc location) (int32, *pyerr.Exception) {
 	n := len(args.Defaults)
+	if allConstants(args.Defaults) {
+		// flowgraph.c's fold_tuple_of_constants turns the LOAD_CONSTs and
+		// the BUILD_TUPLE into one LOAD_CONST of the tuple, at the
+		// BUILD_TUPLE's location (the def's), so the defaults' own lines
+		// leave no line events.
+		vals := make([]bytecode.Const, n)
+		for i, d := range args.Defaults {
+			vals[i] = constFromPython(d.(*ast.Constant).Value)
+		}
+		dst := c.u.regs.alloc()
+		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: vals})
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+		return dst, nil
+	}
 	base := c.u.regs.allocRun(n)
 	for i, d := range args.Defaults { // VISIT_SEQ(c, expr, args->defaults)
 		if ex := c.visitExpr(d, base+int32(i)); ex != nil {
@@ -525,46 +525,36 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	if !c.enterScope(string(x.Name), COMPILE_SCOPE_CLASS, x, firstlineno, string(x.Name), 0, 0, 0) {
 		return c.err
 	}
-	if doc, ok := getDocString(x.Body); ok {
-		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: cleanDoc(string(doc))})
-	}
+	// codegen_class_body's preamble uses LOCATION(firstlineno, firstlineno, 0, 0),
+	// not the class statement's location (which may differ after decorators).
+	preLoc := location{Lineno: firstlineno, EndLineno: firstlineno, ColOffset: 0, EndColOffset: 0}
 	// CPython initializes __module__, __qualname__ and __firstlineno__, then
 	// stores the locals mapping in the implicit __classdict__ cell.
 	v := c.u.regs.alloc()
-	c.loadName(loc, "__name__", v)
-	c.storeName(loc, "__module__", v)
+	c.loadName(preLoc, "__name__", v)
+	c.storeName(preLoc, "__module__", v)
 	idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: c.u.metadata.qualname})
-	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(idx), 0)
-	c.storeName(loc, "__qualname__", v)
+	c.u.seq.emit(preLoc, bytecode.OpLoadConst, 0, v, int32(idx), 0)
+	c.storeName(preLoc, "__qualname__", v)
 	idx = c.addConst(bytecode.Const{Kind: bytecode.ConstInt, Int: int64(firstlineno)})
-	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(idx), 0)
-	c.storeName(loc, "__firstlineno__", v)
+	c.u.seq.emit(preLoc, bytecode.OpLoadConst, 0, v, int32(idx), 0)
+	c.storeName(preLoc, "__firstlineno__", v)
 	if len(x.TypeParams) != 0 {
-		c.loadName(loc, ".type_params", v)
-		c.storeName(loc, "__type_params__", v)
+		c.loadName(preLoc, ".type_params", v)
+		c.storeName(preLoc, "__type_params__", v)
 	}
 	if c.u.ste.SteNeedsClassdict {
-		c.u.seq.emit(loc, bytecode.OpLoadLocals, 0, v, 0, 0)
+		c.u.seq.emit(preLoc, bytecode.OpLoadLocals, 0, v, 0, 0)
 		if cd := c.cellOperand("__classdict__"); cd >= 0 {
-			c.u.seq.emit(loc, bytecode.OpStoreDeref, 0, v, cd, 0)
+			c.u.seq.emit(preLoc, bytecode.OpStoreDeref, 0, v, cd, 0)
 		}
 	}
 	if c.u.ste.SteHasConditionalAnnotations {
-		c.u.seq.emit(loc, bytecode.OpBuildSet, 0, v, v, 0)
-		if ca := c.cellOperand("__conditional_annotations__"); ca >= 0 {
-			c.u.seq.emit(loc, bytecode.OpStoreDeref, 0, v, ca, 0)
-		}
+		c.u.seq.emit(preLoc, bytecode.OpBuildSet, 0, v, v, 0)
+		// ADDOP_N_IN_SCOPE(c, loc, STORE_DEREF, __conditional_annotations__, cellvars)
+		c.u.seq.emit(preLoc, bytecode.OpStoreDeref, 0, v, c.addCellvar("__conditional_annotations__"), 0)
 	}
-	body := x.Body
-	if doc, ok := getDocString(body); ok {
-		// compiler_add_const already recorded the docstring as constant zero. In a
-		// class it is also a real runtime assignment to __doc__.
-		dr := c.u.regs.alloc()
-		c.emitLoadConst(LOC(body[0]), dr, ast.Str(cleanDoc(string(doc))))
-		c.storeName(LOC(body[0]), "__doc__", dr)
-		body = body[1:]
-	}
-	if ex := c.codegenBody(body); ex != nil {
+	if ex := c.codegenBody(preLoc, x.Body, false); ex != nil {
 		c.exitScope()
 		return ex
 	}
@@ -596,7 +586,7 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		c.emitLoadNone(noLocation, v)
 	}
 	c.u.seq.emit(noLocation, bytecode.OpReturn, 0, v, 0, 0)
-	co, ex := c.optimizeAndAssemble(false)
+	co, ex := c.optimizeAndAssemble(true)
 	c.exitScope()
 	if ex != nil {
 		return ex

@@ -71,46 +71,16 @@ func oneTupleReg(c *compiler, loc location) int32 {
 	return r
 }
 
-// findTypeVariableEntry finds the TypeVariableBlock symtable entry for a
-// bound/default expression. CPython addresses these entries as typeparam and
-// typeparam+1; orochi cannot form that second key outside package symtable,
-// so it uses the entry's unique source span.
-func (c *compiler) findTypeVariableEntry(e ast.ExprTy) *symtable.PySTEntryObject {
-	want := LOC(e)
-	for _, ste := range c.st.StBlocks {
-		if ste.SteType == symtable.TypeVariableBlock && ste.SteLoc == want {
-			return ste
-		}
-	}
-	return nil
-}
-
 // codegenTypeParamBoundOrDefault translates
 // codegen_type_param_bound_or_default. The returned register holds a function
 // with the one-element defaults tuple (1,), exactly as CPython's lazy
 // bound/default evaluator receives it.
-func (c *compiler) codegenTypeParamBoundOrDefault(e ast.ExprTy, name string, allowStarred bool) (int32, *pyerr.Exception) {
+func (c *compiler) codegenTypeParamBoundOrDefault(e ast.ExprTy, name string, key any, allowStarred bool) (int32, *pyerr.Exception) {
 	loc := LOC(e)
 	defaults := oneTupleReg(c, loc)
-	entry := c.findTypeVariableEntry(e)
-	if entry == nil {
-		return 0, c.systemError("missing type-variable scope for %s", name)
+	if ex := c.codegenSetupAnnotationsScope(loc, key, name); ex != nil {
+		return 0, ex
 	}
-	if !c.enterScope(name, COMPILE_SCOPE_ANNOTATIONS, entry, loc.Lineno, "", 0, 1, 0) {
-		return 0, c.err
-	}
-	// codegen_setup_annotations_scope's format guard.
-	format := int32(0)
-	limit := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, limit, 2, 0)
-	cmp := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpGt, 0, cmp, format, limit)
-	body := c.u.seq.newLabel()
-	c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, body, cmp, 0)
-	err := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, err, 1, 0)
-	c.u.seq.emit(loc, bytecode.OpRaise, 0, err, -1, 0)
-	c.u.seq.useLabel(body)
 	result := c.u.regs.alloc()
 	if allowStarred {
 		if st, ok := e.(*ast.Starred); ok {
@@ -130,7 +100,7 @@ func (c *compiler) codegenTypeParamBoundOrDefault(e ast.ExprTy, name string, all
 		return 0, ex
 	}
 	c.u.seq.emit(loc, bytecode.OpReturn, 0, result, 0, 0)
-	co, ex := c.optimizeAndAssemble(false)
+	co, ex := c.optimizeAndAssemble(true)
 	c.exitScope()
 	if ex != nil {
 		return 0, ex
@@ -169,7 +139,7 @@ func (c *compiler) codegenTypeParams(tps []ast.TypeParamTy) (int32, *pyerr.Excep
 		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, nr, int32(ni), 0)
 		value := c.u.regs.alloc()
 		if bound != nil {
-			lazy, ex := c.codegenTypeParamBoundOrDefault(bound, name, false)
+			lazy, ex := c.codegenTypeParamBoundOrDefault(bound, name, tp, false)
 			if ex != nil {
 				return 0, ex
 			}
@@ -189,7 +159,12 @@ func (c *compiler) codegenTypeParams(tps []ast.TypeParamTy) (int32, *pyerr.Excep
 		}
 		if def != nil {
 			seenDefault = true
-			lazy, ex := c.codegenTypeParamBoundOrDefault(def, name, allowStarred)
+			defaultKey := any(tp)
+			if _, isTypeVar := tp.(*ast.TypeVar); isTypeVar {
+				// C uses (void *)((uintptr_t)typeparam + 1) for a TypeVar default.
+				defaultKey = c.st.KeyID(tp) + 1
+			}
+			lazy, ex := c.codegenTypeParamBoundOrDefault(def, name, defaultKey, allowStarred)
 			if ex != nil {
 				return 0, ex
 			}

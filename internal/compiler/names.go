@@ -26,12 +26,6 @@ func (c *compiler) cellOperand(name string) int32 {
 	if i, ok := c.u.metadata.freevars.get(name); ok {
 		return freeReg(i)
 	}
-	// symtable does not expose the compiler-created conditional-annotation
-	// cell in every class shape. Once codegen has decided to emit that name it
-	// is a required cell, so add it here rather than emitting a bad operand.
-	if name == "__conditional_annotations__" && c.u.scopeType != COMPILE_SCOPE_MODULE {
-		return cellReg(c.u.metadata.cellvars.add(name))
-	}
 	return -1
 }
 

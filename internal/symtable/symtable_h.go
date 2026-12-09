@@ -214,3 +214,9 @@ func (st *Symtable) keyID(key any) uint64 {
 	st.stKeyIDs[key] = id
 	return id
 }
+
+// KeyID is the exported spelling of keyID for the compiler. It is the value
+// that CPython forms by casting a symtable key pointer to an integer; because
+// object keys step by two, KeyID(key)+1 is the distinct annotation-scope key
+// used by C as (void *)((uintptr_t)key + 1).
+func (st *Symtable) KeyID(key any) uint64 { return st.keyID(key) }

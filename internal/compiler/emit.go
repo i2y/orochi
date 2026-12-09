@@ -91,6 +91,41 @@ func (s *instrSequence) useLabel(l label) {
 
 func (s *instrSequence) pc() int { return len(s.instrs) }
 
+// insertUnlabeledSequence inserts the instructions of ann at pos before label
+// resolution. This is _PyInstructionSequence_SetAnnotationsCode plus the
+// expansion of ANNOTATIONS_PLACEHOLDER in flowgraph.c. CPython requires the
+// annotation-setup sequence to contain no jump targets; the nested
+// __annotate__ code object's jumps are in its own sequence.
+func (s *instrSequence) insertUnlabeledSequence(pos int, ann *instrSequence) {
+	n := len(ann.instrs)
+	if n == 0 {
+		return
+	}
+	if len(ann.fixups) != 0 || len(ann.ranges) != 0 {
+		panic("compiler: annotation setup sequence has control flow")
+	}
+	instrs := make([]bytecode.Instr, 0, len(s.instrs)+n)
+	instrs = append(instrs, s.instrs[:pos]...)
+	instrs = append(instrs, ann.instrs...)
+	instrs = append(instrs, s.instrs[pos:]...)
+	s.instrs = instrs
+	positions := make([]bytecode.Position, 0, len(s.positions)+n)
+	positions = append(positions, s.positions[:pos]...)
+	positions = append(positions, ann.positions...)
+	positions = append(positions, s.positions[pos:]...)
+	s.positions = positions
+	for id, pc := range s.labels {
+		if int(pc) >= pos {
+			s.labels[id] = pc + int32(n)
+		}
+	}
+	for i := range s.fixups {
+		if s.fixups[i].pc >= pos {
+			s.fixups[i].pc += n
+		}
+	}
+}
+
 func (s *instrSequence) emit(loc location, op bytecode.Op, flags uint8, a, b, c int32) int {
 	s.instrs = append(s.instrs, bytecode.Instr{Op: op, Flags: flags, A: a, B: b, C: c})
 	s.positions = append(s.positions, posOf(loc))
@@ -162,7 +197,7 @@ func (r *regAlloc) release(mark int) {
 // into the sorted, non-overlapping exception table. When intervals nest, the
 // innermost interval owns the instruction, exactly as CPython's flowgraph
 // exception-table construction does.
-func (s *instrSequence) resolve() ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler, error) {
+func (s *instrSequence) resolve(consts ...[]bytecode.Const) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler, error) {
 	for _, fx := range s.fixups {
 		t, ok := s.labels[fx.lbl.id]
 		if !ok {
@@ -225,5 +260,6 @@ func (s *instrSequence) resolve() ([]bytecode.Instr, []bytecode.Position, []byte
 		})
 	}
 	sort.SliceStable(handlers, func(i, j int) bool { return handlers[i].Start < handlers[j].Start })
-	return s.instrs, s.positions, handlers, nil
+	instrs, positions, handlers := optimizeRegisterSequence(s.instrs, s.positions, handlers, consts...)
+	return instrs, positions, handlers, nil
 }

@@ -348,7 +348,7 @@ func (c *compiler) codegenMatch(x *ast.Match) *pyerr.Exception {
 				return ex
 			}
 		}
-		if ex := c.codegenBody(cs.Body); ex != nil {
+		if ex := c.codegenStmtSeq(cs.Body); ex != nil {
 			return ex
 		}
 		c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)

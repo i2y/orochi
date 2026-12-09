@@ -208,6 +208,7 @@ type compilerUnit struct {
 	conditionalAnnotationIndices []int
 	nextConditionalAnnotation    int
 	seq                          *instrSequence
+	stashedSeq                   *instrSequence
 	fblocks                      []fblockinfo
 	inInlinedComp                int
 	inlineCompVars               []map[string]bool
@@ -324,15 +325,7 @@ func dictbytype(symbols *symtable.PySTEntryObject, scopeType int64, flag int64, 
 }
 
 func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, private string, argcount, posonly, kwonly int) bool {
-	var ste *symtable.PySTEntryObject
-	if direct, ok := key.(*symtable.PySTEntryObject); ok {
-		// orochi: TypeVar defaults use C's key+1 trick. The numeric key is
-		// private to symtable.go, so type-parameter code looks the entry up by
-		// its source span and passes it here directly.
-		ste = direct
-	} else {
-		ste = symtable.PySymtableLookup(c.st, key)
-	}
+	ste := symtable.PySymtableLookup(c.st, key)
 	if ste == nil {
 		c.systemError("missing symtable entry for %s", name)
 		return false
@@ -522,12 +515,86 @@ func computeCodeFlags(c *compiler) int {
 	return flags
 }
 
+// removeUnusedConsts translates flowgraph.c remove_unused_consts. Constant
+// zero is always retained because it may be the docstring. orochi: OpLoadNone
+// is a specialized operation without a constant operand, so it conservatively
+// marks the None constant used; emitLoadNone is the only producer and always
+// installs that constant in the table.
+func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []bytecode.Const {
+	n := len(consts)
+	if n == 0 {
+		return consts
+	}
+	used := make([]bool, n)
+	used[0] = true
+	noneIndex := -1
+	for i, x := range consts {
+		if x.Kind == bytecode.ConstNone {
+			noneIndex = i
+			break
+		}
+	}
+	for _, in := range instrs {
+		if in.Op == bytecode.OpLoadNone && noneIndex >= 0 {
+			used[noneIndex] = true
+		}
+		kinds := bytecode.OperandKinds[in.Op]
+		for field, kind := range kinds {
+			if kind != bytecode.OperandConst {
+				continue
+			}
+			var idx int32
+			switch field {
+			case 0:
+				idx = in.A
+			case 1:
+				idx = in.B
+			case 2:
+				idx = in.C
+			}
+			if int(idx) >= 0 && int(idx) < n {
+				used[idx] = true
+			}
+		}
+	}
+	remap := make([]int32, n)
+	out := make([]bytecode.Const, 0, n)
+	for i, x := range consts {
+		if used[i] {
+			remap[i] = int32(len(out))
+			out = append(out, x)
+		} else {
+			remap[i] = -1
+		}
+	}
+	if len(out) == n {
+		return consts
+	}
+	for pc := range instrs {
+		kinds := bytecode.OperandKinds[instrs[pc].Op]
+		for field, kind := range kinds {
+			if kind != bytecode.OperandConst {
+				continue
+			}
+			switch field {
+			case 0:
+				instrs[pc].A = remap[instrs[pc].A]
+			case 1:
+				instrs[pc].B = remap[instrs[pc].B]
+			case 2:
+				instrs[pc].C = remap[instrs[pc].C]
+			}
+		}
+	}
+	return out
+}
+
 // assembleCodeUnit translates assemble.c's compute_localsplus_info and then
 // shifts temporary, cell and free operands into the final frame layout.
 func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	u := c.u
 	md := u.metadata
-	instrs, positions, handlers, err := u.seq.resolve()
+	instrs, positions, handlers, err := u.seq.resolve(md.consts.order)
 	if err != nil {
 		return nil, c.systemError("%s", err)
 	}
@@ -653,11 +720,12 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		// to the public name format after assembling annotation functions.
 		names[0] = "format"
 	}
+	constOrder := removeUnusedConsts(instrs, md.consts.order)
 	co := &bytecode.Code{Name: md.name, QualName: md.qualname, Filename: c.filename,
 		Flags: flags, ArgCount: md.posonly + md.argcount, PosOnlyArgCount: md.posonly,
 		KwOnlyArgCount: md.kwonly, FirstLineNo: md.firstlineno,
 		LocalsPlusNames: names, LocalsPlusKinds: kinds, NRegs: u.regs.max,
-		Consts: append([]bytecode.Const(nil), md.consts.order...), Names: append([]string(nil), md.names.order...),
+		Consts: append([]bytecode.Const(nil), constOrder...), Names: append([]string(nil), md.names.order...),
 		Instrs: append([]bytecode.Instr(nil), instrs...), Positions: append([]bytecode.Position(nil), positions...),
 		Handlers: handlers}
 	if err := bytecode.Validate(co); err != nil {
@@ -680,6 +748,9 @@ func (c *compiler) addReturnAtEnd(addNone bool) *pyerr.Exception {
 	// flowgraph.c's line propagation, not by copying the preceding source line.
 	r := u.regs.alloc()
 	if addNone {
+		// LOAD_CONST(None) in CPython. The specialized register operation has no
+		// constant operand, but None still occupies its ordinary co_consts slot.
+		c.addConst(bytecode.Const{Kind: bytecode.ConstNone})
 		u.seq.emit(noLocation, bytecode.OpLoadNone, 0, r, 0, 0)
 	} else {
 		u.seq.emit(noLocation, bytecode.OpLoadNull, 0, r, 0, 0)

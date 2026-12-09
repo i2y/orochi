@@ -6,40 +6,27 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 func (c *compiler) codegenModule(start location, body []ast.StmtTy, interactive bool) *pyerr.Exception {
 	if interactive {
 		c.interactive = true
 	}
-	if !interactive { /* A string literal on REPL prompt is not a docstring */
-		if c.u.ste.SteHasDocstring {
-			docstring, _ := getDocString(body)
-			/* set docstring */
-			cleandoc := cleanDoc(string(docstring))
-			st := body[0].(*ast.Expr)
-			loc := LOC(st.Value)
-			r := c.u.regs.alloc()
-			c.emitLoadConst(loc, r, ast.Str(cleandoc))
-			c.storeName(noLocation, "__doc__", r)
-			body = body[1:]
-		}
+	// _PyCodegen_Module: module annotations may be partially executed, so the
+	// conditional-annotation set is created before the module body.
+	if c.u.ste.SteHasConditionalAnnotations {
+		v := c.u.regs.alloc()
+		c.u.seq.emit(start, bytecode.OpBuildSet, 0, v, v, 0)
+		c.u.seq.emit(start, bytecode.OpStoreName, 0, v, int32(c.addName("__conditional_annotations__")), 0)
 	}
-	return c.codegenBody(body)
+	return c.codegenBody(start, body, interactive)
 }
 
-func (c *compiler) codegenBody(body []ast.StmtTy) *pyerr.Exception {
-	if anns := collectDirectAnnotations(body); len(anns) != 0 {
-		c.u.deferredAnnotations = anns
-		// compile.c enters the conditional-annotations name and annotated target
-		// names into the names table before emitting the __annotate__ creation.
-		c.addName("__conditional_annotations__")
-		if st := anns[0].(*ast.AnnAssign); st.Value != nil {
-			if n, ok := st.Target.(*ast.Name); ok {
-				c.addName(string(n.Id))
-			}
-		}
-	}
+// codegenStmtSeq is CPython's VISIT_SEQ(c, stmt, ...), used for nested suites.
+// Unlike codegen_body it neither handles a docstring nor processes deferred
+// annotations: both are properties of the outermost body of a scope.
+func (c *compiler) codegenStmtSeq(body []ast.StmtTy) *pyerr.Exception {
 	for _, st := range body {
 		if ex := c.codegenStmt(st); ex != nil {
 			return ex
@@ -49,6 +36,50 @@ func (c *compiler) codegenBody(body []ast.StmtTy) *pyerr.Exception {
 		}
 	}
 	return nil
+}
+
+// codegenBody translates codegen_body.
+func (c *compiler) codegenBody(loc location, body []ast.StmtTy, isInteractive bool) *pyerr.Exception {
+	ste := c.u.ste
+	futureAnnotations := c.future.FfFeatures&symtable.CO_FUTURE_ANNOTATIONS != 0
+	if futureAnnotations && ste.SteAnnotationsUsed {
+		c.u.seq.emit(loc, bytecode.OpSetupAnnotations, 0, 0, 0, 0)
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	firstInstr := 0
+	if !isInteractive && ste.SteHasDocstring {
+		doc, ok := getDocString(body)
+		if !ok {
+			return c.systemError("ste_has_docstring without a docstring")
+		}
+		firstInstr = 1
+		exprStmt := body[0].(*ast.Expr)
+		dr := c.u.regs.alloc()
+		c.emitLoadConst(LOC(exprStmt.Value), dr, ast.Str(cleanDoc(string(doc))))
+		c.storeName(noLocation, "__doc__", dr)
+	}
+	for _, st := range body[firstInstr:] {
+		if ex := c.codegenStmt(st); ex != nil {
+			return ex
+		}
+		if c.err != nil {
+			return c.err
+		}
+	}
+	if !futureAnnotations {
+		return c.codegenProcessDeferredAnnotations(loc)
+	}
+	return nil
+}
+
+// codegenCondBlock is codegen.c's CODEGEN_COND_BLOCK.
+func (c *compiler) codegenCondBlock(fn func() *pyerr.Exception) *pyerr.Exception {
+	c.u.inConditionalBlock++
+	ex := fn()
+	c.u.inConditionalBlock--
+	return ex
 }
 
 // codegenDeleteTarget is the Del case of codegen_visit_expr for target
@@ -125,18 +156,7 @@ func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 			}
 		}
 	case *ast.AnnAssign:
-		if x.Value != nil {
-			v := c.u.regs.alloc()
-			if ex := c.visitExpr(x.Value, v); ex != nil {
-				return ex
-			}
-			if ex := c.codegenStoreTarget(x.Target, v); ex != nil {
-				return ex
-			}
-		}
-		if ex := c.codegenRecordAnnotation(x); ex != nil {
-			return ex
-		}
+		return c.codegenAnnAssign(x)
 	case *ast.AugAssign:
 		return c.codegenAugAssign(x)
 	case *ast.Delete:
@@ -146,31 +166,13 @@ func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 			}
 		}
 	case *ast.If:
-		elseLbl, end := c.u.seq.newLabel(), c.u.seq.newLabel()
-		if ex := c.codegenJumpIf(x.Test, elseLbl, false); ex != nil {
-			return ex
-		}
-		if ex := c.codegenBody(x.Body); ex != nil {
-			return ex
-		}
-		if len(x.Orelse) != 0 {
-			c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
-		}
-		c.u.seq.useLabel(elseLbl)
-		if ex := c.codegenBody(x.Orelse); ex != nil {
-			return ex
-		}
-		if len(x.Orelse) != 0 {
-			c.u.seq.useLabel(end)
-		} else {
-			c.u.seq.useLabel(end)
-		}
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenIf(x) })
 	case *ast.While:
-		return c.codegenWhile(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenWhile(x) })
 	case *ast.For:
-		return c.codegenFor(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenFor(x) })
 	case *ast.AsyncFor:
-		return c.codegenAsyncFor(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenAsyncFor(x) })
 	case *ast.Break:
 		return c.codegenBreak(x)
 	case *ast.Continue:
@@ -195,18 +197,38 @@ func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 	case *ast.ClassDef:
 		return c.codegenClass(x)
 	case *ast.Try:
-		return c.codegenTry(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenTry(x) })
 	case *ast.TryStar:
-		return c.codegenTryStar(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenTryStar(x) })
 	case *ast.With:
-		return c.codegenWith(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenWith(x) })
 	case *ast.AsyncWith:
-		return c.codegenAsyncWith(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenAsyncWith(x) })
 	case *ast.Match:
-		return c.codegenMatch(x)
+		return c.codegenCondBlock(func() *pyerr.Exception { return c.codegenMatch(x) })
 	case *ast.TypeAlias:
 		return c.codegenTypeAlias(x)
 	}
+	return nil
+}
+
+// codegenIf translates the If branch of codegen_visit_stmt.
+func (c *compiler) codegenIf(x *ast.If) *pyerr.Exception {
+	elseLbl, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+	if ex := c.codegenJumpIf(x.Test, elseLbl, false); ex != nil {
+		return ex
+	}
+	if ex := c.codegenStmtSeq(x.Body); ex != nil {
+		return ex
+	}
+	if len(x.Orelse) != 0 {
+		c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+	}
+	c.u.seq.useLabel(elseLbl)
+	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
+		return ex
+	}
+	c.u.seq.useLabel(end)
 	return nil
 }
 
@@ -335,12 +357,12 @@ func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
 		return ex
 	}
-	if ex := c.codegenBody(x.Body); ex != nil {
+	if ex := c.codegenStmtSeq(x.Body); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
 	c.u.seq.useLabel(orelse)
-	if ex := c.codegenBody(x.Orelse); ex != nil {
+	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 	c.u.seq.useLabel(end)
@@ -364,12 +386,12 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	if ex := c.codegenStoreTarget(x.Target, val); ex != nil {
 		return ex
 	}
-	if ex := c.codegenBody(x.Body); ex != nil {
+	if ex := c.codegenStmtSeq(x.Body); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
 	c.u.seq.useLabel(elseStart)
-	if ex := c.codegenBody(x.Orelse); ex != nil {
+	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 	c.u.seq.useLabel(end)

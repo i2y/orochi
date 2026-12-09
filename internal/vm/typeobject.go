@@ -791,6 +791,187 @@ func type_set_doc(ts *ThreadState, tp, value Value, closure any) int {
 	return PyDict_SetItem(ts, t.TpDict.value(), internedValue(ts, "__doc__"), value)
 }
 
+// type_get_annotate is type.__annotate__.
+func type_get_annotate(ts *ThreadState, tp Value, closure any) Value {
+	type_ := asType(tp)
+	if type_.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+		PyErr_Format(ts, PyExc_AttributeError, "type object '%s' has no attribute '__annotate__'", type_.TpName)
+		return NULL
+	}
+
+	var annotate Value
+	dict := lookup_tp_dict(type_).value()
+	// First try __annotate__, in case that's been set explicitly
+	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate__"), &annotate) < 0 {
+		return NULL
+	}
+	if annotate.IsNULL() {
+		if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate_func__"), &annotate) < 0 {
+			return NULL
+		}
+	}
+	if !annotate.IsNULL() {
+		if get := Py_TYPE(annotate).TpDescrGet; get != nil {
+			annotate = get(ts, annotate, NULL, tp)
+		}
+	} else {
+		annotate = Py_None
+		if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate_func__"), annotate) < 0 {
+			return NULL
+		}
+	}
+	return annotate
+}
+
+// type_set_annotate sets type.__annotate__.
+func type_set_annotate(ts *ThreadState, tp, value Value, closure any) int {
+	type_ := asType(tp)
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError, "cannot delete __annotate__ attribute")
+		return -1
+	}
+	if _PyType_HasFeature(type_, Py_TPFLAGS_IMMUTABLETYPE) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"cannot set '__annotate__' attribute of immutable type '%s'",
+			type_.TpName)
+		return -1
+	}
+
+	if !Is(value, Py_None) && !PyCallable_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__annotate__ must be callable or None")
+		return -1
+	}
+
+	dict := lookup_tp_dict(type_).value()
+	if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate_func__"), value) < 0 {
+		return -1
+	}
+	if !Is(value, Py_None) {
+		if PyDict_Pop(ts, dict, internedValue(ts, "__annotations_cache__"), nil) == -1 {
+			PyType_Modified(ts, type_)
+			return -1
+		}
+	}
+	PyType_Modified(ts, type_)
+	return 0
+}
+
+// type_get_annotations is type.__annotations__.
+func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
+	type_ := asType(tp)
+	if type_.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+		PyErr_Format(ts, PyExc_AttributeError, "type object '%s' has no attribute '__annotations__'", type_.TpName)
+		return NULL
+	}
+
+	var annotations Value
+	dict := lookup_tp_dict(type_).value()
+	// First try __annotations__ (e.g. for "from __future__ import annotations")
+	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotations__"), &annotations) < 0 {
+		return NULL
+	}
+	if annotations.IsNULL() {
+		if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotations_cache__"), &annotations) < 0 {
+			return NULL
+		}
+	}
+
+	if !annotations.IsNULL() {
+		if get := Py_TYPE(annotations).TpDescrGet; get != nil {
+			annotations = get(ts, annotations, NULL, tp)
+		}
+	} else {
+		annotate := PyObject_GetAttrString(ts, tp, "__annotate__")
+		if annotate.IsNULL() {
+			return NULL
+		}
+		if PyCallable_Check(annotate) {
+			one := _PyLong_GetOne()
+			annotations = PyObject_CallOneArg(ts, annotate, one)
+			if annotations.IsNULL() {
+				return NULL
+			}
+			if !PyDict_Check(annotations) {
+				PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
+					Py_TYPE(annotations).TpName)
+				return NULL
+			}
+		} else {
+			annotations = PyDict_New()
+		}
+		if !annotations.IsNULL() {
+			if PyDict_SetItem(ts, dict, internedValue(ts, "__annotations_cache__"), annotations) != 0 {
+				annotations = NULL
+			} else {
+				PyType_Modified(ts, type_)
+			}
+		}
+	}
+	return annotations
+}
+
+// type_set_annotations sets or deletes type.__annotations__.
+func type_set_annotations(ts *ThreadState, tp, value Value, closure any) int {
+	type_ := asType(tp)
+	if _PyType_HasFeature(type_, Py_TPFLAGS_IMMUTABLETYPE) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"cannot set '__annotations__' attribute of immutable type '%s'",
+			type_.TpName)
+		return -1
+	}
+
+	dict := lookup_tp_dict(type_).value()
+	result := PyDict_ContainsString(ts, dict, "__annotations__")
+	if result < 0 {
+		return -1
+	}
+	if result != 0 {
+		// If __annotations__ is currently in the dict, we update it,
+		if !value.IsNULL() {
+			result = PyDict_SetItem(ts, dict, internedValue(ts, "__annotations__"), value)
+		} else {
+			result = PyDict_Pop(ts, dict, internedValue(ts, "__annotations__"), nil)
+			if result == 0 {
+				// Somebody else just deleted it?
+				PyErr_SetString(ts, PyExc_AttributeError, "__annotations__")
+				return -1
+			}
+		}
+		if result < 0 {
+			return -1
+		}
+		// Also clear __annotations_cache__ just in case.
+		result = PyDict_Pop(ts, dict, internedValue(ts, "__annotations_cache__"), nil)
+	} else {
+		// Else we update only __annotations_cache__.
+		if !value.IsNULL() {
+			/* set */
+			result = PyDict_SetItem(ts, dict, internedValue(ts, "__annotations_cache__"), value)
+		} else {
+			/* delete */
+			result = PyDict_Pop(ts, dict, internedValue(ts, "__annotations_cache__"), nil)
+			if result == 0 {
+				PyErr_SetString(ts, PyExc_AttributeError, "__annotations__")
+				return -1
+			}
+		}
+	}
+	if result < 0 {
+		return -1
+	} else { // result can be 0 or 1
+		if PyDict_Pop(ts, dict, internedValue(ts, "__annotate_func__"), nil) < 0 {
+			PyType_Modified(ts, type_)
+			return -1
+		}
+		if PyDict_Pop(ts, dict, internedValue(ts, "__annotate__"), nil) < 0 {
+			PyType_Modified(ts, type_)
+			return -1
+		}
+	}
+	PyType_Modified(ts, type_)
+	return 0
+}
+
 // type_get_type_params is type.__type_params__.
 func type_get_type_params(ts *ThreadState, tp Value, closure any) Value {
 	t := asType(tp)
@@ -2913,6 +3094,8 @@ func init() {
 			{Name: "__dict__", Get: type_dict},
 			{Name: "__doc__", Get: type_get_doc, Set: type_set_doc},
 			{Name: "__text_signature__", Get: type_get_text_signature},
+			{Name: "__annotations__", Get: type_get_annotations, Set: type_set_annotations},
+			{Name: "__annotate__", Get: type_get_annotate, Set: type_set_annotate},
 			{Name: "__type_params__", Get: type_get_type_params, Set: type_set_type_params},
 		},
 	}
