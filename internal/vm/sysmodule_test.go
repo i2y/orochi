@@ -801,3 +801,84 @@ func TestBreakpointHookEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// TestSysThreadsFromPython checks against CPython sys.setswitchinterval and
+// sys.getswitchinterval, which keep the interval of the GIL (ceval_gil.go),
+// and sys._current_frames and sys._current_exceptions, which report the
+// thread states of the interpreter (pystate_threads.go), with their audit
+// events.
+func TestSysThreadsFromPython(t *testing.T) {
+	for _, c := range []struct{ name, src string }{
+		{"switchinterval", `import sys
+print(sys.getswitchinterval())
+sys.setswitchinterval(0.001)
+print(sys.getswitchinterval())
+for bad in (0, -1.0, 0.0, -1e-300):
+    try:
+        sys.setswitchinterval(bad)
+    except ValueError as e:
+        print(type(e).__name__, e)
+print(sys.getswitchinterval())
+sys.setswitchinterval(1e-7)
+print(sys.getswitchinterval())
+sys.setswitchinterval(2.5e-6)
+print(sys.getswitchinterval())
+sys.setswitchinterval(True)
+print(sys.getswitchinterval())
+try:
+    sys.setswitchinterval('x')
+except TypeError as e:
+    print(type(e).__name__, e)
+`},
+		{"one thread", `import sys, _thread
+def hook(event, args):
+    if event.startswith('sys._current'):
+        print('audit', event, args)
+sys.addaudithook(hook)
+me = _thread.get_ident()
+frames = sys._current_frames()
+print(type(frames).__name__, list(frames) == [me])
+print(frames[me] is sys._getframe(), frames[me].f_code.co_name, frames[me].f_lineno)
+def f():
+    return sys._current_frames()[me]
+print(f().f_code.co_name)
+print(list(sys._current_exceptions().values()))
+try:
+    raise ValueError('v')
+except ValueError as e:
+    excs = sys._current_exceptions()
+    print(list(excs) == [me], excs[me] is e)
+print(list(sys._current_exceptions().values()))
+print(sys._current_frames.__doc__)
+print(sys._current_exceptions.__doc__)
+print(sys._current_frames.__text_signature__, sys._current_exceptions.__text_signature__)
+`},
+		{"two threads", `import sys, _thread
+started = _thread.allocate_lock(); started.acquire()
+go = _thread.allocate_lock(); go.acquire()
+finished = _thread.allocate_lock(); finished.acquire()
+def worker():
+    try:
+        raise KeyError('k')
+    except KeyError:
+        started.release()
+        go.acquire()
+    finished.release()
+_thread.start_new_thread(worker, ())
+started.acquire()
+me = _thread.get_ident()
+frames = sys._current_frames()
+excs = sys._current_exceptions()
+others = [t for t in frames if t != me]
+print(len(frames), len(others), sorted(frames) == sorted(excs))
+print(frames[others[0]].f_code.co_name, frames[others[0]].f_lineno)
+print(repr(excs[others[0]]), excs[me])
+go.release()
+finished.acquire()
+`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			checkSameAsCPython(t, c.src)
+		})
+	}
+}

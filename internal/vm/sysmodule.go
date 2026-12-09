@@ -14,10 +14,9 @@
 //     sys.getprofile return, but the interpreter loop does not call it
 //     (call_trampoline, profile_trampoline, trace_trampoline and the
 //     callbacks of Python/legacy_tracing.c are left out);
-//   - what needs the list of the thread states of an interpreter, which
-//     orochi does not keep: sys._settraceallthreads,
-//     sys._setprofileallthreads, sys._current_frames and
-//     sys._current_exceptions;
+//   - sys._settraceallthreads and sys._setprofileallthreads, which set the
+//     trace and profile functions of every thread state: orochi keeps
+//     one of each for the interpreter (see sysState);
 //   - what reads the memory allocator or reference counts, which orochi
 //     does not have: sys._debugmallocstats, getallocatedblocks,
 //     gettotalrefcount (a Py_REF_DEBUG build's), getunicodeinternedsize and
@@ -65,17 +64,13 @@ import (
 // orochi: sysStateOf finds it in a table keyed by a weak pointer to the
 // interpreter, until these are fields of Interpreter. CPython keeps the
 // trace and profile functions per thread state (tstate->c_traceobj,
-// c_profileobj); an interpreter runs one thread state here, so they are
-// kept with the interpreter.
+// c_profileobj); orochi keeps one of each for the interpreter, which the
+// interpreter loop does not call (see the top of the file), so a thread's
+// sys.gettrace() and sys.getprofile() return what any thread set last.
 type sysState struct {
 	// auditHooks is interp->audit_hooks: the list of the hooks that
 	// sys.addaudithook added, or NULL.
 	auditHooks Value
-
-	// switchInterval is the interval of the GIL in microseconds
-	// (sys.setswitchinterval()). orochi has no GIL: it is kept and read
-	// back only.
-	switchInterval uint64
 
 	// traceObj and profileObj are the functions of sys.settrace() and
 	// sys.setprofile(), or NULL.
@@ -107,7 +102,7 @@ func sysStateOf(interp *Interpreter) *sysState {
 		if sysStates.m == nil {
 			sysStates.m = make(map[weak.Pointer[Interpreter]]*sysState)
 		}
-		st = &sysState{switchInterval: DEFAULT_INTERVAL}
+		st = &sysState{}
 		sysStates.m[key] = st
 		runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
 			sysStates.Lock()
@@ -1079,14 +1074,12 @@ func sys_setswitchinterval(ts *ThreadState, module, arg Value) Value {
 }
 
 // sys_setswitchinterval_impl is sys.setswitchinterval(interval).
-// orochi: _PyEval_SetSwitchInterval keeps the interval in the
-// interpreter's sysState: there is no GIL to switch.
 func sys_setswitchinterval_impl(ts *ThreadState, module Value, interval float64) Value {
 	if interval <= 0.0 {
 		PyErr_SetString(ts, PyExc_ValueError, "switch interval must be strictly positive")
 		return NULL
 	}
-	sysStateOf(ts.interp).switchInterval = uint64(1e6 * interval)
+	_PyEval_SetSwitchInterval(ts, uint64(1e6*interval))
 	return Py_None
 }
 
@@ -1103,7 +1096,7 @@ func sys_getswitchinterval(ts *ThreadState, module Value) Value {
 // sys_getswitchinterval_impl returns the thread switch interval in
 // seconds.
 func sys_getswitchinterval_impl(ts *ThreadState, module Value) float64 {
-	return 1e-6 * float64(sysStateOf(ts.interp).switchInterval)
+	return 1e-6 * float64(_PyEval_GetSwitchInterval(ts))
 }
 
 // sys_setrecursionlimit is the parsing of sys.setrecursionlimit's
@@ -1602,6 +1595,18 @@ func sys__getframe_impl(ts *ThreadState, module Value, depth int) Value {
 	return pyFrame
 }
 
+// sys__current_frames_impl is sys._current_frames(): returns a dict
+// mapping each thread's thread id to its current stack frame.
+func sys__current_frames_impl(ts *ThreadState, module Value) Value {
+	return _PyThread_CurrentFrames(ts)
+}
+
+// sys__current_exceptions_impl is sys._current_exceptions(): returns a
+// dict mapping each thread's identifier to its current raised exception.
+func sys__current_exceptions_impl(ts *ThreadState, module Value) Value {
+	return _PyThread_CurrentExceptions(ts)
+}
+
 // sys_call_tracing is the parsing of sys.call_tracing's arguments that
 // Argument Clinic generates.
 func sys_call_tracing(ts *ThreadState, module Value, args []Value) Value {
@@ -1789,6 +1794,12 @@ var sys_methods = []PyMethodDef{
 		MlDoc: "_clear_internal_caches($module, /)\n--\n\nClear all internal performance-related caches."},
 	{MlName: "_clear_type_cache", MlMeth: methNoargs(sys__clear_type_cache_impl), MlFlags: METH_NOARGS,
 		MlDoc: "_clear_type_cache($module, /)\n--\n\nClear the internal type lookup cache."},
+	{MlName: "_current_frames", MlMeth: methNoargs(sys__current_frames_impl), MlFlags: METH_NOARGS,
+		MlDoc: "_current_frames($module, /)\n--\n\nReturn a dict mapping each thread's thread id to its current stack frame.\n\n" +
+			"This function should be used for specialized purposes only."},
+	{MlName: "_current_exceptions", MlMeth: methNoargs(sys__current_exceptions_impl), MlFlags: METH_NOARGS,
+		MlDoc: "_current_exceptions($module, /)\n--\n\nReturn a dict mapping each thread's identifier to its current raised exception.\n\n" +
+			"This function should be used for specialized purposes only."},
 	{MlName: "displayhook", MlMeth: methO(sys_displayhook), MlFlags: METH_O,
 		MlDoc: "displayhook($module, object, /)\n--\n\nPrint an object to sys.stdout and also save it in builtins._"},
 	{MlName: "exception", MlMeth: methNoargs(sys_exception_impl), MlFlags: METH_NOARGS,
