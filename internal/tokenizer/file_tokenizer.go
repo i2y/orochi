@@ -1,0 +1,425 @@
+// Translates Parser/tokenizer/file_tokenizer.c from CPython 3.14.6.
+package tokenizer
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"os"
+
+	"github.com/i2y/orochi/internal/pyerr"
+)
+
+// fileReader is the Go equivalent of the buffered FILE* input used by the
+// file tokenizer. It supports the one-byte pushback needed for BOM sniffing.
+type fileReader struct {
+	r        *bufio.Reader
+	pushback []byte
+	encoding string // non-empty once fp_setreadl has selected a decoder
+}
+
+func newFileReader(r io.Reader) *fileReader {
+	return &fileReader{r: bufio.NewReaderSize(r, BUFSIZ)}
+}
+
+func (f *fileReader) readByte() (byte, bool) {
+	if n := len(f.pushback); n != 0 {
+		c := f.pushback[n-1]
+		f.pushback = f.pushback[:n-1]
+		return c, true
+	}
+	b, err := f.r.ReadByte()
+	if err != nil {
+		return 0, false
+	}
+	return b, true
+}
+
+func (f *fileReader) unreadByte(c byte) {
+	f.pushback = append(f.pushback, c)
+}
+
+func fp_getc(tok *State) int {
+	c, ok := tok.file.readByte()
+	if !ok {
+		return EOF
+	}
+	return int(c)
+}
+
+func fp_ungetc(c int, tok *State) {
+	if c == EOF {
+		// ungetc(EOF, stream) fails in C.
+		return
+	}
+	tok.file.unreadByte(byte(c))
+}
+
+// readRawLine implements _Py_UniversalNewlineFgetsWithSize for the supported
+// io.Reader: \r and \r\n are translated to \n. At most limit-1 bytes are read,
+// as in fgets; limit <= 0 means unlimited (the text readline case).
+func (f *fileReader) readRawLine(limit int) []byte {
+	line := make([]byte, 0, 256)
+	for limit <= 0 || len(line) < limit-1 {
+		c, ok := f.readByte()
+		if !ok {
+			break
+		}
+		if c == '\r' {
+			c2, ok2 := f.readByte()
+			if ok2 && c2 != '\n' {
+				f.unreadByte(c2)
+			}
+			c = '\n'
+		}
+		line = append(line, c)
+		if c == '\n' {
+			break
+		}
+	}
+	return line
+}
+
+func (f *fileReader) readDecodedLine() ([]byte, *pyerr.Exception) {
+	raw := f.readRawLine(0)
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	decoded, exc := decodeBytesWithErrors(f.encoding, raw, "strict")
+	if exc != nil {
+		return nil, exc
+	}
+	return []byte(decoded), nil
+}
+
+func tok_concatenate_interactive_new_line(tok *State, line []byte) int {
+	if line == nil {
+		return 0
+	}
+
+	lineSize := cstringLenBytes(line)
+	lastChar := byte(0)
+	if lineSize > 0 {
+		lastChar = line[lineSize-1]
+	} else {
+		lastChar = byteAt0(line, lineSize)
+	}
+	if lastChar != '\n' {
+		lineSize++
+	}
+	currentSize := len(tok.InteractiveSrc)
+	newSize := currentSize + lineSize + 1
+	if cap(tok.InteractiveSrc) < newSize {
+		newStr := make([]byte, currentSize, newSize)
+		copy(newStr, tok.InteractiveSrc)
+		tok.InteractiveSrc = newStr
+	}
+	tok.InteractiveSrc = tok.InteractiveSrc[:newSize]
+	copy(tok.InteractiveSrc[currentSize:], line[:min(len(line), cstringLenBytes(line))])
+	tok.ImplicitNewline = 0
+	if lastChar != '\n' {
+		/* Last line does not end in \n, fake one */
+		tok.InteractiveSrc[currentSize+lineSize-1] = '\n'
+		tok.ImplicitNewline = 1
+	}
+	tok.InteractiveSrc[currentSize+lineSize] = 0
+	tok.InteractiveSrcStart = 0
+	tok.InteractiveSrcEnd = currentSize + lineSize
+	return 0
+}
+
+func tok_readline_raw(tok *State) int {
+	for {
+		if _PyLexer_tok_reserve_buf(tok, BUFSIZ) == 0 {
+			return 0
+		}
+		nChars := tok.End - tok.Inp
+		line := tok.file.readRawLine(nChars)
+		if len(line) == 0 {
+			return 1
+		}
+		if tok.FpInteractive != 0 &&
+			tok_concatenate_interactive_new_line(tok, line) == -1 {
+			return 0
+		}
+		copy(tok.Buf[tok.Inp:], line)
+		tok.Inp += len(line)
+		if tok.Inp < len(tok.Buf) {
+			tok.Buf[tok.Inp] = 0
+		}
+		if tok.Inp == tok.BufPos {
+			return 0
+		}
+		if tok.Buf[tok.Inp-1] == '\n' {
+			break
+		}
+	}
+	return 1
+}
+
+func tok_readline_recode(tok *State) int {
+	buf, exc := tok.file.readDecodedLine()
+	if exc != nil {
+		tok.Err = exc
+		_PyTokenizer_error_ret(tok)
+		return 0
+	}
+	buflen := len(buf)
+
+	// Make room for the null terminator *and* potentially
+	// an extra newline character that we may need to artificially add.
+	bufferSize := buflen + 2
+	if _PyLexer_tok_reserve_buf(tok, bufferSize) == 0 {
+		return 0
+	}
+	copy(tok.Buf[tok.Inp:], buf)
+	tok.Inp += buflen
+	tok.Buf[tok.Inp] = 0
+	if tok.FpInteractive != 0 &&
+		tok_concatenate_interactive_new_line(tok, buf) == -1 {
+		return 0
+	}
+	return 1
+}
+
+/*
+Set the readline function for TOK to a StreamReader's readline function.
+
+	The io.Reader implementation keeps its existing buffered position.
+*/
+func fp_setreadl(tok *State, enc string) int {
+	if canonicalEncoding(enc) != "utf-8" && canonicalEncoding(enc) != "iso-8859-1" && canonicalEncoding(enc) != "ascii" && DecodeSource == nil {
+		tok.Err = unknownEncodingSyntaxError(enc)
+		return 0
+	}
+	tok.file.encoding = enc
+	return 1
+}
+
+func tok_underflow_interactive(tok *State) int {
+	if tok.InteractiveUnderflow == IUNDERFLOW_STOP {
+		tok.Done = E_INTERACT_STOP
+		return 1
+	}
+	if tok.PromptWriter == nil {
+		tok.PromptWriter = os.Stdout
+	}
+	if tok.Prompt != "" {
+		_, _ = io.WriteString(tok.PromptWriter, tok.Prompt)
+	}
+	var newtok []byte
+	line := tok.file.readRawLine(0)
+	if len(line) != 0 {
+		newtok = _PyTokenizer_translate_newlines(line, 0, 0, tok)
+		if newtok == nil {
+			return 0
+		}
+		// remove the NUL terminator for the recoding/copying logic below
+		newtok = newtok[:len(newtok)-1]
+	}
+	if tok.Encoding != "" && len(newtok) != 0 {
+		/* Recode to UTF-8 */
+		u, exc := _PyTokenizer_translate_into_utf8(newtok, tok.Encoding)
+		if exc != nil {
+			tok.Err = exc
+			tok.Done = E_DECODE
+			return 0
+		}
+		newtok = u
+	}
+	if tok.FpInteractive != 0 &&
+		tok_concatenate_interactive_new_line(tok, newtok) == -1 {
+		return 0
+	}
+	if tok.NextPrompt != "" {
+		tok.Prompt = tok.NextPrompt
+	}
+	if len(line) == 0 {
+		tok.Done = E_INTR
+	} else if len(newtok) == 0 {
+		tok.Done = E_EOF
+	} else if tok.Start != -1 {
+		curMultiLineStart := tok.MultiLineStart - tok.BufPos
+		_PyLexer_remember_fstring_buffers(tok)
+		size := len(newtok)
+		ADVANCE_LINENO(tok)
+		if _PyLexer_tok_reserve_buf(tok, size+1) == 0 {
+			return 0
+		}
+		copy(tok.Buf[tok.Cur:], newtok)
+		tok.Buf[tok.Cur+size] = 0
+		tok.Inp += size
+		tok.MultiLineStart = tok.BufPos + curMultiLineStart
+		_PyLexer_restore_fstring_buffers(tok)
+	} else {
+		_PyLexer_remember_fstring_buffers(tok)
+		ADVANCE_LINENO(tok)
+		buf := append(append([]byte(nil), newtok...), 0)
+		tok.Buf = buf
+		tok.BufPos = 0
+		tok.Cur = 0
+		tok.LineStart = 0
+		tok.Inp = bytes.IndexByte(buf, 0)
+		tok.End = tok.Inp + 1
+		_PyLexer_restore_fstring_buffers(tok)
+	}
+	if tok.Done != E_OK {
+		if tok.Prompt != "" {
+			_, _ = io.WriteString(os.Stderr, "\n")
+		}
+		return 0
+	}
+
+	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func tok_underflow_file(tok *State) int {
+	if tok.DecodingState == STATE_INIT {
+		/* We have not yet determined the encoding.
+		   If an encoding is found, use the file-pointer
+		   reader functions from now on. */
+		if !_PyTokenizer_check_bom(fp_getc, fp_ungetc, fp_setreadl, tok) {
+			_PyTokenizer_error_ret(tok)
+			return 0
+		}
+	}
+	raw := tok.file.encoding == ""
+	if raw && tok.DecodingState != STATE_NORMAL {
+		/* Keep the first line in the buffer to validate it later if
+		 * the encoding has not yet been determined. */
+	} else if tok.Start == -1 && !INSIDE_FSTRING(tok) {
+		tok.Cur = tok.BufPos
+		tok.Inp = tok.BufPos
+	}
+	/* Read until '\n' or EOF */
+	if !raw {
+		/* We already have a codec associated with this input. */
+		if tok_readline_recode(tok) == 0 {
+			return 0
+		}
+	} else {
+		/* We want a 'raw' read. */
+		if tok_readline_raw(tok) == 0 {
+			return 0
+		}
+	}
+	if tok.Inp == tok.Cur {
+		tok.Done = E_EOF
+		return 0
+	}
+	tok.ImplicitNewline = 0
+	if tok.Buf[tok.Inp-1] != '\n' {
+		/* Last line does not end in \n, fake one */
+		tok.Buf[tok.Inp] = '\n'
+		tok.Inp++
+		tok.Buf[tok.Inp] = 0
+		tok.ImplicitNewline = 1
+	}
+
+	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
+		return 0
+	}
+
+	ADVANCE_LINENO(tok)
+	if tok.DecodingState != STATE_NORMAL {
+		if !_PyTokenizer_check_coding_spec(tok.Cur, cstrlenAt(tok.Buf, tok.Cur),
+			tok, fp_setreadl) {
+			return 0
+		}
+		if tok.Lineno >= 2 {
+			tok.DecodingState = STATE_NORMAL
+		}
+	}
+	if raw && tok.DecodingState == STATE_NORMAL {
+		line := tok.Cur
+		lineno := tok.Lineno
+		if tok.Lineno <= 2 {
+			line = tok.BufPos
+			lineno = 1
+		}
+		if tok.Encoding == "" {
+			/* The default encoding is UTF-8, so make sure we don't have any
+			   non-UTF-8 sequences in it. */
+			if !_PyTokenizer_ensure_utf8(line, tok, lineno) {
+				_PyTokenizer_error_ret(tok)
+				return 0
+			}
+		} else {
+			n := cstrlenAt(tok.Buf, line)
+			_, exc := decodeBytesWithErrors(tok.Encoding, tok.Buf[line:line+n], "strict")
+			if exc != nil {
+				tok.Err = exc
+				_PyTokenizer_error_ret(tok)
+				return 0
+			}
+		}
+	}
+	if tok.Done == E_OK {
+		return 1
+	}
+	return 0
+}
+
+/* Set up tokenizer for file */
+func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 string) *State {
+	tok := _PyTokenizer_tok_new()
+	tok.Buf = make([]byte, BUFSIZ)
+	tok.BufPos = 0
+	tok.Cur = 0
+	tok.Inp = 0
+	tok.End = BUFSIZ
+	tok.FP = r
+	tok.file = newFileReader(r)
+	tok.Prompt = ps1
+	tok.NextPrompt = ps2
+	tok.PromptWriter = os.Stdout
+	if ps1 != "" || ps2 != "" {
+		tok.Underflow = tok_underflow_interactive
+	} else {
+		tok.Underflow = tok_underflow_file
+	}
+	if enc != "" {
+		/* Must copy encoding declaration since it
+		   gets copied into the parse tree. */
+		tok.Encoding = enc
+		tok.DecodingState = STATE_NORMAL
+	}
+	return tok
+}
+
+// _PyTokenizer_FindEncodingFilename is the io.Reader form of CPython's
+// fd-based helper. It returns "" when no encoding declaration is found (the
+// same "no result" case for which C returns NULL). The reader is consumed but
+// not closed; ownership belongs to the caller, unlike fdopen_borrow/fclose in C.
+func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string) string {
+	tok := _PyTokenizer_FromFile(r, "", "", "")
+	if filename != "" {
+		tok.Filename = filename
+	} else {
+		tok.Filename = "<string>"
+	}
+	// Warnings are disabled here as in C to avoid recursion while the warning
+	// machinery itself tries to determine a source encoding.
+	tok.ReportWarnings = 0
+	for tok.Lineno < 2 && tok.Done == E_OK {
+		var token Token
+		_PyToken_Init(&token)
+		_PyTokenizer_Get(tok, &token)
+		_PyToken_Free(&token)
+	}
+	return tok.Encoding
+}
+
+// FindEncodingFilename is _PyTokenizer_FindEncodingFilename.
+func FindEncodingFilename(r io.Reader, filename string) string {
+	return _PyTokenizer_FindEncodingFilename(r, filename)
+}
+
+// FromFile is _PyTokenizer_FromFile. Interactive prompting is enabled when
+// ps1 or ps2 is non-empty and prompts are written to State.PromptWriter.
+func FromFile(r io.Reader, enc, ps1, ps2 string) *State {
+	return _PyTokenizer_FromFile(r, enc, ps1, ps2)
+}

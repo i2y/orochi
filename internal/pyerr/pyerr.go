@@ -31,6 +31,13 @@ type Exception struct {
 	EndLineno int
 	EndOffset int
 
+	// EndLinenoSet and EndOffsetSet tell whether EndLineno and EndOffset
+	// are present. CPython uses None for absent end locations, and zero
+	// would be a meaningful value here nowhere else except lineno, so the
+	// presence bits keep None distinct from an integer.
+	EndLinenoSet bool
+	EndOffsetSet bool
+
 	// Cause is the exception this one replaced, if any (its __context__).
 	Cause *Exception
 }

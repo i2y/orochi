@@ -1,0 +1,764 @@
+// Translates Parser/tokenizer/helpers.c and Parser/tokenizer/helpers.h from CPython 3.14.6.
+package tokenizer
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/i2y/orochi/internal/pyerr"
+)
+
+func ADVANCE_LINENO(tok *State) {
+	tok.Lineno++
+	tok.ColOffset = 0
+}
+
+/* ############## ERRORS ############## */
+
+func syntaxErrorMessage(format string, args ...any) string {
+	return fmt.Sprintf(format, args...)
+}
+
+func _syntaxerror_range(tok *State, format string, colOffset, endColOffset int, args ...any) int {
+	// In release builds, we don't want to overwrite a previous error.
+	if tok.Done == E_ERROR {
+		return ERRORTOKEN
+	}
+	errmsg := syntaxErrorMessage(format, args...)
+
+	lineStart := tok.LineStart
+	cur := tok.Cur
+	if lineStart < 0 {
+		lineStart = 0
+	}
+	if cur < lineStart {
+		cur = lineStart
+	}
+	if lineStart > len(tok.Buf) {
+		lineStart = len(tok.Buf)
+	}
+	if cur > len(tok.Buf) {
+		cur = len(tok.Buf)
+	}
+	initial := tok.Buf[lineStart:cur]
+	errtext, errlen := decodeUTF8Replace(initial)
+
+	if colOffset == -1 {
+		colOffset = errlen
+	}
+	if endColOffset == -1 {
+		endColOffset = colOffset
+	}
+
+	lineLen := len(initial)
+	fullLineStart := lineStart
+	if fullLineStart < len(tok.Buf) {
+		rest := tok.Buf[fullLineStart:]
+		lineLen = len(rest)
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 && i < lineLen {
+			lineLen = i
+		}
+		// C's strcspn stops at the terminating NUL as well.
+		if z := bytes.IndexByte(rest, 0); z >= 0 && z < lineLen {
+			lineLen = z
+		}
+	}
+	if lineLen != cur-lineStart {
+		errtext, _ = decodeUTF8Replace(tok.Buf[lineStart:min(lineStart+lineLen, len(tok.Buf))])
+	}
+
+	text := errtext
+	tok.Err = &pyerr.Exception{
+		Type:         "SyntaxError",
+		Msg:          errmsg,
+		Located:      true,
+		Filename:     tok.Filename,
+		Lineno:       tok.Lineno,
+		Offset:       colOffset,
+		Text:         &text,
+		EndLineno:    tok.Lineno,
+		EndOffset:    endColOffset,
+		EndLinenoSet: true,
+		EndOffsetSet: true,
+	}
+	tok.Done = E_ERROR
+	return ERRORTOKEN
+}
+
+func _PyTokenizer_syntaxerror(tok *State, format string, args ...any) int {
+	// This errors are cleaned on startup. Todo: Fix it.
+	return _syntaxerror_range(tok, format, -1, -1, args...)
+}
+
+func _PyTokenizer_syntaxerror_known_range(tok *State, colOffset, endColOffset int, format string, args ...any) int {
+	return _syntaxerror_range(tok, format, colOffset, endColOffset, args...)
+}
+
+func _PyTokenizer_indenterror(tok *State) int {
+	tok.Done = E_TABSPACE
+	tok.Cur = tok.Inp
+	return ERRORTOKEN
+}
+
+func _PyTokenizer_error_ret(tok *State) int {
+	tok.DecodingErred = 1
+	// orochi: State.Buf is a Go slice owned by the state rather than a
+	// malloc'ed pointer, but clearing it has the same externally visible
+	// effect as C's free-and-NULL here.
+	tok.Buf = nil
+	tok.BufPos = -1
+	tok.Cur = -1
+	tok.Inp = -1
+	tok.Start = -1
+	tok.End = -1
+	tok.Done = E_DECODE
+	return -1 // as if it were EOF
+}
+
+func invalidEscapeMessageLong(c int) string {
+	return fmt.Sprintf("\"\\%c\" is an invalid escape sequence. "+
+		"Such sequences will not work in the future. "+
+		"Did you mean \"\\\\%c\"? A raw string is also an option.", byte(c), byte(c))
+}
+
+func invalidEscapeMessageShort(c int) string {
+	return fmt.Sprintf("\"\\%c\" is an invalid escape sequence. "+
+		"Did you mean \"\\\\%c\"? A raw string is also an option.", byte(c), byte(c))
+}
+
+func _PyTokenizer_warn_invalid_escape_sequence(tok *State, firstInvalidEscapeChar int) int {
+	if tok.ReportWarnings == 0 || tok.Warn == nil {
+		return 0
+	}
+
+	msg := invalidEscapeMessageLong(firstInvalidEscapeChar)
+	if exc := tok.Warn("SyntaxWarning", msg, tok.Filename, tok.Lineno); exc != nil {
+		if exc.Type == "SyntaxWarning" {
+			/* Replace the SyntaxWarning exception with a SyntaxError
+			   to get a more accurate error report */
+			return _PyTokenizer_syntaxerror(tok, "%s", invalidEscapeMessageShort(firstInvalidEscapeChar))
+		}
+		tok.Err = exc
+		tok.Done = E_ERROR
+		return -1
+	}
+	return 0
+}
+
+func _PyTokenizer_parser_warn(tok *State, category, format string, args ...any) int {
+	if tok.ReportWarnings == 0 || tok.Warn == nil {
+		return 0
+	}
+
+	errmsg := fmt.Sprintf(format, args...)
+	if exc := tok.Warn(category, errmsg, tok.Filename, tok.Lineno); exc != nil {
+		if exc.Type == category {
+			/* Replace the warning exception with a SyntaxError
+			   to get a more accurate error report */
+			_PyTokenizer_syntaxerror(tok, "%s", errmsg)
+		} else {
+			tok.Err = exc
+			tok.Done = E_ERROR
+		}
+		return -1
+	}
+	return 0
+}
+
+/* ############## STRING MANIPULATION ############## */
+
+func cstringLenBytes(s []byte) int {
+	if i := bytes.IndexByte(s, 0); i >= 0 {
+		return i
+	}
+	return len(s)
+}
+
+func cstringLenString(s string) int {
+	if i := strings.IndexByte(s, 0); i >= 0 {
+		return i
+	}
+	return len(s)
+}
+
+func cstrlenAt(buf []byte, pos int) int {
+	if pos < 0 {
+		return 0
+	}
+	n := 0
+	for pos+n < len(buf) && buf[pos+n] != 0 {
+		n++
+	}
+	return n
+}
+
+func byteAt0(buf []byte, pos int) byte {
+	if pos < 0 || pos >= len(buf) {
+		return 0
+	}
+	return buf[pos]
+}
+
+func _PyTokenizer_new_string(s []byte, tok *State) []byte {
+	result := append([]byte(nil), s...)
+	if result == nil && len(s) == 0 {
+		result = []byte{}
+	}
+	return result
+}
+
+// DecodeSource is the hook used for source encodings not implemented natively
+// (UTF-8, latin-1/iso-8859-1 and their get_normal_name aliases, and ASCII).
+// It receives the declared encoding and the source bytes and returns the
+// decoded Unicode string. It is nil by default, in which case the tokenizer
+// raises a SyntaxError with the shape exposed by compile() for an unknown encoding.
+var DecodeSource func(encoding string, data []byte) (string, *pyerr.Exception)
+
+func canonicalEncoding(enc string) string {
+	e := strings.ToLower(strings.ReplaceAll(enc, "_", "-"))
+	switch e {
+	case "utf-8", "utf8", "u8", "utf", "cp65001":
+		return "utf-8"
+	case "ascii", "us-ascii", "646", "ansi-x3.4-1968", "iso-ir-6", "ansi-x3.4-1986", "iso646-us":
+		return "ascii"
+	case "latin-1", "latin1", "iso-8859-1", "iso8859-1", "iso-latin-1", "iso-ir-100", "csisolatin1", "l1", "ibm819", "cp819", "8859":
+		return "iso-8859-1"
+	}
+	// get_normal_name also accepts names that merely start with these
+	// spellings (for example utf-8-variant and latin-1-variant).
+	if strings.HasPrefix(e, "utf-8-") {
+		return "utf-8"
+	}
+	if strings.HasPrefix(e, "latin-1-") || strings.HasPrefix(e, "iso-8859-1-") || strings.HasPrefix(e, "iso-latin-1-") {
+		return "iso-8859-1"
+	}
+	return e
+}
+
+func unicodeDecodeError(codec, msg string) *pyerr.Exception {
+	return &pyerr.Exception{Type: "UnicodeDecodeError", Msg: msg}
+}
+
+func asciiDecode(data []byte, errors string) (string, *pyerr.Exception) {
+	for i, b := range data {
+		if b < 0x80 {
+			continue
+		}
+		if errors == "replace" {
+			continue
+		}
+		return "", unicodeDecodeError("ascii", fmt.Sprintf("'ascii' codec can't decode byte 0x%02x in position %d: ordinal not in range(128)", b, i))
+	}
+	if errors == "replace" {
+		var out strings.Builder
+		out.Grow(len(data))
+		for _, b := range data {
+			if b < 0x80 {
+				out.WriteByte(b)
+			} else {
+				out.WriteRune('\uFFFD')
+			}
+		}
+		return out.String(), nil
+	}
+	return string(data), nil
+}
+
+func latin1Decode(data []byte) string {
+	rs := make([]rune, len(data))
+	for i, b := range data {
+		rs[i] = rune(b)
+	}
+	return string(rs)
+}
+
+type utf8SeqInfo struct {
+	length    int
+	contValid int
+	avail     int
+}
+
+func utf8SequenceInfo(data []byte, i int) utf8SeqInfo {
+	if i >= len(data) {
+		return utf8SeqInfo{}
+	}
+	s := data
+	b0 := s[i]
+	if b0 < 0x80 {
+		return utf8SeqInfo{length: 1}
+	}
+	expected := 0
+	switch {
+	case b0 < 0xC2:
+		return utf8SeqInfo{length: 0}
+	case b0 < 0xE0:
+		expected = 1
+	case b0 < 0xF0:
+		expected = 2
+	case b0 < 0xF5:
+		expected = 3
+	default:
+		return utf8SeqInfo{length: 0}
+	}
+	info := utf8SeqInfo{length: expected + 1}
+	limit := i + expected
+	if limit >= len(s) {
+		limit = len(s) - 1
+	}
+	for j := i + 1; j <= i+expected; j++ {
+		if j >= len(s) {
+			break
+		}
+		info.avail++
+		if s[j] < 0x80 || s[j] >= 0xC0 {
+			break
+		}
+		info.contValid++
+	}
+	// Apply the same overlong/surrogate/range checks as valid_utf8: they make
+	// the first continuation byte invalid without consuming it as valid.
+	if expected >= 1 && i+1 < len(s) {
+		b1 := s[i+1]
+		if (b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 >= 0xA0) ||
+			(b0 == 0xF0 && b1 < 0x90) || (b0 == 0xF4 && b1 >= 0x90) {
+			if info.contValid > 0 {
+				info.contValid = 0
+			}
+		}
+	}
+	if info.contValid == expected {
+		return info
+	}
+	info.length = 0
+	return info
+}
+
+func utf8Decode(data []byte, errors string) (string, *pyerr.Exception) {
+	if utf8.Valid(data) {
+		return string(data), nil
+	}
+	var out strings.Builder
+	out.Grow(len(data))
+	for i := 0; i < len(data); {
+		b0 := data[i]
+		if b0 < 0x80 {
+			out.WriteByte(b0)
+			i++
+			continue
+		}
+		info := utf8SequenceInfo(data, i)
+		if info.length != 0 {
+			out.Write(data[i : i+info.length])
+			i += info.length
+			continue
+		}
+
+		// Determine how CPython's UTF-8 decoder groups this invalid sequence.
+		expected := 0
+		switch {
+		case b0 >= 0xC2 && b0 < 0xE0:
+			expected = 1
+		case b0 >= 0xE0 && b0 < 0xF0:
+			expected = 2
+		case b0 >= 0xF0 && b0 < 0xF5:
+			expected = 3
+		}
+		consume := 1
+		reason := "invalid start byte"
+		if expected != 0 {
+			validCont := 0
+			for j := 1; j <= expected && i+j < len(data); j++ {
+				bj := data[i+j]
+				if bj < 0x80 || bj >= 0xC0 {
+					break
+				}
+				// Constraint violations belong to the starter byte, not to
+				// the continuation bytes, as in valid_utf8.
+				if j == 1 && ((b0 == 0xE0 && bj < 0xA0) || (b0 == 0xED && bj >= 0xA0) ||
+					(b0 == 0xF0 && bj < 0x90) || (b0 == 0xF4 && bj >= 0x90)) {
+					break
+				}
+				validCont++
+			}
+			consume = 1 + validCont
+			if validCont == expected {
+				reason = "invalid start byte"
+				consume = 1
+			} else if i+consume == len(data) {
+				reason = "unexpected end of data"
+			} else {
+				reason = "invalid continuation byte"
+			}
+		}
+		if errors == "replace" {
+			out.WriteRune('\uFFFD')
+			i += consume
+			continue
+		}
+		var pos string
+		if consume == 1 {
+			pos = fmt.Sprintf("byte 0x%02x in position %d", b0, i)
+		} else {
+			pos = fmt.Sprintf("bytes in position %d-%d", i, i+consume-1)
+		}
+		return "", unicodeDecodeError("utf-8", fmt.Sprintf("'utf-8' codec can't decode %s: %s", pos, reason))
+	}
+	return out.String(), nil
+}
+
+func decodeBytesWithErrors(enc string, data []byte, errors string) (string, *pyerr.Exception) {
+	switch canonicalEncoding(enc) {
+	case "utf-8":
+		return utf8Decode(data, errors)
+	case "iso-8859-1":
+		return latin1Decode(data), nil
+	case "ascii":
+		return asciiDecode(data, errors)
+	}
+	if DecodeSource != nil {
+		return DecodeSource(enc, data)
+	}
+	return "", &pyerr.Exception{Type: "LookupError", Msg: "unknown encoding: " + enc}
+}
+
+func unknownEncodingSyntaxError(enc string) *pyerr.Exception {
+	// compile() exposes tokenizer initialization failures as a located
+	// SyntaxError at line zero/offset -1. Keep that public shape for an
+	// unknown source encoding when no DecodeSource hook is installed.
+	return &pyerr.Exception{
+		Type:    "SyntaxError",
+		Msg:     "unknown encoding: " + enc,
+		Located: true,
+		Lineno:  0,
+		Offset:  -1,
+	}
+}
+
+func _PyTokenizer_translate_into_utf8(str []byte, enc string) ([]byte, *pyerr.Exception) {
+	n := cstringLenBytes(str)
+	decoded, exc := decodeBytesWithErrors(enc, str[:n], "strict")
+	if exc != nil {
+		if DecodeSource == nil && exc.Type == "LookupError" && strings.HasPrefix(exc.Msg, "unknown encoding: ") {
+			return nil, unknownEncodingSyntaxError(enc)
+		}
+		return nil, exc
+	}
+	return []byte(decoded), nil
+}
+
+func _PyTokenizer_translate_newlines(s []byte, execInput, preserveCRLF int, tok *State) []byte {
+	n := cstringLenBytes(s)
+	in := s[:n]
+	skipNextLF := false
+	buf := make([]byte, 0, n+2)
+	var c byte
+	for i := 0; i < n; i++ {
+		c = in[i]
+		if skipNextLF {
+			skipNextLF = false
+			if c == '\n' {
+				if i+1 >= n {
+					c = 0
+					break
+				}
+				i++
+				c = in[i]
+			}
+		}
+		if preserveCRLF == 0 && c == '\r' {
+			skipNextLF = true
+			c = '\n'
+		}
+		buf = append(buf, c)
+	}
+	/* If this is exec input, add a newline to the end of the string if
+	   there isn't one already. */
+	if execInput != 0 && c != '\n' && c != 0 {
+		buf = append(buf, '\n')
+	}
+	buf = append(buf, 0)
+	return buf
+}
+
+/* ############## ENCODING STUFF ############## */
+
+/*
+See whether the file starts with a BOM. If it does,
+
+	invoke the set_readline function with the new encoding.
+	Return true on success, false on failure.
+*/
+func _PyTokenizer_check_bom(getChar func(*State) int,
+	ungetChar func(int, *State),
+	setReadline func(*State, string) int,
+	tok *State) bool {
+	ch1 := getChar(tok)
+	tok.DecodingState = STATE_SEEK_CODING
+	if ch1 == EOF {
+		return true
+	} else if ch1 == 0xEF {
+		ch2 := getChar(tok)
+		if ch2 != 0xBB {
+			ungetChar(ch2, tok)
+			ungetChar(ch1, tok)
+			return true
+		}
+		ch3 := getChar(tok)
+		if ch3 != 0xBF {
+			ungetChar(ch3, tok)
+			ungetChar(ch2, tok)
+			ungetChar(ch1, tok)
+			return true
+		}
+	} else {
+		ungetChar(ch1, tok)
+		return true
+	}
+	tok.Encoding = "utf-8"
+	/* No need to set_readline: input is already utf-8 */
+	return true
+}
+
+/* for utf-8 and latin-1 */
+func get_normal_name(s string) string {
+	buf := make([]byte, 0, 13)
+	for i := 0; i < 12; i++ {
+		if i >= len(s) || s[i] == 0 {
+			break
+		}
+		c := s[i]
+		if c == '_' {
+			buf = append(buf, '-')
+		} else {
+			buf = append(buf, lowerASCII(c))
+		}
+	}
+	b := string(buf)
+	if b == "utf-8" || strings.HasPrefix(b, "utf-8-") {
+		return "utf-8"
+	} else if b == "latin-1" || b == "iso-8859-1" || b == "iso-latin-1" ||
+		strings.HasPrefix(b, "latin-1-") || strings.HasPrefix(b, "iso-8859-1-") || strings.HasPrefix(b, "iso-latin-1-") {
+		return "iso-8859-1"
+	}
+	return s
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func isalnumASCII(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
+
+/* Return the coding spec in line, or "" if none is found. */
+func get_coding_spec(line []byte, size int, tok *State) (string, bool) {
+	spec := ""
+	/* Coding spec must be in a comment, and that comment must be
+	 * the only statement on the source code line. */
+	i := 0
+	for ; i < size-6; i++ {
+		if line[i] == '#' {
+			break
+		}
+		if line[i] != ' ' && line[i] != '\t' && line[i] != '\014' {
+			return "", true
+		}
+	}
+	for ; i < size-6; i++ { /* XXX inefficient search */
+		if i+6 <= len(line) && bytes.Equal(line[i:i+6], []byte("coding")) {
+			t := i + 6
+			if t >= len(line) || (line[t] != ':' && line[t] != '=') {
+				continue
+			}
+			for {
+				t++
+				if t >= len(line) || (line[t] != ' ' && line[t] != '\t') {
+					break
+				}
+			}
+
+			begin := t
+			for t < len(line) && (isalnumASCII(line[t]) || line[t] == '-' || line[t] == '_' || line[t] == '.') {
+				t++
+			}
+
+			if begin < t {
+				spec = get_normal_name(string(line[begin:t]))
+				break
+			}
+		}
+	}
+	return spec, true
+}
+
+/*
+Check whether the line contains a coding spec. If it does,
+
+	invoke the set_readline function for the new encoding.
+*/
+func _PyTokenizer_check_coding_spec(linePos, size int, tok *State,
+	setReadline func(*State, string) int) bool {
+	if tok.ContLine != 0 {
+		/* It's a continuation line, so it can't be a coding spec. */
+		tok.DecodingState = STATE_NORMAL
+		return true
+	}
+	end := linePos + size
+	if end > len(tok.Buf) {
+		end = len(tok.Buf)
+	}
+	cs, ok := get_coding_spec(tok.Buf[linePos:end], size, tok)
+	if !ok {
+		return false
+	}
+	if cs == "" {
+		for i := 0; i < size && linePos+i < len(tok.Buf); i++ {
+			c := tok.Buf[linePos+i]
+			if c == '#' || c == '\n' || c == '\r' {
+				break
+			}
+			if c != ' ' && c != '\t' && c != '\014' {
+				/* Stop checking coding spec after a line containing
+				 * anything except a comment. */
+				tok.DecodingState = STATE_NORMAL
+				break
+			}
+		}
+		return true
+	}
+	tok.DecodingState = STATE_NORMAL
+	if tok.Encoding == "" {
+		if cs != "utf-8" && setReadline(tok, cs) == 0 {
+			_PyTokenizer_error_ret(tok)
+			tok.Err = pyerr.Newf("SyntaxError", "encoding problem: %s", cs)
+			return false
+		}
+		tok.Encoding = cs
+	} else { /* then, compare cs with BOM */
+		if tok.Encoding != cs {
+			tok.LineStart = linePos
+			tok.Cur = linePos
+			_PyTokenizer_syntaxerror_known_range(tok, 0, size,
+				"encoding problem: %s with BOM", cs)
+			_PyTokenizer_error_ret(tok)
+			return false
+		}
+	}
+	return true
+}
+
+/*
+Check whether the characters at s start a valid
+
+	UTF-8 sequence. Return the number of characters forming
+	the sequence if yes, 0 if not.
+*/
+func valid_utf8(buf []byte, pos int) int {
+	s := func(n int) byte { return byteAt0(buf, pos+n) }
+	if s(0) < 0x80 {
+		/* single-byte code */
+		return 1
+	}
+	expected := 0
+	if s(0) < 0xE0 {
+		/* \xC2\x80-\xDF\xBF -- 0080-07FF */
+		if s(0) < 0xC2 {
+			return 0
+		}
+		expected = 1
+	} else if s(0) < 0xF0 {
+		/* \xE0\xA0\x80-\xEF\xBF\xBF -- 0800-FFFF */
+		if s(0) == 0xE0 && s(1) < 0xA0 {
+			return 0
+		} else if s(0) == 0xED && s(1) >= 0xA0 {
+			return 0
+		}
+		expected = 2
+	} else if s(0) < 0xF5 {
+		/* \xF0\x90\x80\x80-\xF4\x8F\xBF\xBF -- 10000-10FFFF */
+		if (s(1) < 0x90 && s(0) == 0xF0) || (s(1) >= 0x90 && s(0) == 0xF4) {
+			return 0
+		}
+		expected = 3
+	} else {
+		/* invalid start byte */
+		return 0
+	}
+	length := expected + 1
+	for i := 1; i <= expected; i++ {
+		if s(i) < 0x80 || s(i) >= 0xC0 {
+			return 0
+		}
+	}
+	return length
+}
+
+func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
+	badchar := -1
+	colOffset := 0
+	lineStart := line
+	c := line
+	for {
+		ch := byteAt0(tok.Buf, c)
+		if ch == 0 {
+			break
+		}
+		length := valid_utf8(tok.Buf, c)
+		if length == 0 {
+			badchar = c
+			break
+		}
+		colOffset++
+		if ch == '\n' {
+			lineno++
+			colOffset = 0
+			lineStart = c + 1
+		}
+		c += length
+	}
+	if badchar >= 0 {
+		tok.Lineno = lineno
+		tok.LineStart = lineStart
+		tok.Cur = badchar
+		where := ""
+		if tok.Filename != "" {
+			where = " in file " + tok.Filename
+		}
+		_PyTokenizer_syntaxerror_known_range(tok,
+			colOffset+1, colOffset+1,
+			"Non-UTF-8 code starting with '\\x%02x'"+
+				"%s on line %d, "+
+				"but no encoding declared; "+
+				"see https://peps.python.org/pep-0263/ for details",
+			byteAt0(tok.Buf, badchar), where, lineno)
+		return false
+	}
+	return true
+}
+
+// decodeUTF8Replace decodes exactly as PyUnicode_DecodeUTF8(..., "replace")
+// and returns the string and its length in Unicode code points.
+func decodeUTF8Replace(data []byte) (string, int) {
+	if utf8.Valid(data) {
+		return string(data), utf8.RuneCount(data)
+	}
+	s, exc := utf8Decode(data, "replace")
+	if exc != nil {
+		// unreachable for errors="replace", but keep a safe fallback
+		return string(data), utf8.RuneCountInString(string(data))
+	}
+	return s, utf8.RuneCountInString(s)
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
