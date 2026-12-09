@@ -54,13 +54,29 @@ func Path(t testing.TB) string {
 	return path
 }
 
-// Command returns a command that runs CPython in isolated mode (-I -B) with
-// the given arguments, with PYTHONHASHSEED=0 so hashes are reproducible.
+// Command returns a command that runs CPython isolated from the user's
+// environment, with the given arguments and PYTHONHASHSEED=0 so that hashes
+// and the order of sets are reproducible. It does not use -I: isolated mode
+// implies -E, which ignores PYTHONHASHSEED too. Instead it passes -P -s -B
+// (what -I does apart from -E) and removes every other PYTHON* variable from
+// the environment.
 func Command(t testing.TB, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command(Path(t), append([]string{"-I", "-B"}, args...)...)
-	cmd.Env = append(os.Environ(), "PYTHONHASHSEED=0", "PYTHONDONTWRITEBYTECODE=1")
+	cmd := exec.Command(Path(t), append([]string{"-P", "-s", "-B"}, args...)...)
+	cmd.Env = Env()
 	return cmd
+}
+
+// Env returns the environment for running CPython: os.Environ() without the
+// PYTHON* variables, with PYTHONHASHSEED=0 and PYTHONDONTWRITEBYTECODE=1.
+func Env() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "PYTHON") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "PYTHONHASHSEED=0", "PYTHONDONTWRITEBYTECODE=1")
 }
 
 // ASTJSON is a script that writes CPython's syntax trees as JSON for
