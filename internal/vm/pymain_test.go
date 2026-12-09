@@ -280,6 +280,141 @@ func TestPymain(t *testing.T) {
 	runPymainCases(t, python, progname, cases)
 }
 
+// TestPymainFinalization checks what Python code sees of the finalization
+// (_Py_Finalize and finalize_modules in pylifecycle.go): the atexit
+// functions run with the modules intact; the collection before the
+// modules are cleared runs the gc callbacks and the callbacks of weak
+// references to garbage; objects left in gc.garbage are warned about; and
+// an audit hook that runs when the interpreter is cleared
+// (cpython.PyInterpreterState_Clear) finds sys.modules empty, the values
+// of the dicts of sys, builtins and the modules still alive None, but for
+// __main__'s, whose module died with sys.modules, builtins back to the
+// names of the start-up, and no import state.
+func TestPymainFinalization(t *testing.T) {
+	python, progname := pymainCPython(t)
+
+	cases := []pymainCase{
+		{name: "atexit sees the modules", args: []string{"-c", "import atexit, sys\n" +
+			"x = 42\n" +
+			"def f():\n" +
+			"    print('atexit', x, sys.modules['sys'] is sys, '__main__' in sys.modules, sys.path is not None)\n" +
+			"atexit.register(f)\n" +
+			"print('end')"}},
+
+		{name: "gc callbacks", args: []string{"-c", "import gc, sys\n" +
+			"gc.callbacks.append(lambda phase, info, w=sys.stderr.write: w(phase + ' ' + str(info['generation']) + '\\n'))\n" +
+			"print('end')"}},
+
+		// The cycle is garbage when the program ends; the weak reference,
+		// which __main__ keeps, is alive.
+		{name: "weak reference callbacks", args: []string{"-c", "import _weakref, sys\n" +
+			"class A:\n" +
+			"    pass\n" +
+			"a = A()\n" +
+			"a.self = a\n" +
+			"def cb(ref, write=sys.stderr.write):\n" +
+			"    write('callback\\n')\n" +
+			"keep = [_weakref.ref(a, cb)]\n" +
+			"del a\n" +
+			"print('end')"}},
+
+		// The warnings filters of _warnings show the ResourceWarning,
+		// which the default filters ignore.
+		{name: "gc.garbage", args: []string{"-c", "import _warnings, gc\n" +
+			"_warnings.filters.insert(0, ('always', None, Warning, None, 0))\n" +
+			"gc.garbage.append(1)"}},
+		{name: "gc.garbage listed", args: []string{"-c", "import _warnings, gc\n" +
+			"_warnings.filters.insert(0, ('always', None, Warning, None, 0))\n" +
+			"gc.set_debug(gc.DEBUG_UNCOLLECTABLE)\n" +
+			"gc.garbage.append('x')\n" +
+			"gc.garbage.append(2)"}},
+
+		// The hook keeps what it reads in its defaults (the dicts are
+		// cleared, not freed); repr() of a module would fail, as
+		// importlib, which makes it, is gone.
+		{name: "the state when the interpreter is cleared", args: []string{"-c", "import sys, _thread, builtins\n" +
+			"x = 42\n" +
+			"_y = 7\n" +
+			"sys.myattr = 1\n" +
+			"builtins.myname = 2\n" +
+			"def hook(e, a, w=sys.__stderr__.write, g=globals(), m=sys.modules, sd=sys.__dict__,\n" +
+			"         bd=builtins.__dict__, md=_thread.__dict__, mod=_thread, r=repr):\n" +
+			"    if e == 'cpython.PyInterpreterState_Clear':\n" +
+			"        w(e + '\\n')\n" +
+			"        w('main: x=' + r(g.get('x')) + ' _y=' + r(g.get('_y')) + ' sys is None: ' + r(g.get('sys') is None) + '\\n')\n" +
+			"        w('modules: ' + r(m) + ' sys.modules=' + r(sd.get('modules')) + '\\n')\n" +
+			"        w('sys: path=' + r(sd.get('path')) + ' argv=' + r(sd.get('argv')) + ' stdout=' + r(sd.get('stdout')) +\n" +
+			"          ' __stdout__=' + r(sd.get('__stdout__')) + ' myattr=' + r(sd.get('myattr', 'missing')) +\n" +
+			"          ' meta_path=' + r(sd.get('meta_path')) + ' path_hooks=' + r(sd.get('path_hooks')) + '\\n')\n" +
+			"        w('builtins: print=' + r(bd.get('print')) + ' __import__=' + r(bd.get('__import__')) +\n" +
+			"          ' myname=' + r(bd.get('myname', 'missing')) + ' _=' + r(bd.get('_', 'missing')) + '\\n')\n" +
+			"        w('_thread: get_ident=' + r(md.get('get_ident')) + ' __name__=' + r(md.get('__name__')) +\n" +
+			"          ' same dict: ' + r(mod.__dict__ is md) + '\\n')\n" +
+			"sys.addaudithook(hook)\n" +
+			"print('end')"}},
+		{name: "importing when the interpreter is cleared", args: []string{"-c", "import sys\n" +
+			"def hook(e, a, w=sys.__stderr__.write, imp=__import__, r=repr, ei=sys.exception):\n" +
+			"    if e == 'cpython.PyInterpreterState_Clear':\n" +
+			"        try:\n" +
+			"            imp('sys')\n" +
+			"        except:\n" +
+			"            w('import: ' + r(ei()) + '\\n')\n" +
+			"sys.addaudithook(hook)"}},
+		{name: "repr of a module when the interpreter is cleared", args: []string{"-c", "import sys, _thread\n" +
+			"def hook(e, a, w=sys.__stderr__.write, mod=_thread, r=repr, ei=sys.exception):\n" +
+			"    if e == 'cpython.PyInterpreterState_Clear':\n" +
+			"        try:\n" +
+			"            w('repr: ' + r(mod) + '\\n')\n" +
+			"        except:\n" +
+			"            w('repr raised: ' + r(ei()) + '\\n')\n" +
+			"sys.addaudithook(hook)"},
+			differs: "_PyImport_ImportlibModuleRepr (moduleobject.go) makes the repr itself when there is no " +
+				"importlib, as before the start-up sets it up, where CPython calls importlib's _module_repr, " +
+				"and so fails once _PyImport_ClearCore has dropped importlib",
+			want: pymainResult{"", "repr: <module None>\n", 0}},
+
+		// The messages of -v, but for the modules that orochi does not
+		// import (there are no importers of files yet: see
+		// pylifecycle.go) and those of their deallocation ("# destroy").
+		{name: "-v", args: []string{"-S", "-v", "-c", "import sys; sys.ps1 = 1"},
+			structure: func(t *testing.T, got, want pymainResult) {
+				lines := func(s string) []string {
+					var kept []string
+					for _, line := range strings.Split(s, "\n") {
+						if finalizationLine.MatchString(line) {
+							kept = append(kept, line)
+						}
+					}
+					return kept
+				}
+				if got.status != want.status || got.stdout != want.stdout {
+					t.Errorf("got %d %q, want %d %q", got.status, got.stdout, want.status, want.stdout)
+				}
+				g, w := strings.Join(lines(got.stderr), "\n"), strings.Join(lines(want.stderr), "\n")
+				if g != w {
+					t.Errorf("the finalization's messages differ:\n%s", lineDiff(g, w))
+				}
+			}},
+
+		{name: "output after the last flush", args: []string{"-c", "import sys\n" +
+			"def hook(e, a, w=sys.stdout.write):\n" +
+			"    if e == 'cpython.PyInterpreterState_Clear':\n" +
+			"        w('hook on stdout\\n')\n" +
+			"sys.addaudithook(hook)\n" +
+			"print('end')"},
+			differs: "what the hook writes waits in sys.stdout, which CPython writes out when the stream is " +
+				"deallocated (see the top of pylifecycle.go)",
+			want: pymainResult{"end\n", "", 0}},
+	}
+	runPymainCases(t, python, progname, cases)
+}
+
+// finalizationLine matches the messages of -v about the finalization
+// (finalize_modules, _PyImport_FiniExternal, _PyImport_FiniCore,
+// _PySys_ClearAuditHooks) of the modules that both CPython and orochi
+// import at the start-up with -S.
+var finalizationLine = regexp.MustCompile(`^# (clear |restore |cleanup\[[23]\] (removing|wiping) (sys|builtins|_frozen_importlib|_imp|_thread|_warnings|_weakref|__main__)$)`)
+
 // noTraceback is why an uncaught exception is shown as CPython shows it
 // when it cannot import the traceback module: the import system has no
 // importers of files yet, so PyErr_Display falls back to C's display

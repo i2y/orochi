@@ -523,6 +523,49 @@ func _PyGC_CollectNoFail(ts *ThreadState) {
 	gc_collect_main(ts, NUM_GENERATIONS-1, _Py_GC_REASON_SHUTDOWN)
 }
 
+// _PyGC_DumpShutdownStats warns, at the finalization of interp, about the
+// objects left in gc.garbage (finalize_modules in pylifecycle.go calls
+// it). orochi: the collector puts none there (see the file's comment);
+// what a program appends is warned about.
+func _PyGC_DumpShutdownStats(ts *ThreadState, interp *Interpreter) {
+	gcstate := &interp.gc
+	if gcstate.debug&_PyGC_DEBUG_SAVEALL == 0 &&
+		!gcstate.garbage.IsNULL() && PyList_GET_SIZE(asList(gcstate.garbage)) > 0 {
+		var message string
+		if gcstate.debug&_PyGC_DEBUG_UNCOLLECTABLE != 0 {
+			message = "gc: %zd uncollectable objects at shutdown"
+		} else {
+			message = "gc: %zd uncollectable objects at shutdown; " +
+				"use gc.set_debug(gc.DEBUG_UNCOLLECTABLE) to list them"
+		}
+		/* PyErr_WarnFormat does too many things and we are at shutdown,
+		   the warnings module's dependencies (e.g. linecache) may be gone
+		   already. */
+		module := "gc"
+		if PyErr_WarnExplicitFormat(ts, PyExc_ResourceWarning, "gc", 0,
+			&module, NULL, message,
+			PyList_GET_SIZE(asList(gcstate.garbage))) != 0 {
+			PyErr_FormatUnraisable(ts, "Exception ignored in GC shutdown")
+		}
+		if gcstate.debug&_PyGC_DEBUG_UNCOLLECTABLE != 0 {
+			var repr, bytes Value
+			repr = PyObject_Repr(ts, gcstate.garbage)
+			if !repr.IsNULL() {
+				bytes = PyUnicode_EncodeFSDefault(ts, repr)
+			}
+			if repr.IsNULL() || bytes.IsNULL() {
+				PyErr_FormatUnraisable(ts, "Exception ignored in GC shutdown while formatting garbage")
+			} else {
+				// orochi: PySys_WriteStderr formats with Go's fmt.
+				PySys_WriteStderr(ts,
+					"      %s\n",
+					PyBytes_AS_STRING(bytes),
+				)
+			}
+		}
+	}
+}
+
 // _Py_ScheduleGC asks the evaluation loop of ts to run _Py_RunGC at its
 // next check of the eval breaker (_Py_HandlePending).
 //

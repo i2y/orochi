@@ -288,6 +288,89 @@ func PyModule_GetState(ts *ThreadState, m Value) any {
 // allocates m_size bytes of state; a Go module keeps any Go value.
 func PyModule_SetState(m Value, state any) { asModule(m).mdState = state }
 
+// _PyModule_Clear clears the dict of the module m (see
+// _PyModule_ClearDict), as the finalization does (pylifecycle.go).
+func _PyModule_Clear(ts *ThreadState, m Value) {
+	d := asModule(m).mdDict
+	if d != nil {
+		_PyModule_ClearDict(ts, d.value())
+	}
+}
+
+// _PyModule_ClearDict sets the values of the module dict d to None, but
+// for __builtins__.
+func _PyModule_ClearDict(ts *ThreadState, d Value) {
+	/* To make the execution order of destructors for global
+	   objects a bit more predictable, we first zap all objects
+	   whose name starts with a single underscore, before we clear
+	   the entire dictionary.  We zap them by replacing them with
+	   None, rather than deleting them from the dictionary, to
+	   avoid rehashing the dictionary (to some extent). */
+
+	var pos int
+	var key, value Value
+
+	verbose := _Py_GetConfig(ts).Verbose
+
+	// orochi: C reads the terminating NUL past the end of a key (the
+	// second character of "_", the first of "").
+	readChar := func(s *StrObject, i int) rune {
+		if i >= PyUnicode_GET_LENGTH(s) {
+			return 0
+		}
+		return PyUnicode_READ_CHAR(s, i)
+	}
+
+	/* First, clear only names starting with a single underscore */
+	pos = 0
+	for PyDict_Next(d, &pos, &key, &value) {
+		if !Is(value, Py_None) && PyUnicode_Check(key) {
+			if readChar(asStr(key), 0) == '_' &&
+				readChar(asStr(key), 1) != '_' {
+				if verbose > 1 {
+					// orochi: PyUnicode_AsUTF8AndCheck is the
+					// PyUnicode_AsUTF8 that fails for a lone surrogate.
+					s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(key))
+					if ok {
+						PySys_WriteStderr(ts, "#   clear[1] %s\n", s)
+					} else {
+						PyErr_Clear(ts)
+					}
+				}
+				if PyDict_SetItem(ts, d, key, Py_None) != 0 {
+					PyErr_FormatUnraisable(ts, "Exception ignored while clearing module dict")
+				}
+			}
+		}
+	}
+
+	/* Next, clear all names except for __builtins__ */
+	pos = 0
+	for PyDict_Next(d, &pos, &key, &value) {
+		if !Is(value, Py_None) && PyUnicode_Check(key) {
+			if readChar(asStr(key), 0) != '_' ||
+				!_PyUnicode_EqualToASCIIString(asStr(key), "__builtins__") {
+				if verbose > 1 {
+					s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(key))
+					if ok {
+						PySys_WriteStderr(ts, "#   clear[2] %s\n", s)
+					} else {
+						PyErr_Clear(ts)
+					}
+				}
+				if PyDict_SetItem(ts, d, key, Py_None) != 0 {
+					PyErr_FormatUnraisable(ts, "Exception ignored while clearing module dict")
+				}
+			}
+		}
+	}
+
+	/* Note: we leave __builtins__ in place, so that destructors
+	   of non-global objects defined in this module can still use
+	   builtins, in particularly 'None'. */
+
+}
+
 var moduleInitParser = _PyArg_Parser{keywords: []string{"name", "doc"}, fname: "module"}
 
 // module___init__ is module.__init__(name, doc=None): the name must be a

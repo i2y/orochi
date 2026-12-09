@@ -35,24 +35,34 @@
 //     GILState API (PyGILState_*), the interpreter's settings of
 //     subinterpreters (init_interp_settings), the memory allocators and
 //     the objects' state, signals, faulthandler, tracemalloc, the perf
-//     trampoline, the JIT, subinterpreters and cross-interpreter data, the
-//     code and dtoa states, the interpreter's callable cache, the copy of
-//     the builtins and the watcher of their dict, Py_REF_DEBUG's and
-//     Py_TRACE_REFS's reports, pymalloc's statistics, and the streams of
-//     Android's and Apple's system logs. The static types, the exception
-//     state, the GIL and the binding of the main thread state are made by
-//     newInterpreter (pystate.go).
+//     trampoline, the JIT and its executors, subinterpreters and
+//     cross-interpreter data, the code and dtoa states, the interpreter's
+//     callable cache, the watcher of the builtins' dict, Py_REF_DEBUG's and
+//     Py_TRACE_REFS's reports, pymalloc's statistics, the statistics of
+//     Py_STATS and Py_HASH_STATS builds (_PyEval_Fini, _PyHash_Fini), and
+//     the streams of Android's and Apple's system logs. The static types,
+//     the exception state, the GIL and the binding of the main thread
+//     state are made by newInterpreter (pystate.go).
 //   - The C library's LC_CTYPE locale, which the pre-initialization sets
 //     and coerces (PEP 538), is emulated for each run (see setlocale).
 //   - The finalization (_Py_Finalize) waits for the threads of the
 //     threading module, makes the pending calls, calls the functions of the
 //     atexit module (_PyAtExit_Call), removes and clears the other thread
-//     states, flushes the standard streams, clears the interpreter state
-//     that its modules keep (see interpreter_clear) and calls the functions
-//     of Py_AtExit. It does not collect garbage (PyGC_Collect would run
-//     Go's collector, gcmodule.go), clear the modules (finalize_modules,
-//     _PyImport_FiniExternal, _PyImport_FiniCore) or delete the
-//     interpreter, which Go's collector frees once the run is over.
+//     states, flushes the standard streams, collects garbage, clears the
+//     modules (finalize_modules: the values of their dicts become None,
+//     those of sys and builtins last) and the import state, clears the
+//     interpreter state that its modules keep (see interpreter_clear) and
+//     calls the functions of Py_AtExit. It does not delete the
+//     interpreter, which Go's collector frees once the run is over. There
+//     are no reference counts: an object is not deallocated or finalized
+//     (__del__) when its last reference goes, and a collection runs Go's
+//     collector and the callbacks of the weak references to what it freed
+//     (gcmodule.go). So a module that only sys.modules held dies at the
+//     collection that finalize_modules makes after emptying sys.modules,
+//     where CPython's dies at once: either way, its dict is not cleared.
+//     And what waits in a standard stream after the first flush_std_files
+//     stays there (the second finds sys.stdout None, as CPython's does):
+//     CPython's stream writes it out when it is deallocated.
 //   - Exiting: a run of Py_RunMain (and so of Py_BytesMain) does not exit
 //     the process: Py_Exit unwinds to Py_RunMain or pymain_main with a
 //     panic (exitPanic) that they recover, and Py_ExitStatusException
@@ -1111,6 +1121,285 @@ func Py_InitializeFromConfig(config *PyConfig) (*ThreadState, PyStatus) {
 	return tstate, _PyStatus_OK()
 }
 
+// finalize_modules_delete_special sets builtins._ and the attributes of
+// sys where user values hide (sys.path, sys.argv, sys.last_exc, ...) to
+// None, and sys.stdin, sys.stdout and sys.stderr back to the streams of the
+// start-up (sys.__stdin__, ...).
+func finalize_modules_delete_special(tstate *ThreadState, verbose int) {
+	// List of names to clear in sys
+	sys_deletes := []string{
+		"path", "argv", "ps1", "ps2", "last_exc",
+		"last_type", "last_value", "last_traceback",
+		"__interactivehook__",
+		// path_hooks and path_importer_cache are cleared
+		// by _PyImport_FiniExternal().
+		// XXX Clear meta_path in _PyImport_FiniCore().
+		"meta_path",
+	}
+
+	sys_files := []string{
+		"stdin", "__stdin__",
+		"stdout", "__stdout__",
+		"stderr", "__stderr__",
+	}
+
+	interp := tstate.interp
+	if verbose != 0 {
+		PySys_WriteStderr(tstate, "# clear builtins._\n")
+	}
+	if PyDict_SetItemString(tstate, valueOf(interp.builtins), "_", Py_None) < 0 {
+		PyErr_FormatUnraisable(tstate, "Exception ignored while setting builtin variable _")
+	}
+
+	for _, p := range sys_deletes {
+		if _PySys_ClearAttrString(tstate, interp, p, verbose) < 0 {
+			PyErr_FormatUnraisable(tstate, "Exception ignored while clearing sys.%s", p)
+		}
+	}
+	for p := 0; p < len(sys_files); p += 2 {
+		name := sys_files[p]
+		orig_name := sys_files[p+1]
+		if verbose != 0 {
+			PySys_WriteStderr(tstate, "# restore sys.%s\n", name)
+		}
+		var value Value
+		if PyDict_GetItemStringRef(tstate, valueOf(interp.sysdict), orig_name, &value) < 0 {
+			PyErr_FormatUnraisable(tstate, "Exception ignored while restoring sys.%s", name)
+		}
+		if value.IsNULL() {
+			value = Py_None
+		}
+		if PyDict_SetItemString(tstate, valueOf(interp.sysdict), name, value) < 0 {
+			PyErr_FormatUnraisable(tstate, "Exception ignored while restoring sys.%s", name)
+		}
+	}
+}
+
+// finalize_remove_modules sets each value of modules (sys.modules) that is
+// a module to None, and returns the list of the (name, weak reference)
+// tuples of those modules, or NULL.
+func finalize_remove_modules(tstate *ThreadState, modules Value, verbose int) Value {
+	weaklist := valueOf(PyList_New(0))
+	if weaklist.IsNULL() {
+		PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+	}
+
+	STORE_MODULE_WEAKREF := func(name, mod Value) {
+		if !weaklist.IsNULL() {
+			wr := PyWeakref_NewRef(tstate, mod, NULL)
+			if !wr.IsNULL() {
+				tup := PyTuple_Pack(name, wr)
+				if tup.IsNULL() || PyList_Append(tstate, weaklist, tup) < 0 {
+					PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+				}
+			} else {
+				PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+			}
+		}
+	}
+
+	CLEAR_MODULE := func(name, mod Value) {
+		if PyModule_Check(mod) {
+			if verbose != 0 && PyUnicode_Check(name) {
+				PySys_FormatStderr(tstate, "# cleanup[2] removing %U\n", name)
+			}
+			STORE_MODULE_WEAKREF(name, mod)
+			if PyObject_SetItem(tstate, modules, name, Py_None) < 0 {
+				PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+			}
+		}
+	}
+
+	if PyDict_CheckExact(modules) {
+		pos := 0
+		var key, value Value
+		for PyDict_Next(modules, &pos, &key, &value) {
+			CLEAR_MODULE(key, value)
+		}
+	} else {
+		iterator := PyObject_GetIter(tstate, modules)
+		if iterator.IsNULL() {
+			PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+		} else {
+			for {
+				key := PyIter_Next(tstate, iterator)
+				if key.IsNULL() {
+					break
+				}
+				value := PyObject_GetItem(tstate, modules, key)
+				if value.IsNULL() {
+					PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+					continue
+				}
+				CLEAR_MODULE(key, value)
+			}
+			if PyErr_Occurred(tstate) != nil {
+				PyErr_FormatUnraisable(tstate, "Exception ignored while removing modules")
+			}
+		}
+	}
+
+	return weaklist
+}
+
+// finalize_clear_modules_dict empties modules (sys.modules).
+func finalize_clear_modules_dict(tstate *ThreadState, modules Value) {
+	if PyDict_CheckExact(modules) {
+		PyDict_Clear(modules)
+	} else {
+		if PyObject_CallMethodNoArgs(tstate, modules, internedValue(tstate, "clear")).IsNULL() {
+			PyErr_FormatUnraisable(tstate, "Exception ignored while clearing sys.modules")
+		}
+	}
+}
+
+// finalize_restore_builtins makes the dict of builtins what it was at the
+// end of the start-up again (the interpreter's builtins_copy).
+func finalize_restore_builtins(tstate *ThreadState) {
+	interp := tstate.interp
+	dict := PyDict_Copy(tstate, valueOf(interp.builtins))
+	if dict.IsNULL() {
+		PyErr_FormatUnraisable(tstate, "Exception ignored while restoring builtins")
+	}
+	PyDict_Clear(valueOf(interp.builtins))
+	if PyDict_Update(tstate, valueOf(interp.builtins), valueOf(interp.builtinsCopy)) != 0 {
+		PyErr_FormatUnraisable(tstate, "Exception ignored while restoring builtins")
+	}
+	// orochi: Py_XDECREF(dict), which in C drops the replaced values
+	// only once the originals are back, is Go's collector's.
+	_ = dict
+}
+
+// finalize_modules_clear_weaklist clears the dicts of the modules of
+// weaklist (see finalize_remove_modules) that are still alive, the last
+// imported first, but for sys and builtins.
+func finalize_modules_clear_weaklist(tstate *ThreadState, interp *Interpreter,
+	weaklist Value, verbose int) {
+	// First clear modules imported later
+	for i := PyList_GET_SIZE(asList(weaklist)) - 1; i >= 0; i-- {
+		tup := asTuple(PyList_GET_ITEM(asList(weaklist), i))
+		name := PyTuple_GET_ITEM(tup, 0)
+		mod := _PyWeakref_GET_REF(PyTuple_GET_ITEM(tup, 1))
+		if mod.IsNULL() {
+			continue
+		}
+		// assert(PyModule_Check(mod))
+		dict := _PyModule_GetDict(mod) // borrowed reference
+		if dict == interp.builtins || dict == interp.sysdict {
+			continue
+		}
+		if verbose != 0 && PyUnicode_Check(name) {
+			PySys_FormatStderr(tstate, "# cleanup[3] wiping %U\n", name)
+		}
+		_PyModule_Clear(tstate, mod)
+	}
+}
+
+// finalize_clear_sys_builtins_dict clears the dicts of sys and builtins.
+func finalize_clear_sys_builtins_dict(tstate *ThreadState, interp *Interpreter, verbose int) {
+	// Clear sys dict
+	if verbose != 0 {
+		PySys_FormatStderr(tstate, "# cleanup[3] wiping sys\n")
+	}
+	_PyModule_ClearDict(tstate, valueOf(interp.sysdict))
+
+	// Clear builtins dict
+	if verbose != 0 {
+		PySys_FormatStderr(tstate, "# cleanup[3] wiping builtins\n")
+	}
+	_PyModule_ClearDict(tstate, valueOf(interp.builtins))
+}
+
+/* Clear modules, as good as we can */
+// XXX Move most of this to import.c.
+
+// finalize_modules empties sys.modules and clears the dicts of the
+// modules, sys and builtins last, at the finalization of the interpreter
+// of tstate.
+func finalize_modules(tstate *ThreadState) {
+	interp := tstate.interp
+
+	// Invalidate all executors and turn off JIT:
+	// orochi: there is no JIT and no executor (see the top of the file).
+
+	// Stop watching __builtin__ modifications
+	// orochi: the dict of builtins is not watched (see the top of the
+	// file): PyDict_Unwatch is left out.
+	modules := _PyImport_GetModules(interp)
+	if modules.IsNULL() {
+		// Already done
+		return
+	}
+	verbose := _PyInterpreterState_GetConfig(interp).Verbose
+
+	// Delete some special builtins._ and sys attributes first.  These are
+	// common places where user values hide and people complain when their
+	// destructors fail.  Since the modules containing them are
+	// deleted *last* of all, they would come too late in the normal
+	// destruction order.  Sigh.
+	//
+	// XXX Perhaps these precautions are obsolete. Who knows?
+	finalize_modules_delete_special(tstate, verbose)
+
+	// Remove all modules from sys.modules, hoping that garbage collection
+	// can reclaim most of them: set all sys.modules values to None.
+	//
+	// We prepare a list which will receive (name, weakref) tuples of
+	// modules when they are removed from sys.modules.  The name is used
+	// for diagnosis messages (in verbose mode), while the weakref helps
+	// detect those modules which have been held alive.
+	weaklist := finalize_remove_modules(tstate, modules, verbose)
+
+	// Clear the modules dict
+	finalize_clear_modules_dict(tstate, modules)
+
+	// Restore the original builtins dict, to ensure that any
+	// user data gets cleared.
+	finalize_restore_builtins(tstate)
+
+	// Collect garbage
+	_PyGC_CollectNoFail(tstate)
+
+	// Dump GC stats before it's too late, since it uses the warnings
+	// machinery.
+	_PyGC_DumpShutdownStats(tstate, interp)
+
+	if !weaklist.IsNULL() {
+		// Now, if there are any modules left alive, clear their globals to
+		// minimize potential leaks.  All C extension modules actually end
+		// up here, since they are kept alive in the interpreter state.
+		//
+		// The special treatment of "builtins" here is because even
+		// when it's not referenced as a module, its dictionary is
+		// referenced by almost every module's __builtins__.  Since
+		// deleting a module clears its dictionary (even if there are
+		// references left to it), we need to delete the "builtins"
+		// module last.  Likewise, we don't delete sys until the very
+		// end because it is implicitly referenced (e.g. by print).
+		//
+		// Since dict is ordered in CPython 3.6+, modules are saved in
+		// importing order.  First clear modules imported later.
+		finalize_modules_clear_weaklist(tstate, interp, weaklist, verbose)
+	}
+
+	// Clear sys and builtins modules dict
+	finalize_clear_sys_builtins_dict(tstate, interp, verbose)
+
+	// Clear module dict copies stored in the interpreter state:
+	// clear PyInterpreterState.modules_by_index and
+	// clear PyModuleDef.m_base.m_copy (of extensions not using the multi-phase
+	// initialization API)
+	_PyImport_ClearModulesByIndex(tstate, interp)
+
+	// Clear and delete the modules directory.  Actual modules will
+	// still be there only if imported during the execution of some
+	// destructor.
+	_PyImport_ClearModules(interp)
+
+	// Collect garbage once more
+	_PyGC_CollectNoFail(tstate)
+}
+
 /* Flush stdout and stderr */
 
 // file_is_closed reports whether the file object fobj is closed.
@@ -1181,8 +1470,9 @@ func resolve_final_tstate(runtime *_PyRuntimeState) *ThreadState {
 }
 
 // _Py_Finalize ends the run of runtime: it waits for the threading
-// module's threads, calls the exit functions and flushes the standard
-// streams. It returns -1 when flushing failed.
+// module's threads, calls the exit functions, flushes the standard
+// streams, clears the modules and the interpreter. It returns -1 when
+// flushing failed.
 // orochi: see the top of the file for the steps left out.
 func _Py_Finalize(runtime *_PyRuntimeState) int {
 	status := 0
@@ -1276,16 +1566,65 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 		status = -1
 	}
 
-	// orochi: _PySignal_Fini, PyGC_Collect, _PyImport_FiniExternal,
-	// finalize_modules and _PyEval_Fini: see the top of the file.
+	/* Disable signal handling */
+	// orochi: _PySignal_Fini: see the top of the file.
+
+	/* Collect garbage.  This may call finalizers; it's nice to call these
+	 * before all modules are destroyed.
+	 * XXX If a __del__ or weakref callback is triggered here, and tries to
+	 * XXX import a module, bad things can happen, because Python no
+	 * XXX longer believes it's initialized.
+	 * XXX     Fatal Python error: Interpreter not initialized (version mismatch?)
+	 * XXX is easy to provoke that way.  I've also seen, e.g.,
+	 * XXX     Exception exceptions.ImportError: 'No module named sha'
+	 * XXX         in <function callback at 0x008F5718> ignored
+	 * XXX but I'm unclear on exactly how that one happens.  In any case,
+	 * XXX I haven't seen a real-life report of either of these.
+	 */
+	PyGC_Collect(tstate)
+
+	/* Destroy all modules */
+	_PyImport_FiniExternal(tstate, tstate.interp)
+	finalize_modules(tstate)
+
+	/* Print debug stats if any */
+	// orochi: _PyEval_Fini: see the top of the file.
 
 	/* Flush sys.stdout and sys.stderr (again, in case more was printed) */
 	if flush_std_files(tstate) < 0 {
 		status = -1
 	}
 
-	// orochi: _PyTraceMalloc_Fini, _PyImport_FiniCore, _PyImport_Fini,
-	// _PyFaulthandler_Fini and _PyHash_Fini: see the top of the file.
+	/* Collect final garbage.  This disposes of cycles created by
+	 * class definitions, for example.
+	 * XXX This is disabled because it caused too many problems.  If
+	 * XXX a __del__ or weakref callback triggers here, Python code has
+	 * XXX a hard time running, because even the sys module has been
+	 * XXX cleared out (sys.stdout is gone, sys.excepthook is gone, etc).
+	 * XXX One symptom is a sequence of information-free messages
+	 * XXX coming from threads (if a __del__ or callback is invoked,
+	 * XXX other threads can execute too, and any exception they encounter
+	 * XXX triggers a comedy of errors as subsystem after subsystem
+	 * XXX fails to find what it *expects* to find in sys to help report
+	 * XXX the exception and consequent unexpected failures).  I've also
+	 * XXX seen segfaults then, after adding print statements to the
+	 * XXX Python code getting called.
+	 */
+	// #if 0: _PyGC_CollectIfEnabled()
+
+	/* Disable tracemalloc after all Python objects have been destroyed,
+	   so it is possible to use tracemalloc in objects destructor. */
+	// orochi: _PyTraceMalloc_Fini: see the top of the file.
+
+	/* Finalize any remaining import state */
+	// XXX Move these up to where finalize_modules() is currently.
+	_PyImport_FiniCore(tstate, tstate.interp)
+	_PyImport_Fini()
+
+	/* unload faulthandler module */
+	/* dump hash stats */
+	// orochi: _PyFaulthandler_Fini and _PyHash_Fini: see the top of the
+	// file.
 
 	finalize_interp_clear(tstate)
 	// orochi: finalize_interp_delete: Go's collector frees the
@@ -1329,27 +1668,24 @@ func finalize_interp_clear(tstate *ThreadState) {
 
 // _PyInterpreterState_Clear clears the state of the interpreter of tstate
 // and its thread states (Python/pystate.c).
-// orochi: the import state is not cleared (_PyImport_ClearCore), as the
-// modules are not finalized (see _Py_Finalize): sys.modules stays as it
-// is.
 func _PyInterpreterState_Clear(tstate *ThreadState) {
-	// orochi: _PyImport_ClearCore(tstate.interp): see above.
+	_PyImport_ClearCore(tstate.interp)
 	interpreter_clear(tstate.interp, tstate)
 }
 
 // interpreter_clear clears the state of interp, of which tstate is the
 // current thread state (Python/pystate.c).
 // orochi: it clears the thread states, the audit hooks of
-// sys.addaudithook, the codec registry, the atexit callbacks and the
-// warnings state. What it leaves is Go's collector's to free with the
-// interpreter, or is not in orochi: the monitoring tools, the
-// configuration (PyConfig_Clear), the copies of the sys and builtins
-// dicts, the interpreter's dict, the fork hooks, the tier 2 executors, the
-// AST state, the last garbage collection (_PyGC_CollectNoFail and
-// _PyGC_Fini, which would run Go's collector), the dicts of sys and
-// builtins, which are not cleared as nothing finalizes their objects (no
-// reference counts), and the watchers of dicts, types, functions, code
-// objects and contexts.
+// sys.addaudithook, the codec registry, the state of the _ast module, the
+// atexit callbacks and the warnings state, and collects garbage a last
+// time. What it leaves is Go's collector's to free with the interpreter,
+// or is not in orochi: the monitoring tools, the configuration
+// (PyConfig_Clear), the copies of the sys and builtins dicts, the
+// interpreter's dict, the fork hooks, the tier 2 executors, the
+// collector's lists (_PyGC_Fini: gc.garbage and gc.callbacks), the dicts
+// of sys and builtins, whose values finalize_modules has set to None
+// (PyDict_Clear and Py_CLEAR would drop their keys and the dicts), and the
+// watchers of dicts, types, functions, code objects and contexts.
 func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	/* XXX Conditions we need to enforce:
 
@@ -1403,8 +1739,9 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	_PyCodec_Fini(interp)
 
 	// orochi: the copies of sysdict and builtins, interp->dict, the fork
-	// hooks, _Py_ClearExecutorDeletionList and _PyAST_Fini: see above.
+	// hooks and _Py_ClearExecutorDeletionList: see above.
 
+	_PyAST_Fini(interp)
 	_PyAtExit_Fini(tstate, interp)
 
 	// All Python types must be destroyed before the last GC collection. Python
@@ -1412,7 +1749,8 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	// PyTypeObject.tp_mro member (the tuple contains the type).
 
 	/* Last garbage collection on this interpreter */
-	// orochi: _PyGC_CollectNoFail and _PyGC_Fini: see above.
+	_PyGC_CollectNoFail(tstate)
+	// orochi: _PyGC_Fini: see above.
 
 	// Finalize warnings after last gc so that any finalizers can
 	// access warnings state
