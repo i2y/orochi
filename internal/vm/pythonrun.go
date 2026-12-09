@@ -443,10 +443,12 @@ func Py_CompileStringObject(ts *ThreadState, str []byte, filename Value, start i
 		return NULL
 	}
 	if flags != nil && flags.CfFlags&PyCF_ONLY_AST != 0 {
-		// orochi: the ast module (Python/Python-ast.c's PyAST_mod2obj)
-		// is not translated yet.
-		PyErr_SetString(ts, PyExc_SystemError, "orochi: compile() cannot make AST objects yet: the ast module is not translated")
-		return NULL
+		syntax_check_only := flags.CfFlags&PyCF_OPTIMIZED_AST == PyCF_ONLY_AST /* unoptiomized AST */
+		if _PyCompile_AstPreprocess(ts, mod, filename, flags, optimize, syntax_check_only) < 0 {
+			return NULL
+		}
+		result := PyAST_mod2obj(ts, mod)
+		return result
 	}
 	co := _PyAST_Compile(ts, mod, filename, flags, optimize)
 	if co == nil {

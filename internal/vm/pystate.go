@@ -112,6 +112,10 @@ type Interpreter struct {
 	// gcmodule.go).
 	gc _gc_runtime_state
 
+	// ast is the state of the _ast module (CPython's interp->ast,
+	// python_ast.go).
+	ast ast_state
+
 	config interpConfig
 }
 

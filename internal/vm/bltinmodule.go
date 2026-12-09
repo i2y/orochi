@@ -7,10 +7,6 @@
 //   - bytearray, which the package does not have yet: the builtins module
 //     has no name for it, and ord(), sum() and _Py_SourceAsString have no
 //     branch for it;
-//   - the AST objects of compile() (PyAST_Check, PyAST_obj2mod,
-//     PyAST_mod2obj), which come with the ast module: no object is an AST
-//     object, and Py_CompileStringObject raises SystemError for
-//     PyCF_ONLY_AST;
 //   - the readline path of input() (PyOS_Readline): input() always takes
 //     CPython's fallback, which writes the prompt to sys.stdout and reads
 //     sys.stdin.readline(), as CPython does when stdin is not a terminal;
@@ -801,6 +797,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 	var str []byte
 	var ok bool
 	compile_mode := -1
+	var is_ast int
 	start := [...]int{Py_file_input, Py_eval_input, Py_single_input, Py_func_type_input}
 	var result Value
 
@@ -848,14 +845,41 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 		goto error
 	}
 
-	// orochi: is_ast = PyAST_Check(source) and the branch for AST objects
-	// that follows it (PyAST_obj2mod, _PyAST_Validate,
-	// _PyCompile_AstPreprocess, PyAST_mod2obj, _PyAST_Compile) are left
-	// out: PyAST_Check comes with the ast module (Python/Python-ast.c),
-	// which is not translated yet, so no object is an AST object and an AST
-	// object reaches _Py_SourceAsString, which raises TypeError for it. For
-	// a source string with PyCF_ONLY_AST, Py_CompileStringObject raises
-	// SystemError.
+	is_ast = PyAST_Check(ts, source)
+	if is_ast == -1 {
+		goto error
+	}
+	if is_ast != 0 {
+		// orochi: no arena (internal/ast's trees are Go values).
+		if flags&PyCF_ONLY_AST != 0 {
+			mod := PyAST_obj2mod(ts, source, compile_mode)
+			if mod == nil || _PyAST_Validate(ts, mod) == 0 {
+				goto error
+			}
+			syntax_check_only := flags&PyCF_OPTIMIZED_AST == PyCF_ONLY_AST /* unoptiomized AST */
+			if _PyCompile_AstPreprocess(ts, mod, filename, &cf, optimize,
+				syntax_check_only) < 0 {
+				goto error
+			}
+			result = PyAST_mod2obj(ts, mod)
+		} else {
+			mod := PyAST_obj2mod(ts, source, compile_mode)
+			if mod == nil || _PyAST_Validate(ts, mod) == 0 {
+				goto error
+			}
+			// orochi: internal/compiler compiles constants only (see
+			// astCompilableConstants).
+			if astCompilableConstants(ts, mod) == 0 {
+				goto error
+			}
+			result = NULL
+			if co := _PyAST_Compile(ts, mod, filename,
+				&cf, optimize); co != nil {
+				result = co.value()
+			}
+		}
+		goto finally
+	}
 
 	str, ok = _Py_SourceAsString(ts, source, "compile", "string, bytes or AST", &cf, &source_copy)
 	if !ok {
