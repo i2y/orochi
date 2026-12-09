@@ -184,43 +184,16 @@ func (c *compiler) codegenProcessDeferredAnnotations(loc location) *pyerr.Except
 	return nil
 }
 
-// sourceSegment returns the source slice denoted by line/column byte offsets.
-// orochi: this is a temporary approximation of _PyAST_ExprAsUnicode for
-// future annotations. The exact limited unparser is still to be translated;
-// simple annotations (the great majority) are already spelled identically.
-func sourceSegment(src []byte, e ast.ExprTy) string {
-	loc := LOC(e)
-	if len(src) == 0 || loc.Lineno <= 0 || loc.EndLineno <= 0 {
-		return ""
-	}
-	offset := func(line, col int) int {
-		at := 0
-		for ln := 1; ln < line; ln++ {
-			for at < len(src) && src[at] != '\n' {
-				at++
-			}
-			if at == len(src) {
-				return -1
-			}
-			at++
-		}
-		if at+col > len(src) {
-			return -1
-		}
-		return at + col
-	}
-	start := offset(loc.Lineno, loc.ColOffset)
-	end := offset(loc.EndLineno, loc.EndColOffset)
-	if start < 0 || end < start || end > len(src) {
-		return ""
-	}
-	return string(src[start:end])
-}
-
-// codegenVisitAnnexpr translates codegen_visit_annexpr.
+// codegenVisitAnnexpr translates codegen_visit_annexpr: it loads the
+// annotation's string (ast_unparse.go) into dst.
 func (c *compiler) codegenVisitAnnexpr(annotation ast.ExprTy, dst int32) *pyerr.Exception {
 	loc := LOC(annotation)
-	idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: sourceSegment(c.src, annotation)})
+	// ADDOP_LOAD_CONST_NEW(c, loc, _PyAST_ExprAsUnicode(annotation))
+	str, ex := _PyAST_ExprAsUnicode(annotation)
+	if ex != nil {
+		return ex
+	}
+	idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: str})
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
 	return nil
 }
