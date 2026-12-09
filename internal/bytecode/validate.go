@@ -104,5 +104,8 @@ func Validate(co *Code) error {
 			}
 		}
 	}
+	if err := validateDefiniteAssignment(co); err != nil {
+		return err
+	}
 	return nil
 }

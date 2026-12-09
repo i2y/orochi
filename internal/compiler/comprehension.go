@@ -1,7 +1,6 @@
 // Translated from CPython 3.14.6 Python/codegen.c: comprehension scopes.
-// orochi: PEP 709 inlining is not implemented yet; comprehensions are first
-// compiled as nested functions. This is semantically close but changes
-// co_varnames/co_flags oracle output for list, set and dict comprehensions.
+// orochi: PEP 709 inlining is a register approximation of
+// push_inlined_comprehension_state; see codegenInlineComprehension.
 
 package compiler
 
@@ -29,6 +28,51 @@ func (c *compiler) compileCompLevel(gens []ast.ComprehensionTy, i int, output fu
 		if ex := c.visitExpr(g.Iter, iter); ex != nil {
 			return ex
 		}
+	}
+	if g.IsAsync != 0 {
+		if i > 0 {
+			// The caller made the outermost iterable's iterator
+			// (codegen_comprehension_iter); a sub-iter is made here.
+			c.u.seq.emit(loc, bytecode.OpGetAIter, 0, iter, iter, 0)
+		}
+		loop, end, except := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+		astart, aend := c.u.seq.newLabel(), c.u.seq.newLabel()
+		exc := c.u.regs.alloc()
+		c.u.seq.useLabel(loop)
+		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockAsyncComprehensionGenerator, block: loop, exit: end, loc: loc})
+		c.u.seq.useLabel(astart)
+		c.u.seq.protect(astart, aend, except, exc, false)
+		awaitable := c.u.regs.alloc()
+		c.u.seq.emit(loc, bytecode.OpGetANext, 0, awaitable, iter, 0)
+		if ex := c.emitYieldFromReady(loc, awaitable, awaitable, true); ex != nil {
+			return ex
+		}
+		c.u.seq.useLabel(aend)
+		if ex := c.codegenStoreTarget(g.Target, awaitable); ex != nil {
+			return ex
+		}
+		for _, cond := range g.Ifs {
+			if ex := c.codegenJumpIf(cond, loop, false); ex != nil {
+				return ex
+			}
+		}
+		if i+1 == len(gens) {
+			if ex := output(); ex != nil {
+				return ex
+			}
+		} else {
+			if ex := c.compileCompLevel(gens, i+1, output); ex != nil {
+				return ex
+			}
+		}
+		c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+		c.u.seq.useLabel(except)
+		c.u.seq.emit(loc, bytecode.OpEndAsyncFor, 0, exc, iter, 0)
+		c.u.seq.useLabel(end)
+		return nil
+	}
+	if i > 0 {
 		c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
 	}
 	loop, end := c.u.seq.newLabel(), c.u.seq.newLabel()
@@ -74,14 +118,17 @@ func targetNames(t ast.ExprTy, out map[string]bool) {
 	}
 }
 
-func (c *compiler) compileInlineCompLevel(gens []ast.ComprehensionTy, i int, output func() *pyerr.Exception) *pyerr.Exception {
+func (c *compiler) compileInlineCompLevel(gens []ast.ComprehensionTy, i int, outer int32, output func() *pyerr.Exception) *pyerr.Exception {
 	g := gens[i]
 	loc := LOC(g.Iter)
-	iter := c.u.regs.alloc()
-	if ex := c.visitExpr(g.Iter, iter); ex != nil {
-		return ex
+	iter := outer
+	if i > 0 {
+		iter = c.u.regs.alloc()
+		if ex := c.visitExpr(g.Iter, iter); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
 	}
-	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
 	loop, end := c.u.seq.newLabel(), c.u.seq.newLabel()
 	c.u.seq.useLabel(loop)
 	val := c.u.regs.alloc()
@@ -99,7 +146,7 @@ func (c *compiler) compileInlineCompLevel(gens []ast.ComprehensionTy, i int, out
 			return ex
 		}
 	} else {
-		if ex := c.compileInlineCompLevel(gens, i+1, output); ex != nil {
+		if ex := c.compileInlineCompLevel(gens, i+1, -1, output); ex != nil {
 			return ex
 		}
 	}
@@ -117,6 +164,13 @@ func (c *compiler) codegenInlineComprehension(owner ast.ExprTy, elt, val ast.Exp
 	for _, g := range gens {
 		targetNames(g.Target, vars)
 	}
+	// codegen_comprehension_iter: the outermost iterable is evaluated in
+	// the enclosing scope, before the iteration variables are saved.
+	outer := c.u.regs.alloc()
+	if ex := c.visitExpr(gens[0].Iter, outer); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetIter, 0, outer, outer, 0)
 	c.u.inlineCompVars = append(c.u.inlineCompVars, vars)
 	defer func() { c.u.inlineCompVars = c.u.inlineCompVars[:len(c.u.inlineCompVars)-1] }()
 	// Save all pre-existing iteration variables before building the result.
@@ -155,7 +209,7 @@ func (c *compiler) codegenInlineComprehension(owner ast.ExprTy, elt, val ast.Exp
 		}
 		return nil
 	}
-	if ex := c.compileInlineCompLevel(gens, 0, output); ex != nil {
+	if ex := c.compileInlineCompLevel(gens, 0, outer, output); ex != nil {
 		return ex
 	}
 	// Restore the variables that the hidden comprehension machinery borrowed.
@@ -179,11 +233,6 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 		}
 		if !async {
 			return c.codegenInlineComprehension(owner, elt, val, gens, kind, dst)
-		}
-	}
-	for _, g := range gens {
-		if g.IsAsync != 0 {
-			return c.codegenAsyncComprehensionFallback(owner, dst)
 		}
 	}
 	loc := LOC(owner)
@@ -219,6 +268,9 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 			}
 			c.u.seq.emit(LOC(elt), bytecode.OpMapAdd, 0, container, e, v)
 		case 3:
+			if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
+				c.u.seq.emit(LOC(elt), bytecode.OpIntrinsic1, 0, e, e, INTRINSIC_ASYNC_GEN_WRAP)
+			}
 			c.u.seq.emit(LOC(elt), bytecode.OpYield, 0, e, e, -1)
 		}
 		return nil
@@ -227,13 +279,25 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 		c.exitScope()
 		return ex
 	}
-	ret := c.u.regs.alloc()
 	if kind == 3 {
+		// codegen_wrap_in_stopiteration_handler for generator expressions.
+		start, end, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+		exc := c.u.regs.allocRun(2)
+		c.u.seq.labels[start.id] = 0
+		c.u.seq.protect(start, end, handler, exc, true)
+		c.u.seq.useLabel(end)
+		ret := c.u.regs.alloc()
 		c.emitLoadNone(noLocation, ret)
+		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, ret, 0, 0)
+		c.u.seq.useLabel(handler)
+		out := c.u.regs.alloc()
+		c.u.seq.emit(noLocation, bytecode.OpIntrinsic1, 0, out, exc, INTRINSIC_STOPITERATION_ERROR)
+		c.u.seq.emit(noLocation, bytecode.OpReraise, 0, out, exc+1, 0)
 	} else {
+		ret := c.u.regs.alloc()
 		c.u.seq.emit(noLocation, bytecode.OpMove, 0, ret, container, 0)
+		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, ret, 0, 0)
 	}
-	c.u.seq.emit(noLocation, bytecode.OpReturn, 0, ret, 0, 0)
 	co, ex := c.optimizeAndAssemble(false)
 	c.exitScope()
 	if ex != nil {
@@ -263,14 +327,30 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 	} else {
 		c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, fn, int32(ci), -1)
 	}
-	outer := c.u.regs.alloc()
 	// codegen_comprehension_iter: the function takes the outermost
 	// iterable's iterator as .0.
+	outer := c.u.regs.alloc()
 	if ex := c.visitExpr(gens[0].Iter, outer); ex != nil {
 		return ex
 	}
-	c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetIter, 0, outer, outer, 0)
+	if gens[0].IsAsync != 0 {
+		c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetAIter, 0, outer, outer, 0)
+	} else {
+		c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetIter, 0, outer, outer, 0)
+	}
 	c.emitCallRun(loc, dst, fn, outer)
+	isAsync := false
+	for _, g := range gens {
+		if g.IsAsync != 0 {
+			isAsync = true
+		}
+	}
+	if isAsync && kind != 3 {
+		c.u.seq.emit(loc, bytecode.OpGetAwaitable, 0, dst, dst, 0)
+		if ex := c.emitYieldFromReady(loc, dst, dst, true); ex != nil {
+			return ex
+		}
+	}
 	return nil
 }
 

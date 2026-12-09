@@ -13,7 +13,7 @@ func (c *compiler) codegenModule(start location, body []ast.StmtTy, interactive 
 		c.interactive = true
 	}
 	if doc, ok := getDocString(body); ok {
-		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(doc)})
+		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: cleanDoc(string(doc))})
 		r := c.u.regs.alloc()
 		c.emitLoadConst(LOC(body[0]), r, doc)
 		c.storeName(LOC(body[0]), "__doc__", r)
@@ -43,6 +43,34 @@ func (c *compiler) codegenBody(body []ast.StmtTy) *pyerr.Exception {
 		}
 	}
 	return nil
+}
+
+// codegenDeleteTarget is the Del case of codegen_visit_expr for target
+// containers. Nested tuples and lists do not build a value; their elements are
+// deleted recursively.
+func (c *compiler) codegenDeleteTarget(t ast.ExprTy) *pyerr.Exception {
+	switch x := t.(type) {
+	case *ast.Name, *ast.Attribute, *ast.Subscript:
+		return c.visitExpr(t, 0)
+	case *ast.Tuple:
+		for _, e := range x.Elts {
+			if ex := c.codegenDeleteTarget(e); ex != nil {
+				return ex
+			}
+		}
+		return nil
+	case *ast.List:
+		for _, e := range x.Elts {
+			if ex := c.codegenDeleteTarget(e); ex != nil {
+				return ex
+			}
+		}
+		return nil
+	case *ast.Starred:
+		return c.codegenDeleteTarget(x.Value)
+	default:
+		return c.error(LOC(t), "can't delete expression")
+	}
 }
 
 func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
@@ -91,29 +119,8 @@ func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 		return c.codegenAugAssign(x)
 	case *ast.Delete:
 		for _, t := range x.Targets {
-			switch t.(type) {
-			case *ast.Name, *ast.Attribute, *ast.Subscript:
-				if ex := c.visitExpr(t, 0); ex != nil {
-					return ex
-				}
-			case *ast.Tuple:
-				for _, e := range t.(*ast.Tuple).Elts {
-					v := c.u.regs.alloc()
-					_ = v
-					if ex := c.visitExpr(e, v); ex != nil {
-						return ex
-					}
-				}
-			case *ast.List:
-				for _, e := range t.(*ast.List).Elts {
-					v := c.u.regs.alloc()
-					_ = v
-					if ex := c.visitExpr(e, v); ex != nil {
-						return ex
-					}
-				}
-			default:
-				return c.error(LOC(t), "can't delete expression")
+			if ex := c.codegenDeleteTarget(t); ex != nil {
+				return ex
 			}
 		}
 	case *ast.If:
@@ -349,43 +356,57 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 }
 
 func (c *compiler) codegenBreak(x *ast.Break) *pyerr.Exception {
-	for i := len(c.u.fblocks) - 1; i >= 0; i-- {
-		fb := c.u.fblocks[i]
-		if fb.typ == fblockWhileLoop || fb.typ == fblockForLoop || fb.typ == fblockAsyncComprehensionGenerator {
-			c.u.seq.emitJump(LOC(x), bytecode.OpJump, fb.exit, 0, 0)
-			return nil
-		}
+	loc := LOC(x)
+	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	var loop *fblockinfo
+	if ex := c.codegenUnwindFblockStack(loc, false, &loop); ex != nil {
+		return ex
 	}
-	return c.error(LOC(x), "'break' outside loop")
+	if loop == nil {
+		return c.error(loc, "'break' outside loop")
+	}
+	if ex := c.codegenUnwindFblock(loc, *loop, false); ex != nil {
+		return ex
+	}
+	c.u.seq.emitJump(loc, bytecode.OpJump, loop.exit, 0, 0)
+	return nil
 }
 
 func (c *compiler) codegenContinue(x *ast.Continue) *pyerr.Exception {
-	for i := len(c.u.fblocks) - 1; i >= 0; i-- {
-		fb := c.u.fblocks[i]
-		if fb.typ == fblockWhileLoop || fb.typ == fblockForLoop || fb.typ == fblockAsyncComprehensionGenerator {
-			c.u.seq.emitJump(LOC(x), bytecode.OpJump, fb.block, 0, 0)
-			return nil
-		}
+	loc := LOC(x)
+	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	var loop *fblockinfo
+	if ex := c.codegenUnwindFblockStack(loc, false, &loop); ex != nil {
+		return ex
 	}
-	return c.error(LOC(x), "'continue' not properly in loop")
+	if loop == nil {
+		return c.error(loc, "'continue' not properly in loop")
+	}
+	c.u.seq.emitJump(loc, bytecode.OpJump, loop.block, 0, 0)
+	return nil
 }
 
 func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 	if c.u.scopeType == COMPILE_SCOPE_MODULE || c.u.scopeType == COMPILE_SCOPE_CLASS {
 		return c.error(LOC(x), "'return' outside function")
 	}
+	if x.Value != nil && c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
+		return c.error(LOC(x.Value), "'return' with value in async generator")
+	}
+	loc := LOC(x)
 	r := c.u.regs.alloc()
 	if x.Value != nil {
-		if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
-			return c.error(LOC(x.Value), "'return' with value in async generator")
-		}
 		if ex := c.visitExpr(x.Value, r); ex != nil {
 			return ex
 		}
 	} else {
-		c.emitLoadNone(LOC(x), r)
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		c.emitLoadNone(loc, r)
 	}
-	c.u.seq.emit(LOC(x), bytecode.OpReturn, 0, r, 0, 0)
+	if ex := c.codegenUnwindFblockStack(loc, true, nil); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)
 	return nil
 }
 

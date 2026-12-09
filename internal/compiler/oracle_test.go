@@ -231,7 +231,7 @@ func TestOracleCorpus(t *testing.T) {
 			if or.Error != nil {
 				t.Skipf("CPython rejects: %+v", or.Error)
 			}
-			co, ex := Compile(mod, "<test>", "exec", 0, 0, []byte(src), nil)
+			co, ex := Compile(mod, "<test>", "exec", nil, 0, []byte(src), nil)
 			if ex != nil {
 				t.Fatalf("compile error: %s: %s", ex.Type, ex.Msg)
 			}

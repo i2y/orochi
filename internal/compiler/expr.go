@@ -12,6 +12,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 func (c *compiler) emitLoadConst(loc location, dst int32, v ast.ConstantValue) int32 {
@@ -223,11 +224,11 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 			c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
 			return nil
 		}
-		return c.codegenSeq(x.Elts, dst, bytecode.OpBuildTuple)
+		return c.codegenSeqLoc(x.Elts, dst, bytecode.OpBuildTuple, loc)
 	case *ast.List:
-		return c.codegenSeq(x.Elts, dst, bytecode.OpBuildList)
+		return c.codegenSeqLoc(x.Elts, dst, bytecode.OpBuildList, loc)
 	case *ast.Set:
-		return c.codegenSeq(x.Elts, dst, bytecode.OpBuildSet)
+		return c.codegenSeqLoc(x.Elts, dst, bytecode.OpBuildSet, loc)
 	case *ast.Dict:
 		return c.codegenDict(x, dst)
 	case *ast.Slice:
@@ -237,8 +238,17 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 	case *ast.Lambda:
 		return c.codegenLambda(x, dst)
 	case *ast.Await:
+		if !symtable.PySTIsFunctionLike(c.u.ste) {
+			return c.error(loc, "'await' outside function")
+		}
+		if !c.u.ste.SteCoroutine {
+			return c.error(loc, "'await' outside async function")
+		}
 		return c.codegenAwait(x, dst)
 	case *ast.Yield:
+		if !symtable.PySTIsFunctionLike(c.u.ste) {
+			return c.error(loc, "'yield' outside function")
+		}
 		v := c.u.regs.alloc()
 		if x.Value != nil {
 			if ex := c.visitExpr(x.Value, v); ex != nil {
@@ -247,9 +257,18 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		} else {
 			c.emitLoadNone(loc, v)
 		}
+		if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
+			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, v, v, INTRINSIC_ASYNC_GEN_WRAP)
+		}
 		c.u.seq.emit(loc, bytecode.OpYield, 0, dst, v, -1)
 		return nil
 	case *ast.YieldFrom:
+		if !symtable.PySTIsFunctionLike(c.u.ste) {
+			return c.error(loc, "'yield from' outside function")
+		}
+		if c.u.scopeType == COMPILE_SCOPE_ASYNC_FUNCTION {
+			return c.error(loc, "'yield from' inside async function")
+		}
 		return c.codegenYieldFrom(x.Value, dst, false)
 	case *ast.JoinedStr:
 		return c.codegenJoinedStr(x.Values, dst, false)
@@ -365,8 +384,58 @@ func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 	return nil
 }
 
+// emitSuperAttr recognizes the super() call shapes for which codegen.c uses
+// LOAD_SUPER_ATTR. B is the global super, B+1 the type and B+2 the object;
+// Flags&2 selects the explicit two-argument form and Flags&1 the method form.
+func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool, *pyerr.Exception) {
+	call, ok := x.Value.(*ast.Call)
+	if !ok || len(call.Keywords) != 0 || (len(call.Args) != 0 && len(call.Args) != 2) {
+		return false, nil
+	}
+	fn, ok := call.Func.(*ast.Name)
+	if !ok || string(fn.Id) != "super" {
+		return false, nil
+	}
+	loc := LOC(x)
+	base := c.u.regs.allocRun(3)
+	flags := uint8(0)
+	if method {
+		flags |= 1
+	}
+	two := len(call.Args) == 2
+	if !two {
+		cd := c.cellOperand("__class__")
+		if cd < 0 || len(c.u.metadata.varnames.order) == 0 {
+			return false, nil
+		}
+	}
+	c.loadName(loc, "super", base)
+	if two {
+		flags |= 2
+		if ex := c.visitExpr(call.Args[0], base+1); ex != nil {
+			return true, ex
+		}
+		if ex := c.visitExpr(call.Args[1], base+2); ex != nil {
+			return true, ex
+		}
+	} else {
+		cd := c.cellOperand("__class__")
+		c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, base+1, cd, 0)
+		// orochi frames initialize parameters in localsplus order, so register
+		// zero is the first positional argument that zero-argument super uses.
+		c.u.seq.emit(loc, bytecode.OpMove, 0, base+2, 0, 0)
+	}
+	c.u.seq.emit(loc, bytecode.OpLoadSuperAttr, flags, dst, base, int32(c.addName(string(x.Attr))))
+	return true, nil
+}
+
 func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception {
 	loc := LOC(x)
+	if x.Ctx == ast.Load {
+		if ok, ex := c.emitSuperAttr(x, dst, false); ok || ex != nil {
+			return ex
+		}
+	}
 	v := c.u.regs.alloc()
 	if ex := c.visitExpr(x.Value, v); ex != nil {
 		return ex
@@ -409,12 +478,37 @@ func (c *compiler) codegenSeq(xs []ast.ExprTy, dst int32, op bytecode.Op) *pyerr
 	if len(xs) != 0 {
 		loc = LOC(xs[0])
 	}
+	return c.codegenSeqLoc(xs, dst, op, loc)
+}
+
+func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc location) *pyerr.Exception {
 	star := false
 	for _, x := range xs {
 		if _, ok := x.(*ast.Starred); ok {
 			star = true
 			break
 		}
+	}
+	if !star && len(xs) >= 3 && (op == bytecode.OpBuildList || op == bytecode.OpBuildSet) && allConstants(xs) {
+		// flowgraph.c optimize_lists_and_sets: a constant list/set of at
+		// least three elements is rebuilt from one constant tuple/frozenset.
+		vals := make([]bytecode.Const, len(xs))
+		for i, x := range xs {
+			vals[i] = constFromPython(x.(*ast.Constant).Value)
+		}
+		seed := bytecode.Const{Kind: bytecode.ConstTuple, Items: vals}
+		if op == bytecode.OpBuildSet {
+			seed.Kind = bytecode.ConstFrozenset
+		}
+		c.u.seq.emit(loc, op, 0, dst, dst, 0)
+		v := c.u.regs.alloc()
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(c.addConst(seed)), 0)
+		if op == bytecode.OpBuildList {
+			c.u.seq.emit(loc, bytecode.OpListExtend, 0, dst, v, 0)
+		} else {
+			c.u.seq.emit(loc, bytecode.OpSetUpdate, 0, dst, v, 0)
+		}
+		return nil
 	}
 	if !star {
 		base := c.u.regs.allocRun(len(xs))

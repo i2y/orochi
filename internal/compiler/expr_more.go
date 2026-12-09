@@ -42,12 +42,20 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	base := c.u.regs.allocRun(runLen)
 	loc := LOC(x)
 	if at, ok := x.Func.(*ast.Attribute); ok {
-		obj := c.u.regs.alloc()
-		if ex := c.visitExpr(at.Value, obj); ex != nil {
+		usedSuper := false
+		if ok, ex := c.emitSuperAttr(at, base, true); ex != nil {
 			return ex
+		} else if ok {
+			usedSuper = true
 		}
-		ni := c.addName(string(at.Attr))
-		c.u.seq.emit(LOC(at), bytecode.OpLoadMethod, 0, base, obj, int32(ni))
+		if !usedSuper {
+			obj := c.u.regs.alloc()
+			if ex := c.visitExpr(at.Value, obj); ex != nil {
+				return ex
+			}
+			ni := c.addName(string(at.Attr))
+			c.u.seq.emit(LOC(at), bytecode.OpLoadMethod, 0, base, obj, int32(ni))
+		}
 	} else {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
 			return ex
@@ -247,20 +255,10 @@ func (c *compiler) codegenJoinedStr(values []ast.ExprTy, dst int32, template boo
 	return nil
 }
 
-// codegenYieldFrom is codegen_addop_yield plus codegen_add_yield_from. The
-// handler around OpYield is the register-bytecode form of SEND's SETUP_FINALLY
-// and CLEANUP_THROW block.
-func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *pyerr.Exception {
-	loc := LOC(value)
-	iter := c.u.regs.alloc()
-	if ex := c.visitExpr(value, iter); ex != nil {
-		return ex
-	}
-	if await {
-		c.u.seq.emit(loc, bytecode.OpGetAwaitable, 0, iter, iter, 0)
-	} else {
-		c.u.seq.emit(loc, bytecode.OpGetYieldFromIter, 0, iter, iter, 0)
-	}
+// emitYieldFromReady is codegen_add_yield_from for an iterator/awaitable that
+// is already in iter. The handler around OpYield is the register-bytecode form
+// of SEND's SETUP_FINALLY and CLEANUP_THROW block.
+func (c *compiler) emitYieldFromReady(loc location, iter, dst int32, await bool) *pyerr.Exception {
 	send := c.u.regs.alloc()
 	c.emitLoadNone(loc, send)
 	loop, exit, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
@@ -280,6 +278,20 @@ func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *py
 		c.u.seq.emit(noLocation, bytecode.OpMove, 0, dst, send, 0)
 	}
 	return nil
+}
+
+func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *pyerr.Exception {
+	loc := LOC(value)
+	iter := c.u.regs.alloc()
+	if ex := c.visitExpr(value, iter); ex != nil {
+		return ex
+	}
+	if await {
+		c.u.seq.emit(loc, bytecode.OpGetAwaitable, 0, iter, iter, 0)
+	} else {
+		c.u.seq.emit(loc, bytecode.OpGetYieldFromIter, 0, iter, iter, 0)
+	}
+	return c.emitYieldFromReady(loc, iter, dst, await)
 }
 
 func (c *compiler) codegenAwait(x *ast.Await, dst int32) *pyerr.Exception {

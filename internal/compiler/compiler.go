@@ -184,6 +184,7 @@ type fblockinfo struct {
 	iterReg int32
 	exitReg int32
 	excReg  int32
+	saveReg int32
 }
 
 type compilerUnit struct {
@@ -335,7 +336,7 @@ func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, p
 	if scopeType == COMPILE_SCOPE_MODULE {
 		resumeLine = 0
 	}
-	c.u.seq.emit(location{resumeLine, resumeLine, 0, 0}, bytecode.OpNop, 0, 0, 0, 0)
+	c.u.seq.emit(location{Lineno: resumeLine, EndLineno: resumeLine, ColOffset: 0, EndColOffset: 0}, bytecode.OpNop, 0, 0, 0, 0)
 	return true
 }
 
@@ -641,9 +642,9 @@ func (c *compiler) addReturnAtEnd(addNone bool) *pyerr.Exception {
 			// flowgraph.c propagates line numbers backwards to artificial exits;
 			// using the last instruction's line has the same observable effect here.
 			p := u.seq.positions[len(u.seq.positions)-1]
-			loc = location{int(p.Line), int(p.EndLine), int(p.Col), int(p.EndCol)}
+			loc = location{Lineno: int(p.Line), EndLineno: int(p.EndLine), ColOffset: int(p.Col), EndColOffset: int(p.EndCol)}
 		} else {
-			loc = location{u.metadata.firstlineno, u.metadata.firstlineno, 0, 0}
+			loc = location{Lineno: u.metadata.firstlineno, EndLineno: u.metadata.firstlineno, ColOffset: 0, EndColOffset: 0}
 		}
 		r := u.regs.alloc()
 		if addNone {
@@ -667,15 +668,21 @@ func (c *compiler) optimizeAndAssemble(addNone bool) (*bytecode.Code, *pyerr.Exc
 // mode; flags are compile()'s flags (PyCF_* and CO_FUTURE_*); optimize is -1,
 // 0, 1 or 2 as compile()'s. src is the source, for the locations of
 // SyntaxErrors (may be nil).
-func Compile(mod ast.ModTy, filename string, mode string, flags int, optimize int, src []byte,
+func Compile(mod ast.ModTy, filename string, mode string, flags *int, optimize int, src []byte,
 	warn pyerr.WarnExplicitFunc) (*bytecode.Code, *pyerr.Exception) {
 	future, ex := symtable.PyFutureFromAST(mod, filename, src)
 	if ex != nil {
 		return nil, ex
 	}
-	merged := future.FfFeatures | flags
+	base := 0
+	if flags != nil {
+		base = *flags
+	}
+	merged := future.FfFeatures | base
 	future.FfFeatures = merged
-	flags = merged
+	if flags != nil {
+		*flags = merged
+	}
 	if optimize == -1 {
 		optimize = 0
 	}
@@ -686,7 +693,7 @@ func Compile(mod ast.ModTy, filename string, mode string, flags int, optimize in
 	if ex != nil {
 		return nil, ex
 	}
-	c := &compiler{filename: filename, st: st, future: future, flags: flags, optimize: optimize, src: src, warn: warn}
+	c := &compiler{filename: filename, st: st, future: future, flags: merged, optimize: optimize, src: src, warn: warn}
 	if !c.enterScope("<module>", COMPILE_SCOPE_MODULE, mod, 1, "", 0, 0, 0) {
 		return nil, c.err
 	}
@@ -720,5 +727,5 @@ func moduleStartLocation(stmts []ast.StmtTy) location {
 	if len(stmts) != 0 {
 		return LOC(stmts[0])
 	}
-	return location{1, 1, 0, 0}
+	return location{Lineno: 1, EndLineno: 1, ColOffset: 0, EndColOffset: 0}
 }

@@ -52,7 +52,7 @@ func TestSmokeCompile(t *testing.T) {
 		"g = (x for x in y)\n",
 	} {
 		mod := parseWithCPython(t, src, "exec")
-		co, ex := Compile(mod, "<test>", "exec", 0, 0, []byte(src), nil)
+		co, ex := Compile(mod, "<test>", "exec", nil, 0, []byte(src), nil)
 		if ex != nil {
 			t.Errorf("%q: %s: %s", src, ex.Type, ex.Msg)
 			continue

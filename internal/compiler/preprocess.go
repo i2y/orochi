@@ -6,6 +6,8 @@
 package compiler
 
 import (
+	"strings"
+
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/pyerr"
 )
@@ -136,4 +138,62 @@ func getDocString(body []ast.StmtTy) (ast.Str, bool) {
 	}
 	s, ok := e.Value.(ast.Str)
 	return s, ok
+}
+
+// cleanDoc translates _PyCompile_CleanDoc (compile.c). It is inspect.cleandoc
+// except that leading and trailing blank lines are retained.
+func cleanDoc(doc string) string {
+	// str.expandtabs(), with tab stops every eight columns.
+	var expanded strings.Builder
+	col := 0
+	for _, ch := range doc {
+		if ch == '\t' {
+			n := 8 - col%8
+			for i := 0; i < n; i++ {
+				expanded.WriteByte(' ')
+			}
+			col += n
+		} else {
+			expanded.WriteRune(ch)
+			if ch == '\n' || ch == '\r' {
+				col = 0
+			} else {
+				col++
+			}
+		}
+	}
+	doc = expanded.String()
+	lines := strings.SplitAfter(doc, "\n")
+	margin := -1
+	for _, line := range lines[1:] {
+		i := 0
+		for i < len(line) && line[i] == ' ' {
+			i++
+		}
+		if i < len(line) && line[i] != '\n' && line[i] != '\x00' {
+			if margin < 0 || i < margin {
+				margin = i
+			}
+		}
+	}
+	if margin < 0 {
+		margin = 0
+	}
+	first := lines[0]
+	for len(first) > 0 && first[0] == ' ' {
+		first = first[1:]
+	}
+	if first == lines[0] && margin == 0 {
+		return doc
+	}
+	var out strings.Builder
+	out.WriteString(first)
+	for _, line := range lines[1:] {
+		i := 0
+		for i < margin && i < len(line) && line[i] == ' ' {
+			i++
+		}
+		out.WriteString(line[i:])
+	}
+	return out.String()
 }

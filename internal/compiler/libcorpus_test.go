@@ -54,7 +54,7 @@ func startBatch(t testing.TB, script string, files []string, sources [][]byte) (
 
 func compileSafely(mod ast.ModTy, filename string, src []byte) (co *bytecode.Code, ex *pyerr.Exception, panicv any) {
 	defer func() { panicv = recover() }()
-	co, ex = Compile(mod, filename, "exec", 0, 0, src, nil)
+	co, ex = Compile(mod, filename, "exec", nil, 0, src, nil)
 	return
 }
 
@@ -92,7 +92,7 @@ func TestLibCorpusOracle(t *testing.T) {
 	astscan, waitAST := startBatch(t, cpytest.ASTJSON, files, sources)
 	oraclescan, waitOracle := startBatch(t, "oracle.py", files, sources)
 	var matched, rejected, compileErrors, different, exact int
-	var examples []string
+	var examples, compileExamples []string
 	for i, f := range files {
 		if !astscan.Scan() {
 			t.Fatalf("AST oracle stopped at %s: %v", f, astscan.Err())
@@ -115,28 +115,30 @@ func TestLibCorpusOracle(t *testing.T) {
 		n, err := ast.FromJSON(ar.Tree)
 		if err != nil {
 			compileErrors++
-			examples = append(examples, f+": ast.FromJSON: "+err.Error())
+			if len(compileExamples) < 30 {
+				compileExamples = append(compileExamples, f+": ast.FromJSON: "+err.Error())
+			}
 			continue
 		}
 		co, ex, panicv := compileSafely(n.(ast.ModTy), f, sources[i])
 		if panicv != nil {
 			compileErrors++
-			if len(examples) < 20 {
-				examples = append(examples, fmt.Sprintf("%s: panic: %v", f, panicv))
+			if len(compileExamples) < 30 {
+				compileExamples = append(compileExamples, fmt.Sprintf("%s: panic: %v", f, panicv))
 			}
 			continue
 		}
 		if ex != nil {
 			compileErrors++
-			if len(examples) < 20 {
-				examples = append(examples, fmt.Sprintf("%s: %s: %s", f, ex.Type, ex.Msg))
+			if len(compileExamples) < 30 {
+				compileExamples = append(compileExamples, fmt.Sprintf("%s: %s: %s", f, ex.Type, ex.Msg))
 			}
 			continue
 		}
 		if err := bytecode.Validate(co); err != nil {
 			compileErrors++
-			if len(examples) < 20 {
-				examples = append(examples, f+": invalid: "+err.Error())
+			if len(compileExamples) < 30 {
+				compileExamples = append(compileExamples, f+": invalid: "+err.Error())
 			}
 			continue
 		}
@@ -154,6 +156,9 @@ func TestLibCorpusOracle(t *testing.T) {
 	waitAST()
 	waitOracle()
 	t.Logf("Lib corpus: %d files; %d exact, %d different, %d compile errors, %d rejected by CPython", len(files), exact, different, compileErrors, rejected)
+	for _, x := range compileExamples {
+		t.Log(x)
+	}
 	for _, x := range examples {
 		t.Log(x)
 	}

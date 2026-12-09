@@ -29,12 +29,34 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 		return nil, c.err
 	}
 	if doc, ok := getDocString(body); ok {
-		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(doc)})
+		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: cleanDoc(string(doc))})
 		body = body[1:]
+	}
+	addStop := c.u.ste.SteCoroutine || c.u.ste.SteGenerator
+	if addStop {
+		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockStopIteration, block: noLabel, loc: noLocation})
 	}
 	if ex := c.codegenBody(body); ex != nil {
 		c.exitScope()
 		return nil, ex
+	}
+	if addStop {
+		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+		// codegen_wrap_in_stopiteration_handler. SETUP_CLEANUP is the handler
+		// interval itself in orochi; it starts at instruction zero and ends at
+		// the implicit fall-through return.
+		start, end, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+		exc := c.u.regs.allocRun(2)
+		c.u.seq.labels[start.id] = 0
+		c.u.seq.protect(start, end, handler, exc, true)
+		c.u.seq.useLabel(end)
+		r := c.u.regs.alloc()
+		c.emitLoadNone(noLocation, r)
+		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, r, 0, 0)
+		c.u.seq.useLabel(handler)
+		out := c.u.regs.alloc()
+		c.u.seq.emit(noLocation, bytecode.OpIntrinsic1, 0, out, exc, INTRINSIC_STOPITERATION_ERROR)
+		c.u.seq.emit(noLocation, bytecode.OpReraise, 0, out, exc+1, 0)
 	}
 	co, ex := c.optimizeAndAssemble(true)
 	c.exitScope()
@@ -338,7 +360,7 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		return c.err
 	}
 	if doc, ok := getDocString(x.Body); ok {
-		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(doc)})
+		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: cleanDoc(string(doc))})
 	}
 	// CPython initializes __module__, __qualname__ and __firstlineno__, then
 	// stores the locals mapping in the implicit __classdict__ cell.
@@ -360,7 +382,7 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		// compiler_add_const already recorded the docstring as constant zero. In a
 		// class it is also a real runtime assignment to __doc__.
 		dr := c.u.regs.alloc()
-		c.emitLoadConst(LOC(body[0]), dr, doc)
+		c.emitLoadConst(LOC(body[0]), dr, ast.Str(cleanDoc(string(doc))))
 		c.storeName(LOC(body[0]), "__doc__", dr)
 		body = body[1:]
 	}
@@ -378,6 +400,10 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		c.u.seq.emit(loc, bytecode.OpMove, 0, v, cd, 0)
 		c.storeName(loc, "__classdictcell__", v)
 	}
+	if cc := c.cellOperand("__class__"); cc >= 0 {
+		c.u.seq.emit(loc, bytecode.OpMove, 0, v, cc, 0)
+		c.storeName(loc, "__classcell__", v)
+	}
 	co, ex := c.optimizeAndAssemble(true)
 	c.exitScope()
 	if ex != nil {
@@ -390,36 +416,72 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	namereg := c.u.regs.alloc()
 	idx = c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(x.Name)})
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, namereg, int32(idx), 0)
-	bases := make([]int32, len(x.Bases))
-	for i, b := range x.Bases {
-		bases[i] = c.u.regs.alloc()
-		if ex := c.visitExpr(b, bases[i]); ex != nil {
-			return ex
-		}
-	}
 	build := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpLoadBuildClass, 0, build, 0, 0)
-	args := append([]int32{fn, namereg}, bases...)
-	cls := c.u.regs.alloc()
-	if len(x.Keywords) == 0 {
-		c.emitCallRun(loc, cls, build, args...)
-	} else {
-		total := len(args) + len(x.Keywords)
-		run := c.u.regs.allocRun(total + 3)
-		c.u.seq.emit(loc, bytecode.OpMove, 0, run, build, 0)
-		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, run+1, 0, 0)
-		for i, a := range args {
-			c.u.seq.emit(loc, bytecode.OpMove, 0, run+2+int32(i), a, 0)
+	// __build_class__(func, name, *bases, **keywords). Use the same
+	// CALL_FUNCTION_EX shape as an ordinary call so starred bases and
+	// keyword unpacking retain Python's evaluation and duplicate-key rules.
+	call := c.u.regs.allocRun(4)
+	c.u.seq.emit(loc, bytecode.OpMove, 0, call, build, 0)
+	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+1, 0, 0)
+	star := false
+	for _, xb := range x.Bases {
+		if _, ok := xb.(*ast.Starred); ok {
+			star = true
+			break
 		}
-		kwnames := make([]string, len(x.Keywords))
-		for i, kw := range x.Keywords {
-			c.visitExpr(kw.Value, run+2+int32(len(args)+i))
-			kwnames[i] = string(kw.Arg)
-		}
-		ki := c.addConst(tupleConstStrings(kwnames))
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, run+2+int32(total), int32(ki), 0)
-		c.u.seq.emit(loc, bytecode.OpCallKw, 0, cls, run, int32(total))
 	}
+	if !star {
+		run := c.u.regs.allocRun(2 + len(x.Bases))
+		c.u.seq.emit(loc, bytecode.OpMove, 0, run, fn, 0)
+		c.u.seq.emit(loc, bytecode.OpMove, 0, run+1, namereg, 0)
+		for i, xb := range x.Bases {
+			if ex := c.visitExpr(xb, run+2+int32(i)); ex != nil {
+				return ex
+			}
+		}
+		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, call+2, run, int32(2+len(x.Bases)))
+	} else {
+		c.u.seq.emit(loc, bytecode.OpBuildList, 0, call+2, call+2, 0)
+		c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, fn, 0)
+		c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, namereg, 0)
+		for _, xb := range x.Bases {
+			v := c.u.regs.alloc()
+			if st, ok := xb.(*ast.Starred); ok {
+				if ex := c.visitExpr(st.Value, v); ex != nil {
+					return ex
+				}
+				c.u.seq.emit(LOC(xb), bytecode.OpListExtend, 0, call+2, v, 0)
+			} else {
+				if ex := c.visitExpr(xb, v); ex != nil {
+					return ex
+				}
+				c.u.seq.emit(LOC(xb), bytecode.OpListAppend, 0, call+2, v, 0)
+			}
+		}
+		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, call+2, call+2, INTRINSIC_LIST_TO_TUPLE)
+	}
+	if len(x.Keywords) != 0 {
+		c.u.seq.emit(loc, bytecode.OpBuildMap, 0, call+3, call+3, 0)
+		for _, kw := range x.Keywords {
+			v := c.u.regs.alloc()
+			if ex := c.visitExpr(kw.Value, v); ex != nil {
+				return ex
+			}
+			if kw.Arg == "" {
+				c.u.seq.emit(LOC(kw), bytecode.OpDictMerge, 0, call+3, v, call+3)
+			} else {
+				k := c.u.regs.alloc()
+				ki := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(kw.Arg)})
+				c.u.seq.emit(LOC(kw), bytecode.OpLoadConst, 0, k, int32(ki), 0)
+				c.u.seq.emit(LOC(kw), bytecode.OpMapAdd, 0, call+3, k, v)
+			}
+		}
+	} else {
+		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+3, 0, 0)
+	}
+	cls := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpCallEx, 0, cls, call, 0)
 	for i := len(decregs) - 1; i >= 0; i-- {
 		c.emitCallRun(LOC(x.DecoratorList[i]), cls, decregs[i], cls)
 	}
