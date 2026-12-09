@@ -4,6 +4,7 @@
 package cpytest
 
 import (
+	_ "embed"
 	"os"
 	"os/exec"
 	"strings"
@@ -61,3 +62,10 @@ func Command(t testing.TB, args ...string) *exec.Cmd {
 	cmd.Env = append(os.Environ(), "PYTHONHASHSEED=0", "PYTHONDONTWRITEBYTECODE=1")
 	return cmd
 }
+
+// ASTJSON is a script that writes CPython's syntax trees as JSON for
+// ast.FromJSON; read its docstring for the protocol. Run it with
+// Command(t, "-c", ASTJSON).
+//
+//go:embed astjson.py
+var ASTJSON string

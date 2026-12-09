@@ -8,6 +8,7 @@ CPython's <Constructor>_kind names, and constructors named PyAST_<Name> that tak
 the same arguments as CPython's _PyAST_<Name> (without the arena).
 """
 import os
+import subprocess
 import sys
 
 BUILTIN = {"identifier", "int", "string", "constant"}
@@ -95,6 +96,21 @@ def main():
     emit("}\n")
     emit("// String returns the Python name of the node class.")
     emit("func (k Kind) String() string { return kindNames[k] }\n")
+    emit("// NewNode returns a new node of kind k with every field zero, or nil for an unknown kind.")
+    emit("func NewNode(k Kind) Node {")
+    emit("\tswitch k {")
+    for d in mod.dfns:
+        v = d.value
+        if isinstance(v, asdl.Sum) and d.name not in simple:
+            for c in v.types:
+                emit("\tcase %s_kind:" % c.name)
+                emit("\t\treturn &%s{}" % c.name)
+        elif isinstance(v, asdl.Product):
+            emit("\tcase %s_kind:" % camel(d.name))
+            emit("\t\treturn &%s{}" % camel(d.name))
+    emit("\t}")
+    emit("\treturn nil")
+    emit("}\n")
 
     # Sequence aliases with C's names, for translated code.
     emit("// Sequence types named as CPython's asdl_<type>_seq.")
@@ -178,6 +194,7 @@ def main():
 
     with open(out, "w") as fp:
         fp.write("\n".join(w))
+    subprocess.run(["gofmt", "-w", out], check=True)
 
 
 main()
