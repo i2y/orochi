@@ -4,10 +4,9 @@
 // Python/pythonrun.c, which compile(), eval() and exec() use.
 //
 // orochi: left out are
-//   - memoryview and bytearray, which the package does not have yet: the
-//     builtins module has no names for them, ord() and sum() have no
-//     branch for bytearray, and _Py_SourceAsString none for bytearray and
-//     the buffer protocol (bytes is the only buffer here);
+//   - bytearray, which the package does not have yet: the builtins module
+//     has no name for it, and ord(), sum() and _Py_SourceAsString have no
+//     branch for it;
 //   - the AST objects of compile() (PyAST_Check, PyAST_obj2mod,
 //     PyAST_mod2obj), which come with the ast module: no object is an AST
 //     object, and Py_CompileStringObject raises SystemError for
@@ -3477,14 +3476,15 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		return PyDict_SetItemString(ts, dict, NAME, OBJECT) >= 0
 	}
 
-	// orochi: memoryview (PyMemoryView_Type) and bytearray
-	// (PyByteArray_Type) are left out: the package does not have them yet.
+	// orochi: bytearray (PyByteArray_Type) is left out: the package does
+	// not have it yet.
 	if !SETBUILTIN("None", Py_None) ||
 		!SETBUILTIN("Ellipsis", Py_Ellipsis) ||
 		!SETBUILTIN("NotImplemented", Py_NotImplemented) ||
 		!SETBUILTIN("False", Py_False) ||
 		!SETBUILTIN("True", Py_True) ||
 		!SETBUILTIN("bool", typeValue(&PyBool_Type)) ||
+		!SETBUILTIN("memoryview", typeValue(&PyMemoryView_Type)) ||
 		!SETBUILTIN("bytes", typeValue(&PyBytes_Type)) ||
 		!SETBUILTIN("classmethod", typeValue(&PyClassMethod_Type)) ||
 		!SETBUILTIN("complex", typeValue(&PyComplex_Type)) ||
@@ -3536,16 +3536,16 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 
 // _Py_SourceAsString returns the source code that cmd, the source argument
 // of funcname (compile, eval or exec), holds: the UTF-8 of a str (which
-// sets PyCF_IGNORE_COOKIE in cf) or the bytes of a bytes object. It raises
+// sets PyCF_IGNORE_COOKIE in cf), the bytes of a bytes object, or those of
+// another object with the buffer protocol, copied to *cmd_copy. It raises
 // TypeError for other objects (what names the types it takes) and
 // SyntaxError for a source with a null byte (Python/pythonrun.c).
 // orochi: it returns the source and true, or false with an exception, for
-// C's string or NULL. The branches for bytearray and for objects with the
-// buffer protocol (which copy the buffer to *cmd_copy) are left out with
-// bytearray and memoryview; bytes is the only buffer here, so *cmd_copy is
-// always NULL.
+// C's string or NULL. The branch for bytearray is left out with bytearray,
+// which the package does not have yet.
 func _Py_SourceAsString(ts *ThreadState, cmd Value, funcname, what string, cf *PyCompilerFlags, cmd_copy *Value) ([]byte, bool) {
 	var str string
+	var view Py_buffer
 
 	*cmd_copy = NULL
 	if PyUnicode_Check(cmd) {
@@ -3557,6 +3557,14 @@ func _Py_SourceAsString(ts *ThreadState, cmd Value, funcname, what string, cf *P
 		str = s
 	} else if PyBytes_Check(cmd) {
 		str = PyBytes_AS_STRING(cmd)
+	} else if PyObject_GetBuffer(ts, cmd, &view, PyBUF_SIMPLE) == 0 {
+		/* Copy to NUL-terminated buffer. */
+		*cmd_copy = bytesCopy(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(view.buf, view.len)
+		PyBuffer_Release(ts, &view)
+		if cmd_copy.IsNULL() {
+			return nil, false
+		}
+		str = PyBytes_AS_STRING(*cmd_copy)
 	} else {
 		PyErr_Format(ts, PyExc_TypeError, "%s() arg 1 must be a %s object", funcname, what)
 		return nil, false

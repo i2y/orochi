@@ -271,7 +271,11 @@ func PyBuffer_SizeFromFormat(ts *ThreadState, format string) int {
 		goto done
 	}
 
-	fmt = PyUnicode_FromString(format)
+	// orochi: C's PyUnicode_FromString decodes strict UTF-8
+	// (PyUnicode_DecodeUTF8Stateful with NULL errors), as
+	// PyUnicode_DecodeUTF8 with NULL errors does here; orochi's
+	// PyUnicode_FromString takes generalized UTF-8 and cannot fail.
+	fmt = PyUnicode_DecodeUTF8(ts, format, cstring{})
 	if fmt.IsNULL() {
 		goto done
 	}
