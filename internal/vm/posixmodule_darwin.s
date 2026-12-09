@@ -1,0 +1,54 @@
+// orochi: the trampolines of the C library functions that
+// posixmodule_darwin.go calls, as golang.org/x/sys/unix makes them.
+
+#include "textflag.h"
+
+TEXT posix_getcwd_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_getcwd(SB)
+GLOBL	·posix_getcwd_trampoline_addr(SB), RODATA, $8
+DATA	·posix_getcwd_trampoline_addr(SB)/8, $posix_getcwd_trampoline<>(SB)
+
+TEXT posix_lchmod_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_lchmod(SB)
+GLOBL	·posix_lchmod_trampoline_addr(SB), RODATA, $8
+DATA	·posix_lchmod_trampoline_addr(SB)/8, $posix_lchmod_trampoline<>(SB)
+
+TEXT posix_futimens_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_futimens(SB)
+GLOBL	·posix_futimens_trampoline_addr(SB), RODATA, $8
+DATA	·posix_futimens_trampoline_addr(SB)/8, $posix_futimens_trampoline<>(SB)
+
+TEXT posix_getdirentries64_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc___getdirentries64(SB)
+GLOBL	·posix_getdirentries64_trampoline_addr(SB), RODATA, $8
+DATA	·posix_getdirentries64_trampoline_addr(SB)/8, $posix_getdirentries64_trampoline<>(SB)
+
+TEXT posix_uname_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_uname(SB)
+GLOBL	·posix_uname_trampoline_addr(SB), RODATA, $8
+DATA	·posix_uname_trampoline_addr(SB)/8, $posix_uname_trampoline<>(SB)
+
+TEXT posix_getgroups_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_getgroups(SB)
+GLOBL	·posix_getgroups_trampoline_addr(SB), RODATA, $8
+DATA	·posix_getgroups_trampoline_addr(SB)/8, $posix_getgroups_trampoline<>(SB)
+
+TEXT posix_getlogin_r_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_getlogin_r(SB)
+GLOBL	·posix_getlogin_r_trampoline_addr(SB), RODATA, $8
+DATA	·posix_getlogin_r_trampoline_addr(SB)/8, $posix_getlogin_r_trampoline<>(SB)
+
+TEXT posix_getloadavg_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_getloadavg(SB)
+GLOBL	·posix_getloadavg_trampoline_addr(SB), RODATA, $8
+DATA	·posix_getloadavg_trampoline_addr(SB)/8, $posix_getloadavg_trampoline<>(SB)
+
+TEXT posix_sysconf_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_sysconf(SB)
+GLOBL	·posix_sysconf_trampoline_addr(SB), RODATA, $8
+DATA	·posix_sysconf_trampoline_addr(SB)/8, $posix_sysconf_trampoline<>(SB)
+
+TEXT posix_getentropy_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_getentropy(SB)
+GLOBL	·posix_getentropy_trampoline_addr(SB), RODATA, $8
+DATA	·posix_getentropy_trampoline_addr(SB)/8, $posix_getentropy_trampoline<>(SB)

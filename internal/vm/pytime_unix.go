@@ -76,21 +76,17 @@ func tmYearFits(t time.Time) bool {
 // local time zone. Return 0 on success, raise an exception and return -1
 // on error.
 //
-// orochi: the C library's localtime_r is Go's time.Local, which reads the
-// same TZ variable and time zone files as the C libraries of darwin and
-// linux, except that it takes no POSIX rule (such as "EST5EDT") for TZ,
-// falling back to UTC, and that it reads them once, so that tzset() does
-// not change it. The C library fails only with EOVERFLOW, for a year that
-// does not fit in tm_year; Go's time package has no other failure.
+// orochi: localtime_r is the C library's as Apple's Libc has it, with the
+// TZ variable of the interpreter's environment (timemodule_tz.go).
 func _PyTime_localtime(ts *ThreadState, t time_t, p *tm) int {
-	lt := time.Unix(t, 0).In(time.Local)
-	if !tmYearFits(lt) { // localtime_r(&t, tm) == NULL
-		// orochi: errno is EOVERFLOW, never 0, so C's EINVAL is not
-		// needed.
-		PyErr_SetFromErrno(ts, PyExc_OSError, int(syscall.EOVERFLOW))
+	ts.errno = 0
+	if localtime_r(ts, &t, p) == nil {
+		if ts.errno == 0 {
+			ts.errno = int(unix.EINVAL)
+		}
+		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return -1
 	}
-	tmFromTime(lt, p)
 	return 0
 }
 

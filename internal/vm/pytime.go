@@ -15,10 +15,12 @@
 //     Windows, 32 bits wide, still bounds _PyTime_AsCLong and the tv_sec of
 //     a Windows timeval. struct timespec, struct timeval and struct tm are
 //     the Go structs timespec, timeval and tm.
-//   - C's volatile doubles keep values in double precision; Go's float64
-//     operations have no excess precision to begin with. Go fuses a
-//     multiplication and an addition into one operation where the platform
-//     has one (arm64), as the C compilers do for CPython's builds there.
+//   - C's volatile doubles keep values in double precision, and keep the
+//     compilers from fusing the multiplication stored in them with the
+//     operations that follow; Go's float64 operations have no excess
+//     precision, and an explicit float64 conversion of a product keeps Go
+//     from fusing it (Go fuses a multiplication and an addition into one
+//     instruction where the processor has one, arm64).
 //   - _PyRuntime.time, the time base of the monotonic clock, is the package
 //     variable _PyRuntime_time, which the package's initialization sets up.
 //   - On darwin and linux, _PyTime_localtime and _PyTime_gmtime use Go's
@@ -371,7 +373,7 @@ func pytime_double_to_denominator(ts *ThreadState, d float64, sec *time_t, numer
 
 	floatpart = pytime_modf(d, &intpart)
 
-	floatpart *= denominator
+	floatpart = float64(floatpart * denominator) // floatpart *= denominator
 	floatpart = pytime_round(floatpart, round)
 	if floatpart >= denominator {
 		floatpart -= denominator
@@ -578,7 +580,7 @@ func pytime_from_double(ts *ThreadState, tp *PyTime_t, value float64, round _PyT
 
 	/* convert to a number of nanoseconds */
 	d = value
-	d *= float64(unit_to_ns)
+	d = float64(d * float64(unit_to_ns)) // d *= (double)unit_to_ns
 	d = pytime_round(d, round)
 
 	/* See comments in pytime_double_to_denominator */
