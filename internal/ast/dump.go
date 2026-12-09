@@ -6,17 +6,16 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/i2y/orochi/internal/gutf8"
 	"github.com/i2y/orochi/internal/pyfmt"
+	"github.com/i2y/orochi/internal/pyunicode"
 )
 
 // IsPrintable reports whether the code point r is printable as
 // Py_UNICODE_ISPRINTABLE says (not Cc, Cf, Cs, Co, Cn, Zl, Zp or Zs, except
-// the space). orochi: until internal/pyunicode has CPython's Unicode 16
-// tables, Go's tables decide.
-var IsPrintable = func(r rune) bool { return unicode.IsPrint(r) }
+// the space), by CPython's Unicode 16 tables.
+var IsPrintable = pyunicode.IsPrintable
 
 // Dump formats n as ast.dump(n, include_attributes=includeAttributes) does in
 // CPython 3.14 (annotate_fields=True, indent=None, show_empty=False).

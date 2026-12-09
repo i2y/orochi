@@ -39,10 +39,6 @@ func TestDump(t *testing.T) {
 // TestReprStrCPython compares ReprStr and ReprBytes with CPython for strings of
 // random code points, surrogates included.
 func TestReprStrCPython(t *testing.T) {
-	// CPython 3.14 uses Unicode 16; Go 1.27's tables are Unicode 17, so
-	// IsPrintable disagrees on the code points Unicode 17 assigned until it
-	// uses internal/pyunicode's tables (generated from CPython).
-	t.Skip("needs IsPrintable from internal/pyunicode (CPython's Unicode 16 tables)")
 	const script = `
 import random, sys
 random.seed(7)
