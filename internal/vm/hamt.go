@@ -17,6 +17,13 @@
 //     VALIDATE_ARRAY_NODE and the asserts) are left out. The label fin of
 //     hamt_node_bitmap_assoc only released references: a failure there
 //     returns NULL at once.
+//   - _PyObject_GC_TRACK has no counterpart: gc.is_tracked goes by the type
+//     (gcmodule.go), so it is true for the iterators too, which CPython
+//     never tracks (hamt_baseiter_new).
+//   - The test of identity of a value that is set again (val == val_or_node
+//     and its kin) is Is, for which equal ints and floats are the same
+//     object (see DESIGN.md), so setting an int equal to the one there
+//     returns the same hamt where CPython may make a new one.
 //   - The empty hamt is one per interpreter, as in CPython (its weak
 //     references are the interpreter's), but a heap object that _empty_hamt
 //     makes on the interpreter's first use and keeps in the interpreter's
