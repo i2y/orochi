@@ -242,11 +242,29 @@ func (c *compiler) systemError(format string, args ...any) *pyerr.Exception {
 	return c.err
 }
 
+// warnAt is _PyCompile_Warn: it issues the SyntaxWarning msg at loc as
+// _PyErr_EmitSyntaxWarning does, and returns nil or the exception raised
+// instead.
 func (c *compiler) warnAt(loc location, format string, args ...any) *pyerr.Exception {
 	if c.disableWarning > 0 || c.warn == nil || c.err != nil {
 		return c.err
 	}
-	if ex := c.warn("SyntaxWarning", fmt.Sprintf(format, args...), c.filename, loc.Lineno); ex != nil {
+	msg := fmt.Sprintf(format, args...)
+	if ex := c.warn("SyntaxWarning", msg, c.filename, loc.Lineno); ex != nil {
+		if ex.Type == "SyntaxWarning" {
+			/* Replace the SyntaxWarning exception with a SyntaxError
+			   to get a more accurate error report */
+			// _PyErr_RaiseSyntaxError(msg, filename, lineno,
+			// col_offset + 1, end_lineno, end_col_offset + 1).
+			e := &pyerr.Exception{Type: "SyntaxError", Msg: msg, Located: true, Filename: c.filename,
+				Lineno: loc.Lineno, Offset: loc.ColOffset + 1,
+				EndLineno: loc.EndLineno, EndOffset: loc.EndColOffset + 1,
+				EndLinenoSet: true, EndOffsetSet: true}
+			if line, ok := sourceLine(c.src, loc.Lineno); ok {
+				e.Text = &line
+			}
+			ex = e
+		}
 		c.err = ex
 	}
 	return c.err
