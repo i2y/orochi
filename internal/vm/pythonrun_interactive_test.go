@@ -1,5 +1,3 @@
-//go:build interactive_pending
-
 package vm
 
 import (

@@ -195,7 +195,7 @@ func TestFromUTF8MatchesReadlineCorpus(t *testing.T) {
 }
 
 func TestFromFileAndFindEncoding(t *testing.T) {
-	st := FromFile(bytes.NewReader([]byte("# coding: latin-1\nx='\xe9'\n")), "", "", "")
+	st := FromFile(bytes.NewReader([]byte("# coding: latin-1\nx='\xe9'\n")), "", nil, nil)
 	tokens := collectRawTokens(st)
 	if st.Err != nil || st.Encoding != "iso-8859-1" || len(tokens) < 4 || tokens[2].typ != STRING || tokens[2].str != "'\xc3\xa9'" {
 		t.Fatalf("Err=%v Encoding=%q tokens=%#v", st.Err, st.Encoding, tokens)

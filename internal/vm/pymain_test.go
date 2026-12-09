@@ -264,6 +264,10 @@ func TestPymain(t *testing.T) {
 			"sys.addaudithook(lambda e, a, w=sys.__stderr__.write: e.startswith('cpython') and w(e + '\\n'))\n" +
 			"print('end')"}},
 
+		// The basic interactive loop, which -i runs after the command when
+		// stdin is not a terminal (see pythonrun_interactive_test.go).
+		{name: "-i", args: []string{"-i", "-c", "x = 1"}},
+
 		// What is not translated.
 		{name: "-m", args: []string{"-m", "json.tool"},
 			differs: "runpy, frozen, cannot be run: the importlib package, which it imports, is a source file of Lib/, " +
@@ -272,9 +276,6 @@ func TestPymain(t *testing.T) {
 				"Traceback (most recent call last):\n" +
 				"  File \"<frozen runpy>\", line 14, in <module>\n" +
 				"ModuleNotFoundError: No module named 'importlib'\n", 1}},
-		{name: "-i", args: []string{"-i", "-c", "x = 1"},
-			differs: interactiveLoopDiffers(),
-			want:    pymainResult{"", "RuntimeError: orochi: the interactive loop is not supported yet\n", 1}},
 	}
 	runPymainCases(t, python, progname, cases)
 }
@@ -297,16 +298,6 @@ func pymainCPython(t *testing.T) (python, progname string) {
 		t.Fatal(err)
 	}
 	return python, strings.TrimSuffix(string(out), "\n")
-}
-
-// interactiveLoopDiffers says why a run that reaches the interactive loop
-// differs from CPython's: "" when the loop is built, else that its
-// stand-in raises RuntimeError.
-func interactiveLoopDiffers() string {
-	if interactiveLoopTranslated {
-		return ""
-	}
-	return "the interactive loop builds only with -tags interactive_pending (pythonrun_interactive.go)"
 }
 
 // runPymainCases runs each case with orochi and with CPython (python,

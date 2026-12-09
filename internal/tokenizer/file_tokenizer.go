@@ -80,6 +80,24 @@ func (f *fileReader) readRawLine(limit int) []byte {
 	return line
 }
 
+// readLine reads a line as the fgets loop of PyOS_StdioReadline
+// (Parser/myreadline.c) does: up to and including '\n', or what is left
+// at the end of the input; nothing at the end of the input.
+func (f *fileReader) readLine() []byte {
+	var line []byte
+	for {
+		c, ok := f.readByte()
+		if !ok {
+			break
+		}
+		line = append(line, c)
+		if c == '\n' {
+			break
+		}
+	}
+	return line
+}
+
 func (f *fileReader) readDecodedLine() ([]byte, *pyerr.Exception) {
 	raw := f.readRawLine(0)
 	if len(raw) == 0 {
@@ -107,7 +125,9 @@ func tok_concatenate_interactive_new_line(tok *State, line []byte) int {
 	if lastChar != '\n' {
 		lineSize++
 	}
-	currentSize := len(tok.InteractiveSrc)
+	// orochi: the source ends at InteractiveSrcEnd, before its NUL
+	// terminator (both are -1 before the first line, so the size is 0).
+	currentSize := tok.InteractiveSrcEnd - tok.InteractiveSrcStart
 	newSize := currentSize + lineSize + 1
 	if cap(tok.InteractiveSrc) < newSize {
 		newStr := make([]byte, currentSize, newSize)
@@ -201,14 +221,20 @@ func tok_underflow_interactive(tok *State) int {
 		tok.Done = E_INTERACT_STOP
 		return 1
 	}
+	// orochi: PyOS_Readline(tok->fp ? tok->fp : stdin, stdout,
+	// tok->prompt) as PyOS_StdioReadline runs it: the prompt goes to
+	// PromptWriter (C's stderr, after a flush of C's stdout), then a line
+	// is read as fgets reads it. At the end of the input the line is ""
+	// (not NULL, which only an interrupted read returns; reads are not
+	// interrupted here).
 	if tok.PromptWriter == nil {
-		tok.PromptWriter = os.Stdout
+		tok.PromptWriter = os.Stderr
 	}
-	if tok.Prompt != "" {
-		_, _ = io.WriteString(tok.PromptWriter, tok.Prompt)
+	if tok.Prompt != nil {
+		_, _ = io.WriteString(tok.PromptWriter, *tok.Prompt)
 	}
-	var newtok []byte
-	line := tok.file.readRawLine(0)
+	newtok := []byte{}
+	line := tok.file.readLine()
 	if len(line) != 0 {
 		newtok = _PyTokenizer_translate_newlines(line, 0, 0, tok)
 		if newtok == nil {
@@ -231,10 +257,10 @@ func tok_underflow_interactive(tok *State) int {
 		tok_concatenate_interactive_new_line(tok, newtok) == -1 {
 		return 0
 	}
-	if tok.NextPrompt != "" {
+	if tok.NextPrompt != nil {
 		tok.Prompt = tok.NextPrompt
 	}
-	if len(line) == 0 {
+	if newtok == nil {
 		tok.Done = E_INTR
 	} else if len(newtok) == 0 {
 		tok.Done = E_EOF
@@ -264,8 +290,12 @@ func tok_underflow_interactive(tok *State) int {
 		_PyLexer_restore_fstring_buffers(tok)
 	}
 	if tok.Done != E_OK {
-		if tok.Prompt != "" {
-			_, _ = io.WriteString(os.Stderr, "\n")
+		if tok.Prompt != nil {
+			if tok.WriteStderr != nil {
+				tok.WriteStderr("\n")
+			} else {
+				_, _ = io.WriteString(os.Stderr, "\n")
+			}
 		}
 		return 0
 	}
@@ -364,7 +394,7 @@ func tok_underflow_file(tok *State) int {
 }
 
 /* Set up tokenizer for file */
-func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 string) *State {
+func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 *string) *State {
 	tok := _PyTokenizer_tok_new()
 	tok.Buf = make([]byte, BUFSIZ)
 	tok.BufPos = 0
@@ -375,8 +405,8 @@ func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 string) *State {
 	tok.file = newFileReader(r)
 	tok.Prompt = ps1
 	tok.NextPrompt = ps2
-	tok.PromptWriter = os.Stdout
-	if ps1 != "" || ps2 != "" {
+	tok.PromptWriter = os.Stderr
+	if ps1 != nil || ps2 != nil {
 		tok.Underflow = tok_underflow_interactive
 	} else {
 		tok.Underflow = tok_underflow_file
@@ -395,7 +425,7 @@ func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 string) *State {
 // same "no result" case for which C returns NULL). The reader is consumed but
 // not closed; ownership belongs to the caller, unlike fdopen_borrow/fclose in C.
 func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string) string {
-	tok := _PyTokenizer_FromFile(r, "", "", "")
+	tok := _PyTokenizer_FromFile(r, "", nil, nil)
 	if filename != "" {
 		tok.Filename = filename
 	} else {
@@ -418,8 +448,9 @@ func FindEncodingFilename(r io.Reader, filename string) string {
 	return _PyTokenizer_FindEncodingFilename(r, filename)
 }
 
-// FromFile is _PyTokenizer_FromFile. Interactive prompting is enabled when
-// ps1 or ps2 is non-empty and prompts are written to State.PromptWriter.
-func FromFile(r io.Reader, enc, ps1, ps2 string) *State {
+// FromFile is _PyTokenizer_FromFile, with nil for the NULL prompts.
+// Interactive input is enabled when ps1 or ps2 is not nil; its prompts are
+// written to State.PromptWriter (os.Stderr unless set).
+func FromFile(r io.Reader, enc string, ps1, ps2 *string) *State {
 	return _PyTokenizer_FromFile(r, enc, ps1, ps2)
 }

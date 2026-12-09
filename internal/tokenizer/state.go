@@ -113,9 +113,13 @@ type State struct {
 	Indstack     [MAXINDENT]int
 	Atbol        int
 	Pendin       int
-	Prompt       string
-	NextPrompt   string
+	Prompt       *string   // nil for C's NULL
+	NextPrompt   *string   // nil for C's NULL
 	PromptWriter io.Writer // orochi: where interactive prompts are written.
+	// orochi: WriteStderr is PySys_WriteStderr, with which the
+	// interactive input writes the newline at its end; nil writes to
+	// os.Stderr.
+	WriteStderr func(s string)
 
 	Lineno            int
 	FirstLineno       int
@@ -190,8 +194,8 @@ func _PyTokenizer_tok_new() *State {
 	tok.Indstack[0] = 0
 	tok.Atbol = 1
 	tok.Pendin = 0
-	tok.Prompt = ""
-	tok.NextPrompt = ""
+	tok.Prompt = nil
+	tok.NextPrompt = nil
 	tok.Lineno = 0
 	tok.StartingColOffset = -1
 	tok.ColOffset = -1

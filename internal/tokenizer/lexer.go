@@ -945,9 +945,9 @@ nextline:
 			   not passed to the parser as NEWLINE tokens,
 			   except *totally* empty lines in interactive
 			   mode, which signal the end of a command group. */
-			if col == 0 && c == '\n' && tok.Prompt != "" {
+			if col == 0 && c == '\n' && tok.Prompt != nil {
 				blankline = 0 /* Let it through */
-			} else if tok.Prompt != "" && tok.Lineno == 1 {
+			} else if tok.Prompt != nil && tok.Lineno == 1 {
 				/* In interactive mode, if the first line contains
 				   only spaces and/or a comment, let it through. */
 				blankline = 0

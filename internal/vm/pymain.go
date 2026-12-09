@@ -9,15 +9,14 @@
 //     All that a run prints goes to its streams, and a run does not exit
 //     the process: Py_Exit unwinds to Py_RunMain or pymain_main
 //     (runUnwindingExit), which return its status.
-//   - _pyrepl cannot be imported (there is no import system yet), so the
+//   - _pyrepl, a package of Lib/, cannot be imported (the import system
+//     has no importers of files yet: see the top of pylifecycle.go), so the
 //     REPL that a terminal on stdin starts prints "Could not import
 //     _pyrepl.main" and the exception, as CPython does when it cannot
 //     import it. The basic REPL (_PyRun_InteractiveLoopObject of
-//     Python/pythonrun.c, pythonrun_interactive.go), which
+//     Python/pythonrun.c, pythonrun_interactive.go) is what
 //     _PyRun_AnyFileObject runs for an interactive file (PYTHON_BASIC_REPL,
-//     or -i with stdin not a terminal), builds only with -tags
-//     interactive_pending for now; without it, it raises RuntimeError
-//     (pythonrun_interactive_pending.go).
+//     or -i with stdin not a terminal).
 //   - C's stdin is a reader with a buffer of its own over the run's
 //     standard input (cStdin), shared by its readers as a FILE is.
 //   - exit_sigint does not kill the process with SIGINT: the run is

@@ -366,7 +366,7 @@ func _Pypegen_raise_decode_error(p *Parser) int {
 }
 
 func _PyPegen_tokenize_full_source_to_check_for_errors(p *Parser) int {
-	if p.Tok.Prompt != "" {
+	if p.Tok.Prompt != nil {
 		return 0
 	}
 	saved := PyErr_Occurred(p)

@@ -1,5 +1,3 @@
-//go:build interactive_pending
-
 // Translates the interactive loop of Python/pythonrun.c of CPython 3.14.6:
 // _PyRun_InteractiveLoopObject, PyRun_InteractiveLoopFlags,
 // pyrun_one_parse_ast, PyRun_InteractiveOneObjectEx,
@@ -9,12 +7,6 @@
 // has Python objects.
 //
 // orochi: how this differs from CPython, and what is left out:
-//   - The file builds only with -tags interactive_pending, until the
-//     parser package has the interactive entry point it calls
-//     (parser.InteractiveASTFromFile, with the prompt writer and the
-//     PySys_WriteStderr of parser.ParserOptions, and prompts that may be
-//     NULL in the tokenizer). Without the tag,
-//     pythonrun_interactive_pending.go stands for the loop.
 //   - There is no PyOS_Readline (Parser/myreadline.c): the tokenizer's
 //     interactive input reads the lines of fp itself, as
 //     PyOS_StdioReadline does, which is what CPython runs when stdin or
@@ -48,10 +40,6 @@ import (
 	"github.com/i2y/orochi/internal/parser"
 	"github.com/i2y/orochi/internal/tokenizer"
 )
-
-// interactiveLoopTranslated says whether the interactive loop is built:
-// the tests of the start-up expect the stand-in's error when it is not.
-const interactiveLoopTranslated = true
 
 // _PyRun_InteractiveLoopObject runs the statements of the interactive file
 // fp, named filename, one at a time, until the end of the input, printing

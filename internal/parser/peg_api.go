@@ -32,6 +32,13 @@ type PyCompilerFlags struct {
 type ParserOptions struct {
 	Warn            pyerr.WarnExplicitFunc
 	IntMaxStrDigits int // zero means sys.int_info.default_max_str_digits, 4300
+
+	// PromptWriter is where the interactive input of a file writes its
+	// prompts: C's stderr, to which PyOS_StdioReadline writes them (nil:
+	// os.Stderr). WriteStderr is PySys_WriteStderr, with which it writes
+	// the newline at the end of the input (nil: os.Stderr).
+	PromptWriter io.Writer
+	WriteStderr  func(s string)
 }
 
 func applyParserOptions(p *Parser, opts *ParserOptions) {
@@ -39,6 +46,10 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 		return
 	}
 	p.Tok.Warn = opts.Warn
+	if opts.PromptWriter != nil {
+		p.Tok.PromptWriter = opts.PromptWriter
+	}
+	p.Tok.WriteStderr = opts.WriteStderr
 	if opts.IntMaxStrDigits != 0 {
 		p.IntMaxStrDigits = opts.IntMaxStrDigits
 	}
@@ -99,9 +110,9 @@ func ParseString(source []byte, filename string, mode int, flags *PyCompilerFlag
 	return _PyParser_ASTFromString(source, filename, mode, flags, opts)
 }
 
-func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename, enc, ps1, ps2 string, flags *PyCompilerFlags, errcode *int, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
+func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename, enc string, ps1, ps2 *string, flags *PyCompilerFlags, errcode *int, interactiveSrc *[]byte, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
 	tok := tokenizer.FromFile(fp, enc, ps1, ps2)
-	if ps1 != "" || ps2 != "" || filename == "<stdin>" {
+	if ps1 != nil || ps2 != nil || filename == "<stdin>" {
 		tok.FpInteractive = 1
 	}
 	tok.Filename = filename
@@ -116,15 +127,35 @@ func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename
 		return nil, tok.Err
 	}
 	mod, _ := result.(ast.ModTy)
+	// orochi: the source is returned as bytes, of which the caller
+	// makes the str (PyUnicode_FromString) that C makes here.
+	if tok.FpInteractive != 0 && tok.InteractiveSrcStart != -1 && interactiveSrc != nil {
+		*interactiveSrc = append([]byte{}, tok.InteractiveSrc[tok.InteractiveSrcStart:tok.InteractiveSrcEnd]...)
+	}
 	return mod, nil
 }
 
-func _PyParser_ASTFromFile(fp io.Reader, filename, enc string, mode int, ps1, ps2 string, flags *PyCompilerFlags, errcode *int, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
-	return _PyPegen_run_parser_from_file_pointer(fp, mode, filename, enc, ps1, ps2, flags, errcode, opts)
+func _PyParser_ASTFromFile(fp io.Reader, filename, enc string, mode int, ps1, ps2 *string, flags *PyCompilerFlags, errcode *int, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
+	return _PyPegen_run_parser_from_file_pointer(fp, mode, filename, enc, ps1, ps2, flags, errcode, nil, opts)
+}
+
+func _PyParser_InteractiveASTFromFile(fp io.Reader, filename, enc string, mode int, ps1, ps2 *string, flags *PyCompilerFlags, errcode *int, interactiveSrc *[]byte, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
+	return _PyPegen_run_parser_from_file_pointer(fp, mode, filename, enc, ps1, ps2, flags, errcode, interactiveSrc, opts)
+}
+
+// InteractiveASTFromFile is _PyParser_InteractiveASTFromFile without its
+// audit event, which the caller raises: it parses fp from the start rule
+// mode with the encoding enc ("" for NULL) and the prompts ps1 and ps2
+// (nil for NULL), with which the tokenizer reads fp as interactive input.
+// When the input ends before a statement it returns nil and sets *errcode
+// to E_EOF. When the parse succeeds and the input is interactive, it sets
+// *interactiveSrc to the source the tokenizer read.
+func InteractiveASTFromFile(fp io.Reader, filename, enc string, mode int, ps1, ps2 *string, flags *PyCompilerFlags, errcode *int, interactiveSrc *[]byte, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
+	return _PyParser_InteractiveASTFromFile(fp, filename, enc, mode, ps1, ps2, flags, errcode, interactiveSrc, opts)
 }
 
 // ParseFile parses a stream of source bytes. Encoding declarations in the
 // stream apply, unlike ParseString's already-decoded UTF-8 fast paths.
 func ParseFile(fp io.Reader, filename string, mode int, flags *PyCompilerFlags, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
-	return _PyParser_ASTFromFile(fp, filename, "", mode, "", "", flags, nil, opts)
+	return _PyParser_ASTFromFile(fp, filename, "", mode, nil, nil, flags, nil, opts)
 }
