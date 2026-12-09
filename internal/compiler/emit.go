@@ -158,6 +158,21 @@ func (s *instrSequence) emitJump(loc location, op bytecode.Op, target label, a, 
 	return pc
 }
 
+// jumpNoInterrupt, in the flags of an OpJump the codegen emits, makes it
+// C's pseudo-operation JUMP_NO_INTERRUPT; an OpJump without it is C's JUMP.
+// resolve turns them into the operations resolve_unconditional_jumps
+// (assemble.c) makes of them: JUMP_FORWARD (an OpJump), JUMP_BACKWARD (an
+// OpJumpBackward, which checks the eval breaker) or, of JUMP_NO_INTERRUPT,
+// JUMP_BACKWARD_NO_INTERRUPT (an OpJump), and clears the flag.
+const jumpNoInterrupt = 1
+
+// emitJumpNoInterrupt emits C's JUMP_NO_INTERRUPT to target.
+func (s *instrSequence) emitJumpNoInterrupt(loc location, target label) int {
+	pc := s.emitJump(loc, bytecode.OpJump, target, 0, 0)
+	s.instrs[pc].Flags = jumpNoInterrupt
+	return pc
+}
+
 func (s *instrSequence) protect(start, end, target label, reg int32, lasti bool) {
 	s.ranges = append(s.ranges, protectedRange{start: start, end: end, target: target, reg: reg, lasti: lasti, serial: len(s.ranges)})
 }
@@ -212,8 +227,12 @@ func (s *instrSequence) resolve(consts ...[]bytecode.Const) ([]bytecode.Instr, [
 		case 2:
 			in.C = t
 		}
-		if in.Op == bytecode.OpJump && int(t) < fx.pc {
-			in.Op = bytecode.OpJumpBackward
+		if in.Op == bytecode.OpJump {
+			// resolve_unconditional_jumps
+			if int(t) < fx.pc && in.Flags&jumpNoInterrupt == 0 {
+				in.Op = bytecode.OpJumpBackward
+			}
+			in.Flags = 0
 		}
 	}
 

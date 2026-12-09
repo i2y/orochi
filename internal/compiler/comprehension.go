@@ -213,7 +213,7 @@ func (c *compiler) codegenPopInlinedComprehensionLocals(loc location, state *inl
 	}
 	c.u.seq.useLabel(state.bodyEnd)
 	end := c.u.seq.newLabel()
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
 	c.u.seq.useLabel(state.cleanup)
 	// The incomplete comprehension result need not be discarded explicitly:

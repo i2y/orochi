@@ -222,7 +222,7 @@ func (c *compiler) codegenIf(x *ast.If) *pyerr.Exception {
 		return ex
 	}
 	if len(x.Orelse) != 0 {
-		c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+		c.u.seq.emitJumpNoInterrupt(noLocation, end)
 	}
 	c.u.seq.useLabel(elseLbl)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {

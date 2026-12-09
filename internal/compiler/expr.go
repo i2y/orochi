@@ -206,7 +206,7 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		if ex := c.visitExpr(x.Body, dst); ex != nil {
 			return ex
 		}
-		c.u.seq.emitJump(LOC(x.Body), bytecode.OpJump, end, 0, 0)
+		c.u.seq.emitJumpNoInterrupt(noLocation, end)
 		c.u.seq.useLabel(elseLbl)
 		if ex := c.visitExpr(x.Orelse, dst); ex != nil {
 			return ex
@@ -324,13 +324,103 @@ func (c *compiler) codegenBoolOp(x *ast.BoolOp, dst int32) *pyerr.Exception {
 	return nil
 }
 
-// codegenJumpIf is codegen_jump_if. orochi: because jumps consume no stack,
-// the POP_JUMP pair becomes one conditional jump of the value register.
-func (c *compiler) codegenJumpIf(e ast.ExprTy, target label, cond bool) *pyerr.Exception {
-	// Preserve codegen_jump_if's simplification of `not`.
-	if u, ok := e.(*ast.UnaryOp); ok && u.Op == ast.Not {
-		return c.codegenJumpIf(u.Operand, target, !cond)
+// codegenJumpIf is codegen_jump_if. orochi: a conditional jump tests a
+// register, as TO_BOOL and POP_JUMP_IF_TRUE or POP_JUMP_IF_FALSE do the top
+// of the stack, and pops nothing.
+func (c *compiler) codegenJumpIf(e ast.ExprTy, next label, cond bool) *pyerr.Exception {
+	switch x := e.(type) {
+	case *ast.UnaryOp:
+		if x.Op == ast.Not {
+			return c.codegenJumpIf(x.Operand, next, !cond)
+		}
+		/* fallback to general implementation */
+	case *ast.BoolOp:
+		s := x.Values
+		n := len(s) - 1
+		cond2 := x.Op == ast.Or
+		next2 := next
+		if cond2 != cond {
+			next2 = c.u.seq.newLabel()
+		}
+		for i := 0; i < n; i++ {
+			if ex := c.codegenJumpIf(s[i], next2, cond2); ex != nil {
+				return ex
+			}
+		}
+		if ex := c.codegenJumpIf(s[n], next, cond); ex != nil {
+			return ex
+		}
+		if next2 != next {
+			c.u.seq.useLabel(next2)
+		}
+		return nil
+	case *ast.IfExp:
+		end, next2 := c.u.seq.newLabel(), c.u.seq.newLabel()
+		if ex := c.codegenJumpIf(x.Test, next2, false); ex != nil {
+			return ex
+		}
+		if ex := c.codegenJumpIf(x.Body, next, cond); ex != nil {
+			return ex
+		}
+		c.u.seq.emitJumpNoInterrupt(noLocation, end)
+
+		c.u.seq.useLabel(next2)
+		if ex := c.codegenJumpIf(x.Orelse, next, cond); ex != nil {
+			return ex
+		}
+
+		c.u.seq.useLabel(end)
+		return nil
+	case *ast.Compare:
+		n := len(x.Ops) - 1
+		if n > 0 {
+			if ex := c.codegenCheckCompare(x); ex != nil {
+				return ex
+			}
+			loc := LOC(x)
+			cleanup := c.u.seq.newLabel()
+			left := c.u.regs.alloc()
+			if ex := c.visitExpr(x.Left, left); ex != nil {
+				return ex
+			}
+			for i := 0; i < n; i++ {
+				right := c.u.regs.alloc()
+				if ex := c.visitExpr(x.Comparators[i], right); ex != nil {
+					return ex
+				}
+				res := c.u.regs.alloc()
+				c.u.seq.emit(loc, cmpop(x.Ops[i]), 0, res, left, right)
+				c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
+				left = right
+			}
+			right := c.u.regs.alloc()
+			if ex := c.visitExpr(x.Comparators[n], right); ex != nil {
+				return ex
+			}
+			res := c.u.regs.alloc()
+			c.u.seq.emit(loc, cmpop(x.Ops[n]), 0, res, left, right)
+			op := bytecode.OpJumpIfFalse
+			if cond {
+				op = bytecode.OpJumpIfTrue
+			}
+			c.u.seq.emitJump(loc, op, next, res, 0)
+			end := c.u.seq.newLabel()
+			c.u.seq.emitJumpNoInterrupt(noLocation, end)
+
+			// orochi: the POP_TOP of the operand kept for the next
+			// comparison is left out; registers are not popped.
+			c.u.seq.useLabel(cleanup)
+			if !cond {
+				c.u.seq.emitJumpNoInterrupt(noLocation, next)
+			}
+
+			c.u.seq.useLabel(end)
+			return nil
+		}
+		/* fallback to general implementation */
 	}
+
+	/* general implementation */
 	r := c.u.regs.alloc()
 	if ex := c.visitExpr(e, r); ex != nil {
 		return ex
@@ -339,13 +429,99 @@ func (c *compiler) codegenJumpIf(e ast.ExprTy, target label, cond bool) *pyerr.E
 	if cond {
 		op = bytecode.OpJumpIfTrue
 	}
-	c.u.seq.emitJump(LOC(e), op, target, r, 0)
+	c.u.seq.emitJump(LOC(e), op, next, r, 0)
 	return nil
 }
 
+// isConstTuple is is_const_tuple.
+func isConstTuple(elts []ast.ExprTy) bool {
+	for _, e := range elts {
+		if _, ok := e.(*ast.Constant); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// checkIsArg is check_is_arg: it returns false if the expression is a
+// constant value except named singletons, true otherwise.
+func checkIsArg(e ast.ExprTy) bool {
+	if t, ok := e.(*ast.Tuple); ok {
+		return !isConstTuple(t.Elts)
+	}
+	k, ok := e.(*ast.Constant)
+	if !ok {
+		return true
+	}
+	switch k.Value.(type) {
+	case ast.NoneType, bool, ast.EllipsisType:
+		return true
+	}
+	return false
+}
+
+// inferType is infer_type, as the tp_name of the type it returns; "" stands
+// for NULL.
+func inferType(e ast.ExprTy) string {
+	switch x := e.(type) {
+	case *ast.Tuple:
+		return "tuple"
+	case *ast.List, *ast.ListComp:
+		return "list"
+	case *ast.Dict, *ast.DictComp:
+		return "dict"
+	case *ast.Set, *ast.SetComp:
+		return "set"
+	case *ast.GeneratorExp:
+		return "generator"
+	case *ast.Lambda:
+		return "function"
+	case *ast.TemplateStr, *ast.Interpolation:
+		return "string.templatelib.Template"
+	case *ast.JoinedStr, *ast.FormattedValue:
+		return "str"
+	case *ast.Constant:
+		return ast.ConstantTypeName(x.Value)
+	}
+	return ""
+}
+
+// codegenCheckCompare is codegen_check_compare: it checks the operands of
+// identity checks ("is" and "is not") and warns if any operand is a constant
+// except named singletons.
+func (c *compiler) codegenCheckCompare(e *ast.Compare) *pyerr.Exception {
+	left := checkIsArg(e.Left)
+	leftExpr := e.Left
+	for i, op := range e.Ops {
+		rightExpr := e.Comparators[i]
+		right := checkIsArg(rightExpr)
+		if op == ast.Is || op == ast.IsNot {
+			if !right || !left {
+				msg := "\"is\" with '%.200s' literal. Did you mean \"==\"?"
+				if op != ast.Is {
+					msg = "\"is not\" with '%.200s' literal. Did you mean \"!=\"?"
+				}
+				literal := rightExpr
+				if !left {
+					literal = leftExpr
+				}
+				return c.warnAt(LOC(e), msg, inferType(literal))
+			}
+		}
+		left = right
+		leftExpr = rightExpr
+	}
+	return nil
+}
+
+// codegenCompare is codegen_compare.
 func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 	loc := LOC(x)
-	if len(x.Ops) == 1 {
+	if ex := c.codegenCheckCompare(x); ex != nil {
+		return ex
+	}
+	n := len(x.Ops) - 1
+	if n == 0 {
 		l := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Left, l); ex != nil {
 			return ex
@@ -357,34 +533,36 @@ func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 		c.u.seq.emit(loc, cmpop(x.Ops[0]), 0, dst, l, r)
 		return nil
 	}
-	// Chained comparisons: keep the right operand for the next comparison. A
-	// false intermediate comparison produces False and skips all later operands.
-	end, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel()
+	// orochi: res is the comparison result C keeps on the stack. The value
+	// of the chain is the first false one or the last; either way it ends in
+	// res, so the JUMP_NO_INTERRUPT over the cleanup (SWAP 2, POP_TOP, which
+	// registers do not need) is left out.
+	cleanup := c.u.seq.newLabel()
 	left := c.u.regs.alloc()
 	if ex := c.visitExpr(x.Left, left); ex != nil {
 		return ex
 	}
-	for i, op := range x.Ops {
+	res := c.u.regs.alloc()
+	for i := 0; i < n; i++ {
 		right := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Comparators[i], right); ex != nil {
 			return ex
 		}
-		res := c.u.regs.alloc()
-		c.u.seq.emit(loc, cmpop(op), 0, res, left, right)
-		if i == len(x.Ops)-1 {
-			if dst != res {
-				c.u.seq.emit(loc, bytecode.OpMove, 0, dst, res, 0)
-			}
-			c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
-		} else {
-			c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
-		}
+		c.u.seq.emit(loc, cmpop(x.Ops[i]), 0, res, left, right)
+		// COPY 1, TO_BOOL, POP_JUMP_IF_FALSE
+		c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
 		left = right
 	}
+	right := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Comparators[n], right); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(loc, cmpop(x.Ops[n]), 0, res, left, right)
+
 	c.u.seq.useLabel(cleanup)
-	idx := c.addConst(bytecode.Const{Kind: bytecode.ConstBool})
-	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
-	c.u.seq.useLabel(end)
+	if dst != res {
+		c.u.seq.emit(loc, bytecode.OpMove, 0, dst, res, 0)
+	}
 	return nil
 }
 

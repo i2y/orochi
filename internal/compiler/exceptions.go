@@ -49,7 +49,7 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, exit, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, exit)
 
 	// Exceptional entry: preserve the previously handled exception, run the
 	// finalbody, then reraise the original exception.
@@ -103,7 +103,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
 	c.u.seq.useLabel(handler)
 	save := c.u.regs.alloc()
@@ -158,7 +158,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 			c.storeName(noLocation, name, r)
 			c.deleteName(noLocation, name)
 		}
-		c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+		c.u.seq.emitJumpNoInterrupt(noLocation, end)
 		if name != "" {
 			// An exception in a named handler clears the name and reraises. That
 			// reraise is intentionally inside the outer cleanup range, restoring
@@ -227,7 +227,7 @@ func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
 		return ex
 	}
 
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, exit, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, exit)
 
 	/* `finally` block */
 	c.u.seq.useLabel(end)
@@ -285,7 +285,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	}
 	c.popFBlock(fblockTryExcept, body)
 	c.u.seq.useLabel(bodyEnd) // POP_BLOCK
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, orelse, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, orelse)
 	n := len(x.Handlers)
 
 	c.u.seq.useLabel(except)
@@ -381,7 +381,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 			c.storeName(noLocation, name, r)
 			c.deleteName(noLocation, name)
 		}
-		c.u.seq.emitJump(noLocation, bytecode.OpJump, except, 0, 0)
+		c.u.seq.emitJumpNoInterrupt(noLocation, except)
 
 		/* except: */
 		c.u.seq.useLabel(cleanup_end)
@@ -397,11 +397,11 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		/* add exception raised to the res list */
 		c.u.seq.emit(noLocation, bytecode.OpListAppend, 0, res, innerExc, 0) // LIST_APPEND 3: exc
 		// POP_TOP: lasti
-		c.u.seq.emitJump(noLocation, bytecode.OpJump, except_with_error, 0, 0)
+		c.u.seq.emitJumpNoInterrupt(noLocation, except_with_error)
 
 		c.u.seq.useLabel(except)
 		c.u.seq.emit(noLocation, bytecode.OpNop, 0, 0, 0, 0) // to hold a propagated location info
-		c.u.seq.emitJump(noLocation, bytecode.OpJump, except_with_error, 0, 0)
+		c.u.seq.emitJumpNoInterrupt(noLocation, except_with_error)
 
 		c.u.seq.useLabel(no_match)
 		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // POP_TOP: match (None)
@@ -411,7 +411,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		if i == n-1 {
 			/* Add exc to the list (if not None it's the unhandled part of the EG) */
 			c.u.seq.emit(noLocation, bytecode.OpListAppend, 0, res, rest, 0) // LIST_APPEND 1
-			c.u.seq.emitJump(noLocation, bytecode.OpJump, reraise_star, 0, 0)
+			c.u.seq.emitJumpNoInterrupt(noLocation, reraise_star)
 		}
 	}
 	/* artificial */
@@ -431,7 +431,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	/* Nothing to reraise */
 	// POP_TOP; POP_BLOCK
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
 	c.u.seq.useLabel(reraise)
 	// POP_BLOCK; SWAP 2
@@ -535,7 +535,7 @@ func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, a
 	c.u.seq.useLabel(exitEnd)
 	c.u.seq.useLabel(suppress)
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, done, 0, 0)
+	c.u.seq.emitJumpNoInterrupt(noLocation, done)
 	c.u.seq.useLabel(cleanup)
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, cleanupExc, cleanupExc+1, 0)

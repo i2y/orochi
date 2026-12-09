@@ -163,8 +163,14 @@ func callMethodDefClass(ts *ThreadState, ml *PyMethodDef, self Value, cls *TypeO
 	case METH_METHOD | METH_FASTCALL | METH_KEYWORDS:
 		return ml.MlMeth.(methMethod)(ts, self, cls, args, kwnames)
 	case METH_VARARGS:
+		// cfunction_call: a METH_VARARGS function has no vectorcall, and
+		// its message names ml_name alone (cfunction_check_kwargs, of the
+		// other kinds, names _PyObject_FunctionStr).
 		if nkw > 0 {
-			return cfunctionNoKwargs(ts, callable)
+			PyErr_Format(ts, PyExc_TypeError,
+				"%.200s() takes no keyword arguments",
+				ml.MlName)
+			return NULL
 		}
 		return ml.MlMeth.(methVarargs)(ts, self, _PyTuple_FromArray(args))
 	case METH_VARARGS | METH_KEYWORDS:

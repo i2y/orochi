@@ -52,8 +52,7 @@ On platforms without threads, return False.
 
 func _imp_lock_held_impl(ts *ThreadState, module Value) Value {
 	interp := ts.interp
-	// PyMutex_IsLocked(&IMPORT_LOCK(interp).mutex)
-	return PyBool_FromLong(interp.importLock.thread.Load() != nil)
+	return PyBool_FromLong(PyMutex_IsLocked(&interp.importLock.mutex))
 }
 
 // _imp_acquire_lock__doc__ is the doc of acquire_lock.

@@ -397,3 +397,112 @@ func TestThreadStatesList(t *testing.T) {
 		t.Fatal("deleted thread states are still listed")
 	}
 }
+
+// TestEvalBreakerChecks checks that pending calls run where C checks the
+// eval breaker (_CHECK_PERIODIC): at the RESUME that starts a frame or
+// follows a plain yield, after a CALL C does not inline and after
+// CALL_FUNCTION_EX; not after CALL_KW, not after the call of a generator
+// function (whose RETURN_GENERATOR comes before its RESUME), and not where
+// a yield from resumes (RESUME_AFTER_YIELD_FROM, JUMP_BACKWARD_NO_INTERRUPT).
+func TestEvalBreakerChecks(t *testing.T) {
+	g := newGILTest(t)
+	interp := g.ts.interp
+	interrupt := func(ts *ThreadState, arg any) int {
+		PyErr_SetString(ts, PyExc_KeyboardInterrupt, "pending")
+		return -1
+	}
+	addPending := func(ts *ThreadState) {
+		if Py_AddPendingCall(interp, interrupt, nil) != 0 {
+			t.Error("Py_AddPendingCall failed")
+		}
+	}
+	builtins := []*PyMethodDef{
+		{MlName: "add_pending", MlFlags: METH_NOARGS,
+			MlMeth: methNoargs(func(ts *ThreadState, self Value) Value { addPending(ts); return Py_None })},
+		{MlName: "add_pending_kw", MlFlags: METH_FASTCALL | METH_KEYWORDS,
+			MlMeth: methFastcallKw(func(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+				addPending(ts)
+				return Py_None
+			})},
+	}
+	for _, ml := range builtins {
+		if PyDict_SetItemString(g.ts, g.globals, ml.MlName, PyCFunction_NewEx(ml, NULL, NULL)) < 0 {
+			t.Fatal(formatExceptionForPanic(g.ts))
+		}
+	}
+
+	// The RESUME that starts the module's code.
+	addPending(g.ts)
+	if e := g.run(g.ts, "started = True\n"); e != "KeyboardInterrupt: pending" {
+		t.Fatalf("the start of the code: %q", e)
+	}
+	PyErr_Clear(g.ts)
+
+	src := `def f():
+    return 1
+
+def gen():
+    yield 1
+
+def inner():
+    yield 1
+    yield 2
+
+def outer():
+    yield from inner()
+
+def where(e):
+    tb = e.__traceback__
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    return tb.tb_frame.f_code.co_name, tb.tb_lineno
+
+done = []
+step = None
+try:
+    add_pending()
+    step = "call"
+except KeyboardInterrupt as e:
+    done.append((step, where(e)))
+try:
+    add_pending_kw(x=1)
+    step = "call_kw"
+    len(())
+    step = "len"
+except KeyboardInterrupt as e:
+    done.append((step, where(e)))
+try:
+    add_pending_kw(x=1)
+    step = "before f"
+    f()
+    step = "f"
+except KeyboardInterrupt as e:
+    done.append((step, where(e)))
+try:
+    add_pending_kw(x=1)
+    gen()
+    step = "gen"
+    len(*[()])
+    step = "call_ex"
+except KeyboardInterrupt as e:
+    done.append((step, where(e)))
+o = outer()
+next(o)
+try:
+    add_pending_kw(x=1)
+    step = "before next"
+    next(o)
+    step = "next"
+except KeyboardInterrupt as e:
+    done.append((step, where(e)))
+`
+	if e := g.run(g.ts, src); e != "" {
+		t.Fatal(e)
+	}
+	got := PyUnicode_AsUTF8(asStr(PyObject_Repr(g.ts, g.get("done"))))
+	want := "[(None, ('<module>', 23)), ('call_kw', ('<module>', 30)), ('before f', ('f', 1)), " +
+		"('gen', ('<module>', 45)), ('before next', ('inner', 8))]"
+	if got != want {
+		t.Fatalf("done = %s\nwant   %s", got, want)
+	}
+}

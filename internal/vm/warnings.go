@@ -260,10 +260,7 @@ func warnings_unlock(ts *ThreadState, interp *Interpreter) int {
 
 // warnings_lock_held reports whether a thread holds the warnings lock.
 func warnings_lock_held(st *WarningsState) bool {
-	// orochi: PyMutex_IsLocked(&st->lock.mutex) reads the bits of the
-	// PyMutex, which a sync.Mutex does not show; the mutex of a
-	// _PyRecursiveMutex is locked while it has an owner.
-	return st.lock.thread.Load() != nil
+	return PyMutex_IsLocked(&st.lock.mutex)
 }
 
 // get_warnings_context returns the value of the context variable

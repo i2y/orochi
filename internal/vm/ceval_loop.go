@@ -116,6 +116,13 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		code, instrs, regs, pc = loadFrame(frame)
 		if _Py_EnterRecursivePy(ts) {
 			mode = loopExitUnwind
+		} else if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
+			// RESUME: _CHECK_PERIODIC_IF_NOT_YIELD_FROM
+			frame.instrPtr = at
+			if _Py_HandlePending(ts) != 0 {
+				pc = at
+				mode = loopError
+			}
 		}
 	}
 
@@ -691,6 +698,14 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 							mode = loopExitUnwind
 							goto handle
 						}
+						// The RESUME of the new frame (RESUME_AT_FUNC_START):
+						// _CHECK_PERIODIC_IF_NOT_YIELD_FROM.
+						if ts.evalBreaker() {
+							frame.instrPtr = pc
+							if _Py_HandlePending(ts) != 0 {
+								goto fail
+							}
+						}
 						continue
 					}
 				}
@@ -700,6 +715,19 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					goto fail
 				}
 				regs[in.A] = res
+				// _CHECK_PERIODIC, the end of CALL, which a call C inlines
+				// leaves out: C inlines the call of any Python function
+				// (that of a generator function returns its generator
+				// through RETURN_GENERATOR), so orochi's call of a
+				// generator function does not reach it either. CALL_KW
+				// has none (of its specializations, CALL_KW_NON_PY has).
+				if in.Op == bytecode.OpCall && ts.evalBreaker() &&
+					!(Py_IS_TYPE(callable, &PyFunction_Type) &&
+						isFunc(asFunction(callable).vectorcall, _PyFunction_Vectorcall)) {
+					if _Py_HandlePending(ts) != 0 {
+						goto fail
+					}
+				}
 
 			case bytecode.OpCallEx: // CALL_FUNCTION_EX
 				base := int(in.B)
@@ -726,6 +754,12 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					goto fail
 				}
 				regs[in.A] = res
+				// _CHECK_PERIODIC
+				if ts.evalBreaker() {
+					if _Py_HandlePending(ts) != 0 {
+						goto fail
+					}
+				}
 
 			case bytecode.OpLoadBuildClass: // LOAD_BUILD_CLASS
 				var bc Value
@@ -1209,6 +1243,23 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 
 // loadFrame returns what the loop caches of frame: its code, instructions,
 // registers and the index of the instruction to run.
+// resumeChecksPeriodic reports whether the RESUME a frame that starts at pc
+// runs first checks the eval breaker (_CHECK_PERIODIC_IF_NOT_YIELD_FROM:
+// RESUME_AT_FUNC_START and RESUME_AFTER_YIELD do, the RESUME after the
+// yield of a yield from or an await does not), and the index of the
+// instruction that stands for that RESUME. orochi: RESUME is no operation
+// of its own. The code starts with a NOP at the location of C's first
+// RESUME (compiler.go), and a generator resumes after its Yield, which has
+// the location of the RESUME after it and, as for throw(), stands for it;
+// its Flags&1 marks a yield from or an await.
+func resumeChecksPeriodic(instrs []bytecode.Instr, pc int) (int, bool) {
+	if pc == 0 {
+		return 0, true
+	}
+	prev := &instrs[pc-1]
+	return pc - 1, prev.Op == bytecode.OpYield && prev.Flags&1 == 0
+}
+
 func loadFrame(frame *_PyInterpreterFrame) (*PyCodeObject, []bytecode.Instr, []Value, int) {
 	code := _PyFrame_GetCode(frame)
 	return code, code.code, frame.localsplus, frame.instrPtr

@@ -3,7 +3,10 @@
 // ASDL's built-in types.
 package ast
 
-import "math/big"
+import (
+	"fmt"
+	"math/big"
+)
 
 //go:generate python3 -I ../../tools/asdlgen/asdl_go.py ../../third_party/cpython-src/Parser zast.go
 
@@ -62,5 +65,32 @@ type ConstTuple []ConstantValue
 
 // ConstFrozenSet is a frozenset constant.
 type ConstFrozenSet []ConstantValue
+
+// ConstantTypeName returns Py_TYPE(v)->tp_name of the constant v.
+func ConstantTypeName(v ConstantValue) string {
+	switch v.(type) {
+	case NoneType:
+		return "NoneType"
+	case EllipsisType:
+		return "ellipsis"
+	case bool:
+		return "bool"
+	case *big.Int:
+		return "int"
+	case float64:
+		return "float"
+	case complex128:
+		return "complex"
+	case Str:
+		return "str"
+	case Bytes:
+		return "bytes"
+	case ConstTuple:
+		return "tuple"
+	case ConstFrozenSet:
+		return "frozenset"
+	}
+	panic(fmt.Sprintf("ast: %T is no constant", v))
+}
 
 var _ = big.NewInt
