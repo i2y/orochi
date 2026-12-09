@@ -1,0 +1,3 @@
+code x (x) line 0
+   0 LoadConst              A=r0 B=1                                   line 1
+   1 Return                 A=r0                                       line 1

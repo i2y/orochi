@@ -1,0 +1,114 @@
+// Package bytecode defines orochi's register bytecode: the code that
+// internal/compiler makes of a module, class body or function and that
+// internal/vm runs.
+//
+// A frame holds its fast locals, cells and free variables (CPython's
+// localsplus) followed by temporary registers; an instruction names
+// registers by their index in that array, so no value stack exists.
+// Exceptions unwind through a per-code table of handlers, as in CPython
+// 3.11 and later.
+package bytecode
+
+import "math/big"
+
+// Op is an operation.
+type Op uint8
+
+// Instr is an instruction: an operation and the operands it says how to
+// read (registers, indices of constants or names, jump targets, counts).
+type Instr struct {
+	Op    Op
+	Flags uint8
+	A     int32
+	B     int32
+	C     int32
+}
+
+// Position is the source span of an instruction: lines from 1, columns as
+// UTF-8 byte offsets from 0, as CPython's co_positions(). A line of -1
+// means the instruction has no position.
+type Position struct {
+	Line, EndLine, Col, EndCol int32
+}
+
+// Handler is an entry of the exception table: an exception raised by an
+// instruction in [Start, End) is stored in register Reg and execution
+// continues at Target. With Lasti, register Reg+1 also receives the index
+// of the instruction that raised, as an int, for the OpReraise that ends
+// the handler to report (CPython's lasti, pushed for the cleanup handlers
+// of with and finally). Entries do not overlap: an instruction has at most
+// one handler, the innermost one, as in CPython's exception table, and the
+// entries are sorted by Start.
+type Handler struct {
+	Start, End, Target int32
+	Reg                int32
+	Lasti              bool
+}
+
+// ConstKind is the kind of a constant.
+type ConstKind uint8
+
+// The kinds of constants.
+const (
+	ConstNone ConstKind = iota
+	ConstEllipsis
+	ConstBool
+	ConstInt     // Int, or Big when it does not fit
+	ConstFloat   // Float
+	ConstComplex // Float + Imag j
+	ConstStr     // Str, in generalized UTF-8 (internal/gutf8)
+	ConstBytes   // Str
+	ConstTuple   // Items
+	ConstFrozenset
+	ConstCode // Code
+)
+
+// Const is a constant of a code object.
+type Const struct {
+	Kind  ConstKind
+	Bool  bool
+	Int   int64
+	Big   *big.Int
+	Float float64
+	Imag  float64
+	Str   string
+	Items []Const
+	Code  *Code
+}
+
+// Code is the bytecode of a module, class body or function, with what its
+// code object holds (CPython's co_* attributes).
+//
+// When a function is called, the interpreter binds the arguments to the
+// first registers in the order of CPython's co_varnames (positional-only,
+// positional, keyword-only, *args, **kwargs), wraps each register whose
+// kind has CO_FAST_CELL in a new cell (holding the argument for an argument
+// that is a cell, else empty), and stores the cells of the closure in the
+// registers of the free variables: what CPython's MAKE_CELL and
+// COPY_FREE_VARS do at the start of the code. Calling a generator,
+// coroutine or async generator function makes the generator object without
+// running the code (CPython's RETURN_GENERATOR); the first instruction runs
+// when it is first resumed.
+type Code struct {
+	Name, QualName, Filename string
+
+	Flags           int
+	ArgCount        int
+	PosOnlyArgCount int
+	KwOnlyArgCount  int
+	FirstLineNo     int
+
+	// LocalsPlusNames names the fast locals, cells and free variables, and
+	// LocalsPlusKinds says which each is (CO_FAST_* of internal/vm).
+	LocalsPlusNames []string
+	LocalsPlusKinds []byte
+
+	// NRegs is the number of temporary registers after the localsplus.
+	NRegs int
+
+	Consts    []Const
+	Names     []string
+	Instrs    []Instr
+	Positions []Position // one per instruction
+	Handlers  []Handler
+}

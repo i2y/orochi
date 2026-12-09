@@ -1,0 +1,506 @@
+// Translated from CPython 3.14.6 Python/codegen.c: expression code generation.
+//
+// orochi: CPython's visitors leave one value on the stack. Here every visitor
+// is given the destination register for that value. Evaluation order is the
+// same; operands that must survive a later evaluation are copied when read.
+
+package compiler
+
+import (
+	"math/big"
+
+	"github.com/i2y/orochi/internal/ast"
+	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyerr"
+)
+
+func (c *compiler) emitLoadConst(loc location, dst int32, v ast.ConstantValue) int32 {
+	idx := c.addConst(constFromPython(v))
+	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+	return dst
+}
+
+func (c *compiler) emitLoadNone(loc location, dst int32) {
+	c.u.seq.emit(loc, bytecode.OpLoadNone, 0, dst, 0, 0)
+}
+
+func binop(op ast.OperatorTy) bytecode.Op {
+	switch op {
+	case ast.Add:
+		return bytecode.OpAdd
+	case ast.Sub:
+		return bytecode.OpSubtract
+	case ast.Mult:
+		return bytecode.OpMultiply
+	case ast.Div:
+		return bytecode.OpTrueDivide
+	case ast.FloorDiv:
+		return bytecode.OpFloorDivide
+	case ast.Mod:
+		return bytecode.OpRemainder
+	case ast.Pow:
+		return bytecode.OpPower
+	case ast.LShift:
+		return bytecode.OpLshift
+	case ast.RShift:
+		return bytecode.OpRshift
+	case ast.BitAnd:
+		return bytecode.OpAnd
+	case ast.BitOr:
+		return bytecode.OpOr
+	case ast.BitXor:
+		return bytecode.OpXor
+	case ast.MatMult:
+		return bytecode.OpMatrixMultiply
+	}
+	return bytecode.OpAdd
+}
+
+func inplaceop(op ast.OperatorTy) bytecode.Op {
+	switch op {
+	case ast.Add:
+		return bytecode.OpInplaceAdd
+	case ast.Sub:
+		return bytecode.OpInplaceSubtract
+	case ast.Mult:
+		return bytecode.OpInplaceMultiply
+	case ast.Div:
+		return bytecode.OpInplaceTrueDivide
+	case ast.FloorDiv:
+		return bytecode.OpInplaceFloorDivide
+	case ast.Mod:
+		return bytecode.OpInplaceRemainder
+	case ast.Pow:
+		return bytecode.OpInplacePower
+	case ast.LShift:
+		return bytecode.OpInplaceLshift
+	case ast.RShift:
+		return bytecode.OpInplaceRshift
+	case ast.BitAnd:
+		return bytecode.OpInplaceAnd
+	case ast.BitOr:
+		return bytecode.OpInplaceOr
+	case ast.BitXor:
+		return bytecode.OpInplaceXor
+	case ast.MatMult:
+		return bytecode.OpInplaceMatrixMultiply
+	}
+	return bytecode.OpInplaceAdd
+}
+
+func cmpop(op ast.CmpopTy) bytecode.Op {
+	switch op {
+	case ast.Lt:
+		return bytecode.OpLt
+	case ast.LtE:
+		return bytecode.OpLe
+	case ast.Eq:
+		return bytecode.OpEq
+	case ast.NotEq:
+		return bytecode.OpNe
+	case ast.Gt:
+		return bytecode.OpGt
+	case ast.GtE:
+		return bytecode.OpGe
+	case ast.Is:
+		return bytecode.OpIs
+	case ast.IsNot:
+		return bytecode.OpIsNot
+	case ast.In:
+		return bytecode.OpIn
+	case ast.NotIn:
+		return bytecode.OpNotIn
+	}
+	return bytecode.OpEq
+}
+
+func constInt(i int64) ast.ConstantValue { return big.NewInt(i) }
+
+// codegenExpression is compile.c's Expression case: evaluate the expression
+// and return it.
+func (c *compiler) codegenExpression(e ast.ExprTy) *pyerr.Exception {
+	r := c.u.regs.alloc()
+	if ex := c.visitExpr(e, r); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(LOC(e), bytecode.OpReturn, 0, r, 0, 0)
+	return nil
+}
+
+func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
+	if e == nil {
+		c.emitLoadNone(noLocation, dst)
+		return nil
+	}
+	loc := LOC(e)
+	switch x := e.(type) {
+	case *ast.Constant:
+		if _, isNone := x.Value.(ast.NoneType); isNone {
+			c.emitLoadNone(loc, dst)
+		} else {
+			c.emitLoadConst(loc, dst, x.Value)
+		}
+		return nil
+	case *ast.Name:
+		if string(x.Id) == "__debug__" && x.Ctx == ast.Load {
+			idx := c.addConst(bytecode.Const{Kind: bytecode.ConstBool, Bool: c.optimize == 0})
+			c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+			return nil
+		}
+		switch x.Ctx {
+		case ast.Load:
+			c.loadName(loc, string(x.Id), dst)
+		case ast.Store:
+			c.storeName(loc, string(x.Id), dst)
+		case ast.Del:
+			c.deleteName(loc, string(x.Id))
+		}
+		return nil
+	case *ast.Attribute:
+		return c.visitAttribute(x, dst)
+	case *ast.Subscript:
+		return c.visitSubscript(x, dst)
+	case *ast.BinOp:
+		// flowgraph.c's folding of unary minus is here in the visitor because
+		// orochi has no separate peephole pass.
+		l := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Left, l); ex != nil {
+			return ex
+		}
+		r := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Right, r); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, binop(x.Op), 0, dst, l, r)
+		return nil
+	case *ast.UnaryOp:
+		v := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Operand, v); ex != nil {
+			return ex
+		}
+		switch x.Op {
+		case ast.UAdd:
+			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, dst, v, INTRINSIC_UNARY_POSITIVE)
+		case ast.USub:
+			c.u.seq.emit(loc, bytecode.OpNegative, 0, dst, v, 0)
+		case ast.Invert:
+			c.u.seq.emit(loc, bytecode.OpInvert, 0, dst, v, 0)
+		case ast.Not:
+			c.u.seq.emit(loc, bytecode.OpNot, 0, dst, v, 0)
+		}
+		return nil
+	case *ast.BoolOp:
+		return c.codegenBoolOp(x, dst)
+	case *ast.Compare:
+		return c.codegenCompare(x, dst)
+	case *ast.IfExp:
+		elseLbl, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+		if ex := c.codegenJumpIf(x.Test, elseLbl, false); ex != nil {
+			return ex
+		}
+		if ex := c.visitExpr(x.Body, dst); ex != nil {
+			return ex
+		}
+		c.u.seq.emitJump(LOC(x.Body), bytecode.OpJump, end, 0, 0)
+		c.u.seq.useLabel(elseLbl)
+		if ex := c.visitExpr(x.Orelse, dst); ex != nil {
+			return ex
+		}
+		c.u.seq.useLabel(end)
+		return nil
+	case *ast.NamedExpr:
+		if ex := c.visitExpr(x.Value, dst); ex != nil {
+			return ex
+		}
+		return c.codegenStoreTarget(x.Target, dst)
+	case *ast.Tuple:
+		if allConstants(x.Elts) {
+			vals := make([]bytecode.Const, len(x.Elts))
+			for i, e := range x.Elts {
+				vals[i] = constFromPython(e.(*ast.Constant).Value)
+			}
+			idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: vals})
+			c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+			return nil
+		}
+		return c.codegenSeq(x.Elts, dst, bytecode.OpBuildTuple)
+	case *ast.List:
+		return c.codegenSeq(x.Elts, dst, bytecode.OpBuildList)
+	case *ast.Set:
+		return c.codegenSeq(x.Elts, dst, bytecode.OpBuildSet)
+	case *ast.Dict:
+		return c.codegenDict(x, dst)
+	case *ast.Slice:
+		return c.codegenSlice(x, dst)
+	case *ast.Call:
+		return c.codegenCall(x, dst)
+	case *ast.Lambda:
+		return c.codegenLambda(x, dst)
+	case *ast.Await:
+		return c.codegenAwait(x, dst)
+	case *ast.Yield:
+		v := c.u.regs.alloc()
+		if x.Value != nil {
+			if ex := c.visitExpr(x.Value, v); ex != nil {
+				return ex
+			}
+		} else {
+			c.emitLoadNone(loc, v)
+		}
+		c.u.seq.emit(loc, bytecode.OpYield, 0, dst, v, -1)
+		return nil
+	case *ast.YieldFrom:
+		return c.codegenYieldFrom(x.Value, dst, false)
+	case *ast.JoinedStr:
+		return c.codegenJoinedStr(x.Values, dst, false)
+	case *ast.TemplateStr:
+		return c.codegenJoinedStr(x.Values, dst, true)
+	case *ast.FormattedValue:
+		return c.codegenFormattedValue(x, dst)
+	case *ast.Interpolation:
+		return c.codegenInterpolation(x, dst)
+	case *ast.ListComp:
+		return c.codegenComprehension(e, x.Elt, nil, x.Generators, 0, dst)
+	case *ast.SetComp:
+		return c.codegenComprehension(e, x.Elt, nil, x.Generators, 1, dst)
+	case *ast.DictComp:
+		return c.codegenComprehension(e, x.Key, x.Value, x.Generators, 2, dst)
+	case *ast.GeneratorExp:
+		return c.codegenComprehension(e, x.Elt, nil, x.Generators, 3, dst)
+	case *ast.Starred:
+		return c.error(loc, "can't use starred expression here")
+	}
+	return c.systemError("compiler: unhandled expression %T", e)
+}
+
+func allConstants(xs []ast.ExprTy) bool {
+	for _, x := range xs {
+		if _, ok := x.(*ast.Constant); !ok {
+			return false
+		}
+	}
+	return len(xs) > 0
+}
+
+func (c *compiler) codegenBoolOp(x *ast.BoolOp, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	end := c.u.seq.newLabel()
+	jumpOp := bytecode.OpJumpIfFalse
+	if x.Op == ast.Or {
+		jumpOp = bytecode.OpJumpIfTrue
+	}
+	for i, v := range x.Values {
+		if ex := c.visitExpr(v, dst); ex != nil {
+			return ex
+		}
+		if i != len(x.Values)-1 {
+			c.u.seq.emitJump(loc, jumpOp, end, dst, 0)
+		}
+	}
+	c.u.seq.useLabel(end)
+	return nil
+}
+
+// codegenJumpIf is codegen_jump_if. orochi: because jumps consume no stack,
+// the POP_JUMP pair becomes one conditional jump of the value register.
+func (c *compiler) codegenJumpIf(e ast.ExprTy, target label, cond bool) *pyerr.Exception {
+	// Preserve codegen_jump_if's simplification of `not`.
+	if u, ok := e.(*ast.UnaryOp); ok && u.Op == ast.Not {
+		return c.codegenJumpIf(u.Operand, target, !cond)
+	}
+	r := c.u.regs.alloc()
+	if ex := c.visitExpr(e, r); ex != nil {
+		return ex
+	}
+	op := bytecode.OpJumpIfFalse
+	if cond {
+		op = bytecode.OpJumpIfTrue
+	}
+	c.u.seq.emitJump(LOC(e), op, target, r, 0)
+	return nil
+}
+
+func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	if len(x.Ops) == 1 {
+		l := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Left, l); ex != nil {
+			return ex
+		}
+		r := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Comparators[0], r); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, cmpop(x.Ops[0]), 0, dst, l, r)
+		return nil
+	}
+	// Chained comparisons: keep the right operand for the next comparison. A
+	// false intermediate comparison produces False and skips all later operands.
+	end, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel()
+	left := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Left, left); ex != nil {
+		return ex
+	}
+	for i, op := range x.Ops {
+		right := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Comparators[i], right); ex != nil {
+			return ex
+		}
+		res := c.u.regs.alloc()
+		c.u.seq.emit(loc, cmpop(op), 0, res, left, right)
+		if i == len(x.Ops)-1 {
+			if dst != res {
+				c.u.seq.emit(loc, bytecode.OpMove, 0, dst, res, 0)
+			}
+			c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
+		} else {
+			c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
+		}
+		left = right
+	}
+	c.u.seq.useLabel(cleanup)
+	idx := c.addConst(bytecode.Const{Kind: bytecode.ConstBool})
+	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+	c.u.seq.useLabel(end)
+	return nil
+}
+
+func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	v := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Value, v); ex != nil {
+		return ex
+	}
+	ni := c.addName(string(x.Attr))
+	switch x.Ctx {
+	case ast.Load:
+		c.u.seq.emit(loc, bytecode.OpLoadAttr, 0, dst, v, int32(ni))
+	case ast.Store:
+		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, v, int32(ni), dst)
+	case ast.Del:
+		c.u.seq.emit(loc, bytecode.OpDeleteAttr, 0, v, int32(ni), 0)
+	}
+	return nil
+}
+
+func (c *compiler) visitSubscript(x *ast.Subscript, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	obj := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Value, obj); ex != nil {
+		return ex
+	}
+	sl := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Slice, sl); ex != nil {
+		return ex
+	}
+	switch x.Ctx {
+	case ast.Load:
+		c.u.seq.emit(loc, bytecode.OpGetItem, 0, dst, obj, sl)
+	case ast.Store:
+		c.u.seq.emit(loc, bytecode.OpStoreItem, 0, obj, sl, dst)
+	case ast.Del:
+		c.u.seq.emit(loc, bytecode.OpDeleteItem, 0, obj, sl, 0)
+	}
+	return nil
+}
+
+func (c *compiler) codegenSeq(xs []ast.ExprTy, dst int32, op bytecode.Op) *pyerr.Exception {
+	loc := noLocation
+	if len(xs) != 0 {
+		loc = LOC(xs[0])
+	}
+	star := false
+	for _, x := range xs {
+		if _, ok := x.(*ast.Starred); ok {
+			star = true
+			break
+		}
+	}
+	if !star {
+		base := c.u.regs.allocRun(len(xs))
+		for i, x := range xs {
+			if ex := c.visitExpr(x, base+int32(i)); ex != nil {
+				return ex
+			}
+		}
+		c.u.seq.emit(loc, op, 0, dst, base, int32(len(xs)))
+		return nil
+	}
+	// Starred displays use BUILD_LIST zero, extend/update for starred values and
+	// append/add otherwise; tuples finish through INTRINSIC_LIST_TO_TUPLE.
+	c.u.seq.emit(loc, bytecode.OpBuildList, 0, dst, dst, 0)
+	for _, x := range xs {
+		v := c.u.regs.alloc()
+		if s, ok := x.(*ast.Starred); ok {
+			if ex := c.visitExpr(s.Value, v); ex != nil {
+				return ex
+			}
+			if op == bytecode.OpBuildSet {
+				c.u.seq.emit(LOC(x), bytecode.OpSetUpdate, 0, dst, v, 0)
+			} else {
+				c.u.seq.emit(LOC(x), bytecode.OpListExtend, 0, dst, v, 0)
+			}
+		} else {
+			if ex := c.visitExpr(x, v); ex != nil {
+				return ex
+			}
+			if op == bytecode.OpBuildSet {
+				c.u.seq.emit(LOC(x), bytecode.OpSetAdd, 0, dst, v, 0)
+			} else {
+				c.u.seq.emit(LOC(x), bytecode.OpListAppend, 0, dst, v, 0)
+			}
+		}
+	}
+	if op == bytecode.OpBuildTuple {
+		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, dst, dst, INTRINSIC_LIST_TO_TUPLE)
+	}
+	return nil
+}
+
+func (c *compiler) codegenDict(x *ast.Dict, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	// A dictionary containing ** is built one literal segment at a time and
+	// updated with DICT_UPDATE, following starunpack_helper.
+	c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, dst, 0)
+	for i := range x.Values {
+		if x.Keys[i] == nil {
+			v := c.u.regs.alloc()
+			if ex := c.visitExpr(x.Values[i], v); ex != nil {
+				return ex
+			}
+			c.u.seq.emit(LOC(x.Values[i]), bytecode.OpDictUpdate, 0, dst, v, 0)
+			continue
+		}
+		k, v := c.u.regs.alloc(), c.u.regs.alloc()
+		if ex := c.visitExpr(x.Keys[i], k); ex != nil {
+			return ex
+		}
+		if ex := c.visitExpr(x.Values[i], v); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(LOC(x.Values[i]), bytecode.OpMapAdd, 0, dst, k, v)
+	}
+	return nil
+}
+
+func (c *compiler) codegenSlice(x *ast.Slice, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	base := c.u.regs.allocRun(3)
+	parts := []ast.ExprTy{x.Lower, x.Upper, x.Step}
+	n := 3
+	if x.Step == nil {
+		n = 2
+		parts = parts[:2]
+	}
+	for i, e := range parts {
+		if e != nil {
+			if ex := c.visitExpr(e, base+int32(i)); ex != nil {
+				return ex
+			}
+		} else {
+			c.emitLoadNone(loc, base+int32(i))
+		}
+	}
+	c.u.seq.emit(loc, bytecode.OpBuildSlice, 0, dst, base, int32(n))
+	return nil
+}

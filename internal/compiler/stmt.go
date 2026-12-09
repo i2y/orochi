@@ -1,0 +1,438 @@
+// Translated from CPython 3.14.6 Python/codegen.c: statement code generation.
+
+package compiler
+
+import (
+	"github.com/i2y/orochi/internal/ast"
+	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyerr"
+)
+
+func (c *compiler) codegenModule(start location, body []ast.StmtTy, interactive bool) *pyerr.Exception {
+	if interactive {
+		c.interactive = true
+	}
+	if doc, ok := getDocString(body); ok {
+		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(doc)})
+		r := c.u.regs.alloc()
+		c.emitLoadConst(LOC(body[0]), r, doc)
+		c.storeName(LOC(body[0]), "__doc__", r)
+		body = body[1:]
+	}
+	return c.codegenBody(body)
+}
+
+func (c *compiler) codegenBody(body []ast.StmtTy) *pyerr.Exception {
+	if anns := collectDirectAnnotations(body); len(anns) != 0 {
+		c.u.deferredAnnotations = anns
+		// compile.c enters the conditional-annotations name and annotated target
+		// names into the names table before emitting the __annotate__ creation.
+		c.addName("__conditional_annotations__")
+		if st := anns[0].(*ast.AnnAssign); st.Value != nil {
+			if n, ok := st.Target.(*ast.Name); ok {
+				c.addName(string(n.Id))
+			}
+		}
+	}
+	for _, st := range body {
+		if ex := c.codegenStmt(st); ex != nil {
+			return ex
+		}
+		if c.err != nil {
+			return c.err
+		}
+	}
+	return nil
+}
+
+func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
+	loc := LOC(st)
+	switch x := st.(type) {
+	case *ast.Pass:
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	case *ast.Expr:
+		if _, ok := x.Value.(*ast.Constant); ok {
+			// Constant expression statements are kept as a NOP so tracing observes
+			// their line, as in codegen_expr.
+			c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+			return nil
+		}
+		r := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Value, r); ex != nil {
+			return ex
+		}
+		if c.interactive {
+			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, r, r, INTRINSIC_PRINT)
+		}
+	case *ast.Assign:
+		v := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Value, v); ex != nil {
+			return ex
+		}
+		for _, t := range x.Targets {
+			if ex := c.codegenStoreTarget(t, v); ex != nil {
+				return ex
+			}
+		}
+	case *ast.AnnAssign:
+		if x.Value != nil {
+			v := c.u.regs.alloc()
+			if ex := c.visitExpr(x.Value, v); ex != nil {
+				return ex
+			}
+			if ex := c.codegenStoreTarget(x.Target, v); ex != nil {
+				return ex
+			}
+		}
+		if ex := c.codegenRecordAnnotation(x); ex != nil {
+			return ex
+		}
+	case *ast.AugAssign:
+		return c.codegenAugAssign(x)
+	case *ast.Delete:
+		for _, t := range x.Targets {
+			switch t.(type) {
+			case *ast.Name, *ast.Attribute, *ast.Subscript:
+				if ex := c.visitExpr(t, 0); ex != nil {
+					return ex
+				}
+			case *ast.Tuple:
+				for _, e := range t.(*ast.Tuple).Elts {
+					v := c.u.regs.alloc()
+					_ = v
+					if ex := c.visitExpr(e, v); ex != nil {
+						return ex
+					}
+				}
+			case *ast.List:
+				for _, e := range t.(*ast.List).Elts {
+					v := c.u.regs.alloc()
+					_ = v
+					if ex := c.visitExpr(e, v); ex != nil {
+						return ex
+					}
+				}
+			default:
+				return c.error(LOC(t), "can't delete expression")
+			}
+		}
+	case *ast.If:
+		elseLbl, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+		if ex := c.codegenJumpIf(x.Test, elseLbl, false); ex != nil {
+			return ex
+		}
+		if ex := c.codegenBody(x.Body); ex != nil {
+			return ex
+		}
+		if len(x.Orelse) != 0 {
+			c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+		}
+		c.u.seq.useLabel(elseLbl)
+		if ex := c.codegenBody(x.Orelse); ex != nil {
+			return ex
+		}
+		if len(x.Orelse) != 0 {
+			c.u.seq.useLabel(end)
+		} else {
+			c.u.seq.useLabel(end)
+		}
+	case *ast.While:
+		return c.codegenWhile(x)
+	case *ast.For:
+		return c.codegenFor(x)
+	case *ast.AsyncFor:
+		return c.codegenAsyncFor(x)
+	case *ast.Break:
+		return c.codegenBreak(x)
+	case *ast.Continue:
+		return c.codegenContinue(x)
+	case *ast.Return:
+		return c.codegenReturn(x)
+	case *ast.Raise:
+		return c.codegenRaise(x)
+	case *ast.Assert:
+		return c.codegenAssert(x)
+	case *ast.Import:
+		return c.codegenImport(x)
+	case *ast.ImportFrom:
+		return c.codegenImportFrom(x)
+	case *ast.Global, *ast.Nonlocal:
+		// Binding declarations are symtable-only.
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	case *ast.FunctionDef:
+		return c.codegenFunctionDef(x, false)
+	case *ast.AsyncFunctionDef:
+		return c.codegenFunctionDef((*ast.FunctionDef)(nil), true, x)
+	case *ast.ClassDef:
+		return c.codegenClass(x)
+	case *ast.Try:
+		return c.codegenTry(x)
+	case *ast.TryStar:
+		return c.codegenTryStar(x)
+	case *ast.With:
+		return c.codegenWith(x)
+	case *ast.AsyncWith:
+		return c.codegenAsyncWith(x)
+	case *ast.Match:
+		return c.codegenMatch(x)
+	case *ast.TypeAlias:
+		return c.codegenTypeAlias(x)
+	}
+	return nil
+}
+
+func (c *compiler) codegenStoreTarget(t ast.ExprTy, value int32) *pyerr.Exception {
+	loc := LOC(t)
+	switch x := t.(type) {
+	case *ast.Name:
+		c.storeName(loc, string(x.Id), value)
+		return nil
+	case *ast.Attribute:
+		obj := c.u.regs.alloc()
+		if ex := c.visitExpr(x.Value, obj); ex != nil {
+			return ex
+		}
+		ni := c.addName(string(x.Attr))
+		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, int32(ni), value)
+		return nil
+	case *ast.Subscript:
+		obj, sl := c.u.regs.alloc(), c.u.regs.alloc()
+		if ex := c.visitExpr(x.Value, obj); ex != nil {
+			return ex
+		}
+		if ex := c.visitExpr(x.Slice, sl); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpStoreItem, 0, obj, sl, value)
+		return nil
+	case *ast.Tuple:
+		return c.codegenUnpack(x.Elts, loc, value)
+	case *ast.List:
+		return c.codegenUnpack(x.Elts, loc, value)
+	case *ast.Starred:
+		return c.error(loc, "starred assignment target must be in a list or tuple")
+	}
+	return c.error(loc, "can't assign to %T", t)
+}
+
+func (c *compiler) codegenUnpack(elts []ast.ExprTy, loc location, value int32) *pyerr.Exception {
+	star := -1
+	for i, e := range elts {
+		if _, ok := e.(*ast.Starred); ok {
+			if star >= 0 {
+				return c.error(LOC(e), "multiple starred expressions in assignment")
+			}
+			star = i
+		}
+	}
+	n := len(elts)
+	if star < 0 {
+		base := c.u.regs.allocRun(n)
+		c.u.seq.emit(loc, bytecode.OpUnpackSequence, 0, base, value, int32(n))
+		for i, e := range elts {
+			if ex := c.codegenStoreTarget(e, base+int32(i)); ex != nil {
+				return ex
+			}
+		}
+		return nil
+	}
+	if n-1 >= 65535 {
+		return c.error(loc, "too many expressions in star-unpacking assignment")
+	}
+	base := c.u.regs.allocRun(n)
+	// OpUnpackEx's low byte is the number before the star and the high byte the
+	// number after it.
+	arg := int32(star + ((n - star - 1) << 8))
+	c.u.seq.emit(loc, bytecode.OpUnpackEx, 0, base, value, arg)
+	for i, e := range elts {
+		if s, ok := e.(*ast.Starred); ok {
+			e = s.Value
+		}
+		if ex := c.codegenStoreTarget(e, base+int32(i)); ex != nil {
+			return ex
+		}
+	}
+	return nil
+}
+
+func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
+	loc := LOC(x)
+	// Evaluate target object/subscript before the right-hand side, as CPython's
+	// AUGSTORE form does.
+	var loadTarget func(int32) *pyerr.Exception
+	var storeTarget func(int32) *pyerr.Exception
+	switch t := x.Target.(type) {
+	case *ast.Name:
+		loadTarget = func(r int32) *pyerr.Exception { c.loadName(LOC(t), string(t.Id), r); return nil }
+		storeTarget = func(r int32) *pyerr.Exception { c.storeName(loc, string(t.Id), r); return nil }
+	case *ast.Attribute:
+		obj := c.u.regs.alloc()
+		if ex := c.visitExpr(t.Value, obj); ex != nil {
+			return ex
+		}
+		ni := int32(c.addName(string(t.Attr)))
+		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(LOC(t), bytecode.OpLoadAttr, 0, r, obj, ni); return nil }
+		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, ni, r); return nil }
+	case *ast.Subscript:
+		obj, sl := c.u.regs.alloc(), c.u.regs.alloc()
+		if ex := c.visitExpr(t.Value, obj); ex != nil {
+			return ex
+		}
+		if ex := c.visitExpr(t.Slice, sl); ex != nil {
+			return ex
+		}
+		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(LOC(t), bytecode.OpGetItem, 0, r, obj, sl); return nil }
+		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(loc, bytecode.OpStoreItem, 0, obj, sl, r); return nil }
+	default:
+		return c.error(LOC(x.Target), "illegal expression for augmented assignment")
+	}
+	old := c.u.regs.alloc()
+	if ex := loadTarget(old); ex != nil {
+		return ex
+	}
+	rhs := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Value, rhs); ex != nil {
+		return ex
+	}
+	res := c.u.regs.alloc()
+	c.u.seq.emit(loc, inplaceop(x.Op), 0, res, old, rhs)
+	return storeTarget(res)
+}
+
+func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
+	loop, end, orelse := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockWhileLoop, block: loop, exit: end, loc: LOC(x)})
+	c.u.seq.useLabel(loop)
+	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
+		return ex
+	}
+	if ex := c.codegenBody(x.Body); ex != nil {
+		return ex
+	}
+	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+	c.u.seq.useLabel(orelse)
+	if ex := c.codegenBody(x.Orelse); ex != nil {
+		return ex
+	}
+	c.u.seq.useLabel(end)
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	return nil
+}
+
+func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
+	loc := LOC(x)
+	iter := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Iter, iter); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
+	loop, end, elseStart := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockForLoop, block: loop, exit: end, loc: loc, iterReg: iter})
+	c.u.seq.useLabel(loop)
+	val := c.u.regs.alloc()
+	// Exhaustion enters the else clause; break jumps directly to end.
+	c.u.seq.emitJump(loc, bytecode.OpForIter, elseStart, val, iter)
+	if ex := c.codegenStoreTarget(x.Target, val); ex != nil {
+		return ex
+	}
+	if ex := c.codegenBody(x.Body); ex != nil {
+		return ex
+	}
+	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+	c.u.seq.useLabel(elseStart)
+	if ex := c.codegenBody(x.Orelse); ex != nil {
+		return ex
+	}
+	c.u.seq.useLabel(end)
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	return nil
+}
+
+func (c *compiler) codegenBreak(x *ast.Break) *pyerr.Exception {
+	for i := len(c.u.fblocks) - 1; i >= 0; i-- {
+		fb := c.u.fblocks[i]
+		if fb.typ == fblockWhileLoop || fb.typ == fblockForLoop || fb.typ == fblockAsyncComprehensionGenerator {
+			c.u.seq.emitJump(LOC(x), bytecode.OpJump, fb.exit, 0, 0)
+			return nil
+		}
+	}
+	return c.error(LOC(x), "'break' outside loop")
+}
+
+func (c *compiler) codegenContinue(x *ast.Continue) *pyerr.Exception {
+	for i := len(c.u.fblocks) - 1; i >= 0; i-- {
+		fb := c.u.fblocks[i]
+		if fb.typ == fblockWhileLoop || fb.typ == fblockForLoop || fb.typ == fblockAsyncComprehensionGenerator {
+			c.u.seq.emitJump(LOC(x), bytecode.OpJump, fb.block, 0, 0)
+			return nil
+		}
+	}
+	return c.error(LOC(x), "'continue' not properly in loop")
+}
+
+func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
+	if c.u.scopeType == COMPILE_SCOPE_MODULE || c.u.scopeType == COMPILE_SCOPE_CLASS {
+		return c.error(LOC(x), "'return' outside function")
+	}
+	r := c.u.regs.alloc()
+	if x.Value != nil {
+		if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
+			return c.error(LOC(x.Value), "'return' with value in async generator")
+		}
+		if ex := c.visitExpr(x.Value, r); ex != nil {
+			return ex
+		}
+	} else {
+		c.emitLoadNone(LOC(x), r)
+	}
+	c.u.seq.emit(LOC(x), bytecode.OpReturn, 0, r, 0, 0)
+	return nil
+}
+
+func (c *compiler) codegenRaise(x *ast.Raise) *pyerr.Exception {
+	loc := LOC(x)
+	var exc, cause int32 = -1, -1
+	if x.Exc != nil {
+		exc = c.u.regs.alloc()
+		if ex := c.visitExpr(x.Exc, exc); ex != nil {
+			return ex
+		}
+	}
+	if x.Cause != nil {
+		cause = c.u.regs.alloc()
+		if ex := c.visitExpr(x.Cause, cause); ex != nil {
+			return ex
+		}
+	}
+	c.u.seq.emit(loc, bytecode.OpRaise, 0, exc, cause, 0)
+	return nil
+}
+
+func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
+	if c.optimize != 0 {
+		return nil
+	}
+	end := c.u.seq.newLabel()
+	if ex := c.codegenJumpIf(x.Test, end, true); ex != nil {
+		return ex
+	}
+	loc := LOC(x)
+	err := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, err, 0, 0)
+	base := c.u.regs.allocRun(3)
+	if err != base {
+		c.u.seq.emit(loc, bytecode.OpMove, 0, base, err, 0)
+	}
+	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, base+1, 0, 0)
+	if x.Msg != nil {
+		if ex := c.visitExpr(x.Msg, base+2); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 1)
+	} else {
+		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 0)
+	}
+	c.u.seq.emit(loc, bytecode.OpRaise, 0, base, -1, 0)
+	c.u.seq.useLabel(end)
+	return nil
+}
