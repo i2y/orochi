@@ -1,285 +1,532 @@
-// Translated from CPython 3.14.6 Python/codegen.c: comprehension scopes.
-// orochi: PEP 709 inlining is a register approximation of
-// push_inlined_comprehension_state; see codegenInlineComprehension.
+// Translated from CPython 3.14.6 Python/codegen.c and Python/compile.c:
+// comprehension code generation and PEP 709 inlined-comprehension scope
+// state.
+//
+// orochi: CPython isolates the iteration variables on its value stack. This
+// translation keeps each saved value in a temporary register for the duration
+// of the comprehension. CPython's END_FOR/POP_ITER and the SWAPs that keep the
+// stack in order have no register-machine runtime effect and are omitted.
 
 package compiler
 
 import (
-	"fmt"
-
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
+)
+
+const (
+	compListcomp = iota
+	compSetcomp
+	compDictcomp
+	compGenexp
 )
 
 func compName(kind int) string {
 	return []string{"<listcomp>", "<setcomp>", "<dictcomp>", "<genexpr>"}[kind]
 }
 
-func (c *compiler) compileCompLevel(gens []ast.ComprehensionTy, i int, output func() *pyerr.Exception) *pyerr.Exception {
-	g := gens[i]
-	loc := LOC(g.Iter)
-	iter := c.u.regs.alloc()
-	if i == 0 {
-		// The outermost iterable is the hidden first positional argument .0.
-		c.u.seq.emit(loc, bytecode.OpCheckFast, 0, 0, 0, 0)
-		c.u.seq.emit(loc, bytecode.OpMove, 0, iter, 0, 0)
-	} else {
-		if ex := c.visitExpr(g.Iter, iter); ex != nil {
-			return ex
+// inlinedComprehensionState is CPython's
+// _PyCompile_InlinedComprehensionState, plus the register-machine labels and
+// saved-value registers needed to implement its cleanup handler.
+type inlinedComprehensionState struct {
+	tempSymbols  map[string]int64
+	fastHidden   map[string]bool
+	pushedLocals []string
+	savedRegs    []int32 // orochi: parallel to pushedLocals; C uses the value stack
+	cleanup      label
+	bodyStart    label
+	bodyEnd      label
+	excReg       int32
+}
+
+// addCellvar is _PyCompile_DictAddObj(metadata.u_cellvars, name) for a
+// dynamically inserted cell variable.
+func (c *compiler) addCellvar(name string) int32 {
+	md := c.u.metadata
+	if i, ok := md.cellvars.get(name); ok {
+		return cellReg(i)
+	}
+	return cellReg(md.cellvars.addAt(name, len(md.cellvars.order)))
+}
+
+// addFreevar is _PyCompile_DictAddObj(metadata.u_freevars, name) for a
+// dynamically inserted free variable. Values in u_freevars count the cell
+// variables present at insertion time; this is the ordering rule behind
+// gh-128632.
+func (c *compiler) addFreevar(name string) int32 {
+	md := c.u.metadata
+	if i, ok := md.freevars.get(name); ok {
+		return freeReg(i)
+	}
+	logical := len(md.cellvars.order) + len(md.freevars.order)
+	return freeReg(md.freevars.addAt(name, logical))
+}
+
+// tweakInlinedComprehensionScopes translates
+// _PyCompile_TweakInlinedComprehensionScopes.
+func (c *compiler) tweakInlinedComprehensionScopes(loc location, entry *symtable.PySTEntryObject, state *inlinedComprehensionState) *pyerr.Exception {
+	_ = loc // C takes loc only for error reporting; Go's map operations cannot fail here.
+	inClassBlock := c.u.ste.SteType == symtable.ClassBlock && c.u.inInlinedComp == 0
+	c.u.inInlinedComp++
+
+	entry.SteSymbols.Items(func(k string, v int64) bool {
+		symbol := v
+		scope := symtable.SYMBOL_TO_SCOPE(symbol)
+		outsymbol, _ := c.u.ste.SteSymbols.Get(k)
+		outsc := symtable.SYMBOL_TO_SCOPE(outsymbol)
+
+		// If a name has different scope inside than outside the comprehension,
+		// temporarily handle it with the right scope while compiling the
+		// comprehension. Free-in-comprehension names need no special handling;
+		// cell-in-comprehension and free-outside is also uniformly *_DEREF.
+		if (scope != outsc && scope != symtable.FREE && !(scope == symtable.CELL && outsc == symtable.FREE)) || inClassBlock {
+			if state.tempSymbols == nil {
+				state.tempSymbols = make(map[string]int64)
+			}
+			c.u.ste.SteSymbols.Set(k, v)
+			state.tempSymbols[k] = outsymbol
 		}
+
+		// locals handling for names bound in comprehension (DEF_LOCAL |
+		// DEF_NONLOCAL occurs in assignment expression to nonlocal)
+		if (symbol&symtable.DEF_LOCAL != 0 && symbol&symtable.DEF_NONLOCAL == 0) || inClassBlock {
+			if !symtable.PySTIsFunctionLike(c.u.ste) {
+				// non-function scope: override this name to use fast locals
+				orig := c.u.metadata.fasthidden[k]
+				if !orig {
+					c.u.metadata.fasthidden[k] = true
+					if state.fastHidden == nil {
+						state.fastHidden = make(map[string]bool)
+					}
+					state.fastHidden[k] = true
+				}
+			}
+		}
+		return true
+	})
+	return nil
+}
+
+// revertInlinedComprehensionScopes translates
+// _PyCompile_RevertInlinedComprehensionScopes.
+func (c *compiler) revertInlinedComprehensionScopes(loc location, state *inlinedComprehensionState) *pyerr.Exception {
+	_ = loc
+	c.u.inInlinedComp--
+	if state.tempSymbols != nil {
+		for k, v := range state.tempSymbols {
+			c.u.ste.SteSymbols.Set(k, v)
+		}
+		state.tempSymbols = nil
+	}
+	if state.fastHidden != nil {
+		for k := range state.fastHidden {
+			// Set to false instead of deleting: presence in u_fasthidden is
+			// what makes the final local CO_FAST_HIDDEN, while the value says
+			// whether the name is currently overridden to be a fast local.
+			c.u.metadata.fasthidden[k] = false
+		}
+		state.fastHidden = nil
+	}
+	return nil
+}
+
+// codegenPushInlinedComprehensionLocals translates
+// codegen_push_inlined_comprehension_locals. The old value (or the old cell)
+// of every isolated variable is copied into a temporary register and the fast
+// local is cleared with NULL, the register form of LOAD_FAST_AND_CLEAR.
+func (c *compiler) codegenPushInlinedComprehensionLocals(loc location, comp *symtable.PySTEntryObject, state *inlinedComprehensionState) *pyerr.Exception {
+	// CPython computes this after tweak_inlined_comprehension_scopes has
+	// incremented u_in_inlined_comp, so it is false on the call made here. The
+	// condition is retained because it is CPython's condition.
+	inClassBlock := c.u.ste.SteType == symtable.ClassBlock && c.u.inInlinedComp == 0
+	outer := c.u.ste
+	comp.SteSymbols.Items(func(k string, v int64) bool {
+		symbol := v
+		scope := symtable.SYMBOL_TO_SCOPE(symbol)
+		outsymbol, _ := outer.SteSymbols.Get(k)
+		outsc := symtable.SYMBOL_TO_SCOPE(outsymbol)
+
+		if (symbol&symtable.DEF_LOCAL != 0 && symbol&symtable.DEF_NONLOCAL == 0) || inClassBlock {
+			// ADDOP_NAME(..., LOAD_FAST_AND_CLEAR, k, varnames): varnames is
+			// used regardless of the name's lexical scope. In a cell this copies
+			// the cell object itself, exactly as CPython's comment describes.
+			fast := c.fastReg(k)
+			save := c.u.regs.alloc()
+			c.u.seq.emit(loc, bytecode.OpMove, 0, save, fast, 0)
+			c.u.seq.emit(loc, bytecode.OpLoadNull, 0, fast, 0, 0)
+			if scope == symtable.CELL {
+				var cell int32
+				if outsc == symtable.FREE {
+					cell = c.addFreevar(k)
+				} else {
+					cell = c.addCellvar(k)
+				}
+				c.u.seq.emit(loc, bytecode.OpMakeCell, 0, cell, 0, 0) // MAKE_CELL
+			}
+			state.pushedLocals = append(state.pushedLocals, k)
+			state.savedRegs = append(state.savedRegs, save)
+		}
+		return true
+	})
+	if len(state.pushedLocals) != 0 {
+		// SETUP_FINALLY for the cleanup that restores the borrowed locals. In
+		// the register machine the handler table entry itself is the runtime
+		// effect; the protected interval starts at the comprehension proper.
+		state.cleanup = c.u.seq.newLabel()
+		state.bodyStart = c.u.seq.newLabel()
+		state.bodyEnd = c.u.seq.newLabel()
+		state.excReg = c.u.regs.alloc()
+		c.u.seq.protect(state.bodyStart, state.bodyEnd, state.cleanup, state.excReg, false)
+	}
+	return nil
+}
+
+// pushInlinedComprehensionState translates push_inlined_comprehension_state.
+func (c *compiler) pushInlinedComprehensionState(loc location, comp *symtable.PySTEntryObject, state *inlinedComprehensionState) *pyerr.Exception {
+	if ex := c.tweakInlinedComprehensionScopes(loc, comp, state); ex != nil {
+		return ex
+	}
+	return c.codegenPushInlinedComprehensionLocals(loc, comp, state)
+}
+
+// restoreInlinedComprehensionLocals translates
+// restore_inlined_comprehension_locals. STORE_FAST_MAYBE_NULL is an ordinary
+// register move because NULL is a first-class register value in orochi.
+func (c *compiler) restoreInlinedComprehensionLocals(loc location, state *inlinedComprehensionState) *pyerr.Exception {
+	for i := len(state.pushedLocals) - 1; i >= 0; i-- {
+		k := state.pushedLocals[i]
+		fast := c.fastReg(k)
+		c.u.seq.emit(loc, bytecode.OpMove, 0, fast, state.savedRegs[i], 0)
+	}
+	return nil
+}
+
+// codegenPopInlinedComprehensionLocals translates
+// codegen_pop_inlined_comprehension_locals. POP_BLOCK has no runtime form in
+// orochi's handler-table model; the normal path jumps over the cleanup
+// exactly as CPython's does.
+func (c *compiler) codegenPopInlinedComprehensionLocals(loc location, state *inlinedComprehensionState) *pyerr.Exception {
+	if len(state.pushedLocals) == 0 {
+		return nil
+	}
+	c.u.seq.useLabel(state.bodyEnd)
+	end := c.u.seq.newLabel()
+	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+
+	c.u.seq.useLabel(state.cleanup)
+	// The incomplete comprehension result need not be discarded explicitly:
+	// unlike a value stack, a register frame does not have values beneath the
+	// exception that must be popped before control can continue.
+	if ex := c.restoreInlinedComprehensionLocals(loc, state); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, state.excReg, -1, 0)
+
+	c.u.seq.useLabel(end)
+	if ex := c.restoreInlinedComprehensionLocals(loc, state); ex != nil {
+		return ex
+	}
+	state.pushedLocals = nil
+	state.savedRegs = nil
+	return nil
+}
+
+// popInlinedComprehensionState translates pop_inlined_comprehension_state.
+func (c *compiler) popInlinedComprehensionState(loc location, state *inlinedComprehensionState) *pyerr.Exception {
+	if ex := c.codegenPopInlinedComprehensionLocals(loc, state); ex != nil {
+		return ex
+	}
+	return c.revertInlinedComprehensionScopes(loc, state)
+}
+
+// codegenComprehensionIter translates codegen_comprehension_iter for the
+// outermost iterable, whose iterator is made by the caller.
+func (c *compiler) codegenComprehensionIter(g ast.ComprehensionTy, dst int32) *pyerr.Exception {
+	if ex := c.visitExpr(g.Iter, dst); ex != nil {
+		return ex
 	}
 	if g.IsAsync != 0 {
-		if i > 0 {
-			// The caller made the outermost iterable's iterator
-			// (codegen_comprehension_iter); a sub-iter is made here.
-			c.u.seq.emit(loc, bytecode.OpGetAIter, 0, iter, iter, 0)
-		}
-		loop, end, except := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-		astart, aend := c.u.seq.newLabel(), c.u.seq.newLabel()
-		exc := c.u.regs.alloc()
-		c.u.seq.useLabel(loop)
-		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockAsyncComprehensionGenerator, block: loop, exit: end, loc: loc})
-		c.u.seq.useLabel(astart)
-		c.u.seq.protect(astart, aend, except, exc, false)
-		awaitable := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpGetANext, 0, awaitable, iter, 0)
-		if ex := c.emitYieldFromReady(loc, awaitable, awaitable, true); ex != nil {
-			return ex
-		}
-		c.u.seq.useLabel(aend)
-		if ex := c.codegenStoreTarget(g.Target, awaitable); ex != nil {
-			return ex
-		}
-		for _, cond := range g.Ifs {
-			if ex := c.codegenJumpIf(cond, loop, false); ex != nil {
-				return ex
-			}
-		}
-		if i+1 == len(gens) {
-			if ex := output(); ex != nil {
-				return ex
-			}
-		} else {
-			if ex := c.compileCompLevel(gens, i+1, output); ex != nil {
-				return ex
-			}
-		}
-		c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
-		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
-		c.u.seq.useLabel(except)
-		c.u.seq.emit(loc, bytecode.OpEndAsyncFor, 0, exc, iter, 0)
-		c.u.seq.useLabel(end)
-		return nil
-	}
-	if i > 0 {
-		c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
-	}
-	loop, end := c.u.seq.newLabel(), c.u.seq.newLabel()
-	c.u.seq.useLabel(loop)
-	val := c.u.regs.alloc()
-	c.u.seq.emitJump(loc, bytecode.OpForIter, end, val, iter)
-	if ex := c.codegenStoreTarget(g.Target, val); ex != nil {
-		return ex
-	}
-	for _, cond := range g.Ifs {
-		if ex := c.codegenJumpIf(cond, loop, false); ex != nil {
-			return ex
-		}
-	}
-	if i+1 == len(gens) {
-		if ex := output(); ex != nil {
-			return ex
-		}
+		c.u.seq.emit(LOC(g.Iter), bytecode.OpGetAIter, 0, dst, dst, 0)
 	} else {
-		if ex := c.compileCompLevel(gens, i+1, output); ex != nil {
-			return ex
-		}
+		c.u.seq.emit(LOC(g.Iter), bytecode.OpGetIter, 0, dst, dst, 0)
 	}
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
-	c.u.seq.useLabel(end)
 	return nil
 }
 
-func targetNames(t ast.ExprTy, out map[string]bool) {
-	switch x := t.(type) {
-	case *ast.Name:
-		out[string(x.Id)] = true
-	case *ast.Tuple:
-		for _, e := range x.Elts {
-			targetNames(e, out)
-		}
+func singleComprehensionElement(e ast.ExprTy) ast.ExprTy {
+	var elts []ast.ExprTy
+	switch x := e.(type) {
 	case *ast.List:
-		for _, e := range x.Elts {
-			targetNames(e, out)
-		}
-	case *ast.Starred:
-		targetNames(x.Value, out)
+		elts = x.Elts
+	case *ast.Tuple:
+		elts = x.Elts
+	default:
+		return nil
 	}
+	if len(elts) != 1 {
+		return nil
+	}
+	if _, starred := elts[0].(*ast.Starred); starred {
+		return nil
+	}
+	return elts[0]
 }
 
-func (c *compiler) compileInlineCompLevel(gens []ast.ComprehensionTy, i int, outer int32, output func() *pyerr.Exception) *pyerr.Exception {
-	g := gens[i]
-	loc := LOC(g.Iter)
-	iter := outer
-	if i > 0 {
-		iter = c.u.regs.alloc()
-		if ex := c.visitExpr(g.Iter, iter); ex != nil {
+// codegenComprehensionOutput is the shared terminal switch of
+// codegen_sync_comprehension_generator and
+// codegen_async_comprehension_generator.
+func (c *compiler) codegenComprehensionOutput(kind int, elt, val ast.ExprTy, container int32) *pyerr.Exception {
+	eltLoc := LOC(elt)
+	e := c.u.regs.alloc()
+	if ex := c.visitExpr(elt, e); ex != nil {
+		return ex
+	}
+	switch kind {
+	case compGenexp:
+		if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
+			c.u.seq.emit(eltLoc, bytecode.OpIntrinsic1, 0, e, e, INTRINSIC_ASYNC_GEN_WRAP)
+		}
+		c.u.seq.emit(eltLoc, bytecode.OpYield, 0, e, e, -1)
+	case compListcomp:
+		c.u.seq.emit(eltLoc, bytecode.OpListAppend, 0, container, e, 0)
+	case compSetcomp:
+		c.u.seq.emit(eltLoc, bytecode.OpSetAdd, 0, container, e, 0)
+	case compDictcomp:
+		v := c.u.regs.alloc()
+		if ex := c.visitExpr(val, v); ex != nil {
 			return ex
 		}
-		c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
+		vl := LOC(val)
+		span := location{Lineno: eltLoc.Lineno, EndLineno: vl.EndLineno, ColOffset: eltLoc.ColOffset, EndColOffset: vl.EndColOffset}
+		c.u.seq.emit(span, bytecode.OpMapAdd, 0, container, e, v)
+	default:
+		return c.systemError("unknown comprehension type %d", kind)
 	}
-	loop, end := c.u.seq.newLabel(), c.u.seq.newLabel()
-	c.u.seq.useLabel(loop)
-	val := c.u.regs.alloc()
-	c.u.seq.emitJump(loc, bytecode.OpForIter, end, val, iter)
-	if ex := c.codegenStoreTarget(g.Target, val); ex != nil {
+	return nil
+}
+
+// codegenSyncComprehensionGenerator translates
+// codegen_sync_comprehension_generator. iterReg is meaningful only when
+// iterOnStack is true: it is the register that already holds the outermost
+// iterator in an inlined comprehension.
+func (c *compiler) codegenSyncComprehensionGenerator(loc location, gens []ast.ComprehensionTy, genIndex, depth int,
+	elt, val ast.ExprTy, kind int, iterOnStack bool, iterReg int32, container int32) *pyerr.Exception {
+	g := gens[genIndex]
+	start, anchor, ifCleanup := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	haveLoop := true
+	iter := iterReg
+	var item int32
+
+	if !iterOnStack {
+		if genIndex == 0 {
+			// The outermost iterator is the implicit positional argument .0.
+			iter = 0
+		} else {
+			if one := singleComprehensionElement(g.Iter); one != nil {
+				// CPython's fast path for `for x in [expr]` and `for x in (expr,)`:
+				// evaluate the single element and omit the loop entirely.
+				item = c.u.regs.alloc()
+				if ex := c.visitExpr(one, item); ex != nil {
+					return ex
+				}
+				haveLoop = false
+			} else {
+				iter = c.u.regs.alloc()
+				if ex := c.visitExpr(g.Iter, iter); ex != nil {
+					return ex
+				}
+				c.u.seq.emit(LOC(g.Iter), bytecode.OpGetIter, 0, iter, iter, 0)
+			}
+		}
+	}
+
+	if haveLoop {
+		depth++
+		c.u.seq.useLabel(start)
+		item = c.u.regs.alloc()
+		c.u.seq.emitJump(LOC(g.Iter), bytecode.OpForIter, anchor, item, iter)
+	}
+	if ex := c.codegenStoreTarget(g.Target, item); ex != nil {
 		return ex
 	}
 	for _, cond := range g.Ifs {
-		if ex := c.codegenJumpIf(cond, loop, false); ex != nil {
+		if ex := c.codegenJumpIf(cond, ifCleanup, false); ex != nil {
 			return ex
 		}
 	}
-	if i+1 == len(gens) {
-		if ex := output(); ex != nil {
-			return ex
-		}
-	} else {
-		if ex := c.compileInlineCompLevel(gens, i+1, -1, output); ex != nil {
+
+	genIndex++
+	if genIndex < len(gens) {
+		if ex := c.codegenComprehensionGenerator(loc, gens, genIndex, depth, elt, val, kind, false, -1, container); ex != nil {
 			return ex
 		}
 	}
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
-	c.u.seq.useLabel(end)
+	if genIndex >= len(gens) {
+		if ex := c.codegenComprehensionOutput(kind, elt, val, container); ex != nil {
+			return ex
+		}
+	}
+
+	c.u.seq.useLabel(ifCleanup)
+	if haveLoop {
+		eltLoc := LOC(elt)
+		c.u.seq.emitJump(eltLoc, bytecode.OpJump, start, 0, 0)
+		c.u.seq.useLabel(anchor)
+		// END_FOR and POP_ITER only balance CPython's value stack; abandoning
+		// the iterator register has the same effect here.
+	}
 	return nil
 }
 
-// codegenInlineComprehension is the register form of PEP 709 inlining. The
-// iteration variables become hidden fast variables of the containing scope;
-// their previous values are saved and restored around the comprehension.
-func (c *compiler) codegenInlineComprehension(owner ast.ExprTy, elt, val ast.ExprTy, gens []ast.ComprehensionTy, kind int, dst int32) *pyerr.Exception {
-	loc := LOC(owner)
-	vars := map[string]bool{}
-	for _, g := range gens {
-		targetNames(g.Target, vars)
-	}
-	// codegen_comprehension_iter: the outermost iterable is evaluated in
-	// the enclosing scope, before the iteration variables are saved.
-	outer := c.u.regs.alloc()
-	if ex := c.visitExpr(gens[0].Iter, outer); ex != nil {
-		return ex
-	}
-	c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetIter, 0, outer, outer, 0)
-	c.u.inlineCompVars = append(c.u.inlineCompVars, vars)
-	defer func() { c.u.inlineCompVars = c.u.inlineCompVars[:len(c.u.inlineCompVars)-1] }()
-	// Save all pre-existing iteration variables before building the result.
-	saves := map[string]int32{}
-	for name := range vars {
-		fast := c.hiddenFastReg(c.maybeMangle(name))
-		save := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpMove, 0, save, fast, 0)
-		saves[name] = save
-	}
-	container := dst
-	switch kind {
-	case 0:
-		c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
-	case 1:
-		c.u.seq.emit(loc, bytecode.OpBuildSet, 0, container, container, 0)
-	case 2:
-		c.u.seq.emit(loc, bytecode.OpBuildMap, 0, container, container, 0)
-	}
-	output := func() *pyerr.Exception {
-		e := c.u.regs.alloc()
-		if ex := c.visitExpr(elt, e); ex != nil {
-			return ex
-		}
-		switch kind {
-		case 0:
-			c.u.seq.emit(LOC(elt), bytecode.OpListAppend, 0, container, e, 0)
-		case 1:
-			c.u.seq.emit(LOC(elt), bytecode.OpSetAdd, 0, container, e, 0)
-		case 2:
-			v := c.u.regs.alloc()
-			if ex := c.visitExpr(val, v); ex != nil {
+// codegenAsyncComprehensionGenerator translates
+// codegen_async_comprehension_generator, including its iter_on_stack case for
+// inlined asynchronous comprehensions.
+func (c *compiler) codegenAsyncComprehensionGenerator(loc location, gens []ast.ComprehensionTy, genIndex, depth int,
+	elt, val ast.ExprTy, kind int, iterOnStack bool, iterReg int32, container int32) *pyerr.Exception {
+	g := gens[genIndex]
+	start, except, ifCleanup := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	iter := iterReg
+	if !iterOnStack {
+		if genIndex == 0 {
+			iter = 0
+		} else {
+			iter = c.u.regs.alloc()
+			if ex := c.visitExpr(g.Iter, iter); ex != nil {
 				return ex
 			}
-			c.u.seq.emit(LOC(elt), bytecode.OpMapAdd, 0, container, e, v)
+			c.u.seq.emit(LOC(g.Iter), bytecode.OpGetAIter, 0, iter, iter, 0)
 		}
-		return nil
 	}
-	if ex := c.compileInlineCompLevel(gens, 0, outer, output); ex != nil {
+
+	c.u.seq.useLabel(start)
+	if ex := c.pushFBlock(loc, fblockAsyncComprehensionGenerator, start, noLabel, nil); ex != nil {
 		return ex
 	}
-	// Restore the variables that the hidden comprehension machinery borrowed.
-	for name, save := range saves {
-		fast := c.hiddenFastReg(c.maybeMangle(name))
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, fast, save, 0)
+	bodyEnd := c.u.seq.newLabel()
+	exc := c.u.regs.alloc()
+	// SETUP_FINALLY except. The protected region is re-entered through the
+	// backward jump on every iteration, as CPython's range around GET_ANEXT is.
+	c.u.seq.protect(start, bodyEnd, except, exc, false)
+	awaitable := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpGetANext, 0, awaitable, iter, 0)
+	if ex := c.emitYieldFromReady(loc, awaitable, awaitable, true); ex != nil {
+		return ex
 	}
+	if ex := c.codegenStoreTarget(g.Target, awaitable); ex != nil {
+		return ex
+	}
+	for _, cond := range g.Ifs {
+		if ex := c.codegenJumpIf(cond, ifCleanup, false); ex != nil {
+			return ex
+		}
+	}
+
+	depth++
+	genIndex++
+	if genIndex < len(gens) {
+		if ex := c.codegenComprehensionGenerator(loc, gens, genIndex, depth, elt, val, kind, false, -1, container); ex != nil {
+			return ex
+		}
+	}
+	if genIndex >= len(gens) {
+		if ex := c.codegenComprehensionOutput(kind, elt, val, container); ex != nil {
+			return ex
+		}
+	}
+
+	c.u.seq.useLabel(ifCleanup)
+	eltLoc := LOC(elt)
+	c.u.seq.emitJump(eltLoc, bytecode.OpJump, start, 0, 0)
+	c.u.seq.useLabel(bodyEnd)
+	c.popFBlock(fblockAsyncComprehensionGenerator, start)
+	c.u.seq.useLabel(except)
+	c.u.seq.emit(loc, bytecode.OpEndAsyncFor, 0, exc, iter, 0)
 	return nil
 }
 
+// codegenComprehensionGenerator translates codegen_comprehension_generator.
+func (c *compiler) codegenComprehensionGenerator(loc location, gens []ast.ComprehensionTy, genIndex, depth int,
+	elt, val ast.ExprTy, kind int, iterOnStack bool, iterReg int32, container int32) *pyerr.Exception {
+	if gens[genIndex].IsAsync != 0 {
+		return c.codegenAsyncComprehensionGenerator(loc, gens, genIndex, depth, elt, val, kind, iterOnStack, iterReg, container)
+	}
+	return c.codegenSyncComprehensionGenerator(loc, gens, genIndex, depth, elt, val, kind, iterOnStack, iterReg, container)
+}
+
+// codegenComprehension translates codegen_comprehension. Inlining is selected
+// exclusively by ste_comp_inlined, including asynchronous list, set and dict
+// comprehensions.
 func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, gens []ast.ComprehensionTy, kind int, dst int32) *pyerr.Exception {
 	if len(gens) == 0 {
 		return c.systemError("comprehension without generators")
 	}
-	if kind != 3 {
-		async := false
-		for _, g := range gens {
-			if g.IsAsync != 0 {
-				async = true
-			}
-		}
-		if !async {
-			return c.codegenInlineComprehension(owner, elt, val, gens, kind, dst)
-		}
+	entry := symtable.PySymtableLookup(c.st, owner)
+	if entry == nil {
+		return c.systemError("missing symtable entry for %s", compName(kind))
 	}
+	isInlined := entry.SteCompInlined
+	isAsyncComprehension := entry.SteCoroutine
 	loc := LOC(owner)
-	if !c.enterScope(compName(kind), COMPILE_SCOPE_COMPREHENSION, owner, loc.Lineno, "", 1, 0, 0) {
-		return c.err
-	}
-	container := int32(-1)
-	if kind != 3 {
-		container = c.u.regs.alloc()
-		switch kind {
-		case 0:
-			c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
-		case 1:
-			c.u.seq.emit(loc, bytecode.OpBuildSet, 0, container, container, 0)
-		case 2:
-			c.u.seq.emit(loc, bytecode.OpBuildMap, 0, container, container, 0)
-		}
-	}
-	output := func() *pyerr.Exception {
-		e := c.u.regs.alloc()
-		if ex := c.visitExpr(elt, e); ex != nil {
+	outermost := gens[0]
+
+	var inlineState inlinedComprehensionState
+	outerIter := int32(-1)
+	if isInlined {
+		outerIter = c.u.regs.alloc()
+		if ex := c.codegenComprehensionIter(outermost, outerIter); ex != nil {
 			return ex
 		}
-		switch kind {
-		case 0:
-			c.u.seq.emit(LOC(elt), bytecode.OpListAppend, 0, container, e, 0)
-		case 1:
-			c.u.seq.emit(LOC(elt), bytecode.OpSetAdd, 0, container, e, 0)
-		case 2:
-			v := c.u.regs.alloc()
-			if ex := c.visitExpr(val, v); ex != nil {
-				return ex
-			}
-			c.u.seq.emit(LOC(elt), bytecode.OpMapAdd, 0, container, e, v)
-		case 3:
-			if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
-				c.u.seq.emit(LOC(elt), bytecode.OpIntrinsic1, 0, e, e, INTRINSIC_ASYNC_GEN_WRAP)
-			}
-			c.u.seq.emit(LOC(elt), bytecode.OpYield, 0, e, e, -1)
+		if ex := c.pushInlinedComprehensionState(loc, entry, &inlineState); ex != nil {
+			return ex
 		}
-		return nil
+	} else {
+		if !c.enterScope(compName(kind), COMPILE_SCOPE_COMPREHENSION, owner, loc.Lineno, "", 1, 0, 0) {
+			return c.err
+		}
 	}
-	if ex := c.compileCompLevel(gens, 0, output); ex != nil {
-		c.exitScope()
+
+	if len(inlineState.pushedLocals) != 0 {
+		c.u.seq.useLabel(inlineState.bodyStart)
+	}
+	container := dst
+	if !isInlined {
+		container = c.u.regs.alloc()
+	}
+	if kind != compGenexp {
+		switch kind {
+		case compListcomp:
+			c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
+		case compSetcomp:
+			c.u.seq.emit(loc, bytecode.OpBuildSet, 0, container, container, 0)
+		case compDictcomp:
+			c.u.seq.emit(loc, bytecode.OpBuildMap, 0, container, container, 0)
+		default:
+			if !isInlined {
+				c.exitScope()
+			}
+			return c.systemError("unknown comprehension type %d", kind)
+		}
+		// CPython's SWAP 2 keeps the iterator underneath the new container on
+		// the value stack. The two already live in distinct registers here.
+	}
+
+	if ex := c.codegenComprehensionGenerator(loc, gens, 0, 0, elt, val, kind, isInlined, outerIter, container); ex != nil {
+		if !isInlined {
+			c.exitScope()
+		}
 		return ex
 	}
-	if kind == 3 {
+
+	if isInlined {
+		return c.popInlinedComprehensionState(loc, &inlineState)
+	}
+
+	if kind != compGenexp {
+		c.u.seq.emit(LOC(owner), bytecode.OpReturn, 0, container, 0, 0)
+	}
+	if kind == compGenexp {
 		// codegen_wrap_in_stopiteration_handler for generator expressions.
 		start, end, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 		exc := c.u.regs.allocRun(2)
@@ -293,19 +540,16 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 		out := c.u.regs.alloc()
 		c.u.seq.emit(noLocation, bytecode.OpIntrinsic1, 0, out, exc, INTRINSIC_STOPITERATION_ERROR)
 		c.u.seq.emit(noLocation, bytecode.OpReraise, 0, out, exc+1, 0)
-	} else {
-		ret := c.u.regs.alloc()
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, ret, container, 0)
-		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, ret, 0, 0)
 	}
-	co, ex := c.optimizeAndAssemble(false)
+	co, ex := c.optimizeAndAssemble(true)
 	c.exitScope()
 	if ex != nil {
 		return ex
 	}
-	// Closure, when the comprehension uses outer variables.
+
+	// codegen_make_closure.
 	flags := 0
-	var closure int32 = -1
+	closure := int32(-1)
 	for _, k := range co.LocalsPlusKinds {
 		if k&CO_FAST_FREE != 0 {
 			closure = c.u.regs.alloc()
@@ -327,35 +571,17 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 	} else {
 		c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, fn, int32(ci), -1)
 	}
-	// codegen_comprehension_iter: the function takes the outermost
-	// iterable's iterator as .0.
+
 	outer := c.u.regs.alloc()
-	if ex := c.visitExpr(gens[0].Iter, outer); ex != nil {
+	if ex := c.codegenComprehensionIter(outermost, outer); ex != nil {
 		return ex
 	}
-	if gens[0].IsAsync != 0 {
-		c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetAIter, 0, outer, outer, 0)
-	} else {
-		c.u.seq.emit(LOC(gens[0].Iter), bytecode.OpGetIter, 0, outer, outer, 0)
-	}
 	c.emitCallRun(loc, dst, fn, outer)
-	isAsync := false
-	for _, g := range gens {
-		if g.IsAsync != 0 {
-			isAsync = true
-		}
-	}
-	if isAsync && kind != 3 {
+	if isAsyncComprehension && kind != compGenexp {
 		c.u.seq.emit(loc, bytecode.OpGetAwaitable, 0, dst, dst, 0)
 		if ex := c.emitYieldFromReady(loc, dst, dst, true); ex != nil {
 			return ex
 		}
 	}
 	return nil
-}
-
-func (c *compiler) codegenAsyncComprehensionFallback(owner ast.ExprTy, dst int32) *pyerr.Exception {
-	// The async comprehension structure is translated in a later pass. A
-	// compile-time SystemError is more useful than silently incorrect control flow.
-	return c.systemError("orochi: async comprehensions are not compiled yet (%s)", fmt.Sprintf("%T", owner))
 }

@@ -64,8 +64,10 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 		return ex
 	}
 	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
-	c.u.seq.useLabel(finalEnd)
+	// RERAISE 0 is in the cleanup range, so POP_EXCEPT_AND_RERAISE restores
+	// the handled exception before the exception propagates.
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0)
+	c.u.seq.useLabel(finalEnd)
 
 	// An exception inside the exceptional finalbody restores the previous
 	// handled exception and propagates the new one with its raising instruction.
@@ -171,9 +173,10 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		c.u.seq.useLabel(next)
 	}
 	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
-	c.u.seq.useLabel(outerEnd)
-	// No exception type matched: propagate the original exception outside this try.
+	// No exception type matched: RERAISE 0, in the cleanup range, whose
+	// handler restores the handled exception before the exception propagates.
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0)
+	c.u.seq.useLabel(outerEnd)
 
 	c.u.seq.useLabel(outerCleanup)
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
@@ -182,93 +185,269 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	return nil
 }
 
+// codegenTryStar is codegen_try_star.
 func (c *compiler) codegenTryStar(x *ast.TryStar) *pyerr.Exception {
-	// Translate the exception-group control flow in its register form. The list
-	// of exceptions to reraise is kept in result; current is the unmatched rest.
 	if len(x.Finalbody) != 0 {
-		// try* finally has the same outer finally shape as try/finally.
-		tx := &ast.Try{Loc: x.Loc, Body: x.Body, Handlers: x.Handlers, Orelse: x.Orelse, Finalbody: x.Finalbody}
-		return c.codegenTryFinally(tx)
+		return c.codegenTryStarFinally(x)
 	}
-	loc := LOC(x)
-	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
-	bodyStart, bodyEnd, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-	outerStart, outerEnd, outerCleanup := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-	end, reraiseStar := c.u.seq.newLabel(), c.u.seq.newLabel()
-	exc, outerExc := c.u.regs.alloc(), c.u.regs.allocRun(2)
+	return c.codegenTryStarExcept(x)
+}
 
-	c.u.seq.useLabel(bodyStart)
-	c.u.seq.protect(bodyStart, bodyEnd, handler, exc, false)
-	c.pushFBlock(loc, fblockTryExcept, bodyStart, noLabel, nil)
+// codegenTryStarFinally is codegen_try_star_finally, in the register form
+// of codegenTryFinally: the handler of the body's range is the exceptional
+// entry to the finally block (SETUP_FINALLY end), and a nested cleanup range
+// covers that finally block (SETUP_CLEANUP cleanup).
+func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
+	loc := LOC(x)
+
+	body, bodyEnd, end := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	exit, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel()
+	exc := c.u.regs.alloc()
+	/* `try` block */
+	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // SETUP_FINALLY end
+
+	c.u.seq.useLabel(body)
+	c.u.seq.protect(body, bodyEnd, end, exc, false)
+	if ex := c.pushFBlock(loc, fblockFinallyTry, body, end, x.Finalbody); ex != nil {
+		return ex
+	}
+
+	if len(x.Handlers) != 0 {
+		if ex := c.codegenTryStarExcept(x); ex != nil {
+			return ex
+		}
+	} else {
+		if ex := c.codegenBody(x.Body); ex != nil {
+			return ex
+		}
+	}
+	c.u.seq.useLabel(bodyEnd) // POP_BLOCK
+	c.popFBlock(fblockFinallyTry, body)
+	if ex := c.codegenBody(x.Finalbody); ex != nil {
+		return ex
+	}
+
+	c.u.seq.emitJump(noLocation, bytecode.OpJump, exit, 0, 0)
+
+	/* `finally` block */
+	c.u.seq.useLabel(end)
+
+	// SETUP_CLEANUP cleanup; PUSH_EXC_INFO
+	finalStart, finalEnd := c.u.seq.newLabel(), c.u.seq.newLabel()
+	cleanupExc := c.u.regs.allocRun(2)
+	save := c.u.regs.alloc()
+	c.u.seq.useLabel(finalStart)
+	c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
+	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
+	if ex := c.pushFBlock(noLocation, fblockFinallyEnd, end, noLabel, nil); ex != nil {
+		return ex
+	}
+	c.currentFBlock().saveReg = save
+
+	if ex := c.codegenBody(x.Finalbody); ex != nil {
+		return ex
+	}
+
+	c.popFBlock(fblockFinallyEnd, end)
+	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0) // RERAISE 0
+	c.u.seq.useLabel(finalEnd)
+
+	c.u.seq.useLabel(cleanup)
+	// POP_EXCEPT_AND_RERAISE
+	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
+	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, cleanupExc, cleanupExc+1, 0)
+
+	c.u.seq.useLabel(exit)
+	return nil
+}
+
+// codegenTryStarExcept is codegen_try_star_except. The registers stand for
+// the value stack of the C comments: orig is the exception group the body
+// raised, res the list of the exceptions raised and reraised in the except*
+// blocks, rest the part of orig that no block has matched yet.
+func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
+	loc := LOC(x)
+
+	body, bodyEnd, except := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	orelse, end, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
+	reraise_star := c.u.seq.newLabel()
+	orig := c.u.regs.alloc()
+
+	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // SETUP_FINALLY except
+
+	c.u.seq.useLabel(body)
+	c.u.seq.protect(body, bodyEnd, except, orig, false)
+	if ex := c.pushFBlock(loc, fblockTryExcept, body, noLabel, nil); ex != nil {
+		return ex
+	}
 	if ex := c.codegenBody(x.Body); ex != nil {
 		return ex
 	}
-	c.popFBlock(fblockTryExcept, bodyStart)
-	c.u.seq.useLabel(bodyEnd)
-	if ex := c.codegenBody(x.Orelse); ex != nil {
+	c.popFBlock(fblockTryExcept, body)
+	c.u.seq.useLabel(bodyEnd) // POP_BLOCK
+	c.u.seq.emitJump(noLocation, bytecode.OpJump, orelse, 0, 0)
+	n := len(x.Handlers)
+
+	c.u.seq.useLabel(except)
+
+	// SETUP_CLEANUP cleanup; PUSH_EXC_INFO
+	cleanupStart, cleanupEnd := c.u.seq.newLabel(), c.u.seq.newLabel()
+	cleanupExc := c.u.regs.allocRun(2)
+	save := c.u.regs.alloc()
+	c.u.seq.useLabel(cleanupStart)
+	c.u.seq.protect(cleanupStart, cleanupEnd, cleanup, cleanupExc, true)
+	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, orig, 0)
+
+	/* Runtime will push a block here, so we need to account for that */
+	if ex := c.pushFBlock(loc, fblockExceptionGroupHandler, noLabel, noLabel, "except handler"); ex != nil {
 		return ex
 	}
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
 
-	c.u.seq.useLabel(handler)
-	save := c.u.regs.alloc()
-	c.u.seq.useLabel(outerStart)
-	c.u.seq.protect(outerStart, outerEnd, outerCleanup, outerExc, true)
-	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
-	result := c.u.regs.alloc()
-	c.u.seq.emit(noLocation, bytecode.OpBuildList, 0, result, result, 0)
-	current := exc
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockExceptionGroupHandler, block: noLabel, loc: loc, datum: "except handler"})
-	for _, h0 := range x.Handlers {
-		h := h0.(*ast.ExceptHandler)
-		next, noMatch := c.u.seq.newLabel(), c.u.seq.newLabel()
-		c.u.seq.emit(LOC(h), bytecode.OpNop, 0, 0, 0, 0)
-		if h.Type != nil {
+	res, rest := c.u.regs.alloc(), c.u.regs.alloc()
+	for i, h0 := range x.Handlers {
+		handler := h0.(*ast.ExceptHandler)
+		loc := LOC(handler)
+		next_except := c.u.seq.newLabel()
+		except = next_except
+		except_with_error := c.u.seq.newLabel()
+		no_match := c.u.seq.newLabel()
+		if i == 0 {
+			/* create empty list for exceptions raised/reraise in the except* blocks */
+			/*
+			   [orig]       BUILD_LIST
+			*/
+			/* Create a copy of the original EG */
+			/*
+			   [orig, []]   COPY 2
+			   [orig, [], exc]
+			*/
+			c.u.seq.emit(loc, bytecode.OpBuildList, 0, res, res, 0)
+			c.u.seq.emit(loc, bytecode.OpMove, 0, rest, orig, 0)
+		}
+		match := rest
+		if handler.Type != nil {
 			t := c.u.regs.alloc()
-			if ex := c.visitExpr(h.Type, t); ex != nil {
+			if ex := c.visitExpr(handler.Type, t); ex != nil {
 				return ex
 			}
 			pair := c.u.regs.allocRun(2)
-			c.u.seq.emit(LOC(h), bytecode.OpCheckEgMatch, 0, pair, current, t)
-			c.u.seq.emitJump(LOC(h), bytecode.OpJumpIfNone, noMatch, pair, 0)
-			current = pair + 1 // rest
-			matched := pair
-			name := string(h.Name)
-			if name != "" {
-				c.storeName(LOC(h), name, matched)
-			}
-			c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockHandlerCleanup, block: noLabel, loc: LOC(h), datum: name, saveReg: save})
-			if ex := c.codegenBody(h.Body); ex != nil {
-				return ex
-			}
-			c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
-			if name != "" {
-				r := c.u.regs.alloc()
-				c.emitLoadNone(noLocation, r)
-				c.storeName(noLocation, name, r)
-				c.deleteName(noLocation, name)
-			}
-			c.u.seq.emitJump(noLocation, bytecode.OpJump, next, 0, 0)
+			// CHECK_EG_MATCH: [orig, res, rest/exc, match?]
+			c.u.seq.emit(loc, bytecode.OpCheckEgMatch, 0, pair, rest, t)
+			c.u.seq.emit(loc, bytecode.OpMove, 0, rest, pair+1, 0)
+			match = pair
+			c.u.seq.emitJump(loc, bytecode.OpJumpIfNone, no_match, match, 0)
 		}
-		c.u.seq.useLabel(noMatch)
-		c.u.seq.useLabel(next)
+
+		cleanup_body, cleanup_bodyEnd := c.u.seq.newLabel(), c.u.seq.newLabel()
+		cleanup_end := c.u.seq.newLabel()
+
+		name := string(handler.Name)
+		if name != "" {
+			c.storeName(loc, name, match)
+		}
+		// else: POP_TOP the match
+
+		/*
+		  try:
+		      # body
+		  except type as name:
+		      try:
+		          # body
+		      finally:
+		          name = None # in case body contains "del name"
+		          del name
+		*/
+		/* second try: */
+		innerExc := c.u.regs.allocRun(2)
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // SETUP_CLEANUP cleanup_end
+
+		c.u.seq.useLabel(cleanup_body)
+		c.u.seq.protect(cleanup_body, cleanup_bodyEnd, cleanup_end, innerExc, true)
+		if ex := c.pushFBlock(loc, fblockHandlerCleanup, cleanup_body, noLabel, name); ex != nil {
+			return ex
+		}
+		c.currentFBlock().saveReg = save
+
+		/* second # body */
+		if ex := c.codegenBody(handler.Body); ex != nil {
+			return ex
+		}
+		c.popFBlock(fblockHandlerCleanup, cleanup_body)
+		/* name = None; del name; # artificial */
+		c.u.seq.useLabel(cleanup_bodyEnd) // POP_BLOCK
+		if name != "" {
+			r := c.u.regs.alloc()
+			c.emitLoadNone(noLocation, r)
+			c.storeName(noLocation, name, r)
+			c.deleteName(noLocation, name)
+		}
+		c.u.seq.emitJump(noLocation, bytecode.OpJump, except, 0, 0)
+
+		/* except: */
+		c.u.seq.useLabel(cleanup_end)
+
+		/* name = None; del name; # artificial */
+		if name != "" {
+			r := c.u.regs.alloc()
+			c.emitLoadNone(noLocation, r)
+			c.storeName(noLocation, name, r)
+			c.deleteName(noLocation, name)
+		}
+
+		/* add exception raised to the res list */
+		c.u.seq.emit(noLocation, bytecode.OpListAppend, 0, res, innerExc, 0) // LIST_APPEND 3: exc
+		// POP_TOP: lasti
+		c.u.seq.emitJump(noLocation, bytecode.OpJump, except_with_error, 0, 0)
+
+		c.u.seq.useLabel(except)
+		c.u.seq.emit(noLocation, bytecode.OpNop, 0, 0, 0, 0) // to hold a propagated location info
+		c.u.seq.emitJump(noLocation, bytecode.OpJump, except_with_error, 0, 0)
+
+		c.u.seq.useLabel(no_match)
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // POP_TOP: match (None)
+
+		c.u.seq.useLabel(except_with_error)
+
+		if i == n-1 {
+			/* Add exc to the list (if not None it's the unhandled part of the EG) */
+			c.u.seq.emit(noLocation, bytecode.OpListAppend, 0, res, rest, 0) // LIST_APPEND 1
+			c.u.seq.emitJump(noLocation, bytecode.OpJump, reraise_star, 0, 0)
+		}
 	}
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
-	// Append the unhandled rest and ask INTRINSIC_PREP_RERAISE_STAR whether
-	// anything must propagate. OpIntrinsic2 reads B and B+1.
-	pair := c.u.regs.allocRun(2)
-	c.u.seq.emit(noLocation, bytecode.OpMove, 0, pair, result, 0)
-	c.u.seq.emit(noLocation, bytecode.OpMove, 0, pair+1, current, 0)
-	combined := c.u.regs.alloc()
-	c.u.seq.emit(noLocation, bytecode.OpIntrinsic2, 0, combined, pair, INTRINSIC_PREP_RERAISE_STAR)
-	c.u.seq.useLabel(outerEnd)
-	c.u.seq.emitJump(noLocation, bytecode.OpJumpIfNone, end, combined, 0)
-	c.u.seq.useLabel(reraiseStar)
+	/* artificial */
+	c.popFBlock(fblockExceptionGroupHandler, noLabel)
+	reraise := c.u.seq.newLabel()
+
+	c.u.seq.useLabel(reraise_star)
+	args := c.u.regs.allocRun(2)
+	c.u.seq.emit(noLocation, bytecode.OpMove, 0, args, orig, 0)
+	c.u.seq.emit(noLocation, bytecode.OpMove, 0, args+1, res, 0)
+	exc := c.u.regs.alloc()
+	c.u.seq.emit(noLocation, bytecode.OpIntrinsic2, 0, exc, args, INTRINSIC_PREP_RERAISE_STAR)
+	// COPY 1; POP_JUMP_IF_NOT_NONE reraise
+	c.u.seq.emitJump(noLocation, bytecode.OpJumpIfNotNone, reraise, exc, 0)
+	c.u.seq.useLabel(cleanupEnd)
+
+	/* Nothing to reraise */
+	// POP_TOP; POP_BLOCK
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
-	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, combined, -1, 0)
-	c.u.seq.useLabel(outerCleanup)
+	c.u.seq.emitJump(noLocation, bytecode.OpJump, end, 0, 0)
+
+	c.u.seq.useLabel(reraise)
+	// POP_BLOCK; SWAP 2
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
-	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, outerExc, outerExc+1, 0)
+	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0) // RERAISE 0
+
+	c.u.seq.useLabel(cleanup)
+	// POP_EXCEPT_AND_RERAISE
+	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
+	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, cleanupExc, cleanupExc+1, 0)
+
+	c.u.seq.useLabel(orelse)
+	if ex := c.codegenBody(x.Orelse); ex != nil {
+		return ex
+	}
+
 	c.u.seq.useLabel(end)
 	return nil
 }
@@ -329,29 +508,31 @@ func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, a
 	if ex := c.emitExitWithNones(loc, exitbase, async, exitres); ex != nil {
 		return ex
 	}
-	c.u.seq.emitJump(noLocation, bytecode.OpJump, done, 0, 0)
+	c.u.seq.emitJump(loc, bytecode.OpJump, done, 0, 0)
 
 	// Exceptional outcome: preserve the old handled exception, call __exit__
 	// with the active exception and suppress only when its result is true.
+	// The cleanup range (SETUP_CLEANUP cleanup) covers PUSH_EXC_INFO through
+	// RERAISE 2, as codegen_with_except_finish's POP_BLOCK ends it at suppress.
 	c.u.seq.useLabel(final)
 	save := c.u.regs.alloc()
-	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
 	res := c.u.regs.alloc()
 	c.u.seq.useLabel(exitStart)
 	c.u.seq.protect(exitStart, exitEnd, cleanup, cleanupExc, true)
-	c.u.seq.emit(noLocation, bytecode.OpWithExceptStart, 0, res, exitbase, exc)
+	c.u.seq.emit(loc, bytecode.OpPushExcInfo, 0, save, exc, 0)
+	c.u.seq.emit(loc, bytecode.OpWithExceptStart, 0, res, exitbase, exc)
 	if async {
-		c.u.seq.emit(noLocation, bytecode.OpGetAwaitable, 0, res, res, 2)
-		if ex := c.emitYieldFromReady(noLocation, res, res, true); ex != nil {
+		c.u.seq.emit(loc, bytecode.OpGetAwaitable, 0, res, res, 2)
+		if ex := c.emitYieldFromReady(loc, res, res, true); ex != nil {
 			return ex
 		}
 	}
-	c.u.seq.useLabel(exitEnd)
 	boolres := c.u.regs.alloc()
 	c.u.seq.emit(noLocation, bytecode.OpToBool, 0, boolres, res, 0)
 	suppress := c.u.seq.newLabel()
 	c.u.seq.emitJump(noLocation, bytecode.OpJumpIfTrue, suppress, boolres, 0)
-	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, exc+1, 0)
+	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, exc+1, 0) // RERAISE 2
+	c.u.seq.useLabel(exitEnd)
 	c.u.seq.useLabel(suppress)
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, done, 0, 0)

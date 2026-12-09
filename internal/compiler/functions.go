@@ -3,9 +3,12 @@
 package compiler
 
 import (
+	"sort"
+
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 func argCounts(args ast.ArgumentsTy) (posonly, argsn, kwonly int) {
@@ -66,6 +69,34 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 	return co, nil
 }
 
+// lookupArg is _PyCompile_LookupArg: the register of the cell that the
+// closure of a nested code object takes for its free variable name.
+func (c *compiler) lookupArg(name string) int32 {
+	/* Special case: If a class contains a method with a
+	 * free variable that has the same name as a method,
+	 * the name will be considered free *and* local in the
+	 * class.  It should be handled by the closure, as
+	 * well as by the normal name lookup logic.
+	 */
+	reftype := c.getRefType(name)
+	if reftype == symtable.CELL {
+		if i, ok := c.u.metadata.cellvars.get(name); ok { // _PyCompile_LookupCellvar
+			return cellReg(i)
+		}
+		return -1
+	}
+	return c.addFreevar(name) // _PyCompile_DictAddObj(u_freevars, name)
+}
+
+// getRefType is _PyCompile_GetRefType.
+func (c *compiler) getRefType(name string) int64 {
+	if c.u.scopeType == COMPILE_SCOPE_CLASS &&
+		(name == "__class__" || name == "__classdict__" || name == "__conditional_annotations__") {
+		return symtable.CELL
+	}
+	return symtable.PySTGetScope(c.u.ste, name)
+}
+
 func (c *compiler) closureTupleFor(co *bytecode.Code, dst int32) *pyerr.Exception {
 	nfree := 0
 	for _, k := range co.LocalsPlusKinds {
@@ -83,14 +114,11 @@ func (c *compiler) closureTupleFor(co *bytecode.Code, dst int32) *pyerr.Exceptio
 			continue
 		}
 		name := co.LocalsPlusNames[i]
-		r := c.cellOperand(c.mangle(name))
+		r := c.lookupArg(name)
 		if r < 0 {
-			r = c.cellOperand(name)
+			return c.systemError("_PyCompile_LookupArg(name=%q) failed in %s; freevars of code %s", name, c.u.metadata.name, co.Name)
 		}
-		if r < 0 {
-			return c.systemError("missing closure cell for %s", name)
-		}
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, base+int32(j), r, 0)
+		c.u.seq.emit(noLocation, bytecode.OpMove, 0, base+int32(j), r, 0) // LOAD_CLOSURE
 		j++
 	}
 	c.u.seq.emit(noLocation, bytecode.OpBuildTuple, 0, dst, base, int32(nfree))
@@ -107,11 +135,14 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 	var returns ast.ExprTy
 	var key any
 	var loc location
+	var typeParams []ast.TypeParamTy
 	if async {
 		a := ax[0]
 		name, args, body, decorators, returns, key, loc = a.Name, a.Args, a.Body, a.DecoratorList, a.Returns, a, LOC(a)
+		typeParams = a.TypeParams
 	} else {
 		name, args, body, decorators, returns, key, loc = x.Name, x.Args, x.Body, x.DecoratorList, x.Returns, x, LOC(x)
+		typeParams = x.TypeParams
 	}
 	// Decorators first, in source order.
 	decregs := make([]int32, len(decorators))
@@ -121,48 +152,48 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 			return ex
 		}
 	}
-	var defaults, kwdefaults int32 = -1, -1
-	flags := 0
-	if args != nil && len(args.Defaults) != 0 {
-		defaults = c.u.regs.alloc()
-		base := c.u.regs.allocRun(len(args.Defaults))
-		for i, d := range args.Defaults {
-			if ex := c.visitExpr(d, base+int32(i)); ex != nil {
-				return ex
-			}
-		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, defaults, base, int32(len(args.Defaults)))
-		flags |= MAKE_FUNCTION_DEFAULTS
-	}
-	if args != nil {
-		nonNil := 0
-		for _, d := range args.KwDefaults {
-			if d != nil {
-				nonNil++
-			}
-		}
-		if nonNil != 0 {
-			kwdefaults = c.u.regs.alloc()
-			c.u.seq.emit(loc, bytecode.OpBuildMap, 0, kwdefaults, kwdefaults, 0)
-			for i, d := range args.KwDefaults {
-				if d == nil {
-					continue
-				}
-				k, v := c.u.regs.alloc(), c.u.regs.alloc()
-				idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(args.Kwonlyargs[i].Arg)})
-				c.u.seq.emit(loc, bytecode.OpLoadConst, 0, k, int32(idx), 0)
-				if ex := c.visitExpr(d, v); ex != nil {
-					return ex
-				}
-				c.u.seq.emit(loc, bytecode.OpMapAdd, 0, kwdefaults, k, v)
-			}
-			flags |= MAKE_FUNCTION_KWDEFAULTS
-		}
+	flags, defaults, kwdefaults, ex := c.codegenDefaultArguments(loc, args)
+	if ex != nil {
+		return ex
 	}
 	scopeLoc := loc
 	if len(decorators) != 0 {
 		// compile.c uses the first decorator's line as the function's firstlineno.
 		scopeLoc = LOC(decorators[0])
+	}
+	isGeneric := len(typeParams) != 0
+	outerDefaults, outerKwdefaults := defaults, kwdefaults
+	numTypeparamArgs := 0
+	if isGeneric {
+		if flags&MAKE_FUNCTION_DEFAULTS != 0 {
+			numTypeparamArgs++
+		}
+		if flags&MAKE_FUNCTION_KWDEFAULTS != 0 {
+			numTypeparamArgs++
+		}
+		owner, _ := key.(ast.Node)
+		if !c.enterTypeParametersScope(owner, string(name), scopeLoc.Lineno, "", numTypeparamArgs) {
+			return c.err
+		}
+	}
+	var typeParamTuple int32 = -1
+	if isGeneric {
+		var ex *pyerr.Exception
+		typeParamTuple, ex = c.codegenTypeParams(typeParams)
+		if ex != nil {
+			return ex
+		}
+		// The wrapper receives the outer defaults as positional parameters.
+		// They, rather than the outer temporary registers, are the attributes of
+		// the nested function created inside the wrapper.
+		index := int32(0)
+		if flags&MAKE_FUNCTION_DEFAULTS != 0 {
+			defaults = index
+			index++
+		}
+		if flags&MAKE_FUNCTION_KWDEFAULTS != 0 {
+			kwdefaults = index
+		}
 	}
 	co, ex := c.compileFunctionBody(key, string(name), args, body, returns, scopeLoc, async)
 	if ex != nil {
@@ -201,6 +232,21 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 		}
 	}
 	c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(flags), fn, int32(ci), run)
+	if isGeneric {
+		c.emitIntrinsic2(loc, fn, fn, typeParamTuple, INTRINSIC_SET_FUNCTION_TYPE_PARAMS)
+		var callArgs []int32
+		if flags&MAKE_FUNCTION_DEFAULTS != 0 {
+			callArgs = append(callArgs, outerDefaults)
+		}
+		if flags&MAKE_FUNCTION_KWDEFAULTS != 0 {
+			callArgs = append(callArgs, outerKwdefaults)
+		}
+		out, ex := c.finishTypeParametersScopeCall(loc, fn, callArgs...)
+		if ex != nil {
+			return ex
+		}
+		fn = out
+	}
 	for i := len(decregs) - 1; i >= 0; i-- {
 		base := c.u.regs.allocRun(3)
 		c.u.seq.emit(LOC(decorators[i]), bytecode.OpMove, 0, base, decregs[i], 0)
@@ -212,33 +258,125 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 	return nil
 }
 
-func (c *compiler) codegenLambda(x *ast.Lambda, dst int32) *pyerr.Exception {
-	return c.codegenLambdaProper(x, dst)
+// codegenDefaults is codegen_defaults: the tuple of the positional
+// defaults, into a new register.
+func (c *compiler) codegenDefaults(args ast.ArgumentsTy, loc location) (int32, *pyerr.Exception) {
+	n := len(args.Defaults)
+	base := c.u.regs.allocRun(n)
+	for i, d := range args.Defaults { // VISIT_SEQ(c, expr, args->defaults)
+		if ex := c.visitExpr(d, base+int32(i)); ex != nil {
+			return -1, ex
+		}
+	}
+	dst := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, dst, base, int32(n))
+	return dst, nil
 }
 
-func (c *compiler) codegenLambdaProper(x *ast.Lambda, dst int32) *pyerr.Exception {
+// codegenKwonlyDefaults is codegen_kwonlydefaults: the dict of the
+// keyword-only default values, into a new register, or -1 when there are
+// none (C: 0, no dict pushed).
+func (c *compiler) codegenKwonlyDefaults(loc location, kwonlyargs []ast.ArgTy, kwDefaults []ast.ExprTy) (int32, *pyerr.Exception) {
+	defaultCount := 0
+	for i := range kwonlyargs {
+		if kwDefaults[i] != nil {
+			defaultCount++
+		}
+	}
+	if defaultCount == 0 {
+		return -1, nil
+	}
+	// The keys and values are pushed in order and BUILD_MAP takes them.
+	base := c.u.regs.allocRun(2 * defaultCount)
+	j := int32(0)
+	for i, arg := range kwonlyargs {
+		default_ := kwDefaults[i]
+		if default_ == nil {
+			continue
+		}
+		mangled := c.maybeMangle(string(arg.Arg))
+		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: mangled})
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, base+j, int32(idx), 0) // ADDOP_LOAD_CONST_NEW
+		if ex := c.visitExpr(default_, base+j+1); ex != nil {
+			return -1, ex
+		}
+		j += 2
+	}
+	dst := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, base, int32(defaultCount))
+	return dst, nil
+}
+
+// codegenDefaultArguments is codegen_default_arguments: it evaluates the
+// defaults of args and returns the MAKE_FUNCTION flags they need with the
+// registers holding them (-1 for none).
+func (c *compiler) codegenDefaultArguments(loc location, args ast.ArgumentsTy) (funcflags int, defaults, kwdefaults int32, ex *pyerr.Exception) {
+	defaults, kwdefaults = -1, -1
+	if args == nil {
+		return 0, defaults, kwdefaults, nil
+	}
+	if len(args.Defaults) > 0 {
+		if defaults, ex = c.codegenDefaults(args, loc); ex != nil {
+			return 0, -1, -1, ex
+		}
+		funcflags |= MAKE_FUNCTION_DEFAULTS
+	}
+	if args.Kwonlyargs != nil {
+		if kwdefaults, ex = c.codegenKwonlyDefaults(loc, args.Kwonlyargs, args.KwDefaults); ex != nil {
+			return 0, -1, -1, ex
+		}
+		if kwdefaults >= 0 {
+			funcflags |= MAKE_FUNCTION_KWDEFAULTS
+		}
+	}
+	return funcflags, defaults, kwdefaults, nil
+}
+
+// codegenLambda is codegen_lambda.
+func (c *compiler) codegenLambda(x *ast.Lambda, dst int32) *pyerr.Exception {
+	args := x.Args
 	loc := LOC(x)
-	posonly, argc, kwonly := argCounts(x.Args)
+	funcflags, defaults, kwdefaults, ex := c.codegenDefaultArguments(loc, args)
+	if ex != nil {
+		return ex
+	}
+	posonly, argc, kwonly := argCounts(args)
 	if !c.enterScope("<lambda>", COMPILE_SCOPE_LAMBDA, x, loc.Lineno, "", argc, posonly, kwonly) {
 		return c.err
 	}
 	r := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Body, r); ex != nil {
+	if ex := c.visitExpr(x.Body, r); ex != nil { // VISIT_IN_SCOPE
 		c.exitScope()
 		return ex
 	}
-	c.u.seq.emit(LOC(x.Body), bytecode.OpReturn, 0, r, 0, 0)
-	co, ex := c.optimizeAndAssemble(false)
+	var co *bytecode.Code
+	if c.u.ste.SteGenerator {
+		// The body's value is what the RETURN_VALUE that
+		// _PyCodegen_AddReturnAtEnd appends at NO_LOCATION returns: the
+		// register form names it.
+		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, r, 0, 0)
+		co, ex = c.optimizeAndAssemble(false)
+	} else {
+		c.u.seq.emit(LOC(x.Body), bytecode.OpReturn, 0, r, 0, 0)
+		co, ex = c.optimizeAndAssemble(true)
+	}
 	c.exitScope()
 	if ex != nil {
 		return ex
 	}
+	return c.makeClosure(loc, co, funcflags, dst, defaults, kwdefaults)
+}
+
+// makeClosure is codegen_make_closure for a code object without
+// annotations: the closure tuple, then MAKE_FUNCTION with the attributes
+// funcflags names (SET_FUNCTION_ATTRIBUTE's order: defaults, kwdefaults,
+// closure).
+func (c *compiler) makeClosure(loc location, co *bytecode.Code, funcflags int, dst, defaults, kwdefaults int32) *pyerr.Exception {
 	var closure int32 = -1
-	flags := 0
 	for _, k := range co.LocalsPlusKinds {
 		if k&CO_FAST_FREE != 0 {
 			closure = c.u.regs.alloc()
-			flags |= MAKE_FUNCTION_CLOSURE
+			funcflags |= MAKE_FUNCTION_CLOSURE
 			break
 		}
 	}
@@ -247,14 +385,25 @@ func (c *compiler) codegenLambdaProper(x *ast.Lambda, dst int32) *pyerr.Exceptio
 			return ex
 		}
 	}
-	ci := c.addConst(bytecode.Const{Kind: bytecode.ConstCode, Code: co})
-	if closure >= 0 {
-		run := c.u.regs.allocRun(1)
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, run, closure, 0)
-		c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(flags), dst, int32(ci), run)
-	} else {
-		c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, dst, int32(ci), -1)
+	var attrs []int32
+	if funcflags&MAKE_FUNCTION_DEFAULTS != 0 {
+		attrs = append(attrs, defaults)
 	}
+	if funcflags&MAKE_FUNCTION_KWDEFAULTS != 0 {
+		attrs = append(attrs, kwdefaults)
+	}
+	if funcflags&MAKE_FUNCTION_CLOSURE != 0 {
+		attrs = append(attrs, closure)
+	}
+	ci := c.addConst(bytecode.Const{Kind: bytecode.ConstCode, Code: co})
+	var run int32 = -1
+	if len(attrs) != 0 {
+		run = c.u.regs.allocRun(len(attrs))
+		for i, r := range attrs {
+			c.u.seq.emit(noLocation, bytecode.OpMove, 0, run+int32(i), r, 0)
+		}
+	}
+	c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(funcflags), dst, int32(ci), run)
 	return nil
 }
 
@@ -355,8 +504,25 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 			return ex
 		}
 	}
-	// Compile the class body scope.
-	if !c.enterScope(string(x.Name), COMPILE_SCOPE_CLASS, x, loc.Lineno, "", 0, 0, 0) {
+	firstlineno := loc.Lineno
+	if len(x.DecoratorList) != 0 {
+		// codegen_class: a decorated class's first line is its first decorator.
+		firstlineno = LOC(x.DecoratorList[0]).Lineno
+	}
+	isGeneric := len(x.TypeParams) != 0
+	if isGeneric {
+		if !c.enterTypeParametersScope(x, string(x.Name), firstlineno, string(x.Name), 0) {
+			return c.err
+		}
+		tp, ex := c.codegenTypeParams(x.TypeParams)
+		if ex != nil {
+			return ex
+		}
+		c.storeName(loc, ".type_params", tp)
+	}
+	// Compile the class body scope. CPython passes the class name as the
+	// private namespace used for mangling.
+	if !c.enterScope(string(x.Name), COMPILE_SCOPE_CLASS, x, firstlineno, string(x.Name), 0, 0, 0) {
 		return c.err
 	}
 	if doc, ok := getDocString(x.Body); ok {
@@ -370,12 +536,24 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: c.u.metadata.qualname})
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(idx), 0)
 	c.storeName(loc, "__qualname__", v)
-	idx = c.addConst(bytecode.Const{Kind: bytecode.ConstInt, Int: int64(loc.Lineno)})
+	idx = c.addConst(bytecode.Const{Kind: bytecode.ConstInt, Int: int64(firstlineno)})
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(idx), 0)
 	c.storeName(loc, "__firstlineno__", v)
-	c.u.seq.emit(loc, bytecode.OpLoadLocals, 0, v, 0, 0)
-	if cd := c.cellOperand("__classdict__"); cd >= 0 {
-		c.u.seq.emit(loc, bytecode.OpStoreDeref, 0, v, cd, 0)
+	if len(x.TypeParams) != 0 {
+		c.loadName(loc, ".type_params", v)
+		c.storeName(loc, "__type_params__", v)
+	}
+	if c.u.ste.SteNeedsClassdict {
+		c.u.seq.emit(loc, bytecode.OpLoadLocals, 0, v, 0, 0)
+		if cd := c.cellOperand("__classdict__"); cd >= 0 {
+			c.u.seq.emit(loc, bytecode.OpStoreDeref, 0, v, cd, 0)
+		}
+	}
+	if c.u.ste.SteHasConditionalAnnotations {
+		c.u.seq.emit(loc, bytecode.OpBuildSet, 0, v, v, 0)
+		if ca := c.cellOperand("__conditional_annotations__"); ca >= 0 {
+			c.u.seq.emit(loc, bytecode.OpStoreDeref, 0, v, ca, 0)
+		}
 	}
 	body := x.Body
 	if doc, ok := getDocString(body); ok {
@@ -390,29 +568,64 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		c.exitScope()
 		return ex
 	}
-	// __static_attributes__ is always created, even when the tuple is empty.
-	attrs := collectStaticAttributes(body)
+	// _PyCompile_StaticAttributesAsTuple sorts the set built while compiling
+	// methods. It is stored after the class body, with no source position.
+	attrs := make([]string, 0, len(c.u.staticAttributes))
+	for name := range c.u.staticAttributes {
+		attrs = append(attrs, name)
+	}
+	sort.Strings(attrs)
 	si := c.addConst(tupleConstStrings(attrs))
-	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(si), 0)
-	c.storeName(loc, "__static_attributes__", v)
-	if cd := c.cellOperand("__classdict__"); cd >= 0 {
-		// The classdict cell itself (not its contents) becomes __classdictcell__.
-		c.u.seq.emit(loc, bytecode.OpMove, 0, v, cd, 0)
-		c.storeName(loc, "__classdictcell__", v)
+	c.u.seq.emit(noLocation, bytecode.OpLoadConst, 0, v, int32(si), 0)
+	c.storeName(noLocation, "__static_attributes__", v)
+	if c.u.ste.SteNeedsClassdict {
+		if cd := c.cellOperand("__classdict__"); cd >= 0 {
+			// LOAD_CLOSURE of the classdict cell, then STORE_NAME __classdictcell__.
+			c.u.seq.emit(noLocation, bytecode.OpMove, 0, v, cd, 0)
+			c.storeName(noLocation, "__classdictcell__", v)
+		}
 	}
-	if cc := c.cellOperand("__class__"); cc >= 0 {
-		c.u.seq.emit(loc, bytecode.OpMove, 0, v, cc, 0)
-		c.storeName(loc, "__classcell__", v)
+	if c.u.ste.SteNeedsClassClosure {
+		if cc := c.cellOperand("__class__"); cc >= 0 {
+			// LOAD_CLOSURE of __class__; store it as __classcell__ and return the
+			// same cell object from the class-body function.
+			c.u.seq.emit(noLocation, bytecode.OpMove, 0, v, cc, 0)
+			c.storeName(noLocation, "__classcell__", v)
+		}
+	} else {
+		c.emitLoadNone(noLocation, v)
 	}
-	co, ex := c.optimizeAndAssemble(true)
+	c.u.seq.emit(noLocation, bytecode.OpReturn, 0, v, 0, 0)
+	co, ex := c.optimizeAndAssemble(false)
 	c.exitScope()
 	if ex != nil {
 		return ex
 	}
-	// Make the class-body function and call builtins.__build_class__.
+	// Make the class-body function, including its closure when the class body
+	// itself closes over names of an enclosing scope.
+	flags := 0
+	closure := int32(-1)
+	for _, k := range co.LocalsPlusKinds {
+		if k&CO_FAST_FREE != 0 {
+			closure = c.u.regs.alloc()
+			flags = MAKE_FUNCTION_CLOSURE
+			break
+		}
+	}
+	if closure >= 0 {
+		if ex := c.closureTupleFor(co, closure); ex != nil {
+			return ex
+		}
+	}
 	ci := c.addConst(bytecode.Const{Kind: bytecode.ConstCode, Code: co})
 	fn := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, fn, int32(ci), -1)
+	if closure >= 0 {
+		run := c.u.regs.allocRun(1)
+		c.u.seq.emit(noLocation, bytecode.OpMove, 0, run, closure, 0)
+		c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(flags), fn, int32(ci), run)
+	} else {
+		c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, fn, int32(ci), -1)
+	}
 	namereg := c.u.regs.alloc()
 	idx = c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(x.Name)})
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, namereg, int32(idx), 0)
@@ -432,7 +645,11 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		}
 	}
 	if !star {
-		run := c.u.regs.allocRun(2 + len(x.Bases))
+		nbases := len(x.Bases)
+		if isGeneric {
+			nbases++
+		}
+		run := c.u.regs.allocRun(2 + nbases)
 		c.u.seq.emit(loc, bytecode.OpMove, 0, run, fn, 0)
 		c.u.seq.emit(loc, bytecode.OpMove, 0, run+1, namereg, 0)
 		for i, xb := range x.Bases {
@@ -440,7 +657,15 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 				return ex
 			}
 		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, call+2, run, int32(2+len(x.Bases)))
+		if isGeneric {
+			tp := c.u.regs.alloc()
+			c.loadName(loc, ".type_params", tp)
+			gb := c.u.regs.alloc()
+			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, gb, tp, INTRINSIC_SUBSCRIPT_GENERIC)
+			c.storeName(loc, ".generic_base", gb)
+			c.u.seq.emit(loc, bytecode.OpMove, 0, run+1+int32(nbases), gb, 0)
+		}
+		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, call+2, run, int32(2+nbases))
 	} else {
 		c.u.seq.emit(loc, bytecode.OpBuildList, 0, call+2, call+2, 0)
 		c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, fn, 0)
@@ -458,6 +683,14 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 				}
 				c.u.seq.emit(LOC(xb), bytecode.OpListAppend, 0, call+2, v, 0)
 			}
+		}
+		if isGeneric {
+			tp := c.u.regs.alloc()
+			c.loadName(loc, ".type_params", tp)
+			gb := c.u.regs.alloc()
+			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, gb, tp, INTRINSIC_SUBSCRIPT_GENERIC)
+			c.storeName(loc, ".generic_base", gb)
+			c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, gb, 0)
 		}
 		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, call+2, call+2, INTRINSIC_LIST_TO_TUPLE)
 	}
@@ -482,6 +715,13 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	}
 	cls := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpCallEx, 0, cls, call, 0)
+	if isGeneric {
+		out, ex := c.finishTypeParametersScope(loc, cls)
+		if ex != nil {
+			return ex
+		}
+		cls = out
+	}
 	for i := len(decregs) - 1; i >= 0; i-- {
 		c.emitCallRun(LOC(x.DecoratorList[i]), cls, decregs[i], cls)
 	}

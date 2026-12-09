@@ -39,6 +39,7 @@ type oracleCode struct {
 	Names           []string      `json:"names"`
 	Docstring       any           `json:"docstring"`
 	Lines           []int         `json:"lines"`
+	HandlerShape    []int         `json:"handlershape"`
 	Nested          []*oracleCode `json:"nested"`
 }
 
@@ -134,6 +135,20 @@ func orochiOracleCode(co *bytecode.Code) *oracleCode {
 	for i, k := range co.LocalsPlusKinds {
 		kinds[i] = int(k)
 	}
+	logical := map[[3]int32]int{}
+	for _, h := range co.Handlers {
+		lasti := int32(0)
+		if h.Lasti {
+			lasti = 1
+		}
+		logical[[3]int32{h.Target, h.Reg, lasti}] = int(lasti)
+	}
+	var bits []int
+	for _, v := range logical {
+		bits = append(bits, v)
+	}
+	sort.Ints(bits)
+	shape := append([]int(nil), bits...)
 	var nested []*oracleCode
 	for _, x := range co.Consts {
 		if x.Kind == bytecode.ConstCode {
@@ -148,7 +163,7 @@ func orochiOracleCode(co *bytecode.Code) *oracleCode {
 		ArgCount: co.ArgCount, PosOnlyArgCount: co.PosOnlyArgCount, KwOnlyArgCount: co.KwOnlyArgCount,
 		Flags: co.Flags, Varnames: varnames, Cellvars: cellvars, Freevars: freevars,
 		LocalsPlusNames: append([]string(nil), co.LocalsPlusNames...), LocalsPlusKinds: kinds,
-		Names: append([]string(nil), co.Names...), Docstring: doc, Lines: lines, Nested: nested}
+		Names: append([]string(nil), co.Names...), Docstring: doc, Lines: lines, HandlerShape: shape, Nested: nested}
 }
 
 func eqAny(a, b any) bool {
@@ -240,6 +255,89 @@ func TestOracleCorpus(t *testing.T) {
 			}
 			got := orochiOracleCode(co)
 			diffs := diffOracle("<module>", or.Codes[0], got)
+			for _, d := range diffs {
+				t.Log(d)
+			}
+			if len(diffs) != 0 {
+				t.Errorf("%d oracle differences", len(diffs))
+			}
+		})
+	}
+}
+
+func diffHandlerShapeOracle(prefix string, want, got *oracleCode) []string {
+	var diffs []string
+	if !eqAny(want.HandlerShape, got.HandlerShape) {
+		diffs = append(diffs, fmt.Sprintf("%s.handlershape: oracle %#v, got %#v", prefix, want.HandlerShape, got.HandlerShape))
+	}
+	if len(want.Nested) == len(got.Nested) {
+		for i := range want.Nested {
+			diffs = append(diffs, diffHandlerShapeOracle(fmt.Sprintf("%s/%s", prefix, want.Nested[i].Name), want.Nested[i], got.Nested[i])...)
+		}
+	}
+	return diffs
+}
+
+func TestInlinedComprehensionOracle(t *testing.T) {
+	cases := map[string]string{
+		"module-shadow":    "x = 1\nr = [x for x in x]\n",
+		"function-shadow":  "def f():\n    x = 1\n    return [x for x in x]\n",
+		"lambda-capture":   "def f():\n    return [(lambda: x) for x in xs]\n",
+		"class-body":       "class C:\n    r = [x for x in xs]\n",
+		"nested-async-use": "async def f():\n    return [[y async for y in x] async for x in xs]\n",
+		"async-one":        "async def f():\n    return [x async for x in xs]\n",
+		"walrus-outer":     "def f():\n    r = [(y := x) for x in xs]\n    return y\n",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			or, mod := oracleOne(t, src, "exec")
+			if or.Error != nil {
+				t.Fatalf("CPython rejects: %+v", or.Error)
+			}
+			co, ex := Compile(mod, "<test>", "exec", nil, 0, []byte(src), nil)
+			if ex != nil {
+				t.Fatalf("compile error: %s: %s", ex.Type, ex.Msg)
+			}
+			if err := bytecode.Validate(co); err != nil {
+				t.Fatal(err)
+			}
+			got := orochiOracleCode(co)
+			diffs := diffOracle("<module>", or.Codes[0], got)
+			diffs = append(diffs, diffHandlerShapeOracle("<module>", or.Codes[0], got)...)
+			for _, d := range diffs {
+				t.Log(d)
+			}
+			if len(diffs) != 0 {
+				t.Errorf("%d oracle differences", len(diffs))
+			}
+		})
+	}
+}
+
+func TestTypeParametersOracle(t *testing.T) {
+	cases := map[string]string{
+		"alias":          "type X = int\n",
+		"generic-alias":  "type X[T] = list[T]\n",
+		"generic-class":  "class C[T]:\n    pass\n",
+		"generic-func":   "def f[T](x: T) -> T:\n    return x\n",
+		"func-defaults":  "def f[T](x=T) -> T:\n    return x\n",
+		"generic-method": "class C[T]:\n    def f(self, x: T) -> T:\n        pass\n",
+		"bound-default":  "type X[T: int = bool] = T\n",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			or, mod := oracleOne(t, src, "exec")
+			if or.Error != nil {
+				t.Fatalf("CPython rejects: %+v", or.Error)
+			}
+			co, ex := Compile(mod, "<test>", "exec", nil, 0, []byte(src), nil)
+			if ex != nil {
+				t.Fatalf("compile error: %s: %s", ex.Type, ex.Msg)
+			}
+			if err := bytecode.Validate(co); err != nil {
+				t.Fatal(err)
+			}
+			diffs := diffOracle("<module>", or.Codes[0], orochiOracleCode(co))
 			for _, d := range diffs {
 				t.Log(d)
 			}

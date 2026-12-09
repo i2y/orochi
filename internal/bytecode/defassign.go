@@ -36,6 +36,9 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 	case OpLoadFromDictOrDeref:
 		r = append(r, in.B, in.C)
 		w = append(w, in.A)
+	case OpMakeCell:
+		r = append(r, in.A)
+		w = append(w, in.A)
 	case OpLoadName:
 		w = append(w, in.A)
 	case OpStoreName:

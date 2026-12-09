@@ -429,8 +429,26 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 	return true, nil
 }
 
+func (c *compiler) maybeAddStaticAttributeToClass(x *ast.Attribute) {
+	if x.Ctx != ast.Store {
+		return
+	}
+	n, ok := x.Value.(*ast.Name)
+	if !ok || string(n.Id) != "self" {
+		return
+	}
+	for i := len(c.stack) - 1; i >= 0; i-- {
+		u := c.stack[i]
+		if u.scopeType == COMPILE_SCOPE_CLASS {
+			u.staticAttributes[string(x.Attr)] = true
+			return
+		}
+	}
+}
+
 func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception {
 	loc := LOC(x)
+	c.maybeAddStaticAttributeToClass(x)
 	if x.Ctx == ast.Load {
 		if ok, ex := c.emitSuperAttr(x, dst, false); ok || ex != nil {
 			return ex

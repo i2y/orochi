@@ -85,6 +85,18 @@ func (d *indexedStrings) add(s string) int {
 	d.order = append(d.order, s)
 	return i
 }
+
+// addAt is _PyCompile_DictAddObj for a metadata dict whose values are not
+// zero-based insertion ordinals (u_freevars in particular). Insertion order
+// and the integer value are independent in CPython's dicts.
+func (d *indexedStrings) addAt(s string, i int) int {
+	if old, ok := d.index[s]; ok {
+		return old
+	}
+	d.index[s] = i
+	d.order = append(d.order, s)
+	return i
+}
 func (d *indexedStrings) get(s string) (int, bool) { i, ok := d.index[s]; return i, ok }
 
 type constTable struct {
@@ -125,7 +137,7 @@ func constKey(c bytecode.Const) string {
 			}
 			b.WriteByte(';')
 		case bytecode.ConstFloat:
-			fmt.Fprintf(&b, "%x;%x;", c.Float, c.Imag)
+			fmt.Fprintf(&b, "%x;%x;", x.Float, x.Imag)
 		case bytecode.ConstComplex:
 			fmt.Fprintf(&b, "%x;%x;", x.Float, x.Imag)
 		case bytecode.ConstStr, bytecode.ConstBytes:
@@ -312,7 +324,15 @@ func dictbytype(symbols *symtable.PySTEntryObject, scopeType int64, flag int64, 
 }
 
 func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, private string, argcount, posonly, kwonly int) bool {
-	ste := symtable.PySymtableLookup(c.st, key)
+	var ste *symtable.PySTEntryObject
+	if direct, ok := key.(*symtable.PySTEntryObject); ok {
+		// orochi: TypeVar defaults use C's key+1 trick. The numeric key is
+		// private to symtable.go, so type-parameter code looks the entry up by
+		// its source span and passes it here directly.
+		ste = direct
+	} else {
+		ste = symtable.PySymtableLookup(c.st, key)
+	}
 	if ste == nil {
 		c.systemError("missing symtable entry for %s", name)
 		return false
@@ -540,12 +560,14 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	}
 	freePos := make(map[int]int)
 	freeNamePos := make(map[string]int)
-	for logical, name := range md.freevars.order {
-		// md.freevars's insertion order is sorted order; its original values
-		// start after all cellvars, as in dictbytype.
-		orig := len(md.cellvars.order) + logical
-		pos := orig + nlocals - numdropped
-		freePos[len(md.cellvars.order)+logical] = pos
+	for _, name := range md.freevars.order {
+		// u_freevars values already count the cellvars present when each
+		// free variable was inserted (compute_localsplus_info reads those
+		// values directly). In particular they are not zero-based slice
+		// ordinals, and dynamically inserted cellvars must not renumber them.
+		logical := md.freevars.index[name]
+		pos := logical + nlocals - numdropped
+		freePos[logical] = pos
 		freeNamePos[name] = pos
 		if pos+1 > maxpos {
 			maxpos = pos + 1
@@ -621,9 +643,8 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		p := cellPos[logical]
 		names[p], kinds[p] = name, CO_FAST_CELL
 	}
-	for logical, name := range md.freevars.order {
+	for _, name := range md.freevars.order {
 		p := freeNamePos[name]
-		_ = logical
 		names[p], kinds[p] = name, CO_FAST_FREE
 	}
 
@@ -654,24 +675,16 @@ func boolInt(b bool) int {
 
 func (c *compiler) addReturnAtEnd(addNone bool) *pyerr.Exception {
 	u := c.u
-	if true {
-		loc := noLocation
-		if len(u.seq.positions) != 0 {
-			// flowgraph.c propagates line numbers backwards to artificial exits;
-			// using the last instruction's line has the same observable effect here.
-			p := u.seq.positions[len(u.seq.positions)-1]
-			loc = location{Lineno: int(p.Line), EndLineno: int(p.EndLine), ColOffset: int(p.Col), EndColOffset: int(p.EndCol)}
-		} else {
-			loc = location{Lineno: u.metadata.firstlineno, EndLineno: u.metadata.firstlineno, ColOffset: 0, EndColOffset: 0}
-		}
-		r := u.regs.alloc()
-		if addNone {
-			u.seq.emit(loc, bytecode.OpLoadNone, 0, r, 0, 0)
-		} else {
-			u.seq.emit(loc, bytecode.OpLoadNull, 0, r, 0, 0)
-		}
-		u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)
+	// _PyCodegen_AddReturnAtEnd emits both instructions at NO_LOCATION. Any
+	// line they need because they become a jump target is supplied later by
+	// flowgraph.c's line propagation, not by copying the preceding source line.
+	r := u.regs.alloc()
+	if addNone {
+		u.seq.emit(noLocation, bytecode.OpLoadNone, 0, r, 0, 0)
+	} else {
+		u.seq.emit(noLocation, bytecode.OpLoadNull, 0, r, 0, 0)
 	}
+	u.seq.emit(noLocation, bytecode.OpReturn, 0, r, 0, 0)
 	return nil
 }
 

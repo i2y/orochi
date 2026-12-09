@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -61,5 +62,31 @@ func TestSmokeCompile(t *testing.T) {
 			t.Errorf("%q: %v", src, err)
 		}
 		t.Logf("%q:\n%s", src, co.Disassemble())
+	}
+}
+
+// TestTupleConstantsWithFloats checks that tuple constants which differ only
+// in their float items stay distinct constants (constKey once keyed every
+// float item by the outer constant).
+func TestTupleConstantsWithFloats(t *testing.T) {
+	mod := parseWithCPython(t, "x = {(0.0,): 1, (2.5,): 2, (0j,): 3, (2.5j,): 4}\n", "exec")
+	co, ex := Compile(mod, "<test>", "exec", nil, 0, nil, nil)
+	if ex != nil {
+		t.Fatalf("%s: %s", ex.Type, ex.Msg)
+	}
+	var got []string
+	for _, c := range co.Consts {
+		if c.Kind == bytecode.ConstTuple && len(c.Items) == 1 {
+			it := c.Items[0]
+			switch it.Kind {
+			case bytecode.ConstFloat:
+				got = append(got, fmt.Sprintf("(%g,)", it.Float))
+			case bytecode.ConstComplex:
+				got = append(got, fmt.Sprintf("(%gj,)", it.Imag))
+			}
+		}
+	}
+	if want := "[(0,) (2.5,) (0j,) (2.5j,)]"; fmt.Sprint(got) != want {
+		t.Errorf("tuple constants = %v, want %s", got, want)
 	}
 }

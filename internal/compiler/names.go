@@ -39,8 +39,13 @@ func (c *compiler) nameScope(name string) (optype int, arg int32) {
 	mangled := c.maybeMangle(name)
 	scope := c.refType(mangled)
 	switch scope {
-	case symtable.FREE, symtable.CELL:
-		return 2, c.cellOperand(mangled)
+	case symtable.FREE:
+		// _PyCompile_ResolveNameop: the scope chooses the dict. A name can be
+		// in both u_cellvars and u_freevars (an inlined comprehension's cell
+		// over a name free in the function); a free name is its freevar.
+		return 2, c.addFreevar(mangled)
+	case symtable.CELL:
+		return 2, c.addCellvar(mangled)
 	case symtable.LOCAL:
 		if symtable.PySTIsFunctionLike(c.u.ste) || c.u.metadata.fasthidden[mangled] {
 			return 0, c.fastReg(mangled)

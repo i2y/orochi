@@ -114,7 +114,8 @@ class MReader:
             v = {"_code": True, "argcount": argcount, "posonlyargcount": posonly,
                  "kwonlyargcount": kwonly, "flags": flags, "consts": consts,
                  "localsplusnames": lpnames, "localspluskinds": lpkinds,
-                 "name": name, "qualname": qualname}
+                 "name": name, "qualname": qualname,
+                 "exceptiontable": exceptiontable}
         else:
             raise ValueError("unsupported marshal type %r at %d" % (t, self.i))
         if flag:
@@ -172,6 +173,48 @@ def localsplus(co):
     return names, kinds
 
 
+def read_varint(data, i):
+    value = 0
+    while True:
+        b = data[i]
+        i += 1
+        value = (value << 6) | (b & 63)
+        if not b & 64:
+            return value, i
+
+
+def exception_entries(data):
+    entries = []
+    i = 0
+    while i < len(data):
+        start, i = read_varint(data, i)
+        size, i = read_varint(data, i)
+        target, i = read_varint(data, i)
+        depth_lasti, i = read_varint(data, i)
+        entries.append({
+            "start": start,
+            "end": start + size,
+            "target": target,
+            "depth": depth_lasti >> 1,
+            "lasti": depth_lasti & 1,
+        })
+    return entries
+
+
+def handler_shape(co):
+    # Compare logical handlers, not byte ranges: orochi's register bytecode
+    # owns nested intervals differently from CPython's stack bytecode. Entries
+    # for the same target are segments of one logical handler; the sorted
+    # lasti flags of distinct targets are the portable shape.
+    md = marshalled_metadata(co)
+    if md is None:
+        return []
+    logical = {}
+    for e in exception_entries(md["exceptiontable"]):
+        logical[(e["target"], e["lasti"])] = e["lasti"]
+    return sorted(logical.values())
+
+
 def code_info(co):
     varnames, kinds = localsplus(co)
     lines = sorted({x[2] for x in co.co_lines() if x[2] is not None})
@@ -193,6 +236,7 @@ def code_info(co):
         "names": list(co.co_names),
         "docstring": doc,
         "lines": lines,
+        "handlershape": handler_shape(co),
         "nested": nested,
     }
 

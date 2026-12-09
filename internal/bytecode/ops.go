@@ -38,8 +38,9 @@ const (
 	// Cells and free variables. A cell's register holds the cell object.
 	OpLoadDeref           // A = the contents of the cell B, raising NameError or UnboundLocalError when it is empty [LOAD_DEREF]
 	OpStoreDeref          // the contents of the cell B = A [STORE_DEREF]
-	OpDeleteDeref         // empty the cell B, raising when it is empty [DELETE_DEREF]
+	OpDeleteDeref         // empty the cell A, raising when it is empty [DELETE_DEREF]
 	OpLoadFromDictOrDeref // A = the mapping B's item named after the cell C, else the contents of C [LOAD_FROM_DICT_OR_DEREF]
+	OpMakeCell            // A = a new cell holding A (NULL when A is NULL) [MAKE_CELL]
 
 	// Names in a dict: locals, globals, builtins.
 	OpLoadName              // A = the name Names[B] from the locals, the globals or the builtins [LOAD_NAME]
@@ -255,6 +256,7 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpStoreDeref:            {OperandReg, OperandReg, OperandNone},
 	OpDeleteDeref:           {OperandReg, OperandNone, OperandNone},
 	OpLoadFromDictOrDeref:   {OperandReg, OperandReg, OperandReg},
+	OpMakeCell:              {OperandReg, OperandNone, OperandNone},
 	OpLoadName:              {OperandReg, OperandName, OperandNone},
 	OpStoreName:             {OperandReg, OperandName, OperandNone},
 	OpDeleteName:            {OperandNone, OperandName, OperandNone},

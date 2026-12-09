@@ -16,6 +16,7 @@ var opNames = [...]string{
 	OpStoreDeref:            "StoreDeref",
 	OpDeleteDeref:           "DeleteDeref",
 	OpLoadFromDictOrDeref:   "LoadFromDictOrDeref",
+	OpMakeCell:              "MakeCell",
 	OpLoadName:              "LoadName",
 	OpStoreName:             "StoreName",
 	OpDeleteName:            "DeleteName",

@@ -12,12 +12,18 @@ func (c *compiler) codegenModule(start location, body []ast.StmtTy, interactive 
 	if interactive {
 		c.interactive = true
 	}
-	if doc, ok := getDocString(body); ok {
-		c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: cleanDoc(string(doc))})
-		r := c.u.regs.alloc()
-		c.emitLoadConst(LOC(body[0]), r, doc)
-		c.storeName(LOC(body[0]), "__doc__", r)
-		body = body[1:]
+	if !interactive { /* A string literal on REPL prompt is not a docstring */
+		if c.u.ste.SteHasDocstring {
+			docstring, _ := getDocString(body)
+			/* set docstring */
+			cleandoc := cleanDoc(string(docstring))
+			st := body[0].(*ast.Expr)
+			loc := LOC(st.Value)
+			r := c.u.regs.alloc()
+			c.emitLoadConst(loc, r, ast.Str(cleandoc))
+			c.storeName(noLocation, "__doc__", r)
+			body = body[1:]
+		}
 	}
 	return c.codegenBody(body)
 }
@@ -73,25 +79,41 @@ func (c *compiler) codegenDeleteTarget(t ast.ExprTy) *pyerr.Exception {
 	}
 }
 
+// codegenStmtExpr is codegen_stmt_expr. orochi: the value's register
+// stands for the stack entry that POP_TOP discards.
+func (c *compiler) codegenStmtExpr(loc location, value ast.ExprTy) *pyerr.Exception {
+	if c.isInteractiveTopLevel() {
+		r := c.u.regs.alloc()
+		if ex := c.visitExpr(value, r); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, r, r, INTRINSIC_PRINT)
+		return nil
+	}
+
+	if _, ok := value.(*ast.Constant); ok {
+		/* ignore constant statement */
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		return nil
+	}
+
+	r := c.u.regs.alloc()
+	return c.visitExpr(value, r)
+}
+
+// isInteractiveTopLevel is IS_INTERACTIVE_TOP_LEVEL: interactive input,
+// outside any function or class it defines (c_nestlevel <= 1).
+func (c *compiler) isInteractiveTopLevel() bool {
+	return c.interactive && len(c.stack) == 0
+}
+
 func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 	loc := LOC(st)
 	switch x := st.(type) {
 	case *ast.Pass:
 		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
 	case *ast.Expr:
-		if _, ok := x.Value.(*ast.Constant); ok {
-			// Constant expression statements are kept as a NOP so tracing observes
-			// their line, as in codegen_expr.
-			c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
-			return nil
-		}
-		r := c.u.regs.alloc()
-		if ex := c.visitExpr(x.Value, r); ex != nil {
-			return ex
-		}
-		if c.interactive {
-			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, r, r, INTRINSIC_PRINT)
-		}
+		return c.codegenStmtExpr(loc, x.Value)
 	case *ast.Assign:
 		v := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Value, v); ex != nil {

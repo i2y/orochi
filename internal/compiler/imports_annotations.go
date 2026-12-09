@@ -104,19 +104,83 @@ func (c *compiler) codegenAnnotationStatement(x *ast.AnnAssign) *pyerr.Exception
 }
 
 func (c *compiler) codegenTypeAlias(x *ast.TypeAlias) *pyerr.Exception {
-	// orochi: the annotation scope and lazy evaluation of PEP 695 aliases are
-	// not complete. Compile the value eagerly so ordinary aliases execute.
-	v := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Value, v); ex != nil {
+	loc := LOC(x)
+	nameExpr, ok := x.Name.(*ast.Name)
+	if !ok {
+		return c.error(loc, "type alias name is not a Name")
+	}
+	name := string(nameExpr.Id)
+	isGeneric := len(x.TypeParams) != 0
+	if isGeneric {
+		if !c.enterTypeParametersScope(x, name, loc.Lineno, "", 0) {
+			return c.err
+		}
+	}
+
+	// In a generic alias the name is evaluated before the type parameters;
+	// otherwise the second item is None.
+	nameReg := c.u.regs.alloc()
+	ni := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: name})
+	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, nameReg, int32(ni), 0)
+	typeParams := c.u.regs.alloc()
+	if isGeneric {
+		tp, ex := c.codegenTypeParams(x.TypeParams)
+		if ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpMove, 0, typeParams, tp, 0)
+	} else {
+		c.emitLoadNone(loc, typeParams)
+	}
+
+	// codegen_typealias_body: the value is in a lazy annotation scope whose
+	// function has the defaults tuple (1,).
+	defaults := oneTupleReg(c, loc)
+	if !c.enterScope(name, COMPILE_SCOPE_ANNOTATIONS, x, loc.Lineno, "", 0, 1, 0) {
+		return c.err
+	}
+	format := int32(0)
+	limit := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, limit, 2, 0)
+	cmp := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpGt, 0, cmp, format, limit)
+	body := c.u.seq.newLabel()
+	c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, body, cmp, 0)
+	err := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, err, 1, 0)
+	c.u.seq.emit(loc, bytecode.OpRaise, 0, err, -1, 0)
+	c.u.seq.useLabel(body)
+	value := c.u.regs.alloc()
+	if ex := c.visitExpr(x.Value, value); ex != nil {
+		c.exitScope()
 		return ex
 	}
-	n := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Name, n); ex != nil {
+	c.u.seq.emit(loc, bytecode.OpReturn, 0, value, 0, 0)
+	co, ex := c.optimizeAndAssemble(false)
+	c.exitScope()
+	if ex != nil {
 		return ex
 	}
-	c.u.seq.emit(LOC(x), bytecode.OpIntrinsic2, 0, v, n, INTRINSIC_TYPEALIAS)
-	if nm, ok := x.Name.(*ast.Name); ok {
-		c.storeName(LOC(x), string(nm.Id), v)
+	lazy := c.u.regs.alloc()
+	if ex := c.emitMakeFunction(loc, co, MAKE_FUNCTION_DEFAULTS, lazy, defaults, -1, -1, -1); ex != nil {
+		return ex
 	}
+
+	run := c.u.regs.allocRun(3)
+	c.u.seq.emit(loc, bytecode.OpMove, 0, run, nameReg, 0)
+	c.u.seq.emit(loc, bytecode.OpMove, 0, run+1, typeParams, 0)
+	c.u.seq.emit(loc, bytecode.OpMove, 0, run+2, lazy, 0)
+	tuple := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, tuple, run, 3)
+	alias := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, alias, tuple, INTRINSIC_TYPEALIAS)
+	if isGeneric {
+		out, ex := c.finishTypeParametersScope(loc, alias)
+		if ex != nil {
+			return ex
+		}
+		alias = out
+	}
+	c.storeName(loc, name, alias)
 	return nil
 }
