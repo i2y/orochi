@@ -689,10 +689,8 @@ show('lookup(None)', lambda: db.lookup(None))
 show('lookup(1.5)', lambda: db.lookup(1.5))
 show('lookup([])', lambda: db.lookup([]))
 show("lookup(name=)", lambda: db.lookup(name='SPACE'))
-# orochi: not runs of surrogates, of which PyUnicode_AsUTF8AndCheck
-# reports the first only, where CPython's PyUnicode_AsUTF8AndSize reports
-# the run.
-for s in ('\ud800', 'x\ud800y\udfff', 'SPACE\udc80', 'A' * 300 + '\udfff'):
+for s in ('\ud800', 'x\ud800y\udfff', 'SPACE\udc80', 'A' * 300 + '\udfff',
+          '\U0000d800\U0000d800', 'x\U0000dbff\U0000dfffy', 'SPACE' + '\U0000dc80' * 3):
     show('lookup(%a)' % s, lambda: db.lookup(s))
 show('lookup 257', lambda: db.lookup('A' * 257))
 show('lookup 257 bytes', lambda: db.lookup(b'A' * 257))

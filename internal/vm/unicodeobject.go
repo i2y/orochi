@@ -1068,20 +1068,23 @@ func PyUnicode_AsUTF8(s *StrObject) string {
 	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 
-// PyUnicode_AsUTF8AndCheck returns s in UTF-8, or raises UnicodeEncodeError
-// for a lone surrogate.
+// PyUnicode_AsUTF8AndCheck returns the UTF-8 of s and true, or raises
+// UnicodeEncodeError("surrogates not allowed") over the first run of
+// surrogates of s and returns false: CPython's PyUnicode_AsUTF8AndSize and
+// PyUnicode_AsUTF8 (unicode_ensure_utf8, unicode_fill_utf8). orochi: C's
+// take any object and raise for one that is not a str
+// (PyErr_BadArgument); this takes a str, and returns the length with the
+// UTF-8 (a Go string). orochi's PyUnicode_AsUTF8 does not raise.
 func PyUnicode_AsUTF8AndCheck(ts *ThreadState, s *StrObject) (string, bool) {
-	if s.ascii {
+	// unicode_ensure_utf8
+	if PyUnicode_IS_ASCII(s) { // PyUnicode_UTF8(unicode) != NULL
 		return s.data, true
 	}
-	n := PyUnicode_GET_LENGTH(s)
-	for i := 0; i < n; i++ {
-		if c := PyUnicode_READ(int(s.kind), s.data, i); gutf8.IsSurrogate(c) {
-			raiseUnicodeEncodeError(ts, "utf-8", s, i, i+1, "surrogates not allowed")
-			return "", false
-		}
+	var utf8 string
+	if unicode_fill_utf8(ts, s, &utf8) == -1 {
+		return "", false
 	}
-	return PyUnicode_AsUTF8(s), true
+	return utf8, true
 }
 
 // goString returns s as a Go string, for messages and Go APIs. Lone
@@ -1214,15 +1217,3 @@ func internedValue(ts *ThreadState, s string) Value {
 
 // maxSsize is PY_SSIZE_T_MAX.
 const maxSsize = int(^uint(0) >> 1)
-
-// raiseUnicodeEncodeError raises UnicodeEncodeError for the code points
-// s[start:end], which encoding cannot encode (raise_encode_exception with
-// the strict error handler).
-func raiseUnicodeEncodeError(ts *ThreadState, encoding string, s *StrObject, start, end int, reason string) {
-	exc := PyObject_CallFunctionObjArgs(ts, typeValue(PyExc_UnicodeEncodeError),
-		PyUnicode_FromString(encoding), s.value(), MakeInt(int64(start)), MakeInt(int64(end)),
-		PyUnicode_FromString(reason))
-	if !exc.IsNULL() {
-		PyErr_SetObject(ts, PyExc_UnicodeEncodeError, exc)
-	}
-}

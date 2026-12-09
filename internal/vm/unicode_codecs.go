@@ -8,8 +8,8 @@
 // unicode_codecs2.go.
 //
 // orochi: the UTF-8, ASCII and Latin-1 codecs are written more
-// freely than the other translations (unicode_encode_utf8 appends to a
-// []byte where C's stringlib utf8_encoder writes into a _PyBytesWriter).
+// freely than the other translations (the encoders append to a []byte
+// where C's write into a _PyBytesWriter; see utf8_encoder).
 // A const char *encoding or errors that may be NULL is a cstring
 // (cstring.go).
 
@@ -19,7 +19,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -199,105 +198,188 @@ func PyUnicode_AsUTF8String(ts *ThreadState, unicode Value) Value {
 	return _PyUnicode_AsUTF8String(ts, unicode, cstring{})
 }
 
-// unicode_encode_utf8 encodes unicode to UTF-8 (stringlib's
-// utf8_encoder).
-func unicode_encode_utf8(ts *ThreadState, unicode Value, errorHandler _Py_error_handler, errors cstring) Value {
+// unicode_encode_utf8 encodes unicode to UTF-8, passing its runs of
+// surrogates to the error handler.
+func unicode_encode_utf8(ts *ThreadState, unicode Value, error_handler _Py_error_handler,
+	errors cstring) Value {
 	if !PyUnicode_Check(unicode) {
 		PyErr_BadArgument(ts)
 		return NULL
 	}
-	s := asStr(unicode)
-	if s.ascii {
-		return PyBytes_FromString(s.data)
+
+	// orochi: PyUnicode_UTF8(unicode) is the data of an ASCII string, the
+	// only one that keeps its UTF-8 (see unicode_fill_utf8).
+	if PyUnicode_IS_ASCII(asStr(unicode)) {
+		return PyBytes_FromStringAndSize(asStr(unicode).data)
 	}
+
+	end, ok := utf8_encoder(ts, asStr(unicode), error_handler, errors)
+	if !ok {
+		return NULL
+	}
+	// _PyBytesWriter_Finish(&writer, end), which puts the bytes in an
+	// object of their size
+	return bytesCopy(end)
+}
+
+// unicode_fill_utf8 encodes unicode, which is not ASCII, to UTF-8 with the
+// strict error handler: a run of surrogates raises UnicodeEncodeError
+// ("surrogates not allowed") over the whole run. It returns 0, or -1 with
+// the exception set. orochi: C keeps the UTF-8 in the object
+// (PyUnicode_SET_UTF8), where PyUnicode_UTF8 then finds it; a str of
+// orochi keeps the UTF-8 of an ASCII string only (its data), so this
+// returns the UTF-8 in *utf8, and the next call makes it again.
+func unicode_fill_utf8(ts *ThreadState, unicode *StrObject, utf8 *string) int {
+	// assert(!PyUnicode_IS_ASCII(unicode))
+	end, ok := utf8_encoder(ts, unicode, _Py_ERROR_STRICT, cstring{})
+	if !ok {
+		return -1
+	}
+	*utf8 = string(end) // memcpy(cache, start, len)
+	return 0
+}
+
+// utf8_encoder is STRINGLIB(utf8_encoder) of Objects/stringlib/codecs.h,
+// for the three kinds of unicode (ucs1lib_, ucs2lib_ and
+// ucs4lib_utf8_encoder): it encodes the code points of unicode to UTF-8
+// and passes each run of surrogates to the error handler error_handler
+// (_Py_GetErrorHandler(errors) when it is _Py_ERROR_UNKNOWN). orochi: it
+// appends to a []byte, made with the capacity C's _PyBytesWriter_Alloc
+// asks for, where C writes into a _PyBytesWriter (so it keeps no
+// overallocate flag and no min_size), and returns the bytes and true, or
+// nil and false where C returns NULL.
+func utf8_encoder(ts *ThreadState, unicode *StrObject, error_handler _Py_error_handler,
+	errors cstring) ([]byte, bool) {
+	kind := int(unicode.kind)
+	data := unicode.data
+	size := PyUnicode_GET_LENGTH(unicode)
+	var i int // index into data of next input character
 	var error_handler_obj Value
 	var exc Value
-	size := PyUnicode_GET_LENGTH(s)
-	p := make([]byte, 0, size*2)
-	for i := 0; i < size; {
-		ch := PyUnicode_READ(int(s.kind), s.data, i)
+	var rep Value
+	var max_char_size int
+	switch kind {
+	case PyUnicode_1BYTE_KIND:
+		max_char_size = 2
+	case PyUnicode_2BYTE_KIND:
+		max_char_size = 3
+	default: // PyUnicode_4BYTE_KIND
+		max_char_size = 4
+	}
+
+	// assert(size >= 0)
+	if size > maxSsize/max_char_size {
+		/* integer overflow */
+		PyErr_NoMemory(ts)
+		return nil, false
+	}
+
+	// _PyBytesWriter_Alloc(writer, size * max_char_size): its bytes object
+	// fails with MemoryError past allocTooLarge (_PyBytes_FromSize).
+	if allocTooLarge(PyBytesObject_SIZE + size*max_char_size) {
+		PyErr_NoMemory(ts)
+		return nil, false
+	}
+	p := make([]byte, 0, size*max_char_size)
+
+	for i = 0; i < size; {
+		ch := PyUnicode_READ(kind, data, i)
 		i++
-		if !Py_UNICODE_IS_SURROGATE(ch) {
-			p = utf8.AppendRune(p, ch)
-			continue
-		}
-		if errorHandler == _Py_ERROR_UNKNOWN {
-			errorHandler = _Py_GetErrorHandler(errors)
-		}
 
-		startpos := i - 1
-		endpos := startpos + 1
-
-		for endpos < size && Py_UNICODE_IS_SURROGATE(PyUnicode_READ(int(s.kind), s.data, endpos)) {
-			endpos++
-		}
-
-		switch errorHandler {
-		case _Py_ERROR_REPLACE:
-			for k := startpos; k < endpos; k++ { // memset
-				p = append(p, '?')
+		if ch < 0x80 {
+			/* Encode ASCII */
+			p = append(p, byte(ch))
+		} else if kind == PyUnicode_1BYTE_KIND || ch < 0x0800 {
+			/* Encode Latin-1 */
+			p = append(p, byte(0xc0|(ch>>6)), byte(0x80|(ch&0x3f)))
+		} else if Py_UNICODE_IS_SURROGATE(ch) {
+			var startpos, endpos, newpos int
+			var k int
+			if error_handler == _Py_ERROR_UNKNOWN {
+				error_handler = _Py_GetErrorHandler(errors)
 			}
-			fallthrough
-		case _Py_ERROR_IGNORE:
-			i += endpos - startpos - 1
 
-		case _Py_ERROR_SURROGATEPASS:
-			for k := startpos; k < endpos; k++ {
-				ch = PyUnicode_READ(int(s.kind), s.data, k)
-				p = append(p, byte(0xe0|(ch>>12)), byte(0x80|((ch>>6)&0x3f)), byte(0x80|(ch&0x3f)))
+			startpos = i - 1
+			endpos = startpos + 1
+
+			for (endpos < size) && Py_UNICODE_IS_SURROGATE(PyUnicode_READ(kind, data, endpos)) {
+				endpos++
 			}
-			i += endpos - startpos - 1
 
-		case _Py_ERROR_BACKSLASHREPLACE:
-			p = backslashreplace(p, s, startpos, endpos)
-			i += endpos - startpos - 1
+			switch error_handler {
+			case _Py_ERROR_REPLACE:
+				for k = startpos; k < endpos; k++ { // memset(p, '?', endpos - startpos)
+					p = append(p, '?')
+				}
+				fallthrough
+			case _Py_ERROR_IGNORE:
+				i += (endpos - startpos - 1)
 
-		case _Py_ERROR_XMLCHARREFREPLACE:
-			p = xmlcharrefreplace(p, s, startpos, endpos)
-			i += endpos - startpos - 1
+			case _Py_ERROR_SURROGATEPASS:
+				for k = startpos; k < endpos; k++ {
+					ch = PyUnicode_READ(kind, data, k)
+					p = append(p, byte(0xe0|(ch>>12)), byte(0x80|((ch>>6)&0x3f)), byte(0x80|(ch&0x3f)))
+				}
+				i += (endpos - startpos - 1)
 
-		case _Py_ERROR_SURROGATEESCAPE:
-			k := startpos
-			for ; k < endpos; k++ {
-				ch = PyUnicode_READ(int(s.kind), s.data, k)
-				if !(0xDC80 <= ch && ch <= 0xDCFF) {
+			case _Py_ERROR_BACKSLASHREPLACE:
+				p = backslashreplace(p, unicode, startpos, endpos)
+				i += (endpos - startpos - 1)
+
+			case _Py_ERROR_XMLCHARREFREPLACE:
+				p = xmlcharrefreplace(p, unicode, startpos, endpos)
+				i += (endpos - startpos - 1)
+
+			case _Py_ERROR_SURROGATEESCAPE:
+				for k = startpos; k < endpos; k++ {
+					ch = PyUnicode_READ(kind, data, k)
+					if !(0xDC80 <= ch && ch <= 0xDCFF) {
+						break
+					}
+					p = append(p, byte(ch&0xff))
+				}
+				if k >= endpos {
+					i += (endpos - startpos - 1)
 					break
 				}
-				p = append(p, byte(ch&0xff))
-			}
-			if k >= endpos {
-				i += endpos - startpos - 1
-				break
-			}
-			startpos = k
-			fallthrough
-		default:
-			var newpos int
-			rep := unicode_encode_call_errorhandler(ts,
-				errors, &error_handler_obj, "utf-8", "surrogates not allowed",
-				s, &exc, startpos, endpos, &newpos)
-			if rep.IsNULL() {
-				return NULL
-			}
-
-			if PyBytes_Check(rep) {
-				p = append(p, PyBytes_AS_STRING(rep)...)
-			} else {
-				// rep is unicode
-				if !PyUnicode_IS_ASCII(asStr(rep)) {
-					raise_encode_exception(ts, &exc, "utf-8", s,
-						startpos, endpos,
-						"surrogates not allowed")
-					return NULL
+				startpos = k
+				// assert(startpos < endpos)
+				fallthrough
+			default:
+				rep = unicode_encode_call_errorhandler(ts,
+					errors, &error_handler_obj, "utf-8", "surrogates not allowed",
+					unicode, &exc, startpos, endpos, &newpos)
+				if rep.IsNULL() {
+					return nil, false // goto error
 				}
 
-				p = append(p, asStr(rep).data...)
-			}
+				if PyBytes_Check(rep) {
+					p = append(p, PyBytes_AS_STRING(rep)...)
+				} else {
+					/* rep is unicode */
+					if !PyUnicode_IS_ASCII(asStr(rep)) {
+						raise_encode_exception(ts, &exc, "utf-8", unicode,
+							startpos, endpos,
+							"surrogates not allowed")
+						return nil, false // goto error
+					}
 
-			i = newpos
+					p = append(p, asStr(rep).data...)
+				}
+
+				i = newpos
+			}
+		} else if kind == PyUnicode_2BYTE_KIND || ch < 0x10000 {
+			p = append(p, byte(0xe0|(ch>>12)), byte(0x80|((ch>>6)&0x3f)), byte(0x80|(ch&0x3f)))
+		} else { /* ch >= 0x10000 */
+			// assert(ch <= MAX_UNICODE)
+			/* Encode UCS4 Unicode ordinals */
+			p = append(p, byte(0xf0|(ch>>18)), byte(0x80|((ch>>12)&0x3f)),
+				byte(0x80|((ch>>6)&0x3f)), byte(0x80|(ch&0x3f)))
 		}
 	}
-	return bytesFromSlice(p)
+
+	return p, true
 }
 
 // backslashreplace appends the \x, \u or \U escapes of the code points
