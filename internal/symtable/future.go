@@ -73,6 +73,7 @@ func syntaxErrorAt(msg, filename string, loc PySourceLocation, src []byte) *pyer
 		Type:         "SyntaxError",
 		Msg:          msg,
 		Located:      true,
+		AttrsOnly:    true,
 		Filename:     filename,
 		Lineno:       loc.Lineno,
 		Offset:       loc.ColOffset + 1,

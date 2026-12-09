@@ -857,7 +857,8 @@ func _PyPegen_checked_future_import(p *Parser, module ast.Identifier, names ast.
 				// statement after parsing, even with PyCF_ONLY_AST. It is
 				// raised here because ParseString/ParseFile are the compiler's
 				// parser entry points and have no later validation pass.
-				p.Tok.Err = &pyerr.Exception{Type: PyExc_SyntaxError, Msg: msg, Located: true, Filename: p.Tok.Filename, Lineno: a.Lineno, Offset: a.ColOffset + 1, Text: nil, EndLineno: a.EndLineno, EndOffset: a.EndColOffset + 1, EndLinenoSet: true, EndOffsetSet: true}
+				// future.c sets the location with PyErr_RangedSyntaxLocationObject.
+				p.Tok.Err = &pyerr.Exception{Type: PyExc_SyntaxError, Msg: msg, Located: true, AttrsOnly: true, Filename: p.Tok.Filename, Lineno: a.Lineno, Offset: a.ColOffset + 1, Text: nil, EndLineno: a.EndLineno, EndOffset: a.EndColOffset + 1, EndLinenoSet: true, EndOffsetSet: true}
 				p.ErrorIndicator = 1
 				return nil
 			}

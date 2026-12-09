@@ -23,7 +23,12 @@ type Exception struct {
 	// Located tells whether the exception carries the location arguments of
 	// a SyntaxError, args[1] = (filename, lineno, offset, text, end_lineno,
 	// end_offset).
-	Located   bool
+	Located bool
+	// AttrsOnly tells, for a located exception, that CPython sets the
+	// location on the exception's attributes (PyErr_RangedSyntaxLocationObject,
+	// as symtable.c's SET_ERROR_LOCATION and future.c do) rather than in its
+	// arguments: args stays (msg,), and the text comes from the file.
+	AttrsOnly bool
 	Filename  string
 	Lineno    int
 	Offset    int     // 1-based, in characters (code points) of Text, as SyntaxError.offset

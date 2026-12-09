@@ -100,6 +100,7 @@ func (st *Symtable) setErrorLocation(loc PySourceLocation) {
 	}
 	at := syntaxErrorAt(st.err.Msg, st.StFilename, loc, stSource(st))
 	st.err.Located = at.Located
+	st.err.AttrsOnly = at.AttrsOnly
 	st.err.Filename = at.Filename
 	st.err.Lineno = at.Lineno
 	st.err.Offset = at.Offset
