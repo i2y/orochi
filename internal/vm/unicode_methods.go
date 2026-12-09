@@ -3242,17 +3242,21 @@ func unicode_maketrans_impl(ts *ThreadState, x, y, z Value) Value {
 func make_translate_exception(ts *ThreadState, exceptionObject *Value,
 	unicode Value, startpos, endpos int, reason string) {
 	if exceptionObject.IsNULL() {
-		// _PyUnicodeTranslateError_Create
-		*exceptionObject = PyObject_CallFunctionObjArgs(ts, typeValue(PyExc_UnicodeTranslateError),
-			unicode, PyLong_FromSsize_t(startpos), PyLong_FromSsize_t(endpos),
-			PyUnicode_FromString(reason))
+		*exceptionObject = _PyUnicodeTranslateError_Create(ts,
+			unicode, startpos, endpos, reason)
 	} else {
-		// PyUnicodeTranslateError_SetStart, _SetEnd and _SetReason
-		if PyObject_SetAttr(ts, *exceptionObject, internedValue(ts, "start"), PyLong_FromSsize_t(startpos)) < 0 ||
-			PyObject_SetAttr(ts, *exceptionObject, internedValue(ts, "end"), PyLong_FromSsize_t(endpos)) < 0 ||
-			PyObject_SetAttr(ts, *exceptionObject, internedValue(ts, "reason"), PyUnicode_FromString(reason)) < 0 {
-			*exceptionObject = NULL // onError: Py_CLEAR(*exceptionObject)
+		if PyUnicodeTranslateError_SetStart(ts, *exceptionObject, startpos) != 0 {
+			goto onError
 		}
+		if PyUnicodeTranslateError_SetEnd(ts, *exceptionObject, endpos) != 0 {
+			goto onError
+		}
+		if PyUnicodeTranslateError_SetReason(ts, *exceptionObject, reason) != 0 {
+			goto onError
+		}
+		return
+	onError:
+		*exceptionObject = NULL // Py_CLEAR(*exceptionObject)
 	}
 }
 

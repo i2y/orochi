@@ -1,9 +1,3 @@
-//go:build codecs_pending
-
-// orochi: this file of the codecs module builds only with -tags
-// codecs_pending until PyBytes_DecodeEscape (Objects/bytesobject.c, the
-// bytes object's) exists, so that the package builds without it.
-
 // Translates Modules/_codecsmodule.c and Modules/clinic/_codecsmodule.c.h
 // of CPython 3.14.6: the _codecs module, which the codecs module and the
 // encodings package wrap. It gives access to the codec registry

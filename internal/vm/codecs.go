@@ -3,8 +3,7 @@
 // and encoding and decoding through it), the registry of error handlers,
 // and the built-in error handlers strict, ignore, replace,
 // xmlcharrefreplace, backslashreplace, namereplace, surrogatepass and
-// surrogateescape; with _PyUnicodeError_GetParams of Objects/exceptions.c,
-// which the handlers use.
+// surrogateescape.
 //
 // orochi: how this differs from CPython:
 //   - The codec state of an interpreter is Interpreter.codecs
@@ -638,50 +637,6 @@ func _PyIsUnicodeTranslateError(exc Value) bool {
 	return PyObject_TypeCheck(exc, PyExc_UnicodeTranslateError)
 }
 
-// unicodeErrorGetParams is _PyUnicodeError_GetParams of
-// Objects/exceptions.c: the object of the Unicode error self (a str, or
-// bytes if asBytes), its length, and the start, the end and the length of
-// the range of the error, clamped to the object (unicode_error_adjust_start,
-// unicode_error_adjust_end and unicode_error_adjust_len). orochi: it
-// returns all the parameters, which C's callers may each pass as NULL, and
-// has its own name until exceptions.go has the C one.
-func unicodeErrorGetParams(ts *ThreadState, self Value, asBytes bool) (obj Value, objlen, start, end, slen int, ok bool) {
-	exc := cast[PyUnicodeErrorObject](self.O)
-	r := exc.object
-	if check_unicode_error_attribute(ts, r, "object", asBytes) < 0 { // as_unicode_error_attribute
-		return NULL, 0, 0, 0, 0, false
-	}
-	var n int
-	if asBytes {
-		n = PyBytes_GET_SIZE(r)
-	} else {
-		n = PyUnicode_GET_LENGTH(asStr(r))
-	}
-	start = exc.start
-	if start < 0 {
-		start = 0
-	}
-	if start >= n {
-		if n == 0 {
-			start = 0
-		} else {
-			start = n - 1
-		}
-	}
-	end = exc.end
-	if end < 1 {
-		end = 1
-	}
-	if end > n {
-		end = n
-	}
-	slen = end - start
-	if slen < 0 {
-		slen = 0
-	}
-	return r, n, start, end, slen, true
-}
-
 // --- codecs handlers: utilities ---------------------------------------------
 
 // codec_handler_unicode_hex_width returns the number of characters
@@ -786,8 +741,9 @@ func PyCodec_StrictErrors(ts *ThreadState, exc Value) Value {
 // --- handler: 'ignore' ------------------------------------------------------
 
 func _PyCodec_IgnoreError(ts *ThreadState, exc Value, as_bytes bool) Value {
-	_, _, _, end, _, ok := unicodeErrorGetParams(ts, exc, as_bytes)
-	if !ok {
+	var end int
+	if _PyUnicodeError_GetParams(ts, exc, nil, nil, nil,
+		&end, nil, as_bytes) < 0 {
 		return NULL
 	}
 	return PyTuple_Pack(unicode_empty.value(), PyLong_FromSsize_t(end))
@@ -808,8 +764,9 @@ func PyCodec_IgnoreErrors(ts *ThreadState, exc Value) Value {
 // --- handler: 'replace' -----------------------------------------------------
 
 func _PyCodec_ReplaceUnicodeEncodeError(ts *ThreadState, exc Value) Value {
-	_, _, _, end, slen, ok := unicodeErrorGetParams(ts, exc, false)
-	if !ok {
+	var start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc, nil, nil,
+		&start, &end, &slen, false) < 0 {
 		return NULL
 	}
 	res := PyUnicode_New(ts, slen, '?')
@@ -824,9 +781,8 @@ func _PyCodec_ReplaceUnicodeEncodeError(ts *ThreadState, exc Value) Value {
 }
 
 func _PyCodec_ReplaceUnicodeDecodeError(ts *ThreadState, exc Value) Value {
-	// PyUnicodeDecodeError_GetEnd
-	_, _, _, end, _, ok := unicodeErrorGetParams(ts, exc, true)
-	if !ok {
+	var end int
+	if PyUnicodeDecodeError_GetEnd(ts, exc, &end) < 0 {
 		return NULL
 	}
 	res := codec_handler_unicode_replacement_character(ts, 1)
@@ -837,8 +793,9 @@ func _PyCodec_ReplaceUnicodeDecodeError(ts *ThreadState, exc Value) Value {
 }
 
 func _PyCodec_ReplaceUnicodeTranslateError(ts *ThreadState, exc Value) Value {
-	_, _, _, end, slen, ok := unicodeErrorGetParams(ts, exc, false)
-	if !ok {
+	var start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc, nil, nil,
+		&start, &end, &slen, false) < 0 {
 		return NULL
 	}
 	res := codec_handler_unicode_replacement_character(ts, slen)
@@ -873,8 +830,11 @@ func PyCodec_XMLCharRefReplaceErrors(ts *ThreadState, exc Value) Value {
 		return NULL
 	}
 
-	obj, objlen, start, end, slen, ok := unicodeErrorGetParams(ts, exc, false)
-	if !ok {
+	var obj Value
+	var objlen, start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc,
+		&obj, &objlen,
+		&start, &end, &slen, false) < 0 {
 		return NULL
 	}
 
@@ -929,8 +889,11 @@ func PyCodec_XMLCharRefReplaceErrors(ts *ThreadState, exc Value) Value {
 // --- handler: 'backslashreplace' --------------------------------------------
 
 func _PyCodec_BackslashReplaceUnicodeEncodeError(ts *ThreadState, exc Value) Value {
-	obj, objlen, start, end, slen, ok := unicodeErrorGetParams(ts, exc, false)
-	if !ok {
+	var obj Value
+	var objlen, start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc,
+		&obj, &objlen,
+		&start, &end, &slen, false) < 0 {
 		return NULL
 	}
 
@@ -963,8 +926,11 @@ func _PyCodec_BackslashReplaceUnicodeEncodeError(ts *ThreadState, exc Value) Val
 }
 
 func _PyCodec_BackslashReplaceUnicodeDecodeError(ts *ThreadState, exc Value) Value {
-	obj, _, start, end, slen, ok := unicodeErrorGetParams(ts, exc, true)
-	if !ok {
+	var obj Value
+	var objlen, start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc,
+		&obj, &objlen,
+		&start, &end, &slen, true) < 0 {
 		return NULL
 	}
 
@@ -1012,8 +978,11 @@ func PyCodec_NameReplaceErrors(ts *ThreadState, exc Value) Value {
 		return NULL
 	}
 
-	obj, _, start, end, _, ok := unicodeErrorGetParams(ts, exc, false)
-	if !ok {
+	var obj Value
+	var start, end int
+	if _PyUnicodeError_GetParams(ts, exc,
+		&obj, nil,
+		&start, &end, nil, false) < 0 {
 		return NULL
 	}
 
@@ -1125,7 +1094,7 @@ func get_standard_encoding_impl(encoding string, bytelength *int) int {
 				}
 			}
 		}
-	} else if encoding == "cp65001" {
+	} else if cString(encoding) == "cp65001" { // strcmp(encoding, "cp65001") == 0
 		*bytelength = 3
 		return ENC_UTF8
 	}
@@ -1133,16 +1102,9 @@ func get_standard_encoding_impl(encoding string, bytelength *int) int {
 }
 
 // get_standard_encoding stores the ENC_ code and the code unit size of the
-// encoding name of the Unicode error exc in *code and *bytelength.
-// orochi: C's caller gets the name (PyUnicodeEncodeError_GetEncoding or
-// PyUnicodeDecodeError_GetEncoding, which exceptions.go does not have) and
-// passes it; here the function takes the exception and gets it.
-func get_standard_encoding(ts *ThreadState, exc Value, code, bytelength *int) int {
-	encoding := cast[PyUnicodeErrorObject](exc.O).encoding
-	if check_unicode_error_attribute(ts, encoding, "encoding", false) < 0 {
-		return -1
-	}
-	encoding_cstr, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(encoding))
+// encoding name encoding, a str, in *code and *bytelength.
+func get_standard_encoding(ts *ThreadState, encoding Value, code, bytelength *int) int {
+	encoding_cstr, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(encoding)) // PyUnicode_AsUTF8
 	if !ok {
 		return -1
 	}
@@ -1153,8 +1115,13 @@ func get_standard_encoding(ts *ThreadState, exc Value, code, bytelength *int) in
 // --- handler: 'surrogatepass' -----------------------------------------------
 
 func _PyCodec_SurrogatePassUnicodeEncodeError(ts *ThreadState, exc Value) Value {
+	encoding := PyUnicodeEncodeError_GetEncoding(ts, exc)
+	if encoding.IsNULL() {
+		return NULL
+	}
 	var code, bytelength int
-	if get_standard_encoding(ts, exc, &code, &bytelength) < 0 {
+	rc := get_standard_encoding(ts, encoding, &code, &bytelength)
+	if rc < 0 {
 		return NULL
 	}
 	if code == ENC_UNKNOWN {
@@ -1162,8 +1129,11 @@ func _PyCodec_SurrogatePassUnicodeEncodeError(ts *ThreadState, exc Value) Value 
 	}
 
 	{
-		obj, objlen, start, end, slen, ok := unicodeErrorGetParams(ts, exc, false)
-		if !ok {
+		var obj Value
+		var objlen, start, end, slen int
+		if _PyUnicodeError_GetParams(ts, exc,
+			&obj, &objlen,
+			&start, &end, &slen, false) < 0 {
 			return NULL
 		}
 
@@ -1206,11 +1176,16 @@ bail:
 }
 
 func _PyCodec_SurrogatePassUnicodeDecodeError(ts *ThreadState, exc Value) Value {
-	var code, bytelength int
 	var ch rune
 	var start int
 	var res Value
-	if get_standard_encoding(ts, exc, &code, &bytelength) < 0 {
+	encoding := PyUnicodeDecodeError_GetEncoding(ts, exc)
+	if encoding.IsNULL() {
+		return NULL
+	}
+	var code, bytelength int
+	rc := get_standard_encoding(ts, encoding, &code, &bytelength)
+	if rc < 0 {
 		return NULL
 	}
 	if code == ENC_UNKNOWN {
@@ -1218,11 +1193,13 @@ func _PyCodec_SurrogatePassUnicodeDecodeError(ts *ThreadState, exc Value) Value 
 	}
 
 	{
-		obj, objlen, s, _, _, ok := unicodeErrorGetParams(ts, exc, true)
-		if !ok {
+		var obj Value
+		var objlen, end, slen int
+		if _PyUnicodeError_GetParams(ts, exc,
+			&obj, &objlen,
+			&start, &end, &slen, true) < 0 {
 			return NULL
 		}
-		start = s
 
 		/* Try decoding a single surrogate character. If
 		   there are more, let the codec call us again. */
@@ -1283,8 +1260,11 @@ func PyCodec_SurrogatePassErrors(ts *ThreadState, exc Value) Value {
 // --- handler: 'surrogateescape' ---------------------------------------------
 
 func _PyCodec_SurrogateEscapeUnicodeEncodeError(ts *ThreadState, exc Value) Value {
-	obj, _, start, end, slen, ok := unicodeErrorGetParams(ts, exc, false)
-	if !ok {
+	var obj Value
+	var start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc,
+		&obj, nil,
+		&start, &end, &slen, false) < 0 {
 		return NULL
 	}
 
@@ -1305,8 +1285,11 @@ func _PyCodec_SurrogateEscapeUnicodeEncodeError(ts *ThreadState, exc Value) Valu
 }
 
 func _PyCodec_SurrogateEscapeUnicodeDecodeError(ts *ThreadState, exc Value) Value {
-	obj, _, start, _, slen, ok := unicodeErrorGetParams(ts, exc, true)
-	if !ok {
+	var obj Value
+	var start, end, slen int
+	if _PyUnicodeError_GetParams(ts, exc,
+		&obj, nil,
+		&start, &end, &slen, true) < 0 {
 		return NULL
 	}
 

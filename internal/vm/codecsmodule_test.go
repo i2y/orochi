@@ -1,8 +1,3 @@
-//go:build codecs_pending
-
-// orochi: these tests of the codecs module build only with -tags
-// codecs_pending, as codecsmodule.go does (see its first lines).
-
 package vm
 
 import (
@@ -543,10 +538,6 @@ show(_codecs.utf_8_decode, b'\xff' * 5, 'test.again')
 
 // TestCodecsModuleHandlerObject compares a decoding error handler that
 // sets the object of the exception to what is not bytes.
-//
-// orochi: it fails until check_unicode_error_attribute (exceptions.go)
-// has the messages of CPython 3.14.6, "UnicodeError '%s' attribute must
-// be a %s" and "UnicodeError '%s' attribute is not set".
 func TestCodecsModuleHandlerObject(t *testing.T) {
 	checkCodecsProgram(t, codecsPrelude+`
 def setobj(exc):

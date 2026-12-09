@@ -1023,7 +1023,27 @@ func KeyError_str(ts *ThreadState, op Value) Value {
 	return BaseException_str(ts, op)
 }
 
-// PyUnicodeErrorObject is a UnicodeError.
+// --- UnicodeError -----------------------------------------------------------
+//
+// UnicodeError extends ValueError (its type is made in init, with
+// UnicodeError_members and the types UnicodeEncodeError, UnicodeDecodeError
+// and UnicodeTranslateError).
+//
+// orochi: how this section differs from exceptions.c:
+//   - as_bytes, a C int that is 0 or 1 (as C asserts), is a bool;
+//   - the asserts of the functions are left out (they stay as comments),
+//     except the bodies of assert_adjusted_unicode_error_start, _end and
+//     _len, functions of their own: C has them only without NDEBUG (they are
+//     empty macros in CPython's release builds), orochi always runs them,
+//     and they panic where C's asserts fail, which cannot happen, as the
+//     values they check come clipped from unicode_error_adjust_start and
+//     unicode_error_adjust_end;
+//   - UnicodeError_clear, UnicodeError_dealloc and UnicodeError_traverse
+//     disappear (no reference counts; Go's collector traces the objects).
+
+// PyUnicodeErrorObject is a UnicodeEncodeError, UnicodeDecodeError or
+// UnicodeTranslateError (CPython's PyUnicodeErrorObject of
+// Include/cpython/pyerrors.h).
 type PyUnicodeErrorObject struct {
 	BaseExceptionObject
 	encoding Value
@@ -1033,62 +1053,697 @@ type PyUnicodeErrorObject struct {
 	reason   Value
 }
 
-// check_unicode_error_attribute checks that attr, the attribute name of a
-// Unicode error, is a str (or bytes, asBytes).
-func check_unicode_error_attribute(ts *ThreadState, attr Value, name string, asBytes bool) int {
+// check_unicode_error_attribute checks the validity of attr as a unicode or
+// bytes object depending on as_bytes.
+//
+// The name is the attribute name and is only used for error reporting.
+//
+// On success, this returns 0.
+// On failure, this sets a TypeError and returns -1.
+func check_unicode_error_attribute(ts *ThreadState, attr Value, name string, as_bytes bool) int {
+	// assert(as_bytes == 0 || as_bytes == 1)
 	if attr.IsNULL() {
-		PyErr_Format(ts, PyExc_TypeError, "%s attribute not set", name)
+		PyErr_Format(ts, PyExc_TypeError,
+			"UnicodeError '%s' attribute is not set",
+			name)
 		return -1
 	}
-	if asBytes && !PyBytes_Check(attr) || !asBytes && !PyUnicode_Check(attr) {
-		kind := "unicode"
-		if asBytes {
+	var ok bool // as_bytes ? PyBytes_Check(attr) : PyUnicode_Check(attr)
+	if as_bytes {
+		ok = PyBytes_Check(attr)
+	} else {
+		ok = PyUnicode_Check(attr)
+	}
+	if !ok {
+		kind := "string"
+		if as_bytes {
 			kind = "bytes"
 		}
-		PyErr_Format(ts, PyExc_TypeError, "%s attribute must be %s", name, kind)
+		PyErr_Format(ts, PyExc_TypeError,
+			"UnicodeError '%s' attribute must be a %s",
+			name, kind)
 		return -1
 	}
 	return 0
 }
 
+// as_unicode_error_attribute checks the validity of attr as a unicode or
+// bytes object depending on as_bytes and returns it if it is the case.
+//
+// The name is the attribute name and is only used for error reporting.
+//
+// On success, this returns attr.
+// On failure, this sets a TypeError and returns NULL.
+func as_unicode_error_attribute(ts *ThreadState, attr Value, name string, as_bytes bool) Value {
+	rc := check_unicode_error_attribute(ts, attr, name, as_bytes)
+	if rc < 0 {
+		return NULL
+	}
+	return attr // Py_NewRef(attr)
+}
+
+// PyUnicodeError_Check reports whether ptr is a UnicodeError (of a
+// subclass too). orochi: C defines the macro a second time, the same,
+// before PyUnicodeErrorObject_CAST.
+func PyUnicodeError_Check(ptr Value) bool {
+	return PyObject_TypeCheck(ptr, PyExc_UnicodeError)
+}
+
+// PyUnicodeError_CAST returns the UnicodeError that ptr refers to.
+func PyUnicodeError_CAST(ptr Value) *PyUnicodeErrorObject {
+	// assert(PyUnicodeError_Check(PTR))
+	return cast[PyUnicodeErrorObject](ptr.O)
+}
+
+// class names to use when reporting errors
+const (
+	Py_UNICODE_ENCODE_ERROR_NAME    = "UnicodeEncodeError"
+	Py_UNICODE_DECODE_ERROR_NAME    = "UnicodeDecodeError"
+	Py_UNICODE_TRANSLATE_ERROR_NAME = "UnicodeTranslateError"
+)
+
+// check_unicode_error_type checks that self is a UnicodeError object.
+//
+// On success, this returns 0.
+// On failure, this sets a TypeError exception and returns -1.
+//
+// The expect_type is the name of the expected type, which is
+// only used for error reporting.
+//
+// As an implementation detail, the PyUnicode*Error_* functions
+// currently allow *any* subclass of UnicodeError as self.
+//
+// Use one of the Py_UNICODE_*_ERROR_NAME constants to avoid typos.
+func check_unicode_error_type(ts *ThreadState, self Value, expect_type string) int {
+	// assert(self != NULL)
+	if !PyUnicodeError_Check(self) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"expecting a %s object, got %T", expect_type, self)
+		return -1
+	}
+	return 0
+}
+
+// --- PyUnicodeEncodeObject: internal helpers --------------------------------
+//
+// In the helpers below, the caller is responsible to ensure that self
+// is a PyUnicodeErrorObject, although this is verified on DEBUG builds
+// through PyUnicodeError_CAST().
+
+// unicode_error_get_encoding_impl returns the underlying (str) encoding
+// attribute of a UnicodeError object.
+func unicode_error_get_encoding_impl(ts *ThreadState, self Value) Value {
+	// assert(self != NULL)
+	exc := PyUnicodeError_CAST(self)
+	return as_unicode_error_attribute(ts, exc.encoding, "encoding", false)
+}
+
+// unicode_error_get_object_impl returns the underlying object attribute
+// of a UnicodeError object as a bytes or a string instance, depending on
+// the as_bytes flag.
+func unicode_error_get_object_impl(ts *ThreadState, self Value, as_bytes bool) Value {
+	// assert(self != NULL)
+	exc := PyUnicodeError_CAST(self)
+	return as_unicode_error_attribute(ts, exc.object, "object", as_bytes)
+}
+
+// unicode_error_get_reason_impl returns the underlying (str) reason
+// attribute of a UnicodeError object.
+func unicode_error_get_reason_impl(ts *ThreadState, self Value) Value {
+	// assert(self != NULL)
+	exc := PyUnicodeError_CAST(self)
+	return as_unicode_error_attribute(ts, exc.reason, "reason", false)
+}
+
+// unicode_error_set_reason_impl sets the underlying (str) reason attribute
+// of a UnicodeError object.
+//
+// Return 0 on success and -1 on failure.
+func unicode_error_set_reason_impl(self Value, reason string) int {
+	// assert(self != NULL)
+	value := PyUnicode_FromString(reason)
+	if value.IsNULL() {
+		return -1
+	}
+	exc := PyUnicodeError_CAST(self)
+	exc.reason = value // Py_XSETREF(exc->reason, value)
+	return 0
+}
+
+// unicode_error_set_start_impl sets the start attribute of a UnicodeError
+// object.
+//
+// Return 0 on success and -1 on failure.
+func unicode_error_set_start_impl(self Value, start int) int {
+	// assert(self != NULL)
+	exc := PyUnicodeError_CAST(self)
+	exc.start = start
+	return 0
+}
+
+// unicode_error_set_end_impl sets the end attribute of a UnicodeError
+// object.
+//
+// Return 0 on success and -1 on failure.
+func unicode_error_set_end_impl(self Value, end int) int {
+	// assert(self != NULL)
+	exc := PyUnicodeError_CAST(self)
+	exc.end = end
+	return 0
+}
+
+// --- PyUnicodeEncodeObject: internal getters --------------------------------
+
+// unicode_error_adjust_start adjusts the (inclusive) start value of a
+// UnicodeError object.
+//
+// The start can be negative or not, but when adjusting the value,
+// we clip it in [0, max(0, objlen - 1)] and do not interpret it as
+// a relative offset.
+//
+// This function always succeeds.
+func unicode_error_adjust_start(start, objlen int) int {
+	// assert(objlen >= 0)
+	if start < 0 {
+		start = 0
+	}
+	if start >= objlen {
+		if objlen == 0 {
+			start = 0
+		} else {
+			start = objlen - 1
+		}
+	}
+	return start
+}
+
+// assert_adjusted_unicode_error_start asserts some properties of the
+// adjusted start value (see the top of the section).
+func assert_adjusted_unicode_error_start(start, objlen int) {
+	if !(objlen >= 0) {
+		panic("assert_adjusted_unicode_error_start: assertion failed: objlen >= 0")
+	}
+	/* in the future, `min_start` may be something else */
+	min_start := 0
+	if !(start >= min_start) {
+		panic("assert_adjusted_unicode_error_start: assertion failed: start >= min_start")
+	}
+	/* in the future, `max_start` may be something else */
+	max_start := max(min_start, objlen-1) // Py_MAX
+	if !(start <= max_start) {
+		panic("assert_adjusted_unicode_error_start: assertion failed: start <= max_start")
+	}
+}
+
+// unicode_error_adjust_end adjusts the (exclusive) end value of a
+// UnicodeError object.
+//
+// The end can be negative or not, but when adjusting the value,
+// we clip it in [min(1, objlen), max(min(1, objlen), objlen)] and
+// do not interpret it as a relative offset.
+//
+// This function always succeeds.
+func unicode_error_adjust_end(end, objlen int) int {
+	// assert(objlen >= 0)
+	if end < 1 {
+		end = 1
+	}
+	if end > objlen {
+		end = objlen
+	}
+	return end
+}
+
+// PyUnicodeErrorObject_CAST returns the UnicodeError that op refers to.
+func PyUnicodeErrorObject_CAST(op Value) *PyUnicodeErrorObject {
+	// assert(PyUnicodeError_Check(op))
+	return cast[PyUnicodeErrorObject](op.O)
+}
+
+// assert_adjusted_unicode_error_end asserts some properties of the
+// adjusted end value (see the top of the section).
+func assert_adjusted_unicode_error_end(end, objlen int) {
+	if !(objlen >= 0) {
+		panic("assert_adjusted_unicode_error_end: assertion failed: objlen >= 0")
+	}
+	/* in the future, `min_end` may be something else */
+	min_end := min(1, objlen) // Py_MIN
+	if !(end >= min_end) {
+		panic("assert_adjusted_unicode_error_end: assertion failed: end >= min_end")
+	}
+	/* in the future, `max_end` may be something else */
+	max_end := max(min_end, objlen) // Py_MAX
+	if !(end <= max_end) {
+		panic("assert_adjusted_unicode_error_end: assertion failed: end <= max_end")
+	}
+}
+
+// unicode_error_adjust_len adjusts the length of the range described by a
+// UnicodeError object.
+//
+// The start and end arguments must have been obtained by
+// unicode_error_adjust_start() and unicode_error_adjust_end().
+//
+// The result is clipped in [0, objlen]. By construction, it
+// will always be smaller than objlen as start and end
+// are smaller than objlen.
+func unicode_error_adjust_len(start, end, objlen int) int {
+	assert_adjusted_unicode_error_start(start, objlen)
+	assert_adjusted_unicode_error_end(end, objlen)
+	ranlen := end - start
+	// assert(ranlen <= objlen)
+	if ranlen < 0 {
+		return 0
+	}
+	return ranlen
+}
+
+// assert_adjusted_unicode_error_len asserts some properties of the
+// adjusted range len value (see the top of the section).
+func assert_adjusted_unicode_error_len(ranlen, objlen int) {
+	if !(objlen >= 0) {
+		panic("assert_adjusted_unicode_error_len: assertion failed: objlen >= 0")
+	}
+	if !(ranlen >= 0) {
+		panic("assert_adjusted_unicode_error_len: assertion failed: ranlen >= 0")
+	}
+	if !(ranlen <= objlen) {
+		panic("assert_adjusted_unicode_error_len: assertion failed: ranlen <= objlen")
+	}
+}
+
+// _PyUnicodeError_GetParams gets various common parameters of a
+// UnicodeError object.
+//
+// The caller is responsible to ensure that self is a PyUnicodeErrorObject,
+// although this condition is verified by this function on DEBUG builds.
+//
+// Return 0 on success and -1 on failure.
+//
+// Output parameters:
+//
+//	obj          The 'object' attribute.
+//	objlen       The 'object' length.
+//	start        The clipped 'start' attribute.
+//	end          The clipped 'end' attribute.
+//	slen         The length of the slice described by the clipped 'start'
+//	             and 'end' values. It always lies in [0, objlen].
+//
+// An output parameter can be nil to indicate that
+// the corresponding value does not need to be stored.
+//
+// Input parameter:
+//
+//	as_bytes     If true, the error's 'object' attribute must be a `bytes`,
+//	             i.e. 'self' is a `UnicodeDecodeError` instance. Otherwise,
+//	             the 'object' attribute must be a string.
+//
+//	             A TypeError is raised if the 'object' type is incompatible.
+func _PyUnicodeError_GetParams(ts *ThreadState, self Value,
+	obj *Value, objlen *int,
+	start, end, slen *int,
+	as_bytes bool) int {
+	// assert(self != NULL)
+	// assert(as_bytes == 0 || as_bytes == 1)
+	exc := PyUnicodeError_CAST(self)
+	r := as_unicode_error_attribute(ts, exc.object, "object", as_bytes)
+	if r.IsNULL() {
+		return -1
+	}
+
+	var n int // as_bytes ? PyBytes_GET_SIZE(r) : PyUnicode_GET_LENGTH(r)
+	if as_bytes {
+		n = PyBytes_GET_SIZE(r)
+	} else {
+		n = PyUnicode_GET_LENGTH(asStr(r))
+	}
+	if objlen != nil {
+		*objlen = n
+	}
+
+	start_value := -1
+	if start != nil || slen != nil {
+		start_value = unicode_error_adjust_start(exc.start, n)
+	}
+	if start != nil {
+		assert_adjusted_unicode_error_start(start_value, n)
+		*start = start_value
+	}
+
+	end_value := -1
+	if end != nil || slen != nil {
+		end_value = unicode_error_adjust_end(exc.end, n)
+	}
+	if end != nil {
+		assert_adjusted_unicode_error_end(end_value, n)
+		*end = end_value
+	}
+
+	if slen != nil {
+		*slen = unicode_error_adjust_len(start_value, end_value, n)
+		assert_adjusted_unicode_error_len(*slen, n)
+	}
+
+	if obj != nil {
+		*obj = r
+	}
+	return 0
+}
+
+// --- PyUnicodeEncodeObject: 'encoding' getters ------------------------------
+// Note: PyUnicodeTranslateError does not have an 'encoding' attribute.
+
+// PyUnicodeEncodeError_GetEncoding returns the encoding attribute of the
+// UnicodeEncodeError self, which must be a str.
+func PyUnicodeEncodeError_GetEncoding(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_encoding_impl(ts, self)
+}
+
+// PyUnicodeDecodeError_GetEncoding returns the encoding attribute of the
+// UnicodeDecodeError self, which must be a str.
+func PyUnicodeDecodeError_GetEncoding(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_encoding_impl(ts, self)
+}
+
+// --- PyUnicodeEncodeObject: 'object' getters --------------------------------
+
+// PyUnicodeEncodeError_GetObject returns the object attribute of the
+// UnicodeEncodeError self, which must be a str.
+func PyUnicodeEncodeError_GetObject(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_object_impl(ts, self, false)
+}
+
+// PyUnicodeDecodeError_GetObject returns the object attribute of the
+// UnicodeDecodeError self, which must be a bytes.
+func PyUnicodeDecodeError_GetObject(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_object_impl(ts, self, true)
+}
+
+// PyUnicodeTranslateError_GetObject returns the object attribute of the
+// UnicodeTranslateError self, which must be a str.
+func PyUnicodeTranslateError_GetObject(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_object_impl(ts, self, false)
+}
+
+// --- PyUnicodeEncodeObject: 'start' getters ---------------------------------
+
+// unicode_error_get_start_impl is the specialization of
+// _PyUnicodeError_GetParams() for the start attribute.
+//
+// The caller is responsible to ensure that self is a PyUnicodeErrorObject,
+// although this condition is verified by this function on DEBUG builds.
+func unicode_error_get_start_impl(ts *ThreadState, self Value, start *int, as_bytes bool) int {
+	// assert(self != NULL)
+	return _PyUnicodeError_GetParams(ts, self, nil, nil,
+		start, nil, nil,
+		as_bytes)
+}
+
+// PyUnicodeEncodeError_GetStart stores the start of the UnicodeEncodeError
+// self, clipped to its object, in *start.
+func PyUnicodeEncodeError_GetStart(ts *ThreadState, self Value, start *int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_get_start_impl(ts, self, start, false)
+}
+
+// PyUnicodeDecodeError_GetStart stores the start of the UnicodeDecodeError
+// self, clipped to its object, in *start.
+func PyUnicodeDecodeError_GetStart(ts *ThreadState, self Value, start *int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_get_start_impl(ts, self, start, true)
+}
+
+// PyUnicodeTranslateError_GetStart stores the start of the
+// UnicodeTranslateError self, clipped to its object, in *start.
+func PyUnicodeTranslateError_GetStart(ts *ThreadState, self Value, start *int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_get_start_impl(ts, self, start, false)
+}
+
+// --- PyUnicodeEncodeObject: 'start' setters ---------------------------------
+
+// PyUnicodeEncodeError_SetStart sets the start of the UnicodeEncodeError
+// self.
+func PyUnicodeEncodeError_SetStart(ts *ThreadState, self Value, start int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_start_impl(self, start)
+}
+
+// PyUnicodeDecodeError_SetStart sets the start of the UnicodeDecodeError
+// self.
+func PyUnicodeDecodeError_SetStart(ts *ThreadState, self Value, start int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_start_impl(self, start)
+}
+
+// PyUnicodeTranslateError_SetStart sets the start of the
+// UnicodeTranslateError self.
+func PyUnicodeTranslateError_SetStart(ts *ThreadState, self Value, start int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_start_impl(self, start)
+}
+
+// --- PyUnicodeEncodeObject: 'end' getters -----------------------------------
+
+// unicode_error_get_end_impl is the specialization of
+// _PyUnicodeError_GetParams() for the end attribute.
+//
+// The caller is responsible to ensure that self is a PyUnicodeErrorObject,
+// although this condition is verified by this function on DEBUG builds.
+func unicode_error_get_end_impl(ts *ThreadState, self Value, end *int, as_bytes bool) int {
+	// assert(self != NULL)
+	return _PyUnicodeError_GetParams(ts, self, nil, nil,
+		nil, end, nil,
+		as_bytes)
+}
+
+// PyUnicodeEncodeError_GetEnd stores the end of the UnicodeEncodeError
+// self, clipped to its object, in *end.
+func PyUnicodeEncodeError_GetEnd(ts *ThreadState, self Value, end *int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_get_end_impl(ts, self, end, false)
+}
+
+// PyUnicodeDecodeError_GetEnd stores the end of the UnicodeDecodeError
+// self, clipped to its object, in *end.
+func PyUnicodeDecodeError_GetEnd(ts *ThreadState, self Value, end *int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_get_end_impl(ts, self, end, true)
+}
+
+// PyUnicodeTranslateError_GetEnd stores the end of the
+// UnicodeTranslateError self, clipped to its object, in *end.
+func PyUnicodeTranslateError_GetEnd(ts *ThreadState, self Value, end *int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_get_end_impl(ts, self, end, false)
+}
+
+// --- PyUnicodeEncodeObject: 'end' setters -----------------------------------
+
+// PyUnicodeEncodeError_SetEnd sets the end of the UnicodeEncodeError self.
+func PyUnicodeEncodeError_SetEnd(ts *ThreadState, self Value, end int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_end_impl(self, end)
+}
+
+// PyUnicodeDecodeError_SetEnd sets the end of the UnicodeDecodeError self.
+func PyUnicodeDecodeError_SetEnd(ts *ThreadState, self Value, end int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_end_impl(self, end)
+}
+
+// PyUnicodeTranslateError_SetEnd sets the end of the UnicodeTranslateError
+// self.
+func PyUnicodeTranslateError_SetEnd(ts *ThreadState, self Value, end int) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_end_impl(self, end)
+}
+
+// --- PyUnicodeEncodeObject: 'reason' getters --------------------------------
+
+// PyUnicodeEncodeError_GetReason returns the reason attribute of the
+// UnicodeEncodeError self, which must be a str.
+func PyUnicodeEncodeError_GetReason(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_reason_impl(ts, self)
+}
+
+// PyUnicodeDecodeError_GetReason returns the reason attribute of the
+// UnicodeDecodeError self, which must be a str.
+func PyUnicodeDecodeError_GetReason(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_reason_impl(ts, self)
+}
+
+// PyUnicodeTranslateError_GetReason returns the reason attribute of the
+// UnicodeTranslateError self, which must be a str.
+func PyUnicodeTranslateError_GetReason(ts *ThreadState, self Value) Value {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return NULL
+	}
+	return unicode_error_get_reason_impl(ts, self)
+}
+
+// --- PyUnicodeEncodeObject: 'reason' setters --------------------------------
+
+// PyUnicodeEncodeError_SetReason sets the reason of the UnicodeEncodeError
+// self to the str of reason.
+func PyUnicodeEncodeError_SetReason(ts *ThreadState, self Value, reason string) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_ENCODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_reason_impl(self, reason)
+}
+
+// PyUnicodeDecodeError_SetReason sets the reason of the UnicodeDecodeError
+// self to the str of reason.
+func PyUnicodeDecodeError_SetReason(ts *ThreadState, self Value, reason string) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_DECODE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_reason_impl(self, reason)
+}
+
+// PyUnicodeTranslateError_SetReason sets the reason of the
+// UnicodeTranslateError self to the str of reason.
+func PyUnicodeTranslateError_SetReason(ts *ThreadState, self Value, reason string) int {
+	rc := check_unicode_error_type(ts, self, Py_UNICODE_TRANSLATE_ERROR_NAME)
+	if rc < 0 {
+		return -1
+	}
+	return unicode_error_set_reason_impl(self, reason)
+}
+
+// orochi: UnicodeError_clear, UnicodeError_dealloc and
+// UnicodeError_traverse disappear (see the top of the section);
+// UnicodeError_members is made in init.
+
+/*
+ *    UnicodeEncodeError extends UnicodeError
+ */
+
+// UnicodeEncodeError_init is UnicodeEncodeError.__init__.
 func UnicodeEncodeError_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
 	if BaseException_init(ts, self, args, kwds) == -1 {
 		return -1
 	}
-	var encoding, object, reason Value
+
+	var encoding, object, reason Value // borrowed
 	start, end := -1, -1
-	if !PyArg_ParseTuple(ts, args, "UUnnU", &encoding, &object, &start, &end, &reason) {
+
+	if !PyArg_ParseTuple(ts, args, "UUnnU",
+		&encoding, &object, &start, &end, &reason) {
 		return -1
 	}
-	exc := cast[PyUnicodeErrorObject](self.O)
-	exc.encoding, exc.object, exc.start, exc.end, exc.reason = encoding, object, start, end, reason
+
+	exc := PyUnicodeErrorObject_CAST(self)
+	exc.encoding = encoding // Py_XSETREF(exc->encoding, Py_NewRef(encoding))
+	exc.object = object     // Py_XSETREF(exc->object, Py_NewRef(object))
+	exc.start = start
+	exc.end = end
+	exc.reason = reason // Py_XSETREF(exc->reason, Py_NewRef(reason))
 	return 0
 }
 
+// UnicodeEncodeError_str is str(UnicodeEncodeError). orochi: C's
+// PyUnicode_ReadChar, which checks again that the object is a str and
+// the index is in it, is PyUnicode_READ_CHAR, as unicodeobject.go has no
+// PyUnicode_ReadChar.
 func UnicodeEncodeError_str(ts *ThreadState, self Value) Value {
-	exc := cast[PyUnicodeErrorObject](self.O)
+	exc := PyUnicodeErrorObject_CAST(self)
+	var result Value
+	var reason_str Value
+	var encoding_str Value
+
 	if exc.object.IsNULL() {
-		// Not properly initialized.
-		return unicode_empty.value()
+		/* Not properly initialized. */
+		return unicode_empty.value() // Py_GetConstant(Py_CONSTANT_EMPTY_STR)
 	}
-	// Get reason and encoding as strings, which they might not be if
-	// they've been modified after we were constructed.
-	reasonStr := PyObject_Str(ts, exc.reason)
-	if reasonStr.IsNULL() {
-		return NULL
+
+	/* Get reason and encoding as strings, which they might not be if
+	   they've been modified after we were constructed. */
+	reason_str = PyObject_Str(ts, exc.reason)
+	if reason_str.IsNULL() {
+		return NULL // goto done
 	}
-	encodingStr := PyObject_Str(ts, exc.encoding)
-	if encodingStr.IsNULL() {
-		return NULL
+	encoding_str = PyObject_Str(ts, exc.encoding)
+	if encoding_str.IsNULL() {
+		return NULL // goto done
 	}
 	// calls to PyObject_Str(...) above might mutate 'exc->object'
 	if check_unicode_error_attribute(ts, exc.object, "object", false) < 0 {
-		return NULL
+		return NULL // goto done
 	}
-	length := PyUnicode_GET_LENGTH(asStr(exc.object))
+	len := PyUnicode_GET_LENGTH(asStr(exc.object))
 	start, end := exc.start, exc.end
-	if start >= 0 && start < length && end >= 0 && end <= length && end == start+1 {
-		badchar := PyUnicode_READ_CHAR(asStr(exc.object), start)
+
+	if (start >= 0 && start < len) && (end >= 0 && end <= len) && end == start+1 {
+		badchar := PyUnicode_READ_CHAR(asStr(exc.object), start) // PyUnicode_ReadChar
 		var fmt string
 		if badchar <= 0xff {
 			fmt = "'%U' codec can't encode character '\\x%02x' in position %zd: %U"
@@ -1097,99 +1752,180 @@ func UnicodeEncodeError_str(ts *ThreadState, self Value) Value {
 		} else {
 			fmt = "'%U' codec can't encode character '\\U%08x' in position %zd: %U"
 		}
-		return PyUnicode_FromFormat(ts, fmt, encodingStr, int(badchar), start, reasonStr)
+		result = PyUnicode_FromFormat(ts,
+			fmt,
+			encoding_str,
+			int(badchar),
+			start,
+			reason_str)
+	} else {
+		result = PyUnicode_FromFormat(ts,
+			"'%U' codec can't encode characters in position %zd-%zd: %U",
+			encoding_str,
+			start,
+			end-1,
+			reason_str)
 	}
-	return PyUnicode_FromFormat(ts, "'%U' codec can't encode characters in position %zd-%zd: %U",
-		encodingStr, start, end-1, reasonStr)
+	// done:
+	return result
 }
 
+/*
+ *    UnicodeDecodeError extends UnicodeError
+ */
+
+// UnicodeDecodeError_init is UnicodeDecodeError.__init__.
 func UnicodeDecodeError_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
 	if BaseException_init(ts, self, args, kwds) == -1 {
 		return -1
 	}
-	var encoding, object, reason Value
+
+	var encoding, object, reason Value // borrowed
 	start, end := -1, -1
-	if !PyArg_ParseTuple(ts, args, "UOnnU", &encoding, &object, &start, &end, &reason) {
+
+	if !PyArg_ParseTuple(ts, args, "UOnnU",
+		&encoding, &object, &start, &end, &reason) {
 		return -1
 	}
-	if !PyBytes_Check(object) {
-		b, ok := bytesLikeContents(ts, object)
-		if !ok {
+
+	if PyBytes_Check(object) {
+		// Py_INCREF(object): make 'object' a strong reference
+	} else {
+		var view Py_buffer
+		if PyObject_GetBuffer(ts, object, &view, PyBUF_SIMPLE) != 0 {
 			return -1
 		}
-		object = PyBytes_FromString(b)
+		// 'object' is borrowed, so we can re-use the variable
+		object = bytesCopy(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(view.buf, view.len)
+		PyBuffer_Release(ts, &view)
+		if object.IsNULL() {
+			return -1
+		}
 	}
-	exc := cast[PyUnicodeErrorObject](self.O)
-	exc.encoding, exc.object, exc.start, exc.end, exc.reason = encoding, object, start, end, reason
+
+	exc := PyUnicodeErrorObject_CAST(self)
+	exc.encoding = encoding // Py_XSETREF(exc->encoding, Py_NewRef(encoding))
+	exc.object = object     // Py_XSETREF(exc->object, object /* already a strong reference */)
+	exc.start = start
+	exc.end = end
+	exc.reason = reason // Py_XSETREF(exc->reason, Py_NewRef(reason))
 	return 0
 }
 
+// UnicodeDecodeError_str is str(UnicodeDecodeError).
 func UnicodeDecodeError_str(ts *ThreadState, self Value) Value {
-	exc := cast[PyUnicodeErrorObject](self.O)
+	exc := PyUnicodeErrorObject_CAST(self)
+	var result Value
+	var reason_str Value
+	var encoding_str Value
+
 	if exc.object.IsNULL() {
-		// Not properly initialized.
-		return unicode_empty.value()
+		/* Not properly initialized. */
+		return unicode_empty.value() // Py_GetConstant(Py_CONSTANT_EMPTY_STR)
 	}
-	// Get reason and encoding as strings, which they might not be if
-	// they've been modified after we were constructed.
-	reasonStr := PyObject_Str(ts, exc.reason)
-	if reasonStr.IsNULL() {
-		return NULL
+
+	/* Get reason and encoding as strings, which they might not be if
+	   they've been modified after we were constructed. */
+	reason_str = PyObject_Str(ts, exc.reason)
+	if reason_str.IsNULL() {
+		return NULL // goto done
 	}
-	encodingStr := PyObject_Str(ts, exc.encoding)
-	if encodingStr.IsNULL() {
-		return NULL
+	encoding_str = PyObject_Str(ts, exc.encoding)
+	if encoding_str.IsNULL() {
+		return NULL // goto done
 	}
 	// calls to PyObject_Str(...) above might mutate 'exc->object'
 	if check_unicode_error_attribute(ts, exc.object, "object", true) < 0 {
-		return NULL
+		return NULL // goto done
 	}
-	data := asBytes(exc.object).obSval
-	length := len(data)
+	len := PyBytes_GET_SIZE(exc.object)
 	start, end := exc.start, exc.end
-	if start >= 0 && start < length && end >= 0 && end <= length && end == start+1 {
-		badbyte := int(data[start])
-		return PyUnicode_FromFormat(ts, "'%U' codec can't decode byte 0x%02x in position %zd: %U",
-			encodingStr, badbyte, start, reasonStr)
+
+	if (start >= 0 && start < len) && (end >= 0 && end <= len) && end == start+1 {
+		badbyte := int(PyBytes_AS_STRING(exc.object)[start] & 0xff)
+		result = PyUnicode_FromFormat(ts,
+			"'%U' codec can't decode byte 0x%02x in position %zd: %U",
+			encoding_str,
+			badbyte,
+			start,
+			reason_str)
+	} else {
+		result = PyUnicode_FromFormat(ts,
+			"'%U' codec can't decode bytes in position %zd-%zd: %U",
+			encoding_str,
+			start,
+			end-1,
+			reason_str)
 	}
-	return PyUnicode_FromFormat(ts, "'%U' codec can't decode bytes in position %zd-%zd: %U",
-		encodingStr, start, end-1, reasonStr)
+	// done:
+	return result
 }
 
+// PyUnicodeDecodeError_Create makes the UnicodeDecodeError
+// UnicodeDecodeError(encoding, object, start, end, reason). orochi:
+// object is C's object and length (a Go string carries its length), and
+// PyObject_CallFunction is PyObject_CallFunctionObjArgs of the objects
+// that its format, "sy#nns", makes.
+func PyUnicodeDecodeError_Create(ts *ThreadState,
+	encoding, object string,
+	start, end int, reason string) Value {
+	return PyObject_CallFunctionObjArgs(ts, typeValue(PyExc_UnicodeDecodeError),
+		PyUnicode_FromString(encoding), PyBytes_FromStringAndSize(object),
+		PyLong_FromSsize_t(start), PyLong_FromSsize_t(end), PyUnicode_FromString(reason))
+}
+
+/*
+ *    UnicodeTranslateError extends UnicodeError
+ */
+
+// UnicodeTranslateError_init is UnicodeTranslateError.__init__.
 func UnicodeTranslateError_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
 	if BaseException_init(ts, self, args, kwds) == -1 {
 		return -1
 	}
-	var object, reason Value
+
+	var object, reason Value // borrowed
 	start, end := -1, -1
+
 	if !PyArg_ParseTuple(ts, args, "UnnU", &object, &start, &end, &reason) {
 		return -1
 	}
-	exc := cast[PyUnicodeErrorObject](self.O)
-	exc.object, exc.start, exc.end, exc.reason = object, start, end, reason
+
+	exc := PyUnicodeErrorObject_CAST(self)
+	exc.object = object // Py_XSETREF(exc->object, Py_NewRef(object))
+	exc.start = start
+	exc.end = end
+	exc.reason = reason // Py_XSETREF(exc->reason, Py_NewRef(reason))
 	return 0
 }
 
+// UnicodeTranslateError_str is str(UnicodeTranslateError). orochi: C's
+// PyUnicode_ReadChar is PyUnicode_READ_CHAR (see UnicodeEncodeError_str).
 func UnicodeTranslateError_str(ts *ThreadState, self Value) Value {
-	exc := cast[PyUnicodeErrorObject](self.O)
+	exc := PyUnicodeErrorObject_CAST(self)
+	var result Value
+	var reason_str Value
+
 	if exc.object.IsNULL() {
-		// Not properly initialized.
-		return unicode_empty.value()
+		/* Not properly initialized. */
+		return unicode_empty.value() // Py_GetConstant(Py_CONSTANT_EMPTY_STR)
 	}
-	// Get reason as a string, which it might not be if it's been modified
-	// after we were constructed.
-	reasonStr := PyObject_Str(ts, exc.reason)
-	if reasonStr.IsNULL() {
-		return NULL
+
+	/* Get reason as a string, which it might not be if it's been
+	   modified after we were constructed. */
+	reason_str = PyObject_Str(ts, exc.reason)
+	if reason_str.IsNULL() {
+		return NULL // goto done
 	}
 	// call to PyObject_Str(...) above might mutate 'exc->object'
 	if check_unicode_error_attribute(ts, exc.object, "object", false) < 0 {
-		return NULL
+		return NULL // goto done
 	}
-	length := PyUnicode_GET_LENGTH(asStr(exc.object))
+	len := PyUnicode_GET_LENGTH(asStr(exc.object))
 	start, end := exc.start, exc.end
-	if start >= 0 && start < length && end >= 0 && end <= length && end == start+1 {
-		badchar := PyUnicode_READ_CHAR(asStr(exc.object), start)
+
+	if (start >= 0 && start < len) && (end >= 0 && end <= len) && end == start+1 {
+		badchar := PyUnicode_READ_CHAR(asStr(exc.object), start) // PyUnicode_ReadChar
 		var fmt string
 		if badchar <= 0xff {
 			fmt = "can't translate character '\\x%02x' in position %zd: %U"
@@ -1198,17 +1934,31 @@ func UnicodeTranslateError_str(ts *ThreadState, self Value) Value {
 		} else {
 			fmt = "can't translate character '\\U%08x' in position %zd: %U"
 		}
-		return PyUnicode_FromFormat(ts, fmt, int(badchar), start, reasonStr)
+		result = PyUnicode_FromFormat(ts,
+			fmt,
+			int(badchar),
+			start,
+			reason_str)
+	} else {
+		result = PyUnicode_FromFormat(ts,
+			"can't translate characters in position %zd-%zd: %U",
+			start,
+			end-1,
+			reason_str)
 	}
-	return PyUnicode_FromFormat(ts, "can't translate characters in position %zd-%zd: %U", start, end-1, reasonStr)
+	// done:
+	return result
 }
 
-// PyUnicodeDecodeError_Create returns a UnicodeDecodeError.
-func PyUnicodeDecodeError_Create(ts *ThreadState, encoding, object string, start, end int, reason string) Value {
-	return PyObject_Vectorcall(ts, typeValue(PyExc_UnicodeDecodeError), []Value{
-		PyUnicode_FromString(encoding), PyBytes_FromString(object), MakeInt(int64(start)), MakeInt(int64(end)),
-		PyUnicode_FromString(reason),
-	}, nil)
+// _PyUnicodeTranslateError_Create makes the UnicodeTranslateError
+// UnicodeTranslateError(object, start, end, reason). orochi:
+// PyObject_CallFunction is PyObject_CallFunctionObjArgs of the objects
+// that its format, "Onns", makes.
+func _PyUnicodeTranslateError_Create(ts *ThreadState,
+	object Value,
+	start, end int, reason string) Value {
+	return PyObject_CallFunctionObjArgs(ts, typeValue(PyExc_UnicodeTranslateError),
+		object, PyLong_FromSsize_t(start), PyLong_FromSsize_t(end), PyUnicode_FromString(reason))
 }
 
 // excState is an interpreter's exception state: CPython's _Py_exc_state.
@@ -1495,7 +2245,9 @@ func init() {
 		BaseException_init, nil, nil, nil, nil, KeyError_str, nil, "Mapping key not found.")
 	PyExc_ValueError = simpleException(PyExc_Exception, "ValueError", "Inappropriate argument value (of correct type).")
 	PyExc_UnicodeError = simpleException(PyExc_ValueError, "UnicodeError", "Unicode related error.")
-	unicodeErrorMembers := []PyMemberDef{
+	// UnicodeError_members are the members of the three types of
+	// PyUnicodeErrorObject.
+	UnicodeError_members := []PyMemberDef{
 		objectMember("encoding", func(e *PyUnicodeErrorObject) *Value { return &e.encoding }, "exception encoding"),
 		objectMember("object", func(e *PyUnicodeErrorObject) *Value { return &e.object }, "exception object"),
 		ssizeMember("start", func(e *PyUnicodeErrorObject) *int { return &e.start }, "exception start"),
@@ -1504,7 +2256,7 @@ func init() {
 	}
 	unicodeError := func(name string, init initproc, str reprfunc, doc string) *TypeObject {
 		return complexException(PyExc_UnicodeError, name, 112, exceptionLayout[PyUnicodeErrorObject](),
-			init, BaseException_new, nil, unicodeErrorMembers, nil, str, nil, doc)
+			init, BaseException_new, nil, UnicodeError_members, nil, str, nil, doc)
 	}
 	PyExc_UnicodeEncodeError = unicodeError("UnicodeEncodeError", UnicodeEncodeError_init, UnicodeEncodeError_str, "Unicode encoding error.")
 	PyExc_UnicodeDecodeError = unicodeError("UnicodeDecodeError", UnicodeDecodeError_init, UnicodeDecodeError_str, "Unicode decoding error.")

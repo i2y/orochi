@@ -591,13 +591,23 @@ func PyUnicode_Decode(ts *ThreadState, s string, encoding, errors cstring) Value
 // input[startpos:endpos], or updates *exceptionObject to them.
 func make_decode_exception(ts *ThreadState, exceptionObject *Value, encoding string, input string, startpos, endpos int, reason string) {
 	if exceptionObject.IsNULL() {
-		*exceptionObject = PyUnicodeDecodeError_Create(ts, encoding, input, startpos, endpos, reason)
-		return
+		*exceptionObject = PyUnicodeDecodeError_Create(ts,
+			encoding, input, startpos, endpos, reason)
+	} else {
+		if PyUnicodeDecodeError_SetStart(ts, *exceptionObject, startpos) != 0 {
+			goto onError
+		}
+		if PyUnicodeDecodeError_SetEnd(ts, *exceptionObject, endpos) != 0 {
+			goto onError
+		}
+		if PyUnicodeDecodeError_SetReason(ts, *exceptionObject, reason) != 0 {
+			goto onError
+		}
 	}
-	exc := cast[PyUnicodeErrorObject](exceptionObject.O)
-	exc.start = startpos
-	exc.end = endpos
-	exc.reason = PyUnicode_FromString(reason)
+	return
+
+onError:
+	*exceptionObject = NULL // Py_CLEAR(*exceptionObject)
 }
 
 // --- Encoding error handling (Objects/unicodeobject.c) ----------------------
@@ -611,12 +621,18 @@ func make_encode_exception(ts *ThreadState, exceptionObject *Value, encoding str
 			PyUnicode_FromString(encoding), unicode.value(), PyLong_FromSsize_t(startpos),
 			PyLong_FromSsize_t(endpos), PyUnicode_FromString(reason))
 	} else {
-		// PyUnicodeEncodeError_SetStart, PyUnicodeEncodeError_SetEnd and
-		// PyUnicodeEncodeError_SetReason, which cannot fail here.
-		exc := cast[PyUnicodeErrorObject](exceptionObject.O)
-		exc.start = startpos
-		exc.end = endpos
-		exc.reason = PyUnicode_FromString(reason)
+		if PyUnicodeEncodeError_SetStart(ts, *exceptionObject, startpos) != 0 {
+			goto onError
+		}
+		if PyUnicodeEncodeError_SetEnd(ts, *exceptionObject, endpos) != 0 {
+			goto onError
+		}
+		if PyUnicodeEncodeError_SetReason(ts, *exceptionObject, reason) != 0 {
+			goto onError
+		}
+		return
+	onError:
+		*exceptionObject = NULL // Py_CLEAR(*exceptionObject)
 	}
 }
 
@@ -723,8 +739,8 @@ func unicode_decode_call_errorhandler_writer(ts *ThreadState, errors cstring, er
 
 	// Copy back the bytes variables, which might have been modified by the
 	// callback
-	inputobj := cast[PyUnicodeErrorObject](exceptionObject.O).object
-	if check_unicode_error_attribute(ts, inputobj, "object", true) < 0 {
+	inputobj := PyUnicodeDecodeError_GetObject(ts, *exceptionObject)
+	if inputobj.IsNULL() {
 		return -1
 	}
 	remain := len(*input) - *endinpos
