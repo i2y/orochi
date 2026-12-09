@@ -1,6 +1,6 @@
 // A stand-in for the text streams of sys.stdin, sys.stdout and sys.stderr
-// until Modules/_io is translated and builds (its files build only with
-// -tags io_pending, and textio.c is not there yet): the io.TextIOWrapper
+// until the start-up makes them with create_stdio over Modules/_io
+// (iomodule.go and the other files of the io module): the io.TextIOWrapper
 // over an io.BufferedReader or io.BufferedWriter over an io.FileIO that
 // create_stdio of Python/pylifecycle.c makes, as one object over a Go
 // io.Reader or io.Writer. Its methods translate those of
@@ -173,9 +173,9 @@ func stdioIsatty(f any) bool {
 // stdioUnsupportedOperation returns io.UnsupportedOperation, which
 // iomodule_exec of Modules/_io/_iomodule.c makes: an exception class
 // derived from OSError and ValueError. orochi: it is made per
-// interpreter when first needed, until the io module builds (iomodule.go
-// builds only with -tags io_pending): then it is the class of the io
-// module's state, _PyIO_GetState(ts).unsupportedOperation, so that
+// interpreter when first needed, until the start-up makes the standard
+// streams over the io module: then it is the class of the io module's
+// state, _PyIO_GetState(ts).unsupportedOperation, so that
 // io.UnsupportedOperation catches the errors of the standard streams.
 func stdioUnsupportedOperation(ts *ThreadState) Value {
 	st := sysStateOf(ts.interp)

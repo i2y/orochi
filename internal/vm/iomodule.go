@@ -1,8 +1,4 @@
-//go:build io_pending
-
-// orochi: this file of the _io module builds only with -tags io_pending
-// until the names it needs from other files exist (see the module's
-// report), so that the package builds without it.
+//go:build darwin || linux
 
 // Translates Modules/_io/_iomodule.c and Modules/_io/_iomodule.h of
 // CPython 3.14.6 with Modules/_io/clinic/_iomodule.c.h: the built-in module
@@ -14,6 +10,12 @@
 // PyFile_OpenCode).
 //
 // orochi: how this differs from CPython:
+//   - The module builds on darwin and linux, the platforms that
+//     fileutils.go and posixmodule.go, whose functions fileio.go and
+//     textio.go call, are translated for: on Windows it waits for the
+//     MS_WINDOWS branches of Python/fileutils.c, Modules/_io/fileio.c and
+//     Modules/_io/winconsoleio.c, and the start-up keeps the standard
+//     streams of stdio.go.
 //   - The types of the module are static types, shared by all interpreters
 //     (registerStaticType). CPython 3.14 makes them heap types per module
 //     object with PyType_FromModuleAndSpec, which orochi does not have.
@@ -41,37 +43,6 @@
 //     _Py_convert_optional_to_ssize_t (modsupport.go).
 //   - winconsoleio.c (the Windows console) is left out, and with it
 //     HAVE_WINDOWS_CONSOLE_IO's branch of open().
-//
-// orochi: the names the files of the _io module need from other files,
-// which keep them building only with -tags io_pending (the module's test
-// overlay has stand-ins for them):
-//   - Objects/bytearrayobject.c, for iobase.go:
-//     PyByteArray_FromStringAndSize(ts *ThreadState, bytes []byte, size
-//     int) Value (bytes nil: size zero bytes), PyByteArray_AS_STRING(v
-//     Value) []byte and PyByteArray_AsString(v Value) []byte (the bytes,
-//     which the caller writes into), PyByteArray_GET_SIZE(v Value) int,
-//     PyByteArray_Resize(ts *ThreadState, v Value, size int) int; and the
-//     type bytearray with its buffer protocol (_RawIOBase.read reads into
-//     one).
-//   - Objects/memoryobject.c, for bufferedio.go and bytesio.go:
-//     PyMemoryView_FromBuffer(ts *ThreadState, info *Py_buffer) Value and
-//     PyMemoryView_FromObject(ts *ThreadState, v Value) Value, with the
-//     memoryview type (release, item and slice assignment, tobytes, obj).
-//   - Objects/bytesobject.c, for textio.go: PyBytes_Concat(ts
-//     *ThreadState, pv *Value, w Value) (*pv + w for a bytes-like w; on
-//     error *pv becomes NULL with an exception set; nothing when *pv is
-//     NULL).
-//   - Objects/unicodeobject.c, for stringio.go: PyUnicode_AsUCS4(ts
-//     *ThreadState, unicode Value, target []uint32, copy_null int)
-//     []uint32 (len(target) is C's targetsize; target, or nil with an
-//     exception set) and PyUnicode_AsUCS4Copy(ts *ThreadState, unicode
-//     Value) []uint32 (a new slice of the length plus one, ending in 0, or
-//     nil with MemoryError).
-// What they need at run time beyond that: the format unit K of
-// Python/getargs.c, storing into a *uint64 (PyArg_ParseTuple in
-// IncrementalNewlineDecoder's getstate and setstate), and the codec
-// registry with the encodings package (TextIOWrapper looks its encoding
-// up), which needs the import system.
 
 package vm
 

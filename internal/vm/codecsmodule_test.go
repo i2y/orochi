@@ -637,7 +637,7 @@ def show(f, *a, **k):
         r = f(*a, **k)
     except Exception as e:
         print('  ', type(e).__name__, ascii(str(e)))
-        if isinstance(e, UnicodeError):
+        if hasattr(e, 'encoding'):
             print('    ', e.encoding, ascii(e.object), e.start, e.end, ascii(e.reason))
         n = getattr(e, '__notes__', None)
         if n:

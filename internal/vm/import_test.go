@@ -929,6 +929,15 @@ func impStartInterpreter(t *testing.T) *impEndToEnd {
 	config.Stdout = &it.stdout
 	config.Stderr = &it.stderr
 	config.WriteBytecode = 0
+	// The importers of files need the standard library on sys.path: the
+	// importlib package is a source file of Lib/ (CPython freezes only
+	// importlib._bootstrap, _bootstrap_external, util and machinery).
+	lib, err := filepath.Abs(filepath.Join("..", "..", "third_party", "cpython-src", "Lib"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.ModuleSearchPaths = []string{lib}
+	config.ModuleSearchPathsSet = 1
 	var ts *ThreadState
 	var status PyStatus
 	if p := impCatchPanic(func() { ts, status = Py_InitializeFromConfig(&config) }); p != "" {

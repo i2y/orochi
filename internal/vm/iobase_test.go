@@ -1,8 +1,4 @@
-//go:build io_pending
-
-// orochi: this file of the _io module builds only with -tags io_pending
-// until the names it needs from other files exist (see the module's
-// report), so that the package builds without it.
+//go:build darwin || linux
 
 package vm
 

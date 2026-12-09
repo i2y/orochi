@@ -18,15 +18,13 @@
 //     Py_Exit take. Each run's interpreter is the main interpreter of its
 //     runtime (_Py_IsMainInterpreter), run by its main thread.
 //   - The import system (importlib) has no importers of files yet:
-//     _PyImport_InitExternal (import.go) is not called, as
-//     importlib._bootstrap_external imports the _io module (see
+//     _PyImport_InitExternal (import.go) is not called (see
 //     init_interp_main). So the modules that can be imported are the
 //     built-in and frozen ones; the site module is not imported, as with
 //     -S (init_import_site is not called).
-//   - The io module (_io) is not built yet (its files build only with
-//     -tags io_pending): the standard streams are the text streams of
-//     stdio.go over PyConfig's Stdin, Stdout and Stderr (see create_stdio),
-//     and builtins.open is not set (init_set_builtins_open).
+//   - The io module is not used yet: the standard streams are the text
+//     streams of stdio.go over PyConfig's Stdin, Stdout and Stderr (see
+//     create_stdio), and builtins.open is not set (init_set_builtins_open).
 //   - The codecs' initialization (_PyUnicode_InitEncodings) waits for the
 //     import system, which imports the encodings package (see
 //     init_interp_main): the encodings are UTF-8 (see initconfig.go), and
@@ -950,11 +948,8 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		return _PyStatus_ERR("failed to update the Python config")
 	}
 
-	// orochi: _PyImport_InitExternal is not called yet:
-	// importlib._bootstrap_external, which it installs, imports _io, which
-	// iomodule.go builds only with -tags io_pending for now (it waits for
-	// bytearray and memoryview); the other built-in modules that it
-	// imports (_warnings, marshal and posix) are there. The call is
+	// orochi: _PyImport_InitExternal is not called yet (see the top of
+	// the file). The call is
 	//
 	//	status = _PyImport_InitExternal(tstate)
 	//	if _PyStatus_EXCEPTION(status) {

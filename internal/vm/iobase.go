@@ -1,8 +1,4 @@
-//go:build io_pending
-
-// orochi: this file of the _io module builds only with -tags io_pending
-// until the names it needs from other files exist (see the module's
-// report), so that the package builds without it.
+//go:build darwin || linux
 
 // Translates Modules/_io/iobase.c of CPython 3.14.6, with the argument
 // parsing of Modules/_io/clinic/iobase.c.h before each function it parses
