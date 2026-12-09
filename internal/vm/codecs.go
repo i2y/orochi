@@ -28,7 +28,7 @@
 package vm
 
 import (
-	"github.com/i2y/orochi/internal/pyunicode"
+	"bytes"
 )
 
 // codecs_state is the codec state of an interpreter (CPython's struct
@@ -969,12 +969,16 @@ func PyCodec_BackslashReplaceErrors(ts *ThreadState, exc Value) Value {
 // --- handler: 'namereplace' -------------------------------------------------
 
 // PyCodec_NameReplaceErrors replaces the range of the UnicodeEncodeError
-// exc with \N{...} escape sequences. orochi: the _PyUnicode_Name_CAPI of
-// the unicodedata module (_PyUnicode_GetNameCAPI, which imports it) is the
-// name database of the pyunicode package, which is always there.
+// exc with \N{...} escape sequences, with the names of the unicodedata
+// module (_PyUnicode_GetNameCAPI, which imports it).
 func PyCodec_NameReplaceErrors(ts *ThreadState, exc Value) Value {
 	if !_PyIsUnicodeEncodeError(exc) {
 		wrong_exception_type(ts, exc)
+		return NULL
+	}
+
+	ucnhash_capi := _PyUnicode_GetNameCAPI(ts)
+	if ucnhash_capi == nil {
 		return NULL
 	}
 
@@ -986,15 +990,16 @@ func PyCodec_NameReplaceErrors(ts *ThreadState, exc Value) Value {
 		return NULL
 	}
 
+	var buffer [256]byte /* NAME_MAXLEN in unicodename_db.h */
 	imax, ressize := start, 0
 	var replsize int
 	for ; imax < end; imax++ {
 		c := PyUnicode_READ_CHAR(asStr(obj), imax)
-		if buffer, ok := pyunicode.GetName(c, true); ok {
+		if ucnhash_capi.getname(c, buffer[:], len(buffer), 1) != 0 {
 			// If 'c' is recognized by getname(), the corresponding replacement
 			// is '\\' + 'N' + '{' + NAME + '}', i.e. 1 + 1 + 1 + len(NAME) + 1
 			// characters. Failures of getname() are ignored by the handler.
-			replsize = 1 + 1 + 1 + len(buffer) + 1
+			replsize = 1 + 1 + 1 + bytes.IndexByte(buffer[:], 0) + 1 // strlen(buffer)
 		} else {
 			replsize = codec_handler_unicode_hex_width(c)
 		}
@@ -1009,9 +1014,9 @@ func PyCodec_NameReplaceErrors(ts *ThreadState, exc Value) Value {
 	outp := make([]byte, 0, ressize)
 	for i := start; i < imax; i++ {
 		c := PyUnicode_READ_CHAR(asStr(obj), i)
-		if buffer, ok := pyunicode.GetName(c, true); ok {
+		if ucnhash_capi.getname(c, buffer[:], len(buffer), 1) != 0 {
 			outp = append(outp, '\\', 'N', '{')
-			outp = append(outp, buffer...)
+			outp = append(outp, buffer[:bytes.IndexByte(buffer[:], 0)]...) // strcpy
 			outp = append(outp, '}')
 		} else {
 			outp = codec_handler_write_unicode_hex(outp, c)

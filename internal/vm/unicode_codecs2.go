@@ -26,9 +26,8 @@ import (
 	"encoding/binary"
 	"math"
 	"strconv"
+	"sync/atomic"
 	"unsafe"
-
-	"github.com/i2y/orochi/internal/pyunicode"
 )
 
 /* --- Include/cpython/unicodeobject.h: surrogates ------------------------ */
@@ -1748,6 +1747,38 @@ func PyUnicode_AsUTF16String(ts *ThreadState, unicode Value) Value {
 	return _PyUnicode_EncodeUTF16(ts, unicode, cstring{}, 0)
 }
 
+// _Py_unicode_state is the state of str that each interpreter has
+// (Include/internal/pycore_interp_structs.h; the field unicode of
+// Interpreter). orochi: it has ucnhash_capi alone: the codec of file names
+// (fs_codec) is fixed (unicode_codecs.go's fs_codec), and the identifiers
+// of _Py_Identifier (ids) are not translated. C's _PyUnicode_Fini sets
+// ucnhash_capi to NULL for the next initialization of the interpreter,
+// which in orochi is a new Interpreter (pycore_create_interpreter).
+type _Py_unicode_state struct {
+	ucnhash_capi atomic.Pointer[_PyUnicode_Name_CAPI]
+}
+
+// _PyUnicode_GetNameCAPI returns the name C API of the unicodedata module,
+// the pointer of its capsule PyUnicodeData_CAPSULE_NAME, which it imports
+// the first time and keeps in the interpreter; or nil with an exception
+// set when the import fails, which the next call tries again.
+func _PyUnicode_GetNameCAPI(ts *ThreadState) *_PyUnicode_Name_CAPI {
+	interp := ts.interp // _PyInterpreterState_GET()
+	var ucnhash_capi *_PyUnicode_Name_CAPI
+
+	ucnhash_capi = interp.unicode.ucnhash_capi.Load()
+	if ucnhash_capi == nil {
+		if p := PyCapsule_Import(ts,
+			PyUnicodeData_CAPSULE_NAME, 1); p != nil {
+			ucnhash_capi = p.(*_PyUnicode_Name_CAPI) // (_PyUnicode_Name_CAPI *)
+		}
+
+		// It's fine if we overwrite the value here. It's always the same value.
+		interp.unicode.ucnhash_capi.Store(ucnhash_capi)
+	}
+	return ucnhash_capi
+}
+
 /* --- Unicode Escape Codec ----------------------------------------------- */
 
 // WRITE_ASCII_CHAR is the macro of the escape decoders that writes the
@@ -1801,10 +1832,7 @@ func writer_room_for_rest(ts *ThreadState, writer *PyUnicodeWriter, rest int) in
 // starts is s: after the error handler runs, starts is the buffer of the
 // UnicodeDecodeError's object, a copy of s (unicode_codecs.go's
 // make_decode_exception may share s's memory, so the test is whether a
-// handler has run). The name database is the pyunicode package, which is
-// always there: C's _PyUnicode_GetNameCAPI imports unicodedata, and its
-// failure ("\N escapes not supported (can't load unicodedata module)")
-// cannot happen.
+// handler has run).
 func _PyUnicode_DecodeUnicodeEscapeInternal2(ts *ThreadState, s string,
 	errors cstring,
 	consumed *int,
@@ -1816,6 +1844,7 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(ts *ThreadState, s string,
 	var end int
 	var errorHandler Value
 	var exc Value
+	var ucnhash_capi *_PyUnicode_Name_CAPI
 	size := len(s)
 	si := 0 // C's s
 
@@ -1980,6 +2009,15 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(ts *ThreadState, s string,
 
 		/* \N{name} */
 		case 'N':
+			ucnhash_capi = _PyUnicode_GetNameCAPI(ts)
+			if ucnhash_capi == nil {
+				PyErr_SetString(ts,
+					PyExc_UnicodeError,
+					"\\N escapes not supported (can't load unicodedata module)",
+				)
+				goto onError
+			}
+
 			message = "malformed \\N character escape"
 			if si >= end {
 				goto incomplete
@@ -1999,14 +2037,18 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(ts *ThreadState, s string,
 					/* found a name.  look it up in the unicode database */
 					si++
 					ch = 0xffffffff /* in case 'getcode' messes up */
-					if namelen <= math.MaxInt32 {
-						if code, ok := pyunicode.LookupName(starts[start:start+namelen], false); ok {
-							ch = uint32(code)
-							if WRITE_CHAR(ts, &writer, rune(ch)) < 0 {
-								goto onError
-							}
-							continue
+					// orochi: getcode stores the code point in a rune, ch
+					// is a Py_UCS4.
+					code := rune(ch)
+					if namelen <= math.MaxInt32 &&
+						ucnhash_capi.getcode(starts[start:], namelen,
+							&code, 0) != 0 {
+						ch = uint32(code)
+						// assert(ch <= MAX_UNICODE)
+						if WRITE_CHAR(ts, &writer, rune(ch)) < 0 {
+							goto onError
 						}
+						continue
 					}
 					message = "unknown Unicode character name"
 				}

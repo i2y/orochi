@@ -1039,8 +1039,11 @@ func TestUnicodeEncode(t *testing.T) {
 		for _, enc := range []string{"utf-8", "UTF8", "utf_8", "latin-1", "Latin1", "iso-8859-1", "ascii", "US-ASCII"} {
 			cases = append(cases, u.m(s, "encode", ucS(enc)))
 		}
+		// Not namereplace, which imports unicodedata for its names
+		// (_PyUnicode_GetNameCAPI): this interpreter has no sys.modules.
+		// unicode_namecapi_test.go encodes with it.
 		for _, errors := range []string{"strict", "ignore", "replace", "xmlcharrefreplace", "backslashreplace",
-			"surrogateescape", "surrogatepass", "namereplace"} {
+			"surrogateescape", "surrogatepass"} {
 			cases = append(cases, u.m(s, "encode", ucS("ascii"), ucS(errors)), u.m(s, "encode", ucS("latin-1"), ucS(errors)),
 				u.m(s, "encode", ucS("utf-8"), ucS(errors)))
 		}

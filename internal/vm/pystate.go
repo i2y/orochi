@@ -38,6 +38,10 @@ type Interpreter struct {
 	// codecs is the codec state (CPython's interp->codecs, codecs.go).
 	codecs codecs_state
 
+	// unicode is the state of str (CPython's interp->unicode,
+	// unicode_codecs2.go).
+	unicode _Py_unicode_state
+
 	// codeVersion counts the code objects made (CPython's
 	// func_state.next_version is per function; code versions number the
 	// code objects for caches).
