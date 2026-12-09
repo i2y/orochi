@@ -161,6 +161,10 @@ func initStaticTypes() {
 		if _PyStatus_EXCEPTION(_PyErr_InitTypes(ts)) {
 			panic("orochi: cannot initialize the UnraisableHookArgs type: " + formatExceptionForPanic(ts))
 		}
+		// pycore_init_types: _PyContext_Init (Token.MISSING).
+		if _PyStatus_EXCEPTION(_PyContext_Init(ts, interp)) {
+			panic("orochi: cannot initialize the context types: " + formatExceptionForPanic(ts))
+		}
 		for _, t := range staticTypes {
 			if !assign_version_tag(ts, t) {
 				panic("orochi: no version tag for the static type " + t.TpName)

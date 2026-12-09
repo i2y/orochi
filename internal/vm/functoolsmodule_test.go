@@ -19,7 +19,7 @@ import (
 // system, so that a program run by runOrochi imports the modules that the
 // programs of these tests import.
 var functoolsStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _functools, _operator, _abc\n")
+	_, _, status := runOrochi("import _functools, _operator, _abc, _weakref, gc\n")
 	return status == 0
 })
 
@@ -31,7 +31,8 @@ var functoolsStartupImports = sync.OnceValue(func() bool {
 // top of pylifecycle.go), so an import statement finds only the modules in
 // sys.modules. Until it does, the orochi run starts an interpreter as the
 // start-up does, puts the built-in modules _functools, _operator and _abc
-// in sys.modules itself, and runs src as the -c command runs it; once the
+// in sys.modules itself, with _weakref and gc, which the programs use to
+// check weak references, and runs src as the -c command runs it; once the
 // start-up imports them, the test is checkSameAsCPython's.
 func checkFunctoolsProgram(t *testing.T, src string) {
 	t.Helper()
@@ -50,7 +51,7 @@ func checkFunctoolsProgram(t *testing.T, src string) {
 }
 
 // runFunctoolsProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _functools, _operator and _abc (see
+// whose sys.modules has _functools, _operator, _abc, _weakref and gc (see
 // checkFunctoolsProgram), and returns what it wrote to the standard output
 // and error. A panic of the interpreter fails the test.
 func runFunctoolsProgram(t *testing.T, src string) (string, string) {
@@ -81,6 +82,8 @@ func runFunctoolsProgram(t *testing.T, src string) (string, string) {
 			{"_functools", PyInit__functools},
 			{"_operator", PyInit__operator},
 			{"_abc", PyInit__abc},
+			{"_weakref", PyInit__weakref},
+			{"gc", PyInit_gc},
 		} {
 			mod := m.init(ts)
 			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
@@ -172,6 +175,12 @@ class P(partial):
 print(P.__mro__, P.__weakrefoffset__ != 0, P.__dictoffset__ != 0)
 print(Placeholder, repr(Placeholder), _PlaceholderType() is Placeholder, type(Placeholder) is _PlaceholderType)
 print(Placeholder.__reduce__(), bool(Placeholder), Placeholder == Placeholder)
+
+import _weakref
+def f():
+    pass
+for obj in (partial(f), P(f), _lru_cache_wrapper(f, 1, False, tuple), cmp_to_key(f)(1), Placeholder):
+    show('weakref ' + type(obj).__name__, lambda: _weakref.ref(obj)() is obj)
 `)
 }
 

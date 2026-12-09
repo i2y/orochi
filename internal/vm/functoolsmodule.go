@@ -9,13 +9,18 @@
 //     (registerStaticType), with CPython's names, slots, flags (without
 //     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
 //     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
-//     __module__ is not in their __dict__, and every _functools module
-//     object of every interpreter has the same types. The Go names of the
-//     types are those that CPython gave its static types before they became
-//     heap types (partial_type, keyobject_type, lru_list_elem_type,
-//     lru_cache_type), and placeholder_type for _PlaceholderType, which came
-//     later.
+//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE
+//     (and have the flags that PyType_Ready gives static types), their
+//     __dict__ has neither __module__ nor the __getattribute__,
+//     __setattr__ and __delattr__ wrappers of the Py_tp_getattro and
+//     Py_tp_setattro slots of partial and KeyWrapper (add_operators skips
+//     the slots of a static built-in type that equal its base's, as
+//     PyObject_GenericGetAttr and PyObject_GenericSetAttr equal object's),
+//     and every _functools module object of every interpreter has the same
+//     types. The Go names of the types are those that CPython gave its
+//     static types before they became heap types (partial_type,
+//     keyobject_type, lru_list_elem_type, lru_cache_type), and
+//     placeholder_type for _PlaceholderType, which came later.
 //   - The members __dictoffset__ and __weaklistoffset__ of partial and
 //     _lru_cache_wrapper, which PyType_FromMetaclass takes as tp_dictoffset
 //     and tp_weaklistoffset and removes from the type's dict, are those

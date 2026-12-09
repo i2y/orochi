@@ -99,6 +99,11 @@ type Interpreter struct {
 	// interp->warnings, Python/_warnings.c).
 	warnings WarningsState
 
+	// contextState is interp->context_watchers,
+	// interp->active_context_watchers and the empty hamt
+	// (context.go, hamt.go).
+	contextState _PyContextInterpState
+
 	// atexit is the atexit state (CPython's interp->atexit, atexitmodule.go).
 	atexit atexit_state
 
@@ -232,6 +237,10 @@ type ThreadState struct {
 	// sys.set_asyncgen_hooks(), or NULL.
 	asyncGenFirstiter Value
 	asyncGenFinalizer Value
+
+	// contextState is tstate->context and tstate->context_ver
+	// (contextvars, context.go).
+	contextState _PyContextThreadState
 
 	// coroutineOriginTrackingDepth is
 	// sys.get_coroutine_origin_tracking_depth().

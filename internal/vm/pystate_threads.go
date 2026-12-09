@@ -67,6 +67,14 @@ type PyThread_ident_t = uint64
 // orochi: CPython's is a pthread_t; here it is the goroutine's record.
 type PyThread_handle_t = *pythread
 
+// PY_FORMAT_THREAD_IDENT_T and Py_PARSE_THREAD_IDENT_T are the format of a
+// PyThread_ident_t for PyUnicode_FromFormat and the PyArg_Parse* format
+// unit of one (Include/internal/pycore_pythread.h).
+const (
+	PY_FORMAT_THREAD_IDENT_T = "llu"
+	Py_PARSE_THREAD_IDENT_T  = "K"
+)
+
 const PYTHREAD_INVALID_THREAD_ID = ^uint64(0) // ((unsigned long)-1)
 
 // PY_TIMEOUT_T is the type of a timeout in microseconds.
@@ -480,6 +488,10 @@ func init_threadstate(tstate *ThreadState, interp *Interpreter, id uint64, whenc
 
 	tstate.id = id
 
+	// orochi: _PyThreadState_INIT's .context_ver = 1, which C's
+	// reset_threadstate copies into every new thread state.
+	tstate.contextState.contextVer = 1
+
 	// thread_id and native_thread_id are set in bind_tstate().
 
 	// orochi: the interpreter's recursion limit is the limit of each of
@@ -643,7 +655,7 @@ func PyThreadState_Clear(tstate *ThreadState) {
 	tstate.asyncGenFirstiter = NULL
 	tstate.asyncGenFinalizer = NULL
 
-	// orochi: no context (contextvars) in the thread state yet.
+	tstate.contextState.context = NULL // Py_CLEAR(tstate->context)
 
 	tstate.status.cleared = true
 

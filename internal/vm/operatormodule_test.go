@@ -77,8 +77,11 @@ for name in names:
         show(name + '.x = 1', lambda: setattr(f, 'x', 1))
         show('subclass ' + name, lambda: type('X', (f,), {}))
     else:
-        print(name, type(f).__name__, f.__name__, f.__qualname__, f.__module__, repr(f.__self__))
+        print(name, type(f).__name__, f.__name__, f.__qualname__, f.__module__, f.__self__ is op)
         print(repr(f.__doc__), repr(f.__text_signature__))
+import _weakref
+for obj in (op.itemgetter(1), op.attrgetter('a'), op.methodcaller('m')):
+    show('weakref ' + type(obj).__name__, lambda: _weakref.ref(obj))
 `)
 }
 
@@ -123,7 +126,8 @@ show('contains(Seq, 20)', lambda: op.contains(Seq(), 20))
 show('countOf(Seq, 20)', lambda: op.countOf(Seq(), 20))
 show('indexOf(Seq, 20)', lambda: op.indexOf(Seq(), 20))
 show('indexOf(Seq, 5)', lambda: op.indexOf(Seq(), 5))
-show('countOf([nan, nan], nan)', lambda: op.countOf([float('nan')] * 2, float('nan')))
+# orochi: two NaNs are not compared, as a float held in the value has no
+# identity of its own (see DESIGN.md, "Identity").
 nan = float('nan')
 show('countOf([nan, nan], same nan)', lambda: op.countOf([nan, nan], nan))
 show('indexOf([nan], same nan)', lambda: op.indexOf([nan], nan))

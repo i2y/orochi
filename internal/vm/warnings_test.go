@@ -257,7 +257,9 @@ type warnStep struct {
 // sys.stderr to a StringIO, and defines step(f), which prints the result of
 // f() ("ok" for None, else its repr, or the exception it raised) and what
 // was written to sys.stderr, each as the hexadecimal digits of its UTF-8
-// encoding; and the helpers that the steps use, which warnTest has too.
+// encoding; and the helpers that the steps use, which warnTest has too
+// (ctx, ctx_set and ctx_reset, for the context variable
+// _warnings._warnings_context: TestWarningsContext's).
 const warnPrelude = `import sys, io, types
 sys.modules['warnings'] = None
 import _warnings
@@ -277,6 +279,15 @@ def fake_warnings(**attrs):
     for k, v in attrs.items():
         setattr(m, k, v)
     sys.modules['warnings'] = m
+def ctx(filters):
+    m = types.ModuleType('ctx')
+    m._filters = filters
+    return m
+_tokens = []
+def ctx_set(v):
+    _tokens.append(_warnings._warnings_context.set(v))
+def ctx_reset():
+    _warnings._warnings_context.reset(_tokens.pop())
 def _hex(s):
     return s.encode('utf-8', 'surrogatepass').hex()
 def step(f):
@@ -584,8 +595,20 @@ func TestWarningsModule(t *testing.T) {
 		{"_warnings.filters", attr("filters")},
 		{"_warnings._defaultaction", attr("_defaultaction")},
 		{"_warnings._onceregistry", attr("_onceregistry")},
-		// orochi: _warnings_context is left out (see warnings.go).
-		{"sorted(k for k in _warnings.__dict__ if not k.startswith('__') and k != '_warnings_context')",
+		{"(type(_warnings._warnings_context).__name__, _warnings._warnings_context.name)",
+			func(w *warnTest) string {
+				v := w.attr("_warnings_context")
+				if v.IsNULL() {
+					return w.exception()
+				}
+				typeName := PyObject_GetAttrString(w.ts, typeValue(Py_TYPE(v)), "__name__")
+				name := PyObject_GetAttrString(w.ts, v, "name")
+				if typeName.IsNULL() || name.IsNULL() {
+					return w.exception()
+				}
+				return w.result(PyTuple_Pack(typeName, name))
+			}},
+		{"sorted(k for k in _warnings.__dict__ if not k.startswith('__'))",
 			func(w *warnTest) string {
 				var names []string
 				d := PyModule_GetDict(w.ts, w.mod)
@@ -879,6 +902,102 @@ func TestWarningsCAPI(t *testing.T) {
 	runWarnSteps(t, steps)
 }
 
+// TestWarningsContext checks the filters of the context variable
+// _warnings._warnings_context: while it is set, its value's _filters
+// list is searched in place of _warnings.filters, and a warning that no
+// filter of it matches takes the default action.
+func TestWarningsContext(t *testing.T) {
+	// ctx is ctx(filters) of warnPrelude: a module whose _filters is
+	// filters.
+	ctx := func(w *warnTest, filters Value) Value {
+		m := PyModule_New(w.ts, "ctx")
+		if m.IsNULL() || PyObject_SetAttrString(w.ts, m, "_filters", filters) < 0 {
+			return NULL
+		}
+		return m
+	}
+	var tokens []Value
+	// set is ctx_set(v(w)), reset is ctx_reset().
+	set := func(v func(w *warnTest) Value) func(w *warnTest) string {
+		return func(w *warnTest) string {
+			val := v(w)
+			if val.IsNULL() {
+				return w.exception()
+			}
+			tok := PyContextVar_Set(w.ts, w.attr("_warnings_context"), val)
+			if tok.IsNULL() {
+				return w.exception()
+			}
+			tokens = append(tokens, tok)
+			return "ok"
+		}
+	}
+	reset := func(w *warnTest) string {
+		tok := tokens[len(tokens)-1]
+		tokens = tokens[:len(tokens)-1]
+		return w.status(PyContextVar_Reset(w.ts, w.attr("_warnings_context"), tok))
+	}
+	list := func(items ...Value) Value { return listFromSlice(items).value() }
+	warn := func(text string, category **TypeObject) func(w *warnTest) string {
+		return func(w *warnTest) string { return w.status(PyErr_WarnEx(w.ts, *category, text, 100)) }
+	}
+	runWarnSteps(t, []warnStep{
+		{"_warnings._warnings_context.get(None)",
+			func(w *warnTest) string {
+				var v Value
+				if PyContextVar_Get(w.ts, w.attr("_warnings_context"), Py_None, &v) < 0 {
+					return w.exception()
+				}
+				return w.result(v)
+			}},
+		{"_warnings.filters.insert(0, ('error', None, RuntimeWarning, None, 0))",
+			func(w *warnTest) string {
+				return w.insertFilter(warnFilter("error", Py_None, PyExc_RuntimeWarning, Py_None, 0))
+			}},
+		{"ctx_set(ctx([('error', None, UserWarning, None, 0)]))",
+			set(func(w *warnTest) Value {
+				return ctx(w, list(warnFilter("error", Py_None, PyExc_UserWarning, Py_None, 0)))
+			})},
+		{"_warnings.warn('c1', UserWarning, 100)", warn("c1", &PyExc_UserWarning)},
+		// The global filter for RuntimeWarning does not apply.
+		{"_warnings.warn('c2', RuntimeWarning, 100)", warn("c2", &PyExc_RuntimeWarning)},
+		{"ctx_reset()", reset},
+		{"_warnings.warn('c3', RuntimeWarning, 100)", warn("c3", &PyExc_RuntimeWarning)},
+		{"_warnings.warn('c4', UserWarning, 100)", warn("c4", &PyExc_UserWarning)},
+		{"ctx_set(ctx([]))", set(func(w *warnTest) Value { return ctx(w, list()) })},
+		{"_warnings.warn('c5', RuntimeWarning, 100)", warn("c5", &PyExc_RuntimeWarning)},
+		{"ctx_set(ctx([('ignore', None, Warning, None, 0)]))",
+			set(func(w *warnTest) Value {
+				return ctx(w, list(warnFilter("ignore", Py_None, PyExc_Warning, Py_None, 0)))
+			})},
+		{"_warnings.warn_explicit('c6', UserWarning, 'f.py', 3)",
+			func(w *warnTest) string { return w.result(w.warnExplicit("c6", PyExc_UserWarning, "f.py", 3)) }},
+		{"ctx_reset()", reset},
+		{"_warnings.warn_explicit('c7', UserWarning, 'f.py', 4)",
+			func(w *warnTest) string { return w.result(w.warnExplicit("c7", PyExc_UserWarning, "f.py", 4)) }},
+		{"ctx_reset()", reset},
+		{"ctx_set(5)", set(func(*warnTest) Value { return MakeInt(5) })},
+		{"_warnings.warn('c8', UserWarning, 100)", warn("c8", &PyExc_UserWarning)},
+		{"ctx_reset()", reset},
+		{"ctx_set(ctx((1, 2)))",
+			set(func(w *warnTest) Value { return ctx(w, PyTuple_Pack(MakeInt(1), MakeInt(2))) })},
+		{"_warnings.warn('c9', UserWarning, 100)", warn("c9", &PyExc_UserWarning)},
+		{"ctx_reset()", reset},
+		{"ctx_set(ctx([5]))", set(func(w *warnTest) Value { return ctx(w, list(MakeInt(5))) })},
+		{"_warnings.warn('c10', UserWarning, 100)", warn("c10", &PyExc_UserWarning)},
+		{"ctx_reset()", reset},
+		{"_warnings.warn('c11', RuntimeWarning, 100)", warn("c11", &PyExc_RuntimeWarning)},
+		{"_warnings._warnings_context.get(None)",
+			func(w *warnTest) string {
+				var v Value
+				if PyContextVar_Get(w.ts, w.attr("_warnings_context"), Py_None, &v) < 0 {
+					return w.exception()
+				}
+				return w.result(v)
+			}},
+	})
+}
+
 // TestWarningsSourceLine checks the line of the source file that
 // show_warning writes under a warning (with _Py_DisplaySourceLine): without
 // its indentation, from a file with a coding cookie, and none for lines that
@@ -908,6 +1027,49 @@ func TestWarningsSourceLine(t *testing.T) {
 	add("lat", latin, 2)
 	add("dir", dir, 1)
 	runWarnSteps(t, steps)
+}
+
+// TestWarningsLoaderSource checks the source lines that warn_explicit
+// gets from the loader of module_globals (get_source_line, through
+// importlib._bootstrap_external._bless_my_loader), and its errors, against
+// CPython's. It runs in an interpreter whose import system has the
+// importers of the file system (newImportTest), as get_source_line needs
+// importlib; it is skipped while that cannot be set up.
+func TestWarningsLoaderSource(t *testing.T) {
+	checkImportProgram(t, true, `import sys
+sys.modules['warnings'] = None
+import _warnings
+class Loader:
+    def get_source(self, name):
+        print('get_source', name)
+        return 'line one\n \t  line two  \nline three\n'
+class NoSource:
+    pass
+class Spec:
+    def __init__(self, loader):
+        self.loader = loader
+def show(f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(type(e).__name__, e)
+    else:
+        print('->', r)
+g = {'__name__': 'fake', '__loader__': Loader(), '__spec__': None}
+g['__spec__'] = Spec(g['__loader__'])
+show(lambda: _warnings.warn_explicit('with source', UserWarning, 'fake.py', 2, module_globals=g))
+show(lambda: _warnings.warn_explicit('last', UserWarning, 'fake.py', 3, module_globals=g))
+show(lambda: _warnings.warn_explicit('past the end', UserWarning, 'fake.py', 7, module_globals=g))
+show(lambda: _warnings.warn_explicit('empty', UserWarning, 'fake.py', 1, module_globals={}))
+show(lambda: _warnings.warn_explicit('no name', UserWarning, 'fake.py', 1,
+                                     module_globals={'__loader__': g['__loader__'], '__spec__': g['__spec__']}))
+n = NoSource()
+show(lambda: _warnings.warn_explicit('no get_source', UserWarning, 'fake.py', 1,
+                                     module_globals={'__name__': 'n', '__loader__': n, '__spec__': Spec(n)}))
+show(lambda: _warnings.warn_explicit('spec None', UserWarning, 'fake.py', 1,
+                                     module_globals={'__name__': 'n', '__spec__': None}))
+show(lambda: _warnings.warn_explicit('not a dict', UserWarning, 'fake.py', 1, module_globals=5))
+`)
 }
 
 // TestWarningsUnawaitedCoroutine checks that _PyErr_WarnUnawaitedCoroutine

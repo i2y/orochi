@@ -44,7 +44,7 @@
 //   - The list of all the handles of the runtime (_PyRuntime.threads.handles,
 //     the node of a ThreadHandle) serves _PyThread_AfterFork only, which is
 //     left out with fork (and with it _at_fork_reinit's reason to exist; the
-//     methods stay).
+//     methods stay where HAVE_FORK is defined, everywhere but Windows).
 //   - The reference count of a ThreadHandle (refcount, ThreadHandle_incref
 //     and ThreadHandle_decref) disappears with C's memory management, as
 //     thread_bootstate_free's freeing does: the last ThreadHandle_decref
@@ -85,8 +85,6 @@
 //     (_PyInterpreterState_GetFinalizing): the runtime's
 //     (_PyRuntimeState_GetFinalizing), which _Py_Finalize sets at the same
 //     point, stands for it and for Py_IsFinalizing.
-//   - getargs.go has no 'K' conversion yet: _acquire_restore parses its
-//     owner with 'O' and converts it as 'K' would, with the message of 'K'.
 //   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
 //     no counterpart in orochi's PyModuleDef.
 
@@ -596,7 +594,7 @@ func PyThreadHandleObject_tp_new(ts *ThreadState, type_ *TypeObject, args *Tuple
 func PyThreadHandleObject_repr(ts *ThreadState, op Value) Value {
 	self := PyThreadHandleObject_CAST(op)
 	ident := ThreadHandle_ident(ts, self.handle)
-	return PyUnicode_FromFormat(ts, "<%s object: ident=%llu>",
+	return PyUnicode_FromFormat(ts, "<%s object: ident=%"+PY_FORMAT_THREAD_IDENT_T+">",
 		Py_TYPE(op).TpName, ident)
 }
 
@@ -859,7 +857,7 @@ var lock_methods = []PyMethodDef{
 		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: enter_doc},
 	{MlName: "__exit__", MlMeth: methVarargs(lock_PyThread_release_lock_varargs),
 		MlFlags: METH_VARARGS, MlDoc: lock_exit_doc},
-	// HAVE_FORK
+	// HAVE_FORK (the last entry, which init drops on Windows)
 	{MlName: "_at_fork_reinit", MlMeth: methNoargs(lock__at_fork_reinit),
 		MlFlags: METH_NOARGS},
 }
@@ -1027,22 +1025,8 @@ func rlock_acquire_restore(ts *ThreadState, op Value, args *TupleObject) Value {
 	var owner PyThread_ident_t
 	var count int
 
-	// orochi: Py_PARSE_THREAD_IDENT_T is "K", which getargs.go lacks: the
-	// owner is parsed with "O" and converted as "K" converts it (see the
-	// top of the file).
-	owner_obj := NULL
-	if !PyArg_ParseTuple(ts, args, "(nO):_acquire_restore",
-		&count, &owner_obj) {
-		return NULL
-	}
-	if !PyIndex_Check(owner_obj) {
-		PyErr_Format(ts, PyExc_TypeError,
-			"_acquire_restore() argument 1, item 1 must be int, not %.50s",
-			typeNameOrNone(owner_obj))
-		return NULL
-	}
-	owner = PyLong_AsUnsignedLongLongMask(ts, owner_obj)
-	if owner == PyThread_ident_t(math.MaxUint64) && PyErr_Occurred(ts) != nil {
+	if !PyArg_ParseTuple(ts, args, "(n"+Py_PARSE_THREAD_IDENT_T+"):_acquire_restore",
+		&count, &owner) {
 		return NULL
 	}
 
@@ -1126,7 +1110,7 @@ func rlock_repr(ts *ThreadState, op Value) Value {
 		state = "locked"
 	}
 	return PyUnicode_FromFormat(ts,
-		"<%s %s object owner=%llu count=%zu at %p>",
+		"<%s %s object owner=%"+PY_FORMAT_THREAD_IDENT_T+" count=%zu at %p>",
 		state,
 		Py_TYPE(op).TpName, owner,
 		count, op)
@@ -1161,7 +1145,7 @@ var rlock_methods = []PyMethodDef{
 		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: rlock_enter_doc},
 	{MlName: "__exit__", MlMeth: methVarargs(rlock_release_varargs),
 		MlFlags: METH_VARARGS, MlDoc: rlock_exit_doc},
-	// HAVE_FORK
+	// HAVE_FORK (the last entry, which init drops on Windows)
 	{MlName: "_at_fork_reinit", MlMeth: methNoargs(rlock__at_fork_reinit),
 		MlFlags: METH_NOARGS},
 }
@@ -1941,7 +1925,7 @@ func thread_excepthook_file(ts *ThreadState, file, exc_type, exc_value,
 		}
 	} else {
 		ident := PyThread_get_thread_ident_ex(ts)
-		str := PyUnicode_FromFormat(ts, "%llu", ident)
+		str := PyUnicode_FromFormat(ts, "%"+PY_FORMAT_THREAD_IDENT_T, ident)
 		if !str.IsNULL() {
 			if PyFile_WriteObject(ts, str, file, Py_PRINT_RAW) < 0 {
 				return -1
@@ -2416,6 +2400,13 @@ func PyInit__thread(ts *ThreadState) Value {
 }
 
 func init() {
+	// HAVE_FORK is not defined on Windows (PC/pyconfig.h): the locks have
+	// no _at_fork_reinit there, the last entry of their method tables.
+	if runtime.GOOS == "windows" {
+		lock_methods = lock_methods[:len(lock_methods)-1]
+		rlock_methods = rlock_methods[:len(rlock_methods)-1]
+	}
+
 	// ThreadHandle_Type_slots and ThreadHandle_Type_spec.
 	ThreadHandle_Type = TypeObject{
 		TpName:      "_thread._ThreadHandle",

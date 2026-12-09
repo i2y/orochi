@@ -67,22 +67,28 @@ func threadMaskAddresses(s string) string {
 	return threadAddressRE.ReplaceAllString(s, " at 0x?")
 }
 
-// cpythonThreadingFile is the file name of CPython's threading module,
-// which the threading module of runThreadProgram takes, so that the frames
-// of tracebacks name the same file.
-var cpythonThreadingFile = sync.OnceValues(func() (string, error) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		return "", err
+// cpythonThreadingFiles caches cpythonThreadingFile by the path of CPython.
+var cpythonThreadingFiles sync.Map
+
+// cpythonThreadingFile returns the file name of the threading module of
+// CPython 3.14 (cpython), which the threading module of runThreadProgram
+// takes, so that the frames of tracebacks name the same file.
+func cpythonThreadingFile(t *testing.T) string {
+	t.Helper()
+	python := cpython(t)
+	if f, ok := cpythonThreadingFiles.Load(python); ok {
+		return f.(string)
 	}
-	cmd := exec.Command(py, "-P", "-s", "-B", "-c", "import threading; print(threading.__file__)")
+	cmd := exec.Command(python, "-P", "-s", "-B", "-c", "import threading; print(threading.__file__)")
 	cmd.Env = cpytest.Env()
 	out, err := cmd.Output()
 	if err != nil {
-		return "", err
+		t.Fatalf("python3: %v", err)
 	}
-	return strings.TrimSpace(string(out)), nil
-})
+	f := strings.TrimSpace(string(out))
+	cpythonThreadingFiles.Store(python, f)
+	return f
+}
 
 // threadTestTimeStart is the origin of the clock of the time stand-in.
 var threadTestTimeStart = time.Now()
@@ -154,10 +160,7 @@ func runThreadProgram(t *testing.T, src string) (string, string, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	threadingFile, err := cpythonThreadingFile()
-	if err != nil {
-		t.Fatal(err)
-	}
+	threadingFile := cpythonThreadingFile(t)
 	var failure string
 	status := 0
 	func() {

@@ -7,11 +7,6 @@
 // warnings module uses in place of its own.
 //
 // orochi: left out are
-//   - the _warnings_context context variable (WarningsState.context and
-//     the module's _warnings_context): contextvars (Python/context.c) are
-//     not translated yet. No code can set the variable, so
-//     get_warnings_context gives None, as CPython's does while it is unset,
-//     and the global filters always apply;
 //   - the Py_mod_multiple_interpreters and Py_mod_gil slots of the module
 //     (orochi's PyModuleDef has no slots; every interpreter has its own
 //     state and module);
@@ -157,9 +152,12 @@ func _PyWarnings_InitState(ts *ThreadState) int {
 		st.defaultAction = PyUnicode_FromString("default")
 	}
 
-	// orochi: CPython makes st->context here with
-	// PyContextVar_New("_warnings_context", NULL); it stays NULL (see the
-	// note at the top of the file).
+	if st.context.IsNULL() {
+		st.context = PyContextVar_New(ts, "_warnings_context", NULL)
+		if st.context.IsNULL() {
+			return -1
+		}
+	}
 
 	st.filtersVersion = 0
 	return 0
@@ -269,11 +267,13 @@ func warnings_lock_held(st *WarningsState) bool {
 }
 
 // get_warnings_context returns the value of the context variable
-// _warnings_context, or None when it is unset. orochi: there is no
-// context variable (see the note at the top of the file), so it is unset:
-// CPython's PyContextVar_Get(st->context, NULL, &ctx) leaves ctx NULL.
+// _warnings_context, or None when it is unset.
 func get_warnings_context(ts *ThreadState, interp *Interpreter) Value {
+	st := warnings_get_state(interp)
 	var ctx Value
+	if PyContextVar_Get(ts, st.context, NULL, &ctx) < 0 {
+		return NULL
+	}
 	if ctx.IsNULL() {
 		return Py_None
 	}
@@ -1706,8 +1706,9 @@ var warnings_functions = []PyMethodDef{
 	/* XXX(brett.cannon): Reasonable to add formatwarning? */
 }
 
-// warnings_module_exec adds the interpreter's filters, once registry and
-// default action to the module (its Py_mod_exec slot).
+// warnings_module_exec adds the interpreter's filters, once registry,
+// default action and context variable to the module (its Py_mod_exec
+// slot).
 func warnings_module_exec(ts *ThreadState, module Value) int {
 	interp := get_current_interp(ts)
 	if interp == nil {
@@ -1726,8 +1727,9 @@ func warnings_module_exec(ts *ThreadState, module Value) int {
 	if PyModule_AddObjectRef(ts, module, "_defaultaction", st.defaultAction) < 0 {
 		return -1
 	}
-	// orochi: CPython adds st->context as _warnings_context, which is
-	// left out (see the note at the top of the file).
+	if PyModule_AddObjectRef(ts, module, "_warnings_context", st.context) < 0 {
+		return -1
+	}
 	return 0
 }
 

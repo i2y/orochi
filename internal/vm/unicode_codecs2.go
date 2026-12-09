@@ -1770,6 +1770,25 @@ func WRITE_CHAR(ts *ThreadState, writer *PyUnicodeWriter, ch rune) int {
 	return 0
 }
 
+// writer_room_for_rest is C's assert(end - s <= writer.size - writer.pos)
+// after the error handler of the escape decoders, with rest the end - s of
+// the assert: it makes room for rest more characters where the assert
+// does not hold. It returns 0, or -1 with an exception set.
+//
+// orochi: the assert fails where a replacement is longer than the bytes
+// it replaces and the rest of the input decodes to a character per byte,
+// as min_length, which the escape decoders set to end - s + writer.pos
+// before unicode_decode_call_errorhandler_writer adds replen - 1 to it,
+// is one character short: CPython (a release build) then writes the last
+// character into the code unit of the str's terminating NUL, which
+// orochi's strs do not have.
+func writer_room_for_rest(ts *ThreadState, writer *PyUnicodeWriter, rest int) int {
+	if rest <= writer.size-writer.pos {
+		return 0
+	}
+	return _PyUnicodeWriter_Prepare(ts, writer, rest, 127)
+}
+
 // _PyUnicode_DecodeUnicodeEscapeInternal2 decodes the unicode-escape s;
 // with consumed, an incomplete escape at the end is left for the next
 // call and *consumed is set to the bytes decoded. *first_invalid_escape_char
@@ -2026,6 +2045,9 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(ts *ThreadState, s string,
 		}
 		end = len(starts)
 		handler_ran = true
+		if writer_room_for_rest(ts, &writer, end-si) < 0 {
+			goto onError
+		}
 	}
 
 	return _PyUnicodeWriter_Finish(ts, &writer)
@@ -2292,6 +2314,9 @@ func _PyUnicode_DecodeRawUnicodeEscapeStateful(ts *ThreadState, s string,
 			goto onError
 		}
 		end = len(starts)
+		if writer_room_for_rest(ts, &writer, end-si) < 0 {
+			goto onError
+		}
 	}
 	return _PyUnicodeWriter_Finish(ts, &writer)
 
