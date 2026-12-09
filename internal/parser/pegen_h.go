@@ -132,6 +132,9 @@ type Parser struct {
 	CallInvalidRules   int
 	Debug              int
 	LastStmtLocation   location
+	// orochi: the integer digit limit of the interpreter, carried here
+	// because parsenumber reads it in CPython.
+	IntMaxStrDigits int
 }
 
 // PyErr_Occurred returns the exception being raised, or nil.

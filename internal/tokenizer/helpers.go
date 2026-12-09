@@ -216,25 +216,86 @@ func _PyTokenizer_new_string(s []byte, tok *State) []byte {
 // raises a SyntaxError with the shape exposed by compile() for an unknown encoding.
 var DecodeSource func(encoding string, data []byte) (string, *pyerr.Exception)
 
+// canonicalEncoding gives the codec that Python's codec registry finds for
+// the encoding name enc, if it is one of the codecs the tokenizer implements:
+// "utf-8", "ascii" or "iso-8859-1". Any other name is returned unchanged, for
+// DecodeSource and for the "unknown encoding" message.
+//
+// orochi: the tokenizer has no codec registry. This resolves the name as
+// _PyCodec_Lookup does (normalizestring, that is _Py_normalize_encoding),
+// followed by search_function of Lib/encodings/__init__.py
+// (normalize_encoding, then the aliases of Lib/encodings/aliases.py), for
+// those three codecs only.
 func canonicalEncoding(enc string) string {
-	e := strings.ToLower(strings.ReplaceAll(enc, "_", "-"))
-	switch e {
-	case "utf-8", "utf8", "u8", "utf", "cp65001":
-		return "utf-8"
-	case "ascii", "us-ascii", "646", "ansi-x3.4-1968", "iso-ir-6", "ansi-x3.4-1986", "iso646-us":
-		return "ascii"
-	case "latin-1", "latin1", "iso-8859-1", "iso8859-1", "iso-latin-1", "iso-ir-100", "csisolatin1", "l1", "ibm819", "cp819", "8859":
-		return "iso-8859-1"
+	norm := _Py_normalize_encoding(enc)
+	modnames := []string{norm}
+	aliased, ok := encodingAliases[norm]
+	if !ok {
+		aliased, ok = encodingAliases[strings.ReplaceAll(norm, ".", "_")]
 	}
-	// get_normal_name also accepts names that merely start with these
-	// spellings (for example utf-8-variant and latin-1-variant).
-	if strings.HasPrefix(e, "utf-8-") {
-		return "utf-8"
+	if ok {
+		modnames = []string{aliased, norm}
 	}
-	if strings.HasPrefix(e, "latin-1-") || strings.HasPrefix(e, "iso-8859-1-") || strings.HasPrefix(e, "iso-latin-1-") {
-		return "iso-8859-1"
+	for _, modname := range modnames {
+		if modname == "" || strings.Contains(modname, ".") {
+			continue
+		}
+		switch modname {
+		case "utf_8":
+			return "utf-8"
+		case "ascii":
+			return "ascii"
+		case "latin_1":
+			return "iso-8859-1"
+		}
 	}
-	return e
+	return enc
+}
+
+// _Py_normalize_encoding normalizes an encoding name as
+// Objects/unicodeobject.c does for the codec registry: ASCII letters and
+// digits, lowercased, and dots are kept; every run of other characters
+// between two kept ones becomes one underscore.
+func _Py_normalize_encoding(encoding string) string {
+	var l []byte
+	punct := false
+	for i := 0; i < len(encoding); i++ {
+		c := encoding[i]
+		if c == 0 {
+			break
+		}
+		if isalnumASCII(c) || c == '.' {
+			if punct && len(l) != 0 {
+				l = append(l, '_')
+			}
+			punct = false
+			l = append(l, lowerASCII(c))
+		} else {
+			punct = true
+		}
+	}
+	return string(l)
+}
+
+// encodingAliases are the entries of Lib/encodings/aliases.py whose codec
+// the tokenizer implements.
+var encodingAliases = map[string]string{
+	// ascii codec
+	"646": "ascii", "ansi_x3.4_1968": "ascii", "ansi_x3_4_1968": "ascii",
+	"ansi_x3.4_1986": "ascii", "cp367": "ascii", "csascii": "ascii",
+	"ibm367": "ascii", "iso646_us": "ascii", "iso_646.irv_1991": "ascii",
+	"iso_ir_6": "ascii", "us": "ascii", "us_ascii": "ascii",
+
+	// latin_1 codec
+	"8859": "latin_1", "cp819": "latin_1", "csisolatin1": "latin_1",
+	"ibm819": "latin_1", "iso8859": "latin_1", "iso8859_1": "latin_1",
+	"iso_8859_1": "latin_1", "iso_8859_1_1987": "latin_1",
+	"iso_ir_100": "latin_1", "l1": "latin_1", "latin": "latin_1",
+	"latin1": "latin_1",
+
+	// utf_8 codec
+	"cp65001": "utf_8", "u8": "utf_8", "utf": "utf_8", "utf8": "utf_8",
+	"utf8_ucs2": "utf_8", "utf8_ucs4": "utf_8",
 }
 
 func unicodeDecodeError(codec, msg string) *pyerr.Exception {
