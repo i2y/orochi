@@ -208,16 +208,14 @@ func get_warnings_attr(ts *ThreadState, interp *Interpreter, attr Value, try_imp
 	var warnings_module, obj Value
 
 	/* don't try to import after the start of the Python finallization */
-	// orochi: interpreters are not finalized yet (no Py_FinalizeEx marks
-	// them), so _Py_IsInterpreterFinalizing(interp) is false. And until
-	// the import system (importlib) is installed, importing a module that
-	// is not in sys.modules raises SystemError (see import.go) where
-	// CPython's import finds warnings or raises ImportError, after which
-	// CPython falls back to the C implementation: so without importlib,
-	// warnings is only looked up in sys.modules, as below. That leaves out
-	// only the call of builtins.__import__, whose result
-	// PyImport_Import does not use.
-	if try_import && !interp.importlib.IsNULL() {
+	// orochi: nor in an interpreter without importlib, such as
+	// newInterpreter's (pystate.go) for tests, whose import of a module
+	// that is not in sys.modules raises SystemError (see import.go): there
+	// warnings is only looked up in sys.modules, as below, as if the
+	// import had raised ImportError, after which CPython falls back to the
+	// C implementation. That leaves out only the call of
+	// builtins.__import__, whose result PyImport_Import does not use.
+	if try_import && !_Py_IsInterpreterFinalizing(interp) && !interp.importlib.IsNULL() {
 		warnings_module = PyImport_Import(ts, internedValue(ts, "warnings"))
 		if warnings_module.IsNULL() {
 			/* Fallback to the C implementation if we cannot get

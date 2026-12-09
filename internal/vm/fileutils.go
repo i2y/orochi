@@ -54,14 +54,13 @@
 //   - FILE * is *os.File, as in pymain.go's Py_fopen (the start-up code's,
 //     which returns the errno of a failed fopen() with the file);
 //     _Py_fopen_obj, the deprecated alias of the header, calls it.
-//   - Not here: Py_DecodeLocale and Py_EncodeLocale are initconfig.go's
-//     (the start-up code's: they decode and encode UTF-8 with the
-//     surrogateescape error handler, as _Py_DecodeLocaleEx and
-//     encode_locale do with current_locale 0, except that initconfig.go's
-//     Py_EncodeLocale keeps a surrogate outside U+DC80..U+DCFF where
-//     CPython's fails), and so are _Py_wreadlink, _Py_wrealpath, _Py_isabs,
-//     _Py_abspath, _Py_skiproot, _Py_normpath (with
-//     _Py_normpath_and_size) and _Py_wgetcwd. Py_fopen is pymain.go's.
+//   - Not here: Py_DecodeLocale is initconfig.go's, which decodes UTF-8
+//     with the surrogateescape error handler (_Py_DecodeLocaleEx with
+//     current_locale 0), and so are _Py_wreadlink, _Py_wrealpath,
+//     _Py_isabs, _Py_abspath, _Py_skiproot, _Py_normpath (with
+//     _Py_normpath_and_size) and _Py_wgetcwd. Py_EncodeLocale is
+//     initconfig_unix.go's (encode_locale with current_locale 0;
+//     initconfig_other.go's elsewhere). Py_fopen is pymain.go's.
 //   - Left out: the MS_WINDOWS parts (the Windows functions
 //     _Py_attribute_data_to_stat, _Py_stat_basic_info_to_stat,
 //     _Py_get_osfhandle, _Py_open_osfhandle and the time conversions,
@@ -99,19 +98,22 @@ import (
 // follow it. The C library's locale is the process's; orochi's is the
 // run's (a run has one interpreter, pylifecycle.go): libc_current_ctype
 // makes it the first time it is needed, as setlocale(LC_CTYPE, "") would
-// have set it from the environment that the run started with, when the
-// run's pre-configuration has configure_locale set, and "C" otherwise (an
+// have set it from the run's environment, when the run's
+// pre-configuration has configure_locale set, and "C" otherwise (an
 // interpreter made without a configuration has no pre-configuration and
-// reads a zero one, as iomodule.go does). orochi does not coerce the C
-// locale (PEP 538: see initconfig.go), so neither is it coerced here. The
-// platform files translate how their C library finds a locale and names
-// its codeset (libc_setlocale_ctype). The conversions below are those of
-// the C libraries for the encodings that their locales use, except the
-// multibyte encodings other than UTF-8 (EUC, GB 18030, GBK, Big5, Shift
-// JIS), which orochi does not translate: in a locale of one of those, the
-// conversions here handle ASCII only (libc_enc_unsupported). Nothing sets
-// the locale again: setlocale() has no caller until the _locale module is
-// translated.
+// reads a zero one, as iomodule.go does). The run's environment is the
+// one that the start-up leaves: where it coerces the legacy C locale (PEP
+// 538, _Py_CoerceLegacyLocale in pylifecycle.go), it sets LC_CTYPE there,
+// so the locale made here is the coerced one, as the C library's is after
+// CPython's coercion (and as the start-up's own, the run's
+// _PyRuntimeState.lc_ctype, is). The platform files translate how their C
+// library finds a locale and names its codeset (libc_setlocale_ctype).
+// The conversions below are those of the C libraries for the encodings
+// that their locales use, except the multibyte encodings other than UTF-8
+// (EUC, GB 18030, GBK, Big5, Shift JIS), which orochi does not
+// translate: in a locale of one of those, the conversions here handle
+// ASCII only (libc_enc_unsupported). Nothing sets the locale again:
+// setlocale() has no caller until the _locale module is translated.
 
 // libc_encoding says how the C library converts between the multibyte
 // characters of a locale and wide characters.
@@ -838,7 +840,7 @@ func encode_locale(ts *ThreadState, text string, error_pos *int,
 	return &str
 }
 
-// Py_EncodeLocale is initconfig.go's (see the top of the file).
+// Py_EncodeLocale is initconfig_unix.go's (see the top of the file).
 
 // Similar to Py_EncodeLocale(), but result must be freed by PyMem_RawFree()
 // instead of PyMem_Free().

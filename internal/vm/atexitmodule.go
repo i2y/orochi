@@ -84,11 +84,8 @@ func _PyAtExit_Init(interp *Interpreter) PyStatus {
 }
 
 // _PyAtExit_Fini clears the atexit callbacks of interp and calls its
-// low-level callbacks.
-//
-// orochi: CPython calls it from interpreter_clear (Python/pystate.c),
-// which orochi does not have yet (Go's collector frees an interpreter);
-// nothing calls it.
+// low-level callbacks, at the finalization: interpreter_clear
+// (pylifecycle.go, from Python/pystate.c) calls it.
 func _PyAtExit_Fini(ts *ThreadState, interp *Interpreter) {
 	// In theory, there shouldn't be any threads left by now, so we
 	// won't lock this.
