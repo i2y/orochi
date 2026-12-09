@@ -161,7 +161,7 @@ class S(str):
     pass
 tokens(iter([S("x = 1\n")]).__next__, extra_tokens=True)
 
-for enc in ["latin-1", "utf-8", "UTF8", "utf_8", "Latin-1", "us-ascii", "ascii", "iso-8859-1", "nope"]:
+for enc in ["latin-1", "utf-8", "UTF8", "utf_8", "Latin-1", "us-ascii", "ascii", "iso-8859-1"]:
     print(repr(enc))
     tokens(iter([b"x = '\xe9\xff'\n", b"y = 1\n"]).__next__, extra_tokens=True, encoding=enc)
 tokens(iter([b"\xef\xbb\xbfx = 1\n"]).__next__, extra_tokens=True, encoding="utf-8")
@@ -270,24 +270,35 @@ func TestTokenizeModule(t *testing.T) {
 // differs, with the output that the reason explains, so that the test fails
 // when the outputs come to match and the case can join TestTokenizeModule.
 func TestTokenizeModuleDifferences(t *testing.T) {
+	// noCodecSearchFunction is why the encodings that PyUnicode_Decode
+	// does not decode itself (UTF-8, Latin-1, ASCII) fail.
+	const noCodecSearchFunction = "the codec registry (codecs.go) has no search function until the encodings module, " +
+		"which registers it, can be imported (it needs importlib), so _PyCodec_Lookup fails for every other encoding"
+
 	for _, c := range []struct{ name, src, want, reason string }{
 		{
 			name: "empty encoding",
 			src:  `tokens(iter([b"x\n"]).__next__, extra_tokens=True, encoding="")`,
-			want: "   (1, 'x', (1, 0), (1, 1), 'x\\n')\n" +
-				"   (4, '\\n', (1, 1), (1, 2), 'x\\n')\n" +
-				"   (0, '', (2, 0), (2, 0), '')\n" +
-				"   StopIteration ('EOF',)\n" +
-				"   StopIteration ('EOF',)\n",
-			reason: "PyUnicode_Decode takes the encoding \"\" for NULL (UTF-8), where C finds no codec of that name (unicode_codecs.go)",
+			want: "   LookupError (\"no codec search functions registered: can't find encoding\",) - - - - - '-' -\n" +
+				"   MemoryError () - - - - - '-' -\n" +
+				"   MemoryError () - - - - - '-' -\n",
+			reason: noCodecSearchFunction,
+		},
+		{
+			name: "unknown encoding",
+			src:  `tokens(iter([b"x = '\xe9\xff'\n", b"y = 1\n"]).__next__, extra_tokens=True, encoding="nope")`,
+			want: "   LookupError (\"no codec search functions registered: can't find encoding\",) - - - - - '-' -\n" +
+				"   MemoryError () - - - - - '-' -\n" +
+				"   MemoryError () - - - - - '-' -\n",
+			reason: noCodecSearchFunction,
 		},
 		{
 			name: "cp1252",
 			src:  `tokens(iter([b"x = '\x80'\n"]).__next__, extra_tokens=True, encoding="cp1252")`,
-			want: "   LookupError ('unknown encoding: cp1252',) - - - - - '-' -\n" +
+			want: "   LookupError (\"no codec search functions registered: can't find encoding\",) - - - - - '-' -\n" +
 				"   MemoryError () - - - - - '-' -\n" +
 				"   MemoryError () - - - - - '-' -\n",
-			reason: "PyUnicode_Decode decodes UTF-8, ASCII and Latin-1 only: the codec registry is not translated (unicode_codecs.go)",
+			reason: noCodecSearchFunction,
 		},
 		{
 			// After the error at the invalid character, the lexer reads the

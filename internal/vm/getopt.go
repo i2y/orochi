@@ -5,7 +5,8 @@
 // orochi: the C globals _PyOS_opterr, _PyOS_optind, _PyOS_optarg and
 // opt_ptr are the fields of a getoptState, since interpreters may start in
 // parallel; the messages go to the run's standard error instead of the C
-// library's stderr. The command line is wide strings in CPython (the
+// library's stderr, and an argument in them is encoded as cfprintf_ls
+// (initconfig.go) says. The command line is wide strings in CPython (the
 // arguments decoded with Py_DecodeLocale); here it is generalized UTF-8
 // (see Py_DecodeLocale in initconfig.go), read one code point at a time.
 // The /? option exists on Windows only, as in CPython.
@@ -128,7 +129,7 @@ func (g *getoptState) _PyOS_GetOpt(argv []string, longindex *int) int {
 		}
 		if opt.Name == "" {
 			if g.opterr != 0 {
-				cfputs("Unknown option: "+Py_EncodeLocale(argv[g.optind-1])+"\n", g.stderr)
+				cfprintf_ls(g.stderr, "Unknown option: %ls\n", argv[g.optind-1])
 			}
 			return '_'
 		}
@@ -138,7 +139,8 @@ func (g *getoptState) _PyOS_GetOpt(argv []string, longindex *int) int {
 		}
 		if g.optind >= argc {
 			if g.opterr != 0 {
-				cfputs("Argument expected for the "+Py_EncodeLocale(argv[g.optind-1])+" options\n", g.stderr)
+				cfprintf_ls(g.stderr, "Argument expected for the %ls options\n",
+					argv[g.optind-1])
 			}
 			return '_'
 		}

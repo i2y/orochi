@@ -35,9 +35,7 @@
 //     The tokenizer is given no encoding (tok->encoding is NULL in the Go
 //     state), as its own decoding knows only UTF-8, Latin-1 and ASCII: the
 //     iterator keeps the encoding and decodes with PyUnicode_Decode, as C
-//     does. The encoding is a cstring, whose NULL differs from "", but
-//     PyUnicode_Decode takes "" for NULL (unicode_codecs.go), so an empty
-//     encoding decodes UTF-8 where CPython raises LookupError.
+//     does (the encoding is a cstring, whose NULL differs from "").
 //   - The exceptions that C's tokenizer raises (PyErr_SetObject and
 //     PyErr_WarnExplicitObject in the lexer) are pyerr.Exceptions in the
 //     Go tokenizer's state (tok.Err), which tokenizeriter_next raises

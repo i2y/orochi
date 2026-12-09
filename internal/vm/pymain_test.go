@@ -2,17 +2,21 @@ package vm
 
 import (
 	"bytes"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/gutf8"
 )
 
 // Tests of the start-up and of the python command (getopt.go,
@@ -29,6 +33,10 @@ type pymainCase struct {
 	args  []string // after the program name
 	env   []string // added to cpytest.Env()
 	stdin string
+
+	// noLocale removes the variables of the locale (LANG and LC_*) from
+	// cpytest.Env() before env is added.
+	noLocale bool
 
 	// structure, when set, compares the outputs with it instead of
 	// byte for byte (-VV, whose build information differs).
@@ -165,11 +173,18 @@ func TestPymain(t *testing.T) {
 		{name: "missing file absolute", args: []string{filepath.Join(dir, "nope.py")}},
 		{name: "script argv", args: []string{script, "a", "b"}},
 		{name: "-x", args: []string{"-x", skipFirst}},
-		{name: "uncaught exception in a file", args: []string{raises}},
+		{name: "uncaught exception in a file", args: []string{raises},
+			differs: noTraceback,
+			want: pymainResult{"", "Traceback (most recent call last):\n" +
+				"  File \"" + raises + "\", line 4, in <module>\n" +
+				"    f()\n" +
+				"  File \"" + raises + "\", line 2, in f\n" +
+				"    return 1/0\n" +
+				"ZeroDivisionError: division by zero\n", 1}},
 		{name: "directory", args: []string{dir},
 			differs: "CPython runs a directory with runpy, which the import system (importlib) " +
-				"finds a FileFinder for; orochi has no import system yet, so PyImport_GetImporter " +
-				"finds no importer and the directory is opened as a file",
+				"finds a FileFinder for; orochi's has no importers of files yet (sys.path_hooks is " +
+				"empty), so PyImport_GetImporter finds no importer and the directory is opened as a file",
 			want: pymainResult{"", "orochi: '" + dir + "' is a directory, cannot continue\n", 1}},
 
 		// The standard input.
@@ -210,10 +225,10 @@ func TestPymain(t *testing.T) {
 		{name: "warning options", args: []string{"-W", "error", "-bb", "-X", "dev", "-W", "ignore::DeprecationWarning", "-c",
 			"import sys; print(sys.warnoptions, sys.flags.bytes_warning, sys.flags.dev_mode)"},
 			env:     []string{"PYTHONWARNINGS=default::UserWarning,,once"},
-			differs: "the warnings module cannot be imported: there is no import system (importlib) yet",
+			differs: "the warnings module, a source file of Lib/, cannot be imported: the import system has no importers of files yet",
 			want: pymainResult{"['default', 'default::UserWarning', 'once', 'error', 'ignore::DeprecationWarning', 'error::BytesWarning'] 2 True\n",
 				"'import warnings' failed; traceback:\n" +
-					"SystemError: orochi: cannot import 'warnings': the import system (importlib) is not set up yet\n", 0}},
+					"ModuleNotFoundError: No module named 'warnings'\n", 0}},
 
 		// The end of the program.
 		{name: "SystemExit(3)", args: []string{"-c", "raise SystemExit(3)"}},
@@ -225,21 +240,53 @@ func TestPymain(t *testing.T) {
 		{name: "SystemExit -1", args: []string{"-c", "raise SystemExit(-1)"}},
 		{name: "SystemExit object", args: []string{"-c", "raise SystemExit([1, 2])"}},
 		{name: "output without a newline", args: []string{"-c", "import sys; sys.stdout.write('x'); sys.stderr.write('y')"}},
-		{name: "uncaught exception", args: []string{"-c", "print('before'); 1/0"}},
-		{name: "KeyboardInterrupt", args: []string{"-c", "raise KeyboardInterrupt"}},
-		{name: "SyntaxError", args: []string{"-c", "1 +"}},
+		{name: "uncaught exception", args: []string{"-c", "print('before'); 1/0"},
+			differs: noTraceback,
+			want: pymainResult{"before\n", "Traceback (most recent call last):\n" +
+				"  File \"<string>\", line 1, in <module>\n" +
+				"ZeroDivisionError: division by zero\n", 1}},
+		{name: "KeyboardInterrupt", args: []string{"-c", "raise KeyboardInterrupt"},
+			differs: noTraceback,
+			want: pymainResult{"", "Traceback (most recent call last):\n" +
+				"  File \"<string>\", line 1, in <module>\n" +
+				"KeyboardInterrupt\n", 130}},
+		{name: "SyntaxError", args: []string{"-c", "1 +"},
+			differs: noTraceback,
+			want: pymainResult{"", "  File \"<string>\", line 0\n" +
+				"SyntaxError: invalid syntax (<string>, line 1)\n", 1}},
+
+		// The finalization: the audit event of interpreter_clear, after
+		// which the hooks of sys.addaudithook are cleared, so that
+		// _PySys_ClearAuditHooks's event does not reach them. The hook
+		// keeps the stream's write method, which outlives CPython's
+		// finalization of the modules.
+		{name: "audit hooks at the end", args: []string{"-c", "import sys\n" +
+			"sys.addaudithook(lambda e, a, w=sys.__stderr__.write: e.startswith('cpython') and w(e + '\\n'))\n" +
+			"print('end')"}},
 
 		// What is not translated.
 		{name: "-m", args: []string{"-m", "json.tool"},
-			differs: "runpy cannot be imported: there is no import system (importlib) yet",
+			differs: "runpy, frozen, cannot be run: the importlib package, which it imports, is a source file of Lib/, " +
+				"and the import system has no importers of files yet",
 			want: pymainResult{"", "Could not import runpy._run_module_as_main\n" +
-				"SystemError: orochi: cannot import 'runpy': the import system (importlib) is not set up yet\n", 1}},
+				"Traceback (most recent call last):\n" +
+				"  File \"<frozen runpy>\", line 14, in <module>\n" +
+				"ModuleNotFoundError: No module named 'importlib'\n", 1}},
 		{name: "-i", args: []string{"-i", "-c", "x = 1"},
 			differs: interactiveLoopDiffers(),
 			want:    pymainResult{"", "RuntimeError: orochi: the interactive loop is not supported yet\n", 1}},
 	}
 	runPymainCases(t, python, progname, cases)
 }
+
+// noTraceback is why an uncaught exception is shown as CPython shows it
+// when it cannot import the traceback module: the import system has no
+// importers of files yet, so PyErr_Display falls back to C's display
+// (print_exception), which shows the source lines of files only (not
+// those of -c's "<string>", which linecache keeps), no carets, and a
+// SyntaxError otherwise than the traceback module does, as `python3 -c
+// "import sys; sys.modules['traceback'] = None; exec('1 +')"` shows.
+const noTraceback = "the traceback module, a source file of Lib/, cannot be imported: the import system has no importers of files yet"
 
 // pymainCPython returns the path of CPython 3.14 and its program name
 // (sys.orig_argv[0]), and skips the test when there is no CPython 3.14.
@@ -267,7 +314,11 @@ func interactiveLoopDiffers() string {
 func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			env := append(cpytest.Env(), c.env...)
+			env := cpytest.Env()
+			if c.noLocale {
+				env = withoutLocale(env)
+			}
+			env = append(env, c.env...)
 			want := runPymainCPython(t, python, progname, c.args, c.stdin, env)
 			got := runPymainOrochi(c.args, c.stdin, env)
 			// The exit status of a process is the low 8 bits of what
@@ -296,6 +347,208 @@ func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 				t.Errorf("stderr differs:\n%s", lineDiff(got.stderr, want.stderr))
 			}
 		})
+	}
+}
+
+// withoutLocale returns env without the variables of the locale, LANG and
+// LC_*.
+func withoutLocale(env []string) []string {
+	var kept []string
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "LANG=") && !strings.HasPrefix(kv, "LC_") {
+			kept = append(kept, kv)
+		}
+	}
+	return kept
+}
+
+// TestPymainLocale runs command lines in environments that set LC_ALL,
+// LC_CTYPE, LANG, PYTHONCOERCECLOCALE and PYTHONUTF8: the C library's
+// LC_CTYPE locale, which the pre-initialization sets from the environment
+// and coerces when it is the legacy C locale (PEP 538), chooses the UTF-8
+// Mode and the error handlers of the standard streams, and
+// PYTHONCOERCECLOCALE=warn warns about it.
+func TestPymainLocale(t *testing.T) {
+	python, progname := pymainCPython(t)
+
+	const src = "import sys; print(sys.flags.utf8_mode, sys.stdin.errors, sys.stdout.errors, sys.stderr.errors)"
+	cases := []pymainCase{
+		{name: "-E PYTHONCOERCECLOCALE=warn", args: []string{"-E", "-c", src},
+			env: []string{"PYTHONCOERCECLOCALE=warn"}},
+		{name: "-I PYTHONCOERCECLOCALE=warn LC_ALL=C", args: []string{"-I", "-c", src},
+			env: []string{"PYTHONCOERCECLOCALE=warn", "LC_ALL=C"}},
+		{name: "-X utf8=0 LANG=bogus", args: []string{"-X", "utf8=0", "-c", src},
+			env: []string{"LANG=bogus"}},
+		{name: "-X utf8 LANG=en_US.UTF-8", args: []string{"-X", "utf8", "-c", src},
+			env: []string{"LANG=en_US.UTF-8"}},
+	}
+	for _, env := range [][]string{
+		nil,              // the legacy C locale, coerced
+		{"LC_ALL=bogus"}, // a locale that the C library does not have
+		{"LANG=bogus"},
+		{"LC_CTYPE=bogus"},
+		{"LC_ALL=xx_XX.UTF-8"},
+		{"LC_ALL=C"},
+		{"LC_ALL=POSIX"},
+		{"LANG=C"},
+		{"LANG=POSIX"},
+		{"LC_ALL=", "LANG=C"},
+		{"LANG=en_US.UTF-8"},
+		{"LC_ALL=en_US.UTF-8"},
+		{"LC_ALL=en_US.ISO8859-1"},
+		{"LC_ALL=C.UTF-8"},
+		{"LANG=UTF-8"},
+		{"PYTHONCOERCECLOCALE=0"},
+		{"PYTHONCOERCECLOCALE=1", "LANG=en_US.UTF-8"},
+		{"PYTHONCOERCECLOCALE=warn"},
+		{"PYTHONCOERCECLOCALE=warn", "LANG=xx_XX.UTF-8"},
+		{"PYTHONCOERCECLOCALE=warn", "LC_ALL=C"},
+		{"PYTHONCOERCECLOCALE=warn", "PYTHONUTF8=0"},
+		{"PYTHONUTF8=0"},
+		{"PYTHONUTF8=0", "LC_ALL=C"},
+		{"PYTHONUTF8=0", "LANG=bogus"},
+		{"PYTHONUTF8=0", "LANG=en_US.UTF-8"},
+	} {
+		name := strings.Join(env, " ")
+		if name == "" {
+			name = "no locale variables"
+		}
+		cases = append(cases, pymainCase{name: name, args: []string{"-c", src}, env: env})
+	}
+	for i := range cases {
+		cases[i].noLocale = true
+	}
+	runPymainCases(t, python, progname, cases)
+}
+
+// TestPreInitializeLocale pre-initializes runs and compares the
+// environment and the LC_CTYPE locale that they end with with CPython's
+// (os.environ and locale.setlocale): the coercion of the legacy C locale
+// sets LC_CTYPE in the run's environment, a copy of its caller's. The
+// interpreter then makes its locale from that environment again
+// (fileutils.go's libc_current_ctype), which must give the same locale.
+func TestPreInitializeLocale(t *testing.T) {
+	python, _ := pymainCPython(t)
+
+	for _, vars := range [][]string{
+		nil,
+		{"LANG=bogus"},
+		{"LC_ALL=bogus"},
+		{"LC_CTYPE=C"},
+		{"LC_ALL=C"},
+		{"LANG=en_US.UTF-8"},
+		{"LC_ALL=", "LC_CTYPE=C", "LANG=en_US.UTF-8"},
+		{"PYTHONCOERCECLOCALE=0"},
+		{"PYTHONCOERCECLOCALE=warn"},
+	} {
+		name := strings.Join(vars, " ")
+		if name == "" {
+			name = "no locale variables"
+		}
+		t.Run(name, func(t *testing.T) {
+			env := append(withoutLocale(cpytest.Env()), vars...)
+			cmd := exec.Command(python, "-c", "import locale, os; print(os.environ.get('LC_CTYPE'), locale.setlocale(locale.LC_CTYPE))")
+			cmd.Env = env
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.TrimSuffix(string(out), "\n")
+
+			orig := slices.Clone(env)
+			runtime := new(_PyRuntimeState)
+			_PyRuntimeState_Init(runtime, strings.NewReader(""), io.Discard, io.Discard, env)
+			var preconfig PyPreConfig
+			PyPreConfig_InitPythonConfig(&preconfig)
+			if status := Py_PreInitialize(runtime, &preconfig); _PyStatus_EXCEPTION(status) {
+				t.Fatal(status.ErrMsg)
+			}
+			lc_ctype, ok := getenv(runtime.environ, "LC_CTYPE")
+			if !ok {
+				lc_ctype = "None"
+			}
+			locale := runtime.setlocale(LC_CTYPE, nil)
+			if got := lc_ctype + " " + *locale; got != want {
+				t.Errorf("LC_CTYPE and the locale are %q, want %q", got, want)
+			}
+			interpLocale := "C"
+			if name, _, ok := setlocale_LC_CTYPE(runtime.environ, ""); ok {
+				interpLocale = name
+			}
+			if interpLocale != *locale {
+				t.Errorf("the interpreter's locale is %q, the run's %q", interpLocale, *locale)
+			}
+			if !slices.Equal(env, orig) {
+				t.Errorf("the caller's environment changed: %q, was %q", env, orig)
+			}
+		})
+	}
+}
+
+// TestPyEncodeLocale encodes wide strings with Py_EncodeLocale and with
+// CPython's, which ctypes calls.
+func TestPyEncodeLocale(t *testing.T) {
+	python, _ := pymainCPython(t)
+
+	inputs := [][]rune{
+		{},
+		{'a', 'b', 'c'},
+		{0xe9, 0x20ac, 0x1f600},
+		{0xdcff},
+		{0xdc80, 'x'},
+		{'a', 0xdc7f, 'b'},
+		{'a', 0xd800},
+		{0xdd00, 'a'},
+		{0xdbff, 0xdfff},
+		{'a', 'b', 0, 0xd800},
+	}
+	arg, err := json.Marshal(inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const src = `import ctypes, json, sys
+f = ctypes.pythonapi.Py_EncodeLocale
+f.restype = ctypes.c_void_p
+f.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t)]
+free = ctypes.pythonapi.PyMem_Free
+free.argtypes = [ctypes.c_void_p]
+out = []
+for cps in json.loads(sys.argv[1]):
+    buf = (ctypes.c_wchar * (len(cps) + 1))(*map(chr, cps))
+    pos = ctypes.c_size_t(12345)
+    p = f(buf, ctypes.byref(pos))
+    out.append([ctypes.string_at(p).hex() if p else None, pos.value])
+    if p:
+        free(p)
+print(json.dumps(out))
+`
+	cmd := exec.Command(python, "-c", src, string(arg))
+	cmd.Env = cpytest.Env()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want [][2]any
+	if err := json.Unmarshal(out, &want); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for i, cps := range inputs {
+		var text []byte
+		for _, r := range cps {
+			text = gutf8.AppendRune(text, r)
+		}
+		pos := 12345
+		str := Py_EncodeLocale(string(text), &pos)
+		got := [2]any{nil, float64(pos)}
+		if str != nil {
+			got[0] = hex.EncodeToString([]byte(*str))
+		}
+		if pos == -1 {
+			got[1] = float64(1<<64 - 1) // (size_t)-1
+		}
+		if got != want[i] {
+			t.Errorf("Py_EncodeLocale(%U): got %v, want %v", cps, got, want[i])
+		}
 	}
 }
 

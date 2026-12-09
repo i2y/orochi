@@ -4,7 +4,9 @@
 // builtins modules, the standard streams and the __main__ module, the
 // finalization, the fatal errors of the start-up (Py_ExitStatusException),
 // Py_Exit and Py_FdIsInteractive; with them _PyImport_InitDefaultImportFunc
-// of Python/import.c, which pycore_init_builtins calls.
+// of Python/import.c, which pycore_init_builtins calls, and
+// _PyInterpreterState_Clear and interpreter_clear of Python/pystate.c,
+// which the finalization calls.
 //
 // orochi: how this differs from CPython, and what is left out:
 //   - There is no process-wide runtime (CPython's _PyRuntime): each run of
@@ -15,34 +17,42 @@
 //     state of the interpreter it makes, which Py_RunMain, Py_FinalizeEx and
 //     Py_Exit take. Each run's interpreter is the main interpreter of its
 //     runtime (_Py_IsMainInterpreter), run by its main thread.
-//   - The import system (importlib) is not installed yet: _PyImport_InitCore
-//     and _PyImport_InitExternal (import.go) are not called, as the
-//     built-in modules that importlib needs are not all there (see
-//     pycore_interp_init and init_interp_main), so the modules that can be
-//     imported are those in sys.modules (sys, builtins, __main__); the site
-//     module is not imported, as with -S (init_import_site is not called),
-//     and __main__.__loader__ stays unset (add_main_module).
-//   - The io module is not translated: the standard streams are the text
-//     streams of stdio.go over PyConfig's Stdin, Stdout and Stderr (see
-//     create_stdio), and builtins.open is not set (init_set_builtins_open).
-//   - What orochi does not have is neither set up nor torn down: the GIL
-//     and the thread states' binding, the memory allocators, signals,
-//     faulthandler, tracemalloc, the perf trampoline, the JIT,
-//     subinterpreters and cross-interpreter data, the code and dtoa states,
-//     the codecs' initialization (_PyUnicode_InitEncodings: the encodings
-//     are UTF-8, see initconfig.go), the interpreter's callable cache, the
-//     copy of the builtins and the watcher of their dict, the locale
-//     coercion and its warning (see initconfig.go), and the streams of
-//     Android's and Apple's system logs. The static types and the exception
-//     state are made by newInterpreter (pystate.go).
+//   - The import system (importlib) has no importers of files yet:
+//     _PyImport_InitExternal (import.go) is not called, as
+//     importlib._bootstrap_external imports the _io module (see
+//     init_interp_main). So the modules that can be imported are the
+//     built-in and frozen ones; the site module is not imported, as with
+//     -S (init_import_site is not called).
+//   - The io module (_io) is not built yet (its files build only with
+//     -tags io_pending): the standard streams are the text streams of
+//     stdio.go over PyConfig's Stdin, Stdout and Stderr (see create_stdio),
+//     and builtins.open is not set (init_set_builtins_open).
+//   - The codecs' initialization (_PyUnicode_InitEncodings) waits for the
+//     import system, which imports the encodings package (see
+//     init_interp_main): the encodings are UTF-8 (see initconfig.go), and
+//     the codec registry (codecs.go) is made when it is first used.
+//   - What orochi does not have is neither set up nor torn down: the
+//     GILState API (PyGILState_*), the interpreter's settings of
+//     subinterpreters (init_interp_settings), the memory allocators and
+//     the objects' state, signals, faulthandler, tracemalloc, the perf
+//     trampoline, the JIT, subinterpreters and cross-interpreter data, the
+//     code and dtoa states, the interpreter's callable cache, the copy of
+//     the builtins and the watcher of their dict, Py_REF_DEBUG's and
+//     Py_TRACE_REFS's reports, pymalloc's statistics, and the streams of
+//     Android's and Apple's system logs. The static types, the exception
+//     state, the GIL and the binding of the main thread state are made by
+//     newInterpreter (pystate.go).
+//   - The C library's LC_CTYPE locale, which the pre-initialization sets
+//     and coerces (PEP 538), is emulated for each run (see setlocale).
 //   - The finalization (_Py_Finalize) waits for the threads of the
-//     threading module, flushes the standard streams and calls the
-//     functions of Py_AtExit. It does not collect garbage (PyGC_Collect
-//     would run Go's collector, gcmodule.go), clear the modules
-//     (finalize_modules, _PyImport_FiniExternal, _PyImport_FiniCore) or
-//     clear and delete the interpreter, which Go's collector frees once the
-//     run is over. The atexit module (Modules/atexitmodule.c), whose
-//     functions _PyAtExit_Call calls, is not translated yet.
+//     threading module, makes the pending calls, calls the functions of the
+//     atexit module (_PyAtExit_Call), removes and clears the other thread
+//     states, flushes the standard streams, clears the interpreter state
+//     that its modules keep (see interpreter_clear) and calls the functions
+//     of Py_AtExit. It does not collect garbage (PyGC_Collect would run
+//     Go's collector, gcmodule.go), clear the modules (finalize_modules,
+//     _PyImport_FiniExternal, _PyImport_FiniCore) or delete the
+//     interpreter, which Go's collector frees once the run is over.
 //   - Exiting: a run of Py_RunMain (and so of Py_BytesMain) does not exit
 //     the process: Py_Exit unwinds to Py_RunMain or pymain_main with a
 //     panic (exitPanic) that they recover, and Py_ExitStatusException
@@ -60,6 +70,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"unsafe"
 )
 
@@ -116,6 +127,11 @@ type _PyRuntimeState struct {
 	stdout, stderr io.Writer
 	environ        []string
 
+	// lc_ctype is the C library's LC_CTYPE locale of the run (see
+	// setlocale): its name, setlocale(LC_CTYPE, NULL), and its codeset,
+	// nl_langinfo(CODESET).
+	lc_ctype struct{ name, codeset string }
+
 	// cstdin is C's stdin as the readers of the C library's stream read
 	// it, with the buffer of what they read ahead (see cStdin in
 	// pymain.go); nil until it is first read.
@@ -136,6 +152,8 @@ func _PyRuntimeState_Init(runtime *_PyRuntimeState, stdin io.Reader, stdout, std
 		stderr:  stderr,
 		environ: environ,
 	}
+	// orochi: a C program starts in the "C" locale.
+	runtime.lc_ctype.name, runtime.lc_ctype.codeset, _ = setlocale_LC_CTYPE(nil, "C")
 	return _PyStatus_OK()
 }
 
@@ -185,6 +203,253 @@ func _Py_IsCoreInitialized(ts *ThreadState) bool {
 func Py_IsInitialized(ts *ThreadState) bool {
 	runtime := ts.interp.config.runtime
 	return runtime != nil && runtime.initialized != 0
+}
+
+/* Helper functions to better handle the legacy C locale
+ *
+ * The legacy C locale assumes ASCII as the default text encoding, which
+ * causes problems not only for the CPython runtime, but also other
+ * components like GNU readline.
+ *
+ * Accordingly, when the CLI detects it, it attempts to coerce it to a
+ * more capable UTF-8 based alternative as follows:
+ *
+ *     if (_Py_LegacyLocaleDetected()) {
+ *         _Py_CoerceLegacyLocale();
+ *     }
+ *
+ * See the documentation of the PYTHONCOERCECLOCALE setting for more details.
+ *
+ * Locale coercion also impacts the default error handler for the standard
+ * streams: while the usual default is "strict", the default for the legacy
+ * C locale and for any of the coercion target locales is "surrogateescape".
+ */
+
+// orochi: the functions below take the runtime state of the run, whose C
+// library's locale (setlocale) and environment (getenv, setenv) they read
+// and set: CPython's are the process's.
+
+// _Py_LegacyLocaleDetected reports whether the LC_CTYPE locale is the
+// legacy C locale; unless warn is set, not when LC_ALL is set (the locale
+// is then not coerced).
+func _Py_LegacyLocaleDetected(runtime *_PyRuntimeState, warn int) int {
+	if !MS_WINDOWS {
+		if warn == 0 {
+			locale_override, _ := getenv(runtime.environ, "LC_ALL")
+			if locale_override != "" {
+				/* Don't coerce C locale if the LC_ALL environment variable
+				   is set */
+				return 0
+			}
+		}
+
+		/* On non-Windows systems, the C locale is considered a legacy locale */
+		/* XXX (ncoghlan): some platforms (notably Mac OS X) don't appear to treat
+		 *                 the POSIX locale as a simple alias for the C locale, so
+		 *                 we may also want to check for that explicitly.
+		 */
+		ctype_loc := runtime.setlocale(LC_CTYPE, nil)
+		if ctype_loc != nil && *ctype_loc == "C" {
+			return 1
+		}
+		return 0
+	}
+	/* Windows uses code pages instead of locales, so no locale is legacy */
+	return 0
+}
+
+// _C_LOCALE_WARNING is the warning of a run in the legacy C locale.
+const _C_LOCALE_WARNING = "Python runtime initialized with LC_CTYPE=C (a locale with default ASCII " +
+	"encoding), which may cause Unicode compatibility problems. Using C.UTF-8, " +
+	"C.utf8, or UTF-8 (if available) as alternative Unicode-compatible " +
+	"locales is recommended.\n"
+
+// emit_stderr_warning_for_legacy_locale writes _C_LOCALE_WARNING to
+// sys.stderr when PYTHONCOERCECLOCALE is "warn" and the locale is the
+// legacy C locale. orochi: with the thread state, which
+// PySys_FormatStderr takes.
+func emit_stderr_warning_for_legacy_locale(tstate *ThreadState, runtime *_PyRuntimeState) {
+	preconfig := &runtime.preconfig
+	if preconfig.CoerceCLocaleWarn != 0 && _Py_LegacyLocaleDetected(runtime, 1) != 0 {
+		PySys_FormatStderr(tstate, "%s", _C_LOCALE_WARNING)
+	}
+}
+
+// _LocaleCoercionTarget is a locale that the legacy C locale may be
+// coerced to.
+type _LocaleCoercionTarget struct {
+	locale_name string /* The locale to try as a coercion target */
+}
+
+var _TARGET_LOCALES = []_LocaleCoercionTarget{
+	{"C.UTF-8"},
+	{"C.utf8"},
+	{"UTF-8"},
+}
+
+// _Py_IsLocaleCoercionTarget reports whether ctype_loc is one of the
+// locales that the legacy C locale is coerced to.
+func _Py_IsLocaleCoercionTarget(ctype_loc string) int {
+	for i := range _TARGET_LOCALES {
+		if ctype_loc == _TARGET_LOCALES[i].locale_name {
+			return 1
+		}
+	}
+	return 0
+}
+
+// PY_COERCE_C_LOCALE is defined (pyconfig.h, configure's
+// --with-c-locale-coercion, on by default) where the C locale is coerced:
+// everywhere but on Windows.
+const PY_COERCE_C_LOCALE = !MS_WINDOWS
+
+const C_LOCALE_COERCION_WARNING = "Python detected LC_CTYPE=C: LC_CTYPE coerced to %.20s (set another locale " +
+	"or PYTHONCOERCECLOCALE=0 to disable this locale coercion behavior).\n"
+
+// _coerce_default_locale_settings sets LC_CTYPE to the locale target in
+// the environment and the locale from the environment, returning 1, or 0
+// when the environment cannot be set.
+func _coerce_default_locale_settings(runtime *_PyRuntimeState, warn int, target *_LocaleCoercionTarget) int {
+	newloc := target.locale_name
+
+	/* Reset locale back to currently configured defaults */
+	_Py_SetLocaleFromEnv(runtime, LC_ALL)
+
+	/* Set the relevant locale environment variable */
+	if runtime.setenv("LC_CTYPE", newloc) != 0 {
+		cfputs("Error setting LC_CTYPE, skipping C locale coercion\n", runtime.stderr)
+		return 0
+	}
+	if warn != 0 {
+		cfputs(fmt.Sprintf(C_LOCALE_COERCION_WARNING, newloc), runtime.stderr)
+	}
+
+	/* Reconfigure with the overridden environment variables */
+	_Py_SetLocaleFromEnv(runtime, LC_ALL)
+	return 1
+}
+
+// _Py_CoerceLegacyLocale coerces the LC_CTYPE locale to the first of
+// _TARGET_LOCALES that the C library has, unless LC_ALL is set, and
+// returns whether it did.
+func _Py_CoerceLegacyLocale(runtime *_PyRuntimeState, warn int) int {
+	coerced := 0
+	if PY_COERCE_C_LOCALE {
+		var oldloc *string
+		var locale_override string
+
+		oldloc = runtime.setlocale(LC_CTYPE, nil) // _PyMem_RawStrdup()
+		if oldloc == nil {
+			return coerced
+		}
+
+		locale_override, _ = getenv(runtime.environ, "LC_ALL")
+		if locale_override == "" {
+			/* LC_ALL is also not set (or is set to an empty string) */
+			for i := range _TARGET_LOCALES {
+				target := &_TARGET_LOCALES[i]
+				new_locale := runtime.setlocale(LC_CTYPE,
+					&target.locale_name)
+				if new_locale != nil {
+					// !_Py_FORCE_UTF8_LOCALE && HAVE_LANGINFO_H && CODESET
+					/* Also ensure that nl_langinfo works in this locale */
+					codeset := runtime.nl_langinfo_CODESET()
+					if codeset == "" {
+						/* CODESET is not set or empty, so skip coercion */
+						new_locale = nil
+						_Py_SetLocaleFromEnv(runtime, LC_CTYPE)
+						continue
+					}
+					/* Successfully configured locale, so make it the default */
+					coerced = _coerce_default_locale_settings(runtime, warn, target)
+					goto done
+				}
+			}
+		}
+		/* No C locale warning here, as Py_Initialize will emit one later */
+
+		runtime.setlocale(LC_CTYPE, oldloc)
+
+	done:
+	}
+	return coerced
+}
+
+// _Py_SetLocaleFromEnv() is a wrapper around setlocale(category, "") to
+// isolate the idiosyncrasies of different libc implementations. It reads the
+// appropriate environment variable and uses its value to select the locale for
+// 'category'.
+// orochi: __ANDROID__ is not defined.
+func _Py_SetLocaleFromEnv(runtime *_PyRuntimeState, category lc_category) *string {
+	empty := ""
+	return runtime.setlocale(category, &empty)
+}
+
+// lc_category is a category of the C library's locale (<locale.h>): the
+// start-up sets LC_ALL and LC_CTYPE. orochi: the values of the C
+// libraries differ, and these are not theirs.
+type lc_category int
+
+const (
+	LC_ALL lc_category = iota
+	LC_CTYPE
+)
+
+// setlocale is setlocale(category, locale) of the C library (locale nil:
+// NULL, to query the locale) for the run of runtime: it returns the name
+// of the locale, or nil when it cannot set it. orochi: CPython's locale
+// is the process's. orochi emulates the LC_CTYPE locale of the C library
+// (fileutils.go, setlocale_LC_CTYPE) for each run: its runtime state's
+// until its interpreter has one of its own (fileutils.go's
+// libc_current_ctype), which is set from the environment again, as
+// _PyPreConfig_Write left it. LC_ALL sets the LC_CTYPE locale (where
+// setlocale(LC_ALL, "") would fail because another category's locale is
+// not there, it sets it anyway: the other categories are not emulated),
+// and only LC_CTYPE is queried.
+func (runtime *_PyRuntimeState) setlocale(category lc_category, locale *string) *string {
+	if locale == nil {
+		name := runtime.lc_ctype.name
+		return &name
+	}
+	name, codeset, ok := setlocale_LC_CTYPE(runtime.environ, *locale)
+	if !ok {
+		return nil
+	}
+	runtime.lc_ctype.name = name
+	runtime.lc_ctype.codeset = codeset
+	return &name
+}
+
+// nl_langinfo_CODESET is nl_langinfo(CODESET) of the C library for the run
+// of runtime: the codeset of its LC_CTYPE locale (see setlocale).
+func (runtime *_PyRuntimeState) nl_langinfo_CODESET() string {
+	return runtime.lc_ctype.codeset
+}
+
+// setenv is setenv(name, value, 1) of the C library on the environment of
+// the run of runtime, returning 0, or -1 when it fails. orochi: the
+// process's environment is Go's (os.Setenv), for a run that reads it; the
+// environment of another run is first copied (it is its caller's), then
+// its first definition of name is replaced, as posixmodule.go's
+// posix_setenv does.
+func (runtime *_PyRuntimeState) setenv(name, value string) int {
+	if runtime.environ == nil {
+		if os.Setenv(name, value) != nil {
+			return -1
+		}
+		return 0
+	}
+	entry := name + "=" + value
+	environ := slices.Clone(runtime.environ)
+	for i, kv := range environ {
+		if len(kv) > len(name) && kv[len(name)] == '=' && kv[:len(name)] == name {
+			environ[i] = entry
+			runtime.environ = environ
+			return 0
+		}
+	}
+	runtime.environ = append(environ, entry)
+	return 0
 }
 
 // _PyInterpreterState_GetConfig returns the configuration of interp.
@@ -326,7 +591,9 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	var status PyStatus
 	// orochi: newInterpreter makes the interpreter and its thread state
 	// (CPython's _PyInterpreterState_New and _PyThreadState_New), with the
-	// static types and the exception state (pycore_init_types).
+	// static types and the exception state (pycore_init_types), binds the
+	// thread state (_PyThreadState_Bind) and makes the GIL, which the
+	// thread state takes (init_interp_create_gil).
 	interp, tstate, err := newInterpreter()
 	if err != nil {
 		return _PyStatus_ERR(err.Error())
@@ -342,8 +609,8 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	interp.config.safePath = interp.config.SafePath != 0
 
 	// orochi: _PyGILState_Init, init_interp_settings, _PyObject_InitState,
-	// _PyMem_init_obmalloc, _PyTraceMalloc_Init, _PyThreadState_Bind and
-	// init_interp_create_gil: see the top of the file.
+	// _PyMem_init_obmalloc and _PyTraceMalloc_Init: see the top of the
+	// file.
 
 	runtime.mainTstate = tstate
 
@@ -414,6 +681,7 @@ func pycore_interp_init(tstate *ThreadState) PyStatus {
 	interp := tstate.interp
 	var status PyStatus
 	var sysmod Value
+	var config *PyConfig // orochi: declared before the gotos
 
 	// orochi: _Py_InitializeRecursionLimits, pycore_init_global_objects,
 	// _PyCode_Init and _PyDtoa_Init: see the top of the file.
@@ -447,17 +715,12 @@ func pycore_interp_init(tstate *ThreadState) PyStatus {
 
 	// orochi: _PyXI_Init: there are no subinterpreters.
 
-	// orochi: _PyImport_InitCore is not called yet: importlib._bootstrap
-	// needs built-in modules that orochi does not have yet (_thread and
-	// _warnings, which _setup imports); see the top of the file. The call
-	// is
-	//
-	//	config := _PyInterpreterState_GetConfig(interp)
-	//	status = _PyImport_InitCore(tstate, sysmod, config.InstallImportlib)
-	//	if _PyStatus_EXCEPTION(status) {
-	//		goto done
-	//	}
-	status = _PyStatus_OK()
+	config = _PyInterpreterState_GetConfig(interp)
+
+	status = _PyImport_InitCore(tstate, sysmod, config.InstallImportlib)
+	if _PyStatus_EXCEPTION(status) {
+		goto done
+	}
 
 done:
 	/* sys.modules['sys'] contains a strong reference to the module */
@@ -610,6 +873,10 @@ func pyinit_core(runtime *_PyRuntimeState, src_config *PyConfig, tstate_p **Thre
 	if _PyStatus_EXCEPTION(status) {
 		goto done
 	}
+	// orochi: the environment is the run's, which the pre-initialization
+	// may have changed (_coerce_default_locale_settings): CPython's is the
+	// process's, which no configuration copies.
+	config.Environ = slices.Clone(runtime.environ)
 
 	// Read the configuration, but don't compute the path configuration
 	// (it is computed in the main init).
@@ -673,19 +940,34 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		return _PyStatus_ERR("failed to update the Python config")
 	}
 
-	// orochi: _PyImport_InitExternal is not called yet, as
-	// _PyImport_InitCore is not (see pycore_interp_init); the
-	// importlib._bootstrap_external that it installs also needs the
-	// built-in modules marshal and posix (nt on Windows). The call is
+	// orochi: _PyImport_InitExternal is not called yet:
+	// importlib._bootstrap_external, which it installs, imports _io, which
+	// iomodule.go builds only with -tags io_pending for now (it waits for
+	// bytearray and memoryview); the other built-in modules that it
+	// imports (_warnings, marshal and posix) are there. The call is
 	//
 	//	status = _PyImport_InitExternal(tstate)
 	//	if _PyStatus_EXCEPTION(status) {
 	//		return status
 	//	}
 
-	// orochi: _PyFaulthandler_Init, _PyUnicode_InitEncodings,
-	// _PySignal_Init, _PyTraceMalloc_Start and the perf trampoline: see the
-	// top of the file.
+	// orochi: _PyFaulthandler_Init: see the top of the file.
+
+	// orochi: _PyUnicode_InitEncodings (Objects/unicodeobject.c) is not
+	// translated yet, nor called: the codec registry that it initializes
+	// first (_PyCodec_InitRegistry, codecs.go) imports the encodings
+	// package, a source file of Lib/ that only the importers of
+	// _PyImport_InitExternal find (see above); then it sets the file
+	// system encoding (init_fs_encoding) and the encoding of the standard
+	// streams (init_stdio_encoding) to the codecs' names. The call is
+	//
+	//	status = _PyUnicode_InitEncodings(tstate)
+	//	if _PyStatus_EXCEPTION(status) {
+	//		return status
+	//	}
+
+	// orochi: _PySignal_Init, _PyTraceMalloc_Start and the perf
+	// trampoline: see the top of the file.
 
 	status = init_sys_streams(tstate)
 	if _PyStatus_EXCEPTION(status) {
@@ -725,13 +1007,23 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 	}
 
 	if config.SiteImport != 0 {
-		// orochi: init_import_site() is not called: the site module
-		// needs the import system (see the top of the file).
+		// orochi: init_import_site() is not called yet: the site module
+		// imports _io, and needs the import system (see above). The call
+		// is
+		//
+		//	status = init_import_site(tstate)
+		//	if _PyStatus_EXCEPTION(status) {
+		//		return status
+		//	}
 	}
 
-	// orochi: emit_stderr_warning_for_legacy_locale (the locale is not
-	// coerced: see initconfig.go) and the tier 2 optimizer (_Py_TIER2):
-	// see the top of the file.
+	if is_main_interp {
+		if !MS_WINDOWS {
+			emit_stderr_warning_for_legacy_locale(tstate, interp.config.runtime)
+		}
+	}
+
+	// orochi: the tier 2 optimizer (_Py_TIER2): see the top of the file.
 
 	if !is_main_interp {
 		// The main interpreter is handled in Py_Main(), for now.
@@ -903,13 +1195,15 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	/* Get final thread state pointer. */
 	tstate := resolve_final_tstate(runtime)
 
-	// orochi: the interpreter has no finalizing flag (interp->finalizing,
-	// which blocks some operations), as it has no other threads to block.
+	// Block some operations.
+	// orochi: the interpreter has no finalizing flag (interp->finalizing):
+	// nothing reads it.
 
 	// Wrap up existing "threading"-module-created, non-daemon threads.
 	wait_for_thread_shutdown(tstate)
 
-	// orochi: _Py_FinishPendingCalls: there are no pending calls.
+	// Make any remaining pending calls.
+	_Py_FinishPendingCalls(tstate)
 
 	/* The interpreter is still entirely intact at this point, and the
 	 * exit funcs may be relying on that.  In particular, if some thread
@@ -923,14 +1217,59 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 
 	_PyAtExit_Call(tstate, tstate.interp)
 
-	// orochi: finalize_subinterpreters and _PyEval_StopTheWorldAll: there
-	// are no subinterpreters and no other threads.
+	// orochi: finalize_subinterpreters: there are no subinterpreters.
+
+	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
+	// malloc_stats: see the top of the file.
+
+	/* Ensure that remaining threads are detached */
+	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
+	// below, do nothing with the GIL: they stop the world of the
+	// free-threaded build.
 
 	/* Remaining daemon threads will be trapped in PyThread_hang_thread
 	   when they attempt to take the GIL (ex: PyEval_RestoreThread()). */
+	// orochi: _PyInterpreterState_SetFinalizing: the runtime's finalizing
+	// thread state stands for the interpreter's (see
+	// _Py_IsInterpreterFinalizing).
 	_PyRuntimeState_SetFinalizing(runtime, tstate)
 	runtime.initialized = 0
 	runtime.coreInitialized = 0
+
+	// XXX Call something like _PyImport_Disable() here?
+
+	/* Remove the state of all threads of the interpreter, except for the
+	   current thread. In practice, only daemon threads should still be alive,
+	   except if wait_for_thread_shutdown() has been cancelled by CTRL+C.
+	   We start the world once we are the only thread state left,
+	   before we call destructors. */
+	list := _PyThreadState_RemoveExcept(tstate)
+	for p := list; p != nil; p = p.next {
+		_PyThreadState_SetShuttingDown(p)
+	}
+
+	/* Clear frames of other threads to call objects destructors. Destructors
+	   will be called in the current Python thread. Since
+	   _PyRuntimeState_SetFinalizing() has been called, no other Python thread
+	   can take the GIL at this point: if they try, they will hang in
+	   _PyThreadState_HangThread. */
+	_PyThreadState_DeleteList(list, 0 /*is_after_fork*/)
+
+	/* At this point no Python code should be running at all.
+	   The only thread state left should be the main thread of the main
+	   interpreter (AKA tstate), in which this code is running right now.
+	   There may be other OS threads running but none of them will have
+	   thread states associated with them, nor will be able to create
+	   new thread states.
+
+	   Thus tstate is the only possible thread state from here on out.
+	   It may still be used during finalization to run Python code as
+	   needed or provide runtime state (e.g. sys.modules) but that will
+	   happen sparingly.  Furthermore, the order of finalization aims
+	   to not need a thread (or interpreter) state as soon as possible.
+	*/
+	// XXX Make sure we are preventing the creating of any new thread states
+	// (or interpreters).
 
 	/* Flush sys.stdout and sys.stderr */
 	if flush_std_files(tstate) < 0 {
@@ -959,14 +1298,21 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 }
 
 // finalize_interp_clear clears the interpreter of tstate as it is
-// finalized. orochi: the generic types and the audit hooks are cleared;
-// _PyInterpreterState_Clear, the exception group type, the hash secret,
-// the argument parsers and the file system encoding are left to Go's
-// collector, which frees them with the interpreter.
+// finalized. orochi: the generic types, the interpreter state (see
+// _PyInterpreterState_Clear) and the audit hooks are cleared; the
+// exception group type, the hash secret, the argument parsers, the file
+// system encoding, the static types and the dtoa state are left to Go's
+// collector, which frees them with the interpreter; there is no perf
+// trampoline and no memory allocator (delayed frees, mimalloc heaps).
 func finalize_interp_clear(tstate *ThreadState) {
 	is_main_interp := true // orochi: each run has one interpreter.
 
+	// orochi: _PyXI_Fini: there are no subinterpreters.
+	// orochi: _PyExc_ClearExceptionGroupType: see above.
 	_Py_clear_generic_types(tstate.interp)
+
+	/* Clear interpreter state and all thread states */
+	_PyInterpreterState_Clear(tstate)
 
 	/* Clear all loghooks */
 	/* Both _PySys_Audit function and users still need PyObject, such as tuple.
@@ -974,6 +1320,115 @@ func finalize_interp_clear(tstate *ThreadState) {
 	if is_main_interp {
 		_PySys_ClearAuditHooks(tstate)
 	}
+
+	// orochi: _Py_HashRandomization_Fini, _PyArg_Fini,
+	// _Py_ClearFileSystemEncoding, _PyPerfTrampoline_Fini,
+	// finalize_interp_types, _PyDtoa_Fini, _PyMem_FiniDelayed and
+	// _PyThreadState_ClearMimallocHeaps: see above.
+}
+
+// _PyInterpreterState_Clear clears the state of the interpreter of tstate
+// and its thread states (Python/pystate.c).
+// orochi: the import state is not cleared (_PyImport_ClearCore), as the
+// modules are not finalized (see _Py_Finalize): sys.modules stays as it
+// is.
+func _PyInterpreterState_Clear(tstate *ThreadState) {
+	// orochi: _PyImport_ClearCore(tstate.interp): see above.
+	interpreter_clear(tstate.interp, tstate)
+}
+
+// interpreter_clear clears the state of interp, of which tstate is the
+// current thread state (Python/pystate.c).
+// orochi: it clears the thread states, the audit hooks of
+// sys.addaudithook, the codec registry, the atexit callbacks and the
+// warnings state. What it leaves is Go's collector's to free with the
+// interpreter, or is not in orochi: the monitoring tools, the
+// configuration (PyConfig_Clear), the copies of the sys and builtins
+// dicts, the interpreter's dict, the fork hooks, the tier 2 executors, the
+// AST state, the last garbage collection (_PyGC_CollectNoFail and
+// _PyGC_Fini, which would run Go's collector), the dicts of sys and
+// builtins, which are not cleared as nothing finalizes their objects (no
+// reference counts), and the watchers of dicts, types, functions, code
+// objects and contexts.
+func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
+	/* XXX Conditions we need to enforce:
+
+	 * the GIL must be held by the current thread
+	 * tstate must be the "current" thread state (current_fast_get())
+	 * tstate->interp must be interp
+	 * for the main interpreter, tstate must be the main thread
+	 */
+	// XXX Ideally, we would not rely on any thread state in this function
+	// (and we would drop the "tstate" argument).
+
+	if _PySys_Audit(tstate, "cpython.PyInterpreterState_Clear") < 0 {
+		PyErr_Clear(tstate) // _PyErr_Clear(tstate)
+	}
+
+	// Clear the current/main thread state last.
+	HEAD_LOCK(interp)
+	for p := interp.threads.head; p != nil; p = p.next {
+		// See https://github.com/python/cpython/issues/102126
+		// Must be called without HEAD_LOCK held as it can deadlock
+		// if any finalizer tries to acquire that lock.
+		HEAD_UNLOCK(interp)
+		PyThreadState_Clear(p)
+		HEAD_LOCK(interp)
+	}
+	HEAD_UNLOCK(interp)
+	if tstate.interp == interp {
+		/* We fix tstate->_status below when we for sure aren't using it
+		   (e.g. no longer need the GIL). */
+		// XXX Eliminate the need to do this.
+		tstate.status.cleared = false
+	}
+
+	/* It is possible that any of the objects below have a finalizer
+	   that runs Python code or otherwise relies on a thread state
+	   or even the interpreter state.  For now we trust that isn't
+	   a problem.
+	*/
+	// XXX Make sure we properly deal with problematic finalizers.
+
+	sysStateOf(interp).auditHooks = NULL // Py_CLEAR(interp->audit_hooks)
+
+	// gh-140257: Threads have already been cleared, but daemon threads may
+	// still access eval_breaker atomically via take_gil() right before they
+	// hang. Use an atomic store to prevent data races during finalization.
+	// orochi: there is no instrumentation_version (see ceval_gil.go).
+	tstate.evalBreakerBits.Store(0)
+
+	// orochi: the monitoring tools and PyConfig_Clear: see above.
+
+	_PyCodec_Fini(interp)
+
+	// orochi: the copies of sysdict and builtins, interp->dict, the fork
+	// hooks, _Py_ClearExecutorDeletionList and _PyAST_Fini: see above.
+
+	_PyAtExit_Fini(tstate, interp)
+
+	// All Python types must be destroyed before the last GC collection. Python
+	// types create a reference cycle to themselves in their in their
+	// PyTypeObject.tp_mro member (the tuple contains the type).
+
+	/* Last garbage collection on this interpreter */
+	// orochi: _PyGC_CollectNoFail and _PyGC_Fini: see above.
+
+	// Finalize warnings after last gc so that any finalizers can
+	// access warnings state
+	_PyWarnings_Fini(interp)
+	/* We don't clear sysdict and builtins until the end of this function.
+	   Because clearing other attributes can execute arbitrary Python code
+	   which requires sysdict and builtins. */
+	// orochi: they are not cleared: see above.
+
+	if tstate.interp == interp {
+		/* We are now safe to fix tstate->_status.cleared. */
+		// XXX Do this (much) earlier?
+		tstate.status.cleared = true
+	}
+
+	// orochi: the watchers: see above.
 }
 
 // Py_FinalizeEx ends the run of the interpreter of ts (see _Py_Finalize).
@@ -989,6 +1444,28 @@ func Py_FinalizeEx(ts *ThreadState) int {
 // Py_Finalize is Py_FinalizeEx without its result.
 func Py_Finalize(ts *ThreadState) {
 	_ = Py_FinalizeEx(ts)
+}
+
+// _Py_IsInterpreterFinalizing reports whether the finalization of interp
+// (or of the runtime) has started: whether _Py_Finalize has set the
+// finalizing thread state.
+// orochi: the interpreter has no finalizing thread state of its own
+// (interp->_finalizing, _PyInterpreterState_GetFinalizing): each run has
+// one interpreter, the main one, and the runtime's, which _Py_Finalize
+// sets at the same point, stands for it. An interpreter that no run has
+// made (newInterpreter, which tests call) has no runtime state: it is not
+// finalized.
+func _Py_IsInterpreterFinalizing(interp *Interpreter) bool {
+	/* We check the runtime first since, in a daemon thread,
+	   interp might be dangling pointer. */
+	runtime := interp.config.runtime
+	if runtime == nil {
+		return false
+	}
+	finalizing := _PyRuntimeState_GetFinalizing(runtime)
+	// orochi: if finalizing == nil, the interpreter's, which is the
+	// runtime's (see above).
+	return finalizing != nil
 }
 
 /* Add the __main__ module */

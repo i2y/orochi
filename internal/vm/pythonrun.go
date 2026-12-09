@@ -284,12 +284,14 @@ func _PyAST_Compile(ts *ThreadState, mod ast.ModTy, filename Value, flags *PyCom
 // "<string>" when name is NULL), parsed from the start symbol start, with
 // the globals and locals.
 // orochi: the source of a named string goes to linecache with the
-// interactive filename, which needs the import system; until it is set
-// up, run_mod is not given the source.
+// interactive filename, which needs the importers of files of the import
+// system (linecache is a source file of Lib/); until
+// _PyImport_InitExternal has installed them (importlibExternal), run_mod
+// is not given the source.
 func _PyRun_StringFlagsWithName(ts *ThreadState, str []byte, name Value, start int, globals, locals Value, flags *PyCompilerFlags, generateNewSource bool) Value {
 	var source Value
 	if !name.IsNULL() {
-		if !ts.interp.importlib.IsNULL() {
+		if importlibExternal(ts) {
 			source = PyUnicode_FromString(string(str))
 		}
 	} else {
@@ -507,7 +509,7 @@ func _PyRun_SimpleFileObject(ts *ThreadState, fp io.Reader, filename Value, clos
 	} else {
 		// When running from stdin, leave __main__.__loader__ alone
 		if (!PyUnicode_Check(filename) || !PyUnicode_EqualToUTF8(filename, "<stdin>")) &&
-			!ts.interp.importlib.IsNULL() &&
+			importlibExternal(ts) &&
 			set_main_loader(ts, dict, filename, "SourceFileLoader") < 0 {
 			writeStderr("python: failed to set __main__.__loader__\n")
 			ret = -1
@@ -583,4 +585,21 @@ func _PyRun_SimpleStringFlagsWithName(ts *ThreadState, command []byte, name stri
 // the code raised an exception.
 func PyRun_SimpleStringFlags(ts *ThreadState, command []byte, flags *PyCompilerFlags) int {
 	return _PyRun_SimpleStringFlagsWithName(ts, command, "", flags)
+}
+
+// importlibExternal reports whether the import system of the interpreter
+// of ts imports source files: whether _PyImport_InitExternal has installed
+// importlib._bootstrap_external, which importlib._bootstrap keeps as
+// _bootstrap_external (None until then).
+func importlibExternal(ts *ThreadState) bool {
+	importlib := ts.interp.importlib
+	if importlib.IsNULL() {
+		return false
+	}
+	external := PyObject_GetAttrString(ts, importlib, "_bootstrap_external")
+	if external.IsNULL() {
+		PyErr_Clear(ts)
+		return false
+	}
+	return !Is(external, Py_None)
 }

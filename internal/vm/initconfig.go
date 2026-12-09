@@ -24,12 +24,16 @@
 //     pylifecycle.go).
 //   - The locale: orochi decodes and encodes the command line, the
 //     environment and the file names as UTF-8 (CPython does so on macOS,
-//     in the UTF-8 Mode and in UTF-8 locales), never calls setlocale(),
-//     and does not coerce the C locale (PEP 538). The UTF-8 Mode (PEP 540)
+//     in the UTF-8 Mode and in UTF-8 locales). The UTF-8 Mode (PEP 540)
 //     is still read, with its errors, for sys.flags.utf8_mode and the
 //     error handler of the standard streams, but does not change the
-//     encodings; the C/POSIX locale is recognized from LC_ALL, LC_CTYPE
-//     and LANG, which setlocale() reads.
+//     encodings, and neither does the locale: the encoding of the locale
+//     that the standard streams take (config_get_locale_encoding) is
+//     UTF-8. The C library's LC_CTYPE locale, which the pre-initialization
+//     sets and coerces (PEP 538), and which chooses the UTF-8 Mode and the
+//     error handler of the standard streams, is emulated for each run
+//     (pylifecycle.go's setlocale, over fileutils.go's C library on darwin
+//     and linux: see initconfig_unix.go).
 //   - The memory allocators: PYTHONMALLOC is checked, with its error, but
 //     selects nothing. The C streams are not set up (config_init_stdio:
 //     orochi's standard streams are Go writers).
@@ -1396,15 +1400,19 @@ func config_get_stdio_errors(config *PyConfig, preconfig *PyPreConfig) string {
 	}
 
 	if !MS_WINDOWS {
-		loc := setlocaleCtype(config.Environ)
-		/* surrogateescape is the default in the legacy C and POSIX locales */
-		if loc == "C" || loc == "POSIX" {
-			return "surrogateescape"
-		}
+		loc := config.runtime.setlocale(LC_CTYPE, nil)
+		if loc != nil {
+			/* surrogateescape is the default in the legacy C and POSIX locales */
+			if *loc == "C" || *loc == "POSIX" {
+				return "surrogateescape"
+			}
 
-		/* surrogateescape is the default in locale coercion target locales */
-		if _Py_IsLocaleCoercionTarget(loc) {
-			return "surrogateescape"
+			if PY_COERCE_C_LOCALE {
+				/* surrogateescape is the default in locale coercion target locales */
+				if _Py_IsLocaleCoercionTarget(*loc) != 0 {
+					return "surrogateescape"
+				}
+			}
 		}
 
 		return "strict"
@@ -1714,7 +1722,7 @@ func config_usage(config *PyConfig, error int, program string) {
 		f = config.Stderr
 	}
 
-	cfputs(strings.Replace(usage_line, "%ls", Py_EncodeLocale(program), 1), f)
+	cfprintf_ls(f, usage_line, program)
 	if error != 0 {
 		cfputs("Try `python -h' for more information.\n", f)
 	} else {
@@ -2760,8 +2768,9 @@ func _Py_get_xoption(xoptions []string, name string) (string, bool) {
 }
 
 // preconfig_init_utf8_mode reads -X utf8, PYTHONUTF8 and the locale into
-// config's utf8_mode.
-func preconfig_init_utf8_mode(config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
+// config's utf8_mode. orochi: with the runtime state, whose LC_CTYPE
+// locale it reads.
+func preconfig_init_utf8_mode(runtime *_PyRuntimeState, config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
 	if MS_WINDOWS {
 		if config.LegacyWindowsFsEncoding != 0 {
 			config.Utf8Mode = 0
@@ -2804,9 +2813,10 @@ func preconfig_init_utf8_mode(config *PyPreConfig, cmdline *_PyPreCmdline) PySta
 	if !MS_WINDOWS {
 		if config.Utf8Mode < 0 {
 			/* The C locale and the POSIX locale enable the UTF-8 Mode (PEP 540) */
-			ctype_loc := setlocaleCtype(cmdline.environ)
-			if ctype_loc == "C" ||
-				ctype_loc == "POSIX" {
+			ctype_loc := runtime.setlocale(LC_CTYPE, nil)
+			if ctype_loc != nil &&
+				(*ctype_loc == "C" ||
+					*ctype_loc == "POSIX") {
 				config.Utf8Mode = 1
 			}
 		}
@@ -2818,11 +2828,10 @@ func preconfig_init_utf8_mode(config *PyPreConfig, cmdline *_PyPreCmdline) PySta
 	return _PyStatus_OK()
 }
 
-// preconfig_init_coerce_c_locale reads PYTHONCOERCECLOCALE.
-// orochi: the locale is never coerced (see the top of the file), as if
-// no locale were legacy (_Py_LegacyLocaleDetected), so coerce_c_locale
-// ends as 0.
-func preconfig_init_coerce_c_locale(config *PyPreConfig, environ []string) {
+// preconfig_init_coerce_c_locale reads PYTHONCOERCECLOCALE and whether the
+// LC_CTYPE locale is the legacy C locale, which is coerced (PEP 538).
+// orochi: with the runtime state (see _Py_LegacyLocaleDetected).
+func preconfig_init_coerce_c_locale(runtime *_PyRuntimeState, config *PyPreConfig, environ []string) {
 	if config.ConfigureLocale == 0 {
 		config.CoerceCLocale = 0
 		config.CoerceCLocaleWarn = 0
@@ -2850,7 +2859,12 @@ func preconfig_init_coerce_c_locale(config *PyPreConfig, environ []string) {
 	   PYTHONCOERCECLOCALE=1 doesn't imply that the C locale is always coerced.
 	   It is only coerced if if the LC_CTYPE locale is "C". */
 	if config.CoerceCLocale < 0 || config.CoerceCLocale == 1 {
-		config.CoerceCLocale = 0
+		/* The C locale enables the C locale coercion (PEP 538) */
+		if _Py_LegacyLocaleDetected(runtime, 0) != 0 {
+			config.CoerceCLocale = 2
+		} else {
+			config.CoerceCLocale = 0
+		}
 	}
 
 	if config.CoerceCLocaleWarn < 0 {
@@ -2913,7 +2927,9 @@ func _PyMem_GetAllocatorName(name string, allocator *int) int {
 
 // preconfig_read reads the pre-configuration from the command line and
 // the environment variables.
-func preconfig_read(config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
+// orochi: with the runtime state, whose C library's locale
+// preconfig_init_coerce_c_locale and preconfig_init_utf8_mode read.
+func preconfig_read(runtime *_PyRuntimeState, config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
 	var status PyStatus
 
 	status = _PyPreCmdline_Read(cmdline, config)
@@ -2930,9 +2946,9 @@ func preconfig_read(config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
 			"PYTHONLEGACYWINDOWSFSENCODING")
 	}
 
-	preconfig_init_coerce_c_locale(config, cmdline.environ)
+	preconfig_init_coerce_c_locale(runtime, config, cmdline.environ)
 
-	status = preconfig_init_utf8_mode(config, cmdline)
+	status = preconfig_init_utf8_mode(runtime, config, cmdline)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
@@ -2953,36 +2969,122 @@ func preconfig_read(config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
    - Py_xxx global configuration variables
    - the LC_CTYPE locale */
 // orochi: the arguments are decoded as UTF-8 whatever the UTF-8 Mode and
-// the locale (see Py_DecodeLocale), and LC_CTYPE is neither read nor set,
-// so the configuration is read once: the loop that reads it again when
-// the encoding changes goes away.
+// the locale (see Py_DecodeLocale), so a second reading of the
+// configuration, when the encoding changes, reads what the first read.
+// _PyRuntime_Initialize() has made runtime.
 func _PyPreConfig_Read(runtime *_PyRuntimeState, config *PyPreConfig, args *_PyArgv) PyStatus {
 	var status PyStatus
 
 	// orochi: preconfig_get_global_vars(): there are no global variables.
 
-	cmdline := _PyPreCmdline_INIT(runtime.environ)
-
-	/* bpo-34207: Py_DecodeLocale() and Py_EncodeLocale() depend
-	   on the utf8_mode and legacy_windows_fs_encoding members
-	   of _PyRuntime.preconfig. */
-	preconfig_copy(&runtime.preconfig, config)
-
-	if args != nil {
-		// Set command line arguments at each iteration. If they are bytes
-		// strings, they are decoded from the new encoding.
-		status = _PyPreCmdline_SetArgv(&cmdline, args)
-		if _PyStatus_EXCEPTION(status) {
-			return status
-		}
+	/* Copy LC_CTYPE locale, since it's modified later */
+	loc := runtime.setlocale(LC_CTYPE, nil)
+	if loc == nil {
+		return _PyStatus_ERR("failed to LC_CTYPE locale")
 	}
+	init_ctype_locale := *loc
 
-	status = preconfig_read(config, &cmdline)
+	/* Save the config to be able to restore it if encodings change */
+	var save_config PyPreConfig
+
+	status = _PyPreConfig_InitFromPreConfig(&save_config, config)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
 
-	return _PyStatus_OK()
+	/* Set LC_CTYPE to the user preferred locale */
+	if config.ConfigureLocale != 0 {
+		_Py_SetLocaleFromEnv(runtime, LC_CTYPE)
+	}
+
+	var save_runtime_config PyPreConfig
+	preconfig_copy(&save_runtime_config, &runtime.preconfig)
+
+	cmdline := _PyPreCmdline_INIT(runtime.environ)
+	locale_coerced := 0
+	loops := 0
+
+	for {
+		utf8_mode := config.Utf8Mode
+
+		/* Watchdog to prevent an infinite loop */
+		loops++
+		if loops == 3 {
+			status = _PyStatus_ERR("Encoding changed twice while " +
+				"reading the configuration")
+			goto done
+		}
+
+		/* bpo-34207: Py_DecodeLocale() and Py_EncodeLocale() depend
+		   on the utf8_mode and legacy_windows_fs_encoding members
+		   of _PyRuntime.preconfig. */
+		preconfig_copy(&runtime.preconfig, config)
+
+		if args != nil {
+			// Set command line arguments at each iteration. If they are bytes
+			// strings, they are decoded from the new encoding.
+			status = _PyPreCmdline_SetArgv(&cmdline, args)
+			if _PyStatus_EXCEPTION(status) {
+				goto done
+			}
+		}
+
+		status = preconfig_read(runtime, config, &cmdline)
+		if _PyStatus_EXCEPTION(status) {
+			goto done
+		}
+
+		/* The legacy C locale assumes ASCII as the default text encoding, which
+		 * causes problems not only for the CPython runtime, but also other
+		 * components like GNU readline.
+		 *
+		 * Accordingly, when the CLI detects it, it attempts to coerce it to a
+		 * more capable UTF-8 based alternative.
+		 *
+		 * See the documentation of the PYTHONCOERCECLOCALE setting for more
+		 * details.
+		 */
+		encoding_changed := 0
+		if config.CoerceCLocale != 0 && locale_coerced == 0 {
+			locale_coerced = 1
+			_Py_CoerceLegacyLocale(runtime, 0)
+			encoding_changed = 1
+		}
+
+		if utf8_mode == -1 {
+			if config.Utf8Mode == 1 {
+				/* UTF-8 Mode enabled */
+				encoding_changed = 1
+			}
+		} else {
+			if config.Utf8Mode != utf8_mode {
+				encoding_changed = 1
+			}
+		}
+
+		if encoding_changed == 0 {
+			break
+		}
+
+		/* Reset the configuration before reading again the configuration,
+		   just keep UTF-8 Mode and coerce C locale value. */
+		new_utf8_mode := config.Utf8Mode
+		new_coerce_c_locale := config.CoerceCLocale
+		preconfig_copy(config, &save_config)
+		config.Utf8Mode = new_utf8_mode
+		config.CoerceCLocale = new_coerce_c_locale
+
+		/* The encoding changed: read again the configuration
+		   with the new encoding */
+	}
+	status = _PyStatus_OK()
+
+done:
+	// Revert side effects
+	runtime.setlocale(LC_CTYPE, &init_ctype_locale)
+	preconfig_copy(&runtime.preconfig, &save_runtime_config)
+	// orochi: _PyPreCmdline_Clear(&cmdline): there is nothing to free.
+	return status
 }
 
 /* Write the pre-configuration:
@@ -2997,8 +3099,8 @@ func _PyPreConfig_Read(runtime *_PyRuntimeState, config *PyPreConfig, args *_PyA
 
    Do nothing if called after Py_Initialize(): ignore the new
    pre-configuration. */
-// orochi: only the last step: there are no allocators, global variables
-// or locale to set (see the top of the file).
+// orochi: there are no allocators and no global variables to set (see
+// the top of the file).
 func _PyPreConfig_Write(runtime *_PyRuntimeState, src_config *PyPreConfig) PyStatus {
 	var config PyPreConfig
 
@@ -3011,6 +3113,21 @@ func _PyPreConfig_Write(runtime *_PyRuntimeState, src_config *PyPreConfig) PySta
 		/* bpo-34008: Calling this functions after Py_Initialize() ignores
 		   the new configuration. */
 		return _PyStatus_OK()
+	}
+
+	// orochi: _PyMem_SetupAllocators() and preconfig_set_global_vars():
+	// see the top of the file.
+
+	if config.ConfigureLocale != 0 {
+		if config.CoerceCLocale != 0 {
+			if _Py_CoerceLegacyLocale(runtime, config.CoerceCLocaleWarn) == 0 {
+				/* C locale not coerced */
+				config.CoerceCLocale = 0
+			}
+		}
+
+		/* Set LC_CTYPE to the user preferred locale */
+		_Py_SetLocaleFromEnv(runtime, LC_CTYPE)
 	}
 
 	/* Write the new pre-configuration into _PyRuntime */
@@ -3164,7 +3281,12 @@ func getpath_abspath(path string) string {
 // execute (on Windows: a file, not a directory, whose name ends with
 // ".exe"): isxfile() of getpath.py.
 func getpath_isxfile(path string) bool {
-	st, err := os.Stat(Py_EncodeLocale(path))
+	// _Py_wstat(path, &st)
+	fname := Py_EncodeLocale(path, nil) // _Py_EncodeLocaleRaw(path, NULL)
+	if fname == nil {
+		return false
+	}
+	st, err := os.Stat(*fname)
 	if err != nil {
 		return false
 	}
@@ -3274,8 +3396,10 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 		if have_script_arg {
 			/* Replace the first element in argv with the full path. */
 			// orochi: GetFullPathNameW is filepath.Abs.
-			if fullpath, err := filepath.Abs(Py_EncodeLocale(path0)); err == nil {
-				path0 = Py_DecodeLocale(fullpath)
+			if cpath := Py_EncodeLocale(path0, nil); cpath != nil {
+				if fullpath, err := filepath.Abs(*cpath); err == nil {
+					path0 = Py_DecodeLocale(fullpath)
+				}
 			}
 			p = strings.LastIndexByte(path0, '\\')
 			/* Test for alternate separator */
@@ -3321,8 +3445,10 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 // UTF-8 with the surrogateescape error handler: a byte that is not part of
 // a valid UTF-8 sequence (surrogates included) becomes the code point
 // U+DC00 plus the byte. orochi: CPython decodes so on macOS
-// (_Py_FORCE_UTF8_LOCALE), in the UTF-8 Mode and in UTF-8 locales;
-// orochi decodes so everywhere, and never fails.
+// (_Py_FORCE_UTF8_FS_ENCODING), in the UTF-8 Mode and in UTF-8 locales;
+// orochi decodes so everywhere (fileutils.go's _Py_DecodeLocaleEx with
+// current_locale 0, which cannot fail with the surrogateescape error
+// handler).
 func Py_DecodeLocale(arg string) string {
 	i := 0
 	for i < len(arg) {
@@ -3350,52 +3476,7 @@ func Py_DecodeLocale(arg string) string {
 	return string(b)
 }
 
-// Py_EncodeLocale encodes the wide string text (generalized UTF-8) back
-// into bytes as Py_DecodeLocale decoded them: as UTF-8, with each code
-// point U+DC80..U+DCFF becoming the byte it stands for. orochi: another
-// surrogate, which CPython fails to encode, stays as its three bytes.
-func Py_EncodeLocale(text string) string {
-	if gutf8.ValidString(text) && !strings.Contains(text, "\xed") {
-		return text
-	}
-	b := make([]byte, 0, len(text))
-	for i := 0; i < len(text); {
-		r, size := gutf8.DecodeRuneInString(text[i:])
-		if 0xDC80 <= r && r <= 0xDCFF {
-			b = append(b, byte(r-0xDC00))
-		} else {
-			b = append(b, text[i:i+size]...)
-		}
-		i += size
-	}
-	return string(b)
-}
-
-// setlocaleCtype returns the name of the LC_CTYPE locale that
-// setlocale(LC_CTYPE, "") would set from the environment environ: the
-// first non-empty of LC_ALL, LC_CTYPE and LANG, or "C".
-// orochi: orochi never calls setlocale() (see the top of the file); a
-// locale that the C library does not have would leave CPython in the C
-// locale, which is not checked.
-func setlocaleCtype(environ []string) string {
-	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
-		if v, ok := getenv(environ, name); ok && v != "" {
-			return v
-		}
-	}
-	return "C"
-}
-
-// _Py_IsLocaleCoercionTarget reports whether ctype_loc is a locale that
-// the C locale is coerced to (Python/pylifecycle.c's _TARGET_LOCALES).
-func _Py_IsLocaleCoercionTarget(ctype_loc string) bool {
-	for _, target := range []string{"C.UTF-8", "C.utf8", "UTF-8"} {
-		if ctype_loc == target {
-			return true
-		}
-	}
-	return false
-}
+// Py_EncodeLocale is in initconfig_unix.go and initconfig_other.go.
 
 // _Py_isabs reports whether path is absolute (Python/fileutils.c).
 func _Py_isabs(path string) bool {
@@ -3431,7 +3512,11 @@ func _Py_abspath(path string) (string, bool) {
 	}
 
 	if MS_WINDOWS {
-		abs, err := filepath.Abs(Py_EncodeLocale(path))
+		cpath := Py_EncodeLocale(path, nil)
+		if cpath == nil {
+			return "", false
+		}
+		abs, err := filepath.Abs(*cpath)
 		if err != nil {
 			return "", false
 		}
@@ -3667,7 +3752,11 @@ func _Py_normpath(path string) string {
 // (Python/fileutils.c, which also fails for a target of MAXPATHLEN bytes
 // or more).
 func _Py_wreadlink(path string) (string, int) {
-	link, err := os.Readlink(Py_EncodeLocale(path))
+	cpath := Py_EncodeLocale(path, nil) // _Py_EncodeLocaleRaw(path, NULL)
+	if cpath == nil {
+		return "", -1 // errno = EINVAL
+	}
+	link, err := os.Readlink(*cpath)
 	if err != nil {
 		return "", -1
 	}
@@ -3682,7 +3771,11 @@ func _Py_wreadlink(path string) (string, int) {
 // segments in order as realpath() does; on macOS, realpath() also gives
 // each name the case it has on disk, which this does not.
 func _Py_wrealpath(path string) (string, bool) {
-	cpath := Py_EncodeLocale(path)
+	ccpath := Py_EncodeLocale(path, nil) // _Py_EncodeLocaleRaw(path, NULL)
+	if ccpath == nil {
+		return "", false // errno = EINVAL
+	}
+	cpath := *ccpath
 	if !filepath.IsAbs(cpath) {
 		cwd, err := syscall.Getwd()
 		if err != nil {
@@ -3695,6 +3788,21 @@ func _Py_wrealpath(path string) (string, bool) {
 		return "", false
 	}
 	return Py_DecodeLocale(res), true
+}
+
+// cfprintf_ls is fprintf(fp, format, wstr) for a format whose one
+// conversion is %ls, of the wide string wstr. orochi: the C library
+// converts wstr with its LC_CTYPE locale, and prints nothing when it
+// cannot convert it; here wstr is encoded as Py_EncodeLocale encodes it,
+// which gives what UTF-8 locales give, but for the surrogates
+// U+DC80..U+DCFF, which become the bytes they stand for where the C
+// library fails (the C library of another locale gives other bytes).
+func cfprintf_ls(fp io.Writer, format string, wstr string) {
+	str := Py_EncodeLocale(wstr, nil)
+	if str == nil {
+		return
+	}
+	cfputs(strings.Replace(format, "%ls", *str, 1), fp)
 }
 
 // cfputs writes s to the C stream fp, ignoring errors: C's fputs and
