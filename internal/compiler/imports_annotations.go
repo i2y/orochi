@@ -51,44 +51,44 @@ func (c *compiler) codegenImport(x *ast.Import) *pyerr.Exception {
 	return nil
 }
 
+// codegenImportFrom is codegen_from_import. IMPORT_NAME reads the level
+// and the fromlist from two consecutive registers (C and C+1).
 func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 	loc := LOC(x)
-	if len(x.Names) == 1 && string(x.Names[0].Name) == "*" {
-		if c.u.scopeType != COMPILE_SCOPE_MODULE {
-			return c.error(loc, "import * only allowed at module level")
-		}
-		mod := c.u.regs.alloc()
-		c.emitLoadNone(loc, mod)
-		res := c.u.regs.alloc()
-		name := ""
-		if x.Module != "" {
-			name = string(x.Module)
-		}
-		c.u.seq.emit(loc, bytecode.OpImportName, byte(x.Level), res, int32(c.addName(name)), mod)
-		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, res, res, INTRINSIC_IMPORT_STAR)
-		return nil
-	}
-	names := make([]string, len(x.Names))
+	n := len(x.Names)
+
+	run := c.u.regs.allocRun(2)
+	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, run, int32(x.Level), 0)
+
+	/* build up the names */
+	names := make([]string, n)
 	for i, a := range x.Names {
 		names[i] = string(a.Name)
 	}
-	from := c.u.regs.alloc()
+
 	idx := c.addConst(tupleConstStrings(names))
-	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, from, int32(idx), 0)
-	name := ""
-	if x.Module != "" {
-		name = string(x.Module)
-	}
+	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, run+1, int32(idx), 0)
+
 	res := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpImportName, byte(x.Level), res, int32(c.addName(name)), from)
-	for _, a := range x.Names {
-		v := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpImportFrom, 0, v, res, int32(c.addName(string(a.Name))))
-		bind := string(a.Asname)
-		if bind == "" {
-			bind = string(a.Name)
+	if x.Module != "" {
+		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, int32(c.addName(string(x.Module))), run)
+	} else {
+		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, int32(c.addName("")), run)
+	}
+	for i, alias := range x.Names {
+		if i == 0 && strings.HasPrefix(string(alias.Name), "*") {
+			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, res, res, INTRINSIC_IMPORT_STAR)
+			return nil
 		}
-		c.storeName(loc, bind, v)
+
+		v := c.u.regs.alloc()
+		c.u.seq.emit(loc, bytecode.OpImportFrom, 0, v, res, int32(c.addName(string(alias.Name))))
+		storeName := string(alias.Name)
+		if alias.Asname != "" {
+			storeName = string(alias.Asname)
+		}
+
+		c.storeName(loc, storeName, v)
 	}
 	return nil
 }

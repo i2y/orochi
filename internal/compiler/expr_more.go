@@ -119,17 +119,28 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 	return nil
 }
 
-func conversionChar(n int) int32 {
-	// CPython passes the conversion character as its one-byte integer value.
-	switch n {
-	case 115:
-		return 's'
-	case 114:
-		return 'r'
-	case 97:
-		return 'a'
+// The opargs of CONVERT_VALUE and the conversions of BUILD_INTERPOLATION
+// (Include/internal/pycore_ceval.h).
+const (
+	FVC_NONE  = 0x0
+	FVC_STR   = 0x1
+	FVC_REPR  = 0x2
+	FVC_ASCII = 0x3
+)
+
+// fvcOparg is the FVC_* code of an f-string or t-string conversion
+// character, as codegen_formatted_value and codegen_interpolation choose
+// it.
+func (c *compiler) fvcOparg(conversion int) (int, *pyerr.Exception) {
+	switch conversion {
+	case 's':
+		return FVC_STR, nil
+	case 'r':
+		return FVC_REPR, nil
+	case 'a':
+		return FVC_ASCII, nil
 	}
-	return int32(n)
+	return 0, c.systemError("Unrecognized conversion character %d", conversion)
 }
 
 func (c *compiler) codegenFormattedValue(x *ast.FormattedValue, dst int32) *pyerr.Exception {
@@ -138,8 +149,12 @@ func (c *compiler) codegenFormattedValue(x *ast.FormattedValue, dst int32) *pyer
 	if ex := c.visitExpr(x.Value, v); ex != nil {
 		return ex
 	}
-	if x.Conversion != -1 && x.Conversion != 0 {
-		c.u.seq.emit(loc, bytecode.OpConvertValue, 0, v, v, conversionChar(x.Conversion))
+	if x.Conversion != -1 {
+		oparg, ex := c.fvcOparg(x.Conversion)
+		if ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpConvertValue, 0, v, v, int32(oparg))
 	}
 	if x.FormatSpec != nil {
 		spec := c.u.regs.alloc()
@@ -157,28 +172,40 @@ func (c *compiler) codegenFormattedValue(x *ast.FormattedValue, dst int32) *pyer
 	return nil
 }
 
+// codegenInterpolation is codegen_interpolation: BUILD_INTERPOLATION reads
+// the value, the expression's text and the format spec from a run of
+// registers, and its flags are CPython's oparg (bit 0: a format spec; the
+// conversion from bit 2).
 func (c *compiler) codegenInterpolation(x *ast.Interpolation, dst int32) *pyerr.Exception {
-	v := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Value, v); ex != nil {
+	loc := LOC(x)
+	n := 2
+	if x.FormatSpec != nil {
+		n = 3
+	}
+	run := c.u.regs.allocRun(n)
+
+	if ex := c.visitExpr(x.Value, run); ex != nil {
 		return ex
 	}
-	conv := int32(-1)
-	if x.Conversion != 0 {
-		conv = conversionChar(x.Conversion)
-	}
-	var spec int32 = -1
+	c.emitLoadConst(loc, run+1, x.Str)
+
+	oparg := 2
 	if x.FormatSpec != nil {
-		spec = c.u.regs.alloc()
-		if ex := c.visitExpr(x.FormatSpec, spec); ex != nil {
+		oparg++
+		if ex := c.visitExpr(x.FormatSpec, run+2); ex != nil {
 			return ex
 		}
 	}
-	c.u.seq.emit(LOC(x), bytecode.OpBuildInterpolation, 0, dst, v, spec)
-	// orochi: the conversion integer travels in Flags because the op has no
-	// spare immediate operand.
-	if conv >= 0 {
-		c.u.seq.instrs[len(c.u.seq.instrs)-1].Flags = uint8(conv)
+
+	if x.Conversion != -1 {
+		fvc, ex := c.fvcOparg(x.Conversion)
+		if ex != nil {
+			return ex
+		}
+		oparg |= fvc << 2
 	}
+
+	c.u.seq.emit(loc, bytecode.OpBuildInterpolation, uint8(oparg), dst, run, 0)
 	return nil
 }
 
