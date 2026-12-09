@@ -1,0 +1,427 @@
+// Translates the parts of Include/cpython/pystate.h and Python/pystate.c of
+// CPython 3.14.6 that the runtime reads: the interpreter and the thread state.
+
+package vm
+
+import (
+	"errors"
+	"sync/atomic"
+	"weak"
+)
+
+// Interpreter is an interpreter: CPython's PyInterpreterState. Interpreters
+// share nothing that Python code can change.
+type Interpreter struct {
+	modules  *DictObject // sys.modules
+	builtins *DictObject // the dict of the builtins module
+	sysdict  *DictObject
+
+	// recursionLimit is sys.getrecursionlimit().
+	recursionLimit int
+
+	// intMaxStrDigits is sys.get_int_max_str_digits().
+	intMaxStrDigits int
+
+	// The interned strings (CPython's interned dict) other than the static
+	// ones (staticInterned).
+	interned map[string]*StrObject
+
+	// staticSubclasses are the subclasses of each static type that are
+	// heap types of this interpreter (CPython's managed static type state).
+	staticSubclasses map[*TypeObject][]weak.Pointer[TypeObject]
+
+	// nextVersionTag is the version tag of the next heap type that gets one.
+	nextVersionTag uint32
+
+	excState excState
+
+	// codecs is the codec state (CPython's interp->codecs, codecs.go).
+	codecs codecs_state
+
+	// codeVersion counts the code objects made (CPython's
+	// func_state.next_version is per function; code versions number the
+	// code objects for caches).
+	codeVersion uint32
+
+	// importlib is the importlib._bootstrap module once the import system
+	// is set up (CPython's interp->imports.importlib), else NULL.
+	importlib Value
+
+	// interactiveSrcCount numbers the sources of interactive runs that go
+	// to linecache (CPython's _interactive_src_count).
+	interactiveSrcCount int
+
+	// importFunc is the builtins' __import__, which importlib passes to
+	// itself (CPython's interp->imports.import_func).
+	importFunc Value
+
+	// importLock is the import lock (CPython's interp->imports.lock).
+	importLock _PyRecursiveMutex
+
+	// cachedObjects holds the objects CPython caches per interpreter in
+	// interp->cached_objects (typevarobject.go).
+	cachedObjects _Py_interp_cached_objects
+
+	// imports holds the rest of CPython's interp->imports (import.go).
+	// orochi: importlib, importFunc and importLock above are fields of it
+	// in C.
+	imports _import_state
+
+	// sysdictCopy and builtinsCopy are the copies of the dicts of sys and
+	// builtins made while they are set up, which an import of sys or
+	// builtins after its deletion from sys.modules starts from (CPython's
+	// interp->sysdict_copy and interp->builtins_copy).
+	sysdictCopy  *DictObject
+	builtinsCopy *DictObject
+
+	// threadsMain is the thread state running the interpreter's program
+	// (__main__), else nil (CPython's interp->threads.main).
+	threadsMain atomic.Pointer[ThreadState]
+
+	// threads holds the other fields of CPython's interp->threads: the
+	// list of the interpreter's thread states (pystate_threads.go).
+	threads pythreads
+
+	// ceval is the state of the interpreter's evaluation loop: its GIL and
+	// its pending calls (CPython's interp->ceval, ceval_gil.go).
+	ceval _ceval_state
+
+	// _gil is the interpreter's own GIL, which ceval.gil points to
+	// (CPython's interp->_gil).
+	_gil _gil_runtime_state
+
+	// commonConsts are the values of LoadCommonConstant: AssertionError,
+	// NotImplementedError, tuple, and the builtins all and any (set when
+	// the builtins module is made).
+	commonConsts [5]Value
+
+	// warnings is the state of the warnings machinery (CPython's
+	// interp->warnings, Python/_warnings.c).
+	warnings WarningsState
+
+	// atexit is the atexit state (CPython's interp->atexit, atexitmodule.go).
+	atexit atexit_state
+
+	// gc is the state of the collector and the queue of the weak
+	// references whose referents Go has collected (CPython's interp->gc,
+	// gcmodule.go).
+	gc _gc_runtime_state
+
+	config interpConfig
+}
+
+// interpConfig holds the settings of an interpreter that the runtime reads:
+// the parts of CPython's PyConfig in use.
+type interpConfig struct {
+	// PyConfig is the configuration of the interpreter (CPython's
+	// interp->config, which _PyInterpreterState_GetConfig returns):
+	// pycore_create_interpreter (pylifecycle.go) copies the configuration
+	// that Py_InitializeFromConfig read, and fills the fields below from
+	// it. An interpreter made by newInterpreter alone has a zero PyConfig
+	// (nil streams and Environ: the process's).
+	PyConfig
+
+	// bytesWarning is the count of -b options: 1 warns about comparing
+	// bytes with str or int, 2 raises (sys.flags.bytes_warning).
+	bytesWarning int
+
+	// safePath is -P (sys.flags.safe_path).
+	safePath bool
+
+	// sysPath0 is the path that sys.path[0] starts as, when haveSysPath0
+	// is set (CPython's sys_path_0).
+	sysPath0     string
+	haveSysPath0 bool
+}
+
+// ThreadState is the state of a thread running Python code: CPython's
+// PyThreadState.
+type ThreadState struct {
+	// prev and next link the thread states of the interpreter, newest
+	// first (interp.threads.head; pystate_threads.go).
+	prev *ThreadState
+	next *ThreadState
+
+	interp *Interpreter
+
+	// errno is C's errno, which is per thread as a thread state is: the
+	// functions that set errno in C set it, and their callers read it
+	// (see the top of fileutils.go).
+	errno int
+
+	// status records the stages of the thread state's life (CPython's
+	// _status bit fields).
+	status _PyThreadState_status
+
+	// holdsGil is set while the thread state holds the GIL (CPython's
+	// holds_gil).
+	holdsGil bool
+
+	// whence says what made the thread state (_PyThreadState_WHENCE_*).
+	whence int
+
+	// state is _Py_THREAD_DETACHED, _Py_THREAD_ATTACHED,
+	// _Py_THREAD_SUSPENDED or _Py_THREAD_SHUTTING_DOWN. Other threads read
+	// it (_PyThreadState_MustExit).
+	state atomic.Int32
+
+	// dict stores per-thread state (PyThreadState_GetDict), or NULL.
+	dict Value
+
+	// asyncExc is the asynchronous exception to raise (CPython's
+	// async_exc, which _Py_atomic_exchange_ptr swaps): nil or a pointer to
+	// it (PyThreadState_SetAsyncExc).
+	asyncExc atomic.Pointer[Value]
+
+	// threadId is the identifier of the thread the thread state is bound
+	// to, and nativeThreadId its native identifier (CPython's thread_id
+	// and native_thread_id; see PyThread_get_thread_ident).
+	threadId       PyThread_ident_t
+	nativeThreadId PyThread_ident_t
+
+	// id is the unique id of the thread state in its interpreter.
+	id uint64
+
+	// threadingLocalKey and threadingLocalSentinel are the localdummy
+	// objects of _thread._local for this thread (threadmodule.go), or NULL.
+	threadingLocalKey      Value
+	threadingLocalSentinel Value
+
+	// threadName is the name of the thread that _thread.set_name gave it
+	// (threadmodule.go): what CPython gives the OS thread with
+	// pthread_setname_np.
+	threadName string
+
+	// currentException is the exception being raised (NULL when none):
+	// CPython's current_exception.
+	currentException Value
+
+	// excInfo is the exception being handled, which sys.exception() returns:
+	// the top of CPython's exc_info stack.
+	excInfo *errStackItem
+
+	// excState is the bottom of the exc_info stack: the exception handled
+	// outside generators (CPython's exc_state).
+	excState errStackItem
+
+	// pyRecursionRemaining counts down the Python calls left before
+	// RecursionError: CPython's py_recursion_remaining.
+	pyRecursionRemaining int
+
+	// cRecursionRemaining counts down the calls of Go code that recurse
+	// (repr of nested containers, comparisons, ...) left before
+	// RecursionError.
+	cRecursionRemaining int
+
+	// recursionHeadroom is set while a RecursionError is being raised.
+	recursionHeadroom int
+
+	// reprStack holds the containers whose repr is being computed:
+	// CPython's Py_Repr list of the thread state dict.
+	reprStack []Value
+
+	// currentFrame is the frame running Python code, or nil.
+	currentFrame *_PyInterpreterFrame
+
+	// evalBreakerBits asks the interpreter loop to stop at the next
+	// backward jump or call for the work _Py_HandlePending does (CPython's
+	// eval_breaker). Other goroutines may set it.
+	evalBreakerBits atomic.Uint32
+
+	// asyncGenFirstiter and asyncGenFinalizer are the hooks of
+	// sys.set_asyncgen_hooks(), or NULL.
+	asyncGenFirstiter Value
+	asyncGenFinalizer Value
+
+	// coroutineOriginTrackingDepth is
+	// sys.get_coroutine_origin_tracking_depth().
+	coroutineOriginTrackingDepth int
+
+	// datastack is the chunk of the frames' localsplus in use, spareChunk
+	// an emptied chunk kept for reuse, and framePool the frames' structs
+	// to reuse.
+	datastack  *datastackChunk
+	spareChunk *datastackChunk
+	framePool  []*_PyInterpreterFrame
+}
+
+// errStackItem is an entry of the stack of exceptions being handled:
+// CPython's _PyErr_StackItem.
+type errStackItem struct {
+	excValue Value
+	previous *errStackItem
+}
+
+// Default limits.
+const (
+	defaultRecursionLimit  = 1000
+	defaultCRecursionLimit = 10000
+	defaultMaxStrDigits    = 4300 // _PY_LONG_DEFAULT_MAX_STR_DIGITS
+)
+
+// newInterpreter returns a new interpreter and the thread state that runs
+// its code (CPython's Py_NewInterpreterFromConfig without the modules,
+// which the import system adds).
+func newInterpreter() (*Interpreter, *ThreadState, error) {
+	initStaticTypes()
+	interp := &Interpreter{
+		recursionLimit:   defaultRecursionLimit,
+		intMaxStrDigits:  defaultMaxStrDigits,
+		interned:         make(map[string]*StrObject),
+		staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
+		nextVersionTag:   _Py_TYPE_BASE_VERSION_TAG,
+	}
+	// The thread state, bound to the calling thread, which takes the GIL
+	// (CPython's init_interpreter, pycore_create_interpreter and
+	// init_interp_create_gil; ceval_gil.go and pystate_threads.go).
+	_PyEval_InitState(interp)
+	_PyGC_InitState(&interp.gc)
+	ts := _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
+	_PyThreadState_Bind(ts)
+	// orochi: the runtime's main thread (_PyRuntime.main_thread and
+	// main_tstate) is the interpreter's (pystate_threads.go).
+	interp.threads.mainThread = PyThread_get_thread_ident(ts)
+	interp.threads.mainTstate = ts
+	_PyEval_InitGIL(ts, 1)
+	// The end of _PyTypes_InitTypes, which readied the static types
+	// (initStaticTypes):
+	// Must be after static types are initialized
+	if _Py_initialize_generic(ts, interp) < 0 {
+		return nil, nil, errors.New("Can't initialize generic types: " + formatExceptionForPanic(ts))
+	}
+	if _PyExc_InitState(ts) < 0 {
+		return nil, nil, errors.New("orochi: cannot make the exception state: " + formatExceptionForPanic(ts))
+	}
+	// pycore_init_builtins: the builtins all and any join when the
+	// builtins module is made.
+	interp.commonConsts[CONSTANT_ASSERTIONERROR] = typeValue(PyExc_AssertionError)
+	interp.commonConsts[CONSTANT_NOTIMPLEMENTEDERROR] = typeValue(PyExc_NotImplementedError)
+	interp.commonConsts[CONSTANT_BUILTIN_TUPLE] = typeValue(&PyTuple_Type)
+	return interp, ts, nil
+}
+
+// nextCodeVersion returns a new version number for a code object.
+func (interp *Interpreter) nextCodeVersion() uint32 {
+	interp.codeVersion++
+	return interp.codeVersion
+}
+
+// The indexes of Interpreter.commonConsts (CPython's pycore_opcode_utils.h).
+const (
+	CONSTANT_ASSERTIONERROR = iota
+	CONSTANT_NOTIMPLEMENTEDERROR
+	CONSTANT_BUILTIN_TUPLE
+	CONSTANT_BUILTIN_ALL
+	CONSTANT_BUILTIN_ANY
+)
+
+// evalBreaker reports whether the interpreter loop has work to do before
+// it goes on (_Py_HandlePending).
+func (ts *ThreadState) evalBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
+
+/* Bits that can be set in PyThreadState.eval_breaker */
+// orochi: of the bits of Include/internal/pycore_ceval.h, the one that is
+// set yet (by _Py_ScheduleGC, gcmodule.go).
+const _PY_GC_SCHEDULED_BIT = 1 << 4
+
+func get_main_thread(interp *Interpreter) *ThreadState { return interp.threadsMain.Load() }
+
+func set_main_thread(interp *Interpreter, ts *ThreadState) { interp.threadsMain.Store(ts) }
+
+// _PyErr_SetInterpreterAlreadyRunning raises InterpreterError.
+func _PyErr_SetInterpreterAlreadyRunning(ts *ThreadState) {
+	PyErr_SetString(ts, PyExc_InterpreterError, "interpreter already running")
+}
+
+// _PyInterpreterState_SetRunningMain records that ts, the current thread
+// state, runs interp's program. orochi: CPython reads the current thread
+// state; here it is ts.
+func _PyInterpreterState_SetRunningMain(ts *ThreadState, interp *Interpreter) int {
+	if get_main_thread(interp) != nil {
+		_PyErr_SetInterpreterAlreadyRunning(ts)
+		return -1
+	}
+	if ts.interp != interp {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"current tstate has wrong interpreter")
+		return -1
+	}
+	set_main_thread(interp, ts)
+
+	return 0
+}
+
+// _PyInterpreterState_SetNotRunningMain records that interp's program has
+// ended.
+func _PyInterpreterState_SetNotRunningMain(interp *Interpreter) {
+	set_main_thread(interp, nil)
+}
+
+// _PyInterpreterState_IsRunningMain reports whether interp runs its
+// program.
+func _PyInterpreterState_IsRunningMain(interp *Interpreter) bool {
+	if get_main_thread(interp) != nil {
+		return true
+	}
+	// Embedders might not know to call _PyInterpreterState_SetRunningMain(),
+	// so their main thread wouldn't show it is running the main interpreter's
+	// program.  (Py_Main() doesn't have this problem.)  For now this isn't
+	// critical.  If it were, we would need to infer "running main" from other
+	// information, like if it's the main interpreter.  We used to do that
+	// but the naive approach led to some inconsistencies that caused problems.
+	return false
+}
+
+// _PyThreadState_IsRunningMain reports whether ts runs its interpreter's
+// program.
+func _PyThreadState_IsRunningMain(ts *ThreadState) bool {
+	interp := ts.interp
+	// See the note in _PyInterpreterState_IsRunningMain() about
+	// possible false negatives here for embedders.
+	return get_main_thread(interp) == ts
+}
+
+// _PyInterpreterState_ReinitRunningMain forgets the thread running the
+// program unless it is ts (after a fork).
+func _PyInterpreterState_ReinitRunningMain(ts *ThreadState) {
+	interp := ts.interp
+	if get_main_thread(interp) != ts {
+		set_main_thread(interp, nil)
+	}
+}
+
+// _Py_GetMainModule returns sys.modules["__main__"], None when there is
+// none, or NULL on error.
+func _Py_GetMainModule(ts *ThreadState) Value {
+	// We return None to indicate "not found" or "bogus".
+	modules := _PyImport_GetModulesRef(ts, ts.interp)
+	if Is(modules, Py_None) {
+		return modules
+	}
+	var module Value
+	PyMapping_GetOptionalItem(ts, modules, internedValue(ts, "__main__"), &module)
+	if module.IsNULL() && PyErr_Occurred(ts) == nil {
+		return Py_None
+	}
+	return module
+}
+
+// _Py_CheckMainModule checks that module, what _Py_GetMainModule returned,
+// is a module, raising ModuleNotFoundError or ImportError if not.
+func _Py_CheckMainModule(ts *ThreadState, module Value) int {
+	if module.IsNULL() || Is(module, Py_None) {
+		if PyErr_Occurred(ts) == nil {
+			_PyErr_SetModuleNotFoundError(ts, internedValue(ts, "__main__"))
+		}
+		return -1
+	}
+	if !Py_IS_TYPE(module, &PyModule_Type) {
+		// The __main__ module has been tampered with.
+		msg := PyUnicode_FromString("invalid __main__ module")
+		if !msg.IsNULL() {
+			PyErr_SetImportError(ts, msg, internedValue(ts, "__main__"), NULL)
+		}
+		return -1
+	}
+	return 0
+}

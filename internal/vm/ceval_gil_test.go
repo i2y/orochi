@@ -1,0 +1,399 @@
+package vm
+
+// Tests of ceval_gil.go and pystate_threads.go: thread states of an
+// interpreter run Python code on goroutines of their own and hand the GIL
+// over; pending calls, asynchronous exceptions, thread states shutting
+// down, the switch interval and the recursion limit of every thread state.
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+)
+
+// gilTest is an interpreter for the tests of the GIL, whose main thread
+// state holds the GIL, and the globals that the tests' code runs in.
+type gilTest struct {
+	t       *testing.T
+	ts      *ThreadState
+	globals Value
+	stderr  bytes.Buffer
+}
+
+func newGILTest(t *testing.T) *gilTest {
+	t.Helper()
+	g := &gilTest{t: t}
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &bytes.Buffer{}
+	config.Stderr = &g.stderr
+	config.WriteBytecode = 0
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s", status.Func, status.ErrMsg)
+	}
+	g.ts = ts
+	g.globals = PyDict_New()
+	if PyDict_SetItemString(ts, g.globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	if !_PyThreadState_IsAttached(ts) || ts.interp.ceval.gil.lastHolder.Load() != ts {
+		t.Fatal("the main thread state does not hold the GIL after the start-up")
+	}
+	t.Cleanup(func() {
+		Py_FinalizeEx(ts)
+		for p := _PyThreadState_RemoveExcept(ts); p != nil; p = p.next {
+			_PyThreadState_SetShuttingDown(p)
+		}
+	})
+	return g
+}
+
+// run runs src in the test's globals with ts, which holds the GIL, and
+// returns the exception it raised, formatted, or "".
+func (g *gilTest) run(ts *ThreadState, src string) string {
+	if PyRun_StringFlags(ts, []byte(src), Py_file_input, g.globals, g.globals, nil).IsNULL() {
+		return formatExceptionForPanic(ts)
+	}
+	return ""
+}
+
+// get returns the global name.
+func (g *gilTest) get(name string) Value {
+	var v Value
+	if PyDict_GetItemStringRef(g.ts, g.globals, name, &v) <= 0 {
+		g.t.Fatalf("no global %s", name)
+	}
+	return v
+}
+
+// startThread runs fn on a new goroutine with a new thread state of the
+// interpreter, attached as thread_run attaches it, and returns a channel
+// that is closed once the thread state is deleted.
+func (g *gilTest) startThread(fn func(ts *ThreadState)) (*ThreadState, chan struct{}) {
+	tstate := _PyThreadState_New(g.ts.interp, _PyThreadState_WHENCE_THREADING)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_PyThreadState_Bind(tstate)
+		PyEval_AcquireThread(tstate)
+		fn(tstate)
+		PyThreadState_Clear(tstate)
+		_PyThreadState_DeleteCurrent(tstate)
+	}()
+	return tstate, done
+}
+
+// wait waits, with the GIL released, until done is closed.
+func (g *gilTest) wait(done chan struct{}) {
+	g.t.Helper()
+	save := PyEval_SaveThread(g.ts)
+	defer PyEval_RestoreThread(save)
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		g.t.Fatal("the thread did not end")
+	}
+}
+
+// TestGILHandOver runs two thread states whose loops wait for each other:
+// each can only go on once the other dropped the GIL at its request.
+func TestGILHandOver(t *testing.T) {
+	g := newGILTest(t)
+	_PyEval_SetSwitchInterval(g.ts, 1000)
+	if got := _PyEval_GetSwitchInterval(g.ts); got != 1000 {
+		t.Fatalf("switch interval = %d", got)
+	}
+	if e := g.run(g.ts, "state = {'n': 0, 'last': None, 'log': []}\n"); e != "" {
+		t.Fatal(e)
+	}
+	const loop = `
+i = 0
+while state['n'] < 20 and i < 50_000_000:
+    if state['last'] != tag:
+        state['last'] = tag
+        state['n'] += 1
+        state['log'].append(tag)
+    i += 1
+`
+	gil := g.ts.interp.ceval.gil
+	switches := gil.switchNumber
+	var threadErr string
+	_, done := g.startThread(func(ts *ThreadState) {
+		threadErr = g.run(ts, "tag = 'b'\n"+strings.ReplaceAll(loop, "tag", "'b'"))
+	})
+	if e := g.run(g.ts, strings.ReplaceAll(loop, "tag", "'a'")); e != "" {
+		t.Fatal(e)
+	}
+	g.wait(done)
+	if threadErr != "" {
+		t.Fatal(threadErr)
+	}
+	if n := PyLong_AsLong(g.ts, PyDict_GetItemString(g.ts, g.get("state"), "n")); n < 20 {
+		t.Fatalf("the threads took turns %d times, want 20", n)
+	}
+	if gil.switchNumber-switches < 19 {
+		t.Fatalf("%d GIL switches", gil.switchNumber-switches)
+	}
+	if g.ts.interp.threads.head != g.ts || g.ts.next != nil {
+		t.Fatal("the thread state of the thread is still in the interpreter")
+	}
+	if !_PyThreadState_IsAttached(g.ts) || gil.lastHolder.Load() != g.ts {
+		t.Fatal("the main thread state does not hold the GIL")
+	}
+}
+
+// TestGILSaveThread checks that a thread state that released the GIL
+// (Py_BEGIN_ALLOW_THREADS) lets another one run, and gets it back.
+func TestGILSaveThread(t *testing.T) {
+	g := newGILTest(t)
+	if e := g.run(g.ts, "out = []\n"); e != "" {
+		t.Fatal(e)
+	}
+	ran := make(chan struct{})
+	tstate, done := g.startThread(func(ts *ThreadState) {
+		if e := g.run(ts, "out.append(1)\n"); e != "" {
+			t.Error(e)
+		}
+		close(ran)
+	})
+	save := PyEval_SaveThread(g.ts)
+	if save != g.ts || _PyThreadState_IsAttached(g.ts) {
+		t.Fatal("PyEval_SaveThread left the thread state attached")
+	}
+	<-ran
+	PyEval_RestoreThread(save)
+	g.wait(done)
+	if tstate.status.finalized != true || tstate.status.cleared != true {
+		t.Fatal("the thread state was not cleared and deleted")
+	}
+	if e := g.run(g.ts, "assert out == [1], out\n"); e != "" {
+		t.Fatal(e)
+	}
+}
+
+// TestPendingCalls adds pending calls from goroutines that are not
+// Python threads: those for the main thread run in the main thread at its
+// next check of the eval breaker, and their exceptions are raised there;
+// the others run in the thread that holds the GIL.
+func TestPendingCalls(t *testing.T) {
+	g := newGILTest(t)
+	interp := g.ts.interp
+	if e := g.run(g.ts, "flag = False\n"); e != "" {
+		t.Fatal(e)
+	}
+	var calledBy *ThreadState
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		r := Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int {
+			calledBy = ts
+			return PyDict_SetItemString(ts, arg.(Value), "flag", Py_True)
+		}, g.globals)
+		if r != 0 {
+			t.Errorf("Py_AddPendingCall = %d", r)
+		}
+	}()
+	if e := g.run(g.ts, "while not flag:\n    pass\n"); e != "" {
+		t.Fatal(e)
+	}
+	if calledBy != g.ts {
+		t.Fatal("the pending call did not run in the main thread")
+	}
+
+	// A pending call that fails raises its exception in the code running.
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int {
+			PyErr_SetString(ts, PyExc_KeyboardInterrupt, "from a pending call")
+			return -1
+		}, nil)
+	}()
+	src := "try:\n    while True:\n        pass\nexcept KeyboardInterrupt as e:\n    caught = str(e)\n"
+	if e := g.run(g.ts, src); e != "" {
+		t.Fatal(e)
+	}
+	if s := PyUnicode_AsUTF8(asStr(g.get("caught"))); s != "from a pending call" {
+		t.Fatalf("caught %q", s)
+	}
+
+	// Py_MakePendingCalls runs them at once.
+	n := 0
+	for i := 0; i < 3; i++ {
+		if Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int { n++; return 0 }, nil) != 0 {
+			t.Fatal("Py_AddPendingCall failed")
+		}
+	}
+	if Py_MakePendingCalls(g.ts) != 0 || n != 3 {
+		t.Fatalf("Py_MakePendingCalls ran %d calls", n)
+	}
+
+	// A call for any thread runs in the thread that holds the GIL; one for
+	// the main thread waits for it.
+	if e := g.run(g.ts, "flag = False\n"); e != "" {
+		t.Fatal(e)
+	}
+	mainOnly := false
+	started := make(chan struct{})
+	tstate, done := g.startThread(func(ts *ThreadState) {
+		close(started)
+		if e := g.run(ts, "while not flag:\n    pass\n"); e != "" {
+			t.Error(e)
+		}
+	})
+	save := PyEval_SaveThread(g.ts)
+	<-started
+	if Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int { mainOnly = true; return 0 }, nil) != 0 {
+		t.Fatal("Py_AddPendingCall failed")
+	}
+	calledBy = nil
+	r := _PyEval_AddPendingCall(interp, func(ts *ThreadState, arg any) int {
+		calledBy = ts
+		return PyDict_SetItemString(ts, arg.(Value), "flag", Py_True)
+	}, g.globals, 0)
+	if r != _Py_ADD_PENDING_SUCCESS {
+		t.Fatalf("_PyEval_AddPendingCall = %d", r)
+	}
+	<-done
+	PyEval_RestoreThread(save)
+	if calledBy != tstate {
+		t.Fatal("the pending call for any thread did not run in the thread")
+	}
+	if mainOnly {
+		t.Fatal("the pending call for the main thread ran in another thread")
+	}
+	if Py_MakePendingCalls(g.ts) != 0 || !mainOnly {
+		t.Fatal("the pending call for the main thread did not run in it")
+	}
+}
+
+// TestAsyncExc raises an exception in a thread that loops, from another
+// thread (PyThreadState_SetAsyncExc).
+func TestAsyncExc(t *testing.T) {
+	g := newGILTest(t)
+	if e := g.run(g.ts, "class Stop(Exception):\n    pass\nstarted = False\ncaught = None\n"); e != "" {
+		t.Fatal(e)
+	}
+	tstate, done := g.startThread(func(ts *ThreadState) {
+		src := "started = True\ntry:\n    while True:\n        pass\nexcept Stop as e:\n    caught = e\n"
+		if e := g.run(ts, src); e != "" {
+			t.Error(e)
+		}
+	})
+	if e := g.run(g.ts, "while not started:\n    pass\n"); e != "" {
+		t.Fatal(e)
+	}
+	stop := g.get("Stop")
+	if n := PyThreadState_SetAsyncExc(g.ts, 1<<60, stop); n != 0 {
+		t.Fatalf("SetAsyncExc of no thread = %d", n)
+	}
+	if n := PyThreadState_SetAsyncExc(g.ts, tstate.threadId, stop); n != 1 {
+		t.Fatalf("SetAsyncExc = %d", n)
+	}
+	g.wait(done)
+	if caught := g.get("caught"); !PyObject_TypeCheck(caught, asType(stop)) {
+		t.Fatalf("the thread caught %s", formatExceptionForPanic(g.ts))
+	}
+}
+
+// TestThreadStateShuttingDown checks that a thread state marked as
+// shutting down never takes the GIL: its thread ends (PyThread_hang_thread)
+// when it tries.
+func TestThreadStateShuttingDown(t *testing.T) {
+	g := newGILTest(t)
+	tstate := _PyThreadState_New(g.ts.interp, _PyThreadState_WHENCE_THREADING)
+	_PyThreadState_SetShuttingDown(tstate)
+	if !_PyThreadState_MustExit(tstate) {
+		t.Fatal("_PyThreadState_MustExit of a thread state shutting down is false")
+	}
+	ended := make(chan bool)
+	go func() {
+		returned := false
+		defer func() { ended <- returned }()
+		_PyThreadState_Bind(tstate)
+		PyEval_AcquireThread(tstate)
+		returned = true
+	}()
+	if <-ended {
+		t.Fatal("PyEval_AcquireThread returned for a thread state shutting down")
+	}
+	if !_PyThreadState_IsAttached(g.ts) || g.ts.interp.ceval.gil.lastHolder.Load() != g.ts {
+		t.Fatal("the main thread state lost the GIL")
+	}
+	PyThreadState_Clear(tstate)
+	PyThreadState_Delete(tstate)
+
+	// A thread waiting for the GIL when it is marked ends at its next
+	// timed wait.
+	waiter := _PyThreadState_New(g.ts.interp, _PyThreadState_WHENCE_THREADING)
+	go func() {
+		returned := false
+		defer func() { ended <- returned }()
+		_PyThreadState_Bind(waiter)
+		PyEval_AcquireThread(waiter)
+		returned = true
+	}()
+	time.Sleep(20 * time.Millisecond)
+	_PyThreadState_SetShuttingDown(waiter)
+	select {
+	case returned := <-ended:
+		if returned {
+			t.Fatal("PyEval_AcquireThread returned for a thread state shutting down")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the waiting thread did not end")
+	}
+	if _PyEval_ThreadsInitialized(g.ts) == 0 {
+		t.Fatal("the GIL is not initialized")
+	}
+	PyThreadState_Clear(waiter)
+	PyThreadState_Delete(waiter)
+}
+
+// TestThreadStatesList checks the list of thread states: identifiers,
+// Py_SetRecursionLimit for each of them, and the reports of their frames
+// and exceptions.
+func TestThreadStatesList(t *testing.T) {
+	g := newGILTest(t)
+	interp := g.ts.interp
+	a := PyThreadState_New(interp)
+	b := _PyThreadState_New(interp, _PyThreadState_WHENCE_THREADING)
+	_PyThreadState_Bind(b)
+	if interp.threads.head != b || b.next != a || a.next != g.ts || g.ts.prev != a {
+		t.Fatal("the thread states are not listed newest first")
+	}
+	if a.threadId == 0 || b.threadId == 0 || a.threadId == b.threadId || a.threadId == g.ts.threadId {
+		t.Fatalf("thread identifiers %d, %d, %d", g.ts.threadId, a.threadId, b.threadId)
+	}
+	if PyThread_get_thread_native_id(a) != a.threadId {
+		t.Fatal("the native identifier is not the identifier")
+	}
+	if !_Py_IsMainThread(g.ts) || _Py_IsMainThread(a) {
+		t.Fatal("_Py_IsMainThread")
+	}
+	if a.id <= g.ts.id || b.id <= a.id {
+		t.Fatalf("unique ids %d, %d, %d", g.ts.id, a.id, b.id)
+	}
+	Py_SetRecursionLimit(g.ts, 345)
+	for _, ts := range []*ThreadState{g.ts, a, b} {
+		if ts.pyRecursionRemaining != 345 {
+			t.Fatalf("recursion remaining %d", ts.pyRecursionRemaining)
+		}
+	}
+	frames := _PyThread_CurrentFrames(g.ts)
+	excs := _PyThread_CurrentExceptions(g.ts)
+	if frames.IsNULL() || excs.IsNULL() {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	if n := PyDict_GET_SIZE(asDict(excs)); n != 3 {
+		t.Fatalf("%d exceptions reported, want 3", n)
+	}
+	PyThreadState_Clear(a)
+	PyThreadState_Delete(a)
+	PyThreadState_Clear(b)
+	PyThreadState_Delete(b)
+	if interp.threads.head != g.ts || g.ts.next != nil || g.ts.prev != nil {
+		t.Fatal("deleted thread states are still listed")
+	}
+}

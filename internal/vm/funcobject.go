@@ -1,0 +1,1082 @@
+// Translates Objects/funcobject.c of CPython 3.14.6: functions,
+// classmethod and staticmethod. orochi: function watchers and the
+// function versions of the specializing interpreter are left out; a
+// function is called through _PyFunction_Vectorcall, which runs the
+// evaluation loop (ceval.go).
+
+package vm
+
+import "unsafe"
+
+// PyFunctionObject is a function.
+type PyFunctionObject struct {
+	Object
+	funcGlobals    *DictObject
+	funcBuiltins   *DictObject
+	funcName       Value
+	funcQualname   Value
+	funcCode       *PyCodeObject // A code object, the __code__ attribute
+	funcDefaults   *TupleObject  // nil or a tuple
+	funcKwdefaults *DictObject   // nil or a dict
+	funcClosure    *TupleObject  // nil or a tuple of cell objects
+
+	funcDoc         Value        // The __doc__ attribute, can be anything
+	funcDict        *DictObject  // The __dict__ attribute, a dict or nil
+	funcWeakreflist *weakrefList // List of weak references
+	funcModule      Value        // The __module__ attribute, can be anything
+	funcAnnotations Value        // Annotations, a dict (or a tuple of pairs) or NULL
+	funcAnnotate    Value        // Callable to fill the annotations dictionary
+	funcTypeparams  Value        // Tuple of active type variables or NULL
+	vectorcall      vectorcallfunc
+}
+
+// PyFunction_Type is the type of functions.
+var PyFunction_Type TypeObject
+
+// PyFunction_Check reports whether op is a function.
+func PyFunction_Check(op Value) bool { return Py_IS_TYPE(op, &PyFunction_Type) }
+
+// asFunction returns the function op refers to.
+func asFunction(op Value) *PyFunctionObject { return cast[PyFunctionObject](op.O) }
+
+// PyFunction_GET_CODE returns the code object of the function op.
+func PyFunction_GET_CODE(op Value) Value { return asFunction(op).funcCode.value() }
+
+// _PyDict_LoadBuiltinsFromGlobals returns the dict of globals["__builtins__"],
+// or the builtins of the running frame when globals has none.
+func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *DictObject {
+	var ref Value
+	if PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__builtins__"), &ref) < 0 {
+		return nil
+	}
+	if ref.IsNULL() {
+		return _PyEval_GetBuiltins(ts)
+	}
+	builtins := ref
+	if PyModule_Check(builtins) {
+		builtins = _PyModule_GetDict(builtins).value()
+	}
+	if !PyDict_Check(builtins) {
+		// orochi: CPython keeps a non-dict __builtins__ and fails when the
+		// function looks a builtin up; a function's builtins are a dict
+		// here.
+		return _PyEval_GetBuiltins(ts)
+	}
+	return asDict(builtins)
+}
+
+// PyFunction_NewWithQualName returns a function of code with globals;
+// qualname NULL takes the code's.
+func PyFunction_NewWithQualName(ts *ThreadState, code Value, globals *DictObject, qualname Value) Value {
+	codeObj := asCode(code)
+	name := codeObj.coName.value()
+	if qualname.IsNULL() {
+		qualname = codeObj.coQualname.value()
+	}
+	consts := codeObj.coConsts
+	doc := Py_None
+	if codeObj.coFlags&CO_HAS_DOCSTRING != 0 {
+		doc = consts.ObItem[0]
+		if !PyUnicode_Check(doc) {
+			doc = Py_None
+		}
+	}
+	// __module__: Use globals['__name__'] if it exists, or NULL.
+	var module Value
+	if PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__name__"), &module) < 0 {
+		return NULL
+	}
+	builtins := _PyDict_LoadBuiltinsFromGlobals(ts, globals)
+	if builtins == nil {
+		return NULL
+	}
+	op := &PyFunctionObject{
+		Object:       Object{ObType: &PyFunction_Type},
+		funcGlobals:  globals,
+		funcBuiltins: builtins,
+		funcName:     name,
+		funcQualname: qualname,
+		funcCode:     codeObj,
+		funcDoc:      doc,
+		funcModule:   module,
+		vectorcall:   _PyFunction_Vectorcall,
+	}
+	return valueOf(op)
+}
+
+// PyFrameConstructor describes a function that _PyFunction_FromConstructor
+// makes.
+type PyFrameConstructor struct {
+	fcGlobals    *DictObject
+	fcBuiltins   *DictObject
+	fcName       Value
+	fcQualname   Value
+	fcCode       *PyCodeObject
+	fcDefaults   *TupleObject
+	fcKwdefaults *DictObject
+	fcClosure    *TupleObject
+}
+
+// _PyFunction_FromConstructor returns the function constr describes.
+func _PyFunction_FromConstructor(ts *ThreadState, constr *PyFrameConstructor) *PyFunctionObject {
+	var module Value
+	if PyDict_GetItemRef(ts, constr.fcGlobals.value(), internedValue(ts, "__name__"), &module) < 0 {
+		return nil
+	}
+	return &PyFunctionObject{
+		Object:         Object{ObType: &PyFunction_Type},
+		funcGlobals:    constr.fcGlobals,
+		funcBuiltins:   constr.fcBuiltins,
+		funcName:       constr.fcName,
+		funcQualname:   constr.fcQualname,
+		funcCode:       constr.fcCode,
+		funcDefaults:   constr.fcDefaults,
+		funcKwdefaults: constr.fcKwdefaults,
+		funcClosure:    constr.fcClosure,
+		funcDoc:        Py_None,
+		funcModule:     module,
+		vectorcall:     _PyFunction_Vectorcall,
+	}
+}
+
+// PyFunction_New returns a function of code with globals.
+func PyFunction_New(ts *ThreadState, code Value, globals *DictObject) Value {
+	return PyFunction_NewWithQualName(ts, code, globals, NULL)
+}
+
+// PyFunction_GetCode returns the code object of the function op.
+func PyFunction_GetCode(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	return asFunction(op).funcCode.value()
+}
+
+// PyFunction_GetGlobals returns the globals of the function op.
+func PyFunction_GetGlobals(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	return asFunction(op).funcGlobals.value()
+}
+
+// PyFunction_GetModule returns the __module__ of the function op.
+func PyFunction_GetModule(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	return asFunction(op).funcModule
+}
+
+// PyFunction_GetDefaults returns the defaults of the function op, or NULL.
+func PyFunction_GetDefaults(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	if d := asFunction(op).funcDefaults; d != nil {
+		return d.value()
+	}
+	return NULL
+}
+
+// PyFunction_SetDefaults sets the defaults of the function op (None or
+// NULL: none).
+func PyFunction_SetDefaults(ts *ThreadState, op, defaults Value) int {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+	var d *TupleObject
+	if Is(defaults, Py_None) || defaults.IsNULL() {
+		d = nil
+	} else if PyTuple_Check(defaults) {
+		d = asTuple(defaults)
+	} else {
+		PyErr_SetString(ts, PyExc_SystemError, "non-tuple default args")
+		return -1
+	}
+	asFunction(op).funcDefaults = d
+	return 0
+}
+
+// PyFunction_GetKwDefaults returns the keyword defaults of the function
+// op, or NULL.
+func PyFunction_GetKwDefaults(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	if d := asFunction(op).funcKwdefaults; d != nil {
+		return d.value()
+	}
+	return NULL
+}
+
+// PyFunction_SetKwDefaults sets the keyword defaults of the function op
+// (None or NULL: none).
+func PyFunction_SetKwDefaults(ts *ThreadState, op, defaults Value) int {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+	var d *DictObject
+	if Is(defaults, Py_None) || defaults.IsNULL() {
+		d = nil
+	} else if PyDict_Check(defaults) {
+		d = asDict(defaults)
+	} else {
+		PyErr_SetString(ts, PyExc_SystemError, "non-dict keyword only default args")
+		return -1
+	}
+	asFunction(op).funcKwdefaults = d
+	return 0
+}
+
+// PyFunction_GetClosure returns the closure of the function op, or NULL.
+func PyFunction_GetClosure(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	if c := asFunction(op).funcClosure; c != nil {
+		return c.value()
+	}
+	return NULL
+}
+
+// PyFunction_SetClosure sets the closure of the function op (None: none).
+func PyFunction_SetClosure(ts *ThreadState, op, closure Value) int {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+	var c *TupleObject
+	if Is(closure, Py_None) {
+		c = nil
+	} else if PyTuple_Check(closure) {
+		c = asTuple(closure)
+	} else {
+		PyErr_Format(ts, PyExc_SystemError, "expected tuple for closure, got '%.100s'", Py_TYPE(closure).TpName)
+		return -1
+	}
+	asFunction(op).funcClosure = c
+	return 0
+}
+
+// func_get_annotation_dict returns the annotations of op as a dict,
+// calling __annotate__(1) when they are not computed yet (None when op has
+// neither).
+func func_get_annotation_dict(ts *ThreadState, op *PyFunctionObject) Value {
+	if op.funcAnnotations.IsNULL() {
+		if op.funcAnnotate.IsNULL() || !PyCallable_Check(op.funcAnnotate) {
+			return Py_None
+		}
+		annDict := PyObject_CallOneArg(ts, op.funcAnnotate, MakeInt(1))
+		if annDict.IsNULL() {
+			return NULL
+		}
+		if !PyDict_Check(annDict) {
+			return PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
+				Py_TYPE(annDict).TpName)
+		}
+		op.funcAnnotations = annDict
+		return annDict
+	}
+	if PyTuple_CheckExact(op.funcAnnotations) {
+		annTuple := asTuple(op.funcAnnotations)
+		annDict := PyDict_New()
+		for i := 0; i < len(annTuple.ObItem); i += 2 {
+			if PyDict_SetItem(ts, annDict, annTuple.ObItem[i], annTuple.ObItem[i+1]) < 0 {
+				return NULL
+			}
+		}
+		op.funcAnnotations = annDict
+	}
+	return op.funcAnnotations
+}
+
+// PyFunction_GetAnnotations returns the annotations of the function op.
+func PyFunction_GetAnnotations(ts *ThreadState, op Value) Value {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	return func_get_annotation_dict(ts, asFunction(op))
+}
+
+// PyFunction_SetAnnotations sets the annotations of the function op (None:
+// none).
+func PyFunction_SetAnnotations(ts *ThreadState, op, annotations Value) int {
+	if !PyFunction_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+	if Is(annotations, Py_None) {
+		annotations = NULL
+	} else if !annotations.IsNULL() && PyDict_Check(annotations) {
+	} else {
+		PyErr_SetString(ts, PyExc_SystemError, "non-dict annotations")
+		return -1
+	}
+	fn := asFunction(op)
+	fn.funcAnnotations = annotations
+	fn.funcAnnotate = NULL
+	return 0
+}
+
+// func_get_code is function.__code__.
+func func_get_code(ts *ThreadState, self Value, closure any) Value {
+	op := asFunction(self)
+	if PySys_Audit(ts, "object.__getattr__", self, "__code__") < 0 {
+		return NULL
+	}
+	return op.funcCode.value()
+}
+
+// func_set_code sets function.__code__.
+func func_set_code(ts *ThreadState, self, value Value, closure any) int {
+	op := asFunction(self)
+	// Not legal to del f.func_code or to set it to anything other than a
+	// code object.
+	if value.IsNULL() || !PyCode_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__code__ must be set to a code object")
+		return -1
+	}
+	if PySys_Audit(ts, "object.__setattr__", self, "__code__", value) < 0 {
+		return -1
+	}
+	nfree := asCode(value).coNfreevars
+	nclosure := 0
+	if op.funcClosure != nil {
+		nclosure = len(op.funcClosure.ObItem)
+	}
+	if nclosure != nfree {
+		PyErr_Format(ts, PyExc_ValueError, "%U() requires a code object with %zd free vars, not %d",
+			op.funcName, nclosure, nfree)
+		return -1
+	}
+	oldFlags := op.funcCode.coFlags
+	newFlags := asCode(value).coFlags
+	mask := CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR
+	if oldFlags&mask != newFlags&mask {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"Assigning a code object of non-matching type is deprecated "+
+				"(e.g., from a generator to a plain function)", 1) < 0 {
+			return -1
+		}
+	}
+	op.funcCode = asCode(value)
+	return 0
+}
+
+// func_get_name is function.__name__.
+func func_get_name(ts *ThreadState, self Value, closure any) Value { return asFunction(self).funcName }
+
+// func_set_name sets function.__name__.
+func func_set_name(ts *ThreadState, self, value Value, closure any) int {
+	// Not legal to del f.func_name or to set it to anything other than a
+	// string object.
+	if value.IsNULL() || !PyUnicode_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__name__ must be set to a string object")
+		return -1
+	}
+	asFunction(self).funcName = value
+	return 0
+}
+
+// func_get_qualname is function.__qualname__.
+func func_get_qualname(ts *ThreadState, self Value, closure any) Value {
+	return asFunction(self).funcQualname
+}
+
+// func_set_qualname sets function.__qualname__.
+func func_set_qualname(ts *ThreadState, self, value Value, closure any) int {
+	// Not legal to del f.__qualname__ or to set it to anything other than
+	// a string object.
+	if value.IsNULL() || !PyUnicode_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__qualname__ must be set to a string object")
+		return -1
+	}
+	asFunction(self).funcQualname = value
+	return 0
+}
+
+// func_get_defaults is function.__defaults__.
+func func_get_defaults(ts *ThreadState, self Value, closure any) Value {
+	op := asFunction(self)
+	if PySys_Audit(ts, "object.__getattr__", self, "__defaults__") < 0 {
+		return NULL
+	}
+	if op.funcDefaults == nil {
+		return Py_None
+	}
+	return op.funcDefaults.value()
+}
+
+// func_set_defaults sets or deletes function.__defaults__.
+func func_set_defaults(ts *ThreadState, self, value Value, closure any) int {
+	// Legal to del f.func_defaults. Can only set func_defaults to NULL or
+	// a tuple.
+	op := asFunction(self)
+	if Is(value, Py_None) {
+		value = NULL
+	}
+	if !value.IsNULL() && !PyTuple_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__defaults__ must be set to a tuple object")
+		return -1
+	}
+	if !value.IsNULL() {
+		if PySys_Audit(ts, "object.__setattr__", self, "__defaults__", value) < 0 {
+			return -1
+		}
+		op.funcDefaults = asTuple(value)
+	} else {
+		if PySys_Audit(ts, "object.__delattr__", self, "__defaults__") < 0 {
+			return -1
+		}
+		op.funcDefaults = nil
+	}
+	return 0
+}
+
+// func_get_kwdefaults is function.__kwdefaults__.
+func func_get_kwdefaults(ts *ThreadState, self Value, closure any) Value {
+	op := asFunction(self)
+	if PySys_Audit(ts, "object.__getattr__", self, "__kwdefaults__") < 0 {
+		return NULL
+	}
+	if op.funcKwdefaults == nil {
+		return Py_None
+	}
+	return op.funcKwdefaults.value()
+}
+
+// func_set_kwdefaults sets or deletes function.__kwdefaults__.
+func func_set_kwdefaults(ts *ThreadState, self, value Value, closure any) int {
+	op := asFunction(self)
+	if Is(value, Py_None) {
+		value = NULL
+	}
+	// Legal to del f.func_kwdefaults. Can only set func_kwdefaults to NULL
+	// or a dict.
+	if !value.IsNULL() && !PyDict_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__kwdefaults__ must be set to a dict object")
+		return -1
+	}
+	if !value.IsNULL() {
+		if PySys_Audit(ts, "object.__setattr__", self, "__kwdefaults__", value) < 0 {
+			return -1
+		}
+		op.funcKwdefaults = asDict(value)
+	} else {
+		if PySys_Audit(ts, "object.__delattr__", self, "__kwdefaults__") < 0 {
+			return -1
+		}
+		op.funcKwdefaults = nil
+	}
+	return 0
+}
+
+// function___annotate___get is function.__annotate__.
+func function___annotate___get(ts *ThreadState, self Value, closure any) Value {
+	op := asFunction(self)
+	if op.funcAnnotate.IsNULL() {
+		return Py_None
+	}
+	return op.funcAnnotate
+}
+
+// function___annotate___set sets function.__annotate__.
+func function___annotate___set(ts *ThreadState, self, value Value, closure any) int {
+	op := asFunction(self)
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError, "__annotate__ cannot be deleted")
+		return -1
+	}
+	if Is(value, Py_None) {
+		op.funcAnnotate = value
+		return 0
+	} else if PyCallable_Check(value) {
+		op.funcAnnotate = value
+		op.funcAnnotations = NULL
+		return 0
+	}
+	PyErr_SetString(ts, PyExc_TypeError, "__annotate__ must be callable or None")
+	return -1
+}
+
+// function___annotations___get is function.__annotations__.
+func function___annotations___get(ts *ThreadState, self Value, closure any) Value {
+	op := asFunction(self)
+	if op.funcAnnotations.IsNULL() && (op.funcAnnotate.IsNULL() || !PyCallable_Check(op.funcAnnotate)) {
+		op.funcAnnotations = PyDict_New()
+	}
+	return func_get_annotation_dict(ts, op)
+}
+
+// function___annotations___set sets or deletes function.__annotations__.
+func function___annotations___set(ts *ThreadState, self, value Value, closure any) int {
+	op := asFunction(self)
+	if Is(value, Py_None) {
+		value = NULL
+	}
+	// Legal to del f.func_annotations. Can only set func_annotations to
+	// NULL (through C api) or a dict.
+	if !value.IsNULL() && !PyDict_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__annotations__ must be set to a dict object")
+		return -1
+	}
+	op.funcAnnotations = value
+	op.funcAnnotate = NULL
+	return 0
+}
+
+// function___type_params___get is function.__type_params__.
+func function___type_params___get(ts *ThreadState, self Value, closure any) Value {
+	op := asFunction(self)
+	if op.funcTypeparams.IsNULL() {
+		return emptyTuple.value()
+	}
+	return op.funcTypeparams
+}
+
+// function___type_params___set sets function.__type_params__.
+func function___type_params___set(ts *ThreadState, self, value Value, closure any) int {
+	// Not legal to del f.__type_params__ or to set it to anything other
+	// than a tuple object.
+	if value.IsNULL() || !PyTuple_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__type_params__ must be set to a tuple")
+		return -1
+	}
+	asFunction(self).funcTypeparams = value
+	return 0
+}
+
+// _Py_set_function_type_params sets the type parameters of the function
+// fn.
+func _Py_set_function_type_params(ts *ThreadState, fn, typeParams Value) Value {
+	asFunction(fn).funcTypeparams = typeParams
+	return fn
+}
+
+// funcNewParser parses the arguments of function().
+var funcNewParser = _PyArg_Parser{
+	keywords: []string{"code", "globals", "name", "argdefs", "closure", "kwdefaults"},
+	fname:    "function",
+}
+
+// func_new is function(code, globals, name=None, argdefs=None,
+// closure=None, kwdefaults=None).
+func func_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwargs *DictObject) Value {
+	var code, globals, name, defaults, closure, kwdefaults Value
+	if !_PyArg_UnpackKeywordsTo(ts, &funcNewParser, args.ObItem, len(args.ObItem), kwargs, nil, 2, 6, 0,
+		&code, &globals, &name, &defaults, &closure, &kwdefaults) {
+		return NULL
+	}
+	if !PyObject_TypeCheck(code, &PyCode_Type) {
+		_PyArg_BadArgument(ts, "function", "argument 'code'", PyCode_Type.TpName, code)
+		return NULL
+	}
+	if !PyDict_Check(globals) {
+		_PyArg_BadArgument(ts, "function", "argument 'globals'", PyDict_Type.TpName, globals)
+		return NULL
+	}
+	if name.IsNULL() {
+		name = Py_None
+	}
+	if defaults.IsNULL() {
+		defaults = Py_None
+	}
+	if closure.IsNULL() {
+		closure = Py_None
+	}
+	if kwdefaults.IsNULL() {
+		kwdefaults = Py_None
+	}
+	return func_new_impl(ts, t, asCode(code), asDict(globals), name, defaults, closure, kwdefaults)
+}
+
+// func_new_impl makes a function of code and globals.
+func func_new_impl(ts *ThreadState, t *TypeObject, code *PyCodeObject, globals *DictObject,
+	name, defaults, closure, kwdefaults Value) Value {
+	if !Is(name, Py_None) && !PyUnicode_Check(name) {
+		PyErr_SetString(ts, PyExc_TypeError, "arg 3 (name) must be None or string")
+		return NULL
+	}
+	if !Is(defaults, Py_None) && !PyTuple_Check(defaults) {
+		PyErr_SetString(ts, PyExc_TypeError, "arg 4 (defaults) must be None or tuple")
+		return NULL
+	}
+	if !PyTuple_Check(closure) {
+		if code.coNfreevars != 0 && Is(closure, Py_None) {
+			PyErr_SetString(ts, PyExc_TypeError, "arg 5 (closure) must be tuple")
+			return NULL
+		} else if !Is(closure, Py_None) {
+			PyErr_SetString(ts, PyExc_TypeError, "arg 5 (closure) must be None or tuple")
+			return NULL
+		}
+	}
+	if !Is(kwdefaults, Py_None) && !PyDict_Check(kwdefaults) {
+		PyErr_SetString(ts, PyExc_TypeError, "arg 6 (kwdefaults) must be None or dict")
+		return NULL
+	}
+	// check that the closure is well-formed
+	nclosure := 0
+	if !Is(closure, Py_None) {
+		nclosure = len(asTuple(closure).ObItem)
+	}
+	if code.coNfreevars != nclosure {
+		return PyErr_Format(ts, PyExc_ValueError, "%U requires closure of length %d, not %zd",
+			code.coName, code.coNfreevars, nclosure)
+	}
+	if nclosure != 0 {
+		for _, o := range asTuple(closure).ObItem {
+			if !PyCell_Check(o) {
+				return PyErr_Format(ts, PyExc_TypeError, "arg 5 (closure) expected cell, found %s",
+					Py_TYPE(o).TpName)
+			}
+		}
+	}
+	if PySys_Audit(ts, "function.__new__", code.value()) < 0 {
+		return NULL
+	}
+	newfunc := PyFunction_New(ts, code.value(), globals)
+	if newfunc.IsNULL() {
+		return NULL
+	}
+	f := asFunction(newfunc)
+	if !Is(name, Py_None) {
+		f.funcName = name
+	}
+	if !Is(defaults, Py_None) {
+		f.funcDefaults = asTuple(defaults)
+	}
+	if !Is(closure, Py_None) {
+		f.funcClosure = asTuple(closure)
+	}
+	if !Is(kwdefaults, Py_None) {
+		f.funcKwdefaults = asDict(kwdefaults)
+	}
+	return newfunc
+}
+
+// func_repr is repr(function).
+func func_repr(ts *ThreadState, self Value) Value {
+	return PyUnicode_FromFormat(ts, "<function %U at %p>", asFunction(self).funcQualname, self)
+}
+
+// func_descr_get binds a function to an object.
+func func_descr_get(ts *ThreadState, fn, obj, t Value) Value {
+	if Is(obj, Py_None) || obj.IsNULL() {
+		return fn
+	}
+	return PyMethod_New(ts, fn, obj)
+}
+
+// func_vectorcall calls the function through its vectorcall slot.
+func func_vectorcall(ts *ThreadState, fn Value, args []Value, kwnames *TupleObject) Value {
+	return asFunction(fn).vectorcall(ts, fn, args, kwnames)
+}
+
+// functools_copy_attr copies the attribute name of wrapped to wrapper, if
+// wrapped has it.
+func functools_copy_attr(ts *ThreadState, wrapper, wrapped Value, name string) int {
+	var value Value
+	res := PyObject_GetOptionalAttr(ts, wrapped, internedValue(ts, name), &value)
+	if !value.IsNULL() {
+		res = PyObject_SetAttr(ts, wrapper, internedValue(ts, name), value)
+	}
+	return res
+}
+
+// functools_wraps copies __module__, __name__, __qualname__ and __doc__ of
+// wrapped to wrapper, as functools.wraps(wrapper, wrapped) does.
+func functools_wraps(ts *ThreadState, wrapper, wrapped Value) int {
+	for _, attr := range []string{"__module__", "__name__", "__qualname__", "__doc__"} {
+		if functools_copy_attr(ts, wrapper, wrapped, attr) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// descriptor_get_wrapped_attribute returns obj.__dict__[name], filling it
+// from wrapped.name the first time; it serves __annotations__ and
+// __annotate__ of classmethod and staticmethod objects.
+func descriptor_get_wrapped_attribute(ts *ThreadState, wrapped, obj Value, name string) Value {
+	dict := PyObject_GenericGetDict(ts, obj, nil)
+	if dict.IsNULL() {
+		return NULL
+	}
+	var res Value
+	if PyDict_GetItemRef(ts, dict, internedValue(ts, name), &res) < 0 {
+		return NULL
+	}
+	if !res.IsNULL() {
+		return res
+	}
+	res = PyObject_GetAttr(ts, wrapped, internedValue(ts, name))
+	if res.IsNULL() {
+		return NULL
+	}
+	if PyDict_SetItem(ts, dict, internedValue(ts, name), res) < 0 {
+		return NULL
+	}
+	return res
+}
+
+// descriptor_set_wrapped_attribute sets or deletes oobj.__dict__[name].
+func descriptor_set_wrapped_attribute(ts *ThreadState, oobj Value, name string, value Value, typeName string) int {
+	dict := PyObject_GenericGetDict(ts, oobj, nil)
+	if dict.IsNULL() {
+		return -1
+	}
+	if value.IsNULL() {
+		if PyDict_DelItem(ts, dict, internedValue(ts, name)) < 0 {
+			if PyErr_ExceptionMatches(ts, PyExc_KeyError) {
+				PyErr_Clear(ts)
+				PyErr_Format(ts, PyExc_AttributeError, "'%.200s' object has no attribute '%U'",
+					typeName, internedValue(ts, name))
+			}
+			return -1
+		}
+		return 0
+	}
+	return PyDict_SetItem(ts, dict, internedValue(ts, name), value)
+}
+
+// classmethod receives the class as implicit first argument, just like an
+// instance method receives the instance.
+type classmethod struct {
+	Object
+	cmCallable Value
+	cmDict     *DictObject
+}
+
+// PyClassMethod_Type is classmethod.
+var PyClassMethod_Type TypeObject
+
+// cm_descr_get binds the callable to the class of obj (or to type).
+func cm_descr_get(ts *ThreadState, self, obj, t Value) Value {
+	cm := cast[classmethod](self.O)
+	if cm.cmCallable.IsNULL() {
+		PyErr_SetString(ts, PyExc_RuntimeError, "uninitialized classmethod object")
+		return NULL
+	}
+	if t.IsNULL() {
+		t = typeValue(Py_TYPE(obj))
+	}
+	return PyMethod_New(ts, cm.cmCallable, t)
+}
+
+// cm_new is classmethod.__new__.
+func cm_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	cmv := PyType_GenericAlloc(ts, t, 0)
+	if cmv.IsNULL() {
+		return NULL
+	}
+	cm := cast[classmethod](cmv.O)
+	cm.cmCallable = Py_None
+	cm.cmDict = nil
+	return cmv
+}
+
+// cm_init is classmethod.__init__(function).
+func cm_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
+	cm := cast[classmethod](self.O)
+	var callable Value
+	if !_PyArg_NoKeywords(ts, "classmethod", kwds) {
+		return -1
+	}
+	if !PyArg_UnpackTuple(ts, args, "classmethod", 1, 1, &callable) {
+		return -1
+	}
+	cm.cmCallable = callable
+	if functools_wraps(ts, self, cm.cmCallable) < 0 {
+		return -1
+	}
+	return 0
+}
+
+// cm_get___isabstractmethod__ is classmethod.__isabstractmethod__.
+func cm_get___isabstractmethod__(ts *ThreadState, self Value, closure any) Value {
+	res := _PyObject_IsAbstract(ts, cast[classmethod](self.O).cmCallable)
+	if res == -1 {
+		return NULL
+	}
+	return PyBool_FromLong(res != 0)
+}
+
+func cm_get___annotations__(ts *ThreadState, self Value, closure any) Value {
+	return descriptor_get_wrapped_attribute(ts, cast[classmethod](self.O).cmCallable, self, "__annotations__")
+}
+
+func cm_set___annotations__(ts *ThreadState, self, value Value, closure any) int {
+	return descriptor_set_wrapped_attribute(ts, self, "__annotations__", value, "classmethod")
+}
+
+func cm_get___annotate__(ts *ThreadState, self Value, closure any) Value {
+	return descriptor_get_wrapped_attribute(ts, cast[classmethod](self.O).cmCallable, self, "__annotate__")
+}
+
+func cm_set___annotate__(ts *ThreadState, self, value Value, closure any) int {
+	return descriptor_set_wrapped_attribute(ts, self, "__annotate__", value, "classmethod")
+}
+
+// cm_repr is repr(classmethod).
+func cm_repr(ts *ThreadState, self Value) Value {
+	return PyUnicode_FromFormat(ts, "<classmethod(%R)>", cast[classmethod](self.O).cmCallable)
+}
+
+// PyClassMethod_New returns classmethod(callable).
+func PyClassMethod_New(ts *ThreadState, callable Value) Value {
+	cmv := PyType_GenericAlloc(ts, &PyClassMethod_Type, 0)
+	if !cmv.IsNULL() {
+		cast[classmethod](cmv.O).cmCallable = callable
+	}
+	return cmv
+}
+
+// staticmethod does not receive an implicit first argument.
+type staticmethod struct {
+	Object
+	smCallable Value
+	smDict     *DictObject
+}
+
+// PyStaticMethod_Type is staticmethod.
+var PyStaticMethod_Type TypeObject
+
+// sm_descr_get returns the callable.
+func sm_descr_get(ts *ThreadState, self, obj, t Value) Value {
+	sm := cast[staticmethod](self.O)
+	if sm.smCallable.IsNULL() {
+		PyErr_SetString(ts, PyExc_RuntimeError, "uninitialized staticmethod object")
+		return NULL
+	}
+	return sm.smCallable
+}
+
+// sm_new is staticmethod.__new__.
+func sm_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	smv := PyType_GenericAlloc(ts, t, 0)
+	if smv.IsNULL() {
+		return NULL
+	}
+	sm := cast[staticmethod](smv.O)
+	sm.smCallable = Py_None
+	sm.smDict = nil
+	return smv
+}
+
+// sm_init is staticmethod.__init__(function).
+func sm_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
+	sm := cast[staticmethod](self.O)
+	var callable Value
+	if !_PyArg_NoKeywords(ts, "staticmethod", kwds) {
+		return -1
+	}
+	if !PyArg_UnpackTuple(ts, args, "staticmethod", 1, 1, &callable) {
+		return -1
+	}
+	sm.smCallable = callable
+	if functools_wraps(ts, self, sm.smCallable) < 0 {
+		return -1
+	}
+	return 0
+}
+
+// sm_call calls the callable.
+func sm_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	return PyObject_Vectorcall(ts, cast[staticmethod](callable.O).smCallable, args, kwnames)
+}
+
+// sm_get___isabstractmethod__ is staticmethod.__isabstractmethod__.
+func sm_get___isabstractmethod__(ts *ThreadState, self Value, closure any) Value {
+	res := _PyObject_IsAbstract(ts, cast[staticmethod](self.O).smCallable)
+	if res == -1 {
+		return NULL
+	}
+	return PyBool_FromLong(res != 0)
+}
+
+func sm_get___annotations__(ts *ThreadState, self Value, closure any) Value {
+	return descriptor_get_wrapped_attribute(ts, cast[staticmethod](self.O).smCallable, self, "__annotations__")
+}
+
+func sm_set___annotations__(ts *ThreadState, self, value Value, closure any) int {
+	return descriptor_set_wrapped_attribute(ts, self, "__annotations__", value, "staticmethod")
+}
+
+func sm_get___annotate__(ts *ThreadState, self Value, closure any) Value {
+	return descriptor_get_wrapped_attribute(ts, cast[staticmethod](self.O).smCallable, self, "__annotate__")
+}
+
+func sm_set___annotate__(ts *ThreadState, self, value Value, closure any) int {
+	return descriptor_set_wrapped_attribute(ts, self, "__annotate__", value, "staticmethod")
+}
+
+// sm_repr is repr(staticmethod).
+func sm_repr(ts *ThreadState, self Value) Value {
+	return PyUnicode_FromFormat(ts, "<staticmethod(%R)>", cast[staticmethod](self.O).smCallable)
+}
+
+// PyStaticMethod_New returns staticmethod(callable).
+func PyStaticMethod_New(ts *ThreadState, callable Value) Value {
+	smv := PyType_GenericAlloc(ts, &PyStaticMethod_Type, 0)
+	if !smv.IsNULL() {
+		cast[staticmethod](smv.O).smCallable = callable
+	}
+	return smv
+}
+
+// _PyClassMethod_GetFunc returns the callable of the classmethod self.
+func _PyClassMethod_GetFunc(self Value) Value { return cast[classmethod](self.O).cmCallable }
+
+// _PyStaticMethod_GetFunc returns the callable of the staticmethod self.
+func _PyStaticMethod_GetFunc(self Value) Value { return cast[staticmethod](self.O).smCallable }
+
+func init() {
+	PyFunction_Type = TypeObject{
+		TpName:       "function",
+		TpBasicsize:  160,
+		TpRepr:       func_repr,
+		TpCall:       func_vectorcall,
+		TpVectorcall: func_vectorcall,
+		TpGetattro:   PyObject_GenericGetAttr,
+		TpSetattro:   PyObject_GenericSetAttr,
+		TpFlags:      Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_HAVE_VECTORCALL | Py_TPFLAGS_METHOD_DESCRIPTOR,
+		TpDoc: "function(code, globals, name=None, argdefs=None, closure=None,\n" +
+			"         kwdefaults=None)\n--\n\n" +
+			"Create a function object.\n\n" +
+			"  code\n    a code object\n" +
+			"  globals\n    the globals dictionary\n" +
+			"  name\n    a string that overrides the name from the code object\n" +
+			"  argdefs\n    a tuple that specifies the default argument values\n" +
+			"  closure\n    a tuple that supplies the bindings for free variables\n" +
+			"  kwdefaults\n    a dictionary that specifies the default keyword argument values",
+		TpWeaklistoffset: 96,
+		TpMembers: []PyMemberDef{
+			{Name: "__closure__", Flags: Py_READONLY, ReadOnly: true, Get: func(ts *ThreadState, obj Value) Value {
+				if c := asFunction(obj).funcClosure; c != nil {
+					return c.value()
+				}
+				return Py_None
+			}},
+			objectMember[PyFunctionObject]("__doc__", func(f *PyFunctionObject) *Value { return &f.funcDoc }, ""),
+			readonlyValueMember("__globals__", func(f *PyFunctionObject) Value { return f.funcGlobals.value() }),
+			objectMember[PyFunctionObject]("__module__", func(f *PyFunctionObject) *Value { return &f.funcModule }, ""),
+			readonlyValueMember("__builtins__", func(f *PyFunctionObject) Value { return f.funcBuiltins.value() }),
+		},
+		TpGetset: []PyGetSetDef{
+			{Name: "__code__", Get: func_get_code, Set: func_set_code},
+			{Name: "__defaults__", Get: func_get_defaults, Set: func_set_defaults},
+			{Name: "__kwdefaults__", Get: func_get_kwdefaults, Set: func_set_kwdefaults},
+			{Name: "__annotations__", Get: function___annotations___get, Set: function___annotations___set,
+				Doc: "Dict of annotations in a function object."},
+			{Name: "__annotate__", Get: function___annotate___get, Set: function___annotate___set,
+				Doc: "Get the code object for a function."},
+			{Name: "__dict__", Get: PyObject_GenericGetDict, Set: PyObject_GenericSetDict},
+			{Name: "__name__", Get: func_get_name, Set: func_set_name},
+			{Name: "__qualname__", Get: func_get_qualname, Set: func_set_qualname},
+			{Name: "__type_params__", Get: function___type_params___get, Set: function___type_params___set,
+				Doc: "Get the declared type parameters for a function."},
+		},
+		TpDescrGet:   func_descr_get,
+		TpDictoffset: 80,
+		TpNew:        func_new,
+		layout:       layoutOfWeak(unsafeOffsetofFuncDict, func(o *PyFunctionObject) **weakrefList { return &o.funcWeakreflist }),
+	}
+	PyClassMethod_Type = TypeObject{
+		TpName:      "classmethod",
+		TpBasicsize: 32,
+		TpRepr:      cm_repr,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
+		TpDoc: "classmethod(function, /)\n--\n\n" +
+			"Convert a function to be a class method.\n\n" +
+			"A class method receives the class as implicit first argument,\n" +
+			"just like an instance method receives the instance.\n" +
+			"To declare a class method, use this idiom:\n\n" +
+			"  class C:\n" +
+			"      @classmethod\n" +
+			"      def f(cls, arg1, arg2, argN):\n" +
+			"          ...\n\n" +
+			"It can be called either on the class (e.g. C.f()) or on an instance\n" +
+			"(e.g. C().f()).  The instance is ignored except for its class.\n" +
+			"If a class method is called for a derived class, the derived class\n" +
+			"object is passed as the implied first argument.\n\n" +
+			"Class methods are different than C++ or Java static methods.\n" +
+			"If you want those, see the staticmethod builtin.",
+		TpMembers: []PyMemberDef{
+			readonlyMember(objectMember[classmethod]("__func__", func(c *classmethod) *Value { return &c.cmCallable }, "")),
+			readonlyMember(objectMember[classmethod]("__wrapped__", func(c *classmethod) *Value { return &c.cmCallable }, "")),
+		},
+		TpMethods: []PyMethodDef{ // cm_methodlist
+			{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS},
+		},
+		TpGetset: []PyGetSetDef{
+			{Name: "__isabstractmethod__", Get: cm_get___isabstractmethod__},
+			{Name: "__dict__", Get: PyObject_GenericGetDict, Set: PyObject_GenericSetDict},
+			{Name: "__annotations__", Get: cm_get___annotations__, Set: cm_set___annotations__},
+			{Name: "__annotate__", Get: cm_get___annotate__, Set: cm_set___annotate__},
+		},
+		TpDescrGet:   cm_descr_get,
+		TpDictoffset: 24,
+		TpInit:       cm_init,
+		TpNew:        cm_new,
+		layout:       layoutOf[classmethod](unsafeOffsetofCmDict),
+	}
+	PyStaticMethod_Type = TypeObject{
+		TpName:      "staticmethod",
+		TpBasicsize: 32,
+		TpRepr:      sm_repr,
+		TpCall:      sm_call,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
+		TpDoc: "staticmethod(function, /)\n--\n\n" +
+			"Convert a function to be a static method.\n\n" +
+			"A static method does not receive an implicit first argument.\n" +
+			"To declare a static method, use this idiom:\n\n" +
+			"     class C:\n" +
+			"         @staticmethod\n" +
+			"         def f(arg1, arg2, argN):\n" +
+			"             ...\n\n" +
+			"It can be called either on the class (e.g. C.f()) or on an instance\n" +
+			"(e.g. C().f()). Both the class and the instance are ignored, and\n" +
+			"neither is passed implicitly as the first argument to the method.\n\n" +
+			"Static methods in Python are similar to those found in Java or C++.\n" +
+			"For a more advanced concept, see the classmethod builtin.",
+		TpMembers: []PyMemberDef{
+			readonlyMember(objectMember[staticmethod]("__func__", func(s *staticmethod) *Value { return &s.smCallable }, "")),
+			readonlyMember(objectMember[staticmethod]("__wrapped__", func(s *staticmethod) *Value { return &s.smCallable }, "")),
+		},
+		TpMethods: []PyMethodDef{ // sm_methodlist
+			{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS},
+		},
+		TpGetset: []PyGetSetDef{
+			{Name: "__isabstractmethod__", Get: sm_get___isabstractmethod__},
+			{Name: "__dict__", Get: PyObject_GenericGetDict, Set: PyObject_GenericSetDict},
+			{Name: "__annotations__", Get: sm_get___annotations__, Set: sm_set___annotations__},
+			{Name: "__annotate__", Get: sm_get___annotate__, Set: sm_set___annotate__},
+		},
+		TpDescrGet:   sm_descr_get,
+		TpDictoffset: 24,
+		TpInit:       sm_init,
+		TpNew:        sm_new,
+		layout:       layoutOf[staticmethod](unsafeOffsetofSmDict),
+	}
+	registerStaticType(&PyFunction_Type)
+	registerStaticType(&PyClassMethod_Type)
+	registerStaticType(&PyStaticMethod_Type)
+}
+
+var (
+	unsafeOffsetofFuncDict = unsafe.Offsetof(PyFunctionObject{}.funcDict)
+	unsafeOffsetofCmDict   = unsafe.Offsetof(classmethod{}.cmDict)
+	unsafeOffsetofSmDict   = unsafe.Offsetof(staticmethod{}.smDict)
+)

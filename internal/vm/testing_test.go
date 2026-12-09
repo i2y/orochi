@@ -1,0 +1,97 @@
+package vm
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
+)
+
+// newTestThreadState returns the thread state of a new interpreter.
+func newTestThreadState(t testing.TB) *ThreadState {
+	t.Helper()
+	_, ts, err := newInterpreter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts
+}
+
+// newInitializedThreadState returns the thread state of a new interpreter
+// initialized as Py_InitializeFromConfig initializes one with the isolated
+// configuration (-I), as the C API expects it: with builtins, sys and the
+// interpreter's exception types (ExceptionGroup). Its standard streams read
+// nothing and write to a buffer that the test log shows on failure.
+func newInitializedThreadState(t testing.TB) *ThreadState {
+	t.Helper()
+	var out strings.Builder
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &out
+	config.Stderr = &out
+	config.WriteBytecode = 0
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, out.String())
+	}
+	t.Cleanup(func() {
+		if t.Failed() && out.Len() > 0 {
+			t.Logf("the interpreter's output:\n%s", out.String())
+		}
+	})
+	return ts
+}
+
+// cpython returns the path of CPython 3.14 (OROCHI_CPYTHON, else
+// /opt/homebrew/bin/python3), skipping the test when there is none.
+func cpython(t testing.TB) string {
+	t.Helper()
+	path := os.Getenv("OROCHI_CPYTHON")
+	if path == "" {
+		path = "/opt/homebrew/bin/python3"
+	}
+	out, err := exec.Command(path, "-c", "import sys; print(sys.version_info[:2] == (3, 14))").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "True" {
+		t.Skip("CPython 3.14 not found")
+	}
+	return path
+}
+
+// runCPython runs the Python source src with CPython 3.14 and returns its
+// standard output.
+func runCPython(t testing.TB, src string) string {
+	t.Helper()
+	// Not -I: isolated mode implies -E, which ignores PYTHONHASHSEED.
+	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd.Env = cpytest.Env()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("python3: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+// mustOK fails the test when v is NULL, reporting the exception.
+func mustOK(t testing.TB, ts *ThreadState, v Value) Value {
+	t.Helper()
+	if v.IsNULL() {
+		t.Fatalf("unexpected exception: %s", formatExceptionForPanic(ts))
+	}
+	return v
+}
+
+// reprOf returns repr(v) as a Go string.
+func reprOf(t testing.TB, ts *ThreadState, v Value) string {
+	t.Helper()
+	return asStr(mustOK(t, ts, PyObject_Repr(ts, v))).goString()
+}
+
+// TestMain fixes the hash secret as PYTHONHASHSEED=0 does, so that the
+// iteration order of sets matches CPython run with PYTHONHASHSEED=0.
+func TestMain(m *testing.M) {
+	os.Setenv("PYTHONHASHSEED", "0")
+	os.Exit(m.Run())
+}

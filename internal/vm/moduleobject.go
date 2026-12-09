@@ -1,0 +1,911 @@
+// Translates Objects/moduleobject.c of CPython 3.14.6: modules. orochi:
+// a module written in Go is described by a PyModuleDef of Go functions;
+// multi-phase initialization slots, module state of a given size and the
+// extension-module API (PyModule_FromDefAndSpec2, the ABI checks, GIL
+// slots) are left out.
+
+package vm
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"unsafe"
+)
+
+// PyModuleDef describes a module written in Go.
+type PyModuleDef struct {
+	MName    string
+	MDoc     string
+	MMethods []PyMethodDef
+	// MExec, when not nil, runs after the methods are added (CPython's
+	// Py_mod_exec slot).
+	MExec func(ts *ThreadState, module Value) int
+}
+
+// PyModuleObject is a module.
+type PyModuleObject struct {
+	Object
+	mdDict     *DictObject
+	mdDef      *PyModuleDef
+	mdState    any
+	mdWeaklist *weakrefList
+	// for logging purposes after md_dict is cleared
+	mdName Value
+}
+
+// PyModule_Type is the type of modules.
+var PyModule_Type TypeObject
+
+// PyModule_Check reports whether op is a module.
+func PyModule_Check(op Value) bool { return PyObject_TypeCheck(op, &PyModule_Type) }
+
+// PyModule_CheckExact reports whether op is an exact module.
+func PyModule_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyModule_Type) }
+
+// asModule returns the module op refers to.
+func asModule(op Value) *PyModuleObject { return cast[PyModuleObject](op.O) }
+
+// _PyModule_GetDict returns the dict of the module mod.
+func _PyModule_GetDict(mod Value) *DictObject { return asModule(mod).mdDict }
+
+// module_init_dict sets the module attributes that every module has.
+func module_init_dict(ts *ThreadState, mod *PyModuleObject, mdDict *DictObject, name, doc Value) int {
+	if doc.IsNULL() {
+		doc = Py_None
+	}
+	d := mdDict.value()
+	if PyDict_SetItem(ts, d, internedValue(ts, "__name__"), name) != 0 {
+		return -1
+	}
+	if PyDict_SetItem(ts, d, internedValue(ts, "__doc__"), doc) != 0 {
+		return -1
+	}
+	if PyDict_SetItem(ts, d, internedValue(ts, "__package__"), Py_None) != 0 {
+		return -1
+	}
+	if PyDict_SetItem(ts, d, internedValue(ts, "__loader__"), Py_None) != 0 {
+		return -1
+	}
+	if PyDict_SetItem(ts, d, internedValue(ts, "__spec__"), Py_None) != 0 {
+		return -1
+	}
+	if PyUnicode_CheckExact(name) {
+		mod.mdName = name
+	}
+	return 0
+}
+
+// new_module_notrack allocates a module of type mt with an empty dict.
+func new_module_notrack(ts *ThreadState, mt *TypeObject) *PyModuleObject {
+	mv := PyType_GenericAlloc(ts, mt, 0)
+	if mv.IsNULL() {
+		return nil
+	}
+	m := asModule(mv)
+	m.mdDef = nil
+	m.mdState = nil
+	m.mdWeaklist = nil
+	m.mdName = NULL
+	m.mdDict = newDict()
+	return m
+}
+
+// new_module is module.__new__.
+func new_module(ts *ThreadState, mt *TypeObject, args *TupleObject, kws *DictObject) Value {
+	m := new_module_notrack(ts, mt)
+	if m == nil {
+		return NULL
+	}
+	return valueOf(m)
+}
+
+// PyModule_NewObject returns a new module named name.
+func PyModule_NewObject(ts *ThreadState, name Value) Value {
+	m := new_module_notrack(ts, &PyModule_Type)
+	if m == nil {
+		return NULL
+	}
+	if module_init_dict(ts, m, m.mdDict, name, NULL) != 0 {
+		return NULL
+	}
+	return valueOf(m)
+}
+
+// PyModule_New returns a new module named name.
+func PyModule_New(ts *ThreadState, name string) Value {
+	return PyModule_NewObject(ts, PyUnicode_FromString(name))
+}
+
+// _add_methods_to_object adds the functions of functions to module, bound
+// to it.
+func _add_methods_to_object(ts *ThreadState, module, name Value, functions []PyMethodDef) int {
+	for i := range functions {
+		fdef := &functions[i]
+		if fdef.MlFlags&METH_CLASS != 0 || fdef.MlFlags&METH_STATIC != 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "module functions cannot set METH_CLASS or METH_STATIC")
+			return -1
+		}
+		fn := PyCFunction_NewEx(fdef, module, name)
+		if fn.IsNULL() {
+			return -1
+		}
+		if PyObject_SetAttrString(ts, module, fdef.MlName, fn) != 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// PyModule_FromDef returns the module that def describes, with its
+// functions added and its exec function run (CPython's PyModule_Create
+// followed by PyModule_ExecDef).
+func PyModule_FromDef(ts *ThreadState, def *PyModuleDef) Value {
+	m := PyModule_New(ts, def.MName)
+	if m.IsNULL() {
+		return NULL
+	}
+	asModule(m).mdDef = def
+	nameobj := PyUnicode_FromString(def.MName)
+	if def.MMethods != nil {
+		if _add_methods_to_object(ts, m, nameobj, def.MMethods) != 0 {
+			return NULL
+		}
+	}
+	if def.MDoc != "" {
+		if PyModule_SetDocString(ts, m, def.MDoc) != 0 {
+			return NULL
+		}
+	}
+	if def.MExec != nil {
+		if def.MExec(ts, m) != 0 {
+			if PyErr_Occurred(ts) == nil {
+				PyErr_Format(ts, PyExc_SystemError, "execution of module %U failed without setting an exception", nameobj)
+			}
+			return NULL
+		}
+		if PyErr_Occurred(ts) != nil {
+			_PyErr_FormatFromCause(ts, PyExc_SystemError, "execution of module %U raised unreported exception", nameobj)
+			return NULL
+		}
+	}
+	return m
+}
+
+// PyModule_AddFunctions adds the functions to the module m.
+func PyModule_AddFunctions(ts *ThreadState, m Value, functions []PyMethodDef) int {
+	name := PyModule_GetNameObject(ts, m)
+	if name.IsNULL() {
+		return -1
+	}
+	return _add_methods_to_object(ts, m, name, functions)
+}
+
+// PyModule_SetDocString sets the __doc__ of the module m.
+func PyModule_SetDocString(ts *ThreadState, m Value, doc string) int {
+	v := PyUnicode_FromString(doc)
+	if PyObject_SetAttr(ts, m, internedValue(ts, "__doc__"), v) != 0 {
+		return -1
+	}
+	return 0
+}
+
+// PyModule_GetDict returns the dict of the module m.
+func PyModule_GetDict(ts *ThreadState, m Value) Value {
+	if !PyModule_Check(m) {
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+	return _PyModule_GetDict(m).value()
+}
+
+// PyModule_GetNameObject returns the __name__ of the module mod.
+func PyModule_GetNameObject(ts *ThreadState, mod Value) Value {
+	if !PyModule_Check(mod) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	dict := asModule(mod).mdDict
+	var name Value
+	if dict != nil {
+		if PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__name__"), &name) > 0 {
+			if PyUnicode_Check(name) {
+				return name
+			}
+		}
+	}
+	if PyErr_Occurred(ts) == nil {
+		PyErr_SetString(ts, PyExc_SystemError, "nameless module")
+	}
+	return NULL
+}
+
+// _PyModule_GetFilenameObject returns the __file__ of the module mod, or
+// None when it has none (or a bogus one).
+func _PyModule_GetFilenameObject(ts *ThreadState, mod Value) Value {
+	// We return None to indicate "not found" or "bogus".
+	if !PyModule_Check(mod) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	dict := asModule(mod).mdDict
+	if dict == nil {
+		// The module has been tampered with.
+		return Py_None
+	}
+	var fileobj Value
+	res := PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__file__"), &fileobj)
+	if res < 0 {
+		return NULL
+	}
+	if res == 0 {
+		// __file__ isn't set. There are several reasons why this might be
+		// so, most of them valid reasons. If it's the __main__ module then
+		// we're running the REPL or with -c. Otherwise it's a namespace
+		// package or other module with a loader that isn't disk-based. It
+		// could also be that a user created a module manually but without
+		// manually setting __file__.
+		return Py_None
+	}
+	if !PyUnicode_Check(fileobj) {
+		return Py_None
+	}
+	return fileobj
+}
+
+// PyModule_GetFilenameObject returns the __file__ of the module mod.
+func PyModule_GetFilenameObject(ts *ThreadState, mod Value) Value {
+	fileobj := _PyModule_GetFilenameObject(ts, mod)
+	if fileobj.IsNULL() {
+		return NULL
+	}
+	if Is(fileobj, Py_None) {
+		PyErr_SetString(ts, PyExc_SystemError, "module filename missing")
+		return NULL
+	}
+	return fileobj
+}
+
+// PyModule_GetDef returns the PyModuleDef of the module m, or nil.
+func PyModule_GetDef(ts *ThreadState, m Value) *PyModuleDef {
+	if !PyModule_Check(m) {
+		PyErr_BadArgument(ts)
+		return nil
+	}
+	return asModule(m).mdDef
+}
+
+// PyModule_GetState returns the state of the module m.
+func PyModule_GetState(ts *ThreadState, m Value) any {
+	if !PyModule_Check(m) {
+		PyErr_BadArgument(ts)
+		return nil
+	}
+	return asModule(m).mdState
+}
+
+// PyModule_SetState sets the state of the module m. orochi: CPython
+// allocates m_size bytes of state; a Go module keeps any Go value.
+func PyModule_SetState(m Value, state any) { asModule(m).mdState = state }
+
+var moduleInitParser = _PyArg_Parser{keywords: []string{"name", "doc"}, fname: "module"}
+
+// module___init__ is module.__init__(name, doc=None): the name must be a
+// string; the optional doc argument can have any type.
+func module___init__(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
+	var name, doc Value
+	if !_PyArg_UnpackKeywordsTo(ts, &moduleInitParser, args.ObItem, len(args.ObItem), kwargs, nil, 1, 2, 0, &name, &doc) {
+		return -1
+	}
+	if !PyUnicode_Check(name) {
+		_PyArg_BadArgument(ts, "module", "argument 'name'", "str", name)
+		return -1
+	}
+	if doc.IsNULL() {
+		doc = Py_None
+	}
+	m := asModule(self)
+	return module_init_dict(ts, m, m.mdDict, name, doc)
+}
+
+// module_repr is repr(module): importlib._bootstrap._module_repr.
+func module_repr(ts *ThreadState, self Value) Value {
+	return _PyImport_ImportlibModuleRepr(ts, self)
+}
+
+// _PyImport_ImportlibModuleRepr returns importlib's repr of the module m.
+// orochi: until importlib is set up, a Go translation of _module_repr and
+// _module_repr_from_spec of Lib/importlib/_bootstrap.py gives it.
+func _PyImport_ImportlibModuleRepr(ts *ThreadState, m Value) Value {
+	if importlib := ts.interp.importlib; !importlib.IsNULL() {
+		return PyObject_CallMethodOneArg(ts, importlib, internedValue(ts, "_module_repr"), m)
+	}
+	getattr := func(obj Value, name string, out *Value) int {
+		return PyObject_GetOptionalAttr(ts, obj, internedValue(ts, name), out)
+	}
+	repr := func(v Value) (string, bool) {
+		r := PyObject_Repr(ts, v)
+		if r.IsNULL() {
+			return "", false
+		}
+		return asStr(r).goString(), true
+	}
+	var loader, spec Value
+	if getattr(m, "__loader__", &loader) < 0 {
+		return NULL
+	}
+	if loader.IsNULL() {
+		loader = Py_None
+	}
+	if getattr(m, "__spec__", &spec) < 0 {
+		return NULL
+	}
+	if !spec.IsNULL() {
+		truth := PyObject_IsTrue(ts, spec)
+		if truth < 0 {
+			return NULL
+		}
+		if truth > 0 {
+			return module_repr_from_spec(ts, spec)
+		}
+	}
+	// Fall through to a catch-all which always succeeds.
+	var name, filename Value
+	if getattr(m, "__name__", &name) < 0 {
+		return NULL
+	}
+	nameRepr := "'?'"
+	if !name.IsNULL() {
+		r, ok := repr(name)
+		if !ok {
+			return NULL
+		}
+		nameRepr = r
+	}
+	if getattr(m, "__file__", &filename) < 0 {
+		return NULL
+	}
+	if filename.IsNULL() {
+		if Is(loader, Py_None) {
+			return PyUnicode_FromString("<module " + nameRepr + ">")
+		}
+		loaderRepr, ok := repr(loader)
+		if !ok {
+			return NULL
+		}
+		return PyUnicode_FromString("<module " + nameRepr + " (" + loaderRepr + ")>")
+	}
+	fileRepr, ok := repr(filename)
+	if !ok {
+		return NULL
+	}
+	return PyUnicode_FromString("<module " + nameRepr + " from " + fileRepr + ">")
+}
+
+// module_repr_from_spec is _module_repr_from_spec of importlib: the repr
+// of a module from its spec. orochi: the namespace loader case comes with
+// importlib.
+func module_repr_from_spec(ts *ThreadState, spec Value) Value {
+	attr := func(name string) Value { return PyObject_GetAttr(ts, spec, internedValue(ts, name)) }
+	repr := func(v Value) (string, bool) {
+		r := PyObject_Repr(ts, v)
+		if r.IsNULL() {
+			return "", false
+		}
+		return asStr(r).goString(), true
+	}
+	specName := attr("name")
+	if specName.IsNULL() {
+		return NULL
+	}
+	name := specName
+	if Is(name, Py_None) {
+		name = PyUnicode_FromString("?")
+	}
+	nameRepr, ok := repr(name)
+	if !ok {
+		return NULL
+	}
+	origin := attr("origin")
+	if origin.IsNULL() {
+		return NULL
+	}
+	if Is(origin, Py_None) {
+		loader := attr("loader")
+		if loader.IsNULL() {
+			return NULL
+		}
+		if Is(loader, Py_None) {
+			return PyUnicode_FromString("<module " + nameRepr + ">")
+		}
+		loaderRepr, ok := repr(loader)
+		if !ok {
+			return NULL
+		}
+		return PyUnicode_FromString("<module " + nameRepr + " (" + loaderRepr + ")>")
+	}
+	hasLocation := attr("has_location")
+	if hasLocation.IsNULL() {
+		return NULL
+	}
+	truth := PyObject_IsTrue(ts, hasLocation)
+	if truth < 0 {
+		return NULL
+	}
+	if truth > 0 {
+		originRepr, ok := repr(origin)
+		if !ok {
+			return NULL
+		}
+		return PyUnicode_FromString("<module " + nameRepr + " from " + originRepr + ">")
+	}
+	specNameRepr, ok := repr(specName)
+	if !ok {
+		return NULL
+	}
+	originStr := PyObject_Str(ts, origin)
+	if originStr.IsNULL() {
+		return NULL
+	}
+	return PyUnicode_FromString("<module " + specNameRepr + " (" + asStr(originStr).goString() + ")>")
+}
+
+// _PyModuleSpec_IsInitializing reports whether the "_initializing"
+// attribute of the module spec is set to true.
+func _PyModuleSpec_IsInitializing(ts *ThreadState, spec Value) int {
+	if spec.IsNULL() {
+		return 0
+	}
+	var value Value
+	rc := PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "_initializing"), &value)
+	if rc > 0 {
+		rc = PyObject_IsTrue(ts, value)
+	}
+	return rc
+}
+
+// _PyModuleSpec_IsUninitializedSubmodule reports whether the submodule name
+// is in the "_uninitialized_submodules" attribute of the module spec.
+func _PyModuleSpec_IsUninitializedSubmodule(ts *ThreadState, spec, name Value) int {
+	if spec.IsNULL() {
+		return 0
+	}
+	var value Value
+	rc := PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "_uninitialized_submodules"), &value)
+	if rc > 0 {
+		rc = PySequence_Contains(ts, value, name)
+	}
+	return rc
+}
+
+// _PyModuleSpec_GetFileOrigin stores the origin of spec in *pOrigin and
+// returns 1 when it is a location (a str), else 0, or -1 on error.
+func _PyModuleSpec_GetFileOrigin(ts *ThreadState, spec Value, pOrigin *Value) int {
+	var hasLocation Value
+	rc := PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "has_location"), &hasLocation)
+	if rc <= 0 {
+		return rc
+	}
+	// If origin is not a location, or doesn't exist, or is not a str, we
+	// could consider falling back to module.__file__. But the cases in
+	// which module.__file__ is not __spec__.origin are cases in which we
+	// probably shouldn't be guessing.
+	rc = PyObject_IsTrue(ts, hasLocation)
+	if rc <= 0 {
+		return rc
+	}
+	// has_location is true, so origin is a location
+	var origin Value
+	rc = PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "origin"), &origin)
+	if rc <= 0 {
+		return rc
+	}
+	if !PyUnicode_Check(origin) {
+		return 0
+	}
+	*pOrigin = origin
+	return 1
+}
+
+// _PyModule_IsPossiblyShadowing returns 1 if the module at origin could be
+// shadowing a module of the same name later in the module search path, 0
+// otherwise (or if we aren't sure), and -1 on error. The condition is
+// basically:
+//
+//	root = os.path.dirname(origin.removesuffix(os.sep + "__init__.py"))
+//	return not sys.flags.safe_path and root == (sys.path[0] or os.getcwd())
+func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
+	if origin.IsNULL() {
+		return 0
+	}
+	// not sys.flags.safe_path
+	config := &ts.interp.config
+	if config.safePath {
+		return 0
+	}
+	// root = os.path.dirname(origin.removesuffix(os.sep + "__init__.py"))
+	root, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(origin))
+	if !ok {
+		return -1
+	}
+	sep := strings.LastIndexByte(root, filepath.Separator)
+	if sep < 0 {
+		return 0
+	}
+	// If it's a package then we need to look one directory further up
+	if root[sep+1:] == "__init__.py" {
+		root = root[:sep]
+		sep = strings.LastIndexByte(root, filepath.Separator)
+		if sep < 0 {
+			return 0
+		}
+	}
+	root = root[:sep]
+	// sys.path[0] or os.getcwd()
+	if !config.haveSysPath0 {
+		return 0
+	}
+	sysPath0 := config.sysPath0
+	if sysPath0 == "" {
+		// if sys.path[0] == "", treat it as if it were the current
+		// directory
+		wd, err := os.Getwd()
+		if err != nil {
+			// If we failed to getcwd, don't raise an exception and
+			// instead let the caller proceed assuming no shadowing
+			return 0
+		}
+		sysPath0 = wd
+	}
+	return b2i(sysPath0 == root)
+}
+
+// _Py_module_getattro_impl looks name up on the module m, then calls the
+// module's __getattr__; with suppress it suppresses AttributeError.
+func _Py_module_getattro_impl(ts *ThreadState, m *PyModuleObject, name *StrObject, suppress bool) Value {
+	attr := _PyObject_GenericGetAttrWithDict(ts, valueOf(m), name, nil, suppress)
+	if !attr.IsNULL() {
+		return attr
+	}
+	if suppress {
+		if PyErr_Occurred(ts) != nil {
+			// pass up non-AttributeError exception
+			return NULL
+		}
+	} else {
+		if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+			// pass up non-AttributeError exception
+			return NULL
+		}
+		PyErr_Clear(ts)
+	}
+	var getattr Value
+	if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__getattr__"), &getattr) < 0 {
+		return NULL
+	}
+	if !getattr.IsNULL() {
+		result := PyObject_CallOneArg(ts, getattr, name.value())
+		if result.IsNULL() && suppress && PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+			// suppress AttributeError
+			PyErr_Clear(ts)
+		}
+		return result
+	}
+	// The attribute was not found. We make a best effort attempt at a
+	// useful error message, but only if we're not suppressing
+	// AttributeError.
+	if suppress {
+		return NULL
+	}
+	var modName Value
+	if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__name__"), &modName) < 0 {
+		return NULL
+	}
+	if modName.IsNULL() || !PyUnicode_Check(modName) {
+		PyErr_Format(ts, PyExc_AttributeError, "module has no attribute '%U'", name)
+		return NULL
+	}
+	var spec Value
+	if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__spec__"), &spec) < 0 {
+		return NULL
+	}
+	if spec.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError, "module '%U' has no attribute '%U'", modName, name)
+		return NULL
+	}
+	var origin Value
+	if _PyModuleSpec_GetFileOrigin(ts, spec, &origin) < 0 {
+		return NULL
+	}
+	isPossiblyShadowing := _PyModule_IsPossiblyShadowing(ts, origin)
+	if isPossiblyShadowing < 0 {
+		return NULL
+	}
+	isPossiblyShadowingStdlib := 0
+	if isPossiblyShadowing != 0 {
+		var stdlibModules Value
+		if _PySys_GetOptionalAttrString(ts, "stdlib_module_names", &stdlibModules) < 0 {
+			return NULL
+		}
+		if !stdlibModules.IsNULL() && PyAnySet_Check(stdlibModules) {
+			isPossiblyShadowingStdlib = PySet_Contains(ts, stdlibModules, modName)
+			if isPossiblyShadowingStdlib < 0 {
+				return NULL
+			}
+		}
+	}
+	if isPossiblyShadowingStdlib != 0 {
+		PyErr_Format(ts, PyExc_AttributeError,
+			"module '%U' has no attribute '%U' "+
+				"(consider renaming '%U' since it has the same "+
+				"name as the standard library module named '%U' "+
+				"and prevents importing that standard library module)",
+			modName, name, origin, modName)
+	} else {
+		rc := _PyModuleSpec_IsInitializing(ts, spec)
+		if rc < 0 {
+			return NULL
+		} else if rc > 0 {
+			if isPossiblyShadowing != 0 {
+				// For non-stdlib modules, only mention the possibility of
+				// shadowing if the module is being initialized.
+				PyErr_Format(ts, PyExc_AttributeError,
+					"module '%U' has no attribute '%U' "+
+						"(consider renaming '%U' if it has the same name "+
+						"as a library you intended to import)",
+					modName, name, origin)
+			} else if !origin.IsNULL() {
+				PyErr_Format(ts, PyExc_AttributeError,
+					"partially initialized "+
+						"module '%U' from '%U' has no attribute '%U' "+
+						"(most likely due to a circular import)",
+					modName, origin, name)
+			} else {
+				PyErr_Format(ts, PyExc_AttributeError,
+					"partially initialized "+
+						"module '%U' has no attribute '%U' "+
+						"(most likely due to a circular import)",
+					modName, name)
+			}
+		} else {
+			rc = _PyModuleSpec_IsUninitializedSubmodule(ts, spec, name.value())
+			if rc > 0 {
+				PyErr_Format(ts, PyExc_AttributeError,
+					"cannot access submodule '%U' of module '%U' "+
+						"(most likely due to a circular import)",
+					name, modName)
+			} else if rc == 0 {
+				PyErr_Format(ts, PyExc_AttributeError, "module '%U' has no attribute '%U'", modName, name)
+			}
+		}
+	}
+	return NULL
+}
+
+// _Py_module_getattro is the tp_getattro of modules.
+func _Py_module_getattro(ts *ThreadState, self Value, name *StrObject) Value {
+	return _Py_module_getattro_impl(ts, asModule(self), name, false)
+}
+
+// module_dir is module.__dir__(): the module's __dir__ function, or the
+// keys of its dict.
+func module_dir(ts *ThreadState, self Value) Value {
+	var result Value
+	dict := PyObject_GetAttr(ts, self, internedValue(ts, "__dict__"))
+	if !dict.IsNULL() {
+		if PyDict_Check(dict) {
+			dirfunc := PyDict_GetItemWithError(ts, dict, internedValue(ts, "__dir__"))
+			if !dirfunc.IsNULL() {
+				result = _PyObject_CallNoArgs(ts, dirfunc)
+			} else if PyErr_Occurred(ts) == nil {
+				result = PyDict_Keys(dict)
+			}
+		} else {
+			PyErr_Format(ts, PyExc_TypeError, "<module>.__dict__ is not a dictionary")
+		}
+	}
+	return result
+}
+
+// module_get_dict returns the __dict__ of m, which must be a dict.
+func module_get_dict(ts *ThreadState, m Value) Value {
+	dict := PyObject_GetAttr(ts, m, internedValue(ts, "__dict__"))
+	if dict.IsNULL() {
+		return NULL
+	}
+	if !PyDict_Check(dict) {
+		PyErr_Format(ts, PyExc_TypeError, "<module>.__dict__ is not a dictionary")
+		return NULL
+	}
+	return dict
+}
+
+// module_get_annotate is module.__annotate__.
+func module_get_annotate(ts *ThreadState, self Value, closure any) Value {
+	dict := module_get_dict(ts, self)
+	if dict.IsNULL() {
+		return NULL
+	}
+	var annotate Value
+	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate__"), &annotate) == 0 {
+		annotate = Py_None
+		if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate__"), annotate) == -1 {
+			annotate = NULL
+		}
+	}
+	return annotate
+}
+
+// module_set_annotate sets module.__annotate__.
+func module_set_annotate(ts *ThreadState, self, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError, "cannot delete __annotate__ attribute")
+		return -1
+	}
+	dict := module_get_dict(ts, self)
+	if dict.IsNULL() {
+		return -1
+	}
+	if !Is(value, Py_None) && !PyCallable_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__annotate__ must be callable or None")
+		return -1
+	}
+	if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate__"), value) == -1 {
+		return -1
+	}
+	if !Is(value, Py_None) {
+		if PyDict_Pop(ts, dict, internedValue(ts, "__annotations__"), nil) == -1 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// module_get_annotations is module.__annotations__.
+func module_get_annotations(ts *ThreadState, self Value, closure any) Value {
+	m := asModule(self)
+	dict := module_get_dict(ts, self)
+	if dict.IsNULL() {
+		return NULL
+	}
+	var annotations Value
+	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotations__"), &annotations) == 0 {
+		var spec Value
+		if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__spec__"), &spec) < 0 {
+			return NULL
+		}
+		isInitializing := false
+		if !spec.IsNULL() {
+			rc := _PyModuleSpec_IsInitializing(ts, spec)
+			if rc < 0 {
+				return NULL
+			}
+			if rc != 0 {
+				isInitializing = true
+			}
+		}
+		var annotate Value
+		annotateResult := PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate__"), &annotate)
+		if annotateResult < 0 {
+			return NULL
+		}
+		if annotateResult == 1 && PyCallable_Check(annotate) {
+			annotations = PyObject_CallOneArg(ts, annotate, MakeInt(1))
+			if annotations.IsNULL() {
+				return NULL
+			}
+			if !PyDict_Check(annotations) {
+				return PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
+					Py_TYPE(annotations).TpName)
+			}
+		} else {
+			annotations = PyDict_New()
+		}
+		// Do not cache annotations if the module is still initializing
+		if !annotations.IsNULL() && !isInitializing {
+			if PyDict_SetItem(ts, dict, internedValue(ts, "__annotations__"), annotations) != 0 {
+				annotations = NULL
+			}
+		}
+	}
+	return annotations
+}
+
+// module_set_annotations sets or deletes module.__annotations__.
+func module_set_annotations(ts *ThreadState, self, value Value, closure any) int {
+	dict := module_get_dict(ts, self)
+	if dict.IsNULL() {
+		return -1
+	}
+	var ret int
+	if !value.IsNULL() {
+		// set
+		ret = PyDict_SetItem(ts, dict, internedValue(ts, "__annotations__"), value)
+	} else {
+		// delete
+		ret = PyDict_Pop(ts, dict, internedValue(ts, "__annotations__"), nil)
+		if ret == 0 {
+			PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__annotations__"))
+			ret = -1
+		} else if ret > 0 {
+			ret = 0
+		}
+	}
+	if ret == 0 && PyDict_Pop(ts, dict, internedValue(ts, "__annotate__"), nil) < 0 {
+		ret = -1
+	}
+	return ret
+}
+
+// PyModule_AddObjectRef adds value to the module mod as name.
+func PyModule_AddObjectRef(ts *ThreadState, mod Value, name string, value Value) int {
+	if !PyModule_Check(mod) {
+		PyErr_SetString(ts, PyExc_TypeError, "PyModule_AddObjectRef() first argument must be a module")
+		return -1
+	}
+	if value.IsNULL() {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_SystemError, "PyModule_AddObjectRef() must be called with an exception raised if value is NULL")
+		}
+		return -1
+	}
+	return PyDict_SetItemString(ts, _PyModule_GetDict(mod).value(), name, value)
+}
+
+// PyModule_Add is PyModule_AddObjectRef.
+func PyModule_Add(ts *ThreadState, mod Value, name string, value Value) int {
+	return PyModule_AddObjectRef(ts, mod, name, value)
+}
+
+// PyModule_AddIntConstant adds the int value to the module m as name.
+func PyModule_AddIntConstant(ts *ThreadState, m Value, name string, value int64) int {
+	return PyModule_Add(ts, m, name, MakeInt(value))
+}
+
+// PyModule_AddStringConstant adds the str value to the module m as name.
+func PyModule_AddStringConstant(ts *ThreadState, m Value, name, value string) int {
+	return PyModule_Add(ts, m, name, PyUnicode_FromString(value))
+}
+
+// PyModule_AddType adds the type t to the module as its short name.
+func PyModule_AddType(ts *ThreadState, module Value, t *TypeObject) int {
+	if !_PyType_IsReady(t) && PyType_Ready(ts, t) < 0 {
+		return -1
+	}
+	name := t.TpName
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	return PyModule_AddObjectRef(ts, module, name, typeValue(t))
+}
+
+func init() {
+	PyModule_Type = TypeObject{
+		TpName:      "module",
+		TpBasicsize: 56,
+		TpRepr:      module_repr,
+		TpGetattro:  _Py_module_getattro,
+		TpSetattro:  PyObject_GenericSetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE,
+		TpDoc: "module(name, doc=None)\n--\n\n" +
+			"Create a module object.\n\n" +
+			"The name must be a string; the optional doc argument can have any type.",
+		TpWeaklistoffset: 40,
+		TpMethods: []PyMethodDef{
+			{MlName: "__dir__", MlMeth: methNoargs(module_dir), MlFlags: METH_NOARGS,
+				MlDoc: "__dir__() -> list\nspecialized dir() implementation"},
+		},
+		TpMembers: []PyMemberDef{
+			readonlyValueMember("__dict__", func(m *PyModuleObject) Value { return m.mdDict.value() }),
+		},
+		TpGetset: []PyGetSetDef{
+			{Name: "__annotations__", Get: module_get_annotations, Set: module_set_annotations},
+			{Name: "__annotate__", Get: module_get_annotate, Set: module_set_annotate},
+		},
+		TpDictoffset: 16,
+		TpInit:       module___init__,
+		TpNew:        new_module,
+		layout:       layoutOfWeak(unsafe.Offsetof(PyModuleObject{}.mdDict), func(o *PyModuleObject) **weakrefList { return &o.mdWeaklist }),
+	}
+	registerStaticType(&PyModule_Type)
+}

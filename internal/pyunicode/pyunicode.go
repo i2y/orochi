@@ -14,3 +14,11 @@ func IsXIDContinue(r rune) bool { return _PyUnicode_IsXidContinue(r) }
 
 // IsPrintable reports whether chr(r).isprintable() is true.
 func IsPrintable(r rune) bool { return _PyUnicode_IsPrintable(r) }
+
+// IsWhitespace reports whether chr(r).isspace() is true
+// (Py_UNICODE_ISSPACE).
+func IsWhitespace(r rune) bool { return _PyUnicode_IsWhitespace(r) }
+
+// ToDecimalDigit returns the decimal value of r, or -1 when r is not a
+// decimal digit (Py_UNICODE_TODECIMAL).
+func ToDecimalDigit(r rune) int { return _PyUnicode_ToDecimalDigit(r) }

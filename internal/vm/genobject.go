@@ -1,0 +1,1500 @@
+// Translates Objects/genobject.c of CPython 3.14.6: generators,
+// coroutines and the coroutine wrapper. orochi: the async generator types
+// (async_generator and its asend, athrow and value wrapper objects) are not
+// translated yet; calling an async generator function raises SystemError.
+
+package vm
+
+// The states of a generator's frame (CPython's PyFrameState).
+const (
+	FRAME_CREATED              int8 = -3
+	FRAME_SUSPENDED            int8 = -2
+	FRAME_SUSPENDED_YIELD_FROM int8 = -1
+	FRAME_EXECUTING            int8 = 0
+	FRAME_COMPLETED            int8 = 1
+	FRAME_CLEARED              int8 = 4
+)
+
+// FRAME_STATE_SUSPENDED reports whether s is a suspended state.
+func FRAME_STATE_SUSPENDED(s int8) bool {
+	return s == FRAME_SUSPENDED || s == FRAME_SUSPENDED_YIELD_FROM
+}
+
+// FRAME_STATE_FINISHED reports whether s is a state after the frame ran.
+func FRAME_STATE_FINISHED(s int8) bool { return s >= FRAME_COMPLETED }
+
+const (
+	NON_INIT_CORO_MSG          = "can't send non-None value to a just-started coroutine"
+	ASYNC_GEN_IGNORED_EXIT_MSG = "async generator ignored GeneratorExit"
+)
+
+// PyGenObject is a generator, a coroutine (PyCoroObject) or an async
+// generator (PyAsyncGenObject): CPython's _PyGenObject_HEAD, whose fields
+// have the prefixes gi_, cr_ and ag_ in the three structs.
+type PyGenObject struct {
+	Object
+	giWeakreflist *weakrefList // List of weak reference.
+	giName        Value        // Name of the generator.
+	giQualname    Value        // Qualified name of the generator.
+	giExcState    errStackItem
+	// giOriginOrFinalizer is a coroutine's cr_origin or an async
+	// generator's finalizer.
+	giOriginOrFinalizer Value
+	giHooksInited       bool
+	giClosed            bool
+	giRunningAsync      bool
+	giFrameState        int8 // The frame
+	giIframe            _PyInterpreterFrame
+}
+
+// PyCoroObject is a coroutine.
+type PyCoroObject = PyGenObject
+
+// PyAsyncGenObject is an async generator.
+type PyAsyncGenObject = PyGenObject
+
+// PyGen_Type, PyCoro_Type and PyAsyncGen_Type are the types of generators,
+// coroutines and async generators; _PyCoroWrapper_Type is the type of a
+// coroutine's __await__().
+var (
+	PyGen_Type          TypeObject
+	PyCoro_Type         TypeObject
+	PyAsyncGen_Type     TypeObject
+	_PyCoroWrapper_Type TypeObject
+)
+
+// _PyGen_CAST returns the generator op.
+func _PyGen_CAST(op Value) *PyGenObject { return cast[PyGenObject](op.O) }
+
+// PyGen_Check reports whether op is a generator.
+func PyGen_Check(op Value) bool { return PyObject_TypeCheck(op, &PyGen_Type) }
+
+// PyGen_CheckExact reports whether op is a generator.
+func PyGen_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyGen_Type) }
+
+// PyCoro_CheckExact reports whether op is a coroutine.
+func PyCoro_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyCoro_Type) }
+
+// PyAsyncGen_CheckExact reports whether op is an async generator.
+func PyAsyncGen_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyAsyncGen_Type) }
+
+// _PyGen_GetCode returns the code of gen.
+func _PyGen_GetCode(gen *PyGenObject) *PyCodeObject {
+	return _PyFrame_GetCode(&gen.giIframe)
+}
+
+// PyGen_GetCode returns the code of gen.
+func PyGen_GetCode(gen *PyGenObject) *PyCodeObject { return _PyGen_GetCode(gen) }
+
+// _PyGen_GetGeneratorFromFrame returns the generator that owns frame.
+func _PyGen_GetGeneratorFromFrame(frame *_PyInterpreterFrame) *PyGenObject { return frame.gen }
+
+// _PyGen_Finalize closes a generator that is collected while suspended, or
+// warns about a coroutine that was never awaited.
+func _PyGen_Finalize(ts *ThreadState, self Value) {
+	gen := _PyGen_CAST(self)
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		// Generator isn't paused, so no need to close
+		return
+	}
+	if PyAsyncGen_CheckExact(self) {
+		agen := gen
+		finalizer := agen.giOriginOrFinalizer
+		if !finalizer.IsNULL() && !agen.giClosed {
+			// Save the current exception, if any.
+			exc := PyErr_GetRaisedException(ts)
+			res := PyObject_CallOneArg(ts, finalizer, self)
+			if res.IsNULL() {
+				PyErr_FormatUnraisable(ts, "Exception ignored while finalizing generator %R", self)
+			}
+			// Restore the saved exception.
+			PyErr_SetRaisedException(ts, exc)
+			return
+		}
+	}
+	// Save the current exception, if any.
+	exc := PyErr_GetRaisedException(ts)
+	// If `gen` is a coroutine, and if it was never awaited on, issue a
+	// RuntimeWarning.
+	if _PyGen_GetCode(gen).coFlags&CO_COROUTINE != 0 && gen.giFrameState == FRAME_CREATED {
+		_PyErr_WarnUnawaitedCoroutine(ts, self)
+	} else {
+		res := gen_close(ts, self)
+		if res.IsNULL() {
+			if PyErr_Occurred(ts) != nil {
+				PyErr_FormatUnraisable(ts, "Exception ignored while closing generator %R", self)
+			}
+		}
+	}
+	// Restore the saved exception.
+	PyErr_SetRaisedException(ts, exc)
+}
+
+// gen_clear_frame clears the frame of gen, which did not finish running.
+func gen_clear_frame(ts *ThreadState, gen *PyGenObject) {
+	if gen.giFrameState == FRAME_CLEARED {
+		return
+	}
+	gen.giFrameState = FRAME_CLEARED
+	frame := &gen.giIframe
+	frame.previous = nil
+	_PyFrame_ClearExceptCode(ts, frame)
+	clear(frame.localsplus)
+	_PyErr_ClearExcState(&gen.giExcState)
+}
+
+// gen_send_ex2 sends arg into gen (NULL when next() resumes it), or with
+// exc raises the current exception in it, and runs it until it yields
+// (PYGEN_NEXT), returns (PYGEN_RETURN) or raises (PYGEN_ERROR).
+func gen_send_ex2(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value, exc bool, closing bool) PySendResult {
+	frame := &gen.giIframe
+	*presult = NULL
+	if gen.giFrameState == FRAME_CREATED && !arg.IsNULL() && !Is(arg, Py_None) {
+		msg := "can't send non-None value to a just-started generator"
+		if PyCoro_CheckExact(valueOf(gen)) {
+			msg = NON_INIT_CORO_MSG
+		} else if PyAsyncGen_CheckExact(valueOf(gen)) {
+			msg = "can't send non-None value to a just-started async generator"
+		}
+		PyErr_SetString(ts, PyExc_TypeError, msg)
+		return PYGEN_ERROR
+	}
+	if gen.giFrameState == FRAME_EXECUTING {
+		msg := "generator already executing"
+		if PyCoro_CheckExact(valueOf(gen)) {
+			msg = "coroutine already executing"
+		} else if PyAsyncGen_CheckExact(valueOf(gen)) {
+			msg = "async generator already executing"
+		}
+		PyErr_SetString(ts, PyExc_ValueError, msg)
+		return PYGEN_ERROR
+	}
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		if PyCoro_CheckExact(valueOf(gen)) && !closing {
+			// `gen` is an exhausted coroutine: raise an error, except
+			// when called from gen_close(), which should always be a
+			// silent method.
+			PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited coroutine")
+		} else if !arg.IsNULL() && !exc {
+			// `gen` is an exhausted generator: only return value if
+			// called from send().
+			*presult = Py_None
+			return PYGEN_RETURN
+		}
+		return PYGEN_ERROR
+	}
+
+	// Push arg onto the frame's value stack. orochi: a suspended frame
+	// waits at its Yield, whose register A receives the sent value, and
+	// goes on after it; a frame that has not started takes no value, and
+	// a thrown exception is raised at the Yield itself.
+	if !exc && gen.giFrameState != FRAME_CREATED {
+		argObj := arg
+		if argObj.IsNULL() {
+			argObj = Py_None
+		}
+		frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].A] = argObj
+		frame.instrPtr++
+	}
+	prevExcInfo := ts.excInfo
+	gen.giExcState.previous = prevExcInfo
+	ts.excInfo = &gen.giExcState
+	if exc {
+		_PyErr_ChainStackItem(ts)
+	}
+
+	gen.giFrameState = FRAME_EXECUTING
+	result := _PyEval_EvalFrame(ts, frame, exc)
+
+	// If the generator just returned (as opposed to yielding), signal that
+	// the generator is exhausted.
+	if !result.IsNULL() {
+		if FRAME_STATE_SUSPENDED(gen.giFrameState) {
+			*presult = result
+			return PYGEN_NEXT
+		}
+		if Is(result, Py_None) && !PyAsyncGen_CheckExact(valueOf(gen)) && arg.IsNULL() {
+			// Return NULL if called by gen_iternext()
+			result = NULL
+		}
+	}
+	*presult = result
+	if result.IsNULL() {
+		return PYGEN_ERROR
+	}
+	return PYGEN_RETURN
+}
+
+// PyGen_am_send is the am_send of generators and coroutines.
+func PyGen_am_send(ts *ThreadState, self, arg Value, result *Value) PySendResult {
+	return gen_send_ex2(ts, _PyGen_CAST(self), arg, result, false, false)
+}
+
+// gen_send_ex is gen_send_ex2 raising StopIteration (or
+// StopAsyncIteration) with the value the generator returned.
+func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, exc bool, closing bool) Value {
+	var result Value
+	if gen_send_ex2(ts, gen, arg, &result, exc, closing) == PYGEN_RETURN {
+		if PyAsyncGen_CheckExact(valueOf(gen)) {
+			PyErr_SetNone(ts, PyExc_StopAsyncIteration)
+		} else if Is(result, Py_None) {
+			PyErr_SetNone(ts, PyExc_StopIteration)
+		} else {
+			_PyGen_SetStopIterationValue(ts, result)
+		}
+		result = NULL
+	}
+	return result
+}
+
+const send_doc = "send(value) -> send 'value' into generator,\nreturn next yielded value or raise StopIteration."
+
+// gen_send is the generator's send().
+func gen_send(ts *ThreadState, gen, arg Value) Value {
+	return gen_send_ex(ts, _PyGen_CAST(gen), arg, false, false)
+}
+
+const close_doc = "close() -> raise GeneratorExit inside generator."
+
+// gen_close_iter closes yf, the subiterator that gen_close and gen_throw
+// delegate to by yield from.
+func gen_close_iter(ts *ThreadState, yf Value) int {
+	var retval Value
+	if PyGen_CheckExact(yf) || PyCoro_CheckExact(yf) {
+		retval = gen_close(ts, yf)
+		if retval.IsNULL() {
+			return -1
+		}
+	} else {
+		var meth Value
+		if PyObject_GetOptionalAttr(ts, yf, internedValue(ts, "close"), &meth) < 0 {
+			PyErr_FormatUnraisable(ts, "Exception ignored while closing generator %R", yf)
+		}
+		if !meth.IsNULL() {
+			retval = _PyObject_CallNoArgs(ts, meth)
+			if retval.IsNULL() {
+				return -1
+			}
+		}
+	}
+	return 0
+}
+
+// _PyGen_yf returns the subiterator that gen delegates to by yield from or
+// await, or NULL.
+func _PyGen_yf(gen *PyGenObject) Value {
+	if gen.giFrameState == FRAME_SUSPENDED_YIELD_FROM {
+		frame := &gen.giIframe
+		// orochi: the subiterator is in the register that the Yield the
+		// frame waits at names (CPython's top of the stack).
+		return frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].C]
+	}
+	return NULL
+}
+
+// gen_close is the generator's close().
+func gen_close(ts *ThreadState, self Value) Value {
+	gen := _PyGen_CAST(self)
+
+	if gen.giFrameState == FRAME_CREATED {
+		gen.giFrameState = FRAME_COMPLETED
+		gen_clear_frame(ts, gen)
+		return Py_None
+	}
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		return Py_None
+	}
+	yf := _PyGen_yf(gen)
+	err := 0
+	if !yf.IsNULL() {
+		state := gen.giFrameState
+		gen.giFrameState = FRAME_EXECUTING
+		err = gen_close_iter(ts, yf)
+		gen.giFrameState = state
+	}
+	// orochi: CPython completes a generator that waits at a yield with no
+	// exception handler around it but its own without running it (its
+	// RESUME's exception depth is 1); raising GeneratorExit there has the
+	// same result, as nothing catches it on the way out.
+	if err == 0 {
+		PyErr_SetNone(ts, PyExc_GeneratorExit)
+	}
+	retval := gen_send_ex(ts, gen, Py_None, true, true)
+	if !retval.IsNULL() {
+		msg := "generator ignored GeneratorExit"
+		if PyCoro_CheckExact(self) {
+			msg = "coroutine ignored GeneratorExit"
+		} else if PyAsyncGen_CheckExact(self) {
+			msg = ASYNC_GEN_IGNORED_EXIT_MSG
+		}
+		PyErr_SetString(ts, PyExc_RuntimeError, msg)
+		return NULL
+	}
+	if PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
+		PyErr_Clear(ts) // ignore this error
+		return Py_None
+	}
+	// if the generator returned a value while closing, StopIteration was
+	// raised in gen_send_ex() above; retrieve and return the value here
+	if _PyGen_FetchStopIterationValue(ts, &retval) == 0 {
+		return retval
+	}
+	return NULL
+}
+
+const throw_doc = "throw(value)\nthrow(type[,value[,tb]])\n\nRaise exception in generator, return next yielded value or raise\nStopIteration.\nthe (type, val, tb) signature is deprecated, \nand may be removed in a future version of Python."
+
+// _gen_throw raises the exception typ (val, tb) in gen, or in the
+// subiterator it delegates to.
+func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val, tb Value) Value {
+	yf := _PyGen_yf(gen)
+
+	if !yf.IsNULL() {
+		frame := &gen.giIframe
+		var ret Value
+		if PyErr_GivenExceptionMatches(ts, typ, typeValue(PyExc_GeneratorExit)) && closeOnGenexit {
+			// Asynchronous generators *should not* be closed right away.
+			// We have to allow some awaits to work it through, hence the
+			// `close_on_genexit` parameter here.
+			state := gen.giFrameState
+			gen.giFrameState = FRAME_EXECUTING
+			err := gen_close_iter(ts, yf)
+			gen.giFrameState = state
+			if err < 0 {
+				return gen_send_ex(ts, gen, Py_None, true, false)
+			}
+			goto throw_here
+		}
+		if PyGen_CheckExact(yf) || PyCoro_CheckExact(yf) {
+			// `yf` is a generator or a coroutine.
+
+			// Link frame into the stack to enable complete backtraces.
+			// XXX We should probably be updating the current frame
+			// somewhere in ceval.c.
+			prev := ts.currentFrame
+			frame.previous = prev
+			ts.currentFrame = frame
+			// Close the generator that we are currently iterating with
+			// 'yield from' or awaiting on with 'await'.
+			state := gen.giFrameState
+			gen.giFrameState = FRAME_EXECUTING
+			ret = _gen_throw(ts, _PyGen_CAST(yf), closeOnGenexit, typ, val, tb)
+			gen.giFrameState = state
+			ts.currentFrame = prev
+			frame.previous = nil
+		} else {
+			// `yf` is an iterator or a coroutine-like object.
+			var meth Value
+			if PyObject_GetOptionalAttr(ts, yf, internedValue(ts, "throw"), &meth) < 0 {
+				return NULL
+			}
+			if meth.IsNULL() {
+				goto throw_here
+			}
+
+			prev := ts.currentFrame
+			frame.previous = prev
+			ts.currentFrame = frame
+			state := gen.giFrameState
+			gen.giFrameState = FRAME_EXECUTING
+			args := []Value{typ}
+			if !val.IsNULL() {
+				args = append(args, val)
+				if !tb.IsNULL() {
+					args = append(args, tb)
+				}
+			}
+			ret = PyObject_CallFunctionObjArgs(ts, meth, args...)
+			gen.giFrameState = state
+			ts.currentFrame = prev
+			frame.previous = nil
+		}
+		if ret.IsNULL() {
+			ret = gen_send_ex(ts, gen, Py_None, true, false)
+		}
+		return ret
+	}
+
+throw_here:
+	// First, check the traceback argument, replacing None with NULL.
+	if Is(tb, Py_None) {
+		tb = NULL
+	} else if !tb.IsNULL() && !PyTraceBack_Check(tb) {
+		PyErr_SetString(ts, PyExc_TypeError, "throw() third argument must be a traceback object")
+		return NULL
+	}
+
+	if PyExceptionClass_Check(typ) {
+		_PyErr_NormalizeException(ts, &typ, &val, &tb)
+	} else if PyExceptionInstance_Check(typ) {
+		// Raising an instance. The value should be a dummy.
+		if !val.IsNULL() && !Is(val, Py_None) {
+			PyErr_SetString(ts, PyExc_TypeError, "instance exception may not have a separate value")
+			return NULL
+		}
+		// Normalize to raise <class>, <instance>
+		val = typ
+		typ = typeValue(Py_TYPE(typ))
+		if tb.IsNULL() {
+			// Returns NULL if there's no traceback
+			tb = PyException_GetTraceback(val)
+		}
+	} else {
+		// Not something you can raise. throw() fails.
+		PyErr_Format(ts, PyExc_TypeError,
+			"exceptions must be classes or instances deriving from BaseException, not %s",
+			Py_TYPE(typ).TpName)
+		return NULL
+	}
+
+	PyErr_Restore(ts, typ, val, tb)
+	return gen_send_ex(ts, gen, Py_None, true, false)
+}
+
+// gen_throw is the generator's throw().
+func gen_throw(ts *ThreadState, op Value, args []Value) Value {
+	gen := _PyGen_CAST(op)
+	var typ, tb, val Value
+
+	if !_PyArg_CheckPositional(ts, "throw", len(args), 1, 3) {
+		return NULL
+	}
+	if len(args) > 1 {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"the (type, exc, tb) signature of throw() is deprecated, use the single-arg signature instead.",
+			1) < 0 {
+			return NULL
+		}
+	}
+	typ = args[0]
+	if len(args) == 3 {
+		val = args[1]
+		tb = args[2]
+	} else if len(args) == 2 {
+		val = args[1]
+	}
+	return _gen_throw(ts, gen, true, typ, val, tb)
+}
+
+// gen_iternext is the generator's __next__().
+func gen_iternext(ts *ThreadState, self Value) Value {
+	gen := _PyGen_CAST(self)
+	var result Value
+	if gen_send_ex2(ts, gen, NULL, &result, false, false) == PYGEN_RETURN {
+		if !Is(result, Py_None) {
+			_PyGen_SetStopIterationValue(ts, result)
+		}
+		result = NULL
+	}
+	return result
+}
+
+// _PyGen_SetStopIterationValue sets StopIteration with the specified value.
+// Value can be arbitrary object or NULL.
+//
+// Returns 0 if StopIteration is set and -1 if any other exception is set.
+func _PyGen_SetStopIterationValue(ts *ThreadState, value Value) int {
+	// Construct an exception instance manually with PyObject_CallOneArg()
+	// but use PyErr_SetRaisedException() instead of PyErr_SetObject() as
+	// PyErr_SetObject(exc_type, value) has a fast path when 'value' is a
+	// tuple, where the value of the StopIteration exception would be set
+	// to 'value[0]' instead of 'value'.
+	var exc Value
+	if value.IsNULL() {
+		exc = PyObject_CallNoArgs(ts, typeValue(PyExc_StopIteration))
+	} else {
+		exc = PyObject_CallOneArg(ts, typeValue(PyExc_StopIteration), value)
+	}
+	if exc.IsNULL() {
+		return -1
+	}
+	PyErr_SetRaisedException(ts, exc)
+	return 0
+}
+
+// _PyGen_FetchStopIterationValue fetches the 'value' attribute of the
+// StopIteration being raised, if any, otherwise sets *pvalue to None.
+//
+// Returns 0 if no exception or StopIteration is set. If any other
+// exception is set, returns -1 and leaves pvalue unchanged.
+func _PyGen_FetchStopIterationValue(ts *ThreadState, pvalue *Value) int {
+	var value Value
+	if PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
+		exc := PyErr_GetRaisedException(ts)
+		value = cast[PyStopIterationObject](exc.O).value
+	} else if PyErr_Occurred(ts) != nil {
+		return -1
+	}
+	if value.IsNULL() {
+		value = Py_None
+	}
+	*pvalue = value
+	return 0
+}
+
+// gen_repr is the generator's repr().
+func gen_repr(ts *ThreadState, self Value) Value {
+	gen := _PyGen_CAST(self)
+	return PyUnicode_FromFormat(ts, "<generator object %S at %p>", gen.giQualname, self)
+}
+
+func gen_get_name(ts *ThreadState, self Value, closure any) Value {
+	return _PyGen_CAST(self).giName
+}
+
+func gen_set_name(ts *ThreadState, self, value Value, closure any) int {
+	op := _PyGen_CAST(self)
+	// Not legal to del gen.gi_name or to set it to anything other than a
+	// string object.
+	if value.IsNULL() || !PyUnicode_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__name__ must be set to a string object")
+		return -1
+	}
+	op.giName = value
+	return 0
+}
+
+func gen_get_qualname(ts *ThreadState, self Value, closure any) Value {
+	return _PyGen_CAST(self).giQualname
+}
+
+func gen_set_qualname(ts *ThreadState, self, value Value, closure any) int {
+	op := _PyGen_CAST(self)
+	// Not legal to del gen.__qualname__ or to set it to anything other
+	// than a string object.
+	if value.IsNULL() || !PyUnicode_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "__qualname__ must be set to a string object")
+		return -1
+	}
+	op.giQualname = value
+	return 0
+}
+
+func gen_getyieldfrom(ts *ThreadState, gen Value, closure any) Value {
+	yf := _PyGen_yf(_PyGen_CAST(gen))
+	if yf.IsNULL() {
+		return Py_None
+	}
+	return yf
+}
+
+func gen_getrunning(ts *ThreadState, self Value, closure any) Value {
+	return PyBool_FromLong(_PyGen_CAST(self).giFrameState == FRAME_EXECUTING)
+}
+
+func gen_getsuspended(ts *ThreadState, self Value, closure any) Value {
+	return PyBool_FromLong(FRAME_STATE_SUSPENDED(_PyGen_CAST(self).giFrameState))
+}
+
+func _gen_getframe(ts *ThreadState, gen *PyGenObject, name string) Value {
+	if PySys_Audit(ts, "object.__getattr__", valueOf(gen), name) < 0 {
+		return NULL
+	}
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		return Py_None
+	}
+	f := _PyFrame_GetFrameObject(&gen.giIframe)
+	if f == nil {
+		return Py_None
+	}
+	return valueOf(f)
+}
+
+func gen_getframe(ts *ThreadState, self Value, closure any) Value {
+	return _gen_getframe(ts, _PyGen_CAST(self), "gi_frame")
+}
+
+func _gen_getcode(ts *ThreadState, gen *PyGenObject, name string) Value {
+	if PySys_Audit(ts, "object.__getattr__", valueOf(gen), name) < 0 {
+		return NULL
+	}
+	return _PyGen_GetCode(gen).value()
+}
+
+func gen_getcode(ts *ThreadState, self Value, closure any) Value {
+	return _gen_getcode(ts, _PyGen_CAST(self), "gi_code")
+}
+
+// gen_sizeof is the generator's __sizeof__(): its frame's size, which
+// CPython allocates with the generator.
+func gen_sizeof(ts *ThreadState, op Value) Value {
+	gen := _PyGen_CAST(op)
+	res := Py_TYPE(op).TpBasicsize
+	code := _PyGen_GetCode(gen)
+	res += code.coFramesize * 8
+	return MakeInt(int64(res))
+}
+
+const sizeof__doc__ = "gen.__sizeof__() -> size of gen in memory, in bytes"
+
+// make_gen returns a generator, coroutine or async generator of type t for
+// a call of func, with a cleared frame.
+func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
+	gen := &PyGenObject{Object: Object{ObType: t}}
+	gen.giFrameState = FRAME_CLEARED
+	gen.giIframe.fExecutable = Py_None
+	gen.giName = fn.funcName
+	gen.giQualname = fn.funcQualname
+	return gen
+}
+
+// _Py_MakeCoro returns the generator, coroutine or async generator of a
+// call of fn, whose code has one of their flags.
+func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
+	coroFlags := fn.funcCode.coFlags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR)
+	if coroFlags == CO_GENERATOR {
+		return valueOf(make_gen(&PyGen_Type, fn))
+	}
+	if coroFlags == CO_ASYNC_GENERATOR {
+		ag := make_gen(&PyAsyncGen_Type, fn)
+		ag.giOriginOrFinalizer = NULL
+		ag.giClosed = false
+		ag.giHooksInited = false
+		ag.giRunningAsync = false
+		return valueOf(ag)
+	}
+
+	coro := make_gen(&PyCoro_Type, fn)
+	originDepth := ts.coroutineOriginTrackingDepth
+	if originDepth == 0 {
+		coro.giOriginOrFinalizer = NULL
+	} else {
+		// orochi: the call makes the coroutine before its frame exists,
+		// so the frame running is the caller's (CPython's
+		// RETURN_GENERATOR runs in the coroutine's frame and starts from
+		// the one before it).
+		frame := _PyFrame_GetFirstComplete(ts.currentFrame)
+		crOrigin := compute_cr_origin(ts, originDepth, frame)
+		if crOrigin.IsNULL() {
+			return NULL
+		}
+		coro.giOriginOrFinalizer = crOrigin
+	}
+	return valueOf(coro)
+}
+
+// makeGenerator returns the generator, coroutine or async generator of a
+// call of fn with the arguments args (argcount positional ones, then the
+// values of kwnames). orochi: CPython runs the function's frame up to its
+// RETURN_GENERATOR instruction, which makes the generator and moves the
+// frame into it; orochi's code has no such instruction, so the call binds
+// the arguments in the generator's own frame.
+func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []Value, argcount int, kwnames *TupleObject) Value {
+	code := fn.funcCode
+	localsplus := make([]Value, code.coFramesize)
+	if initialize_locals(ts, fn, localsplus, args, argcount, kwnames) != 0 {
+		return NULL
+	}
+	genv := _Py_MakeCoro(ts, fn)
+	if genv.IsNULL() {
+		return NULL
+	}
+	gen := _PyGen_CAST(genv)
+	genFrame := &gen.giIframe
+	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)
+	genFrame.localsplus = localsplus
+	_PyFrame_MakeCellsAndFreeVars(genFrame, code, fn)
+	gen.giFrameState = FRAME_CREATED
+	genFrame.owner = FRAME_OWNED_BY_GENERATOR
+	genFrame.gen = gen
+	return genv
+}
+
+// Coroutine Object
+
+// PyCoroWrapper is a coroutine's __await__().
+type PyCoroWrapper struct {
+	Object
+	cwCoroutine *PyCoroObject
+}
+
+// gen_is_coroutine reports whether o is a generator decorated with
+// types.coroutine.
+func gen_is_coroutine(o Value) bool {
+	if PyGen_CheckExact(o) {
+		code := _PyGen_GetCode(_PyGen_CAST(o))
+		if code.coFlags&CO_ITERABLE_COROUTINE != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// coro_repr is the coroutine's repr().
+func coro_repr(ts *ThreadState, self Value) Value {
+	coro := _PyGen_CAST(self)
+	return PyUnicode_FromFormat(ts, "<coroutine object %S at %p>", coro.giQualname, self)
+}
+
+// coro_await is the coroutine's __await__().
+func coro_await(ts *ThreadState, coro Value) Value {
+	return valueOf(&PyCoroWrapper{Object: Object{ObType: &_PyCoroWrapper_Type}, cwCoroutine: _PyGen_CAST(coro)})
+}
+
+func coro_get_cr_await(ts *ThreadState, coro Value, closure any) Value {
+	yf := _PyGen_yf(_PyGen_CAST(coro))
+	if yf.IsNULL() {
+		return Py_None
+	}
+	return yf
+}
+
+func cr_getsuspended(ts *ThreadState, self Value, closure any) Value {
+	return PyBool_FromLong(FRAME_STATE_SUSPENDED(_PyGen_CAST(self).giFrameState))
+}
+
+func cr_getrunning(ts *ThreadState, self Value, closure any) Value {
+	return PyBool_FromLong(_PyGen_CAST(self).giFrameState == FRAME_EXECUTING)
+}
+
+func cr_getframe(ts *ThreadState, coro Value, closure any) Value {
+	return _gen_getframe(ts, _PyGen_CAST(coro), "cr_frame")
+}
+
+func cr_getcode(ts *ThreadState, coro Value, closure any) Value {
+	return _gen_getcode(ts, _PyGen_CAST(coro), "cr_code")
+}
+
+const (
+	coro_send_doc  = "send(arg) -> send 'arg' into coroutine,\nreturn next iterated value or raise StopIteration."
+	coro_throw_doc = "throw(value)\nthrow(type[,value[,traceback]])\n\nRaise exception in coroutine, return next iterated value or raise\nStopIteration.\nthe (type, val, tb) signature is deprecated, \nand may be removed in a future version of Python."
+	coro_close_doc = "close() -> raise GeneratorExit inside coroutine."
+)
+
+func coro_wrapper_iternext(ts *ThreadState, self Value) Value {
+	return gen_iternext(ts, valueOf(cast[PyCoroWrapper](self.O).cwCoroutine))
+}
+
+func coro_wrapper_send(ts *ThreadState, self, arg Value) Value {
+	return gen_send(ts, valueOf(cast[PyCoroWrapper](self.O).cwCoroutine), arg)
+}
+
+func coro_wrapper_throw(ts *ThreadState, self Value, args []Value) Value {
+	return gen_throw(ts, valueOf(cast[PyCoroWrapper](self.O).cwCoroutine), args)
+}
+
+func coro_wrapper_close(ts *ThreadState, self Value) Value {
+	return gen_close(ts, valueOf(cast[PyCoroWrapper](self.O).cwCoroutine))
+}
+
+// compute_cr_origin returns the origin of a coroutine made in
+// currentFrame: the (filename, line, name) of origin_depth frames.
+func compute_cr_origin(ts *ThreadState, originDepth int, currentFrame *_PyInterpreterFrame) Value {
+	frame := currentFrame
+	// First count how many frames we have
+	frameCount := 0
+	for ; frame != nil && frameCount < originDepth; frameCount++ {
+		frame = _PyFrame_GetFirstComplete(frame.previous)
+	}
+
+	// Now collect them
+	crOrigin := make([]Value, frameCount)
+	frame = currentFrame
+	for i := 0; i < frameCount; i++ {
+		code := _PyFrame_GetCode(frame)
+		line := PyUnstable_InterpreterFrame_GetLine(frame)
+		crOrigin[i] = PyTuple_Pack(code.coFilename.value(), MakeInt(int64(line)), code.coName.value())
+		frame = _PyFrame_GetFirstComplete(frame.previous)
+	}
+	return tupleFromSlice(crOrigin).value()
+}
+
+// PyUnstable_InterpreterFrame_GetLine returns the line that frame runs.
+func PyUnstable_InterpreterFrame_GetLine(frame *_PyInterpreterFrame) int {
+	return PyCode_Addr2Line(_PyFrame_GetCode(frame), _PyInterpreterFrame_LASTI(frame)*2)
+}
+
+func init() {
+	genGetset := func(kind string) []PyGetSetDef {
+		return []PyGetSetDef{
+			{Name: "__name__", Get: gen_get_name, Set: gen_set_name, Doc: "name of the " + kind},
+			{Name: "__qualname__", Get: gen_get_qualname, Set: gen_set_qualname, Doc: "qualified name of the " + kind},
+		}
+	}
+	PyGen_Type = TypeObject{
+		TpName:           "generator",
+		TpBasicsize:      152,
+		TpItemsize:       8,
+		PyAsyncMethods:   PyAsyncMethods{AmSend: PyGen_am_send},
+		TpRepr:           gen_repr,
+		TpGetattro:       PyObject_GenericGetAttr,
+		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpWeaklistoffset: 16,
+		TpIter:           PyObject_SelfIter,
+		TpIternext:       gen_iternext,
+		TpMethods: []PyMethodDef{
+			{MlName: "send", MlMeth: methO(gen_send), MlFlags: METH_O, MlDoc: send_doc},
+			{MlName: "throw", MlMeth: methFastcall(gen_throw), MlFlags: METH_FASTCALL, MlDoc: throw_doc},
+			{MlName: "close", MlMeth: methNoargs(gen_close), MlFlags: METH_NOARGS, MlDoc: close_doc},
+			{MlName: "__sizeof__", MlMeth: methNoargs(gen_sizeof), MlFlags: METH_NOARGS, MlDoc: sizeof__doc__},
+			{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS,
+				MlDoc: "generators are generic over the types of their yield, send, and return values"},
+		},
+		TpGetset: append(genGetset("generator"),
+			PyGetSetDef{Name: "gi_yieldfrom", Get: gen_getyieldfrom, Doc: "object being iterated by yield from, or None"},
+			PyGetSetDef{Name: "gi_running", Get: gen_getrunning},
+			PyGetSetDef{Name: "gi_frame", Get: gen_getframe},
+			PyGetSetDef{Name: "gi_suspended", Get: gen_getsuspended},
+			PyGetSetDef{Name: "gi_code", Get: gen_getcode},
+		),
+		TpFinalize: _PyGen_Finalize,
+		layout:     layoutOfWeak(0, func(o *PyGenObject) **weakrefList { return &o.giWeakreflist }),
+	}
+	PyCoro_Type = TypeObject{
+		TpName:           "coroutine",
+		TpBasicsize:      152,
+		TpItemsize:       8,
+		PyAsyncMethods:   PyAsyncMethods{AmAwait: coro_await, AmSend: PyGen_am_send},
+		TpRepr:           coro_repr,
+		TpGetattro:       PyObject_GenericGetAttr,
+		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpWeaklistoffset: 16,
+		TpMethods: []PyMethodDef{
+			{MlName: "send", MlMeth: methO(gen_send), MlFlags: METH_O, MlDoc: coro_send_doc},
+			{MlName: "throw", MlMeth: methFastcall(gen_throw), MlFlags: METH_FASTCALL, MlDoc: coro_throw_doc},
+			{MlName: "close", MlMeth: methNoargs(gen_close), MlFlags: METH_NOARGS, MlDoc: coro_close_doc},
+			{MlName: "__sizeof__", MlMeth: methNoargs(gen_sizeof), MlFlags: METH_NOARGS, MlDoc: sizeof__doc__},
+			{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS,
+				MlDoc: "coroutines are generic over the types of their yield, send, and return values"},
+		},
+		TpMembers: []PyMemberDef{
+			readonlyValueMember("cr_origin", func(c *PyGenObject) Value {
+				if c.giOriginOrFinalizer.IsNULL() {
+					return Py_None
+				}
+				return c.giOriginOrFinalizer
+			}),
+		},
+		TpGetset: append(genGetset("coroutine"),
+			PyGetSetDef{Name: "cr_await", Get: coro_get_cr_await, Doc: "object being awaited on, or None"},
+			PyGetSetDef{Name: "cr_running", Get: cr_getrunning},
+			PyGetSetDef{Name: "cr_frame", Get: cr_getframe},
+			PyGetSetDef{Name: "cr_code", Get: cr_getcode},
+			PyGetSetDef{Name: "cr_suspended", Get: cr_getsuspended},
+		),
+		TpFinalize: _PyGen_Finalize,
+		layout:     layoutOfWeak(0, func(o *PyGenObject) **weakrefList { return &o.giWeakreflist }),
+	}
+	_PyCoroWrapper_Type = TypeObject{
+		TpName:      "coroutine_wrapper",
+		TpBasicsize: 24,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpDoc:       "A wrapper object implementing __await__ for coroutines.",
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  coro_wrapper_iternext,
+		TpMethods: []PyMethodDef{
+			{MlName: "send", MlMeth: methO(coro_wrapper_send), MlFlags: METH_O, MlDoc: coro_send_doc},
+			{MlName: "throw", MlMeth: methFastcall(coro_wrapper_throw), MlFlags: METH_FASTCALL, MlDoc: coro_throw_doc},
+			{MlName: "close", MlMeth: methNoargs(coro_wrapper_close), MlFlags: METH_NOARGS, MlDoc: coro_close_doc},
+		},
+		layout: layoutOf[PyCoroWrapper](0),
+	}
+	PyAsyncGen_Type = TypeObject{
+		TpName:           "async_generator",
+		TpBasicsize:      152,
+		TpItemsize:       8,
+		PyAsyncMethods:   PyAsyncMethods{AmAiter: PyObject_SelfIter, AmAnext: async_gen_anext, AmSend: PyGen_am_send},
+		TpRepr:           async_gen_repr,
+		TpGetattro:       PyObject_GenericGetAttr,
+		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpWeaklistoffset: 16,
+		TpMethods: []PyMethodDef{
+			{MlName: "asend", MlMeth: methO(async_gen_asend), MlFlags: METH_O, MlDoc: async_asend_doc},
+			{MlName: "athrow", MlMeth: methVarargs(async_gen_athrow), MlFlags: METH_VARARGS, MlDoc: async_athrow_doc},
+			{MlName: "aclose", MlMeth: methNoargs(async_gen_aclose), MlFlags: METH_NOARGS, MlDoc: async_aclose_doc},
+			{MlName: "__sizeof__", MlMeth: methNoargs(gen_sizeof), MlFlags: METH_NOARGS, MlDoc: sizeof__doc__},
+			{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS,
+				MlDoc: "async generators are generic over the types of their yield and send values"},
+		},
+		TpMembers: []PyMemberDef{
+			readonlyValueMember("ag_running", func(ag *PyGenObject) Value { return PyBool_FromLong(ag.giRunningAsync) }),
+		},
+		TpGetset: append(genGetset("async generator"),
+			PyGetSetDef{Name: "ag_await", Get: coro_get_cr_await, Doc: "object being awaited on, or None"},
+			PyGetSetDef{Name: "ag_frame", Get: ag_getframe},
+			PyGetSetDef{Name: "ag_code", Get: ag_getcode},
+			PyGetSetDef{Name: "ag_suspended", Get: ag_getsuspended},
+		),
+		TpFinalize: _PyGen_Finalize,
+		layout:     layoutOfWeak(0, func(o *PyGenObject) **weakrefList { return &o.giWeakreflist }),
+	}
+	_PyAsyncGenASend_Type = TypeObject{
+		TpName:         "async_generator_asend",
+		TpBasicsize:    40,
+		PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter},
+		TpGetattro:     PyObject_GenericGetAttr,
+		TpFlags:        Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:         PyObject_SelfIter,
+		TpIternext:     async_gen_asend_iternext,
+		TpMethods: []PyMethodDef{
+			{MlName: "send", MlMeth: methO(async_gen_asend_send), MlFlags: METH_O, MlDoc: send_doc},
+			{MlName: "throw", MlMeth: methFastcall(async_gen_asend_throw), MlFlags: METH_FASTCALL, MlDoc: throw_doc},
+			{MlName: "close", MlMeth: methNoargs(async_gen_asend_close), MlFlags: METH_NOARGS, MlDoc: close_doc},
+		},
+		TpFinalize: async_gen_asend_finalize,
+		layout:     layoutOf[PyAsyncGenASend](0),
+	}
+	_PyAsyncGenWrappedValue_Type = TypeObject{
+		TpName:      "async_generator_wrapped_value",
+		TpBasicsize: 24,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		layout:      layoutOf[_PyAsyncGenWrappedValue](0),
+	}
+	_PyAsyncGenAThrow_Type = TypeObject{
+		TpName:         "async_generator_athrow",
+		TpBasicsize:    40,
+		PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter},
+		TpGetattro:     PyObject_GenericGetAttr,
+		TpFlags:        Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:         PyObject_SelfIter,
+		TpIternext:     async_gen_athrow_iternext,
+		TpMethods: []PyMethodDef{
+			{MlName: "send", MlMeth: methO(async_gen_athrow_send), MlFlags: METH_O, MlDoc: send_doc},
+			{MlName: "throw", MlMeth: methFastcall(async_gen_athrow_throw), MlFlags: METH_FASTCALL, MlDoc: throw_doc},
+			{MlName: "close", MlMeth: methNoargs(async_gen_athrow_close), MlFlags: METH_NOARGS, MlDoc: close_doc},
+		},
+		TpFinalize: async_gen_athrow_finalize,
+		layout:     layoutOf[PyAsyncGenAThrow](0),
+	}
+	registerStaticType(&PyGen_Type)
+	registerStaticType(&PyCoro_Type)
+	registerStaticType(&_PyCoroWrapper_Type)
+	registerStaticType(&PyAsyncGen_Type)
+	registerStaticType(&_PyAsyncGenASend_Type)
+	registerStaticType(&_PyAsyncGenWrappedValue_Type)
+	registerStaticType(&_PyAsyncGenAThrow_Type)
+}
+
+// ========= Asynchronous Generators =========
+
+// AwaitableState is the state of an asend() or athrow() awaitable.
+type AwaitableState int
+
+const (
+	AWAITABLE_STATE_INIT   AwaitableState = iota // new awaitable, has not yet been iterated
+	AWAITABLE_STATE_ITER                         // being iterated
+	AWAITABLE_STATE_CLOSED                       // closed
+)
+
+// PyAsyncGenASend is the awaitable of agen.__anext__() and agen.asend().
+type PyAsyncGenASend struct {
+	Object
+	agsGen *PyAsyncGenObject
+
+	// Can be NULL, when in the __anext__() mode (equivalent of
+	// "asend(None)")
+	agsSendval Value
+
+	agsState AwaitableState
+}
+
+// PyAsyncGenAThrow is the awaitable of agen.athrow() and agen.aclose().
+type PyAsyncGenAThrow struct {
+	Object
+	agtGen *PyAsyncGenObject
+
+	// Can be NULL, when in the "aclose()" mode (equivalent of
+	// "athrow(GeneratorExit)")
+	agtArgs *TupleObject
+
+	agtState AwaitableState
+}
+
+// _PyAsyncGenWrappedValue is a value that an async generator yields
+// (CALL_INTRINSIC_1 INTRINSIC_ASYNC_GEN_WRAP wraps it before the yield).
+type _PyAsyncGenWrappedValue struct {
+	Object
+	agwVal Value
+}
+
+var (
+	_PyAsyncGenASend_Type        TypeObject
+	_PyAsyncGenAThrow_Type       TypeObject
+	_PyAsyncGenWrappedValue_Type TypeObject
+)
+
+func _PyAsyncGenWrappedValue_CheckExact(o Value) bool {
+	return Py_IS_TYPE(o, &_PyAsyncGenWrappedValue_Type)
+}
+
+// PyAsyncGenASend_CheckExact reports whether o is an asend() awaitable.
+func PyAsyncGenASend_CheckExact(o Value) bool { return Py_IS_TYPE(o, &_PyAsyncGenASend_Type) }
+
+func async_gen_repr(ts *ThreadState, self Value) Value {
+	o := _PyGen_CAST(self)
+	return PyUnicode_FromFormat(ts, "<async_generator object %S at %p>", o.giQualname, self)
+}
+
+// async_gen_init_hooks calls sys.set_asyncgen_hooks()'s firstiter with o
+// the first time o is iterated, and keeps the finalizer. It returns 1 on
+// error.
+func async_gen_init_hooks(ts *ThreadState, o *PyAsyncGenObject) int {
+	if o.giHooksInited {
+		return 0
+	}
+
+	o.giHooksInited = true
+
+	finalizer := ts.asyncGenFinalizer
+	if !finalizer.IsNULL() {
+		o.giOriginOrFinalizer = finalizer
+	}
+
+	firstiter := ts.asyncGenFirstiter
+	if !firstiter.IsNULL() {
+		res := PyObject_CallOneArg(ts, firstiter, valueOf(o))
+		if res.IsNULL() {
+			return 1
+		}
+	}
+
+	return 0
+}
+
+func async_gen_anext(ts *ThreadState, self Value) Value {
+	ag := _PyGen_CAST(self)
+	if async_gen_init_hooks(ts, ag) != 0 {
+		return NULL
+	}
+	return async_gen_asend_new(ag, NULL)
+}
+
+func async_gen_asend(ts *ThreadState, op, arg Value) Value {
+	o := _PyGen_CAST(op)
+	if async_gen_init_hooks(ts, o) != 0 {
+		return NULL
+	}
+	return async_gen_asend_new(o, arg)
+}
+
+func async_gen_aclose(ts *ThreadState, op Value) Value {
+	o := _PyGen_CAST(op)
+	if async_gen_init_hooks(ts, o) != 0 {
+		return NULL
+	}
+	return async_gen_athrow_new(o, nil)
+}
+
+func async_gen_athrow(ts *ThreadState, op Value, args *TupleObject) Value {
+	o := _PyGen_CAST(op)
+	if PyTuple_GET_SIZE(args) > 1 {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"the (type, exc, tb) signature of athrow() is deprecated, use the single-arg signature instead.",
+			1) < 0 {
+			return NULL
+		}
+	}
+	if async_gen_init_hooks(ts, o) != 0 {
+		return NULL
+	}
+	return async_gen_athrow_new(o, args)
+}
+
+func ag_getframe(ts *ThreadState, ag Value, closure any) Value {
+	return _gen_getframe(ts, _PyGen_CAST(ag), "ag_frame")
+}
+
+func ag_getcode(ts *ThreadState, gen Value, closure any) Value {
+	return _gen_getcode(ts, _PyGen_CAST(gen), "ag_code")
+}
+
+func ag_getsuspended(ts *ThreadState, self Value, closure any) Value {
+	return PyBool_FromLong(FRAME_STATE_SUSPENDED(_PyGen_CAST(self).giFrameState))
+}
+
+const (
+	async_aclose_doc = "aclose() -> raise GeneratorExit inside generator."
+	async_asend_doc  = "asend(v) -> send 'v' in generator."
+	async_athrow_doc = "athrow(value)\nathrow(type[,value[,tb]])\n\nraise exception in generator.\nthe (type, val, tb) signature is deprecated, \nand may be removed in a future version of Python."
+)
+
+// async_gen_unwrap_value turns what the async generator gen gave back
+// into what its awaitable gives: a yielded value becomes StopIteration
+// with the value, and the end of gen StopAsyncIteration.
+func async_gen_unwrap_value(ts *ThreadState, gen *PyAsyncGenObject, result Value) Value {
+	if result.IsNULL() {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetNone(ts, PyExc_StopAsyncIteration)
+		}
+
+		if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
+			PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
+			gen.giClosed = true
+		}
+
+		gen.giRunningAsync = false
+		return NULL
+	}
+
+	if _PyAsyncGenWrappedValue_CheckExact(result) {
+		// async yield
+		_PyGen_SetStopIterationValue(ts, cast[_PyAsyncGenWrappedValue](result.O).agwVal)
+		gen.giRunningAsync = false
+		return NULL
+	}
+
+	return result
+}
+
+// ---------- Async Generator ASend Awaitable ------------
+
+func async_gen_asend_send(ts *ThreadState, self, arg Value) Value {
+	o := cast[PyAsyncGenASend](self.O)
+	if o.agsState == AWAITABLE_STATE_CLOSED {
+		PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited __anext__()/asend()")
+		return NULL
+	}
+
+	if o.agsState == AWAITABLE_STATE_INIT {
+		if o.agsGen.giRunningAsync {
+			o.agsState = AWAITABLE_STATE_CLOSED
+			PyErr_SetString(ts, PyExc_RuntimeError, "anext(): asynchronous generator is already running")
+			return NULL
+		}
+
+		if arg.IsNULL() || Is(arg, Py_None) {
+			arg = o.agsSendval
+		}
+		o.agsState = AWAITABLE_STATE_ITER
+	}
+
+	o.agsGen.giRunningAsync = true
+	result := gen_send(ts, valueOf(o.agsGen), arg)
+	result = async_gen_unwrap_value(ts, o.agsGen, result)
+
+	if result.IsNULL() {
+		o.agsState = AWAITABLE_STATE_CLOSED
+	}
+
+	return result
+}
+
+func async_gen_asend_iternext(ts *ThreadState, ags Value) Value {
+	return async_gen_asend_send(ts, ags, NULL)
+}
+
+func async_gen_asend_throw(ts *ThreadState, self Value, args []Value) Value {
+	o := cast[PyAsyncGenASend](self.O)
+
+	if o.agsState == AWAITABLE_STATE_CLOSED {
+		PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited __anext__()/asend()")
+		return NULL
+	}
+
+	if o.agsState == AWAITABLE_STATE_INIT {
+		if o.agsGen.giRunningAsync {
+			o.agsState = AWAITABLE_STATE_CLOSED
+			PyErr_SetString(ts, PyExc_RuntimeError, "anext(): asynchronous generator is already running")
+			return NULL
+		}
+
+		o.agsState = AWAITABLE_STATE_ITER
+		o.agsGen.giRunningAsync = true
+	}
+
+	result := gen_throw(ts, valueOf(o.agsGen), args)
+	result = async_gen_unwrap_value(ts, o.agsGen, result)
+
+	if result.IsNULL() {
+		o.agsGen.giRunningAsync = false
+		o.agsState = AWAITABLE_STATE_CLOSED
+	}
+
+	return result
+}
+
+func async_gen_asend_close(ts *ThreadState, self Value) Value {
+	o := cast[PyAsyncGenASend](self.O)
+	if o.agsState == AWAITABLE_STATE_CLOSED {
+		return Py_None
+	}
+
+	result := async_gen_asend_throw(ts, self, []Value{typeValue(PyExc_GeneratorExit)})
+	if result.IsNULL() {
+		if PyErr_ExceptionMatches(ts, PyExc_StopIteration) ||
+			PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
+			PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
+			PyErr_Clear(ts)
+			return Py_None
+		}
+		return result
+	}
+
+	PyErr_SetString(ts, PyExc_RuntimeError, "coroutine ignored GeneratorExit")
+	return NULL
+}
+
+func async_gen_asend_finalize(ts *ThreadState, self Value) {
+	ags := cast[PyAsyncGenASend](self.O)
+	if ags.agsState == AWAITABLE_STATE_INIT {
+		_PyErr_WarnUnawaitedAgenMethod(ts, ags.agsGen, internedValue(ts, "asend"))
+	}
+}
+
+func async_gen_asend_new(gen *PyAsyncGenObject, sendval Value) Value {
+	ags := &PyAsyncGenASend{Object: Object{ObType: &_PyAsyncGenASend_Type}}
+	ags.agsGen = gen
+	ags.agsSendval = sendval
+	ags.agsState = AWAITABLE_STATE_INIT
+	return valueOf(ags)
+}
+
+// ---------- Async Generator Value Wrapper ------------
+
+// _PyAsyncGenValueWrapperNew wraps val, a value that an async generator
+// yields.
+func _PyAsyncGenValueWrapperNew(ts *ThreadState, val Value) Value {
+	o := &_PyAsyncGenWrappedValue{Object: Object{ObType: &_PyAsyncGenWrappedValue_Type}}
+	o.agwVal = val
+	return valueOf(o)
+}
+
+// ---------- Async Generator AThrow awaitable ------------
+
+func async_gen_athrow_send(ts *ThreadState, self, arg Value) Value {
+	o := cast[PyAsyncGenAThrow](self.O)
+	gen := o.agtGen
+	var retval Value
+
+	if o.agtState == AWAITABLE_STATE_CLOSED {
+		PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited aclose()/athrow()")
+		return NULL
+	}
+
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		o.agtState = AWAITABLE_STATE_CLOSED
+		PyErr_SetNone(ts, PyExc_StopIteration)
+		return NULL
+	}
+
+	if o.agtState == AWAITABLE_STATE_INIT {
+		if o.agtGen.giRunningAsync {
+			o.agtState = AWAITABLE_STATE_CLOSED
+			if o.agtArgs == nil {
+				PyErr_SetString(ts, PyExc_RuntimeError, "aclose(): asynchronous generator is already running")
+			} else {
+				PyErr_SetString(ts, PyExc_RuntimeError, "athrow(): asynchronous generator is already running")
+			}
+			return NULL
+		}
+
+		if o.agtGen.giClosed {
+			o.agtState = AWAITABLE_STATE_CLOSED
+			PyErr_SetNone(ts, PyExc_StopAsyncIteration)
+			return NULL
+		}
+
+		if !Is(arg, Py_None) {
+			PyErr_SetString(ts, PyExc_RuntimeError, NON_INIT_CORO_MSG)
+			return NULL
+		}
+
+		o.agtState = AWAITABLE_STATE_ITER
+		o.agtGen.giRunningAsync = true
+
+		if o.agtArgs == nil {
+			// aclose() mode
+			o.agtGen.giClosed = true
+
+			retval = _gen_throw(ts, gen,
+				false, // Do not close generator when PyExc_GeneratorExit is passed
+				typeValue(PyExc_GeneratorExit), NULL, NULL)
+
+			if !retval.IsNULL() && _PyAsyncGenWrappedValue_CheckExact(retval) {
+				goto yield_close
+			}
+		} else {
+			var typ, val, tb Value
+
+			if !PyArg_UnpackTuple(ts, o.agtArgs, "athrow", 1, 3, &typ, &val, &tb) {
+				return NULL
+			}
+
+			retval = _gen_throw(ts, gen,
+				false, // Do not close generator when PyExc_GeneratorExit is passed
+				typ, val, tb)
+			retval = async_gen_unwrap_value(ts, o.agtGen, retval)
+		}
+		if retval.IsNULL() {
+			goto check_error
+		}
+		return retval
+	}
+
+	retval = gen_send(ts, valueOf(gen), arg)
+	if o.agtArgs != nil {
+		return async_gen_unwrap_value(ts, o.agtGen, retval)
+	}
+	// aclose() mode
+	if !retval.IsNULL() {
+		if _PyAsyncGenWrappedValue_CheckExact(retval) {
+			goto yield_close
+		}
+		return retval
+	}
+	goto check_error
+
+yield_close:
+	o.agtGen.giRunningAsync = false
+	o.agtState = AWAITABLE_STATE_CLOSED
+	PyErr_SetString(ts, PyExc_RuntimeError, ASYNC_GEN_IGNORED_EXIT_MSG)
+	return NULL
+
+check_error:
+	o.agtGen.giRunningAsync = false
+	o.agtState = AWAITABLE_STATE_CLOSED
+	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
+		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
+		if o.agtArgs == nil {
+			// when aclose() is called we don't want to propagate
+			// StopAsyncIteration or GeneratorExit; just raise
+			// StopIteration, signalling that this 'aclose()' await is
+			// done.
+			PyErr_Clear(ts)
+			PyErr_SetNone(ts, PyExc_StopIteration)
+		}
+	}
+	return NULL
+}
+
+func async_gen_athrow_throw(ts *ThreadState, self Value, args []Value) Value {
+	o := cast[PyAsyncGenAThrow](self.O)
+
+	if o.agtState == AWAITABLE_STATE_CLOSED {
+		PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited aclose()/athrow()")
+		return NULL
+	}
+
+	if o.agtState == AWAITABLE_STATE_INIT {
+		if o.agtGen.giRunningAsync {
+			o.agtState = AWAITABLE_STATE_CLOSED
+			if o.agtArgs == nil {
+				PyErr_SetString(ts, PyExc_RuntimeError, "aclose(): asynchronous generator is already running")
+			} else {
+				PyErr_SetString(ts, PyExc_RuntimeError, "athrow(): asynchronous generator is already running")
+			}
+			return NULL
+		}
+
+		o.agtState = AWAITABLE_STATE_ITER
+		o.agtGen.giRunningAsync = true
+	}
+
+	retval := gen_throw(ts, valueOf(o.agtGen), args)
+	if o.agtArgs != nil {
+		retval = async_gen_unwrap_value(ts, o.agtGen, retval)
+		if retval.IsNULL() {
+			o.agtGen.giRunningAsync = false
+			o.agtState = AWAITABLE_STATE_CLOSED
+		}
+		return retval
+	}
+	// aclose() mode
+	if !retval.IsNULL() && _PyAsyncGenWrappedValue_CheckExact(retval) {
+		o.agtGen.giRunningAsync = false
+		o.agtState = AWAITABLE_STATE_CLOSED
+		PyErr_SetString(ts, PyExc_RuntimeError, ASYNC_GEN_IGNORED_EXIT_MSG)
+		return NULL
+	}
+	if retval.IsNULL() {
+		o.agtGen.giRunningAsync = false
+		o.agtState = AWAITABLE_STATE_CLOSED
+	}
+	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
+		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
+		// when aclose() is called we don't want to propagate
+		// StopAsyncIteration or GeneratorExit; just raise StopIteration,
+		// signalling that this 'aclose()' await is done.
+		PyErr_Clear(ts)
+		PyErr_SetNone(ts, PyExc_StopIteration)
+	}
+	return retval
+}
+
+func async_gen_athrow_iternext(ts *ThreadState, agt Value) Value {
+	return async_gen_athrow_send(ts, agt, Py_None)
+}
+
+func async_gen_athrow_close(ts *ThreadState, self Value) Value {
+	agt := cast[PyAsyncGenAThrow](self.O)
+	if agt.agtState == AWAITABLE_STATE_CLOSED {
+		return Py_None
+	}
+	result := async_gen_athrow_throw(ts, self, []Value{typeValue(PyExc_GeneratorExit)})
+	if result.IsNULL() {
+		if PyErr_ExceptionMatches(ts, PyExc_StopIteration) ||
+			PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
+			PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
+			PyErr_Clear(ts)
+			return Py_None
+		}
+		return result
+	}
+	PyErr_SetString(ts, PyExc_RuntimeError, "coroutine ignored GeneratorExit")
+	return NULL
+}
+
+func async_gen_athrow_finalize(ts *ThreadState, op Value) {
+	o := cast[PyAsyncGenAThrow](op.O)
+	if o.agtState == AWAITABLE_STATE_INIT {
+		method := internedValue(ts, "aclose")
+		if o.agtArgs != nil {
+			method = internedValue(ts, "athrow")
+		}
+		_PyErr_WarnUnawaitedAgenMethod(ts, o.agtGen, method)
+	}
+}
+
+func async_gen_athrow_new(gen *PyAsyncGenObject, args *TupleObject) Value {
+	o := &PyAsyncGenAThrow{Object: Object{ObType: &_PyAsyncGenAThrow_Type}}
+	o.agtGen = gen
+	o.agtArgs = args
+	o.agtState = AWAITABLE_STATE_INIT
+	return valueOf(o)
+}
+
+// _PyCoro_GetAwaitableIter returns an awaitable for o:
+//   - o if o is a coroutine-object;
+//   - type(o)->tp_as_async->am_await(o)
+//
+// Raises a TypeError if it's not possible to return an awaitable and
+// returns NULL.
+func _PyCoro_GetAwaitableIter(ts *ThreadState, o Value) Value {
+	var getter unaryfunc
+	var ot *TypeObject
+
+	if PyCoro_CheckExact(o) || gen_is_coroutine(o) {
+		/* 'o' is a coroutine. */
+		return o
+	}
+
+	ot = Py_TYPE(o)
+	// orochi: tp_as_async is part of the type object.
+	getter = ot.AmAwait
+	if getter != nil {
+		res := getter(ts, o)
+		if !res.IsNULL() {
+			if PyCoro_CheckExact(res) || gen_is_coroutine(res) {
+				/* __await__ must return an *iterator*, not
+				   a coroutine or another awaitable (see PEP 492) */
+				PyErr_SetString(ts, PyExc_TypeError,
+					"__await__() returned a coroutine")
+				res = NULL
+			} else if !PyIter_Check(res) {
+				PyErr_Format(ts, PyExc_TypeError,
+					"__await__() returned non-iterator "+
+						"of type '%.100s'",
+					Py_TYPE(res).TpName)
+				res = NULL
+			}
+		}
+		return res
+	}
+
+	PyErr_Format(ts, PyExc_TypeError,
+		"'%.100s' object can't be awaited",
+		ot.TpName)
+	return NULL
+}

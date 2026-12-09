@@ -1,0 +1,308 @@
+package vm
+
+import (
+	"math"
+	"testing"
+)
+
+// fmtPct returns the case format % (pyArgs), whose right operand is args
+// in orochi.
+func fmtPct(ts *ThreadState, format, pyArgs string, args Value) fmtCase {
+	return fmtCase{fmtQuote(format) + " % (" + pyArgs + ")", func() Value {
+		return PyUnicode_Format(ts, fmtS(format), args)
+	}}
+}
+
+func TestUnicodePercentStr(t *testing.T) {
+	ts := newTestThreadState(t)
+	fmtDiff(t, ts, []fmtCase{
+		fmtPct(ts, "", "()", fmtT()),
+		fmtPct(ts, "abc", "()", fmtT()),
+		fmtPct(ts, "%s", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%s", "5", fmtI(5)),
+		fmtPct(ts, "%s", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%s", "None", Py_None),
+		fmtPct(ts, "%s", "(1,)", fmtT(fmtI(1))),
+		fmtPct(ts, "%s", "((1, 2),)", fmtT(fmtT(fmtI(1), fmtI(2)))),
+		fmtPct(ts, "%s%s%s", "(1, 2, 3)", fmtT(fmtI(1), fmtI(2), fmtI(3))),
+		fmtPct(ts, "%r", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%a", "'\\xe9'", fmtS("é")),
+		fmtPct(ts, "%r", "5", fmtI(5)),
+		fmtPct(ts, "%a", "5", fmtI(5)),
+		fmtPct(ts, "%r", "(1.5,)", fmtT(fmtF(1.5))),
+		fmtPct(ts, "%a", "('\\u65e5',)", fmtT(fmtS("日"))),
+		fmtPct(ts, "%5s", "'ab'", fmtS("ab")),
+		fmtPct(ts, "%-5s|", "'ab'", fmtS("ab")),
+		fmtPct(ts, "%.1s", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%5.1s", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%.3s", "'abcdef'", fmtS("abcdef")),
+		fmtPct(ts, "%10.3s|", "'abcdef'", fmtS("abcdef")),
+		fmtPct(ts, "%-10.3s|", "'abcdef'", fmtS("abcdef")),
+		fmtPct(ts, "%.0s|", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%5r", "'a'", fmtS("a")),
+		fmtPct(ts, "%.2r", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%-6a|", "'\\xe9'", fmtS("é")),
+		fmtPct(ts, "%s", "2**100", fmtPow2(100, false)),
+		fmtPct(ts, "%5s", "42", fmtI(42)),
+		fmtPct(ts, "%#s", "5", fmtI(5)),
+		fmtPct(ts, "%+s", "5", fmtI(5)),
+		fmtPct(ts, "%+s", "'a'", fmtS("a")),
+		fmtPct(ts, "% s", "'a'", fmtS("a")),
+		fmtPct(ts, "%05s", "'a'", fmtS("a")),
+		fmtPct(ts, "%-05s|", "'a'", fmtS("a")),
+		fmtPct(ts, "%#r", "5", fmtI(5)),
+		fmtPct(ts, "%s", "True", Py_True),
+		// Non-ASCII formats and arguments.
+		fmtPct(ts, "é%sé", "'x'", fmtS("x")),
+		fmtPct(ts, "%s", "'\\u65e5\\u672c'", fmtS("日本")),
+		fmtPct(ts, "日%d本", "5", fmtI(5)),
+		fmtPct(ts, "%5s", "'\\u65e5'", fmtS("日")),
+		fmtPct(ts, "%-5s|", "'\\U0001f600'", fmtS("\U0001F600")),
+		fmtPct(ts, "%s\U0001F600", "'\\xe9'", fmtS("é")),
+		fmtPct(ts, "%.1s", "'\\U0001f600\\xe9'", fmtS("\U0001F600é")),
+		fmtPct(ts, "Ā%%Ā", "()", fmtT()),
+		fmtPct(ts, "%s|%5s|%-3s", "('\\xe9', '\\u0100', '\\U0001f600')", fmtT(fmtS("é"), fmtS("Ā"), fmtS("\U0001F600"))),
+	})
+}
+
+func TestUnicodePercentInt(t *testing.T) {
+	ts := newTestThreadState(t)
+	fmtDiff(t, ts, []fmtCase{
+		fmtPct(ts, "%d", "42", fmtI(42)),
+		fmtPct(ts, "%i", "-42", fmtI(-42)),
+		fmtPct(ts, "%u", "7", fmtI(7)),
+		fmtPct(ts, "%5d", "42", fmtI(42)),
+		fmtPct(ts, "%-5d|", "42", fmtI(42)),
+		fmtPct(ts, "%05d", "-42", fmtI(-42)),
+		fmtPct(ts, "%+d", "5", fmtI(5)),
+		fmtPct(ts, "% d", "5", fmtI(5)),
+		fmtPct(ts, "% d", "-5", fmtI(-5)),
+		fmtPct(ts, "%+05d", "5", fmtI(5)),
+		fmtPct(ts, "% 05d", "5", fmtI(5)),
+		fmtPct(ts, "%+ d", "5", fmtI(5)),
+		fmtPct(ts, "%-+5d|", "5", fmtI(5)),
+		fmtPct(ts, "%-05d|", "5", fmtI(5)),
+		fmtPct(ts, "%.3d", "5", fmtI(5)),
+		fmtPct(ts, "%8.3d", "-5", fmtI(-5)),
+		fmtPct(ts, "%-8.3d|", "-5", fmtI(-5)),
+		fmtPct(ts, "%08.3d", "-5", fmtI(-5)),
+		fmtPct(ts, "%+.3d", "5", fmtI(5)),
+		fmtPct(ts, "%d", "3.99", fmtF(3.99)),
+		fmtPct(ts, "%d", "-3.99", fmtF(-3.99)),
+		fmtPct(ts, "%d", "-0.0", fmtF(math.Copysign(0, -1))),
+		fmtPct(ts, "%5i", "1e20", fmtF(1e20)),
+		fmtPct(ts, "%d", "True", Py_True),
+		fmtPct(ts, "%d", "2**80", fmtPow2(80, false)),
+		fmtPct(ts, "%d", "-2**80", fmtPow2(80, true)),
+		fmtPct(ts, "%30d", "2**80", fmtPow2(80, false)),
+		fmtPct(ts, "%.30d", "-2**80", fmtPow2(80, true)),
+		fmtPct(ts, "%o", "8", fmtI(8)),
+		fmtPct(ts, "%#o", "8", fmtI(8)),
+		fmtPct(ts, "%#o", "0", fmtI(0)),
+		fmtPct(ts, "%#.3o", "8", fmtI(8)),
+		fmtPct(ts, "%x", "255", fmtI(255)),
+		fmtPct(ts, "%X", "255", fmtI(255)),
+		fmtPct(ts, "%#x", "255", fmtI(255)),
+		fmtPct(ts, "%#X", "255", fmtI(255)),
+		fmtPct(ts, "%#x", "0", fmtI(0)),
+		fmtPct(ts, "%x", "0", fmtI(0)),
+		fmtPct(ts, "%#08x", "255", fmtI(255)),
+		fmtPct(ts, "%#8x", "255", fmtI(255)),
+		fmtPct(ts, "%#-8x|", "255", fmtI(255)),
+		fmtPct(ts, "%#08X", "-255", fmtI(-255)),
+		fmtPct(ts, "%x", "-255", fmtI(-255)),
+		fmtPct(ts, "%#x", "-255", fmtI(-255)),
+		fmtPct(ts, "%#x", "2**70", fmtPow2(70, false)),
+		fmtPct(ts, "%X", "-2**70", fmtPow2(70, true)),
+		fmtPct(ts, "%.5x", "255", fmtI(255)),
+		fmtPct(ts, "%#.5x", "255", fmtI(255)),
+		fmtPct(ts, "%#.5X", "-255", fmtI(-255)),
+		fmtPct(ts, "%+x", "255", fmtI(255)),
+		fmtPct(ts, "% x", "255", fmtI(255)),
+		fmtPct(ts, "%+#x", "255", fmtI(255)),
+		fmtPct(ts, "%+#010x", "255", fmtI(255)),
+		fmtPct(ts, "% #010o", "8", fmtI(8)),
+		fmtPct(ts, "%#5.3x", "-1", fmtI(-1)),
+		fmtPct(ts, "%#05x", "1", fmtI(1)),
+		fmtPct(ts, "%#3x", "1", fmtI(1)),
+		fmtPct(ts, "%#1x", "1", fmtI(1)),
+		fmtPct(ts, "%x", "True", Py_True),
+		fmtPct(ts, "%X", "3735928559", fmtI(3735928559)),
+		fmtPct(ts, "%ld", "5", fmtI(5)),
+		fmtPct(ts, "%hd", "5", fmtI(5)),
+		fmtPct(ts, "%Lx", "255", fmtI(255)),
+		fmtPct(ts, "%lx%%", "255", fmtI(255)),
+		// errors
+		fmtPct(ts, "%d", "'x'", fmtS("x")),
+		fmtPct(ts, "%x", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%o", "'1'", fmtS("1")),
+		fmtPct(ts, "%X", "None", Py_None),
+		fmtPct(ts, "%i", "None", Py_None),
+		fmtPct(ts, "%u", "[1]", fmtList(ts, []Value{fmtI(1)})),
+		fmtPct(ts, "%d", "float('inf')", fmtF(math.Inf(1))),
+		fmtPct(ts, "%d", "float('nan')", fmtF(math.NaN())),
+		fmtPct(ts, "%x", "1j", fmtC(0, 1)),
+		fmtPct(ts, "%d", "1j", fmtC(0, 1)),
+	})
+}
+
+func TestUnicodePercentFloat(t *testing.T) {
+	ts := newTestThreadState(t)
+	pi := fmtF(3.14159)
+	fmtDiff(t, ts, []fmtCase{
+		fmtPct(ts, "%f", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%.2f", "3.14159", pi),
+		fmtPct(ts, "%e", "12345.678", fmtF(12345.678)),
+		fmtPct(ts, "%E", "12345.678", fmtF(12345.678)),
+		fmtPct(ts, "%g", "0.0001", fmtF(0.0001)),
+		fmtPct(ts, "%G", "1e-10", fmtF(1e-10)),
+		fmtPct(ts, "%g", "1e16", fmtF(1e16)),
+		fmtPct(ts, "%10.3f", "-3.14159", fmtF(-3.14159)),
+		fmtPct(ts, "%-10.3f|", "-3.14159", fmtF(-3.14159)),
+		fmtPct(ts, "%010.3f", "-3.14159", fmtF(-3.14159)),
+		fmtPct(ts, "%+f", "1.5", fmtF(1.5)),
+		fmtPct(ts, "% f", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%+010.2f", "1.5", fmtF(1.5)),
+		fmtPct(ts, "% 010.2f", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%#.0f", "2.0", fmtF(2.0)),
+		fmtPct(ts, "%#g", "1.0", fmtF(1.0)),
+		fmtPct(ts, "%#.3e", "1.0", fmtF(1.0)),
+		fmtPct(ts, "%f", "5", fmtI(5)),
+		fmtPct(ts, "%f", "True", Py_True),
+		fmtPct(ts, "%f", "2**70", fmtPow2(70, false)),
+		fmtPct(ts, "%f", "float('inf')", fmtF(math.Inf(1))),
+		fmtPct(ts, "%F", "float('nan')", fmtF(math.NaN())),
+		fmtPct(ts, "%F", "float('-inf')", fmtF(math.Inf(-1))),
+		fmtPct(ts, "%010f", "float('inf')", fmtF(math.Inf(1))),
+		fmtPct(ts, "%-10f|", "float('-inf')", fmtF(math.Inf(-1))),
+		fmtPct(ts, "%+e", "float('nan')", fmtF(math.NaN())),
+		fmtPct(ts, "%.0e", "12345", fmtI(12345)),
+		fmtPct(ts, "%.0f", "0.5", fmtF(0.5)),
+		fmtPct(ts, "%.0f", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%f", "-0.0", fmtF(math.Copysign(0, -1))),
+		fmtPct(ts, "%+.1f", "-0.0", fmtF(math.Copysign(0, -1))),
+		fmtPct(ts, "%.20f", "0.1", fmtF(0.1)),
+		fmtPct(ts, "%.30g", "0.1", fmtF(0.1)),
+		fmtPct(ts, "%5.1f%%", "99.44", fmtF(99.44)),
+		fmtPct(ts, "%f", "1e300", fmtF(1e300)),
+		// errors
+		fmtPct(ts, "%f", "'x'", fmtS("x")),
+		fmtPct(ts, "%e", "None", Py_None),
+		fmtPct(ts, "%g", "1j", fmtC(0, 1)),
+		fmtPct(ts, "%f", "2**1100", fmtPow2(1100, false)),
+	})
+}
+
+func TestUnicodePercentChar(t *testing.T) {
+	ts := newTestThreadState(t)
+	fmtDiff(t, ts, []fmtCase{
+		fmtPct(ts, "%c", "65", fmtI(65)),
+		fmtPct(ts, "%c", "'x'", fmtS("x")),
+		fmtPct(ts, "%c", "'\\xe9'", fmtS("é")),
+		fmtPct(ts, "%c", "0x1f600", fmtI(0x1F600)),
+		fmtPct(ts, "%c", "0xe9", fmtI(0xE9)),
+		fmtPct(ts, "%c", "0x10ffff", fmtI(0x10FFFF)),
+		fmtPct(ts, "%3c", "'a'", fmtS("a")),
+		fmtPct(ts, "%-3c|", "65", fmtI(65)),
+		fmtPct(ts, "%03c", "65", fmtI(65)),
+		fmtPct(ts, "%.0c", "65", fmtI(65)),
+		fmtPct(ts, "%+c", "65", fmtI(65)),
+		fmtPct(ts, "%c", "True", Py_True),
+		fmtPct(ts, "%c%c", "('a', 0x1f600)", fmtT(fmtS("a"), fmtI(0x1F600))),
+		fmtPct(ts, "%5c|%-5c", "(0x100, 0x1f600)", fmtT(fmtI(0x100), fmtI(0x1F600))),
+		// errors
+		fmtPct(ts, "%c", "'ab'", fmtS("ab")),
+		fmtPct(ts, "%c", "''", fmtS("")),
+		fmtPct(ts, "%c", "1.5", fmtF(1.5)),
+		fmtPct(ts, "%c", "-1", fmtI(-1)),
+		fmtPct(ts, "%c", "0x110000", fmtI(0x110000)),
+		fmtPct(ts, "%c", "2**64", fmtPow2(64, false)),
+		fmtPct(ts, "%c", "-2**64", fmtPow2(64, true)),
+		fmtPct(ts, "%c", "None", Py_None),
+		fmtPct(ts, "%c", "[65]", fmtList(ts, []Value{fmtI(65)})),
+	})
+}
+
+func TestUnicodePercentMapping(t *testing.T) {
+	ts := newTestThreadState(t)
+	d := func(kv ...Value) Value { return fmtD(t, ts, kv...) }
+	a, b := fmtS("a"), fmtS("b")
+	fmtDiff(t, ts, []fmtCase{
+		fmtPct(ts, "%(a)s", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(a)s %(b)d", "{'a': 'x', 'b': 2}", d(a, fmtS("x"), b, fmtI(2))),
+		fmtPct(ts, "%(a)5.1f|", "{'a': 2.25}", d(a, fmtF(2.25))),
+		fmtPct(ts, "%(a)-5d|", "{'a': 7}", d(a, fmtI(7))),
+		fmtPct(ts, "%(a)#x", "{'a': 255}", d(a, fmtI(255))),
+		fmtPct(ts, "%(a)s %%", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(a)s%(a)r", "{'a': 'x'}", d(a, fmtS("x"))),
+		fmtPct(ts, "%(a(b)c)s", "{'a(b)c': 1}", d(fmtS("a(b)c"), fmtI(1))),
+		fmtPct(ts, "%()s", "{'': 1}", d(fmtS(""), fmtI(1))),
+		fmtPct(ts, "%(é)s", "{'\\xe9': 1}", d(fmtS("é"), fmtI(1))),
+		fmtPct(ts, "%s", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "abc", "{}", d()),
+		fmtPct(ts, "abc", "[]", fmtList(ts, nil)),
+		fmtPct(ts, "%(a)s %s", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(a)*d", "{'a': 1}", d(a, fmtI(1))),
+		// errors
+		fmtPct(ts, "%(a)s", "{}", d()),
+		fmtPct(ts, "%(a", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(a)", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(a(b)s", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(a)s", "('x',)", fmtT(fmtS("x"))),
+		fmtPct(ts, "%(a)s", "'abc'", fmtS("abc")),
+		fmtPct(ts, "%(a)s", "5", fmtI(5)),
+		fmtPct(ts, "%(a)z", "{'a': 1}", d(a, fmtI(1))),
+		fmtPct(ts, "%(0)s", "[1]", fmtList(ts, []Value{fmtI(1)})),
+	})
+}
+
+func TestUnicodePercentArgs(t *testing.T) {
+	ts := newTestThreadState(t)
+	pi := fmtF(3.14159)
+	fmtDiff(t, ts, []fmtCase{
+		fmtPct(ts, "%*d", "(5, 42)", fmtT(fmtI(5), fmtI(42))),
+		fmtPct(ts, "%-*d|", "(5, 42)", fmtT(fmtI(5), fmtI(42))),
+		fmtPct(ts, "%*d|", "(-5, 42)", fmtT(fmtI(-5), fmtI(42))),
+		fmtPct(ts, "%.*f", "(2, 3.14159)", fmtT(fmtI(2), pi)),
+		fmtPct(ts, "%*.*f", "(8, 2, 3.14159)", fmtT(fmtI(8), fmtI(2), pi)),
+		fmtPct(ts, "%.*f", "(-2, 3.14159)", fmtT(fmtI(-2), pi)),
+		fmtPct(ts, "%*s|%*s", "(3, 'a', -3, 'b')", fmtT(fmtI(3), fmtS("a"), fmtI(-3), fmtS("b"))),
+		fmtPct(ts, "%*c", "(3, 65)", fmtT(fmtI(3), fmtI(65))),
+		fmtPct(ts, "%*d", "(True, 5)", fmtT(Py_True, fmtI(5))),
+		fmtPct(ts, "%%", "()", fmtT()),
+		fmtPct(ts, "%%%s%%", "('x',)", fmtT(fmtS("x"))),
+		fmtPct(ts, "%s", "()", fmtT()),
+		// errors
+		fmtPct(ts, "%*d", "('5', 42)", fmtT(fmtS("5"), fmtI(42))),
+		fmtPct(ts, "%.*f", "(1.5, 2.0)", fmtT(fmtF(1.5), fmtF(2.0))),
+		fmtPct(ts, "%*d", "(2**70, 1)", fmtT(fmtPow2(70, false), fmtI(1))),
+		fmtPct(ts, "%.*f", "(2**40, 1.0)", fmtT(fmtPow2(40, false), fmtF(1.0))),
+		fmtPct(ts, "%*d", "(5,)", fmtT(fmtI(5))),
+		fmtPct(ts, "%.*d", "(5,)", fmtT(fmtI(5))),
+		fmtPct(ts, "%s %s", "('a',)", fmtT(fmtS("a"))),
+		fmtPct(ts, "%s", "('a', 'b')", fmtT(fmtS("a"), fmtS("b"))),
+		fmtPct(ts, "abc", "5", fmtI(5)),
+		fmtPct(ts, "abc", "'x'", fmtS("x")),
+		fmtPct(ts, "%s %s", "5", fmtI(5)),
+		fmtPct(ts, "%", "()", fmtT()),
+		fmtPct(ts, "abc%", "()", fmtT()),
+		fmtPct(ts, "%5", "1", fmtI(1)),
+		fmtPct(ts, "%.", "1", fmtI(1)),
+		fmtPct(ts, "%-", "1", fmtI(1)),
+		fmtPct(ts, "%l", "5", fmtI(5)),
+		fmtPct(ts, "%5%", "()", fmtT()),
+		fmtPct(ts, "%5%", "1", fmtI(1)),
+		fmtPct(ts, "%z", "1", fmtI(1)),
+		fmtPct(ts, "%5z", "1", fmtI(1)),
+		fmtPct(ts, "abc%é", "1", fmtI(1)),
+		fmtPct(ts, "%\x1f", "1", fmtI(1)),
+		fmtPct(ts, "%\x7f", "1", fmtI(1)),
+		fmtPct(ts, "%\U0001F600", "1", fmtI(1)),
+		fmtPct(ts, "日%y", "1", fmtI(1)),
+		fmtPct(ts, "%99999999999999999999d", "1", fmtI(1)),
+		fmtPct(ts, "%.99999999999d", "1", fmtI(1)),
+		fmtPct(ts, "%.2147483648d", "1", fmtI(1)),
+		fmtPct(ts, "%.2147483647s", "'ab'", fmtS("ab")),
+		fmtPct(ts, "%.2147483645x", "1", fmtI(1)),
+	})
+}

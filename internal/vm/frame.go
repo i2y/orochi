@@ -1,0 +1,367 @@
+// Translates Include/internal/pycore_interpframe_structs.h,
+// Include/internal/pycore_interpframe.h, Include/internal/pycore_frame.h
+// and Python/frame.c of CPython 3.14.6: the frames of running Python code
+// (_PyInterpreterFrame), the frame object's struct, and the handing over of
+// a frame's data to its frame object when the frame ends.
+//
+// orochi: the thread's frames and their localsplus (_PyThreadState_PushFrame
+// and _PyThreadState_PopFrame, Python/pystate.c) are here too. Left out are
+// _PyFrame_Traverse (Go's collector traces frames), the stack pointer of
+// CPython's frames (orochi's bytecode addresses registers: every register
+// of the localsplus is live, see _PyInterpreterFrame), and
+// PyUnstable_ExecutableKinds (a table for debuggers that read CPython's
+// frames from another process). PyUnstable_InterpreterFrame_GetLine of
+// Python/frame.c is in genobject.go, which uses it.
+
+package vm
+
+// The owners of a frame.
+const (
+	FRAME_OWNED_BY_THREAD       = 0
+	FRAME_OWNED_BY_GENERATOR    = 1
+	FRAME_OWNED_BY_FRAME_OBJECT = 2
+	FRAME_OWNED_BY_INTERPRETER  = 3
+	FRAME_OWNED_BY_CSTACK       = 4
+)
+
+// _PyInterpreterFrame is the state of a running Python function: its code,
+// namespaces, instruction pointer and registers (CPython's localsplus and
+// value stack; orochi's bytecode addresses registers).
+//
+// orochi: C's stackpointer is gone. CPython's frame holds its locals,
+// cells and free variables, then a value stack whose top the stack pointer
+// marks; orochi's localsplus holds the locals, cells and free variables,
+// then the temporary registers, which are all live while the frame runs.
+// Where CPython reads or clears the values below the stack pointer,
+// orochi reads or clears every register; clearing a frame
+// (_PyFrame_ClearLocals) sets them to NULL.
+type _PyInterpreterFrame struct {
+	fExecutable Value // code object or None
+	previous    *_PyInterpreterFrame
+	fFuncobj    Value       // Only valid if not on C stack
+	fGlobals    *DictObject // Only valid if not on C stack
+	fBuiltins   *DictObject // Only valid if not on C stack
+	fLocals     Value       // may be NULL. Only valid if not on C stack
+	// The frame object, may be NULL. Only valid if not on C stack
+	frameObj *PyFrameObject
+	instrPtr int // Instruction currently executing (or about to begin)
+	owner    int8
+
+	// isEntry is set on a frame that the interpreter loop was entered with
+	// (from Go): the loop returns when it leaves the frame. orochi:
+	// CPython marks the entry with a frame of its own before it, owned by
+	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
+	isEntry bool
+
+	// gen is the generator that owns the frame, when owner is
+	// FRAME_OWNED_BY_GENERATOR. orochi: CPython finds the generator from the
+	// frame's address.
+	gen *PyGenObject
+
+	// localsplus holds the fast locals, the cells and free variables, and
+	// the temporary registers.
+	localsplus []Value
+}
+
+// _PyInterpreterFrame_LASTI returns the index of the instruction that
+// frame runs. orochi: an index into orochi's instructions (CPython's is
+// one into its code units).
+func _PyInterpreterFrame_LASTI(frame *_PyInterpreterFrame) int { return frame.instrPtr }
+
+// _PyFrame_GetCode returns the code object that frame runs.
+func _PyFrame_GetCode(frame *_PyInterpreterFrame) *PyCodeObject { return asCode(frame.fExecutable) }
+
+// _PyFrame_NumSlotsForCodeObject returns the number of Values of the
+// localsplus of a frame that runs code. orochi: CPython's co_framesize
+// also counts the words of the frame's struct (FRAME_SPECIALS_SIZE), which
+// this subtracts; orochi's counts the localsplus only.
+func _PyFrame_NumSlotsForCodeObject(code *PyCodeObject) int {
+	/* This function needs to remain in sync with the calculation of
+	 * co_framesize in Tools/build/deepfreeze.py */
+	return code.coFramesize
+}
+
+// _PyFrame_Copy copies the frame src into dest, which takes over its
+// contents. orochi: dest gets a localsplus of its own, a copy of every
+// register of src (C copies the values below the stack pointer).
+func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
+	dest.fExecutable = src.fExecutable
+	// Don't leave a dangling pointer to the old frame when creating generators
+	// and coroutines:
+	dest.previous = nil
+	dest.fFuncobj = src.fFuncobj
+	dest.fGlobals = src.fGlobals
+	dest.fBuiltins = src.fBuiltins
+	dest.fLocals = src.fLocals
+	dest.frameObj = src.frameObj
+	dest.instrPtr = src.instrPtr
+	dest.localsplus = make([]Value, len(src.localsplus))
+	copy(dest.localsplus, src.localsplus)
+}
+
+// _PyFrame_Initialize sets up frame to run code as the function fn with
+// the locals mapping locals (or NULL). orochi: the localsplus of a frame
+// that the thread pushes are NULL already (C's null_locals_from sets them).
+func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObject, locals Value, code *PyCodeObject, previous *_PyInterpreterFrame) {
+	frame.previous = previous
+	frame.fFuncobj = valueOf(fn)
+	frame.fExecutable = code.value()
+	frame.fBuiltins = fn.funcBuiltins
+	frame.fGlobals = fn.funcGlobals
+	frame.fLocals = locals
+	frame.frameObj = nil
+	frame.instrPtr = 0
+	frame.owner = FRAME_OWNED_BY_THREAD
+	frame.isEntry = false
+	frame.gen = nil
+}
+
+// _PyFrame_GetLocalsArray returns the locals array of frame.
+func _PyFrame_GetLocalsArray(frame *_PyInterpreterFrame) []Value {
+	return frame.localsplus
+}
+
+// _PyFrame_IsIncomplete reports whether frame is incomplete: part way
+// through creating cell objects or a generator or coroutine. orochi: a
+// frame of the interpreter's own; CPython's frames on the frame stack are
+// also incomplete until their first RESUME instruction, but orochi's code
+// has no prologue (the cells and free variables are made when the frame is
+// pushed, _PyFrame_MakeCellsAndFreeVars), so they are complete from the
+// start.
+func _PyFrame_IsIncomplete(frame *_PyInterpreterFrame) bool {
+	return frame.owner >= FRAME_OWNED_BY_INTERPRETER
+}
+
+// _PyFrame_GetFirstComplete returns the first complete frame from frame
+// down, or nil.
+func _PyFrame_GetFirstComplete(frame *_PyInterpreterFrame) *_PyInterpreterFrame {
+	for frame != nil && _PyFrame_IsIncomplete(frame) {
+		frame = frame.previous
+	}
+	return frame
+}
+
+// _PyThreadState_GetFrame returns the running frame of ts, or nil.
+func _PyThreadState_GetFrame(ts *ThreadState) *_PyInterpreterFrame {
+	return _PyFrame_GetFirstComplete(ts.currentFrame)
+}
+
+// _PyFrame_GetFrameObject returns the frame object of frame, lazily
+// creating it if necessary.
+func _PyFrame_GetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
+	res := frame.frameObj
+	if res != nil {
+		return res
+	}
+	return _PyFrame_MakeAndSetFrameObject(frame)
+}
+
+// _PyFrame_MakeCellsAndFreeVars wraps the cell variables of frame in new
+// cells and copies the free variables from the closure of its function:
+// what CPython's MAKE_CELL and COPY_FREE_VARS do at the start of the code.
+func _PyFrame_MakeCellsAndFreeVars(frame *_PyInterpreterFrame, code *PyCodeObject, fn *PyFunctionObject) {
+	if code.coNcellvars > 0 {
+		for i, kind := range code.coLocalspluskinds {
+			if kind&CO_FAST_CELL != 0 {
+				frame.localsplus[i] = PyCell_New(frame.localsplus[i])
+			}
+		}
+	}
+	if n := code.coNfreevars; n > 0 {
+		offset := code.coNlocalsplus - n
+		copy(frame.localsplus[offset:offset+n], fn.funcClosure.ObItem)
+	}
+}
+
+// datastackChunkValues is the number of Values in a chunk of a thread's
+// data stack.
+const datastackChunkValues = 1 << 14
+
+// datastackChunk is a chunk of the stack of localsplus of a thread's frames:
+// CPython's _PyStackChunk.
+type datastackChunk struct {
+	previous *datastackChunk
+	data     []Value
+	top      int
+}
+
+// _PyThreadState_PushFrame returns a frame of the thread with size Values
+// of localsplus, all NULL. orochi: the frames' structs are pooled per
+// thread, and their localsplus come from chunks that are never moved, so a
+// slice of the registers stays valid while the frame lives.
+func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
+	chunk := ts.datastack
+	if chunk == nil || chunk.top+size > len(chunk.data) {
+		n := datastackChunkValues
+		if size > n {
+			n = size
+		}
+		if spare := ts.spareChunk; spare != nil && len(spare.data) >= size {
+			ts.spareChunk = nil
+			spare.previous = chunk
+			chunk = spare
+		} else {
+			chunk = &datastackChunk{previous: chunk, data: make([]Value, n)}
+		}
+		ts.datastack = chunk
+	}
+	var frame *_PyInterpreterFrame
+	if n := len(ts.framePool); n > 0 {
+		frame = ts.framePool[n-1]
+		ts.framePool = ts.framePool[:n-1]
+	} else {
+		frame = new(_PyInterpreterFrame)
+	}
+	frame.localsplus = chunk.data[chunk.top : chunk.top+size : chunk.top+size]
+	chunk.top += size
+	return frame
+}
+
+// _PyThreadState_PopFrame gives the frame and its localsplus back to the
+// thread. The frame must be the last one pushed, and cleared
+// (_PyFrame_ClearExceptCode sets its registers to NULL, which the next
+// frame pushed relies on).
+func _PyThreadState_PopFrame(ts *ThreadState, frame *_PyInterpreterFrame) {
+	chunk := ts.datastack
+	n := len(frame.localsplus)
+	chunk.top -= n
+	if chunk.top == 0 && chunk.previous != nil {
+		ts.datastack = chunk.previous
+		chunk.previous = nil
+		ts.spareChunk = chunk
+	}
+	*frame = _PyInterpreterFrame{}
+	ts.framePool = append(ts.framePool, frame)
+}
+
+// PyFrameObject is a frame object (CPython's struct _frame): the Python
+// view of an _PyInterpreterFrame (sys._getframe(), tracebacks, generators'
+// gi_frame).
+//
+// orochi: C's f_overwritten_fast_locals is left out: it keeps the values
+// that f_locals overwrites alive for the borrowed references to them on
+// the value stacks of the frames above, which Go's collector does. C's
+// _f_frame_data, the frame data that the frame object owns, is a frame of
+// its own here, which take_ownership and PyFrame_New allocate.
+type PyFrameObject struct {
+	Object
+	fBack         *PyFrameObject       // previous frame, or NULL
+	fFrame        *_PyInterpreterFrame // points to the frame data
+	fTrace        Value                // Trace function
+	fLineno       int                  // Current line number. Only valid if non-zero
+	fTraceLines   bool                 // Emit per-line trace events?
+	fTraceOpcodes bool                 // Emit per-opcode trace events?
+	fExtraLocals  Value                // Dict for locals set by users using f_locals, could be NULL
+	// This is purely for backwards compatibility for PyEval_GetLocals.
+	// PyEval_GetLocals requires a borrowed reference so the actual reference
+	// is stored here
+	fLocalsCache Value
+}
+
+// PyFrame_Check reports whether op is a frame object.
+func PyFrame_Check(op Value) bool { return Py_IS_TYPE(op, &PyFrame_Type) }
+
+// asFrame returns the frame object op refers to.
+func asFrame(op Value) *PyFrameObject { return cast[PyFrameObject](op.O) }
+
+// _PyFrame_MakeAndSetFrameObject makes the frame object of frame, which has
+// none. orochi: C saves and restores the exception being raised around
+// the allocation, which can raise MemoryError; making the frame object
+// raises nothing here.
+func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
+	f := _PyFrame_New_NoTrack(_PyFrame_GetCode(frame))
+
+	// GH-97002: There was a time when a frame object could be created when we
+	// are allocating the new frame object f above, so frame->frame_obj would
+	// be assigned already. That path does not exist anymore. We won't call any
+	// Python code in this function and garbage collection will not run.
+	// Notice that _PyFrame_New_NoTrack() can potentially raise a MemoryError,
+	// but it won't allocate a traceback until the frame unwinds, so we are safe
+	// here.
+	f.fFrame = frame
+	frame.frameObj = f
+	return f
+}
+
+// take_ownership hands the contents of frame, which ends, over to its
+// frame object f, which outlives it.
+func take_ownership(ts *ThreadState, f *PyFrameObject, frame *_PyInterpreterFrame) {
+	// orochi: C copies the frame into the frame object's _f_frame_data; the
+	// frame object gets a frame of its own here.
+	newFrame := new(_PyInterpreterFrame)
+	_PyFrame_Copy(frame, newFrame)
+	f.fFrame = newFrame
+	newFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
+	// orochi: C pretends that the first RESUME of an incomplete frame (a
+	// newly-created generator or coroutine frame) ran; orochi's frames are
+	// complete from their first instruction (_PyFrame_IsIncomplete).
+	prev := _PyFrame_GetFirstComplete(frame.previous)
+	if prev != nil {
+		exc := PyErr_GetRaisedException(ts)
+		/* Link PyFrameObjects.f_back and remove link through _PyInterpreterFrame.previous */
+		back := _PyFrame_GetFrameObject(prev)
+		f.fBack = back
+		PyErr_SetRaisedException(ts, exc)
+	}
+}
+
+// _PyFrame_ClearLocals clears the localsplus and the locals of frame.
+func _PyFrame_ClearLocals(frame *_PyInterpreterFrame) {
+	// orochi: every register (C clears the values below the stack pointer
+	// and moves the stack pointer down to the localsplus).
+	clear(frame.localsplus)
+	frame.fLocals = NULL
+}
+
+// _PyFrame_ClearExceptCode clears frame, handing its contents over to its
+// frame object when it has one.
+func _PyFrame_ClearExceptCode(ts *ThreadState, frame *_PyInterpreterFrame) {
+	/* It is the responsibility of the owning generator/coroutine
+	 * to have cleared the enclosing generator, if any. */
+	// GH-99729: Clearing this frame can expose the stack (via finalizers). It's
+	// crucial that this frame has been unlinked, and is no longer visible:
+	if frame.frameObj != nil {
+		f := frame.frameObj
+		frame.frameObj = nil
+		// orochi: CPython hands the frame over only when the frame object
+		// has other references (!_PyObject_IsUniquelyReferenced); Go cannot
+		// tell, so it always does. C moves the references of the frame to
+		// the frame object; the copy holds them here, and the registers of
+		// frame, which the thread reuses, are cleared.
+		take_ownership(ts, f, frame)
+		clear(frame.localsplus)
+		return
+	}
+	_PyFrame_ClearLocals(frame)
+	frame.fFuncobj = NULL
+}
+
+/* Unstable API functions */
+
+// PyUnstable_InterpreterFrame_GetCode returns the code object of frame.
+func PyUnstable_InterpreterFrame_GetCode(frame *_PyInterpreterFrame) Value {
+	return frame.fExecutable
+}
+
+// PyUnstable_InterpreterFrame_GetLasti returns the offset of the
+// instruction that frame runs. orochi: orochi's instructions count two
+// bytes each, as CPython's code units, the unit of co_lines() and
+// co_positions() (see codeobject.go).
+func PyUnstable_InterpreterFrame_GetLasti(frame *_PyInterpreterFrame) int {
+	return _PyInterpreterFrame_LASTI(frame) * 2
+}
+
+// PyCode_Addr2Line returns the line of the instruction at the byte offset
+// addrq (twice the instruction's index, as CPython's code units are two
+// bytes), or -1. orochi: from the instruction's position (Objects/
+// codeobject.c reads CPython's line table).
+func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
+	if addrq < 0 {
+		return co.coFirstlineno
+	}
+	i := addrq / 2
+	if i >= len(co.coPositions) {
+		return -1
+	}
+	return int(co.coPositions[i].Line)
+}

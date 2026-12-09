@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Copy the sources of the modules that orochi freezes (the list of CPython's
+# Tools/build/freeze_modules.py) from third_party/cpython-src into
+# internal/frozen/lib, with CPython's license. orochi freezes sources and
+# compiles them when they are first imported, where CPython freezes marshaled
+# code objects (Python/frozen_modules/).
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+src=$root/third_party/cpython-src
+dest=$root/internal/frozen/lib
+if ! grep -Eq 'PY_VERSION[[:space:]]+"3\.14\.6"' "$src/Include/patchlevel.h"; then
+  echo "run tools/fetch-cpython.sh first" >&2; exit 1
+fi
+rm -rf "$dest"
+mkdir -p "$dest"
+files=(
+  # import system
+  importlib/_bootstrap.py
+  importlib/_bootstrap_external.py
+  zipimport.py
+  # stdlib - startup, without site (python -S)
+  abc.py
+  codecs.py
+  io.py
+  # stdlib - startup, with site
+  _collections_abc.py
+  _sitebuiltins.py
+  genericpath.py
+  ntpath.py
+  posixpath.py
+  os.py
+  site.py
+  stat.py
+  # runpy - run module with -m
+  importlib/util.py
+  importlib/machinery.py
+  runpy.py
+  # tests
+  __hello__.py
+  __phello__/__init__.py
+  __phello__/spam.py
+  __phello__/ham/__init__.py
+  __phello__/ham/eggs.py
+)
+for f in "${files[@]}"; do
+  mkdir -p "$dest/$(dirname "$f")"
+  cp "$src/Lib/$f" "$dest/$f"
+done
+# frozen_only : __hello_only__ = Tools/freeze/flag.py
+cp "$src/Tools/freeze/flag.py" "$dest/frozen_only.py"
+cp "$src/LICENSE" "$dest/LICENSE"
+echo "copied ${#files[@]} modules and frozen_only.py into $dest"

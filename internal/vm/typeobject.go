@@ -1,0 +1,3404 @@
+// Translates the core of Objects/typeobject.c of CPython 3.14.6: type and
+// object, readying types (inheritance of slots, the MRO), attribute lookup
+// on types, instance layout and the creation of classes (type.__new__).
+// The slot machinery (slotdefs, update_slot, slot_* and wrap_*) is in
+// typeslots.go.
+
+package vm
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"unsafe"
+	"weak"
+)
+
+// layout says how the instances of a type are laid out in Go memory
+// (orochi: in place of the Go-invisible parts of tp_basicsize, tp_itemsize,
+// tp_dictoffset and tp_weaklistoffset, which keep CPython's values for
+// solid_base and the __basicsize__ family).
+type layout struct {
+	// newObject allocates a zeroed instance.
+	newObject func() *Object
+
+	// dictOffset is the offset of the *DictObject that holds the
+	// instance's __dict__, or 0 when instances have none.
+	dictOffset uintptr
+
+	// weaklistOffset is the offset of the *weakrefList that holds the
+	// instance's weak references, or 0 when instances have none
+	// (_PyObject_GET_WEAKREFS_LISTPTR in weakrefobject.go).
+	weaklistOffset uintptr
+
+	// extOffset is the offset of the instExt of the instance, or 0 when
+	// instances have none (they are not instances of a class).
+	extOffset uintptr
+
+	// nslots is the length of instExt.slots: the __slots__ of the class and
+	// of its bases.
+	nslots int
+
+	// extended is the layout of the instances of classes that derive from
+	// a type of this layout: extended[T] of the type's struct T.
+	extended *layout
+}
+
+// instExt is what instances of classes add to the struct of their solid
+// built-in base: the attribute dict, __slots__ and weak references.
+type instExt struct {
+	dict     *DictObject
+	slots    []Value
+	weaklist *weakrefList
+}
+
+// extended is the struct of the instances of classes whose solid built-in
+// base has the struct T.
+type extended[T any] struct {
+	base T
+	ext  instExt
+}
+
+// layoutOf returns the layout of a built-in type whose instances are a T,
+// which starts with Object. dictOffset is the offset of T's own dict
+// field, or 0.
+func layoutOf[T any](dictOffset uintptr) *layout {
+	var e extended[T]
+	extDict := dictOffset
+	if extDict == 0 {
+		extDict = unsafe.Offsetof(e.ext) + unsafe.Offsetof(e.ext.dict)
+	}
+	return &layout{
+		newObject:  func() *Object { return (*Object)(unsafe.Pointer(new(T))) },
+		dictOffset: dictOffset,
+		extended: &layout{
+			newObject:  func() *Object { return (*Object)(unsafe.Pointer(new(extended[T]))) },
+			dictOffset: extDict,
+			extOffset:  unsafe.Offsetof(e.ext),
+		},
+	}
+}
+
+// layoutOfWeak returns the layout of a built-in type whose instances are a
+// T that holds its list of weak references in the field that weaklist
+// returns the address of (tp_weaklistoffset != 0). dictOffset is as for
+// layoutOf.
+func layoutOfWeak[T any](dictOffset uintptr, weaklist func(*T) **weakrefList) *layout {
+	var x T
+	offset := uintptr(unsafe.Pointer(weaklist(&x))) - uintptr(unsafe.Pointer(&x))
+	if offset == 0 || offset >= unsafe.Sizeof(x) {
+		panic("orochi: layoutOfWeak: the weak reference list is not a field of the struct")
+	}
+	l := layoutOf[T](dictOffset)
+	l.weaklistOffset = offset
+	l.extended.weaklistOffset = offset
+	return l
+}
+
+// instExtOf returns the instExt of obj, whose type's layout has one.
+func instExtOf(obj Value, l *layout) *instExt {
+	return (*instExt)(unsafe.Add(unsafe.Pointer(obj.O), l.extOffset))
+}
+
+// isFunc reports whether the function values a and b are the same
+// function: C's comparison of function pointers, which Go only allows with
+// nil. Top-level functions have one function value each.
+func isFunc[F any](a, b F) bool {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&a)) == *(*unsafe.Pointer)(unsafe.Pointer(&b))
+}
+
+// funcPtr returns the pointer that the function value f holds.
+func funcPtr[F any](f F) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&f)) }
+
+// The static built-in types, readied once per process (orochi: CPython
+// readies them per interpreter, keeping per-interpreter state for their
+// subclasses; here they are immutable once ready and shared, and the heap
+// subclasses of each are kept per interpreter).
+var (
+	staticTypes     []*TypeObject
+	staticTypesOnce sync.Once
+	// staticInterned holds the strings interned while the static types
+	// were readied, which every interpreter shares.
+	staticInterned map[string]*StrObject
+	// staticTypeSubclasses are the static subclasses of each static type.
+	staticTypeSubclasses map[*TypeObject][]*TypeObject
+	// staticTypesReady is set once the static types are ready.
+	staticTypesReady bool
+)
+
+// registerStaticType adds t to the static types to ready. The init
+// functions that fill in the static types call it.
+func registerStaticType(t *TypeObject) { staticTypes = append(staticTypes, t) }
+
+// initStaticTypes readies the static types once.
+func initStaticTypes() {
+	staticTypesOnce.Do(func() {
+		_Py_HashSecret = hashSecretFromEnv()
+		interp := &Interpreter{
+			interned:         make(map[string]*StrObject),
+			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
+		}
+		ts := &ThreadState{interp: interp, cRecursionRemaining: defaultCRecursionLimit, pyRecursionRemaining: defaultRecursionLimit}
+		staticTypeSubclasses = make(map[*TypeObject][]*TypeObject)
+		for _, t := range staticTypes {
+			if PyType_Ready(ts, t) < 0 {
+				panic("orochi: cannot ready the static type " + t.TpName + ": " + formatExceptionForPanic(ts))
+			}
+		}
+		_PyExc_InitTypes()
+		// Cache __reduce__ from PyBaseObject_Type object
+		// (_PyTypes_InitTypes).
+		objreduce = PyDict_GetItemWithError(ts, PyBaseObject_Type.TpDict.value(), internedValue(ts, "__reduce__"))
+		if objreduce.IsNULL() {
+			panic("orochi: Can't get __reduce__ from base object")
+		}
+		if _PyInterpolation_InitTypes(ts) < 0 {
+			panic("orochi: cannot initialize the interpolation type: " + formatExceptionForPanic(ts))
+		}
+		// pycore_init_types: _PyErr_InitTypes (sys.unraisablehook's
+		// argument type).
+		if _PyStatus_EXCEPTION(_PyErr_InitTypes(ts)) {
+			panic("orochi: cannot initialize the UnraisableHookArgs type: " + formatExceptionForPanic(ts))
+		}
+		for _, t := range staticTypes {
+			if !assign_version_tag(ts, t) {
+				panic("orochi: no version tag for the static type " + t.TpName)
+			}
+		}
+		for _, s := range interp.interned {
+			s.interned = SSTATE_INTERNED_IMMORTAL
+			unicodeHash(s)
+		}
+		staticInterned = interp.interned
+		staticTypesReady = true
+	})
+}
+
+// hashSecretFromEnv returns the hash secret that PYTHONHASHSEED asks for:
+// random when it is unset, empty or "random", else from its integer.
+func hashSecretFromEnv() hashSecret {
+	seed := os.Getenv("PYTHONHASHSEED")
+	if seed == "" || seed == "random" {
+		return newHashSecret(false, 0)
+	}
+	n, err := strconv.ParseUint(seed, 10, 32)
+	if err != nil {
+		panic(`orochi: PYTHONHASHSEED must be "random" or an integer in range [0; 4294967295]`)
+	}
+	return newHashSecret(true, uint32(n))
+}
+
+// formatExceptionForPanic describes the exception being raised, for
+// panics about broken invariants.
+func formatExceptionForPanic(ts *ThreadState) string {
+	exc := ts.currentException
+	if exc.IsNULL() {
+		return "no exception"
+	}
+	name := Py_TYPE(exc).TpName
+	if PyExceptionInstance_Check(exc) {
+		args := asBaseException(exc).args
+		if args != nil && len(args.ObItem) > 0 && PyUnicode_Check(args.ObItem[0]) {
+			return name + ": " + PyUnicode_AsUTF8(asStr(args.ObItem[0]))
+		}
+	}
+	return name
+}
+
+// _PyType_IsReady reports whether PyType_Ready has run on t.
+func _PyType_IsReady(t *TypeObject) bool { return t.TpDict != nil }
+
+func start_readying(t *TypeObject) { t.TpFlags |= Py_TPFLAGS_READYING }
+func stop_readying(t *TypeObject)  { t.TpFlags &^= Py_TPFLAGS_READYING }
+func is_readying(t *TypeObject) bool {
+	return t.TpFlags&Py_TPFLAGS_READYING != 0
+}
+
+func lookup_tp_dict(t *TypeObject) *DictObject   { return t.TpDict }
+func lookup_tp_bases(t *TypeObject) *TupleObject { return t.TpBases }
+func lookup_tp_mro(t *TypeObject) *TupleObject   { return t.TpMro }
+
+// add_subclass records type as a subclass of base.
+func add_subclass(ts *ThreadState, base, typ *TypeObject) int {
+	if base.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 {
+		if !staticTypesReady {
+			staticTypeSubclasses[base] = append(staticTypeSubclasses[base], typ)
+			return 0
+		}
+		ts.interp.staticSubclasses[base] = append(ts.interp.staticSubclasses[base], weak.Make(typ))
+		return 0
+	}
+	base.tpSubclasses = append(base.tpSubclasses, weak.Make(typ))
+	return 0
+}
+
+// subclassesOf returns the live subclasses of t, in the order they were
+// added (CPython's lookup_tp_subclasses, as a list).
+func subclassesOf(ts *ThreadState, t *TypeObject) []*TypeObject {
+	var refs []weak.Pointer[TypeObject]
+	var res []*TypeObject
+	if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 {
+		res = append(res, staticTypeSubclasses[t]...)
+		refs = ts.interp.staticSubclasses[t]
+	} else {
+		refs = t.tpSubclasses
+	}
+	for _, r := range refs {
+		if s := r.Value(); s != nil {
+			res = append(res, s)
+		}
+	}
+	return res
+}
+
+// remove_subclass removes typ from the subclasses of base.
+func remove_subclass(ts *ThreadState, base, typ *TypeObject) {
+	var refs []weak.Pointer[TypeObject]
+	if base.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 {
+		refs = ts.interp.staticSubclasses[base]
+	} else {
+		refs = base.tpSubclasses
+	}
+	var kept []weak.Pointer[TypeObject]
+	for _, r := range refs {
+		if s := r.Value(); s != nil && s != typ {
+			kept = append(kept, r)
+		}
+	}
+	if base.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 {
+		ts.interp.staticSubclasses[base] = kept
+	} else {
+		base.tpSubclasses = kept
+	}
+}
+
+// The version tags of types: static types have tags up to
+// _Py_MAX_GLOBAL_TYPE_VERSION_TAG, heap types the tags after.
+const (
+	_Py_TYPE_BASE_VERSION_TAG       = 2 << 16
+	_Py_MAX_GLOBAL_TYPE_VERSION_TAG = _Py_TYPE_BASE_VERSION_TAG - 1
+	MAX_VERSIONS_PER_CLASS          = 1000
+	_Py_ATTR_CACHE_UNUSED           = 30000 // (see tp_versions_used)
+)
+
+// nextGlobalVersionTag is the next version tag of a static type, which
+// only initStaticTypes assigns.
+var nextGlobalVersionTag uint32 = 1
+
+// type_modified_unlocked invalidates any cached data for the specified
+// type and all subclasses. This function is called after the base
+// classes, mro, or attributes of the type are altered.
+//
+// Invariants:
+//
+//   - before tp_version_tag can be set on a type, it must first be set on
+//     all super types.
+//
+// This function clears the tp_version_tag of a type (so it must first
+// clear it on all subclasses). The tp_version_tag value is meaningless when
+// equal to zero. We don't assign new version tags eagerly, but only as
+// needed.
+func type_modified_unlocked(ts *ThreadState, t *TypeObject) {
+	if t.TpVersionTag == 0 {
+		return
+	}
+	// Cannot modify static builtin types.
+	for _, s := range subclassesOf(ts, t) {
+		type_modified_unlocked(ts, s)
+	}
+	t.TpVersionTag = 0 // 0 is not a valid version tag
+}
+
+// PyType_Modified invalidates the version tags of t and its subclasses.
+func PyType_Modified(ts *ThreadState, t *TypeObject) {
+	// Quick check without the lock held
+	if t.TpVersionTag == 0 {
+		return
+	}
+	type_modified_unlocked(ts, t)
+}
+
+// type_set_flags sets the flags of tp. (orochi: C stores them with a
+// relaxed atomic store under the type lock; the interpreter's threads run
+// one at a time, so this is a plain store.)
+func type_set_flags(tp *TypeObject, flags uint64) {
+	tp.TpFlags = flags
+}
+
+// type_set_flags_with_mask replaces the flags of tp that mask selects with
+// flags.
+func type_set_flags_with_mask(tp *TypeObject, mask, flags uint64) {
+	new_flags := (tp.TpFlags &^ mask) | flags
+	type_set_flags(tp, new_flags)
+}
+
+// _PyType_GetSubclasses returns a new list of the live subclasses of self.
+func _PyType_GetSubclasses(ts *ThreadState, self *TypeObject) Value {
+	list := PyList_New(0)
+	if list == nil {
+		return NULL
+	}
+	// orochi: subclassesOf is lookup_tp_subclasses with type_from_ref
+	// applied, skipping the subclasses that are gone.
+	for _, subclass := range subclassesOf(ts, self) {
+		if PyList_Append(ts, valueOf(list), typeValue(subclass)) < 0 {
+			return NULL
+		}
+	}
+	return valueOf(list)
+}
+
+// PyType_GetFlags returns the flags of type.
+func PyType_GetFlags(t *TypeObject) uint64 {
+	return t.TpFlags
+}
+
+// PyType_GetModuleName returns type.__module__.
+func PyType_GetModuleName(ts *ThreadState, t *TypeObject) Value {
+	return type_module(ts, t)
+}
+
+// _PyType_SetFlags replaces the flags of self that mask selects with flags.
+func _PyType_SetFlags(self *TypeObject, mask, flags uint64) {
+	type_set_flags_with_mask(self, mask, flags)
+}
+
+func set_flags_recursive(ts *ThreadState, self *TypeObject, mask, flags uint64) {
+	if PyType_HasFeature(self, Py_TPFLAGS_IMMUTABLETYPE) ||
+		(self.TpFlags&mask) == flags {
+		return
+	}
+
+	type_set_flags_with_mask(self, mask, flags)
+
+	children := _PyType_GetSubclasses(ts, self)
+	if children.IsNULL() {
+		return
+	}
+
+	l := cast[ListObject](children.O)
+	for i := 0; i < PyList_GET_SIZE(l); i++ {
+		child := PyList_GET_ITEM(l, i)
+		set_flags_recursive(ts, asType(child), mask, flags)
+	}
+}
+
+// _PyType_SetFlagsRecursive replaces the flags of self and of its mutable
+// subclasses that mask selects with flags.
+func _PyType_SetFlagsRecursive(ts *ThreadState, self *TypeObject, mask, flags uint64) {
+	/* Ideally, changing flags and invalidating the old version tag would happen
+	   in one step. In 3.14, invalidate first while holding TYPE_LOCK so readers
+	   cannot assign a fresh tag from stale flags. Immutable types are skipped by
+	   set_flags_recursive(). */
+	if !PyType_HasFeature(self, Py_TPFLAGS_IMMUTABLETYPE) &&
+		(self.TpFlags&mask) != flags {
+		type_modified_unlocked(ts, self)
+	}
+	set_flags_recursive(ts, self, mask, flags)
+}
+
+// has_custom_mro checks if the mro method on type is overridden, i.e.,
+// type(tp).mro is not type.mro.
+func has_custom_mro(ts *ThreadState, tp *TypeObject) bool {
+	ref1 := _PyType_Lookup(ts, Py_TYPE(typeValue(tp)), internedStr(ts, "mro"))
+	ref2 := _PyType_Lookup(ts, &PyType_Type, internedStr(ts, "mro"))
+	return !Is(ref1, ref2)
+}
+
+// type_mro_modified checks that all base classes or elements of the MRO
+// of type are able to be cached. This function is called after the base
+// classes or mro of the type are altered.
+//
+// Unset HAVE_VERSION_TAG and VALID_VERSION_TAG if the type has a custom MRO
+// that includes a type which is not officially super type, or if the type
+// implements its own mro() method.
+//
+// Called from mro_internal, which will subsequently be called on each
+// subclass when their mro is recursively updated.
+func type_mro_modified(ts *ThreadState, t *TypeObject, bases *TupleObject) {
+	if !Py_IS_TYPE(typeValue(t), &PyType_Type) && has_custom_mro(ts, t) {
+		goto clear
+	}
+	for _, b := range bases.ObItem {
+		cls := asType(b)
+		if cls.tpVersionsUsed >= _Py_ATTR_CACHE_UNUSED {
+			goto clear
+		}
+		if !is_subtype_with_mro(t.TpMro, t, cls) {
+			goto clear
+		}
+	}
+	return
+clear:
+	t.TpVersionTag = 0 // 0 is not a valid version tag
+	t.tpVersionsUsed = _Py_ATTR_CACHE_UNUSED
+}
+
+// assign_version_tag ensures that the tp_version_tag is valid. To respect
+// the invariant, this must first be done on all super classes. Return false
+// if this cannot be done, true if tp_version_tag is set.
+func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
+	if t.TpVersionTag != 0 {
+		return true
+	}
+	if !_PyType_HasFeature(t, Py_TPFLAGS_READY) {
+		return false
+	}
+	if t.tpVersionsUsed >= MAX_VERSIONS_PER_CLASS {
+		// (this includes `tp_versions_used == _Py_ATTR_CACHE_UNUSED`)
+		return false
+	}
+	for _, b := range t.TpBases.ObItem {
+		if !assign_version_tag(ts, asType(b)) {
+			return false
+		}
+	}
+	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 && !staticTypesReady {
+		// static types
+		if nextGlobalVersionTag > _Py_MAX_GLOBAL_TYPE_VERSION_TAG {
+			// We have run out of version numbers
+			return false
+		}
+		t.TpVersionTag = nextGlobalVersionTag
+		nextGlobalVersionTag++
+	} else {
+		// heap types
+		if ts.interp.nextVersionTag == 0 {
+			// We have run out of version numbers
+			return false
+		}
+		t.TpVersionTag = ts.interp.nextVersionTag
+		ts.interp.nextVersionTag++
+	}
+	t.tpVersionsUsed++
+	return true
+}
+
+// check_set_special_type_attr checks that the special attribute name of
+// type can be set to value.
+func check_set_special_type_attr(ts *ThreadState, t *TypeObject, value Value, name string) bool {
+	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
+		PyErr_Format(ts, PyExc_TypeError, "cannot set '%s' attribute of immutable type '%s'", name, t.TpName)
+		return false
+	}
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_TypeError, "cannot delete '%s' attribute of immutable type '%s'", name, t.TpName)
+		return false
+	}
+	if PySys_Audit(ts, "object.__setattr__", typeValue(t), name, value) < 0 {
+		return false
+	}
+	return true
+}
+
+// _PyType_Name returns the name of t after its last dot.
+func _PyType_Name(t *TypeObject) string {
+	if i := strings.LastIndexByte(t.TpName, '.'); i >= 0 {
+		return t.TpName[i+1:]
+	}
+	return t.TpName
+}
+
+// type_name is type.__name__.
+func type_name(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		return t.HtName.value()
+	}
+	return PyUnicode_FromString(_PyType_Name(t))
+}
+
+// type_qualname is type.__qualname__.
+func type_qualname(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		return t.HtQualname.value()
+	}
+	return PyUnicode_FromString(_PyType_Name(t))
+}
+
+// type_set_name sets type.__name__.
+func type_set_name(ts *ThreadState, tp, value Value, closure any) int {
+	t := asType(tp)
+	if !check_set_special_type_attr(ts, t, value, "__name__") {
+		return -1
+	}
+	if !PyUnicode_Check(value) {
+		PyErr_Format(ts, PyExc_TypeError, "can only assign string to %s.__name__, not '%s'",
+			t.TpName, Py_TYPE(value).TpName)
+		return -1
+	}
+	tpName := PyUnicode_AsUTF8(asStr(value))
+	if strings.IndexByte(tpName, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "type name must not contain null characters")
+		return -1
+	}
+	t.TpName = tpName
+	t.HtName = asStr(value)
+	return 0
+}
+
+// type_set_qualname sets type.__qualname__.
+func type_set_qualname(ts *ThreadState, tp, value Value, closure any) int {
+	t := asType(tp)
+	if !check_set_special_type_attr(ts, t, value, "__qualname__") {
+		return -1
+	}
+	if !PyUnicode_Check(value) {
+		PyErr_Format(ts, PyExc_TypeError, "can only assign string to %s.__qualname__, not '%s'",
+			t.TpName, Py_TYPE(value).TpName)
+		return -1
+	}
+	t.HtQualname = asStr(value)
+	return 0
+}
+
+// type_module returns type.__module__.
+func type_module(ts *ThreadState, t *TypeObject) Value {
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		var mod Value
+		if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__module__"), &mod) == 0 {
+			PyErr_Format(ts, PyExc_AttributeError, "__module__")
+		}
+		return mod
+	}
+	if i := strings.LastIndexByte(t.TpName, '.'); i >= 0 {
+		return internedValue(ts, t.TpName[:i])
+	}
+	return internedValue(ts, "builtins")
+}
+
+func type_get_module(ts *ThreadState, tp Value, closure any) Value {
+	return type_module(ts, asType(tp))
+}
+
+func type_set_module(ts *ThreadState, tp, value Value, closure any) int {
+	t := asType(tp)
+	if !check_set_special_type_attr(ts, t, value, "__module__") {
+		return -1
+	}
+	PyType_Modified(ts, t)
+	dict := t.TpDict.value()
+	if PyDict_Pop(ts, dict, internedValue(ts, "__firstlineno__"), nil) < 0 {
+		return -1
+	}
+	return PyDict_SetItem(ts, dict, internedValue(ts, "__module__"), value)
+}
+
+// _PyType_GetFullyQualifiedName returns the module and qualified name of
+// t, joined by sep.
+func _PyType_GetFullyQualifiedName(ts *ThreadState, t *TypeObject, sep rune) Value {
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+		return PyUnicode_FromString(t.TpName)
+	}
+	qualname := type_qualname(ts, typeValue(t), nil)
+	if qualname.IsNULL() {
+		return NULL
+	}
+	module := type_module(ts, t)
+	if module.IsNULL() {
+		return NULL
+	}
+	if PyUnicode_Check(module) && !_PyUnicode_EqualToASCIIString(asStr(module), "builtins") &&
+		!_PyUnicode_EqualToASCIIString(asStr(module), "__main__") {
+		return PyUnicode_FromFormat(ts, "%U%c%U", module, sep, qualname)
+	}
+	return qualname
+}
+
+// PyType_GetQualName returns t.__qualname__.
+func PyType_GetQualName(ts *ThreadState, t *TypeObject) Value {
+	return type_qualname(ts, typeValue(t), nil)
+}
+
+// type_abstractmethods is type.__abstractmethods__.
+func type_abstractmethods(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	var res Value
+	// type itself has an __abstractmethods__ descriptor (this). Don't
+	// return that.
+	if t == &PyType_Type {
+		PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__abstractmethods__"))
+	} else if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__abstractmethods__"), &res) == 0 {
+		PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__abstractmethods__"))
+	}
+	return res
+}
+
+func type_set_abstractmethods(ts *ThreadState, tp, value Value, closure any) int {
+	t := asType(tp)
+	// __abstractmethods__ should only be set once on a type, in
+	// abc.ABCMeta.__new__, so this function doesn't do anything special
+	// to update subclasses.
+	var abstract, res int
+	dict := t.TpDict.value()
+	if !value.IsNULL() {
+		abstract = PyObject_IsTrue(ts, value)
+		if abstract < 0 {
+			return -1
+		}
+		res = PyDict_SetItem(ts, dict, internedValue(ts, "__abstractmethods__"), value)
+	} else {
+		abstract = 0
+		res = PyDict_Pop(ts, dict, internedValue(ts, "__abstractmethods__"), nil)
+		if res == 0 {
+			PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__abstractmethods__"))
+			return -1
+		}
+	}
+	if res < 0 {
+		return -1
+	}
+	type_modified_unlocked(ts, t)
+	if abstract != 0 {
+		t.TpFlags |= Py_TPFLAGS_IS_ABSTRACT
+	} else {
+		t.TpFlags &^= Py_TPFLAGS_IS_ABSTRACT
+	}
+	return 0
+}
+
+func type_get_bases(ts *ThreadState, tp Value, closure any) Value {
+	bases := asType(tp).TpBases
+	if bases == nil {
+		return Py_None
+	}
+	return bases.value()
+}
+
+func type_get_mro(ts *ThreadState, tp Value, closure any) Value {
+	mro := asType(tp).TpMro
+	if mro == nil {
+		return Py_None
+	}
+	return mro.value()
+}
+
+// type_set_bases is the setter of type.__bases__.
+func type_set_bases(ts *ThreadState, tp, newBases Value, closure any) int {
+	t := asType(tp)
+	if !check_set_special_type_attr(ts, t, newBases, "__bases__") {
+		return -1
+	}
+	if !PyTuple_Check(newBases) {
+		PyErr_Format(ts, PyExc_TypeError, "can only assign tuple to %s.__bases__, not %s",
+			t.TpName, Py_TYPE(newBases).TpName)
+		return -1
+	}
+	nb := asTuple(newBases)
+	if len(nb.ObItem) == 0 {
+		PyErr_Format(ts, PyExc_TypeError, "can only assign non-empty tuple to %s.__bases__, not ()", t.TpName)
+		return -1
+	}
+	for _, ob := range nb.ObItem {
+		if !PyType_Check(ob) {
+			PyErr_Format(ts, PyExc_TypeError, "%s.__bases__ must be tuple of classes, not '%s'",
+				t.TpName, Py_TYPE(ob).TpName)
+			return -1
+		}
+		base := asType(ob)
+		if PyType_IsSubtype(base, t) || (base.TpMro != nil && type_is_subtype_base_chain(base, t)) {
+			PyErr_SetString(ts, PyExc_TypeError, "a __bases__ item causes an inheritance cycle")
+			return -1
+		}
+	}
+	// Compute the new MRO and the new base class
+	newBase := best_base(ts, nb)
+	if newBase == nil {
+		return -1
+	}
+	if !compatible_for_assignment(ts, t.TpBase, newBase, "__bases__") {
+		return -1
+	}
+	oldBases, oldBase := t.TpBases, t.TpBase
+	t.TpBases = nb
+	t.TpBase = newBase
+	if mro_hierarchy(ts, t) < 0 {
+		t.TpBases, t.TpBase = oldBases, oldBase
+		mro_hierarchy(ts, t)
+		return -1
+	}
+	// Take no action in case if type->tp_bases has been replaced through
+	// reentrance.
+	if t.TpBases == nb {
+		// any base that was in __bases__ but now isn't, we need to remove
+		// |type| from its tp_subclasses. base/type relationships that are
+		// still in __bases__ are kept.
+		for _, b := range oldBases.ObItem {
+			remove_subclass(ts, asType(b), t)
+		}
+		for _, b := range nb.ObItem {
+			add_subclass(ts, asType(b), t)
+		}
+	}
+	update_all_slots(ts, t)
+	return 0
+}
+
+// mro_hierarchy recomputes the MRO of type and of its subclasses.
+func mro_hierarchy(ts *ThreadState, t *TypeObject) int {
+	res := mro_internal(ts, t, nil)
+	if res <= 0 {
+		// error / reentrance
+		return res
+	}
+	for _, s := range subclassesOf(ts, t) {
+		if mro_hierarchy(ts, s) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// type_dict is type.__dict__: a mappingproxy of the type's dict.
+func type_dict(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	if t.TpDict == nil {
+		return Py_None
+	}
+	return PyDictProxy_New(ts, t.TpDict.value())
+}
+
+// type_get_doc is type.__doc__.
+func type_get_doc(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 && t.TpDoc != "" {
+		return _PyType_GetDocFromInternalDoc(t.TpName, t.TpDoc)
+	}
+	var result Value
+	if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__doc__"), &result) == 0 {
+		result = Py_None
+	} else if !result.IsNULL() {
+		if descrGet := Py_TYPE(result).TpDescrGet; descrGet != nil {
+			result = descrGet(ts, result, NULL, tp)
+		}
+	}
+	return result
+}
+
+func type_get_text_signature(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	return _PyType_GetTextSignatureFromInternalDoc(t.TpName, t.TpDoc, 0)
+}
+
+func type_set_doc(ts *ThreadState, tp, value Value, closure any) int {
+	t := asType(tp)
+	if !check_set_special_type_attr(ts, t, value, "__doc__") {
+		return -1
+	}
+	PyType_Modified(ts, t)
+	return PyDict_SetItem(ts, t.TpDict.value(), internedValue(ts, "__doc__"), value)
+}
+
+// type_get_type_params is type.__type_params__.
+func type_get_type_params(ts *ThreadState, tp Value, closure any) Value {
+	t := asType(tp)
+	if t == &PyType_Type {
+		return emptyTuple.value()
+	}
+	var params Value
+	if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__type_params__"), &params) != 0 {
+		return params
+	}
+	return emptyTuple.value()
+}
+
+func type_set_type_params(ts *ThreadState, tp, value Value, closure any) int {
+	t := asType(tp)
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete '__type_params__' attribute")
+		return -1
+	}
+	if !PyTuple_Check(value) {
+		PyErr_Format(ts, PyExc_TypeError, "__type_params__ must be set to a tuple, not %s", Py_TYPE(value).TpName)
+		return -1
+	}
+	if !check_set_special_type_attr(ts, t, value, "__type_params__") {
+		return -1
+	}
+	PyType_Modified(ts, t)
+	return PyDict_SetItem(ts, t.TpDict.value(), internedValue(ts, "__type_params__"), value)
+}
+
+// type___instancecheck__ is type.__instancecheck__.
+func type___instancecheck__(ts *ThreadState, self, instance Value) Value {
+	r := _PyObject_RealIsInstance(ts, instance, self)
+	if r < 0 {
+		return NULL
+	}
+	return PyBool_FromLong(r != 0)
+}
+
+// type___subclasscheck__ is type.__subclasscheck__.
+func type___subclasscheck__(ts *ThreadState, self, subclass Value) Value {
+	r := _PyObject_RealIsSubclass(ts, subclass, self)
+	if r < 0 {
+		return NULL
+	}
+	return PyBool_FromLong(r != 0)
+}
+
+// type_repr is repr(type).
+func type_repr(ts *ThreadState, self Value) Value {
+	t := asType(self)
+	if t.TpName == "" {
+		// type_repr() called before the type is fully initialized by
+		// PyType_Ready().
+		return PyUnicode_FromFormat(ts, "<class at %p>", self)
+	}
+	mod := type_module(ts, t)
+	if mod.IsNULL() {
+		PyErr_Clear(ts)
+	} else if !PyUnicode_Check(mod) {
+		mod = NULL
+	}
+	name := type_qualname(ts, self, nil)
+	if name.IsNULL() {
+		return NULL
+	}
+	if !mod.IsNULL() && !_PyUnicode_EqualToASCIIString(asStr(mod), "builtins") {
+		return PyUnicode_FromFormat(ts, "<class '%U.%U'>", mod, name)
+	}
+	return PyUnicode_FromFormat(ts, "<class '%s'>", t.TpName)
+}
+
+// type_call is type.__call__: type(x), or creating an instance of type
+// (tp_new, then tp_init when the result is an instance).
+func type_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
+	t := asType(self)
+	// Special case: type(x) should return Py_TYPE(x)
+	// We only want type itself to accept the one-argument form (#27157)
+	if t == &PyType_Type {
+		nargs := len(args.ObItem)
+		if nargs == 1 && (kwds == nil || kwds.maUsed == 0) {
+			return typeValue(Py_TYPE(args.ObItem[0]))
+		}
+		// SF bug 475327 -- if that didn't trigger, we need 3 arguments.
+		// But PyArg_ParseTuple in type_new may give a msg saying type()
+		// needs exactly 3.
+		if nargs != 3 {
+			PyErr_SetString(ts, PyExc_TypeError, "type() takes 1 or 3 arguments")
+			return NULL
+		}
+	}
+	if t.TpNew == nil {
+		return PyErr_Format(ts, PyExc_TypeError, "cannot create '%s' instances", t.TpName)
+	}
+	obj := t.TpNew(ts, t, args, kwds)
+	obj = _Py_CheckFunctionResult(ts, self, obj, "")
+	if obj.IsNULL() {
+		return NULL
+	}
+	// If the returned object is not an instance of type, it won't be
+	// initialized.
+	if !PyObject_TypeCheck(obj, t) {
+		return obj
+	}
+	t = Py_TYPE(obj)
+	if t.TpInit != nil {
+		if t.TpInit(ts, obj, args, kwds) < 0 {
+			return NULL
+		}
+	}
+	return obj
+}
+
+// type_tp_call is the tp_call of type and of metaclasses that do not
+// define __call__: a type's own vectorcall when it has one (CPython reaches
+// it through tp_vectorcall_offset), else type_call.
+func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if vc := asType(callable).TpVectorcall; vc != nil {
+		return vc(ts, callable, args, kwnames)
+	}
+	return callTupleDict(ts, type_call, callable, args, kwnames)
+}
+
+// type_vectorcall is the tp_vectorcall of type: type(x) without a tuple.
+func type_vectorcall(ts *ThreadState, metatype Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) == 1 && asType(metatype) == &PyType_Type {
+		if !_PyArg_NoKwnames(ts, "type", kwnames) {
+			return NULL
+		}
+		return typeValue(Py_TYPE(args[0]))
+	}
+	// In other (much less common) cases, fall back to more flexible
+	// calling conventions.
+	return callTupleDict(ts, type_call, metatype, args, kwnames)
+}
+
+// PyType_GenericAlloc returns a new zeroed instance of t.
+func PyType_GenericAlloc(ts *ThreadState, t *TypeObject, nitems int) Value {
+	l := t.layout
+	o := l.newObject()
+	o.ObType = t
+	obj := Value{O: o}
+	if l.extOffset != 0 && l.nslots > 0 {
+		instExtOf(obj, l).slots = make([]Value, l.nslots)
+	}
+	return obj
+}
+
+// PyType_GenericNew is a tp_new that allocates an instance.
+func PyType_GenericNew(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	return PyType_GenericAlloc(ts, t, 0)
+}
+
+// type_is_subtype_base_chain reports whether b is a or one of its bases
+// through tp_base.
+func type_is_subtype_base_chain(a, b *TypeObject) bool {
+	for {
+		if a == b {
+			return true
+		}
+		a = a.TpBase
+		if a == nil {
+			break
+		}
+	}
+	return b == &PyBaseObject_Type
+}
+
+// is_subtype_with_mro reports whether b is in aMro (or in a's base chain
+// when a has no MRO yet).
+func is_subtype_with_mro(aMro *TupleObject, a, b *TypeObject) bool {
+	if aMro != nil {
+		// Deal with multiple inheritance without recursion by walking the
+		// MRO tuple
+		bo := &b.Object
+		for _, t := range aMro.ObItem {
+			if t.O == bo {
+				return true
+			}
+		}
+		return false
+	}
+	// a is not completely initialized yet; follow tp_base
+	return type_is_subtype_base_chain(a, b)
+}
+
+// PyType_IsSubtype reports whether a is a subtype of b.
+func PyType_IsSubtype(a, b *TypeObject) bool {
+	return is_subtype_with_mro(a.TpMro, a, b)
+}
+
+// PyObject_TypeCheck reports whether ob is an instance of t.
+func PyObject_TypeCheck(ob Value, t *TypeObject) bool {
+	return Py_IS_TYPE(ob, t) || PyType_IsSubtype(Py_TYPE(ob), t)
+}
+
+// _PyObject_LookupSpecial looks up the special method attr on the type of
+// self and binds it: NULL without an exception when it is missing.
+func _PyObject_LookupSpecial(ts *ThreadState, self Value, attr *StrObject) Value {
+	res := _PyType_Lookup(ts, Py_TYPE(self), attr)
+	if !res.IsNULL() {
+		if f := Py_TYPE(res).TpDescrGet; f != nil {
+			res = f(ts, res, self, typeValue(Py_TYPE(self)))
+		}
+	}
+	return res
+}
+
+// lookup_method_ex looks up the method attr on the type of self: 1 with
+// the unbound function in *out (call it with self first), 0 with the bound
+// method, or -1 with *out NULL (an exception set when raising, or a
+// missing attribute).
+func lookup_method_ex(ts *ThreadState, self Value, attr *StrObject, out *Value, raiseAttributeError bool) int {
+	*out = _PyType_Lookup(ts, Py_TYPE(self), attr)
+	if out.IsNULL() {
+		if raiseAttributeError {
+			PyErr_SetObject(ts, PyExc_AttributeError, attr.value())
+		}
+		return -1
+	}
+	value := *out
+	if _PyType_HasFeature(Py_TYPE(value), Py_TPFLAGS_METHOD_DESCRIPTOR) {
+		// Avoid temporary PyMethodObject
+		return 1
+	}
+	if f := Py_TYPE(value).TpDescrGet; f != nil {
+		value = f(ts, value, self, typeValue(Py_TYPE(self)))
+		*out = value
+		if value.IsNULL() {
+			if !raiseAttributeError && PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+				PyErr_Clear(ts)
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+func lookup_maybe_method(ts *ThreadState, self Value, attr *StrObject, out *Value) int {
+	return lookup_method_ex(ts, self, attr, out, false)
+}
+
+func lookup_method(ts *ThreadState, self Value, attr *StrObject, out *Value) int {
+	return lookup_method_ex(ts, self, attr, out, true)
+}
+
+// vectorcall_unbound calls func with args, whose first item is self,
+// which an unbound function takes.
+func vectorcall_unbound(ts *ThreadState, unbound int, fn Value, args []Value) Value {
+	if unbound == 0 {
+		// Skip self argument
+		args = args[1:]
+	}
+	return PyObject_Vectorcall(ts, fn, args, nil)
+}
+
+func call_unbound_noarg(ts *ThreadState, unbound int, fn, self Value) Value {
+	if unbound != 0 {
+		return PyObject_CallOneArg(ts, fn, self)
+	}
+	return _PyObject_CallNoArgs(ts, fn)
+}
+
+// call_method_noarg calls the method attr of self: NULL with an exception
+// when it is missing or raises.
+func call_method_noarg(ts *ThreadState, self Value, attr *StrObject) Value {
+	var fn Value
+	unbound := lookup_method(ts, self, attr, &fn)
+	if unbound < 0 {
+		return NULL
+	}
+	return call_unbound_noarg(ts, unbound, fn, self)
+}
+
+// vectorcall_method calls the method name of args[0] with args.
+func vectorcall_method(ts *ThreadState, name *StrObject, args []Value) Value {
+	self := args[0]
+	var fn Value
+	unbound := lookup_method(ts, self, name, &fn)
+	if unbound < 0 {
+		return NULL
+	}
+	return vectorcall_unbound(ts, unbound, fn, args)
+}
+
+// vectorcall_maybe is vectorcall_method that returns NotImplemented when
+// the method is missing.
+func vectorcall_maybe(ts *ThreadState, name *StrObject, args []Value) Value {
+	self := args[0]
+	var fn Value
+	unbound := lookup_maybe_method(ts, self, name, &fn)
+	if fn.IsNULL() {
+		if PyErr_Occurred(ts) == nil {
+			return Py_NotImplemented
+		}
+		return NULL
+	}
+	return vectorcall_unbound(ts, unbound, fn, args)
+}
+
+// maybe_call_special_no_args calls the method attr of self: NULL without
+// an exception when it is missing. attrIsNone, when not nil, is set when
+// the attribute is None (which is then not called).
+func maybe_call_special_no_args(ts *ThreadState, self Value, attr *StrObject, attrIsNone *bool) Value {
+	var fn Value
+	unbound := lookup_maybe_method(ts, self, attr, &fn)
+	if attrIsNone != nil {
+		*attrIsNone = Is(fn, Py_None)
+	}
+	if !fn.IsNULL() && (!Is(fn, Py_None) || attrIsNone == nil) {
+		return call_unbound_noarg(ts, unbound, fn, self)
+	}
+	return NULL
+}
+
+func maybe_call_special_one_arg(ts *ThreadState, self Value, attr *StrObject, arg Value, attrIsNone *bool) Value {
+	var fn Value
+	unbound := lookup_maybe_method(ts, self, attr, &fn)
+	if attrIsNone != nil {
+		*attrIsNone = Is(fn, Py_None)
+	}
+	if !fn.IsNULL() && (!Is(fn, Py_None) || attrIsNone == nil) {
+		return vectorcall_unbound(ts, unbound, fn, []Value{self, arg})
+	}
+	return NULL
+}
+
+func _PyObject_MaybeCallSpecialNoArgs(ts *ThreadState, self Value, attr *StrObject) Value {
+	return maybe_call_special_no_args(ts, self, attr, nil)
+}
+
+func _PyObject_MaybeCallSpecialOneArg(ts *ThreadState, self Value, attr *StrObject, arg Value) Value {
+	return maybe_call_special_one_arg(ts, self, attr, arg, nil)
+}
+
+// tail_contains reports whether o is in tuple after whence.
+func tail_contains(tuple *TupleObject, whence int, o Value) bool {
+	for j := whence + 1; j < len(tuple.ObItem); j++ {
+		if Is(tuple.ObItem[j], o) {
+			return true
+		}
+	}
+	return false
+}
+
+// class_name returns cls.__name__, or repr(cls).
+func class_name(ts *ThreadState, cls Value) Value {
+	var name Value
+	if PyObject_GetOptionalAttr(ts, cls, internedValue(ts, "__name__"), &name) == 0 {
+		name = PyObject_Repr(ts, cls)
+	}
+	return name
+}
+
+// check_duplicates raises a TypeError when a class is twice in tuple.
+func check_duplicates(ts *ThreadState, tuple *TupleObject) int {
+	// Let's use a quadratic time algorithm, assuming that the bases tuples
+	// is short.
+	n := len(tuple.ObItem)
+	for i := 0; i < n; i++ {
+		o := tuple.ObItem[i]
+		for j := i + 1; j < n; j++ {
+			if Is(tuple.ObItem[j], o) {
+				o = class_name(ts, o)
+				if !o.IsNULL() {
+					if PyUnicode_Check(o) {
+						PyErr_Format(ts, PyExc_TypeError, "duplicate base class %U", o)
+					} else {
+						PyErr_SetString(ts, PyExc_TypeError, "duplicate base class")
+					}
+				}
+				return -1
+			}
+		}
+	}
+	return 0
+}
+
+// set_mro_error raises the TypeError of an MRO order disagreement, naming
+// the candidates to be put next into the MRO.
+func set_mro_error(ts *ThreadState, toMerge []*TupleObject, remain []int) {
+	set := newDict()
+	for i, L := range toMerge {
+		if remain[i] < len(L.ObItem) {
+			c := L.ObItem[remain[i]]
+			if PyDict_SetItem(ts, set.value(), c, Py_None) < 0 {
+				return
+			}
+		}
+	}
+	n := set.maUsed
+	const bufsize = 1000
+	var buf strings.Builder
+	buf.WriteString("Cannot create a consistent method resolution order (MRO) for bases")
+	i := 0
+	var k Value
+	for buf.Len() < bufsize && PyDict_Next(set.value(), &i, &k, nil) {
+		name := class_name(ts, k)
+		var nameStr string
+		if !name.IsNULL() {
+			if PyUnicode_Check(name) {
+				nameStr = PyUnicode_AsUTF8(asStr(name))
+			} else {
+				nameStr = "?"
+			}
+		} else {
+			return
+		}
+		buf.WriteString(" ")
+		buf.WriteString(nameStr)
+		n--
+		if n != 0 && buf.Len()+1 < bufsize {
+			buf.WriteString(",")
+		}
+	}
+	s := buf.String()
+	if len(s) > bufsize-1 {
+		s = s[:bufsize-1]
+	}
+	PyErr_SetString(ts, PyExc_TypeError, s)
+}
+
+// pmerge appends to acc the C3 merge of toMerge.
+func pmerge(ts *ThreadState, acc *ListObject, toMerge []*TupleObject) int {
+	// remain stores an index into each sublist of to_merge. remain[i] is
+	// the index of the next base in to_merge[i] that is not included in
+	// acc.
+	remain := make([]int, len(toMerge))
+again:
+	emptyCnt := 0
+	for i := range toMerge {
+		curTuple := toMerge[i]
+		if remain[i] >= len(curTuple.ObItem) {
+			emptyCnt++
+			continue
+		}
+		// Choose next candidate for MRO.
+		//
+		// The input sequences alone can determine the choice. If not,
+		// choose the class which appears in the MRO of the earliest direct
+		// superclass of the new class.
+		candidate := curTuple.ObItem[remain[i]]
+		skip := false
+		for j := range toMerge {
+			if tail_contains(toMerge[j], remain[j], candidate) {
+				skip = true // continue outer loop
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		acc.ObItem = append(acc.ObItem, candidate)
+		for j := range toMerge {
+			jLst := toMerge[j]
+			if remain[j] < len(jLst.ObItem) && Is(jLst.ObItem[remain[j]], candidate) {
+				remain[j]++
+			}
+		}
+		goto again
+	}
+	if emptyCnt != len(toMerge) {
+		set_mro_error(ts, toMerge, remain)
+		return -1
+	}
+	return 0
+}
+
+// mro_implementation computes the C3 MRO of type.
+func mro_implementation(ts *ThreadState, t *TypeObject) Value {
+	if !_PyType_IsReady(t) {
+		if PyType_Ready(ts, t) < 0 {
+			return NULL
+		}
+	}
+	bases := t.TpBases
+	n := len(bases.ObItem)
+	for _, b := range bases.ObItem {
+		base := asType(b)
+		if base.TpMro == nil {
+			return PyErr_Format(ts, PyExc_TypeError, "Cannot extend an incomplete type '%.100s'", base.TpName)
+		}
+	}
+	if n == 1 {
+		// Fast path: if there is a single base, constructing the MRO is
+		// trivial.
+		base := asType(bases.ObItem[0])
+		baseMro := base.TpMro
+		result := make([]Value, 0, len(baseMro.ObItem)+1)
+		result = append(result, typeValue(t))
+		result = append(result, baseMro.ObItem...)
+		return tupleFromSlice(result).value()
+	}
+	// This is just a basic sanity check.
+	if check_duplicates(ts, bases) < 0 {
+		return NULL
+	}
+	// Find a superclass linearization that honors the constraints of the
+	// explicit tuples of bases and the constraints implied by each base
+	// class.
+	//
+	// to_merge is an array of tuples, where each tuple is a superclass
+	// linearization implied by a base class. The last element of to_merge
+	// is the declared tuple of bases.
+	toMerge := make([]*TupleObject, n+1)
+	for i, b := range bases.ObItem {
+		toMerge[i] = asType(b).TpMro
+	}
+	toMerge[n] = bases
+	result := listFromSlice([]Value{typeValue(t)})
+	if pmerge(ts, result, toMerge) < 0 {
+		return NULL
+	}
+	return result.value()
+}
+
+// type_mro is type.mro().
+func type_mro(ts *ThreadState, self Value) Value {
+	seq := mro_implementation(ts, asType(self))
+	if !seq.IsNULL() && !PyList_Check(seq) {
+		seq = PySequence_List(ts, seq)
+	}
+	return seq
+}
+
+// mro_check checks the result of a custom mro().
+func mro_check(ts *ThreadState, t *TypeObject, mro *TupleObject) int {
+	solid := solid_base(t)
+	for _, obj := range mro.ObItem {
+		if !PyType_Check(obj) {
+			PyErr_Format(ts, PyExc_TypeError, "mro() returned a non-class ('%.500s')", Py_TYPE(obj).TpName)
+			return -1
+		}
+		base := asType(obj)
+		if !is_subtype_with_mro(solid.TpMro, solid, solid_base(base)) {
+			PyErr_Format(ts, PyExc_TypeError, "mro() returned base with unsuitable layout ('%.500s')", base.TpName)
+			return -1
+		}
+	}
+	return 0
+}
+
+// mro_invoke computes the MRO of type: its metaclass's mro() when the
+// metaclass is not type.
+func mro_invoke(ts *ThreadState, t *TypeObject) *TupleObject {
+	custom := !Py_IS_TYPE(typeValue(t), &PyType_Type)
+	var mroResult Value
+	if custom {
+		mroResult = call_method_noarg(ts, typeValue(t), internedStr(ts, "mro"))
+	} else {
+		mroResult = mro_implementation(ts, t)
+	}
+	if mroResult.IsNULL() {
+		return nil
+	}
+	newMro := PySequence_Tuple(ts, mroResult)
+	if newMro.IsNULL() {
+		return nil
+	}
+	nm := asTuple(newMro)
+	if len(nm.ObItem) == 0 {
+		PyErr_Format(ts, PyExc_TypeError, "type MRO must not be empty")
+		return nil
+	}
+	if custom && mro_check(ts, t, nm) < 0 {
+		return nil
+	}
+	return nm
+}
+
+// mro_internal computes and sets the MRO of type: 1 when set, 0 when a
+// reentrant call set it, -1 on error.
+func mro_internal(ts *ThreadState, t *TypeObject, pOldMro **TupleObject) int {
+	oldMro := t.TpMro
+	newMro := mro_invoke(ts, t) // might cause reentrance
+	reent := t.TpMro != oldMro
+	if newMro == nil {
+		return -1
+	}
+	if reent {
+		return 0
+	}
+	t.TpMro = newMro
+	type_mro_modified(ts, t, newMro)
+	// corner case: the super class might have been hidden from the custom
+	// MRO
+	type_mro_modified(ts, t, t.TpBases)
+	if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN == 0 {
+		type_modified_unlocked(ts, t)
+	}
+	if pOldMro != nil {
+		*pOldMro = oldMro
+	}
+	return 1
+}
+
+// best_base returns the base of bases on the path to the solid base.
+func best_base(ts *ThreadState, bases *TupleObject) *TypeObject {
+	var base, winner *TypeObject
+	for _, baseProto := range bases.ObItem {
+		if !PyType_Check(baseProto) {
+			PyErr_SetString(ts, PyExc_TypeError, "bases must be types")
+			return nil
+		}
+		baseI := asType(baseProto)
+		if !_PyType_IsReady(baseI) {
+			if PyType_Ready(ts, baseI) < 0 {
+				return nil
+			}
+		}
+		if !_PyType_HasFeature(baseI, Py_TPFLAGS_BASETYPE) {
+			PyErr_Format(ts, PyExc_TypeError, "type '%.100s' is not an acceptable base type", baseI.TpName)
+			return nil
+		}
+		candidate := solid_base(baseI)
+		if winner == nil {
+			winner = candidate
+			base = baseI
+		} else if PyType_IsSubtype(winner, candidate) {
+		} else if PyType_IsSubtype(candidate, winner) {
+			winner = candidate
+			base = baseI
+		} else {
+			PyErr_SetString(ts, PyExc_TypeError, "multiple bases have instance lay-out conflict")
+			return nil
+		}
+	}
+	return base
+}
+
+func shape_differs(t1, t2 *TypeObject) bool {
+	return t1.TpBasicsize != t2.TpBasicsize || t1.TpItemsize != t2.TpItemsize
+}
+
+// solid_base returns the most derived base of type whose instances are
+// laid out differently from its base's.
+func solid_base(t *TypeObject) *TypeObject {
+	var base *TypeObject
+	if t.TpBase != nil {
+		base = solid_base(t.TpBase)
+	} else {
+		base = &PyBaseObject_Type
+	}
+	if shape_differs(t, base) {
+		return t
+	}
+	return base
+}
+
+// get_builtin_base_with_dict returns the built-in base of type that has a
+// __dict__ of its own, or nil.
+func get_builtin_base_with_dict(t *TypeObject) *TypeObject {
+	for t.TpBase != nil {
+		if t.TpDictoffset != 0 && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+			return t
+		}
+		t = t.TpBase
+	}
+	return nil
+}
+
+func get_dict_descriptor(ts *ThreadState, t *TypeObject) Value {
+	descr := _PyType_Lookup(ts, t, internedStr(ts, "__dict__"))
+	if descr.IsNULL() || !PyDescr_IsData(descr) {
+		return NULL
+	}
+	return descr
+}
+
+func raise_dict_descr_error(ts *ThreadState, obj Value) {
+	PyErr_Format(ts, PyExc_TypeError, "this __dict__ descriptor does not support '%.200s' objects", Py_TYPE(obj).TpName)
+}
+
+// subtype_dict is the getter of the __dict__ of instances of classes.
+func subtype_dict(ts *ThreadState, obj Value, context any) Value {
+	base := get_builtin_base_with_dict(Py_TYPE(obj))
+	if base != nil {
+		descr := get_dict_descriptor(ts, base)
+		if descr.IsNULL() {
+			raise_dict_descr_error(ts, obj)
+			return NULL
+		}
+		fn := Py_TYPE(descr).TpDescrGet
+		if fn == nil {
+			raise_dict_descr_error(ts, obj)
+			return NULL
+		}
+		return fn(ts, descr, obj, typeValue(Py_TYPE(obj)))
+	}
+	return PyObject_GenericGetDict(ts, obj, context)
+}
+
+// _PyObject_SetDict sets the __dict__ of obj.
+func _PyObject_SetDict(ts *ThreadState, obj, value Value) int {
+	if !value.IsNULL() && !PyDict_Check(value) {
+		PyErr_Format(ts, PyExc_TypeError, "__dict__ must be set to a dictionary, not a '%.200s'", Py_TYPE(value).TpName)
+		return -1
+	}
+	dictptr := _PyObject_ComputedDictPointer(obj)
+	if dictptr == nil {
+		PyErr_SetString(ts, PyExc_AttributeError, "This object has no __dict__")
+		return -1
+	}
+	if value.IsNULL() {
+		*dictptr = nil
+	} else {
+		*dictptr = asDict(value)
+	}
+	return 0
+}
+
+// subtype_setdict is the setter of the __dict__ of instances of classes.
+func subtype_setdict(ts *ThreadState, obj, value Value, context any) int {
+	base := get_builtin_base_with_dict(Py_TYPE(obj))
+	if base != nil {
+		descr := get_dict_descriptor(ts, base)
+		if descr.IsNULL() {
+			raise_dict_descr_error(ts, obj)
+			return -1
+		}
+		fn := Py_TYPE(descr).TpDescrSet
+		if fn == nil {
+			raise_dict_descr_error(ts, obj)
+			return -1
+		}
+		return fn(ts, descr, obj, value)
+	}
+	return _PyObject_SetDict(ts, obj, value)
+}
+
+// subtype_getweakref is the getter of __weakref__ of instances of
+// classes.
+func subtype_getweakref(ts *ThreadState, obj Value, context any) Value {
+	t := Py_TYPE(obj)
+	if t.TpWeaklistoffset == 0 {
+		PyErr_SetString(ts, PyExc_AttributeError, "This object has no __weakref__")
+		return NULL
+	}
+	// orochi: the head of the list at layout.weaklistOffset, its first
+	// weak reference that Go has not collected (weakrefobject.go).
+	result := weakrefListHead(ts, obj)
+	if result.IsNULL() {
+		return Py_None
+	}
+	return result
+}
+
+// Three variants on the subtype_getsets list.
+var (
+	subtype_getsets_full = []PyGetSetDef{
+		{Name: "__dict__", Get: subtype_dict, Set: subtype_setdict, Doc: "dictionary for instance variables"},
+		{Name: "__weakref__", Get: subtype_getweakref, Doc: "list of weak references to the object"},
+	}
+	subtype_getsets_dict_only = []PyGetSetDef{
+		{Name: "__dict__", Get: subtype_dict, Set: subtype_setdict, Doc: "dictionary for instance variables"},
+	}
+	subtype_getsets_weakref_only = []PyGetSetDef{
+		{Name: "__weakref__", Get: subtype_getweakref, Doc: "list of weak references to the object"},
+	}
+)
+
+// valid_identifier checks an item of __slots__.
+func valid_identifier(ts *ThreadState, s Value) bool {
+	if !PyUnicode_Check(s) {
+		PyErr_Format(ts, PyExc_TypeError, "__slots__ items must be strings, not '%.200s'", Py_TYPE(s).TpName)
+		return false
+	}
+	if !PyUnicode_IsIdentifier(asStr(s)) {
+		PyErr_SetString(ts, PyExc_TypeError, "__slots__ must be identifiers")
+		return false
+	}
+	return true
+}
+
+// type_init is type.__init__.
+func type_init(ts *ThreadState, cls Value, args *TupleObject, kwds *DictObject) int {
+	if kwds != nil && len(args.ObItem) == 1 && kwds.maUsed != 0 {
+		PyErr_SetString(ts, PyExc_TypeError, "type.__init__() takes no keyword arguments")
+		return -1
+	}
+	if len(args.ObItem) != 1 && len(args.ObItem) != 3 {
+		PyErr_SetString(ts, PyExc_TypeError, "type.__init__() takes 1 or 3 arguments")
+		return -1
+	}
+	return 0
+}
+
+// _PyType_CalculateMetaclass determines the most derived metatype.
+func _PyType_CalculateMetaclass(ts *ThreadState, metatype *TypeObject, bases *TupleObject) *TypeObject {
+	// Determine the proper metatype to deal with this, and check for
+	// metatype conflicts while we're at it. Note that if some other
+	// metatype wins to contract, it's possible that its instances are not
+	// types.
+	winner := metatype
+	for _, tmp := range bases.ObItem {
+		tmptype := Py_TYPE(tmp)
+		if PyType_IsSubtype(winner, tmptype) {
+			continue
+		}
+		if PyType_IsSubtype(tmptype, winner) {
+			winner = tmptype
+			continue
+		}
+		// else:
+		PyErr_SetString(ts, PyExc_TypeError,
+			"metaclass conflict: the metaclass of a derived class must be a (non-strict) subclass of the metaclasses of all its bases")
+		return nil
+	}
+	return winner
+}
+
+// type_new_ctx is the state of type.__new__.
+type type_new_ctx struct {
+	metatype   *TypeObject
+	args       *TupleObject
+	kwds       *DictObject
+	origDict   *DictObject
+	name       *StrObject
+	bases      *TupleObject
+	base       *TypeObject
+	slots      *TupleObject
+	nslot      int
+	addDict    int
+	addWeak    int
+	mayAddDict bool
+	mayAddWeak bool
+}
+
+// type_new_visit_slots checks for valid slot names and two special cases.
+func type_new_visit_slots(ts *ThreadState, ctx *type_new_ctx) int {
+	for _, name := range ctx.slots.ObItem {
+		if !valid_identifier(ts, name) {
+			return -1
+		}
+		if _PyUnicode_EqualToASCIIString(asStr(name), "__dict__") {
+			if !ctx.mayAddDict || ctx.addDict != 0 {
+				PyErr_SetString(ts, PyExc_TypeError, "__dict__ slot disallowed: we already got one")
+				return -1
+			}
+			ctx.addDict++
+		}
+		if _PyUnicode_EqualToASCIIString(asStr(name), "__weakref__") {
+			if !ctx.mayAddWeak || ctx.addWeak != 0 {
+				PyErr_SetString(ts, PyExc_TypeError, "__weakref__ slot disallowed: we already got one")
+				return -1
+			}
+			ctx.addWeak++
+		}
+	}
+	return 0
+}
+
+// type_new_copy_slots copies slots into a list, mangles names and sorts
+// them. Sorted names are needed for __class__ assignment.
+func type_new_copy_slots(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) *TupleObject {
+	newSlots := make([]Value, 0, ctx.nslot-ctx.addDict-ctx.addWeak)
+	for _, slot := range ctx.slots.ObItem {
+		if (ctx.addDict != 0 && _PyUnicode_EqualToASCIIString(asStr(slot), "__dict__")) ||
+			(ctx.addWeak != 0 && _PyUnicode_EqualToASCIIString(asStr(slot), "__weakref__")) {
+			continue
+		}
+		slot = _Py_Mangle(ts, ctx.name.value(), slot)
+		if slot.IsNULL() {
+			return nil
+		}
+		newSlots = append(newSlots, slot)
+		r := PyDict_Contains(ts, dict.value(), slot)
+		if r < 0 {
+			return nil
+		}
+		if r > 0 {
+			// CPython inserts these names (when needed) into the namespace
+			// when creating a class. They will be deleted below so won't
+			// act as class variables.
+			s := asStr(slot)
+			if !_PyUnicode_EqualToASCIIString(s, "__qualname__") &&
+				!_PyUnicode_EqualToASCIIString(s, "__classcell__") &&
+				!_PyUnicode_EqualToASCIIString(s, "__classdictcell__") {
+				PyErr_Format(ts, PyExc_ValueError, "%R in __slots__ conflicts with class variable", slot)
+				return nil
+			}
+		}
+	}
+	l := listFromSlice(newSlots)
+	if PyList_Sort(ts, l.value()) == -1 {
+		return nil
+	}
+	return tupleFromSlice(l.ObItem)
+}
+
+// type_new_slots_bases lets secondary bases provide weakrefs or dict.
+func type_new_slots_bases(ctx *type_new_ctx) {
+	nbases := len(ctx.bases.ObItem)
+	if nbases > 1 && ((ctx.mayAddDict && ctx.addDict == 0) || (ctx.mayAddWeak && ctx.addWeak == 0)) {
+		for _, obj := range ctx.bases.ObItem {
+			if obj.O == &ctx.base.Object {
+				// Skip primary base
+				continue
+			}
+			base := asType(obj)
+			if ctx.mayAddDict && ctx.addDict == 0 && base.TpDictoffset != 0 {
+				ctx.addDict++
+			}
+			if ctx.mayAddWeak && ctx.addWeak == 0 && base.TpWeaklistoffset != 0 {
+				ctx.addWeak++
+			}
+			if ctx.mayAddDict && ctx.addDict == 0 {
+				continue
+			}
+			if ctx.mayAddWeak && ctx.addWeak == 0 {
+				continue
+			}
+			// Nothing more to check
+			break
+		}
+	}
+}
+
+func type_new_slots_impl(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) int {
+	// Are slots allowed?
+	if ctx.nslot > 0 && ctx.base.TpItemsize != 0 {
+		PyErr_Format(ts, PyExc_TypeError, "nonempty __slots__ not supported for subtype of '%s'", ctx.base.TpName)
+		return -1
+	}
+	if type_new_visit_slots(ts, ctx) < 0 {
+		return -1
+	}
+	newSlots := type_new_copy_slots(ts, ctx, dict)
+	if newSlots == nil {
+		return -1
+	}
+	ctx.slots = newSlots
+	ctx.nslot = len(newSlots.ObItem)
+	// Secondary bases may provide weakrefs or dict
+	type_new_slots_bases(ctx)
+	return 0
+}
+
+func type_new_slots(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) int {
+	// Check for a __slots__ sequence variable in dict, and count it
+	ctx.addDict = 0
+	ctx.addWeak = 0
+	ctx.mayAddDict = ctx.base.TpDictoffset == 0
+	ctx.mayAddWeak = ctx.base.TpWeaklistoffset == 0 && ctx.base.TpItemsize == 0
+	if ctx.slots == nil {
+		if ctx.mayAddDict {
+			ctx.addDict++
+		}
+		if ctx.mayAddWeak {
+			ctx.addWeak++
+		}
+	} else {
+		// Have slots
+		if type_new_slots_impl(ts, ctx, dict) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// type_new_alloc allocates the type object.
+func type_new_alloc(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
+	metatype := ctx.metatype
+	tv := PyType_GenericAlloc(ts, metatype, ctx.nslot)
+	if tv.IsNULL() {
+		return nil
+	}
+	t := asType(tv)
+	// Initialize tp_flags. All heap types need GC, since we can create a
+	// reference cycle by storing an instance on one of its parents.
+	t.TpFlags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC
+	t.TpBases = ctx.bases
+	t.TpBase = ctx.base
+	t.HtName = ctx.name
+	t.HtModule = NULL
+	return t
+}
+
+func type_new_set_name(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
+	t.TpName = PyUnicode_AsUTF8(ctx.name)
+	if strings.IndexByte(t.TpName, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "type name must not contain null characters")
+		return -1
+	}
+	return 0
+}
+
+// type_new_set_module sets __module__ in the dict.
+func type_new_set_module(ts *ThreadState, dict *DictObject) int {
+	r := PyDict_Contains(ts, dict.value(), internedValue(ts, "__module__"))
+	if r < 0 {
+		return -1
+	}
+	if r > 0 {
+		return 0
+	}
+	globals := PyEval_GetGlobals(ts)
+	if globals == nil {
+		return 0
+	}
+	var module Value
+	r = PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__name__"), &module)
+	if !module.IsNULL() {
+		r = PyDict_SetItem(ts, dict.value(), internedValue(ts, "__module__"), module)
+	}
+	return r
+}
+
+// type_new_set_ht_name sets ht_qualname to dict['__qualname__'] if
+// available, else to __name__.
+func type_new_set_ht_name(ts *ThreadState, t *TypeObject, dict *DictObject) int {
+	var qualname Value
+	if PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__qualname__"), &qualname) < 0 {
+		return -1
+	}
+	if !qualname.IsNULL() {
+		if !PyUnicode_Check(qualname) {
+			PyErr_Format(ts, PyExc_TypeError, "type __qualname__ must be a str, not %s", Py_TYPE(qualname).TpName)
+			return -1
+		}
+		t.HtQualname = asStr(qualname)
+		if PyDict_DelItem(ts, dict.value(), internedValue(ts, "__qualname__")) < 0 {
+			return -1
+		}
+	} else {
+		t.HtQualname = t.HtName
+	}
+	return 0
+}
+
+// type_new_set_doc sets tp_doc to dict['__doc__'] when it is a str.
+func type_new_set_doc(ts *ThreadState, t *TypeObject, dict *DictObject) int {
+	doc := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__doc__"))
+	if doc.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		// no __doc__ key
+		return 0
+	}
+	if !PyUnicode_Check(doc) {
+		// ignore non-string __doc__
+		return 0
+	}
+	docStr := PyUnicode_AsUTF8(asStr(doc))
+	// Silently truncate the docstring if it contains a null byte
+	if i := strings.IndexByte(docStr, 0); i >= 0 {
+		docStr = docStr[:i]
+	}
+	t.TpDoc = docStr
+	return 0
+}
+
+func type_new_staticmethod(ts *ThreadState, dict *DictObject, attr Value) int {
+	fn := PyDict_GetItemWithError(ts, dict.value(), attr)
+	if fn.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		return 0
+	}
+	if !PyFunction_Check(fn) {
+		return 0
+	}
+	staticFunc := PyStaticMethod_New(ts, fn)
+	if staticFunc.IsNULL() {
+		return -1
+	}
+	return PyDict_SetItem(ts, dict.value(), attr, staticFunc)
+}
+
+func type_new_classmethod(ts *ThreadState, dict *DictObject, attr Value) int {
+	fn := PyDict_GetItemWithError(ts, dict.value(), attr)
+	if fn.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		return 0
+	}
+	if !PyFunction_Check(fn) {
+		return 0
+	}
+	method := PyClassMethod_New(ts, fn)
+	if method.IsNULL() {
+		return -1
+	}
+	return PyDict_SetItem(ts, dict.value(), attr, method)
+}
+
+// type_new_descriptors adds descriptors for custom slots from __slots__,
+// or for __dict__.
+func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
+	slotoffset := ctx.base.TpBasicsize
+	baseSlots := 0
+	if ctx.base.layout.extOffset != 0 {
+		baseSlots = ctx.base.layout.nslots
+	}
+	var members []PyMemberDef
+	if t.HtSlots != nil {
+		for i, name := range t.HtSlots.ObItem {
+			index := baseSlots + i
+			n := PyUnicode_AsUTF8(asStr(name))
+			members = append(members, PyMemberDef{
+				Name: n,
+				Get:  slotMemberGet(n, index),
+				Set:  slotMemberSet(n, index),
+			})
+			// __dict__ and __weakref__ are already filtered out
+			slotoffset += 8
+		}
+	}
+	if ctx.addWeak != 0 {
+		t.TpFlags |= Py_TPFLAGS_MANAGED_WEAKREF
+		t.TpWeaklistoffset = MANAGED_WEAKREF_OFFSET
+	}
+	if ctx.addDict != 0 {
+		t.TpFlags |= Py_TPFLAGS_MANAGED_DICT
+		t.TpDictoffset = -1
+	}
+	t.TpBasicsize = slotoffset
+	t.TpItemsize = ctx.base.TpItemsize
+	t.TpMembers = members
+
+	// orochi: the Go layout of the instances. A class's instances are
+	// extended[T] of the struct T of its solid built-in base.
+	baseLayout := ctx.base.layout
+	var l layout
+	if baseLayout.extOffset != 0 {
+		l = *baseLayout // a class: the same struct
+	} else {
+		l = *baseLayout.extended
+	}
+	l.extended = nil
+	l.nslots = baseSlots + len(members)
+	switch {
+	case ctx.base.TpDictoffset != 0:
+		// the instances of the base have a dict already, where its layout
+		// says
+	case ctx.addDict != 0:
+		l.dictOffset = l.extOffset + unsafe.Offsetof(instExt{}.dict)
+	default:
+		l.dictOffset = 0
+	}
+	switch {
+	case ctx.base.TpWeaklistoffset != 0:
+		// the instances of the base have a weak reference list already,
+		// where its layout says
+	case ctx.addWeak != 0:
+		l.weaklistOffset = l.extOffset + unsafe.Offsetof(instExt{}.weaklist)
+	default:
+		l.weaklistOffset = 0
+	}
+	t.layout = &l
+	return 0
+}
+
+// MANAGED_WEAKREF_OFFSET is the tp_weaklistoffset of managed weak
+// references.
+const MANAGED_WEAKREF_OFFSET = -32
+
+// slotMemberGet returns the getter of the __slots__ entry index, named
+// name (PyMember_GetOne for Py_T_OBJECT_EX, with member_get_object of
+// Python/structmember.c).
+func slotMemberGet(name string, index int) func(ts *ThreadState, obj Value) Value {
+	return func(ts *ThreadState, obj Value) Value {
+		v := instExtOf(obj, Py_TYPE(obj).layout).slots[index]
+		if v.IsNULL() {
+			return PyErr_Format(ts, PyExc_AttributeError,
+				"'%T' object has no attribute '%s'",
+				obj, name)
+		}
+		return v
+	}
+}
+
+// slotMemberSet returns the setter of the __slots__ entry index, named
+// name (PyMember_SetOne for Py_T_OBJECT_EX).
+func slotMemberSet(name string, index int) func(ts *ThreadState, obj, value Value) int {
+	return func(ts *ThreadState, obj, value Value) int {
+		slots := instExtOf(obj, Py_TYPE(obj).layout).slots
+		oldv := slots[index]
+		slots[index] = value
+		if value.IsNULL() && oldv.IsNULL() {
+			// Raise an exception when attempting to delete an already deleted
+			// attribute.
+			// Differently from Py_T_OBJECT_EX, _Py_T_OBJECT does not raise an
+			// exception here (PyMember_GetOne will return Py_None instead of
+			// NULL).
+			PyErr_SetString(ts, PyExc_AttributeError, name)
+			return -1
+		}
+		return 0
+	}
+}
+
+func type_new_set_slots(ctx *type_new_ctx, t *TypeObject) {
+	switch {
+	case t.TpWeaklistoffset != 0 && t.TpDictoffset != 0:
+		t.TpGetset = subtype_getsets_full
+	case t.TpWeaklistoffset != 0 && t.TpDictoffset == 0:
+		t.TpGetset = subtype_getsets_weakref_only
+	case t.TpWeaklistoffset == 0 && t.TpDictoffset != 0:
+		t.TpGetset = subtype_getsets_dict_only
+	default:
+		t.TpGetset = nil
+	}
+	// Special case some slots
+	if t.TpDictoffset != 0 || ctx.nslot > 0 {
+		base := ctx.base
+		if base.TpGetattro == nil {
+			t.TpGetattro = PyObject_GenericGetAttr
+		}
+		if base.TpSetattro == nil {
+			t.TpSetattro = PyObject_GenericSetAttr
+		}
+	}
+}
+
+// type_new_set_classcell stores type in the class' cell if one is
+// supplied.
+func type_new_set_classcell(ts *ThreadState, t *TypeObject, dict *DictObject) int {
+	cell := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__classcell__"))
+	if cell.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		return 0
+	}
+	// At least one method requires a reference to its defining class
+	if !PyCell_Check(cell) {
+		PyErr_Format(ts, PyExc_TypeError, "__classcell__ must be a nonlocal cell, not %.200R", typeValue(Py_TYPE(cell)))
+		return -1
+	}
+	PyCell_Set(ts, cell, typeValue(t))
+	return PyDict_DelItem(ts, dict.value(), internedValue(ts, "__classcell__"))
+}
+
+func type_new_set_classdictcell(ts *ThreadState, dict *DictObject) int {
+	cell := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__classdictcell__"))
+	if cell.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		return 0
+	}
+	// At least one method requires a reference to the dict of its
+	// defining class
+	if !PyCell_Check(cell) {
+		PyErr_Format(ts, PyExc_TypeError, "__classdictcell__ must be a nonlocal cell, not %.200R", typeValue(Py_TYPE(cell)))
+		return -1
+	}
+	PyCell_Set(ts, cell, dict.value())
+	return PyDict_DelItem(ts, dict.value(), internedValue(ts, "__classdictcell__"))
+}
+
+func type_new_set_attrs(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
+	if type_new_set_name(ts, ctx, t) < 0 {
+		return -1
+	}
+	dict := t.TpDict
+	if type_new_set_module(ts, dict) < 0 {
+		return -1
+	}
+	if type_new_set_ht_name(ts, t, dict) < 0 {
+		return -1
+	}
+	if type_new_set_doc(ts, t, dict) < 0 {
+		return -1
+	}
+	// Special-case __new__: if it's a plain function, make it a static
+	// function
+	if type_new_staticmethod(ts, dict, internedValue(ts, "__new__")) < 0 {
+		return -1
+	}
+	// Special-case __init_subclass__ and __class_getitem__: if they are
+	// plain functions, make them classmethods
+	if type_new_classmethod(ts, dict, internedValue(ts, "__init_subclass__")) < 0 {
+		return -1
+	}
+	if type_new_classmethod(ts, dict, internedValue(ts, "__class_getitem__")) < 0 {
+		return -1
+	}
+	if type_new_descriptors(ts, ctx, t) < 0 {
+		return -1
+	}
+	type_new_set_slots(ctx, t)
+	if type_new_set_classcell(ts, t, dict) < 0 {
+		return -1
+	}
+	if type_new_set_classdictcell(ts, dict) < 0 {
+		return -1
+	}
+	return 0
+}
+
+func type_new_get_slots(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) int {
+	slots := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__slots__"))
+	if slots.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		ctx.slots = nil
+		ctx.nslot = 0
+		return 0
+	}
+	// Make it into a tuple
+	var newSlots Value
+	if PyUnicode_Check(slots) {
+		newSlots = PyTuple_Pack(slots)
+	} else {
+		newSlots = PySequence_Tuple(ts, slots)
+	}
+	if newSlots.IsNULL() {
+		return -1
+	}
+	ctx.slots = asTuple(newSlots)
+	ctx.nslot = len(ctx.slots.ObItem)
+	return 0
+}
+
+func type_new_init(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
+	d := PyDict_Copy(ts, ctx.origDict.value())
+	if d.IsNULL() {
+		return nil
+	}
+	dict := asDict(d)
+	if type_new_get_slots(ts, ctx, dict) < 0 {
+		return nil
+	}
+	if type_new_slots(ts, ctx, dict) < 0 {
+		return nil
+	}
+	t := type_new_alloc(ts, ctx)
+	if t == nil {
+		return nil
+	}
+	t.TpDict = dict
+	t.HtSlots = ctx.slots
+	ctx.slots = nil
+	return t
+}
+
+func type_new_impl(ts *ThreadState, ctx *type_new_ctx) Value {
+	t := type_new_init(ts, ctx)
+	if t == nil {
+		return NULL
+	}
+	if type_new_set_attrs(ts, ctx, t) < 0 {
+		return NULL
+	}
+	// Initialize the rest
+	if PyType_Ready(ts, t) < 0 {
+		return NULL
+	}
+	// Put the proper slots in place
+	fixup_slot_dispatchers(ts, t)
+	if !_PyDict_HasOnlyStringKeys(t.TpDict) {
+		if PyErr_WarnFormat(ts, PyExc_RuntimeWarning, 1, "non-string key in the __dict__ of class %.200s", t.TpName) == -1 {
+			return NULL
+		}
+	}
+	if type_new_set_names(ts, t) < 0 {
+		return NULL
+	}
+	if type_new_init_subclass(ts, t, ctx.kwds) < 0 {
+		return NULL
+	}
+	return typeValue(t)
+}
+
+func type_new_get_bases(ts *ThreadState, ctx *type_new_ctx, typ *Value) int {
+	nbases := len(ctx.bases.ObItem)
+	if nbases == 0 {
+		// Adjust for empty tuple bases
+		ctx.base = &PyBaseObject_Type
+		ctx.bases = asTuple(PyTuple_Pack(typeValue(ctx.base)))
+		return 0
+	}
+	for _, base := range ctx.bases.ObItem {
+		if PyType_Check(base) {
+			continue
+		}
+		rc := PyObject_HasAttrWithError(ts, base, internedValue(ts, "__mro_entries__"))
+		if rc < 0 {
+			return -1
+		}
+		if rc != 0 {
+			PyErr_SetString(ts, PyExc_TypeError, "type() doesn't support MRO entry resolution; use types.new_class()")
+			return -1
+		}
+	}
+	// Search the bases for the proper metatype to deal with this
+	winner := _PyType_CalculateMetaclass(ts, ctx.metatype, ctx.bases)
+	if winner == nil {
+		return -1
+	}
+	if winner != ctx.metatype {
+		if !isFunc(winner.TpNew, type_new) {
+			// Pass it to the winner
+			*typ = winner.TpNew(ts, winner, ctx.args, ctx.kwds)
+			if typ.IsNULL() {
+				return -1
+			}
+			return 1
+		}
+		ctx.metatype = winner
+	}
+	// Calculate best base, and check that all bases are type objects
+	base := best_base(ts, ctx.bases)
+	if base == nil {
+		return -1
+	}
+	ctx.base = base
+	return 0
+}
+
+// type_new is type.__new__(name, bases, dict): a new class.
+func type_new(ts *ThreadState, metatype *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	// Parse arguments: (name, bases, dict)
+	if len(args.ObItem) != 3 {
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() takes exactly 3 arguments (%zd given)", len(args.ObItem))
+	}
+	name, bases, origDict := args.ObItem[0], args.ObItem[1], args.ObItem[2]
+	if !PyUnicode_Check(name) {
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 1 must be str, not %.50s", Py_TYPE(name).TpName)
+	}
+	if !PyTuple_Check(bases) {
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 2 must be tuple, not %.50s", Py_TYPE(bases).TpName)
+	}
+	if !PyDict_Check(origDict) {
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 3 must be dict, not %.50s", Py_TYPE(origDict).TpName)
+	}
+	ctx := type_new_ctx{
+		metatype: metatype,
+		args:     args,
+		kwds:     kwds,
+		origDict: asDict(origDict),
+		name:     asStr(name),
+		bases:    asTuple(bases),
+	}
+	var typ Value
+	res := type_new_get_bases(ts, &ctx, &typ)
+	if res < 0 {
+		return NULL
+	}
+	if res == 1 {
+		return typ
+	}
+	return type_new_impl(ts, &ctx)
+}
+
+// type_new_set_names calls __set_name__ on all attributes (including
+// descriptors) in a newly generated type.
+func type_new_set_names(ts *ThreadState, t *TypeObject) int {
+	namesToSet := PyDict_Copy(ts, t.TpDict.value())
+	if namesToSet.IsNULL() {
+		return -1
+	}
+	i := 0
+	var key, value Value
+	for PyDict_Next(namesToSet, &i, &key, &value) {
+		setName := _PyObject_LookupSpecial(ts, value, internedStr(ts, "__set_name__"))
+		if setName.IsNULL() {
+			if PyErr_Occurred(ts) != nil {
+				return -1
+			}
+			continue
+		}
+		res := PyObject_Vectorcall(ts, setName, []Value{typeValue(t), key}, nil)
+		if res.IsNULL() {
+			_PyErr_FormatNote(ts, "Error calling __set_name__ on '%.100s' instance %R in '%.100s'",
+				Py_TYPE(value).TpName, key, t.TpName)
+			return -1
+		}
+	}
+	return 0
+}
+
+// type_new_init_subclass calls __init_subclass__ on the parent of a newly
+// generated type.
+func type_new_init_subclass(ts *ThreadState, t *TypeObject, kwds *DictObject) int {
+	super := PyObject_Vectorcall(ts, typeValue(&PySuper_Type), []Value{typeValue(t), typeValue(t)}, nil)
+	if super.IsNULL() {
+		return -1
+	}
+	fn := PyObject_GetAttr(ts, super, internedValue(ts, "__init_subclass__"))
+	if fn.IsNULL() {
+		return -1
+	}
+	result := PyObject_VectorcallDict(ts, fn, nil, kwds)
+	if result.IsNULL() {
+		return -1
+	}
+	return 0
+}
+
+// find_name_in_mro looks up name in the dicts of the MRO of type: 1 with
+// *out set, 0 when missing, -1 on error (cleared).
+func find_name_in_mro(ts *ThreadState, t *TypeObject, name *StrObject, out *Value) int {
+	*out = NULL
+	// Look in tp_dict of types in MRO
+	mro := t.TpMro
+	if mro == nil {
+		if !is_readying(t) {
+			if PyType_Ready(ts, t) < 0 {
+				PyErr_Clear(ts)
+				return -1
+			}
+			mro = t.TpMro
+		}
+		if mro == nil {
+			return -1
+		}
+	}
+	exact := PyUnicode_CheckExact(name.value())
+	for _, base := range mro.ObItem {
+		dict := asType(base).TpDict
+		if exact {
+			*out = dictGetStr(ts, dict, name)
+			if out.IsNULL() && PyErr_Occurred(ts) != nil {
+				PyErr_Clear(ts)
+				return -1
+			}
+		} else {
+			if PyDict_GetItemRef(ts, dict.value(), name.value(), out) < 0 {
+				PyErr_Clear(ts)
+				return -1
+			}
+		}
+		if !out.IsNULL() {
+			return 1
+		}
+	}
+	return 0
+}
+
+// _PyType_Lookup returns the attribute name of the MRO of type, or NULL
+// (never with an exception).
+func _PyType_Lookup(ts *ThreadState, t *TypeObject, name *StrObject) Value {
+	var res Value
+	find_name_in_mro(ts, t, name, &res)
+	return res
+}
+
+// is_dunder_name reports whether name is a double-underscore special name.
+func is_dunder_name(name *StrObject) bool {
+	n := PyUnicode_GET_LENGTH(name)
+	// Special names contain at least "__x__" and are always ASCII.
+	if n > 4 && name.ascii {
+		s := name.data
+		return s[0] == '_' && s[1] == '_' && s[n-2] == '_' && s[n-1] == '_'
+	}
+	return false
+}
+
+// _Py_type_getattro_impl looks up name on type: a data descriptor of the
+// metatype, else the MRO of type, else the metatype's attribute. With
+// suppressMissingAttribute, a missing attribute sets it instead of raising.
+func _Py_type_getattro_impl(ts *ThreadState, t *TypeObject, name *StrObject, suppressMissingAttribute *bool) Value {
+	metatype := Py_TYPE(typeValue(t))
+	// Initialize this type (we'll assume the metatype is initialized)
+	if !_PyType_IsReady(t) {
+		if PyType_Ready(ts, t) < 0 {
+			return NULL
+		}
+	}
+	// No readable descriptor found yet
+	var metaGet descrgetfunc
+	// Look for the attribute in the metatype
+	metaAttribute := _PyType_Lookup(ts, metatype, name)
+	if !metaAttribute.IsNULL() {
+		metaGet = Py_TYPE(metaAttribute).TpDescrGet
+		if metaGet != nil && PyDescr_IsData(metaAttribute) {
+			// Data descriptors implement tp_descr_set to intercept writes.
+			// Assume the attribute is not overridden in type's tp_dict (and
+			// bases): call the descriptor now.
+			return metaGet(ts, metaAttribute, typeValue(t), typeValue(metatype))
+		}
+	}
+	// No data descriptor found on metatype. Look in tp_dict of this type
+	// and its bases
+	attribute := _PyType_Lookup(ts, t, name)
+	if !attribute.IsNULL() {
+		// Implement descriptor functionality, if any
+		if localGet := Py_TYPE(attribute).TpDescrGet; localGet != nil {
+			// NULL 2nd argument indicates the descriptor was found on the
+			// target object itself (or a base)
+			return localGet(ts, attribute, NULL, typeValue(t))
+		}
+		return attribute
+	}
+	// No attribute found in local __dict__ (or bases): use the descriptor
+	// from the metatype, if any
+	if metaGet != nil {
+		return metaGet(ts, metaAttribute, typeValue(t), typeValue(metatype))
+	}
+	// If an ordinary attribute was found on the metatype, return it now
+	if !metaAttribute.IsNULL() {
+		return metaAttribute
+	}
+	// Give up
+	if suppressMissingAttribute == nil {
+		PyErr_Format(ts, PyExc_AttributeError, "type object '%.100s' has no attribute '%U'", t.TpName, name.value())
+	} else {
+		// signal the caller we have not set an PyExc_AttributeError and
+		// gave up
+		*suppressMissingAttribute = true
+	}
+	return NULL
+}
+
+// type_getattro is the tp_getattro of type.
+func type_getattro(ts *ThreadState, tp Value, name *StrObject) Value {
+	return _Py_type_getattro_impl(ts, asType(tp), name, nil)
+}
+
+// type_update_dict stores value under name in the dict of type and
+// updates the slots of type when name is a special method.
+func type_update_dict(ts *ThreadState, t *TypeObject, dict *DictObject, name *StrObject, value Value) int {
+	// Clear the VALID_VERSION flag of 'type' and all its subclasses.
+	type_modified_unlocked(ts, t)
+	var res int
+	if value.IsNULL() {
+		res = PyDict_DelItem(ts, dict.value(), name.value())
+	} else {
+		res = PyDict_SetItem(ts, dict.value(), name.value(), value)
+	}
+	if res < 0 {
+		PyErr_Format(ts, PyExc_AttributeError, "type object '%.50s' has no attribute '%U'", t.TpName, name.value())
+		_PyObject_SetAttributeErrorContext(ts, typeValue(t), name)
+		return -1
+	}
+	if is_dunder_name(name) {
+		return update_slot(ts, t, name)
+	}
+	return 0
+}
+
+// type_setattro is the tp_setattro of type.
+func type_setattro(ts *ThreadState, self Value, name *StrObject, value Value) int {
+	t := asType(self)
+	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
+		PyErr_Format(ts, PyExc_TypeError, "cannot set %R attribute of immutable type '%s'", name.value(), t.TpName)
+		return -1
+	}
+	if !PyUnicode_CheckExact(name.value()) {
+		name = _PyUnicode_Copy(name)
+	}
+	name = PyUnicode_InternMortal(ts, name)
+	metatype := Py_TYPE(self)
+	descr := _PyType_Lookup(ts, metatype, name)
+	if !descr.IsNULL() {
+		if f := Py_TYPE(descr).TpDescrSet; f != nil {
+			return f(ts, descr, self, value)
+		}
+	}
+	dict := t.TpDict
+	if dict == nil {
+		// We don't just do PyType_Ready because we could already be
+		// readying
+		dict = newDict()
+		t.TpDict = dict
+	}
+	return type_update_dict(ts, t, dict, name, value)
+}
+
+// type___subclasses__ is type.__subclasses__().
+func type___subclasses__(ts *ThreadState, self Value) Value {
+	subs := subclassesOf(ts, asType(self))
+	items := make([]Value, len(subs))
+	for i, s := range subs {
+		items[i] = typeValue(s)
+	}
+	return listFromSlice(items).value()
+}
+
+// type_prepare is type.__prepare__: a new dict.
+func type_prepare(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	return PyDict_New()
+}
+
+// merge_class_dict merges the __dict__ of aclass and of its bases
+// (recursively) into dict.
+func merge_class_dict(ts *ThreadState, dict, aclass Value) int {
+	// Merge in the type's dict (if any).
+	var classdict Value
+	if PyObject_GetOptionalAttr(ts, aclass, internedValue(ts, "__dict__"), &classdict) < 0 {
+		return -1
+	}
+	if !classdict.IsNULL() {
+		if PyDict_Update(ts, dict, classdict) < 0 {
+			return -1
+		}
+	}
+	// Recursively merge in the base types' (if any) dicts.
+	var bases Value
+	if PyObject_GetOptionalAttr(ts, aclass, internedValue(ts, "__bases__"), &bases) < 0 {
+		return -1
+	}
+	if !bases.IsNULL() {
+		// We have no guarantee that bases is a real tuple
+		n := PySequence_Size(ts, bases) // This better be right
+		if n < 0 {
+			return -1
+		}
+		for i := 0; i < n; i++ {
+			base := PySequence_GetItem(ts, bases, i)
+			if base.IsNULL() {
+				return -1
+			}
+			if merge_class_dict(ts, dict, base) < 0 {
+				return -1
+			}
+		}
+	}
+	return 0
+}
+
+// type___dir__ is type.__dir__().
+func type___dir__(ts *ThreadState, self Value) Value {
+	dict := PyDict_New()
+	if merge_class_dict(ts, dict, self) == 0 {
+		return PyDict_Keys(dict)
+	}
+	return NULL
+}
+
+// type___sizeof__ is type.__sizeof__().
+func type___sizeof__(ts *ThreadState, self Value) Value {
+	t := asType(self)
+	size := 0
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		size = 936 // sizeof(PyHeapTypeObject)
+		if t.TpMembers != nil {
+			size += (len(t.TpMembers) + 1) * 40 // sizeof(PyMemberDef)
+		}
+	} else {
+		size = 416 // sizeof(PyTypeObject)
+	}
+	return MakeInt(int64(size))
+}
+
+// excess_args reports whether args or kwds hold arguments.
+func excess_args(args *TupleObject, kwds *DictObject) bool {
+	return len(args.ObItem) != 0 || (kwds != nil && kwds.maUsed != 0)
+}
+
+// object_init is object.__init__.
+func object_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
+	t := Py_TYPE(self)
+	if excess_args(args, kwds) {
+		if !isFunc(t.TpInit, object_init) {
+			PyErr_SetString(ts, PyExc_TypeError, "object.__init__() takes exactly one argument (the instance to initialize)")
+			return -1
+		}
+		if isFunc(t.TpNew, object_new) {
+			PyErr_Format(ts, PyExc_TypeError, "%.200s.__init__() takes exactly one argument (the instance to initialize)", t.TpName)
+			return -1
+		}
+	}
+	return 0
+}
+
+// object_new is object.__new__.
+func object_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	if excess_args(args, kwds) {
+		if !isFunc(t.TpNew, object_new) {
+			PyErr_SetString(ts, PyExc_TypeError, "object.__new__() takes exactly one argument (the type to instantiate)")
+			return NULL
+		}
+		if isFunc(t.TpInit, object_init) {
+			return PyErr_Format(ts, PyExc_TypeError, "%.200s() takes no arguments", t.TpName)
+		}
+	}
+	if t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 {
+		// Compute "', '".join(sorted(type.__abstractmethods__)) into
+		// joined.
+		abstractMethods := type_abstractmethods(ts, typeValue(t), nil)
+		if abstractMethods.IsNULL() {
+			return NULL
+		}
+		sortedMethods := PySequence_List(ts, abstractMethods)
+		if sortedMethods.IsNULL() {
+			return NULL
+		}
+		if PyList_Sort(ts, sortedMethods) != 0 {
+			return NULL
+		}
+		joined := PyUnicode_Join(ts, PyUnicode_FromString("', '"), sortedMethods)
+		if joined.IsNULL() {
+			return NULL
+		}
+		methodCount := PyObject_Size(ts, sortedMethods)
+		if methodCount == -1 {
+			return NULL
+		}
+		s := ""
+		if methodCount > 1 {
+			s = "s"
+		}
+		return PyErr_Format(ts, PyExc_TypeError,
+			"Can't instantiate abstract class %s without an implementation for abstract method%s '%U'",
+			t.TpName, s, joined)
+	}
+	return PyType_GenericAlloc(ts, t, 0)
+}
+
+// object_repr is object.__repr__.
+func object_repr(ts *ThreadState, self Value) Value {
+	t := Py_TYPE(self)
+	mod := type_module(ts, t)
+	if mod.IsNULL() {
+		PyErr_Clear(ts)
+	} else if !PyUnicode_Check(mod) {
+		mod = NULL
+	}
+	name := type_qualname(ts, typeValue(t), nil)
+	if name.IsNULL() {
+		return NULL
+	}
+	if !mod.IsNULL() && !_PyUnicode_EqualToASCIIString(asStr(mod), "builtins") {
+		return PyUnicode_FromFormat(ts, "<%U.%U object at %p>", mod, name, self)
+	}
+	return PyUnicode_FromFormat(ts, "<%s object at %p>", t.TpName, self)
+}
+
+// object_str is object.__str__.
+func object_str(ts *ThreadState, self Value) Value {
+	f := Py_TYPE(self).TpRepr
+	if f == nil {
+		f = object_repr
+	}
+	return f(ts, self)
+}
+
+// object_richcompare is the comparison of object: identity for ==, the
+// inverse of == for !=.
+func object_richcompare(ts *ThreadState, self, other Value, op int) Value {
+	switch op {
+	case Py_EQ:
+		// Return NotImplemented instead of False, so if two objects are
+		// compared, both get a chance at the comparison. See issue #1393.
+		if Is(self, other) {
+			return Py_True
+		}
+		return Py_NotImplemented
+	case Py_NE:
+		// By default, __ne__() delegates to __eq__() and inverts the
+		// result, unless the latter returns NotImplemented.
+		rc := Py_TYPE(self).TpRichcompare
+		if rc == nil {
+			return Py_NotImplemented
+		}
+		res := rc(ts, self, other, Py_EQ)
+		if !res.IsNULL() && !Is(res, Py_NotImplemented) {
+			ok := PyObject_IsTrue(ts, res)
+			if ok < 0 {
+				return NULL
+			}
+			if ok != 0 {
+				return Py_False
+			}
+			return Py_True
+		}
+		return res
+	}
+	return Py_NotImplemented
+}
+
+// object_get_class is object.__class__.
+func object_get_class(ts *ThreadState, self Value, closure any) Value {
+	return typeValue(Py_TYPE(self))
+}
+
+// object_set_class is the setter of object.__class__.
+func object_set_class(ts *ThreadState, self, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError, "can't delete __class__ attribute")
+		return -1
+	}
+	if !PyType_Check(value) {
+		PyErr_Format(ts, PyExc_TypeError, "__class__ must be set to a class, not '%s' object", Py_TYPE(value).TpName)
+		return -1
+	}
+	newto := asType(value)
+	if PySys_Audit(ts, "object.__setattr__", self, "__class__", value) < 0 {
+		return -1
+	}
+	oldto := Py_TYPE(self)
+	// In versions of CPython prior to 3.5, the code in
+	// compatible_for_assignment was not set up to correctly check for
+	// memory layout / slot / etc. compatibility for non-HEAPTYPE classes,
+	// so we just disallowed __class__ assignment in any case that wasn't
+	// HEAPTYPE -> HEAPTYPE.
+	if !(_PyType_HasFeature(newto, Py_TPFLAGS_HEAPTYPE) && _PyType_HasFeature(oldto, Py_TPFLAGS_HEAPTYPE)) &&
+		!(PyType_IsSubtype(newto, &PyModule_Type) && PyType_IsSubtype(oldto, &PyModule_Type)) &&
+		(_PyType_HasFeature(newto, Py_TPFLAGS_IMMUTABLETYPE) || _PyType_HasFeature(oldto, Py_TPFLAGS_IMMUTABLETYPE)) {
+		PyErr_Format(ts, PyExc_TypeError, "__class__ assignment only supported for mutable types or ModuleType subclasses")
+		return -1
+	}
+	if !compatible_for_assignment(ts, oldto, newto, "__class__") {
+		return -1
+	}
+	// orochi: the instance keeps its Go struct; compatible_for_assignment
+	// has checked that the two types lay out their instances alike.
+	self.O.ObType = newto
+	return 0
+}
+
+// compatible_with_tp_base reports whether child adds nothing to the layout
+// of its base.
+func compatible_with_tp_base(child *TypeObject) bool {
+	parent := child.TpBase
+	return parent != nil && child.TpBasicsize == parent.TpBasicsize && child.TpItemsize == parent.TpItemsize &&
+		child.TpDictoffset == parent.TpDictoffset && child.TpWeaklistoffset == parent.TpWeaklistoffset &&
+		(child.TpFlags&Py_TPFLAGS_HAVE_GC) == (parent.TpFlags&Py_TPFLAGS_HAVE_GC)
+}
+
+// same_slots_added reports whether a and b add the same __slots__ to the
+// same base.
+func same_slots_added(a, b *TypeObject) bool {
+	base := a.TpBase
+	if base != b.TpBase {
+		return false
+	}
+	size := base.TpBasicsize
+	if a.TpDictoffset == size && b.TpDictoffset == size {
+		size += 8
+	}
+	if a.TpWeaklistoffset == size && b.TpWeaklistoffset == size {
+		size += 8
+	}
+	// Check slots compliance
+	if a.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || b.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+		return false
+	}
+	slotsA, slotsB := a.HtSlots, b.HtSlots
+	if slotsA != nil && slotsB != nil {
+		if len(slotsA.ObItem) != len(slotsB.ObItem) {
+			return false
+		}
+		for i := range slotsA.ObItem {
+			if !_PyUnicode_Equal(asStr(slotsA.ObItem[i]), asStr(slotsB.ObItem[i])) {
+				return false
+			}
+		}
+		size += 8 * len(slotsA.ObItem)
+	}
+	return size == a.TpBasicsize && size == b.TpBasicsize
+}
+
+// compatible_for_assignment checks that instances of oldto can become
+// instances of newto (assignment to __class__ or __bases__).
+func compatible_for_assignment(ts *ThreadState, oldto, newto *TypeObject, attr string) bool {
+	// orochi: no deallocators to compare.
+	// It's tricky to tell if two arbitrary types are sufficiently
+	// compatible as to be interchangeable; e.g., even if they have the
+	// same tp_basicsize, they might have totally different struct fields.
+	// It's much easier to tell if a type and its supertype are compatible;
+	// e.g., if they have the same tp_basicsize, then that means they have
+	// identical fields. So to check whether two arbitrary types are
+	// compatible, we first find the highest supertype that each is
+	// compatible with, and then if those supertypes are compatible then
+	// the original types must also be compatible.
+	newbase := newto
+	oldbase := oldto
+	for compatible_with_tp_base(newbase) {
+		newbase = newbase.TpBase
+	}
+	for compatible_with_tp_base(oldbase) {
+		oldbase = oldbase.TpBase
+	}
+	if newbase != oldbase && (newbase.TpBase != oldbase.TpBase || !same_slots_added(newbase, oldbase)) {
+		goto differs
+	}
+	if (oldto.TpFlags & Py_TPFLAGS_INLINE_VALUES) != (newto.TpFlags & Py_TPFLAGS_INLINE_VALUES) {
+		goto differs
+	}
+	// The above does not check for the preheader
+	if (oldto.TpFlags & Py_TPFLAGS_PREHEADER) == (newto.TpFlags & Py_TPFLAGS_PREHEADER) {
+		return true
+	}
+differs:
+	PyErr_Format(ts, PyExc_TypeError, "%s assignment: '%s' object layout differs from '%s'", attr, newto.TpName, oldto.TpName)
+	return false
+}
+
+// object_subclasshook is object.__subclasshook__: NotImplemented.
+func object_subclasshook(ts *ThreadState, cls, arg Value) Value {
+	return Py_NotImplemented
+}
+
+// object_init_subclass is object.__init_subclass__: nothing.
+func object_init_subclass(ts *ThreadState, cls Value) Value {
+	return Py_None
+}
+
+// object___format__ is object.__format__: str(self) for an empty format
+// spec.
+func object___format__(ts *ThreadState, self, formatSpec Value) Value {
+	if !PyUnicode_Check(formatSpec) {
+		return PyErr_Format(ts, PyExc_TypeError, "__format__() argument must be str, not %.50s", Py_TYPE(formatSpec).TpName)
+	}
+	// Issue 7994: If we're converting to a string, we should reject format
+	// specifications
+	if PyUnicode_GET_LENGTH(asStr(formatSpec)) > 0 {
+		return PyErr_Format(ts, PyExc_TypeError, "unsupported format string passed to %.200s.__format__", Py_TYPE(self).TpName)
+	}
+	return PyObject_Str(ts, self)
+}
+
+// object___sizeof__ is object.__sizeof__.
+func object___sizeof__(ts *ThreadState, self Value) Value {
+	res := 0
+	t := Py_TYPE(self)
+	if t.TpItemsize != 0 {
+		isize := t.TpItemsize
+		n := PyObject_Size(ts, self)
+		if n < 0 {
+			PyErr_Clear(ts)
+			n = 0
+		}
+		res = isize * n
+	}
+	res += t.TpBasicsize
+	return MakeInt(int64(res))
+}
+
+// object___dir__ is object.__dir__: the attributes of the instance dict,
+// of its class and of the bases of the class.
+func object___dir__(ts *ThreadState, self Value) Value {
+	var dict, itsclass Value
+	// Get __dict__ (which may or may not be a real dict...)
+	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__dict__"), &dict) < 0 {
+		return NULL
+	}
+	if dict.IsNULL() {
+		dict = PyDict_New()
+	} else if !PyDict_Check(dict) {
+		dict = PyDict_New()
+	} else {
+		// Copy __dict__ to avoid mutating it.
+		dict = PyDict_Copy(ts, dict)
+	}
+	if dict.IsNULL() {
+		return NULL
+	}
+	// Merge in attrs reachable from its class.
+	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__class__"), &itsclass) < 0 {
+		return NULL
+	}
+	// XXX(tomer): Perhaps fall back to Py_TYPE(obj) if no __class__ exists?
+	if !itsclass.IsNULL() && merge_class_dict(ts, dict, itsclass) != 0 {
+		return NULL
+	}
+	return PyDict_Keys(dict)
+}
+
+// PyType_Type is type.
+var PyType_Type TypeObject
+
+// PyBaseObject_Type is object.
+var PyBaseObject_Type TypeObject
+
+const type_doc = "type(object) -> the object's type\n" +
+	"type(name, bases, dict, **kwds) -> a new type"
+
+const object_doc = "The base class of the class hierarchy.\n\n" +
+	"When called, it accepts no arguments and returns a new featureless\n" +
+	"instance that has no instance attributes and cannot be given any.\n"
+
+func init() {
+	PyType_Type = TypeObject{
+		TpName:           "type",
+		TpBasicsize:      936,
+		TpItemsize:       40,
+		TpRepr:           type_repr,
+		TpCall:           type_tp_call,
+		PyNumberMethods:  PyNumberMethods{NbOr: _Py_union_type_or}, // type_as_number
+		TpGetattro:       type_getattro,
+		TpSetattro:       type_setattro,
+		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_TYPE_SUBCLASS | Py_TPFLAGS_HAVE_VECTORCALL | Py_TPFLAGS_ITEMS_AT_END,
+		TpDoc:            type_doc,
+		TpWeaklistoffset: 368,
+		TpDictoffset:     264,
+		TpInit:           type_init,
+		TpNew:            type_new,
+		TpVectorcall:     type_vectorcall,
+		TpMethods: []PyMethodDef{
+			{MlName: "mro", MlMeth: methNoargs(type_mro), MlFlags: METH_NOARGS, MlDoc: "mro($self, /)\n--\n\nReturn a type's method resolution order."},
+			{MlName: "__subclasses__", MlMeth: methNoargs(type___subclasses__), MlFlags: METH_NOARGS, MlDoc: "__subclasses__($self, /)\n--\n\nReturn a list of immediate subclasses."},
+			{MlName: "__prepare__", MlMeth: methFastcallKw(type_prepare), MlFlags: METH_FASTCALL | METH_KEYWORDS | METH_CLASS, MlDoc: "__prepare__($cls, name, bases, /, **kwds)\n--\n\nCreate the namespace for the class statement"},
+			{MlName: "__instancecheck__", MlMeth: methO(type___instancecheck__), MlFlags: METH_O, MlDoc: "__instancecheck__($self, instance, /)\n--\n\nCheck if an object is an instance."},
+			{MlName: "__subclasscheck__", MlMeth: methO(type___subclasscheck__), MlFlags: METH_O, MlDoc: "__subclasscheck__($self, subclass, /)\n--\n\nCheck if a class is a subclass."},
+			{MlName: "__dir__", MlMeth: methNoargs(type___dir__), MlFlags: METH_NOARGS, MlDoc: "__dir__($self, /)\n--\n\nSpecialized __dir__ implementation for types."},
+			{MlName: "__sizeof__", MlMeth: methNoargs(type___sizeof__), MlFlags: METH_NOARGS, MlDoc: "__sizeof__($self, /)\n--\n\nReturn memory consumption of the type object."},
+		},
+		TpMembers: []PyMemberDef{
+			{Name: "__basicsize__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpBasicsize)) }, ReadOnly: true},
+			{Name: "__itemsize__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpItemsize)) }, ReadOnly: true},
+			{Name: "__flags__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpFlags)) }, ReadOnly: true},
+			// Note that this value is misleading for static builtin
+			// types, since the memory at this offset will always be NULL.
+			{Name: "__weakrefoffset__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpWeaklistoffset)) }, ReadOnly: true},
+			{Name: "__base__", Get: func(ts *ThreadState, o Value) Value {
+				if b := asType(o).TpBase; b != nil {
+					return typeValue(b)
+				}
+				return Py_None
+			}, ReadOnly: true},
+			{Name: "__dictoffset__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpDictoffset)) }, ReadOnly: true},
+		},
+		TpGetset: []PyGetSetDef{
+			{Name: "__name__", Get: type_name, Set: type_set_name},
+			{Name: "__qualname__", Get: type_qualname, Set: type_set_qualname},
+			{Name: "__bases__", Get: type_get_bases, Set: type_set_bases},
+			{Name: "__mro__", Get: type_get_mro},
+			{Name: "__module__", Get: type_get_module, Set: type_set_module},
+			{Name: "__abstractmethods__", Get: type_abstractmethods, Set: type_set_abstractmethods},
+			{Name: "__dict__", Get: type_dict},
+			{Name: "__doc__", Get: type_get_doc, Set: type_set_doc},
+			{Name: "__text_signature__", Get: type_get_text_signature},
+			{Name: "__type_params__", Get: type_get_type_params, Set: type_set_type_params},
+		},
+	}
+	PyType_Type.ObType = &PyType_Type
+	PyType_Type.layout = layoutOfWeak(unsafe.Offsetof(PyType_Type.TpDict), func(t *TypeObject) **weakrefList { return &t.tpWeaklist })
+
+	PyBaseObject_Type = TypeObject{
+		Object:        Object{ObType: &PyType_Type},
+		TpName:        "object",
+		TpBasicsize:   16,
+		TpRepr:        object_repr,
+		TpHash:        PyObject_GenericHash,
+		TpStr:         object_str,
+		TpGetattro:    PyObject_GenericGetAttr,
+		TpSetattro:    PyObject_GenericSetAttr,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpDoc:         object_doc,
+		TpRichcompare: object_richcompare,
+		TpInit:        object_init,
+		TpNew:         object_new,
+		TpMethods: []PyMethodDef{
+			{MlName: "__reduce_ex__", MlMeth: methO(object___reduce_ex__), MlFlags: METH_O, MlDoc: "__reduce_ex__($self, protocol, /)\n--\n\nHelper for pickle."},
+			{MlName: "__reduce__", MlMeth: methNoargs(object___reduce__), MlFlags: METH_NOARGS, MlDoc: "__reduce__($self, /)\n--\n\nHelper for pickle."},
+			{MlName: "__getstate__", MlMeth: methNoargs(object___getstate__), MlFlags: METH_NOARGS, MlDoc: "__getstate__($self, /)\n--\n\nHelper for pickle."},
+			{MlName: "__subclasshook__", MlMeth: methO(object_subclasshook), MlFlags: METH_CLASS | METH_O, MlDoc: object_subclasshook_doc},
+			{MlName: "__init_subclass__", MlMeth: methNoargs(object_init_subclass), MlFlags: METH_CLASS | METH_NOARGS, MlDoc: object_init_subclass_doc},
+			{MlName: "__format__", MlMeth: methO(object___format__), MlFlags: METH_O, MlDoc: "__format__($self, format_spec, /)\n--\n\nDefault object formatter.\n\nReturn str(self) if format_spec is empty. Raise TypeError otherwise."},
+			{MlName: "__sizeof__", MlMeth: methNoargs(object___sizeof__), MlFlags: METH_NOARGS, MlDoc: "__sizeof__($self, /)\n--\n\nSize of object in memory, in bytes."},
+			{MlName: "__dir__", MlMeth: methNoargs(object___dir__), MlFlags: METH_NOARGS, MlDoc: "__dir__($self, /)\n--\n\nDefault dir() implementation."},
+		},
+		TpGetset: []PyGetSetDef{
+			{Name: "__class__", Get: object_get_class, Set: object_set_class, Doc: "the object's class"},
+		},
+	}
+	PyBaseObject_Type.layout = layoutOf[Object](0)
+	registerStaticType(&PyBaseObject_Type)
+	registerStaticType(&PyType_Type)
+}
+
+const object_subclasshook_doc = "Abstract classes can override this to customize issubclass().\n\n" +
+	"This is invoked early on by abc.ABCMeta.__subclasscheck__().\n" +
+	"It should return True, False or NotImplemented.  If it returns\n" +
+	"NotImplemented, the normal algorithm is used.  Otherwise, it\n" +
+	"overrides the normal algorithm (and the outcome is cached).\n"
+
+const object_init_subclass_doc = "This method is called when a class is subclassed.\n\n" +
+	"The default implementation does nothing. It may be\n" +
+	"overridden to extend subclasses.\n"
+
+// _PyObject_LookupSpecialMethod looks the method attr up on the type of
+// self. On success (1) *method is the method and *selfOrNull is self when
+// the method is not bound, else NULL; 0 when there is no such method, -1
+// on error. orochi: CPython passes the pair as method_and_self[2].
+func _PyObject_LookupSpecialMethod(ts *ThreadState, attr *StrObject, self Value, method, selfOrNull *Value) int {
+	*selfOrNull = self
+	methodO := _PyType_Lookup(ts, Py_TYPE(self), attr)
+	*method = methodO
+	if methodO.IsNULL() {
+		return 0
+	}
+	if _PyType_HasFeature(Py_TYPE(methodO), Py_TPFLAGS_METHOD_DESCRIPTOR) {
+		// Avoid temporary PyMethodObject
+		return 1
+	}
+	if f := Py_TYPE(methodO).TpDescrGet; f != nil {
+		fn := f(ts, methodO, self, typeValue(Py_TYPE(self)))
+		if fn.IsNULL() {
+			return -1
+		}
+		*method = fn
+	}
+	*selfOrNull = NULL // clear self
+	return 1
+}
+
+// _PyType_GetDict returns the dict of the type t. orochi: the static
+// types' dicts are shared by the interpreters (CPython keeps one per
+// interpreter for its static builtin types).
+func _PyType_GetDict(t *TypeObject) *DictObject { return t.TpDict }
+
+// Stuff to implement __reduce_ex__ for pickle protocols >= 2.
+// We fall back to helpers in copyreg for:
+//   - pickle protocols < 2
+//   - calculating the list of slot names (done only once per class)
+//   - the __newobj__ function (which is used as a token but never called)
+
+// objreduce is object.__dict__['__reduce__'] (CPython's
+// _Py_INTERP_CACHED_OBJECT(interp, objreduce); the dicts of static types
+// are shared by the interpreters in orochi).
+var objreduce Value
+
+// import_copyreg returns the copyreg module.
+func import_copyreg(ts *ThreadState) Value {
+	// Try to fetch cached copy of copyreg from sys.modules first in an
+	// attempt to avoid the import overhead.
+	copyregModule := PyImport_GetModule(ts, internedValue(ts, "copyreg"))
+	if !copyregModule.IsNULL() {
+		return copyregModule
+	}
+	if PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return PyImport_Import(ts, internedValue(ts, "copyreg"))
+}
+
+// _PyType_GetSlotNames returns the names of the slots of cls and its
+// bases (a list), or None.
+func _PyType_GetSlotNames(ts *ThreadState, cls *TypeObject) Value {
+	// Get the slot names from the cache in the class if possible.
+	dict := lookup_tp_dict(cls)
+	var slotnames Value
+	if PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__slotnames__"), &slotnames) < 0 {
+		return NULL
+	}
+	if !slotnames.IsNULL() {
+		if !Is(slotnames, Py_None) && !PyList_Check(slotnames) {
+			PyErr_Format(ts, PyExc_TypeError, "%.200s.__slotnames__ should be a list or None, not %.200s",
+				cls.TpName, Py_TYPE(slotnames).TpName)
+			return NULL
+		}
+		return slotnames
+	}
+
+	// The class does not have the slot names cached yet.
+	copyreg := import_copyreg(ts)
+	if copyreg.IsNULL() {
+		return NULL
+	}
+
+	// Use _slotnames function from the copyreg module to find the slots
+	// by this class and its bases. This function will cache the result
+	// in __slotnames__.
+	slotnames = PyObject_CallMethodOneArg(ts, copyreg, internedValue(ts, "_slotnames"), typeValue(cls))
+	if slotnames.IsNULL() {
+		return NULL
+	}
+
+	if !Is(slotnames, Py_None) && !PyList_Check(slotnames) {
+		PyErr_SetString(ts, PyExc_TypeError, "copyreg._slotnames didn't return a list or None")
+		return NULL
+	}
+
+	return slotnames
+}
+
+// pointerSize is sizeof(PyObject *).
+const pointerSize = 8
+
+// object_getstate_default is object.__getstate__(): the instance dict (or
+// None) and the values of the slots. When required, an object whose state
+// the dict and the slots cannot hold raises TypeError.
+func object_getstate_default(ts *ThreadState, obj Value, required bool) Value {
+	var state Value
+
+	if required && Py_TYPE(obj).TpItemsize != 0 {
+		PyErr_Format(ts, PyExc_TypeError, "cannot pickle %.200s objects", Py_TYPE(obj).TpName)
+		return NULL
+	}
+
+	if _PyObject_IsInstanceDictEmpty(obj) {
+		state = Py_None
+	} else {
+		state = PyObject_GenericGetDict(ts, obj, nil)
+		if state.IsNULL() {
+			return NULL
+		}
+	}
+
+	slotnames := _PyType_GetSlotNames(ts, Py_TYPE(obj))
+	if slotnames.IsNULL() {
+		return NULL
+	}
+
+	if required {
+		basicsize := PyBaseObject_Type.TpBasicsize
+		if Py_TYPE(obj).TpDictoffset != 0 && Py_TYPE(obj).TpFlags&Py_TPFLAGS_MANAGED_DICT == 0 {
+			basicsize += pointerSize
+		}
+		if Py_TYPE(obj).TpWeaklistoffset > 0 {
+			basicsize += pointerSize
+		}
+		if !Is(slotnames, Py_None) {
+			basicsize += pointerSize * PyList_GET_SIZE(asList(slotnames))
+		}
+		if Py_TYPE(obj).TpBasicsize > basicsize {
+			PyErr_Format(ts, PyExc_TypeError, "cannot pickle '%.200s' object", Py_TYPE(obj).TpName)
+			return NULL
+		}
+	}
+
+	if !Is(slotnames, Py_None) && PyList_GET_SIZE(asList(slotnames)) > 0 {
+		slots := PyDict_New()
+		names := asList(slotnames)
+		slotnamesSize := PyList_GET_SIZE(names)
+		for i := 0; i < slotnamesSize; i++ {
+			name := names.ObItem[i]
+			var value Value
+			if PyObject_GetOptionalAttr(ts, obj, name, &value) < 0 {
+				return NULL
+			}
+			// It is not an error if the attribute is not present.
+			if !value.IsNULL() {
+				if PyDict_SetItem(ts, slots, name, value) != 0 {
+					return NULL
+				}
+			}
+
+			// The list is stored on the class so it may mutate while we
+			// iterate over it
+			if slotnamesSize != PyList_GET_SIZE(names) {
+				PyErr_Format(ts, PyExc_RuntimeError, "__slotnames__ changed size during iteration")
+				return NULL
+			}
+		}
+
+		// If we found some slot attributes, pack them in a tuple along
+		// the original attribute dictionary.
+		if PyDict_GET_SIZE(asDict(slots)) > 0 {
+			state = PyTuple_Pack(state, slots)
+		}
+	}
+
+	return state
+}
+
+// object_getstate returns the state of obj for pickle: what its
+// __getstate__ returns, passing required to object.__getstate__.
+func object_getstate(ts *ThreadState, obj Value, required bool) Value {
+	getstate := PyObject_GetAttr(ts, obj, internedValue(ts, "__getstate__"))
+	if getstate.IsNULL() {
+		return NULL
+	}
+	if PyCFunction_Check(getstate) && Is(cast[PyCFunctionObject](getstate.O).mSelf, obj) &&
+		isObjectGetstate(cast[PyCFunctionObject](getstate.O).mMl) {
+		// If __getstate__ is not overridden pass the required argument.
+		return object_getstate_default(ts, obj, required)
+	}
+	return _PyObject_CallNoArgs(ts, getstate)
+}
+
+// isObjectGetstate reports whether ml is the method def of
+// object.__getstate__ (PyCFunction_GET_FUNCTION(getstate) ==
+// object___getstate__).
+func isObjectGetstate(ml *PyMethodDef) bool {
+	return ml != nil && ml == objectMethodDef("__getstate__")
+}
+
+// objectMethodDef returns the entry named name of object's method table.
+func objectMethodDef(name string) *PyMethodDef {
+	for i := range PyBaseObject_Type.TpMethods {
+		if PyBaseObject_Type.TpMethods[i].MlName == name {
+			return &PyBaseObject_Type.TpMethods[i]
+		}
+	}
+	return nil
+}
+
+// _PyObject_GetState returns the state of obj for pickle and copy.
+func _PyObject_GetState(ts *ThreadState, obj Value) Value {
+	return object_getstate(ts, obj, false)
+}
+
+// object___getstate__ is object.__getstate__(): helper for pickle.
+func object___getstate__(ts *ThreadState, self Value) Value {
+	return object_getstate_default(ts, self, false)
+}
+
+// _PyObject_GetNewArguments sets *args and *kwargs to the arguments of
+// __new__ for copying obj: from __getnewargs_ex__ or __getnewargs__, or
+// NULL when obj has neither.
+func _PyObject_GetNewArguments(ts *ThreadState, obj Value, args, kwargs *Value) int {
+	if args == nil || kwargs == nil {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+
+	// We first attempt to fetch the arguments for __new__ by calling
+	// __getnewargs_ex__ on the object.
+	getnewargsEx := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__getnewargs_ex__"))
+	if !getnewargsEx.IsNULL() {
+		newargs := _PyObject_CallNoArgs(ts, getnewargsEx)
+		if newargs.IsNULL() {
+			return -1
+		}
+		if !PyTuple_Check(newargs) {
+			PyErr_Format(ts, PyExc_TypeError, "__getnewargs_ex__ should return a tuple, not '%.200s'",
+				Py_TYPE(newargs).TpName)
+			return -1
+		}
+		if PyTuple_GET_SIZE(asTuple(newargs)) != 2 {
+			PyErr_Format(ts, PyExc_ValueError, "__getnewargs_ex__ should return a tuple of length 2, not %zd",
+				PyTuple_GET_SIZE(asTuple(newargs)))
+			return -1
+		}
+		*args = asTuple(newargs).ObItem[0]
+		*kwargs = asTuple(newargs).ObItem[1]
+
+		// XXX We should perhaps allow None to be passed here.
+		if !PyTuple_Check(*args) {
+			PyErr_Format(ts, PyExc_TypeError,
+				"first item of the tuple returned by __getnewargs_ex__ must be a tuple, not '%.200s'",
+				Py_TYPE(*args).TpName)
+			*args, *kwargs = NULL, NULL
+			return -1
+		}
+		if !PyDict_Check(*kwargs) {
+			PyErr_Format(ts, PyExc_TypeError,
+				"second item of the tuple returned by __getnewargs_ex__ must be a dict, not '%.200s'",
+				Py_TYPE(*kwargs).TpName)
+			*args, *kwargs = NULL, NULL
+			return -1
+		}
+		return 0
+	} else if PyErr_Occurred(ts) != nil {
+		return -1
+	}
+
+	// The object does not have __getnewargs_ex__ so we fallback on using
+	// __getnewargs__ instead.
+	getnewargs := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__getnewargs__"))
+	if !getnewargs.IsNULL() {
+		*args = _PyObject_CallNoArgs(ts, getnewargs)
+		if args.IsNULL() {
+			return -1
+		}
+		if !PyTuple_Check(*args) {
+			PyErr_Format(ts, PyExc_TypeError, "__getnewargs__ should return a tuple, not '%.200s'",
+				Py_TYPE(*args).TpName)
+			*args = NULL
+			return -1
+		}
+		*kwargs = NULL
+		return 0
+	} else if PyErr_Occurred(ts) != nil {
+		return -1
+	}
+
+	// The object does not have __getnewargs_ex__ and __getnewargs__. This
+	// may mean __new__ does not takes any arguments on this object, or
+	// that the object does not implement the reduce protocol for pickling
+	// or copying.
+	*args = NULL
+	*kwargs = NULL
+	return 0
+}
+
+// _PyObject_GetItemsIter sets *listitems to an iterator over obj when it
+// is a list, and *dictitems to one over its items when it is a dict (None
+// otherwise).
+func _PyObject_GetItemsIter(ts *ThreadState, obj Value, listitems, dictitems *Value) int {
+	if listitems == nil || dictitems == nil {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+
+	if !PyList_Check(obj) {
+		*listitems = Py_None
+	} else {
+		*listitems = PyObject_GetIter(ts, obj)
+		if listitems.IsNULL() {
+			return -1
+		}
+	}
+
+	if !PyDict_Check(obj) {
+		*dictitems = Py_None
+	} else {
+		items := PyObject_CallMethodNoArgs(ts, obj, internedValue(ts, "items"))
+		if items.IsNULL() {
+			*listitems = NULL
+			return -1
+		}
+		*dictitems = PyObject_GetIter(ts, items)
+		if dictitems.IsNULL() {
+			*listitems = NULL
+			return -1
+		}
+	}
+	return 0
+}
+
+// reduce_newobj is the reduction of obj for pickle protocols >= 2:
+// (copyreg.__newobj__, (cls, *args), state, listitems, dictitems), or
+// with copyreg.__newobj_ex__ when __new__ takes keyword arguments.
+func reduce_newobj(ts *ThreadState, obj Value) Value {
+	var args, kwargs, newobj, newargs Value
+
+	if Py_TYPE(obj).TpNew == nil {
+		PyErr_Format(ts, PyExc_TypeError, "cannot pickle '%.200s' object", Py_TYPE(obj).TpName)
+		return NULL
+	}
+	if _PyObject_GetNewArguments(ts, obj, &args, &kwargs) < 0 {
+		return NULL
+	}
+
+	copyreg := import_copyreg(ts)
+	if copyreg.IsNULL() {
+		return NULL
+	}
+	hasargs := !args.IsNULL()
+	if kwargs.IsNULL() || PyDict_GET_SIZE(asDict(kwargs)) == 0 {
+		newobj = PyObject_GetAttr(ts, copyreg, internedValue(ts, "__newobj__"))
+		if newobj.IsNULL() {
+			return NULL
+		}
+		n := 0
+		if !args.IsNULL() {
+			n = PyTuple_GET_SIZE(asTuple(args))
+		}
+		items := make([]Value, n+1)
+		items[0] = typeValue(Py_TYPE(obj))
+		for i := 0; i < n; i++ {
+			items[i+1] = asTuple(args).ObItem[i]
+		}
+		newargs = tupleFromSlice(items).value()
+	} else if !args.IsNULL() {
+		newobj = PyObject_GetAttr(ts, copyreg, internedValue(ts, "__newobj_ex__"))
+		if newobj.IsNULL() {
+			return NULL
+		}
+		newargs = PyTuple_Pack(typeValue(Py_TYPE(obj)), args, kwargs)
+	} else {
+		// args == NULL
+		PyErr_BadInternalCall(ts)
+		return NULL
+	}
+
+	state := object_getstate(ts, obj, !(hasargs || PyList_Check(obj) || PyDict_Check(obj)))
+	if state.IsNULL() {
+		return NULL
+	}
+	var listitems, dictitems Value
+	if _PyObject_GetItemsIter(ts, obj, &listitems, &dictitems) < 0 {
+		return NULL
+	}
+
+	return PyTuple_Pack(newobj, newargs, state, listitems, dictitems)
+}
+
+// _common_reduce is the reduction of self for the pickle protocol proto,
+// which object.__reduce__ and object.__reduce_ex__ share.
+func _common_reduce(ts *ThreadState, self Value, proto int) Value {
+	if proto >= 2 {
+		return reduce_newobj(ts, self)
+	}
+
+	copyreg := import_copyreg(ts)
+	if copyreg.IsNULL() {
+		return NULL
+	}
+
+	return PyObject_CallMethodObjArgs(ts, copyreg, internedValue(ts, "_reduce_ex"), self, MakeInt(int64(proto)))
+}
+
+// object___reduce__ is object.__reduce__(): helper for pickle.
+func object___reduce__(ts *ThreadState, self Value) Value {
+	return _common_reduce(ts, self, 0)
+}
+
+// object___reduce_ex__ is object.__reduce_ex__(protocol): helper for
+// pickle.
+func object___reduce_ex__(ts *ThreadState, self, arg Value) Value {
+	protocol := PyLong_AsInt(ts, arg)
+	if protocol == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return object___reduce_ex___impl(ts, self, protocol)
+}
+
+func object___reduce_ex___impl(ts *ThreadState, self Value, protocol int) Value {
+	var reduce Value
+	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__reduce__"), &reduce) < 0 {
+		return NULL
+	}
+	if !reduce.IsNULL() {
+		cls := typeValue(Py_TYPE(self))
+		clsreduce := PyObject_GetAttr(ts, cls, internedValue(ts, "__reduce__"))
+		if clsreduce.IsNULL() {
+			return NULL
+		}
+
+		override := !Is(clsreduce, objreduce)
+		if override {
+			return _PyObject_CallNoArgs(ts, reduce)
+		}
+	}
+
+	return _common_reduce(ts, self, protocol)
+}
