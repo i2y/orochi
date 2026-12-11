@@ -17,22 +17,21 @@
 //     state of the interpreter it makes, which Py_RunMain, Py_FinalizeEx and
 //     Py_Exit take. Each run's interpreter is the main interpreter of its
 //     runtime (_Py_IsMainInterpreter), run by its main thread.
-//   - The import system (importlib) has no importers of files yet:
-//     _PyImport_InitExternal (import.go) is not called (see
-//     init_interp_main). So the modules that can be imported are the
-//     built-in and frozen ones; the site module is not imported, as with
-//     -S (init_import_site is not called).
-//   - The io module is not used yet: the standard streams are the text
-//     streams of stdio.go over PyConfig's Stdin, Stdout and Stderr (see
-//     create_stdio), and builtins.open is not set (init_set_builtins_open).
-//   - The codecs' initialization (_PyUnicode_InitEncodings) waits for the
-//     import system, which imports the encodings package (see
-//     init_interp_main): the encodings are UTF-8 (see initconfig.go), and
-//     the codec registry (codecs.go) is made when it is first used.
+//   - The _io module is built for darwin and linux only (ioModuleBuilt):
+//     on the other platforms, Windows among them, the start-up installs no
+//     importers of files (_PyImport_InitExternal, import.go), whose
+//     importlib._bootstrap_external imports _io, and does not set
+//     builtins.open (init_set_builtins_open): so the modules that can be
+//     imported there are the built-in and frozen ones (see
+//     init_interp_main).
+//   - On darwin and linux the standard streams are the _io streams of
+//     pylifecycle_stdio_unix.go over PyConfig's Stdin, Stdout and Stderr;
+//     where _io is not built they are the text streams of stdio.go
+//     (pylifecycle_stdio_other.go).
 //   - What orochi does not have is neither set up nor torn down: the
 //     GILState API (PyGILState_*), the interpreter's settings of
 //     subinterpreters (init_interp_settings), the memory allocators and
-//     the objects' state, signals, faulthandler, tracemalloc, the perf
+//     the objects' state, faulthandler, tracemalloc, the perf
 //     trampoline, the JIT and its executors, subinterpreters and
 //     cross-interpreter data, the code and dtoa states, the interpreter's
 //     callable cache, the watcher of the builtins' dict, Py_REF_DEBUG's and
@@ -948,40 +947,43 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		return _PyStatus_ERR("failed to update the Python config")
 	}
 
-	// orochi: _PyImport_InitExternal is not called yet (see the top of
-	// the file). The call is
-	//
-	//	status = _PyImport_InitExternal(tstate)
-	//	if _PyStatus_EXCEPTION(status) {
-	//		return status
-	//	}
+	// orochi: not where the _io module is not built (see the top of the
+	// file).
+	if ioModuleBuilt {
+		status = _PyImport_InitExternal(tstate)
+		if _PyStatus_EXCEPTION(status) {
+			return status
+		}
+	}
 
 	// orochi: _PyFaulthandler_Init: see the top of the file.
 
-	// orochi: _PyUnicode_InitEncodings (Objects/unicodeobject.c) is not
-	// translated yet, nor called: the codec registry that it initializes
-	// first (_PyCodec_InitRegistry, codecs.go) imports the encodings
-	// package, a source file of Lib/ that only the importers of
-	// _PyImport_InitExternal find (see above); then it sets the file
-	// system encoding (init_fs_encoding) and the encoding of the standard
-	// streams (init_stdio_encoding) to the codecs' names. The call is
-	//
-	//	status = _PyUnicode_InitEncodings(tstate)
-	//	if _PyStatus_EXCEPTION(status) {
-	//		return status
-	//	}
+	status = _PyUnicode_InitEncodings(tstate)
+	if _PyStatus_EXCEPTION(status) {
+		return status
+	}
 
-	// orochi: _PySignal_Init, _PyTraceMalloc_Start and the perf
-	// trampoline: see the top of the file.
+	if is_main_interp {
+		if _PySignal_Init(tstate, config.InstallSignalHandlers) < 0 {
+			return _PyStatus_ERR("can't initialize signals")
+		}
+	}
+
+	// orochi: _PyTraceMalloc_Start and the perf trampoline: see the top
+	// of the file.
 
 	status = init_sys_streams(tstate)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
 
-	status = init_set_builtins_open(tstate)
-	if _PyStatus_EXCEPTION(status) {
-		return status
+	// orochi: not where the _io module is not built (see the top of the
+	// file).
+	if ioModuleBuilt {
+		status = init_set_builtins_open(tstate)
+		if _PyStatus_EXCEPTION(status) {
+			return status
+		}
 	}
 
 	// orochi: init_android_streams and init_apple_streams
@@ -1012,14 +1014,10 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 	}
 
 	if config.SiteImport != 0 {
-		// orochi: init_import_site() is not called yet: the site module
-		// imports _io, and needs the import system (see above). The call
-		// is
-		//
-		//	status = init_import_site(tstate)
-		//	if _PyStatus_EXCEPTION(status) {
-		//		return status
-		//	}
+		status = init_import_site(tstate)
+		if _PyStatus_EXCEPTION(status) {
+			return status
+		}
 	}
 
 	if is_main_interp {
@@ -1562,7 +1560,7 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	}
 
 	/* Disable signal handling */
-	// orochi: _PySignal_Fini: see the top of the file.
+	_PySignal_Fini(tstate)
 
 	/* Collect garbage.  This may call finalizers; it's nice to call these
 	 * before all modules are destroyed.
@@ -1861,84 +1859,31 @@ func init_import_site(tstate *ThreadState) PyStatus {
 	return _PyStatus_OK()
 }
 
-// create_stdio returns the standard stream name ("<stdin>", "<stdout>" or
-// "<stderr>"), for writing when write_mode is set, with encoding and
-// errors: CPython's io.TextIOWrapper over io.open(fd).
-// orochi: the io module is not translated: the stream is stdio.go's text
-// stream over f, the Go reader or writer of PyConfig's Stdin, Stdout or
-// Stderr, which reads and writes the run's C stream itself (CPython's
-// buffered binary layer, whose buffering -u turns off, is not there; the
-// text layer keeps the line buffering and write-through that CPython
-// chooses). A nil f is CPython's invalid file descriptor.
-func create_stdio(tstate *ThreadState, config *PyConfig, f any, write_mode int, name string, encoding, errors string) Value {
-	var line_buffering, write_through bool
-	buffered_stdio := config.BufferedStdio
-
-	if f == nil { // !_Py_IsValidFD(fd)
-		return Py_None
-	}
-
-	/* stdin is always opened in buffered mode, first because it shouldn't
-	   make a difference in common use cases, second because TextIOWrapper
-	   depends on the presence of a read1() method which only exists on
-	   buffered streams.
-	*/
-
-	isatty := stdioIsatty(f) // raw.isatty()
-	if buffered_stdio == 0 {
-		write_through = true
-	} else {
-		write_through = false
-	}
-	if buffered_stdio != 0 && (isatty || name == "<stderr>") { // fd == fileno(stderr)
-		line_buffering = true
-	} else {
-		line_buffering = false
-	}
-
-	var newline *string
-	if MS_WINDOWS {
-		/* sys.stdin: enable universal newline mode, translate "\r\n" and "\r"
-		   newlines to "\n".
-		   sys.stdout and sys.stderr: translate "\n" to "\r\n". */
-		newline = nil
-	} else {
-		/* sys.stdin: split lines at "\n".
-		   sys.stdout and sys.stderr: don't translate newlines (use "\n"). */
-		nl := "\n"
-		newline = &nl
-	}
-
-	var r io.Reader
-	var w io.Writer
-	var mode string
-	if write_mode != 0 {
-		w, _ = f.(io.Writer)
-	} else {
-		r, _ = f.(io.Reader)
-	}
-	stream := newStdioTextStream(tstate, r, w, name, encoding, errors, newline, line_buffering, write_through)
-	if stream.IsNULL() {
-		return NULL
-	}
-
-	if write_mode != 0 {
-		mode = "w"
-	} else {
-		mode = "r"
-	}
-	text := PyUnicode_FromString(mode)
-	if PyObject_SetAttr(tstate, stream, internedValue(tstate, "mode"), text) < 0 {
-		return NULL
-	}
-	return stream
-}
-
 /* Set builtins.open to io.open */
-// orochi: the io module is not translated, so there is no io.open to
-// set: builtins.open stays unset.
 func init_set_builtins_open(tstate *ThreadState) PyStatus {
-	return _PyStatus_OK()
+	var wrapper Value
+	var bimod Value
+	res := _PyStatus_OK()
+
+	if bimod = PyImport_ImportModule(tstate, "builtins"); bimod.IsNULL() {
+		goto error
+	}
+
+	if wrapper = PyImport_ImportModuleAttrString(tstate, "_io", "open"); wrapper.IsNULL() {
+		goto error
+	}
+
+	/* Set builtins.open */
+	if PyObject_SetAttrString(tstate, bimod, "open", wrapper) == -1 {
+		goto error
+	}
+	goto done
+
+error:
+	res = _PyStatus_ERR("can't initialize io.open")
+
+done:
+	return res
 }
 
 /* Create sys.stdin, sys.stdout and sys.stderr */
@@ -1960,14 +1905,17 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 		}
 	}
 
-	// orochi: PyImport_ImportModule("io"): see create_stdio.
+	ioModule := stdioIOModule(tstate)
+	if ioModule.IsNULL() {
+		goto error
+	}
 
 	/* Set sys.stdin */
 	/* Under some conditions stdin, stdout and stderr may not be connected
 	 * and fileno() may point to an invalid file descriptor. For example
 	 * GUI apps don't have valid standard streams by default.
 	 */
-	std = create_stdio(tstate, config, readerOrNil(config.Stdin), 0, "<stdin>",
+	std = create_stdio(tstate, config, ioModule, readerOrNil(config.Stdin), 0, "<stdin>",
 		*config.StdioEncoding,
 		*config.StdioErrors)
 	if std.IsNULL() {
@@ -1977,7 +1925,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 	_PySys_SetAttr(tstate, internedValue(tstate, "stdin"), std)
 
 	/* Set sys.stdout */
-	std = create_stdio(tstate, config, writerOrNil(config.Stdout), 1, "<stdout>",
+	std = create_stdio(tstate, config, ioModule, writerOrNil(config.Stdout), 1, "<stdout>",
 		*config.StdioEncoding,
 		*config.StdioErrors)
 	if std.IsNULL() {
@@ -1987,7 +1935,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 	_PySys_SetAttr(tstate, internedValue(tstate, "stdout"), std)
 
 	/* Set sys.stderr, replaces the preliminary stderr */
-	std = create_stdio(tstate, config, writerOrNil(config.Stderr), 1, "<stderr>",
+	std = create_stdio(tstate, config, ioModule, writerOrNil(config.Stderr), 1, "<stderr>",
 		*config.StdioEncoding,
 		"backslashreplace")
 	if std.IsNULL() {

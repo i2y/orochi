@@ -3,7 +3,7 @@
 // Stand-ins of initconfig_unix.go's functions (Py_EncodeLocale of
 // Python/fileutils.c of CPython 3.14.6, and setlocale(LC_CTYPE, ...)) for
 // the platforms, Windows among them, that fileutils.go, whose C library
-// they call, is not translated for.
+// they call, is not translated for; and ioModuleBuilt, false on them.
 
 package vm
 
@@ -12,6 +12,13 @@ import (
 
 	"github.com/i2y/orochi/internal/gutf8"
 )
+
+// ioModuleBuilt says whether the _io module is built: not on these
+// platforms, which wait for the MS_WINDOWS branches of Modules/_io
+// (fileio.c, winconsoleio.c) and of Python/fileutils.c. So the start-up
+// installs no importers of files, leaves builtins.open unset and makes
+// the standard streams of stdio.go (see init_interp_main).
+const ioModuleBuilt = false
 
 // Py_EncodeLocale encodes the wide string text (generalized UTF-8) to the
 // locale encoding with the surrogateescape error handler: surrogate

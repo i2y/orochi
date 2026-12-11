@@ -46,7 +46,10 @@ for f in "${files[@]}"; do
   mkdir -p "$dest/$(dirname "$f")"
   cp "$src/Lib/$f" "$dest/$f"
 done
+# Modules/getpath.py is frozen into the executable, but not as an
+# importable module.
+cp "$src/Modules/getpath.py" "$dest/getpath.py"
 # frozen_only : __hello_only__ = Tools/freeze/flag.py
 cp "$src/Tools/freeze/flag.py" "$dest/frozen_only.py"
 cp "$src/LICENSE" "$dest/LICENSE"
-echo "copied ${#files[@]} modules and frozen_only.py into $dest"
+echo "copied ${#files[@]} modules, getpath.py and frozen_only.py into $dest"

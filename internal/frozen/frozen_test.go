@@ -20,6 +20,7 @@ func TestSourcesMatchCPython(t *testing.T) {
 		"os.py":                            "Lib/os.py",
 		"__phello__/ham/eggs.py":           "Lib/__phello__/ham/eggs.py",
 		"frozen_only.py":                   "Tools/freeze/flag.py",
+		"getpath.py":                       "Modules/getpath.py",
 	} {
 		got, ok := Source(path)
 		if !ok {

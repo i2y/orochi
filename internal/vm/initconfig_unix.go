@@ -3,10 +3,17 @@
 // The parts of the start-up (initconfig.go, pylifecycle.go) of CPython
 // 3.14.6 that call the C library of fileutils.go, which is translated for
 // darwin and linux: Py_EncodeLocale (Python/fileutils.c) and
-// setlocale(LC_CTYPE, ...). initconfig_other.go has their stand-ins for
-// the other platforms.
+// setlocale(LC_CTYPE, ...); and ioModuleBuilt, which says whether the _io
+// module (iomodule.go), built for darwin and linux too, is there for the
+// start-up. initconfig_other.go has their stand-ins for the other
+// platforms.
 
 package vm
+
+// ioModuleBuilt says whether the _io module is built, which the start-up
+// needs for the importers of files (importlib._bootstrap_external imports
+// it) and for builtins.open: see init_interp_main.
+const ioModuleBuilt = true
 
 /* Encode a wide character string to the locale encoding with the
    surrogateescape error handler: surrogate characters in the range
