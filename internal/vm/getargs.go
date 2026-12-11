@@ -7,9 +7,19 @@
 // a *uint8 for b, B and c, an *int16 for h, a *uint16 for H, an *int for
 // i, n, p and C (C's int and Py_ssize_t), a *uint32 for I, an *int64 for l
 // and L, a *uint64 for k and K, a *float32 for f, a *float64 for d, a
-// *Py_complex for D, a *string for s. The other format units (bytes,
-// buffers, encodings) come with the code that needs them; a format that
-// uses one fails with SystemError, as an unknown unit does in C.
+// *Py_complex for D, a *string for s, y and the buffer of es and et (whose
+// encoding is a cstring, cstring{} for C's NULL), a *cstring for z (null
+// for None, as cstring{} is NULL), a *string and an *int for y#, s#, z#
+// (whose string is a *cstring) and es# and et#, a *Py_buffer for s*, z*,
+// y* and w*. orochi: Go strings are immutable, so es# and et# cannot
+// copy into a buffer of the caller's as C does when one is passed: the
+// parse allocates, as C does without one, and there is no buffer to
+// overflow.
+//
+// orochi: the freelist, which C's vgetargs1_impl and vgetargskeywords
+// pass on to the units and run with cleanreturn at each of their returns,
+// is the argsCursor's: the functions that make the cursor run it once the
+// parse returns (cleanreturn), which runs the cleanups at the same point.
 
 package vm
 
@@ -24,6 +34,48 @@ import (
 type argsCursor struct {
 	ptrs []any
 	i    int
+
+	// freelist holds the cleanups of the units converted so far (C's
+	// freelist_t).
+	freelist []func(ts *ThreadState)
+}
+
+/* Handle cleanup of allocated memory in case of exception */
+
+// cleanup_ptr is the cleanup of an encoded string (es and et): C frees the
+// memory and sets the pointer to NULL; orochi: Go frees the string.
+func cleanup_ptr(ptr *string) func(ts *ThreadState) {
+	return func(ts *ThreadState) { *ptr = "" }
+}
+
+// cleanup_buffer is the cleanup of a buffer (y* and w*).
+func cleanup_buffer(buf *Py_buffer) func(ts *ThreadState) {
+	return func(ts *ThreadState) {
+		if buf != nil {
+			PyBuffer_Release(ts, buf)
+		}
+	}
+}
+
+// addcleanup adds destructor to the freelist of va.
+func addcleanup(va *argsCursor, destructor func(ts *ThreadState)) int {
+	va.freelist = append(va.freelist, destructor)
+	return 0
+}
+
+// cleanreturn returns retval, running the cleanups of the freelist of va
+// first when it is false (a failure).
+func cleanreturn(ts *ThreadState, retval bool, va *argsCursor) bool {
+	if !retval {
+		/* A failure occurred, therefore execute all of the cleanup
+		   functions.
+		*/
+		for _, destructor := range va.freelist {
+			destructor(ts)
+		}
+	}
+	va.freelist = nil
+	return retval
 }
 
 // next returns the next pointer.
@@ -36,14 +88,23 @@ func (c *argsCursor) next() any {
 	return p
 }
 
+// PyArg_Parse parses the single object args as format says (vgetargs1
+// with FLAG_COMPAT): the format has one unit, or none for a NULL args.
+func PyArg_Parse(ts *ThreadState, args Value, format string, ptrs ...any) bool {
+	va := &argsCursor{ptrs: ptrs}
+	return cleanreturn(ts, vgetargs1_impl(ts, args, nil, format, va, true), va)
+}
+
 // PyArg_ParseTuple parses the tuple args as format says.
 func PyArg_ParseTuple(ts *ThreadState, args *TupleObject, format string, ptrs ...any) bool {
-	return vgetargs1_impl(ts, args.ObItem, format, &argsCursor{ptrs: ptrs})
+	va := &argsCursor{ptrs: ptrs}
+	return cleanreturn(ts, vgetargs1_impl(ts, NULL, args.ObItem, format, va, false), va)
 }
 
 // _PyArg_ParseStack parses the arguments args as format says.
 func _PyArg_ParseStack(ts *ThreadState, args []Value, format string, ptrs ...any) bool {
-	return vgetargs1_impl(ts, args, format, &argsCursor{ptrs: ptrs})
+	va := &argsCursor{ptrs: ptrs}
+	return cleanreturn(ts, vgetargs1_impl(ts, NULL, args, format, va, false), va)
 }
 
 // isAlpha is Py_ISALPHA for a byte of a format.
@@ -57,8 +118,9 @@ func formatAt(format string, i int) byte {
 	return 0
 }
 
-// vgetargs1_impl parses the arguments stack as format says.
-func vgetargs1_impl(ts *ThreadState, stack []Value, format string, va *argsCursor) bool {
+// vgetargs1_impl parses the arguments stack as format says, or the single
+// object compat_args when compat is true (C's FLAG_COMPAT).
+func vgetargs1_impl(ts *ThreadState, compat_args Value, stack []Value, format string, va *argsCursor, compat bool) bool {
 	var levels [32]int
 	fname, message := "", ""
 	hasFname, hasMessage := false, false
@@ -110,6 +172,36 @@ func vgetargs1_impl(ts *ThreadState, stack []Value, format string, va *argsCurso
 	}
 	if min < 0 {
 		min = max
+	}
+
+	if compat {
+		if max == 0 {
+			if compat_args.IsNULL() {
+				return true
+			}
+			PyErr_Format(ts, PyExc_TypeError,
+				"%.200s%s takes no arguments",
+				orFunction(fname, hasFname), parens(hasFname))
+			return false
+		} else if min == 1 && max == 1 {
+			if compat_args.IsNULL() {
+				PyErr_Format(ts, PyExc_TypeError,
+					"%.200s%s takes at least one argument",
+					orFunction(fname, hasFname), parens(hasFname))
+				return false
+			}
+			pos := 0
+			msg := convertitem(ts, compat_args, format, &pos, va, levels[:])
+			if msg == "" {
+				return true
+			}
+			seterror(ts, levels[0], msg, levels[1:], fname, hasFname, message, hasMessage)
+			return false
+		} else {
+			PyErr_SetString(ts, PyExc_SystemError,
+				"old style getargs format uses new features")
+			return false
+		}
 	}
 
 	if nargs < min || max < nargs {
@@ -551,27 +643,263 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		} else {
 			return errOccurred
 		}
-	case 's': // text string
-		if f := formatAt(format, *pos); f == '*' || f == '#' {
-			return converterr("(impossible<bad format char>)", arg)
+	case 's', 'z': // text string or bytes-like object (z: or None)
+		z := c == 'z'
+		if formatAt(format, *pos) == '*' {
+			// "s*" or "z*"
+			p := va.next().(*Py_buffer)
+			if z && Is(arg, Py_None) {
+				PyBuffer_FillInfo(ts, p, NULL, nil, 1, 0)
+			} else if PyUnicode_Check(arg) {
+				sarg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg))
+				if !ok {
+					return converterr("(unicode conversion error)", arg)
+				}
+				PyBuffer_FillInfo(ts, p, arg, []byte(sarg), 1, 0)
+			} else {
+				// any bytes-like object
+				if msg := getbuffer(ts, arg, p); msg != "" {
+					return converterr(msg, arg)
+				}
+			}
+			if addcleanup(va, cleanup_buffer(p)) != 0 {
+				return converterr(
+					"(cleanup problem)",
+					arg)
+			}
+			*pos++
+		} else if formatAt(format, *pos) == '#' {
+			// "s#" or "z#": a string or read-only bytes-like object
+			var p *string
+			var pz *cstring
+			if z {
+				pz = va.next().(*cstring)
+			} else {
+				p = va.next().(*string)
+			}
+			psize := va.next().(*int)
+			if z && Is(arg, Py_None) {
+				*pz = cstring{}
+				*psize = 0
+			} else if PyUnicode_Check(arg) {
+				sarg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg))
+				if !ok {
+					return converterr("(unicode conversion error)", arg)
+				}
+				if z {
+					*pz = cstr(sarg)
+				} else {
+					*p = sarg
+				}
+				*psize = len(sarg)
+			} else {
+				// read-only bytes-like object
+				var buf string
+				count, msg := convertbuffer(ts, arg, &buf)
+				if count < 0 {
+					return converterr(msg, arg)
+				}
+				if z {
+					*pz = cstr(buf)
+				} else {
+					*p = buf
+				}
+				*psize = count
+			}
+			*pos++
+		} else {
+			// "s" or "z"
+			var p *string
+			var pz *cstring
+			if z {
+				pz = va.next().(*cstring)
+			} else {
+				p = va.next().(*string)
+			}
+			if z && Is(arg, Py_None) {
+				*pz = cstring{}
+			} else if PyUnicode_Check(arg) {
+				sarg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg))
+				if !ok {
+					return converterr("(unicode conversion error)", arg)
+				}
+				if strings.IndexByte(sarg, 0) >= 0 {
+					PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+					return errOccurred
+				}
+				if z {
+					*pz = cstr(sarg)
+				} else {
+					*p = sarg
+				}
+			} else {
+				expected := "str"
+				if z {
+					expected = "str or None"
+				}
+				return converterr(expected, arg)
+			}
+		}
+	/* XXX WAAAAH!  's', 'y', 'z', 'u', 'Z', 'e', 'w' codes all
+	   need to be cleaned up! */
+
+	case 'y': // any bytes-like object
+		if formatAt(format, *pos) == '*' {
+			p := va.next().(*Py_buffer)
+			if msg := getbuffer(ts, arg, p); msg != "" {
+				return converterr(msg, arg)
+			}
+			*pos++
+			if addcleanup(va, cleanup_buffer(p)) != 0 {
+				return converterr(
+					"(cleanup problem)",
+					arg)
+			}
+			break
 		}
 		p := va.next().(*string)
-		if !PyUnicode_Check(arg) {
-			return converterr("str", arg)
+		count, msg := convertbuffer(ts, arg, p)
+		if count < 0 {
+			return converterr(msg, arg)
 		}
-		sarg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg))
-		if !ok {
-			return converterr("(unicode conversion error)", arg)
+		if formatAt(format, *pos) == '#' {
+			psize := va.next().(*int)
+			*psize = count
+			*pos++
+		} else {
+			if strings.IndexByte(*p, 0) >= 0 {
+				PyErr_SetString(ts, PyExc_ValueError, "embedded null byte")
+				return errOccurred
+			}
 		}
-		if strings.IndexByte(sarg, 0) >= 0 {
-			PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
-			return errOccurred
+	case 'e': // encoded string
+		var recode_strings bool
+		var s Value
+		var ptr string
+
+		/* Get 'e' parameter: the encoding name */
+		encoding := va.next().(cstring)
+		if encoding.isNULL() {
+			encoding = cstr(PyUnicode_GetDefaultEncoding())
 		}
-		*p = sarg
+
+		/* Get output buffer parameter:
+		   's' (recode all objects via Unicode) or
+		   't' (only recode non-string objects)
+		*/
+		if f := formatAt(format, *pos); f == 's' {
+			recode_strings = true
+		} else if f == 't' {
+			recode_strings = false
+		} else {
+			return converterr(
+				"(unknown parser marker combination)",
+				arg)
+		}
+		buffer := va.next().(*string)
+		*pos++
+		if buffer == nil {
+			return converterr("(buffer is NULL)",
+				arg)
+		}
+
+		/* Encode object */
+		if !recode_strings &&
+			(PyBytes_Check(arg) || PyByteArray_Check(arg)) {
+			s = arg
+			if PyBytes_Check(arg) {
+				ptr = PyBytes_AS_STRING(s)
+			} else {
+				ptr = string(PyByteArray_AS_STRING(s))
+			}
+		} else if PyUnicode_Check(arg) {
+			/* Encode object; use default error handling */
+			s = PyUnicode_AsEncodedString(ts, arg,
+				encoding,
+				cstring{})
+			if s.IsNULL() {
+				return converterr("(encoding failed)",
+					arg)
+			}
+			if !PyBytes_Check(s) {
+				return converterr(
+					"(encoder failed to return bytes)",
+					arg)
+			}
+			ptr = PyBytes_AS_STRING(s)
+		} else {
+			if recode_strings {
+				return converterr("str", arg)
+			}
+			return converterr("str, bytes or bytearray", arg)
+		}
+
+		/* Write output; output is guaranteed to be 0-terminated */
+		if formatAt(format, *pos) == '#' {
+			/* Using buffer length parameter '#':
+
+			   - if *buffer is NULL, a new buffer of the
+			   needed size is allocated and the data
+			   copied into it
+
+			   - if *buffer is not NULL, the data is
+			   copied to *buffer; *buffer_len has to be
+			   set to the size of the buffer on input;
+			   buffer overflow is signalled with an error
+
+			   - in both cases, *buffer_len is updated to
+			   the size of the buffer /excluding/ the
+			   trailing 0-byte
+
+			   orochi: Go strings are immutable, so a
+			   caller cannot pass the buffer to copy into:
+			   the parse allocates, as C does when *buffer
+			   is NULL, and there is no buffer to overflow.
+			*/
+			psize := va.next().(*int)
+			*pos++
+			*buffer = ptr
+			*psize = len(ptr)
+			if addcleanup(va, cleanup_ptr(buffer)) != 0 {
+				return converterr(
+					"(cleanup problem)",
+					arg)
+			}
+			break
+		}
+		/* Using a 0-terminated buffer:
+
+		   - the encoded string has to be 0-terminated
+		   for this variant to work; if it is not, an
+		   error raised
+
+		   - a new buffer of the needed size is
+		   allocated and the data copied into it;
+		   *buffer is updated to point to the new
+		   buffer; the caller is responsible for
+		   PyMem_Free()ing it after usage
+
+		*/
+		if strings.IndexByte(ptr, 0) >= 0 {
+			return converterr(
+				"encoded string without null bytes",
+				arg)
+		}
+		*buffer = ptr
+		if addcleanup(va, cleanup_ptr(buffer)) != 0 {
+			return converterr("(cleanup problem)",
+				arg)
+		}
 	case 'S': // PyBytes object
 		p := va.next().(*Value)
 		if !PyBytes_Check(arg) {
 			return converterr("bytes", arg)
+		}
+		*p = arg
+	case 'Y': // PyByteArray object
+		p := va.next().(*Value)
+		if !PyByteArray_Check(arg) {
+			return converterr("bytearray", arg)
 		}
 		*p = arg
 	case 'U': // PyUnicode object
@@ -593,16 +921,76 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		case '&':
 			convert := va.next().(func(ts *ThreadState, arg Value, addr any) int)
 			addr := va.next()
+			var res int
 			*pos++
-			if convert(ts, arg, addr) == 0 {
+			if res = convert(ts, arg, addr); res == 0 {
 				return converterr("(unspecified)", arg)
+			}
+			if res == Py_CLEANUP_SUPPORTED &&
+				addcleanup(va, func(ts *ThreadState) { convert(ts, NULL, addr) }) == -1 {
+				return converterr("(cleanup problem)",
+					arg)
 			}
 		default:
 			p := va.next().(*Value)
 			*p = arg
 		}
+	case 'w': // "w*": memory buffer, read-write access
+		p := va.next().(*Py_buffer)
+
+		if formatAt(format, *pos) != '*' {
+			return converterr(
+				"(invalid use of 'w' format character)",
+				arg)
+		}
+		*pos++
+
+		/* Caller is interested in Py_buffer, and the object supports it
+		   directly. The request implicitly asks for PyBUF_SIMPLE, so the
+		   result is C-contiguous with format 'B'. */
+		if PyObject_GetBuffer(ts, arg, p, PyBUF_WRITABLE) < 0 {
+			PyErr_Clear(ts)
+			return converterr("read-write bytes-like object",
+				arg)
+		}
+		if addcleanup(va, cleanup_buffer(p)) != 0 {
+			return converterr(
+				"(cleanup problem)",
+				arg)
+		}
 	default:
 		return converterr("(impossible<bad format char>)", arg)
+	}
+	return ""
+}
+
+// convertbuffer stores the bytes of the bytes-like object arg in *p and
+// returns their count, or -1 and the message of the error. orochi: C
+// stores the address of the memory, which outlives the buffer it releases
+// only for objects without bf_releasebuffer; Go copies the bytes.
+func convertbuffer(ts *ThreadState, arg Value, p *string) (int, string) {
+	var view Py_buffer
+
+	*p = ""
+	if Py_TYPE(arg).BfReleasebuffer != nil {
+		return -1, "read-only bytes-like object"
+	}
+
+	if msg := getbuffer(ts, arg, &view); msg != "" {
+		return -1, msg
+	}
+	count := view.Len
+	*p = string(view.Buf[:view.Len])
+	PyBuffer_Release(ts, &view)
+	return count, ""
+}
+
+// getbuffer gets the simple buffer of arg into view, or returns the message
+// of the error.
+func getbuffer(ts *ThreadState, arg Value, view *Py_buffer) string {
+	/* PyBUF_SIMPLE implies C-contiguous */
+	if PyObject_GetBuffer(ts, arg, view, PyBUF_SIMPLE) != 0 {
+		return "bytes-like object"
 	}
 	return ""
 }
@@ -615,7 +1003,8 @@ func PyArg_ParseTupleAndKeywords(ts *ThreadState, args *TupleObject, kwds *DictO
 		PyErr_BadInternalCall(ts)
 		return false
 	}
-	return vgetargskeywords(ts, args, kwds, format, kwlist, &argsCursor{ptrs: ptrs})
+	va := &argsCursor{ptrs: ptrs}
+	return cleanreturn(ts, vgetargskeywords(ts, args, kwds, format, kwlist, va), va)
 }
 
 // isEndOfFormat is IS_END_OF_FORMAT.
@@ -851,6 +1240,18 @@ func skipitem(format string, pos *int, va *argsCursor) string {
 	// the pointer is irrelevant)
 	case 'b', 'B', 'h', 'H', 'i', 'I', 'l', 'k', 'L', 'K', 'n', 'f', 'd', 'D', 'c', 'C', 'p', 'S', 'Y', 'U':
 		va.next()
+	case 'e': // string with encoding
+		va.next()
+		if f := formatAt(format, f); !(f == 's' || f == 't') {
+			// after 'e', only 's' and 't' is allowed
+			return "impossible<bad format char>"
+		}
+		f++
+		va.next()
+		if formatAt(format, f) == '#' {
+			va.next()
+			f++
+		}
 	case 's', 'z', 'y', 'w':
 		va.next()
 		if c == 'w' && formatAt(format, f) != '*' {

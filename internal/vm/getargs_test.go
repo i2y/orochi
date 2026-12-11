@@ -149,3 +149,179 @@ func getargsParse(t *testing.T, ts *ThreadState, u byte, arg Value) string {
 	}
 	return reprOf(t, ts, result)
 }
+
+// getargsStringUnits are the functions of _testcapi that parse one
+// argument with a string or buffer format unit, which
+// TestGetargsStringUnits checks: the unit, whether the parse is of the
+// one argument in a tuple (all are), and how the result is shown.
+var getargsStringUnits = []struct {
+	name   string // the _testcapi function
+	format string // the format it parses the argument with
+}{
+	{"getargs_s", "s"},
+	{"getargs_s_hash", "s#"},
+	{"getargs_s_star", "s*"},
+	{"getargs_z", "z"},
+	{"getargs_z_hash", "z#"},
+	{"getargs_z_star", "z*"},
+	{"getargs_y", "y"},
+	{"getargs_y_hash", "y#"},
+	{"getargs_y_star", "y*"},
+	{"getargs_w_star", "w*:getargs_w_star"},
+	{"getargs_S", "S"},
+	{"getargs_Y", "Y"},
+	{"getargs_U", "U"},
+	{"getargs_es", "es"},
+	{"getargs_et", "et"},
+	{"getargs_es_hash", "es#"},
+	{"getargs_et_hash", "et#"},
+}
+
+// getargsStringArgs are the arguments TestGetargsStringUnits passes, as
+// Python expressions.
+var getargsStringArgs = []string{
+	"'abc'", "''", "'a\\x00b'", "'\\u20ac'", "'\\U0001f600'",
+	"b'abc'", "b''", "b'a\\x00b'", "bytearray(b'abc')", "bytearray(b'')",
+	"memoryview(b'abc')", "memoryview(bytearray(b'abc'))",
+	"None", "42", "3.5", "[]", "()", "{}", "object()",
+}
+
+// TestGetargsStringUnits checks the string and buffer format units of
+// PyArg_ParseTuple against CPython's _testcapi functions: the value
+// stored (as the _testcapi function shows it), or the exception and its
+// message.
+func TestGetargsStringUnits(t *testing.T) {
+	py := `
+import _testcapi
+args = [` + strings.Join(getargsStringArgs, ", ") + `]
+for u in [
+    "getargs_s", "getargs_s_hash", "getargs_s_star",
+    "getargs_z", "getargs_z_hash", "getargs_z_star",
+    "getargs_y", "getargs_y_hash", "getargs_y_star",
+    "getargs_w_star", "getargs_S", "getargs_Y", "getargs_U",
+    "getargs_es", "getargs_et", "getargs_es_hash", "getargs_et_hash",
+]:
+    f = getattr(_testcapi, u)
+    for i, a in enumerate(args):
+        try:
+            v = f(a)
+        except Exception as e:
+            print(u, i, type(e).__name__ + ":", e)
+        else:
+            print(u, i, repr(v))
+`
+	want := strings.Split(strings.TrimSuffix(runCPython(t, py), "\n"), "\n")
+
+	ts := newInitializedThreadState(t)
+	globals := PyDict_New()
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	args := make([]Value, len(getargsStringArgs))
+	for i, a := range getargsStringArgs {
+		args[i] = mustOK(t, ts, PyRun_StringFlags(ts, []byte(a), Py_eval_input, globals, globals, nil))
+	}
+
+	var got []string
+	for _, u := range getargsStringUnits {
+		for i, a := range args {
+			got = append(got, u.name+" "+itoa(i)+" "+getargsParseString(t, ts, u.format, u.name, a))
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%d results, CPython printed %d lines", len(got), len(want))
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("%s:\n got %s\nwant %s", strings.Fields(got[i])[0]+" argument "+getargsStringArgs[i%len(getargsStringArgs)], got[i], want[i])
+		}
+	}
+}
+
+// itoa returns the decimal string of i.
+func itoa(i int) string {
+	return fmt.Sprintf("%d", i)
+}
+
+// getargsParseString parses arg with format as the _testcapi function
+// name does and returns what it returns: bytes objects for the string
+// units (the buffer for w*, mutated as getargs_w_star mutates it), the
+// object for S, Y and U, None for a z unit of None.
+func getargsParseString(t *testing.T, ts *ThreadState, format, name string, arg Value) string {
+	t.Helper()
+	tuple := tupleFromSlice([]Value{arg})
+	var result Value
+	ok := false
+	switch {
+	case format == "s" || format == "y":
+		var str string
+		if ok = PyArg_ParseTuple(ts, tuple, format, &str); ok {
+			result = PyBytes_FromString(str)
+		}
+	case format == "s#" || format == "y#":
+		var str string
+		var size int
+		if ok = PyArg_ParseTuple(ts, tuple, format, &str, &size); ok {
+			result = PyBytes_FromStringAndSize(str[:size])
+		}
+	case format == "s*" || format == "y*" || format == "w*:getargs_w_star" || format == "z*":
+		var buf Py_buffer
+		if ok = PyArg_ParseTuple(ts, tuple, format, &buf); ok {
+			if format == "w*:getargs_w_star" && 2 <= buf.Len {
+				buf.Buf[0] = '['
+				buf.Buf[buf.Len-1] = ']'
+			}
+			if format == "z*" && buf.Obj.IsNULL() {
+				result = Py_None
+			} else {
+				result = PyBytes_FromStringAndSize(string(buf.Buf[:buf.Len]))
+			}
+			PyBuffer_Release(ts, &buf)
+		}
+	case format == "z":
+		var str cstring
+		if ok = PyArg_ParseTuple(ts, tuple, format, &str); ok {
+			if !str.isNULL() {
+				result = PyBytes_FromString(str.s)
+			} else {
+				result = Py_None
+			}
+		}
+	case format == "z#":
+		var str cstring
+		var size int
+		if ok = PyArg_ParseTuple(ts, tuple, format, &str, &size); ok {
+			if !str.isNULL() {
+				result = PyBytes_FromStringAndSize(str.s[:size])
+			} else {
+				result = Py_None
+			}
+		}
+	case format == "S" || format == "Y" || format == "U":
+		var obj Value
+		if ok = PyArg_ParseTuple(ts, tuple, format, &obj); ok {
+			result = obj
+		}
+	case format == "es" || format == "et":
+		var str string
+		if ok = PyArg_Parse(ts, arg, format, cstring{}, &str); ok {
+			result = PyBytes_FromString(str)
+		}
+	case format == "es#" || format == "et#":
+		var str string
+		var size int
+		if ok = PyArg_Parse(ts, arg, format, cstring{}, &str, &size); ok {
+			result = PyBytes_FromStringAndSize(str[:size])
+		}
+	default:
+		t.Fatalf("format %q", format)
+	}
+	if !ok {
+		exc := PyErr_GetRaisedException(ts)
+		if exc.IsNULL() {
+			t.Fatalf("%s: the parse failed without an exception", name)
+		}
+		return Py_TYPE(exc).TpName + ": " + asStr(mustOK(t, ts, PyObject_Str(ts, exc))).goString()
+	}
+	return reprOf(t, ts, result)
+}

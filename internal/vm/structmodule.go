@@ -2368,12 +2368,7 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 	}
 
 	/* Extract a writable memory buffer from the first argument */
-	// orochi: PyArg_Parse(args[0], "w*", &buffer) (see the header):
-	// convertsimple's "w*" and vgetargs1's error for its one argument.
-	if PyObject_GetBuffer(ts, args[0], &buffer, PyBUF_WRITABLE) < 0 {
-		PyErr_Clear(ts)
-		seterror(ts, 0, converterr("read-write bytes-like object", args[0]),
-			nil, "", false, "", false)
+	if !PyArg_Parse(ts, args[0], "w*", &buffer) {
 		return NULL
 	}
 

@@ -29,10 +29,6 @@
 //     UCD objects. The module has no state, in CPython either (m_size 0);
 //     its slots Py_mod_multiple_interpreters and Py_mod_gil have no
 //     counterpart in orochi's PyModuleDef.
-//   - getargs.go has no "s#" format unit yet: unicodedata_UCD_lookup does
-//     what PyArg_Parse(arg, "s#:lookup", &name, &name_length) does
-//     (vgetargs1_impl's FLAG_COMPAT case for one argument, convertsimple's
-//     "s#" case with convertbuffer and getbuffer, and seterror).
 //   - C's char buffers are []byte, with the length C passes (buflen) passed
 //     too and a NUL ending the string in them; the names that C passes as a
 //     const char * and a length are Go strings (which may hold NULs) and
@@ -2216,37 +2212,7 @@ func unicodedata_UCD_lookup(ts *ThreadState, self, arg Value) Value {
 	var name string
 	var name_length int
 
-	// PyArg_Parse(arg, "s#:lookup", &name, &name_length) (orochi: see
-	// the header). convertsimple's "s#" case:
-	var msg string
-	if PyUnicode_Check(arg) {
-		sarg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg)) // PyUnicode_AsUTF8AndSize(arg, &len)
-		if !ok {
-			msg = converterr("(unicode conversion error)", arg) // CONV_UNICODE
-		} else {
-			name = sarg
-			name_length = len(sarg)
-		}
-	} else { /* read-only bytes-like object */
-		/* XXX Really? */
-		// convertbuffer(arg, &name, &buf), with getbuffer:
-		var view Py_buffer
-		pb := Py_TYPE(arg) // Py_TYPE(arg)->tp_as_buffer
-		if pb.BfReleasebuffer != nil {
-			msg = converterr("read-only bytes-like object", arg)
-		} else if PyObject_GetBuffer(ts, arg, &view, PyBUF_SIMPLE) != 0 {
-			msg = converterr("bytes-like object", arg)
-		} else {
-			name = string(view.Buf[:view.Len])
-			name_length = view.Len
-			PyBuffer_Release(ts, &view)
-		}
-	}
-	if msg != "" {
-		// vgetargs1_impl: seterror(levels[0], msg, levels+1, fname,
-		// message), with convertitem's levels[0] = 0.
-		var levels [32]int
-		seterror(ts, 0, msg, levels[:], "lookup", true, "", false)
+	if !PyArg_Parse(ts, arg, "s#:lookup", &name, &name_length) {
 		goto exit
 	}
 	return_value = unicodedata_UCD_lookup_impl(ts, self, name, name_length)
