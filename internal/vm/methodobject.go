@@ -322,7 +322,6 @@ func init() {
 		TpRepr:        meth_repr,
 		TpHash:        meth_hash,
 		TpCall:        cfunction_vectorcall,
-		TpVectorcall:  cfunction_vectorcall,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_HAVE_VECTORCALL,
 		TpRichcompare: meth_richcompare,

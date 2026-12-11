@@ -308,7 +308,6 @@ func init() {
 		TpRepr:        method_repr,
 		TpHash:        method_hash,
 		TpCall:        method_vectorcall,
-		TpVectorcall:  method_vectorcall,
 		TpGetattro:    method_getattro,
 		TpSetattro:    PyObject_GenericSetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_HAVE_VECTORCALL,

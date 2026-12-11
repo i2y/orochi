@@ -11,6 +11,7 @@ package vm
 
 import (
 	"io"
+	"os"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -285,9 +286,7 @@ func _PyAST_Compile(ts *ThreadState, mod ast.ModTy, filename Value, flags *PyCom
 // the globals and locals.
 // orochi: the source of a named string goes to linecache with the
 // interactive filename, which needs the importers of files of the import
-// system (linecache is a source file of Lib/); until
-// _PyImport_InitExternal has installed them (importlibExternal), run_mod
-// is not given the source.
+// system (linecache is a source file of Lib/).
 func _PyRun_StringFlagsWithName(ts *ThreadState, str []byte, name Value, start int, globals, locals Value, flags *PyCompilerFlags, generateNewSource bool) Value {
 	var source Value
 	if !name.IsNULL() {
@@ -474,7 +473,7 @@ func maybe_pyc_file(filename Value) bool {
 // __main__ module, and prints the exception that ends it. It returns 0,
 // or -1 when the code raised an exception.
 // orochi: __main__.__loader__ is set only once the import system is set
-// up, and .pyc files raise RuntimeError (marshal is not translated yet).
+// up.
 func _PyRun_SimpleFileObject(ts *ThreadState, fp io.Reader, filename Value, closeit bool, flags *PyCompilerFlags) int {
 	ret := -1
 
@@ -501,13 +500,26 @@ func _PyRun_SimpleFileObject(ts *ThreadState, fp io.Reader, filename Value, clos
 	}
 
 	if maybe_pyc_file(filename) {
+		// Try to run a pyc file. First, re-open in binary
 		if closeit {
 			if c, ok := fp.(io.Closer); ok {
 				c.Close()
 			}
 		}
-		PyErr_SetString(ts, PyExc_RuntimeError, "orochi: cannot run .pyc files: marshal is not translated yet")
-		v = NULL
+
+		pycFp, _ := Py_fopen(ts, filename, "rb")
+		if pycFp == nil {
+			writeStderr("python: Can't reopen .pyc file\n")
+			goto done
+		}
+
+		if importlibExternal(ts) && set_main_loader(ts, dict, filename, "SourcelessFileLoader") < 0 {
+			writeStderr("python: failed to set __main__.__loader__\n")
+			ret = -1
+			pycFp.Close()
+			goto done
+		}
+		v = run_pyc_file(ts, pycFp, dict, dict, flags)
 	} else {
 		// When running from stdin, leave __main__.__loader__ alone
 		if (!PyUnicode_Check(filename) || !PyUnicode_EqualToUTF8(filename, "<stdin>")) &&
@@ -536,6 +548,46 @@ done:
 		}
 	}
 	return ret
+}
+
+// run_pyc_file runs the marshalled code object of the .pyc file fp with
+// the globals and locals, closing fp. orochi: fp is an *os.File, as
+// Py_fopen returns one.
+func run_pyc_file(ts *ThreadState, fp *os.File, globals, locals Value, flags *PyCompilerFlags) Value {
+	magic := PyMarshal_ReadLongFromFile(ts, fp)
+	if magic != PyImport_GetMagicNumber() {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"Bad magic number in .pyc file")
+		}
+		goto error
+	}
+	/* Skip the rest of the header. */
+	_ = PyMarshal_ReadLongFromFile(ts, fp)
+	_ = PyMarshal_ReadLongFromFile(ts, fp)
+	_ = PyMarshal_ReadLongFromFile(ts, fp)
+	if PyErr_Occurred(ts) != nil {
+		goto error
+	}
+	{
+		v := PyMarshal_ReadLastObjectFromFile(ts, fp)
+		if v.IsNULL() || !PyCode_Check(v) {
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"Bad code object in .pyc file")
+			goto error
+		}
+		fp.Close()
+		co := asCode(v)
+		v = run_eval_code_obj(ts, co, globals, locals)
+		if !v.IsNULL() && flags != nil {
+			flags.CfFlags |= co.coFlags & PyCF_MASK
+		}
+		return v
+	}
+
+error:
+	fp.Close()
+	return NULL
 }
 
 // set_main_loader sets __main__.__loader__ to a new loader of the class

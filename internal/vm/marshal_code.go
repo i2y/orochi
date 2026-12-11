@@ -1,9 +1,7 @@
 // Translates the parts of CPython 3.14.6 that marshal uses to read and
-// write code objects (Python/marshal.c's TYPE_CODE, with _PyCode_Validate,
-// _PyCode_New and what they call of Objects/codeobject.c: intern_strings,
-// intern_constants, remove_column_info, intern_code_constants and
-// init_code), with orochi's encoding of its bytecode and the validation
-// of what it reads.
+// write code objects (Python/marshal.c's TYPE_CODE, with _PyCode_Validate
+// of Objects/codeobject.c, whose _PyCode_New is codeobject.go's), with
+// orochi's encoding of its bytecode and the validation of what it reads.
 //
 // orochi: the format of code objects.
 //
@@ -467,145 +465,31 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	return nil
 }
 
-// r_code_new is _PyCode_New for the code object that r_code_validate
-// validated: it interns the names and some constants as
-// intern_code_constants does, removes the columns of the positions
-// without debug ranges, and makes the code object as init_code does.
+// r_code_new makes the code object that r_code_validate validated with
+// _PyCode_New, and returns it, or NULL with an exception set.
 func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
-	if intern_code_constants(ts, con) < 0 {
+	co := _PyCode_New(ts, &_PyCodeConstructor{
+		filename:        asStr(con.filename),
+		name:            asStr(con.name),
+		qualname:        asStr(con.qualname),
+		flags:           con.flags,
+		code:            con.instrs,
+		firstlineno:     con.firstlineno,
+		linetable:       con.positions,
+		consts:          asTuple(con.consts),
+		names:           asTuple(con.names),
+		localsplusnames: asTuple(con.localsplusnames),
+		localspluskinds: con.localspluskinds,
+		argcount:        con.argcount,
+		posonlyargcount: con.posonlyargcount,
+		kwonlyargcount:  con.kwonlyargcount,
+		stacksize:       con.stacksize,
+		exceptiontable:  con.handlers,
+	})
+	if co == nil {
 		return NULL
 	}
-
-	// Compact the linetable if we are opted out of debug
-	// ranges.
-	if _Py_GetConfig(ts).CodeDebugRanges == 0 {
-		remove_column_info(con.positions)
-	}
-
-	// init_code:
-	kinds := []byte(PyBytes_AS_STRING(con.localspluskinds))
-	nlocalsplus := len(kinds)
-	nlocals, ncellvars, nfreevars := get_localsplus_counts(kinds)
-	// orochi: C raises a stacksize of 0 to 1, a slot of the evaluation
-	// stack; orochi's stacksize counts the temporary registers, which
-	// _PyCode_FromBytecode does not raise either.
-	co := &PyCodeObject{
-		Object:            Object{ObType: &PyCode_Type},
-		coFilename:        PyUnicode_InternMortal(ts, asStr(con.filename)),
-		coName:            PyUnicode_InternMortal(ts, asStr(con.name)),
-		coQualname:        PyUnicode_InternMortal(ts, asStr(con.qualname)),
-		coFlags:           con.flags,
-		coFirstlineno:     con.firstlineno,
-		coPositions:       con.positions,
-		coConsts:          asTuple(con.consts),
-		coNames:           asTuple(con.names),
-		coLocalsplusnames: asTuple(con.localsplusnames),
-		coLocalspluskinds: kinds,
-		coArgcount:        con.argcount,
-		coPosonlyargcount: con.posonlyargcount,
-		coKwonlyargcount:  con.kwonlyargcount,
-		coStacksize:       con.stacksize,
-		coExceptiontable:  con.handlers,
-		/* derived values */
-		coNlocalsplus: nlocalsplus,
-		coNlocals:     nlocals,
-		coFramesize:   nlocalsplus + con.stacksize,
-		coNcellvars:   ncellvars,
-		coNfreevars:   nfreevars,
-		code:          con.instrs,
-	}
-	co.coVersion = ts.interp.nextCodeVersion()
 	return co.value()
-}
-
-// intern_code_constants interns the names, the localsplus names and the
-// str constants of con as CPython does.
-func intern_code_constants(ts *ThreadState, con *marshalCodeConstructor) int {
-	if intern_strings(ts, asTuple(con.names)) < 0 {
-		return -1
-	}
-	if intern_constants(ts, asTuple(con.consts), nil) < 0 {
-		return -1
-	}
-	if intern_strings(ts, asTuple(con.localsplusnames)) < 0 {
-		return -1
-	}
-	return 0
-}
-
-// intern_strings interns the strs of tuple, raising SystemError for an
-// item that is not a str. orochi: C makes them immortal, which orochi
-// has no equivalent of.
-func intern_strings(ts *ThreadState, tuple *TupleObject) int {
-	for i := PyTuple_GET_SIZE(tuple) - 1; i >= 0; i-- {
-		v := tuple.ObItem[i]
-		if v.IsNULL() || !PyUnicode_CheckExact(v) {
-			PyErr_SetString(ts, PyExc_SystemError, "non-string found in code slot")
-			return -1
-		}
-		tuple.ObItem[i] = PyUnicode_InternMortal(ts, asStr(v)).value()
-	}
-	return 0
-}
-
-// intern_constants interns the str constants of tuple, and of the tuples
-// and frozensets in it: "Intern constants. In the default build, this
-// interns selected string constants. In the free-threaded build, this also
-// interns non-string constants."
-func intern_constants(ts *ThreadState, tuple *TupleObject, modified *bool) int {
-	for i := PyTuple_GET_SIZE(tuple) - 1; i >= 0; i-- {
-		v := tuple.ObItem[i]
-		if PyUnicode_CheckExact(v) {
-			if should_intern_string(asStr(v)) {
-				w := v
-				v = PyUnicode_InternMortal(ts, asStr(v)).value()
-				if !Is(w, v) {
-					PyTuple_SET_ITEM(tuple, i, v)
-					if modified != nil {
-						*modified = true
-					}
-				}
-			}
-		} else if PyTuple_CheckExact(v) {
-			if intern_constants(ts, asTuple(v), nil) < 0 {
-				return -1
-			}
-		} else if PyFrozenSet_CheckExact(v) {
-			tmp := PySequence_Tuple(ts, v)
-			if tmp.IsNULL() {
-				return -1
-			}
-			tmpModified := false
-			if intern_constants(ts, asTuple(tmp), &tmpModified) < 0 {
-				return -1
-			}
-			if tmpModified {
-				v = PyFrozenSet_New(ts, tmp)
-				if v.IsNULL() {
-					return -1
-				}
-
-				PyTuple_SET_ITEM(tuple, i, v)
-				if modified != nil {
-					*modified = true
-				}
-			}
-		}
-	}
-	return 0
-}
-
-// remove_column_info removes the columns of positions, as C rewrites
-// each entry of the line table that has a position as an entry of the
-// kind PY_CODE_LOCATION_INFO_NO_COLUMNS: its end line becomes its line.
-func remove_column_info(positions []bytecode.Position) {
-	for i := range positions {
-		p := &positions[i]
-		if p.Line < 0 {
-			continue
-		}
-		p.EndLine, p.Col, p.EndCol = p.Line, -1, -1
-	}
 }
 
 /* The verification of the instructions */

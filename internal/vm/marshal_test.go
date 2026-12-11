@@ -431,6 +431,12 @@ for _ in range(7):
     except Exception as e:
         print(type(e).__name__ + ':', e)
 print(len(f.written), g.pos == len(g.data))
+# A bytes object read is a new one, but for the empty one, as
+# PyBytes_FromStringAndSize(NULL, n) makes it; a str of one Latin-1
+# character is the singleton.
+data = [bytes.fromhex(h) for h in ('7301000000ff', '7302000000abcd', '7300000000',
+                                   '7a0161', 'da0162', '7502000000c3a9', '7a00')]
+print([marshal.loads(d) is marshal.loads(d) for d in data])
 `)
 }
 
@@ -1021,9 +1027,10 @@ func marshalTestConstDiff(ts *ThreadState, x, y Value) string {
 // in every version and reads them back: what is read must be what was
 // written, and writing it again must give the same bytes.
 //
-// orochi: the compiler's code objects do not intern co_filename, co_name
-// and co_qualname, which CPython's init_code interns, and marshal reads
-// them interned, so the bytes compared are those of a second round.
+// The compiler's constants of one byte are the singletons of
+// PyBytes_FromStringAndSize, which marshal writes with FLAG_REF (they are
+// immortal in CPython) and reads as new objects, as CPython's does, so the
+// bytes compared are those of a second round.
 func TestMarshalCodeRoundTrip(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	for name, src := range marshalTestSources(t) {
@@ -1105,11 +1112,6 @@ func TestMarshalCodeRuns(t *testing.T) {
 // marshalCodeDifferences is code that the compiler makes and that marshal
 // rejects, with the reason. The test fails when one of them loads.
 var marshalCodeDifferences = map[string]struct{ src, reason string }{
-	"template string": {
-		"def f(x):\n    return t'a{x}b'\n",
-		"compiler/expr_more.go makes OpBuildTemplate read its interpolations from the register of its strs, " +
-			"so the Template's interpolations are strs, which the loop reads as Interpolations",
-	},
 	"cell argument rebound by a comprehension": {
 		"class C:\n    def m(self):\n        g = lambda: self\n        return [self for self in range(3)]\n",
 		"the inlined comprehension stores ints in register 0, the cell of self, as CPython stores them in its slot, " +

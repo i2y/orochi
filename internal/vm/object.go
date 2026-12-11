@@ -744,6 +744,8 @@ func init() {
 	}
 	_Py_NoneStruct.ObType = &_PyNone_Type
 	_Py_NotImplementedStruct.ObType = &_PyNotImplemented_Type
+	registerStaticType(&_PyNone_Type)
+	registerStaticType(&_PyNotImplemented_Type)
 }
 
 // _PyObject_FunctionStr returns the name of the function x for messages:

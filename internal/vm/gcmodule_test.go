@@ -102,6 +102,124 @@ out.append([gc.is_tracked(x) for x in cases])
 out.append([gc.is_tracked(tuple(x for x in y)) for y in ([], [1], [[]], [C()], [1, 'a'])])
 out.append([gc.is_tracked(tuple(y)) for y in ([], [1], [[]], [C()], [1, 'a'])])
 `},
+	// test_get_referents of Lib/test/test_gc.py.
+	{name: "get_referents", src: `
+alist = [1, 3, 5]
+got = gc.get_referents(alist)
+got.sort()
+out.append(got == alist)
+
+atuple = tuple(alist)
+got = gc.get_referents(atuple)
+got.sort()
+out.append(got == alist)
+
+adict = {1: 3, 5: 7}
+expected = [1, 3, 5, 7]
+got = gc.get_referents(adict)
+got.sort()
+out.append(got == expected)
+
+got = gc.get_referents([1, 2], {3: 4}, (0, 0, 0))
+got.sort()
+out.append(got == [0, 0] + list(range(5)))
+
+out.append(gc.get_referents(1, 'a', 4j) == [])
+`},
+	// The order in which the central types visit their referents.
+	{name: "get_referents order", src: `
+def desc(x):
+    if isinstance(x, (str, int, type(None))):
+        return repr(x)
+    return type(x).__name__
+def refs(o):
+    return [desc(x) for x in gc.get_referents(o)]
+out.append(refs([1, 'x', None]))
+out.append(refs((2, None, 'a')))
+out.append(refs({1: 'a', 2: 'b'}))
+out.append(refs({'a': 1, 'b': 2}))
+out.append(refs(slice('a', 'b', 'c')))
+`},
+	// Objects beyond the containers. The instance dict is read before
+	// get_referents, so that CPython materializes it; see the next case.
+	{name: "get_referents objects", src: `
+def types(o):
+    return [type(x).__name__ for x in gc.get_referents(o)]
+class C:
+    def meth(self):
+        return self
+c = C()
+c.x = 1
+c.y = 'y'
+c.__dict__
+out.append(types(c))
+out.append(types(C))
+def f(a, b=2, *args, c=3, **kw):
+    return a
+out.append(types(f))
+out.append(types(gc))
+out.append(types(iter([])))
+out.append(types(c.meth))
+out.append(types(len))
+out.append(types(str.join))
+r = _weakref.ref(c, lambda r: None)
+out.append(types(r))
+out.append(types(_weakref.ref(c)))
+class S:
+    __slots__ = ('a', 'b')
+s = S()
+s.a = []
+s.b = 'b'
+out.append(types(s))
+`},
+	// The traversal of memoryviews, exceptions and generators.
+	{name: "get_referents more objects", src: `
+def desc(x):
+    if isinstance(x, (str, int, type(None), bool)):
+        return repr(x)
+    return type(x).__name__
+def refs(o):
+    return [desc(x) for x in gc.get_referents(o)]
+b = bytearray(b'x')
+m = memoryview(b)
+out.append(refs(m))
+out.append(refs(gc.get_referents(m)[0]))
+out.append(refs(iter(m)))
+out.append(refs(OSError(2, 'x')))
+out.append(refs(StopIteration('x')))
+out.append(refs(SystemExit('x')))
+out.append(refs(ImportError('x', name='n', path='p')))
+out.append(refs(SyntaxError('x')))
+def gen():
+    yield 1
+g = gen()
+out.append(refs(g))
+g.close()
+`},
+	// orochi does not reuse the result tuples of enumerate and zip
+	// (without reference counts it cannot know that the previous one is
+	// unreferenced), so it does not have CPython's en_result and result
+	// objects to visit.
+	{name: "get_referents reused result tuples", difference: "orochi does not reuse enumerate/zip result tuples", src: `
+def types(o):
+    return [type(x).__name__ for x in gc.get_referents(o)]
+out.append(types(enumerate([])))
+out.append(types(zip([], [])))
+`},
+	// orochi has no inline values or managed dicts (dictobject.go): the
+	// attributes of an instance live in an ordinary dict, which is its
+	// referent where CPython visits the inline values until __dict__ is
+	// materialized. The previous case materializes it, where both agree.
+	{name: "get_referents instance dict", difference: "orochi has no inline values or managed dicts", src: `
+def types(o):
+    return [type(x).__name__ for x in gc.get_referents(o)]
+class C:
+    pass
+c = C()
+c.x = 1
+c.y = 'y'
+out.append(types(c))
+`},
 	// gc.callbacks: the phases and the keys of the info dict.
 	{name: "callbacks", src: `
 gc.disable()

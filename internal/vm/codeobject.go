@@ -1,12 +1,24 @@
 // Translates parts of Objects/codeobject.c and Include/cpython/code.h of
-// CPython 3.14.6: code objects. orochi: a code object holds orochi's
-// register bytecode (internal/bytecode), not CPython's, so co_code and
-// co_linetable differ from CPython's; the line and position tables come
-// from the instructions' positions.
+// CPython 3.14.6: code objects; and the constant cache of Python/compile.c
+// (const_cache_insert, _PyCompile_ConstCacheMergeOne) with the merging of
+// Python/assemble.c's makecode, which orochi applies where it makes the
+// objects of the compiler's code (_PyCode_FromBytecode).
+//
+// orochi: a code object holds orochi's register bytecode
+// (internal/bytecode), not CPython's, so co_code and co_linetable differ
+// from CPython's; the line and position tables come from the
+// instructions' positions. Its co_code, co_linetable and co_exceptiontable
+// are the bytes of orochi's encoding that marshal writes
+// (marshal_code.go).
 
 package vm
 
-import "github.com/i2y/orochi/internal/bytecode"
+import (
+	"math"
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // Masks for co_flags.
 const (
@@ -67,12 +79,15 @@ type PyCodeObject struct {
 	coVersion     uint32
 
 	coLocalsplusnames *TupleObject
-	coLocalspluskinds []byte
-	coFilename        *StrObject
-	coName            *StrObject
-	coQualname        *StrObject
-	coPositions       []bytecode.Position
-	coWeakreflist     *weakrefList // to support weakrefs to code objects
+	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
+	// coLocalspluskinds its bytes, which the frames read.
+	coLocalspluskindsObject Value
+	coLocalspluskinds       []byte
+	coFilename              *StrObject
+	coName                  *StrObject
+	coQualname              *StrObject
+	coPositions             []bytecode.Position
+	coWeakreflist           *weakrefList // to support weakrefs to code objects
 
 	// code holds the instructions.
 	code []bytecode.Instr
@@ -104,15 +119,179 @@ func code_repr(ts *ThreadState, op Value) Value {
 	return PyUnicode_FromFormat(ts, "<code object %U at %p, file ???, line %d>", co.coName, op, lineno)
 }
 
+// code_richcompare is code == other and code != other.
+func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
+	var co, cp *PyCodeObject
+	var eq int
+	var consts1, consts2 Value
+	var res Value
+
+	if (op != Py_EQ && op != Py_NE) ||
+		!PyCode_Check(self) ||
+		!PyCode_Check(other) {
+		return Py_NotImplemented
+	}
+
+	co = asCode(self)
+	cp = asCode(other)
+
+	eq = PyObject_RichCompareBool(ts, co.coName.value(), cp.coName.value(), Py_EQ)
+	if eq == 0 {
+		goto unequal
+	}
+	eq = boolToInt(co.coArgcount == cp.coArgcount)
+	if eq == 0 {
+		goto unequal
+	}
+	eq = boolToInt(co.coPosonlyargcount == cp.coPosonlyargcount)
+	if eq == 0 {
+		goto unequal
+	}
+	eq = boolToInt(co.coKwonlyargcount == cp.coKwonlyargcount)
+	if eq == 0 {
+		goto unequal
+	}
+	eq = boolToInt(co.coFlags == cp.coFlags)
+	if eq == 0 {
+		goto unequal
+	}
+	eq = boolToInt(co.coFirstlineno == cp.coFirstlineno)
+	if eq == 0 {
+		goto unequal
+	}
+	eq = boolToInt(len(co.code) == len(cp.code)) // Py_SIZE(co) == Py_SIZE(cp)
+	if eq == 0 {
+		goto unequal
+	}
+	// orochi: C compares the code units of the instructions without their
+	// specializations and instrumentation (_Py_GetBaseCodeUnit), skipping
+	// their inline caches; orochi's instructions have none of these, and
+	// compare whole: operation, flags and operands.
+	for i := range co.code {
+		if co.code[i] != cp.code[i] {
+			goto unequal
+		}
+	}
+
+	/* compare constants */
+	consts1 = _PyCode_ConstantKey(ts, co.coConsts.value())
+	if consts1.IsNULL() {
+		return NULL
+	}
+	consts2 = _PyCode_ConstantKey(ts, cp.coConsts.value())
+	if consts2.IsNULL() {
+		return NULL
+	}
+	eq = PyObject_RichCompareBool(ts, consts1, consts2, Py_EQ)
+	if eq <= 0 {
+		goto unequal
+	}
+
+	eq = PyObject_RichCompareBool(ts, co.coNames.value(), cp.coNames.value(), Py_EQ)
+	if eq <= 0 {
+		goto unequal
+	}
+	eq = PyObject_RichCompareBool(ts, co.coLocalsplusnames.value(),
+		cp.coLocalsplusnames.value(), Py_EQ)
+	if eq <= 0 {
+		goto unequal
+	}
+	// orochi: C compares the bytes of co_linetable and co_exceptiontable;
+	// here the positions and the exception tables that they encode, which
+	// is the same: their encoding is one-to-one (marshal_code.go), the
+	// positions' relative to co_firstlineno, compared above.
+	eq = boolToInt(slices.Equal(co.coPositions, cp.coPositions))
+	if eq <= 0 {
+		goto unequal
+	}
+	eq = boolToInt(slices.Equal(co.coExceptiontable, cp.coExceptiontable))
+	if eq <= 0 {
+		goto unequal
+	}
+
+	if op == Py_EQ {
+		res = Py_True
+	} else {
+		res = Py_False
+	}
+	goto done
+
+unequal:
+	if eq < 0 {
+		return NULL
+	}
+	if op == Py_NE {
+		res = Py_True
+	} else {
+		res = Py_False
+	}
+
+done:
+	return res
+}
+
+// code_hash is hash(code), which code_richcompare's equal code objects
+// share.
+func code_hash(ts *ThreadState, self Value) Py_hash_t {
+	co := asCode(self)
+	// orochi: Py_uhash_t is uint64.
+	var uhash uint64 = 20221211
+	SCRAMBLE_IN := func(H uint64) {
+		uhash ^= H
+		uhash *= _PyHASH_MULTIPLIER
+	}
+	SCRAMBLE_IN_HASH := func(EXPR Value) bool {
+		h := PyObject_Hash(ts, EXPR)
+		if h == -1 {
+			return false
+		}
+		SCRAMBLE_IN(uint64(h))
+		return true
+	}
+
+	// orochi: co_linetable and co_exceptiontable are the bytes of
+	// orochi's encoding (see the top of the file).
+	if !SCRAMBLE_IN_HASH(co.coName.value()) ||
+		!SCRAMBLE_IN_HASH(co.coConsts.value()) ||
+		!SCRAMBLE_IN_HASH(co.coNames.value()) ||
+		!SCRAMBLE_IN_HASH(co.coLocalsplusnames.value()) ||
+		!SCRAMBLE_IN_HASH(marshal_linetable(co)) ||
+		!SCRAMBLE_IN_HASH(marshal_exceptiontable(co)) {
+		return -1
+	}
+	SCRAMBLE_IN(uint64(int64(co.coArgcount)))
+	SCRAMBLE_IN(uint64(int64(co.coPosonlyargcount)))
+	SCRAMBLE_IN(uint64(int64(co.coKwonlyargcount)))
+	SCRAMBLE_IN(uint64(int64(co.coFlags)))
+	SCRAMBLE_IN(uint64(int64(co.coFirstlineno)))
+	SCRAMBLE_IN(uint64(len(co.code))) // Py_SIZE(co)
+	// orochi: C scrambles in the operation and the argument of each
+	// instruction (see code_richcompare); here the operation, the flags
+	// and the operands.
+	for _, in := range co.code {
+		SCRAMBLE_IN(uint64(in.Op))
+		SCRAMBLE_IN(uint64(in.Flags))
+		SCRAMBLE_IN(uint64(int64(in.A)))
+		SCRAMBLE_IN(uint64(int64(in.B)))
+		SCRAMBLE_IN(uint64(int64(in.C)))
+	}
+	if Py_hash_t(uhash) == -1 {
+		return -2
+	}
+	return Py_hash_t(uhash)
+}
+
 func init() {
 	PyCode_Type = TypeObject{
-		TpName:      "code",
-		TpBasicsize: 208,
-		TpItemsize:  2,
-		TpRepr:      code_repr,
-		TpGetattro:  PyObject_GenericGetAttr,
-		TpFlags:     Py_TPFLAGS_DEFAULT,
-		TpDoc:       "Create a code object.  Not for the faint of heart.",
+		TpName:        "code",
+		TpBasicsize:   208,
+		TpItemsize:    2,
+		TpRepr:        code_repr,
+		TpHash:        code_hash,
+		TpGetattro:    PyObject_GenericGetAttr,
+		TpFlags:       Py_TPFLAGS_DEFAULT,
+		TpDoc:         "Create a code object.  Not for the faint of heart.",
+		TpRichcompare: code_richcompare,
 		// offsetof(PyCodeObject, co_weakreflist)
 		TpWeaklistoffset: 144,
 		TpMembers: []PyMemberDef{
@@ -225,107 +404,393 @@ func _PyCode_GetFreevars(co *PyCodeObject) Value {
 	return get_localsplus_names(co, CO_FAST_FREE, co.coNfreevars)
 }
 
-// codeConst returns the object of the constant c.
-func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject) Value {
+// codeConst returns the object of the constant c, merged with the
+// constant cache const_cache, or NULL with an exception set.
+//
+// orochi: CPython's compiler merges each constant with the cache as it
+// adds it: codegen's constants with merge_consts_recursive
+// (_PyCompile_AddConst), and the tuples and frozensets that the optimizer
+// folds from constants that codegen added with _PyCompile_ConstCacheMergeOne
+// (add_const of Python/flowgraph.c). orochi's compiler gives its constants
+// as values, so each one is merged as its object is made, without
+// recursion, after the items of a tuple or frozenset, which the object is
+// made of: the objects and the cache are those of either way of CPython's,
+// and a frozenset keeps the order its items were added in, as the
+// optimizer's do.
+func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_cache Value) Value {
+	var v Value
 	switch c.Kind {
 	case bytecode.ConstNone:
-		return Py_None
+		v = Py_None
 	case bytecode.ConstEllipsis:
-		return Py_Ellipsis
+		v = Py_Ellipsis
 	case bytecode.ConstBool:
-		return PyBool_FromLong(c.Bool)
+		v = PyBool_FromLong(c.Bool)
 	case bytecode.ConstInt:
 		if c.Big != nil {
-			return PyLong_FromBig(c.Big)
+			v = PyLong_FromBig(c.Big)
+		} else {
+			v = MakeInt(c.Int)
 		}
-		return MakeInt(c.Int)
 	case bytecode.ConstFloat:
-		return MakeFloat(c.Float)
+		v = MakeFloat(c.Float)
 	case bytecode.ConstComplex:
-		return PyComplex_FromDoubles(c.Float, c.Imag)
+		v = PyComplex_FromDoubles(c.Float, c.Imag)
 	case bytecode.ConstStr:
-		s := unicodeFromString(c.Str)
-		if should_intern_string(s) {
-			s = PyUnicode_InternMortal(ts, s)
-		}
-		return s.value()
+		// _PyCode_New interns some of them (intern_constants).
+		v = unicodeFromString(c.Str).value()
 	case bytecode.ConstBytes:
-		return PyBytes_FromString(c.Str)
-	case bytecode.ConstTuple:
+		v = PyBytes_FromString(c.Str)
+	case bytecode.ConstTuple, bytecode.ConstFrozenset:
 		items := make([]Value, len(c.Items))
 		for i := range c.Items {
-			if items[i] = codeConst(ts, &c.Items[i], filename); items[i].IsNULL() {
+			if items[i] = codeConst(ts, &c.Items[i], filename, const_cache); items[i].IsNULL() {
 				return NULL
 			}
 		}
-		return tupleFromSlice(items).value()
-	case bytecode.ConstFrozenset:
-		items := make([]Value, len(c.Items))
-		for i := range c.Items {
-			if items[i] = codeConst(ts, &c.Items[i], filename); items[i].IsNULL() {
+		v = tupleFromSlice(items).value()
+		if c.Kind == bytecode.ConstFrozenset {
+			if v = PyFrozenSet_New(ts, v); v.IsNULL() {
 				return NULL
 			}
 		}
-		return PyFrozenSet_New(ts, tupleFromSlice(items).value())
 	case bytecode.ConstCode:
-		co := _PyCode_FromBytecode(ts, c.Code, filename)
+		co := makecode(ts, c.Code, filename, const_cache)
 		if co == nil {
 			return NULL
 		}
-		return co.value()
+		v = co.value()
+	default:
+		PyErr_SetString(ts, PyExc_SystemError, "orochi: unknown kind of constant")
+		return NULL
 	}
-	PyErr_SetString(ts, PyExc_SystemError, "orochi: unknown kind of constant")
-	return NULL
+	if _PyCompile_ConstCacheMergeOne(ts, const_cache, &v) < 0 {
+		return NULL
+	}
+	return v
 }
 
 // _PyCode_FromBytecode returns the code object of the compiled code c, or
-// nil with an exception set. filename, when not nil, is the filename
-// object to share with the nested code objects (CPython's compiler gives
-// them all the same one).
+// nil with an exception set: the code object that the compiler makes of
+// its code unit and those nested in it (optimize_and_assemble_code_unit,
+// with the constant cache of the compilation). filename, when not nil, is
+// the filename object to share with the nested code objects (CPython's
+// compiler gives them all the same one).
 func _PyCode_FromBytecode(ts *ThreadState, c *bytecode.Code, filename *StrObject) *PyCodeObject {
 	if filename == nil {
-		filename = PyUnicode_InternMortal(ts, unicodeFromString(c.Filename))
+		filename = unicodeFromString(c.Filename)
 	}
+	return makecode(ts, c, filename, PyDict_New())
+}
+
+// makecode returns the code object of the code unit c, or nil with an
+// exception set: Python/assemble.c's makecode, which merges the names,
+// the constants and the localsplus names of the code unit with the
+// constant cache const_cache and makes the code object with _PyCode_New.
+// orochi: the constants, which CPython's compiler has merged with the
+// cache as it added them, are merged as codeConst makes them.
+func makecode(ts *ThreadState, c *bytecode.Code, filename *StrObject, const_cache Value) *PyCodeObject {
 	consts := make([]Value, len(c.Consts))
 	for i := range c.Consts {
-		if consts[i] = codeConst(ts, &c.Consts[i], filename); consts[i].IsNULL() {
+		if consts[i] = codeConst(ts, &c.Consts[i], filename, const_cache); consts[i].IsNULL() {
 			return nil
 		}
 	}
 	names := make([]Value, len(c.Names))
 	for i, n := range c.Names {
-		names[i] = PyUnicode_InternFromString(ts, n).value()
+		names[i] = unicodeFromString(n).value()
 	}
 	lpNames := make([]Value, len(c.LocalsPlusNames))
 	for i, n := range c.LocalsPlusNames {
-		lpNames[i] = PyUnicode_InternFromString(ts, n).value()
+		lpNames[i] = unicodeFromString(n).value()
 	}
-	nlocals, ncellvars, nfreevars := get_localsplus_counts(c.LocalsPlusKinds)
-	co := &PyCodeObject{
-		Object:            Object{ObType: &PyCode_Type},
-		coConsts:          tupleFromSlice(consts),
-		coNames:           tupleFromSlice(names),
-		coExceptiontable:  c.Handlers,
-		coFlags:           c.Flags,
-		coArgcount:        c.ArgCount,
-		coPosonlyargcount: c.PosOnlyArgCount,
-		coKwonlyargcount:  c.KwOnlyArgCount,
-		coStacksize:       c.NRegs,
-		coFirstlineno:     c.FirstLineNo,
-		coNlocalsplus:     len(c.LocalsPlusNames),
-		coFramesize:       len(c.LocalsPlusNames) + c.NRegs,
-		coNlocals:         nlocals,
-		coNcellvars:       ncellvars,
-		coNfreevars:       nfreevars,
-		coLocalsplusnames: tupleFromSlice(lpNames),
-		coLocalspluskinds: c.LocalsPlusKinds,
-		coFilename:        filename,
-		coName:            PyUnicode_InternFromString(ts, c.Name),
-		coQualname:        PyUnicode_InternFromString(ts, c.QualName),
-		coPositions:       c.Positions,
-		code:              c.Instrs,
+	namesTuple := tupleFromSlice(names).value()
+	if _PyCompile_ConstCacheMergeOne(ts, const_cache, &namesTuple) < 0 {
+		return nil
 	}
+	constsTuple := tupleFromSlice(consts).value()
+	if _PyCompile_ConstCacheMergeOne(ts, const_cache, &constsTuple) < 0 {
+		return nil
+	}
+	localsplusnames := tupleFromSlice(lpNames).value()
+	if _PyCompile_ConstCacheMergeOne(ts, const_cache, &localsplusnames) < 0 {
+		return nil
+	}
+	// compute_localsplus_info writes the kinds into a new bytes object;
+	// orochi's compiler has computed them.
+	localspluskinds := PyBytes_FromStringAndSizeNULL(ts, len(c.LocalsPlusKinds))
+	if localspluskinds.IsNULL() {
+		return nil
+	}
+	copy(bytesData(localspluskinds), c.LocalsPlusKinds)
+	// orochi: makecode also merges the bytes of co_code, co_linetable
+	// and co_exceptiontable (assemble_emit), which orochi's code objects
+	// do not keep.
+	return _PyCode_New(ts, &_PyCodeConstructor{
+		filename:        filename,
+		name:            unicodeFromString(c.Name),
+		qualname:        unicodeFromString(c.QualName),
+		flags:           c.Flags,
+		code:            c.Instrs,
+		firstlineno:     c.FirstLineNo,
+		linetable:       c.Positions,
+		consts:          asTuple(constsTuple),
+		names:           asTuple(namesTuple),
+		localsplusnames: asTuple(localsplusnames),
+		localspluskinds: localspluskinds,
+		argcount:        c.ArgCount,
+		posonlyargcount: c.PosOnlyArgCount,
+		kwonlyargcount:  c.KwOnlyArgCount,
+		stacksize:       c.NRegs,
+		exceptiontable:  c.Handlers,
+	})
+}
+
+/* The constant cache of Python/compile.c */
+
+/* Merge const *o* and return constant key object.
+ * If recursive, insert all elements if o is a tuple or frozen set.
+ */
+// const_cache_insert returns NULL with an exception set on error.
+// orochi: without recursion only (merge_consts_recursive has no caller),
+// as codeConst merges the items of a tuple or frozenset before it.
+func const_cache_insert(ts *ThreadState, const_cache, o Value) Value {
+	// None and Ellipsis are immortal objects, and key is the singleton.
+	// No need to merge object and key.
+	if Is(o, Py_None) || Is(o, Py_Ellipsis) {
+		return o
+	}
+
+	key := _PyCode_ConstantKey(ts, o)
+	if key.IsNULL() {
+		return NULL
+	}
+
+	var t Value
+	res := PyDict_SetDefaultRef(ts, const_cache, key, key, &t)
+	if res != 0 {
+		// o was not inserted into const_cache. t is either the existing value
+		// or NULL (on error).
+		if res < 0 {
+			return NULL
+		}
+		return t
+	}
+
+	return key
+}
+
+// Merge *obj* with constant cache, without recursion.
+func _PyCompile_ConstCacheMergeOne(ts *ThreadState, const_cache Value, obj *Value) int {
+	key := const_cache_insert(ts, const_cache, *obj)
+	if key.IsNULL() {
+		return -1
+	}
+	if PyTuple_CheckExact(key) {
+		*obj = PyTuple_GET_ITEM(asTuple(key), 1)
+	} else {
+		*obj = key
+	}
+	return 0
+}
+
+/******************
+ * _PyCode_New()
+ ******************/
+
+// _PyCodeConstructor holds the fields of a new code object: CPython's
+// struct _PyCodeConstructor (Include/internal/pycore_code.h). orochi: C's
+// code, linetable and exceptiontable are bytes objects, which hold
+// CPython's encoding of the instructions, their positions and the
+// exception table; here they are orochi's instructions, positions and
+// handlers (marshal decodes its encoding of them).
+type _PyCodeConstructor struct {
+	/* metadata */
+	filename *StrObject
+	name     *StrObject
+	qualname *StrObject
+	flags    int
+
+	/* the code */
+	code        []bytecode.Instr
+	firstlineno int
+	linetable   []bytecode.Position
+
+	/* used by the code */
+	consts *TupleObject
+	names  *TupleObject
+
+	/* mapping frame offsets to information */
+	localsplusnames *TupleObject // Tuple of strings
+	localspluskinds Value        // Bytes object, one byte per variable
+
+	/* args (within varnames) */
+	argcount        int
+	posonlyargcount int
+	kwonlyargcount  int
+
+	/* needed to create the frame */
+	stacksize int
+
+	/* used by the eval loop */
+	exceptiontable []bytecode.Handler
+}
+
+// intern_strings interns the strs of tuple, raising SystemError for an
+// item that is not a str. orochi: C makes them immortal
+// (_PyUnicode_InternImmortal), which orochi has no equivalent of.
+func intern_strings(ts *ThreadState, tuple *TupleObject) int {
+	for i := PyTuple_GET_SIZE(tuple) - 1; i >= 0; i-- {
+		v := tuple.ObItem[i]
+		if v.IsNULL() || !PyUnicode_CheckExact(v) {
+			PyErr_SetString(ts, PyExc_SystemError, "non-string found in code slot")
+			return -1
+		}
+		tuple.ObItem[i] = PyUnicode_InternMortal(ts, asStr(v)).value()
+	}
+	return 0
+}
+
+/* Intern constants. In the default build, this interns selected string
+   constants. In the free-threaded build, this also interns non-string
+   constants. */
+// orochi: the default build's.
+func intern_constants(ts *ThreadState, tuple *TupleObject, modified *bool) int {
+	for i := PyTuple_GET_SIZE(tuple) - 1; i >= 0; i-- {
+		v := tuple.ObItem[i]
+		if PyUnicode_CheckExact(v) {
+			if should_intern_string(asStr(v)) {
+				w := v
+				v = PyUnicode_InternMortal(ts, asStr(v)).value()
+				if !Is(w, v) {
+					PyTuple_SET_ITEM(tuple, i, v)
+					if modified != nil {
+						*modified = true
+					}
+				}
+			}
+		} else if PyTuple_CheckExact(v) {
+			if intern_constants(ts, asTuple(v), nil) < 0 {
+				return -1
+			}
+		} else if PyFrozenSet_CheckExact(v) {
+			tmp := PySequence_Tuple(ts, v)
+			if tmp.IsNULL() {
+				return -1
+			}
+			tmpModified := false
+			if intern_constants(ts, asTuple(tmp), &tmpModified) < 0 {
+				return -1
+			}
+			if tmpModified {
+				v = PyFrozenSet_New(ts, tmp)
+				if v.IsNULL() {
+					return -1
+				}
+
+				PyTuple_SET_ITEM(tuple, i, v)
+				if modified != nil {
+					*modified = true
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// init_code fills co with the fields of con and the values derived from
+// them.
+func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
+	nlocalsplus := PyTuple_GET_SIZE(con.localsplusnames)
+	nlocals, ncellvars, nfreevars := get_localsplus_counts(bytesData(con.localspluskinds))
+	// orochi: C raises a stacksize of 0 to 1, a slot of the evaluation
+	// stack; orochi's stacksize counts the temporary registers, which may
+	// be none.
+
+	co.coFilename = PyUnicode_InternMortal(ts, con.filename)
+	co.coName = PyUnicode_InternMortal(ts, con.name)
+	co.coQualname = PyUnicode_InternMortal(ts, con.qualname)
+	co.coFlags = con.flags
+
+	co.coFirstlineno = con.firstlineno
+	co.coPositions = con.linetable
+
+	co.coConsts = con.consts
+	co.coNames = con.names
+
+	co.coLocalsplusnames = con.localsplusnames
+	co.coLocalspluskindsObject = con.localspluskinds
+	co.coLocalspluskinds = bytesData(con.localspluskinds)
+
+	co.coArgcount = con.argcount
+	co.coPosonlyargcount = con.posonlyargcount
+	co.coKwonlyargcount = con.kwonlyargcount
+
+	co.coStacksize = con.stacksize
+
+	co.coExceptiontable = con.exceptiontable
+
+	/* derived values */
+	co.coNlocalsplus = nlocalsplus
+	co.coNlocals = nlocals
+	// orochi: a frame has no specials (FRAME_SPECIALS_SIZE) in its
+	// registers.
+	co.coFramesize = nlocalsplus + con.stacksize
+	co.coNcellvars = ncellvars
+	co.coNfreevars = nfreevars
 	co.coVersion = ts.interp.nextCodeVersion()
+
+	co.code = con.code
+}
+
+// remove_column_info returns the positions of locations without their
+// columns, as C rewrites each entry of the line table that has a position
+// as an entry of the kind PY_CODE_LOCATION_INFO_NO_COLUMNS: its end line
+// becomes its line.
+func remove_column_info(locations []bytecode.Position) []bytecode.Position {
+	positions := slices.Clone(locations)
+	for i := range positions {
+		p := &positions[i]
+		if p.Line < 0 {
+			continue
+		}
+		p.EndLine, p.Col, p.EndCol = p.Line, -1, -1
+	}
+	return positions
+}
+
+// intern_code_constants interns the names, the str constants and the
+// localsplus names of con.
+func intern_code_constants(ts *ThreadState, con *_PyCodeConstructor) int {
+	if intern_strings(ts, con.names) < 0 {
+		return -1
+	}
+	if intern_constants(ts, con.consts, nil) < 0 {
+		return -1
+	}
+	if intern_strings(ts, con.localsplusnames) < 0 {
+		return -1
+	}
+	return 0
+}
+
+/* The caller is responsible for ensuring that the given data is valid. */
+
+// _PyCode_New returns the code object of con, or nil with an exception
+// set.
+func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
+	if intern_code_constants(ts, con) < 0 {
+		return nil
+	}
+
+	// Compact the linetable if we are opted out of debug
+	// ranges.
+	if _Py_GetConfig(ts).CodeDebugRanges == 0 {
+		con.linetable = remove_column_info(con.linetable)
+	}
+
+	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}
+	init_code(ts, co, con)
 	return co
 }
 
@@ -382,4 +847,131 @@ func init() {
 		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
 	)
+}
+
+/******************
+ * other API
+ ******************/
+
+// _PyCode_ConstantKey returns the key of the constant op, which compares
+// equal to the key of another constant only when the two are the same
+// constant: 0, 0.0, -0.0 and False compare equal but have different keys.
+// The compiler merges the constants of equal keys, and code_richcompare
+// compares the keys of the constants.
+func _PyCode_ConstantKey(ts *ThreadState, op Value) Value {
+	var key Value
+
+	/* Py_None and Py_Ellipsis are singletons. */
+	if Is(op, Py_None) || Is(op, Py_Ellipsis) ||
+		PyLong_CheckExact(op) ||
+		PyUnicode_CheckExact(op) ||
+		/* code_richcompare() uses _PyCode_ConstantKey() internally */
+		PyCode_Check(op) {
+		/* Objects of these types are always different from object of other
+		 * type and from tuples. */
+		key = op
+	} else if PyBool_Check(op) || PyBytes_CheckExact(op) {
+		/* Make booleans different from integers 0 and 1.
+		 * Avoid BytesWarning from comparing bytes with strings. */
+		key = PyTuple_Pack(typeValue(Py_TYPE(op)), op)
+	} else if PyFloat_CheckExact(op) {
+		d := PyFloat_AS_DOUBLE(op)
+		/* all we need is to make the tuple different in either the 0.0
+		 * or -0.0 case from all others, just to avoid the "coercion".
+		 */
+		if d == 0.0 && math.Copysign(1.0, d) < 0.0 {
+			key = PyTuple_Pack(typeValue(Py_TYPE(op)), op, Py_None)
+		} else {
+			key = PyTuple_Pack(typeValue(Py_TYPE(op)), op)
+		}
+	} else if PyComplex_CheckExact(op) {
+		/* For the complex case we must make complex(x, 0.)
+		   different from complex(x, -0.) and complex(0., y)
+		   different from complex(-0., y), for any x and y.
+		   All four complex zeros must be distinguished.*/
+		z := PyComplex_AsCComplex(ts, op)
+		real_negzero := z.real == 0.0 && math.Copysign(1.0, z.real) < 0.0
+		imag_negzero := z.imag == 0.0 && math.Copysign(1.0, z.imag) < 0.0
+		/* use True, False and None singleton as tags for the real and imag
+		 * sign, to make tuples different */
+		if real_negzero && imag_negzero {
+			key = PyTuple_Pack(typeValue(Py_TYPE(op)), op, Py_True)
+		} else if imag_negzero {
+			key = PyTuple_Pack(typeValue(Py_TYPE(op)), op, Py_False)
+		} else if real_negzero {
+			key = PyTuple_Pack(typeValue(Py_TYPE(op)), op, Py_None)
+		} else {
+			key = PyTuple_Pack(typeValue(Py_TYPE(op)), op)
+		}
+	} else if PyTuple_CheckExact(op) {
+		items := asTuple(op).ObItem
+		tuple := make([]Value, len(items))
+
+		for i, item := range items {
+			item_key := _PyCode_ConstantKey(ts, item)
+			if item_key.IsNULL() {
+				return NULL
+			}
+
+			tuple[i] = item_key
+		}
+
+		key = PyTuple_Pack(tupleFromSlice(tuple).value(), op)
+	} else if PyFrozenSet_CheckExact(op) {
+		pos := 0
+		var item Value
+		var hash Py_hash_t
+
+		tuple := make([]Value, 0, PySet_GET_SIZE(op))
+
+		for _PySet_NextEntry(op, &pos, &item, &hash) {
+			item_key := _PyCode_ConstantKey(ts, item)
+			if item_key.IsNULL() {
+				return NULL
+			}
+
+			tuple = append(tuple, item_key)
+		}
+		set := PyFrozenSet_New(ts, tupleFromSlice(tuple).value())
+		if set.IsNULL() {
+			return NULL
+		}
+
+		key = PyTuple_Pack(set, op)
+		return key
+	} else if PySlice_Check(op) {
+		slice := asSlice(op)
+
+		start_key := _PyCode_ConstantKey(ts, slice.start)
+		if start_key.IsNULL() {
+			return NULL
+		}
+
+		stop_key := _PyCode_ConstantKey(ts, slice.stop)
+		if stop_key.IsNULL() {
+			return NULL
+		}
+
+		step_key := _PyCode_ConstantKey(ts, slice.step)
+		if step_key.IsNULL() {
+			return NULL
+		}
+
+		slice_key := PySlice_New(start_key, stop_key, step_key)
+		if slice_key.IsNULL() {
+			return NULL
+		}
+
+		key = PyTuple_Pack(slice_key, op)
+	} else {
+		/* for other types, use the object identifier as a unique identifier
+		 * to ensure that they are seen as unequal. */
+		obj_id := builtin_id_of(op) // PyLong_FromVoidPtr(op)
+		if obj_id.IsNULL() {
+			return NULL
+		}
+
+		key = PyTuple_Pack(obj_id, op)
+	}
+	return key
 }

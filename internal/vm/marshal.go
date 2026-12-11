@@ -27,7 +27,6 @@ import (
 	"io/fs"
 	"math/big"
 	"math/bits"
-	"strings"
 	"unsafe"
 )
 
@@ -466,6 +465,7 @@ func w_count_refs(v Value, p *WFILE, depth int) {
 		w_count_refs(co.coConsts.value(), p, depth+1)
 		w_count_refs(co.coNames.value(), p, depth+1)
 		w_count_refs(co.coLocalsplusnames.value(), p, depth+1)
+		w_count_refs(co.coLocalspluskindsObject, p, depth+1)
 		w_count_refs(co.coFilename.value(), p, depth+1)
 		w_count_refs(co.coName.value(), p, depth+1)
 		w_count_refs(co.coQualname.value(), p, depth+1)
@@ -749,7 +749,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		w_object(ts, co.coConsts.value(), p)
 		w_object(ts, co.coNames.value(), p)
 		w_object(ts, co.coLocalsplusnames.value(), p)
-		w_object(ts, PyBytes_FromString(string(co.coLocalspluskinds)), p)
+		w_object(ts, co.coLocalspluskindsObject, p)
 		w_object(ts, co.coFilename.value(), p)
 		w_object(ts, co.coName.value(), p)
 		w_object(ts, co.coQualname.value(), p)
@@ -1346,13 +1346,18 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 				}
 				break
 			}
-			// orochi: the bytes are read before the object is made, as
-			// it holds them (C makes it first and copies them in).
+			// orochi: the bytes are read before the object is made, which
+			// C makes first, so that a size past the end of the data does
+			// not make an object of that size.
 			ptr, ok := r_string(ts, int(n), p)
 			if !ok {
 				break
 			}
-			v = PyBytes_FromStringAndSize(strings.Clone(ptr))
+			v = PyBytes_FromStringAndSizeNULL(ts, int(n))
+			if v.IsNULL() {
+				break
+			}
+			copy(bytesData(v), ptr)
 			retval = v
 			if flag != 0 {
 				retval = r_ref(ts, retval, flag, p)
@@ -1688,8 +1693,8 @@ func r_read_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
 
 // r_code_object reads the rest of a TYPE_CODE with the flag flag: the case
 // TYPE_CODE of r_object, in a function of its own as the code object's
-// fields need. orochi: _PyCode_Validate and _PyCode_New are
-// marshal_code.go's r_code_validate and r_code_new.
+// fields need. orochi: _PyCode_Validate is marshal_code.go's
+// r_code_validate, and r_code_new calls _PyCode_New.
 func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	var v Value
 	var idx int

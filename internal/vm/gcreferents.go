@@ -1,0 +1,456 @@
+// The traversal behind gc.get_referents: CPython's tp_traverse functions
+// of the central object types, with the subtype_traverse composition of
+// instances of classes.
+//
+// orochi: TypeObject has no tp_traverse slot (Go's collector traces the
+// objects, so the types do not carry one). gcTraverse dispatches on the
+// type instead. Types whose traversal is not translated here are scanned
+// from their Go layout (gcReflectTraverse): every Value and object
+// pointer of the instance struct is a referent, except the object header
+// and the weak-reference lists. That scan is a close approximation of the
+// tp_traverse functions, not a field-by-field translation of them; where
+// CPython does not visit an object that cannot be part of a cycle (the
+// names of a type or of a descriptor, say), the scan can return more. The
+// central types above are translated exactly so that the containers, the
+// instances of classes, functions, modules and types match CPython.
+
+package vm
+
+import (
+	"reflect"
+	"unsafe"
+)
+
+// gcReferentScanner appends the objects a traversal visits to result.
+type gcReferentScanner struct {
+	ts     *ThreadState
+	result Value
+	err    int
+
+	// seen are the non-object Go pointers reflectScan has already scanned:
+	// implementation structures may be cyclic even when the Python objects
+	// are not.
+	seen map[gcScanPointer]bool
+}
+
+type gcScanPointer struct {
+	typ reflect.Type
+	ptr uintptr
+}
+
+// visit is gcReferentScanner's visitproc.
+func (s *gcReferentScanner) visit(obj Value) {
+	if s.err != 0 || obj.IsNULL() {
+		return
+	}
+	if PyList_Append(s.ts, s.result, obj) < 0 {
+		s.err = -1
+	}
+}
+
+// visitproc is the visitproc form of visit, for the traversals that take
+// one (capsules).
+func (s *gcReferentScanner) visitproc(ts *ThreadState, obj Value, arg any) int {
+	s.visit(obj)
+	return s.err
+}
+
+// visitPointer visits the object p points to when p is not nil.
+func visitPointer[T any](s *gcReferentScanner, p *T) {
+	if p != nil {
+		s.visit(valueOf(p))
+	}
+}
+
+// gcTraverse visits the direct referents of obj, as Py_TYPE(obj)'s
+// tp_traverse would.
+func gcTraverse(ts *ThreadState, obj, result Value) int {
+	s := &gcReferentScanner{ts: ts, result: result, seen: map[gcScanPointer]bool{}}
+	gcTraverseObject(s, obj)
+	return s.err
+}
+
+// gcTraverseObject visits the direct referents of obj with s.
+func gcTraverseObject(s *gcReferentScanner, obj Value) {
+	if PyType_Check(obj) {
+		gcTypeTraverse(s, asType(obj))
+		return
+	}
+
+	tp := Py_TYPE(obj)
+	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && tp.layout.extOffset != 0 {
+		// subtype_traverse: the slots first, then the instance dict, the
+		// heap type and the referents of the solid built-in base.
+		l := tp.layout
+		ext := instExtOf(obj, l)
+		for i := 0; i < l.nslots && i < len(ext.slots); i++ {
+			s.visit(ext.slots[i])
+		}
+		base := gcSolidBase(tp)
+		if base.TpDictoffset == 0 {
+			if dictptr := _PyObject_ComputedDictPointer(obj); dictptr != nil && *dictptr != nil {
+				s.visit((*dictptr).value())
+			}
+		}
+		s.visit(typeValue(tp))
+		gcTraverseBuiltin(s, obj, base)
+		return
+	}
+	gcTraverseBuiltin(s, obj, tp)
+}
+
+// gcSolidBase returns the nearest base of tp that is not a heap type: the
+// built-in type whose struct begins the instances of tp.
+func gcSolidBase(tp *TypeObject) *TypeObject {
+	for tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.TpBase != nil {
+		tp = tp.TpBase
+	}
+	return tp
+}
+
+// gcTypeTraverse is type_traverse of typeobject.c, without tp_cache
+// (orochi: there is none).
+func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
+	/* There's no need to visit others because they can't be involved
+	   in cycles:
+	   type->tp_subclasses is a list of weak references,
+	   ((PyHeapTypeObject *)type)->ht_slots is a tuple of strings,
+	   ((PyHeapTypeObject *)type)->ht_*name are strings.
+	*/
+	visitPointer(s, t.TpDict)
+	visitPointer(s, t.TpMro)
+	visitPointer(s, t.TpBases)
+	visitPointer(s, t.TpBase)
+	s.visit(t.HtModule)
+}
+
+// gcTraverseInterpreterFrame is _PyFrame_Traverse. orochi: every
+// register of the localsplus is live (frame.go), where CPython visits the
+// values below the stack pointer.
+func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame) {
+	visitPointer(s, frame.frameObj)
+	s.visit(frame.fLocals)
+	s.visit(frame.fFuncobj)
+	s.visit(frame.fExecutable)
+	for _, v := range frame.localsplus {
+		s.visit(v)
+	}
+}
+
+// gcBaseExceptionTraverse is BaseException_traverse.
+func gcBaseExceptionTraverse(s *gcReferentScanner, obj Value) {
+	self := asBaseException(obj)
+	visitPointer(s, self.dict)
+	visitPointer(s, self.args)
+	s.visit(self.notes)
+	s.visit(self.traceback)
+	s.visit(self.cause)
+	s.visit(self.context)
+}
+
+// gcExceptionTraverse is the tp_traverse of the exception type typ.
+func gcExceptionTraverse(s *gcReferentScanner, obj Value, typ *TypeObject) {
+	switch {
+	case PyType_IsSubtype(typ, PyExc_BaseExceptionGroup):
+		self := cast[PyBaseExceptionGroupObject](obj.O)
+		s.visit(self.msg)
+		s.visit(self.excs)
+		s.visit(self.excsStr)
+	case PyType_IsSubtype(typ, PyExc_OSError):
+		self := cast[PyOSErrorObject](obj.O)
+		s.visit(self.myerrno)
+		s.visit(self.strerror)
+		s.visit(self.filename)
+		s.visit(self.filename2)
+	case PyType_IsSubtype(typ, PyExc_ImportError):
+		self := cast[PyImportErrorObject](obj.O)
+		s.visit(self.msg)
+		s.visit(self.name)
+		s.visit(self.path)
+		s.visit(self.nameFrom)
+	case PyType_IsSubtype(typ, PyExc_StopIteration):
+		s.visit(cast[PyStopIterationObject](obj.O).value)
+	case PyType_IsSubtype(typ, PyExc_SystemExit):
+		s.visit(cast[PySystemExitObject](obj.O).code)
+	case PyType_IsSubtype(typ, PyExc_AttributeError):
+		self := cast[PyAttributeErrorObject](obj.O)
+		s.visit(self.obj)
+		s.visit(self.name)
+	case PyType_IsSubtype(typ, PyExc_NameError):
+		s.visit(cast[PyNameErrorObject](obj.O).name)
+	case PyType_IsSubtype(typ, PyExc_SyntaxError):
+		self := cast[PySyntaxErrorObject](obj.O)
+		s.visit(self.msg)
+		s.visit(self.filename)
+		s.visit(self.lineno)
+		s.visit(self.offset)
+		s.visit(self.endLineno)
+		s.visit(self.endOffset)
+		s.visit(self.text)
+		s.visit(self.printFileAndLine)
+		s.visit(self.metadata)
+	}
+	gcBaseExceptionTraverse(s, obj)
+}
+
+// gcTraverseBuiltin visits the referents of obj as the built-in type typ.
+// obj may be the instance of a class derived from typ: its memory starts
+// with typ's struct.
+func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
+	switch {
+	case PyType_FastSubclass(typ, Py_TPFLAGS_LIST_SUBCLASS):
+		// list_traverse.
+		l := asList(obj)
+		for i := len(l.ObItem) - 1; i >= 0; i-- {
+			s.visit(l.ObItem[i])
+		}
+	case PyType_FastSubclass(typ, Py_TPFLAGS_TUPLE_SUBCLASS):
+		// tuple_traverse.
+		t := asTuple(obj)
+		for i := len(t.ObItem) - 1; i >= 0; i-- {
+			s.visit(t.ObItem[i])
+		}
+	case PyType_FastSubclass(typ, Py_TPFLAGS_DICT_SUBCLASS):
+		// dict_traverse. orochi has no split tables.
+		d := asDict(obj)
+		entries := DK_ENTRIES(d.maKeys)
+		n := d.maKeys.dkNentries
+		if DK_IS_UNICODE(d.maKeys) {
+			for i := 0; i < n; i++ {
+				s.visit(entries[i].meValue)
+			}
+		} else {
+			for i := 0; i < n; i++ {
+				if !entries[i].meValue.IsNULL() {
+					s.visit(entries[i].meValue)
+					s.visit(entries[i].meKey)
+				}
+			}
+		}
+	case typ == &PySet_Type || typ == &PyFrozenSet_Type:
+		// set_traverse.
+		so := asSet(obj)
+		pos := 0
+		var entry *setentry
+		for set_next(so, &pos, &entry) {
+			s.visit(entry.key)
+		}
+	case typ == &PyCell_Type:
+		s.visit(asCell(obj).obRef)
+	case typ == &PyFunction_Type:
+		// func_traverse.
+		f := asFunction(obj)
+		visitPointer(s, f.funcCode)
+		visitPointer(s, f.funcGlobals)
+		visitPointer(s, f.funcBuiltins)
+		s.visit(f.funcModule)
+		visitPointer(s, f.funcDefaults)
+		visitPointer(s, f.funcKwdefaults)
+		s.visit(f.funcDoc)
+		s.visit(f.funcName)
+		visitPointer(s, f.funcDict)
+		visitPointer(s, f.funcClosure)
+		s.visit(f.funcAnnotations)
+		s.visit(f.funcAnnotate)
+		s.visit(f.funcTypeparams)
+		s.visit(f.funcQualname)
+	case typ == &PyModule_Type:
+		// module_traverse. orochi's built-in modules have no m_traverse;
+		// the objects their mdState refers to are implementation state,
+		// except where the state itself is scanned through another object.
+		visitPointer(s, asModule(obj).mdDict)
+	case typ == &PyMethod_Type:
+		m := asMethod(obj)
+		s.visit(m.imFunc)
+		s.visit(m.imSelf)
+	case typ == &PyInstanceMethod_Type:
+		s.visit(cast[PyInstanceMethodObject](obj.O).fn)
+	case PyType_IsSubtype(typ, &PyCFunction_Type):
+		// meth_traverse.
+		m := cast[PyCFunctionObject](obj.O)
+		visitPointer(s, m.mClass)
+		s.visit(m.mSelf)
+		s.visit(m.mModule)
+	case typ == &PySlice_Type:
+		sl := asSlice(obj)
+		s.visit(sl.start)
+		s.visit(sl.stop)
+		s.visit(sl.step)
+	case typ == &PyMethodDescr_Type || typ == &PyClassMethodDescr_Type ||
+		typ == &PyMemberDescr_Type || typ == &PyGetSetDescr_Type || typ == &PyWrapperDescr_Type:
+		// descr_traverse visits the type, not the names (strings, which
+		// cannot be part of a cycle).
+		visitPointer(s, asDescr(obj).dType)
+	case PyType_FastSubclass(typ, Py_TPFLAGS_BASE_EXC_SUBCLASS):
+		gcExceptionTraverse(s, obj, typ)
+	case typ == &PyFilter_Type:
+		self := _filterobject_CAST(obj)
+		s.visit(self.it)
+		s.visit(self.fn)
+	case typ == &PyMap_Type:
+		self := _mapobject_CAST(obj)
+		s.visit(self.iters)
+		s.visit(self.fn)
+	case typ == &PyZip_Type:
+		// orochi: result, the tuple CPython reuses, is gone (bltinmodule.go).
+		s.visit(_zipobject_CAST(obj).ittuple)
+	case typ == &PyEnum_Type:
+		// orochi: en_result is gone (enumobject.go); one is a borrowed
+		// reference, so neither is a referent.
+		self := _enumobject_CAST(obj)
+		s.visit(self.en_sit)
+		s.visit(self.en_longindex)
+	case typ == &PyFrame_Type:
+		// frame_traverse, without f_overwritten_fast_locals (frame.go).
+		f := asFrame(obj)
+		visitPointer(s, f.fBack)
+		s.visit(f.fTrace)
+		s.visit(f.fExtraLocals)
+		s.visit(f.fLocalsCache)
+		if f.fFrame != nil && f.fFrame.owner == FRAME_OWNED_BY_FRAME_OBJECT {
+			gcTraverseInterpreterFrame(s, f.fFrame)
+		}
+	case typ == &PyGen_Type || typ == &PyCoro_Type || typ == &PyAsyncGen_Type:
+		// gen_traverse; async_gen_traverse first visits the finalizer.
+		gen := _PyGen_CAST(obj)
+		if typ == &PyAsyncGen_Type {
+			s.visit(gen.giOriginOrFinalizer)
+		}
+		s.visit(gen.giName)
+		s.visit(gen.giQualname)
+		if gen.giFrameState != FRAME_CLEARED {
+			gcTraverseInterpreterFrame(s, &gen.giIframe)
+		} else {
+			s.visit(gen.giIframe.fExecutable)
+		}
+		s.visit(gen.giExcState.excValue)
+	case typ == &_PyCoroWrapper_Type:
+		visitPointer(s, cast[PyCoroWrapper](obj.O).cwCoroutine)
+	case typ == &PyTraceBack_Type:
+		tb := asTraceback(obj)
+		visitPointer(s, tb.tbNext)
+		visitPointer(s, tb.tbFrame)
+	case typ == &PyMemoryView_Type:
+		// memory_traverse. view.obj is not visited: the managed buffer
+		// owns the exporter.
+		visitPointer(s, _PyMemoryView_CAST(obj).mbuf)
+	case typ == &_PyManagedBuffer_Type:
+		s.visit(cast[_PyManagedBufferObject](obj.O).master.Obj)
+	case typ == &_PyMemoryIter_Type:
+		visitPointer(s, cast[memoryiterobject](obj.O).itSeq)
+	case typ == &PyCapsule_Type:
+		// capsule_traverse is already translated in capsule.go.
+		if capsule_traverse(s.ts, obj, s.visitproc, nil) != 0 && s.err == 0 {
+			s.err = -1
+		}
+	default:
+		gcReflectTraverse(s, obj, typ)
+	}
+}
+
+var (
+	gcReflectObjectType    = reflect.TypeOf(Object{})
+	gcReflectValueType     = reflect.TypeOf(Value{})
+	gcReflectWeakrefListTp = reflect.TypeOf(weakrefList{})
+)
+
+// gcReflectTraverse scans obj, laid out as typ's layout, for the object
+// references of its Go fields. See the file comment for the approximation.
+func gcReflectTraverse(s *gcReferentScanner, obj Value, typ *TypeObject) {
+	l := typ.layout
+	if l == nil || l.goType == nil {
+		return
+	}
+	v := reflect.NewAt(l.goType, unsafe.Pointer(obj.O)).Elem()
+	s.reflectScan(v)
+}
+
+// isPythonObjectStruct reports whether t is the struct of a Python object:
+// its first field is the Object header.
+func isPythonObjectStruct(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.NumField() != 0 && t.Field(0).Type == gcReflectObjectType
+}
+
+// pythonObjectPointer returns the Value of p, a pointer to the struct of a
+// Python object.
+func pythonObjectPointer(t reflect.Type, ptr unsafe.Pointer) (Value, bool) {
+	if ptr == nil {
+		return NULL, true
+	}
+	if t.Elem() == gcReflectObjectType || isPythonObjectStruct(t.Elem()) {
+		return objectValue((*Object)(ptr)), true
+	}
+	return NULL, false
+}
+
+// reflectScan scans v for Python object references.
+func (s *gcReferentScanner) reflectScan(v reflect.Value) {
+	if s.err != 0 || !v.IsValid() {
+		return
+	}
+	t := v.Type()
+	if t == gcReflectValueType {
+		n := v.FieldByName("N").Uint()
+		of := v.FieldByName("O")
+		var o *Object
+		if !of.IsNil() {
+			o = (*Object)(unsafe.Pointer(of.Pointer()))
+		}
+		s.visit(Value{N: n, O: o})
+		return
+	}
+
+	switch v.Kind() {
+	case reflect.Struct:
+		if t == gcReflectObjectType {
+			// The type in the object header is not a referent of the
+			// traversal of a built-in object. Instances of heap types visit
+			// their type explicitly in gcTraverseObject.
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			field := t.Field(i)
+			if i == 0 && field.Type == gcReflectObjectType {
+				continue
+			}
+			s.reflectScan(v.Field(i))
+		}
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		if obj, ok := pythonObjectPointer(t, v.UnsafePointer()); ok {
+			s.visit(obj)
+			return
+		}
+		if t.Elem() == gcReflectWeakrefListTp {
+			return
+		}
+		key := gcScanPointer{typ: t, ptr: v.Pointer()}
+		if s.seen[key] {
+			return
+		}
+		s.seen[key] = true
+		s.reflectScan(v.Elem())
+	case reflect.Interface:
+		if !v.IsNil() {
+			s.reflectScan(v.Elem())
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.IsNil() {
+			return
+		}
+		for i := 0; i < v.Len(); i++ {
+			s.reflectScan(v.Index(i))
+		}
+	case reflect.Map:
+		if v.IsNil() {
+			return
+		}
+		iter := v.MapRange()
+		for iter.Next() {
+			s.reflectScan(iter.Key())
+			s.reflectScan(iter.Value())
+		}
+	}
+}

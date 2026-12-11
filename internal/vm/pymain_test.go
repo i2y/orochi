@@ -2,6 +2,7 @@ package vm
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,7 +12,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -60,7 +63,12 @@ type pymainResult struct {
 func runPymainOrochi(args []string, stdin string, env []string) pymainResult {
 	var stdout, stderr bytes.Buffer
 	status := py_BytesMain(append([]string{"orochi"}, args...), strings.NewReader(stdin), &stdout, &stderr, env)
-	return pymainResult{stdout.String(), stderr.String(), status}
+	out, errout := stdout.String(), stderr.String()
+	if executable, err := os.Executable(); err == nil {
+		out = strings.ReplaceAll(out, executable, "orochi")
+		errout = strings.ReplaceAll(errout, executable, "orochi")
+	}
+	return pymainResult{out, errout, status}
 }
 
 // runPymainCPython runs CPython with args, the standard input stdin and
@@ -81,8 +89,29 @@ func runPymainCPython(t *testing.T, python, progname string, args []string, stdi
 		}
 		status = exitStatus(exitErr)
 	}
-	fix := func(s string) string { return strings.ReplaceAll(s, progname, "orochi") }
+	fix := func(s string) string {
+		s = strings.ReplaceAll(s, cpythonExecutable(t, python), "orochi")
+		s = strings.ReplaceAll(s, progname, "orochi")
+		return strings.ReplaceAll(s, python, "orochi")
+	}
 	return pymainResult{fix(stdout.String()), fix(stderr.String()), status}
+}
+
+var cpythonExecutables sync.Map
+
+// cpythonExecutable returns sys.executable of the CPython at python.
+func cpythonExecutable(t *testing.T, python string) string {
+	t.Helper()
+	if executable, ok := cpythonExecutables.Load(python); ok {
+		return executable.(string)
+	}
+	out, err := exec.Command(python, "-c", "import sys; print(sys.executable)").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := strings.TrimSuffix(string(out), "\n")
+	cpythonExecutables.Store(python, executable)
+	return executable
 }
 
 // exitStatus returns the exit status of the process of err, or 128 plus
@@ -173,19 +202,8 @@ func TestPymain(t *testing.T) {
 		{name: "missing file absolute", args: []string{filepath.Join(dir, "nope.py")}},
 		{name: "script argv", args: []string{script, "a", "b"}},
 		{name: "-x", args: []string{"-x", skipFirst}},
-		{name: "uncaught exception in a file", args: []string{raises},
-			differs: noTraceback,
-			want: pymainResult{"", "Traceback (most recent call last):\n" +
-				"  File \"" + raises + "\", line 4, in <module>\n" +
-				"    f()\n" +
-				"  File \"" + raises + "\", line 2, in f\n" +
-				"    return 1/0\n" +
-				"ZeroDivisionError: division by zero\n", 1}},
-		{name: "directory", args: []string{dir},
-			differs: "CPython runs a directory with runpy, which the import system (importlib) " +
-				"finds a FileFinder for; orochi's has no importers of files yet (sys.path_hooks is " +
-				"empty), so PyImport_GetImporter finds no importer and the directory is opened as a file",
-			want: pymainResult{"", "orochi: '" + dir + "' is a directory, cannot continue\n", 1}},
+		{name: "uncaught exception in a file", args: []string{raises}},
+		{name: "directory", args: []string{dir}},
 
 		// The standard input.
 		{name: "stdin", args: []string{}, stdin: "import sys\nprint(sys.argv)\n"},
@@ -224,11 +242,7 @@ func TestPymain(t *testing.T) {
 		{name: "-X options", args: []string{"-X", "a=b", "-X", "c", "-c", "import sys; print(sys._xoptions)"}},
 		{name: "warning options", args: []string{"-W", "error", "-bb", "-X", "dev", "-W", "ignore::DeprecationWarning", "-c",
 			"import sys; print(sys.warnoptions, sys.flags.bytes_warning, sys.flags.dev_mode)"},
-			env:     []string{"PYTHONWARNINGS=default::UserWarning,,once"},
-			differs: "the warnings module, a source file of Lib/, cannot be imported: the import system has no importers of files yet",
-			want: pymainResult{"['default', 'default::UserWarning', 'once', 'error', 'ignore::DeprecationWarning', 'error::BytesWarning'] 2 True\n",
-				"'import warnings' failed; traceback:\n" +
-					"ModuleNotFoundError: No module named 'warnings'\n", 0}},
+			env: []string{"PYTHONWARNINGS=default::UserWarning,,once"}},
 
 		// The end of the program.
 		{name: "SystemExit(3)", args: []string{"-c", "raise SystemExit(3)"}},
@@ -240,20 +254,9 @@ func TestPymain(t *testing.T) {
 		{name: "SystemExit -1", args: []string{"-c", "raise SystemExit(-1)"}},
 		{name: "SystemExit object", args: []string{"-c", "raise SystemExit([1, 2])"}},
 		{name: "output without a newline", args: []string{"-c", "import sys; sys.stdout.write('x'); sys.stderr.write('y')"}},
-		{name: "uncaught exception", args: []string{"-c", "print('before'); 1/0"},
-			differs: noTraceback,
-			want: pymainResult{"before\n", "Traceback (most recent call last):\n" +
-				"  File \"<string>\", line 1, in <module>\n" +
-				"ZeroDivisionError: division by zero\n", 1}},
-		{name: "KeyboardInterrupt", args: []string{"-c", "raise KeyboardInterrupt"},
-			differs: noTraceback,
-			want: pymainResult{"", "Traceback (most recent call last):\n" +
-				"  File \"<string>\", line 1, in <module>\n" +
-				"KeyboardInterrupt\n", 130}},
-		{name: "SyntaxError", args: []string{"-c", "1 +"},
-			differs: noTraceback,
-			want: pymainResult{"", "  File \"<string>\", line 0\n" +
-				"SyntaxError: invalid syntax (<string>, line 1)\n", 1}},
+		{name: "uncaught exception", args: []string{"-c", "print('before'); 1/0"}},
+		{name: "KeyboardInterrupt", args: []string{"-c", "raise KeyboardInterrupt"}},
+		{name: "SyntaxError", args: []string{"-c", "1 +"}},
 
 		// The finalization: the audit event of interpreter_clear, after
 		// which the hooks of sys.addaudithook are cleared, so that
@@ -269,13 +272,7 @@ func TestPymain(t *testing.T) {
 		{name: "-i", args: []string{"-i", "-c", "x = 1"}},
 
 		// What is not translated.
-		{name: "-m", args: []string{"-m", "json.tool"},
-			differs: "runpy, frozen, cannot be run: the importlib package, which it imports, is a source file of Lib/, " +
-				"and the import system has no importers of files yet",
-			want: pymainResult{"", "Could not import runpy._run_module_as_main\n" +
-				"Traceback (most recent call last):\n" +
-				"  File \"<frozen runpy>\", line 14, in <module>\n" +
-				"ModuleNotFoundError: No module named 'importlib'\n", 1}},
+		{name: "-m", args: []string{"-m", "json.tool"}},
 	}
 	runPymainCases(t, python, progname, cases)
 }
@@ -444,6 +441,7 @@ func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 			if c.noLocale {
 				env = withoutLocale(env)
 			}
+			env = append(env, testPythonpathEnv())
 			env = append(env, c.env...)
 			want := runPymainCPython(t, python, progname, c.args, c.stdin, env)
 			got := runPymainOrochi(c.args, c.stdin, env)
@@ -675,6 +673,109 @@ print(json.dumps(out))
 		if got != want[i] {
 			t.Errorf("Py_EncodeLocale(%U): got %v, want %v", cps, got, want[i])
 		}
+	}
+}
+
+// compilePycForTest compiles source to the .pyc file cfile with orochi
+// or with CPython. Each writes the marshal format of its own code objects
+// under its own magic number (import.go's PYC_MAGIC_NUMBER for orochi).
+func compilePycForTest(t *testing.T, python string, orochi bool, source, cfile string, env []string) {
+	t.Helper()
+	code := "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)"
+	if orochi {
+		got := runPymainOrochi([]string{"-c", code, source, cfile}, "", env)
+		if got.status != 0 || got.stdout != "" || got.stderr != "" {
+			t.Fatalf("orochi py_compile: %+v", got)
+		}
+		return
+	}
+	cmd := exec.Command(python, "-c", code, source, cfile)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("CPython py_compile: %v\n%s", err, out)
+	}
+}
+
+// writePycForTest writes a .pyc file with the magic number and the bytes
+// after the 16-byte header.
+func writePycForTest(t *testing.T, path string, magic uint32, rest []byte) {
+	t.Helper()
+	data := make([]byte, 16+len(rest))
+	binary.LittleEndian.PutUint32(data, magic)
+	copy(data[16:], rest)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPymainPycFile runs .pyc files. CPython's and orochi's code objects
+// and magic numbers differ, so each implementation compiles the same
+// source itself; the runs are then compared.
+func TestPymainPycFile(t *testing.T) {
+	python, progname := pymainCPython(t)
+	dir := t.TempDir()
+	source := filepath.Join(dir, "script.py")
+	pyc := filepath.Join(dir, "script.pyc")
+	if err := os.WriteFile(source, []byte("import sys\nprint('ran', __name__, type(__loader__).__name__, __file__ == sys.argv[0], __cached__ is None)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := append(cpytest.Env(), testPythonpathEnv())
+
+	compilePycForTest(t, python, false, source, pyc, env)
+	want := runPymainCPython(t, python, progname, []string{pyc, "arg"}, "", env)
+	compilePycForTest(t, python, true, source, pyc, env)
+	got := runPymainOrochi([]string{pyc, "arg"}, "", env)
+	if got != want {
+		t.Errorf("valid .pyc: got %+v, want %+v", got, want)
+	}
+
+	magicText := strings.TrimSpace(runCPython(t, "import importlib.util; print(int.from_bytes(importlib.util.MAGIC_NUMBER, 'little'))"))
+	magic64, err := strconv.ParseUint(magicText, 10, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpythonMagic := uint32(magic64)
+	// marshal.dumps(42), with marshal's reference flag.
+	marshalledInt := []byte{0xe9, 42, 0, 0, 0}
+	cases := []struct {
+		name string
+		rest []byte
+		// correctMagic is false for a bad magic number; size, when not
+		// zero, truncates the file to size bytes.
+		correctMagic bool
+		size         int64
+	}{
+		{"bad magic", marshalledInt, false, 0},
+		{"bad code", marshalledInt, true, 0},
+		{"short header", nil, true, 8},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cpyMagic := cpythonMagic
+			orochiMagic := uint32(PYC_MAGIC_NUMBER_TOKEN)
+			if !c.correctMagic {
+				cpyMagic = 0
+				orochiMagic = 0
+			}
+			writeAndRun := func(magic uint32, orochi bool) pymainResult {
+				writePycForTest(t, pyc, magic, c.rest)
+				if c.size != 0 {
+					if err := os.Truncate(pyc, c.size); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if orochi {
+					return runPymainOrochi([]string{pyc}, "", env)
+				}
+				return runPymainCPython(t, python, progname, []string{pyc}, "", env)
+			}
+			want := writeAndRun(cpyMagic, false)
+			got := writeAndRun(orochiMagic, true)
+			if got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

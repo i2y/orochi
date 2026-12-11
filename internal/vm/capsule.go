@@ -10,10 +10,10 @@
 // so capsule_dealloc is left out and nothing calls the destructor, which
 // a capsule keeps for PyCapsule_GetDestructor. TypeObject has no
 // tp_traverse and tp_clear (no type has them; see gcmodule.go), so
-// capsule_traverse and capsule_clear are not slots of PyCapsule_Type and
-// nothing calls them or the functions that _PyCapsule_SetTraverse gives a
-// capsule; there are no lists of tracked objects to add the capsule to
-// either (_PyObject_GC_TRACK).
+// capsule_traverse and capsule_clear are not slots of PyCapsule_Type.
+// gc.get_referents calls capsule_traverse (gcreferents.go), but nothing
+// calls capsule_clear, and there are no lists of tracked objects to add
+// the capsule to (_PyObject_GC_TRACK).
 
 package vm
 

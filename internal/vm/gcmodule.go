@@ -28,11 +28,11 @@
 //   - There are no generations of tracked objects: get_count() counts the
 //     collections of the younger generations but no allocations (its first
 //     count stays 0); get_objects() and get_referrers() return empty lists;
-//     get_referents() visits nothing, as no type has tp_traverse (Go traces
-//     the objects); freeze() only resets the counts, and get_freeze_count()
-//     is 0. The DEBUG_STATS lines show no objects, DEBUG_COLLECTABLE,
+//     freeze() only resets the counts, and get_freeze_count() is 0. The
+//     DEBUG_STATS lines show no objects, DEBUG_COLLECTABLE,
 //     DEBUG_UNCOLLECTABLE and DEBUG_SAVEALL find none, and gc.garbage stays
-//     empty.
+//     empty. get_referents() is the exception: it traverses the objects as
+//     gcreferents.go describes, without tp_traverse slots.
 //   - is_tracked() follows CPython's rules for objects made and not
 //     untracked since: an object is tracked when its type has
 //     Py_TPFLAGS_HAVE_GC (a type only when it is a heap type), except an
@@ -1024,17 +1024,18 @@ func gc_get_referrers_impl(ts *ThreadState, module, objs Value) Value {
 }
 
 // append_referrents appends to result the objects that the objects of
-// args refer to. orochi: no type has tp_traverse (Go's collector traces
-// the objects), so there is nothing to visit, and referentsvisit, which
-// appends what tp_traverse visits, is gone.
+// args refer to (C spells "referrents" with two rs). orochi: gcTraverse
+// takes the place of Py_TYPE(obj)->tp_traverse (gcreferents.go), and its
+// scanner's visit of referentsvisit appends what it visits.
 func append_referrents(ts *ThreadState, result Value, args *TupleObject) int {
 	for i := 0; i < PyTuple_GET_SIZE(args); i++ {
 		obj := PyTuple_GET_ITEM(args, i)
 		if !_PyObject_IS_GC(obj) {
 			continue
 		}
-
-		// traverseproc traverse = Py_TYPE(obj)->tp_traverse is NULL.
+		if gcTraverse(ts, obj, result) < 0 {
+			return -1
+		}
 	}
 	return 0
 }

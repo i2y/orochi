@@ -942,14 +942,13 @@ func _PyStaticMethod_GetFunc(self Value) Value { return cast[staticmethod](self.
 
 func init() {
 	PyFunction_Type = TypeObject{
-		TpName:       "function",
-		TpBasicsize:  160,
-		TpRepr:       func_repr,
-		TpCall:       func_vectorcall,
-		TpVectorcall: func_vectorcall,
-		TpGetattro:   PyObject_GenericGetAttr,
-		TpSetattro:   PyObject_GenericSetAttr,
-		TpFlags:      Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_HAVE_VECTORCALL | Py_TPFLAGS_METHOD_DESCRIPTOR,
+		TpName:      "function",
+		TpBasicsize: 160,
+		TpRepr:      func_repr,
+		TpCall:      func_vectorcall,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpSetattro:  PyObject_GenericSetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_HAVE_VECTORCALL | Py_TPFLAGS_METHOD_DESCRIPTOR,
 		TpDoc: "function(code, globals, name=None, argdefs=None, closure=None,\n" +
 			"         kwdefaults=None)\n--\n\n" +
 			"Create a function object.\n\n" +
