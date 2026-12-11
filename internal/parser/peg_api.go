@@ -23,10 +23,18 @@ const (
 	PyCF_OPTIMIZED_AST          = 0x8000 | PyCF_ONLY_AST
 )
 
+// PyCompilerFlags is C's PyCompilerFlags. CfFeatureVersion is the minor
+// version of Python 3 whose grammar a parse with PyCF_ONLY_AST accepts.
+// C's _PyCompilerFlags_INIT sets it to PY_MINOR_VERSION; a Go literal with
+// PyCF_ONLY_AST must set it too, as its zero value is Python 3.0's grammar.
 type PyCompilerFlags struct {
 	CfFlags          int
 	CfFeatureVersion int
 }
+
+// PY_MINOR_VERSION is the minor version of the Python whose grammar the
+// parser translates, 3.14.
+const PY_MINOR_VERSION = 14
 
 // ParserOptions carries what CPython reads from the interpreter state.
 type ParserOptions struct {
@@ -87,8 +95,8 @@ func _PyPegen_run_parser_from_string(str []byte, startRule int, filename string,
 		return nil, exc
 	}
 	parserFlags := compute_parser_flags(flags)
-	featureVersion := 14
-	if flags != nil && flags.CfFlags&PyCF_ONLY_AST != 0 && flags.CfFeatureVersion != 0 {
+	featureVersion := PY_MINOR_VERSION
+	if flags != nil && flags.CfFlags&PyCF_ONLY_AST != 0 {
 		featureVersion = flags.CfFeatureVersion
 	}
 	p := _PyPegen_Parser_New(tok, startRule, parserFlags, featureVersion, nil)
@@ -120,7 +128,7 @@ func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename
 		return nil, exc
 	}
 	parserFlags := compute_parser_flags(flags)
-	p := _PyPegen_Parser_New(tok, startRule, parserFlags, 14, errcode)
+	p := _PyPegen_Parser_New(tok, startRule, parserFlags, PY_MINOR_VERSION, errcode)
 	applyParserOptions(p, opts)
 	result := _PyPegen_run_parser(p)
 	if result == nil {

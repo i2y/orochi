@@ -188,8 +188,8 @@ func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 	case *ast.ImportFrom:
 		return c.codegenImportFrom(x)
 	case *ast.Global, *ast.Nonlocal:
-		// Binding declarations are symtable-only.
-		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		// Binding declarations are symtable-only: codegen_visit_stmt
+		// emits nothing for them, so they have no line of their own.
 	case *ast.FunctionDef:
 		return c.codegenFunctionDef(x, false)
 	case *ast.AsyncFunctionDef:
@@ -243,8 +243,8 @@ func (c *compiler) codegenStoreTarget(t ast.ExprTy, value int32) *pyerr.Exceptio
 		if ex := c.visitExpr(x.Value, obj); ex != nil {
 			return ex
 		}
-		ni := c.addName(string(x.Attr))
-		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, int32(ni), value)
+		ni := c.addopName(string(x.Attr))
+		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, ni, value)
 		return nil
 	case *ast.Subscript:
 		obj, sl := c.u.regs.alloc(), c.u.regs.alloc()
@@ -321,7 +321,7 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 		if ex := c.visitExpr(t.Value, obj); ex != nil {
 			return ex
 		}
-		ni := int32(c.addName(string(t.Attr)))
+		ni := c.addopName(string(t.Attr))
 		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(LOC(t), bytecode.OpLoadAttr, 0, r, obj, ni); return nil }
 		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, ni, r); return nil }
 	case *ast.Subscript:

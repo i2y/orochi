@@ -22,7 +22,7 @@ type behaviorSignature struct {
 }
 
 func signatureOf(src string, x *expectedResult) behaviorSignature {
-	_, exc, _ := parseGoSource([]byte(src), "<string>", Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST}, false)
+	_, exc, _ := parseGoSource([]byte(src), "<string>", Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST, CfFeatureVersion: PY_MINOR_VERSION}, false)
 	s := behaviorSignature{pyOK: x.OK, goOK: exc == nil}
 	if x.Error != nil {
 		s.pyType = x.Error.Type

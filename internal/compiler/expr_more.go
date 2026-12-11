@@ -53,8 +53,8 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 			if ex := c.visitExpr(at.Value, obj); ex != nil {
 				return ex
 			}
-			ni := c.addName(string(at.Attr))
-			c.u.seq.emit(LOC(at), bytecode.OpLoadMethod, 0, base, obj, int32(ni))
+			ni := c.addopName(string(at.Attr))
+			c.u.seq.emit(LOC(at), bytecode.OpLoadMethod, 0, base, obj, ni)
 		}
 	} else {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
@@ -151,26 +151,26 @@ func (c *compiler) fvcOparg(conversion int) (int, *pyerr.Exception) {
 	return 0, c.systemError("Unrecognized conversion character %d", conversion)
 }
 
-func (c *compiler) codegenFormattedValue(x *ast.FormattedValue, dst int32) *pyerr.Exception {
-	loc := LOC(x)
+// codegenFormattedValue translates codegen_formatted_value.
+func (c *compiler) codegenFormattedValue(e *ast.FormattedValue, dst int32) *pyerr.Exception {
+	conversion := e.Conversion
+	// The expression to be formatted.
 	v := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Value, v); ex != nil {
+	if ex := c.visitExpr(e.Value, v); ex != nil {
 		return ex
 	}
-	if x.Conversion != -1 {
-		oparg, ex := c.fvcOparg(x.Conversion)
+	loc := LOC(e)
+	if conversion != -1 {
+		oparg, ex := c.fvcOparg(conversion)
 		if ex != nil {
 			return ex
 		}
 		c.u.seq.emit(loc, bytecode.OpConvertValue, 0, v, v, int32(oparg))
 	}
-	if x.FormatSpec != nil {
+	if e.FormatSpec != nil {
+		// Evaluate the format spec, and update our opcode arg.
 		spec := c.u.regs.alloc()
-		if j, ok := x.FormatSpec.(*ast.JoinedStr); ok {
-			if ex := c.codegenJoinedStr(j.Values, spec, false); ex != nil {
-				return ex
-			}
-		} else if ex := c.visitExpr(x.FormatSpec, spec); ex != nil {
+		if ex := c.visitExpr(e.FormatSpec, spec); ex != nil {
 			return ex
 		}
 		c.u.seq.emit(loc, bytecode.OpFormatWithSpec, 0, dst, v, spec)
@@ -180,33 +180,142 @@ func (c *compiler) codegenFormattedValue(x *ast.FormattedValue, dst int32) *pyer
 	return nil
 }
 
-// codegenInterpolation is codegen_interpolation: BUILD_INTERPOLATION reads
-// the value, the expression's text and the format spec from a run of
+// codegenTemplateStr translates codegen_template_str: BUILD_TEMPLATE takes
+// the tuple of the strings, with an empty string before an interpolation
+// that follows an interpolation or starts the template and after one that
+// ends it, and the tuple of the interpolations.
+//
+// orochi: flowgraph.c's fold_tuple_of_constants turns the strings'
+// LOAD_CONSTs and their BUILD_TUPLE into one LOAD_CONST of the tuple, at
+// the BUILD_TUPLE's location, when there are at most
+// _PY_STACK_USE_GUIDELINE of them; orochi folds them here, when every
+// string is a Constant, as it folds the tuples of codegen_defaults and of
+// Tuple displays. The BUILD_TUPLE of no interpolations folds into the
+// empty tuple the same way.
+func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exception {
+	loc := LOC(e)
+	values := e.Values
+
+	lastWasInterpolation := true
+	stringslen := 0
+	foldable := true
+	for _, value := range values {
+		if _, ok := value.(*ast.Interpolation); ok {
+			if lastWasInterpolation {
+				stringslen++
+			}
+			lastWasInterpolation = true
+		} else {
+			if _, ok := value.(*ast.Constant); !ok {
+				foldable = false
+			}
+			stringslen++
+			lastWasInterpolation = false
+		}
+	}
+	if lastWasInterpolation {
+		stringslen++
+	}
+	strings := c.u.regs.alloc()
+	if foldable && stringslen <= _PY_STACK_USE_GUIDELINE {
+		items := make([]bytecode.Const, 0, stringslen)
+		lastWasInterpolation = true
+		for _, value := range values {
+			if _, ok := value.(*ast.Interpolation); ok {
+				if lastWasInterpolation {
+					items = append(items, bytecode.Const{Kind: bytecode.ConstStr})
+				}
+				lastWasInterpolation = true
+			} else {
+				items = append(items, constFromPython(value.(*ast.Constant).Value))
+				lastWasInterpolation = false
+			}
+		}
+		if lastWasInterpolation {
+			items = append(items, bytecode.Const{Kind: bytecode.ConstStr})
+		}
+		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: items})
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, strings, int32(idx), 0)
+	} else {
+		run := c.u.regs.allocRun(stringslen)
+		i := int32(0)
+		lastWasInterpolation = true
+		for _, value := range values {
+			if _, ok := value.(*ast.Interpolation); ok {
+				if lastWasInterpolation {
+					c.emitLoadConst(loc, run+i, ast.Str(""))
+					i++
+				}
+				lastWasInterpolation = true
+			} else {
+				if ex := c.visitExpr(value, run+i); ex != nil {
+					return ex
+				}
+				i++
+				lastWasInterpolation = false
+			}
+		}
+		if lastWasInterpolation {
+			c.emitLoadConst(loc, run+i, ast.Str(""))
+		}
+		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, strings, run, int32(stringslen))
+	}
+
+	interpolationslen := 0
+	for _, value := range values {
+		if _, ok := value.(*ast.Interpolation); ok {
+			interpolationslen++
+		}
+	}
+	interpolations := c.u.regs.alloc()
+	if interpolationslen == 0 {
+		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple})
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, interpolations, int32(idx), 0)
+	} else {
+		run := c.u.regs.allocRun(interpolationslen)
+		i := int32(0)
+		for _, value := range values {
+			if ip, ok := value.(*ast.Interpolation); ok {
+				if ex := c.codegenInterpolation(ip, run+i); ex != nil {
+					return ex
+				}
+				i++
+			}
+		}
+		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, interpolations, run, int32(interpolationslen))
+	}
+	c.u.seq.emit(loc, bytecode.OpBuildTemplate, 0, dst, strings, interpolations)
+	return nil
+}
+
+// codegenInterpolation translates codegen_interpolation: BUILD_INTERPOLATION
+// reads the value, the expression's text and the format spec from a run of
 // registers, and its flags are CPython's oparg (bit 0: a format spec; the
 // conversion from bit 2).
-func (c *compiler) codegenInterpolation(x *ast.Interpolation, dst int32) *pyerr.Exception {
-	loc := LOC(x)
+func (c *compiler) codegenInterpolation(e *ast.Interpolation, dst int32) *pyerr.Exception {
+	loc := LOC(e)
 	n := 2
-	if x.FormatSpec != nil {
+	if e.FormatSpec != nil {
 		n = 3
 	}
 	run := c.u.regs.allocRun(n)
 
-	if ex := c.visitExpr(x.Value, run); ex != nil {
+	if ex := c.visitExpr(e.Value, run); ex != nil {
 		return ex
 	}
-	c.emitLoadConst(loc, run+1, x.Str)
+	c.emitLoadConst(loc, run+1, e.Str)
 
 	oparg := 2
-	if x.FormatSpec != nil {
+	if e.FormatSpec != nil {
 		oparg++
-		if ex := c.visitExpr(x.FormatSpec, run+2); ex != nil {
+		if ex := c.visitExpr(e.FormatSpec, run+2); ex != nil {
 			return ex
 		}
 	}
 
-	if x.Conversion != -1 {
-		fvc, ex := c.fvcOparg(x.Conversion)
+	conversion := e.Conversion
+	if conversion != -1 {
+		fvc, ex := c.fvcOparg(conversion)
 		if ex != nil {
 			return ex
 		}
@@ -217,40 +326,41 @@ func (c *compiler) codegenInterpolation(x *ast.Interpolation, dst int32) *pyerr.
 	return nil
 }
 
-func (c *compiler) codegenJoinedStr(values []ast.ExprTy, dst int32, template bool) *pyerr.Exception {
-	if len(values) == 0 {
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr})
-		loc := noLocation
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+// codegenJoinedStr translates codegen_joined_str.
+func (c *compiler) codegenJoinedStr(e *ast.JoinedStr, dst int32) *pyerr.Exception {
+	loc := LOC(e)
+	valueCount := len(e.Values)
+	if valueCount > _PY_STACK_USE_GUIDELINE {
+		// ''.join([values...]): the method and its self, then the list.
+		empty := c.u.regs.alloc()
+		c.emitLoadConst(loc, empty, ast.Str(""))
+		base := c.u.regs.allocRun(3)
+		c.u.seq.emit(loc, bytecode.OpLoadMethod, 0, base, empty, c.addopName("join"))
+		c.u.seq.emit(loc, bytecode.OpBuildList, 0, base+2, base+2, 0)
+		for _, value := range e.Values {
+			v := c.u.regs.alloc()
+			if ex := c.visitExpr(value, v); ex != nil {
+				return ex
+			}
+			c.u.seq.emit(loc, bytecode.OpListAppend, 0, base+2, v, 0)
+		}
+		c.u.seq.emit(loc, bytecode.OpCall, 0, dst, base, 1)
 		return nil
 	}
-	base := c.u.regs.allocRun(len(values))
-	var loc location = noLocation
-	for i, v := range values {
-		if i == 0 {
-			loc = LOC(v)
-		}
-		if f, ok := v.(*ast.FormattedValue); ok && !template {
-			if ex := c.codegenFormattedValue(f, base+int32(i)); ex != nil {
+	switch valueCount {
+	case 0:
+		c.emitLoadConst(loc, dst, ast.Str(""))
+	case 1:
+		// VISIT_SEQ of the one value leaves it as the result.
+		return c.visitExpr(e.Values[0], dst)
+	default:
+		base := c.u.regs.allocRun(valueCount)
+		for i, value := range e.Values {
+			if ex := c.visitExpr(value, base+int32(i)); ex != nil {
 				return ex
 			}
-		} else if ip, ok := v.(*ast.Interpolation); ok && template {
-			if ex := c.codegenInterpolation(ip, base+int32(i)); ex != nil {
-				return ex
-			}
-		} else if ex := c.visitExpr(v, base+int32(i)); ex != nil {
-			return ex
 		}
-	}
-	if template {
-		// The constant strings of a template are the even-indexed values in CPython's
-		// construction. Here the pieces are already a contiguous run; BuildTemplate
-		// receives separate string and interpolation starts as ops.go specifies.
-		// orochi: this simple implementation preserves value order but is not yet
-		// CPython's exact even/odd split for nested formats.
-		c.u.seq.emit(loc, bytecode.OpBuildTemplate, 0, dst, base, base)
-	} else {
-		c.u.seq.emit(loc, bytecode.OpBuildString, 0, dst, base, int32(len(values)))
+		c.u.seq.emit(loc, bytecode.OpBuildString, 0, dst, base, int32(valueCount))
 	}
 	return nil
 }

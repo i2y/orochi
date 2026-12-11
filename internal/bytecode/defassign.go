@@ -133,10 +133,9 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 		r = addRun(r, in.B, 2*in.C)
 		w = append(w, in.A)
 	case OpBuildInterpolation:
-		r = append(r, in.B)
-		if in.C >= 0 {
-			r = append(r, in.C)
-		}
+		// The value, the expression's text and, with Flags&1, the format
+		// spec, as the loop reads them.
+		r = addRun(r, in.B, 2+int32(in.Flags&1))
 		w = append(w, in.A)
 	case OpBuildTemplate:
 		r = append(r, in.B, in.C)

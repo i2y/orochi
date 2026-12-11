@@ -279,7 +279,7 @@ func TestLibCorpus(t *testing.T) {
 	identical, different, skipped := 0, 0, 0
 	var details []string
 	for i, path := range files {
-		m, exc, warnings := parseGoSource(datas[i], path, Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST}, false)
+		m, exc, warnings := parseGoSource(datas[i], path, Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST, CfFeatureVersion: PY_MINOR_VERSION}, false)
 		x := &expected[i]
 		var mismatch []string
 		if x.OK {
@@ -393,7 +393,7 @@ func TestFileTokenizerDiagnostics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, exc, _ := parseGoSource(data, path, Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST}, true)
+		_, exc, _ := parseGoSource(data, path, Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST, CfFeatureVersion: PY_MINOR_VERSION}, true)
 		var got any
 		if exc != nil {
 			got = syntaxErrorAttributes(exc)

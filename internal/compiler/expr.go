@@ -275,9 +275,9 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		}
 		return c.codegenYieldFrom(x.Value, dst, false)
 	case *ast.JoinedStr:
-		return c.codegenJoinedStr(x.Values, dst, false)
+		return c.codegenJoinedStr(x, dst)
 	case *ast.TemplateStr:
-		return c.codegenJoinedStr(x.Values, dst, true)
+		return c.codegenTemplateStr(x, dst)
 	case *ast.FormattedValue:
 		return c.codegenFormattedValue(x, dst)
 	case *ast.Interpolation:
@@ -607,7 +607,7 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 		// zero is the first positional argument that zero-argument super uses.
 		c.u.seq.emit(loc, bytecode.OpMove, 0, base+2, 0, 0)
 	}
-	c.u.seq.emit(loc, bytecode.OpLoadSuperAttr, flags, dst, base, int32(c.addName(string(x.Attr))))
+	c.u.seq.emit(loc, bytecode.OpLoadSuperAttr, flags, dst, base, c.addopName(string(x.Attr)))
 	return true, nil
 }
 
@@ -640,14 +640,14 @@ func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception 
 	if ex := c.visitExpr(x.Value, v); ex != nil {
 		return ex
 	}
-	ni := c.addName(string(x.Attr))
+	ni := c.addopName(string(x.Attr))
 	switch x.Ctx {
 	case ast.Load:
-		c.u.seq.emit(loc, bytecode.OpLoadAttr, 0, dst, v, int32(ni))
+		c.u.seq.emit(loc, bytecode.OpLoadAttr, 0, dst, v, ni)
 	case ast.Store:
-		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, v, int32(ni), dst)
+		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, v, ni, dst)
 	case ast.Del:
-		c.u.seq.emit(loc, bytecode.OpDeleteAttr, 0, v, int32(ni), 0)
+		c.u.seq.emit(loc, bytecode.OpDeleteAttr, 0, v, ni, 0)
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ func BenchmarkParseLib(b *testing.B) {
 		datas[i] = d
 		total += len(d)
 	}
-	flags := &PyCompilerFlags{CfFlags: PyCF_ONLY_AST}
+	flags := &PyCompilerFlags{CfFlags: PyCF_ONLY_AST, CfFeatureVersion: PY_MINOR_VERSION}
 	b.ReportAllocs()
 	b.SetBytes(int64(total))
 	b.ResetTimer()

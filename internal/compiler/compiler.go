@@ -436,6 +436,16 @@ func (c *compiler) hiddenFastReg(name string) int32 {
 func (c *compiler) addConst(x bytecode.Const) int { return c.u.metadata.consts.add(x) }
 func (c *compiler) addName(x string) int          { return c.u.metadata.names.add(x) }
 
+// addopName is the co_names operand that codegen_addop_name (ADDOP_NAME)
+// gives an instruction for the name o: o mangled by _PyCompile_MaybeMangle
+// and added to the names. orochi: the opcode adjustments of
+// codegen_addop_name (LOAD_METHOD and the LOAD_SUPER_ATTR forms in the low
+// bits of the oparg) are orochi's separate operations and flags, chosen by
+// each caller. ADDOP_N (codegen_addop_o) adds a name unmangled: addName.
+func (c *compiler) addopName(o string) int32 {
+	return int32(c.addName(c.maybeMangle(o)))
+}
+
 func constFromPython(v ast.ConstantValue) bytecode.Const {
 	switch x := v.(type) {
 	case ast.NoneType:

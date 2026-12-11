@@ -103,7 +103,7 @@ func (c *compiler) codegenDeferredAnnotationsBody(loc location, deferred []ast.S
 				op := c.addFreevar("__conditional_annotations__")
 				c.u.seq.emit(sloc, bytecode.OpLoadDeref, 0, cond, op, 0)
 			} else {
-				c.u.seq.emit(sloc, bytecode.OpLoadGlobal, 0, cond, int32(c.addName("__conditional_annotations__")), 0)
+				c.u.seq.emit(sloc, bytecode.OpLoadGlobal, 0, cond, c.addopName("__conditional_annotations__"), 0)
 			}
 			in := c.u.regs.alloc()
 			c.u.seq.emit(sloc, bytecode.OpIn, 0, in, ir, cond)
@@ -338,52 +338,145 @@ func (c *compiler) codegenFunctionAnnotations(loc location, args ast.ArgumentsTy
 	return MAKE_FUNCTION_ANNOTATE, annotate, nil
 }
 
-// codegenAnnAssign translates codegen_annassign's annotation bookkeeping.
-// Non-simple annotation-expression warnings are handled separately by the
-// expression checker; this is the runtime and deferred-annotation part.
-func (c *compiler) codegenAnnAssign(x *ast.AnnAssign) *pyerr.Exception {
-	loc := LOC(x)
+// codegenCheckAnnExpr translates codegen_check_ann_expr: the expression
+// is evaluated and its value discarded. orochi: the POP_TOP is a NOP at
+// its location, which keeps its line where no other instruction has it.
+func (c *compiler) codegenCheckAnnExpr(e ast.ExprTy) *pyerr.Exception {
+	v := c.u.regs.alloc()
+	if ex := c.visitExpr(e, v); ex != nil {
+		return ex
+	}
+	c.u.seq.emit(LOC(e), bytecode.OpNop, 0, 0, 0, 0)
+	return nil
+}
+
+// codegenCheckAnnotation translates codegen_check_annotation.
+func (c *compiler) codegenCheckAnnotation(s *ast.AnnAssign) *pyerr.Exception {
+	// Annotations of complex targets does not produce anything
+	// under annotations future.
+	if c.future.FfFeatures&symtable.CO_FUTURE_ANNOTATIONS != 0 {
+		return nil
+	}
+	// Annotations are only evaluated in a module or class.
+	if c.u.scopeType == COMPILE_SCOPE_MODULE || c.u.scopeType == COMPILE_SCOPE_CLASS {
+		return c.codegenCheckAnnExpr(s.Annotation)
+	}
+	return nil
+}
+
+// codegenCheckAnnSubscr translates codegen_check_ann_subscr.
+func (c *compiler) codegenCheckAnnSubscr(e ast.ExprTy) *pyerr.Exception {
+	// We check that everything in a subscript is defined at runtime.
+	switch x := e.(type) {
+	case *ast.Slice:
+		if x.Lower != nil {
+			if ex := c.codegenCheckAnnExpr(x.Lower); ex != nil {
+				return ex
+			}
+		}
+		if x.Upper != nil {
+			if ex := c.codegenCheckAnnExpr(x.Upper); ex != nil {
+				return ex
+			}
+		}
+		if x.Step != nil {
+			if ex := c.codegenCheckAnnExpr(x.Step); ex != nil {
+				return ex
+			}
+		}
+		return nil
+	case *ast.Tuple:
+		// extended slice
+		for _, elt := range x.Elts {
+			if ex := c.codegenCheckAnnSubscr(elt); ex != nil {
+				return ex
+			}
+		}
+		return nil
+	default:
+		return c.codegenCheckAnnExpr(e)
+	}
+}
+
+// exprKindNumber is the value of e's kind in CPython's _expr_kind
+// enumeration, which starts at BoolOp_kind = 1.
+func exprKindNumber(e ast.ExprTy) int {
+	return int(e.NodeKind()-ast.BoolOp_kind) + 1
+}
+
+// codegenAnnAssign translates codegen_annassign.
+func (c *compiler) codegenAnnAssign(s *ast.AnnAssign) *pyerr.Exception {
+	loc := LOC(s)
+	targ := s.Target
 	futureAnnotations := c.future.FfFeatures&symtable.CO_FUTURE_ANNOTATIONS != 0
-	// The assignment itself is performed first.
-	if x.Value != nil {
+
+	// We perform the actual assignment first.
+	if s.Value != nil {
 		v := c.u.regs.alloc()
-		if ex := c.visitExpr(x.Value, v); ex != nil {
+		if ex := c.visitExpr(s.Value, v); ex != nil {
 			return ex
 		}
-		if ex := c.codegenStoreTarget(x.Target, v); ex != nil {
+		if ex := c.codegenStoreTarget(targ, v); ex != nil {
 			return ex
 		}
 	}
-	targ, isName := x.Target.(*ast.Name)
-	if isName && x.Simple != 0 && (c.u.scopeType == COMPILE_SCOPE_MODULE || c.u.scopeType == COMPILE_SCOPE_CLASS) {
-		if futureAnnotations {
-			av := c.u.regs.alloc()
-			if ex := c.codegenVisitAnnexpr(x.Annotation, av); ex != nil {
+	switch t := targ.(type) {
+	case *ast.Name:
+		// If we have a simple name in a module or class, store annotation.
+		if s.Simple != 0 &&
+			(c.u.scopeType == COMPILE_SCOPE_MODULE || c.u.scopeType == COMPILE_SCOPE_CLASS) {
+			if futureAnnotations {
+				av := c.u.regs.alloc()
+				if ex := c.codegenVisitAnnexpr(s.Annotation, av); ex != nil {
+					return ex
+				}
+				anns := c.u.regs.alloc()
+				c.u.seq.emit(loc, bytecode.OpLoadName, 0, anns, c.addopName("__annotations__"), 0)
+				mangled := c.maybeMangle(string(t.Id))
+				kr := c.u.regs.alloc()
+				ki := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: mangled})
+				c.u.seq.emit(loc, bytecode.OpLoadConst, 0, kr, int32(ki), 0)
+				c.u.seq.emit(loc, bytecode.OpStoreItem, 0, anns, kr, av)
+			} else {
+				conditionalAnnotationIndex, conditional := c.addDeferredAnnotation(s)
+				if conditional {
+					set := c.u.regs.alloc()
+					if c.u.scopeType == COMPILE_SCOPE_CLASS {
+						c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, set, c.addCellvar("__conditional_annotations__"), 0)
+					} else {
+						c.u.seq.emit(loc, bytecode.OpLoadName, 0, set, c.addopName("__conditional_annotations__"), 0)
+					}
+					ir := c.u.regs.alloc()
+					ci := c.addConst(bytecode.Const{Kind: bytecode.ConstInt, Int: int64(conditionalAnnotationIndex)})
+					c.u.seq.emit(loc, bytecode.OpLoadConst, 0, ir, int32(ci), 0)
+					// SET_ADD 1; POP_TOP: the set's register is not
+					// read again.
+					c.u.seq.emit(loc, bytecode.OpSetAdd, 0, set, ir, 0)
+				}
+			}
+		}
+	case *ast.Attribute:
+		if s.Value == nil {
+			if ex := c.codegenCheckAnnExpr(t.Value); ex != nil {
 				return ex
 			}
-			anns := c.u.regs.alloc()
-			c.loadName(loc, "__annotations__", anns)
-			kr := c.u.regs.alloc()
-			mangled := c.maybeMangle(string(targ.Id))
-			ki := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: mangled})
-			c.u.seq.emit(loc, bytecode.OpLoadConst, 0, kr, int32(ki), 0)
-			c.u.seq.emit(loc, bytecode.OpStoreItem, 0, anns, kr, av)
-		} else {
-			idx, conditional := c.addDeferredAnnotation(x)
-			if conditional {
-				set := c.u.regs.alloc()
-				if c.u.scopeType == COMPILE_SCOPE_CLASS {
-					// ADDOP_NAME(..., LOAD_DEREF, ..., cellvars)
-					op := c.addCellvar("__conditional_annotations__")
-					c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, set, op, 0)
-				} else {
-					c.u.seq.emit(loc, bytecode.OpLoadName, 0, set, int32(c.addName("__conditional_annotations__")), 0)
-				}
-				ir := c.u.regs.alloc()
-				ci := c.addConst(bytecode.Const{Kind: bytecode.ConstInt, Int: int64(idx)})
-				c.u.seq.emit(loc, bytecode.OpLoadConst, 0, ir, int32(ci), 0)
-				c.u.seq.emit(loc, bytecode.OpSetAdd, 0, set, ir, 0)
+		}
+	case *ast.Subscript:
+		if s.Value == nil {
+			if ex := c.codegenCheckAnnExpr(t.Value); ex != nil {
+				return ex
 			}
+			if ex := c.codegenCheckAnnSubscr(t.Slice); ex != nil {
+				return ex
+			}
+		}
+	default:
+		return c.systemError("invalid node type (%d) for annotated assignment", exprKindNumber(targ))
+	}
+	// Annotation is evaluated last.
+	if futureAnnotations && s.Simple == 0 {
+		if ex := c.codegenCheckAnnotation(s); ex != nil {
+			return ex
 		}
 	}
 	return nil

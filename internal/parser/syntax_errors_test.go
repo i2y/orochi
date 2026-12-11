@@ -9,6 +9,16 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 )
 
+// goFeatureVersion is the CfFeatureVersion for the feature version fv of
+// these comparisons, where 0 asks for none (CPython's request then has no
+// _feature_version): the current grammar, PY_MINOR_VERSION.
+func goFeatureVersion(fv int) int {
+	if fv == 0 {
+		return PY_MINOR_VERSION
+	}
+	return fv
+}
+
 func compareOneSource(t *testing.T, src string, mode int, flags int, fv int) (bool, string) {
 	t.Helper()
 	modes := modeName(mode)
@@ -17,7 +27,7 @@ func compareOneSource(t *testing.T, src string, mode int, flags int, fv int) (bo
 		req.FeatureVersion = &[2]int{3, fv}
 	}
 	x := runExpected(t, []parseRequest{req})[0]
-	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: fv}, false)
+	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: goFeatureVersion(fv)}, false)
 	var mismatch []string
 	if x.OK {
 		if exc != nil {
@@ -44,7 +54,7 @@ func compareOneSource(t *testing.T, src string, mode int, flags int, fv int) (bo
 }
 
 func compareWithExpected(src string, mode int, flags int, fv int, x *expectedResult) (bool, string) {
-	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: fv}, false)
+	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: goFeatureVersion(fv)}, false)
 	var mismatch []string
 	if x.OK {
 		if exc != nil {

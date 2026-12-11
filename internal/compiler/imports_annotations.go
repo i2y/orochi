@@ -31,11 +31,12 @@ func (c *compiler) codegenImport(x *ast.Import) *pyerr.Exception {
 		levelrun := c.u.regs.allocRun(2)
 		c.u.seq.emit(loc, bytecode.OpLoadInt, 0, levelrun, 0, 0)
 		c.emitLoadNone(loc, levelrun+1)
-		ni := c.addName(string(a.Name))
+		ni := c.addopName(string(a.Name))
 		res := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, int32(ni), levelrun)
+		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, ni, levelrun)
 		if a.Asname != "" {
-			// A dotted as-import imports the tail attributes one at a time.
+			// A dotted as-import imports the tail attributes one at a time
+			// (codegen_import_as: ADDOP_N, so they are not mangled).
 			cur := res
 			parts := strings.Split(string(a.Name), ".")
 			for _, p := range parts[1:] {
@@ -71,9 +72,9 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 
 	res := c.u.regs.alloc()
 	if x.Module != "" {
-		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, int32(c.addName(string(x.Module))), run)
+		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, c.addopName(string(x.Module)), run)
 	} else {
-		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, int32(c.addName("")), run)
+		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, c.addopName(""), run)
 	}
 	for i, alias := range x.Names {
 		if i == 0 && strings.HasPrefix(string(alias.Name), "*") {
@@ -82,7 +83,7 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 		}
 
 		v := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpImportFrom, 0, v, res, int32(c.addName(string(alias.Name))))
+		c.u.seq.emit(loc, bytecode.OpImportFrom, 0, v, res, c.addopName(string(alias.Name)))
 		storeName := string(alias.Name)
 		if alias.Asname != "" {
 			storeName = string(alias.Asname)
