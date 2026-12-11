@@ -173,6 +173,14 @@ def const_key(c):
         return code_key(c)
     if type(c) is tuple:
         return ('tuple', tuple([const_key(x) for x in c]))
+    if type(c) is frozenset:
+        # The iteration order of a frozenset constant is not part of what
+        # compiling decides: it depends on which of its elements interning
+        # replaced, which depends on what the process interned before.
+        # CPython drops interned strings when the last reference to them
+        # dies; orochi's interned strings do not die, as Go has no
+        # reference counting, so its order can differ from CPython's here.
+        return ('frozenset', tuple(sorted([const_key(x) for x in c], key=repr)))
     return (type(c).__name__, repr(c))
 
 def code_key(co):
@@ -1200,16 +1208,6 @@ func TestASTOptimize(t *testing.T) {
 	if !astStartupImports() {
 		t.Skip("the start-up does not import _ast")
 	}
-	const probe = `import _ast
-print(type(compile('__debug__', '<s>', 'eval', _ast.PyCF_OPTIMIZED_AST).body).__name__)
-print(compile('"doc"', '<s>', 'exec', _ast.PyCF_ONLY_AST, optimize=2).body[0].__class__.__name__)
-`
-	if out, _, _ := runOrochi(probe); out != "Constant\nPass\n" {
-		t.Skip("waits for internal/compiler/preprocess.go: its preprocess does not change the tree yet " +
-			"(no folding of __debug__, %-formats and pattern numbers for PyCF_OPTIMIZED_AST, and no " +
-			"removal of docstrings at optimization level 2), so compile() returns the tree it was given; got " +
-			strconv.Quote(out) + " for " + strconv.Quote("Constant\nPass\n"))
-	}
 	checkASTProgram(t, astTreePrelude+`
 def p(label, src, mode='exec', flags=PyCF_ONLY_AST, **kw):
     try:
@@ -1269,6 +1267,283 @@ for o in (-1, 0, 1, 2):
             print('optimize %d: AssertionError' % o, e)
         else:
             print('optimize %d:' % o, ns.get('__doc__', 'unset'), ns['f'].__doc__, ns['C'].__doc__)
+`)
+}
+
+// TestASTOptimizeDocstrings checks what compile() makes of docstrings at
+// each optimization level: the code objects' constants and their
+// CO_HAS_DOCSTRING flag, and the __doc__ of modules, classes and
+// functions. At level 2 the preprocessing (internal/compiler/preprocess.go)
+// removes the docstrings, putting a pass in place of a body that is only a
+// docstring, and makes a string statement that follows a removed docstring
+// an f-string, so that it does not become the docstring.
+//
+// orochi: the ints of range(256) are left out of the constants, which
+// CPython 3.14 loads with LOAD_SMALL_INT and orochi from co_consts; and so
+// is the case of a class body whose removed docstring is followed by a
+// string, as orochi keeps the constant of an expression statement that
+// CPython's flowgraph.c removes with its POP_TOP
+// (remove_redundant_nops_and_pairs), unless it is the first constant.
+func TestASTOptimizeDocstrings(t *testing.T) {
+	checkSameAsCPython(t, `
+CO_HAS_DOCSTRING = 0x4000000
+CodeType = type((lambda: 0).__code__)
+
+def show(co, depth=0):
+    consts = [c for c in co.co_consts
+              if not isinstance(c, CodeType) and not (type(c) is int and 0 <= c < 256)]
+    print('  ' * depth + co.co_name, bool(co.co_flags & CO_HAS_DOCSTRING), consts)
+    for c in co.co_consts:
+        if isinstance(c, CodeType):
+            show(c, depth + 1)
+
+srcs = {
+'full': """"mod doc"
+def f():
+    "f doc"
+    return 1
+class C:
+    "C doc"
+    def m(self):
+        '''m
+        doc'''
+        return 2
+async def g():
+    "g doc"
+    await x
+""",
+'only': '"only mod doc"\n',
+'fonly': 'def f():\n    "f only"\nclass C:\n    "C only"\n',
+'second': '"first"\n"second"\ndef f():\n    "f first"\n    "f second"\n    return 300\n',
+'nodoc': """x = 1
+def f():
+    x = "not first"
+    "not a doc"
+    return b"bytes"
+def g():
+    f"fstr {x}"
+def h():
+    b"bytes doc"
+lam = lambda: "lam"
+""",
+'concat': 'def f():\n    "a" "b"\n    return None\n',
+'tabs': 'def f():\n\t"""first\n\tsecond\n\t\tthird"""\nclass C:\n    "  x\\n    y"\n',
+'nested': 'def f():\n    "f"\n    def g():\n        "g"\n        class D:\n            "D"\n        return D\n    return g\n',
+}
+for name, src in srcs.items():
+    for o in (-1, 0, 1, 2):
+        print('==', name, o)
+        co = compile(src, '<s>', 'exec', optimize=o)
+        show(co)
+        ns = {'x': 0}
+        exec(co, ns)
+        for k in ('f', 'g', 'h', 'C', 'lam'):
+            if k in ns:
+                print(' ', k, repr(ns[k].__doc__))
+                if k == 'C' and 'm' in vars(ns[k]):
+                    print('  C.m', repr(ns[k].m.__doc__))
+                if name == 'nested' and k == 'f':
+                    g = ns['f']()
+                    print('  g', repr(g.__doc__), repr(g().__doc__))
+        print('  module', repr(ns.get('__doc__', 'unset')))
+`)
+}
+
+// TestASTOptimizeFinallyWarnings checks the SyntaxWarnings of PEP 765 that
+// the preprocessing issues when compile() compiles (not for PyCF_ONLY_AST):
+// for a return whose innermost function, loop or finally block is a
+// finally block, and a break or continue whose innermost one is a finally
+// block, and the SyntaxError that replaces a warning that a filter makes an
+// error. A class body is no function there, and the else of a loop is
+// outside it.
+//
+// orochi: the program uses _warnings, as orochi cannot import warnings
+// yet; and no break or continue is outside every loop, which orochi's
+// codegen does not reject yet in the else of a loop.
+func TestASTOptimizeFinallyWarnings(t *testing.T) {
+	checkSameAsCPython(t, `
+import _warnings
+srcs = [
+"""def f():
+    try:
+        pass
+    finally:
+        return 1
+""",
+"""for x in y:
+    try:
+        pass
+    finally:
+        break
+""",
+"""while x:
+    try:
+        pass
+    finally:
+        continue
+""",
+"""for o in p:
+    try:
+        pass
+    finally:
+        for x in y:
+            break
+        while z:
+            continue
+        for x in y:
+            pass
+        else:
+            break
+""",
+"""def f():
+    try:
+        pass
+    finally:
+        def g():
+            return 1
+        class C:
+            return 2
+        lambda: 3
+        while 1:
+            return 4
+""",
+"""for o in p:
+    try:
+        pass
+    finally:
+        try:
+            pass
+        finally:
+            pass
+        continue
+""",
+"""def f():
+    try:
+        pass
+    except* E:
+        pass
+    finally:
+        return
+""",
+"""async def f():
+    async for x in y:
+        try:
+            pass
+        finally:
+            break
+    try:
+        pass
+    finally:
+        async for x in y:
+            continue
+        return
+""",
+"""def f():
+    try:
+        return 1
+    except E:
+        return 2
+    else:
+        return 3
+    finally:
+        x = 1
+""",
+"""try:
+    pass
+finally:
+    return 0
+""",
+]
+for src in srcs:
+    print('==', flush=True)
+    try:
+        compile(src, '<s>', 'exec')
+    except SyntaxError as e:
+        print('SyntaxError', e.msg, e.lineno, e.offset, e.end_lineno, e.end_offset)
+    try:
+        compile(src, '<s>', 'exec', 0x400)  # PyCF_ONLY_AST
+    except SyntaxError as e:
+        print('ONLY_AST SyntaxError', e.msg)
+    _warnings.filters.insert(0, ('error', None, SyntaxWarning, None, 0))
+    try:
+        compile(src, '<s>', 'exec')
+    except SyntaxError as e:
+        print('error:', e.msg, e.lineno, e.offset, e.end_lineno, e.end_offset, repr(e.text))
+    del _warnings.filters[0]
+`)
+}
+
+// TestASTOptimizeFolding checks the trees of PyCF_OPTIMIZED_AST for many
+// %-formats (the rewrite into f-strings of optimize_format, and the units,
+// flags, widths, precisions and item counts that it leaves alone) and
+// pattern numbers (fold_const_match_patterns: signed zeros, the
+// mixed-mode complex arithmetic of C11 Annex G, ints too large for a
+// float, mapping keys, and hand-built trees).
+func TestASTOptimizeFolding(t *testing.T) {
+	checkASTProgram(t, astTreePrelude+`
+def q(label, src, mode='exec', flags=PyCF_OPTIMIZED_AST, **kw):
+    try:
+        t = compile(src, '<s>', mode, flags, **kw)
+    except Exception as e:
+        print(label, '->', type(e).__name__ + ':', e)
+        return
+    print(label, '=', dump(t))
+
+fmts = ['%s', '%r', '%a', '%5s', '%-5s', '%+5s', '% 5s', '%#5s', '%05s', '%-05s', '%10r', '%99a',
+        '%100s', '%.s', '%.0s', '%.5s', '%.10s', '%.99s', '%.100s', '%5.s', '%5.2s', '%-5.2s',
+        '%s%', '%', '%%', '%%%s', '%s%%', 'a%%b', '%(a)s', '%*s', '%.*s', '%c', '%d', '%i', '%x',
+        '%e', '%f', '%g', '%u', '\u00e9%s\u00fc', '\U0001f600%r', '\ud800%s', '%\u00e9', '%5\u00e9',
+        '', 'abc', '%s%s', '%s %s %s', '%-s', '%-.3s', '%0s', '%00s', '%010s', '%1', '%1.', '%1.2',
+        '%l', '%ls', '%s\n%r\t%a']
+for f in fmts:
+    n = f.count('%') - 2 * f.count('%%')
+    for k in sorted({max(n, 0), max(n - 1, 0), n + 1}):
+        args = ', '.join('a%d' % i for i in range(k))
+        src = repr(f) + ' % (' + args + (',' if k == 1 else '') + ')'
+        q(repr(f) + ' k=%d' % k, src, 'eval')
+q('starred', '"%s %s" % (*a, b)', 'eval')
+q('list', '"%s" % [a]', 'eval')
+q('name', '"%s" % a', 'eval')
+q('bytes', 'b"%s" % (a,)', 'eval')
+q('nested', '("%s" % (a,)) % (b,)', 'eval')
+q('inner tuple', '"%s" % (("%r" % (b,)),)', 'eval')
+q('implicit', '("%s"\n "x%r") % (a,\n b)', 'eval')
+q('debug arg', '"%s" % (__debug__,)', 'eval')
+q('kind u', 'u"%s" % (a,)', 'eval')
+q('other ops', '"%s" + (a,)', 'eval')
+q('ONLY_AST', '"%s" % (a,)', 'eval', PyCF_ONLY_AST)
+q('optimize 2', '"%s" % (a,)', 'eval', PyCF_OPTIMIZED_AST, optimize=2)
+q('fstring', 'f"{a}%s" % (b,)', 'eval')
+
+big = '1' + '0' * 400
+pats = ['-0', '-0.0', '-0j', '0j', '-0.0j', '0-0j', '0+0j', '-0-0j', '-0+0j', '-0.0-0j', '-0.0+0j',
+        '0.0-0j', '-1', '-1.5', '-1e308', '-1e309', '1e308+1e308j', '-1e308-1e308j', '1e309-1j',
+        '-' + big, big + '+1j', '-' + big + '-1j', big + '.0+1j', '0x10-2j', '-0b11+0o7j',
+        '-1_000', '1_0.5_0-2_0j', '-9223372036854775808', '18446744073709551616+0j',
+        '2**3', '"s"', 'b"b"', 'a.b', '-1 | 1+2j', '1+2j | -3-4j', 'None', 'True']
+for p in pats:
+    q('case ' + p, 'match x:\n    case ' + p + ':\n        pass\n')
+for k in ['-1', '1+2j', '-0.0-0j', big + '+1j', '"s"', 'None', 'False', 'a.b', '-' + big]:
+    q('key ' + k, 'match x:\n    case {' + k + ': _}:\n        pass\n')
+q('nested', 'match x:\n    case [(-1 | 2-3j), {-1j: [-2, C(-3, a=-4+5j)]}] if __debug__:\n        pass\n')
+q('ONLY_AST', 'match x:\n    case -1 | 1+2j:\n        pass\n', flags=PyCF_ONLY_AST)
+
+# Hand-built trees: the validator lets only numbers through.
+def Tm(pattern):
+    return fix(Module([Match(Name('x', Load()), [match_case(pattern, None, [Pass()])])], []))
+for v in [UnaryOp(USub(), Constant(5)), UnaryOp(USub(), Constant(2.5)), UnaryOp(USub(), Constant(3j)),
+          BinOp(Constant(1), _ast.Add(), Constant(2j)),
+          BinOp(UnaryOp(USub(), Constant(1.5)), Sub(), Constant(-0.0j)),
+          BinOp(Constant(10**400), _ast.Add(), Constant(1j)), UnaryOp(USub(), Constant(True)),
+          BinOp(Constant(1), _ast.Add(), Constant(2)), UnaryOp(UAdd(), Constant(1)),
+          UnaryOp(USub(), Constant('s'))]:
+    t = Tm(MatchValue(v))
+    try:
+        r = compile(t, '<t>', 'exec', PyCF_OPTIMIZED_AST)
+    except Exception as e:
+        print('tree ->', type(e).__name__ + ':', e)
+    else:
+        print('tree =', dump(r))
 `)
 }
 
@@ -1510,15 +1785,6 @@ for s in ([], H()):
 func TestASTFeatureVersionZero(t *testing.T) {
 	if !astStartupImports() {
 		t.Skip("the start-up does not import _ast")
-	}
-	const probe = `import _ast
-try:
-    compile('(a := 1)', '<s>', 'exec', _ast.PyCF_ONLY_AST, _feature_version=0)
-except SyntaxError:
-    print('SyntaxError')
-`
-	if out, _, _ := runOrochi(probe); out != "SyntaxError\n" {
-		t.Skip("waits for internal/parser/peg_api.go, which takes the feature version 0 for the current one")
 	}
 	checkASTProgram(t, astPrelude+`
 for v in (0, 1, 2, 3):
