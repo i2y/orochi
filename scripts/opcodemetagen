@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Generate orochi's Go tables of CPython's opcode metadata.
+
+Usage: scripts/opcodemetagen [cpython-src] [output]
+Defaults: third_party/cpython-src and internal/vm/zopcode_metadata.go.
+The metadata comes from Include/internal/pycore_opcode_metadata.h; the opcode
+numbers come from Include/opcode_ids.h, which that header includes.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+CPYTHON = "3.14.6"
+OPCODE_COUNT = 267
+DEOPT_COUNT = 256
+PSEUDO_COUNT = 11
+
+
+def fail(message):
+    raise SystemExit(f"opcodemetagen: {message}")
+
+
+def section(text, marker):
+    """Return the braced initializer body following marker."""
+    try:
+        start = text.index(marker)
+        start = text.index("{", start) + 1
+        end = text.index("\n};", start)
+    except ValueError:
+        fail(f"cannot find the initializer of {marker}")
+    return text[start:end]
+
+
+def function_switch(text, name):
+    """Return the body of the switch of the metadata function name."""
+    marker = f"int {name}(int opcode, int oparg)"
+    try:
+        start = text.index(marker)
+        start = text.index("switch(opcode) {", start)
+        end = text.index("\n    }\n}", start)
+    except ValueError:
+        fail(f"cannot find the switch of {name}")
+    return text[start:end]
+
+
+def prefix_opnames(expr, opcode_ids):
+    """Prefix every opcode identifier of expr with cpOpcode_."""
+    def repl(match):
+        name = match.group(0)
+        return "cpOpcode_" + name if name in opcode_ids else name
+    return re.sub(r"\b[A-Z][A-Z0-9_]*\b", repl, expr)
+
+
+def go_expr(expr, opcode_ids):
+    return prefix_opnames(expr.strip(), opcode_ids)
+
+
+def parse_returns(text, name, opcode_ids):
+    body = function_switch(text, name)
+    entries = []
+    for line_no, line in enumerate(body.splitlines(), 1):
+        match = re.match(r"\s*case\s+([A-Z][A-Z0-9_]*):\s*$", line)
+        if match:
+            entries.append([match.group(1), None, line_no])
+            continue
+        match = re.match(r"\s*return\s+([^;]+);\s*$", line)
+        if match and entries and entries[-1][1] is None:
+            entries[-1][1] = match.group(1)
+    missing = [op for op, expr, _ in entries if expr is None]
+    if missing:
+        fail(f"{name}: cases without a return: {', '.join(missing[:4])}")
+    seen = set()
+    for op, _, line_no in entries:
+        if op not in opcode_ids:
+            fail(f"{name}:{line_no}: unknown opcode {op}")
+        if op in seen:
+            fail(f"{name}:{line_no}: duplicate opcode {op}")
+        seen.add(op)
+    return [(op, go_expr(expr, opcode_ids)) for op, expr, _ in entries]
+
+
+def parse_opcode_ids(text):
+    ids = {}
+    for match in re.finditer(r"^#define\s+([A-Z][A-Z0-9_]*)\s+(\d+)\s*$", text, re.M):
+        ids[match.group(1)] = int(match.group(2))
+    required = ["CACHE", "YIELD_VALUE", "ENTER_EXECUTOR", "STORE_FAST_MAYBE_NULL",
+                "HAVE_ARGUMENT", "MIN_INSTRUMENTED_OPCODE"]
+    for name in required:
+        if name not in ids:
+            fail(f"opcode_ids.h has no {name}")
+    return ids
+
+
+def parse_metadata(text, opcode_ids):
+    body = section(text, "_PyOpcode_opcode_metadata[267] =")
+    pattern = re.compile(
+        r"^\s*\[([A-Z][A-Z0-9_]*)\]\s*=\s*\{\s*"
+        r"(true|false),\s*([^,]+),\s*([^}]+?)\s*\},?\s*$",
+        re.M,
+    )
+    entries = []
+    for match in pattern.finditer(body):
+        op, valid, fmt, flags = match.groups()
+        if op not in opcode_ids:
+            fail(f"opcode metadata: unknown opcode {op}")
+        entries.append((op, valid, fmt.strip(), flags.strip()))
+    if len(entries) != 238:
+        fail(f"opcode metadata: got {len(entries)} entries, want 238")
+    return entries
+
+
+def parse_simple_array(text, marker, want, what):
+    body = section(text, marker)
+    entries = []
+    for match in re.finditer(r"^\s*\[([^\]]+)\]\s*=\s*([^,]+),?\s*$", body, re.M):
+        entries.append((match.group(1).strip(), match.group(2).strip()))
+    if len(entries) != want:
+        fail(f"{marker}: got {len(entries)} entries, want {want}")
+    return entries
+
+
+def parse_opnames(text, opcode_ids):
+    entries = parse_simple_array(text, "_PyOpcode_OpName[267] =", 238, "opcode names")
+    out = []
+    for op, value in entries:
+        if op not in opcode_ids:
+            fail(f"opcode names: unknown opcode {op}")
+        if value != f'"{op}"':
+            fail(f"opcode names: {op} has value {value}")
+        out.append(op)
+    return out
+
+
+def parse_pseudo_targets(text, opcode_ids):
+    body = section(text, "_PyOpcode_PseudoTargets[11] =")
+    pattern = re.compile(
+        r"^\s*\[([A-Z][A-Z0-9_]*)-256\]\s*=\s*\{\s*(\d+),\s*"
+        r"\{\s*([^}]+?)\s*\}\s*\},?\s*$",
+        re.M,
+    )
+    entries = []
+    for match in pattern.finditer(body):
+        op, as_sequence, targets = match.groups()
+        if op not in opcode_ids:
+            fail(f"pseudo targets: unknown opcode {op}")
+        target_list = [part.strip() for part in targets.split(",")]
+        if len(target_list) != 4:
+            fail(f"pseudo targets: {op} has {len(target_list)} targets, want 4")
+        entries.append((op, int(as_sequence), target_list))
+    if len(entries) != PSEUDO_COUNT:
+        fail(f"pseudo targets: got {len(entries)} entries, want {PSEUDO_COUNT}")
+    return entries
+
+
+def keyed(index_or_value, opcode_ids):
+    if index_or_value.isdigit():
+        return index_or_value
+    return go_expr(index_or_value, opcode_ids)
+
+
+def generate(cpython_src):
+    include = cpython_src / "Include"
+    metadata_path = include / "internal" / "pycore_opcode_metadata.h"
+    ids_path = include / "opcode_ids.h"
+    try:
+        metadata_text = metadata_path.read_text()
+        ids_text = ids_path.read_text()
+    except OSError as err:
+        fail(str(err))
+
+    opcode_ids = parse_opcode_ids(ids_text)
+    popped = parse_returns(metadata_text, "_PyOpcode_num_popped", opcode_ids)
+    pushed = parse_returns(metadata_text, "_PyOpcode_num_pushed", opcode_ids)
+    metadata = parse_metadata(metadata_text, opcode_ids)
+    opnames = parse_opnames(metadata_text, opcode_ids)
+    caches = parse_simple_array(metadata_text, "_PyOpcode_Caches[256] =", 19, "caches")
+    deopt = parse_simple_array(metadata_text, "_PyOpcode_Deopt[256] =", 256, "deopt")
+    pseudos = parse_pseudo_targets(metadata_text, opcode_ids)
+
+    opcode_names = sorted(
+        (name, value) for name, value in opcode_ids.items()
+        if name not in {"HAVE_ARGUMENT", "MIN_SPECIALIZED_OPCODE", "MIN_INSTRUMENTED_OPCODE"}
+    )
+    for name, value in opcode_names:
+        if not 0 <= value < OPCODE_COUNT:
+            fail(f"opcode {name} has value {value}, outside 0..{OPCODE_COUNT - 1}")
+
+    out = []
+    w = out.append
+    w("// Code generated by scripts/opcodemetagen from Include/internal/pycore_opcode_metadata.h\n")
+    w(f"// and Include/opcode_ids.h of CPython {CPYTHON}. DO NOT EDIT.\n\n")
+    w("package vm\n\n")
+    w("// The opcode numbers of Include/opcode_ids.h.\n")
+    w("const (\n")
+    for name, value in opcode_names:
+        w(f"\tcpOpcode_{name} = {value}\n")
+    w(f"\tcpOpcode_HAVE_ARGUMENT = {opcode_ids['HAVE_ARGUMENT']}\n")
+    w(f"\tcpOpcode_MIN_SPECIALIZED_OPCODE = {opcode_ids['MIN_SPECIALIZED_OPCODE']}\n")
+    w(f"\tcpOpcode_MIN_INSTRUMENTED_OPCODE = {opcode_ids['MIN_INSTRUMENTED_OPCODE']}\n")
+    w(")\n\n")
+
+    w("// The instruction formats of pycore_opcode_metadata.h.\n")
+    w("const (\n")
+    for name, value in [
+        ("INSTR_FMT_IB", 1), ("INSTR_FMT_IBC", 2), ("INSTR_FMT_IBC00", 3),
+        ("INSTR_FMT_IBC000", 4), ("INSTR_FMT_IBC0000", 5), ("INSTR_FMT_IBC00000000", 6),
+        ("INSTR_FMT_IX", 7), ("INSTR_FMT_IXC", 8), ("INSTR_FMT_IXC00", 9),
+        ("INSTR_FMT_IXC000", 10), ("INSTR_FMT_IXC0000", 11),
+    ]:
+        w(f"\t{name} = {value}\n")
+    w(")\n\n")
+
+    w("// The flags of struct opcode_metadata.\n")
+    w("const (\n")
+    for name, value in [
+        ("HAS_ARG_FLAG", 1), ("HAS_CONST_FLAG", 2), ("HAS_NAME_FLAG", 4),
+        ("HAS_JUMP_FLAG", 8), ("HAS_FREE_FLAG", 16), ("HAS_LOCAL_FLAG", 32),
+        ("HAS_EVAL_BREAK_FLAG", 64), ("HAS_DEOPT_FLAG", 128), ("HAS_ERROR_FLAG", 256),
+        ("HAS_ESCAPES_FLAG", 512), ("HAS_EXIT_FLAG", 1024), ("HAS_PURE_FLAG", 2048),
+        ("HAS_PASSTHROUGH_FLAG", 4096), ("HAS_OPARG_AND_1_FLAG", 8192),
+        ("HAS_ERROR_NO_POP_FLAG", 16384), ("HAS_NO_SAVE_IP_FLAG", 32768),
+    ]:
+        w(f"\t{name} = {value}\n")
+    w(")\n\n")
+
+    w("// opcode_metadata is struct opcode_metadata.\n")
+    w("type opcode_metadata struct {\n")
+    w("\tvalidEntry  bool\n")
+    w("\tinstrFormat int\n")
+    w("\tflags       uint16\n")
+    w("}\n\n")
+
+    w("// _PyOpcode_opcode_metadata is the metadata of every valid opcode.\n")
+    w(f"var _PyOpcode_opcode_metadata = [{OPCODE_COUNT}]opcode_metadata{{\n")
+    for op, valid, fmt, flags in metadata:
+        w(f"\tcpOpcode_{op}: {{{valid}, {fmt}, {go_expr(flags, opcode_ids)}}},\n")
+    w("}\n\n")
+
+    for func_name, entries in [("_PyOpcode_num_popped", popped), ("_PyOpcode_num_pushed", pushed)]:
+        w(f"// {func_name} is the switch of pycore_opcode_metadata.h.\n")
+        w(f"func {func_name}(opcode, oparg int) int {{\n")
+        w("\tswitch opcode {\n")
+        for op, expr in entries:
+            w(f"\tcase cpOpcode_{op}:\n")
+            w(f"\t\treturn {expr}\n")
+        w("\tdefault:\n")
+        w("\t\treturn -1\n")
+        w("\t}\n")
+        w("}\n\n")
+
+    w("// _PyOpcode_OpName are the names of the valid opcodes; holes are empty.\n")
+    w(f"var _PyOpcode_OpName = [{OPCODE_COUNT}]string{{\n")
+    for op in opnames:
+        w(f"\tcpOpcode_{op}: \"{op}\",\n")
+    w("}\n\n")
+
+    w("// _PyOpcode_Caches is the inline-cache count of an opcode.\n")
+    w(f"var _PyOpcode_Caches = [{DEOPT_COUNT}]uint8{{\n")
+    for index, value in caches:
+        w(f"\t{keyed(index, opcode_ids)}: {keyed(value, opcode_ids)},\n")
+    w("}\n\n")
+
+    w("// _PyOpcode_Deopt maps a specialized opcode to its un-specialized opcode.\n")
+    w(f"var _PyOpcode_Deopt = [{DEOPT_COUNT}]uint8{{\n")
+    for index, value in deopt:
+        w(f"\t{keyed(index, opcode_ids)}: {keyed(value, opcode_ids)},\n")
+    w("}\n\n")
+
+    w("// pseudo_targets is struct pseudo_targets.\n")
+    w("type pseudo_targets struct {\n")
+    w("\tasSequence uint8\n")
+    w("\ttargets    [4]uint8\n")
+    w("}\n\n")
+    w("// _PyOpcode_PseudoTargets are the targets a pseudo-instruction expands to.\n")
+    w(f"var _PyOpcode_PseudoTargets = [{PSEUDO_COUNT}]pseudo_targets{{\n")
+    for op, as_sequence, targets in pseudos:
+        target_go = ", ".join(keyed(target, opcode_ids) for target in targets)
+        w(f"\tcpOpcode_{op} - 256: {{{as_sequence}, [4]uint8{{{target_go}}}}},\n")
+    w("}\n")
+    return "".join(out)
+
+
+def main(argv):
+    cpython_src = Path(argv[1]) if len(argv) > 1 else Path("third_party/cpython-src")
+    output = Path(argv[2]) if len(argv) > 2 else Path("internal/vm/zopcode_metadata.go")
+    try:
+        output.write_text(generate(cpython_src))
+    except OSError as err:
+        fail(str(err))
+
+
+if __name__ == "__main__":
+    main(sys.argv)
