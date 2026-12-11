@@ -25,12 +25,11 @@ import (
 // from CPython with ctypes.
 //
 // Each statement the loop runs registers its source with
-// linecache._register_code, and orochi cannot import linecache yet (there
-// is no import system): interactiveTestSetup, run first (as the
-// PYTHONSTARTUP file, or before the command of -c), puts a linecache of its
-// own in sys.modules, which prints what it is given, and an excepthook,
-// which prints the exception and its traceback without the traceback
-// module (which CPython's display uses and orochi cannot import either).
+// linecache._register_code. interactiveTestSetup, run first (as the
+// PYTHONSTARTUP file, or before the command of -c), puts a linecache of
+// its own in sys.modules, which prints what it is given so that the tests
+// compare the registration exactly, and an excepthook, which prints the
+// exception and its traceback without the traceback module.
 
 // interactiveTestSetup is the start of the runs of the interactive loop.
 const interactiveTestSetup = `import sys

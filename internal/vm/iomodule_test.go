@@ -374,9 +374,21 @@ func TestIOOpenCodeHook(t *testing.T) {
 	}
 }
 
-// ioOpenCodeHookChild sets the open_code hook before any interpreter
-// runs, then runs open_code() with it, and tries to change it afterwards.
+// ioOpenCodeHookChild sets the open_code hook after the interpreter
+// starts (the import system itself uses open_code), then runs open_code()
+// with it, and tries to change it afterwards.
 func ioOpenCodeHookChild(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &stdout
+	config.Stderr = &stderr
+	config.WriteBytecode = 0
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s", status.Func, status.ErrMsg)
+	}
 	var calls []string
 	hook := func(ts *ThreadState, path Value, userData any) Value {
 		p := PyUnicode_AsUTF8(asStr(path))
@@ -394,17 +406,6 @@ func ioOpenCodeHookChild(t *testing.T) {
 		t.Fatalf("second PyFile_SetOpenCodeHook = %d, want -1", r)
 	}
 
-	var stdout, stderr bytes.Buffer
-	var config PyConfig
-	PyConfig_InitIsolatedConfig(&config)
-	config.Stdin = strings.NewReader("")
-	config.Stdout = &stdout
-	config.Stderr = &stderr
-	config.WriteBytecode = 0
-	ts, status := Py_InitializeFromConfig(&config)
-	if _PyStatus_EXCEPTION(status) {
-		t.Fatalf("start-up: %s: %s", status.Func, status.ErrMsg)
-	}
 	mod := PyInit__io(ts)
 	if mod.IsNULL() || _PyImport_SetModuleString(ts, "_io", mod) < 0 {
 		t.Fatalf("module _io: %s", formatExceptionForPanic(ts))

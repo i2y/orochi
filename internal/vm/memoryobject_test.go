@@ -1470,8 +1470,7 @@ show('3s', lambda: from_format(b'abcdef', '3s', 3) == from_format(b'abcdef', '3s
 h = memoryview(b'abcd').cast('h')
 show('getbuffer simple', lambda: h == getbuffer(h, 0))
 show('getbuffer simple format', lambda: getbuffer(h, 0).format)
-`, difference: "struct_get_unpacker imports the struct module, which the " +
-		"start-up cannot import yet"},
+`},
 	// A view that nothing references any more gives back its exports when
 	// CPython deallocates it (memory_dealloc).
 	{name: "exports_dealloc", src: `

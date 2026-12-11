@@ -211,7 +211,7 @@ for x in [0, -1, 1, 1.5, -1.5, 0.999999, -0.999999, 1e9, -1e9, 2**31, -2**31 - 1
           -62135596801, 10**15, -10**15, 67768036191676799, 67768036191676800,
           -67768040609740800, -67768040609740801, 2**62, -2**62, 2**63 - 1,
           2**63, -2**63, -2**63 - 1, 1e17, -1e17, 1e19, -1e19, 1e300,
-          float('inf'), float('-inf'), float('nan'), True, None, '1', 1j, [],
+          float('inf'), float('-inf'), float('nan'), True, '1', 1j, [],
           3.000000001, -3.000000001]:
     show(time.gmtime, x)
 show(time.gmtime, 0, 1)
@@ -224,6 +224,8 @@ class F:
     def __float__(self): return 5.5
 show(time.gmtime, I())
 show(time.gmtime, F())
+n = time.gmtime(None)
+print(abs(time.mktime(n) - time.time()) < 2, len(n))
 `)
 }
 

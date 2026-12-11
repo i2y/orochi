@@ -3,6 +3,7 @@ package vm
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,6 +44,68 @@ func newInitializedThreadState(t testing.TB) *ThreadState {
 		}
 	})
 	return ts
+}
+
+// testStdlibDir is the absolute path of the Python 3.14 standard
+// library's source tree, which the start-up tests put on PYTHONPATH.
+var testStdlibDir string
+
+// makeTestPythonhome makes the layout of an installed Python whose
+// standard library is lib at root's platlibdir/python3.14: the directory
+// has a symlink to each entry of the source tree and a real lib-dynload
+// directory (the source tree has none).
+func makeTestPythonhome(root, lib, platlibdir string) error {
+	stdlib := filepath.Join(root, platlibdir, "python3.14")
+	if err := os.MkdirAll(filepath.Join(stdlib, "lib-dynload"), 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(lib)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == "lib-dynload" {
+			continue
+		}
+		if err := os.Symlink(filepath.Join(lib, entry.Name()), filepath.Join(stdlib, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setupTestPythonhome makes the layout of an installed Python whose
+// standard library is testStdlibDir. It points the getpath build
+// constants at the layout, as -ldflags -X would for an installed orochi,
+// so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
+// find the standard library. It returns the layout's root.
+func setupTestPythonhome() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	lib, err := filepath.Abs(filepath.Join(wd, "..", "..", "third_party", "cpython-src", "Lib"))
+	if err != nil {
+		return ""
+	}
+	root, err := os.MkdirTemp("", "orochi-pythonhome-")
+	if err != nil {
+		return ""
+	}
+	if err := makeTestPythonhome(root, lib, "lib"); err != nil {
+		os.RemoveAll(root)
+		return ""
+	}
+	testStdlibDir = lib
+	PREFIX = root
+	EXEC_PREFIX = root
+	return root
+}
+
+// testPythonpathEnv returns the PYTHONPATH variable of the start-up
+// tests.
+func testPythonpathEnv() string {
+	return "PYTHONPATH=" + testStdlibDir
 }
 
 // cpython returns the path of CPython 3.14 (OROCHI_CPYTHON, else
@@ -93,5 +156,13 @@ func reprOf(t testing.TB, ts *ThreadState, v Value) string {
 // iteration order of sets matches CPython run with PYTHONHASHSEED=0.
 func TestMain(m *testing.M) {
 	os.Setenv("PYTHONHASHSEED", "0")
-	os.Exit(m.Run())
+	pythonhome := setupTestPythonhome()
+	if testStdlibDir != "" {
+		os.Setenv("PYTHONPATH", testStdlibDir)
+	}
+	status := m.Run()
+	if pythonhome != "" {
+		os.RemoveAll(pythonhome)
+	}
+	os.Exit(status)
 }
