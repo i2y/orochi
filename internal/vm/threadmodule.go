@@ -71,11 +71,6 @@
 //     branches of Windows (SetThreadDescription and GetThreadDescription,
 //     names of UTF-16 code units) are left out: there the names are kept
 //     as elsewhere.
-//   - Signals are not translated (signalmodule.go): interrupt_main checks
-//     its signal number as PyErr_SetInterruptEx does and does nothing else,
-//     as CPython does for a signal whose handler is SIG_DFL or SIG_IGN (no
-//     Python handler is ever installed): it does not raise KeyboardInterrupt
-//     in the main thread.
 //   - The interpreter has no feature flags (interp->feature_flags): a run's
 //     interpreter is a main interpreter (pylifecycle.go), whose
 //     configuration allows threads and daemon threads (Py_RTFLAGS_THREADS,
@@ -1760,14 +1755,7 @@ func thread_PyThread_interrupt_main(ts *ThreadState, self Value, args *TupleObje
 		return NULL
 	}
 
-	// orochi: PyErr_SetInterruptEx(signum) (Modules/signalmodule.c) is not
-	// translated: its check of the signal number, then nothing (see the top
-	// of the file). Py_NSIG is NSIG: 32 on darwin, 65 on linux.
-	Py_NSIG := 32
-	if runtime.GOOS == "linux" {
-		Py_NSIG = 65
-	}
-	if signum < 1 || signum >= Py_NSIG {
+	if PyErr_SetInterruptEx(ts.interp, signum) != 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "signal number out of range")
 		return NULL
 	}

@@ -2595,7 +2595,10 @@ func os_kill_impl(ts *ThreadState, module Value, pid int, signal int) Value {
 	if PySys_Audit(ts, "os.kill", pid, signal) < 0 {
 		return NULL
 	}
-	if posix_result(ts, unix.Kill(pid, unix.Signal(int32(signal)))) == -1 {
+	// orochi: _PyOS_Kill waits for the hub to trip a signal the process
+	// sends itself, as C's kill delivers it before returning
+	// (signalmodule_unix.go).
+	if posix_result(ts, _PyOS_Kill(pid, signal)) == -1 {
 		return posix_error(ts)
 	}
 

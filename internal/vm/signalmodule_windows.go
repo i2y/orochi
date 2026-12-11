@@ -1,0 +1,100 @@
+// The functions of Modules/signalmodule.c of CPython 3.14.6 that the rest
+// of the interpreter calls, on the systems where orochi does not build
+// the _signal module (signalmodule.go builds on darwin and linux).
+//
+// orochi: there are no signals here: no handler is ever installed or
+// tripped, so the checks find none, and PyErr_CheckSignals only runs the
+// scheduled collection as CPython's does. CPython's Windows module (the
+// signals of the C runtime, the SIGINT event, set_wakeup_fd's sockets) is
+// not translated yet.
+
+package vm
+
+/* --- Include/internal/pycore_signal.h ---------------------------------- */
+
+// Py_NSIG is NSIG of the C runtime's <signal.h>.
+const Py_NSIG = 23
+
+/* --- Modules/signalmodule.c ---------------------------------------------- */
+
+// _PySignal_Fini clears the signals of the run of tstate: there are none.
+func _PySignal_Fini(tstate *ThreadState) {}
+
+/* Declared in pyerrors.h */
+func PyErr_CheckSignals(ts *ThreadState) int {
+	tstate := ts
+	/* Opportunistically check if the GC is scheduled to run and run it
+	   if we have a request. This is done here because native code needs
+	   to call this API if is going to run for some time without executing
+	   Python code to ensure signals are handled. Checking for the GC here
+	   allows long running native code to clean cycles created using the C-API
+	   even if it doesn't run the evaluation loop */
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
+		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
+		_Py_RunGC(tstate)
+	}
+
+	if !_Py_ThreadCanHandleSignals(tstate, tstate.interp) {
+		return 0
+	}
+
+	return _PyErr_CheckSignalsTstate(tstate)
+}
+
+/* Declared in cpython/pyerrors.h */
+func _PyErr_CheckSignalsTstate(tstate *ThreadState) int {
+	return 0
+}
+
+// _PyErr_CheckSignals runs the Python handlers of the signals that
+// arrived: there are none.
+func _PyErr_CheckSignals(ts *ThreadState) int {
+	return _PyErr_CheckSignalsTstate(ts)
+}
+
+// Simulate the effect of a signal arriving. The next time PyErr_CheckSignals
+// is called,  the corresponding Python signal handler will be raised.
+//
+// Missing signal handler for the given signal number is silently ignored.
+func PyErr_SetInterruptEx(interp *Interpreter, signum int) int {
+	if signum < 1 || signum >= Py_NSIG {
+		return -1
+	}
+	return 0
+}
+
+// PyErr_SetInterrupt simulates the arrival of SIGINT in the run of interp.
+func PyErr_SetInterrupt(interp *Interpreter) {
+	_ = PyErr_SetInterruptEx(interp, 2) // SIGINT
+}
+
+// _PySignal_Init initializes the signals of the run of tstate: there are
+// none.
+func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {
+	return 0
+}
+
+// The caller doesn't have to hold the GIL
+func _PyOS_InterruptOccurred(tstate *ThreadState) int {
+	return 0
+}
+
+// The caller must to hold the GIL
+func PyOS_InterruptOccurred(ts *ThreadState) int {
+	return _PyOS_InterruptOccurred(ts)
+}
+
+// _PyOS_IsMainThread reports (1) whether ts is the main thread of the main
+// interpreter.
+func _PyOS_IsMainThread(ts *ThreadState) int {
+	if _Py_ThreadCanHandleSignals(ts, ts.interp) {
+		return 1
+	}
+	return 0
+}
+
+// _PyOS_SignalEvent returns the channel that a signal of the run of ts
+// closes: nil here, as no signal comes (see signalmodule_unix.go).
+func _PyOS_SignalEvent(ts *ThreadState) <-chan struct{} {
+	return nil
+}

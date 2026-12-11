@@ -1,0 +1,867 @@
+//go:build darwin || linux
+
+package vm
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
+	"golang.org/x/sys/unix"
+)
+
+// The signals are the process's, so each program of the signal tests runs
+// in a child process of the test binary (signalChild), and CPython runs
+// the same program as python3 -P -s -B -c program; the tests compare what
+// they print and how they end.
+
+// signalModeEnv names the variable that makes the test binary a child of
+// the signal tests: "program" runs the program of signalProgramEnv as -c
+// does, "main" runs it through Py_BytesMain, and the other modes run the
+// Go checks of signalChildModes.
+const (
+	signalModeEnv    = "OROCHI_SIGNAL_MODE"
+	signalProgramEnv = "OROCHI_SIGNAL_PROGRAM"
+)
+
+// signalChildModes are the checks that a child runs in Go.
+var signalChildModes = map[string]func(){
+	"fini": signalFiniChild,
+	"runs": signalRunsChild,
+}
+
+// signalChildCheck runs the child's work when the test binary is a child
+// of the signal tests, and exits; it returns otherwise.
+func signalChildCheck() {
+	mode := os.Getenv(signalModeEnv)
+	switch mode {
+	case "":
+		return
+	case "program":
+		signalChild(os.Getenv(signalProgramEnv))
+	case "main":
+		args := []string{"orochi", "-P", "-s", "-B", "-c", os.Getenv(signalProgramEnv)}
+		os.Exit(Py_BytesMain(args, os.Stdin, os.Stdout, os.Stderr))
+	default:
+		signalChildModes[mode]()
+	}
+	os.Exit(0)
+}
+
+// signalStart starts a run as python3 -P -s -B does, with its signals
+// initialized: the start-up initializes them (_PySignal_Init in
+// init_interp_main); a run whose start-up does not is given them here.
+func signalStart() *ThreadState {
+	var config PyConfig
+	PyConfig_InitPythonConfig(&config)
+	config.Stdin = os.Stdin
+	config.Stdout = os.Stdout
+	config.Stderr = os.Stderr
+	config.SafePath = 1
+	config.UserSiteDirectory = 0
+	config.WriteBytecode = 0
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		fmt.Fprintf(os.Stderr, "start-up: %s: %s\n", status.Func, status.ErrMsg)
+		os.Exit(3)
+	}
+	if sighub_state(ts.interp) == nil && _PySignal_Init(ts, config.InstallSignalHandlers) < 0 {
+		fmt.Fprintf(os.Stderr, "_PySignal_Init: %s\n", formatExceptionForPanic(ts))
+		os.Exit(3)
+	}
+	return ts
+}
+
+// signalChild runs the program src in a run of this child process as
+// python3 -c runs it, and exits with its status.
+func signalChild(src string) {
+	ts := signalStart()
+	exitcode := 0
+	if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+		exitcode = 1
+	}
+	if Py_FinalizeEx(ts) < 0 {
+		exitcode = 120
+	}
+	os.Exit(exitcode)
+}
+
+// signalEnd describes how a process ended: "exit N" or "signal NAME".
+func signalEnd(err error) string {
+	if err == nil {
+		return "exit 0"
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return err.Error()
+	}
+	if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return "signal " + unix.SignalName(ws.Signal())
+	}
+	return fmt.Sprintf("exit %d", exitErr.ExitCode())
+}
+
+// signalRun runs cmd for at most a minute and returns its standard output
+// and error and how it ended.
+func signalRun(t *testing.T, cmd *exec.Cmd) (string, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(time.Minute):
+		cmd.Process.Kill()
+		<-done
+		t.Fatalf("%s did not end in a minute\nstdout:\n%s\nstderr:\n%s", cmd.Path, stdout.String(), stderr.String())
+	}
+	return stdout.String(), stderr.String(), signalEnd(err)
+}
+
+// signalRunChild runs a child of the test binary in mode, with program
+// src, from the test t (whose name is the -test.run pattern).
+func signalRunChild(t *testing.T, mode, src string) (string, string, string) {
+	t.Helper()
+	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(cpytest.Env(), signalModeEnv+"="+mode, signalProgramEnv+"="+src)
+	return signalRun(t, cmd)
+}
+
+// checkSignalProgram runs src (after signalPrelude) with CPython and in a
+// child of the test binary, and compares what they print and how they
+// end.
+func checkSignalProgram(t *testing.T, mode, src string) {
+	t.Helper()
+	src = signalPrelude + src
+	want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
+	got, gotErr, gotEnd := signalRunChild(t, mode, src)
+	if gotEnd != wantEnd {
+		t.Errorf("%s, want %s", gotEnd, wantEnd)
+	}
+	if got != want {
+		t.Errorf("stdout differs:\n%s", lineDiff(got, want))
+	}
+	if gotErr != wantErr {
+		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+	}
+}
+
+// signalPrelude is the start of the programs of the signal tests: show
+// prints the result of a call, or its exception; wait_for runs Python code
+// until cond() is true, or for at most limit seconds.
+const signalPrelude = `import _signal as signal, posix, _thread, time, sys
+def show(label, f, *args, **kw):
+    try:
+        r = f(*args, **kw)
+    except BaseException as e:
+        print(label, 'EXC', type(e).__name__, e)
+    else:
+        print(label, repr(r))
+def wait_for(cond, limit=5):
+    t0 = time.monotonic()
+    while not cond():
+        if time.monotonic() - t0 > limit:
+            return False
+    return True
+def later(delay, f, *args):
+    def run():
+        time.sleep(delay)
+        f(*args)
+    _thread.start_new_thread(run, ())
+`
+
+// TestSignalModule compares the names, constants and documentation of
+// the module, its initial handlers and the errors of its functions.
+func TestSignalModule(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+names = sorted(n for n in vars(signal) if not n.startswith('__'))
+print(names)
+print([(n, v) for n, v in vars(signal).items() if n.isupper()])
+print(signal.__doc__)
+for n in names:
+    f = getattr(signal, n)
+    if callable(f) and not isinstance(f, type):
+        print(n, f.__text_signature__, repr(f.__doc__))
+print(signal.ItimerError.__mro__, signal.ItimerError.__module__, signal.ItimerError.__qualname__)
+print(sorted(signal.valid_signals()))
+print([(i, signal.strsignal(i)) for i in range(1, signal.NSIG)])
+def kind(h):
+    if h is signal.default_int_handler:
+        return 'int'
+    if h is None:
+        return None
+    if h == signal.SIG_DFL:
+        return 'DFL'
+    if h == signal.SIG_IGN:
+        return 'IGN'
+    return repr(h)
+print([(i, kind(signal.getsignal(i))) for i in range(1, signal.NSIG)])
+
+show('signal0', signal.signal)
+show('signal1', signal.signal, 0, signal.SIG_DFL)
+show('signal2', signal.signal, signal.NSIG, signal.SIG_DFL)
+show('signal3', signal.signal, signal.SIGUSR1, 5)
+show('signal4', signal.signal, 'x', signal.SIG_DFL)
+show('signal5', signal.signal, signal.SIGKILL, signal.SIG_IGN)
+show('signal6', signal.signal, signal.SIGSTOP, signal.SIG_DFL)
+show('signal7', signal.signal, 2**40, signal.SIG_DFL)
+show('signal8', signal.signal, signal.SIGUSR1, None)
+show('signal9', signal.signal, signal.SIGUSR1, signal.SIG_DFL, 3)
+show('signal10', signal.signal, -1, signal.SIG_DFL)
+show('getsignal0', signal.getsignal)
+show('getsignal1', signal.getsignal, 0)
+show('getsignal2', signal.getsignal, signal.NSIG)
+show('getsignal3', signal.getsignal, 1.5)
+show('getsignal4', signal.getsignal, signal.SIGKILL)
+show('strsignal0', signal.strsignal, 0)
+show('strsignal1', signal.strsignal, signal.NSIG)
+show('strsignal2', signal.strsignal, 'x')
+show('raise0', signal.raise_signal, -1)
+show('raise1', signal.raise_signal, signal.NSIG)
+show('raise2', signal.raise_signal, 0)
+show('raise3', signal.raise_signal)
+show('raise4', signal.raise_signal, None)
+show('siginterrupt0', signal.siginterrupt, 0, 1)
+show('siginterrupt1', signal.siginterrupt, signal.SIGUSR1, 1)
+show('siginterrupt2', signal.siginterrupt, signal.SIGUSR1, 0)
+show('siginterrupt3', signal.siginterrupt, signal.SIGKILL, 1)
+show('siginterrupt4', signal.siginterrupt, signal.SIGUSR1)
+show('siginterrupt5', signal.siginterrupt, signal.SIGUSR1, 'x')
+show('siginterrupt6', signal.siginterrupt, signal.NSIG, 0)
+show('alarm0', signal.alarm, 'x')
+show('alarm1', signal.alarm)
+show('alarm2', signal.alarm, 0)
+show('alarm3', signal.alarm, 2**40)
+show('pause0', signal.pause, 1)
+show('setitimer0', signal.setitimer)
+show('setitimer1', signal.setitimer, signal.ITIMER_REAL, 1, 2, 3)
+show('setitimer2', signal.setitimer, 99, 1)
+show('setitimer3', signal.setitimer, signal.ITIMER_REAL, 'x')
+show('setitimer4', signal.setitimer, signal.ITIMER_REAL, -1)
+show('setitimer5', signal.setitimer, 'x', 1)
+show('setitimer6', signal.setitimer, signal.ITIMER_REAL, 1e300)
+show('setitimer7', signal.setitimer, signal.ITIMER_REAL, 0, 'x')
+show('setitimer8', signal.setitimer, -1, 0)
+show('getitimer0', signal.getitimer, 99)
+show('getitimer1', signal.getitimer, 'x')
+show('getitimer2', signal.getitimer)
+show('set_wakeup_fd0', signal.set_wakeup_fd)
+show('set_wakeup_fd1', signal.set_wakeup_fd, 'x')
+show('set_wakeup_fd2', signal.set_wakeup_fd, -1, -1)
+show('set_wakeup_fd3', signal.set_wakeup_fd, -1, foo=1)
+show('set_wakeup_fd4', signal.set_wakeup_fd, 9999)
+show('set_wakeup_fd5', signal.set_wakeup_fd, 2**40)
+show('set_wakeup_fd6', signal.set_wakeup_fd, -5)
+show('set_wakeup_fd7', signal.set_wakeup_fd, fd=-1)
+show('set_wakeup_fd8', signal.set_wakeup_fd, -1, warn_on_full_buffer=[])
+show('pthread_kill0', signal.pthread_kill)
+show('pthread_kill1', signal.pthread_kill, 'x', 0)
+show('pthread_kill2', signal.pthread_kill, _thread.get_ident(), -1)
+show('pthread_kill3', signal.pthread_kill, _thread.get_ident(), signal.NSIG)
+show('pthread_kill4', signal.pthread_kill, _thread.get_ident(), 0)
+show('pthread_kill5', signal.pthread_kill, _thread.get_ident(), 'x')
+show('pthread_kill6', signal.pthread_kill, 1.5, 0)
+show('pthread_sigmask0', signal.pthread_sigmask)
+show('pthread_sigmask1', signal.pthread_sigmask, 99, [])
+show('pthread_sigmask2', signal.pthread_sigmask, signal.SIG_BLOCK, 5)
+show('pthread_sigmask3', signal.pthread_sigmask, signal.SIG_BLOCK, [0])
+show('pthread_sigmask4', signal.pthread_sigmask, signal.SIG_BLOCK, [signal.NSIG])
+show('pthread_sigmask5', signal.pthread_sigmask, signal.SIG_BLOCK, ['x'])
+show('pthread_sigmask6', signal.pthread_sigmask, signal.SIG_BLOCK, [2**70])
+show('pthread_sigmask7', signal.pthread_sigmask, signal.SIG_BLOCK, [-2**70])
+show('pthread_sigmask8', signal.pthread_sigmask, signal.SIG_BLOCK, [1.5])
+show('pthread_sigmask9', signal.pthread_sigmask, 'x', [])
+show('pthread_sigmask10', signal.pthread_sigmask, signal.SIG_BLOCK, [-1])
+show('pthread_sigmask11', signal.pthread_sigmask, signal.SIG_BLOCK, [signal.SIGUSR1, 0])
+show('pthread_sigmask12', signal.pthread_sigmask, signal.SIG_BLOCK, [])
+show('sigpending0', signal.sigpending, 1)
+show('sigpending1', signal.sigpending)
+show('sigwait0', signal.sigwait, 5)
+show('sigwait1', signal.sigwait, [0])
+show('sigwait2', signal.sigwait)
+show('valid_signals0', signal.valid_signals, 1)
+show('default_int_handler0', signal.default_int_handler)
+show('default_int_handler1', signal.default_int_handler, 2, None)
+show('default_int_handler2', signal.default_int_handler, 'x', None)
+show('default_int_handler3', signal.default_int_handler, 2, None, 3)
+print([(i, kind(signal.getsignal(i))) for i in range(1, signal.NSIG)])
+`)
+}
+
+// TestSignalHandlers checks Python handlers of signals that raise_signal
+// sends: their arguments, SIG_IGN, a handler that raises, the
+// KeyboardInterrupt of SIGINT's default handler.
+func TestSignalHandlers(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+log = []
+def h(signum, frame):
+    log.append((signum, type(frame).__name__, frame.f_code.co_name, frame.f_lineno > 0))
+print(signal.signal(signal.SIGUSR1, h) == signal.SIG_DFL)
+print(signal.getsignal(signal.SIGUSR1) is h)
+signal.raise_signal(signal.SIGUSR1)
+print(log)
+def f():
+    signal.raise_signal(signal.SIGUSR1)
+    return len(log)
+print(f(), log[-1])
+print(signal.signal(signal.SIGALRM, h) == signal.SIG_DFL)
+signal.raise_signal(signal.SIGALRM)
+print(log[-1])
+print(signal.signal(signal.SIGUSR1, signal.SIG_IGN) is h)
+signal.raise_signal(signal.SIGUSR1)
+print(len(log), signal.getsignal(signal.SIGUSR1))
+print(signal.signal(signal.SIGUSR1, h) == signal.SIG_IGN)
+signal.raise_signal(signal.SIGUSR1)
+print(len(log))
+def boom(signum, frame):
+    raise ZeroDivisionError('boom %d' % signum)
+signal.signal(signal.SIGUSR2, boom)
+try:
+    signal.raise_signal(signal.SIGUSR2)
+except ZeroDivisionError as e:
+    print('caught', e)
+signal.signal(signal.SIGALRM, boom)
+try:
+    for i in range(10):
+        if i == 3:
+            signal.raise_signal(signal.SIGALRM)
+        print('i', i)
+except ZeroDivisionError as e:
+    print('caught in loop', e, i)
+try:
+    signal.raise_signal(signal.SIGINT)
+except KeyboardInterrupt as e:
+    print('KeyboardInterrupt', repr(e))
+for sig in (signal.SIGCHLD, signal.SIGWINCH, signal.SIGURG, signal.SIGCONT):
+    signal.raise_signal(sig)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.raise_signal(signal.SIGTERM)
+print('ignored')
+def nested(signum, frame):
+    log.append('nested %d' % signum)
+    if signum == signal.SIGUSR1:
+        signal.raise_signal(signal.SIGUSR2)
+    log.append('end %d' % signum)
+signal.signal(signal.SIGUSR1, nested)
+signal.signal(signal.SIGUSR2, nested)
+signal.raise_signal(signal.SIGUSR1)
+print(log[-4:])
+def replace(signum, frame):
+    log.append('replace')
+    signal.signal(signal.SIGUSR1, h)
+signal.signal(signal.SIGUSR1, replace)
+signal.raise_signal(signal.SIGUSR1)
+signal.raise_signal(signal.SIGUSR1)
+print(log[-2:])
+print(signal.signal(signal.SIGUSR1, signal.SIG_DFL) is h, signal.getsignal(signal.SIGUSR1))
+`)
+}
+
+// TestSignalDefaultAction checks the default actions of signals: the
+// process dies by the signal, and SIG_IGN keeps it alive.
+func TestSignalDefaultAction(t *testing.T) {
+	signalChildCheck()
+	t.Run("never set", func(t *testing.T) {
+		signalChildCheck()
+		checkSignalProgram(t, "program", `
+print('before', flush=True)
+signal.raise_signal(signal.SIGUSR2)
+print('not reached', flush=True)
+`)
+	})
+	t.Run("SIG_DFL", func(t *testing.T) {
+		signalChildCheck()
+		checkSignalProgram(t, "program", `
+signal.signal(signal.SIGTERM, lambda n, f: print('handled', n, flush=True))
+signal.raise_signal(signal.SIGTERM)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.raise_signal(signal.SIGTERM)
+print('ignored', flush=True)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+signal.raise_signal(signal.SIGTERM)
+print('not reached', flush=True)
+`)
+	})
+	t.Run("unblocked", func(t *testing.T) {
+		signalChildCheck()
+		checkSignalProgram(t, "program", `
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGALRM])
+signal.raise_signal(signal.SIGALRM)
+print(sorted(signal.sigpending()), flush=True)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGALRM])
+print('not reached', flush=True)
+`)
+	})
+}
+
+// TestSignalMask checks pthread_sigmask, sigpending and sigwait.
+func TestSignalMask(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+log = []
+def h(signum, frame):
+    log.append(signum)
+signal.signal(signal.SIGUSR1, h)
+print(sorted(signal.pthread_sigmask(signal.SIG_BLOCK, [])))
+print(sorted(signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1, signal.SIGKILL, signal.SIGSTOP])))
+print(sorted(signal.pthread_sigmask(signal.SIG_BLOCK, [])))
+signal.raise_signal(signal.SIGUSR1)
+print(log, sorted(signal.sigpending()))
+signal.raise_signal(signal.SIGUSR1)
+print(sorted(signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGUSR1])))
+print(log, sorted(signal.sigpending()))
+signal.pthread_sigmask(signal.SIG_SETMASK, [signal.SIGUSR2, signal.SIGALRM])
+print(sorted(signal.pthread_sigmask(signal.SIG_SETMASK, [])))
+old = signal.pthread_sigmask(signal.SIG_BLOCK, range(1, signal.NSIG))
+print(sorted(old), sorted(signal.pthread_sigmask(signal.SIG_SETMASK, old)), sorted(signal.sigpending()))
+
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR2])
+signal.raise_signal(signal.SIGUSR2)
+print(sorted(signal.sigpending()))
+print(signal.sigwait([signal.SIGUSR2, signal.SIGUSR1]))
+print(sorted(signal.sigpending()))
+main = _thread.get_ident()
+later(0.1, signal.pthread_kill, main, signal.SIGUSR2)
+print(signal.sigwait([signal.SIGUSR2]))
+signal.raise_signal(signal.SIGUSR2)
+signal.raise_signal(signal.SIGUSR1)
+print(log, sorted(signal.sigpending()))
+print(signal.sigwait([signal.SIGUSR1, signal.SIGUSR2]))
+print(log, sorted(signal.sigpending()))
+
+# A blocked signal that its action ignores, and the pending signals that a
+# new action discards.
+sigs = (signal.SIGUSR1, signal.SIGWINCH, signal.SIGCONT, signal.SIGUSR2, signal.SIGCHLD)
+signal.signal(signal.SIGUSR2, h)
+signal.pthread_sigmask(signal.SIG_BLOCK, sigs)
+signal.signal(signal.SIGALRM, signal.SIG_IGN)
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGALRM])
+for sig in sigs + (signal.SIGALRM,):
+    signal.raise_signal(sig)
+print(sorted(signal.sigpending()))
+for sig in sigs:
+    signal.signal(sig, h)
+for sig in sigs:
+    signal.raise_signal(sig)
+print(sorted(signal.sigpending()))
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+signal.signal(signal.SIGWINCH, signal.SIG_DFL)
+signal.signal(signal.SIGCONT, signal.SIG_DFL)
+signal.signal(signal.SIGUSR2, signal.SIG_DFL)
+print(sorted(signal.sigpending()))
+signal.signal(signal.SIGUSR2, h)
+signal.signal(signal.SIGCONT, h)
+signal.signal(signal.SIGALRM, h)
+del log[:]
+signal.pthread_sigmask(signal.SIG_SETMASK, [])
+print(sorted(log), sorted(signal.sigpending()))
+`)
+}
+
+// TestSignalSetitimer checks setitimer, getitimer and alarm, and the
+// signals of their timers.
+func TestSignalSetitimer(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+print(signal.getitimer(signal.ITIMER_REAL))
+print(signal.setitimer(signal.ITIMER_REAL, 10, 5))
+d, i = signal.getitimer(signal.ITIMER_REAL)
+print(9 < d <= 10, i)
+d, i = signal.setitimer(signal.ITIMER_REAL, 0)
+print(9 < d <= 10, i)
+print(signal.getitimer(signal.ITIMER_REAL))
+print(signal.getitimer(signal.ITIMER_VIRTUAL), signal.getitimer(signal.ITIMER_PROF))
+print(signal.setitimer(signal.ITIMER_REAL, 0.000001), signal.setitimer(signal.ITIMER_REAL, 0)[1])
+got = []
+signal.signal(signal.SIGALRM, lambda s, f: got.append(s))
+signal.setitimer(signal.ITIMER_REAL, 0.05)
+print(wait_for(lambda: got), got)
+signal.setitimer(signal.ITIMER_REAL, 0.02, 0.02)
+print(wait_for(lambda: len(got) >= 4))
+signal.setitimer(signal.ITIMER_REAL, 0)
+print(signal.alarm(0))
+print(signal.alarm(10))
+print(signal.alarm(0))
+del got[:]
+signal.alarm(1)
+print(wait_for(lambda: got, 10), got)
+signal.signal(signal.SIGVTALRM, lambda s, f: got.append(s))
+signal.setitimer(signal.ITIMER_VIRTUAL, 0.05)
+print(wait_for(lambda: signal.SIGVTALRM in got, 10), got)
+def boom(s, f):
+    raise ZeroDivisionError('timer %d' % s)
+signal.signal(signal.SIGALRM, boom)
+signal.setitimer(signal.ITIMER_REAL, 0.05)
+try:
+    wait_for(lambda: False)
+except ZeroDivisionError as e:
+    print('caught', e)
+`)
+}
+
+// TestSignalWakeupFd checks set_wakeup_fd with a pipe, and the report of
+// a write that fails.
+func TestSignalWakeupFd(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+r, w = posix.pipe()
+def norm(e):
+    return str(e).replace(str(r), 'R').replace(str(w), 'W')
+try:
+    signal.set_wakeup_fd(w)
+except ValueError as e:
+    print('blocking', norm(e))
+posix.set_blocking(w, False)
+print(signal.set_wakeup_fd(w))
+log = []
+signal.signal(signal.SIGUSR1, lambda n, f: log.append(n))
+signal.signal(signal.SIGUSR2, lambda n, f: log.append(n))
+signal.raise_signal(signal.SIGUSR1)
+signal.raise_signal(signal.SIGUSR2)
+print(posix.read(r, 10) == bytes([signal.SIGUSR1, signal.SIGUSR2]), log)
+signal.signal(signal.SIGUSR2, signal.SIG_IGN)
+signal.raise_signal(signal.SIGUSR2)
+signal.raise_signal(signal.SIGWINCH)
+signal.raise_signal(signal.SIGUSR1)
+print(posix.read(r, 10) == bytes([signal.SIGUSR1]), log)
+print(signal.set_wakeup_fd(w, warn_on_full_buffer=False) == w)
+try:
+    while True:
+        posix.write(w, b'x' * 4096)
+except BlockingIOError:
+    pass
+signal.raise_signal(signal.SIGUSR1)
+for i in range(3):
+    pass
+print('full, no warning', log, flush=True)
+print(signal.set_wakeup_fd(w) == w)
+signal.raise_signal(signal.SIGUSR1)
+for i in range(3):
+    pass
+print('full, warned', log, flush=True)
+print(signal.set_wakeup_fd(-1) == w)
+print(signal.set_wakeup_fd(-1))
+posix.close(r)
+posix.close(w)
+def other():
+    try:
+        signal.set_wakeup_fd(-1)
+    except ValueError as e:
+        print('thread', e)
+    try:
+        signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+    except ValueError as e:
+        print('thread', e)
+    print('thread getsignal', signal.getsignal(signal.SIGUSR2))
+    done.append(1)
+done = []
+_thread.start_new_thread(other, ())
+print(wait_for(lambda: done))
+`)
+}
+
+// TestSignalKill checks the handlers of signals that posix.kill sends the
+// process, which run before kill returns.
+func TestSignalKill(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+log = []
+signal.signal(signal.SIGUSR1, lambda n, f: log.append(n))
+posix.kill(posix.getpid(), signal.SIGUSR1)
+print(log)
+def boom(signum, frame):
+    raise ZeroDivisionError('boom')
+signal.signal(signal.SIGUSR2, boom)
+try:
+    posix.kill(posix.getpid(), signal.SIGUSR2)
+except ZeroDivisionError as e:
+    print('caught', e)
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1])
+posix.kill(posix.getpid(), signal.SIGUSR1)
+print(log, sorted(signal.sigpending()))
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGUSR1])
+print(log, sorted(signal.sigpending()))
+try:
+    posix.kill(posix.getpid(), signal.SIGINT)
+except KeyboardInterrupt as e:
+    print('KeyboardInterrupt', repr(e))
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+posix.kill(posix.getpid(), signal.SIGUSR1)
+print('ignored', log)
+print('before', flush=True)
+signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+posix.kill(posix.getpid(), signal.SIGUSR1)
+wait_for(lambda: False, 2)
+print('not reached', flush=True)
+`)
+}
+
+// TestSignalKeyboardInterrupt checks the KeyboardInterrupt that SIGINT
+// raises in the main thread, sent by another thread, in a loop, and
+// signals that other threads send.
+func TestSignalKeyboardInterrupt(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+later(0.1, posix.kill, posix.getpid(), signal.SIGINT)
+try:
+    while True:
+        pass
+except KeyboardInterrupt as e:
+    print('loop', repr(e))
+main = _thread.get_ident()
+ran = []
+signal.signal(signal.SIGUSR1, lambda n, f: ran.append(_thread.get_ident() == main))
+later(0.05, signal.raise_signal, signal.SIGUSR1)
+print(wait_for(lambda: ran), ran)
+later(0.05, signal.pthread_kill, main, signal.SIGUSR1)
+print(wait_for(lambda: len(ran) == 2), ran)
+def boom(n, f):
+    raise KeyboardInterrupt('from a handler')
+signal.signal(signal.SIGUSR2, boom)
+later(0.05, posix.kill, posix.getpid(), signal.SIGUSR2)
+try:
+    wait_for(lambda: False)
+except KeyboardInterrupt as e:
+    print('loop', repr(e))
+`)
+}
+
+// TestSignalSleep checks that a signal interrupts time.sleep in the main
+// thread, as EINTR does in C: a handler that raises ends the sleep, one
+// that returns lets it go on (PEP 475).
+func TestSignalSleep(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+later(0.1, posix.kill, posix.getpid(), signal.SIGINT)
+t0 = time.monotonic()
+try:
+    time.sleep(5)
+except KeyboardInterrupt as e:
+    print('sleep', repr(e), time.monotonic() - t0 < 4)
+got = []
+signal.signal(signal.SIGUSR1, lambda n, f: got.append(n))
+later(0.1, posix.kill, posix.getpid(), signal.SIGUSR1)
+t0 = time.monotonic()
+time.sleep(0.5)
+print(got, time.monotonic() - t0 >= 0.5)
+def boom(n, f):
+    raise ZeroDivisionError('alarm')
+signal.signal(signal.SIGALRM, boom)
+signal.setitimer(signal.ITIMER_REAL, 0.1)
+t0 = time.monotonic()
+try:
+    time.sleep(5)
+except ZeroDivisionError as e:
+    print('sleep', e, time.monotonic() - t0 < 4)
+`)
+}
+
+// TestSignalPause checks pause, which returns when a handler has run.
+func TestSignalPause(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+got = []
+signal.signal(signal.SIGUSR1, lambda n, f: got.append(n))
+later(0.1, posix.kill, posix.getpid(), signal.SIGUSR1)
+print(signal.pause(), got)
+signal.signal(signal.SIGALRM, lambda n, f: got.append(n))
+signal.setitimer(signal.ITIMER_REAL, 0.1)
+print(signal.pause(), got)
+def boom(n, f):
+    raise ZeroDivisionError('pause')
+signal.signal(signal.SIGUSR2, boom)
+later(0.1, posix.kill, posix.getpid(), signal.SIGUSR2)
+show('pause', signal.pause)
+`)
+}
+
+// TestSignalInterruptMain checks _thread.interrupt_main, which trips a
+// signal as if it came.
+func TestSignalInterruptMain(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+later(0.05, _thread.interrupt_main)
+try:
+    wait_for(lambda: False)
+except KeyboardInterrupt as e:
+    print('interrupted', repr(e))
+got = []
+signal.signal(signal.SIGUSR1, lambda n, f: got.append(n))
+later(0.05, _thread.interrupt_main, signal.SIGUSR1)
+print(wait_for(lambda: got), got)
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+_thread.interrupt_main(signal.SIGUSR1)
+signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+_thread.interrupt_main(signal.SIGUSR1)
+wait_for(lambda: False, 0.2)
+show('range', _thread.interrupt_main, 0)
+show('range', _thread.interrupt_main, signal.NSIG)
+print('end')
+`)
+}
+
+// TestSignalSiginfo checks what the system has of sigwaitinfo,
+// sigtimedwait, struct_siginfo and pidfd_send_signal (linux), and the
+// warning of an invalid signal number in a set.
+func TestSignalSiginfo(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+print(hasattr(signal, 'sigwaitinfo'), hasattr(signal, 'sigtimedwait'), hasattr(signal, 'struct_siginfo'), hasattr(signal, 'pidfd_send_signal'))
+if hasattr(signal, 'sigtimedwait'):
+    st = signal.struct_siginfo
+    print(st.__name__, st.__module__, st.n_sequence_fields, st.n_fields, repr(st.__doc__))
+    print([(n, getattr(st, n).__doc__) for n in ('si_signo', 'si_code', 'si_errno', 'si_pid', 'si_uid', 'si_status', 'si_band')])
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1])
+    print(signal.sigtimedwait([signal.SIGUSR1], 0))
+    print(signal.sigtimedwait([signal.SIGUSR1], 0.05))
+    signal.raise_signal(signal.SIGUSR1)
+    info = signal.sigtimedwait([signal.SIGUSR1], 1)
+    print(type(info).__name__, info[0], info.si_signo, info.si_code, info.si_pid == posix.getpid(), info.si_uid == posix.getuid(), info.si_status, info.si_errno, info.si_band, len(info))
+    signal.raise_signal(signal.SIGUSR1)
+    info = signal.sigwaitinfo([signal.SIGUSR1])
+    print(info.si_signo, info.si_code)
+    show('sigtimedwait0', signal.sigtimedwait, [signal.SIGUSR1], -1)
+    show('sigtimedwait1', signal.sigtimedwait, [signal.SIGUSR1], 'x')
+    show('sigtimedwait2', signal.sigtimedwait, [signal.SIGUSR1])
+    show('sigtimedwait3', signal.sigtimedwait, 5, 0)
+    show('sigwaitinfo0', signal.sigwaitinfo, [0])
+    show('sigwaitinfo1', signal.sigwaitinfo)
+    got = []
+    signal.signal(signal.SIGUSR2, lambda n, f: got.append(n))
+    later(0.05, posix.kill, posix.getpid(), signal.SIGUSR2)
+    print(signal.sigtimedwait([signal.SIGUSR1], 2), got)
+    def boom(n, f):
+        raise ZeroDivisionError('waiting')
+    signal.signal(signal.SIGUSR2, boom)
+    later(0.05, posix.kill, posix.getpid(), signal.SIGUSR2)
+    show('interrupted', signal.sigwaitinfo, [signal.SIGUSR1])
+    show('pidfd0', signal.pidfd_send_signal, -1, 0)
+    show('pidfd1', signal.pidfd_send_signal, 0, 0, 1)
+    show('pidfd2', signal.pidfd_send_signal)
+    show('pidfd3', signal.pidfd_send_signal, 0, 0, None, 0, 5)
+    signal.pthread_sigmask(signal.SIG_SETMASK, [])
+old = signal.pthread_sigmask(signal.SIG_BLOCK, range(1, signal.NSIG))
+print(sorted(signal.pthread_sigmask(signal.SIG_SETMASK, old)))
+`)
+}
+
+// TestSignalStartup checks the handlers that the start-up installs
+// (Py_BytesMain, as python3 -c): SIGINT's default_int_handler, SIGPIPE
+// and SIGXFSZ ignored.
+func TestSignalStartup(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "main", `
+print(signal.getsignal(signal.SIGINT) is signal.default_int_handler, signal.getsignal(signal.SIGPIPE), signal.getsignal(signal.SIGXFSZ))
+try:
+    signal.raise_signal(signal.SIGINT)
+except KeyboardInterrupt as e:
+    print('KeyboardInterrupt', repr(e))
+`)
+}
+
+// TestSignalFini checks that _PySignal_Fini gives the signals with Python
+// handlers their default actions back: the child dies by SIGUSR1 after
+// the finalization.
+func TestSignalFini(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "fini", "")
+	want := "handled [30]\nSIG_DFL\n"
+	if unix.SIGUSR1 != 30 {
+		want = fmt.Sprintf("handled [%d]\nSIG_DFL\n", unix.SIGUSR1)
+	}
+	if out != want || errOut != "" || end != "signal SIGUSR1" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", signal SIGUSR1", out, errOut, end, want)
+	}
+}
+
+// signalFiniChild sets a handler of SIGUSR1, finalizes the run, then
+// sends itself SIGUSR1.
+func signalFiniChild() {
+	ts := signalStart()
+	src := "import _signal as s, posix\ngot = []\ns.signal(s.SIGUSR1, lambda n, f: got.append(n))\nposix.kill(posix.getpid(), s.SIGUSR1)\nwhile not got: pass\nprint('handled', got, flush=True)\n"
+	if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+		os.Exit(1)
+	}
+	// The finalization calls _PySignal_Fini; when it does not yet, the
+	// run's signals are finalized here.
+	if sighub_state(ts.interp) != nil {
+		_PySignal_Fini(ts)
+	}
+	Py_FinalizeEx(ts)
+	if PyOS_getsig(int(unix.SIGUSR1)) == SIG_DFL {
+		fmt.Println("SIG_DFL")
+	} else {
+		fmt.Println("not SIG_DFL")
+	}
+	unix.Kill(unix.Getpid(), unix.SIGUSR1)
+	time.Sleep(5 * time.Second)
+	fmt.Println("still alive")
+}
+
+// TestSignalRuns checks two runs of a process: a signal reaches both, and
+// the finalization of one leaves the other its handler.
+func TestSignalRuns(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "runs", "")
+	want := "a [1]\nb [1]\nb [1, 1] handler\nSIG_DFL\n"
+	if out != want || errOut != "" || end != "exit 0" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
+	}
+}
+
+// signalRunsChild runs two runs in this process, each with a handler of
+// SIGUSR1, sends SIGUSR1, finalizes the first and sends it again.
+func signalRunsChild() {
+	run := func(ts *ThreadState, src string) {
+		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+			os.Exit(1)
+		}
+	}
+	handler := "import _signal as s\ngot = []\ns.signal(s.SIGUSR1, lambda n, f: got.append(1))\n"
+	// pthread_sigmask checks the signals after it changes the mask.
+	show := "s.pthread_sigmask(s.SIG_BLOCK, [])\nprint(%q, got, flush=True)\n"
+	a := signalStart()
+	run(a, handler)
+	b := signalStart()
+	run(b, handler)
+	if err := _PyOS_Kill(unix.Getpid(), int(unix.SIGUSR1)); err != nil {
+		fmt.Println(err)
+	}
+	run(a, fmt.Sprintf(show, "a"))
+	run(b, fmt.Sprintf(show, "b"))
+	if sighub_state(a.interp) != nil {
+		_PySignal_Fini(a)
+	}
+	Py_FinalizeEx(a)
+	if err := _PyOS_Kill(unix.Getpid(), int(unix.SIGUSR1)); err != nil {
+		fmt.Println(err)
+	}
+	h := "other"
+	if PyOS_getsig(int(unix.SIGUSR1)) == signal_handler {
+		h = "handler"
+	}
+	run(b, fmt.Sprintf(strings.TrimSuffix(show, ", flush=True)\n")+", %q, flush=True)\n", "b", h))
+	if sighub_state(b.interp) != nil {
+		_PySignal_Fini(b)
+	}
+	Py_FinalizeEx(b)
+	if PyOS_getsig(int(unix.SIGUSR1)) == SIG_DFL {
+		fmt.Println("SIG_DFL")
+	}
+}

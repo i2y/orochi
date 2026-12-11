@@ -9,6 +9,8 @@
 package vm
 
 import (
+	"time"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -400,4 +402,90 @@ func time_exec_platform(ts *ThreadState, state *time_module_state) int {
 		return -1
 	}
 	return 0
+}
+
+// time.sleep() implementation.
+// On error, raise an exception and return -1.
+// On success, return 0.
+//
+// orochi: neither nanosleep (HAVE_NANOSLEEP, darwin) nor clock_nanosleep
+// (HAVE_CLOCK_NANOSLEEP, linux): Go's runtime takes the process's signals
+// on threads of its own, so a signal never interrupts the system call of
+// the thread that sleeps (there is no EINTR). The wait is a timer of Go's
+// runtime, which ends when the hub trips a signal of the run or keeps one
+// pending (the run's event of signalmodule_unix.go); that is the EINTR of
+// C's nanosleep, and what follows it is CPython's: the signals are checked
+// (PyErr_CheckSignals) and the sleep goes on with the delay that remains
+// (PEP 475), recomputed from the monotonic clock as in C.
+func pysleep(ts *ThreadState, timeout PyTime_t) int {
+	var deadline, monotonic PyTime_t
+
+	if PyTime_Monotonic(ts, &monotonic) < 0 {
+		return -1
+	}
+	deadline = monotonic + timeout
+
+	for {
+		if pysleepWait(ts, timeout) {
+			break
+		}
+
+		/* sleep was interrupted by a signal */
+		if PyErr_CheckSignals(ts) != 0 {
+			return -1
+		}
+
+		if PyTime_Monotonic(ts, &monotonic) < 0 {
+			return -1
+		}
+		timeout = deadline - monotonic
+		if timeout < 0 {
+			break
+		}
+		/* retry with the recomputed delay */
+	}
+
+	return 0
+}
+
+// pysleepWait sleeps for timeout nanoseconds, with the GIL released. It
+// returns true when the time passed, and false when the hub tripped a
+// signal of the run of ts, or kept one pending, first.
+func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
+	var ev <-chan struct{}
+	var n uint64
+	var state *_signals_runtime_state
+	if state = sighub_state(ts.interp); state != nil {
+		n = state.trips.Load()
+	}
+	d := time.Duration(timeout)
+	if d < 0 {
+		d = 0
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	for {
+		if state != nil {
+			ev = state.signal_event()
+			if state.trips.Load() != n {
+				return false
+			}
+		}
+		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+		var done bool
+		select {
+		case <-timer.C:
+			done = true
+		case <-ev:
+		}
+		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+		if done {
+			return true
+		}
+		if state == nil {
+			// No run: only the timer ends the wait.
+			<-timer.C
+			return true
+		}
+	}
 }
