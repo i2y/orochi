@@ -1225,3 +1225,23 @@ func libm_erfc(x float64) float64 {
 func libm_erfc_cf_terms(a float64) int {
 	return int(750/(a*a)) + 25
 }
+
+// The functions below were added for the cmath module (cmathmodule.go).
+
+// libm_fabs is fabs(x), exact as fabs is: the magnitude of x, with the
+// payload of a NaN unchanged.
+func libm_fabs(x float64) float64 {
+	return math.Abs(x)
+}
+
+// libm_copysign is copysign(x, y), exact as copysign is: x with the sign
+// of y, with the payload of a NaN x unchanged.
+func libm_copysign(x, y float64) float64 {
+	return math.Copysign(x, y)
+}
+
+// libm_ldexp is ldexp(x, exp), rounded correctly also when the result is
+// subnormal; a zero, infinity or NaN x is unchanged.
+func libm_ldexp(x float64, exp int) float64 {
+	return math.Ldexp(x, exp)
+}
