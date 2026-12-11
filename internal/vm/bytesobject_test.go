@@ -622,13 +622,10 @@ func TestBytesWarning(t *testing.T) {
 }
 
 // TestBytesDocs checks the docstrings and text signatures of the
-// attributes of bytes and of its iterator, and dir() of both. Left out:
-// __buffer__, which needs the slot of bf_getbuffer in typeslots.go.
+// attributes of bytes and of its iterator, and dir() of both.
 func TestBytesDocs(t *testing.T) {
 	checkSameAsCPython(t, `
 for name in sorted(bytes.__dict__):
-    if name == '__buffer__':
-        continue
     obj = bytes.__dict__[name]
     print(name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))
 it = type(iter(b''))
@@ -636,7 +633,7 @@ for name in sorted(it.__dict__):
     obj = it.__dict__[name]
     print('it', name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))
 print(repr(bytes.__doc__), repr(bytes.__text_signature__), repr(it.__doc__))
-print(sorted(n for n in dir(bytes) if n != '__buffer__'))
+print(sorted(dir(bytes)))
 print(sorted(dir(iter(b''))))
 `)
 }

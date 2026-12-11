@@ -8,6 +8,7 @@ package vm
 
 import (
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,10 @@ import (
 type layout struct {
 	// newObject allocates a zeroed instance.
 	newObject func() *Object
+
+	// goType is the Go type of the instance, for gc.get_referents, which
+	// scans the fields of types without a translation of tp_traverse.
+	goType reflect.Type
 
 	// dictOffset is the offset of the *DictObject that holds the
 	// instance's __dict__, or 0 when instances have none.
@@ -71,9 +76,11 @@ func layoutOf[T any](dictOffset uintptr) *layout {
 	}
 	return &layout{
 		newObject:  func() *Object { return (*Object)(unsafe.Pointer(new(T))) },
+		goType:     reflect.TypeOf((*T)(nil)).Elem(),
 		dictOffset: dictOffset,
 		extended: &layout{
 			newObject:  func() *Object { return (*Object)(unsafe.Pointer(new(extended[T]))) },
+			goType:     reflect.TypeOf((*extended[T])(nil)).Elem(),
 			dictOffset: extDict,
 			extOffset:  unsafe.Offsetof(e.ext),
 		},
@@ -2709,9 +2716,12 @@ func type___sizeof__(ts *ThreadState, self Value) Value {
 	size := 0
 	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
 		size = 936 // sizeof(PyHeapTypeObject)
-		if t.TpMembers != nil {
-			size += (len(t.TpMembers) + 1) * 40 // sizeof(PyMemberDef)
-		}
+		// orochi: ht_cached_keys has no counterpart: orochi's instance
+		// attribute dicts do not share their keys through the type, so
+		// there is no _PyDict_KeysSize to add. CPython therefore reports
+		// more for a class whose instances have a dict (1704 where orochi
+		// reports 936); a class with __slots__, whose keys CPython does not
+		// cache either, reports the same in both.
 	} else {
 		size = 416 // sizeof(PyTypeObject)
 	}

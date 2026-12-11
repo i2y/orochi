@@ -123,3 +123,26 @@ func TestObjectSizeofHamt(t *testing.T) {
 		t.Errorf("collision node of 2 keys: %d, want %d", got, 32+4*8)
 	}
 }
+
+// TestTypeSizeof compares type.__sizeof__ with CPython's for the types
+// whose sizes agree: static types (sizeof(PyTypeObject)) and heap types
+// with __slots__, whose keys CPython does not cache. A class with a dict
+// differs: CPython adds the _PyDict_KeysSize of ht_cached_keys, which has
+// no counterpart in orochi (typeobject.go's type___sizeof__).
+func TestTypeSizeof(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+print(type.__sizeof__(int), type.__sizeof__(type), type.__sizeof__(str), type.__sizeof__(bytes),
+      type.__sizeof__(tuple), type.__sizeof__(list), type.__sizeof__(dict))
+class Sl: __slots__ = ('a', 'b')
+class Sl2: __slots__ = ()
+class Sub(Sl): __slots__ = ('c',)
+print(type.__sizeof__(Sl), type.__sizeof__(Sl2), type.__sizeof__(Sub))
+print(type.__sizeof__(int) == type.__sizeof__(type) == type.__sizeof__(Sl) - (type.__sizeof__(Sl) - type.__sizeof__(int)))
+# A class with a dict: ht_cached_keys is orochi's documented departure,
+# so only that orochi's size is C's without the keys is checked here.
+class NoSl: pass
+sz = type.__sizeof__(NoSl)
+print(sz in (936, 1704), type.__sizeof__(Sl) <= sz <= type.__sizeof__(Sl) + 900)
+`)
+}

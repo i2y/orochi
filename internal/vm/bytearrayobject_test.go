@@ -734,15 +734,10 @@ print(R2(b'z').__reduce_ex__(2), R2(b'z').__reduce_ex__(3))
 // attributes (also of the iterator), dir(), the size attributes, its
 // classmethod and staticmethod, subclassing with __init__ and new
 // attributes, and match statements, where bytearray matches itself
-// (_Py_TPFLAGS_MATCH_SELF). Left out: __buffer__ and
-// __release_buffer__, which need the slots of bf_getbuffer and
-// bf_releasebuffer in typeslots.go.
+// (_Py_TPFLAGS_MATCH_SELF).
 func TestByteArrayType(t *testing.T) {
 	checkSameAsCPython(t, byteArrayTestPrelude+`
-skip = ('__buffer__', '__release_buffer__')
 for name in sorted(bytearray.__dict__):
-    if name in skip:
-        continue
     obj = bytearray.__dict__[name]
     print(name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))
 it = type(iter(bytearray()))
@@ -750,7 +745,7 @@ for name in sorted(it.__dict__):
     obj = it.__dict__[name]
     print('it', name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))
 print(repr(bytearray.__doc__), repr(bytearray.__text_signature__), repr(it.__doc__))
-print(sorted(n for n in dir(bytearray) if n not in skip))
+print(sorted(dir(bytearray)))
 print(sorted(dir(iter(bytearray()))))
 print(bytearray.__basicsize__, bytearray.__itemsize__, it.__basicsize__, bytearray.__mro__, it.__mro__)
 print(bytearray.__name__, bytearray.__qualname__, bytearray.__module__, it.__name__, it.__qualname__, it.__module__)
