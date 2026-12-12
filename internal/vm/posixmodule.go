@@ -6,8 +6,8 @@
 // shutil, tempfile, pathlib, glob, fnmatch and site use on darwin and
 // linux, as the built-in module posix; with _PyLong_FileDescriptor_Converter
 // of Objects/fileobject.c, Argument Clinic's converter of file descriptors.
-// posixmodule_darwin.go and posixmodule_linux.go hold what differs between
-// the two platforms: the fields of stat_result, the constants of all_ins,
+// posixmodule_darwin.go, posixmodule_linux.go and posixmodule_setids_unix.go
+// hold what differs between the two platforms: the fields of stat_result, the constants of all_ins,
 // the HAVE_* names of _have_functions, and the C library functions that
 // golang.org/x/sys/unix does not have, translated from the C libraries
 // (Apple's Libc, glibc).
@@ -26,11 +26,10 @@
 //     the timerfd functions; login_tty, posix_openpt, grantpt,
 //     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
-//     CPython makes it); confstr, sysconf, fpathconf, pathconf and their
-//     name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
+//     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
 //     minor and makedev; readv, readinto, writev, pread, pwrite, preadv
 //     and pwritev (the modules above do not use them); lockf,
-//     posix_fallocate, posix_fadvise, sync and fdatasync; the set*id
+//     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
 //     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
 //     getpgrp, setpgrp, getsid, setsid, setpgid, tcgetpgrp, tcsetpgrp,
 //     killpg, plock and abort; setns and unshare; _inputhook and
@@ -6402,6 +6401,10 @@ var posix_methods = posix_methods_of(
 	OS_WEXITSTATUS_METHODDEF,
 	OS_WTERMSIG_METHODDEF,
 	OS_WSTOPSIG_METHODDEF,
+	OS_SETREUID_METHODDEF,
+	OS_SETREGID_METHODDEF,
+	OS_SETGROUPS_METHODDEF,
+	OS_SYSCONF_METHODDEF,
 	OS__PATH_SPLITROOT_EX_METHODDEF,
 	OS__PATH_NORMPATH_METHODDEF,
 	OS_GETLOADAVG_METHODDEF,
@@ -6471,8 +6474,11 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	// orochi: setup_confname_tables is left out with confstr, sysconf,
-	// fpathconf and pathconf (see the header).
+	// orochi: setup_confname_tables has only sysconf's table; confstr,
+	// fpathconf and pathconf are left out (see the header).
+	if setup_confname_table(ts, posix_constants_sysconf, "sysconf_names", m) != 0 {
+		return -1
+	}
 
 	if PyModule_AddObjectRef(ts, m, "error", typeValue(PyExc_OSError)) < 0 {
 		return -1
