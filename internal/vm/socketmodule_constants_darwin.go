@@ -1,9 +1,4 @@
-//go:build socket_pending && darwin
-
-//
-// orochi: socket_pending because this module is incomplete: socketmodule_funcs.go
-// and the platform files socketmodule_darwin.go/socketmodule_linux.go (the libc
-// socket calls, name resolution and platform address families) are missing.
+//go:build darwin
 
 // Translates the constants of socket_exec in Modules/socketmodule.c of
 // CPython 3.14.6 for darwin (see socketmodule_funcs.go).

@@ -1,9 +1,4 @@
-//go:build socket_pending && (darwin || linux)
-
-//
-// orochi: socket_pending because this module is incomplete: socketmodule_funcs.go
-// and the platform files socketmodule_darwin.go/socketmodule_linux.go (the libc
-// socket calls, name resolution and platform address families) are missing.
+//go:build darwin || linux
 
 // Translates Modules/socketmodule.c and Modules/socketmodule.h of CPython
 // 3.14.6 with Modules/clinic/socketmodule.c.h: the built-in module
@@ -764,7 +759,7 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 	if af == unix.AF_UNSPEC || af == unix.AF_INET {
 		sin := addr_ret.in()
 		*sin = unix.RawSockaddrInet4{}
-		if libc_inet_pton(unix.AF_INET, name, sin.Addr[:]) > 0 {
+		if libc_inet_pton(ts, unix.AF_INET, name, sin.Addr[:]) > 0 {
 			sin.Family = unix.AF_INET
 			sockaddr_in_set_len(sin)
 			return 4
@@ -773,10 +768,10 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 	/* check for an IPv6 address - if the address contains a scope ID, we
 	 * fallback to getaddrinfo(), which can handle translation from interface
 	 * name to interface index */
-	if (af == unix.AF_UNSPEC || af == unix.AF_INET6) && !containsByte(name, '%') {
+	if (af == unix.AF_UNSPEC || af == unix.AF_INET6) && !socket_containsByte(name, '%') {
 		sin := addr_ret.in6()
 		*sin = unix.RawSockaddrInet6{}
-		if libc_inet_pton(unix.AF_INET6, name, sin.Addr[:]) > 0 {
+		if libc_inet_pton(ts, unix.AF_INET6, name, sin.Addr[:]) > 0 {
 			sin.Family = unix.AF_INET6
 			sockaddr_in6_set_len(sin)
 			return 16
@@ -809,8 +804,8 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 	}
 }
 
-// containsByte is C's strchr(s, c) != NULL for a byte that is not NUL.
-func containsByte(s string, c byte) bool {
+// socket_containsByte is C's strchr(s, c) != NULL for a byte that is not NUL.
+func socket_containsByte(s string, c byte) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] == 0 {
 			return false

@@ -1,0 +1,229 @@
+package vm
+
+import "testing"
+
+func TestSocketBasicDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+print('module', socket.AF_INET, socket.SOCK_STREAM, socket.SOL_SOCKET, socket.SO_REUSEADDR)
+s = socket.socket()
+print('sock', s.family, s.type, s.proto, s.fileno() >= 0, s.getblocking(), s.gettimeout())
+s.close()
+print('closed', s.fileno())
+`)
+}
+
+func TestSocketPairDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+a, b = socket.socketpair()
+print('pair', a.family, a.type, a.proto, a.fileno() >= 0, b.fileno() >= 0)
+a.send(b'abc')
+print('recv', b.recv(3))
+b.sendall(b'defgh')
+print('recv2', a.recv(5))
+print('names', a.getsockname(), b.getpeername())
+a.close(); b.close()
+try:
+    a.recv(1)
+except OSError as e:
+    print('closederr', type(e).__name__, e.errno, str(e))
+`)
+}
+
+func TestSocketTCPDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(('127.0.0.1', 0))
+server.listen(5)
+name = server.getsockname()
+print('bound', name[0], type(name[1]).__name__, name[1] > 0)
+client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+client.connect(('127.0.0.1', name[1]))
+conn, peer = server.accept()
+print('accepted', conn.family, peer[0], peer[1] == client.getsockname()[1])
+client.sendall(b'hello')
+print('serverrecv', conn.recv(5))
+conn.send(b'world!')
+print('clientrecv', client.recv(6))
+print('peername', client.getpeername()[0], client.getpeername()[1] == name[1])
+for s in (conn, client, server):
+    s.close()
+`)
+}
+
+func TestSocketUDPDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+server.bind(('127.0.0.1', 0))
+client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+client.bind(('127.0.0.1', 0))
+sname = server.getsockname()
+cname = client.getsockname()
+client.sendto(b'udp-data', sname)
+data, addr = server.recvfrom(100)
+print('udp', data, addr[0], addr == cname)
+server.sendto(b'back', addr)
+print('back', client.recv(100))
+buf = bytearray(20)
+n, addr2 = client.recvfrom_into(buf) if False else (0, None)
+client.close(); server.close()
+try:
+    server.recv(1)
+except OSError as e:
+    print('closederr', type(e).__name__, e.errno, str(e))
+`)
+}
+
+func TestSocketUnixDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, socket, tempfile
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'sock')
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    server.listen(1)
+    print('unixbound', os.path.exists(path), server.getsockname() == path)
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.connect(path)
+    conn, peer = server.accept()
+    print('unixpeer', peer)
+    client.send(b'abc')
+    print('unixrecv', conn.recv(3))
+    conn.close(); client.close(); server.close()
+`)
+}
+
+func TestSocketTimeoutAndNonblockingDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+a, b = socket.socketpair()
+b.setblocking(False)
+try:
+    b.recv(1)
+except OSError as e:
+    print('nonblocking', type(e).__name__, e.errno, str(e))
+print('blockingflag', b.getblocking(), b.gettimeout())
+b.settimeout(0.01)
+print('timeoutvalue', b.gettimeout(), b.getblocking())
+try:
+    b.recv(1)
+except OSError as e:
+    print('timeout', type(e).__name__, getattr(e, 'errno', None), str(e))
+b.settimeout(None)
+a.send(b'x')
+print('after', b.recv(1))
+a.close(); b.close()
+try:
+    socket.socket().settimeout(-1)
+except ValueError as e:
+    print('badtimeout', str(e))
+`)
+}
+
+func TestSocketMakefileDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+a, b = socket.socketpair()
+fa = a.makefile('rb')
+fb = b.makefile('wb')
+print('files', type(fa).__name__, type(fb).__name__, fa.fileno() >= 0, fb.fileno() >= 0)
+fb.write(b'line one\nline two\n')
+fb.flush()
+print('readline', fa.readline())
+fb.write(b'rest')
+fb.flush()
+print('read', fa.read(4))
+print('detachvalid', fa.fileno() >= 0)
+fa.close(); fb.close(); a.close(); b.close()
+`)
+}
+
+func TestSocketAncillaryDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, socket
+a, b = socket.socketpair()
+fd = os.dup(1)
+try:
+    a.sendmsg([b'x'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fd.to_bytes(4, 'little'))])
+    msg, anc, flags, addr = b.recvmsg(1, socket.CMSG_SPACE(4))
+    print('ancillary', msg, len(anc), anc[0][0], anc[0][1], len(anc[0][2]), flags, addr)
+finally:
+    os.close(fd)
+
+r, w = os.pipe()
+try:
+    socket.send_fds(a, [b'F'], [r])
+    data, fds, flags, addr = socket.recv_fds(b, 1, socket.CMSG_LEN(4))
+    print('fdpassed', data, len(fds), flags, addr)
+    os.write(w, b'pipe')
+    print('pipedata', os.read(fds[0], 4))
+    os.close(fds[0])
+finally:
+    os.close(r); os.close(w)
+a.close(); b.close()
+`)
+}
+
+func TestSocketConstantsAndConversionDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+names = ['AF_INET', 'AF_INET6', 'AF_UNIX', 'AF_UNSPEC', 'SOCK_STREAM', 'SOCK_DGRAM',
+         'SOL_SOCKET', 'SO_REUSEADDR', 'SO_TYPE', 'IPPROTO_TCP', 'IPPROTO_UDP',
+         'SHUT_RD', 'SHUT_WR', 'SHUT_RDWR', 'AI_PASSIVE', 'AI_CANONNAME',
+         'AI_NUMERICHOST', 'AI_NUMERICSERV', 'NI_NUMERICHOST', 'NI_NUMERICSERV',
+         'NI_DGRAM', 'SOMAXCONN']
+print('constants', [(n, getattr(socket, n)) for n in names])
+print('byteorder', socket.htons(0x1234), socket.ntohs(0x1234), socket.htonl(0x12345678), socket.ntohl(0x12345678))
+print('aton', socket.inet_aton('127.0.0.1'), socket.inet_aton('1.2.3.4'))
+print('ntoa', socket.inet_ntoa(b'\x7f\x00\x00\x01'))
+print('pton', socket.inet_pton(socket.AF_INET, '127.0.0.1'), socket.inet_pton(socket.AF_INET6, '::1'))
+print('ntop', socket.inet_ntop(socket.AF_INET, b'\x7f\x00\x00\x01'), socket.inet_ntop(socket.AF_INET6, bytes(15) + b'\x01'))
+print('cmsg', socket.CMSG_LEN(1), socket.CMSG_SPACE(1), socket.CMSG_LEN(4), socket.CMSG_SPACE(4))
+print('interfaces', socket.if_indextoname(1), socket.if_nametoindex(socket.if_indextoname(1)))
+print('ifindexlist', any(name == socket.if_indextoname(1) and index == 1 for index, name in socket.if_nameindex()))
+`)
+}
+
+func TestSocketErrorMessagesDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+
+def show(label, fn):
+    try:
+        fn()
+    except Exception as e:
+        print(label, type(e).__name__, getattr(e, 'errno', None), str(e))
+
+show('atonbad', lambda: socket.inet_aton('not-an-address'))
+show('ptonbad', lambda: socket.inet_pton(socket.AF_INET, '999.1.1.1'))
+show('ptonfamily', lambda: socket.inet_pton(999, '1.1.1.1'))
+show('ntoplen', lambda: socket.inet_ntop(socket.AF_INET, b'abc'))
+show('badbindtype', lambda: socket.socket().bind(12))
+show('badbindtuple', lambda: socket.socket().bind(('127.0.0.1',)))
+show('badconnecthost', lambda: socket.socket().connect(('256.256.256.256', 80)))
+show('badfamily', lambda: socket.socket(999999, socket.SOCK_STREAM))
+show('servbad', lambda: socket.getservbyname('orochi-no-such-service', 'tcp'))
+show('protobad', lambda: socket.getprotobyname('orochi-no-such-protocol'))
+show('closebad', lambda: socket.close(999999))
+`)
+}
+
+func TestSocketLocalResolutionDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket
+print('hostname', socket.gethostname() == socket.gethostname(), len(socket.gethostname()) >= 0)
+print('localhost', socket.gethostbyname('localhost'))
+print('localhostex', socket.gethostbyname_ex('localhost')[0], sorted(socket.gethostbyname_ex('localhost')[2]))
+infos = socket.getaddrinfo('127.0.0.1', 80, socket.AF_INET, socket.SOCK_STREAM)
+print('gai', [(x[0], x[1], x[2], x[3], x[4]) for x in infos])
+infos = socket.getaddrinfo(None, 0, socket.AF_INET, socket.SOCK_DGRAM, 0, socket.AI_PASSIVE)
+print('gaipassive', [(x[0], x[1], x[2], x[3], x[4]) for x in infos])
+print('gni', socket.getnameinfo(('127.0.0.1', 80), socket.NI_NUMERICHOST | socket.NI_NUMERICSERV))
+print('serv', socket.getservbyname('http', 'tcp'), socket.getservbyport(80, 'tcp'))
+print('proto', socket.getprotobyname('tcp'), socket.getprotobyname('udp'))
+`)
+}

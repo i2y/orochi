@@ -1,9 +1,4 @@
-//go:build socket_pending && (darwin || linux)
-
-//
-// orochi: socket_pending because this module is incomplete: socketmodule_funcs.go
-// and the platform files socketmodule_darwin.go/socketmodule_linux.go (the libc
-// socket calls, name resolution and platform address families) are missing.
+//go:build darwin || linux
 
 // Translates the methods and the type of the socket objects of
 // Modules/socketmodule.c of CPython 3.14.6 with
@@ -1137,7 +1132,7 @@ func sock_recvmsg_guts(ts *ThreadState, s *PySocketSockObject, iov []iovec,
 		if cmsg_status < 0 {
 			break
 		}
-		if cmsgdatalen > maxSsize {
+		if cmsgdatalen > uint64(maxSsize) {
 			PyErr_SetString(ts, PyExc_OSError, "control message too long")
 			goto err_closefds
 		}
@@ -2106,7 +2101,7 @@ func init() {
 			MlFlags: METH_VARARGS | METH_KEYWORDS,
 			MlDoc:   recvfrom_into_doc,
 		},
-		{MlName: "send", MlMeth: methVarargs(sock_send), MlFlags: METH_VARARGS, MlDoc: send_doc},
+		{MlName: "send", MlMeth: methVarargs(sock_send), MlFlags: METH_VARARGS, MlDoc: socket_send_doc},
 		{MlName: "sendall", MlMeth: methVarargs(sock_sendall), MlFlags: METH_VARARGS, MlDoc: sendall_doc},
 		{MlName: "sendto", MlMeth: methVarargs(sock_sendto), MlFlags: METH_VARARGS, MlDoc: sendto_doc},
 		{MlName: "setblocking", MlMeth: methO(sock_setblocking), MlFlags: METH_O, MlDoc: setblocking_doc},
@@ -2117,7 +2112,7 @@ func init() {
 			MlDoc: gettimeout_doc,
 		},
 		{MlName: "setsockopt", MlMeth: methVarargs(sock_setsockopt), MlFlags: METH_VARARGS, MlDoc: setsockopt_doc},
-		{MlName: "shutdown", MlMeth: methO(sock_shutdown), MlFlags: METH_O, MlDoc: shutdown_doc},
+		{MlName: "shutdown", MlMeth: methO(sock_shutdown), MlFlags: METH_O, MlDoc: socket_shutdown_doc},
 		{MlName: "recvmsg", MlMeth: methVarargs(sock_recvmsg), MlFlags: METH_VARARGS, MlDoc: recvmsg_doc},
 		{MlName: "recvmsg_into", MlMeth: methVarargs(sock_recvmsg_into), MlFlags: METH_VARARGS, MlDoc: recvmsg_into_doc},
 		{MlName: "sendmsg", MlMeth: methVarargs(sock_sendmsg), MlFlags: METH_VARARGS, MlDoc: sendmsg_doc},
