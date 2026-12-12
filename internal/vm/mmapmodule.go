@@ -73,6 +73,8 @@ type mmap_object struct {
 	flags       int
 	weakreflist *weakrefList
 	access      access_mode
+	// orochi: the memoryviews that hold exports (memoryview_exports.go).
+	views memoryview_exports
 }
 
 func mmap_object_CAST(op Value) *mmap_object { return cast[mmap_object](op.O) }
@@ -130,16 +132,12 @@ mmap.mmap.close
 func mmap_mmap_close_impl(ts *ThreadState, self *mmap_object) Value {
 	if self.exports.Load() > 0 {
 		// orochi: a memoryview that only a finished expression referred to
-		// releases its exporter when Go's collector reaches it, not when a
-		// reference count reaches zero. Drop the dead temporary registers
-		// that would keep such a view reachable, then give the collector and
-		// the cleanup goroutine a chance before reporting the exports that
-		// remain; live views keep theirs, as in CPython.
-		python_clear_dead_registers(ts)
-		runtime.GC()
-		for i := 0; self.exports.Load() > 0 && i < 100; i++ {
-			runtime.Gosched()
-		}
+		// has released its export in CPython by now (its reference count is
+		// zero). orochi gives back the exports of the views that nothing
+		// refers to, synchronously (the dead temporary registers dropped,
+		// the heap collected); live views keep theirs, as in CPython. See
+		// memoryview_settle_exports.
+		memoryview_settle_exports(ts, &self.views)
 	}
 	if self.exports.Load() > 0 {
 		PyErr_SetString(ts, PyExc_BufferError, "cannot close exported pointers exist")
@@ -390,6 +388,11 @@ func is_writable(ts *ThreadState, self *mmap_object) bool {
 }
 
 func is_resizeable(ts *ThreadState, self *mmap_object) bool {
+	if self.exports.Load() > 0 {
+		// orochi: the exports of temporary memoryviews that CPython has
+		// released already (see mmap_mmap_close_impl).
+		memoryview_settle_exports(ts, &self.views)
+	}
 	if self.exports.Load() > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"mmap can't resize with extant buffers exported.")
@@ -1430,6 +1433,8 @@ func init() {
 		layout: layoutOfWeak(0, func(o *mmap_object) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&mmap_object_type)
-	memoryview_register_cleanup_releaseproc(mmap_buffer_releasebuf)
+	memoryview_register_exporter(mmap_buffer_releasebuf, func(obj *Object) *memoryview_exports {
+		return &cast[mmap_object](obj).views
+	})
 	PyImport_AppendInittab("mmap", PyInit_mmap)
 }

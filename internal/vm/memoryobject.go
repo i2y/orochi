@@ -28,12 +28,16 @@
 //     managed buffer it has just made, on an error path or once it is done
 //     with it), so that the counts of exports and the release of the
 //     exporter's buffer are C's. A memoryview over an exporter whose
-//     release slot only adjusts counts (mmap.mmap's) also has a Go cleanup
-//     (runtime.AddCleanup) that releases its export of the managed buffer
-//     when Go's collector finds the view unreachable; the timing is the
-//     collector's, not the reference count's, and a view in a reference
-//     cycle can keep the export longer. Exporters whose release can run
-//     Python code keep the old finalization gap. The GC functions
+//     release slot only adjusts counts (bytearray's, mmap.mmap's) is also
+//     tracked (memoryview_exports.go): an exporter that finds exports
+//     where C's reference counts would have released temporary views
+//     already (a bytearray's resize, an mmap's close or resize) collects
+//     the heap and then releases, at once, the export of each tracked view
+//     that is unreachable, as memory_dealloc would; a Go cleanup
+//     (runtime.AddCleanup) releases the same export, exactly once, when
+//     the collector finds the view between two such points. A view that is
+//     still reachable keeps its export, as in C. Exporters whose release
+//     can run Python code keep the old finalization gap. The GC functions
 //     (mbuf_traverse,
 //     mbuf_clear, memory_traverse, memory_clear, memoryiter_traverse) and
 //     memoryiter_dealloc disappear, and so does unpacker_free, which only
@@ -83,6 +87,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unsafe"
+	"weak"
 )
 
 /* --- Include/memoryobject.h, Include/cpython/memoryobject.h ------------- */
@@ -143,15 +148,19 @@ type PyMemoryViewObject struct {
 // memoryview_release_state records whether the view's export of its
 // managed buffer was released. It is separate from the view so that the
 // Go cleanup of a collected view can test it without keeping the view
-// alive (orochi: see memoryview_cleanup).
+// alive (orochi: see memoryview_exports.go). The fields after released
+// are set by memoryview_track, before the view is shared, for a view over
+// an exporter whose release only adjusts counts; prev, next and linked are
+// the view's place in the exporter's list, guarded by the list's lock.
 type memoryview_release_state struct {
 	released atomic.Bool
-}
-
-// memoryview_cleanup_arg is what memoryview_cleanup needs of a view.
-type memoryview_cleanup_arg struct {
-	mbuf  *_PyManagedBufferObject
-	state *memoryview_release_state
+	mbuf     *_PyManagedBufferObject
+	exports  *memoryview_exports // the exporter's list; nil for a view that is not tracked
+	view     weak.Pointer[PyMemoryViewObject]
+	cleanup  runtime.Cleanup
+	prev     *memoryview_release_state
+	next     *memoryview_release_state
+	linked   bool
 }
 
 // _PyMemoryView_CAST returns the memoryview op refers to.
@@ -546,11 +555,8 @@ func mbuf_add_view(ts *ThreadState, mbuf *_PyManagedBufferObject, src *Py_buffer
 	mbuf.exports++
 	mbuf.mu.Unlock()
 
-	// orochi: see memoryview_cleanup.
-	if memoryview_cleanup_safe(mbuf) {
-		runtime.AddCleanup(mv, memoryview_cleanup,
-			memoryview_cleanup_arg{mbuf: mbuf, state: mv.releaseState})
-	}
+	// orochi: see memoryview_exports.go.
+	memoryview_track(mv, mbuf)
 
 	return valueOf(mv)
 }
@@ -582,11 +588,8 @@ func mbuf_add_incomplete_view(mbuf *_PyManagedBufferObject, src *Py_buffer,
 	mbuf.exports++
 	mbuf.mu.Unlock()
 
-	// orochi: see memoryview_cleanup.
-	if memoryview_cleanup_safe(mbuf) {
-		runtime.AddCleanup(mv, memoryview_cleanup,
-			memoryview_cleanup_arg{mbuf: mbuf, state: mv.releaseState})
-	}
+	// orochi: see memoryview_exports.go.
+	memoryview_track(mv, mbuf)
 
 	return mv
 }
@@ -910,6 +913,9 @@ func _memory_release(ts *ThreadState, self *PyMemoryViewObject) {
 	if self.releaseState.released.Swap(true) {
 		return
 	}
+	if self.releaseState.exports != nil {
+		memoryview_untrack(self.releaseState)
+	}
 	memoryview_release_mbuf(ts, self.mbuf)
 }
 
@@ -924,50 +930,6 @@ func memoryview_release_mbuf(ts *ThreadState, mbuf *_PyManagedBufferObject) {
 	if last {
 		mbuf_release(ts, mbuf)
 	}
-}
-
-// memoryview_cleanup_releaseprocs are the releasebufferprocs that a
-// memoryview Go cleanup may call: they adjust counts only and never run
-// Python code. mmap_buffer_releasebuf and bytearray_releasebuffer are
-// two (mmapmodule.go, bytearrayobject.go). orochi:
-// exporters whose release can run Python keep CPython's finalization
-// behavior waiting for finalization support (DESIGN.md, "Finalization").
-var memoryview_cleanup_releaseprocs []releasebufferproc
-
-func memoryview_register_cleanup_releaseproc(f releasebufferproc) {
-	memoryview_cleanup_releaseprocs = append(memoryview_cleanup_releaseprocs, f)
-}
-
-// memoryview_cleanup_safe reports whether the exporter of mbuf has a
-// releasebufferproc that memoryview_cleanup may call outside Python.
-func memoryview_cleanup_safe(mbuf *_PyManagedBufferObject) bool {
-	obj := mbuf.master.Obj
-	if obj.IsNULL() {
-		return false
-	}
-	release := Py_TYPE(obj).BfReleasebuffer
-	if release == nil {
-		return false
-	}
-	for _, safe := range memoryview_cleanup_releaseprocs {
-		if isFunc(release, safe) {
-			return true
-		}
-	}
-	return false
-}
-
-// memoryview_cleanup stands for memory_dealloc when a memoryview is
-// collected without being released: it releases the view's export of its
-// managed buffer. orochi: it runs outside Python, on the goroutine of
-// Go's cleanups, and is registered only where memoryview_cleanup_safe
-// accepts the exporter's release slot.
-func memoryview_cleanup(c memoryview_cleanup_arg) {
-	if c.state.released.Swap(true) {
-		return
-	}
-	var ts ThreadState
-	memoryview_release_mbuf(&ts, c.mbuf)
 }
 
 /*[clinic input]

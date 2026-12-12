@@ -1,6 +1,6 @@
 // orochi's approximation of reference-count finalization for dead
 // temporaries, used when an exporter must decide whether memoryview exports
-// remain.
+// remain (memoryview_settle_exports, memoryview_exports.go).
 
 package vm
 
@@ -11,7 +11,12 @@ import "github.com/i2y/orochi/internal/bytecode"
 // reference counts release a temporary as soon as the evaluation stack
 // drops it; orochi's registers would otherwise keep it reachable for the
 // rest of the frame. Only temporary registers are touched: fast locals are
-// observable through locals() and frame introspection.
+// observable through locals() and frame introspection. A temporary is dead
+// when no path from the current instruction reads it before it is written.
+// A path into an exception handler counts (the handler may read the old
+// value), but a write by an instruction of a try body still ends the old
+// value's life on the path that leaves it normally, so that a loop around a
+// try statement does not keep the last iteration's temporaries.
 func python_clear_dead_registers(ts *ThreadState) {
 	// Builtin methods run without a frame of their own, so the temporary
 	// may be in the current Python frame or in any caller suspended behind

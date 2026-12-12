@@ -40,7 +40,6 @@ package vm
 
 import (
 	"bytes"
-	"runtime"
 	"sync/atomic"
 )
 
@@ -54,6 +53,8 @@ type PyByteArrayObject struct {
 	ob_bytes   []byte /* Physical backing buffer */
 	ob_start   int    /* Logical start inside ob_bytes (orochi: an offset) */
 	ob_exports int64  /* How many buffer exports (orochi: atomic for memoryview Go cleanups) */
+	// orochi: the memoryviews that hold exports (memoryview_exports.go).
+	views memoryview_exports
 }
 
 func (self *PyByteArrayObject) value() Value { return valueOf(self) }
@@ -175,16 +176,13 @@ func _bytearray_with_buffer(ts *ThreadState, self *PyByteArrayObject, op _ba_byt
 
 func _canresize(ts *ThreadState, self *PyByteArrayObject) bool {
 	if atomic.LoadInt64(&self.ob_exports) > 0 {
-		// orochi: a memoryview temporary whose exporter adjusts only a count
-		// is released by a Go cleanup. Drop the temporary registers that are
-		// dead at the current instruction, then give the collector and cleanup
-		// queue a chance to run before reporting CPython's immediate-refcount
-		// error.
-		python_clear_dead_registers(ts)
-		runtime.GC()
-		for i := 0; i < 100 && atomic.LoadInt64(&self.ob_exports) > 0; i++ {
-			runtime.Gosched()
-		}
+		// orochi: CPython's reference counts have released a memoryview
+		// temporary by now, so its export no longer counts. orochi gives back
+		// the exports of the views that nothing refers to (the dead registers
+		// of the active frames dropped, the heap collected), synchronously;
+		// the exports of views that are still reachable stay, and fail below
+		// as in CPython. See memoryview_settle_exports.
+		memoryview_settle_exports(ts, &self.views)
 	}
 	if atomic.LoadInt64(&self.ob_exports) > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
@@ -3268,6 +3266,8 @@ func init() {
 		layout:      layoutOf[bytesiterobject](0),
 	}
 	registerStaticType(&PyByteArray_Type)
-	memoryview_register_cleanup_releaseproc(bytearray_releasebuffer)
+	memoryview_register_exporter(bytearray_releasebuffer, func(obj *Object) *memoryview_exports {
+		return &cast[PyByteArrayObject](obj).views
+	})
 	registerStaticType(&PyByteArrayIter_Type)
 }
