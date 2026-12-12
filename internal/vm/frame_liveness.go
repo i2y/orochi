@@ -1,0 +1,44 @@
+// orochi's approximation of reference-count finalization for dead
+// temporaries, used when an exporter must decide whether memoryview exports
+// remain.
+
+package vm
+
+import "github.com/i2y/orochi/internal/bytecode"
+
+// python_clear_dead_registers drops the temporary registers of the active
+// frames that their bytecode does not read again. orochi: CPython's
+// reference counts release a temporary as soon as the evaluation stack
+// drops it; orochi's registers would otherwise keep it reachable for the
+// rest of the frame. Only temporary registers are touched: fast locals are
+// observable through locals() and frame introspection.
+func python_clear_dead_registers(ts *ThreadState) {
+	// Builtin methods run without a frame of their own, so the temporary
+	// may be in the current Python frame or in any caller suspended behind
+	// it (shared_memory.close is the example that needs the caller chain).
+	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
+		if frame.fExecutable.IsNULL() {
+			continue
+		}
+		code := _PyFrame_GetCode(frame)
+		pc := frame.instrPtr
+		// orochi: compute this only for an export conflict, so ordinary code
+		// objects do not carry a bit set for every instruction. It is the same
+		// dataflow analysis the register compactor ran when the code was made.
+		liveIn := bytecode.LiveInRegisters(&bytecode.Code{
+			Instrs:   code.code,
+			Handlers: code.coExceptiontable,
+			NRegs:    code.coStacksize,
+		}, code.coNlocalsplus)
+		if pc < 0 || pc >= len(liveIn) {
+			continue
+		}
+		live := liveIn[pc]
+		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
+			word := uint(r) / 64
+			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
+				frame.localsplus[r] = NULL
+			}
+		}
+	}
+}

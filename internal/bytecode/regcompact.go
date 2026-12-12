@@ -263,6 +263,16 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 	return in, out
 }
 
+// LiveInRegisters computes the temporary registers live before every
+// instruction of co, as bit sets indexed by the register's absolute index
+// (locals included in the indexes, though only temporary registers are set).
+// Handlers are exceptional control-flow edges. The bit sets must not be
+// changed.
+func LiveInRegisters(co *Code, locals int) [][]uint64 {
+	in, _ := compactLiveness(co, locals)
+	return in
+}
+
 // compactBlock is a unit assigned to contiguous physical temporary
 // registers. Most units are one register; call and container operand runs
 // are larger.

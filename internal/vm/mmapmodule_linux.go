@@ -1,0 +1,86 @@
+//go:build linux
+
+// The linux parts of mmapmodule.go: the constants of <sys/mman.h> that
+// mmap_exec adds and mremap. macOS's F_FULLFSYNC does not exist.
+
+package vm
+
+import (
+	"runtime"
+
+	"golang.org/x/sys/unix"
+)
+
+// mmap_HAVE_MREMAP is CPython's HAVE_MREMAP on linux.
+const mmap_HAVE_MREMAP = true
+
+// mmap_mremap is mremap(old, old_size, new_size, MREMAP_MAYMOVE) of Linux.
+func mmap_mremap(data []byte, new_size int) ([]byte, error) {
+	return unix.Mremap(data, new_size, unix.MREMAP_MAYMOVE)
+}
+
+func mmap_fullfsync(ts *ThreadState, fd int) {}
+
+func mmap_add_platform_constants(ts *ThreadState, module Value) int {
+	constants := []struct {
+		name  string
+		value int64
+	}{
+		{"PROT_EXEC", 0x4},
+		{"PROT_READ", 0x1},
+		{"PROT_WRITE", 0x2},
+		{"MAP_SHARED", 0x1},
+		{"MAP_PRIVATE", 0x2},
+		{"MAP_DENYWRITE", 0x800},
+		{"MAP_EXECUTABLE", 0x1000},
+		{"MAP_ANON", 0x20},
+		{"MAP_ANONYMOUS", 0x20},
+		{"MAP_POPULATE", 0x8000},
+		{"MAP_STACK", 0x20000},
+		{"MAP_NORESERVE", 0x4000},
+	}
+	for _, constant := range constants {
+		if PyModule_AddIntConstant(ts, module, constant.name, constant.value) < 0 {
+			return -1
+		}
+	}
+	// MAP_32BIT is an x86 flag; asm-generic (arm64, for one) does not
+	// define it.
+	if runtime.GOARCH == "amd64" || runtime.GOARCH == "386" {
+		if PyModule_AddIntConstant(ts, module, "MAP_32BIT", 0x40) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+func mmap_add_madvise_constants(ts *ThreadState, module Value) int {
+	constants := []struct {
+		name  string
+		value int64
+	}{
+		{"MADV_NORMAL", 0},
+		{"MADV_RANDOM", 1},
+		{"MADV_SEQUENTIAL", 2},
+		{"MADV_WILLNEED", 3},
+		{"MADV_DONTNEED", 4},
+		{"MADV_REMOVE", 9},
+		{"MADV_DONTFORK", 10},
+		{"MADV_DOFORK", 11},
+		{"MADV_HWPOISON", 100},
+		{"MADV_MERGEABLE", 12},
+		{"MADV_UNMERGEABLE", 13},
+		{"MADV_SOFT_OFFLINE", 101},
+		{"MADV_HUGEPAGE", 14},
+		{"MADV_NOHUGEPAGE", 15},
+		{"MADV_DONTDUMP", 16},
+		{"MADV_DODUMP", 17},
+		{"MADV_FREE", 8},
+	}
+	for _, constant := range constants {
+		if PyModule_AddIntConstant(ts, module, constant.name, constant.value) < 0 {
+			return -1
+		}
+	}
+	return 0
+}

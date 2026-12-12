@@ -40,6 +40,8 @@ package vm
 
 import (
 	"bytes"
+	"runtime"
+	"sync/atomic"
 )
 
 /* Object layout */
@@ -51,7 +53,7 @@ type PyByteArrayObject struct {
 	ob_alloc   int    /* How many bytes allocated in ob_bytes */
 	ob_bytes   []byte /* Physical backing buffer */
 	ob_start   int    /* Logical start inside ob_bytes (orochi: an offset) */
-	ob_exports int    /* How many buffer exports */
+	ob_exports int64  /* How many buffer exports (orochi: atomic for memoryview Go cleanups) */
 }
 
 func (self *PyByteArrayObject) value() Value { return valueOf(self) }
@@ -138,7 +140,7 @@ func bytearray_getbuffer_lock_held(ts *ThreadState, self Value, view *Py_buffer,
 	if PyBuffer_FillInfo(ts, view, self, ptr[:obj.ob_size], 0, flags) < 0 {
 		return -1
 	}
-	obj.ob_exports++
+	atomic.AddInt64(&obj.ob_exports, 1)
 	return 0
 }
 
@@ -153,7 +155,7 @@ func bytearray_getbuffer(ts *ThreadState, self Value, view *Py_buffer, flags int
 // bytearray_releasebuffer is the bf_releasebuffer of bytearray.
 func bytearray_releasebuffer(ts *ThreadState, self Value, view *Py_buffer) {
 	obj := _PyByteArray_CAST(self)
-	obj.ob_exports--
+	atomic.AddInt64(&obj.ob_exports, -1)
 }
 
 // _ba_bytes_op is a search of bytes_methods.go (_Py_bytes_find, ...) that
@@ -165,14 +167,26 @@ func _bytearray_with_buffer(ts *ThreadState, self *PyByteArrayObject, op _ba_byt
 	var res Value
 
 	/* Increase exports to prevent bytearray storage from changing during op. */
-	self.ob_exports++
+	atomic.AddInt64(&self.ob_exports, 1)
 	res = op(ts, PyByteArray_AS_STRING(self.value()), sub, start, end)
-	self.ob_exports--
+	atomic.AddInt64(&self.ob_exports, -1)
 	return res
 }
 
 func _canresize(ts *ThreadState, self *PyByteArrayObject) bool {
-	if self.ob_exports > 0 {
+	if atomic.LoadInt64(&self.ob_exports) > 0 {
+		// orochi: a memoryview temporary whose exporter adjusts only a count
+		// is released by a Go cleanup. Drop the temporary registers that are
+		// dead at the current instruction, then give the collector and cleanup
+		// queue a chance to run before reporting CPython's immediate-refcount
+		// error.
+		python_clear_dead_registers(ts)
+		runtime.GC()
+		for i := 0; i < 100 && atomic.LoadInt64(&self.ob_exports) > 0; i++ {
+			runtime.Gosched()
+		}
+	}
+	if atomic.LoadInt64(&self.ob_exports) > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"Existing exports of data: object cannot be re-sized")
 		return false
@@ -244,7 +258,7 @@ func PyByteArray_FromStringAndSize(ts *ThreadState, bytes []byte, size int) Valu
 	new.ob_size = size
 	new.ob_alloc = alloc
 	new.ob_start = 0
-	new.ob_exports = 0
+	atomic.StoreInt64(&new.ob_exports, 0)
 
 	return new.value()
 }
@@ -1443,10 +1457,10 @@ func bytearray_contains(ts *ThreadState, self Value, arg Value) int {
 	ba := _PyByteArray_CAST(self)
 
 	/* Increase exports to prevent bytearray storage from changing during _Py_bytes_contains(). */
-	ba.ob_exports++
+	atomic.AddInt64(&ba.ob_exports, 1)
 	ret = _Py_bytes_contains(ts, PyByteArray_AS_STRING(self)[:PyByteArray_GET_SIZE(self)],
 		arg)
-	ba.ob_exports--
+	atomic.AddInt64(&ba.ob_exports, -1)
 	return ret
 }
 
@@ -1898,7 +1912,7 @@ func bytearray_split_impl(ts *ThreadState, self Value, sep Value,
 	var vsub Py_buffer
 
 	/* Increase exports to prevent bytearray storage from changing during _Py_bytes_contains(). */
-	obj.ob_exports++
+	atomic.AddInt64(&obj.ob_exports, 1)
 	sbuf := PyByteArray_AS_STRING(self)
 	slen := PyByteArray_GET_SIZE(self)
 
@@ -1920,7 +1934,7 @@ func bytearray_split_impl(ts *ThreadState, self Value, sep Value,
 	PyBuffer_Release(ts, &vsub)
 
 done:
-	obj.ob_exports--
+	atomic.AddInt64(&obj.ob_exports, -1)
 	return list
 }
 
@@ -2032,7 +2046,7 @@ func bytearray_rsplit_impl(ts *ThreadState, self Value, sep Value,
 	var vsub Py_buffer
 
 	/* Increase exports to prevent bytearray storage from changing during _Py_bytes_contains(). */
-	obj.ob_exports++
+	atomic.AddInt64(&obj.ob_exports, 1)
 	sbuf := PyByteArray_AS_STRING(self)
 	slen := PyByteArray_GET_SIZE(self)
 
@@ -2054,7 +2068,7 @@ func bytearray_rsplit_impl(ts *ThreadState, self Value, sep Value,
 	PyBuffer_Release(ts, &vsub)
 
 done:
-	obj.ob_exports--
+	atomic.AddInt64(&obj.ob_exports, -1)
 	return list
 }
 
@@ -2729,9 +2743,9 @@ func bytearray_join(ts *ThreadState, self Value, iterable_of_bytes Value) Value 
 func bytearray_join_impl(ts *ThreadState, self Value, iterable_of_bytes Value) Value {
 	var ret Value
 	obj := _PyByteArray_CAST(self)
-	obj.ob_exports++ // this protects `self` from being cleared/resized if `iterable_of_bytes` is a custom iterator
+	atomic.AddInt64(&obj.ob_exports, 1) // this protects `self` from being cleared/resized if `iterable_of_bytes` is a custom iterator
 	ret = stringlib_bytes_join[bytearrayStringlib](ts, self, iterable_of_bytes)
-	obj.ob_exports-- // unexport `self`
+	atomic.AddInt64(&obj.ob_exports, -1) // unexport `self`
 	return ret
 }
 
@@ -2890,9 +2904,9 @@ func bytearray_hex_impl(ts *ThreadState, self Value, sep Value, bytes_per_sep in
 	// in _Py_strhex_with_sep().
 	// See: https://github.com/python/cpython/issues/143195.
 	obj := _PyByteArray_CAST(self)
-	obj.ob_exports++
+	atomic.AddInt64(&obj.ob_exports, 1)
 	res := _Py_strhex_with_sep(ts, argbuf[:arglen], sep, bytes_per_sep)
-	obj.ob_exports--
+	atomic.AddInt64(&obj.ob_exports, -1)
 	return res
 }
 
@@ -3063,11 +3077,11 @@ func bytearray_mod_lock_held(ts *ThreadState, v, w Value) Value {
 
 	self := _PyByteArray_CAST(v)
 	/* Increase exports to prevent bytearray storage from changing during op. */
-	self.ob_exports++
+	atomic.AddInt64(&self.ob_exports, 1)
 	res := _PyBytes_FormatEx(ts,
 		PyByteArray_AS_STRING(v), PyByteArray_GET_SIZE(v), w, 1,
 	)
-	self.ob_exports--
+	atomic.AddInt64(&self.ob_exports, -1)
 	return res
 }
 
@@ -3254,5 +3268,6 @@ func init() {
 		layout:      layoutOf[bytesiterobject](0),
 	}
 	registerStaticType(&PyByteArray_Type)
+	memoryview_register_cleanup_releaseproc(bytearray_releasebuffer)
 	registerStaticType(&PyByteArrayIter_Type)
 }

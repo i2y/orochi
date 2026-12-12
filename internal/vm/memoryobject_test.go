@@ -1481,8 +1481,9 @@ show('chain released', m.release)
 m2 = memoryview(b'abcd')
 getbuffer(m2, 0)
 show('dropped export', m2.release)
-`, difference: "orochi frees no objects: a dropped view is never deallocated " +
-		"(memory_dealloc), so its export of m and m2 is never given back"},
+`, difference: "a dropped view is collected asynchronously, and these chained " +
+		"buffer-wrapper views have no Go cleanup because their release can run " +
+		"Python code, so the export of m and m2 is never given back"},
 	// Two floats with the same bits are the same object in orochi.
 	{name: "nan_identity", src: `
 nan = float('nan')
@@ -1506,8 +1507,7 @@ show('hash of readonly', lambda: hash(m.toreadonly()))
 m.release()
 b.append(100)
 print(b)
-`, difference: "orochi frees no objects: the dropped view of toreadonly() is " +
-		"never deallocated (memory_dealloc), so its export of b is never given back"},
+`},
 }
 
 // TestMemoryviewLong32 runs a program that uses the formats 'l' and 'L'
