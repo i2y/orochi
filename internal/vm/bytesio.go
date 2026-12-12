@@ -40,6 +40,7 @@ package vm
 
 import (
 	"bytes"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -56,7 +57,13 @@ type bytesio struct {
 	stringSize  int
 	dict        *DictObject
 	weakreflist *weakrefList
-	exports     int
+	exports     int64
+	// orochi: views tracks the exports of the memoryviews of getbuffer()
+	// (memoryview_exports.go).
+	views memoryview_exports
+	// orochi: scanCounts is the scan-mode bookkeeping of the exports
+	// (memoryview_exports.go).
+	scanCounts memoryview_counters
 	// orochi: bufShared stands in for the reference count of buf (see
 	// SHARED_BUF).
 	bufShared bool
@@ -87,7 +94,16 @@ func check_closed(ts *ThreadState, self *bytesio) int {
 }
 
 func check_exports(ts *ThreadState, self *bytesio) int {
-	if self.exports > 0 {
+	if atomic.LoadInt64(&self.exports) > 0 {
+		// orochi: a temporary getbuffer() view that CPython's reference
+		// counts have released by now still counts here. Scan the running
+		// frames and release the exports they do not hold, as the
+		// bytearray's resize does (memoryview_settle_exports). This is the
+		// registration the exporter list needs: without it a dropped
+		// getbuffer() view locked the BytesIO forever.
+		memoryview_settle_exports(ts, &self.scanCounts, &self.views, "BytesIO")
+	}
+	if atomic.LoadInt64(&self.exports) > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"Existing exports of data: object cannot be re-sized")
 		return 1
@@ -496,7 +512,7 @@ func _io_BytesIO_getvalue_impl(ts *ThreadState, self *bytesio) Value {
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
-	if self.stringSize <= 1 || self.exports > 0 {
+	if self.stringSize <= 1 || atomic.LoadInt64(&self.exports) > 0 {
 		return PyBytes_FromStringAndSize(string(bytesio_mem(self.buf)[:self.stringSize]))
 	}
 
@@ -559,7 +575,7 @@ func read_bytes_lock_held(ts *ThreadState, self *bytesio, size int) Value {
 
 	if size > 1 &&
 		self.pos == 0 && size == PyBytes_GET_SIZE(self.buf) &&
-		self.exports == 0 {
+		atomic.LoadInt64(&self.exports) == 0 {
 		self.pos += size
 		// orochi: buf is handed out (see SHARED_BUF).
 		self.bufShared = true
@@ -1271,7 +1287,11 @@ func _io_BytesIO___init___impl(ts *ThreadState, self *bytesio, initvalue Value) 
 	self.stringSize = 0
 	self.pos = 0
 
-	if self.exports > 0 {
+	if atomic.LoadInt64(&self.exports) > 0 {
+		// orochi: as check_exports.
+		memoryview_settle_exports(ts, &self.scanCounts, &self.views, "BytesIO")
+	}
+	if atomic.LoadInt64(&self.exports) > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"Existing exports of data: object cannot be re-sized")
 		return -1
@@ -1363,7 +1383,7 @@ func bytesiobuf_getbuffer_lock_held(ts *ThreadState, op Value, view *Py_buffer, 
 		return -1
 	}
 
-	if b.exports == 0 && SHARED_BUF(b) {
+	if atomic.LoadInt64(&b.exports) == 0 && SHARED_BUF(b) {
 		if unshare_buffer_lock_held(ts, b, uint(b.stringSize)) < 0 {
 			return -1
 		}
@@ -1373,7 +1393,7 @@ func bytesiobuf_getbuffer_lock_held(ts *ThreadState, op Value, view *Py_buffer, 
 	_ = PyBuffer_FillInfo(ts, view, op,
 		bytesio_mem(b.buf)[:b.stringSize],
 		0, flags)
-	b.exports++
+	atomic.AddInt64(&b.exports, 1)
 	return 0
 }
 
@@ -1392,7 +1412,7 @@ func bytesiobuf_getbuffer(ts *ThreadState, op Value, view *Py_buffer, flags int)
 func bytesiobuf_releasebuffer(ts *ThreadState, op Value, view *Py_buffer) {
 	obj := bytesiobuf_CAST(op)
 	b := obj.source
-	b.exports--
+	atomic.AddInt64(&b.exports, -1)
 }
 
 // PyBytesIOBuffer_Type is _io._BytesIOBuffer (C's bytesiobuf_spec).
@@ -1429,6 +1449,13 @@ func init() {
 	PyBytesIOBuffer_Type.BfGetbuffer = bytesiobuf_getbuffer
 	PyBytesIOBuffer_Type.BfReleasebuffer = bytesiobuf_releasebuffer
 	registerStaticType(&PyBytesIOBuffer_Type)
+	memoryview_register_exporter(bytesiobuf_releasebuffer, func(obj *Object) *memoryview_exports {
+		return &cast[bytesiobuf](obj).source.views
+	}, func(obj *Object) *memoryview_counters {
+		self := cast[bytesiobuf](obj).source
+		self.scanCounts.total = &self.exports
+		return &self.scanCounts
+	})
 }
 
 /* --- The documentation (Modules/_io/clinic/bytesio.c.h) -------------- */

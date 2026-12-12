@@ -135,9 +135,10 @@ func mmap_mmap_close_impl(ts *ThreadState, self *mmap_object) Value {
 		// has released its export in CPython by now (its reference count is
 		// zero). orochi gives back the exports of the views that nothing
 		// refers to, synchronously (the dead temporary registers dropped,
-		// the heap collected); live views keep theirs, as in CPython. See
-		// memoryview_settle_exports.
-		memoryview_settle_exports(ts, &self.views)
+		// the heap collected); live views keep theirs, as in CPython. mmap
+		// keeps this exact check in every mode: releasing a mapping under a
+		// live view would crash. See memoryview_settle_exports.
+		memoryview_settle_exports(ts, nil, &self.views, "mmap")
 	}
 	if self.exports.Load() > 0 {
 		PyErr_SetString(ts, PyExc_BufferError, "cannot close exported pointers exist")
@@ -391,7 +392,7 @@ func is_resizeable(ts *ThreadState, self *mmap_object) bool {
 	if self.exports.Load() > 0 {
 		// orochi: the exports of temporary memoryviews that CPython has
 		// released already (see mmap_mmap_close_impl).
-		memoryview_settle_exports(ts, &self.views)
+		memoryview_settle_exports(ts, nil, &self.views, "mmap")
 	}
 	if self.exports.Load() > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
@@ -1435,6 +1436,8 @@ func init() {
 	registerStaticType(&mmap_object_type)
 	memoryview_register_exporter(mmap_buffer_releasebuf, func(obj *Object) *memoryview_exports {
 		return &cast[mmap_object](obj).views
+	}, func(obj *Object) *memoryview_counters {
+		return nil
 	})
 	PyImport_AppendInittab("mmap", PyInit_mmap)
 }

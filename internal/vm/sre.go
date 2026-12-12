@@ -351,6 +351,11 @@ type ScannerObject struct {
 	pattern   *PatternObject
 	state     SRE_STATE
 	executing int
+	// orochi: exportState tracks the buffer of the scanner's string, which
+	// the scanner keeps past the call that acquired it
+	// (memoryview_exports.go); a dropped scanner gives it back through the
+	// state's Go cleanup, as scanner_dealloc does in C.
+	exportState *memoryview_export_state
 }
 
 // The sizes in C's bytes that the data stack counts: sizeof(void *) and
@@ -3721,7 +3726,7 @@ func _sre_SRE_Scanner_match_impl(ts *ThreadState, self *ScannerObject, cls *Type
 		state.start = -1 // NULL
 		// orochi: the scanner is exhausted; release the buffer of its
 		// string, as scanner_dealloc does (see the header).
-		PyBuffer_Release(ts, &state.buffer)
+		scanner_release_export(ts, self)
 	} else {
 		state.must_advance = b2i(state.ptr == state.start)
 		state.start = state.ptr
@@ -3782,7 +3787,7 @@ func _sre_SRE_Scanner_search_impl(ts *ThreadState, self *ScannerObject, cls *Typ
 		state.start = -1 // NULL
 		// orochi: the scanner is exhausted; release the buffer of its
 		// string, as scanner_dealloc does (see the header).
-		PyBuffer_Release(ts, &state.buffer)
+		scanner_release_export(ts, self)
 	} else {
 		state.must_advance = b2i(state.ptr == state.start)
 		state.start = state.ptr
@@ -3810,8 +3815,26 @@ func pattern_scanner(ts *ThreadState, module_state *_sremodulestate,
 	}
 
 	scanner.pattern = self
+	memoryview_track_scanner(scanner)
 
 	return valueOf(scanner)
+}
+
+// scanner_release_export gives back the buffer of an exhausted scanner,
+// exactly once across the explicit release here, the Go cleanup of a
+// dropped scanner and a scan release (memoryview_exports.go).
+func scanner_release_export(ts *ThreadState, self *ScannerObject) {
+	st := self.exportState
+	if st == nil {
+		if !self.state.buffer.Obj.IsNULL() {
+			PyBuffer_Release(ts, &self.state.buffer)
+		}
+		return
+	}
+	self.state.buffer.Obj = NULL
+	if memoryview_export_withdraw(st) {
+		PyBuffer_Release(ts, &st.buffer)
+	}
 }
 
 /* -------------------------------------------------------------------- */

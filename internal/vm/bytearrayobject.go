@@ -55,6 +55,9 @@ type PyByteArrayObject struct {
 	ob_exports int64  /* How many buffer exports (orochi: atomic for memoryview Go cleanups) */
 	// orochi: the memoryviews that hold exports (memoryview_exports.go).
 	views memoryview_exports
+	// orochi: scanCounts is the scan-mode bookkeeping of the exports
+	// (memoryview_exports.go).
+	scanCounts memoryview_counters
 }
 
 func (self *PyByteArrayObject) value() Value { return valueOf(self) }
@@ -177,12 +180,12 @@ func _bytearray_with_buffer(ts *ThreadState, self *PyByteArrayObject, op _ba_byt
 func _canresize(ts *ThreadState, self *PyByteArrayObject) bool {
 	if atomic.LoadInt64(&self.ob_exports) > 0 {
 		// orochi: CPython's reference counts have released a memoryview
-		// temporary by now, so its export no longer counts. orochi gives back
-		// the exports of the views that nothing refers to (the dead registers
-		// of the active frames dropped, the heap collected), synchronously;
-		// the exports of views that are still reachable stay, and fail below
-		// as in CPython. See memoryview_settle_exports.
-		memoryview_settle_exports(ts, &self.views)
+		// temporary by now, so its export no longer counts. orochi scans the
+		// running frames for views of this bytearray and releases the exports
+		// of those they do not hold, synchronously; the exports of views the
+		// running code holds stay, and fail below as in CPython. See
+		// memoryview_settle_exports.
+		memoryview_settle_exports(ts, &self.scanCounts, &self.views, "bytearray")
 	}
 	if atomic.LoadInt64(&self.ob_exports) > 0 {
 		PyErr_SetString(ts, PyExc_BufferError,
@@ -3268,6 +3271,10 @@ func init() {
 	registerStaticType(&PyByteArray_Type)
 	memoryview_register_exporter(bytearray_releasebuffer, func(obj *Object) *memoryview_exports {
 		return &cast[PyByteArrayObject](obj).views
+	}, func(obj *Object) *memoryview_counters {
+		self := cast[PyByteArrayObject](obj)
+		self.scanCounts.total = &self.ob_exports
+		return &self.scanCounts
 	})
 	registerStaticType(&PyByteArrayIter_Type)
 }

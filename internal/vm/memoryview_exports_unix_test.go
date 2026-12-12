@@ -23,7 +23,8 @@ import (
 // memoryviewExportsMmapProgram closes (and resizes) mmaps after temporary
 // memoryviews, 2000 times in each frame shape, and checks that views that
 // are still referred to keep their exports.
-const memoryviewExportsMmapProgram = `import mmap, os, sys
+func memoryviewExportsMmapProgram(n int) string {
+	return fmt.Sprintf(`import mmap, os, sys
 
 def show(label, fn):
     try:
@@ -33,7 +34,7 @@ def show(label, fn):
     else:
         print(label, 'ok', r)
 
-N = 2000
+N = %d
 for i in range(N):
     m = mmap.mmap(-1, 4096)
     memoryview(m)[0]
@@ -124,7 +125,7 @@ show('subclass-close', m.close)
 
 # resize needs a file, and a platform with mremap: where there is none,
 # CPython's SystemError follows the export check.
-path = 'orochi-memview-%d' % os.getpid()
+path = 'orochi-memview-%%%%d' %%%% os.getpid()
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
 try:
     os.ftruncate(fd, 4096)
@@ -140,7 +141,8 @@ try:
 finally:
     os.close(fd)
     os.unlink(path)
-`
+`, n)
+}
 
 // memoryviewExportsMmapLight returns the program that the scheduling tests
 // repeat n times.
@@ -157,7 +159,8 @@ print('closed', m.closed)
 // memoryviewExportsSharedMemoryProgram creates, views, closes and unlinks
 // shared memory blocks 2000 times, and checks that a live view of the
 // buffer keeps the mapping exported.
-const memoryviewExportsSharedMemoryProgram = `from multiprocessing import shared_memory
+func memoryviewExportsSharedMemoryProgram(n int) string {
+	return fmt.Sprintf(`from multiprocessing import shared_memory
 
 def show(label, fn):
     try:
@@ -167,7 +170,7 @@ def show(label, fn):
     else:
         print(label, 'ok', r)
 
-N = 2000
+N = %d
 for i in range(N):
     sm = shared_memory.SharedMemory(create=True, size=64)
     len(memoryview(sm.buf))
@@ -220,12 +223,13 @@ views.clear()
 show('list-cleared-close', sm.close)
 sm.unlink()
 print('done')
-`
+`, n)
+}
 
 // TestMemoryviewExportsMmap compares mmap.close() and resize() after
 // temporary views, and with live ones, with CPython's.
 func TestMemoryviewExportsMmap(t *testing.T) {
-	checkSameAsCPython(t, memoryviewExportsMmapProgram)
+	checkSameAsCPython(t, memoryviewExportsMmapProgram(memoryviewExportIterations(20, 2000)))
 }
 
 // orochiExecutable is a freshly built orochi command, with the Python home
@@ -302,16 +306,16 @@ func checkProgramSameAsCPython(t *testing.T, e orochiExecutable, src string, tim
 // CPython's. It runs the orochi executable, whose resource tracker child
 // is another orochi.
 func TestMemoryviewExportsSharedMemory(t *testing.T) {
-	checkProgramSameAsCPython(t, newOrochiExecutable(t), memoryviewExportsSharedMemoryProgram, 1)
+	checkProgramSameAsCPython(t, newOrochiExecutable(t), memoryviewExportsSharedMemoryProgram(memoryviewExportIterations(20, 2000)), 1)
 }
 
 // TestMemoryviewExportsPosixshmem maps a _posixshmem file descriptor, as
 // SharedMemory does, and closes the mapping after a temporary view.
 func TestMemoryviewExportsPosixshmem(t *testing.T) {
-	checkSameAsCPython(t, `import _posixshmem, mmap, os
-name = '/orochi-memview-%d' % os.getpid()
+	checkSameAsCPython(t, fmt.Sprintf(`import _posixshmem, mmap, os
+name = '/orochi-memview-%%d' %% os.getpid()
 n = 0
-for i in range(2000):
+for i in range(%d):
     fd = _posixshmem.shm_open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
     try:
         os.ftruncate(fd, 64)
@@ -324,7 +328,7 @@ for i in range(2000):
         os.close(fd)
         _posixshmem.shm_unlink(name)
 print('closed', n)
-`)
+`, memoryviewExportIterations(20, 2000)))
 }
 
 // TestMemoryviewExportsMmapScheduling repeats the close after a temporary
@@ -347,6 +351,7 @@ func TestMemoryviewExportsMmapScheduling(t *testing.T) {
 // once, which keeps the operating system from running Go's cleanup
 // goroutine promptly: each must print what CPython prints.
 func TestMemoryviewExportsParallelProcesses(t *testing.T) {
+	n := memoryviewExportIterations(30, 2000)
 	checkProgramSameAsCPython(t, newOrochiExecutable(t),
-		memoryviewExportsByteArrayLight(2000)+memoryviewExportsMmapLight(2000), runtime.NumCPU())
+		memoryviewExportsByteArrayLight(n)+memoryviewExportsMmapLight(n), runtime.NumCPU())
 }

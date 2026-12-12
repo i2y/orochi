@@ -27,14 +27,7 @@ func python_clear_dead_registers(ts *ThreadState) {
 		}
 		code := _PyFrame_GetCode(frame)
 		pc := frame.instrPtr
-		// orochi: compute this only for an export conflict, so ordinary code
-		// objects do not carry a bit set for every instruction. It is the same
-		// dataflow analysis the register compactor ran when the code was made.
-		liveIn := bytecode.LiveInRegisters(&bytecode.Code{
-			Instrs:   code.code,
-			Handlers: code.coExceptiontable,
-			NRegs:    code.coStacksize,
-		}, code.coNlocalsplus)
+		liveIn := code.liveInRegisters()
 		if pc < 0 || pc >= len(liveIn) {
 			continue
 		}
@@ -46,4 +39,22 @@ func python_clear_dead_registers(ts *ThreadState) {
 			}
 		}
 	}
+}
+
+// liveInRegisters is the per-instruction liveness of the code object's
+// temporary registers, computed once. It is the same dataflow analysis the
+// register compactor ran when the code was made; the export conflict scan
+// and python_clear_dead_registers read it, so it must not be recomputed on
+// every conflict (its cost would grow with the code object), and the scan
+// of one thread can race another thread's first use of the same code
+// object, so sync.Once publishes it.
+func (code *PyCodeObject) liveInRegisters() [][]uint64 {
+	code.coLiveInOnce.Do(func() {
+		code.coLiveIn = bytecode.LiveInRegisters(&bytecode.Code{
+			Instrs:   code.code,
+			Handlers: code.coExceptiontable,
+			NRegs:    code.coStacksize,
+		}, code.coNlocalsplus)
+	})
+	return code.coLiveIn
 }

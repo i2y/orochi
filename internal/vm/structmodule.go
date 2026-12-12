@@ -2097,6 +2097,11 @@ type unpackiterobject struct {
 	so    *PyStructObject
 	buf   Py_buffer
 	index int
+	// orochi: exportState tracks the buffer the iterator keeps past the
+	// call that acquired it (memoryview_exports.go); a dropped iterator
+	// gives it back through the state's Go cleanup, as CPython's dealloc
+	// does.
+	exportState *memoryview_export_state
 }
 
 // unpackiterobject_CAST returns the unpack iterator that op refers to.
@@ -2127,7 +2132,7 @@ func unpackiter_iternext(ts *ThreadState, op Value) Value {
 	if self.index >= self.buf.Len {
 		/* Iterator exhausted */
 		self.so = nil
-		PyBuffer_Release(ts, &self.buf)
+		unpackiter_release_export(ts, self)
 		return NULL
 	}
 	result = s_unpack_internal(ts, self.so,
@@ -2189,7 +2194,23 @@ func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value
 	}
 	iter.so = self
 	iter.index = 0
+	memoryview_track_unpackiter(iter)
 	return op
+}
+
+// unpackiter_release_export gives back the buffer of an exhausted
+// iterator, exactly once across the explicit release here, the Go cleanup
+// of a dropped iterator and a scan release (memoryview_exports.go).
+func unpackiter_release_export(ts *ThreadState, self *unpackiterobject) {
+	st := self.exportState
+	if st == nil {
+		PyBuffer_Release(ts, &self.buf)
+		return
+	}
+	self.buf.Obj = NULL
+	if memoryview_export_withdraw(st) {
+		PyBuffer_Release(ts, &st.buffer)
+	}
 }
 
 /*

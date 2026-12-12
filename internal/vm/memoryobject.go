@@ -85,9 +85,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
-	"weak"
 )
 
 /* --- Include/memoryobject.h, Include/cpython/memoryobject.h ------------- */
@@ -117,6 +115,18 @@ type _PyManagedBufferObject struct {
 	flags   int        /* state flags */
 	exports int        /* number of direct memoryview exports */
 	master  Py_buffer  /* snapshot buffer obtained from the original exporter */
+
+	// orochi: the scan-mode export tracking of memoryview_exports.go:
+	// genSource is the exporter's counts and genSet its scan generation
+	// when the first view of this managed buffer was made; a view whose
+	// managed buffer's stamp is older than the exporter's current
+	// generation is a released view, which is all the scan release has to
+	// record. The exact collection (mmap, and every exporter in
+	// development mode) tracks each view instead, because a dead view
+	// must count against the exports of a managed buffer that a live view
+	// still shares.
+	genSource *memoryview_counters
+	genSet    int64
 }
 
 /* memoryview state flags */
@@ -135,32 +145,17 @@ const (
 // the shape, strides and suboffsets.
 type PyMemoryViewObject struct {
 	Object
-	mbuf         *_PyManagedBufferObject /* managed buffer */
-	hash         Py_hash_t               /* hash value for read-only views */
-	flags        int                     /* state flags */
-	exports      int                     /* number of buffer re-exports */
-	view         Py_buffer               /* private copy of the exporter's view */
-	weakreflist  *weakrefList
-	obArray      []int /* shape, strides, suboffsets */
-	releaseState *memoryview_release_state
-}
-
-// memoryview_release_state records whether the view's export of its
-// managed buffer was released. It is separate from the view so that the
-// Go cleanup of a collected view can test it without keeping the view
-// alive (orochi: see memoryview_exports.go). The fields after released
-// are set by memoryview_track, before the view is shared, for a view over
-// an exporter whose release only adjusts counts; prev, next and linked are
-// the view's place in the exporter's list, guarded by the list's lock.
-type memoryview_release_state struct {
-	released atomic.Bool
-	mbuf     *_PyManagedBufferObject
-	exports  *memoryview_exports // the exporter's list; nil for a view that is not tracked
-	view     weak.Pointer[PyMemoryViewObject]
-	cleanup  runtime.Cleanup
-	prev     *memoryview_release_state
-	next     *memoryview_release_state
-	linked   bool
+	mbuf        *_PyManagedBufferObject /* managed buffer */
+	hash        Py_hash_t               /* hash value for read-only views */
+	flags       int                     /* state flags */
+	exports     int                     /* number of buffer re-exports */
+	view        Py_buffer               /* private copy of the exporter's view */
+	weakreflist *weakrefList
+	obArray     []int /* shape, strides, suboffsets */
+	// orochi: exportState is the view's tracked export of the exact
+	// collection (mmap, and every exporter in development mode); nil in
+	// the scan mode, whose tracking is the managed buffer's stamp.
+	exportState *memoryview_export_state
 }
 
 // _PyMemoryView_CAST returns the memoryview op refers to.
@@ -269,14 +264,32 @@ func _PyManagedBuffer_FromObject(ts *ThreadState, base Value, flags int) *_PyMan
 }
 
 func mbuf_release(ts *ThreadState, self *_PyManagedBufferObject) {
+	self.mu.Lock()
 	if self.flags&_Py_MANAGED_BUFFER_RELEASED != 0 {
+		self.mu.Unlock()
 		return
 	}
-
 	self.flags |= _Py_MANAGED_BUFFER_RELEASED
+	counters := self.genSource
+	counted := counters != nil && self.genSet == counters.gen
+	master := self.master
+	// The export is released through the local copy below, never through
+	// self.master itself, so that a scan release in between cannot make
+	// this path release it twice: in the scan mode a stamp that is no
+	// longer the exporter's generation means the scan release has given
+	// the export back already, and nothing here may release it again.
+	scanReleased := counters != nil && !counted
+	self.master.Obj = NULL
+	self.mu.Unlock()
 
-	/* PyBuffer_Release() decrements master->obj and sets it to NULL. */
-	PyBuffer_Release(ts, &self.master)
+	if scanReleased {
+		return
+	}
+	if counted {
+		counters.mvExports--
+	}
+	/* PyBuffer_Release() decrements master->obj. */
+	PyBuffer_Release(ts, &master)
 }
 
 // mbuf_dealloc is the deallocation of a managed buffer. orochi: there is
@@ -296,20 +309,44 @@ func mbuf_dealloc(ts *ThreadState, self *_PyManagedBufferObject) {
 
 // BASE_INACCESSIBLE reports whether the buffer of mv is released.
 func BASE_INACCESSIBLE(mv *PyMemoryViewObject) bool {
-	return mv.flags&_Py_MEMORYVIEW_RELEASED != 0 ||
-		mv.mbuf.flags&_Py_MANAGED_BUFFER_RELEASED != 0
+	if mv.flags&_Py_MEMORYVIEW_RELEASED != 0 ||
+		mv.mbuf.flags&_Py_MANAGED_BUFFER_RELEASED != 0 {
+		return true
+	}
+	// orochi: in the scan mode the scan release invalidates the managed
+	// buffer without touching it, by moving the exporter's scan generation
+	// past the buffer's stamp (memoryview_exports.go).
+	counters := mv.mbuf.genSource
+	return counters != nil && mv.mbuf.genSet != counters.gen
 }
 
 // CHECK_RELEASED raises ValueError and reports true when the buffer of mv
 // is released. orochi: C's macro returns NULL from its caller, which does
 // so here: if CHECK_RELEASED(ts, mv) { return NULL }.
 func CHECK_RELEASED(ts *ThreadState, mv *PyMemoryViewObject) bool {
-	if BASE_INACCESSIBLE(mv) {
+	if !BASE_INACCESSIBLE(mv) {
+		return false
+	}
+	// orochi: a view whose export the scan of memoryview_settle_exports
+	// released is still reachable, so the reader has the object in hand
+	// and needs to know why it is released: name the resized exporter,
+	// say what CPython does at that resize, and point at -X dev.
+	// The stamp decides: a view the scan release invalidated carries the
+	// generation from before it, where an explicitly released view's stamp
+	// is still the exporter's current one.
+	if mv.mbuf != nil && mv.mbuf.genSource != nil &&
+		mv.mbuf.genSet != mv.mbuf.genSource.gen && mv.mbuf.genSource.resizeType != "" {
 		PyErr_SetString(ts, PyExc_ValueError,
-			"operation forbidden on released memoryview object")
+			"operation forbidden on released memoryview object "+
+				"(orochi: the "+mv.mbuf.genSource.resizeType+
+				" was resized while this memoryview was held outside the running code; "+
+				"CPython raises BufferError at that resize, so the resize is the line to change; "+
+				"run with -X dev for CPython's behavior)")
 		return true
 	}
-	return false
+	PyErr_SetString(ts, PyExc_ValueError,
+		"operation forbidden on released memoryview object")
+	return true
 }
 
 // CHECK_RELEASED_INT is CHECK_RELEASED for the callers that return -1.
@@ -514,7 +551,6 @@ func memory_alloc(ndim int) *PyMemoryViewObject {
 	mv.view.Strides = mv.obArray[ndim : 2*ndim : 2*ndim]
 	mv.view.Suboffsets = mv.obArray[2*ndim:]
 	mv.weakreflist = nil
-	mv.releaseState = &memoryview_release_state{}
 
 	return mv
 }
@@ -556,7 +592,7 @@ func mbuf_add_view(ts *ThreadState, mbuf *_PyManagedBufferObject, src *Py_buffer
 	mbuf.mu.Unlock()
 
 	// orochi: see memoryview_exports.go.
-	memoryview_track(mv, mbuf)
+	memoryview_track(ts, mv, mbuf)
 
 	return valueOf(mv)
 }
@@ -569,7 +605,7 @@ Register an incomplete view: shape, strides, suboffsets and flags still
 
 	Assumption: ndim <= PyBUF_MAX_NDIM.
 */
-func mbuf_add_incomplete_view(mbuf *_PyManagedBufferObject, src *Py_buffer,
+func mbuf_add_incomplete_view(ts *ThreadState, mbuf *_PyManagedBufferObject, src *Py_buffer,
 	ndim int) *PyMemoryViewObject {
 	var mv *PyMemoryViewObject
 	var dest *Py_buffer
@@ -589,7 +625,7 @@ func mbuf_add_incomplete_view(mbuf *_PyManagedBufferObject, src *Py_buffer,
 	mbuf.mu.Unlock()
 
 	// orochi: see memoryview_exports.go.
-	memoryview_track(mv, mbuf)
+	memoryview_track(ts, mv, mbuf)
 
 	return mv
 }
@@ -767,7 +803,7 @@ func memory_from_contiguous_copy(ts *ThreadState, src *Py_buffer, order byte) Va
 
 	mbuf_copy_format(mbuf, src.Format)
 
-	mv = mbuf_add_incomplete_view(mbuf, nil, src.Ndim)
+	mv = mbuf_add_incomplete_view(ts, mbuf, nil, src.Ndim)
 
 	dest = &mv.view
 
@@ -910,11 +946,13 @@ func _memory_release(ts *ThreadState, self *PyMemoryViewObject) {
 	}
 
 	self.flags |= _Py_MEMORYVIEW_RELEASED
-	if self.releaseState.released.Swap(true) {
-		return
-	}
-	if self.releaseState.exports != nil {
-		memoryview_untrack(self.releaseState)
+	// orochi: a view of the exact collection carries the tracked export;
+	// the explicit release wins over the collection and the Go cleanup
+	// through the same state. memoryview_release_mbuf runs either way,
+	// for the tracked view that the state released or for the scan mode
+	// and the untracked exporters, where it is the whole release.
+	if st := self.exportState; st != nil {
+		memoryview_export_withdraw(st)
 	}
 	memoryview_release_mbuf(ts, self.mbuf)
 }
@@ -1325,7 +1363,7 @@ func memoryview_cast_impl(ts *ThreadState, self *PyMemoryViewObject, format Valu
 	if ndim == 0 {
 		size = 1
 	}
-	mv = mbuf_add_incomplete_view(self.mbuf, &self.view, size)
+	mv = mbuf_add_incomplete_view(ts, self.mbuf, &self.view, size)
 
 	if cast_to_1D(ts, mv, format) < 0 {
 		goto error

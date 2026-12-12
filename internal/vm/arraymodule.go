@@ -125,6 +125,9 @@ type arrayobject struct {
 	// memoryview gives its export back off the interpreter thread, and views
 	// are the memoryviews that hold exports (memoryview_exports.go).
 	views memoryview_exports
+	// orochi: scanCounts is the scan-mode bookkeeping of the exports
+	// (memoryview_exports.go).
+	scanCounts memoryview_counters
 }
 
 // arrayiterobject is an iterator over an array.
@@ -883,16 +886,16 @@ func array_Check(op Value, state *array_state) bool {
 }
 
 // array_exporting reports whether the array still exports buffers once the
-// exports of collected memoryviews are given back. orochi: CPython's
+// exports the running code does not hold are given back. orochi: CPython's
 // reference counts have released a temporary memoryview by the time a
-// resize checks ob_exports; memoryview_settle_exports releases the exports
-// of the views that nothing refers to, synchronously, so that only those of
-// reachable views remain, as in CPython.
+// resize checks ob_exports; memoryview_settle_exports scans the running
+// frames and releases the exports they do not hold, synchronously, so that
+// only those of held views remain, as in CPython.
 func array_exporting(ts *ThreadState, self *arrayobject) bool {
 	if atomic.LoadInt64(&self.ob_exports) == 0 {
 		return false
 	}
-	memoryview_settle_exports(ts, &self.views)
+	memoryview_settle_exports(ts, &self.scanCounts, &self.views, "array")
 	return atomic.LoadInt64(&self.ob_exports) > 0
 }
 
@@ -3837,6 +3840,10 @@ var PyArrayIter_Type TypeObject
 func init() {
 	memoryview_register_exporter(array_buffer_relbuf, func(obj *Object) *memoryview_exports {
 		return &cast[arrayobject](obj).views
+	}, func(obj *Object) *memoryview_counters {
+		self := cast[arrayobject](obj)
+		self.scanCounts.total = &self.ob_exports
+		return &self.scanCounts
 	})
 	Arraytype = TypeObject{
 		TpName:      "array.array",

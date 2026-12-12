@@ -16,6 +16,7 @@ package vm
 import (
 	"math"
 	"slices"
+	"sync"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -100,6 +101,15 @@ type PyCodeObject struct {
 	code      []bytecode.Instr
 	coCaches  []inlineCache
 	coLeaders []uint64
+
+	// orochi: coLiveIn is the per-instruction register liveness of
+	// bytecode.LiveInRegisters, computed once on first use
+	// (frame_liveness.go) because the export conflict scan reads it.
+	// coLiveInOnce makes the lazy computation safe when threads race:
+	// the scan of one thread reads another thread's code objects while
+	// that thread may be computing its own.
+	coLiveIn     [][]uint64
+	coLiveInOnce sync.Once
 }
 
 // PyCode_Type is the type of code objects.

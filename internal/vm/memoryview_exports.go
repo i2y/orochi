@@ -1,57 +1,98 @@
-// orochi's replacement for the reference count that releases a
-// memoryview's export of its exporter: the list, on each exporter whose
-// release slot only adjusts counts (bytearray, mmap.mmap), of the views that
-// hold an export of it, and the synchronous release of those that are no
-// longer reachable.
+// orochi's replacement for the reference count that releases a memoryview's
+// export of its exporter. CPython: a temporary memoryview's reference count
+// drops to zero, memory_dealloc releases the export, and the next resize of
+// the bytearray, or close of the mmap, succeeds. orochi has no reference
+// counts. For the in-memory exporters (bytearray, array.array and
+// io.BytesIO), an exporter that finds exports at that point scans the
+// frames of the interpreter's threads:
 //
-// CPython: a temporary memoryview's reference count drops to zero,
-// memory_dealloc releases the export, and the next resize of the bytearray,
-// or close of the mmap, succeeds. orochi has no reference counts, so the
-// exporter that finds exports at that point asks which of them still have a
-// holder. The answer is exact, not a wait for the collector:
+//   - a view or other export holder found in a fast local (whether or not
+//     the local is read again), in a cell or free variable, in a temporary
+//     register live at the frame's instruction, or in the namespace of
+//     module-level code is the reference whose absence CPython cannot
+//     prove either: the export stays, and the operation raises BufferError;
+//   - otherwise the exports of the exporter's memoryviews are all released
+//     at once. A memoryview whose export this releases becomes a released
+//     memoryview, exactly as if memoryview.release() had run, so its later
+//     use raises ValueError.
 //
-//  1. python_clear_dead_registers drops the temporaries that the active
-//     frames no longer read;
-//  2. runtime.GC returns after a whole collection, which has found every
-//     unreachable view and cleared the weak pointers to them (Value sweeps
-//     the span of the object first, so the answer is never stale);
-//  3. memoryview_release_dead_exports gives back, there and then, the export
-//     of each view of the exporter whose weak pointer is nil, as
-//     memory_dealloc would have.
+// This deliberately differs from CPython when the only references to the
+// view are objects rather than the running code: a list, dict, attribute,
+// global of a module whose frame is not running, closure of a suspended
+// frame, or suspended generator or coroutine. CPython keeps the export and
+// raises BufferError at the resize; orochi cannot distinguish that object
+// graph from garbage without a heap collection, so it releases the export,
+// proceeds, and the view fails when it is next used. Correct programs are
+// unaffected in CPython's terms because CPython raises in exactly those
+// cases. mmap and shared memory do not use this rule: releasing a mapping
+// under a live view would crash, so they keep the exact collection below.
+// -X dev selects the exact collection for every exporter.
 //
-// A weak pointer is read only after the collection has returned, with the
-// interpreter lock held: a Value call that overlapped the collection (from
-// another thread) would mark the view reachable for that cycle.
+// The scan costs nothing per memoryview. The exporter counts the master
+// exports of its managed buffers (mvExports beside its total exports) and
+// stamps each managed buffer with its scan generation; the scan release
+// subtracts the count and bumps the generation, which is what makes the
+// released views invalid (CHECK_RELEASED in memoryobject.go): there is no
+// per-view state, weak pointer or cleanup on this path, so nothing in it
+// grows with the heap. mmap and development mode instead use the exact
+// collection: python_clear_dead_registers drops the temporaries that the
+// active frames no longer read, runtime.GC finds every unreachable tracked
+// object, and the export of each dead one is given back as memory_dealloc
+// or the holder's deallocator would have, through the per-object export
+// states below; the Go cleanup of a tracked object releases the same
+// export when the collector finds the object between two conflicts.
 //
-// The Go cleanup that memoryview_track registers for each view releases the
-// same export when the collector finds the view unreachable between two
-// conflicts, so that a dead view does not keep its managed buffer (and its
-// exporter) for ever. The cleanup and the synchronous release race to
-// release a dead view's export: both run under the lock of the exporter's
-// list and decide by the view's release state, so the export is given back
-// once, and a synchronous release that finds the cleanup already done sees
-// the exporter's count lowered (a cleanup that decided first has finished
-// before the lock is free). A view that is still reachable keeps its export,
-// so CPython's BufferError for a live view is unchanged. A view in a
-// reference cycle of garbage is released as soon as Go's collector finds it,
-// where CPython waits for its cycle collector.
+// Holders of a buffer past the call that acquired it (struct iter_unpack's
+// iterator, _sre's scanner) are objects, unlike the temporaries: they are
+// tracked with a per-object state in every mode, take part in the scan
+// like a memoryview, and give their export back when it is released, once,
+// across the explicit release, the scan release and the Go cleanup.
 
 package vm
 
 import (
 	"runtime"
 	"sync"
+	"sync/atomic"
+	"unsafe"
 	"weak"
 )
 
-// memoryview_exports is the list of the views that hold an export of one
-// exporter, in a field of the exporter. The links are the views' release
-// states', which a view leaves when its export is released, by whichever of
-// the view's explicit release, the Go cleanup and the synchronous release
-// comes first. mu guards the list, the links and the releases done under it.
+// memoryview_counters is the scan-mode bookkeeping of one in-memory
+// exporter, in a field of it. Everything in it is written only under the
+// interpreter lock: the scan mode has no Go cleanups.
+//
+//   - mvExports counts the outstanding master exports of the exporter's
+//     managed buffers. It is incremented when the first view of a managed
+//     buffer is made, and decremented when the managed buffer is released
+//     by its views — unless the scan release has already accounted for it,
+//     which the generation comparison decides.
+//   - gen is the scan generation. The scan release bumps it after giving
+//     the exports back; a managed buffer made before then carries the
+//     older one, which is what CHECK_RELEASED reads as "released".
+//   - resizeType is the exporter type that the diagnostic of a view the
+//     scan release invalidated names (memoryobject.go's CHECK_RELEASED).
+type memoryview_counters struct {
+	mvExports  int64
+	gen        int64
+	resizeType string
+	// total is the exporter's own export count (bytearray's ob_exports,
+	// for one): the scan release subtracts the exports it gives back from
+	// it, where CPython's per-view releases each decremented it. Go code
+	// exporting the buffer directly keeps counting in it, so those
+	// exports still block.
+	total *int64
+}
+
+// memoryview_exports is the list of the tracked export states of one
+// exporter, in a field of it: the views of the exact collection (mmap, and
+// every exporter in development mode) and the buffer holders of every
+// mode. mu guards the list and the links. A state leaves the list when its
+// export is released, by whichever of the explicit release, the Go
+// cleanup, the scan release and the exact collection comes first.
 type memoryview_exports struct {
 	mu   sync.Mutex
-	head *memoryview_release_state
+	head *memoryview_export_state
 }
 
 // memoryview_exporter describes an exporter type whose release slot only
@@ -62,23 +103,26 @@ type memoryview_exporter struct {
 	release releasebufferproc
 	// exports returns the list in the exporter object obj.
 	exports func(obj *Object) *memoryview_exports
+	// counters returns the scan-mode counts in obj, or nil when the type
+	// is exact in every mode (mmap: releasing a mapping under a live view
+	// would crash).
+	counters func(obj *Object) *memoryview_counters
 }
 
-// memoryview_exporters are the types of exporter that memoryview_track
+// memoryview_exporters are the types of exporter that the export tracker
 // accepts; the exporters register themselves when their type is made
-// (bytearrayobject.go, mmapmodule.go). orochi: exporters whose release can
-// run Python keep CPython's finalization behavior waiting for finalization
-// support (DESIGN.md, "Finalization").
+// (bytearrayobject.go, arraymodule.go, bytesio.go, mmapmodule.go). orochi:
+// exporters whose release can run Python keep CPython's finalization
+// behavior waiting for finalization support (DESIGN.md, "Finalization").
 var memoryview_exporters []memoryview_exporter
 
-func memoryview_register_exporter(release releasebufferproc, exports func(obj *Object) *memoryview_exports) {
-	memoryview_exporters = append(memoryview_exporters, memoryview_exporter{release, exports})
+func memoryview_register_exporter(release releasebufferproc, exports func(obj *Object) *memoryview_exports, counters func(obj *Object) *memoryview_counters) {
+	memoryview_exporters = append(memoryview_exporters, memoryview_exporter{release, exports, counters})
 }
 
-// memoryview_exports_of returns the list of the exporter of mbuf, or nil
-// when its release slot may run Python code (or there is no exporter).
-func memoryview_exports_of(mbuf *_PyManagedBufferObject) *memoryview_exports {
-	obj := mbuf.master.Obj
+// memoryview_exporter_for returns the registration of the exporter obj,
+// or nil when its release slot may run Python code (or it is not tracked).
+func memoryview_exporter_for(obj Value) *memoryview_exporter {
 	if obj.IsNULL() {
 		return nil
 	}
@@ -86,44 +130,73 @@ func memoryview_exports_of(mbuf *_PyManagedBufferObject) *memoryview_exports {
 	if release == nil {
 		return nil
 	}
-	for _, e := range memoryview_exporters {
-		if isFunc(release, e.release) {
-			return e.exports(obj.O)
+	for i := range memoryview_exporters {
+		if isFunc(release, memoryview_exporters[i].release) {
+			return &memoryview_exporters[i]
 		}
 	}
 	return nil
 }
 
-// memoryview_track adds the new view mv, which holds an export of the
-// exporter of mbuf, to the exporter's list, if the exporter is one whose
-// release slot only adjusts counts. It runs once, before mv is shared.
-func memoryview_track(mv *PyMemoryViewObject, mbuf *_PyManagedBufferObject) {
-	l := memoryview_exports_of(mbuf)
-	if l == nil {
-		return
+// memoryview_exports_for_object returns the exact-mode state list of the
+// exporter obj, or nil.
+func memoryview_exports_for_object(obj Value) *memoryview_exports {
+	if e := memoryview_exporter_for(obj); e != nil {
+		return e.exports(obj.O)
 	}
-	st := mv.releaseState
-	st.mbuf = mbuf
-	st.exports = l
-	st.view = weak.Make(mv)
-	l.mu.Lock()
-	l.insertLocked(st)
-	l.mu.Unlock()
-	st.cleanup = runtime.AddCleanup(mv, memoryview_cleanup, st)
+	return nil
 }
 
-// memoryview_untrack removes a view whose export its holder released
-// explicitly (memoryview.release, or C's memory_dealloc) from the list of
-// its exporter, and cancels the view's Go cleanup.
-func memoryview_untrack(st *memoryview_release_state) {
-	l := st.exports
-	l.mu.Lock()
-	l.removeLocked(st)
-	l.mu.Unlock()
-	st.cleanup.Stop()
+type memoryview_export_kind uint8
+
+const (
+	memoryviewExportView memoryview_export_kind = iota
+	memoryviewExportUnpackIter
+	memoryviewExportSREScanner
+)
+
+// memoryview_export_state is one tracked export of the exact collection or
+// of a buffer holder. It is separate from the object whose collection
+// releases the export so that the Go cleanup can test and release it
+// without keeping that object alive. buffer is a copy of the Py_buffer
+// whose export it releases; its Obj keeps the exporter alive while the
+// state is alive, but nothing in the state keeps the tracked object itself
+// alive. exports is nil for a holder of an exporter whose release slot is
+// not one of the count-only ones: the cleanup still gives the buffer back,
+// but no scan looks for it.
+type memoryview_export_state struct {
+	released atomic.Bool
+	kind     memoryview_export_kind
+
+	mbuf       *_PyManagedBufferObject
+	view       weak.Pointer[PyMemoryViewObject]
+	unpackiter weak.Pointer[unpackiterobject]
+	scanner    weak.Pointer[ScannerObject]
+
+	buffer  Py_buffer
+	exports *memoryview_exports
+	cleanup runtime.Cleanup
+
+	prev   *memoryview_export_state
+	next   *memoryview_export_state
+	linked bool
 }
 
-func (l *memoryview_exports) insertLocked(st *memoryview_release_state) {
+// alive reports whether the tracked object is still reachable. It is read
+// only after a complete collection in the exact path.
+func (st *memoryview_export_state) alive() bool {
+	switch st.kind {
+	case memoryviewExportView:
+		return st.view.Value() != nil
+	case memoryviewExportUnpackIter:
+		return st.unpackiter.Value() != nil
+	case memoryviewExportSREScanner:
+		return st.scanner.Value() != nil
+	}
+	return false
+}
+
+func (l *memoryview_exports) insertLocked(st *memoryview_export_state) {
 	st.prev = nil
 	st.next = l.head
 	if l.head != nil {
@@ -133,7 +206,7 @@ func (l *memoryview_exports) insertLocked(st *memoryview_release_state) {
 	st.linked = true
 }
 
-func (l *memoryview_exports) removeLocked(st *memoryview_release_state) {
+func (l *memoryview_exports) removeLocked(st *memoryview_export_state) {
 	if !st.linked {
 		return
 	}
@@ -148,59 +221,425 @@ func (l *memoryview_exports) removeLocked(st *memoryview_release_state) {
 	st.prev, st.next, st.linked = nil, nil, false
 }
 
-// releaseDeadLocked gives back the export of the tracked view st, which is
-// unreachable, unless that was done already. l.mu is held.
-func (l *memoryview_exports) releaseDeadLocked(ts *ThreadState, st *memoryview_release_state) {
-	l.removeLocked(st)
-	if st.released.Swap(true) {
+// memoryview_dev_mode reports whether the interpreter runs in development
+// mode, where every exporter keeps the exact collection.
+func memoryview_dev_mode(ts *ThreadState) bool {
+	return ts != nil && ts.interp != nil && ts.interp.config.DevMode != 0
+}
+
+// memoryview_track is the view constructor's hook. In the scan mode the
+// tracking is two writes, once per managed buffer before its first view
+// is shared: the export count of the exporter and the scan generation the
+// buffer was made at. mmap's mode and development mode track every view
+// in the exact collection instead.
+func memoryview_track(ts *ThreadState, mv *PyMemoryViewObject, mbuf *_PyManagedBufferObject) {
+	e := memoryview_exporter_for(mbuf.master.Obj)
+	if e == nil {
 		return
 	}
-	memoryview_release_mbuf(ts, st.mbuf)
-}
-
-// memoryview_cleanup stands for memory_dealloc when a memoryview is
-// collected without being released: it gives back the view's export of its
-// managed buffer, if memoryview_release_dead_exports has not. orochi: it
-// runs outside Python, on the goroutine of Go's cleanups, and is registered
-// only for the exporters of memoryview_exporters.
-func memoryview_cleanup(st *memoryview_release_state) {
-	var ts ThreadState
-	l := st.exports
-	l.mu.Lock()
-	l.releaseDeadLocked(&ts, st)
-	l.mu.Unlock()
-}
-
-// memoryview_release_dead_exports gives back the export of every view in l
-// whose weak pointer is nil: a view the collector has found unreachable.
-// When it returns, each such view's export is released, whether by this call
-// or by the cleanup that got there first.
-func memoryview_release_dead_exports(ts *ThreadState, l *memoryview_exports) {
-	l.mu.Lock()
-	for st := l.head; st != nil; {
-		next := st.next // releaseDeadLocked unlinks st
-		if st.view.Value() == nil {
-			l.releaseDeadLocked(ts, st)
+	counters := e.counters(mbuf.master.Obj.O)
+	if counters != nil && !memoryview_dev_mode(ts) {
+		// The scan mode stamps the managed buffer once, before its first
+		// view is shared: slices and casts share it, it keeps the
+		// exporter's one master export.
+		if mbuf.genSource == nil {
+			counters.mvExports++
+			mbuf.genSet = counters.gen
+			mbuf.genSource = counters
 		}
-		st = next
-	}
-	l.mu.Unlock()
-}
-
-// memoryview_settle_exports is what an exporter calls when it finds exports
-// of its buffer where CPython's reference counts would have released the
-// temporary memoryviews that held them already: it releases the exports of
-// the views that no longer have a holder, so that the exports that remain
-// are those of reachable views, and only those. l is the list in the
-// exporting object (bytearray's resize and mmap's close and resize call it).
-func memoryview_settle_exports(ts *ThreadState, l *memoryview_exports) {
-	l.mu.Lock()
-	any := l.head != nil
-	l.mu.Unlock()
-	if !any {
 		return
 	}
-	python_clear_dead_registers(ts)
-	runtime.GC()
-	memoryview_release_dead_exports(ts, l)
+	// The exact collection tracks every view, because a dead view must
+	// count against the exports of its managed buffer even while a live
+	// view keeps the buffer itself reachable: that is what memory_dealloc
+	// does in CPython, and an mbuf-grained weak pointer cannot see it.
+	l := e.exports(mbuf.master.Obj.O)
+	st := &memoryview_export_state{
+		kind:    memoryviewExportView,
+		mbuf:    mbuf,
+		view:    weak.Make(mv),
+		exports: l,
+	}
+	mv.exportState = st
+	l.mu.Lock()
+	l.insertLocked(st)
+	l.mu.Unlock()
+	st.cleanup = runtime.AddCleanup(mv, memoryview_view_cleanup, st)
+}
+
+// memoryview_track_unpackiter starts tracking the buffer of it, a struct
+// iter_unpack iterator that keeps it past the call that acquired it.
+func memoryview_track_unpackiter(it *unpackiterobject) {
+	if it.buf.Obj.IsNULL() || it.exportState != nil {
+		return
+	}
+	st := &memoryview_export_state{
+		kind:       memoryviewExportUnpackIter,
+		unpackiter: weak.Make(it),
+		buffer:     memoryview_copy_export(&it.buf),
+		exports:    memoryview_exports_for_object(it.buf.Obj),
+	}
+	it.exportState = st
+	if st.exports != nil {
+		st.exports.mu.Lock()
+		st.exports.insertLocked(st)
+		st.exports.mu.Unlock()
+	}
+	st.cleanup = runtime.AddCleanup(it, memoryview_unpackiter_cleanup, st)
+}
+
+// memoryview_track_scanner starts tracking the buffer of scanner, an
+// _sre.SRE_Scanner that keeps it past the call that acquired it.
+func memoryview_track_scanner(scanner *ScannerObject) {
+	if scanner.state.buffer.Obj.IsNULL() || scanner.exportState != nil {
+		return
+	}
+	st := &memoryview_export_state{
+		kind:    memoryviewExportSREScanner,
+		scanner: weak.Make(scanner),
+		buffer:  memoryview_copy_export(&scanner.state.buffer),
+		exports: memoryview_exports_for_object(scanner.state.buffer.Obj),
+	}
+	scanner.exportState = st
+	if st.exports != nil {
+		st.exports.mu.Lock()
+		st.exports.insertLocked(st)
+		st.exports.mu.Unlock()
+	}
+	st.cleanup = runtime.AddCleanup(scanner, memoryview_scanner_cleanup, st)
+}
+
+// memoryview_copy_export copies a buffer for an export state. The shape
+// and strides slices must not be the exporter's own when they point inside
+// the buffer struct they fill: PyBuffer_FillInfo answers a request for
+// shape or strides with slices over the struct's own fields (Shape at Len,
+// Strides at Itemsize), so a shallow copy would keep the managed buffer
+// the master belongs to reachable from the export state forever, and the
+// Go cleanup would never run. The copy points them at its own fields
+// instead, as PyBuffer_FillInfo does; slices the exporter allocated
+// elsewhere do not pin the managed buffer and are shared.
+func memoryview_copy_export(buf *Py_buffer) Py_buffer {
+	c := *buf
+	if len(buf.Shape) > 0 && unsafe.Pointer(&buf.Shape[0]) == unsafe.Pointer(&buf.Len) {
+		c.Shape = unsafe.Slice(&c.Len, len(buf.Shape))
+	}
+	if len(buf.Strides) > 0 && unsafe.Pointer(&buf.Strides[0]) == unsafe.Pointer(&buf.Itemsize) {
+		c.Strides = unsafe.Slice(&c.Itemsize, len(buf.Strides))
+	}
+	return c
+}
+
+// memoryview_export_withdraw takes st out of the exporter's list and stops
+// its cleanup when possible. It reports whether the caller is the first
+// releaser and must therefore give the export back. Every caller, winner
+// or not, removes the state from the list: the winner may be a cleanup
+// already queued beyond Stop, and a loser must not leave the list pointing
+// at it. removeLocked is idempotent under the list lock.
+func memoryview_export_withdraw(st *memoryview_export_state) bool {
+	winner := !st.released.Swap(true)
+	if l := st.exports; l != nil {
+		l.mu.Lock()
+		l.removeLocked(st)
+		l.mu.Unlock()
+	}
+	st.cleanup.Stop()
+	return winner
+}
+
+// memoryview_release_export_state gives back st's export when its caller
+// is the first releaser.
+func memoryview_release_export_state(ts *ThreadState, st *memoryview_export_state) {
+	if !memoryview_export_withdraw(st) {
+		return
+	}
+	switch st.kind {
+	case memoryviewExportView:
+		// Releasing the export of one view of the managed buffer, as
+		// memory_dealloc would: the count of the buffer's views decides
+		// when the one master export goes back.
+		memoryview_release_mbuf(ts, st.mbuf)
+		return
+	case memoryviewExportUnpackIter:
+		if it := st.unpackiter.Value(); it != nil {
+			// A live iterator whose export the scan released is exhausted:
+			// the memory it would read no longer belongs to the export.
+			it.so = nil
+			it.buf.Obj = NULL
+		}
+	case memoryviewExportSREScanner:
+		if scanner := st.scanner.Value(); scanner != nil {
+			scanner.state.start = -1
+			scanner.state.buffer.Obj = NULL
+		}
+	}
+	PyBuffer_Release(ts, &st.buffer)
+}
+
+func memoryview_view_cleanup(st *memoryview_export_state) {
+	var ts ThreadState
+	memoryview_release_export_state(&ts, st)
+}
+
+func memoryview_unpackiter_cleanup(st *memoryview_export_state) {
+	var ts ThreadState
+	memoryview_release_export_state(&ts, st)
+}
+
+func memoryview_scanner_cleanup(st *memoryview_export_state) {
+	var ts ThreadState
+	memoryview_release_export_state(&ts, st)
+}
+
+// memoryview_release_dead_exports gives back the export of every tracked
+// object in l whose weak pointer is nil after a complete collection. It is
+// the exact path: the weak pointer of an unreachable object is nil, and a
+// live object keeps its export, as in CPython.
+func memoryview_release_dead_exports(ts *ThreadState, l *memoryview_exports) {
+	// Find the first dead state under the lock, release it outside it,
+	// and scan again. weak.Pointer.Value is safe to call under the lock;
+	// the scan restarts because a Go cleanup can unlink any node of the
+	// list while the release runs. Every release takes one dead state out
+	// of the list, so the scans end.
+	for {
+		l.mu.Lock()
+		var dead *memoryview_export_state
+		for st := l.head; st != nil; st = st.next {
+			if !st.alive() {
+				dead = st
+				break
+			}
+		}
+		l.mu.Unlock()
+		if dead == nil {
+			return
+		}
+		memoryview_release_export_state(ts, dead)
+	}
+}
+
+// memoryview_scan_value reports whether v is a memoryview or another
+// object-held export of the exporter the scan is for. A cell counts as its
+// contents, because a cell or free variable is the variable the frame
+// holds. The scan deliberately does not traverse containers or object
+// attributes: those references are the object-graph cases of the
+// deliberate difference described at the top of this file.
+//
+// For the scan mode a memoryview counts when its managed buffer was
+// stamped with the exporter's counters and the stamp is current: an older
+// stamp means the scan release has already given the export back, and a
+// released managed buffer's export is gone, so neither blocks.
+func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview_exports) bool {
+	for depth := 0; depth < 16; depth++ {
+		if v.IsNULL() {
+			return false
+		}
+		if PyMemoryView_Check(v) {
+			mv := _PyMemoryView_CAST(v)
+			if mv.flags&_Py_MEMORYVIEW_RELEASED != 0 || mv.mbuf == nil {
+				return false
+			}
+			mbuf := mv.mbuf
+			// mbuf's flags are written under its mutex, and the exact
+			// collection's Go cleanups can write them from another
+			// goroutine while the scan runs.
+			mbuf.mu.Lock()
+			released := mbuf.flags&_Py_MANAGED_BUFFER_RELEASED != 0
+			held := mbuf.genSource == counters && mbuf.genSet == counters.gen
+			mbuf.mu.Unlock()
+			if released || counters == nil {
+				return false
+			}
+			return held
+		}
+		if PyCell_Check(v) {
+			v = PyCell_GET(asCell(v))
+			continue
+		}
+		if Py_IS_TYPE(v, &unpackiter_type) {
+			return memoryview_scan_state(unpackiterobject_CAST(v).exportState, l)
+		}
+		if Py_IS_TYPE(v, &Scanner_Type) {
+			return memoryview_scan_state(_ScannerObject_CAST(v).exportState, l)
+		}
+		return false
+	}
+	return false
+}
+
+// memoryview_scan_state reports whether st is an unreleased export of the
+// exporter whose list is l.
+func memoryview_scan_state(st *memoryview_export_state, l *memoryview_exports) bool {
+	return st != nil && st.exports == l && !st.released.Load()
+}
+
+// memoryview_scan_frame reports whether frame holds an export of the
+// exporter in one of the places whose reference CPython would still hold:
+// every fast local (whether or not it is read again), the cells and free
+// variables in the same part of localsplus, the temporaries live at the
+// current instruction, and, for module-level code, the values of the
+// module namespace. The temporary test uses the code object's cached
+// dataflow result; it does not clear or mutate the frame.
+func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_counters, l *memoryview_exports) bool {
+	if frame.fExecutable.IsNULL() {
+		return false
+	}
+	code := _PyFrame_GetCode(frame)
+	nlocals := code.coNlocalsplus
+	if nlocals > len(frame.localsplus) {
+		nlocals = len(frame.localsplus)
+	}
+	for i := 0; i < nlocals; i++ {
+		if memoryview_scan_value(frame.localsplus[i], counters, l) {
+			return true
+		}
+	}
+
+	liveIn := code.liveInRegisters()
+	pc := frame.instrPtr
+	if pc >= 0 && pc < len(liveIn) {
+		live := liveIn[pc]
+		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
+			word := uint(r) / 64
+			if int(word) < len(live) && live[word]&(uint64(1)<<(uint(r)%64)) != 0 &&
+				memoryview_scan_value(frame.localsplus[r], counters, l) {
+				return true
+			}
+		}
+	}
+
+	// Module-level code runs with locals == globals. Scanning globals for
+	// every function would make every global view block every resize, which
+	// is precisely the object-graph case the scan excludes; class and eval
+	// frames with a separate locals mapping are not module namespaces.
+	if !frame.fLocals.IsNULL() && frame.fGlobals != nil && Is(frame.fLocals, frame.fGlobals.value()) {
+		d := frame.fGlobals
+		if d.maKeys != nil {
+			entries := DK_ENTRIES(d.maKeys)
+			for i := 0; i < d.maKeys.dkNentries && i < len(entries); i++ {
+				if memoryview_scan_value(entries[i].meValue, counters, l) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// memoryview_scan_thread scans frame's chain, innermost to outermost.
+func memoryview_scan_thread(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports) bool {
+	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
+		if memoryview_scan_frame(frame, counters, l) {
+			return true
+		}
+	}
+	return false
+}
+
+// memoryview_frames_hold_export scans the frames of the interpreter's
+// threads and reports whether the running code holds an export of the
+// exporter.
+//
+// Safety: the caller holds the interpreter's GIL. A Python thread cannot
+// mutate its frames while it is waiting in take_gil or while it is
+// detached, and the thread that holds the GIL is the caller. The mutexes
+// of the GIL handoff also give the required happens-before edge from the
+// last frame write a waiting thread made before releasing the GIL.
+// HEAD_LOCK, which sys._current_frames uses for the same reason, keeps the
+// thread-state list itself from changing during the scan; thread creation
+// and removal do not execute Python frame code while holding it. The scan
+// only reads registers, cells and the entries of module dictionaries and
+// calls no Python code, so it cannot re-enter either lock.
+func memoryview_frames_hold_export(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports) bool {
+	interp := ts.interp
+	if interp == nil {
+		return memoryview_scan_thread(ts, counters, l)
+	}
+	found := false
+	seen := false
+	HEAD_LOCK(interp)
+	for thread := interp.threads.head; thread != nil; thread = thread.next {
+		if thread == ts {
+			seen = true
+		}
+		if memoryview_scan_thread(thread, counters, l) {
+			found = true
+			break
+		}
+	}
+	if !found && !seen {
+		found = memoryview_scan_thread(ts, counters, l)
+	}
+	HEAD_UNLOCK(interp)
+	return found
+}
+
+// memoryview_settle_exports is what an exporter calls when it finds
+// exports of its buffer where CPython's reference counts would have
+// released the temporary memoryviews that held them already. counters is
+// the exporter's scan-mode counts, or nil for mmap, whose exact collection
+// never trades exactness for the scan; l is its list of tracked states
+// (the exact collection's managed buffers, and the buffer holders of every
+// mode). In development mode every exporter keeps the exact collection.
+func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports, typeName string) {
+	exact := counters == nil || memoryview_dev_mode(ts)
+	if exact {
+		if l == nil {
+			return
+		}
+		l.mu.Lock()
+		any := l.head != nil
+		l.mu.Unlock()
+		if !any {
+			return
+		}
+		python_clear_dead_registers(ts)
+		// The weak pointer of an object that carries a cleanup reads nil
+		// once the collection that finds the object unreachable has swept
+		// its span, and the sweeping of one collection overlaps the
+		// mutator. The second collection returns after the first one's
+		// sweeping, so every tracked object the register drop made
+		// unreachable reads nil below.
+		runtime.GC()
+		runtime.GC()
+		memoryview_release_dead_exports(ts, l)
+		return
+	}
+
+	// The scan mode. Nothing is released while the running code holds an
+	// export; otherwise every master export the managed buffers keep is
+	// given back at once: the scan release subtracts their count from the
+	// exporter's total, and the generation bump invalidates the managed
+	// buffers they belong to, which CHECK_RELEASED reads.
+	l.mu.Lock()
+	anyHolders := l.head != nil
+	l.mu.Unlock()
+	if counters.mvExports == 0 && !anyHolders {
+		return
+	}
+	if memoryview_frames_hold_export(ts, counters, l) {
+		return
+	}
+	if n := counters.mvExports; n != 0 {
+		counters.mvExports = 0
+		atomic.AddInt64(counters.total, -n)
+		counters.gen++
+		if counters.resizeType == "" {
+			counters.resizeType = typeName
+		}
+	}
+	// The holders of this exporter (struct iter_unpack's iterator, _sre's
+	// scanner) keep per-object states in every mode; the scan not finding
+	// them means they are not in the running code, so their exports go
+	// back too. The iteration restarts at the head each time, because a
+	// Go cleanup can unlink the node a captured next pointer would have
+	// continued at; every release removes the head, so the loop ends.
+	for {
+		l.mu.Lock()
+		st := l.head
+		l.mu.Unlock()
+		if st == nil {
+			return
+		}
+		memoryview_release_export_state(ts, st)
+	}
 }
