@@ -888,6 +888,258 @@ func code_lines(ts *ThreadState, self Value) Value {
 	return PyObject_GetIter(ts, listFromSlice(items).value())
 }
 
+// code_replace_parser is the parser of code.replace's keyword-only
+// arguments.
+var code_replace_parser = _PyArg_Parser{
+	keywords: []string{
+		"co_argcount", "co_posonlyargcount", "co_kwonlyargcount",
+		"co_nlocals", "co_stacksize", "co_flags", "co_firstlineno",
+		"co_code", "co_consts", "co_names", "co_varnames", "co_freevars",
+		"co_cellvars", "co_filename", "co_name", "co_qualname",
+		"co_linetable", "co_exceptiontable",
+	},
+	fname: "replace",
+}
+
+const code_replace__doc__ = "replace($self, /, **changes)\n" +
+	"--\n" +
+	"\n" +
+	"Return a copy of the code object with new values for the specified fields."
+
+// code_combine_localsplus makes localsplusnames and localspluskinds of
+// varnames, cellvars and freevars, as PyCode_NewWithPosOnlyArgs does. It
+// returns false with an exception set.
+func code_combine_localsplus(ts *ThreadState, varnames, cellvars, freevars Value) (Value, Value, bool) {
+	nvarnames := PyTuple_GET_SIZE(asTuple(varnames))
+	ncellvars := PyTuple_GET_SIZE(asTuple(cellvars))
+	nfreevars := PyTuple_GET_SIZE(asTuple(freevars))
+	names := make([]Value, 0, nvarnames+ncellvars+nfreevars)
+	kinds := make([]byte, 0, nvarnames+ncellvars+nfreevars)
+	for i := 0; i < nvarnames; i++ {
+		names = append(names, PyTuple_GET_ITEM(asTuple(varnames), i))
+		kinds = append(kinds, CO_FAST_LOCAL)
+	}
+	for i := 0; i < ncellvars; i++ {
+		name := PyTuple_GET_ITEM(asTuple(cellvars), i)
+		argoffset := -1
+		for j := 0; j < nvarnames; j++ {
+			vname := PyTuple_GET_ITEM(asTuple(varnames), j)
+			if !PyUnicode_Check(vname) || !PyUnicode_Check(name) {
+				continue
+			}
+			if PyUnicode_Compare(ts, vname, name) == 0 {
+				argoffset = j
+				break
+			}
+		}
+		if argoffset >= 0 {
+			kinds[argoffset] |= CO_FAST_CELL
+			continue
+		}
+		names = append(names, name)
+		kinds = append(kinds, CO_FAST_CELL)
+	}
+	for i := 0; i < nfreevars; i++ {
+		names = append(names, PyTuple_GET_ITEM(asTuple(freevars), i))
+		kinds = append(kinds, CO_FAST_FREE)
+	}
+	kindsObject := PyBytes_FromStringAndSizeNULL(ts, len(kinds))
+	if kindsObject.IsNULL() {
+		return NULL, NULL, false
+	}
+	copy(bytesData(kindsObject), kinds)
+	return tupleFromSlice(names).value(), kindsObject, true
+}
+
+// code_replace is code.replace (METH_FASTCALL|METH_KEYWORDS).
+func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	co := asCode(self)
+	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	var argsbuf [18]Value
+	noptargs := len(args) - nargs
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &code_replace_parser,
+		/*minpos*/ 0 /*maxpos*/, 0 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		return NULL
+	}
+
+	coArgcount := co.coArgcount
+	coPosonlyargcount := co.coPosonlyargcount
+	coKwonlyargcount := co.coKwonlyargcount
+	coNlocals := co.coNlocals
+	coStacksize := co.coStacksize
+	coFlags := co.coFlags
+	coFirstlineno := co.coFirstlineno
+	coCode := NULL
+	coConsts := co.coConsts.value()
+	coNames := co.coNames.value()
+	coVarnames := NULL
+	coFreevars := NULL
+	coCellvars := NULL
+	coFilename := co.coFilename.value()
+	coName := co.coName.value()
+	coQualname := co.coQualname.value()
+	coLinetable := NULL
+	coExceptiontable := NULL
+
+	intArg := func(index int, dest *int) bool {
+		if args[index].IsNULL() {
+			return true
+		}
+		v := PyLong_AsInt(ts, args[index])
+		if v == -1 && PyErr_Occurred(ts) != nil {
+			return false
+		}
+		*dest = v
+		return true
+	}
+	tupleArg := func(index int, name string, dest *Value) bool {
+		if args[index].IsNULL() {
+			return true
+		}
+		if !PyTuple_Check(args[index]) {
+			_PyArg_BadArgument(ts, "replace", "argument '"+name+"'", "tuple", args[index])
+			return false
+		}
+		*dest = args[index]
+		return true
+	}
+	strArg := func(index int, name string, dest *Value) bool {
+		if args[index].IsNULL() {
+			return true
+		}
+		if !PyUnicode_Check(args[index]) {
+			_PyArg_BadArgument(ts, "replace", "argument '"+name+"'", "str", args[index])
+			return false
+		}
+		*dest = args[index]
+		return true
+	}
+	bytesArg := func(index int, name string, dest *Value) bool {
+		if args[index].IsNULL() {
+			return true
+		}
+		if !PyBytes_Check(args[index]) {
+			_PyArg_BadArgument(ts, "replace", "argument '"+name+"'", "bytes", args[index])
+			return false
+		}
+		*dest = args[index]
+		return true
+	}
+
+	if noptargs != 0 {
+		if !intArg(0, &coArgcount) || !intArg(1, &coPosonlyargcount) ||
+			!intArg(2, &coKwonlyargcount) || !intArg(3, &coNlocals) ||
+			!intArg(4, &coStacksize) || !intArg(5, &coFlags) ||
+			!intArg(6, &coFirstlineno) ||
+			!bytesArg(7, "co_code", &coCode) ||
+			!tupleArg(8, "co_consts", &coConsts) ||
+			!tupleArg(9, "co_names", &coNames) ||
+			!tupleArg(10, "co_varnames", &coVarnames) ||
+			!tupleArg(11, "co_freevars", &coFreevars) ||
+			!tupleArg(12, "co_cellvars", &coCellvars) ||
+			!strArg(13, "co_filename", &coFilename) ||
+			!strArg(14, "co_name", &coName) ||
+			!strArg(15, "co_qualname", &coQualname) ||
+			!bytesArg(16, "co_linetable", &coLinetable) ||
+			!bytesArg(17, "co_exceptiontable", &coExceptiontable) {
+			return NULL
+		}
+	}
+
+	checkIntArg := func(arg int, name string) bool {
+		if arg < 0 {
+			PyErr_SetString(ts, PyExc_ValueError, name+" must be a positive integer")
+			return false
+		}
+		return true
+	}
+	if !checkIntArg(coArgcount, "co_argcount") ||
+		!checkIntArg(coPosonlyargcount, "co_posonlyargcount") ||
+		!checkIntArg(coKwonlyargcount, "co_kwonlyargcount") ||
+		!checkIntArg(coNlocals, "co_nlocals") ||
+		!checkIntArg(coStacksize, "co_stacksize") ||
+		!checkIntArg(coFlags, "co_flags") ||
+		!checkIntArg(coFirstlineno, "co_firstlineno") {
+		return NULL
+	}
+
+	// orochi: the bytes of co_code, co_linetable and co_exceptiontable are
+	// orochi's encoding (see the top of the file), so the defaults are the
+	// encodings of this code object.
+	if coCode.IsNULL() {
+		coCode = marshal_code_bytes(co)
+	}
+	if coLinetable.IsNULL() {
+		coLinetable = marshal_linetable(co)
+	}
+	if coExceptiontable.IsNULL() {
+		coExceptiontable = marshal_exceptiontable(co)
+	}
+
+	if PySys_Audit(ts, "code.__new__", coCode, coFilename, coName,
+		coArgcount, coPosonlyargcount, coKwonlyargcount, coNlocals,
+		coStacksize, coFlags) < 0 {
+		return NULL
+	}
+
+	var localsplusnames Value
+	var localspluskinds Value
+	if coVarnames.IsNULL() && coFreevars.IsNULL() && coCellvars.IsNULL() {
+		// The unchanged localsplus keeps its kinds exactly, CO_FAST_HIDDEN
+		// included (co_varnames does not expose which names are hidden).
+		localsplusnames = co.coLocalsplusnames.value()
+		localspluskinds = co.coLocalspluskindsObject
+		coVarnames = _PyCode_GetVarnames(co)
+	} else {
+		if coVarnames.IsNULL() {
+			coVarnames = _PyCode_GetVarnames(co)
+		}
+		if coCellvars.IsNULL() {
+			coCellvars = _PyCode_GetCellvars(co)
+		}
+		if coFreevars.IsNULL() {
+			coFreevars = _PyCode_GetFreevars(co)
+		}
+		var ok bool
+		localsplusnames, localspluskinds, ok = code_combine_localsplus(ts, coVarnames, coCellvars, coFreevars)
+		if !ok {
+			return NULL
+		}
+	}
+
+	con := &marshalCodeConstructor{
+		filename:        coFilename,
+		name:            coName,
+		qualname:        coQualname,
+		flags:           coFlags,
+		code:            coCode,
+		firstlineno:     coFirstlineno,
+		linetable:       coLinetable,
+		consts:          coConsts,
+		names:           coNames,
+		localsplusnames: localsplusnames,
+		localspluskinds: localspluskinds,
+		argcount:        coArgcount,
+		posonlyargcount: coPosonlyargcount,
+		kwonlyargcount:  coKwonlyargcount,
+		stacksize:       coStacksize,
+		exceptiontable:  coExceptiontable,
+	}
+	if r_code_validate(ts, con) < 0 {
+		return NULL
+	}
+	if coNlocals != PyTuple_GET_SIZE(asTuple(coVarnames)) {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"code: co_nlocals != len(co_varnames)")
+		return NULL
+	}
+	return r_code_new(ts, con)
+}
+
 func init() {
 	PyCode_Type.TpMembers = append(PyCode_Type.TpMembers,
 		readonlyValueMember("co_varnames", _PyCode_GetVarnames),
@@ -897,6 +1149,9 @@ func init() {
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
 		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "replace", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: code_replace__doc__},
+		PyMethodDef{MlName: "__replace__", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+			MlDoc: "__replace__($self, /, **changes)\n--\n\nThe same as replace()."},
 	)
 }
 

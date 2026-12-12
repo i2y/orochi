@@ -435,3 +435,37 @@ for c in (co, marshal.loads(marshal.dumps(co))):
 		})
 	}
 }
+
+// TestCodeReplaceSameAsCPython compares code.replace's metadata copying,
+// keyword parsing and validation with CPython's. It avoids printing the
+// bytecode and line-table bytes because those are orochi's encoding.
+func TestCodeReplaceSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `def f(a, b=2, *args, c=3, **kw):
+    return a
+
+def show(label, fn):
+    try:
+        r = fn()
+    except BaseException as e:
+        print(label, type(e).__name__, str(e))
+    else:
+        print(label, '->', r)
+
+co = f.__code__
+r = co.replace(co_name='renamed', co_qualname='outer.renamed', co_firstlineno=42)
+print('copy', r is co, r.co_name, r.co_qualname, r.co_firstlineno,
+      r.co_argcount == co.co_argcount, r.co_varnames == co.co_varnames,
+      r.co_freevars == co.co_freevars, r.co_cellvars == co.co_cellvars,
+      r.co_flags == co.co_flags)
+r2 = co.__replace__(co_flags=co.co_flags | 0x100)
+print('alias', r2.co_flags == co.co_flags | 0x100, r2.co_flags != co.co_flags)
+r3 = co.replace(co_varnames=co.co_varnames + ('extra',), co_nlocals=co.co_nlocals + 1)
+print('locals', r3.co_nlocals, r3.co_varnames == co.co_varnames + ('extra',), r3.co_freevars == co.co_freevars)
+show('positional', lambda: co.replace(1))
+show('unknown', lambda: co.replace(no_such_argument=1))
+show('negative', lambda: co.replace(co_argcount=-1))
+show('bad-type', lambda: co.replace(co_consts=[]))
+show('nlocals', lambda: co.replace(co_nlocals=co.co_nlocals + 1))
+print('done')
+`)
+}
