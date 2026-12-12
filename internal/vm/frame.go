@@ -58,6 +58,11 @@ type _PyInterpreterFrame struct {
 	// frame's address.
 	gen *PyGenObject
 
+	// initObj is the object a constructor frame initializes. RETURN_VALUE
+	// replaces its None by this object, as CPython's CALL_ALLOC_AND_ENTER_INIT;
+	// it is NULL in every other frame.
+	initObj Value
+
 	// localsplus holds the fast locals, the cells and free variables, and
 	// the temporary registers.
 	localsplus []Value
@@ -95,6 +100,7 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.fLocals = src.fLocals
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
+	dest.initObj = src.initObj
 	dest.localsplus = make([]Value, len(src.localsplus))
 	copy(dest.localsplus, src.localsplus)
 }
@@ -114,6 +120,7 @@ func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunc
 	frame.owner = FRAME_OWNED_BY_THREAD
 	frame.isEntry = false
 	frame.gen = nil
+	frame.initObj = NULL
 }
 
 // _PyFrame_GetLocalsArray returns the locals array of frame.
@@ -215,6 +222,41 @@ func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
 	frame.localsplus = chunk.data[chunk.top : chunk.top+size : chunk.top+size]
 	chunk.top += size
 	return frame
+}
+
+// _PyThreadState_PushFrameFast is the reusable-frame, same-chunk path of
+// _PyThreadState_PushFrame. It is deliberately small enough for the Go
+// compiler to inline into the call instruction; false is not an error, only
+// a request for the full path.
+func _PyThreadState_PushFrameFast(ts *ThreadState, size int) (*_PyInterpreterFrame, bool) {
+	chunk := ts.datastack
+	if chunk == nil || chunk.top+size > len(chunk.data) {
+		return nil, false
+	}
+	n := len(ts.framePool)
+	if n == 0 {
+		return nil, false
+	}
+	frame := ts.framePool[n-1]
+	ts.framePool = ts.framePool[:n-1]
+	frame.localsplus = chunk.data[chunk.top : chunk.top+size]
+	chunk.top += size
+	return frame, true
+}
+
+// _PyThreadState_PopFrameFast is the ordinary same-chunk, pooled-frame
+// path of _PyThreadState_PopFrame. False means the uncommon chunk or pool
+// transition needs the full path.
+func _PyThreadState_PopFrameFast(ts *ThreadState, frame *_PyInterpreterFrame) bool {
+	chunk := ts.datastack
+	if chunk == nil || chunk.previous != nil && chunk.top == len(frame.localsplus) ||
+		len(ts.framePool) == cap(ts.framePool) {
+		return false
+	}
+	chunk.top -= len(frame.localsplus)
+	*frame = _PyInterpreterFrame{}
+	ts.framePool = append(ts.framePool, frame)
+	return true
 }
 
 // _PyThreadState_PopFrame gives the frame and its localsplus back to the

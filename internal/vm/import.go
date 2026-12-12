@@ -1255,15 +1255,17 @@ func _PyImport_GetBuiltinModuleNames(ts *ThreadState) Value {
 // Include/internal/pycore_magic_number.h).
 // orochi: the code objects of orochi hold orochi's bytecode, so its pyc
 // files must never be taken for CPython's, nor CPython's for orochi's:
-// the number is orochi's own, 0x7775 (30581), whose two bytes, in
-// little-endian order, are "uw", so that orochi's pyc files start with
-// b"uw\r\n". CPython's numbers (the list of pycore_magic_number.h) are
+// the number is orochi's own, 0x7776 (30582), whose two bytes, in
+// little-endian order, are "vw", so that orochi's pyc files start with
+// b"vw\r\n" (0x7775, b"uw\r\n", was the number before BINARY_SLICE and
+// STORE_SLICE were added). CPython's numbers (the list of
+// pycore_magic_number.h) are
 // 20121 (Python 1.5), 50428 to 62211 (Python 1.6 to 2.7) and 3000 and up
 // (Python 3; from 3.11, Python 3.n starts with 2900+50n: 3.14 has 3627),
 // none of them between 0x7700 and 0x77ff (30464 to 30719), which Python 3
 // would reach at 3.551. Change it within that range whenever the format of
 // orochi's code objects in pyc files changes.
-const PYC_MAGIC_NUMBER = 0x7775
+const PYC_MAGIC_NUMBER = 0x7776
 
 // PYC_MAGIC_NUMBER_TOKEN is equivalent to converting PYC_MAGIC_NUMBER to
 // 2 bytes (little-endian) and then appending b'\r\n'.

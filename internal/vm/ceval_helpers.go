@@ -506,6 +506,32 @@ func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcoun
 	return 0
 }
 
+// initializeLocalsSimple binds the overwhelmingly common call: exactly the
+// positional parameters, no keywords, *args or **kwargs. It is deliberately
+// separate from initialize_locals: the full binder's slow paths make its
+// stack frame large enough to dominate a one-argument call when the two
+// share a function.
+func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Value, argcount int, kwnames *TupleObject) bool {
+	co := fn.funcCode
+	if kwnames != nil || argcount != co.coArgcount || co.coKwonlyargcount != 0 ||
+		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS) != 0 {
+		return false
+	}
+	// copy() is a memmove even for small constant arities. Zero to two
+	// positional arguments are the hot path; larger simple calls enter the
+	// full binder, whose copy is a small part of their cost.
+	switch argcount {
+	case 0:
+	case 1:
+		localsplus[0] = args[0]
+	case 2:
+		localsplus[0], localsplus[1] = args[0], args[1]
+	default:
+		return false
+	}
+	return true
+}
+
 // initialize_locals binds the arguments of a call of fn to its parameters
 // in localsplus: args holds argcount positional arguments and then the
 // values of the keyword arguments kwnames names (nil: none). It returns 0,
@@ -517,6 +543,9 @@ func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcoun
 // references of args, so their gotos return -1, as kw_fail does.
 func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value, args []Value, argcount int, kwnames *TupleObject) int {
 	co := fn.funcCode
+	if initializeLocalsSimple(fn, localsplus, args, argcount, kwnames) {
+		return 0
+	}
 	totalArgs := co.coArgcount + co.coKwonlyargcount
 	/* Create a dictionary for keyword parameters (**kwags) */
 	var kwdict Value

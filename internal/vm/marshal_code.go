@@ -1056,6 +1056,20 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.C, 0, 0)
 		v.raises()
 
+	case bytecode.OpBinarySlice:
+		v.rd(in.B, 0, 0)
+		v.rd(in.C, 0, 0)
+		v.rd(in.C+1, 0, 0)
+		v.raises()
+		v.wr(in.A, obj)
+
+	case bytecode.OpStoreSlice:
+		v.rd(in.A, 0, 0)
+		v.rd(in.B, 0, 0)
+		v.rd(in.B+1, 0, 0)
+		v.rd(in.C, 0, 0)
+		v.raises()
+
 	case bytecode.OpDeleteItem, bytecode.OpDictUpdate:
 		v.rd(in.A, 0, 0)
 		v.rd(in.B, 0, 0)
@@ -1593,6 +1607,11 @@ func (v *marshalVerifier) precheck() error {
 			maxFlags = 1
 			ok = v.codeYields() && (in.Flags&1 == 0 || c >= 0)
 		case bytecode.OpWithExceptStart:
+			ok = reg(b + 1)
+		case bytecode.OpBinarySlice:
+			ok = reg(c + 1)
+		case bytecode.OpStoreSlice:
+			count = 4
 			ok = reg(b + 1)
 		case bytecode.OpImportName:
 			ok = reg(c + 1)

@@ -413,6 +413,75 @@ func math_func_of(f func(float64) float64) math_func {
 	return func(ts *ThreadState, x float64) float64 { return f(x) }
 }
 
+// math_sin_cached and math_cos_cached compute sin(x) and cos(x), together
+// when the workload has been using them as a pair at the same angle. The
+// cache is per thread and keyed by the exact input bits, so it is invisible
+// except in speed. Its score is deliberately small and saturating: unpaired
+// angles quickly return the calls to their separate polynomials.
+func math_sin_cached(ts *ThreadState, x float64) float64 {
+	bits := math.Float64bits(x)
+	same := ts.trigCacheValid && bits == ts.trigCacheX
+	if same && ts.trigCacheMask&1 != 0 {
+		return ts.trigCacheSin
+	}
+	if !same {
+		ts.trigCacheX = bits
+		ts.trigCacheMask = 0
+	}
+	paired := same && ts.trigCacheMask&2 != 0
+	if paired && ts.trigPairScore < 8 {
+		ts.trigPairScore += 2
+	}
+	if paired || ts.trigPairScore >= 2 {
+		s, c := libm_sincos(x)
+		ts.trigCacheSin = s
+		ts.trigCacheCos = c
+		ts.trigCacheMask = 3
+		ts.trigCacheValid = true
+		return s
+	}
+	s := libm_sin(x)
+	ts.trigCacheSin = s
+	ts.trigCacheMask |= 1
+	ts.trigCacheValid = true
+	return s
+}
+
+func math_cos_cached(ts *ThreadState, x float64) float64 {
+	bits := math.Float64bits(x)
+	same := ts.trigCacheValid && bits == ts.trigCacheX
+	if same && ts.trigCacheMask&2 != 0 {
+		return ts.trigCacheCos
+	}
+	if !same {
+		// A cosine at another angle immediately after a sine is evidence
+		// against the paired-angle pattern. A new sine angle is not: paired
+		// workloads advance both angles together.
+		if ts.trigPairScore > 0 {
+			ts.trigPairScore--
+		}
+		ts.trigCacheX = bits
+		ts.trigCacheMask = 0
+	}
+	paired := same && ts.trigCacheMask&1 != 0
+	if paired && ts.trigPairScore < 8 {
+		ts.trigPairScore += 2
+	}
+	if paired || ts.trigPairScore >= 2 {
+		s, c := libm_sincos(x)
+		ts.trigCacheSin = s
+		ts.trigCacheCos = c
+		ts.trigCacheMask = 3
+		ts.trigCacheValid = true
+		return c
+	}
+	c := libm_cos(x)
+	ts.trigCacheCos = c
+	ts.trigCacheMask |= 2
+	ts.trigCacheValid = true
+	return c
+}
+
 // m_tgamma is the gamma function at x.
 func m_tgamma(ts *ThreadState, x float64) float64 {
 	var absx, r, y, z, sqrtpow float64
@@ -1225,7 +1294,7 @@ const math_cos_doc = "cos($module, x, /)\n--\n\n" +
 
 // math_cos is FUNC1D(cos, cos, 0, ...).
 func math_cos(ts *ThreadState, self, args Value) Value {
-	return math_1(ts, args, math_func_of(libm_cos), 0,
+	return math_1(ts, args, math_cos_cached, 0,
 		"expected a finite input, got %s")
 }
 
@@ -1369,7 +1438,7 @@ const math_sin_doc = "sin($module, x, /)\n--\n\n" +
 
 // math_sin is FUNC1D(sin, sin, 0, ...).
 func math_sin(ts *ThreadState, self, args Value) Value {
-	return math_1(ts, args, math_func_of(libm_sin), 0,
+	return math_1(ts, args, math_sin_cached, 0,
 		"expected a finite input, got %s")
 }
 

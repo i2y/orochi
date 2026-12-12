@@ -15,6 +15,26 @@ import (
 	"github.com/i2y/orochi/internal/symtable"
 )
 
+// negateConstant returns -v for a numeric constant. orochi: this is
+// flowgraph.c's unary-minus folding, done while the expression visitor still
+// sees the AST.
+func negateConstant(v ast.ConstantValue) (ast.ConstantValue, bool) {
+	switch x := v.(type) {
+	case *big.Int:
+		return new(big.Int).Neg(new(big.Int).Set(x)), true
+	case float64:
+		return -x, true
+	case complex128:
+		return -x, true
+	case bool:
+		if x {
+			return big.NewInt(-1), true
+		}
+		return big.NewInt(0), true
+	}
+	return nil, false
+}
+
 func (c *compiler) emitLoadConst(loc location, dst int32, v ast.ConstantValue) int32 {
 	idx := c.addConst(constFromPython(v))
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
@@ -179,6 +199,14 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		c.u.seq.emit(loc, binop(x.Op), 0, dst, l, r)
 		return nil
 	case *ast.UnaryOp:
+		if x.Op == ast.USub {
+			if operand, ok := x.Operand.(*ast.Constant); ok {
+				if folded, ok := negateConstant(operand.Value); ok {
+					c.emitLoadConst(loc, dst, folded)
+					return nil
+				}
+			}
+		}
 		v := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Operand, v); ex != nil {
 			return ex
@@ -652,11 +680,63 @@ func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception 
 	return nil
 }
 
+// isConstantSlice translates is_constant_slice.
+func isConstantSlice(s *ast.Slice) bool {
+	isConst := func(e ast.ExprTy) bool {
+		if e == nil {
+			return true
+		}
+		_, ok := e.(*ast.Constant)
+		return ok
+	}
+	return isConst(s.Lower) && isConst(s.Upper) && isConst(s.Step)
+}
+
+// twoElementSlice translates should_apply_two_element_slice_optimization: a
+// slice without step that is not constant is subscripted with BINARY_SLICE
+// and STORE_SLICE, which take the start and the stop and build no BUILD_SLICE.
+func twoElementSlice(e ast.ExprTy) (*ast.Slice, bool) {
+	s, ok := e.(*ast.Slice)
+	if !ok || s.Step != nil || isConstantSlice(s) {
+		return nil, false
+	}
+	return s, true
+}
+
+// codegenSliceTwoParts translates codegen_slice_two_parts: the start and the
+// stop of s in a run of two registers, which it returns the first of.
+func (c *compiler) codegenSliceTwoParts(s *ast.Slice) (int32, *pyerr.Exception) {
+	loc := LOC(s)
+	base := c.u.regs.allocRun(2)
+	for i, e := range []ast.ExprTy{s.Lower, s.Upper} {
+		if e != nil {
+			if ex := c.visitExpr(e, base+int32(i)); ex != nil {
+				return 0, ex
+			}
+		} else {
+			c.emitLoadNone(loc, base+int32(i))
+		}
+	}
+	return base, nil
+}
+
 func (c *compiler) visitSubscript(x *ast.Subscript, dst int32) *pyerr.Exception {
 	loc := LOC(x)
 	obj := c.u.regs.alloc()
 	if ex := c.visitExpr(x.Value, obj); ex != nil {
 		return ex
+	}
+	if s, ok := twoElementSlice(x.Slice); ok && x.Ctx != ast.Del {
+		base, ex := c.codegenSliceTwoParts(s)
+		if ex != nil {
+			return ex
+		}
+		if x.Ctx == ast.Load {
+			c.u.seq.emit(loc, bytecode.OpBinarySlice, 0, dst, obj, base)
+		} else {
+			c.u.seq.emit(loc, bytecode.OpStoreSlice, 0, obj, base, dst)
+		}
+		return nil
 	}
 	sl := c.u.regs.alloc()
 	if ex := c.visitExpr(x.Slice, sl); ex != nil {

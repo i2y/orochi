@@ -665,8 +665,7 @@ gc.collect()
 out.append(log)
 `},
 	// A weak reference dropped while its frame runs.
-	{name: "temporaries", difference: "a running frame's temporaries keep the objects they last " +
-		"held until the frame returns or reuses them, so the dropped reference still counts", src: `
+	{name: "temporaries", src: `
 class C: pass
 def cb(r): pass
 def make():

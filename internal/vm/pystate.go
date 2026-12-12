@@ -241,6 +241,19 @@ type ThreadState struct {
 	// eval_breaker). Other goroutines may set it.
 	evalBreakerBits atomic.Uint32
 
+	// trigCache is the last sine and cosine computed by the math module on
+	// this thread. The functions are pure, and the key comparison is by
+	// bits so that -0 and NaN payloads keep their exact behavior.
+	// trigCacheMask bit 0 is sin and bit 1 cos. trigPairScore is a small
+	// saturation score of recent sin/cos pairs at the same angle; it decides
+	// whether a new angle uses the shared sincos path.
+	trigCacheX     uint64
+	trigCacheSin   float64
+	trigCacheCos   float64
+	trigCacheMask  uint8
+	trigPairScore  int8
+	trigCacheValid bool
+
 	// asyncGenFirstiter and asyncGenFinalizer are the hooks of
 	// sys.set_asyncgen_hooks(), or NULL.
 	asyncGenFirstiter Value

@@ -1,0 +1,520 @@
+package bytecode
+
+import "sort"
+
+// Register compaction. The compiler emits a fresh temporary for every
+// value of an expression. Frames clear every register when they return, so
+// the width of that untouched temporary area is part of the cost of every
+// call. CompactRegisters renumbers the temporaries of valid bytecode so
+// whose live ranges do not overlap share a register. It changes no opcode
+// or operand encoding: the result is the same register bytecode with a
+// smaller NRegs.
+
+// compactRun is a sequence of registers that must stay contiguous because
+// an instruction addresses later members relative to the first.
+type compactRun struct {
+	base int32
+	n    int32
+}
+
+// compactRuns returns the register runs whose relative layout instructions
+// depend on. ok is false when one lies outside the temporary area; the
+// caller then leaves the code unchanged.
+func compactRuns(co *Code) (runs []compactRun, ok bool) {
+	locals := int32(len(co.LocalsPlusNames))
+	total := locals + int32(co.NRegs)
+	add := func(base, n int32) bool {
+		if n <= 0 {
+			return true
+		}
+		if base < locals || base+n > total {
+			return false
+		}
+		runs = append(runs, compactRun{base, n})
+		return true
+	}
+	for _, in := range co.Instrs {
+		switch in.Op {
+		case OpLoadMethod, OpLoadSpecial, OpCheckEgMatch:
+			if !add(in.A, 2) {
+				return nil, false
+			}
+		case OpLoadSuperAttr:
+			nargs := int32(1)
+			if in.Flags&2 != 0 {
+				nargs = 2
+			}
+			if !add(in.B, 1+nargs) {
+				return nil, false
+			}
+			if in.Flags&1 != 0 && !add(in.A, 2) {
+				return nil, false
+			}
+		case OpCall:
+			if !add(in.B, in.C+2) {
+				return nil, false
+			}
+		case OpCallKw:
+			if !add(in.B, in.C+3) {
+				return nil, false
+			}
+		case OpCallEx:
+			if !add(in.B, 4) {
+				return nil, false
+			}
+		case OpMakeFunction:
+			n := int32(0)
+			for _, bit := range []uint8{1, 2, 4, 8, 16} {
+				if in.Flags&bit != 0 {
+					n++
+				}
+			}
+			if in.C >= 0 && !add(in.C, n) {
+				return nil, false
+			}
+		case OpIntrinsic2:
+			if !add(in.B, 2) {
+				return nil, false
+			}
+		case OpBinarySlice:
+			if !add(in.C, 2) {
+				return nil, false
+			}
+		case OpStoreSlice:
+			if !add(in.B, 2) {
+				return nil, false
+			}
+		case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString, OpBuildSlice:
+			if !add(in.B, in.C) {
+				return nil, false
+			}
+		case OpBuildMap:
+			if !add(in.B, 2*in.C) {
+				return nil, false
+			}
+		case OpBuildInterpolation:
+			n := int32(2)
+			if in.Flags&1 != 0 {
+				n = 3
+			}
+			if !add(in.B, n) {
+				return nil, false
+			}
+		case OpUnpackSequence:
+			if !add(in.A, in.C) {
+				return nil, false
+			}
+		case OpUnpackEx:
+			if !add(in.A, int32(in.C&0xff)+1+int32(in.C>>8)) {
+				return nil, false
+			}
+		case OpWithExceptStart:
+			if !add(in.B, 2) {
+				return nil, false
+			}
+		case OpImportName:
+			if !add(in.C, 2) {
+				return nil, false
+			}
+		case OpMatchClass:
+			if !add(in.B, 3) {
+				return nil, false
+			}
+		}
+	}
+	for _, h := range co.Handlers {
+		if h.Lasti && !add(h.Reg, 2) {
+			return nil, false
+		}
+	}
+	return runs, true
+}
+
+func bitsEqual(a, b []uint64) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func eachBit(bs []uint64, f func(int32)) {
+	for w, word := range bs {
+		for word != 0 {
+			bit := uint8(0)
+			x := word
+			// Trailing-zero count without bits.TrailingZeros64, which the
+			// rest of this package does not need; the loop is over at most
+			// the temporaries of one instruction.
+			for x&1 == 0 {
+				x >>= 1
+				bit++
+			}
+			f(int32(w*64 + int(bit)))
+			word &^= 1 << bit
+		}
+	}
+}
+
+func clearBit(bs []uint64, r int32) { bs[uint(r)/64] &^= 1 << (uint(r) % 64) }
+
+// compactLiveness computes the temporary registers live before and after
+// every instruction. Handlers are exceptional CFG edges. In a protected
+// instruction a write does not kill its register: when the instruction
+// raises before that write, the handler still sees the old value.
+func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
+	n := len(co.Instrs)
+	total := locals + co.NRegs
+	uses := make([][]uint64, n)
+	defs := make([][]uint64, n)
+	in = make([][]uint64, n)
+	out = make([][]uint64, n)
+	protected := make([]bool, n)
+	for i := range uses {
+		uses[i] = bitset(total)
+		defs[i] = bitset(total)
+		in[i] = bitset(total)
+		out[i] = bitset(total)
+	}
+	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
+	for pc, ins := range co.Instrs {
+		ef := regEffectsOf(co, ins)
+		for _, r := range ef.read {
+			if keepTemp(r) {
+				setBit(uses[pc], r)
+			}
+		}
+		for _, r := range ef.write {
+			if keepTemp(r) {
+				setBit(defs[pc], r)
+			}
+		}
+	}
+	for _, h := range co.Handlers {
+		for pc := int(h.Start); pc < int(h.End); pc++ {
+			protected[pc] = true
+		}
+		// The exception value (and lasti when present) is written on the
+		// edge into the handler even when the handler never reads it: it
+		// must not clobber a temporary that stays live across the edge.
+		if keepTemp(h.Reg) {
+			setBit(uses[int(h.Target)], h.Reg)
+		}
+		if h.Lasti && keepTemp(h.Reg+1) {
+			setBit(uses[int(h.Target)], h.Reg+1)
+		}
+	}
+
+	succ := make([][]int, n)
+	for pc := range co.Instrs {
+		ins := &co.Instrs[pc]
+		add := func(x int) {
+			if x >= 0 && x < n {
+				succ[pc] = append(succ[pc], x)
+			}
+		}
+		fall := true
+		switch ins.Op {
+		case OpJump, OpJumpBackward:
+			add(int(ins.A))
+			fall = false
+		case OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNone, OpJumpIfNotNone:
+			add(int(ins.B))
+		case OpForIter:
+			add(int(ins.C))
+		case OpSend:
+			add(int(ins.C))
+		case OpReturn, OpRaise, OpReraise:
+			fall = false
+		}
+		if fall {
+			add(pc + 1)
+		}
+		for _, h := range co.Handlers {
+			if int(h.Start) <= pc && pc < int(h.End) {
+				succ[pc] = append(succ[pc], int(h.Target))
+			}
+		}
+	}
+
+	changed := true
+	for changed {
+		changed = false
+		for pc := n - 1; pc >= 0; pc-- {
+			for i := range out[pc] {
+				out[pc][i] = 0
+			}
+			for _, q := range succ[pc] {
+				unionInto(out[pc], in[q])
+			}
+			nextIn := copyBits(uses[pc])
+			eachBit(out[pc], func(r int32) {
+				if protected[pc] || !hasBit(defs[pc], r) {
+					setBit(nextIn, r)
+				}
+			})
+			if !bitsEqual(nextIn, in[pc]) {
+				copy(in[pc], nextIn)
+				changed = true
+			}
+		}
+	}
+	return in, out
+}
+
+// compactBlock is a unit assigned to contiguous physical temporary
+// registers. Most units are one register; call and container operand runs
+// are larger.
+type compactBlock struct {
+	members []int32
+	size    int32
+	pos     int32
+}
+
+// CompactRegisters renumbers the temporary registers of co so that
+// non-overlapping lifetimes share space, and reduces NRegs accordingly.
+// co must already be valid. If the temporary area is too large for the
+// quadratic interference graph, or an unusual overlapping register run is
+// found, co is left unchanged.
+func CompactRegisters(co *Code) {
+	locals := len(co.LocalsPlusNames)
+	nvirt := co.NRegs
+	if nvirt <= 1 || nvirt > 2048 || len(co.Instrs) == 0 {
+		return
+	}
+	total := locals + nvirt
+	temp := func(r int32) (int32, bool) {
+		if int(r) < locals || int(r) >= total {
+			return 0, false
+		}
+		return r - int32(locals), true
+	}
+
+	liveIn, liveOut := compactLiveness(co, locals)
+
+	// Build the interference graph of the original virtual temporaries.
+	inter := make([][]uint64, nvirt)
+	for i := range inter {
+		inter[i] = bitset(nvirt)
+	}
+	addInter := func(a, b int32) {
+		if a != b {
+			setBit(inter[a], b)
+			setBit(inter[b], a)
+		}
+	}
+	// addClique makes every temporary of bs interfere with every other one.
+	// A row of the graph takes the whole clique as one mask, so the cost is
+	// the members times the words of a row, not the square of the members
+	// (a list display of hundreds of elements holds them all live). The
+	// live set often repeats from one instruction to the next; a repeat
+	// adds nothing.
+	var members []int32
+	mask := bitset(nvirt)
+	last := bitset(total)
+	addClique := func(bs []uint64) {
+		if bitsEqual(bs, last) {
+			return
+		}
+		copy(last, bs)
+		members = members[:0]
+		clear(mask)
+		eachBit(bs, func(r int32) {
+			if v, ok := temp(r); ok {
+				members = append(members, v)
+				setBit(mask, v)
+			}
+		})
+		if len(members) < 2 {
+			return
+		}
+		for _, a := range members {
+			row := inter[a]
+			for i, w := range mask {
+				row[i] |= w
+			}
+			clearBit(row, a)
+		}
+	}
+	for pc, ins := range co.Instrs {
+		ef := regEffectsOf(co, ins)
+		// Values read together are simultaneously live, as are the values
+		// live after the instruction. A write conflicts with the latter,
+		// but not with the inputs: effects are read-before-write, so an
+		// output may reuse an input whose lifetime ends here.
+		addClique(liveIn[pc])
+		addClique(liveOut[pc])
+		for _, wr := range ef.write {
+			vw, ok := temp(wr)
+			if !ok {
+				continue
+			}
+			eachBit(liveOut[pc], func(r int32) {
+				if vr, ok := temp(r); ok {
+					addInter(vw, vr)
+				}
+			})
+		}
+	}
+
+	runs, ok := compactRuns(co)
+	if !ok || !nonOverlappingRuns(runs) {
+		return
+	}
+
+	// Keep only the longest run at each base after the compatible-prefix
+	// check above.
+	longest := make(map[int32]int32)
+	for _, r := range runs {
+		if longest[r.base] < r.n {
+			longest[r.base] = r.n
+		}
+	}
+	runs = runs[:0]
+	for base, n := range longest {
+		runs = append(runs, compactRun{base, n})
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].base < runs[j].base })
+
+	// Assign every original temporary to a block. A register can be in at
+	// most one run because overlapping runs were rejected above.
+	owner := make([]int, nvirt)
+	for i := range owner {
+		owner[i] = -1
+	}
+	var blocks []*compactBlock
+	for _, run := range runs {
+		b := &compactBlock{size: run.n, pos: -1}
+		for x := run.base; x < run.base+run.n; x++ {
+			v, _ := temp(x)
+			owner[v] = len(blocks)
+			b.members = append(b.members, v)
+		}
+		blocks = append(blocks, b)
+	}
+	for v := 0; v < nvirt; v++ {
+		if owner[v] >= 0 {
+			continue
+		}
+		owner[v] = len(blocks)
+		blocks = append(blocks, &compactBlock{members: []int32{int32(v)}, size: 1, pos: -1})
+	}
+
+	// Color large and highly constrained blocks first. The physical spaces
+	// of two blocks may overlap exactly when their lifetimes do not.
+	order := append([]*compactBlock(nil), blocks...)
+	index := make(map[*compactBlock]int, len(blocks))
+	degree := make([]int, len(blocks))
+	for i, b := range blocks {
+		index[b] = i
+		d := 0
+		for _, x := range b.members {
+			for _, w := range inter[x] {
+				d += int(popcount64(w))
+			}
+		}
+		degree[i] = d
+	}
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if a.size != b.size {
+			return a.size > b.size
+		}
+		return degree[index[a]] > degree[index[b]]
+	})
+
+	for _, b := range order {
+		// Test each position member by member. Two blocks may overlap partly
+		// when only some of their members interfere: a call argument commonly
+		// dies in the call while a value stored in another operand of the same
+		// contiguous run lives on. The interval test above cannot express
+		// that and would keep a whole run apart from every interfering value.
+		p := int32(0)
+	place:
+		for ; p < int32(nvirt+int(b.size)); p++ {
+			for i, x := range b.members {
+				phys := p + int32(i)
+				for _, other := range blocks {
+					if other.pos < 0 {
+						continue
+					}
+					j := phys - other.pos
+					if j < 0 || j >= other.size {
+						continue
+					}
+					y := other.members[j]
+					if hasBit(inter[x], y) || hasBit(inter[y], x) {
+						continue place
+					}
+				}
+			}
+			break
+		}
+		b.pos = p
+	}
+
+	mapping := make([]int32, nvirt)
+	maxEnd := int32(0)
+	for _, b := range blocks {
+		if b.pos+b.size > maxEnd {
+			maxEnd = b.pos + b.size
+		}
+		for i, v := range b.members {
+			mapping[v] = b.pos + int32(i)
+		}
+	}
+	if int(maxEnd) >= nvirt {
+		// Compaction should never grow the frame. This is only a guard
+		// against a bug in the block constraints; the unchanged bytecode is
+		// already valid.
+		return
+	}
+
+	remap := func(r int32) int32 {
+		if v, ok := temp(r); ok {
+			return int32(locals) + mapping[v]
+		}
+		return r
+	}
+	for i := range co.Instrs {
+		ins := &co.Instrs[i]
+		kinds := OperandKinds[ins.Op]
+		if kinds[0] == OperandReg || kinds[0] == OperandRegOpt {
+			ins.A = remap(ins.A)
+		}
+		if kinds[1] == OperandReg || kinds[1] == OperandRegOpt {
+			ins.B = remap(ins.B)
+		}
+		if kinds[2] == OperandReg || kinds[2] == OperandRegOpt {
+			ins.C = remap(ins.C)
+		}
+	}
+	for i := range co.Handlers {
+		co.Handlers[i].Reg = remap(co.Handlers[i].Reg)
+	}
+	co.NRegs = int(maxEnd)
+}
+
+// nonOverlappingRuns rejects overlapping runs unless one is a prefix or a
+// duplicate of a run at the same base. The latter arise naturally when a
+// method load's output pair is the beginning of the call run that consumes
+// it; the longer run then supplies the contiguity constraint of both.
+func nonOverlappingRuns(runs []compactRun) bool {
+	for i, a := range runs {
+		for j := i + 1; j < len(runs); j++ {
+			b := runs[j]
+			if a.base < b.base+b.n && b.base < a.base+a.n && a.base != b.base {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func popcount64(x uint64) uint64 {
+	x -= (x >> 1) & 0x5555555555555555
+	x = (x & 0x3333333333333333) + ((x >> 2) & 0x3333333333333333)
+	x = (x + (x >> 4)) & 0x0f0f0f0f0f0f0f0f
+	return (x * 0x0101010101010101) >> 56
+}

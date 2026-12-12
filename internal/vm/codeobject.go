@@ -89,8 +89,12 @@ type PyCodeObject struct {
 	coPositions             []bytecode.Position
 	coWeakreflist           *weakrefList // to support weakrefs to code objects
 
-	// code holds the instructions.
-	code []bytecode.Instr
+	// code holds the instructions. coCaches is their per-instruction
+	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
+	// the bytecode format unchanged.
+	code      []bytecode.Instr
+	coCaches  []inlineCache
+	coLeaders []uint64
 }
 
 // PyCode_Type is the type of code objects.
@@ -470,6 +474,51 @@ func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_ca
 	return v
 }
 
+// markCodeLeaders marks instructions at which control may enter other than
+// by fall-through. The eval loop uses the marks when it fuses a side-effect
+// free instruction into its predecessor: a fused instruction that is such
+// an entry point must remain independently executable.
+func markCodeLeaders(instrs []bytecode.Instr, handlers []bytecode.Handler) []uint64 {
+	if len(instrs) == 0 {
+		return nil
+	}
+	leaders := make([]uint64, (len(instrs)+63)/64)
+	mark := func(pc int32) {
+		if pc >= 0 && int(pc) < len(instrs) {
+			leaders[uint(pc)/64] |= 1 << (uint(pc) % 64)
+		}
+	}
+	mark(0)
+	for _, in := range instrs {
+		kinds := bytecode.OperandKinds[in.Op]
+		for field, kind := range kinds {
+			if kind != bytecode.OperandJump {
+				continue
+			}
+			var target int32
+			switch field {
+			case 0:
+				target = in.A
+			case 1:
+				target = in.B
+			case 2:
+				target = in.C
+			}
+			mark(target)
+		}
+	}
+	for _, h := range handlers {
+		mark(h.Start)
+		mark(h.End)
+		mark(h.Target)
+	}
+	return leaders
+}
+
+func codeLeader(co *PyCodeObject, pc int) bool {
+	return co.coLeaders[uint(pc)/64]&(1<<(uint(pc)%64)) != 0
+}
+
 // _PyCode_FromBytecode returns the code object of the compiled code c, or
 // nil with an exception set: the code object that the compiler makes of
 // its code unit and those nested in it (optimize_and_assemble_code_unit,
@@ -741,6 +790,8 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coVersion = ts.interp.nextCodeVersion()
 
 	co.code = con.code
+	co.coCaches = make([]inlineCache, len(co.code))
+	co.coLeaders = markCodeLeaders(co.code, co.coExceptiontable)
 }
 
 // remove_column_info returns the positions of locations without their

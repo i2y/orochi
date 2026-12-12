@@ -3,11 +3,43 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"runtime/debug"
+	"runtime/pprof"
 
 	"github.com/i2y/orochi/internal/vm"
 )
 
 func main() {
-	os.Exit(vm.Py_BytesMain(os.Args, os.Stdin, os.Stdout, os.Stderr))
+	// GOGC defaults to 500 when the environment does not set it: speed was
+	// chosen over memory. The heap may grow to about 6 times the live data
+	// instead of about 2 times, and the geometric mean of the 21 benchmarks
+	// is 0.961 of CPython's time against 1.015 under Go's default of 100.
+	// A GOGC in the environment overrides it.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(500)
+	}
+	// OROCHI_CPUPROFILE names a file to write a Go CPU profile to. This is
+	// an implementation facility, not a Python or CPython command-line flag.
+	var profile *os.File
+	if path := os.Getenv("OROCHI_CPUPROFILE"); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "orochi: cannot create CPU profile %q: %v\n", path, err)
+			os.Exit(2)
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			fmt.Fprintf(os.Stderr, "orochi: cannot start CPU profile %q: %v\n", path, err)
+			f.Close()
+			os.Exit(2)
+		}
+		profile = f
+	}
+	status := vm.Py_BytesMain(os.Args, os.Stdin, os.Stdout, os.Stderr)
+	if profile != nil {
+		pprof.StopCPUProfile()
+		profile.Close()
+	}
+	os.Exit(status)
 }

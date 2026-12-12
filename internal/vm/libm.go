@@ -117,6 +117,19 @@ func libm_cos(x float64) float64 {
 	var v libm_dd
 	switch k {
 	case 0:
+		v = libm_dd_cos_quick(r)
+	case 1:
+		v = libm_dd_sin_quick(r).neg()
+	case 2:
+		v = libm_dd_cos_quick(r).neg()
+	case 3:
+		v = libm_dd_sin_quick(r)
+	}
+	if libm_dd_round_certain(v) {
+		return v.hi + v.lo
+	}
+	switch k {
+	case 0:
 		v = libm_dd_cos(r)
 	case 1:
 		v = libm_dd_sin(r).neg()
@@ -141,6 +154,19 @@ func libm_sin(x float64) float64 {
 	}
 	k, r := libm_reduce_pio2(math.Abs(x))
 	var v libm_dd
+	switch k {
+	case 0:
+		v = libm_dd_sin_quick(r)
+	case 1:
+		v = libm_dd_cos_quick(r)
+	case 2:
+		v = libm_dd_sin_quick(r).neg()
+	case 3:
+		v = libm_dd_cos_quick(r).neg()
+	}
+	if libm_dd_round_certain(v) {
+		return math.Copysign(1, x) * (v.hi + v.lo)
+	}
 	switch k {
 	case 0:
 		v = libm_dd_sin(r)
@@ -209,6 +235,32 @@ func libm_pow(x, y float64) float64 {
 	return libm_pow_positive(x, y)
 }
 
+// libm_pow_half is x**(n/2) as a double-double, computed algebraically
+// rather than through log and exp. n is -3, -1, 1 or 3. The caller handles
+// inputs near overflow or underflow of the result, where the final rounding
+// needs the scaling logic of the general path.
+func libm_pow_half(x float64, n int) libm_dd {
+	s := libm_dd{x, 0}.sqrt()
+	switch n {
+	case -3:
+		return libm_dd{1, 0}.div(s.mulf(x))
+	case -1:
+		return libm_dd{1, 0}.div(s)
+	case 1:
+		return s
+	case 3:
+		return s.mulf(x)
+	}
+	panic("orochi: bad half-integer power")
+}
+
+// libm_pow_half_round is x**(n/2) rounded once for results comfortably in
+// the normal range.
+func libm_pow_half_round(x float64, n int) float64 {
+	z := libm_pow_half(x, n)
+	return z.hi + z.lo
+}
+
 // libm_pow_positive is pow(x, y) for a finite x > 0 other than 1 and a
 // finite nonzero y.
 func libm_pow_positive(x, y float64) float64 {
@@ -219,6 +271,18 @@ func libm_pow_positive(x, y float64) float64 {
 		return x * x
 	case 0.5:
 		return math.Sqrt(x)
+	case 1.5:
+		if x >= 0x1p-600 && x <= 0x1p600 {
+			return libm_pow_half_round(x, 3)
+		}
+	case -0.5:
+		if x >= 0x1p-1022 {
+			return libm_pow_half_round(x, -1)
+		}
+	case -1.5:
+		if x >= 0x1p-600 && x <= 0x1p600 {
+			return libm_pow_half_round(x, -3)
+		}
 	case -1:
 		return 1 / x
 	}
@@ -456,6 +520,199 @@ func libm_dd_atan(z libm_dd) libm_dd {
 	return libm_dd{scale * r.hi, scale * r.lo}
 }
 
+// The trigonometric polynomials below deliberately use a lower-precision
+// double-double Horner step than the full library operations. Their result
+// is accurate to a small fraction of one double ulp; libm_dd_round_certain
+// accepts it only when that uncertainty cannot change the final rounding,
+// and the caller otherwise recomputes it with the full high-degree
+// arithmetic below. The fast path is therefore only a shortcut to the same
+// correctly rounded result, never a different approximation.
+
+// libm_dd_add_quick is a double-double addition for operands whose low
+// parts need no exact sum of their own. It keeps the error of the high
+// addition exactly and carries the low parts into one renormalization.
+func libm_dd_add_quick(a, b libm_dd) libm_dd {
+	s, e := libm_two_sum(a.hi, b.hi)
+	e += a.lo + b.lo
+	s, e = libm_fast_two_sum(s, e)
+	return libm_dd{s, e}
+}
+
+// libm_dd_mul_quick is a double-double multiplication whose cross products
+// share one rounding. math.FMA both shortens the dependency chain and makes
+// the omitted error smaller than the deliberately conservative acceptance
+// bound of libm_dd_round_certain.
+func libm_dd_mul_quick(a, b libm_dd) libm_dd {
+	p, e := libm_two_prod(a.hi, b.hi)
+	e = math.FMA(a.hi, b.lo, math.FMA(a.lo, b.hi, e))
+	p, e = libm_fast_two_sum(p, e)
+	return libm_dd{p, e}
+}
+
+// libm_sin_coef returns (-1)**n/(2n+1)!, for n >= 1. The n = 0 term is
+// the final 1 of the factored sine series.
+func libm_sin_coef(n int) libm_dd {
+	c := libm_exp_coeffs[2*n-1]
+	if n%2 == 1 {
+		c = c.neg()
+	}
+	return c
+}
+
+// libm_cos_coef returns (-1)**n/(2n)!, for n >= 1. The n = 0 term is the
+// final 1 of the cosine series.
+func libm_cos_coef(n int) libm_dd {
+	c := libm_exp_coeffs[2*n-2]
+	if n%2 == 1 {
+		c = c.neg()
+	}
+	return c
+}
+
+// libm_dd_sin_quick returns sin(r) for |r| <= pi/4 to a small fraction of
+// an output ulp. Terms from 1/9! upwards are a small tail and are evaluated
+// in one double; the error this adds is below the truncation error of
+// stopping at 1/19!, itself below 2**-72 at pi/4.
+func libm_dd_sin_quick(r libm_dd) libm_dd {
+	t := libm_dd_mul_quick(r, r)
+	pf := libm_sin_coef(9).hi
+	for n := 8; n >= 4; n-- {
+		pf = math.FMA(pf, t.hi, libm_sin_coef(n).hi)
+	}
+	p := libm_dd{pf, 0}
+	for n := 3; n >= 1; n-- {
+		p = libm_dd_add_quick(libm_dd_mul_quick(p, t), libm_sin_coef(n))
+	}
+	return libm_dd_mul_quick(r, libm_dd_add_quick(libm_dd_mul_quick(p, t), libm_dd{1, 0}))
+}
+
+// libm_dd_cos_quick returns cos(r) for |r| <= pi/4 to a small fraction of
+// an output ulp. Its double-double terms run through 1/8! and its double
+// tail through 1/20!.
+func libm_dd_cos_quick(r libm_dd) libm_dd {
+	t := libm_dd_mul_quick(r, r)
+	pf := libm_cos_coef(10).hi
+	for n := 9; n >= 5; n-- {
+		pf = math.FMA(pf, t.hi, libm_cos_coef(n).hi)
+	}
+	p := libm_dd{pf, 0}
+	for n := 4; n >= 1; n-- {
+		p = libm_dd_add_quick(libm_dd_mul_quick(p, t), libm_cos_coef(n))
+	}
+	return libm_dd_add_quick(libm_dd_mul_quick(p, t), libm_dd{1, 0})
+}
+
+// libm_dd_sincos_quick evaluates the quick sine and cosine polynomials of
+// the same reduced argument together. The sine runs through 1/21! here so
+// that the two Horner chains have the same number of independent steps.
+func libm_dd_sincos_quick(r libm_dd) (sin, cos libm_dd) {
+	t := libm_dd_mul_quick(r, r)
+
+	spf := libm_sin_coef(9).hi
+	for n := 8; n >= 4; n-- {
+		spf = math.FMA(spf, t.hi, libm_sin_coef(n).hi)
+	}
+	cpf := libm_cos_coef(10).hi
+	for n := 9; n >= 5; n-- {
+		cpf = math.FMA(cpf, t.hi, libm_cos_coef(n).hi)
+	}
+
+	sp := libm_dd{spf, 0}
+	cp := libm_dd{cpf, 0}
+	for n := 4; n >= 1; n-- {
+		if n <= 3 {
+			sp = libm_dd_add_quick(libm_dd_mul_quick(sp, t), libm_sin_coef(n))
+		}
+		cp = libm_dd_add_quick(libm_dd_mul_quick(cp, t), libm_cos_coef(n))
+	}
+	one := libm_dd{1, 0}
+	sin = libm_dd_mul_quick(r, libm_dd_add_quick(libm_dd_mul_quick(sp, t), one))
+	cos = libm_dd_add_quick(libm_dd_mul_quick(cp, t), one)
+	return sin, cos
+}
+
+// libm_dd_round_certain reports whether rounding v.hi+v.lo cannot depend
+// on the quick polynomial's remaining uncertainty. The quick result is
+// within a few millionths of an output ulp of the full double-double
+// result. Requiring the unrounded value to be at least 1/1000 ulp from
+// either rounding boundary leaves a wide margin; rarer inputs fall back to
+// the full arithmetic. Floating-point values near a boundary occur in only
+// about one in five hundred ordinary arguments even with this conservative
+// margin.
+func libm_dd_round_certain(v libm_dd) bool {
+	h := math.Abs(v.hi)
+	if h == 0 || math.IsInf(h, 0) || math.IsNaN(h) || math.IsNaN(v.lo) {
+		return false
+	}
+	up := math.Nextafter(h, math.Inf(1)) - h
+	down := h - math.Nextafter(h, math.Inf(-1))
+	if up <= 0 || down <= 0 || math.IsInf(up, 0) {
+		return false
+	}
+	// ml is v.lo as a change of |v.hi|: the sign of the high part decides
+	// whether a positive low part moves the unrounded value up or down in
+	// magnitude.
+	ml := math.Copysign(v.lo, v.hi)
+	du := math.Abs(up/2-ml) / up
+	dl := math.Abs(-down/2-ml) / down
+	return min(du, dl) > 1e-3
+}
+
+// libm_dd_sincos returns sin(r) and cos(r) for |r| <= pi/4 or a little
+// more. The two independent Horner chains advance together: they contain
+// exactly as many double-double steps, and interleaving them lets the CPU
+// overlap their latencies without changing either chain's arithmetic.
+func libm_dd_sincos(r libm_dd) (sin, cos libm_dd) {
+	t := r.mul(r)
+	sp := libm_exp_coeffs[29].neg() // -1/31!
+	cp := libm_exp_coeffs[28].neg() // -1/30!
+	si, ci := 27, 26
+	for si >= 1 {
+		sc := libm_exp_coeffs[si] // 1/(si+2)!
+		if (si+1)/2%2 == 1 {
+			sc = sc.neg()
+		}
+		cc := libm_exp_coeffs[ci] // 1/(ci+2)!
+		if ci/2%2 == 0 {
+			cc = cc.neg()
+		}
+		sp = sp.mul(t).add(sc)
+		cp = cp.mul(t).add(cc)
+		si -= 2
+		ci -= 2
+	}
+	one := libm_dd{1, 0}
+	sin = r.mul(sp.mul(t).add(one))
+	cos = cp.mul(t).add(one)
+	return sin, cos
+}
+
+// libm_sincos returns sin(x) and cos(x), each rounded as libm_sin and
+// libm_cos round it.
+func libm_sincos(x float64) (float64, float64) {
+	if math.IsNaN(x) {
+		return libm_quiet(x), libm_quiet(math.Abs(x))
+	}
+	if math.IsInf(x, 0) {
+		return Py_NAN, Py_NAN
+	}
+	k, r := libm_reduce_pio2(math.Abs(x))
+	sv, cv := libm_dd_sincos_quick(r)
+	if !libm_dd_round_certain(sv) || !libm_dd_round_certain(cv) {
+		sv, cv = libm_dd_sincos(r)
+	}
+	sin, cos := sv.hi+sv.lo, cv.hi+cv.lo
+	switch k {
+	case 1:
+		sin, cos = cos, -sin
+	case 2:
+		sin, cos = -sin, -cos
+	case 3:
+		sin, cos = -cos, sin
+	}
+	return math.Copysign(1, x) * sin, cos
+}
+
 // libm_dd_sin returns sin(r) for |r| <= pi/4 or a little more.
 func libm_dd_sin(r libm_dd) libm_dd {
 	// sin(r) = r * (1 - r**2/3! + r**4/5! - ...)
@@ -486,13 +743,9 @@ func libm_dd_cos(r libm_dd) libm_dd {
 	return p.mul(t).add(libm_dd{1, 0})
 }
 
-// libm_reduce_pio2 returns k mod 4 and r = x - k*pi/2 for the integer k
-// nearest to x/(pi/2), for a finite x >= 0: |r| <= pi/4, within about
-// 2**-110 relatively, however close x is to a multiple of pi/2.
-func libm_reduce_pio2(x float64) (int, libm_dd) {
-	if x <= math.Pi/4 {
-		return 0, libm_dd{x, 0}
-	}
+// libm_reduce_pio2_big is the exact reduction used when the fast path
+// cannot represent k exactly (and as its reference in tests).
+func libm_reduce_pio2_big(x float64) (int, libm_dd) {
 	prec := uint(max(0, math.Ilogb(x))) + 320
 	pio2 := new(big.Float).SetPrec(prec).Set(libm_big_pi())
 	pio2.SetMantExp(pio2, -1)
@@ -507,6 +760,99 @@ func libm_reduce_pio2(x float64) (int, libm_dd) {
 	r.Sub(r, new(big.Float).SetFloat64(hi))
 	lo, _ := r.Float64()
 	return int(k.Bits()[0] & 3), libm_dd{hi, lo}
+}
+
+var (
+	libm_pio2_split_once sync.Once
+	libm_pio2_hi         float64
+	libm_pio2_lo         float64
+	libm_pio2_lo2        float64
+)
+
+// libm_pio2_split returns pi/2 as three doubles. Their sum is pi/2 with a
+// relative error below 2**-156.
+func libm_pio2_split() (hi, lo, lo2 float64) {
+	libm_pio2_split_once.Do(func() {
+		p := new(big.Float).SetPrec(256).Set(libm_big_pi())
+		p.SetMantExp(p, -1)
+		hi, _ = p.Float64()
+		rem := new(big.Float).SetPrec(256).Sub(p, new(big.Float).SetPrec(256).SetFloat64(hi))
+		lo, _ = rem.Float64()
+		rem.Sub(rem, new(big.Float).SetPrec(256).SetFloat64(lo))
+		lo2, _ = rem.Float64()
+		libm_pio2_hi, libm_pio2_lo, libm_pio2_lo2 = hi, lo, lo2
+	})
+	return libm_pio2_hi, libm_pio2_lo, libm_pio2_lo2
+}
+
+// libm_reduce_pio2_fast reduces a moderate x with fdlibm's split of pi/2
+// into 33-bit parts. In the first part's product every bit is exact for the
+// quotients this path accepts. Cancellation decides whether the second and
+// third parts are needed, for residuals good to about 85, 118 and 151 bits.
+func libm_reduce_pio2_fast(x float64) (int, libm_dd) {
+	const (
+		invpio2 = 0.6366197723675814
+		pio2_1  = 1.5707963267341256
+		pio2_1t = 6.077100506506192e-11
+		pio2_2  = 6.077100506303966e-11
+		pio2_2t = 2.0222662487959506e-21
+		pio2_3  = 2.0222662487111665e-21
+		pio2_3t = 8.4784276603689e-32
+	)
+	fn := math.Round(x * invpio2)
+	r := x - fn*pio2_1
+	w := fn * pio2_1t
+	if r-w < -math.Pi/4 {
+		fn--
+		r = x - fn*pio2_1
+		w = fn * pio2_1t
+	} else if r-w > math.Pi/4 {
+		fn++
+		r = x - fn*pio2_1
+		w = fn * pio2_1t
+	}
+	y := r - w
+	ex := math.Ilogb(x)
+	ey := math.Ilogb(y)
+	if y == 0 {
+		ey = -1 << 30
+	}
+	if ex-ey > 16 {
+		t := r
+		w = fn * pio2_2
+		r = t - w
+		w = fn*pio2_2t - (t - r - w)
+		y = r - w
+		ey = math.Ilogb(y)
+		if y == 0 {
+			ey = -1 << 30
+		}
+		if ex-ey > 49 {
+			t = r
+			w = fn * pio2_3
+			r = t - w
+			w = fn*pio2_3t - (t - r - w)
+			y = r - w
+		}
+	}
+	lo := r - y - w
+	return int(int64(fn) & 3), libm_dd{y, lo}
+}
+
+// libm_reduce_pio2 returns k mod 4 and r = x - k*pi/2 for the integer k
+// nearest to x/(pi/2), for a finite x >= 0: |r| <= pi/4, within about
+// 2**-110 relatively, however close x is to a multiple of pi/2.
+func libm_reduce_pio2(x float64) (int, libm_dd) {
+	if x <= math.Pi/4 {
+		return 0, libm_dd{x, 0}
+	}
+	// Below 2**52 the quotient k and kf's products are exact in the
+	// reduction above. Larger arguments are rare and take the exact
+	// arbitrary-precision path.
+	if x < 0x1p20*(math.Pi/2) {
+		return libm_reduce_pio2_fast(x)
+	}
+	return libm_reduce_pio2_big(x)
 }
 
 var (

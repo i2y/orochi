@@ -51,11 +51,14 @@ type layout struct {
 }
 
 // instExt is what instances of classes add to the struct of their solid
-// built-in base: the attribute dict, __slots__ and weak references.
+// built-in base: the attribute dict (or shape storage), __slots__ and weak
+// references.
 type instExt struct {
-	dict     *DictObject
-	slots    []Value
-	weaklist *weakrefList
+	dict        *DictObject
+	slots       []Value
+	weaklist    *weakrefList
+	shape       *instanceShape
+	shapeValues []Value
 }
 
 // extended is the struct of the instances of classes whose solid built-in
@@ -1098,10 +1101,56 @@ func type_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject)
 
 // type_tp_call is the tp_call of type and of metaclasses that do not
 // define __call__: a type's own vectorcall when it has one (CPython reaches
-// it through tp_vectorcall_offset), else type_call.
+// it through tp_vectorcall_offset), else type_call. The ordinary Python
+// class case (object.__new__ and the __init__ slot wrapper) is vectorcall's
+// counterpart of CPython 3.14's CALL_ALLOC_AND_ENTER_INIT: it allocates no
+// argument tuple or keyword dict before entering __init__.
 func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
-	if vc := asType(callable).TpVectorcall; vc != nil {
+	t := asType(callable)
+	if vc := t.TpVectorcall; vc != nil {
 		return vc(ts, callable, args, kwnames)
+	}
+	if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
+		t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
+		// object_new checks the excess arguments only when object_init is
+		// the init slot too. Here it never is (slot_tp_init is), so it only
+		// allocates. Abstract classes take the ordinary path, whose error
+		// message enumerates the missing methods. orochi: object_new
+		// allocates with PyType_GenericAlloc, every type's tp_alloc (there
+		// is no other), so the tp_alloc check of CPython's specialization
+		// of this call always holds.
+		obj := PyType_GenericAlloc(ts, t, 0)
+		if obj.IsNULL() {
+			return NULL
+		}
+
+		var meth Value
+		unbound := lookup_method(ts, obj, internedStr(ts, "__init__"), &meth)
+		if unbound < 0 {
+			return NULL
+		}
+		callargs := args
+		if unbound != 0 {
+			var small [8]Value
+			if len(args)+1 <= len(small) {
+				small[0] = obj
+				copy(small[1:], args)
+				callargs = small[:len(args)+1]
+			} else {
+				callargs = make([]Value, len(args)+1)
+				callargs[0] = obj
+				copy(callargs[1:], args)
+			}
+		}
+		res := PyObject_Vectorcall(ts, meth, callargs, kwnames)
+		if res.IsNULL() {
+			return NULL
+		}
+		if !Is(res, Py_None) {
+			PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", Py_TYPE(res).TpName)
+			return NULL
+		}
+		return obj
 	}
 	return callTupleDict(ts, type_call, callable, args, kwnames)
 }
@@ -1125,8 +1174,14 @@ func PyType_GenericAlloc(ts *ThreadState, t *TypeObject, nitems int) Value {
 	o := l.newObject()
 	o.ObType = t
 	obj := Value{O: o}
-	if l.extOffset != 0 && l.nslots > 0 {
-		instExtOf(obj, l).slots = make([]Value, l.nslots)
+	if l.extOffset != 0 {
+		ext := instExtOf(obj, l)
+		if l.nslots > 0 {
+			ext.slots = make([]Value, l.nslots)
+		}
+		if layoutHasManagedExtDict(l) {
+			ext.shape = rootShapeOfType(t)
+		}
 	}
 	return obj
 }
@@ -1686,6 +1741,7 @@ func _PyObject_SetDict(ts *ThreadState, obj, value Value) int {
 		PyErr_SetString(ts, PyExc_AttributeError, "This object has no __dict__")
 		return -1
 	}
+	dropShapeStorage(obj)
 	if value.IsNULL() {
 		*dictptr = nil
 	} else {

@@ -188,6 +188,9 @@ type TypeObject struct {
 	// layout is how the Go structs of instances of the type are laid out.
 	layout *layout
 
+	// shapeRoot is the empty instance-attribute shape of the type's instances.
+	shapeRoot *instanceShape
+
 	// The fields of PyHeapTypeObject.
 	HtName     *StrObject // __name__
 	HtQualname *StrObject // __qualname__

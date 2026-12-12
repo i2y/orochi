@@ -24,8 +24,11 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 		w = append(w, in.A)
 	case OpLoadConst, OpLoadInt, OpLoadNone, OpLoadNull, OpLoadCommonConstant, OpLoadLocals, OpLoadBuildClass:
 		w = append(w, in.A)
-	case OpCheckFast, OpDeleteFast:
+	case OpCheckFast:
 		r = append(r, in.A)
+	case OpDeleteFast:
+		r = append(r, in.A)
+		w = append(w, in.A)
 	case OpLoadDeref:
 		r = append(r, in.B)
 		w = append(w, in.A)
@@ -77,6 +80,13 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 		binary()
 	case OpStoreItem:
 		r = append(r, in.A, in.B, in.C)
+	case OpBinarySlice:
+		r = append(r, in.B)
+		r = addRun(r, in.C, 2)
+		w = append(w, in.A)
+	case OpStoreSlice:
+		r = append(r, in.A, in.C)
+		r = addRun(r, in.B, 2)
 	case OpDeleteItem:
 		r = append(r, in.A, in.B)
 	case OpNegative, OpPositive, OpInvert, OpNot, OpToBool:
@@ -206,6 +216,15 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 		w = append(w, in.A)
 	}
 	return regEffects{read: r, write: w}
+}
+
+// RegEffects returns the registers in reads before it writes and the
+// registers it writes on normal completion. It is the compiler's copy of
+// the validator's operand model; exceptional-handler writes are described
+// by Handler, not by the instructions in the protected range.
+func RegEffects(co *Code, in Instr) (read, write []int32) {
+	ef := regEffectsOf(co, in)
+	return ef.read, ef.write
 }
 
 func bitset(n int) []uint64            { return make([]uint64, (n+63)/64) }

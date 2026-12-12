@@ -73,6 +73,10 @@ func Validate(co *Code) error {
 			runStart, count = in.B, 2*in.C
 		case OpUnpackSequence:
 			runStart, count = in.A, in.C
+		case OpBinarySlice:
+			runStart, count = in.C, 2
+		case OpStoreSlice:
+			runStart, count = in.B, 2
 		}
 		if runStart >= 0 && count > 0 {
 			if count < 0 || int64(runStart)+int64(count) > int64(nregs) {

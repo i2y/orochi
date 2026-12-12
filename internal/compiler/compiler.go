@@ -599,6 +599,184 @@ func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []byte
 	return out
 }
 
+// nopOutInstructions turns the instructions marked in remove into NOPs that
+// keep their positions. The caller then runs removeRedundantNopsAndJumps,
+// which keeps a NOP only when it is the sole instruction of its line, as
+// remove_redundant_nops does: a check that carried the line of a load in a
+// multi-line expression (`f(a,\n b)`) would otherwise take the line, and
+// its line event and co_lines entry, with it.
+func nopOutInstructions(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, remove []bool) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+	for pc := range instrs {
+		if remove[pc] {
+			instrs[pc].Op = bytecode.OpNop
+			instrs[pc].Flags = 0
+			instrs[pc].A, instrs[pc].B, instrs[pc].C = 0, 0, 0
+		}
+	}
+	return instrs, positions, handlers
+}
+
+// removeBoundArgumentChecks deletes LOAD_FAST_CHECKs of arguments that no
+// DELETE_FAST can unbind. Arguments are bound by the call itself, so the
+// check is dead work on every load. A delete anywhere in the function keeps
+// every check of that argument: the conservative answer is smaller than a
+// definite-assignment analysis and remains exact for the unbound cases.
+func removeBoundArgumentChecks(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, kinds []byte) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+	deleted := make([]bool, len(kinds))
+	for _, in := range instrs {
+		if in.Op == bytecode.OpDeleteFast && int(in.A) >= 0 && int(in.A) < len(deleted) {
+			deleted[in.A] = true
+		}
+	}
+	remove := make([]bool, len(instrs))
+	const argKinds = CO_FAST_ARG_POS | CO_FAST_ARG_KW | CO_FAST_ARG_VAR
+	changed := false
+	for pc, in := range instrs {
+		if in.Op != bytecode.OpCheckFast || int(in.A) >= len(kinds) || deleted[in.A] || kinds[in.A]&argKinds == 0 {
+			continue
+		}
+		remove[pc] = true
+		changed = true
+	}
+	if !changed {
+		return instrs, positions, handlers
+	}
+	return nopOutInstructions(instrs, positions, handlers, remove)
+}
+
+// removeRedundantFastChecks deletes LOAD_FAST_CHECKs whose local is
+// definitely bound at that instruction. This is a must dataflow analysis
+// over the whole control-flow graph, not only a basic block: arguments are
+// bound by the call, an assignment makes a local bound, and DELETE_FAST is
+// the only instruction that can make it unbound again. Frame locals proxies
+// can replace a value but deliberately cannot remove the fast local, so even
+// arbitrary calls do not invalidate the boundness fact.
+//
+// Exception edges use the state before the protected instruction, not after
+// it: the exception may occur before that instruction's write. That is
+// conservative for assignments inside try bodies and exact for the raising
+// instructions themselves.
+func removeRedundantFastChecks(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, kinds []byte) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+	n := len(instrs)
+	if n == 0 {
+		return instrs, positions, handlers
+	}
+	nlocals := len(kinds)
+	words := (nlocals + 63) / 64
+	if words == 0 {
+		words = 1
+	}
+	newBits := func() []uint64 { return make([]uint64, words) }
+	copyBits := func(x []uint64) []uint64 { return append([]uint64(nil), x...) }
+	setBit := func(x []uint64, r int32) { x[uint(r)/64] |= 1 << (uint(r) % 64) }
+	clearBit := func(x []uint64, r int32) { x[uint(r)/64] &^= 1 << (uint(r) % 64) }
+	hasBit := func(x []uint64, r int32) bool {
+		return x[uint(r)/64]&(1<<(uint(r)%64)) != 0
+	}
+
+	inState := make([][]uint64, n)
+	reached := make([]bool, n)
+	entry := newBits()
+	const argKinds = CO_FAST_ARG_POS | CO_FAST_ARG_KW | CO_FAST_ARG_VAR
+	for r, kind := range kinds {
+		if kind&argKinds != 0 {
+			setBit(entry, int32(r))
+		}
+	}
+	inState[0] = copyBits(entry)
+	reached[0] = true
+	queue := []int{0}
+
+	merge := func(pc int, state []uint64) {
+		if pc < 0 || pc >= n {
+			return
+		}
+		if !reached[pc] {
+			reached[pc] = true
+			inState[pc] = copyBits(state)
+			queue = append(queue, pc)
+			return
+		}
+		changed := false
+		for i := range inState[pc] {
+			narrowed := inState[pc][i] & state[i]
+			if narrowed != inState[pc][i] {
+				inState[pc][i] = narrowed
+				changed = true
+			}
+		}
+		if changed {
+			queue = append(queue, pc)
+		}
+	}
+
+	for len(queue) != 0 {
+		pc := queue[0]
+		queue = queue[1:]
+		pre := copyBits(inState[pc])
+		post := copyBits(pre)
+		in := instrs[pc]
+		switch in.Op {
+		case bytecode.OpMove:
+			// Fast-local reads in the unoptimized input are preceded by their
+			// checks, and every other temporary that reaches a normal Move is a
+			// real Python object. Thus a completed Move binds its destination.
+			if in.A >= 0 && int(in.A) < nlocals {
+				setBit(post, in.A)
+			}
+		case bytecode.OpCheckFast:
+			// Normal completion of the check is itself a proof of boundness.
+			if in.A >= 0 && int(in.A) < nlocals {
+				setBit(post, in.A)
+			}
+		case bytecode.OpDeleteFast:
+			if in.A >= 0 && int(in.A) < nlocals {
+				clearBit(post, in.A)
+			}
+		}
+
+		fallsThrough := true
+		switch in.Op {
+		case bytecode.OpJump, bytecode.OpJumpBackward:
+			merge(int(in.A), post)
+			fallsThrough = false
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			merge(int(in.B), post)
+		case bytecode.OpForIter, bytecode.OpSend:
+			merge(int(in.C), post)
+		case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
+			fallsThrough = false
+		}
+		if fallsThrough {
+			merge(pc+1, post)
+		}
+		// An exception in the protected interval can happen before this
+		// instruction has written anything. Intersecting the pre-instruction
+		// states is the safe must-analysis edge for its handler.
+		for _, h := range handlers {
+			if int(h.Start) <= pc && pc < int(h.End) {
+				merge(int(h.Target), pre)
+			}
+		}
+	}
+
+	remove := make([]bool, n)
+	changed := false
+	for pc, in := range instrs {
+		if in.Op != bytecode.OpCheckFast || !reached[pc] || in.A < 0 || int(in.A) >= nlocals {
+			continue
+		}
+		if hasBit(inState[pc], in.A) {
+			remove[pc] = true
+			changed = true
+		}
+	}
+	if !changed {
+		return instrs, positions, handlers
+	}
+	return nopOutInstructions(instrs, positions, handlers, remove)
+}
+
 // assembleCodeUnit translates assemble.c's compute_localsplus_info and then
 // shifts temporary, cell and free operands into the final frame layout.
 func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
@@ -730,6 +908,10 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		// to the public name format after assembling annotation functions.
 		names[0] = "format"
 	}
+	instrs, positions, handlers = removeBoundArgumentChecks(instrs, positions, handlers, kinds)
+	instrs, positions, handlers = removeRedundantFastChecks(instrs, positions, handlers, kinds)
+	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
+
 	constOrder := removeUnusedConsts(instrs, md.consts.order)
 	co := &bytecode.Code{Name: md.name, QualName: md.qualname, Filename: c.filename,
 		Flags: flags, ArgCount: md.posonly + md.argcount, PosOnlyArgCount: md.posonly,
@@ -740,6 +922,10 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		Handlers: handlers}
 	if err := bytecode.Validate(co); err != nil {
 		return nil, c.systemError("invalid bytecode in %s: %v", md.qualname, err)
+	}
+	bytecode.CompactRegisters(co)
+	if err := bytecode.Validate(co); err != nil {
+		return nil, c.systemError("invalid compacted bytecode in %s: %v", md.qualname, err)
 	}
 	return co, nil
 }

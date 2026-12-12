@@ -493,6 +493,198 @@ func removeRedundantNopsAndJumps(instrs []bytecode.Instr, positions []bytecode.P
 	return instrs, positions, handlers
 }
 
+// copyScalarReadFields are the scalar register operands into which copy
+// propagation may substitute. Instructions whose operands are the base of
+// a contiguous run are deliberately absent: replacing one member of the
+// run would change the relative layout the instruction depends on.
+func copyScalarReadFields(op bytecode.Op) (a, b, c bool) {
+	switch op {
+	case bytecode.OpMove,
+		bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert, bytecode.OpNot, bytecode.OpToBool:
+		return false, true, false
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone,
+		bytecode.OpStoreName, bytecode.OpStoreGlobal, bytecode.OpStoreDeref,
+		bytecode.OpDeleteAttr, bytecode.OpReturn:
+		return true, false, false
+	case bytecode.OpStoreAttr:
+		return true, false, true
+	case bytecode.OpLoadAttr, bytecode.OpLoadMethod, bytecode.OpBinarySlice:
+		// OpBinarySlice's C is the base of the run of its start and stop.
+		return false, true, false
+	case bytecode.OpStoreSlice:
+		// B is the base of the run of the start and the stop.
+		return true, false, true
+	case bytecode.OpRaise, bytecode.OpReraise:
+		return true, true, false
+	case bytecode.OpGetItem, bytecode.OpStoreItem, bytecode.OpDeleteItem,
+		bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide,
+		bytecode.OpFloorDivide, bytecode.OpRemainder, bytecode.OpPower,
+		bytecode.OpLshift, bytecode.OpRshift, bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor,
+		bytecode.OpMatrixMultiply,
+		bytecode.OpInplaceAdd, bytecode.OpInplaceSubtract, bytecode.OpInplaceMultiply,
+		bytecode.OpInplaceTrueDivide, bytecode.OpInplaceFloorDivide, bytecode.OpInplaceRemainder,
+		bytecode.OpInplacePower, bytecode.OpInplaceLshift, bytecode.OpInplaceRshift,
+		bytecode.OpInplaceAnd, bytecode.OpInplaceOr, bytecode.OpInplaceXor,
+		bytecode.OpInplaceMatrixMultiply,
+		bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe,
+		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn,
+		bytecode.OpFormatWithSpec:
+		return false, true, true
+	}
+	return false, false, false
+}
+
+// copyPropagationBarrier reports whether an instruction may run Python code
+// or otherwise mutate a fast local behind the compiler's back (a frame
+// locals proxy reached from a callee is the important case). Copies may be
+// used by the instruction itself, but not across it: the instruction reads
+// its operands before running any such code.
+func copyPropagationBarrier(op bytecode.Op) bool {
+	switch op {
+	case bytecode.OpNop, bytecode.OpMove, bytecode.OpLoadConst, bytecode.OpLoadInt,
+		bytecode.OpLoadNone, bytecode.OpLoadNull, bytecode.OpLoadCommonConstant,
+		bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpMakeCell,
+		bytecode.OpJump, bytecode.OpJumpBackward,
+		bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone,
+		bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
+		return false
+	}
+	return true
+}
+
+// propagateRegisterCopies performs copy propagation inside basic blocks and
+// then turns dead stores to temporaries into NOPs. A Move copies a reference
+// at its own point of execution. Substituting its source for the temporary
+// is valid only while neither register is written; copies therefore do not
+// cross block boundaries and are invalidated by every write in the block.
+// This is the register-machine counterpart of CPython leaving a loaded value
+// on its stack: it avoids one MOVE for most loads of a fast local.
+func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handler, co *bytecode.Code) {
+	leader := blockLeaders(instrs, handlers)
+	for start := 0; start < len(instrs); {
+		end := start + 1
+		for end < len(instrs) && !leader[end] {
+			end++
+		}
+		copies := make(map[int32]int32)
+		for pc := start; pc < end; pc++ {
+			in := &instrs[pc]
+			useA, useB, useC := copyScalarReadFields(in.Op)
+			if useA {
+				if src, ok := copies[in.A]; ok {
+					in.A = src
+				}
+			}
+			if useB {
+				if src, ok := copies[in.B]; ok {
+					in.B = src
+				}
+			}
+			if useC {
+				if src, ok := copies[in.C]; ok {
+					in.C = src
+				}
+			}
+
+			_, writes := bytecode.RegEffects(co, *in)
+			for _, w := range writes {
+				for dst, src := range copies {
+					if dst == w || src == w {
+						delete(copies, dst)
+					}
+				}
+			}
+			if in.Op == bytecode.OpMove && in.A != in.B {
+				copies[in.A] = in.B
+			}
+			if copyPropagationBarrier(in.Op) {
+				clear(copies)
+			}
+		}
+		start = end
+	}
+
+	reads := make(map[int32]int)
+	for _, in := range instrs {
+		rs, _ := bytecode.RegEffects(co, in)
+		for _, r := range rs {
+			reads[r]++
+		}
+	}
+	for pc := range instrs {
+		in := &instrs[pc]
+		if in.Op == bytecode.OpMove && in.A >= tempRegBase && in.A < cellRegBase && reads[in.A] == 0 {
+			in.Op = bytecode.OpNop
+			in.A, in.B, in.C = 0, 0, 0
+		}
+	}
+}
+
+// foldIdentityNoneJumps folds the register form of
+// LOAD_NONE; IS_OP; conditional jump into JumpIfNone or JumpIfNotNone.
+// The comparison's exact boolean temporary and the None temporary must have
+// no other use: then the only observable effect of the three instructions is
+// the identity branch. Neither LOAD_NONE nor IS_OP can raise, and the jump's
+// input is already an exact bool, so no truth-conversion behavior is lost.
+func foldIdentityNoneJumps(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+	if len(instrs) < 3 {
+		return instrs, positions, handlers
+	}
+	reads := make(map[int32]int)
+	effectsCode := &bytecode.Code{Instrs: instrs}
+	for _, in := range instrs {
+		rs, _ := bytecode.RegEffects(effectsCode, in)
+		for _, r := range rs {
+			reads[r]++
+		}
+	}
+	leader := blockLeaders(instrs, handlers)
+	remove := make([]bool, len(instrs))
+	changed := false
+	for pc := 0; pc+2 < len(instrs); pc++ {
+		// The first two instructions are deleted, so entering them from
+		// another edge would make the rewrite visible. The jump itself is
+		// replaced in place and may remain a control-flow target.
+		if leader[pc] || leader[pc+1] {
+			continue
+		}
+		load := instrs[pc]
+		cmp := instrs[pc+1]
+		jump := instrs[pc+2]
+		if load.Op != bytecode.OpLoadNone || (cmp.Op != bytecode.OpIs && cmp.Op != bytecode.OpIsNot) ||
+			(jump.Op != bytecode.OpJumpIfTrue && jump.Op != bytecode.OpJumpIfFalse) {
+			continue
+		}
+		if cmp.C != load.A || jump.A != cmp.A {
+			continue
+		}
+		// Fresh temporaries are the only registers whose absence cannot
+		// change the fast-local binding state. One read of the None register
+		// is the comparison; one read of the boolean is this jump.
+		if load.A < tempRegBase || cmp.A < tempRegBase || reads[load.A] != 1 || reads[cmp.A] != 1 {
+			continue
+		}
+		jumpOnNone := (jump.Op == bytecode.OpJumpIfTrue) == (cmp.Op == bytecode.OpIs)
+		if jumpOnNone {
+			instrs[pc+2].Op = bytecode.OpJumpIfNone
+		} else {
+			instrs[pc+2].Op = bytecode.OpJumpIfNotNone
+		}
+		instrs[pc+2].A = cmp.B
+		// NOPs that keep their positions, not deletions: the caller's
+		// removeRedundantNopsAndJumps keeps one that is the sole instruction
+		// of its line (the `None` on the line of its own in a multi-line
+		// condition), which carries that line's event as CPython's does.
+		remove[pc], remove[pc+1] = true, true
+		changed = true
+		pc += 2
+	}
+	if !changed {
+		return instrs, positions, handlers
+	}
+	return nopOutInstructions(instrs, positions, handlers, remove)
+}
+
 // optimizeRegisterSequence is the part of optimize_cfg that is implemented
 // so far, in C's order: remove_unreachable, resolve_line_numbers,
 // optimize_load_const (its conditional jumps), remove_unreachable again and
@@ -511,6 +703,11 @@ func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Posi
 	propagateLineNumbers(instrs, positions, handlers)
 	foldConstantConditionalJumps(instrs, positions, handlers, constTable)
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
+	// The effects model does not use localsplus metadata; the instruction
+	// slice is enough for copy propagation's register-identity comparisons.
+	effectsCode := &bytecode.Code{Instrs: instrs}
+	propagateRegisterCopies(instrs, handlers, effectsCode)
+	instrs, positions, handlers = foldIdentityNoneJumps(instrs, positions, handlers)
 	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
 	return instrs, positions, handlers
 }

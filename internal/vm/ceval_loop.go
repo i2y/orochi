@@ -3,12 +3,17 @@
 // (internal/bytecode). Each case names the CPython instruction it stands
 // for; its behavior and error messages are that instruction's.
 //
-// orochi: no specialization, inline caches, instrumentation (sys.monitoring,
-// sys.settrace) or tier 2 yet.
+// orochi: no specialization, instrumentation (sys.monitoring, sys.settrace)
+// or tier 2 yet. Attribute, method and global instructions have
+// per-instruction inline caches (inlinecache.go).
 
 package vm
 
 import (
+	"math"
+	"math/bits"
+	"unsafe"
+
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
@@ -114,7 +119,8 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 	} else {
 		// start_frame:
 		code, instrs, regs, pc = loadFrame(frame)
-		if _Py_EnterRecursivePy(ts) {
+		ts.pyRecursionRemaining--
+		if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
 			mode = loopExitUnwind
 		} else if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
 			// RESUME: _CHECK_PERIODIC_IF_NOT_YIELD_FROM
@@ -123,6 +129,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				pc = at
 				mode = loopError
 			}
+		}
+		if mode < 0 {
+			pc = skipInitialNop(instrs, pc)
 		}
 	}
 
@@ -137,28 +146,79 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			case bytecode.OpNop:
 
 			case bytecode.OpMove:
-				regs[in.A] = regs[in.B]
+				regStore(regs, in.A, regLoad(regs, in.B))
 
 			case bytecode.OpLoadConst:
-				regs[in.A] = code.coConsts.ObItem[in.B]
+				regStore(regs, in.A, code.coConsts.ObItem[in.B])
+				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
+					next := &instrs[pc+1]
+					if (next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract) && (next.B == in.A || next.C == in.A) {
+						lhs, rhs := regs[next.B], regs[next.C]
+						if lhs.isSmallInt() && rhs.isSmallInt() {
+							a, b := lhs.smallInt(), rhs.smallInt()
+							ok := true
+							var z int64
+							if next.Op == bytecode.OpAdd {
+								z = a + b
+								ok = (z > a) == (b > 0)
+							} else {
+								z = a - b
+								ok = (z < a) == (b > 0)
+							}
+							if ok {
+								regs[next.A] = MakeInt(z)
+								pc++
+							}
+						}
+					} else if next.Op >= bytecode.OpLt && next.Op <= bytecode.OpGe && (next.B == in.A || next.C == in.A) {
+						lhs, rhs := regs[next.B], regs[next.C]
+						if lhs.isSmallInt() && rhs.isSmallInt() {
+							res := PyBool_FromLong(compareInt64(lhs.smallInt(), rhs.smallInt(), int(next.Op-bytecode.OpLt)))
+							regs[next.A] = res
+							pc++
+							if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
+								branch := &instrs[pc+1]
+								if (branch.Op == bytecode.OpJumpIfTrue || branch.Op == bytecode.OpJumpIfFalse) && branch.A == next.A {
+									if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+										pc = int(branch.B)
+									} else {
+										pc += 2
+									}
+									continue
+								}
+							}
+						}
+					}
+				}
 
 			case bytecode.OpLoadInt:
-				regs[in.A] = MakeInt(int64(in.B))
+				regStore(regs, in.A, MakeInt(int64(in.B)))
 
 			case bytecode.OpLoadNone:
-				regs[in.A] = Py_None
+				regStore(regs, in.A, Py_None)
 
 			case bytecode.OpLoadNull:
-				regs[in.A] = NULL
+				regStore(regs, in.A, NULL)
 
 			case bytecode.OpLoadCommonConstant: // LOAD_COMMON_CONSTANT
-				regs[in.A] = ts.interp.commonConsts[in.B]
+				regStore(regs, in.A, ts.interp.commonConsts[in.B])
 
 			case bytecode.OpCheckFast: // LOAD_FAST_CHECK
-				if regs[in.A].IsNULL() {
+				value := regLoad(regs, in.A)
+				if value.IsNULL() {
 					_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError, UNBOUNDLOCAL_ERROR_MSG,
 						code.coLocalsplusnames.ObItem[in.A])
 					goto fail
+				}
+				// Fast-name loads are a check followed by a copy. Running the
+				// copy here avoids a second dispatch; it cannot fail or have
+				// any other observable effect.
+				if pc+1 < len(instrs) {
+					next := &instrs[pc+1]
+					if next.Op == bytecode.OpMove && int(next.B) == int(in.A) {
+						regs[next.A] = value
+						pc++
+					}
 				}
 
 			case bytecode.OpDeleteFast: // DELETE_FAST
@@ -210,7 +270,19 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				regs[in.A] = PyCell_New(initial)
 
 			case bytecode.OpLoadName: // LOAD_NAME
-				v := _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
+				var v Value
+				if Is(frame.fLocals, frame.fGlobals.value()) && Py_TYPE(frame.fLocals) == &PyDict_Type {
+					// Module-level locals are the globals dict. When it is an
+					// exact dict, the first two namespaces of LOAD_NAME are one
+					// lookup, exactly the lookup LOAD_GLOBAL performs. A dict
+					// subclass may override __getitem__, which LOAD_NAME calls
+					// for the locals through PyMapping_GetOptionalItem and
+					// skips for the globals (PyDict_GetItemRef), so it takes
+					// _PyEval_LoadName.
+					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[in.B], &code.coCaches[pc])
+				} else {
+					v = _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
+				}
 				if v.IsNULL() {
 					goto fail
 				}
@@ -225,7 +297,17 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 				var err int
 				if PyDict_CheckExact(ns) {
-					err = PyDict_SetItem(ts, ns, name, regs[in.A])
+					mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
+					stored := false
+					if c.kind == cacheGlobal && (*DictObject)(c.owner) == mp && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+							entry.meValue = value
+							stored = true
+						}
+					}
+					if !stored {
+						err = storeDictWithCache(ts, mp, name, value, c)
+					}
 				} else {
 					err = PyObject_SetItem(ts, ns, name, regs[in.A])
 				}
@@ -246,14 +328,38 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 
 			case bytecode.OpLoadGlobal: // LOAD_GLOBAL
-				v := _PyEval_LoadGlobal(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[in.B])
-				if v.IsNULL() {
-					goto fail
+				name := code.coNames.ObItem[in.B]
+				c := &code.coCaches[pc]
+				var v Value
+				hit := false
+				if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+							v, hit = entry.meValue, true
+						}
+					}
+				} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+					cacheBuiltins(c) == frame.fBuiltins &&
+					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					v, hit = builtinEntryCacheHit(c.entry, name)
+				}
+				if !hit {
+					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+					if v.IsNULL() {
+						goto fail
+					}
 				}
 				regs[in.A] = v
+				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
+					next := &instrs[pc+1]
+					if next.Op == bytecode.OpLoadNull {
+						regs[next.A] = NULL
+						pc++
+					}
+				}
 
 			case bytecode.OpStoreGlobal: // STORE_GLOBAL
-				if PyDict_SetItem(ts, frame.fGlobals.value(), code.coNames.ObItem[in.B], regs[in.A]) != 0 {
+				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], &code.coCaches[pc]) != 0 {
 					goto fail
 				}
 
@@ -308,18 +414,103 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 
 			case bytecode.OpLoadAttr: // LOAD_ATTR
-				attr := PyObject_GetAttr(ts, regs[in.B], code.coNames.ObItem[in.C])
-				if attr.IsNULL() {
-					goto fail
+				obj := regs[in.B]
+				c := &code.coCaches[pc]
+				var attr Value
+				hit := false
+				tp := Py_TYPE(obj)
+				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
+					ce := c
+					if entryIndex >= 0 {
+						if c.poly == nil {
+							break
+						}
+						ce = &c.poly.entries[entryIndex]
+						if ce.kind == cacheEmpty {
+							break
+						}
+					}
+					if !attrCacheTypeValid(ce, tp) {
+						continue
+					}
+					shapeOK := cacheShape(ce) == nil
+					var ext *instExt
+					if !shapeOK {
+						if l := tp.layout; layoutHasManagedExtDict(l) {
+							ext = instExtOf(obj, l)
+							shapeOK = ext.shape == cacheShape(ce)
+						}
+					}
+					if shapeOK {
+						switch ce.kind {
+						case cacheAttrInstance:
+							if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
+								attr, hit = ext.shapeValues[ce.index], true
+							}
+						case cacheAttrClass:
+							attr, hit = ce.value, true
+						}
+					}
+				}
+				if !hit {
+					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c)
+					if attr.IsNULL() {
+						goto fail
+					}
 				}
 				regs[in.A] = attr
 
 			case bytecode.OpLoadMethod: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
+				c := &code.coCaches[pc]
 				var meth Value
-				isMeth := _PyObject_GetMethod(ts, owner, asStr(code.coNames.ObItem[in.C]), &meth)
-				if meth.IsNULL() {
-					goto fail
+				isMeth := 0
+				hit := false
+				tp := Py_TYPE(owner)
+				if c.kind == cacheModuleAttr {
+					meth, hit = moduleAttrCacheHit(owner, c, asStr(code.coNames.ObItem[in.C]))
+				} else {
+					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
+						ce := c
+						if entryIndex >= 0 {
+							if c.poly == nil {
+								break
+							}
+							ce = &c.poly.entries[entryIndex]
+							if ce.kind == cacheEmpty {
+								break
+							}
+						}
+						if !attrCacheTypeValid(ce, tp) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
+							continue
+						}
+						shapeOK := cacheShape(ce) == nil
+						var ext *instExt
+						if !shapeOK {
+							if l := tp.layout; layoutHasManagedExtDict(l) {
+								ext = instExtOf(owner, l)
+								shapeOK = ext.shape == cacheShape(ce)
+							}
+						}
+						if shapeOK {
+							switch ce.kind {
+							case cacheAttrMethod:
+								meth, isMeth, hit = ce.value, 1, true
+							case cacheAttrClass:
+								meth, hit = ce.value, true
+							case cacheAttrInstance:
+								if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
+									meth, hit = ext.shapeValues[ce.index], true
+								}
+							}
+						}
+					}
+				}
+				if !hit {
+					isMeth = loadMethodWithCache(ts, owner, asStr(code.coNames.ObItem[in.C]), c, &meth)
+					if meth.IsNULL() {
+						goto fail
+					}
 				}
 				regs[in.A] = meth
 				if isMeth != 0 {
@@ -330,7 +521,53 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 
 			case bytecode.OpStoreAttr: // STORE_ATTR
-				if PyObject_SetAttr(ts, regs[in.A], code.coNames.ObItem[in.B], regs[in.C]) != 0 {
+				obj := regs[in.A]
+				value := regs[in.C]
+				c := &code.coCaches[pc]
+				tp := Py_TYPE(obj)
+				stored := false
+				if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
+					for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
+						ce := c
+						if entryIndex >= 0 {
+							if c.poly == nil {
+								break
+							}
+							ce = &c.poly.entries[entryIndex]
+							if ce.kind == cacheEmpty {
+								break
+							}
+						}
+						if !attrCacheTypeValid(ce, tp) {
+							continue
+						}
+						ext, active := instanceShapeStorage(obj)
+						if !active {
+							break
+						}
+						switch ce.kind {
+						case cacheStoreShape:
+							if ext.shape == cacheShape(ce) && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
+								ext.shapeValues[ce.index] = value
+								stored = true
+							}
+						case cacheStoreAdd:
+							next := cacheShape(ce)
+							if next != nil && next.parent == ext.shape && next.index >= 0 {
+								if len(ext.shapeValues) == 0 && cap(ext.shapeValues) == 0 {
+									ext.shapeValues = make([]Value, 0, 4)
+								}
+								for len(ext.shapeValues) <= next.index {
+									ext.shapeValues = append(ext.shapeValues, NULL)
+								}
+								ext.shapeValues[next.index] = value
+								ext.shape = next
+								stored = true
+							}
+						}
+					}
+				}
+				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, c) != 0 {
 					goto fail
 				}
 
@@ -391,19 +628,118 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				regs[in.A+1] = self
 
 			case bytecode.OpGetItem: // BINARY_OP NB_SUBSCR
-				res := PyObject_GetItem(ts, regs[in.B], regs[in.C])
+				container, key := regs[in.B], regs[in.C]
+				var res Value
+				handled := false
+				if key.isSmallInt() && Py_TYPE(container) == &PyList_Type {
+					lst := asList(container)
+					i := int(key.smallInt())
+					if i < 0 {
+						i += len(lst.ObItem)
+					}
+					if uint(i) < uint(len(lst.ObItem)) {
+						res, handled = lst.ObItem[i], true
+					}
+				}
+				if !handled {
+					res, handled = quietGetItem(ts, container, key)
+				}
+				if !handled {
+					res = PyObject_GetItem(ts, container, key)
+				}
 				if res.IsNULL() {
 					goto fail
 				}
 				regs[in.A] = res
 
 			case bytecode.OpStoreItem: // STORE_SUBSCR
-				if PyObject_SetItem(ts, regs[in.A], regs[in.B], regs[in.C]) != 0 {
+				container, key, value := regs[in.A], regs[in.B], regs[in.C]
+				err, handled := 0, false
+				if key.isSmallInt() && Py_TYPE(container) == &PyList_Type {
+					lst := asList(container)
+					i := int(key.smallInt())
+					if i < 0 {
+						i += len(lst.ObItem)
+					}
+					if uint(i) < uint(len(lst.ObItem)) {
+						lst.ObItem[i] = value
+						handled = true
+					}
+				}
+				if !handled {
+					err, handled = quietSetItem(ts, container, key, value)
+				}
+				if !handled {
+					err = PyObject_SetItem(ts, container, key, value)
+				}
+				if err != 0 {
+					goto fail
+				}
+
+			case bytecode.OpBinarySlice: // BINARY_SLICE
+				// container[start:stop]: _BINARY_SLICE builds the slice and
+				// calls PyObject_GetItem. An exact list with inline integer
+				// bounds is sliced without making the slice object, as
+				// list_subscript would.
+				container, start, stop := regs[in.B], regs[in.C], regs[in.C+1]
+				var res Value
+				if Py_TYPE(container) == &PyList_Type {
+					if si, so, ok := smallSliceBounds(start, stop); ok {
+						res = list_slice_wrap(ts, asList(container), si, so, 1)
+						if res.IsNULL() {
+							goto fail
+						}
+					}
+				}
+				if res.IsNULL() {
+					slice := PySlice_New(start, stop, NULL)
+					if slice.IsNULL() {
+						goto fail
+					}
+					var handled bool
+					if res, handled = quietGetItem(ts, container, slice); !handled {
+						res = PyObject_GetItem(ts, container, slice)
+					}
+					if res.IsNULL() {
+						goto fail
+					}
+				}
+				regs[in.A] = res
+
+			case bytecode.OpStoreSlice: // STORE_SLICE
+				// container[start:stop] = value, as _STORE_SLICE does with
+				// PyObject_SetItem. An exact list assigned an exact list or
+				// tuple with inline integer bounds skips the slice object
+				// (list_ass_subscript's step 1 case).
+				container, start, stop, value := regs[in.A], regs[in.B], regs[in.B+1], regs[in.C]
+				if Py_TYPE(container) == &PyList_Type && (Py_TYPE(value) == &PyList_Type || Py_TYPE(value) == &PyTuple_Type) {
+					if si, so, ok := smallSliceBounds(start, stop); ok {
+						lst := asList(container)
+						PySlice_AdjustIndices(len(lst.ObItem), &si, &so, 1)
+						if list_ass_slice(ts, lst, si, so, value) != 0 {
+							goto fail
+						}
+						break
+					}
+				}
+				slice := PySlice_New(start, stop, NULL)
+				if slice.IsNULL() {
+					goto fail
+				}
+				err, handled := quietSetItem(ts, container, slice, value)
+				if !handled {
+					err = PyObject_SetItem(ts, container, slice, value)
+				}
+				if err != 0 {
 					goto fail
 				}
 
 			case bytecode.OpDeleteItem: // DELETE_SUBSCR
-				if PyObject_DelItem(ts, regs[in.A], regs[in.B]) != 0 {
+				err, handled := quietSetItem(ts, regs[in.A], regs[in.B], NULL)
+				if !handled {
+					err = PyObject_DelItem(ts, regs[in.A], regs[in.B])
+				}
+				if err != 0 {
 					goto fail
 				}
 
@@ -442,33 +778,40 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 				regs[in.A] = PyBool_FromLong(err != 0)
 
-			case bytecode.OpAdd:
+			case bytecode.OpAdd, bytecode.OpSubtract:
 				lhs, rhs := regs[in.B], regs[in.C]
+				if lhs.O == floatObject && rhs.O == floatObject {
+					a, b := lhs.inlineFloat(), rhs.inlineFloat()
+					if in.Op == bytecode.OpAdd {
+						regs[in.A] = MakeFloat(a + b)
+					} else {
+						regs[in.A] = MakeFloat(a - b)
+					}
+					break
+				}
 				if lhs.isSmallInt() && rhs.isSmallInt() {
-					// BINARY_OP_ADD_INT
 					a, b := lhs.smallInt(), rhs.smallInt()
-					if s := a + b; (s > a) == (b > 0) {
+					if in.Op == bytecode.OpAdd {
+						if s := a + b; (s > a) == (b > 0) {
+							regs[in.A] = MakeInt(s)
+							break
+						}
+					} else if s := a - b; (s < a) == (b > 0) {
 						regs[in.A] = MakeInt(s)
 						break
 					}
 				}
-				res := PyNumber_Add(ts, lhs, rhs)
-				if res.IsNULL() {
-					goto fail
+				res, handled := quietFloatArith(in.Op, lhs, rhs)
+				if !handled {
+					res, handled = quietBinaryOp(ts, in.Op, lhs, rhs)
 				}
-				regs[in.A] = res
-
-			case bytecode.OpSubtract:
-				lhs, rhs := regs[in.B], regs[in.C]
-				if lhs.isSmallInt() && rhs.isSmallInt() {
-					// BINARY_OP_SUBTRACT_INT
-					a, b := lhs.smallInt(), rhs.smallInt()
-					if s := a - b; (s < a) == (b > 0) {
-						regs[in.A] = MakeInt(s)
-						break
+				if !handled {
+					if in.Op == bytecode.OpAdd {
+						res = PyNumber_Add(ts, lhs, rhs)
+					} else {
+						res = PyNumber_Subtract(ts, lhs, rhs)
 					}
 				}
-				res := PyNumber_Subtract(ts, lhs, rhs)
 				if res.IsNULL() {
 					goto fail
 				}
@@ -482,7 +825,97 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				bytecode.OpInplaceRemainder, bytecode.OpInplacePower, bytecode.OpInplaceLshift,
 				bytecode.OpInplaceRshift, bytecode.OpInplaceAnd, bytecode.OpInplaceOr,
 				bytecode.OpInplaceXor, bytecode.OpInplaceMatrixMultiply: // BINARY_OP
-				res := binaryOps[in.Op-bytecode.OpAdd](ts, regs[in.B], regs[in.C])
+				lhs, rhs := regs[in.B], regs[in.C]
+				if lhs.O == floatObject && rhs.O == floatObject {
+					a, b := lhs.inlineFloat(), rhs.inlineFloat()
+					base := in.Op
+					if base >= bytecode.OpInplaceAdd {
+						base -= bytecode.OpInplaceAdd - bytecode.OpAdd
+					}
+					done := true
+					switch base {
+					case bytecode.OpAdd:
+						regs[in.A] = MakeFloat(a + b)
+					case bytecode.OpSubtract:
+						regs[in.A] = MakeFloat(a - b)
+					case bytecode.OpMultiply:
+						regs[in.A] = MakeFloat(a * b)
+					case bytecode.OpTrueDivide:
+						if b != 0 {
+							regs[in.A] = MakeFloat(a / b)
+						} else {
+							done = false
+						}
+					default:
+						done = false
+					}
+					if done {
+						break
+					}
+				}
+				if lhs.isSmallInt() && rhs.isSmallInt() {
+					a, b := lhs.smallInt(), rhs.smallInt()
+					if in.Op == bytecode.OpInplaceAdd {
+						if s := a + b; (s > a) == (b > 0) {
+							regs[in.A] = MakeInt(s)
+							break
+						}
+					} else if in.Op == bytecode.OpInplaceSubtract {
+						if s := a - b; (s < a) == (b > 0) {
+							regs[in.A] = MakeInt(s)
+							break
+						}
+					}
+					base := in.Op
+					if base >= bytecode.OpInplaceAdd {
+						base -= bytecode.OpInplaceAdd - bytecode.OpAdd
+					}
+					done := true
+					switch base {
+					case bytecode.OpMultiply:
+						hi, lo := bits.Mul64(absUint64(a), absUint64(b))
+						negative := (a < 0) != (b < 0)
+						if hi == 0 {
+							if lo <= math.MaxInt64 {
+								z := int64(lo)
+								if negative {
+									z = -z
+								}
+								regs[in.A] = MakeInt(z)
+							} else if negative && lo == 1<<63 {
+								regs[in.A] = MakeInt(math.MinInt64)
+							} else {
+								done = false
+							}
+						} else {
+							done = false
+						}
+					case bytecode.OpAnd:
+						regs[in.A] = MakeInt(a & b)
+					case bytecode.OpOr:
+						regs[in.A] = MakeInt(a | b)
+					case bytecode.OpXor:
+						regs[in.A] = MakeInt(a ^ b)
+					case bytecode.OpRemainder:
+						if a >= 0 && b > 0 {
+							regs[in.A] = MakeInt(a % b)
+						} else {
+							done = false
+						}
+					default:
+						done = false
+					}
+					if done {
+						break
+					}
+				}
+				res, handled := quietFloatArith(in.Op, lhs, rhs)
+				if !handled {
+					res, handled = quietBinaryOp(ts, in.Op, lhs, rhs)
+				}
+				if !handled {
+					res = binaryOps[in.Op-bytecode.OpAdd](ts, lhs, rhs)
+				}
 				if res.IsNULL() {
 					goto fail
 				}
@@ -491,25 +924,63 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			case bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				op := int(in.Op - bytecode.OpLt)
+				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
 					// COMPARE_OP_INT
-					regs[in.A] = PyBool_FromLong(compareInt64(lhs.smallInt(), rhs.smallInt(), op))
-					break
-				}
-				res := PyObject_RichCompare(ts, lhs, rhs, op)
-				if res.IsNULL() {
-					goto fail
+					res = PyBool_FromLong(compareInt64(lhs.smallInt(), rhs.smallInt(), op))
+				} else {
+					var handled bool
+					res, handled = quietFloatCompare(lhs, rhs, op)
+					if !handled {
+						res, handled = quietRichCompare(ts, lhs, rhs, op)
+					}
+					if !handled {
+						res = PyObject_RichCompare(ts, lhs, rhs, op)
+					}
+					if res.IsNULL() {
+						goto fail
+					}
 				}
 				regs[in.A] = res
+				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
+					next := &instrs[pc+1]
+					if (next.Op == bytecode.OpJumpIfTrue || next.Op == bytecode.OpJumpIfFalse) && next.A == in.A && PyBool_Check(res) {
+						// An exact bool needs no truth conversion. Running the
+						// adjacent branch here avoids one dispatch; it cannot raise
+						// or have another observable effect. (A rich comparison may
+						// return an object whose __bool__ does have one.)
+						if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+							pc = int(next.B)
+						} else {
+							pc += 2
+						}
+						continue
+					}
+				}
 
-			case bytecode.OpIs: // IS_OP
-				regs[in.A] = PyBool_FromLong(Is(regs[in.B], regs[in.C]))
-
-			case bytecode.OpIsNot: // IS_OP 1
-				regs[in.A] = PyBool_FromLong(!Is(regs[in.B], regs[in.C]))
+			case bytecode.OpIs, bytecode.OpIsNot: // IS_OP
+				res := PyBool_FromLong(Is(regs[in.B], regs[in.C]) != (in.Op == bytecode.OpIsNot))
+				regs[in.A] = res
+				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
+					next := &instrs[pc+1]
+					if (next.Op == bytecode.OpJumpIfTrue || next.Op == bytecode.OpJumpIfFalse) && next.A == in.A {
+						// Identity comparisons always produce an exact bool, so the
+						// adjacent conditional branch can run here with no truth
+						// conversion or other observable effect.
+						if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+							pc = int(next.B)
+						} else {
+							pc += 2
+						}
+						continue
+					}
+				}
 
 			case bytecode.OpIn, bytecode.OpNotIn: // CONTAINS_OP
-				res := PySequence_Contains(ts, regs[in.C], regs[in.B])
+				res, handled := quietContains(ts, regs[in.B], regs[in.C])
+				if !handled {
+					res = PySequence_Contains(ts, regs[in.C], regs[in.B])
+				}
 				if res < 0 {
 					goto fail
 				}
@@ -569,12 +1040,43 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 
 			case bytecode.OpForIter: // FOR_ITER
 				iter := regs[in.B]
-				fn := Py_TYPE(iter).TpIternext
-				if fn == nil {
-					PyErr_Format(ts, PyExc_TypeError, "'%.100s' object is not an iterator", Py_TYPE(iter).TpName)
-					goto fail
+				var next Value
+				handled := true
+				switch Py_TYPE(iter) {
+				case &PyListIter_Type:
+					it := cast[_PyListIterObject](iter.O)
+					index := it.itIndex
+					if index < 0 {
+						next = NULL
+					} else if !valid_index(index, len(it.itSeq.ObItem)) {
+						it.itIndex = -1
+						it.itSeq = nil
+						next = NULL
+					} else {
+						it.itIndex = index + 1
+						next = PyList_GET_ITEM(it.itSeq, index)
+					}
+				case &PyRangeIter_Type:
+					it := cast[_PyRangeIterObject](iter.O)
+					if it.len <= 0 {
+						next = NULL
+					} else {
+						result := it.start
+						it.start = result + it.step
+						it.len--
+						next = PyLong_FromLong(result)
+					}
+				default:
+					next, handled = quietIterNext(ts, iter)
 				}
-				next := fn(ts, iter)
+				if !handled {
+					fn := Py_TYPE(iter).TpIternext
+					if fn == nil {
+						PyErr_Format(ts, PyExc_TypeError, "'%.100s' object is not an iterator", Py_TYPE(iter).TpName)
+						goto fail
+					}
+					next = fn(ts, iter)
+				}
 				if next.IsNULL() {
 					if PyErr_Occurred(ts) != nil {
 						if !PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
@@ -682,19 +1184,58 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					fn := asFunction(callable)
 					if isFunc(fn.vectorcall, _PyFunction_Vectorcall) &&
 						fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
-						var locals Value
-						if fn.funcCode.coFlags&CO_OPTIMIZED == 0 {
-							locals = fn.funcGlobals.value()
+						var newFrame *_PyInterpreterFrame
+						if kwnames == nil {
+							code := fn.funcCode
+							if positional == code.coArgcount && positional <= 2 && code.coKwonlyargcount == 0 &&
+								code.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) == CO_OPTIMIZED &&
+								code.coNcellvars == 0 && code.coNfreevars == 0 {
+								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
+									if poolLen := len(ts.framePool); poolLen != 0 {
+										simpleFrame := ts.framePool[poolLen-1]
+										ts.framePool = ts.framePool[:poolLen-1]
+										simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+code.coFramesize : chunk.top+code.coFramesize]
+										chunk.top += code.coFramesize
+										simpleFrame.previous = frame
+										simpleFrame.fFuncobj = valueOf(fn)
+										simpleFrame.fExecutable = code.value()
+										simpleFrame.fBuiltins = fn.funcBuiltins
+										simpleFrame.fGlobals = fn.funcGlobals
+										switch positional {
+										case 1:
+											simpleFrame.localsplus[0] = args[0]
+										case 2:
+											simpleFrame.localsplus[0], simpleFrame.localsplus[1] = args[0], args[1]
+										}
+										newFrame = simpleFrame
+									}
+								}
+							}
+							if newFrame == nil {
+								if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
+									newFrame = simpleFrame
+								}
+							}
 						}
-						newFrame := _PyEvalFramePushAndInit(ts, fn, locals, args, positional, kwnames, frame)
 						if newFrame == nil {
-							goto fail
+							var locals Value
+							if fn.funcCode.coFlags&CO_OPTIMIZED == 0 {
+								locals = fn.funcGlobals.value()
+							}
+							newFrame = _PyEvalFramePushAndInit(ts, fn, locals, args, positional, kwnames, frame)
+							if newFrame == nil {
+								goto fail
+							}
 						}
 						frame = newFrame
 						ts.currentFrame = frame
 						// start_frame
-						code, instrs, regs, pc = loadFrame(frame)
-						if _Py_EnterRecursivePy(ts) {
+						code = asCode(frame.fExecutable)
+						instrs = code.code
+						regs = frame.localsplus
+						pc = frame.instrPtr
+						ts.pyRecursionRemaining--
+						if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
 							mode = loopExitUnwind
 							goto handle
 						}
@@ -706,11 +1247,162 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 								goto fail
 							}
 						}
+						pc = skipInitialNop(instrs, pc)
 						continue
 					}
 				}
-				// Callable is not a normal Python function
-				res := PyObject_Vectorcall(ts, callable, args, kwnames)
+				// CALL_ALLOC_AND_ENTER_INIT: construct an ordinary object and
+				// enter a Python __init__ frame without a second interpreter-loop
+				// invocation. The NULL self slot of the class call becomes the
+				// first argument of __init__, so no argument array is copied.
+				// get_init_for_simple_managed_python_class also requires
+				// tp_alloc == PyType_GenericAlloc: here it always is, since
+				// TypeObject has no tp_alloc and object_new allocates with
+				// PyType_GenericAlloc, as this path does.
+				if PyType_Check(callable) && isFunc(Py_TYPE(callable).TpCall, type_tp_call) {
+					t := asType(callable)
+					if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
+						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
+						callCache := &code.coCaches[pc]
+						meth := NULL
+						mayFill := false
+						cacheHit := callCache.kind == cacheCallInit &&
+							unsafe.Pointer(callable.O) == callCache.owner &&
+							t.TpVersionTag != 0 && uint64(t.TpVersionTag) == callCache.version &&
+							Py_IS_TYPE(callCache.value, &PyFunction_Type)
+						if cacheHit {
+							meth = callCache.value
+						} else {
+							mayFill = attrCacheMayFill(callCache)
+						}
+						obj := PyType_GenericAlloc(ts, t, 0)
+						if obj.IsNULL() {
+							goto fail
+						}
+						unbound := 1
+						if !cacheHit {
+							unbound = lookup_method(ts, obj, internedStr(ts, "__init__"), &meth)
+							if unbound < 0 {
+								goto fail
+							}
+						}
+						if unbound != 0 && Py_IS_TYPE(meth, &PyFunction_Type) {
+							fn := asFunction(meth)
+							if isFunc(fn.vectorcall, _PyFunction_Vectorcall) &&
+								fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+								if !cacheHit && mayFill && t.TpVersionTag != 0 {
+									callCache.owner = unsafe.Pointer(callable.O)
+									callCache.shapeOrBuiltins = nil
+									callCache.entry = nil
+									callCache.value = meth
+									callCache.version = uint64(t.TpVersionTag)
+									callCache.auxVersion = 0
+									callCache.index = 0
+									callCache.kind = cacheCallInit
+									noteAttrCacheFill(callCache)
+								}
+								regs[base+1] = obj
+								initArgs := regs[base+1 : base+2+nargs]
+								initPositional := len(initArgs)
+								if kwnames != nil {
+									initPositional -= len(kwnames.ObItem)
+								}
+								var newFrame *_PyInterpreterFrame
+								if kwnames == nil {
+									if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, initArgs, initPositional, frame); ok {
+										newFrame = simpleFrame
+									}
+								}
+								if newFrame == nil {
+									var locals Value
+									if fn.funcCode.coFlags&CO_OPTIMIZED == 0 {
+										locals = fn.funcGlobals.value()
+									}
+									newFrame = _PyEvalFramePushAndInit(ts, fn, locals, initArgs, initPositional, kwnames, frame)
+									if newFrame == nil {
+										goto fail
+									}
+								}
+								newFrame.initObj = obj
+								frame = newFrame
+								ts.currentFrame = frame
+								code, instrs, regs, pc = loadFrame(frame)
+								if _Py_EnterRecursivePy(ts) {
+									mode = loopExitUnwind
+									goto handle
+								}
+								if ts.evalBreaker() {
+									frame.instrPtr = pc
+									if _Py_HandlePending(ts) != 0 {
+										goto fail
+									}
+								}
+								pc = skipInitialNop(instrs, pc)
+								continue
+							}
+						}
+					}
+				}
+				// str of an exact immutable str or int is the conversion
+				// itself; the exact type constructor cannot be mutated, and
+				// its ordinary argument parsing has no observable effect.
+				if kwnames == nil && positional == 1 && Is(callable, typeValue(&PyUnicode_Type)) {
+					arg := args[0]
+					fast := false
+					var res Value
+					if PyUnicode_CheckExact(arg) {
+						res, fast = arg, true
+					} else if PyLong_CheckExact(arg) {
+						res = long_to_decimal_string(ts, arg)
+						if res.IsNULL() {
+							goto fail
+						}
+						fast = true
+					}
+					if fast {
+						regs[in.A] = res
+						// orochi applies this fast path without CPython's adaptive
+						// specialization, so it keeps the unspecialized CALL's
+						// periodic check. CALL_STR_1 has one in CPython too.
+						if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+							goto fail
+						}
+						pc++
+						continue
+					}
+				}
+				// CALL_LEN: the immutable len builtin on an exact built-in
+				// container is its length lookup, with no vectorcall or
+				// recursion-counting layer. Any other callable or argument
+				// shape takes the full protocol below.
+				if kwnames == nil && positional == 1 &&
+					(Py_IS_TYPE(callable, &PyCFunction_Type) || Py_IS_TYPE(callable, &PyCMethod_Type)) {
+					cf := cast[PyCFunctionObject](callable.O)
+					if meth, ok := cf.mMl.MlMeth.(methO); ok && isFunc(meth, builtin_len) {
+						if n, ok := quietLength(ts, args[0]); ok {
+							regs[in.A] = MakeInt(int64(n))
+							// Because orochi does not wait for a call site to specialize,
+							// this path must not let a first len() skip the pending-call
+							// check that the unspecialized CALL would have performed.
+							if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+								goto fail
+							}
+							pc++
+							continue
+						}
+					}
+				}
+				// Callable is not a normal Python function. Method
+				// descriptors are the common call of exact built-in object
+				// methods; calling their selected vectorcall directly skips
+				// only the descriptor type's one forwarding call.
+				var res Value
+				if Py_IS_TYPE(callable, &PyMethodDescr_Type) {
+					res = _Py_CheckFunctionResult(ts, callable,
+						cast[PyMethodDescrObject](callable.O).vectorcall(ts, callable, args, kwnames), "")
+				} else {
+					res = PyObject_Vectorcall(ts, callable, args, kwnames)
+				}
 				if res.IsNULL() {
 					goto fail
 				}
@@ -862,7 +1554,8 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				if in.C == 3 {
 					step = regs[in.B+2]
 				}
-				slice := PySlice_New(regs[in.B], regs[in.B+1], step)
+				start, stop := regs[in.B], regs[in.B+1]
+				slice := PySlice_New(start, stop, step)
 				if slice.IsNULL() {
 					goto fail
 				}
@@ -984,17 +1677,54 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 
 			case bytecode.OpReturn: // RETURN_VALUE
 				retval := regs[in.A]
+				// A constructor frame (CALL_ALLOC_AND_ENTER_INIT) returns the
+				// new object in place of None. CPython's _Py_InitCleanup shim
+				// frame checks the value in EXIT_INIT_CHECK once __init__ has
+				// returned, so the TypeError belongs to the caller, at the
+				// call instruction, and __init__'s frame and its handlers are
+				// gone: the check follows the frame's removal below.
+				badInit := ""
+				if !frame.initObj.IsNULL() {
+					if Is(retval, Py_None) {
+						retval = frame.initObj
+					} else {
+						badInit = Py_TYPE(retval).TpName
+					}
+				}
 				_Py_LeaveRecursiveCallPy(ts)
 				dying := frame
 				frame = dying.previous
 				ts.currentFrame = frame
 				wasEntry := dying.isEntry
-				_PyEval_FrameClearAndPop(ts, dying)
+				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
+					for i := range dying.localsplus {
+						dying.localsplus[i] = NULL
+					}
+					dying.fLocals = NULL
+					dying.fFuncobj = NULL
+					chunk := ts.datastack
+					if chunk == nil || chunk.previous != nil && chunk.top == len(dying.localsplus) || len(ts.framePool) == cap(ts.framePool) {
+						_PyThreadState_PopFrame(ts, dying)
+					} else {
+						chunk.top -= len(dying.localsplus)
+						*dying = _PyInterpreterFrame{}
+						ts.framePool = append(ts.framePool, dying)
+					}
+				} else {
+					_PyEval_FrameClearAndPop(ts, dying)
+				}
 				if wasEntry {
 					_Py_LeaveRecursiveCallTstate(ts)
 					return retval
 				}
-				code, instrs, regs, pc = loadFrame(frame)
+				code = asCode(frame.fExecutable)
+				instrs = code.code
+				regs = frame.localsplus
+				pc = frame.instrPtr
+				if badInit != "" {
+					PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", badInit)
+					goto fail
+				}
 				regs[instrs[pc].A] = retval
 				pc++
 				continue
@@ -1169,9 +1899,12 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				regs[in.A] = res
 
 			case bytecode.OpGetLen: // GET_LEN
-				n := PyObject_Length(ts, regs[in.B])
-				if n < 0 {
-					goto fail
+				n, ok := quietLength(ts, regs[in.B])
+				if !ok {
+					n = PyObject_Length(ts, regs[in.B])
+					if n < 0 {
+						goto fail
+					}
 				}
 				regs[in.A] = MakeInt(int64(n))
 
@@ -1260,9 +1993,21 @@ func resumeChecksPeriodic(instrs []bytecode.Instr, pc int) (int, bool) {
 	return pc - 1, prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 }
 
+// skipInitialNop steps over the NOP that carries RESUME's position. This
+// is not a dispatch optimization of user code: the instruction cannot fail
+// or have another effect, and compiler-generated control flow never jumps
+// back to it. The caller does it only after the entry eval-breaker check.
+func skipInitialNop(instrs []bytecode.Instr, pc int) int {
+	if pc == 0 && len(instrs) != 0 && instrs[0].Op == bytecode.OpNop {
+		return 1
+	}
+	return pc
+}
+
 func loadFrame(frame *_PyInterpreterFrame) (*PyCodeObject, []bytecode.Instr, []Value, int) {
 	code := _PyFrame_GetCode(frame)
-	return code, code.code, frame.localsplus, frame.instrPtr
+	pc := frame.instrPtr
+	return code, code.code, frame.localsplus, pc
 }
 
 // get_exception_handler returns the handler of the instruction at index,
@@ -1284,6 +2029,18 @@ func get_exception_handler(code *PyCodeObject, index int) *bytecode.Handler {
 	return nil
 }
 
+// regLoad and regStore access a validated register without a bounds check.
+// bytecode.Validate proves that every register operand of the code is in
+// the frame before it runs; the checks would otherwise be two comparisons
+// and branches on every operand of every instruction.
+func regLoad(regs []Value, i int32) Value {
+	return *(*Value)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), uintptr(i)*unsafe.Sizeof(Value{})))
+}
+
+func regStore(regs []Value, i int32, v Value) {
+	*(*Value)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), uintptr(i)*unsafe.Sizeof(Value{}))) = v
+}
+
 // compareInt64 compares a and b by the rich comparison op.
 func compareInt64(a, b int64, op int) bool {
 	switch op {
@@ -1299,6 +2056,27 @@ func compareInt64(a, b int64, op int) bool {
 		return a > b
 	}
 	return a >= b
+}
+
+// smallSliceBounds unpacks the start and the stop of a slice without step
+// when both are None or inline ints. It is the no-error fast case of
+// PySlice_Unpack with step None; false means the general slice object path
+// must handle a component (bool, an object with __index__, a large int).
+func smallSliceBounds(start, stop Value) (int, int, bool) {
+	si, so := 0, math.MaxInt
+	if !Is(start, Py_None) {
+		if !start.isSmallInt() {
+			return 0, 0, false
+		}
+		si = int(start.smallInt())
+	}
+	if !Is(stop, Py_None) {
+		if !stop.isSmallInt() {
+			return 0, 0, false
+		}
+		so = int(stop.smallInt())
+	}
+	return si, so, true
 }
 
 // tupleOrListItems returns the items of an exact tuple or list.
@@ -1346,13 +2124,39 @@ func _PyEval_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, name Val
 	return res
 }
 
+// _PyEvalFramePushAndInitSimple pushes and initializes the frame of the
+// common positional call: no keywords, no default or variadic binding, no
+// cell or closure setup and at most two arguments. Returning false leaves
+// the call unchanged for _PyEvalFramePushAndInit.
+func _PyEvalFramePushAndInitSimple(ts *ThreadState, fn *PyFunctionObject, args []Value, argcount int, previous *_PyInterpreterFrame) (*_PyInterpreterFrame, bool) {
+	code := fn.funcCode
+	if argcount != code.coArgcount || argcount > 2 || code.coKwonlyargcount != 0 ||
+		code.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) != CO_OPTIMIZED ||
+		code.coNcellvars != 0 || code.coNfreevars != 0 {
+		return nil, false
+	}
+	frame, fastFrame := _PyThreadState_PushFrameFast(ts, code.coFramesize)
+	if !fastFrame {
+		frame = _PyThreadState_PushFrame(ts, code.coFramesize)
+	}
+	_PyFrame_Initialize(ts, frame, fn, NULL, code, previous)
+	switch argcount {
+	case 1:
+		frame.localsplus[0] = args[0]
+	case 2:
+		frame.localsplus[0], frame.localsplus[1] = args[0], args[1]
+	}
+	return frame, true
+}
+
 // _PyEvalFramePushAndInit pushes a frame that calls fn with the arguments
 // args (argcount positional ones, then the values of kwnames).
 func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value, args []Value, argcount int, kwnames *TupleObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
 	code := fn.funcCode
 	frame := _PyThreadState_PushFrame(ts, code.coFramesize)
 	_PyFrame_Initialize(ts, frame, fn, locals, code, previous)
-	if initialize_locals(ts, fn, frame.localsplus, args, argcount, kwnames) != 0 {
+	if !initializeLocalsSimple(fn, frame.localsplus, args, argcount, kwnames) &&
+		initialize_locals(ts, fn, frame.localsplus, args, argcount, kwnames) != 0 {
 		clear_thread_frame(ts, frame)
 		return nil
 	}
@@ -1362,6 +2166,18 @@ func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value
 
 // clear_thread_frame pops frame, a frame of the thread.
 func clear_thread_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
+	if frame.frameObj == nil {
+		for i := range frame.localsplus {
+			frame.localsplus[i] = NULL
+		}
+		frame.fLocals = NULL
+		frame.fFuncobj = NULL
+		if _PyThreadState_PopFrameFast(ts, frame) {
+			return
+		}
+		_PyThreadState_PopFrame(ts, frame)
+		return
+	}
 	_PyFrame_ClearExceptCode(ts, frame)
 	_PyThreadState_PopFrame(ts, frame)
 }

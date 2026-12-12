@@ -447,6 +447,13 @@ func _PyObject_GenericGetAttrWithDict(ts *ThreadState, obj Value, name *StrObjec
 	if dict == nil {
 		if dictptr := _PyObject_ComputedDictPointer(obj); dictptr != nil {
 			dict = *dictptr
+			if dict == nil {
+				if ext, ok := instanceShapeStorage(obj); ok {
+					if res, found := shapeLookup(ext, name); found {
+						return res
+					}
+				}
+			}
 		}
 	}
 	if dict != nil {
@@ -540,16 +547,33 @@ func _PyObject_GenericSetAttrWithDict(ts *ThreadState, obj Value, name *StrObjec
 // at dictptr, making the dict first if there is none.
 func _PyObjectDict_SetItem(ts *ThreadState, tp *TypeObject, obj Value, dictptr **DictObject, key *StrObject, value Value) int {
 	dict := *dictptr
+	if value.IsNULL() {
+		// Deletion can remove a shape-stored attribute. Materialize first,
+		// which also preserves the insertion order of the remaining entries.
+		if dict == nil {
+			dict = materializeInstanceDict(ts, obj, dictptr)
+			if dict == nil {
+				if PyErr_Occurred(ts) != nil {
+					return -1
+				}
+				PyErr_SetObject(ts, PyExc_KeyError, key.value())
+				return -1
+			}
+		}
+		return PyDict_DelItem(ts, dict.value(), key.value())
+	}
 	if dict == nil {
-		if value.IsNULL() {
-			PyErr_SetObject(ts, PyExc_KeyError, key.value())
+		if shapeStore(ts, obj, key, value) {
+			return 0
+		}
+		dict = materializeInstanceDict(ts, obj, dictptr)
+		if dict == nil {
+			if PyErr_Occurred(ts) != nil {
+				return -1
+			}
+			PyErr_SetString(ts, PyExc_SystemError, "cannot make the instance dictionary")
 			return -1
 		}
-		dict = newDict()
-		*dictptr = dict
-	}
-	if value.IsNULL() {
-		return PyDict_DelItem(ts, dict.value(), key.value())
 	}
 	return PyDict_SetItem(ts, dict.value(), key.value(), value)
 }
@@ -577,7 +601,9 @@ func PyObject_GenericGetDict(ts *ThreadState, obj Value, context any) Value {
 		return NULL
 	}
 	if *dictptr == nil {
-		*dictptr = newDict()
+		if materializeInstanceDict(ts, obj, dictptr) == nil {
+			return NULL
+		}
 	}
 	return (*dictptr).value()
 }
@@ -598,6 +624,7 @@ func PyObject_GenericSetDict(ts *ThreadState, obj Value, value Value, context an
 			"__dict__ must be set to a dictionary, not a '%.200s'", Py_TYPE(value).TpName)
 		return -1
 	}
+	dropShapeStorage(obj)
 	*dictptr = asDict(value)
 	return 0
 }
@@ -633,15 +660,22 @@ func _PyObject_GetMethod(ts *ThreadState, obj Value, name *StrObject, method *Va
 			}
 		}
 	}
-	if dictptr := _PyObject_GetDictPtr(obj); dictptr != nil && *dictptr != nil {
-		var attr Value
-		ret := PyDict_GetItemRef(ts, (*dictptr).value(), name.value(), &attr)
-		if ret > 0 {
-			*method = attr
-			return 0
-		} else if ret < 0 {
-			*method = NULL
-			return 0
+	if dictptr := _PyObject_GetDictPtr(obj); dictptr != nil {
+		if *dictptr != nil {
+			var attr Value
+			ret := PyDict_GetItemRef(ts, (*dictptr).value(), name.value(), &attr)
+			if ret > 0 {
+				*method = attr
+				return 0
+			} else if ret < 0 {
+				*method = NULL
+				return 0
+			}
+		} else if ext, ok := instanceShapeStorage(obj); ok {
+			if attr, found := shapeLookup(ext, name); found {
+				*method = attr
+				return 0
+			}
 		}
 	}
 	if methFound {

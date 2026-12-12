@@ -224,6 +224,12 @@ const (
 	OpMatchKeys     // A = the tuple of the values of the keys tuple C in the mapping B, or None [MATCH_KEYS]
 	OpGetLen        // A = len(B) [GET_LEN]
 
+	// Two-element slices (codegen.c's should_apply_two_element_slice_optimization:
+	// a slice without step that is not constant). They come last so that the
+	// numbers of the earlier operations, which pyc files hold, do not change.
+	OpBinarySlice // A = B[C:C+1], where C and C+1 hold the start and the stop [BINARY_SLICE]
+	OpStoreSlice  // A[B:B+1] = C, where B and B+1 hold the start and the stop [STORE_SLICE]
+
 	opCount
 )
 
@@ -374,4 +380,6 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpMatchSequence:         {OperandReg, OperandReg, OperandNone},
 	OpMatchKeys:             {OperandReg, OperandReg, OperandReg},
 	OpGetLen:                {OperandReg, OperandReg, OperandNone},
+	OpBinarySlice:           {OperandReg, OperandReg, OperandReg},
+	OpStoreSlice:            {OperandReg, OperandReg, OperandReg},
 }

@@ -134,6 +134,8 @@ var opNames = [...]string{
 	OpMatchSequence:         "MatchSequence",
 	OpMatchKeys:             "MatchKeys",
 	OpGetLen:                "GetLen",
+	OpBinarySlice:           "BinarySlice",
+	OpStoreSlice:            "StoreSlice",
 }
 
 // String returns the name of op.

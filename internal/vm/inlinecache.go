@@ -1,0 +1,704 @@
+// Per-instruction inline caches (DESIGN.md, Type version tags and inline
+// caches). The caches live in a side array of each code object, indexed by
+// instruction, so the bytecode encoding and marshal format do not change.
+//
+// A cache records the exact object type or dictionaries it resolved for,
+// together with their type or mutation versions. Every hit repeats only
+// the operation that the full protocol was proven to perform for that
+// guarded state; any other object or version takes the full protocol and
+// may replace the cache.
+
+package vm
+
+import "unsafe"
+
+// inlineCache is the cache entry of one instruction. owner is the exact
+// attribute type (*TypeObject) for attribute caches and the globals
+// (*DictObject) for global caches; shapeOrBuiltins is the instance shape or
+// the builtins dict. Using unsafe.Pointer keeps one entry one cache line
+// without making the instruction array a union of larger cache types.
+type inlineCache struct {
+	owner           unsafe.Pointer
+	shapeOrBuiltins unsafe.Pointer
+	entry           unsafe.Pointer
+	value           Value
+	version         uint64
+	auxVersion      uint64
+	index           int32
+	kind            uint8
+	backoff         uint8
+	backoffShift    uint8
+	poly            *attrPolyCache
+}
+
+// attrPolyCache holds the polymorphic attribute entries that do not fit in
+// the first cache line. Four types in total cover the ordinary small
+// polymorphism of object-oriented programs (CPython's inline caches are
+// polymorphic as well); a site with more types falls back to replacement
+// and backoff through the first entry.
+type attrPolyCache struct {
+	entries [3]inlineCache
+}
+
+const (
+	cacheEmpty uint8 = iota
+
+	// Attribute load and method-load caches.
+	cacheAttrInstance // the shape slot index of the instance
+	cacheAttrClass    // an ordinary class attribute, with no instance entry
+	cacheAttrNonData  // a non-data descriptor, with no instance entry
+	cacheAttrData     // a data descriptor, independent of instance entries
+	cacheAttrMethod   // a method descriptor, with no instance entry
+
+	// Attribute store caches.
+	cacheStoreShape // replace the shape slot index
+	cacheStoreAdd   // add through the cached shape transition
+
+	// Global name caches.
+	cacheGlobal  // found in globals, as a direct entry cache
+	cacheBuiltin // absent from globals, found in builtins
+
+	// A constructor call that enters a Python __init__. owner is the class
+	// object, version its type version, and value the resolved function.
+	cacheCallInit
+
+	// An attribute found in the dict of an exact module. owner is the
+	// module object, shapeOrBuiltins the dict keys object and entry the
+	// entry itself. Reading the entry on each hit tracks replacement of
+	// the value with no dict-version validation at all; structural changes
+	// replace the keys object or clear the entry.
+	cacheModuleAttr
+)
+
+// attrCacheMayFill applies the polymorphism backoff of an attribute cache.
+// A polymorphic instruction otherwise pays for a full resolution plus a
+// cache publication on every access. Backing off exponentially leaves the
+// full protocol in charge after repeated guard misses, while still retrying
+// occasionally enough for a site that becomes stable later.
+func attrCacheMayFill(c *inlineCache) bool {
+	if c.kind == cacheEmpty || c.backoff == 0 {
+		return true
+	}
+	// A partially filled polymorphic entry is still learning its types. The
+	// backoff is for sites whose small polymorphic set is already full.
+	if c.poly == nil {
+		return true
+	}
+	for i := range c.poly.entries {
+		if c.poly.entries[i].kind == cacheEmpty {
+			return true
+		}
+	}
+	c.backoff--
+	return false
+}
+
+// noteAttrCacheFill remembers a publication in the backoff state.
+func noteAttrCacheFill(c *inlineCache) {
+	if c.backoffShift < 5 {
+		c.backoffShift++
+	}
+	c.backoff = 1<<c.backoffShift - 1
+}
+
+func cacheAttrType(c *inlineCache) *TypeObject { return (*TypeObject)(c.owner) }
+func cacheShape(c *inlineCache) *instanceShape { return (*instanceShape)(c.shapeOrBuiltins) }
+func cacheGlobals(c *inlineCache) *DictObject  { return (*DictObject)(c.owner) }
+func cacheBuiltins(c *inlineCache) *DictObject {
+	return (*DictObject)(c.shapeOrBuiltins)
+}
+
+// attrCacheTypeValid reports whether c's exact-type and type-version guard
+// holds for tp.
+func attrCacheTypeValid(c *inlineCache, tp *TypeObject) bool {
+	return cacheAttrType(c) == tp && tp.TpVersionTag != 0 &&
+		uint64(tp.TpVersionTag) == c.version
+}
+
+// cacheableClassAttr reports whether the class attribute value's own type
+// cannot change underneath a cache. Python instances of heap types are
+// deliberately excluded: adding __get__ or __set__ to their class later
+// changes descriptor precedence without changing the receiver type's
+// version. Static types are immutable, so functions, builtin descriptors
+// and the ordinary immutable values of class dicts are safe to cache.
+func cacheableClassAttr(v Value) bool {
+	return v.IsNULL() || Py_TYPE(v).TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0
+}
+
+// attrCacheShape returns the shape storage of obj when it still is the
+// shape the cache resolved for.
+func attrCacheShape(c *inlineCache, obj Value) (*instExt, bool) {
+	// A nil shape means that the exact type gives its instances no attribute
+	// dict at all (str, list and most other built-in instances), so no
+	// instance entry can shadow the cached class attribute.
+	if cacheShape(c) == nil {
+		return nil, true
+	}
+	ext, ok := instanceShapeStorage(obj)
+	if !ok || ext.shape != cacheShape(c) {
+		return nil, false
+	}
+	return ext, true
+}
+
+// dictEntryForStr returns the entry of the exact str key in mp, when mp
+// still has a Unicode table and the key is present.
+func dictEntryForStr(ts *ThreadState, mp *DictObject, key Value) (*PyDictKeyEntry, bool) {
+	if !DK_IS_UNICODE(mp.maKeys) || !PyUnicode_CheckExact(key) {
+		return nil, false
+	}
+	var value Value
+	ix := _Py_dict_lookup(ts, mp, key, unicode_get_hash(key), &value)
+	if ix < 0 || value.IsNULL() {
+		return nil, false
+	}
+	return &DK_UNICODE_ENTRIES(mp.maKeys)[ix], true
+}
+
+// dictEntryCacheHit reads a cached dict entry for key. valid is false when
+// the keys object or the entry no longer represents key.
+func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entryptr unsafe.Pointer, key Value) (Value, bool) {
+	if mp == nil || unsafe.Pointer(mp.maKeys) != keys {
+		return NULL, false
+	}
+	entry := (*PyDictKeyEntry)(entryptr)
+	if entry == nil || entry.meValue.IsNULL() {
+		return NULL, false
+	}
+	if !Is(entry.meKey, key) {
+		return NULL, false
+	}
+	return entry.meValue, true
+}
+
+// moduleAttrCacheHit resolves an exact module attribute entry.
+// builtinEntryCacheHit reads the cached builtins entry after the caller has
+// validated the globals and builtins mutation versions. Reading the entry on
+// every hit is essential: replacing an existing builtin's value does not
+// change the key-set version, while inserting or deleting a name does.
+func builtinEntryCacheHit(entryptr unsafe.Pointer, name Value) (Value, bool) {
+	entry := (*PyDictKeyEntry)(entryptr)
+	if entry == nil || entry.meValue.IsNULL() || !Is(entry.meKey, name) {
+		return NULL, false
+	}
+	return entry.meValue, true
+}
+
+func moduleAttrCacheHit(obj Value, c *inlineCache, name *StrObject) (Value, bool) {
+	if !PyModule_CheckExact(obj) || unsafe.Pointer(obj.O) != c.owner {
+		return NULL, false
+	}
+	return dictEntryCacheHit(asModule(obj).mdDict, c.shapeOrBuiltins, c.entry, name.value())
+}
+
+// loadAttrCacheHit resolves obj.name through c. ok is false when a guard
+// does not hold; otherwise value is the result (NULL with an exception
+// when a descriptor raised).
+func loadAttrCacheHit(ts *ThreadState, obj Value, c *inlineCache, name *StrObject) (value Value, ok bool) {
+	if c.kind == cacheModuleAttr {
+		return moduleAttrCacheHit(obj, c, name)
+	}
+	if !attrCacheTypeValid(c, Py_TYPE(obj)) {
+		return NULL, false
+	}
+	switch c.kind {
+	case cacheAttrInstance:
+		ext, ok := attrCacheShape(c, obj)
+		if !ok || c.index < 0 || int(c.index) >= len(ext.shapeValues) {
+			return NULL, false
+		}
+		return ext.shapeValues[c.index], true
+
+	case cacheAttrClass:
+		if _, ok := attrCacheShape(c, obj); !ok {
+			return NULL, false
+		}
+		return c.value, true
+
+	case cacheAttrNonData, cacheAttrMethod:
+		if _, ok := attrCacheShape(c, obj); !ok {
+			return NULL, false
+		}
+		f := Py_TYPE(c.value).TpDescrGet
+		if f == nil {
+			return NULL, false
+		}
+		return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
+
+	case cacheAttrData:
+		f := Py_TYPE(c.value).TpDescrGet
+		if f == nil {
+			return NULL, false
+		}
+		return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
+	}
+	return NULL, false
+}
+
+// attrCachePlan is the cacheable result of the descriptor and instance
+// lookup, before the full attribute protocol runs once.
+type attrCachePlan struct {
+	shape *instanceShape
+	value Value
+	index int
+	kind  uint8
+}
+
+// planAttrCache resolves what the generic attribute protocol will do for
+// obj.name when that resolution can be guarded exactly. It does not run
+// the descriptor or return the attribute.
+func planAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCachePlan {
+	var plan attrCachePlan
+	tp := Py_TYPE(obj)
+	if !_PyType_IsReady(tp) || !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) ||
+		!PyUnicode_CheckExact(name.value()) {
+		return plan
+	}
+	if !assign_version_tag(ts, tp) {
+		return plan
+	}
+
+	descr := _PyType_Lookup(ts, tp, name)
+	if !descr.IsNULL() {
+		if PyDescr_IsData(descr) {
+			if !cacheableClassAttr(descr) {
+				return plan
+			}
+			plan.kind = cacheAttrData
+			plan.value = descr
+			plan.index = -1
+			return plan
+		}
+		if !cacheableClassAttr(descr) {
+			return plan
+		}
+	}
+
+	var shape *instanceShape
+	if ext, ok := instanceShapeStorage(obj); ok {
+		if _, index, found := shapeLookupSlot(ext, name); found {
+			plan.kind = cacheAttrInstance
+			plan.shape = ext.shape
+			plan.index = index
+			return plan
+		}
+		shape = ext.shape
+	} else if _PyObject_GetDictPtr(obj) != nil {
+		// An instance dict can shadow the class attribute later even when it
+		// is empty now. Only a type with no dict pointer at all proves the
+		// absence of a shadowing entry.
+		return plan
+	}
+	if descr.IsNULL() {
+		return plan
+	}
+	plan.shape = shape
+	plan.value = descr
+	plan.index = -1
+	switch {
+	case _PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR):
+		plan.kind = cacheAttrMethod
+	case Py_TYPE(descr).TpDescrGet != nil:
+		plan.kind = cacheAttrNonData
+	default:
+		plan.kind = cacheAttrClass
+	}
+	return plan
+}
+
+// fillAttrCache publishes plan in c. kind is written last: the cache is
+// per instruction and execution is under the GIL, but this keeps the entry
+// coherent by construction.
+func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
+	if plan.kind == cacheEmpty {
+		return
+	}
+	c.owner = unsafe.Pointer(tp)
+	c.shapeOrBuiltins = unsafe.Pointer(plan.shape)
+	c.value = plan.value
+	c.version = uint64(tp.TpVersionTag)
+	c.auxVersion = 0
+	c.index = int32(plan.index)
+	c.kind = plan.kind
+}
+
+// fillAttrCachePolymorphic publishes plan in c's entry for tp when there
+// already is one, or in a free polymorphic slot. The first entry is
+// overwritten when the small polymorphic set is full, preserving the old
+// single-entry replacement behavior as the megamorphic fallback.
+func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
+	if plan.kind == cacheEmpty {
+		return
+	}
+	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || cacheAttrType(c) == tp {
+		fillAttrCache(c, tp, plan)
+		return
+	}
+	if c.poly == nil {
+		c.poly = &attrPolyCache{}
+	}
+	free := -1
+	for i := range c.poly.entries {
+		e := &c.poly.entries[i]
+		if e.kind == cacheEmpty {
+			if free < 0 {
+				free = i
+			}
+			continue
+		}
+		if cacheAttrType(e) == tp {
+			fillAttrCache(e, tp, plan)
+			return
+		}
+	}
+	if free >= 0 {
+		fillAttrCache(&c.poly.entries[free], tp, plan)
+		return
+	}
+	fillAttrCache(c, tp, plan)
+}
+
+// loadAttrCacheHitPolymorphic tries c and then its polymorphic entries.
+func loadAttrCacheHitPolymorphic(ts *ThreadState, obj Value, c *inlineCache, name *StrObject) (Value, bool) {
+	if value, ok := loadAttrCacheHit(ts, obj, c, name); ok {
+		return value, true
+	}
+	if c.poly == nil {
+		return NULL, false
+	}
+	for i := range c.poly.entries {
+		if value, ok := loadAttrCacheHit(ts, obj, &c.poly.entries[i], name); ok {
+			return value, true
+		}
+	}
+	return NULL, false
+}
+
+// loadMethodCacheHitPolymorphic tries c and then its polymorphic entries.
+func loadMethodCacheHitPolymorphic(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, method *Value) (int, bool) {
+	if isMeth, ok := loadMethodCacheHit(ts, obj, name, c, method); ok {
+		return isMeth, true
+	}
+	if c.poly == nil {
+		return 0, false
+	}
+	for i := range c.poly.entries {
+		if isMeth, ok := loadMethodCacheHit(ts, obj, name, &c.poly.entries[i], method); ok {
+			return isMeth, true
+		}
+	}
+	return 0, false
+}
+
+// storeAttrCacheHitPolymorphic tries c and then its polymorphic entries.
+func storeAttrCacheHitPolymorphic(obj, value Value, c *inlineCache) bool {
+	if storeAttrCacheHit(obj, value, c) {
+		return true
+	}
+	if c.poly == nil {
+		return false
+	}
+	for i := range c.poly.entries {
+		if storeAttrCacheHit(obj, value, &c.poly.entries[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// fillModuleAttrCache publishes a positive module-dict entry. The lookup
+// must already have succeeded; finding the entry here also proves that the
+// result came from the module dict rather than from module type or
+// module.__getattr__.
+func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCache) bool {
+	if !PyModule_CheckExact(obj) {
+		return false
+	}
+	dict := asModule(obj).mdDict
+	entry, ok := dictEntryForStr(ts, dict, name.value())
+	if !ok {
+		return false
+	}
+	c.owner = unsafe.Pointer(obj.O)
+	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
+	c.entry = unsafe.Pointer(entry)
+	c.value = NULL
+	c.version = 0
+	c.auxVersion = 0
+	c.index = 0
+	c.kind = cacheModuleAttr
+	return true
+}
+
+// loadAttrWithCache is PyObject_GetAttr guarded by the instruction cache.
+func loadAttrWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCache) Value {
+	if value, ok := loadAttrCacheHitPolymorphic(ts, obj, c, name); ok {
+		return value
+	}
+	var plan attrCachePlan
+	mayFill := attrCacheMayFill(c)
+	if mayFill {
+		plan = planAttrCache(ts, obj, name)
+	}
+	value := PyObject_GetAttr(ts, obj, name.value())
+	if !value.IsNULL() && mayFill {
+		if !fillModuleAttrCache(ts, obj, name, c) {
+			fillAttrCachePolymorphic(c, Py_TYPE(obj), plan)
+		}
+		if c.kind != cacheEmpty {
+			noteAttrCacheFill(c)
+		}
+	}
+	return value
+}
+
+// loadMethodCacheHit resolves a method load through c. The result protocol
+// is _PyObject_GetMethod's: 1 means the unbound method and owner pair.
+func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, method *Value) (isMeth int, ok bool) {
+	if c.kind == cacheModuleAttr {
+		v, hit := moduleAttrCacheHit(obj, c, name)
+		if !hit {
+			return 0, false
+		}
+		*method = v
+		return 0, true
+	}
+	if !attrCacheTypeValid(c, Py_TYPE(obj)) {
+		return 0, false
+	}
+	switch c.kind {
+	case cacheAttrInstance:
+		ext, ok := attrCacheShape(c, obj)
+		if !ok || c.index < 0 || int(c.index) >= len(ext.shapeValues) {
+			return 0, false
+		}
+		*method = ext.shapeValues[c.index]
+		return 0, true
+
+	case cacheAttrClass:
+		if _, ok := attrCacheShape(c, obj); !ok {
+			return 0, false
+		}
+		*method = c.value
+		return 0, true
+
+	case cacheAttrMethod:
+		if _, ok := attrCacheShape(c, obj); !ok {
+			return 0, false
+		}
+		*method = c.value
+		return 1, true
+
+	case cacheAttrNonData:
+		if _, ok := attrCacheShape(c, obj); !ok {
+			return 0, false
+		}
+		f := Py_TYPE(c.value).TpDescrGet
+		if f == nil {
+			return 0, false
+		}
+		*method = f(ts, c.value, obj, typeValue(Py_TYPE(obj)))
+		return 0, true
+	}
+	return 0, false
+}
+
+// loadMethodWithCache is _PyObject_GetMethod guarded by the instruction
+// cache.
+func loadMethodWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, method *Value) int {
+	if isMeth, ok := loadMethodCacheHitPolymorphic(ts, obj, name, c, method); ok {
+		return isMeth
+	}
+	var plan attrCachePlan
+	mayFill := attrCacheMayFill(c)
+	if mayFill {
+		plan = planAttrCache(ts, obj, name)
+	}
+	isMeth := _PyObject_GetMethod(ts, obj, name, method)
+	if !method.IsNULL() && mayFill {
+		if !fillModuleAttrCache(ts, obj, name, c) {
+			fillAttrCachePolymorphic(c, Py_TYPE(obj), plan)
+		}
+		if c.kind != cacheEmpty {
+			noteAttrCacheFill(c)
+		}
+	}
+	return isMeth
+}
+
+// storeAttrCacheHit performs a cached shape store. ok is false when a
+// guard does not hold.
+func storeAttrCacheHit(obj Value, value Value, c *inlineCache) (ok bool) {
+	if !attrCacheTypeValid(c, Py_TYPE(obj)) {
+		return false
+	}
+	tp := Py_TYPE(obj)
+	if !isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
+		return false
+	}
+	ext, active := instanceShapeStorage(obj)
+	if !active {
+		return false
+	}
+	switch c.kind {
+	case cacheStoreShape:
+		if ext.shape != cacheShape(c) || c.index < 0 || int(c.index) >= len(ext.shapeValues) {
+			return false
+		}
+		ext.shapeValues[c.index] = value
+		return true
+
+	case cacheStoreAdd:
+		next := cacheShape(c)
+		if next == nil || next.parent != ext.shape || next.index < 0 {
+			return false
+		}
+		if len(ext.shapeValues) == 0 && cap(ext.shapeValues) == 0 {
+			ext.shapeValues = make([]Value, 0, 4)
+		}
+		for len(ext.shapeValues) <= next.index {
+			ext.shapeValues = append(ext.shapeValues, NULL)
+		}
+		ext.shapeValues[next.index] = value
+		ext.shape = next
+		return true
+	}
+	return false
+}
+
+// storeAttrWithCache is PyObject_SetAttr guarded by the instruction cache.
+// Deletions always take the full protocol (they materialize shape storage).
+func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, c *inlineCache) int {
+	if storeAttrCacheHitPolymorphic(obj, value, c) {
+		return 0
+	}
+
+	tp := Py_TYPE(obj)
+	cacheable := false
+	var descr Value
+	var before *instanceShape
+	mayFill := attrCacheMayFill(c)
+	if mayFill && _PyType_IsReady(tp) && isFunc(tp.TpSetattro, PyObject_GenericSetAttr) &&
+		PyUnicode_CheckExact(name.value()) && assign_version_tag(ts, tp) {
+		descr = _PyType_Lookup(ts, tp, name)
+		if (descr.IsNULL() || (Py_TYPE(descr).TpDescrSet == nil && cacheableClassAttr(descr))) &&
+			!value.IsNULL() {
+			if ext, ok := instanceShapeStorage(obj); ok {
+				cacheable = true
+				before = ext.shape
+			}
+		}
+	}
+
+	res := PyObject_SetAttr(ts, obj, name.value(), value)
+	if res != 0 || !cacheable {
+		return res
+	}
+	ext, ok := instanceShapeStorage(obj)
+	if !ok {
+		return res
+	}
+	var plan attrCachePlan
+	if ext.shape == before {
+		if _, index, found := shapeLookupSlot(ext, name); found {
+			plan.kind = cacheStoreShape
+			plan.shape = before
+			plan.index = index
+		}
+	} else if ext.shape != nil && ext.shape.parent == before && unicode_eq(ext.shape.key, name) {
+		plan.kind = cacheStoreAdd
+		plan.shape = ext.shape
+		plan.index = ext.shape.index
+	}
+	if plan.kind != cacheEmpty {
+		plan.value = descr
+		fillAttrCachePolymorphic(c, tp, plan)
+		noteAttrCacheFill(c)
+	}
+	return res
+}
+
+// storeDictWithCache replaces an existing exact-dict entry through the
+// instruction cache. Insertions, deletions and non-identical keys take the
+// full dict path; the hit path is only the value store and version mutation
+// that PyDict_SetItem performs for the same state.
+func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *inlineCache) int {
+	if c.kind == cacheGlobal && cacheGlobals(c) == mp {
+		if unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+			entry := (*PyDictKeyEntry)(c.entry)
+			if entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				entry.meValue = value
+				return 0
+			}
+		}
+	}
+	if PyDict_SetItem(ts, mp.value(), name, value) != 0 {
+		return -1
+	}
+	if entry, ok := dictEntryForStr(ts, mp, name); ok {
+		c.owner = unsafe.Pointer(mp)
+		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
+		c.entry = unsafe.Pointer(entry)
+		c.value = NULL
+		c.version = 0
+		c.auxVersion = 0
+		c.index = 0
+		c.kind = cacheGlobal
+	}
+	return 0
+}
+
+// loadGlobalWithCache is _PyEval_LoadGlobal guarded by the mutation
+// versions of the globals and builtins dicts.
+func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
+	switch c.kind {
+	case cacheGlobal:
+		if cacheGlobals(c) == globals {
+			if value, ok := dictEntryCacheHit(globals, c.shapeOrBuiltins, c.entry, name); ok {
+				return value
+			}
+		}
+	case cacheBuiltin:
+		if cacheGlobals(c) == globals && cacheBuiltins(c) == builtins &&
+			globals.maVersion == c.version && builtins.maVersion == c.auxVersion {
+			if value, ok := builtinEntryCacheHit(c.entry, name); ok {
+				return value
+			}
+		}
+	}
+
+	value := _PyEval_LoadGlobal(ts, globals, builtins, name)
+	if value.IsNULL() ||
+		!Py_IS_TYPE(globals.value(), &PyDict_Type) || !Py_IS_TYPE(builtins.value(), &PyDict_Type) {
+		return value
+	}
+
+	if PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	if entry, ok := dictEntryForStr(ts, globals, name); ok {
+		c.owner = unsafe.Pointer(globals)
+		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
+		c.entry = unsafe.Pointer(entry)
+		c.value = NULL
+		c.version = 0
+		c.auxVersion = 0
+		c.index = 0
+		c.kind = cacheGlobal
+		return value
+	}
+	entry, ok := dictEntryForStr(ts, builtins, name)
+	if !ok {
+		*c = inlineCache{}
+		return value
+	}
+	c.owner = unsafe.Pointer(globals)
+	c.shapeOrBuiltins = unsafe.Pointer(builtins)
+	c.entry = unsafe.Pointer(entry)
+	c.value = NULL
+	c.version = globals.maVersion
+	c.auxVersion = builtins.maVersion
+	c.index = 0
+	c.kind = cacheBuiltin
+	return value
+}

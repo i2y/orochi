@@ -1165,6 +1165,8 @@ def f7(x):
     return x
 def f8(x):
     assert x
+def f9(a, g):
+    return a + g()
 `
 
 // marshalTestFindOp returns the index of the first instruction of co with
@@ -1250,7 +1252,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 			co.coExceptiontable[0].Target = co.coExceptiontable[0].Start
 			return true
 		}, "goes back to"},
-		{"flags", "f1", func(co *PyCodeObject) bool {
+		{"flags", "f9", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpMove)
 			if in != nil {
 				in.Flags = 2
@@ -1276,14 +1278,14 @@ func TestMarshalCodeRejected(t *testing.T) {
 			co.code, co.coPositions = co.code[:n], co.coPositions[:n]
 			return true
 		}, "runs off the end of the code"},
-		{"NULL read", "f1", func(co *PyCodeObject) bool {
+		{"NULL read", "f9", func(co *PyCodeObject) bool {
 			i := marshalTestFindOp(co, bytecode.OpMove)
-			if i >= 0 && co.code[i+1].Op == bytecode.OpReturn && co.code[i+1].A == co.code[i].A {
+			if i >= 0 {
 				co.code[i] = bytecode.Instr{Op: bytecode.OpNop}
 				return true
 			}
 			return false
-		}, "(Return): register r1 may be NULL"},
+		}, "(Add): register r4 may be NULL"},
 		{"not a cell", "f3", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpStoreDeref)
 			if in != nil {
@@ -1314,7 +1316,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 				}
 			}
 			return false
-		}, "(CallKw): register r5 may hold another tuple than the instruction reads"},
+		}, "(CallKw): register r4 may hold another tuple than the instruction reads"},
 		{"keyword names past the arguments", "f5", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpCallKw)
 			if in != nil && in.C == 1 {
@@ -1322,7 +1324,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 				return true
 			}
 			return false
-		}, "(CallKw): register r4 may hold another object than the instruction reads"},
+		}, "(CallKw): register r3 may hold another object than the instruction reads"},
 		{"not a code object", "f3", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpMakeFunction)
 			if in != nil && PyLong_CheckExact(co.coConsts.ObItem[0]) {
@@ -1379,7 +1381,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 		{"positions", "f1", func(co *PyCodeObject) bool {
 			co.coPositions = co.coPositions[:len(co.coPositions)-1]
 			return true
-		}, "linetable: 3 positions for 4 instructions"},
+		}, "linetable: 1 positions for 2 instructions"},
 		{"docstring", "f1", func(co *PyCodeObject) bool {
 			if marshalTestFindOp(co, bytecode.OpLoadConst) >= 0 {
 				return false

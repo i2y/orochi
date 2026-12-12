@@ -17,10 +17,10 @@
 //     _Py_dict_lookup, and critical sections, atomics, QSBR and
 //     _PyDict_EnablePerThreadRefcounting disappear;
 //   - dict watchers (PyDict_Watch, PyDict_AddWatcher, _PyDict_NotifyEvent,
-//     ...) and keys versions (dk_version,
-//     _PyDictKeys_GetVersionForCurrentState,
-//     _PyDictKeys_StringLookupAndVersion, ...), which serve C extensions and
-//     the specializing interpreter, neither of which orochi has;
+//     ...) and key versions live on DictObject as maVersion
+//     for the per-instruction caches (DESIGN.md); dict watchers
+//     (PyDict_Watch, PyDict_AddWatcher, _PyDict_NotifyEvent, ...) serve C
+//     extensions, which orochi does not have;
 //   - reference counts, freelists, GC traversal and deallocation, the debug
 //     checks (_PyDict_CheckConsistency, _PyDict_DebugMallocStats), the
 //     _Py_Identifier variants (_PyDict_GetItemIdWithError, _PyDict_SetItemId,
@@ -151,13 +151,29 @@ const (
 )
 
 // DictObject is PyDictObject. orochi: no _ma_watcher_tag (no watchers) and
-// no ma_values (no split tables).
+// no ma_values (no split tables). maVersion is the key-set version that
+// the per-instruction global and builtin caches validate (DESIGN.md's
+// counterpart of CPython's dk_version). Replacing the value of a key
+// already present does not change it: such a replacement cannot make a
+// previously absent global name visible.
 type DictObject struct {
 	Object
 	/* Number of items in the dictionary */
-	maUsed int
-	maKeys *PyDictKeysObject
+	maUsed    int
+	maVersion uint64
+	maKeys    *PyDictKeysObject
 }
+
+// noteDictMutation records a key-set mutation of mp for the inline caches.
+// Every successful insertion, deletion and clear passes through one of the
+// calls below (bulk copies note their mutation at the copy), and so does
+// every replacement of the keys object of a dict that has one: dictresize,
+// insert_to_emptydict, clear and dict_merge's clone. The caches of a
+// builtin name hold a pointer into the entries of the keys object and
+// validate only the versions, so no keys object may be replaced without a
+// bump. (new_dict and dict_new give a new dict its first keys object: no
+// cache can hold an entry of it.)
+func noteDictMutation(mp *DictObject) { mp.maVersion++ }
 
 // PyDictKeyEntry is an entry of a table. orochi: it is also
 // PyDictUnicodeEntry, the entry of tables of str keys, which has no me_hash:
@@ -869,6 +885,7 @@ func insertdict(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, valu
 			goto Fail
 		}
 		mp.maUsed++
+		noteDictMutation(mp)
 		return 0
 	}
 
@@ -911,6 +928,7 @@ func insert_to_emptydict(mp *DictObject, key Value, hash Py_hash_t, value Value)
 	newkeys.dkUsable--
 	newkeys.dkNentries++
 	mp.maKeys = newkeys
+	noteDictMutation(mp)
 	return 0
 }
 
@@ -1029,6 +1047,10 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 	}
 
 	mp.maKeys = newkeys
+	// The entries moved to a new table: a cache that holds an entry of the
+	// old one (cacheBuiltin) must not outlive it, whatever the caller does
+	// next.
+	noteDictMutation(mp)
 
 	mp.maKeys.dkUsable -= numentries
 	mp.maKeys.dkNentries = numentries
@@ -1415,6 +1437,7 @@ func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
 	hashpos := lookdict_index(mp.maKeys, hash, ix)
 
 	mp.maUsed--
+	noteDictMutation(mp)
 	dictkeys_set_index(mp.maKeys, uint(hashpos), DKIX_DUMMY)
 	if DK_IS_UNICODE(mp.maKeys) {
 		ep := &DK_UNICODE_ENTRIES(mp.maKeys)[ix]
@@ -1528,6 +1551,7 @@ func clear_lock_held(op Value) {
 	// We don't inc ref empty keys because they're immortal
 	mp.maUsed = 0
 	mp.maKeys = Py_EMPTY_KEYS
+	noteDictMutation(mp)
 }
 
 func _PyDict_Clear_LockHeld(op Value) {
@@ -2250,6 +2274,7 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
 
 			mp.maKeys = keys
 			mp.maUsed = other.maUsed
+			noteDictMutation(mp)
 			return 0
 		}
 	}
@@ -2701,6 +2726,7 @@ func dict_setdefault_ref_lock_held(ts *ThreadState, d, key, default_value Value,
 		}
 
 		mp.maUsed++
+		noteDictMutation(mp)
 		if result != nil {
 			*result = value
 		}
@@ -2921,6 +2947,7 @@ func dict_popitem_impl(ts *ThreadState, self *DictObject) Value {
 	/* We can't dk_usable++ since there is DKIX_DUMMY in indices */
 	self.maKeys.dkNentries = i
 	self.maUsed--
+	noteDictMutation(self)
 	return res.value()
 }
 
@@ -4134,12 +4161,15 @@ func _PyDict_SetItem_LockHeld(ts *ThreadState, dict *DictObject, name, value Val
 }
 
 // _PyObject_IsInstanceDictEmpty reports whether obj has no instance
-// attributes in its __dict__. orochi: no inline values or managed dicts;
-// the __dict__ of every instance is where _PyObject_GetDictPtr says.
+// attributes in its __dict__, whether they are in shape storage or in a
+// materialized dict.
 func _PyObject_IsInstanceDictEmpty(obj Value) bool {
 	tp := Py_TYPE(obj)
 	if tp.TpDictoffset == 0 {
 		return true
+	}
+	if ext, ok := instanceShapeStorage(obj); ok {
+		return ext.shape.count == 0
 	}
 	var dict *DictObject
 	dictptr := _PyObject_GetDictPtr(obj)

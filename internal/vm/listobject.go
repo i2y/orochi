@@ -493,10 +493,7 @@ func list_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int) Value
 
 	src := a.ObItem[ilow:]
 	dest := np.ObItem[:length]
-	for i := 0; i < length; i++ {
-		v := src[i]
-		dest[i] = v
-	}
+	copy(dest, src)
 	np.ObItem = np.ObItem[:length] // Py_SET_SIZE(np, len)
 	return np.value()
 }
@@ -672,10 +669,12 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 		return 0
 	}
 	item = a.ObItem
-	/* recycle the items that we are about to remove */
+	/* recycle the items that we are about to remove. orochi: with no
+	reference counts this backup is only for restoring the list when a
+	size-changing list_resize fails; a same-length replacement never calls it. */
 	s = norig
 	/* If norig == 0, item might be NULL, in which case we may not memcpy from it. */
-	if s != 0 {
+	if s != 0 && d != 0 {
 		if s > len(recycle_on_stack) {
 			recycle = make([]Value, s)
 		}
@@ -3482,9 +3481,13 @@ func list_insert(ts *ThreadState, self Value, args []Value) Value {
 	}
 	{
 		ival := -1
-		iobj := _PyNumber_Index(ts, args[0])
-		if !iobj.IsNULL() {
-			ival = PyLong_AsSsize_t(ts, iobj)
+		if args[0].isSmallInt() {
+			ival = int(args[0].smallInt())
+		} else {
+			iobj := _PyNumber_Index(ts, args[0])
+			if !iobj.IsNULL() {
+				ival = PyLong_AsSsize_t(ts, iobj)
+			}
 		}
 		if ival == -1 && PyErr_Occurred(ts) != nil {
 			goto exit
@@ -3527,9 +3530,13 @@ func list_pop(ts *ThreadState, self Value, args []Value) Value {
 	}
 	{
 		ival := -1
-		iobj := _PyNumber_Index(ts, args[0])
-		if !iobj.IsNULL() {
-			ival = PyLong_AsSsize_t(ts, iobj)
+		if args[0].isSmallInt() {
+			ival = int(args[0].smallInt())
+		} else {
+			iobj := _PyNumber_Index(ts, args[0])
+			if !iobj.IsNULL() {
+				ival = PyLong_AsSsize_t(ts, iobj)
+			}
 		}
 		if ival == -1 && PyErr_Occurred(ts) != nil {
 			goto exit
