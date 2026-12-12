@@ -33,6 +33,10 @@ func reprConst(c Const) string {
 		return reprString(c.Str)
 	case ConstBytes:
 		return "b" + reprString(c.Str)
+	case ConstSlice:
+		if len(c.Items) == 3 {
+			return "slice(" + reprConst(c.Items[0]) + ", " + reprConst(c.Items[1]) + ", " + reprConst(c.Items[2]) + ")"
+		}
 	case ConstTuple, ConstFrozenset:
 		items := make([]string, len(c.Items))
 		for i, x := range c.Items {

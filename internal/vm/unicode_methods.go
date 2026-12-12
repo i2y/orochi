@@ -2664,7 +2664,9 @@ func unicode_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleOb
 	count := -1
 	var argsbuf [3]Value
 
-	if !_PyArg_UnpackKeywordsTo(ts, &unicode_replace_parser, args, nargs, nil, kwnames,
+	if kwnames == nil && len(args) >= 2 && len(args) <= 3 {
+		copy(argsbuf[:], args)
+	} else if !_PyArg_UnpackKeywordsTo(ts, &unicode_replace_parser, args, nargs, nil, kwnames,
 		2, 3, 0, &argsbuf[0], &argsbuf[1], &argsbuf[2]) {
 		return NULL
 	}

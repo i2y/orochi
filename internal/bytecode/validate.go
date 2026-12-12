@@ -4,6 +4,146 @@ import "fmt"
 
 // Validate checks the structural invariants of a code object: operand kinds
 // and ranges, jump targets, positions and the exception table.
+// fusionEntries marks the instructions at which control may enter other
+// than by falling through. An instruction after one that does not fall
+// through is not marked merely for that: control cannot enter it by
+// fall-through either, so it is not an entry unless it is a jump or
+// exception-table target.
+func fusionEntries(instrs []Instr, handlers []Handler) []bool {
+	entry := make([]bool, len(instrs))
+	mark := func(pc int32) {
+		if pc >= 0 && int(pc) < len(instrs) {
+			entry[pc] = true
+		}
+	}
+	if len(instrs) != 0 {
+		entry[0] = true
+	}
+	for _, in := range instrs {
+		if in.Op >= opCount {
+			continue
+		}
+		for field, kind := range OperandKinds[in.Op] {
+			if kind != OperandJump {
+				continue
+			}
+			switch field {
+			case 0:
+				mark(in.A)
+			case 1:
+				mark(in.B)
+			case 2:
+				mark(in.C)
+			}
+		}
+	}
+	for _, h := range handlers {
+		mark(h.Start)
+		mark(h.End)
+		mark(h.Target)
+	}
+	return entry
+}
+
+func isCompareOp(op Op) bool { return op >= OpLt && op <= OpGe }
+
+func isBranchOp(op Op) bool { return op == OpJumpIfTrue || op == OpJumpIfFalse }
+
+// validateFusionFlags checks the operation-specific shape certificates of
+// InstrFlagFusedNext and InstrFlagFusedBranch. The eval loop relies on
+// them to skip both control-flow-entry tests and operand-shape tests.
+func validateFusionFlags(co *Code) error {
+	entry := fusionEntries(co.Instrs, co.Handlers)
+	n := len(co.Instrs)
+	for pc, in := range co.Instrs {
+		switch in.Op {
+		case OpLoadConst, OpLoadGlobal,
+			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot, OpMove, OpLoadMethod:
+		default:
+			// The same low bits mean other things on other operations
+			// (the moves of inlined comprehensions, LOAD_SUPER_ATTR's
+			// form, and so on); they are fusion certificates only here.
+			continue
+		}
+		flags := in.Flags
+		if flags&(InstrFlagFusedNext|InstrFlagFusedBranch|InstrFlagFusedCall) == 0 {
+			continue
+		}
+		bad := func(what string) error {
+			return fmt.Errorf("bytecode: instruction %d (%s): bad fusion flag: %s", pc, in.Op, what)
+		}
+		nextFusible := func() (*Instr, bool) {
+			if pc+1 >= n || entry[pc+1] {
+				return nil, false
+			}
+			return &co.Instrs[pc+1], true
+		}
+		switch in.Op {
+		case OpLoadConst:
+			next, ok := nextFusible()
+			if flags&InstrFlagFusedNext != 0 {
+				if !ok || !((next.Op == OpAdd || next.Op == OpSubtract || isCompareOp(next.Op)) && (next.B == in.A || next.C == in.A)) {
+					return bad("next is not arithmetic or a comparison using the constant")
+				}
+			}
+			if flags&InstrFlagFusedBranch != 0 {
+				if flags&InstrFlagFusedNext == 0 || !ok || !isCompareOp(next.Op) || pc+2 >= n || entry[pc+2] {
+					return bad("there is no fusible comparison before the branch")
+				}
+				branch := &co.Instrs[pc+2]
+				if !isBranchOp(branch.Op) || branch.A != next.A {
+					return bad("the branch does not test the comparison")
+				}
+			}
+		case OpLoadGlobal:
+			if flags&InstrFlagFusedBranch != 0 {
+				return bad("a global load has no comparison branch")
+			}
+			if flags&InstrFlagFusedNext != 0 {
+				next, ok := nextFusible()
+				if !ok || next.Op != OpLoadNull {
+					return bad("next is not a null load")
+				}
+			}
+		case OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot:
+			if flags&InstrFlagFusedNext != 0 {
+				return bad("a comparison has no fusible next arithmetic operation")
+			}
+			if flags&InstrFlagFusedBranch != 0 {
+				next, ok := nextFusible()
+				if !ok || !isBranchOp(next.Op) || next.A != in.A {
+					return bad("next is not a branch on the comparison")
+				}
+			}
+		case OpLoadMethod:
+			if flags&(InstrFlagFusedNext|InstrFlagFusedBranch) != 0 {
+				return bad("a method load has no arithmetic or branch fusion")
+			}
+			if flags&InstrFlagFusedCall != 0 {
+				next, ok := nextFusible()
+				if !ok || next.Op != OpCall || next.B != in.A {
+					return bad("next is not the positional call of the method")
+				}
+			}
+		case OpMove:
+			// Flag 1 is the compiler's mark of an inlined-comprehension
+			// move, not a fusion certificate. Flag 2 is the chain.
+			if flags&InstrFlagFusedNext != 0 && in.Flags&1 == 0 {
+				return bad("a move has no fusible next operation")
+			}
+			if flags&InstrFlagMoveChain != 0 {
+				next, ok := nextFusible()
+				if !ok || next.Op != OpMove {
+					return bad("next is not a move")
+				}
+			}
+		default:
+			return bad("the operation has no such fusion")
+		}
+	}
+	return nil
+}
+
 func Validate(co *Code) error {
 	if co == nil {
 		return fmt.Errorf("bytecode: nil code")
@@ -111,5 +251,5 @@ func Validate(co *Code) error {
 	if err := validateDefiniteAssignment(co); err != nil {
 		return err
 	}
-	return nil
+	return validateFusionFlags(co)
 }

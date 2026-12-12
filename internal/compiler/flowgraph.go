@@ -61,6 +61,8 @@ func constTruth(c bytecode.Const) (bool, bool) {
 		return len(c.Str) != 0, true
 	case bytecode.ConstTuple, bytecode.ConstFrozenset:
 		return len(c.Items) != 0, true
+	case bytecode.ConstSlice:
+		return true, true
 	}
 	return false, false
 }

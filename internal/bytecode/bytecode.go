@@ -24,6 +24,18 @@ type Instr struct {
 	C     int32
 }
 
+// Instruction flags whose meaning depends on the operation. For the
+// instructions the interpreter fuses, they certify the shape of the following
+// instructions and that control cannot enter those instructions directly;
+// bytecode.Validate checks both facts. A fused instruction still performs
+// every register write of the instructions it skips.
+const (
+	InstrFlagFusedNext   = 0x01 // the next instruction has the operation's fusible shape
+	InstrFlagFusedBranch = 0x02 // the conditional branch after a comparison has its fusible shape
+	InstrFlagMoveChain   = 0x02 // on Move, the next instruction is another non-entry Move
+	InstrFlagFusedCall   = 0x04 // on LoadMethod, the next instruction is its non-entry positional Call
+)
+
 // Position is the source span of an instruction: lines from 1, columns as
 // UTF-8 byte offsets from 0, as CPython's co_positions(). A line of -1
 // means the instruction has no position.
@@ -60,7 +72,8 @@ const (
 	ConstBytes   // Str
 	ConstTuple   // Items
 	ConstFrozenset
-	ConstCode // Code
+	ConstSlice // Items[3]: start, stop and step
+	ConstCode  // Code
 )
 
 // Const is a constant of a code object.

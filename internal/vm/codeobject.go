@@ -77,6 +77,11 @@ type PyCodeObject struct {
 	coNcellvars   int
 	coNfreevars   int
 	coVersion     uint32
+	// coSimpleCall is whether a positional call can bind its arguments
+	// directly: not a generator or variadic function, keyword-only-free,
+	// optimized, and without cell or free variables. The properties are
+	// immutable, so the eval loop need not re-test each one per call.
+	coSimpleCall bool
 
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
@@ -445,6 +450,18 @@ func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_ca
 		v = unicodeFromString(c.Str).value()
 	case bytecode.ConstBytes:
 		v = PyBytes_FromString(c.Str)
+	case bytecode.ConstSlice:
+		if len(c.Items) != 3 {
+			PyErr_SetString(ts, PyExc_SystemError, "orochi: malformed slice constant")
+			return NULL
+		}
+		var parts [3]Value
+		for i := range parts {
+			if parts[i] = codeConst(ts, &c.Items[i], filename, const_cache); parts[i].IsNULL() {
+				return NULL
+			}
+		}
+		v = PySlice_New(parts[0], parts[1], parts[2])
 	case bytecode.ConstTuple, bytecode.ConstFrozenset:
 		items := make([]Value, len(c.Items))
 		for i := range c.Items {
@@ -787,6 +804,10 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coFramesize = nlocalsplus + con.stacksize
 	co.coNcellvars = ncellvars
 	co.coNfreevars = nfreevars
+	co.coSimpleCall = co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 &&
+		co.coKwonlyargcount == 0 &&
+		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) == CO_OPTIMIZED &&
+		ncellvars == 0 && nfreevars == 0
 	co.coVersion = ts.interp.nextCodeVersion()
 
 	co.code = con.code

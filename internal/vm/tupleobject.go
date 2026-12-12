@@ -23,6 +23,11 @@ type TupleObject struct {
 	ObItem []Value
 	// obHash caches the hash, or -1 until it is computed: C's ob_hash.
 	obHash Py_hash_t
+
+	// inlineItems backs tuples of one or two items. It makes the common
+	// argument and exception tuples one allocation rather than an object
+	// plus a separate backing array.
+	inlineItems [2]Value
 }
 
 // sizeofPyTupleObject is C's sizeof(PyTupleObject), with one item.
@@ -75,6 +80,17 @@ func _PyTuple_RESET_HASH_CACHE(op *TupleObject) {
 */
 // orochi: the items are NULL. The overflow check is made with the size of
 // orochi's items (see sizeofValue).
+func newTupleObject(size int) *TupleObject {
+	result := &TupleObject{Object: Object{ObType: &PyTuple_Type}}
+	if size <= len(result.inlineItems) {
+		result.ObItem = result.inlineItems[:size]
+	} else {
+		result.ObItem = make([]Value, size)
+	}
+	_PyTuple_RESET_HASH_CACHE(result)
+	return result
+}
+
 func tuple_alloc(ts *ThreadState, size int) *TupleObject {
 	if size < 0 {
 		PyErr_BadInternalCall(ts)
@@ -88,7 +104,7 @@ func tuple_alloc(ts *ThreadState, size int) *TupleObject {
 		PyErr_NoMemory(ts)
 		return nil
 	}
-	result := &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, size)}
+	result := newTupleObject(size)
 	_PyTuple_RESET_HASH_CACHE(result)
 	return result
 }
@@ -117,7 +133,7 @@ func PyTuple_New(size int) *TupleObject {
 	if size < 0 {
 		panic("orochi: PyTuple_New: bad argument to internal function")
 	}
-	op = &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, size)}
+	op = newTupleObject(size)
 	_PyTuple_RESET_HASH_CACHE(op)
 	return op
 }
@@ -170,7 +186,7 @@ func PyTuple_Pack(items ...Value) Value {
 		return tuple_get_empty().value()
 	}
 
-	result := &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, n)}
+	result := newTupleObject(n)
 	_PyTuple_RESET_HASH_CACHE(result)
 	copy(result.ObItem, items)
 	return result.value()
@@ -348,7 +364,7 @@ func _PyTuple_FromArray(src []Value) *TupleObject {
 		return tuple_get_empty()
 	}
 
-	tuple := &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, n)}
+	tuple := newTupleObject(n)
 	_PyTuple_RESET_HASH_CACHE(tuple)
 	dst := tuple.ObItem
 	for i := 0; i < n; i++ {

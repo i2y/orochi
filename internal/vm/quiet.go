@@ -6,7 +6,11 @@
 
 package vm
 
-import "github.com/i2y/orochi/internal/bytecode"
+import (
+	"math"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // quietFloatArith performs the allocation-free exact float operations. It
 // is small enough to inline into the eval loop, unlike quietBinaryOp,
@@ -208,12 +212,58 @@ func reversedRichCompareOp(op int) int {
 	return op
 }
 
+// smallSliceKey decodes a slice whose parts are None or inline ints.
+// ok is false for every other shape, which the ordinary subscript path
+// handles (including the errors for a zero step and non-index objects).
+func smallSliceKey(key Value) (start, stop, step int, ok bool) {
+	if !Py_IS_TYPE(key, &PySlice_Type) {
+		return 0, 0, 0, false
+	}
+	s := asSlice(key)
+	step = 1
+	if !Is(s.step, Py_None) {
+		if !s.step.isSmallInt() {
+			return 0, 0, 0, false
+		}
+		step = int(s.step.smallInt())
+		if step == 0 {
+			return 0, 0, 0, false
+		}
+		if step < -math.MaxInt {
+			step = -math.MaxInt
+		}
+	}
+	if Is(s.start, Py_None) {
+		if step < 0 {
+			start = math.MaxInt
+		}
+	} else {
+		if !s.start.isSmallInt() {
+			return 0, 0, 0, false
+		}
+		start = int(s.start.smallInt())
+	}
+	if Is(s.stop, Py_None) {
+		if step < 0 {
+			stop = math.MinInt
+		} else {
+			stop = math.MaxInt
+		}
+	} else {
+		if !s.stop.isSmallInt() {
+			return 0, 0, 0, false
+		}
+		stop = int(s.stop.smallInt())
+	}
+	return start, stop, step, true
+}
+
 // quietGetItem performs container[key] for an exact built-in container.
 func quietGetItem(ts *ThreadState, container, key Value) (res Value, handled bool) {
 	switch Py_TYPE(container) {
 	case &PyList_Type:
+		lst := asList(container)
 		if key.isSmallInt() {
-			lst := asList(container)
 			i := int(key.smallInt())
 			if i < 0 {
 				i += len(lst.ObItem)
@@ -221,6 +271,8 @@ func quietGetItem(ts *ThreadState, container, key Value) (res Value, handled boo
 			if uint(i) < uint(len(lst.ObItem)) {
 				return lst.ObItem[i], true
 			}
+		} else if start, stop, step, ok := smallSliceKey(key); ok {
+			return list_slice_wrap(ts, lst, start, stop, step), true
 		}
 		return list_subscript(ts, container, key), true
 	case &PyTuple_Type:

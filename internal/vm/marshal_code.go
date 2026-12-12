@@ -1551,8 +1551,17 @@ func (v *marshalVerifier) precheck() error {
 		case bytecode.OpMove:
 			// orochi: the compiler marks the moves of inlined
 			// comprehensions with the flag 1, which the loop does not act
-			// on.
-			maxFlags = 1
+			// on; flag 2 certifies a chain of moves. bytecode.Validate
+			// checks the chain's shape.
+			maxFlags = 3
+		case bytecode.OpLoadConst, bytecode.OpLoadGlobal,
+			bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe,
+			bytecode.OpIs, bytecode.OpIsNot:
+			// orochi's operation-specific fusion certificates. Their exact
+			// shapes are not opcode-wide invariants, so bytecode.Validate
+			// checks them against the following instructions and the
+			// control-flow entries.
+			maxFlags = 3
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
 		case bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpDeleteDeref:
@@ -1562,7 +1571,12 @@ func (v *marshalVerifier) precheck() error {
 			ok = local(b)
 		case bytecode.OpLoadFromDictOrDeref:
 			ok = local(c)
-		case bytecode.OpLoadMethod, bytecode.OpCheckEgMatch:
+		case bytecode.OpLoadMethod:
+			// Flag 4 certifies the non-entry positional call after the
+			// method load; bytecode.Validate checks its exact shape.
+			maxFlags = 4
+			ok = reg(a + 1)
+		case bytecode.OpCheckEgMatch:
 			ok = reg(a + 1)
 		case bytecode.OpLoadSpecial:
 			ok = reg(a+1) && c >= 0 && c < int64(len(_Py_SpecialMethods))

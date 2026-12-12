@@ -1255,10 +1255,23 @@ func TestMarshalCodeRejected(t *testing.T) {
 		{"flags", "f9", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpMove)
 			if in != nil {
-				in.Flags = 2
+				in.Flags = 4
 			}
 			return in != nil
-		}, "(Move): flags 0x02"},
+		}, "(Move): flags 0x04"},
+		// Flag 2 certifies a chain of moves: setting it on a move that
+		// no move follows is a lie about the code's shape, which the
+		// fusion validation of the load must reject.
+		{"fusion flags", "f9", func(co *PyCodeObject) bool {
+			for i, in := range co.code {
+				if in.Op == bytecode.OpMove && (i+1 == len(co.code) || co.code[i+1].Op != bytecode.OpMove) {
+					in.Flags |= 2
+					co.code[i] = in
+					return true
+				}
+			}
+			return false
+		}, "(Move): bad fusion flag"},
 		{"immediate out of range", "f6", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpIntrinsic1)
 			if in != nil {
@@ -1481,7 +1494,15 @@ func TestMarshalCorruptCode(t *testing.T) {
 		samples = append(samples, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
 		for _, c := range co.coConsts.ObItem {
 			if PyCode_Check(c) {
-				samples = append(samples, marshalTestDump(t, ts, c, 2), marshalTestDump(t, ts, c, Py_MARSHAL_VERSION))
+				// Version 2 cannot represent the slice constants the
+				// compiler folds (CPython's marshal gains them at version
+				// 5); code objects holding one have no version-2 sample.
+				if v2 := PyMarshal_WriteObjectToString(ts, c, 2); !v2.IsNULL() {
+					samples = append(samples, PyBytes_AS_STRING(v2))
+				} else {
+					PyErr_Clear(ts)
+				}
+				samples = append(samples, marshalTestDump(t, ts, c, Py_MARSHAL_VERSION))
 			}
 		}
 	}

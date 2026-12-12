@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // pylongToDecimalDigits is the number of digits past which CPython's
@@ -40,6 +41,38 @@ func long_to_decimal_string_internal(ts *ThreadState, aa Value, p_output *Value,
 	if aa.IsNULL() || !PyLong_Check(aa) {
 		PyErr_BadInternalCall(ts)
 		return -1
+	}
+	if small, b := longValue(aa); b == nil {
+		// An int64 has at most twenty digits, far below the interpreter's
+		// decimal-string limit, so the limit checks below cannot fire.
+		// Formatting straight from a stack buffer avoids strconv's temporary
+		// string; the common object result then copies directly into its
+		// backing store.
+		var buf [20]byte
+		i := len(buf)
+		u := absUint64(small)
+		for u >= 10 {
+			i--
+			buf[i] = byte('0' + u%10)
+			u /= 10
+		}
+		i--
+		buf[i] = byte('0' + u)
+		if small < 0 {
+			i--
+			buf[i] = '-'
+		}
+		if writer != nil {
+			writer.WriteASCII(unsafe.String(&buf[i], len(buf)-i))
+		} else if bytes_str != nil {
+			*bytes_str = append(*bytes_str, buf[i:]...)
+		} else {
+			n := len(buf) - i
+			res := newStrAlloc(n, PyUnicode_1BYTE_KIND, true)
+			copy(PyUnicode_1BYTE_DATA(res), buf[i:])
+			*p_output = res.value()
+		}
+		return 0
 	}
 	size_a := _PyLong_DigitCount(aa)
 	negative := _PyLong_IsNegative(aa)

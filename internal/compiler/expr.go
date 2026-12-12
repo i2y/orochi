@@ -890,6 +890,18 @@ func (c *compiler) codegenDict(x *ast.Dict, dst int32) *pyerr.Exception {
 
 func (c *compiler) codegenSlice(x *ast.Slice, dst int32) *pyerr.Exception {
 	loc := LOC(x)
+	if isConstantSlice(x) {
+		part := func(e ast.ExprTy) bytecode.Const {
+			if e == nil {
+				return bytecode.Const{Kind: bytecode.ConstNone}
+			}
+			return constFromPython(e.(*ast.Constant).Value)
+		}
+		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstSlice,
+			Items: []bytecode.Const{part(x.Lower), part(x.Upper), part(x.Step)}})
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
+		return nil
+	}
 	base := c.u.regs.allocRun(3)
 	parts := []ast.ExprTy{x.Lower, x.Upper, x.Step}
 	n := 3

@@ -140,19 +140,24 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			goto handle
 		}
 		for {
-			in := &instrs[pc]
+			in := instrAt(instrs, pc)
 			frame.instrPtr = pc
 			switch in.Op {
 			case bytecode.OpNop:
 
 			case bytecode.OpMove:
 				regStore(regs, in.A, regLoad(regs, in.B))
+				for in.Flags&bytecode.InstrFlagMoveChain != 0 {
+					pc++
+					in = instrAt(instrs, pc)
+					regStore(regs, in.A, regLoad(regs, in.B))
+				}
 
 			case bytecode.OpLoadConst:
 				regStore(regs, in.A, code.coConsts.ObItem[in.B])
-				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
-					next := &instrs[pc+1]
-					if (next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract) && (next.B == in.A || next.C == in.A) {
+				if in.Flags&bytecode.InstrFlagFusedNext != 0 {
+					next := instrAt(instrs, pc+1)
+					if next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract {
 						lhs, rhs := regs[next.B], regs[next.C]
 						if lhs.isSmallInt() && rhs.isSmallInt() {
 							a, b := lhs.smallInt(), rhs.smallInt()
@@ -170,22 +175,20 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 								pc++
 							}
 						}
-					} else if next.Op >= bytecode.OpLt && next.Op <= bytecode.OpGe && (next.B == in.A || next.C == in.A) {
+					} else {
 						lhs, rhs := regs[next.B], regs[next.C]
 						if lhs.isSmallInt() && rhs.isSmallInt() {
 							res := PyBool_FromLong(compareInt64(lhs.smallInt(), rhs.smallInt(), int(next.Op-bytecode.OpLt)))
 							regs[next.A] = res
 							pc++
-							if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
-								branch := &instrs[pc+1]
-								if (branch.Op == bytecode.OpJumpIfTrue || branch.Op == bytecode.OpJumpIfFalse) && branch.A == next.A {
-									if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
-										pc = int(branch.B)
-									} else {
-										pc += 2
-									}
-									continue
+							if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+								branch := instrAt(instrs, pc+1)
+								if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+									pc = int(branch.B)
+								} else {
+									pc += 2
 								}
+								continue
 							}
 						}
 					}
@@ -214,7 +217,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				// copy here avoids a second dispatch; it cannot fail or have
 				// any other observable effect.
 				if pc+1 < len(instrs) {
-					next := &instrs[pc+1]
+					next := instrAt(instrs, pc+1)
 					if next.Op == bytecode.OpMove && int(next.B) == int(in.A) {
 						regs[next.A] = value
 						pc++
@@ -350,12 +353,10 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					}
 				}
 				regs[in.A] = v
-				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
-					next := &instrs[pc+1]
-					if next.Op == bytecode.OpLoadNull {
-						regs[next.A] = NULL
-						pc++
-					}
+				if in.Flags&bytecode.InstrFlagFusedNext != 0 {
+					next := instrAt(instrs, pc+1)
+					regs[next.A] = NULL
+					pc++
 				}
 
 			case bytecode.OpStoreGlobal: // STORE_GLOBAL
@@ -430,7 +431,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 							break
 						}
 					}
-					if !attrCacheTypeValid(ce, tp) {
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 						continue
 					}
 					shapeOK := cacheShape(ce) == nil
@@ -469,6 +470,11 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				tp := Py_TYPE(owner)
 				if c.kind == cacheModuleAttr {
 					meth, hit = moduleAttrCacheHit(owner, c, asStr(code.coNames.ObItem[in.C]))
+				} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && attrCacheTypeValid(c, tp) {
+					// The monomorphic method-descriptor hit of a type whose
+					// instances have no attribute dict: str.upper, list.append
+					// and the other calls that dominate built-in method use.
+					meth, isMeth, hit = c.value, 1, true
 				} else {
 					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 						ce := c
@@ -481,7 +487,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 								break
 							}
 						}
-						if !attrCacheTypeValid(ce, tp) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
+						if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
 							continue
 						}
 						shapeOK := cacheShape(ce) == nil
@@ -519,6 +525,29 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				} else {
 					regs[in.A+1] = NULL
 				}
+				if in.Flags&bytecode.InstrFlagFusedCall != 0 && isMeth != 0 && Py_IS_TYPE(meth, &PyMethodDescr_Type) {
+					next := instrAt(instrs, pc+1)
+					base, nargs := int(next.B), int(next.C)
+					args := regs[base+1 : base+2+nargs]
+					var res Value
+					if direct, ok := callMethodDescrFast(ts, meth, args, nil); ok {
+						res = direct
+					} else {
+						res = cast[PyMethodDescrObject](meth.O).vectorcall(ts, meth, args, nil)
+					}
+					res = _Py_CheckFunctionResult(ts, meth, res, "")
+					// The call, not the method load, is the instruction at
+					// which an error it raises belongs. Advancing pc before
+					// the call also makes the ordinary increment skip it.
+					pc++
+					if res.IsNULL() {
+						goto fail
+					}
+					regs[next.A] = res
+					if ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						goto fail
+					}
+				}
 
 			case bytecode.OpStoreAttr: // STORE_ATTR
 				obj := regs[in.A]
@@ -538,7 +567,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 								break
 							}
 						}
-						if !attrCacheTypeValid(ce, tp) {
+						if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 							continue
 						}
 						ext, active := instanceShapeStorage(obj)
@@ -942,38 +971,34 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					}
 				}
 				regs[in.A] = res
-				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
-					next := &instrs[pc+1]
-					if (next.Op == bytecode.OpJumpIfTrue || next.Op == bytecode.OpJumpIfFalse) && next.A == in.A && PyBool_Check(res) {
-						// An exact bool needs no truth conversion. Running the
-						// adjacent branch here avoids one dispatch; it cannot raise
-						// or have another observable effect. (A rich comparison may
-						// return an object whose __bool__ does have one.)
-						if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
-							pc = int(next.B)
-						} else {
-							pc += 2
-						}
-						continue
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 && PyBool_Check(res) {
+					next := instrAt(instrs, pc+1)
+					// An exact bool needs no truth conversion. Running the
+					// adjacent branch here avoids one dispatch; it cannot raise
+					// or have another observable effect. (A rich comparison may
+					// return an object whose __bool__ does have one.)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
 					}
+					continue
 				}
 
 			case bytecode.OpIs, bytecode.OpIsNot: // IS_OP
 				res := PyBool_FromLong(Is(regs[in.B], regs[in.C]) != (in.Op == bytecode.OpIsNot))
 				regs[in.A] = res
-				if pc+1 < len(instrs) && !codeLeader(code, pc+1) {
-					next := &instrs[pc+1]
-					if (next.Op == bytecode.OpJumpIfTrue || next.Op == bytecode.OpJumpIfFalse) && next.A == in.A {
-						// Identity comparisons always produce an exact bool, so the
-						// adjacent conditional branch can run here with no truth
-						// conversion or other observable effect.
-						if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
-							pc = int(next.B)
-						} else {
-							pc += 2
-						}
-						continue
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+					next := instrAt(instrs, pc+1)
+					// Identity comparisons always produce an exact bool, so the
+					// adjacent conditional branch can run here with no truth
+					// conversion or other observable effect.
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
 					}
+					continue
 				}
 
 			case bytecode.OpIn, bytecode.OpNotIn: // CONTAINS_OP
@@ -1182,14 +1207,11 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				// Check if the call can be inlined or not
 				if Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn := asFunction(callable)
-					if isFunc(fn.vectorcall, _PyFunction_Vectorcall) &&
-						fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+					if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
 							code := fn.funcCode
-							if positional == code.coArgcount && positional <= 2 && code.coKwonlyargcount == 0 &&
-								code.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) == CO_OPTIMIZED &&
-								code.coNcellvars == 0 && code.coNfreevars == 0 {
+							if positional == code.coArgcount && positional <= 2 && code.coSimpleCall {
 								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
 									if poolLen := len(ts.framePool); poolLen != 0 {
 										simpleFrame := ts.framePool[poolLen-1]
@@ -1288,8 +1310,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						}
 						if unbound != 0 && Py_IS_TYPE(meth, &PyFunction_Type) {
 							fn := asFunction(meth)
-							if isFunc(fn.vectorcall, _PyFunction_Vectorcall) &&
-								fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+							if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
 								if !cacheHit && mayFill && t.TpVersionTag != 0 {
 									callCache.owner = unsafe.Pointer(callable.O)
 									callCache.shapeOrBuiltins = nil
@@ -1371,6 +1392,22 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						continue
 					}
 				}
+				// int of one positional argument is PyNumber_Long of it:
+				// the exact immutable type's constructor parses its argument
+				// and forwards just so. Neither the parse nor the conversion
+				// of the exact type can be mutated.
+				if kwnames == nil && positional == 1 && Is(callable, typeValue(&PyLong_Type)) {
+					res := PyNumber_Long(ts, args[0])
+					if res.IsNULL() {
+						goto fail
+					}
+					regs[in.A] = res
+					if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						goto fail
+					}
+					pc++
+					continue
+				}
 				// CALL_LEN: the immutable len builtin on an exact built-in
 				// container is its length lookup, with no vectorcall or
 				// recursion-counting layer. Any other callable or argument
@@ -1392,14 +1429,92 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						}
 					}
 				}
+				// Exception classes whose immutable static type uses
+				// BaseException's vectorcall can construct directly. This is
+				// the same call type_tp_call would make, without the two
+				// generic dispatch frames around it.
+				if PyType_Check(callable) {
+					if vc := asType(callable).TpVectorcall; vc != nil && isFunc(vc, BaseException_vectorcall) {
+						res := _Py_CheckFunctionResult(ts, callable, BaseException_vectorcall(ts, callable, args, kwnames), "")
+						if res.IsNULL() {
+							goto fail
+						}
+						regs[in.A] = res
+						if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+							goto fail
+						}
+						pc++
+						continue
+					}
+				}
+				// Builtin functions of the common positional shapes are
+				// the calls of the math module, of int and chr and of the
+				// other C functions. Calling their method directly skips
+				// the vectorcall indirection and its argument-shape
+				// dispatch; shape mismatches fall through to the generic
+				// vectorcall, which owns every error message. The recursion
+				// accounting is the one cfunction_vectorcall performs.
+				if kwnames == nil &&
+					(Py_IS_TYPE(callable, &PyCFunction_Type) || Py_IS_TYPE(callable, &PyCMethod_Type)) {
+					cf := cast[PyCFunctionObject](callable.O)
+					ml := cf.mMl
+					var res Value
+					fast := true
+					switch ml.MlFlags & (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | METH_KEYWORDS | METH_METHOD) {
+					case METH_O:
+						if positional != 1 {
+							fast = false
+							break
+						}
+						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+							goto fail
+						}
+						res = ml.MlMeth.(methO)(ts, cf.mSelf, args[0])
+						_Py_LeaveRecursiveCallTstate(ts)
+					case METH_NOARGS:
+						if positional != 0 {
+							fast = false
+							break
+						}
+						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+							goto fail
+						}
+						res = ml.MlMeth.(methNoargs)(ts, cf.mSelf)
+						_Py_LeaveRecursiveCallTstate(ts)
+					case METH_FASTCALL:
+						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+							goto fail
+						}
+						res = ml.MlMeth.(methFastcall)(ts, cf.mSelf, args)
+						_Py_LeaveRecursiveCallTstate(ts)
+					default:
+						fast = false
+					}
+					if fast {
+						res = _Py_CheckFunctionResult(ts, callable, res, "")
+						if res.IsNULL() {
+							goto fail
+						}
+						regs[in.A] = res
+						if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+							goto fail
+						}
+						pc++
+						continue
+					}
+				}
 				// Callable is not a normal Python function. Method
 				// descriptors are the common call of exact built-in object
 				// methods; calling their selected vectorcall directly skips
 				// only the descriptor type's one forwarding call.
 				var res Value
 				if Py_IS_TYPE(callable, &PyMethodDescr_Type) {
-					res = _Py_CheckFunctionResult(ts, callable,
-						cast[PyMethodDescrObject](callable.O).vectorcall(ts, callable, args, kwnames), "")
+					if direct, ok := callMethodDescrFast(ts, callable, args, kwnames); ok {
+						res = direct
+					} else {
+						res = cast[PyMethodDescrObject](callable.O).vectorcall(ts, callable, args, kwnames)
+					}
+					res = _Py_CheckFunctionResult(ts, callable, res, "")
 				} else {
 					res = PyObject_Vectorcall(ts, callable, args, kwnames)
 				}
@@ -1638,13 +1753,18 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			case bytecode.OpFormatSimple: // FORMAT_SIMPLE
 				value := regs[in.B]
 				// If value is a unicode object, then we know the result of
-				// format(value) is value itself.
+				// format(value) is value itself. An exact int's empty format
+				// is its decimal string; neither conversion can be overridden
+				// or have another observable effect.
 				if !PyUnicode_CheckExact(value) {
-					res := PyObject_Format(ts, value, NULL)
-					if res.IsNULL() {
+					if PyLong_CheckExact(value) {
+						value = long_to_decimal_string(ts, value)
+					} else {
+						value = PyObject_Format(ts, value, NULL)
+					}
+					if value.IsNULL() {
 						goto fail
 					}
-					value = res
 				}
 				regs[in.A] = value
 
@@ -1697,9 +1817,14 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				ts.currentFrame = frame
 				wasEntry := dying.isEntry
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
-					for i := range dying.localsplus {
-						dying.localsplus[i] = NULL
-					}
+					// The registers are dead, but their memory is the GC's
+					// scan of the datastack: references left in it would keep
+					// their objects alive past the return, where CPython's
+					// reference counts release them. Clearing the frame in
+					// one bulk write is the price of the reuse below. A frame
+					// object takes the precise clearing path instead because
+					// Python can still inspect it.
+					clearFrameRegisters(dying.localsplus)
 					dying.fLocals = NULL
 					dying.fFuncobj = NULL
 					chunk := ts.datastack
@@ -1818,10 +1943,19 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 
 			case bytecode.OpCheckExcMatch: // CHECK_EXC_MATCH
 				right := regs[in.C]
+				left := regs[in.B]
+				if Is(right, typeValue(Py_TYPE(left))) {
+					// The common except clause names the exact class of the
+					// instance. That object is necessarily a valid exception
+					// class, so neither the validation walk nor the MRO scan
+					// can change the answer.
+					regs[in.A] = Py_True
+					break
+				}
 				if _PyEval_CheckExceptTypeValid(ts, right) < 0 {
 					goto fail
 				}
-				regs[in.A] = PyBool_FromLong(PyErr_GivenExceptionMatches(ts, regs[in.B], right))
+				regs[in.A] = PyBool_FromLong(PyErr_GivenExceptionMatches(ts, left, right))
 
 			case bytecode.OpCheckEgMatch: // CHECK_EG_MATCH
 				matchType := regs[in.C]
@@ -2029,10 +2163,87 @@ func get_exception_handler(code *PyCodeObject, index int) *bytecode.Handler {
 	return nil
 }
 
+// callMethodDescrFast calls a positional method descriptor without the
+// vectorcall dispatch layer. It keeps the descriptor's self check and the
+// recursion accounting of that layer; argument-shape mismatches return
+// ok=false so the ordinary vectorcall raises its exact error.
+func callMethodDescrFast(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) (res Value, ok bool) {
+	if kwnames != nil && len(kwnames.ObItem) != 0 {
+		return NULL, false
+	}
+	if len(args) == 0 {
+		return NULL, false
+	}
+	md := cast[PyMethodDescrObject](callable.O)
+	if !PyObject_TypeCheck(args[0], md.dType) {
+		return NULL, false
+	}
+	ml := md.dMethod
+	// str.format's METH_VARARGS tuple is an implementation detail: the
+	// format machinery only indexes it and cannot expose it. For the
+	// common positional call, lend it a header over the argument registers
+	// instead of allocating and copying a tuple. Other VARARGS methods
+	// still get a real tuple: their implementations are under no such
+	// constraint.
+	flags := ml.MlFlags & (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | METH_KEYWORDS | METH_METHOD)
+	if flags == METH_VARARGS|METH_KEYWORDS && md.dType == &PyUnicode_Type && ml.MlName == "format" &&
+		(kwnames == nil || len(kwnames.ObItem) == 0) {
+		if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+			return NULL, true
+		}
+		var argstuple TupleObject
+		argstuple.Object.ObType = &PyTuple_Type
+		argstuple.ObItem = args[1:]
+		argstuple.obHash = -1
+		res = do_string_format(ts, args[0], &argstuple, nil)
+		_Py_LeaveRecursiveCallTstate(ts)
+		return res, true
+	}
+	switch flags {
+	case METH_NOARGS:
+		if len(args) != 1 {
+			return NULL, false
+		}
+	case METH_O:
+		if len(args) != 2 {
+			return NULL, false
+		}
+	case METH_FASTCALL:
+		if kwnames != nil {
+			return NULL, false
+		}
+	case METH_FASTCALL | METH_KEYWORDS:
+	default:
+		return NULL, false
+	}
+	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+		return NULL, true
+	}
+	switch ml.MlFlags & (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | METH_KEYWORDS | METH_METHOD) {
+	case METH_NOARGS:
+		res = ml.MlMeth.(methNoargs)(ts, args[0])
+	case METH_O:
+		res = ml.MlMeth.(methO)(ts, args[0], args[1])
+	case METH_FASTCALL:
+		res = ml.MlMeth.(methFastcall)(ts, args[0], args[1:])
+	case METH_FASTCALL | METH_KEYWORDS:
+		res = ml.MlMeth.(methFastcallKw)(ts, args[0], args[1:], kwnames)
+	}
+	_Py_LeaveRecursiveCallTstate(ts)
+	return res, true
+}
+
 // regLoad and regStore access a validated register without a bounds check.
 // bytecode.Validate proves that every register operand of the code is in
 // the frame before it runs; the checks would otherwise be two comparisons
 // and branches on every operand of every instruction.
+// instrAt returns the instruction pc, whose validity bytecode.Validate
+// guarantees: every jump target, exception-table target and fused skip is
+// in range, and the loop never otherwise leaves the instruction array.
+func instrAt(instrs []bytecode.Instr, pc int) *bytecode.Instr {
+	return (*bytecode.Instr)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(instrs)), uintptr(pc)*unsafe.Sizeof(bytecode.Instr{})))
+}
+
 func regLoad(regs []Value, i int32) Value {
 	return *(*Value)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), uintptr(i)*unsafe.Sizeof(Value{})))
 }
@@ -2167,9 +2378,7 @@ func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value
 // clear_thread_frame pops frame, a frame of the thread.
 func clear_thread_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	if frame.frameObj == nil {
-		for i := range frame.localsplus {
-			frame.localsplus[i] = NULL
-		}
+		clearFrameRegisters(frame.localsplus)
 		frame.fLocals = NULL
 		frame.fFuncobj = NULL
 		if _PyThreadState_PopFrameFast(ts, frame) {

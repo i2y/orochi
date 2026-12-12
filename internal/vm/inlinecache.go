@@ -648,8 +648,46 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 	return 0
 }
 
+// builtinShadowCacheHit revalidates a builtin cache whose globals key-set
+// version changed. It is out of line so the ordinary version-hit path stays
+// compact; mutations are the uncommon case at most call sites.
+//
+//go:noinline
+func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) (Value, bool) {
+	if cacheGlobals(c) != globals || cacheBuiltins(c) != builtins || builtins.maVersion != c.auxVersion {
+		return NULL, false
+	}
+	value, ok := builtinEntryCacheHit(c.entry, name)
+	if !ok {
+		return NULL, false
+	}
+	// A global inserted after the cache was filled shadows the builtin.
+	// Checking that one negative directly is much cheaper than discarding the
+	// cache after every unrelated key-set mutation of globals (a module-level
+	// "except E as x" inserts and deletes x on every exception, for instance).
+	// The full lookup in the caller remains authoritative when this probe
+	// errors or finds a shadow.
+	var shadow Value
+	hash := setHashFast(ts, name)
+	if hash == -1 {
+		return NULL, true
+	}
+	ix := _Py_dict_lookup_threadsafe(ts, globals, name, hash, &shadow)
+	if ix == DKIX_ERROR || !shadow.IsNULL() {
+		return NULL, false
+	}
+	// Republishing the version is sound: the next key-set mutation, of this
+	// name or another, invalidates it again. It also lets a cache recover
+	// when the mutations stop.
+	c.version = globals.maVersion
+	return value, true
+}
+
 // loadGlobalWithCache is _PyEval_LoadGlobal guarded by the mutation
-// versions of the globals and builtins dicts.
+// versions of the globals and builtins dicts. Keep every hit in this small
+// wrapper: the interpreter executes one for nearly every global or builtin
+// name, while the fill and revalidation logic is cold enough to live out of
+// line.
 func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
 	switch c.kind {
 	case cacheGlobal:
@@ -664,6 +702,16 @@ func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Va
 			if value, ok := builtinEntryCacheHit(c.entry, name); ok {
 				return value
 			}
+		}
+	}
+	return loadGlobalCacheMiss(ts, globals, builtins, name, c)
+}
+
+//go:noinline
+func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
+	if c.kind == cacheBuiltin {
+		if value, shadowHit := builtinShadowCacheHit(ts, globals, builtins, name, c); shadowHit {
+			return value
 		}
 	}
 

@@ -720,6 +720,9 @@ func PyNumber_Index(ts *ThreadState, item Value) Value {
 // PyNumber_AsSsize_t returns item as an index. On overflow it raises err,
 // or clips to the int range when err is nil.
 func PyNumber_AsSsize_t(ts *ThreadState, item Value, err *TypeObject) int {
+	if item.isSmallInt() {
+		return int(item.smallInt())
+	}
 	value := _PyNumber_Index(ts, item)
 	if value.IsNULL() {
 		return -1

@@ -34,6 +34,11 @@ type StrObject struct {
 
 	// interned is SSTATE_NOT_INTERNED or SSTATE_INTERNED_MORTAL.
 	interned uint8
+
+	// inlineData backs short strings. One allocation then makes both the
+	// object and its code units; Go's allocator otherwise makes every small
+	// str as two allocations. uint64 keeps the data aligned for all kinds.
+	inlineData [3]uint64
 }
 
 // String kinds.
@@ -463,6 +468,19 @@ func unicodeAlloc(size int, kind int) string {
 	return unsafe.String((*byte)(unsafe.Pointer(unsafe.SliceData(b))), 4*size)
 }
 
+// newStrAlloc returns a new str object with uninitialized zeroed data of
+// size code units, using the object's inline storage when the data fits.
+func newStrAlloc(size int, kind int, ascii bool) *StrObject {
+	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: uint8(kind), ascii: ascii}
+	n := size * kind
+	if n <= len(s.inlineData)*8 {
+		s.data = unsafe.String((*byte)(unsafe.Pointer(&s.inlineData[0])), n)
+	} else {
+		s.data = unicodeAlloc(size, kind)
+	}
+	return s
+}
+
 // PyUnicode_New returns a new str of size code points, all 0, of the kind
 // that holds maxchar, which the caller fills in through PyUnicode_DATA
 // before anything else sees it. It returns nil with an exception set on
@@ -512,7 +530,7 @@ func PyUnicode_New(ts *ThreadState, size int, maxchar rune) *StrObject {
 		return nil
 	}
 
-	return newStrData(unicodeAlloc(size, kind), uint8(kind), isASCII)
+	return newStrAlloc(size, kind, isASCII)
 }
 
 // allocTooLarge reports whether an object of nbytes bytes is past the
@@ -787,7 +805,7 @@ func _PyUnicode_FromUCS2(u []uint16) *StrObject {
 		return unicode_char(rune(u[0]))
 	}
 	max_char := ucslib_find_max_char(u)
-	res := newStrData(unicodeAlloc(size, kindOfMax(max_char)), uint8(kindOfMax(max_char)), max_char < 128)
+	res := newStrAlloc(size, kindOfMax(max_char), max_char < 128)
 	if max_char >= 256 {
 		copy(PyUnicode_2BYTE_DATA(res), u)
 	} else {
@@ -810,7 +828,7 @@ func _PyUnicode_FromUCS4(u []uint32) *StrObject {
 	}
 	max_char := ucslib_find_max_char(u)
 	kind := kindOfMax(max_char)
-	res := newStrData(unicodeAlloc(size, kind), uint8(kind), max_char < 128)
+	res := newStrAlloc(size, kind, max_char < 128)
 	switch {
 	case max_char < 256:
 		d := PyUnicode_1BYTE_DATA(res)
@@ -931,11 +949,13 @@ func resize_compact(ts *ThreadState, unicode *StrObject, length int) *StrObject 
 		return nil
 	}
 	if length*char_size <= len(unicode.data) {
-		return newStrData(unicode.data[:length*char_size], unicode.kind, unicode.ascii)
+		unicode.data = unicode.data[:length*char_size]
+		return unicode
 	}
 	data := unicodeAlloc(length, char_size)
 	copy(unsafe.Slice(unsafe.StringData(data), len(data)), unicode.data)
-	return newStrData(data, unicode.kind, unicode.ascii)
+	unicode.data = data
+	return unicode
 }
 
 // unicode_empty is the empty string.

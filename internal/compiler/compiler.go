@@ -142,7 +142,7 @@ func constKey(c bytecode.Const) string {
 			fmt.Fprintf(&b, "%x;%x;", x.Float, x.Imag)
 		case bytecode.ConstStr, bytecode.ConstBytes:
 			fmt.Fprintf(&b, "%x;", []byte(x.Str))
-		case bytecode.ConstTuple, bytecode.ConstFrozenset:
+		case bytecode.ConstTuple, bytecode.ConstFrozenset, bytecode.ConstSlice:
 			for _, it := range x.Items {
 				write(it)
 			}
@@ -924,10 +924,87 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		return nil, c.systemError("invalid bytecode in %s: %v", md.qualname, err)
 	}
 	bytecode.CompactRegisters(co)
+	markFusionFlags(co)
 	if err := bytecode.Validate(co); err != nil {
 		return nil, c.systemError("invalid compacted bytecode in %s: %v", md.qualname, err)
 	}
 	return co, nil
+}
+
+// markFusionFlags certifies the shapes the eval loop fuses. The bits say
+// both that the following instructions have those shapes and that control
+// cannot enter them directly; bytecode.Validate checks the certificates
+// again before untrusted marshal input may run.
+func markFusionFlags(co *bytecode.Code) {
+	n := len(co.Instrs)
+	if n == 0 {
+		return
+	}
+	entry := make([]bool, n)
+	mark := func(pc int32) {
+		if pc >= 0 && int(pc) < n {
+			entry[pc] = true
+		}
+	}
+	mark(0)
+	for _, in := range co.Instrs {
+		kinds := bytecode.OperandKinds[in.Op]
+		for field, kind := range kinds {
+			if kind != bytecode.OperandJump {
+				continue
+			}
+			switch field {
+			case 0:
+				mark(in.A)
+			case 1:
+				mark(in.B)
+			case 2:
+				mark(in.C)
+			}
+		}
+	}
+	for _, h := range co.Handlers {
+		mark(h.Start)
+		mark(h.End)
+		mark(h.Target)
+	}
+	nonentry := func(pc int) bool { return pc < n && !entry[pc] }
+	branchOn := func(pc int, reg int32) bool {
+		return nonentry(pc) && (co.Instrs[pc].Op == bytecode.OpJumpIfTrue || co.Instrs[pc].Op == bytecode.OpJumpIfFalse) && co.Instrs[pc].A == reg
+	}
+	compare := func(op bytecode.Op) bool { return op >= bytecode.OpLt && op <= bytecode.OpGe }
+	for pc := range co.Instrs {
+		in := &co.Instrs[pc]
+		if !nonentry(pc + 1) {
+			continue
+		}
+		next := &co.Instrs[pc+1]
+		if in.Op == bytecode.OpMove && next.Op == bytecode.OpMove {
+			in.Flags |= bytecode.InstrFlagMoveChain
+		}
+		switch in.Op {
+		case bytecode.OpLoadConst:
+			if (next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract || compare(next.Op)) && (next.B == in.A || next.C == in.A) {
+				in.Flags |= bytecode.InstrFlagFusedNext
+				if compare(next.Op) && branchOn(pc+2, next.A) {
+					in.Flags |= bytecode.InstrFlagFusedBranch
+				}
+			}
+		case bytecode.OpLoadGlobal:
+			if next.Op == bytecode.OpLoadNull {
+				in.Flags |= bytecode.InstrFlagFusedNext
+			}
+		case bytecode.OpLoadMethod:
+			if next.Op == bytecode.OpCall && next.B == in.A {
+				in.Flags |= bytecode.InstrFlagFusedCall
+			}
+		case bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe,
+			bytecode.OpIs, bytecode.OpIsNot:
+			if branchOn(pc+1, in.A) {
+				in.Flags |= bytecode.InstrFlagFusedBranch
+			}
+		}
+	}
 }
 
 func boolInt(b bool) int {

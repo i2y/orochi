@@ -407,3 +407,22 @@ func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
 	}
 	return int(co.coPositions[i].Line)
 }
+
+// clearFrameRegisters zeroes the registers of a dead frame, so that its
+// objects are not kept alive past the return (CPython's reference counts
+// release them) and the datastack memory is all-NULL for the next push.
+// orochi: every store goes through Go's write barrier, which shades the
+// pointer being removed while the collector marks. That is needed here: a
+// value the goroutine still holds only in a Go variable (the return value,
+// between this call and its store in the caller's register) may be reachable
+// from nowhere else, and removing it from a datastack the collector has not
+// scanned yet without the barrier would let the collector free it. The loop
+// stores the fields one by one (clear() of a []Value calls typedmemclr, which
+// costs more on the small frames of calls); when the collector is not
+// marking, each barrier is a test of a flag.
+func clearFrameRegisters(regs []Value) {
+	for i := len(regs) - 1; i >= 0; i-- {
+		regs[i].O = nil
+		regs[i].N = 0
+	}
+}

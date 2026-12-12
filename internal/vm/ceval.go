@@ -81,6 +81,10 @@ func Py_FatalError(msg string) {
 func _PyEval_SliceIndex(ts *ThreadState, v Value, pi *int) bool {
 	if !Is(v, Py_None) {
 		var x int
+		if v.isSmallInt() {
+			*pi = int(v.smallInt())
+			return true
+		}
 		if _PyIndex_Check(v) {
 			x = PyNumber_AsSsize_t(ts, v, nil)
 			if x == -1 && PyErr_Occurred(ts) != nil {
@@ -100,6 +104,10 @@ func _PyEval_SliceIndex(ts *ThreadState, v Value, pi *int) bool {
 // None.
 func _PyEval_SliceIndexNotNone(ts *ThreadState, v Value, pi *int) bool {
 	var x int
+	if v.isSmallInt() {
+		*pi = int(v.smallInt())
+		return true
+	}
 	if _PyIndex_Check(v) {
 		x = PyNumber_AsSsize_t(ts, v, nil)
 		if x == -1 && PyErr_Occurred(ts) != nil {

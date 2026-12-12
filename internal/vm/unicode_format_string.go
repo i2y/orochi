@@ -898,7 +898,10 @@ func build_string(ts *ThreadState, input *SubString, args, kwargs Value,
 
 	_PyUnicodeWriter_Init(&writer)
 	writer.overallocate = true
-	writer.min_length = PyUnicode_GET_LENGTH(input.str) + 100
+	// As in PyUnicode_Format, CPython's +100 is only an allocation-size
+	// heuristic. A smaller one lets short results use their inline backing;
+	// geometric growth still bounds copying for large results.
+	writer.min_length = PyUnicode_GET_LENGTH(input.str) + 16
 
 	if do_markup(ts, input, args, kwargs, &writer, recursion_depth,
 		auto_number) == 0 {
@@ -912,6 +915,108 @@ func build_string(ts *ThreadState, input *SubString, args, kwargs Value,
 /************************************************************************/
 /*********** main routine ***********************************************/
 /************************************************************************/
+
+// fastSimpleFormatASCII handles format strings whose replacement fields are
+// only the automatically numbered empty field "{}", with no escapes, nested
+// specifications or conversions. That is the common machine-generated
+// formatting case. Anything more interesting returns hit=false for the full
+// parser, which also owns every error case. Only exact str arguments and
+// inline ints are inserted here; other objects can have their own
+// __format__, so they go to the full parser too.
+func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bool) {
+	format := asStr(self)
+	if !format.ascii {
+		return NULL, false
+	}
+	data := format.data
+	fields := 0
+	literalBytes := 0
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '{':
+			if i+1 >= len(data) || data[i+1] != '}' {
+				return NULL, false
+			}
+			fields++
+			i++
+		case '}':
+			return NULL, false
+		default:
+			literalBytes++
+		}
+	}
+	if fields == 0 {
+		return self, true
+	}
+	if args.IsNULL() || !PyTuple_CheckExact(args) || fields > len(asTuple(args).ObItem) {
+		return NULL, false
+	}
+
+	argvals := asTuple(args).ObItem
+	total := literalBytes
+	intDigits := make([]int, fields)
+	for i := 0; i < fields; i++ {
+		arg := argvals[i]
+		if PyUnicode_CheckExact(arg) {
+			s := asStr(arg)
+			if !s.ascii {
+				return NULL, false
+			}
+			total += len(s.data)
+		} else if arg.isSmallInt() {
+			v := arg.smallInt()
+			n := 1
+			for u := absUint64(v); u >= 10; u /= 10 {
+				n++
+			}
+			if v < 0 {
+				n++
+			}
+			intDigits[i] = n
+			total += n
+		} else {
+			return NULL, false
+		}
+		if total < 0 || total > maxSsize {
+			return NULL, false
+		}
+	}
+
+	out := newStrAlloc(total, PyUnicode_1BYTE_KIND, true)
+	buf := PyUnicode_DATA(out)
+	pos := 0
+	field := 0
+	for i := 0; i < len(data); i++ {
+		if data[i] != '{' {
+			buf[pos] = data[i]
+			pos++
+			continue
+		}
+		i++ // the closing brace of a field certified above
+		arg := argvals[field]
+		field++
+		if PyUnicode_CheckExact(arg) {
+			s := asStr(arg)
+			pos += copy(buf[pos:], s.data)
+			continue
+		}
+		v := arg.smallInt()
+		end := pos + intDigits[field-1]
+		u := absUint64(v)
+		for j := end - 1; j >= pos; j-- {
+			buf[j] = byte('0' + u%10)
+			u /= 10
+		}
+		if v < 0 {
+			buf[pos] = '-'
+		}
+		pos = end
+	}
+	if pos != total {
+		return NULL, false
+	}
+	return out.value(), true
+}
 
 // do_string_format is str.format(*args, **kwargs): this is the main entry
 // point. args and kwargs are nil when there are none.
@@ -931,6 +1036,11 @@ func do_string_format(ts *ThreadState, self Value, args *TupleObject, kwargs *Di
 // takes them as a tuple and a dict, and do_string_format_map passes any
 // mapping in kwargs.
 func do_string_format_obj(ts *ThreadState, self Value, args, kwargs Value) Value {
+	if kwargs.IsNULL() {
+		if res, hit := fastSimpleFormatASCII(ts, self, args); hit {
+			return res
+		}
+	}
 	var input SubString
 
 	// PEP 3101 says only 2 levels, so that

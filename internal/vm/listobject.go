@@ -664,11 +664,21 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 
 	norig = ihigh - ilow
 	d = n - norig
+	item = a.ObItem
+	if d == 0 {
+		// The common slice reversal/copy replaces exactly as many items as
+		// it deletes. It needs neither the resize/restore machinery nor the
+		// zeroing of its eight-slot backup array; overwriting the slots is
+		// the whole operation.
+		for k = 0; k < n; k, ilow = k+1, ilow+1 {
+			item[ilow] = vitem[k]
+		}
+		return 0
+	}
 	if len(a.ObItem)+d == 0 {
 		list_clear(a)
 		return 0
 	}
-	item = a.ObItem
 	/* recycle the items that we are about to remove. orochi: with no
 	reference counts this backup is only for restoring the list when a
 	size-changing list_resize fails; a same-length replacement never calls it. */

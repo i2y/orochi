@@ -251,23 +251,22 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 		}
 	}
 
+	nextIn := bitset(total)
 	changed := true
 	for changed {
 		changed = false
 		for pc := n - 1; pc >= 0; pc-- {
-			for i := range out[pc] {
-				out[pc][i] = 0
-			}
+			clear(out[pc])
 			for _, q := range succ[pc] {
 				unionInto(out[pc], in[q])
 			}
-			nextIn := copyBits(uses[pc])
 			if exactKill && protected[pc] {
-				eachBit(out[pc], func(r int32) {
-					if !hasBit(defs[pc], r) {
-						setBit(nextIn, r)
-					}
-				})
+				// A protected write kills its register on the paths that
+				// leave the instruction normally; the handlers' live
+				// registers stay live.
+				for i, u := range uses[pc] {
+					nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
+				}
 				for _, q := range hsucc[pc] {
 					unionInto(out[pc], in[q])
 					unionInto(nextIn, in[q])
@@ -276,11 +275,15 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 				for _, q := range hsucc[pc] {
 					unionInto(out[pc], in[q])
 				}
-				eachBit(out[pc], func(r int32) {
-					if protected[pc] || !hasBit(defs[pc], r) {
-						setBit(nextIn, r)
+				if protected[pc] {
+					for i, u := range uses[pc] {
+						nextIn[i] = u | out[pc][i]
 					}
-				})
+				} else {
+					for i, u := range uses[pc] {
+						nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
+					}
+				}
 			}
 			if !bitsEqual(nextIn, in[pc]) {
 				copy(in[pc], nextIn)

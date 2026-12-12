@@ -670,7 +670,28 @@ func compare_unicode_unicode(ts *ThreadState, mp *DictObject, dk *PyDictKeysObje
 }
 
 func unicodekeys_lookup_unicode(dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
-	return do_lookup(nil, nil, dk, key, hash, compare_unicode_unicode)
+	// do_lookup with compare_unicode_unicode inlined: module, global and
+	// instance tables are string-keyed, and the indirect comparison call was
+	// the center of their lookup. Unicode comparison cannot mutate the table
+	// or raise, so the probe loop is exactly do_lookup's.
+	ep0 := _DK_ENTRIES(dk)
+	mask := DK_MASK(dk)
+	perturb := uint(hash)
+	i := uint(hash) & mask
+	for {
+		ix := dictkeys_get_index(dk, i)
+		if ix >= 0 {
+			epKey := ep0[ix].meKey
+			if Is(epKey, key) ||
+				(unicode_get_hash(epKey) == hash && unicode_eq(asStr(epKey), asStr(key))) {
+				return ix
+			}
+		} else if ix == DKIX_EMPTY {
+			return DKIX_EMPTY
+		}
+		perturb >>= PERTURB_SHIFT
+		i = mask & (i*5 + perturb + 1)
+	}
 }
 
 func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,

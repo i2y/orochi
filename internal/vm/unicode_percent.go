@@ -886,7 +886,12 @@ func PyUnicode_Format(ts *ThreadState, format Value, args Value) Value {
 	ctx.fmtpos = 0
 
 	_PyUnicodeWriter_Init(&ctx.writer)
-	ctx.writer.min_length = ctx.fmtcnt + 100
+	// CPython starts with room for the format and 100 more code points.
+	// That is only an allocation-size heuristic, and in Go it makes nearly
+	// every small formatted string pay for a separate backing allocation.
+	// A smaller head start uses the inline backing of short strings while
+	// the writer's ordinary geometric growth covers larger results.
+	ctx.writer.min_length = ctx.fmtcnt + 16
 	ctx.writer.overallocate = true
 
 	if PyTuple_Check(args) {
