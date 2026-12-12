@@ -30,6 +30,10 @@ const (
 	HAVE_DUP3     = true
 	HAVE_PIPE2    = true
 	HAVE_GETLOGIN = true // with HAVE_GETLOGIN_R and HAVE_UT_NAMESIZE
+	// orochi: HAVE_OPENPTY only says that os.openpty exists; the pair
+	// comes from /dev/ptmx, as CPython's fallback opens it (posixOpenpty
+	// below), libutil's openpty being a libc call.
+	HAVE_OPENPTY = true
 )
 
 // The random functions of the C library (pyconfig.h), for
@@ -914,4 +918,37 @@ var have_functions = []have_function{
 	{"HAVE_SYMLINKAT"},
 	{"HAVE_UNLINKAT"},
 	{"HAVE_UTIMENSAT"},
+}
+
+// posixOpenpty opens a pseudo-terminal pair as CPython's os.openpty does
+// without openpty (HAVE_DEV_PTMX): the master /dev/ptmx, unlocked, and
+// its slave of /dev/pts. orochi: glibc's grantpt is a no-op where
+// devpts mounts the slaves with the user's ids, and the streams modules
+// of the streams branch are not linux's.
+func posixOpenpty() (master, slave int, errno int) {
+	masterFd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		return -1, -1, int(err.(unix.Errno))
+	}
+
+	/* unlock slave: TIOCSPTLCK with 0 */
+	if err := unix.IoctlSetPointerInt(masterFd, unix.TIOCSPTLCK, 0); err != nil {
+		unix.Close(masterFd)
+		return -1, -1, int(err.(unix.Errno))
+	}
+
+	/* get name of slave */
+	n, err := unix.IoctlGetInt(masterFd, unix.TIOCGPTN)
+	if err != nil {
+		unix.Close(masterFd)
+		return -1, -1, int(err.(unix.Errno))
+	}
+	slaveName := "/dev/pts/" + strconv.Itoa(n)
+
+	slaveFd, err := unix.Open(slaveName, unix.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		unix.Close(masterFd)
+		return -1, -1, int(err.(unix.Errno))
+	}
+	return masterFd, slaveFd, 0
 }

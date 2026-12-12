@@ -52,3 +52,8 @@ TEXT posix_getentropy_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_getentropy(SB)
 GLOBL	·posix_getentropy_trampoline_addr(SB), RODATA, $8
 DATA	·posix_getentropy_trampoline_addr(SB)/8, $posix_getentropy_trampoline<>(SB)
+
+TEXT posix_openpty_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_openpty(SB)
+GLOBL	·posix_openpty_trampoline_addr(SB), RODATA, $8
+DATA	·posix_openpty_trampoline_addr(SB)/8, $posix_openpty_trampoline<>(SB)

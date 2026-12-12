@@ -23,7 +23,7 @@
 //     functions and sched_param, nice, getpriority, setpriority); extended
 //     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
 //     copy_file_range, splice and _fcopyfile; memfd_create, eventfd and
-//     the timerfd functions; login_tty, openpty, posix_openpt, grantpt,
+//     the timerfd functions; login_tty, posix_openpt, grantpt,
 //     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
 //     CPython makes it); confstr, sysconf, fpathconf, pathconf and their
@@ -6283,6 +6283,55 @@ func posix_methods_of(defs ...PyMethodDef) []PyMethodDef {
 	return methods
 }
 
+const os_openpty__doc__ = "openpty($module, /)\n" +
+	"--\n" +
+	"\n" +
+	"Open a pseudo-terminal.\n" +
+	"\n" +
+	"Return a tuple of (master_fd, slave_fd) containing open file descriptors\n" +
+	"for both the master and slave ends."
+
+// os_openpty_impl is the implementation of os.openpty (HAVE_OPENPTY,
+// which the platform files define). orochi: the pair itself is the
+// platform's posixOpenpty; the fds are made non-inheritable here as
+// everywhere.
+func os_openpty_impl(ts *ThreadState, module Value) Value {
+	masterFd, slaveFd, errno := posixOpenpty()
+	if errno != 0 {
+		ts.errno = errno
+		return posix_error(ts)
+	}
+
+	if _Py_set_inheritable(ts, masterFd, 0, nil) < 0 {
+		unix.Close(masterFd)
+		unix.Close(slaveFd)
+		return NULL
+	}
+	if _Py_set_inheritable(ts, slaveFd, 0, nil) < 0 {
+		unix.Close(masterFd)
+		unix.Close(slaveFd)
+		return NULL
+	}
+
+	// Py_BuildValue("(ii)", master_fd, slave_fd)
+	v := PyTuple_New(2).value()
+	if v.IsNULL() {
+		unix.Close(masterFd)
+		unix.Close(slaveFd)
+		return NULL
+	}
+	asTuple(v).ObItem[0] = PyLong_FromLong(int64(masterFd))
+	asTuple(v).ObItem[1] = PyLong_FromLong(int64(slaveFd))
+	return v
+}
+
+// os_openpty is the clinic wrapper of os.openpty (METH_NOARGS).
+func os_openpty(ts *ThreadState, module Value) Value {
+	return os_openpty_impl(ts, module)
+}
+
+var OS_OPENPTY_METHODDEF = PyMethodDef{MlName: "openpty", MlMeth: methNoargs(os_openpty), MlFlags: METH_NOARGS, MlDoc: os_openpty__doc__}
+
 // posix_methods are the functions of the module, in C's order (the ones
 // left out are listed in the header).
 var posix_methods = posix_methods_of(
@@ -6314,6 +6363,7 @@ var posix_methods = posix_methods_of(
 	OS_TIMES_METHODDEF,
 	OS__EXIT_METHODDEF,
 	OS_REGISTER_AT_FORK_METHODDEF,
+	ifdef(HAVE_OPENPTY, OS_OPENPTY_METHODDEF),
 	OS_GETEGID_METHODDEF,
 	OS_GETEUID_METHODDEF,
 	OS_GETGID_METHODDEF,

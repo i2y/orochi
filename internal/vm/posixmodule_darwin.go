@@ -26,6 +26,7 @@ const (
 	HAVE_DUP3     = false // and no F_DUP2FD_CLOEXEC
 	HAVE_PIPE2    = false
 	HAVE_GETLOGIN = true // with HAVE_GETLOGIN_R and HAVE_MAXLOGNAME
+	HAVE_OPENPTY  = true
 )
 
 // The random functions of the C library (pyconfig.h), for
@@ -470,4 +471,22 @@ var have_functions = []have_function{
 	{"HAVE_SYMLINKAT"},
 	{"HAVE_UNLINKAT"},
 	{"HAVE_UTIMENSAT"},
+}
+
+var posix_openpty_trampoline_addr uintptr
+
+//go:cgo_import_dynamic posix_libc_openpty openpty "/usr/lib/libSystem.B.dylib"
+
+// posixOpenpty is libSystem's openpty with the default terminal
+// attributes: the master and slave fds, or errno nonzero.
+func posixOpenpty() (master, slave int, errno int) {
+	var fds [2]int32
+	r1, _, err := posix_syscall6(posix_openpty_trampoline_addr,
+		uintptr(unsafe.Pointer(&fds[0])),
+		uintptr(unsafe.Pointer(&fds[1])),
+		0, 0, 0, 0)
+	if int32(r1) != 0 {
+		return -1, -1, int(err)
+	}
+	return int(fds[0]), int(fds[1]), 0
 }
