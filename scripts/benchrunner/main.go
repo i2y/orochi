@@ -19,7 +19,7 @@ import (
 
 var (
 	repeats  = flag.Int("n", 3, "runs of each benchmark on each interpreter")
-	orochi  = flag.String("orochi", ".cache/bin/orochi", "orochi executable")
+	orochi   = flag.String("orochi", ".cache/bin/orochi", "orochi executable")
 	cpython  = flag.String("python", "/opt/homebrew/bin/python3", "CPython executable")
 	benchDir = flag.String("dir", "bench", "benchmark directory")
 	outFile  = flag.String("out", "", "write the markdown table to this file")
@@ -29,9 +29,9 @@ var (
 
 type result struct {
 	name         string
-	orochi      float64
+	orochi       float64
 	cpython      float64
-	orochiError string
+	orochiError  string
 	cpythonError string
 }
 
