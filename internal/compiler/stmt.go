@@ -395,12 +395,14 @@ func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+	// The else clause is outside the loop, so that break and continue there
+	// belong to an enclosing loop: codegen_while pops the block before it.
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	c.u.seq.useLabel(orelse)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 	c.u.seq.useLabel(end)
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	return nil
 }
 
@@ -424,12 +426,14 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+	// The else clause is outside the loop, so that break and continue there
+	// belong to an enclosing loop: codegen_for pops the block before it.
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	c.u.seq.useLabel(elseStart)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
 	c.u.seq.useLabel(end)
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	return nil
 }
 

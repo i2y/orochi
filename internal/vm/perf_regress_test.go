@@ -373,3 +373,52 @@ func TestDictResizeNotesMutation(t *testing.T) {
 		t.Errorf("update of an empty dict: keys replaced %v, version %d -> %d", mp.maKeys != keys, version, mp.maVersion)
 	}
 }
+
+// The else clause of a loop is outside the loop: break and continue there
+// belong to the enclosing loop, as codegen_while and codegen_for pop the
+// loop's block before compiling the clause. They were bound to the loop
+// whose clause it is, so functools._c3_merge, which breaks out of its outer
+// loop from an inner for's else clause, made singledispatch fail with
+// "Inconsistent hierarchy".
+func TestBreakAndContinueInLoopElse(t *testing.T) {
+	checkProgram(t, `
+def f(sequences):
+    for s1 in sequences:
+        candidate = s1[0]
+        for s2 in sequences:
+            if candidate in s2[1:]:
+                candidate = None
+                break
+        else:
+            break
+    return candidate
+print(f([[3, 1], [1, 2]]), f([[1, 2], [2]]), f([[2], [1, 2]]))
+out = []
+for i in range(3):
+    j = 0
+    while j < 2:
+        j += 1
+    else:
+        out.append(i)
+        break
+    out.append("after")
+print(out)
+res = []
+for i in range(3):
+    for j in range(2):
+        pass
+    else:
+        res.append(i)
+        if len(res) > 5:
+            break
+        continue
+    res.append("x")
+print(res)
+import functools
+@functools.singledispatch
+def g(x): return "obj"
+@g.register
+def _(x: int): return "int"
+print(g(1), g("s"), g(True))
+`, "3 1 1\n[0]\n[0, 1, 2]\nint obj int\n")
+}
