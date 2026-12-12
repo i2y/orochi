@@ -375,6 +375,14 @@ func socket_result_ssize(ts *ThreadState, r uintptr, e syscall.Errno) int {
 }
 
 func libc_socket(ts *ThreadState, domain, type_, protocol int) int {
+	// darwin has no type bits such as linux's SOCK_CLOEXEC: the type is
+	// exactly one of sys/socket.h's SOCK_* values. Validate it before the
+	// socket system call so an invalid type is EPROTONOSUPPORT even when a
+	// process sandbox denies socket(2) itself with EPERM first.
+	if type_ < unix.SOCK_STREAM || type_ > unix.SOCK_SEQPACKET {
+		ts.errno = int(unix.EPROTONOSUPPORT)
+		return -1
+	}
 	r, _, e := posix_syscall(socket_socket_trampoline_addr, uintptr(domain), uintptr(type_), uintptr(protocol))
 	return socket_result(ts, r, e)
 }
