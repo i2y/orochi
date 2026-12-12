@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -694,7 +695,10 @@ func TestInittab(t *testing.T) {
 	}
 	// Every module of the table is a C module of CPython too: a built-in
 	// one, or an extension module that CPython's build makes a shared
-	// library (lib-dynload: math on macOS), which orochi links in.
+	// library (lib-dynload: math on macOS), which orochi links in. The one
+	// exception is the platform's sysconfig data module: CPython generates
+	// it as a Python file while building, but orochi has no CPython build
+	// tree and deliberately builds the same module in (sysconfigdata_unix.go).
 	cpy := runCPython(t, "import sys, importlib.machinery, importlib.util\n"+
 		"for n in "+pyStrList(got)+":\n"+
 		"    spec = n not in sys.builtin_module_names and importlib.util.find_spec(n)\n"+
@@ -703,10 +707,19 @@ func TestInittab(t *testing.T) {
 	for _, n := range strings.Fields(cpy) {
 		cmodule[n] = true
 	}
+	sysconfigdataName := "_sysconfigdata__" + runtime.GOOS + "_" + sysImplementationMultiarch()
+	sysconfigdataSeen := false
 	for _, n := range got {
+		if n == sysconfigdataName {
+			sysconfigdataSeen = true
+			continue
+		}
 		if !cmodule[n] {
 			t.Errorf("%s is not a C module of CPython", n)
 		}
+	}
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "linux") && !sysconfigdataSeen {
+		t.Errorf("%s is not built in", sysconfigdataName)
 	}
 	func() {
 		defer func() {

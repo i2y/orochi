@@ -2283,11 +2283,31 @@ const _PySys_ImplName = "orochi"
 // bytecode (see import.go).
 const _PySys_ImplCacheTag = _PySys_ImplName + "-" + "3" + "14"
 
+// sysImplementationMultiarch is sys.implementation._multiarch, the
+// platform triplet that CPython's configure substitutes for
+// PLATFORM_TRIPLET (empty where there is none). orochi: Go has no
+// configure-time host triplet, so the linux triplets are the GNU ones of
+// the supported architectures; darwin's is "darwin", as configure's
+// PLATFORM_TRIPLET is there.
+func sysImplementationMultiarch() string {
+	if runtime.GOOS == "darwin" {
+		return "darwin"
+	}
+	if runtime.GOOS == "linux" {
+		switch runtime.GOARCH {
+		case "amd64":
+			return "x86_64-linux-gnu"
+		case "arm64":
+			return "aarch64-linux-gnu"
+		}
+	}
+	return ""
+}
+
 // make_impl_info returns sys.implementation, a types.SimpleNamespace.
 //
 // orochi: the implementation is orochi, whose version is the version
-// of Python it is (version_info); _multiarch, which names the platform of
-// C extension modules, is left out; supports_isolated_interpreters is
+// of Python it is (version_info); supports_isolated_interpreters is
 // False until the _interpreters module exists.
 func make_impl_info(ts *ThreadState, version_info Value) Value {
 	var res int
@@ -2312,6 +2332,14 @@ func make_impl_info(ts *ThreadState, version_info Value) Value {
 	res = PyDict_SetItemString(ts, impl_info, "version", version_info)
 	if res < 0 {
 		return NULL
+	}
+
+	if multiarch := sysImplementationMultiarch(); multiarch != "" {
+		value = PyUnicode_FromString(multiarch)
+		res = PyDict_SetItemString(ts, impl_info, "_multiarch", value)
+		if res < 0 {
+			return NULL
+		}
 	}
 
 	value = PyLong_FromLong(PY_VERSION_HEX)
