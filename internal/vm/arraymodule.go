@@ -85,6 +85,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 	"weak"
 )
@@ -119,7 +120,11 @@ type arrayobject struct {
 	allocated   int
 	ob_descr    *arraydescr
 	weakreflist *weakrefList /* List of weak references */
-	ob_exports  int          /* Number of exported buffers */
+	ob_exports  int64        /* Number of exported buffers */
+	// orochi: ob_exports is atomic, because the Go cleanup of a collected
+	// memoryview gives its export back off the interpreter thread, and views
+	// are the memoryviews that hold exports (memoryview_exports.go).
+	views memoryview_exports
 }
 
 // arrayiterobject is an iterator over an array.
@@ -877,11 +882,25 @@ func array_Check(op Value, state *array_state) bool {
 	return PyObject_TypeCheck(op, state.ArrayType)
 }
 
+// array_exporting reports whether the array still exports buffers once the
+// exports of collected memoryviews are given back. orochi: CPython's
+// reference counts have released a temporary memoryview by the time a
+// resize checks ob_exports; memoryview_settle_exports releases the exports
+// of the views that nothing refers to, synchronously, so that only those of
+// reachable views remain, as in CPython.
+func array_exporting(ts *ThreadState, self *arrayobject) bool {
+	if atomic.LoadInt64(&self.ob_exports) == 0 {
+		return false
+	}
+	memoryview_settle_exports(ts, &self.views)
+	return atomic.LoadInt64(&self.ob_exports) > 0
+}
+
 func array_resize(ts *ThreadState, self *arrayobject, newsize int) int {
 	var items []byte
 	var _new_size uint
 
-	if self.ob_exports > 0 && newsize != self.ob_size {
+	if newsize != self.ob_size && array_exporting(ts, self) {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"cannot resize an array that is exporting buffers")
 		return -1
@@ -1836,7 +1855,7 @@ func array_del_slice(ts *ThreadState, a *arrayobject, ilow, ihigh int) int {
 	/* Issue #4509: If the array has exported buffers and the slice
 	   assignment would change the size of the array, fail early to make
 	   sure we don't modify it. */
-	if d != 0 && a.ob_exports > 0 {
+	if d != 0 && array_exporting(ts, a) {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"cannot resize an array that is exporting buffers")
 		return -1
@@ -3289,7 +3308,7 @@ func array_ass_subscr(ts *ThreadState, op, item, value Value) int {
 	/* Issue #4509: If the array has exported buffers and the slice
 	   assignment would change the size of the array, fail early to make
 	   sure we don't modify it. */
-	if (needed == 0 || slicelength != needed) && self.ob_exports > 0 {
+	if (needed == 0 || slicelength != needed) && array_exporting(ts, self) {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"cannot resize an array that is exporting buffers")
 		return -1
@@ -3405,13 +3424,13 @@ func array_buffer_getbuf(ts *ThreadState, op Value, view *Py_buffer, flags int) 
 		}
 	}
 
-	self.ob_exports++
+	atomic.AddInt64(&self.ob_exports, 1)
 	return 0
 }
 
 func array_buffer_relbuf(ts *ThreadState, op Value, view *Py_buffer) {
 	self := arrayobject_CAST(op)
-	self.ob_exports--
+	atomic.AddInt64(&self.ob_exports, -1)
 }
 
 // array_Py_SIZE is Py_SIZE(op) of a tuple or an array (orochi: their
@@ -3816,6 +3835,9 @@ var Arraytype TypeObject
 var PyArrayIter_Type TypeObject
 
 func init() {
+	memoryview_register_exporter(array_buffer_relbuf, func(obj *Object) *memoryview_exports {
+		return &cast[arrayobject](obj).views
+	})
 	Arraytype = TypeObject{
 		TpName:      "array.array",
 		TpBasicsize: 64, // sizeof(arrayobject)

@@ -418,3 +418,69 @@ func TestMemoryviewExportsOnce(t *testing.T) {
 		t.Errorf("the export count went to %d: an export was given back twice", n)
 	}
 }
+
+const memoryviewExportsArray = `import array
+N = 2000
+a = array.array('i', [0])
+for i in range(N):
+    len(memoryview(a))
+    a.append(i)
+print('module', len(a))
+
+def in_function():
+    a = array.array('b', [0])
+    for i in range(N):
+        memoryview(a)[0]
+        a.extend([1])
+    return len(a)
+print('function', in_function())
+
+def in_try():
+    a = array.array('d', [0.0])
+    errors = 0
+    for i in range(N):
+        try:
+            len(memoryview(a))
+            a.append(1.0)
+        except BufferError:
+            errors += 1
+    return len(a), errors
+print('try', in_try())
+
+def slices():
+    a = array.array('i', range(10))
+    for i in range(N):
+        memoryview(a)[1:3].tolist()
+        a[0:1] = array.array('i', [5, 6])
+        del a[0]
+    return len(a)
+print('slices', slices())
+
+def live():
+    a = array.array('i', [1, 2, 3])
+    v = memoryview(a)
+    for op in (lambda: a.append(4), lambda: a.extend([4]), lambda: a.pop(),
+               lambda: a.__delitem__(slice(0, 1)),
+               lambda: a.__setitem__(slice(0, 1), array.array('i', [7, 8])),
+               lambda: a.frombytes(b'\0\0\0\0')):
+        try:
+            op()
+            print('no error')
+        except BufferError as e:
+            print('BufferError', e)
+    a[0] = 9
+    v.release()
+    a.append(4)
+    w = memoryview(a)
+    del w
+    a.append(5)
+    return a.tolist()
+print('live', live())
+`
+
+// TestMemoryviewExportsArray checks array.array as an exporter: temporary
+// views no longer block a resize, in each frame shape, and a view that is
+// still referred to raises CPython's BufferError until it is released.
+func TestMemoryviewExportsArray(t *testing.T) {
+	checkSameAsCPython(t, memoryviewExportsArray)
+}
