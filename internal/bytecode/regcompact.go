@@ -164,6 +164,18 @@ func clearBit(bs []uint64, r int32) { bs[uint(r)/64] &^= 1 << (uint(r) % 64) }
 // instruction a write does not kill its register: when the instruction
 // raises before that write, the handler still sees the old value.
 func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
+	return liveness(co, locals, false)
+}
+
+// liveness is compactLiveness. With exactKill a write in a protected
+// instruction kills its register on the paths that leave the instruction
+// normally, and keeps it live only toward the handlers (the old value is what
+// a handler sees when the instruction raises before the write). The default
+// keeps it live on every path, which only costs the register compactor a
+// little sharing; exactKill is what an observer of the registers of a
+// suspended frame needs (LiveInRegisters), so that the temporaries of a
+// finished expression in a try body, or a loop around one, are dead.
+func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 	n := len(co.Instrs)
 	total := locals + co.NRegs
 	uses := make([][]uint64, n)
@@ -207,6 +219,7 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 	}
 
 	succ := make([][]int, n)
+	hsucc := make([][]int, n) // the handlers' targets, apart from succ for exactKill
 	for pc := range co.Instrs {
 		ins := &co.Instrs[pc]
 		add := func(x int) {
@@ -233,7 +246,7 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 		}
 		for _, h := range co.Handlers {
 			if int(h.Start) <= pc && pc < int(h.End) {
-				succ[pc] = append(succ[pc], int(h.Target))
+				hsucc[pc] = append(hsucc[pc], int(h.Target))
 			}
 		}
 	}
@@ -249,11 +262,26 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 				unionInto(out[pc], in[q])
 			}
 			nextIn := copyBits(uses[pc])
-			eachBit(out[pc], func(r int32) {
-				if protected[pc] || !hasBit(defs[pc], r) {
-					setBit(nextIn, r)
+			if exactKill && protected[pc] {
+				eachBit(out[pc], func(r int32) {
+					if !hasBit(defs[pc], r) {
+						setBit(nextIn, r)
+					}
+				})
+				for _, q := range hsucc[pc] {
+					unionInto(out[pc], in[q])
+					unionInto(nextIn, in[q])
 				}
-			})
+			} else {
+				for _, q := range hsucc[pc] {
+					unionInto(out[pc], in[q])
+				}
+				eachBit(out[pc], func(r int32) {
+					if protected[pc] || !hasBit(defs[pc], r) {
+						setBit(nextIn, r)
+					}
+				})
+			}
 			if !bitsEqual(nextIn, in[pc]) {
 				copy(in[pc], nextIn)
 				changed = true
@@ -266,10 +294,12 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 // LiveInRegisters computes the temporary registers live before every
 // instruction of co, as bit sets indexed by the register's absolute index
 // (locals included in the indexes, though only temporary registers are set).
-// Handlers are exceptional control-flow edges. The bit sets must not be
-// changed.
+// Handlers are exceptional control-flow edges. A write in a protected
+// instruction kills its register on the paths that leave the instruction
+// normally (the compactor's own analysis keeps it live there, which only
+// costs it a little sharing). The bit sets must not be changed.
 func LiveInRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := compactLiveness(co, locals)
+	in, _ := liveness(co, locals, true)
 	return in
 }
 
