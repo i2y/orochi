@@ -1,5 +1,6 @@
 # Full CPython source, fetched by tools/fetch-cpython.sh (reference for translations and generators).
 /third_party/cpython-src/
+/third_party/pyperformance/
 /orochi
 /.cache/
 __pycache__/
