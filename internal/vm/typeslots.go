@@ -977,7 +977,7 @@ func _Py_slot_tp_getattro(ts *ThreadState, self Value, name *StrObject) Value {
 // call_attribute calls the attribute hook attr of self with name.
 func call_attribute(ts *ThreadState, self, attr Value, name *StrObject) Value {
 	if _PyType_HasFeature(Py_TYPE(attr), Py_TPFLAGS_METHOD_DESCRIPTOR) {
-		return PyObject_Vectorcall(ts, attr, []Value{self, name.value()}, nil)
+		return vectorcallStack(ts, attr, []Value{self, name.value()}, nil)
 	}
 	if f := Py_TYPE(attr).TpDescrGet; f != nil {
 		descr := f(ts, attr, self, typeValue(Py_TYPE(self)))
@@ -1092,7 +1092,7 @@ func slot_tp_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 	if typ.IsNULL() {
 		typ = Py_None
 	}
-	return PyObject_Vectorcall(ts, get, []Value{self, obj, typ}, nil)
+	return vectorcallStack(ts, get, []Value{self, obj, typ}, nil)
 }
 
 func slot_tp_descr_set(ts *ThreadState, self, target, value Value) int {

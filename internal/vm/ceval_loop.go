@@ -35,40 +35,47 @@ func _Py_EnterRecursivePy(ts *ThreadState) bool {
 func _Py_LeaveRecursiveCallPy(ts *ThreadState) { ts.pyRecursionRemaining++ }
 
 // binaryOps are the binary operations of OpAdd to OpInplaceMatrixMultiply,
-// in order (CPython's _PyEval_BinaryOps).
-var binaryOps = [...]func(ts *ThreadState, v, w Value) Value{
-	PyNumber_Add,
-	PyNumber_Subtract,
-	PyNumber_Multiply,
-	PyNumber_TrueDivide,
-	PyNumber_FloorDivide,
-	PyNumber_Remainder,
-	func(ts *ThreadState, v, w Value) Value { return PyNumber_Power(ts, v, w, Py_None) },
-	PyNumber_Lshift,
-	PyNumber_Rshift,
-	PyNumber_And,
-	PyNumber_Or,
-	PyNumber_Xor,
-	PyNumber_MatrixMultiply,
-	PyNumber_InPlaceAdd,
-	PyNumber_InPlaceSubtract,
-	PyNumber_InPlaceMultiply,
-	PyNumber_InPlaceTrueDivide,
-	PyNumber_InPlaceFloorDivide,
-	PyNumber_InPlaceRemainder,
-	func(ts *ThreadState, v, w Value) Value { return PyNumber_InPlacePower(ts, v, w, Py_None) },
-	PyNumber_InPlaceLshift,
-	PyNumber_InPlaceRshift,
-	PyNumber_InPlaceAnd,
-	PyNumber_InPlaceOr,
-	PyNumber_InPlaceXor,
-	PyNumber_InPlaceMatrixMultiply,
-}
+// in order (CPython's _PyEval_BinaryOps). orochi: init fills it and
+// conversionFuncs, because the operations reach the evaluation loop, which
+// reads both: as initializers they would depend on themselves.
+var binaryOps [26]func(ts *ThreadState, v, w Value) Value
 
 // conversionFuncs are the conversions of OpConvertValue (CPython's
 // _PyEval_ConversionFuncs).
-var conversionFuncs = [4]func(ts *ThreadState, v Value) Value{
-	nil, PyObject_Str, PyObject_Repr, PyObject_ASCII,
+var conversionFuncs [4]func(ts *ThreadState, v Value) Value
+
+func init() {
+	binaryOps = [...]func(ts *ThreadState, v, w Value) Value{
+		PyNumber_Add,
+		PyNumber_Subtract,
+		PyNumber_Multiply,
+		PyNumber_TrueDivide,
+		PyNumber_FloorDivide,
+		PyNumber_Remainder,
+		func(ts *ThreadState, v, w Value) Value { return PyNumber_Power(ts, v, w, Py_None) },
+		PyNumber_Lshift,
+		PyNumber_Rshift,
+		PyNumber_And,
+		PyNumber_Or,
+		PyNumber_Xor,
+		PyNumber_MatrixMultiply,
+		PyNumber_InPlaceAdd,
+		PyNumber_InPlaceSubtract,
+		PyNumber_InPlaceMultiply,
+		PyNumber_InPlaceTrueDivide,
+		PyNumber_InPlaceFloorDivide,
+		PyNumber_InPlaceRemainder,
+		func(ts *ThreadState, v, w Value) Value { return PyNumber_InPlacePower(ts, v, w, Py_None) },
+		PyNumber_InPlaceLshift,
+		PyNumber_InPlaceRshift,
+		PyNumber_InPlaceAnd,
+		PyNumber_InPlaceOr,
+		PyNumber_InPlaceXor,
+		PyNumber_InPlaceMatrixMultiply,
+	}
+	conversionFuncs = [4]func(ts *ThreadState, v Value) Value{
+		nil, PyObject_Str, PyObject_Repr, PyObject_ASCII,
+	}
 }
 
 // inlineGenFrame prepares the frame of receiver, an exact generator or
@@ -2726,9 +2733,9 @@ resume:
 				}
 				var res Value
 				if exitSelf.IsNULL() {
-					res = PyObject_Vectorcall(ts, exitFunc, []Value{exc, val, tb}, nil)
+					res = vectorcallStack(ts, exitFunc, []Value{exc, val, tb}, nil)
 				} else {
-					res = PyObject_Vectorcall(ts, exitFunc, []Value{exitSelf, exc, val, tb}, nil)
+					res = vectorcallStack(ts, exitFunc, []Value{exitSelf, exc, val, tb}, nil)
 				}
 				if res.IsNULL() {
 					goto fail

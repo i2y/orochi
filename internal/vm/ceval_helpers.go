@@ -162,9 +162,9 @@ func _PyEval_MatchKeys(ts *ThreadState, mapping, keys Value) Value {
 		}
 		var value Value
 		if !self.IsNULL() {
-			value = PyObject_Vectorcall(ts, get, []Value{self, key, dummy}, nil)
+			value = vectorcallStack(ts, get, []Value{self, key, dummy}, nil)
 		} else {
-			value = PyObject_Vectorcall(ts, get, []Value{key, dummy}, nil)
+			value = vectorcallStack(ts, get, []Value{key, dummy}, nil)
 		}
 		if value.IsNULL() {
 			return NULL
@@ -1080,7 +1080,7 @@ func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, froml
 	}
 
 	args := []Value{name, frame.fGlobals.value(), locals, fromlist, level}
-	res := PyObject_Vectorcall(ts, importFunc, args, nil)
+	res := vectorcallStack(ts, importFunc, args, nil)
 	return res
 }
 

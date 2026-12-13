@@ -1682,9 +1682,13 @@ func map_next(ts *ThreadState, self Value) Value {
 	var plural string
 
 	niters := PyTuple_GET_SIZE(asTuple(lz.iters))
-	// orochi: C's small_stack of _PY_FASTCALL_SMALL_STACK items, or the
-	// stack it allocates for more, is a Go slice.
-	stack := make([]Value, niters)
+	var small_stack [_PY_FASTCALL_SMALL_STACK]Value
+	var stack []Value
+	if niters <= len(small_stack) {
+		stack = small_stack[:niters]
+	} else {
+		stack = make([]Value, niters)
+	}
 
 	nargs := 0
 	for i = 0; i < niters; i++ {
@@ -1700,7 +1704,7 @@ func map_next(ts *ThreadState, self Value) Value {
 		nargs++
 	}
 
-	result = PyObject_Vectorcall(ts, lz.fn, stack[:nargs], nil) // _PyObject_VectorcallTstate
+	result = vectorcallStack(ts, lz.fn, stack[:nargs], nil) // _PyObject_VectorcallTstate
 	goto exit
 
 check:

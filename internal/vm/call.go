@@ -9,6 +9,32 @@
 
 package vm
 
+import "slices"
+
+// _PY_FASTCALL_SMALL_STACK is the size of the arrays on the stack that C's
+// calls use for a few arguments (pycore_call.h).
+const _PY_FASTCALL_SMALL_STACK = 5
+
+// vectorcallStack is PyObject_Vectorcall for args that may be an array on
+// the caller's stack, as C's arrays of arguments are. orochi: Go cannot see
+// that a callee reached through a function pointer does not keep args, so
+// such a call moves the caller's array to the heap. A Python function, or a
+// method of one, copies its arguments into its frame: it gets args as they
+// are, through calls that Go can follow. Any other callable gets a copy.
+func vectorcallStack(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	switch Py_TYPE(callable) {
+	case &PyFunction_Type:
+		if funcPtr(asFunction(callable).vectorcall) == funcPtr[vectorcallfunc](_PyFunction_Vectorcall) {
+			res := _PyFunction_Vectorcall(ts, callable, args, kwnames)
+			return _Py_CheckFunctionResult(ts, callable, res, "")
+		}
+	case &PyMethod_Type:
+		res := method_vectorcall(ts, callable, args, kwnames)
+		return _Py_CheckFunctionResult(ts, callable, res, "")
+	}
+	return PyObject_Vectorcall(ts, callable, slices.Clone(args), kwnames)
+}
+
 // _Py_CheckFunctionResult checks that a call of callable (or of the
 // function named where, when callable is NULL) returned a result or set an
 // exception, not both or neither.
@@ -145,7 +171,7 @@ func PyObject_Call(ts *ThreadState, callable Value, args *TupleObject, kwargs *D
 
 // PyObject_CallOneArg calls fn(arg).
 func PyObject_CallOneArg(ts *ThreadState, fn, arg Value) Value {
-	return PyObject_Vectorcall(ts, fn, []Value{arg}, nil)
+	return vectorcallStack(ts, fn, []Value{arg}, nil)
 }
 
 // --- More complex call functions --------------------------------
@@ -198,7 +224,17 @@ func callTupleDict(ts *ThreadState, fn func(ts *ThreadState, callable Value, arg
 
 // _PyObject_VectorcallPrepend calls callable(arg, *args) with the keyword
 // arguments named by kwnames.
+// orochi: a slice has no slot before args that C's
+// PY_VECTORCALL_ARGUMENTS_OFFSET would let it borrow, so the arguments are
+// always copied after arg, as C copies them without the flag.
 func _PyObject_VectorcallPrepend(ts *ThreadState, callable, arg Value, args []Value, kwnames *TupleObject) Value {
+	var newargs_stack [_PY_FASTCALL_SMALL_STACK]Value
+	if totalargs := len(args); totalargs <= len(newargs_stack)-1 {
+		newargs := newargs_stack[:1+totalargs]
+		newargs[0] = arg
+		copy(newargs[1:], args)
+		return vectorcallStack(ts, callable, newargs, kwnames)
+	}
 	newargs := make([]Value, 1+len(args))
 	newargs[0] = arg
 	copy(newargs[1:], args)
@@ -225,10 +261,10 @@ func PyObject_VectorcallMethod(ts *ThreadState, name Value, args []Value, kwname
 		return NULL
 	}
 	if unbound != 0 {
-		return PyObject_Vectorcall(ts, callable, args, kwnames)
+		return vectorcallStack(ts, callable, args, kwnames)
 	}
 	// Drop "self".
-	return PyObject_Vectorcall(ts, callable, args[1:], kwnames)
+	return vectorcallStack(ts, callable, args[1:], kwnames)
 }
 
 // PyObject_CallMethodNoArgs calls self.name().
@@ -248,12 +284,20 @@ func PyObject_CallMethodObjArgs(ts *ThreadState, obj, name Value, args ...Value)
 	}
 	var callable Value
 	if getMethodForCall(ts, obj, name, &callable) != 0 {
-		return PyObject_Vectorcall(ts, callable, append([]Value{obj}, args...), nil)
+		// object_vacall's small_stack, with obj first.
+		var small_stack [_PY_FASTCALL_SMALL_STACK]Value
+		stack := small_stack[:0]
+		if 1+len(args) > len(small_stack) {
+			stack = make([]Value, 0, 1+len(args))
+		}
+		stack = append(stack, obj)
+		stack = append(stack, args...)
+		return vectorcallStack(ts, callable, stack, nil)
 	}
 	if callable.IsNULL() {
 		return NULL
 	}
-	return PyObject_Vectorcall(ts, callable, args, nil)
+	return vectorcallStack(ts, callable, args, nil)
 }
 
 // PyObject_CallFunctionObjArgs calls callable(*args).
@@ -261,7 +305,7 @@ func PyObject_CallFunctionObjArgs(ts *ThreadState, callable Value, args ...Value
 	if callable.IsNULL() {
 		return null_error(ts)
 	}
-	return PyObject_Vectorcall(ts, callable, args, nil)
+	return vectorcallStack(ts, callable, args, nil)
 }
 
 // --- PyStack functions ------------------------------------------

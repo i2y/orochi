@@ -1314,7 +1314,7 @@ func vectorcall_unbound(ts *ThreadState, unbound int, fn Value, args []Value) Va
 		// Skip self argument
 		args = args[1:]
 	}
-	return PyObject_Vectorcall(ts, fn, args, nil)
+	return vectorcallStack(ts, fn, args, nil)
 }
 
 func call_unbound_noarg(ts *ThreadState, unbound int, fn, self Value) Value {
