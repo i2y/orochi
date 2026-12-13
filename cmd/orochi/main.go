@@ -5,8 +5,10 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"runtime/pprof"
+	"strconv"
 
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -29,6 +31,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "orochi: cannot create CPU profile %q: %v\n", path, err)
 			os.Exit(2)
 		}
+		if hz := os.Getenv("OROCHI_CPUPROFILE_HZ"); hz != "" {
+			if n, err := strconv.Atoi(hz); err == nil && n > 0 && n <= 2000 {
+				runtime.SetCPUProfileRate(n)
+			}
+		}
 		if err := pprof.StartCPUProfile(f); err != nil {
 			fmt.Fprintf(os.Stderr, "orochi: cannot start CPU profile %q: %v\n", path, err)
 			f.Close()
@@ -37,6 +44,7 @@ func main() {
 		profile = f
 	}
 	status := vm.Py_BytesMain(os.Args, os.Stdin, os.Stdout, os.Stderr)
+	vm.PairStatsDump()
 	if profile != nil {
 		pprof.StopCPUProfile()
 		profile.Close()

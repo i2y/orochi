@@ -142,6 +142,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		for {
 			in := instrAt(instrs, pc)
 			frame.instrPtr = pc
+			if pairStatsEnabled {
+				pairStatsCount(in.Op, in.Flags)
+			}
 			switch in.Op {
 			case bytecode.OpNop:
 
