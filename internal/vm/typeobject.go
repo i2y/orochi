@@ -2590,11 +2590,121 @@ func find_name_in_mro(ts *ThreadState, t *TypeObject, name *StrObject, out *Valu
 	return 0
 }
 
+/* ----- the type attribute lookup cache (_PyType_Lookup) */
+
+// The cache can keep references to the names alive for longer than they
+// normally would. This is why the maximum size is limited to
+// MCACHE_MAX_ATTR_SIZE, since it might be a problem if very large strings
+// are used as attribute names.
+const (
+	MCACHE_MAX_ATTR_SIZE = 100
+	MCACHE_SIZE_EXP      = 12
+)
+
+// typeCacheEntry is struct type_cache_entry. orochi: value is a reference,
+// where C borrows it. The sweep before each collection clears the cache
+// (python_sweep_thread_frames), as it drops the call caches' functions, so
+// the cache never keeps a value alive through a collection after the type
+// has let go of it.
+type typeCacheEntry struct {
+	version uint32     // initialized from type->tp_version_tag
+	name    *StrObject // reference to exactly a str, or nil (C's None)
+	value   Value      // or NULL
+}
+
+// typeCache is struct type_cache, the interpreter's (interp->types.type_cache).
+// used is orochi's: whether an entry was filled since the cache was last
+// cleared, so a sweep that finds nothing to clear costs nothing.
+type typeCache struct {
+	hashtable [1 << MCACHE_SIZE_EXP]typeCacheEntry
+	used      bool
+}
+
+// MCACHE_HASH_METHOD is MCACHE_HASH(type->tp_version_tag, name >> 3).
+// orochi: the name's address is stable, as the entry holds the name.
+func MCACHE_HASH_METHOD(t *TypeObject, name *StrObject) uint32 {
+	return (t.TpVersionTag ^ uint32(uintptr(unsafe.Pointer(name))>>3)) & (1<<MCACHE_SIZE_EXP - 1)
+}
+
+// MCACHE_CACHEABLE_NAME reports whether lookups of name may be cached.
+func MCACHE_CACHEABLE_NAME(name *StrObject) bool {
+	return PyUnicode_CheckExact(name.value()) && PyUnicode_GET_LENGTH(name) <= MCACHE_MAX_ATTR_SIZE
+}
+
+// type_cache_clear empties every entry of cache.
+func type_cache_clear(cache *typeCache) {
+	cache.hashtable = [1 << MCACHE_SIZE_EXP]typeCacheEntry{}
+	cache.used = false
+}
+
+// _PyType_ClearCache clears interp's type cache and returns the last
+// version tag assigned.
+func _PyType_ClearCache(interp *Interpreter) uint32 {
+	type_cache_clear(&interp.typeCache)
+	return interp.nextVersionTag - 1
+}
+
+// PyType_ClearCache clears the type cache of the current interpreter.
+func PyType_ClearCache(ts *ThreadState) uint32 {
+	return _PyType_ClearCache(ts.interp)
+}
+
+// update_cache fills entry. (C returns the entry's old name for its caller
+// to release.)
+func update_cache(cache *typeCache, entry *typeCacheEntry, name *StrObject, versionTag uint32, value Value) {
+	entry.value = value
+	entry.name = name
+	entry.version = versionTag
+	cache.used = true
+}
+
+// should_assign_version_tag reports whether a lookup of name on t should
+// first give t a version tag, so that the lookup can be cached.
+func should_assign_version_tag(t *TypeObject, name *StrObject, versionTag uint32) bool {
+	return versionTag == 0 &&
+		t.tpVersionsUsed < MAX_VERSIONS_PER_CLASS &&
+		MCACHE_CACHEABLE_NAME(name)
+}
+
+// _PyType_LookupAndVersion is _PyType_LookupStackRefAndVersion: the
+// attribute name of the MRO of t, or NULL (never with an exception), and
+// the version tag of t that the result is valid for (0 when it is not
+// cached).
+func _PyType_LookupAndVersion(ts *ThreadState, t *TypeObject, name *StrObject) (Value, uint32) {
+	cache := &ts.interp.typeCache
+	entry := &cache.hashtable[MCACHE_HASH_METHOD(t, name)]
+	if entry.version == t.TpVersionTag && entry.name == name {
+		return entry.value, entry.version
+	}
+
+	var res Value
+	var r int
+	versionTag := t.TpVersionTag
+	if should_assign_version_tag(t, name, versionTag) {
+		assign_version_tag(ts, t)
+		versionTag = t.TpVersionTag
+		r = find_name_in_mro(ts, t, name, &res)
+	} else {
+		r = find_name_in_mro(ts, t, name, &res)
+	}
+
+	// Only put NULL results into cache if there was no error.
+	if r < 0 {
+		return NULL, 0
+	}
+
+	if versionTag == 0 || !MCACHE_CACHEABLE_NAME(name) {
+		return res, 0
+	}
+
+	update_cache(cache, entry, name, versionTag, res)
+	return res, versionTag
+}
+
 // _PyType_Lookup returns the attribute name of the MRO of type, or NULL
 // (never with an exception).
 func _PyType_Lookup(ts *ThreadState, t *TypeObject, name *StrObject) Value {
-	var res Value
-	find_name_in_mro(ts, t, name, &res)
+	res, _ := _PyType_LookupAndVersion(ts, t, name)
 	return res
 }
 

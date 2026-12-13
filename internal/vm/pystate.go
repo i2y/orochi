@@ -133,6 +133,10 @@ type Interpreter struct {
 	// the fields the eval loop reads keep their offsets.
 	asyncioTasksHead    asyncioTaskNode
 	asyncioTaskNodeFree *asyncioTaskNode
+
+	// typeCache is the type attribute lookup cache (interp->types.type_cache,
+	// typeobject.go).
+	typeCache typeCache
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:

@@ -169,6 +169,10 @@ func python_suspended_yield_live_registers(code *PyCodeObject, yieldPC int) []ui
 // same object in a local (a return value is the ordinary case) but the
 // datastack copy was its only heap reference.
 func python_sweep_thread_frames(ts *ThreadState) {
+	// The type cache holds the values it caches, where C borrows them.
+	if interp := ts.interp; interp != nil && interp.typeCache.used {
+		type_cache_clear(&interp.typeCache)
+	}
 	if interp := ts.interp; interp != nil && len(interp.simpleCallCaches) != 0 {
 		for key := range interp.simpleCallCaches {
 			code := key.code.Value()

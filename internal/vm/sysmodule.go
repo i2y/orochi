@@ -1631,9 +1631,7 @@ func sys_call_tracing_impl(ts *ThreadState, module, fn, funcargs Value) Value {
 	return PyObject_Call(ts, fn, asTuple(funcargs), nil)
 }
 
-// sys__clear_type_cache_impl is sys._clear_type_cache(). orochi:
-// PyType_ClearCache has nothing to clear: _PyType_Lookup has no cache of
-// method lookups.
+// sys__clear_type_cache_impl is sys._clear_type_cache().
 func sys__clear_type_cache_impl(ts *ThreadState, module Value) Value {
 	if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
 		"sys._clear_type_cache() is deprecated and"+
@@ -1642,12 +1640,15 @@ func sys__clear_type_cache_impl(ts *ThreadState, module Value) Value {
 		1) < 0 {
 		return NULL
 	}
+	PyType_ClearCache(ts)
 	return Py_None
 }
 
 // sys__clear_internal_caches_impl is sys._clear_internal_caches().
-// orochi: there is no JIT and no method cache to clear.
+// orochi: there is no JIT and no thread-local bytecode, so only the type
+// cache is cleared.
 func sys__clear_internal_caches_impl(ts *ThreadState, module Value) Value {
+	PyType_ClearCache(ts)
 	return Py_None
 }
 
