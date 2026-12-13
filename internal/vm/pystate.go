@@ -267,12 +267,13 @@ type ThreadState struct {
 	// sys.get_coroutine_origin_tracking_depth().
 	coroutineOriginTrackingDepth int
 
-	// datastack is the chunk of the frames' localsplus in use, spareChunk
-	// an emptied chunk kept for reuse, and framePool the frames' structs
-	// to reuse.
-	datastack  *datastackChunk
-	spareChunk *datastackChunk
-	framePool  []*_PyInterpreterFrame
+	// datastack is the chunk of the frames' localsplus in use and
+	// spareChunk an emptied chunk kept for reuse. frameChunks is the first
+	// chunk of frame structs and framestack the chunk pushes use.
+	datastack   *datastackChunk
+	spareChunk  *datastackChunk
+	frameChunks *frameChunk
+	framestack  *frameChunk
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:
@@ -306,6 +307,7 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 	// init_interp_create_gil; ceval_gil.go and pystate_threads.go).
 	_PyEval_InitState(interp)
 	_PyGC_InitState(&interp.gc)
+	startFrameSweepSentinel(interp)
 	ts := _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
 	_PyThreadState_Bind(ts)
 	// orochi: the runtime's main thread (_PyRuntime.main_thread and
@@ -353,6 +355,10 @@ func (ts *ThreadState) evalBreaker() bool { return ts.evalBreakerBits.Load() != 
 // orochi: of the bits of Include/internal/pycore_ceval.h, the one that is
 // set yet (by _Py_ScheduleGC, gcmodule.go).
 const _PY_GC_SCHEDULED_BIT = 1 << 4
+
+// _PY_FRAME_SWEEP_BIT asks the thread holding the GIL to drop stale frame
+// and datastack references after a Go GC cycle (orochi's bit).
+const _PY_FRAME_SWEEP_BIT = 1 << 5
 
 func get_main_thread(interp *Interpreter) *ThreadState { return interp.threadsMain.Load() }
 

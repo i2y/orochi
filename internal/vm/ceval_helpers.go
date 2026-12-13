@@ -529,6 +529,9 @@ func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Val
 	default:
 		return false
 	}
+	for i := argcount; i < co.coNlocalsplus; i++ {
+		localsplus[i].O = nil
+	}
 	return true
 }
 
@@ -545,6 +548,11 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 	co := fn.funcCode
 	if initializeLocalsSimple(fn, localsplus, args, argcount, kwnames) {
 		return 0
+	}
+	// The datastack reuses memory without clearing it. A local that binding
+	// does not write must be NULL for LoadFast's unbound check and MakeCell.
+	for i := 0; i < co.coNlocalsplus; i++ {
+		localsplus[i].O = nil
 	}
 	totalArgs := co.coArgcount + co.coKwonlyargcount
 	/* Create a dictionary for keyword parameters (**kwags) */

@@ -17,6 +17,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -110,6 +111,16 @@ type PyCodeObject struct {
 	// that thread may be computing its own.
 	coLiveIn     [][]uint64
 	coLiveInOnce sync.Once
+
+	// coStressReads is the framestress build's precomputed input mask of
+	// each instruction. It is unused in a normal build.
+	coStressReads [][]uint64
+	coStressOnce  sync.Once
+
+	// coYieldLiveness is the atomically published suspended-Yield register
+	// liveness table (frame_liveness.go).
+	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
+	coYieldLiveMu   sync.Mutex
 }
 
 // PyCode_Type is the type of code objects.

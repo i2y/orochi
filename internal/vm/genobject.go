@@ -694,6 +694,7 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)
 	genFrame.localsplus = localsplus
 	_PyFrame_MakeCellsAndFreeVars(genFrame, code, fn)
+	framestressPoisonFrame(genFrame)
 	gen.giFrameState = FRAME_CREATED
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	genFrame.gen = gen

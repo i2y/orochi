@@ -1,0 +1,16 @@
+//go:build !framestress
+
+package vm
+
+import "github.com/i2y/orochi/internal/bytecode"
+
+// The framestress build's hooks compile to nothing in a normal build.
+func framestressPoisonFrame(frame *_PyInterpreterFrame) {}
+
+func framestressCheckReads(ts *ThreadState, code *PyCodeObject, instrs []bytecode.Instr, regs []Value, pc int) bool {
+	return false
+}
+
+func framestressBeforeCall(ts *ThreadState) {}
+
+func framestressDeadValue() Value { return NULL }

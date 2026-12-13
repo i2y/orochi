@@ -142,6 +142,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		for {
 			in := instrAt(instrs, pc)
 			frame.instrPtr = pc
+			if framestressCheckReads(ts, code, instrs, regs, pc) {
+				goto fail
+			}
 			if pairStatsEnabled {
 				pairStatsCount(in.Op, in.Flags)
 			}
@@ -181,17 +184,37 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					} else {
 						lhs, rhs := regs[next.B], regs[next.C]
 						if lhs.isSmallInt() && rhs.isSmallInt() {
-							res := PyBool_FromLong(compareInt64(lhs.smallInt(), rhs.smallInt(), int(next.Op-bytecode.OpLt)))
-							regs[next.A] = res
-							pc++
-							if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
-								branch := instrAt(instrs, pc+1)
-								if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
-									pc = int(branch.B)
-								} else {
-									pc += 2
+							a, b := lhs.smallInt(), rhs.smallInt()
+							truth, compare := false, true
+							switch next.Op {
+							case bytecode.OpLt:
+								truth = a < b
+							case bytecode.OpLe:
+								truth = a <= b
+							case bytecode.OpEq:
+								truth = a == b
+							case bytecode.OpNe:
+								truth = a != b
+							case bytecode.OpGt:
+								truth = a > b
+							case bytecode.OpGe:
+								truth = a >= b
+							default:
+								compare = false
+							}
+							if compare {
+								res := PyBool_FromLong(truth)
+								regs[next.A] = res
+								pc++
+								if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+									branch := instrAt(instrs, pc+1)
+									if truth == (branch.Op == bytecode.OpJumpIfTrue) {
+										pc = int(branch.B)
+									} else {
+										pc += 2
+									}
+									continue
 								}
-								continue
 							}
 						}
 					}
@@ -224,14 +247,128 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				pc++
 				continue
 
-			case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
-				// The comparisons' constant-operand forms, as above. With
-				// InstrFlagFusedBranch the form also takes the branch after
-				// the comparison.
+			case bytecode.OpLtConst:
+				// A constant-operand comparison. With InstrFlagFusedBranch it also
+				// takes the branch after the comparison.
 				c := code.coConsts.ObItem[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
-					res := PyBool_FromLong(compareInt64(lhs.smallInt(), c.smallInt(), int(in.Op-bytecode.OpLtConst)))
+					res := PyBool_FromLong(lhs.smallInt() < c.smallInt())
+					regs[in.A] = res
+					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+						branch := instrAt(instrs, pc+2)
+						if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+							pc = int(branch.B)
+						} else {
+							pc += 3
+						}
+						continue
+					}
+					pc += 2
+					continue
+				}
+				pc++
+				continue
+
+			case bytecode.OpLeConst:
+				// A constant-operand comparison. With InstrFlagFusedBranch it also
+				// takes the branch after the comparison.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					res := PyBool_FromLong(lhs.smallInt() <= c.smallInt())
+					regs[in.A] = res
+					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+						branch := instrAt(instrs, pc+2)
+						if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+							pc = int(branch.B)
+						} else {
+							pc += 3
+						}
+						continue
+					}
+					pc += 2
+					continue
+				}
+				pc++
+				continue
+
+			case bytecode.OpEqConst:
+				// A constant-operand comparison. With InstrFlagFusedBranch it also
+				// takes the branch after the comparison.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					res := PyBool_FromLong(lhs.smallInt() == c.smallInt())
+					regs[in.A] = res
+					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+						branch := instrAt(instrs, pc+2)
+						if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+							pc = int(branch.B)
+						} else {
+							pc += 3
+						}
+						continue
+					}
+					pc += 2
+					continue
+				}
+				pc++
+				continue
+
+			case bytecode.OpNeConst:
+				// A constant-operand comparison. With InstrFlagFusedBranch it also
+				// takes the branch after the comparison.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					res := PyBool_FromLong(lhs.smallInt() != c.smallInt())
+					regs[in.A] = res
+					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+						branch := instrAt(instrs, pc+2)
+						if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+							pc = int(branch.B)
+						} else {
+							pc += 3
+						}
+						continue
+					}
+					pc += 2
+					continue
+				}
+				pc++
+				continue
+
+			case bytecode.OpGtConst:
+				// A constant-operand comparison. With InstrFlagFusedBranch it also
+				// takes the branch after the comparison.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					res := PyBool_FromLong(lhs.smallInt() > c.smallInt())
+					regs[in.A] = res
+					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+						branch := instrAt(instrs, pc+2)
+						if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+							pc = int(branch.B)
+						} else {
+							pc += 3
+						}
+						continue
+					}
+					pc += 2
+					continue
+				}
+				pc++
+				continue
+
+			case bytecode.OpGeConst:
+				// A constant-operand comparison. With InstrFlagFusedBranch it also
+				// takes the branch after the comparison.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					res := PyBool_FromLong(lhs.smallInt() >= c.smallInt())
 					regs[in.A] = res
 					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
 						branch := instrAt(instrs, pc+2)
@@ -335,8 +472,27 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					// subclass may override __getitem__, which LOAD_NAME calls
 					// for the locals through PyMapping_GetOptionalItem and
 					// skips for the globals (PyDict_GetItemRef), so it takes
-					// _PyEval_LoadName.
-					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[in.B], &code.coCaches[pc])
+					// _PyEval_LoadName. The hit tests are the same ones LOAD_GLOBAL
+					// runs in line; the wrapper remains for misses and revalidation.
+					name := code.coNames.ObItem[in.B]
+					c := &code.coCaches[pc]
+					hit := false
+					if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+						if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+							if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+								v, hit = entry.meValue, true
+							}
+						}
+					} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+						cacheBuiltins(c) == frame.fBuiltins &&
+						frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+							v, hit = entry.meValue, true
+						}
+					}
+					if !hit {
+						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+					}
 				} else {
 					v = _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
 				}
@@ -398,7 +554,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-					v, hit = builtinEntryCacheHit(c.entry, name)
+					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						v, hit = entry.meValue, true
+					}
 				}
 				if !hit {
 					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
@@ -583,6 +741,12 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					next := instrAt(instrs, pc+1)
 					base, nargs := int(next.B), int(next.C)
 					args := regs[base+1 : base+2+nargs]
+					// The call, not the method load, is the instruction at which an
+					// error or an eval-breaker sweep belongs. Advancing instrPtr before
+					// the call also makes the ordinary increment skip it.
+					pc++
+					frame.instrPtr = pc
+					framestressBeforeCall(ts)
 					var res Value
 					if direct, ok := callMethodDescrFast(ts, meth, args, nil); ok {
 						res = direct
@@ -590,10 +754,6 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						res = cast[PyMethodDescrObject](meth.O).vectorcall(ts, meth, args, nil)
 					}
 					res = _Py_CheckFunctionResult(ts, meth, res, "")
-					// The call, not the method load, is the instruction at
-					// which an error it raises belongs. Advancing pc before
-					// the call also makes the ordinary increment skip it.
-					pc++
 					if res.IsNULL() {
 						goto fail
 					}
@@ -1004,22 +1164,161 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 				regs[in.A] = res
 
-			case bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe: // COMPARE_OP
+			case bytecode.OpLt: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
-				op := int(in.Op - bytecode.OpLt)
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
 					// COMPARE_OP_INT
-					res = PyBool_FromLong(compareInt64(lhs.smallInt(), rhs.smallInt(), op))
+					res = PyBool_FromLong(lhs.smallInt() < rhs.smallInt())
+				} else if lhs.O == floatObject && rhs.O == floatObject {
+					res = PyBool_FromLong(lhs.inlineFloat() < rhs.inlineFloat())
 				} else {
-					var handled bool
-					res, handled = quietFloatCompare(lhs, rhs, op)
-					if !handled {
-						res, handled = quietRichCompare(ts, lhs, rhs, op)
+					res = richCompareSlow(ts, lhs, rhs, Py_LT)
+					if res.IsNULL() {
+						goto fail
 					}
-					if !handled {
-						res = PyObject_RichCompare(ts, lhs, rhs, op)
+				}
+				regs[in.A] = res
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 && PyBool_Check(res) {
+					next := instrAt(instrs, pc+1)
+					// An exact bool needs no truth conversion. Running the
+					// adjacent branch here avoids one dispatch; it cannot raise
+					// or have another observable effect. (A rich comparison may
+					// return an object whose __bool__ does have one.)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
 					}
+					continue
+				}
+
+			case bytecode.OpLe: // COMPARE_OP
+				lhs, rhs := regs[in.B], regs[in.C]
+				var res Value
+				if lhs.isSmallInt() && rhs.isSmallInt() {
+					// COMPARE_OP_INT
+					res = PyBool_FromLong(lhs.smallInt() <= rhs.smallInt())
+				} else if lhs.O == floatObject && rhs.O == floatObject {
+					res = PyBool_FromLong(lhs.inlineFloat() <= rhs.inlineFloat())
+				} else {
+					res = richCompareSlow(ts, lhs, rhs, Py_LE)
+					if res.IsNULL() {
+						goto fail
+					}
+				}
+				regs[in.A] = res
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 && PyBool_Check(res) {
+					next := instrAt(instrs, pc+1)
+					// An exact bool needs no truth conversion. Running the
+					// adjacent branch here avoids one dispatch; it cannot raise
+					// or have another observable effect. (A rich comparison may
+					// return an object whose __bool__ does have one.)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
+					}
+					continue
+				}
+
+			case bytecode.OpEq: // COMPARE_OP
+				lhs, rhs := regs[in.B], regs[in.C]
+				var res Value
+				if lhs.isSmallInt() && rhs.isSmallInt() {
+					// COMPARE_OP_INT
+					res = PyBool_FromLong(lhs.smallInt() == rhs.smallInt())
+				} else if lhs.O == floatObject && rhs.O == floatObject {
+					res = PyBool_FromLong(lhs.inlineFloat() == rhs.inlineFloat())
+				} else {
+					res = richCompareSlow(ts, lhs, rhs, Py_EQ)
+					if res.IsNULL() {
+						goto fail
+					}
+				}
+				regs[in.A] = res
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 && PyBool_Check(res) {
+					next := instrAt(instrs, pc+1)
+					// An exact bool needs no truth conversion. Running the
+					// adjacent branch here avoids one dispatch; it cannot raise
+					// or have another observable effect. (A rich comparison may
+					// return an object whose __bool__ does have one.)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
+					}
+					continue
+				}
+
+			case bytecode.OpNe: // COMPARE_OP
+				lhs, rhs := regs[in.B], regs[in.C]
+				var res Value
+				if lhs.isSmallInt() && rhs.isSmallInt() {
+					// COMPARE_OP_INT
+					res = PyBool_FromLong(lhs.smallInt() != rhs.smallInt())
+				} else if lhs.O == floatObject && rhs.O == floatObject {
+					res = PyBool_FromLong(lhs.inlineFloat() != rhs.inlineFloat())
+				} else {
+					res = richCompareSlow(ts, lhs, rhs, Py_NE)
+					if res.IsNULL() {
+						goto fail
+					}
+				}
+				regs[in.A] = res
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 && PyBool_Check(res) {
+					next := instrAt(instrs, pc+1)
+					// An exact bool needs no truth conversion. Running the
+					// adjacent branch here avoids one dispatch; it cannot raise
+					// or have another observable effect. (A rich comparison may
+					// return an object whose __bool__ does have one.)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
+					}
+					continue
+				}
+
+			case bytecode.OpGt: // COMPARE_OP
+				lhs, rhs := regs[in.B], regs[in.C]
+				var res Value
+				if lhs.isSmallInt() && rhs.isSmallInt() {
+					// COMPARE_OP_INT
+					res = PyBool_FromLong(lhs.smallInt() > rhs.smallInt())
+				} else if lhs.O == floatObject && rhs.O == floatObject {
+					res = PyBool_FromLong(lhs.inlineFloat() > rhs.inlineFloat())
+				} else {
+					res = richCompareSlow(ts, lhs, rhs, Py_GT)
+					if res.IsNULL() {
+						goto fail
+					}
+				}
+				regs[in.A] = res
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 && PyBool_Check(res) {
+					next := instrAt(instrs, pc+1)
+					// An exact bool needs no truth conversion. Running the
+					// adjacent branch here avoids one dispatch; it cannot raise
+					// or have another observable effect. (A rich comparison may
+					// return an object whose __bool__ does have one.)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
+					}
+					continue
+				}
+
+			case bytecode.OpGe: // COMPARE_OP
+				lhs, rhs := regs[in.B], regs[in.C]
+				var res Value
+				if lhs.isSmallInt() && rhs.isSmallInt() {
+					// COMPARE_OP_INT
+					res = PyBool_FromLong(lhs.smallInt() >= rhs.smallInt())
+				} else if lhs.O == floatObject && rhs.O == floatObject {
+					res = PyBool_FromLong(lhs.inlineFloat() >= rhs.inlineFloat())
+				} else {
+					res = richCompareSlow(ts, lhs, rhs, Py_GE)
 					if res.IsNULL() {
 						goto fail
 					}
@@ -1236,6 +1535,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 
 			case bytecode.OpCall, bytecode.OpCallKw: // CALL, CALL_KW
+				framestressBeforeCall(ts)
 				base := int(in.B)
 				callable := regs[base]
 				nargs := int(in.C)
@@ -1266,25 +1566,51 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						if kwnames == nil {
 							code := fn.funcCode
 							if positional == code.coArgcount && positional <= 2 && code.coSimpleCall {
+								var simpleFrame *_PyInterpreterFrame
 								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
-									if poolLen := len(ts.framePool); poolLen != 0 {
-										simpleFrame := ts.framePool[poolLen-1]
-										ts.framePool = ts.framePool[:poolLen-1]
-										simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+code.coFramesize : chunk.top+code.coFramesize]
-										chunk.top += code.coFramesize
-										simpleFrame.previous = frame
-										simpleFrame.fFuncobj = valueOf(fn)
-										simpleFrame.fExecutable = code.value()
-										simpleFrame.fBuiltins = fn.funcBuiltins
-										simpleFrame.fGlobals = fn.funcGlobals
-										switch positional {
-										case 1:
-											simpleFrame.localsplus[0] = args[0]
-										case 2:
-											simpleFrame.localsplus[0], simpleFrame.localsplus[1] = args[0], args[1]
+									if fchunk := ts.framestack; fchunk != nil {
+										if fchunk.top == frameChunkLen && fchunk.next != nil {
+											fchunk = fchunk.next
+											ts.framestack = fchunk
 										}
-										newFrame = simpleFrame
+										if fchunk.top < frameChunkLen {
+											simpleFrame = &fchunk.frames[fchunk.top]
+											fchunk.top++
+											if fchunk.top > fchunk.dirty {
+												fchunk.dirty = fchunk.top
+											}
+											simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+code.coFramesize : chunk.top+code.coFramesize]
+											chunk.top += code.coFramesize
+											if chunk.top > chunk.dirty {
+												chunk.dirty = chunk.top
+											}
+										}
 									}
+								}
+								if simpleFrame != nil {
+									simpleFrame.fExecutable = code.value()
+									simpleFrame.previous = frame
+									simpleFrame.fFuncobj = valueOf(fn)
+									simpleFrame.fGlobals = fn.funcGlobals
+									simpleFrame.fBuiltins = fn.funcBuiltins
+									simpleFrame.fLocals = NULL
+									simpleFrame.frameObj = nil
+									simpleFrame.instrPtr = 0
+									simpleFrame.owner = FRAME_OWNED_BY_THREAD
+									simpleFrame.isEntry = false
+									simpleFrame.gen = nil
+									simpleFrame.initObj = NULL
+									switch positional {
+									case 1:
+										simpleFrame.localsplus[0] = args[0]
+									case 2:
+										simpleFrame.localsplus[0], simpleFrame.localsplus[1] = args[0], args[1]
+									}
+									for i := positional; i < code.coNlocalsplus; i++ {
+										simpleFrame.localsplus[i].O = nil
+									}
+									framestressPoisonFrame(simpleFrame)
+									newFrame = simpleFrame
 								}
 							}
 							if newFrame == nil {
@@ -1470,7 +1796,22 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					(Py_IS_TYPE(callable, &PyCFunction_Type) || Py_IS_TYPE(callable, &PyCMethod_Type)) {
 					cf := cast[PyCFunctionObject](callable.O)
 					if meth, ok := cf.mMl.MlMeth.(methO); ok && isFunc(meth, builtin_len) {
-						if n, ok := quietLength(ts, args[0]); ok {
+						arg := args[0]
+						n := 0
+						fastLen := true
+						switch Py_TYPE(arg) {
+						case &PyList_Type:
+							n = PyList_GET_SIZE(asList(arg))
+						case &PyTuple_Type:
+							n = PyTuple_GET_SIZE(asTuple(arg))
+						case &PyUnicode_Type:
+							n = PyUnicode_GET_LENGTH(asStr(arg))
+						case &PyDict_Type:
+							n = asDict(arg).maUsed
+						default:
+							fastLen = false
+						}
+						if fastLen {
 							regs[in.A] = MakeInt(int64(n))
 							// Because orochi does not wait for a call site to specialize,
 							// this path must not let a first len() skip the pending-call
@@ -1591,6 +1932,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				}
 
 			case bytecode.OpCallEx: // CALL_FUNCTION_EX
+				framestressBeforeCall(ts)
 				base := int(in.B)
 				fn := regs[base]
 				callargs := regs[base+2]
@@ -1871,23 +2213,21 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				ts.currentFrame = frame
 				wasEntry := dying.isEntry
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
-					// The registers are dead, but their memory is the GC's
-					// scan of the datastack: references left in it would keep
-					// their objects alive past the return, where CPython's
-					// reference counts release them. Clearing the frame in
-					// one bulk write is the price of the reuse below. A frame
-					// object takes the precise clearing path instead because
-					// Python can still inspect it.
-					clearFrameRegisters(dying.localsplus)
-					dying.fLocals = NULL
-					dying.fFuncobj = NULL
+					// Neither the frame nor its registers are cleared here.
+					// The next push initializes every frame field and every
+					// fast local it does not bind; temporaries are written
+					// before they are read. The GC sweep drops the stale
+					// references left behind.
 					chunk := ts.datastack
-					if chunk == nil || chunk.previous != nil && chunk.top == len(dying.localsplus) || len(ts.framePool) == cap(ts.framePool) {
+					if chunk == nil || chunk.previous != nil && chunk.top == len(dying.localsplus) {
 						_PyThreadState_PopFrame(ts, dying)
 					} else {
 						chunk.top -= len(dying.localsplus)
-						*dying = _PyInterpreterFrame{}
-						ts.framePool = append(ts.framePool, dying)
+						fchunk := ts.framestack
+						fchunk.top--
+						if fchunk.top == 0 && fchunk.previous != nil {
+							ts.framestack = fchunk.previous
+						}
 					}
 				} else {
 					_PyEval_FrameClearAndPop(ts, dying)
@@ -1915,6 +2255,19 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				gen := frame.gen
 				gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
 				retval := regs[in.B]
+				// A suspended generator frame is no longer in the thread's
+				// frame chain, so the sweep cannot find it. Drop the
+				// temporaries dead at suspension here. The common path is
+				// only an atomic load of the per-code table and writes to
+				// the dead registers; the first use computes it out of line.
+				yl := code.coYieldLiveness.Load()
+				if yl == nil {
+					yl = python_compute_yield_liveness_slow(code)
+				}
+				dead := framestressDeadValue()
+				for _, r := range yl.dead[pc] {
+					regs[r].O = dead.O
+				}
 				ts.excInfo = gen.giExcState.previous
 				gen.giExcState.previous = nil
 				_Py_LeaveRecursiveCallPy(ts)
@@ -2287,6 +2640,16 @@ func callMethodDescrFast(ts *ThreadState, callable Value, args []Value, kwnames 
 	return res, true
 }
 
+// richCompareSlow is the non-small-int and non-exact-float operand path of
+// the comparison instructions. It is a call only off their fast paths.
+func richCompareSlow(ts *ThreadState, lhs, rhs Value, op int) Value {
+	res, handled := quietRichCompare(ts, lhs, rhs, op)
+	if handled {
+		return res
+	}
+	return PyObject_RichCompare(ts, lhs, rhs, op)
+}
+
 // regLoad and regStore access a validated register without a bounds check.
 // bytecode.Validate proves that every register operand of the code is in
 // the frame before it runs; the checks would otherwise be two comparisons
@@ -2304,23 +2667,6 @@ func regLoad(regs []Value, i int32) Value {
 
 func regStore(regs []Value, i int32, v Value) {
 	*(*Value)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), uintptr(i)*unsafe.Sizeof(Value{}))) = v
-}
-
-// compareInt64 compares a and b by the rich comparison op.
-func compareInt64(a, b int64, op int) bool {
-	switch op {
-	case Py_LT:
-		return a < b
-	case Py_LE:
-		return a <= b
-	case Py_EQ:
-		return a == b
-	case Py_NE:
-		return a != b
-	case Py_GT:
-		return a > b
-	}
-	return a >= b
 }
 
 // smallSliceBounds unpacks the start and the stop of a slice without step
@@ -2411,6 +2757,10 @@ func _PyEvalFramePushAndInitSimple(ts *ThreadState, fn *PyFunctionObject, args [
 	case 2:
 		frame.localsplus[0], frame.localsplus[1] = args[0], args[1]
 	}
+	for i := argcount; i < code.coNlocalsplus; i++ {
+		frame.localsplus[i].O = nil
+	}
+	framestressPoisonFrame(frame)
 	return frame, true
 }
 
@@ -2426,15 +2776,13 @@ func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value
 		return nil
 	}
 	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
+	framestressPoisonFrame(frame)
 	return frame
 }
 
 // clear_thread_frame pops frame, a frame of the thread.
 func clear_thread_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	if frame.frameObj == nil {
-		clearFrameRegisters(frame.localsplus)
-		frame.fLocals = NULL
-		frame.fFuncobj = NULL
 		if _PyThreadState_PopFrameFast(ts, frame) {
 			return
 		}

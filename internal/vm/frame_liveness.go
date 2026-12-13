@@ -1,6 +1,7 @@
 // orochi's approximation of reference-count finalization for dead
-// temporaries, used when an exporter must decide whether memoryview exports
-// remain (memoryview_settle_exports, memoryview_exports.go).
+// temporaries and popped frames, used before garbage collections and when
+// an exporter must decide whether memoryview exports remain
+// (memoryview_settle_exports, memoryview_exports.go).
 
 package vm
 
@@ -22,27 +23,210 @@ func python_clear_dead_registers(ts *ThreadState) {
 	// may be in the current Python frame or in any caller suspended behind
 	// it (shared_memory.close is the example that needs the caller chain).
 	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
-		if frame.fExecutable.IsNULL() {
+		python_clear_dead_frame_registers(frame)
+	}
+}
+
+// python_clear_dead_frame_registers drops the dead temporaries of one
+// frame. Only temporary registers are touched: fast locals are observable
+// through locals() and frame introspection.
+func python_clear_dead_frame_registers(frame *_PyInterpreterFrame) {
+	python_clear_dead_frame_registers_at(frame, frame.instrPtr, -1)
+}
+
+// python_clear_dead_frame_registers_at clears the temporaries dead at pc,
+// except preserve. A suspended Yield uses the next instruction's pc: its
+// inputs have already been consumed and its output is written when the
+// generator resumes, so neither is live while it is suspended.
+func python_clear_dead_frame_registers_at(frame *_PyInterpreterFrame, pc int, preserve int32) {
+	dead := framestressDeadValue()
+	if frame.fExecutable.IsNULL() {
+		return
+	}
+	code := _PyFrame_GetCode(frame)
+	liveIn := code.liveInRegisters()
+	if pc < 0 || pc >= len(liveIn) {
+		return
+	}
+	live := liveIn[pc]
+	for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
+		if int32(r) == preserve {
 			continue
 		}
-		code := _PyFrame_GetCode(frame)
-		pc := frame.instrPtr
-		liveIn := code.liveInRegisters()
-		if pc < 0 || pc >= len(liveIn) {
-			continue
-		}
-		live := liveIn[pc]
-		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
-			word := uint(r) / 64
-			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
-				frame.localsplus[r] = NULL
+		word := uint(r) / 64
+		if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
+			if frame.localsplus[r].O != dead.O {
+				frame.localsplus[r].O = dead.O
 			}
 		}
 	}
 }
 
+// python_suspended_yield_live_registers returns the temporaries live in a
+// frame suspended at the Yield at yieldPC. Normal resumption continues at
+// yieldPC+1 after writing the sent value to the Yield's output, so that
+// output is not live while the generator is suspended. close() and throw()
+// instead raise at the Yield itself, so the registers live into a handler
+// covering the Yield stay live too. preserve is the yield-from iterator
+// register, which close() and throw() can use even when ordinary dataflow
+// no longer reads it.
+func python_compute_suspended_yield_live_registers(code *PyCodeObject, yieldPC int, preserve int32) []uint64 {
+	liveIn := code.liveInRegisters()
+	pc := yieldPC + 1
+	if pc < 0 || pc >= len(liveIn) {
+		return nil
+	}
+	normal := liveIn[pc]
+	live := append([]uint64(nil), normal...)
+	for _, h := range code.coExceptiontable {
+		if int(h.Start) <= yieldPC && yieldPC < int(h.End) && int(h.Target) < len(liveIn) {
+			for i, x := range liveIn[int(h.Target)] {
+				live[i] |= x
+			}
+			break
+		}
+	}
+	if yieldPC >= 0 && yieldPC < len(code.code) {
+		out := code.code[yieldPC].A
+		if out >= 0 && out != preserve && int(out) < code.coFramesize {
+			live[uint(out)/64] &^= uint64(1) << (uint(out) % 64)
+		}
+	}
+	if preserve >= 0 && int(preserve) < code.coFramesize {
+		live[uint(preserve)/64] |= uint64(1) << (uint(preserve) % 64)
+	}
+	return live
+}
+
+// pythonYieldLiveness is the suspended-Yield liveness table of a code
+// object: live is a bit set per instruction for gc.get_referents, and dead
+// the same information as the registers OpYield clears. Both are immutable
+// after publication.
+type pythonYieldLiveness struct {
+	live [][]uint64
+	dead [][]int32
+}
+
+// python_compute_yield_liveness_slow computes and publishes the table of
+// code. The fast path is an atomic load of coYieldLiveness at OpYield.
+func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness {
+	code.coYieldLiveMu.Lock()
+	defer code.coYieldLiveMu.Unlock()
+	if y := code.coYieldLiveness.Load(); y != nil {
+		return y
+	}
+	y := &pythonYieldLiveness{
+		live: make([][]uint64, len(code.code)),
+		dead: make([][]int32, len(code.code)),
+	}
+	for pc, in := range code.code {
+		if in.Op != bytecode.OpYield {
+			continue
+		}
+		preserve := int32(-1)
+		if in.Flags&1 != 0 {
+			preserve = in.C
+		}
+		y.live[pc] = python_compute_suspended_yield_live_registers(code, pc, preserve)
+		for r := code.coNlocalsplus; r < code.coFramesize; r++ {
+			word := uint(r) / 64
+			if int(word) >= len(y.live[pc]) || y.live[pc][word]&(uint64(1)<<(uint(r)%64)) == 0 {
+				y.dead[pc] = append(y.dead[pc], int32(r))
+			}
+		}
+	}
+	code.coYieldLiveness.Store(y)
+	return y
+}
+
+// python_yield_liveness returns the table of code, computing it on first use.
+func python_yield_liveness(code *PyCodeObject) *pythonYieldLiveness {
+	if y := code.coYieldLiveness.Load(); y != nil {
+		return y
+	}
+	return python_compute_yield_liveness_slow(code)
+}
+
+// python_suspended_yield_live_registers is the suspended-Yield liveness of
+// code at yieldPC. The bit set must not be changed.
+func python_suspended_yield_live_registers(code *PyCodeObject, yieldPC int) []uint64 {
+	y := python_yield_liveness(code)
+	if yieldPC < 0 || yieldPC >= len(y.live) {
+		return nil
+	}
+	return y.live[yieldPC]
+}
+
+// python_sweep_thread_frames drops references that the datastack and its
+// frames still hold after CPython's reference counts would have dropped
+// them. Popped frame structs are zeroed, datastack slots above every
+// chunk's top become NULL, and live frames lose the temporaries dead at
+// their current instruction. The sweeping thread must hold the GIL.
+//
+// Every store is an ordinary Go pointer store, never an unsafe view or a
+// non-write-barrier memory clear: the barrier shades a pointer it removes
+// while the collector marks. That matters when Go code still holds the
+// same object in a local (a return value is the ordinary case) but the
+// datastack copy was its only heap reference.
+func python_sweep_thread_frames(ts *ThreadState) {
+	dead := framestressDeadValue()
+	for chunk := ts.frameChunks; chunk != nil; chunk = chunk.next {
+		limit := chunk.dirty
+		if chunk.top > limit {
+			limit = chunk.top
+		}
+		for i := chunk.top; i < limit; i++ {
+			chunk.frames[i] = _PyInterpreterFrame{}
+		}
+		chunk.dirty = chunk.top
+	}
+	clearData := func(chunk *datastackChunk) {
+		limit := chunk.dirty
+		if chunk.top > limit {
+			limit = chunk.top
+		}
+		for i := chunk.top; i < limit; i++ {
+			if chunk.data[i].O != dead.O {
+				chunk.data[i].O = dead.O
+			}
+		}
+		chunk.dirty = chunk.top
+	}
+	for chunk := ts.datastack; chunk != nil; chunk = chunk.previous {
+		clearData(chunk)
+	}
+	if spare := ts.spareChunk; spare != nil {
+		clearData(spare)
+	}
+	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
+		python_clear_dead_frame_registers(frame)
+	}
+}
+
+// python_sweep_all_frames sweeps every thread state of ts's interpreter.
+func python_sweep_all_frames(ts *ThreadState) {
+	interp := ts.interp
+	if interp == nil {
+		python_sweep_thread_frames(ts)
+		return
+	}
+	swept := false
+	HEAD_LOCK(interp)
+	for thread := interp.threads.head; thread != nil; thread = thread.next {
+		python_sweep_thread_frames(thread)
+		if thread == ts {
+			swept = true
+		}
+	}
+	HEAD_UNLOCK(interp)
+	if !swept {
+		python_sweep_thread_frames(ts)
+	}
+}
+
 // liveInRegisters is the per-instruction liveness of the code object's
-// temporary registers, computed once. It is the same dataflow analysis the
+// temporary registers, computed once. The current instruction's outputs
+// count as live because its Go code may hold a slice of them. It is the same dataflow analysis the
 // register compactor ran when the code was made; the export conflict scan
 // and python_clear_dead_registers read it, so it must not be recomputed on
 // every conflict (its cost would grow with the code object), and the scan
@@ -50,7 +234,7 @@ func python_clear_dead_registers(ts *ThreadState) {
 // object, so sync.Once publishes it.
 func (code *PyCodeObject) liveInRegisters() [][]uint64 {
 	code.coLiveInOnce.Do(func() {
-		code.coLiveIn = bytecode.LiveInRegisters(&bytecode.Code{
+		code.coLiveIn = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
 			Instrs:   code.code,
 			Handlers: code.coExceptiontable,
 			NRegs:    code.coStacksize,

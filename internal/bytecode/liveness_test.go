@@ -51,3 +51,25 @@ func TestLiveInRegistersProtectedWrite(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveInRegistersHandlerEntryWrite checks that the exception register
+// does not keep its old temporary alive into a handler: the exceptional edge
+// itself writes that register before the handler's first instruction.
+func TestLiveInRegistersHandlerEntryWrite(t *testing.T) {
+	co := &Code{
+		NRegs: 3,
+		Instrs: []Instr{
+			{Op: OpLoadNone, A: 1}, // 0: r1 has a temporary value
+			{Op: OpNop},            // 1: protected; may raise
+			{Op: OpLoadNone, A: 0},
+			{Op: OpReturn, A: 0},
+			{Op: OpToBool, A: 2, B: 1}, // 4: the handler reads the exception
+			{Op: OpReturn, A: 2},
+		},
+		Handlers: []Handler{{Start: 1, End: 2, Target: 4, Reg: 1}},
+	}
+	exact := LiveInRegisters(co, 0)
+	if liveAt(exact, 1, 1) {
+		t.Errorf("r1's old value is live into the handler that overwrites it")
+	}
+}

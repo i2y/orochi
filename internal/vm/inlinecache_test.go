@@ -149,3 +149,55 @@ shadow_target = 'again'
 print('shadow-restored', read_shadowed())
 `)
 }
+
+// TestLoadNameModuleCacheSameAsCPython exercises the module-level LOAD_NAME
+// form of the global and builtin cache. The loops keep each load at one call
+// site while values, shapes and shadowing change around it.
+func TestLoadNameModuleCacheSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import builtins
+
+out = []
+module_cache_value = 1
+for _ in range(5):
+    out.append(module_cache_value)
+    module_cache_value += 1
+print('module-global-mutating', out)
+
+missing_result = []
+for _ in range(3):
+    try:
+        module_cache_missing
+    except NameError as e:
+        missing_result.append((type(e).__name__, str(e)))
+print('module-missing', missing_result)
+
+builtins.module_cache_builtin = 'added'
+builtin_seen = []
+for _ in range(3):
+    builtin_seen.append(module_cache_builtin)
+builtins.module_cache_builtin = 'changed'
+for _ in range(3):
+    builtin_seen.append(module_cache_builtin)
+del builtins.module_cache_builtin
+try:
+    module_cache_builtin
+except NameError as e:
+    builtin_seen.append((type(e).__name__, str(e)))
+print('module-builtin', builtin_seen)
+
+shadowed_module_builtin = 'global'
+shadowed_seen = []
+for _ in range(3):
+    shadowed_seen.append(shadowed_module_builtin)
+del shadowed_module_builtin
+builtins.shadowed_module_builtin = 'builtin'
+for _ in range(3):
+    shadowed_seen.append(shadowed_module_builtin)
+shadowed_module_builtin = 'restored'
+for _ in range(3):
+    shadowed_seen.append(shadowed_module_builtin)
+del builtins.shadowed_module_builtin
+print('module-shadow', shadowed_seen)
+`)
+}

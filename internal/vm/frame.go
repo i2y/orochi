@@ -7,8 +7,8 @@
 // orochi: the thread's frames and their localsplus (_PyThreadState_PushFrame
 // and _PyThreadState_PopFrame, Python/pystate.c) are here too. Left out are
 // _PyFrame_Traverse (Go's collector traces frames), the stack pointer of
-// CPython's frames (orochi's bytecode addresses registers: every register
-// of the localsplus is live, see _PyInterpreterFrame), and
+// CPython's frames (orochi's bytecode addresses registers, whose liveness
+// replaces the stack pointer), and
 // PyUnstable_ExecutableKinds (a table for debuggers that read CPython's
 // frames from another process). PyUnstable_InterpreterFrame_GetLine of
 // Python/frame.c is in genobject.go, which uses it.
@@ -31,10 +31,9 @@ const (
 // orochi: C's stackpointer is gone. CPython's frame holds its locals,
 // cells and free variables, then a value stack whose top the stack pointer
 // marks; orochi's localsplus holds the locals, cells and free variables,
-// then the temporary registers, which are all live while the frame runs.
-// Where CPython reads or clears the values below the stack pointer,
-// orochi reads or clears every register; clearing a frame
-// (_PyFrame_ClearLocals) sets them to NULL.
+// then the temporary registers. Temporaries are written before they are
+// read; dead ones may be stale until the frame sweep, and clearing a frame
+// (_PyFrame_ClearLocals) sets every register to NULL.
 type _PyInterpreterFrame struct {
 	fExecutable Value // code object or None
 	previous    *_PyInterpreterFrame
@@ -102,12 +101,22 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.instrPtr = src.instrPtr
 	dest.initObj = src.initObj
 	dest.localsplus = make([]Value, len(src.localsplus))
-	copy(dest.localsplus, src.localsplus)
+	// A frame object exposes only fast locals, cells and free variables;
+	// execution never resumes in the copy, so its temporaries are dead.
+	nlocals := len(src.localsplus)
+	if src.fExecutable.O != nil && src.fExecutable.O.ObType == &PyCode_Type {
+		nlocals = asCode(src.fExecutable).coNlocalsplus
+		if nlocals > len(src.localsplus) {
+			nlocals = len(src.localsplus)
+		}
+	}
+	copy(dest.localsplus[:nlocals], src.localsplus[:nlocals])
 }
 
 // _PyFrame_Initialize sets up frame to run code as the function fn with
-// the locals mapping locals (or NULL). orochi: the localsplus of a frame
-// that the thread pushes are NULL already (C's null_locals_from sets them).
+// the locals mapping locals (or NULL). Its caller initializes the fast
+// locals that argument binding does not write; temporaries need no
+// initialization because validated bytecode writes them before reading them.
 func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObject, locals Value, code *PyCodeObject, previous *_PyInterpreterFrame) {
 	frame.previous = previous
 	frame.fFuncobj = valueOf(fn)
@@ -190,11 +199,65 @@ type datastackChunk struct {
 	previous *datastackChunk
 	data     []Value
 	top      int
+	// dirty is the high-water mark of slots written since the last sweep.
+	// Slots at and above dirty have never held a live reference since they
+	// were last cleared, so the sweep need not scan them.
+	dirty int
+}
+
+// frameChunkLen is the number of frame structs in a chunk of a thread's
+// frame stack.
+const frameChunkLen = 64
+
+// frameChunk is a chunk of frame structs. The chunks never move or resize,
+// so a frame object can point at a frame for as long as the frame runs.
+type frameChunk struct {
+	previous *frameChunk
+	next     *frameChunk
+	frames   [frameChunkLen]_PyInterpreterFrame
+	top      int
+	// dirty is the high-water mark of frames written since the last sweep.
+	dirty int
+}
+
+// pushFrameStruct takes the next frame struct of the thread.
+func pushFrameStruct(ts *ThreadState) *_PyInterpreterFrame {
+	chunk := ts.framestack
+	if chunk == nil {
+		chunk = &frameChunk{}
+		ts.frameChunks = chunk
+		ts.framestack = chunk
+	} else if chunk.top == frameChunkLen {
+		next := chunk.next
+		if next == nil {
+			next = &frameChunk{previous: chunk}
+			chunk.next = next
+		}
+		chunk = next
+		ts.framestack = chunk
+	}
+	frame := &chunk.frames[chunk.top]
+	chunk.top++
+	if chunk.top > chunk.dirty {
+		chunk.dirty = chunk.top
+	}
+	return frame
+}
+
+// popFrameStruct steps the frame stack back over its last frame. Nothing
+// is cleared here: a push writes every field before use, and the GC sweep
+// drops references held by popped frames.
+func popFrameStruct(ts *ThreadState) {
+	chunk := ts.framestack
+	chunk.top--
+	if chunk.top == 0 && chunk.previous != nil {
+		ts.framestack = chunk.previous
+	}
 }
 
 // _PyThreadState_PushFrame returns a frame of the thread with size Values
-// of localsplus, all NULL. orochi: the frames' structs are pooled per
-// thread, and their localsplus come from chunks that are never moved, so a
+// of localsplus. orochi: the frames' structs are values in pointer-stable
+// chunks, and their localsplus come from chunks that are never moved, so a
 // slice of the registers stays valid while the frame lives.
 func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
 	chunk := ts.datastack
@@ -212,19 +275,16 @@ func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
 		}
 		ts.datastack = chunk
 	}
-	var frame *_PyInterpreterFrame
-	if n := len(ts.framePool); n > 0 {
-		frame = ts.framePool[n-1]
-		ts.framePool = ts.framePool[:n-1]
-	} else {
-		frame = new(_PyInterpreterFrame)
-	}
+	frame := pushFrameStruct(ts)
 	frame.localsplus = chunk.data[chunk.top : chunk.top+size : chunk.top+size]
 	chunk.top += size
+	if chunk.top > chunk.dirty {
+		chunk.dirty = chunk.top
+	}
 	return frame
 }
 
-// _PyThreadState_PushFrameFast is the reusable-frame, same-chunk path of
+// _PyThreadState_PushFrameFast is the same-chunk path of
 // _PyThreadState_PushFrame. It is deliberately small enough for the Go
 // compiler to inline into the call instruction; false is not an error, only
 // a request for the full path.
@@ -233,36 +293,47 @@ func _PyThreadState_PushFrameFast(ts *ThreadState, size int) (*_PyInterpreterFra
 	if chunk == nil || chunk.top+size > len(chunk.data) {
 		return nil, false
 	}
-	n := len(ts.framePool)
-	if n == 0 {
+	fchunk := ts.framestack
+	if fchunk == nil {
 		return nil, false
 	}
-	frame := ts.framePool[n-1]
-	ts.framePool = ts.framePool[:n-1]
-	frame.localsplus = chunk.data[chunk.top : chunk.top+size]
+	if fchunk.top == frameChunkLen {
+		if fchunk.next == nil {
+			return nil, false
+		}
+		fchunk = fchunk.next
+		ts.framestack = fchunk
+	}
+	frame := &fchunk.frames[fchunk.top]
+	fchunk.top++
+	if fchunk.top > fchunk.dirty {
+		fchunk.dirty = fchunk.top
+	}
+	frame.localsplus = chunk.data[chunk.top : chunk.top+size : chunk.top+size]
 	chunk.top += size
+	if chunk.top > chunk.dirty {
+		chunk.dirty = chunk.top
+	}
 	return frame, true
 }
 
-// _PyThreadState_PopFrameFast is the ordinary same-chunk, pooled-frame
-// path of _PyThreadState_PopFrame. False means the uncommon chunk or pool
+// _PyThreadState_PopFrameFast is the ordinary same-chunk path of
+// _PyThreadState_PopFrame. False means the uncommon datastack-chunk
 // transition needs the full path.
 func _PyThreadState_PopFrameFast(ts *ThreadState, frame *_PyInterpreterFrame) bool {
 	chunk := ts.datastack
-	if chunk == nil || chunk.previous != nil && chunk.top == len(frame.localsplus) ||
-		len(ts.framePool) == cap(ts.framePool) {
+	if chunk == nil || chunk.previous != nil && chunk.top == len(frame.localsplus) {
 		return false
 	}
 	chunk.top -= len(frame.localsplus)
-	*frame = _PyInterpreterFrame{}
-	ts.framePool = append(ts.framePool, frame)
+	popFrameStruct(ts)
 	return true
 }
 
 // _PyThreadState_PopFrame gives the frame and its localsplus back to the
-// thread. The frame must be the last one pushed, and cleared
-// (_PyFrame_ClearExceptCode sets its registers to NULL, which the next
-// frame pushed relies on).
+// thread. The frame must be the last one pushed. Neither the frame nor its
+// registers are cleared here; pushes initialize what they use, and the GC
+// sweep drops stale references.
 func _PyThreadState_PopFrame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	chunk := ts.datastack
 	n := len(frame.localsplus)
@@ -272,8 +343,7 @@ func _PyThreadState_PopFrame(ts *ThreadState, frame *_PyInterpreterFrame) {
 		chunk.previous = nil
 		ts.spareChunk = chunk
 	}
-	*frame = _PyInterpreterFrame{}
-	ts.framePool = append(ts.framePool, frame)
+	popFrameStruct(ts)
 }
 
 // PyFrameObject is a frame object (CPython's struct _frame): the Python
@@ -406,23 +476,4 @@ func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
 		return -1
 	}
 	return int(co.coPositions[i].Line)
-}
-
-// clearFrameRegisters zeroes the registers of a dead frame, so that its
-// objects are not kept alive past the return (CPython's reference counts
-// release them) and the datastack memory is all-NULL for the next push.
-// orochi: every store goes through Go's write barrier, which shades the
-// pointer being removed while the collector marks. That is needed here: a
-// value the goroutine still holds only in a Go variable (the return value,
-// between this call and its store in the caller's register) may be reachable
-// from nowhere else, and removing it from a datastack the collector has not
-// scanned yet without the barrier would let the collector free it. The loop
-// stores the fields one by one (clear() of a []Value calls typedmemclr, which
-// costs more on the small frames of calls); when the collector is not
-// marking, each barrier is a test of a flag.
-func clearFrameRegisters(regs []Value) {
-	for i := len(regs) - 1; i >= 0; i-- {
-		regs[i].O = nil
-		regs[i].N = 0
-	}
 }

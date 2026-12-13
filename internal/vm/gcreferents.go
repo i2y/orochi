@@ -17,6 +17,7 @@
 package vm
 
 import (
+	"github.com/i2y/orochi/internal/bytecode"
 	"reflect"
 	"unsafe"
 )
@@ -124,15 +125,35 @@ func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
 	s.visit(t.HtModule)
 }
 
-// gcTraverseInterpreterFrame is _PyFrame_Traverse. orochi: every
-// register of the localsplus is live (frame.go), where CPython visits the
-// values below the stack pointer.
+// gcTraverseInterpreterFrame is _PyFrame_Traverse. Fast locals, cells and
+// free variables are frame state; temporary registers approximate the
+// values below CPython's stack pointer, so only the temporaries live at
+// the frame's instruction are referents. Dead temporaries may be NULL, or
+// poison in a framestress build, but are never Python objects.
 func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame) {
 	visitPointer(s, frame.frameObj)
 	s.visit(frame.fLocals)
 	s.visit(frame.fFuncobj)
 	s.visit(frame.fExecutable)
-	for _, v := range frame.localsplus {
+	if frame.fExecutable.IsNULL() {
+		return
+	}
+	code := _PyFrame_GetCode(frame)
+	var live []uint64
+	liveIn := code.liveInRegisters()
+	if frame.owner == FRAME_OWNED_BY_GENERATOR && frame.instrPtr >= 0 && frame.instrPtr < len(code.code) &&
+		code.code[frame.instrPtr].Op == bytecode.OpYield {
+		live = python_suspended_yield_live_registers(code, frame.instrPtr)
+	} else if frame.instrPtr >= 0 && frame.instrPtr < len(liveIn) {
+		live = liveIn[frame.instrPtr]
+	}
+	for r, v := range frame.localsplus {
+		if r >= code.coNlocalsplus {
+			word := uint(r) / 64
+			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
+				continue
+			}
+		}
 		s.visit(v)
 	}
 }

@@ -35,27 +35,6 @@ func quietFloatArith(op bytecode.Op, lhs, rhs Value) (Value, bool) {
 	return NULL, false
 }
 
-// quietFloatCompare compares two exact floats.
-func quietFloatCompare(lhs, rhs Value, op int) (Value, bool) {
-	if lhs.O != floatObject || rhs.O != floatObject {
-		return NULL, false
-	}
-	a, b := lhs.inlineFloat(), rhs.inlineFloat()
-	switch op {
-	case Py_LT:
-		return PyBool_FromLong(a < b), true
-	case Py_LE:
-		return PyBool_FromLong(a <= b), true
-	case Py_EQ:
-		return PyBool_FromLong(a == b), true
-	case Py_NE:
-		return PyBool_FromLong(a != b), true
-	case Py_GT:
-		return PyBool_FromLong(a > b), true
-	}
-	return PyBool_FromLong(a >= b), true
-}
-
 // quietBinaryOp performs op for exact built-in operand types. handled is
 // false when the operands are not an exact-type combination this fast path
 // covers; a NULL result with handled true is an error to propagate.

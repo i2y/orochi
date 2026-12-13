@@ -1165,6 +1165,13 @@ func _Py_HandlePending(tstate *ThreadState) int {
 		}
 	}
 
+	/* Frame sweep requested by the Go GC cycle watcher: this thread
+	 * holds the GIL here, as the sweep requires. */
+	if (breaker & _PY_FRAME_SWEEP_BIT) != 0 {
+		_Py_unset_eval_breaker_bit(tstate, _PY_FRAME_SWEEP_BIT)
+		python_sweep_thread_frames(tstate)
+	}
+
 	/* GC scheduled to run */
 	if (breaker & _PY_GC_SCHEDULED_BIT) != 0 {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)

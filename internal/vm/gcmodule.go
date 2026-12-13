@@ -196,6 +196,33 @@ func _PyGC_InitState(gcstate *GCState) {
 	gcstate.initialized = true
 }
 
+// frameSweepSentinel observes Go's GC cycles. It holds its interpreter
+// weakly: when the interpreter is gone the finalizer simply does not re-arm
+// itself, and the sentinel dies too.
+type frameSweepSentinel struct {
+	interp weak.Pointer[Interpreter]
+}
+
+// startFrameSweepSentinel arranges a frame sweep request after every Go GC
+// cycle. The finalizer runs on a runtime goroutine, so it only sets eval
+// breaker bits; Python threads sweep when they next hold the GIL.
+func startFrameSweepSentinel(interp *Interpreter) {
+	sentinel := &frameSweepSentinel{interp: weak.Make(interp)}
+	runtime.SetFinalizer(sentinel, frameSweepCycle)
+}
+
+// frameSweepCycle runs once per Go GC cycle and re-arms itself. It must not
+// run Python code or sweep frames here: it neither holds the GIL nor runs
+// on a Python thread.
+func frameSweepCycle(sentinel *frameSweepSentinel) {
+	interp := sentinel.interp.Value()
+	if interp == nil {
+		return
+	}
+	_Py_set_eval_breaker_bit_all(interp, _PY_FRAME_SWEEP_BIT)
+	runtime.SetFinalizer(sentinel, frameSweepCycle)
+}
+
 // _PyGC_Init makes gc.garbage and gc.callbacks of interp.
 func _PyGC_Init(interp *Interpreter) PyStatus {
 	gcstate := &interp.gc
@@ -364,6 +391,11 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	for i := 0; i <= generation; i++ {
 		gcstate.generations[i].count = 0
 	}
+
+	// orochi: frames and datastack slots can still hold references that
+	// CPython's reference counts dropped. Drop those stale references in
+	// every thread before Go's collector traces the heap.
+	python_sweep_all_frames(ts)
 
 	// orochi: in place of finding the unreachable objects, clearing
 	// their weak references, calling the callbacks and finalizers and

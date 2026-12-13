@@ -3,9 +3,9 @@ package bytecode
 import "sort"
 
 // Register compaction. The compiler emits a fresh temporary for every
-// value of an expression. Frames clear every register when they return, so
-// the width of that untouched temporary area is part of the cost of every
-// call. CompactRegisters renumbers the temporaries of valid bytecode so
+// value of an expression. The width of that temporary area is part of the
+// datastack memory every call uses. CompactRegisters renumbers the
+// temporaries of valid bytecode so
 // whose live ranges do not overlap share a register. It changes no opcode
 // or operand encoding: the result is the same register bytecode with a
 // smaller NRegs.
@@ -203,18 +203,34 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 			}
 		}
 	}
+	handlerDefs := make([][]uint64, n)
+	for i := range handlerDefs {
+		handlerDefs[i] = bitset(total)
+	}
 	for _, h := range co.Handlers {
 		for pc := int(h.Start); pc < int(h.End); pc++ {
 			protected[pc] = true
 		}
 		// The exception value (and lasti when present) is written on the
-		// edge into the handler even when the handler never reads it: it
-		// must not clobber a temporary that stays live across the edge.
-		if keepTemp(h.Reg) {
-			setBit(uses[int(h.Target)], h.Reg)
-		}
-		if h.Lasti && keepTemp(h.Reg+1) {
-			setBit(uses[int(h.Target)], h.Reg+1)
+		// edge into the handler. The compactor must not clobber a temporary
+		// that stays live across the edge, which it approximates by keeping
+		// the entry registers occupied. Exact liveness instead removes them
+		// from the edge's input: the handler reads the exception just written
+		// there, not the temporary the protected body held in the register.
+		if exactKill {
+			if keepTemp(h.Reg) {
+				setBit(handlerDefs[int(h.Target)], h.Reg)
+			}
+			if h.Lasti && keepTemp(h.Reg+1) {
+				setBit(handlerDefs[int(h.Target)], h.Reg+1)
+			}
+		} else {
+			if keepTemp(h.Reg) {
+				setBit(uses[int(h.Target)], h.Reg)
+			}
+			if h.Lasti && keepTemp(h.Reg+1) {
+				setBit(uses[int(h.Target)], h.Reg+1)
+			}
 		}
 	}
 
@@ -251,6 +267,11 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 		}
 	}
 
+	unionHandler := func(dst []uint64, target int) {
+		for i, x := range in[target] {
+			dst[i] |= x &^ handlerDefs[target][i]
+		}
+	}
 	nextIn := bitset(total)
 	changed := true
 	for changed {
@@ -268,12 +289,12 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 					nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
 				}
 				for _, q := range hsucc[pc] {
-					unionInto(out[pc], in[q])
-					unionInto(nextIn, in[q])
+					unionHandler(out[pc], q)
+					unionHandler(nextIn, q)
 				}
 			} else {
 				for _, q := range hsucc[pc] {
-					unionInto(out[pc], in[q])
+					unionHandler(out[pc], q)
 				}
 				if protected[pc] {
 					for i, u := range uses[pc] {
@@ -303,6 +324,23 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 // costs it a little sharing). The bit sets must not be changed.
 func LiveInRegisters(co *Code, locals int) [][]uint64 {
 	in, _ := liveness(co, locals, true)
+	return in
+}
+
+// LiveInOrWrittenRegisters is LiveInRegisters with the outputs of each
+// instruction added at that instruction. A sweep may hold a slice of the
+// outputs while Go code of the instruction runs, so those registers are
+// live there even when no later instruction reads the old values.
+func LiveInOrWrittenRegisters(co *Code, locals int) [][]uint64 {
+	in, _ := liveness(co, locals, true)
+	total := locals + co.NRegs
+	for pc, ins := range co.Instrs {
+		for _, r := range regEffectsOf(co, ins).write {
+			if int(r) >= locals && int(r) < total {
+				in[pc][uint(r)/64] |= 1 << (uint(r) % 64)
+			}
+		}
+	}
 	return in
 }
 

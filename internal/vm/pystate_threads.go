@@ -566,7 +566,8 @@ func _PyThreadState_New(interp *Interpreter, whence int) *ThreadState {
 func clear_datastack(tstate *ThreadState) {
 	tstate.datastack = nil
 	tstate.spareChunk = nil
-	tstate.framePool = nil
+	tstate.frameChunks = nil
+	tstate.framestack = nil
 }
 
 // PyThreadState_Clear clears the state of tstate, which runs no Python code
