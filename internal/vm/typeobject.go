@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 	"weak"
 )
@@ -296,9 +297,13 @@ const (
 	_Py_ATTR_CACHE_UNUSED           = 30000 // (see tp_versions_used)
 )
 
-// nextGlobalVersionTag is the next version tag of a static type, which
-// only initStaticTypes assigns.
-var nextGlobalVersionTag uint32 = 1
+// nextGlobalVersionTag is the next version tag of a type with
+// Py_TPFLAGS_IMMUTABLETYPE. orochi: the static types are shared by the
+// interpreters, which run in parallel, so it is atomic where CPython takes
+// the type lock.
+var nextGlobalVersionTag atomic.Uint32
+
+func init() { nextGlobalVersionTag.Store(1) }
 
 // type_modified_unlocked invalidates any cached data for the specified
 // type and all subclasses. This function is called after the base
@@ -468,14 +473,24 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 			return false
 		}
 	}
-	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 && !staticTypesReady {
+	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
 		// static types
-		if nextGlobalVersionTag > _Py_MAX_GLOBAL_TYPE_VERSION_TAG {
-			// We have run out of version numbers
-			return false
+		// orochi: also a static type that PyType_Modified reset after
+		// start-up, such as ast.AST. The interpreters share it: a tag from
+		// one interpreter's counter could be the tag of a heap type of
+		// another, whose caches that key on tags would take one type for
+		// the other.
+		for {
+			tag := nextGlobalVersionTag.Load()
+			if tag > _Py_MAX_GLOBAL_TYPE_VERSION_TAG {
+				// We have run out of version numbers
+				return false
+			}
+			if nextGlobalVersionTag.CompareAndSwap(tag, tag+1) {
+				t.TpVersionTag = tag
+				break
+			}
 		}
-		t.TpVersionTag = nextGlobalVersionTag
-		nextGlobalVersionTag++
 	} else {
 		// heap types
 		if ts.interp.nextVersionTag == 0 {
