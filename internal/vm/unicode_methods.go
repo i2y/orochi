@@ -4342,6 +4342,7 @@ func init() {
 		layout: layoutOf[StrObject](0),
 	}
 	PyUnicodeIter_Type = TypeObject{
+		fastIter:    fastIterStr,
 		TpName:      "str_iterator",
 		TpBasicsize: 32, // sizeof(unicodeiterobject)
 		TpItemsize:  0,
@@ -4353,6 +4354,7 @@ func init() {
 		layout:      layoutOf[unicodeiterobject](0),
 	}
 	_PyUnicodeASCIIIter_Type = TypeObject{
+		fastIter:    fastIterStr,
 		TpName:      "str_ascii_iterator",
 		TpBasicsize: 32, // sizeof(unicodeiterobject)
 		TpGetattro:  PyObject_GenericGetAttr,

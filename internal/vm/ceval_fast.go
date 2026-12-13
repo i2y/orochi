@@ -585,8 +585,8 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 			iter := regs[in.B]
 			var next Value
 			fast := true
-			switch Py_TYPE(iter) {
-			case &PyListIter_Type:
+			switch Py_TYPE(iter).fastIter {
+			case fastIterList:
 				it := cast[_PyListIterObject](iter.O)
 				index := it.itIndex
 				if index < 0 {
@@ -599,7 +599,7 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					it.itIndex = index + 1
 					next = PyList_GET_ITEM(it.itSeq, index)
 				}
-			case &PyRangeIter_Type:
+			case fastIterRange:
 				it := cast[_PyRangeIterObject](iter.O)
 				if it.len <= 0 {
 					next = NULL
@@ -608,6 +608,120 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					it.start = result + it.step
 					it.len--
 					next = PyLong_FromLong(result)
+				}
+			// The kinds below are the steps of their tp_iternext that need
+			// no Go call. Each checks first for what makes its tp_iternext
+			// raise (a set or dict that changed during the iteration) and
+			// for a result that needs an allocation (a str character past
+			// Latin-1), and leaves those to the driver with the iterator
+			// unchanged.
+			case fastIterTuple:
+				it := cast[_PyTupleIterObject](iter.O)
+				if seq := it.itSeq; seq == nil {
+					next = NULL
+				} else if index := it.itIndex; index < len(seq.ObItem) {
+					it.itIndex = index + 1
+					next = seq.ObItem[index]
+				} else {
+					it.itSeq = nil
+					next = NULL
+				}
+			case fastIterDictKeys, fastIterDictValues:
+				di := cast[dictiterobject](iter.O)
+				if d := di.diDict; d == nil {
+					next = NULL
+				} else if di.diUsed != d.maUsed {
+					fast = false
+				} else {
+					entries := d.maKeys.dkEntries
+					n := d.maKeys.dkNentries
+					i := di.diPos
+					for i < n && entries[i].meValue.IsNULL() {
+						i++
+					}
+					if i >= n {
+						di.diDict = nil
+						next = NULL
+					} else if di.len == 0 {
+						fast = false
+					} else {
+						di.diPos = i + 1
+						di.len--
+						if Py_TYPE(iter).fastIter == fastIterDictKeys {
+							next = entries[i].meKey
+						} else {
+							next = entries[i].meValue
+						}
+					}
+				}
+			case fastIterStr:
+				it := cast[unicodeiterobject](iter.O)
+				if seq := it.it_seq; seq == nil {
+					next = NULL
+				} else if seq.kind != PyUnicode_1BYTE_KIND {
+					fast = false
+				} else if index := it.it_index; index < len(seq.data) {
+					it.it_index = index + 1
+					next = latin1[seq.data[index]].value()
+				} else {
+					it.it_seq = nil
+					next = NULL
+				}
+			case fastIterBytes:
+				it := cast[striterobject](iter.O)
+				if seq := it.itSeq; seq == nil {
+					next = NULL
+				} else if index := it.itIndex; index < len(seq.obSval) {
+					it.itIndex = index + 1
+					next = MakeInt(int64(seq.obSval[index]))
+				} else {
+					it.itSeq = nil
+					next = NULL
+				}
+			case fastIterByteArray:
+				it := cast[bytesiterobject](iter.O)
+				if index := it.it_index; index < 0 {
+					next = NULL
+				} else if seq := it.it_seq; index < seq.ob_size {
+					it.it_index = index + 1
+					next = MakeInt(int64(seq.ob_bytes[seq.ob_start+index]))
+				} else {
+					it.it_index = -1
+					it.it_seq = nil
+					next = NULL
+				}
+			case fastIterSet:
+				si := cast[setiterobject](iter.O)
+				if so := si.siSet; so == nil {
+					next = NULL
+				} else if si.siUsed != so.used {
+					fast = false
+				} else {
+					i := si.siPos
+					table := so.table
+					for i <= so.mask && (table[i].key.IsNULL() || Is(table[i].key, dummy)) {
+						i++
+					}
+					si.siPos = i + 1
+					if i <= so.mask {
+						si.len--
+						next = table[i].key
+					} else {
+						si.siSet = nil
+						next = NULL
+					}
+				}
+			case fastIterListReversed:
+				it := cast[listreviterobject](iter.O)
+				if index := it.itIndex; index < 0 {
+					next = NULL
+				} else if seq := it.itSeq; valid_index(index, len(seq.ObItem)) {
+					it.itIndex = index - 1
+					next = seq.ObItem[index]
+				} else {
+					it.itIndex = -1
+					it.itSeq = nil
+					next = NULL
 				}
 			default:
 				fast = false

@@ -4277,6 +4277,7 @@ func init() {
 			MlDoc: reduce_doc},
 	}
 	PyDictIterKey_Type = TypeObject{
+		fastIter:    fastIterDictKeys,
 		TpName:      "dict_keyiterator",
 		TpBasicsize: sizeofDictiterobject,
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -4287,6 +4288,7 @@ func init() {
 		layout:      layoutOf[dictiterobject](0),
 	}
 	PyDictIterValue_Type = TypeObject{
+		fastIter:    fastIterDictValues,
 		TpName:      "dict_valueiterator",
 		TpBasicsize: sizeofDictiterobject,
 		TpGetattro:  PyObject_GenericGetAttr,

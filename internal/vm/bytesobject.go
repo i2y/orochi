@@ -4159,6 +4159,7 @@ func init() {
 		layout:        layoutOf[PyBytesObject](0),
 	}
 	PyBytesIter_Type = TypeObject{
+		fastIter:    fastIterBytes,
 		TpName:      "bytes_iterator",
 		TpBasicsize: 32, // sizeof(striterobject)
 		TpGetattro:  PyObject_GenericGetAttr,

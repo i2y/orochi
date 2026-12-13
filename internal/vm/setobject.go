@@ -2543,6 +2543,7 @@ func init() {
 	}
 
 	PySetIter_Type = TypeObject{
+		fastIter:    fastIterSet,
 		TpName:      "set_iterator",
 		TpBasicsize: 48, // sizeof(setiterobject)
 		TpGetattro:  PyObject_GenericGetAttr,

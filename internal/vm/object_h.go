@@ -177,7 +177,10 @@ type TypeObject struct {
 	TpFinalize     destructor
 	TpVersionTag   uint32
 	tpVersionsUsed uint16
-	TpVectorcall   vectorcallfunc
+	// fastIter tags the built-in iterator types whose next step FOR_ITER
+	// takes in evalFast (see fastIterKind).
+	fastIter     fastIterKind
+	TpVectorcall vectorcallfunc
 
 	PyNumberMethods
 	PySequenceMethods

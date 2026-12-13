@@ -1067,6 +1067,7 @@ func init() {
 	}
 
 	PyTupleIter_Type = TypeObject{
+		fastIter:    fastIterTuple,
 		TpName:      "tuple_iterator",
 		TpBasicsize: 32, // sizeof(_PyTupleIterObject)
 		TpGetattro:  PyObject_GenericGetAttr,

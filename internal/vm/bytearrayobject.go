@@ -3393,6 +3393,7 @@ func init() {
 		layout:        layoutOf[PyByteArrayObject](0),
 	}
 	PyByteArrayIter_Type = TypeObject{
+		fastIter:    fastIterByteArray,
 		TpName:      "bytearray_iterator",
 		TpBasicsize: 32, // sizeof(bytesiterobject)
 		TpItemsize:  0,

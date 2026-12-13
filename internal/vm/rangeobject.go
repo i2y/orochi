@@ -1038,6 +1038,7 @@ func init() {
 		layout: layoutOf[rangeobject](0),
 	}
 	PyRangeIter_Type = TypeObject{
+		fastIter:    fastIterRange,
 		TpName:      "range_iterator",
 		TpBasicsize: 40,
 		TpGetattro:  PyObject_GenericGetAttr,

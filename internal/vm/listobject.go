@@ -3800,6 +3800,7 @@ func init() {
 	}
 
 	PyListIter_Type = TypeObject{
+		fastIter:    fastIterList,
 		TpName:      "list_iterator",
 		TpBasicsize: 32, // sizeof(_PyListIterObject)
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -3818,6 +3819,7 @@ func init() {
 	}
 
 	PyListRevIter_Type = TypeObject{
+		fastIter:    fastIterListReversed,
 		TpName:      "list_reverseiterator",
 		TpBasicsize: 32, // sizeof(listreviterobject)
 		TpGetattro:  PyObject_GenericGetAttr,
