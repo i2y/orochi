@@ -154,6 +154,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	var co, cp *PyCodeObject
 	var eq int
 	var consts1, consts2 Value
+	var coGeneric, cpGeneric []bytecode.Instr
 	var res Value
 
 	if (op != Py_EQ && op != Py_NE) ||
@@ -195,10 +196,12 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	}
 	// orochi: C compares the code units of the instructions without their
 	// specializations and instrumentation (_Py_GetBaseCodeUnit), skipping
-	// their inline caches; orochi's instructions have none of these, and
-	// compare whole: operation, flags and operands.
-	for i := range co.code {
-		if co.code[i] != cp.code[i] {
+	// their inline caches. The load-time forms of orochi's instructions
+	// likewise disappear here: their generic inverse is compared whole,
+	// operation, flags and operands.
+	coGeneric, cpGeneric = bytecode.Generalize(co.code), bytecode.Generalize(cp.code)
+	for i := range coGeneric {
+		if coGeneric[i] != cpGeneric[i] {
 			goto unequal
 		}
 	}
@@ -296,9 +299,9 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	SCRAMBLE_IN(uint64(int64(co.coFirstlineno)))
 	SCRAMBLE_IN(uint64(len(co.code))) // Py_SIZE(co)
 	// orochi: C scrambles in the operation and the argument of each
-	// instruction (see code_richcompare); here the operation, the flags
-	// and the operands.
-	for _, in := range co.code {
+	// instruction (see code_richcompare); here the generic inverse's
+	// operation, flags and operands.
+	for _, in := range bytecode.Generalize(co.code) {
 		SCRAMBLE_IN(uint64(in.Op))
 		SCRAMBLE_IN(uint64(in.Flags))
 		SCRAMBLE_IN(uint64(int64(in.A)))
@@ -322,6 +325,7 @@ func init() {
 		TpFlags:       Py_TPFLAGS_DEFAULT,
 		TpDoc:         "Create a code object.  Not for the faint of heart.",
 		TpRichcompare: code_richcompare,
+		TpNew:         code_new,
 		// offsetof(PyCodeObject, co_weakreflist)
 		TpWeaklistoffset: 144,
 		TpMembers: []PyMemberDef{
@@ -337,6 +341,9 @@ func init() {
 			readonlyValueMember("co_filename", func(c *PyCodeObject) Value { return c.coFilename.value() }),
 			readonlyValueMember("co_name", func(c *PyCodeObject) Value { return c.coName.value() }),
 			readonlyValueMember("co_qualname", func(c *PyCodeObject) Value { return c.coQualname.value() }),
+			readonlyValueMember("co_code", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
+			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return marshal_linetable(c) }),
+			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return marshal_exceptiontable(c) }),
 		},
 		layout: layoutOfWeak(0, func(c *PyCodeObject) **weakrefList { return &c.coWeakreflist }),
 	}
@@ -831,7 +838,8 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 		ncellvars == 0 && nfreevars == 0
 	co.coVersion = ts.interp.nextCodeVersion()
 
-	co.code = con.code
+	co.code = slices.Clone(con.code)
+	bytecode.Specialize(co.code, co.coExceptiontable)
 	co.coCaches = make([]inlineCache, len(co.code))
 	co.coLeaders = markCodeLeaders(co.code, co.coExceptiontable)
 }
@@ -885,6 +893,168 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}
 	init_code(ts, co, con)
 	return co
+}
+
+// validateAndCopyCodeTuple returns a tuple of exact strs equal to tup, or
+// NULL with an exception set: code_new's validate_and_copy_tuple.
+func validateAndCopyCodeTuple(ts *ThreadState, tup Value) Value {
+	items := make([]Value, PyTuple_GET_SIZE(asTuple(tup)))
+	for i := range items {
+		item := PyTuple_GET_ITEM(asTuple(tup), i)
+		if PyUnicode_CheckExact(item) {
+			items[i] = item
+		} else if !PyUnicode_Check(item) {
+			PyErr_Format(ts, PyExc_TypeError,
+				"name tuples must contain only strings, not '%.500s'",
+				Py_TYPE(item).TpName)
+			return NULL
+		} else {
+			item = _PyUnicode_Copy(asStr(item)).value()
+			if item.IsNULL() {
+				return NULL
+			}
+			items[i] = item
+		}
+	}
+	return tupleFromSlice(items).value()
+}
+
+// code_new is types.CodeType's constructor. Its codestring, linetable and
+// exceptiontable arguments are orochi's generic encoding, as co_code and
+// marshal's are; _PyCode_New specializes the decoded instructions when it
+// creates the object.
+func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	if kwds != nil && kwds.maUsed != 0 {
+		PyErr_SetString(ts, PyExc_TypeError, "code() takes no keyword arguments")
+		return NULL
+	}
+	nargs := len(args.ObItem)
+	if nargs < 16 {
+		PyErr_Format(ts, PyExc_TypeError, "code expected at least 16 arguments, got %d", nargs)
+		return NULL
+	}
+	if nargs > 18 {
+		PyErr_Format(ts, PyExc_TypeError, "code expected at most 18 arguments, got %d", nargs)
+		return NULL
+	}
+	ints := make([]int, 14)
+	intAt := func(i int) bool {
+		v := PyLong_AsInt(ts, args.ObItem[i])
+		if v == -1 && PyErr_Occurred(ts) != nil {
+			return false
+		}
+		ints[i] = v
+		return true
+	}
+	for _, i := range []int{0, 1, 2, 3, 4, 5, 13} {
+		if !intAt(i) {
+			return NULL
+		}
+	}
+	checkType := func(i int, ok func(Value) bool, name string) bool {
+		if !ok(args.ObItem[i]) {
+			PyErr_Format(ts, PyExc_TypeError, "code() argument %d must be %s, not %.200s", i+1, name, Py_TYPE(args.ObItem[i]).TpName)
+			return false
+		}
+		return true
+	}
+	isBytes := func(v Value) bool { return PyBytes_Check(v) }
+	isTuple := func(v Value) bool { return PyTuple_Check(v) }
+	isUnicode := func(v Value) bool { return PyUnicode_Check(v) }
+	for _, c := range []struct {
+		i    int
+		ok   func(Value) bool
+		name string
+	}{
+		{6, isBytes, "bytes"}, {7, isTuple, "tuple"}, {8, isTuple, "tuple"}, {9, isTuple, "tuple"},
+		{10, isUnicode, "str"}, {11, isUnicode, "str"}, {12, isUnicode, "str"},
+		{14, isBytes, "bytes"}, {15, isBytes, "bytes"},
+	} {
+		if !checkType(c.i, c.ok, c.name) {
+			return NULL
+		}
+	}
+	freevars, cellvars := PyTuple_New(0).value(), PyTuple_New(0).value()
+	if nargs >= 17 {
+		if !checkType(16, isTuple, "tuple") {
+			return NULL
+		}
+		freevars = args.ObItem[16]
+	}
+	if nargs == 18 {
+		if !checkType(17, isTuple, "tuple") {
+			return NULL
+		}
+		cellvars = args.ObItem[17]
+	}
+
+	argcount, posonlyargcount, kwonlyargcount := ints[0], ints[1], ints[2]
+	nlocals, stacksize, flags := ints[3], ints[4], ints[5]
+	firstlineno := ints[13]
+	coCode, coFilename, coName := args.ObItem[6], args.ObItem[10], args.ObItem[11]
+	if PySys_Audit(ts, "code.__new__", coCode, coFilename, coName,
+		argcount, posonlyargcount, kwonlyargcount, nlocals, stacksize, flags) < 0 {
+		return NULL
+	}
+	for _, c := range []struct {
+		v    int
+		name string
+	}{
+		{argcount, "argcount"}, {posonlyargcount, "posonlyargcount"},
+		{kwonlyargcount, "kwonlyargcount"}, {nlocals, "nlocals"},
+	} {
+		if c.v < 0 {
+			PyErr_Format(ts, PyExc_ValueError, "code: %s must not be negative", c.name)
+			return NULL
+		}
+	}
+
+	names := validateAndCopyCodeTuple(ts, args.ObItem[8])
+	if names.IsNULL() {
+		return NULL
+	}
+	varnames := validateAndCopyCodeTuple(ts, args.ObItem[9])
+	if varnames.IsNULL() {
+		return NULL
+	}
+	freevars = validateAndCopyCodeTuple(ts, freevars)
+	if freevars.IsNULL() {
+		return NULL
+	}
+	cellvars = validateAndCopyCodeTuple(ts, cellvars)
+	if cellvars.IsNULL() {
+		return NULL
+	}
+	localsplusnames, localspluskinds, ok := code_combine_localsplus(ts, varnames, cellvars, freevars)
+	if !ok {
+		return NULL
+	}
+	con := &marshalCodeConstructor{
+		filename:        coFilename,
+		name:            coName,
+		qualname:        args.ObItem[12],
+		flags:           flags,
+		code:            coCode,
+		firstlineno:     firstlineno,
+		linetable:       args.ObItem[14],
+		consts:          args.ObItem[7],
+		names:           names,
+		localsplusnames: localsplusnames,
+		localspluskinds: localspluskinds,
+		argcount:        argcount,
+		posonlyargcount: posonlyargcount,
+		kwonlyargcount:  kwonlyargcount,
+		stacksize:       stacksize,
+		exceptiontable:  args.ObItem[15],
+	}
+	if r_code_validate(ts, con) < 0 {
+		return NULL
+	}
+	if nlocals != PyTuple_GET_SIZE(asTuple(varnames)) {
+		PyErr_SetString(ts, PyExc_ValueError, "code: co_nlocals != len(co_varnames)")
+		return NULL
+	}
+	return r_code_new(ts, con)
 }
 
 // code_positions is code.co_positions(): an iterator of the (line,

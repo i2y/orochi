@@ -109,11 +109,12 @@ type marshalCodeConstructor struct {
 
 /* Writing orochi's encoding */
 
-// marshal_code_bytes returns the co_code that marshal writes of co: its
-// instructions in orochi's encoding.
+// marshal_code_bytes returns the co_code that marshal writes of co: the
+// generic inverse of its load-time specialized instructions, in orochi's
+// encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
 	buf := make([]byte, 0, 5*len(co.code))
-	for _, in := range co.code {
+	for _, in := range bytecode.Generalize(co.code) {
 		buf = append(buf, byte(in.Op), in.Flags)
 		buf = binary.AppendVarint(buf, int64(in.A))
 		buf = binary.AppendVarint(buf, int64(in.B))
@@ -963,8 +964,8 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	case bytecode.OpLoadConst:
 		v.wr(in.A, v.constKinds(v.consts[in.B]))
 
-	case bytecode.OpAddConst, bytecode.OpSubtractConst, bytecode.OpLtConst, bytecode.OpLeConst,
-		bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
+	case bytecode.OpAddConst, bytecode.OpSubtractConst, bytecode.OpMultiplyConst, bytecode.OpGetItemConst,
+		bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
 		// A constant-operand form reads B, stores the constant in its
 		// register as LoadConst does, and writes A; the instruction after
 		// it, which bytecode.Validate ties to it, does the rest.
@@ -1146,7 +1147,7 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.A, mkExc, 0)
 		v.raises()
 
-	case bytecode.OpCall, bytecode.OpCallKw:
+	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen:
 		v.rd(in.B, 0, 0)
 		self := v.rd(in.B+1, 0, rdNull)
 		v.rdRun(in.B+2, in.C)
@@ -1557,6 +1558,9 @@ func (v *marshalVerifier) precheck() error {
 				return fmt.Errorf("bytecode: instruction %d (%s): operand %c %d out of range", pc, in.Op, "ABC"[i], x)
 			}
 		}
+		if _, specific := bytecode.ConstFormBase(in.Op); specific || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen {
+			return fmt.Errorf("bytecode: instruction %d (%s): specific operation in generic marshal data", pc, in.Op)
+		}
 		maxFlags := uint8(0)
 		ok := true
 		count := int64(3)
@@ -1564,18 +1568,9 @@ func (v *marshalVerifier) precheck() error {
 		case bytecode.OpMove:
 			// orochi: the compiler marks the moves of inlined
 			// comprehensions with the flag 1, which the loop does not act
-			// on; flag 2 certifies a chain of moves. bytecode.Validate
-			// checks the chain's shape.
-			maxFlags = 3
-		case bytecode.OpLoadConst, bytecode.OpLoadGlobal,
-			bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe,
-			bytecode.OpIs, bytecode.OpIsNot,
-			bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
-			// orochi's operation-specific fusion certificates. Their exact
-			// shapes are not opcode-wide invariants, so bytecode.Validate
-			// checks them against the following instructions and the
-			// control-flow entries.
-			maxFlags = 3
+			// on. Flag 2 is the loader's move-chain specialization, which
+			// generic marshal data must not contain.
+			maxFlags = 1
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
 		case bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpDeleteDeref:
@@ -1586,9 +1581,6 @@ func (v *marshalVerifier) precheck() error {
 		case bytecode.OpLoadFromDictOrDeref:
 			ok = local(c)
 		case bytecode.OpLoadMethod:
-			// Flag 4 certifies the non-entry positional call after the
-			// method load; bytecode.Validate checks its exact shape.
-			maxFlags = 4
 			ok = reg(a + 1)
 		case bytecode.OpCheckEgMatch:
 			ok = reg(a + 1)
@@ -1599,9 +1591,9 @@ func (v *marshalVerifier) precheck() error {
 			ok = (in.Flags&1 == 0 || reg(a+1)) && (in.Flags&2 == 0 || run(b, 3))
 		case bytecode.OpGetAwaitable:
 			ok = c >= 0 && c <= 2
-		case bytecode.OpCall, bytecode.OpCallKw:
+		case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen:
 			count = c + 3
-			ok = c >= 0 && run(b, c+2) && (in.Op == bytecode.OpCall || reg(b+c+2))
+			ok = c >= 0 && run(b, c+2) && (in.Op != bytecode.OpCallKw || reg(b+c+2))
 		case bytecode.OpCallEx:
 			ok = run(b, 4)
 		case bytecode.OpMakeFunction:

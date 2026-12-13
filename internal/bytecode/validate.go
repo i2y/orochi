@@ -2,8 +2,9 @@ package bytecode
 
 import "fmt"
 
-// Validate checks the structural invariants of a code object: operand kinds
-// and ranges, jump targets, positions and the exception table.
+// Validate checks a generic code object: operand kinds and ranges, jump
+// targets, positions, the exception table, and the absence of the loader's
+// specific forms and fusion certificates.
 // fusionEntries marks the instructions at which control may enter other
 // than by falling through. An instruction after one that does not fall
 // through is not marked merely for that: control cannot enter it by
@@ -121,7 +122,7 @@ func validateFusionFlags(co *Code) error {
 			}
 			if flags&InstrFlagFusedCall != 0 {
 				next, ok := nextFusible()
-				if !ok || next.Op != OpCall || next.B != in.A {
+				if !ok || (next.Op != OpCall && next.Op != OpCallPySimple && next.Op != OpCallLen) || next.B != in.A {
 					return bad("next is not the positional call of the method")
 				}
 			}
@@ -145,6 +146,24 @@ func validateFusionFlags(co *Code) error {
 }
 
 func Validate(co *Code) error {
+	return validate(co, false)
+}
+
+// ValidateSpecialized checks the output of the specialization pass: the
+// structural invariants of Validate, plus the shapes that the specific
+// instructions and their fusion flags certify. Marshal input is generic
+// and must use Validate, never this assertion.
+func ValidateSpecialized(co *Code) error {
+	if err := validate(co, true); err != nil {
+		return err
+	}
+	if err := validateConstForms(co); err != nil {
+		return err
+	}
+	return validateFusionFlags(co)
+}
+
+func validate(co *Code, specialized bool) error {
 	if co == nil {
 		return fmt.Errorf("bytecode: nil code")
 	}
@@ -205,7 +224,7 @@ func Validate(co *Code) error {
 		// the count is explicit in C.
 		var runStart, count int32 = -1, 0
 		switch in.Op {
-		case OpCall, OpCallKw:
+		case OpCall, OpCallKw, OpCallPySimple, OpCallLen:
 			runStart, count = in.B, in.C+2
 		case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString, OpBuildSlice:
 			runStart, count = in.B, in.C
@@ -248,13 +267,37 @@ func Validate(co *Code) error {
 			}
 		}
 	}
-	if err := validateDefiniteAssignment(co); err != nil {
-		return err
+	if !specialized {
+		if err := validateGeneric(co); err != nil {
+			return err
+		}
 	}
-	if err := validateConstForms(co); err != nil {
-		return err
+	return validateDefiniteAssignment(co)
+}
+
+// validateGeneric rejects the load-time specialized forms and their flags
+// in a generic code object. A pyc holds only generic instructions: the
+// specialization pass makes the specific forms after validation.
+func validateGeneric(co *Code) error {
+	for pc, in := range co.Instrs {
+		if _, ok := ConstFormBase(in.Op); ok || in.Op == OpCallPySimple || in.Op == OpCallLen {
+			return fmt.Errorf("bytecode: instruction %d (%s): specific operation in generic code", pc, in.Op)
+		}
+		bad := uint8(0)
+		switch in.Op {
+		case OpLoadConst, OpLoadGlobal,
+			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot:
+			bad = in.Flags & (InstrFlagFusedNext | InstrFlagFusedBranch)
+		case OpLoadMethod:
+			bad = in.Flags & InstrFlagFusedCall
+		case OpMove:
+			bad = in.Flags & InstrFlagMoveChain
+		}
+		if bad != 0 {
+			return fmt.Errorf("bytecode: instruction %d (%s): fusion flags 0x%02x in generic code", pc, in.Op, bad)
+		}
 	}
-	return validateFusionFlags(co)
+	return nil
 }
 
 // validateConstForms checks that each constant-operand form (OpAddConst and

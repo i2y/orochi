@@ -97,11 +97,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 	ts.currentFrame = frame
 
 	var (
-		code   *PyCodeObject
-		instrs []bytecode.Instr
-		regs   []Value
-		pc     int
-		mode   = -1 // the label to go to before running, as below
+		regs []Value
+		pc   int
+		mode = -1 // the exception-handler state, used only after a failure
 	)
 
 	if throwflag {
@@ -114,15 +112,16 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			_Py_LeaveRecursiveCallTstate(ts)
 			return NULL
 		}
-		code, instrs, regs, pc = loadFrame(frame)
+		_, _, regs, pc = loadFrame(frame)
 		mode = loopError
 	} else {
 		// start_frame:
-		code, instrs, regs, pc = loadFrame(frame)
+		_, entryInstrs, r, atPC := loadFrame(frame)
+		regs, pc = r, atPC
 		ts.pyRecursionRemaining--
 		if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
 			mode = loopExitUnwind
-		} else if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
+		} else if at, ok := resumeChecksPeriodic(entryInstrs, pc); ok && ts.evalBreaker() {
 			// RESUME: _CHECK_PERIODIC_IF_NOT_YIELD_FROM
 			frame.instrPtr = at
 			if _Py_HandlePending(ts) != 0 {
@@ -131,15 +130,23 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			}
 		}
 		if mode < 0 {
-			pc = skipInitialNop(instrs, pc)
+			pc = skipInitialNop(entryInstrs, pc)
 		}
 	}
 
+	if mode >= 0 {
+		goto handle
+	}
+
+resume:
 	for {
-		if mode >= 0 {
-			goto handle
-		}
-		for {
+		frame, pc, regs = evalFast(ts, frame, pc, regs)
+		code := asCode(frame.fExecutable)
+		instrs := code.code
+		// evalFast returns with pc after the pending instruction; the slow
+		// switch below expects pc at that instruction.
+		pc--
+		{
 			in := instrAt(instrs, pc)
 			frame.instrPtr = pc
 			if framestressCheckReads(ts, code, instrs, regs, pc) {
@@ -240,6 +247,57 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					}
 					if ok {
 						regs[in.A] = MakeInt(z)
+						pc += 2
+						continue
+					}
+				}
+				pc++
+				continue
+
+			case bytecode.OpMultiplyConst:
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				lhs := regs[in.B]
+				if lhs.O == floatObject && c.O == floatObject {
+					regs[in.A] = MakeFloat(lhs.inlineFloat() * c.inlineFloat())
+					pc += 2
+					continue
+				}
+				if lhs.isSmallInt() && c.isSmallInt() {
+					a, b := lhs.smallInt(), c.smallInt()
+					hi, lo := bits.Mul64(absUint64(a), absUint64(b))
+					negative := (a < 0) != (b < 0)
+					if hi == 0 {
+						if lo <= math.MaxInt64 {
+							z := int64(lo)
+							if negative {
+								z = -z
+							}
+							regs[in.A] = MakeInt(z)
+							pc += 2
+							continue
+						} else if negative && lo == 1<<63 {
+							regs[in.A] = MakeInt(math.MinInt64)
+							pc += 2
+							continue
+						}
+					}
+				}
+				pc++
+				continue
+
+			case bytecode.OpGetItemConst:
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				container := regs[in.B]
+				if c.isSmallInt() && Py_TYPE(container) == &PyList_Type {
+					lst := asList(container)
+					i := int(c.smallInt())
+					if i < 0 {
+						i += len(lst.ObItem)
+					}
+					if uint(i) < uint(len(lst.ObItem)) {
+						regs[in.A] = lst.ObItem[i]
 						pc += 2
 						continue
 					}
@@ -1534,7 +1592,174 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					goto handle
 				}
 
+			case bytecode.OpCallPySimple: // adaptive CALL_PY_EXACT_ARGS
+				base := int(in.B)
+				callable := regs[base]
+				nargs := int(in.C)
+				c := &code.coCaches[pc]
+				args0 := base + 2
+				positional := nargs
+				if !regs[base+1].IsNULL() {
+					args0 = base + 1
+					positional = nargs + 1
+				}
+				hit := false
+				var fn *PyFunctionObject
+				var callcode *PyCodeObject
+				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+					fn = asFunction(callable)
+					callcode = fn.funcCode
+					if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount && positional <= 2 {
+						hit = true
+					}
+				}
+				if hit {
+					framestressBeforeCall(ts)
+					var simpleFrame *_PyInterpreterFrame
+					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
+						if fchunk := ts.framestack; fchunk != nil {
+							if fchunk.top == frameChunkLen && fchunk.next != nil {
+								fchunk = fchunk.next
+								ts.framestack = fchunk
+							}
+							if fchunk.top < frameChunkLen {
+								simpleFrame = &fchunk.frames[fchunk.top]
+								fchunk.top++
+								if fchunk.top > fchunk.dirty {
+									fchunk.dirty = fchunk.top
+								}
+								simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
+								chunk.top += callcode.coFramesize
+								if chunk.top > chunk.dirty {
+									chunk.dirty = chunk.top
+								}
+							}
+						}
+					}
+					if simpleFrame != nil {
+						simpleFrame.fExecutable = callcode.value()
+						simpleFrame.previous = frame
+						simpleFrame.fFuncobj = valueOf(fn)
+						simpleFrame.fGlobals = fn.funcGlobals
+						simpleFrame.fBuiltins = fn.funcBuiltins
+						simpleFrame.fLocals = NULL
+						simpleFrame.frameObj = nil
+						simpleFrame.instrPtr = 0
+						simpleFrame.owner = FRAME_OWNED_BY_THREAD
+						simpleFrame.isEntry = false
+						simpleFrame.gen = nil
+						simpleFrame.initObj = NULL
+						switch positional {
+						case 1:
+							simpleFrame.localsplus[0] = regs[args0]
+						case 2:
+							simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
+						}
+						for i := positional; i < callcode.coNlocalsplus; i++ {
+							simpleFrame.localsplus[i].O = nil
+						}
+						framestressPoisonFrame(simpleFrame)
+						frame = simpleFrame
+						ts.currentFrame = frame
+						code = callcode
+						instrs = code.code
+						regs = frame.localsplus
+						pc = frame.instrPtr
+						ts.pyRecursionRemaining--
+						if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
+							mode = loopExitUnwind
+							goto handle
+						}
+						if ts.evalBreaker() {
+							frame.instrPtr = pc
+							if _Py_HandlePending(ts) != 0 {
+								goto fail
+							}
+						}
+						pc = skipInitialNop(instrs, pc)
+						continue
+					}
+					// A full data or frame stack is not a guard failure: the
+					// generic entry below grows or moves the stacks as before.
+				} else {
+					expired := c.kind == cacheEmpty
+					if !expired {
+						noteSimpleCallMiss(code, pc)
+					}
+					if c.kind != cacheCallPySimpleMegamorphic && Py_IS_TYPE(callable, &PyFunction_Type) {
+						current := asFunction(callable)
+						if simplePythonCallCandidate(current, positional) {
+							fillSimpleCallCache(ts, code, pc, callable, current, positional)
+							continue
+						}
+					}
+				}
+				fallthrough
+
+			case bytecode.OpCallLen: // adaptive CALL_LEN
+				if in.Op == bytecode.OpCallLen {
+					base := int(in.B)
+					callable := regs[base]
+					nargs := int(in.C)
+					c := &code.coCaches[pc]
+					args0 := base + 2
+					positional := nargs
+					if !regs[base+1].IsNULL() {
+						args0 = base + 1
+						positional = nargs + 1
+					}
+					if c.kind == cacheCallLen && Is(c.value, callable) && positional == 1 {
+						arg := regs[args0]
+						n := 0
+						fastLen := true
+						switch Py_TYPE(arg) {
+						case &PyList_Type:
+							n = PyList_GET_SIZE(asList(arg))
+						case &PyTuple_Type:
+							n = PyTuple_GET_SIZE(asTuple(arg))
+						case &PyUnicode_Type:
+							n = PyUnicode_GET_LENGTH(asStr(arg))
+						case &PyDict_Type:
+							n = asDict(arg).maUsed
+						default:
+							fastLen = false
+						}
+						if fastLen {
+							framestressBeforeCall(ts)
+							regs[in.A] = MakeInt(int64(n))
+							if ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+								goto fail
+							}
+							pc++
+							continue
+						}
+						// A len call of another argument type is still a guard hit;
+						// the generic entry owns its protocol and error messages.
+					} else {
+						// A sweep can drop the strong builtin reference and leave
+						// the specialized instruction behind. A still-valid len
+						// call refills that entry without a miss; any other call
+						// is a failure of the guard the opcode records.
+						swept := c.kind == cacheEmpty
+						if !(swept && builtinLenCallable(callable) && positional == 1) {
+							noteSimpleCallMiss(code, pc)
+						}
+						if c.kind != cacheCallPySimpleMegamorphic && builtinLenCallable(callable) && positional == 1 {
+							fillLenCallCache(ts, code, pc, callable, positional)
+							continue
+						}
+					}
+				}
+				fallthrough
+
 			case bytecode.OpCall, bytecode.OpCallKw: // CALL, CALL_KW
+				// instrAt is a pointer into the instruction array, which
+				// adaptive specialization below rewrites. The periodic checks
+				// must use the operation dispatched here, not the rewritten
+				// operation visible through in later. OpCallLen and
+				// OpCallPySimple are externally CALL: a fallback through this
+				// generic path keeps CALL's periodic check.
+				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen
 				framestressBeforeCall(ts)
 				base := int(in.B)
 				callable := regs[base]
@@ -1557,6 +1782,23 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				positional := len(args)
 				if kwnames != nil {
 					positional -= len(kwnames.ObItem)
+				}
+				if in.Op == bytecode.OpCall {
+					c := &code.coCaches[pc]
+					if c.kind == cacheEmpty {
+						if builtinLenCallable(callable) && positional == 1 {
+							fillLenCallCache(ts, code, pc, callable, positional)
+						} else if Py_IS_TYPE(callable, &PyFunction_Type) && simplePythonCallCandidate(asFunction(callable), positional) {
+							fillSimpleCallCache(ts, code, pc, callable, asFunction(callable), positional)
+						} else {
+							if c.backoff < 255 {
+								c.backoff++
+							}
+							if c.backoff >= 3 {
+								c.kind = cacheCallPySimpleMegamorphic
+							}
+						}
+					}
 				}
 				// Check if the call can be inlined or not
 				if Py_IS_TYPE(callable, &PyFunction_Type) {
@@ -1765,7 +2007,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						// orochi applies this fast path without CPython's adaptive
 						// specialization, so it keeps the unspecialized CALL's
 						// periodic check. CALL_STR_1 has one in CPython too.
-						if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
 							goto fail
 						}
 						pc++
@@ -1782,47 +2024,11 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 						goto fail
 					}
 					regs[in.A] = res
-					if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+					if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
 						goto fail
 					}
 					pc++
 					continue
-				}
-				// CALL_LEN: the immutable len builtin on an exact built-in
-				// container is its length lookup, with no vectorcall or
-				// recursion-counting layer. Any other callable or argument
-				// shape takes the full protocol below.
-				if kwnames == nil && positional == 1 &&
-					(Py_IS_TYPE(callable, &PyCFunction_Type) || Py_IS_TYPE(callable, &PyCMethod_Type)) {
-					cf := cast[PyCFunctionObject](callable.O)
-					if meth, ok := cf.mMl.MlMeth.(methO); ok && isFunc(meth, builtin_len) {
-						arg := args[0]
-						n := 0
-						fastLen := true
-						switch Py_TYPE(arg) {
-						case &PyList_Type:
-							n = PyList_GET_SIZE(asList(arg))
-						case &PyTuple_Type:
-							n = PyTuple_GET_SIZE(asTuple(arg))
-						case &PyUnicode_Type:
-							n = PyUnicode_GET_LENGTH(asStr(arg))
-						case &PyDict_Type:
-							n = asDict(arg).maUsed
-						default:
-							fastLen = false
-						}
-						if fastLen {
-							regs[in.A] = MakeInt(int64(n))
-							// Because orochi does not wait for a call site to specialize,
-							// this path must not let a first len() skip the pending-call
-							// check that the unspecialized CALL would have performed.
-							if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
-								goto fail
-							}
-							pc++
-							continue
-						}
-					}
 				}
 				// Exception classes whose immutable static type uses
 				// BaseException's vectorcall can construct directly. This is
@@ -1835,7 +2041,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 							goto fail
 						}
 						regs[in.A] = res
-						if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
 							goto fail
 						}
 						pc++
@@ -1891,7 +2097,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 							goto fail
 						}
 						regs[in.A] = res
-						if in.Op == bytecode.OpCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
 							goto fail
 						}
 						pc++
@@ -1923,7 +2129,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				// through RETURN_GENERATOR), so orochi's call of a
 				// generator function does not reach it either. CALL_KW
 				// has none (of its specializations, CALL_KW_NON_PY has).
-				if in.Op == bytecode.OpCall && ts.evalBreaker() &&
+				if plainCall && ts.evalBreaker() &&
 					!(Py_IS_TYPE(callable, &PyFunction_Type) &&
 						isFunc(asFunction(callable).vectorcall, _PyFunction_Vectorcall)) {
 					if _Py_HandlePending(ts) != 0 {
@@ -2455,63 +2661,66 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			}
 			pc++
 		}
+		continue
 	fail:
 		mode = loopError
-	handle:
-		for {
-			switch mode {
-			case loopError:
-				// Double-check exception status.
-				if PyErr_Occurred(ts) == nil {
-					PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")
-				}
-				// Log traceback info.
-				if !_PyFrame_IsIncomplete(frame) {
-					frame.instrPtr = pc
-					if f := _PyFrame_GetFrameObject(frame); f != nil {
-						PyTraceBack_Here(ts, f)
-					}
-				}
-				mode = loopUnwind
+		goto handle
+	}
 
-			case loopUnwind:
-				// We can't use frame->instr_ptr here, as RERAISE may have
-				// set it
-				h := get_exception_handler(code, pc)
-				if h == nil {
-					// No handlers, so exit.
-					mode = loopExitUnwind
-					continue
-				}
-				if h.Lasti {
-					regs[h.Reg+1] = MakeInt(int64(frame.instrPtr))
-				}
-				// Make the raw exception data available to the handler, so
-				// a program can emulate the Python main loop.
-				regs[h.Reg] = PyErr_GetRaisedException(ts)
-				pc = int(h.Target)
-				// Resume normal execution
-				goto resume
-
-			case loopExitUnwind:
-				_Py_LeaveRecursiveCallPy(ts)
-				// GH-99729: We need to unlink the frame *before* clearing it:
-				dying := frame
-				frame = dying.previous
-				ts.currentFrame = frame
-				wasEntry := dying.isEntry
-				_PyEval_FrameClearAndPop(ts, dying)
-				if wasEntry {
-					// Restore previous frame and exit
-					_Py_LeaveRecursiveCallTstate(ts)
-					return NULL
-				}
-				code, instrs, regs, pc = loadFrame(frame)
-				mode = loopError
+handle:
+	for {
+		switch mode {
+		case loopError:
+			// Double-check exception status.
+			if PyErr_Occurred(ts) == nil {
+				PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")
 			}
+			// Log traceback info.
+			if !_PyFrame_IsIncomplete(frame) {
+				frame.instrPtr = pc
+				if f := _PyFrame_GetFrameObject(frame); f != nil {
+					PyTraceBack_Here(ts, f)
+				}
+			}
+			mode = loopUnwind
+
+		case loopUnwind:
+			// We can't use frame->instr_ptr here, as RERAISE may have
+			// set it
+			hcode := asCode(frame.fExecutable)
+			h := get_exception_handler(hcode, pc)
+			if h == nil {
+				// No handlers, so exit.
+				mode = loopExitUnwind
+				continue
+			}
+			if h.Lasti {
+				regs[h.Reg+1] = MakeInt(int64(frame.instrPtr))
+			}
+			// Make the raw exception data available to the handler, so
+			// a program can emulate the Python main loop.
+			regs[h.Reg] = PyErr_GetRaisedException(ts)
+			pc = int(h.Target)
+			// Resume normal execution
+			goto resume
+
+		case loopExitUnwind:
+			_Py_LeaveRecursiveCallPy(ts)
+			// GH-99729: We need to unlink the frame *before* clearing it:
+			dying := frame
+			frame = dying.previous
+			ts.currentFrame = frame
+			wasEntry := dying.isEntry
+			_PyEval_FrameClearAndPop(ts, dying)
+			if wasEntry {
+				// Restore previous frame and exit
+				_Py_LeaveRecursiveCallTstate(ts)
+				return NULL
+			}
+			regs = frame.localsplus
+			pc = frame.instrPtr
+			mode = loopError
 		}
-	resume:
-		mode = -1
 	}
 }
 

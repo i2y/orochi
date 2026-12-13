@@ -4,6 +4,9 @@ package vm
 
 import "github.com/i2y/orochi/internal/bytecode"
 
+// framestressBuild reports whether this binary has the framestress hooks.
+const framestressBuild = false
+
 // The framestress build's hooks compile to nothing in a normal build.
 func framestressPoisonFrame(frame *_PyInterpreterFrame) {}
 

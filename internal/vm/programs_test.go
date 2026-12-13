@@ -234,6 +234,116 @@ for cls in [Negative, Huge, NonInt]:
 `)
 }
 
+// TestEvalFastPathsSameAsCPython covers the exact-type operations that
+// the split eval loop runs without leaving evalFast: unary numeric
+// operations, truth-tested branches, tuple/list indexing, sequence
+// unpacking, and the GET_LEN/MatchMapping/MatchSequence operations of
+// pattern matching. Subclasses and overrides must leave those fast paths.
+func TestEvalFastPathsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(label, f):
+    try:
+        print(label, f())
+    except Exception as e:
+        print(label, type(e).__name__, e)
+
+def unary(v):
+    return (+v, -v, ~v)
+
+for v in [0, 1, -2, 2**63 - 1, -2**63, 2**80, 1.5, -0.0, float('nan')]:
+    show(('unary', type(v).__name__, repr(v)), lambda v=v: unary(v))
+show('unary float error', lambda: ~1.5)
+
+class INeg(int):
+    def __neg__(self):
+        print('INeg neg')
+        return 'custom neg'
+    def __pos__(self):
+        print('INeg pos')
+        return 'custom pos'
+    def __invert__(self):
+        print('INeg invert')
+        return 'custom invert'
+
+class FNeg(float):
+    def __neg__(self):
+        print('FNeg neg')
+        return 'custom float neg'
+
+print('int subclass unary', +INeg(3), -INeg(3), ~INeg(3))
+print('float subclass unary', -FNeg(1.5))
+
+class TruthList(list):
+    def __bool__(self):
+        print('TruthList bool')
+        return True
+
+class LenTuple(tuple):
+    def __len__(self):
+        print('LenTuple len')
+        return 1
+
+def truth(v):
+    if v:
+        a = 'T'
+    else:
+        a = 'F'
+    if not v:
+        b = 'T'
+    else:
+        b = 'F'
+    return a + b
+
+values = [0, 1, -1, 0.0, -0.0, 1.5, '', 'x', [], [1], (), (1,), {}, {'a': 1}, None, True, False, TruthList([]), LenTuple()]
+print('truth', [truth(v) for v in values])
+
+class IndexList(list):
+    def __getitem__(self, key):
+        print('IndexList getitem', key)
+        return 'list custom'
+
+class IndexTuple(tuple):
+    def __getitem__(self, key):
+        print('IndexTuple getitem', key)
+        return 'tuple custom'
+
+items = [10, 20, 30]
+tup = ('a', 'b', 'c')
+print('indexes', items[0], items[-1], tup[1], tup[-2])
+show('list index error', lambda: items[3])
+show('tuple index error', lambda: tup[-4])
+print('subclass indexes', IndexList([1, 2])[0], IndexTuple((1, 2))[-1])
+
+def unpacks():
+    a, b = (1, 2)
+    c, d = [3, 4]
+    return a, b, c, d
+print('unpack', unpacks())
+show('unpack tuple error', lambda: (lambda x, y: (x, y))(*(1,)))
+def unpack_short():
+    x, y = [1]
+show('unpack list error', unpack_short)
+
+def match_values(v):
+    match v:
+        case [x, y]:
+            seq = ('two', x, y)
+        case [x, y, *rest]:
+            seq = ('more', x, y, rest)
+        case _:
+            seq = ('other',)
+    match v:
+        case {'a': x}:
+            mp = ('map', x)
+        case _:
+            mp = ('not-map',)
+    return seq, mp
+
+for v in [[1, 2], [1, 2, 3], (1, 2), {'a': 5}, {'b': 6}, 'ab']:
+    print('match', repr(v), match_values(v))
+`)
+}
+
 func TestFrameLifetimePoppedFrames(t *testing.T) {
 	checkSameAsCPython(t, `import sys, gc, weakref
 
@@ -600,4 +710,120 @@ func lineDiff(got, want string) string {
 		}
 	}
 	return b.String()
+}
+
+// TestAdaptiveSimplePythonCallSameAsCPython covers the adaptive simple
+// Python call form: monomorphic hits, replacement at polymorphic sites,
+// rebinding __code__, method calls whose self occupies the NULL slot,
+// keyword calls that bypass it, argument shapes too general for the simple
+// frame binder, tracebacks, recursion errors, and the cache's object
+// lifetime.
+func TestAdaptiveSimplePythonCallSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+def fa(x):
+    return "fa" + str(x)
+def fb(x):
+    return "fb" + str(x)
+class Callable:
+    def __call__(self, x):
+        return "cc" + str(x)
+
+def driver(fn, n):
+    out = []
+    for i in range(n):
+        out.append(fn(i))
+    return out
+print('mono', driver(fa, 5))
+print('replace', driver(fb, 4), driver(Callable(), 3), driver(fa, 2))
+
+def alternate(which):
+    if which:
+        fn = fa
+    else:
+        fn = fb
+    return fn(7)
+print('poly', [alternate(bool(i % 2)) for i in range(8)])
+
+def orig(x):
+    return "orig" + str(x)
+def other(x, y=9):
+    return "other" + str(x) + "," + str(y)
+for i in range(5):
+    orig(0)
+print('code-before', orig(1))
+orig.__code__ = other.__code__
+try:
+    print('code-onearg', orig(2))
+except TypeError as e:
+    print('code-onearg-error', type(e).__name__, e)
+print('code-twoarg', orig(2, 3))
+
+class C:
+    def m(self, x):
+        return self, x
+c = C()
+seen = []
+for i in range(5):
+    seen.append(c.m(i)[1])
+print('method', seen)
+
+def z0():
+    return 0
+def z1(a):
+    return a + 1
+def z2(a, b):
+    return a - b
+def z3(a, b, c):
+    return a + b + c
+acc = 0
+for i in range(30):
+    acc += z0() + z1(i) + z2(i, 3) + z3(i, 1, 2)
+print('arity', acc)
+
+def blowup(n):
+    if n == 0:
+        raise ValueError("deep")
+    return blowup(n - 1)
+def middle(n):
+    return blowup(n)
+def top():
+    try:
+        middle(5)
+    except ValueError as e:
+        import traceback
+        return [f.name for f in traceback.extract_tb(e.__traceback__)]
+print('traceback', top())
+
+def bottomless(n):
+    return bottomless(n + 1)
+try:
+    bottomless(0)
+except RecursionError as e:
+    print('recursion', type(e).__name__, str(e)[:30])
+
+def defaulted(a, b=2):
+    return a + b
+def variadic(a, *rest):
+    return a, rest
+def kwonly(a, *, b):
+    return a - b
+print('general', [defaulted(i) for i in range(5)],
+      variadic(1, 2, 3), kwonly(7, b=2))
+print('keywords', driver(fn=lambda x: x, n=2), z2(10, b=4))
+
+def cache_lifetime():
+    import gc, weakref
+    def outer():
+        def inner():
+            pass
+        calls = []
+        r = weakref.ref(inner, lambda ref: calls.append('dead'))
+        for i in range(5):
+            inner()
+        return r, calls
+    r, calls = outer()
+    gc.collect()
+    return r(), calls
+print('cache-lifetime', cache_lifetime())
+`)
 }

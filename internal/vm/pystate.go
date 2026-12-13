@@ -47,6 +47,10 @@ type Interpreter struct {
 	// code objects for caches).
 	codeVersion uint32
 
+	// simpleCallCaches are the adaptive call cache entries whose strong
+	// function references the frame sweep must drop.
+	simpleCallCaches map[pythonCallSimpleCacheKey]struct{}
+
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
 	importlib Value

@@ -10,7 +10,12 @@
 
 package vm
 
-import "unsafe"
+import (
+	"unsafe"
+	"weak"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // inlineCache is the cache entry of one instruction. owner is the exact
 // attribute type (*TypeObject) for attribute caches and the globals
@@ -40,6 +45,14 @@ type attrPolyCache struct {
 	entries [3]inlineCache
 }
 
+// pythonCallSimpleCacheKey identifies one filled simple-call cache without
+// keeping its code object alive. The frame sweep uses these keys to drop
+// the strong function reference in the cache before Go's collector runs.
+type pythonCallSimpleCacheKey struct {
+	code weak.Pointer[PyCodeObject]
+	pc   int32
+}
+
 const (
 	cacheEmpty uint8 = iota
 
@@ -61,6 +74,18 @@ const (
 	// A constructor call that enters a Python __init__. owner is the class
 	// object, version its type version, and value the resolved function.
 	cacheCallInit
+
+	// A positional call of one exact Python function object with no keyword
+	// arguments. value is the function and entry its code object, which is
+	// part of the guard because __code__ can be reassigned.
+	cacheCallPySimple
+
+	// A positional call of the exact len builtin. value is the builtin.
+	cacheCallLen
+
+	// A simple-call site whose guard failed repeatedly. It stays in the
+	// generic CALL instead of respecializing a polymorphic instruction.
+	cacheCallPySimpleMegamorphic
 
 	// An attribute found in the dict of an exact module. owner is the
 	// module object, shapeOrBuiltins the dict keys object and entry the
@@ -749,4 +774,93 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 	c.index = 0
 	c.kind = cacheBuiltin
 	return value
+}
+
+// simplePythonCallCandidate reports whether fn's current code can bind this
+// positional call by copying the arguments directly. coSimpleCall already
+// certifies the immutable non-generator, optimized, non-variadic,
+// keyword-only-free and closure-free properties.
+func simplePythonCallCandidate(fn *PyFunctionObject, positional int) bool {
+	code := fn.funcCode
+	return positional == code.coArgcount && positional <= 2 && code.coSimpleCall
+}
+
+// fillSimpleCallCache publishes the guard of one simple positional Python
+// call site and rewrites its instruction. The cache's strong function
+// reference is registered for the frame sweep, which drops it before Go's
+// collector can otherwise keep the function alive through the cache.
+func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int) {
+	c := &ownerCode.coCaches[pc]
+	c.owner = nil
+	c.shapeOrBuiltins = nil
+	c.entry = unsafe.Pointer(fn.funcCode)
+	c.value = callable
+	c.version = 0
+	c.auxVersion = 0
+	c.index = int32(positional)
+	c.kind = cacheCallPySimple
+	c.backoffShift = 0
+	if interp := ts.interp; interp != nil {
+		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}
+		if interp.simpleCallCaches == nil {
+			interp.simpleCallCaches = make(map[pythonCallSimpleCacheKey]struct{})
+		}
+		interp.simpleCallCaches[key] = struct{}{}
+	}
+	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+}
+
+// noteSimpleCallMiss counts a guard failure. Repeated failures deoptimize
+// the instruction to the generic CALL permanently.
+func noteSimpleCallMiss(ownerCode *PyCodeObject, pc int) {
+	c := &ownerCode.coCaches[pc]
+	if c.backoff < 255 {
+		c.backoff++
+	}
+	if c.backoff < 3 {
+		return
+	}
+	c.owner = nil
+	c.shapeOrBuiltins = nil
+	c.entry = nil
+	c.value = NULL
+	c.version = 0
+	c.auxVersion = 0
+	c.index = 0
+	c.kind = cacheCallPySimpleMegamorphic
+	ownerCode.code[pc].Op = bytecode.OpCall
+}
+
+// builtinLenCallable reports whether callable is the exact builtin len
+// function object shape whose method is builtin_len.
+func builtinLenCallable(callable Value) bool {
+	if !Py_IS_TYPE(callable, &PyCFunction_Type) && !Py_IS_TYPE(callable, &PyCMethod_Type) {
+		return false
+	}
+	cf := cast[PyCFunctionObject](callable.O)
+	meth, ok := cf.mMl.MlMeth.(methO)
+	return ok && isFunc(meth, builtin_len)
+}
+
+// fillLenCallCache publishes the exact-builtin guard of one len call site
+// and rewrites its instruction.
+func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, positional int) {
+	c := &ownerCode.coCaches[pc]
+	c.owner = nil
+	c.shapeOrBuiltins = nil
+	c.entry = nil
+	c.value = callable
+	c.version = 0
+	c.auxVersion = 0
+	c.index = int32(positional)
+	c.kind = cacheCallLen
+	c.backoffShift = 0
+	if interp := ts.interp; interp != nil {
+		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}
+		if interp.simpleCallCaches == nil {
+			interp.simpleCallCaches = make(map[pythonCallSimpleCacheKey]struct{})
+		}
+		interp.simpleCallCaches[key] = struct{}{}
+	}
+	ownerCode.code[pc].Op = bytecode.OpCallLen
 }

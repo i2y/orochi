@@ -18,6 +18,8 @@ import (
 // and "both" enable both. Sweeping before every call makes the vm suite
 // take far more than 60 minutes, so the default is the permitted fallback
 // of every eighth call; OROCHI_FRAMESTRESS_SWEEP_EVERY overrides it.
+const framestressBuild = true
+
 var (
 	framestressMode         = os.Getenv("OROCHI_FRAMESTRESS")
 	framestressPoison       = framestressMode == "" || framestressMode == "both" || framestressMode == "poison"

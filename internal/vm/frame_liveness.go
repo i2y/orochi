@@ -169,6 +169,30 @@ func python_suspended_yield_live_registers(code *PyCodeObject, yieldPC int) []ui
 // same object in a local (a return value is the ordinary case) but the
 // datastack copy was its only heap reference.
 func python_sweep_thread_frames(ts *ThreadState) {
+	if interp := ts.interp; interp != nil && len(interp.simpleCallCaches) != 0 {
+		for key := range interp.simpleCallCaches {
+			code := key.code.Value()
+			if code == nil {
+				delete(interp.simpleCallCaches, key)
+				continue
+			}
+			if key.pc < 0 || int(key.pc) >= len(code.coCaches) {
+				delete(interp.simpleCallCaches, key)
+				continue
+			}
+			c := &code.coCaches[key.pc]
+			if c.kind == cacheCallPySimple || c.kind == cacheCallLen {
+				c.owner = nil
+				c.shapeOrBuiltins = nil
+				c.entry = nil
+				c.value = NULL
+				c.version = 0
+				c.auxVersion = 0
+				c.index = 0
+				c.kind = cacheEmpty
+			}
+		}
+	}
 	dead := framestressDeadValue()
 	for chunk := ts.frameChunks; chunk != nil; chunk = chunk.next {
 		limit := chunk.dirty

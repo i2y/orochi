@@ -1271,7 +1271,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 				}
 			}
 			return false
-		}, "(Move): bad fusion flag"},
+		}, "(Move): flags 0x02"},
 		{"immediate out of range", "f6", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpIntrinsic1)
 			if in != nil {
@@ -1434,11 +1434,53 @@ func TestMarshalCodeRejected(t *testing.T) {
 		if before, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)); before.IsNULL() {
 			t.Fatalf("%s: the code before the change does not load: %s", c.name, msg)
 		}
+		// The changes below are of the generic instructions that marshal writes, not of the code object's load-time specialized forms.
+		co.code = bytecode.Generalize(co.code)
 		if !c.mutate(co) {
 			t.Errorf("%s: the compiler's code of %s changed, so the change does not apply", c.name, c.qualname)
 			continue
 		}
-		v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+		data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
+		if c.name == "fusion flags" {
+			// marshal correctly generalizes the instructions of the object,
+			// so the invalid fusion certificate must be put into the encoded
+			// bytes themselves. They are orochi's encoding: operation, flags,
+			// then the three operands as LEB128 numbers.
+			codeBytes := PyBytes_AS_STRING(marshal_code_bytes(co))
+			payload := bytes.Index([]byte(data), []byte(codeBytes))
+			if payload < 0 {
+				t.Fatalf("%s: the marshaled code bytes do not occur in the data", c.name)
+			}
+			pos := 0
+			flagsAt := -1
+			for pc := 0; pos < len(codeBytes) && pc < len(co.code); pc++ {
+				start := pos
+				pos += 2
+				for j := 0; j < 3; j++ {
+					for {
+						if pos >= len(codeBytes) {
+							t.Fatalf("%s: truncated instruction in the marshaled code bytes", c.name)
+						}
+						b := codeBytes[pos]
+						pos++
+						if b < 0x80 {
+							break
+						}
+					}
+				}
+				if co.code[pc].Op == bytecode.OpMove && (pc+1 == len(co.code) || co.code[pc+1].Op != bytecode.OpMove) {
+					flagsAt = start + 1
+					break
+				}
+			}
+			if flagsAt < 0 {
+				t.Fatalf("%s: no unchained move in the marshaled code bytes", c.name)
+			}
+			raw := []byte(data)
+			raw[payload+flagsAt] |= 2
+			data = string(raw)
+		}
+		v, msg := marshalTestLoad(ts, data)
 		switch {
 		case !v.IsNULL():
 			t.Errorf("%s: loaded", c.name)

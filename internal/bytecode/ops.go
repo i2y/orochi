@@ -243,12 +243,23 @@ const (
 	// error and traceback is that instruction's.
 	OpAddConst      // A = B + Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
 	OpSubtractConst // A = B - Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
-	OpLtConst       // A = B < Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
-	OpLeConst       // A = B <= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
-	OpEqConst       // A = B == Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
-	OpNeConst       // A = B != Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
-	OpGtConst       // A = B > Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
-	OpGeConst       // A = B >= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpMultiplyConst // A = B * Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpGetItemConst  // A = B[Consts[C&0xffff]]; C>>16 = Consts[C&0xffff]
+
+	OpLtConst // A = B < Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpLeConst // A = B <= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpEqConst // A = B == Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpNeConst // A = B != Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpGtConst // A = B > Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpGeConst // A = B >= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+
+	// An adaptive positional call of one exact Python function whose code
+	// binds its arguments directly. A, B and C are OpCall's operands.
+	OpCallPySimple
+
+	// An adaptive positional call of the exact len builtin. A, B and C are
+	// OpCall's operands.
+	OpCallLen
 
 	opCount
 )
@@ -356,6 +367,8 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpGetAwaitable:          {OperandReg, OperandReg, OperandInt},
 	OpEndAsyncFor:           {OperandReg, OperandReg, OperandNone},
 	OpCall:                  {OperandReg, OperandReg, OperandInt},
+	OpCallPySimple:          {OperandReg, OperandReg, OperandInt},
+	OpCallLen:               {OperandReg, OperandReg, OperandInt},
 	OpCallKw:                {OperandReg, OperandReg, OperandInt},
 	OpCallEx:                {OperandReg, OperandReg, OperandNone},
 	OpLoadBuildClass:        {OperandReg, OperandNone, OperandNone},
@@ -404,6 +417,8 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpStoreSlice:            {OperandReg, OperandReg, OperandReg},
 	OpAddConst:              {OperandReg, OperandReg, OperandInt},
 	OpSubtractConst:         {OperandReg, OperandReg, OperandInt},
+	OpMultiplyConst:         {OperandReg, OperandReg, OperandInt},
+	OpGetItemConst:          {OperandReg, OperandReg, OperandInt},
 	OpLtConst:               {OperandReg, OperandReg, OperandInt},
 	OpLeConst:               {OperandReg, OperandReg, OperandInt},
 	OpEqConst:               {OperandReg, OperandReg, OperandInt},
@@ -420,6 +435,10 @@ func ConstFormOf(op Op) (Op, bool) {
 		return OpAddConst, true
 	case op == OpSubtract:
 		return OpSubtractConst, true
+	case op == OpMultiply:
+		return OpMultiplyConst, true
+	case op == OpGetItem:
+		return OpGetItemConst, true
 	case op >= OpLt && op <= OpGe:
 		return OpLtConst + (op - OpLt), true
 	}
@@ -433,6 +452,10 @@ func ConstFormBase(op Op) (Op, bool) {
 		return OpAdd, true
 	case op == OpSubtractConst:
 		return OpSubtract, true
+	case op == OpMultiplyConst:
+		return OpMultiply, true
+	case op == OpGetItemConst:
+		return OpGetItem, true
 	case op >= OpLtConst && op <= OpGeConst:
 		return OpLt + (op - OpLtConst), true
 	}

@@ -1,0 +1,432 @@
+package vm
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+func walkTestCodeObjects(co *PyCodeObject, yield func(*PyCodeObject)) {
+	yield(co)
+	for _, c := range co.coConsts.ObItem {
+		if PyCode_Check(c) {
+			walkTestCodeObjects(asCode(c), yield)
+		}
+	}
+}
+
+// TestLoadTimeSpecializationGenericViews checks that execution holds the
+// load-time specialized instructions while marshal's encoded view is the
+// exact generic instruction sequence restored by the rules' inverses.
+func TestLoadTimeSpecializationGenericViews(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `
+a = b = 0
+def f(n):
+    if n < 2:
+        return n
+    x = n + 1
+    y = n - 1
+    s = 'x'.upper()
+    return fib(x) + y + len(s)
+`, "<specialize>")
+	objects := 0
+	specialized := 0
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		objects++
+		generic := bytecode.Generalize(co.code)
+		for i := range generic {
+			if generic[i] != co.code[i] {
+				specialized++
+				break
+			}
+		}
+		bc := &bytecode.Code{
+			Name: co.coName.goString(), QualName: co.coQualname.goString(), Filename: co.coFilename.goString(),
+			Flags: co.coFlags, ArgCount: co.coArgcount, PosOnlyArgCount: co.coPosonlyargcount,
+			KwOnlyArgCount: co.coKwonlyargcount, FirstLineNo: co.coFirstlineno,
+			LocalsPlusNames: make([]string, co.coNlocalsplus), LocalsPlusKinds: co.coLocalspluskinds,
+			NRegs: co.coStacksize, Consts: make([]bytecode.Const, len(co.coConsts.ObItem)),
+			Names: make([]string, len(co.coNames.ObItem)), Instrs: slices.Clone(co.code),
+			Positions: co.coPositions, Handlers: co.coExceptiontable,
+		}
+		if err := bytecode.ValidateSpecialized(bc); err != nil {
+			t.Errorf("%s: specialized code does not validate: %v", co.coQualname.goString(), err)
+		}
+		encoded, err := marshal_read_code(PyBytes_AS_STRING(marshal_code_bytes(co)))
+		if err != nil {
+			t.Errorf("%s: marshal code view does not decode: %v", co.coQualname.goString(), err)
+			return
+		}
+		if !slices.Equal(encoded, generic) {
+			t.Errorf("%s: marshal code view is not the generalized code", co.coQualname.goString())
+		}
+		bc.Instrs = slices.Clone(encoded)
+		if err := bytecode.Validate(bc); err != nil {
+			t.Errorf("%s: marshal code view is not valid generic code: %v", co.coQualname.goString(), err)
+		}
+	})
+	if objects < 2 {
+		t.Fatalf("compiled %d code objects, want the module and its function", objects)
+	}
+	if specialized == 0 {
+		t.Errorf("no code object was specialized")
+	}
+}
+
+// TestMarshalRejectsSpecificOpcode checks end to end that a marshaled code
+// object containing one of the loader's specific operations is invalid:
+// pyc files carry generic instructions only.
+func TestMarshalRejectsSpecificOpcode(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, "x = a + 1\n", "<specific>")
+	data := []byte(marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+	codeBytes := PyBytes_AS_STRING(marshal_code_bytes(co))
+	payload := bytes.Index(data, []byte(codeBytes))
+	if payload < 0 {
+		t.Fatal("the marshaled code bytes do not occur in the data")
+	}
+	generic := bytecode.Generalize(co.code)
+	pc, pos, opAt := 0, 0, -1
+	for pc < len(co.code) && pos < len(codeBytes) {
+		start := pos
+		pos += 2
+		for j := 0; j < 3; j++ {
+			for {
+				if pos >= len(codeBytes) {
+					t.Fatal("truncated instruction in the marshaled code bytes")
+				}
+				b := codeBytes[pos]
+				pos++
+				if b < 0x80 {
+					break
+				}
+			}
+		}
+		if generic[pc].Op == bytecode.OpLoadConst {
+			opAt = start
+			break
+		}
+		pc++
+	}
+	if opAt < 0 {
+		t.Fatal("no LoadConst in the test code")
+	}
+	data[payload+opAt] = byte(bytecode.OpAddConst)
+	v := PyMarshal_ReadObjectFromString(ts, string(data))
+	if !v.IsNULL() {
+		t.Fatal("marshal loaded a specific operation")
+	}
+	msg := marshalTestError(ts)
+	if !strings.Contains(msg, "specific operation in generic marshal data") {
+		t.Fatalf("%s, want a specific-operation rejection", msg)
+	}
+}
+
+// TestMultiplyConstFormIsApplied pins the constant-index form in compiled
+// code and the exact inverse of its packed LoadConst.
+func TestMultiplyConstFormIsApplied(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `
+def f(x):
+    return x * 2
+`, "<multiply-const>")
+	found := 0
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		for pc, in := range co.code {
+			if in.Op != bytecode.OpMultiplyConst {
+				continue
+			}
+			found++
+			generic := bytecode.Generalize(co.code)
+			if generic[pc].Op != bytecode.OpLoadConst || generic[pc].A != in.C>>16 || generic[pc].B != in.C&0xffff {
+				t.Errorf("%s instruction %d: inverse is %v, want its packed LoadConst", co.coQualname.goString(), pc, generic[pc])
+			}
+			if pc+1 >= len(co.code) || co.code[pc+1].Op != bytecode.OpMultiply {
+				t.Errorf("%s instruction %d: the generic Multiply does not follow the form", co.coQualname.goString(), pc)
+			}
+		}
+	})
+	if found == 0 {
+		t.Fatal("the test function did not receive MultiplyConst")
+	}
+}
+
+// TestGetItemConstFormIsApplied pins the constant-index item form and the
+// exact inverse of its packed LoadConst.
+func TestGetItemConstFormIsApplied(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `
+def f(xs):
+    return xs[0]
+`, "<getitem-const>")
+	found := 0
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		for pc, in := range co.code {
+			if in.Op != bytecode.OpGetItemConst {
+				continue
+			}
+			found++
+			generic := bytecode.Generalize(co.code)
+			if generic[pc].Op != bytecode.OpLoadConst || generic[pc].A != in.C>>16 || generic[pc].B != in.C&0xffff {
+				t.Errorf("%s instruction %d: inverse is %v, want its packed LoadConst", co.coQualname.goString(), pc, generic[pc])
+			}
+			if pc+1 >= len(co.code) || co.code[pc+1].Op != bytecode.OpGetItem {
+				t.Errorf("%s instruction %d: the generic GetItem does not follow the form", co.coQualname.goString(), pc)
+			}
+		}
+	})
+	if found == 0 {
+		t.Fatal("the test function did not receive GetItemConst")
+	}
+}
+
+// evalSpecializeTestModule runs src in __main__ and returns whether it
+// raised. The tests use it to inspect call instructions after execution.
+func evalSpecializeTestModule(t *testing.T, ts *ThreadState, src string) {
+	t.Helper()
+	co := Py_CompileStringExFlags(ts, []byte(src), "<adaptive-call>", Py_file_input, nil, -1)
+	if co.IsNULL() {
+		t.Fatalf("compile: %s", formatExceptionForPanic(ts))
+	}
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, co, asDict(globals), globals).IsNULL() {
+		t.Fatalf("run: %s", formatExceptionForPanic(ts))
+	}
+}
+
+// TestAdaptiveSimplePythonCallIsApplied checks that execution rewrites a
+// simple positional call site, while the generic and marshal views still
+// show CALL.
+func TestAdaptiveSimplePythonCallIsApplied(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	src := `
+def leaf(x):
+    return x + 1
+
+def caller(x):
+    return leaf(x)
+
+for i in range(8):
+    caller(i)
+`
+	evalSpecializeTestModule(t, ts, src)
+	main := PyImport_AddModule(ts, "__main__")
+	callerValue := PyObject_GetAttrString(ts, main, "caller")
+	if callerValue.IsNULL() {
+		t.Fatalf("no caller: %s", formatExceptionForPanic(ts))
+	}
+	// The module's caller global is a function; use its code object directly.
+	callerCode := asFunction(callerValue).funcCode
+	found := -1
+	for pc, in := range callerCode.code {
+		if in.Op == bytecode.OpCallPySimple {
+			found = pc
+		}
+	}
+	if found < 0 {
+		t.Fatal("caller did not specialize its simple positional call")
+	}
+	generic := bytecode.Generalize(callerCode.code)
+	if generic[found].Op != bytecode.OpCall {
+		t.Errorf("generic view at %d is %s, want Call", found, generic[found].Op)
+	}
+	encoded, err := marshal_read_code(PyBytes_AS_STRING(marshal_code_bytes(callerCode)))
+	if err != nil {
+		t.Fatalf("marshal view does not decode: %v", err)
+	}
+	if encoded[found].Op != bytecode.OpCall {
+		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
+	}
+	cache := &callerCode.coCaches[found]
+	if cache.kind != cacheCallPySimple || cache.value.IsNULL() || cache.entry == nil {
+		t.Errorf("simple-call cache is not filled: %+v", cache)
+	}
+}
+
+// TestAdaptiveSimplePythonCallDeoptimizes alternates two simple functions
+// at one call site. The guard misses must return it to the generic CALL.
+func TestAdaptiveSimplePythonCallDeoptimizes(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	src := `
+def left(x):
+    return x + 1
+
+def right(x):
+    return x + 2
+
+def drive(f):
+    return f(10)
+
+for i in range(8):
+    drive(left if i % 2 == 0 else right)
+`
+	evalSpecializeTestModule(t, ts, src)
+	main := PyImport_AddModule(ts, "__main__")
+	drive := PyObject_GetAttrString(ts, main, "drive")
+	if drive.IsNULL() {
+		t.Fatalf("no drive: %s", formatExceptionForPanic(ts))
+	}
+	code := asFunction(drive).funcCode
+	for pc, in := range code.code {
+		if in.Op == bytecode.OpCallPySimple {
+			t.Errorf("instruction %d is still specialized", pc)
+		}
+		if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic {
+			return
+		}
+	}
+	t.Fatal("drive did not record the megamorphic generic call")
+}
+
+// TestAdaptiveLenCallIsApplied checks that execution rewrites a stable len
+// call site, while the generic and marshal views still show CALL.
+func TestAdaptiveLenCallIsApplied(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	src := `
+def measure(xs):
+    return len(xs)
+
+for i in range(8):
+    measure([1, 2, 3])
+`
+	evalSpecializeTestModule(t, ts, src)
+	main := PyImport_AddModule(ts, "__main__")
+	measure := PyObject_GetAttrString(ts, main, "measure")
+	if measure.IsNULL() {
+		t.Fatalf("no measure: %s", formatExceptionForPanic(ts))
+	}
+	// A frame sweep may have dropped the cache's strong reference after the
+	// last call of the script. Warm the stable site once more before checking
+	// the internal cache; the sweep runs before a call, so this call refills
+	// the entry after any such sweep.
+	if res := PyObject_Vectorcall(ts, measure, []Value{PyList_New(0).value()}, nil); res.IsNULL() {
+		t.Fatalf("measure warm-up: %s", formatExceptionForPanic(ts))
+	}
+	code := asFunction(measure).funcCode
+	found := -1
+	for pc, in := range code.code {
+		if in.Op == bytecode.OpCallLen {
+			found = pc
+		}
+	}
+	if found < 0 {
+		t.Fatal("measure did not specialize its len call")
+	}
+	generic := bytecode.Generalize(code.code)
+	if generic[found].Op != bytecode.OpCall {
+		t.Errorf("generic view at %d is %s, want Call", found, generic[found].Op)
+	}
+	encoded, err := marshal_read_code(PyBytes_AS_STRING(marshal_code_bytes(code)))
+	if err != nil {
+		t.Fatalf("marshal view does not decode: %v", err)
+	}
+	if encoded[found].Op != bytecode.OpCall {
+		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
+	}
+	if cache := &code.coCaches[found]; cache.kind != cacheCallLen || cache.value.IsNULL() {
+		t.Errorf("len cache is not filled: %+v", cache)
+	}
+}
+
+// TestMarshalRejectsAdaptiveCallOpcode checks end to end that a marshaled
+// code object containing an adaptive call form is invalid: pyc files carry
+// generic instructions only, even though execution rewrites call sites.
+func TestMarshalRejectsAdaptiveCallOpcode(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, "def f(x):\n    return x\nf(1)\n", "<specific-call>")
+	data := []byte(marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+	codeBytes := PyBytes_AS_STRING(marshal_code_bytes(co))
+	payload := bytes.Index(data, []byte(codeBytes))
+	if payload < 0 {
+		t.Fatal("the marshaled code bytes do not occur in the data")
+	}
+	generic := bytecode.Generalize(co.code)
+	pc, pos, opAt := 0, 0, -1
+	for pc < len(co.code) && pos < len(codeBytes) {
+		start := pos
+		pos += 2
+		for j := 0; j < 3; j++ {
+			for {
+				if pos >= len(codeBytes) {
+					t.Fatal("truncated instruction in the marshaled code bytes")
+				}
+				b := codeBytes[pos]
+				pos++
+				if b < 0x80 {
+					break
+				}
+			}
+		}
+		if generic[pc].Op == bytecode.OpCall {
+			opAt = start
+			break
+		}
+		pc++
+	}
+	if opAt < 0 {
+		t.Fatal("no Call in the test code")
+	}
+	data[payload+opAt] = byte(bytecode.OpCallPySimple)
+	v := PyMarshal_ReadObjectFromString(ts, string(data))
+	if !v.IsNULL() {
+		t.Fatal("marshal loaded an adaptive call operation")
+	}
+	msg := marshalTestError(ts)
+	if !strings.Contains(msg, "specific operation in generic marshal data") {
+		t.Fatalf("%s, want a specific-operation rejection", msg)
+	}
+}
+
+// TestAdaptiveLenCallDeoptimizes checks that replacing the callable at a
+// specialized len site counts guard misses and eventually returns the site
+// to the generic CALL permanently.
+func TestAdaptiveLenCallDeoptimizes(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	src := `
+def measure(xs):
+    return len(xs)
+
+out = []
+for i in range(8):
+    out.append(measure([1, 2, 3]))
+
+def fake(xs):
+    return 99
+len = fake
+for i in range(3):
+    out.append(measure([1, 2, 3]))
+del len
+out.append(measure([1, 2, 3]))
+`
+	evalSpecializeTestModule(t, ts, src)
+	main := PyImport_AddModule(ts, "__main__")
+	out := PyObject_GetAttrString(ts, main, "out")
+	if out.IsNULL() {
+		t.Fatalf("no out: %s", formatExceptionForPanic(ts))
+	}
+	got := make([]int64, 0, PyList_GET_SIZE(asList(out)))
+	for _, item := range asList(out).ObItem {
+		got = append(got, PyLong_AsLongLong(ts, item))
+	}
+	want := []int64{3, 3, 3, 3, 3, 3, 3, 3, 99, 99, 99, 3}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	measure := PyObject_GetAttrString(ts, main, "measure")
+	code := asFunction(measure).funcCode
+	for pc, in := range code.code {
+		if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic {
+			return
+		}
+	}
+	t.Fatal("the polymorphic len call did not deoptimize to megamorphic Call")
+}

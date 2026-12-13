@@ -1,0 +1,1139 @@
+package vm
+
+import (
+	"math"
+	"math/bits"
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// evalFast runs the instructions whose exact fast paths need no Go call.
+// pc is the pending instruction both inside the loop and at entry, matching
+// the slow switch's numbering. A return is with pc after the first pending
+// instruction evalFast cannot complete; none of that instruction's effects
+// have been applied. The driver executes that instruction in full.
+//
+//go:noinline
+func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value) (*_PyInterpreterFrame, int, []Value) {
+	if pairStatsEnabled {
+		// The driver counts the instruction it executes. Keeping evalFast
+		// cold here avoids counting a cold instruction once in each loop.
+		return frame, pc + 1, regs
+	}
+	code := asCode(frame.fExecutable)
+	instrs := code.code
+	for {
+		in := instrAt(instrs, pc)
+		if framestressBuild && framestressCheckReads(ts, code, instrs, regs, pc) {
+			return frame, pc + 1, regs
+		}
+		switch in.Op {
+		case bytecode.OpNop:
+			pc++
+			continue
+
+		case bytecode.OpMove:
+			regStore(regs, in.A, regLoad(regs, in.B))
+			for in.Flags&bytecode.InstrFlagMoveChain != 0 {
+				pc++
+				in = instrAt(instrs, pc)
+				regStore(regs, in.A, regLoad(regs, in.B))
+			}
+			pc++
+			continue
+
+		case bytecode.OpLoadConst:
+			regStore(regs, in.A, code.coConsts.ObItem[in.B])
+			if in.Flags&bytecode.InstrFlagFusedNext != 0 {
+				next := instrAt(instrs, pc+1)
+				if next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract {
+					lhs, rhs := regs[next.B], regs[next.C]
+					if lhs.isSmallInt() && rhs.isSmallInt() {
+						a, b := lhs.smallInt(), rhs.smallInt()
+						ok := true
+						var z int64
+						if next.Op == bytecode.OpAdd {
+							z = a + b
+							ok = (z > a) == (b > 0)
+						} else {
+							z = a - b
+							ok = (z < a) == (b > 0)
+						}
+						if ok {
+							regs[next.A] = MakeInt(z)
+							pc += 2
+							continue
+						}
+					}
+				} else {
+					lhs, rhs := regs[next.B], regs[next.C]
+					if lhs.isSmallInt() && rhs.isSmallInt() {
+						a, b := lhs.smallInt(), rhs.smallInt()
+						truth, compare := false, true
+						switch next.Op {
+						case bytecode.OpLt:
+							truth = a < b
+						case bytecode.OpLe:
+							truth = a <= b
+						case bytecode.OpEq:
+							truth = a == b
+						case bytecode.OpNe:
+							truth = a != b
+						case bytecode.OpGt:
+							truth = a > b
+						case bytecode.OpGe:
+							truth = a >= b
+						default:
+							compare = false
+						}
+						if compare {
+							res := PyBool_FromLong(truth)
+							regs[next.A] = res
+							pc++
+							if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+								branch := instrAt(instrs, pc+1)
+								if truth == (branch.Op == bytecode.OpJumpIfTrue) {
+									pc = int(branch.B)
+								} else {
+									pc += 2
+								}
+								continue
+							}
+						}
+					}
+				}
+			}
+			pc++
+			continue
+
+		case bytecode.OpAddConst, bytecode.OpSubtractConst:
+			c := code.coConsts.ObItem[in.C&0xffff]
+			regStore(regs, in.C>>16, c)
+			if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+				a, b := lhs.smallInt(), c.smallInt()
+				var z int64
+				var ok bool
+				if in.Op == bytecode.OpAddConst {
+					z = a + b
+					ok = (z > a) == (b > 0)
+				} else {
+					z = a - b
+					ok = (z < a) == (b > 0)
+				}
+				if ok {
+					regs[in.A] = MakeInt(z)
+					pc += 2
+					continue
+				}
+			}
+			pc++
+			continue
+
+		case bytecode.OpMultiplyConst:
+			c := code.coConsts.ObItem[in.C&0xffff]
+			regStore(regs, in.C>>16, c)
+			lhs := regs[in.B]
+			if lhs.O == floatObject && c.O == floatObject {
+				regs[in.A] = MakeFloat(lhs.inlineFloat() * c.inlineFloat())
+				pc += 2
+				continue
+			}
+			if lhs.isSmallInt() && c.isSmallInt() {
+				a, b := lhs.smallInt(), c.smallInt()
+				hi, lo := bits.Mul64(absUint64(a), absUint64(b))
+				negative := (a < 0) != (b < 0)
+				if hi == 0 {
+					if lo <= math.MaxInt64 {
+						z := int64(lo)
+						if negative {
+							z = -z
+						}
+						regs[in.A] = MakeInt(z)
+						pc += 2
+						continue
+					} else if negative && lo == 1<<63 {
+						regs[in.A] = MakeInt(math.MinInt64)
+						pc += 2
+						continue
+					}
+				}
+			}
+			pc++
+			continue
+
+		case bytecode.OpGetItemConst:
+			c := code.coConsts.ObItem[in.C&0xffff]
+			regStore(regs, in.C>>16, c)
+			container := regs[in.B]
+			if c.isSmallInt() && Py_TYPE(container) == &PyList_Type {
+				lst := asList(container)
+				i := int(c.smallInt())
+				if i < 0 {
+					i += len(lst.ObItem)
+				}
+				if uint(i) < uint(len(lst.ObItem)) {
+					regs[in.A] = lst.ObItem[i]
+					pc += 2
+					continue
+				}
+			}
+			pc++
+			continue
+
+		case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst,
+			bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
+			c := code.coConsts.ObItem[in.C&0xffff]
+			regStore(regs, in.C>>16, c)
+			lhs := regs[in.B]
+			if !lhs.isSmallInt() || !c.isSmallInt() {
+				pc++
+				continue
+			}
+			a, b := lhs.smallInt(), c.smallInt()
+			truth := false
+			switch in.Op {
+			case bytecode.OpLtConst:
+				truth = a < b
+			case bytecode.OpLeConst:
+				truth = a <= b
+			case bytecode.OpEqConst:
+				truth = a == b
+			case bytecode.OpNeConst:
+				truth = a != b
+			case bytecode.OpGtConst:
+				truth = a > b
+			case bytecode.OpGeConst:
+				truth = a >= b
+			}
+			res := PyBool_FromLong(truth)
+			regs[in.A] = res
+			if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+				branch := instrAt(instrs, pc+2)
+				if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+					pc = int(branch.B)
+				} else {
+					pc += 3
+				}
+				continue
+			}
+			pc += 2
+			continue
+
+		case bytecode.OpLoadInt:
+			regStore(regs, in.A, MakeInt(int64(in.B)))
+			pc++
+			continue
+
+		case bytecode.OpLoadNone:
+			regStore(regs, in.A, Py_None)
+			pc++
+			continue
+
+		case bytecode.OpLoadNull:
+			regStore(regs, in.A, NULL)
+			pc++
+			continue
+
+		case bytecode.OpLoadCommonConstant:
+			regStore(regs, in.A, ts.interp.commonConsts[in.B])
+			pc++
+			continue
+
+		case bytecode.OpCheckFast:
+			value := regLoad(regs, in.A)
+			if value.IsNULL() {
+				return frame, pc + 1, regs
+			}
+			if pc+1 < len(instrs) {
+				next := instrAt(instrs, pc+1)
+				if next.Op == bytecode.OpMove && int(next.B) == int(in.A) {
+					regs[next.A] = value
+					pc++
+				}
+			}
+			pc++
+			continue
+
+		case bytecode.OpDeleteFast:
+			if regs[in.A].IsNULL() {
+				return frame, pc + 1, regs
+			}
+			regs[in.A] = NULL
+			pc++
+			continue
+
+		case bytecode.OpLoadDeref:
+			value := PyCell_GetRef(asCell(regs[in.B]))
+			if value.IsNULL() {
+				return frame, pc + 1, regs
+			}
+			regs[in.A] = value
+			pc++
+			continue
+
+		case bytecode.OpStoreDeref:
+			PyCell_SET(asCell(regs[in.B]), regs[in.A])
+			pc++
+			continue
+
+		case bytecode.OpDeleteDeref:
+			cell := asCell(regs[in.A])
+			if PyCell_GET(cell).IsNULL() {
+				return frame, pc + 1, regs
+			}
+			PyCell_SET(cell, NULL)
+			pc++
+			continue
+
+		case bytecode.OpAdd, bytecode.OpSubtract:
+			lhs, rhs := regs[in.B], regs[in.C]
+			if lhs.O == floatObject && rhs.O == floatObject {
+				a, b := lhs.inlineFloat(), rhs.inlineFloat()
+				if in.Op == bytecode.OpAdd {
+					regs[in.A] = MakeFloat(a + b)
+				} else {
+					regs[in.A] = MakeFloat(a - b)
+				}
+				pc++
+				continue
+			}
+			if lhs.isSmallInt() && rhs.isSmallInt() {
+				a, b := lhs.smallInt(), rhs.smallInt()
+				if in.Op == bytecode.OpAdd {
+					if s := a + b; (s > a) == (b > 0) {
+						regs[in.A] = MakeInt(s)
+						pc++
+						continue
+					}
+				} else if s := a - b; (s < a) == (b > 0) {
+					regs[in.A] = MakeInt(s)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpMultiply, bytecode.OpTrueDivide, bytecode.OpFloorDivide,
+			bytecode.OpRemainder, bytecode.OpPower, bytecode.OpLshift, bytecode.OpRshift,
+			bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor, bytecode.OpMatrixMultiply,
+			bytecode.OpInplaceAdd, bytecode.OpInplaceSubtract, bytecode.OpInplaceMultiply,
+			bytecode.OpInplaceTrueDivide, bytecode.OpInplaceFloorDivide,
+			bytecode.OpInplaceRemainder, bytecode.OpInplacePower, bytecode.OpInplaceLshift,
+			bytecode.OpInplaceRshift, bytecode.OpInplaceAnd, bytecode.OpInplaceOr,
+			bytecode.OpInplaceXor, bytecode.OpInplaceMatrixMultiply:
+			lhs, rhs := regs[in.B], regs[in.C]
+			base := in.Op
+			if base >= bytecode.OpInplaceAdd {
+				base -= bytecode.OpInplaceAdd - bytecode.OpAdd
+			}
+			if lhs.O == floatObject && rhs.O == floatObject {
+				a, b := lhs.inlineFloat(), rhs.inlineFloat()
+				done := true
+				var res Value
+				switch base {
+				case bytecode.OpAdd:
+					res = MakeFloat(a + b)
+				case bytecode.OpSubtract:
+					res = MakeFloat(a - b)
+				case bytecode.OpMultiply:
+					res = MakeFloat(a * b)
+				case bytecode.OpTrueDivide:
+					if b != 0 {
+						res = MakeFloat(a / b)
+					} else {
+						done = false
+					}
+				default:
+					done = false
+				}
+				if done {
+					regs[in.A] = res
+					pc++
+					continue
+				}
+			}
+			if lhs.isSmallInt() && rhs.isSmallInt() {
+				a, b := lhs.smallInt(), rhs.smallInt()
+				done := true
+				var res Value
+				if in.Op == bytecode.OpInplaceAdd {
+					if s := a + b; (s > a) == (b > 0) {
+						res = MakeInt(s)
+					} else {
+						done = false
+					}
+				} else if in.Op == bytecode.OpInplaceSubtract {
+					if s := a - b; (s < a) == (b > 0) {
+						res = MakeInt(s)
+					} else {
+						done = false
+					}
+				} else {
+					switch base {
+					case bytecode.OpMultiply:
+						hi, lo := bits.Mul64(absUint64(a), absUint64(b))
+						negative := (a < 0) != (b < 0)
+						if hi == 0 {
+							if lo <= math.MaxInt64 {
+								z := int64(lo)
+								if negative {
+									z = -z
+								}
+								res = MakeInt(z)
+							} else if negative && lo == 1<<63 {
+								res = MakeInt(math.MinInt64)
+							} else {
+								done = false
+							}
+						} else {
+							done = false
+						}
+					case bytecode.OpAnd:
+						res = MakeInt(a & b)
+					case bytecode.OpOr:
+						res = MakeInt(a | b)
+					case bytecode.OpXor:
+						res = MakeInt(a ^ b)
+					case bytecode.OpRemainder:
+						if a >= 0 && b > 0 {
+							res = MakeInt(a % b)
+						} else {
+							done = false
+						}
+					default:
+						done = false
+					}
+				}
+				if done {
+					regs[in.A] = res
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe:
+			lhs, rhs := regs[in.B], regs[in.C]
+			truth := false
+			fast := true
+			if lhs.isSmallInt() && rhs.isSmallInt() {
+				a, b := lhs.smallInt(), rhs.smallInt()
+				switch in.Op {
+				case bytecode.OpLt:
+					truth = a < b
+				case bytecode.OpLe:
+					truth = a <= b
+				case bytecode.OpEq:
+					truth = a == b
+				case bytecode.OpNe:
+					truth = a != b
+				case bytecode.OpGt:
+					truth = a > b
+				case bytecode.OpGe:
+					truth = a >= b
+				}
+			} else if lhs.O == floatObject && rhs.O == floatObject {
+				a, b := lhs.inlineFloat(), rhs.inlineFloat()
+				switch in.Op {
+				case bytecode.OpLt:
+					truth = a < b
+				case bytecode.OpLe:
+					truth = a <= b
+				case bytecode.OpEq:
+					truth = a == b
+				case bytecode.OpNe:
+					truth = a != b
+				case bytecode.OpGt:
+					truth = a > b
+				case bytecode.OpGe:
+					truth = a >= b
+				}
+			} else {
+				fast = false
+			}
+			if fast {
+				res := PyBool_FromLong(truth)
+				regs[in.A] = res
+				if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+					next := instrAt(instrs, pc+1)
+					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+						pc = int(next.B)
+					} else {
+						pc += 2
+					}
+					continue
+				}
+				pc++
+				continue
+			}
+
+		case bytecode.OpIs, bytecode.OpIsNot:
+			res := PyBool_FromLong(Is(regs[in.B], regs[in.C]) != (in.Op == bytecode.OpIsNot))
+			regs[in.A] = res
+			if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+				next := instrAt(instrs, pc+1)
+				if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+					pc = int(next.B)
+				} else {
+					pc += 2
+				}
+				continue
+			}
+			pc++
+			continue
+
+		case bytecode.OpJump:
+			pc = int(in.A)
+			continue
+
+		case bytecode.OpJumpBackward:
+			if ts.evalBreaker() {
+				return frame, pc + 1, regs
+			}
+			pc = int(in.A)
+			continue
+
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
+			cond := regs[in.A]
+			truth := false
+			switch {
+			case Is(cond, Py_True):
+				truth = true
+			case Is(cond, Py_False), Is(cond, Py_None):
+				truth = false
+			case cond.isSmallInt():
+				truth = cond.smallInt() != 0
+			case cond.O == floatObject:
+				truth = cond.inlineFloat() != 0
+			case Py_TYPE(cond) == &PyUnicode_Type:
+				truth = PyUnicode_GET_LENGTH(asStr(cond)) != 0
+			case Py_TYPE(cond) == &PyList_Type:
+				truth = PyList_GET_SIZE(asList(cond)) != 0
+			case Py_TYPE(cond) == &PyTuple_Type:
+				truth = PyTuple_GET_SIZE(asTuple(cond)) != 0
+			case Py_TYPE(cond) == &PyDict_Type:
+				truth = asDict(cond).maUsed != 0
+			default:
+				return frame, pc + 1, regs
+			}
+			if truth == (in.Op == bytecode.OpJumpIfTrue) {
+				pc = int(in.B)
+			} else {
+				pc++
+			}
+			continue
+
+		case bytecode.OpJumpIfNone:
+			if Is(regs[in.A], Py_None) {
+				pc = int(in.B)
+			} else {
+				pc++
+			}
+			continue
+
+		case bytecode.OpJumpIfNotNone:
+			if !Is(regs[in.A], Py_None) {
+				pc = int(in.B)
+			} else {
+				pc++
+			}
+			continue
+
+		case bytecode.OpGetItem:
+			container, key := regs[in.B], regs[in.C]
+			if key.isSmallInt() {
+				if Py_TYPE(container) == &PyList_Type {
+					lst := asList(container)
+					i := int(key.smallInt())
+					if i < 0 {
+						i += len(lst.ObItem)
+					}
+					if uint(i) < uint(len(lst.ObItem)) {
+						regs[in.A] = lst.ObItem[i]
+						pc++
+						continue
+					}
+				} else if Py_TYPE(container) == &PyTuple_Type {
+					tup := asTuple(container)
+					i := int(key.smallInt())
+					if i < 0 {
+						i += len(tup.ObItem)
+					}
+					if uint(i) < uint(len(tup.ObItem)) {
+						regs[in.A] = tup.ObItem[i]
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpStoreItem:
+			container, key, value := regs[in.A], regs[in.B], regs[in.C]
+			if key.isSmallInt() && Py_TYPE(container) == &PyList_Type {
+				lst := asList(container)
+				i := int(key.smallInt())
+				if i < 0 {
+					i += len(lst.ObItem)
+				}
+				if uint(i) < uint(len(lst.ObItem)) {
+					lst.ObItem[i] = value
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpForIter:
+			iter := regs[in.B]
+			var next Value
+			fast := true
+			switch Py_TYPE(iter) {
+			case &PyListIter_Type:
+				it := cast[_PyListIterObject](iter.O)
+				index := it.itIndex
+				if index < 0 {
+					next = NULL
+				} else if !valid_index(index, len(it.itSeq.ObItem)) {
+					it.itIndex = -1
+					it.itSeq = nil
+					next = NULL
+				} else {
+					it.itIndex = index + 1
+					next = PyList_GET_ITEM(it.itSeq, index)
+				}
+			case &PyRangeIter_Type:
+				it := cast[_PyRangeIterObject](iter.O)
+				if it.len <= 0 {
+					next = NULL
+				} else {
+					result := it.start
+					it.start = result + it.step
+					it.len--
+					next = PyLong_FromLong(result)
+				}
+			default:
+				fast = false
+			}
+			if fast {
+				if next.IsNULL() {
+					pc = int(in.C)
+					continue
+				}
+				regs[in.A] = next
+				pc++
+				continue
+			}
+		case bytecode.OpLoadName:
+			name := code.coNames.ObItem[in.B]
+			c := &code.coCaches[pc]
+			hit := false
+			var v Value
+			if Is(frame.fLocals, frame.fGlobals.value()) && Py_TYPE(frame.fLocals) == &PyDict_Type {
+				if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+							v, hit = entry.meValue, true
+						}
+					}
+				} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+					cacheBuiltins(c) == frame.fBuiltins &&
+					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						v, hit = entry.meValue, true
+					}
+				}
+			}
+			if hit {
+				regs[in.A] = v
+				pc++
+				continue
+			}
+
+		case bytecode.OpStoreName:
+			name := code.coNames.ObItem[in.B]
+			ns := frame.fLocals
+			if PyDict_CheckExact(ns) {
+				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
+				if c.kind == cacheGlobal && (*DictObject)(c.owner) == mp && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						entry.meValue = value
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpLoadGlobal:
+			name := code.coNames.ObItem[in.B]
+			c := &code.coCaches[pc]
+			var v Value
+			hit := false
+			if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+				if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						v, hit = entry.meValue, true
+					}
+				}
+			} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+				cacheBuiltins(c) == frame.fBuiltins &&
+				frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+				if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					v, hit = entry.meValue, true
+				}
+			}
+			if hit {
+				regs[in.A] = v
+				if in.Flags&bytecode.InstrFlagFusedNext != 0 {
+					next := instrAt(instrs, pc+1)
+					regs[next.A] = NULL
+					pc++
+				}
+				pc++
+				continue
+			}
+
+		case bytecode.OpStoreGlobal:
+			name := code.coNames.ObItem[in.B]
+			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
+			if c.kind == cacheGlobal && (*DictObject)(c.owner) == mp && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+				if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					entry.meValue = value
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpCallPySimple:
+			base := int(in.B)
+			callable := regs[base]
+			nargs := int(in.C)
+			c := &code.coCaches[pc]
+			args0 := base + 2
+			positional := nargs
+			if !regs[base+1].IsNULL() {
+				args0 = base + 1
+				positional = nargs + 1
+			}
+			if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+				fn := asFunction(callable)
+				callcode := fn.funcCode
+				if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount && positional <= 2 {
+					if framestressBuild {
+						// A stress sweep needs the liveness of the call. Normal
+						// builds write the same pc below, after the frame shape is
+						// known, so this branch compiles away there.
+						frame.instrPtr = pc
+					}
+					framestressBeforeCall(ts)
+					// A full chunk, pending work and recursion all need the slow
+					// instruction's calls. Reject them before any effect.
+					if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+						return frame, pc + 1, regs
+					}
+					var simpleFrame *_PyInterpreterFrame
+					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
+						if fchunk := ts.framestack; fchunk != nil {
+							if fchunk.top == frameChunkLen && fchunk.next != nil {
+								fchunk = fchunk.next
+								ts.framestack = fchunk
+							}
+							if fchunk.top < frameChunkLen {
+								simpleFrame = &fchunk.frames[fchunk.top]
+								fchunk.top++
+								if fchunk.top > fchunk.dirty {
+									fchunk.dirty = fchunk.top
+								}
+								simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
+								chunk.top += callcode.coFramesize
+								if chunk.top > chunk.dirty {
+									chunk.dirty = chunk.top
+								}
+							}
+						}
+					}
+					if simpleFrame == nil {
+						return frame, pc + 1, regs
+					}
+					simpleFrame.fExecutable = callcode.value()
+					simpleFrame.previous = frame
+					simpleFrame.fFuncobj = valueOf(fn)
+					simpleFrame.fGlobals = fn.funcGlobals
+					simpleFrame.fBuiltins = fn.funcBuiltins
+					simpleFrame.fLocals = NULL
+					simpleFrame.frameObj = nil
+					simpleFrame.instrPtr = 0
+					simpleFrame.owner = FRAME_OWNED_BY_THREAD
+					simpleFrame.isEntry = false
+					simpleFrame.gen = nil
+					simpleFrame.initObj = NULL
+					switch positional {
+					case 1:
+						simpleFrame.localsplus[0] = regs[args0]
+					case 2:
+						simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
+					}
+					for i := positional; i < callcode.coNlocalsplus; i++ {
+						simpleFrame.localsplus[i].O = nil
+					}
+					framestressPoisonFrame(simpleFrame)
+					frame.instrPtr = pc
+					frame = simpleFrame
+					ts.currentFrame = frame
+					code = callcode
+					instrs = code.code
+					regs = frame.localsplus
+					pc = frame.instrPtr
+					ts.pyRecursionRemaining--
+					pc = skipInitialNop(instrs, pc)
+					continue
+				}
+			}
+
+		case bytecode.OpCallLen:
+			base := int(in.B)
+			callable := regs[base]
+			nargs := int(in.C)
+			c := &code.coCaches[pc]
+			args0 := base + 2
+			positional := nargs
+			if !regs[base+1].IsNULL() {
+				args0 = base + 1
+				positional = nargs + 1
+			}
+			if c.kind == cacheCallLen && Is(c.value, callable) && positional == 1 {
+				arg := regs[args0]
+				n := 0
+				fastLen := true
+				switch Py_TYPE(arg) {
+				case &PyList_Type:
+					n = PyList_GET_SIZE(asList(arg))
+				case &PyTuple_Type:
+					n = PyTuple_GET_SIZE(asTuple(arg))
+				case &PyUnicode_Type:
+					n = PyUnicode_GET_LENGTH(asStr(arg))
+				case &PyDict_Type:
+					n = asDict(arg).maUsed
+				default:
+					fastLen = false
+				}
+				if fastLen {
+					if framestressBuild {
+						frame.instrPtr = pc
+					}
+					framestressBeforeCall(ts)
+					if ts.evalBreaker() {
+						return frame, pc + 1, regs
+					}
+					regs[in.A] = MakeInt(int64(n))
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpReturn:
+			retval := regs[in.A]
+			if !frame.initObj.IsNULL() || frame.isEntry || frame.owner != FRAME_OWNED_BY_THREAD || frame.frameObj != nil {
+				return frame, pc + 1, regs
+			}
+			chunk := ts.datastack
+			if chunk == nil || chunk.previous != nil && chunk.top == len(frame.localsplus) || ts.framestack == nil || ts.framestack.top == 0 {
+				return frame, pc + 1, regs
+			}
+			ts.pyRecursionRemaining++
+			dying := frame
+			frame = dying.previous
+			ts.currentFrame = frame
+			chunk.top -= len(dying.localsplus)
+			fchunk := ts.framestack
+			fchunk.top--
+			if fchunk.top == 0 && fchunk.previous != nil {
+				ts.framestack = fchunk.previous
+			}
+			code = asCode(frame.fExecutable)
+			instrs = code.code
+			regs = frame.localsplus
+			pc = frame.instrPtr
+			regs[instrs[pc].A] = retval
+			pc++
+			continue
+
+		case bytecode.OpLoadAttr:
+			obj := regs[in.B]
+			c := &code.coCaches[pc]
+			var attr Value
+			hit := false
+			tp := Py_TYPE(obj)
+			for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
+				ce := c
+				if entryIndex >= 0 {
+					if c.poly == nil {
+						break
+					}
+					ce = &c.poly.entries[entryIndex]
+					if ce.kind == cacheEmpty {
+						break
+					}
+				}
+				if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					continue
+				}
+				shapeOK := cacheShape(ce) == nil
+				var ext *instExt
+				if !shapeOK {
+					if l := tp.layout; layoutHasManagedExtDict(l) {
+						ext = instExtOf(obj, l)
+						shapeOK = ext.shape == cacheShape(ce)
+					}
+				}
+				if shapeOK {
+					switch ce.kind {
+					case cacheAttrInstance:
+						if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
+							attr, hit = ext.shapeValues[ce.index], true
+						}
+					case cacheAttrClass:
+						attr, hit = ce.value, true
+					}
+				}
+			}
+			if hit {
+				regs[in.A] = attr
+				pc++
+				continue
+			}
+
+		case bytecode.OpLoadMethod:
+			owner := regs[in.B]
+			c := &code.coCaches[pc]
+			var meth Value
+			isMeth := 0
+			hit := false
+			tp := Py_TYPE(owner)
+			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && unsafe.Pointer(owner.O) == c.owner {
+				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+						meth, hit = entry.meValue, true
+					}
+				}
+			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheAttrType(c) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+				meth, isMeth, hit = c.value, 1, true
+			} else {
+				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
+					ce := c
+					if entryIndex >= 0 {
+						if c.poly == nil {
+							break
+						}
+						ce = &c.poly.entries[entryIndex]
+						if ce.kind == cacheEmpty {
+							break
+						}
+					}
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
+						continue
+					}
+					shapeOK := cacheShape(ce) == nil
+					var ext *instExt
+					if !shapeOK {
+						if l := tp.layout; layoutHasManagedExtDict(l) {
+							ext = instExtOf(owner, l)
+							shapeOK = ext.shape == cacheShape(ce)
+						}
+					}
+					if shapeOK {
+						switch ce.kind {
+						case cacheAttrMethod:
+							meth, isMeth, hit = ce.value, 1, true
+						case cacheAttrClass:
+							meth, hit = ce.value, true
+						case cacheAttrInstance:
+							if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
+								meth, hit = ext.shapeValues[ce.index], true
+							}
+						}
+					}
+				}
+			}
+			if hit {
+				regs[in.A] = meth
+				if isMeth != 0 {
+					regs[in.A+1] = owner
+				} else {
+					regs[in.A+1] = NULL
+				}
+				pc++
+				continue
+			}
+
+		case bytecode.OpStoreAttr:
+			obj := regs[in.A]
+			value := regs[in.C]
+			c := &code.coCaches[pc]
+			tp := Py_TYPE(obj)
+			stored := false
+			if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
+				for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
+					ce := c
+					if entryIndex >= 0 {
+						if c.poly == nil {
+							break
+						}
+						ce = &c.poly.entries[entryIndex]
+						if ce.kind == cacheEmpty {
+							break
+						}
+					}
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || ce.kind != cacheStoreShape {
+						continue
+					}
+					l := Py_TYPE(obj).layout
+					if !layoutHasManagedExtDict(l) {
+						break
+					}
+					ext := instExtOf(obj, l)
+					if ext.shape == nil {
+						break
+					}
+					if ext.shape == cacheShape(ce) && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
+						ext.shapeValues[ce.index] = value
+						stored = true
+					}
+				}
+			}
+			if stored {
+				pc++
+				continue
+			}
+
+		case bytecode.OpNegative:
+			v := regs[in.B]
+			if v.O == floatObject {
+				regs[in.A] = MakeFloat(-v.inlineFloat())
+				pc++
+				continue
+			}
+			if v.isSmallInt() {
+				i := v.smallInt()
+				if i != math.MinInt64 {
+					regs[in.A] = MakeInt(-i)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpPositive:
+			v := regs[in.B]
+			if v.isSmallInt() || v.O == floatObject {
+				regs[in.A] = v
+				pc++
+				continue
+			}
+
+		case bytecode.OpInvert:
+			v := regs[in.B]
+			if v.isSmallInt() {
+				regs[in.A] = MakeInt(^v.smallInt())
+				pc++
+				continue
+			}
+
+		case bytecode.OpNot, bytecode.OpToBool:
+			v := regs[in.B]
+			truth := false
+			fast := true
+			switch {
+			case Is(v, Py_True):
+				truth = true
+			case Is(v, Py_False), Is(v, Py_None):
+				truth = false
+			case v.isSmallInt():
+				truth = v.smallInt() != 0
+			case v.O == floatObject:
+				truth = v.inlineFloat() != 0
+			case Py_TYPE(v) == &PyUnicode_Type:
+				truth = PyUnicode_GET_LENGTH(asStr(v)) != 0
+			case Py_TYPE(v) == &PyList_Type:
+				truth = PyList_GET_SIZE(asList(v)) != 0
+			case Py_TYPE(v) == &PyTuple_Type:
+				truth = PyTuple_GET_SIZE(asTuple(v)) != 0
+			case Py_TYPE(v) == &PyDict_Type:
+				truth = asDict(v).maUsed != 0
+			default:
+				fast = false
+			}
+			if fast {
+				if in.Op == bytecode.OpNot {
+					truth = !truth
+				}
+				regs[in.A] = PyBool_FromLong(truth)
+				pc++
+				continue
+			}
+
+		case bytecode.OpGetLen:
+			v := regs[in.B]
+			n := 0
+			fast := true
+			switch Py_TYPE(v) {
+			case &PyList_Type:
+				n = PyList_GET_SIZE(asList(v))
+			case &PyTuple_Type:
+				n = PyTuple_GET_SIZE(asTuple(v))
+			case &PyUnicode_Type:
+				n = PyUnicode_GET_LENGTH(asStr(v))
+			case &PyDict_Type:
+				n = asDict(v).maUsed
+			default:
+				fast = false
+			}
+			if fast {
+				regs[in.A] = MakeInt(int64(n))
+				pc++
+				continue
+			}
+
+		case bytecode.OpUnpackSequence:
+			seq := regs[in.B]
+			n := int(in.C)
+			var t []Value
+			if seq.O != nil && seq.O != smallIntObject && seq.O != floatObject {
+				switch seq.O.ObType {
+				case &PyTuple_Type:
+					t = asTuple(seq).ObItem
+				case &PyList_Type:
+					t = asList(seq).ObItem
+				}
+			}
+			if t != nil && len(t) == n {
+				for i := 0; i < n; i++ {
+					regs[int(in.A)+i] = t[i]
+				}
+				pc++
+				continue
+			}
+
+		case bytecode.OpMatchMapping:
+			regs[in.A] = PyBool_FromLong(Py_TYPE(regs[in.B]).TpFlags&Py_TPFLAGS_MAPPING != 0)
+			pc++
+			continue
+
+		case bytecode.OpMatchSequence:
+			regs[in.A] = PyBool_FromLong(Py_TYPE(regs[in.B]).TpFlags&Py_TPFLAGS_SEQUENCE != 0)
+			pc++
+			continue
+
+		// Cold padding: every opcode value is present once, so this switch
+		// stays dense enough for Go to compile it as a jump table.
+		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
+		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem, bytecode.OpIn:
+		case bytecode.OpNotIn, bytecode.OpGetIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
+		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
+		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
+		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpListAppend, bytecode.OpSetAdd:
+		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
+		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpYield, bytecode.OpSend, bytecode.OpCleanupThrow:
+		case bytecode.OpRaise, bytecode.OpReraise, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
+		case bytecode.OpWithExceptStart, bytecode.OpImportName, bytecode.OpImportFrom, bytecode.OpMatchClass, bytecode.OpMatchKeys, bytecode.OpBinarySlice:
+		case bytecode.OpStoreSlice:
+		}
+		return frame, pc + 1, regs
+	}
+}

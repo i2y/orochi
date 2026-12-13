@@ -469,3 +469,41 @@ show('nlocals', lambda: co.replace(co_nlocals=co.co_nlocals + 1))
 print('done')
 `)
 }
+
+// TestCodeTypeConstructorSameAsCPython checks types.CodeType's constructor,
+// whose generic co_code view is the same one that marshal writes. The
+// constructed object is therefore equal to the code whose members it copies,
+// and replacing them with it executes alike.
+func TestCodeTypeConstructorSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import types
+
+def show(label, thunk):
+    try:
+        print(label, thunk())
+    except (TypeError, ValueError) as e:
+        print(label, type(e).__name__, e)
+
+def f(x):
+    return x + 1
+
+old = f.__code__
+base = [old.co_argcount, old.co_posonlyargcount, old.co_kwonlyargcount,
+        old.co_nlocals, old.co_stacksize, old.co_flags, old.co_code,
+        old.co_consts, old.co_names, old.co_varnames, old.co_filename,
+        old.co_name, old.co_qualname, old.co_firstlineno, old.co_linetable,
+        old.co_exceptiontable, old.co_freevars, old.co_cellvars]
+new = types.CodeType(*base)
+print('valid', new == old, hash(new) == hash(old), types.FunctionType(new, {}) (3))
+print('generic-replace', old.replace(co_code=old.co_code) == old)
+show('nodefaults', lambda: types.CodeType(*base[:16]) == old)
+show('zero', lambda: types.CodeType())
+show('nineteen', lambda: types.CodeType(*(base + [()])))
+show('negative', lambda: types.CodeType(-1, *base[1:]))
+show('badcode', lambda: types.CodeType(*base[:6], '', *base[7:]))
+show('badnames', lambda: types.CodeType(*base[:8], ('x', 1), *base[9:]))
+show('badconsts', lambda: types.CodeType(*base[:7], [], *base[8:]))
+show('nlocals', lambda: types.CodeType(*base[:3], base[3] + 1, *base[4:]))
+show('keyword', lambda: types.CodeType(*base, x=1))
+`)
+}

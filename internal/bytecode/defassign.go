@@ -92,7 +92,7 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 	case OpNegative, OpPositive, OpInvert, OpNot, OpToBool:
 		r = append(r, in.B)
 		w = append(w, in.A)
-	case OpAddConst, OpSubtractConst, OpLtConst, OpLeConst, OpEqConst, OpNeConst, OpGtConst, OpGeConst:
+	case OpAddConst, OpSubtractConst, OpMultiplyConst, OpGetItemConst, OpLtConst, OpLeConst, OpEqConst, OpNeConst, OpGtConst, OpGeConst:
 		r = append(r, in.B)
 		w = append(w, in.C>>16, in.A)
 	case OpAdd, OpSubtract, OpMultiply, OpTrueDivide, OpFloorDivide, OpRemainder, OpPower,
@@ -113,7 +113,7 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 		w = append(w, in.A)
 	case OpEndAsyncFor:
 		r = append(r, in.A, in.B)
-	case OpCall, OpCallKw:
+	case OpCall, OpCallKw, OpCallPySimple, OpCallLen:
 		r = addRun(r, in.B, in.C+2)
 		if in.Op == OpCallKw {
 			r = append(r, in.B+in.C+2)
