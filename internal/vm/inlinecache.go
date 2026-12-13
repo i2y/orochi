@@ -11,6 +11,7 @@
 package vm
 
 import (
+	"math"
 	"unsafe"
 	"weak"
 
@@ -93,16 +94,30 @@ const (
 	// the value with no dict-version validation at all; structural changes
 	// replace the keys object or clear the entry.
 	cacheModuleAttr
+
+	// An attribute in the exact dict of an instance, at index among the
+	// dict's entries (CPython's LOAD_ATTR_WITH_HINT and
+	// STORE_ATTR_WITH_HINT). The type has no attribute of the name, or, for
+	// a load, a non-data one that the dict shadows. Each hit checks that the
+	// entry at index is still the name's.
+	cacheAttrDictHint
+	cacheStoreDictHint
 )
 
-// attrCacheMayFill applies the polymorphism backoff of an attribute cache.
-// A polymorphic instruction otherwise pays for a full resolution plus a
-// cache publication on every access. Backing off exponentially leaves the
-// full protocol in charge after repeated guard misses, while still retrying
+// attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
+// instruction otherwise pays for a full resolution plus a cache publication
+// on every access, and an instruction whose plans fail pays for a plan on
+// every access. Backing off exponentially leaves the full protocol in
+// charge after repeated guard misses or failed plans, while still retrying
 // occasionally enough for a site that becomes stable later.
 func attrCacheMayFill(c *inlineCache) bool {
-	if c.kind == cacheEmpty || c.backoff == 0 {
+	if c.backoff == 0 {
 		return true
+	}
+	if c.kind == cacheEmpty {
+		// Every plan so far failed (noteAttrCacheFailure).
+		c.backoff--
+		return false
 	}
 	// A partially filled polymorphic entry is still learning its types. The
 	// backoff is for sites whose small polymorphic set is already full.
@@ -124,6 +139,29 @@ func noteAttrCacheFill(c *inlineCache) {
 		c.backoffShift++
 	}
 	c.backoff = 1<<c.backoffShift - 1
+}
+
+// noteAttrCacheFailure remembers a plan that left the cache empty: the
+// next 2**k-1 executions of the instruction take the full protocol without
+// planning, k growing with each failure, as CPython's unspecialize backs
+// off with adaptive_counter_backoff after a failed specialization. The
+// first publication restarts the shift for noteAttrCacheFill
+// (startAttrCacheFill).
+func noteAttrCacheFailure(c *inlineCache) {
+	if c.backoffShift < 7 {
+		c.backoffShift++
+	}
+	c.backoff = 1<<c.backoffShift - 1
+}
+
+// startAttrCacheFill ends the failure backoff when c is about to hold its
+// first entry, so that the polymorphism backoff of noteAttrCacheFill starts
+// from the beginning, as CPython's adaptive_counter_cooldown resets the
+// backoff after a successful specialization.
+func startAttrCacheFill(c *inlineCache) {
+	if c.kind == cacheEmpty {
+		c.backoffShift = 0
+	}
 }
 
 func cacheAttrType(c *inlineCache) *TypeObject { return (*TypeObject)(c.owner) }
@@ -196,6 +234,47 @@ func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entryptr unsafe.Poin
 	return entry.meValue, true
 }
 
+// instanceDictHintEntry returns the entry at index of the dict of obj when
+// it holds the attribute name, as the guards of CPython's
+// LOAD_ATTR_WITH_HINT check it; otherwise nil. l is the layout of obj's
+// type, which the cache's type guard has checked: a cacheAttrDictHint or
+// cacheStoreDictHint is only made for a type whose instances have a dict
+// pointer (so l is not nil, and obj is not an int or float held in a
+// Value). It is small enough to inline into evalFast.
+func instanceDictHintEntry(obj Value, l *layout, index int32, name Value) *PyDictKeyEntry {
+	if l.dictOffset == 0 {
+		return nil
+	}
+	if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
+		if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(index) < uint(dk.dkNentries) {
+			if ep := &dk.dkEntries[index]; Is(ep.meKey, name) && !ep.meValue.IsNULL() {
+				return ep
+			}
+		}
+	}
+	return nil
+}
+
+// instanceDictHint returns the index of the attribute name among the
+// entries of the exact dict of obj, for a cacheAttrDictHint or
+// cacheStoreDictHint (specialize_dict_access_hint); otherwise -1.
+func instanceDictHint(ts *ThreadState, obj Value, name *StrObject) int {
+	dictptr := _PyObject_GetDictPtr(obj)
+	if dictptr == nil {
+		return -1
+	}
+	mp := *dictptr
+	if mp == nil || !PyDict_CheckExact(mp.value()) || !DK_IS_UNICODE(mp.maKeys) {
+		return -1
+	}
+	var value Value
+	ix := _Py_dict_lookup(ts, mp, name.value(), unicode_get_hash(name.value()), &value)
+	if ix < 0 || ix > math.MaxInt32 || value.IsNULL() {
+		return -1
+	}
+	return int(ix)
+}
+
 // moduleAttrCacheHit resolves an exact module attribute entry.
 // builtinEntryCacheHit reads the cached builtins entry after the caller has
 // validated the globals and builtins mutation versions. Reading the entry on
@@ -256,6 +335,11 @@ func loadAttrCacheHit(ts *ThreadState, obj Value, c *inlineCache, name *StrObjec
 			return NULL, false
 		}
 		return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
+
+	case cacheAttrDictHint:
+		if ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value()); ep != nil {
+			return ep.meValue, true
+		}
 	}
 	return NULL, false
 }
@@ -311,7 +395,12 @@ func planAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCachePlan {
 	} else if _PyObject_GetDictPtr(obj) != nil {
 		// An instance dict can shadow the class attribute later even when it
 		// is empty now. Only a type with no dict pointer at all proves the
-		// absence of a shadowing entry.
+		// absence of a shadowing entry. An attribute that the dict holds
+		// is found by its index there (specialize_dict_access_hint).
+		if index := instanceDictHint(ts, obj, name); index >= 0 {
+			plan.kind = cacheAttrDictHint
+			plan.index = index
+		}
 		return plan
 	}
 	if descr.IsNULL() {
@@ -338,6 +427,7 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 	if plan.kind == cacheEmpty {
 		return
 	}
+	startAttrCacheFill(c)
 	c.owner = unsafe.Pointer(tp)
 	c.shapeOrBuiltins = unsafe.Pointer(plan.shape)
 	c.value = plan.value
@@ -416,15 +506,15 @@ func loadMethodCacheHitPolymorphic(ts *ThreadState, obj Value, name *StrObject, 
 }
 
 // storeAttrCacheHitPolymorphic tries c and then its polymorphic entries.
-func storeAttrCacheHitPolymorphic(obj, value Value, c *inlineCache) bool {
-	if storeAttrCacheHit(obj, value, c) {
+func storeAttrCacheHitPolymorphic(obj, value Value, c *inlineCache, name *StrObject) bool {
+	if storeAttrCacheHit(obj, value, c, name) {
 		return true
 	}
 	if c.poly == nil {
 		return false
 	}
 	for i := range c.poly.entries {
-		if storeAttrCacheHit(obj, value, &c.poly.entries[i]) {
+		if storeAttrCacheHit(obj, value, &c.poly.entries[i], name) {
 			return true
 		}
 	}
@@ -444,6 +534,7 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 	if !ok {
 		return false
 	}
+	startAttrCacheFill(c)
 	c.owner = unsafe.Pointer(obj.O)
 	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
 	c.entry = unsafe.Pointer(entry)
@@ -466,12 +557,17 @@ func loadAttrWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCac
 		plan = planAttrCache(ts, obj, name)
 	}
 	value := PyObject_GetAttr(ts, obj, name.value())
-	if !value.IsNULL() && mayFill {
-		if !fillModuleAttrCache(ts, obj, name, c) {
-			fillAttrCachePolymorphic(c, Py_TYPE(obj), plan)
+	if mayFill {
+		if !value.IsNULL() {
+			if !fillModuleAttrCache(ts, obj, name, c) {
+				fillAttrCachePolymorphic(c, Py_TYPE(obj), plan)
+			}
+			if c.kind != cacheEmpty {
+				noteAttrCacheFill(c)
+			}
 		}
-		if c.kind != cacheEmpty {
-			noteAttrCacheFill(c)
+		if c.kind == cacheEmpty {
+			noteAttrCacheFailure(c)
 		}
 	}
 	return value
@@ -524,6 +620,12 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 		}
 		*method = f(ts, c.value, obj, typeValue(Py_TYPE(obj)))
 		return 0, true
+
+	case cacheAttrDictHint:
+		if ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value()); ep != nil {
+			*method = ep.meValue
+			return 0, true
+		}
 	}
 	return 0, false
 }
@@ -540,12 +642,17 @@ func loadMethodWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 		plan = planAttrCache(ts, obj, name)
 	}
 	isMeth := _PyObject_GetMethod(ts, obj, name, method)
-	if !method.IsNULL() && mayFill {
-		if !fillModuleAttrCache(ts, obj, name, c) {
-			fillAttrCachePolymorphic(c, Py_TYPE(obj), plan)
+	if mayFill {
+		if !method.IsNULL() {
+			if !fillModuleAttrCache(ts, obj, name, c) {
+				fillAttrCachePolymorphic(c, Py_TYPE(obj), plan)
+			}
+			if c.kind != cacheEmpty {
+				noteAttrCacheFill(c)
+			}
 		}
-		if c.kind != cacheEmpty {
-			noteAttrCacheFill(c)
+		if c.kind == cacheEmpty {
+			noteAttrCacheFailure(c)
 		}
 	}
 	return isMeth
@@ -553,13 +660,21 @@ func loadMethodWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 
 // storeAttrCacheHit performs a cached shape store. ok is false when a
 // guard does not hold.
-func storeAttrCacheHit(obj Value, value Value, c *inlineCache) (ok bool) {
+func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) (ok bool) {
 	if !attrCacheTypeValid(c, Py_TYPE(obj)) {
 		return false
 	}
 	tp := Py_TYPE(obj)
 	if !isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
 		return false
+	}
+	if c.kind == cacheStoreDictHint {
+		ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value())
+		if ep == nil || value.IsNULL() {
+			return false
+		}
+		ep.meValue = value
+		return true
 	}
 	ext, active := instanceShapeStorage(obj)
 	if !active {
@@ -594,12 +709,13 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache) (ok bool) {
 // storeAttrWithCache is PyObject_SetAttr guarded by the instruction cache.
 // Deletions always take the full protocol (they materialize shape storage).
 func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, c *inlineCache) int {
-	if storeAttrCacheHitPolymorphic(obj, value, c) {
+	if storeAttrCacheHitPolymorphic(obj, value, c, name) {
 		return 0
 	}
 
 	tp := Py_TYPE(obj)
 	cacheable := false
+	hint := false
 	var descr Value
 	var before *instanceShape
 	mayFill := attrCacheMayFill(c)
@@ -611,19 +727,49 @@ func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value
 			if ext, ok := instanceShapeStorage(obj); ok {
 				cacheable = true
 				before = ext.shape
+			} else if descr.IsNULL() {
+				// STORE_ATTR_WITH_HINT: only an attribute the type does
+				// not have (specialize_attr_store's ABSENT).
+				hint = true
 			}
 		}
 	}
 
 	res := PyObject_SetAttr(ts, obj, name.value(), value)
-	if res != 0 || !cacheable {
+	if !mayFill {
 		return res
 	}
+	if res == 0 {
+		var plan attrCachePlan
+		if hint {
+			if index := instanceDictHint(ts, obj, name); index >= 0 {
+				plan.kind = cacheStoreDictHint
+				plan.index = index
+			}
+		} else if cacheable {
+			plan = planStoreShapeCache(obj, name, before)
+		}
+		if plan.kind != cacheEmpty {
+			plan.value = descr
+			fillAttrCachePolymorphic(c, tp, plan)
+			noteAttrCacheFill(c)
+		}
+	}
+	if c.kind == cacheEmpty {
+		noteAttrCacheFailure(c)
+	}
+	return res
+}
+
+// planStoreShapeCache plans the cache of a store that found obj in shape
+// storage with the shape before: the replacement of an existing slot, or
+// the transition that added name.
+func planStoreShapeCache(obj Value, name *StrObject, before *instanceShape) attrCachePlan {
+	var plan attrCachePlan
 	ext, ok := instanceShapeStorage(obj)
 	if !ok {
-		return res
+		return plan
 	}
-	var plan attrCachePlan
 	if ext.shape == before {
 		if _, index, found := shapeLookupSlot(ext, name); found {
 			plan.kind = cacheStoreShape
@@ -635,12 +781,7 @@ func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value
 		plan.shape = ext.shape
 		plan.index = ext.shape.index
 	}
-	if plan.kind != cacheEmpty {
-		plan.value = descr
-		fillAttrCachePolymorphic(c, tp, plan)
-		noteAttrCacheFill(c)
-	}
-	return res
+	return plan
 }
 
 // storeDictWithCache replaces an existing exact-dict entry through the

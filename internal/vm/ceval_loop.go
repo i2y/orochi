@@ -2001,7 +2001,11 @@ resume:
 						if cacheHit {
 							meth = callCache.value
 						} else {
-							mayFill = attrCacheMayFill(callCache)
+							// The backoff of an empty call cache counts the calls
+							// that were neither len nor a simple function (above),
+							// not failed attribute plans (noteAttrCacheFailure), so
+							// an empty cache always fills.
+							mayFill = callCache.kind == cacheEmpty || attrCacheMayFill(callCache)
 						}
 						obj := PyType_GenericAlloc(ts, t, 0)
 						if obj.IsNULL() {

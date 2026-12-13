@@ -1203,6 +1203,20 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 				if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 					continue
 				}
+				if ce.kind == cacheAttrDictHint {
+					// instanceDictHintEntry, written out: Go inlines nothing that
+					// large into a function this large.
+					if l := tp.layout; l.dictOffset != 0 {
+						if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
+							if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
+								if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.C]) && !ep.meValue.IsNULL() {
+									attr, hit = ep.meValue, true
+								}
+							}
+						}
+					}
+					continue
+				}
 				shapeOK := cacheShape(ce) == nil
 				var ext *instExt
 				if !shapeOK {
@@ -1255,7 +1269,21 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint) {
+						continue
+					}
+					if ce.kind == cacheAttrDictHint {
+						// instanceDictHintEntry, written out: Go inlines nothing that
+						// large into a function this large.
+						if l := tp.layout; l.dictOffset != 0 {
+							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)); mp != nil {
+								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
+									if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.C]) && !ep.meValue.IsNULL() {
+										meth, hit = ep.meValue, true
+									}
+								}
+							}
+						}
 						continue
 					}
 					shapeOK := cacheShape(ce) == nil
@@ -1309,7 +1337,22 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || ce.kind != cacheStoreShape {
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || ce.kind != cacheStoreShape && ce.kind != cacheStoreDictHint {
+						continue
+					}
+					if ce.kind == cacheStoreDictHint {
+						// instanceDictHintEntry, written out: Go inlines nothing that
+						// large into a function this large.
+						if l := tp.layout; l.dictOffset != 0 {
+							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
+								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
+									if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() {
+										ep.meValue = value
+										stored = true
+									}
+								}
+							}
+						}
 						continue
 					}
 					l := Py_TYPE(obj).layout

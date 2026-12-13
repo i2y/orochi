@@ -2,7 +2,11 @@
 
 package vm
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // The programs of this file exercise the Python-visible semantics of
 // shape-stored instance attributes. They are differential rather than
@@ -181,4 +185,282 @@ print('class-changed', h.x)
 del Shadow.x
 show('class-deleted', lambda: h.x)
 `)
+}
+
+// TestShapeStorageSharedKeysMaxSize checks that shape storage holds at most
+// SHARED_KEYS_MAX_SIZE attributes of an instance: the next one gives it a
+// real dict with every attribute in order, as CPython's full shared keys do.
+func TestShapeStorageSharedKeysMaxSize(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	run := func(src string) {
+		t.Helper()
+		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+			t.Fatalf("%q failed", src)
+		}
+	}
+	get := func(name string) Value {
+		t.Helper()
+		v := PyObject_GetAttrString(ts, PyImport_AddModule(ts, "__main__"), name)
+		if v.IsNULL() {
+			t.Fatalf("no %s", name)
+		}
+		return v
+	}
+	run("class C:\n    pass\nc = C()\nfor i in range(30):\n    setattr(c, 'a%d' % i, i)\n")
+	ext, ok := instanceShapeStorage(get("c"))
+	if !ok || ext.shape.count != SHARED_KEYS_MAX_SIZE {
+		t.Fatalf("after %d attributes: shape storage %v", SHARED_KEYS_MAX_SIZE, ok)
+	}
+	run("c.a30 = 30\n")
+	if _, ok := instanceShapeStorage(get("c")); ok {
+		t.Fatal("shape storage after the attribute past the limit")
+	}
+	run("assert list(vars(c).items()) == [('a%d' % i, i) for i in range(31)], vars(c)\n" +
+		"c.a0 = 'x'\nassert c.a0 == 'x' and c.a30 == 30\n")
+}
+
+// TestInstanceDictHintCachesSameAsCPython warms the dict-hint caches of
+// loads, method loads and stores (CPython's LOAD_ATTR_WITH_HINT and
+// STORE_ATTR_WITH_HINT) on instances with real dicts, then changes what
+// their guards cover: the entry's value, its deletion, a resize of the dict,
+// a new __dict__, a descriptor added to the class, shadowing, other types at
+// the same site, a key that is not a str, and an uninterned name.
+func TestInstanceDictHintCachesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, shapeTestPrelude+`
+class C:
+    pass
+
+def reads(o):
+    return [o.a0, o.a29, o.a30, o.a39]
+
+w = C()
+for i in range(40):
+    setattr(w, 'a%d' % i, i)
+for _ in range(5):
+    r = reads(w)
+print('wide', r, list(w.__dict__)[:3], list(w.__dict__)[-3:], len(vars(w)))
+print('hasattr', hasattr(w, 'a35'), hasattr(w, 'b'))
+del w.a30
+show('deleted', lambda: reads(w))
+w.a30 = 'back'
+print('readded', reads(w), list(w.__dict__)[-1])
+
+class D:
+    k = 'class-k'
+    def m(self):
+        return 'method'
+
+def get_x(o):
+    return o.x
+def get_k(o):
+    return o.k
+def set_x(o, v):
+    o.x = v
+def call_cb(o):
+    return o.cb()
+
+d = D()
+d.__dict__.update(x=1, k='inst-k', cb=lambda: 'cb')
+for _ in range(5):
+    r = (get_x(d), get_k(d), call_cb(d), d.m())
+print('dict-backed', r)
+for i in range(5):
+    set_x(d, i)
+print('stored', get_x(d), d.__dict__['x'])
+d.__dict__['x'] = 'via-dict'
+print('replaced', get_x(d))
+del d.__dict__['k']
+print('k-deleted', get_k(d))
+del d.x
+show('x-deleted', lambda: get_x(d))
+set_x(d, 'set-again')
+print('x-set-again', get_x(d), list(d.__dict__))
+for i in range(100):
+    d.__dict__['z%d' % i] = i
+print('resized', get_x(d), get_k(d))
+for i in range(100):
+    del d.__dict__['z%d' % i]
+print('shrunk', get_x(d), list(d.__dict__))
+d.__dict__ = {'x': 'new-dict', 'cb': lambda: 'cb2'}
+print('new-dict', get_x(d), call_cb(d))
+set_x(d, 'stored-new')
+print('store-new-dict', list(d.__dict__.items())[:1])
+D.x = property(lambda self: 'property', lambda self, v: print('setter', v))
+print('property', get_x(d))
+set_x(d, 'through-setter')
+del D.x
+print('property-removed', get_x(d))
+D.y = 'class-y'
+def set_y(o, v):
+    o.y = v
+for i in range(3):
+    set_y(d, i)
+print('store-shadow', d.y, D.y)
+
+class E:
+    pass
+e = E()
+e.__dict__.update(x='e')
+f = C()
+f.x = 'f'
+for _ in range(3):
+    r = [get_x(o) for o in (d, e, f)]
+print('poly', r)
+for o in (d, e, f):
+    set_x(o, 'p')
+print('poly-store', [get_x(o) for o in (d, e, f)])
+e.__dict__[1] = 'one'
+print('general-keys', get_x(e))
+set_x(e, 'general-store')
+print('general-store', get_x(e), list(e.__dict__.items()))
+name = ''.join(['x'])
+e2 = E()
+e2.__dict__[name] = 'uninterned'
+print('uninterned', get_x(e2))
+set_x(e2, 'u2')
+print('uninterned-store', get_x(e2), list(e2.__dict__.items()))
+`)
+}
+
+// TestAttrCacheBackoffAfterFailedPlans checks the backoff of attribute
+// caches whose plans fail, CPython's adaptive_counter_backoff after a failed
+// specialization. Sites that cannot be cached (__getattr__, a method of an
+// instance with a real dict, __setattr__) give the full protocol's result on
+// every execution while they back off, and the same sites are cached once
+// they see cacheable objects and the backoff expires. A constructor call,
+// whose cache shares the backoff fields, is not affected.
+func TestAttrCacheBackoffAfterFailedPlans(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	evalSpecializeTestModule(t, ts, `
+class Hooked:
+    def __init__(self):
+        self.__dict__['n'] = 0
+    def __getattr__(self, name):
+        self.__dict__['n'] += 1
+        return self.n
+    def __setattr__(self, name, value):
+        self.__dict__[name] = value * 2
+    def m(self):
+        return 'm'
+
+class Plain:
+    def __init__(self):
+        self.x = 'x'
+        self.y = 0
+    def m(self):
+        return 'plain-m'
+
+def load(o):
+    return o.x
+def call(o):
+    return o.m()
+def store(o, v):
+    o.y = v
+def make():
+    return Plain()
+
+hooked = Hooked()
+hooked.__dict__['k'] = 1
+plain = Plain()
+`)
+	main := PyImport_AddModule(ts, "__main__")
+	get := func(name string) Value {
+		t.Helper()
+		v := PyObject_GetAttrString(ts, main, name)
+		if v.IsNULL() {
+			t.Fatalf("no %s: %s", name, formatExceptionForPanic(ts))
+		}
+		return v
+	}
+	site := func(fn string, op bytecode.Op) *inlineCache {
+		t.Helper()
+		code := asFunction(get(fn)).funcCode
+		for pc, in := range code.code {
+			if in.Op == op {
+				return &code.coCaches[pc]
+			}
+		}
+		t.Fatalf("%s has no %s", fn, op)
+		return nil
+	}
+	callFn := func(fn string, args ...Value) Value {
+		t.Helper()
+		res := PyObject_Vectorcall(ts, get(fn), args, nil)
+		if res.IsNULL() {
+			t.Fatalf("%s: %s", fn, formatExceptionForPanic(ts))
+		}
+		return res
+	}
+	loadCache := site("load", bytecode.OpLoadAttr)
+	callCache := site("call", bytecode.OpLoadMethod)
+	storeCache := site("store", bytecode.OpStoreAttr)
+
+	hooked, plain := get("hooked"), get("plain")
+	const failing = 300
+	for i := 1; i <= failing; i++ {
+		if got := PyLong_AsLong(ts, callFn("load", hooked)); got != int64(i) {
+			t.Fatalf("load %d through __getattr__ = %d", i, got)
+		}
+		callFn("store", hooked, PyLong_FromLong(int64(i)))
+		if got := PyLong_AsLong(ts, PyObject_GetAttrString(ts, hooked, "y")); got != int64(2*i) {
+			t.Fatalf("store %d through __setattr__ left %d", i, got)
+		}
+		if i == failing/2 {
+			// A shadowing entry in the instance dict, while the site backs off.
+			evalSpecializeTestModule(t, ts, "hooked.__dict__['m'] = lambda: 'shadow'\n")
+		}
+		want := "m"
+		if i >= failing/2 {
+			want = "shadow"
+		}
+		if got := PyUnicode_AsUTF8(asStr(callFn("call", hooked))); got != want {
+			t.Fatalf("call %d = %q, want %q", i, got, want)
+		}
+		if i == 4 {
+			// The first and the third execution planned; the second and the
+			// fourth backed off.
+			for name, c := range map[string]*inlineCache{"load": loadCache, "call": callCache, "store": storeCache} {
+				if c.kind != cacheEmpty || c.backoffShift != 2 || c.backoff != 2 {
+					t.Errorf("%s after 4 executions: kind %d, backoff %d, shift %d; want plans at 1 and 3 only", name, c.kind, c.backoff, c.backoffShift)
+				}
+			}
+		}
+	}
+	for name, c := range map[string]*inlineCache{"load": loadCache, "call": callCache, "store": storeCache} {
+		if c.kind != cacheEmpty {
+			t.Errorf("%s was cached after %d failed plans: kind %d", name, failing, c.kind)
+		}
+	}
+
+	// The longest backoff is 2**7-1 executions.
+	for i := range 200 {
+		if got := PyUnicode_AsUTF8(asStr(callFn("load", plain))); got != "x" {
+			t.Fatalf("plain load %d = %q", i, got)
+		}
+		if got := PyUnicode_AsUTF8(asStr(callFn("call", plain))); got != "plain-m" {
+			t.Fatalf("plain call %d = %q", i, got)
+		}
+		callFn("store", plain, PyLong_FromLong(int64(i)))
+		if got := PyLong_AsLong(ts, PyObject_GetAttrString(ts, plain, "y")); got != int64(i) {
+			t.Fatalf("plain store %d left %d", i, got)
+		}
+	}
+	for name, c := range map[string]*inlineCache{"load": loadCache, "call": callCache, "store": storeCache} {
+		if c.kind == cacheEmpty {
+			t.Errorf("%s is not cached after the backoff", name)
+		} else if c.backoffShift != 1 {
+			t.Errorf("%s: backoff shift %d after its first fill, want 1", name, c.backoffShift)
+		}
+	}
+
+	// A constructor call (CALL_ALLOC_AND_ENTER_INIT) fills its cache on the
+	// first call: the backoff of its empty cache counts calls of other
+	// kinds, not failed plans.
+	makeCache := site("make", bytecode.OpCall)
+	for range 3 {
+		callFn("make")
+	}
+	if makeCache.kind != cacheCallInit {
+		t.Errorf("constructor call cache kind %d, want cacheCallInit", makeCache.kind)
+	}
 }

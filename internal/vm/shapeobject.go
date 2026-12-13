@@ -33,6 +33,27 @@ type instanceShape struct {
 	transitions []shapeTransition
 }
 
+// SHARED_KEYS_MAX_SIZE is the most attributes shape storage holds for an
+// instance: CPython's limit on the keys of a key-sharing dictionary
+// (dictobject.c). The next new attribute gives the instance a real dict, as
+// CPython's store_instance_attr_lock_held does when the shared keys are
+// full, so an instance with many attributes finds them by hash, not through
+// a long shape chain.
+const SHARED_KEYS_MAX_SIZE = 30
+
+// shapeKeyEq reports whether the shape key k is the attribute name key. It
+// compares the hashes first when both are known, as a dict's probe does: a
+// str's cached hash is always the hash of its data.
+func shapeKeyEq(k, key *StrObject) bool {
+	if k == key {
+		return true
+	}
+	if k.hash != -1 && key.hash != -1 && k.hash != key.hash {
+		return false
+	}
+	return unicode_eq(k, key)
+}
+
 // shapeTransition is one addition edge of a shape.
 type shapeTransition struct {
 	key  *StrObject
@@ -75,7 +96,7 @@ func instanceShapeStorage(obj Value) (*instExt, bool) {
 // whose extension is ext, with its slot index.
 func shapeLookupSlot(ext *instExt, key *StrObject) (Value, int, bool) {
 	for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
-		if s.key == key || unicode_eq(s.key, key) {
+		if shapeKeyEq(s.key, key) {
 			if s.index < len(ext.shapeValues) {
 				return ext.shapeValues[s.index], s.index, true
 			}
@@ -93,8 +114,9 @@ func shapeLookup(ext *instExt, key *StrObject) (Value, bool) {
 }
 
 // shapeStore stores the attribute key of obj in shape storage. It returns
-// false when obj is not in shape storage; deletion (value NULL) is left to
-// the dict path after materialization.
+// false when obj is not in shape storage, or when key would be the
+// instance's attribute past SHARED_KEYS_MAX_SIZE; deletion (value NULL) is
+// left to the dict path after materialization.
 func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 	if value.IsNULL() {
 		return false
@@ -104,7 +126,7 @@ func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 		return false
 	}
 	for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
-		if s.key == key || unicode_eq(s.key, key) {
+		if shapeKeyEq(s.key, key) {
 			if s.index < len(ext.shapeValues) {
 				ext.shapeValues[s.index] = value
 			}
@@ -119,6 +141,9 @@ func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 		key = PyUnicode_InternMortal(ts, key)
 	}
 	from := ext.shape
+	if from.count >= SHARED_KEYS_MAX_SIZE {
+		return false
+	}
 	var next *instanceShape
 	for i := range from.transitions {
 		if from.transitions[i].key == key {
