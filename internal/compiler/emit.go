@@ -64,7 +64,15 @@ type protectedRange struct {
 	reg                int32
 	lasti              bool
 	serial             int
+	// popped are the spans inside start..end that the range does not
+	// cover: paths on which C's POP_BLOCK ends the block before its end
+	// (popBlock).
+	popped []labelSpan
 }
+
+// labelSpan is the instructions from the label start up to, not including,
+// the label end.
+type labelSpan struct{ start, end label }
 
 type instrSequence struct {
 	instrs    []bytecode.Instr
@@ -173,8 +181,21 @@ func (s *instrSequence) emitJumpNoInterrupt(loc location, target label) int {
 	return pc
 }
 
-func (s *instrSequence) protect(start, end, target label, reg int32, lasti bool) {
+// protect records the protected range from start to end, whose handler is
+// target, and returns its index for popBlock.
+func (s *instrSequence) protect(start, end, target label, reg int32, lasti bool) int {
 	s.ranges = append(s.ranges, protectedRange{start: start, end: end, target: target, reg: reg, lasti: lasti, serial: len(s.ranges)})
+	return len(s.ranges) - 1
+}
+
+// popBlock is C's POP_BLOCK on a path that leaves range rng before the
+// range's end, the unwinding done by a return, break or continue, or the
+// normal completion of an exception handler. The instructions from start up
+// to end are not in the range, so an exception they raise goes to the
+// handler of the enclosing block, as in CPython, where the block is no longer
+// on the stack there.
+func (s *instrSequence) popBlock(rng int, start, end label) {
+	s.ranges[rng].popped = append(s.ranges[rng].popped, labelSpan{start: start, end: end})
 }
 
 // regAlloc is a stack of temporary register indexes. Marks are restored in
@@ -256,7 +277,22 @@ func (s *instrSequence) resolve(consts ...[]bytecode.Const) ([]bytecode.Instr, [
 			continue
 		}
 		width := en - st
+		popped := make([][2]int32, 0, len(rr.popped))
+		for _, sp := range rr.popped {
+			ps, ok1 := s.labels[sp.start.id]
+			pe, ok2 := s.labels[sp.end.id]
+			if !ok1 || !ok2 {
+				return nil, nil, nil, fmt.Errorf("compiler: unresolved popped-block label")
+			}
+			popped = append(popped, [2]int32{ps, pe})
+		}
+	pcs:
 		for pc := int(st); pc < int(en) && pc < len(owners); pc++ {
+			for _, sp := range popped {
+				if int32(pc) >= sp[0] && int32(pc) < sp[1] {
+					continue pcs
+				}
+			}
 			if !has[pc] || width < owners[pc].width || width == owners[pc].width && rr.serial > owners[pc].serial {
 				owners[pc] = owner{target: tg, reg: rr.reg, lasti: rr.lasti, serial: rr.serial, width: width}
 				has[pc] = true

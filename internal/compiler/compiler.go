@@ -197,6 +197,9 @@ type fblockinfo struct {
 	exitReg int32
 	excReg  int32
 	saveReg int32
+	// ranges are the protected ranges that the block's POP_BLOCK ends when
+	// a return, break or continue unwinds it (codegen_unwind_fblock).
+	ranges []int
 }
 
 type compilerUnit struct {

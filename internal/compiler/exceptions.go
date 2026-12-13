@@ -29,8 +29,10 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 	exc, cleanupExc := c.u.regs.alloc(), c.u.regs.allocRun(2)
 
 	c.u.seq.useLabel(bodyStart)
-	c.u.seq.protect(bodyStart, bodyEnd, finalHandler, exc, false)
-	c.pushFBlock(loc, fblockFinallyTry, bodyStart, finalHandler, x.Finalbody)
+	bodyRange := c.u.seq.protect(bodyStart, bodyEnd, finalHandler, exc, false)
+	if ex := c.pushFBlock(loc, fblockFinallyTry, bodyStart, finalHandler, x.Finalbody, bodyRange); ex != nil {
+		return ex
+	}
 	if len(x.Handlers) != 0 {
 		inner := &ast.Try{Loc: x.Loc, Body: x.Body, Handlers: x.Handlers, Orelse: x.Orelse}
 		if ex := c.codegenTry(inner); ex != nil {
@@ -57,8 +59,8 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 	save := c.u.regs.alloc()
 	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
 	c.u.seq.useLabel(finalStart)
-	c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
-	fb := fblockinfo{typ: fblockFinallyEnd, block: finalHandler, loc: noLocation, datum: nil, saveReg: save}
+	finalRange := c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
+	fb := fblockinfo{typ: fblockFinallyEnd, block: finalHandler, loc: noLocation, datum: nil, saveReg: save, ranges: []int{finalRange}}
 	c.u.fblocks = append(c.u.fblocks, fb)
 	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
@@ -93,8 +95,10 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	exc, outerExc := c.u.regs.alloc(), c.u.regs.allocRun(2)
 
 	c.u.seq.useLabel(bodyStart)
-	c.u.seq.protect(bodyStart, bodyEnd, handler, exc, false)
-	c.pushFBlock(loc, fblockTryExcept, bodyStart, noLabel, nil)
+	bodyRange := c.u.seq.protect(bodyStart, bodyEnd, handler, exc, false)
+	if ex := c.pushFBlock(loc, fblockTryExcept, bodyStart, noLabel, nil, bodyRange); ex != nil {
+		return ex
+	}
 	if ex := c.codegenStmtSeq(x.Body); ex != nil {
 		return ex
 	}
@@ -108,7 +112,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	c.u.seq.useLabel(handler)
 	save := c.u.regs.alloc()
 	c.u.seq.useLabel(outerStart)
-	c.u.seq.protect(outerStart, outerEnd, outerCleanup, outerExc, true)
+	outerRange := c.u.seq.protect(outerStart, outerEnd, outerCleanup, outerExc, true)
 	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
 	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockExceptionHandler, block: noLabel, loc: loc})
 
@@ -135,22 +139,30 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 
 		var innerStart, innerEnd, innerCleanup label
 		var innerExc int32 = -1
+		ranges := []int{outerRange}
 		if name != "" {
 			innerStart, innerEnd, innerCleanup = c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 			innerExc = c.u.regs.allocRun(2)
 			c.u.seq.useLabel(innerStart)
-			c.u.seq.protect(innerStart, innerEnd, innerCleanup, innerExc, true)
+			ranges = []int{c.u.seq.protect(innerStart, innerEnd, innerCleanup, innerExc, true), outerRange}
 		}
-		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockHandlerCleanup, block: noLabel, loc: LOC(h), datum: name, saveReg: save})
+		if ex := c.pushFBlock(LOC(h), fblockHandlerCleanup, noLabel, noLabel, name, ranges...); ex != nil {
+			return ex
+		}
+		c.currentFBlock().saveReg = save
 		if ex := c.codegenStmtSeq(h.Body); ex != nil {
 			return ex
 		}
 		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 		if name != "" {
-			c.u.seq.useLabel(innerEnd)
+			c.u.seq.useLabel(innerEnd) // POP_BLOCK
 		}
-		// Normal completion of the handler restores the previously handled
-		// exception and clears the `as` target.
+		// Normal completion of the handler leaves the cleanup range (POP_BLOCK),
+		// restores the previously handled exception and clears the `as`
+		// target.
+		popped, done := c.u.seq.newLabel(), c.u.seq.newLabel()
+		c.u.seq.useLabel(popped)
+		c.u.seq.popBlock(outerRange, popped, done)
 		c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
 		if name != "" {
 			r := c.u.regs.alloc()
@@ -159,6 +171,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 			c.deleteName(noLocation, name)
 		}
 		c.u.seq.emitJumpNoInterrupt(noLocation, end)
+		c.u.seq.useLabel(done)
 		if name != "" {
 			// An exception in a named handler clears the name and reraises. That
 			// reraise is intentionally inside the outer cleanup range, restoring
@@ -207,8 +220,8 @@ func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
 	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // SETUP_FINALLY end
 
 	c.u.seq.useLabel(body)
-	c.u.seq.protect(body, bodyEnd, end, exc, false)
-	if ex := c.pushFBlock(loc, fblockFinallyTry, body, end, x.Finalbody); ex != nil {
+	bodyRange := c.u.seq.protect(body, bodyEnd, end, exc, false)
+	if ex := c.pushFBlock(loc, fblockFinallyTry, body, end, x.Finalbody, bodyRange); ex != nil {
 		return ex
 	}
 
@@ -237,9 +250,9 @@ func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
 	cleanupExc := c.u.regs.allocRun(2)
 	save := c.u.regs.alloc()
 	c.u.seq.useLabel(finalStart)
-	c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
+	finalRange := c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
 	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
-	if ex := c.pushFBlock(noLocation, fblockFinallyEnd, end, noLabel, nil); ex != nil {
+	if ex := c.pushFBlock(noLocation, fblockFinallyEnd, end, noLabel, nil, finalRange); ex != nil {
 		return ex
 	}
 	c.currentFBlock().saveReg = save
@@ -276,8 +289,8 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // SETUP_FINALLY except
 
 	c.u.seq.useLabel(body)
-	c.u.seq.protect(body, bodyEnd, except, orig, false)
-	if ex := c.pushFBlock(loc, fblockTryExcept, body, noLabel, nil); ex != nil {
+	bodyRange := c.u.seq.protect(body, bodyEnd, except, orig, false)
+	if ex := c.pushFBlock(loc, fblockTryExcept, body, noLabel, nil, bodyRange); ex != nil {
 		return ex
 	}
 	if ex := c.codegenStmtSeq(x.Body); ex != nil {
@@ -295,7 +308,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	cleanupExc := c.u.regs.allocRun(2)
 	save := c.u.regs.alloc()
 	c.u.seq.useLabel(cleanupStart)
-	c.u.seq.protect(cleanupStart, cleanupEnd, cleanup, cleanupExc, true)
+	cleanupRange := c.u.seq.protect(cleanupStart, cleanupEnd, cleanup, cleanupExc, true)
 	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, orig, 0)
 
 	/* Runtime will push a block here, so we need to account for that */
@@ -362,8 +375,13 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // SETUP_CLEANUP cleanup_end
 
 		c.u.seq.useLabel(cleanup_body)
-		c.u.seq.protect(cleanup_body, cleanup_bodyEnd, cleanup_end, innerExc, true)
-		if ex := c.pushFBlock(loc, fblockHandlerCleanup, cleanup_body, noLabel, name); ex != nil {
+		// The block's POP_BLOCKs: C pops the dispatch's block too only for a
+		// named handler. Unwinding stops with an error here in any case.
+		ranges := []int{c.u.seq.protect(cleanup_body, cleanup_bodyEnd, cleanup_end, innerExc, true)}
+		if name != "" {
+			ranges = append(ranges, cleanupRange)
+		}
+		if ex := c.pushFBlock(loc, fblockHandlerCleanup, cleanup_body, noLabel, name, ranges...); ex != nil {
 			return ex
 		}
 		c.currentFBlock().saveReg = save
@@ -487,12 +505,15 @@ func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, a
 	done := c.u.seq.newLabel()
 	exc, cleanupExc := c.u.regs.allocRun(2), c.u.regs.allocRun(2)
 	c.u.seq.useLabel(start)
-	c.u.seq.protect(start, endp, final, exc, true)
+	bodyRange := c.u.seq.protect(start, endp, final, exc, true)
 	typ := fblockWith
 	if async {
 		typ = fblockAsyncWith
 	}
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: typ, block: start, loc: loc, exit: final, exitReg: exitbase})
+	if ex := c.pushFBlock(loc, typ, start, final, nil, bodyRange); ex != nil {
+		return ex
+	}
+	c.currentFBlock().exitReg = exitbase
 	if item.OptionalVars != nil {
 		if ex := c.codegenStoreTarget(item.OptionalVars, entered); ex != nil {
 			return ex

@@ -439,32 +439,38 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 
 func (c *compiler) codegenBreak(x *ast.Break) *pyerr.Exception {
 	loc := LOC(x)
+	origin := loc
 	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	end := c.u.seq.newLabel()
 	var loop *fblockinfo
-	if ex := c.codegenUnwindFblockStack(loc, false, &loop); ex != nil {
+	if ex := c.codegenUnwindFblockStack(&loc, false, &loop, end); ex != nil {
 		return ex
 	}
 	if loop == nil {
-		return c.error(loc, "'break' outside loop")
+		return c.error(origin, "'break' outside loop")
 	}
-	if ex := c.codegenUnwindFblock(loc, *loop, false); ex != nil {
+	if ex := c.codegenUnwindFblock(&loc, *loop, false, end); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJump(loc, bytecode.OpJump, loop.exit, 0, 0)
+	c.u.seq.useLabel(end)
 	return nil
 }
 
 func (c *compiler) codegenContinue(x *ast.Continue) *pyerr.Exception {
 	loc := LOC(x)
+	origin := loc
 	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	end := c.u.seq.newLabel()
 	var loop *fblockinfo
-	if ex := c.codegenUnwindFblockStack(loc, false, &loop); ex != nil {
+	if ex := c.codegenUnwindFblockStack(&loc, false, &loop, end); ex != nil {
 		return ex
 	}
 	if loop == nil {
-		return c.error(loc, "'continue' not properly in loop")
+		return c.error(origin, "'continue' not properly in loop")
 	}
 	c.u.seq.emitJump(loc, bytecode.OpJump, loop.block, 0, 0)
+	c.u.seq.useLabel(end)
 	return nil
 }
 
@@ -485,10 +491,12 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
 		c.emitLoadNone(loc, r)
 	}
-	if ex := c.codegenUnwindFblockStack(loc, true, nil); ex != nil {
+	end := c.u.seq.newLabel()
+	if ex := c.codegenUnwindFblockStack(&loc, true, nil, end); ex != nil {
 		return ex
 	}
 	c.u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)
+	c.u.seq.useLabel(end)
 	return nil
 }
 
