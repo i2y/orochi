@@ -655,14 +655,29 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					}
 				}
 			case fastIterStr:
+				// A character past Latin-1 needs a new string, which the
+				// driver makes; a wider string's Latin-1 characters do not.
 				it := cast[unicodeiterobject](iter.O)
 				if seq := it.it_seq; seq == nil {
 					next = NULL
-				} else if seq.kind != PyUnicode_1BYTE_KIND {
-					fast = false
-				} else if index := it.it_index; index < len(seq.data) {
-					it.it_index = index + 1
-					next = latin1[seq.data[index]].value()
+				} else if index := it.it_index; index < PyUnicode_GET_LENGTH(seq) {
+					// PyUnicode_READ, written out: the compiler inlines only
+					// the smallest functions into one this large.
+					var chr rune
+					switch data := unsafe.Pointer(unsafe.StringData(seq.data)); seq.kind {
+					case PyUnicode_1BYTE_KIND:
+						chr = rune(*(*uint8)(unsafe.Add(data, index)))
+					case PyUnicode_2BYTE_KIND:
+						chr = rune(*(*uint16)(unsafe.Add(data, 2*index)))
+					default:
+						chr = rune(*(*uint32)(unsafe.Add(data, 4*index)))
+					}
+					if chr < 256 {
+						it.it_index = index + 1
+						next = latin1[chr].value()
+					} else {
+						fast = false
+					}
 				} else {
 					it.it_seq = nil
 					next = NULL
@@ -746,6 +761,50 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 				regs[un.A], regs[un.A+1] = entries[i].meKey, entries[i].meValue
 				pc += 2
 				continue
+			case fastIterGen:
+				// CPython's FOR_ITER_GEN: the generator runs in this loop
+				// (see the OpYield and OpReturn cases); otherwise the driver
+				// takes the step.
+				gen := _PyGen_CAST(iter)
+				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
+					genFrame := &gen.giIframe
+					genCode := asCode(genFrame.fExecutable)
+					genInstrs := genCode.code
+					genPC := genFrame.instrPtr
+					if gen.giFrameState != FRAME_CREATED {
+						genPC++
+					}
+					periodic := genPC == 0
+					if genPC > 0 {
+						prev := instrAt(genInstrs, genPC-1)
+						periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
+					}
+					if !periodic || !ts.evalBreaker() {
+						if gen.giFrameState != FRAME_CREATED {
+							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
+							regStore(genFrame.localsplus, yieldInstr.A, Py_None)
+							genFrame.instrPtr = genPC
+						}
+						gen.giFrameState = FRAME_EXECUTING
+						gen.giExcState.previous = ts.excInfo
+						ts.excInfo = &gen.giExcState
+						frame.instrPtr = pc
+						genFrame.previous = frame
+						genFrame.isEntry = false
+						frame = genFrame
+						ts.currentFrame = frame
+						ts.pyRecursionRemaining--
+						code = genCode
+						instrs = genInstrs
+						regs = frame.localsplus
+						pc = genPC
+						if pc == 0 && len(instrs) != 0 && instrAt(instrs, 0).Op == bytecode.OpNop {
+							pc = 1
+						}
+						continue
+					}
+				}
+				fast = false
 			case fastIterListReversed:
 				it := cast[listreviterobject](iter.O)
 				if index := it.itIndex; index < 0 {
@@ -770,6 +829,91 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 				pc++
 				continue
 			}
+		case bytecode.OpYield:
+			gen := frame.gen
+			if gen != nil && !frame.isEntry {
+				parent := frame.previous
+				if parent != nil {
+					parentCode := asCode(parent.fExecutable)
+					parentInstrs := parentCode.code
+					parentPC := parent.instrPtr
+					parentInstr := instrAt(parentInstrs, parentPC)
+					if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
+						yl := code.coYieldLiveness.Load()
+						if yl != nil {
+							frame.instrPtr = pc
+							gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
+							retval := regs[in.B]
+							dead := framestressDeadValue()
+							for _, r := range yl.dead[pc] {
+								regs[r].O = dead.O
+							}
+							ts.excInfo = gen.giExcState.previous
+							gen.giExcState.previous = nil
+							ts.pyRecursionRemaining++
+							genFrame := frame
+							frame = parent
+							ts.currentFrame = frame
+							genFrame.previous = nil
+							regStore(frame.localsplus, parentInstr.A, retval)
+							code = parentCode
+							instrs = parentInstrs
+							regs = frame.localsplus
+							pc = parentPC + 1
+							continue
+						}
+					}
+				}
+			}
+
+		case bytecode.OpSend:
+			receiver := regs[in.B]
+			if Py_IS_TYPE(receiver, &PyGen_Type) || Py_IS_TYPE(receiver, &PyCoro_Type) {
+				gen := _PyGen_CAST(receiver)
+				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
+					genFrame := &gen.giIframe
+					genCode := asCode(genFrame.fExecutable)
+					genInstrs := genCode.code
+					genPC := genFrame.instrPtr
+					if gen.giFrameState != FRAME_CREATED {
+						genPC++
+					}
+					periodic := genPC == 0
+					if genPC > 0 {
+						prev := instrAt(genInstrs, genPC-1)
+						periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
+					}
+					if !periodic || !ts.evalBreaker() {
+						if gen.giFrameState != FRAME_CREATED {
+							v := regs[in.A]
+							if v.IsNULL() {
+								v = Py_None
+							}
+							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
+							regStore(genFrame.localsplus, yieldInstr.A, v)
+							genFrame.instrPtr = genPC
+						}
+						gen.giFrameState = FRAME_EXECUTING
+						gen.giExcState.previous = ts.excInfo
+						ts.excInfo = &gen.giExcState
+						frame.instrPtr = pc
+						genFrame.previous = frame
+						genFrame.isEntry = false
+						frame = genFrame
+						ts.currentFrame = frame
+						ts.pyRecursionRemaining--
+						code = genCode
+						instrs = genInstrs
+						regs = frame.localsplus
+						pc = genPC
+						if pc == 0 && len(instrs) != 0 && instrAt(instrs, 0).Op == bytecode.OpNop {
+							pc = 1
+						}
+						continue
+					}
+				}
+			}
+
 		case bytecode.OpLoadName:
 			name := code.coNames.ObItem[in.B]
 			c := &code.coCaches[pc]
@@ -980,6 +1124,41 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 		case bytecode.OpReturn:
 			retval := regs[in.A]
 			if !frame.initObj.IsNULL() || frame.isEntry || frame.owner != FRAME_OWNED_BY_THREAD || frame.frameObj != nil {
+				// A generator frame that SEND or FOR_ITER entered here
+				// returns to that instruction (see the OpYield case).
+				if frame.gen != nil && !frame.isEntry && frame.owner == FRAME_OWNED_BY_GENERATOR && frame.frameObj == nil {
+					parent := frame.previous
+					if parent != nil {
+						parentCode := asCode(parent.fExecutable)
+						parentInstrs := parentCode.code
+						parentPC := parent.instrPtr
+						parentInstr := instrAt(parentInstrs, parentPC)
+						if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
+							gen := frame.gen
+							ts.pyRecursionRemaining++
+							gen.giFrameState = FRAME_CLEARED
+							ts.excInfo = gen.giExcState.previous
+							gen.giExcState.previous = nil
+							gen.giExcState.excValue = NULL
+							frame.previous = nil
+							frame.fLocals = NULL
+							frame.fFuncobj = NULL
+							for i := range frame.localsplus {
+								frame.localsplus[i] = NULL
+							}
+							frame = parent
+							ts.currentFrame = frame
+							if parentInstr.Op == bytecode.OpSend {
+								regStore(frame.localsplus, parentInstr.A, retval)
+							}
+							code = parentCode
+							instrs = parentInstrs
+							regs = frame.localsplus
+							pc = int(parentInstr.C)
+							continue
+						}
+					}
+				}
 				return frame, pc + 1, regs
 			}
 			chunk := ts.datastack
@@ -1278,7 +1457,7 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
 		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpListAppend, bytecode.OpSetAdd:
 		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
-		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpYield, bytecode.OpSend, bytecode.OpCleanupThrow:
+		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpCleanupThrow:
 		case bytecode.OpRaise, bytecode.OpReraise, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
 		case bytecode.OpWithExceptStart, bytecode.OpImportName, bytecode.OpImportFrom, bytecode.OpMatchClass, bytecode.OpMatchKeys, bytecode.OpBinarySlice:
 		case bytecode.OpStoreSlice:

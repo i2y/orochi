@@ -315,5 +315,28 @@ def nested():
         out.append((i, k, v))
     return out
 show("nested", nested)
+
+# A generator runs inline in the fused FOR_ITER; its yield resumes the loop
+# at the unpacking, which unpacks the yielded tuple.
+def pairs():
+    yield 1, 2
+    yield 3, 4
+def gen_unpack():
+    out = []
+    for a, b in pairs():
+        out.append(a + b)
+    return out
+show("gen-unpack", gen_unpack)
+def bad_pairs():
+    yield 1, 2
+    yield (3,)
+def gen_unpack_bad():
+    out = []
+    for a, b in bad_pairs():
+        out.append(a + b)
+    return out
+show("gen-unpack-bad", gen_unpack_bad)
+show("enumerate-gen", lambda: enum(pairs()))
+show("zip-gen", lambda: zip2(pairs(), pairs()))
 `)
 }

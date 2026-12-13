@@ -1285,15 +1285,33 @@ func weakrefListCleanup(list *weakrefList) {
 // runPendingWeakrefCallbacks clears the weak references of the lists that
 // the cleanups of collected referents have queued and calls their
 // callbacks, on ts, the thread of their interpreter (_Py_RunGC and
-// gc.collect() call it). Lists queued meanwhile wait for the next call.
+// gc.collect() call it). A callback can itself reach an eval-breaker check
+// and so _Py_RunGC again; that nested call returns while this one runs.
+// The lists queued meanwhile are drained here, in order but without the
+// unbounded Python recursion that running each batch inside the previous
+// callback caused.
 func runPendingWeakrefCallbacks(ts *ThreadState) {
 	gcstate := &ts.interp.gc
 	gcstate.weakrefMu.Lock()
-	pending := gcstate.weakrefPending
-	gcstate.weakrefPending = nil
+	if gcstate.weakrefRunning {
+		gcstate.weakrefMu.Unlock()
+		return
+	}
+	gcstate.weakrefRunning = true
 	gcstate.weakrefMu.Unlock()
-	for _, list := range pending {
-		handle_callbacks(ts, list)
+	for {
+		gcstate.weakrefMu.Lock()
+		pending := gcstate.weakrefPending
+		gcstate.weakrefPending = nil
+		if len(pending) == 0 {
+			gcstate.weakrefRunning = false
+			gcstate.weakrefMu.Unlock()
+			return
+		}
+		gcstate.weakrefMu.Unlock()
+		for _, list := range pending {
+			handle_callbacks(ts, list)
+		}
 	}
 }
 

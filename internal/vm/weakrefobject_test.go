@@ -844,6 +844,54 @@ func TestWeakrefClearWeakRefs(t *testing.T) {
 	}
 }
 
+// TestWeakrefPendingCallbacksNotNested queues a second weak-reference
+// callback from inside the first one at an eval-breaker check. The queue
+// runner must finish the first callback before it runs the second: running
+// the nested batch inside the first callback recursed once per pending
+// callback and ended in RecursionError.
+func TestWeakrefPendingCallbacksNotNested(t *testing.T) {
+	g := newGILTest(t)
+	var second *weakrefList
+	hookDef := &PyMethodDef{MlName: "hook", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+		gcstate := &ts.interp.gc
+		gcstate.weakrefMu.Lock()
+		gcstate.weakrefPending = append(gcstate.weakrefPending, second)
+		gcstate.weakrefMu.Unlock()
+		_Py_ScheduleGC(ts)
+		return Py_None
+	})}
+	if PyDict_SetItemString(g.ts, g.globals, "hook", PyCFunction_NewEx(hookDef, NULL, NULL)) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	if err := g.run(g.ts, `
+import _weakref
+log = []
+def cb1(w):
+    log.append('cb1-start')
+    hook()
+    n = 0
+    while n < 2:
+        n += 1
+    log.append('cb1-end')
+def cb2(w):
+    log.append('cb2')
+class C: pass
+o1, o2 = C(), C()
+r1 = _weakref.ref(o1, cb1)
+r2 = _weakref.ref(o2, cb2)
+`); err != "" {
+		t.Fatal(err)
+	}
+	first := _PyWeakref_CAST(g.get("r1")).wrList
+	second = _PyWeakref_CAST(g.get("r2")).wrList
+	gcstate := &g.ts.interp.gc
+	gcstate.weakrefPending = append(gcstate.weakrefPending, first)
+	runPendingWeakrefCallbacks(g.ts)
+	if got, want := reprOf(t, g.ts, g.get("log")), "['cb1-start', 'cb1-end', 'cb2']"; got != want {
+		t.Errorf("callback order %s, want %s", got, want)
+	}
+}
+
 // TestWeakrefLayouts checks that every static type whose objects support
 // weak references (tp_weaklistoffset != 0) has a weak reference list in
 // its layout, where _PyObject_GET_WEAKREFS_LISTPTR_FROM_OFFSET looks for

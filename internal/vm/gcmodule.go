@@ -165,6 +165,12 @@ type _gc_runtime_state struct {
 	// weakrefPending are the lists of the weak references with callbacks
 	// whose referents Go has collected, in the order of their cleanups.
 	weakrefPending []*weakrefList
+
+	// weakrefRunning is set while a thread of the interpreter calls the
+	// pending callbacks. A nested _Py_RunGC, reached when a callback's own
+	// frame checks the eval breaker, returns instead of running the next
+	// callbacks inside the first one.
+	weakrefRunning bool
 }
 
 // GCState is the state of the collector of an interpreter.

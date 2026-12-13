@@ -139,7 +139,6 @@ func gen_clear_frame(ts *ThreadState, gen *PyGenObject) {
 	frame := &gen.giIframe
 	frame.previous = nil
 	_PyFrame_ClearExceptCode(ts, frame)
-	clear(frame.localsplus)
 	_PyErr_ClearExcState(&gen.giExcState)
 }
 
@@ -627,10 +626,78 @@ func gen_sizeof(ts *ThreadState, op Value) Value {
 
 const sizeof__doc__ = "gen.__sizeof__() -> size of gen in memory, in bytes"
 
+// Generator frame storage in the same allocation as the generator. The
+// capacities are the ones whose additions to PyGenObject exactly fill Go's
+// small allocation size classes. A larger frame keeps a backing array of
+// its own.
+type pyGenObjectSlots3 struct {
+	PyGenObject
+	slots [3]Value
+}
+type pyGenObjectSlots5 struct {
+	PyGenObject
+	slots [5]Value
+}
+type pyGenObjectSlots9 struct {
+	PyGenObject
+	slots [9]Value
+}
+type pyGenObjectSlots17 struct {
+	PyGenObject
+	slots [17]Value
+}
+type pyGenObjectSlots21 struct {
+	PyGenObject
+	slots [21]Value
+}
+type pyGenObjectSlots25 struct {
+	PyGenObject
+	slots [25]Value
+}
+type pyGenObjectSlots33 struct {
+	PyGenObject
+	slots [33]Value
+}
+
 // make_gen returns a generator, coroutine or async generator of type t for
 // a call of func, with a cleared frame.
 func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
-	gen := &PyGenObject{Object: Object{ObType: t}}
+	framesize := fn.funcCode.coFramesize
+	var gen *PyGenObject
+	switch {
+	case framesize <= 3:
+		x := &pyGenObjectSlots3{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 5:
+		x := &pyGenObjectSlots5{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 9:
+		x := &pyGenObjectSlots9{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 17:
+		x := &pyGenObjectSlots17{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 21:
+		x := &pyGenObjectSlots21{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 25:
+		x := &pyGenObjectSlots25{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 33:
+		x := &pyGenObjectSlots33{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	default:
+		gen = &PyGenObject{}
+		gen.giIframe.localsplus = make([]Value, framesize)
+	}
+	gen.Object = Object{ObType: t}
 	gen.giFrameState = FRAME_CLEARED
 	gen.giIframe.fExecutable = Py_None
 	gen.giName = fn.funcName
@@ -681,16 +748,17 @@ func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
 // the arguments in the generator's own frame.
 func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []Value, argcount int, kwnames *TupleObject) Value {
 	code := fn.funcCode
-	localsplus := make([]Value, code.coFramesize)
-	if initialize_locals(ts, fn, localsplus, args, argcount, kwnames) != 0 {
-		return NULL
-	}
 	genv := _Py_MakeCoro(ts, fn)
 	if genv.IsNULL() {
 		return NULL
 	}
 	gen := _PyGen_CAST(genv)
 	genFrame := &gen.giIframe
+	localsplus := genFrame.localsplus
+	if !initializeLocalsSimple(fn, localsplus, args, argcount, kwnames) &&
+		initialize_locals(ts, fn, localsplus, args, argcount, kwnames) != 0 {
+		return NULL
+	}
 	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)
 	genFrame.localsplus = localsplus
 	_PyFrame_MakeCellsAndFreeVars(genFrame, code, fn)
@@ -823,6 +891,7 @@ func init() {
 		TpWeaklistoffset: 16,
 		TpIter:           PyObject_SelfIter,
 		TpIternext:       gen_iternext,
+		fastIter:         fastIterGen,
 		TpMethods: []PyMethodDef{
 			{MlName: "send", MlMeth: methO(gen_send), MlFlags: METH_O, MlDoc: send_doc},
 			{MlName: "throw", MlMeth: methFastcall(gen_throw), MlFlags: METH_FASTCALL, MlDoc: throw_doc},

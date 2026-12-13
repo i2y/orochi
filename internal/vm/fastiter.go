@@ -7,8 +7,9 @@ import (
 )
 
 // fastIterKind tags the built-in iterator types whose next step FOR_ITER
-// takes in evalFast. evalFast switches on the tag, which Go compiles to a
-// jump table, so an iterator of any other type (a generator, enumerate,
+// takes in evalFast, and the generator, which FOR_ITER runs in the same
+// loop (CPython's FOR_ITER_GEN). evalFast switches on the tag, which Go
+// compiles to a jump table, so an iterator of any other type (enumerate,
 // zip) pays one bounds check on its way to the driver, where a chain of
 // type comparisons would cost it one comparison per kind. Only types that
 // cannot be subclassed carry a tag, so the tag is exact. Dict items are
@@ -29,6 +30,7 @@ const (
 	fastIterSet
 	fastIterListReversed
 	fastIterDictItems
+	fastIterGen
 )
 
 // maxForIterUnpack is the most items forIterUnpack writes for a zip; a zip

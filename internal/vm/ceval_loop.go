@@ -71,6 +71,43 @@ var conversionFuncs = [4]func(ts *ThreadState, v Value) Value{
 	nil, PyObject_Str, PyObject_Repr, PyObject_ASCII,
 }
 
+// inlineGenFrame prepares the frame of receiver, an exact generator or
+// coroutine that SEND or FOR_ITER can run in this evaluation loop, and
+// links it behind frame. It returns nil when the receiver does not have
+// the type and state CPython's inline form requires. A suspended frame
+// waits at its Yield, whose output receives v before execution resumes
+// after it, as gen_send_ex2 does.
+func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Value, forIter bool) *_PyInterpreterFrame {
+	if forIter {
+		if !PyGen_CheckExact(receiver) {
+			return nil
+		}
+	} else if !PyGen_CheckExact(receiver) && !PyCoro_CheckExact(receiver) {
+		return nil
+	}
+	gen := _PyGen_CAST(receiver)
+	if gen.giFrameState >= FRAME_EXECUTING {
+		return nil
+	}
+	genFrame := &gen.giIframe
+	if gen.giFrameState != FRAME_CREATED {
+		if v.IsNULL() {
+			v = Py_None
+		}
+		code := _PyFrame_GetCode(genFrame)
+		yield := code.code[genFrame.instrPtr]
+		genFrame.localsplus[yield.A] = v
+		genFrame.instrPtr++
+	}
+	gen.giFrameState = FRAME_EXECUTING
+	gen.giExcState.previous = ts.excInfo
+	ts.excInfo = &gen.giExcState
+	genFrame.previous = frame
+	genFrame.isEntry = false
+	ts.currentFrame = genFrame
+	return genFrame
+}
+
 // _PyEval_EvalFrame runs frame, which the caller pushed, until it returns
 // or raises.
 func _PyEval_EvalFrame(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bool) Value {
@@ -1493,6 +1530,29 @@ resume:
 						continue
 					}
 				}
+				// The driver's own call is for the generators evalFast leaves
+				// to it: one already executing, at the recursion limit, or
+				// with the eval breaker set.
+				if Py_TYPE(iter).fastIter == fastIterGen {
+					if genFrame := inlineGenFrame(ts, frame, iter, Py_None, true); genFrame != nil {
+						frame = genFrame
+						code, instrs, regs, pc = loadFrame(frame)
+						if _Py_EnterRecursivePy(ts) {
+							mode = loopExitUnwind
+							goto handle
+						}
+						if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
+							frame.instrPtr = at
+							if _Py_HandlePending(ts) != 0 {
+								pc = at
+								mode = loopError
+								goto handle
+							}
+						}
+						pc = skipInitialNop(instrs, pc)
+						continue
+					}
+				}
 				var next Value
 				handled := true
 				switch Py_TYPE(iter) {
@@ -2467,6 +2527,21 @@ resume:
 					PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", badInit)
 					goto fail
 				}
+				if dying.gen != nil {
+					// A generator that SEND or FOR_ITER pushed inline completes:
+					// SEND continues at its target with the return value, and a
+					// return in FOR_ITER ends the loop. Neither makes a
+					// StopIteration object.
+					parentInstr := instrAt(instrs, pc)
+					if parentInstr.Op == bytecode.OpSend {
+						regs[parentInstr.A] = retval
+					} else if parentInstr.Op != bytecode.OpForIter {
+						PyErr_Format(ts, PyExc_SystemError, "orochi: generator returned to %s", parentInstr.Op.String())
+						goto fail
+					}
+					pc = int(parentInstr.C)
+					continue
+				}
 				regs[instrs[pc].A] = retval
 				pc++
 				continue
@@ -2495,16 +2570,51 @@ resume:
 				gen.giExcState.previous = nil
 				_Py_LeaveRecursiveCallPy(ts)
 				genFrame := frame
-				ts.currentFrame = genFrame.previous
+				frame = genFrame.previous
+				ts.currentFrame = frame
 				genFrame.previous = nil
-				// orochi: a generator's frame is always entered from Go
-				// (gen_send_ex2), so the loop returns.
-				_Py_LeaveRecursiveCallTstate(ts)
-				return retval
+				if genFrame.isEntry {
+					// A generator entered from Go (gen_send_ex2) returns the
+					// yielded value to its caller.
+					_Py_LeaveRecursiveCallTstate(ts)
+					return retval
+				}
+				// SEND and FOR_ITER resume their own frame here: the yielded
+				// value is the instruction's result, and execution falls through.
+				code = asCode(frame.fExecutable)
+				instrs = code.code
+				regs = frame.localsplus
+				pc = frame.instrPtr
+				parentInstr := instrAt(instrs, pc)
+				if parentInstr.Op != bytecode.OpSend && parentInstr.Op != bytecode.OpForIter {
+					PyErr_Format(ts, PyExc_SystemError, "orochi: generator yielded to %s", parentInstr.Op.String())
+					goto fail
+				}
+				regs[parentInstr.A] = retval
+				pc++
+				continue
 
 			case bytecode.OpSend: // SEND, END_SEND
 				receiver := regs[in.B]
 				v := regs[in.A]
+				if genFrame := inlineGenFrame(ts, frame, receiver, v, false); genFrame != nil {
+					frame = genFrame
+					code, instrs, regs, pc = loadFrame(frame)
+					if _Py_EnterRecursivePy(ts) {
+						mode = loopExitUnwind
+						goto handle
+					}
+					if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
+						frame.instrPtr = at
+						if _Py_HandlePending(ts) != 0 {
+							pc = at
+							mode = loopError
+							goto handle
+						}
+					}
+					pc = skipInitialNop(instrs, pc)
+					continue
+				}
 				var retval Value
 				if Is(v, Py_None) && PyIter_Check(receiver) {
 					retval = Py_TYPE(receiver).TpIternext(ts, receiver)
@@ -3027,7 +3137,6 @@ func clear_gen_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	gen.giExcState.previous = nil
 	frame.previous = nil
 	_PyFrame_ClearExceptCode(ts, frame)
-	clear(frame.localsplus)
 	gen.giExcState.excValue = NULL
 }
 
