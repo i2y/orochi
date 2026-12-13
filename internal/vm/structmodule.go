@@ -87,6 +87,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 	"weak"
 )
@@ -2089,6 +2090,46 @@ func Struct_unpack_from_impl(ts *ThreadState, self *PyStructObject, buffer *Py_b
 	return s_unpack_internal(ts, self, buffer.Buf[offset:], state)
 }
 
+// struct_unpack_from_data is Struct_unpack_from_impl with the buffer's
+// data already at hand, for callers whose object needs no exported
+// buffer.
+func struct_unpack_from_data(ts *ThreadState, self *PyStructObject, data []byte,
+	offset int) Value {
+	state := get_struct_state_structinst(ts, valueOf(self))
+	if !ENSURE_STRUCT_IS_READY(ts, self) {
+		return NULL
+	}
+
+	if offset < 0 {
+		if offset+self.s_size > 0 {
+			return PyErr_Format(ts, asType(state.StructError),
+				"not enough data to unpack %zd bytes at offset %zd",
+				self.s_size,
+				offset)
+		}
+
+		if offset+len(data) < 0 {
+			return PyErr_Format(ts, asType(state.StructError),
+				"offset %zd out of range for %zd-byte buffer",
+				offset,
+				len(data))
+		}
+		offset += len(data)
+	}
+
+	if (len(data) - offset) < self.s_size {
+		return PyErr_Format(ts, asType(state.StructError),
+			"unpack_from requires a buffer of at least %zu bytes for "+
+				"unpacking %zd bytes at offset %zd "+
+				"(actual buffer size is %zd)",
+			uint(self.s_size)+uint(offset),
+			self.s_size,
+			offset,
+			len(data))
+	}
+	return s_unpack_internal(ts, self, data[offset:], state)
+}
+
 /* Unpack iterator type */
 
 // unpackiterobject is the iterator of iter_unpack.
@@ -2321,7 +2362,6 @@ const s_pack__doc__ = "S.pack(v1, v2, ...) -> bytes\n" +
 	"strings."
 
 func s_pack(ts *ThreadState, self Value, args []Value) Value {
-	var buf int
 	var soself *PyStructObject
 	nargs := len(args)
 	state := get_struct_state_structinst(ts, self)
@@ -2336,22 +2376,20 @@ func s_pack(ts *ThreadState, self Value, args []Value) Value {
 			"pack expected %zd items for packing (got %zd)", soself.s_len, nargs)
 	}
 
-	/* Allocate a new string */
-	var writer _PyBytesWriter
-	_PyBytesWriter_Init(&writer)
-	buf = _PyBytesWriter_Alloc(ts, &writer, soself.s_size)
-	if buf < 0 {
-		_PyBytesWriter_Dealloc(&writer)
+	/* Allocate a new string. The size is exact and known before any
+	 * packing, so the result is written in place rather than through a
+	 * bytes writer. */
+	result := PyBytes_FromStringAndSizeNULL(ts, soself.s_size)
+	if result.IsNULL() {
 		return NULL
 	}
 
 	/* Call the guts */
-	if s_pack_internal(ts, soself, args, 0, _PyBytesWriter_AsString(&writer)[buf:], state) != 0 {
-		_PyBytesWriter_Dealloc(&writer)
+	if s_pack_internal(ts, soself, args, 0, bytesData(result), state) != 0 {
 		return NULL
 	}
 
-	return _PyBytesWriter_Finish(ts, &writer, buf+soself.s_size)
+	return result
 }
 
 const s_pack_into__doc__ = "S.pack_into(buffer, offset, v1, v2, ...)\n" +
@@ -2865,6 +2903,48 @@ var Struct_unpack_from_parser = _PyArg_Parser{
 
 // Struct_unpack_from is the parsing of Struct.unpack_from's arguments that
 // Argument Clinic generates.
+// struct_unpack_from_fast is Struct_unpack_from for an exact bytes or
+// bytearray buffer: their memory is contiguous without a Py_buffer, but
+// a bytearray's exports still pin it while the offset conversion may run
+// Python code, exactly as the exported buffer of the general path does.
+func struct_unpack_from_fast(ts *ThreadState, self *PyStructObject, args []Value, noptargs int) Value {
+	// The export pin matters only while the offset conversion can run
+	// Python code; an exact int index needs no conversion at all.
+	baobj := NULL
+	if PyByteArray_CheckExact(args[0]) && !(noptargs != 0 && PyLong_CheckExact(args[1])) && noptargs != 0 {
+		baobj = args[0]
+		atomic.AddInt64(&_PyByteArray_CAST(baobj).ob_exports, 1)
+	}
+	offset := 0
+	if noptargs != 0 {
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			if !baobj.IsNULL() {
+				atomic.AddInt64(&_PyByteArray_CAST(baobj).ob_exports, -1)
+			}
+			return NULL
+		}
+		offset = ival
+	}
+	// The data is read only after the offset conversion, the last thing
+	// here that can run Python code.
+	var data []byte
+	if PyBytes_CheckExact(args[0]) {
+		data = ucsSlice[uint8](PyBytes_AS_STRING(args[0]))
+	} else {
+		data = PyByteArray_AS_STRING(args[0])
+	}
+	res := struct_unpack_from_data(ts, self, data, offset)
+	if !baobj.IsNULL() {
+		atomic.AddInt64(&_PyByteArray_CAST(baobj).ob_exports, -1)
+	}
+	return res
+}
+
 func Struct_unpack_from(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	return_value := NULL
 	nargs := builtinNargs(args, kwnames)
@@ -2876,6 +2956,10 @@ func Struct_unpack_from(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &Struct_unpack_from_parser,
 		/*minpos*/ 1 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
+		goto exit
+	}
+	if PyBytes_CheckExact(args[0]) || PyByteArray_CheckExact(args[0]) {
+		return_value = struct_unpack_from_fast(ts, PyStructObject_CAST(self), args, noptargs)
 		goto exit
 	}
 	if PyObject_GetBuffer(ts, args[0], &buffer, PyBUF_SIMPLE) != 0 {

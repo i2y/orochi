@@ -2583,7 +2583,8 @@ func int_from_bytes_impl(ts *ThreadState, typ *TypeObject, bytes_obj, byteorder 
 		return NULL
 	}
 
-	long_obj := _PyLong_FromByteArray(ts, []byte(asBytes(bytes).obSval), little_endian, is_signed)
+	// obSval is immutable, and _PyLong_FromByteArray only reads it.
+	long_obj := _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes).obSval), little_endian, is_signed)
 
 	if !long_obj.IsNULL() && typ != &PyLong_Type {
 		long_obj = PyObject_CallOneArg(ts, typeValue(typ), long_obj)

@@ -104,6 +104,73 @@ func PyByteArray_GET_SIZE(op Value) int {
 /* For PyByteArray_AS_STRING(). */
 var _PyByteArray_empty_string [1]byte
 
+// byteAllocSizeClasses are Go's small allocation sizes. A bytearray slice
+// gets the capacity of its size class while its length stays CPython's
+// ob_alloc, so a later resize can use the memory Go had already allocated.
+var byteAllocSizeClasses = [...]int{
+	8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224,
+	240, 256, 288, 320, 352, 384, 416, 448, 480, 512, 576, 640, 704, 768,
+	896, 1024, 1152, 1280, 1408, 1536, 1792, 2048, 2304, 2688, 3072, 3200,
+	3456, 4096, 4864, 5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728,
+	10240, 10880, 12288, 13568, 14336, 16384, 18432, 19072, 20480, 21760,
+	24576, 27264, 28672, 32768,
+}
+
+// byteAllocSmallTable indexes the size class of n <= 1024 by ceil(n/8),
+// so that byteAllocCapacity is one load for the small sizes most
+// bytearray allocations have.
+var byteAllocSmallTable [129]uint16
+
+func init() {
+	for n := 1; n <= 1024; n++ {
+		byteAllocSmallTable[(n+7)/8] = uint16(byteAllocCapacitySearch(n))
+	}
+}
+
+func byteAllocCapacitySearch(n int) int {
+	lo, hi := 0, len(byteAllocSizeClasses)-1
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if byteAllocSizeClasses[mid] < n {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return byteAllocSizeClasses[lo]
+}
+
+func byteAllocCapacity(n int) int {
+	if n <= 1024 {
+		if n == 0 {
+			return 8
+		}
+		return int(byteAllocSmallTable[(n+7)/8])
+	}
+	if n <= 32768 {
+		return byteAllocCapacitySearch(n)
+	}
+	const page = 8192
+	if n > maxSsize-page+1 {
+		return n
+	}
+	return (n + page - 1) &^ (page - 1)
+}
+
+func byteAllocGrowthCapacity(n int) int {
+	exact := byteAllocCapacity(n)
+	if n <= maxSsize/2 {
+		if grown := byteAllocCapacity(n + n/2); grown > exact {
+			return grown
+		}
+	}
+	return exact
+}
+
+func makeByteSliceGrowth(n int) []byte {
+	return make([]byte, n, byteAllocGrowthCapacity(n))
+}
+
 /* Helpers */
 
 // _getbytevalue stores in *value the byte that arg, an int (or an object
@@ -334,8 +401,21 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 		PyErr_NoMemory(ts)
 		return -1
 	}
-	if logical_offset > 0 {
-		sval = make([]byte, alloc) // PyMem_Malloc(alloc)
+	// orochi: the new size may reuse the capacity of the old buffer, which
+	// C reallocates, while at least half of that capacity stays in use. A
+	// buffer that drops below half, as in the major downsize above, gets a
+	// fresh one, which lets the old memory go as C's realloc does.
+	reuse := int(alloc) <= cap(obj.ob_bytes) && cap(obj.ob_bytes)/2 <= int(alloc)
+	reused := false
+	if logical_offset == 0 && reuse {
+		sval = obj.ob_bytes[:alloc]
+		reused = true
+	} else if logical_offset > 0 && reuse {
+		sval = obj.ob_bytes[:alloc]
+		copy(sval, obj.ob_bytes[obj.ob_start:obj.ob_start+int(min(uint(requested_size), uint(obj.ob_size)))])
+		reused = true
+	} else if logical_offset > 0 {
+		sval = makeByteSliceGrowth(int(alloc)) // PyMem_Malloc(alloc)
 		// orochi: C copies from PyByteArray_AS_STRING(self); here from
 		// ob_bytes at ob_start, as bytearray_setslice_linear calls this
 		// after advancing ob_start but before changing the size, when
@@ -343,10 +423,13 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 		// the requested bytes from there).
 		copy(sval, obj.ob_bytes[obj.ob_start:obj.ob_start+int(min(uint(requested_size), uint(obj.ob_size)))])
 	} else {
-		sval = make([]byte, alloc) // PyMem_Realloc(obj->ob_bytes, alloc)
+		sval = makeByteSliceGrowth(int(alloc)) // PyMem_Realloc(obj->ob_bytes, alloc)
 		copy(sval, obj.ob_bytes)
 	}
 
+	if reused && requested_size > obj.ob_size {
+		clear(sval[obj.ob_size:requested_size])
+	}
 	obj.ob_bytes = sval
 	obj.ob_start = 0
 	obj.ob_size = int(size)
@@ -410,6 +493,25 @@ func bytearray_length(ts *ThreadState, op Value) int {
 }
 
 func bytearray_iconcat_lock_held(ts *ThreadState, op Value, other Value) Value {
+	self := _PyByteArray_CAST(op)
+
+	if PyBytes_CheckExact(other) {
+		bs := PyBytes_AS_STRING(other)
+		size := self.ob_size
+		if size > maxSsize-len(bs) {
+			return PyErr_NoMemory(ts)
+		}
+		if bytearray_resize_lock_held(ts, op, size+len(bs)) < 0 {
+			return NULL
+		}
+		copy(PyByteArray_AS_STRING(op)[size:], bs)
+		return op
+	}
+
+	return bytearray_iconcat_slow(ts, op, other)
+}
+
+func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 	self := _PyByteArray_CAST(op)
 
 	var vo Py_buffer
@@ -1329,11 +1431,17 @@ const bytearray_find__doc__ = "find($self, sub[, start[, end]], /)\n" +
 // generated copy for each, which differ in the name and the impl).
 
 func bytearray_find(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 1 && PyBytes_CheckExact(args[0]) {
+		return PyLong_FromSsize_t(find_exact_bytes(PyByteArray_AS_STRING(self), args[0], 0, maxSsize, +1))
+	}
 	return bytes_find_args(ts, self, args, "find", bytearray_find_impl)
 }
 
 func bytearray_find_impl(ts *ThreadState, self Value, sub Value, start int,
 	end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return _Py_bytes_find(ts, PyByteArray_AS_STRING(self), sub, start, end)
+	}
 	return _bytearray_with_buffer(ts, _PyByteArray_CAST(self), _Py_bytes_find, sub, start, end)
 }
 
@@ -1353,6 +1461,9 @@ func bytearray_count(ts *ThreadState, self Value, args []Value) Value {
 
 func bytearray_count_impl(ts *ThreadState, self Value, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return _Py_bytes_count(ts, PyByteArray_AS_STRING(self), sub, start, end)
+	}
 	return _bytearray_with_buffer(ts, _PyByteArray_CAST(self), _Py_bytes_count, sub, start, end)
 }
 
@@ -1408,6 +1519,9 @@ func bytearray_index(ts *ThreadState, self Value, args []Value) Value {
 
 func bytearray_index_impl(ts *ThreadState, self Value, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return _Py_bytes_index(ts, PyByteArray_AS_STRING(self), sub, start, end)
+	}
 	return _bytearray_with_buffer(ts, _PyByteArray_CAST(self), _Py_bytes_index, sub, start, end)
 }
 
@@ -1429,6 +1543,9 @@ func bytearray_rfind(ts *ThreadState, self Value, args []Value) Value {
 
 func bytearray_rfind_impl(ts *ThreadState, self Value, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return _Py_bytes_rfind(ts, PyByteArray_AS_STRING(self), sub, start, end)
+	}
 	return _bytearray_with_buffer(ts, _PyByteArray_CAST(self), _Py_bytes_rfind, sub, start, end)
 }
 
@@ -1450,6 +1567,9 @@ func bytearray_rindex(ts *ThreadState, self Value, args []Value) Value {
 
 func bytearray_rindex_impl(ts *ThreadState, self Value, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return _Py_bytes_rindex(ts, PyByteArray_AS_STRING(self), sub, start, end)
+	}
 	return _bytearray_with_buffer(ts, _PyByteArray_CAST(self), _Py_bytes_rindex, sub, start, end)
 }
 
@@ -2305,6 +2425,21 @@ func bytearray_extend(ts *ThreadState, self Value, iterable_of_ints Value) Value
 func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) Value {
 	obj := _PyByteArray_CAST(self)
 	var it, item, bytearray_obj Value
+
+	if PyBytes_CheckExact(iterable_of_ints) {
+		bs := PyBytes_AS_STRING(iterable_of_ints)
+		if len(bs) != 0 {
+			size := obj.ob_size
+			if size > maxSsize-len(bs) {
+				return PyErr_NoMemory(ts)
+			}
+			if bytearray_resize_lock_held(ts, self, size+len(bs)) < 0 {
+				return NULL
+			}
+			copy(PyByteArray_AS_STRING(self)[size:], bs)
+		}
+		return Py_None
+	}
 	buf_size, len := 0, 0
 	var value int
 	var buf []byte

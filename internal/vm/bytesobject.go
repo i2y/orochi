@@ -1598,6 +1598,51 @@ func bytes_length(ts *ThreadState, self Value) int {
 
 /* This is also used by PyBytes_Concat() */
 func bytes_concat(ts *ThreadState, a, b Value) Value {
+	var result Value
+
+	// The exact immutable and mutable byte arrays expose contiguous memory
+	// without a Py_buffer. Taking it directly keeps the common concatenation
+	// from allocating the two buffer structs that PyObject_GetBuffer makes
+	// escape; other exporters take the full protocol below.
+	if PyBytes_CheckExact(a) && PyBytes_CheckExact(b) {
+		as := PyBytes_AS_STRING(a)
+		bs := PyBytes_AS_STRING(b)
+		if len(as) == 0 {
+			return b
+		}
+		if len(bs) == 0 {
+			return a
+		}
+		if len(as) > maxSsize-len(bs) {
+			return PyErr_NoMemory(ts)
+		}
+		return PyBytes_FromStringAndSize(as + bs)
+	}
+	// Only the exact types: a subclass of either may define __buffer__
+	// (PEP 688), whose buffer the full protocol below uses in place of
+	// the object's own bytes.
+	if PyBytes_CheckExact(a) && PyByteArray_CheckExact(b) {
+		as := PyBytes_AS_STRING(a)
+		bb := PyByteArray_AS_STRING(b)
+		if len(bb) == 0 {
+			return a
+		}
+		if len(as) > maxSsize-len(bb) {
+			return PyErr_NoMemory(ts)
+		}
+		result = PyBytes_FromStringAndSizeNULL(ts, len(as)+len(bb))
+		if !result.IsNULL() {
+			out := bytesData(result)
+			copy(out, as)
+			copy(out[len(as):], bb)
+		}
+		return result
+	}
+
+	return bytes_concat_slow(ts, a, b)
+}
+
+func bytes_concat_slow(ts *ThreadState, a, b Value) Value {
 	var va, vb Py_buffer
 	var result Value
 
@@ -2159,6 +2204,9 @@ exit:
 }
 
 func bytes_find(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 1 && PyBytes_CheckExact(args[0]) {
+		return PyLong_FromSsize_t(find_exact_bytes(ucsSlice[uint8](PyBytes_AS_STRING(self)), args[0], 0, maxSsize, +1))
+	}
 	return bytes_find_args(ts, self, args, "find", bytes_find_impl)
 }
 
@@ -3202,6 +3250,22 @@ var bytes_methods = []PyMethodDef{
 
 var bytes_new_parser = _PyArg_Parser{keywords: []string{"source", "encoding", "errors"}, fname: "bytes"}
 
+// bytes_vectorcall is bytes(x) without the argument tuple of tp_new: the
+// no-keyword, at most one positional argument forms call bytes_new_impl
+// directly; anything else repacks and takes the slow path.
+func bytes_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	typ := asType(callable)
+	if kwnames == nil || len(kwnames.ObItem) == 0 {
+		if len(args) == 0 {
+			return bytes_new_impl(ts, typ, NULL, cstring{}, cstring{})
+		}
+		if len(args) == 1 {
+			return bytes_new_impl(ts, typ, args[0], cstring{}, cstring{})
+		}
+	}
+	return callTupleDict(ts, type_call, callable, args, kwnames)
+}
+
 func bytes_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
 	var return_value Value
 	var argsbuf [3]Value
@@ -3282,6 +3346,11 @@ func bytes_new_impl(ts *ThreadState, typ *TypeObject, x Value, encoding cstring,
 		}
 		PyErr_SetString(ts, PyExc_TypeError, msg)
 		return NULL
+	} else if PyByteArray_CheckExact(x) || PyMemoryView_Check(x) {
+		// bytearray and memoryview are immutable types, so they never
+		// gain a __bytes__ method and the lookup below always misses
+		// them; neither is index-like, so they reach PyBytes_FromObject.
+		bytes = PyBytes_FromObject(ts, x)
 	} else if fn = _PyObject_LookupSpecial(ts, x, internedStr(ts, "__bytes__")); !fn.IsNULL() {
 		/* We'd like to call PyObject_Bytes here, but we need to check for an
 		   integer argument before deferring to PyBytes_FromObject, something
@@ -3333,6 +3402,19 @@ func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
 	var new Value
 	var view Py_buffer
 
+	if PyByteArray_CheckExact(x) {
+		return bytesCopy(PyByteArray_AS_STRING(x))
+	}
+	if PyMemoryView_Check(x) {
+		mv := _PyMemoryView_CAST(x)
+		if CHECK_RELEASED(ts, mv) {
+			return NULL
+		}
+		src := &mv.view
+		if len(src.Buf) >= src.Len && PyBuffer_IsContiguous(src, 'C') {
+			return bytesCopy(src.Buf[:src.Len])
+		}
+	}
 	if PyObject_GetBuffer(ts, x, &view, PyBUF_FULL_RO) < 0 {
 		return NULL
 	}
@@ -4073,6 +4155,7 @@ func init() {
 		TpIter:        bytes_iter,
 		TpMethods:     bytes_methods,
 		TpNew:         bytes_new,
+		TpVectorcall:  bytes_vectorcall,
 		layout:        layoutOf[PyBytesObject](0),
 	}
 	PyBytesIter_Type = TypeObject{

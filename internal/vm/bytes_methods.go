@@ -500,9 +500,42 @@ func find_internal(ts *ThreadState, str []byte,
 	return res
 }
 
+// find_exact_bytes is find_internal for an exact bytes subobject, which
+// needs neither the conversion checks nor an exported buffer.
+func find_exact_bytes(str []byte, sub Value, start int, end int, dir int) int {
+	subb := ucsSlice[uint8](PyBytes_AS_STRING(sub))
+	sub_len := len(subb)
+	len := len(str)
+	var res int
+
+	ADJUST_INDICES(&start, &end, len)
+	if end-start < sub_len {
+		res = -1
+	} else if sub_len == 1 {
+		if dir > 0 {
+			res = ucslib_find_char(str[start:end], subb[0])
+		} else {
+			res = ucslib_rfind_char(str[start:end], subb[0])
+		}
+		if res >= 0 {
+			res += start
+		}
+	} else {
+		if dir > 0 {
+			res = ucslib_find_slice(str, subb, start, end)
+		} else {
+			res = ucslib_rfind_slice(str, subb, start, end)
+		}
+	}
+	return res
+}
+
 // _Py_bytes_find is B.find(sub, start, end) of the bytes str.
 func _Py_bytes_find(ts *ThreadState, str []byte, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return PyLong_FromSsize_t(find_exact_bytes(str, sub, start, end, +1))
+	}
 	result := find_internal(ts, str, "find", sub, start, end, +1)
 	if result == -2 {
 		return NULL
@@ -513,6 +546,15 @@ func _Py_bytes_find(ts *ThreadState, str []byte, sub Value,
 // _Py_bytes_index is B.index(sub, start, end) of the bytes str.
 func _Py_bytes_index(ts *ThreadState, str []byte, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		result := find_exact_bytes(str, sub, start, end, +1)
+		if result == -1 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"subsection not found")
+			return NULL
+		}
+		return PyLong_FromSsize_t(result)
+	}
 	result := find_internal(ts, str, "index", sub, start, end, +1)
 	if result == -2 {
 		return NULL
@@ -528,6 +570,9 @@ func _Py_bytes_index(ts *ThreadState, str []byte, sub Value,
 // _Py_bytes_rfind is B.rfind(sub, start, end) of the bytes str.
 func _Py_bytes_rfind(ts *ThreadState, str []byte, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		return PyLong_FromSsize_t(find_exact_bytes(str, sub, start, end, -1))
+	}
 	result := find_internal(ts, str, "rfind", sub, start, end, -1)
 	if result == -2 {
 		return NULL
@@ -538,6 +583,15 @@ func _Py_bytes_rfind(ts *ThreadState, str []byte, sub Value,
 // _Py_bytes_rindex is B.rindex(sub, start, end) of the bytes str.
 func _Py_bytes_rindex(ts *ThreadState, str []byte, sub Value,
 	start int, end int) Value {
+	if PyBytes_CheckExact(sub) {
+		result := find_exact_bytes(str, sub, start, end, -1)
+		if result == -1 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"subsection not found")
+			return NULL
+		}
+		return PyLong_FromSsize_t(result)
+	}
 	result := find_internal(ts, str, "rindex", sub, start, end, -1)
 	if result == -2 {
 		return NULL
@@ -561,6 +615,14 @@ func _Py_bytes_count(ts *ThreadState, str []byte, sub_obj Value,
 	var vsub Py_buffer
 	var count_obj Value
 
+	if PyBytes_CheckExact(sub_obj) {
+		ADJUST_INDICES(&start, &end, len)
+		count := 0
+		if end-start >= 0 {
+			count = ucslib_count(str[start:end], ucsSlice[uint8](PyBytes_AS_STRING(sub_obj)), maxSsize)
+		}
+		return PyLong_FromSsize_t(count)
+	}
 	if parse_args_finds_byte(ts, "count", &sub_obj, &byte_) == 0 {
 		return NULL
 	}
@@ -632,33 +694,42 @@ func _Py_bytes_contains(ts *ThreadState, str []byte, arg Value) int {
 // its own in unicode_methods.go).
 func bytes_tailmatch(ts *ThreadState, str []byte, substr Value,
 	start int, end int, direction int) int {
-	len := len(str)
-	var sub_view Py_buffer // {NULL, NULL}
-	var sub []byte
-	var slen int
-
 	if PyBytes_Check(substr) {
-		sub = bytesData(substr)
-		slen = PyBytes_GET_SIZE(substr)
-	} else {
-		if PyObject_GetBuffer(ts, substr, &sub_view, PyBUF_SIMPLE) != 0 {
-			return -1
-		}
-		sub = sub_view.Buf
-		slen = sub_view.Len
+		return tailmatch_data(str, bytesData(substr)[:PyBytes_GET_SIZE(substr)], start, end, direction)
 	}
+	return bytes_tailmatch_slow(ts, str, substr, start, end, direction)
+}
 
-	ADJUST_INDICES(&start, &end, len)
+// bytes_tailmatch_slow is bytes_tailmatch for a non-bytes subobject,
+// whose buffer the comparison exports and releases.
+func bytes_tailmatch_slow(ts *ThreadState, str []byte, substr Value,
+	start int, end int, direction int) int {
+	var sub_view Py_buffer // {NULL, NULL}
+	if PyObject_GetBuffer(ts, substr, &sub_view, PyBUF_SIMPLE) != 0 {
+		return -1
+	}
+	res := tailmatch_data(str, sub_view.Buf[:sub_view.Len], start, end, direction)
+	PyBuffer_Release(ts, &sub_view)
+	return res
+}
+
+// tailmatch_data is the comparison of bytes_tailmatch with the needle's
+// bytes at hand.
+func tailmatch_data(str []byte, sub []byte, start int, end int, direction int) int {
+	length := len(str)
+	slen := len(sub)
+
+	ADJUST_INDICES(&start, &end, length)
 
 	if direction < 0 {
 		/* startswith */
-		if start > len-slen {
-			goto notfound
+		if start > length-slen {
+			return 0
 		}
 	} else {
 		/* endswith */
-		if end-start < slen || start > len {
-			goto notfound
+		if end-start < slen || start > length {
+			return 0
 		}
 
 		if end-slen > start {
@@ -666,18 +737,12 @@ func bytes_tailmatch(ts *ThreadState, str []byte, substr Value,
 		}
 	}
 	if end-start < slen {
-		goto notfound
+		return 0
 	}
 	if !bytes.Equal(str[start:start+slen], sub[:slen]) { // memcmp(str + start, sub, slen) != 0
-		goto notfound
+		return 0
 	}
-
-	PyBuffer_Release(ts, &sub_view)
 	return 1
-
-notfound:
-	PyBuffer_Release(ts, &sub_view)
-	return 0
 }
 
 // _Py_bytes_tailmatch is startswith (direction < 0) and endswith of the
@@ -825,6 +890,58 @@ func stringlib_bytes_join[L stringlibBytes](ts *ThreadState, sep, iterable Value
 			}
 		}
 	}
+	// When every item is exact bytes, their memory needs no exported
+	// buffer: the join can skip the buffers array that the general case
+	// allocates, and no Python code runs between the scan and the copy,
+	// so the sequence cannot change in between either. A result of
+	// GIL_THRESHOLD bytes or more takes the general case, which copies
+	// with the GIL released: there the buffers array holds the items, as
+	// another thread may change the sequence meanwhile.
+	exact := true
+	sz = 0
+	for i = 0; i < seqlen; i++ {
+		item = PySequence_Fast_ITEMS(seq)[i]
+		if !PyBytes_CheckExact(item) {
+			exact = false
+			break
+		}
+		itemlen := PyBytes_GET_SIZE(item)
+		if itemlen > maxSsize-sz {
+			PyErr_SetString(ts, PyExc_OverflowError,
+				"join() result is too long")
+			return NULL
+		}
+		sz += itemlen
+		if i != 0 {
+			if seplen > maxSsize-sz {
+				PyErr_SetString(ts, PyExc_OverflowError,
+					"join() result is too long")
+				return NULL
+			}
+			sz += seplen
+		}
+	}
+	if exact && sz < GIL_THRESHOLD {
+		res = lib.NEW_NULL(ts, sz)
+		if res.IsNULL() {
+			return NULL
+		}
+		dst := lib.STR(res)
+		p = 0
+		for i = 0; i < seqlen; i++ {
+			if i != 0 {
+				copy(dst[p:p+seplen], sepstr[:seplen])
+				p += seplen
+			}
+			item = PySequence_Fast_ITEMS(seq)[i]
+			n := PyBytes_GET_SIZE(item)
+			copy(dst[p:p+n], bytesData(item)[:n])
+			p += n
+		}
+		return res
+	}
+	sz = 0
+
 	if seqlen > NB_STATIC_BUFFERS {
 		buffers = make([]Py_buffer, seqlen)
 	} else {

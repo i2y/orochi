@@ -152,6 +152,9 @@ type PyMemoryViewObject struct {
 	view        Py_buffer               /* private copy of the exporter's view */
 	weakreflist *weakrefList
 	obArray     []int /* shape, strides, suboffsets */
+	// orochi: obArraySmall backs obArray for the common ndim <= 2, saving
+	// the separate allocation of C's variable object part.
+	obArraySmall [6]int
 	// orochi: exportState is the view's tracked export of the exact
 	// collection (mmap, and every exporter in development mode); nil in
 	// the scan mode, whose tracking is the managed buffer's stamp.
@@ -540,7 +543,11 @@ func memory_alloc(ndim int) *PyMemoryViewObject {
 
 	// PyObject_GC_NewVar(PyMemoryViewObject, &PyMemoryView_Type, 3*ndim)
 	mv = &PyMemoryViewObject{Object: Object{ObType: &PyMemoryView_Type}}
-	mv.obArray = make([]int, 3*ndim)
+	if 3*ndim <= len(mv.obArraySmall) {
+		mv.obArray = mv.obArraySmall[:3*ndim]
+	} else {
+		mv.obArray = make([]int, 3*ndim)
+	}
 
 	mv.mbuf = nil
 	mv.hash = -1
@@ -2268,6 +2275,10 @@ func memoryview_tobytes_impl(ts *ThreadState, self *PyMemoryViewObject, order cs
 		}
 	}
 
+	if ord == 'C' && len(src.Buf) >= src.Len && PyBuffer_IsContiguous(src, 'C') {
+		return bytesCopy(src.Buf[:src.Len])
+	}
+
 	bytes = PyBytes_FromStringAndSizeNULL(ts, src.Len)
 	if bytes.IsNULL() {
 		return NULL
@@ -3534,6 +3545,7 @@ func init() {
 		TpMethods:        memory_methods,
 		TpGetset:         memory_getsetlist,
 		TpNew:            memoryview,
+		TpVectorcall:     memoryview_vectorcall,
 		layout:           layoutOfWeak(0, func(o *PyMemoryViewObject) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&PyMemoryView_Type)
@@ -3547,6 +3559,16 @@ const memoryview__doc__ = "memoryview(object)\n" +
 	"Create a new memoryview object which references the given object."
 
 var memoryview__parser = _PyArg_Parser{keywords: []string{"object"}, fname: "memoryview"}
+
+// memoryview_vectorcall is memoryview(object) without the argument
+// tuple of tp_new: the single positional argument reaches memoryview_impl
+// directly; anything else repacks and takes the slow path.
+func memoryview_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) == 1 && (kwnames == nil || len(kwnames.ObItem) == 0) {
+		return memoryview_impl(ts, asType(callable), args[0])
+	}
+	return callTupleDict(ts, type_call, callable, args, kwnames)
+}
 
 func memoryview(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
 	var return_value Value
@@ -3683,6 +3705,9 @@ func memoryview_tobytes(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	nargs := len(args)
 	if kwnames != nil {
 		nargs -= len(kwnames.ObItem)
+	}
+	if nargs == 0 && (kwnames == nil || len(kwnames.ObItem) == 0) {
+		return memoryview_tobytes_impl(ts, _PyMemoryView_CAST(self), cstring{})
 	}
 	var argsbuf [1]Value
 	noptargs := len(args) - 0 // nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 0

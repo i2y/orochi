@@ -1537,6 +1537,24 @@ func _PyArg_UnpackKeywords(ts *ThreadState, args []Value, nargs int, kwargs *Dic
 // Argument Clinic generates does with its result.
 func _PyArg_UnpackKeywordsTo(ts *ThreadState, parser *_PyArg_Parser, args []Value, nargs int, kwargs *DictObject, kwnames *TupleObject,
 	minpos, maxpos, minkw int, out ...*Value) bool {
+	if parser == nil {
+		PyErr_BadInternalCall(ts)
+		return false
+	}
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	} else if kwnames != nil {
+		nkwargs = len(kwnames.ObItem)
+	}
+	if nkwargs == 0 && minkw == 0 && minpos <= nargs && nargs <= maxpos {
+		for i, p := range out {
+			if i < len(args) {
+				*p = args[i]
+			}
+		}
+		return true
+	}
 	buf := make([]Value, len(out))
 	fastargs := _PyArg_UnpackKeywords(ts, args, nargs, kwargs, kwnames, parser, minpos, maxpos, minkw, false, buf)
 	if fastargs == nil {
