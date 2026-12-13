@@ -125,6 +125,14 @@ type Interpreter struct {
 	ast ast_state
 
 	config interpConfig
+
+	// asyncioTasksHead is the list of the asyncio tasks whose thread state
+	// ended while they were registered (interp->asyncio_tasks_head), and
+	// asyncioTaskNodeFree the interpreter's free nodes (orochi's, to avoid
+	// an allocation for every task registration). They are last so that
+	// the fields the eval loop reads keep their offsets.
+	asyncioTasksHead    asyncioTaskNode
+	asyncioTaskNodeFree *asyncioTaskNode
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:
@@ -278,6 +286,14 @@ type ThreadState struct {
 	spareChunk  *datastackChunk
 	frameChunks *frameChunk
 	framestack  *frameChunk
+
+	// asyncioRunningLoop and asyncioRunningTask are the running loop and
+	// task of this thread, and asyncioTasksHead its registered asyncio
+	// tasks (_PyThreadStateImpl.asyncio_running_loop,
+	// asyncio_running_task and asyncio_tasks_head).
+	asyncioRunningLoop Value
+	asyncioRunningTask Value
+	asyncioTasksHead   asyncioTaskNode
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:
@@ -309,6 +325,7 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 	// The thread state, bound to the calling thread, which takes the GIL
 	// (CPython's init_interpreter, pycore_create_interpreter and
 	// init_interp_create_gil; ceval_gil.go and pystate_threads.go).
+	asyncioLListInit(&interp.asyncioTasksHead)
 	_PyEval_InitState(interp)
 	_PyGC_InitState(&interp.gc)
 	startFrameSweepSentinel(interp)

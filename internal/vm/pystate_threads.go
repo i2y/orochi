@@ -501,6 +501,8 @@ func init_threadstate(tstate *ThreadState, interp *Interpreter, id uint64, whenc
 	tstate.cRecursionRemaining = defaultCRecursionLimit
 	tstate.excInfo = &tstate.excState
 
+	asyncioLListInit(&tstate.asyncioTasksHead)
+
 	tstate.currentFrame = nil
 	tstate.datastack = nil
 	tstate.spareChunk = nil
@@ -636,8 +638,14 @@ func PyThreadState_Clear(tstate *ThreadState) {
 		localdummy_dealloc(current, sentinel)
 	}
 
-	// orochi: no asyncio running loop and task, and no list of asyncio
-	// tasks, in the thread state yet.
+	tstate.asyncioRunningLoop = NULL // Py_CLEAR(asyncio_running_loop)
+	tstate.asyncioRunningTask = NULL // Py_CLEAR(asyncio_running_task)
+
+	// Merge any lingering tasks from the thread state into the
+	// interpreter's list, as PyThreadState_Clear does. orochi: the GIL is
+	// the lock of the list; the nodes refer to their tasks weakly
+	// (asynciomodule.go).
+	asyncioLListConcat(&tstate.interp.asyncioTasksHead, &tstate.asyncioTasksHead)
 
 	tstate.dict = NULL
 	tstate.asyncExc.Store(nil)

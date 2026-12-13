@@ -233,6 +233,18 @@ func evalSpecializeTestModule(t *testing.T, ts *ThreadState, src string) {
 	}
 }
 
+func warmAdaptiveCallCache(t *testing.T, ts *ThreadState, callable Value, args []Value, filled func() bool) {
+	t.Helper()
+	for range 16 {
+		if filled() {
+			return
+		}
+		if res := PyObject_Vectorcall(ts, callable, args, nil); res.IsNULL() {
+			t.Fatalf("adaptive cache warm-up: %s", formatExceptionForPanic(ts))
+		}
+	}
+}
+
 // TestAdaptiveSimplePythonCallIsApplied checks that execution rewrites a
 // simple positional call site, while the generic and marshal views still
 // show CALL.
@@ -277,6 +289,9 @@ for i in range(8):
 		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
 	}
 	cache := &callerCode.coCaches[found]
+	warmAdaptiveCallCache(t, ts, callerValue, []Value{PyLong_FromLong(0)}, func() bool {
+		return cache.kind == cacheCallPySimple && !cache.value.IsNULL() && cache.entry != nil
+	})
 	if cache.kind != cacheCallPySimple || cache.value.IsNULL() || cache.entry == nil {
 		t.Errorf("simple-call cache is not filled: %+v", cache)
 	}
@@ -334,13 +349,6 @@ for i in range(8):
 	if measure.IsNULL() {
 		t.Fatalf("no measure: %s", formatExceptionForPanic(ts))
 	}
-	// A frame sweep may have dropped the cache's strong reference after the
-	// last call of the script. Warm the stable site once more before checking
-	// the internal cache; the sweep runs before a call, so this call refills
-	// the entry after any such sweep.
-	if res := PyObject_Vectorcall(ts, measure, []Value{PyList_New(0).value()}, nil); res.IsNULL() {
-		t.Fatalf("measure warm-up: %s", formatExceptionForPanic(ts))
-	}
 	code := asFunction(measure).funcCode
 	found := -1
 	for pc, in := range code.code {
@@ -351,6 +359,14 @@ for i in range(8):
 	if found < 0 {
 		t.Fatal("measure did not specialize its len call")
 	}
+	// A frame sweep may have dropped the cache's strong reference after the
+	// last call of the script. Re-enter until the cache is filled: a sweep can
+	// also occur during the first re-entrant call itself, so one extra call is
+	// not always enough.
+	cache := &code.coCaches[found]
+	warmAdaptiveCallCache(t, ts, measure, []Value{PyList_New(0).value()}, func() bool {
+		return cache.kind == cacheCallLen && !cache.value.IsNULL()
+	})
 	generic := bytecode.Generalize(code.code)
 	if generic[found].Op != bytecode.OpCall {
 		t.Errorf("generic view at %d is %s, want Call", found, generic[found].Op)
@@ -362,7 +378,7 @@ for i in range(8):
 	if encoded[found].Op != bytecode.OpCall {
 		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
 	}
-	if cache := &code.coCaches[found]; cache.kind != cacheCallLen || cache.value.IsNULL() {
+	if cache.kind != cacheCallLen || cache.value.IsNULL() {
 		t.Errorf("len cache is not filled: %+v", cache)
 	}
 }
