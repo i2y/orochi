@@ -51,7 +51,8 @@ func isCompareOp(op Op) bool { return op >= OpLt && op <= OpGe }
 func isBranchOp(op Op) bool { return op == OpJumpIfTrue || op == OpJumpIfFalse }
 
 // validateFusionFlags checks the operation-specific shape certificates of
-// InstrFlagFusedNext and InstrFlagFusedBranch. The eval loop relies on
+// InstrFlagFusedNext, InstrFlagFusedBranch and the flags that share their
+// bits on other operations. The eval loop relies on
 // them to skip both control-flow-entry tests and operand-shape tests.
 func validateFusionFlags(co *Code) error {
 	entry := fusionEntries(co.Instrs, co.Handlers)
@@ -59,7 +60,7 @@ func validateFusionFlags(co *Code) error {
 	for pc, in := range co.Instrs {
 		switch in.Op {
 		case OpLoadConst, OpLoadGlobal,
-			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot, OpMove, OpLoadMethod:
+			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot, OpMove, OpLoadMethod, OpForIter:
 		default:
 			// The same low bits mean other things on other operations
 			// (the moves of inlined comprehensions, LOAD_SUPER_ATTR's
@@ -137,6 +138,14 @@ func validateFusionFlags(co *Code) error {
 				if !ok || next.Op != OpMove {
 					return bad("next is not a move")
 				}
+			}
+		case OpForIter:
+			if flags != InstrFlagForIterUnpack {
+				return bad("an iteration has only the unpacking fusion")
+			}
+			next, ok := nextFusible()
+			if !ok || next.Op != OpUnpackSequence || next.B != in.A || in.A < next.A || in.A >= next.A+next.C {
+				return bad("next is not an unpacking of the iterated value over its register")
 			}
 		default:
 			return bad("the operation has no such fusion")

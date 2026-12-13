@@ -34,6 +34,9 @@ const (
 	InstrFlagFusedBranch = 0x02 // the conditional branch after a comparison has its fusible shape
 	InstrFlagMoveChain   = 0x02 // on Move, the next instruction is another non-entry Move
 	InstrFlagFusedCall   = 0x04 // on LoadMethod, the next instruction is its non-entry positional Call
+	// On ForIter, the next instruction is a non-entry UnpackSequence of the
+	// iterated value into registers that include the value's own.
+	InstrFlagForIterUnpack = 0x01
 )
 
 // Position is the source span of an instruction: lines from 1, columns as

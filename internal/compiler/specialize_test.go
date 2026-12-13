@@ -122,11 +122,17 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 		bytecode.Specialize(specialized, co.Handlers)
 		legacy := slices.Clone(co.Instrs)
 		legacyMarkFusionFlags(legacy, co.Handlers)
+		// The forms the loader gained after the compiler's fusion moved
+		// there have no legacy counterpart: the stage-2 constant forms and
+		// the unpacking fusion of FOR_ITER.
 		withoutStage2Forms := slices.Clone(specialized)
 		for i := range withoutStage2Forms {
 			if withoutStage2Forms[i].Op == bytecode.OpMultiplyConst || withoutStage2Forms[i].Op == bytecode.OpGetItemConst {
 				in := withoutStage2Forms[i]
 				withoutStage2Forms[i] = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.C >> 16, B: in.C & 0xffff}
+			}
+			if withoutStage2Forms[i].Op == bytecode.OpForIter {
+				withoutStage2Forms[i].Flags &^= bytecode.InstrFlagForIterUnpack
 			}
 		}
 		if !slices.Equal(withoutStage2Forms, legacy) {

@@ -1476,6 +1476,23 @@ resume:
 
 			case bytecode.OpForIter: // FOR_ITER
 				iter := regs[in.B]
+				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
+					if took, ended := forIterUnpack(ts, iter, instrAt(instrs, pc+1), regs); took {
+						if !ended {
+							// The items are in the unpacking's registers.
+							pc += 2
+							continue
+						}
+						if PyErr_Occurred(ts) != nil {
+							if !PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
+								goto fail
+							}
+							PyErr_Clear(ts)
+						}
+						pc = int(in.C)
+						continue
+					}
+				}
 				var next Value
 				handled := true
 				switch Py_TYPE(iter) {

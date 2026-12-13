@@ -166,6 +166,30 @@ var specializationRules = []specializationRule{
 			}
 		},
 	},
+	{
+		// for a, b in ...: an iterator that makes a tuple of the items
+		// (dict items, enumerate, zip) can write them into the unpacking's
+		// registers instead. The unpacking writes over the iterated
+		// value's register too, so skipping the tuple leaves the same
+		// registers behind.
+		name: "for-iter unpacking fusion",
+		match: func(s *specializationState, pc int) bool {
+			in := &s.instrs[pc]
+			if in.Op != OpForIter || in.Flags != 0 || !s.nonentry(pc+1) {
+				return false
+			}
+			next := &s.instrs[pc+1]
+			return next.Op == OpUnpackSequence && next.B == in.A && next.A <= in.A && in.A < next.A+next.C
+		},
+		rewrite: func(s *specializationState, pc int) {
+			s.instrs[pc].Flags |= InstrFlagForIterUnpack
+		},
+		inverse: func(in *Instr) {
+			if in.Op == OpForIter {
+				in.Flags &^= InstrFlagForIterUnpack
+			}
+		},
+	},
 }
 
 // Specialize rewrites the generic instructions of a code object into their

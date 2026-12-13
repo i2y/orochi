@@ -711,6 +711,41 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 						next = NULL
 					}
 				}
+			case fastIterDictItems:
+				// Only into the registers of the unpacking that follows:
+				// the plain step makes a tuple. The step is
+				// dictiter_iternextitem's.
+				if in.Flags&bytecode.InstrFlagForIterUnpack == 0 {
+					fast = false
+					break
+				}
+				un := instrAt(instrs, pc+1)
+				di := cast[dictiterobject](iter.O)
+				d := di.diDict
+				if un.C != 2 || d == nil || di.diUsed != d.maUsed {
+					fast = false
+					break
+				}
+				entries := d.maKeys.dkEntries
+				n := d.maKeys.dkNentries
+				i := di.diPos
+				for i < n && entries[i].meValue.IsNULL() {
+					i++
+				}
+				if i >= n {
+					di.diDict = nil
+					pc = int(in.C)
+					continue
+				}
+				if di.len == 0 {
+					fast = false
+					break
+				}
+				di.diPos = i + 1
+				di.len--
+				regs[un.A], regs[un.A+1] = entries[i].meKey, entries[i].meValue
+				pc += 2
+				continue
 			case fastIterListReversed:
 				it := cast[listreviterobject](iter.O)
 				if index := it.itIndex; index < 0 {

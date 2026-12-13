@@ -132,3 +132,188 @@ collect(r)
 show("reversed-again", lambda: collect(r))
 `)
 }
+
+// TestForIterUnpackSameAsCPython compares with CPython the for loops whose
+// items are unpacked into names (InstrFlagForIterUnpack) over dict items,
+// enumerate and zip, which write the items without making the tuple:
+// values, exhaustion, iterators used after a break, changes during the loop,
+// exceptions and StopIteration from the inner iterators, enumerate past
+// sys.maxsize, re-entrant calls, strict zips, subclasses, and unpackings of
+// the wrong length, which take tp_iternext and raise.
+func TestForIterUnpackSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def show(label, f):
+    try:
+        print(label, f())
+    except Exception as e:
+        print(label, type(e).__name__, e)
+
+def items(d):
+    out = []
+    for k, v in d.items():
+        out.append((k, v))
+    return out
+show("items", lambda: items({"a": 1, "b": 2}))
+show("items-empty", lambda: items({}))
+def items_holes():
+    d = dict.fromkeys(range(8), "v")
+    for k in range(0, 8, 3):
+        del d[k]
+    return items(d)
+show("items-holes", items_holes)
+def items_grow():
+    d = {1: 1}
+    for k, v in d.items():
+        d[k + 1] = v
+show("items-changed", items_grow)
+def items_keys_changed():
+    d = {1: 1, 2: 2}
+    seen = []
+    for k, v in d.items():
+        seen.append((k, v))
+        del d[k]
+        d[k + 10] = v
+    return seen
+show("items-keys-changed", items_keys_changed)
+def items_value_changed():
+    d = {1: 2, 3: 4}
+    out = []
+    for k, v in d.items():
+        d[3] = 99
+        out.append((k, v))
+    return out
+show("items-value-changed", items_value_changed)
+def items_three(d):
+    for a, b, c in d.items():
+        pass
+show("items-three", lambda: items_three({1: 2}))
+def items_one(d):
+    for (a,) in d.items():
+        pass
+show("items-one", lambda: items_one({1: 2}))
+def items_after_break():
+    it = iter({1: 2, 3: 4, 5: 6}.items())
+    for k, v in it:
+        break
+    rest = []
+    for k, v in it:
+        rest.append(k)
+    for k, v in it:
+        rest.append(k)
+    return rest
+show("items-after-break", items_after_break)
+
+def enum(it, start=0):
+    out = []
+    for i, x in enumerate(it, start):
+        out.append((i, x))
+    return out
+show("enumerate", lambda: enum("abc"))
+show("enumerate-start", lambda: enum([7, 8], 5))
+show("enumerate-negative", lambda: enum([7, 8], -1))
+show("enumerate-max", lambda: enum("abcd", sys.maxsize - 2))
+show("enumerate-big", lambda: enum("ab", 2**70))
+def raising():
+    yield 1
+    raise KeyError("inner")
+show("enumerate-raise", lambda: enum(raising()))
+class Stop:
+    def __iter__(self):
+        return self
+    def __next__(self):
+        raise StopIteration
+show("enumerate-stop", lambda: enum(Stop()))
+class E(enumerate):
+    def __next__(self):
+        i, x = super().__next__()
+        return i * 10, x
+def enum_subclass():
+    out = []
+    for i, x in E("ab"):
+        out.append((i, x))
+    return out
+show("enumerate-subclass", enum_subclass)
+def enum_three():
+    for a, b, c in enumerate("ab"):
+        pass
+show("enumerate-three", enum_three)
+def enum_reentrant():
+    def g():
+        yield "a"
+        yield next(e)
+    e = enumerate(g())
+    out = []
+    for i, x in e:
+        out.append((i, x))
+    return out
+show("enumerate-reentrant", enum_reentrant)
+def enum_resume():
+    e = enumerate("abc")
+    for i, x in e:
+        if i == 1:
+            break
+    return next(e)
+show("enumerate-resume", enum_resume)
+
+def zip2(a, b):
+    out = []
+    for x, y in zip(a, b):
+        out.append((x, y))
+    return out
+show("zip", lambda: zip2([1, 2, 3], "ab"))
+show("zip-empty", lambda: zip2([], "ab"))
+def zip3():
+    out = []
+    for a, b, c in zip([1, 2], "xy", (True, False)):
+        out.append((a, b, c))
+    return out
+show("zip3", zip3)
+def zip_wrong_length():
+    for a, b in zip([1], [2], [3]):
+        pass
+show("zip-wrong-length", zip_wrong_length)
+def zip_strict(b):
+    out = []
+    for x, y in zip([1, 2], b, strict=True):
+        out.append((x, y))
+    return out
+show("zip-strict", lambda: zip_strict([3]))
+show("zip-strict-ok", lambda: zip_strict([3, 4]))
+def zip_consumes():
+    a = iter([1, 2, 3])
+    out = zip2(a, "x")
+    return out, list(a)
+show("zip-consumes", zip_consumes)
+show("zip-raise", lambda: zip2([1, 2], raising()))
+show("zip-stop", lambda: zip2([1, 2], Stop()))
+class Z(zip):
+    def __next__(self):
+        return tuple(reversed(super().__next__()))
+def zip_subclass():
+    out = []
+    for a, b in Z("ab", "cd"):
+        out.append((a, b))
+    return out
+show("zip-subclass", zip_subclass)
+def zip_nine():
+    out = []
+    for a, b, c, d, e, f, g, h, i in zip(*(["ab"] * 9)):
+        out.append(a + i)
+    return out
+show("zip-nine", zip_nine)
+def zip_eight():
+    out = []
+    for a, b, c, d, e, f, g, h in zip(*([range(2)] * 8)):
+        out.append(a + h)
+    return out
+show("zip-eight", zip_eight)
+def nested():
+    out = []
+    for i, (k, v) in enumerate(zip("ab", "cd")):
+        out.append((i, k, v))
+    return out
+show("nested", nested)
+`)
+}

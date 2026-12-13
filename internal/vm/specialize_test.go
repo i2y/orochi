@@ -31,6 +31,10 @@ def f(n):
     x = n + 1
     y = n - 1
     s = 'x'.upper()
+    for k, v in {}.items():
+        y += k
+    for i, (k, v) in enumerate(zip(s, s)):
+        y += i
     return fib(x) + y + len(s)
 `, "<specialize>")
 	objects := 0
@@ -74,6 +78,37 @@ def f(n):
 	}
 	if specialized == 0 {
 		t.Errorf("no code object was specialized")
+	}
+}
+
+// TestForIterUnpackFusion checks that a for loop that unpacks each item
+// into names gets InstrFlagForIterUnpack, and that a loop that keeps the
+// item, or unpacks it with a starred name, does not.
+func TestForIterUnpackFusion(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `
+def f(d):
+    for k, v in d.items():
+        pass
+    for x in d.items():
+        a, b = x
+    for a, *b in d.items():
+        pass
+`, "<forunpack>")
+	var fused, plain int
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		for _, in := range co.code {
+			if in.Op == bytecode.OpForIter {
+				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
+					fused++
+				} else {
+					plain++
+				}
+			}
+		}
+	})
+	if fused != 1 || plain != 2 {
+		t.Errorf("for loops with the unpacking fusion: %d, without: %d; want 1 and 2", fused, plain)
 	}
 }
 

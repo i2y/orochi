@@ -4299,6 +4299,7 @@ func init() {
 		layout:      layoutOf[dictiterobject](0),
 	}
 	PyDictIterItem_Type = TypeObject{
+		fastIter:    fastIterDictItems,
 		TpName:      "dict_itemiterator",
 		TpBasicsize: sizeofDictiterobject,
 		TpGetattro:  PyObject_GenericGetAttr,
