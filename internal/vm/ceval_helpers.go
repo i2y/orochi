@@ -134,7 +134,7 @@ func _PyEval_MatchKeys(ts *ThreadState, mapping, keys Value) Value {
 	// the other one clears self.
 	var get Value
 	self := mapping
-	if _PyObject_GetMethod(ts, mapping, internedStr(ts, "get"), &get) == 0 {
+	if _PyObject_GetMethod(ts, mapping, _Py_ID.get, &get) == 0 {
 		if get.IsNULL() {
 			return NULL
 		}
@@ -227,7 +227,7 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 	// First, the positional subpatterns:
 	if nargs != 0 {
 		matchSelf := false
-		if PyObject_GetOptionalAttr(ts, typ, internedValue(ts, "__match_args__"), &matchArgs) < 0 {
+		if PyObject_GetOptionalAttr(ts, typ, _Py_ID.__match_args__.value(), &matchArgs) < 0 {
 			return NULL
 		}
 		if !matchArgs.IsNULL() {
@@ -1050,7 +1050,7 @@ func PyEval_GetFuncDesc(fn Value) string {
 // fromlist, level) with the __import__ of the builtins of frame.
 func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, fromlist, level Value) Value {
 	var importFunc Value
-	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), internedValue(ts, "__import__"), &importFunc) < 0 {
+	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), _Py_ID.__import__.value(), &importFunc) < 0 {
 		return NULL
 	}
 	if importFunc.IsNULL() {
@@ -1098,7 +1098,7 @@ func _PyEval_ImportFrom(ts *ThreadState, v, name Value) Value {
 	/* Issue #17636: in case this failed because of a circular relative
 	   import, try to fallback on reading the module directly from
 	   sys.modules. */
-	if PyObject_GetOptionalAttr(ts, v, internedValue(ts, "__name__"), &modName) < 0 {
+	if PyObject_GetOptionalAttr(ts, v, _Py_ID.__name__.value(), &modName) < 0 {
 		return NULL
 	}
 	if modName.IsNULL() || !PyUnicode_Check(modName) {
@@ -1124,7 +1124,7 @@ error:
 	// mod_name is no longer an owned reference
 
 	origin = NULL
-	if PyObject_GetOptionalAttr(ts, v, internedValue(ts, "__spec__"), &spec) < 0 {
+	if PyObject_GetOptionalAttr(ts, v, _Py_ID.__spec__.value(), &spec) < 0 {
 		return NULL
 	}
 	if spec.IsNULL() {
@@ -1364,7 +1364,7 @@ func _PyEval_FormatExcCheckArg(ts *ThreadState, exc *TypeObject, formatStr strin
 			if cast[PyNameErrorObject](exc.O).name.IsNULL() {
 				// We do not care if this fails because we are going to restore the
 				// NameError anyway.
-				PyObject_SetAttr(ts, exc, internedValue(ts, "name"), obj)
+				PyObject_SetAttr(ts, exc, _Py_ID.name.value(), obj)
 			}
 		}
 		PyErr_SetRaisedException(ts, exc)
@@ -1514,11 +1514,11 @@ func _PyEval_SpecialMethodCanSuggest(ts *ThreadState, self Value, oparg int) boo
 	typ := Py_TYPE(self)
 	switch oparg {
 	case SPECIAL___ENTER__, SPECIAL___EXIT__:
-		return type_has_special_method(ts, typ, internedStr(ts, "__aenter__")) &&
-			type_has_special_method(ts, typ, internedStr(ts, "__aexit__"))
+		return type_has_special_method(ts, typ, _Py_ID.__aenter__) &&
+			type_has_special_method(ts, typ, _Py_ID.__aexit__)
 	case SPECIAL___AENTER__, SPECIAL___AEXIT__:
-		return type_has_special_method(ts, typ, internedStr(ts, "__enter__")) &&
-			type_has_special_method(ts, typ, internedStr(ts, "__exit__"))
+		return type_has_special_method(ts, typ, _Py_ID.__enter__) &&
+			type_has_special_method(ts, typ, _Py_ID.__exit__)
 	default:
 		Py_FatalError("unsupported special method")
 	}

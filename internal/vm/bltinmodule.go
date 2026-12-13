@@ -54,7 +54,7 @@ func update_bases(ts *ThreadState, bases Value, args []Value) Value {
 			}
 			continue
 		}
-		if PyObject_GetOptionalAttr(ts, base, internedValue(ts, "__mro_entries__"), &meth) < 0 {
+		if PyObject_GetOptionalAttr(ts, base, _Py_ID.__mro_entries__.value(), &meth) < 0 {
 			return NULL
 		}
 		if meth.IsNULL() {
@@ -134,7 +134,7 @@ func builtin___build_class__(ts *ThreadState, self Value, args []Value, kwnames 
 			return NULL
 		}
 
-		if PyDict_Pop(ts, mkw.value(), internedValue(ts, "metaclass"), &meta) < 0 {
+		if PyDict_Pop(ts, mkw.value(), _Py_ID.metaclass.value(), &meta) < 0 {
 			return NULL
 		}
 		if !meta.IsNULL() {
@@ -168,7 +168,7 @@ func builtin___build_class__(ts *ThreadState, self Value, args []Value, kwnames 
 	}
 	/* else: meta is not a class, so we cannot do the metaclass
 	   calculation, so we will use the explicitly given object as it is */
-	if PyObject_GetOptionalAttr(ts, meta, internedValue(ts, "__prepare__"), &prep) < 0 {
+	if PyObject_GetOptionalAttr(ts, meta, _Py_ID.__prepare__.value(), &prep) < 0 {
 		ns = NULL
 	} else if prep.IsNULL() {
 		ns = PyDict_New()
@@ -2421,7 +2421,7 @@ func builtin_print_impl(ts *ThreadState, module Value, args []Value, sep, end, f
 	var err int
 
 	if Is(file, Py_None) {
-		file = _PySys_GetRequiredAttr(ts, internedValue(ts, "stdout"))
+		file = _PySys_GetRequiredAttr(ts, _Py_ID.stdout.value())
 		if file.IsNULL() {
 			return NULL
 		}
@@ -2571,7 +2571,7 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 	var auditArg Value
 
 	/* Check that stdin/out/err are intact */
-	fin = _PySys_GetRequiredAttr(ts, internedValue(ts, "stdin"))
+	fin = _PySys_GetRequiredAttr(ts, _Py_ID.stdin.value())
 	if fin.IsNULL() {
 		goto error
 	}
@@ -2579,7 +2579,7 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 		PyErr_SetString(ts, PyExc_RuntimeError, "lost sys.stdin")
 		goto error
 	}
-	fout = _PySys_GetRequiredAttr(ts, internedValue(ts, "stdout"))
+	fout = _PySys_GetRequiredAttr(ts, _Py_ID.stdout.value())
 	if fout.IsNULL() {
 		goto error
 	}
@@ -2587,7 +2587,7 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 		PyErr_SetString(ts, PyExc_RuntimeError, "lost sys.stdout")
 		goto error
 	}
-	ferr = _PySys_GetRequiredAttr(ts, internedValue(ts, "stderr"))
+	ferr = _PySys_GetRequiredAttr(ts, _Py_ID.stderr.value())
 	if ferr.IsNULL() {
 		goto error
 	}
@@ -2612,7 +2612,7 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 	/* We should only use (GNU) readline if Python's sys.stdin and
 	   sys.stdout are the same as C's stdin and stdout, because we
 	   need to pass it those. */
-	tmp = PyObject_CallMethodNoArgs(ts, fin, internedValue(ts, "fileno"))
+	tmp = PyObject_CallMethodNoArgs(ts, fin, _Py_ID.fileno.value())
 	if tmp.IsNULL() {
 		PyErr_Clear(ts)
 	} else {
@@ -2709,9 +2709,9 @@ may be negative.
 func builtin_round_impl(ts *ThreadState, module, number, ndigits Value) Value {
 	var result Value
 	if Is(ndigits, Py_None) {
-		result = _PyObject_MaybeCallSpecialNoArgs(ts, number, internedStr(ts, "__round__"))
+		result = _PyObject_MaybeCallSpecialNoArgs(ts, number, _Py_ID.__round__)
 	} else {
-		result = _PyObject_MaybeCallSpecialOneArg(ts, number, internedStr(ts, "__round__"), ndigits)
+		result = _PyObject_MaybeCallSpecialOneArg(ts, number, _Py_ID.__round__, ndigits)
 	}
 	if result.IsNULL() && PyErr_Occurred(ts) == nil {
 		PyErr_Format(ts, PyExc_TypeError, "type %.100s doesn't define __round__ method", Py_TYPE(number).TpName)
@@ -2793,7 +2793,7 @@ func builtin_sorted(ts *ThreadState, self Value, args []Value, kwnames *TupleObj
 		return NULL
 	}
 
-	callable := PyObject_GetAttr(ts, newlist, internedValue(ts, "sort"))
+	callable := PyObject_GetAttr(ts, newlist, _Py_ID.sort.value())
 	if callable.IsNULL() {
 		return NULL
 	}
@@ -2826,7 +2826,7 @@ func builtin_vars(ts *ThreadState, self Value, args *TupleObject) Value {
 			}
 		}
 	} else {
-		if PyObject_GetOptionalAttr(ts, v, internedValue(ts, "__dict__"), &d) == 0 {
+		if PyObject_GetOptionalAttr(ts, v, _Py_ID.__dict__.value(), &d) == 0 {
 			PyErr_SetString(ts, PyExc_TypeError, "vars() argument must have __dict__ attribute")
 		}
 	}
@@ -3543,11 +3543,11 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 	}
 
 	// The common constants of pycore_init_builtins.
-	all := PyDict_GetItemWithError(ts, dict, internedValue(ts, "all"))
+	all := PyDict_GetItemWithError(ts, dict, _Py_ID.all.value())
 	if all.IsNULL() {
 		return NULL
 	}
-	any := PyDict_GetItemWithError(ts, dict, internedValue(ts, "any"))
+	any := PyDict_GetItemWithError(ts, dict, _Py_ID.any.value())
 	if any.IsNULL() {
 		return NULL
 	}

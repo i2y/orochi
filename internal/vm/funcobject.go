@@ -46,7 +46,7 @@ func PyFunction_GET_CODE(op Value) Value { return asFunction(op).funcCode.value(
 // or the builtins of the running frame when globals has none.
 func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *DictObject {
 	var ref Value
-	if PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__builtins__"), &ref) < 0 {
+	if PyDict_GetItemRef(ts, globals.value(), _Py_ID.__builtins__.value(), &ref) < 0 {
 		return nil
 	}
 	if ref.IsNULL() {
@@ -83,7 +83,7 @@ func PyFunction_NewWithQualName(ts *ThreadState, code Value, globals *DictObject
 	}
 	// __module__: Use globals['__name__'] if it exists, or NULL.
 	var module Value
-	if PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__name__"), &module) < 0 {
+	if PyDict_GetItemRef(ts, globals.value(), _Py_ID.__name__.value(), &module) < 0 {
 		return NULL
 	}
 	builtins := _PyDict_LoadBuiltinsFromGlobals(ts, globals)
@@ -120,7 +120,7 @@ type PyFrameConstructor struct {
 // _PyFunction_FromConstructor returns the function constr describes.
 func _PyFunction_FromConstructor(ts *ThreadState, constr *PyFrameConstructor) *PyFunctionObject {
 	var module Value
-	if PyDict_GetItemRef(ts, constr.fcGlobals.value(), internedValue(ts, "__name__"), &module) < 0 {
+	if PyDict_GetItemRef(ts, constr.fcGlobals.value(), _Py_ID.__name__.value(), &module) < 0 {
 		return nil
 	}
 	return &PyFunctionObject{

@@ -350,7 +350,7 @@ decoder.
 
 func _io_IncrementalNewlineDecoder___init___impl(ts *ThreadState, self *nldecoder_object, decoder Value, translate int, errors Value) int {
 	if errors.IsNULL() {
-		errors = internedValue(ts, "strict")
+		errors = _Py_ID.strict.value()
 	}
 
 	self.errors = errors
@@ -445,7 +445,7 @@ func _PyIncrementalNewlineDecoder_decode(ts *ThreadState, myself, input Value, f
 	/* decode input (with the eventual \r from a previous pass) */
 	if !Is(self.decoder, Py_None) {
 		output = PyObject_CallMethodObjArgs(ts, self.decoder,
-			internedValue(ts, "decode"), input, PyBool_FromLong(final != 0))
+			_Py_ID.decode.value(), input, PyBool_FromLong(final != 0))
 	} else {
 		output = input
 	}
@@ -691,7 +691,7 @@ func _io_IncrementalNewlineDecoder_getstate_impl(ts *ThreadState, self *nldecode
 
 	if !Is(self.decoder, Py_None) {
 		state := PyObject_CallMethodNoArgs(ts, self.decoder,
-			internedValue(ts, "getstate"))
+			_Py_ID.getstate.value())
 		if state.IsNULL() {
 			return NULL
 		}
@@ -750,7 +750,7 @@ func _io_IncrementalNewlineDecoder_setstate_impl(ts *ThreadState, self *nldecode
 	if !Is(self.decoder, Py_None) {
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(setstate), "((OK))",
 		// buffer, flag)
-		return PyObject_CallMethodObjArgs(ts, self.decoder, internedValue(ts, "setstate"),
+		return PyObject_CallMethodObjArgs(ts, self.decoder, _Py_ID.setstate.value(),
 			PyTuple_Pack(buffer, PyLong_FromUnsignedLongLong(flag)))
 	} else {
 		return Py_None
@@ -774,7 +774,7 @@ func _io_IncrementalNewlineDecoder_reset_impl(ts *ThreadState, self *nldecoder_o
 	self.seennl = 0
 	self.pendingcr = 0
 	if !Is(self.decoder, Py_None) {
-		return PyObject_CallMethodNoArgs(ts, self.decoder, internedValue(ts, "reset"))
+		return PyObject_CallMethodNoArgs(ts, self.decoder, _Py_ID.reset.value())
 	} else {
 		return Py_None
 	}
@@ -1028,7 +1028,7 @@ func _textiowrapper_set_decoder(ts *ThreadState, self *textio, codec_info Value,
 	var res Value
 	var r int
 
-	res = PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "readable"))
+	res = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.readable.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -1067,7 +1067,7 @@ func _textiowrapper_decode(ts *ThreadState, state *_PyIO_State, decoder, bytes V
 	if Py_IS_TYPE(decoder, state.PyIncrementalNewlineDecoder_Type) {
 		chars = _PyIncrementalNewlineDecoder_decode(ts, decoder, bytes, eof)
 	} else {
-		chars = PyObject_CallMethodObjArgs(ts, decoder, internedValue(ts, "decode"), bytes,
+		chars = PyObject_CallMethodObjArgs(ts, decoder, _Py_ID.decode.value(), bytes,
 			PyBool_FromLong(eof != 0))
 	}
 
@@ -1083,7 +1083,7 @@ func _textiowrapper_set_encoder(ts *ThreadState, self *textio, codec_info Value,
 	var res Value
 	var r int
 
-	res = PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "writable"))
+	res = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.writable.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -1105,7 +1105,7 @@ func _textiowrapper_set_encoder(ts *ThreadState, self *textio, codec_info Value,
 	}
 
 	/* Get the normalized named of the codec */
-	if PyObject_GetOptionalAttr(ts, codec_info, internedValue(ts, "name"), &res) < 0 {
+	if PyObject_GetOptionalAttr(ts, codec_info, _Py_ID.name.value(), &res) < 0 {
 		return -1
 	}
 	if !res.IsNULL() && PyUnicode_Check(res) {
@@ -1128,7 +1128,7 @@ func _textiowrapper_fix_encoder_state(ts *ThreadState, self *textio) int {
 	self.encoding_start_of_stream = true
 
 	cookieObj := PyObject_CallMethodNoArgs(ts,
-		self.buffer, internedValue(ts, "tell"))
+		self.buffer, _Py_ID.tell.value())
 	if cookieObj.IsNULL() {
 		return -1
 	}
@@ -1141,7 +1141,7 @@ func _textiowrapper_fix_encoder_state(ts *ThreadState, self *textio) int {
 	if cmp == 0 {
 		self.encoding_start_of_stream = false
 		res := PyObject_CallMethodOneArg(ts,
-			self.encoder, internedValue(ts, "setstate"), _PyLong_GetZero())
+			self.encoder, _Py_ID.setstate.value(), _PyLong_GetZero())
 		if res.IsNULL() {
 			return -1
 		}
@@ -1318,7 +1318,7 @@ func _io_TextIOWrapper___init___impl(ts *ThreadState, self *textio, buffer Value
 	}
 
 	if Is(errors, Py_None) {
-		errors = internedValue(ts, "strict")
+		errors = _Py_ID.strict.value()
 	} else if !PyUnicode_Check(errors) {
 		// Check 'errors' argument here because Argument Clinic doesn't support
 		// 'str(accept={str, NoneType})' converter.
@@ -1360,7 +1360,7 @@ func _io_TextIOWrapper___init___impl(ts *ThreadState, self *textio, buffer Value
 	self.b2cratio = 0.0
 
 	if encoding == nil && textioUTF8Mode(ts) {
-		self.encoding = internedValue(ts, "utf-8") // _Py_STR(utf_8)
+		self.encoding = _Py_STR.utf_8.value()
 	} else if encoding == nil || *encoding == "locale" {
 		self.encoding = _Py_GetLocaleEncodingObject(ts)
 		if self.encoding.IsNULL() {
@@ -1424,7 +1424,7 @@ func _io_TextIOWrapper___init___impl(ts *ThreadState, self *textio, buffer Value
 	if Py_IS_TYPE(buffer, state.PyBufferedReader_Type) ||
 		Py_IS_TYPE(buffer, state.PyBufferedWriter_Type) ||
 		Py_IS_TYPE(buffer, state.PyBufferedRandom_Type) {
-		if PyObject_GetOptionalAttr(ts, buffer, internedValue(ts, "raw"), &raw) < 0 {
+		if PyObject_GetOptionalAttr(ts, buffer, _Py_ID.raw.value(), &raw) < 0 {
 			return -1
 		}
 		/* Cache the raw FileIO object to speed up 'closed' checks */
@@ -1435,7 +1435,7 @@ func _io_TextIOWrapper___init___impl(ts *ThreadState, self *textio, buffer Value
 		}
 	}
 
-	res = PyObject_CallMethodNoArgs(ts, buffer, internedValue(ts, "seekable"))
+	res = PyObject_CallMethodNoArgs(ts, buffer, _Py_ID.seekable.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -1446,7 +1446,7 @@ func _io_TextIOWrapper___init___impl(ts *ThreadState, self *textio, buffer Value
 	self.seekable = r != 0
 	self.telling = self.seekable
 
-	r = PyObject_HasAttrWithError(ts, buffer, internedValue(ts, "read1"))
+	r = PyObject_HasAttrWithError(ts, buffer, _Py_ID.read1.value())
 	if r < 0 {
 		return -1
 	}
@@ -1508,7 +1508,7 @@ func textiowrapper_change_encoding(ts *ThreadState, self *textio, encoding, erro
 			}
 		}
 		if Is(errors, Py_None) {
-			errors = internedValue(ts, "strict")
+			errors = _Py_ID.strict.value()
 		}
 	}
 
@@ -1823,7 +1823,7 @@ func _textiowrapper_writeflush(ts *ThreadState, self *textio) int {
 
 	var ret Value
 	for {
-		ret = PyObject_CallMethodOneArg(ts, self.buffer, internedValue(ts, "write"), b)
+		ret = PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID.write.value(), b)
 		if !(ret.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
 			break
 		}
@@ -1883,7 +1883,7 @@ func _io_TextIOWrapper_write_impl(ts *ThreadState, self *textio, text Value) Val
 	if haslf && self.writetranslate && self.writenl != "" {
 		// _PyObject_CallMethod(text, &_Py_ID(replace), "ss", "\n",
 		// self->writenl)
-		newtext := PyObject_CallMethodObjArgs(ts, text, internedValue(ts, "replace"),
+		newtext := PyObject_CallMethodObjArgs(ts, text, _Py_ID.replace.value(),
 			PyUnicode_FromString("\n"), PyUnicode_FromString(self.writenl))
 		if newtext.IsNULL() {
 			return NULL
@@ -1920,7 +1920,7 @@ func _io_TextIOWrapper_write_impl(ts *ThreadState, self *textio, text Value) Val
 		}
 		self.encoding_start_of_stream = false
 	} else {
-		b = PyObject_CallMethodOneArg(ts, self.encoder, internedValue(ts, "encode"), text)
+		b = PyObject_CallMethodOneArg(ts, self.encoder, _Py_ID.encode.value(), text)
 	}
 
 	if b.IsNULL() {
@@ -1995,7 +1995,7 @@ func _io_TextIOWrapper_write_impl(ts *ThreadState, self *textio, text Value) Val
 	}
 
 	if !self.decoder.IsNULL() {
-		ret = PyObject_CallMethodNoArgs(ts, self.decoder, internedValue(ts, "reset"))
+		ret = PyObject_CallMethodNoArgs(ts, self.decoder, _Py_ID.reset.value())
 		if ret.IsNULL() {
 			return NULL
 		}
@@ -2077,7 +2077,7 @@ func textiowrapper_read_chunk(ts *ThreadState, self *textio, size_hint int) int 
 		 * where the decoder's input buffer is empty.
 		 */
 		state := PyObject_CallMethodNoArgs(ts, self.decoder,
-			internedValue(ts, "getstate"))
+			_Py_ID.getstate.value())
 		if state.IsNULL() {
 			return -1
 		}
@@ -2114,9 +2114,9 @@ func textiowrapper_read_chunk(ts *ThreadState, self *textio, size_hint int) int 
 	chunk_size = PyLong_FromSsize_t(max(self.chunk_size, size_hint))
 
 	if self.has_read1 {
-		method = internedValue(ts, "read1")
+		method = _Py_ID.read1.value()
 	} else {
-		method = internedValue(ts, "read")
+		method = _Py_ID.read.value()
 	}
 	input_chunk = PyObject_CallMethodOneArg(ts, self.buffer, method, chunk_size)
 	if input_chunk.IsNULL() {
@@ -2217,7 +2217,7 @@ func _io_TextIOWrapper_read_impl(ts *ThreadState, self *textio, n int) Value {
 
 	if n < 0 {
 		/* Read everything */
-		bytes := PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "read"))
+		bytes := PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.read.value())
 		var decoded Value
 		if bytes.IsNULL() {
 			return NULL
@@ -2234,7 +2234,7 @@ func _io_TextIOWrapper_read_impl(ts *ThreadState, self *textio, n int) Value {
 				bytes, 1)
 		} else {
 			decoded = PyObject_CallMethodObjArgs(ts,
-				self.decoder, internedValue(ts, "decode"), bytes, Py_True)
+				self.decoder, _Py_ID.decode.value(), bytes, Py_True)
 		}
 		if check_decoded(ts, decoded) < 0 {
 			return NULL
@@ -2719,11 +2719,11 @@ func _textiowrapper_decoder_setstate(ts *ThreadState, self *textio, cookie *cook
 	   utf-16, that we are expecting a BOM).
 	*/
 	if cookie.start_pos == 0 && cookie.dec_flags == 0 {
-		res = PyObject_CallMethodNoArgs(ts, self.decoder, internedValue(ts, "reset"))
+		res = PyObject_CallMethodNoArgs(ts, self.decoder, _Py_ID.reset.value())
 	} else {
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(setstate), "((yi))",
 		// "", cookie->dec_flags)
-		res = PyObject_CallMethodObjArgs(ts, self.decoder, internedValue(ts, "setstate"),
+		res = PyObject_CallMethodObjArgs(ts, self.decoder, _Py_ID.setstate.value(),
 			PyTuple_Pack(valueOf(emptyBytes), PyLong_FromLong(int64(cookie.dec_flags))))
 	}
 	if res.IsNULL() {
@@ -2735,10 +2735,10 @@ func _textiowrapper_decoder_setstate(ts *ThreadState, self *textio, cookie *cook
 func _textiowrapper_encoder_reset(ts *ThreadState, self *textio, start_of_stream int) int {
 	var res Value
 	if start_of_stream != 0 {
-		res = PyObject_CallMethodNoArgs(ts, self.encoder, internedValue(ts, "reset"))
+		res = PyObject_CallMethodNoArgs(ts, self.encoder, _Py_ID.reset.value())
 		self.encoding_start_of_stream = true
 	} else {
-		res = PyObject_CallMethodOneArg(ts, self.encoder, internedValue(ts, "setstate"),
+		res = PyObject_CallMethodOneArg(ts, self.encoder, _Py_ID.setstate.value(),
 			_PyLong_GetZero())
 		self.encoding_start_of_stream = false
 	}
@@ -2836,7 +2836,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		/* Seeking to the current position should attempt to
 		 * sync the underlying buffer with the current position.
 		 */
-		cookieObj = PyObject_CallMethodNoArgs(ts, valueOf(self), internedValue(ts, "tell"))
+		cookieObj = PyObject_CallMethodNoArgs(ts, valueOf(self), _Py_ID.tell.value())
 		if cookieObj.IsNULL() {
 			return NULL
 		}
@@ -2860,14 +2860,14 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		textiowrapper_set_decoded_chars(self, NULL)
 		self.snapshot = NULL
 		if !self.decoder.IsNULL() {
-			res = PyObject_CallMethodNoArgs(ts, self.decoder, internedValue(ts, "reset"))
+			res = PyObject_CallMethodNoArgs(ts, self.decoder, _Py_ID.reset.value())
 			if res.IsNULL() {
 				return NULL
 			}
 		}
 
 		// _PyObject_CallMethod(self->buffer, &_Py_ID(seek), "ii", 0, 2)
-		res = PyObject_CallMethodObjArgs(ts, self.buffer, internedValue(ts, "seek"),
+		res = PyObject_CallMethodObjArgs(ts, self.buffer, _Py_ID.seek.value(),
 			MakeInt(0), MakeInt(2))
 		if res.IsNULL() {
 			return NULL
@@ -2917,7 +2917,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 	if posobj.IsNULL() {
 		return NULL
 	}
-	res = PyObject_CallMethodOneArg(ts, self.buffer, internedValue(ts, "seek"), posobj)
+	res = PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID.seek.value(), posobj)
 	if res.IsNULL() {
 		return NULL
 	}
@@ -2936,7 +2936,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		/* Just like _read_chunk, feed the decoder and save a snapshot. */
 		// _PyObject_CallMethod(self->buffer, &_Py_ID(read), "i",
 		// cookie.bytes_to_feed)
-		input_chunk := PyObject_CallMethodObjArgs(ts, self.buffer, internedValue(ts, "read"),
+		input_chunk := PyObject_CallMethodObjArgs(ts, self.buffer, _Py_ID.read.value(),
 			MakeInt(int64(cookie.bytes_to_feed)))
 		var decoded Value
 
@@ -2955,7 +2955,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		snapshot = PyTuple_Pack(MakeInt(int64(cookie.dec_flags)), input_chunk) // Py_BuildValue("iN", ...)
 		self.snapshot = snapshot
 
-		decoded = PyObject_CallMethodObjArgs(ts, self.decoder, internedValue(ts, "decode"),
+		decoded = PyObject_CallMethodObjArgs(ts, self.decoder, _Py_ID.decode.value(),
 			input_chunk, PyBool_FromLong(cookie.need_eof != 0))
 
 		if check_decoded(ts, decoded) < 0 {
@@ -3018,7 +3018,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	DECODER_GETSTATE := func() bool {
 		var dec_buffer Value
 		_state := PyObject_CallMethodNoArgs(ts, self.decoder,
-			internedValue(ts, "getstate"))
+			_Py_ID.getstate.value())
 		if _state.IsNULL() {
 			return false
 		}
@@ -3046,7 +3046,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(decode), "y#",
 		// start, len)
 		_decoded := PyObject_CallMethodObjArgs(ts,
-			self.decoder, internedValue(ts, "decode"),
+			self.decoder, _Py_ID.decode.value(),
 			PyBytes_FromStringAndSize(next_input_bytes[start:start+len]))
 		if check_decoded(ts, _decoded) < 0 {
 			return false
@@ -3079,7 +3079,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 		goto fail
 	}
 
-	posobj = PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "tell"))
+	posobj = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.tell.value())
 	if posobj.IsNULL() {
 		goto fail
 	}
@@ -3114,7 +3114,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 
 	/* Decoder state will be restored at the end */
 	saved_state = PyObject_CallMethodNoArgs(ts, self.decoder,
-		internedValue(ts, "getstate"))
+		_Py_ID.getstate.value())
 	if saved_state.IsNULL() {
 		goto fail
 	}
@@ -3213,7 +3213,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(decode), "yO", "",
 		// /* final = */ Py_True)
 		decoded := PyObject_CallMethodObjArgs(ts,
-			self.decoder, internedValue(ts, "decode"), valueOf(emptyBytes), Py_True)
+			self.decoder, _Py_ID.decode.value(), valueOf(emptyBytes), Py_True)
 		if check_decoded(ts, decoded) < 0 {
 			goto fail
 		}
@@ -3229,7 +3229,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 
 finally:
 	res = PyObject_CallMethodOneArg(ts,
-		self.decoder, internedValue(ts, "setstate"), saved_state)
+		self.decoder, _Py_ID.setstate.value(), saved_state)
 	if res.IsNULL() {
 		return NULL
 	}
@@ -3242,7 +3242,7 @@ fail:
 	if !saved_state.IsNULL() {
 		exc := PyErr_GetRaisedException(ts)
 		res = PyObject_CallMethodOneArg(ts,
-			self.decoder, internedValue(ts, "setstate"), saved_state)
+			self.decoder, _Py_ID.setstate.value(), saved_state)
 		_PyErr_ChainExceptions1(ts, exc)
 	}
 	return NULL
@@ -3278,7 +3278,7 @@ func _io_TextIOWrapper_truncate_impl(ts *ThreadState, self *textio, pos Value) V
 		return NULL
 	}
 
-	return PyObject_CallMethodOneArg(ts, self.buffer, internedValue(ts, "truncate"), pos)
+	return PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID.truncate.value(), pos)
 }
 
 func textiowrapper_repr(ts *ThreadState, op Value) Value {
@@ -3305,7 +3305,7 @@ func textiowrapper_repr(ts *ThreadState, op Value) Value {
 		}
 		goto error
 	}
-	if PyObject_GetOptionalAttr(ts, op, internedValue(ts, "name"), &nameobj) < 0 {
+	if PyObject_GetOptionalAttr(ts, op, _Py_ID.name.value(), &nameobj) < 0 {
 		if !PyErr_ExceptionMatches(ts, PyExc_ValueError) {
 			goto error
 		}
@@ -3322,7 +3322,7 @@ func textiowrapper_repr(ts *ThreadState, op Value) Value {
 			goto error
 		}
 	}
-	if PyObject_GetOptionalAttr(ts, op, internedValue(ts, "mode"), &modeobj) < 0 {
+	if PyObject_GetOptionalAttr(ts, op, _Py_ID.mode.value(), &modeobj) < 0 {
 		goto error
 	}
 	if !modeobj.IsNULL() {
@@ -3364,7 +3364,7 @@ func _io_TextIOWrapper_fileno_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "fileno"))
+	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.fileno.value())
 }
 
 func _io_TextIOWrapper_seekable(ts *ThreadState, self Value) Value {
@@ -3380,7 +3380,7 @@ func _io_TextIOWrapper_seekable_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "seekable"))
+	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.seekable.value())
 }
 
 func _io_TextIOWrapper_readable(ts *ThreadState, self Value) Value {
@@ -3396,7 +3396,7 @@ func _io_TextIOWrapper_readable_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "readable"))
+	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.readable.value())
 }
 
 func _io_TextIOWrapper_writable(ts *ThreadState, self Value) Value {
@@ -3412,7 +3412,7 @@ func _io_TextIOWrapper_writable_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "writable"))
+	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.writable.value())
 }
 
 func _io_TextIOWrapper_isatty(ts *ThreadState, self Value) Value {
@@ -3428,7 +3428,7 @@ func _io_TextIOWrapper_isatty_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "isatty"))
+	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.isatty.value())
 }
 
 func _io_TextIOWrapper_flush(ts *ThreadState, self Value) Value {
@@ -3451,7 +3451,7 @@ func _io_TextIOWrapper_flush_impl(ts *ThreadState, self *textio) Value {
 	if _textiowrapper_writeflush(ts, self) < 0 {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "flush"))
+	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.flush.value())
 }
 
 func _io_TextIOWrapper_close(ts *ThreadState, self Value) Value {
@@ -3487,7 +3487,7 @@ func _io_TextIOWrapper_close_impl(ts *ThreadState, self *textio) Value {
 	} else {
 		var exc Value
 		if self.finalizing {
-			res = PyObject_CallMethodOneArg(ts, self.buffer, internedValue(ts, "_dealloc_warn"),
+			res = PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID._dealloc_warn.value(),
 				valueOf(self))
 			if res.IsNULL() {
 				PyErr_Clear(ts)
@@ -3497,7 +3497,7 @@ func _io_TextIOWrapper_close_impl(ts *ThreadState, self *textio) Value {
 			exc = PyErr_GetRaisedException(ts)
 		}
 
-		res = PyObject_CallMethodNoArgs(ts, self.buffer, internedValue(ts, "close"))
+		res = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.close.value())
 		if !exc.IsNULL() {
 			_PyErr_ChainExceptions1(ts, exc)
 			res = NULL
@@ -3519,7 +3519,7 @@ func textiowrapper_iternext_lock_held(ts *ThreadState, op Value) Value {
 		/* Skip method call overhead for speed */
 		line = _textiowrapper_readline(ts, self, -1)
 	} else {
-		line = PyObject_CallMethodNoArgs(ts, op, internedValue(ts, "readline"))
+		line = PyObject_CallMethodNoArgs(ts, op, _Py_ID.readline.value())
 		if !line.IsNULL() && !PyUnicode_Check(line) {
 			PyErr_Format(ts, PyExc_OSError,
 				"readline() should have returned a str object, "+
@@ -3560,7 +3560,7 @@ func _io_TextIOWrapper_name_get_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.buffer, internedValue(ts, "name"))
+	return PyObject_GetAttr(ts, self.buffer, _Py_ID.name.value())
 }
 
 func _io_TextIOWrapper_closed_get(ts *ThreadState, self Value, context any) Value {
@@ -3577,7 +3577,7 @@ func _io_TextIOWrapper_closed_get_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.buffer, internedValue(ts, "closed"))
+	return PyObject_GetAttr(ts, self.buffer, _Py_ID.closed.value())
 }
 
 func _io_TextIOWrapper_newlines_get(ts *ThreadState, self Value, context any) Value {
@@ -3596,7 +3596,7 @@ func _io_TextIOWrapper_newlines_get_impl(ts *ThreadState, self *textio) Value {
 		return NULL
 	}
 	if self.decoder.IsNULL() ||
-		PyObject_GetOptionalAttr(ts, self.decoder, internedValue(ts, "newlines"), &res) == 0 {
+		PyObject_GetOptionalAttr(ts, self.decoder, _Py_ID.newlines.value(), &res) == 0 {
 		return Py_None
 	}
 	return res

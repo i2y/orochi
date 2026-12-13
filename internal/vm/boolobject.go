@@ -30,9 +30,9 @@ func PyBool_FromLong(ok bool) Value {
 // bool_repr is repr(bool).
 func bool_repr(ts *ThreadState, self Value) Value {
 	if Is(self, Py_True) {
-		return internedValue(ts, "True")
+		return _Py_ID.True.value()
 	}
-	return internedValue(ts, "False")
+	return _Py_ID.False.value()
 }
 
 // bool_new is bool.__new__.

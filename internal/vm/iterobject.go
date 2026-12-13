@@ -72,7 +72,7 @@ func iter_len(ts *ThreadState, op Value) Value {
 
 // iter_reduce is the iterator's __reduce__().
 func iter_reduce(ts *ThreadState, op Value) Value {
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}
@@ -143,7 +143,7 @@ func calliter_iternext(ts *ThreadState, op Value) Value {
 
 // calliter_reduce is the iterator's __reduce__().
 func calliter_reduce(ts *ThreadState, op Value) Value {
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}

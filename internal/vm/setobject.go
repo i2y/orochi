@@ -875,7 +875,7 @@ func setiter_reduce(ts *ThreadState, op Value) Value {
 	if list.IsNULL() {
 		return NULL
 	}
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}
@@ -2109,7 +2109,7 @@ func set___reduce___impl(ts *ThreadState, so *PySetObject) Value {
 	// so.__getstate__(): it calls an overriding __getstate__, and
 	// object.__getstate__ does what it does for object's own. It is called
 	// through the attribute, as typeobject.go does not have it.
-	getstate := PyObject_GetAttr(ts, so.value(), internedValue(ts, "__getstate__"))
+	getstate := PyObject_GetAttr(ts, so.value(), _Py_ID.__getstate__.value())
 	if getstate.IsNULL() {
 		return NULL
 	}

@@ -169,12 +169,12 @@ func BaseException_add_note(ts *ThreadState, self, note Value) Value {
 		return PyErr_Format(ts, PyExc_TypeError, "add_note() argument must be str, not %.50s", Py_TYPE(note).TpName)
 	}
 	var notes Value
-	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__notes__"), &notes) < 0 {
+	if PyObject_GetOptionalAttr(ts, self, _Py_ID.__notes__.value(), &notes) < 0 {
 		return NULL
 	}
 	if notes.IsNULL() {
 		notes = PyList_New(0).value()
-		if PyObject_SetAttr(ts, self, internedValue(ts, "__notes__"), notes) < 0 {
+		if PyObject_SetAttr(ts, self, _Py_ID.__notes__.value(), notes) < 0 {
 			return NULL
 		}
 	} else if !PyList_Check(notes) {
@@ -618,13 +618,13 @@ func ImportError_getstate(ts *ThreadState, op Value) Value {
 		if dict.IsNULL() {
 			return NULL
 		}
-		if !self.name.IsNULL() && PyDict_SetItem(ts, dict, internedValue(ts, "name"), self.name) < 0 {
+		if !self.name.IsNULL() && PyDict_SetItem(ts, dict, _Py_ID.name.value(), self.name) < 0 {
 			return NULL
 		}
-		if !self.path.IsNULL() && PyDict_SetItem(ts, dict, internedValue(ts, "path"), self.path) < 0 {
+		if !self.path.IsNULL() && PyDict_SetItem(ts, dict, _Py_ID.path.value(), self.path) < 0 {
 			return NULL
 		}
-		if !self.nameFrom.IsNULL() && PyDict_SetItem(ts, dict, internedValue(ts, "name_from"), self.nameFrom) < 0 {
+		if !self.nameFrom.IsNULL() && PyDict_SetItem(ts, dict, _Py_ID.name_from.value(), self.nameFrom) < 0 {
 			return NULL
 		}
 		return dict
@@ -2396,12 +2396,12 @@ func PyErr_NewException(ts *ThreadState, name string, base Value, dict *DictObje
 	if dict == nil {
 		dict = newDict()
 	}
-	r := PyDict_Contains(ts, dict.value(), internedValue(ts, "__module__"))
+	r := PyDict_Contains(ts, dict.value(), _Py_ID.__module__.value())
 	if r < 0 {
 		return NULL
 	}
 	if r == 0 {
-		if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__module__"), PyUnicode_FromString(name[:dot])) != 0 {
+		if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), PyUnicode_FromString(name[:dot])) != 0 {
 			return NULL
 		}
 	}
@@ -2493,7 +2493,7 @@ func exceptiongroup_subset(ts *ThreadState, _orig *PyBaseExceptionGroupObject, e
 	PyException_SetCause(eg, PyException_GetCause(orig))
 
 	var notes Value
-	if PyObject_GetOptionalAttr(ts, orig, internedValue(ts, "__notes__"), &notes) < 0 {
+	if PyObject_GetOptionalAttr(ts, orig, _Py_ID.__notes__.value(), &notes) < 0 {
 		return -1
 	}
 	if !notes.IsNULL() {
@@ -2503,7 +2503,7 @@ func exceptiongroup_subset(ts *ThreadState, _orig *PyBaseExceptionGroupObject, e
 			if notesCopy.IsNULL() {
 				return -1
 			}
-			res := PyObject_SetAttr(ts, eg, internedValue(ts, "__notes__"), notesCopy)
+			res := PyObject_SetAttr(ts, eg, _Py_ID.__notes__.value(), notesCopy)
 			if res < 0 {
 				return -1
 			}

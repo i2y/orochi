@@ -263,7 +263,7 @@ Return a reverse iterator over the values of the given sequence.
 [clinic start generated code]*/
 
 func reversed_new_impl(ts *ThreadState, typ *TypeObject, seq Value) Value {
-	reversed_meth := _PyObject_LookupSpecial(ts, seq, internedStr(ts, "__reversed__"))
+	reversed_meth := _PyObject_LookupSpecial(ts, seq, _Py_ID.__reversed__)
 	if Is(reversed_meth, Py_None) {
 		PyErr_Format(ts, PyExc_TypeError, "'%.200s' object is not reversible", Py_TYPE(seq).TpName)
 		return NULL

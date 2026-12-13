@@ -257,7 +257,7 @@ func TestMatchClass(t *testing.T) {
 	ts := newTestThreadState(t)
 	C := newTestClass(t, ts, "C", map[string]Value{"__match_args__": testStrs(ts, "x", "y")})
 	c := newTestInstance(t, ts, C, map[string]Value{"x": MakeInt(1), "y": MakeInt(2)})
-	D := newTestClass(t, ts, "D", map[string]Value{"__match_args__": listFromSlice([]Value{internedValue(ts, "x")}).value()})
+	D := newTestClass(t, ts, "D", map[string]Value{"__match_args__": listFromSlice([]Value{latin1['x'].value()}).value()})
 	E := newTestClass(t, ts, "E", map[string]Value{"__match_args__": PyTuple_Pack(MakeInt(1))})
 	intType := typeValue(&PyLong_Type)
 	src := `class C:
@@ -339,8 +339,8 @@ def mc12():
 func TestMatchKeys(t *testing.T) {
 	ts := newTestThreadState(t)
 	d := newDict().value()
-	PyDict_SetItem(ts, d, internedValue(ts, "a"), MakeInt(1))
-	PyDict_SetItem(ts, d, internedValue(ts, "b"), MakeInt(2))
+	PyDict_SetItem(ts, d, latin1['a'].value(), MakeInt(1))
+	PyDict_SetItem(ts, d, latin1['b'].value(), MakeInt(2))
 	src := `d = {'a': 1, 'b': 2}
 class K:
     A = 'a'
@@ -372,7 +372,7 @@ def mk5():
 			return matchOutcome(t, ts, _PyEval_MatchKeys(ts, d, _PyTuple_FromArray(keys).value()))
 		}
 	}
-	a, b, c := internedValue(ts, "a"), internedValue(ts, "b"), internedValue(ts, "c")
+	a, b, c := latin1['a'].value(), latin1['b'].value(), latin1['c'].value()
 	cevalDiff(t, src, []cevalCase{
 		{"mk1()", mk(a, b)},
 		{"mk2()", mk(a, c)},
@@ -852,7 +852,7 @@ def an1():
 			return raisedOutcome(t, ts)
 		}},
 		{"ck3()", func() string {
-			key := mustOK(t, ts, PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), internedValue(ts, "base")))
+			key := mustOK(t, ts, PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), _Py_ID.base.value()))
 			PyErr_SetRaisedException(ts, key)
 			_PyEval_FormatKwargsError(ts, intType, newDict().value())
 			return raisedOutcome(t, ts)

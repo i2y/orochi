@@ -214,11 +214,11 @@ func _PyEval_GetBuiltin(ts *ThreadState, name *StrObject) Value {
 func get_globals_builtins(ts *ThreadState, globals Value) Value {
 	var builtins Value
 	if PyDict_Check(globals) {
-		if PyDict_GetItemRef(ts, globals, internedValue(ts, "__builtins__"), &builtins) < 0 {
+		if PyDict_GetItemRef(ts, globals, _Py_ID.__builtins__.value(), &builtins) < 0 {
 			return NULL
 		}
 	} else {
-		if PyMapping_GetOptionalItem(ts, globals, internedValue(ts, "__builtins__"), &builtins) < 0 {
+		if PyMapping_GetOptionalItem(ts, globals, _Py_ID.__builtins__.value(), &builtins) < 0 {
 			return NULL
 		}
 	}
@@ -228,11 +228,11 @@ func get_globals_builtins(ts *ThreadState, globals Value) Value {
 // set_globals_builtins sets globals['__builtins__'] to builtins.
 func set_globals_builtins(ts *ThreadState, globals, builtins Value) int {
 	if PyDict_Check(globals) {
-		if PyDict_SetItem(ts, globals, internedValue(ts, "__builtins__"), builtins) < 0 {
+		if PyDict_SetItem(ts, globals, _Py_ID.__builtins__.value(), builtins) < 0 {
 			return -1
 		}
 	} else {
-		if PyObject_SetItem(ts, globals, internedValue(ts, "__builtins__"), builtins) < 0 {
+		if PyObject_SetItem(ts, globals, _Py_ID.__builtins__.value(), builtins) < 0 {
 			return -1
 		}
 	}

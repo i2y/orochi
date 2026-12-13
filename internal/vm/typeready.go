@@ -227,9 +227,9 @@ func inherit_special(t, base *TypeObject) {
 // __hash__.
 func overrides_hash(ts *ThreadState, t *TypeObject) int {
 	dict := t.TpDict.value()
-	r := PyDict_Contains(ts, dict, internedValue(ts, "__eq__"))
+	r := PyDict_Contains(ts, dict, _Py_ID.__eq__.value())
 	if r == 0 {
-		r = PyDict_Contains(ts, dict, internedValue(ts, "__hash__"))
+		r = PyDict_Contains(ts, dict, _Py_ID.__hash__.value())
 	}
 	return r
 }
@@ -360,7 +360,7 @@ func type_ready_set_dict(t *TypeObject) {
 // doesn't contain a __doc__.
 func type_dict_set_doc(ts *ThreadState, t *TypeObject) int {
 	dict := t.TpDict.value()
-	r := PyDict_Contains(ts, dict, internedValue(ts, "__doc__"))
+	r := PyDict_Contains(ts, dict, _Py_ID.__doc__.value())
 	if r < 0 {
 		return -1
 	}
@@ -369,9 +369,9 @@ func type_dict_set_doc(ts *ThreadState, t *TypeObject) int {
 	}
 	if t.TpDoc != "" {
 		docStr := _PyType_DocWithoutSignature(t.TpName, t.TpDoc)
-		return PyDict_SetItem(ts, dict, internedValue(ts, "__doc__"), PyUnicode_FromString(docStr))
+		return PyDict_SetItem(ts, dict, _Py_ID.__doc__.value(), PyUnicode_FromString(docStr))
 	}
-	return PyDict_SetItem(ts, dict, internedValue(ts, "__doc__"), Py_None)
+	return PyDict_SetItem(ts, dict, _Py_ID.__doc__.value(), Py_None)
 }
 
 // type_ready_fill_dict adds type-specific descriptors to tp_dict.
@@ -467,14 +467,14 @@ func type_ready_set_hash(ts *ThreadState, t *TypeObject) int {
 		return 0
 	}
 	dict := t.TpDict.value()
-	r := PyDict_Contains(ts, dict, internedValue(ts, "__hash__"))
+	r := PyDict_Contains(ts, dict, _Py_ID.__hash__.value())
 	if r < 0 {
 		return -1
 	}
 	if r > 0 {
 		return 0
 	}
-	if PyDict_SetItem(ts, dict, internedValue(ts, "__hash__"), Py_None) < 0 {
+	if PyDict_SetItem(ts, dict, _Py_ID.__hash__.value(), Py_None) < 0 {
 		return -1
 	}
 	t.TpHash = PyObject_HashNotImplemented
@@ -651,7 +651,7 @@ func init() {
 // its tp_new, unless it has one.
 func add_tp_new_wrapper(ts *ThreadState, t *TypeObject) int {
 	dict := t.TpDict.value()
-	r := PyDict_Contains(ts, dict, internedValue(ts, "__new__"))
+	r := PyDict_Contains(ts, dict, _Py_ID.__new__.value())
 	if r > 0 {
 		return 0
 	}
@@ -659,5 +659,5 @@ func add_tp_new_wrapper(ts *ThreadState, t *TypeObject) int {
 		return -1
 	}
 	fn := PyCFunction_NewEx(&tp_new_methoddef, typeValue(t), NULL)
-	return PyDict_SetItem(ts, dict, internedValue(ts, "__new__"), fn)
+	return PyDict_SetItem(ts, dict, _Py_ID.__new__.value(), fn)
 }

@@ -186,7 +186,7 @@ func check_matched(ts *ThreadState, interp *Interpreter, obj, arg Value) int {
 	}
 
 	/* Otherwise assume a regex filter and call its match() method */
-	result = PyObject_CallMethodOneArg(ts, obj, internedValue(ts, "match"), arg)
+	result = PyObject_CallMethodOneArg(ts, obj, _Py_ID.match.value(), arg)
 	if result.IsNULL() {
 		return -1
 	}
@@ -216,7 +216,7 @@ func get_warnings_attr(ts *ThreadState, interp *Interpreter, attr Value, try_imp
 	// C implementation. That leaves out only the call of
 	// builtins.__import__, whose result PyImport_Import does not use.
 	if try_import && !_Py_IsInterpreterFinalizing(interp) && !interp.importlib.IsNULL() {
-		warnings_module = PyImport_Import(ts, internedValue(ts, "warnings"))
+		warnings_module = PyImport_Import(ts, _Py_ID.warnings.value())
 		if warnings_module.IsNULL() {
 			/* Fallback to the C implementation if we cannot get
 			   the Python implementation */
@@ -233,7 +233,7 @@ func get_warnings_attr(ts *ThreadState, interp *Interpreter, attr Value, try_imp
 		if _PyImport_GetModules(interp).IsNULL() {
 			return NULL
 		}
-		warnings_module = PyImport_GetModule(ts, internedValue(ts, "warnings"))
+		warnings_module = PyImport_GetModule(ts, _Py_ID.warnings.value())
 		if warnings_module.IsNULL() {
 			return NULL
 		}
@@ -285,7 +285,7 @@ func get_warnings_context_filters(ts *ThreadState, interp *Interpreter) Value {
 	if Is(ctx, Py_None) {
 		return Py_None
 	}
-	context_filters := PyObject_GetAttr(ts, ctx, internedValue(ts, "_filters"))
+	context_filters := PyObject_GetAttr(ts, ctx, _Py_ID._filters.value())
 	if context_filters.IsNULL() {
 		return NULL
 	}
@@ -541,7 +541,7 @@ func already_warned(ts *ThreadState, interp *Interpreter, registry, key Value,
 	st := warnings_get_state(interp)
 
 	var version_obj Value
-	if PyDict_GetItemRef(ts, registry, internedValue(ts, "version"), &version_obj) < 0 {
+	if PyDict_GetItemRef(ts, registry, _Py_ID.version.value(), &version_obj) < 0 {
 		return -1
 	}
 	should_update_version := version_obj.IsNULL() ||
@@ -550,7 +550,7 @@ func already_warned(ts *ThreadState, interp *Interpreter, registry, key Value,
 	if should_update_version {
 		PyDict_Clear(registry)
 		version_obj = PyLong_FromLong(st.filtersVersion)
-		if PyDict_SetItem(ts, registry, internedValue(ts, "version"), version_obj) < 0 {
+		if PyDict_SetItem(ts, registry, _Py_ID.version.value(), version_obj) < 0 {
 			return -1
 		}
 	} else {
@@ -633,12 +633,12 @@ func show_warning(ts *ThreadState, filename Value, lineno int,
 
 	lineno_str = ":" + strconv.Itoa(lineno) + ": "
 
-	name = PyObject_GetAttr(ts, category, internedValue(ts, "__name__"))
+	name = PyObject_GetAttr(ts, category, _Py_ID.__name__.value())
 	if name.IsNULL() {
 		goto error
 	}
 
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stderr"), &f_stderr) <= 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stderr.value(), &f_stderr) <= 0 {
 		writeStderr("lost sys.stderr\n")
 		goto error
 	}
@@ -918,11 +918,11 @@ func is_internal_filename(ts *ThreadState, filename Value) bool {
 		return false
 	}
 
-	contains := PyUnicode_Contains(ts, filename, internedValue(ts, "importlib"))
+	contains := PyUnicode_Contains(ts, filename, _Py_ID.importlib.value())
 	if contains < 0 {
 		return false
 	} else if contains > 0 {
-		contains = PyUnicode_Contains(ts, filename, internedValue(ts, "_bootstrap"))
+		contains = PyUnicode_Contains(ts, filename, _Py_ID._bootstrap.value())
 		if contains < 0 {
 			return false
 		} else if contains > 0 {
@@ -1060,7 +1060,7 @@ func setup_context(ts *ThreadState, stack_level int,
 		PyErr_SetString(ts, PyExc_RuntimeError, "no sys module")
 		goto handle_error
 	}
-	rc = PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__warningregistry__"),
+	rc = PyDict_GetItemRef(ts, globals.value(), _Py_ID.__warningregistry__.value(),
 		registry)
 	if rc < 0 {
 		goto handle_error
@@ -1068,14 +1068,14 @@ func setup_context(ts *ThreadState, stack_level int,
 	if registry.IsNULL() {
 		*registry = PyDict_New()
 
-		rc = PyDict_SetItem(ts, globals.value(), internedValue(ts, "__warningregistry__"), *registry)
+		rc = PyDict_SetItem(ts, globals.value(), _Py_ID.__warningregistry__.value(), *registry)
 		if rc < 0 {
 			goto handle_error
 		}
 	}
 
 	/* Setup module. */
-	rc = PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__name__"), module)
+	rc = PyDict_GetItemRef(ts, globals.value(), _Py_ID.__name__.value(), module)
 	if rc < 0 {
 		goto handle_error
 	}
@@ -1280,14 +1280,14 @@ func get_source_line(ts *ThreadState, interp *Interpreter, module_globals Value,
 		return NULL
 	}
 
-	rc := PyDict_GetItemRef(ts, module_globals, internedValue(ts, "__name__"),
+	rc := PyDict_GetItemRef(ts, module_globals, _Py_ID.__name__.value(),
 		&module_name)
 	if rc < 0 || rc == 0 {
 		return NULL
 	}
 
 	/* Make sure the loader implements the optional get_source() method. */
-	PyObject_GetOptionalAttr(ts, loader, internedValue(ts, "get_source"), &get_source)
+	PyObject_GetOptionalAttr(ts, loader, _Py_ID.get_source.value(), &get_source)
 	if get_source.IsNULL() {
 		return NULL
 	}

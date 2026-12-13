@@ -964,12 +964,18 @@ var unicode_empty = &StrObject{hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true
 // latin1 holds the one-character strings of the code points below 256.
 var latin1 [256]*StrObject
 
+//go:generate python3 -I ../../scripts/globalstringsgen
+
 func init() {
 	unicode_empty.ObType = &PyUnicode_Type
 	for i := range latin1 {
 		var b [1]byte
 		b[0] = byte(i)
 		latin1[i] = newStrData(string(b[:]), PyUnicode_1BYTE_KIND, i < 128)
+	}
+	// The strings of _Py_ID and _Py_STR, which C allocates statically.
+	for _, g := range globalStrings {
+		*g.field = unicodeFromString(g.s)
 	}
 }
 

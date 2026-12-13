@@ -61,7 +61,7 @@ func iobaseNoargs(f func(ts *ThreadState, self, args Value) Value) methNoargs {
    by whatever subclass. */
 
 func iobase_is_closed(ts *ThreadState, self Value) int {
-	return PyObject_HasAttrWithError(ts, self, internedValue(ts, "__IOBase_closed"))
+	return PyObject_HasAttrWithError(ts, self, _Py_ID.__IOBase_closed.value())
 }
 
 func iobase_unsupported(ts *ThreadState, state *_PyIO_State, message string) Value {
@@ -143,7 +143,7 @@ func _io__IOBase_tell(ts *ThreadState, self Value) Value {
 func _io__IOBase_tell_impl(ts *ThreadState, self Value) Value {
 	// orochi: _PyObject_CallMethod(self, "seek", "ii", 0, 1) builds the
 	// arguments from its format.
-	return PyObject_CallMethodObjArgs(ts, self, internedValue(ts, "seek"), MakeInt(0), MakeInt(1))
+	return PyObject_CallMethodObjArgs(ts, self, _Py_ID.seek.value(), MakeInt(0), MakeInt(1))
 }
 
 /*[clinic input]
@@ -226,7 +226,7 @@ func iobase_check_closed(ts *ThreadState, self Value) int {
 	var closed int
 	/* This gets the derived attribute, which is *not* __IOBase_closed
 	   in most cases! */
-	closed = PyObject_GetOptionalAttr(ts, self, internedValue(ts, "closed"), &res)
+	closed = PyObject_GetOptionalAttr(ts, self, _Py_ID.closed.value(), &res)
 	if closed > 0 {
 		closed = PyObject_IsTrue(ts, res)
 		if closed > 0 {
@@ -299,7 +299,7 @@ func _io__IOBase_close_impl(ts *ThreadState, self Value) Value {
 
 	rc1 = _PyFile_Flush(ts, self)
 	exc := PyErr_GetRaisedException(ts)
-	rc2 = PyObject_SetAttr(ts, self, internedValue(ts, "__IOBase_closed"), Py_True)
+	rc2 = PyObject_SetAttr(ts, self, _Py_ID.__IOBase_closed.value(), Py_True)
 	_PyErr_ChainExceptions1(ts, exc)
 	if rc1 < 0 || rc2 < 0 {
 		return NULL
@@ -319,7 +319,7 @@ func iobase_finalize(ts *ThreadState, self Value) {
 
 	/* If `closed` doesn't exist or can't be evaluated as bool, then the
 	   object is probably in an unusable state, so ignore. */
-	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "closed"), &res) <= 0 {
+	if PyObject_GetOptionalAttr(ts, self, _Py_ID.closed.value(), &res) <= 0 {
 		PyErr_Clear(ts)
 		closed = -1
 	} else {
@@ -331,10 +331,10 @@ func iobase_finalize(ts *ThreadState, self Value) {
 	if closed == 0 {
 		/* Signal close() that it was called as part of the object
 		   finalization process. */
-		if PyObject_SetAttr(ts, self, internedValue(ts, "_finalizing"), Py_True) != 0 {
+		if PyObject_SetAttr(ts, self, _Py_ID._finalizing.value(), Py_True) != 0 {
 			PyErr_Clear(ts)
 		}
-		res = PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "close"))
+		res = PyObject_CallMethodNoArgs(ts, self, _Py_ID.close.value())
 		if res.IsNULL() {
 			PyErr_FormatUnraisable(ts, "Exception ignored "+
 				"while finalizing file %R", self)
@@ -369,7 +369,7 @@ func _io__IOBase_seekable_impl(ts *ThreadState, self Value) Value {
 // exception set. args is NULL or Py_True (C's caller then drops the
 // result).
 func _PyIOBase_check_seekable(ts *ThreadState, state *_PyIO_State, self, args Value) Value {
-	res := PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "seekable"))
+	res := PyObject_CallMethodNoArgs(ts, self, _Py_ID.seekable.value())
 	if res.IsNULL() {
 		return NULL
 	}
@@ -400,7 +400,7 @@ func _io__IOBase_readable_impl(ts *ThreadState, self Value) Value {
 
 // _PyIOBase_check_readable is _PyIOBase_check_seekable for readable().
 func _PyIOBase_check_readable(ts *ThreadState, state *_PyIO_State, self, args Value) Value {
-	res := PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "readable"))
+	res := PyObject_CallMethodNoArgs(ts, self, _Py_ID.readable.value())
 	if res.IsNULL() {
 		return NULL
 	}
@@ -431,7 +431,7 @@ func _io__IOBase_writable_impl(ts *ThreadState, self Value) Value {
 
 // _PyIOBase_check_writable is _PyIOBase_check_seekable for writable().
 func _PyIOBase_check_writable(ts *ThreadState, state *_PyIO_State, self, args Value) Value {
-	res := PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "writable"))
+	res := PyObject_CallMethodNoArgs(ts, self, _Py_ID.writable.value())
 	if res.IsNULL() {
 		return NULL
 	}
@@ -453,7 +453,7 @@ func iobase_enter(ts *ThreadState, self, args Value) Value {
 }
 
 func iobase_exit(ts *ThreadState, self Value, args *TupleObject) Value {
-	return PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "close"))
+	return PyObject_CallMethodNoArgs(ts, self, _Py_ID.close.value())
 }
 
 /* Lower-level APIs */
@@ -541,7 +541,7 @@ func _io__IOBase_readline_impl(ts *ThreadState, self Value, limit int) Value {
 	var peek, buffer, result Value
 	old_size := -1
 
-	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "peek"), &peek) < 0 {
+	if PyObject_GetOptionalAttr(ts, self, _Py_ID.peek.value(), &peek) < 0 {
 		return NULL
 	}
 
@@ -600,7 +600,7 @@ func _io__IOBase_readline_impl(ts *ThreadState, self Value, limit int) Value {
 
 		// orochi: _PyObject_CallMethod(self, "read", "n", nreadahead)
 		// builds the arguments from its format.
-		b = PyObject_CallMethodOneArg(ts, self, internedValue(ts, "read"), PyLong_FromSsize_t(nreadahead))
+		b = PyObject_CallMethodOneArg(ts, self, _Py_ID.read.value(), PyLong_FromSsize_t(nreadahead))
 		if b.IsNULL() {
 			/* NOTE: PyErr_SetFromErrno() calls PyErr_CheckSignals()
 			   when EINTR occurs so we needn't do it ourselves. */
@@ -645,7 +645,7 @@ func iobase_iter(ts *ThreadState, self Value) Value {
 }
 
 func iobase_iternext(ts *ThreadState, self Value) Value {
-	line := PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "readline"))
+	line := PyObject_CallMethodNoArgs(ts, self, _Py_ID.readline.value())
 
 	if line.IsNULL() {
 		return NULL
@@ -699,7 +699,7 @@ func _io__IOBase_readlines_impl(ts *ThreadState, self Value, hint int) Value {
 		/* XXX special-casing this made sense in the Python version in order
 		   to remove the bytecode interpretation overhead, but it could
 		   probably be removed here. */
-		ret := PyObject_CallMethodObjArgs(ts, result.value(), internedValue(ts, "extend"), self)
+		ret := PyObject_CallMethodObjArgs(ts, result.value(), _Py_ID.extend.value(), self)
 		if ret.IsNULL() {
 			goto error
 		}
@@ -776,7 +776,7 @@ func _io__IOBase_writelines(ts *ThreadState, self, lines Value) Value {
 
 		res = NULL
 		for {
-			res = PyObject_CallMethodObjArgs(ts, self, internedValue(ts, "write"), line)
+			res = PyObject_CallMethodObjArgs(ts, self, _Py_ID.write.value(), line)
 			if !(res.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
 				break
 			}
@@ -878,7 +878,7 @@ func _io__RawIOBase_read_impl(ts *ThreadState, self Value, n int) Value {
 	var b, res Value
 
 	if n < 0 {
-		return PyObject_CallMethodNoArgs(ts, self, internedValue(ts, "readall"))
+		return PyObject_CallMethodNoArgs(ts, self, _Py_ID.readall.value())
 	}
 
 	/* TODO: allocate a bytes object directly instead and manually construct
@@ -888,7 +888,7 @@ func _io__RawIOBase_read_impl(ts *ThreadState, self Value, n int) Value {
 		return NULL
 	}
 
-	res = PyObject_CallMethodObjArgs(ts, self, internedValue(ts, "readinto"), b)
+	res = PyObject_CallMethodObjArgs(ts, self, _Py_ID.readinto.value(), b)
 	if res.IsNULL() || Is(res, Py_None) {
 		return res
 	}
@@ -931,7 +931,7 @@ func _io__RawIOBase_readall_impl(ts *ThreadState, self Value) Value {
 	for {
 		// orochi: _PyObject_CallMethod(self, "read", "i",
 		// DEFAULT_BUFFER_SIZE) builds the arguments from its format.
-		data := PyObject_CallMethodOneArg(ts, self, internedValue(ts, "read"), MakeInt(DEFAULT_BUFFER_SIZE))
+		data := PyObject_CallMethodOneArg(ts, self, _Py_ID.read.value(), MakeInt(DEFAULT_BUFFER_SIZE))
 		if data.IsNULL() {
 			/* NOTE: PyErr_SetFromErrno() calls PyErr_CheckSignals()
 			   when EINTR occurs so we needn't do it ourselves. */

@@ -1557,7 +1557,7 @@ func PyOS_FSPath(ts *ThreadState, path Value) Value {
 		return path
 	}
 
-	fn = _PyObject_LookupSpecial(ts, path, internedStr(ts, "__fspath__"))
+	fn = _PyObject_LookupSpecial(ts, path, _Py_ID.__fspath__)
 	if fn.IsNULL() || Is(fn, Py_None) {
 		// orochi: C's NULL here is also an error that the lookup raised,
 		// which this TypeError replaces, as in C.

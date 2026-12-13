@@ -194,7 +194,7 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 	}
 	size = PySet_Size(ts, remaining_fields)
 	if size > 0 {
-		if PyObject_GetOptionalAttr(ts, typeValue(Py_TYPE(self)), internedValue(ts, "_field_types"),
+		if PyObject_GetOptionalAttr(ts, typeValue(Py_TYPE(self)), _Py_ID._field_types.value(),
 			&field_types) < 0 {
 			res = -1
 			goto cleanup
@@ -416,7 +416,7 @@ func ast_type_replace_check(ts *ThreadState, self Value,
 			// Note that fields must still be entirely determined when
 			// calling the constructor later.
 			unused := PyObject_CallMethodOneArg(ts, expecting,
-				internedValue(ts, "difference_update"),
+				_Py_ID.difference_update.value(),
 				attributes)
 			if unused.IsNULL() {
 				return -1
@@ -427,7 +427,7 @@ func ast_type_replace_check(ts *ThreadState, self Value,
 	// Discard fields from 'expecting' that default to None
 	var field_types Value
 	if PyObject_GetOptionalAttr(ts, typeValue(Py_TYPE(self)),
-		internedValue(ts, "_field_types"),
+		_Py_ID._field_types.value(),
 		&field_types) < 0 {
 		return -1
 	}

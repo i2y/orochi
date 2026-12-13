@@ -602,7 +602,7 @@ func wrap_releasebuffer(ts *ThreadState, self Value, args *TupleObject, wrapped 
 			"memoryview's buffer has already been released")
 		return NULL
 	}
-	res := PyObject_CallMethodNoArgs(ts, arg, internedValue(ts, "release"))
+	res := PyObject_CallMethodNoArgs(ts, arg, _Py_ID.release.value())
 	if res.IsNULL() {
 		return NULL
 	}
@@ -680,7 +680,7 @@ func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc uns
 }
 
 func slot_sq_length(ts *ThreadState, self Value) int {
-	res := vectorcall_method(ts, internedStr(ts, "__len__"), []Value{self})
+	res := vectorcall_method(ts, _Py_ID.__len__, []Value{self})
 	if res.IsNULL() {
 		return -1
 	}
@@ -696,16 +696,16 @@ func slot_sq_length(ts *ThreadState, self Value) int {
 }
 
 func slot_sq_item(ts *ThreadState, self Value, i int) Value {
-	return vectorcall_method(ts, internedStr(ts, "__getitem__"), []Value{self, MakeInt(int64(i))})
+	return vectorcall_method(ts, _Py_ID.__getitem__, []Value{self, MakeInt(int64(i))})
 }
 
 func slot_sq_ass_item(ts *ThreadState, self Value, index int, value Value) int {
 	indexObj := MakeInt(int64(index))
 	var res Value
 	if value.IsNULL() {
-		res = vectorcall_method(ts, internedStr(ts, "__delitem__"), []Value{self, indexObj})
+		res = vectorcall_method(ts, _Py_ID.__delitem__, []Value{self, indexObj})
 	} else {
-		res = vectorcall_method(ts, internedStr(ts, "__setitem__"), []Value{self, indexObj, value})
+		res = vectorcall_method(ts, _Py_ID.__setitem__, []Value{self, indexObj, value})
 	}
 	if res.IsNULL() {
 		return -1
@@ -715,7 +715,7 @@ func slot_sq_ass_item(ts *ThreadState, self Value, index int, value Value) int {
 
 func slot_sq_contains(ts *ThreadState, self, value Value) int {
 	attrIsNone := false
-	res := maybe_call_special_one_arg(ts, self, internedStr(ts, "__contains__"), value, &attrIsNone)
+	res := maybe_call_special_one_arg(ts, self, _Py_ID.__contains__, value, &attrIsNone)
 	if attrIsNone {
 		PyErr_Format(ts, PyExc_TypeError, "'%.200s' object is not a container", Py_TYPE(self).TpName)
 		return -1
@@ -736,9 +736,9 @@ func slot_mp_subscript(ts *ThreadState, self, arg1 Value) Value {
 func slot_mp_ass_subscript(ts *ThreadState, self, key, value Value) int {
 	var res Value
 	if value.IsNULL() {
-		res = vectorcall_method(ts, internedStr(ts, "__delitem__"), []Value{self, key})
+		res = vectorcall_method(ts, _Py_ID.__delitem__, []Value{self, key})
 	} else {
-		res = vectorcall_method(ts, internedStr(ts, "__setitem__"), []Value{self, key, value})
+		res = vectorcall_method(ts, _Py_ID.__setitem__, []Value{self, key, value})
 	}
 	if res.IsNULL() {
 		return -1
@@ -777,25 +777,25 @@ func slot_nb_power(ts *ThreadState, self, other, modulus Value) Value {
 	doOther := !Py_IS_TYPE(self, Py_TYPE(other)) && slotAt(Py_TYPE(other), offNbPower) == testfunc
 	if slotAt(Py_TYPE(self), offNbPower) == testfunc {
 		if doOther && PyType_IsSubtype(Py_TYPE(other), Py_TYPE(self)) {
-			ok := method_is_overloaded(ts, self, other, internedStr(ts, "__rpow__"))
+			ok := method_is_overloaded(ts, self, other, _Py_ID.__rpow__)
 			if ok < 0 {
 				return NULL
 			}
 			if ok != 0 {
-				r := vectorcall_maybe(ts, internedStr(ts, "__rpow__"), []Value{other, self, modulus})
+				r := vectorcall_maybe(ts, _Py_ID.__rpow__, []Value{other, self, modulus})
 				if !Is(r, Py_NotImplemented) {
 					return r
 				}
 				doOther = false
 			}
 		}
-		r := vectorcall_maybe(ts, internedStr(ts, "__pow__"), []Value{self, other, modulus})
+		r := vectorcall_maybe(ts, _Py_ID.__pow__, []Value{self, other, modulus})
 		if !Is(r, Py_NotImplemented) || Py_IS_TYPE(other, Py_TYPE(self)) {
 			return r
 		}
 	}
 	if doOther {
-		return vectorcall_maybe(ts, internedStr(ts, "__rpow__"), []Value{other, self, modulus})
+		return vectorcall_maybe(ts, _Py_ID.__rpow__, []Value{other, self, modulus})
 	}
 	return Py_NotImplemented
 }
@@ -807,12 +807,12 @@ func slot_nb_absolute(ts *ThreadState, self Value) Value { return slot0(ts, self
 func slot_nb_bool(ts *ThreadState, self Value) int {
 	usingLen := false
 	attrIsNone := false
-	value := maybe_call_special_no_args(ts, self, internedStr(ts, "__bool__"), &attrIsNone)
+	value := maybe_call_special_no_args(ts, self, _Py_ID.__bool__, &attrIsNone)
 	if attrIsNone {
 		PyErr_Format(ts, PyExc_TypeError, "'%.200s' cannot be interpreted as a boolean", Py_TYPE(self).TpName)
 		return -1
 	} else if value.IsNULL() && PyErr_Occurred(ts) == nil {
-		value = _PyObject_MaybeCallSpecialNoArgs(ts, self, internedStr(ts, "__len__"))
+		value = _PyObject_MaybeCallSpecialNoArgs(ts, self, _Py_ID.__len__)
 		if value.IsNULL() && PyErr_Occurred(ts) == nil {
 			return 1
 		}
@@ -872,7 +872,7 @@ func slot_nb_inplace_remainder(ts *ThreadState, self, arg1 Value) Value {
 // slot_nb_inplace_power can't use SLOT1, because nb_inplace_power is
 // ternary.
 func slot_nb_inplace_power(ts *ThreadState, self, arg1, arg2 Value) Value {
-	return vectorcall_method(ts, internedStr(ts, "__ipow__"), []Value{self, arg1})
+	return vectorcall_method(ts, _Py_ID.__ipow__, []Value{self, arg1})
 }
 func slot_nb_inplace_lshift(ts *ThreadState, self, arg1 Value) Value {
 	return slot1(ts, self, arg1, "__ilshift__")
@@ -903,7 +903,7 @@ func slot_nb_inplace_true_divide(ts *ThreadState, self, arg1 Value) Value {
 }
 
 func slot_tp_repr(ts *ThreadState, self Value) Value {
-	res := _PyObject_MaybeCallSpecialNoArgs(ts, self, internedStr(ts, "__repr__"))
+	res := _PyObject_MaybeCallSpecialNoArgs(ts, self, _Py_ID.__repr__)
 	if !res.IsNULL() {
 		return res
 	} else if PyErr_Occurred(ts) != nil {
@@ -916,7 +916,7 @@ func slot_tp_str(ts *ThreadState, self Value) Value { return slot0(ts, self, "__
 
 func slot_tp_hash(ts *ThreadState, self Value) Py_hash_t {
 	attrIsNone := false
-	res := maybe_call_special_no_args(ts, self, internedStr(ts, "__hash__"), &attrIsNone)
+	res := maybe_call_special_no_args(ts, self, _Py_ID.__hash__, &attrIsNone)
 	if attrIsNone || res.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return -1
@@ -950,7 +950,7 @@ func slot_tp_hash(ts *ThreadState, self Value) Py_hash_t {
 // slot_tp_call calls the method __call__ of self.
 func slot_tp_call(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	var meth Value
-	unbound := lookup_method(ts, self, internedStr(ts, "__call__"), &meth)
+	unbound := lookup_method(ts, self, _Py_ID.__call__, &meth)
 	if unbound < 0 {
 		return NULL
 	}
@@ -971,7 +971,7 @@ func prepend(self Value, args []Value) []Value {
 // _Py_slot_tp_getattro is the tp_getattro of classes that override
 // __getattribute__ without a __getattr__ hook.
 func _Py_slot_tp_getattro(ts *ThreadState, self Value, name *StrObject) Value {
-	return vectorcall_method(ts, internedStr(ts, "__getattribute__"), []Value{self, name.value()})
+	return vectorcall_method(ts, _Py_ID.__getattribute__, []Value{self, name.value()})
 }
 
 // call_attribute calls the attribute hook attr of self with name.
@@ -997,7 +997,7 @@ func _Py_slot_tp_getattr_hook(ts *ThreadState, self Value, name *StrObject) Valu
 	// method fully for each attribute lookup for classes with __getattr__,
 	// even when the attribute is present. So we use _PyType_LookupRef and
 	// create the method only when needed, with call_attribute.
-	getattr := _PyType_Lookup(ts, tp, internedStr(ts, "__getattr__"))
+	getattr := _PyType_Lookup(ts, tp, _Py_ID.__getattr__)
 	if getattr.IsNULL() {
 		// No __getattr__ hook: use a simpler dispatcher
 		tp.TpGetattro = _Py_slot_tp_getattro
@@ -1008,7 +1008,7 @@ func _Py_slot_tp_getattr_hook(ts *ThreadState, self Value, name *StrObject) Valu
 	// even when self has the default __getattribute__ method. So we use
 	// _PyType_LookupRef and create the method only when needed, with
 	// call_attribute.
-	getattribute := _PyType_Lookup(ts, tp, internedStr(ts, "__getattribute__"))
+	getattribute := _PyType_Lookup(ts, tp, _Py_ID.__getattribute__)
 	var res Value
 	if getattribute.IsNULL() ||
 		(Py_IS_TYPE(getattribute, &PyWrapperDescr_Type) &&
@@ -1032,9 +1032,9 @@ func _Py_slot_tp_getattr_hook(ts *ThreadState, self Value, name *StrObject) Valu
 func slot_tp_setattro(ts *ThreadState, self Value, name *StrObject, value Value) int {
 	var res Value
 	if value.IsNULL() {
-		res = vectorcall_method(ts, internedStr(ts, "__delattr__"), []Value{self, name.value()})
+		res = vectorcall_method(ts, _Py_ID.__delattr__, []Value{self, name.value()})
 	} else {
-		res = vectorcall_method(ts, internedStr(ts, "__setattr__"), []Value{self, name.value(), value})
+		res = vectorcall_method(ts, _Py_ID.__setattr__, []Value{self, name.value(), value})
 	}
 	if res.IsNULL() {
 		return -1
@@ -1057,13 +1057,13 @@ func slot_tp_richcompare(ts *ThreadState, self, other Value, op int) Value {
 
 func has_dunder_getitem(ts *ThreadState, self Value) bool {
 	var ref Value
-	lookup_maybe_method(ts, self, internedStr(ts, "__getitem__"), &ref)
+	lookup_maybe_method(ts, self, _Py_ID.__getitem__, &ref)
 	return !ref.IsNULL()
 }
 
 func slot_tp_iter(ts *ThreadState, self Value) Value {
 	attrIsNone := false
-	res := maybe_call_special_no_args(ts, self, internedStr(ts, "__iter__"), &attrIsNone)
+	res := maybe_call_special_no_args(ts, self, _Py_ID.__iter__, &attrIsNone)
 	if !res.IsNULL() {
 		return res
 	} else if PyErr_Occurred(ts) != nil {
@@ -1078,7 +1078,7 @@ func slot_tp_iternext(ts *ThreadState, self Value) Value { return slot0(ts, self
 
 func slot_tp_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 	tp := Py_TYPE(self)
-	get := _PyType_Lookup(ts, tp, internedStr(ts, "__get__"))
+	get := _PyType_Lookup(ts, tp, _Py_ID.__get__)
 	if get.IsNULL() {
 		// Avoid further slowdowns
 		if isFunc(tp.TpDescrGet, slot_tp_descr_get) {
@@ -1098,9 +1098,9 @@ func slot_tp_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 func slot_tp_descr_set(ts *ThreadState, self, target, value Value) int {
 	var res Value
 	if value.IsNULL() {
-		res = vectorcall_method(ts, internedStr(ts, "__delete__"), []Value{self, target})
+		res = vectorcall_method(ts, _Py_ID.__delete__, []Value{self, target})
 	} else {
-		res = vectorcall_method(ts, internedStr(ts, "__set__"), []Value{self, target, value})
+		res = vectorcall_method(ts, _Py_ID.__set__, []Value{self, target, value})
 	}
 	if res.IsNULL() {
 		return -1
@@ -1110,7 +1110,7 @@ func slot_tp_descr_set(ts *ThreadState, self, target, value Value) int {
 
 func slot_tp_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
 	var meth Value
-	unbound := lookup_method(ts, self, internedStr(ts, "__init__"), &meth)
+	unbound := lookup_method(ts, self, _Py_ID.__init__, &meth)
 	if unbound < 0 {
 		return -1
 	}
@@ -1131,7 +1131,7 @@ func slot_tp_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 }
 
 func slot_tp_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	fn := PyObject_GetAttr(ts, typeValue(t), internedValue(ts, "__new__"))
+	fn := PyObject_GetAttr(ts, typeValue(t), _Py_ID.__new__.value())
 	if fn.IsNULL() {
 		return NULL
 	}
@@ -1143,7 +1143,7 @@ func slot_tp_finalize(ts *ThreadState, self Value) {
 	exc := PyErr_GetRaisedException(ts)
 	// Execute __del__ method, if any.
 	var del Value
-	unbound := lookup_maybe_method(ts, self, internedStr(ts, "__del__"), &del)
+	unbound := lookup_maybe_method(ts, self, _Py_ID.__del__, &del)
 	if unbound >= 0 {
 		res := call_unbound_noarg(ts, unbound, del, self)
 		if res.IsNULL() {
@@ -1217,7 +1217,7 @@ func init() {
 func slot_bf_getbuffer(ts *ThreadState, self Value, buffer *Py_buffer, flags int) int {
 	flags_obj := PyLong_FromLong(int64(flags))
 	var wrapper *PyBufferWrapper
-	ret := vectorcall_method(ts, internedStr(ts, "__buffer__"), []Value{self, flags_obj})
+	ret := vectorcall_method(ts, _Py_ID.__buffer__, []Value{self, flags_obj})
 	if ret.IsNULL() {
 		goto fail
 	}
@@ -1320,12 +1320,12 @@ func releasebuffer_call_python(ts *ThreadState, self Value, buffer *Py_buffer) {
 		// buffer.
 		_PyMemoryView_CAST(mv).flags |= _Py_MEMORYVIEW_RESTRICTED
 	}
-	ret = vectorcall_method(ts, internedStr(ts, "__release_buffer__"), []Value{self, mv})
+	ret = vectorcall_method(ts, _Py_ID.__release_buffer__, []Value{self, mv})
 	if ret.IsNULL() {
 		PyErr_FormatUnraisable(ts, "Exception ignored in __release_buffer__ of %s", Py_TYPE(self).TpName)
 	}
 	if !is_buffer_wrapper {
-		res := PyObject_CallMethodNoArgs(ts, mv, internedValue(ts, "release"))
+		res := PyObject_CallMethodNoArgs(ts, mv, _Py_ID.release.value())
 		if res.IsNULL() {
 			PyErr_FormatUnraisable(ts, "Exception ignored in bf_releasebuffer of %s", Py_TYPE(self).TpName)
 		}

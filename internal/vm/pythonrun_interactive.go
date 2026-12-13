@@ -53,7 +53,7 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 	}
 
 	var v Value
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "ps1"), &v) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.ps1.value(), &v) < 0 {
 		PyErr_Print(ts)
 		return -1
 	}
@@ -62,11 +62,11 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 		if v.IsNULL() {
 			PyErr_Clear(ts)
 		}
-		if _PySys_SetAttr(ts, internedValue(ts, "ps1"), v) < 0 {
+		if _PySys_SetAttr(ts, _Py_ID.ps1.value(), v) < 0 {
 			PyErr_Clear(ts)
 		}
 	}
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "ps2"), &v) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.ps2.value(), &v) < 0 {
 		PyErr_Print(ts)
 		return -1
 	}
@@ -75,7 +75,7 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 		if v.IsNULL() {
 			PyErr_Clear(ts)
 		}
-		if _PySys_SetAttr(ts, internedValue(ts, "ps2"), v) < 0 {
+		if _PySys_SetAttr(ts, _Py_ID.ps2.value(), v) < 0 {
 			PyErr_Clear(ts)
 		}
 	}
@@ -132,10 +132,10 @@ func pyrun_one_parse_ast(ts *ThreadState, fp io.Reader, filename Value,
 	var encoding_obj Value
 	encoding := cstring{} // NULL
 	if isCStdin(ts, fp) { // fp == stdin
-		if _PySys_GetOptionalAttr(ts, internedValue(ts, "stdin"), &attr) < 0 {
+		if _PySys_GetOptionalAttr(ts, _Py_ID.stdin.value(), &attr) < 0 {
 			PyErr_Clear(ts)
 		} else if !attr.IsNULL() && !Is(attr, Py_None) {
-			if PyObject_GetOptionalAttr(ts, attr, internedValue(ts, "encoding"), &encoding_obj) < 0 {
+			if PyObject_GetOptionalAttr(ts, attr, _Py_ID.encoding.value(), &encoding_obj) < 0 {
 				PyErr_Clear(ts)
 			} else if !encoding_obj.IsNULL() && PyUnicode_Check(encoding_obj) {
 				if s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(encoding_obj)); ok {
@@ -149,7 +149,7 @@ func pyrun_one_parse_ast(ts *ThreadState, fp io.Reader, filename Value,
 
 	// Get sys.ps1 (as UTF-8)
 	ps1 := cstr("")
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "ps1"), &attr) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.ps1.value(), &attr) < 0 {
 		PyErr_Clear(ts)
 	} else if !attr.IsNULL() {
 		ps1_obj := PyObject_Str(ts, attr)
@@ -167,7 +167,7 @@ func pyrun_one_parse_ast(ts *ThreadState, fp io.Reader, filename Value,
 
 	// Get sys.ps2 (as UTF-8)
 	ps2 := cstr("")
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "ps2"), &attr) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.ps2.value(), &attr) < 0 {
 		PyErr_Clear(ts)
 	} else if !attr.IsNULL() {
 		ps2_obj := PyObject_Str(ts, attr)
@@ -225,7 +225,7 @@ func PyRun_InteractiveOneObjectEx(ts *ThreadState, fp io.Reader, filename Value,
 			if xs.IsNULL() {
 				goto error
 			}
-			exc_lineno := PyObject_GetAttr(ts, exc, internedValue(ts, "lineno"))
+			exc_lineno := PyObject_GetAttr(ts, exc, _Py_ID.lineno.value())
 			if exc_lineno.IsNULL() {
 				goto error
 			}
@@ -234,7 +234,7 @@ func PyRun_InteractiveOneObjectEx(ts *ThreadState, fp io.Reader, filename Value,
 				goto error
 			}
 			line := PyList_GET_ITEM(asList(xs), n-1)
-			PyObject_SetAttr(ts, exc, internedValue(ts, "text"), line)
+			PyObject_SetAttr(ts, exc, _Py_ID.text.value(), line)
 		}
 	error:
 		PyErr_SetRaisedException(ts, exc)

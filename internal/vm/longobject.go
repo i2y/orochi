@@ -2495,9 +2495,9 @@ func int_to_bytes_impl(ts *ThreadState, self Value, length int, byteorder Value,
 	var little_endian bool
 	if byteorder.IsNULL() {
 		little_endian = false
-	} else if _PyUnicode_Equal(asStr(byteorder), internedStr(ts, "little")) {
+	} else if _PyUnicode_Equal(asStr(byteorder), _Py_ID.little) {
 		little_endian = true
-	} else if _PyUnicode_Equal(asStr(byteorder), internedStr(ts, "big")) {
+	} else if _PyUnicode_Equal(asStr(byteorder), _Py_ID.big) {
 		little_endian = false
 	} else {
 		PyErr_SetString(ts, PyExc_ValueError, "byteorder must be either 'little' or 'big'")
@@ -2569,9 +2569,9 @@ func int_from_bytes_impl(ts *ThreadState, typ *TypeObject, bytes_obj, byteorder 
 	var little_endian bool
 	if byteorder.IsNULL() {
 		little_endian = false
-	} else if _PyUnicode_Equal(asStr(byteorder), internedStr(ts, "little")) {
+	} else if _PyUnicode_Equal(asStr(byteorder), _Py_ID.little) {
 		little_endian = true
-	} else if _PyUnicode_Equal(asStr(byteorder), internedStr(ts, "big")) {
+	} else if _PyUnicode_Equal(asStr(byteorder), _Py_ID.big) {
 		little_endian = false
 	} else {
 		PyErr_SetString(ts, PyExc_ValueError, "byteorder must be either 'little' or 'big'")

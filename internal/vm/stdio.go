@@ -190,7 +190,7 @@ func stdioUnsupportedOperation(ts *ThreadState) Value {
 	if unsupported_operation.IsNULL() {
 		return NULL
 	}
-	if PyObject_SetAttrString(ts, unsupported_operation, "__module__", internedValue(ts, "io")) < 0 {
+	if PyObject_SetAttrString(ts, unsupported_operation, "__module__", _Py_ID.io.value()) < 0 {
 		return NULL
 	}
 	st.unsupportedOperation = unsupported_operation
@@ -600,7 +600,7 @@ func stdio_readlines(ts *ThreadState, op Value, args []Value) Value {
 		/* XXX special-casing this made sense in the Python version in order
 		   to remove the bytecode interpretation overhead, but it could
 		   probably be removed here. */
-		ret := PyObject_CallMethodObjArgs(ts, result, internedValue(ts, "extend"), op)
+		ret := PyObject_CallMethodObjArgs(ts, result, _Py_ID.extend.value(), op)
 		if ret.IsNULL() {
 			return NULL
 		}
@@ -662,7 +662,7 @@ func stdio_writelines(ts *ThreadState, op, lines Value) Value {
 			}
 		}
 
-		res = PyObject_CallMethodObjArgs(ts, op, internedValue(ts, "write"), line)
+		res = PyObject_CallMethodObjArgs(ts, op, _Py_ID.write.value(), line)
 		if res.IsNULL() {
 			return NULL
 		}
@@ -751,7 +751,7 @@ func stdio_enter(ts *ThreadState, op Value) Value {
 
 // stdio_exit is IOBase.__exit__(*args): it closes the stream.
 func stdio_exit(ts *ThreadState, op Value, args *TupleObject) Value {
-	return PyObject_CallMethodNoArgs(ts, op, internedValue(ts, "close"))
+	return PyObject_CallMethodNoArgs(ts, op, _Py_ID.close.value())
 }
 
 // stdio_iternext is textiowrapper_iternext: the next line, or NULL at the
@@ -798,7 +798,7 @@ func stdio_repr(ts *ThreadState, op Value) Value {
 		}
 		goto error
 	}
-	if PyObject_GetOptionalAttr(ts, op, internedValue(ts, "name"), &nameobj) < 0 {
+	if PyObject_GetOptionalAttr(ts, op, _Py_ID.name.value(), &nameobj) < 0 {
 		if !PyErr_ExceptionMatches(ts, PyExc_ValueError) {
 			goto error
 		}
@@ -815,7 +815,7 @@ func stdio_repr(ts *ThreadState, op Value) Value {
 			goto error
 		}
 	}
-	if PyObject_GetOptionalAttr(ts, op, internedValue(ts, "mode"), &modeobj) < 0 {
+	if PyObject_GetOptionalAttr(ts, op, _Py_ID.mode.value(), &modeobj) < 0 {
 		goto error
 	}
 	if !modeobj.IsNULL() {

@@ -193,7 +193,7 @@ func _Py_make_parameters(ts *ThreadState, args Value) Value {
 		if PyType_Check(t) {
 			continue
 		}
-		rc := PyObject_HasAttrWithError(ts, t, internedValue(ts, "__typing_subst__"))
+		rc := PyObject_HasAttrWithError(ts, t, _Py_ID.__typing_subst__.value())
 		if rc < 0 {
 			return NULL
 		}
@@ -201,7 +201,7 @@ func _Py_make_parameters(ts *ThreadState, args Value) Value {
 			iparam += tuple_add(parameters, iparam, t)
 		} else {
 			var subparams Value
-			if PyObject_GetOptionalAttr(ts, t, internedValue(ts, "__parameters__"), &subparams) < 0 {
+			if PyObject_GetOptionalAttr(ts, t, _Py_ID.__parameters__.value(), &subparams) < 0 {
 				return NULL
 			}
 			if subparams.IsNULL() && (PyTuple_Check(t) || PyList_Check(t)) {
@@ -239,7 +239,7 @@ func _Py_make_parameters(ts *ThreadState, args Value) Value {
 // tuple, return obj.
 func subs_tvars(ts *ThreadState, obj, params Value, argitems []Value, nargs int) Value {
 	var subparams Value
-	if PyObject_GetOptionalAttr(ts, obj, internedValue(ts, "__parameters__"), &subparams) < 0 {
+	if PyObject_GetOptionalAttr(ts, obj, _Py_ID.__parameters__.value(), &subparams) < 0 {
 		return NULL
 	}
 	if !subparams.IsNULL() && PyTuple_Check(subparams) && PyTuple_GET_SIZE(asTuple(subparams)) != 0 {
@@ -278,7 +278,7 @@ func _is_unpacked_typevartuple(ts *ThreadState, arg Value) int {
 	if PyType_Check(arg) { // TODO: Add test
 		return 0
 	}
-	res := PyObject_GetOptionalAttr(ts, arg, internedValue(ts, "__typing_is_unpacked_typevartuple__"), &tmp)
+	res := PyObject_GetOptionalAttr(ts, arg, _Py_ID.__typing_is_unpacked_typevartuple__.value(), &tmp)
 	if res > 0 {
 		res = PyObject_IsTrue(ts, tmp)
 	}
@@ -297,7 +297,7 @@ func _unpacked_tuple_args(ts *ThreadState, arg Value) Value {
 		return result
 	}
 
-	if PyObject_GetOptionalAttr(ts, arg, internedValue(ts, "__typing_unpacked_tuple_args__"), &result) > 0 {
+	if PyObject_GetOptionalAttr(ts, arg, _Py_ID.__typing_unpacked_tuple_args__.value(), &result) > 0 {
 		if Is(result, Py_None) {
 			return NULL
 		}
@@ -358,7 +358,7 @@ func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Va
 	for i := 0; i < nparams; i++ {
 		param := PyTuple_GET_ITEM(asTuple(parameters), i)
 		var prepare, tmp Value
-		if PyObject_GetOptionalAttr(ts, param, internedValue(ts, "__typing_prepare_subst__"), &prepare) < 0 {
+		if PyObject_GetOptionalAttr(ts, param, _Py_ID.__typing_prepare_subst__.value(), &prepare) < 0 {
 			return NULL
 		}
 		if !prepare.IsNULL() && !Is(prepare, Py_None) {
@@ -442,7 +442,7 @@ func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Va
 			return NULL
 		}
 		var subst Value
-		if PyObject_GetOptionalAttr(ts, arg, internedValue(ts, "__typing_subst__"), &subst) < 0 {
+		if PyObject_GetOptionalAttr(ts, arg, _Py_ID.__typing_subst__.value(), &subst) < 0 {
 			return NULL
 		}
 		if !subst.IsNULL() {
@@ -535,7 +535,7 @@ func ga_hash(ts *ThreadState, self Value) Py_hash_t {
 // is raised.
 func set_orig_class(ts *ThreadState, obj, self Value) Value {
 	if !obj.IsNULL() {
-		if PyObject_SetAttr(ts, obj, internedValue(ts, "__orig_class__"), self) < 0 {
+		if PyObject_SetAttr(ts, obj, _Py_ID.__orig_class__.value(), self) < 0 {
 			if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) &&
 				!PyErr_ExceptionMatches(ts, PyExc_TypeError) {
 				return NULL
@@ -681,7 +681,7 @@ func ga_reduce(ts *ThreadState, self Value) Value {
 			return NULL
 		}
 		// orochi: Py_BuildValue("N(N)", _PyEval_GetBuiltin(&_Py_ID(next)), tmp).
-		next := _PyEval_GetBuiltin(ts, internedStr(ts, "next"))
+		next := _PyEval_GetBuiltin(ts, _Py_ID.next)
 		if next.IsNULL() {
 			return NULL
 		}
@@ -798,7 +798,7 @@ func ga_iternext(ts *ThreadState, op Value) Value {
 
 // ga_iter_reduce is the iterator's __reduce__().
 func ga_iter_reduce(ts *ThreadState, self Value) Value {
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	gi := cast[gaiterobject](self.O)
 
 	/* _PyEval_GetBuiltin can invoke arbitrary code,

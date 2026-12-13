@@ -159,7 +159,7 @@ func pymain_sys_path_add_path0(ts *ThreadState, interp *Interpreter, path0 Value
 	var sys_path Value
 	sysdict := interp.sysdict
 	if sysdict != nil {
-		sys_path = PyDict_GetItemWithError(ts, sysdict.value(), internedValue(ts, "path"))
+		sys_path = PyDict_GetItemWithError(ts, sysdict.value(), _Py_ID.path.value())
 		if sys_path.IsNULL() && PyErr_Occurred(ts) != nil {
 			return -1
 		}

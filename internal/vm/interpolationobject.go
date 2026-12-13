@@ -107,8 +107,8 @@ func interpolation_reduce(ts *ThreadState, op Value) Value {
 
 // _PyInterpolation_InitTypes adds __match_args__ to Interpolation.
 func _PyInterpolation_InitTypes(ts *ThreadState) int {
-	tuple := PyTuple_Pack(internedValue(ts, "value"), internedValue(ts, "expression"),
-		internedValue(ts, "conversion"), internedValue(ts, "format_spec"))
+	tuple := PyTuple_Pack(_Py_ID.value.value(), _Py_ID.expression.value(),
+		_Py_ID.conversion.value(), _Py_ID.format_spec.value())
 	dict := _PyType_GetDict(&_PyInterpolation_Type)
 	if dict == nil {
 		return -1

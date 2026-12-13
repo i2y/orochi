@@ -635,7 +635,7 @@ func bytes_format_obj(ts *ThreadState, v Value, pbuf *string) Value {
 		return v
 	}
 	// does it support __bytes__?
-	fn = _PyObject_LookupSpecial(ts, v, internedStr(ts, "__bytes__"))
+	fn = _PyObject_LookupSpecial(ts, v, _Py_ID.__bytes__)
 	if !fn.IsNULL() {
 		result = _PyObject_CallNoArgs(ts, fn)
 		if result.IsNULL() {
@@ -3351,7 +3351,7 @@ func bytes_new_impl(ts *ThreadState, typ *TypeObject, x Value, encoding cstring,
 		// gain a __bytes__ method and the lookup below always misses
 		// them; neither is index-like, so they reach PyBytes_FromObject.
 		bytes = PyBytes_FromObject(ts, x)
-	} else if fn = _PyObject_LookupSpecial(ts, x, internedStr(ts, "__bytes__")); !fn.IsNULL() {
+	} else if fn = _PyObject_LookupSpecial(ts, x, _Py_ID.__bytes__); !fn.IsNULL() {
 		/* We'd like to call PyObject_Bytes here, but we need to check for an
 		   integer argument before deferring to PyBytes_FromObject, something
 		   PyObject_Bytes doesn't do. */
@@ -3766,7 +3766,7 @@ func PyObject_Bytes(ts *ThreadState, v Value) Value {
 		return v
 	}
 
-	fn = _PyObject_LookupSpecial(ts, v, internedStr(ts, "__bytes__"))
+	fn = _PyObject_LookupSpecial(ts, v, _Py_ID.__bytes__)
 	if !fn.IsNULL() {
 		result = _PyObject_CallNoArgs(ts, fn)
 		if result.IsNULL() {
@@ -3825,7 +3825,7 @@ func striter_len(ts *ThreadState, op Value) Value {
 // in each file that uses them, are setobject.go's and rangeobject.go's.
 
 func striter_reduce(ts *ThreadState, op Value) Value {
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL // Py_BuildValue("N...", NULL, ...)
 	}

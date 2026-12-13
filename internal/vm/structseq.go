@@ -802,20 +802,20 @@ func structseq_type_from_spec(ts *ThreadState, specName, specDoc string, specBas
 	dict := lookup_tp_dict(typ)
 	if typ.TpDoc != "" {
 		__doc__ := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__doc__"), __doc__) < 0 {
+		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), __doc__) < 0 {
 			return nil
 		}
 	}
 
 	// Set type.__module__
-	r := PyDict_Contains(ts, dict.value(), internedValue(ts, "__module__"))
+	r := PyDict_Contains(ts, dict.value(), _Py_ID.__module__.value())
 	if r < 0 {
 		return nil
 	}
 	if r == 0 {
 		if i := strings.LastIndexByte(specName, '.'); i >= 0 {
 			modname := PyUnicode_FromString(specName[:i])
-			if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__module__"), modname) != 0 {
+			if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
 				return nil
 			}
 		} else {

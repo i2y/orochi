@@ -403,8 +403,8 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 			goto restore
 		}
 		// Augment the exception with the name and object.
-		if PyObject_SetAttr(ts, exc, internedValue(ts, "name"), name.value()) < 0 ||
-			PyObject_SetAttr(ts, exc, internedValue(ts, "obj"), v) < 0 {
+		if PyObject_SetAttr(ts, exc, _Py_ID.name.value(), name.value()) < 0 ||
+			PyObject_SetAttr(ts, exc, _Py_ID.obj.value(), v) < 0 {
 			return 1
 		}
 	}
@@ -702,7 +702,7 @@ func _PyType_HasFeature(t *TypeObject, f uint64) bool { return t.TpFlags&f != 0 
 
 // none_repr is repr(None).
 func none_repr(ts *ThreadState, op Value) Value {
-	return internedValue(ts, "None")
+	return _Py_ID.None.value()
 }
 
 // none_bool is bool(None).
@@ -722,12 +722,12 @@ func none_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *DictO
 
 // notimplemented_repr is repr(NotImplemented).
 func notimplemented_repr(ts *ThreadState, op Value) Value {
-	return internedValue(ts, "NotImplemented")
+	return _Py_ID.NotImplemented.value()
 }
 
 // notimplemented_reduce is NotImplemented.__reduce__.
 func notimplemented_reduce(ts *ThreadState, op Value) Value {
-	return internedValue(ts, "NotImplemented")
+	return _Py_ID.NotImplemented.value()
 }
 
 // notimplemented_new is NotImplementedType.__new__.
@@ -787,7 +787,7 @@ func init() {
 // no __qualname__.
 func _PyObject_FunctionStr(ts *ThreadState, x Value) Value {
 	var qualname Value
-	ret := PyObject_GetOptionalAttr(ts, x, internedValue(ts, "__qualname__"), &qualname)
+	ret := PyObject_GetOptionalAttr(ts, x, _Py_ID.__qualname__.value(), &qualname)
 	if qualname.IsNULL() {
 		if ret < 0 {
 			return NULL
@@ -795,9 +795,9 @@ func _PyObject_FunctionStr(ts *ThreadState, x Value) Value {
 		return PyObject_Str(ts, x)
 	}
 	var module Value
-	ret = PyObject_GetOptionalAttr(ts, x, internedValue(ts, "__module__"), &module)
+	ret = PyObject_GetOptionalAttr(ts, x, _Py_ID.__module__.value(), &module)
 	if !module.IsNULL() && !Is(module, Py_None) {
-		ret = PyObject_RichCompareBool(ts, module, internedValue(ts, "builtins"), Py_NE)
+		ret = PyObject_RichCompareBool(ts, module, _Py_ID.builtins.value(), Py_NE)
 		if ret < 0 {
 			// error
 			return NULL
@@ -818,7 +818,7 @@ func _PyObject_IsAbstract(ts *ThreadState, obj Value) int {
 		return 0
 	}
 	var isabstract Value
-	res := PyObject_GetOptionalAttr(ts, obj, internedValue(ts, "__isabstractmethod__"), &isabstract)
+	res := PyObject_GetOptionalAttr(ts, obj, _Py_ID.__isabstractmethod__.value(), &isabstract)
 	if res > 0 {
 		res = PyObject_IsTrue(ts, isabstract)
 	}
@@ -896,7 +896,7 @@ func _dir_locals(ts *ThreadState) Value {
 
 // _dir_object is the helper for PyObject_Dir: object introspection.
 func _dir_object(ts *ThreadState, obj Value) Value {
-	dirfunc := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__dir__"))
+	dirfunc := _PyObject_LookupSpecial(ts, obj, _Py_ID.__dir__)
 
 	if dirfunc.IsNULL() {
 		if PyErr_Occurred(ts) == nil {

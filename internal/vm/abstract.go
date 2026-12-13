@@ -74,7 +74,7 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 			return res
 		}
 	}
-	hint := _PyObject_LookupSpecial(ts, o, internedStr(ts, "__length_hint__"))
+	hint := _PyObject_LookupSpecial(ts, o, _Py_ID.__length_hint__)
 	if hint.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return -1
@@ -133,7 +133,7 @@ func PyObject_GetItem(ts *ThreadState, o, key Value) Value {
 		}
 
 		var meth Value
-		if PyObject_GetOptionalAttr(ts, o, internedValue(ts, "__class_getitem__"), &meth) < 0 {
+		if PyObject_GetOptionalAttr(ts, o, _Py_ID.__class_getitem__.value(), &meth) < 0 {
 			return NULL
 		}
 		if !meth.IsNULL() && !Is(meth, Py_None) {
@@ -253,7 +253,7 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 		formatSpec = unicode_empty.value()
 	}
 	// Find the (unbound!) __format__ method
-	meth := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__format__"))
+	meth := _PyObject_LookupSpecial(ts, obj, _Py_ID.__format__)
 	if meth.IsNULL() {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_Format(ts, PyExc_TypeError, "Type %.100s doesn't define __format__", Py_TYPE(obj).TpName)
@@ -1378,7 +1378,7 @@ func PyMapping_Keys(ts *ThreadState, o Value) Value {
 	if PyDict_CheckExact(o) {
 		return PyDict_Keys(o)
 	}
-	return method_output_as_list(ts, o, internedStr(ts, "keys"))
+	return method_output_as_list(ts, o, _Py_ID.keys)
 }
 
 // PyMapping_Items returns list(o.items()).
@@ -1389,7 +1389,7 @@ func PyMapping_Items(ts *ThreadState, o Value) Value {
 	if PyDict_CheckExact(o) {
 		return PyDict_Items(o)
 	}
-	return method_output_as_list(ts, o, internedStr(ts, "items"))
+	return method_output_as_list(ts, o, _Py_ID.items)
 }
 
 // PyMapping_Values returns list(o.values()).
@@ -1400,7 +1400,7 @@ func PyMapping_Values(ts *ThreadState, o Value) Value {
 	if PyDict_CheckExact(o) {
 		return PyDict_Values(o)
 	}
-	return method_output_as_list(ts, o, internedStr(ts, "values"))
+	return method_output_as_list(ts, o, _Py_ID.values)
 }
 
 // isinstance(), issubclass()
@@ -1411,7 +1411,7 @@ func PyMapping_Values(ts *ThreadState, o Value) Value {
 // PyErr_Occurred() to tell them apart.
 func abstract_get_bases(ts *ThreadState, cls Value) Value {
 	var bases Value
-	PyObject_GetOptionalAttr(ts, cls, internedValue(ts, "__bases__"), &bases)
+	PyObject_GetOptionalAttr(ts, cls, _Py_ID.__bases__.value(), &bases)
 	if !bases.IsNULL() && !PyTuple_Check(bases) {
 		return NULL
 	}
@@ -1480,7 +1480,7 @@ func object_isinstance(ts *ThreadState, inst, cls Value) int {
 	if PyType_Check(cls) {
 		retval = b2i(PyObject_TypeCheck(inst, asType(cls)))
 		if retval == 0 {
-			retval = PyObject_GetOptionalAttr(ts, inst, internedValue(ts, "__class__"), &icls)
+			retval = PyObject_GetOptionalAttr(ts, inst, _Py_ID.__class__.value(), &icls)
 			if !icls.IsNULL() {
 				if !Is(icls, typeValue(Py_TYPE(inst))) && PyType_Check(icls) {
 					retval = b2i(PyType_IsSubtype(asType(icls), asType(cls)))
@@ -1493,7 +1493,7 @@ func object_isinstance(ts *ThreadState, inst, cls Value) int {
 		if check_class(ts, cls, "isinstance() arg 2 must be a type, a tuple of types, or a union") == 0 {
 			return -1
 		}
-		retval = PyObject_GetOptionalAttr(ts, inst, internedValue(ts, "__class__"), &icls)
+		retval = PyObject_GetOptionalAttr(ts, inst, _Py_ID.__class__.value(), &icls)
 		if !icls.IsNULL() {
 			retval = abstract_issubclass(ts, icls, cls)
 		}
@@ -1532,7 +1532,7 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 		_Py_LeaveRecursiveCallTstate(ts)
 		return r
 	}
-	checker := _PyObject_LookupSpecial(ts, cls, internedStr(ts, "__instancecheck__"))
+	checker := _PyObject_LookupSpecial(ts, cls, _Py_ID.__instancecheck__)
 	if !checker.IsNULL() {
 		if _Py_EnterRecursiveCallTstate(ts, " in __instancecheck__") != 0 {
 			return -1
@@ -1602,7 +1602,7 @@ func object_issubclass(ts *ThreadState, derived, cls Value) int {
 		_Py_LeaveRecursiveCallTstate(ts)
 		return r
 	}
-	checker := _PyObject_LookupSpecial(ts, cls, internedStr(ts, "__subclasscheck__"))
+	checker := _PyObject_LookupSpecial(ts, cls, _Py_ID.__subclasscheck__)
 	if !checker.IsNULL() {
 		ok := -1
 		if _Py_EnterRecursiveCallTstate(ts, " in __subclasscheck__") != 0 {
@@ -1733,7 +1733,7 @@ func PyIter_Send(ts *ThreadState, iter, arg Value, result *Value) PySendResult {
 	if Is(arg, Py_None) && PyIter_Check(iter) {
 		*result = Py_TYPE(iter).TpIternext(ts, iter)
 	} else {
-		*result = PyObject_CallMethodOneArg(ts, iter, internedValue(ts, "send"), arg)
+		*result = PyObject_CallMethodOneArg(ts, iter, _Py_ID.send.value(), arg)
 	}
 	if !result.IsNULL() {
 		return PYGEN_NEXT

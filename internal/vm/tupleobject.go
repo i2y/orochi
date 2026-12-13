@@ -891,7 +891,7 @@ func tupleiter_len(ts *ThreadState, self Value) Value {
 
 // tupleiter_reduce is the iterator's __reduce__().
 func tupleiter_reduce(ts *ThreadState, self Value) Value {
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	// orochi: Py_BuildValue's "N" returns NULL, keeping the exception,
 	// when _PyEval_GetBuiltin failed.
 	if iter.IsNULL() {

@@ -3291,7 +3291,7 @@ func bytearrayiter_length_hint(ts *ThreadState, self Value) Value {
 // setobject.go's and rangeobject.go's (the same text).
 
 func bytearrayiter_reduce(ts *ThreadState, self Value) Value {
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL // Py_BuildValue("N...", NULL, ...)
 	}

@@ -1474,7 +1474,7 @@ func local_setattro(ts *ThreadState, op Value, name *StrObject, v Value) int {
 		goto err
 	}
 
-	r = PyObject_RichCompareBool(ts, name.value(), internedValue(ts, "__dict__"), Py_EQ)
+	r = PyObject_RichCompareBool(ts, name.value(), _Py_ID.__dict__.value(), Py_EQ)
 	if r == -1 {
 		goto err
 	}
@@ -1506,7 +1506,7 @@ func local_getattro(ts *ThreadState, op Value, name *StrObject) Value {
 		return NULL
 	}
 
-	r := PyObject_RichCompareBool(ts, name.value(), internedValue(ts, "__dict__"), Py_EQ)
+	r := PyObject_RichCompareBool(ts, name.value(), _Py_ID.__dict__.value(), Py_EQ)
 	if r == 1 {
 		return ldict
 	}
@@ -1903,7 +1903,7 @@ func thread_excepthook_file(ts *ThreadState, file, exc_type, exc_value,
 
 	name := NULL
 	if !Is(thread, Py_None) {
-		if PyObject_GetOptionalAttr(ts, thread, internedValue(ts, "name"), &name) < 0 {
+		if PyObject_GetOptionalAttr(ts, thread, _Py_ID.name.value(), &name) < 0 {
 			return -1
 		}
 	}
@@ -1983,7 +1983,7 @@ func thread_excepthook(ts *ThreadState, module, args Value) Value {
 	thread := PyStructSequence_GET_ITEM(args, 3)
 
 	var file Value
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stderr"), &file) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stderr.value(), &file) < 0 {
 		return NULL
 	}
 	if file.IsNULL() || Is(file, Py_None) {

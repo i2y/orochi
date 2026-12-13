@@ -379,13 +379,13 @@ func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_sp
 	dict := lookup_tp_dict(typ)
 	if typ.TpDoc != "" {
 		doc := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__doc__"), doc) < 0 {
+		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), doc) < 0 {
 			return nil
 		}
 	}
 	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
 		modname := PyUnicode_FromString(spec.name[:i])
-		if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__module__"), modname) != 0 {
+		if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
 			return nil
 		}
 	}
@@ -457,7 +457,7 @@ func get_event_loop(ts *ThreadState, state *asyncio_state) Value {
 	if policy.IsNULL() {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, policy, internedValue(ts, "get_event_loop"))
+	return PyObject_CallMethodNoArgs(ts, policy, _Py_ID.get_event_loop.value())
 }
 
 // call_soon calls loop.call_soon(func, [arg,] context=ctx), or without
@@ -2007,7 +2007,7 @@ func _asyncio_Task_cancel_impl(ts *ThreadState, self *TaskObj, msg Value) Value 
 	}
 	self.TaskNumCancelsRequested++
 	if !self.TaskFutWaiter.IsNULL() {
-		res := PyObject_CallMethodOneArg(ts, self.TaskFutWaiter, internedValue(ts, "cancel"), msg)
+		res := PyObject_CallMethodOneArg(ts, self.TaskFutWaiter, _Py_ID.cancel.value(), msg)
 		if res.IsNULL() {
 			return NULL
 		}
@@ -3345,29 +3345,29 @@ var asyncioMethods = []PyMethodDef{
 }
 
 func asyncioInitIDs(ts *ThreadState, state *asyncio_state) {
-	state.idCallSoon = internedValue(ts, "call_soon")
-	state.idContext = internedValue(ts, "context")
-	state.idGetDebug = internedValue(ts, "get_debug")
-	state.idGetLoop = internedValue(ts, "get_loop")
-	state.idLoop = internedValue(ts, "_loop")
-	state.idCancel = internedValue(ts, "cancel")
-	state.idResult = internedValue(ts, "result")
-	state.idThrow = internedValue(ts, "throw")
-	state.idAddDoneCallback = internedValue(ts, "add_done_callback")
-	state.idAsyncioFutureBlocking = internedValue(ts, "_asyncio_future_blocking")
-	state.idIsRunning = internedValue(ts, "is_running")
-	state.idAdd = internedValue(ts, "add")
-	state.idDiscard = internedValue(ts, "discard")
-	state.idDone = internedValue(ts, "done")
-	state.idMessage = internedValue(ts, "message")
-	state.idException = internedValue(ts, "exception")
-	state.idFuture = internedValue(ts, "future")
-	state.idTask = internedValue(ts, "task")
-	state.idSourceTraceback = internedValue(ts, "source_traceback")
-	state.idCallExceptionHandler = internedValue(ts, "call_exception_handler")
-	state.idPending = internedValue(ts, "PENDING")
-	state.idCancelled = internedValue(ts, "CANCELLED")
-	state.idFinished = internedValue(ts, "FINISHED")
+	state.idCallSoon = _Py_ID.call_soon.value()
+	state.idContext = _Py_ID.context.value()
+	state.idGetDebug = _Py_ID.get_debug.value()
+	state.idGetLoop = _Py_ID.get_loop.value()
+	state.idLoop = _Py_ID._loop.value()
+	state.idCancel = _Py_ID.cancel.value()
+	state.idResult = _Py_ID.result.value()
+	state.idThrow = _Py_ID.throw.value()
+	state.idAddDoneCallback = _Py_ID.add_done_callback.value()
+	state.idAsyncioFutureBlocking = _Py_ID._asyncio_future_blocking.value()
+	state.idIsRunning = _Py_ID.is_running.value()
+	state.idAdd = _Py_ID.add.value()
+	state.idDiscard = _Py_ID.discard.value()
+	state.idDone = _Py_ID.done.value()
+	state.idMessage = _Py_ID.message.value()
+	state.idException = _Py_ID.exception.value()
+	state.idFuture = _Py_ID.future.value()
+	state.idTask = _Py_ID.task.value()
+	state.idSourceTraceback = _Py_ID.source_traceback.value()
+	state.idCallExceptionHandler = _Py_ID.call_exception_handler.value()
+	state.idPending = _Py_ID.PENDING.value()
+	state.idCancelled = _Py_ID.CANCELLED.value()
+	state.idFinished = _Py_ID.FINISHED.value()
 }
 
 func asyncioModuleGetAttr(ts *ThreadState, module Value, name string, out *Value) int {

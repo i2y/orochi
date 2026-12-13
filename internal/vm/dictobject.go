@@ -1986,7 +1986,7 @@ func dict_subscript(ts *ThreadState, self, key Value) Value {
 		if !PyDict_CheckExact(self) {
 			/* Look up __missing__ method if we're a subclass. */
 			var missing, res Value
-			missing = _PyObject_LookupSpecial(ts, self, internedStr(ts, "__missing__"))
+			missing = _PyObject_LookupSpecial(ts, self, _Py_ID.__missing__)
 			if !missing.IsNULL() {
 				res = PyObject_CallOneArg(ts, missing, key)
 				return res
@@ -2148,7 +2148,7 @@ func dict_update_arg(ts *ThreadState, self, arg Value) int {
 	if PyDict_CheckExact(arg) {
 		return PyDict_Merge(ts, self, arg, 1)
 	}
-	has_keys := PyObject_HasAttrWithError(ts, arg, internedValue(ts, "keys"))
+	has_keys := PyObject_HasAttrWithError(ts, arg, _Py_ID.keys.value())
 	if has_keys < 0 {
 		return -1
 	}
@@ -3573,7 +3573,7 @@ func dictiter_reduce(ts *ThreadState, self Value) Value {
 	if list.IsNULL() {
 		return NULL
 	}
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}
@@ -3802,7 +3802,7 @@ func dictviews_sub(ts *ThreadState, self, other Value) Value {
 	}
 
 	tmp := PyObject_CallMethodOneArg(ts,
-		result, internedValue(ts, "difference_update"), other)
+		result, _Py_ID.difference_update.value(), other)
 	if tmp.IsNULL() {
 		return NULL
 	}
@@ -3833,7 +3833,7 @@ func _PyDictView_Intersect(ts *ThreadState, self, other Value) Value {
 	   reuse set intersection logic */
 	if PySet_CheckExact(other) && len_self <= PyObject_Size(ts, other) {
 		return PyObject_CallMethodObjArgs(ts,
-			other, internedValue(ts, "intersection"), self)
+			other, _Py_ID.intersection.value(), self)
 	}
 
 	/* if other is another dict view, and it is bigger than self,
@@ -3947,7 +3947,7 @@ func dictitems_xor_lock_held(ts *ThreadState, d1, d2 Value) Value {
 	}
 
 	remaining_pairs = PyObject_CallMethodNoArgs(ts,
-		temp_dict, internedValue(ts, "items"))
+		temp_dict, _Py_ID.items.value())
 	if remaining_pairs.IsNULL() {
 		goto error
 	}
@@ -3977,7 +3977,7 @@ func dictviews_xor(ts *ThreadState, self, other Value) Value {
 	}
 
 	tmp := PyObject_CallMethodOneArg(ts,
-		result, internedValue(ts, "symmetric_difference_update"), other)
+		result, _Py_ID.symmetric_difference_update.value(), other)
 	if tmp.IsNULL() {
 		return NULL
 	}

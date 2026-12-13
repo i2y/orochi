@@ -114,7 +114,7 @@ func super_getattro(ts *ThreadState, self Value, name *StrObject) Value {
 	su := asSuper(self)
 	// We want __class__ to return the class of the super object (i.e.
 	// super, or a subclass), not the class of su->obj.
-	if PyUnicode_GET_LENGTH(name) == 9 && _PyUnicode_Equal(name, internedStr(ts, "__class__")) {
+	if PyUnicode_GET_LENGTH(name) == 9 && _PyUnicode_Equal(name, _Py_ID.__class__) {
 		return PyObject_GenericGetAttr(ts, self, name)
 	}
 	return do_super_lookup(ts, su, su.typ, su.obj, su.objType, name.value(), nil)
@@ -144,7 +144,7 @@ func supercheck(ts *ThreadState, t *TypeObject, obj Value) *TypeObject {
 	}
 	// Try the slow way
 	var classAttr Value
-	if PyObject_GetOptionalAttr(ts, obj, internedValue(ts, "__class__"), &classAttr) < 0 {
+	if PyObject_GetOptionalAttr(ts, obj, _Py_ID.__class__.value(), &classAttr) < 0 {
 		return nil
 	}
 	if !classAttr.IsNULL() && PyType_Check(classAttr) && asType(classAttr) != Py_TYPE(obj) {
@@ -231,7 +231,7 @@ func super_init_without_args(ts *ThreadState, cframe *_PyInterpreterFrame, typeP
 	var t *TypeObject
 	for i := PyUnstable_Code_GetFirstFree(co); i < co.coNlocalsplus; i++ {
 		name := asStr(co.coLocalsplusnames.ObItem[i])
-		if _PyUnicode_Equal(name, internedStr(ts, "__class__")) {
+		if _PyUnicode_Equal(name, _Py_ID.__class__) {
 			cell := cframe.localsplus[i]
 			if cell.IsNULL() || !PyCell_Check(cell) {
 				PyErr_SetString(ts, PyExc_RuntimeError, "super(): bad __class__ cell")

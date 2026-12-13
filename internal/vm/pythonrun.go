@@ -294,7 +294,7 @@ func _PyRun_StringFlagsWithName(ts *ThreadState, str []byte, name Value, start i
 			source = PyUnicode_FromString(string(str))
 		}
 	} else {
-		name = internedValue(ts, "<string>")
+		name = _Py_STR.anon_string.value()
 	}
 
 	mod := _PyParser_ASTFromString(ts, str, name, start, flags)
@@ -598,7 +598,7 @@ func set_main_loader(ts *ThreadState, d, filename Value, loaderName string) int 
 		return -1
 	}
 
-	loader := PyObject_CallFunctionObjArgs(ts, loaderType, internedValue(ts, "__main__"), filename)
+	loader := PyObject_CallFunctionObjArgs(ts, loaderType, _Py_ID.__main__.value(), filename)
 	if loader.IsNULL() {
 		return -1
 	}

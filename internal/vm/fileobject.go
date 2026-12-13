@@ -31,11 +31,11 @@ func PyFile_GetLine(ts *ThreadState, f Value, n int) Value {
 	}
 
 	if n <= 0 {
-		result = PyObject_CallMethodNoArgs(ts, f, internedValue(ts, "readline"))
+		result = PyObject_CallMethodNoArgs(ts, f, _Py_ID.readline.value())
 	} else {
 		// orochi: _PyObject_CallMethod(f, "readline", "i", n) builds the
 		// argument from its format.
-		result = PyObject_CallMethodOneArg(ts, f, internedValue(ts, "readline"), PyLong_FromLong(int64(n)))
+		result = PyObject_CallMethodOneArg(ts, f, _Py_ID.readline.value(), PyLong_FromLong(int64(n)))
 	}
 	if !result.IsNULL() && !PyBytes_Check(result) && !PyUnicode_Check(result) {
 		result = NULL
@@ -78,7 +78,7 @@ func PyFile_WriteObject(ts *ThreadState, v, f Value, flags int) int {
 		PyErr_SetString(ts, PyExc_TypeError, "writeobject with NULL file")
 		return -1
 	}
-	writer := PyObject_GetAttr(ts, f, internedValue(ts, "write"))
+	writer := PyObject_GetAttr(ts, f, _Py_ID.write.value())
 	if writer.IsNULL() {
 		return -1
 	}
@@ -136,7 +136,7 @@ func PyObject_AsFileDescriptor(ts *ThreadState, o Value) int {
 			}
 		}
 		fd = PyLong_AsInt(ts, o)
-	} else if PyObject_GetOptionalAttr(ts, o, internedValue(ts, "fileno"), &meth) < 0 {
+	} else if PyObject_GetOptionalAttr(ts, o, _Py_ID.fileno.value(), &meth) < 0 {
 		return -1
 	} else if !meth.IsNULL() {
 		fno := _PyObject_CallNoArgs(ts, meth)
@@ -167,7 +167,7 @@ func PyObject_AsFileDescriptor(ts *ThreadState, o Value) int {
 
 // _PyFile_Flush calls file.flush(), returning 0, or -1 with an exception.
 func _PyFile_Flush(ts *ThreadState, file Value) int {
-	tmp := PyObject_CallMethodNoArgs(ts, file, internedValue(ts, "flush"))
+	tmp := PyObject_CallMethodNoArgs(ts, file, _Py_ID.flush.value())
 	if tmp.IsNULL() {
 		return -1
 	}

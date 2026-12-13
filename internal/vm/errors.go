@@ -569,14 +569,14 @@ func PyErr_SyntaxLocationObjectEx(ts *ThreadState, filename Value, lineno, col_o
 	/* XXX check that it is, indeed, a syntax error. It might not
 	 * be, though. */
 	tmp := PyLong_FromLong(int64(lineno))
-	if PyObject_SetAttr(ts, exc, internedValue(ts, "lineno"), tmp) != 0 {
+	if PyObject_SetAttr(ts, exc, _Py_ID.lineno.value(), tmp) != 0 {
 		PyErr_Clear(ts)
 	}
 	tmp = NULL
 	if col_offset >= 0 {
 		tmp = PyLong_FromLong(int64(col_offset))
 	}
-	if PyObject_SetAttr(ts, exc, internedValue(ts, "offset"), orNone(tmp)) != 0 {
+	if PyObject_SetAttr(ts, exc, _Py_ID.offset.value(), orNone(tmp)) != 0 {
 		PyErr_Clear(ts)
 	}
 
@@ -584,7 +584,7 @@ func PyErr_SyntaxLocationObjectEx(ts *ThreadState, filename Value, lineno, col_o
 	if end_lineno >= 0 {
 		tmp = PyLong_FromLong(int64(end_lineno))
 	}
-	if PyObject_SetAttr(ts, exc, internedValue(ts, "end_lineno"), orNone(tmp)) != 0 {
+	if PyObject_SetAttr(ts, exc, _Py_ID.end_lineno.value(), orNone(tmp)) != 0 {
 		PyErr_Clear(ts)
 	}
 
@@ -592,19 +592,19 @@ func PyErr_SyntaxLocationObjectEx(ts *ThreadState, filename Value, lineno, col_o
 	if end_col_offset >= 0 {
 		tmp = PyLong_FromLong(int64(end_col_offset))
 	}
-	if PyObject_SetAttr(ts, exc, internedValue(ts, "end_offset"), orNone(tmp)) != 0 {
+	if PyObject_SetAttr(ts, exc, _Py_ID.end_offset.value(), orNone(tmp)) != 0 {
 		PyErr_Clear(ts)
 	}
 
 	tmp = NULL
 	if !filename.IsNULL() {
-		if PyObject_SetAttr(ts, exc, internedValue(ts, "filename"), filename) != 0 {
+		if PyObject_SetAttr(ts, exc, _Py_ID.filename.value(), filename) != 0 {
 			PyErr_Clear(ts)
 		}
 
 		tmp = PyErr_ProgramTextObject(ts, filename, lineno)
 		if !tmp.IsNULL() {
-			if PyObject_SetAttr(ts, exc, internedValue(ts, "text"), tmp) != 0 {
+			if PyObject_SetAttr(ts, exc, _Py_ID.text.value(), tmp) != 0 {
 				PyErr_Clear(ts)
 			}
 		} else {
@@ -612,13 +612,13 @@ func PyErr_SyntaxLocationObjectEx(ts *ThreadState, filename Value, lineno, col_o
 		}
 	}
 	if Py_TYPE(exc) != PyExc_SyntaxError {
-		rc := PyObject_HasAttrWithError(ts, exc, internedValue(ts, "msg"))
+		rc := PyObject_HasAttrWithError(ts, exc, _Py_ID.msg.value())
 		if rc < 0 {
 			PyErr_Clear(ts)
 		} else if rc == 0 {
 			tmp = PyObject_Str(ts, exc)
 			if !tmp.IsNULL() {
-				if PyObject_SetAttr(ts, exc, internedValue(ts, "msg"), tmp) != 0 {
+				if PyObject_SetAttr(ts, exc, _Py_ID.msg.value(), tmp) != 0 {
 					PyErr_Clear(ts)
 				}
 			} else {
@@ -626,11 +626,11 @@ func PyErr_SyntaxLocationObjectEx(ts *ThreadState, filename Value, lineno, col_o
 			}
 		}
 
-		rc = PyObject_HasAttrWithError(ts, exc, internedValue(ts, "print_file_and_line"))
+		rc = PyObject_HasAttrWithError(ts, exc, _Py_ID.print_file_and_line.value())
 		if rc < 0 {
 			PyErr_Clear(ts)
 		} else if rc == 0 {
-			if PyObject_SetAttr(ts, exc, internedValue(ts, "print_file_and_line"), Py_None) != 0 {
+			if PyObject_SetAttr(ts, exc, _Py_ID.print_file_and_line.value(), Py_None) != 0 {
 				PyErr_Clear(ts)
 			}
 		}

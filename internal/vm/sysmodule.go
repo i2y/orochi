@@ -415,7 +415,7 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 				break
 			}
 			var o Value
-			canTrace := PyObject_GetOptionalAttr(ts, hook, internedValue(ts, "__cantrace__"), &o)
+			canTrace := PyObject_GetOptionalAttr(ts, hook, _Py_ID.__cantrace__.value(), &o)
 			if !o.IsNULL() {
 				canTrace = PyObject_IsTrue(ts, o)
 			}
@@ -737,7 +737,7 @@ func sys_displayhook_unencodable(ts *ThreadState, outf, o Value) int {
 	var stdout_encoding_str string
 	var ok bool
 
-	stdout_encoding = PyObject_GetAttr(ts, outf, internedValue(ts, "encoding"))
+	stdout_encoding = PyObject_GetAttr(ts, outf, _Py_ID.encoding.value())
 	if stdout_encoding.IsNULL() {
 		return -1
 	}
@@ -761,11 +761,11 @@ func sys_displayhook_unencodable(ts *ThreadState, outf, o Value) int {
 		return -1
 	}
 
-	if PyObject_GetOptionalAttr(ts, outf, internedValue(ts, "buffer"), &buffer) < 0 {
+	if PyObject_GetOptionalAttr(ts, outf, _Py_ID.buffer.value(), &buffer) < 0 {
 		return -1
 	}
 	if !buffer.IsNULL() {
-		result = PyObject_CallMethodOneArg(ts, buffer, internedValue(ts, "write"), encoded)
+		result = PyObject_CallMethodOneArg(ts, buffer, _Py_ID.write.value(), encoded)
 		if result.IsNULL() {
 			return -1
 		}
@@ -783,7 +783,7 @@ func sys_displayhook_unencodable(ts *ThreadState, outf, o Value) int {
 func sys_displayhook(ts *ThreadState, module, o Value) Value {
 	var outf, builtins Value
 
-	builtins = PyImport_GetModule(ts, internedValue(ts, "builtins"))
+	builtins = PyImport_GetModule(ts, _Py_ID.builtins.value())
 	if builtins.IsNULL() {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_SetString(ts, PyExc_RuntimeError, "lost builtins module")
@@ -797,10 +797,10 @@ func sys_displayhook(ts *ThreadState, module, o Value) Value {
 	if Is(o, Py_None) {
 		return Py_None
 	}
-	if PyObject_SetAttr(ts, builtins, internedValue(ts, "_"), Py_None) != 0 {
+	if PyObject_SetAttr(ts, builtins, latin1['_'].value(), Py_None) != 0 {
 		return NULL
 	}
-	outf = _PySys_GetRequiredAttr(ts, internedValue(ts, "stdout"))
+	outf = _PySys_GetRequiredAttr(ts, _Py_ID.stdout.value())
 	if outf.IsNULL() {
 		return NULL
 	}
@@ -821,10 +821,10 @@ func sys_displayhook(ts *ThreadState, module, o Value) Value {
 			return NULL
 		}
 	}
-	if PyFile_WriteObject(ts, internedValue(ts, "\n"), outf, Py_PRINT_RAW) != 0 {
+	if PyFile_WriteObject(ts, latin1['\n'].value(), outf, Py_PRINT_RAW) != 0 {
 		return NULL
 	}
-	if PyObject_SetAttr(ts, builtins, internedValue(ts, "_"), o) != 0 {
+	if PyObject_SetAttr(ts, builtins, latin1['_'].value(), o) != 0 {
 		return NULL
 	}
 	return Py_None
@@ -910,7 +910,7 @@ func sys_exit_impl(ts *ThreadState, module, status Value) Value {
 // get_utf8_unicode returns "utf-8".
 func get_utf8_unicode(ts *ThreadState) Value {
 	// orochi: CPython's static string; the interned one here.
-	return internedValue(ts, "utf-8")
+	return _Py_STR.utf_8.value()
 }
 
 // sys_getdefaultencoding_impl is sys.getdefaultencoding().
@@ -1423,7 +1423,7 @@ func _PySys_GetSizeOf(ts *ThreadState, o Value) int {
 		return -1
 	}
 
-	method = _PyObject_LookupSpecial(ts, o, internedStr(ts, "__sizeof__"))
+	method = _PyObject_LookupSpecial(ts, o, _Py_ID.__sizeof__)
 	if method.IsNULL() {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_Format(ts, PyExc_TypeError, "Type %.100s doesn't define __sizeof__", Py_TYPE(o).TpName)
@@ -1759,11 +1759,11 @@ func sys__clear_type_descriptors_impl(ts *ThreadState, module, typ Value) Value 
 	}
 	dict := _PyType_GetDict(typeobj).value()
 	var dunder_dict Value
-	if PyDict_Pop(ts, dict, internedValue(ts, "__dict__"), &dunder_dict) < 0 {
+	if PyDict_Pop(ts, dict, _Py_ID.__dict__.value(), &dunder_dict) < 0 {
 		return NULL
 	}
 	var dunder_weakref Value
-	if PyDict_Pop(ts, dict, internedValue(ts, "__weakref__"), &dunder_weakref) < 0 {
+	if PyDict_Pop(ts, dict, _Py_ID.__weakref__.value(), &dunder_weakref) < 0 {
 		PyType_Modified(ts, typeobj)
 		return NULL
 	}
@@ -2630,7 +2630,7 @@ func _PySys_SetPreliminaryStderr(ts *ThreadState, sysdict *DictObject) PyStatus 
 	if pstderr.IsNULL() {
 		goto error
 	}
-	if PyDict_SetItem(ts, sysdict.value(), internedValue(ts, "stderr"), pstderr) < 0 {
+	if PyDict_SetItem(ts, sysdict.value(), _Py_ID.stderr.value(), pstderr) < 0 {
 		goto error
 	}
 	if PyDict_SetItemString(ts, sysdict.value(), "__stderr__", pstderr) < 0 {
@@ -2784,7 +2784,7 @@ func sys_pyfile_write_unicode(ts *ThreadState, unicode, file Value) int {
 	if file.IsNULL() {
 		return -1
 	}
-	result := PyObject_CallMethodOneArg(ts, file, internedValue(ts, "write"), unicode)
+	result := PyObject_CallMethodOneArg(ts, file, _Py_ID.write.value(), unicode)
 	if result.IsNULL() {
 		return -1
 	}

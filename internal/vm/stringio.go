@@ -516,7 +516,7 @@ func stringio_iternext(ts *ThreadState, op Value) Value {
 		line = _stringio_readline(ts, self, -1)
 	} else {
 		/* XXX is subclassing StringIO really supported? */
-		line = PyObject_CallMethodNoArgs(ts, op, internedValue(ts, "readline"))
+		line = PyObject_CallMethodNoArgs(ts, op, _Py_ID.readline.value())
 		if !line.IsNULL() && !PyUnicode_Check(line) {
 			PyErr_Format(ts, PyExc_OSError,
 				"readline() should have returned a str object, "+
@@ -1201,7 +1201,7 @@ func _io_StringIO_newlines_get_impl(ts *ThreadState, self *stringio) Value {
 	if self.decoder.IsNULL() {
 		return Py_None
 	}
-	return PyObject_GetAttr(ts, self.decoder, internedValue(ts, "newlines"))
+	return PyObject_GetAttr(ts, self.decoder, _Py_ID.newlines.value())
 }
 
 var stringio_methods = []PyMethodDef{

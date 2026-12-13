@@ -460,7 +460,7 @@ func _Py_GetMainModule(ts *ThreadState) Value {
 		return modules
 	}
 	var module Value
-	PyMapping_GetOptionalItem(ts, modules, internedValue(ts, "__main__"), &module)
+	PyMapping_GetOptionalItem(ts, modules, _Py_ID.__main__.value(), &module)
 	if module.IsNULL() && PyErr_Occurred(ts) == nil {
 		return Py_None
 	}
@@ -472,7 +472,7 @@ func _Py_GetMainModule(ts *ThreadState) Value {
 func _Py_CheckMainModule(ts *ThreadState, module Value) int {
 	if module.IsNULL() || Is(module, Py_None) {
 		if PyErr_Occurred(ts) == nil {
-			_PyErr_SetModuleNotFoundError(ts, internedValue(ts, "__main__"))
+			_PyErr_SetModuleNotFoundError(ts, _Py_ID.__main__.value())
 		}
 		return -1
 	}
@@ -480,7 +480,7 @@ func _Py_CheckMainModule(ts *ThreadState, module Value) int {
 		// The __main__ module has been tampered with.
 		msg := PyUnicode_FromString("invalid __main__ module")
 		if !msg.IsNULL() {
-			PyErr_SetImportError(ts, msg, internedValue(ts, "__main__"), NULL)
+			PyErr_SetImportError(ts, msg, _Py_ID.__main__.value(), NULL)
 		}
 		return -1
 	}

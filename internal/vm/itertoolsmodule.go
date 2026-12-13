@@ -3735,7 +3735,7 @@ func zip_longest_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds
 	if kwds != nil && PyDict_CheckExact(kwds.value()) && PyDict_GET_SIZE(kwds) > 0 {
 		fillvalue = NULL
 		if PyDict_GET_SIZE(kwds) == 1 {
-			fillvalue = PyDict_GetItemWithError(ts, kwds.value(), internedValue(ts, "fillvalue")) // &_Py_ID(fillvalue)
+			fillvalue = PyDict_GetItemWithError(ts, kwds.value(), _Py_ID.fillvalue.value())
 		}
 		if fillvalue.IsNULL() {
 			if PyErr_Occurred(ts) == nil {

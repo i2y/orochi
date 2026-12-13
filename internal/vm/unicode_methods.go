@@ -4242,7 +4242,7 @@ func unicodeiter_len(ts *ThreadState, op Value) Value {
 
 func unicodeiter_reduce(ts *ThreadState, op Value) Value {
 	it := cast[unicodeiterobject](op.O)
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}

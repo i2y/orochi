@@ -712,11 +712,11 @@ resume:
 				}
 				// check if __annotations__ in locals()...
 				var annDict Value
-				if PyMapping_GetOptionalItem(ts, locals, internedValue(ts, "__annotations__"), &annDict) < 0 {
+				if PyMapping_GetOptionalItem(ts, locals, _Py_ID.__annotations__.value(), &annDict) < 0 {
 					goto fail
 				}
 				if annDict.IsNULL() {
-					if PyObject_SetItem(ts, locals, internedValue(ts, "__annotations__"), PyDict_New()) != 0 {
+					if PyObject_SetItem(ts, locals, _Py_ID.__annotations__.value(), PyDict_New()) != 0 {
 						goto fail
 					}
 				}
@@ -2002,7 +2002,7 @@ resume:
 						}
 						unbound := 1
 						if !cacheHit {
-							unbound = lookup_method(ts, obj, internedStr(ts, "__init__"), &meth)
+							unbound = lookup_method(ts, obj, _Py_ID.__init__, &meth)
 							if unbound < 0 {
 								goto fail
 							}
@@ -2249,7 +2249,7 @@ resume:
 
 			case bytecode.OpLoadBuildClass: // LOAD_BUILD_CLASS
 				var bc Value
-				if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), internedValue(ts, "__build_class__"), &bc) < 0 {
+				if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), _Py_ID.__build_class__.value(), &bc) < 0 {
 					goto fail
 				}
 				if bc.IsNULL() {
@@ -2619,7 +2619,7 @@ resume:
 				if Is(v, Py_None) && PyIter_Check(receiver) {
 					retval = Py_TYPE(receiver).TpIternext(ts, receiver)
 				} else {
-					retval = PyObject_CallMethodOneArg(ts, receiver, internedValue(ts, "send"), v)
+					retval = PyObject_CallMethodOneArg(ts, receiver, _Py_ID.send.value(), v)
 				}
 				if retval.IsNULL() {
 					if _PyGen_FetchStopIterationValue(ts, &retval) == 0 {

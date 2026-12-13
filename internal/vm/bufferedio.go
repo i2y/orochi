@@ -77,9 +77,9 @@ func _bufferediobase_readinto_generic(ts *ThreadState, self Value, buffer *Py_bu
 	var len int
 	var data Value
 
-	attr := internedValue(ts, "read")
+	attr := _Py_ID.read.value()
 	if readinto1 {
-		attr = internedValue(ts, "read1")
+		attr = _Py_ID.read1.value()
 	}
 	// orochi: C's format "n" of _PyObject_CallMethod: one Py_ssize_t.
 	data = PyObject_CallMethodObjArgs(ts, self, attr, PyLong_FromSsize_t(buffer.Len))
@@ -614,7 +614,7 @@ func _io__Buffered__dealloc_warn(ts *ThreadState, self, source Value) Value {
 
 func _io__Buffered__dealloc_warn_impl(ts *ThreadState, self *buffered, source Value) Value {
 	if self.ok != 0 && !self.raw.IsNULL() {
-		r := PyObject_CallMethodOneArg(ts, self.raw, internedValue(ts, "_dealloc_warn"), source)
+		r := PyObject_CallMethodOneArg(ts, self.raw, _Py_ID._dealloc_warn.value(), source)
 		if r.IsNULL() {
 			PyErr_Clear(ts)
 		}
@@ -642,7 +642,7 @@ func _io__Buffered_simple_flush_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "flush"))
+	return PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.flush.value())
 }
 
 func buffered_closed(ts *ThreadState, self *buffered) int {
@@ -651,7 +651,7 @@ func buffered_closed(ts *ThreadState, self *buffered) int {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return -1
 	}
-	res = PyObject_GetAttr(ts, self.raw, internedValue(ts, "closed"))
+	res = PyObject_GetAttr(ts, self.raw, _Py_ID.closed.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -673,7 +673,7 @@ func _io__Buffered_closed_get_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.raw, internedValue(ts, "closed"))
+	return PyObject_GetAttr(ts, self.raw, _Py_ID.closed.value())
 }
 
 /*[clinic input]
@@ -722,7 +722,7 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 		exc = PyErr_GetRaisedException(ts)
 	}
 
-	res = PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "close"))
+	res = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.close.value())
 
 	if self.buffer != nil {
 		self.buffer = nil // PyMem_Free
@@ -780,7 +780,7 @@ func _io__Buffered_seekable_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "seekable"))
+	return PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.seekable.value())
 }
 
 /*[clinic input]
@@ -796,7 +796,7 @@ func _io__Buffered_readable_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "readable"))
+	return PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.readable.value())
 }
 
 /*[clinic input]
@@ -812,7 +812,7 @@ func _io__Buffered_writable_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "writable"))
+	return PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.writable.value())
 }
 
 /*[clinic input]
@@ -829,7 +829,7 @@ func _io__Buffered_name_get_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.raw, internedValue(ts, "name"))
+	return PyObject_GetAttr(ts, self.raw, _Py_ID.name.value())
 }
 
 /*[clinic input]
@@ -846,7 +846,7 @@ func _io__Buffered_mode_get_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.raw, internedValue(ts, "mode"))
+	return PyObject_GetAttr(ts, self.raw, _Py_ID.mode.value())
 }
 
 /* Lower-level APIs */
@@ -864,7 +864,7 @@ func _io__Buffered_fileno_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "fileno"))
+	return PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.fileno.value())
 }
 
 /*[clinic input]
@@ -880,7 +880,7 @@ func _io__Buffered_isatty_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "isatty"))
+	return PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.isatty.value())
 }
 
 /*
@@ -917,7 +917,7 @@ func _buffered_check_blocking_error(ts *ThreadState) *int {
 func _buffered_raw_tell(ts *ThreadState, self *buffered) Py_off_t {
 	var n Py_off_t
 	var res Value
-	res = PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "tell"))
+	res = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.tell.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -940,7 +940,7 @@ func _buffered_raw_seek(ts *ThreadState, self *buffered, target Py_off_t, whence
 
 	posobj = PyLong_FromOff_t(target)
 	whenceobj = PyLong_FromLong(int64(whence))
-	res = PyObject_CallMethodObjArgs(ts, self.raw, internedValue(ts, "seek"),
+	res = PyObject_CallMethodObjArgs(ts, self.raw, _Py_ID.seek.value(),
 		posobj, whenceobj)
 	if res.IsNULL() {
 		return -1
@@ -1823,7 +1823,7 @@ func _io__Buffered_truncate_impl(ts *ThreadState, self *buffered, cls *TypeObjec
 	}
 	res = NULL
 
-	res = PyObject_CallMethodOneArg(ts, self.raw, internedValue(ts, "truncate"), pos)
+	res = PyObject_CallMethodOneArg(ts, self.raw, _Py_ID.truncate.value(), pos)
 	if res.IsNULL() {
 		goto end
 	}
@@ -1854,7 +1854,7 @@ func buffered_iternext(ts *ThreadState, op Value) Value {
 		line = _buffered_readline(ts, self, -1)
 	} else {
 		line = PyObject_CallMethodNoArgs(ts, op,
-			internedValue(ts, "readline"))
+			_Py_ID.readline.value())
 		if !line.IsNULL() && !PyBytes_Check(line) {
 			PyErr_Format(ts, PyExc_OSError,
 				"readline() should have returned a bytes object, "+
@@ -1878,7 +1878,7 @@ func buffered_iternext(ts *ThreadState, op Value) Value {
 func buffered_repr(ts *ThreadState, op Value) Value {
 	var nameobj, res Value
 
-	if PyObject_GetOptionalAttr(ts, op, internedValue(ts, "name"), &nameobj) < 0 {
+	if PyObject_GetOptionalAttr(ts, op, _Py_ID.name.value(), &nameobj) < 0 {
 		if !PyErr_ExceptionMatches(ts, PyExc_ValueError) {
 			return NULL
 		}
@@ -2010,7 +2010,7 @@ func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len
 	   raised (see issue #10956).
 	*/
 	for {
-		res = PyObject_CallMethodOneArg(ts, self.raw, internedValue(ts, "readinto"), memobj)
+		res = PyObject_CallMethodOneArg(ts, self.raw, _Py_ID.readinto.value(), memobj)
 		if !(res.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
 			break
 		}
@@ -2082,7 +2082,7 @@ func _bufferedreader_read_all(ts *ThreadState, self *buffered) Value {
 	}
 	_bufferedreader_reset_buf(self)
 
-	if PyObject_GetOptionalAttr(ts, self.raw, internedValue(ts, "readall"), &readall) < 0 {
+	if PyObject_GetOptionalAttr(ts, self.raw, _Py_ID.readall.value(), &readall) < 0 {
 		goto cleanup
 	}
 	if !readall.IsNULL() {
@@ -2119,7 +2119,7 @@ func _bufferedreader_read_all(ts *ThreadState, self *buffered) Value {
 		}
 
 		/* Read until EOF or until read() would block. */
-		data = PyObject_CallMethodNoArgs(ts, self.raw, internedValue(ts, "read"))
+		data = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.read.value())
 		if data.IsNULL() {
 			goto cleanup
 		}
@@ -2398,7 +2398,7 @@ func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, le
 	*/
 	for {
 		ts.errno = 0
-		res = PyObject_CallMethodOneArg(ts, self.raw, internedValue(ts, "write"), memobj)
+		res = PyObject_CallMethodOneArg(ts, self.raw, _Py_ID.write.value(), memobj)
 		errnum = ts.errno
 		if !(res.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
 			break
@@ -2776,57 +2776,57 @@ func _forward_call(ts *ThreadState, self Value, name Value, args Value) Value {
 
 func bufferedrwpair_read(ts *ThreadState, op Value, args *TupleObject) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.reader, internedValue(ts, "read"), valueOf(args))
+	return _forward_call(ts, self.reader, _Py_ID.read.value(), valueOf(args))
 }
 
 func bufferedrwpair_peek(ts *ThreadState, op Value, args *TupleObject) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.reader, internedValue(ts, "peek"), valueOf(args))
+	return _forward_call(ts, self.reader, _Py_ID.peek.value(), valueOf(args))
 }
 
 func bufferedrwpair_read1(ts *ThreadState, op Value, args *TupleObject) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.reader, internedValue(ts, "read1"), valueOf(args))
+	return _forward_call(ts, self.reader, _Py_ID.read1.value(), valueOf(args))
 }
 
 func bufferedrwpair_readinto(ts *ThreadState, op Value, args *TupleObject) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.reader, internedValue(ts, "readinto"), valueOf(args))
+	return _forward_call(ts, self.reader, _Py_ID.readinto.value(), valueOf(args))
 }
 
 func bufferedrwpair_readinto1(ts *ThreadState, op Value, args *TupleObject) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.reader, internedValue(ts, "readinto1"), valueOf(args))
+	return _forward_call(ts, self.reader, _Py_ID.readinto1.value(), valueOf(args))
 }
 
 func bufferedrwpair_write(ts *ThreadState, op Value, args *TupleObject) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.writer, internedValue(ts, "write"), valueOf(args))
+	return _forward_call(ts, self.writer, _Py_ID.write.value(), valueOf(args))
 }
 
 func bufferedrwpair_flush(ts *ThreadState, op Value) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.writer, internedValue(ts, "flush"), NULL)
+	return _forward_call(ts, self.writer, _Py_ID.flush.value(), NULL)
 }
 
 func bufferedrwpair_readable(ts *ThreadState, op Value) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.reader, internedValue(ts, "readable"), NULL)
+	return _forward_call(ts, self.reader, _Py_ID.readable.value(), NULL)
 }
 
 func bufferedrwpair_writable(ts *ThreadState, op Value) Value {
 	self := rwpair_CAST(op)
-	return _forward_call(ts, self.writer, internedValue(ts, "writable"), NULL)
+	return _forward_call(ts, self.writer, _Py_ID.writable.value(), NULL)
 }
 
 func bufferedrwpair_close(ts *ThreadState, op Value) Value {
 	self := rwpair_CAST(op)
 	var exc Value
-	ret := _forward_call(ts, self.writer, internedValue(ts, "close"), NULL)
+	ret := _forward_call(ts, self.writer, _Py_ID.close.value(), NULL)
 	if ret.IsNULL() {
 		exc = PyErr_GetRaisedException(ts)
 	}
-	ret = _forward_call(ts, self.reader, internedValue(ts, "close"), NULL)
+	ret = _forward_call(ts, self.reader, _Py_ID.close.value(), NULL)
 	if !exc.IsNULL() {
 		_PyErr_ChainExceptions1(ts, exc)
 		ret = NULL
@@ -2836,14 +2836,14 @@ func bufferedrwpair_close(ts *ThreadState, op Value) Value {
 
 func bufferedrwpair_isatty(ts *ThreadState, op Value) Value {
 	self := rwpair_CAST(op)
-	ret := _forward_call(ts, self.writer, internedValue(ts, "isatty"), NULL)
+	ret := _forward_call(ts, self.writer, _Py_ID.isatty.value(), NULL)
 
 	if !Is(ret, Py_False) {
 		/* either True or exception */
 		return ret
 	}
 
-	return _forward_call(ts, self.reader, internedValue(ts, "isatty"), NULL)
+	return _forward_call(ts, self.reader, _Py_ID.isatty.value(), NULL)
 }
 
 func bufferedrwpair_closed_get(ts *ThreadState, op Value, _ any) Value {
@@ -2853,7 +2853,7 @@ func bufferedrwpair_closed_get(ts *ThreadState, op Value, _ any) Value {
 			"the BufferedRWPair object is being garbage-collected")
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.writer, internedValue(ts, "closed"))
+	return PyObject_GetAttr(ts, self.writer, _Py_ID.closed.value())
 }
 
 /*

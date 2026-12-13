@@ -2076,7 +2076,7 @@ func defdict_reduce(ts *ThreadState, op Value) Value {
 	} else {
 		args = PyTuple_Pack(dd.defaultFactory)
 	}
-	items = PyObject_CallMethodNoArgs(ts, op, internedValue(ts, "items"))
+	items = PyObject_CallMethodNoArgs(ts, op, _Py_ID.items.value())
 	if items.IsNULL() {
 		return NULL
 	}
@@ -2250,10 +2250,10 @@ func _collections__count_elements_impl(ts *ThreadState, module, mapping,
 	/* Only take the fast path when get() and __setitem__()
 	 * have not been overridden.
 	 */
-	mapping_get = _PyType_Lookup(ts, Py_TYPE(mapping), internedStr(ts, "get"))
-	dict_get = _PyType_Lookup(ts, &PyDict_Type, internedStr(ts, "get"))
-	mapping_setitem = _PyType_Lookup(ts, Py_TYPE(mapping), internedStr(ts, "__setitem__"))
-	dict_setitem = _PyType_Lookup(ts, &PyDict_Type, internedStr(ts, "__setitem__"))
+	mapping_get = _PyType_Lookup(ts, Py_TYPE(mapping), _Py_ID.get)
+	dict_get = _PyType_Lookup(ts, &PyDict_Type, _Py_ID.get)
+	mapping_setitem = _PyType_Lookup(ts, Py_TYPE(mapping), _Py_ID.__setitem__)
+	dict_setitem = _PyType_Lookup(ts, &PyDict_Type, _Py_ID.__setitem__)
 
 	if !mapping_get.IsNULL() && Is(mapping_get, dict_get) &&
 		!mapping_setitem.IsNULL() && Is(mapping_setitem, dict_setitem) &&
@@ -2304,7 +2304,7 @@ func _collections__count_elements_impl(ts *ThreadState, module, mapping,
 			}
 		}
 	} else {
-		bound_get = PyObject_GetAttr(ts, mapping, internedValue(ts, "get"))
+		bound_get = PyObject_GetAttr(ts, mapping, _Py_ID.get.value())
 		if bound_get.IsNULL() {
 			goto done
 		}

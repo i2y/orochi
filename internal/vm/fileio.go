@@ -161,7 +161,7 @@ func _io_FileIO_close_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value
 	var rc int
 	state := get_io_state_by_cls(ts, cls)
 	res = PyObject_CallMethodOneArg(ts, typeValue(state.PyRawIOBase_Type),
-		internedValue(ts, "close"), valueOf(self))
+		_Py_ID.close.value(), valueOf(self))
 	if !self.closefd {
 		self.fd = -1
 		return res
@@ -493,7 +493,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		}
 	}
 
-	if PyObject_SetAttr(ts, valueOf(self), internedValue(ts, "name"), nameobj) < 0 {
+	if PyObject_SetAttr(ts, valueOf(self), _Py_ID.name.value(), nameobj) < 0 {
 		goto error
 	}
 
@@ -1223,7 +1223,7 @@ func fileio_repr(ts *ThreadState, op Value) Value {
 	}
 
 	var nameobj Value
-	if PyObject_GetOptionalAttr(ts, op, internedValue(ts, "name"), &nameobj) < 0 {
+	if PyObject_GetOptionalAttr(ts, op, _Py_ID.name.value(), &nameobj) < 0 {
 		return NULL
 	}
 	closefd := "False"

@@ -693,7 +693,7 @@ func calculate_qualname(ts *ThreadState, descr *PyDescrObject) Value {
 	}
 
 	type_qualname := PyObject_GetAttr(ts,
-		typeValue(descr.dType), internedValue(ts, "__qualname__"))
+		typeValue(descr.dType), _Py_ID.__qualname__.value())
 	if type_qualname.IsNULL() {
 		return NULL
 	}
@@ -724,7 +724,7 @@ func descr_get_qualname(ts *ThreadState, self Value, closure any) Value {
 // orochi: Py_BuildValue("N(OO)", ...) is PyTuple_Pack.
 func descr_reduce(ts *ThreadState, self Value) Value {
 	descr := asDescr(self)
-	getattr := _PyEval_GetBuiltin(ts, internedStr(ts, "getattr"))
+	getattr := _PyEval_GetBuiltin(ts, _Py_ID.getattr)
 	if getattr.IsNULL() {
 		return NULL
 	}
@@ -1044,33 +1044,33 @@ func mappingproxy_get(ts *ThreadState, self Value, args []Value) Value {
 		&newargs[1], &newargs[2]) {
 		return NULL
 	}
-	return PyObject_VectorcallMethod(ts, internedValue(ts, "get"), newargs[:],
+	return PyObject_VectorcallMethod(ts, _Py_ID.get.value(), newargs[:],
 		nil)
 }
 
 func mappingproxy_keys(ts *ThreadState, self Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_CallMethodNoArgs(ts, pp.mapping, internedValue(ts, "keys"))
+	return PyObject_CallMethodNoArgs(ts, pp.mapping, _Py_ID.keys.value())
 }
 
 func mappingproxy_values(ts *ThreadState, self Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_CallMethodNoArgs(ts, pp.mapping, internedValue(ts, "values"))
+	return PyObject_CallMethodNoArgs(ts, pp.mapping, _Py_ID.values.value())
 }
 
 func mappingproxy_items(ts *ThreadState, self Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_CallMethodNoArgs(ts, pp.mapping, internedValue(ts, "items"))
+	return PyObject_CallMethodNoArgs(ts, pp.mapping, _Py_ID.items.value())
 }
 
 func mappingproxy_copy(ts *ThreadState, self Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_CallMethodNoArgs(ts, pp.mapping, internedValue(ts, "copy"))
+	return PyObject_CallMethodNoArgs(ts, pp.mapping, _Py_ID.copy.value())
 }
 
 func mappingproxy_reversed(ts *ThreadState, self Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_CallMethodNoArgs(ts, pp.mapping, internedValue(ts, "__reversed__"))
+	return PyObject_CallMethodNoArgs(ts, pp.mapping, _Py_ID.__reversed__.value())
 }
 
 /* WARNING: mappingproxy methods must not give access
@@ -1234,7 +1234,7 @@ func wrapper_repr(ts *ThreadState, self Value) Value {
 // orochi: Py_BuildValue("N(OO)", ...) is PyTuple_Pack.
 func wrapper_reduce(ts *ThreadState, self Value) Value {
 	wp := cast[wrapperobject](self.O)
-	getattr := _PyEval_GetBuiltin(ts, internedStr(ts, "getattr"))
+	getattr := _PyEval_GetBuiltin(ts, _Py_ID.getattr)
 	if getattr.IsNULL() {
 		return NULL
 	}
@@ -1454,7 +1454,7 @@ func property_name(ts *ThreadState, prop *propertyobject, name *Value) int {
 		*name = NULL
 		return 0
 	}
-	return PyObject_GetOptionalAttr(ts, prop.propGet, internedValue(ts, "__name__"), name)
+	return PyObject_GetOptionalAttr(ts, prop.propGet, _Py_ID.__name__.value(), name)
 }
 
 // property_descr_get is property.__get__.
@@ -1670,7 +1670,7 @@ func property_init_impl(ts *ThreadState, self *propertyobject, fget, fset, fdel,
 		prop_doc = doc
 	} else if !fget.IsNULL() {
 		/* if no docstring given and the getter has one, use that one */
-		rc := PyObject_GetOptionalAttr(ts, fget, internedValue(ts, "__doc__"), &prop_doc)
+		rc := PyObject_GetOptionalAttr(ts, fget, _Py_ID.__doc__.value(), &prop_doc)
 		if rc < 0 {
 			return rc
 		}
@@ -1696,7 +1696,7 @@ func property_init_impl(ts *ThreadState, self *propertyobject, fget, fset, fdel,
 			prop_doc = Py_None
 		}
 		err := PyObject_SetAttr(ts,
-			valueOf(self), internedValue(ts, "__doc__"), prop_doc)
+			valueOf(self), _Py_ID.__doc__.value(), prop_doc)
 		if err < 0 {
 			if !self.getterDoc &&
 				PyErr_ExceptionMatches(ts, PyExc_AttributeError) {

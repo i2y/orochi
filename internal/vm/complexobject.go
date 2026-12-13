@@ -462,7 +462,7 @@ func PyComplex_ImagAsDouble(ts *ThreadState, op Value) float64 {
 // try_complex_special_method returns op.__complex__(), a complex, or NULL:
 // with an exception, or without one when op has no __complex__.
 func try_complex_special_method(ts *ThreadState, op Value) Value {
-	f := _PyObject_LookupSpecial(ts, op, internedStr(ts, "__complex__"))
+	f := _PyObject_LookupSpecial(ts, op, _Py_ID.__complex__)
 	if !f.IsNULL() {
 		res := _PyObject_CallNoArgs(ts, f)
 		if res.IsNULL() || PyComplex_CheckExact(res) {

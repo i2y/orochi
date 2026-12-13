@@ -142,7 +142,7 @@ func _PyIO_GetState(ts *ThreadState) *_PyIO_State {
 		PyDict_New())
 	state.unsupportedOperation = PyObject_Call(ts, typeValue(&PyType_Type), asTuple(args), nil)
 	if state.unsupportedOperation.IsNULL() ||
-		PyObject_SetAttrString(ts, state.unsupportedOperation, "__module__", internedValue(ts, "io")) < 0 {
+		PyObject_SetAttrString(ts, state.unsupportedOperation, "__module__", _Py_ID.io.value()) < 0 {
 		// orochi: C's iomodule_exec fails the import of the module; the
 		// state is needed by methods that cannot fail for want of it, and
 		// making a class fails only when memory runs out.
@@ -363,7 +363,7 @@ func _io_open_impl(ts *ThreadState, module, file Value, mode string,
 
 	/* buffering */
 	if buffering < 0 {
-		res := PyObject_CallMethodNoArgs(ts, raw, internedValue(ts, "_isatty_open_only"))
+		res := PyObject_CallMethodNoArgs(ts, raw, _Py_ID._isatty_open_only.value())
 		if res.IsNULL() {
 			goto error
 		}
@@ -381,7 +381,7 @@ func _io_open_impl(ts *ThreadState, module, file Value, mode string,
 	}
 
 	if buffering < 0 {
-		blksize_obj := PyObject_GetAttr(ts, raw, internedValue(ts, "_blksize"))
+		blksize_obj := PyObject_GetAttr(ts, raw, _Py_ID._blksize.value())
 		if blksize_obj.IsNULL() {
 			goto error
 		}
@@ -449,7 +449,7 @@ func _io_open_impl(ts *ThreadState, module, file Value, mode string,
 	}
 	result = wrapper
 
-	if PyObject_SetAttr(ts, wrapper, internedValue(ts, "mode"), modeobj) < 0 {
+	if PyObject_SetAttr(ts, wrapper, _Py_ID.mode.value(), modeobj) < 0 {
 		goto error
 	}
 	return result
@@ -460,7 +460,7 @@ invalid_mode:
 error:
 	if !result.IsNULL() {
 		exc := PyErr_GetRaisedException(ts)
-		PyObject_CallMethodNoArgs(ts, result, internedValue(ts, "close"))
+		PyObject_CallMethodNoArgs(ts, result, _Py_ID.close.value())
 		_PyErr_ChainExceptions1(ts, exc)
 	}
 	return NULL
@@ -493,9 +493,9 @@ func _io_text_encoding_impl(ts *ThreadState, module, encoding Value, stacklevel 
 			preconfig = &interp.config.runtime.preconfig
 		}
 		if preconfig.Utf8Mode != 0 {
-			encoding = internedValue(ts, "utf-8")
+			encoding = _Py_STR.utf_8.value()
 		} else {
-			encoding = internedValue(ts, "locale")
+			encoding = _Py_ID.locale.value()
 		}
 	}
 	return encoding

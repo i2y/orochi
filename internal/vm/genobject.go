@@ -266,7 +266,7 @@ func gen_close_iter(ts *ThreadState, yf Value) int {
 		}
 	} else {
 		var meth Value
-		if PyObject_GetOptionalAttr(ts, yf, internedValue(ts, "close"), &meth) < 0 {
+		if PyObject_GetOptionalAttr(ts, yf, _Py_ID.close.value(), &meth) < 0 {
 			PyErr_FormatUnraisable(ts, "Exception ignored while closing generator %R", yf)
 		}
 		if !meth.IsNULL() {
@@ -384,7 +384,7 @@ func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val
 		} else {
 			// `yf` is an iterator or a coroutine-like object.
 			var meth Value
-			if PyObject_GetOptionalAttr(ts, yf, internedValue(ts, "throw"), &meth) < 0 {
+			if PyObject_GetOptionalAttr(ts, yf, _Py_ID.throw.value(), &meth) < 0 {
 				return NULL
 			}
 			if meth.IsNULL() {
@@ -1299,7 +1299,7 @@ func async_gen_asend_close(ts *ThreadState, self Value) Value {
 func async_gen_asend_finalize(ts *ThreadState, self Value) {
 	ags := cast[PyAsyncGenASend](self.O)
 	if ags.agsState == AWAITABLE_STATE_INIT {
-		_PyErr_WarnUnawaitedAgenMethod(ts, ags.agsGen, internedValue(ts, "asend"))
+		_PyErr_WarnUnawaitedAgenMethod(ts, ags.agsGen, _Py_ID.asend.value())
 	}
 }
 
@@ -1509,9 +1509,9 @@ func async_gen_athrow_close(ts *ThreadState, self Value) Value {
 func async_gen_athrow_finalize(ts *ThreadState, op Value) {
 	o := cast[PyAsyncGenAThrow](op.O)
 	if o.agtState == AWAITABLE_STATE_INIT {
-		method := internedValue(ts, "aclose")
+		method := _Py_ID.aclose.value()
 		if o.agtArgs != nil {
-			method = internedValue(ts, "athrow")
+			method = _Py_ID.athrow.value()
 		}
 		_PyErr_WarnUnawaitedAgenMethod(ts, o.agtGen, method)
 	}

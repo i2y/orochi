@@ -141,8 +141,8 @@ func TestTypeCacheEntries(t *testing.T) {
 	if PyObject_SetAttrString(ts, k, "x", PyLong_FromLong(2)) < 0 {
 		t.Fatal("setattr failed")
 	}
-	_PyType_LookupAndVersion(ts, typ, internedStr(ts, "x"))
-	res, version := _PyType_LookupAndVersion(ts, typ, internedStr(ts, "x"))
+	_PyType_LookupAndVersion(ts, typ, latin1['x'])
+	res, version := _PyType_LookupAndVersion(ts, typ, latin1['x'])
 	if version == old || PyLong_AsLong(ts, res) != 2 {
 		t.Fatalf("after K.x = 2: %v, version %d (was %d)", res, version, old)
 	}

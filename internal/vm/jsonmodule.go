@@ -382,7 +382,7 @@ func ENCODE_OUTPUT[T ucs](output []T, kind int, input string, input_chars int) {
 func raise_errmsg(ts *ThreadState, msg string, s Value, end int) {
 	/* Use JSONDecodeError exception to raise a nice looking ValueError subclass */
 	// _Py_DECLARE_STR(json_decoder, "json.decoder");
-	JSONDecodeError := PyImport_ImportModuleAttr(ts, PyUnicode_FromString("json.decoder"), internedValue(ts, "JSONDecodeError"))
+	JSONDecodeError := PyImport_ImportModuleAttr(ts, PyUnicode_FromString("json.decoder"), _Py_ID.JSONDecodeError.value())
 	if JSONDecodeError.IsNULL() {
 		return
 	}
@@ -1466,11 +1466,11 @@ func encoder_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *Tup
 func _encoded_const(ts *ThreadState, obj Value) Value {
 	/* Return the JSON string representation of None, True, False */
 	if Is(obj, Py_None) {
-		return internedValue(ts, "null") // &_Py_ID(null)
+		return _Py_ID.null.value()
 	} else if Is(obj, Py_True) {
-		return internedValue(ts, "true") // &_Py_ID(true)
+		return _Py_ID.true.value()
 	} else if Is(obj, Py_False) {
-		return internedValue(ts, "false") // &_Py_ID(false)
+		return _Py_ID.false.value()
 	} else {
 		PyErr_SetString(ts, PyExc_ValueError, "not a const")
 		return NULL

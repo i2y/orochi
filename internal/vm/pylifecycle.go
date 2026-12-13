@@ -1036,7 +1036,7 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 			if sysdict == nil {
 				return _PyStatus_ERR("can't initialize sys.path[0]")
 			}
-			sys_path := PyDict_GetItemWithError(tstate, sysdict.value(), internedValue(tstate, "path"))
+			sys_path := PyDict_GetItemWithError(tstate, sysdict.value(), _Py_ID.path.value())
 			if sys_path.IsNULL() {
 				return _PyStatus_ERR("can't initialize sys.path[0]")
 			}
@@ -1240,7 +1240,7 @@ func finalize_clear_modules_dict(tstate *ThreadState, modules Value) {
 	if PyDict_CheckExact(modules) {
 		PyDict_Clear(modules)
 	} else {
-		if PyObject_CallMethodNoArgs(tstate, modules, internedValue(tstate, "clear")).IsNULL() {
+		if PyObject_CallMethodNoArgs(tstate, modules, _Py_ID.clear.value()).IsNULL() {
 			PyErr_FormatUnraisable(tstate, "Exception ignored while clearing sys.modules")
 		}
 	}
@@ -1416,7 +1416,7 @@ func flush_std_files(ts *ThreadState) int {
 	var file Value
 	status := 0
 
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stdout"), &file) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stdout.value(), &file) < 0 {
 		status = -1
 	} else if !file.IsNULL() && !Is(file, Py_None) && !file_is_closed(ts, file) {
 		if _PyFile_Flush(ts, file) < 0 {
@@ -1428,7 +1428,7 @@ func flush_std_files(ts *ThreadState) int {
 	}
 
 	file = NULL
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stderr"), &file) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stderr.value(), &file) < 0 {
 		PyErr_Clear(ts)
 		status = -1
 	} else if !file.IsNULL() && !Is(file, Py_None) && !file_is_closed(ts, file) {
@@ -1922,7 +1922,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 		goto error
 	}
 	PySys_SetObject(tstate, "__stdin__", std)
-	_PySys_SetAttr(tstate, internedValue(tstate, "stdin"), std)
+	_PySys_SetAttr(tstate, _Py_ID.stdin.value(), std)
 
 	/* Set sys.stdout */
 	std = create_stdio(tstate, config, ioModule, writerOrNil(config.Stdout), 1, "<stdout>",
@@ -1932,7 +1932,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 		goto error
 	}
 	PySys_SetObject(tstate, "__stdout__", std)
-	_PySys_SetAttr(tstate, internedValue(tstate, "stdout"), std)
+	_PySys_SetAttr(tstate, _Py_ID.stdout.value(), std)
 
 	/* Set sys.stderr, replaces the preliminary stderr */
 	std = create_stdio(tstate, config, ioModule, writerOrNil(config.Stderr), 1, "<stderr>",
@@ -1949,7 +1949,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 	if PySys_SetObject(tstate, "__stderr__", std) < 0 {
 		goto error
 	}
-	if _PySys_SetAttr(tstate, internedValue(tstate, "stderr"), std) < 0 {
+	if _PySys_SetAttr(tstate, _Py_ID.stderr.value(), std) < 0 {
 		goto error
 	}
 
@@ -2033,7 +2033,7 @@ func _Py_FatalError_PrintExc(tstate *ThreadState) int {
 	}
 
 	var ferr Value
-	if _PySys_GetOptionalAttr(tstate, internedValue(tstate, "stderr"), &ferr) < 0 {
+	if _PySys_GetOptionalAttr(tstate, _Py_ID.stderr.value(), &ferr) < 0 {
 		PyErr_Clear(tstate)
 	}
 	if ferr.IsNULL() || Is(ferr, Py_None) {
@@ -2176,7 +2176,7 @@ func Py_ExitStatusException(runtime *_PyRuntimeState, status PyStatus) int {
 // The shutdown routine will wait until all non-daemon
 // "threading" threads have completed.
 func wait_for_thread_shutdown(tstate *ThreadState) {
-	threading := PyImport_GetModule(tstate, internedValue(tstate, "threading"))
+	threading := PyImport_GetModule(tstate, _Py_ID.threading.value())
 	if threading.IsNULL() {
 		if PyErr_Occurred(tstate) != nil {
 			PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
@@ -2184,7 +2184,7 @@ func wait_for_thread_shutdown(tstate *ThreadState) {
 		/* else: threading not imported */
 		return
 	}
-	result := PyObject_CallMethodNoArgs(tstate, threading, internedValue(tstate, "_shutdown"))
+	result := PyObject_CallMethodNoArgs(tstate, threading, _Py_ID._shutdown.value())
 	if result.IsNULL() {
 		PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
 	}

@@ -675,7 +675,7 @@ func rangeiter_reduce(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 	/* return the result */
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}
@@ -777,7 +777,7 @@ func longrangeiter_reduce(ts *ThreadState, op Value) Value {
 	}
 
 	/* return the result */
-	iter := _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+	iter := _PyEval_GetBuiltin(ts, _Py_ID.iter)
 	if iter.IsNULL() {
 		return NULL
 	}

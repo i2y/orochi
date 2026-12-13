@@ -71,7 +71,7 @@ func no_intrinsic1(ts *ThreadState, unused Value) Value {
 }
 
 func print_expr(ts *ThreadState, value Value) Value {
-	hook := _PySys_GetRequiredAttr(ts, internedValue(ts, "displayhook"))
+	hook := _PySys_GetRequiredAttr(ts, _Py_ID.displayhook.value())
 	if hook.IsNULL() {
 		return NULL
 	}
@@ -84,11 +84,11 @@ func import_all_from(ts *ThreadState, locals, v Value) int {
 	skipLeadingUnderscores := false
 	var pos, err int
 
-	if PyObject_GetOptionalAttr(ts, v, internedValue(ts, "__all__"), &all) < 0 {
+	if PyObject_GetOptionalAttr(ts, v, _Py_ID.__all__.value(), &all) < 0 {
 		return -1 /* Unexpected error */
 	}
 	if all.IsNULL() {
-		if PyObject_GetOptionalAttr(ts, v, internedValue(ts, "__dict__"), &dict) < 0 {
+		if PyObject_GetOptionalAttr(ts, v, _Py_ID.__dict__.value(), &dict) < 0 {
 			return -1
 		}
 		if dict.IsNULL() {
@@ -114,7 +114,7 @@ func import_all_from(ts *ThreadState, locals, v Value) int {
 			break
 		}
 		if !PyUnicode_Check(name) {
-			modname := PyObject_GetAttr(ts, v, internedValue(ts, "__name__"))
+			modname := PyObject_GetAttr(ts, v, _Py_ID.__name__.value())
 			if modname.IsNULL() {
 				err = -1
 				break

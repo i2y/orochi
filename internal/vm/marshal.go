@@ -895,7 +895,7 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		// its buffer, which orochi does not have yet: here
 		// p->readable.read(n), whose result must be bytes (the TypeError
 		// is the one of marshal_load_impl's check of read(0)).
-		res := PyObject_CallMethodOneArg(ts, p.readable, internedValue(ts, "read"), MakeInt(int64(n)))
+		res := PyObject_CallMethodOneArg(ts, p.readable, _Py_ID.read.value(), MakeInt(int64(n)))
 		if !res.IsNULL() {
 			if !PyBytes_Check(res) {
 				PyErr_Format(ts, PyExc_TypeError, "file.read() returned not bytes but %.100s", Py_TYPE(res).TpName)
@@ -2010,7 +2010,7 @@ func marshal_dump_impl(ts *ThreadState, module, value, file Value, version int, 
 	if s.IsNULL() {
 		return NULL
 	}
-	res := PyObject_CallMethodOneArg(ts, file, internedValue(ts, "write"), s)
+	res := PyObject_CallMethodOneArg(ts, file, _Py_ID.write.value(), s)
 	return res
 }
 
@@ -2045,7 +2045,7 @@ func marshal_load_impl(ts *ThreadState, module, file Value, allow_code int) Valu
 	 * This can be removed if we guarantee good error handling
 	 * for r_string()
 	 */
-	data := PyObject_CallMethodOneArg(ts, file, internedValue(ts, "read"), MakeInt(0))
+	data := PyObject_CallMethodOneArg(ts, file, _Py_ID.read.value(), MakeInt(0))
 	if data.IsNULL() {
 		return NULL
 	}

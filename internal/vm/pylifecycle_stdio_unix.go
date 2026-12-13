@@ -21,11 +21,11 @@ func stdioIOModule(ts *ThreadState) Value {
 	// orochi: FileIO is registered with io.RawIOBase in io.py. Register
 	// the embedded streams' raw type too: like FileIO, it implements the
 	// binary raw stream interface but has no Python subclass of the ABC.
-	rawIOBase := PyObject_GetAttr(ts, ioModule, internedValue(ts, "RawIOBase"))
+	rawIOBase := PyObject_GetAttr(ts, ioModule, _Py_ID.RawIOBase.value())
 	if rawIOBase.IsNULL() {
 		return NULL
 	}
-	if PyObject_CallMethodObjArgs(ts, rawIOBase, internedValue(ts, "register"), typeValue(&stdioRawIO_Type)).IsNULL() {
+	if PyObject_CallMethodObjArgs(ts, rawIOBase, _Py_ID.register.value(), typeValue(&stdioRawIO_Type)).IsNULL() {
 		return NULL
 	}
 	return ioModule
@@ -72,7 +72,7 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 		if _Py_IsValidFD(tstate, fd) == 0 {
 			return Py_None
 		}
-		buf = PyObject_CallMethodObjArgs(tstate, ioModule, internedValue(tstate, "open"),
+		buf = PyObject_CallMethodObjArgs(tstate, ioModule, _Py_ID.open.value(),
 			MakeInt(int64(fd)), PyUnicode_FromString(mode), MakeInt(int64(buffering)),
 			Py_None, Py_None, /* encoding, errors */
 			Py_None, Py_False) /* newline, closefd */
@@ -90,7 +90,7 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 		}
 		// orochi: FileIO's mode attribute comes from its constructor;
 		// the embedded raw stream gets the mode that create_stdio chose.
-		if PyObject_SetAttr(tstate, raw, internedValue(tstate, "mode"), PyUnicode_FromString(mode)) < 0 {
+		if PyObject_SetAttr(tstate, raw, _Py_ID.mode.value(), PyUnicode_FromString(mode)) < 0 {
 			goto error
 		}
 		if buffering != 0 {
@@ -109,7 +109,7 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 	}
 
 	if buffering != 0 {
-		raw = PyObject_GetAttr(tstate, buf, internedValue(tstate, "raw"))
+		raw = PyObject_GetAttr(tstate, buf, _Py_ID.raw.value())
 		if raw.IsNULL() {
 			goto error
 		}
@@ -118,10 +118,10 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 	}
 
 	text = PyUnicode_FromString(name)
-	if text.IsNULL() || PyObject_SetAttr(tstate, raw, internedValue(tstate, "name"), text) < 0 {
+	if text.IsNULL() || PyObject_SetAttr(tstate, raw, _Py_ID.name.value(), text) < 0 {
 		goto error
 	}
-	res = PyObject_CallMethodNoArgs(tstate, raw, internedValue(tstate, "isatty"))
+	res = PyObject_CallMethodNoArgs(tstate, raw, _Py_ID.isatty.value())
 	if res.IsNULL() {
 		goto error
 	}
@@ -159,7 +159,7 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 		goto error
 	}
 
-	stream = PyObject_CallMethodObjArgs(tstate, ioModule, internedValue(tstate, "TextIOWrapper"),
+	stream = PyObject_CallMethodObjArgs(tstate, ioModule, _Py_ID.TextIOWrapper.value(),
 		buf, encodingStr, errorsStr, newlineStr, lineBuffering, writeThrough)
 	if stream.IsNULL() {
 		goto error
@@ -171,7 +171,7 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 		mode = "r"
 	}
 	text = PyUnicode_FromString(mode)
-	if text.IsNULL() || PyObject_SetAttr(tstate, stream, internedValue(tstate, "mode"), text) < 0 {
+	if text.IsNULL() || PyObject_SetAttr(tstate, stream, _Py_ID.mode.value(), text) < 0 {
 		goto error
 	}
 	return stream

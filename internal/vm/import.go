@@ -318,7 +318,7 @@ func import_ensure_initialized(ts *ThreadState, interp *Interpreter, mod, name V
 	   NOTE: because of this, initializing must be set *before*
 	   stuffing the new module in sys.modules.
 	*/
-	rc := PyObject_GetOptionalAttr(ts, mod, internedValue(ts, "__spec__"), &spec)
+	rc := PyObject_GetOptionalAttr(ts, mod, _Py_ID.__spec__.value(), &spec)
 	if rc > 0 {
 		rc = _PyModuleSpec_IsInitializing(ts, spec)
 	}
@@ -334,7 +334,7 @@ func import_ensure_initialized(ts *ThreadState, interp *Interpreter, mod, name V
 	if interp.importlib.IsNULL() {
 		goto done
 	}
-	value = PyObject_CallMethodOneArg(ts, interp.importlib, internedValue(ts, "_lock_unlock_module"), name)
+	value = PyObject_CallMethodOneArg(ts, interp.importlib, _Py_ID._lock_unlock_module.value(), name)
 	if value.IsNULL() {
 		return -1
 	}
@@ -1351,7 +1351,7 @@ func PyImport_ExecCodeModuleWithPathnames(ts *ThreadState, name string, co Value
 		}
 		if !external.IsNULL() {
 			pathobj = PyObject_CallMethodOneArg(ts,
-				external, internedValue(ts, "_get_sourcefile"), cpathobj)
+				external, _Py_ID._get_sourcefile.value(), cpathobj)
 		}
 		if pathobj.IsNULL() {
 			PyErr_Clear(ts)
@@ -1375,9 +1375,9 @@ func module_dict_for_exec(ts *ThreadState, name Value) Value {
 	/* If the module is being reloaded, we get the old module back
 	   and re-use its dict to exec the new code. */
 	d := PyModule_GetDict(ts, m)
-	r := PyDict_Contains(ts, d, internedValue(ts, "__builtins__"))
+	r := PyDict_Contains(ts, d, _Py_ID.__builtins__.value())
 	if r == 0 {
-		r = PyDict_SetItem(ts, d, internedValue(ts, "__builtins__"), PyEval_GetBuiltins(ts).value())
+		r = PyDict_SetItem(ts, d, _Py_ID.__builtins__.value(), PyEval_GetBuiltins(ts).value())
 	}
 	if r < 0 {
 		remove_module(ts, name)
@@ -1435,7 +1435,7 @@ func PyImport_ExecCodeModuleObject(ts *ThreadState, name, co, pathname, cpathnam
 	if !cpathname.IsNULL() {
 		args = append(args, cpathname)
 	}
-	res = PyObject_CallMethodObjArgs(ts, external, internedValue(ts, "_fix_up_module"),
+	res = PyObject_CallMethodObjArgs(ts, external, _Py_ID._fix_up_module.value(),
 		args...)
 	if !res.IsNULL() {
 		res = exec_code_in_module(ts, name, d, co)
@@ -1926,7 +1926,7 @@ func init_importlib(ts *ThreadState, sysmod Value) int {
 	}
 
 	// Install importlib as the implementation of import
-	value := PyObject_CallMethodObjArgs(ts, importlib, internedValue(ts, "_install"),
+	value := PyObject_CallMethodObjArgs(ts, importlib, _Py_ID._install.value(),
 		sysmod, imp_mod)
 	if value.IsNULL() {
 		return -1
@@ -1939,7 +1939,7 @@ func init_importlib(ts *ThreadState, sysmod Value) int {
 // importlib._bootstrap_external.
 func init_importlib_external(ts *ThreadState, interp *Interpreter) int {
 	value := PyObject_CallMethodObjArgs(ts, interp.importlib,
-		internedValue(ts, "_install_external_importers"))
+		_Py_ID._install_external_importers.value())
 	if value.IsNULL() {
 		return -1
 	}
@@ -1988,7 +1988,7 @@ func _PyImport_BlessMyLoader(ts *ThreadState, interp *Interpreter, module_global
 		return NULL
 	}
 
-	loader := PyObject_CallMethodObjArgs(ts, external, internedValue(ts, "_bless_my_loader"),
+	loader := PyObject_CallMethodObjArgs(ts, external, _Py_ID._bless_my_loader.value(),
 		module_globals)
 	return loader
 }
@@ -2201,13 +2201,13 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 		PyErr_SetString(ts, PyExc_TypeError, "globals must be a dict")
 		return NULL
 	}
-	if PyDict_GetItemRef(ts, globals, internedValue(ts, "__package__"), &pkg) < 0 {
+	if PyDict_GetItemRef(ts, globals, _Py_ID.__package__.value(), &pkg) < 0 {
 		return NULL
 	}
 	if Is(pkg, Py_None) {
 		pkg = NULL
 	}
-	if PyDict_GetItemRef(ts, globals, internedValue(ts, "__spec__"), &spec) < 0 {
+	if PyDict_GetItemRef(ts, globals, _Py_ID.__spec__.value(), &spec) < 0 {
 		return NULL
 	}
 
@@ -2216,7 +2216,7 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 			PyErr_SetString(ts, PyExc_TypeError, "package must be a string")
 			return NULL
 		} else if !spec.IsNULL() && !Is(spec, Py_None) {
-			parent := PyObject_GetAttr(ts, spec, internedValue(ts, "parent"))
+			parent := PyObject_GetAttr(ts, spec, _Py_ID.parent.value())
 			if parent.IsNULL() {
 				return NULL
 			}
@@ -2232,7 +2232,7 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 			}
 		}
 	} else if !spec.IsNULL() && !Is(spec, Py_None) {
-		pkg = PyObject_GetAttr(ts, spec, internedValue(ts, "parent"))
+		pkg = PyObject_GetAttr(ts, spec, _Py_ID.parent.value())
 		if pkg.IsNULL() {
 			return NULL
 		} else if !PyUnicode_Check(pkg) {
@@ -2247,7 +2247,7 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 			return NULL
 		}
 
-		if PyDict_GetItemRef(ts, globals, internedValue(ts, "__name__"), &pkg) < 0 {
+		if PyDict_GetItemRef(ts, globals, _Py_ID.__name__.value(), &pkg) < 0 {
 			return NULL
 		}
 		if pkg.IsNULL() {
@@ -2260,7 +2260,7 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 			return NULL
 		}
 
-		haspath := PyDict_Contains(ts, globals, internedValue(ts, "__path__"))
+		haspath := PyDict_Contains(ts, globals, _Py_ID.__path__.value())
 		if haspath < 0 {
 			return NULL
 		}
@@ -2363,7 +2363,7 @@ func import_find_and_load(ts *ThreadState, abs_name Value) Value {
 		find_and_load.accumulated = 0
 	}
 
-	mod = PyObject_CallMethodObjArgs(ts, interp.importlib, internedValue(ts, "_find_and_load"),
+	mod = PyObject_CallMethodObjArgs(ts, interp.importlib, _Py_ID._find_and_load.value(),
 		abs_name, interp.importFunc)
 
 	if import_time != 0 {
@@ -2505,13 +2505,13 @@ func PyImport_ImportModuleLevelObject(ts *ThreadState, name, globals, locals, fr
 			final_mod = mod
 		}
 	} else {
-		has_path := PyObject_HasAttrWithError(ts, mod, internedValue(ts, "__path__"))
+		has_path := PyObject_HasAttrWithError(ts, mod, _Py_ID.__path__.value())
 		if has_path < 0 {
 			goto error
 		}
 		if has_path != 0 {
 			final_mod = PyObject_CallMethodObjArgs(ts,
-				interp.importlib, internedValue(ts, "_handle_fromlist"),
+				interp.importlib, _Py_ID._handle_fromlist.value(),
 				mod, fromlist, interp.importFunc)
 		} else {
 			final_mod = mod
@@ -2540,7 +2540,7 @@ func PyImport_ImportModuleLevel(ts *ThreadState, name string, globals, locals, f
 // PyImport_ReloadModule reloads the module m (importlib.reload(m)).
 func PyImport_ReloadModule(ts *ThreadState, m Value) Value {
 	var reloaded_module Value
-	importlib := PyImport_GetModule(ts, internedValue(ts, "importlib"))
+	importlib := PyImport_GetModule(ts, _Py_ID.importlib.value())
 	if importlib.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return NULL
@@ -2552,7 +2552,7 @@ func PyImport_ReloadModule(ts *ThreadState, m Value) Value {
 		}
 	}
 
-	reloaded_module = PyObject_CallMethodOneArg(ts, importlib, internedValue(ts, "reload"), m)
+	reloaded_module = PyObject_CallMethodOneArg(ts, importlib, _Py_ID.reload.value(), m)
 	return reloaded_module
 }
 
@@ -2575,7 +2575,7 @@ func PyImport_Import(ts *ThreadState, module_name Value) Value {
 	if g := PyEval_GetGlobals(ts); g != nil { // borrowed
 		globals = g.value()
 		// XXX Use _PyEval_EnsureBuiltins()?
-		builtins = PyObject_GetItem(ts, globals, internedValue(ts, "__builtins__"))
+		builtins = PyObject_GetItem(ts, globals, _Py_ID.__builtins__.value())
 		if builtins.IsNULL() {
 			// XXX Fall back to interp->builtins or sys.modules['builtins']?
 			return NULL
@@ -2592,12 +2592,12 @@ func PyImport_Import(ts *ThreadState, module_name Value) Value {
 
 	/* Get the __import__ function from the builtins */
 	if PyDict_Check(builtins) {
-		imp = PyObject_GetItem(ts, builtins, internedValue(ts, "__import__"))
+		imp = PyObject_GetItem(ts, builtins, _Py_ID.__import__.value())
 		if imp.IsNULL() {
-			_PyErr_SetObject(ts, PyExc_KeyError, internedValue(ts, "__import__"))
+			_PyErr_SetObject(ts, PyExc_KeyError, _Py_ID.__import__.value())
 		}
 	} else {
-		imp = PyObject_GetAttr(ts, builtins, internedValue(ts, "__import__"))
+		imp = PyObject_GetAttr(ts, builtins, _Py_ID.__import__.value())
 	}
 	if imp.IsNULL() {
 		return NULL

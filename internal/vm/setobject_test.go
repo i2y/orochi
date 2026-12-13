@@ -848,7 +848,7 @@ func TestFrozenSetHash(t *testing.T) {
 
 func TestSetReduce(t *testing.T) {
 	ts := newTestThreadState(t)
-	if _PyType_Lookup(ts, &PyBaseObject_Type, internedStr(ts, "__getstate__")).IsNULL() {
+	if _PyType_Lookup(ts, &PyBaseObject_Type, _Py_ID.__getstate__).IsNULL() {
 		t.Skip("set.__reduce__ waits for object.__getstate__ (typeobject.go)")
 	}
 	if ts.interp.builtins == nil {

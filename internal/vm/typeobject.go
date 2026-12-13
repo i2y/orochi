@@ -151,6 +151,14 @@ func initStaticTypes() {
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 		}
 		ts := &ThreadState{interp: interp, cRecursionRemaining: defaultCRecursionLimit, pyRecursionRemaining: defaultRecursionLimit}
+		// init_global_interned_strings: the static strings are interned
+		// before anything else, so that interning an equal string gives
+		// them (_PyUnicode_InitStaticStrings).
+		for _, g := range globalStrings {
+			if internStr(interp, *g.field) != *g.field {
+				panic("orochi: two static strings are " + g.s)
+			}
+		}
 		staticTypeSubclasses = make(map[*TypeObject][]*TypeObject)
 		for _, t := range staticTypes {
 			if PyType_Ready(ts, t) < 0 {
@@ -160,7 +168,7 @@ func initStaticTypes() {
 		_PyExc_InitTypes()
 		// Cache __reduce__ from PyBaseObject_Type object
 		// (_PyTypes_InitTypes).
-		objreduce = PyDict_GetItemWithError(ts, PyBaseObject_Type.TpDict.value(), internedValue(ts, "__reduce__"))
+		objreduce = PyDict_GetItemWithError(ts, PyBaseObject_Type.TpDict.value(), _Py_ID.__reduce__.value())
 		if objreduce.IsNULL() {
 			panic("orochi: Can't get __reduce__ from base object")
 		}
@@ -420,8 +428,8 @@ func _PyType_SetFlagsRecursive(ts *ThreadState, self *TypeObject, mask, flags ui
 // has_custom_mro checks if the mro method on type is overridden, i.e.,
 // type(tp).mro is not type.mro.
 func has_custom_mro(ts *ThreadState, tp *TypeObject) bool {
-	ref1 := _PyType_Lookup(ts, Py_TYPE(typeValue(tp)), internedStr(ts, "mro"))
-	ref2 := _PyType_Lookup(ts, &PyType_Type, internedStr(ts, "mro"))
+	ref1 := _PyType_Lookup(ts, Py_TYPE(typeValue(tp)), _Py_ID.mro)
+	ref2 := _PyType_Lookup(ts, &PyType_Type, _Py_ID.mro)
 	return !Is(ref1, ref2)
 }
 
@@ -587,7 +595,7 @@ func type_set_qualname(ts *ThreadState, tp, value Value, closure any) int {
 func type_module(ts *ThreadState, t *TypeObject) Value {
 	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
 		var mod Value
-		if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__module__"), &mod) == 0 {
+		if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__module__.value(), &mod) == 0 {
 			PyErr_Format(ts, PyExc_AttributeError, "__module__")
 		}
 		return mod
@@ -595,7 +603,7 @@ func type_module(ts *ThreadState, t *TypeObject) Value {
 	if i := strings.LastIndexByte(t.TpName, '.'); i >= 0 {
 		return internedValue(ts, t.TpName[:i])
 	}
-	return internedValue(ts, "builtins")
+	return _Py_ID.builtins.value()
 }
 
 func type_get_module(ts *ThreadState, tp Value, closure any) Value {
@@ -609,10 +617,10 @@ func type_set_module(ts *ThreadState, tp, value Value, closure any) int {
 	}
 	PyType_Modified(ts, t)
 	dict := t.TpDict.value()
-	if PyDict_Pop(ts, dict, internedValue(ts, "__firstlineno__"), nil) < 0 {
+	if PyDict_Pop(ts, dict, _Py_ID.__firstlineno__.value(), nil) < 0 {
 		return -1
 	}
-	return PyDict_SetItem(ts, dict, internedValue(ts, "__module__"), value)
+	return PyDict_SetItem(ts, dict, _Py_ID.__module__.value(), value)
 }
 
 // _PyType_GetFullyQualifiedName returns the module and qualified name of
@@ -648,9 +656,9 @@ func type_abstractmethods(ts *ThreadState, tp Value, closure any) Value {
 	// type itself has an __abstractmethods__ descriptor (this). Don't
 	// return that.
 	if t == &PyType_Type {
-		PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__abstractmethods__"))
-	} else if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__abstractmethods__"), &res) == 0 {
-		PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__abstractmethods__"))
+		PyErr_SetObject(ts, PyExc_AttributeError, _Py_ID.__abstractmethods__.value())
+	} else if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__abstractmethods__.value(), &res) == 0 {
+		PyErr_SetObject(ts, PyExc_AttributeError, _Py_ID.__abstractmethods__.value())
 	}
 	return res
 }
@@ -667,12 +675,12 @@ func type_set_abstractmethods(ts *ThreadState, tp, value Value, closure any) int
 		if abstract < 0 {
 			return -1
 		}
-		res = PyDict_SetItem(ts, dict, internedValue(ts, "__abstractmethods__"), value)
+		res = PyDict_SetItem(ts, dict, _Py_ID.__abstractmethods__.value(), value)
 	} else {
 		abstract = 0
-		res = PyDict_Pop(ts, dict, internedValue(ts, "__abstractmethods__"), nil)
+		res = PyDict_Pop(ts, dict, _Py_ID.__abstractmethods__.value(), nil)
 		if res == 0 {
-			PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__abstractmethods__"))
+			PyErr_SetObject(ts, PyExc_AttributeError, _Py_ID.__abstractmethods__.value())
 			return -1
 		}
 	}
@@ -796,7 +804,7 @@ func type_get_doc(ts *ThreadState, tp Value, closure any) Value {
 		return _PyType_GetDocFromInternalDoc(t.TpName, t.TpDoc)
 	}
 	var result Value
-	if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__doc__"), &result) == 0 {
+	if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__doc__.value(), &result) == 0 {
 		result = Py_None
 	} else if !result.IsNULL() {
 		if descrGet := Py_TYPE(result).TpDescrGet; descrGet != nil {
@@ -817,7 +825,7 @@ func type_set_doc(ts *ThreadState, tp, value Value, closure any) int {
 		return -1
 	}
 	PyType_Modified(ts, t)
-	return PyDict_SetItem(ts, t.TpDict.value(), internedValue(ts, "__doc__"), value)
+	return PyDict_SetItem(ts, t.TpDict.value(), _Py_ID.__doc__.value(), value)
 }
 
 // type_get_annotate is type.__annotate__.
@@ -831,11 +839,11 @@ func type_get_annotate(ts *ThreadState, tp Value, closure any) Value {
 	var annotate Value
 	dict := lookup_tp_dict(type_).value()
 	// First try __annotate__, in case that's been set explicitly
-	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate__"), &annotate) < 0 {
+	if PyDict_GetItemRef(ts, dict, _Py_ID.__annotate__.value(), &annotate) < 0 {
 		return NULL
 	}
 	if annotate.IsNULL() {
-		if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate_func__"), &annotate) < 0 {
+		if PyDict_GetItemRef(ts, dict, _Py_ID.__annotate_func__.value(), &annotate) < 0 {
 			return NULL
 		}
 	}
@@ -845,7 +853,7 @@ func type_get_annotate(ts *ThreadState, tp Value, closure any) Value {
 		}
 	} else {
 		annotate = Py_None
-		if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate_func__"), annotate) < 0 {
+		if PyDict_SetItem(ts, dict, _Py_ID.__annotate_func__.value(), annotate) < 0 {
 			return NULL
 		}
 	}
@@ -872,11 +880,11 @@ func type_set_annotate(ts *ThreadState, tp, value Value, closure any) int {
 	}
 
 	dict := lookup_tp_dict(type_).value()
-	if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate_func__"), value) < 0 {
+	if PyDict_SetItem(ts, dict, _Py_ID.__annotate_func__.value(), value) < 0 {
 		return -1
 	}
 	if !Is(value, Py_None) {
-		if PyDict_Pop(ts, dict, internedValue(ts, "__annotations_cache__"), nil) == -1 {
+		if PyDict_Pop(ts, dict, _Py_ID.__annotations_cache__.value(), nil) == -1 {
 			PyType_Modified(ts, type_)
 			return -1
 		}
@@ -896,11 +904,11 @@ func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
 	var annotations Value
 	dict := lookup_tp_dict(type_).value()
 	// First try __annotations__ (e.g. for "from __future__ import annotations")
-	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotations__"), &annotations) < 0 {
+	if PyDict_GetItemRef(ts, dict, _Py_ID.__annotations__.value(), &annotations) < 0 {
 		return NULL
 	}
 	if annotations.IsNULL() {
-		if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotations_cache__"), &annotations) < 0 {
+		if PyDict_GetItemRef(ts, dict, _Py_ID.__annotations_cache__.value(), &annotations) < 0 {
 			return NULL
 		}
 	}
@@ -929,7 +937,7 @@ func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
 			annotations = PyDict_New()
 		}
 		if !annotations.IsNULL() {
-			if PyDict_SetItem(ts, dict, internedValue(ts, "__annotations_cache__"), annotations) != 0 {
+			if PyDict_SetItem(ts, dict, _Py_ID.__annotations_cache__.value(), annotations) != 0 {
 				annotations = NULL
 			} else {
 				PyType_Modified(ts, type_)
@@ -957,9 +965,9 @@ func type_set_annotations(ts *ThreadState, tp, value Value, closure any) int {
 	if result != 0 {
 		// If __annotations__ is currently in the dict, we update it,
 		if !value.IsNULL() {
-			result = PyDict_SetItem(ts, dict, internedValue(ts, "__annotations__"), value)
+			result = PyDict_SetItem(ts, dict, _Py_ID.__annotations__.value(), value)
 		} else {
-			result = PyDict_Pop(ts, dict, internedValue(ts, "__annotations__"), nil)
+			result = PyDict_Pop(ts, dict, _Py_ID.__annotations__.value(), nil)
 			if result == 0 {
 				// Somebody else just deleted it?
 				PyErr_SetString(ts, PyExc_AttributeError, "__annotations__")
@@ -970,15 +978,15 @@ func type_set_annotations(ts *ThreadState, tp, value Value, closure any) int {
 			return -1
 		}
 		// Also clear __annotations_cache__ just in case.
-		result = PyDict_Pop(ts, dict, internedValue(ts, "__annotations_cache__"), nil)
+		result = PyDict_Pop(ts, dict, _Py_ID.__annotations_cache__.value(), nil)
 	} else {
 		// Else we update only __annotations_cache__.
 		if !value.IsNULL() {
 			/* set */
-			result = PyDict_SetItem(ts, dict, internedValue(ts, "__annotations_cache__"), value)
+			result = PyDict_SetItem(ts, dict, _Py_ID.__annotations_cache__.value(), value)
 		} else {
 			/* delete */
-			result = PyDict_Pop(ts, dict, internedValue(ts, "__annotations_cache__"), nil)
+			result = PyDict_Pop(ts, dict, _Py_ID.__annotations_cache__.value(), nil)
 			if result == 0 {
 				PyErr_SetString(ts, PyExc_AttributeError, "__annotations__")
 				return -1
@@ -988,11 +996,11 @@ func type_set_annotations(ts *ThreadState, tp, value Value, closure any) int {
 	if result < 0 {
 		return -1
 	} else { // result can be 0 or 1
-		if PyDict_Pop(ts, dict, internedValue(ts, "__annotate_func__"), nil) < 0 {
+		if PyDict_Pop(ts, dict, _Py_ID.__annotate_func__.value(), nil) < 0 {
 			PyType_Modified(ts, type_)
 			return -1
 		}
-		if PyDict_Pop(ts, dict, internedValue(ts, "__annotate__"), nil) < 0 {
+		if PyDict_Pop(ts, dict, _Py_ID.__annotate__.value(), nil) < 0 {
 			PyType_Modified(ts, type_)
 			return -1
 		}
@@ -1008,7 +1016,7 @@ func type_get_type_params(ts *ThreadState, tp Value, closure any) Value {
 		return emptyTuple.value()
 	}
 	var params Value
-	if PyDict_GetItemRef(ts, t.TpDict.value(), internedValue(ts, "__type_params__"), &params) != 0 {
+	if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__type_params__.value(), &params) != 0 {
 		return params
 	}
 	return emptyTuple.value()
@@ -1028,7 +1036,7 @@ func type_set_type_params(ts *ThreadState, tp, value Value, closure any) int {
 		return -1
 	}
 	PyType_Modified(ts, t)
-	return PyDict_SetItem(ts, t.TpDict.value(), internedValue(ts, "__type_params__"), value)
+	return PyDict_SetItem(ts, t.TpDict.value(), _Py_ID.__type_params__.value(), value)
 }
 
 // type___instancecheck__ is type.__instancecheck__.
@@ -1140,7 +1148,7 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 		}
 
 		var meth Value
-		unbound := lookup_method(ts, obj, internedStr(ts, "__init__"), &meth)
+		unbound := lookup_method(ts, obj, _Py_ID.__init__, &meth)
 		if unbound < 0 {
 			return NULL
 		}
@@ -1401,7 +1409,7 @@ func tail_contains(tuple *TupleObject, whence int, o Value) bool {
 // class_name returns cls.__name__, or repr(cls).
 func class_name(ts *ThreadState, cls Value) Value {
 	var name Value
-	if PyObject_GetOptionalAttr(ts, cls, internedValue(ts, "__name__"), &name) == 0 {
+	if PyObject_GetOptionalAttr(ts, cls, _Py_ID.__name__.value(), &name) == 0 {
 		name = PyObject_Repr(ts, cls)
 	}
 	return name
@@ -1601,7 +1609,7 @@ func mro_invoke(ts *ThreadState, t *TypeObject) *TupleObject {
 	custom := !Py_IS_TYPE(typeValue(t), &PyType_Type)
 	var mroResult Value
 	if custom {
-		mroResult = call_method_noarg(ts, typeValue(t), internedStr(ts, "mro"))
+		mroResult = call_method_noarg(ts, typeValue(t), _Py_ID.mro)
 	} else {
 		mroResult = mro_implementation(ts, t)
 	}
@@ -1715,7 +1723,7 @@ func get_builtin_base_with_dict(t *TypeObject) *TypeObject {
 }
 
 func get_dict_descriptor(ts *ThreadState, t *TypeObject) Value {
-	descr := _PyType_Lookup(ts, t, internedStr(ts, "__dict__"))
+	descr := _PyType_Lookup(ts, t, _Py_ID.__dict__)
 	if descr.IsNULL() || !PyDescr_IsData(descr) {
 		return NULL
 	}
@@ -2043,7 +2051,7 @@ func type_new_set_name(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
 
 // type_new_set_module sets __module__ in the dict.
 func type_new_set_module(ts *ThreadState, dict *DictObject) int {
-	r := PyDict_Contains(ts, dict.value(), internedValue(ts, "__module__"))
+	r := PyDict_Contains(ts, dict.value(), _Py_ID.__module__.value())
 	if r < 0 {
 		return -1
 	}
@@ -2055,9 +2063,9 @@ func type_new_set_module(ts *ThreadState, dict *DictObject) int {
 		return 0
 	}
 	var module Value
-	r = PyDict_GetItemRef(ts, globals.value(), internedValue(ts, "__name__"), &module)
+	r = PyDict_GetItemRef(ts, globals.value(), _Py_ID.__name__.value(), &module)
 	if !module.IsNULL() {
-		r = PyDict_SetItem(ts, dict.value(), internedValue(ts, "__module__"), module)
+		r = PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), module)
 	}
 	return r
 }
@@ -2066,7 +2074,7 @@ func type_new_set_module(ts *ThreadState, dict *DictObject) int {
 // available, else to __name__.
 func type_new_set_ht_name(ts *ThreadState, t *TypeObject, dict *DictObject) int {
 	var qualname Value
-	if PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__qualname__"), &qualname) < 0 {
+	if PyDict_GetItemRef(ts, dict.value(), _Py_ID.__qualname__.value(), &qualname) < 0 {
 		return -1
 	}
 	if !qualname.IsNULL() {
@@ -2075,7 +2083,7 @@ func type_new_set_ht_name(ts *ThreadState, t *TypeObject, dict *DictObject) int 
 			return -1
 		}
 		t.HtQualname = asStr(qualname)
-		if PyDict_DelItem(ts, dict.value(), internedValue(ts, "__qualname__")) < 0 {
+		if PyDict_DelItem(ts, dict.value(), _Py_ID.__qualname__.value()) < 0 {
 			return -1
 		}
 	} else {
@@ -2086,7 +2094,7 @@ func type_new_set_ht_name(ts *ThreadState, t *TypeObject, dict *DictObject) int 
 
 // type_new_set_doc sets tp_doc to dict['__doc__'] when it is a str.
 func type_new_set_doc(ts *ThreadState, t *TypeObject, dict *DictObject) int {
-	doc := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__doc__"))
+	doc := PyDict_GetItemWithError(ts, dict.value(), _Py_ID.__doc__.value())
 	if doc.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return -1
@@ -2275,7 +2283,7 @@ func type_new_set_slots(ctx *type_new_ctx, t *TypeObject) {
 // type_new_set_classcell stores type in the class' cell if one is
 // supplied.
 func type_new_set_classcell(ts *ThreadState, t *TypeObject, dict *DictObject) int {
-	cell := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__classcell__"))
+	cell := PyDict_GetItemWithError(ts, dict.value(), _Py_ID.__classcell__.value())
 	if cell.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return -1
@@ -2288,11 +2296,11 @@ func type_new_set_classcell(ts *ThreadState, t *TypeObject, dict *DictObject) in
 		return -1
 	}
 	PyCell_Set(ts, cell, typeValue(t))
-	return PyDict_DelItem(ts, dict.value(), internedValue(ts, "__classcell__"))
+	return PyDict_DelItem(ts, dict.value(), _Py_ID.__classcell__.value())
 }
 
 func type_new_set_classdictcell(ts *ThreadState, dict *DictObject) int {
-	cell := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__classdictcell__"))
+	cell := PyDict_GetItemWithError(ts, dict.value(), _Py_ID.__classdictcell__.value())
 	if cell.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return -1
@@ -2306,7 +2314,7 @@ func type_new_set_classdictcell(ts *ThreadState, dict *DictObject) int {
 		return -1
 	}
 	PyCell_Set(ts, cell, dict.value())
-	return PyDict_DelItem(ts, dict.value(), internedValue(ts, "__classdictcell__"))
+	return PyDict_DelItem(ts, dict.value(), _Py_ID.__classdictcell__.value())
 }
 
 func type_new_set_attrs(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
@@ -2325,15 +2333,15 @@ func type_new_set_attrs(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
 	}
 	// Special-case __new__: if it's a plain function, make it a static
 	// function
-	if type_new_staticmethod(ts, dict, internedValue(ts, "__new__")) < 0 {
+	if type_new_staticmethod(ts, dict, _Py_ID.__new__.value()) < 0 {
 		return -1
 	}
 	// Special-case __init_subclass__ and __class_getitem__: if they are
 	// plain functions, make them classmethods
-	if type_new_classmethod(ts, dict, internedValue(ts, "__init_subclass__")) < 0 {
+	if type_new_classmethod(ts, dict, _Py_ID.__init_subclass__.value()) < 0 {
 		return -1
 	}
-	if type_new_classmethod(ts, dict, internedValue(ts, "__class_getitem__")) < 0 {
+	if type_new_classmethod(ts, dict, _Py_ID.__class_getitem__.value()) < 0 {
 		return -1
 	}
 	if type_new_descriptors(ts, ctx, t) < 0 {
@@ -2350,7 +2358,7 @@ func type_new_set_attrs(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
 }
 
 func type_new_get_slots(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) int {
-	slots := PyDict_GetItemWithError(ts, dict.value(), internedValue(ts, "__slots__"))
+	slots := PyDict_GetItemWithError(ts, dict.value(), _Py_ID.__slots__.value())
 	if slots.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return -1
@@ -2436,7 +2444,7 @@ func type_new_get_bases(ts *ThreadState, ctx *type_new_ctx, typ *Value) int {
 		if PyType_Check(base) {
 			continue
 		}
-		rc := PyObject_HasAttrWithError(ts, base, internedValue(ts, "__mro_entries__"))
+		rc := PyObject_HasAttrWithError(ts, base, _Py_ID.__mro_entries__.value())
 		if rc < 0 {
 			return -1
 		}
@@ -2515,7 +2523,7 @@ func type_new_set_names(ts *ThreadState, t *TypeObject) int {
 	i := 0
 	var key, value Value
 	for PyDict_Next(namesToSet, &i, &key, &value) {
-		setName := _PyObject_LookupSpecial(ts, value, internedStr(ts, "__set_name__"))
+		setName := _PyObject_LookupSpecial(ts, value, _Py_ID.__set_name__)
 		if setName.IsNULL() {
 			if PyErr_Occurred(ts) != nil {
 				return -1
@@ -2539,7 +2547,7 @@ func type_new_init_subclass(ts *ThreadState, t *TypeObject, kwds *DictObject) in
 	if super.IsNULL() {
 		return -1
 	}
-	fn := PyObject_GetAttr(ts, super, internedValue(ts, "__init_subclass__"))
+	fn := PyObject_GetAttr(ts, super, _Py_ID.__init_subclass__.value())
 	if fn.IsNULL() {
 		return -1
 	}
@@ -2850,7 +2858,7 @@ func type_prepare(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 func merge_class_dict(ts *ThreadState, dict, aclass Value) int {
 	// Merge in the type's dict (if any).
 	var classdict Value
-	if PyObject_GetOptionalAttr(ts, aclass, internedValue(ts, "__dict__"), &classdict) < 0 {
+	if PyObject_GetOptionalAttr(ts, aclass, _Py_ID.__dict__.value(), &classdict) < 0 {
 		return -1
 	}
 	if !classdict.IsNULL() {
@@ -2860,7 +2868,7 @@ func merge_class_dict(ts *ThreadState, dict, aclass Value) int {
 	}
 	// Recursively merge in the base types' (if any) dicts.
 	var bases Value
-	if PyObject_GetOptionalAttr(ts, aclass, internedValue(ts, "__bases__"), &bases) < 0 {
+	if PyObject_GetOptionalAttr(ts, aclass, _Py_ID.__bases__.value(), &bases) < 0 {
 		return -1
 	}
 	if !bases.IsNULL() {
@@ -3255,7 +3263,7 @@ func object___sizeof__(ts *ThreadState, self Value) Value {
 func object___dir__(ts *ThreadState, self Value) Value {
 	var dict, itsclass Value
 	// Get __dict__ (which may or may not be a real dict...)
-	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__dict__"), &dict) < 0 {
+	if PyObject_GetOptionalAttr(ts, self, _Py_ID.__dict__.value(), &dict) < 0 {
 		return NULL
 	}
 	if dict.IsNULL() {
@@ -3270,7 +3278,7 @@ func object___dir__(ts *ThreadState, self Value) Value {
 		return NULL
 	}
 	// Merge in attrs reachable from its class.
-	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__class__"), &itsclass) < 0 {
+	if PyObject_GetOptionalAttr(ts, self, _Py_ID.__class__.value(), &itsclass) < 0 {
 		return NULL
 	}
 	// XXX(tomer): Perhaps fall back to Py_TYPE(obj) if no __class__ exists?
@@ -3441,14 +3449,14 @@ var objreduce Value
 func import_copyreg(ts *ThreadState) Value {
 	// Try to fetch cached copy of copyreg from sys.modules first in an
 	// attempt to avoid the import overhead.
-	copyregModule := PyImport_GetModule(ts, internedValue(ts, "copyreg"))
+	copyregModule := PyImport_GetModule(ts, _Py_ID.copyreg.value())
 	if !copyregModule.IsNULL() {
 		return copyregModule
 	}
 	if PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	return PyImport_Import(ts, internedValue(ts, "copyreg"))
+	return PyImport_Import(ts, _Py_ID.copyreg.value())
 }
 
 // _PyType_GetSlotNames returns the names of the slots of cls and its
@@ -3457,7 +3465,7 @@ func _PyType_GetSlotNames(ts *ThreadState, cls *TypeObject) Value {
 	// Get the slot names from the cache in the class if possible.
 	dict := lookup_tp_dict(cls)
 	var slotnames Value
-	if PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__slotnames__"), &slotnames) < 0 {
+	if PyDict_GetItemRef(ts, dict.value(), _Py_ID.__slotnames__.value(), &slotnames) < 0 {
 		return NULL
 	}
 	if !slotnames.IsNULL() {
@@ -3478,7 +3486,7 @@ func _PyType_GetSlotNames(ts *ThreadState, cls *TypeObject) Value {
 	// Use _slotnames function from the copyreg module to find the slots
 	// by this class and its bases. This function will cache the result
 	// in __slotnames__.
-	slotnames = PyObject_CallMethodOneArg(ts, copyreg, internedValue(ts, "_slotnames"), typeValue(cls))
+	slotnames = PyObject_CallMethodOneArg(ts, copyreg, _Py_ID._slotnames.value(), typeValue(cls))
 	if slotnames.IsNULL() {
 		return NULL
 	}
@@ -3574,7 +3582,7 @@ func object_getstate_default(ts *ThreadState, obj Value, required bool) Value {
 // object_getstate returns the state of obj for pickle: what its
 // __getstate__ returns, passing required to object.__getstate__.
 func object_getstate(ts *ThreadState, obj Value, required bool) Value {
-	getstate := PyObject_GetAttr(ts, obj, internedValue(ts, "__getstate__"))
+	getstate := PyObject_GetAttr(ts, obj, _Py_ID.__getstate__.value())
 	if getstate.IsNULL() {
 		return NULL
 	}
@@ -3624,7 +3632,7 @@ func _PyObject_GetNewArguments(ts *ThreadState, obj Value, args, kwargs *Value) 
 
 	// We first attempt to fetch the arguments for __new__ by calling
 	// __getnewargs_ex__ on the object.
-	getnewargsEx := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__getnewargs_ex__"))
+	getnewargsEx := _PyObject_LookupSpecial(ts, obj, _Py_ID.__getnewargs_ex__)
 	if !getnewargsEx.IsNULL() {
 		newargs := _PyObject_CallNoArgs(ts, getnewargsEx)
 		if newargs.IsNULL() {
@@ -3665,7 +3673,7 @@ func _PyObject_GetNewArguments(ts *ThreadState, obj Value, args, kwargs *Value) 
 
 	// The object does not have __getnewargs_ex__ so we fallback on using
 	// __getnewargs__ instead.
-	getnewargs := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__getnewargs__"))
+	getnewargs := _PyObject_LookupSpecial(ts, obj, _Py_ID.__getnewargs__)
 	if !getnewargs.IsNULL() {
 		*args = _PyObject_CallNoArgs(ts, getnewargs)
 		if args.IsNULL() {
@@ -3713,7 +3721,7 @@ func _PyObject_GetItemsIter(ts *ThreadState, obj Value, listitems, dictitems *Va
 	if !PyDict_Check(obj) {
 		*dictitems = Py_None
 	} else {
-		items := PyObject_CallMethodNoArgs(ts, obj, internedValue(ts, "items"))
+		items := PyObject_CallMethodNoArgs(ts, obj, _Py_ID.items.value())
 		if items.IsNULL() {
 			*listitems = NULL
 			return -1
@@ -3747,7 +3755,7 @@ func reduce_newobj(ts *ThreadState, obj Value) Value {
 	}
 	hasargs := !args.IsNULL()
 	if kwargs.IsNULL() || PyDict_GET_SIZE(asDict(kwargs)) == 0 {
-		newobj = PyObject_GetAttr(ts, copyreg, internedValue(ts, "__newobj__"))
+		newobj = PyObject_GetAttr(ts, copyreg, _Py_ID.__newobj__.value())
 		if newobj.IsNULL() {
 			return NULL
 		}
@@ -3762,7 +3770,7 @@ func reduce_newobj(ts *ThreadState, obj Value) Value {
 		}
 		newargs = tupleFromSlice(items).value()
 	} else if !args.IsNULL() {
-		newobj = PyObject_GetAttr(ts, copyreg, internedValue(ts, "__newobj_ex__"))
+		newobj = PyObject_GetAttr(ts, copyreg, _Py_ID.__newobj_ex__.value())
 		if newobj.IsNULL() {
 			return NULL
 		}
@@ -3797,7 +3805,7 @@ func _common_reduce(ts *ThreadState, self Value, proto int) Value {
 		return NULL
 	}
 
-	return PyObject_CallMethodObjArgs(ts, copyreg, internedValue(ts, "_reduce_ex"), self, MakeInt(int64(proto)))
+	return PyObject_CallMethodObjArgs(ts, copyreg, _Py_ID._reduce_ex.value(), self, MakeInt(int64(proto)))
 }
 
 // object___reduce__ is object.__reduce__(): helper for pickle.
@@ -3817,12 +3825,12 @@ func object___reduce_ex__(ts *ThreadState, self, arg Value) Value {
 
 func object___reduce_ex___impl(ts *ThreadState, self Value, protocol int) Value {
 	var reduce Value
-	if PyObject_GetOptionalAttr(ts, self, internedValue(ts, "__reduce__"), &reduce) < 0 {
+	if PyObject_GetOptionalAttr(ts, self, _Py_ID.__reduce__.value(), &reduce) < 0 {
 		return NULL
 	}
 	if !reduce.IsNULL() {
 		cls := typeValue(Py_TYPE(self))
-		clsreduce := PyObject_GetAttr(ts, cls, internedValue(ts, "__reduce__"))
+		clsreduce := PyObject_GetAttr(ts, cls, _Py_ID.__reduce__.value())
 		if clsreduce.IsNULL() {
 			return NULL
 		}

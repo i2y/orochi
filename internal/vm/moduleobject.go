@@ -55,19 +55,19 @@ func module_init_dict(ts *ThreadState, mod *PyModuleObject, mdDict *DictObject, 
 		doc = Py_None
 	}
 	d := mdDict.value()
-	if PyDict_SetItem(ts, d, internedValue(ts, "__name__"), name) != 0 {
+	if PyDict_SetItem(ts, d, _Py_ID.__name__.value(), name) != 0 {
 		return -1
 	}
-	if PyDict_SetItem(ts, d, internedValue(ts, "__doc__"), doc) != 0 {
+	if PyDict_SetItem(ts, d, _Py_ID.__doc__.value(), doc) != 0 {
 		return -1
 	}
-	if PyDict_SetItem(ts, d, internedValue(ts, "__package__"), Py_None) != 0 {
+	if PyDict_SetItem(ts, d, _Py_ID.__package__.value(), Py_None) != 0 {
 		return -1
 	}
-	if PyDict_SetItem(ts, d, internedValue(ts, "__loader__"), Py_None) != 0 {
+	if PyDict_SetItem(ts, d, _Py_ID.__loader__.value(), Py_None) != 0 {
 		return -1
 	}
-	if PyDict_SetItem(ts, d, internedValue(ts, "__spec__"), Py_None) != 0 {
+	if PyDict_SetItem(ts, d, _Py_ID.__spec__.value(), Py_None) != 0 {
 		return -1
 	}
 	if PyUnicode_CheckExact(name) {
@@ -184,7 +184,7 @@ func PyModule_AddFunctions(ts *ThreadState, m Value, functions []PyMethodDef) in
 // PyModule_SetDocString sets the __doc__ of the module m.
 func PyModule_SetDocString(ts *ThreadState, m Value, doc string) int {
 	v := PyUnicode_FromString(doc)
-	if PyObject_SetAttr(ts, m, internedValue(ts, "__doc__"), v) != 0 {
+	if PyObject_SetAttr(ts, m, _Py_ID.__doc__.value(), v) != 0 {
 		return -1
 	}
 	return 0
@@ -208,7 +208,7 @@ func PyModule_GetNameObject(ts *ThreadState, mod Value) Value {
 	dict := asModule(mod).mdDict
 	var name Value
 	if dict != nil {
-		if PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__name__"), &name) > 0 {
+		if PyDict_GetItemRef(ts, dict.value(), _Py_ID.__name__.value(), &name) > 0 {
 			if PyUnicode_Check(name) {
 				return name
 			}
@@ -234,7 +234,7 @@ func _PyModule_GetFilenameObject(ts *ThreadState, mod Value) Value {
 		return Py_None
 	}
 	var fileobj Value
-	res := PyDict_GetItemRef(ts, dict.value(), internedValue(ts, "__file__"), &fileobj)
+	res := PyDict_GetItemRef(ts, dict.value(), _Py_ID.__file__.value(), &fileobj)
 	if res < 0 {
 		return NULL
 	}
@@ -401,7 +401,7 @@ func module_repr(ts *ThreadState, self Value) Value {
 // _module_repr_from_spec of Lib/importlib/_bootstrap.py gives it.
 func _PyImport_ImportlibModuleRepr(ts *ThreadState, m Value) Value {
 	if importlib := ts.interp.importlib; !importlib.IsNULL() {
-		return PyObject_CallMethodOneArg(ts, importlib, internedValue(ts, "_module_repr"), m)
+		return PyObject_CallMethodOneArg(ts, importlib, _Py_ID._module_repr.value(), m)
 	}
 	getattr := func(obj Value, name string, out *Value) int {
 		return PyObject_GetOptionalAttr(ts, obj, internedValue(ts, name), out)
@@ -540,7 +540,7 @@ func _PyModuleSpec_IsInitializing(ts *ThreadState, spec Value) int {
 		return 0
 	}
 	var value Value
-	rc := PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "_initializing"), &value)
+	rc := PyObject_GetOptionalAttr(ts, spec, _Py_ID._initializing.value(), &value)
 	if rc > 0 {
 		rc = PyObject_IsTrue(ts, value)
 	}
@@ -554,7 +554,7 @@ func _PyModuleSpec_IsUninitializedSubmodule(ts *ThreadState, spec, name Value) i
 		return 0
 	}
 	var value Value
-	rc := PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "_uninitialized_submodules"), &value)
+	rc := PyObject_GetOptionalAttr(ts, spec, _Py_ID._uninitialized_submodules.value(), &value)
 	if rc > 0 {
 		rc = PySequence_Contains(ts, value, name)
 	}
@@ -565,7 +565,7 @@ func _PyModuleSpec_IsUninitializedSubmodule(ts *ThreadState, spec, name Value) i
 // returns 1 when it is a location (a str), else 0, or -1 on error.
 func _PyModuleSpec_GetFileOrigin(ts *ThreadState, spec Value, pOrigin *Value) int {
 	var hasLocation Value
-	rc := PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "has_location"), &hasLocation)
+	rc := PyObject_GetOptionalAttr(ts, spec, _Py_ID.has_location.value(), &hasLocation)
 	if rc <= 0 {
 		return rc
 	}
@@ -579,7 +579,7 @@ func _PyModuleSpec_GetFileOrigin(ts *ThreadState, spec Value, pOrigin *Value) in
 	}
 	// has_location is true, so origin is a location
 	var origin Value
-	rc = PyObject_GetOptionalAttr(ts, spec, internedValue(ts, "origin"), &origin)
+	rc = PyObject_GetOptionalAttr(ts, spec, _Py_ID.origin.value(), &origin)
 	if rc <= 0 {
 		return rc
 	}
@@ -663,7 +663,7 @@ func _Py_module_getattro_impl(ts *ThreadState, m *PyModuleObject, name *StrObjec
 		PyErr_Clear(ts)
 	}
 	var getattr Value
-	if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__getattr__"), &getattr) < 0 {
+	if PyDict_GetItemRef(ts, m.mdDict.value(), _Py_ID.__getattr__.value(), &getattr) < 0 {
 		return NULL
 	}
 	if !getattr.IsNULL() {
@@ -681,7 +681,7 @@ func _Py_module_getattro_impl(ts *ThreadState, m *PyModuleObject, name *StrObjec
 		return NULL
 	}
 	var modName Value
-	if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__name__"), &modName) < 0 {
+	if PyDict_GetItemRef(ts, m.mdDict.value(), _Py_ID.__name__.value(), &modName) < 0 {
 		return NULL
 	}
 	if modName.IsNULL() || !PyUnicode_Check(modName) {
@@ -689,7 +689,7 @@ func _Py_module_getattro_impl(ts *ThreadState, m *PyModuleObject, name *StrObjec
 		return NULL
 	}
 	var spec Value
-	if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__spec__"), &spec) < 0 {
+	if PyDict_GetItemRef(ts, m.mdDict.value(), _Py_ID.__spec__.value(), &spec) < 0 {
 		return NULL
 	}
 	if spec.IsNULL() {
@@ -774,10 +774,10 @@ func _Py_module_getattro(ts *ThreadState, self Value, name *StrObject) Value {
 // keys of its dict.
 func module_dir(ts *ThreadState, self Value) Value {
 	var result Value
-	dict := PyObject_GetAttr(ts, self, internedValue(ts, "__dict__"))
+	dict := PyObject_GetAttr(ts, self, _Py_ID.__dict__.value())
 	if !dict.IsNULL() {
 		if PyDict_Check(dict) {
-			dirfunc := PyDict_GetItemWithError(ts, dict, internedValue(ts, "__dir__"))
+			dirfunc := PyDict_GetItemWithError(ts, dict, _Py_ID.__dir__.value())
 			if !dirfunc.IsNULL() {
 				result = _PyObject_CallNoArgs(ts, dirfunc)
 			} else if PyErr_Occurred(ts) == nil {
@@ -792,7 +792,7 @@ func module_dir(ts *ThreadState, self Value) Value {
 
 // module_get_dict returns the __dict__ of m, which must be a dict.
 func module_get_dict(ts *ThreadState, m Value) Value {
-	dict := PyObject_GetAttr(ts, m, internedValue(ts, "__dict__"))
+	dict := PyObject_GetAttr(ts, m, _Py_ID.__dict__.value())
 	if dict.IsNULL() {
 		return NULL
 	}
@@ -810,9 +810,9 @@ func module_get_annotate(ts *ThreadState, self Value, closure any) Value {
 		return NULL
 	}
 	var annotate Value
-	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate__"), &annotate) == 0 {
+	if PyDict_GetItemRef(ts, dict, _Py_ID.__annotate__.value(), &annotate) == 0 {
 		annotate = Py_None
-		if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate__"), annotate) == -1 {
+		if PyDict_SetItem(ts, dict, _Py_ID.__annotate__.value(), annotate) == -1 {
 			annotate = NULL
 		}
 	}
@@ -833,11 +833,11 @@ func module_set_annotate(ts *ThreadState, self, value Value, closure any) int {
 		PyErr_SetString(ts, PyExc_TypeError, "__annotate__ must be callable or None")
 		return -1
 	}
-	if PyDict_SetItem(ts, dict, internedValue(ts, "__annotate__"), value) == -1 {
+	if PyDict_SetItem(ts, dict, _Py_ID.__annotate__.value(), value) == -1 {
 		return -1
 	}
 	if !Is(value, Py_None) {
-		if PyDict_Pop(ts, dict, internedValue(ts, "__annotations__"), nil) == -1 {
+		if PyDict_Pop(ts, dict, _Py_ID.__annotations__.value(), nil) == -1 {
 			return -1
 		}
 	}
@@ -852,9 +852,9 @@ func module_get_annotations(ts *ThreadState, self Value, closure any) Value {
 		return NULL
 	}
 	var annotations Value
-	if PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotations__"), &annotations) == 0 {
+	if PyDict_GetItemRef(ts, dict, _Py_ID.__annotations__.value(), &annotations) == 0 {
 		var spec Value
-		if PyDict_GetItemRef(ts, m.mdDict.value(), internedValue(ts, "__spec__"), &spec) < 0 {
+		if PyDict_GetItemRef(ts, m.mdDict.value(), _Py_ID.__spec__.value(), &spec) < 0 {
 			return NULL
 		}
 		isInitializing := false
@@ -868,7 +868,7 @@ func module_get_annotations(ts *ThreadState, self Value, closure any) Value {
 			}
 		}
 		var annotate Value
-		annotateResult := PyDict_GetItemRef(ts, dict, internedValue(ts, "__annotate__"), &annotate)
+		annotateResult := PyDict_GetItemRef(ts, dict, _Py_ID.__annotate__.value(), &annotate)
 		if annotateResult < 0 {
 			return NULL
 		}
@@ -886,7 +886,7 @@ func module_get_annotations(ts *ThreadState, self Value, closure any) Value {
 		}
 		// Do not cache annotations if the module is still initializing
 		if !annotations.IsNULL() && !isInitializing {
-			if PyDict_SetItem(ts, dict, internedValue(ts, "__annotations__"), annotations) != 0 {
+			if PyDict_SetItem(ts, dict, _Py_ID.__annotations__.value(), annotations) != 0 {
 				annotations = NULL
 			}
 		}
@@ -903,18 +903,18 @@ func module_set_annotations(ts *ThreadState, self, value Value, closure any) int
 	var ret int
 	if !value.IsNULL() {
 		// set
-		ret = PyDict_SetItem(ts, dict, internedValue(ts, "__annotations__"), value)
+		ret = PyDict_SetItem(ts, dict, _Py_ID.__annotations__.value(), value)
 	} else {
 		// delete
-		ret = PyDict_Pop(ts, dict, internedValue(ts, "__annotations__"), nil)
+		ret = PyDict_Pop(ts, dict, _Py_ID.__annotations__.value(), nil)
 		if ret == 0 {
-			PyErr_SetObject(ts, PyExc_AttributeError, internedValue(ts, "__annotations__"))
+			PyErr_SetObject(ts, PyExc_AttributeError, _Py_ID.__annotations__.value())
 			ret = -1
 		} else if ret > 0 {
 			ret = 0
 		}
 	}
-	if ret == 0 && PyDict_Pop(ts, dict, internedValue(ts, "__annotate__"), nil) < 0 {
+	if ret == 0 && PyDict_Pop(ts, dict, _Py_ID.__annotate__.value(), nil) < 0 {
 		ret = -1
 	}
 	return ret

@@ -93,7 +93,7 @@ func _Py_HandleSystemExitAndKeyboardInterrupt(ts *ThreadState, exitcode_p *int) 
 
 	exc := PyErr_GetRaisedException(ts)
 
-	code := PyObject_GetAttr(ts, exc, internedValue(ts, "code"))
+	code := PyObject_GetAttr(ts, exc, _Py_ID.code.value())
 	if code.IsNULL() {
 		// If the exception has no 'code' attribute, print the exception below
 		PyErr_Clear(ts)
@@ -105,7 +105,7 @@ func _Py_HandleSystemExitAndKeyboardInterrupt(ts *ThreadState, exitcode_p *int) 
 	}
 
 	var sys_stderr Value
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stderr"), &sys_stderr) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stderr.value(), &sys_stderr) < 0 {
 		PyErr_Clear(ts)
 	} else if !sys_stderr.IsNULL() && !Is(sys_stderr, Py_None) {
 		if PyFile_WriteObject(ts, exc, sys_stderr, Py_PRINT_RAW) < 0 {
@@ -152,21 +152,21 @@ func _PyErr_PrintEx(ts *ThreadState, set_sys_last_vars int) {
 	}
 
 	if set_sys_last_vars != 0 {
-		if _PySys_SetAttr(ts, internedValue(ts, "last_exc"), exc) < 0 {
+		if _PySys_SetAttr(ts, _Py_ID.last_exc.value(), exc) < 0 {
 			PyErr_Clear(ts)
 		}
 		/* Legacy version: */
-		if _PySys_SetAttr(ts, internedValue(ts, "last_type"), typ) < 0 {
+		if _PySys_SetAttr(ts, _Py_ID.last_type.value(), typ) < 0 {
 			PyErr_Clear(ts)
 		}
-		if _PySys_SetAttr(ts, internedValue(ts, "last_value"), exc) < 0 {
+		if _PySys_SetAttr(ts, _Py_ID.last_value.value(), exc) < 0 {
 			PyErr_Clear(ts)
 		}
-		if _PySys_SetAttr(ts, internedValue(ts, "last_traceback"), tb) < 0 {
+		if _PySys_SetAttr(ts, _Py_ID.last_traceback.value(), tb) < 0 {
 			PyErr_Clear(ts)
 		}
 	}
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "excepthook"), &hook) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.excepthook.value(), &hook) < 0 {
 		PyErr_Clear(ts)
 	}
 	if _PySys_Audit(ts, "sys.excepthook", orNone(hook), typ, exc, tb) < 0 {
@@ -256,7 +256,7 @@ func print_exception_file_and_line(ts *ThreadState, ctx *exception_print_context
 	f := ctx.file
 
 	var tmp Value
-	res := PyObject_GetOptionalAttr(ts, *value_p, internedValue(ts, "print_file_and_line"), &tmp)
+	res := PyObject_GetOptionalAttr(ts, *value_p, _Py_ID.print_file_and_line.value(), &tmp)
 	if res <= 0 {
 		if res < 0 {
 			PyErr_Clear(ts)
@@ -266,12 +266,12 @@ func print_exception_file_and_line(ts *ThreadState, ctx *exception_print_context
 
 	var filename Value
 	lineno := 0
-	v := PyObject_GetAttr(ts, *value_p, internedValue(ts, "filename"))
+	v := PyObject_GetAttr(ts, *value_p, _Py_ID.filename.value())
 	if v.IsNULL() {
 		return -1
 	}
 	if Is(v, Py_None) {
-		filename = internedValue(ts, "<string>")
+		filename = _Py_STR.anon_string.value()
 	} else {
 		filename = v
 	}
@@ -297,15 +297,15 @@ func print_exception_message(ts *ThreadState, ctx *exception_print_context, typ 
 		return -1
 	}
 
-	modulename := PyObject_GetAttr(ts, typ, internedValue(ts, "__module__"))
+	modulename := PyObject_GetAttr(ts, typ, _Py_ID.__module__.value())
 	if modulename.IsNULL() || !PyUnicode_Check(modulename) {
 		PyErr_Clear(ts)
 		if PyFile_WriteString(ts, "<unknown>.", f) < 0 {
 			return -1
 		}
 	} else {
-		if !_PyUnicode_Equal(asStr(modulename), internedStr(ts, "builtins")) &&
-			!_PyUnicode_Equal(asStr(modulename), internedStr(ts, "__main__")) {
+		if !_PyUnicode_Equal(asStr(modulename), _Py_ID.builtins) &&
+			!_PyUnicode_Equal(asStr(modulename), _Py_ID.__main__) {
 			res := PyFile_WriteObject(ts, modulename, f, Py_PRINT_RAW)
 			if res < 0 {
 				return -1
@@ -553,7 +553,7 @@ fallback:
 // None.
 func PyErr_Display(ts *ThreadState, unused, value, tb Value) {
 	var file Value
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stderr"), &file) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stderr.value(), &file) < 0 {
 		exc := PyErr_GetRaisedException(ts)
 		stderr := sysConfigStderr(ts.interp)
 		pyObjectDump(ts, value, stderr)
@@ -710,7 +710,7 @@ func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []
 	}
 	taillen := len(tail)
 
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "path"), &syspath) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.path.value(), &syspath) < 0 {
 		PyErr_Clear(ts)
 		return nil, false
 	}
@@ -1196,15 +1196,15 @@ func write_unraisable_exc_file(ts *ThreadState, exc_type, exc_value, exc_tb, err
 		return -1
 	}
 
-	modulename := PyObject_GetAttr(ts, exc_type, internedValue(ts, "__module__"))
+	modulename := PyObject_GetAttr(ts, exc_type, _Py_ID.__module__.value())
 	if modulename.IsNULL() || !PyUnicode_Check(modulename) {
 		PyErr_Clear(ts)
 		if PyFile_WriteString(ts, "<unknown>", file) < 0 {
 			return -1
 		}
 	} else {
-		if !_PyUnicode_Equal(asStr(modulename), internedStr(ts, "builtins")) &&
-			!_PyUnicode_Equal(asStr(modulename), internedStr(ts, "__main__")) {
+		if !_PyUnicode_Equal(asStr(modulename), _Py_ID.builtins) &&
+			!_PyUnicode_Equal(asStr(modulename), _Py_ID.__main__) {
 			if PyFile_WriteObject(ts, modulename, file, Py_PRINT_RAW) < 0 {
 				return -1
 			}
@@ -1252,7 +1252,7 @@ func write_unraisable_exc_file(ts *ThreadState, exc_type, exc_value, exc_tb, err
 
 func write_unraisable_exc(ts *ThreadState, exc_type, exc_value, exc_tb, err_msg, obj Value) int {
 	var file Value
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "stderr"), &file) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.stderr.value(), &file) < 0 {
 		return -1
 	}
 	if file.IsNULL() || Is(file, Py_None) {
@@ -1345,7 +1345,7 @@ func format_unraisable_v(ts *ThreadState, format string, va []any, obj Value) {
 		goto error
 	}
 
-	if _PySys_GetOptionalAttr(ts, internedValue(ts, "unraisablehook"), &hook) < 0 {
+	if _PySys_GetOptionalAttr(ts, _Py_ID.unraisablehook.value(), &hook) < 0 {
 		haveErrMsgStr = false
 		obj = NULL
 		goto error

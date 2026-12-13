@@ -1265,7 +1265,7 @@ func math_ceil(ts *ThreadState, module, number Value) Value {
 	if PyFloat_CheckExact(number) {
 		x = PyFloat_AS_DOUBLE(number)
 	} else {
-		result := _PyObject_MaybeCallSpecialNoArgs(ts, number, internedStr(ts, "__ceil__"))
+		result := _PyObject_MaybeCallSpecialNoArgs(ts, number, _Py_ID.__ceil__)
 		if !result.IsNULL() {
 			return result
 		} else if PyErr_Occurred(ts) != nil {
@@ -1380,7 +1380,7 @@ func math_floor(ts *ThreadState, module, number Value) Value {
 	if PyFloat_CheckExact(number) {
 		x = PyFloat_AS_DOUBLE(number)
 	} else {
-		result := _PyObject_MaybeCallSpecialNoArgs(ts, number, internedStr(ts, "__floor__"))
+		result := _PyObject_MaybeCallSpecialNoArgs(ts, number, _Py_ID.__floor__)
 		if !result.IsNULL() {
 			return result
 		} else if PyErr_Occurred(ts) != nil {
@@ -2284,7 +2284,7 @@ func math_trunc(ts *ThreadState, module, x Value) Value {
 		return PyFloat_Type.NbInt(ts, x)
 	}
 
-	result := _PyObject_MaybeCallSpecialNoArgs(ts, x, internedStr(ts, "__trunc__"))
+	result := _PyObject_MaybeCallSpecialNoArgs(ts, x, _Py_ID.__trunc__)
 	if !result.IsNULL() {
 		return result
 	} else if PyErr_Occurred(ts) == nil {

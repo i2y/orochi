@@ -59,7 +59,7 @@ func dictOutcome(t *testing.T, ts *ThreadState, v Value) string {
 		t.Fatal("NULL without an exception")
 	}
 	var notes []string
-	if n := PyObject_GetAttr(ts, exc, internedValue(ts, "__notes__")); n.IsNULL() {
+	if n := PyObject_GetAttr(ts, exc, _Py_ID.__notes__.value()); n.IsNULL() {
 		PyErr_Clear(ts)
 	} else {
 		l := mustOK(t, ts, PySequence_List(ts, n))

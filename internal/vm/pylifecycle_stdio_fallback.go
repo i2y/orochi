@@ -72,7 +72,7 @@ func create_stdio_fallback(tstate *ThreadState, config *PyConfig, ioModule Value
 		mode = "r"
 	}
 	text := PyUnicode_FromString(mode)
-	if PyObject_SetAttr(tstate, stream, internedValue(tstate, "mode"), text) < 0 {
+	if PyObject_SetAttr(tstate, stream, _Py_ID.mode.value(), text) < 0 {
 		return NULL
 	}
 	return stream

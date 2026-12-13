@@ -524,7 +524,7 @@ func _Py_device_encoding(ts *ThreadState, fd int) Value {
 		preconfig = &rt.preconfig
 	}
 	if preconfig.Utf8Mode != 0 {
-		return internedValue(ts, "utf-8") // _Py_STR(utf_8)
+		return _Py_STR.utf_8.value()
 	}
 	return _Py_GetLocaleEncodingObject(ts)
 }

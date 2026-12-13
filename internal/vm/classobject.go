@@ -68,11 +68,11 @@ func PyMethod_New(ts *ThreadState, fn, self Value) Value {
 func method___reduce__(ts *ThreadState, self Value) Value {
 	funcself := PyMethod_GET_SELF(self)
 	fn := PyMethod_GET_FUNCTION(self)
-	funcname := PyObject_GetAttr(ts, fn, internedValue(ts, "__name__"))
+	funcname := PyObject_GetAttr(ts, fn, _Py_ID.__name__.value())
 	if funcname.IsNULL() {
 		return NULL
 	}
-	getattr := _PyEval_GetBuiltin(ts, internedStr(ts, "getattr"))
+	getattr := _PyEval_GetBuiltin(ts, _Py_ID.getattr)
 	if getattr.IsNULL() {
 		return NULL
 	}
@@ -85,7 +85,7 @@ func method___reduce__(ts *ThreadState, self Value) Value {
 // default __doc__ which should only be used for the class, not for
 // instances.
 func method_get_doc(ts *ThreadState, self Value, context any) Value {
-	return PyObject_GetAttr(ts, asMethod(self).imFunc, internedValue(ts, "__doc__"))
+	return PyObject_GetAttr(ts, asMethod(self).imFunc, _Py_ID.__doc__.value())
 }
 
 // method_getattro looks name up on the method type, then on the function.
@@ -152,8 +152,8 @@ func method_repr(ts *ThreadState, op Value) Value {
 	self, fn := a.imSelf, a.imFunc
 	var funcname Value
 	defname := "?"
-	if PyObject_GetOptionalAttr(ts, fn, internedValue(ts, "__qualname__"), &funcname) < 0 ||
-		(funcname.IsNULL() && PyObject_GetOptionalAttr(ts, fn, internedValue(ts, "__name__"), &funcname) < 0) {
+	if PyObject_GetOptionalAttr(ts, fn, _Py_ID.__qualname__.value(), &funcname) < 0 ||
+		(funcname.IsNULL() && PyObject_GetOptionalAttr(ts, fn, _Py_ID.__name__.value(), &funcname) < 0) {
 		return NULL
 	}
 	if !funcname.IsNULL() && !PyUnicode_Check(funcname) {
@@ -214,7 +214,7 @@ func PyInstanceMethod_Function(ts *ThreadState, im Value) Value {
 
 // instancemethod_get_doc is instancemethod.__doc__: the function's.
 func instancemethod_get_doc(ts *ThreadState, self Value, context any) Value {
-	return PyObject_GetAttr(ts, PyInstanceMethod_GET_FUNCTION(self), internedValue(ts, "__doc__"))
+	return PyObject_GetAttr(ts, PyInstanceMethod_GET_FUNCTION(self), _Py_ID.__doc__.value())
 }
 
 // instancemethod_getattro looks name up on the type, then on the function.
@@ -275,7 +275,7 @@ func instancemethod_repr(ts *ThreadState, self Value) Value {
 		return NULL
 	}
 	var funcname Value
-	if PyObject_GetOptionalAttr(ts, fn, internedValue(ts, "__name__"), &funcname) < 0 {
+	if PyObject_GetOptionalAttr(ts, fn, _Py_ID.__name__.value(), &funcname) < 0 {
 		return NULL
 	}
 	if !funcname.IsNULL() && !PyUnicode_Check(funcname) {

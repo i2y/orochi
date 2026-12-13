@@ -158,7 +158,7 @@ const abc_data_doc = "Internal state held by ABC machinery."
 // with an exception set.
 func _get_impl(ts *ThreadState, module, self Value) *_abc_data {
 	state := get_abc_state(ts, module)
-	impl := PyObject_GetAttr(ts, self, internedValue(ts, "_abc_impl")) // &_Py_ID(_abc_impl)
+	impl := PyObject_GetAttr(ts, self, _Py_ID._abc_impl.value())
 	if impl.IsNULL() {
 		return nil
 	}
@@ -359,7 +359,7 @@ func compute_abstract_methods(ts *ThreadState, self Value) int {
 	var ns, items, bases Value
 
 	/* Stage 1: direct abstract methods. */
-	ns = PyObject_GetAttr(ts, self, internedValue(ts, "__dict__")) // &_Py_ID(__dict__)
+	ns = PyObject_GetAttr(ts, self, _Py_ID.__dict__.value())
 	if ns.IsNULL() {
 		goto error
 	}
@@ -396,7 +396,7 @@ func compute_abstract_methods(ts *ThreadState, self Value) int {
 	}
 
 	/* Stage 2: inherited abstract methods. */
-	bases = PyObject_GetAttr(ts, self, internedValue(ts, "__bases__")) // &_Py_ID(__bases__)
+	bases = PyObject_GetAttr(ts, self, _Py_ID.__bases__.value())
 	if bases.IsNULL() {
 		goto error
 	}
@@ -409,7 +409,7 @@ func compute_abstract_methods(ts *ThreadState, self Value) int {
 		item := PyTuple_GET_ITEM(asTuple(bases), pos) // borrowed
 		var base_abstracts, iter Value
 
-		if PyObject_GetOptionalAttr(ts, item, internedValue(ts, "__abstractmethods__"),
+		if PyObject_GetOptionalAttr(ts, item, _Py_ID.__abstractmethods__.value(),
 			&base_abstracts) < 0 {
 			goto error
 		}
@@ -439,7 +439,7 @@ func compute_abstract_methods(ts *ThreadState, self Value) int {
 		}
 	}
 
-	if PyObject_SetAttr(ts, self, internedValue(ts, "__abstractmethods__"), abstracts) < 0 {
+	if PyObject_SetAttr(ts, self, _Py_ID.__abstractmethods__.value(), abstracts) < 0 {
 		goto error
 	}
 
@@ -472,7 +472,7 @@ func _abc__abc_init(ts *ThreadState, module, self Value) Value {
 	if data.IsNULL() {
 		return NULL
 	}
-	if PyObject_SetAttr(ts, self, internedValue(ts, "_abc_impl"), data) < 0 {
+	if PyObject_SetAttr(ts, self, _Py_ID._abc_impl.value(), data) < 0 {
 		return NULL
 	}
 	/* If __abc_tpflags__ & COLLECTION_FLAGS is set, then set the corresponding bit(s)
@@ -483,7 +483,7 @@ func _abc__abc_init(ts *ThreadState, module, self Value) Value {
 		cls := asType(self)
 		dict := _PyType_GetDict(cls)
 		flags := NULL
-		if PyDict_Pop(ts, dict.value(), internedValue(ts, "__abc_tpflags__"), &flags) < 0 {
+		if PyDict_Pop(ts, dict.value(), _Py_ID.__abc_tpflags__.value(), &flags) < 0 {
 			return NULL
 		}
 		if flags.IsNULL() || !PyLong_CheckExact(flags) {
@@ -597,7 +597,7 @@ func _abc__abc_instancecheck_impl(ts *ThreadState, module, self, instance Value)
 		return NULL
 	}
 
-	subclass = PyObject_GetAttr(ts, instance, internedValue(ts, "__class__")) // &_Py_ID(__class__)
+	subclass = PyObject_GetAttr(ts, instance, _Py_ID.__class__.value())
 	if subclass.IsNULL() {
 		return NULL
 	}
@@ -623,11 +623,11 @@ func _abc__abc_instancecheck_impl(ts *ThreadState, module, self, instance Value)
 			}
 		}
 		/* Fall back to the subclass check. */
-		result = PyObject_CallMethodOneArg(ts, self, internedValue(ts, "__subclasscheck__"),
+		result = PyObject_CallMethodOneArg(ts, self, _Py_ID.__subclasscheck__.value(),
 			subclass)
 		goto end
 	}
-	result = PyObject_CallMethodOneArg(ts, self, internedValue(ts, "__subclasscheck__"),
+	result = PyObject_CallMethodOneArg(ts, self, _Py_ID.__subclasscheck__.value(),
 		subclass)
 	if result.IsNULL() {
 		goto end
@@ -637,7 +637,7 @@ func _abc__abc_instancecheck_impl(ts *ThreadState, module, self, instance Value)
 	case -1:
 		result = NULL
 	case 0:
-		result = PyObject_CallMethodOneArg(ts, self, internedValue(ts, "__subclasscheck__"),
+		result = PyObject_CallMethodOneArg(ts, self, _Py_ID.__subclasscheck__.value(),
 			subtype)
 	case 1: // Nothing to do.
 	default:
@@ -723,7 +723,7 @@ func _abc__abc_subclasscheck_impl(ts *ThreadState, module, self, subclass Value)
 
 	/* 3. Check the subclass hook. */
 	ok = PyObject_CallMethodOneArg(ts,
-		self, internedValue(ts, "__subclasshook__"), subclass)
+		self, _Py_ID.__subclasshook__.value(), subclass)
 	if ok.IsNULL() {
 		goto end
 	}

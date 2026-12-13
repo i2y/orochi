@@ -3453,7 +3453,7 @@ func listiter_reduce_general(ts *ThreadState, _it Value, forward int) Value {
 	// orochi: Py_BuildValue's "N" returns NULL, keeping the exception,
 	// when _PyEval_GetBuiltin failed.
 	if forward != 0 {
-		iter = _PyEval_GetBuiltin(ts, internedStr(ts, "iter"))
+		iter = _PyEval_GetBuiltin(ts, _Py_ID.iter)
 		if iter.IsNULL() {
 			return NULL
 		}
@@ -3463,7 +3463,7 @@ func listiter_reduce_general(ts *ThreadState, _it Value, forward int) Value {
 			return PyTuple_Pack(iter, PyTuple_Pack(it.itSeq.value()), PyLong_FromSsize_t(idx))
 		}
 	} else {
-		iter = _PyEval_GetBuiltin(ts, internedStr(ts, "reversed"))
+		iter = _PyEval_GetBuiltin(ts, _Py_ID.reversed)
 		if iter.IsNULL() {
 			return NULL
 		}

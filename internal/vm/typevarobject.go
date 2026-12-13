@@ -761,9 +761,9 @@ func _Py_typing_type_repr(ts *ThreadState, writer *PyUnicodeWriter, p Value) int
 		return PyUnicodeWriter_WriteASCII(ts, writer, "None")
 	}
 
-	rc = PyObject_HasAttrWithError(ts, p, internedValue(ts, "__origin__"))
+	rc = PyObject_HasAttrWithError(ts, p, _Py_ID.__origin__.value())
 	if rc > 0 {
-		rc = PyObject_HasAttrWithError(ts, p, internedValue(ts, "__args__"))
+		rc = PyObject_HasAttrWithError(ts, p, _Py_ID.__args__.value())
 	}
 	if rc > 0 {
 		// It looks like a GenericAlias
@@ -773,13 +773,13 @@ func _Py_typing_type_repr(ts *ThreadState, writer *PyUnicodeWriter, p Value) int
 		goto exit
 	}
 
-	if PyObject_GetOptionalAttr(ts, p, internedValue(ts, "__qualname__"), &qualname) < 0 {
+	if PyObject_GetOptionalAttr(ts, p, _Py_ID.__qualname__.value(), &qualname) < 0 {
 		goto exit
 	}
 	if qualname.IsNULL() {
 		goto use_repr
 	}
-	if PyObject_GetOptionalAttr(ts, p, internedValue(ts, "__module__"), &module) < 0 {
+	if PyObject_GetOptionalAttr(ts, p, _Py_ID.__module__.value(), &module) < 0 {
 		goto exit
 	}
 	if module.IsNULL() || Is(module, Py_None) {
@@ -2499,20 +2499,20 @@ func typevarobject_type_from_spec(ts *ThreadState, spec *typevarobject_type_spec
 	dict := lookup_tp_dict(typ)
 	if typ.TpDoc != "" {
 		__doc__ := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__doc__"), __doc__) < 0 {
+		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), __doc__) < 0 {
 			return nil
 		}
 	}
 
 	// Set type.__module__
-	r := PyDict_Contains(ts, dict.value(), internedValue(ts, "__module__"))
+	r := PyDict_Contains(ts, dict.value(), _Py_ID.__module__.value())
 	if r < 0 {
 		return nil
 	}
 	if r == 0 {
 		if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
 			modname := PyUnicode_FromString(spec.name[:i])
-			if PyDict_SetItem(ts, dict.value(), internedValue(ts, "__module__"), modname) != 0 {
+			if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
 				return nil
 			}
 		} else {

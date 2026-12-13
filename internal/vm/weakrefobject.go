@@ -343,7 +343,7 @@ func weakref_repr(ts *ThreadState, self Value) Value {
 		return PyUnicode_FromFormat(ts, "<weakref at %p; dead>", self)
 	}
 
-	name := _PyObject_LookupSpecial(ts, obj, internedStr(ts, "__name__"))
+	name := _PyObject_LookupSpecial(ts, obj, _Py_ID.__name__)
 	var repr Value
 	if name.IsNULL() || !PyUnicode_Check(name) {
 		repr = PyUnicode_FromFormat(ts, "<weakref at %p; to '%T' at %p>",

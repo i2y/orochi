@@ -492,7 +492,7 @@ func _PyCodec_LookupTextEncoding(ts *ThreadState, encoding cstring,
 	 * attribute.
 	 */
 	if !PyTuple_CheckExact(codec) {
-		if PyObject_GetOptionalAttr(ts, codec, internedValue(ts, "_is_text_encoding"), &attr) < 0 {
+		if PyObject_GetOptionalAttr(ts, codec, _Py_ID._is_text_encoding.value(), &attr) < 0 {
 			return NULL
 		}
 		if !attr.IsNULL() {

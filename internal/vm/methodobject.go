@@ -241,7 +241,7 @@ func meth_get__qualname__(ts *ThreadState, self Value, closure any) Value {
 	} else {
 		typ = typeValue(Py_TYPE(m.mSelf))
 	}
-	typeQualname := PyObject_GetAttr(ts, typ, internedValue(ts, "__qualname__"))
+	typeQualname := PyObject_GetAttr(ts, typ, _Py_ID.__qualname__.value())
 	if typeQualname.IsNULL() {
 		return NULL
 	}
@@ -308,7 +308,7 @@ func meth_reduce(ts *ThreadState, self Value) Value {
 	if m.mSelf.IsNULL() || PyModule_Check(m.mSelf) {
 		return PyUnicode_FromString(m.mMl.MlName)
 	}
-	getattr := _PyEval_GetBuiltin(ts, internedStr(ts, "getattr"))
+	getattr := _PyEval_GetBuiltin(ts, _Py_ID.getattr)
 	if getattr.IsNULL() {
 		return NULL
 	}
