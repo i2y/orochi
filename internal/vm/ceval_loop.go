@@ -197,6 +197,57 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 					}
 				}
 
+			case bytecode.OpAddConst, bytecode.OpSubtractConst:
+				// A constant-operand form (bytecode.OpAddConst): small ints
+				// here; every other operand in the Add or Subtract after it,
+				// once the constant's register is written as LoadConst
+				// writes it.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					a, b := lhs.smallInt(), c.smallInt()
+					var z int64
+					var ok bool
+					if in.Op == bytecode.OpAddConst {
+						z = a + b
+						ok = (z > a) == (b > 0)
+					} else {
+						z = a - b
+						ok = (z < a) == (b > 0)
+					}
+					if ok {
+						regs[in.A] = MakeInt(z)
+						pc += 2
+						continue
+					}
+				}
+				pc++
+				continue
+
+			case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
+				// The comparisons' constant-operand forms, as above. With
+				// InstrFlagFusedBranch the form also takes the branch after
+				// the comparison.
+				c := code.coConsts.ObItem[in.C&0xffff]
+				regStore(regs, in.C>>16, c)
+				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
+					res := PyBool_FromLong(compareInt64(lhs.smallInt(), c.smallInt(), int(in.Op-bytecode.OpLtConst)))
+					regs[in.A] = res
+					if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
+						branch := instrAt(instrs, pc+2)
+						if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+							pc = int(branch.B)
+						} else {
+							pc += 3
+						}
+						continue
+					}
+					pc += 2
+					continue
+				}
+				pc++
+				continue
+
 			case bytecode.OpLoadInt:
 				regStore(regs, in.A, MakeInt(int64(in.B)))
 

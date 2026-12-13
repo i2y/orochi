@@ -251,5 +251,51 @@ func Validate(co *Code) error {
 	if err := validateDefiniteAssignment(co); err != nil {
 		return err
 	}
+	if err := validateConstForms(co); err != nil {
+		return err
+	}
 	return validateFusionFlags(co)
+}
+
+// validateConstForms checks that each constant-operand form (OpAddConst and
+// the rest) is followed by the instruction it stands for, which the eval
+// loop either skips or runs in its place, and that its packed operand names
+// a register and a constant.
+func validateConstForms(co *Code) error {
+	var entry []bool
+	n := len(co.Instrs)
+	for pc, in := range co.Instrs {
+		base, ok := ConstFormBase(in.Op)
+		if !ok {
+			continue
+		}
+		if entry == nil {
+			entry = fusionEntries(co.Instrs, co.Handlers)
+		}
+		bad := func(msg string) error {
+			return fmt.Errorf("bytecode: %s: instruction %d (%s): %s", co.Name, pc, in.Op, msg)
+		}
+		reg := in.C >> 16
+		if in.C < 0 || int(reg) >= len(co.LocalsPlusNames)+co.NRegs || int(in.C&0xffff) >= len(co.Consts) {
+			return bad("the constant operand is out of range")
+		}
+		if pc+1 >= n || entry[pc+1] {
+			return bad("the next instruction is a control-flow entry")
+		}
+		if next := co.Instrs[pc+1]; next.Op != base || next.A != in.A || next.B != in.B || next.C != reg || in.B == reg {
+			return bad("the next instruction is not the operation the form stands for")
+		}
+		if in.Flags&^InstrFlagFusedBranch != 0 {
+			return bad("the flags are not a branch certificate")
+		}
+		if in.Flags&InstrFlagFusedBranch != 0 {
+			if !isCompareOp(base) || pc+2 >= n || entry[pc+2] {
+				return bad("there is no fusible branch after the comparison")
+			}
+			if branch := co.Instrs[pc+2]; !isBranchOp(branch.Op) || branch.A != in.A {
+				return bad("the branch does not test the comparison")
+			}
+		}
+	}
+	return nil
 }

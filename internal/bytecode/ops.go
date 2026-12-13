@@ -230,6 +230,26 @@ const (
 	OpBinarySlice // A = B[C:C+1], where C and C+1 hold the start and the stop [BINARY_SLICE]
 	OpStoreSlice  // A[B:B+1] = C, where B and B+1 hold the start and the stop [STORE_SLICE]
 
+	// orochi's constant-operand forms, which no CPython instruction
+	// corresponds to. The compiler turns a LoadConst whose constant is the
+	// right operand of the next Add, Subtract or comparison into one of
+	// these and keeps that next instruction: C packs the constant's
+	// register (C>>16) and the constant's index in Consts (C&0xffff).
+	// When both operands are small ints, the form computes A = B op
+	// constant, stores the constant in its register as LoadConst does, and
+	// skips the next instruction (with InstrFlagFusedBranch, it also takes
+	// the branch after it). Otherwise it stores the constant and the next
+	// instruction runs as it would after LoadConst, so every other operand,
+	// error and traceback is that instruction's.
+	OpAddConst      // A = B + Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpSubtractConst // A = B - Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpLtConst       // A = B < Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpLeConst       // A = B <= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpEqConst       // A = B == Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpNeConst       // A = B != Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpGtConst       // A = B > Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+	OpGeConst       // A = B >= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
+
 	opCount
 )
 
@@ -382,4 +402,39 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpGetLen:                {OperandReg, OperandReg, OperandNone},
 	OpBinarySlice:           {OperandReg, OperandReg, OperandReg},
 	OpStoreSlice:            {OperandReg, OperandReg, OperandReg},
+	OpAddConst:              {OperandReg, OperandReg, OperandInt},
+	OpSubtractConst:         {OperandReg, OperandReg, OperandInt},
+	OpLtConst:               {OperandReg, OperandReg, OperandInt},
+	OpLeConst:               {OperandReg, OperandReg, OperandInt},
+	OpEqConst:               {OperandReg, OperandReg, OperandInt},
+	OpNeConst:               {OperandReg, OperandReg, OperandInt},
+	OpGtConst:               {OperandReg, OperandReg, OperandInt},
+	OpGeConst:               {OperandReg, OperandReg, OperandInt},
+}
+
+// ConstFormOf returns the constant-operand form (see OpAddConst) of an Add,
+// a Subtract or a comparison.
+func ConstFormOf(op Op) (Op, bool) {
+	switch {
+	case op == OpAdd:
+		return OpAddConst, true
+	case op == OpSubtract:
+		return OpSubtractConst, true
+	case op >= OpLt && op <= OpGe:
+		return OpLtConst + (op - OpLt), true
+	}
+	return 0, false
+}
+
+// ConstFormBase returns the operation a constant-operand form stands for.
+func ConstFormBase(op Op) (Op, bool) {
+	switch {
+	case op == OpAddConst:
+		return OpAdd, true
+	case op == OpSubtractConst:
+		return OpSubtract, true
+	case op >= OpLtConst && op <= OpGeConst:
+		return OpLt + (op - OpLtConst), true
+	}
+	return 0, false
 }

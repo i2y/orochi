@@ -136,6 +136,14 @@ var opNames = [...]string{
 	OpGetLen:                "GetLen",
 	OpBinarySlice:           "BinarySlice",
 	OpStoreSlice:            "StoreSlice",
+	OpAddConst:              "AddConst",
+	OpSubtractConst:         "SubtractConst",
+	OpLtConst:               "LtConst",
+	OpLeConst:               "LeConst",
+	OpEqConst:               "EqConst",
+	OpNeConst:               "NeConst",
+	OpGtConst:               "GtConst",
+	OpGeConst:               "GeConst",
 }
 
 // String returns the name of op.

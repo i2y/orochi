@@ -985,8 +985,16 @@ func markFusionFlags(co *bytecode.Code) {
 		switch in.Op {
 		case bytecode.OpLoadConst:
 			if (next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract || compare(next.Op)) && (next.B == in.A || next.C == in.A) {
-				in.Flags |= bytecode.InstrFlagFusedNext
-				if compare(next.Op) && branchOn(pc+2, next.A) {
+				branch := compare(next.Op) && branchOn(pc+2, next.A)
+				if form, ok := bytecode.ConstFormOf(next.Op); ok && next.C == in.A && next.B != in.A && in.A < 1<<15 && in.B < 1<<16 {
+					// The constant is the right operand: the operation
+					// becomes one instruction of its own, and the next one
+					// stays for the operands the form does not handle.
+					*in = bytecode.Instr{Op: form, A: next.A, B: next.B, C: in.A<<16 | in.B}
+				} else {
+					in.Flags |= bytecode.InstrFlagFusedNext
+				}
+				if branch {
 					in.Flags |= bytecode.InstrFlagFusedBranch
 				}
 			}

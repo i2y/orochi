@@ -92,6 +92,9 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 	case OpNegative, OpPositive, OpInvert, OpNot, OpToBool:
 		r = append(r, in.B)
 		w = append(w, in.A)
+	case OpAddConst, OpSubtractConst, OpLtConst, OpLeConst, OpEqConst, OpNeConst, OpGtConst, OpGeConst:
+		r = append(r, in.B)
+		w = append(w, in.C>>16, in.A)
 	case OpAdd, OpSubtract, OpMultiply, OpTrueDivide, OpFloorDivide, OpRemainder, OpPower,
 		OpLshift, OpRshift, OpAnd, OpOr, OpXor, OpMatrixMultiply,
 		OpInplaceAdd, OpInplaceSubtract, OpInplaceMultiply, OpInplaceTrueDivide,

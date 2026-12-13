@@ -963,6 +963,19 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	case bytecode.OpLoadConst:
 		v.wr(in.A, v.constKinds(v.consts[in.B]))
 
+	case bytecode.OpAddConst, bytecode.OpSubtractConst, bytecode.OpLtConst, bytecode.OpLeConst,
+		bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
+		// A constant-operand form reads B, stores the constant in its
+		// register as LoadConst does, and writes A; the instruction after
+		// it, which bytecode.Validate ties to it, does the rest.
+		if k := int(in.C & 0xffff); in.C < 0 || k >= len(v.consts) {
+			v.err = fmt.Errorf("bytecode: instruction %d: constant operand out of range", pc)
+			break
+		}
+		v.rd(in.B, 0, 0)
+		v.wr(in.C>>16, v.constKinds(v.consts[in.C&0xffff]))
+		v.wr(in.A, obj)
+
 	case bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
 		v.wr(in.A, avOf(mkOther))
 
@@ -1556,7 +1569,8 @@ func (v *marshalVerifier) precheck() error {
 			maxFlags = 3
 		case bytecode.OpLoadConst, bytecode.OpLoadGlobal,
 			bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe,
-			bytecode.OpIs, bytecode.OpIsNot:
+			bytecode.OpIs, bytecode.OpIsNot,
+			bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
 			// orochi's operation-specific fusion certificates. Their exact
 			// shapes are not opcode-wide invariants, so bytecode.Validate
 			// checks them against the following instructions and the
