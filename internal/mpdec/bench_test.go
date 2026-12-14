@@ -32,3 +32,19 @@ func BenchmarkMul(b *testing.B) {
 }
 
 func itoa(n int) string { return u64String(uint64(n)) }
+
+func benchUnary(b *testing.B, in string, prec int64, f func(a *Mpd, ctx *Context, st *uint32) Mpd) {
+	ctx := Defaultcontext()
+	ctx.Prec = prec
+	st := uint32(0)
+	a := QsetStringExact(in, &st)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		st = 0
+		f(&a, &ctx, &st)
+	}
+}
+
+func BenchmarkExp28(b *testing.B)  { benchUnary(b, "1.5", 28, Qexp) }
+func BenchmarkLn28(b *testing.B)   { benchUnary(b, "1.5", 28, Qln) }
+func BenchmarkSqrt28(b *testing.B) { benchUnary(b, "2", 28, Qsqrt) }
