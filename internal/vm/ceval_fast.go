@@ -8,6 +8,10 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
+// evalFastFailed is the pc that evalFast returns when an instruction it
+// completed raised: the exception is set and frame.instrPtr is the instruction.
+const evalFastFailed = -1
+
 // evalFast runs the instructions whose exact fast paths need no Go call.
 // pc is the pending instruction both inside the loop and at entry, matching
 // the slow switch's numbering. A return is with pc after the first pending
@@ -1537,11 +1541,12 @@ eval:
 			}
 
 		case bytecode.OpCallNative:
-			// evalFast holds its loop state in registers because it makes no
-			// call that Go would not inline: each call would spill that state
-			// around every instruction, slowing all of them. The calls of C
-			// functions are therefore the driver's (callNativeFast), and only
-			// the kinds that make none are written out here.
+			// The calls of C functions. This case holds the only call that
+			// evalFast makes: Go spills the loop state around a call, and
+			// the spills of a value that lives across several call sites
+			// move up to the block that dominates them all, which is the
+			// dispatch of every instruction. With one call site they stay
+			// in this case. The kinds with no call are written out first.
 			c := &code.coCaches[pc]
 			base := in.B
 			args0, total := base+2, in.C
@@ -1568,6 +1573,23 @@ eval:
 					pc++
 					continue
 				}
+			case cacheCallNativeIsinstance:
+				// CALL_ISINSTANCE, when the object's type is the class:
+				// the quick test that PyObject_IsInstance starts with.
+				if total == 2 && Is(c.value, regLoad(regs, base)) && Is(typeValue(Py_TYPE(regLoad(regs, args0))), regLoad(regs, args0+1)) {
+					regStore(regs, in.A, Py_True)
+					pc++
+					continue
+				}
+			}
+			switch callNativeRun(ts, frame, in, c, pc, regs, args0, total, true) {
+			case nativeCallHit:
+				pc++
+				continue
+			case nativeCallFail:
+				// The exception is set and frame.instrPtr is this
+				// instruction: the driver unwinds from it.
+				return frame, evalFastFailed, regs
 			}
 
 		case bytecode.OpReturn:

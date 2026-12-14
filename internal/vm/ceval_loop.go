@@ -185,6 +185,11 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 resume:
 	for {
 		frame, pc, regs = evalFast(ts, frame, pc, regs)
+		if pc == evalFastFailed {
+			pc = frame.instrPtr
+			mode = loopError
+			goto handle
+		}
 		code := asCode(frame.fExecutable)
 		instrs := code.code
 		// evalFast returns with pc after the pending instruction; the slow
