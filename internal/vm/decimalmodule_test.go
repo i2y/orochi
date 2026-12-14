@@ -595,3 +595,16 @@ show('sum', lambda: (Decimal('1.5') + Decimal('2.5')).__sizeof__())
 show('div', lambda: Context(prec=100).divide(1, 3).__sizeof__())
 `)
 }
+
+// The types the module creates from specs have __module__ in their dicts.
+func TestDecimalTypeModuleAttribute(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+c = getcontext()
+for t in [Decimal, Context, type(c.flags).__bases__[0], type(localcontext()), decimal.DecimalTuple,
+          decimal.DecimalException, decimal.Overflow, decimal.InvalidOperation, decimal.FloatOperation]:
+    print(t.__name__, t.__module__, t.__qualname__, '__module__' in vars(t), repr(t))
+show('dict-module', lambda: (vars(Decimal)['__module__'], vars(Context)['__module__']))
+class Sub(Decimal): pass
+show('sub', lambda: (Sub.__module__, '__module__' in vars(Sub), Sub.__qualname__))
+`)
+}
