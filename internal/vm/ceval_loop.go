@@ -1339,6 +1339,9 @@ resume:
 					res = PyBool_FromLong(lhs.smallInt() == rhs.smallInt())
 				} else if lhs.O == floatObject && rhs.O == floatObject {
 					res = PyBool_FromLong(lhs.inlineFloat() == rhs.inlineFloat())
+				} else if lhs.O.ObType == &PyUnicode_Type && rhs.O.ObType == &PyUnicode_Type {
+					// COMPARE_OP_STR
+					res = PyBool_FromLong(unicode_eq(asStr(lhs), asStr(rhs)))
 				} else {
 					res = richCompareSlow(ts, lhs, rhs, Py_EQ)
 					if res.IsNULL() {
@@ -1368,6 +1371,9 @@ resume:
 					res = PyBool_FromLong(lhs.smallInt() != rhs.smallInt())
 				} else if lhs.O == floatObject && rhs.O == floatObject {
 					res = PyBool_FromLong(lhs.inlineFloat() != rhs.inlineFloat())
+				} else if lhs.O.ObType == &PyUnicode_Type && rhs.O.ObType == &PyUnicode_Type {
+					// COMPARE_OP_STR
+					res = PyBool_FromLong(!unicode_eq(asStr(lhs), asStr(rhs)))
 				} else {
 					res = richCompareSlow(ts, lhs, rhs, Py_NE)
 					if res.IsNULL() {

@@ -456,6 +456,37 @@ eval:
 				case bytecode.OpGe:
 					truth = a >= b
 				}
+			} else if lhs.O.ObType == &PyUnicode_Type && rhs.O.ObType == &PyUnicode_Type && (in.Op == bytecode.OpEq || in.Op == bytecode.OpNe) {
+				// COMPARE_OP_STR: two exact strs. The same object is equal;
+				// strs of another kind or length, or whose computed hashes
+				// differ, are not. The comparison of the bytes is a call,
+				// which the driver makes (PyUnicode_RichCompare).
+				a, b := (*StrObject)(unsafe.Pointer(lhs.O)), (*StrObject)(unsafe.Pointer(rhs.O))
+				switch {
+				case a == b || len(a.data) == 0 && a.kind == b.kind && len(b.data) == 0:
+					truth = in.Op == bytecode.OpEq
+				case a.kind != b.kind || len(a.data) != len(b.data) || a.hash != b.hash && a.hash != -1 && b.hash != -1:
+					truth = in.Op == bytecode.OpNe
+				case len(a.data) <= 16:
+					// the bytes, without a call: two loads that overlap (a
+					// single byte for one)
+					n := len(a.data)
+					pa, pb := unsafe.Pointer(unsafe.StringData(a.data)), unsafe.Pointer(unsafe.StringData(b.data))
+					var eq bool
+					switch {
+					case n >= 8:
+						eq = *(*uint64)(pa) == *(*uint64)(pb) && *(*uint64)(unsafe.Add(pa, n-8)) == *(*uint64)(unsafe.Add(pb, n-8))
+					case n >= 4:
+						eq = *(*uint32)(pa) == *(*uint32)(pb) && *(*uint32)(unsafe.Add(pa, n-4)) == *(*uint32)(unsafe.Add(pb, n-4))
+					case n >= 2:
+						eq = *(*uint16)(pa) == *(*uint16)(pb) && *(*uint16)(unsafe.Add(pa, n-2)) == *(*uint16)(unsafe.Add(pb, n-2))
+					default:
+						eq = *(*byte)(pa) == *(*byte)(pb)
+					}
+					truth = eq == (in.Op == bytecode.OpEq)
+				default:
+					fast = false
+				}
 			} else {
 				fast = false
 			}
