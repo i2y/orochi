@@ -551,9 +551,6 @@ func _PyUnicode_AsASCIIString(ts *ThreadState, unicode Value, errors cstring) Va
 // PyUnicode_FromEncodedObject decodes the bytes-like object obj with
 // encoding and errors (see PyUnicode_Decode).
 func PyUnicode_FromEncodedObject(ts *ThreadState, obj Value, encoding, errors cstring) Value {
-	var buffer Py_buffer
-	var v Value
-
 	if obj.IsNULL() {
 		PyErr_BadInternalCall(ts)
 		return NULL
@@ -577,6 +574,17 @@ func PyUnicode_FromEncodedObject(ts *ThreadState, obj Value, encoding, errors cs
 			"decoding str is not supported")
 		return NULL
 	}
+
+	return unicodeFromEncodedBuffer(ts, obj, encoding, errors)
+}
+
+// unicodeFromEncodedBuffer is the rest of PyUnicode_FromEncodedObject: obj
+// is neither a bytes nor a str. orochi: it is a function of its own so that
+// the Py_buffer, which escapes to the heap when its address is passed on,
+// is not allocated to decode a bytes, the common case.
+func unicodeFromEncodedBuffer(ts *ThreadState, obj Value, encoding, errors cstring) Value {
+	var buffer Py_buffer
+	var v Value
 
 	/* Retrieve a bytes buffer view through the PEP 3118 buffer interface */
 	if PyObject_GetBuffer(ts, obj, &buffer, PyBUF_SIMPLE) < 0 {
