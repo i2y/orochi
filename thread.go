@@ -21,6 +21,13 @@ type Thread struct {
 	interp *Interpreter
 	ts     *vm.ThreadState
 	active atomic.Bool
+
+	// detached is set while the function of Detach runs.
+	detached atomic.Bool
+	// parent is the Thread of the Run that was active on this goroutine
+	// when this Thread's Run began. That is possible only while the
+	// parent's thread state is detached (see Interpreter.enterRun).
+	parent *Thread
 }
 
 func (t *Thread) check() {
@@ -31,8 +38,71 @@ func (t *Thread) check() {
 		panic("orochi: Thread used after its interpreter was closed")
 	}
 	if !vm.PyThreadState_IsAttached(t.ts) {
-		panic("orochi: Thread used while it does not hold the GIL")
+		if t.detached.Load() {
+			panic("orochi: Thread used inside the function of Thread.Detach, which runs without the GIL; use it after Detach returns")
+		}
+		panic("orochi: Thread used while it does not hold the GIL (for example, inside the function of Thread.Detach)")
 	}
+}
+
+// Detach calls fn with the thread detached from the interpreter, and
+// attaches it again when fn returns. With a GIL, detaching releases it, so
+// the interpreter's other Python threads and Runs proceed while fn blocks.
+// It is for Go code that blocks or computes for long and needs no Python:
+// a read from a socket, a wait on a channel or a lock, a call into a
+// library. It is the counterpart of Py_BEGIN_ALLOW_THREADS and
+// Py_END_ALLOW_THREADS (PyEval_SaveThread and PyEval_RestoreThread) and of
+// Python::detach in PyO3. The contract is stated as detaching, not as
+// releasing the GIL, so that it stays true if orochi later runs threads
+// without a GIL: free-threaded CPython keeps the same functions and
+// detaches the thread state there too.
+//
+// While fn runs, nothing of the interpreter may be used: not t, not any
+// other Thread of the interpreter, not Args, and not the contents of an
+// Object (the Python threads that now run may change it). IsNone and Is,
+// which read no interpreter state, are allowed. Copy what fn needs out of
+// Python objects before Detach (Bytes, String, Int, ToGo) and make Python
+// objects of its results after. Using t inside fn panics with a message that
+// names Detach, from the check that every Thread operation makes; it is a
+// panic, not memory corruption. Use from another goroutine remains the
+// undetected data race that Thread documents.
+//
+// fn may call Interpreter.Run on its goroutine: the goroutine holds no GIL
+// there, so the Run takes it, as a callback into PyGILState_Ensure does,
+// with a thread state and Thread of its own; t stays detached until Detach
+// returns. Detach cannot be nested on one Thread: t.Detach inside fn
+// panics. The Thread of a Run that fn started may Detach itself.
+//
+// If fn panics, or calls runtime.Goexit, Detach attaches the thread again
+// before it leaves, so a recover in the Run callback or the host function
+// finds the Thread usable, and Run releases the GIL as it does when fn
+// returns an error.
+//
+// Detach does not look at what happened meanwhile. The signals, asynchronous
+// exceptions and pending calls that arrived are acted on at the thread's
+// next eval breaker check, as after PyEval_RestoreThread: when the host
+// function returns to the Python code that called it, or when the Run
+// callback next runs Python code. A KeyboardInterrupt or other asynchronous
+// exception surfaces from that Python call or statement, not from Detach.
+// Python signal handlers run only in the main thread, which a Run's thread is
+// not. Run's ctx does not interrupt fn: make fn watch its own context or
+// channel.
+func (t *Thread) Detach(fn func()) {
+	if t != nil && t.detached.Load() {
+		panic("orochi: Thread.Detach called inside the function of Thread.Detach; the thread is already detached")
+	}
+	t.check()
+	if fn == nil {
+		panic("orochi: Detach function is nil")
+	}
+	ts := t.ts
+	t.detached.Store(true)
+	vm.PyEval_SaveThread(ts)
+	defer func() {
+		vm.PyEval_RestoreThread(ts)
+		t.detached.Store(false)
+	}()
+	fn()
 }
 
 func (t *Thread) wrap(v vm.Value) Object {

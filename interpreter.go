@@ -71,7 +71,7 @@ type Interpreter struct {
 	closed       bool
 	closedAtomic atomic.Bool
 	runs         int
-	active       map[uint64]int
+	active       map[uint64]*Thread // innermost Run's Thread per goroutine
 
 	closeMu sync.Mutex
 
@@ -116,7 +116,7 @@ func New(opts Options) (*Interpreter, error) {
 
 	baseLen := len(vm.PyImport_Inittab)
 	interp := &Interpreter{
-		active:      make(map[uint64]int),
+		active:      make(map[uint64]*Thread),
 		inittabBase: baseLen,
 		modules:     append([]*Module(nil), opts.Modules...),
 	}
@@ -268,6 +268,9 @@ func (i *Interpreter) Close() error {
 // fn has returned, after Close, or while it does not hold the GIL panics;
 // using it from another goroutine while fn runs is a data race that is not
 // detected, as with a CPython PyThreadState used from another C thread.
+// A Run on a goroutine that already is in a Run fails, because that
+// goroutine holds the GIL, unless the enclosing Run's thread is detached:
+// inside the function of Thread.Detach the nested Run takes the GIL itself.
 //
 // Phase 1 does not cancel running Python code: ctx is checked before Run
 // starts, but cancellation while fn runs is reserved for the cancellation
@@ -286,17 +289,18 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		return err
 	}
 	gid := goroutineID()
-	if err := i.enterRun(gid); err != nil {
+	thread := &Thread{interp: i}
+	if err := i.enterRun(gid, thread); err != nil {
 		return err
 	}
-	defer i.leaveRun(gid)
+	defer i.leaveRun(gid, thread)
 
 	ts := vm.PyThreadState_New(i.vmInterp)
 	if ts == nil {
 		return fmt.Errorf("orochi: cannot create Python thread state")
 	}
+	thread.ts = ts
 	vm.PyEval_AcquireThread(ts)
-	thread := &Thread{interp: i, ts: ts}
 	thread.active.Store(true)
 	defer func() {
 		thread.active.Store(false)
@@ -311,26 +315,34 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	return err
 }
 
-func (i *Interpreter) enterRun(gid uint64) error {
+// enterRun registers thread as the innermost Run of goroutine gid. A Run may
+// begin on a goroutine that already has one only while that Run's thread
+// state is detached, inside Thread.Detach: the goroutine holds no GIL then,
+// and the new Run takes it. Otherwise the goroutine holds the GIL, which the
+// new Run would wait for forever, and enterRun refuses.
+func (i *Interpreter) enterRun(gid uint64, thread *Thread) error {
 	i.stateMu.Lock()
 	defer i.stateMu.Unlock()
 	if i.closing || i.closed {
 		return fmt.Errorf("orochi: interpreter is closed")
 	}
-	if i.active[gid] != 0 {
-		return fmt.Errorf("orochi: nested Run on the same goroutine; use the *Thread passed to the host function or Run callback")
+	if outer := i.active[gid]; outer != nil {
+		if outer.ts == nil || vm.PyThreadState_IsAttached(outer.ts) {
+			return fmt.Errorf("orochi: nested Run on the same goroutine; use the *Thread passed to the host function or Run callback")
+		}
+		thread.parent = outer
 	}
-	i.active[gid]++
+	i.active[gid] = thread
 	i.runs++
 	return nil
 }
 
-func (i *Interpreter) leaveRun(gid uint64) {
+func (i *Interpreter) leaveRun(gid uint64, thread *Thread) {
 	i.stateMu.Lock()
-	if i.active[gid] <= 1 {
-		delete(i.active, gid)
+	if thread.parent != nil {
+		i.active[gid] = thread.parent
 	} else {
-		i.active[gid]--
+		delete(i.active, gid)
 	}
 	if i.runs > 0 {
 		i.runs--

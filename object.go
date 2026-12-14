@@ -5,7 +5,12 @@
 // interpreter's GIL. Concurrent Runs take turns on the GIL, as Python
 // threads do. A host function receives the Thread of its Python call, so it
 // must use that Thread rather than starting a nested Run. Run rejects a
-// nested call on the goroutine of an enclosing Run.
+// nested call on the goroutine of an enclosing Run, unless that Run's thread
+// is detached (see Thread.Detach).
+//
+// Go code that blocks, in a host function or in a Run, should call
+// Thread.Detach, which releases the GIL while it blocks, as C extensions do
+// with Py_BEGIN_ALLOW_THREADS.
 //
 // Objects are opaque strong references; Go's garbage collector owns their
 // storage. They may be kept between Runs, but every operation on them needs

@@ -154,6 +154,45 @@ func ExampleFuncOf() {
 	// Output: 42
 }
 
+// A host function that blocks in Go detaches its thread, so that the
+// interpreter's other Python threads run meanwhile. Here receive waits for a
+// value that a Python thread submits: without Detach, receive would keep the
+// GIL and the thread could never run.
+func ExampleThread_Detach() {
+	results := make(chan int64, 1)
+	submit := orochi.Func("submit", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+		var n int64
+		if err := args.Unpack("submit", &n); err != nil {
+			return orochi.Object{}, err
+		}
+		results <- n
+		return orochi.None, nil
+	})
+	receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+		var n int64
+		// No Python object or Thread operation inside: only Go values.
+		t.Detach(func() { n = <-results })
+		return t.NewInt(n), nil
+	})
+	module := orochi.NewModule("queue", orochi.Members{"submit": submit, "receive": receive})
+	interp := exampleInterpreter(func(opts *orochi.Options) {
+		opts.Modules = []*orochi.Module{module}
+	})
+	defer closeExample(interp)
+
+	err := interp.Exec(context.Background(), `import threading, queue
+worker = threading.Thread(target=lambda: queue.submit(6 * 7))
+worker.start()
+print(queue.receive())
+worker.join()
+`)
+	if err != nil {
+		panic(err)
+	}
+
+	// Output: 42
+}
+
 func ExampleException() {
 	interp := exampleInterpreter(nil)
 	defer closeExample(interp)

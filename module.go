@@ -113,9 +113,11 @@ type HostFunction struct {
 }
 
 // Func makes a Python builtin function named name from fn. fn receives the
-// Thread of the Python call; it must use that Thread and must not call Run.
-// Run detects the nested call when the host function runs on the goroutine
-// of an enclosing Run.
+// Thread of the Python call; it must use that Thread and must not call Run
+// while it holds the GIL. Run detects the nested call when the host function
+// runs on the goroutine of an enclosing Run. A host function that blocks
+// should do it inside Thread.Detach, which releases the GIL; Run is allowed
+// there.
 func Func(name string, fn func(*Thread, Args) (Object, error)) *HostFunction {
 	if name == "" {
 		panic("orochi: Func name is empty")

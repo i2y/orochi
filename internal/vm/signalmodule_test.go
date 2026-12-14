@@ -34,8 +34,9 @@ const (
 
 // signalChildModes are the checks that a child runs in Go.
 var signalChildModes = map[string]func(){
-	"fini": signalFiniChild,
-	"runs": signalRunsChild,
+	"fini":   signalFiniChild,
+	"runs":   signalRunsChild,
+	"detach": signalDetachChild,
 }
 
 // signalChildCheck runs the child's work when the test binary is a child
@@ -864,4 +865,90 @@ func signalRunsChild() {
 	if PyOS_getsig(int(unix.SIGUSR1)) == SIG_DFL {
 		fmt.Println("SIG_DFL")
 	}
+}
+
+// TestSignalWhileDetached checks what the public API's Thread.Detach relies
+// on: a signal that arrives while the main thread is detached (the thread
+// state saved with PyEval_SaveThread, as a host function that blocks in Go
+// does) runs its Python handler after PyEval_RestoreThread, at the next
+// eval breaker check, which is when the call returns to Python code. The
+// handler does not run in the detached region (no Python code can), and a
+// handler that raises makes the call that was detached raise.
+func TestSignalWhileDetached(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "detach", "")
+	want := "['before', 'handler', 'after']\nKeyboardInterrupt ['handler raises'] False\n"
+	if out != want || errOut != "" || end != "exit 0" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
+	}
+}
+
+// signalDetachChild defines detached_kill, a function of the main thread
+// that detaches, sends the process SIGUSR1, waits until the hub has tripped
+// the signal (so that it is pending when the thread attaches again) and
+// attaches again; and runs programs that call it.
+func signalDetachChild() {
+	ts := signalStart()
+	ml := &PyMethodDef{MlName: "detached_kill", MlFlags: METH_NOARGS,
+		MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+			state := sighub_state(ts.interp)
+			if state == nil {
+				fmt.Println("no signal state")
+				os.Exit(1)
+			}
+			trips := state.trips.Load()
+			saved := PyEval_SaveThread(ts)
+			if err := _PyOS_Kill(unix.Getpid(), int(unix.SIGUSR1)); err != nil {
+				fmt.Println(err)
+				os.Exit(1)
+			}
+			deadline := time.Now().Add(30 * time.Second)
+			for state.trips.Load() == trips {
+				if time.Now().After(deadline) {
+					fmt.Println("the signal was never tripped")
+					os.Exit(1)
+				}
+				time.Sleep(time.Millisecond)
+			}
+			PyEval_RestoreThread(saved)
+			return Py_None
+		})}
+	main := PyImport_AddModule(ts, "__main__")
+	if main.IsNULL() {
+		fmt.Println(formatExceptionForPanic(ts))
+		os.Exit(1)
+	}
+	globals := PyModule_GetDict(ts, main)
+	if PyDict_SetItemString(ts, globals, ml.MlName, PyCFunction_NewEx(ml, NULL, NULL)) < 0 {
+		fmt.Println(formatExceptionForPanic(ts))
+		os.Exit(1)
+	}
+	run := func(src string) {
+		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+			os.Exit(1)
+		}
+	}
+	run(`import _signal as s
+log = []
+s.signal(s.SIGUSR1, lambda n, f: log.append('handler'))
+log.append('before')
+detached_kill()
+log.append('after')
+print(log, flush=True)
+`)
+	run(`log = []
+def boom(n, f):
+    log.append('handler raises')
+    raise KeyboardInterrupt
+s.signal(s.SIGUSR1, boom)
+reached = False
+raised = None
+try:
+    detached_kill()
+    reached = True
+except KeyboardInterrupt:
+    raised = 'KeyboardInterrupt'
+print(raised, log, reached, flush=True)
+`)
+	Py_FinalizeEx(ts)
 }
