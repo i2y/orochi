@@ -251,7 +251,10 @@ eval:
 			if value.IsNULL() {
 				return frame, pc + 1, regs
 			}
-			if pc+1 < len(instrs) {
+			// len(code.code), not len(instrs): the length of instrs is then
+			// dead in the whole loop, which spares a register and a stack
+			// slot across the call of OpCallNative.
+			if pc+1 < len(code.code) {
 				next := instrAt(instrs, pc+1)
 				if next.Op == bytecode.OpMove && int(next.B) == int(in.A) {
 					regs[next.A] = value
@@ -1582,7 +1585,24 @@ eval:
 					continue
 				}
 			}
-			switch callNativeRun(ts, frame, in, c, pc, regs, args0, total, true) {
+			// The call is as narrow as it can be, and little of the loop
+			// state is live across it. Go gives the loop's registers to
+			// values that the call's arguments do not want, so a call with
+			// many arguments makes extra moves in the integer cases, and
+			// each value live across it is stored before it and loaded
+			// after it. Hence callNativeRun takes the registers from the
+			// frame, returns ts (an argument that stays live across the
+			// call is stored at every entry of evalFast), and regs and
+			// code are read from the frame again (the slices would cost
+			// stack slots, a frame of more than 128 bytes another
+			// instruction at entry); instrs keeps its pointer, the load
+			// that dispatch waits for. Of the length of instrs nothing
+			// else is live, see OpCheckFast.
+			var res int
+			res, ts = callNativeRun(ts, frame, pc, in, c)
+			regs = frame.localsplus
+			code = asCode(frame.fExecutable)
+			switch res {
 			case nativeCallHit:
 				pc++
 				continue

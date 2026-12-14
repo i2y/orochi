@@ -142,7 +142,11 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		}
 
 	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast:
-		return callNativeRun(ts, frame, in, c, pc, regs, args0, total, exec)
+		if !exec {
+			return callNativeGuard(ts, c.kind, in, regs, args0, total)
+		}
+		r, _ := callNativeRun(ts, frame, pc, in, c)
+		return r
 
 	case cacheCallNativeBuiltinFastKw:
 		// CALL_BUILTIN_FAST_WITH_KEYWORDS
@@ -202,29 +206,34 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 	return nativeCallHit
 }
 
-// callNativeRun is callNativeFast for the kinds that run most often: the
-// builtin functions and the method descriptors of METH_O, METH_NOARGS and
-// METH_FASTCALL. evalFast calls it, and what it costs is paid by each call
-// of a C function, which is why it is not the larger callNativeFast (the
-// other kinds go there). args0 and total are what nativeCallArgs returns.
+// callNativeRun runs the OpCallNative in at pc, whose cache c is of one of
+// the kinds that run most often: the builtin functions and the method
+// descriptors of METH_O, METH_NOARGS and METH_FASTCALL (the other kinds go
+// to callNativeFast). It is the call that evalFast makes, and what it costs
+// is paid by each call of a C function, which is why it is not the larger
+// callNativeFast.
+//
+// It has few parameters, takes the registers from the frame and returns ts,
+// because the width of a call decides the register allocation of its caller
+// (see the call in evalFast). The dry run of fillNativeCallCache does not come
+// here: callNativeGuard has the guards.
 //
 //go:noinline
-func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, c *inlineCache, pc int, regs []Value, args0, total int32, exec bool) int {
+func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr, c *inlineCache) (int, *ThreadState) {
+	regs := frame.localsplus
+	args0, total := nativeCallArgs(regs, in)
 	callable := regLoad(regs, in.B)
 	var res Value
 	switch c.kind {
 	case cacheCallNativeBuiltinO:
 		// CALL_BUILTIN_O
 		if total != 1 || !Py_IS_TYPE(callable, &PyCFunction_Type) {
-			return nativeCallMiss
+			return nativeCallMiss, ts
 		}
 		cf := cast[PyCFunctionObject](callable.O)
 		ml := cf.mMl
 		if ml.MlFlags != METH_O || ts.cRecursionRemaining <= 0 {
-			return nativeCallMiss
-		}
-		if !exec {
-			return nativeCallHit
+			return nativeCallMiss, ts
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
@@ -232,15 +241,12 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	case cacheCallNativeBuiltinFast:
 		// CALL_BUILTIN_FAST
 		if !Py_IS_TYPE(callable, &PyCFunction_Type) {
-			return nativeCallMiss
+			return nativeCallMiss, ts
 		}
 		cf := cast[PyCFunctionObject](callable.O)
 		ml := cf.mMl
 		if ml.MlFlags != METH_FASTCALL {
-			return nativeCallMiss
-		}
-		if !exec {
-			return nativeCallHit
+			return nativeCallMiss, ts
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
@@ -248,16 +254,13 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	case cacheCallNativeMethodO:
 		// CALL_METHOD_DESCRIPTOR_O: total counts the descriptor's self.
 		if total != 2 || !Py_IS_TYPE(callable, &PyMethodDescr_Type) {
-			return nativeCallMiss
+			return nativeCallMiss, ts
 		}
 		md := cast[PyMethodDescrObject](callable.O)
 		self := regLoad(regs, args0)
 		ml := md.dMethod
 		if Py_TYPE(self) != md.dType || ml.MlFlags != METH_O || ts.cRecursionRemaining <= 0 {
-			return nativeCallMiss
-		}
-		if !exec {
-			return nativeCallHit
+			return nativeCallMiss, ts
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
@@ -265,16 +268,13 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	case cacheCallNativeMethodNoargs:
 		// CALL_METHOD_DESCRIPTOR_NOARGS
 		if total != 1 || !Py_IS_TYPE(callable, &PyMethodDescr_Type) {
-			return nativeCallMiss
+			return nativeCallMiss, ts
 		}
 		md := cast[PyMethodDescrObject](callable.O)
 		self := regLoad(regs, args0)
 		ml := md.dMethod
 		if Py_TYPE(self) != md.dType || ml.MlFlags != METH_NOARGS || ts.cRecursionRemaining <= 0 {
-			return nativeCallMiss
-		}
-		if !exec {
-			return nativeCallHit
+			return nativeCallMiss, ts
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
@@ -282,36 +282,73 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	case cacheCallNativeMethodFast:
 		// CALL_METHOD_DESCRIPTOR_FAST
 		if total == 0 || !Py_IS_TYPE(callable, &PyMethodDescr_Type) {
-			return nativeCallMiss
+			return nativeCallMiss, ts
 		}
 		md := cast[PyMethodDescrObject](callable.O)
 		self := regLoad(regs, args0)
 		ml := md.dMethod
 		if Py_TYPE(self) != md.dType || ml.MlFlags != METH_FASTCALL {
-			return nativeCallMiss
-		}
-		if !exec {
-			return nativeCallHit
+			return nativeCallMiss, ts
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcall)(ts, self, regs[args0+1:args0+total:args0+total])
 	default:
-		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, exec)
+		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, true), ts
 	}
 	// The result of a C function, as at the end of callNativeFast (a call
 	// of a helper for this costs each call a few percent).
 	if res.IsNULL() || !ts.currentException.IsNULL() {
 		res = _Py_CheckFunctionResult(ts, callable, res, "")
 		if res.IsNULL() {
-			return nativeCallFail
+			return nativeCallFail, ts
 		}
 	}
 	regStore(regs, in.A, res)
 	if ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
-		return nativeCallFail
+		return nativeCallFail, ts
 	}
-	return nativeCallHit
+	return nativeCallHit, ts
+}
+
+// callNativeGuard is the guard of the kinds of callNativeRun without the
+// call, for the dry run of fillNativeCallCache. It must agree with the guards
+// at the head of each case of callNativeRun.
+func callNativeGuard(ts *ThreadState, kind uint8, in *bytecode.Instr, regs []Value, args0, total int32) int {
+	callable := regLoad(regs, in.B)
+	switch kind {
+	case cacheCallNativeBuiltinO:
+		if total == 1 && Py_IS_TYPE(callable, &PyCFunction_Type) &&
+			cast[PyCFunctionObject](callable.O).mMl.MlFlags == METH_O && ts.cRecursionRemaining > 0 {
+			return nativeCallHit
+		}
+	case cacheCallNativeBuiltinFast:
+		if Py_IS_TYPE(callable, &PyCFunction_Type) && cast[PyCFunctionObject](callable.O).mMl.MlFlags == METH_FASTCALL {
+			return nativeCallHit
+		}
+	case cacheCallNativeMethodO:
+		if total == 2 && Py_IS_TYPE(callable, &PyMethodDescr_Type) {
+			md := cast[PyMethodDescrObject](callable.O)
+			if Py_TYPE(regLoad(regs, args0)) == md.dType && md.dMethod.MlFlags == METH_O && ts.cRecursionRemaining > 0 {
+				return nativeCallHit
+			}
+		}
+	case cacheCallNativeMethodNoargs:
+		if total == 1 && Py_IS_TYPE(callable, &PyMethodDescr_Type) {
+			md := cast[PyMethodDescrObject](callable.O)
+			if Py_TYPE(regLoad(regs, args0)) == md.dType && md.dMethod.MlFlags == METH_NOARGS && ts.cRecursionRemaining > 0 {
+				return nativeCallHit
+			}
+		}
+	case cacheCallNativeMethodFast:
+		if total != 0 && Py_IS_TYPE(callable, &PyMethodDescr_Type) {
+			md := cast[PyMethodDescrObject](callable.O)
+			if Py_TYPE(regLoad(regs, args0)) == md.dType && md.dMethod.MlFlags == METH_FASTCALL {
+				return nativeCallHit
+			}
+		}
+	}
+	return nativeCallMiss
 }
 
 // classifyNativeCall returns the kind of OpCallNative cache that suits a
