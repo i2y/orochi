@@ -189,14 +189,49 @@ def build_orochi(work, ident):
     return binary
 
 
-def relax(requirements):
-    """requirements.txt without the version pins (name and extras only)."""
-    out = []
-    for line in requirements.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            out.append(re.split(r"\s*(?:==|>=|<=|~=|!=|<|>)", line, maxsplit=1)[0])
-    return "\n".join(out) + "\n"
+def requirement_lines(text):
+    lines = (l.split("#", 1)[0].strip() for l in text.splitlines())
+    return [l for l in lines if l]
+
+
+def requirement_name(line):
+    return re.match(r"[A-Za-z0-9_.\-]+", line).group(0).lower().replace("_", "-")
+
+
+def relax(line):
+    """A requirement without its version pin (name and extras only)."""
+    return re.split(r"\s*(?:==|>=|<=|~=|!=|<|>)", line, maxsplit=1)[0]
+
+
+def install_requirements(args, base, site, req):
+    """pip install of the wheels of req into site. With --relax-pins, a pinned
+    requirement that has no wheel for this Python loses its pin (one at a time,
+    the others keep theirs). Returns (names of the relaxed requirements, None) or
+    (None, the first pip error)."""
+    lines = requirement_lines(open(req, encoding="utf-8").read())
+    pinned = {requirement_name(l) for l in lines if "==" in l}
+    relaxed = []
+    while True:
+        use = os.path.join(base, "requirements-used.txt")
+        with open(use, "w", encoding="utf-8") as f:
+            f.write("".join((relax(l) if requirement_name(l) in relaxed else l) + "\n" for l in lines))
+        shutil.rmtree(site, ignore_errors=True)
+        cmd = clean_env(passthrough=True) + [
+            args.cpython, "-I", "-m", "pip", "install", "--quiet",
+            "--disable-pip-version-check", "--no-input", "--upgrade",
+            "--only-binary=:all:", "--target", site, "-r", use]
+        rc, _, out, errtext = run_process(cmd, base, 1800, os.path.join(args.work, "tmp"))
+        with open(os.path.join(base, "pip.log"), "w", encoding="utf-8") as f:
+            f.write(out + errtext)
+        if rc == 0:
+            return relaxed, None
+        errors = [l for l in errtext.splitlines() if l.startswith("ERROR")]
+        err = (errors[0] if errors else (errtext.strip().splitlines() or ["pip failed"])[-1])[:300]
+        m = re.search(r"requirement ([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?==", errtext)
+        name = m and m.group(1).lower().replace("_", "-")
+        if not (args.relax_pins and name in pinned and name not in relaxed):
+            return None, err
+        relaxed.append(name)
 
 
 def setup_deps(args, bmdir):
@@ -214,8 +249,10 @@ def setup_deps(args, bmdir):
     base = os.path.join(args.work, "deps", bmdir)
     site, osite = os.path.join(base, "site"), os.path.join(base, "site-orochi")
     done, failed = os.path.join(base, "installed.txt"), os.path.join(base, "failed.txt")
-    if args.retry_deps and os.path.exists(failed):
+    if (args.retry_deps or args.reinstall_deps) and os.path.exists(failed):
         os.remove(failed)
+    if args.reinstall_deps and os.path.exists(done):
+        os.remove(done)
     if not os.path.exists(done):
         if os.path.exists(failed):
             with open(failed, encoding="utf-8") as f:
@@ -223,32 +260,13 @@ def setup_deps(args, bmdir):
             if mode == "relaxed" or not args.relax_pins:
                 return None, "", err.strip()
         os.makedirs(base, exist_ok=True)
-        ok, mode, err = False, "pinned", ""
-        for mode in (("pinned", "relaxed") if args.relax_pins else ("pinned",)):
-            shutil.rmtree(site, ignore_errors=True)
-            use = req
-            if mode == "relaxed":
-                use = os.path.join(base, "requirements-relaxed.txt")
-                with open(req, encoding="utf-8") as f, open(use, "w", encoding="utf-8") as g:
-                    g.write(relax(f.read()))
-            cmd = clean_env(passthrough=True) + [
-                args.cpython, "-I", "-m", "pip", "install", "--quiet",
-                "--disable-pip-version-check", "--no-input", "--upgrade",
-                "--only-binary=:all:", "--target", site, "-r", use]
-            rc, _, out, errtext = run_process(cmd, base, 1800, os.path.join(args.work, "tmp"))
-            with open(os.path.join(base, "pip.log"), "w", encoding="utf-8") as f:
-                f.write(out + errtext)
-            if rc == 0:
-                ok = True
-                break
-            lines = [l for l in errtext.splitlines() if l.startswith("ERROR")]
-            err = (lines[0] if lines else (errtext.strip().splitlines() or ["pip failed"])[-1])[:300]
-        if not ok:
+        relaxed, err = install_requirements(args, base, site, req)
+        if err:
             with open(failed, "w", encoding="utf-8") as f:
-                f.write(f"{mode}\n{err}\n")
+                f.write(f"{'relaxed' if args.relax_pins else 'pinned'}\n{err}\n")
             return None, "", err
         with open(done, "w", encoding="utf-8") as f:
-            f.write(mode + "\n" + "\n".join(sorted(
+            f.write(("relaxed: " + ", ".join(relaxed) if relaxed else "pinned") + "\n" + "\n".join(sorted(
                 n[:-len(".dist-info")] for n in os.listdir(site) if n.endswith(".dist-info"))) + "\n")
         natives = []
         for dp, dns, fns in os.walk(site):
@@ -266,8 +284,8 @@ def setup_deps(args, bmdir):
     with open(os.path.join(base, "native.txt"), encoding="utf-8") as f:
         natives = f.read().split()
     notes = []
-    if mode == "relaxed":
-        notes.append("pins relaxed")
+    if mode.startswith("relaxed"):
+        notes.append("pin dropped" + mode[len("relaxed"):])
     if natives:
         mods = sorted({n.split(os.sep)[0].split(".")[0] for n in natives})
         notes.append("compiled modules only for CPython: " + ", ".join(mods))
@@ -439,8 +457,9 @@ def main():
     ap.add_argument("--shim-target", type=float, default=0.2)
     ap.add_argument("--relax-pins", action="store_true", help="if a requirements.txt cannot be installed from wheels, retry without version pins")
     ap.add_argument("--retry-deps", action="store_true", help="retry dependency installs that failed before")
+    ap.add_argument("--reinstall-deps", action="store_true", help="install the dependencies of the selected rows again")
     ap.add_argument("--setup-only", action="store_true", help="build and install dependencies only")
-    ap.add_argument("--resume", action="store_true", help="skip rows that already have a JSON in the result directory")
+    ap.add_argument("--resume", action="store_true", help="skip rows that already have a JSON in the result directory (unless named)")
     ap.add_argument("--report-only", action="store_true", help="rewrite the report of an existing result directory (--label)")
     args = ap.parse_args()
 
@@ -473,7 +492,7 @@ def main():
         tmpdir = os.path.join(args.work, "tmp", "run")
         for n, row in enumerate(rows, 1):
             path = os.path.join(rowdir, row["name"] + ".json")
-            if args.resume and os.path.exists(path):
+            if args.resume and not args.names and os.path.exists(path):
                 continue
             s, note, err = sites[row["dir"]]
             if err:
@@ -491,7 +510,7 @@ def main():
                      f" {res['orochi']['error'] or res['cpython']['error'] or ''}"), flush=True)
 
     results = []
-    for row in rows if (args.names or not args.report_only) else all_rows:
+    for row in all_rows:
         path = os.path.join(rowdir, row["name"] + ".json")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
