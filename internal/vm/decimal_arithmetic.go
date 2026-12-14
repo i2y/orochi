@@ -116,7 +116,7 @@ func nmDecDivmod(ts *ThreadState, a, b Value) Value {
 func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	kwlist := []string{"exp", "rounding", "context"}
 	var expv, rounding, context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "O|OO:quantize", kwlist, &expv, &rounding, &context) {
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "O|OO", kwlist, &expv, &rounding, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -147,7 +147,7 @@ func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *D
 
 func ctxQuantize(ts *ThreadState, self Value, args *TupleObject) Value {
 	var av, bv Value
-	if !PyArg_ParseTuple(ts, args, "OO:quantize", &av, &bv) {
+	if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
 		return NULL
 	}
 	a := decConvertOp(ts, av, self, true)
@@ -193,7 +193,7 @@ func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
 func ctxPower(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var av, bv, cv Value
 	kwlist := []string{"a", "b", "modulo"}
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "OO|O:power", kwlist, &av, &bv, &cv) {
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "OO|O", kwlist, &av, &bv, &cv) {
 		return NULL
 	}
 	a := decConvertOp(ts, av, self, true)

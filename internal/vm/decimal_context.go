@@ -269,7 +269,7 @@ func contextInit(ts *ThreadState, self Value, args *TupleObject, kwds *DictObjec
 	kwlist := []string{"prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps"}
 	prec, rounding, emin, emax := Py_None, Py_None, Py_None, Py_None
 	capitals, clamp, status, traps := Py_None, Py_None, Py_None, Py_None
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OOOOOOOO:Context", kwlist,
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OOOOOOOO", kwlist,
 		&prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps) {
 		return -1
 	}

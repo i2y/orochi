@@ -5,7 +5,7 @@ import "github.com/i2y/orochi/internal/mpdec"
 
 // decMethodCtx resolves the optional context argument shared by most
 // Decimal methods (C's Dec_UnaryFuncVA/Dec_BinaryFuncVA machinery).
-func decMethodCtx(ts *ThreadState, args *TupleObject, kwargs *DictObject, name string, positional int, outs ...*Value) Value {
+func decMethodCtx(ts *ThreadState, args *TupleObject, kwargs *DictObject, positional int, outs ...*Value) Value {
 	names := []string{"other", "third"}
 	kwlist := make([]string, positional+1)
 	for i := 0; i < positional; i++ {
@@ -23,7 +23,7 @@ func decMethodCtx(ts *ThreadState, args *TupleObject, kwargs *DictObject, name s
 	}
 	var context Value
 	ptrs = append(ptrs, &context)
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, fmt+":"+name, kwlist, ptrs...) {
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, fmt, kwlist, ptrs...) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -34,16 +34,13 @@ func decMethodCtx(ts *ThreadState, args *TupleObject, kwargs *DictObject, name s
 	} else if !PyDecContext_Check(context) {
 		PyErr_SetString(ts, PyExc_TypeError, "optional argument must be a context")
 		return NULL
-	} else if !PyDecContext_Check(context) {
-		PyErr_SetString(ts, PyExc_TypeError, "optional argument must be a context")
-		return NULL
 	}
 	return context
 }
 
-func decUnaryVA(f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd, name string) methVarargsKw {
+func decUnaryVA(f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methVarargsKw {
 	return func(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-		context := decMethodCtx(ts, args, kwargs, name, 0)
+		context := decMethodCtx(ts, args, kwargs, 0)
 		if context.IsNULL() {
 			return NULL
 		}
@@ -53,10 +50,10 @@ func decUnaryVA(f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd, name stri
 	}
 }
 
-func decBinaryVA(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd, name string) methVarargsKw {
+func decBinaryVA(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methVarargsKw {
 	return func(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 		var other Value
-		context := decMethodCtx(ts, args, kwargs, name, 1, &other)
+		context := decMethodCtx(ts, args, kwargs, 1, &other)
 		if context.IsNULL() {
 			return NULL
 		}
@@ -70,10 +67,10 @@ func decBinaryVA(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.M
 	}
 }
 
-func decTernaryVA(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd, name string) methVarargsKw {
+func decTernaryVA(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methVarargsKw {
 	return func(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 		var other, third Value
-		context := decMethodCtx(ts, args, kwargs, name, 2, &other, &third)
+		context := decMethodCtx(ts, args, kwargs, 2, &other, &third)
 		if context.IsNULL() {
 			return NULL
 		}
@@ -149,7 +146,7 @@ func ctxTernaryMethod(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *mpdec.Context,
 }
 
 func decMethodNumberClass(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	context := decMethodCtx(ts, args, kwargs, "number_class", 0)
+	context := decMethodCtx(ts, args, kwargs, 0)
 	if context.IsNULL() {
 		return NULL
 	}
@@ -158,7 +155,7 @@ func decMethodNumberClass(ts *ThreadState, self Value, args *TupleObject, kwargs
 
 func decMethodCompareSignal(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var other Value
-	context := decMethodCtx(ts, args, kwargs, "compare_signal", 1, &other)
+	context := decMethodCtx(ts, args, kwargs, 1, &other)
 	if context.IsNULL() {
 		return NULL
 	}
@@ -173,7 +170,7 @@ func decMethodCompareSignal(ts *ThreadState, self Value, args *TupleObject, kwar
 
 func decMethodCompareTotal(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var other Value
-	context := decMethodCtx(ts, args, kwargs, "compare_total", 1, &other)
+	context := decMethodCtx(ts, args, kwargs, 1, &other)
 	if context.IsNULL() {
 		return NULL
 	}
@@ -187,7 +184,7 @@ func decMethodCompareTotal(ts *ThreadState, self Value, args *TupleObject, kwarg
 
 func decMethodCompareTotalMag(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var other Value
-	context := decMethodCtx(ts, args, kwargs, "compare_total_mag", 1, &other)
+	context := decMethodCtx(ts, args, kwargs, 1, &other)
 	if context.IsNULL() {
 		return NULL
 	}
@@ -205,7 +202,7 @@ func r_toDecimal(ts *ThreadState, r mpdec.Mpd) Value {
 
 func decMethodCopySign(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var other Value
-	context := decMethodCtx(ts, args, kwargs, "copy_sign", 1, &other)
+	context := decMethodCtx(ts, args, kwargs, 1, &other)
 	if context.IsNULL() {
 		return NULL
 	}
@@ -218,12 +215,12 @@ func decMethodCopySign(ts *ThreadState, self Value, args *TupleObject, kwargs *D
 }
 
 func decMethodLogb(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	return decUnaryVA(mpdec.Qlogb, "logb")(ts, self, args, kwargs)
+	return decUnaryVA(mpdec.Qlogb)(ts, self, args, kwargs)
 }
 
-func decPredicateCtx(f func(*mpdec.Mpd, *mpdec.Context) bool, name string) methVarargsKw {
+func decPredicateCtx(f func(*mpdec.Mpd, *mpdec.Context) bool) methVarargsKw {
 	return func(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-		context := decMethodCtx(ts, args, kwargs, name, 0)
+		context := decMethodCtx(ts, args, kwargs, 0)
 		if context.IsNULL() {
 			return NULL
 		}
@@ -433,7 +430,7 @@ func contextReduce(ts *ThreadState, self Value) Value {
 
 func decFormat(ts *ThreadState, self Value, args *TupleObject) Value {
 	var fmtv, override Value
-	if !PyArg_ParseTuple(ts, args, "O|O:__format__", &fmtv, &override) {
+	if !PyArg_ParseTuple(ts, args, "O|O", &fmtv, &override) {
 		return NULL
 	}
 	if !PyUnicode_Check(fmtv) {

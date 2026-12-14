@@ -444,3 +444,51 @@ show('bool-of', lambda: bool(Decimal('0.0')))
 show('bool-nan', lambda: bool(Decimal('NaN')))
 `)
 }
+
+// The argument parsers of _decimal.c pass no function name, so arity and
+// keyword errors name no function.
+func TestDecimalArgumentErrorMessages(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+d = Decimal('1.5')
+c = Context(prec=5)
+for label, f in [
+    ('Decimal-many', lambda: Decimal(1, None, 3)),
+    ('Decimal-kw', lambda: Decimal(foo=1)),
+    ('Context-many', lambda: Context(1, 2, 3, 4, 5, 6, 7, 8, 9)),
+    ('Context-kw', lambda: Context(foo=1)),
+    ('Context-dup', lambda: Context(1, prec=2)),
+    ('localcontext-many', lambda: localcontext(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)),
+    ('localcontext-kw', lambda: localcontext(foo=1)),
+    ('create-many', lambda: c.create_decimal(1, 2)),
+    ('format-none', lambda: d.__format__()),
+    ('format-many', lambda: d.__format__(1, 2, 3)),
+    ('round-many', lambda: d.__round__(1, 2)),
+    ('compare-none', lambda: d.compare()),
+    ('compare-kw', lambda: d.compare(Decimal(1), rounding='ROUND_UP')),
+    ('compare-dup', lambda: d.compare(Decimal(1), other=Decimal(2))),
+    ('same_quantum-many', lambda: d.same_quantum(1, 2, 3)),
+    ('normalize-many', lambda: d.normalize(1, 2)),
+    ('normalize-kw', lambda: d.normalize(foo=1)),
+    ('to_integral-many', lambda: d.to_integral(1, 2, 3)),
+    ('to_integral_exact-kw', lambda: d.to_integral_exact(foo=1)),
+    ('to_integral_value-kw', lambda: d.to_integral_value(foo=1)),
+    ('quantize-none', lambda: d.quantize()),
+    ('quantize-many', lambda: d.quantize(1, 2, 3, 4)),
+    ('quantize-kw', lambda: d.quantize(1, foo=1)),
+    ('ctx-quantize-1', lambda: c.quantize(1)),
+    ('ctx-power-none', lambda: c.power()),
+    ('ctx-power-kw', lambda: c.power(1, 2, foo=3)),
+    ('ctx-add-1', lambda: c.add(1)),
+    ('ctx-fma-2', lambda: c.fma(1, 2)),
+    ('sqrt-many', lambda: d.sqrt(1, 2)),
+    ('max-none', lambda: d.max()),
+    ('fma-1', lambda: d.fma(1)),
+    ('is_normal-many', lambda: d.is_normal(1, 2)),
+    ('number_class-kw', lambda: d.number_class(foo=1)),
+    ('to_eng_string-many', lambda: d.to_eng_string(1, 2)),
+    ('copy_sign-none', lambda: d.copy_sign()),
+    ('compare_total-none', lambda: d.compare_total()),
+]:
+    show(label, f)
+`)
+}

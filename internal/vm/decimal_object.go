@@ -319,7 +319,7 @@ func PyDecType_FromObjectExact(ts *ThreadState, typ *TypeObject, v Value, contex
 func decNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	kwlist := []string{"value", "context"}
 	var v, context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OO:Decimal", kwlist, &v, &context) {
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OO", kwlist, &v, &context) {
 		return NULL
 	}
 	if context.IsNULL() {
@@ -341,7 +341,7 @@ func decNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObjec
 
 func ctxCreateDecimal(ts *ThreadState, self Value, args *TupleObject) Value {
 	var v Value
-	if !PyArg_ParseTuple(ts, args, "|O:create_decimal", &v) {
+	if !PyArg_ParseTuple(ts, args, "|O", &v) {
 		return NULL
 	}
 	return PyDec_FromObject(ts, v, self)
