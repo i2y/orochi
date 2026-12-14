@@ -1201,6 +1201,29 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					}
 				}
 				if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					// The caches that the version of the receiver's type
+					// does not guard.
+					if ce.kind == cacheAttrClassObject {
+						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK:
+						// ce.owner is the metatype, which only the second kind
+						// guards by version. The class version is the guard of
+						// the first; zero is no version, and ce.version is never
+						// zero.
+						if cacheAttrType(ce) == tp {
+							if cls := asType(obj); uint64(cls.TpVersionTag) == ce.version &&
+								(ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
+								(ce.entry == nil || Py_TYPE(ce.value) == (*TypeObject)(ce.entry) && (*TypeObject)(ce.entry).TpVersionTag == uint32(ce.index)) {
+								attr, hit = ce.value, true
+							}
+						}
+					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && unsafe.Pointer(obj.O) == ce.owner {
+						// LOAD_ATTR_MODULE
+						if mp := asModule(obj).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == ce.shapeOrBuiltins {
+							if entry := (*PyDictKeyEntry)(ce.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+								attr, hit = entry.meValue, true
+							}
+						}
+					}
 					continue
 				}
 				if ce.kind == cacheAttrDictHint {
@@ -1233,6 +1256,17 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 						}
 					case cacheAttrClass:
 						attr, hit = ce.value, true
+					default:
+						if ce.kind == cacheAttrSlot {
+							// LOAD_ATTR_SLOT: an unset slot is the full protocol's
+							// to report.
+							if l := tp.layout; l != nil && l.extOffset != 0 && ce.index >= 0 {
+								slots := instExtOf(obj, l).slots
+								if int(ce.index) < len(slots) && !slots[ce.index].IsNULL() {
+									attr, hit = slots[ce.index], true
+								}
+							}
+						}
 					}
 				}
 			}
@@ -1269,7 +1303,19 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint) {
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK,
+						// as in OpLoadAttr.
+						if ce.kind == cacheAttrClassObject && cacheAttrType(ce) == tp {
+							if cls := asType(owner); uint64(cls.TpVersionTag) == ce.version &&
+								(ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
+								(ce.entry == nil || Py_TYPE(ce.value) == (*TypeObject)(ce.entry) && (*TypeObject)(ce.entry).TpVersionTag == uint32(ce.index)) {
+								meth, hit = ce.value, true
+							}
+						}
+						continue
+					}
+					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot {
 						continue
 					}
 					if ce.kind == cacheAttrDictHint {
@@ -1304,6 +1350,15 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 							if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
 								meth, hit = ext.shapeValues[ce.index], true
 							}
+						default:
+							if ce.kind == cacheAttrSlot {
+								if l := tp.layout; l != nil && l.extOffset != 0 && ce.index >= 0 {
+									slots := instExtOf(owner, l).slots
+									if int(ce.index) < len(slots) && !slots[ce.index].IsNULL() {
+										meth, hit = slots[ce.index], true
+									}
+								}
+							}
 						}
 					}
 				}
@@ -1337,18 +1392,32 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || ce.kind != cacheStoreShape && ce.kind != cacheStoreDictHint {
+					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 						continue
 					}
-					if ce.kind == cacheStoreDictHint {
-						// instanceDictHintEntry, written out: Go inlines nothing that
-						// large into a function this large.
-						if l := tp.layout; l.dictOffset != 0 {
-							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
-								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-									if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() {
-										ep.meValue = value
+					if ce.kind != cacheStoreShape {
+						if ce.kind == cacheStoreSlot {
+							// STORE_ATTR_SLOT. A deletion (value NULL) is the full
+							// protocol's.
+							if !value.IsNULL() {
+								if l := tp.layout; l != nil && l.extOffset != 0 && ce.index >= 0 {
+									slots := instExtOf(obj, l).slots
+									if int(ce.index) < len(slots) {
+										slots[ce.index] = value
 										stored = true
+									}
+								}
+							}
+						} else if ce.kind == cacheStoreDictHint {
+							// instanceDictHintEntry, written out: Go inlines nothing
+							// that large into a function this large.
+							if l := tp.layout; l.dictOffset != 0 {
+								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
+									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
+										if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() {
+											ep.meValue = value
+											stored = true
+										}
 									}
 								}
 							}

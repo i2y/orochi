@@ -2165,9 +2165,11 @@ func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int
 			index := baseSlots + i
 			n := PyUnicode_AsUTF8(asStr(name))
 			members = append(members, PyMemberDef{
-				Name: n,
-				Get:  slotMemberGet(n, index),
-				Set:  slotMemberSet(n, index),
+				Name:       n,
+				Get:        slotMemberGet(n, index),
+				Set:        slotMemberSet(n, index),
+				ObjectSlot: true,
+				SlotIndex:  index,
 			})
 			// __dict__ and __weakref__ are already filtered out
 			slotoffset += 8

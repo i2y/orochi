@@ -185,7 +185,13 @@ func python_sweep_thread_frames(ts *ThreadState) {
 				continue
 			}
 			c := &code.coCaches[key.pc]
-			if c.kind == cacheCallPySimple || c.kind == cacheCallLen {
+			if c.kind == cacheCallPySimple || c.kind == cacheCallLen || singleEntryCacheKind(c.kind) {
+				if singleEntryCacheKind(c.kind) {
+					// The backoff of an attribute cache restarts: its next
+					// publication is a first one.
+					c.backoff = 0
+					c.backoffShift = 0
+				}
 				c.owner = nil
 				c.shapeOrBuiltins = nil
 				c.entry = nil

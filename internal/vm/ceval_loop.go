@@ -764,11 +764,23 @@ resume:
 							}
 						case cacheAttrClass:
 							attr, hit = ce.value, true
+						case cacheAttrProperty:
+							// LOAD_ATTR_PROPERTY: run the frame of fget as a call of it.
+							fn := asFunction(ce.value)
+							if callcode := fn.funcCode; unsafe.Pointer(callcode) == ce.entry &&
+								pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
+								frame = ts.currentFrame
+								code = callcode
+								instrs = code.code
+								regs = frame.localsplus
+								pc = skipInitialNop(instrs, 0)
+								continue resume
+							}
 						}
 					}
 				}
 				if !hit {
-					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c)
+					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
 					if attr.IsNULL() {
 						goto fail
 					}
@@ -827,7 +839,7 @@ resume:
 					}
 				}
 				if !hit {
-					isMeth = loadMethodWithCache(ts, owner, asStr(code.coNames.ObItem[in.C]), c, &meth)
+					isMeth = loadMethodWithCache(ts, owner, asStr(code.coNames.ObItem[in.C]), c, &meth, code, pc)
 					if meth.IsNULL() {
 						goto fail
 					}
@@ -974,6 +986,24 @@ resume:
 
 			case bytecode.OpGetItem: // BINARY_OP NB_SUBSCR
 				container, key := regs[in.B], regs[in.C]
+				if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+					c := &code.coCaches[pc]
+					if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
+						// BINARY_OP_SUBSCR_GETITEM: run the frame of __getitem__ as
+						// a call of it.
+						fn := asFunction(c.value)
+						if callcode := fn.funcCode; unsafe.Pointer(callcode) == c.entry &&
+							pushPythonInlineFrame(ts, frame, fn, container, key) {
+							frame = ts.currentFrame
+							code = callcode
+							instrs = code.code
+							regs = frame.localsplus
+							pc = skipInitialNop(instrs, 0)
+							continue
+						}
+					}
+					fillGetItemCache(ts, c, container, code, pc)
+				}
 				var res Value
 				handled := false
 				if key.isSmallInt() && Py_TYPE(container) == &PyList_Type {

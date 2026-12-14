@@ -47,6 +47,13 @@ type PyMemberDef struct {
 	Flags    int
 	Doc      string
 	ReadOnly bool
+
+	// ObjectSlot marks a member whose storage is one object slot of the
+	// instance (CPython's Py_T_OBJECT_EX or _Py_T_OBJECT). SlotIndex is its
+	// index in instExt.slots when the member is a Python __slots__ entry,
+	// or -1 otherwise.
+	ObjectSlot bool
+	SlotIndex  int
 }
 
 // Flags of PyMemberDef.
