@@ -179,3 +179,78 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	ts.pyRecursionRemaining--
 	return newFrame
 }
+
+// The results of the slow paths of an adaptive call site, which the driver
+// calls and which are functions of their own, so that their locals and
+// calls stay out of the driver's frame.
+const (
+	callSiteGeneric = iota // the generic call is to run
+	callSiteDone           // the call was made and its result stored: continue after it
+	callSiteRetry          // the cache changed: run the instruction again
+	callSiteFail           // the call raised: an exception is set
+)
+
+// callPySimpleMiss handles the guard failure, or the swept cache, of the
+// OpCallPySimple at pc, whose callable is in regs[base] and whose positional
+// arguments, self included, are regs[args0:args0+positional]. It counts the
+// miss and fills the cache for what the site calls now. It reports whether it
+// did, which makes the driver run the instruction again.
+//
+//go:noinline
+func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, regs []Value, callable Value, args0, positional int) bool {
+	c := &code.coCaches[pc]
+	if c.kind != cacheEmpty {
+		noteSimpleCallMiss(code, pc)
+	}
+	if c.kind == cacheCallPySimpleMegamorphic {
+		return false
+	}
+	if Py_IS_TYPE(callable, &PyFunction_Type) {
+		current := asFunction(callable)
+		if simplePythonCallCandidate(current, positional) {
+			fillSimpleCallCache(ts, code, pc, callable, current, positional)
+			return true
+		}
+		if aux := makePythonCallGeneralCache(current, positional); aux != nil {
+			fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
+			return true
+		}
+		return false
+	}
+	// The site now calls a C function or method.
+	return fillNativeCallCache(ts, frame, code, pc, regs, callable, regs[args0:args0+positional])
+}
+
+// fillEmptyCallSite handles the first calls of a CALL whose cache is empty:
+// it fills the cache for len, a Python function or a C function or method,
+// or counts the call toward giving the site up (args are the positional
+// arguments, self included).
+//
+//go:noinline
+func fillEmptyCallSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, regs []Value, callable Value, args []Value, positional int) {
+	c := &code.coCaches[pc]
+	filled := false
+	if builtinLenCallable(callable) && positional == 1 {
+		fillLenCallCache(ts, code, pc, callable, positional)
+		filled = true
+	} else if Py_IS_TYPE(callable, &PyFunction_Type) {
+		fn := asFunction(callable)
+		if simplePythonCallCandidate(fn, positional) {
+			fillSimpleCallCache(ts, code, pc, callable, fn, positional)
+			filled = true
+		} else if aux := makePythonCallGeneralCache(fn, positional); aux != nil {
+			fillGeneralCallCache(ts, code, pc, callable, fn, positional, aux)
+			filled = true
+		}
+	} else if fillNativeCallCache(ts, frame, code, pc, regs, callable, args) {
+		filled = true
+	}
+	if !filled {
+		if c.backoff < 255 {
+			c.backoff++
+		}
+		if c.backoff >= 3 {
+			c.kind = cacheCallPySimpleMegamorphic
+		}
+	}
+}

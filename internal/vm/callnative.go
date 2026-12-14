@@ -106,7 +106,14 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
-		res = PyObject_Str(ts, regLoad(regs, args0))
+		if arg := regLoad(regs, args0); PyLong_CheckExact(arg) {
+			// What PyObject_Str ends in for an exact int, without the
+			// recursion count and the slot dispatch around it; the
+			// unspecialized CALL has the same shortcut.
+			res = long_to_decimal_string(ts, arg)
+		} else {
+			res = PyObject_Str(ts, arg)
+		}
 		if res.IsNULL() {
 			return nativeCallFail
 		}
@@ -363,4 +370,57 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 		}
 	}
 	return true
+}
+
+// driveNativeCall runs the OpCallNative at pc for the driver: the guard and
+// the call of its cached kind, and on a guard failure, or a cache the frame
+// sweep dropped, the filling of the cache for what the site calls now. The
+// calls of C functions are made here, not in evalFast. It returns one of the
+// callSite results.
+//
+//go:noinline
+func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, in *bytecode.Instr, pc int, regs []Value) int {
+	base := int(in.B)
+	callable := regs[base]
+	c := &code.coCaches[pc]
+	args0 := base + 2
+	positional := int(in.C)
+	if !regs[base+1].IsNULL() {
+		args0 = base + 1
+		positional++
+	}
+	// A sweep can drop the cache and leave the specialized instruction
+	// behind; refilling it is no miss. A guard that fails is, and so is a
+	// refill that finds no kind.
+	expired := c.kind == cacheEmpty
+	if !expired {
+		switch callNativeFast(ts, frame, in, c, pc, regs, true) {
+		case nativeCallHit:
+			return callSiteDone
+		case nativeCallFail:
+			return callSiteFail
+		}
+		noteSimpleCallMiss(code, pc)
+	}
+	if c.kind == cacheCallPySimpleMegamorphic {
+		return callSiteGeneric
+	}
+	if fillNativeCallCache(ts, frame, code, pc, regs, callable, regs[args0:args0+positional]) {
+		return callSiteRetry
+	}
+	if Py_IS_TYPE(callable, &PyFunction_Type) {
+		current := asFunction(callable)
+		if simplePythonCallCandidate(current, positional) {
+			fillSimpleCallCache(ts, code, pc, callable, current, positional)
+			return callSiteRetry
+		}
+		if aux := makePythonCallGeneralCache(current, positional); aux != nil {
+			fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
+			return callSiteRetry
+		}
+	}
+	if expired {
+		noteSimpleCallMiss(code, pc)
+	}
+	return callSiteGeneric
 }

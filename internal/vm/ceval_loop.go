@@ -1827,77 +1827,22 @@ resume:
 					// A full data or frame stack is not a guard failure: the
 					// generic entry below grows or moves the stacks as before.
 				} else if !generalHit {
-					expired := c.kind == cacheEmpty
-					if !expired {
-						noteSimpleCallMiss(code, pc)
-					}
-					if c.kind != cacheCallPySimpleMegamorphic && Py_IS_TYPE(callable, &PyFunction_Type) {
-						current := asFunction(callable)
-						if simplePythonCallCandidate(current, positional) {
-							fillSimpleCallCache(ts, code, pc, callable, current, positional)
-							continue
-						}
-						if aux := makePythonCallGeneralCache(current, positional); aux != nil {
-							fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
-							continue
-						}
-					} else if c.kind != cacheCallPySimpleMegamorphic {
-						// The site now calls a C function or method.
-						nativeArgs := regs[args0 : args0+positional]
-						if fillNativeCallCache(ts, frame, code, pc, regs, callable, nativeArgs) {
-							continue
-						}
+					if callPySimpleMiss(ts, frame, code, pc, regs, callable, args0, positional) {
+						continue
 					}
 				}
 				fallthrough
 
 			case bytecode.OpCallNative: // adaptive CALL_BUILTIN_*, CALL_METHOD_DESCRIPTOR_*, ...
 				if in.Op == bytecode.OpCallNative {
-					base := int(in.B)
-					callable := regs[base]
-					nargs := int(in.C)
-					c := &code.coCaches[pc]
-					args0 := base + 2
-					positional := nargs
-					if !regs[base+1].IsNULL() {
-						args0 = base + 1
-						positional = nargs + 1
-					}
-					// A sweep can drop the cache and leave the specialized
-					// instruction behind; refilling it is no miss. A guard
-					// that fails is, and so is a refill that finds no kind.
-					// The calls of C functions are made here, not in evalFast.
-					expired := c.kind == cacheEmpty
-					if !expired {
-						switch callNativeFast(ts, frame, in, c, pc, regs, true) {
-						case nativeCallHit:
-							pc++
-							continue
-						case nativeCallFail:
-							goto fail
-						}
-						noteSimpleCallMiss(code, pc)
-					}
-					{
-						if c.kind != cacheCallPySimpleMegamorphic {
-							if fillNativeCallCache(ts, frame, code, pc, regs, callable, regs[args0:args0+positional]) {
-								continue
-							}
-							if Py_IS_TYPE(callable, &PyFunction_Type) {
-								current := asFunction(callable)
-								if simplePythonCallCandidate(current, positional) {
-									fillSimpleCallCache(ts, code, pc, callable, current, positional)
-									continue
-								}
-								if aux := makePythonCallGeneralCache(current, positional); aux != nil {
-									fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
-									continue
-								}
-							}
-							if expired {
-								noteSimpleCallMiss(code, pc)
-							}
-						}
+					switch driveNativeCall(ts, frame, code, in, pc, regs) {
+					case callSiteDone:
+						pc++
+						continue
+					case callSiteRetry:
+						continue
+					case callSiteFail:
+						goto fail
 					}
 				}
 				fallthrough
@@ -1989,34 +1934,8 @@ resume:
 				if kwnames != nil {
 					positional -= len(kwnames.ObItem)
 				}
-				if in.Op == bytecode.OpCall {
-					c := &code.coCaches[pc]
-					if c.kind == cacheEmpty {
-						filled := false
-						if builtinLenCallable(callable) && positional == 1 {
-							fillLenCallCache(ts, code, pc, callable, positional)
-							filled = true
-						} else if Py_IS_TYPE(callable, &PyFunction_Type) {
-							fn := asFunction(callable)
-							if simplePythonCallCandidate(fn, positional) {
-								fillSimpleCallCache(ts, code, pc, callable, fn, positional)
-								filled = true
-							} else if aux := makePythonCallGeneralCache(fn, positional); aux != nil {
-								fillGeneralCallCache(ts, code, pc, callable, fn, positional, aux)
-								filled = true
-							}
-						} else if fillNativeCallCache(ts, frame, code, pc, regs, callable, args) {
-							filled = true
-						}
-						if !filled {
-							if c.backoff < 255 {
-								c.backoff++
-							}
-							if c.backoff >= 3 {
-								c.kind = cacheCallPySimpleMegamorphic
-							}
-						}
-					}
+				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty {
+					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
 				}
 				// Check if the call can be inlined or not
 				if Py_IS_TYPE(callable, &PyFunction_Type) {

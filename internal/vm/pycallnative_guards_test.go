@@ -191,6 +191,11 @@ def t_descr():
     s = 'hello'
     print([st(1) for _ in range(4)], [st(ReprOnly()) for _ in range(4)], rep(lambda i: st(BadStr()), 2), rep(lambda i: st(RaiseStr()), 2), st(s) is s, st(S('x')) == 'x', type(st(S('x'))))
     print(rep(lambda i: str(1, 2), 2), rep(lambda i: str(), 2), rep(lambda i: str(b'x', 'ascii'), 2))
+    class I2(int):
+        def __str__(s): return 'I2!'
+    class I3(int): pass
+    print([st(-5) for _ in range(4)], [st(10 ** 30) for _ in range(4)], [st(True) for _ in range(4)], [st(I2(3)) for _ in range(4)], [st(I3(3)) for _ in range(4)], st(0))
+    print(rep(lambda i: st(10 ** 5000), 3), [len(st(10 ** 4000)) for _ in range(3)])
     def tp(x): return tuple(x)
     t = (1, 2)
     print([tp([1, 2]) for _ in range(4)], tp(t) is t, [tp(range(3)) for _ in range(3)], tp('ab'), rep(lambda i: tp(5), 2), rep(lambda i: tp((x for x in 'ab')), 2), rep(lambda i: tuple(), 2), rep(lambda i: tuple(1, 2), 2))
