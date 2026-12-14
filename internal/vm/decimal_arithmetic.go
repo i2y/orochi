@@ -191,7 +191,8 @@ func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
 }
 
 func ctxPower(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	var av, bv, cv Value
+	var av, bv Value
+	cv := Py_None
 	kwlist := []string{"a", "b", "modulo"}
 	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "OO|O", kwlist, &av, &bv, &cv) {
 		return NULL
@@ -205,7 +206,7 @@ func ctxPower(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject
 		return NULL
 	}
 	status := uint32(0)
-	if !cv.IsNULL() {
+	if !Is(cv, Py_None) {
 		c := decConvertOp(ts, cv, self, true)
 		if c.IsNULL() {
 			return NULL

@@ -492,3 +492,19 @@ for label, f in [
     show(label, f)
 `)
 }
+
+// Context.power(a, b, None) is a two-argument power, as in _decimal.c.
+func TestDecimalContextPowerNoneModulo(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+c = Context(prec=5)
+show('pos-none', lambda: c.power(2, 10, None))
+show('kw-none', lambda: c.power(2, 10, modulo=None))
+show('kw-names', lambda: c.power(a=Decimal(3), b=Decimal(2), modulo=None))
+show('mod', lambda: c.power(2, 10, 7))
+show('mod-kw', lambda: c.power(2, 10, modulo=7))
+show('mod-bad', lambda: c.power(2, 10, 'x'))
+show('mod-float', lambda: c.power(2, 10, 1.5))
+show('pow-none', lambda: pow(Decimal(2), 10, None))
+show('pow-mod', lambda: pow(Decimal(2), 10, 7))
+`)
+}
