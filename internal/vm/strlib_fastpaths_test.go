@@ -269,3 +269,146 @@ print('{}|{}'.format([6], (7,)))
 print('%r' % ((8, 9),))
 `)
 }
+
+// TestSreDeepBacktrackingSameAsCPython drives the data stack of the engine
+// deep (thousands of nested contexts and saved marks), shrinks it and
+// grows it again inside one match and across the matches of one state
+// (sub, findall and scanners reset the state between matches), and uses the
+// same pattern again from inside a sub callback, which has its own state.
+func TestSreDeepBacktrackingSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import re
+
+def show(label, f):
+    try:
+        r = f()
+    except Exception as e:
+        print(label, 'EXC', type(e).__name__, e)
+    else:
+        print(label, r)
+
+def m2(m):
+    return None if m is None else (m.span(), m.groups(), m.lastindex)
+
+n = 600
+subjects = {
+    'ab': 'ab' * n + 'c',
+    'abx': 'ab' * n + 'x' + 'ab' * 50 + 'c',
+    'a': 'a' * n,
+    'nest': '(' * 200 + ')' * 200,
+    'words': ' '.join(['w%d' % i for i in range(150)]),
+}
+pats = [
+    r'(?:a|b)*c', r'(a|b)*c', r'((a)|(b))*c', r'(?:ab)*c', r'(ab)*?c', r'(?:a|b)*?c',
+    r'(?:a|b)*+c', r'(?>(?:a|b)*)c', r'(?:a|b)*+b', r'a*a', r'a*?$', r'(a*)*$', r'(a+)+$',
+    r'(?:a|b)+x(?:a|b)+c', r'(a)(b)?(?:a|b)*c', r'(?=(a|b)+c)\w', r'(?<=ab)(?:ab)*c',
+    r'(\w+) (?:(\w+) ?)+', r'(?:\(+\)+)+', r'(?:w(\d+) )+', r'(w\d+)(?: (w\d+))*',
+    r'(?:(?:a|b){2}){5,}c', r'(?:a{1,3}b?){100,}', r'(a|ab)(c|bcd)?(d*)',
+]
+for pat in pats:
+    p = re.compile(pat)
+    for name, s in subjects.items():
+        show('%s %s search' % (pat, name), lambda: m2(p.search(s)))
+        show('%s %s match' % (pat, name), lambda: m2(p.match(s)))
+        show('%s %s fullmatch' % (pat, name), lambda: m2(p.fullmatch(s)))
+        show('%s %s findall' % (pat, name), lambda: len(p.findall(s)))
+        show('%s %s sub' % (pat, name), lambda: len(p.sub('x', s)))
+        show('%s %s split' % (pat, name), lambda: len(p.split(s)))
+        show('%s %s spans' % (pat, name), lambda: [m.span() for m in p.finditer(s)][:5])
+
+# the same state across matches: scanner interleaving search and match
+p = re.compile(r'(a|b)*?c|(?:a|b)+')
+sc = p.scanner('ab' * 500 + 'c' + 'ab' * 300 + 'x' + 'ab' * 10)
+res = []
+while True:
+    m = sc.search()
+    if m is None:
+        break
+    res.append(m.span())
+print(res)
+
+# the same pattern used again inside a sub callback (a state per call)
+inner = re.compile(r'(a|b)+?c')
+outer = re.compile(r'(?:a|b)+c')
+def cb(m):
+    mm = inner.search(m.group(0))
+    return '<%d,%s>' % (len(m.group(0)), mm.span() if mm else None) + str(len(inner.findall(m.group(0))))
+print(outer.sub(cb, ('ab' * 200 + 'c ') * 20))
+rec = re.compile(r'(?:a|b)+c')
+def cb2(m):
+    return str(len(rec.sub(lambda k: 'k', m.group(0) * 2)))
+print(rec.sub(cb2, ('ab' * 100 + 'c ') * 5))
+`)
+}
+
+// TestReprIntWriterDigitLimitSameAsCPython checks that the ints that
+// repr/str of a container format straight into the writer obey
+// sys.set_int_max_str_digits as the ints that repr() formats alone do, at the
+// limit and one digit past it, and without a limit.
+func TestReprIntWriterDigitLimitSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def show(label, f):
+    try:
+        r = f()
+    except ValueError as e:
+        print(label, 'ValueError', e)
+    else:
+        print(label, len(r), r[:12], r[-12:])
+
+old = sys.get_int_max_str_digits()
+try:
+    for limit in (640, 0):
+        sys.set_int_max_str_digits(limit)
+        for digits in (639, 640, 641, 700):
+            big = 10 ** (digits - 1)
+            for label, f in [('repr', repr), ('str', str)]:
+                show('%d %d %s alone' % (limit, digits, label), lambda: f(big))
+                show('%d %d %s list' % (limit, digits, label), lambda: f([1, big, -big]))
+                show('%d %d %s tuple' % (limit, digits, label), lambda: f((big,)))
+                show('%d %d %s dict' % (limit, digits, label), lambda: f({big: -big}))
+            show('%d %d fstring' % (limit, digits), lambda: f'{[big]}')
+            show('%d %d format' % (limit, digits), lambda: '{}'.format((-big,)))
+            show('%d %d percent' % (limit, digits), lambda: '%r|%s' % ([big], (big,)))
+            show('%d %d set' % (limit, digits), lambda: repr({big}))
+finally:
+    sys.set_int_max_str_digits(old)
+`)
+}
+
+// TestDecodeAlignmentSameAsCPython decodes slices of one buffer at every
+// offset modulo a machine word, for every length up to a few words and with
+// the one non-ASCII byte (or none) at every position, through the codecs
+// that scan a word at a time (the max-char scan of latin-1 and the ASCII
+// scan of utf-8 and ascii) and through str.split, whose pieces come from
+// the same latin-1 constructor.
+func TestDecodeAlignmentSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import hashlib
+
+def digest(parts):
+    return hashlib.sha256('\x00'.join(parts).encode('utf-8', 'surrogatepass')).hexdigest()[:16]
+
+for kind, odd in (('latin1', b'\xe9'), ('utf8-2', b'\xc3\xa9'), ('invalid', b'\xff'), ('hi', b'\x80')):
+    out = []
+    n = 0
+    for off in range(9):
+        for length in range(0, 42):
+            for pos in range(-1, length):
+                body = bytearray(b'a b' * (length // 3 + 1))[:length]
+                if pos >= 0:
+                    body[pos:pos + len(odd)] = odd
+                    body = body[:length]
+                raw = b'#' * off + bytes(body) + b'#' * 3
+                view = memoryview(raw)[off:off + length]
+                for codec, err in (('latin-1', 'strict'), ('utf-8', 'replace'), ('ascii', 'replace'),
+                                   ('utf-8', 'surrogateescape'), ('utf-8', 'backslashreplace')):
+                    s = str(view, codec, err)
+                    out.append(ascii(s) + str(s.isascii()) + str(max(s, default='')))
+                    if codec == 'latin-1':
+                        out.append(ascii(s.split()) + ascii(s.split(' ', 2)))
+                    n += 1
+    print(kind, n, digest(out))
+`)
+}

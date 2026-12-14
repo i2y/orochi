@@ -1239,6 +1239,72 @@ func TestHostModulesArePerInterpreter(t *testing.T) {
 	}
 }
 
+// regexProgram runs the same compiled patterns (str, bytes, bytearray and
+// the LOCALE flag, which read the C library locale) from four Python threads
+// and then from the main one.
+const regexProgram = `import re, threading
+text = ' '.join('user%d@host%d.com' % (i, i) for i in range(60))
+btext = text.encode()
+p = re.compile(r'(\w+)@(\w+)\.com')
+bp = re.compile(rb'(\w+)@(\w+)\.com')
+lp = re.compile(rb'\w+@', re.LOCALE)
+
+def check():
+    assert len(p.findall(text)) == 60
+    assert p.sub(r'\2', text).split()[5] == 'host5'
+    assert p.sub(lambda m: m.group(1).upper(), text).split()[7] == 'USER7'
+    assert len(list(p.finditer(text))) == 60
+    assert bp.search(bytearray(btext), 20).span(2) == (22, 27)
+    assert len(lp.findall(btext)) == 60
+
+errors = []
+def work():
+    try:
+        for _ in range(8):
+            check()
+    except BaseException as e:
+        errors.append(repr(e))
+
+threads = [threading.Thread(target=work) for _ in range(4)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+assert not errors, errors
+check()
+`
+
+// TestRegexSequentialInterpretersAndThreads runs the _sre module in two
+// interpreters one after the other, each with Python threads and with
+// concurrent Runs: the module state and the C locale that the engine reads
+// belong to the interpreter, and no match state is shared between calls.
+func TestRegexSequentialInterpretersAndThreads(t *testing.T) {
+	for round := 0; round < 2; round++ {
+		it := startTestInterpreter(t, nil)
+		ctx := context.Background()
+		if err := it.Exec(ctx, regexProgram); err != nil {
+			t.Fatalf("round %d: %v\nstderr:\n%s", round, err, it.stderr.String())
+		}
+		var wg sync.WaitGroup
+		errs := make(chan error, 3)
+		for worker := 0; worker < cap(errs); worker++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- it.Exec(ctx, "for _ in range(5):\n    check()\n")
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: %v\nstderr:\n%s", round, err, it.stderr.String())
+			}
+		}
+		closeTestInterpreter(t, it)
+	}
+}
+
 func TestInvalidHostModules(t *testing.T) {
 	if _, err := New(Options{Modules: []*Module{NewModule("sys", nil)}}); err == nil {
 		t.Fatal("a host module named sys was accepted")
