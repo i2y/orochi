@@ -24,7 +24,7 @@ func TestNoLiteralInterning(t *testing.T) {
 		}
 		for i, line := range strings.Split(string(src), "\n") {
 			if literal.MatchString(line) {
-				t.Errorf("%s:%d: a literal name: use _Py_ID.name, _Py_STR.name or latin1[c], "+
+				t.Errorf("%s:%d: a literal name: use _Py_ID.name, _Py_STR.utf_8 or latin1[c], "+
 					"then run scripts/globalstringsgen", name, i+1)
 			}
 		}

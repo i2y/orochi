@@ -60,6 +60,7 @@ var _Py_ID struct {
 	__get__                             *StrObject
 	__getattr__                         *StrObject
 	__getattribute__                    *StrObject
+	__getinitargs__                     *StrObject
 	__getitem__                         *StrObject
 	__getnewargs__                      *StrObject
 	__getnewargs_ex__                   *StrObject
@@ -94,6 +95,7 @@ var _Py_ID struct {
 	__prepare__                         *StrObject
 	__qualname__                        *StrObject
 	__reduce__                          *StrObject
+	__reduce_ex__                       *StrObject
 	__release_buffer__                  *StrObject
 	__repr__                            *StrObject
 	__reversed__                        *StrObject
@@ -103,6 +105,7 @@ var _Py_ID struct {
 	__set_name__                        *StrObject
 	__setattr__                         *StrObject
 	__setitem__                         *StrObject
+	__setstate__                        *StrObject
 	__sizeof__                          *StrObject
 	__slotnames__                       *StrObject
 	__slots__                           *StrObject
@@ -147,6 +150,7 @@ var _Py_ID struct {
 	add_done_callback                   *StrObject
 	all                                 *StrObject
 	any                                 *StrObject
+	append                              *StrObject
 	asend                               *StrObject
 	athrow                              *StrObject
 	base                                *StrObject
@@ -167,6 +171,7 @@ var _Py_ID struct {
 	decode                              *StrObject
 	difference_update                   *StrObject
 	discard                             *StrObject
+	dispatch_table                      *StrObject
 	displayhook                         *StrObject
 	done                                *StrObject
 	encode                              *StrObject
@@ -181,6 +186,7 @@ var _Py_ID struct {
 	filename                            *StrObject
 	fileno                              *StrObject
 	fillvalue                           *StrObject
+	find_class                          *StrObject
 	flush                               *StrObject
 	format_spec                         *StrObject
 	future                              *StrObject
@@ -204,6 +210,7 @@ var _Py_ID struct {
 	last_traceback                      *StrObject
 	last_type                           *StrObject
 	last_value                          *StrObject
+	latin1                              *StrObject
 	lineno                              *StrObject
 	little                              *StrObject
 	locale                              *StrObject
@@ -211,6 +218,7 @@ var _Py_ID struct {
 	message                             *StrObject
 	metaclass                           *StrObject
 	mode                                *StrObject
+	modules                             *StrObject
 	mro                                 *StrObject
 	msg                                 *StrObject
 	name                                *StrObject
@@ -225,6 +233,8 @@ var _Py_ID struct {
 	parent                              *StrObject
 	path                                *StrObject
 	peek                                *StrObject
+	persistent_id                       *StrObject
+	persistent_load                     *StrObject
 	print_file_and_line                 *StrObject
 	ps1                                 *StrObject
 	ps2                                 *StrObject
@@ -236,6 +246,7 @@ var _Py_ID struct {
 	readinto                            *StrObject
 	readinto1                           *StrObject
 	readline                            *StrObject
+	reducer_override                    *StrObject
 	register                            *StrObject
 	release                             *StrObject
 	reload                              *StrObject
@@ -247,7 +258,6 @@ var _Py_ID struct {
 	seekable                            *StrObject
 	send                                *StrObject
 	setstate                            *StrObject
-	sort                                *StrObject
 	source_traceback                    *StrObject
 	stderr                              *StrObject
 	stdin                               *StrObject
@@ -336,6 +346,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__get__, "__get__"},
 	{&_Py_ID.__getattr__, "__getattr__"},
 	{&_Py_ID.__getattribute__, "__getattribute__"},
+	{&_Py_ID.__getinitargs__, "__getinitargs__"},
 	{&_Py_ID.__getitem__, "__getitem__"},
 	{&_Py_ID.__getnewargs__, "__getnewargs__"},
 	{&_Py_ID.__getnewargs_ex__, "__getnewargs_ex__"},
@@ -370,6 +381,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__prepare__, "__prepare__"},
 	{&_Py_ID.__qualname__, "__qualname__"},
 	{&_Py_ID.__reduce__, "__reduce__"},
+	{&_Py_ID.__reduce_ex__, "__reduce_ex__"},
 	{&_Py_ID.__release_buffer__, "__release_buffer__"},
 	{&_Py_ID.__repr__, "__repr__"},
 	{&_Py_ID.__reversed__, "__reversed__"},
@@ -379,6 +391,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__set_name__, "__set_name__"},
 	{&_Py_ID.__setattr__, "__setattr__"},
 	{&_Py_ID.__setitem__, "__setitem__"},
+	{&_Py_ID.__setstate__, "__setstate__"},
 	{&_Py_ID.__sizeof__, "__sizeof__"},
 	{&_Py_ID.__slotnames__, "__slotnames__"},
 	{&_Py_ID.__slots__, "__slots__"},
@@ -423,6 +436,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.add_done_callback, "add_done_callback"},
 	{&_Py_ID.all, "all"},
 	{&_Py_ID.any, "any"},
+	{&_Py_ID.append, "append"},
 	{&_Py_ID.asend, "asend"},
 	{&_Py_ID.athrow, "athrow"},
 	{&_Py_ID.base, "base"},
@@ -443,6 +457,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.decode, "decode"},
 	{&_Py_ID.difference_update, "difference_update"},
 	{&_Py_ID.discard, "discard"},
+	{&_Py_ID.dispatch_table, "dispatch_table"},
 	{&_Py_ID.displayhook, "displayhook"},
 	{&_Py_ID.done, "done"},
 	{&_Py_ID.encode, "encode"},
@@ -457,6 +472,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.filename, "filename"},
 	{&_Py_ID.fileno, "fileno"},
 	{&_Py_ID.fillvalue, "fillvalue"},
+	{&_Py_ID.find_class, "find_class"},
 	{&_Py_ID.flush, "flush"},
 	{&_Py_ID.format_spec, "format_spec"},
 	{&_Py_ID.future, "future"},
@@ -480,6 +496,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.last_traceback, "last_traceback"},
 	{&_Py_ID.last_type, "last_type"},
 	{&_Py_ID.last_value, "last_value"},
+	{&_Py_ID.latin1, "latin1"},
 	{&_Py_ID.lineno, "lineno"},
 	{&_Py_ID.little, "little"},
 	{&_Py_ID.locale, "locale"},
@@ -487,6 +504,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.message, "message"},
 	{&_Py_ID.metaclass, "metaclass"},
 	{&_Py_ID.mode, "mode"},
+	{&_Py_ID.modules, "modules"},
 	{&_Py_ID.mro, "mro"},
 	{&_Py_ID.msg, "msg"},
 	{&_Py_ID.name, "name"},
@@ -501,6 +519,8 @@ var globalStrings = [...]struct {
 	{&_Py_ID.parent, "parent"},
 	{&_Py_ID.path, "path"},
 	{&_Py_ID.peek, "peek"},
+	{&_Py_ID.persistent_id, "persistent_id"},
+	{&_Py_ID.persistent_load, "persistent_load"},
 	{&_Py_ID.print_file_and_line, "print_file_and_line"},
 	{&_Py_ID.ps1, "ps1"},
 	{&_Py_ID.ps2, "ps2"},
@@ -512,6 +532,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.readinto, "readinto"},
 	{&_Py_ID.readinto1, "readinto1"},
 	{&_Py_ID.readline, "readline"},
+	{&_Py_ID.reducer_override, "reducer_override"},
 	{&_Py_ID.register, "register"},
 	{&_Py_ID.release, "release"},
 	{&_Py_ID.reload, "reload"},
@@ -523,7 +544,6 @@ var globalStrings = [...]struct {
 	{&_Py_ID.seekable, "seekable"},
 	{&_Py_ID.send, "send"},
 	{&_Py_ID.setstate, "setstate"},
-	{&_Py_ID.sort, "sort"},
 	{&_Py_ID.source_traceback, "source_traceback"},
 	{&_Py_ID.stderr, "stderr"},
 	{&_Py_ID.stdin, "stdin"},
