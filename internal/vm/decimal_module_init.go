@@ -68,7 +68,7 @@ func init() {
 	_init_global_state()
 	PyDecContextManager_Type = TypeObject{
 		TpName:      "decimal.ContextManager",
-		TpBasicsize: 56,
+		TpBasicsize: 32,
 		TpFlags:     Py_TPFLAGS_DEFAULT,
 		TpMethods: []PyMethodDef{
 			{MlName: "__enter__", MlMeth: methNoargs(ctxManagerEnter), MlFlags: METH_NOARGS},

@@ -555,14 +555,18 @@ func decFormatFallback(ts *ThreadState, self, context, fmtv Value) Value {
 	return result
 }
 
-// decSizeof is dec_sizeof: object size plus the coefficient words.
-// orochi: coefficients are big.Int words; the CPython-compatible size
-// relation the tests check is one mpd word (8 bytes) per 19 digits.
+// decSizeof is dec_sizeof: the size of the type's instances plus the
+// coefficient words that do not fit the object's four static words.
+// orochi: coefficients are Go values, not mpd_t data, so the dynamic words
+// are counted as one 8-byte word per 19 digits, which is the allocation of
+// a coefficient parsed from a string or computed by arithmetic.
 func decSizeof(ts *ThreadState, self Value) Value {
 	d := &asDecimal(self).dec
-	words := int64(0)
+	res := int64(Py_TYPE(self).TpBasicsize)
 	if !d.Isspecial() {
-		words = (d.Digits + 18) / 19
+		if words := (d.Digits + 18) / 19; words > 4 {
+			res += words * 8
+		}
 	}
-	return PyLong_FromInt64(48 + words*8)
+	return PyLong_FromInt64(res)
 }

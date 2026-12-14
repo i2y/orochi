@@ -410,7 +410,7 @@ func init() {
 	PyDecContext_Type = TypeObject{
 		TpName:      "decimal.Context",
 		TpDoc:       doc_context,
-		TpBasicsize: 88,
+		TpBasicsize: 104,
 		TpRepr:      contextRepr,
 		TpGetattro:  contextGetAttr,
 		TpSetattro:  contextSetAttr,

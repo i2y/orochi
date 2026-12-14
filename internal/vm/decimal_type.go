@@ -484,7 +484,7 @@ func init() {
 	PyDec_Type = TypeObject{
 		TpName:        "decimal.Decimal",
 		TpDoc:         doc_decimal,
-		TpBasicsize:   48,
+		TpBasicsize:   104,
 		TpRepr:        decRepr,
 		TpStr:         decStr,
 		TpHash:        decHash,

@@ -578,3 +578,20 @@ show('ctx-method', lambda: c.quantize(d, Decimal('0.01')))
 show('ctx-method-bad', lambda: c.quantize(d, 'x'))
 `)
 }
+
+// Decimal.__sizeof__ is the instance size plus the coefficient words that
+// do not fit the four static words of the object.
+func TestDecimalSizeof(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+for v in ['0', '1', '-1.5', '1e-400', 'NaN', 'sNaN', 'Infinity', 'NaN123', '9' * 19, '9' * 57, '9' * 76,
+          '9' * 77, '9' * 95, '9' * 96, '1.' + '1' * 150, '1' * 400]:
+    show('sizeof-%s' % v[:12], lambda v=v: Decimal(v).__sizeof__())
+class Sub(Decimal): pass
+show('sub', lambda: Sub('1.5').__sizeof__())
+show('sub-long', lambda: Sub('9' * 77).__sizeof__())
+show('basicsize', lambda: (Decimal.__basicsize__, Context.__basicsize__, type(localcontext()).__basicsize__))
+show('unbound', lambda: Decimal.__sizeof__(Decimal('3.25')))
+show('sum', lambda: (Decimal('1.5') + Decimal('2.5')).__sizeof__())
+show('div', lambda: Context(prec=100).divide(1, 3).__sizeof__())
+`)
+}
