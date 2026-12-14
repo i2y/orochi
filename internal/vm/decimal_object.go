@@ -1,0 +1,352 @@
+// Decimal object construction and conversion of _decimal.c.
+package vm
+
+import (
+	"math"
+	"math/big"
+	"math/bits"
+	"strings"
+
+	"github.com/i2y/orochi/internal/mpdec"
+)
+
+func newDecimalObject(ts *ThreadState, typ *TypeObject) Value {
+	v := PyType_GenericAlloc(ts, typ, 0)
+	if v.IsNULL() {
+		return v
+	}
+	d := asDecimal(v)
+	d.hash = -1
+	d.dec = mpdec.NewZero()
+	return v
+}
+
+// PyDec_FromMpd returns an exact Decimal holding x. It does not apply a
+// context; callers apply conversion or arithmetic status themselves.
+func PyDec_FromMpd(ts *ThreadState, x mpdec.Mpd, ctx *mpdec.Context) Value {
+	v := newDecimalObject(ts, &PyDec_Type)
+	if v.IsNULL() {
+		return v
+	}
+	asDecimal(v).dec = x
+	_ = ctx
+	return v
+}
+
+func PyDec_FromMpdType(ts *ThreadState, typ *TypeObject, x mpdec.Mpd) Value {
+	v := newDecimalObject(ts, typ)
+	if v.IsNULL() {
+		return v
+	}
+	asDecimal(v).dec = x
+	return v
+}
+
+func decNumericAsASCII(u Value, stripWS, ignoreUnderscores bool) string {
+	runes := asStr(u).runes()
+	if stripWS {
+		for len(runes) > 0 && Py_UNICODE_ISSPACE(runes[len(runes)-1]) {
+			runes = runes[:len(runes)-1]
+		}
+		for len(runes) > 0 && Py_UNICODE_ISSPACE(runes[0]) {
+			runes = runes[1:]
+		}
+	}
+	var b strings.Builder
+	b.Grow(len(runes))
+	for _, ch := range runes {
+		if ignoreUnderscores && ch == '_' {
+			continue
+		}
+		if 0 < ch && ch <= 127 {
+			b.WriteByte(byte(ch))
+			continue
+		}
+		if Py_UNICODE_ISSPACE(ch) {
+			b.WriteByte(' ')
+			continue
+		}
+		d := Py_UNICODE_TODECIMAL(ch)
+		if d < 0 {
+			return ""
+		}
+		b.WriteByte(byte('0' + d))
+	}
+	return b.String()
+}
+
+func PyDecType_FromCString(ts *ThreadState, typ *TypeObject, s string, context Value) Value {
+	status := uint32(0)
+	v := newDecimalObject(ts, typ)
+	if v.IsNULL() {
+		return v
+	}
+	c := asDecContext(context)
+	asDecimal(v).dec = mpdec.QsetString(s, &c.ctx, &status)
+	if decAddstatus(ts, context, status) != 0 {
+		return NULL
+	}
+	return v
+}
+
+func PyDecType_FromCStringExact(ts *ThreadState, typ *TypeObject, s string, context Value) Value {
+	status := uint32(0)
+	v := newDecimalObject(ts, typ)
+	if v.IsNULL() {
+		return v
+	}
+	maxctx := mpdec.Maxcontext()
+	asDecimal(v).dec = mpdec.QsetString(s, &maxctx, &status)
+	if status&(mpdec.MPD_Inexact|mpdec.MPD_Rounded|mpdec.MPD_Clamped) != 0 {
+		st := uint32(0)
+		asDecimal(v).dec = mpdec.Seterror(mpdec.MPD_Invalid_operation, &st)
+		status |= st
+	}
+	status &= mpdec.MPD_Errors
+	if decAddstatus(ts, context, status) != 0 {
+		return NULL
+	}
+	return v
+}
+
+func PyDecType_FromUnicodeExactWS(ts *ThreadState, typ *TypeObject, u Value, context Value) Value {
+	return PyDecType_FromCStringExact(ts, typ, decNumericAsASCII(u, true, true), context)
+}
+
+func PyDecType_FromUnicode(ts *ThreadState, typ *TypeObject, u Value, context Value) Value {
+	return PyDecType_FromCString(ts, typ, decNumericAsASCII(u, false, false), context)
+}
+
+func mpdFromPythonLong(v Value, ctx *mpdec.Context, status *uint32) mpdec.Mpd {
+	x := longBig(v)
+	sign := uint8(mpdec.MPD_POS)
+	abs := x
+	if x.Sign() < 0 {
+		sign = mpdec.MPD_NEG
+		abs = new(big.Int).Neg(x)
+	}
+	return mpdec.QsetBig(abs, sign, ctx, status)
+}
+
+func PyDecType_FromLong(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
+	if !PyLong_Check(v) {
+		PyErr_SetString(ts, PyExc_TypeError, "argument must be an integer")
+		return NULL
+	}
+	status := uint32(0)
+	out := newDecimalObject(ts, typ)
+	if out.IsNULL() {
+		return out
+	}
+	c := asDecContext(context)
+	asDecimal(out).dec = mpdFromPythonLong(v, &c.ctx, &status)
+	if decAddstatus(ts, context, status) != 0 {
+		return NULL
+	}
+	return out
+}
+
+func PyDecType_FromLongExact(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
+	if !PyLong_Check(v) {
+		PyErr_SetString(ts, PyExc_TypeError, "argument must be an integer")
+		return NULL
+	}
+	status := uint32(0)
+	maxctx := mpdec.Maxcontext()
+	x := mpdFromPythonLong(v, &maxctx, &status)
+	if status&(mpdec.MPD_Inexact|mpdec.MPD_Rounded|mpdec.MPD_Clamped) != 0 {
+		st := uint32(0)
+		x = mpdec.Seterror(mpdec.MPD_Invalid_operation, &st)
+		status |= st
+	}
+	status &= mpdec.MPD_Errors
+	if decAddstatus(ts, context, status) != 0 {
+		return NULL
+	}
+	return PyDec_FromMpdType(ts, typ, x)
+}
+
+func mpdFromFloat(x float64) mpdec.Mpd {
+	sign := uint8(mpdec.MPD_POS)
+	if math.Signbit(x) {
+		sign = mpdec.MPD_NEG
+	}
+	if math.IsNaN(x) {
+		return mpdec.Setspecial(mpdec.MPD_POS, mpdec.MPD_NAN)
+	}
+	if math.IsInf(x, 0) {
+		return mpdec.Setspecial(sign, mpdec.MPD_INF)
+	}
+	if x == 0 {
+		return mpdec.Settriple(sign, 0, 0)
+	}
+	ax := math.Abs(x)
+	frac, exp := math.Frexp(ax) // ax = frac * 2**exp, frac in [1/2,1)
+	mant := uint64(frac * (1 << 53))
+	exp -= 53
+	// orochi: CPython uses float.as_integer_ratio(), which reduces the
+	// fraction; the denominator is then the minimal power of two. Shifting
+	// out trailing zero bits here is the same reduction.
+	tz := bits.TrailingZeros64(mant)
+	mant >>= uint(tz)
+	exp += tz
+	coeff := new(big.Int).SetUint64(mant)
+	decimalExp := int64(0)
+	if exp >= 0 {
+		coeff.Lsh(coeff, uint(exp))
+	} else {
+		k := uint(-exp)
+		mul := new(big.Int).Exp(big.NewInt(5), big.NewInt(int64(k)), nil)
+		coeff.Mul(coeff, mul)
+		decimalExp = -int64(k)
+	}
+	ctx := mpdec.Maxcontext()
+	st := uint32(0)
+	r := mpdec.QsetBig(coeff, sign, &ctx, &st)
+	r.Exp = decimalExp
+	return r
+}
+
+func PyDecType_FromFloatExact(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
+	if PyLong_Check(v) {
+		return PyDecType_FromLongExact(ts, typ, v, context)
+	}
+	if !PyFloat_Check(v) {
+		PyErr_SetString(ts, PyExc_TypeError, "argument must be int or float")
+		return NULL
+	}
+	x := PyFloat_AsDouble(ts, v)
+	if x == -1.0 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return PyDec_FromMpdType(ts, typ, mpdFromFloat(x))
+}
+
+func PyDecType_FromFloat(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
+	dec := PyDecType_FromFloatExact(ts, typ, v, context)
+	if dec.IsNULL() {
+		return dec
+	}
+	status := uint32(0)
+	c := asDecContext(context)
+	asDecimal(dec).dec = mpdec.Qfinalize(asDecimal(dec).dec, &c.ctx, &status)
+	if decAddstatus(ts, context, status) != 0 {
+		return NULL
+	}
+	return dec
+}
+
+func PyDecType_FromDecimalExact(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
+	if typ == &PyDec_Type && PyDec_CheckExact(v) {
+		return v
+	}
+	return PyDec_FromMpdType(ts, typ, asDecimal(v).dec)
+}
+
+func decApply(ts *ThreadState, v Value, context Value) Value {
+	status := uint32(0)
+	c := asDecContext(context)
+	x := asDecimal(v).dec
+	x = mpdec.Qfinalize(x, &c.ctx, &status)
+	if decAddstatus(ts, context, status) != 0 {
+		return NULL
+	}
+	return PyDec_FromMpd(ts, x, &c.ctx)
+}
+
+func PyDec_FromObject(ts *ThreadState, v Value, context Value) Value {
+	state := asDecContext(context).state
+	if v.IsNULL() {
+		return PyDecType_FromLong(ts, &PyDec_Type, MakeInt(0), context)
+	}
+	if PyDec_Check(v) {
+		ctx := &asDecContext(context).ctx
+		d := asDecimal(v).dec
+		if d.Isnan() && d.Digits > ctx.Prec-int64(ctx.Clamp) {
+			if decAddstatus(ts, context, mpdec.MPD_Conversion_syntax) != 0 {
+				return NULL
+			}
+			return PyDec_FromMpd(ts, mpdec.Setspecial(mpdec.MPD_POS, mpdec.MPD_NAN), ctx)
+		}
+		return decApply(ts, v, context)
+	}
+	if PyUnicode_Check(v) {
+		return PyDecType_FromUnicode(ts, &PyDec_Type, v, context)
+	}
+	if PyLong_Check(v) {
+		return PyDecType_FromLong(ts, &PyDec_Type, v, context)
+	}
+	if PyTuple_Check(v) || PyList_Check(v) {
+		return PyDecType_FromSequence(ts, &PyDec_Type, v, context)
+	}
+	if PyFloat_Check(v) {
+		if decAddstatus(ts, context, mpdec.MPD_Not_implemented) != 0 {
+			return NULL
+		}
+		return PyDecType_FromFloat(ts, &PyDec_Type, v, context)
+	}
+	PyErr_Format(ts, PyExc_TypeError, "conversion from %s to Decimal is not supported", Py_TYPE(v).TpName)
+	_ = state
+	return NULL
+}
+
+func PyDecType_FromObjectExact(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
+	if v.IsNULL() {
+		return PyDecType_FromLongExact(ts, typ, MakeInt(0), context)
+	}
+	if PyDec_Check(v) {
+		return PyDecType_FromDecimalExact(ts, typ, v, context)
+	}
+	if PyUnicode_Check(v) {
+		return PyDecType_FromUnicodeExactWS(ts, typ, v, context)
+	}
+	if PyLong_Check(v) {
+		return PyDecType_FromLongExact(ts, typ, v, context)
+	}
+	if PyTuple_Check(v) || PyList_Check(v) {
+		return PyDecType_FromSequenceExact(ts, typ, v, context)
+	}
+	if PyFloat_Check(v) {
+		if decAddstatus(ts, context, mpdec.MPD_Not_implemented) != 0 {
+			return NULL
+		}
+		return PyDecType_FromFloatExact(ts, typ, v, context)
+	}
+	PyErr_Format(ts, PyExc_TypeError, "conversion from %s to Decimal is not supported", Py_TYPE(v).TpName)
+	return NULL
+}
+
+func decNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	kwlist := []string{"value", "context"}
+	var v, context Value
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OO:Decimal", kwlist, &v, &context) {
+		return NULL
+	}
+	if context.IsNULL() {
+		context = decimalCurrentContext(ts)
+		if context.IsNULL() {
+			return NULL
+		}
+	} else if Is(context, Py_None) {
+		context = decimalCurrentContext(ts)
+		if context.IsNULL() {
+			return NULL
+		}
+	} else if !PyDecContext_Check(context) {
+		PyErr_SetString(ts, PyExc_TypeError, "optional argument must be a context")
+		return NULL
+	}
+	return PyDecType_FromObjectExact(ts, typ, v, context)
+}
+
+func ctxCreateDecimal(ts *ThreadState, self Value, args *TupleObject) Value {
+	var v Value
+	if !PyArg_ParseTuple(ts, args, "|O:create_decimal", &v) {
+		return NULL
+	}
+	return PyDec_FromObject(ts, v, self)
+}
+
+func ctxFromFloat(ts *ThreadState, self, v Value) Value {
+	return PyDecType_FromFloat(ts, &PyDec_Type, v, self)
+}
