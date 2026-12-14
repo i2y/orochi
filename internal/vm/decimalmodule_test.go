@@ -555,3 +555,26 @@ for proto in range(pickle.HIGHEST_PROTOCOL + 1):
     show('proto%d' % proto, lambda: pickle.loads(pickle.dumps(Decimal('-1.5E+30'), proto)))
 `)
 }
+
+// Decimal.quantize validates the rounding before it converts the exponent
+// operand, as dec_mpd_qquantize does.
+func TestDecimalQuantizeErrorOrder(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+d = Decimal('1.2345')
+c = Context(prec=3)
+show('both-bad', lambda: d.quantize('x', rounding='bogus'))
+show('rounding-bad', lambda: d.quantize(Decimal('0.1'), rounding='bogus'))
+show('rounding-int', lambda: d.quantize(Decimal('0.1'), rounding=1))
+show('exp-bad', lambda: d.quantize('x'))
+show('exp-float', lambda: d.quantize(1.5))
+show('exp-none', lambda: d.quantize(None, rounding='ROUND_UP'))
+show('positional', lambda: d.quantize(1.5, 'bogus'))
+show('ctx-bad', lambda: d.quantize(Decimal('0.1'), context=1))
+show('ctx-bad-both', lambda: d.quantize('x', 'bogus', 3))
+show('ok', lambda: d.quantize(Decimal('0.01'), rounding='ROUND_UP'))
+show('ok-kw', lambda: d.quantize(exp=Decimal('0.01'), rounding='ROUND_DOWN', context=c))
+show('ok-int', lambda: d.quantize(1))
+show('ctx-method', lambda: c.quantize(d, Decimal('0.01')))
+show('ctx-method-bad', lambda: c.quantize(d, 'x'))
+`)
+}

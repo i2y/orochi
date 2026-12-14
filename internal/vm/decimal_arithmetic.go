@@ -128,10 +128,6 @@ func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *D
 		PyErr_SetString(ts, PyExc_TypeError, "optional argument must be a context")
 		return NULL
 	}
-	b := decConvertOp(ts, expv, context, true)
-	if b.IsNULL() {
-		return NULL
-	}
 	workctx := asDecContext(context).ctx
 	if !rounding.IsNULL() && !Is(rounding, Py_None) {
 		r := decGetRound(ts, asDecContext(context).state, rounding)
@@ -139,6 +135,10 @@ func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *D
 			return NULL
 		}
 		workctx.Round = r
+	}
+	b := decConvertOp(ts, expv, context, true)
+	if b.IsNULL() {
+		return NULL
 	}
 	status := uint32(0)
 	x := mpdec.Qquantize(&asDecimal(self).dec, &asDecimal(b).dec, &workctx, &status)
