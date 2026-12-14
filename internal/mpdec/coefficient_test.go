@@ -250,3 +250,155 @@ func TestCoefficientMisc(t *testing.T) {
 		t.Fatal("coeffSmall max")
 	}
 }
+
+func randWords(r *rand.Rand, n int, mode int) []uint64 {
+	w := make([]uint64, n)
+	for i := range w {
+		switch mode {
+		case 0:
+			w[i] = radix - 1
+		case 1:
+			w[i] = r.Uint64() % radix
+		default:
+			if r.Intn(4) == 0 {
+				w[i] = radix - 1
+			} else {
+				w[i] = r.Uint64() % radix
+			}
+		}
+	}
+	if w[n-1] == 0 {
+		w[n-1] = 1
+	}
+	return w
+}
+
+func TestFntConstants(t *testing.T) {
+	crtConst.once.Do(initCrt)
+	// The transform kernels have the exact order n.
+	for modnum := 0; modnum < 3; modnum++ {
+		mo := fntMont[modnum]
+		for _, n := range []int{4, 8, 1024, 1 << 17} {
+			tb := getFntTable(modnum, n)
+			omega := tb.w[1]
+			if mo.powMont(omega, uint64(n)) != mo.one {
+				t.Fatalf("omega**n != 1 for modulus %d n %d", modnum, n)
+			}
+			if mo.powMont(omega, uint64(n/2)) == mo.one {
+				t.Fatalf("omega is not primitive for modulus %d n %d", modnum, n)
+			}
+			if mo.mul(omega, tb.wi[1]) != mo.one {
+				t.Fatalf("inverse table")
+			}
+		}
+	}
+	// INV_P1_MOD_P2 and INV_P1P2_MOD_P3 of constants.c.
+	if fntMont[1].fromMont(crtConst.invP1ModP2) != 18446744055098026669 {
+		t.Fatal("INV_P1_MOD_P2")
+	}
+	if fntMont[2].fromMont(crtConst.invP1P2ModP3) != 287064143708160 {
+		t.Fatal("INV_P1P2_MOD_P3")
+	}
+	if crtConst.p12lo != 18446744052234715137 || crtConst.p12hi != 18446744052234715141 {
+		t.Fatal("P1*P2")
+	}
+}
+
+func TestMultiplicationPathsAgree(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	cases := [][2]int{{2, 2}, {3, 40}, {16, 16}, {17, 100}, {40, 40}, {100, 3000}, {300, 300}, {513, 600}, {1000, 1000}, {1500, 70}, {2100, 2100}}
+	for _, c := range cases {
+		for mode := 0; mode < 3; mode++ {
+			u := randWords(r, c[0], mode)
+			v := randWords(r, c[1], (mode+1)%3)
+			want := make([]uint64, len(u)+len(v))
+			a, b := u, v
+			if len(a) < len(b) {
+				a, b = b, a
+			}
+			baseMul(want, a, b)
+			got := mulWordsFNT(u, v)
+			if cmpWords(trimWords(got), trimWords(want)) != 0 {
+				t.Fatalf("FNT %v mode %d", c, mode)
+			}
+			if len(a) >= karatsubaCutoff && len(b) >= karatsubaCutoff {
+				k := mulWordsKaratsuba(u, v)
+				if cmpWords(trimWords(k), trimWords(want)) != 0 {
+					t.Fatalf("Karatsuba %v mode %d", c, mode)
+				}
+			}
+		}
+	}
+}
+
+func TestMulCoeffLarge(t *testing.T) {
+	r := rand.New(rand.NewSource(11))
+	for _, c := range [][2]int{{150, 150}, {400, 900}, {1500, 1500}, {1600, 4000}, {3000, 3000}, {200, 6000}} {
+		for mode := 0; mode < 3; mode++ {
+			u := coeffFromWords(randWords(r, c[0], mode))
+			v := coeffFromWords(randWords(r, c[1], (mode+2)%3))
+			got := mulCoeff(u, v)
+			want := new(big.Int).Mul(bigOf(u), bigOf(v))
+			if got.toBig().Cmp(want) != 0 {
+				t.Fatalf("mulCoeff %v mode %d", c, mode)
+			}
+			// divide back
+			q, rem := quoRemCoeff(got, v)
+			if q.cmp(u) != 0 || !rem.isZero() {
+				t.Fatalf("exact division %v mode %d", c, mode)
+			}
+		}
+	}
+}
+
+func TestDivisionLarge(t *testing.T) {
+	r := rand.New(rand.NewSource(13))
+	sizes := [][2]int{{200, 100}, {400, 97}, {500, 200}, {700, 301}, {1000, 500}, {1200, 1199}, {2000, 777}, {3000, 1500}, {5000, 100}, {101, 100}, {1000, 100}}
+	for _, c := range sizes {
+		for mode := 0; mode < 6; mode++ {
+			u := coeffFromWords(randWords(r, c[0], mode%3))
+			v := coeffFromWords(randWords(r, c[1], (mode+1)%3))
+			if mode >= 3 {
+				// divisor with a small top word, so that normalization scales
+				w := append([]uint64(nil), v.w...)
+				w[len(w)-1] = 1 + uint64(r.Intn(3))
+				v = coeffFromWords(w)
+			}
+			q, rem := quoRemCoeff(u, v)
+			checkNormalized(t, q)
+			checkNormalized(t, rem)
+			bq, br := new(big.Int).QuoRem(bigOf(u), bigOf(v), new(big.Int))
+			if bigOf(q).Cmp(bq) != 0 || bigOf(rem).Cmp(br) != 0 {
+				t.Fatalf("divmod %v mode %d", c, mode)
+			}
+		}
+	}
+}
+
+func TestDivisionLargeBoundaries(t *testing.T) {
+	r := rand.New(rand.NewSource(17))
+	for iter := 0; iter < 60; iter++ {
+		nv := 100 + r.Intn(700)
+		v := coeffFromWords(randWords(r, nv, iter%3))
+		nq := 1 + r.Intn(300)
+		qw := make([]uint64, nq)
+		for i := range qw {
+			if iter%2 == 0 {
+				qw[i] = radix - 1
+			} else {
+				qw[i] = uint64(r.Intn(2)) * (radix - 1)
+			}
+		}
+		qw[nq-1] = radix - 1
+		qq := coeffFromWords(qw)
+		rem := subCoeff(v, coefficient{small: 1})
+		if iter%3 == 1 {
+			rem = coefficient{}
+		}
+		u := addCoeff(mulCoeff(v, qq), rem)
+		q, rr := quoRemCoeff(u, v)
+		if q.cmp(qq) != 0 || rr.cmp(rem) != 0 {
+			t.Fatalf("boundary division nv=%d nq=%d iter %d", nv, nq, iter)
+		}
+	}
+}

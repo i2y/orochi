@@ -1,11 +1,305 @@
+// Translates the number-theoretic transform multiplication of libmpdec:
+// numbertheory.c (the three primes, their primitive roots, the transform
+// kernels), fnt.c and difradix2.c (the radix-2 transforms), convolute.c (the
+// cyclic convolution), crt.c (the Chinese remainder step) and _mpd_fntmul of
+// mpdecimal.c.
+//
+// orochi: the transforms are the plain in-place radix-2 decimation-in-
+// frequency transform (forward) and its decimation-in-time counterpart
+// (inverse), which cancel the bit-reversed order, instead of libmpdec's
+// DIF-only pair; the four-step and six-step cache-blocking variants
+// (fourstep.c, sixstep.c, transpose.c) are an optimization of the same
+// transform and are not translated. Modular multiplication uses Montgomery
+// reduction in place of libmpdec's x64 assembly or division by the magic
+// constant, which math/bits does not provide. The three-moduli product
+// exceeds every coefficient of a convolution of up to 2**32 words, so the
+// results are exact.
 package mpdec
 
-// fntWorthwhile reports whether the number-theoretic transform should be
-// used for the product of vectors of the given lengths.
-func fntWorthwhile(m, n int) bool { return false }
+import (
+	"math/bits"
+	"sync"
+)
 
-// mulWordsFNT multiplies through the number-theoretic transform.
-func mulWordsFNT(u, v []uint64) []uint64 { return mulWordsKaratsuba(u, v) }
+// MPD_MAXTRANSFORM_2N is the largest power-of-two transform length (all three
+// moduli are 1 mod 2**32).
+const maxTransform2N = 1 << 32
 
-// divWordsDispatch divides u by v (len(v) >= 2, u >= v).
-func divWordsDispatch(u, v []uint64) (q, r []uint64) { return divModWordsBase(u, v) }
+var fntModuli = [3]uint64{18446744069414584321, 18446744056529682433, 18446742974197923841}
+var fntRoots = [3]uint64{7, 10, 19}
+
+// montgomery holds the constants of one modulus.
+type montgomery struct {
+	p    uint64
+	pinv uint64 // p**-1 mod 2**64
+	one  uint64 // 2**64 mod p: 1 in Montgomery form
+	r2   uint64 // 2**128 mod p
+}
+
+func newMontgomery(p uint64) *montgomery {
+	inv := p
+	for i := 0; i < 6; i++ {
+		inv *= 2 - p*inv
+	}
+	m := &montgomery{p: p, pinv: inv, one: -p}
+	hi, lo := bits.Mul64(m.one, m.one)
+	_, m.r2 = bits.Div64(hi, lo, p)
+	return m
+}
+
+// redc computes (hi*2**64 + lo) / 2**64 mod p, for hi*2**64+lo < p*2**64.
+func (m *montgomery) redc(hi, lo uint64) uint64 {
+	q, _ := bits.Mul64(lo*m.pinv, m.p)
+	if hi >= q {
+		return hi - q
+	}
+	return hi - q + m.p
+}
+
+// mul is the Montgomery product a*b/2**64 mod p (a < 2**64, b < p).
+func (m *montgomery) mul(a, b uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	return m.redc(hi, lo)
+}
+
+func (m *montgomery) add(a, b uint64) uint64 {
+	s, c := bits.Add64(a, b, 0)
+	if c != 0 || s >= m.p {
+		s -= m.p
+	}
+	return s
+}
+
+func (m *montgomery) sub(a, b uint64) uint64 {
+	d, borrow := bits.Sub64(a, b, 0)
+	if borrow != 0 {
+		d += m.p
+	}
+	return d
+}
+
+// toMont converts a < p to Montgomery form.
+func (m *montgomery) toMont(a uint64) uint64 { return m.mul(a, m.r2) }
+
+// fromMont converts back from Montgomery form.
+func (m *montgomery) fromMont(a uint64) uint64 { return m.redc(0, a) }
+
+// powMont is base**e for a base in Montgomery form; the result is in
+// Montgomery form.
+func (m *montgomery) powMont(base, e uint64) uint64 {
+	r := m.one
+	for e != 0 {
+		if e&1 != 0 {
+			r = m.mul(r, base)
+		}
+		base = m.mul(base, base)
+		e >>= 1
+	}
+	return r
+}
+
+var fntMont [3]*montgomery
+
+func init() {
+	for i, p := range fntModuli {
+		fntMont[i] = newMontgomery(p)
+	}
+}
+
+// fntTables caches the twiddle tables (Montgomery form) per modulus and
+// transform length: w[k] = omega**k and wi[k] = omega**-k for k < n/2.
+type fntTable struct {
+	w, wi []uint64
+	nInv  uint64 // n**-1 * 2**128 mod p, to normalize after the inverse transform
+}
+
+var fntCache struct {
+	sync.Mutex
+	m map[[2]int]*fntTable
+}
+
+func getFntTable(modnum int, n int) *fntTable {
+	key := [2]int{modnum, n}
+	fntCache.Lock()
+	defer fntCache.Unlock()
+	if t := fntCache.m[key]; t != nil {
+		return t
+	}
+	if fntCache.m == nil {
+		fntCache.m = make(map[[2]int]*fntTable)
+	}
+	mo := fntMont[modnum]
+	// omega = root**((p-1)/n), a primitive n-th root of unity (_mpd_getkernel).
+	omega := mo.powMont(mo.toMont(fntRoots[modnum]), (mo.p-1)/uint64(n))
+	omegaInv := mo.powMont(omega, uint64(n)-1)
+	t := &fntTable{w: make([]uint64, n/2), wi: make([]uint64, n/2)}
+	x, y := mo.one, mo.one
+	for i := 0; i < n/2; i++ {
+		t.w[i] = x
+		t.wi[i] = y
+		x = mo.mul(x, omega)
+		y = mo.mul(y, omegaInv)
+	}
+	nInv := mo.powMont(mo.toMont(uint64(n)), mo.p-2) // n**-1 * R
+	t.nInv = mo.toMont(nInv)                         // n**-1 * R**2
+	// Keep the cache small: transforms of different sizes are rarely mixed.
+	if len(fntCache.m) >= 24 {
+		for k := range fntCache.m {
+			delete(fntCache.m, k)
+			break
+		}
+	}
+	fntCache.m[key] = t
+	return t
+}
+
+// fntDif is the forward transform (fnt_dif2): natural order in, bit-reversed
+// order out.
+func fntDif(mo *montgomery, x []uint64, w []uint64) {
+	n := len(x)
+	for half := n / 2; half >= 1; half >>= 1 {
+		step := n / (2 * half)
+		for start := 0; start < n; start += 2 * half {
+			lo := x[start : start+half]
+			hi := x[start+half : start+2*half]
+			for j := 0; j < half; j++ {
+				a, b := lo[j], hi[j]
+				lo[j] = mo.add(a, b)
+				hi[j] = mo.mul(mo.sub(a, b), w[j*step])
+			}
+		}
+	}
+}
+
+// fntDit is the inverse transform without the 1/n scaling: bit-reversed
+// order in, natural order out.
+func fntDit(mo *montgomery, x []uint64, wi []uint64) {
+	n := len(x)
+	for half := 1; half < n; half <<= 1 {
+		step := n / (2 * half)
+		for start := 0; start < n; start += 2 * half {
+			lo := x[start : start+half]
+			hi := x[start+half : start+2*half]
+			for j := 0; j < half; j++ {
+				a := lo[j]
+				b := mo.mul(hi[j], wi[j*step])
+				lo[j] = mo.add(a, b)
+				hi[j] = mo.sub(a, b)
+			}
+		}
+	}
+}
+
+// fntConvolute is fnt_convolute(): the cyclic convolution of u and v modulo
+// the modulus, of length n (a power of two at least 4), in a fresh array.
+func fntConvolute(u, v []uint64, n int, modnum int) []uint64 {
+	mo := fntMont[modnum]
+	tb := getFntTable(modnum, n)
+	a := make([]uint64, n)
+	copy(a, u)
+	b := make([]uint64, n)
+	copy(b, v)
+	fntDif(mo, a, tb.w)
+	fntDif(mo, b, tb.w)
+	for i := range a {
+		a[i] = mo.mul(a[i], b[i])
+	}
+	fntDit(mo, a, tb.wi)
+	for i := range a {
+		a[i] = mo.mul(a[i], tb.nInv)
+	}
+	return a
+}
+
+// crt constants (crt.c): inverses in Montgomery form of the respective moduli.
+var crtConst struct {
+	once         sync.Once
+	invP1ModP2   uint64 // P1**-1 mod P2, Montgomery form mod P2
+	p1ModP3      uint64 // P1 mod P3, Montgomery form mod P3
+	invP1P2ModP3 uint64 // (P1*P2)**-1 mod P3, Montgomery form mod P3
+	p12lo, p12hi uint64 // P1*P2 as two words
+}
+
+func initCrt() {
+	m2, m3 := fntMont[1], fntMont[2]
+	p1, p2, p3 := fntModuli[0], fntModuli[1], fntModuli[2]
+	crtConst.invP1ModP2 = m2.powMont(m2.toMont(p1%p2), p2-2)
+	crtConst.p1ModP3 = m3.toMont(p1 % p3)
+	hi, lo := bits.Mul64(p1, p2)
+	crtConst.p12lo, crtConst.p12hi = lo, hi
+	_, p12 := bits.Div64(hi%p3, lo, p3)
+	crtConst.invP1P2ModP3 = m3.powMont(m3.toMont(p12), p3-2)
+}
+
+// fntMulWords multiplies two non-empty word vectors through the transform
+// (_mpd_fntmul); the result has len(u)+len(v) words.
+func mulWordsFNT(u, v []uint64) []uint64 {
+	rsize := len(u) + len(v)
+	n := 4
+	for n < rsize-1 {
+		n <<= 1
+	}
+	crtConst.once.Do(initCrt)
+	r1 := fntConvolute(u, v, n, 0)
+	r2 := fntConvolute(u, v, n, 1)
+	r3 := fntConvolute(u, v, n, 2)
+
+	m2, m3 := fntMont[1], fntMont[2]
+	p1, p2, p3 := fntModuli[0], fntModuli[1], fntModuli[2]
+	w := make([]uint64, rsize)
+	var c0, c1, c2 uint64 // carry, three words
+	for i := 0; i < rsize-1; i++ {
+		x1 := r1[i]
+		// x2 := (r2 - x1) * P1**-1 mod P2
+		y := x1
+		if y >= p2 {
+			y -= p2
+		}
+		x2 := m2.mul(m2.sub(r2[i], y), crtConst.invP1ModP2)
+		// x3 := (r3 - (x1 + x2*P1)) * (P1*P2)**-1 mod P3
+		y = x1
+		if y >= p3 {
+			y -= p3
+		}
+		z := m3.add(y, m3.mul(x2, crtConst.p1ModP3))
+		x3 := m3.mul(m3.sub(r3[i], z), crtConst.invP1P2ModP3)
+		// value := x1 + x2*P1 + x3*P1*P2, in three words
+		h2, l2 := bits.Mul64(x2, p1)
+		v0, c := bits.Add64(x1, l2, 0)
+		v1, c := bits.Add64(h2, 0, c)
+		v2 := c
+		h3, l3 := bits.Mul64(x3, crtConst.p12lo)
+		h4, l4 := bits.Mul64(x3, crtConst.p12hi)
+		v0, c = bits.Add64(v0, l3, 0)
+		v1, c = bits.Add64(v1, h3, c)
+		v2 += c
+		v1, c = bits.Add64(v1, l4, 0)
+		v2 += c
+		v2 += h4
+		// add the carry from the previous word and divide by the radix
+		v0, c = bits.Add64(v0, c0, 0)
+		v1, c = bits.Add64(v1, c1, c)
+		v2 += c2 + c
+		q2, r2w := v2/radix, v2%radix
+		q1, r1w := bits.Div64(r2w, v1, radix)
+		q0, r0w := bits.Div64(r1w, v0, radix)
+		w[i] = r0w
+		c0, c1, c2 = q0, q1, q2
+	}
+	w[rsize-1] = c0
+	return w
+}
+
+// fntWorthwhile reports whether the transform beats Karatsuba for operands of
+// the given word counts. libmpdec switches at 256 words (schoolbook) and
+// 1024 result words (Karatsuba); with math/bits the schoolbook kernel is
+// faster than libmpdec's, so the measured crossover (BenchmarkMul) is higher.
+func fntWorthwhile(m, n int) bool {
+	if n < m {
+		m = n
+	}
+	return m >= fntMinWords
+}
+
+// fntMinWords is the smaller operand length from which the transform is used.
+const fntMinWords = 1500

@@ -2,20 +2,20 @@
 package mpdec
 
 // qpowmodUint is _mpd_qpowmod_uint().
-func qpowmodUint(base *Mpd, exp uint64, mod *Mpd, status *uint32) Mpd {
+func qpowmodUint(base *Mpd, exp uint64, mod *Mpd, status *uint32) (result, newBase Mpd) {
 	maxcontext := Maxcontext()
-	result := Qcopy(&mpdOne, status)
+	result = Qcopy(&mpdOne, status)
 	b := *base
 	for exp > 0 {
 		if exp&1 != 0 {
-			result = Qmul(&result, &b, &maxcontext, status)
+			result = qmulExact(&result, &b, &maxcontext, status)
 			result = Qrem(&result, mod, &maxcontext, status)
 		}
-		b = Qmul(&b, &b, &maxcontext, status)
+		b = qmulExact(&b, &b, &maxcontext, status)
 		b = Qrem(&b, mod, &maxcontext, status)
 		exp >>= 1
 	}
-	return result
+	return result, b
 }
 
 // Qpowmod is mpd_qpowmod().
@@ -75,30 +75,22 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 	texp.Exp = 0
 
 	// base = (base.int % modulo * pow(10, base.exp, modulo)) % modulo
-	// orochi: 10**tbaseExp % tmod is computed by modular exponentiation
-	// instead of materializing the power; the result is identical.
 	tbase = Qrem(&tbase, &tmod, &maxcontext, status)
-	ten := Settriple(MPD_POS, 10, 0)
-	e := tbaseExp
-	result := Qcopy(&mpdOne, status)
-	base10 := Qrem(&ten, &tmod, &maxcontext, status)
-	for e > 0 {
-		if e&1 != 0 {
-			result = Qmul(&result, &base10, &maxcontext, status)
-			result = Qrem(&result, &tmod, &maxcontext, status)
-		}
-		base10 = Qmul(&base10, &base10, &maxcontext, status)
-		base10 = Qrem(&base10, &tmod, &maxcontext, status)
-		e >>= 1
-	}
-	tbase = Qmul(&tbase, &result, &maxcontext, status)
+	result, _ := shiftlMpd(&mpdOne, tbaseExp, status)
+	result = Qrem(&result, &tmod, &maxcontext, status)
+	tbase = qmulExact(&tbase, &result, &maxcontext, status)
 	tbase = Qrem(&tbase, &tmod, &maxcontext, status)
 	if tbase.isspecial() || texp.isspecial() || tmod.isspecial() {
 		return Setspecial(MPD_POS, MPD_NAN)
 	}
 
 	for i := int64(0); i < texpExp; i++ {
-		tbase = qpowmodUint(&tbase, 10, &tmod, status)
+		// _mpd_qpowmod_uint(&tmp, &tbase, 10, ...) leaves the base squared
+		// to the tenth power in tmp and the exhausted base in tbase; the
+		// two are swapped, so tbase becomes the new power.
+		tmp, exhausted := qpowmodUint(&tbase, 10, &tmod, status)
+		_ = exhausted
+		tbase = tmp
 	}
 	if tbase.isspecial() {
 		return Setspecial(MPD_POS, MPD_NAN)
@@ -108,10 +100,10 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 	two := Settriple(MPD_POS, 2, 0)
 	for texp.isfinite() && !texp.iszero() {
 		if texp.isOddInt() {
-			result = Qmul(&result, &tbase, &maxcontext, status)
+			result = qmulExact(&result, &tbase, &maxcontext, status)
 			result = Qrem(&result, &tmod, &maxcontext, status)
 		}
-		tbase = Qmul(&tbase, &tbase, &maxcontext, status)
+		tbase = qmulExact(&tbase, &tbase, &maxcontext, status)
 		tbase = Qrem(&tbase, &tmod, &maxcontext, status)
 		texp = Qdivint(&texp, &two, &maxcontext, status)
 	}

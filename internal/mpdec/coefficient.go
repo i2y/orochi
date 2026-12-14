@@ -379,8 +379,10 @@ func baseMul(w, u, v []uint64) {
 	w[m+n-1] = c0
 }
 
-// karatsubaCutoff is MPD_KARATSUBA_BASECASE.
-const karatsubaCutoff = 16
+// karatsubaCutoff is the size below which schoolbook multiplication beats
+// Karatsuba (libmpdec: MPD_KARATSUBA_BASECASE = 16 for its slower inner loop;
+// measured with BenchmarkMul).
+const karatsubaCutoff = 128
 
 // trimWords removes high zero words.
 func trimWords(w []uint64) []uint64 {
