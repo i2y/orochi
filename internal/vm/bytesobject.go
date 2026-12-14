@@ -234,6 +234,17 @@ func bytesCopy[S ~string | ~[]byte](s S) Value {
 	return valueOf(newBytesObject(unsafe.String(unsafe.SliceData(b), size)))
 }
 
+// bytesCopyNew is PyBytes_FromStringAndSize(NULL, len(s)) followed by a
+// copy of s: like bytesCopy, but a one-byte result is a new object, not the
+// singleton, as _PyBytes_FromBuffer's is in C (only a non-NULL str of size 1
+// gives PyBytes_FromStringAndSize the cached character).
+func bytesCopyNew[S ~string | ~[]byte](s S) Value {
+	if len(s) == 1 {
+		return valueOf(newBytesObject(string([]byte{s[0]})))
+	}
+	return bytesCopy(s)
+}
+
 // bytesFromSlice returns a bytes object that takes b, which the caller no
 // longer changes (the singletons for zero and one bytes).
 func bytesFromSlice(b []byte) Value {
@@ -3403,7 +3414,7 @@ func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
 	var view Py_buffer
 
 	if PyByteArray_CheckExact(x) {
-		return bytesCopy(PyByteArray_AS_STRING(x))
+		return bytesCopyNew(PyByteArray_AS_STRING(x))
 	}
 	if PyMemoryView_Check(x) {
 		mv := _PyMemoryView_CAST(x)
@@ -3412,7 +3423,7 @@ func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
 		}
 		src := &mv.view
 		if len(src.Buf) >= src.Len && PyBuffer_IsContiguous(src, 'C') {
-			return bytesCopy(src.Buf[:src.Len])
+			return bytesCopyNew(src.Buf[:src.Len])
 		}
 	}
 	if PyObject_GetBuffer(ts, x, &view, PyBUF_FULL_RO) < 0 {

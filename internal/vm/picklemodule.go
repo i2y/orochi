@@ -607,23 +607,30 @@ func memoKeyPtr(key Value) uintptr {
 	return uintptr(unsafe.Pointer(key.O))
 }
 
+// memoKeyHash is the hash of a memo key, C's (size_t)key >> 3. orochi: an int
+// or a float that a value holds in N has the same O as every other, and its
+// identity is its N (Is), which the hash then also depends on.
+func memoKeyHash(key Value) uintptr {
+	return (memoKeyPtr(key) ^ uintptr(key.N*0x9E3779B97F4A7C15>>16)) >> 3
+}
+
 // _PyMemoTable_Lookup returns the entry of key in the memo table: the one
 // it has, or the empty one it would go in.
 func _PyMemoTable_Lookup(self *PyMemoTable, key Value) *PyMemoEntry {
 	mask := self.mtMask
 	table := self.mtTable
-	hash := memoKeyPtr(key) >> 3
+	hash := memoKeyHash(key)
 
 	i := hash & uintptr(mask)
 	entry := &table[i]
-	if entry.meKey.IsNULL() || entry.meKey.O == key.O {
+	if entry.meKey.IsNULL() || Is(entry.meKey, key) {
 		return entry
 	}
 
 	for perturb := hash; ; perturb >>= PERTURB_SHIFT {
 		i = (i << 2) + i + perturb + 1
 		entry = &table[i&uintptr(mask)]
-		if entry.meKey.IsNULL() || entry.meKey.O == key.O {
+		if entry.meKey.IsNULL() || Is(entry.meKey, key) {
 			return entry
 		}
 	}
@@ -1209,7 +1216,7 @@ func _Unpickler_ReadImpl(ts *ThreadState, self *UnpicklerObject, st *PickleState
 		return nil, bad_readline(ts, st)
 	}
 	self.nextReadIdx = n
-	return self.inputBuffer, n
+	return self.inputBuffer[:n], n
 }
 
 /* Read `n` bytes from the unpickler's data source, storing the result in `buf`.
@@ -1775,7 +1782,7 @@ func fast_save_enter(ts *ThreadState, self *PicklerObject, obj Value) bool {
 			PyErr_Format(ts, PyExc_ValueError,
 				"fast mode: can't pickle cyclic objects "+
 					"including object type %.200s at %p",
-				Py_TYPE(obj).TpName, memoKeyPtr(obj))
+				Py_TYPE(obj).TpName, obj)
 		} else if r == 0 {
 			r = PyDict_SetItem(ts, self.fastMemo, key, Py_None)
 		}
@@ -3481,7 +3488,7 @@ func save_global(ts *ThreadState, st *PickleState, self *PicklerObject, obj, nam
 			/* Should never happen in normal circumstances, since the type and
 			   the value of the code are checked in copyreg.add_extension(). */
 			if PyErr_Occurred(ts) == nil {
-				PyErr_Format(ts, PyExc_RuntimeError, "extension code %d is out of range", code)
+				PyErr_Format(ts, PyExc_RuntimeError, "extension code %ld is out of range", code)
 			}
 			return -1
 		}
@@ -4219,19 +4226,20 @@ func load_int(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	}
 
 	// x = strtol(s, &endptr, 10) with errno (orochi: strconv of the prefix)
-	x, endptr, errno := strtolBytes(s)
+	cs := cstringOf(s)
+	x, endptr, errno := strtolBytes(cs)
 
 	// orochi: C checks *endptr != '\n' && *endptr != '\0'; the end of
 	// the Go slice is the NUL.
 	var endch byte
-	if endptr < len(s) {
-		endch = s[endptr]
+	if endptr < len(cs) {
+		endch = cs[endptr]
 	}
 	if errno || (endch != '\n' && endch != 0) {
 		/* Hm, maybe we've got something long.  Let's try reading
 		 * it as a Python int object. */
 		var errPos int
-		value, errPos = PyLong_FromString(ts, string(s), 10)
+		value, errPos = PyLong_FromString(ts, string(cs), 10)
 		_ = errPos
 		if value.IsNULL() {
 			PyErr_SetString(ts, PyExc_ValueError,
@@ -4248,6 +4256,19 @@ func load_int(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	Pdata_push(self.stack, value)
 	return 0
+}
+
+// cstringOf returns the bytes of the line s up to its first NUL: C reads
+// the line as a NUL-terminated char *, which strtol, PyLong_FromString and
+// PyOS_string_to_double stop at (a NUL inside the line of an opcode that
+// parses its text is the end of its text).
+func cstringOf(s []byte) []byte {
+	for i, c := range s {
+		if c == 0 {
+			return s[:i]
+		}
+	}
+	return s
 }
 
 // strtolBytes parses the signed decimal integer at the start of s as C's
@@ -4416,11 +4437,13 @@ func load_long(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	   the 'L' before calling PyLong_FromString.  In order to maintain
 	   compatibility with Python 3.0.0, we don't actually *require*
 	   the 'L' to be present. */
-	str := string(s)
+	line := s
 	if s[length-2] == 'L' {
-		str = str[:length-2] + "\x00" + str[length-1:]
+		/* C writes a NUL over the 'L'; orochi: s is the input itself, which
+		   it must not change, so the NUL is the end of the slice. */
+		line = s[:length-2]
 	}
-	value, _ := PyLong_FromString(ts, str, 10)
+	value, _ := PyLong_FromString(ts, string(cstringOf(line)), 10)
 	if value.IsNULL() {
 		return -1
 	}
@@ -4480,6 +4503,7 @@ func load_float(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		return bad_readline(ts, st)
 	}
 
+	s = cstringOf(s)
 	d := PyOS_string_to_double(ts, string(s), &endptr, PyExc_OverflowError)
 	if d == -1.0 && PyErr_Occurred(ts) != nil {
 		return -1
@@ -5199,7 +5223,7 @@ func load_get(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		return bad_readline(ts, st)
 	}
 
-	key, _ := PyLong_FromString(ts, string(s), 10)
+	key, _ := PyLong_FromString(ts, string(cstringOf(s)), 10)
 	if key.IsNULL() {
 		return -1
 	}
@@ -5349,7 +5373,7 @@ func load_put(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	}
 	value := self.stack.data[len(self.stack.data)-1]
 
-	key, _ := PyLong_FromString(ts, string(s), 10)
+	key, _ := PyLong_FromString(ts, string(cstringOf(s)), 10)
 	if key.IsNULL() {
 		return -1
 	}
@@ -5368,15 +5392,15 @@ func load_put(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 // load_binput stores the topmost item of the stack at the memo index of
 // a BINPUT opcode.
 func load_binput(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
-	if len(self.stack.data) <= self.stack.fence {
-		return Pdata_stack_underflow(ts, st, self.stack)
-	}
-	value := self.stack.data[len(self.stack.data)-1]
-
 	s, n := _Unpickler_Read(ts, self, st, 1)
 	if n < 0 {
 		return -1
 	}
+
+	if len(self.stack.data) <= self.stack.fence {
+		return Pdata_stack_underflow(ts, st, self.stack)
+	}
+	value := self.stack.data[len(self.stack.data)-1]
 
 	idx := int(s[0])
 
@@ -5386,15 +5410,15 @@ func load_binput(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 // load_long_binput stores the topmost item of the stack at the memo
 // index of a LONG_BINPUT opcode.
 func load_long_binput(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
-	if len(self.stack.data) <= self.stack.fence {
-		return Pdata_stack_underflow(ts, st, self.stack)
-	}
-	value := self.stack.data[len(self.stack.data)-1]
-
 	s, n := _Unpickler_Read(ts, self, st, 4)
 	if n < 0 {
 		return -1
 	}
+
+	if len(self.stack.data) <= self.stack.fence {
+		return Pdata_stack_underflow(ts, st, self.stack)
+	}
+	value := self.stack.data[len(self.stack.data)-1]
 
 	idx := calc_binsize(s, 4)
 	if idx < 0 {

@@ -795,3 +795,87 @@ emit('memo-reduce-args', lambda: m.__reduce__(1))
 emit('memoproxy-pickle', lambda: pickle.dumps(p.memo, 2))
 `)
 }
+
+// TestPickleEdgeCasesSameAsCPython covers edge cases of the
+// translation: a file whose peek() returns more than the unpickler
+// asked for, the order of the read and the stack check of BINPUT and
+// LONG_BINPUT, text opcodes whose line holds a NUL, memo keys that
+// orochi holds unboxed, the messages with %p and %ld, and the one-byte
+// bytes object of a bytearray's reduction.
+func TestPickleEdgeCasesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import copyreg, io, pickle, re
+
+class SP:
+    def __init__(self, data, k):
+        self.f = io.BytesIO(data)
+        self.k = k
+        self.log = []
+    def read(self, n=-1):
+        self.log.append(('read', n))
+        return self.f.read(n)
+    def readline(self):
+        self.log.append(('readline',))
+        return self.f.readline()
+    def peek(self, n):
+        p = self.f.tell()
+        d = self.f.read(min(n, self.k))
+        self.f.seek(p)
+        self.log.append(('peek', len(d)))
+        return d
+
+data = ['x%d' % i * 100 for i in range(30)] + ['é' * 150, b'b' * 300, bytearray(b'c' * 260)]
+for proto in (0, 1, 2, 3, 4, 5):
+    b = pickle.dumps(data, proto)
+    for k in (50, 200, 400, 700, 1000, 100000):
+        f = SP(b, k)
+        try:
+            print('peek', proto, k, pickle.load(f) == data, f.log[:12], len(f.log))
+        except Exception as e:
+            print('peek', proto, k, type(e).__name__, str(e)[:80])
+
+for d in (b'q', b'q\x00', b'r', b'r\x00', b'r\x00\x00\x00', b'r\x00\x00\x00\x00', b'N q\x00'.replace(b' ', b''),
+          b'p0\n', b'p', b'N\x94.', b'\x94', b'N\x94.', b'Nr\x00\x00\x00\x80.', b'Nq\x00.'):
+    try:
+        print('put', d, pickle.loads(d))
+    except Exception as e:
+        print('put', d, type(e).__name__, str(e))
+
+for d in (b'I7\x00zz\n.', b'L7\x00zz\n.', b'F2.5\x00zz\n.', b'I5\np0\n0g0\x00zz\n.', b'I5\np0\x00zz\n.', b'L7L\x00\n.',
+          b'I12\x00\n.', b'L12L\n.', b'F-80974\x00\xe5\x00\x00\x106.35303\n.'):
+    try:
+        print('nul', d, pickle.loads(d))
+    except Exception as e:
+        print('nul', d, type(e).__name__, str(e))
+
+import io
+p = pickle.Pickler(io.BytesIO())
+a, b2, c = 1.5, 2.5, 123456
+p.memo = {id(a): (0, a), id(b2): (1, b2), 3: (2, c), 4: (3, c + 1)}
+print('memo', sorted((v[0], v[1]) for v in p.memo.copy().values()))
+
+p = pickle.Pickler(io.BytesIO(), 2)
+p.fast = 1
+lst = []
+lst.append(lst)
+try:
+    p.dump(lst)
+except Exception as e:
+    msg = str(e)
+    head, _, tail = msg.partition(' at ')
+    print('fast', type(e).__name__, head, bool(re.fullmatch(r'0x[0-9a-f]+', tail)))
+
+class Top:
+    pass
+copyreg._extension_registry[(__name__, 'Top')] = 2 ** 40
+try:
+    pickle.dumps(Top, 2)
+except Exception as e:
+    print('ext', type(e).__name__, e)
+finally:
+    del copyreg._extension_registry[(__name__, 'Top')]
+
+for proto in (0, 1, 2, 3, 4, 5):
+    print('ba', proto, pickle.dumps([bytearray(b'a'), bytearray(b'a'), bytearray(b'ab'), bytearray(b'ab')], proto).hex())
+`)
+}
