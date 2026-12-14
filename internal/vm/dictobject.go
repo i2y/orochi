@@ -597,7 +597,38 @@ func newDict() *DictObject {
 }
 
 // clone_combined_dict_keys returns a copy of the table of orig.
+//
+// orochi: the tables of 8, 16 and 32 slots, which new_keys_object makes in one
+// allocation with their indices and entries, are copied into one allocation
+// as C's memcpy does into its one malloc, instead of one allocation for the
+// header and one for each of the indices and the entries.
 func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
+	okeys := orig.maKeys
+	if len(okeys.dkIndices8) == 1<<okeys.dkLog2Size && len(okeys.dkEntries) == USABLE_FRACTION(1<<okeys.dkLog2Size) {
+		var keys *PyDictKeysObject
+		switch okeys.dkLog2Size {
+		case 3:
+			w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8), entries: [5]PyDictKeyEntry(okeys.dkEntries)}
+			keys = &w.PyDictKeysObject
+			keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+		case 4:
+			w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: [16]int8(okeys.dkIndices8), entries: [10]PyDictKeyEntry(okeys.dkEntries)}
+			keys = &w.PyDictKeysObject
+			keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+		case 5:
+			w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: [32]int8(okeys.dkIndices8), entries: [21]PyDictKeyEntry(okeys.dkEntries)}
+			keys = &w.PyDictKeysObject
+			keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+		}
+		if keys != nil {
+			keys.dkLog2Size = okeys.dkLog2Size
+			keys.dkLog2IndexBytes = okeys.dkLog2IndexBytes
+			keys.dkKind = okeys.dkKind
+			keys.dkUsable = okeys.dkUsable
+			keys.dkNentries = okeys.dkNentries
+			return keys
+		}
+	}
 	// memcpy(keys, orig->ma_keys, keys_size);
 	keys := new(PyDictKeysObject)
 	*keys = *orig.maKeys
