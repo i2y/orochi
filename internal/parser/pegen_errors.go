@@ -216,20 +216,7 @@ func syntaxError(excType, msg, filename string, lineno, offset int, text *string
 }
 
 func decodeUTF8ReplaceParser(data []byte) string {
-	if utf8.Valid(data) {
-		return string(data)
-	}
-	var b strings.Builder
-	for len(data) != 0 {
-		r, size := utf8.DecodeRune(data)
-		if r == utf8.RuneError && size == 1 {
-			b.WriteRune('\uFFFD')
-		} else {
-			b.WriteString(string(data[:size]))
-		}
-		data = data[size:]
-	}
-	return b.String()
+	return tokenizer.DecodeUTF8Replace(data)
 }
 
 func byteOffsetToCharacterOffsetRaw(str []byte, colOffset int) int {
@@ -475,6 +462,8 @@ func _PyPegen_raise_error_known_location(p *Parser, errtype string, lineno, col_
 	ok := false
 	if p.Tok.FpInteractive != 0 {
 		errorLine, ok = get_error_line_from_tokenizer_buffers(p, lineno)
+	} else if p.StartRule == Py_file_input && p.ProgramText != nil {
+		errorLine, ok = p.ProgramText(p.Tok.Filename, lineno, p.Tok.Encoding)
 	} else if p.StartRule == Py_file_input && p.Tok.FP != nil {
 		// orochi: CPython re-opens the file by name. ParseFile reads an
 		// io.Reader, so use the decoded contents accumulated by the tokenizer.

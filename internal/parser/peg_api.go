@@ -41,6 +41,19 @@ type ParserOptions struct {
 	Warn            pyerr.WarnExplicitFunc
 	IntMaxStrDigits int // zero means sys.int_info.default_max_str_digits, 4300
 
+	// Codecs decodes a source whose encoding is not UTF-8, latin-1 or ASCII
+	// (the codec machinery that Parser/tokenizer reaches through
+	// PyUnicode_Decode and io.open). nil: such an encoding is unknown.
+	Codecs tokenizer.Codecs
+
+	// ProgramText is _PyErr_ProgramDecodedTextObject: line lineno of the
+	// file named filename, decoded from encoding ("" for NULL: the file's
+	// own), with its newline; false where C returns NULL (no such file or
+	// line). _PyPegen_raise_error_known_location asks for the text of a
+	// SyntaxError in a Py_file_input parse, whatever its source. nil: the
+	// text comes from the tokenizer's buffers.
+	ProgramText func(filename string, lineno int, encoding string) (string, bool)
+
 	// PromptWriter is where the interactive input of a file writes its
 	// prompts: C's stderr, to which PyOS_StdioReadline writes them (nil:
 	// os.Stderr). WriteStderr is PySys_WriteStderr, with which it writes
@@ -54,6 +67,8 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 		return
 	}
 	p.Tok.Warn = opts.Warn
+	p.Tok.Codecs = opts.Codecs
+	p.ProgramText = opts.ProgramText
 	if opts.PromptWriter != nil {
 		p.Tok.PromptWriter = opts.PromptWriter
 	}
@@ -88,7 +103,11 @@ func _PyPegen_run_parser_from_string(str []byte, startRule int, filename string,
 	if flags != nil && flags.CfFlags&PyCF_IGNORE_COOKIE != 0 {
 		tok = tokenizer.FromUTF8(string(str), execInput != 0, false)
 	} else {
-		tok = tokenizer.FromString(str, execInput != 0, false)
+		var codecs tokenizer.Codecs
+		if opts != nil {
+			codecs = opts.Codecs
+		}
+		tok = tokenizer.FromString(str, execInput != 0, false, codecs)
 	}
 	tok.Filename = filename
 	if exc := tokenizerInitFailed(tok, filename); exc != nil {
@@ -119,7 +138,11 @@ func ParseString(source []byte, filename string, mode int, flags *PyCompilerFlag
 }
 
 func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename, enc string, ps1, ps2 *string, flags *PyCompilerFlags, errcode *int, interactiveSrc *[]byte, opts *ParserOptions) (ast.ModTy, *pyerr.Exception) {
-	tok := tokenizer.FromFile(fp, enc, ps1, ps2)
+	var codecs tokenizer.Codecs
+	if opts != nil {
+		codecs = opts.Codecs
+	}
+	tok := tokenizer.FromFile(fp, enc, ps1, ps2, codecs)
 	if ps1 != nil || ps2 != nil || filename == "<stdin>" {
 		tok.FpInteractive = 1
 	}

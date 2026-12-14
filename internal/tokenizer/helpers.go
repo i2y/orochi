@@ -209,12 +209,32 @@ func _PyTokenizer_new_string(s []byte, tok *State) []byte {
 	return result
 }
 
-// DecodeSource is the hook used for source encodings not implemented natively
-// (UTF-8, latin-1/iso-8859-1 and their get_normal_name aliases, and ASCII).
-// It receives the declared encoding and the source bytes and returns the
-// decoded Unicode string. It is nil by default, in which case the tokenizer
-// raises a SyntaxError with the shape exposed by compile() for an unknown encoding.
-var DecodeSource func(encoding string, data []byte) (string, *pyerr.Exception)
+// Codecs is the interpreter's codec machinery, which the tokenizer reaches
+// for a source encoding that it does not decode itself. Parser/tokenizer
+// calls PyUnicode_Decode and io.open there, and the tokenizer package has
+// no object model, so the runtime passes the two calls in (a State with no
+// Codecs knows UTF-8, latin-1 and ASCII only, and reports any other
+// encoding as unknown).
+//
+// A method returns the exception that the call raised, as a *pyerr.Exception
+// of the type that _PyPegen_raise_tokenizer_init_error and
+// _Pypegen_raise_decode_error match on (UnicodeDecodeError, UnicodeEncodeError,
+// ValueError, LookupError), whatever the exception's own class was, or one of
+// another kind that the runtime raises as it is.
+type Codecs interface {
+	// Decode is PyUnicode_Decode(data, len(data), encoding, errors), and
+	// then, when utf8 is set, PyUnicode_AsUTF8String of the result, which is
+	// the second half of _PyTokenizer_translate_into_utf8. It returns the
+	// UTF-8 bytes (nothing when utf8 is not set).
+	Decode(encoding, errors string, data []byte, utf8 bool) (string, *pyerr.Exception)
+
+	// OpenReadline is the io.open(fd, "r", -1, enc, None, None, False) of
+	// fp_setreadl, with the readline of the stream it returns, over data: the
+	// rest of the file, from the last byte that the tokenizer read, which the
+	// first readline (also made here) discards. The result gives the next
+	// line as PyUnicode_AsUTF8AndSize does and io.EOF at the end of the file.
+	OpenReadline(encoding string, data []byte) (ReadlineFunc, *pyerr.Exception)
+}
 
 // canonicalEncoding gives the codec that Python's codec registry finds for
 // the encoding name enc, if it is one of the codecs the tokenizer implements:
@@ -469,7 +489,18 @@ func utf8Decode(data []byte, errors string) (string, *pyerr.Exception) {
 	return out.String(), nil
 }
 
-func decodeBytesWithErrors(enc string, data []byte, errors string) (string, *pyerr.Exception) {
+// decodeBytesWithErrors is PyUnicode_Decode(data, len(data), enc, errors),
+// followed by PyUnicode_AsUTF8String of the result when utf8 is set. The
+// codecs of UTF-8, latin-1 and ASCII are decoded here, as PyUnicode_Decode
+// short-cuts them; any other goes through tok's Codecs.
+// DecodeUTF8Replace is PyUnicode_DecodeUTF8(data, len(data), "replace"): each
+// maximal invalid subpart of the input becomes one U+FFFD.
+func DecodeUTF8Replace(data []byte) string {
+	s, _ := utf8Decode(data, "replace")
+	return s
+}
+
+func decodeBytesWithErrors(tok *State, enc string, data []byte, errors string, utf8 bool) (string, *pyerr.Exception) {
 	switch canonicalEncoding(enc) {
 	case "utf-8":
 		return utf8Decode(data, errors)
@@ -478,8 +509,8 @@ func decodeBytesWithErrors(enc string, data []byte, errors string) (string, *pye
 	case "ascii":
 		return asciiDecode(data, errors)
 	}
-	if DecodeSource != nil {
-		return DecodeSource(enc, data)
+	if tok != nil && tok.Codecs != nil {
+		return tok.Codecs.Decode(enc, errors, data, utf8)
 	}
 	return "", &pyerr.Exception{Type: "LookupError", Msg: "unknown encoding: " + enc}
 }
@@ -487,7 +518,7 @@ func decodeBytesWithErrors(enc string, data []byte, errors string) (string, *pye
 func unknownEncodingSyntaxError(enc string) *pyerr.Exception {
 	// compile() exposes tokenizer initialization failures as a located
 	// SyntaxError at line zero/offset -1. Keep that public shape for an
-	// unknown source encoding when no DecodeSource hook is installed.
+	// unknown source encoding when the state has no Codecs.
 	return &pyerr.Exception{
 		Type:    "SyntaxError",
 		Msg:     "unknown encoding: " + enc,
@@ -497,11 +528,11 @@ func unknownEncodingSyntaxError(enc string) *pyerr.Exception {
 	}
 }
 
-func _PyTokenizer_translate_into_utf8(str []byte, enc string) ([]byte, *pyerr.Exception) {
+func _PyTokenizer_translate_into_utf8(tok *State, str []byte, enc string) ([]byte, *pyerr.Exception) {
 	n := cstringLenBytes(str)
-	decoded, exc := decodeBytesWithErrors(enc, str[:n], "strict")
+	decoded, exc := decodeBytesWithErrors(tok, enc, str[:n], "strict", true)
 	if exc != nil {
-		if DecodeSource == nil && exc.Type == "LookupError" && strings.HasPrefix(exc.Msg, "unknown encoding: ") {
+		if tok.Codecs == nil && exc.Type == "LookupError" && strings.HasPrefix(exc.Msg, "unknown encoding: ") {
 			return nil, unknownEncodingSyntaxError(enc)
 		}
 		return nil, exc

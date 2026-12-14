@@ -2,7 +2,9 @@ package tokenizer
 
 import (
 	"bytes"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,7 +46,7 @@ func tokenTypes(tokens []rawToken) []int {
 
 func TestFromStringEncodingDetection(t *testing.T) {
 	t.Run("BOM", func(t *testing.T) {
-		st := FromString([]byte("\xef\xbb\xbf# coding: utf-8\nx=1\n"), true, false)
+		st := FromString([]byte("\xef\xbb\xbf# coding: utf-8\nx=1\n"), true, false, nil)
 		if st.Err != nil || st.Encoding != "utf-8" {
 			t.Fatalf("Err=%v Encoding=%q", st.Err, st.Encoding)
 		}
@@ -53,7 +55,7 @@ func TestFromStringEncodingDetection(t *testing.T) {
 		}
 	})
 	t.Run("cookie first line latin-1", func(t *testing.T) {
-		st := FromString([]byte("# coding: latin-1\nx='\xe9'\n"), true, false)
+		st := FromString([]byte("# coding: latin-1\nx='\xe9'\n"), true, false, nil)
 		if st.Err != nil || st.Encoding != "iso-8859-1" {
 			t.Fatalf("Err=%v Encoding=%q", st.Err, st.Encoding)
 		}
@@ -63,13 +65,13 @@ func TestFromStringEncodingDetection(t *testing.T) {
 		}
 	})
 	t.Run("cookie second line latin-1", func(t *testing.T) {
-		st := FromString([]byte("#!/usr/bin/env python\n# coding: iso_latin_1\nx='\xe9'\n"), true, false)
+		st := FromString([]byte("#!/usr/bin/env python\n# coding: iso_latin_1\nx='\xe9'\n"), true, false, nil)
 		if st.Err != nil || st.Encoding != "iso-8859-1" {
 			t.Fatalf("Err=%v Encoding=%q", st.Err, st.Encoding)
 		}
 	})
 	t.Run("BOM conflict", func(t *testing.T) {
-		st := FromString([]byte("\xef\xbb\xbf# coding: latin-1\n"), true, false)
+		st := FromString([]byte("\xef\xbb\xbf# coding: latin-1\n"), true, false, nil)
 		if st.Err == nil || st.Err.Type != "SyntaxError" || st.Err.Msg != "encoding problem: iso-8859-1 with BOM" {
 			t.Fatalf("Err=%v", st.Err)
 		}
@@ -78,20 +80,20 @@ func TestFromStringEncodingDetection(t *testing.T) {
 		}
 	})
 	t.Run("ascii decode error", func(t *testing.T) {
-		st := FromString([]byte("# coding: ascii\n\xe9\n"), true, false)
+		st := FromString([]byte("# coding: ascii\n\xe9\n"), true, false, nil)
 		if st.Err == nil || st.Err.Type != "UnicodeDecodeError" ||
 			st.Err.Msg != "'ascii' codec can't decode byte 0xe9 in position 16: ordinal not in range(128)" {
 			t.Fatalf("Err=%v", st.Err)
 		}
 	})
 	t.Run("unknown encoding", func(t *testing.T) {
-		st := FromString([]byte("# coding: foo\n"), true, false)
+		st := FromString([]byte("# coding: foo\n"), true, false, nil)
 		if st.Err == nil || st.Err.Type != "SyntaxError" || st.Err.Msg != "unknown encoding: foo" || !st.Err.Located || st.Err.Lineno != 0 || st.Err.Offset != -1 {
 			t.Fatalf("Err=%v", st.Err)
 		}
 	})
 	t.Run("invalid utf-8", func(t *testing.T) {
-		st := FromString([]byte("\xe9\n"), true, false)
+		st := FromString([]byte("\xe9\n"), true, false, nil)
 		if st.Err == nil || st.Err.Type != "SyntaxError" ||
 			!strings.HasPrefix(st.Err.Msg, "Non-UTF-8 code starting with '\\xe9' on line 1,") {
 			t.Fatalf("Err=%v", st.Err)
@@ -100,19 +102,19 @@ func TestFromStringEncodingDetection(t *testing.T) {
 }
 
 func TestNewlineTranslationAndExecInput(t *testing.T) {
-	plain := collectRawTokens(FromString([]byte("x=1\r\n"), true, false))
+	plain := collectRawTokens(FromString([]byte("x=1\r\n"), true, false, nil))
 	if len(plain) < 4 || plain[3].typ != NEWLINE || plain[3].str != "" {
 		t.Fatalf("CRLF was not translated to LF: %#v", plain)
 	}
-	preserved := collectRawTokens(FromString([]byte("x=1\r\n"), true, true))
+	preserved := collectRawTokens(FromString([]byte("x=1\r\n"), true, true, nil))
 	if len(preserved) < 4 || preserved[3].typ != NEWLINE || preserved[3].str != "\r" {
 		t.Fatalf("CRLF was not preserved: %#v", preserved)
 	}
-	noFinalNL := collectRawTokens(FromString([]byte("x=1"), true, false))
+	noFinalNL := collectRawTokens(FromString([]byte("x=1"), true, false, nil))
 	if len(noFinalNL) < 4 || noFinalNL[3].typ != NEWLINE {
 		t.Fatalf("exec input did not get a final NEWLINE: %#v", noFinalNL)
 	}
-	noExec := collectRawTokens(FromString([]byte("x=1"), false, false))
+	noExec := collectRawTokens(FromString([]byte("x=1"), false, false, nil))
 	if len(noExec) < 4 || noExec[3].typ != ENDMARKER {
 		t.Fatalf("single input without exec_input should end without a NEWLINE: %#v", noExec)
 	}
@@ -195,15 +197,58 @@ func TestFromUTF8MatchesReadlineCorpus(t *testing.T) {
 }
 
 func TestFromFileAndFindEncoding(t *testing.T) {
-	st := FromFile(bytes.NewReader([]byte("# coding: latin-1\nx='\xe9'\n")), "", nil, nil)
+	st := FromFile(bytes.NewReader([]byte("# coding: latin-1\nx='\xe9'\n")), "", nil, nil, nil)
 	tokens := collectRawTokens(st)
 	if st.Err != nil || st.Encoding != "iso-8859-1" || len(tokens) < 4 || tokens[2].typ != STRING || tokens[2].str != "'\xc3\xa9'" {
 		t.Fatalf("Err=%v Encoding=%q tokens=%#v", st.Err, st.Encoding, tokens)
 	}
-	if got := FindEncodingFilename(bytes.NewReader([]byte("# coding: latin-1\nx=1\n")), ""); got != "iso-8859-1" {
+	if got := FindEncodingFilename(bytes.NewReader([]byte("# coding: latin-1\nx=1\n")), "", nil); got != "iso-8859-1" {
 		t.Fatalf("FindEncodingFilename latin-1=%q", got)
 	}
-	if got := FindEncodingFilename(bytes.NewReader([]byte("x=1\n")), ""); got != "" {
+	if got := FindEncodingFilename(bytes.NewReader([]byte("x=1\n")), "", nil); got != "" {
 		t.Fatalf("FindEncodingFilename default=%q", got)
+	}
+}
+
+// TestDecodeUTF8ReplaceSameAsCPython compares DecodeUTF8Replace with
+// bytes.decode("utf-8", "replace") of CPython on byte strings made of the
+// bytes that start, continue and break UTF-8 sequences: each maximal invalid
+// subpart is one U+FFFD.
+func TestDecodeUTF8ReplaceSameAsCPython(t *testing.T) {
+	py := oraclePython(t)
+	alphabet := []byte{'a', 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xec, 0xed, 0xee, 0xef, 0xf0, 0xf1, 0xf3, 0xf4, 0xf5, 0xff}
+	var inputs [][]byte
+	seed := uint32(12345)
+	next := func() uint32 { seed = seed*1664525 + 1013904223; return seed >> 8 }
+	for i := 0; i < 3000; i++ {
+		n := int(next() % 9)
+		b := make([]byte, n)
+		for j := range b {
+			b[j] = alphabet[int(next())%len(alphabet)]
+		}
+		inputs = append(inputs, b)
+	}
+	var in strings.Builder
+	for _, b := range inputs {
+		fmt.Fprintf(&in, "%x\n", b)
+	}
+	cmd := exec.Command(py, "-I", "-B", "-c", `
+import sys
+for line in sys.stdin:
+    print(bytes.fromhex(line.strip()).decode("utf-8", "replace").encode("utf-8").hex())
+`)
+	cmd.Stdin = strings.NewReader(in.String())
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(want) != len(inputs) {
+		t.Fatalf("%d results for %d inputs", len(want), len(inputs))
+	}
+	for i, b := range inputs {
+		if got := fmt.Sprintf("%x", DecodeUTF8Replace(b)); got != want[i] {
+			t.Fatalf("% x: got %s, CPython %s", b, got, want[i])
+		}
 	}
 }

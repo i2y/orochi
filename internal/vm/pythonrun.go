@@ -76,7 +76,7 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 		// No limit: the parser takes zero for the default.
 		digits = -1
 	}
-	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits}
+	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, Codecs: fe, ProgramText: fe.programText}
 }
 
 // warn issues a warning of the parser or the compiler as

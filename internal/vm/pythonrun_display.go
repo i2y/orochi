@@ -829,7 +829,7 @@ func display_source_line(ts *ThreadState, f, filename Value, lineno int, indent 
 	}
 
 	/* use the right encoding to decode the file as unicode */
-	found_encoding = tokenizer.FindEncodingFilename(bytes.NewReader(binary), fn.goString())
+	found_encoding = tokenizer.FindEncodingFilename(bytes.NewReader(binary), fn.goString(), newFrontEnd(ts))
 	encoding = found_encoding
 	if encoding == "" {
 		encoding = "utf-8"

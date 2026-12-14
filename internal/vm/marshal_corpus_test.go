@@ -127,12 +127,6 @@ func TestMarshalStdlibCorpus(t *testing.T) {
 	marshalCorpus(t, files, func(string) string { return "" })
 }
 
-// marshalCorpusNotCompilable are the files of CPython's Lib that orochi's
-// tokenizer cannot compile although CPython can.
-var marshalCorpusNotCompilable = map[string]string{
-	"test/encoded_modules/module_koi8_r.py": "a source in an encoding other than UTF-8, latin-1 and ASCII (tokenizer.DecodeSource has no codec behind it)",
-}
-
 // TestMarshalCPythonLibCorpus is TestMarshalStdlibCorpus for all of CPython's
 // Lib, its tests included (about 1800 modules, some seconds).
 func TestMarshalCPythonLibCorpus(t *testing.T) {
@@ -149,12 +143,6 @@ func TestMarshalCPythonLibCorpus(t *testing.T) {
 		// leave them out: bad_coding.py, badsyntax_3131.py, ...
 		if strings.HasPrefix(filepath.Base(path), "bad") {
 			return "CPython rejects it"
-		}
-		rel, err := filepath.Rel(root, path)
-		if err == nil {
-			if reason, ok := marshalCorpusNotCompilable[filepath.ToSlash(rel)]; ok {
-				return reason
-			}
 		}
 		return ""
 	})

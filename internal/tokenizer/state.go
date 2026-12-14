@@ -166,6 +166,10 @@ type State struct {
 	Err  *pyerr.Exception
 	Warn pyerr.WarnExplicitFunc
 
+	// Codecs decodes the source encodings that the tokenizer does not (see
+	// Codecs). nil: only UTF-8, latin-1 and ASCII.
+	Codecs Codecs
+
 	// orochi: private io.Reader bookkeeping for file input. FILE* buffering
 	// is part of the input implementation, not of tok_state's public shape.
 	file *fileReader

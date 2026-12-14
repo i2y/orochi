@@ -138,7 +138,7 @@ type mutationToken struct {
 }
 
 func sourceTokens(src string) []mutationToken {
-	tok := tokenizer.FromString([]byte(src), true, false)
+	tok := tokenizer.FromString([]byte(src), true, false, nil)
 	out := make([]mutationToken, 0, 1024)
 	for {
 		var t tokenizer.Token

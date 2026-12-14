@@ -85,7 +85,7 @@ func decode_str(input []byte, single int, tok *State, preserveCRLF int) int {
 	if tok.Enc != "" {
 		n := cstrlenAt(tok.Buf, strPos)
 		var exc *pyerr.Exception
-		utf8, exc = _PyTokenizer_translate_into_utf8(tok.Buf[strPos:strPos+n], tok.Enc)
+		utf8, exc = _PyTokenizer_translate_into_utf8(tok, tok.Buf[strPos:strPos+n], tok.Enc)
 		if exc != nil {
 			tok.Err = exc
 			_PyTokenizer_error_ret(tok)
@@ -125,7 +125,7 @@ func decode_str(input []byte, single int, tok *State, preserveCRLF int) int {
 	if tok.Enc != "" {
 		n := cstrlenAt(tok.Buf, strPos)
 		var exc *pyerr.Exception
-		utf8, exc = _PyTokenizer_translate_into_utf8(tok.Buf[strPos:strPos+n], tok.Enc)
+		utf8, exc = _PyTokenizer_translate_into_utf8(tok, tok.Buf[strPos:strPos+n], tok.Enc)
 		if exc != nil {
 			tok.Err = exc
 			_PyTokenizer_error_ret(tok)
@@ -157,8 +157,9 @@ func decode_str(input []byte, single int, tok *State, preserveCRLF int) int {
 }
 
 /* Set up tokenizer for string */
-func _PyTokenizer_FromString(str []byte, execInput, preserveCRLF int) *State {
+func _PyTokenizer_FromString(str []byte, execInput, preserveCRLF int, codecs Codecs) *State {
 	tok := _PyTokenizer_tok_new()
+	tok.Codecs = codecs
 	decoded := decode_str(str, execInput, tok, preserveCRLF)
 	if decoded == -1 {
 		if tok.Err == nil {
@@ -177,6 +178,8 @@ func _PyTokenizer_FromString(str []byte, execInput, preserveCRLF int) *State {
 
 // FromString is _PyTokenizer_FromString. If initialization fails in a way
 // that returns NULL with an exception in C, the returned State has Err set.
-func FromString(str []byte, execInput, preserveCRLF bool) *State {
-	return _PyTokenizer_FromString(str, b2i(execInput), b2i(preserveCRLF))
+// codecs decodes a source whose encoding is not UTF-8, latin-1 or ASCII (nil:
+// such a source is an unknown encoding).
+func FromString(str []byte, execInput, preserveCRLF bool, codecs Codecs) *State {
+	return _PyTokenizer_FromString(str, b2i(execInput), b2i(preserveCRLF), codecs)
 }

@@ -15,7 +15,14 @@ import (
 type fileReader struct {
 	r        *bufio.Reader
 	pushback []byte
-	encoding string // non-empty once fp_setreadl has selected a decoder
+	// decoding is set once fp_setreadl has selected a decoder
+	// (tok->decoding_readline is not NULL); the lines are then read by
+	// readDecodedLine.
+	decoding bool
+	// encoding is the name that this package decodes itself, when the state
+	// has no Codecs; with Codecs, readline is the codec's stream.
+	encoding string
+	readline ReadlineFunc
 }
 
 func newFileReader(r io.Reader) *fileReader {
@@ -98,12 +105,40 @@ func (f *fileReader) readLine() []byte {
 	return line
 }
 
-func (f *fileReader) readDecodedLine() ([]byte, *pyerr.Exception) {
+// rest returns what the file has left, the bytes pushed back first.
+func (f *fileReader) rest() []byte {
+	var data []byte
+	for i := len(f.pushback) - 1; i >= 0; i-- {
+		data = append(data, f.pushback[i])
+	}
+	f.pushback = f.pushback[:0]
+	// A read error ends the input here, as it does for the tokenizer's own
+	// reads (fp_getc gives EOF).
+	more, _ := io.ReadAll(f.r)
+	return append(data, more...)
+}
+
+// readDecodedLine is the PyObject_CallNoArgs(tok->decoding_readline) of
+// tok_readline_recode, with the line as UTF-8; nil at the end of the file.
+func (f *fileReader) readDecodedLine(tok *State) ([]byte, *pyerr.Exception) {
+	if f.readline != nil {
+		line, err := f.readline()
+		if err == io.EOF {
+			return nil, nil
+		}
+		if err != nil {
+			if exc, ok := err.(*pyerr.Exception); ok {
+				return nil, exc
+			}
+			return nil, errorString("TypeError", err.Error())
+		}
+		return line, nil
+	}
 	raw := f.readRawLine(0)
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	decoded, exc := decodeBytesWithErrors(f.encoding, raw, "strict")
+	decoded, exc := decodeBytesWithErrors(tok, f.encoding, raw, "strict", true)
 	if exc != nil {
 		return nil, exc
 	}
@@ -178,7 +213,7 @@ func tok_readline_raw(tok *State) int {
 }
 
 func tok_readline_recode(tok *State) int {
-	buf, exc := tok.file.readDecodedLine()
+	buf, exc := tok.file.readDecodedLine(tok)
 	if exc != nil {
 		tok.Err = exc
 		_PyTokenizer_error_ret(tok)
@@ -205,13 +240,38 @@ func tok_readline_recode(tok *State) int {
 /*
 Set the readline function for TOK to a StreamReader's readline function.
 
-	The io.Reader implementation keeps its existing buffered position.
+	With Codecs, the stream is the one that io.open(fd, "r", -1, enc) makes,
+	over what is left of the file; the tokenizer has no file descriptor, so
+	the byte that C seeks back to (the last byte of the line it has read, so
+	that the readline that follows has something to discard) is a newline
+	here. Without, it is this package's decoder for UTF-8, latin-1 and ASCII.
 */
 func fp_setreadl(tok *State, enc string) int {
-	if canonicalEncoding(enc) != "utf-8" && canonicalEncoding(enc) != "iso-8859-1" && canonicalEncoding(enc) != "ascii" && DecodeSource == nil {
+	native := canonicalEncoding(enc) == "utf-8" || canonicalEncoding(enc) == "iso-8859-1" ||
+		canonicalEncoding(enc) == "ascii"
+	if tok.Codecs != nil {
+		rest := tok.file.rest()
+		readline, exc := tok.Codecs.OpenReadline(enc, append([]byte{'\n'}, rest...))
+		if exc == nil {
+			tok.file.decoding = true
+			tok.file.readline = readline
+			return 1
+		}
+		// orochi: PyUnicode_Decode decodes UTF-8, latin-1 and ASCII itself,
+		// so a runtime that has no codec registry (no encodings package)
+		// can still read such a source, though it cannot open the stream,
+		// which needs the registry. Any other error, a UnicodeDecodeError
+		// of the first chunk included, is the failure of the stream.
+		if !native || exc.Type != "LookupError" {
+			tok.Err = exc
+			return 0
+		}
+		tok.file.r = bufio.NewReaderSize(bytes.NewReader(rest), BUFSIZ)
+	} else if !native {
 		tok.Err = unknownEncodingSyntaxError(enc)
 		return 0
 	}
+	tok.file.decoding = true
 	tok.file.encoding = enc
 	return 1
 }
@@ -245,7 +305,7 @@ func tok_underflow_interactive(tok *State) int {
 	}
 	if tok.Encoding != "" && len(newtok) != 0 {
 		/* Recode to UTF-8 */
-		u, exc := _PyTokenizer_translate_into_utf8(newtok, tok.Encoding)
+		u, exc := _PyTokenizer_translate_into_utf8(tok, newtok, tok.Encoding)
 		if exc != nil {
 			tok.Err = exc
 			tok.Done = E_DECODE
@@ -316,7 +376,7 @@ func tok_underflow_file(tok *State) int {
 			return 0
 		}
 	}
-	raw := tok.file.encoding == ""
+	raw := !tok.file.decoding
 	if raw && tok.DecodingState != STATE_NORMAL {
 		/* Keep the first line in the buffer to validate it later if
 		 * the encoding has not yet been determined. */
@@ -379,7 +439,7 @@ func tok_underflow_file(tok *State) int {
 			}
 		} else {
 			n := cstrlenAt(tok.Buf, line)
-			_, exc := decodeBytesWithErrors(tok.Encoding, tok.Buf[line:line+n], "strict")
+			_, exc := decodeBytesWithErrors(tok, tok.Encoding, tok.Buf[line:line+n], "strict", false)
 			if exc != nil {
 				tok.Err = exc
 				_PyTokenizer_error_ret(tok)
@@ -394,8 +454,9 @@ func tok_underflow_file(tok *State) int {
 }
 
 /* Set up tokenizer for file */
-func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 *string) *State {
+func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 *string, codecs Codecs) *State {
 	tok := _PyTokenizer_tok_new()
+	tok.Codecs = codecs
 	tok.Buf = make([]byte, BUFSIZ)
 	tok.BufPos = 0
 	tok.Cur = 0
@@ -424,8 +485,8 @@ func _PyTokenizer_FromFile(r io.Reader, enc string, ps1, ps2 *string) *State {
 // fd-based helper. It returns "" when no encoding declaration is found (the
 // same "no result" case for which C returns NULL). The reader is consumed but
 // not closed; ownership belongs to the caller, unlike fdopen_borrow/fclose in C.
-func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string) string {
-	tok := _PyTokenizer_FromFile(r, "", nil, nil)
+func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string, codecs Codecs) string {
+	tok := _PyTokenizer_FromFile(r, "", nil, nil, codecs)
 	if filename != "" {
 		tok.Filename = filename
 	} else {
@@ -444,13 +505,13 @@ func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string) string {
 }
 
 // FindEncodingFilename is _PyTokenizer_FindEncodingFilename.
-func FindEncodingFilename(r io.Reader, filename string) string {
-	return _PyTokenizer_FindEncodingFilename(r, filename)
+func FindEncodingFilename(r io.Reader, filename string, codecs Codecs) string {
+	return _PyTokenizer_FindEncodingFilename(r, filename, codecs)
 }
 
 // FromFile is _PyTokenizer_FromFile, with nil for the NULL prompts.
 // Interactive input is enabled when ps1 or ps2 is not nil; its prompts are
 // written to State.PromptWriter (os.Stderr unless set).
-func FromFile(r io.Reader, enc string, ps1, ps2 *string) *State {
-	return _PyTokenizer_FromFile(r, enc, ps1, ps2)
+func FromFile(r io.Reader, enc string, ps1, ps2 *string, codecs Codecs) *State {
+	return _PyTokenizer_FromFile(r, enc, ps1, ps2, codecs)
 }

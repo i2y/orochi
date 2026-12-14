@@ -32,7 +32,7 @@ func tok_readline_string(tok *State) int {
 
 	var line []byte
 	if tok.Encoding != "" {
-		decoded, exc := decodeBytesWithErrors(tok.Encoding, rawLine, "replace")
+		decoded, exc := decodeBytesWithErrors(tok, tok.Encoding, rawLine, "replace", true)
 		if exc != nil {
 			tok.Err = exc
 			_PyTokenizer_error_ret(tok)

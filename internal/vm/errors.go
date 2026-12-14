@@ -538,7 +538,7 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 		return NULL
 	}
 	if encoding == "" {
-		encoding = tokenizer.FindEncodingFilename(bytes.NewReader(data), asStr(filename).goString())
+		encoding = tokenizer.FindEncodingFilename(bytes.NewReader(data), asStr(filename).goString(), newFrontEnd(ts))
 		if encoding == "" {
 			encoding = "utf-8"
 		}
