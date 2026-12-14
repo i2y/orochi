@@ -1372,13 +1372,25 @@ func _Unpickler_MemoGet(self *UnpicklerObject, idx int) Value {
    This takes its own reference to `value`. */
 
 // _Unpickler_MemoPut stores value at the memo index idx of self.
-func _Unpickler_MemoPut(self *UnpicklerObject, idx int, value Value) int {
+func _Unpickler_MemoPut(ts *ThreadState, self *UnpicklerObject, idx int, value Value) int {
 	if idx >= self.memoSize {
+		// C: PyMem_RESIZE returns NULL (MemoryError) when idx*2 wraps or
+		// idx*2*sizeof(PyObject *) overflows.
+		const valueSize = int(unsafe.Sizeof(Value{}))
+		if idx > maxSsize/(2*valueSize) || allocTooLarge(idx*2*valueSize) {
+			PyErr_NoMemory(ts)
+			return -1
+		}
 		_Unpickler_ResizeMemoList(self, idx*2)
-		// assert(idx < self.memoSize)
+		// assert(idx < self.memoSize), but for idx == 0 with the empty
+		// memo of "u.memo = {}", where C writes past the array and the
+		// value is never read back.
 	}
-	oldItem := self.memo[idx]
-	self.memo[idx] = value
+	var oldItem Value
+	if idx < self.memoSize {
+		oldItem = self.memo[idx]
+		self.memo[idx] = value
+	}
 	if oldItem.IsNULL() {
 		self.memoLen++
 	}
@@ -4619,6 +4631,24 @@ func load_counted_binstring(ts *ThreadState, st *PickleState, self *UnpicklerObj
 	return 0
 }
 
+// _Unpickler_TruncatedMemory reports whether a read of size bytes from the
+// in-memory input of self (no read callable) can only end in "pickle data
+// was truncated"; it then consumes the input and sets the error, as
+// _Unpickler_ReadInto would after C's allocation. C allocates the
+// destination first, and its malloc of untouched pages is lazy; Go's
+// allocation of the declared size is not free and past about 8 GiB raises
+// MemoryError, so the truncated input is detected before the allocation.
+func _Unpickler_TruncatedMemory(ts *ThreadState, st *PickleState, self *UnpicklerObject, size int) bool {
+	if !self.read.IsNULL() || size <= self.inputLen-self.nextReadIdx {
+		return false
+	}
+	if self.inputLen > self.nextReadIdx {
+		self.nextReadIdx = self.inputLen
+	}
+	bad_readline(ts, st)
+	return true
+}
+
 // load_counted_binbytes pushes the bytes of a BINBYTES, SHORT_BINBYTES or
 // BINBYTES8 opcode.
 func load_counted_binbytes(ts *ThreadState, st *PickleState, self *UnpicklerObject, nbytes int) int {
@@ -4635,6 +4665,9 @@ func load_counted_binbytes(ts *ThreadState, st *PickleState, self *UnpicklerObje
 		return -1
 	}
 
+	if _Unpickler_TruncatedMemory(ts, st, self, size) {
+		return -1
+	}
 	bytes_ := PyBytes_FromStringAndSizeNULL(ts, size)
 	if bytes_.IsNULL() {
 		return -1
@@ -4662,6 +4695,9 @@ func load_counted_bytearray(ts *ThreadState, st *PickleState, self *UnpicklerObj
 		return -1
 	}
 
+	if _Unpickler_TruncatedMemory(ts, st, self, size) {
+		return -1
+	}
 	bytearray := PyByteArray_FromStringAndSize(ts, nil, size)
 	if bytearray.IsNULL() {
 		return -1
@@ -5386,7 +5422,7 @@ func load_put(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		return -1
 	}
 
-	return _Unpickler_MemoPut(self, idx, value)
+	return _Unpickler_MemoPut(ts, self, idx, value)
 }
 
 // load_binput stores the topmost item of the stack at the memo index of
@@ -5404,7 +5440,7 @@ func load_binput(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	idx := int(s[0])
 
-	return _Unpickler_MemoPut(self, idx, value)
+	return _Unpickler_MemoPut(ts, self, idx, value)
 }
 
 // load_long_binput stores the topmost item of the stack at the memo
@@ -5427,7 +5463,7 @@ func load_long_binput(ts *ThreadState, st *PickleState, self *UnpicklerObject) i
 		return -1
 	}
 
-	return _Unpickler_MemoPut(self, idx, value)
+	return _Unpickler_MemoPut(ts, self, idx, value)
 }
 
 // load_memoize stores the topmost item of the stack at the next memo
@@ -5438,7 +5474,7 @@ func load_memoize(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	}
 	value := self.stack.data[len(self.stack.data)-1]
 
-	return _Unpickler_MemoPut(self, int(self.memoLen), value)
+	return _Unpickler_MemoPut(ts, self, int(self.memoLen), value)
 }
 
 // do_append appends the items of the stack from x on to the list below
@@ -6213,14 +6249,14 @@ error:
 // pickleArgsError raises the TypeError of a method of name that takes
 // exactly n positional-only arguments but was given given positional
 // arguments, in the words of Argument Clinic generated code.
-func pickleArgsError(ts *ThreadState, name string, n, given int) {
+func pickleArgsError(ts *ThreadState, name string, n, given, total int) {
 	plural := ""
 	if n != 1 {
 		plural = "s"
 	}
-	if given > n {
+	if given > n || total > n {
 		PyErr_Format(ts, PyExc_TypeError,
-			"%s() takes at most %d argument%s (%d given)", name, n, plural, given)
+			"%s() takes at most %d argument%s (%d given)", name, n, plural, total)
 	} else {
 		PyErr_Format(ts, PyExc_TypeError,
 			"%s() takes exactly %d positional argument%s (%d given)", name, n, plural, given)
@@ -6232,7 +6268,7 @@ func _pickle_Pickler_dump(ts *ThreadState, self Value, cls *TypeObject, args []V
 	// 1 positional-only argument, no keyword arguments.
 	nargs := builtinNargs(args, kwnames)
 	if len(args) != 1 || (kwnames != nil && PyTuple_GET_SIZE(kwnames) != 0) {
-		pickleArgsError(ts, "dump", 1, nargs)
+		pickleArgsError(ts, "dump", 1, nargs, len(args))
 		return NULL
 	}
 	return _pickle_Pickler_dump_impl(ts, PicklerObject_CAST(self), cls, args[0])
@@ -6722,7 +6758,7 @@ func Unpickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 			}
 			// orochi: as in C, this writes into self's memo, which the
 			// assignment below then discards.
-			if _Unpickler_MemoPut(self, idx, value) < 0 {
+			if _Unpickler_MemoPut(ts, self, idx, value) < 0 {
 				return -1
 			}
 		}
@@ -6785,7 +6821,7 @@ func _pickle_Unpickler_persistent_load_impl(ts *ThreadState, self *UnpicklerObje
 func _pickle_Unpickler_persistent_load(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	nargs := builtinNargs(args, kwnames)
 	if len(args) != 1 || (kwnames != nil && PyTuple_GET_SIZE(kwnames) != 0) {
-		pickleArgsError(ts, "persistent_load", 1, nargs)
+		pickleArgsError(ts, "persistent_load", 1, nargs, len(args))
 		return NULL
 	}
 	return _pickle_Unpickler_persistent_load_impl(ts, UnpicklerObject_CAST(self), cls, args[0])
@@ -6960,7 +6996,7 @@ func _pickle_Unpickler_find_class_impl(ts *ThreadState, self *UnpicklerObject, c
 func _pickle_Unpickler_find_class(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	nargs := builtinNargs(args, kwnames)
 	if len(args) != 2 || (kwnames != nil && PyTuple_GET_SIZE(kwnames) != 0) {
-		pickleArgsError(ts, "find_class", 2, nargs)
+		pickleArgsError(ts, "find_class", 2, nargs, len(args))
 		return NULL
 	}
 	return _pickle_Unpickler_find_class_impl(ts, UnpicklerObject_CAST(self), cls, args[0], args[1])
@@ -7183,6 +7219,7 @@ var _pickle_Unpickler___init___parser = _PyArg_Parser{
 _pickle.Unpickler.__init__
 
   file: object
+  *
   fix_imports: bool = True
   encoding: str = 'ASCII'
   errors: str = 'strict'
@@ -7270,7 +7307,7 @@ func _pickle_Unpickler___init__(ts *ThreadState, self Value, args *TupleObject, 
 	buffers := NULL
 
 	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, nargs, kwargs, nil, &_pickle_Unpickler___init___parser,
-		/*minpos*/ 1 /*maxpos*/, 5 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if fastargs == nil {
 		goto exit
 	}

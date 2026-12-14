@@ -900,3 +900,79 @@ for proto in (0, 1, 2, 3, 4, 5):
     print('ba', proto, pickle.dumps([bytearray(b'a'), bytearray(b'a'), bytearray(b'ab'), bytearray(b'ab')], proto).hex())
 `)
 }
+
+// TestPickleUnpicklerEdgeCasesSameAsCPython compares edge cases of
+// the Unpickler: a memo index too large to allocate, the empty memo
+// of "u.memo = {}", the keyword-only parameters of Unpickler(), the argument
+// count messages of the positional-only methods and the order in which a
+// truncated BINBYTES or BYTEARRAY8 fails. Every declared length is either
+// rejected before C allocates or at most 16 MiB.
+func TestPickleUnpicklerEdgeCasesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import io, pickle, struct
+
+def t(label, f, *a, **k):
+    try:
+        print(label, repr(f(*a, **k)))
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+
+# a memo index whose array cannot exist: MemoryError, OverflowError past the ssize range
+for e in (59, 60, 62):
+    t('bigput%d' % e, pickle.loads, b'Np%d\n.' % (2 ** e))
+t('bigput-max', pickle.loads, b'Np%d\n.' % (2 ** 63 - 1))
+t('bigput-over', pickle.loads, b'Np%d\n.' % (2 ** 63))
+t('bigput-neg', pickle.loads, b'Np-1\n.')
+
+# u.memo = {} leaves a memo array of size 0 that the next PUT writes past
+def emptymemo(data):
+    u = pickle.Unpickler(io.BytesIO(data))
+    u.memo = {}
+    return (u.load(), sorted(u.memo.copy().items()))
+for d in (b'N\x94.', b'Nq\x00.', b'Np0\n.', b'N\x94N\x94.', b'N\x94h\x00.', b'Np0\ng0\n.', b'Nq\x01.'):
+    t('emptymemo %r' % d, emptymemo, d)
+
+# Unpickler(file, *, fix_imports, encoding, errors, buffers)
+f = io.BytesIO(b'N.')
+t('ctor-pos1', pickle.Unpickler, f, True)
+t('ctor-pos2', pickle.Unpickler, f, True, 'ASCII', 'strict')
+t('ctor-pos3', pickle.Unpickler, f, 'latin1')
+t('ctor-kw', lambda: type(pickle.Unpickler(f, fix_imports=False, encoding='latin1', errors='strict', buffers=None)).__name__)
+t('ctor-nofile', pickle.Unpickler)
+t('ctor-file-kw', lambda: type(pickle.Unpickler(file=f)).__name__)
+
+# positional-only methods with keyword arguments
+u = pickle.Unpickler(io.BytesIO(b'N.'))
+p = pickle.Pickler(io.BytesIO())
+t('fc-kw1', u.find_class, 'builtins', 'int', x=1)
+t('fc-kw2', u.find_class, 'b', x=1, y=2)
+t('fc-kw3', u.find_class, 'b', x=1)
+t('fc-kw4', u.find_class, x=1)
+t('pl-kw1', u.persistent_load, 1, x=1)
+t('pl-kw2', u.persistent_load, x=1)
+t('dump-kw1', p.dump, 1, x=1)
+t('dump-kw2', p.dump, x=1)
+t('fc-0', u.find_class)
+t('fc-3', u.find_class, 'a', 'b', 'c')
+
+# truncated BINBYTES, BINBYTES8, BYTEARRAY8 (bytes input, then a file, then a prefix of the data)
+n = 2 ** 24
+for label, op in (('binbytes', b'B' + struct.pack('<I', n)), ('binbytes8', b'\x8e' + struct.pack('<Q', n)),
+                  ('bytearray8', b'\x96' + struct.pack('<Q', n))):
+    for tail in (b'', b'abc'):
+        d = op + tail
+        t('%s-%d' % (label, len(tail)), pickle.loads, d)
+        def viafile():
+            fl = io.BytesIO(d)
+            try:
+                return pickle.Unpickler(fl).load()
+            except Exception as e:
+                return (type(e).__name__, str(e), fl.tell())
+        t('%s-file-%d' % (label, len(tail)), viafile)
+        def viamem():
+            u2 = pickle.Unpickler(io.BytesIO(b''))
+            u2.memo = {}
+            return pickle.loads(b'N\x94' + d)
+        t('%s-memo-%d' % (label, len(tail)), viamem)
+`)
+}
