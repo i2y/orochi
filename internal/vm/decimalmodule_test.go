@@ -508,3 +508,24 @@ show('pow-none', lambda: pow(Decimal(2), 10, None))
 show('pow-mod', lambda: pow(Decimal(2), 10, 7))
 `)
 }
+
+// Decimal.__complex__ is complex(float(self), 0).
+func TestDecimalComplex(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+import cmath
+for v in ['1.5', '-0', '0', '1e400', '-1e400', 'Infinity', '-Infinity', 'NaN', '-NaN', 'NaN123', '1e-400', '123456789012345678901234567890']:
+    show('complex-' + v, lambda v=v: complex(Decimal(v)))
+    show('dunder-' + v, lambda v=v: Decimal(v).__complex__())
+show('snan', lambda: complex(Decimal('sNaN')))
+show('snan-dunder', lambda: Decimal('sNaN').__complex__())
+show('args', lambda: Decimal(1).__complex__(1))
+show('type', lambda: type(Decimal('2.5').__complex__()).__name__)
+show('imag', lambda: complex(Decimal('2.5')).imag)
+show('two-arg', lambda: complex(Decimal('2.5'), 1))
+show('cmath', lambda: cmath.sqrt(Decimal('-4')))
+show('cmath-phase', lambda: cmath.phase(Decimal('-4')))
+show('has', lambda: hasattr(Decimal, '__complex__'))
+class Sub(Decimal): pass
+show('sub', lambda: complex(Sub('7.25')))
+`)
+}

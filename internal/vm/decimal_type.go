@@ -454,6 +454,19 @@ func decMethodFloat(ts *ThreadState, self Value) Value {
 	return decAsFloat(ts, self)
 }
 
+// decComplex is dec_complex: complex(float(self), 0).
+func decComplex(ts *ThreadState, self Value) Value {
+	f := decAsFloat(ts, self)
+	if f.IsNULL() {
+		return NULL
+	}
+	x := PyFloat_AsDouble(ts, f)
+	if x == -1.0 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return PyComplex_FromDoubles(x, 0)
+}
+
 func init() {
 	_init_global_state()
 	PyDec_Type = TypeObject{
@@ -499,6 +512,7 @@ func init() {
 			{MlName: "__ceil__", MlMeth: methNoargs(decMethodCeil), MlFlags: METH_NOARGS},
 			{MlName: "__trunc__", MlMeth: methNoargs(decMethodTrunc), MlFlags: METH_NOARGS},
 			{MlName: "__round__", MlMeth: methVarargs(decRound), MlFlags: METH_VARARGS},
+			{MlName: "__complex__", MlMeth: methNoargs(decComplex), MlFlags: METH_NOARGS},
 			{MlName: "__float__", MlMeth: methNoargs(decMethodFloat), MlFlags: METH_NOARGS},
 			{MlName: "radix", MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
 				return PyDec_FromMpd(ts, mpdec.Settriple(mpdec.MPD_POS, 10, 0), nil)
