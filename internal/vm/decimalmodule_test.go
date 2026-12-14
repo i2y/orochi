@@ -529,3 +529,29 @@ class Sub(Decimal): pass
 show('sub', lambda: complex(Sub('7.25')))
 `)
 }
+
+// Decimal.__reduce__ builds the string with dec_str, so it follows the
+// current context's capitals.
+func TestDecimalReduceCapitals(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+import pickle, copy
+d = Decimal('1e5')
+show('default', lambda: d.__reduce__())
+with localcontext() as ctx:
+    ctx.capitals = 0
+    show('lower', lambda: d.__reduce__())
+    show('lower-str', lambda: str(d))
+    show('lower-repr', lambda: repr(d))
+    show('lower-nan', lambda: Decimal('NaN123').__reduce__())
+    show('lower-inf', lambda: Decimal('-Infinity').__reduce__())
+    show('lower-sub', lambda: type(d.__reduce__()[1][0]).__name__)
+    show('lower-rt', lambda: pickle.loads(pickle.dumps(d)))
+    show('lower-copy', lambda: copy.copy(d))
+    class Sub(Decimal): pass
+    show('lower-subtype', lambda: Sub('1.5e-7').__reduce__())
+    show('lower-pickle-sub', lambda: type(pickle.loads(pickle.dumps(Sub('1.5e-7')))).__name__)
+show('after', lambda: d.__reduce__())
+for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+    show('proto%d' % proto, lambda: pickle.loads(pickle.dumps(Decimal('-1.5E+30'), proto)))
+`)
+}

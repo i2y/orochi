@@ -9,20 +9,32 @@ import (
 	"github.com/i2y/orochi/internal/mpdec"
 )
 
-func decCtxCaps(ts *ThreadState) bool {
-	context := decimalCurrentContext(ts)
-	if context.IsNULL() || !PyDecContext_Check(context) {
-		return true
-	}
-	return asDecContext(context).capitals != 0
-}
-
+// decStr is dec_str: the default module context is only used for the
+// value of 'capitals'.
 func decStr(ts *ThreadState, self Value) Value {
-	return PyUnicode_FromString(mpdec.ToSci(&asDecimal(self).dec, decCtxCaps(ts)))
+	context := decimalCurrentContext(ts)
+	if context.IsNULL() {
+		return NULL
+	}
+	return PyUnicode_FromString(mpdec.ToSci(&asDecimal(self).dec, asDecContext(context).capitals != 0))
 }
 
 func decRepr(ts *ThreadState, self Value) Value {
-	return PyUnicode_FromString("Decimal('" + mpdec.ToSci(&asDecimal(self).dec, decCtxCaps(ts)) + "')")
+	context := decimalCurrentContext(ts)
+	if context.IsNULL() {
+		return NULL
+	}
+	return PyUnicode_FromString("Decimal('" + mpdec.ToSci(&asDecimal(self).dec, asDecContext(context).capitals != 0) + "')")
+}
+
+// decReduce is dec_reduce: (type(self), (str(self),)), where str uses the
+// current context's capitals.
+func decReduce(ts *ThreadState, self Value) Value {
+	str := decStr(ts, self)
+	if str.IsNULL() {
+		return NULL
+	}
+	return PyTuple_Pack(typeValue(Py_TYPE(self)), PyTuple_Pack(str))
 }
 
 // decHashValue implements _dec_hash: the numeric-tower hash modulo
@@ -552,10 +564,7 @@ func init() {
 			}), MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: doc_to_eng_string},
 			{MlName: "__format__", MlMeth: methVarargs(decFormat), MlFlags: METH_VARARGS},
 			{MlName: "__sizeof__", MlMeth: methNoargs(decSizeof), MlFlags: METH_NOARGS},
-			{MlName: "__reduce__", MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
-				args := PyTuple_Pack(PyUnicode_FromString(mpdec.ToSci(&asDecimal(self).dec, true)))
-				return PyTuple_Pack(typeValue(Py_TYPE(self)), args)
-			}), MlFlags: METH_NOARGS},
+			{MlName: "__reduce__", MlMeth: methNoargs(decReduce), MlFlags: METH_NOARGS},
 			{MlName: "as_tuple", MlMeth: methNoargs(decAsTuple), MlFlags: METH_NOARGS, MlDoc: doc_as_tuple},
 			{MlName: "as_integer_ratio", MlMeth: methNoargs(decAsIntegerRatio), MlFlags: METH_NOARGS, MlDoc: doc_as_integer_ratio},
 			{MlName: "from_float", MlMeth: methO(decFromFloat), MlFlags: METH_O | METH_CLASS, MlDoc: doc_from_float},
