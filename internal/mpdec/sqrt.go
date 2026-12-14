@@ -1,11 +1,9 @@
 // Translates mpd_qsqrt and _mpd_qsqrt of mpdecimal.c. orochi: the Newton
-// iteration works on the coefficient as a big.Int directly, since every
-// operand inside the loop is an integer decimal with exponent zero;
-// _mpd_qdivmod, _mpd_cmp and _mpd_qadd_exact on those values are integer
-// division, comparison and addition.
+// iteration works on the coefficient directly, since every operand inside
+// the loop is an integer decimal with exponent zero; _mpd_qdivmod, _mpd_cmp
+// and _mpd_qadd_exact on those values are integer division, comparison and
+// addition.
 package mpdec
-
-import "math/big"
 
 // Qsqrt is mpd_qsqrt().
 func Qsqrt(a *Mpd, ctx *Context, status *uint32) Mpd {
@@ -51,11 +49,14 @@ func qsqrtInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 	}
 
 	prec := ctx.Prec + 1
-	c := new(big.Int).Set(a.Coeff.Big())
+	c := a.Coeff
+	ok := true
 
 	var l int64
 	if a.Exp&1 != 0 {
-		c.Mul(c, big.NewInt(10))
+		if c, ok = shiftlCoeff(c, 1); !ok {
+			return Seterror(MPD_Malloc_error, status)
+		}
 		l = (a.Digits >> 1) + 1
 	} else {
 		l = (a.Digits + 1) >> 1
@@ -64,51 +65,49 @@ func qsqrtInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 	shift := prec - l
 	exact := false
 	if shift >= 0 {
-		if shift > 0 {
-			c.Mul(c, pow10Big(2*shift))
+		if c, ok = shiftlCoeff(c, 2*shift); !ok {
+			return Seterror(MPD_Malloc_error, status)
 		}
 		exact = true
 	} else {
-		d := pow10Big(-2 * shift)
-		q, rem := new(big.Int), new(big.Int)
-		q.QuoRem(c, d, rem)
-		exact = rem.Sign() == 0
-		c = q
+		var rnd uint64
+		c, rnd = shiftrCoeff(c, coeffDigits(c), -2*shift)
+		exact = rnd == 0
 	}
 	idealExp -= shift
 
 	// Newton iteration: result = floor(sqrt(c)).
-	result := new(big.Int).Set(pow10Big(prec))
-	q := new(big.Int)
+	result, ok := shiftlCoeff(coefficient{small: 1}, prec)
+	if !ok {
+		return Seterror(MPD_Malloc_error, status)
+	}
 	for {
-		q.Quo(c, result)
-		if result.Cmp(q) <= 0 {
+		q, _ := quoRemCoeff(c, result)
+		if result.cmp(q) <= 0 {
 			break
 		}
-		result.Add(result, q)
-		result.Quo(result, big.NewInt(2))
+		result, _ = quoRemCoeff(addCoeff(result, q), coefficient{small: 2})
 	}
 
 	if exact {
-		sq := new(big.Int).Mul(result, result)
-		exact = sq.Cmp(c) == 0
+		exact = mulCoeff(result, result).cmp(c) == 0
 	}
 
 	if exact {
 		if shift >= 0 {
-			result.Quo(result, pow10Big(shift))
-		} else {
-			result.Mul(result, pow10Big(-shift))
+			result, _ = shiftrCoeff(result, coeffDigits(result), shift)
+		} else if result, ok = shiftlCoeff(result, -shift); !ok {
+			return Seterror(MPD_Malloc_error, status)
 		}
 		idealExp += shift
 	} else {
-		lsd := new(big.Int).Mod(result, big.NewInt(10)).Int64()
+		lsd := result.lsd()
 		if lsd == 0 || lsd == 5 {
-			result.Add(result, big.NewInt(1))
+			result = incrCoeff(result)
 		}
 	}
 
-	r := settripleCoeff(MPD_POS, coeffBig(result), idealExp)
+	r := settripleCoeff(MPD_POS, result, idealExp)
 	finctx := *ctx
 	finctx.Round = MPD_ROUND_HALF_EVEN
 	return Qfinalize(r, &finctx, status)

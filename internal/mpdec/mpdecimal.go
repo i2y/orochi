@@ -262,12 +262,7 @@ func (a *Mpd) isOddInt() bool {
 		return false
 	}
 	if a.Exp < 0 {
-		pos := -a.Exp
-		s := a.Coeff.Big().String()
-		if pos >= int64(len(s)) {
-			return false
-		}
-		return (s[len(s)-1-int(pos)]-'0')%2 == 1
+		return a.Coeff.digitAt(-a.Exp)%2 == 1
 	}
 	if a.Exp > 0 {
 		return false
@@ -277,7 +272,7 @@ func (a *Mpd) isOddInt() bool {
 
 // CoeffString returns the coefficient's decimal digits without leading
 // zeros ("0" for a zero coefficient).
-func (a *Mpd) CoeffString() string { return a.Coeff.Big().String() }
+func (a *Mpd) CoeffString() string { return a.Coeff.String() }
 
 // CoeffBig returns a copy of the coefficient as a big.Int.
 func (a *Mpd) CoeffBig() *big.Int { return new(big.Int).Set(a.Coeff.Big()) }

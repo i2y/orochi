@@ -80,30 +80,6 @@ func QminMag(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	return qmaxmin(a, b, ctx, status, false, true)
 }
 
-func (c coefficient) isAllNine() bool {
-	if c.big != nil {
-		// 10**digits-1 has digits nines; compare against the digit count.
-		s := c.big.String()
-		for i := 0; i < len(s); i++ {
-			if s[i] != '9' {
-				return false
-			}
-		}
-		return true
-	}
-	x := c.small
-	if x == 0 {
-		return false
-	}
-	for x > 0 {
-		if x%10 != 9 {
-			return false
-		}
-		x /= 10
-	}
-	return true
-}
-
 // QremNear is mpd_qrem_near().
 func QremNear(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	if a.isspecial() || b.isspecial() {
@@ -135,7 +111,7 @@ func QremNear(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 
 	expdiff := b.adjexp() - r.adjexp()
 	if -1 <= expdiff && expdiff <= 1 {
-		allnine := q.Coeff.isAllNine()
+		allnine := q.Coeff.isAllNines()
 		qdigits := q.Digits
 		isodd := q.Coeff.isOdd()
 

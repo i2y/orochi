@@ -4,6 +4,7 @@ package mpdec
 import (
 	"math"
 	"math/big"
+	"math/bits"
 )
 
 func cmpSameAdjexp(a, b *Mpd) int {
@@ -261,9 +262,9 @@ func QsetBig(x *big.Int, sign uint8, ctx *Context, status *uint32) Mpd {
 	return Qfinalize(r, ctx, status)
 }
 
-// qabsUint is _mpd_qget_uint(use_sign=0): the magnitude as uint64,
-// requiring a finite integral value that fits.
-func qabsUint(a *Mpd, status *uint32) uint64 {
+// qgetUint is _mpd_qget_uint(): the value of a finite integral decimal as a
+// word below MPD_RADIX; Invalid_operation otherwise.
+func qgetUint(useSign bool, a *Mpd, status *uint32) uint64 {
 	if a.isspecial() {
 		*status |= MPD_Invalid_operation
 		return math.MaxUint64
@@ -271,41 +272,42 @@ func qabsUint(a *Mpd, status *uint32) uint64 {
 	if a.iszero() {
 		return 0
 	}
+	if useSign && a.isnegative() {
+		*status |= MPD_Invalid_operation
+		return math.MaxUint64
+	}
 	if a.Digits+a.Exp > MPD_RDIGITS+1 {
 		*status |= MPD_Invalid_operation
 		return math.MaxUint64
 	}
 	c := a.Coeff
-	if a.Exp < 0 {
-		n := -a.Exp
-		if n >= a.Digits {
-			if !a.Coeff.isZero() {
-				*status |= MPD_Invalid_operation
-				return math.MaxUint64
-			}
-			c = coeffSmall(0)
-		} else {
-			div := pow10Big(n)
-			q, r := new(big.Int).QuoRem(a.Coeff.toBig(), div, new(big.Int))
-			if r.Sign() != 0 {
-				*status |= MPD_Invalid_operation
-				return math.MaxUint64
-			}
-			c = coeffBigOwned(q)
+	exp := a.Exp
+	if exp < 0 {
+		if !a.isInteger() {
+			*status |= MPD_Invalid_operation
+			return math.MaxUint64
 		}
+		c, _ = shiftrCoeff(c, a.Digits, -exp)
+		exp = 0
 	}
-	var z *big.Int
-	if a.Exp > 0 {
-		z = new(big.Int).Mul(c.toBig(), pow10Big(a.Exp))
-	} else {
-		z = c.toBig()
-	}
-	if !z.IsUint64() {
+	if c.w != nil {
 		*status |= MPD_Invalid_operation
 		return math.MaxUint64
 	}
-	return z.Uint64()
+	lo := c.small
+	if exp > 0 {
+		hi, l := bits.Mul64(lo, mpdPow10[exp])
+		if hi != 0 || l >= radix {
+			*status |= MPD_Invalid_operation
+			return math.MaxUint64
+		}
+		lo = l
+	}
+	return lo
 }
+
+// qabsUint is mpd_qabs_uint().
+func qabsUint(a *Mpd, status *uint32) uint64 { return qgetUint(false, a, status) }
 
 // QgetI64 is mpd_qget_i64().
 func QgetI64(a *Mpd, status *uint32) int64 {

@@ -6,12 +6,10 @@
 // digits.
 package mpdec
 
-import "math/big"
-
 // digitsLE returns the coefficient's decimal digits, least significant
 // first, without leading zeros (empty for zero).
 func digitsLE(c coefficient) []byte {
-	s := c.Big().String()
+	s := c.String()
 	n := len(s)
 	d := make([]byte, n)
 	for i := 0; i < n; i++ {
@@ -32,8 +30,7 @@ func coeffFromDigitsLE(d []byte) coefficient {
 	for i := 0; i < len(d); i++ {
 		s[len(d)-1-i] = d[i] + '0'
 	}
-	x, _ := new(big.Int).SetString(string(s), 10)
-	return coeffBigOwned(x)
+	return coeffFromDigits(string(s))
 }
 
 func checkLogicalOperand(a *Mpd) bool {

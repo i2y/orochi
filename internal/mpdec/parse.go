@@ -58,38 +58,7 @@ func scanPayload(s string) (coeff int, end int, ok bool) {
 	return coeff, i, i == len(s)
 }
 
-func parseCoeff(s string) coefficient {
-	// s consists of ASCII digits. Chunks of at most 19 digits keep the
-	// common small case allocation-free.
-	var c coefficient
-	for len(s) > 0 {
-		n := len(s)
-		if n > 19 {
-			n = 19
-		}
-		var x uint64
-		for i := 0; i < n; i++ {
-			x = 10*x + uint64(s[i]-'0')
-		}
-		if len(s) == n {
-			if c.big == nil && c.small == 0 {
-				c = coeffSmall(x)
-			} else {
-				c = mulCoeffUint(c, mpdPow10[n])
-				c = addCoeff(c, coeffSmall(x))
-			}
-		} else {
-			if c.big == nil && c.small == 0 {
-				c = coeffSmall(x)
-			} else {
-				c = mulCoeffUint(c, mpdPow10[n])
-				c = addCoeff(c, coeffSmall(x))
-			}
-		}
-		s = s[n:]
-	}
-	return c
-}
+func parseCoeff(s string) coefficient { return coeffFromDigits(s) }
 
 func decimalDigitsFromParts(s string, dpoint int) coefficient {
 	if dpoint < 0 {

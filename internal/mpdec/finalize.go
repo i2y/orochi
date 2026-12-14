@@ -2,8 +2,6 @@
 // mpdecimal.c.
 package mpdec
 
-import "math/big"
-
 // NewZero returns +0E+0.
 func NewZero() Mpd {
 	return Mpd{Exp: 0, Digits: 1, Coeff: coeffSmall(0)}
@@ -62,14 +60,7 @@ func maxcoeff(ctx *Context, status *uint32) (Mpd, bool) {
 		*status |= MPD_Malloc_error
 		return Setspecial(MPD_POS, MPD_NAN), true
 	}
-	var c coefficient
-	if ctx.Prec <= 19 {
-		c = coeffSmall(mpdPow10[ctx.Prec] - 1)
-	} else {
-		z := new(big.Int).Sub(pow10Big(ctx.Prec), big.NewInt(1))
-		c = coeffBigOwned(z)
-	}
-	return Mpd{Digits: ctx.Prec, Coeff: c}, false
+	return Mpd{Digits: ctx.Prec, Coeff: coeffNines(ctx.Prec)}, false
 }
 
 // capToPrec cuts off the most significant digits so that the rest fits in
@@ -84,9 +75,7 @@ func (a Mpd) capToPrec(prec int64) Mpd {
 		a.Digits = 0
 		return a
 	}
-	mod := pow10Big(prec)
-	z := new(big.Int).Mod(a.Coeff.toBig(), mod)
-	a.Coeff = coeffBigOwned(z)
+	a.Coeff = a.Coeff.modPow10(prec)
 	if a.Coeff.isZero() {
 		a.Digits = 1
 	} else {

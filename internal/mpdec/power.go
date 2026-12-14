@@ -3,32 +3,16 @@
 // mpd_qpowmod of mpdecimal.c.
 package mpdec
 
-// isInteger is mpd_isinteger(): the value is integral when the exponent is
+// isInteger is _mpd_isint(): the value is integral when the exponent is
 // non-negative or the coefficient has enough trailing zeros.
 func (a *Mpd) isInteger() bool {
 	if a.isspecial() {
 		return false
 	}
-	if a.Exp >= 0 {
-		return true
-	}
-	// Count trailing zeros of the coefficient: enough for -exp digits.
 	if a.Coeff.isZero() {
 		return true
 	}
-	need := -a.Exp
-	s := a.Coeff.Big().String()
-	if need >= int64(len(s))+1 {
-		// More zeros needed than digits minus the leading digit: only zero
-		// qualifies, handled above.
-		return false
-	}
-	for i := int64(0); i < need; i++ {
-		if s[len(s)-1-int(i)] != '0' {
-			return false
-		}
-	}
-	return true
+	return a.Exp+trailingZerosCoeff(a.Coeff, a.Digits) >= 0
 }
 
 // qcheckPowOneInf is _qcheck_pow_one_inf().
@@ -45,46 +29,45 @@ func qcheckPowOneInf(base *Mpd, resultsign uint8, ctx *Context, status *uint32) 
 	return Mpd{}, cmp
 }
 
-// qcheckPowOne is _qcheck_pow_one().
+// qcheckPowOne is _qcheck_pow_one(). A result of 0 means that the returned
+// value is the result of the power.
 func qcheckPowOne(base, exp *Mpd, resultsign uint8, ctx *Context, status *uint32) (Mpd, int) {
 	cmp := cmpAbs(base, &mpdOne)
 	if cmp != 0 {
 		return Mpd{}, cmp
 	}
+	var shift int64
 	if exp.isInteger() {
 		if exp.isnegative() {
 			return Settriple(resultsign, 1, 0), 0
 		}
+		// 1.000**3 = 1.000000000
 		workstatus := uint32(0)
-		// shift = -base.exp * exp (digits-1 after exponentiation)
-		ebig := exp.Coeff.Big()
-		mul := mulInt64Big(ebig, -base.Exp)
-		if !mul.IsInt64() {
-			return Mpd{}, -2 // overflow: treated as too large below
+		result := QmulI64(exp, -base.Exp, ctx, &workstatus)
+		if workstatus&MPD_Errors != 0 {
+			*status |= workstatus & MPD_Errors
+			return result, 0
 		}
-		shift := mul.Int64() * int64(exp.arithSign())
-		_ = workstatus
+		// digits-1 after exponentiation
+		shift = QgetI64(&result, &workstatus)
+		// shift is MPD_SSIZE_MAX if result is too large
 		if shift > ctx.Prec-1 {
 			shift = ctx.Prec - 1
 			*status |= MPD_Rounded
 		}
-		if shift < 0 {
-			shift = 0
-		}
-		result, _ := shiftlMpd(&mpdOne, shift, status)
-		result.Exp = -shift
-		result.Flags = (result.Flags &^ MPD_NEG) | (resultsign & MPD_NEG)
-		return result, 0
-	}
-	if base.ispositive() {
-		shift := ctx.Prec - 1
+	} else if base.ispositive() {
+		shift = ctx.Prec - 1
 		*status |= MPD_Inexact | MPD_Rounded
-		result, _ := shiftlMpd(&mpdOne, shift, status)
-		result.Exp = -shift
-		result.Flags = (result.Flags &^ MPD_NEG) | (resultsign & MPD_NEG)
+	} else {
+		return Mpd{}, -2
+	}
+	result, ok := shiftlMpd(&mpdOne, shift, status)
+	if !ok {
 		return result, 0
 	}
-	return Mpd{}, -2
+	result.Exp = -shift
+	result.Flags = (result.Flags &^ MPD_NEG) | (resultsign & MPD_NEG)
+	return result, 0
 }
 
 // lowerBoundZeta is _lower_bound_zeta().
