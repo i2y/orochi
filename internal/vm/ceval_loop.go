@@ -947,7 +947,7 @@ resume:
 				owner := regs[in.B]
 				special := &_Py_SpecialMethods[in.C]
 				var meth, self Value
-				err := _PyObject_LookupSpecialMethod(ts, special.name(ts), owner, &meth, &self)
+				err := _PyObject_LookupSpecialMethod(ts, _Py_SpecialMethodName(int(in.C)), owner, &meth, &self)
 				if err <= 0 {
 					if err == 0 {
 						errfmt := special.error

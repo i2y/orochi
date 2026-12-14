@@ -60,19 +60,33 @@ const (
 
 // _Py_SpecialMethod is a special method that LOAD_SPECIAL looks up, with
 // the messages of the TypeError raised when the type does not have it.
-// orochi: C's name is the interned str of the runtime; interned strings
-// are per interpreter here, so the table holds the name as a Go string
-// (nameStr) and name returns the interpreter's str.
+// orochi: C's name is the interned str of the runtime, _Py_ID(NAME); the
+// table holds the name as a Go string (nameStr), for the tools that list
+// the special methods before the strings exist, and _Py_SpecialMethodName
+// returns the str.
 type _Py_SpecialMethod struct {
 	nameStr         string
 	error           string
 	errorSuggestion string // improved optional suggestion
 }
 
-// name returns the name of the special method s, interned in the
-// interpreter of ts.
-func (s *_Py_SpecialMethod) name(ts *ThreadState) *StrObject {
-	return internedStr(ts, s.nameStr)
+// _Py_SpecialMethodName returns the name of special method i, a SPECIAL_*
+// number: the static string that interning nameStr gives in every
+// interpreter (_Py_ID(__enter__) and so on), which is what C's table holds.
+// It does not look the string up in the table of interned strings, which
+// each with would pay for twice.
+func _Py_SpecialMethodName(i int) *StrObject {
+	switch i {
+	case SPECIAL___ENTER__:
+		return _Py_ID.__enter__
+	case SPECIAL___EXIT__:
+		return _Py_ID.__exit__
+	case SPECIAL___AENTER__:
+		return _Py_ID.__aenter__
+	case SPECIAL___AEXIT__:
+		return _Py_ID.__aexit__
+	}
+	panic("orochi: no such special method")
 }
 
 // _Py_SpecialMethods are the special methods of LOAD_SPECIAL, by

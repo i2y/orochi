@@ -742,7 +742,7 @@ Return a list of special method names.
 func _opcode_get_special_method_names_impl(ts *ThreadState, module Value) Value {
 	list := PyList_New(SPECIAL_MAX + 1)
 	for i := 0; i <= SPECIAL_MAX; i++ {
-		name := _Py_SpecialMethods[i].name(ts).value()
+		name := _Py_SpecialMethodName(i).value()
 		PyList_SET_ITEM(list, i, name)
 	}
 	return list.value()
