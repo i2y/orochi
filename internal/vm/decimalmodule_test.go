@@ -632,10 +632,9 @@ for o in [{}, {'decimal_point': ','}, {'decimal_point': ',', 'thousands_sep': '.
           {'grouping': '\x00'}, {'decimal_point': '€', 'thousands_sep': 'é', 'grouping': '\3'},
           {'decimal_point': '\ud800'}, {'decimal_point': None}, {'foo': 1}, {'decimal_point': '\x00'},
           {'decimal_point': 'a\x00b'}, {'thousands_sep': ',', 'grouping': '\x03'}, [], None, 1, 'x']:
-    # (libmpdec counts a multi-character separator as one character when
-    # it pads; the padded formats below use single-character ones.)
-    multi = isinstance(o, dict) and any(len(x) > 1 for x in o.values() if isinstance(x, str) and x != '\x03\x00\x03')
-    for spec in (['f', ',.2f', 'n', '020,.2f'] if multi else ['f', ',.2f', 'n', '020,.2f', '\x00^20,.2f', '*^20n']):
+    # (libmpdec counts a multi-character separator as one character
+    # when it pads.)
+    for spec in ['f', ',.2f', 'n', '020,.2f', '\x00^20,.2f', '*^20n', '*>30,.2f', '030n']:
         show('override-%s-%r' % (spec.replace('\x00', 'NUL'), o), lambda spec=spec, o=o: v.__format__(spec, o))
 show('arity', lambda: v.__format__('f', {}, 1))
 show('nostr', lambda: v.__format__(1))

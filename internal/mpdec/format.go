@@ -269,7 +269,7 @@ func (d *mbstr) copyChar(src string) {
 
 // applyLconv is _mpd_apply_lconv(): insert decimal point, separators and
 // zero padding into a plain numeric string.
-func applyLconv(numstr string, spec *Spec) (string, bool) {
+func applyLconv(numstr string, spec *Spec) (string, int64, bool) {
 	dp := numstr
 	sign := byte(0)
 	hasSign := false
@@ -292,7 +292,7 @@ func applyLconv(numstr string, spec *Spec) (string, bool) {
 	// note: exponent part stays inside rest
 
 	if dot == "" && (spec.Sep == "" || spec.Grouping == "") {
-		return numstr, true
+		return numstr, int64(len(numstr)), true
 	}
 
 	// first run: compute size
@@ -301,7 +301,8 @@ func applyLconv(numstr string, spec *Spec) (string, bool) {
 	// second run: write
 	out := mbstr{nbytes: meas.nbytes, data: make([]byte, meas.nbytes)}
 	out.addSepDot(sign, hasSign, intpart, dot, rest, spec)
-	return string(out.data), true
+	// a decimal point or separator of several bytes counts as one character
+	return string(out.data), out.nchars, true
 }
 
 // addPad is _mpd_add_pad().
@@ -454,7 +455,7 @@ func QformatSpec(dec *Mpd, spec *Spec, ctx *Context, status *uint32) (string, bo
 	}
 
 	result := mpdToString(&d, flags, dplace)
-	nchars := int64(utf8.RuneCountInString(result))
+	nchars := int64(len(result))
 
 	if spec.Dot != "" && !d.isspecial() {
 		if nchars > MPD_MAX_PREC+36 {
@@ -462,12 +463,11 @@ func QformatSpec(dec *Mpd, spec *Spec, ctx *Context, status *uint32) (string, bo
 			return "", false
 		}
 		var ok bool
-		result, ok = applyLconv(result, spec)
+		result, nchars, ok = applyLconv(result, spec)
 		if !ok {
 			*status |= MPD_Malloc_error
 			return "", false
 		}
-		nchars = int64(utf8.RuneCountInString(result))
 	}
 
 	if spec.MinWidth != 0 {
