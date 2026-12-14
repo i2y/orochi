@@ -1,0 +1,2114 @@
+// Translates Modules/pyexpat.c of CPython 3.14.6 with
+// Modules/clinic/pyexpat.c.h: the built-in module pyexpat (ParserCreate,
+// ErrorString, the xmlparser type with its methods, handler attributes and
+// attribute getters, pyexpat.errors, pyexpat.model, the constants,
+// EXPAT_VERSION and version_info, expat_CAPI and xml.parsers.expat.ExpatError),
+// over internal/expat, a Go translation of the expat 2.8.1 that CPython
+// vendors.
+//
+// orochi: how this differs from CPython:
+//   - XML_Parser is *expat.Parser of internal/expat. XML_Char is a byte
+//     (UTF-8) in both. A const XML_Char * of C is an expat xmlString, a
+//     []byte without a NUL terminator: conv_string_to_unicode decodes the
+//     slice, and where C passes NULL pyexpat passes nil.
+//   - The xmlparser object is a static type (registerStaticType), shared
+//     by all interpreters, with CPython's name, slots, flags (without
+//     Py_TPFLAGS_HEAPTYPE) and docstring; see zlibmodule.go's header for
+//     what static types mean here. Its handler attributes, which
+//     init_handler_descrs adds to the type's dict in C, are entries of
+//     its TpGetset whose closure is the handler number.
+//   - The module state (the type, ExpatError and the interned "read") is
+//     one per interpreter, made when first needed, as zlibmodule.go does.
+//   - The thread state of the expat callbacks is the one of the call
+//     that started parsing, kept in the parser object while it runs (C
+//     has the GIL instead); setting a handler attribute or buffer_text
+//     can flush the character buffer in the same way, so every entry
+//     point of the object refreshes it.
+//   - _PyTraceback_Add is left out (pythonrun_display.go).
+//   - XML_ParserFree, xmlparse_dealloc, xmlparse_clear and the GC
+//     traversal are left out: Go's collector frees the parser, its
+//     handlers and expat's state. A subparser keeps its parent alive
+//     through its parent Value, as C does with the strong reference.
+//   - XML_SetHashSalt16Bytes is expat.Parser.SetHashSalt with the same
+//     16 bytes of _Py_HashSecret.expat.hashsalt16.
+//   - The allocation of expat (PyMem_Malloc through the memory suite)
+//     is Go's, which does not fail: the no-memory branches stay where
+//     the translation can still reach them.
+
+package vm
+
+import (
+	"math"
+
+	"github.com/i2y/orochi/internal/expat"
+)
+
+// Handler indices of enum HandlerTypes, in C's order.
+const (
+	xhStartElement = iota
+	xhEndElement
+	xhProcessingInstruction
+	xhCharacterData
+	xhUnparsedEntityDecl
+	xhNotationDecl
+	xhStartNamespaceDecl
+	xhEndNamespaceDecl
+	xhComment
+	xhStartCdataSection
+	xhEndCdataSection
+	xhDefault
+	xhDefaultHandlerExpand
+	xhNotStandalone
+	xhExternalEntityRef
+	xhStartDoctypeDecl
+	xhEndDoctypeDecl
+	xhEntityDecl
+	xhXmlDecl
+	xhElementDecl
+	xhAttlistDecl
+	xhSkippedEntity
+	xhNumHandlers
+)
+
+// pyexpatHandlerNames is handler_info[].name, in the same order.
+var pyexpatHandlerNames = [xhNumHandlers]string{
+	"StartElementHandler",
+	"EndElementHandler",
+	"ProcessingInstructionHandler",
+	"CharacterDataHandler",
+	"UnparsedEntityDeclHandler",
+	"NotationDeclHandler",
+	"StartNamespaceDeclHandler",
+	"EndNamespaceDeclHandler",
+	"CommentHandler",
+	"StartCdataSectionHandler",
+	"EndCdataSectionHandler",
+	"DefaultHandler",
+	"DefaultHandlerExpand",
+	"NotStandaloneHandler",
+	"ExternalEntityRefHandler",
+	"StartDoctypeDeclHandler",
+	"EndDoctypeDeclHandler",
+	"EntityDeclHandler",
+	"XmlDeclHandler",
+	"ElementDeclHandler",
+	"AttlistDeclHandler",
+	"SkippedEntityHandler",
+}
+
+// pyexpatState is pyexpat_state (orochi: one per interpreter; see the
+// header).
+type pyexpatState struct {
+	xmlParseType *TypeObject
+	error        Value
+	strRead      Value
+}
+
+// xmlparseobject is xmlparseobject of pyexpat.c.
+type xmlparseobject struct {
+	Object
+	itself                 *expat.Parser
+	parent                 Value
+	orderedAttributes      int
+	specifiedAttributes    int
+	inCallback             int
+	nsPrefixes             int
+	buffer                 []byte // nil if not enabled
+	bufferSize             int    // in XML_Char units
+	bufferUsed             int
+	reparseDeferralEnabled bool
+	intern                 Value
+	handlers               [xhNumHandlers]Value
+	ts                     *ThreadState // orochi: see the header
+}
+
+func xmlparseobject_CAST(op Value) *xmlparseobject { return cast[xmlparseobject](op.O) }
+
+const characterDataBufferSize = 8192
+const maxChunkSize = 1 << 20
+const parseFileBufSize = 2048
+
+// pyexpat_get_state is pyexpat_get_state on the interpreter of ts: the
+// state is the interpreter's, made the first time (see the header).
+func pyexpat_get_state(ts *ThreadState) *pyexpatState {
+	if st, ok := pyexpatStates[ts.interp]; ok {
+		return st
+	}
+	st := &pyexpatState{xmlParseType: &xmlparseType}
+	st.error = PyErr_NewException(ts, "xml.parsers.expat.ExpatError", NULL, nil)
+	st.strRead = PyUnicode_InternFromString(ts, "read").value()
+	pyexpatStates[ts.interp] = st
+	return st
+}
+
+var pyexpatStates = map[*Interpreter]*pyexpatState{}
+
+// set_xml_error is set_xml_error: build and raise an ExpatError with the
+// code, lineno and offset attributes.
+func pyexpat_set_xml_error(ts *ThreadState, state *pyexpatState, code expat.XMLError, lineno, column uint64, errmsg string) {
+	var arg Value
+	if errmsg == "" {
+		arg = PyUnicode_FromString(expat.XMLErrorString(code) + ": line " +
+			itoa64(lineno) + ", column " + itoa64(column))
+	} else {
+		arg = PyUnicode_FromString(errmsg)
+	}
+	if arg.IsNULL() {
+		return
+	}
+	res := PyObject_CallOneArg(ts, state.error, arg)
+	if res.IsNULL() {
+		return
+	}
+	ok := true
+	if v := PyLong_FromLong(int64(code)); !v.IsNULL() {
+		ok = PyObject_SetAttr(ts, res, _Py_ID.code.value(), v) != -1
+	} else {
+		ok = false
+	}
+	if ok {
+		if v := PyLong_FromSize_t(uint(lineno)); !v.IsNULL() {
+			ok = PyObject_SetAttr(ts, res, _Py_ID.lineno.value(), v) != -1
+		} else {
+			ok = false
+		}
+	}
+	if ok {
+		if v := PyLong_FromSize_t(uint(column)); !v.IsNULL() {
+			ok = PyObject_SetAttr(ts, res, _Py_ID.offset.value(), v) != -1
+		} else {
+			ok = false
+		}
+	}
+	if ok {
+		PyErr_SetObject(ts, asType(state.error), res)
+	}
+}
+
+func itoa64(v uint64) string {
+	if v == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(buf[i:])
+}
+
+// pyexpatSetError is set_error: the formatted message with the parser's
+// current line and column.
+func pyexpatSetError(ts *ThreadState, state *pyexpatState, self *xmlparseobject, code expat.XMLError) Value {
+	pyexpat_set_xml_error(ts, state, code, self.itself.GetCurrentLineNumber(), self.itself.GetCurrentColumnNumber(), "")
+	return NULL
+}
+
+func pyexpatSetInvalidArg(ts *ThreadState, state *pyexpatState, self *xmlparseobject, errmsg string) Value {
+	pyexpat_set_xml_error(ts, state, expat.XML_ERROR_INVALID_ARGUMENT, self.itself.GetCurrentLineNumber(), self.itself.GetCurrentColumnNumber(), errmsg)
+	return NULL
+}
+
+func pyexpatHaveHandler(self *xmlparseobject, typ int) bool {
+	return !self.handlers[typ].IsNULL()
+}
+
+// convStringToUnicode is conv_string_to_unicode: decode UTF-8 strictly;
+// a nil xmlString is None.
+func convStringToUnicode(ts *ThreadState, s expat.XMLString) Value {
+	if s == nil {
+		return Py_None
+	}
+	return PyUnicode_DecodeUTF8(ts, string(s), cstr("strict"))
+}
+
+func convStringLenToUnicode(ts *ThreadState, s []byte) Value {
+	if s == nil {
+		return Py_None
+	}
+	return PyUnicode_DecodeUTF8(ts, string(s), cstr("strict"))
+}
+
+// errorExternalEntityRefHandler always fails the external entity: the
+// replacement of flag_error for ExternalEntityRef.
+func errorExternalEntityRefHandler(parser *expat.Parser, context, base, systemID, publicID expat.XMLString) int {
+	return 0
+}
+
+// noopCharacterDataHandler drops character data (pyexpat.c's noop).
+func noopCharacterDataHandler(userData any, data []byte) {}
+
+// flagError is flag_error: clear every handler so that parsing stops
+// being interesting, with the external entity ref handler replaced.
+func pyexpatFlagError(self *xmlparseobject) {
+	pyexpatClearHandlers(self, false)
+	self.itself.SetExternalEntityRefHandler(errorExternalEntityRefHandler)
+}
+
+// pyexpatCallWithFrame is call_with_frame without _PyTraceback_Add
+// (see the header): call the handler; on failure stop the parser.
+func pyexpatCallWithFrame(ts *ThreadState, fn Value, args *TupleObject, self *xmlparseobject) Value {
+	res := PyObject_Call(ts, fn, args, nil)
+	if res.IsNULL() {
+		self.itself.StopParser(false)
+	}
+	return res
+}
+
+// stringIntern is string_intern: intern the converted string in the
+// interning dictionary when there is one.
+func pyexpatStringIntern(ts *ThreadState, self *xmlparseobject, s expat.XMLString) Value {
+	result := convStringToUnicode(ts, s)
+	if result.IsNULL() {
+		return result
+	}
+	if self.intern.IsNULL() {
+		return result
+	}
+	var value Value
+	if PyDict_GetItemRef(ts, self.intern, result, &value) == 0 &&
+		PyDict_SetItem(ts, self.intern, result, result) == 0 {
+		return result
+	}
+	// CPython's fallback: value is the interned copy already in the
+	// dictionary, or NULL on error.
+	return value
+}
+
+/* ----------------------------------------------------- */
+/* Callback trampolines (pyexpat.c's my_*Handler).       */
+
+// pyexpatTS returns the thread state the parser's callbacks run on (see
+// the header).
+func pyexpatTS(self *xmlparseobject) *ThreadState { return self.ts }
+
+// callCharacterHandler is call_character_handler.
+func pyexpatCallCharacterHandler(self *xmlparseobject, data []byte) int {
+	ts := pyexpatTS(self)
+	if !pyexpatHaveHandler(self, xhCharacterData) {
+		return -1
+	}
+	temp := convStringLenToUnicode(ts, data)
+	if temp.IsNULL() {
+		pyexpatFlagError(self)
+		self.itself.SetCharacterDataHandler(noopCharacterDataHandler)
+		return -1
+	}
+	args := PyTuple_New(1)
+	args.ObItem[0] = temp
+	self.inCallback = 1
+	rv := pyexpatCallWithFrame(ts, self.handlers[xhCharacterData], args, self)
+	self.inCallback = 0
+	if rv.IsNULL() {
+		pyexpatFlagError(self)
+		self.itself.SetCharacterDataHandler(noopCharacterDataHandler)
+		return -1
+	}
+	return 0
+}
+
+// flushCharacterBuffer is flush_character_buffer.
+func pyexpatFlushCharacterBuffer(self *xmlparseobject) int {
+	if self.buffer == nil || self.bufferUsed == 0 {
+		return 0
+	}
+	rc := pyexpatCallCharacterHandler(self, self.buffer[:self.bufferUsed])
+	self.bufferUsed = 0
+	return rc
+}
+
+// myCharacterDataHandler is my_CharacterDataHandler: buffer_text
+// accumulation before reporting.
+func myCharacterDataHandler(userData any, data []byte) {
+	self := userData.(*xmlparseobject)
+	ts := pyexpatTS(self)
+	if PyErr_Occurred(ts) != nil {
+		return
+	}
+	if self.buffer == nil {
+		pyexpatCallCharacterHandler(self, data)
+		return
+	}
+	if len(data) > self.bufferSize-self.bufferUsed {
+		if pyexpatFlushCharacterBuffer(self) < 0 {
+			return
+		}
+		// handler might have changed; drop the rest on the floor
+		// if there isn't a handler anymore
+		if !pyexpatHaveHandler(self, xhCharacterData) {
+			return
+		}
+	}
+	if len(data) > self.bufferSize {
+		pyexpatCallCharacterHandler(self, data)
+		self.bufferUsed = 0
+	} else {
+		copy(self.buffer[self.bufferUsed:], data)
+		self.bufferUsed += len(data)
+	}
+}
+
+// myStartElementHandler is my_StartElementHandler.
+func myStartElementHandler(userData any, name expat.XMLString, atts []expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	if !pyexpatHaveHandler(self, xhStartElement) {
+		return
+	}
+	ts := pyexpatTS(self)
+	if PyErr_Occurred(ts) != nil {
+		return
+	}
+	if pyexpatFlushCharacterBuffer(self) < 0 {
+		return
+	}
+	// max is the number of slots filled in atts[]; max/2 the number
+	// of attributes.
+	var max int
+	if self.specifiedAttributes != 0 {
+		max = self.itself.GetSpecifiedAttributeCount()
+	} else {
+		max = 0
+		for atts[max] != nil {
+			max += 2
+		}
+	}
+	var container Value
+	if self.orderedAttributes != 0 {
+		container = PyList_New(max).value()
+	} else {
+		container = PyDict_New()
+	}
+	if container.IsNULL() {
+		pyexpatFlagError(self)
+		return
+	}
+	for i := 0; i < max; i += 2 {
+		n := pyexpatStringIntern(ts, self, atts[i])
+		if n.IsNULL() {
+			pyexpatFlagError(self)
+			return
+		}
+		v := convStringToUnicode(ts, atts[i+1])
+		if v.IsNULL() {
+			pyexpatFlagError(self)
+			return
+		}
+		if self.orderedAttributes != 0 {
+			asList(container).ObItem[i] = n
+			asList(container).ObItem[i+1] = v
+		} else if PyDict_SetItem(ts, container, n, v) != 0 {
+			pyexpatFlagError(self)
+			return
+		}
+	}
+	nameObj := pyexpatStringIntern(ts, self, name)
+	if nameObj.IsNULL() {
+		return
+	}
+	args := PyTuple_New(2)
+	args.ObItem[0] = nameObj
+	args.ObItem[1] = container
+	self.inCallback = 1
+	rv := pyexpatCallWithFrame(ts, self.handlers[xhStartElement], args, self)
+	self.inCallback = 0
+	if rv.IsNULL() {
+		pyexpatFlagError(self)
+		return
+	}
+}
+
+// voidTrampoline is the shared shape of pyexpat.c's VOID_HANDLER: flush
+// the character buffer, build the arguments and call the Python handler.
+func pyexpatVoidHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value) {
+	if !pyexpatHaveHandler(self, typ) {
+		return
+	}
+	ts := pyexpatTS(self)
+	if PyErr_Occurred(ts) != nil {
+		return
+	}
+	if pyexpatFlushCharacterBuffer(self) < 0 {
+		return
+	}
+	items := buildArgs(ts)
+	if items == nil {
+		pyexpatFlagError(self)
+		return
+	}
+	args := PyTuple_New(len(items))
+	copy(args.ObItem, items)
+	self.inCallback = 1
+	rv := pyexpatCallWithFrame(ts, self.handlers[typ], args, self)
+	self.inCallback = 0
+	if rv.IsNULL() {
+		pyexpatFlagError(self)
+		return
+	}
+}
+
+func pyexpatIntHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value) int {
+	rc := 0
+	if !pyexpatHaveHandler(self, typ) {
+		return rc
+	}
+	ts := pyexpatTS(self)
+	if PyErr_Occurred(ts) != nil {
+		return rc
+	}
+	if pyexpatFlushCharacterBuffer(self) < 0 {
+		return rc
+	}
+	items := buildArgs(ts)
+	if items == nil {
+		pyexpatFlagError(self)
+		return rc
+	}
+	args := PyTuple_New(len(items))
+	copy(args.ObItem, items)
+	self.inCallback = 1
+	rv := pyexpatCallWithFrame(ts, self.handlers[typ], args, self)
+	self.inCallback = 0
+	if rv.IsNULL() {
+		pyexpatFlagError(self)
+		return rc
+	}
+	return int(PyLong_AsLong(ts, rv))
+}
+
+func tuple1(v Value) []Value { return []Value{v} }
+
+func myEndElementHandler(userData any, name expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhEndElement, func(ts *ThreadState) []Value {
+		return tuple1(pyexpatStringIntern(ts, self, name))
+	})
+}
+
+func myProcessingInstructionHandler(userData any, target, data expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhProcessingInstruction, func(ts *ThreadState) []Value {
+		return []Value{pyexpatStringIntern(ts, self, target), convStringToUnicode(ts, data)}
+	})
+}
+
+func myUnparsedEntityDeclHandler(userData any, entityName, base, systemID, publicID, notationName expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhUnparsedEntityDecl, func(ts *ThreadState) []Value {
+		return []Value{
+			pyexpatStringIntern(ts, self, entityName), pyexpatStringIntern(ts, self, base),
+			pyexpatStringIntern(ts, self, systemID), pyexpatStringIntern(ts, self, publicID),
+			pyexpatStringIntern(ts, self, notationName),
+		}
+	})
+}
+
+func myEntityDeclHandler(userData any, entityName expat.XMLString, isParameterEntity int, value []byte, base, systemID, publicID, notationName expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhEntityDecl, func(ts *ThreadState) []Value {
+		return []Value{
+			pyexpatStringIntern(ts, self, entityName),
+			PyLong_FromLong(int64(isParameterEntity)),
+			convStringLenToUnicode(ts, value),
+			pyexpatStringIntern(ts, self, base),
+			pyexpatStringIntern(ts, self, systemID),
+			pyexpatStringIntern(ts, self, publicID),
+			pyexpatStringIntern(ts, self, notationName),
+		}
+	})
+}
+
+func myXmlDeclHandler(userData any, version, encoding expat.XMLString, standalone int) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhXmlDecl, func(ts *ThreadState) []Value {
+		return []Value{
+			convStringToUnicode(ts, version),
+			convStringToUnicode(ts, encoding),
+			PyLong_FromLong(int64(standalone)),
+		}
+	})
+}
+
+// convContentModel is conv_content_model: the (type, quant, name,
+// children) tuples of the content model tree.
+func pyexpatConvContentModel(ts *ThreadState, model *expat.XMLContent) Value {
+	if model == nil {
+		return NULL
+	}
+	if _Py_EnterRecursiveCall(ts, " in conv_content_model") != 0 {
+		return NULL
+	}
+	defer _Py_LeaveRecursiveCall(ts)
+	children := PyTuple_New(model.Numchildren)
+	for i := 0; i < model.Numchildren; i++ {
+		child := pyexpatConvContentModel(ts, model.Children[i])
+		if child.IsNULL() {
+			return NULL
+		}
+		children.ObItem[i] = child
+	}
+	// In C the name is NULL unless the type is XML_CTYPE_NAME; the Go
+	// string cannot tell, so the type decides.
+	var name Value
+	if model.Type == expat.XML_CTYPE_NAME {
+		name = convStringToUnicode(ts, expat.XMLString(model.Name))
+	} else {
+		name = Py_None
+	}
+	args := PyTuple_New(4)
+	args.ObItem[0] = PyLong_FromLong(int64(model.Type))
+	args.ObItem[1] = PyLong_FromLong(int64(model.Quant))
+	args.ObItem[2] = name
+	args.ObItem[3] = children.value()
+	return args.value()
+}
+
+// myElementDeclHandler is my_ElementDeclHandler; C frees the content
+// model after the call, which Go's collector owns instead.
+func myElementDeclHandler(userData any, name expat.XMLString, model *expat.XMLContent) {
+	self := userData.(*xmlparseobject)
+	if !pyexpatHaveHandler(self, xhElementDecl) {
+		return
+	}
+	ts := pyexpatTS(self)
+	if PyErr_Occurred(ts) != nil {
+		return
+	}
+	if pyexpatFlushCharacterBuffer(self) < 0 {
+		return
+	}
+	modelObj := pyexpatConvContentModel(ts, model)
+	if modelObj.IsNULL() {
+		pyexpatFlagError(self)
+		return
+	}
+	nameObj := pyexpatStringIntern(ts, self, name)
+	if nameObj.IsNULL() {
+		pyexpatFlagError(self)
+		return
+	}
+	args := PyTuple_New(2)
+	args.ObItem[0] = nameObj
+	args.ObItem[1] = modelObj
+	self.inCallback = 1
+	rv := pyexpatCallWithFrame(ts, self.handlers[xhElementDecl], args, self)
+	self.inCallback = 0
+	if rv.IsNULL() {
+		pyexpatFlagError(self)
+		return
+	}
+}
+
+func myAttlistDeclHandler(userData any, elname, attname, attType, dflt expat.XMLString, isrequired int) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhAttlistDecl, func(ts *ThreadState) []Value {
+		return []Value{
+			pyexpatStringIntern(ts, self, elname), pyexpatStringIntern(ts, self, attname),
+			convStringToUnicode(ts, attType), convStringToUnicode(ts, dflt),
+			PyLong_FromLong(int64(isrequired)),
+		}
+	})
+}
+
+func mySkippedEntityHandler(userData any, entityName expat.XMLString, isParameterEntity int) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhSkippedEntity, func(ts *ThreadState) []Value {
+		return []Value{
+			pyexpatStringIntern(ts, self, entityName), PyLong_FromLong(int64(isParameterEntity)),
+		}
+	})
+}
+
+func myNotationDeclHandler(userData any, notationName, base, systemID, publicID expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhNotationDecl, func(ts *ThreadState) []Value {
+		return []Value{
+			pyexpatStringIntern(ts, self, notationName), pyexpatStringIntern(ts, self, base),
+			pyexpatStringIntern(ts, self, systemID), pyexpatStringIntern(ts, self, publicID),
+		}
+	})
+}
+
+func myStartNamespaceDeclHandler(userData any, prefix, uri expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhStartNamespaceDecl, func(ts *ThreadState) []Value {
+		return []Value{pyexpatStringIntern(ts, self, prefix), pyexpatStringIntern(ts, self, uri)}
+	})
+}
+
+func myEndNamespaceDeclHandler(userData any, prefix expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhEndNamespaceDecl, func(ts *ThreadState) []Value {
+		return tuple1(pyexpatStringIntern(ts, self, prefix))
+	})
+}
+
+func myCommentHandler(userData any, data expat.XMLString) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhComment, func(ts *ThreadState) []Value {
+		return tuple1(convStringToUnicode(ts, data))
+	})
+}
+
+func myStartCdataSectionHandler(userData any) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhStartCdataSection, func(ts *ThreadState) []Value {
+		return []Value{}
+	})
+}
+
+func myEndCdataSectionHandler(userData any) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhEndCdataSection, func(ts *ThreadState) []Value {
+		return []Value{}
+	})
+}
+
+func myDefaultHandler(userData any, data []byte) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhDefault, func(ts *ThreadState) []Value {
+		return tuple1(convStringLenToUnicode(ts, data))
+	})
+}
+
+func myDefaultHandlerExpand(userData any, data []byte) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhDefaultHandlerExpand, func(ts *ThreadState) []Value {
+		return tuple1(convStringLenToUnicode(ts, data))
+	})
+}
+
+func myNotStandaloneHandler(userData any) int {
+	self := userData.(*xmlparseobject)
+	return pyexpatIntHandler(self, xhNotStandalone, func(ts *ThreadState) []Value {
+		return []Value{}
+	})
+}
+
+func myExternalEntityRefHandler(parser *expat.Parser, context, base, systemID, publicID expat.XMLString) int {
+	// RC_HANDLER with GETUSERDATA of XML_GetUserData(parser): the
+	// xmlparser object of the parser the callback is for, which is
+	// the subparser's for a child parse.
+	self := parser.GetUserData().(*xmlparseobject)
+	return pyexpatIntHandler(self, xhExternalEntityRef, func(ts *ThreadState) []Value {
+		return []Value{
+			convStringToUnicode(ts, context),
+			pyexpatStringIntern(ts, self, base),
+			pyexpatStringIntern(ts, self, systemID),
+			pyexpatStringIntern(ts, self, publicID),
+		}
+	})
+}
+
+func myStartDoctypeDeclHandler(userData any, doctypeName, sysid, pubid expat.XMLString, hasInternalSubset int) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhStartDoctypeDecl, func(ts *ThreadState) []Value {
+		return []Value{
+			pyexpatStringIntern(ts, self, doctypeName), pyexpatStringIntern(ts, self, sysid),
+			pyexpatStringIntern(ts, self, pubid), PyLong_FromLong(int64(hasInternalSubset)),
+		}
+	})
+}
+
+func myEndDoctypeDeclHandler(userData any) {
+	self := userData.(*xmlparseobject)
+	pyexpatVoidHandler(self, xhEndDoctypeDecl, func(ts *ThreadState) []Value {
+		return []Value{}
+	})
+}
+
+// pyexpatSetExpatHandler registers or clears the expat-level handler for
+// the handler number, as the CALL_XML_HANDLER_SETTER of handler_info
+// does.
+func pyexpatSetExpatHandler(self *xmlparseobject, handlernum int, on bool) {
+	p := self.itself
+	switch handlernum {
+	case xhStartElement:
+		if on {
+			p.SetStartElementHandler(myStartElementHandler)
+		} else {
+			p.SetStartElementHandler(nil)
+		}
+	case xhEndElement:
+		if on {
+			p.SetEndElementHandler(myEndElementHandler)
+		} else {
+			p.SetEndElementHandler(nil)
+		}
+	case xhProcessingInstruction:
+		if on {
+			p.SetProcessingInstructionHandler(myProcessingInstructionHandler)
+		} else {
+			p.SetProcessingInstructionHandler(nil)
+		}
+	case xhCharacterData:
+		if on {
+			p.SetCharacterDataHandler(myCharacterDataHandler)
+		} else {
+			p.SetCharacterDataHandler(nil)
+		}
+	case xhUnparsedEntityDecl:
+		if on {
+			p.SetUnparsedEntityDeclHandler(myUnparsedEntityDeclHandler)
+		} else {
+			p.SetUnparsedEntityDeclHandler(nil)
+		}
+	case xhNotationDecl:
+		if on {
+			p.SetNotationDeclHandler(myNotationDeclHandler)
+		} else {
+			p.SetNotationDeclHandler(nil)
+		}
+	case xhStartNamespaceDecl:
+		if on {
+			p.SetStartNamespaceDeclHandler(myStartNamespaceDeclHandler)
+		} else {
+			p.SetStartNamespaceDeclHandler(nil)
+		}
+	case xhEndNamespaceDecl:
+		if on {
+			p.SetEndNamespaceDeclHandler(myEndNamespaceDeclHandler)
+		} else {
+			p.SetEndNamespaceDeclHandler(nil)
+		}
+	case xhComment:
+		if on {
+			p.SetCommentHandler(myCommentHandler)
+		} else {
+			p.SetCommentHandler(nil)
+		}
+	case xhStartCdataSection:
+		if on {
+			p.SetStartCdataSectionHandler(myStartCdataSectionHandler)
+		} else {
+			p.SetStartCdataSectionHandler(nil)
+		}
+	case xhEndCdataSection:
+		if on {
+			p.SetEndCdataSectionHandler(myEndCdataSectionHandler)
+		} else {
+			p.SetEndCdataSectionHandler(nil)
+		}
+	case xhDefault:
+		if on {
+			p.SetDefaultHandler(myDefaultHandler)
+		} else {
+			p.SetDefaultHandler(nil)
+		}
+	case xhDefaultHandlerExpand:
+		if on {
+			p.SetDefaultHandlerExpand(myDefaultHandlerExpand)
+		} else {
+			p.SetDefaultHandlerExpand(nil)
+		}
+	case xhNotStandalone:
+		if on {
+			p.SetNotStandaloneHandler(myNotStandaloneHandler)
+		} else {
+			p.SetNotStandaloneHandler(nil)
+		}
+	case xhExternalEntityRef:
+		if on {
+			p.SetExternalEntityRefHandler(myExternalEntityRefHandler)
+		} else {
+			p.SetExternalEntityRefHandler(nil)
+		}
+	case xhStartDoctypeDecl:
+		if on {
+			p.SetStartDoctypeDeclHandler(myStartDoctypeDeclHandler)
+		} else {
+			p.SetStartDoctypeDeclHandler(nil)
+		}
+	case xhEndDoctypeDecl:
+		if on {
+			p.SetEndDoctypeDeclHandler(myEndDoctypeDeclHandler)
+		} else {
+			p.SetEndDoctypeDeclHandler(nil)
+		}
+	case xhEntityDecl:
+		if on {
+			p.SetEntityDeclHandler(myEntityDeclHandler)
+		} else {
+			p.SetEntityDeclHandler(nil)
+		}
+	case xhXmlDecl:
+		if on {
+			p.SetXmlDeclHandler(myXmlDeclHandler)
+		} else {
+			p.SetXmlDeclHandler(nil)
+		}
+	case xhElementDecl:
+		if on {
+			p.SetElementDeclHandler(myElementDeclHandler)
+		} else {
+			p.SetElementDeclHandler(nil)
+		}
+	case xhAttlistDecl:
+		if on {
+			p.SetAttlistDeclHandler(myAttlistDeclHandler)
+		} else {
+			p.SetAttlistDeclHandler(nil)
+		}
+	case xhSkippedEntity:
+		if on {
+			p.SetSkippedEntityHandler(mySkippedEntityHandler)
+		} else {
+			p.SetSkippedEntityHandler(nil)
+		}
+	}
+}
+
+// pyexpatClearHandlers is clear_handlers: initial zeroes the slots,
+// otherwise the expat handlers go too.
+func pyexpatClearHandlers(self *xmlparseobject, initial bool) {
+	for i := 0; i < xhNumHandlers; i++ {
+		if initial {
+			self.handlers[i] = NULL
+		} else {
+			self.handlers[i] = NULL
+			pyexpatSetExpatHandler(self, i, false)
+		}
+	}
+}
+
+/* ---------- xmlparser methods ---------- */
+
+// getParseResult is get_parse_result.
+func pyexpatGetParseResult(ts *ThreadState, state *pyexpatState, self *xmlparseobject, rv int) Value {
+	if PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	if rv == 0 {
+		return pyexpatSetError(ts, state, self, self.itself.GetErrorCode())
+	}
+	if pyexpatFlushCharacterBuffer(self) < 0 {
+		return NULL
+	}
+	return PyLong_FromLong(int64(rv))
+}
+
+const pyexpat_Parse__doc__ = "Parse($self, data, isfinal=False, /)\n--\n\n" +
+	"Parse XML data.\n\n'isfinal' should be true at end of input."
+
+func pyexpatParse(ts *ThreadState, selfV Value, args []Value, kwnames *TupleObject) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	self.ts = ts
+
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [2]Value
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &pyexpatParseParser,
+		1, 2, 0, false, argsbuf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	data := unpacked[0]
+	isfinal := false
+	if len(unpacked) > 1 && !unpacked[1].IsNULL() {
+		b := PyObject_IsTrue(ts, unpacked[1])
+		if b < 0 {
+			return NULL
+		}
+		isfinal = b != 0
+	}
+
+	var s []byte
+	var view Py_buffer
+	if PyUnicode_Check(data) {
+		u8, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(data))
+		if !ok {
+			return NULL
+		}
+		s = []byte(u8)
+		// Explicitly set UTF-8 encoding. Return code ignored.
+		self.itself.SetEncoding(expat.XMLString("utf-8"))
+	} else {
+		if PyObject_GetBuffer(ts, data, &view, PyBUF_SIMPLE) < 0 {
+			return NULL
+		}
+		s = view.Buf
+	}
+
+	rc := expat.XML_STATUS_OK
+	for len(s) > maxChunkSize {
+		rc = self.itself.Parse(s[:maxChunkSize], false)
+		if rc == expat.XML_STATUS_ERROR {
+			break
+		}
+		s = s[maxChunkSize:]
+	}
+	if rc != expat.XML_STATUS_ERROR {
+		rc = self.itself.Parse(s, isfinal)
+	}
+
+	if !view.Obj.IsNULL() {
+		PyBuffer_Release(ts, &view)
+	}
+	rvi := 1
+	if rc == expat.XML_STATUS_ERROR {
+		rvi = 0
+	}
+	return pyexpatGetParseResult(ts, state, self, rvi)
+}
+
+var pyexpatParseParser = _PyArg_Parser{
+	keywords: []string{"", "isfinal"},
+	fname:    "Parse",
+}
+
+// readinst is readinst of pyexpat.c: call read(buf_size) and copy the
+// bytes into buf, with its type and size errors.
+func pyexpatReadinst(ts *ThreadState, buf []byte, meth Value) int {
+	str := PyObject_CallOneArg(ts, meth, PyLong_FromLong(int64(len(buf))))
+	if str.IsNULL() {
+		return -1
+	}
+	var ptr []byte
+	switch {
+	case PyBytes_Check(str):
+		ptr = bytesData(str)
+	case PyByteArray_Check(str):
+		ptr = PyByteArray_AS_STRING(str)
+	default:
+		PyErr_Format(ts, PyExc_TypeError,
+			"read() did not return a bytes object (type=%.400s)",
+			Py_TYPE(str).TpName)
+		return -1
+	}
+	if len(ptr) > len(buf) {
+		PyErr_Format(ts, PyExc_ValueError,
+			"read() returned too much data: "+
+				"%i bytes requested, %zd returned",
+			len(buf), len(ptr))
+		return -1
+	}
+	copy(buf, ptr)
+	return len(ptr)
+}
+
+const pyexpat_ParseFile__doc__ = "ParseFile($self, file, /)\n--\n\n" +
+	"Parse XML data from file-like object."
+
+func pyexpatParseFile(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	self.ts = ts
+	if len(args) != 1 {
+		PyErr_Format(ts, PyExc_TypeError, "ParseFile expected 1 argument, got %d", len(args))
+		return NULL
+	}
+	file := args[0]
+	var readmethod Value
+	if PyObject_GetOptionalAttr(ts, file, state.strRead, &readmethod) < 0 {
+		return NULL
+	}
+	if readmethod.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError, "argument must have 'read' attribute")
+		return NULL
+	}
+	rv := 1
+	for {
+		buf := self.itself.GetBuffer(parseFileBufSize)
+		if buf == nil {
+			return pyexpatGetParseResult(ts, state, self, 0)
+		}
+		bytesRead := pyexpatReadinst(ts, buf[:parseFileBufSize], readmethod)
+		if bytesRead < 0 {
+			return NULL
+		}
+		st := self.itself.ParseBuffer(bytesRead, bytesRead == 0)
+		if PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		if st == expat.XML_STATUS_ERROR {
+			rv = 0
+		}
+		if rv == 0 || bytesRead == 0 {
+			break
+		}
+	}
+	return pyexpatGetParseResult(ts, state, self, rv)
+}
+
+const pyexpat_SetBase__doc__ = "SetBase($self, base, /)\n--\n\nSet the base URL for the parser."
+
+func pyexpatSetBase(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	self.ts = ts
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_Format(ts, PyExc_TypeError, "SetBase() argument must be str, not %.50s", typeNameOf(args, 0))
+		return NULL
+	}
+	u8, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(args[0]))
+	if !ok {
+		return NULL
+	}
+	if self.itself.SetBase(expat.XMLString(u8)) == 0 {
+		return PyErr_NoMemory(ts)
+	}
+	return Py_None
+}
+
+func typeNameOf(args []Value, i int) string {
+	if i < len(args) && !args[i].IsNULL() {
+		return Py_TYPE(args[i]).TpName
+	}
+	return "NoneType"
+}
+
+const pyexpat_GetBase__doc__ = "GetBase($self, /)\n--\n\nReturn base URL string for the parser."
+
+func pyexpatGetBase(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	return convStringToUnicode(ts, self.itself.GetBase())
+}
+
+const pyexpat_GetInputContext__doc__ = "GetInputContext($self, /)\n--\n\n" +
+	"Return the untranslated text of the input that caused the current event.\n\n" +
+	"If the event was generated by a large amount of text (such as\n" +
+	"a start tag for an element with many attributes), not all of the\n" +
+	"text may be available."
+
+func pyexpatGetInputContext(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	if self.inCallback != 0 {
+		buf, offset, size := self.itself.GetInputContext()
+		if buf != nil {
+			return PyBytes_FromStringAndSize(string(buf[offset:size]))
+		}
+	}
+	return Py_None
+}
+
+const pyexpat_ExternalEntityParserCreate__doc__ = "ExternalEntityParserCreate($self, context, encoding=None, /)\n--\n\n" +
+	"Create a parser for parsing an external entity based on the information passed to the ExternalEntityRefHandler."
+
+func pyexpatExternalEntityParserCreate(ts *ThreadState, selfV Value, args []Value, kwnames *TupleObject) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [2]Value
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &pyexpatEEPCParser,
+		1, 2, 0, false, argsbuf[:])
+	if unpacked == nil {
+		return NULL
+	}
+
+	var context, encoding expat.XMLString
+	if !unpacked[0].IsNULL() && !Is(unpacked[0], Py_None) {
+		if !PyUnicode_Check(unpacked[0]) {
+			PyErr_Format(ts, PyExc_TypeError, "context must be str or None, not %.50s", Py_TYPE(unpacked[0]).TpName)
+			return NULL
+		}
+		u8, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(unpacked[0]))
+		if !ok {
+			return NULL
+		}
+		context = expat.XMLString(u8)
+	}
+	if len(unpacked) > 1 && !unpacked[1].IsNULL() && !Is(unpacked[1], Py_None) {
+		if !PyUnicode_Check(unpacked[1]) {
+			PyErr_Format(ts, PyExc_TypeError, "encoding must be str or None, not %.50s", Py_TYPE(unpacked[1]).TpName)
+			return NULL
+		}
+		u8, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(unpacked[1]))
+		if !ok {
+			return NULL
+		}
+		encoding = expat.XMLString(u8)
+	}
+
+	newParser := pyexpatNewxmlparseobjectShell(ts, state)
+	if newParser == nil {
+		return NULL
+	}
+	newParser.bufferSize = self.bufferSize
+	newParser.orderedAttributes = self.orderedAttributes
+	newParser.specifiedAttributes = self.specifiedAttributes
+	newParser.nsPrefixes = self.nsPrefixes
+	newParser.reparseDeferralEnabled = self.reparseDeferralEnabled
+	newParser.itself = self.itself.ExternalEntityParserCreate(context, encoding)
+	newParser.parent = selfV
+	newParser.intern = self.intern
+	if self.buffer != nil {
+		newParser.buffer = make([]byte, newParser.bufferSize)
+	}
+	if newParser.itself == nil {
+		return PyErr_NoMemory(ts)
+	}
+	newParser.itself.SetUserData(newParser)
+	// Copy handlers from self.
+	for i := 0; i < xhNumHandlers; i++ {
+		if !self.handlers[i].IsNULL() {
+			newParser.handlers[i] = self.handlers[i]
+			pyexpatSetExpatHandler(newParser, i, true)
+		}
+	}
+	return valueOf(newParser)
+}
+
+var pyexpatEEPCParser = _PyArg_Parser{
+	keywords: []string{"context", "encoding"},
+	fname:    "ExternalEntityParserCreate",
+}
+
+const pyexpat_SetParamEntityParsing__doc__ = "SetParamEntityParsing($self, flag, /)\n--\n\n" +
+	"Controls parsing of parameter entities (including the external DTD subset).\n\n" +
+	"Possible flag values are XML_PARAM_ENTITY_PARSING_NEVER,\n" +
+	"XML_PARAM_ENTITY_PARSING_UNLESS_STANDALONE and\n" +
+	"XML_PARAM_ENTITY_PARSING_ALWAYS. Returns true if setting the flag\n" +
+	"was successful."
+
+func pyexpatSetParamEntityParsing(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	if len(args) != 1 {
+		PyErr_Format(ts, PyExc_TypeError, "SetParamEntityParsing expected 1 argument, got %d", len(args))
+		return NULL
+	}
+	flag := PyLong_AsInt(ts, args[0])
+	if flag == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	flag = self.itself.SetParamEntityParsing(expat.XMLParamEntityParsing(flag))
+	return PyLong_FromLong(int64(flag))
+}
+
+const pyexpat_UseForeignDTD__doc__ = "UseForeignDTD($self, flag=True, /)\n--\n\n" +
+	"Allows the application to provide an artificial external subset if one is not specified as part of the document instance.\n\n" +
+	"This readily allows the use of a 'default' document type controlled\n" +
+	"by the application, while still getting the advantage of providing\n" +
+	"document type information to the parser.  'flag' defaults to True if\n" +
+	"not provided."
+
+func pyexpatUseForeignDTD(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	flag := true
+	if len(args) > 1 {
+		PyErr_Format(ts, PyExc_TypeError, "UseForeignDTD() takes at most 1 argument (%d given)", len(args))
+		return NULL
+	}
+	if len(args) == 1 {
+		b := PyObject_IsTrue(ts, args[0])
+		if b < 0 {
+			return NULL
+		}
+		flag = b != 0
+	}
+	if rc := self.itself.UseForeignDTD(flag); rc != expat.XML_ERROR_NONE {
+		return pyexpatSetError(ts, state, self, rc)
+	}
+	return Py_None
+}
+
+const pyexpat_SetBillionLaughsAttackProtectionActivationThreshold__doc__ = "SetBillionLaughsAttackProtectionActivationThreshold($self, threshold, /)\n--\n\n" +
+	"Sets the number of output bytes needed to activate protection against billion laughs attacks.\n\n" +
+	"The number of output bytes includes amplification from entity expansion\n" +
+	"and reading DTD files.\n\n" +
+	"Parser objects usually have a protection activation threshold of 8 MiB,\n" +
+	"but the actual default value depends on the underlying Expat library.\n\n" +
+	"Activation thresholds below 4 MiB are known to break support for DITA 1.3\n" +
+	"payload and are hence not recommended."
+
+const pyexpat_SetBillionLaughsAttackProtectionMaximumAmplification__doc__ = "SetBillionLaughsAttackProtectionMaximumAmplification($self, max_factor, /)\n--\n\n" +
+	"Sets the maximum tolerated amplification factor for protection against billion laughs attacks.\n\n" +
+	"The amplification factor is calculated as \"(direct + indirect) / direct\"\n" +
+	"while parsing, where \"direct\" is the number of bytes read from the primary\n" +
+	"document in parsing and \"indirect\" is the number of bytes added by expanding\n" +
+	"entities and reading external DTD files, combined.\n\n" +
+	"The 'max_factor' value must be a non-NaN floating point value greater than\n" +
+	"or equal to 1.0. Amplification factors greater than 30,000 can be observed\n" +
+	"in the middle of parsing even with benign files in practice. In particular,\n" +
+	"the activation threshold should be carefully chosen to avoid false positives.\n\n" +
+	"Parser objects usually have a maximum amplification factor of 100,\n" +
+	"but the actual default value depends on the underlying Expat library."
+
+const pyexpat_SetAllocTrackerActivationThreshold__doc__ = "SetAllocTrackerActivationThreshold($self, threshold, /)\n--\n\n" +
+	"Sets the number of allocated bytes of dynamic memory needed to activate protection against disproportionate use of RAM.\n\n" +
+	"Parser objects usually have an allocation activation threshold of 64 MiB,\n" +
+	"but the actual default value depends on the underlying Expat library."
+
+const pyexpat_SetAllocTrackerMaximumAmplification__doc__ = "SetAllocTrackerMaximumAmplification($self, max_factor, /)\n--\n\n" +
+	"Sets the maximum amplification factor between direct input and bytes of dynamic memory allocated.\n\n" +
+	"The amplification factor is calculated as \"allocated / direct\" while\n" +
+	"parsing, where \"direct\" is the number of bytes read from the primary\n" +
+	"document in parsing and \"allocated\" is the number of bytes of\n" +
+	"dynamic memory allocated in the parser hierarchy.\n\n" +
+	"The 'max_factor' value must be a non-NaN floating point value\n" +
+	"greater than or equal to 1.0.  Amplification factors greater than\n" +
+	"100.0 can be observed near the start of parsing even with benign\n" +
+	"files in practice.  In particular, the activation threshold should\n" +
+	"be carefully chosen to avoid false positives.\n\n" +
+	"Parser objects usually have a maximum amplification factor of 100,\n" +
+	"but the actual default value depends on the underlying Expat library."
+
+// pyexpatOneLong reads the single unsigned long long argument of the
+// threshold setters, with clinic's unsigned_long_long conversion.
+func pyexpatOneLong(ts *ThreadState, args []Value, fname string) (uint64, bool) {
+	if len(args) != 1 {
+		PyErr_Format(ts, PyExc_TypeError, "%s() takes exactly one argument (%d given)", fname, len(args))
+		return 0, false
+	}
+	obj := args[0]
+	if !PyLong_Check(obj) {
+		obj = _PyNumber_Index(ts, obj)
+		if obj.IsNULL() {
+			return 0, false
+		}
+	}
+	// CPython 3.14's clinic converter rejects a negative int with this
+	// ValueError before the unsigned conversion (Py_ASNATIVEBYTES_REJECT_NEGATIVE).
+	if _PyLong_IsNegative(obj) {
+		PyErr_SetString(ts, PyExc_ValueError, "Cannot convert negative int")
+		return 0, false
+	}
+	v := PyLong_AsUnsignedLongLong(ts, obj)
+	if v == math.MaxUint64 && PyErr_Occurred(ts) != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func pyexpatOneFloat(ts *ThreadState, args []Value, fname string) (float64, bool) {
+	if len(args) != 1 {
+		PyErr_Format(ts, PyExc_TypeError, "%s() takes exactly one argument (%d given)", fname, len(args))
+		return 0, false
+	}
+	v := PyFloat_AsDouble(ts, args[0])
+	if v == -1.0 && PyErr_Occurred(ts) != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func pyexpatSetBillionLaughsAttackProtectionActivationThreshold(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	threshold, ok := pyexpatOneLong(ts, args, "SetBillionLaughsAttackProtectionActivationThreshold")
+	if !ok {
+		return NULL
+	}
+	if self.itself.SetBillionLaughsAttackProtectionActivationThreshold(threshold) {
+		return Py_None
+	}
+	return pyexpatSetInvalidArg(ts, state, self, "parser must be a root parser")
+}
+
+func pyexpatSetBillionLaughsAttackProtectionMaximumAmplification(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	maxFactor, ok := pyexpatOneFloat(ts, args, "SetBillionLaughsAttackProtectionMaximumAmplification")
+	if !ok {
+		return NULL
+	}
+	if self.itself.SetBillionLaughsAttackProtectionMaximumAmplification(float32(maxFactor)) {
+		return Py_None
+	}
+	// See pyexpat.c: the factor check is for the better error message.
+	message := "parser must be a root parser"
+	if maxFactor != maxFactor || maxFactor < 1.0 {
+		message = "'max_factor' must be at least 1.0"
+	}
+	return pyexpatSetInvalidArg(ts, state, self, message)
+}
+
+func pyexpatSetAllocTrackerActivationThreshold(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	threshold, ok := pyexpatOneLong(ts, args, "SetAllocTrackerActivationThreshold")
+	if !ok {
+		return NULL
+	}
+	if self.itself.SetAllocTrackerActivationThreshold(threshold) {
+		return Py_None
+	}
+	return pyexpatSetInvalidArg(ts, state, self, "parser must be a root parser")
+}
+
+func pyexpatSetAllocTrackerMaximumAmplification(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	state := pyexpat_get_state(ts)
+	maxFactor, ok := pyexpatOneFloat(ts, args, "SetAllocTrackerMaximumAmplification")
+	if !ok {
+		return NULL
+	}
+	if self.itself.SetAllocTrackerMaximumAmplification(float32(maxFactor)) {
+		return Py_None
+	}
+	message := "parser must be a root parser"
+	if maxFactor != maxFactor || maxFactor < 1.0 {
+		message = "'max_factor' must be at least 1.0"
+	}
+	return pyexpatSetInvalidArg(ts, state, self, message)
+}
+
+const pyexpat_SetReparseDeferralEnabled__doc__ = "SetReparseDeferralEnabled($self, enabled, /)\n--\n\n" +
+	"Enable/Disable reparse deferral; enabled by default with Expat >=2.6.0."
+
+func pyexpatSetReparseDeferralEnabled(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	if len(args) != 1 {
+		PyErr_Format(ts, PyExc_TypeError, "SetReparseDeferralEnabled() takes exactly one argument (%d given)", len(args))
+		return NULL
+	}
+	b := PyObject_IsTrue(ts, args[0])
+	if b < 0 {
+		return NULL
+	}
+	self.itself.SetReparseDeferralEnabled(b != 0)
+	self.reparseDeferralEnabled = b != 0
+	return Py_None
+}
+
+const pyexpat_GetReparseDeferralEnabled__doc__ = "GetReparseDeferralEnabled($self, /)\n--\n\n" +
+	"Retrieve reparse deferral enabled status; always returns false with Expat <2.6.0."
+
+func pyexpatGetReparseDeferralEnabled(ts *ThreadState, selfV Value, args []Value) Value {
+	self := xmlparseobject_CAST(selfV)
+	return PyBool_FromLong(self.reparseDeferralEnabled)
+}
+
+var xmlparseMethods = []PyMethodDef{
+	{MlName: "Parse", MlMeth: methFastcallKw(pyexpatParse), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: pyexpat_Parse__doc__},
+	{MlName: "ParseFile", MlMeth: methFastcall(pyexpatParseFile), MlFlags: METH_FASTCALL, MlDoc: pyexpat_ParseFile__doc__},
+	{MlName: "SetBase", MlMeth: methFastcall(pyexpatSetBase), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetBase__doc__},
+	{MlName: "GetBase", MlMeth: methFastcall(pyexpatGetBase), MlFlags: METH_FASTCALL, MlDoc: pyexpat_GetBase__doc__},
+	{MlName: "GetInputContext", MlMeth: methFastcall(pyexpatGetInputContext), MlFlags: METH_FASTCALL, MlDoc: pyexpat_GetInputContext__doc__},
+	{MlName: "ExternalEntityParserCreate", MlMeth: methFastcallKw(pyexpatExternalEntityParserCreate), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: pyexpat_ExternalEntityParserCreate__doc__},
+	{MlName: "SetParamEntityParsing", MlMeth: methFastcall(pyexpatSetParamEntityParsing), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetParamEntityParsing__doc__},
+	{MlName: "UseForeignDTD", MlMeth: methFastcall(pyexpatUseForeignDTD), MlFlags: METH_FASTCALL, MlDoc: pyexpat_UseForeignDTD__doc__},
+	{MlName: "SetBillionLaughsAttackProtectionActivationThreshold", MlMeth: methFastcall(pyexpatSetBillionLaughsAttackProtectionActivationThreshold), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetBillionLaughsAttackProtectionActivationThreshold__doc__},
+	{MlName: "SetBillionLaughsAttackProtectionMaximumAmplification", MlMeth: methFastcall(pyexpatSetBillionLaughsAttackProtectionMaximumAmplification), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetBillionLaughsAttackProtectionMaximumAmplification__doc__},
+	{MlName: "SetAllocTrackerActivationThreshold", MlMeth: methFastcall(pyexpatSetAllocTrackerActivationThreshold), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetAllocTrackerActivationThreshold__doc__},
+	{MlName: "SetAllocTrackerMaximumAmplification", MlMeth: methFastcall(pyexpatSetAllocTrackerMaximumAmplification), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetAllocTrackerMaximumAmplification__doc__},
+	{MlName: "SetReparseDeferralEnabled", MlMeth: methFastcall(pyexpatSetReparseDeferralEnabled), MlFlags: METH_FASTCALL, MlDoc: pyexpat_SetReparseDeferralEnabled__doc__},
+	{MlName: "GetReparseDeferralEnabled", MlMeth: methFastcall(pyexpatGetReparseDeferralEnabled), MlFlags: METH_FASTCALL, MlDoc: pyexpat_GetReparseDeferralEnabled__doc__},
+}
+
+/* ---------- getset attributes ---------- */
+
+func xmlparseHandlerGetter(ts *ThreadState, obj Value, closure any) Value {
+	self := xmlparseobject_CAST(obj)
+	result := self.handlers[closure.(int)]
+	if result.IsNULL() {
+		return Py_None
+	}
+	return result
+}
+
+func xmlparseHandlerSetter(ts *ThreadState, obj, v Value, closure any) int {
+	self := xmlparseobject_CAST(obj)
+	self.ts = ts
+	handlernum := closure.(int)
+	// v is never NULL here: deleting raises "Cannot delete attribute"
+	// in the getset machinery of pyexpat.c, which orochi's type
+	// machinery reports itself for a setter that gets a NULL value.
+	if handlernum == xhCharacterData {
+		// Flush cached data with the old handler.
+		if pyexpatFlushCharacterBuffer(self) < 0 {
+			return -1
+		}
+	}
+	if Is(v, Py_None) {
+		// If this is the character data handler and one is active,
+		// replace the C callback with the no-op (pyexpat.c).
+		if handlernum == xhCharacterData && self.inCallback != 0 {
+			self.itself.SetCharacterDataHandler(noopCharacterDataHandler)
+		} else {
+			pyexpatSetExpatHandler(self, handlernum, false)
+		}
+		self.handlers[handlernum] = NULL
+		return 0
+	}
+	self.handlers[handlernum] = v
+	pyexpatSetExpatHandler(self, handlernum, true)
+	return 0
+}
+
+func xmlparseErrorCodeGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).itself.GetErrorCode()))
+}
+func xmlparseErrorLineNumberGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).itself.GetCurrentLineNumber()))
+}
+func xmlparseErrorColumnNumberGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).itself.GetCurrentColumnNumber()))
+}
+func xmlparseErrorByteIndexGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(xmlparseobject_CAST(obj).itself.GetCurrentByteIndex())
+}
+
+func xmlparseCurrentLineNumberGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).itself.GetCurrentLineNumber()))
+}
+func xmlparseCurrentColumnNumberGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).itself.GetCurrentColumnNumber()))
+}
+func xmlparseCurrentByteIndexGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(xmlparseobject_CAST(obj).itself.GetCurrentByteIndex())
+}
+
+func xmlparseBufferTextGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyBool_FromLong(xmlparseobject_CAST(obj).buffer != nil)
+}
+
+func xmlparseBufferTextSetter(ts *ThreadState, obj, v Value, closure any) int {
+	self := xmlparseobject_CAST(obj)
+	self.ts = ts
+	b := PyObject_IsTrue(ts, v)
+	if b < 0 {
+		return -1
+	}
+	if b != 0 {
+		if self.buffer == nil {
+			self.buffer = make([]byte, self.bufferSize)
+			self.bufferUsed = 0
+		}
+	} else if self.buffer != nil {
+		if pyexpatFlushCharacterBuffer(self) < 0 {
+			return -1
+		}
+		self.buffer = nil
+	}
+	return 0
+}
+
+func xmlparseBufferSizeGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).bufferSize))
+}
+
+func xmlparseBufferSizeSetter(ts *ThreadState, obj, v Value, closure any) int {
+	self := xmlparseobject_CAST(obj)
+	self.ts = ts
+	if !PyLong_Check(v) {
+		PyErr_SetString(ts, PyExc_TypeError, "buffer_size must be an integer")
+		return -1
+	}
+	newBufferSize := PyLong_AsLong(ts, v)
+	if newBufferSize <= 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_ValueError, "buffer_size must be greater than zero")
+		}
+		return -1
+	}
+	if int64(newBufferSize) == int64(self.bufferSize) {
+		return 0
+	}
+	if newBufferSize > 2147483647 {
+		PyErr_Format(ts, PyExc_ValueError, "buffer_size must not be greater than %i", 2147483647)
+		return -1
+	}
+	if self.buffer != nil && self.bufferUsed != 0 {
+		if pyexpatFlushCharacterBuffer(self) < 0 {
+			return -1
+		}
+	}
+	self.buffer = make([]byte, newBufferSize)
+	self.bufferSize = int(newBufferSize)
+	return 0
+}
+
+func xmlparseBufferUsedGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyLong_FromLong(int64(xmlparseobject_CAST(obj).bufferUsed))
+}
+
+func xmlparseNamespacePrefixesGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyBool_FromLong(xmlparseobject_CAST(obj).nsPrefixes != 0)
+}
+
+func xmlparseNamespacePrefixesSetter(ts *ThreadState, obj, v Value, closure any) int {
+	self := xmlparseobject_CAST(obj)
+	b := PyObject_IsTrue(ts, v)
+	if b < 0 {
+		return -1
+	}
+	self.nsPrefixes = b
+	self.itself.SetReturnNSTriplet(self.nsPrefixes)
+	return 0
+}
+
+func xmlparseOrderedAttributesGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyBool_FromLong(xmlparseobject_CAST(obj).orderedAttributes != 0)
+}
+
+func xmlparseOrderedAttributesSetter(ts *ThreadState, obj, v Value, closure any) int {
+	self := xmlparseobject_CAST(obj)
+	b := PyObject_IsTrue(ts, v)
+	if b < 0 {
+		return -1
+	}
+	self.orderedAttributes = b
+	return 0
+}
+
+func xmlparseSpecifiedAttributesGetter(ts *ThreadState, obj Value, closure any) Value {
+	return PyBool_FromLong(xmlparseobject_CAST(obj).specifiedAttributes != 0)
+}
+
+func xmlparseSpecifiedAttributesSetter(ts *ThreadState, obj, v Value, closure any) int {
+	self := xmlparseobject_CAST(obj)
+	b := PyObject_IsTrue(ts, v)
+	if b < 0 {
+		return -1
+	}
+	self.specifiedAttributes = b
+	return 0
+}
+
+func xmlparseInternGetter(ts *ThreadState, obj Value, closure any) Value {
+	self := xmlparseobject_CAST(obj)
+	if self.intern.IsNULL() {
+		return Py_None
+	}
+	return self.intern
+}
+
+// xmlparseGetsets builds the getset list: the fixed getters of
+// xmlparse_getsetlist plus the handler attributes that C adds to the
+// type's dictionary in init_handler_descrs.
+func xmlparseGetsets() []PyGetSetDef {
+	out := []PyGetSetDef{
+		{Name: "ErrorCode", Get: xmlparseErrorCodeGetter},
+		{Name: "ErrorLineNumber", Get: xmlparseErrorLineNumberGetter},
+		{Name: "ErrorColumnNumber", Get: xmlparseErrorColumnNumberGetter},
+		{Name: "ErrorByteIndex", Get: xmlparseErrorByteIndexGetter},
+		{Name: "CurrentLineNumber", Get: xmlparseCurrentLineNumberGetter},
+		{Name: "CurrentColumnNumber", Get: xmlparseCurrentColumnNumberGetter},
+		{Name: "CurrentByteIndex", Get: xmlparseCurrentByteIndexGetter},
+		{Name: "buffer_size", Get: xmlparseBufferSizeGetter, Set: xmlparseBufferSizeSetter},
+		{Name: "buffer_text", Get: xmlparseBufferTextGetter, Set: xmlparseBufferTextSetter},
+		{Name: "buffer_used", Get: xmlparseBufferUsedGetter},
+		{Name: "namespace_prefixes", Get: xmlparseNamespacePrefixesGetter, Set: xmlparseNamespacePrefixesSetter},
+		{Name: "ordered_attributes", Get: xmlparseOrderedAttributesGetter, Set: xmlparseOrderedAttributesSetter},
+		{Name: "specified_attributes", Get: xmlparseSpecifiedAttributesGetter, Set: xmlparseSpecifiedAttributesSetter},
+		{Name: "intern", Get: xmlparseInternGetter},
+	}
+	for i, name := range pyexpatHandlerNames {
+		out = append(out, PyGetSetDef{
+			Name:    name,
+			Get:     xmlparseHandlerGetter,
+			Set:     xmlparseHandlerSetter,
+			Closure: i,
+		})
+	}
+	return out
+}
+
+/* ---------- object construction ---------- */
+
+// pyexpatNewxmlparseobjectShell allocates the object storage of
+// newxmlparseobject, without the expat parser: ExternalEntityParserCreate
+// fills it its own way.
+func pyexpatNewxmlparseobjectShell(ts *ThreadState, state *pyexpatState) *xmlparseobject {
+	op := PyType_GenericAlloc(ts, state.xmlParseType, 0)
+	if op.IsNULL() {
+		return nil
+	}
+	self := xmlparseobject_CAST(op)
+	self.buffer = nil
+	self.bufferSize = characterDataBufferSize
+	self.bufferUsed = 0
+	self.orderedAttributes = 0
+	self.specifiedAttributes = 0
+	self.inCallback = 0
+	self.nsPrefixes = 0
+	self.reparseDeferralEnabled = true
+	self.parent = NULL
+	self.intern = NULL
+	pyexpatClearHandlers(self, true)
+	self.ts = ts
+	return self
+}
+
+// pyexpatNewxmlparseobject is newxmlparseobject.
+func pyexpatNewxmlparseobject(ts *ThreadState, state *pyexpatState, encoding, namespaceSeparator expat.XMLString, intern Value) Value {
+	self := pyexpatNewxmlparseobjectShell(ts, state)
+	if self == nil {
+		return NULL
+	}
+	self.intern = intern
+	if namespaceSeparator != nil {
+		self.itself = expat.ParserCreateNS(encoding, namespaceSeparator[0])
+	} else {
+		self.itself = expat.ParserCreate(encoding)
+	}
+	if self.itself == nil {
+		PyErr_SetString(ts, PyExc_RuntimeError, "XML_ParserCreate failed")
+		return NULL
+	}
+	// XML_SetHashSalt16Bytes with the interpreter's expat hash salt:
+	// orochi derives it from the process hash secret (see the header).
+	var salt [16]byte
+	hs := pyexpatHashSecret()
+	copy(salt[:], hs)
+	self.itself.SetHashSalt(salt)
+	self.itself.SetUserData(self)
+	self.itself.SetUnknownEncodingHandler(func(userData any, name expat.XMLString, info *expat.XMLEncoding) int {
+		return pyexpatUnknownEncodingHandler(self, name, info)
+	}, nil)
+	return valueOf(self)
+}
+
+// pyexpatHashSecret is _Py_HashSecret.expat.hashsalt16: 16 bytes that are
+// the process's. orochi uses the bytes of the process hash secret twice.
+func pyexpatHashSecret() []byte {
+	out := make([]byte, 16)
+	k0 := _Py_HashSecret.k0
+	k1 := _Py_HashSecret.k1
+	for i := 0; i < 8; i++ {
+		out[i] = byte(k0 >> (8 * i))
+		out[8+i] = byte(k1 >> (8 * i))
+	}
+	return out
+}
+
+/* ---------- pyexpat international encoding support ---------- */
+
+// pyexpatUnknownEncodingHandler is PyUnknownEncodingHandler: decode the
+// template buffer with the encoding of the declaration's name, strict
+// single-byte result in the map; a replacement character is -1.
+func pyexpatUnknownEncodingHandler(self *xmlparseobject, name expat.XMLString, info *expat.XMLEncoding) int {
+	template := make([]byte, 256)
+	for i := range template {
+		template[i] = byte(i)
+	}
+	// PyUnicode_Decode(template, 256, name, "replace") through the codec
+	// registry, with the thread state of the parse (see the header).
+	ts := self.ts
+	if ts == nil || PyErr_Occurred(ts) != nil {
+		return 0 // XML_STATUS_ERROR
+	}
+	decoder := _PyCodec_LookupTextEncoding(ts, cstr(string(name)), "codecs.decode()")
+	if decoder.IsNULL() {
+		return 0
+	}
+	decoder = PyCodec_Decoder(ts, cstr(string(name)))
+	if decoder.IsNULL() {
+		return 0
+	}
+	u := _PyCodec_DecodeInternal(ts, PyBytes_FromStringAndSize(string(template)), decoder, cstr(string(name)), cstr("replace"))
+	if u.IsNULL() {
+		return 0
+	}
+	if !PyUnicode_Check(u) || PyUnicode_GET_LENGTH(asStr(u)) != 256 {
+		PyErr_SetString(ts, PyExc_ValueError, "multi-byte encodings are not supported")
+		return 0
+	}
+	su := asStr(u)
+	for i := 0; i < 256; i++ {
+		ch := PyUnicode_READ(int(su.kind), su.data, i)
+		if ch != 0xFFFD {
+			info.Map[i] = int(ch)
+		} else {
+			info.Map[i] = -1
+		}
+	}
+	return 1 // XML_STATUS_OK
+}
+
+/* ---------- module functions ---------- */
+
+const pyexpat_ParserCreate__doc__ = "ParserCreate($module, encoding=None, namespace_separator=None, intern=None)\n--\n\n" +
+	"Return a new XML parser object."
+
+var pyexpatParserCreateParser = _PyArg_Parser{
+	keywords: []string{"encoding", "namespace_separator", "intern"},
+	fname:    "ParserCreate",
+}
+
+func pyexpatParserCreate(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [3]Value
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &pyexpatParserCreateParser,
+		0, 3, 0, false, argsbuf[:])
+	if unpacked == nil {
+		return NULL
+	}
+
+	var encoding, namespaceSeparator expat.XMLString
+	intern := NULL
+	internDecref := false
+
+	// encoding: str or None
+	if len(unpacked) > 0 && !unpacked[0].IsNULL() && !Is(unpacked[0], Py_None) {
+		if !PyUnicode_Check(unpacked[0]) {
+			PyErr_Format(ts, PyExc_TypeError, "ParserCreate() argument 'encoding' must be str or None, not %.50s", Py_TYPE(unpacked[0]).TpName)
+			return NULL
+		}
+		u8, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(unpacked[0]))
+		if !ok {
+			return NULL
+		}
+		encoding = expat.XMLString(u8)
+	}
+	// namespace_separator: str or None
+	if len(unpacked) > 1 && !unpacked[1].IsNULL() && !Is(unpacked[1], Py_None) {
+		if !PyUnicode_Check(unpacked[1]) {
+			PyErr_Format(ts, PyExc_TypeError, "ParserCreate() argument 'namespace_separator' must be str or None, not %.50s", Py_TYPE(unpacked[1]).TpName)
+			return NULL
+		}
+		u8, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(unpacked[1]))
+		if !ok {
+			return NULL
+		}
+		if len(u8) > 1 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"namespace_separator must be at most one character, omitted, or None")
+			return NULL
+		}
+		if len(u8) != 0 {
+			namespaceSeparator = expat.XMLString(u8)
+		} else {
+			// An empty separator is a one-character NUL in C, which
+			// expat reads as the character '\0'; ParserCreateNS with
+			// separator 0 means no separator there. pyexpat.c's clinic
+			// accepts it as a zero-length string whose first byte is
+			// the terminating NUL: the same separator 0.
+			namespaceSeparator = expat.XMLString("\x00")
+		}
+	}
+	// intern: None means no interning, omitted a fresh dictionary,
+	// otherwise a dictionary.
+	if len(unpacked) > 2 && !unpacked[2].IsNULL() {
+		if Is(unpacked[2], Py_None) {
+			intern = NULL
+		} else if PyDict_Check(unpacked[2]) {
+			intern = unpacked[2]
+		} else {
+			PyErr_SetString(ts, PyExc_TypeError, "intern must be a dictionary")
+			return NULL
+		}
+	} else {
+		intern = PyDict_New()
+		if intern.IsNULL() {
+			return NULL
+		}
+		internDecref = true
+	}
+	_ = internDecref // orochi: the collector owns the reference counting.
+
+	state := pyexpat_get_state(ts)
+	return pyexpatNewxmlparseobject(ts, state, encoding, namespaceSeparator, intern)
+}
+
+const pyexpat_ErrorString__doc__ = "ErrorString($module, code, /)\n--\n\nReturns string error for given number."
+
+func pyexpatErrorString(ts *ThreadState, module Value, args []Value) Value {
+	if len(args) != 1 {
+		PyErr_Format(ts, PyExc_TypeError, "ErrorString() takes exactly one argument (%d given)", len(args))
+		return NULL
+	}
+	code := PyLong_AsLong(ts, args[0])
+	if code == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	es := expat.XMLErrorString(expat.XMLError(code))
+	if es == "" {
+		return Py_None
+	}
+	return PyUnicode_DecodeUTF8(ts, es, cstr("strict"))
+}
+
+var pyexpatMethods = []PyMethodDef{
+	{MlName: "ParserCreate", MlMeth: methFastcallKw(pyexpatParserCreate), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: pyexpat_ParserCreate__doc__},
+	{MlName: "ErrorString", MlMeth: methFastcall(pyexpatErrorString), MlFlags: METH_FASTCALL, MlDoc: pyexpat_ErrorString__doc__},
+}
+
+/* ---------- the errors and model submodules ---------- */
+
+// pyexpatErrorInfo is error_info_of: the names are indices into the
+// error codes, with "" for XML_ERROR_NONE (not exposed).
+var pyexpatErrorInfo = []string{
+	"",
+	"XML_ERROR_NO_MEMORY",
+	"XML_ERROR_SYNTAX",
+	"XML_ERROR_NO_ELEMENTS",
+	"XML_ERROR_INVALID_TOKEN",
+	"XML_ERROR_UNCLOSED_TOKEN",
+	"XML_ERROR_PARTIAL_CHAR",
+	"XML_ERROR_TAG_MISMATCH",
+	"XML_ERROR_DUPLICATE_ATTRIBUTE",
+	"XML_ERROR_JUNK_AFTER_DOC_ELEMENT",
+	"XML_ERROR_PARAM_ENTITY_REF",
+	"XML_ERROR_UNDEFINED_ENTITY",
+	"XML_ERROR_RECURSIVE_ENTITY_REF",
+	"XML_ERROR_ASYNC_ENTITY",
+	"XML_ERROR_BAD_CHAR_REF",
+	"XML_ERROR_BINARY_ENTITY_REF",
+	"XML_ERROR_ATTRIBUTE_EXTERNAL_ENTITY_REF",
+	"XML_ERROR_MISPLACED_XML_PI",
+	"XML_ERROR_UNKNOWN_ENCODING",
+	"XML_ERROR_INCORRECT_ENCODING",
+	"XML_ERROR_UNCLOSED_CDATA_SECTION",
+	"XML_ERROR_EXTERNAL_ENTITY_HANDLING",
+	"XML_ERROR_NOT_STANDALONE",
+	"XML_ERROR_UNEXPECTED_STATE",
+	"XML_ERROR_ENTITY_DECLARED_IN_PE",
+	"XML_ERROR_FEATURE_REQUIRES_XML_DTD",
+	"XML_ERROR_CANT_CHANGE_FEATURE_ONCE_PARSING",
+	"XML_ERROR_UNBOUND_PREFIX",
+	"XML_ERROR_UNDECLARING_PREFIX",
+	"XML_ERROR_INCOMPLETE_PE",
+	"XML_ERROR_XML_DECL",
+	"XML_ERROR_TEXT_DECL",
+	"XML_ERROR_PUBLICID",
+	"XML_ERROR_SUSPENDED",
+	"XML_ERROR_NOT_SUSPENDED",
+	"XML_ERROR_ABORTED",
+	"XML_ERROR_FINISHED",
+	"XML_ERROR_SUSPEND_PE",
+	"XML_ERROR_RESERVED_PREFIX_XML",
+	"XML_ERROR_RESERVED_PREFIX_XMLNS",
+	"XML_ERROR_RESERVED_NAMESPACE_URI",
+	"XML_ERROR_INVALID_ARGUMENT",
+	"XML_ERROR_NO_BUFFER",
+	"XML_ERROR_AMPLIFICATION_LIMIT_BREACH",
+	"XML_ERROR_NOT_STARTED",
+}
+
+// pyexpatAddSubmodule is add_submodule: make the submodule, register it
+// in sys.modules and as an attribute of the parent.
+func pyexpatAddSubmodule(ts *ThreadState, mod Value, fullname string) Value {
+	name := fullname
+	for i := len(fullname) - 1; i >= 0; i-- {
+		if fullname[i] == '.' {
+			name = fullname[i+1:]
+			break
+		}
+	}
+	submodule := PyModule_New(ts, fullname)
+	if submodule.IsNULL() {
+		return NULL
+	}
+	if _PyImport_SetModuleString(ts, fullname, submodule) < 0 {
+		return NULL
+	}
+	if PyModule_Add(ts, mod, name, submodule) < 0 {
+		return NULL
+	}
+	return submodule
+}
+
+func pyexpatAddErrorsModule(ts *ThreadState, mod Value) int {
+	errorsModule := pyexpatAddSubmodule(ts, mod, "pyexpat.errors")
+	if errorsModule.IsNULL() {
+		return -1
+	}
+	codesDict := PyDict_New()
+	revCodesDict := PyDict_New()
+	for i, name := range pyexpatErrorInfo {
+		if name == "" {
+			continue
+		}
+		errorString := expat.XMLErrorString(expat.XMLError(i))
+		if errorString == "" {
+			// pyexpat.c falls back to its own table; the translation
+			// of expat shares the table, so this cannot happen.
+			continue
+		}
+		if PyModule_AddStringConstant(ts, errorsModule, name, errorString) < 0 {
+			return -1
+		}
+		num := PyLong_FromLong(int64(i))
+		if PyDict_SetItemString(ts, codesDict, errorString, num) < 0 {
+			return -1
+		}
+		str := PyUnicode_FromString(errorString)
+		if str.IsNULL() {
+			return -1
+		}
+		if PyDict_SetItem(ts, revCodesDict, num, str) < 0 {
+			return -1
+		}
+	}
+	if PyModule_AddStringConstant(ts, errorsModule, "__doc__",
+		"Constants used to describe error conditions.") < 0 {
+		return -1
+	}
+	if PyModule_Add(ts, errorsModule, "codes", codesDict) < 0 {
+		return -1
+	}
+	if PyModule_Add(ts, errorsModule, "messages", revCodesDict) < 0 {
+		return -1
+	}
+	return 0
+}
+
+func pyexpatAddModelModule(ts *ThreadState, mod Value) int {
+	modelModule := pyexpatAddSubmodule(ts, mod, "pyexpat.model")
+	if modelModule.IsNULL() {
+		return -1
+	}
+	if PyModule_AddStringConstant(ts, modelModule, "__doc__",
+		"Constants used to interpret content model information.") < 0 {
+		return -1
+	}
+	for _, c := range []struct {
+		name  string
+		value int64
+	}{
+		{"XML_CTYPE_EMPTY", int64(expat.XML_CTYPE_EMPTY)},
+		{"XML_CTYPE_ANY", int64(expat.XML_CTYPE_ANY)},
+		{"XML_CTYPE_MIXED", int64(expat.XML_CTYPE_MIXED)},
+		{"XML_CTYPE_NAME", int64(expat.XML_CTYPE_NAME)},
+		{"XML_CTYPE_CHOICE", int64(expat.XML_CTYPE_CHOICE)},
+		{"XML_CTYPE_SEQ", int64(expat.XML_CTYPE_SEQ)},
+		{"XML_CQUANT_NONE", int64(expat.XML_CQUANT_NONE)},
+		{"XML_CQUANT_OPT", int64(expat.XML_CQUANT_OPT)},
+		{"XML_CQUANT_REP", int64(expat.XML_CQUANT_REP)},
+		{"XML_CQUANT_PLUS", int64(expat.XML_CQUANT_PLUS)},
+	} {
+		if PyModule_AddIntConstant(ts, modelModule, c.name, c.value) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// pyexpatAddFeatures is add_features: the XML_Feature list of expat
+// 2.8.1 built with CPython's configuration.
+func pyexpatAddFeatures(ts *ThreadState, mod Value) int {
+	list := PyList_New(0)
+	for _, f := range []struct {
+		name  string
+		value int64
+	}{
+		// XML_FEATURE_END-terminated, in xmlparse.c's order.
+		{"sizeof(XML_Char)", 1},
+		{"sizeof(XML_LChar)", 1},
+		{"XML_DTD", 0},
+		{"XML_CONTEXT_BYTES", 1024},
+		{"XML_NS", 0},
+		{"XML_BLAP_MAX_AMP", 100},
+		{"XML_BLAP_ACT_THRES", 8388608},
+		{"XML_GE", 0},
+		{"XML_AT_MAX_AMP", 100},
+		{"XML_AT_ACT_THRES", 67108864},
+	} {
+		item := PyTuple_New(2)
+		PyTuple_SET_ITEM(item, 0, PyUnicode_FromString(f.name))
+		PyTuple_SET_ITEM(item, 1, PyLong_FromLong(f.value))
+		if PyList_Append(ts, list.value(), item.value()) < 0 {
+			return -1
+		}
+	}
+	if PyModule_Add(ts, mod, "features", list.value()) < 0 {
+		return -1
+	}
+	return 0
+}
+
+/* ---------- module and type definitions ---------- */
+
+const pyexpat_module_documentation = "Python wrapper for Expat parser."
+
+// xmlparseType is pyexpat.xmlparser (orochi: a static type; see the
+// header).
+var xmlparseType = TypeObject{
+	TpName:      "pyexpat.xmlparser",
+	TpBasicsize: 144, // sizeof(xmlparseobject)
+	TpDoc:       "XML parser",
+	TpFlags: Py_TPFLAGS_DEFAULT |
+		Py_TPFLAGS_HAVE_GC |
+		Py_TPFLAGS_DISALLOW_INSTANTIATION |
+		Py_TPFLAGS_IMMUTABLETYPE,
+	layout: layoutOf[xmlparseobject](0),
+}
+
+func pyexpatExec(ts *ThreadState, mod Value) int {
+	state := pyexpat_get_state(ts)
+	PyModule_SetState(mod, state)
+
+	if state.error.IsNULL() {
+		return -1
+	}
+	if PyModule_AddObjectRef(ts, mod, "error", state.error) < 0 {
+		return -1
+	}
+	if PyModule_AddObjectRef(ts, mod, "ExpatError", state.error) < 0 {
+		return -1
+	}
+	if PyModule_AddObjectRef(ts, mod, "XMLParserType", typeValue(state.xmlParseType)) < 0 {
+		return -1
+	}
+	if PyModule_AddStringConstant(ts, mod, "EXPAT_VERSION", expat.XMLExpatVersion()) < 0 {
+		return -1
+	}
+	versionInfo := PyTuple_New(3)
+	PyTuple_SET_ITEM(versionInfo, 0, PyLong_FromLong(expat.XMLMajorVersion))
+	PyTuple_SET_ITEM(versionInfo, 1, PyLong_FromLong(expat.XMLMinorVersion))
+	PyTuple_SET_ITEM(versionInfo, 2, PyLong_FromLong(expat.XMLMicroVersion))
+	if PyModule_Add(ts, mod, "version_info", versionInfo.value()) < 0 {
+		return -1
+	}
+	if PyModule_AddStringConstant(ts, mod, "native_encoding", "UTF-8") < 0 {
+		return -1
+	}
+	if pyexpatAddErrorsModule(ts, mod) < 0 {
+		return -1
+	}
+	if pyexpatAddModelModule(ts, mod) < 0 {
+		return -1
+	}
+	if pyexpatAddFeatures(ts, mod) < 0 {
+		return -1
+	}
+	for _, c := range []struct {
+		name  string
+		value int64
+	}{
+		{"XML_PARAM_ENTITY_PARSING_NEVER", int64(expat.XML_PARAM_ENTITY_PARSING_NEVER)},
+		{"XML_PARAM_ENTITY_PARSING_UNLESS_STANDALONE", int64(expat.XML_PARAM_ENTITY_PARSING_UNLESS_STANDALONE)},
+		{"XML_PARAM_ENTITY_PARSING_ALWAYS", int64(expat.XML_PARAM_ENTITY_PARSING_ALWAYS)},
+	} {
+		if PyModule_AddIntConstant(ts, mod, c.name, c.value) < 0 {
+			return -1
+		}
+	}
+
+	// expat_CAPI: the capsule of PyExpat_CAPI. Nothing inside orochi
+	// consumes it (_elementtree is not this interpreter's), so its
+	// pointer is the Go struct of the same layout of names.
+	capi := &pyexpatCAPI{
+		major: expat.XMLMajorVersion,
+		minor: expat.XMLMinorVersion,
+		micro: expat.XMLMicroVersion,
+	}
+	capiObject := PyCapsule_New(ts, capi, cstr("pyexpat.expat_CAPI"), nil)
+	if capiObject.IsNULL() {
+		return -1
+	}
+	if PyModule_Add(ts, mod, "expat_CAPI", capiObject) < 0 {
+		return -1
+	}
+	return 0
+}
+
+// pyexpatCAPI stands for struct PyExpat_CAPI; orochi keeps the version
+// fields the capsule exposes for introspection (see the header).
+type pyexpatCAPI struct {
+	major, minor, micro int64
+}
+
+var pyexpatmoduleDef = PyModuleDef{
+	MName:    "pyexpat",
+	MDoc:     pyexpat_module_documentation,
+	MMethods: pyexpatMethods,
+	MExec:    pyexpatExec,
+}
+
+// PyInit_pyexpat makes the pyexpat module.
+func PyInit_pyexpat(ts *ThreadState) Value {
+	return PyModule_FromDef(ts, &pyexpatmoduleDef)
+}
+
+func init() {
+	// orochi: the method and getset tables refer to the type through
+	// the state constructors, so they are wired here rather than in
+	// the variable's initializer (Go forbids the initialization cycle).
+	xmlparseType.TpMethods = xmlparseMethods
+	xmlparseType.TpGetset = xmlparseGetsets()
+	registerStaticType(&xmlparseType)
+	PyImport_AppendInittab("pyexpat", PyInit_pyexpat)
+}

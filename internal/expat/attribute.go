@@ -1,0 +1,527 @@
+// Go translation of xmlparse.c's attribute normalization, namespace binding
+// and expanded-name logic. See COPYING.
+
+package expat
+
+import "strings"
+
+func lookupPrefix(p *Parser, name xmlString) *prefixT {
+	if name == nil {
+		return nil
+	}
+	key := xkey(name)
+	if pre := p.dtd.prefixes[key]; pre != nil {
+		return pre
+	}
+	pre := &prefixT{name: xdup(name)}
+	p.dtd.prefixes[key] = pre
+	return pre
+}
+
+func setElementTypePrefix(p *Parser, elementType *elementType) bool {
+	name := elementType.name
+	for i, c := range name {
+		if c == ':' {
+			elementType.prefix = lookupPrefix(p, name[:i])
+			return elementType.prefix != nil
+		}
+	}
+	return true
+}
+
+func getAttributeID(p *Parser, enc *encoding, data []byte, start, end int) *attributeID {
+	name := p.dtd.pool.storeString(enc, data, start, end)
+	if name == nil {
+		return nil
+	}
+	key := xkey(name)
+	if id := p.dtd.attributeIDs[key]; id != nil {
+		return id
+	}
+	id := &attributeID{name: xdup(name)}
+	p.dtd.attributeIDs[key] = id
+	if p.ns {
+		if strings.HasPrefix(key, "xmlns") && (len(key) == 5 || key[5] == ':') {
+			if len(key) == 5 {
+				id.prefix = &p.dtd.defaultPrefix
+			} else {
+				id.prefix = lookupPrefix(p, xmlString(key[6:]))
+			}
+			id.xmlns = true
+		} else if i := strings.IndexByte(key, ':'); i >= 0 {
+			id.prefix = lookupPrefix(p, xmlString(key[:i]))
+		}
+	}
+	return id
+}
+
+func isRFC3986URIChar(c byte) bool {
+	if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' {
+		return true
+	}
+	switch c {
+	case '%', '-', '.', '_', '~', ':', '/', '?', '#', '[', ']', '@', '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=':
+		return true
+	}
+	return false
+}
+
+func (p *Parser) addBinding(prefix *prefixT, attID *attributeID, uri xmlString, bindingsPtr **binding) XMLError {
+	const xmlNamespace = "http://www.w3.org/XML/1998/namespace"
+	const xmlnsNamespace = "http://www.w3.org/2000/xmlns/"
+	mustBeXML := false
+	if len(uri) == 0 && prefix.name != nil {
+		return XML_ERROR_UNDECLARING_PREFIX
+	}
+	pn := xkey(prefix.name)
+	if strings.HasPrefix(pn, "xml") {
+		if pn == "xmlns" {
+			return XML_ERROR_RESERVED_PREFIX_XMLNS
+		}
+		if pn == "xml" {
+			mustBeXML = true
+		}
+	}
+	for _, c := range uri {
+		if p.ns && c == p.namespaceSeparator && !isRFC3986URIChar(c) {
+			return XML_ERROR_SYNTAX
+		}
+	}
+	isXML := string(uri) == xmlNamespace
+	isXMLNS := string(uri) == xmlnsNamespace
+	if mustBeXML != isXML {
+		if mustBeXML {
+			return XML_ERROR_RESERVED_PREFIX_XML
+		}
+		return XML_ERROR_RESERVED_NAMESPACE_URI
+	}
+	if isXMLNS {
+		return XML_ERROR_RESERVED_NAMESPACE_URI
+	}
+
+	l := len(uri)
+	if p.namespaceSeparator != 0 {
+		l++
+	}
+	var b *binding
+	if p.freeBindingList != nil {
+		b = p.freeBindingList
+		p.freeBindingList = b.nextTagBinding
+	} else {
+		if !p.trackAlloc(48 + l + 24) {
+			return XML_ERROR_NO_MEMORY
+		}
+		b = &binding{}
+	}
+	if cap(b.uri) < l {
+		b.uri = make([]byte, l, l+24)
+	} else {
+		b.uri = b.uri[:l]
+	}
+	copy(b.uri, uri)
+	b.uriLen = l
+	b.uriAlloc = cap(b.uri)
+	if p.namespaceSeparator != 0 {
+		b.uri[l-1] = p.namespaceSeparator
+	}
+	b.prefix = prefix
+	b.attID = attID
+	b.prevPrefixBinding = prefix.binding
+	if len(uri) == 0 && prefix == &p.dtd.defaultPrefix {
+		prefix.binding = nil
+	} else {
+		prefix.binding = b
+	}
+	b.nextTagBinding = *bindingsPtr
+	*bindingsPtr = b
+	if attID != nil && p.startNamespaceDeclHandler != nil {
+		var reportURI xmlString
+		if prefix.binding != nil {
+			reportURI = uri
+		}
+		p.startNamespaceDeclHandler(p.handlerArg, prefix.name, reportURI)
+	}
+	return XML_ERROR_NONE
+}
+
+func (p *Parser) storeAttributeValue(enc *encoding, isCdata bool, data []byte, ptr, end int, pool *stringPool, account xmlAccount) XMLError {
+	next := ptr
+	var result XMLError
+	for {
+		if p.openAttributeEntities == nil {
+			next, result = p.appendAttributeValue(enc, isCdata, data, next, end, pool, account)
+		} else {
+			openEntity := p.openAttributeEntities
+			ent := openEntity.entity
+			textStart := ent.processed
+			textEnd := ent.textLen
+			nextInEntity := textStart
+			if ent.hasMore {
+				nextInEntity, result = p.appendAttributeValue(p.internalEncoding, isCdata, ent.textPtr, textStart, textEnd, pool, XML_ACCOUNT_ENTITY_EXPANSION)
+				if result != XML_ERROR_NONE {
+					break
+				}
+				if textEnd != nextInEntity {
+					ent.processed = nextInEntity
+					continue
+				}
+				ent.hasMore = false
+				continue
+			}
+			entityTrackingOnClose(p, ent)
+			ent.open = false
+			p.openAttributeEntities = p.openAttributeEntities.next
+			openEntity.next = p.freeAttributeEntities
+			p.freeAttributeEntities = openEntity
+		}
+		if result != XML_ERROR_NONE || (p.openAttributeEntities == nil && end == next) {
+			break
+		}
+	}
+	if result != XML_ERROR_NONE {
+		return result
+	}
+	if !isCdata && pool.length() != 0 && pool.lastChar() == 0x20 {
+		pool.chop()
+	}
+	return XML_ERROR_NONE
+}
+
+func (p *Parser) appendAttributeValue(enc *encoding, isCdata bool, data []byte, ptr, end int, pool *stringPool, account xmlAccount) (int, XMLError) {
+	dtd := p.dtd
+	for {
+		next := ptr
+		tok, nextTok := xmlLiteralTok(enc, XML_ATTRIBUTE_VALUE_LITERAL, data, ptr, end)
+		if nextTok >= 0 {
+			next = nextTok
+		}
+		if !accountingDiffTolerated(p, tok, next-ptr, account) {
+			return next, XML_ERROR_AMPLIFICATION_LIMIT_BREACH
+		}
+		switch tok {
+		case XML_TOK_NONE:
+			return next, XML_ERROR_NONE
+		case XML_TOK_INVALID:
+			if enc == p.encoding {
+				p.eventPtr = next
+			}
+			return next, XML_ERROR_INVALID_TOKEN
+		case XML_TOK_PARTIAL:
+			if enc == p.encoding {
+				p.eventPtr = ptr
+			}
+			return next, XML_ERROR_INVALID_TOKEN
+		case XML_TOK_CHAR_REF:
+			n := charRefNumber(enc, data, ptr)
+			if n < 0 {
+				if enc == p.encoding {
+					p.eventPtr = ptr
+				}
+				return next, XML_ERROR_BAD_CHAR_REF
+			}
+			if !isCdata && n == 0x20 && (pool.length() == 0 || pool.lastChar() == 0x20) {
+				break
+			}
+			var buf [4]byte
+			n = xmlUTF8Encode(n, buf[:])
+			if !pool.appendBytes(buf[:n]) {
+				return next, XML_ERROR_NO_MEMORY
+			}
+		case XML_TOK_DATA_CHARS:
+			if !pool.append(enc, data, ptr, next) {
+				return next, XML_ERROR_NO_MEMORY
+			}
+		case XML_TOK_TRAILING_CR:
+			next = ptr + enc.minBytesPerChar
+			fallthrough
+		case XML_TOK_ATTRIBUTE_VALUE_S, XML_TOK_DATA_NEWLINE:
+			if !isCdata && (pool.length() == 0 || pool.lastChar() == 0x20) {
+				break
+			}
+			if !pool.appendChar(0x20) {
+				return next, XML_ERROR_NO_MEMORY
+			}
+		case XML_TOK_ENTITY_REF:
+			ch := predefinedEntityChar(enc, data, ptr+enc.minBytesPerChar, next-enc.minBytesPerChar)
+			if ch != 0 {
+				if !accountingDiffTolerated(p, tok, 1, XML_ACCOUNT_ENTITY_EXPANSION) {
+					return next, XML_ERROR_AMPLIFICATION_LIMIT_BREACH
+				}
+				if !pool.appendChar(ch) {
+					return next, XML_ERROR_NO_MEMORY
+				}
+				break
+			}
+			name := p.temp2Pool.storeString(enc, data, ptr+enc.minBytesPerChar, next-enc.minBytesPerChar)
+			if name == nil {
+				return next, XML_ERROR_NO_MEMORY
+			}
+			ent := dtd.generalEntities[xkey(name)]
+			checkEntityDecl := false
+			if pool == &dtd.pool {
+				if dtd.standalone {
+					checkEntityDecl = p.openInternalEntities == nil
+				} else {
+					checkEntityDecl = !dtd.hasParamEntityRefs
+				}
+			} else {
+				checkEntityDecl = !dtd.hasParamEntityRefs || dtd.standalone
+			}
+			if checkEntityDecl {
+				if ent == nil {
+					return next, XML_ERROR_UNDEFINED_ENTITY
+				} else if !ent.isInternal {
+					return next, XML_ERROR_ENTITY_DECLARED_IN_PE
+				}
+			} else if ent == nil {
+				break
+			}
+			if ent != nil {
+				if ent.open {
+					if enc == p.encoding {
+						p.eventPtr = ptr
+					}
+					return next, XML_ERROR_RECURSIVE_ENTITY_REF
+				}
+				if ent.notation != nil {
+					if enc == p.encoding {
+						p.eventPtr = ptr
+					}
+					return next, XML_ERROR_BINARY_ENTITY_REF
+				}
+				if ent.textPtr == nil {
+					if enc == p.encoding {
+						p.eventPtr = ptr
+					}
+					return next, XML_ERROR_ATTRIBUTE_EXTERNAL_ENTITY_REF
+				}
+				result := processEntity(p, ent, false, entityAttribute)
+				return next, result
+			}
+		default:
+			if enc == p.encoding {
+				p.eventPtr = ptr
+			}
+			return next, XML_ERROR_UNEXPECTED_STATE
+		}
+		ptr = next
+	}
+}
+
+func newElementType(name xmlString) *elementType {
+	return &elementType{name: name, defaultAttsMap: make(map[string]bool)}
+}
+
+func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *tagName, bindingsPtr **binding, account xmlAccount) XMLError {
+	dtd := p.dtd
+	elementType := dtd.elementTypes[xkey(tagNamePtr.str)]
+	if elementType == nil {
+		name := xdup(tagNamePtr.str)
+		if name == nil {
+			return XML_ERROR_NO_MEMORY
+		}
+		et := newElementType(name)
+		elementType = et
+		dtd.elementTypes[xkey(name)] = elementType
+		if p.ns && !setElementTypePrefix(p, elementType) {
+			return XML_ERROR_NO_MEMORY
+		}
+	}
+	nDefaultAtts := elementType.nDefaultAtts
+	n := getAtts(enc, data, attStr, p.attsSize, p.atts)
+	if n+nDefaultAtts > p.attsSize {
+		p.attsSize = n + nDefaultAtts + initAttsSize
+		if !p.trackAlloc(p.attsSize * 32) {
+			return XML_ERROR_NO_MEMORY
+		}
+		p.atts = make([]xmlAttribute, p.attsSize)
+		if n > 0 {
+			getAtts(enc, data, attStr, n, p.atts)
+		}
+	}
+	if len(p.appAtts) < 2*(n+nDefaultAtts)+1 {
+		p.appAtts = make([]xmlString, 2*(n+nDefaultAtts)+1)
+	}
+	attIndex := 0
+	nPrefixes := 0
+	for i := 0; i < n; i++ {
+		curr := &p.atts[i]
+		attID := getAttributeID(p, enc, data, curr.name, curr.name+nameLength(enc, data, curr.name))
+		if attID == nil {
+			return XML_ERROR_NO_MEMORY
+		}
+		if attID.specified != 0 {
+			if enc == p.encoding {
+				p.eventPtr = curr.name
+			}
+			return XML_ERROR_DUPLICATE_ATTRIBUTE
+		}
+		attID.specified = 1
+		p.appAtts[attIndex] = attID.name
+		attIndex++
+		if !curr.normalized {
+			isCdata := true
+			if attID.maybeTokenized {
+				for j := 0; j < nDefaultAtts; j++ {
+					if attID == elementType.defaultAtts[j].id {
+						isCdata = elementType.defaultAtts[j].isCdata
+						break
+					}
+				}
+			}
+			p.tempPool.discard()
+			result := p.storeAttributeValue(enc, isCdata, data, curr.valuePtr, curr.valueEnd, &p.tempPool, account)
+			if result != XML_ERROR_NONE {
+				return result
+			}
+			p.appAtts[attIndex] = p.tempPool.finish()
+		} else {
+			p.appAtts[attIndex] = p.tempPool.storeString(enc, data, curr.valuePtr, curr.valueEnd)
+			if p.appAtts[attIndex] == nil {
+				return XML_ERROR_NO_MEMORY
+			}
+		}
+		if attID.prefix != nil {
+			if attID.xmlns {
+				result := p.addBinding(attID.prefix, attID, p.appAtts[attIndex], bindingsPtr)
+				if result != XML_ERROR_NONE {
+					return result
+				}
+				attIndex--
+			} else {
+				attIndex++
+				nPrefixes++
+				attID.specified = 2
+			}
+		} else {
+			attIndex++
+		}
+	}
+
+	p.nSpecifiedAtts = attIndex
+	p.idAttIndex = -1
+	if elementType.idAtt != nil && elementType.idAtt.specified != 0 {
+		for i := 0; i < attIndex; i += 2 {
+			if xkey(p.appAtts[i]) == xkey(elementType.idAtt.name) {
+				p.idAttIndex = i
+				break
+			}
+		}
+	}
+
+	for i := 0; i < nDefaultAtts; i++ {
+		da := &elementType.defaultAtts[i]
+		if da.id.specified == 0 && da.value != nil {
+			if da.id.prefix != nil {
+				if da.id.xmlns {
+					if result := p.addBinding(da.id.prefix, da.id, da.value, bindingsPtr); result != XML_ERROR_NONE {
+						return result
+					}
+				} else {
+					da.id.specified = 2
+					nPrefixes++
+					p.appAtts[attIndex] = da.id.name
+					attIndex++
+					p.appAtts[attIndex] = da.value
+					attIndex++
+				}
+			} else {
+				da.id.specified = 1
+				p.appAtts[attIndex] = da.id.name
+				attIndex++
+				p.appAtts[attIndex] = da.value
+				attIndex++
+			}
+		}
+	}
+	if attIndex < len(p.appAtts) {
+		p.appAtts[attIndex] = nil
+	}
+
+	i := 0
+	if nPrefixes != 0 {
+		seen := make(map[string]bool)
+		for ; i < attIndex; i += 2 {
+			s := p.appAtts[i]
+			id := dtd.attributeIDs[xkey(s)]
+			if id == nil || id.specified != 2 {
+				if id != nil {
+					id.specified = 0
+				}
+				continue
+			}
+			id.specified = 0
+			if id.prefix == nil {
+				return XML_ERROR_NO_MEMORY
+			}
+			b := id.prefix.binding
+			if b == nil {
+				return XML_ERROR_UNBOUND_PREFIX
+			}
+			full := xkey(s)
+			colon := strings.IndexByte(full, ':')
+			local := full[colon+1:]
+			expandedCore := string(b.uri[:b.uriLen]) + local
+			if seen[expandedCore] {
+				return XML_ERROR_DUPLICATE_ATTRIBUTE
+			}
+			seen[expandedCore] = true
+			expanded := xmlString(expandedCore)
+			if p.nsTriplets {
+				expanded = append(append(append([]byte(nil), expanded...), p.namespaceSeparator), id.prefix.name...)
+			}
+			p.appAtts[i] = xdup(expanded)
+			nPrefixes--
+			if nPrefixes == 0 {
+				i += 2
+				break
+			}
+		}
+	}
+	for ; i < attIndex; i += 2 {
+		if id := dtd.attributeIDs[xkey(p.appAtts[i])]; id != nil {
+			id.specified = 0
+		}
+	}
+	for binding := *bindingsPtr; binding != nil; binding = binding.nextTagBinding {
+		if binding.attID != nil {
+			binding.attID.specified = 0
+		}
+	}
+
+	if !p.ns {
+		return XML_ERROR_NONE
+	}
+	var binding *binding
+	var localPart xmlString
+	if elementType.prefix != nil {
+		binding = elementType.prefix.binding
+		if binding == nil {
+			return XML_ERROR_UNBOUND_PREFIX
+		}
+		full := xkey(tagNamePtr.str)
+		if idx := strings.IndexByte(full, ':'); idx >= 0 {
+			localPart = xmlString(full[idx+1:])
+		} else {
+			localPart = tagNamePtr.str
+		}
+	} else if dtd.defaultPrefix.binding != nil {
+		binding = dtd.defaultPrefix.binding
+		localPart = tagNamePtr.str
+	} else {
+		return XML_ERROR_NONE
+	}
+	tagNamePtr.localPart = localPart
+	tagNamePtr.uriLen = binding.uriLen
+	tagNamePtr.prefix = binding.prefix.name
+	tagNamePtr.prefixLen = len(binding.prefix.name)
+	expanded := make([]byte, 0, binding.uriLen+len(localPart)+tagNamePtr.prefixLen+1)
+	expanded = append(expanded, binding.uri[:binding.uriLen]...)
+	expanded = append(expanded, localPart...)
+	if p.nsTriplets && binding.prefix.name != nil {
+		expanded = append(expanded, p.namespaceSeparator)
+		expanded = append(expanded, binding.prefix.name...)
+	}
+	tagNamePtr.str = xmlString(expanded)
+	return XML_ERROR_NONE
+}

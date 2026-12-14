@@ -1,0 +1,347 @@
+// Go translation of CPython 3.14.6 Modules/expat/xmltok.c and xmltok_ns.c
+// (encodings and their primitive operations). See COPYING.
+
+package expat
+
+const (
+	utf8Cval1 = 0x00
+	utf8Cval2 = 0xc0
+	utf8Cval3 = 0xe0
+	utf8Cval4 = 0xf0
+)
+
+type encKind byte
+
+const (
+	encKindUTF8 encKind = iota
+	encKindLatin1
+	encKindASCII
+	encKindUTF16LE
+	encKindUTF16BE
+	encKindUnknown
+)
+
+type unknownConverter func(userData any, p []byte, pos int) int
+
+// encoding is xmltok.c's ENCODING. Pointers into input are Go offsets;
+// the scanner entries of C's vtable are the xmltokImpl.go functions,
+// selected by state in xmlTok.
+type encoding struct {
+	types           [256]byteType
+	minBytesPerChar int
+	isUtf8          bool
+	isUtf16         bool
+	kind            encKind
+
+	unknownConvert  unknownConverter
+	unknownUserData any
+	unknownUTF16    [256]uint16
+	unknownUTF8     [256][4]byte
+}
+
+func makeTypes(low *[128]byte, high *[128]byte, ns bool) (out [256]byteType) {
+	for i := 0; i < 128; i++ {
+		out[i] = byteType(low[i])
+	}
+	if high != nil {
+		for i := 0; i < 128; i++ {
+			out[128+i] = byteType(high[i])
+		}
+	}
+	if !ns {
+		out[':'] = BT_NMSTRT
+	}
+	return out
+}
+
+func makeEncoding(kind encKind, ns bool, internal bool) *encoding {
+	e := &encoding{kind: kind, minBytesPerChar: 1}
+	low := &asciiTypes
+	if internal {
+		low = &iasciiTypes
+	}
+	var high *[128]byte
+	switch kind {
+	case encKindUTF8:
+		high = &utf8Types
+		e.isUtf8 = true
+	case encKindLatin1:
+		high = &latin1Types
+	case encKindASCII:
+		high = nil
+		e.isUtf8 = true // C marks ascii_encoding isUtf8=1: ASCII is already UTF-8.
+	case encKindUTF16LE, encKindUTF16BE:
+		high = &latin1Types
+		e.minBytesPerChar = 2
+	}
+	e.types = makeTypes(low, high, ns)
+	return e
+}
+
+var (
+	latin1EncodingNS  = makeEncoding(encKindLatin1, true, false)
+	asciiEncodingNS   = makeEncoding(encKindASCII, true, false)
+	utf8EncodingNS    = makeEncoding(encKindUTF8, true, false)
+	big2EncodingNS    = makeEncoding(encKindUTF16BE, true, false)
+	little2EncodingNS = makeEncoding(encKindUTF16LE, true, false)
+
+	latin1Encoding  = makeEncoding(encKindLatin1, false, false)
+	asciiEncoding   = makeEncoding(encKindASCII, false, false)
+	utf8Encoding    = makeEncoding(encKindUTF8, false, false)
+	big2Encoding    = makeEncoding(encKindUTF16BE, false, false)
+	little2Encoding = makeEncoding(encKindUTF16LE, false, false)
+
+	internalUTF8EncodingNS = makeEncoding(encKindUTF8, true, true)
+	internalUTF8Encoding   = makeEncoding(encKindUTF8, false, true)
+
+	// initialScanEncoding* are UTF-8-compatible stand-ins for C's INIT_ENCODING
+	// vtable. Scanner calls are intercepted and delegated to initEncoding.scan.
+	initialScanEncodingNS = makeEncoding(encKindUTF8, true, false)
+	initialScanEncoding   = makeEncoding(encKindUTF8, false, false)
+)
+
+func xmlGetUtf8InternalEncoding(ns bool) *encoding {
+	if ns {
+		return internalUTF8EncodingNS
+	}
+	return internalUTF8Encoding
+}
+
+func ucs2GetNaming(pages *[256]uint32, hi, lo byte) bool {
+	return namingBitmap[(pages[hi]<<3)+uint32(lo>>5)]&(1<<(lo&0x1f)) != 0
+}
+
+func utf8GetNaming2(pages *[256]uint32, p []byte, pos int) bool {
+	return namingBitmap[(uint32(pages[(p[pos]>>2)&7])<<3)+uint32((p[pos]&3)<<1)+uint32((p[pos+1]>>5)&1)]&(1<<(p[pos+1]&0x1f)) != 0
+}
+
+func utf8GetNaming3(pages *[256]uint32, p []byte, pos int) bool {
+	return namingBitmap[(uint32(pages[((p[pos]&0xf)<<4)+((p[pos+1]>>2)&0xf)])<<3)+uint32((p[pos+1]&3)<<1)+uint32((p[pos+2]>>5)&1)]&(1<<(p[pos+2]&0x1f)) != 0
+}
+
+func utf8Invalid2(p []byte, pos int) bool {
+	return p[pos] < 0xc2 || (p[pos+1]&0x80) == 0 || (p[pos+1]&0xc0) == 0xc0
+}
+
+func utf8Invalid3(p []byte, pos int) bool {
+	return (p[pos+2]&0x80) == 0 ||
+		(func() bool {
+			if p[pos] == 0xef && p[pos+1] == 0xbf {
+				return p[pos+2] > 0xbd
+			}
+			return (p[pos+2] & 0xc0) == 0xc0
+		}()) ||
+		(func() bool {
+			if p[pos] == 0xe0 {
+				return p[pos+1] < 0xa0 || (p[pos+1]&0xc0) == 0xc0
+			}
+			if (p[pos+1] & 0x80) == 0 {
+				return true
+			}
+			if p[pos] == 0xed {
+				return p[pos+1] > 0x9f
+			}
+			return (p[pos+1] & 0xc0) == 0xc0
+		}())
+}
+
+func utf8Invalid4(p []byte, pos int) bool {
+	return (p[pos+3]&0x80) == 0 || (p[pos+3]&0xc0) == 0xc0 ||
+		(p[pos+2]&0x80) == 0 || (p[pos+2]&0xc0) == 0xc0 ||
+		(func() bool {
+			if p[pos] == 0xf0 {
+				return p[pos+1] < 0x90 || (p[pos+1]&0xc0) == 0xc0
+			}
+			if (p[pos+1] & 0x80) == 0 {
+				return true
+			}
+			if p[pos] == 0xf4 {
+				return p[pos+1] > 0x8f
+			}
+			return (p[pos+1] & 0xc0) == 0xc0
+		}())
+}
+
+func unicodeByteType(hi, lo byte) byteType {
+	switch hi {
+	case 0xd8, 0xd9, 0xda, 0xdb:
+		return BT_LEAD4
+	case 0xdc, 0xdd, 0xde, 0xdf:
+		return BT_TRAIL
+	case 0xff:
+		if lo == 0xff || lo == 0xfe {
+			return BT_NONXML
+		}
+	}
+	return BT_NONASCII
+}
+
+func (e *encoding) byteTypeAt(p []byte, pos int) byteType {
+	switch e.kind {
+	case encKindUTF16LE:
+		if p[pos+1] == 0 {
+			return byteType(e.types[p[pos]])
+		}
+		return unicodeByteType(p[pos+1], p[pos])
+	case encKindUTF16BE:
+		if p[pos] == 0 {
+			return byteType(e.types[p[pos+1]])
+		}
+		return unicodeByteType(p[pos], p[pos+1])
+	default:
+		return byteType(e.types[p[pos]])
+	}
+}
+
+func (e *encoding) byteToASCII(p []byte, pos int) int {
+	switch e.kind {
+	case encKindUTF16LE:
+		if p[pos+1] == 0 {
+			return int(p[pos])
+		}
+		return -1
+	case encKindUTF16BE:
+		if p[pos] == 0 {
+			return int(p[pos+1])
+		}
+		return -1
+	default:
+		return int(p[pos])
+	}
+}
+
+func (e *encoding) charMatches(p []byte, pos int, c byte) bool {
+	switch e.kind {
+	case encKindUTF16LE:
+		return p[pos+1] == 0 && p[pos] == c
+	case encKindUTF16BE:
+		return p[pos] == 0 && p[pos+1] == c
+	default:
+		return p[pos] == c
+	}
+}
+
+func (e *encoding) isNameCharMinBPC(p []byte, pos int) bool {
+	switch e.kind {
+	case encKindUTF16LE:
+		return ucs2GetNaming(&namePages, p[pos+1], p[pos])
+	case encKindUTF16BE:
+		return ucs2GetNaming(&namePages, p[pos], p[pos+1])
+	case encKindUnknown:
+		return e.unknownIsName(p, pos)
+	default:
+		// Single-byte encodings reach here only for BT_NONASCII. Latin-1's
+		// table classifies those bytes directly, so this is unused there.
+		return false
+	}
+}
+
+func (e *encoding) isNmstrtCharMinBPC(p []byte, pos int) bool {
+	switch e.kind {
+	case encKindUTF16LE:
+		return ucs2GetNaming(&nmstrtPages, p[pos+1], p[pos])
+	case encKindUTF16BE:
+		return ucs2GetNaming(&nmstrtPages, p[pos], p[pos+1])
+	case encKindUnknown:
+		return e.unknownIsNmstrt(p, pos)
+	default:
+		return false
+	}
+}
+
+func (e *encoding) isNameChar(p []byte, pos, n int) bool {
+	if e.kind == encKindUTF8 {
+		switch n {
+		case 2:
+			return utf8GetNaming2(&namePages, p, pos)
+		case 3:
+			return utf8GetNaming3(&namePages, p, pos)
+		default:
+			return false
+		}
+	}
+	if e.kind == encKindUnknown {
+		return e.unknownIsName(p, pos)
+	}
+	return false
+}
+
+func (e *encoding) isNmstrtChar(p []byte, pos, n int) bool {
+	if e.kind == encKindUTF8 {
+		switch n {
+		case 2:
+			return utf8GetNaming2(&nmstrtPages, p, pos)
+		case 3:
+			return utf8GetNaming3(&nmstrtPages, p, pos)
+		default:
+			return false
+		}
+	}
+	if e.kind == encKindUnknown {
+		return e.unknownIsNmstrt(p, pos)
+	}
+	return false
+}
+
+func (e *encoding) isInvalidChar(p []byte, pos, n int) bool {
+	if e.kind == encKindUTF8 {
+		switch n {
+		case 2:
+			return utf8Invalid2(p, pos)
+		case 3:
+			return utf8Invalid3(p, pos)
+		case 4:
+			return utf8Invalid4(p, pos)
+		}
+		return false
+	}
+	if e.kind == encKindUnknown {
+		return e.unknownIsInvalid(p, pos)
+	}
+	return false
+}
+
+func checkCharRefNumber(result int) int {
+	switch result >> 8 {
+	case 0xd8, 0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf:
+		return -1
+	case 0:
+		if result >= 0 && result < 256 && latin1Encoding.types[result] == BT_NONXML {
+			return -1
+		}
+	case 0xff:
+		if result == 0xfffe || result == 0xffff {
+			return -1
+		}
+	}
+	return result
+}
+
+func xmlUTF8Encode(c int, buf []byte) int {
+	if c < 0 {
+		return 0
+	}
+	if c < 0x80 {
+		buf[0] = byte(c)
+		return 1
+	}
+	if c < 0x800 {
+		buf[0] = byte(c>>6) | utf8Cval2
+		buf[1] = byte(c&0x3f) | 0x80
+		return 2
+	}
+	if c < 0x10000 {
+		buf[0] = byte(c>>12) | utf8Cval3
+		buf[1] = byte((c>>6)&0x3f) | 0x80
+		buf[2] = byte(c&0x3f) | 0x80
+		return 3
+	}
+	if c < 0x110000 {
+		buf[0] = byte(c>>18) | utf8Cval4
+		buf[1] = byte((c>>12)&0x3f) | 0x80
+		buf[2] = byte((c>>6)&0x3f) | 0x80
+		buf[3] = byte(c&0x3f) | 0x80
+		return 4
+	}
+	return 0
+}

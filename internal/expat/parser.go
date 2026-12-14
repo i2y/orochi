@@ -1,0 +1,593 @@
+// Go translation of xmlparse.c's parser construction, buffering and public
+// position/error operations. See COPYING.
+
+package expat
+
+import "fmt"
+
+const (
+	initBufferSize  = 1024
+	initDataBufSize = 1024
+	initAttsSize    = 16
+	xmlContextBytes = 1024
+
+	expatBillionLaughsMaxAmplificationDefault float32 = 100.0
+	expatBillionLaughsThresholdDefault        uint64  = 8388608
+	expatAllocTrackerMaxAmplificationDefault  float32 = 100.0
+	expatAllocTrackerThresholdDefault         uint64  = 67108864
+)
+
+var implicitContext = xstr("xml=http://www.w3.org/XML/1998/namespace")
+
+func XMLErrorString(code XMLError) string {
+	switch code {
+	case XML_ERROR_NO_MEMORY:
+		return "out of memory"
+	case XML_ERROR_SYNTAX:
+		return "syntax error"
+	case XML_ERROR_NO_ELEMENTS:
+		return "no element found"
+	case XML_ERROR_INVALID_TOKEN:
+		return "not well-formed (invalid token)"
+	case XML_ERROR_UNCLOSED_TOKEN:
+		return "unclosed token"
+	case XML_ERROR_PARTIAL_CHAR:
+		return "partial character"
+	case XML_ERROR_TAG_MISMATCH:
+		return "mismatched tag"
+	case XML_ERROR_DUPLICATE_ATTRIBUTE:
+		return "duplicate attribute"
+	case XML_ERROR_JUNK_AFTER_DOC_ELEMENT:
+		return "junk after document element"
+	case XML_ERROR_PARAM_ENTITY_REF:
+		return "illegal parameter entity reference"
+	case XML_ERROR_UNDEFINED_ENTITY:
+		return "undefined entity"
+	case XML_ERROR_RECURSIVE_ENTITY_REF:
+		return "recursive entity reference"
+	case XML_ERROR_ASYNC_ENTITY:
+		return "asynchronous entity"
+	case XML_ERROR_BAD_CHAR_REF:
+		return "reference to invalid character number"
+	case XML_ERROR_BINARY_ENTITY_REF:
+		return "reference to binary entity"
+	case XML_ERROR_ATTRIBUTE_EXTERNAL_ENTITY_REF:
+		return "reference to external entity in attribute"
+	case XML_ERROR_MISPLACED_XML_PI:
+		return "XML or text declaration not at start of entity"
+	case XML_ERROR_UNKNOWN_ENCODING:
+		return "unknown encoding"
+	case XML_ERROR_INCORRECT_ENCODING:
+		return "encoding specified in XML declaration is incorrect"
+	case XML_ERROR_UNCLOSED_CDATA_SECTION:
+		return "unclosed CDATA section"
+	case XML_ERROR_EXTERNAL_ENTITY_HANDLING:
+		return "error in processing external entity reference"
+	case XML_ERROR_NOT_STANDALONE:
+		return "document is not standalone"
+	case XML_ERROR_UNEXPECTED_STATE:
+		return "unexpected parser state - please send a bug report"
+	case XML_ERROR_ENTITY_DECLARED_IN_PE:
+		return "entity declared in parameter entity"
+	case XML_ERROR_FEATURE_REQUIRES_XML_DTD:
+		return "requested feature requires XML_DTD support in Expat"
+	case XML_ERROR_CANT_CHANGE_FEATURE_ONCE_PARSING:
+		return "cannot change setting once parsing has begun"
+	case XML_ERROR_UNBOUND_PREFIX:
+		return "unbound prefix"
+	case XML_ERROR_UNDECLARING_PREFIX:
+		return "must not undeclare prefix"
+	case XML_ERROR_INCOMPLETE_PE:
+		return "incomplete markup in parameter entity"
+	case XML_ERROR_XML_DECL:
+		return "XML declaration not well-formed"
+	case XML_ERROR_TEXT_DECL:
+		return "text declaration not well-formed"
+	case XML_ERROR_PUBLICID:
+		return "illegal character(s) in public id"
+	case XML_ERROR_SUSPENDED:
+		return "parser suspended"
+	case XML_ERROR_NOT_SUSPENDED:
+		return "parser not suspended"
+	case XML_ERROR_ABORTED:
+		return "parsing aborted"
+	case XML_ERROR_FINISHED:
+		return "parsing finished"
+	case XML_ERROR_SUSPEND_PE:
+		return "cannot suspend in external parameter entity"
+	case XML_ERROR_RESERVED_PREFIX_XML:
+		return "reserved prefix (xml) must not be undeclared or bound to another namespace name"
+	case XML_ERROR_RESERVED_PREFIX_XMLNS:
+		return "reserved prefix (xmlns) must not be declared or undeclared"
+	case XML_ERROR_RESERVED_NAMESPACE_URI:
+		return "prefix must not be bound to one of the reserved namespace names"
+	case XML_ERROR_INVALID_ARGUMENT:
+		return "invalid argument"
+	case XML_ERROR_NO_BUFFER:
+		return "a successful prior call to function XML_GetBuffer is required"
+	case XML_ERROR_AMPLIFICATION_LIMIT_BREACH:
+		return "limit on input amplification factor (from DTD and entities) breached"
+	case XML_ERROR_NOT_STARTED:
+		return "parser not started"
+	}
+	return ""
+}
+
+func XMLExpatVersion() string {
+	return fmt.Sprintf("expat_%d.%d.%d", XML_MAJOR_VERSION, XML_MINOR_VERSION, XML_MICRO_VERSION)
+}
+
+func (p *Parser) root() *Parser {
+	for p.parentParser != nil {
+		p = p.parentParser
+	}
+	return p
+}
+
+func (p *Parser) allocIncreaseTolerable(increase uint64) bool {
+	root := p.root()
+	if increase == 0 {
+		return true
+	}
+	if ^uint64(0)-root.allocTracker.bytesAllocated < increase {
+		return false
+	}
+	newTotal := root.allocTracker.bytesAllocated + increase
+	if newTotal >= root.allocTracker.activationThresholdBytes {
+		amplification := float64(newTotal) / float64(root.accounting.countBytesDirect)
+		if float32(amplification) > root.allocTracker.maximumAmplificationFactor {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Parser) trackAlloc(increase int) bool {
+	if increase <= 0 {
+		return true
+	}
+	root := p.root()
+	if !p.allocIncreaseTolerable(uint64(increase)) {
+		return false
+	}
+	root.allocTracker.bytesAllocated += uint64(increase)
+	if root.allocTracker.bytesAllocated > root.allocTracker.peakBytesAllocated {
+		root.allocTracker.peakBytesAllocated = root.allocTracker.bytesAllocated
+	}
+	return true
+}
+
+func dtdCreate() *dtd {
+	return &dtd{
+		generalEntities: make(map[string]*entity),
+		elementTypes:    make(map[string]*elementType),
+		attributeIDs:    make(map[string]*attributeID),
+		prefixes:        make(map[string]*prefixT),
+		paramEntities:   make(map[string]*entity),
+		keepProcessing:  true,
+	}
+}
+
+func parserCreate(encodingName xmlString, namespaceSeparator byte, useNS bool, sharedDTD *dtd, parent *Parser) *Parser {
+	p := &Parser{}
+	p.parentParser = parent
+	p.allocTracker.maximumAmplificationFactor = expatAllocTrackerMaxAmplificationDefault
+	p.allocTracker.activationThresholdBytes = expatAllocTrackerThresholdDefault
+	if parent != nil {
+		// Only the root's counters are used.
+		p.allocTracker = parent.root().allocTracker
+	}
+	p.attsSize = initAttsSize
+	p.atts = make([]xmlAttribute, p.attsSize)
+	p.appAtts = make([]xmlString, p.attsSize*2)
+	p.dataBuf = make([]byte, initDataBufSize)
+	if sharedDTD != nil {
+		p.dtd = sharedDTD
+	} else {
+		p.dtd = dtdCreate()
+	}
+	p.namespaceSeparator = '!'
+	p.ns = useNS
+	if useNS {
+		p.namespaceSeparator = namespaceSeparator
+		p.internalEncoding = xmlGetUtf8InternalEncoding(true)
+	} else {
+		p.internalEncoding = xmlGetUtf8InternalEncoding(false)
+	}
+	p.dtd.pool.init(p)
+	p.dtd.entityValuePool.init(p)
+	p.tempPool.init(p)
+	p.temp2Pool.init(p)
+	p.init(encodingName)
+	return p
+}
+
+func ParserCreate(encodingName xmlString) *Parser {
+	return parserCreate(encodingName, 0, false, nil, nil)
+}
+
+func ParserCreateNS(encodingName xmlString, namespaceSeparator byte) *Parser {
+	return parserCreate(encodingName, namespaceSeparator, true, nil, nil)
+}
+
+func (p *Parser) init(encodingName xmlString) {
+	p.processor = prologInitProcessor
+	xmlPrologStateInit(&p.prologState)
+	if encodingName != nil {
+		p.protocolEncodingName = xdup(encodingName)
+	}
+	p.curBase = nil
+	ie, _ := xmlInitEncoding(p.ns, &p.encoding, "")
+	p.initEncoding = *ie
+	if p.ns {
+		p.encoding = initialScanEncodingNS
+	} else {
+		p.encoding = initialScanEncoding
+	}
+	p.userData = nil
+	p.handlerArg = nil
+	p.externalEntityRefHandlerArg = p
+	p.bufferPtr = 0
+	p.bufferEnd = 0
+	p.parseEndByteIndex = 0
+	p.parseEndPtr = 0
+	p.partialTokenBytesBefore = 0
+	p.reparseDeferralEnabled = true
+	p.lastBufferRequestSize = 0
+	p.declElementType = nil
+	p.declAttributeID = nil
+	p.declEntity = nil
+	p.doctypeName = nil
+	p.doctypeSysid = nil
+	p.doctypePubid = nil
+	p.declAttributeType = nil
+	p.declNotationName = nil
+	p.declNotationPublicID = nil
+	p.declAttributeIsCdata = false
+	p.declAttributeIsID = false
+	p.position = position{}
+	p.errorCode = XML_ERROR_NONE
+	p.eventPtr = -1
+	p.eventEndPtr = -1
+	p.positionPtr = -1
+	p.openInternalEntities = nil
+	p.openAttributeEntities = nil
+	p.openValueEntities = nil
+	p.defaultExpandInternalEntities = true
+	p.tagLevel = 0
+	p.tagStack = nil
+	p.inheritedBindings = nil
+	p.nSpecifiedAtts = 0
+	p.unknownEncodingMem = nil
+	p.unknownEncodingRelease = nil
+	p.unknownEncodingData = nil
+	p.parsingStatus.parsing = XML_INITIALIZED
+	p.parsingStatus.finalBuffer = false
+	p.reenter = false
+	p.isParamEntity = false
+	p.useForeignDTD = false
+	p.paramEntityParsing = XML_PARAM_ENTITY_PARSING_NEVER
+	p.hashSecretSalt = [16]byte{}
+	p.hashSecretSaltSet = false
+	p.accounting = accounting{
+		maximumAmplificationFactor: expatBillionLaughsMaxAmplificationDefault,
+		activationThresholdBytes:   expatBillionLaughsThresholdDefault,
+	}
+	p.entityStats = entityStats{}
+}
+
+func (p *Parser) startParsing() bool {
+	// The hash salt affects only C hash-table layout, not Go maps.
+	p.hashSecretSaltSet = true
+	if p.ns {
+		return p.setContext(implicitContext)
+	}
+	return true
+}
+
+func (p *Parser) callProcessor(data []byte, start, end int) (int, XMLError) {
+	haveNow := end - start
+	if p.reparseDeferralEnabled && !p.parsingStatus.finalBuffer {
+		hadBefore := p.partialTokenBytesBefore
+		availableBuffer := p.bufferPtr
+		availableBuffer -= min(availableBuffer, xmlContextBytes)
+		availableBuffer += p.bufferLim - p.bufferEnd
+		enough := haveNow >= 2*hadBefore || p.lastBufferRequestSize > availableBuffer
+		if !enough {
+			return start, XML_ERROR_NONE
+		}
+	}
+	endPtr := start
+	var ret XMLError
+	for {
+		endPtr, ret = p.processor(p, data, endPtr, end)
+		if p.parsingStatus.parsing != XML_PARSING {
+			p.reenter = false
+		}
+		if !p.reenter {
+			break
+		}
+		p.reenter = false
+		if ret != XML_ERROR_NONE {
+			return endPtr, ret
+		}
+	}
+	if ret == XML_ERROR_NONE {
+		if endPtr == start {
+			p.partialTokenBytesBefore = haveNow
+		} else {
+			p.partialTokenBytesBefore = 0
+		}
+	}
+	return endPtr, ret
+}
+
+// GetBuffer is XML_GetBuffer. The returned slice must be filled before
+// ParseBuffer(len, isFinal) is called.
+func (p *Parser) GetBuffer(length int) []byte {
+	if length < 0 {
+		p.errorCode = XML_ERROR_NO_MEMORY
+		return nil
+	}
+	switch p.parsingStatus.parsing {
+	case XML_SUSPENDED:
+		p.errorCode = XML_ERROR_SUSPENDED
+		return nil
+	case XML_FINISHED:
+		p.errorCode = XML_ERROR_FINISHED
+		return nil
+	}
+	p.lastBufferRequestSize = length
+	if length > p.bufferLim-p.bufferEnd || p.buffer == nil {
+		neededSize := length + (p.bufferEnd - p.bufferPtr)
+		keep := p.bufferPtr
+		if keep > xmlContextBytes {
+			keep = xmlContextBytes
+		}
+		neededSize += keep
+		if p.buffer != nil && neededSize <= p.bufferLim {
+			offset := p.bufferPtr - keep
+			if offset > 0 {
+				copy(p.buffer, p.buffer[offset:p.bufferEnd])
+				p.bufferEnd -= offset
+				p.bufferPtr -= offset
+			}
+		} else {
+			bufferSize := p.bufferLim
+			if bufferSize == 0 {
+				bufferSize = initBufferSize
+			}
+			for bufferSize < neededSize {
+				bufferSize *= 2
+			}
+			newBuf := make([]byte, bufferSize)
+			if p.buffer != nil {
+				copy(newBuf, p.buffer[p.bufferPtr-keep:p.bufferEnd])
+			}
+			p.bufferEnd = (p.bufferEnd - p.bufferPtr) + keep
+			p.bufferPtr = keep
+			p.buffer = newBuf
+			p.bufferLim = bufferSize
+		}
+		p.eventPtr = -1
+		p.eventEndPtr = -1
+		p.positionPtr = -1
+	}
+	return p.buffer[p.bufferEnd : p.bufferEnd+length]
+}
+
+func (p *Parser) Parse(s []byte, isFinal bool) XMLStatus {
+	if s == nil && len(s) != 0 {
+		p.errorCode = XML_ERROR_INVALID_ARGUMENT
+		return XML_STATUS_ERROR
+	}
+	switch p.parsingStatus.parsing {
+	case XML_SUSPENDED:
+		p.errorCode = XML_ERROR_SUSPENDED
+		return XML_STATUS_ERROR
+	case XML_FINISHED:
+		p.errorCode = XML_ERROR_FINISHED
+		return XML_STATUS_ERROR
+	case XML_INITIALIZED:
+		if p.parentParser == nil && !p.startParsing() {
+			p.errorCode = XML_ERROR_NO_MEMORY
+			return XML_STATUS_ERROR
+		}
+		fallthrough
+	default:
+		p.parsingStatus.parsing = XML_PARSING
+	}
+	buf := p.GetBuffer(len(s))
+	if buf == nil && len(s) != 0 {
+		return XML_STATUS_ERROR
+	}
+	copy(buf, s)
+	return p.ParseBuffer(len(s), isFinal)
+}
+
+func (p *Parser) ParseBuffer(length int, isFinal bool) XMLStatus {
+	result := XML_STATUS_OK
+	if length < 0 {
+		p.errorCode = XML_ERROR_INVALID_ARGUMENT
+		return XML_STATUS_ERROR
+	}
+	switch p.parsingStatus.parsing {
+	case XML_SUSPENDED:
+		p.errorCode = XML_ERROR_SUSPENDED
+		return XML_STATUS_ERROR
+	case XML_FINISHED:
+		p.errorCode = XML_ERROR_FINISHED
+		return XML_STATUS_ERROR
+	case XML_INITIALIZED:
+		if p.buffer == nil {
+			p.errorCode = XML_ERROR_NO_BUFFER
+			return XML_STATUS_ERROR
+		}
+		if p.parentParser == nil && !p.startParsing() {
+			p.errorCode = XML_ERROR_NO_MEMORY
+			return XML_STATUS_ERROR
+		}
+		fallthrough
+	default:
+		p.parsingStatus.parsing = XML_PARSING
+	}
+
+	start := p.bufferPtr
+	p.positionPtr = start
+	p.bufferEnd += length
+	p.parseEndPtr = p.bufferEnd
+	p.parseEndByteIndex += int64(length)
+	p.parsingStatus.finalBuffer = isFinal
+
+	var endPtr int
+	endPtr, p.errorCode = p.callProcessor(p.buffer, start, p.parseEndPtr)
+	p.bufferPtr = endPtr
+	if p.errorCode != XML_ERROR_NONE {
+		p.eventEndPtr = p.eventPtr
+		p.processor = errorProcessor
+		return XML_STATUS_ERROR
+	}
+	switch p.parsingStatus.parsing {
+	case XML_SUSPENDED:
+		result = XML_STATUS_SUSPENDED
+	case XML_INITIALIZED, XML_PARSING:
+		if isFinal {
+			p.parsingStatus.parsing = XML_FINISHED
+			return result
+		}
+	}
+	if p.encoding != nil && p.positionPtr >= 0 {
+		updatePosition(p.encoding, p.buffer, p.positionPtr, p.bufferPtr, &p.position)
+	}
+	p.positionPtr = p.bufferPtr
+	return result
+}
+
+func (p *Parser) StopParser(resumable bool) XMLStatus {
+	switch p.parsingStatus.parsing {
+	case XML_INITIALIZED:
+		p.errorCode = XML_ERROR_NOT_STARTED
+		return XML_STATUS_ERROR
+	case XML_SUSPENDED:
+		if resumable {
+			p.errorCode = XML_ERROR_SUSPENDED
+			return XML_STATUS_ERROR
+		}
+		p.parsingStatus.parsing = XML_FINISHED
+	case XML_FINISHED:
+		p.errorCode = XML_ERROR_FINISHED
+		return XML_STATUS_ERROR
+	case XML_PARSING:
+		if resumable {
+			if p.isParamEntity {
+				p.errorCode = XML_ERROR_SUSPEND_PE
+				return XML_STATUS_ERROR
+			}
+			p.parsingStatus.parsing = XML_SUSPENDED
+		} else {
+			p.parsingStatus.parsing = XML_FINISHED
+		}
+	}
+	return XML_STATUS_OK
+}
+
+func (p *Parser) ResumeParser() XMLStatus {
+	result := XML_STATUS_OK
+	if p.parsingStatus.parsing != XML_SUSPENDED {
+		p.errorCode = XML_ERROR_NOT_SUSPENDED
+		return XML_STATUS_ERROR
+	}
+	p.parsingStatus.parsing = XML_PARSING
+	p.bufferPtr, p.errorCode = p.callProcessor(p.buffer, p.bufferPtr, p.parseEndPtr)
+	if p.errorCode != XML_ERROR_NONE {
+		p.eventEndPtr = p.eventPtr
+		p.processor = errorProcessor
+		return XML_STATUS_ERROR
+	}
+	switch p.parsingStatus.parsing {
+	case XML_SUSPENDED:
+		result = XML_STATUS_SUSPENDED
+	case XML_INITIALIZED, XML_PARSING:
+		if p.parsingStatus.finalBuffer {
+			p.parsingStatus.parsing = XML_FINISHED
+			return result
+		}
+	}
+	if p.encoding != nil && p.positionPtr >= 0 {
+		updatePosition(p.encoding, p.buffer, p.positionPtr, p.bufferPtr, &p.position)
+	}
+	p.positionPtr = p.bufferPtr
+	return result
+}
+
+func (p *Parser) GetErrorCode() XMLError { return p.errorCode }
+
+func (p *Parser) GetCurrentByteIndex() int64 {
+	if p.eventPtr < 0 {
+		return -1
+	}
+	return p.parseEndByteIndex - int64(p.parseEndPtr-p.eventPtr)
+}
+
+func (p *Parser) GetCurrentByteCount() int {
+	if p.eventEndPtr < 0 || p.eventPtr < 0 {
+		return 0
+	}
+	return p.eventEndPtr - p.eventPtr
+}
+
+func (p *Parser) updateEventPosition() {
+	if p.eventPtr >= 0 && p.positionPtr >= 0 && p.eventPtr >= p.positionPtr && p.encoding != nil {
+		updatePosition(p.encoding, p.buffer, p.positionPtr, p.eventPtr, &p.position)
+		p.positionPtr = p.eventPtr
+	}
+}
+
+func (p *Parser) GetCurrentLineNumber() uint64 {
+	p.updateEventPosition()
+	return p.position.lineNumber + 1
+}
+
+func (p *Parser) GetCurrentColumnNumber() uint64 {
+	p.updateEventPosition()
+	return p.position.columnNumber
+}
+
+func (p *Parser) SetBillionLaughsAttackProtectionMaximumAmplification(v float32) bool {
+	if p.parentParser != nil || v != v || v < 1.0 {
+		return false
+	}
+	p.accounting.maximumAmplificationFactor = v
+	return true
+}
+
+func (p *Parser) SetBillionLaughsAttackProtectionActivationThreshold(v uint64) bool {
+	if p.parentParser != nil {
+		return false
+	}
+	p.accounting.activationThresholdBytes = v
+	return true
+}
+
+func (p *Parser) SetAllocTrackerMaximumAmplification(v float32) bool {
+	if p.parentParser != nil || v != v || v < 1.0 {
+		return false
+	}
+	p.allocTracker.maximumAmplificationFactor = v
+	return true
+}
+
+func (p *Parser) SetAllocTrackerActivationThreshold(v uint64) bool {
+	if p.parentParser != nil {
+		return false
+	}
+	p.allocTracker.activationThresholdBytes = v
+	return true
+}
+
+func (p *Parser) SetReparseDeferralEnabled(enabled bool) bool {
+	// C's XML_SetReparseDeferralEnabled accepts the change at any time,
+	// mid-parse included; only the argument validation can fail.
+	p.reparseDeferralEnabled = enabled
+	return true
+}
