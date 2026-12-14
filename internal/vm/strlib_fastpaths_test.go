@@ -412,3 +412,67 @@ for kind, odd in (('latin1', b'\xe9'), ('utf8-2', b'\xc3\xa9'), ('invalid', b'\x
     print(kind, n, digest(out))
 `)
 }
+
+// TestSreFinditerBufferExportSameAsCPython checks that a bytearray cannot be
+// resized while a finditer() iterator over it is held by a local, a loop or
+// a variable that is read again, and can be once the iterator is exhausted
+// (test_re's test_keep_buffer, and the same through a for loop).
+func TestSreFinditerBufferExportSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import re, gc
+
+b = bytearray(b'x')
+it = re.finditer(b'a', b)
+try:
+    b.extend(b'x' * 400)
+except BufferError as e:
+    print('BufferError', e)
+print(list(it))
+del it
+gc.collect()
+b.extend(b'x' * 400)
+print(len(b))
+
+def loop():
+    b = bytearray(b'xaxa')
+    out = []
+    for m in re.finditer(b'a', b):
+        try:
+            b.extend(b'y' * 400)
+            out.append('resized')
+        except BufferError:
+            out.append('BufferError')
+    b.extend(b'y' * 400)
+    return out, len(b)
+print(loop())
+
+def kept():
+    b = bytearray(b'xaxa')
+    it = re.finditer(b'a', b)
+    next(it)
+    try:
+        b.extend(b'y' * 400)
+        r = 'resized'
+    except BufferError:
+        r = 'BufferError'
+    rest = list(it)
+    b.extend(b'y' * 400)
+    return r, len(rest), len(b)
+print(kept())
+
+def mapped():
+    b = bytearray(b'xaxa')
+    ms = list(re.finditer(b'a', b))   # exhausted: no export
+    b.extend(b'y' * 400)
+    return len(ms), len(b)
+print(mapped())
+
+def pattern_calls():
+    b = bytearray(b'xaxa')
+    p = re.compile(b'a')
+    p.search(b); p.findall(b); p.sub(b'-', b); p.split(b)
+    b.extend(b'y' * 400)
+    return len(b)
+print(pattern_calls())
+`)
+}
