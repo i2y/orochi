@@ -73,3 +73,53 @@ func TestLiveInRegistersHandlerEntryWrite(t *testing.T) {
 		t.Errorf("r1's old value is live into the handler that overwrites it")
 	}
 }
+
+// TestForIterIteratorLiveThroughBody checks that a for loop's iterator is
+// live in the whole body, also when the body ends in a break or a return and
+// no path leads back to the FOR_ITER: CPython keeps the iterator on the
+// stack there, and the register compactor must not give its register to a
+// temporary of the body.
+func TestForIterIteratorLiveThroughBody(t *testing.T) {
+	// 0: r0 = None  1: r0 = iter(r0)  2: r1 = next(r0), or go to 6
+	// 3: r2 = bool(r1)  4: r3 = bool(r2)  5: return r3 (the body never
+	// loops)  6: return r0 (after the loop)
+	build := func() *Code {
+		return &Code{
+			NRegs: 4,
+			Instrs: []Instr{
+				{Op: OpLoadNone, A: 0},
+				{Op: OpGetIter, A: 0, B: 0},
+				{Op: OpForIter, A: 1, B: 0, C: 6},
+				{Op: OpToBool, A: 2, B: 1},
+				{Op: OpToBool, A: 3, B: 2},
+				{Op: OpReturn, A: 3},
+				{Op: OpReturn, A: 1},
+			},
+		}
+	}
+	co := build()
+	exact := LiveInRegisters(co, 0)
+	for pc, want := range []bool{false, true, true, true, true, true, false} {
+		if got := liveAt(exact, pc, 0); got != want {
+			t.Errorf("exact: the iterator r0 is live before %d: %v, want %v", pc, got, want)
+		}
+	}
+	compact, _ := compactLiveness(co, 0)
+	for pc, want := range []bool{false, true, true, true, true, true, false} {
+		if got := liveAt(compact, pc, 0); got != want {
+			t.Errorf("compactor: the iterator r0 is live before %d: %v, want %v", pc, got, want)
+		}
+	}
+
+	// The compactor keeps the iterator's register apart from the registers
+	// the body writes.
+	CompactRegisters(co)
+	for pc := 3; pc <= 4; pc++ {
+		if co.Instrs[pc].A == co.Instrs[2].B {
+			t.Errorf("the body's instruction %d writes r%d, the register of the iterator", pc, co.Instrs[pc].A)
+		}
+	}
+	if co.Instrs[2].A == co.Instrs[2].B {
+		t.Errorf("FOR_ITER writes its item into r%d, the register of the iterator", co.Instrs[2].A)
+	}
+}

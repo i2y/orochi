@@ -4,7 +4,7 @@ package vm
 
 // embeddedStdlibBootstrapFingerprint is the bytecode-format fingerprint
 // for which embeddedStdlibBootstrapMarshaled was marshaled.
-const embeddedStdlibBootstrapFingerprint = "dd7643b9094509f64b464fcffbefe2413d17c8f9aa311c28b7dcbd5b42fa2b33"
+const embeddedStdlibBootstrapFingerprint = "fb54cecef0f1f9b3061a3611ec5d6348399745703903edd1e2b624075554f8a2"
 
 // embeddedStdlibBootstrapMarshaled is the marshal encoding of the
 // embedded standard-library importer's compiled bootstrap.

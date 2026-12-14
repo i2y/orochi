@@ -199,6 +199,27 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 			}
 		}
 	}
+	// CPython keeps a for loop's iterator on the evaluation stack for the
+	// whole body, whether or not control can come back to the FOR_ITER:
+	// an iterator that holds a buffer, or an object a weak reference watches,
+	// is still referenced while a body that ends in break or return runs.
+	// The registers have no stack to say so, and a body that cannot reach
+	// the next FOR_ITER does not read the iterator again, so the iterator
+	// counts as used by every instruction of the body, which ends where
+	// FOR_ITER goes on exhaustion. The register is then neither reused
+	// by the compactor nor treated as dead by an observer of the frame.
+	for pc, ins := range co.Instrs {
+		if ins.Op != OpForIter || !keepTemp(ins.B) {
+			continue
+		}
+		end := int(ins.C)
+		if end > n {
+			end = n
+		}
+		for q := pc + 1; q < end; q++ {
+			setBit(uses[q], ins.B)
+		}
+	}
 	handlerDefs := make([][]uint64, n)
 	for i := range handlerDefs {
 		handlerDefs[i] = bitset(total)
