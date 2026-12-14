@@ -648,3 +648,23 @@ for spec in ['N', '.2N', '10N', ',N', 'nN', 'n']:
         print([(x.category.__name__, str(x.message)) for x in w])
 `)
 }
+
+// Decimal.imag is an exact Decimal even for a subclass; the other results
+// of the methods keep the exact type too.
+func TestDecimalImagTypeOfSubclass(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+class Sub(Decimal):
+    pass
+s = Sub('12.5')
+show('imag', lambda: (s.imag, type(s.imag).__name__))
+show('real', lambda: (s.real, type(s.real).__name__, s.real is s))
+show('conjugate', lambda: (type(s.conjugate()).__name__, s.conjugate() is s))
+show('canonical', lambda: type(s.canonical()).__name__)
+show('abs', lambda: type(abs(s)).__name__)
+show('copy_abs', lambda: type(s.copy_abs()).__name__)
+show('radix', lambda: type(s.radix()).__name__)
+show('max', lambda: type(s.max(1)).__name__)
+show('ctx-radix', lambda: type(Context().radix()).__name__)
+show('imag-plain', lambda: (Decimal('3').imag, type(Decimal('3').imag).__name__))
+`)
+}

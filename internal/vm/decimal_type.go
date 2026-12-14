@@ -580,12 +580,8 @@ func init() {
 		TpGetset: []PyGetSetDef{
 			{Name: "real", Get: func(ts *ThreadState, self Value, closure any) Value { return self }},
 			{Name: "imag", Get: func(ts *ThreadState, self Value, closure any) Value {
-				r := newDecimalObject(ts, Py_TYPE(self))
-				if r.IsNULL() {
-					return NULL
-				}
-				asDecimal(r).dec = mpdec.Settriple(mpdec.MPD_POS, 0, 0)
-				return r
+				// dec_imag allocates an exact Decimal, whatever the type of self.
+				return PyDec_FromMpd(ts, mpdec.Settriple(mpdec.MPD_POS, 0, 0), nil)
 			}},
 		},
 		TpNew:  decNew,
