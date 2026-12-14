@@ -111,8 +111,15 @@ func list_resize(ts *ThreadState, self *ListObject, newsize int) int {
 	*/
 	if allocated >= newsize && newsize >= (allocated>>1) {
 		// Py_SET_SIZE(self, newsize)
-		if newsize < len(self.ObItem) {
-			clear(self.ObItem[newsize:])
+		// orochi: the slots past the new size are cleared, as the list must
+		// not keep what it dropped alive; one slot, which a pop or a
+		// del of the last item leaves, is a store (clear is a call).
+		if n := len(self.ObItem); newsize < n {
+			if newsize == n-1 {
+				self.ObItem[newsize] = NULL
+			} else {
+				clear(self.ObItem[newsize:])
+			}
 		}
 		self.ObItem = self.ObItem[:newsize]
 		return 0
