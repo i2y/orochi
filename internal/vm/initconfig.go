@@ -52,6 +52,7 @@ package vm
 
 import (
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -599,6 +600,15 @@ type PyConfig struct {
 	// Environ is the environment as os.Environ() gives it; nil means the
 	// process's environment.
 	Environ []string
+
+	// EmbeddedStdlib is a standard library in an fs.FS, rooted as CPython's
+	// Lib is, and EmbeddedStdlibCacheDir its optional checked-hash bytecode
+	// cache directory. They are orochi's embedding support, not PyConfig
+	// members. EmbeddedStdlibIsFallback is set for the command: a real library
+	// found by the path configuration then takes precedence.
+	EmbeddedStdlib           fs.FS
+	EmbeddedStdlibCacheDir   string
+	EmbeddedStdlibIsFallback bool
 
 	// runtime is the state of the run that reads the configuration and
 	// initializes the interpreter (CPython's _PyRuntime): see

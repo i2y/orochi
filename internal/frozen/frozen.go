@@ -7,13 +7,16 @@
 // copied by tools/gen-frozen.sh; lib/LICENSE is CPython's license, under
 // which they are distributed.
 //
-// go generate regenerates frozen_code.go (tools/gen-frozen-code). It is
-// committed, because go build does not run go generate; a test of internal/vm
-// fails, naming this command, when it no longer matches what the compiler
-// produces. Run it after every change of the compiler's output or of
-// PYC_MAGIC_NUMBER.
+// go generate regenerates frozen_code.go (tools/gen-frozen-code), and with it
+// the marshaled bootstrap of the embedded standard-library importer
+// (internal/vm/embedded_stdlib_code.go, tools/gen-embedded-bootstrap). Both
+// are committed, because go build does not run go generate; a test of
+// internal/vm fails, naming this command, when either no longer matches what
+// the compiler produces. Run it after every change of the compiler's output
+// or of PYC_MAGIC_NUMBER.
 //
 //go:generate go run -buildvcs=false ../../tools/gen-frozen-code
+//go:generate go run -buildvcs=false ../../tools/gen-embedded-bootstrap
 
 package frozen
 

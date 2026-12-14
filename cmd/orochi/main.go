@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/i2y/orochi/internal/vm"
+	"github.com/i2y/orochi/stdlib"
 )
 
 func main() {
@@ -43,7 +44,11 @@ func main() {
 		}
 		profile = f
 	}
-	status := vm.Py_BytesMain(os.Args, os.Stdin, os.Stdout, os.Stderr)
+	cacheDir := ""
+	if userCacheDir, err := os.UserCacheDir(); err == nil {
+		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
+	}
+	status := vm.Py_BytesMainWithEmbeddedStdlib(os.Args, os.Stdin, os.Stdout, os.Stderr, stdlib.FS, cacheDir)
 	vm.PairStatsDump()
 	if profile != nil {
 		pprof.StopCPUProfile()

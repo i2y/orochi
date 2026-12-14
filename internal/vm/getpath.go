@@ -146,7 +146,11 @@ func getpath_isdir(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	st, ok := getpathStat(pathobj)
-	return PyBool_FromLong(ok && st.IsDir())
+	if ok {
+		return PyBool_FromLong(st.IsDir())
+	}
+	path := PyUnicode_AsUTF8(asStr(pathobj))
+	return PyBool_FromLong(embeddedVirtualIsDir(&ts.interp.config.PyConfig, path))
 }
 
 // getpath_isfile reports whether path exists and is a file.
@@ -156,10 +160,14 @@ func getpath_isfile(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	st, ok := getpathStat(pathobj)
-	if MS_WINDOWS {
-		return PyBool_FromLong(ok && !st.IsDir())
+	if ok {
+		if MS_WINDOWS {
+			return PyBool_FromLong(!st.IsDir())
+		}
+		return PyBool_FromLong(st.Mode().IsRegular())
 	}
-	return PyBool_FromLong(ok && st.Mode().IsRegular())
+	path := PyUnicode_AsUTF8(asStr(pathobj))
+	return PyBool_FromLong(embeddedVirtualIsFile(&ts.interp.config.PyConfig, path))
 }
 
 // getpath_isxfile reports whether path exists and is an executable file.

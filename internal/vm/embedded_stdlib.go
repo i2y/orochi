@@ -1,0 +1,360 @@
+// orochi's importer of a standard library held in an fs.FS. It is modeled
+// on zipimport: a path hook recognizes the virtual standard-library
+// directory, and its loader provides source, data, filenames, packages and
+// importlib.resources traversal. Embedded files have no modification time,
+// so the optional cache uses checked-hash pyc files (PEP 552).
+
+package vm
+
+import (
+	_ "embed"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// embeddedStdlibRel returns the relative standard-library path of the
+// platform ("lib/python3.14" on POSIX, "Lib" on Windows), with the path
+// separator of the platform.
+func embeddedStdlibRel(config *PyConfig) string {
+	if MS_WINDOWS {
+		return "Lib"
+	}
+	platlibdir := PLATLIBDIR
+	if config != nil && config.Platlibdir != nil && *config.Platlibdir != "" {
+		platlibdir = *config.Platlibdir
+	}
+	return platlibdir + string(SEP) + "python3.14" + ABI_THREAD
+}
+
+// embeddedStdlibSplit splits path into the installation prefix and the
+// path inside its standard-library directory when path is under a
+// standard <prefix>/lib/python3.14 layout.
+func embeddedStdlibSplit(config *PyConfig, path string) (prefix, inner string, ok bool) {
+	rel := embeddedStdlibRel(config)
+	sep := string(SEP)
+	needle := sep + rel
+	searchPath := path
+	searchNeedle := needle
+	if MS_WINDOWS {
+		searchPath = strings.ReplaceAll(searchPath, "/", `\`)
+		searchNeedle = strings.ReplaceAll(searchNeedle, "/", `\`)
+		idx := strings.LastIndex(strings.ToLower(searchPath), strings.ToLower(searchNeedle))
+		if idx < 0 {
+			return "", "", false
+		}
+		return splitEmbeddedStdlibAt(path, idx, len(needle))
+	}
+	idx := strings.LastIndex(searchPath, searchNeedle)
+	if idx < 0 {
+		return "", "", false
+	}
+	return splitEmbeddedStdlibAt(path, idx, len(needle))
+}
+
+func splitEmbeddedStdlibAt(path string, idx, needleLen int) (prefix, inner string, ok bool) {
+	sep := string(SEP)
+	rest := path[idx+needleLen:]
+	if rest != "" && !strings.HasPrefix(rest, sep) {
+		return "", "", false
+	}
+	prefix = path[:idx]
+	if prefix == "" && !MS_WINDOWS {
+		prefix = sep
+	}
+	inner = strings.TrimPrefix(rest, sep)
+	return prefix, inner, true
+}
+
+// embeddedRealStdlibAt reports whether prefix physically has either
+// platform-independent landmark of getpath.py.
+func embeddedRealStdlibAt(config *PyConfig, prefix string) bool {
+	rel := embeddedStdlibRel(config)
+	for _, name := range []string{"os.py", "os.pyc"} {
+		path := getpath_joinpath_go(prefix, getpath_joinpath_go(rel, name))
+		st, err := os.Stat(path)
+		if err == nil && st.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+// embeddedVirtualCandidate reports whether the embedded library may answer
+// for a landmark under prefix. The virtual installation uses the build's
+// installation prefix, as CPython's fallback path configuration does; a
+// real installation found next to the executable or through PYTHONHOME is
+// found by the unmodified search before that fallback. On Windows, where
+// the build prefix is empty, the executable's own directory is the
+// installation prefix, as it is for an installed python.exe.
+func embeddedVirtualCandidate(config *PyConfig, prefix string) bool {
+	if config == nil || config.EmbeddedStdlib == nil {
+		return false
+	}
+	if PREFIX != "" && prefix == PREFIX {
+		return true
+	}
+	if EXEC_PREFIX != "" && prefix == EXEC_PREFIX {
+		return true
+	}
+	if MS_WINDOWS && config.Executable != nil && *config.Executable != "" {
+		return prefix == filepath.Dir(*config.Executable)
+	}
+	return false
+}
+
+// embeddedVirtualIsFile answers getpath.py's isfile for the embedded
+// library's platform-independent landmarks.
+func embeddedVirtualIsFile(config *PyConfig, path string) bool {
+	prefix, inner, ok := embeddedStdlibSplit(config, path)
+	if !ok || !embeddedVirtualCandidate(config, prefix) {
+		return false
+	}
+	if inner != "os.py" && inner != "os.pyc" {
+		return false
+	}
+	rel := strings.ReplaceAll(inner, string(SEP), "/")
+	st, err := fs.Stat(config.EmbeddedStdlib, rel)
+	return err == nil && !st.IsDir()
+}
+
+// embeddedVirtualIsDir answers getpath.py's isdir for the embedded
+// standard-library directory and its platform-dependent lib-dynload
+// landmark. lib-dynload is virtual even though the fs.FS has no such
+// directory: orochi's extension modules are built in.
+func embeddedVirtualIsDir(config *PyConfig, path string) bool {
+	prefix, inner, ok := embeddedStdlibSplit(config, path)
+	if ok {
+		if !embeddedVirtualCandidate(config, prefix) {
+			return false
+		}
+		if inner == "" {
+			st, err := fs.Stat(config.EmbeddedStdlib, ".")
+			return err == nil && st.IsDir()
+		}
+		if !MS_WINDOWS && inner == "lib-dynload" {
+			// A real but incomplete installation keeps CPython's exec_prefix
+			// warning when the embedded library is only a fallback.
+			if config.EmbeddedStdlibIsFallback && embeddedRealStdlibAt(config, prefix) {
+				return false
+			}
+			return true
+		}
+		rel := strings.ReplaceAll(inner, string(SEP), "/")
+		st, err := fs.Stat(config.EmbeddedStdlib, rel)
+		return err == nil && st.IsDir()
+	}
+	if MS_WINDOWS {
+		// Windows' platform-dependent landmark is <prefix>\DLLs, outside Lib.
+		sep := string(SEP)
+		suffix := sep + PLATLIBDIR
+		if strings.HasSuffix(strings.ToLower(path), strings.ToLower(suffix)) {
+			prefix := path[:len(path)-len(suffix)]
+			if prefix == "" {
+				prefix = sep
+			}
+			return embeddedVirtualCandidate(config, prefix)
+		}
+	}
+	return false
+}
+
+// embeddedStat returns 1 for a file, 2 for a directory and 0 for nothing.
+func embeddedStdlibStat(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	name, _ := PyUnicode_AsGoString(args[0])
+	st, err := fs.Stat(ts.interp.config.EmbeddedStdlib, name)
+	if err != nil {
+		return PyLong_FromLong(0)
+	}
+	if st.IsDir() {
+		return PyLong_FromLong(2)
+	}
+	return PyLong_FromLong(1)
+}
+
+func embeddedStdlibRead(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	name, _ := PyUnicode_AsGoString(args[0])
+	data, err := fs.ReadFile(ts.interp.config.EmbeddedStdlib, name)
+	if err != nil {
+		PyErr_SetString(ts, PyExc_OSError, err.Error())
+		return NULL
+	}
+	return PyBytes_FromString(string(data))
+}
+
+func embeddedStdlibListdir(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	name, _ := PyUnicode_AsGoString(args[0])
+	if name == "" {
+		name = "."
+	}
+	entries, err := fs.ReadDir(ts.interp.config.EmbeddedStdlib, name)
+	if err != nil {
+		PyErr_SetString(ts, PyExc_OSError, err.Error())
+		return NULL
+	}
+	items := make([]Value, 0, len(entries))
+	for _, entry := range entries {
+		items = append(items, PyUnicode_FromString(entry.Name()))
+	}
+	return PyTuple_Pack(items...)
+}
+
+func embeddedCacheRead(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	name, _ := PyUnicode_AsGoString(args[0])
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return Py_None
+	}
+	return PyBytes_FromString(string(data))
+}
+
+func embeddedCacheWrite(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 2 || !PyUnicode_Check(args[0]) || !PyBytes_Check(args[1]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	name, _ := PyUnicode_AsGoString(args[0])
+	data := PyBytes_AS_STRING(args[1])
+	if err := os.MkdirAll(filepath.Dir(name), 0o777); err != nil {
+		return Py_False
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(name), ".tmp-orochi-*")
+	if err != nil {
+		return Py_False
+	}
+	tmpName := tmp.Name()
+	ok := false
+	defer func() {
+		tmp.Close()
+		if !ok {
+			os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.WriteString(data); err != nil {
+		return Py_False
+	}
+	if err := tmp.Close(); err != nil {
+		return Py_False
+	}
+	if err := os.Rename(tmpName, name); err != nil {
+		return Py_False
+	}
+	ok = true
+	return Py_True
+}
+
+// embeddedStdlibPythonSource is the bootstrap of the fs.FS importer. Its
+// marshaled code is in embedded_stdlib_code.go.
+//
+//go:embed embedded_stdlib.py
+var embeddedStdlibPythonSource string
+
+var embeddedStdlibMethods = []PyMethodDef{
+	{MlName: "_embedded_stat", MlMeth: methFastcall(embeddedStdlibStat), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_read", MlMeth: methFastcall(embeddedStdlibRead), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_listdir", MlMeth: methFastcall(embeddedStdlibListdir), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_cache_read", MlMeth: methFastcall(embeddedCacheRead), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_cache_write", MlMeth: methFastcall(embeddedCacheWrite), MlFlags: METH_FASTCALL},
+}
+
+// embeddedStdlibRoot returns the virtual standard-library directory.
+func embeddedStdlibRoot(config *PyConfig) string {
+	if config.StdlibDir != nil && *config.StdlibDir != "" {
+		return *config.StdlibDir
+	}
+	return filepath.Join(PREFIX, "lib", "python3.14")
+}
+
+// installEmbeddedStdlib installs the fs.FS importer before the encodings
+// import. It returns -1 with an exception set on error.
+func installEmbeddedStdlib(ts *ThreadState) int {
+	config := &ts.interp.config.PyConfig
+	if config.EmbeddedStdlib == nil {
+		return 0
+	}
+	root := embeddedStdlibRoot(config)
+	if config.EmbeddedStdlibIsFallback {
+		if st, err := os.Stat(root); err == nil && st.IsDir() {
+			return 0
+		}
+	}
+
+	path := PySys_GetObject(ts, "path")
+	if path.IsNULL() || !PyList_Check(path) {
+		PyErr_SetString(ts, PyExc_SystemError, "sys.path is not a list")
+		return -1
+	}
+	rootValue := PyUnicode_FromString(root)
+	seen := false
+	for _, item := range asList(path).ObItem {
+		if PyUnicode_Check(item) {
+			s, _ := PyUnicode_AsGoString(item)
+			if s == root {
+				seen = true
+				break
+			}
+		}
+	}
+	if !seen {
+		if PyList_Append(ts, path, rootValue) < 0 {
+			return -1
+		}
+	}
+
+	dict := PyDict_New()
+	if dict.IsNULL() {
+		return -1
+	}
+	builtins := PyEval_GetBuiltins(ts)
+	if builtins == nil || PyDict_SetItemString(ts, dict, "__builtins__", builtins.value()) < 0 {
+		return -1
+	}
+	for i := range embeddedStdlibMethods {
+		m := &embeddedStdlibMethods[i]
+		fn := PyCFunction_NewEx(m, NULL, NULL)
+		if fn.IsNULL() || PyDict_SetItemString(ts, dict, m.MlName, fn) < 0 {
+			return -1
+		}
+	}
+	vals := map[string]Value{
+		"_embedded_root":      rootValue,
+		"_embedded_cache_dir": PyUnicode_FromString(config.EmbeddedStdlibCacheDir),
+		"_embedded_sep":       PyUnicode_FromString(string(os.PathSeparator)),
+	}
+	for name, value := range vals {
+		if PyDict_SetItemString(ts, dict, name, value) < 0 {
+			return -1
+		}
+	}
+	var co Value
+	if embeddedStdlibBootstrapFingerprint == currentFrozenCodeFingerprint() {
+		co = PyMarshal_ReadTrustedObjectFromString(ts, embeddedStdlibBootstrapMarshaled)
+	} else {
+		noteFrozenSourceCompilation()
+		co = Py_CompileStringObject(ts, []byte(embeddedStdlibPythonSource), PyUnicode_FromString("<embedded stdlib>"), Py_file_input, nil, 0)
+	}
+	if co.IsNULL() {
+		return -1
+	}
+	if r := PyEval_EvalCode(ts, co, asDict(dict), dict); r.IsNULL() {
+		return -1
+	}
+	return 0
+}

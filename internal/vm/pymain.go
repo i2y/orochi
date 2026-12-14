@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"syscall"
@@ -67,6 +68,9 @@ func pymain_init(runtime *_PyRuntimeState, args *_PyArgv) (*ThreadState, PyStatu
 	config.Stdout = runtime.stdout
 	config.Stderr = runtime.stderr
 	config.Environ = runtime.environ
+	config.EmbeddedStdlib = runtime.embeddedStdlib
+	config.EmbeddedStdlibCacheDir = runtime.embeddedStdlibCacheDir
+	config.EmbeddedStdlibIsFallback = runtime.embeddedStdlib != nil
 
 	/* pass NULL as the config: config is read from command line arguments,
 	   environment variables, configuration files */
@@ -749,8 +753,16 @@ func Py_RunMain(ts *ThreadState) int {
 // environment environ (nil: the process's); see the top of
 // pylifecycle.go.
 func pymain_main(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string) int {
+	return pymainMainEmbedded(args, stdin, stdout, stderr, environ, nil, "")
+}
+
+// pymainMainEmbedded is pymain_main with the embedded standard library of
+// a single-binary command.
+func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string) int {
 	runtime := new(_PyRuntimeState)
 	_PyRuntimeState_Init(runtime, stdin, stdout, stderr, environ)
+	runtime.embeddedStdlib = embeddedStdlib
+	runtime.embeddedStdlibCacheDir = cacheDir
 	return runUnwindingExit(runtime, func() int {
 		tstate, status := pymain_init(runtime, args)
 		if _PyStatus_IS_EXIT(status) {
@@ -804,6 +816,17 @@ func Py_Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // stdout or stderr is lost.
 func Py_BytesMain(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return py_BytesMain(args, stdin, stdout, stderr, nil)
+}
+
+// Py_BytesMainWithEmbeddedStdlib is Py_BytesMain for a single-binary
+// command: library is used when the path configuration finds no real
+// standard library, and cacheDir is its checked-hash bytecode cache.
+func Py_BytesMainWithEmbeddedStdlib(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string) int {
+	_args := _PyArgv{
+		UseBytesArgv: 1,
+		BytesArgv:    args,
+		WcharArgv:    nil}
+	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir)
 }
 
 // py_BytesMain is Py_BytesMain with the environment environ (nil: the

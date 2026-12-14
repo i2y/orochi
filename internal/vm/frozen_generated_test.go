@@ -92,3 +92,25 @@ func TestFrozenCodeFingerprintMismatchFallsBack(t *testing.T) {
 		t.Fatal("a fingerprint mismatch did not compile any frozen source")
 	}
 }
+
+// TestEmbeddedStdlibBootstrapGenerated checks that
+// embedded_stdlib_code.go is what the current compiler produces for
+// embedded_stdlib.py, the importer of the embedded standard library.
+// Regenerate it with: go generate ./internal/frozen
+func TestEmbeddedStdlibBootstrapGenerated(t *testing.T) {
+	ts := newGeneratorThreadState(t)
+	if want := bytecode.FormatFingerprint(uint32(PYC_MAGIC_NUMBER)); embeddedStdlibBootstrapFingerprint != want {
+		t.Errorf("generated bootstrap fingerprint is %s, want %s; run: go generate ./internal/frozen", embeddedStdlibBootstrapFingerprint, want)
+	}
+	co := Py_CompileStringObject(ts, []byte(embeddedStdlibPythonSource), PyUnicode_FromString("<embedded stdlib>"), Py_file_input, nil, 0)
+	if co.IsNULL() {
+		t.Fatal("compiling embedded_stdlib.py failed")
+	}
+	data := PyMarshal_WriteObjectToString(ts, co, Py_MARSHAL_VERSION)
+	if data.IsNULL() {
+		t.Fatal("marshaling embedded_stdlib.py failed")
+	}
+	if embeddedStdlibBootstrapMarshaled != PyBytes_AS_STRING(data) {
+		t.Error("embedded_stdlib_code.go does not match embedded_stdlib.py and the compiler; run: go generate ./internal/frozen")
+	}
+}

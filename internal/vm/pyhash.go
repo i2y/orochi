@@ -62,6 +62,11 @@ func _Py_KeyedHash(key uint64, src string) uint64 {
 	return siphash13(key, 0, src)
 }
 
+// PyKeyedHash is _Py_KeyedHash for orochi's build-time generators.
+func PyKeyedHash(key uint64, src string) uint64 {
+	return _Py_KeyedHash(key, src)
+}
+
 func siphash13(k0, k1 uint64, src string) uint64 {
 	srcSz := len(src)
 	b := uint64(srcSz) << 56

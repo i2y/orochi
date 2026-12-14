@@ -76,6 +76,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"unsafe"
@@ -133,6 +134,12 @@ type _PyRuntimeState struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	environ        []string
+
+	// embeddedStdlib and embeddedStdlibCacheDir are the standard library
+	// and bytecode cache of a single-binary command run (nil and empty in
+	// other runs).
+	embeddedStdlib         fs.FS
+	embeddedStdlibCacheDir string
 
 	// lc_ctype is the C library's LC_CTYPE locale of the run (see
 	// setlocale): its name, setlocale(LC_CTYPE, NULL), and its codeset,
@@ -954,6 +961,15 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		if _PyStatus_EXCEPTION(status) {
 			return status
 		}
+	}
+
+	// The embedded standard library's path hook must be in place before
+	// the encodings import, the first import of the standard library. Its
+	// importers need _io, so it is limited to the same platforms as the
+	// external importers.
+	if ioModuleBuilt && installEmbeddedStdlib(tstate) < 0 {
+		PyErr_Print(tstate)
+		return _PyStatus_ERR("embedded standard library setup failed")
 	}
 
 	// orochi: _PyFaulthandler_Init: see the top of the file.

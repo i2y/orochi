@@ -1,0 +1,351 @@
+package vm
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// embeddedTestConfig returns a command-like configuration whose executable
+// is dir/bin/orochi, with the standard library in os.DirFS.
+func embeddedTestConfig(t *testing.T, prefix string) *PyConfig {
+	t.Helper()
+	bin := filepath.Join(prefix, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(bin, "orochi")
+	if err := os.WriteFile(exe, []byte("not a real interpreter\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := new(PyConfig)
+	PyConfig_InitPythonConfig(config)
+	config.ProgramName = &exe
+	config.Executable = &exe
+	config.Environ = []string{}
+	config.SiteImport = 0
+	config.WriteBytecode = 0
+	config.EmbeddedStdlib = os.DirFS(testStdlibDir)
+	config.EmbeddedStdlibIsFallback = true
+	return config
+}
+
+func TestEmbeddedStdlibFallbackPathConfig(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	virtualPrefix := filepath.Join(t.TempDir(), "missing")
+	PREFIX = virtualPrefix
+	EXEC_PREFIX = virtualPrefix
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	const src = `import sys, json, sysconfig
+print("prefix", sys.prefix)
+print("exec_prefix", sys.exec_prefix)
+print("stdlib_dir", sys._stdlib_dir)
+print("path", repr(sys.path))
+print("json_file", json.__file__)
+print("loader", type(json.__spec__.loader).__name__)
+print("sysconfig", sysconfig.get_path("stdlib"))
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("stderr %q, want empty", stderr)
+	}
+	root := filepath.Join(virtualPrefix, "lib", "python3.14")
+	for _, want := range []string{
+		"prefix " + virtualPrefix,
+		"exec_prefix " + virtualPrefix,
+		"stdlib_dir " + root,
+		"json_file " + filepath.Join(root, "json", "__init__.py"),
+		"loader _EmbeddedImporter",
+		"sysconfig " + root,
+	} {
+		if !strings.Contains(stdout, want+"\n") {
+			t.Errorf("stdout does not contain %q:\n%s", want, stdout)
+		}
+	}
+}
+
+func TestEmbeddedStdlibRealInstallationWins(t *testing.T) {
+	prefix := filepath.Join(t.TempDir(), "install")
+	if err := makeTestPythonhome(prefix, testStdlibDir, "lib"); err != nil {
+		t.Fatal(err)
+	}
+	config := embeddedTestConfig(t, prefix)
+	const src = `import json
+print(type(json.__spec__.loader).__name__)
+print(json.__file__)
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	wantFile := filepath.Join(prefix, "lib", "python3.14", "json", "__init__.py")
+	want := "SourceFileLoader\n" + wantFile + "\n"
+	if stdout != want {
+		t.Errorf("stdout %q, want %q; stderr %q", stdout, want, stderr)
+	}
+}
+
+func TestEmbeddedStdlibRealInstallationAboveExecutableWins(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	outer := filepath.Join(t.TempDir(), "outer")
+	if err := makeTestPythonhome(outer, testStdlibDir, "lib"); err != nil {
+		t.Fatal(err)
+	}
+	config := embeddedTestConfig(t, filepath.Join(outer, "tools"))
+	const src = `import sys, json
+print(sys.prefix)
+print(type(json.__spec__.loader).__name__)
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	want := outer + "\nSourceFileLoader\n"
+	if stdout != want {
+		t.Errorf("stdout %q, want %q; stderr %q", stdout, want, stderr)
+	}
+}
+
+func TestEmbeddedStdlibRealBuildPrefixWins(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	home := filepath.Join(t.TempDir(), "home")
+	if err := makeTestPythonhome(home, testStdlibDir, "lib"); err != nil {
+		t.Fatal(err)
+	}
+	PREFIX = home
+	EXEC_PREFIX = home
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	const src = `import sys, json
+print(sys.prefix)
+print(type(json.__spec__.loader).__name__)
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	want := home + "\nSourceFileLoader\n"
+	if stdout != want {
+		t.Errorf("stdout %q, want %q; stderr %q", stdout, want, stderr)
+	}
+}
+
+func TestEmbeddedStdlibExplicitWinsOverRealInstallation(t *testing.T) {
+	prefix := filepath.Join(t.TempDir(), "install")
+	if err := makeTestPythonhome(prefix, testStdlibDir, "lib"); err != nil {
+		t.Fatal(err)
+	}
+	config := embeddedTestConfig(t, prefix)
+	config.EmbeddedStdlibIsFallback = false
+	const src = `import json
+print(type(json.__spec__.loader).__name__)
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	if stdout != "_EmbeddedImporter\n" {
+		t.Errorf("stdout %q, want the embedded importer; stderr %q", stdout, stderr)
+	}
+}
+
+func TestEmbeddedStdlibPythonpathKeepsPrecedence(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	custom := t.TempDir()
+	if err := os.WriteFile(filepath.Join(custom, "zzprobe.py"), []byte("value = 'custom'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.Environ = []string{"PYTHONPATH=" + custom}
+	const src = `import zzprobe, json
+print(zzprobe.value, type(zzprobe.__spec__.loader).__name__)
+print(type(json.__spec__.loader).__name__)
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	want := "custom SourceFileLoader\n_EmbeddedImporter\n"
+	if stdout != want {
+		t.Errorf("stdout %q, want %q; stderr %q", stdout, want, stderr)
+	}
+}
+
+func TestEmbeddedStdlibLoaderOperations(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	const src = `import inspect
+import importlib.resources as resources
+import json
+import json.decoder
+loader = json.__spec__.loader
+assert loader.is_package('json') is True
+assert json.decoder.__spec__.loader.is_package('json.decoder') is False
+assert loader.get_filename('json') == json.__file__
+assert loader.get_source('json').startswith('r"""JSON')
+assert loader.get_data(json.__file__).startswith(b'r"""JSON')
+assert loader.get_code('json').co_name == '<module>'
+assert resources.files('json').joinpath('decoder.py').is_file()
+assert resources.files('json').joinpath('decoder.py').read_text().startswith('"""Implementation')
+assert resources.read_binary('json', 'decoder.py').startswith(b'"""Implementation')
+assert resources.is_resource('json', 'decoder.py')
+assert 'decoder.py' in resources.contents('json')
+assert inspect.getsource(json.loads).startswith('def loads')
+import traceback
+try:
+    json.loads('bad')
+except json.JSONDecodeError:
+    tb = traceback.format_exc()
+assert 'json' in tb and 'decoder.py' in tb
+assert 'raise JSONDecodeError' in tb
+print('ok')
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 || stdout != "ok\n" {
+		t.Fatalf("got result %d stdout %q stderr %q", result, stdout, stderr)
+	}
+}
+
+type embeddedTestOverlayFS struct {
+	base    fs.FS
+	overlay fs.FS
+	prefix  string
+}
+
+func (f embeddedTestOverlayFS) Open(name string) (fs.File, error) {
+	if name == f.prefix || len(name) > len(f.prefix) && name[:len(f.prefix)+1] == f.prefix+"/" {
+		return f.overlay.Open(name)
+	}
+	return f.base.Open(name)
+}
+
+func TestEmbeddedStdlibNamespacePackage(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	overlay := fstest.MapFS{
+		"nsprobe":           &fstest.MapFile{Mode: fs.ModeDir},
+		"nsprobe/mod.py":    &fstest.MapFile{Data: []byte("value = 42\n")},
+		"nsprobe/deep":      &fstest.MapFile{Mode: fs.ModeDir},
+		"nsprobe/deep/x.py": &fstest.MapFile{Data: []byte("value = 43\n")},
+	}
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.EmbeddedStdlib = embeddedTestOverlayFS{base: os.DirFS(testStdlibDir), overlay: overlay, prefix: "nsprobe"}
+	const src = `import nsprobe.mod, nsprobe.deep.x
+print(nsprobe.mod.value, nsprobe.deep.x.value)
+print(type(nsprobe.__spec__.loader).__name__, type(nsprobe.mod.__spec__.loader).__name__)
+`
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 {
+		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
+	}
+	want := "42 43\nNamespaceLoader _EmbeddedImporter\n"
+	if stdout != want {
+		t.Errorf("stdout %q, want %q; stderr %q", stdout, want, stderr)
+	}
+}
+
+// runEmbeddedCacheProgram is runConfigProgram without its WriteBytecode=0
+// override, so the test can exercise both writing and -B.
+func runEmbeddedCacheProgram(t *testing.T, config *PyConfig, src string) (string, string, int) {
+	t.Helper()
+	var stdout, stderr strings.Builder
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &stdout
+	config.Stderr = &stderr
+	ts, status := Py_InitializeFromConfig(config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
+	}
+	result := PyRun_SimpleStringFlags(ts, []byte(src), nil)
+	if result != 0 {
+		PyErr_DisplayException(ts, PyErr_GetRaisedException(ts))
+	}
+	finalStatus := Py_FinalizeEx(ts)
+	if result == 0 && finalStatus != 0 {
+		result = finalStatus
+	}
+	return stdout.String(), stderr.String(), result
+}
+
+func TestEmbeddedStdlibCacheDir(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	cacheDir := t.TempDir()
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.OptimizationLevel = 1
+	config.WriteBytecode = 1
+	config.EmbeddedStdlibCacheDir = cacheDir
+	stdout, stderr, result := runEmbeddedCacheProgram(t, config, "import json\nprint('ok')\n")
+	if result != 0 || stdout != "ok\n" {
+		t.Fatalf("first run: result %d stdout %q stderr %q", result, stdout, stderr)
+	}
+	magic := fmt.Sprintf("%08x", uint32(PYC_MAGIC_NUMBER_TOKEN))
+	// The cache file name is hex of the little-endian bytes, not of the integer.
+	magic = magic[6:8] + magic[4:6] + magic[2:4] + magic[0:2]
+	cacheFile := filepath.Join(cacheDir, magic, "opt-1", "json", "__init__.pyc")
+	st, err := os.Stat(cacheFile)
+	if err != nil || st.Size() <= 16 {
+		var existing []string
+		filepath.WalkDir(cacheDir, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				existing = append(existing, path)
+			}
+			return nil
+		})
+		t.Fatalf("cache file %s: stat %v, err %v; stdout %q stderr %q existing %v", cacheFile, st, err, stdout, stderr, existing)
+	}
+
+	config = embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.OptimizationLevel = 1
+	config.WriteBytecode = 1
+	config.EmbeddedStdlibCacheDir = cacheDir
+	stdout, stderr, result = runEmbeddedCacheProgram(t, config, "import json\nprint('ok')\n")
+	if result != 0 || stdout != "ok\n" {
+		t.Fatalf("cached run: result %d stdout %q stderr %q", result, stdout, stderr)
+	}
+
+	cacheDir = t.TempDir()
+	config = embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.OptimizationLevel = 1
+	config.WriteBytecode = 0
+	config.EmbeddedStdlibCacheDir = cacheDir
+	stdout, stderr, result = runEmbeddedCacheProgram(t, config, "import json\nprint('ok')\n")
+	if result != 0 || stdout != "ok\n" {
+		t.Fatalf("-B run: result %d stdout %q stderr %q", result, stdout, stderr)
+	}
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("WriteBytecode=0 wrote cache entries: %v", entries)
+	}
+}

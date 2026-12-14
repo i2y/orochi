@@ -1243,3 +1243,13 @@ func internedValue(ts *ThreadState, s string) Value {
 
 // maxSsize is PY_SSIZE_T_MAX.
 const maxSsize = int(^uint(0) >> 1)
+
+// PyUnicode_AsGoString returns v as a Go string and whether v is a str.
+// Lone surrogates become U+FFFD, as goString does. It is for embedding
+// APIs outside this package, which cannot use asStr or goString.
+func PyUnicode_AsGoString(v Value) (string, bool) {
+	if !PyUnicode_Check(v) {
+		return "", false
+	}
+	return asStr(v).goString(), true
+}
