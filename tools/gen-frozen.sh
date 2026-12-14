@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Copy the sources of the modules that orochi freezes (the list of CPython's
 # Tools/build/freeze_modules.py) from third_party/cpython-src into
-# internal/frozen/lib, with CPython's license. orochi freezes sources and
-# compiles them when they are first imported, where CPython freezes marshaled
-# code objects (Python/frozen_modules/).
+# internal/frozen/lib, with CPython's license. go generate ./internal/frozen
+# then marshals their compiled code objects, as CPython's Python/frozen_modules/
+# does with Programs/_freeze_module.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$root/third_party/cpython-src

@@ -2,11 +2,12 @@
 // modules and of their aliases.
 //
 // orochi: a frozen module is its source (package internal/frozen, copied
-// from CPython's Lib/ by tools/gen-frozen.sh), which import.go compiles
-// when the module is first wanted (unmarshal_frozen_code), where CPython's
-// frozen.c holds marshaled code objects made at build time
-// (Programs/_freeze_module, which compiles each module with the file name
-// "<frozen NAME>", NAME being its frozen id).
+// from CPython's Lib/ by tools/gen-frozen.sh) plus the marshaled code object
+// that tools/gen-frozen-code makes at build time, as CPython's frozen.c holds
+// the output of Programs/_freeze_module. import.go unmarshals the generated
+// code when the module is first wanted (unmarshal_frozen_code); the source
+// remains embedded for regeneration and as a fallback for a stale generated
+// file.
 
 package vm
 
@@ -21,6 +22,28 @@ type _frozen struct {
 	source    string
 	frozenid  string
 	isPackage bool
+}
+
+// FrozenModuleSpec describes a module whose source is frozen for a
+// generator outside this package (tools/gen-frozen-code).
+type FrozenModuleSpec struct {
+	Name      string
+	Source    string
+	FrozenID  string
+	IsPackage bool
+}
+
+// FrozenModuleSpecsForGeneration returns every frozen module, and getpath,
+// which is frozen into the executable without being importable.
+func FrozenModuleSpecsForGeneration() []FrozenModuleSpec {
+	var out []FrozenModuleSpec
+	for _, table := range [][]_frozen{bootstrap_modules, stdlib_modules, test_modules} {
+		for _, m := range table {
+			out = append(out, FrozenModuleSpec{m.name, m.source, m.frozenid, m.isPackage})
+		}
+	}
+	out = append(out, FrozenModuleSpec{"getpath", "getpath.py", "getpath", false})
+	return out
 }
 
 // _module_alias maps a frozen module to the module it is a copy of

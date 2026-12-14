@@ -543,7 +543,13 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 		PyErr_SetString(ts, PyExc_SystemError, "missing frozen getpath.py")
 		return -1
 	}
-	co := Py_CompileStringObject(ts, source, PyUnicode_FromString("<frozen getpath>"), Py_file_input, nil, 0)
+	var co Value
+	if data, ok := embeddedMarshaledFrozenCode("getpath"); ok {
+		co = PyMarshal_ReadTrustedObjectFromString(ts, data)
+	} else {
+		noteFrozenSourceCompilation()
+		co = Py_CompileStringObject(ts, source, PyUnicode_FromString("<frozen getpath>"), Py_file_input, nil, 0)
+	}
 	if co.IsNULL() {
 		return -1
 	}

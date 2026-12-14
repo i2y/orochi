@@ -728,6 +728,11 @@ type _PyCodeConstructor struct {
 
 	/* used by the eval loop */
 	exceptiontable []bytecode.Handler
+
+	// ownSlices is true when the caller gives code, linetable and
+	// exceptiontable away: marshal decodes them into new slices only for
+	// this code object. init_code may then move them instead of copying.
+	ownSlices bool
 }
 
 // intern_strings interns the strs of tuple, raising SystemError for an
@@ -838,7 +843,11 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 		ncellvars == 0 && nfreevars == 0
 	co.coVersion = ts.interp.nextCodeVersion()
 
-	co.code = slices.Clone(con.code)
+	if con.ownSlices {
+		co.code = con.code
+	} else {
+		co.code = slices.Clone(con.code)
+	}
 	bytecode.Specialize(co.code, co.coExceptiontable)
 	co.coCaches = make([]inlineCache, len(co.code))
 	co.coLeaders = markCodeLeaders(co.code, co.coExceptiontable)
@@ -887,7 +896,16 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 	// Compact the linetable if we are opted out of debug
 	// ranges.
 	if _Py_GetConfig(ts).CodeDebugRanges == 0 {
-		con.linetable = remove_column_info(con.linetable)
+		if con.ownSlices {
+			for i := range con.linetable {
+				p := &con.linetable[i]
+				if p.Line >= 0 {
+					p.EndLine, p.Col, p.EndCol = p.Line, -1, -1
+				}
+			}
+		} else {
+			con.linetable = remove_column_info(con.linetable)
+		}
 	}
 
 	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}

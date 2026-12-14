@@ -244,10 +244,16 @@ func unionInto(dst, src []uint64) bool {
 	}
 	return ch
 }
-func intersectInto(dst, src []uint64) {
+func intersectInto(dst, src []uint64) bool {
+	changed := false
 	for i := range dst {
-		dst[i] &= src[i]
+		v := dst[i] & src[i]
+		if v != dst[i] {
+			dst[i] = v
+			changed = true
+		}
 	}
+	return changed
 }
 
 // validateDefiniteAssignment checks that every temporary register read on a
@@ -260,11 +266,17 @@ func validateDefiniteAssignment(co *Code) error {
 	total := locals + co.NRegs
 	in := make([][]uint64, n)
 	reached := make([]bool, n)
+	words := (total + 63) / 64
+	backing := make([]uint64, n*words)
 	for i := range in {
-		in[i] = bitset(total)
+		in[i] = backing[i*words : (i+1)*words]
+	}
+	scratch := make([]uint64, words)
+	effects := make([]regEffects, n)
+	for i := range effects {
+		effects[i] = regEffectsOf(co, co.Instrs[i])
 	}
 	type item struct{ pc int }
-	in[0] = bitset(total)
 	reached[0] = true
 	queue := []int{0}
 	entryWrites := make(map[int][]int32)
@@ -280,7 +292,7 @@ func validateDefiniteAssignment(co *Code) error {
 		for _, r := range entryWrites[pc] {
 			setBit(state, r)
 		}
-		ef := regEffectsOf(co, co.Instrs[pc])
+		ef := effects[pc]
 		for _, r := range ef.read {
 			if isTemp(r) && !hasBit(state, r) {
 				return nil, fmt.Errorf("bytecode: instruction %d (%s): temporary register r%d read before assignment", pc, co.Instrs[pc].Op, r)
@@ -296,7 +308,8 @@ func validateDefiniteAssignment(co *Code) error {
 	for len(queue) != 0 {
 		pc := queue[0]
 		queue = queue[1:]
-		state, err := transfer(pc, copyBits(in[pc]))
+		copy(scratch, in[pc])
+		state, err := transfer(pc, scratch)
 		if err != nil {
 			return err
 		}
@@ -339,16 +352,9 @@ func validateDefiniteAssignment(co *Code) error {
 				reached[q] = true
 				copy(in[q], state)
 				queue = append(queue, q)
-			} else {
-				old := copyBits(in[q])
-				intersectInto(in[q], state)
+			} else if intersectInto(in[q], state) {
 				// If the intersection lost bits, successors need the narrower input.
-				for i := range old {
-					if old[i] != in[q][i] {
-						queue = append(queue, q)
-						break
-					}
-				}
+				queue = append(queue, q)
 			}
 		}
 	}

@@ -1717,10 +1717,11 @@ func find_frozen(ts *ThreadState, nameobj Value, info *frozen_info) frozen_statu
 
 // unmarshal_frozen_code returns the code object of the frozen module of
 // info.
-// orochi: CPython unmarshals the code that Programs/_freeze_module made
-// at build time; here the module's source is compiled as _freeze_module
-// compiles it (with the file name "<frozen NAME>", NAME being the frozen
-// id, and optimization level 0), and the code object is kept in the
+// orochi: as CPython, the code that tools/gen-frozen-code marshaled at
+// build time is unmarshaled. When it is absent (a stale generated file), the
+// module's source is compiled as _freeze_module compiles it (with the file
+// name "<frozen NAME>", NAME being the frozen id, and optimization level 0),
+// and the code object is kept in the
 // interpreter, so that each source is compiled once per interpreter (see
 // the top of the file). A source that does not compile is a fault of
 // orochi's compiler, not data that does not unmarshal: its exception is
@@ -1753,18 +1754,28 @@ func unmarshal_frozen_code(ts *ThreadState, interp *Interpreter, info *frozen_in
 	return co
 }
 
-// frozen_source_code returns the code object of the source of the frozen
-// module of info, which it compiles the first time (see
-// unmarshal_frozen_code).
+// frozen_source_code returns the code object of the frozen module of info,
+// unmarshaling its generated marshal data, or compiling its source as a
+// fallback, the first time (see unmarshal_frozen_code).
 func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info) Value {
 	importsOf(interp).frozenCodeMu.Lock()
 	co, ok := importsOf(interp).frozenCode[info.frozenid]
 	importsOf(interp).frozenCodeMu.Unlock()
 	if !ok {
-		filename := PyUnicode_FromString("<frozen " + info.frozenid + ">")
-		co = Py_CompileStringObject(ts, info.data, filename, Py_file_input, nil, 0)
-		if co.IsNULL() {
-			return NULL
+		if data, marshaled := embeddedMarshaledFrozenCode(info.frozenid); marshaled {
+			co = PyMarshal_ReadTrustedObjectFromString(ts, data)
+			if co.IsNULL() {
+				PyErr_Clear(ts)
+				set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
+				return NULL
+			}
+		} else {
+			noteFrozenSourceCompilation()
+			filename := PyUnicode_FromString("<frozen " + info.frozenid + ">")
+			co = Py_CompileStringObject(ts, info.data, filename, Py_file_input, nil, 0)
+			if co.IsNULL() {
+				return NULL
+			}
 		}
 		importsOf(interp).frozenCodeMu.Lock()
 		if prev, ok := importsOf(interp).frozenCode[info.frozenid]; ok {

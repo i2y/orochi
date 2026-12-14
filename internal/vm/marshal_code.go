@@ -393,6 +393,27 @@ func boolToInt(b bool) int {
 	return 0
 }
 
+// marshal_decode_trusted_code decodes the bytecode tables of con without
+// the hostile-input verification. It is only for code embedded in the
+// executable. The type and shape checks of r_code_validate have already
+// run.
+func marshal_decode_trusted_code(con *marshalCodeConstructor) error {
+	instrs, err := marshal_read_code(PyBytes_AS_STRING(con.code))
+	if err != nil {
+		return err
+	}
+	positions, err := marshal_read_linetable(PyBytes_AS_STRING(con.linetable), len(instrs), con.firstlineno)
+	if err != nil {
+		return err
+	}
+	handlers, err := marshal_read_exceptiontable(PyBytes_AS_STRING(con.exceptiontable))
+	if err != nil {
+		return err
+	}
+	con.instrs, con.positions, con.handlers = instrs, positions, handlers
+	return nil
+}
+
 // marshal_check_code decodes the instructions, positions and exception
 // table of con into con.instrs, con.positions and con.handlers, and checks
 // that the interpreter loop can run them.
@@ -486,6 +507,7 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 		kwonlyargcount:  con.kwonlyargcount,
 		stacksize:       con.stacksize,
 		exceptiontable:  con.handlers,
+		ownSlices:       true,
 	})
 	if co == nil {
 		return NULL

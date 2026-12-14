@@ -9,8 +9,8 @@
 //     extension_suffixes() returns an empty list, so that
 //     importlib._bootstrap_external has no ExtensionFileLoader.
 //   - The frozen modules are compiled from their sources (see
-//     unmarshal_frozen_code in import.go), and there is no marshaled code
-//     of them: find_frozen(name, withdata=True) gives None for the data,
+//     unmarshal_frozen_code in import.go); find_frozen(name, withdata=True)
+//     still gives None for the data, as it did before their code was embedded,
 //     where CPython gives a memoryview of the module's marshaled code.
 //     Data given to get_frozen_object is marshaled code, which marshal
 //     reads as in CPython.

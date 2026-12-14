@@ -1,10 +1,20 @@
-// Package frozen holds the sources of the modules that orochi freezes,
-// where CPython's Python/frozen_modules/ holds their marshaled code: the
-// import system's bootstrap (importlib._bootstrap,
-// importlib._bootstrap_external, zipimport), the modules of start-up and of
-// -m, and the test modules of Tools/build/freeze_modules.py. The files under
-// lib/ are CPython 3.14.6's, copied by tools/gen-frozen.sh; lib/LICENSE is
-// CPython's license, under which they are distributed.
+// Package frozen holds the sources of the modules that orochi freezes, and
+// their marshaled code objects (frozen_code.go), the counterpart of CPython's
+// Python/frozen_modules/. The frozen modules are the import system's
+// bootstrap (importlib._bootstrap, importlib._bootstrap_external,
+// zipimport), the modules of start-up and of -m, and the test modules of
+// Tools/build/freeze_modules.py. The files under lib/ are CPython 3.14.6's,
+// copied by tools/gen-frozen.sh; lib/LICENSE is CPython's license, under
+// which they are distributed.
+//
+// go generate regenerates frozen_code.go (tools/gen-frozen-code). It is
+// committed, because go build does not run go generate; a test of internal/vm
+// fails, naming this command, when it no longer matches what the compiler
+// produces. Run it after every change of the compiler's output or of
+// PYC_MAGIC_NUMBER.
+//
+//go:generate go run -buildvcs=false ../../tools/gen-frozen-code
+
 package frozen
 
 import "embed"

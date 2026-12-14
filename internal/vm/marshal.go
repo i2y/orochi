@@ -865,6 +865,10 @@ type RFILE struct {
 	end        int
 	refs       *ListObject /* a list */
 	allow_code int
+	// trustedCode is set only for code embedded in the executable, which is
+	// as trusted as the executable itself; it skips the hostile-input
+	// bytecode verification of marshal.loads.
+	trustedCode bool
 }
 
 // r_string reads n bytes. orochi: it returns them, and false where C
@@ -1808,7 +1812,30 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 		exceptiontable: exceptiontable,
 	}
 
-	if r_code_validate(ts, &con) < 0 {
+	if p.trustedCode {
+		// r_code_validate's inexpensive type and shape checks still run.
+		if con.argcount < con.posonlyargcount || con.posonlyargcount < 0 ||
+			con.kwonlyargcount < 0 || con.stacksize < 0 || con.flags < 0 ||
+			!PyBytes_Check(con.code) || !PyTuple_Check(con.consts) ||
+			!PyTuple_Check(con.names) || !PyTuple_Check(con.localsplusnames) ||
+			!PyBytes_Check(con.localspluskinds) ||
+			PyTuple_GET_SIZE(asTuple(con.localsplusnames)) != PyBytes_GET_SIZE(con.localspluskinds) ||
+			!PyUnicode_Check(con.name) || !PyUnicode_Check(con.qualname) ||
+			!PyUnicode_Check(con.filename) || !PyBytes_Check(con.linetable) ||
+			!PyBytes_Check(con.exceptiontable) {
+			PyErr_BadInternalCall(ts)
+			goto code_error
+		}
+		kinds := []byte(PyBytes_AS_STRING(con.localspluskinds))
+		if len(kinds)+con.stacksize < len(kinds) {
+			PyErr_BadInternalCall(ts)
+			goto code_error
+		}
+		if err := marshal_decode_trusted_code(&con); err != nil {
+			PyErr_SetString(ts, PyExc_ValueError, "bad marshal data ("+err.Error()+")")
+			goto code_error
+		}
+	} else if r_code_validate(ts, &con) < 0 {
 		goto code_error
 	}
 
@@ -1934,6 +1961,24 @@ func PyMarshal_ReadObjectFromString(ts *ThreadState, str string) Value {
 	rf.refs = PyList_New(0)
 	result := read_object(ts, &rf)
 	return result
+}
+
+// PyMarshal_ReadTrustedObjectFromString is PyMarshal_ReadObjectFromString
+// for marshal data embedded in the executable. Its code objects skip the
+// verification against hostile input: embedded data is part of the
+// executable, not input.
+func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string) Value {
+	var rf RFILE
+	rf.allow_code = 1
+	rf.trustedCode = true
+	rf.fp = nil
+	rf.readable = NULL
+	rf.data = str
+	rf.ptr = 0
+	rf.end = len(str)
+	rf.depth = 0
+	rf.refs = PyList_New(0)
+	return read_object(ts, &rf)
 }
 
 // _PyMarshal_WriteObjectToString returns the bytes of x in the format
