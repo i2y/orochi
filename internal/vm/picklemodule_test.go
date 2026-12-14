@@ -848,6 +848,27 @@ for d in (b'I7\x00zz\n.', b'L7\x00zz\n.', b'F2.5\x00zz\n.', b'I5\np0\n0g0\x00zz\
     except Exception as e:
         print('nul', d, type(e).__name__, str(e))
 
+import struct
+for idx in (7, 255, 2 ** 31 - 1, 2 ** 31, 2151880198, 2 ** 32 - 1):
+    try:
+        print('get', idx, pickle.loads(b'j' + struct.pack('<I', idx) + b'.'))
+    except Exception as e:
+        print('get', idx, type(e).__name__, e)
+for d in (b'h\xfe.', b'g12345678901\n.', b'\x82\x05.', b'\x83\x00\x01.', b'\x84\xff\xff\xff\x7f.', b'\x84\x00\x00\x00\x80.'):
+    try:
+        print('get', d, pickle.loads(d))
+    except Exception as e:
+        print('get', d, type(e).__name__, e)
+copyreg._inverted_registry[2 ** 31 + 5] = 5
+copyreg._inverted_registry[77] = ('a', 'b', 'c')
+for d in (b'\x84\x05\x00\x00\x80.', b'\x82M.'):
+    try:
+        print('inv', d, pickle.loads(d))
+    except Exception as e:
+        print('inv', d, type(e).__name__, e)
+copyreg._inverted_registry.pop(2 ** 31 + 5)
+copyreg._inverted_registry.pop(77)
+
 import io
 p = pickle.Pickler(io.BytesIO())
 a, b2, c = 1.5, 2.5, 123456

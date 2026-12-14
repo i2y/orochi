@@ -5235,7 +5235,7 @@ func load_get(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	value := _Unpickler_MemoGet(self, idx)
 	if value.IsNULL() {
 		if PyErr_Occurred(ts) == nil {
-			PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %d", idx)
+			PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %ld", idx)
 		}
 		return -1
 	}
@@ -5255,7 +5255,7 @@ func load_binget(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	value := _Unpickler_MemoGet(self, idx)
 	if value.IsNULL() {
-		PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %d", idx)
+		PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %ld", idx)
 		return -1
 	}
 
@@ -5274,7 +5274,7 @@ func load_long_binget(ts *ThreadState, st *PickleState, self *UnpicklerObject) i
 
 	value := _Unpickler_MemoGet(self, idx)
 	if value.IsNULL() {
-		PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %d", idx)
+		PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %ld", idx)
 		return -1
 	}
 
@@ -5317,7 +5317,7 @@ func load_extension(ts *ThreadState, st *PickleState, self *UnpicklerObject, nby
 	if pair.IsNULL() {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_Format(ts, PyExc_ValueError, "unregistered extension "+
-				"code %d", code)
+				"code %ld", code)
 		}
 		return -1
 	}
@@ -5353,7 +5353,7 @@ func load_extension(ts *ThreadState, st *PickleState, self *UnpicklerObject, nby
 	}
 
 error:
-	PyErr_Format(ts, PyExc_ValueError, "_inverted_registry[%d] "+
+	PyErr_Format(ts, PyExc_ValueError, "_inverted_registry[%ld] "+
 		"isn't a 2-tuple of strings", code)
 	return -1
 }
