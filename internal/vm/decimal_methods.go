@@ -1,7 +1,11 @@
 // Decimal and Context method wrappers of _decimal.c.
 package vm
 
-import "github.com/i2y/orochi/internal/mpdec"
+import (
+	"strings"
+
+	"github.com/i2y/orochi/internal/mpdec"
+)
 
 // decMethodCtx resolves the optional context argument shared by most
 // Decimal methods (C's Dec_UnaryFuncVA/Dec_BinaryFuncVA machinery).
@@ -429,42 +433,72 @@ func contextReduce(ts *ThreadState, self Value) Value {
 }
 
 func decFormat(ts *ThreadState, self Value, args *TupleObject) Value {
-	var fmtv, override Value
-	if !PyArg_ParseTuple(ts, args, "O|O", &fmtv, &override) {
-		return NULL
-	}
-	if !PyUnicode_Check(fmtv) {
-		PyErr_SetString(ts, PyExc_TypeError, "format arg must be str")
-		return NULL
-	}
-	fmtstr := PyUnicode_AsUTF8(asStr(fmtv))
 	context := decimalCurrentContext(ts)
 	if context.IsNULL() {
 		return NULL
 	}
-	caps := 0
-	if PyDecContext_Check(context) {
-		caps = asDecContext(context).capitals
+	var fmtarg, override Value
+	if !PyArg_ParseTuple(ts, args, "O|O", &fmtarg, &override) {
+		return NULL
 	}
-	if len(fmtstr) > 0 && fmtstr[len(fmtstr)-1] == 'N' {
+	if !PyUnicode_Check(fmtarg) {
+		PyErr_SetString(ts, PyExc_TypeError, "format arg must be str")
+		return NULL
+	}
+	fmt, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(fmtarg))
+	if !ok {
+		return NULL
+	}
+	if len(fmt) > 0 && fmt[len(fmt)-1] == 'N' {
 		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Format specifier 'N' is deprecated and the output of the capitalized 'n' format type is now locale-dependent", 1) < 0 {
+			"Format specifier 'N' is deprecated and slated for removal in Python 3.18", 1) < 0 {
 			return NULL
 		}
 	}
-	spec, ok := mpdec.ParseFmtStr(fmtstr, caps)
+	replaceFillchar := false
+	if len(fmt) > 0 && fmt[0] == 0 {
+		// NUL fill character: must be replaced with a valid UTF-8 char
+		// before calling mpd_parse_fmt_str().
+		replaceFillchar = true
+		fmt = "_" + fmt[1:]
+	}
+	// mpd_parse_fmt_str() reads a C string, which ends at an embedded NUL.
+	fmt = decCString(fmt)
+
+	spec, ok := mpdec.ParseFmtStr(fmt, asDecContext(context).capitals)
 	if !ok {
-		return decFormatFallback(ts, self, context, fmtv)
+		return decFormatFallback(ts, self, context, fmtarg)
+	}
+	if replaceFillchar {
+		// In order to avoid clobbering parts of UTF-8 thousands
+		// separators or decimal points when the substitution is reversed
+		// later, the actual placeholder must be an invalid UTF-8 byte.
+		spec.Fill = "\xff"
 	}
 	if !override.IsNULL() {
+		// Values for decimal_point, thousands_sep and grouping can be
+		// explicitly specified in the override dict. These values take
+		// precedence over the values obtained from localeconv() in
+		// mpd_parse_fmt_str(). The feature is not documented and is only
+		// used in test_decimal.
 		if !PyDict_Check(override) {
 			PyErr_SetString(ts, PyExc_TypeError, "optional argument must be a dict")
 			return NULL
 		}
-		if !decFormatOverride(ts, override, &spec) {
+		if !decDictGetItemString(ts, override, "decimal_point", &spec.Dot) ||
+			!decDictGetItemString(ts, override, "thousands_sep", &spec.Sep) ||
+			!decDictGetItemString(ts, override, "grouping", &spec.Grouping) {
+			return NULL
+		}
+		if !decValidateLconv(&spec) {
+			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
 			return NULL
 		}
 	}
+	// orochi: the interpreter runs in the C locale, so the decimal point
+	// and thousands separator of the 'n' type are ASCII and need no
+	// conversion (dotsep_as_utf8).
+
 	status := uint32(0)
 	out, ok := mpdec.QformatSpec(&asDecimal(self).dec, &spec, &asDecContext(context).ctx, &status)
 	if !ok {
@@ -475,58 +509,47 @@ func decFormat(ts *ThreadState, self Value, args *TupleObject) Value {
 		}
 		return NULL
 	}
-	return PyUnicode_FromString(out)
+	out = decCString(out)
+	if replaceFillchar {
+		out = strings.ReplaceAll(out, "\xff", "\x00")
+	}
+	return PyUnicode_DecodeUTF8(ts, out, cstring{})
 }
 
-func decFormatOverride(ts *ThreadState, override Value, spec *mpdec.Spec) bool {
-	get := func(key string) (Value, bool) {
-		item := PyDict_GetItemString(ts, override, key)
-		return item, !item.IsNULL()
+// decCString returns s up to its first NUL, as C code reading it would.
+func decCString(s string) string {
+	if i := strings.IndexByte(s, 0); i >= 0 {
+		return s[:i]
 	}
-	if dot, ok := get("decimal_point"); ok {
-		if !PyUnicode_Check(dot) {
-			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
-			return false
-		}
-		spec.Dot = PyUnicode_AsUTF8(asStr(dot))
-		// mpd_validate_lconv: non-empty, at most 4 bytes.
-		if len(spec.Dot) == 0 || len(spec.Dot) > 4 {
-			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
-			return false
-		}
+	return s
+}
+
+// decDictGetItemString is dict_get_item_string: it sets *dst to the UTF-8
+// of the str under key (as a C string) when the key is present.
+func decDictGetItemString(ts *ThreadState, dict Value, key string, dst *string) bool {
+	value := PyDict_GetItemWithError(ts, dict, PyUnicode_FromString(key))
+	if value.IsNULL() {
+		return PyErr_Occurred(ts) == nil
 	}
-	if sep, ok := get("thousands_sep"); ok {
-		if !PyUnicode_Check(sep) {
-			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
-			return false
-		}
-		spec.Sep = PyUnicode_AsUTF8(asStr(sep))
-		if len(spec.Sep) > 4 {
-			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
-			return false
-		}
+	encoded := PyUnicode_AsUTF8String(ts, value)
+	if encoded.IsNULL() {
+		return false
 	}
-	if grouping, ok := get("grouping"); ok {
-		var gstr string
-		if PyBytes_Check(grouping) {
-			gstr = asBytes(grouping).obSval
-		} else if PyUnicode_Check(grouping) {
-			gstr = PyUnicode_AsUTF8(asStr(grouping))
-		} else {
-			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
-			return false
-		}
-		// mpd_validate_lconv with CHAR_MAX == SCHAR_MAX: grouping
-		// bytes must not be negative as signed chars.
-		for i := 0; i < len(gstr); i++ {
-			if gstr[i] >= 0x80 {
-				PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
-				return false
-			}
-		}
-		spec.Grouping = gstr
-	}
+	*dst = decCString(PyBytes_AS_STRING(encoded))
 	return true
+}
+
+// decValidateLconv is mpd_validate_lconv.
+func decValidateLconv(spec *mpdec.Spec) bool {
+	for i := 0; i < len(spec.Grouping); i++ {
+		if spec.Grouping[i] >= 0x80 { // a negative char
+			return false
+		}
+	}
+	if n := len(spec.Dot); n == 0 || n > 4 {
+		return false
+	}
+	return len(spec.Sep) <= 4
 }
 
 func decFormatFallback(ts *ThreadState, self, context, fmtv Value) Value {

@@ -608,3 +608,43 @@ class Sub(Decimal): pass
 show('sub', lambda: (Sub.__module__, '__module__' in vars(Sub), Sub.__qualname__))
 `)
 }
+
+// __format__: the format string is a C string for libmpdec (an embedded
+// NUL ends it, a leading NUL is the fill character), the override dict is
+// validated as mpd_validate_lconv does, and the deprecated 'N' type warns
+// with the 3.14 message.
+func TestDecimalFormatCStringsAndOverride(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+import warnings
+v = Decimal('1234567.891')
+for spec in ['10\x00', '>\x00', '.2f\x00junk', '\x00>10.2f\x00junk', '\x00>10.2f', '\x00<10.2f', '\x00^10.2f',
+             '\x00=10.2f', '\x00>10,.2f', '\x00', '\x00f', '\x00\x00', '\x00,', 'a\x00', '\x00\x00>10', '\x00>10\x00f',
+             '€>12.2f', '\ud800', '\x00\ud800']:
+    show('fmt-%r' % spec, lambda spec=spec: format(v, spec))
+    show('fmt-neg-%r' % spec, lambda spec=spec: format(-v, spec))
+show('nan-fill', lambda: format(Decimal('NaN'), '\x00>10'))
+show('inf-fill', lambda: format(Decimal('-Inf'), '\x00=10'))
+for o in [{}, {'decimal_point': ','}, {'decimal_point': ',', 'thousands_sep': '.', 'grouping': '\3\3'},
+          {'decimal_point': '', 'thousands_sep': '', 'grouping': ''}, {'decimal_point': 'abcd'},
+          {'decimal_point': 'abcde'}, {'thousands_sep': 'abcd'}, {'thousands_sep': 'abcde'}, {'thousands_sep': ''},
+          {'decimal_point': 1}, {'thousands_sep': 1}, {'grouping': 1}, {'grouping': b'\3'}, {'grouping': [3]},
+          {'grouping': '\xff'}, {'grouping': '\x7f'}, {'grouping': '\x80'}, {'grouping': '\x03\x00\x03'},
+          {'grouping': '\x00'}, {'decimal_point': '€', 'thousands_sep': 'é', 'grouping': '\3'},
+          {'decimal_point': '\ud800'}, {'decimal_point': None}, {'foo': 1}, {'decimal_point': '\x00'},
+          {'decimal_point': 'a\x00b'}, {'thousands_sep': ',', 'grouping': '\x03'}, [], None, 1, 'x']:
+    # (libmpdec counts a multi-character separator as one character when
+    # it pads; the padded formats below use single-character ones.)
+    multi = isinstance(o, dict) and any(len(x) > 1 for x in o.values() if isinstance(x, str) and x != '\x03\x00\x03')
+    for spec in (['f', ',.2f', 'n', '020,.2f'] if multi else ['f', ',.2f', 'n', '020,.2f', '\x00^20,.2f', '*^20n']):
+        show('override-%s-%r' % (spec.replace('\x00', 'NUL'), o), lambda spec=spec, o=o: v.__format__(spec, o))
+show('arity', lambda: v.__format__('f', {}, 1))
+show('nostr', lambda: v.__format__(1))
+show('bytes', lambda: v.__format__(b'f'))
+show('kw', lambda: v.__format__(format_spec='f'))
+for spec in ['N', '.2N', '10N', ',N', 'nN', 'n']:
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always')
+        show('N-%s' % spec, lambda spec=spec: format(v, spec))
+        print([(x.category.__name__, str(x.message)) for x in w])
+`)
+}
