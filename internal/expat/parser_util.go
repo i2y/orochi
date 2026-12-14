@@ -22,10 +22,12 @@ func entityTrackingOnClose(p *Parser, e *entity) {
 func accountingGetCurrentAmplification(root *Parser) float32 {
 	const lenOfShortestInclude = uint64(len("<!ENTITY a SYSTEM 'b'>"))
 	out := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
+	// C divides two floats, each converted from the counter: float32
+	// arithmetic, which loses the low bits of large counters.
 	if root.accounting.countBytesDirect != 0 {
-		return float32(float64(out) / float64(root.accounting.countBytesDirect))
+		return float32(out) / float32(root.accounting.countBytesDirect)
 	}
-	return float32(float64(lenOfShortestInclude+root.accounting.countBytesIndirect) / float64(lenOfShortestInclude))
+	return float32(lenOfShortestInclude+root.accounting.countBytesIndirect) / float32(lenOfShortestInclude)
 }
 
 func accountingDiffTolerated(p *Parser, tok int, bytesMore int, account xmlAccount) bool {
@@ -170,17 +172,18 @@ func (p *Parser) reportDefault(enc *encoding, data []byte, start, end int) {
 		return
 	}
 	if !enc.isUtf8 {
-		for start < end {
+		// C's do-while: the handler is called at least once, and the
+		// event's start moves to the end of what it was given even after
+		// the last piece, unlike the character data handler's loops.
+		for {
 			from, to, res := enc.utf8Convert(data, start, end, p.dataBuf, 0)
 			p.setEventEndPtr(enc, from)
-			if to > 0 {
-				p.defaultHandler(p.handlerArg, p.dataBuf[:to])
-			}
+			p.defaultHandler(p.handlerArg, p.dataBuf[:to])
 			start = from
+			p.setEventPtr(enc, start)
 			if res == XML_CONVERT_COMPLETED || res == XML_CONVERT_INPUT_INCOMPLETE {
 				break
 			}
-			p.setEventPtr(enc, start)
 		}
 	} else {
 		p.defaultHandler(p.handlerArg, data[start:end])

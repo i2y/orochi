@@ -242,9 +242,6 @@ func xmlInitUnknownEncoding(table [256]int, convert unknownConverter, userData a
 		unknownConvert:  convert,
 		unknownUserData: userData,
 	}
-	if ns {
-		e.types[':'] = BT_COLON
-	}
 	for i := 0; i < 128; i++ {
 		if latin1Encoding.types[i] != BT_OTHER && latin1Encoding.types[i] != BT_NONXML && table[i] != i {
 			return nil
@@ -299,6 +296,11 @@ func xmlInitUnknownEncoding(table [256]int, convert unknownConverter, userData a
 			e.unknownUTF8[i][0] = byte(xmlUTF8Encode(c, e.unknownUTF8[i][1:]))
 			e.unknownUTF16[i] = uint16(c)
 		}
+	}
+	// XmlInitUnknownEncodingNS sets the colon after XmlInitUnknownEncoding
+	// has filled in the table.
+	if ns {
+		e.types[':'] = BT_COLON
 	}
 	return e
 }

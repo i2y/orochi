@@ -160,10 +160,13 @@ func isSpace(c int) bool {
 }
 
 // parsePseudoAttribute returns name==-1 when only whitespace remains. next
-// is C's nextTokPtr (the character after the closing quote on success, or
-// the offending character on failure).
+// is C's nextTokPtr (the character after the closing quote on success, the
+// offending character on failure, else the ptr it was given).
 func parsePseudoAttribute(enc *encoding, data []byte, ptr, end int) (ok bool, name, nameEnd, val, next int) {
-	name, nameEnd, val, next = -1, -1, -1, -1
+	name, nameEnd, val = -1, -1, -1
+	// C's nextTokPtr is the caller's ptr itself, which stays what it was
+	// where the function returns without assigning it.
+	next = ptr
 	if ptr == end {
 		return true, name, nameEnd, val, next
 	}

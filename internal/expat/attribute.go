@@ -244,9 +244,10 @@ func (p *Parser) appendAttributeValue(enc *encoding, isCdata bool, data []byte, 
 		case XML_TOK_ENTITY_REF:
 			ch := predefinedEntityChar(enc, data, ptr+enc.minBytesPerChar, next-enc.minBytesPerChar)
 			if ch != 0 {
-				if !accountingDiffTolerated(p, tok, 1, XML_ACCOUNT_ENTITY_EXPANSION) {
-					return next, XML_ERROR_AMPLIFICATION_LIMIT_BREACH
-				}
+				// We are replacing 4-6 characters of the input with 1, so there
+				// is no amplification: C records it without protection, and
+				// ignores the result.
+				accountingDiffTolerated(p, tok, 1, XML_ACCOUNT_ENTITY_EXPANSION)
 				if !pool.appendChar(ch) {
 					return next, XML_ERROR_NO_MEMORY
 				}

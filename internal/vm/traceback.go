@@ -152,6 +152,33 @@ func PyTraceBack_Here(ts *ThreadState, frame *PyFrameObject) int {
 	return 0
 }
 
+// _PyTraceback_Add inserts a frame for (funcname, filename, lineno) into
+// the traceback of the exception being raised: pyexpat's handlers use it
+// to show the C function that called them. The frame is a new empty one
+// (PyCode_NewEmpty) with its own globals.
+func _PyTraceback_Add(ts *ThreadState, funcname, filename string, lineno int) {
+	/* Save and clear the current exception. Python functions must not be
+	   called with an exception set. Calling Python functions happens when
+	   the codec of the filesystem encoding is implemented in pure Python. */
+	exc := PyErr_GetRaisedException(ts)
+
+	globals := PyDict_New()
+	code := PyCode_NewEmpty(ts, filename, funcname, lineno)
+	if code == nil {
+		_PyErr_ChainExceptions1(ts, exc)
+		return
+	}
+	frame := PyFrame_New(ts, code, asDict(globals), NULL)
+	if frame == nil {
+		_PyErr_ChainExceptions1(ts, exc)
+		return
+	}
+	frame.fLineno = lineno
+
+	PyErr_SetRaisedException(ts, exc)
+	PyTraceBack_Here(ts, frame)
+}
+
 func init() {
 	PyTraceBack_Type = TypeObject{
 		TpName:      "traceback",

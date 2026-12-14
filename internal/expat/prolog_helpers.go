@@ -26,33 +26,10 @@ func xmlTokenRole(state *prologState, tok int, enc *encoding, data []byte, ptr, 
 }
 
 // xmlIsPublicID is XmlIsPublicId: validate a public identifier literal
-// (including its surrounding quotes).
-func xmlIsPublicID(enc *encoding, data []byte, ptr, end int) bool {
-	ptr += enc.minBytesPerChar
-	end -= enc.minBytesPerChar
-	for ; ptr < end; ptr += enc.minBytesPerChar {
-		switch enc.byteTypeAt(data, ptr) {
-		case BT_DIGIT, BT_HEX, BT_MINUS, BT_APOS, BT_LPAR, BT_RPAR,
-			BT_PLUS, BT_COMMA, BT_SOL, BT_EQUALS, BT_QUEST, BT_CR, BT_LF,
-			BT_SEMI, BT_EXCL, BT_AST, BT_PERCNT, BT_NUM, BT_COLON:
-		case BT_S:
-			if enc.charMatches(data, ptr, '\t') {
-				return false
-			}
-		case BT_NAME, BT_NMSTRT:
-			if enc.byteToASCII(data, ptr)&^0x7f == 0 {
-				continue
-			}
-			fallthrough
-		default:
-			switch enc.byteToASCII(data, ptr) {
-			case 0x24, 0x40: // $, @
-				continue
-			}
-			return false
-		}
-	}
-	return true
+// (including its surrounding quotes). On failure it also returns the
+// position of the offending character, which C stores in *badPtr.
+func xmlIsPublicID(enc *encoding, data []byte, ptr, end int) (bool, int) {
+	return isPublicID(enc, data, ptr, end)
 }
 
 func xmlPredefinedEntityName(enc *encoding, data []byte, ptr, end int) bool {

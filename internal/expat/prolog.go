@@ -136,8 +136,8 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				}
 				dtd.hasParamEntityRefs = true
 				if p.startDoctypeDeclHandler != nil {
-					if !xmlIsPublicID(enc, data, s, next) {
-						setEvent(s)
+					if ok, bad := xmlIsPublicID(enc, data, s, next); !ok {
+						setEvent(bad)
 						return next, XML_ERROR_PUBLICID
 					}
 					pubId := p.tempPool.storeString(enc, data, s+enc.minBytesPerChar, next-enc.minBytesPerChar)
@@ -152,8 +152,8 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				}
 			}
 			if !alreadyChecked {
-				if !xmlIsPublicID(enc, data, s, next) {
-					setEvent(s)
+				if ok, bad := xmlIsPublicID(enc, data, s, next); !ok {
+					setEvent(bad)
 					return next, XML_ERROR_PUBLICID
 				}
 			}
@@ -439,7 +439,11 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 		case XML_ROLE_ENTITY_COMPLETE:
 			if dtd.keepProcessing && p.declEntity != nil && p.entityDeclHandler != nil {
 				setEventEnd(s)
-				p.entityDeclHandler(p.handlerArg, p.declEntity.name, 0, nil, p.declEntity.base, p.declEntity.systemID, p.declEntity.publicID, nil)
+				isp := 0
+				if p.declEntity.isParam {
+					isp = 1
+				}
+				p.entityDeclHandler(p.handlerArg, p.declEntity.name, isp, nil, p.declEntity.base, p.declEntity.systemID, p.declEntity.publicID, nil)
 				handleDefault = false
 			}
 
@@ -514,8 +518,8 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 			}
 
 		case XML_ROLE_NOTATION_PUBLIC_ID:
-			if !xmlIsPublicID(enc, data, s, next) {
-				setEvent(s)
+			if ok, bad := xmlIsPublicID(enc, data, s, next); !ok {
+				setEvent(bad)
 				return next, XML_ERROR_PUBLICID
 			}
 			if p.declNotationName != nil { // means notationDeclHandler != NULL

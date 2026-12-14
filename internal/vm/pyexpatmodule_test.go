@@ -193,7 +193,9 @@ print(expat.ErrorString(1), '|', expat.ErrorString(2), '|', expat.ErrorString(0)
 print(expat.errors.XML_ERROR_SYNTAX, expat.errors.XML_ERROR_TAG_MISMATCH)
 print(expat.errors.codes['syntax error'], expat.errors.messages[7])
 print(sorted(x for x in dir(expat.model) if x.startswith('XML_C')))
-print(expat.features)
+# The features of the expat that CPython links depend on its version and
+# build (orochi's is the vendored 2.8.1): compare the stable ones.
+print(sorted(k for k, v in expat.features if k in ('XML_DTD', 'XML_NS', 'XML_CONTEXT_BYTES')))
 print(sorted((k, v) for k, v in vars(expat.model).items() if not k.startswith('_')))
 `)
 }
@@ -512,5 +514,308 @@ out = []
 p.CharacterDataHandler = out.append
 p.Parse(doc, True)
 print('decoded', out)
+`)
+}
+
+// TestPyexpatArgumentsSameAsCPython compares the argument handling of the
+// methods and the module function, which follows the Argument Clinic
+// output of pyexpat.c: positional-only parameters, the str converter's
+// messages, the integer and float converters of the setters, and the
+// deletion of attributes.
+func TestPyexpatArgumentsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import xml.parsers.expat as expat
+
+def t(label, f):
+    try:
+        r = f()
+        print(label, "->", repr(r))
+    except BaseException as e:
+        print(label, "!!", type(e).__name__, e)
+
+p = expat.ParserCreate()
+t("Parse kw isfinal", lambda: p.Parse(b"<a/>", isfinal=True))
+p = expat.ParserCreate()
+t("Parse no args", lambda: p.Parse())
+t("Parse 3 args", lambda: p.Parse(b"<a/>", True, 1))
+t("Parse int", lambda: p.Parse(5))
+t("Parse None", lambda: p.Parse(None))
+p = expat.ParserCreate()
+t("Parse isfinal obj", lambda: p.Parse(b"<a/>", [1]))
+p = expat.ParserCreate()
+t("Parse surrogate str", lambda: p.Parse("<a>\ud800</a>"))
+t("ParseFile noargs", lambda: p.ParseFile())
+t("ParseFile 2", lambda: p.ParseFile(1, 2))
+t("ParseFile int", lambda: p.ParseFile(1))
+t("SetBase int", lambda: p.SetBase(1))
+t("SetBase none", lambda: p.SetBase())
+t("SetBase nul", lambda: p.SetBase("a\0b"))
+t("SetBase ok", lambda: (p.SetBase("http://x/"), p.GetBase()))
+t("GetBase args", lambda: p.GetBase(1))
+t("EEPC no args", lambda: p.ExternalEntityParserCreate())
+t("EEPC int", lambda: p.ExternalEntityParserCreate(1))
+t("EEPC None", lambda: type(p.ExternalEntityParserCreate(None)).__name__)
+t("EEPC None None", lambda: p.ExternalEntityParserCreate(None, None))
+t("EEPC kw", lambda: p.ExternalEntityParserCreate(context=None))
+t("EEPC nul", lambda: p.ExternalEntityParserCreate("a\0b"))
+t("EEPC enc int", lambda: p.ExternalEntityParserCreate("a", 3))
+t("EEPC enc nul", lambda: p.ExternalEntityParserCreate("a", "a\0"))
+t("EEPC 3", lambda: p.ExternalEntityParserCreate("a", "utf-8", 3))
+t("UFDTD", lambda: p.UseForeignDTD())
+t("UFDTD 0", lambda: p.UseForeignDTD(0))
+t("UFDTD 2", lambda: p.UseForeignDTD(1, 2))
+t("UFDTD kw", lambda: p.UseForeignDTD(flag=1))
+t("UFDTD list", lambda: p.UseForeignDTD([]))
+
+for nm in ["SetBillionLaughsAttackProtectionActivationThreshold", "SetAllocTrackerActivationThreshold"]:
+    f = getattr(p, nm)
+    t(nm + " none", lambda: f())
+    t(nm + " -1", lambda: f(-1))
+    t(nm + " 1.5", lambda: f(1.5))
+    t(nm + " str", lambda: f("1"))
+    t(nm + " 2**64", lambda: f(2**64))
+    t(nm + " 2**64-1", lambda: f(2**64 - 1))
+    t(nm + " True", lambda: f(True))
+    t(nm + " 2", lambda: f(1, 2))
+    t(nm + " kw", lambda: f(threshold=1))
+    class I:
+        def __index__(self): return 5
+    t(nm + " index", lambda: f(I()))
+for nm in ["SetBillionLaughsAttackProtectionMaximumAmplification", "SetAllocTrackerMaximumAmplification"]:
+    f = getattr(p, nm)
+    t(nm + " none", lambda: f())
+    t(nm + " 0.5", lambda: f(0.5))
+    t(nm + " nan", lambda: f(float("nan")))
+    t(nm + " inf", lambda: f(float("inf")))
+    t(nm + " 2", lambda: f(2))
+    t(nm + " str", lambda: f("a"))
+    t(nm + " big", lambda: f(10**400))
+    t(nm + " 1e39", lambda: f(1e39))
+    t(nm + " kw", lambda: f(max_factor=2))
+    class FL:
+        def __float__(self): return 3.0
+    t(nm + " __float__", lambda: f(FL()))
+t("SRDE none", lambda: p.SetReparseDeferralEnabled())
+t("SRDE 0", lambda: (p.SetReparseDeferralEnabled(0), p.GetReparseDeferralEnabled()))
+t("SRDE kw", lambda: p.SetReparseDeferralEnabled(enabled=1))
+t("GRDE args", lambda: p.GetReparseDeferralEnabled(1))
+
+for a in ["buffer_text", "buffer_size", "buffer_used", "namespace_prefixes", "ordered_attributes",
+          "specified_attributes", "intern", "ErrorCode", "StartElementHandler", "CharacterData"]:
+    t("get " + a, lambda: getattr(p, a))
+    def d():
+        delattr(p, a)
+    t("del " + a, d)
+for a, v in [("buffer_size", 0), ("buffer_size", -1), ("buffer_size", "x"), ("buffer_size", 2**31),
+             ("buffer_size", 2**70), ("buffer_size", 1.5), ("buffer_text", []), ("buffer_used", 1),
+             ("intern", {}), ("ErrorCode", 1), ("nonexist", 1), ("StartElementHandler", 5),
+             ("namespace_prefixes", "a"), ("ordered_attributes", None), ("specified_attributes", 1)]:
+    def s():
+        setattr(p, a, v); return getattr(p, a)
+    t("set %s=%r" % (a, v if not isinstance(v, int) or v < 1000 else "big"), s)
+
+t("ErrorString 1", lambda: expat.ErrorString(1))
+t("ErrorString 0", lambda: expat.ErrorString(0))
+t("ErrorString 99", lambda: expat.ErrorString(99))
+t("ErrorString -1", lambda: expat.ErrorString(-1))
+t("ErrorString str", lambda: expat.ErrorString("a"))
+t("ErrorString float", lambda: expat.ErrorString(1.0))
+t("ErrorString big", lambda: expat.ErrorString(2**70))
+t("ErrorString kw", lambda: expat.ErrorString(code=1))
+t("ErrorString 2**32+2", lambda: expat.ErrorString(2**32 + 2))
+
+t("PC nul sep", lambda: expat.ParserCreate(None, "a\0"))
+t("PC nul enc", lambda: expat.ParserCreate("a\0"))
+t("PC long sep", lambda: expat.ParserCreate(None, "ab"))
+t("PC int enc", lambda: expat.ParserCreate(1))
+t("PC int sep", lambda: expat.ParserCreate(None, 1))
+t("PC kw", lambda: type(expat.ParserCreate(encoding="utf-8", namespace_separator=" ")).__name__)
+t("PC empty sep", lambda: type(expat.ParserCreate(None, "")).__name__)
+t("PC 3", lambda: expat.ParserCreate(None, None, 1))
+t("PC intern", lambda: expat.ParserCreate(None, None, {}).intern)
+t("PC intern bad", lambda: expat.ParserCreate(None, None, 1))
+print(expat.ParserCreate.__doc__)
+print(expat.ErrorString.__doc__)
+print(p.Parse.__doc__)
+print(p.ExternalEntityParserCreate.__doc__)
+print(p.SetBillionLaughsAttackProtectionMaximumAmplification.__doc__)
+import inspect
+for f in (expat.ParserCreate, p.Parse, p.ExternalEntityParserCreate, expat.ErrorString,
+          p.SetBillionLaughsAttackProtectionMaximumAmplification, p.UseForeignDTD, p.SetBase):
+    try:
+        print("sig", inspect.signature(f))
+    except ValueError:
+        print("sig: ValueError")
+`)
+}
+
+// TestPyexpatHandlerTracebackSameAsCPython compares the frame that
+// _PyTraceback_Add puts in the traceback of an exception of a handler: its
+// function, its file and its line in pyexpat.c, for every kind of handler.
+func TestPyexpatHandlerTracebackSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import traceback, sys
+from xml.parsers import expat
+
+def run(name, data, **kw):
+    p = expat.ParserCreate(**kw)
+    def h(*a):
+        raise RuntimeError("x")
+    if name == "SkippedEntityHandler":
+        p.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_ALWAYS)
+    setattr(p, name, h)
+    try:
+        p.Parse(data, True)
+    except RuntimeError:
+        tb = sys.exc_info()[2]
+        es = traceback.extract_tb(tb)
+        return [(f.name, f.filename.rsplit("/", 1)[-1], f.lineno) for f in es[1:2]], tb.tb_next.tb_frame.f_code.co_firstlineno, tb.tb_next.tb_frame.f_globals, len(es)
+    return None
+
+cases = [
+ ("StartElementHandler", b"<a/>", {}),
+ ("EndElementHandler", b"<a/>", {}),
+ ("ProcessingInstructionHandler", b"<a/><?x y?>", {}),
+ ("CharacterDataHandler", b"<a>t</a>", {}),
+ ("UnparsedEntityDeclHandler", b"<!DOCTYPE a [<!ENTITY e SYSTEM 's' NDATA n>]><a/>", {}),
+ ("NotationDeclHandler", b"<!DOCTYPE a [<!NOTATION n SYSTEM 's'>]><a/>", {}),
+ ("StartNamespaceDeclHandler", b"<a xmlns:p='u'/>", {"namespace_separator": " "}),
+ ("EndNamespaceDeclHandler", b"<a xmlns:p='u'/>", {"namespace_separator": " "}),
+ ("CommentHandler", b"<a/><!--c-->", {}),
+ ("StartCdataSectionHandler", b"<a><![CDATA[x]]></a>", {}),
+ ("EndCdataSectionHandler", b"<a><![CDATA[x]]></a>", {}),
+ ("DefaultHandler", b"<a/>", {}),
+ ("DefaultHandlerExpand", b"<a/>", {}),
+ ("NotStandaloneHandler", b"<?xml version='1.0' standalone='no'?><!DOCTYPE a SYSTEM 's'><a/>", {}),
+ ("ExternalEntityRefHandler", b"<!DOCTYPE a [<!ENTITY e SYSTEM 's'>]><a>&e;</a>", {}),
+ ("StartDoctypeDeclHandler", b"<!DOCTYPE a><a/>", {}),
+ ("EndDoctypeDeclHandler", b"<!DOCTYPE a><a/>", {}),
+ ("EntityDeclHandler", b"<!DOCTYPE a [<!ENTITY e 'v'>]><a/>", {}),
+ ("XmlDeclHandler", b"<?xml version='1.0'?><a/>", {}),
+ ("ElementDeclHandler", b"<!DOCTYPE a [<!ELEMENT a EMPTY>]><a/>", {}),
+ ("AttlistDeclHandler", b"<!DOCTYPE a [<!ATTLIST a x CDATA #IMPLIED>]><a/>", {}),
+ ("SkippedEntityHandler", b"<!DOCTYPE a SYSTEM 's'><a>&e;</a>", {}),
+]
+for name, data, kw in cases:
+    print(name, run(name, data, **kw))
+
+# The first handler's exception stops the parser: nothing else is called.
+p = expat.ParserCreate()
+seen = []
+def start(name, attrs):
+    seen.append(name)
+    raise ValueError(name)
+p.StartElementHandler = start
+p.EndElementHandler = lambda n: seen.append("end " + n)
+try:
+    p.Parse(b"<a><b/></a>", True)
+except ValueError as e:
+    print("stopped", e, seen)
+`)
+}
+
+// TestPyexpatReviewFixesSameAsCPython compares documents whose errors and
+// events depend on details of expat's tokenizer and prolog processing that
+// a differential fuzzer found different from CPython's: the position of
+// the error of a bad XML declaration or public identifier, the colon of
+// a namespace-aware parser in a single-byte encoding that expat does not
+// know, and the parameter flag of an entity declaration.
+func TestPyexpatReviewFixesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+from xml.parsers import expat
+
+def parse(data, ns=None, enc=None, **handlers):
+    p = expat.ParserCreate(enc, ns)
+    for k, v in handlers.items():
+        setattr(p, k, v)
+    out = []
+    p.EntityDeclHandler = lambda *a: out.append(("entity", a))
+    p.StartElementHandler = lambda n, a: out.append(("start", n))
+    p.EndElementHandler = lambda n: out.append(("end", n))
+    try:
+        p.Parse(data, True)
+        r = "ok"
+    except expat.ExpatError as e:
+        r = (e.code, e.lineno, e.offset, str(e))
+    return r, p.ErrorCode, p.ErrorLineNumber, p.ErrorColumnNumber, p.ErrorByteIndex, out
+
+docs = [
+ b"<?xml ?><a/>",
+ b"<?xml version='1.0' ?><a/>",
+ b"<?xml version='1.0' encoding ?><a/>",
+ b"<?xml version='1.0' encoding='x' standalone='maybe'?><a/>",
+ b"<?xml version='1.0' encoding='x' standalone='yes' junk?><a/>",
+ b"<?xml version=\"1.0'?><a/>",
+ b"<!DOCTYPE a PUBLIC 'bad\x01id' 's'><a/>",
+ b"<!DOCTYPE a PUBLIC 'ok id' 's'><a/>",
+ b"<!DOCTYPE a PUBLIC 'bad^id' 's'><a/>",
+ b"<!DOCTYPE a [<!ENTITY e PUBLIC 'p^q' 's'>]><a/>",
+ b"<!DOCTYPE a [<!NOTATION n PUBLIC 'p^q'>]><a/>",
+ b"<!DOCTYPE a [<!ENTITY e PUBLIC 'p\x01q' 's'>]><a/>",
+ b"<!DOCTYPE a [<!NOTATION n PUBLIC 'p\x01q'>]><a/>",
+ b"<!DOCTYPE a [<!ENTITY % pe SYSTEM 'p.ent'>]><a/>",
+ b"<!DOCTYPE a [<!ENTITY % pe 'v'><!ENTITY e 'v'>]><a/>",
+ b"<!DOCTYPE a [<!ENTITY % pe PUBLIC 'pub' 'p.ent'><!ENTITY e SYSTEM 's.ent'>]><a/>",
+]
+for d in docs:
+    print(d, parse(d))
+    print(d, parse(d, ns=" "))
+
+# Predefined entity references count one byte of expansion without being
+# checked themselves: with a factor of 1 and no activation threshold the
+# breach shows at the token after the reference.
+for amp in (1.0, 1.5, 2.0):
+    for d in (b"<r>more &amp; &lt; &#65; x</r>", b"<r a='&amp; &lt;'>t &gt;</r>", b"<r>&amp;&amp;&amp;</r>"):
+        p = expat.ParserCreate()
+        p.SetBillionLaughsAttackProtectionActivationThreshold(0)
+        p.SetBillionLaughsAttackProtectionMaximumAmplification(amp)
+        out = []
+        p.CharacterDataHandler = out.append
+        p.StartElementHandler = lambda n, a: out.append((n, a))
+        try:
+            p.Parse(d, True)
+            r = "ok"
+        except expat.ExpatError as e:
+            r = (e.code, e.lineno, e.offset)
+        print(amp, d, r, out)
+
+# A single-byte encoding that expat does not know, with and without
+# namespace processing: the colon must stay a colon.
+for enc in ("latin-1", "koi8-r", "cp1252", "iso-8859-15"):
+    for body in ("<a/>a:", "<a:b xmlns:a='u'/>", "<a xmlns:a='u'><a:b/>:</a>", "<:a/>", "<a:/>", "<a:b:c/>"):
+        d = ("<?xml version='1.0' encoding='%s'?>" % enc + body).encode("latin-1")
+        print(enc, body, parse(d, ns=" "))
+        print(enc, body, parse(d))
+
+# The default handler of a parser that converts its input moves the start of
+# the event to the end of what it reported, also for a partial line break
+# at the end of the document.
+def go(doc, ns, dflt, dexp, mode):
+    p = expat.ParserCreate(None, ns)
+    ev = []
+    if dflt: p.DefaultHandler = lambda d: ev.append(("D", d))
+    if dexp: p.DefaultHandlerExpand = lambda d: ev.append(("DE", d))
+    p.StartElementHandler = lambda n, a: ev.append(("S", n))
+    try:
+        if mode == "whole":
+            p.Parse(doc, True)
+        elif mode == "split":
+            p.Parse(doc[:-1], False)
+            p.Parse(doc[-1:], True)
+        else:
+            for i in range(len(doc)):
+                p.Parse(doc[i:i+1], False)
+            p.Parse(b"", True)
+        r = "ok"
+    except expat.ExpatError as e:
+        r = str(e)
+    return r, (p.CurrentLineNumber, p.CurrentColumnNumber, p.CurrentByteIndex), ev
+
+for decl in (b"", b"<?xml version='1.0' encoding='ISO-8859-1'?>", b"<?xml version='1.0' encoding='UTF-8'?>"):
+    for tail in (b"\r", b"\n", b" \r", b"\r\n"):
+        for ns in (None, "!"):
+            for dflt, dexp in ((1, 0), (0, 1), (1, 1)):
+                for mode in ("whole", "split", "chunks"):
+                    print(decl[-12:], tail, ns, dflt, dexp, mode, go(decl + b"<r>x</r>" + tail, ns, dflt, dexp, mode))
 `)
 }

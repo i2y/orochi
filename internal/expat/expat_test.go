@@ -408,3 +408,124 @@ func TestLineColumnMultiline(t *testing.T) {
 		}
 	}
 }
+
+// A bad XML declaration is reported where the bad pseudo-attribute is:
+// parsePseudoAttribute leaves the caller's position where it found
+// nothing.
+func TestXMLDeclErrorPosition(t *testing.T) {
+	p := ParserCreate(nil)
+	if p.Parse([]byte("<?xml ?><a/>"), true) != XML_STATUS_ERROR {
+		t.Fatal("expected an error")
+	}
+	if p.GetErrorCode() != XML_ERROR_XML_DECL {
+		t.Fatalf("code=%d", p.GetErrorCode())
+	}
+	if p.GetCurrentLineNumber() != 1 || p.GetCurrentColumnNumber() != 5 || p.GetCurrentByteIndex() != 5 {
+		t.Errorf("pos=%d,%d byte=%d want 1,5 byte 5", p.GetCurrentLineNumber(), p.GetCurrentColumnNumber(), p.GetCurrentByteIndex())
+	}
+}
+
+// A bad public identifier is reported at the offending character.
+func TestPublicIDErrorPosition(t *testing.T) {
+	p := ParserCreate(nil)
+	if p.Parse([]byte("<!DOCTYPE a PUBLIC 'ok^id' 's'><a/>"), true) != XML_STATUS_ERROR {
+		t.Fatal("expected an error")
+	}
+	if p.GetErrorCode() != XML_ERROR_PUBLICID {
+		t.Fatalf("code=%d", p.GetErrorCode())
+	}
+	if p.GetCurrentByteIndex() != 22 {
+		t.Errorf("byte=%d want 22", p.GetCurrentByteIndex())
+	}
+}
+
+// The parameter flag of the declaration of a parameter entity with an
+// external identifier is 1.
+func TestExternalParameterEntityDeclFlag(t *testing.T) {
+	p := ParserCreate(nil)
+	var flags []int
+	p.SetEntityDeclHandler(func(userData any, name xmlString, isParam int, value []byte, base, systemID, publicID, notationName xmlString) {
+		flags = append(flags, isParam)
+	})
+	parseDoc(t, p, "<!DOCTYPE a [<!ENTITY % pe SYSTEM 'p.ent'><!ENTITY e SYSTEM 's.ent'>]><a/>")
+	if len(flags) != 2 || flags[0] != 1 || flags[1] != 0 {
+		t.Errorf("flags=%v want [1 0]", flags)
+	}
+}
+
+// The default handler of a parser that converts its input (Latin-1)
+// moves the event's start to the end of what it reported, also for the
+// partial line break at the end of the document.
+func TestDefaultHandlerTrailingCRLatin1(t *testing.T) {
+	doc := "<?xml version='1.0' encoding='ISO-8859-1'?><r>x</r>\r"
+	p := ParserCreate(nil)
+	var got []string
+	p.SetDefaultHandler(func(userData any, data []byte) { got = append(got, string(data)) })
+	parseDoc(t, p, doc)
+	if len(got) == 0 || got[len(got)-1] != "\r" {
+		t.Fatalf("default data %q", got)
+	}
+	if p.GetCurrentLineNumber() != 2 || p.GetCurrentColumnNumber() != 0 || p.GetCurrentByteIndex() != int64(len(doc)) {
+		t.Errorf("pos=%d,%d byte=%d want 2,0 byte %d", p.GetCurrentLineNumber(), p.GetCurrentColumnNumber(), p.GetCurrentByteIndex(), len(doc))
+	}
+}
+
+// In a namespace-aware parser, a document in an encoding that expat gets
+// from the unknown encoding handler keeps the colon a colon
+// (XmlInitUnknownEncodingNS fills the table, then sets BT_COLON): "a:" in
+// the epilog is an unclosed token there and junk without namespaces.
+func TestNamespaceUnknownEncodingColon(t *testing.T) {
+	for _, enc := range []string{"koi8-r", "windows-1252"} {
+		for _, ns := range []bool{true, false} {
+			var p *Parser
+			if ns {
+				p = ParserCreateNS(nil, ' ')
+			} else {
+				p = ParserCreate(nil)
+			}
+			p.SetUnknownEncodingHandler(func(encData any, name xmlString, info *XMLEncoding) int {
+				for i := 0; i < 256; i++ {
+					info.Map[i] = i
+				}
+				return 1
+			}, nil)
+			st := p.Parse([]byte("<?xml version='1.0' encoding='"+enc+"'?><a/>a:"), true)
+			want := XML_ERROR_JUNK_AFTER_DOC_ELEMENT
+			if ns {
+				want = XML_ERROR_UNCLOSED_TOKEN
+			}
+			if st != XML_STATUS_ERROR || p.GetErrorCode() != want {
+				t.Errorf("%s ns=%v: status=%v code=%d want %d", enc, ns, st, p.GetErrorCode(), want)
+			}
+		}
+	}
+}
+
+// The first buffer expat allocates is 2048 bytes (C doubles
+// INIT_BUFFER_SIZE at least once).
+func TestGetBufferFirstSize(t *testing.T) {
+	p := ParserCreate(nil)
+	buf := p.GetBuffer(10)
+	if len(buf) != 10 || p.bufferLim != 2048 {
+		t.Errorf("len=%d bufferLim=%d want 10 and 2048", len(buf), p.bufferLim)
+	}
+}
+
+// A predefined entity reference counts one indirect byte without being
+// checked itself (C ignores the result of that call): with a factor of 1
+// the breach shows at the next token, after the character data of the
+// entity was delivered.
+func TestPredefinedEntityAccountingNotChecked(t *testing.T) {
+	doc := "<r>more &amp; &lt;</r>"
+	p := ParserCreate(nil)
+	p.SetBillionLaughsAttackProtectionActivationThreshold(0)
+	p.SetBillionLaughsAttackProtectionMaximumAmplification(1.0)
+	var got []string
+	p.SetCharacterDataHandler(func(userData any, data []byte) { got = append(got, string(data)) })
+	if p.Parse([]byte(doc), true) != XML_STATUS_ERROR || p.GetErrorCode() != XML_ERROR_AMPLIFICATION_LIMIT_BREACH {
+		t.Fatalf("code=%d", p.GetErrorCode())
+	}
+	if len(got) != 2 || got[1] != "&" || p.GetCurrentByteIndex() != 13 {
+		t.Errorf("got=%q byte=%d want [\"more \" \"&\"] byte 13", got, p.GetCurrentByteIndex())
+	}
+}

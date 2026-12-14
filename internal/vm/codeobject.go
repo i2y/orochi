@@ -913,6 +913,42 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 	return co
 }
 
+// PyCode_NewEmpty returns a code object with no variables whose three
+// instructions raise AssertionError, named funcname in the file filename
+// and at the line firstlineno, or nil with an exception set. C's code is
+// RESUME, LOAD_COMMON_CONSTANT AssertionError and RAISE_VARARGS 1, all at
+// firstlineno; orochi's has no RESUME and its code is not run: it only
+// gives a frame, and a traceback entry, a name and a line
+// (_PyTraceback_Add).
+func PyCode_NewEmpty(ts *ThreadState, filename, funcname string, firstlineno int) *PyCodeObject {
+	filenameOb := PyUnicode_DecodeFSDefault(ts, filename)
+	if filenameOb.IsNULL() {
+		return nil
+	}
+	funcnameOb := unicodeFromString(funcname)
+	pos := bytecode.Position{
+		Line: int32(firstlineno), EndLine: int32(firstlineno), Col: -1, EndCol: -1,
+	}
+	return _PyCode_New(ts, &_PyCodeConstructor{
+		filename: asStr(filenameOb),
+		name:     funcnameOb,
+		qualname: funcnameOb,
+		code: []bytecode.Instr{
+			{Op: bytecode.OpNop},
+			{Op: bytecode.OpLoadCommonConstant, A: 0, B: 0},
+			{Op: bytecode.OpRaise, A: 0, B: -1},
+		},
+		firstlineno:     firstlineno,
+		linetable:       []bytecode.Position{pos, pos, pos},
+		consts:          emptyTuple,
+		names:           emptyTuple,
+		localsplusnames: emptyTuple,
+		localspluskinds: valueOf(emptyBytes),
+		stacksize:       1,
+		ownSlices:       true,
+	})
+}
+
 // validateAndCopyCodeTuple returns a tuple of exact strs equal to tup, or
 // NULL with an exception set: code_new's validate_and_copy_tuple.
 func validateAndCopyCodeTuple(ts *ThreadState, tup Value) Value {

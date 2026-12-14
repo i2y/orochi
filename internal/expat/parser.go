@@ -134,8 +134,9 @@ func (p *Parser) allocIncreaseTolerable(increase uint64) bool {
 	}
 	newTotal := root.allocTracker.bytesAllocated + increase
 	if newTotal >= root.allocTracker.activationThresholdBytes {
-		amplification := float64(newTotal) / float64(root.accounting.countBytesDirect)
-		if float32(amplification) > root.allocTracker.maximumAmplificationFactor {
+		// (float)newTotal / (float)countBytesDirect: +Inf for no direct bytes.
+		amplification := float32(newTotal) / float32(root.accounting.countBytesDirect)
+		if amplification > root.allocTracker.maximumAmplificationFactor {
 			return false
 		}
 	}
@@ -357,8 +358,12 @@ func (p *Parser) GetBuffer(length int) []byte {
 			if bufferSize == 0 {
 				bufferSize = initBufferSize
 			}
-			for bufferSize < neededSize {
+			// C's do-while doubles at least once, even a fresh buffer.
+			for {
 				bufferSize *= 2
+				if bufferSize >= neededSize {
+					break
+				}
 			}
 			newBuf := make([]byte, bufferSize)
 			if p.buffer != nil {

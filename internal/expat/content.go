@@ -121,9 +121,10 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 		case XML_TOK_ENTITY_REF:
 			ch := predefinedEntityChar(enc, data, s+enc.minBytesPerChar, next-enc.minBytesPerChar)
 			if ch != 0 {
-				if !accountingDiffTolerated(p, tok, 1, XML_ACCOUNT_ENTITY_EXPANSION) {
-					return next, XML_ERROR_AMPLIFICATION_LIMIT_BREACH
-				}
+				// We are replacing 4-6 characters of the input with 1, so there
+				// is no amplification: C records it without protection, and
+				// ignores the result.
+				accountingDiffTolerated(p, tok, 1, XML_ACCOUNT_ENTITY_EXPANSION)
 				if p.characterDataHandler != nil {
 					p.characterDataHandler(p.handlerArg, []byte{ch})
 				} else if p.defaultHandler != nil {

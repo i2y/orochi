@@ -14,7 +14,7 @@
 // write_unraisable_exc, _PyErr_WriteUnraisableDefaultHook,
 // format_unraisable_v and format_unraisable).
 //
-// orochi: left out are _PyTraceback_Add and the dumping of tracebacks
+// orochi: left out is the dumping of tracebacks
 // for faulthandler and fatal errors (_Py_DumpTraceback and the rest of the
 // second half of traceback.c), which other files translate where needed.
 // PyErr_FormatUnraisable and PyErr_WriteUnraisable of errors.c, which
