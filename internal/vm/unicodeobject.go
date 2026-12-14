@@ -35,6 +35,12 @@ type StrObject struct {
 	// interned is SSTATE_NOT_INTERNED or SSTATE_INTERNED_MORTAL.
 	interned uint8
 
+	// cat is catNone, catResult, catSpent or catShared (unicode_concat.go):
+	// what the code units are, for the in-place concatenation. It is a hint
+	// that only concatenation reads and writes; it never changes a byte
+	// that the str views.
+	cat uint8
+
 	// inlineData backs short strings. One allocation then makes both the
 	// object and its code units; Go's allocator otherwise makes every small
 	// str as two allocations. uint64 keeps the data aligned for all kinds.

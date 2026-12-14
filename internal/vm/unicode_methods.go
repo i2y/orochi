@@ -8,8 +8,9 @@
 // reference stealing is a plain call, the _PyUnicode_InsertThousandsGrouping
 // helpers live with the formatter (formatter_unicode.go), and
 // unicode_modifiable's in-place resizing (PyUnicode_Append on a string
-// nothing else refers to) always makes a new string, since Go code cannot
-// see reference counts; the result is the same str.
+// nothing else refers to) is unicode_concat.go's appending into spare
+// capacity, since Go code cannot see reference counts; the result is the
+// same str.
 
 package vm
 
@@ -1501,9 +1502,7 @@ func PyUnicode_Contains(ts *ThreadState, str, substr Value) int {
 
 // Concat to string or Unicode object giving a new Unicode object.
 func PyUnicode_Concat(ts *ThreadState, left, right Value) Value {
-	var result *StrObject
-	var maxchar, maxchar2 rune
-	var left_len, right_len, new_len int
+	var left_len, right_len int
 
 	if ensure_unicode(ts, left) < 0 {
 		return NULL
@@ -1532,31 +1531,25 @@ func PyUnicode_Concat(ts *ThreadState, left, right Value) Value {
 			"strings are too large to concat")
 		return NULL
 	}
-	new_len = left_len + right_len
 
-	maxchar = PyUnicode_MAX_CHAR_VALUE(asStr(left))
-	maxchar2 = PyUnicode_MAX_CHAR_VALUE(asStr(right))
-	maxchar = max(maxchar, maxchar2)
-
-	// Concat the two Unicode strings
-	result = PyUnicode_New(ts, new_len, maxchar)
+	// Concat the two Unicode strings. orochi: the result may share the
+	// spare capacity of left's memory (unicode_concat.go).
+	result := unicodeConcatStrs(ts, asStr(left), asStr(right))
 	if result == nil {
 		return NULL
 	}
-	_PyUnicode_FastCopyCharacters(result, 0, asStr(left), 0, left_len)
-	_PyUnicode_FastCopyCharacters(result, left_len, asStr(right), 0, right_len)
 	return result.value()
 }
 
 // PyUnicode_Append sets *p_left to *p_left + right, or to NULL with an
 // exception set on error. orochi: CPython resizes *p_left in place when
 // nothing else refers to it (unicode_modifiable); Go code cannot know
-// that, so the result is always a new string, as CPython makes when the
-// left string is shared.
+// that, so the result is a new string, as CPython makes when the left
+// string is shared, which writes into left's spare capacity when nothing
+// else claimed it (unicode_concat.go).
 func PyUnicode_Append(ts *ThreadState, p_left *Value, right Value) {
-	var left, res Value
-	var maxchar, maxchar2 rune
-	var left_len, right_len, new_len int
+	var left Value
+	var left_len, right_len int
 
 	if p_left == nil {
 		if PyErr_Occurred(ts) == nil {
@@ -1592,24 +1585,13 @@ func PyUnicode_Append(ts *ThreadState, p_left *Value, right Value) {
 		*p_left = NULL // goto error
 		return
 	}
-	new_len = left_len + right_len
 
-	{
-		maxchar = PyUnicode_MAX_CHAR_VALUE(asStr(left))
-		maxchar2 = PyUnicode_MAX_CHAR_VALUE(asStr(right))
-		maxchar = max(maxchar, maxchar2)
-
-		// Concat the two Unicode strings
-		r := PyUnicode_New(ts, new_len, maxchar)
-		if r == nil {
-			*p_left = NULL // goto error
-			return
-		}
-		_PyUnicode_FastCopyCharacters(r, 0, asStr(left), 0, left_len)
-		_PyUnicode_FastCopyCharacters(r, left_len, asStr(right), 0, right_len)
-		res = r.value()
-		*p_left = res
+	r := unicodeConcatStrs(ts, asStr(left), asStr(right))
+	if r == nil {
+		*p_left = NULL // goto error
+		return
 	}
+	*p_left = r.value()
 }
 
 // PyUnicode_AppendAndDel is PyUnicode_Append (orochi: without reference
