@@ -161,7 +161,7 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 				if ep.meHash == hash && ep.meKey.O != smallIntObject {
 					return false
 				}
-			} else if es := asStr(ep.meKey); general {
+			} else if general {
 				if ep.meHash == hash {
 					if ep.meKey.O.ObType != &PyUnicode_Type {
 						return false
@@ -169,6 +169,10 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 					found = unicode_eq(asStr(ep.meKey), ks)
 				}
 			} else {
+				// A table of str keys holds nothing else, so the entry is a
+				// str here and only here: a general table's entry may be
+				// an int or any other object, which asStr must not see.
+				es := asStr(ep.meKey)
 				found = es.hash == hash && unicode_eq(es, ks)
 			}
 			if found {

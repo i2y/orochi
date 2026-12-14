@@ -1722,7 +1722,7 @@ eval:
 						break
 					}
 				}
-				if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+				if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 					// The caches that the version of the receiver's type
 					// does not guard.
 					if ce.kind == cacheAttrClassObject {
@@ -1731,7 +1731,7 @@ eval:
 						// guards by version. The class version is the guard of
 						// the first; zero is no version, and ce.version is never
 						// zero.
-						if cacheAttrType(ce) == tp {
+						if cacheOwnerIs(ce, tp) {
 							if cls := asType(obj); uint64(cls.TpVersionTag) == ce.version &&
 								(ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
 								(ce.entry == nil || Py_TYPE(ce.value) == (*TypeObject)(ce.entry) && (*TypeObject)(ce.entry).TpVersionTag == uint32(ce.index)) {
@@ -1811,7 +1811,7 @@ eval:
 						meth, hit = entry.meValue, true
 					}
 				}
-			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheAttrType(c) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
 				meth, isMeth, hit = c.value, 1, true
 			} else {
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
@@ -1825,10 +1825,10 @@ eval:
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK,
 						// as in OpLoadAttr.
-						if ce.kind == cacheAttrClassObject && cacheAttrType(ce) == tp {
+						if ce.kind == cacheAttrClassObject && cacheOwnerIs(ce, tp) {
 							if cls := asType(owner); uint64(cls.TpVersionTag) == ce.version &&
 								(ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
 								(ce.entry == nil || Py_TYPE(ce.value) == (*TypeObject)(ce.entry) && (*TypeObject)(ce.entry).TpVersionTag == uint32(ce.index)) {
@@ -1914,7 +1914,7 @@ eval:
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 						continue
 					}
 					if ce.kind != cacheStoreShape {

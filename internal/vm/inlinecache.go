@@ -238,9 +238,18 @@ func startAttrCacheFill(c *inlineCache) {
 	}
 }
 
-func cacheAttrType(c *inlineCache) *TypeObject { return (*TypeObject)(c.owner) }
-func cacheShape(c *inlineCache) *instanceShape { return (*instanceShape)(c.shapeOrBuiltins) }
-func cacheGlobals(c *inlineCache) *DictObject  { return (*DictObject)(c.owner) }
+// cacheOwnerIs reports whether c's owner is tp. It compares addresses and
+// never converts owner to a *TypeObject: only the attribute kinds hold a
+// type there, while an entry of cacheModuleAttr holds the module and the
+// call kinds a function cache or nothing, and a *TypeObject made from the
+// address of a smaller allocation is a pointer to memory that the
+// allocation does not have (unsafe.Pointer rule 1: the result type may be
+// no larger than the variable the address points to; -race's checkptr
+// rejects it). The guard that every attribute load runs first sees entries
+// of any kind, so it compares through this.
+func cacheOwnerIs(c *inlineCache, tp *TypeObject) bool { return c.owner == unsafe.Pointer(tp) }
+func cacheShape(c *inlineCache) *instanceShape         { return (*instanceShape)(c.shapeOrBuiltins) }
+func cacheGlobals(c *inlineCache) *DictObject          { return (*DictObject)(c.owner) }
 func cacheBuiltins(c *inlineCache) *DictObject {
 	return (*DictObject)(c.shapeOrBuiltins)
 }
@@ -248,7 +257,7 @@ func cacheBuiltins(c *inlineCache) *DictObject {
 // attrCacheTypeValid reports whether c's exact-type and type-version guard
 // holds for tp.
 func attrCacheTypeValid(c *inlineCache, tp *TypeObject) bool {
-	return cacheAttrType(c) == tp && tp.TpVersionTag != 0 &&
+	return cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 &&
 		uint64(tp.TpVersionTag) == c.version
 }
 
@@ -500,7 +509,7 @@ func planClassLoadAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCac
 // when present, guards the metatype lookup that can shadow it.
 func classLoadAttrCacheHit(obj Value, c *inlineCache) (Value, bool) {
 	metatype := Py_TYPE(obj)
-	if cacheAttrType(c) != metatype || metatype.TpFlags&Py_TPFLAGS_TYPE_SUBCLASS == 0 {
+	if !cacheOwnerIs(c, metatype) || metatype.TpFlags&Py_TPFLAGS_TYPE_SUBCLASS == 0 {
 		return NULL, false
 	}
 	cls := asType(obj)
@@ -844,7 +853,7 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 	if plan.kind == cacheEmpty {
 		return
 	}
-	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || cacheAttrType(c) == tp {
+	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || cacheOwnerIs(c, tp) {
 		fillAttrCache(c, tp, plan)
 		return
 	}
@@ -860,7 +869,7 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 			}
 			continue
 		}
-		if cacheAttrType(e) == tp {
+		if cacheOwnerIs(e, tp) {
 			fillAttrCache(e, tp, plan)
 			return
 		}

@@ -750,7 +750,7 @@ resume:
 							break
 						}
 					}
-					if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 						continue
 					}
 					shapeOK := cacheShape(ce) == nil
@@ -818,7 +818,7 @@ resume:
 								break
 							}
 						}
-						if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
 							continue
 						}
 						shapeOK := cacheShape(ce) == nil
@@ -900,7 +900,7 @@ resume:
 								break
 							}
 						}
-						if !(cacheAttrType(ce) == tp && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
 							continue
 						}
 						ext, active := instanceShapeStorage(obj)
