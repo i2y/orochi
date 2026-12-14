@@ -146,6 +146,9 @@ func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
 	case *ast.Expr:
 		return c.codegenStmtExpr(loc, x.Value)
 	case *ast.Assign:
+		if ok, ex := c.codegenTupleAssign(x); ok || ex != nil {
+			return ex
+		}
 		v := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Value, v); ex != nil {
 			return ex
@@ -230,6 +233,174 @@ func (c *compiler) codegenIf(x *ast.If) *pyerr.Exception {
 	}
 	c.u.seq.useLabel(end)
 	return nil
+}
+
+// tupleAssignTarget returns the targets of an exact unpacking of one to
+// three items, the shape whose BUILD_TUPLE and UNPACK_SEQUENCE flowgraph.c
+// turns into SWAPs or NOPs. A starred target makes the unpacking an
+// UNPACK_EX, which the transformation does not cover.
+func tupleAssignTarget(t ast.ExprTy) ([]ast.ExprTy, bool) {
+	var elts []ast.ExprTy
+	switch x := t.(type) {
+	case *ast.Tuple:
+		elts = x.Elts
+	case *ast.List:
+		elts = x.Elts
+	default:
+		return nil, false
+	}
+	if len(elts) < 1 || len(elts) > 3 {
+		return nil, false
+	}
+	for _, e := range elts {
+		if _, ok := e.(*ast.Starred); ok {
+			return nil, false
+		}
+	}
+	return elts, true
+}
+
+// codegenTupleAssign compiles the register form of flowgraph.c's
+// BUILD_TUPLE n + UNPACK_SEQUENCE n transformation (n <= 3) for the one
+// shape in which orochi makes that pair: an unpacking assignment whose
+// right-hand side is a tuple display of the same length. The tuple object
+// cannot be observed, so the elements can stay in the registers they were
+// evaluated into. They are all evaluated before the first store, as the
+// tuple display requires; the stores then run left to right through the
+// ordinary target code, whose attribute and subscript side effects keep
+// their order. Overlapping names (a, b = b, a) are therefore correct.
+//
+// The two NOPs stand where BUILD_TUPLE and UNPACK_SEQUENCE stood. On one
+// line the NOP cleanup removes them; on a multi-line assignment it keeps
+// whichever one is its line's only instruction, as flowgraph.c's NOPs do,
+// so line tracing keeps the same events.
+func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
+	if len(x.Targets) != 1 {
+		return false, nil
+	}
+	targets, ok := tupleAssignTarget(x.Targets[0])
+	if !ok {
+		return false, nil
+	}
+	tuple, ok := x.Value.(*ast.Tuple)
+	if !ok || len(tuple.Elts) != len(targets) {
+		return false, nil
+	}
+	for _, e := range tuple.Elts {
+		if _, starred := e.(*ast.Starred); starred {
+			return false, nil
+		}
+	}
+
+	// When every target is a distinct fast local, no store can run Python
+	// code. Constants can then be materialized at their stores (constant
+	// evaluation is unobservable), and a name whose remaining right-hand
+	// elements are all constants can load straight into its target: a failed
+	// load writes nothing, and after a successful one no code can observe the
+	// fast locals before the other stores have been made. This is the
+	// register allocation form of CPython's SWAPs; the overlap cases still
+	// stage their inputs in temporaries.
+	fast := true
+	assignLine := LOC(x.Targets[0]).Lineno
+	for _, e := range tuple.Elts {
+		if LOC(e).Lineno != assignLine || LOC(e).EndLineno != assignLine {
+			fast = false
+			break
+		}
+	}
+	if LOC(x.Targets[0]).EndLineno != assignLine {
+		fast = false
+	}
+	targetRegs := make([]int32, len(targets))
+	seenTargets := make(map[int32]bool)
+	for i, t := range targets {
+		n, ok := t.(*ast.Name)
+		if !ok {
+			fast = false
+			break
+		}
+		mangled := c.maybeMangle(string(n.Id))
+		var r int32
+		if c.inlineCompVar(mangled) {
+			r = c.hiddenFastReg(mangled)
+		} else {
+			optype, arg := c.nameScope(string(n.Id))
+			if optype != 0 {
+				fast = false
+				break
+			}
+			r = arg
+		}
+		if seenTargets[r] {
+			fast = false
+			break
+		}
+		seenTargets[r] = true
+		targetRegs[i] = r
+	}
+
+	sourceRegs := make([]int32, len(targets))
+	direct := make([]bool, len(targets))
+	if fast {
+		for i, e := range tuple.Elts {
+			if _, ok := e.(*ast.Constant); ok {
+				continue
+			}
+			if _, ok := e.(*ast.Name); ok {
+				laterConstants := true
+				for _, later := range tuple.Elts[i+1:] {
+					if _, ok := later.(*ast.Constant); !ok {
+						laterConstants = false
+						break
+					}
+				}
+				if laterConstants {
+					if ex := c.visitExpr(e, targetRegs[i]); ex != nil {
+						return true, ex
+					}
+					direct[i] = true
+					continue
+				}
+			}
+			r := c.u.regs.alloc()
+			if ex := c.visitExpr(e, r); ex != nil {
+				return true, ex
+			}
+			sourceRegs[i] = r
+		}
+	} else {
+		base := c.u.regs.allocRun(len(targets))
+		for i, e := range tuple.Elts {
+			if ex := c.visitExpr(e, base+int32(i)); ex != nil {
+				return true, ex
+			}
+			sourceRegs[i] = base + int32(i)
+		}
+	}
+
+	// BUILD_TUPLE has the location of the tuple display (the opening
+	// parenthesis of a parenthesized one), as starunpack_helper has it.
+	c.u.seq.emit(LOC(x.Value), bytecode.OpNop, 0, 0, 0, 0)
+	c.u.seq.emit(LOC(x.Targets[0]), bytecode.OpNop, 0, 0, 0, 0)
+	for i, t := range targets {
+		if fast {
+			if _, ok := t.(*ast.Name); ok {
+				loc := LOC(t)
+				if _, isConst := tuple.Elts[i].(*ast.Constant); isConst {
+					if ex := c.visitExpr(tuple.Elts[i], targetRegs[i]); ex != nil {
+						return true, ex
+					}
+				} else if !direct[i] && targetRegs[i] != sourceRegs[i] {
+					c.u.seq.emit(loc, bytecode.OpMove, 0, targetRegs[i], sourceRegs[i], 0)
+				}
+				continue
+			}
+		}
+		if ex := c.codegenStoreTarget(t, sourceRegs[i]); ex != nil {
+			return true, ex
+		}
+	}
+	return true, nil
 }
 
 func (c *compiler) codegenStoreTarget(t ast.ExprTy, value int32) *pyerr.Exception {

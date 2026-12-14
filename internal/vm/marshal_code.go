@@ -1169,7 +1169,7 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.A, mkExc, 0)
 		v.raises()
 
-	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen:
+	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative:
 		v.rd(in.B, 0, 0)
 		self := v.rd(in.B+1, 0, rdNull)
 		v.rdRun(in.B+2, in.C)
@@ -1580,7 +1580,7 @@ func (v *marshalVerifier) precheck() error {
 				return fmt.Errorf("bytecode: instruction %d (%s): operand %c %d out of range", pc, in.Op, "ABC"[i], x)
 			}
 		}
-		if _, specific := bytecode.ConstFormBase(in.Op); specific || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen {
+		if _, specific := bytecode.ConstFormBase(in.Op); specific || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen || in.Op == bytecode.OpCallNative {
 			return fmt.Errorf("bytecode: instruction %d (%s): specific operation in generic marshal data", pc, in.Op)
 		}
 		maxFlags := uint8(0)
@@ -1613,7 +1613,7 @@ func (v *marshalVerifier) precheck() error {
 			ok = (in.Flags&1 == 0 || reg(a+1)) && (in.Flags&2 == 0 || run(b, 3))
 		case bytecode.OpGetAwaitable:
 			ok = c >= 0 && c <= 2
-		case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen:
+		case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative:
 			count = c + 3
 			ok = c >= 0 && run(b, c+2) && (in.Op != bytecode.OpCallKw || reg(b+c+2))
 		case bytecode.OpCallEx:

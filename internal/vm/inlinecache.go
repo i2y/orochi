@@ -101,6 +101,16 @@ const (
 	// part of the guard because __code__ can be reassigned.
 	cacheCallPySimple
 
+	// A positional call of one exact Python function object whose binding
+	// needs defaults, keyword-only defaults, cells or closure variables.
+	// owner is a *pythonCallGeneralCache, value the function and entry its
+	// code object.
+	cacheCallPyGeneral
+
+	// The same for a callee with cell variables, whose frame the driver
+	// makes (the cells are allocations, which evalFast does not call).
+	cacheCallPyGeneralCells
+
 	// A positional call of the exact len builtin. value is the builtin.
 	cacheCallLen
 
@@ -127,6 +137,23 @@ const (
 	// entry at index is still the name's.
 	cacheAttrDictHint
 	cacheStoreDictHint
+
+	// The adaptive calls of C functions and methods (OpCallNative), named
+	// after the CPython instructions they translate. Their guards are in
+	// callNativeFast. value is the callable for the identity-guarded kinds
+	// (isinstance and list.append) and empty for the rest.
+	cacheCallNativeListAppend    // CALL_LIST_APPEND
+	cacheCallNativeIsinstance    // CALL_ISINSTANCE
+	cacheCallNativeType1         // CALL_TYPE_1
+	cacheCallNativeStr1          // CALL_STR_1
+	cacheCallNativeTuple1        // CALL_TUPLE_1
+	cacheCallNativeBuiltinO      // CALL_BUILTIN_O
+	cacheCallNativeBuiltinFast   // CALL_BUILTIN_FAST
+	cacheCallNativeBuiltinFastKw // CALL_BUILTIN_FAST_WITH_KEYWORDS
+	cacheCallNativeMethodO       // CALL_METHOD_DESCRIPTOR_O
+	cacheCallNativeMethodNoargs  // CALL_METHOD_DESCRIPTOR_NOARGS
+	cacheCallNativeMethodFast    // CALL_METHOD_DESCRIPTOR_FAST
+	cacheCallNativeMethodFastKw  // CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
@@ -1347,7 +1374,7 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 // keyword-only-free and closure-free properties.
 func simplePythonCallCandidate(fn *PyFunctionObject, positional int) bool {
 	code := fn.funcCode
-	return positional == code.coArgcount && positional <= 2 && code.coSimpleCall
+	return positional == code.coArgcount && code.coSimpleCall
 }
 
 // fillGetItemCache is the specialization of BINARY_OP NB_SUBSCR for a
@@ -1409,6 +1436,32 @@ func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, calla
 	c.auxVersion = 0
 	c.index = int32(positional)
 	c.kind = cacheCallPySimple
+	c.backoffShift = 0
+	if interp := ts.interp; interp != nil {
+		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}
+		if interp.simpleCallCaches == nil {
+			interp.simpleCallCaches = make(map[pythonCallSimpleCacheKey]struct{})
+		}
+		interp.simpleCallCaches[key] = struct{}{}
+	}
+	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+}
+
+// fillGeneralCallCache publishes the guard of one positional Python call
+// whose binding needs the general fast frame initializer.
+func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int, aux *pythonCallGeneralCache) {
+	c := &ownerCode.coCaches[pc]
+	c.owner = unsafe.Pointer(aux)
+	c.shapeOrBuiltins = nil
+	c.entry = unsafe.Pointer(fn.funcCode)
+	c.value = callable
+	c.version = 0
+	c.auxVersion = 0
+	c.index = int32(positional)
+	c.kind = cacheCallPyGeneral
+	if fn.funcCode.coNcellvars != 0 {
+		c.kind = cacheCallPyGeneralCells
+	}
 	c.backoffShift = 0
 	if interp := ts.interp; interp != nil {
 		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}

@@ -517,18 +517,17 @@ func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Val
 		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS) != 0 {
 		return false
 	}
-	// copy() is a memmove even for small constant arities. Zero to two
-	// positional arguments are the hot path; larger simple calls enter the
-	// full binder, whose copy is a small part of their cost.
 	switch argcount {
-	case 0:
 	case 1:
 		localsplus[0] = args[0]
 	case 2:
 		localsplus[0], localsplus[1] = args[0], args[1]
 	default:
-		return false
+		if argcount > 2 {
+			copy(localsplus[:argcount], args[:argcount])
+		}
 	}
+
 	for i := argcount; i < co.coNlocalsplus; i++ {
 		localsplus[i].O = nil
 	}

@@ -96,6 +96,13 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 	if len(x.Args) == 0 {
 		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple})
 		c.u.seq.emit(LOC(x), bytecode.OpLoadConst, 0, base+2, int32(idx), 0)
+	} else if star, ok := x.Args[0].(*ast.Starred); ok && len(x.Args) == 1 {
+		// codegen_call_helper_impl: a lone *args is passed as it is, and
+		// CALL_FUNCTION_EX turns anything but an exact tuple into one (and
+		// names the function when the object is not iterable).
+		if ex := c.visitExpr(star.Value, base+2); ex != nil {
+			return ex
+		}
 	} else if ex := c.codegenSeq(x.Args, base+2, bytecode.OpBuildTuple); ex != nil {
 		return ex
 	}

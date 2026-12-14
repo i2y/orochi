@@ -113,7 +113,7 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 		w = append(w, in.A)
 	case OpEndAsyncFor:
 		r = append(r, in.A, in.B)
-	case OpCall, OpCallKw, OpCallPySimple, OpCallLen:
+	case OpCall, OpCallKw, OpCallPySimple, OpCallLen, OpCallNative:
 		r = addRun(r, in.B, in.C+2)
 		if in.Op == OpCallKw {
 			r = append(r, in.B+in.C+2)

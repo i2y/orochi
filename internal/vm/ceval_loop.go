@@ -1716,15 +1716,42 @@ resume:
 				if !regs[base+1].IsNULL() {
 					args0 = base + 1
 					positional = nargs + 1
+				} else if Py_IS_TYPE(callable, &PyMethod_Type) {
+					// CALL_BOUND_METHOD_*: see evalFast.
+					m := asMethod(callable)
+					regs[base+1] = m.imSelf
+					callable = m.imFunc
+					regs[base] = callable
+					args0 = base + 1
+					positional = nargs + 1
 				}
 				hit := false
+				generalHit := false
 				var fn *PyFunctionObject
 				var callcode *PyCodeObject
 				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
 					fn = asFunction(callable)
 					callcode = fn.funcCode
-					if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount && positional <= 2 {
+					if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount {
 						hit = true
+					}
+				}
+				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+					generalFn := asFunction(callable)
+					generalAux := (*pythonCallGeneralCache)(c.owner)
+					generalHit = unsafe.Pointer(generalFn.funcCode) == c.entry && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
+					if generalHit {
+						// CALL_PY_GENERAL. A refused push (pending work, the
+						// recursion limit, a full stack) is no guard failure:
+						// the generic call below owns those cases.
+						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, args0, positional); newFrame != nil {
+							frame = newFrame
+							code = asCode(frame.fExecutable)
+							instrs = code.code
+							regs = frame.localsplus
+							pc = skipInitialNop(instrs, frame.instrPtr)
+							continue
+						}
 					}
 				}
 				if hit {
@@ -1768,6 +1795,10 @@ resume:
 							simpleFrame.localsplus[0] = regs[args0]
 						case 2:
 							simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
+						default:
+							if positional > 2 {
+								copy(simpleFrame.localsplus[:positional], regs[args0:args0+positional])
+							}
 						}
 						for i := positional; i < callcode.coNlocalsplus; i++ {
 							simpleFrame.localsplus[i].O = nil
@@ -1795,7 +1826,7 @@ resume:
 					}
 					// A full data or frame stack is not a guard failure: the
 					// generic entry below grows or moves the stacks as before.
-				} else {
+				} else if !generalHit {
 					expired := c.kind == cacheEmpty
 					if !expired {
 						noteSimpleCallMiss(code, pc)
@@ -1805,6 +1836,67 @@ resume:
 						if simplePythonCallCandidate(current, positional) {
 							fillSimpleCallCache(ts, code, pc, callable, current, positional)
 							continue
+						}
+						if aux := makePythonCallGeneralCache(current, positional); aux != nil {
+							fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
+							continue
+						}
+					} else if c.kind != cacheCallPySimpleMegamorphic {
+						// The site now calls a C function or method.
+						nativeArgs := regs[args0 : args0+positional]
+						if fillNativeCallCache(ts, frame, code, pc, regs, callable, nativeArgs) {
+							continue
+						}
+					}
+				}
+				fallthrough
+
+			case bytecode.OpCallNative: // adaptive CALL_BUILTIN_*, CALL_METHOD_DESCRIPTOR_*, ...
+				if in.Op == bytecode.OpCallNative {
+					base := int(in.B)
+					callable := regs[base]
+					nargs := int(in.C)
+					c := &code.coCaches[pc]
+					args0 := base + 2
+					positional := nargs
+					if !regs[base+1].IsNULL() {
+						args0 = base + 1
+						positional = nargs + 1
+					}
+					// A sweep can drop the cache and leave the specialized
+					// instruction behind; refilling it is no miss. A guard
+					// that fails is, and so is a refill that finds no kind.
+					// The calls of C functions are made here, not in evalFast.
+					expired := c.kind == cacheEmpty
+					if !expired {
+						switch callNativeFast(ts, frame, in, c, pc, regs, true) {
+						case nativeCallHit:
+							pc++
+							continue
+						case nativeCallFail:
+							goto fail
+						}
+						noteSimpleCallMiss(code, pc)
+					}
+					{
+						if c.kind != cacheCallPySimpleMegamorphic {
+							if fillNativeCallCache(ts, frame, code, pc, regs, callable, regs[args0:args0+positional]) {
+								continue
+							}
+							if Py_IS_TYPE(callable, &PyFunction_Type) {
+								current := asFunction(callable)
+								if simplePythonCallCandidate(current, positional) {
+									fillSimpleCallCache(ts, code, pc, callable, current, positional)
+									continue
+								}
+								if aux := makePythonCallGeneralCache(current, positional); aux != nil {
+									fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
+									continue
+								}
+							}
+							if expired {
+								noteSimpleCallMiss(code, pc)
+							}
 						}
 					}
 				}
@@ -1873,7 +1965,7 @@ resume:
 				// operation visible through in later. OpCallLen and
 				// OpCallPySimple are externally CALL: a fallback through this
 				// generic path keeps CALL's periodic check.
-				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen
+				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen || in.Op == bytecode.OpCallNative
 				framestressBeforeCall(ts)
 				base := int(in.B)
 				callable := regs[base]
@@ -1900,11 +1992,23 @@ resume:
 				if in.Op == bytecode.OpCall {
 					c := &code.coCaches[pc]
 					if c.kind == cacheEmpty {
+						filled := false
 						if builtinLenCallable(callable) && positional == 1 {
 							fillLenCallCache(ts, code, pc, callable, positional)
-						} else if Py_IS_TYPE(callable, &PyFunction_Type) && simplePythonCallCandidate(asFunction(callable), positional) {
-							fillSimpleCallCache(ts, code, pc, callable, asFunction(callable), positional)
-						} else {
+							filled = true
+						} else if Py_IS_TYPE(callable, &PyFunction_Type) {
+							fn := asFunction(callable)
+							if simplePythonCallCandidate(fn, positional) {
+								fillSimpleCallCache(ts, code, pc, callable, fn, positional)
+								filled = true
+							} else if aux := makePythonCallGeneralCache(fn, positional); aux != nil {
+								fillGeneralCallCache(ts, code, pc, callable, fn, positional, aux)
+								filled = true
+							}
+						} else if fillNativeCallCache(ts, frame, code, pc, regs, callable, args) {
+							filled = true
+						}
+						if !filled {
 							if c.backoff < 255 {
 								c.backoff++
 							}
@@ -1921,7 +2025,7 @@ resume:
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
 							code := fn.funcCode
-							if positional == code.coArgcount && positional <= 2 && code.coSimpleCall {
+							if positional == code.coArgcount && code.coSimpleCall {
 								var simpleFrame *_PyInterpreterFrame
 								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
 									if fchunk := ts.framestack; fchunk != nil {
@@ -1961,6 +2065,10 @@ resume:
 										simpleFrame.localsplus[0] = args[0]
 									case 2:
 										simpleFrame.localsplus[0], simpleFrame.localsplus[1] = args[0], args[1]
+									default:
+										if positional > 2 {
+											copy(simpleFrame.localsplus[:positional], args[:positional])
+										}
 									}
 									for i := positional; i < code.coNlocalsplus; i++ {
 										simpleFrame.localsplus[i].O = nil
@@ -2275,6 +2383,61 @@ resume:
 				var kwdict *DictObject
 				if !kwargs.IsNULL() {
 					kwdict = asDict(kwargs)
+				}
+				// _DO_CALL_FUNCTION_EX: an exact Python function runs in a
+				// frame of this loop (_PyEvalFramePushAndInit_Ex), not in a
+				// nested evaluation. Generators and coroutines are made by
+				// their function's entry and take the call below.
+				if Py_IS_TYPE(fn, &PyFunction_Type) {
+					pyfn := asFunction(fn)
+					if pyfn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+						args := asTuple(callargs).ObItem
+						positional := len(args)
+						var kwnames *TupleObject
+						if kwdict != nil && kwdict.maUsed != 0 {
+							// The dict's values follow the positional arguments
+							// and its keys are the keyword names.
+							var stack []Value
+							stack, kwnames = _PyStack_UnpackDict(ts, args, kwdict)
+							if stack == nil {
+								goto fail
+							}
+							args = stack
+						}
+						var newFrame *_PyInterpreterFrame
+						if kwnames == nil {
+							if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, pyfn, args, positional, frame); ok {
+								newFrame = simpleFrame
+							}
+						}
+						if newFrame == nil {
+							var locals Value
+							if pyfn.funcCode.coFlags&CO_OPTIMIZED == 0 {
+								locals = pyfn.funcGlobals.value()
+							}
+							newFrame = _PyEvalFramePushAndInit(ts, pyfn, locals, args, positional, kwnames, frame)
+							if newFrame == nil {
+								goto fail
+							}
+						}
+						frame = newFrame
+						ts.currentFrame = frame
+						code, instrs, regs, pc = loadFrame(frame)
+						if _Py_EnterRecursivePy(ts) {
+							mode = loopExitUnwind
+							goto handle
+						}
+						// The RESUME of the new frame (RESUME_AT_FUNC_START):
+						// _CHECK_PERIODIC_IF_NOT_YIELD_FROM.
+						if ts.evalBreaker() {
+							frame.instrPtr = pc
+							if _Py_HandlePending(ts) != 0 {
+								goto fail
+							}
+						}
+						pc = skipInitialNop(instrs, pc)
+						continue
+					}
 				}
 				res := PyObject_Call(ts, fn, asTuple(callargs), kwdict)
 				if res.IsNULL() {
@@ -3113,12 +3276,12 @@ func _PyEval_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, name Val
 }
 
 // _PyEvalFramePushAndInitSimple pushes and initializes the frame of the
-// common positional call: no keywords, no default or variadic binding, no
-// cell or closure setup and at most two arguments. Returning false leaves
+// common positional call: no keywords, no default or variadic binding and
+// no cell or closure setup. Returning false leaves
 // the call unchanged for _PyEvalFramePushAndInit.
 func _PyEvalFramePushAndInitSimple(ts *ThreadState, fn *PyFunctionObject, args []Value, argcount int, previous *_PyInterpreterFrame) (*_PyInterpreterFrame, bool) {
 	code := fn.funcCode
-	if argcount != code.coArgcount || argcount > 2 || code.coKwonlyargcount != 0 ||
+	if argcount != code.coArgcount || code.coKwonlyargcount != 0 ||
 		code.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) != CO_OPTIMIZED ||
 		code.coNcellvars != 0 || code.coNfreevars != 0 {
 		return nil, false
@@ -3133,6 +3296,10 @@ func _PyEvalFramePushAndInitSimple(ts *ThreadState, fn *PyFunctionObject, args [
 		frame.localsplus[0] = args[0]
 	case 2:
 		frame.localsplus[0], frame.localsplus[1] = args[0], args[1]
+	default:
+		if argcount > 2 {
+			copy(frame.localsplus[:argcount], args[:argcount])
+		}
 	}
 	for i := argcount; i < code.coNlocalsplus; i++ {
 		frame.localsplus[i].O = nil

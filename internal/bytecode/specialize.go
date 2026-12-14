@@ -214,7 +214,7 @@ func Specialize(instrs []Instr, handlers []Handler) {
 // instrs. It is the exact inverse of Specialize for valid generic input.
 func GeneralizeInPlace(instrs []Instr) {
 	for pc := range instrs {
-		if instrs[pc].Op == OpCallPySimple || instrs[pc].Op == OpCallLen {
+		if instrs[pc].Op == OpCallPySimple || instrs[pc].Op == OpCallLen || instrs[pc].Op == OpCallNative {
 			instrs[pc].Op = OpCall
 		}
 		for i := range specializationRules {

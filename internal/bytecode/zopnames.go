@@ -142,6 +142,7 @@ var opNames = [...]string{
 	OpGetItemConst:          "GetItemConst",
 	OpCallPySimple:          "CallPySimple",
 	OpCallLen:               "CallLen",
+	OpCallNative:            "CallNative",
 	OpLtConst:               "LtConst",
 	OpLeConst:               "LeConst",
 	OpEqConst:               "EqConst",

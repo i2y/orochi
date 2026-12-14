@@ -261,6 +261,11 @@ const (
 	// OpCall's operands.
 	OpCallLen
 
+	// An adaptive positional call of a C function or method (CPython's
+	// CALL_BUILTIN_*, CALL_METHOD_DESCRIPTOR_*, CALL_TYPE_1, CALL_ISINSTANCE,
+	// CALL_LIST_APPEND and the like). A, B and C are OpCall's operands.
+	OpCallNative
+
 	opCount
 )
 
@@ -369,6 +374,7 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpCall:                  {OperandReg, OperandReg, OperandInt},
 	OpCallPySimple:          {OperandReg, OperandReg, OperandInt},
 	OpCallLen:               {OperandReg, OperandReg, OperandInt},
+	OpCallNative:            {OperandReg, OperandReg, OperandInt},
 	OpCallKw:                {OperandReg, OperandReg, OperandInt},
 	OpCallEx:                {OperandReg, OperandReg, OperandNone},
 	OpLoadBuildClass:        {OperandReg, OperandNone, OperandNone},

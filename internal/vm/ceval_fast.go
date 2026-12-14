@@ -1008,7 +1008,7 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 			if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
 				fn := asFunction(callable)
 				callcode := fn.funcCode
-				if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount && positional <= 2 {
+				if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount {
 					if framestressBuild {
 						// A stress sweep needs the liveness of the call. Normal
 						// builds write the same pc below, after the frame shape is
@@ -1057,11 +1057,30 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					simpleFrame.isEntry = false
 					simpleFrame.gen = nil
 					simpleFrame.initObj = NULL
-					switch positional {
-					case 1:
-						simpleFrame.localsplus[0] = regs[args0]
-					case 2:
-						simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
+					// Zero to two arguments are tested first, as a call of no
+					// arguments pays for every comparison before its own.
+					if positional <= 2 {
+						switch positional {
+						case 1:
+							simpleFrame.localsplus[0] = regs[args0]
+						case 2:
+							simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
+						}
+					} else {
+						switch positional {
+						case 3:
+							simpleFrame.localsplus[0], simpleFrame.localsplus[1], simpleFrame.localsplus[2] = regs[args0], regs[args0+1], regs[args0+2]
+						case 4:
+							simpleFrame.localsplus[0], simpleFrame.localsplus[1], simpleFrame.localsplus[2], simpleFrame.localsplus[3] = regs[args0], regs[args0+1], regs[args0+2], regs[args0+3]
+						case 5:
+							simpleFrame.localsplus[0], simpleFrame.localsplus[1], simpleFrame.localsplus[2], simpleFrame.localsplus[3], simpleFrame.localsplus[4] = regs[args0], regs[args0+1], regs[args0+2], regs[args0+3], regs[args0+4]
+						default:
+							// A loop, not copy: a call would force evalFast to
+							// spill its loop state around every instruction.
+							for i := 0; i < positional; i++ {
+								simpleFrame.localsplus[i] = regs[args0+i]
+							}
+						}
 					}
 					for i := positional; i < callcode.coNlocalsplus; i++ {
 						simpleFrame.localsplus[i].O = nil
@@ -1078,6 +1097,112 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					pc = skipInitialNop(instrs, pc)
 					continue
 				}
+			}
+
+			if c.kind == cacheCallPyGeneral && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+				// CALL_PY_GENERAL for a callee without cell variables, whose
+				// binding needs no call (see the comment of OpCallNative
+				// below for why evalFast makes none); the driver binds the
+				// others (cacheCallPyGeneralCells).
+				fn := asFunction(callable)
+				callcode := fn.funcCode
+				aux := (*pythonCallGeneralCache)(c.owner)
+				if unsafe.Pointer(callcode) == c.entry && positional == int(c.index) &&
+					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults && fn.funcClosure == aux.closure &&
+					(aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion) {
+					if framestressBuild {
+						frame.instrPtr = pc
+					}
+					framestressBeforeCall(ts)
+					if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+						return frame, pc + 1, regs
+					}
+					var newFrame *_PyInterpreterFrame
+					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
+						if fchunk := ts.framestack; fchunk != nil {
+							if fchunk.top == frameChunkLen && fchunk.next != nil {
+								fchunk = fchunk.next
+								ts.framestack = fchunk
+							}
+							if fchunk.top < frameChunkLen {
+								newFrame = &fchunk.frames[fchunk.top]
+								fchunk.top++
+								if fchunk.top > fchunk.dirty {
+									fchunk.dirty = fchunk.top
+								}
+								newFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
+								chunk.top += callcode.coFramesize
+								if chunk.top > chunk.dirty {
+									chunk.dirty = chunk.top
+								}
+							}
+						}
+					}
+					if newFrame == nil {
+						return frame, pc + 1, regs
+					}
+					newFrame.fExecutable = callcode.value()
+					newFrame.previous = frame
+					newFrame.fFuncobj = valueOf(fn)
+					newFrame.fGlobals = fn.funcGlobals
+					newFrame.fBuiltins = fn.funcBuiltins
+					newFrame.fLocals = NULL
+					newFrame.frameObj = nil
+					newFrame.instrPtr = 0
+					newFrame.owner = FRAME_OWNED_BY_THREAD
+					newFrame.isEntry = false
+					newFrame.gen = nil
+					newFrame.initObj = NULL
+					localsplus := newFrame.localsplus
+					firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
+					endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
+					for i := firstUnbound; i < endUnbound; i++ {
+						localsplus[i].O = nil
+					}
+					for i := 0; i < positional; i++ {
+						localsplus[i] = regs[args0+i]
+					}
+					if positional < callcode.coArgcount {
+						defaults := aux.defaults.ObItem
+						firstDefault := callcode.coArgcount - len(defaults)
+						for i := positional; i < callcode.coArgcount; i++ {
+							localsplus[i] = defaults[i-firstDefault]
+						}
+					}
+					for i, entry := range aux.kwentries {
+						localsplus[callcode.coArgcount+i] = entry.meValue
+					}
+					if n := callcode.coNfreevars; n != 0 {
+						offset := callcode.coNlocalsplus - n
+						closure := fn.funcClosure.ObItem
+						for i := 0; i < n; i++ {
+							localsplus[offset+i] = closure[i]
+						}
+					}
+					framestressPoisonFrame(newFrame)
+					frame.instrPtr = pc
+					frame = newFrame
+					ts.currentFrame = frame
+					code = callcode
+					instrs = code.code
+					regs = frame.localsplus
+					pc = frame.instrPtr
+					ts.pyRecursionRemaining--
+					pc = skipInitialNop(instrs, pc)
+					continue
+				}
+			}
+
+			if regs[base+1].IsNULL() && Py_IS_TYPE(callable, &PyMethod_Type) {
+				// _INIT_CALL_BOUND_METHOD_EXACT_ARGS: a bound method object
+				// calls like the method-form call of its function. The
+				// expansion is the generic CALL's _MAYBE_EXPAND_METHOD, so a
+				// guard failure leaves the same registers to the slow
+				// instruction. The instruction runs again with the expansion.
+				m := asMethod(callable)
+				regs[base+1] = m.imSelf
+				regs[base] = m.imFunc
+				continue
 			}
 
 		case bytecode.OpCallLen:
@@ -1116,6 +1241,40 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 						return frame, pc + 1, regs
 					}
 					regs[in.A] = MakeInt(int64(n))
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpCallNative:
+			// evalFast holds its loop state in registers because it makes no
+			// call that Go would not inline: each call would spill that state
+			// around every instruction, slowing all of them. The calls of C
+			// functions are therefore the driver's (callNativeFast), and only
+			// the kinds that make none are written out here.
+			c := &code.coCaches[pc]
+			base := in.B
+			args0, total := base+2, in.C
+			if !regLoad(regs, base+1).IsNULL() {
+				args0, total = base+1, total+1
+			}
+			switch c.kind {
+			case cacheCallNativeListAppend:
+				// CALL_LIST_APPEND, with room in the list's array.
+				if total == 2 && Is(c.value, regLoad(regs, base)) && Py_IS_TYPE(regLoad(regs, args0), &PyList_Type) {
+					list := asList(regLoad(regs, args0))
+					if n := len(list.ObItem); list.allocated > n {
+						list.ObItem = list.ObItem[:n+1]
+						list.ObItem[n] = regLoad(regs, args0+1)
+						regStore(regs, in.A, Py_None)
+						pc++
+						continue
+					}
+				}
+			case cacheCallNativeType1:
+				// CALL_TYPE_1
+				if total == 1 && Is(regLoad(regs, base), typeValue(&PyType_Type)) {
+					regStore(regs, in.A, typeValue(Py_TYPE(regLoad(regs, args0))))
 					pc++
 					continue
 				}
