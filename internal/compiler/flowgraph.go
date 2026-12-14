@@ -600,7 +600,12 @@ func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handle
 					}
 				}
 			}
-			if in.Op == bytecode.OpMove && in.A != in.B {
+			// The restore of an inlined comprehension's local stores what
+			// LOAD_FAST_AND_CLEAR saved, which may be NULL: it does not make
+			// the local a copy of the saved register (a load of the local that
+			// follows its check would read the saved register, which the
+			// check says nothing of).
+			if in.Op == bytecode.OpMove && in.A != in.B && in.Flags&storeFastMaybeNull == 0 {
 				copies[in.A] = in.B
 			}
 			if copyPropagationBarrier(in.Op) {

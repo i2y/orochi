@@ -181,6 +181,16 @@ func (s *instrSequence) emitJumpNoInterrupt(loc location, target label) int {
 	return pc
 }
 
+// storeFastMaybeNull, in the flags of an OpMove the codegen emits, makes it
+// C's pseudo-operation STORE_FAST_MAYBE_NULL: the move stores a value that
+// may be NULL (the restore of a local that an inlined comprehension saved
+// with LOAD_FAST_AND_CLEAR, which may have been unbound), so the local is
+// not known to be bound after it. flowgraph.c's pass that adds the checks
+// for loads of uninitialized variables is its only reader, and the flag is
+// cleared once removeRedundantFastChecks has run. It shares no bit with the
+// fusion flags that the specialization pass sets on a Move.
+const storeFastMaybeNull = 0x80
+
 // protect records the protected range from start to end, whose handler is
 // target, and returns its index for popBlock.
 func (s *instrSequence) protect(start, end, target label, reg int32, lasti bool) int {

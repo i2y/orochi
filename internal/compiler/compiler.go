@@ -622,12 +622,15 @@ func nopOutInstructions(instrs []bytecode.Instr, positions []bytecode.Position, 
 // removeBoundArgumentChecks deletes LOAD_FAST_CHECKs of arguments that no
 // DELETE_FAST can unbind. Arguments are bound by the call itself, so the
 // check is dead work on every load. A delete anywhere in the function keeps
-// every check of that argument: the conservative answer is smaller than a
-// definite-assignment analysis and remains exact for the unbound cases.
+// every check of that argument, and so does the LOAD_FAST_AND_CLEAR of an
+// inlined comprehension (a LoadNull of the argument's register): the
+// comprehension's own variable of that name is unbound until its loop binds
+// it. The conservative answer is smaller than a definite-assignment analysis
+// and remains exact for the unbound cases.
 func removeBoundArgumentChecks(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, kinds []byte) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
 	deleted := make([]bool, len(kinds))
 	for _, in := range instrs {
-		if in.Op == bytecode.OpDeleteFast && int(in.A) >= 0 && int(in.A) < len(deleted) {
+		if (in.Op == bytecode.OpDeleteFast || in.Op == bytecode.OpLoadNull) && int(in.A) >= 0 && int(in.A) < len(deleted) {
 			deleted[in.A] = true
 		}
 	}
@@ -650,10 +653,12 @@ func removeBoundArgumentChecks(instrs []bytecode.Instr, positions []bytecode.Pos
 // removeRedundantFastChecks deletes LOAD_FAST_CHECKs whose local is
 // definitely bound at that instruction. This is a must dataflow analysis
 // over the whole control-flow graph, not only a basic block: arguments are
-// bound by the call, an assignment makes a local bound, and DELETE_FAST is
-// the only instruction that can make it unbound again. Frame locals proxies
-// can replace a value but deliberately cannot remove the fast local, so even
-// arbitrary calls do not invalidate the boundness fact.
+// bound by the call, an assignment makes a local bound, and DELETE_FAST,
+// LOAD_FAST_AND_CLEAR (a LoadNull of a local) and STORE_FAST_MAYBE_NULL (a
+// Move with the storeFastMaybeNull flag) are the instructions that can make
+// it unbound again, as in flowgraph.c's scan_block_for_locals. Frame locals
+// proxies can replace a value but deliberately cannot remove the fast local,
+// so even arbitrary calls do not invalidate the boundness fact.
 //
 // Exception edges use the state before the protected instruction, not after
 // it: the exception may occur before that instruction's write. That is
@@ -723,9 +728,20 @@ func removeRedundantFastChecks(instrs []bytecode.Instr, positions []bytecode.Pos
 		case bytecode.OpMove:
 			// Fast-local reads in the unoptimized input are preceded by their
 			// checks, and every other temporary that reaches a normal Move is a
-			// real Python object. Thus a completed Move binds its destination.
+			// real Python object. Thus a completed Move binds its destination,
+			// except the restore of an inlined comprehension's local, which
+			// stores what LOAD_FAST_AND_CLEAR saved, NULL if it was unbound.
 			if in.A >= 0 && int(in.A) < nlocals {
-				setBit(post, in.A)
+				if in.Flags&storeFastMaybeNull != 0 {
+					clearBit(post, in.A)
+				} else {
+					setBit(post, in.A)
+				}
+			}
+		case bytecode.OpLoadNull:
+			// LOAD_FAST_AND_CLEAR's clearing of the local.
+			if in.A >= 0 && int(in.A) < nlocals {
+				clearBit(post, in.A)
 			}
 		case bytecode.OpCheckFast:
 			// Normal completion of the check is itself a proof of boundness.
@@ -913,6 +929,12 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	}
 	instrs, positions, handlers = removeBoundArgumentChecks(instrs, positions, handlers, kinds)
 	instrs, positions, handlers = removeRedundantFastChecks(instrs, positions, handlers, kinds)
+	for pc := range instrs {
+		// storeFastMaybeNull has had its reader.
+		if instrs[pc].Op == bytecode.OpMove {
+			instrs[pc].Flags &^= storeFastMaybeNull
+		}
+	}
 	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
 
 	constOrder := removeUnusedConsts(instrs, md.consts.order)

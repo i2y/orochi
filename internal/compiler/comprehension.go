@@ -193,12 +193,14 @@ func (c *compiler) pushInlinedComprehensionState(loc location, comp *symtable.Py
 
 // restoreInlinedComprehensionLocals translates
 // restore_inlined_comprehension_locals. STORE_FAST_MAYBE_NULL is an ordinary
-// register move because NULL is a first-class register value in orochi.
+// register move because NULL is a first-class register value in orochi; the
+// flag keeps C's pseudo-operation's meaning for the flow analysis that drops
+// the checks of loads (the restored local may be unbound).
 func (c *compiler) restoreInlinedComprehensionLocals(loc location, state *inlinedComprehensionState) *pyerr.Exception {
 	for i := len(state.pushedLocals) - 1; i >= 0; i-- {
 		k := state.pushedLocals[i]
 		fast := c.fastReg(k)
-		c.u.seq.emit(loc, bytecode.OpMove, 0, fast, state.savedRegs[i], 0)
+		c.u.seq.emit(loc, bytecode.OpMove, storeFastMaybeNull, fast, state.savedRegs[i], 0)
 	}
 	return nil
 }
