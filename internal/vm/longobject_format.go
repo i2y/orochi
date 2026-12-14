@@ -274,6 +274,22 @@ var _PyLong_DigitValue = [256]uint8{
 // its 30-bit digits; here they are parsed by strconv, or by math/big when
 // the value does not fit in an int64.
 func digitsValue(s string, base int) Value {
+	// Up to 18 decimal digits cannot overflow an int64: the common case of
+	// int("12345"), which strconv's general loop makes slow.
+	if base == 10 && len(s) > 0 && len(s) <= 18 {
+		var x int64
+		i := 0
+		for ; i < len(s); i++ {
+			d := s[i] - '0'
+			if d > 9 {
+				break // an underscore: the general code
+			}
+			x = x*10 + int64(d)
+		}
+		if i == len(s) {
+			return MakeInt(x)
+		}
+	}
 	if strings.IndexByte(s, '_') >= 0 {
 		s = strings.ReplaceAll(s, "_", "")
 	}
