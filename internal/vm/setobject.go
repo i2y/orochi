@@ -448,8 +448,11 @@ func set_table_resize(ts *ThreadState, so *PySetObject, minused int) int {
 		newtable = make([]setentry, newsize)
 	}
 
-	// Make the set empty, using the new table.
-	clear(newtable)
+	// Make the set empty, using the new table. orochi: make returns a zeroed
+	// table, so only the small table, which holds the old entries, needs it.
+	if sameTable(newtable, so.smalltable[:]) {
+		clear(newtable)
+	}
 	so.mask = int(newsize - 1)
 	so.table = newtable
 
