@@ -291,14 +291,15 @@ func memoryview_track_unpackiter(it *unpackiterobject) {
 // memoryview_track_scanner starts tracking the buffer of scanner, an
 // _sre.SRE_Scanner that keeps it past the call that acquired it.
 func memoryview_track_scanner(scanner *ScannerObject) {
-	if scanner.state.buffer.Obj.IsNULL() || scanner.exportState != nil {
+	buffer := scanner.state.buffer
+	if buffer == nil || buffer.Obj.IsNULL() || scanner.exportState != nil {
 		return
 	}
 	st := &memoryview_export_state{
 		kind:    memoryviewExportSREScanner,
 		scanner: weak.Make(scanner),
-		buffer:  memoryview_copy_export(&scanner.state.buffer),
-		exports: memoryview_exports_for_object(scanner.state.buffer.Obj),
+		buffer:  memoryview_copy_export(buffer),
+		exports: memoryview_exports_for_object(buffer.Obj),
 	}
 	scanner.exportState = st
 	if st.exports != nil {
@@ -369,7 +370,9 @@ func memoryview_release_export_state(ts *ThreadState, st *memoryview_export_stat
 	case memoryviewExportSREScanner:
 		if scanner := st.scanner.Value(); scanner != nil {
 			scanner.state.start = -1
-			scanner.state.buffer.Obj = NULL
+			if scanner.state.buffer != nil {
+				scanner.state.buffer.Obj = NULL
+			}
 		}
 	}
 	PyBuffer_Release(ts, &st.buffer)

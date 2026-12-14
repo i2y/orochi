@@ -304,11 +304,14 @@ func _PyUnicodeWriter_WriteStr(ts *ThreadState, writer *PyUnicodeWriter, str *St
 	return 0
 }
 
-// PyUnicodeWriter_WriteStr writes str(obj). orochi: C formats an exact
-// int with _PyLong_FormatWriter, which writes what str() returns.
+// PyUnicodeWriter_WriteStr writes str(obj). As C does, an exact int is
+// formatted straight into the writer (C's _PyLong_FormatWriter).
 func PyUnicodeWriter_WriteStr(ts *ThreadState, writer *PyUnicodeWriter, obj Value) int {
 	if Py_TYPE(obj) == &PyUnicode_Type {
 		return _PyUnicodeWriter_WriteStr(ts, writer, asStr(obj))
+	}
+	if Py_TYPE(obj) == &PyLong_Type {
+		return long_to_decimal_string_internal(ts, obj, nil, writer, nil)
 	}
 	str := PyObject_Str(ts, obj)
 	if str.IsNULL() {
@@ -317,12 +320,14 @@ func PyUnicodeWriter_WriteStr(ts *ThreadState, writer *PyUnicodeWriter, obj Valu
 	return _PyUnicodeWriter_WriteStr(ts, writer, asStr(str))
 }
 
-// PyUnicodeWriter_WriteRepr writes repr(obj), or "<NULL>" for NULL.
-// orochi: C formats an exact int with _PyLong_FormatWriter, which writes
-// what repr() returns.
+// PyUnicodeWriter_WriteRepr writes repr(obj), or "<NULL>" for NULL. An
+// exact int is formatted straight into the writer, as in C.
 func PyUnicodeWriter_WriteRepr(ts *ThreadState, writer *PyUnicodeWriter, obj Value) int {
 	if obj.IsNULL() {
 		return _PyUnicodeWriter_WriteASCIIString(ts, writer, "<NULL>")
+	}
+	if Py_TYPE(obj) == &PyLong_Type {
+		return long_to_decimal_string_internal(ts, obj, nil, writer, nil)
 	}
 	repr := PyObject_Repr(ts, obj)
 	if repr.IsNULL() {

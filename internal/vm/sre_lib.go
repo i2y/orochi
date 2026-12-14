@@ -36,8 +36,9 @@
 //     values, on two stacks in the same order as C's single one (see
 //     SRE_STATE in sre.go); its sizes count C's bytes, so it fails where
 //     C's would.
-//   - The SRE_REPEAT structures are Go values: sre.c's pool of them
-//     (repeat_pool_malloc, repeat_pool_free) is gone (see SRE_REPEAT).
+//   - The SRE_REPEAT structures are Go values: repeat_pool_clear frees
+//     nothing, and the allocation failure of repeat_pool_malloc is gone
+//     (see SRE_REPEAT).
 //   - The locale predicates of sre.c that this file calls (SRE_LOC_IS_WORD,
 //     sre_category, char_loc_ignore, sre_lower_locale and
 //     sre_upper_locale) take the state, which holds the C library's
@@ -433,23 +434,30 @@ func LAST_PTR_POP(state *SRE_STATE, ctx *sre_ucs_match_context) {
 // its position; C looks the current context up again after the stack
 // moves, and contexts do not move here.
 func DATA_STACK_ALLOC(state *SRE_STATE) (*sre_ucs_match_context, int, int) {
-	alloc_pos := len(state.data_stack_ctxs)
+	alloc_pos := state.data_stack_len
 	if sizeof_sre_match_context > state.data_stack_size-state.data_stack_base {
 		j := data_stack_grow(state, sizeof_sre_match_context)
 		if j < 0 {
 			return nil, 0, j
 		}
 	}
-	if alloc_pos < cap(state.data_stack_ctxs) {
-		state.data_stack_ctxs = state.data_stack_ctxs[:alloc_pos+1]
-	} else {
-		state.data_stack_ctxs = append(state.data_stack_ctxs, nil)
+	state.data_stack_len++
+	if alloc_pos == 0 {
+		state.data_stack_base += sizeof_sre_match_context
+		return &state.data_stack_ctx, alloc_pos, 0
 	}
-	ptr := state.data_stack_ctxs[alloc_pos]
-	if ptr == nil {
-		ptr = new(sre_ucs_match_context)
-		state.data_stack_ctxs[alloc_pos] = ptr
+	// orochi: data_stack_ctxs keeps every context ever used in this match
+	// at its index: a pop drops the depth only, so that the pushes and
+	// pops of backtracking neither write nor scan slice headers. len of
+	// the slice is the high-water depth, and every entry below it is
+	// non-nil.
+	i := alloc_pos - 1
+	if i < len(state.data_stack_ctxs) {
+		state.data_stack_base += sizeof_sre_match_context
+		return state.data_stack_ctxs[i], alloc_pos, 0
 	}
+	ptr := new(sre_ucs_match_context)
+	state.data_stack_ctxs = append(state.data_stack_ctxs, ptr)
 	state.data_stack_base += sizeof_sre_match_context
 	return ptr, alloc_pos, 0
 }
@@ -457,13 +465,16 @@ func DATA_STACK_ALLOC(state *SRE_STATE) (*sre_ucs_match_context, int, int) {
 // DATA_STACK_LOOKUP_AT returns the context at position pos of the data
 // stack.
 func DATA_STACK_LOOKUP_AT(state *SRE_STATE, pos int) *sre_ucs_match_context {
-	return state.data_stack_ctxs[pos]
+	if pos == 0 {
+		return &state.data_stack_ctx
+	}
+	return state.data_stack_ctxs[pos-1]
 }
 
 // DATA_STACK_POP_DISCARD_CONTEXT removes the context at the top of the
 // data stack (DATA_POP_DISCARD(ctx)).
 func DATA_STACK_POP_DISCARD_CONTEXT(state *SRE_STATE) {
-	state.data_stack_ctxs = state.data_stack_ctxs[:len(state.data_stack_ctxs)-1]
+	state.data_stack_len--
 	state.data_stack_base -= sizeof_sre_match_context
 }
 
@@ -570,9 +581,26 @@ func DO_JUMPX(state *SRE_STATE, ctx *sre_ucs_match_context, ctx_pos int, pattern
 	jumpvalue int, nextpattern []SRE_CODE, toplevel_ int) (*sre_ucs_match_context, int, int) {
 	ctx.pattern = pattern
 	ctx.ptr = ptr
-	nextctx, alloc_pos, j := DATA_STACK_ALLOC(state) // DATA_ALLOC(SRE(match_context), nextctx)
-	if j < 0 {
-		return nil, 0, j
+
+	// DATA_ALLOC(SRE(match_context), nextctx). The hot path reuses the
+	// context at alloc_pos, which an earlier jump at the same depth left in
+	// the backing array when it was popped; the rest is DATA_STACK_ALLOC's.
+	alloc_pos := state.data_stack_len
+	var nextctx *sre_ucs_match_context
+	if sizeof_sre_match_context <= state.data_stack_size-state.data_stack_base && alloc_pos > 0 {
+		if i := alloc_pos - 1; i < len(state.data_stack_ctxs) {
+			nextctx = state.data_stack_ctxs[i]
+		}
+	}
+	if nextctx == nil {
+		var j int
+		nextctx, alloc_pos, j = DATA_STACK_ALLOC(state)
+		if j < 0 {
+			return nil, 0, j
+		}
+	} else {
+		state.data_stack_len++
+		state.data_stack_base += sizeof_sre_match_context
 	}
 	nextctx.pattern = nextpattern
 	nextctx.toplevel = toplevel_
@@ -1290,7 +1318,7 @@ TARGET_SRE_OP_REPEAT:
 	   <3=repeat_index> item <UNTIL> tail */
 
 	/* install new repeat context */
-	ctx.rep = new(SRE_REPEAT) // repeat_pool_malloc(state): see SRE_REPEAT
+	ctx.rep = repeat_pool_malloc(state)
 	ctx.rep.count = -1
 	ctx.rep.pattern = pattern
 	ctx.rep.prev = state.repeat
@@ -1308,7 +1336,7 @@ jump_repeat:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
 	state.repeat = ctx.rep.prev
-	// repeat_pool_free(state, ctx->u.rep): see SRE_REPEAT
+	repeat_pool_free(state, ctx.rep)
 
 	if ret != 0 {
 		if ret < 0 { // RETURN_ON_ERROR(ret)
@@ -1537,7 +1565,7 @@ TARGET_SRE_OP_POSSESSIVE_REPEAT:
 	state.ptr = ptr
 
 	/* Set state->repeat to non-NULL */
-	ctx.rep = new(SRE_REPEAT) // repeat_pool_malloc(state): see SRE_REPEAT
+	ctx.rep = repeat_pool_malloc(state)
 	ctx.rep.count = -1
 	ctx.rep.pattern = nil
 	ctx.rep.prev = state.repeat
@@ -1571,7 +1599,7 @@ jump_poss_repeat_1:
 		state.ptr = ptr
 		/* Restore state->repeat */
 		state.repeat = ctx.rep.prev
-		// repeat_pool_free(state, ctx->u.rep): see SRE_REPEAT
+		repeat_pool_free(state, ctx.rep)
 		goto RETURN_FAILURE
 	}
 	goto poss_repeat_min_while
@@ -1661,7 +1689,7 @@ poss_repeat_end:
 
 	/* Restore state->repeat */
 	state.repeat = ctx.rep.prev
-	// repeat_pool_free(state, ctx->u.rep): see SRE_REPEAT
+	repeat_pool_free(state, ctx.rep)
 
 	/* Evaluate Tail */
 	/* Jump to end of pattern indicated by skip, and then skip
@@ -2026,12 +2054,18 @@ func sre_ucs_search[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE
 		end = state.end
 		state.must_advance = 0
 		for ptr < end {
-			for data[ptr] != c {
-				ptr++
-				if ptr >= end {
-					return 0
-				}
+			// while (*ptr != c) ptr++: orochi scans a window of the data
+			// with a zero-based index, which Go compiles without a bounds
+			// check of each character.
+			win := data[ptr:end]
+			i := 0
+			for i < len(win) && win[i] != c {
+				i++
 			}
+			if i == len(win) {
+				return 0
+			}
+			ptr += i
 			state.start = ptr
 			state.ptr = ptr + prefix_skip
 			if flags&SRE_INFO_LITERAL != 0 {
@@ -2064,17 +2098,16 @@ func sre_ucs_search[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE
 		}
 		for ptr < end {
 			c := T(prefix[0])
-			for {
-				// while (*ptr++ != c)
-				x := data[ptr]
-				ptr++
-				if x == c {
-					break
-				}
-				if ptr >= end {
-					return 0
-				}
+			// while (*ptr++ != c): orochi scans as above.
+			win := data[ptr:end]
+			i := 0
+			for i < len(win) && win[i] != c {
+				i++
 			}
+			if i == len(win) {
+				return 0
+			}
+			ptr += i + 1
 			if ptr >= end {
 				return 0
 			}

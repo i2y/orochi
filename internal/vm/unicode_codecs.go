@@ -1060,12 +1060,29 @@ Return:
 // find_first_nonascii returns the index of the first byte of s from 0x80,
 // or len(s).
 func find_first_nonascii(s string) int {
-	for i := 0; i < len(s); i++ {
+	// orochi: a word at a time, as CPython's scan of unicodeobject.c does
+	// with ASCII_CHAR_MASK; the bytes of a word with a non-ASCII one are
+	// scanned again, so the byte order does not matter.
+	n := len(s)
+	i := 0
+	p := unsafe.StringData(s)
+	for i+8 <= n {
+		w := *(*uint64)(unsafe.Pointer(unsafe.Add(unsafe.Pointer(p), i)))
+		if w&0x8080808080808080 != 0 {
+			for j := i; j < i+8; j++ {
+				if s[j]&0x80 != 0 {
+					return j
+				}
+			}
+		}
+		i += 8
+	}
+	for ; i < n; i++ {
 		if s[i]&0x80 != 0 {
 			return i
 		}
 	}
-	return len(s)
+	return n
 }
 
 // ascii_decode copies the ASCII bytes at the start of s to dest and returns

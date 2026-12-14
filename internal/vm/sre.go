@@ -48,10 +48,9 @@
 //     that state_init and pattern_new_match make, raising MemoryError past
 //     that bound as C's allocations do when they fail.
 //   - The SRE_REPEAT structures are Go values that the collector frees:
-//     the pool of them (repeat_pool_malloc, repeat_pool_free and
-//     repeat_pool_clear, and the fields repeat_pool_used and
-//     repeat_pool_unused) is gone, and so is the SRE_ERROR_MEMORY of a
-//     repeat that cannot be allocated.
+//     repeat_pool_clear only clears the pool (Go allocations do not fail),
+//     and the SRE_ERROR_MEMORY of a repeat that cannot be allocated is
+//     gone.
 //   - Nothing frees an object in orochi (DESIGN.md, Finalization), so
 //     scanner_dealloc, which calls state_fini for the state of a scanner
 //     in C, has no counterpart. CPython releases the buffer of the string
@@ -86,9 +85,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
-	"sync"
 	"unsafe"
-	"weak"
 )
 
 /*
@@ -284,6 +281,9 @@ type MatchObject struct {
 	lastindex   int            /* last index marker seen by the engine (-1 if none) */
 	groups      int            /* number of groups (start/end marks) */
 	mark        []int
+	// inlineMark backs the marks of a match with no capture group, as the
+	// variable part of C's allocation does; more marks get their own slice.
+	inlineMark [2]int
 }
 
 // TemplateObject is a compiled replacement template: _sre.SRE_Template.
@@ -305,6 +305,11 @@ type SRE_REPEAT struct {
 	pattern  []SRE_CODE  /* points to REPEAT operator arguments */
 	last_ptr int         /* helper to check for infinite loops */
 	prev     *SRE_REPEAT /* points to previous repeat context */
+
+	// pool_prev and pool_next link the pools of a state (see
+	// repeat_pool_malloc).
+	pool_prev *SRE_REPEAT
+	pool_next *SRE_REPEAT
 }
 
 // SRE_STATE is the state of a match. orochi: the data stack (C's
@@ -322,8 +327,11 @@ type SRE_STATE struct {
 	start     int    /* start of current slice */
 	end       int    /* end of original string */
 	/* attributes for the match object */
-	string_      Value
-	buffer       Py_buffer
+	string_ Value
+	// buffer is the exported buffer of a bytes-like string, nil for a str.
+	// It is separate from the state so that taking its address for the
+	// buffer protocol does not put every match's state on the heap.
+	buffer       *Py_buffer
 	pos, endpos  int
 	isbytes      int
 	charsize     int /* character size */
@@ -339,10 +347,17 @@ type SRE_STATE struct {
 	data_stack_words []int
 	data_stack_size  int
 	data_stack_base  int
+	data_stack_len   int
+	// data_stack_ctx is the first context of the data stack: the one every
+	// SRE(match) allocates. The contexts a DO_JUMP adds are data_stack_ctxs.
+	data_stack_ctx sre_ucs_match_context
 	/* current repeat context */
-	repeat   *SRE_REPEAT
-	sigcount uint32
-	ctype    sre_ctype
+	repeat *SRE_REPEAT
+	/* memory pool of repeat contexts */
+	repeat_pool_used   *SRE_REPEAT
+	repeat_pool_unused *SRE_REPEAT
+	sigcount           uint32
+	ctype              sre_ctype
 }
 
 // ScannerObject is the iterator of finditer() and scanner(): _sre.SRE_Scanner.
@@ -538,6 +553,7 @@ func data_stack_dealloc(state *SRE_STATE) {
 		// PyMem_Free(state->data_stack)
 		state.data_stack_ctxs = nil
 		state.data_stack_words = nil
+		state.data_stack_len = 0
 	}
 	state.data_stack_size = 0
 	state.data_stack_base = 0
@@ -567,8 +583,58 @@ func data_stack_grow(state *SRE_STATE, size int) int {
    can remove a SRE_REPEAT node from it.
    state->repeat_pool_unused is a singly-linked list, we put/get
    node at the head. */
-// orochi: repeat_pool_malloc, repeat_pool_free and repeat_pool_clear are
-// gone (see the header).
+
+// repeat_pool_malloc returns a repeat context of state's pool. orochi:
+// Go allocations do not fail, so C's NULL and SRE_ERROR_MEMORY are gone.
+func repeat_pool_malloc(state *SRE_STATE) *SRE_REPEAT {
+	var repeat *SRE_REPEAT
+
+	if state.repeat_pool_unused != nil {
+		/* remove from unused pool (singly-linked list) */
+		repeat = state.repeat_pool_unused
+		state.repeat_pool_unused = repeat.pool_next
+	} else {
+		repeat = new(SRE_REPEAT)
+	}
+
+	/* add to used pool (doubly-linked list) */
+	temp := state.repeat_pool_used
+	if temp != nil {
+		temp.pool_prev = repeat
+	}
+	repeat.pool_prev = nil
+	repeat.pool_next = temp
+	state.repeat_pool_used = repeat
+
+	return repeat
+}
+
+// repeat_pool_free returns repeat to state's unused pool.
+func repeat_pool_free(state *SRE_STATE, repeat *SRE_REPEAT) {
+	prev := repeat.pool_prev
+	next := repeat.pool_next
+
+	/* remove from used pool (doubly-linked list) */
+	if prev != nil {
+		prev.pool_next = next
+	} else {
+		state.repeat_pool_used = next
+	}
+	if next != nil {
+		next.pool_prev = prev
+	}
+
+	/* add to unused pool (singly-linked list) */
+	repeat.pool_next = state.repeat_pool_unused
+	state.repeat_pool_unused = repeat
+}
+
+// repeat_pool_clear empties state's pools. orochi: the collector frees
+// the contexts, so clearing the references is all there is to do.
+func repeat_pool_clear(state *SRE_STATE) {
+	state.repeat_pool_used = nil
+	state.repeat_pool_unused = nil
+}
 
 /* generate 8-bit version */
 /* generate 16-bit unicode version */
@@ -587,22 +653,11 @@ type _sremodulestate struct {
 	compile_template Value // reference to re._compile_template
 }
 
-// sreStates maps each interpreter to the state of its _sre module
-// (orochi: see the header).
-var sreStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_sremodulestate
-}
-
 // _sre_GetState returns the state of the _sre module of the interpreter of
 // ts, making it the first time with the types that sre_exec puts in it in
 // C. orochi: see the header.
 func _sre_GetState(ts *ThreadState) *_sremodulestate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	sreStates.Lock()
-	defer sreStates.Unlock()
-	if state := sreStates.m[key]; state != nil {
+	if state := ts.interp.sreState; state != nil {
 		return state
 	}
 	state := &_sremodulestate{
@@ -611,15 +666,7 @@ func _sre_GetState(ts *ThreadState) *_sremodulestate {
 		Scanner_Type:  &Scanner_Type,
 		Template_Type: &Template_Type,
 	}
-	if sreStates.m == nil {
-		sreStates.m = make(map[weak.Pointer[Interpreter]]*_sremodulestate)
-	}
-	sreStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		sreStates.Lock()
-		delete(sreStates.m, key)
-		sreStates.Unlock()
-	}, key)
+	ts.interp.sreState = state
 	return state
 }
 
@@ -871,10 +918,19 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 	state.lastmark = -1
 	state.lastindex = -1
 
-	state.buffer.Buf = nil
-	ptr, ok = getstring(ts, string_, &length, &isbytes, &charsize, &state.buffer)
-	if !ok {
-		goto err
+	if PyUnicode_Check(string_) {
+		str := asStr(string_)
+		length = PyUnicode_GET_LENGTH(str)
+		charsize = PyUnicode_KIND(str)
+		isbytes = 0
+		ptr = PyUnicode_DATA(str)
+		ok = true
+	} else {
+		state.buffer = new(Py_buffer)
+		ptr, ok = getstring(ts, string_, &length, &isbytes, &charsize, state.buffer)
+		if !ok {
+			goto err
+		}
 	}
 
 	if isbytes != 0 && pattern.isbytes == 0 {
@@ -922,22 +978,22 @@ err:
 	   compiling C code where it believes that `const void**` cannot be
 	   safely casted to `void*`, see bpo-39943 for details. */
 	state.mark = nil
-	if !state.buffer.Obj.IsNULL() {
-		PyBuffer_Release(ts, &state.buffer)
+	if state.buffer != nil && !state.buffer.Obj.IsNULL() {
+		PyBuffer_Release(ts, state.buffer)
 	}
 	return NULL
 }
 
 func state_fini(ts *ThreadState, state *SRE_STATE) {
-	if !state.buffer.Obj.IsNULL() {
-		PyBuffer_Release(ts, &state.buffer)
+	if state.buffer != nil && !state.buffer.Obj.IsNULL() {
+		PyBuffer_Release(ts, state.buffer)
 	}
 	// Py_XDECREF(state->string)
 	data_stack_dealloc(state)
 	/* See above PyMem_Free() for why we explicitly cast here. */
 	state.mark = nil
 	/* SRE_REPEAT pool */
-	// orochi: repeat_pool_clear(state) is gone (see the header).
+	repeat_pool_clear(state)
 }
 
 /* calculate offset from start of string */
@@ -1058,6 +1114,9 @@ func _sre_SRE_Pattern_match(ts *ThreadState, self Value, cls *TypeObject, args [
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_match_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_match_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1251,6 +1310,9 @@ func _sre_SRE_Pattern_search(ts *ThreadState, self Value, cls *TypeObject, args 
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_search_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_search_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3602,8 +3664,12 @@ func pattern_new_match(ts *ThreadState, module_state *_sremodulestate,
 		if allocTooLarge(2 * (pattern.groups + 1) * sre_sizeof_ptr) {
 			return PyErr_NoMemory(ts)
 		}
-		match = &MatchObject{Object: Object{ObType: module_state.Match_Type},
-			mark: make([]int, 2*(pattern.groups+1))}
+		match = &MatchObject{Object: Object{ObType: module_state.Match_Type}}
+		if n := 2 * (pattern.groups + 1); n <= len(match.inlineMark) {
+			match.mark = match.inlineMark[:n]
+		} else {
+			match.mark = make([]int, n)
+		}
 
 		match.pattern = pattern
 
@@ -3826,12 +3892,14 @@ func pattern_scanner(ts *ThreadState, module_state *_sremodulestate,
 func scanner_release_export(ts *ThreadState, self *ScannerObject) {
 	st := self.exportState
 	if st == nil {
-		if !self.state.buffer.Obj.IsNULL() {
-			PyBuffer_Release(ts, &self.state.buffer)
+		if self.state.buffer != nil && !self.state.buffer.Obj.IsNULL() {
+			PyBuffer_Release(ts, self.state.buffer)
 		}
 		return
 	}
-	self.state.buffer.Obj = NULL
+	if self.state.buffer != nil {
+		self.state.buffer.Obj = NULL
+	}
 	if memoryview_export_withdraw(st) {
 		PyBuffer_Release(ts, &st.buffer)
 	}

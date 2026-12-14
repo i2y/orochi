@@ -706,8 +706,22 @@ func unicode_askind(skind int, data string, len int, kind int) string {
 
 // ucs1lib_find_max_char returns 255 when s has a non-ASCII byte, else 127.
 func ucs1lib_find_max_char(s []uint8) rune {
-	for _, c := range s {
-		if c&0x80 != 0 {
+	// orochi: a word at a time, as CPython does with UCS1_ASCII_CHAR_MASK
+	// in stringlib/find_max_char.h.
+	n := len(s)
+	i := 0
+	if n > 0 {
+		p := unsafe.Pointer(unsafe.SliceData(s))
+		for i+8 <= n {
+			w := *(*uint64)(unsafe.Add(p, i))
+			if w&0x8080808080808080 != 0 {
+				return 255
+			}
+			i += 8
+		}
+	}
+	for ; i < n; i++ {
+		if s[i]&0x80 != 0 {
 			return 255
 		}
 	}
@@ -798,7 +812,9 @@ func _PyUnicode_FromUCS1(u []uint8) *StrObject {
 		return latin1[u[0]]
 	}
 	max_char := ucs1lib_find_max_char(u)
-	return newStrData(string(u), PyUnicode_1BYTE_KIND, max_char < 128)
+	res := newStrAlloc(size, PyUnicode_1BYTE_KIND, max_char < 128)
+	copy(PyUnicode_1BYTE_DATA(res), u)
+	return res
 }
 
 // _PyUnicode_FromUCS2 returns the str of the UCS-2 code units u.

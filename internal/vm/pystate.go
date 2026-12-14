@@ -42,6 +42,11 @@ type Interpreter struct {
 	// unicode_codecs2.go).
 	unicode _Py_unicode_state
 
+	// sreState is the state of the _sre module (sre.go), made when first
+	// needed. It is what sreStates kept in the weak-keyed map: the state
+	// lives as long as its interpreter either way.
+	sreState *_sremodulestate
+
 	// codeVersion counts the code objects made (CPython's
 	// func_state.next_version is per function; code versions number the
 	// code objects for caches).
@@ -256,6 +261,10 @@ type ThreadState struct {
 	// backward jump or call for the work _Py_HandlePending does (CPython's
 	// eval_breaker). Other goroutines may set it.
 	evalBreakerBits atomic.Uint32
+
+	// sreCtype is the C library locale that _sre matches read on this
+	// thread (sre_ctype.go); the locale itself is per interpreter and fixed.
+	sreCtype sre_ctype
 
 	// trigCache is the last sine and cosine computed by the math module on
 	// this thread. The functions are pure, and the key comparison is by

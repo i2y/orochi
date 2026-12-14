@@ -2893,6 +2893,9 @@ func bytes_decode(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	var encoding cstring // NULL
 	var errors cstring   // NULL
 
+	if kwnames == nil && len(args) == 0 {
+		return bytes_decode_impl(ts, self, encoding, errors)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &bytes_decode_parser,
 		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {

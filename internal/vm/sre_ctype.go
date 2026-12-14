@@ -38,7 +38,10 @@ type sre_ctype = *libc_ctype
 
 // sre_get_ctype returns the C library's LC_CTYPE locale of the run of ts.
 func sre_get_ctype(ts *ThreadState) sre_ctype {
-	return libc_current_ctype(ts)
+	if ts.sreCtype == nil {
+		ts.sreCtype = libc_current_ctype(ts)
+	}
+	return ts.sreCtype
 }
 
 // sre_libc_WEOF is WEOF of Apple's Libc, ((wint_t)-1), wint_t being an
