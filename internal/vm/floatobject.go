@@ -92,7 +92,9 @@ func PyFloat_FromDouble(fval float64) Value { return MakeFloat(fval) }
 // float_from_string_inner converts the bytes s of the str or bytes obj to
 // a float; s may have leading and trailing whitespace.
 func float_from_string_inner(ts *ThreadState, s string, arg any) Value {
-	obj := arg.(Value)
+	// orochi: arg is the *Object of the str or the bytes-like object, which
+	// has no N: a Value in an interface is an allocation for each float(str).
+	obj := Value{O: arg.(*Object)}
 	i := 0
 	last := len(s)
 	// strip leading whitespace
@@ -129,7 +131,6 @@ func float_from_string_inner(ts *ThreadState, s string, arg any) Value {
 // points into a bytearray, and copies a buffer to NUL-terminate it).
 func PyFloat_FromString(ts *ThreadState, v Value) Value {
 	var s string
-	var view Py_buffer
 	if PyUnicode_Check(v) {
 		s_buffer := _PyUnicode_TransformDecimalAndSpaceToASCII(ts, v)
 		if s_buffer.IsNULL() {
@@ -141,15 +142,27 @@ func PyFloat_FromString(ts *ThreadState, v Value) Value {
 		s = asBytes(v).obSval
 	} else if PyByteArray_Check(v) {
 		s = string(PyByteArray_AS_STRING(v))
-	} else if PyObject_GetBuffer(ts, v, &view, PyBUF_SIMPLE) == 0 {
-		/* Copy to NUL-terminated buffer. */
-		s = string(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(s, len)
 	} else {
+		return floatFromBuffer(ts, v)
+	}
+	return _Py_string_to_number_with_underscores(ts, s, "float", v, v.O,
+		float_from_string_inner)
+}
+
+// floatFromBuffer is PyFloat_FromString of an object that is neither a str,
+// a bytes nor a bytearray. orochi: a function of its own, so that the
+// Py_buffer, which escapes to the heap when its address is passed on, is not
+// allocated for float of a str.
+func floatFromBuffer(ts *ThreadState, v Value) Value {
+	var view Py_buffer
+	if PyObject_GetBuffer(ts, v, &view, PyBUF_SIMPLE) != 0 {
 		return PyErr_Format(ts, PyExc_TypeError,
 			"float() argument must be a string or a real number, not '%.200s'",
 			Py_TYPE(v).TpName)
 	}
-	result := _Py_string_to_number_with_underscores(ts, s, "float", v, v,
+	/* Copy to NUL-terminated buffer. */
+	s := string(view.Buf[:view.Len]) // PyBytes_FromStringAndSize(s, len)
+	result := _Py_string_to_number_with_underscores(ts, s, "float", v, v.O,
 		float_from_string_inner)
 	PyBuffer_Release(ts, &view)
 	return result
