@@ -40,8 +40,13 @@
 //     (state.ctype), so those three functions, the macros SRE_LOC_IS_ALNUM
 //     and SRE_LOC_IS_WORD and the functions sre_lower_locale,
 //     sre_upper_locale, sre_category and char_loc_ignore, which call them,
-//     take the state. sre_ctype.go says which locales are modelled.
-//   - The data stack is two Go slices (see SRE_STATE), which append grows;
+//     take the state. sre_ctype.go says which locales are modelled. The
+//     locale is fixed for the interpreter (nothing calls setlocale() until
+//     the _locale module is translated), so each thread state reads it once
+//     (ThreadState.sreCtype); a setlocale() must reset that field in every
+//     thread state of the interpreter.
+//   - The data stack is two Go slices and a first context embedded in the
+//     state (see SRE_STATE), which append grows;
 //     data_stack_grow counts its size in C's bytes and fails with
 //     SRE_ERROR_MEMORY where the size passes allocTooLarge's bound, as C's
 //     realloc fails. The marks of a state and of a match are Go slices
@@ -315,11 +320,13 @@ type SRE_REPEAT struct {
 // SRE_STATE is the state of a match. orochi: the data stack (C's
 // data_stack, a block of data_stack_size bytes whose first
 // data_stack_base bytes are in use) keeps the contexts of SRE(match) in
-// data_stack_ctxs and the marks and last_ptr values that SRE(match) saves
-// in data_stack_words, in the order in which C's stack keeps them all;
-// data_stack_size and data_stack_base count C's bytes
-// (sizeof_sre_match_context for a context, sre_sizeof_ptr for a mark or a
-// last_ptr). ctype is the C library's LC_CTYPE locale (see the header).
+// data_stack_ctx (the first) and data_stack_ctxs (the others, by depth) and
+// the marks and last_ptr values that SRE(match) saves in data_stack_words,
+// in the order in which C's stack keeps them all; data_stack_len is the
+// number of contexts in use, and data_stack_size and data_stack_base count
+// C's bytes (sizeof_sre_match_context for a context, sre_sizeof_ptr for a
+// mark or a last_ptr). ctype is the C library's LC_CTYPE locale (see the
+// header).
 type SRE_STATE struct {
 	/* string pointers */
 	ptr       int    /* current position (also end of current slice) */
@@ -553,8 +560,12 @@ func data_stack_dealloc(state *SRE_STATE) {
 		// PyMem_Free(state->data_stack)
 		state.data_stack_ctxs = nil
 		state.data_stack_words = nil
-		state.data_stack_len = 0
 	}
+	// orochi: the depth counts the embedded first context too. An SRE(match)
+	// that returns an error leaves its contexts on the stack (C's RETURN_ERROR
+	// does not pop them), and with only the first one there is no slice to
+	// tell that the stack is not empty.
+	state.data_stack_len = 0
 	state.data_stack_size = 0
 	state.data_stack_base = 0
 }

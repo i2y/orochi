@@ -263,7 +263,8 @@ type ThreadState struct {
 	evalBreakerBits atomic.Uint32
 
 	// sreCtype is the C library locale that _sre matches read on this
-	// thread (sre_ctype.go); the locale itself is per interpreter and fixed.
+	// thread (sre_ctype.go), nil until the first match. The locale itself is
+	// per interpreter and fixed (see the header of sre.go).
 	sreCtype sre_ctype
 
 	// trigCache is the last sine and cosine computed by the math module on

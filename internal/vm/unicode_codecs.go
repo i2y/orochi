@@ -1062,7 +1062,11 @@ Return:
 func find_first_nonascii(s string) int {
 	// orochi: a word at a time, as CPython's scan of unicodeobject.c does
 	// with ASCII_CHAR_MASK; the bytes of a word with a non-ASCII one are
-	// scanned again, so the byte order does not matter.
+	// scanned again, so the byte order does not matter. The loads are
+	// unaligned, which arm64 and amd64 (the architectures orochi runs on)
+	// allow; C reads aligned words after a byte prologue, but a Go string
+	// has no alignment to rely on, and the portable form that composes the
+	// word from bytes was measured 1.5x slower at 1000 bytes.
 	n := len(s)
 	i := 0
 	p := unsafe.StringData(s)
