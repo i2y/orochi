@@ -330,6 +330,26 @@ func _Py_dg_strtod(s00 string) (result float64, se int, errno int) {
 		// undfl
 		return dgSigned(sign, 0.0), se, 0
 	}
+	// dtoa.c's fast path (Clinger's): at most 15 digits and a power of ten
+	// up to 22 are exact doubles, so one multiplication or division is the
+	// correctly rounded value.
+	if nd <= 15 && e >= -22 && e <= 22 {
+		var n uint64
+		for i := 0; i < nd; i++ {
+			j := s0 + i
+			if nd0 < nd && i >= nd0 {
+				j++ // the decimal point
+			}
+			n = n*10 + uint64(s00[j]-'0')
+		}
+		rv := float64(n)
+		if e < 0 {
+			rv /= dgTens[-e]
+		} else {
+			rv *= dgTens[e]
+		}
+		return dgSigned(sign, rv), se, 0
+	}
 	buf := make([]byte, 0, nd+16)
 	buf = append(buf, "0."...)
 	if nd0 < nd {
@@ -349,6 +369,9 @@ func _Py_dg_strtod(s00 string) (result float64, se int, errno int) {
 	// ret
 	return dgSigned(sign, rv), se, 0
 }
+
+// dgTens is dtoa.c's tens: the powers of ten that are exact doubles.
+var dgTens = [...]float64{1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22}
 
 // dgSigned is dtoa.c's "sign ? -dval(&rv) : dval(&rv)".
 func dgSigned(sign bool, x float64) float64 {
