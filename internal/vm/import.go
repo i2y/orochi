@@ -2821,3 +2821,25 @@ func PyImport_ImportModuleAttrString(ts *ThreadState, modname, attrname string) 
 	result := PyImport_ImportModuleAttr(ts, pmodname, pattrname)
 	return result
 }
+
+// PyImport_InittabHas reports whether name is in the process's table of
+// built-in modules. It is for embedding APIs that validate host modules
+// before PyImport_AppendInittab, whose duplicate check panics.
+func PyImport_InittabHas(name string) bool {
+	for _, e := range PyImport_Inittab {
+		if e.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// PyImport_ResetRuntimeInittab drops the runtime's copy of the built-in
+// module table, so a later interpreter copies PyImport_Inittab again.
+// CPython keeps the first copy for the lifetime of the runtime. orochi's
+// embedding API finalizes its one interpreter before starting another, so
+// the runtime's copy is dead then; resetting it lets each interpreter see
+// the host modules registered for it.
+func PyImport_ResetRuntimeInittab() {
+	_PyRuntime_imports.inittab.Store(nil)
+}

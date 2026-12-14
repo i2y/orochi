@@ -2881,3 +2881,13 @@ func init() {
 	smallIntObject.ObType = &PyLong_Type
 	registerStaticType(&PyLong_Type)
 }
+
+// PyLong_AsBigCopy returns a copy of the value of the int v and whether v
+// is an int. It is for embedding APIs outside this package, which cannot
+// use longBig; the copy lets the caller change the result.
+func PyLong_AsBigCopy(v Value) (*big.Int, bool) {
+	if !PyLong_Check(v) {
+		return nil, false
+	}
+	return new(big.Int).Set(longBig(v)), true
+}

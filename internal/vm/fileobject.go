@@ -173,3 +173,10 @@ func _PyFile_Flush(ts *ThreadState, file Value) int {
 	}
 	return 0
 }
+
+// PyFile_Flush calls file.flush(), returning 0, or -1 with an exception.
+// It is the exported form of _PyFile_Flush for embedding APIs outside this
+// package.
+func PyFile_Flush(ts *ThreadState, file Value) int {
+	return _PyFile_Flush(ts, file)
+}

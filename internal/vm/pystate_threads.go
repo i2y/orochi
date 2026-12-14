@@ -147,6 +147,12 @@ func _PyThreadState_IsAttached(tstate *ThreadState) bool {
 	return (tstate.state.Load() == _Py_THREAD_ATTACHED)
 }
 
+// PyThreadState_IsAttached is the embedding API's form of
+// _PyThreadState_IsAttached.
+func PyThreadState_IsAttached(tstate *ThreadState) bool {
+	return _PyThreadState_IsAttached(tstate)
+}
+
 // _PyThreadState_status is CPython's _status bit fields of a thread state.
 type _PyThreadState_status struct {
 	/* Has been initialized to a safe state.

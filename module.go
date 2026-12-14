@@ -1,0 +1,351 @@
+package orochi
+
+import (
+	"fmt"
+	"reflect"
+	"sort"
+
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// Members are the initial attributes of a host module. Values may be
+// *HostFunction values made by Func or FuncOf, Objects of the module's
+// interpreter, or Go values that Thread.FromGo converts. NewModule copies
+// the map.
+type Members map[string]any
+
+// Module describes a host module. Modules in Options.Modules import like
+// built-in modules: each interpreter makes its own module object when the
+// module is first imported.
+type Module struct {
+	name    string
+	members Members
+}
+
+// NewModule describes a host module named name with members. The module is
+// materialized when an interpreter configured with it first imports it.
+func NewModule(name string, members Members) *Module {
+	copied := make(Members, len(members))
+	for name, value := range members {
+		copied[name] = value
+	}
+	return &Module{name: name, members: copied}
+}
+
+// Name returns the module's import name.
+func (m *Module) Name() string {
+	if m == nil {
+		return ""
+	}
+	return m.name
+}
+
+func validateModules(modules []*Module) error {
+	seen := make(map[string]bool, len(modules))
+	for _, m := range modules {
+		if m == nil {
+			return fmt.Errorf("orochi: nil host module")
+		}
+		if m.name == "" {
+			return fmt.Errorf("orochi: host module name is empty")
+		}
+		if seen[m.name] {
+			return fmt.Errorf("orochi: host module %q is registered twice", m.name)
+		}
+		seen[m.name] = true
+		if vm.PyImport_InittabHas(m.name) {
+			return fmt.Errorf("orochi: host module %q conflicts with a built-in module", m.name)
+		}
+	}
+	return nil
+}
+
+func (i *Interpreter) initHostModule(ts *vm.ThreadState, mod *Module) vm.Value {
+	def := &vm.PyModuleDef{MName: mod.name}
+	def.MExec = func(execTS *vm.ThreadState, module vm.Value) int {
+		thread := &Thread{interp: i, ts: execTS}
+		thread.active.Store(true)
+		defer thread.active.Store(false)
+
+		keys := make([]string, 0, len(mod.members))
+		for name := range mod.members {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			value, err := thread.memberValue(mod.members[name], module)
+			if err != nil {
+				thread.setException(i.typeError, fmt.Sprintf("host module %s member %s: %v", mod.name, name, err))
+				return -1
+			}
+			if vm.PyObject_SetAttrString(execTS, module, name, value) < 0 {
+				return -1
+			}
+		}
+		return 0
+	}
+	return vm.PyModule_FromDef(ts, def)
+}
+
+func (t *Thread) memberValue(x any, module vm.Value) (vm.Value, error) {
+	if fn, ok := x.(*HostFunction); ok {
+		if fn == nil {
+			return vm.NULL, fmt.Errorf("nil host function")
+		}
+		v := t.interp.makeHostFunction(t.ts, module, fn)
+		if v.IsNULL() {
+			return vm.NULL, t.pyError()
+		}
+		return v, nil
+	}
+	obj, err := t.FromGo(x)
+	if err != nil {
+		return vm.NULL, err
+	}
+	return obj.value, nil
+}
+
+// HostFunction is a Go function exposed to Python as a
+// builtin_function_or_method. It is made by Func or FuncOf.
+type HostFunction struct {
+	name string
+	fn   func(*Thread, Args) (Object, error)
+}
+
+// Func makes a Python builtin function named name from fn. fn receives the
+// Thread of the Python call; it must use that Thread and must not call Run.
+// Run detects the nested call when the host function runs on the goroutine
+// of an enclosing Run.
+func Func(name string, fn func(*Thread, Args) (Object, error)) *HostFunction {
+	if name == "" {
+		panic("orochi: Func name is empty")
+	}
+	if fn == nil {
+		panic("orochi: Func function is nil")
+	}
+	return &HostFunction{name: name, fn: fn}
+}
+
+func (i *Interpreter) makeHostFunction(ts *vm.ThreadState, module vm.Value, hf *HostFunction) vm.Value {
+	def := &vm.PyMethodDef{
+		MlName:  hf.name,
+		MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS,
+		MlDoc:   hf.name + "(...)\n\nHost function implemented in Go.",
+	}
+	def.MlMeth = func(callTS *vm.ThreadState, self vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+		return i.invokeHostFunction(callTS, hf, args, kwnames)
+	}
+	return vm.PyCFunction_NewEx(def, module, vm.PyUnicode_FromString(moduleNameOf(ts, module)))
+}
+
+func moduleNameOf(ts *vm.ThreadState, module vm.Value) string {
+	name := vm.PyModule_GetNameObject(ts, module)
+	if name.IsNULL() {
+		vm.PyErr_Clear(ts)
+		return ""
+	}
+	s, _ := vm.PyUnicode_AsGoString(name)
+	return s
+}
+
+func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, values []vm.Value, kwnames *vm.TupleObject) vm.Value {
+	thread := &Thread{interp: i, ts: ts}
+	thread.active.Store(true)
+	defer thread.active.Store(false)
+
+	result, err := hf.fn(thread, Args{thread: thread, values: values, kwnames: kwnames})
+	if err != nil {
+		if pyerr, ok := err.(*Exception); ok && pyerr != nil && pyerr.Object.valid() {
+			if pyerr.Object.owner != nil && pyerr.Object.owner != i {
+				thread.setException(i.runtimeError, "host function returned an exception of another interpreter")
+				return vm.NULL
+			}
+			if !vm.PyExceptionInstance_Check(pyerr.Object.value) {
+				thread.setException(i.runtimeError, "host function returned an Exception whose object is not a BaseException instance")
+				return vm.NULL
+			}
+			vm.PyErr_SetRaisedException(ts, pyerr.Object.value)
+			return vm.NULL
+		}
+		thread.setException(i.runtimeError, err.Error())
+		return vm.NULL
+	}
+	if !result.valid() {
+		thread.setException(i.runtimeError, fmt.Sprintf("host function %s returned an invalid object without an error", hf.name))
+		return vm.NULL
+	}
+	if result.owner != nil && result.owner != i {
+		thread.setException(i.runtimeError, fmt.Sprintf("host function %s returned an object of another interpreter", hf.name))
+		return vm.NULL
+	}
+	return result.value
+}
+
+// Args holds the arguments of a host function in the vectorcall layout:
+// positional arguments first, then the values of the keyword arguments.
+// It borrows the call's storage and allocates nothing for the call itself.
+type Args struct {
+	thread  *Thread
+	values  []vm.Value
+	kwnames *vm.TupleObject
+}
+
+func (a Args) check() {
+	if a.thread == nil {
+		panic("orochi: invalid zero Args")
+	}
+	a.thread.check()
+}
+
+// Len returns the number of positional arguments.
+func (a Args) Len() int {
+	a.check()
+	n := len(a.values)
+	if a.kwnames != nil {
+		n -= vm.PyTuple_GET_SIZE(a.kwnames)
+	}
+	return n
+}
+
+// Arg returns positional argument i. It panics when i is out of range.
+func (a Args) Arg(i int) Object {
+	a.check()
+	if i < 0 || i >= a.Len() {
+		panic("orochi: positional argument index out of range")
+	}
+	return a.objectAt(i)
+}
+
+// KeywordCount returns the number of keyword arguments.
+func (a Args) KeywordCount() int {
+	a.check()
+	if a.kwnames == nil {
+		return 0
+	}
+	return vm.PyTuple_GET_SIZE(a.kwnames)
+}
+
+// Keywords returns the keyword argument names in call order.
+func (a Args) Keywords() []string {
+	a.check()
+	n := a.KeywordCount()
+	names := make([]string, n)
+	for i := range names {
+		s, _ := vm.PyUnicode_AsGoString(vm.PyTuple_GET_ITEM(a.kwnames, i))
+		names[i] = s
+	}
+	return names
+}
+
+// Keyword returns the value of the keyword argument name.
+func (a Args) Keyword(name string) (Object, bool) {
+	a.check()
+	n := a.KeywordCount()
+	base := len(a.values) - n
+	for i := 0; i < n; i++ {
+		keyv := vm.PyTuple_GET_ITEM(a.kwnames, i)
+		key, _ := vm.PyUnicode_AsGoString(keyv)
+		if key == name {
+			return a.objectAt(base + i), true
+		}
+	}
+	return Object{}, false
+}
+
+func (a Args) objectAt(i int) Object {
+	return a.thread.wrap(a.values[i])
+}
+
+// Unpack converts exactly len(dest) positional arguments into dest, which
+// must hold non-nil pointers. Supported destinations are *Object, *string,
+// *bool, *float64, *[]byte, *int, *int8, *int16, *int32, *int64, *uint,
+// *uint8, *uint16, *uint32 and *uint64. Keyword arguments make Unpack fail;
+// use Keyword for them. Conversion failures are Python exceptions and can
+// be returned directly by a host function.
+func (a Args) Unpack(name string, dest ...any) error {
+	a.check()
+	if nk := a.KeywordCount(); nk != 0 {
+		return a.typeError(name, fmt.Sprintf("%s() takes positional arguments only for Unpack (%d keyword given)", name, nk))
+	}
+	if len(dest) != a.Len() {
+		return a.typeError(name, fmt.Sprintf("%s() takes exactly %d arguments (%d given)", name, len(dest), a.Len()))
+	}
+	for i, dst := range dest {
+		if err := a.unpackOne(name, i+1, a.values[i], dst); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a Args) typeError(name, msg string) error {
+	exc := vm.PyObject_CallOneArg(a.thread.ts, a.thread.interp.typeError, vm.PyUnicode_FromString(msg))
+	if exc.IsNULL() {
+		return a.thread.pyError()
+	}
+	return describeException(a.thread.ts, a.thread.interp, exc)
+}
+
+func (a Args) unpackOne(fn string, index int, value vm.Value, dst any) error {
+	if dst == nil || reflect.ValueOf(dst).Kind() != reflect.Pointer || reflect.ValueOf(dst).IsNil() {
+		return a.typeError(fn, fmt.Sprintf("Unpack destination %d is not a non-nil pointer", index))
+	}
+	obj := a.thread.wrap(value)
+	switch p := dst.(type) {
+	case *Object:
+		*p = obj
+		return nil
+	case *string:
+		x, err := a.thread.String(obj)
+		if err == nil {
+			*p = x
+		}
+		return err
+	case *bool:
+		x, err := a.thread.Bool(obj)
+		if err == nil {
+			*p = x
+		}
+		return err
+	case *float64:
+		x, err := a.thread.Float(obj)
+		if err == nil {
+			*p = x
+		}
+		return err
+	case *[]byte:
+		x, err := a.thread.Bytes(obj)
+		if err == nil {
+			*p = x
+		}
+		return err
+	}
+
+	rv := reflect.ValueOf(dst).Elem()
+	if rv.Kind() == reflect.Uint || rv.Kind() == reflect.Uint8 || rv.Kind() == reflect.Uint16 || rv.Kind() == reflect.Uint32 || rv.Kind() == reflect.Uint64 {
+		u, err := a.thread.uint(obj)
+		if err != nil {
+			return err
+		}
+		if rv.OverflowUint(u) {
+			return a.typeError(fn, fmt.Sprintf("argument %d overflows %s", index, rv.Type()))
+		}
+		rv.SetUint(u)
+		return nil
+	}
+	v, err := a.thread.Int(obj)
+	if err != nil {
+		if rv.Kind() == reflect.Int || rv.Kind() == reflect.Int8 || rv.Kind() == reflect.Int16 || rv.Kind() == reflect.Int32 || rv.Kind() == reflect.Int64 {
+			return err
+		}
+		return a.typeError(fn, fmt.Sprintf("Unpack destination %d has unsupported type %s", index, reflect.TypeOf(dst)))
+	}
+	if rv.Kind() == reflect.Int || rv.Kind() == reflect.Int8 || rv.Kind() == reflect.Int16 || rv.Kind() == reflect.Int32 || rv.Kind() == reflect.Int64 {
+		if rv.OverflowInt(v) {
+			return a.typeError(fn, fmt.Sprintf("argument %d overflows %s", index, rv.Type()))
+		}
+		rv.SetInt(v)
+		return nil
+	}
+	return a.typeError(fn, fmt.Sprintf("Unpack destination %d has unsupported type %s", index, reflect.TypeOf(dst)))
+}

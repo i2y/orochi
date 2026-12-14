@@ -3841,3 +3841,14 @@ func init() {
 	registerStaticType(&PyListIter_Type)
 	registerStaticType(&PyListRevIter_Type)
 }
+
+// PyList_Pack returns a new list whose items are a copy of items. It is
+// the list counterpart of PyTuple_Pack, for embedding APIs outside this
+// package, which cannot turn a *ListObject into a Value.
+func PyList_Pack(items ...Value) Value {
+	if len(items) == 0 {
+		return PyList_New(0).value()
+	}
+	copied := append([]Value(nil), items...)
+	return listFromSlice(copied).value()
+}

@@ -1395,3 +1395,11 @@ done:
 func format_unraisable(ts *ThreadState, obj Value, format string, args ...any) {
 	format_unraisable_v(ts, format, args, obj)
 }
+
+// PyErr_DisplayExceptionToFile writes the exception exc, with its
+// traceback and chained causes, to the file-like object file. It is the
+// exported form of _PyErr_DisplayException for embedding APIs that capture
+// a traceback without changing process-wide sys.stderr.
+func PyErr_DisplayExceptionToFile(ts *ThreadState, file, exc Value) {
+	_PyErr_Display(ts, file, NULL, exc, NULL)
+}
