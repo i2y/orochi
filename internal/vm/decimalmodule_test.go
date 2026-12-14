@@ -668,3 +668,19 @@ show('ctx-radix', lambda: type(Context().radix()).__name__)
 show('imag-plain', lambda: (Decimal('3').imag, type(Decimal('3').imag).__name__))
 `)
 }
+
+// Decimal.as_integer_ratio reduces with the int GCD, so long coefficients
+// are fast.
+func TestDecimalAsIntegerRatioLong(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+import random
+rng = random.Random(7)
+decimal.getcontext().prec = 100000
+for n in (5, 50, 500, 5000, 30000):
+    d = Decimal('-1.' + ''.join(rng.choice('0123456789') for _ in range(n)))
+    num, den = d.as_integer_ratio()
+    print(n, num.bit_length(), den.bit_length(), num % 1000003, den % 1000003, num < 0)
+for s in ['0.5', '-0.5', '12.50', '1e3', '-1e-3', '0e5', '-0', '1.1', '25e-2', '3.14159']:
+    show('ratio-' + s, lambda s=s: Decimal(s).as_integer_ratio())
+`)
+}

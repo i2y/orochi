@@ -326,7 +326,7 @@ func decAsIntegerRatio(ts *ThreadState, self Value) Value {
 		if denominator.IsNULL() {
 			return NULL
 		}
-		g := decPyGCD(ts, numerator, denominator)
+		g := _PyLong_GCD(ts, numerator, denominator)
 		if g.IsNULL() {
 			return NULL
 		}
@@ -334,20 +334,6 @@ func decAsIntegerRatio(ts *ThreadState, self Value) Value {
 		denominator = PyNumber_FloorDivide(ts, denominator, g)
 	}
 	return PyTuple_Pack(numerator, denominator)
-}
-
-func decPyGCD(ts *ThreadState, a, b Value) Value {
-	x := PyNumber_Absolute(ts, a)
-	y := PyNumber_Absolute(ts, b)
-	zero := PyLong_FromInt64(0)
-	for {
-		if PyObject_RichCompareBool(ts, y, zero, Py_EQ) == 1 {
-			return x
-		}
-		r := PyNumber_Remainder(ts, x, y)
-		x = y
-		y = r
-	}
 }
 
 func decFromFloat(ts *ThreadState, typ Value, v Value) Value {
