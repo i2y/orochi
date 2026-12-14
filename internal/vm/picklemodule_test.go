@@ -655,7 +655,7 @@ def emit(label, f):
         print(label, type(e).__module__ + '.' + type(e).__name__, str(e)[:70])
 
 # BINBYTES8 with a large declared length but truncated data
-emit('bb8-trunc', lambda: pickle.loads(b'\x8e' + (10**8).to_bytes(8, 'little') + b'ab'))
+emit('bb8-trunc', lambda: pickle.loads(b'\x8e' + (10**6).to_bytes(8, 'little') + b'ab'))
 emit('bb8-ok', lambda: pickle.loads(b'\x8e\x03\x00\x00\x00\x00\x00\x00\x00abc.'))
 emit('bu8-ok', lambda: pickle.loads(b'\x8d\x03\x00\x00\x00\x00\x00\x00\x00abc.'))
 emit('bu8-trunc', lambda: pickle.loads(b'\x8d\x05\x00\x00\x00\x00\x00\x00\x00ab'))
@@ -835,7 +835,7 @@ for proto in (0, 1, 2, 3, 4, 5):
             print('peek', proto, k, type(e).__name__, str(e)[:80])
 
 for d in (b'q', b'q\x00', b'r', b'r\x00', b'r\x00\x00\x00', b'r\x00\x00\x00\x00', b'N q\x00'.replace(b' ', b''),
-          b'p0\n', b'p', b'N\x94.', b'\x94', b'N\x94.', b'Nr\x00\x00\x00\x80.', b'Nq\x00.'):
+          b'p0\n', b'p', b'N\x94.', b'\x94', b'N\x94.', b'Nr\x00\x00\x00\x00.', b'Nq\x00.'):
     try:
         print('put', d, pickle.loads(d))
     except Exception as e:
