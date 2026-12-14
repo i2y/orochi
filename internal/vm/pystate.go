@@ -291,6 +291,10 @@ type ThreadState struct {
 	frameChunks *frameChunk
 	framestack  *frameChunk
 
+	// sortState is the MergeState that the thread's next list.sort uses
+	// (list_sort_impl).
+	sortState *MergeState
+
 	// asyncioRunningLoop and asyncioRunningTask are the running loop and
 	// task of this thread, and asyncioTasksHead its registered asyncio
 	// tasks (_PyThreadStateImpl.asyncio_running_loop,

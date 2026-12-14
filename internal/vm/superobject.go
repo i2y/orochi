@@ -3,6 +3,8 @@
 
 package vm
 
+import "github.com/i2y/orochi/internal/bytecode"
+
 // superobject is a super object.
 type superobject struct {
 	Object
@@ -173,6 +175,83 @@ func _PySuper_Lookup(ts *ThreadState, suType *TypeObject, suObj, name Value, met
 		return NULL
 	}
 	return do_super_lookup(ts, nil, suType, suObj, suObjType, name, method)
+}
+
+// loadSuperAttr is LOAD_SUPER_ATTR: in.A gets super(class, obj).name, and,
+// for a method, in.A+1 gets the object, or NULL for an attribute that is
+// not a method. B is the global super, B+1 the class and B+2 the object of
+// both forms of super(). It reports false for an exception.
+//
+// It is out of the loop of the interpreter, whose frame it keeps small.
+//
+//go:noinline
+func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *bytecode.Instr) bool {
+	a, b, flags := in.A, in.B, in.Flags
+	name := code.coNames.ObItem[in.C]
+	globalSuper := regs[b]
+	// LOAD_SUPER_ATTR_ATTR and LOAD_SUPER_ATTR_METHOD: CPython specializes
+	// the instruction for a global super that is the builtin type and a
+	// class that is a type, and takes the attribute from _PySuper_Lookup,
+	// without the super object and, for a method, without its bound method.
+	// A super() without arguments takes the first argument of the function:
+	// orochi's frames hold a cell there when a closure captures it, and a
+	// function without positional parameters has no such argument; they,
+	// and any operands that do not qualify, make the general call below,
+	// which also raises the errors.
+	if Is(globalSuper, typeValue(&PySuper_Type)) &&
+		(flags&2 != 0 || code.coArgcount != 0 && code.coLocalspluskinds[0]&CO_FAST_CELL == 0) {
+		class, self := regs[b+1], regs[b+2]
+		if !class.IsNULL() && !self.IsNULL() && PyType_Check(class) {
+			var method int
+			var methodP *int
+			if flags&1 != 0 {
+				methodP = &method
+			}
+			res := _PySuper_Lookup(ts, asType(class), self, name, methodP)
+			if res.IsNULL() {
+				return false
+			}
+			regs[a] = res
+			if flags&1 != 0 {
+				if method != 0 {
+					regs[a+1] = self
+				} else {
+					regs[a+1] = NULL
+				}
+			}
+			return true
+		}
+	}
+	nargs := int32(0)
+	if flags&2 != 0 {
+		nargs = 2
+	}
+	super := PyObject_Vectorcall(ts, globalSuper, regs[b+1:b+1+nargs], nil)
+	if super.IsNULL() {
+		return false
+	}
+	if flags&1 != 0 {
+		// _LOAD_SUPER_ATTR_METHOD's effect without its specialization: a
+		// method of the super object
+		var meth Value
+		isMeth := _PyObject_GetMethod(ts, super, asStr(name), &meth)
+		if meth.IsNULL() {
+			return false
+		}
+		regs[a] = meth
+		if isMeth != 0 {
+			regs[a+1] = super
+		} else {
+			regs[a+1] = NULL
+		}
+		return true
+	}
+	attr := PyObject_GetAttr(ts, super, name)
+	if attr.IsNULL() {
+		return false
+	}
+	regs[a] = attr
+	return true
 }
 
 // super_descr_get is the tp_descr_get of super.

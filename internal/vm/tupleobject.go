@@ -16,6 +16,8 @@
 
 package vm
 
+import "unsafe"
+
 // TupleObject is a tuple: CPython's PyTupleObject.
 type TupleObject struct {
 	Object
@@ -81,15 +83,68 @@ func _PyTuple_RESET_HASH_CACHE(op *TupleObject) {
 // orochi: the items are NULL. The overflow check is made with the size of
 // orochi's items (see sizeofValue).
 func newTupleObject(size int) *TupleObject {
-	result := &TupleObject{Object: Object{ObType: &PyTuple_Type}}
-	if size <= len(result.inlineItems) {
+	var result *TupleObject
+	switch size {
+	case 3:
+		result = newTupleWith[[1]Value]()
+	case 4:
+		result = newTupleWith[[2]Value]()
+	case 5:
+		result = newTupleWith[[3]Value]()
+	case 6:
+		result = newTupleWith[[4]Value]()
+	case 7:
+		result = newTupleWith[[5]Value]()
+	case 8:
+		result = newTupleWith[[6]Value]()
+	case 9:
+		result = newTupleWith[[7]Value]()
+	case 10:
+		result = newTupleWith[[8]Value]()
+	case 11:
+		result = newTupleWith[[9]Value]()
+	case 12:
+		result = newTupleWith[[10]Value]()
+	case 13:
+		result = newTupleWith[[11]Value]()
+	case 14:
+		result = newTupleWith[[12]Value]()
+	case 15:
+		result = newTupleWith[[13]Value]()
+	case 16:
+		result = newTupleWith[[14]Value]()
+	default:
+		result = new(TupleObject)
+	}
+	result.Object.ObType = &PyTuple_Type
+	switch {
+	case size <= len(result.inlineItems):
 		result.ObItem = result.inlineItems[:size]
-	} else {
+	case size <= maxInlineTupleItems:
+		// The items of inlineItems and those of the field after it in
+		// tupleWith are one array.
+		result.ObItem = unsafe.Slice(&result.inlineItems[0], size)
+	default:
 		result.ObItem = make([]Value, size)
 	}
 	_PyTuple_RESET_HASH_CACHE(result)
 	return result
 }
+
+// maxInlineTupleItems is the size of the longest tuple that newTupleObject
+// allocates together with its items.
+const maxInlineTupleItems = 16
+
+// tupleWith is a tuple of more than two items that is one allocation with
+// them: inlineItems, the last field of TupleObject, and more, which follows
+// it, are one array. A separate array cost the display (a, b, c) a second
+// allocation that C's tuple, which ends in its items, does not have.
+type tupleWith[A any] struct {
+	TupleObject
+	more A
+}
+
+func newTupleWith[A any]() *TupleObject { return &(&tupleWith[A]{}).TupleObject }
 
 func tuple_alloc(ts *ThreadState, size int) *TupleObject {
 	if size < 0 {
@@ -1087,4 +1142,17 @@ func init() {
 
 	registerStaticType(&PyTuple_Type)
 	registerStaticType(&PyTupleIter_Type)
+}
+
+// tupleFromRegs is the tuple of the registers of BUILD_TUPLE: new, in one
+// allocation with its items, or the empty tuple.
+//
+//go:noinline
+func tupleFromRegs(items []Value) *TupleObject {
+	if len(items) == 0 {
+		return tuple_get_empty()
+	}
+	t := newTupleObject(len(items))
+	copy(t.ObItem, items)
+	return t
 }

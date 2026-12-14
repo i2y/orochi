@@ -603,8 +603,13 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 		return false, nil
 	}
 	fn, ok := call.Func.(*ast.Name)
-	if !ok || string(fn.Id) != "super" {
+	if !ok || string(fn.Id) != "super" || string(x.Attr) == "__class__" {
 		return false, nil
+	}
+	for _, arg := range call.Args {
+		if _, ok := arg.(*ast.Starred); ok {
+			return false, nil
+		}
 	}
 	loc := LOC(x)
 	base := c.u.regs.allocRun(3)
@@ -631,9 +636,10 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 	} else {
 		cd := c.cellOperand("__class__")
 		c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, base+1, cd, 0)
-		// orochi frames initialize parameters in localsplus order, so register
-		// zero is the first positional argument that zero-argument super uses.
-		c.u.seq.emit(loc, bytecode.OpMove, 0, base+2, 0, 0)
+		// the first parameter, loaded as its name is (CPython's
+		// load_args_for_super): a deleted one raises UnboundLocalError and a
+		// cell is read through its cell
+		c.loadName(loc, c.u.metadata.varnames.order[0], base+2)
 	}
 	c.u.seq.emit(loc, bytecode.OpLoadSuperAttr, flags, dst, base, c.addopName(string(x.Attr)))
 	return true, nil

@@ -64,11 +64,9 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 	case OpDeleteAttr:
 		r = append(r, in.A)
 	case OpLoadSuperAttr:
-		nargs := int32(1)
-		if in.Flags&2 != 0 {
-			nargs = 2
-		}
-		r = addRun(r, in.B, 1+nargs)
+		// super and the class and object of both forms of super(): the
+		// specialized lookup reads them without the call of super
+		r = addRun(r, in.B, 3)
 		w = append(w, in.A)
 		if in.Flags&1 != 0 {
 			w = append(w, in.A+1)

@@ -934,36 +934,8 @@ resume:
 				}
 
 			case bytecode.OpLoadSuperAttr: // LOAD_SUPER_ATTR
-				globalSuper := regs[in.B]
-				nargs := 0
-				if in.Flags&2 != 0 {
-					nargs = 2
-				}
-				super := PyObject_Vectorcall(ts, globalSuper, regs[in.B+1:int(in.B)+1+nargs], nil)
-				if super.IsNULL() {
+				if !loadSuperAttr(ts, code, regs, in) {
 					goto fail
-				}
-				name := code.coNames.ObItem[in.C]
-				if in.Flags&1 != 0 {
-					// _LOAD_SUPER_ATTR_METHOD's effect without its
-					// specialization: a method of the super object
-					var meth Value
-					isMeth := _PyObject_GetMethod(ts, super, asStr(name), &meth)
-					if meth.IsNULL() {
-						goto fail
-					}
-					regs[in.A] = meth
-					if isMeth != 0 {
-						regs[in.A+1] = super
-					} else {
-						regs[in.A+1] = NULL
-					}
-				} else {
-					attr := PyObject_GetAttr(ts, super, name)
-					if attr.IsNULL() {
-						goto fail
-					}
-					regs[in.A] = attr
 				}
 
 			case bytecode.OpLoadSpecial: // LOAD_SPECIAL
@@ -2433,10 +2405,10 @@ resume:
 				regs[in.A] = res
 
 			case bytecode.OpBuildTuple: // BUILD_TUPLE
-				regs[in.A] = tupleFromSlice(append([]Value(nil), regs[in.B:in.B+in.C]...)).value()
+				regs[in.A] = tupleFromRegs(regs[in.B : in.B+in.C]).value()
 
 			case bytecode.OpBuildList: // BUILD_LIST
-				regs[in.A] = listFromSlice(append([]Value(nil), regs[in.B:in.B+in.C]...)).value()
+				regs[in.A] = listFromRegs(regs[in.B : in.B+in.C]).value()
 
 			case bytecode.OpBuildSet: // BUILD_SET
 				set := PySet_New(ts, NULL)

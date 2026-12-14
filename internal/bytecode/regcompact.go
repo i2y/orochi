@@ -40,11 +40,7 @@ func compactRuns(co *Code) (runs []compactRun, ok bool) {
 				return nil, false
 			}
 		case OpLoadSuperAttr:
-			nargs := int32(1)
-			if in.Flags&2 != 0 {
-				nargs = 2
-			}
-			if !add(in.B, 1+nargs) {
+			if !add(in.B, 3) {
 				return nil, false
 			}
 			if in.Flags&1 != 0 && !add(in.A, 2) {

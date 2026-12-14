@@ -23,11 +23,13 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 	}
 	code := asCode(frame.fExecutable)
 	instrs := code.code
+eval:
 	for {
 		in := instrAt(instrs, pc)
 		if framestressBuild && framestressCheckReads(ts, code, instrs, regs, pc) {
 			return frame, pc + 1, regs
 		}
+	dispatch:
 		switch in.Op {
 		case bytecode.OpNop:
 			pc++
@@ -563,6 +565,105 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 						pc++
 						continue
 					}
+				} else if Py_TYPE(container) == &PyUnicode_Type {
+					// BINARY_OP_SUBSCR_STR_INT, for the Latin-1 characters
+					// (CPython's: the ASCII ones). PyUnicode_READ, written
+					// out as FOR_ITER's does.
+					seq := asStr(container)
+					i := int(key.smallInt())
+					if n := PyUnicode_GET_LENGTH(seq); i < 0 {
+						i += n
+					}
+					if uint(i) < uint(PyUnicode_GET_LENGTH(seq)) {
+						var chr rune
+						switch data := unsafe.Pointer(unsafe.StringData(seq.data)); seq.kind {
+						case PyUnicode_1BYTE_KIND:
+							chr = rune(*(*uint8)(unsafe.Add(data, i)))
+						case PyUnicode_2BYTE_KIND:
+							chr = rune(*(*uint16)(unsafe.Add(data, 2*i)))
+						default:
+							chr = rune(*(*uint32)(unsafe.Add(data, 4*i)))
+						}
+						if chr < 256 {
+							regs[in.A] = latin1[chr].value()
+							pc++
+							continue
+						}
+					}
+				} else if Py_TYPE(container) == &PyDict_Type {
+					// BINARY_OP_SUBSCR_DICT for a non-negative int, whose hash
+					// is its value, in a table of mixed keys of up to 128
+					// slots: dictProbeIndices without the calls. A miss, a key
+					// of the same hash that is not an int, and every other
+					// table or key are the driver's.
+					dk := asDict(container).maKeys
+					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(key.N)&mask, uint(key.N)
+						for {
+							ix := int(indices[i])
+							if ix >= 0 {
+								ep := &ents[ix]
+								if ep.meKey.O == smallIntObject {
+									if ep.meKey.N == key.N {
+										regs[in.A] = ep.meValue
+										pc++
+										continue eval
+									}
+								} else if ep.meHash == Py_hash_t(key.N) {
+									break
+								}
+							} else if ix == DKIX_EMPTY {
+								break
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
+					}
+				}
+			} else if key.O.ObType == &PyUnicode_Type && Py_TYPE(container) == &PyDict_Type {
+				// BINARY_OP_SUBSCR_DICT for a str whose hash is known, in a
+				// table of str keys of up to 128 slots: unicodekeys_lookup_unicode
+				// without the calls, which compares the text of a key of the
+				// same hash itself when it is short (a call of memequal would
+				// cost every instruction its registers). A miss, a long key and
+				// every other table are the driver's.
+				dk := asDict(container).maKeys
+				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+					indices, ents := dk.dkIndices8, dk.dkEntries
+					mask := uint(len(indices) - 1)
+					i, perturb := uint(ks.hash)&mask, uint(ks.hash)
+					for {
+						ix := int(indices[i])
+						if ix >= 0 {
+							ep := &ents[ix]
+							if ep.meKey.O == key.O {
+								regs[in.A] = ep.meValue
+								pc++
+								continue eval
+							}
+							if es := asStr(ep.meKey); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+								n := len(ks.data)
+								if n > 32 {
+									break
+								}
+								k := 0
+								for k < n && es.data[k] == ks.data[k] {
+									k++
+								}
+								if k == n {
+									regs[in.A] = ep.meValue
+									pc++
+									continue eval
+								}
+							}
+						} else if ix == DKIX_EMPTY {
+							break
+						}
+						perturb >>= PERTURB_SHIFT
+						i = mask & (i*5 + perturb + 1)
+					}
 				}
 			}
 
@@ -578,6 +679,195 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 					lst.ObItem[i] = value
 					pc++
 					continue
+				}
+			} else if Py_TYPE(container) == &PyDict_Type {
+				// STORE_SUBSCR_DICT where the key is present: insertdict
+				// replaces the value (a new key, which may resize the table,
+				// is the driver's). The key is found as BINARY_OP_SUBSCR_DICT
+				// finds it, for an int in a table of mixed keys and a str in a
+				// table of str keys, of up to 128 slots.
+				dk := asDict(container).maKeys
+				if key.O == smallIntObject {
+					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(key.N)&mask, uint(key.N)
+						for {
+							ix := int(indices[i])
+							if ix >= 0 {
+								ep := &ents[ix]
+								if ep.meKey.O == smallIntObject {
+									if ep.meKey.N == key.N {
+										ep.meValue = value
+										pc++
+										continue eval
+									}
+								} else if ep.meHash == Py_hash_t(key.N) {
+									break
+								}
+							} else if ix == DKIX_EMPTY {
+								break
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
+					}
+				} else if key.O.ObType == &PyUnicode_Type {
+					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
+						for {
+							ix := int(indices[i])
+							if ix >= 0 {
+								ep := &ents[ix]
+								if ep.meKey.O == key.O {
+									ep.meValue = value
+									pc++
+									continue eval
+								}
+								if es := asStr(ep.meKey); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+									n := len(ks.data)
+									if n > 32 {
+										break
+									}
+									k := 0
+									for k < n && es.data[k] == ks.data[k] {
+										k++
+									}
+									if k == n {
+										ep.meValue = value
+										pc++
+										continue eval
+									}
+								}
+							} else if ix == DKIX_EMPTY {
+								break
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
+					}
+				}
+			}
+
+		case bytecode.OpIn, bytecode.OpNotIn:
+			// CONTAINS_OP_DICT and CONTAINS_OP_SET for an int or a str of
+			// known hash, with the probes of BINARY_OP_SUBSCR_DICT and of
+			// set_lookkey, which run no Python code: found, or an unused
+			// entry, decides. The driver decides on any key whose comparison
+			// needs a call, and on every other container and key.
+			key, container := regs[in.B], regs[in.C]
+			if Py_TYPE(container) == &PyDict_Type {
+				dk := asDict(container).maKeys
+				if key.O == smallIntObject {
+					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(key.N)&mask, uint(key.N)
+						for {
+							ix := int(indices[i])
+							if ix >= 0 {
+								ep := &ents[ix]
+								if ep.meKey.O == smallIntObject {
+									if ep.meKey.N == key.N {
+										regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+										pc++
+										continue eval
+									}
+								} else if ep.meHash == Py_hash_t(key.N) {
+									break
+								}
+							} else if ix == DKIX_EMPTY {
+								regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
+								pc++
+								continue eval
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
+					}
+				} else if key.O.ObType == &PyUnicode_Type {
+					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
+						for {
+							ix := int(indices[i])
+							if ix >= 0 {
+								ep := &ents[ix]
+								if ep.meKey.O == key.O {
+									regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+									pc++
+									continue eval
+								}
+								if es := asStr(ep.meKey); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+									n := len(ks.data)
+									if n > 32 {
+										break
+									}
+									k := 0
+									for k < n && es.data[k] == ks.data[k] {
+										k++
+									}
+									if k == n {
+										regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+										pc++
+										continue eval
+									}
+								}
+							} else if ix == DKIX_EMPTY {
+								regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
+								pc++
+								continue eval
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
+					}
+				}
+			} else if tp := Py_TYPE(container); tp == &PySet_Type || tp == &PyFrozenSet_Type {
+				so := asSet(container)
+				var hash uint64
+				ok := false
+				if key.O == smallIntObject {
+					hash, ok = key.N, key.N < _PyHASH_MODULUS
+				}
+				if ok {
+					table := so.table
+					mask := uint64(so.mask)
+					i, perturb := hash&mask, hash
+					for {
+						j, probes := i, 0
+						if i+LINEAR_PROBES <= mask {
+							probes = LINEAR_PROBES
+						}
+						for {
+							e := &table[j]
+							if e.hash == 0 && e.key.IsNULL() {
+								regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
+								pc++
+								continue eval
+							}
+							if uint64(e.hash) == hash {
+								if e.key.O == key.O && e.key.N == key.N {
+									regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+									pc++
+									continue eval
+								}
+								if e.key.O != smallIntObject {
+									break dispatch
+								}
+							}
+							if probes == 0 {
+								break
+							}
+							probes--
+							j++
+						}
+						perturb >>= PERTURB_SHIFT
+						i = (i*5 + 1 + perturb) & mask
+					}
 				}
 			}
 
@@ -1709,6 +1999,19 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 				continue
 			}
 
+		case bytecode.OpListAppend:
+			// LIST_APPEND (_PyList_AppendTakeRef), with room in the list's
+			// array; the driver grows it.
+			if l := regs[in.A]; Py_TYPE(l) == &PyList_Type {
+				list := asList(l)
+				if n := len(list.ObItem); list.allocated > n {
+					list.ObItem = list.ObItem[:n+1]
+					list.ObItem[n] = regs[in.B]
+					pc++
+					continue
+				}
+			}
+
 		case bytecode.OpMatchMapping:
 			regs[in.A] = PyBool_FromLong(Py_TYPE(regs[in.B]).TpFlags&Py_TPFLAGS_MAPPING != 0)
 			pc++
@@ -1722,11 +2025,11 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 		// Cold padding: every opcode value is present once, so this switch
 		// stays dense enough for Go to compile it as a jump table.
 		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
-		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem, bytecode.OpIn:
-		case bytecode.OpNotIn, bytecode.OpGetIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
+		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem:
+		case bytecode.OpGetIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
 		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
 		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
-		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpListAppend, bytecode.OpSetAdd:
+		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpSetAdd:
 		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
 		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpCleanupThrow:
 		case bytecode.OpRaise, bytecode.OpReraise, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:

@@ -134,6 +134,9 @@ func setHashFast(ts *ThreadState, op Value) Py_hash_t {
 	if PyUnicode_CheckExact(op) {
 		return unicodeHash(asStr(op))
 	}
+	if op.O == smallIntObject {
+		return longHashSmall(int64(op.N))
+	}
 	return PyObject_Hash(ts, op)
 }
 
@@ -347,6 +350,9 @@ func set_unhashable_type(ts *ThreadState, key Value) {
 
 // _PySet_AddTakeRef adds key to so.
 func _PySet_AddTakeRef(ts *ThreadState, so *PySetObject, key Value) int {
+	if setAddFast(so, key) {
+		return 0
+	}
 	hash := setHashFast(ts, key)
 	if hash == -1 {
 		set_unhashable_type(ts, key)
@@ -511,6 +517,9 @@ func set_discard_entry(ts *ThreadState, so *PySetObject, key Value, hash Py_hash
 
 // set_add_key adds key to so.
 func set_add_key(ts *ThreadState, so *PySetObject, key Value) int {
+	if setAddFast(so, key) {
+		return 0
+	}
 	hash := setHashFast(ts, key)
 	if hash == -1 {
 		set_unhashable_type(ts, key)

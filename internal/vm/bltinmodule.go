@@ -2797,12 +2797,10 @@ func builtin_sorted(ts *ThreadState, self Value, args []Value, kwnames *TupleObj
 		return NULL
 	}
 
-	callable := PyObject_GetAttr(ts, newlist, _Py_ID.sort.value())
-	if callable.IsNULL() {
-		return NULL
-	}
-
-	v := PyObject_Vectorcall(ts, callable, args[1:], kwnames)
+	// orochi: newlist is an exact list, and list is immutable, so
+	// newlist.sort is always list.sort; calling it directly makes no bound
+	// method.
+	v := list_sort(ts, newlist, args[1:], kwnames)
 	if v.IsNULL() {
 		return NULL
 	}

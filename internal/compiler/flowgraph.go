@@ -510,6 +510,10 @@ func copyScalarReadFields(op bytecode.Op) (a, b, c bool) {
 		return true, false, false
 	case bytecode.OpStoreAttr:
 		return true, false, true
+	case bytecode.OpListAppend, bytecode.OpSetAdd:
+		return true, true, false
+	case bytecode.OpMapAdd:
+		return true, true, true
 	case bytecode.OpLoadAttr, bytecode.OpLoadMethod, bytecode.OpBinarySlice:
 		// OpBinarySlice's C is the base of the run of its start and stop.
 		return false, true, false

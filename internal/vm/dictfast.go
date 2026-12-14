@@ -1,0 +1,277 @@
+// orochi: the lookups of exact str keys and of ints held in a value, which
+// run no Python code. CPython's do_lookup is a static inline function that
+// the compiler specializes for each comparison (unicodekeys_lookup_unicode,
+// dictkeys_generic_lookup, ...); Go cannot inline the comparison function
+// that do_lookup takes, nor the width of the indices in the loop, so these
+// loops are written out for each kind of table and each index width.
+
+package vm
+
+// dictProbeSlow is what dictProbe returns when an entry whose hash is the
+// key's holds a key that only a rich comparison can compare with it.
+const dictProbeSlow = DKIX_ERROR
+
+// dictProbeKey reports whether dictProbe handles key: an exact str, or an
+// int held in the value.
+func dictProbeKey(key Value) bool {
+	return key.O == smallIntObject || key.O.ObType == &PyUnicode_Type
+}
+
+// dictProbe looks key up in dk. key is an int held in a value or an exact
+// str (see dictProbeKey) and hash is its hash. The result is the index of
+// the entry of key, DKIX_EMPTY when dk has none, or dictProbeSlow when the
+// full lookup (do_lookup) must decide because some entry of the same hash
+// holds a key that is neither identical to key nor a str or an int.
+func dictProbe(dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
+	switch log2 := dk.dkLog2Size; {
+	case log2 < 8:
+		return dictProbeIndices(dk.dkIndices8, dk, key, hash)
+	case log2 < 16:
+		return dictProbeIndices(dk.dkIndices16, dk, key, hash)
+	case log2 >= 32:
+		return dictProbeIndices(dk.dkIndices64, dk, key, hash)
+	}
+	return dictProbeIndices(dk.dkIndices32, dk, key, hash)
+}
+
+func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
+	ents := dk.dkEntries
+	mask := uint(len(indices) - 1)
+	perturb := uint(hash)
+	i := uint(hash) & mask
+	if dk.dkKind != DICT_KEYS_GENERAL {
+		// A table of exact str keys.
+		if key.O == smallIntObject {
+			return DKIX_EMPTY
+		}
+		ks := asStr(key)
+		for {
+			ix := int(indices[i])
+			if ix >= 0 {
+				epKey := ents[ix].meKey
+				if epKey.O == key.O {
+					return ix
+				}
+				if es := asStr(epKey); es.hash == hash && unicode_eq(es, ks) {
+					return ix
+				}
+			} else if ix == DKIX_EMPTY {
+				return DKIX_EMPTY
+			}
+			perturb >>= PERTURB_SHIFT
+			i = mask & (i*5 + perturb + 1)
+		}
+	}
+	if key.O == smallIntObject {
+		for {
+			ix := int(indices[i])
+			if ix >= 0 {
+				ep := &ents[ix]
+				if ep.meKey.O == smallIntObject {
+					if ep.meKey.N == key.N {
+						return ix
+					}
+				} else if ep.meHash == hash {
+					return dictProbeSlow
+				}
+			} else if ix == DKIX_EMPTY {
+				return DKIX_EMPTY
+			}
+			perturb >>= PERTURB_SHIFT
+			i = mask & (i*5 + perturb + 1)
+		}
+	}
+	ks := asStr(key)
+	for {
+		ix := int(indices[i])
+		if ix >= 0 {
+			ep := &ents[ix]
+			if ep.meKey.O == key.O {
+				return ix
+			}
+			if ep.meHash == hash {
+				if ep.meKey.O.ObType != &PyUnicode_Type {
+					return dictProbeSlow
+				}
+				if unicode_eq(asStr(ep.meKey), ks) {
+					return ix
+				}
+			}
+		} else if ix == DKIX_EMPTY {
+			return DKIX_EMPTY
+		}
+		perturb >>= PERTURB_SHIFT
+		i = mask & (i*5 + perturb + 1)
+	}
+}
+
+// dictSetFast does mp[key] = value, as insertdict does, for an int held in
+// a value or an exact str key, when no table needs to be made or resized and
+// no key needs a rich comparison. It reports whether it did. CPython's
+// insertdict is _Py_dict_lookup, then insert_combined_dict with its
+// find_empty_slot, which probe the table three times through five calls.
+func dictSetFast(mp *DictObject, key, value Value) bool {
+	dk := mp.maKeys
+	var hash Py_hash_t
+	if key.O == smallIntObject {
+		if dk.dkKind != DICT_KEYS_GENERAL {
+			// A table of str keys becomes a general one when an int
+			// is inserted (insert_combined_dict).
+			return false
+		}
+		hash = longHashSmall(int64(key.N))
+	} else if key.O.ObType == &PyUnicode_Type {
+		hash = unicodeHash(asStr(key))
+	} else {
+		return false
+	}
+	switch log2 := dk.dkLog2Size; {
+	case log2 < 8:
+		return dictSetIndices(dk.dkIndices8, mp, dk, key, hash, value)
+	case log2 < 16:
+		return dictSetIndices(dk.dkIndices16, mp, dk, key, hash, value)
+	case log2 >= 32:
+		return dictSetIndices(dk.dkIndices64, mp, dk, key, hash, value)
+	}
+	return dictSetIndices(dk.dkIndices32, mp, dk, key, hash, value)
+}
+
+func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject, dk *PyDictKeysObject, key Value, hash Py_hash_t, value Value) bool {
+	ents := dk.dkEntries
+	general := dk.dkKind == DICT_KEYS_GENERAL
+	mask := uint(len(indices) - 1)
+	perturb := uint(hash)
+	i := uint(hash) & mask
+	slot := -1 // the first slot that is not in use, where a new key goes
+	isInt := key.O == smallIntObject
+	var ks *StrObject
+	if !isInt {
+		ks = asStr(key)
+	}
+	for {
+		ix := int(indices[i])
+		if ix >= 0 {
+			ep := &ents[ix]
+			found := false
+			if ep.meKey.O == key.O {
+				found = !isInt || ep.meKey.N == key.N
+			} else if isInt {
+				// An entry of another type of the same hash needs a rich
+				// comparison.
+				if ep.meHash == hash && ep.meKey.O != smallIntObject {
+					return false
+				}
+			} else if es := asStr(ep.meKey); general {
+				if ep.meHash == hash {
+					if ep.meKey.O.ObType != &PyUnicode_Type {
+						return false
+					}
+					found = unicode_eq(asStr(ep.meKey), ks)
+				}
+			} else {
+				found = es.hash == hash && unicode_eq(es, ks)
+			}
+			if found {
+				if !Is(ep.meValue, value) {
+					ep.meValue = value
+				}
+				return true
+			}
+		} else {
+			if slot < 0 {
+				slot = int(i)
+			}
+			if ix == DKIX_EMPTY {
+				break
+			}
+		}
+		perturb >>= PERTURB_SHIFT
+		i = mask & (i*5 + perturb + 1)
+	}
+	if dk.dkUsable <= 0 {
+		return false
+	}
+	n := dk.dkNentries
+	indices[slot] = T(n)
+	ep := &ents[n]
+	ep.meKey = key
+	ep.meValue = value
+	if general {
+		ep.meHash = hash
+	}
+	dk.dkUsable--
+	dk.dkNentries++
+	mp.maUsed++
+	noteDictMutation(mp)
+	return true
+}
+
+// setAddFast adds key to so, as set_add_entry_takeref does, for an int held
+// in a value or an exact str, when the table needs no resize and no key needs
+// a rich comparison. It reports whether it did. orochi: set_add_entry_takeref
+// has a restart for a table that a comparison changed, which keeps its state
+// in a dozen variables and gotos.
+func setAddFast(so *PySetObject, key Value) bool {
+	var hash Py_hash_t
+	isInt := key.O == smallIntObject
+	if isInt {
+		hash = longHashSmall(int64(key.N))
+	} else if key.O.ObType == &PyUnicode_Type {
+		hash = unicodeHash(asStr(key))
+	} else {
+		return false
+	}
+	table := so.table
+	mask := uint64(so.mask)
+	perturb := uint64(hash)
+	i := perturb & mask
+	var freeslot *setentry
+	for {
+		j, probes := i, 0
+		if i+LINEAR_PROBES <= mask {
+			probes = LINEAR_PROBES
+		}
+		for {
+			entry := &table[j]
+			if entry.hash == 0 && entry.key.IsNULL() {
+				if freeslot != nil {
+					so.used++
+					freeslot.key = key
+					freeslot.hash = hash
+					return true
+				}
+				if uint64(so.fill+1)*5 >= mask*3 {
+					return false
+				}
+				so.fill++
+				so.used++
+				entry.key = key
+				entry.hash = hash
+				return true
+			}
+			if entry.hash == hash {
+				if entry.key.O == key.O && (!isInt || entry.key.N == key.N) {
+					return true
+				}
+				if isInt {
+					if entry.key.O != smallIntObject {
+						return false
+					}
+				} else if entry.key.O.ObType != &PyUnicode_Type {
+					return false
+				} else if unicode_eq(asStr(entry.key), asStr(key)) {
+					return true
+				}
+			} else if entry.hash == -1 {
+				freeslot = entry
+			}
+			if probes == 0 {
+				break
+			}
+			probes--
+			j++
+		}
+		perturb >>= PERTURB_SHIFT
+		i = (i*5 + 1 + perturb) & mask
+	}
+}

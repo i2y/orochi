@@ -510,7 +510,26 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 		log2_bytes = log2_size + 2
 	}
 
-	dk := &PyDictKeysObject{}
+	// orochi: the tables of 8, 16 and 32 slots are one allocation with their
+	// indices and entries, as C's dk_indices and dk_entries follow the
+	// header; larger ones are three.
+	var dk *PyDictKeysObject
+	switch log2_size {
+	case 3:
+		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{}
+		dk = &w.PyDictKeysObject
+		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+	case 4:
+		w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{}
+		dk = &w.PyDictKeysObject
+		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+	case 5:
+		w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{}
+		dk = &w.PyDictKeysObject
+		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+	default:
+		dk = &PyDictKeysObject{}
+	}
 	dk.dkLog2Size = log2_size
 	dk.dkLog2IndexBytes = log2_bytes
 	if unicode {
@@ -522,7 +541,11 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	dk.dkUsable = usable
 	// memset(&dk->dk_indices[0], 0xff, ((size_t)1 << log2_bytes));
 	size := 1 << log2_size
-	if log2_size < 8 {
+	if dk.dkIndices8 != nil {
+		for i := range dk.dkIndices8 {
+			dk.dkIndices8[i] = DKIX_EMPTY
+		}
+	} else if log2_size < 8 {
 		dk.dkIndices8 = make([]int8, size)
 		for i := range dk.dkIndices8 {
 			dk.dkIndices8[i] = DKIX_EMPTY
@@ -544,8 +567,17 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 		}
 	}
 	// memset(&dk->dk_indices[(size_t)1 << log2_bytes], 0, entry_size * usable);
-	dk.dkEntries = make([]PyDictKeyEntry, usable)
+	if dk.dkEntries == nil {
+		dk.dkEntries = make([]PyDictKeyEntry, usable)
+	}
 	return dk
+}
+
+// dictKeysWith is a table with its indices and entries in the same allocation.
+type dictKeysWith[I, E any] struct {
+	PyDictKeysObject
+	indices I
+	entries E
 }
 
 /* Consumes a reference to the keys object */
@@ -769,6 +801,18 @@ func _Py_dict_lookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t,
 start:
 	dk = mp.maKeys
 	kind = dk.dkKind
+
+	// orochi: an int held in a value, or a str in a table of mixed keys.
+	if key.O == smallIntObject || (kind == DICT_KEYS_GENERAL && key.O.ObType == &PyUnicode_Type) {
+		if ix = dictProbe(dk, key, hash); ix != dictProbeSlow {
+			if ix >= 0 {
+				*value_addr = dk.dkEntries[ix].meValue
+			} else {
+				*value_addr = NULL
+			}
+			return ix
+		}
+	}
 
 	if kind != DICT_KEYS_GENERAL {
 		if PyUnicode_CheckExact(key) {
@@ -1401,6 +1445,9 @@ func dictGetStr(ts *ThreadState, mp *DictObject, key *StrObject) Value {
 
 /* Consumes references to key and value */
 func setitem_take2_lock_held(ts *ThreadState, mp *DictObject, key, value Value) int {
+	if dictSetFast(mp, key, value) {
+		return 0
+	}
 	hash := setHashFast(ts, key)
 	if hash == -1 {
 		dict_unhashable_type(ts, key)

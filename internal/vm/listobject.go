@@ -1372,6 +1372,15 @@ type MergeState struct {
 	n       int
 	pending [MAX_MERGE_PENDING]s_slice
 
+	// orochi: what list_sort_impl must clear before it keeps the state for
+	// the thread's next sort (see list_sort_impl): runs is the number of
+	// runs that pending held, merged whether temparray held merged runs,
+	// and keysTop the end of the keys that a key function's sort put in
+	// temparray.
+	runs    int
+	merged  bool
+	keysTop int
+
 	/* 'a' points to this when possible, rather than muck with malloc. */
 	temparray [MERGESTATE_TEMP_SIZE]Value
 
@@ -2219,6 +2228,8 @@ func merge_at(ts *ThreadState, ms *MergeState, i int) int {
 	var na, nb int
 	var k int
 
+	ms.merged = true
+
 	ssa = ms.pending[i].base
 	na = ms.pending[i].len
 	ssb = ms.pending[i+1].base
@@ -2521,8 +2532,33 @@ them, ascending or descending, according to their function values.
 The reverse flag can be set to sort in descending order.
 [clinic start generated code]*/
 
+// orochi: C's MergeState lives on the stack, uninitialized (about 4 KiB). A
+// Go one is zeroed on each use, and heap allocated because the compare
+// functions are called through pointers, so each thread keeps one for its
+// next sort. A sort that starts while another runs (a key or compare
+// function that sorts) makes its own. The state clears what the sort left
+// in it, so that it keeps nothing alive.
 func list_sort_impl(ts *ThreadState, self *ListObject, keyfunc Value, reverse int) Value {
-	ms := new(MergeState)
+	ms := ts.sortState
+	if ms != nil {
+		ts.sortState = nil
+	} else {
+		ms = new(MergeState)
+	}
+	result := list_sort_with(ts, ms, self, keyfunc, reverse)
+	top := ms.keysTop
+	if ms.merged {
+		top = len(ms.temparray)
+	}
+	clear(ms.temparray[:top])
+	clear(ms.pending[:min(ms.runs, MAX_MERGE_PENDING)])
+	ms.a = sortslice{}
+	ms.runs, ms.merged, ms.keysTop = 0, false, 0
+	ts.sortState = ms
+	return result
+}
+
+func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc Value, reverse int) Value {
 	var nremaining int
 	var minrun int
 	var lo sortslice
@@ -2557,6 +2593,7 @@ func list_sort_impl(ts *ThreadState, self *ListObject, keyfunc Value, reverse in
 		if saved_ob_size < MERGESTATE_TEMP_SIZE/2 {
 			/* Leverage stack space we allocated but won't otherwise use */
 			keys = ms.temparray[saved_ob_size+1 : 2*saved_ob_size+1]
+			ms.keysTop = 2*saved_ob_size + 1
 		} else {
 			keys = make([]Value, saved_ob_size)
 		}
@@ -2713,6 +2750,7 @@ func list_sort_impl(ts *ThreadState, self *ListObject, keyfunc Value, reverse in
 		ms.pending[ms.n].base = lo
 		ms.pending[ms.n].len = n
 		ms.n++
+		ms.runs++
 		/* Advance to find next run. */
 		sortslice_advance(&lo, n)
 		nremaining -= n
@@ -3851,4 +3889,13 @@ func PyList_Pack(items ...Value) Value {
 	}
 	copied := append([]Value(nil), items...)
 	return listFromSlice(copied).value()
+}
+
+// listFromRegs is the list of the registers of BUILD_LIST: a new list of
+// copies of them. It is out of the loop of the interpreter, whose frame it
+// keeps small.
+//
+//go:noinline
+func listFromRegs(items []Value) *ListObject {
+	return listFromSlice(append([]Value(nil), items...))
 }
