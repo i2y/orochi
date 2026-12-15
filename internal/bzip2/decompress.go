@@ -21,6 +21,11 @@ func makeMapsD(s *DState) {
 	}
 }
 
+// fastTabDisabled leaves every fast table empty, so that the decoder takes
+// the bit-by-bit path of C everywhere. Tests set it to compare the two paths
+// (orochi); nothing else does.
+var fastTabDisabled bool
+
 // buildFastTab fills s.fasttab[g] from the canonical decode tables of
 // group g (orochi). A table entry is indexed by the next fastBits bits of
 // input, most significant first. The scan replicates the acceptance rule
@@ -34,6 +39,9 @@ func buildFastTab(s *DState, g int32) {
 	tab := s.fasttab[g][:]
 	for i := range tab {
 		tab[i] = 0
+	}
+	if fastTabDisabled {
+		return
 	}
 	limit := s.limit[g][:]
 	base := s.base[g][:]
