@@ -126,3 +126,78 @@ func TestRandomInputNeverPanics(t *testing.T) {
 		decodeNoPanic(t, "random-raw", func(s *Stream) Ret { return RawDecoder(s, chain) }, data, 1+r.Intn(500), 1+r.Intn(3000))
 	}
 }
+
+// TestFastDecoderMatchesResumable decodes the same streams with the whole
+// input at once (the non-resumable mode runs wherever 21 bytes of input are
+// left) and one byte at a time (only the resumable mode can run), and wants
+// the same output and return code, for valid and for corrupted input.
+func TestFastDecoderMatchesResumable(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	var text bytes.Buffer
+	for text.Len() < 300000 {
+		switch r.Intn(5) {
+		case 0:
+			b := make([]byte, r.Intn(200)+1)
+			r.Read(b)
+			text.Write(b)
+		case 1:
+			text.Write(bytes.Repeat([]byte{byte(r.Intn(256))}, r.Intn(400)+1))
+		case 2, 3:
+			if text.Len() > 1000 {
+				s := r.Intn(text.Len() - 600)
+				text.Write(text.Bytes()[s : s+r.Intn(500)+2])
+			}
+		default:
+			text.WriteString("func (c *lzma1Decoder) decodeFast(d *dict, in []byte, fastEnd int) int {\n")
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		opt  func(*OptionsLZMA)
+	}{
+		{"lc3lp0pb2", func(o *OptionsLZMA) {}},
+		{"lc0lp0pb0", func(o *OptionsLZMA) { o.LC, o.LP, o.PB = 0, 0, 0 }},
+		{"lc4lp0pb4", func(o *OptionsLZMA) { o.LC, o.LP, o.PB = 4, 0, 4 }},
+		{"lc0lp4pb1", func(o *OptionsLZMA) { o.LC, o.LP, o.PB = 0, 4, 1 }},
+		{"fast-mode", func(o *OptionsLZMA) { o.Mode = ModeFast; o.MF = MFHC4 }},
+	} {
+		var opt OptionsLZMA
+		LZMAPreset(&opt, 4)
+		tc.opt(&opt)
+		alone := opt
+		valid := encodeOneShot(t, func(s *Stream) Ret { return AloneEncoder(s, &alone) }, text.Bytes())
+		rawFilters := []Filter{{ID: FilterLZMA2, Options: &opt}, {ID: VLIUnknown}}
+		validRaw := encodeOneShot(t, func(s *Stream) Ret { return RawEncoder(s, rawFilters) }, text.Bytes())
+		type decoder struct {
+			name  string
+			init  func(*Stream) Ret
+			input []byte
+		}
+		for _, dec := range []decoder{
+			{"alone", func(s *Stream) Ret { return AloneDecoder(s, 1<<40) }, valid},
+			{"raw-lzma2", func(s *Stream) Ret { return RawDecoder(s, rawFilters) }, validRaw},
+		} {
+			inputs := [][]byte{dec.input}
+			for i := 0; i < 12; i++ {
+				m := append([]byte(nil), dec.input...)
+				for k := 0; k < 1+r.Intn(3); k++ {
+					m[13+r.Intn(len(m)-13)] ^= byte(1 << r.Intn(8))
+				}
+				inputs = append(inputs, m)
+			}
+			for i, in := range inputs {
+				wholeOut, wholeRet := decodeNoPanic(t, dec.name, dec.init, in, len(in)+1, 1<<20)
+				for _, step := range []int{1, 5} {
+					out, ret := decodeNoPanic(t, dec.name, dec.init, in, step, 1<<20)
+					if ret != wholeRet || !bytes.Equal(out, wholeOut) {
+						t.Fatalf("%s/%s input %d step %d: ret %v/%d bytes, whole input gives %v/%d bytes",
+							tc.name, dec.name, i, step, ret, len(out), wholeRet, len(wholeOut))
+					}
+				}
+				if i == 0 && (wholeRet != StreamEnd || !bytes.Equal(wholeOut, text.Bytes())) {
+					t.Fatalf("%s/%s: valid stream: ret %v, %d bytes", tc.name, dec.name, wholeRet, len(wholeOut))
+				}
+			}
+		}
+	}
+}

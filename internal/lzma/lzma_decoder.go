@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: 0BSD
 //
-// Go translation of xz 5.8.5's liblzma lzma/lzma_decoder.c. The decoder
-// uses the resumable decoder for every symbol; the non-resumable path in C
-// is an optimization that decodes the same bit stream.
+// Go translation of xz 5.8.5's liblzma lzma/lzma_decoder.c. This is the
+// resumable mode, which can stop between any two bits when the input or the
+// dictionary runs out; lzma_decoder_fast.go has the non-resumable mode that
+// runs while enough input is left. Both decode the same bit stream.
 
 package lzma
 
@@ -376,7 +377,35 @@ func lzmaDecode(coderAny any, d *dict, in []byte, inPos *int, inSize int) Ret {
 		mightFinishWithoutEOPM = true
 	}
 
+	// The non-resumable mode may run while a symbol's worth of input is
+	// certain to be there (rc_to_local computes the same limit).
+	fastEnd := *inPos
+	if inSize-*inPos > lzmaInRequired {
+		fastEnd = inSize - lzmaInRequired
+	}
+
 	for {
+		if coder.sequence == seqIsMatch && *inPos < fastEnd && d.pos != d.limit {
+			regs := fastRegs{ip: *inPos, state: state, rep0: rep0, rep1: rep1, rep2: rep2, rep3: rep3, length: length}
+			exit := coder.decodeFast(d, in, fastEnd, &regs)
+			*inPos = regs.ip
+			state, rep0, rep1, rep2, rep3, length = regs.state, regs.rep0, regs.rep1, regs.rep2, regs.rep3, regs.length
+			switch exit {
+			case fastCopy:
+				coder.sequence = seqCopy
+				goto out
+			case fastEOPM:
+				if !coder.eopmIsValid {
+					ret = DataError
+					goto out
+				}
+				coder.sequence = seqEOPM
+			case fastError:
+				ret = DataError
+				goto out
+			}
+		}
+
 		posState = uint32(d.pos) & posMask
 
 		switch coder.sequence {
