@@ -1,89 +1,66 @@
 // SPDX-License-Identifier: 0BSD
 //
-// Bounded recycling of the large, pointer-free match-finder and dictionary
-// arrays. Unlike sync.Pool this cache is shared by all CPUs: a preset-9
-// encoder uses hundreds of megabytes of virtual memory, and per-CPU pool
-// copies would multiply that memory rather than reuse it.
+// Recycling of the large, pointer-free match-finder and dictionary arrays.
+//
+// liblzma allocates a window, a hash table and a binary-tree array per
+// encoder (hundreds of megabytes at preset 9) and a dictionary per decoder,
+// and frees them when the stream ends. In Go a freed array is only reclaimed
+// by a later collection, and a new one of that size is zeroed by the
+// allocator, so a loop of compressions would keep allocating and clearing
+// hundreds of megabytes of garbage. The streams therefore hand their arrays
+// back when they end, and the next stream of the same size takes them.
+//
+// The cache holds the arrays weakly: it keeps nothing alive. An array that
+// nobody takes before the next garbage collection is reclaimed like any other
+// garbage, so the cache neither retains memory nor raises the heap size the
+// collector aims for (a live cache would: orochi runs with GOGC=500). It is
+// shared by all CPUs, unlike a sync.Pool, which keeps one copy per P.
 
 package lzma
 
-import "sync"
-
-const recycledArraysMaxBytes = 1 << 30
-
-type recycledArrayKind uint8
-
-const (
-	recycledBytes recycledArrayKind = iota
-	recycledUint32s
+import (
+	"sync"
+	"unsafe"
+	"weak"
 )
-
-type recycledArrayKey struct {
-	kind recycledArrayKind
-	size int
-}
 
 type recycledArrayCache struct {
 	mu       sync.Mutex
-	total    int64
-	order    []recycledArrayKey
-	byteData map[int][]byte
-	u32Data  map[int][]uint32
+	byteData map[int]weak.Pointer[byte]
+	u32Data  map[int]weak.Pointer[uint32]
 }
 
 var recycledArrays = recycledArrayCache{
-	byteData: make(map[int][]byte),
-	u32Data:  make(map[int][]uint32),
+	byteData: make(map[int]weak.Pointer[byte]),
+	u32Data:  make(map[int]weak.Pointer[uint32]),
 }
 
-// emptyLocked drops every unused array. Active arrays are not in the maps, so
-// collection of one cannot race with its use by a stream.
-func (cache *recycledArrayCache) emptyLocked() {
-	cache.total = 0
-	cache.order = nil
-	cache.byteData = make(map[int][]byte)
-	cache.u32Data = make(map[int][]uint32)
-}
-
-// FlushRecycledArrays drops every unused match-finder and dictionary array.
-// The VM calls it immediately before the runtime collection of gc.collect so
-// that collection can reclaim the arrays in the same cycle. Arrays in active
-// streams are not in the cache and are unaffected.
-func FlushRecycledArrays() {
-	recycledArrays.mu.Lock()
-	defer recycledArrays.mu.Unlock()
-	recycledArrays.emptyLocked()
-}
-
-func recycledArrayByteSize(key recycledArrayKey) int64 {
-	if key.kind == recycledUint32s {
-		return int64(key.size) * 4
-	}
-	return int64(key.size)
-}
-
-func (cache *recycledArrayCache) removeLocked(key recycledArrayKey) {
-	for i, old := range cache.order {
-		if old == key {
-			copy(cache.order[i:], cache.order[i+1:])
-			cache.order = cache.order[:len(cache.order)-1]
-			break
+// pruneLocked drops the entries whose array a collection has reclaimed.
+func (cache *recycledArrayCache) pruneLocked() {
+	for size, p := range cache.byteData {
+		if p.Value() == nil {
+			delete(cache.byteData, size)
 		}
 	}
-	if key.kind == recycledUint32s {
-		delete(cache.u32Data, key.size)
-	} else {
-		delete(cache.byteData, key.size)
+	for size, p := range cache.u32Data {
+		if p.Value() == nil {
+			delete(cache.u32Data, size)
+		}
 	}
-	cache.total -= recycledArrayByteSize(key)
 }
 
+// getBytes returns an array of exactly size bytes that a finished stream
+// handed back, or nil. Its contents are whatever that stream left in it.
 func (cache *recycledArrayCache) getBytes(size int) []byte {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if data, ok := cache.byteData[size]; ok {
-		cache.removeLocked(recycledArrayKey{recycledBytes, size})
-		return data
+	p, ok := cache.byteData[size]
+	if !ok {
+		return nil
+	}
+	delete(cache.byteData, size)
+	if v := p.Value(); v != nil {
+		return unsafe.Slice(v, size)
 	}
 	return nil
 }
@@ -91,49 +68,39 @@ func (cache *recycledArrayCache) getBytes(size int) []byte {
 func (cache *recycledArrayCache) getUint32s(size int) []uint32 {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if data, ok := cache.u32Data[size]; ok {
-		cache.removeLocked(recycledArrayKey{recycledUint32s, size})
-		return data
+	p, ok := cache.u32Data[size]
+	if !ok {
+		return nil
+	}
+	delete(cache.u32Data, size)
+	if v := p.Value(); v != nil {
+		return unsafe.Slice(v, size)
 	}
 	return nil
 }
 
-func (cache *recycledArrayCache) putLocked(key recycledArrayKey) bool {
-	need := recycledArrayByteSize(key)
-	if need <= 0 || need > recycledArraysMaxBytes {
-		return false
-	}
-	for cache.total+need > recycledArraysMaxBytes && len(cache.order) != 0 {
-		cache.removeLocked(cache.order[0])
-	}
-	if cache.total+need > recycledArraysMaxBytes {
-		return false
-	}
-	cache.order = append(cache.order, key)
-	cache.total += need
-	return true
-}
-
+// putBytes hands an array back. The caller must not use it afterwards, and
+// data must be a whole array as make returned it.
 func (cache *recycledArrayCache) putBytes(data []byte) {
-	size := len(data)
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if _, exists := cache.byteData[size]; exists {
+	if len(data) == 0 || len(data) != cap(data) {
 		return
 	}
-	if cache.putLocked(recycledArrayKey{recycledBytes, size}) {
-		cache.byteData[size] = data
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cache.pruneLocked()
+	if _, exists := cache.byteData[len(data)]; !exists {
+		cache.byteData[len(data)] = weak.Make(&data[0])
 	}
 }
 
 func (cache *recycledArrayCache) putUint32s(data []uint32) {
-	size := len(data)
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if _, exists := cache.u32Data[size]; exists {
+	if len(data) == 0 || len(data) != cap(data) {
 		return
 	}
-	if cache.putLocked(recycledArrayKey{recycledUint32s, size}) {
-		cache.u32Data[size] = data
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cache.pruneLocked()
+	if _, exists := cache.u32Data[len(data)]; !exists {
+		cache.u32Data[len(data)] = weak.Make(&data[0])
 	}
 }
