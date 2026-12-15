@@ -108,10 +108,12 @@ const (
 )
 
 // opMonitoring is the private opcode of every instrumented instruction. It
-// is deliberately outside bytecode.opCount: evalFast has no case for it and
-// returns it to the driver, while the bytecode format, fingerprints and
-// marshaling are unchanged.
-const opMonitoring = bytecode.Op(0xff)
+// is deliberately outside the operations (bytecode.OpCount is its value):
+// evalFast has no case for it and returns it to the driver, while the
+// bytecode format, fingerprints and marshaling are unchanged. Its value is the
+// one after the last operation so that the driver's switch, a jump table,
+// dispatches it without a test of its own.
+const opMonitoring = bytecode.Op(bytecode.OpCount)
 
 // pyCodeMonitoring is CPython's _PyCoMonitoringData. orochi keeps the
 // original generalized instruction in generic and the per-location DISABLE
@@ -453,7 +455,6 @@ func instrumentExecutingCode(interp *Interpreter, fresh bool) {
 				if fresh {
 					// The instruction that runs now (the call that turned the
 					// tool on) is the previous instruction of the next one.
-					frame.monJumped = false
 					frame.monLine = max(monitoringLine(co, frame.instrPtr), 0)
 				}
 			}
@@ -498,7 +499,7 @@ func monitoringSetActive(interp *Interpreter, on bool) {
 	interp.monitoring.active = on
 	HEAD_LOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
-		t.monitoringActive = on
+		t.setMonitoringActive(on)
 		if !on {
 			t.monLinesFired = nil
 		}
@@ -617,6 +618,9 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 		args[1] = monitoringOffset(pc)
 		args = append(args, eventArgs...)
 	}
+	oldFrame := ts.whatFrame
+	ts.whatFrame = frame
+	defer func() { ts.whatFrame = oldFrame }()
 	for tools != 0 {
 		tool := 7
 		for tools&(1<<tool) == 0 {
@@ -656,19 +660,20 @@ func monitoringFireProtected(ts *ThreadState, frame *_PyInterpreterFrame, event,
 }
 
 // monitoringJump fires a jump or branch event and returns the destination,
-// which a callback may have changed by assigning f_lineno.
-func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest int) (int, bool) {
+// which a callback may have changed by assigning f_lineno, or -1 when a
+// callback raised.
+func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest int) int {
 	if ts.tracing != 0 {
-		return dest, false
+		return dest
 	}
 	before := frame.instrPtr
 	if monitoringFire(ts, frame, event, src, monitoringOffset(dest)) != 0 {
-		return dest, true
+		return -1
 	}
 	if frame.instrPtr != before {
-		return frame.instrPtr, false
+		return frame.instrPtr
 	}
-	return dest, false
+	return dest
 }
 
 // monitoringFrameEntry performs orochi's RESUME analogue: updates lazy
@@ -681,7 +686,6 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 	if pc == 0 {
 		// A new frame (or the first resumption of a generator): whatever
 		// state the frame struct held belongs to its previous use.
-		frame.monJumped = false
 		frame.monLine = 0
 		if ts.monLinesFired != nil {
 			delete(ts.monLinesFired, frame)
@@ -1139,12 +1143,13 @@ const (
 // is CPython's nesting order: LINE, INSTRUCTION, then the operation's own
 // event. redirect reports that a callback assigned f_lineno; newpc is then
 // the instruction to execute next. failed reports a pending exception.
-func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObject, regs []Value, pc int) (*bytecode.Instr, int, int) {
-	in := instrAt(co.code, pc)
+func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (int, int) {
+	co := asCode(frame.fExecutable)
+	regs := frame.localsplus
 	md := co.coMonitoring
 	if md == nil || pc >= len(md.wrappers) || pc >= len(md.generic) {
 		PyErr_Format(ts, PyExc_SystemError, "orochi: missing monitoring data at %d", pc)
-		return in, pc, monStepFailed
+		return pc, monStepFailed
 	}
 	kinds := md.wrappers[pc]
 	frame.instrPtr = pc
@@ -1173,7 +1178,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, co
 				}
 				fired[line] = struct{}{}
 				if monitoringFire(ts, frame, PY_MONITORING_EVENT_LINE, pc, MakeInt(int64(line))) != 0 {
-					return in, pc, monStepFailed
+					return pc, monStepFailed
 				}
 			}
 		}
@@ -1188,7 +1193,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, co
 	}
 	if kinds&monWrapInstruction != 0 {
 		if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
-			return in, pc, monStepFailed
+			return pc, monStepFailed
 		}
 	}
 
@@ -1198,28 +1203,28 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, co
 			switch event {
 			case PY_MONITORING_EVENT_PY_RETURN:
 				if monitoringFire(ts, frame, event, pc, regs[generic.A]) != 0 {
-					return generic, pc, monStepFailed
+					return pc, monStepFailed
 				}
 			case PY_MONITORING_EVENT_PY_YIELD:
 				if monitoringFire(ts, frame, event, pc, regs[generic.B]) != 0 {
-					return generic, pc, monStepFailed
+					return pc, monStepFailed
 				}
 			case PY_MONITORING_EVENT_CALL:
 				callable, arg0 := monitoringCallArguments(ts, regs, generic)
 				if monitoringFire(ts, frame, event, pc, callable, arg0) != 0 {
-					return generic, pc, monStepFailed
+					return pc, monStepFailed
 				}
 			case PY_MONITORING_EVENT_BRANCH_RIGHT:
 				if generic.Op == bytecode.OpEndAsyncFor {
 					// END_ASYNC_FOR's source is the corresponding END_SEND in
 					// CPython. orochi compounds the two; its own branch edge is
 					// to the next instruction.
-					dest, err := monitoringJump(ts, frame, event, pc, pc+1)
-					if err {
-						return generic, pc, monStepFailed
+					dest := monitoringJump(ts, frame, event, pc, pc+1)
+					if dest < 0 {
+						return pc, monStepFailed
 					}
 					if dest != pc+1 {
-						return generic, dest, monStepRedirect
+						return dest, monStepRedirect
 					}
 				}
 			}
@@ -1228,39 +1233,38 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, co
 	if frame.instrPtr != pc {
 		// The f_lineno setter has already made the landing line current, so
 		// that its line event does not fire a second time for the jump.
-		frame.monJumped = false
-		return generic, frame.instrPtr, monStepRedirect
+		return frame.instrPtr, monStepRedirect
 	}
-	return generic, pc, monStepRun
+	return pc, monStepRun
 }
 
 // monitoringResumeAndPending is the frame-entry sequence of CPython's
 // RESUME: pending work first, then lazy instrumentation and PY_START or
-// PY_RESUME. It returns the code array again because instrumentation may
-// have swapped it.
-func monitoringResumeAndPending(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, instrs []bytecode.Instr, pc int) ([]bytecode.Instr, int, bool) {
-	if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
+// PY_RESUME. Instrumentation may swap the code array, so the caller reads
+// code.code again.
+func monitoringResumeAndPending(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int) (int, bool) {
+	if at, ok := resumeChecksPeriodic(code, code.code, pc); ok && ts.evalBreaker() {
 		frame.instrPtr = at
 		if _Py_HandlePending(ts) != 0 {
-			return instrs, at, true
+			return at, true
 		}
 	}
 	if !ts.monitoringActive {
 		// No tool has events: frame-entry monitoring is observably absent.
-		return code.code, pc, false
+		return pc, false
 	}
-	newpc, failed := monitoringFrameEntry(ts, frame, pc)
-	return code.code, newpc, failed
+	return monitoringFrameEntry(ts, frame, pc)
 }
 
 // monitoringCCallInfo reports whether the call instruction must report the
 // ancillary C_RETURN/C_RAISE events for callable. Python functions and
 // method objects are excluded exactly as CPython's instrumented CALL does.
-func monitoringCCallInfo(ts *ThreadState, co *PyCodeObject, pc int, callable Value) bool {
+func monitoringCCallInfo(ts *ThreadState, frame *_PyInterpreterFrame, pc int, base int) bool {
+	callable := frame.localsplus[base]
 	if PyFunction_Check(callable) || PyMethod_Check(callable) {
 		return false
 	}
-	return monitoringEventTools(co, PY_MONITORING_EVENT_CALL, pc) != 0
+	return monitoringEventTools(asCode(frame.fExecutable), PY_MONITORING_EVENT_CALL, pc) != 0
 }
 
 // monitoringFinishCCall reports C_RETURN or C_RAISE for a completed non-Python
@@ -1268,8 +1272,12 @@ func monitoringCCallInfo(ts *ThreadState, co *PyCodeObject, pc int, callable Val
 // call's own exception remains the visible one when the callback succeeds.
 // The callable and the first argument are those of the CALL event: the
 // registers of the call window still hold them.
-func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, regs []Value, in *bytecode.Instr, pc int, raised bool) bool {
-	callable, arg0 := monitoringCallArguments(ts, regs, in)
+func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, pc int, raised bool) bool {
+	in := &asCode(frame.fExecutable).coMonitoring.generic[pc]
+	if !monitoringCCallInfo(ts, frame, pc, int(in.B)) {
+		return false
+	}
+	callable, arg0 := monitoringCallArguments(ts, frame.localsplus, in)
 	event := PY_MONITORING_EVENT_C_RETURN
 	if raised {
 		event = PY_MONITORING_EVENT_C_RAISE
@@ -1290,6 +1298,12 @@ func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, regs []V
 // exception both as its argument and as the protected exception state. It is
 // small enough to be inlined, so that the exception paths of a program with no
 // tool cost one test of the flag.
+// monitoringExceptionHandled fires EXCEPTION_HANDLED for the exception that
+// the handler entry stored in register reg.
+func monitoringExceptionHandled(ts *ThreadState, frame *_PyInterpreterFrame, pc int, reg int) int {
+	return monitoringFire(ts, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc, frame.localsplus[reg])
+}
+
 func monitoringFireCurrentException(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int) int {
 	if !ts.monitoringActive {
 		return 0
@@ -1335,7 +1349,8 @@ func monitoringHasEventWrapper(co *PyCodeObject, pc int) bool {
 
 // monitorStopIteration is monitor_stop_iteration: report a StopIteration
 // that optimized generator completion did not actually materialize.
-func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, value Value) int {
+func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, reg int) int {
+	value := frame.localsplus[reg]
 	if monitoringEventTools(asCode(frame.fExecutable), PY_MONITORING_EVENT_STOP_ITERATION, pc) == 0 {
 		return 0
 	}

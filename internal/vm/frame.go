@@ -52,18 +52,14 @@ type _PyInterpreterFrame struct {
 	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
 	isEntry bool
 
-	// monJumped records that f_lineno assigned instrPtr directly: several
-	// inlined-call resume paths otherwise advance past the call instruction
-	// they stored in instrPtr, and a user jump is an exact program point
-	// instead. monLine is the line of the last line event of the frame (0:
-	// none), for the LINE events that follow. Both are the bookkeeping of
-	// monitoring (monitoring.go) and sit in the padding of owner and isEntry,
-	// which keeps the frame at its size. A frame is pushed without clearing
-	// them (frames are reused as they are, and the pushes of evalFast must stay
-	// as short as they are): the entry of a frame that monitoring sees resets
-	// them (monitoringFrameEntry).
-	monJumped bool
-	monLine   int32
+	// monLine is the line of the last line event of the frame (0: none), for
+	// the LINE events that follow. It is bookkeeping of monitoring
+	// (monitoring.go) and sits in the padding of owner and isEntry, which
+	// keeps the frame at its size. A frame is pushed without clearing it
+	// (frames are reused as they are, and the pushes of evalFast must stay as
+	// short as they are): the entry of a frame that monitoring sees resets it
+	// (monitoringFrameEntry).
+	monLine int32
 
 	// gen is the generator that owns the frame, when owner is
 	// FRAME_OWNED_BY_GENERATOR. orochi: CPython finds the generator from the
@@ -113,7 +109,6 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
 	dest.initObj = src.initObj
-	dest.monJumped = src.monJumped
 	dest.monLine = src.monLine
 	dest.localsplus = make([]Value, len(src.localsplus))
 	// A frame object exposes only fast locals, cells and free variables;

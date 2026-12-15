@@ -273,8 +273,10 @@ type ThreadState struct {
 
 	// evalBreakerBits asks the interpreter loop to stop at the next
 	// backward jump or call for the work _Py_HandlePending does (CPython's
-	// eval_breaker). Other goroutines may set it.
-	evalBreakerBits atomic.Uint32
+	// eval_breaker). Other goroutines may set it. The low 32 bits are the
+	// events of _Py_HandlePending; _PY_MONITORING_ACTIVE_BIT, above them,
+	// mirrors monitoringActive, so that a frame entry tests both with one load.
+	evalBreakerBits atomic.Uint64
 
 	// monitoringActive is set on every thread state while a tool has events
 	// (monitoring.go). The calls and frame entries that evalFast makes go
@@ -343,6 +345,12 @@ type ThreadState struct {
 	whatEvent  int
 	traceObj   Value
 	profileObj Value
+
+	// whatFrame is the frame of the event being reported: the only frame
+	// whose f_lineno a callback may set (a frame suspended in a call, or an
+	// older frame of the chain, resumes at the instruction it called from,
+	// which CPython does not protect and orochi refuses).
+	whatFrame *_PyInterpreterFrame
 
 	// monLinesFired holds, for the frames whose line events the LINE hook
 	// has seen, the lines it fired (monitoring.go).
@@ -423,12 +431,24 @@ const (
 
 // evalBreaker reports whether the interpreter loop has work to do before
 // it goes on (_Py_HandlePending).
-func (ts *ThreadState) evalBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
+func (ts *ThreadState) evalBreaker() bool { return uint32(ts.evalBreakerBits.Load()) != 0 }
+
+// _PY_MONITORING_ACTIVE_BIT is set in evalBreakerBits while monitoring has
+// events (monitoringActive).
+const _PY_MONITORING_ACTIVE_BIT = uint64(1) << 32
 
 // entryBreaker is evalBreaker for a frame entry (CPython's RESUME): it is also
 // set while monitoring has events, when the entered code may need instrumenting.
-func (ts *ThreadState) entryBreaker() bool {
-	return ts.evalBreakerBits.Load() != 0 || ts.monitoringActive
+func (ts *ThreadState) entryBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
+
+// setMonitoringActive sets monitoringActive and its bit in evalBreakerBits.
+func (ts *ThreadState) setMonitoringActive(on bool) {
+	ts.monitoringActive = on
+	if on {
+		ts.evalBreakerBits.Or(_PY_MONITORING_ACTIVE_BIT)
+	} else {
+		ts.evalBreakerBits.And(^_PY_MONITORING_ACTIVE_BIT)
+	}
 }
 
 /* Bits that can be set in PyThreadState.eval_breaker */

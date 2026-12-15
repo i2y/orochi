@@ -269,6 +269,11 @@ const (
 	opCount
 )
 
+// OpCount is the number of operations. The VM uses the next opcode value for
+// its private instrumented-instruction marker, which therefore is a case of
+// the dense jump table of the interpreter loop (monitoring.go).
+const OpCount = int(opCount)
+
 // OperandKind is the kind of one operand of an instruction.
 type OperandKind uint8
 

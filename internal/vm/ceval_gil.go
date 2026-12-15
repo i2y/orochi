@@ -297,15 +297,15 @@ const (
 )
 
 func _Py_set_eval_breaker_bit(tstate *ThreadState, bit uint32) {
-	tstate.evalBreakerBits.Or(bit)
+	tstate.evalBreakerBits.Or(uint64(bit))
 }
 
 func _Py_unset_eval_breaker_bit(tstate *ThreadState, bit uint32) {
-	tstate.evalBreakerBits.And(^bit)
+	tstate.evalBreakerBits.And(^uint64(bit))
 }
 
 func _Py_eval_breaker_bit_is_set(tstate *ThreadState, bit uint32) bool {
-	b := tstate.evalBreakerBits.Load()
+	b := uint32(tstate.evalBreakerBits.Load())
 	return (b & bit) != 0
 }
 
@@ -1146,7 +1146,7 @@ func _PyEval_InitState(interp *Interpreter) {
 * until so desired.
  */
 func _Py_HandlePending(tstate *ThreadState) int {
-	breaker := tstate.evalBreakerBits.Load()
+	breaker := uint32(tstate.evalBreakerBits.Load())
 
 	/* Stop-the-world */
 	if (breaker & _PY_EVAL_PLEASE_STOP_BIT) != 0 {

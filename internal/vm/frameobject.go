@@ -1348,6 +1348,11 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			"f_lineno can only be set in a trace function")
 		return -1
 	}
+	if self.fFrame != ts.whatFrame {
+		PyErr_Format(ts, PyExc_ValueError,
+			"f_lineno can only be set in the frame of the trace event")
+		return -1
+	}
 	switch whatEvent {
 	case PY_MONITORING_EVENT_PY_RESUME,
 		PY_MONITORING_EVENT_JUMP,
@@ -1536,7 +1541,6 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
-	self.fFrame.monJumped = true
 	self.fFrame.monLine = int32(newLineno)
 	self.fLineno = newLineno
 	return 0

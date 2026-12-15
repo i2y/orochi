@@ -487,7 +487,7 @@ func init_threadstate(tstate *ThreadState, interp *Interpreter, id uint64, whenc
 	tstate.interp = interp
 	// A thread created while monitoring is on starts with its flag, as
 	// CPython's new thread states start from ceval.instrumentation_version.
-	tstate.monitoringActive = interp.monitoring.active
+	tstate.setMonitoringActive(interp.monitoring.active)
 
 	// next/prev are set in add_threadstate().
 

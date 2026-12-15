@@ -1196,18 +1196,11 @@ eval:
 							frame = parent
 							ts.currentFrame = frame
 							genFrame.previous = nil
-							jumped := frame.monJumped
-							frame.monJumped = false
-							if !jumped {
-								regStore(frame.localsplus, parentInstr.A, retval)
-							}
+							regStore(frame.localsplus, parentInstr.A, retval)
 							code = parentCode
 							instrs = parentInstrs
 							regs = frame.localsplus
 							pc = parentPC + 1
-							if jumped {
-								pc = parentPC
-							}
 							continue
 						}
 					}
