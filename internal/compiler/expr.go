@@ -333,6 +333,16 @@ func constantValue(e ast.ExprTy) (bytecode.Const, bool) {
 	switch x := e.(type) {
 	case *ast.Constant:
 		return constFromPython(x.Value), true
+	case *ast.UnaryOp:
+		// The negation of a number is folded where it is visited (a
+		// LOAD_CONST that the enclosing tuple's fold takes).
+		if x.Op == ast.USub {
+			if operand, ok := x.Operand.(*ast.Constant); ok {
+				if folded, ok := negateConstant(operand.Value); ok {
+					return constFromPython(folded), true
+				}
+			}
+		}
 	case *ast.Tuple:
 		if x.Ctx != ast.Load {
 			return bytecode.Const{}, false

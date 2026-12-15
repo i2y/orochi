@@ -26,9 +26,6 @@ func asBaseException(v Value) *BaseExceptionObject { return cast[BaseExceptionOb
 
 // PyExceptionInstance_Check reports whether v is an exception.
 func PyExceptionInstance_Check(v Value) bool {
-	if v.isSmallInt() || v.isInlineFloat() {
-		return false
-	}
 	return PyType_FastSubclass(Py_TYPE(v), Py_TPFLAGS_BASE_EXC_SUBCLASS)
 }
 

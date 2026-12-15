@@ -643,7 +643,10 @@ def f():
         .attr
         .c()
     )
-    return x, y, z
+    def g(p, q="r", r=-1,
+          s=None, t=(1, -2)):
+        pass
+    return x, y, z, g
 run(f)
 `)
 }
