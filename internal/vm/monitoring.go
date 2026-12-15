@@ -686,7 +686,13 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 	if pc == 0 {
 		// A new frame (or the first resumption of a generator): whatever
 		// state the frame struct held belongs to its previous use.
+		// CPython does not fire the line event of the instruction after RESUME
+		// when it is on RESUME's own line (an empty module, "def f(): pass")
+		// unless RESUME is instrumented, that is, unless a tool has PY_START.
 		frame.monLine = -1
+		if monitoringEventTools(co, PY_MONITORING_EVENT_PY_START, 0) == 0 {
+			frame.monLine = monitoringLine(co, 0)
+		}
 		if ts.monLinesFired != nil {
 			delete(ts.monLinesFired, frame)
 		}
