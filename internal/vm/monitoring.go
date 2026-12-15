@@ -1095,6 +1095,27 @@ var callLegacyMonitoring = func(ts *ThreadState, tool, event int, args []Value) 
 
 /* --- Executing instrumented instructions -------------------------------- */
 
+// monitoringMakeCallArgsTuple is _MAKE_CALLARGS_A_TUPLE for the CALL event of
+// CALL_FUNCTION_EX: the event reports the first item of the arguments, so
+// they become a tuple (in their register, which the call then finds as one)
+// before it. It reports false with the exception set when they cannot.
+func monitoringMakeCallArgsTuple(ts *ThreadState, regs []Value, in *bytecode.Instr) bool {
+	base := int(in.B)
+	callargs := regs[base+2]
+	if PyTuple_CheckExact(callargs) {
+		return true
+	}
+	if _Py_Check_ArgsIterable(ts, regs[base], callargs) < 0 {
+		return false
+	}
+	t := PySequence_Tuple(ts, callargs)
+	if t.IsNULL() {
+		return false
+	}
+	regs[base+2] = t
+	return true
+}
+
 // monitoringCallArguments returns the callable and first argument of a CALL
 // monitoring event, after CPython's method expansion.
 func monitoringCallArguments(ts *ThreadState, regs []Value, in *bytecode.Instr) (Value, Value) {
@@ -1108,9 +1129,8 @@ func monitoringCallArguments(ts *ThreadState, regs []Value, in *bytecode.Instr) 
 		return callable, arg0
 	}
 	if in.Op == bytecode.OpCallEx {
-		// CALL_FUNCTION_EX reports the first item of the positional tuple.
-		// The generic case converts it before the call; if it is not a tuple
-		// yet, report MISSING rather than forcing conversion early.
+		// CALL_FUNCTION_EX reports the first item of the positional tuple
+		// (monitoringMakeCallArgsTuple has made it a tuple).
 		if callargs := regs[base+2]; PyTuple_CheckExact(callargs) && PyTuple_GET_SIZE(asTuple(callargs)) != 0 {
 			arg0 = asTuple(callargs).ObItem[0]
 		}
@@ -1210,6 +1230,9 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 					return pc, monStepFailed
 				}
 			case PY_MONITORING_EVENT_CALL:
+				if generic.Op == bytecode.OpCallEx && !monitoringMakeCallArgsTuple(ts, regs, generic) {
+					return pc, monStepFailed
+				}
 				callable, arg0 := monitoringCallArguments(ts, regs, generic)
 				if monitoringFire(ts, frame, event, pc, callable, arg0) != 0 {
 					return pc, monStepFailed
@@ -1374,4 +1397,42 @@ func monitoringBaseInstructions(co *PyCodeObject) []bytecode.Instr {
 		return md.generic
 	}
 	return co.code
+}
+
+// monitoringLoadSuperAttr is INSTRUMENTED_LOAD_SUPER_ATTR: the instruction
+// that has call events is the general one, which calls the global super (its
+// CALL event has been reported), reports its C_RETURN or C_RAISE, and takes
+// the attribute of the super object with getattr, for a method too (the
+// bound method and no self). It reports handled false for an instruction
+// that has no events.
+func monitoringLoadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *bytecode.Instr) (handled, ok bool) {
+	frame := ts.currentFrame
+	pc := frame.instrPtr
+	md := code.coMonitoring
+	if frame == nil || md == nil || asCode(frame.fExecutable) != code || pc >= len(md.wrappers) ||
+		md.wrappers[pc]&monWrapEvent == 0 {
+		return false, false
+	}
+	a, b, flags := in.A, in.B, in.Flags
+	nargs := int32(0)
+	if flags&2 != 0 {
+		nargs = 2
+	}
+	super := PyObject_Vectorcall(ts, regs[b], regs[b+1:b+1+nargs], nil)
+	if super.IsNULL() {
+		monitoringFinishCCall(ts, frame, pc, true)
+		return true, false
+	}
+	if monitoringFinishCCall(ts, frame, pc, false) {
+		return true, false
+	}
+	attr := PyObject_GetAttr(ts, super, code.coNames.ObItem[in.C])
+	if attr.IsNULL() {
+		return true, false
+	}
+	regs[a] = attr
+	if flags&1 != 0 {
+		regs[a+1] = NULL
+	}
+	return true, true
 }

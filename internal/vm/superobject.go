@@ -186,6 +186,11 @@ func _PySuper_Lookup(ts *ThreadState, suType *TypeObject, suObj, name Value, met
 //
 //go:noinline
 func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *bytecode.Instr) bool {
+	if ts.monitoringActive {
+		if handled, ok := monitoringLoadSuperAttr(ts, code, regs, in); handled {
+			return ok
+		}
+	}
 	a, b, flags := in.A, in.B, in.Flags
 	name := code.coNames.ObItem[in.C]
 	globalSuper := regs[b]

@@ -2540,6 +2540,12 @@ resume:
 				}
 				res := PyObject_Call(ts, fn, asTuple(callargs), kwdict)
 				if res.IsNULL() {
+					if instrumented {
+						monitoringFinishCCall(ts, frame, pc, true)
+					}
+					goto fail
+				}
+				if instrumented && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
 				regs[in.A] = res
@@ -3152,11 +3158,15 @@ handle:
 			// a program can emulate the Python main loop.
 			regs[h.Reg] = PyErr_GetRaisedException(ts)
 			pc = int(h.Target)
-			frame.instrPtr = pc
+			// The EXCEPTION_HANDLED callbacks see the frame at the
+			// instruction that raised (f_lineno, f_lasti) and the handler as
+			// the offset they are given, as in CPython.
 			if ts.monitoringActive && !regs[h.Reg].IsNULL() && monitoringExceptionHandled(ts, frame, pc, int(h.Reg)) != 0 {
+				frame.instrPtr = pc
 				mode = loopUnwind
 				continue
 			}
+			frame.instrPtr = pc
 			// Resume normal execution
 			goto resume
 
