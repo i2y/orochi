@@ -52,7 +52,7 @@ type _PyInterpreterFrame struct {
 	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
 	isEntry bool
 
-	// monLine is the line of the last line event of the frame (0: none), for
+	// monLine is the line of the last line event of the frame (-1: none; line 0 is a line, of an empty module), for
 	// the LINE events that follow. It is bookkeeping of monitoring
 	// (monitoring.go) and sits in the padding of owner and isEntry, which
 	// keeps the frame at its size. A frame is pushed without clearing it

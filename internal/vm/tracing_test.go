@@ -689,3 +689,36 @@ for _ in range(100):
 print(sorted(set(log))[:3], 'call' in events, 'return' in events)
 `)
 }
+
+// An empty module has only line 0, which is a line like any other: pdb stops
+// there, and it restarts the program forever when no line event comes.
+func TestTraceEmptyModuleLineZeroMatchesCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+events = []
+def tracer(frame, event, arg):
+    events.append((event, frame.f_lineno))
+    return tracer
+
+for src in ('', '\n\n', '# comment\n', 'pass\n'):
+    events.clear()
+    code = compile(src, 'm.py', 'exec')
+    sys.settrace(tracer)
+    exec(code, {})
+    sys.settrace(None)
+    print(repr(src), events)
+
+lines = []
+def record(code, line):
+    if code.co_filename == 'm.py':
+        lines.append(line)
+sys.monitoring.use_tool_id(3, 'zero')
+sys.monitoring.register_callback(3, sys.monitoring.events.LINE, record)
+sys.monitoring.set_events(3, sys.monitoring.events.LINE)
+exec(compile('', 'm.py', 'exec'), {})
+sys.monitoring.set_events(3, 0)
+sys.monitoring.free_tool_id(3)
+print(lines)
+`)
+}

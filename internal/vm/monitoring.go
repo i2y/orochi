@@ -455,7 +455,7 @@ func instrumentExecutingCode(interp *Interpreter, fresh bool) {
 				if fresh {
 					// The instruction that runs now (the call that turned the
 					// tool on) is the previous instruction of the next one.
-					frame.monLine = max(monitoringLine(co, frame.instrPtr), 0)
+					frame.monLine = monitoringLine(co, frame.instrPtr)
 				}
 			}
 		}
@@ -686,7 +686,7 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 	if pc == 0 {
 		// A new frame (or the first resumption of a generator): whatever
 		// state the frame struct held belongs to its previous use.
-		frame.monLine = 0
+		frame.monLine = -1
 		if ts.monLinesFired != nil {
 			delete(ts.monLinesFired, frame)
 		}
