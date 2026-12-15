@@ -68,7 +68,8 @@ func TestSources(t *testing.T) {
 // release"), so a development checkout has none and the test skips. Where
 // pyc files are present, they must be complete and exactly what the
 // compiler produces for the sources: a stale pyc would otherwise run old
-// bytecode, since the importer trusts embedded pycs.
+// bytecode, since the importer trusts embedded pycs. They must also pass
+// the marshal verifier, which the command does not run on them.
 func TestGeneratedPycs(t *testing.T) {
 	sources, pycs := embeddedFiles(t)
 	if len(pycs) == 0 {
@@ -128,6 +129,13 @@ func TestGeneratedPycs(t *testing.T) {
 		}
 		if !bytes.Equal(pyc[16:], []byte(vm.PyBytes_AS_STRING(marshaled))) {
 			t.Errorf("%s: generated pyc is stale; run go generate ./stdlib", name)
+		}
+		// The command reads this bytecode without the marshal verifier, as
+		// part of its executable (EmbeddedStdlibTrusted): the verifier must
+		// accept it.
+		if loaded := vm.PyMarshal_ReadObjectFromString(ts, string(pyc[16:])); loaded.IsNULL() {
+			t.Errorf("%s: the marshal verifier rejects the generated pyc", name)
+			vm.PyErr_Clear(ts)
 		}
 	}
 	for _, name := range pycs {

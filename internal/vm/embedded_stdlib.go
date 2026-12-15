@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -191,6 +192,41 @@ func embeddedStdlibRead(ts *ThreadState, self Value, args []Value) Value {
 	return PyBytes_FromString(string(data))
 }
 
+// embeddedStdlibCode is _embedded_code(name): the code object of the
+// bytecode file name of the library, read without the marshal verifier as
+// the frozen modules are, when the library is part of the executable
+// (EmbeddedStdlibTrusted). It returns None otherwise, and for a name that
+// is not a file of a __pycache__ directory: the importer then reads the
+// file with marshal.loads. The importer has checked the 16-byte header.
+func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	config := &ts.interp.config.PyConfig
+	name, _ := PyUnicode_AsGoString(args[0])
+	if !config.EmbeddedStdlibTrusted || config.EmbeddedStdlib == nil ||
+		!strings.HasSuffix(name, ".pyc") || path.Base(path.Dir(name)) != "__pycache__" {
+		return Py_None
+	}
+	data, err := fs.ReadFile(config.EmbeddedStdlib, name)
+	if err != nil {
+		PyErr_SetString(ts, PyExc_OSError, err.Error())
+		return NULL
+	}
+	if len(data) < 16 {
+		return Py_None
+	}
+	co := PyMarshal_ReadTrustedObjectFromString(ts, string(data[16:]))
+	if co.IsNULL() {
+		return NULL
+	}
+	if !PyCode_Check(co) {
+		return Py_None
+	}
+	return co
+}
+
 func embeddedStdlibListdir(ts *ThreadState, self Value, args []Value) Value {
 	if len(args) != 1 || !PyUnicode_Check(args[0]) {
 		PyErr_BadArgument(ts)
@@ -269,6 +305,7 @@ var embeddedStdlibPythonSource string
 var embeddedStdlibMethods = []PyMethodDef{
 	{MlName: "_embedded_stat", MlMeth: methFastcall(embeddedStdlibStat), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_read", MlMeth: methFastcall(embeddedStdlibRead), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_code", MlMeth: methFastcall(embeddedStdlibCode), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_listdir", MlMeth: methFastcall(embeddedStdlibListdir), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_cache_read", MlMeth: methFastcall(embeddedCacheRead), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_cache_write", MlMeth: methFastcall(embeddedCacheWrite), MlFlags: METH_FASTCALL},

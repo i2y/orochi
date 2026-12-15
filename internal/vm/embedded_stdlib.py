@@ -183,7 +183,8 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
             path = path + 'c'
         return path
 
-    def _code_from_pyc_data(self, data, pyc_path, source_path, read_source, fullname):
+    def _code_from_pyc_data(self, data, pyc_path, source_path, read_source, fullname,
+                            embedded=False):
         if data is None:
             return None
         exc_details = {'name': fullname, 'path': pyc_path}
@@ -196,6 +197,15 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
                     (check_source or _imp.check_hash_based_pycs == 'always')):
                 source_hash = _imp.source_hash(_imp.pyc_magic_number_token, read_source())
                 _bootstrap_external._validate_hash_pyc(data, source_hash, fullname, exc_details)
+            if embedded:
+                # The library's own bytecode, when the library is part of the
+                # executable: read as the frozen modules are.
+                code = _embedded_code(pyc_path)
+                if code is not None:
+                    _bootstrap._verbose_message('code object from {!r}', pyc_path)
+                    if source_path is not None:
+                        _imp._fix_co_filename(code, source_path)
+                    return code
             return _bootstrap_external._compile_bytecode(
                 data[16:], name=fullname, bytecode_path=pyc_path,
                 source_path=source_path)
@@ -225,7 +235,7 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
             except OSError:
                 data = None
             code = self._code_from_pyc_data(
-                data, embedded_pyc, source_path, read_source, fullname)
+                data, embedded_pyc, source_path, read_source, fullname, True)
             if code is not None:
                 return code
         cache_path = self._cache_path(rel)

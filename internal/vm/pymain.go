@@ -71,6 +71,9 @@ func pymain_init(runtime *_PyRuntimeState, args *_PyArgv) (*ThreadState, PyStatu
 	config.EmbeddedStdlib = runtime.embeddedStdlib
 	config.EmbeddedStdlibCacheDir = runtime.embeddedStdlibCacheDir
 	config.EmbeddedStdlibIsFallback = runtime.embeddedStdlib != nil
+	// The command's library is in its executable (stdlib.FS), so its
+	// bytecode is the executable's own (Py_BytesMainWithEmbeddedStdlib).
+	config.EmbeddedStdlibTrusted = runtime.embeddedStdlib != nil
 
 	/* pass NULL as the config: config is read from command line arguments,
 	   environment variables, configuration files */
@@ -821,6 +824,8 @@ func Py_BytesMain(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 // Py_BytesMainWithEmbeddedStdlib is Py_BytesMain for a single-binary
 // command: library is used when the path configuration finds no real
 // standard library, and cacheDir is its checked-hash bytecode cache.
+// library must be part of the executable, as stdlib.FS is: the bytecode it
+// carries is read as the frozen modules are, without the marshal verifier.
 func Py_BytesMainWithEmbeddedStdlib(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string) int {
 	_args := _PyArgv{
 		UseBytesArgv: 1,

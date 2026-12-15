@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -347,5 +349,68 @@ func TestEmbeddedStdlibCacheDir(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("WriteBytecode=0 wrote cache entries: %v", entries)
+	}
+}
+
+// TestEmbeddedStdlibTrustedBytecode checks that the bytecode of a library
+// that is part of the executable (EmbeddedStdlibTrusted, as the command's
+// is) is read without the marshal verifier, as the frozen modules are, and
+// that the bytecode of another library is read with it. The pyc holds code
+// that the compiler makes and the verifier rejects (marshalCodeDifferences),
+// and that runs safely here; the source differs, so the output shows which
+// was imported.
+func TestEmbeddedStdlibTrustedBytecode(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	d := marshalCodeDifferences["cell argument rebound by a comprehension"]
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "gen"))
+	stdout, stderr, result := runConfigProgram(t, config, fmt.Sprintf(
+		"import marshal, sys\nprint(sys.implementation.cache_tag)\nprint(marshal.dumps(compile(%q, 'mod.py', 'exec')).hex())\n", d.src))
+	lines := strings.Fields(stdout)
+	if result != 0 || len(lines) != 2 {
+		t.Fatalf("compiling the pyc: result %d stdout %q stderr %q", result, stdout, stderr)
+	}
+	code, err := hex.DecodeString(lines[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pyc := make([]byte, 16, 16+len(code))
+	binary.LittleEndian.PutUint32(pyc[0:4], uint32(PYC_MAGIC_NUMBER_TOKEN))
+	binary.LittleEndian.PutUint32(pyc[4:8], 0b1) // unchecked hash-based
+	pyc = append(pyc, code...)
+	pycName := "tprobe/__pycache__/mod." + lines[0] + ".pyc"
+	overlay := fstest.MapFS{
+		"tprobe":             &fstest.MapFile{Mode: fs.ModeDir},
+		"tprobe/__init__.py": &fstest.MapFile{Data: []byte("")},
+		"tprobe/mod.py":      &fstest.MapFile{Data: []byte("class C:\n    pass\n")},
+		"tprobe/__pycache__": &fstest.MapFile{Mode: fs.ModeDir},
+		pycName:              &fstest.MapFile{Data: pyc},
+	}
+
+	for _, trusted := range []bool{true, false} {
+		config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+		config.EmbeddedStdlib = embeddedTestOverlayFS{base: os.DirFS(testStdlibDir), overlay: overlay, prefix: "tprobe"}
+		config.EmbeddedStdlibTrusted = trusted
+		src := fmt.Sprintf(`import tprobe
+code = type(tprobe.__spec__.loader).get_code.__globals__['_embedded_code']
+print(code('tprobe/mod.py'), type(code(%q)).__name__)
+try:
+    import tprobe.mod
+except ValueError as e:
+    print('ValueError', str(e).startswith('bad marshal data ('))
+else:
+    print(tprobe.mod.C().m())
+`, pycName)
+		want := "None code\n[0, 1, 2]\n"
+		if !trusted {
+			want = "None NoneType\nValueError True\n"
+		}
+		stdout, stderr, result := runConfigProgram(t, config, src)
+		if result != 0 || stdout != want {
+			t.Errorf("trusted %v: result %d stdout %q, want %q; stderr %q", trusted, result, stdout, want, stderr)
+		}
 	}
 }

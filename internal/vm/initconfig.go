@@ -606,9 +606,14 @@ type PyConfig struct {
 	// cache directory. They are orochi's embedding support, not PyConfig
 	// members. EmbeddedStdlibIsFallback is set for the command: a real library
 	// found by the path configuration then takes precedence.
+	// EmbeddedStdlibTrusted says that the library is part of the executable,
+	// as the command's is: the importer reads the bytecode of its
+	// __pycache__ directories without the marshal verifier, as it reads the
+	// frozen modules (_embedded_code).
 	EmbeddedStdlib           fs.FS
 	EmbeddedStdlibCacheDir   string
 	EmbeddedStdlibIsFallback bool
+	EmbeddedStdlibTrusted    bool
 
 	// runtime is the state of the run that reads the configuration and
 	// initializes the interpreter (CPython's _PyRuntime): see
