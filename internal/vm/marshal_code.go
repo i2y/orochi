@@ -61,6 +61,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+	"sync"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -430,14 +431,17 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	if err != nil {
 		return err
 	}
-	v := &marshalVerifier{
-		instrs:      instrs,
-		handlers:    handlers,
-		consts:      asTuple(con.consts).ObItem,
-		kinds:       kinds,
-		flags:       con.flags,
-		nlocalsplus: len(kinds),
-		nregs:       len(kinds) + con.stacksize,
+	v := newMarshalVerifier()
+	defer v.release()
+	*v = marshalVerifier{
+		marshalVerifierMemory: v.marshalVerifierMemory,
+		instrs:                instrs,
+		handlers:              handlers,
+		consts:                asTuple(con.consts).ObItem,
+		kinds:                 kinds,
+		flags:                 con.flags,
+		nlocalsplus:           len(kinds),
+		nregs:                 len(kinds) + con.stacksize,
 		nargs: con.argcount + con.kwonlyargcount +
 			boolToInt(con.flags&CO_VARARGS != 0) + boolToInt(con.flags&CO_VARKEYWORDS != 0),
 		nnames:   PyTuple_GET_SIZE(asTuple(con.names)),
@@ -465,17 +469,20 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	// bytecode.Validate comes last: its cost is bounded only by the checks
 	// above. It reads only the numbers of the localsplus, the constants and
 	// the names.
+	v.bcStrings = marshalResize(v.bcStrings, max(len(kinds), v.nnames))
+	v.bcConsts = marshalResize(v.bcConsts, len(v.consts))
+	strs := v.bcStrings
 	bc := &bytecode.Code{
 		Flags:           con.flags,
 		ArgCount:        con.argcount,
 		PosOnlyArgCount: con.posonlyargcount,
 		KwOnlyArgCount:  con.kwonlyargcount,
 		FirstLineNo:     con.firstlineno,
-		LocalsPlusNames: make([]string, len(kinds)),
+		LocalsPlusNames: strs[:len(kinds)],
 		LocalsPlusKinds: kinds,
 		NRegs:           con.stacksize,
-		Consts:          make([]bytecode.Const, len(v.consts)),
-		Names:           make([]string, v.nnames),
+		Consts:          v.bcConsts,
+		Names:           strs[:v.nnames],
 		Instrs:          instrs,
 		Positions:       positions,
 		Handlers:        handlers,
@@ -582,26 +589,20 @@ type marshalVerifier struct {
 	ncommon     int  // the constants of OpLoadCommonConstant
 	cellArg0    bool // register 0 is an argument with CO_FAST_CELL
 
-	// The blocks: the block of each instruction and the first instruction
-	// of each block.
-	blockOf []int32
-	starts  []int32
+	// The slices of the verification, whose memory the next one reuses.
+	marshalVerifierMemory
 
-	// The registers that the states of the blocks keep (gRegs), and the
-	// state of each block on entry (nil until a path reaches it) with whether
-	// it changed since it was run.
-	gRegs []int32
-	in    [][]aval
-	dirty []bool
+	cur uint32 // the stamp of the block being run (work)
 
-	// The state at the instruction being run: the registers whose stamp is
-	// cur have the value in work, the others are unknown. In the mode
-	// vmEffects, the registers whose stamp is cur are those written since the
-	// start of the block, and read collects the others that it reads.
-	work  []aval
-	stamp []uint32
-	cur   uint32
-	read  []bool
+	// wgen counts the writes to the registers of the blocks' states. The
+	// exceptional edge joined last went to raiseH, keeping raiseStart and
+	// raiseCount, at raiseGen: an instruction that raises to the same
+	// handler with nothing written since would join the same state again,
+	// which changes nothing.
+	wgen                   uint64
+	raiseGen               uint64
+	raiseH                 *bytecode.Handler
+	raiseStart, raiseCount int32
 
 	mode  int
 	pc    int
@@ -612,14 +613,118 @@ type marshalVerifier struct {
 	// The lists that OpBuildList makes, by the index of the instruction: the
 	// kinds of their items, and whether they escape (anything but the
 	// instructions that append to them, copy them to temporary registers or
-	// read their items may get them).
+	// read their items may get them). They are made when first written.
 	siteElems   map[int32]uint16
 	siteEscaped map[int32]bool
-	preps       []int32 // the INTRINSIC_PREP_RERAISE_STAR and their lists
 
-	constTuples map[*Object]aval // the tuples of constKinds
+	constTuples map[*Object]aval // the tuples of constKinds, made when first written
 	reads       int64            // the registers that the instructions read
 	nraise      int64            // the instructions with a handler
+}
+
+// marshalVerifierMemory holds the slices of a verification. A verifier
+// comes from marshalVerifiers with them empty, and each part of the
+// verification sizes the ones it uses (marshalResize, marshalZeroed).
+type marshalVerifierMemory struct {
+	// The blocks: the block of each instruction and the first instruction
+	// of each block, and the instructions that start one.
+	blockOf []int32
+	starts  []int32
+	leader  []bool
+
+	// The handler of each instruction: its index in handlers, or -1
+	// (precheck checked that the ranges do not overlap).
+	hidx []int32
+
+	// The registers that the states of the blocks keep (gRegs), and the
+	// state of each block on entry (nil until a path reaches it) with whether
+	// it changed since it was run.
+	gRegs  []int32
+	in     [][]aval
+	dirty  []bool
+	states []aval // the memory of in
+
+	// The state at the instruction being run: the registers whose stamp is
+	// cur have the value in work, the others are unknown. In the mode
+	// vmEffects, the registers whose stamp is cur are those written since the
+	// start of the block, and read collects the others that it reads.
+	work  []aval
+	stamp []uint32
+	read  []bool
+
+	preps []int32 // the INTRINSIC_PREP_RERAISE_STAR and their lists
+
+	// checkLoops' successors, marks, work list and stack.
+	loopSuccs []int32
+	loopNSucc []uint8
+	loopState []uint8
+	loopWork  []int32
+	loopStack []marshalLoopVisit
+
+	// The names, constants and localsplus names of the bytecode.Code that
+	// bytecode.Validate checks, which it reads only the number of.
+	bcStrings []string
+	bcConsts  []bytecode.Const
+}
+
+// marshalLoopVisit is an entry of checkLoops' stack: an instruction and the
+// next of its successors to visit.
+type marshalLoopVisit struct {
+	pc   int32
+	next uint8
+}
+
+// marshalVerifiers holds the verifiers whose memory the next verifications
+// reuse.
+var marshalVerifiers = sync.Pool{New: func() any { return new(marshalVerifier) }}
+
+// marshal_MAX_POOLED is the most items of states that a verifier keeps
+// for the next verification.
+const marshal_MAX_POOLED = 1 << 16
+
+// newMarshalVerifier returns a verifier of marshalVerifiers with its
+// slices empty.
+func newMarshalVerifier() *marshalVerifier {
+	v := marshalVerifiers.Get().(*marshalVerifier)
+	m := &v.marshalVerifierMemory
+	m.blockOf, m.starts, m.leader, m.hidx = m.blockOf[:0], m.starts[:0], m.leader[:0], m.hidx[:0]
+	m.gRegs, m.in, m.dirty, m.states = m.gRegs[:0], m.in[:0], m.dirty[:0], m.states[:0]
+	m.work, m.stamp, m.read, m.preps = m.work[:0], m.stamp[:0], m.read[:0], m.preps[:0]
+	m.loopSuccs, m.loopNSucc = m.loopSuccs[:0], m.loopNSucc[:0]
+	m.loopState, m.loopWork, m.loopStack = m.loopState[:0], m.loopWork[:0], m.loopStack[:0]
+	m.bcStrings, m.bcConsts = m.bcStrings[:0], m.bcConsts[:0]
+	return v
+}
+
+// release puts v back into marshalVerifiers, without what it verified, unless
+// its memory is large.
+func (v *marshalVerifier) release() {
+	if cap(v.states) > marshal_MAX_POOLED || cap(v.blockOf) > marshal_MAX_POOLED || cap(v.work) > marshal_MAX_POOLED {
+		return
+	}
+	*v = marshalVerifier{marshalVerifierMemory: v.marshalVerifierMemory}
+	marshalVerifiers.Put(v)
+}
+
+// marshalResize returns s with the length n, in its memory when it is large
+// enough. The items are what they were: the caller writes each before it
+// reads it.
+func marshalResize[T any](s []T, n int) []T {
+	if cap(s) < n {
+		return make([]T, n)
+	}
+	return s[:n]
+}
+
+// marshalZeroed returns s with the length n and its items zero, in its
+// memory when it is large enough.
+func marshalZeroed[T any](s []T, n int) []T {
+	if cap(s) < n {
+		return make([]T, n)
+	}
+	s = s[:n]
+	clear(s)
+	return s
 }
 
 // The modes of marshalVerifier.step.
@@ -715,6 +820,9 @@ func (v *marshalVerifier) constKinds(c Value) aval {
 			}
 		}
 		v.steps += int64(len(items))
+		if v.constTuples == nil {
+			v.constTuples = make(map[*Object]aval)
+		}
 		v.constTuples[c.O] = a
 		return a
 	case PyList_Check(c):
@@ -735,15 +843,30 @@ func (v *marshalVerifier) fail(format string, args ...any) {
 	v.err = fmt.Errorf("bytecode: instruction %d (%s): "+format, append([]any{v.pc, in.Op}, args...)...)
 }
 
+// addSiteElems adds k to the kinds of the items of the lists that the
+// instruction site made.
+func (v *marshalVerifier) addSiteElems(site int32, k uint16) {
+	if v.siteElems == nil {
+		v.siteElems = make(map[int32]uint16)
+	}
+	v.siteElems[site] |= k
+}
+
 // escape records that the lists that the instruction site made escape.
 func (v *marshalVerifier) escape(site int32) {
 	if site >= 0 {
+		if v.siteEscaped == nil {
+			v.siteEscaped = make(map[int32]bool)
+		}
 		v.siteEscaped[site] = true
 	}
 }
 
 // join adds b to a, reporting whether a changed.
 func (v *marshalVerifier) join(a *aval, b aval) bool {
+	if *a == b {
+		return false
+	}
 	old := *a
 	if b.k&mkTuple != 0 {
 		if a.k&mkTuple == 0 {
@@ -795,6 +918,10 @@ func (v *marshalVerifier) get(r int32) aval {
 func (v *marshalVerifier) set(r int32, a aval) {
 	v.work[r] = a
 	v.stamp[r] = v.cur
+	if v.read[r] {
+		// A register of the blocks' states (after vmEffects).
+		v.wgen++
+	}
 }
 
 // val returns what the register r may hold when it is read: what the
@@ -885,8 +1012,7 @@ func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
 	st := v.in[b]
 	first := st == nil
 	if first {
-		st = make([]aval, len(v.gRegs))
-		v.in[b] = st
+		st = v.blockState(b)
 	}
 	changed := first
 	for i, g := range v.gRegs {
@@ -906,6 +1032,15 @@ func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
 	}
 }
 
+// blockState makes the state of the block b on entry, the first time a path
+// reaches it.
+func (v *marshalVerifier) blockState(b int32) []aval {
+	g := len(v.gRegs)
+	st := v.states[int(b)*g : int(b+1)*g : int(b+1)*g]
+	v.in[b] = st
+	return st
+}
+
 // raises joins the state of the exceptional edge of the instruction into
 // its handler, if it has one: the state before the instruction, and the
 // exception (and lasti) that the loop writes (exception_unwind).
@@ -921,12 +1056,16 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 	if h == nil {
 		return
 	}
+	if h == v.raiseH && v.wgen == v.raiseGen && start == v.raiseStart && count == v.raiseCount {
+		v.steps += int64(len(v.gRegs))
+		return
+	}
+	v.raiseH, v.raiseGen, v.raiseStart, v.raiseCount = h, v.wgen, start, count
 	b := v.blockOf[h.Target]
 	st := v.in[b]
 	first := st == nil
 	if first {
-		st = make([]aval, len(v.gRegs))
-		v.in[b] = st
+		st = v.blockState(b)
 	}
 	changed := first
 	for i, g := range v.gRegs {
@@ -1304,7 +1443,7 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	case bytecode.OpBuildList:
 		k := v.rdRun(in.B, in.C)
 		if v.mode == vmFinal {
-			v.siteElems[int32(pc)] |= k
+			v.addSiteElems(int32(pc), k)
 		}
 		v.wr(in.A, aval{k: mkList, site: int32(pc)})
 
@@ -1356,7 +1495,7 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			if in.Op == bytecode.OpListExtend {
 				item = avObj
 			}
-			v.siteElems[l.site] |= item.k
+			v.addSiteElems(l.site, item.k)
 		}
 		v.raises()
 
@@ -1687,6 +1826,15 @@ func (v *marshalVerifier) precheck() error {
 		}
 		end = h.End
 	}
+	v.hidx = marshalResize(v.hidx, n)
+	for pc := range v.hidx {
+		v.hidx[pc] = -1
+	}
+	for i, h := range v.handlers {
+		for pc := h.Start; pc < h.End; pc++ {
+			v.hidx[pc] = int32(i)
+		}
+	}
 	return nil
 }
 
@@ -1743,44 +1891,52 @@ func (v *marshalVerifier) checkLoops() error {
 		open
 		done
 	)
-	state := make([]uint8, n)
-	work := []int32{0}
+	// The successors of each instruction, found once:
+	// succs[3*pc : 3*pc+nsucc[pc]].
+	succs := marshalResize(v.loopSuccs, 3*n)
+	nsucc := marshalResize(v.loopNSucc, n)
+	v.loopSuccs, v.loopNSucc = succs, nsucc
+	for pc := range n {
+		out, k := succ(pc)
+		for i, to := range out[:k] {
+			succs[3*pc+i] = int32(to)
+		}
+		nsucc[pc] = uint8(k)
+	}
+	state := marshalZeroed(v.loopState, n)
+	v.loopState = state
+	work := append(v.loopWork[:0], 0)
+	stack := v.loopStack[:0]
+	defer func() { v.loopWork, v.loopStack = work[:0], stack[:0] }()
 	state[0] = reached
 	for len(work) > 0 {
-		pc := work[len(work)-1]
+		pc := int(work[len(work)-1])
 		work = work[:len(work)-1]
-		out, k := succ(int(pc))
-		for _, to := range out[:k] {
+		for _, to := range succs[3*pc : 3*pc+int(nsucc[pc])] {
 			if state[to] == unseen {
 				state[to] = reached
-				work = append(work, int32(to))
+				work = append(work, to)
 			}
 		}
 	}
 	// A depth-first search of the graph without the instructions cut out
 	// finds a cycle as an edge to an instruction that it has not left. Its
-	// stack is as deep as the code is long, so an entry is small, and the
-	// successors are found again at each step.
-	type visit struct {
-		pc   int32
-		next int8
-	}
-	var stack []visit
+	// stack is as deep as the code is long, so an entry (marshalLoopVisit) is
+	// small.
 	for root := range v.instrs {
 		if state[root] != reached || cut(root) {
 			continue
 		}
 		state[root] = open
-		stack = append(stack[:0], visit{pc: int32(root)})
+		stack = append(stack[:0], marshalLoopVisit{pc: int32(root)})
 		for len(stack) > 0 {
 			f := &stack[len(stack)-1]
-			out, k := succ(int(f.pc))
-			if int(f.next) == k {
+			if f.next == nsucc[f.pc] {
 				state[f.pc] = done
 				stack = stack[:len(stack)-1]
 				continue
 			}
-			to := out[f.next]
+			to := int(succs[3*int(f.pc)+int(f.next)])
 			f.next++
 			if cut(to) {
 				continue
@@ -1790,7 +1946,7 @@ func (v *marshalVerifier) checkLoops() error {
 				return fmt.Errorf("bytecode: instruction %d (%s): goes back to %d, in a loop without JumpBackward or Yield", f.pc, v.instrs[f.pc].Op, to)
 			case reached:
 				state[to] = open
-				stack = append(stack, visit{pc: int32(to)})
+				stack = append(stack, marshalLoopVisit{pc: int32(to)})
 			}
 		}
 	}
@@ -1800,17 +1956,8 @@ func (v *marshalVerifier) checkLoops() error {
 // handlerOf returns the entry of the exception table of the instruction
 // at pc, or nil (get_exception_handler).
 func (v *marshalVerifier) handlerOf(pc int) *bytecode.Handler {
-	lo, hi := 0, len(v.handlers)
-	for lo < hi {
-		mid := (lo + hi) / 2
-		if int(v.handlers[mid].End) <= pc {
-			lo = mid + 1
-		} else {
-			hi = mid
-		}
-	}
-	if lo < len(v.handlers) && int(v.handlers[lo].Start) <= pc && pc < int(v.handlers[lo].End) {
-		return &v.handlers[lo]
+	if i := v.hidx[pc]; i >= 0 {
+		return &v.handlers[i]
 	}
 	return nil
 }
@@ -1821,10 +1968,14 @@ func (v *marshalVerifier) verify() error {
 	// The blocks: an instruction starts one when something jumps to it,
 	// when it is the target of a handler, or when the instruction before
 	// it jumps or ends.
-	leader := make([]bool, n+1)
+	leader := marshalZeroed(v.leader, n+1)
+	v.leader = leader
 	leader[0] = true
+	hasPrep := false
 	for pc, in := range v.instrs {
 		switch in.Op {
+		case bytecode.OpIntrinsic2:
+			hasPrep = hasPrep || in.C == INTRINSIC_PREP_RERAISE_STAR
 		case bytecode.OpJump, bytecode.OpJumpBackward:
 			leader[in.A] = true
 			leader[pc+1] = true
@@ -1841,7 +1992,7 @@ func (v *marshalVerifier) verify() error {
 	for _, h := range v.handlers {
 		leader[h.Target] = true
 	}
-	v.blockOf = make([]int32, n)
+	v.blockOf = marshalResize(v.blockOf, n)
 	for pc := 0; pc < n; pc++ {
 		if leader[pc] {
 			v.starts = append(v.starts, int32(pc))
@@ -1850,12 +2001,9 @@ func (v *marshalVerifier) verify() error {
 	}
 	nblocks := len(v.starts)
 
-	v.work = make([]aval, v.nregs)
-	v.stamp = make([]uint32, v.nregs)
-	v.read = make([]bool, v.nregs)
-	v.siteElems = make(map[int32]uint16)
-	v.siteEscaped = make(map[int32]bool)
-	v.constTuples = make(map[*Object]aval)
+	v.work = marshalResize(v.work, v.nregs)
+	v.stamp = marshalZeroed(v.stamp, v.nregs)
+	v.read = marshalZeroed(v.read, v.nregs)
 
 	// The registers of the blocks' states: those that a block reads before
 	// it writes them. A block reads the others only after it writes them.
@@ -1874,9 +2022,10 @@ func (v *marshalVerifier) verify() error {
 
 	// The states of the blocks, from the state of a new frame.
 	v.mode = vmFlow
-	v.in = make([][]aval, nblocks)
-	v.dirty = make([]bool, nblocks)
-	entry := make([]aval, len(v.gRegs))
+	v.in = marshalZeroed(v.in, nblocks)
+	v.states = marshalResize(v.states, nblocks*len(v.gRegs))
+	v.dirty = marshalZeroed(v.dirty, nblocks)
+	entry := v.blockState(0)
 	for i, r := range v.gRegs {
 		switch {
 		case v.isCellReg(r):
@@ -1887,7 +2036,7 @@ func (v *marshalVerifier) verify() error {
 			entry[i] = avNull
 		}
 	}
-	v.in[0], v.dirty[0] = entry, true
+	v.dirty[0] = true
 	// The work of a pass over the blocks, and the passes that may take.
 	for pc := range v.instrs {
 		if v.handlerOf(pc) != nil {
@@ -1913,7 +2062,12 @@ func (v *marshalVerifier) verify() error {
 		}
 	}
 
-	// The lists of INTRINSIC_PREP_RERAISE_STAR.
+	// The lists of INTRINSIC_PREP_RERAISE_STAR. The last run of each block
+	// above checked the instructions in its final state, so vmFinal only
+	// follows the lists, which code without the intrinsic does not need.
+	if !hasPrep {
+		return v.err
+	}
 	v.mode = vmFinal
 	for b := 0; b < nblocks; b++ {
 		if v.in[b] != nil {
