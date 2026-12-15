@@ -367,7 +367,13 @@ func weakref_richcompare(ts *ThreadState, self, other Value, op int) Value {
 		return Py_NotImplemented
 	}
 	obj := _PyWeakref_GET_REF(self)
-	other_obj := _PyWeakref_GET_REF(other)
+	// orochi: weak pointers made from the same referent are equal and
+	// return the same object, or both nil: one Value call (about 10 ns,
+	// which C's pointer read does not cost) serves both.
+	other_obj := obj
+	if _PyWeakref_CAST(self).wrObject != _PyWeakref_CAST(other).wrObject {
+		other_obj = _PyWeakref_GET_REF(other)
+	}
 	if obj.IsNULL() || other_obj.IsNULL() {
 		res := Is(self, other)
 		if op == Py_NE {
