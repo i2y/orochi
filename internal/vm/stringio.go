@@ -1258,6 +1258,9 @@ func init() {
 		layout:           layoutOfWeak(unsafe.Offsetof(stringio{}.dict), func(o *stringio) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&PyStringIO_Type)
+	// orochi: closing a StringIO frees its buffer and nothing else, so
+	// its exact instances need no finalizer (finalize.go).
+	finalizerExempt[&PyStringIO_Type] = struct{}{}
 }
 
 /* --- The documentation (Modules/_io/stringio.c, clinic) -------------- */

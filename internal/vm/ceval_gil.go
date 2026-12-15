@@ -365,6 +365,12 @@ func update_eval_breaker_for_thread(interp *Interpreter, tstate *ThreadState) {
 		}
 	}
 
+	// orochi: finalizers that Go queued while no thread of the interpreter
+	// held the GIL wait for one that does (finalize.go).
+	if interp.fin.nqueued.Load() != 0 {
+		_Py_set_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
+	}
+
 	// _PY_CALLS_TO_DO_BIT was derived from other state above, so the only bits
 	// we copy from our interpreter's state are the instrumentation version.
 	// orochi: there is no instrumentation version (see the top of the

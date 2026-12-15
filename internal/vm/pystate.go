@@ -139,6 +139,10 @@ type Interpreter struct {
 	asyncioTasksHead    asyncioTaskNode
 	asyncioTaskNodeFree *asyncioTaskNode
 
+	// fin is the state of the finalizers of the interpreter's objects
+	// (finalize.go).
+	fin finalizerState
+
 	// typeCache is the type attribute lookup cache (interp->types.type_cache,
 	// typeobject.go).
 	typeCache typeCache

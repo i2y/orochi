@@ -1,0 +1,427 @@
+// Finalization (PEP 442) of orochi's objects: the parts of CPython 3.14.6's
+// Objects/object.c (PyObject_CallFinalizer, PyObject_CallFinalizerFromDealloc),
+// Python/gc.c (finalize_garbage, PyObject_GC_IsFinalized, _PyGC_FINALIZED) and
+// Python/pylifecycle.c (the module teardown of finalize_modules, which drops
+// the objects that the program still holds) that run tp_finalize.
+//
+// orochi has no reference counts: Go's collector frees objects, and nothing
+// tells Python code when an object dies. So tp_finalize (`__del__`, the
+// finalizers of files, sockets and generators) is run in three places:
+//
+//   - When Go finds a registered object unreachable. The object has a Go
+//     finalizer (runtime.SetFinalizer), which runs on a goroutine of the Go
+//     runtime that must not run Python code: it only puts the object (which
+//     the finalizer resurrects) on the interpreter's queue and sets the
+//     scheduled-collection bit of the eval breaker of its thread states. The
+//     thread that next reaches a safe point (_Py_HandlePending, as for
+//     pending calls and the weak reference callbacks) holds the GIL and
+//     calls tp_finalize of what the queue holds (runPendingFinalizers).
+//     gc.collect() runs a Go collection, waits until Go has queued the
+//     finalizers of what it found and runs the queue before it returns, as
+//     many times as it takes for the finalizers of what the first round
+//     freed (an object that holds another with a finalizer) and for the
+//     callbacks of the weak references of the objects finalized.
+//   - At the finalization of the interpreter (Py_FinalizeEx): every object
+//     that has a finalizer and is still alive is finalized, in the order
+//     of finalizeLiveObjects. A registry of weak pointers holds them.
+//     Objects of reference cycles that contain an object with a Go
+//     finalizer are never freed by Go (SetFinalizer's rule: a cycle that
+//     includes a block with a finalizer is not collected), so this is
+//     where their finalizers run, at the point where CPython's module
+//     teardown would drop them.
+//   - Nowhere else: an object whose finalizer is queued is finalized at
+//     most once (the finalized set), as CPython's _PyGC_FINALIZED flag
+//     says.
+//
+// How this differs from CPython (DESIGN.md, "Finalization"):
+//   - An object with a finalizer that is part of a reference cycle is
+//     never freed, and its finalizer does not run before the interpreter
+//     is finalized. CPython 3.4 and later finalize such cycles.
+//   - A finalizer runs at a safe point of some thread, after Go's collector
+//     found the object, not at the moment the last reference goes.
+//   - The weak references to an object: Go clears a weak pointer to an
+//     object with a finalizer when it queues the finalizer, where CPython
+//     clears the weak references of a non-cyclic object after its
+//     tp_finalize. finalizeObject points the weak references of the object
+//     back at it before the finalizer runs and leaves them pointing at it
+//     (Go clears them when the object is next found unreachable, whatever
+//     the finalizer did), so the finalizer sees them alive and an object it
+//     resurrects keeps them. Their callbacks run after the finalizer, at
+//     the collection that follows it (runtime.AddCleanup, which waits for
+//     the finalizer), as CPython's do. Between the finalizer's run and that
+//     collection, a weak reference to an object that did not resurrect
+//     itself still returns it; CPython's returns None.
+//   - An object whose type gets a finalizer after the object was made
+//     (`C.__del__ = f`) is not registered, so its finalizer never runs.
+//   - Futures and tasks of asyncio (FutureObj_finalize, TaskObj_finalize)
+//     are not registered.
+
+package vm
+
+import (
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+	"weak"
+)
+
+// finKind says what kind of object has a finalizer, which orders the
+// finalization at the interpreter's exit.
+type finKind uint8
+
+const (
+	// finNone is an object whose finalizer is not run (the asyncio futures
+	// and tasks, whose reports orochi does not make).
+	finNone finKind = iota
+	// finDel is an object of a type with a `__del__` (slot_tp_finalize).
+	finDel
+	// finIO is an object of an io type, which is finalized after the
+	// other objects, newest first: an io object made later holds one made
+	// earlier (a TextIOWrapper holds a BufferedWriter that holds a
+	// FileIO), and its close() flushes into it.
+	finIO
+	// finOther is a socket, a generator or another object.
+	finOther
+)
+
+// finalizerKinds maps the tp_finalize functions of the static types that
+// have registered one (registerFinalizerKind) to their kind.
+var finalizerKinds = map[unsafe.Pointer]finKind{}
+
+// registerFinalizerKind makes the objects of a type whose tp_finalize is f
+// registered for finalization, with kind. It is called from init functions.
+func registerFinalizerKind(f destructor, kind finKind) {
+	finalizerKinds[funcPtr(f)] = kind
+}
+
+// finalizerExempt are the types whose exact instances need no finalizer
+// (io.BytesIO and io.StringIO: closing them frees memory only); their
+// subclasses do.
+var finalizerExempt = map[*TypeObject]struct{}{}
+
+// finalizerKindOf returns the kind of the objects of t, which has a
+// tp_finalize.
+func finalizerKindOf(t *TypeObject) finKind {
+	f := t.TpFinalize
+	if isFunc(f, slot_tp_finalize) {
+		return finDel
+	}
+	kind, ok := finalizerKinds[funcPtr(f)]
+	if !ok {
+		return finNone
+	}
+	if kind == finIO {
+		if _, exempt := finalizerExempt[t]; exempt {
+			return finNone
+		}
+	}
+	return kind
+}
+
+// finEntry is an entry of the registry of the objects with finalizers.
+type finEntry struct {
+	wp   weak.Pointer[Object]
+	seq  uint64
+	kind finKind
+	// goFinalizer is set when the object has a Go finalizer, which the
+	// finalization at exit takes off.
+	goFinalizer bool
+}
+
+// finalizerState is the state of the finalizers of an interpreter
+// (interp.fin).
+type finalizerState struct {
+	// mu guards queue and running: the finalizers of Go's runtime append
+	// to queue from their goroutine.
+	mu sync.Mutex
+	// queue holds the objects whose Go finalizers have run, which wait for
+	// a thread of the interpreter to call their tp_finalize.
+	queue []*Object
+	// running is set while a thread calls the finalizers of the queue. A
+	// nested runPendingFinalizers, reached when a finalizer's own frame
+	// checks the eval breaker, returns instead of running the next
+	// finalizers inside the first one.
+	running bool
+	// nqueued is len(queue), which a thread that takes the GIL reads.
+	nqueued atomic.Int32
+
+	// The rest is guarded by the GIL.
+
+	// registry holds a weak pointer to each object that has a finalizer,
+	// oldest first. Dead entries are dropped when it grows.
+	registry []finEntry
+	nextSeq  uint64
+	// stdioSeq is the last sequence number made before the standard
+	// streams were made: finalizeLiveObjects leaves what has a number up
+	// to it for after the modules are gone.
+	stdioSeq uint64
+	// goFinalizer is the function that the Go finalizers of the
+	// interpreter's objects call.
+	goFinalizer func(*Object)
+}
+
+// finalizedObjects is the set of the objects whose tp_finalize has run (the
+// weak keys; entries of freed objects are dropped as the set grows):
+// CPython's _PyGC_FINALIZED flag, which orochi's objects have no room for.
+var finalizedObjects struct {
+	sync.Mutex
+	set     map[weak.Pointer[Object]]struct{}
+	pruneAt int
+}
+
+// markFinalized records that obj has been finalized.
+func markFinalized(obj Value) {
+	f := &finalizedObjects
+	f.Lock()
+	if f.set == nil {
+		f.set = make(map[weak.Pointer[Object]]struct{})
+		f.pruneAt = 1024
+	}
+	if len(f.set) >= f.pruneAt {
+		for wp := range f.set {
+			if wp.Value() == nil {
+				delete(f.set, wp)
+			}
+		}
+		f.pruneAt = max(1024, 2*len(f.set))
+	}
+	f.set[weak.Make(obj.O)] = struct{}{}
+	f.Unlock()
+}
+
+// isFinalizedObject reports whether obj has been finalized.
+func isFinalizedObject(obj Value) bool {
+	f := &finalizedObjects
+	f.Lock()
+	defer f.Unlock()
+	if len(f.set) == 0 {
+		return false
+	}
+	_, ok := f.set[weak.Make(obj.O)]
+	return ok
+}
+
+// _PyGC_FINALIZED reports whether tp_finalize of obj has run. (orochi:
+// CPython's is a flag of the collector's header of the object.)
+func _PyGC_FINALIZED(obj Value) bool { return isFinalizedObject(obj) }
+
+// finalizerAllocated registers obj, a new instance of t, which has a
+// tp_finalize (PyType_GenericAlloc calls it), when its finalizer is one to
+// run.
+func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
+	kind := finalizerKindOf(t)
+	if kind == finNone {
+		return
+	}
+	registerFinalizer(ts, obj, kind, false)
+}
+
+// registerFinalizer registers obj, an object whose type has a tp_finalize,
+// of the given kind, with the interpreter of ts. goFinalizer says whether
+// to give it a Go finalizer, which queues it for finalization when Go finds
+// it unreachable; without one the object is finalized only at the
+// interpreter's exit, if it is then alive.
+func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer bool) {
+	fs := &ts.interp.fin
+	if len(fs.registry) == cap(fs.registry) && len(fs.registry) >= 64 {
+		fs.compactRegistry()
+	}
+	fs.nextSeq++
+	fs.registry = append(fs.registry, finEntry{
+		wp: weak.Make(obj.O), seq: fs.nextSeq, kind: kind, goFinalizer: goFinalizer,
+	})
+	if goFinalizer {
+		runtime.SetFinalizer(obj.O, fs.goFunc(ts.interp))
+	}
+}
+
+// compactRegistry drops the entries of freed and queued objects.
+func (fs *finalizerState) compactRegistry() {
+	live := fs.registry[:0]
+	for _, e := range fs.registry {
+		if e.wp.Value() != nil {
+			live = append(live, e)
+		}
+	}
+	clear(fs.registry[len(live):])
+	fs.registry = live
+}
+
+// goFunc returns the function that the Go finalizers of interp's objects
+// call.
+func (fs *finalizerState) goFunc(interp *Interpreter) func(*Object) {
+	if fs.goFinalizer == nil {
+		wi := interpreterWeakPointer(interp)
+		fs.goFinalizer = func(o *Object) { finalizerEnqueue(wi, o) }
+	}
+	return fs.goFinalizer
+}
+
+// finalizerEnqueue is what the Go finalizer of an object does: it runs on a
+// goroutine of the Go runtime, so it only queues the object and schedules
+// the queue's run on the interpreter's threads.
+func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object) {
+	interp := wi.Value()
+	if interp == nil {
+		return
+	}
+	fs := &interp.fin
+	fs.mu.Lock()
+	first := len(fs.queue) == 0
+	fs.queue = append(fs.queue, o)
+	fs.nqueued.Store(int32(len(fs.queue)))
+	fs.mu.Unlock()
+	if first {
+		HEAD_LOCK(interp)
+		for t := interp.threads.head; t != nil; t = t.next {
+			_Py_ScheduleGC(t)
+		}
+		HEAD_UNLOCK(interp)
+	}
+}
+
+// runPendingFinalizers calls tp_finalize of the objects that the Go
+// finalizers have queued, on ts, a thread of their interpreter that holds
+// the GIL (_Py_RunGC and gc.collect() call it). It returns the number of
+// objects finalized. A finalizer can itself reach the eval breaker and so
+// _Py_RunGC again; that nested call returns while this one runs, and the
+// objects queued meanwhile are run here, in order.
+func runPendingFinalizers(ts *ThreadState) int {
+	fs := &ts.interp.fin
+	fs.mu.Lock()
+	if fs.running || len(fs.queue) == 0 {
+		fs.mu.Unlock()
+		return 0
+	}
+	fs.running = true
+	fs.mu.Unlock()
+	defer func() {
+		fs.mu.Lock()
+		fs.running = false
+		fs.mu.Unlock()
+	}()
+	n := 0
+	for {
+		fs.mu.Lock()
+		batch := fs.queue
+		fs.queue = nil
+		fs.nqueued.Store(0)
+		fs.mu.Unlock()
+		if len(batch) == 0 {
+			return n
+		}
+		for i, o := range batch {
+			batch[i] = nil
+			finalizeObject(ts, Value{O: o})
+			n++
+		}
+	}
+}
+
+// finalizeObject calls tp_finalize of obj unless it has been called
+// already (PyObject_CallFinalizer: tp_finalize is called once).
+func finalizeObject(ts *ThreadState, obj Value) {
+	tp := Py_TYPE(obj)
+	if tp.TpFinalize == nil || isFinalizedObject(obj) {
+		return
+	}
+	finalizerRestoreWeakrefs(ts, obj)
+	tp.TpFinalize(ts, obj)
+	markFinalized(obj)
+}
+
+// finalizerRestoreWeakrefs points the weak references to obj, which Go
+// cleared when it queued obj's finalizer, back at obj (see the top of the
+// file).
+func finalizerRestoreWeakrefs(ts *ThreadState, obj Value) {
+	if !_PyType_SUPPORTS_WEAKREFS(Py_TYPE(obj)) {
+		return
+	}
+	list := *_PyObject_GET_WEAKREFS_LISTPTR(ts, obj)
+	if list == nil {
+		return
+	}
+	var wp weak.Pointer[Object]
+	for i := range list.refs {
+		wr := list.refs[i].Value()
+		if wr == nil || wr.wrObject == (weak.Pointer[Object]{}) || wr.wrObject.Value() != nil {
+			continue
+		}
+		if wp == (weak.Pointer[Object]{}) {
+			wp = weak.Make(obj.O)
+		}
+		wr.wrObject = wp
+	}
+}
+
+// finalizeLiveObjects finalizes the objects of ts's interpreter that are
+// registered, still alive and have a sequence number above after (the
+// finalization of the interpreter: Py_FinalizeEx, where CPython's module
+// teardown drops what the program holds). It runs the queued finalizers
+// first, and again for what the finalizers register while it runs.
+//
+// The order: the objects other than io objects, oldest first (CPython
+// drops the globals of a module in the order of the module's dict, and
+// collects cycles in the order the objects were made), then the io
+// objects, newest first, so that a TextIOWrapper is closed (and flushed
+// into its BufferedWriter) before the BufferedWriter and the FileIO under
+// it are.
+func finalizeLiveObjects(ts *ThreadState, after uint64) {
+	fs := &ts.interp.fin
+	done := after
+	for round := 0; round < 100; round++ {
+		runPendingFinalizers(ts)
+		var others, ios []Value
+		last := done
+		for _, e := range fs.registry {
+			if e.seq <= done {
+				continue
+			}
+			if e.seq > last {
+				last = e.seq
+			}
+			o := e.wp.Value()
+			if o == nil {
+				continue
+			}
+			v := Value{O: o}
+			if e.goFinalizer {
+				runtime.SetFinalizer(o, nil)
+			}
+			if e.kind == finIO {
+				ios = append(ios, v)
+			} else {
+				others = append(others, v)
+			}
+		}
+		if last == done && len(others) == 0 && len(ios) == 0 {
+			return
+		}
+		done = last
+		for _, v := range others {
+			finalizeObject(ts, v)
+		}
+		for i := len(ios) - 1; i >= 0; i-- {
+			finalizeObject(ts, ios[i])
+		}
+	}
+}
+
+// finalizerQueueLen is the number of objects waiting for their finalizers.
+func (fs *finalizerState) finalizerQueueLen() int { return int(fs.nqueued.Load()) }
+
+// finalizeCollected runs the finalizers that a collection queued, as
+// gc.collect() does: while finalizers run, the objects they release are
+// collected again, which queues the finalizers of the objects that those
+// objects held and, for the weak references to the finalized objects, their
+// callbacks (see the top of the file).
+func finalizeCollected(ts *ThreadState) {
+	for round := 0; round < 50; round++ {
+		if runPendingFinalizers(ts) == 0 {
+			return
+		}
+		python_sweep_all_frames(ts)
+		collectGoGarbage()
+	}
+}

@@ -1017,6 +1017,10 @@ func init() {
 		TpBase:    &PyIOBase_Type,
 	}
 	registerStaticType(&PyRawIOBase_Type)
+
+	// orochi: the io objects are finalized (closed) when Go frees them
+	// and at the interpreter's exit (finalize.go).
+	registerFinalizerKind(iobase_finalize, finIO)
 }
 
 /* --- The documentation (Modules/_io/iobase.c, clinic) ---------------- */

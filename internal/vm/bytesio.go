@@ -1437,6 +1437,9 @@ func init() {
 		layout:           layoutOfWeak(unsafe.Offsetof(bytesio{}.dict), func(o *bytesio) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&PyBytesIO_Type)
+	// orochi: closing a BytesIO frees its buffer and nothing else, so its
+	// exact instances need no finalizer (finalize.go).
+	finalizerExempt[&PyBytesIO_Type] = struct{}{}
 
 	PyBytesIOBuffer_Type = TypeObject{
 		TpName:      "_io._BytesIOBuffer",

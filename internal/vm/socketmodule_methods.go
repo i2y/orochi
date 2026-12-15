@@ -2137,6 +2137,9 @@ func init() {
 		layout: layoutOf[PySocketSockObject](0),
 	}
 	registerStaticType(&sock_type)
+	// orochi: a socket that is freed while open warns and is closed, and
+	// one that is open at the interpreter's exit is too (finalize.go).
+	registerFinalizerKind(sock_finalize, finOther)
 }
 
 // binaryNativeUint32 reads the C unsigned int at the start of b.

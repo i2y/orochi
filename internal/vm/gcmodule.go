@@ -13,13 +13,17 @@
 // object that nothing reaches, cycles included. So:
 //
 //   - gc.collect() runs Go's collector (runtime.GC), waits until Go has run
-//     the cleanups of the objects it found unreachable (a second at most),
-//     and calls the callbacks of their weak references that are still
-//     alive (weakrefobject.go). It collects once: an object that a
-//     callback drops dies at the next collection, where CPython frees it
-//     at once. It returns 0, and get_stats() counts 0 collected and 0
-//     uncollectable objects: Go does not tell which objects it freed. The
-//     callbacks of gc.callbacks run, with those counts.
+//     the cleanups of the objects it found unreachable and the finalizers
+//     of those that have one (a second at most), calls tp_finalize of the
+//     latter (finalize.go) and then the callbacks of the weak references
+//     to the objects that died (weakrefobject.go). It collects again as
+//     long as finalizers ran, so that the objects they released are
+//     finalized and their weak references' callbacks run; otherwise it
+//     collects once: an object that a callback drops dies at the next
+//     collection, where CPython frees it at once. It returns 0, and
+//     get_stats() counts 0 collected and 0 uncollectable objects: Go does
+//     not tell which objects it freed. The callbacks of gc.callbacks run,
+//     with those counts.
 //   - Nothing collects automatically: enable(), disable() and isenabled()
 //     keep the flag and set_threshold() the thresholds, which change
 //     nothing. Go's collector runs as it sees fit, disable() or not, and so
@@ -41,7 +45,9 @@
 //     of untracked items, as CPython's does, and the tuples that CPython
 //     makes with PyTuple_New, tracked until a collection, count as made
 //     from their items.
-//   - is_finalized() is False: nothing calls tp_finalize.
+//   - is_finalized() is True for an object whose tp_finalize has run
+//     (finalize.go keeps the set; CPython has a flag in the object's GC
+//     header) and False for any other.
 //   - The state of an interpreter's collector is set up on its first use
 //     (get_gc_state) where the interpreter's creation has not: nothing
 //     calls _PyGC_InitState yet (CPython's init_interpreter does), and an
@@ -407,6 +413,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	// their weak references, calling the callbacks and finalizers and
 	// clearing the objects.
 	collectGoGarbage()
+	finalizeCollected(ts)
 	runPendingWeakrefCallbacks(ts)
 
 	if gcstate.debug&_PyGC_DEBUG_STATS != 0 {
@@ -442,29 +449,44 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 
 // collectGoGarbage runs Go's collector and waits until Go has run the
 // cleanups of the objects that it found unreachable, which queue the lists
-// of their weak references (weakrefListCleanup), a second at most: a
-// cleanup that takes longer, say one of another package that blocks,
-// leaves the lists after it to a later collection. (orochi's.)
+// of their weak references (weakrefListCleanup), and the finalizers of the
+// objects with Go finalizers, which queue them for tp_finalize
+// (finalizerEnqueue), a second at most: a cleanup or finalizer that takes
+// longer, say one of another package that blocks, leaves the ones after it
+// to a later collection. (orochi's.)
 func collectGoGarbage() {
 	// runtime.GC returns once the collection has swept the heap, when the
-	// cleanups of the unreachable objects are queued; a cleanup counts as
-	// executed once it has run.
+	// cleanups and finalizers of the unreachable objects are queued; one
+	// counts as executed once it has run.
 	runtime.GC()
 	samples := []metrics.Sample{
 		{Name: "/gc/cleanups/queued:cleanups"},
 		{Name: "/gc/cleanups/executed:cleanups"},
+		{Name: "/gc/finalizers/queued:finalizers"},
+		{Name: "/gc/finalizers/executed:finalizers"},
 	}
 	metrics.Read(samples)
-	if samples[0].Value.Kind() != metrics.KindUint64 {
-		return
+	var queued [2]uint64
+	for i := range queued {
+		if samples[2*i].Value.Kind() != metrics.KindUint64 {
+			return
+		}
+		queued[i] = samples[2*i].Value.Uint64()
 	}
-	queued := samples[0].Value.Uint64()
 	deadline := time.Now().Add(time.Second)
-	for samples[1].Value.Kind() == metrics.KindUint64 &&
-		samples[1].Value.Uint64() < queued &&
-		time.Now().Before(deadline) {
+	for {
+		pending := false
+		for i := range queued {
+			v := samples[2*i+1].Value
+			if v.Kind() == metrics.KindUint64 && v.Uint64() < queued[i] {
+				pending = true
+			}
+		}
+		if !pending || !time.Now().Before(deadline) {
+			return
+		}
 		time.Sleep(50 * time.Microsecond)
-		metrics.Read(samples[1:])
+		metrics.Read(samples)
 	}
 }
 
@@ -627,6 +649,7 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // (runPendingWeakrefCallbacks in weakrefobject.go), enabled or not, as
 // CPython calls those of referents that reference counting frees.
 func _Py_RunGC(tstate *ThreadState) {
+	runPendingFinalizers(tstate)
 	runPendingWeakrefCallbacks(tstate)
 }
 
@@ -663,10 +686,6 @@ func _PyObject_GC_IS_TRACKED(obj Value) bool {
 	}
 	return true
 }
-
-// _PyGC_FINALIZED reports whether the collector has called the finalizer
-// of obj. orochi: nothing calls tp_finalize.
-func _PyGC_FINALIZED(obj Value) bool { return false }
 
 // PyObject_GC_IsTracked reports (1) whether the collector tracks obj.
 func PyObject_GC_IsTracked(obj Value) int {

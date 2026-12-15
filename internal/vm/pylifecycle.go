@@ -50,9 +50,12 @@
 //     those of sys and builtins last) and the import state, clears the
 //     interpreter state that its modules keep (see interpreter_clear) and
 //     calls the functions of Py_AtExit. It does not delete the
-//     interpreter, which Go's collector frees once the run is over. There
-//     are no reference counts: an object is not deallocated or finalized
-//     (__del__) when its last reference goes, and a collection runs Go's
+//     interpreter, which Go's collector frees once the run is over. Before
+//     the modules are destroyed, and again after the interpreter is cleared,
+//     it finalizes the objects that are still alive and have a finalizer
+//     (`__del__`, flushing and closing files: finalizeLiveObjects in
+//     finalize.go). There are no reference counts: an object is not
+//     deallocated when its last reference goes, and a collection runs Go's
 //     collector and the callbacks of the weak references to what it freed
 //     (gcmodule.go). So a module that only sys.modules held dies at the
 //     collection that finalize_modules makes after emptying sys.modules,
@@ -1391,6 +1394,12 @@ func finalize_modules(tstate *ThreadState) {
 		finalize_modules_clear_weaklist(tstate, interp, weaklist, verbose)
 	}
 
+	// orochi: CPython's deallocation of sys.stdout and sys.stderr, which
+	// clearing the dict of sys below causes, flushes them. Go frees them
+	// when it next collects, and flushes them only if a Go finalizer has
+	// them, so flush them while they are in sys.
+	flush_std_files(tstate)
+
 	// Clear sys and builtins modules dict
 	finalize_clear_sys_builtins_dict(tstate, interp, verbose)
 
@@ -1592,6 +1601,14 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	 */
 	PyGC_Collect(tstate)
 
+	// orochi: finalize the objects that are still alive, those that the
+	// modules hold among them, which CPython's destruction of the modules
+	// below drops (and Go never frees the cycles that contain an object
+	// with a Go finalizer). Their finalizers (`__del__`, flushing and
+	// closing files) run with the modules intact. The standard streams
+	// wait until the modules are gone (finalize_modules).
+	finalizeLiveObjects(tstate, tstate.interp.fin.stdioSeq)
+
 	/* Destroy all modules */
 	_PyImport_FiniExternal(tstate, tstate.interp)
 	finalize_modules(tstate)
@@ -1638,6 +1655,13 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	finalize_interp_clear(tstate)
 	// orochi: finalize_interp_delete: Go's collector frees the
 	// interpreter.
+
+	// orochi: finalize what is left alive (see finalizeLiveObjects): the
+	// standard streams, if something kept them alive until now, and what
+	// the finalizers and the destruction of the modules made. Their
+	// finalizers find the interpreter cleared, as CPython's find it while
+	// the interpreter is cleared.
+	finalizeLiveObjects(tstate, 0)
 
 	call_ll_exitfuncs(runtime)
 
@@ -1968,6 +1992,10 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 	if _PySys_SetAttr(tstate, _Py_ID.stderr.value(), std) < 0 {
 		goto error
 	}
+
+	// orochi: the objects made so far, the streams among them, are
+	// finalized after the modules are gone (finalizeLiveObjects).
+	tstate.interp.fin.stdioSeq = tstate.interp.fin.nextSeq
 
 	goto done
 

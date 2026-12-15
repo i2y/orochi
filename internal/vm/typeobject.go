@@ -1206,6 +1206,9 @@ func PyType_GenericAlloc(ts *ThreadState, t *TypeObject, nitems int) Value {
 			ext.shape = rootShapeOfType(t)
 		}
 	}
+	if t.TpFinalize != nil {
+		finalizerAllocated(ts, t, obj)
+	}
 	return obj
 }
 
