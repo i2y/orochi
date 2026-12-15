@@ -3158,15 +3158,14 @@ handle:
 			// a program can emulate the Python main loop.
 			regs[h.Reg] = PyErr_GetRaisedException(ts)
 			pc = int(h.Target)
-			// The EXCEPTION_HANDLED callbacks see the frame at the
-			// instruction that raised (f_lineno, f_lasti) and the handler as
-			// the offset they are given, as in CPython.
-			if ts.monitoringActive && !regs[h.Reg].IsNULL() && monitoringExceptionHandled(ts, frame, pc, int(h.Reg)) != 0 {
+			if ts.monitoringActive {
+				if monitoringExceptionHandled(ts, frame, pc, int(h.Reg)) != 0 {
+					mode = loopUnwind
+					continue
+				}
+			} else {
 				frame.instrPtr = pc
-				mode = loopUnwind
-				continue
 			}
-			frame.instrPtr = pc
 			// Resume normal execution
 			goto resume
 

@@ -731,10 +731,6 @@ func monitoringArgError(ts *ThreadState, name string, want, got int) Value {
 }
 
 func monitoringIntArg(ts *ThreadState, v Value) (int, bool) {
-	if !PyLong_Check(v) {
-		PyErr_Format(ts, PyExc_TypeError, "an integer is required (got type %.200s)", Py_TYPE(v).TpName)
-		return 0, false
-	}
 	x := PyLong_AsLong(ts, v)
 	if x == -1 && PyErr_Occurred(ts) != nil {
 		return 0, false
@@ -1323,8 +1319,30 @@ func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, pc int, 
 // tool cost one test of the flag.
 // monitoringExceptionHandled fires EXCEPTION_HANDLED for the exception that
 // the handler entry stored in register reg.
+// monitoringExceptionHandled is the EXCEPTION_HANDLED event of an exception
+// that unwinding hands to the handler at pc, which keeps it in register reg.
+// It leaves the frame at pc (the handler's registers are live there). The
+// callbacks see the line of the instruction that raised as f_lineno, as in
+// CPython, whose frame is still there, and the handler as the offset.
 func monitoringExceptionHandled(ts *ThreadState, frame *_PyInterpreterFrame, pc int, reg int) int {
-	return monitoringFire(ts, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc, frame.localsplus[reg])
+	raised := frame.instrPtr
+	frame.instrPtr = pc
+	exc := frame.localsplus[reg]
+	if exc.IsNULL() {
+		return 0
+	}
+	co := asCode(frame.fExecutable)
+	if ts.tracing != 0 || monitoringToolsForLocation(ts, co, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc) == 0 {
+		return 0
+	}
+	if f := _PyFrame_GetFrameObject(frame); f != nil {
+		if line := monitoringLine(co, raised); line > 0 {
+			old := f.fLineno
+			f.fLineno = int(line)
+			defer func() { f.fLineno = old }()
+		}
+	}
+	return monitoringFire(ts, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc, exc)
 }
 
 func monitoringFireCurrentException(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int) int {
