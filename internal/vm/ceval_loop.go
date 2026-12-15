@@ -818,7 +818,13 @@ resume:
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
+							continue
+						}
+						if ce.kind == cacheAttrMethodLazyDict {
+							if lazyDictAbsent(owner, tp.layout) {
+								meth, isMeth, hit = ce.value, 1, true
+							}
 							continue
 						}
 						shapeOK := cacheShape(ce) == nil

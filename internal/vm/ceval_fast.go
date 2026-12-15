@@ -1837,7 +1837,14 @@ eval:
 						}
 						continue
 					}
-					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot {
+					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot && ce.kind != cacheAttrMethodLazyDict {
+						continue
+					}
+					if ce.kind == cacheAttrMethodLazyDict {
+						// lazyDictAbsent, written out.
+						if l := tp.layout; l.dictOffset != 0 && *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)) == nil {
+							meth, isMeth, hit = ce.value, 1, true
+						}
 						continue
 					}
 					if ce.kind == cacheAttrDictHint {

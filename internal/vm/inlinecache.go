@@ -138,6 +138,13 @@ const (
 	cacheAttrDictHint
 	cacheStoreDictHint
 
+	// A method descriptor of a type whose __dict__ pointer is a field of its
+	// own (tp_dictoffset, so no shape storage), loaded for a call from an
+	// instance that has no dict yet that could shadow it (CPython's
+	// LOAD_ATTR_METHOD_LAZY_DICT). value is the descriptor. Each hit
+	// checks that the dict is still absent (lazyDictAbsent).
+	cacheAttrMethodLazyDict
+
 	// The adaptive calls of C functions and methods (OpCallNative), named
 	// after the CPython instructions they translate. Their guards are in
 	// callNativeFast. value is the callable for the identity-guarded kinds
@@ -796,7 +803,18 @@ func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMetho
 			return plan
 		}
 		shape = ext.shape
-	} else if _PyObject_GetDictPtr(obj) != nil {
+	} else if dictptr := _PyObject_GetDictPtr(obj); dictptr != nil {
+		// A method of a type whose dict pointer is a field of its own, on
+		// an instance with no dict yet (specialize_attr_loadclassattr's
+		// LOAD_ATTR_METHOD_LAZY_DICT): without shape storage, no dict means
+		// no instance attribute at all.
+		if forMethod && *dictptr == nil && !layoutHasManagedExtDict(tp.layout) &&
+			!descr.IsNULL() && _PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR) {
+			plan.kind = cacheAttrMethodLazyDict
+			plan.value = descr
+			plan.index = -1
+			return plan
+		}
 		// An instance dict can shadow the class attribute later even when it
 		// is empty now. Only a type with no dict pointer at all proves the
 		// absence of a shadowing entry. An attribute that the dict holds
@@ -1002,6 +1020,15 @@ func loadAttrCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineCac
 	return value
 }
 
+// lazyDictAbsent reports whether obj, of a type with layout l whose
+// __dict__ pointer is a field of its own, has no dict yet (CPython's
+// _CHECK_ATTR_METHOD_LAZY_DICT). The cache's type guard has checked the
+// type.
+func lazyDictAbsent(obj Value, l *layout) bool {
+	return l != nil && l.dictOffset != 0 &&
+		*(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)) == nil
+}
+
 // loadMethodCacheHit resolves a method load through c. The result protocol
 // is _PyObject_GetMethod's: 1 means the unbound method and owner pair.
 func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, method *Value) (isMeth int, ok bool) {
@@ -1062,6 +1089,12 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 		if ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value()); ep != nil {
 			*method = ep.meValue
 			return 0, true
+		}
+
+	case cacheAttrMethodLazyDict:
+		if lazyDictAbsent(obj, Py_TYPE(obj).layout) {
+			*method = c.value
+			return 1, true
 		}
 
 	default:
