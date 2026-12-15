@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 //
-// Go translation of xz 5.8.5's liblzma common/auto_decoder.c, without the
-// optional lzip decoder.
+// Go translation of xz 5.8.5's liblzma common/auto_decoder.c.
 
 package lzma
 
@@ -26,17 +25,33 @@ func autoDecode(coderAny any, in []byte, inPos *int, inSize int, out []byte, out
 		if *inPos >= inSize {
 			return OK
 		}
+		// Update the sequence now, because we want to continue from
+		// autoSeqCode even if we return some *Check.
 		coder.sequence = autoSeqCode
-		var ret Ret
-		if in[*inPos] == 0xfd {
-			ret = streamDecoderInit(&coder.next, coder.memlimit, coder.flags)
-		} else {
-			ret = aloneDecoderInit(&coder.next, coder.memlimit, true)
-		}
-		if ret != OK {
-			return ret
-		}
-		if in[*inPos] != 0xfd {
+
+		// Detect the file format. .xz files start with 0xFD which cannot
+		// be the first byte of .lzma (LZMA_Alone) format. The .lz format
+		// starts with 0x4C which could be the first byte of a .lzma file
+		// but luckily it would mean lc/lp/pb being 4/3/1 which liblzma
+		// doesn't support because lc + lp > 4. So using just 0x4C to
+		// detect .lz is OK here.
+		switch in[*inPos] {
+		case 0xFD:
+			if ret := streamDecoderInit(&coder.next, coder.memlimit, coder.flags); ret != OK {
+				return ret
+			}
+		case 0x4C:
+			if ret := lzipDecoderInit(&coder.next, coder.memlimit, coder.flags); ret != OK {
+				return ret
+			}
+		default:
+			if ret := aloneDecoderInit(&coder.next, coder.memlimit, true); ret != OK {
+				return ret
+			}
+
+			// If the application wants to know about missing integrity
+			// check or about the check in general, we need to handle it
+			// here, because LZMA_Alone decoder doesn't accept any flags.
 			if coder.flags&TellNoCheck != 0 {
 				return NoCheck
 			}

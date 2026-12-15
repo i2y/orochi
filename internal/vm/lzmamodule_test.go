@@ -230,7 +230,7 @@ for memlimit in [0, 1, 1000, hi - 1, hi, 2**64 - 1]:
     show(('memlimit', memlimit), lambda m=memlimit: lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=m).decompress(small))
 
 for path in sorted(glob.glob('../../third_party/xz/tests/files/*')):
-    if not (path.endswith('.xz') or path.endswith('.lzma')):
+    if not path.endswith(('.xz', '.lzma', '.lz')):
         continue
     payload = open(path, 'rb').read()
     try:
@@ -507,5 +507,87 @@ for seed in range(40):
         states.append((type(e).__name__, str(e)))
     joined = b''.join(out)
     print('seq', seed, len(joined), joined == data[:len(joined)], d.eof, d.unused_data, len(states), hash(tuple(states)) == hash(tuple(states)), states[-3:])
+`)
+}
+
+// TestLZMALzipSameAsCPython: FORMAT_AUTO decodes .lz (lzip) data, as
+// liblzma 5.4 and later do, in one call, byte by byte and in max_length
+// chunks, with the CRC32 check reported, the memory limit and a first byte
+// 'L' after another stream.
+func TestLZMALzipSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import lzma, glob, os
+
+def show(label, f):
+    try:
+        print(label, repr(f()))
+    except Exception as e:
+        print(label, type(e).__name__, str(e))
+
+def attrs(d):
+    return (d.eof, d.unused_data, d.check, d.needs_input)
+
+files = sorted(glob.glob('../../third_party/xz/tests/files/*.lz'))
+print(len(files))
+for path in files:
+    name = os.path.basename(path)
+    data = open(path, 'rb').read()
+    show((name, 'decompress'), lambda: lzma.decompress(data))
+    show((name, 'xz'), lambda: lzma.decompress(data, format=lzma.FORMAT_XZ))
+    show((name, 'alone'), lambda: lzma.decompress(data, format=lzma.FORMAT_ALONE))
+    def one():
+        d = lzma.LZMADecompressor()
+        return d.decompress(data), attrs(d)
+    show((name, 'one'), one)
+    def bytewise():
+        d = lzma.LZMADecompressor()
+        out, checks = [], []
+        for i in range(len(data)):
+            if d.eof:
+                break
+            out.append(d.decompress(data[i:i+1]))
+            checks.append(d.check)
+        return b''.join(out), checks[:6], attrs(d)
+    show((name, 'bytewise'), bytewise)
+    def chunked():
+        d = lzma.LZMADecompressor()
+        out = [d.decompress(data, max_length=3)]
+        while not d.eof and not d.needs_input:
+            out.append(d.decompress(b'', max_length=3))
+        return out, attrs(d)
+    show((name, 'chunked'), chunked)
+
+good = open('../../third_party/xz/tests/files/good-1-v1.lz', 'rb').read()
+def ok(m):
+    try:
+        lzma.LZMADecompressor(memlimit=m).decompress(good)
+        return True
+    except lzma.LZMAError:
+        return False
+lo, hi = 1, 1 << 30
+while lo + 1 < hi:
+    mid = (lo + hi) // 2
+    if ok(mid):
+        hi = mid
+    else:
+        lo = mid
+print('lzip memthreshold', hi)
+for m in [1, hi - 1, hi]:
+    show(('memlimit', m), lambda m=m: lzma.LZMADecompressor(memlimit=m).decompress(good))
+
+xz = lzma.compress(b'hello')
+alone = lzma.compress(b'hello', format=lzma.FORMAT_ALONE)
+for tail in [b'L', b'LZ', b'LZIP', b'LZIP\x01', b'LZIP\x01\x0c', b'LZIX', b'X']:
+    def f(tail=tail):
+        d = lzma.LZMADecompressor()
+        return d.decompress(xz + tail), attrs(d)
+    show(('xz+tail', tail), f)
+    show(('decompress xz+tail', tail), lambda tail=tail: lzma.decompress(xz + tail))
+    show(('decompress alone+tail', tail), lambda tail=tail: lzma.decompress(alone + tail))
+    show(('decompress lz+tail', tail), lambda tail=tail: lzma.decompress(good + tail))
+show('lz+xz', lambda: lzma.decompress(good + xz))
+show('xz+lz', lambda: lzma.decompress(xz + good))
+show('L', lambda: lzma.decompress(b'L'))
+show('first byte L', lambda: lzma.decompress(b'L' + xz[1:]))
 `)
 }
