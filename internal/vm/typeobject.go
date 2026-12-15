@@ -712,80 +712,151 @@ func type_get_mro(ts *ThreadState, tp Value, closure any) Value {
 	return mro.value()
 }
 
-// type_set_bases is the setter of type.__bases__.
-func type_set_bases(ts *ThreadState, tp, newBases Value, closure any) int {
+// mroUndo is an entry of the list that mro_hierarchy_for_complete_type
+// keeps for type_set_bases to roll back: a type, the MRO the call set and
+// the MRO it replaced (CPython's (type, new_mro, old_mro) tuples).
+type mroUndo struct {
+	cls            *TypeObject
+	newMro, oldMro *TupleObject
+}
+
+// mro_hierarchy_for_complete_type recomputes the MRO of type and of its
+// subclasses, and records each one it set in temp: 1 if it set type's MRO,
+// 0 if a reentrant call (a custom mro()) set it, -1 on error.
+func mro_hierarchy_for_complete_type(ts *ThreadState, t *TypeObject, temp *[]mroUndo) int {
+	var oldMro *TupleObject
+	res := mro_internal(ts, t, &oldMro)
+	if res <= 0 {
+		// error / reentrance
+		return res
+	}
+	newMro := lookup_tp_mro(t)
+	*temp = append(*temp, mroUndo{t, newMro, oldMro})
+
+	// Iterate over a copy of the subclasses (subclassesOf makes one):
+	// otherwise the subclasses might be altered in the middle of the loop,
+	// for example, through a custom mro(), by invoking type_set_bases on
+	// some subclass of the type which in turn calls
+	// remove_subclass/add_subclass on this type.
+	for _, subclass := range subclassesOf(ts, t) {
+		res = mro_hierarchy_for_complete_type(ts, subclass, temp)
+		if res < 0 {
+			break
+		}
+	}
+	return res
+}
+
+// type_set_bases is the setter of type.__bases__ (CPython's
+// type_set_bases_unlocked).
+func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 	t := asType(tp)
-	if !check_set_special_type_attr(ts, t, newBases, "__bases__") {
+	// Check arguments
+	if !check_set_special_type_attr(ts, t, newBasesV, "__bases__") {
 		return -1
 	}
-	if !PyTuple_Check(newBases) {
+	if !PyTuple_Check(newBasesV) {
 		PyErr_Format(ts, PyExc_TypeError, "can only assign tuple to %s.__bases__, not %s",
-			t.TpName, Py_TYPE(newBases).TpName)
+			t.TpName, Py_TYPE(newBasesV).TpName)
 		return -1
 	}
-	nb := asTuple(newBases)
-	if len(nb.ObItem) == 0 {
+	newBases := asTuple(newBasesV)
+	if len(newBases.ObItem) == 0 {
 		PyErr_Format(ts, PyExc_TypeError, "can only assign non-empty tuple to %s.__bases__, not ()", t.TpName)
 		return -1
 	}
-	for _, ob := range nb.ObItem {
+	for _, ob := range newBases.ObItem {
 		if !PyType_Check(ob) {
 			PyErr_Format(ts, PyExc_TypeError, "%s.__bases__ must be tuple of classes, not '%s'",
 				t.TpName, Py_TYPE(ob).TpName)
 			return -1
 		}
 		base := asType(ob)
-		if PyType_IsSubtype(base, t) || (base.TpMro != nil && type_is_subtype_base_chain(base, t)) {
+		if is_subtype_with_mro(lookup_tp_mro(base), base, t) ||
+			// In case of reentering here again through a custom mro() the
+			// above check is not enough since it relies on base's MRO which
+			// would gonna be updated inside mro_internal only upon
+			// returning from the mro().
+			//
+			// However, base.TpBase has already been assigned (see below),
+			// which in turn may cause an inheritance cycle through the
+			// TpBase chain. And this is definitely not what you want to
+			// ever happen.
+			(lookup_tp_mro(base) != nil && type_is_subtype_base_chain(base, t)) {
 			PyErr_SetString(ts, PyExc_TypeError, "a __bases__ item causes an inheritance cycle")
 			return -1
 		}
 	}
+
 	// Compute the new MRO and the new base class
-	newBase := best_base(ts, nb)
+	newBase := best_base(ts, newBases)
 	if newBase == nil {
 		return -1
 	}
 	if !compatible_for_assignment(ts, t.TpBase, newBase, "__bases__") {
 		return -1
 	}
-	oldBases, oldBase := t.TpBases, t.TpBase
-	t.TpBases = nb
+
+	oldBases := lookup_tp_bases(t)
+	oldBase := t.TpBase
+	t.TpBases = newBases
 	t.TpBase = newBase
-	if mro_hierarchy(ts, t) < 0 {
-		t.TpBases, t.TpBase = oldBases, oldBase
-		mro_hierarchy(ts, t)
+
+	var temp []mroUndo
+	if mro_hierarchy_for_complete_type(ts, t, &temp) < 0 {
+		// undo: roll back the MROs this call set, newest first.
+		for i := len(temp) - 1; i >= 0; i-- {
+			u := temp[i]
+			// Do not rollback if cls has a newer version of MRO.
+			if lookup_tp_mro(u.cls) == u.newMro {
+				u.cls.TpMro = u.oldMro
+			}
+		}
+		// bail: restore the bases, unless a reentrant call replaced them.
+		if lookup_tp_bases(t) == newBases {
+			t.TpBases = oldBases
+			t.TpBase = oldBase
+		}
 		return -1
 	}
+
 	// Take no action in case if type->tp_bases has been replaced through
 	// reentrance.
-	if t.TpBases == nb {
+	res := 0
+	if lookup_tp_bases(t) == newBases {
 		// any base that was in __bases__ but now isn't, we need to remove
-		// |type| from its tp_subclasses. base/type relationships that are
-		// still in __bases__ are kept.
-		for _, b := range oldBases.ObItem {
-			remove_subclass(ts, asType(b), t)
-		}
-		for _, b := range nb.ObItem {
-			add_subclass(ts, asType(b), t)
-		}
+		// |type| from its tp_subclasses. conversely, any class now in
+		// __bases__ that wasn't needs to have |type| added to its
+		// subclasses.
+
+		// for now, sod that: just remove from all old_bases, add to all
+		// new_bases
+		remove_all_subclasses(ts, t, oldBases)
+		res = add_all_subclasses(ts, t, newBases)
+		update_all_slots(ts, t)
 	}
-	update_all_slots(ts, t)
-	return 0
+	return res
 }
 
-// mro_hierarchy recomputes the MRO of type and of its subclasses.
-func mro_hierarchy(ts *ThreadState, t *TypeObject) int {
-	res := mro_internal(ts, t, nil)
-	if res <= 0 {
-		// error / reentrance
-		return res
-	}
-	for _, s := range subclassesOf(ts, t) {
-		if mro_hierarchy(ts, s) < 0 {
-			return -1
+// add_all_subclasses records type as a subclass of each of bases.
+func add_all_subclasses(ts *ThreadState, t *TypeObject, bases *TupleObject) int {
+	res := 0
+	for _, obj := range bases.ObItem {
+		// bases tuple must only contain types
+		if add_subclass(ts, asType(obj), t) < 0 {
+			res = -1
 		}
 	}
-	return 0
+	return res
+}
+
+// remove_all_subclasses removes type from the subclasses of each of bases.
+func remove_all_subclasses(ts *ThreadState, t *TypeObject, bases *TupleObject) {
+	for _, base := range bases.ObItem {
+		if PyType_Check(base) {
+			remove_subclass(ts, asType(base), t)
+		}
+	}
 }
 
 // type_dict is type.__dict__: a mappingproxy of the type's dict.
