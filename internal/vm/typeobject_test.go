@@ -217,3 +217,23 @@ async def main():
 print(asyncio.run(main()))
 `)
 }
+
+// TestSlotCallRecursion: an instance whose class's __call__ is an instance
+// of the class calls itself without a Python frame. CPython counts each call
+// of slot_tp_call (through _PyObject_MakeTpCall) and raises RecursionError;
+// orochi overflowed the Go stack and died.
+func TestSlotCallRecursion(t *testing.T) {
+	checkSameAsCPython(t, `
+class A(object):
+    pass
+A.__call__ = A()
+try:
+    A()()
+except RecursionError:
+    print('RecursionError')
+class B:
+    def __call__(self, n):
+        return self(n - 1) if n else 'done'
+print(B()(300))
+`)
+}

@@ -948,16 +948,30 @@ func slot_tp_hash(ts *ThreadState, self Value) Py_hash_t {
 }
 
 // slot_tp_call calls the method __call__ of self.
+//
+// orochi: CPython's slot_tp_call is a tp_call, which it always calls through
+// _PyObject_MakeTpCall or _PyObject_Call, inside
+// _Py_EnterRecursiveCallTstate(" while calling a Python object"). Here it is
+// the type's vectorcall function, so it counts the recursion itself: a
+// __call__ that is an instance of the class (A.__call__ = A()) raises
+// RecursionError instead of overflowing the Go stack.
 func slot_tp_call(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	var meth Value
 	unbound := lookup_method(ts, self, _Py_ID.__call__, &meth)
 	if unbound < 0 {
 		return NULL
 	}
-	if unbound != 0 {
-		return PyObject_Vectorcall(ts, meth, prepend(self, args), kwnames)
+	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+		return NULL
 	}
-	return PyObject_Vectorcall(ts, meth, args, kwnames)
+	var res Value
+	if unbound != 0 {
+		res = PyObject_Vectorcall(ts, meth, prepend(self, args), kwnames)
+	} else {
+		res = PyObject_Vectorcall(ts, meth, args, kwnames)
+	}
+	_Py_LeaveRecursiveCallTstate(ts)
+	return res
 }
 
 // prepend returns self followed by args.
