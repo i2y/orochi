@@ -105,12 +105,14 @@ import multiprocessing.spawn
 from multiprocessing import shared_memory
 
 def child(q, conn, shmname):
-    q.put(('queue', 40 + 2))
-    conn.send(('pipe', 6 * 7))
-    conn.close()
+    # write the shared memory before the messages: the parent reads it
+    # once both have arrived
     sm = shared_memory.SharedMemory(name=shmname)
     sm.buf[:4] = b'shm\0'
     sm.close()
+    q.put(('queue', 40 + 2))
+    conn.send(('pipe', 6 * 7))
+    conn.close()
 
 if __name__ == '__main__':
 @PRELUDE@    mp.set_start_method('spawn', force=True)
