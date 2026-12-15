@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -1860,5 +1861,44 @@ func BenchmarkThreadIntSmall(b *testing.B) {
 		return nil
 	}); err != nil {
 		b.Fatal(err)
+	}
+}
+
+// TestCloseFinalizesLiveObjects: Close finalizes what the program still
+// holds, as Py_FinalizeEx does: the `__del__` of an instance runs and a file
+// that was written and never closed is flushed.
+func TestCloseFinalizesLiveObjects(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the io module is not built on windows")
+	}
+	path := filepath.Join(t.TempDir(), "unclosed.txt")
+	it := startTestInterpreter(t, nil)
+	err := it.Exec(context.Background(), `
+class A:
+    def __del__(self):
+        print("del A")
+a = A()
+f = open(`+strconv.Quote(path)+`, "w")
+f.write("flushed by Close")
+print("before Close")
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); len(data) != 0 {
+		t.Fatalf("the file has %q before Close, want nothing (buffered)", data)
+	}
+	if err := it.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := it.stdout.String(), "before Close\ndel A\n"; got != want {
+		t.Errorf("stdout %q, want %q", got, want)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "flushed by Close" {
+		t.Errorf("the file has %q after Close, want %q", data, "flushed by Close")
 	}
 }
