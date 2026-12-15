@@ -834,21 +834,32 @@ func duplicateExitBlocksWithoutLineno(instrs []bytecode.Instr, positions []bytec
 	return outI, outP, handlers
 }
 
-// resolveExitLines applies the part of duplicate_exits_without_lineno that a
-// linear sequence can express without copying blocks: no instruction that
-// leaves the frame may keep NO_LOCATION. Its line is the nearest preceding
-// line-bearing instruction. Shared exits reached from different source lines
-// still need physical duplication; that remains a departure documented at
-// optimizeRegisterSequence.
-func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position) {
-	for pc, in := range instrs {
-		if !isScopeExit(in.Op) || positions[pc].Line >= 0 {
+// resolveExitLines is guarantee_lineno_for_exits: a block that ends in a
+// return that has no location gets the line of the last block, in layout
+// order, whose last instruction has one (the first line of the code before
+// any). Other exits keep what they have: the RERAISE that ends a cleanup
+// handler has no location in CPython, and a line event at the handler would
+// be an event that CPython does not make.
+func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, firstLine int32) {
+	if len(instrs) == 0 {
+		return
+	}
+	line := firstLine
+	for _, b := range splitLineBlocks(instrs, handlers) {
+		if b.end <= b.start {
 			continue
 		}
-		for prev := pc - 1; prev >= 0; prev-- {
-			if positions[prev].Line >= 0 {
-				positions[pc] = positions[prev]
-				break
+		last := b.end - 1
+		if positions[last].Line >= 0 {
+			line = positions[last].Line
+			continue
+		}
+		if instrs[last].Op != bytecode.OpReturn {
+			continue
+		}
+		for pc := b.start; pc < b.end; pc++ {
+			if positions[pc].Line < 0 {
+				positions[pc] = bytecode.Position{Line: line, EndLine: line, Col: -1, EndCol: -1}
 			}
 		}
 	}

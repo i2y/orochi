@@ -415,7 +415,7 @@ func (c *compiler) codegenStoreTarget(t ast.ExprTy, value int32) *pyerr.Exceptio
 			return ex
 		}
 		ni := c.addopName(string(x.Attr))
-		c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, ni, value)
+		c.u.seq.emit(updateStartLocationToMatchAttr(loc, x), bytecode.OpStoreAttr, 0, obj, ni, value)
 		return nil
 	case *ast.Subscript:
 		if s, ok := twoElementSlice(x.Slice); ok {
@@ -505,8 +505,9 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 			return ex
 		}
 		ni := c.addopName(string(t.Attr))
-		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(LOC(t), bytecode.OpLoadAttr, 0, r, obj, ni); return nil }
-		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(loc, bytecode.OpStoreAttr, 0, obj, ni, r); return nil }
+		attrLoc := updateStartLocationToMatchAttr(LOC(t), t)
+		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(attrLoc, bytecode.OpLoadAttr, 0, r, obj, ni); return nil }
+		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(attrLoc, bytecode.OpStoreAttr, 0, obj, ni, r); return nil }
 	case *ast.Subscript:
 		if s, ok := twoElementSlice(t.Slice); ok {
 			// codegen_augassign: the container, the start and the stop are

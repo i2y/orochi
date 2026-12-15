@@ -41,6 +41,13 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	}
 	base := c.u.regs.allocRun(runLen)
 	loc := LOC(x)
+	// A method call whose attribute is on another line than the call starts
+	// at the attribute name (update_start_location_to_match_attr).
+	methLoc := loc
+	if at, ok := x.Func.(*ast.Attribute); ok {
+		loc = updateStartLocationToMatchAttr(loc, at)
+		methLoc = updateStartLocationToMatchAttr(LOC(at), at)
+	}
 	if at, ok := x.Func.(*ast.Attribute); ok {
 		usedSuper := false
 		if ok, ex := c.emitSuperAttr(at, base, true); ex != nil {
@@ -54,7 +61,7 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 				return ex
 			}
 			ni := c.addopName(string(at.Attr))
-			c.u.seq.emit(LOC(at), bytecode.OpLoadMethod, 0, base, obj, ni)
+			c.u.seq.emit(methLoc, bytecode.OpLoadMethod, 0, base, obj, ni)
 		}
 	} else {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
@@ -79,7 +86,7 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	} else {
 		// The tuple of keyword names is the extra register after the argument run.
 		idx := c.addConst(tupleConstStrings(kwnames))
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, base+2+int32(total), int32(idx), 0)
+		c.u.seq.emit(methLoc, bytecode.OpLoadConst, 0, base+2+int32(total), int32(idx), 0)
 		c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, int32(total))
 	}
 	return nil

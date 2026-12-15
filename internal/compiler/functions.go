@@ -255,7 +255,7 @@ func (c *compiler) codegenDefaults(args ast.ArgumentsTy, loc location) (int32, *
 		// leave no line events.
 		vals := make([]bytecode.Const, n)
 		for i, d := range args.Defaults {
-			vals[i] = constFromPython(d.(*ast.Constant).Value)
+			vals[i], _ = constantValue(d)
 		}
 		dst := c.u.regs.alloc()
 		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: vals})

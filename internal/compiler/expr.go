@@ -8,6 +8,7 @@ package compiler
 
 import (
 	"math/big"
+	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
@@ -250,7 +251,7 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		if allConstants(x.Elts) {
 			vals := make([]bytecode.Const, len(x.Elts))
 			for i, e := range x.Elts {
-				vals[i] = constFromPython(e.(*ast.Constant).Value)
+				vals[i], _ = constantValue(e)
 			}
 			idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: vals})
 			c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
@@ -324,9 +325,34 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 	return c.systemError("compiler: unhandled expression %T", e)
 }
 
+// constantValue is the constant that flowgraph.c's fold_tuple_of_constants
+// makes of an expression: a constant, or a tuple of such constants, however
+// deeply nested (each fold leaves the LOAD_CONST that the enclosing tuple's
+// fold takes).
+func constantValue(e ast.ExprTy) (bytecode.Const, bool) {
+	switch x := e.(type) {
+	case *ast.Constant:
+		return constFromPython(x.Value), true
+	case *ast.Tuple:
+		if x.Ctx != ast.Load {
+			return bytecode.Const{}, false
+		}
+		vals := make([]bytecode.Const, len(x.Elts))
+		for i, elt := range x.Elts {
+			v, ok := constantValue(elt)
+			if !ok {
+				return bytecode.Const{}, false
+			}
+			vals[i] = v
+		}
+		return bytecode.Const{Kind: bytecode.ConstTuple, Items: vals}, true
+	}
+	return bytecode.Const{}, false
+}
+
 func allConstants(xs []ast.ExprTy) bool {
 	for _, x := range xs {
-		if _, ok := x.(*ast.Constant); !ok {
+		if _, ok := constantValue(x); !ok {
 			return false
 		}
 	}
@@ -662,6 +688,30 @@ func (c *compiler) maybeAddStaticAttributeToClass(x *ast.Attribute) {
 	}
 }
 
+// updateStartLocationToMatchAttr translates update_start_location_to_match_attr:
+// if an attribute access spans multiple lines, the start of the location
+// moves to the attribute name.
+func updateStartLocationToMatchAttr(loc location, attr *ast.Attribute) location {
+	if loc.Lineno != int(attr.EndLineno) {
+		loc.Lineno = int(attr.EndLineno)
+		n := utf8.RuneCountInString(string(attr.Attr))
+		if n <= int(attr.EndColOffset) {
+			loc.ColOffset = int(attr.EndColOffset) - n
+		} else {
+			// GH-94694: somebody's compiling weird ASTs. Just drop the columns.
+			loc.ColOffset = -1
+			loc.EndColOffset = -1
+		}
+		// Make sure the end position still follows the start position, even
+		// for weird ASTs.
+		loc.EndLineno = max(loc.Lineno, loc.EndLineno)
+		if loc.Lineno == loc.EndLineno {
+			loc.EndColOffset = max(loc.ColOffset, loc.EndColOffset)
+		}
+	}
+	return loc
+}
+
 func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception {
 	loc := LOC(x)
 	c.maybeAddStaticAttributeToClass(x)
@@ -675,6 +725,7 @@ func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception 
 		return ex
 	}
 	ni := c.addopName(string(x.Attr))
+	loc = updateStartLocationToMatchAttr(loc, x)
 	switch x.Ctx {
 	case ast.Load:
 		c.u.seq.emit(loc, bytecode.OpLoadAttr, 0, dst, v, ni)
@@ -791,7 +842,7 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 		// least three elements is rebuilt from one constant tuple/frozenset.
 		vals := make([]bytecode.Const, len(xs))
 		for i, x := range xs {
-			vals[i] = constFromPython(x.(*ast.Constant).Value)
+			vals[i], _ = constantValue(x)
 		}
 		seed := bytecode.Const{Kind: bytecode.ConstTuple, Items: vals}
 		if op == bytecode.OpBuildSet {
