@@ -404,7 +404,7 @@ stMagic4:
 			goto saveStateAndReturn
 		}
 	} else {
-		s.tt = make([]uint32, s.blockSize100k*100000)
+		s.tt = getTT(s.blockSize100k)
 		if s.tt == nil {
 			retVal = BZ_MEM_ERROR
 			goto saveStateAndReturn

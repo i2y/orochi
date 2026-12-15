@@ -38,6 +38,12 @@
 //     sees them. The input buffer of a decompressor (PyMem_Malloc and
 //     PyMem_Realloc in C) is a []byte, and an allocation past
 //     allocTooLarge raises the MemoryError of C's failed allocation.
+//   - The big arrays of a stream (tt of a decompressor, arr1, arr2 and
+//     ftab of a compressor) go back to a pool in internal/bzip2 when the
+//     stream is finished (a compressor's last flush, a decompressor's
+//     end of stream or error), instead of when the object dies, so that
+//     the next stream does not allocate and clear them again; see
+//     internal/bzip2/pool.go.
 //   - Left out: the deallocators (BZ2Compressor_dealloc,
 //     BZ2Decompressor_dealloc: Go's collector frees the objects, their
 //     locks, their input buffers and the library's state, which
@@ -160,6 +166,10 @@ func bz2compress(ts *ThreadState, c *BZ2Compressor, data []byte, len_ int, actio
 
 		/* In flushing mode, stop when all buffered data has been flushed. */
 		if action == bzip2.BZ_FINISH && bzerror == bzip2.BZ_STREAM_END {
+			// orochi: the compressor is finished (flush() cannot be
+			// called again), so its arrays go back to the library's
+			// pool now; C frees them when the object dies.
+			bzip2.BZ2_bzCompressEnd(bzs)
 			break
 		}
 	}
@@ -352,10 +362,18 @@ func decompress_buf_bz2(ts *ThreadState, d *BZ2Decompressor, max_length int) Val
 		if catch_bz2_error(ts, bzret) != 0 {
 			d.bzerror = bzret
 			d.needs_input = 0 // _Py_atomic_store_char_relaxed(&d->needs_input, 0)
+			// orochi: the decompressor is unusable now (decompress()
+			// raises before it calls the library again), so tt goes
+			// back to the library's pool (C frees it when the object
+			// dies).
+			bzip2.BZ2_bzDecompressEnd(bzs)
 			goto error
 		}
 		if bzret == bzip2.BZ_STREAM_END {
 			d.eof = 1
+			// orochi: as above, for a decompressor at the end of its
+			// stream (decompress() raises EOFError from now on).
+			bzip2.BZ2_bzDecompressEnd(bzs)
 			break
 		} else if d.bzs_avail_in_real == 0 {
 			break

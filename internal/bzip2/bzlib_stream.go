@@ -43,10 +43,10 @@ func BZ2_bzCompressInit(strm *Stream, blockSize100k, verbosity, workFactor int) 
 	s := new(EState)
 	s.strm = strm
 
-	n := 100000 * blockSize100k
-	s.arr1 = make([]uint32, n)
-	s.arr2 = make([]uint32, n+BZ_N_OVERSHOOT)
-	s.ftab = make([]uint32, 65537)
+	bufs := getCompBuffers(blockSize100k)
+	s.arr1 = bufs.arr1
+	s.arr2 = bufs.arr2
+	s.ftab = bufs.ftab
 
 	s.blockNo = 0
 	s.state = BZ_S_INPUT
@@ -333,6 +333,11 @@ func BZ2_bzCompressEnd(strm *Stream) int {
 	if s.strm != strm {
 		return BZ_PARAM_ERROR
 	}
+	// orochi: the arrays go back to the pool (see pool.go); the stream
+	// must not be used again, as in C where they are freed.
+	putCompBuffers(int(s.blockSize100k), &compBuffers{arr1: s.arr1, arr2: s.arr2, ftab: s.ftab})
+	s.arr1, s.arr2, s.ftab = nil, nil, nil
+	s.ptr, s.block, s.mtfv, s.zbits = nil, nil, nil, nil
 	strm.state = nil
 	return BZ_OK
 }

@@ -391,3 +391,50 @@ show('bad mode', lambda: bz2.BZ2File(fn, 'xyz'))
 os.unlink(fn)
 `)
 }
+
+// TestBZ2InterleavedStreams runs several compressors and decompressors at
+// once, finishing them in different orders, with a stream that fails and
+// one-shot calls in between: the large arrays of a finished stream are
+// reused by the next one (internal/bzip2/pool.go), and no stream may see
+// another's, or its own after it has finished.
+func TestBZ2InterleavedStreams(t *testing.T) {
+	checkSameAsCPython(t, bz2Prelude+`
+datas = [TEXT, RAND, RUNS, BIG[:300000], b'x', b'']
+levels = [9, 1, 5, 9, 2, 3]
+comps = [bz2.compress(d, l) for d, l in zip(datas, levels)]
+bad = bytearray(comps[1])
+bad[len(bad) // 2] ^= 0x10
+streams = [comps[0], bytes(bad), comps[2], comps[3] + b'trailing', comps[4], comps[5]]
+ds = [bz2.BZ2Decompressor() for _ in streams]
+cs = [bz2.BZ2Compressor(l) for l in levels]
+outs = [[] for _ in streams]
+couts = [[] for _ in streams]
+errs = [None] * len(streams)
+pos = [0] * len(streams)
+for rnd in range(2000):
+    live = 0
+    for i, s in enumerate(streams):
+        if errs[i] is None and not ds[i].eof and pos[i] < len(s):
+            live += 1
+            try:
+                outs[i].append(ds[i].decompress(s[pos[i]:pos[i] + 700 + 13 * i]))
+            except Exception as e:
+                errs[i] = type(e).__name__ + ': ' + str(e)
+            pos[i] += 700 + 13 * i
+        if pos[i] < len(datas[i]):
+            couts[i].append(cs[i].compress(datas[i][pos[i] // 2:pos[i] // 2 + 500]))
+    if rnd % 3 == 0:
+        bz2.decompress(comps[(rnd // 3) % len(comps)])
+        bz2.compress(datas[rnd % len(datas)][:3000], 1 + rnd % 9)
+    if not live:
+        break
+for i in range(len(streams)):
+    print(i, digest(b''.join(outs[i])), errs[i], ds[i].eof, ds[i].needs_input, len(ds[i].unused_data))
+    show('again %d' % i, lambda: ds[i].decompress(b'more'))
+    print(i, 'flush', digest(b''.join(couts[i]) + cs[i].flush()))
+    show('flush again %d' % i, lambda: cs[i].flush())
+    show('compress after flush %d' % i, lambda: cs[i].compress(b'x'))
+for i in range(len(comps)):
+    print(i, digest(bz2.decompress(comps[i])) if i != 1 else 'skip', digest(comps[i]))
+`)
+}

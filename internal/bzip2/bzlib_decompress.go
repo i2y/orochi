@@ -614,6 +614,12 @@ func BZ2_bzDecompressEnd(strm *Stream) int {
 		return BZ_PARAM_ERROR
 	}
 
+	// orochi: tt goes back to the pool (see pool.go); the stream must not
+	// be used again, as in C where it is freed.
+	if s.tt != nil {
+		putTT(s.blockSize100k, s.tt)
+		s.tt = nil
+	}
 	strm.state = nil
 
 	return BZ_OK
