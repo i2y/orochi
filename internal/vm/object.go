@@ -850,7 +850,13 @@ func Py_ReprLeave(ts *ThreadState, obj Value) {
 	// Count backwards because we always expect obj to be list[-1]
 	for i := len(ts.reprStack) - 1; i >= 0; i-- {
 		if Is(ts.reprStack[i], obj) {
-			ts.reprStack = append(ts.reprStack[:i], ts.reprStack[i+1:]...)
+			// The vacated slot is cleared: the slice keeps the backing
+			// array, whose slot past the new length would hold obj, so
+			// that no object whose repr was taken could be freed.
+			last := len(ts.reprStack) - 1
+			copy(ts.reprStack[i:], ts.reprStack[i+1:])
+			ts.reprStack[last] = Value{}
+			ts.reprStack = ts.reprStack[:last]
 			break
 		}
 	}
