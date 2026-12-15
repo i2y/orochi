@@ -1532,22 +1532,41 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 		_Py_LeaveRecursiveCallTstate(ts)
 		return r
 	}
-	checker := _PyObject_LookupSpecial(ts, cls, _Py_ID.__instancecheck__)
-	if !checker.IsNULL() {
+	// orochi: _PyObject_LookupSpecialMethod in place of
+	// _PyObject_LookupSpecial (see callSpecialCheck).
+	var checker, self Value
+	switch _PyObject_LookupSpecialMethod(ts, _Py_ID.__instancecheck__, cls, &checker, &self) {
+	case 1:
 		if _Py_EnterRecursiveCallTstate(ts, " in __instancecheck__") != 0 {
 			return -1
 		}
-		res := PyObject_CallOneArg(ts, checker, inst)
+		res := callSpecialCheck(ts, checker, self, inst)
 		_Py_LeaveRecursiveCallTstate(ts)
 		if res.IsNULL() {
 			return -1
 		}
 		return PyObject_IsTrue(ts, res)
-	} else if PyErr_Occurred(ts) != nil {
+	case -1:
 		return -1
 	}
 	// cls has no __instancecheck__() method
 	return object_isinstance(ts, inst, cls)
+}
+
+// callSpecialCheck calls the __instancecheck__ or __subclasscheck__ that
+// _PyObject_LookupSpecialMethod found on the type of cls (self is cls, or
+// NULL when the checker is already bound) with arg. orochi: CPython binds
+// the checker with _PyObject_LookupSpecial and calls the bound method; a
+// method descriptor (a Python function, as ABCMeta's checkers are) is
+// called with cls first instead, which Py_TPFLAGS_METHOD_DESCRIPTOR
+// promises is the same call, without the temporary bound method that
+// CPython takes from a free list and Go would allocate. An error from
+// __get__ still propagates, as with _PyObject_LookupSpecial.
+func callSpecialCheck(ts *ThreadState, checker, self, arg Value) Value {
+	if self.IsNULL() {
+		return PyObject_CallOneArg(ts, checker, arg)
+	}
+	return vectorcall_unbound(ts, 1, checker, []Value{self, arg})
 }
 
 // PyObject_IsInstance returns isinstance(inst, cls): 1 or 0, or -1 with an
@@ -1602,19 +1621,22 @@ func object_issubclass(ts *ThreadState, derived, cls Value) int {
 		_Py_LeaveRecursiveCallTstate(ts)
 		return r
 	}
-	checker := _PyObject_LookupSpecial(ts, cls, _Py_ID.__subclasscheck__)
-	if !checker.IsNULL() {
+	// orochi: _PyObject_LookupSpecialMethod in place of
+	// _PyObject_LookupSpecial (see callSpecialCheck).
+	var checker, self Value
+	switch _PyObject_LookupSpecialMethod(ts, _Py_ID.__subclasscheck__, cls, &checker, &self) {
+	case 1:
 		ok := -1
 		if _Py_EnterRecursiveCallTstate(ts, " in __subclasscheck__") != 0 {
 			return ok
 		}
-		res := PyObject_CallOneArg(ts, checker, derived)
+		res := callSpecialCheck(ts, checker, self, derived)
 		_Py_LeaveRecursiveCallTstate(ts)
 		if !res.IsNULL() {
 			ok = PyObject_IsTrue(ts, res)
 		}
 		return ok
-	} else if PyErr_Occurred(ts) != nil {
+	case -1:
 		return -1
 	}
 	// Can be reached when infinite recursion happens.
