@@ -276,14 +276,13 @@ type ThreadState struct {
 	// eval_breaker). Other goroutines may set it.
 	evalBreakerBits atomic.Uint32
 
-	// tracing suppresses monitoring callbacks inside monitoring callbacks,
-	// and whatEvent is the event being reported (CPython's tracing and
-	// what_event). traceObj and profileObj are this thread's sys.settrace
-	// and sys.setprofile functions (c_traceobj and c_profileobj).
-	tracing    int
-	whatEvent  int
-	traceObj   Value
-	profileObj Value
+	// monitoringActive is set on every thread state while a tool has events
+	// (monitoring.go). The calls and frame entries that evalFast makes go
+	// through the driver then, which instruments the callee and fires its
+	// entry events; CPython keeps the instrumentation version in the high
+	// bits of eval_breaker for its RESUME check. It is a field of its own
+	// here, so that the checks of the back edges stay one compare with zero.
+	monitoringActive bool
 
 	// sreCtype is the C library locale that _sre matches read on this
 	// thread (sre_ctype.go), nil until the first match. The locale itself is
@@ -335,6 +334,19 @@ type ThreadState struct {
 	asyncioRunningLoop Value
 	asyncioRunningTask Value
 	asyncioTasksHead   asyncioTaskNode
+
+	// tracing suppresses monitoring callbacks inside monitoring callbacks,
+	// and whatEvent is the event being reported (CPython's tracing and
+	// what_event). traceObj and profileObj are this thread's sys.settrace
+	// and sys.setprofile functions (c_traceobj and c_profileobj).
+	tracing    int
+	whatEvent  int
+	traceObj   Value
+	profileObj Value
+
+	// monLinesFired holds, for the frames whose line events the LINE hook
+	// has seen, the lines it fired (monitoring.go).
+	monLinesFired map[*_PyInterpreterFrame]map[int32]struct{}
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:
@@ -411,13 +423,13 @@ const (
 
 // evalBreaker reports whether the interpreter loop has work to do before
 // it goes on (_Py_HandlePending).
-func (ts *ThreadState) evalBreaker() bool {
-	return ts.evalBreakerBits.Load()&_PY_EVAL_EVENTS_MASK != 0
-}
+func (ts *ThreadState) evalBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
 
-// entryBreaker also includes the high instrumentation-version bits, which
-// CPython tests at frame entry but masks out of periodic interrupt checks.
-func (ts *ThreadState) entryBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
+// entryBreaker is evalBreaker for a frame entry (CPython's RESUME): it is also
+// set while monitoring has events, when the entered code may need instrumenting.
+func (ts *ThreadState) entryBreaker() bool {
+	return ts.evalBreakerBits.Load() != 0 || ts.monitoringActive
+}
 
 /* Bits that can be set in PyThreadState.eval_breaker */
 // orochi: of the bits of Include/internal/pycore_ceval.h, the one that is

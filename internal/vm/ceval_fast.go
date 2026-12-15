@@ -1102,22 +1102,25 @@ eval:
 					if gen.giFrameState != FRAME_CREATED {
 						genPC++
 					}
-					periodic := genPC == 0
-					if genPC > 0 {
-						prev := instrAt(genInstrs, genPC-1)
-						// Open-coded monitoringBaseOp: a call here would leave the
-						// one call region evalFast is allowed (DESIGN.md). When no
-						// tool instruments the generator the first branch predicts
-						// through and no further work happens.
-						baseOp := prev.Op
-						if baseOp == opMonitoring {
-							if md := genCode.coMonitoring; md != nil && md.inPlace && genPC-1 < len(md.wrappers) && md.wrappers[genPC-1] != 0 {
-								baseOp = md.generic[genPC-1].Op
+					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
+					// pending, or an instrumentation to look at, is for the
+					// driver, except for a resumption after a yield from.
+					enter := !ts.entryBreaker()
+					if !enter {
+						periodic := genPC == 0
+						if genPC > 0 {
+							prev := instrAt(genInstrs, genPC-1)
+							// instrBaseOp, open coded: a call here would leave the
+							// one call region evalFast is allowed (DESIGN.md).
+							baseOp := prev.Op
+							if baseOp == opMonitoring {
+								baseOp = genCode.coMonitoring.generic[genPC-1].Op
 							}
+							periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
 						}
-						periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
+						enter = !periodic
 					}
-					if !periodic || !ts.entryBreaker() {
+					if enter {
 						if gen.giFrameState != FRAME_CREATED {
 							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
 							regStore(genFrame.localsplus, yieldInstr.A, Py_None)
@@ -1193,8 +1196,8 @@ eval:
 							frame = parent
 							ts.currentFrame = frame
 							genFrame.previous = nil
-							jumped := frame.linenoJumped
-							frame.linenoJumped = false
+							jumped := frame.monJumped
+							frame.monJumped = false
 							if !jumped {
 								regStore(frame.localsplus, parentInstr.A, retval)
 							}
@@ -1223,22 +1226,25 @@ eval:
 					if gen.giFrameState != FRAME_CREATED {
 						genPC++
 					}
-					periodic := genPC == 0
-					if genPC > 0 {
-						prev := instrAt(genInstrs, genPC-1)
-						// Open-coded monitoringBaseOp: a call here would leave the
-						// one call region evalFast is allowed (DESIGN.md). When no
-						// tool instruments the generator the first branch predicts
-						// through and no further work happens.
-						baseOp := prev.Op
-						if baseOp == opMonitoring {
-							if md := genCode.coMonitoring; md != nil && md.inPlace && genPC-1 < len(md.wrappers) && md.wrappers[genPC-1] != 0 {
-								baseOp = md.generic[genPC-1].Op
+					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
+					// pending, or an instrumentation to look at, is for the
+					// driver, except for a resumption after a yield from.
+					enter := !ts.entryBreaker()
+					if !enter {
+						periodic := genPC == 0
+						if genPC > 0 {
+							prev := instrAt(genInstrs, genPC-1)
+							// instrBaseOp, open coded: a call here would leave the
+							// one call region evalFast is allowed (DESIGN.md).
+							baseOp := prev.Op
+							if baseOp == opMonitoring {
+								baseOp = genCode.coMonitoring.generic[genPC-1].Op
 							}
+							periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
 						}
-						periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
+						enter = !periodic
 					}
-					if !periodic || !ts.entryBreaker() {
+					if enter {
 						if gen.giFrameState != FRAME_CREATED {
 							v := regs[in.A]
 							if v.IsNULL() {

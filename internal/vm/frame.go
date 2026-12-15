@@ -52,6 +52,19 @@ type _PyInterpreterFrame struct {
 	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
 	isEntry bool
 
+	// monJumped records that f_lineno assigned instrPtr directly: several
+	// inlined-call resume paths otherwise advance past the call instruction
+	// they stored in instrPtr, and a user jump is an exact program point
+	// instead. monLine is the line of the last line event of the frame (0:
+	// none), for the LINE events that follow. Both are the bookkeeping of
+	// monitoring (monitoring.go) and sit in the padding of owner and isEntry,
+	// which keeps the frame at its size. A frame is pushed without clearing
+	// them (frames are reused as they are, and the pushes of evalFast must stay
+	// as short as they are): the entry of a frame that monitoring sees resets
+	// them (monitoringFrameEntry).
+	monJumped bool
+	monLine   int32
+
 	// gen is the generator that owns the frame, when owner is
 	// FRAME_OWNED_BY_GENERATOR. orochi: CPython finds the generator from the
 	// frame's address.
@@ -61,16 +74,6 @@ type _PyInterpreterFrame struct {
 	// replaces its None by this object, as CPython's CALL_ALLOC_AND_ENTER_INIT;
 	// it is NULL in every other frame.
 	initObj Value
-
-	// monState holds the frame's line-event bookkeeping. It is allocated
-	// the first time monitoring touches the frame, so a frame no tool ever
-	// observes costs one nil pointer instead of the whole state.
-	monState *frameMonitoringState
-
-	// linenoJumped records that f_lineno assigned instrPtr directly. Several
-	// inlined-call resume paths otherwise advance past the call instruction
-	// they stored in instrPtr; a user jump is an exact program point instead.
-	linenoJumped bool
 
 	// localsplus holds the fast locals, the cells and free variables, and
 	// the temporary registers.
@@ -110,8 +113,8 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
 	dest.initObj = src.initObj
-	dest.monState = src.monState
-	dest.linenoJumped = src.linenoJumped
+	dest.monJumped = src.monJumped
+	dest.monLine = src.monLine
 	dest.localsplus = make([]Value, len(src.localsplus))
 	// A frame object exposes only fast locals, cells and free variables;
 	// execution never resumes in the copy, so its temporaries are dead.
@@ -123,54 +126,6 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 		}
 	}
 	copy(dest.localsplus[:nlocals], src.localsplus[:nlocals])
-}
-
-// frameMonitoringState is the monitoring bookkeeping of one frame. prevPC
-// is the previously executed instruction for the same-line suppression of
-// LINE events; -1 means none and -2 the conceptual RESUME of this frame.
-// lastLine is the last positive source line for which the frame crossed a
-// line-start boundary: no-line cleanup instructions do not reset it, because
-// orochi's register CFG can reach disjoint cleanup copies of the same source
-// line in succession where CPython has one logical line transition.
-// linesFired is the set of lines the frame has reported; orochi uses it to
-// recognize repeated compiler-generated exception-cleanup line entries.
-type frameMonitoringState struct {
-	prevPC     int
-	lastLine   int32
-	linesFired map[int32]struct{}
-}
-
-// frameMon returns the frame's monitoring state, allocating it on first
-// use. Monitoring paths only: allocation here is what keeps the state out
-// of every unmonitored frame.
-func frameMon(frame *_PyInterpreterFrame) *frameMonitoringState {
-	ms := frame.monState
-	if ms == nil {
-		ms = &frameMonitoringState{prevPC: -1, lastLine: -1}
-		frame.monState = ms
-	}
-	return ms
-}
-
-// frameMonPrevPC and frameMonLastLine read state a frame may not have; a
-// missing state is the reset state.
-func frameMonPrevPC(frame *_PyInterpreterFrame) int {
-	if ms := frame.monState; ms != nil {
-		return ms.prevPC
-	}
-	return -1
-}
-
-func frameMonLastLine(frame *_PyInterpreterFrame) int32 {
-	if ms := frame.monState; ms != nil {
-		return ms.lastLine
-	}
-	return -1
-}
-
-func resetFrameMonitoringState(frame *_PyInterpreterFrame) {
-	frame.linenoJumped = false
-	frame.monState = nil
 }
 
 // _PyFrame_Initialize sets up frame to run code as the function fn with
@@ -190,7 +145,6 @@ func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunc
 	frame.isEntry = false
 	frame.gen = nil
 	frame.initObj = NULL
-	resetFrameMonitoringState(frame)
 }
 
 // _PyFrame_GetLocalsArray returns the locals array of frame.

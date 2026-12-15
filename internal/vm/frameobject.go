@@ -1533,11 +1533,11 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	}
 	_ = isSuspended
 	self.fFrame.instrPtr = bestPC
-	self.fFrame.linenoJumped = true
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
-	frameMon(self.fFrame).lastLine = int32(newLineno)
+	self.fFrame.monJumped = true
+	self.fFrame.monLine = int32(newLineno)
 	self.fLineno = newLineno
 	return 0
 }
