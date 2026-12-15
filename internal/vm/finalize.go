@@ -69,6 +69,8 @@ import (
 	"sync/atomic"
 	"unsafe"
 	"weak"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // finKind says what kind of object has a finalizer, which orders the
@@ -225,9 +227,109 @@ func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
 	if kind == finNone {
 		return
 	}
-	// A `__del__` needs the object, which the Go finalizer passes. (The
-	// other kinds are given Go finalizers where they are made.)
-	registerFinalizer(ts, obj, kind, kind == finDel)
+	registerFinalizer(ts, obj, kind, true)
+}
+
+// codeGenFinalizable reports whether closing a generator, coroutine or async
+// generator of code that is collected suspended can have an effect that a
+// program sees: it is suspended at a yield that an exception handler (a
+// try, a with) covers, so closing it runs the handler's code. An async
+// generator is always one, as its finalizer hook (sys.set_asyncgen_hooks)
+// is called. (CPython finalizes every generator, but closing one that is
+// not inside a handler only frees it, and a coroutine that was never
+// awaited is not found: see DESIGN.md.)
+func codeGenFinalizable(code *PyCodeObject) bool {
+	switch code.coGenFinalize.Load() {
+	case 1:
+		return false
+	case 2:
+		return true
+	}
+	yes := code.coFlags&CO_ASYNC_GENERATOR != 0
+	for pc := range code.code {
+		if yes {
+			break
+		}
+		if code.code[pc].Op == bytecode.OpYield && yieldHandlerObservable(code, pc) {
+			yes = true
+		}
+	}
+	if yes {
+		code.coGenFinalize.Store(2)
+	} else {
+		code.coGenFinalize.Store(1)
+	}
+	return yes
+}
+
+// finalizerRelease takes the Go finalizer off obj, an io object or a socket
+// that has just been closed, if its type's tp_finalize is f (iobase_finalize
+// or sock_finalize, which do nothing to a closed object): the object is then
+// freed by the next collection, without a trip through the finalizer queue.
+// A type that has its own `__del__` keeps its finalizer. The registry's
+// entry stays until its object is freed; the finalization at exit finds
+// the object closed.
+func finalizerRelease(obj Value, f destructor) {
+	if isFunc(Py_TYPE(obj).TpFinalize, f) {
+		runtime.SetFinalizer(obj.O, nil)
+	}
+}
+
+// codeHandlerAt returns the handler that covers pc, or nil.
+func codeHandlerAt(code *PyCodeObject, pc int) *bytecode.Handler {
+	for i := range code.coExceptiontable {
+		h := &code.coExceptiontable[i]
+		if int(h.Start) <= pc && pc < int(h.End) {
+			return h
+		}
+	}
+	return nil
+}
+
+// yieldHandlerObservable reports whether closing a generator that is
+// suspended at the Yield at pc runs code that a program sees: a handler
+// that is not one of the two that do nothing when a generator is closed in
+// them. Those are the one that covers a whole generator and turns a
+// StopIteration that escapes it into a RuntimeError (CPython's exception
+// depth 1 of a generator's RESUME), and the one that an await or a yield
+// from has at its yield (CLEANUP_THROW), which closes the iterator that the
+// generator delegates to (that is, finalizing a generator that is that
+// iterator does it by itself) and then goes on to the handler that covers
+// the CLEANUP_THROW.
+func yieldHandlerObservable(code *PyCodeObject, pc int) bool {
+	for steps := 0; steps <= len(code.coExceptiontable); steps++ {
+		h := codeHandlerAt(code, pc)
+		if h == nil || int(h.Target) >= len(code.code) {
+			return false
+		}
+		in := code.code[h.Target]
+		switch {
+		case in.Op == bytecode.OpCleanupThrow:
+			pc = int(h.Target)
+		case in.Op == bytecode.OpIntrinsic1 && in.C == INTRINSIC_STOPITERATION_ERROR:
+			return false
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// finalizerAllocatedGen registers the generator, coroutine or async
+// generator gen of a code that codeGenFinalizable accepts.
+func finalizerAllocatedGen(ts *ThreadState, gen Value) {
+	registerFinalizer(ts, gen, finOther, true)
+}
+
+// genFinishedForFinalizer reports whether o is a generator, coroutine or
+// async generator that has finished, which needs no finalization. It is
+// called by Go's finalizer on an object that nothing else refers to.
+func genFinishedForFinalizer(o *Object) bool {
+	switch o.ObType {
+	case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
+		return FRAME_STATE_FINISHED(cast[PyGenObject](o).giFrameState)
+	}
+	return false
 }
 
 // registerFinalizer registers obj, an object whose type has a tp_finalize,
@@ -268,7 +370,7 @@ func (fs *finalizerState) compactRegistry() {
 // the queue's run on the interpreter's threads.
 func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 	interp := wi.Value()
-	if interp == nil {
+	if interp == nil || genFinishedForFinalizer(o) {
 		return
 	}
 	fs := &interp.fin

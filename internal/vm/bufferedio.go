@@ -25,8 +25,11 @@
 //     bufferedrwpair_traverse, bufferedrwpair_clear and
 //     bufferedrwpair_dealloc are left out, and with buffered_dealloc its
 //     call of _PyIOBase_finalize: there is no reference counting or
-//     deallocation (Go's collector frees objects), so a buffered object
-//     collected while open is not flushed and closed, as CPython's is.
+//     deallocation (Go's collector frees objects). The call of
+//     _PyIOBase_finalize is iobase_finalize, tp_finalize, which
+//     finalize.go calls when Go finds the object unreachable and when the
+//     interpreter exits, so a buffered object that is dropped while open
+//     is flushed and closed at the next collection, not at once.
 //   - The buffer is a []byte (nil for C's NULL) and C's pointers into it
 //     are indexes. PyMem_Malloc of the buffer fails (MemoryError) past the
 //     bound of orochi's allocations (allocTooLarge), as C's malloc fails.
@@ -738,6 +741,9 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 
 end:
 	LEAVE_BUFFERED(self)
+	if !res.IsNULL() {
+		finalizerRelease(valueOf(self), iobase_finalize)
+	}
 	return res
 }
 

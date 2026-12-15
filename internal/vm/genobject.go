@@ -766,6 +766,9 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	gen.giFrameState = FRAME_CREATED
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	genFrame.gen = gen
+	if codeGenFinalizable(code) {
+		finalizerAllocatedGen(ts, genv)
+	}
 	return genv
 }
 

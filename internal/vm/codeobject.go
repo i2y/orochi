@@ -121,6 +121,11 @@ type PyCodeObject struct {
 	// liveness table (frame_liveness.go).
 	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
 	coYieldLiveMu   sync.Mutex
+
+	// coGenFinalize says whether closing a generator of this code, when
+	// it is collected suspended, can do anything but free it: 0 is not
+	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
+	coGenFinalize atomic.Uint32
 }
 
 // PyCode_Type is the type of code objects.

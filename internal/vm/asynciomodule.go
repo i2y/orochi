@@ -5,8 +5,10 @@
 //   - Reference counting, the free list of future iterators, critical
 //     sections (orochi has a GIL), the deallocators and the GC traversal
 //     and clearing functions disappear. Go's collector owns the objects.
-//     tp_finalize is translated and assigned, but never runs yet, as every
-//     type's finalizer does not (DESIGN.md, "Finalization (open)").
+//     tp_finalize is translated and assigned, but never runs: finalize.go
+//     does not register futures and tasks (DESIGN.md, "Finalization"), so
+//     "Task was destroyed but it is pending!" and the "exception was
+//     never retrieved" log are not made.
 //   - CPython's llist_node of a task is a separate node here. The
 //     per-thread list heads refer to nodes strongly, but a node refers to
 //     its task weakly: an embedded node would otherwise make every

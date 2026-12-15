@@ -457,6 +457,7 @@ func _socket_socket_close_impl(ts *ThreadState, s *PySocketSockObject) Value {
 			return s.errorhandler(ts)
 		}
 	}
+	finalizerRelease(valueOf(s), sock_finalize)
 	return Py_None
 }
 

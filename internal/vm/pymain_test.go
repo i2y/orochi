@@ -398,10 +398,7 @@ func TestPymainFinalization(t *testing.T) {
 			"    if e == 'cpython.PyInterpreterState_Clear':\n" +
 			"        w('hook on stdout\\n')\n" +
 			"sys.addaudithook(hook)\n" +
-			"print('end')"},
-			differs: "what the hook writes waits in sys.stdout, which CPython writes out when the stream is " +
-				"deallocated (see the top of pylifecycle.go)",
-			want: pymainResult{"end\n", "", 0}},
+			"print('end')"}},
 	}
 	runPymainCases(t, python, progname, cases)
 }

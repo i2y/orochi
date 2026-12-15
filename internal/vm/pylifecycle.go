@@ -61,8 +61,9 @@
 //     collection that finalize_modules makes after emptying sys.modules,
 //     where CPython's dies at once: either way, its dict is not cleared.
 //     And what waits in a standard stream after the first flush_std_files
-//     stays there (the second finds sys.stdout None, as CPython's does):
-//     CPython's stream writes it out when it is deallocated.
+//     (the second finds sys.stdout None, as CPython's does) is written when
+//     the finalization after the interpreter is cleared finalizes the
+//     stream, where CPython's stream writes it out when it is deallocated.
 //   - Exiting: a run of Py_RunMain (and so of Py_BytesMain) does not exit
 //     the process: Py_Exit unwinds to Py_RunMain or pymain_main with a
 //     panic (exitPanic) that they recover, and Py_ExitStatusException

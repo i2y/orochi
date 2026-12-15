@@ -15,8 +15,9 @@
 //     _Py_write, _Py_fstat_noraise, _Py_set_inheritable) set it too.
 //   - fileio_traverse, fileio_clear and fileio_dealloc are left out: there
 //     is no reference counting or deallocation (see iobase.go's header).
-//     So a FileIO collected while open neither closes its descriptor nor
-//     warns with ResourceWarning.
+//     So a FileIO that is dropped while open closes its descriptor and
+//     warns with ResourceWarning when Go's collector next runs (finalize.go
+//     calls its tp_finalize), not at the moment the last reference goes.
 //   - The Windows parts (wide file names, _wopen, O_BINARY, O_NOINHERIT,
 //     _chsize_s) are left out.
 
@@ -164,6 +165,7 @@ func _io_FileIO_close_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value
 		_Py_ID.close.value(), valueOf(self))
 	if !self.closefd {
 		self.fd = -1
+		finalizerRelease(valueOf(self), iobase_finalize)
 		return res
 	}
 
@@ -183,6 +185,9 @@ func _io_FileIO_close_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value
 	}
 	if rc < 0 {
 		res = NULL
+	}
+	if self.fd < 0 {
+		finalizerRelease(valueOf(self), iobase_finalize)
 	}
 	return res
 }

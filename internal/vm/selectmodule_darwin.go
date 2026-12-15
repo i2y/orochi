@@ -1311,4 +1311,5 @@ func init() {
 		layout:      layoutOf[kqueue_queue_Object](0),
 	}
 	registerStaticType(&kqueue_queue_Type)
+	registerFinalizerKind(kqueue_queue_finalize, finOther)
 }

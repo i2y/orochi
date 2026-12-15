@@ -10,9 +10,12 @@
 //     with them _PyIOBase_finalize, which only the destructors of the io
 //     types call: there is no reference counting or deallocation (Go's
 //     collector frees objects). iobase_finalize is the type's tp_finalize,
-//     which nothing calls yet: orochi has no finalization of objects, so
-//     a file object collected while open is not closed (CPython closes it,
-//     and FileIO's close warns with ResourceWarning).
+//     which finalize.go calls: for an io object (but a BytesIO or StringIO
+//     of exactly that type, which hold memory only) when Go finds it
+//     unreachable, as gc.collect() does, and when the interpreter exits.
+//     So a file object that is dropped while open is closed, and FileIO's
+//     close warns with ResourceWarning, when Go's collector next runs, not
+//     at the moment the last reference goes.
 //   - The functions of METH_NOARGS methods that C writes with an args
 //     parameter (always NULL) keep it: iobaseNoargs adapts them to
 //     methNoargs.

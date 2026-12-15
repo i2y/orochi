@@ -61,9 +61,10 @@
 //     C library wrappers set ts.errno with the GIL released.
 //   - The C API capsule (CAPI, PySocketModule_APIObject), which _ssl
 //     imports, holds a Go struct.
-//   - sock_finalize, the type's tp_finalize, is never called: orochi has no
-//     finalizers yet (DESIGN.md, Finalization), so a dropped socket is
-//     neither closed nor reported with a ResourceWarning.
+//   - sock_finalize, the type's tp_finalize, is called by finalize.go when
+//     Go finds a socket unreachable and when the interpreter exits (not
+//     when the last reference goes), so a dropped socket is closed and
+//     reported with a ResourceWarning at the next collection.
 
 package vm
 

@@ -18,9 +18,10 @@
 //     textiowrapper_traverse/_clear/_dealloc are left out: there is no
 //     reference counting or deallocation. textiowrapper_dealloc set
 //     _finalizing and closed a collected wrapper through
-//     _PyIOBase_finalize; orochi finalizes no objects (see iobase.go), so
-//     a TextIOWrapper collected with pending writes does not write them,
-//     and only an assignment sets _finalizing.
+//     _PyIOBase_finalize; orochi's iobase_finalize (tp_finalize, which
+//     finalize.go calls, see iobase.go) sets _finalizing, as that does, and
+//     closes the wrapper, so a TextIOWrapper that is dropped with pending
+//     writes writes them when Go's collector next runs.
 //   - Critical sections are gone (orochi runs one thread at a time).
 //   - The macros CHECK_ATTACHED, CHECK_ATTACHED_INT and
 //     CHECK_INITIALIZED_DECODER are functions that report false with the
@@ -3480,6 +3481,7 @@ func _io_TextIOWrapper_close_impl(ts *ThreadState, self *textio) Value {
 	}
 
 	if r > 0 {
+		finalizerRelease(valueOf(self), iobase_finalize)
 		return Py_None /* stream already closed */
 	}
 	if self.detached != 0 {
@@ -3501,6 +3503,9 @@ func _io_TextIOWrapper_close_impl(ts *ThreadState, self *textio) Value {
 		if !exc.IsNULL() {
 			_PyErr_ChainExceptions1(ts, exc)
 			res = NULL
+		}
+		if !res.IsNULL() {
+			finalizerRelease(valueOf(self), iobase_finalize)
 		}
 		return res
 	}
