@@ -430,3 +430,82 @@ for obj in [lzma.LZMACompressor(), lzma.LZMADecompressor()]:
         show((label, type(obj).__name__), f)
 `)
 }
+
+// TestLZMADictSpecsAndInputBufferSameAsCPython covers two places where the
+// C code reads memory directly: the filter spec is parsed by
+// PyArg_ParseTupleAndKeywords, which reads a dict subclass as the plain dict
+// it is (no __getitem__, keys or __missing__), and the decompressor appends
+// new input to its input buffer in place, moving or growing it only when C
+// does.
+func TestLZMADictSpecsAndInputBufferSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import lzma, _lzma, collections, random
+
+LOG = []
+class DS(dict):
+    def __getitem__(self, k):
+        LOG.append(('getitem', k)); return dict.__getitem__(self, k)
+    def keys(self):
+        LOG.append(('keys',)); return dict.keys(self)
+    def get(self, k, d=None):
+        LOG.append(('get', k)); return dict.get(self, k, d)
+    def __contains__(self, k):
+        LOG.append(('contains', k)); return dict.__contains__(self, k)
+    def __iter__(self):
+        LOG.append(('iter',)); return dict.__iter__(self)
+class DSMissing(dict):
+    def __missing__(self, k):
+        LOG.append(('missing', k)); return 5
+
+def enc(spec):
+    LOG.clear()
+    try:
+        r = lzma._encode_filter_properties(spec).hex()
+    except Exception as e:
+        r = (type(e).__name__, str(e))
+    return r, tuple(LOG), dict(spec) if isinstance(spec, dict) else None
+
+for spec in [
+    DS({'id': 33}), DS({'id': 33, 'dict_size': 65536}), DS({'id': 3, 'dist': 2}),
+    DS({'id': 4, 'start_offset': 16}), DSMissing({'id': 33}), DSMissing({'id': 3}),
+    DSMissing({'id': 4}), collections.defaultdict(int, {'id': 33}),
+    collections.defaultdict(int, {'id': 3}), collections.OrderedDict(id=33, dict_size=65536),
+    collections.UserDict({'id': 33}),
+]:
+    print('spec', type(spec).__name__, enc(spec))
+
+print('constants', [k for k in vars(_lzma) if k.isupper()])
+
+# Input buffer: feed the stream in pieces of varying size with small
+# max_length, so that the unconsumed tail is appended to, compacted and
+# regrown.
+r = random.Random(77)
+data = r.randbytes(30000) + bytes(range(256)) * 200 + r.randbytes(5000)
+blob = lzma.compress(data, preset=1) + b'trailing'
+for seed in range(40):
+    rr = random.Random(seed)
+    d = lzma.LZMADecompressor()
+    pos = 0
+    out = []
+    states = []
+    try:
+        while not d.eof:
+            n = rr.choice([0, 0, 1, 3, 50, 700, 4000, 20000])
+            chunk = blob[pos:pos + n]
+            pos += n
+            ml = rr.choice([-1, 1, 10, 333, 5000])
+            o = d.decompress(chunk, ml)
+            out.append(o)
+            states.append((len(o), d.needs_input, d.eof))
+            if pos >= len(blob) and d.needs_input:
+                break
+            while not d.needs_input and not d.eof:
+                o = d.decompress(b'', rr.choice([1, 77, 3000]))
+                out.append(o)
+                states.append((len(o), d.needs_input, d.eof))
+    except Exception as e:
+        states.append((type(e).__name__, str(e)))
+    joined = b''.join(out)
+    print('seq', seed, len(joined), joined == data[:len(joined)], d.eof, d.unused_data, len(states), hash(tuple(states)) == hash(tuple(states)), states[-3:])
+`)
+}

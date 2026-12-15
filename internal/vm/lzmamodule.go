@@ -100,8 +100,9 @@ type lzmaCompressor struct {
 
 func lzmaCompressor_CAST(op Value) *lzmaCompressor { return cast[lzmaCompressor](op.O) }
 
-// lzmaDecompressor is Decompressor. inputBuffer is C's input_buffer;
-// inputBuffered records whether lzs.In is backed by it.
+// lzmaDecompressor is Decompressor. inputBuffer is C's input_buffer, of
+// length and capacity inputBufferSize; lzs.In is a suffix view of it
+// whenever it is not nil between calls.
 type lzmaDecompressor struct {
 	Object
 	lzs             lzma.Stream
@@ -111,7 +112,6 @@ type lzmaDecompressor struct {
 	needsInput      byte
 	inputBuffer     []byte
 	inputBufferSize int
-	inputBuffered   bool
 	lock            *zlibLock
 }
 
@@ -181,53 +181,30 @@ func lzma_mf_converter(ts *ThreadState, obj Value, ptr *lzma.MatchFinder) int {
 	return 1
 }
 
-// lzmaMappingKeysAreValid implements the part of PyArg_ParseTupleAndKeywords
-// that matters here: every key of the mapping must be one of optnames.
-func lzmaMappingKeysAreValid(ts *ThreadState, spec Value, optnames []string) bool {
-	keys := PyMapping_Keys(ts, spec)
-	if keys.IsNULL() {
-		return false
-	}
-	if !PyList_Check(keys) {
-		return false
-	}
-	kl := asList(keys)
-	for i := 0; i < PyList_GET_SIZE(kl); i++ {
-		key := PyList_GET_ITEM(kl, i)
-		if !PyUnicode_Check(key) {
-			return false
-		}
-		ks := PyUnicode_AsUTF8(asStr(key))
-		ok := false
-		for _, name := range optnames {
-			if ks == name {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	return true
+// lzmaUInt32Converter, lzmaModeConverter and lzmaMFConverter are the O&
+// converters of PyArg_ParseTupleAndKeywords.
+func lzmaUInt32Converter(ts *ThreadState, obj Value, addr any) int {
+	return _PyLong_UInt32_Converter(ts, obj, addr.(*uint32))
 }
 
-func lzmaOptionalUint32(ts *ThreadState, spec Value, key string, ptr *uint32, present *bool) int {
-	var obj Value
-	if PyMapping_GetOptionalItemString(ts, spec, key, &obj) < 0 {
-		return 0
-	}
-	if obj.IsNULL() {
-		return 1
-	}
-	*present = true
-	return _PyLong_UInt32_Converter(ts, obj, ptr)
+func lzmaModeConverter(ts *ThreadState, obj Value, addr any) int {
+	return lzma_mode_converter(ts, obj, addr.(*lzma.Mode))
+}
+
+func lzmaMFConverter(ts *ThreadState, obj Value, addr any) int {
+	return lzma_mf_converter(ts, obj, addr.(*lzma.MatchFinder))
 }
 
 func parse_filter_spec_lzma(ts *ThreadState, state *lzmaModuleState, spec Value) *lzma.OptionsLZMA {
-	optnames := []string{"id", "preset", "dict_size", "lc", "lp", "pb", "mode", "nice_len", "mf", "depth"}
-	preset := uint32(6) // LZMA_PRESET_DEFAULT
+	optnames := []string{"id", "preset", "dict_size", "lc", "lp",
+		"pb", "mode", "nice_len", "mf", "depth"}
+	var id Value
 	var presetObj Value
+	preset := uint32(6) // LZMA_PRESET_DEFAULT
+
+	/* First, fill in default values for all the options using a preset.
+	   Then, override the defaults with any values given by the caller. */
+
 	if PyMapping_GetOptionalItemString(ts, spec, "preset", &presetObj) < 0 {
 		return nil
 	}
@@ -243,70 +220,46 @@ func parse_filter_spec_lzma(ts *ThreadState, state *lzmaModuleState, spec Value)
 		return nil
 	}
 
-	// PyArg_ParseTupleAndKeywords rejects a kwargs object that is not a
-	// dict, even though the filter converter itself accepts dict-like
-	// mappings. The "preset" lookup above happens before that rejection.
-	ok := PyDict_Check(spec) && lzmaMappingKeysAreValid(ts, spec, optnames)
-	var present bool
-	if ok {
-		ok = lzmaOptionalUint32(ts, spec, "dict_size", &options.DictSize, &present) != 0 &&
-			lzmaOptionalUint32(ts, spec, "lc", &options.LC, &present) != 0 &&
-			lzmaOptionalUint32(ts, spec, "lp", &options.LP, &present) != 0 &&
-			lzmaOptionalUint32(ts, spec, "pb", &options.PB, &present) != 0
-	}
-	if ok {
-		var mode64 uint64
-		var obj Value
-		if PyMapping_GetOptionalItemString(ts, spec, "mode", &obj) < 0 {
-			ok = false
-		} else if !obj.IsNULL() && lzmaNativeConverter(ts, obj, 4, "lzma_mode", &mode64) == 0 {
-			ok = false
-		} else if !obj.IsNULL() {
-			options.Mode = lzma.Mode(mode64)
-		}
-	}
-	if ok {
-		ok = lzmaOptionalUint32(ts, spec, "nice_len", &options.NiceLen, &present) != 0
-	}
-	if ok {
-		var mf64 uint64
-		var obj Value
-		if PyMapping_GetOptionalItemString(ts, spec, "mf", &obj) < 0 {
-			ok = false
-		} else if !obj.IsNULL() && lzmaNativeConverter(ts, obj, 4, "lzma_match_finder", &mf64) == 0 {
-			ok = false
-		} else if !obj.IsNULL() {
-			options.MF = lzma.MatchFinder(mf64)
-		}
-	}
-	if ok {
-		ok = lzmaOptionalUint32(ts, spec, "depth", &options.Depth, &present) != 0
-	}
-	if !ok {
+	// PyArg_ParseTupleAndKeywords takes the spec as a dict (a subclass is
+	// read as the dict it is, bypassing its overrides) and fails with a bad
+	// internal call for anything else; either failure is the ValueError.
+	if !PyDict_Check(spec) || !PyArg_ParseTupleAndKeywords(ts, asTuple(state.emptyTuple), asDict(spec),
+		"|OOO&O&O&O&O&O&O&O&", optnames,
+		&id, &presetObj,
+		lzmaUInt32Converter, &options.DictSize,
+		lzmaUInt32Converter, &options.LC,
+		lzmaUInt32Converter, &options.LP,
+		lzmaUInt32Converter, &options.PB,
+		lzmaModeConverter, &options.Mode,
+		lzmaUInt32Converter, &options.NiceLen,
+		lzmaMFConverter, &options.MF,
+		lzmaUInt32Converter, &options.Depth) {
 		PyErr_SetString(ts, PyExc_ValueError, "Invalid filter specifier for LZMA filter")
 		return nil
 	}
 	return options
 }
 
-func parse_filter_spec_delta(ts *ThreadState, spec Value) *lzma.OptionsDelta {
+func parse_filter_spec_delta(ts *ThreadState, state *lzmaModuleState, spec Value) *lzma.OptionsDelta {
 	optnames := []string{"id", "dist"}
+	var id Value
 	dist := uint32(1)
-	var present bool
-	if !PyDict_Check(spec) || !lzmaMappingKeysAreValid(ts, spec, optnames) ||
-		lzmaOptionalUint32(ts, spec, "dist", &dist, &present) == 0 {
+
+	if !PyDict_Check(spec) || !PyArg_ParseTupleAndKeywords(ts, asTuple(state.emptyTuple), asDict(spec),
+		"|OO&", optnames, &id, lzmaUInt32Converter, &dist) {
 		PyErr_SetString(ts, PyExc_ValueError, "Invalid filter specifier for delta filter")
 		return nil
 	}
 	return &lzma.OptionsDelta{Type: lzma.DeltaTypeByte, Dist: dist}
 }
 
-func parse_filter_spec_bcj(ts *ThreadState, spec Value) *lzma.OptionsSimple {
+func parse_filter_spec_bcj(ts *ThreadState, state *lzmaModuleState, spec Value) *lzma.OptionsSimple {
 	optnames := []string{"id", "start_offset"}
+	var id Value
 	startOffset := uint32(0)
-	var present bool
-	if !PyDict_Check(spec) || !lzmaMappingKeysAreValid(ts, spec, optnames) ||
-		lzmaOptionalUint32(ts, spec, "start_offset", &startOffset, &present) == 0 {
+
+	if !PyDict_Check(spec) || !PyArg_ParseTupleAndKeywords(ts, asTuple(state.emptyTuple), asDict(spec),
+		"|OO&", optnames, &id, lzmaUInt32Converter, &startOffset) {
 		PyErr_SetString(ts, PyExc_ValueError, "Invalid filter specifier for BCJ filter")
 		return nil
 	}
@@ -340,7 +293,7 @@ func lzma_filter_converter(ts *ThreadState, state *lzmaModuleState, spec Value, 
 		f.Options = options
 		return 1
 	case lzma.FilterDelta:
-		options := parse_filter_spec_delta(ts, spec)
+		options := parse_filter_spec_delta(ts, state, spec)
 		if options == nil {
 			return 0
 		}
@@ -348,7 +301,7 @@ func lzma_filter_converter(ts *ThreadState, state *lzmaModuleState, spec Value, 
 		return 1
 	case lzma.FilterX86, lzma.FilterPowerPC, lzma.FilterIA64,
 		lzma.FilterARM, lzma.FilterARMThumb, lzma.FilterSPARC:
-		options := parse_filter_spec_bcj(ts, spec)
+		options := parse_filter_spec_bcj(ts, state, spec)
 		if options == nil {
 			return 0
 		}
@@ -419,12 +372,16 @@ func lzmaCompress(ts *ThreadState, c *lzmaCompressor, data []byte, action lzma.A
 
 	{
 		result := OutputBuffer_Finish(ts, &buffer, len(c.lzs.Out))
+		// orochi: C leaves next_in and next_out dangling here; dropping them
+		// keeps the caller's data and the result from being retained.
+		c.lzs.In, c.lzs.Out = nil, nil
 		if !result.IsNULL() {
 			return result
 		}
 	}
 
 error:
+	c.lzs.In, c.lzs.Out = nil, nil
 	OutputBuffer_OnError(&buffer)
 	return NULL
 }
@@ -712,23 +669,43 @@ error:
 func lzmaDecompress(ts *ThreadState, d *lzmaDecompressor, data []byte, maxLength int) Value {
 	inputBufferInUse := false
 
-	/* Prepend unconsumed input if necessary. C appends data to the input
-	   buffer, moving or growing the unconsumed tail. Go cannot extend a
-	   malloc-like buffer in place, so make the same concatenation in one
-	   backing array. Only the unconsumed tail is copied when no new input is
-	   buffered; caller input itself is not copied in the common case. */
+	/* Prepend unconsumed input if necessary. lzs.In is a suffix view of
+	   inputBuffer (C's next_in/avail_in into input_buffer), so its offset in
+	   the buffer is the difference of the capacities. The buffer is moved or
+	   grown exactly when C moves or reallocates it, and data is appended in
+	   place otherwise: calls with b"" (the max_length loop) copy nothing. */
 	if d.lzs.In != nil {
-		combined := make([]byte, len(d.lzs.In)+len(data))
-		copy(combined, d.lzs.In)
-		copy(combined[len(d.lzs.In):], data)
-		d.inputBuffer = combined
-		d.inputBufferSize = len(combined)
-		d.inputBuffered = true
-		d.lzs.In = combined
+		availIn := len(d.lzs.In)
+		offset := cap(d.inputBuffer) - cap(d.lzs.In)
+
+		/* Number of bytes we can append to input buffer */
+		availNow := d.inputBufferSize - (offset + availIn)
+
+		/* Number of bytes we can append if we move existing
+		   contents to beginning of buffer (overwriting
+		   consumed input) */
+		availTotal := d.inputBufferSize - availIn
+
+		if availTotal < len(data) {
+			newSize := d.inputBufferSize + len(data) - availNow
+			if allocTooLarge(newSize) {
+				PyErr_SetNone(ts, PyExc_MemoryError)
+				return NULL
+			}
+			tmp := make([]byte, newSize)
+			copy(tmp[offset:], d.lzs.In)
+			d.inputBuffer = tmp
+			d.inputBufferSize = newSize
+			d.lzs.In = tmp[offset : offset+availIn]
+		} else if availNow < len(data) {
+			copy(d.inputBuffer, d.lzs.In)
+			d.lzs.In = d.inputBuffer[:availIn]
+		}
+		d.lzs.In = d.lzs.In[:availIn+len(data)]
+		copy(d.lzs.In[availIn:], data)
 		inputBufferInUse = true
 	} else {
 		d.lzs.In = data
-		d.inputBuffered = false
 		inputBufferInUse = false
 	}
 
@@ -737,6 +714,10 @@ func lzmaDecompress(ts *ThreadState, d *lzmaDecompressor, data []byte, maxLength
 		d.lzs.In = nil
 		return NULL
 	}
+	outputFull := len(d.lzs.Out) == 0
+	// orochi: lzs.Out is not used between calls; dropping it keeps the
+	// returned bytes from being retained through the decompressor.
+	d.lzs.Out = nil
 
 	if d.eof != 0 {
 		d.needsInput = 0
@@ -751,34 +732,47 @@ func lzmaDecompress(ts *ThreadState, d *lzmaDecompressor, data []byte, maxLength
 		// and filter state now; in particular this lets the large dictionary
 		// window be reused instead of waiting for the Go collector. The
 		// public eof/check/unused_data state is already complete.
+		d.lzs.In = nil
 		d.lzs.End()
 	} else if len(d.lzs.In) == 0 {
 		d.lzs.In = nil
-		d.inputBuffered = false
-		if len(d.lzs.Out) == 0 {
+		if outputFull {
+			/* (avail_in==0 && avail_out==0)
+			   Maybe lzs's internal state still have a few bytes can
+			   be output, try to output them next time. */
 			d.needsInput = 0
 		} else {
+			/* Input buffer exhausted, output buffer has space. */
 			d.needsInput = 1
 		}
 	} else {
 		d.needsInput = 0
+
+		/* If we did not use the input buffer, we now have
+		   to copy the tail from the caller's buffer into the
+		   input buffer */
 		if !inputBufferInUse {
-			if d.inputBuffer != nil && d.inputBufferSize < len(d.lzs.In) {
+			availIn := len(d.lzs.In)
+
+			/* Discard buffer if it's too small
+			   (resizing it may needlessly copy the current contents) */
+			if d.inputBuffer != nil && d.inputBufferSize < availIn {
 				d.inputBuffer = nil
-				d.inputBufferSize = 0
 			}
+
+			/* Allocate if necessary */
 			if d.inputBuffer == nil {
-				if allocTooLarge(len(d.lzs.In)) {
+				if allocTooLarge(availIn) {
 					PyErr_SetNone(ts, PyExc_MemoryError)
 					goto error
 				}
-				d.inputBuffer = make([]byte, len(d.lzs.In))
-				d.inputBufferSize = len(d.lzs.In)
+				d.inputBuffer = make([]byte, availIn)
+				d.inputBufferSize = availIn
 			}
+
+			/* Copy tail */
 			copy(d.inputBuffer, d.lzs.In)
-			d.inputBuffer = d.inputBuffer[:len(d.lzs.In)]
-			d.lzs.In = d.inputBuffer
-			d.inputBuffered = true
+			d.lzs.In = d.inputBuffer[:availIn]
 		}
 	}
 	return result
@@ -943,7 +937,6 @@ func lzmaDecompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kw
 	self.needsInput = 1
 	self.inputBuffer = nil
 	self.inputBufferSize = 0
-	self.inputBuffered = false
 	self.unusedData = PyBytes_FromStringAndSizeNULL(ts, 0)
 	if self.unusedData.IsNULL() {
 		goto error
@@ -1158,12 +1151,10 @@ var lzmaMethods = []PyMethodDef{
 	{MlName: "_decode_filter_properties", MlMeth: methFastcall(lzma_decode_filter_properties), MlFlags: METH_FASTCALL, MlDoc: lzmaDecodeFilterPropertiesDoc},
 }
 
+// lzmaModuleAddIntConstant is module_add_int_constant. The constants go in
+// in C's order, which is the order of the module's dict.
 func lzmaModuleAddIntConstant(ts *ThreadState, module Value, name string, value int64) int {
 	return PyModule_Add(ts, module, name, PyLong_FromLongLong(value))
-}
-
-func lzmaModuleAddUintConstant(ts *ThreadState, module Value, name string, value uint64) int {
-	return PyModule_Add(ts, module, name, PyLong_FromUnsignedLongLong(value))
 }
 
 func lzma_exec(ts *ThreadState, module Value) int {
@@ -1184,6 +1175,15 @@ func lzma_exec(ts *ThreadState, module Value) int {
 		{"CHECK_SHA256", int64(lzma.CheckSHA256)},
 		{"CHECK_ID_MAX", lzma.CheckIDMax},
 		{"CHECK_UNKNOWN", lzmaCheckUnknown},
+		{"FILTER_LZMA1", int64(lzma.FilterLZMA1)},
+		{"FILTER_LZMA2", int64(lzma.FilterLZMA2)},
+		{"FILTER_DELTA", int64(lzma.FilterDelta)},
+		{"FILTER_X86", int64(lzma.FilterX86)},
+		{"FILTER_IA64", int64(lzma.FilterIA64)},
+		{"FILTER_ARM", int64(lzma.FilterARM)},
+		{"FILTER_ARMTHUMB", int64(lzma.FilterARMThumb)},
+		{"FILTER_SPARC", int64(lzma.FilterSPARC)},
+		{"FILTER_POWERPC", int64(lzma.FilterPowerPC)},
 		{"MF_HC3", int64(lzma.MFHC3)},
 		{"MF_HC4", int64(lzma.MFHC4)},
 		{"MF_BT2", int64(lzma.MFBT2)},
@@ -1195,24 +1195,6 @@ func lzma_exec(ts *ThreadState, module Value) int {
 		{"PRESET_EXTREME", int64(lzma.PresetExtreme)},
 	} {
 		if lzmaModuleAddIntConstant(ts, module, c.name, c.value) < 0 {
-			return -1
-		}
-	}
-	for _, c := range []struct {
-		name  string
-		value uint64
-	}{
-		{"FILTER_LZMA1", lzma.FilterLZMA1},
-		{"FILTER_LZMA2", lzma.FilterLZMA2},
-		{"FILTER_DELTA", lzma.FilterDelta},
-		{"FILTER_X86", lzma.FilterX86},
-		{"FILTER_IA64", lzma.FilterIA64},
-		{"FILTER_ARM", lzma.FilterARM},
-		{"FILTER_ARMTHUMB", lzma.FilterARMThumb},
-		{"FILTER_SPARC", lzma.FilterSPARC},
-		{"FILTER_POWERPC", lzma.FilterPowerPC},
-	} {
-		if lzmaModuleAddUintConstant(ts, module, c.name, c.value) < 0 {
 			return -1
 		}
 	}
