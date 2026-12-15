@@ -58,6 +58,8 @@ import (
 	"sync"
 	"time"
 	"weak"
+
+	"github.com/i2y/orochi/internal/lzma"
 )
 
 // NUM_GENERATIONS is the number of generations of the collector. If we
@@ -446,6 +448,9 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 // cleanup that takes longer, say one of another package that blocks,
 // leaves the lists after it to a later collection. (orochi's.)
 func collectGoGarbage() {
+	// Drop unused lzma workspaces before the collection so it can reclaim
+	// them in this cycle rather than only making them collectable afterward.
+	lzma.FlushRecycledArrays()
 	// runtime.GC returns once the collection has swept the heap, when the
 	// cleanups of the unreachable objects are queued; a cleanup counts as
 	// executed once it has run.
