@@ -305,7 +305,7 @@ a, b, c = A(1), A(2), A(3)
 		t.Fatal(err)
 	}
 	wi := interpreterWeakPointer(g.ts.interp)
-	finalizerEnqueue(wi, g.get("a").O)
+	finalizerEnqueue(wi, g.get("a").O, 1)
 	if !_Py_eval_breaker_bit_is_set(g.ts, _PY_GC_SCHEDULED_BIT) {
 		t.Fatal("queueing a finalizer did not schedule the eval breaker")
 	}
@@ -325,7 +325,7 @@ a, b, c = A(1), A(2), A(3)
 		t.Errorf("queue length %d after the safe point, want 0", n)
 	}
 	// At most once.
-	finalizerEnqueue(wi, g.get("a").O)
+	finalizerEnqueue(wi, g.get("a").O, 1)
 	if err := g.run(g.ts, `gc.collect()`); err != "" {
 		t.Fatal(err)
 	}
@@ -338,20 +338,21 @@ a, b, c = A(1), A(2), A(3)
 	if got := reprOf(t, g.ts, g.get("fin")); got != "(True, False)" {
 		t.Errorf("is_finalized %s, want (True, False)", got)
 	}
-	// gc.collect() runs the queue, in order, before it returns.
-	finalizerEnqueue(wi, g.get("c").O)
-	finalizerEnqueue(wi, g.get("b").O)
+	// gc.collect() runs the queue, the oldest object first, before it
+	// returns.
+	finalizerEnqueue(wi, g.get("c").O, 3)
+	finalizerEnqueue(wi, g.get("b").O, 2)
 	if err := g.run(g.ts, `gc.collect()`); err != "" {
 		t.Fatal(err)
 	}
-	if got := reprOf(t, g.ts, g.get("log")); got != "[1, 3, 2]" {
-		t.Errorf("log %s after gc.collect(), want [1, 3, 2]", got)
+	if got := reprOf(t, g.ts, g.get("log")); got != "[1, 2, 3]" {
+		t.Errorf("log %s after gc.collect(), want [1, 2, 3]", got)
 	}
 	// A thread that takes the GIL with objects queued is scheduled.
 	if err := g.run(g.ts, `d = A(4)`); err != "" {
 		t.Fatal(err)
 	}
-	finalizerEnqueue(wi, g.get("d").O)
+	finalizerEnqueue(wi, g.get("d").O, 4)
 	_Py_unset_eval_breaker_bit(g.ts, _PY_GC_SCHEDULED_BIT)
 	update_eval_breaker_for_thread(g.ts.interp, g.ts)
 	if !_Py_eval_breaker_bit_is_set(g.ts, _PY_GC_SCHEDULED_BIT) {
@@ -377,8 +378,8 @@ a, b = A(1), A(2)
 		t.Fatal(err)
 	}
 	wi := interpreterWeakPointer(g.ts.interp)
-	finalizerEnqueue(wi, g.get("a").O)
-	finalizerEnqueue(wi, g.get("b").O)
+	finalizerEnqueue(wi, g.get("a").O, 1)
+	finalizerEnqueue(wi, g.get("b").O, 2)
 	// Make the breaker fire inside the first finalizer.
 	_Py_ScheduleGC(g.ts)
 	runPendingFinalizers(g.ts)

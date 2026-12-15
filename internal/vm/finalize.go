@@ -38,7 +38,10 @@
 //     never freed, and its finalizer does not run before the interpreter
 //     is finalized. CPython 3.4 and later finalize such cycles.
 //   - A finalizer runs at a safe point of some thread, after Go's collector
-//     found the object, not at the moment the last reference goes.
+//     found the object, not at the moment the last reference goes. The
+//     objects that one collection found run oldest first (their order of
+//     creation), where CPython runs them in the order in which the
+//     program drops them.
 //   - The weak references to an object: Go clears a weak pointer to an
 //     object with a finalizer when it queues the finalizer, where CPython
 //     clears the weak references of a non-cyclic object after its
@@ -59,7 +62,9 @@
 package vm
 
 import (
+	"cmp"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -129,6 +134,15 @@ type finEntry struct {
 	goFinalizer bool
 }
 
+// finQueued is an object whose Go finalizer has run, with the sequence
+// number it was registered with, which orders the objects that Go found in
+// one collection (Go's order is arbitrary; creation order is the nearest to
+// the order in which CPython's reference counts drop what a program makes).
+type finQueued struct {
+	o   *Object
+	seq uint64
+}
+
 // finalizerState is the state of the finalizers of an interpreter
 // (interp.fin).
 type finalizerState struct {
@@ -137,7 +151,7 @@ type finalizerState struct {
 	mu sync.Mutex
 	// queue holds the objects whose Go finalizers have run, which wait for
 	// a thread of the interpreter to call their tp_finalize.
-	queue []*Object
+	queue []finQueued
 	// running is set while a thread calls the finalizers of the queue. A
 	// nested runPendingFinalizers, reached when a finalizer's own frame
 	// checks the eval breaker, returns instead of running the next
@@ -156,9 +170,6 @@ type finalizerState struct {
 	// streams were made: finalizeLiveObjects leaves what has a number up
 	// to it for after the modules are gone.
 	stdioSeq uint64
-	// goFinalizer is the function that the Go finalizers of the
-	// interpreter's objects call.
-	goFinalizer func(*Object)
 }
 
 // finalizedObjects is the set of the objects whose tp_finalize has run (the
@@ -214,7 +225,9 @@ func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
 	if kind == finNone {
 		return
 	}
-	registerFinalizer(ts, obj, kind, false)
+	// A `__del__` needs the object, which the Go finalizer passes. (The
+	// other kinds are given Go finalizers where they are made.)
+	registerFinalizer(ts, obj, kind, kind == finDel)
 }
 
 // registerFinalizer registers obj, an object whose type has a tp_finalize,
@@ -232,7 +245,9 @@ func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer boo
 		wp: weak.Make(obj.O), seq: fs.nextSeq, kind: kind, goFinalizer: goFinalizer,
 	})
 	if goFinalizer {
-		runtime.SetFinalizer(obj.O, fs.goFunc(ts.interp))
+		wi := interpreterWeakPointer(ts.interp)
+		seq := fs.nextSeq
+		runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
 	}
 }
 
@@ -248,20 +263,10 @@ func (fs *finalizerState) compactRegistry() {
 	fs.registry = live
 }
 
-// goFunc returns the function that the Go finalizers of interp's objects
-// call.
-func (fs *finalizerState) goFunc(interp *Interpreter) func(*Object) {
-	if fs.goFinalizer == nil {
-		wi := interpreterWeakPointer(interp)
-		fs.goFinalizer = func(o *Object) { finalizerEnqueue(wi, o) }
-	}
-	return fs.goFinalizer
-}
-
 // finalizerEnqueue is what the Go finalizer of an object does: it runs on a
 // goroutine of the Go runtime, so it only queues the object and schedules
 // the queue's run on the interpreter's threads.
-func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object) {
+func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 	interp := wi.Value()
 	if interp == nil {
 		return
@@ -269,7 +274,7 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object) {
 	fs := &interp.fin
 	fs.mu.Lock()
 	first := len(fs.queue) == 0
-	fs.queue = append(fs.queue, o)
+	fs.queue = append(fs.queue, finQueued{o, seq})
 	fs.nqueued.Store(int32(len(fs.queue)))
 	fs.mu.Unlock()
 	if first {
@@ -311,9 +316,11 @@ func runPendingFinalizers(ts *ThreadState) int {
 		if len(batch) == 0 {
 			return n
 		}
-		for i, o := range batch {
-			batch[i] = nil
-			finalizeObject(ts, Value{O: o})
+		// The oldest object first.
+		slices.SortStableFunc(batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
+		for i, q := range batch {
+			batch[i] = finQueued{}
+			finalizeObject(ts, Value{O: q.o})
 			n++
 		}
 	}
