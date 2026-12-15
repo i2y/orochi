@@ -309,3 +309,380 @@ sys.setprofile(None)
 print(events)
 `)
 }
+
+// monitorProbe records every event of a function under sys.monitoring, with
+// the arguments that are the same in CPython and orochi (object addresses and
+// bytecode offsets are not printed).
+const monitorProbe = `
+import sys
+mon = sys.monitoring
+E = mon.events
+NAMES = ('PY_START', 'PY_RESUME', 'PY_RETURN', 'PY_YIELD', 'PY_THROW', 'PY_UNWIND',
+         'RAISE', 'RERAISE', 'EXCEPTION_HANDLED', 'CALL', 'C_RETURN', 'C_RAISE',
+         'LINE', 'STOP_ITERATION', 'BRANCH_LEFT', 'BRANCH_RIGHT', 'JUMP')
+events = []
+
+def short(x):
+    if x is mon.MISSING:
+        return 'MISSING'
+    if isinstance(x, (int, str, bool, type(None))):
+        return repr(x)
+    if isinstance(x, type):
+        return 'type ' + x.__name__
+    if isinstance(x, BaseException):
+        return type(x).__name__
+    n = getattr(x, '__qualname__', None)
+    if n is not None and not hasattr(x, '__dict__') or callable(x) and n is not None:
+        return n
+    return 'a ' + type(x).__name__
+
+def make(name):
+    def callback(code, off, *args):
+        if code.co_filename != '<probe>':
+            return
+        if name in ('LINE', 'BRANCH_LEFT', 'BRANCH_RIGHT', 'JUMP'):
+            if name == 'LINE':
+                events.append((name, code.co_name, off - code.co_firstlineno))
+            else:
+                events.append((name, code.co_name))
+            return
+        extra = tuple(short(a) for a in args)
+        events.append((name, code.co_name, sys._getframe(1).f_lineno - code.co_firstlineno) + extra)
+    return callback
+
+def record(fn, *args, names=NAMES):
+    events.clear()
+    mon.use_tool_id(3, 'probe')
+    mask = 0
+    for n in names:
+        mon.register_callback(3, getattr(E, n), make(n))
+        mask |= getattr(E, n)
+    mon.set_events(3, mask)
+    exc = None
+    try:
+        r = fn(*args)
+        if hasattr(r, 'send') and hasattr(r, '__next__'):
+            for _ in r:
+                pass
+    except BaseException as e:
+        exc = e
+    mon.set_events(3, 0)
+    for n in names:
+        mon.register_callback(3, getattr(E, n), None)
+    mon.free_tool_id(3)
+    print('==', fn.__name__, type(exc).__name__ if exc else None)
+    for e in events:
+        print(' ', e)
+`
+
+// CALL, C_RETURN and C_RAISE for every kind of call: Python and built-in
+// functions, methods, type calls with __init__, calls with keywords and with
+// unpacking, __build_class__, super() and calls in a loop (the specialized
+// forms of the call sites must keep reporting).
+func TestMonitoringCallEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, monitorProbe+`
+exec(compile('''
+class C:
+    def __init__(self, x):
+        self.x = x
+    def m(self):
+        return self.x
+
+
+def calls():
+    o = C(1)
+    for i in range(2):
+        o.m()
+        len([i])
+    return o.m()
+
+
+def builtins():
+    a = len([1, 2])
+    b = str(3)
+    c = int("4")
+    return a + b.__len__() + c + max(1, 2)
+
+
+def kw():
+    def f(a, *, b=1): return a + b
+    return f(1, b=2) + dict(a=1)['a']
+
+
+def ex():
+    def f(*a, **k): return len(a) + len(k)
+    return f(*[1, 2], **{'a': 1}) + f(*(3,)) + max(*[1, 2])
+
+
+def clsdef():
+    class A:
+        def f(self): return 1
+    class B(A):
+        def f(self): return super().f() + 1
+    return B().f()
+
+
+def descr():
+    return "a,b".split(",") + [1].copy()
+
+''', '<probe>', 'exec'))
+for n in ('calls', 'builtins', 'kw', 'ex', 'clsdef', 'descr', 'calls'):
+    record(globals()[n])`)
+}
+
+// BRANCH events of fused compare-and-branch instructions, loops and conditions.
+func TestMonitoringBranchEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, monitorProbe+`
+exec(compile('''
+def branches(n):
+    t = 0
+    for i in range(n):
+        if i % 2 == 0 and i > 1:
+            t += i
+        elif i == 3:
+            t -= 1
+        else:
+            t += 1
+    while t > 3:
+        t -= 2
+    return t if t < 5 else 0
+
+''', '<probe>', 'exec'))
+record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))
+record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))`)
+}
+
+// The events of generators: the line of the yield at PY_RESUME, yield from
+// (no JUMP event for its loop), send and list().
+func TestMonitoringGeneratorEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, monitorProbe+`
+exec(compile('''
+def gen():
+    yield 1
+    yield from [2, 3]
+    return 4
+
+
+def usegen():
+    t = 0
+    for v in gen():
+        t += v
+    return t
+
+
+def sendgen():
+    g = gen()
+    next(g)
+    g.send(None)
+    return list(g)
+
+''', '<probe>', 'exec'))
+for n in ('usegen', 'sendgen'):
+    record(globals()[n])`)
+}
+
+// RAISE, RERAISE, EXCEPTION_HANDLED (at the line of the raising instruction),
+// PY_UNWIND and STOP_ITERATION. JUMP is left out: CPython copies a small exit
+// block into every jump that goes to it and orochi does not, so a jump to the
+// end of a try statement or of an if chain is one JUMP event more.
+func TestMonitoringExceptionEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, monitorProbe+`
+exec(compile('''
+def raising():
+    try:
+        int("x")
+    except ValueError:
+        pass
+    try:
+        {}["k"]
+    except KeyError:
+        pass
+    return 1
+
+
+def cm():
+    class M:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    try:
+        with M():
+            1 / 0
+    except ZeroDivisionError:
+        pass
+    try:
+        try:
+            raise KeyError(1)
+        finally:
+            x = 1
+    except KeyError:
+        pass
+    return x
+
+
+def propagate():
+    def inner():
+        raise RuntimeError("x")
+    def outer():
+        inner()
+    try:
+        outer()
+    except RuntimeError:
+        return 1
+
+
+def stopiter():
+    it = iter([1])
+    next(it)
+    try:
+        next(it)
+    except StopIteration:
+        pass
+    return [x for x in ()]
+''', '<probe>', 'exec'))
+NOJUMP = tuple(n for n in NAMES if n != 'JUMP')
+for n in ('raising', 'cm', 'propagate', 'stopiter'):
+    record(globals()[n], names=NOJUMP)`)
+}
+
+// After the events are turned off the code runs as if they never were on, and
+// a second tool that is turned on later still sees every event.
+func TestMonitoringOnThenOffMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+count = [0]
+def cb(code, *args):
+    if code.co_filename == '<test>':
+        count[0] += 1
+
+class P:
+    def __init__(self, x):
+        self.x = x
+    def get(self):
+        return self.x
+
+def work(n):
+    t = 0
+    for i in range(n):
+        t += P(i).get() + len([i])
+    return t
+
+mon.use_tool_id(2, 'a')
+mask = E.CALL | E.C_RETURN | E.LINE | E.PY_START | E.PY_RETURN | E.BRANCH_LEFT | E.BRANCH_RIGHT
+for ev in (E.CALL, E.C_RETURN, E.LINE, E.PY_START, E.PY_RETURN, E.BRANCH_LEFT, E.BRANCH_RIGHT):
+    mon.register_callback(2, ev, cb)
+print(work(3))
+mon.set_events(2, mask)
+print(work(3), count[0])
+mon.set_events(2, 0)
+count[0] = 0
+print(work(200), count[0])
+mon.set_events(2, E.LINE)
+count[0] = 0
+print(work(2), count[0])
+mon.set_events(2, 0)
+mon.free_tool_id(2)
+count[0] = 0
+print(work(3), count[0])
+`)
+}
+
+// Jumping out of an except block by setting f_lineno leaves it as the
+// POP_EXCEPT it skips would: the exception being handled is the one before.
+func TestTraceJumpOutOfExceptBlockMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def f():
+    try:
+        1/0
+    except ZeroDivisionError:
+        x = 1
+        x = 2
+    x = 3
+    return sys.exception()
+
+firstline = f.__code__.co_firstlineno
+def tracer(frame, event, arg):
+    if frame.f_code is f.__code__ and event == 'line' and frame.f_lineno == firstline + 5:
+        frame.f_lineno = firstline + 6
+    return tracer
+
+sys.settrace(tracer)
+print(f())
+sys.settrace(None)
+print(sys.exception())
+`)
+}
+
+// A call, an attribute or a method chain over several lines is at the line of
+// its attribute, and a nested constant tuple is one constant.
+func TestTraceMultiLineExpressionLinesMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, traceProbe+`
+class A:
+    def b(self, x=None):
+        return self
+    def c(self):
+        return self
+    attr = None
+
+def f():
+    a = A()
+    x = (a
+         .b(1)
+         .c()
+         .b(2))
+    y = ((1, 2),
+         (3, (4, 5)))
+    a.attr = (
+        a.b(3)
+    )
+    z = (
+        a
+        .attr
+        .c()
+    )
+    return x, y, z
+run(f)
+`)
+}
+
+// Finalizers run Python code at safe points; a trace function sees them and
+// nothing recurses or crashes when the trace function allocates objects that
+// have finalizers itself.
+func TestTraceFinalizersAreTraced(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, gc
+
+log = []
+class D:
+    def __init__(self, n):
+        self.n = n
+    def __del__(self):
+        log.append(self.n)
+
+events = []
+def tracer(frame, event, arg):
+    if frame.f_code.co_name == '__del__':
+        events.append(event)
+    if event == 'line':
+        D(100)
+    return tracer
+
+def work():
+    for i in range(3):
+        D(i)
+    for _ in range(100):
+        gc.collect()
+        if len(log) >= 3 and events:
+            break
+
+sys.settrace(tracer)
+work()
+sys.settrace(None)
+for _ in range(100):
+    gc.collect()
+print(sorted(set(log))[:3], 'call' in events, 'return' in events)
+`)
+}

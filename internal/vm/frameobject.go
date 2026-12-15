@@ -1536,6 +1536,27 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			self.fFrame.localsplus[pair[0]] = self.fFrame.localsplus[pair[1]]
 		}
 	}
+	// A jump out of an except block leaves it as CPython's does, by popping
+	// its entry of the stack with the exception state it saved: the register
+	// that PUSH_EXC_INFO filled with the previous exception, which only a
+	// POP_EXCEPT reads and which the target does not need. Of several blocks
+	// the outermost (the lowest register) is the last one popped.
+	if sourceBits != nil && bestPC < len(liveIn) {
+		popExceptSig := uint32(bytecode.OpPopExcept)<<8 | 1
+		for r := code.coNlocalsplus; r < code.coFramesize && r < len(self.fFrame.localsplus); r++ {
+			if !jumpBitSet(sourceBits, r) || sourceSigs[int32(r)] != popExceptSig || jumpBitSet(liveIn[bestPC], r) ||
+				copies[0][0] >= 0 && copies[0][1] == int32(r) || copies[1][0] >= 0 && copies[1][1] == int32(r) {
+				continue
+			}
+			if v := self.fFrame.localsplus[r]; !v.IsNULL() && (Is(v, Py_None) || PyExceptionInstance_Check(v)) {
+				if Is(v, Py_None) {
+					v = NULL
+				}
+				ts.excInfo.excValue = v
+				break
+			}
+		}
+	}
 	_ = isSuspended
 	self.fFrame.instrPtr = bestPC
 	// The jump lands directly on the target line's first instruction, so its
