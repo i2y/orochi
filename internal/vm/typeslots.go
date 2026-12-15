@@ -619,13 +619,13 @@ func wrap_init(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Po
 // Slot functions that call the corresponding __foo__ method of a class.
 
 // slot0 calls the method dunder of self with no arguments (SLOT0).
-func slot0(ts *ThreadState, self Value, dunder string) Value {
-	return vectorcall_method(ts, internedStr(ts, dunder), []Value{self})
+func slot0(ts *ThreadState, self Value, dunder *StrObject) Value {
+	return vectorcall_method(ts, dunder, []Value{self})
 }
 
 // slot1 calls the method dunder of self with arg1 (SLOT1).
-func slot1(ts *ThreadState, self, arg1 Value, dunder string) Value {
-	return vectorcall_method(ts, internedStr(ts, dunder), []Value{self, arg1})
+func slot1(ts *ThreadState, self, arg1 Value, dunder *StrObject) Value {
+	return vectorcall_method(ts, dunder, []Value{self, arg1})
 }
 
 // method_is_overloaded reports whether right.__class__ (a nontrivial
@@ -652,29 +652,29 @@ func method_is_overloaded(ts *ThreadState, left, right Value, name *StrObject) i
 // slot1binfull is the body of the slot functions of binary operators
 // (SLOT1BINFULL): self's dunder, and other's rdunder when other's type
 // uses the same slot function testfunc.
-func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc unsafe.Pointer, dunder, rdunder string) Value {
+func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc unsafe.Pointer, dunder, rdunder *StrObject) Value {
 	doOther := !Py_IS_TYPE(self, Py_TYPE(other)) && slotAt(Py_TYPE(other), slot) == testfunc
 	if slotAt(Py_TYPE(self), slot) == testfunc {
 		if doOther && PyType_IsSubtype(Py_TYPE(other), Py_TYPE(self)) {
-			ok := method_is_overloaded(ts, self, other, internedStr(ts, rdunder))
+			ok := method_is_overloaded(ts, self, other, rdunder)
 			if ok < 0 {
 				return NULL
 			}
 			if ok != 0 {
-				r := vectorcall_maybe(ts, internedStr(ts, rdunder), []Value{other, self})
+				r := vectorcall_maybe(ts, rdunder, []Value{other, self})
 				if !Is(r, Py_NotImplemented) {
 					return r
 				}
 				doOther = false
 			}
 		}
-		r := vectorcall_maybe(ts, internedStr(ts, dunder), []Value{self, other})
+		r := vectorcall_maybe(ts, dunder, []Value{self, other})
 		if !Is(r, Py_NotImplemented) || Py_IS_TYPE(other, Py_TYPE(self)) {
 			return r
 		}
 	}
 	if doOther {
-		return vectorcall_maybe(ts, internedStr(ts, rdunder), []Value{other, self})
+		return vectorcall_maybe(ts, rdunder, []Value{other, self})
 	}
 	return Py_NotImplemented
 }
@@ -730,7 +730,7 @@ func slot_sq_contains(ts *ThreadState, self, value Value) int {
 func slot_mp_length(ts *ThreadState, self Value) int { return slot_sq_length(ts, self) }
 
 func slot_mp_subscript(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__getitem__")
+	return slot1(ts, self, arg1, _Py_ID.__getitem__)
 }
 
 func slot_mp_ass_subscript(ts *ThreadState, self, key, value Value) int {
@@ -747,25 +747,25 @@ func slot_mp_ass_subscript(ts *ThreadState, self, key, value Value) int {
 }
 
 func slot_nb_add(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbAdd, funcPtr(slot_nb_add), "__add__", "__radd__")
+	return slot1binfull(ts, self, other, offNbAdd, funcPtr(slot_nb_add), _Py_ID.__add__, _Py_ID.__radd__)
 }
 func slot_nb_subtract(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbSubtract, funcPtr(slot_nb_subtract), "__sub__", "__rsub__")
+	return slot1binfull(ts, self, other, offNbSubtract, funcPtr(slot_nb_subtract), _Py_ID.__sub__, _Py_ID.__rsub__)
 }
 func slot_nb_multiply(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbMultiply, funcPtr(slot_nb_multiply), "__mul__", "__rmul__")
+	return slot1binfull(ts, self, other, offNbMultiply, funcPtr(slot_nb_multiply), _Py_ID.__mul__, _Py_ID.__rmul__)
 }
 func slot_nb_matrix_multiply(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbMatrixMultiply, funcPtr(slot_nb_matrix_multiply), "__matmul__", "__rmatmul__")
+	return slot1binfull(ts, self, other, offNbMatrixMultiply, funcPtr(slot_nb_matrix_multiply), _Py_ID.__matmul__, _Py_ID.__rmatmul__)
 }
 func slot_nb_remainder(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbRemainder, funcPtr(slot_nb_remainder), "__mod__", "__rmod__")
+	return slot1binfull(ts, self, other, offNbRemainder, funcPtr(slot_nb_remainder), _Py_ID.__mod__, _Py_ID.__rmod__)
 }
 func slot_nb_divmod(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbDivmod, funcPtr(slot_nb_divmod), "__divmod__", "__rdivmod__")
+	return slot1binfull(ts, self, other, offNbDivmod, funcPtr(slot_nb_divmod), _Py_ID.__divmod__, _Py_ID.__rdivmod__)
 }
 func slot_nb_power_binary(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbPower, funcPtr(slot_nb_power), "__pow__", "__rpow__")
+	return slot1binfull(ts, self, other, offNbPower, funcPtr(slot_nb_power), _Py_ID.__pow__, _Py_ID.__rpow__)
 }
 
 // slot_nb_power is a copy of SLOT1BINFULL, but for three arguments.
@@ -800,9 +800,9 @@ func slot_nb_power(ts *ThreadState, self, other, modulus Value) Value {
 	return Py_NotImplemented
 }
 
-func slot_nb_negative(ts *ThreadState, self Value) Value { return slot0(ts, self, "__neg__") }
-func slot_nb_positive(ts *ThreadState, self Value) Value { return slot0(ts, self, "__pos__") }
-func slot_nb_absolute(ts *ThreadState, self Value) Value { return slot0(ts, self, "__abs__") }
+func slot_nb_negative(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__neg__) }
+func slot_nb_positive(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__pos__) }
+func slot_nb_absolute(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__abs__) }
 
 func slot_nb_bool(ts *ThreadState, self Value) int {
 	usingLen := false
@@ -831,42 +831,42 @@ func slot_nb_bool(ts *ThreadState, self Value) int {
 	return -1
 }
 
-func slot_nb_index(ts *ThreadState, self Value) Value  { return slot0(ts, self, "__index__") }
-func slot_nb_invert(ts *ThreadState, self Value) Value { return slot0(ts, self, "__invert__") }
+func slot_nb_index(ts *ThreadState, self Value) Value  { return slot0(ts, self, _Py_ID.__index__) }
+func slot_nb_invert(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__invert__) }
 
 func slot_nb_lshift(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbLshift, funcPtr(slot_nb_lshift), "__lshift__", "__rlshift__")
+	return slot1binfull(ts, self, other, offNbLshift, funcPtr(slot_nb_lshift), _Py_ID.__lshift__, _Py_ID.__rlshift__)
 }
 func slot_nb_rshift(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbRshift, funcPtr(slot_nb_rshift), "__rshift__", "__rrshift__")
+	return slot1binfull(ts, self, other, offNbRshift, funcPtr(slot_nb_rshift), _Py_ID.__rshift__, _Py_ID.__rrshift__)
 }
 func slot_nb_and(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbAnd, funcPtr(slot_nb_and), "__and__", "__rand__")
+	return slot1binfull(ts, self, other, offNbAnd, funcPtr(slot_nb_and), _Py_ID.__and__, _Py_ID.__rand__)
 }
 func slot_nb_xor(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbXor, funcPtr(slot_nb_xor), "__xor__", "__rxor__")
+	return slot1binfull(ts, self, other, offNbXor, funcPtr(slot_nb_xor), _Py_ID.__xor__, _Py_ID.__rxor__)
 }
 func slot_nb_or(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbOr, funcPtr(slot_nb_or), "__or__", "__ror__")
+	return slot1binfull(ts, self, other, offNbOr, funcPtr(slot_nb_or), _Py_ID.__or__, _Py_ID.__ror__)
 }
 
-func slot_nb_int(ts *ThreadState, self Value) Value   { return slot0(ts, self, "__int__") }
-func slot_nb_float(ts *ThreadState, self Value) Value { return slot0(ts, self, "__float__") }
+func slot_nb_int(ts *ThreadState, self Value) Value   { return slot0(ts, self, _Py_ID.__int__) }
+func slot_nb_float(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__float__) }
 
 func slot_nb_inplace_add(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__iadd__")
+	return slot1(ts, self, arg1, _Py_ID.__iadd__)
 }
 func slot_nb_inplace_subtract(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__isub__")
+	return slot1(ts, self, arg1, _Py_ID.__isub__)
 }
 func slot_nb_inplace_multiply(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__imul__")
+	return slot1(ts, self, arg1, _Py_ID.__imul__)
 }
 func slot_nb_inplace_matrix_multiply(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__imatmul__")
+	return slot1(ts, self, arg1, _Py_ID.__imatmul__)
 }
 func slot_nb_inplace_remainder(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__imod__")
+	return slot1(ts, self, arg1, _Py_ID.__imod__)
 }
 
 // slot_nb_inplace_power can't use SLOT1, because nb_inplace_power is
@@ -875,31 +875,31 @@ func slot_nb_inplace_power(ts *ThreadState, self, arg1, arg2 Value) Value {
 	return vectorcall_method(ts, _Py_ID.__ipow__, []Value{self, arg1})
 }
 func slot_nb_inplace_lshift(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__ilshift__")
+	return slot1(ts, self, arg1, _Py_ID.__ilshift__)
 }
 func slot_nb_inplace_rshift(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__irshift__")
+	return slot1(ts, self, arg1, _Py_ID.__irshift__)
 }
 func slot_nb_inplace_and(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__iand__")
+	return slot1(ts, self, arg1, _Py_ID.__iand__)
 }
 func slot_nb_inplace_xor(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__ixor__")
+	return slot1(ts, self, arg1, _Py_ID.__ixor__)
 }
 func slot_nb_inplace_or(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__ior__")
+	return slot1(ts, self, arg1, _Py_ID.__ior__)
 }
 func slot_nb_floor_divide(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbFloorDivide, funcPtr(slot_nb_floor_divide), "__floordiv__", "__rfloordiv__")
+	return slot1binfull(ts, self, other, offNbFloorDivide, funcPtr(slot_nb_floor_divide), _Py_ID.__floordiv__, _Py_ID.__rfloordiv__)
 }
 func slot_nb_true_divide(ts *ThreadState, self, other Value) Value {
-	return slot1binfull(ts, self, other, offNbTrueDivide, funcPtr(slot_nb_true_divide), "__truediv__", "__rtruediv__")
+	return slot1binfull(ts, self, other, offNbTrueDivide, funcPtr(slot_nb_true_divide), _Py_ID.__truediv__, _Py_ID.__rtruediv__)
 }
 func slot_nb_inplace_floor_divide(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__ifloordiv__")
+	return slot1(ts, self, arg1, _Py_ID.__ifloordiv__)
 }
 func slot_nb_inplace_true_divide(ts *ThreadState, self, arg1 Value) Value {
-	return slot1(ts, self, arg1, "__itruediv__")
+	return slot1(ts, self, arg1, _Py_ID.__itruediv__)
 }
 
 func slot_tp_repr(ts *ThreadState, self Value) Value {
@@ -912,7 +912,7 @@ func slot_tp_repr(ts *ThreadState, self Value) Value {
 	return PyUnicode_FromFormat(ts, "<%s object at %p>", Py_TYPE(self).TpName, self)
 }
 
-func slot_tp_str(ts *ThreadState, self Value) Value { return slot0(ts, self, "__str__") }
+func slot_tp_str(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__str__) }
 
 func slot_tp_hash(ts *ThreadState, self Value) Py_hash_t {
 	attrIsNone := false
@@ -1042,10 +1042,10 @@ func slot_tp_setattro(ts *ThreadState, self Value, name *StrObject, value Value)
 	return 0
 }
 
-var name_op = [...]string{"__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__"}
+var name_op = [...]**StrObject{&_Py_ID.__lt__, &_Py_ID.__le__, &_Py_ID.__eq__, &_Py_ID.__ne__, &_Py_ID.__gt__, &_Py_ID.__ge__}
 
 func slot_tp_richcompare(ts *ThreadState, self, other Value, op int) Value {
-	res := _PyObject_MaybeCallSpecialOneArg(ts, self, internedStr(ts, name_op[op]), other)
+	res := _PyObject_MaybeCallSpecialOneArg(ts, self, *name_op[op], other)
 	if res.IsNULL() {
 		if PyErr_Occurred(ts) != nil {
 			return NULL
@@ -1074,7 +1074,7 @@ func slot_tp_iter(ts *ThreadState, self Value) Value {
 	return PySeqIter_New(ts, self)
 }
 
-func slot_tp_iternext(ts *ThreadState, self Value) Value { return slot0(ts, self, "__next__") }
+func slot_tp_iternext(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__next__) }
 
 func slot_tp_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 	tp := Py_TYPE(self)
@@ -1350,17 +1350,23 @@ func slot_bf_releasebuffer(ts *ThreadState, self Value, buffer *Py_buffer) {
 	releasebuffer_maybe_call_super(ts, self, buffer)
 }
 
-func slot_am_generic(ts *ThreadState, self Value, name string) Value {
-	res := _PyObject_MaybeCallSpecialNoArgs(ts, self, internedStr(ts, name))
+func slot_am_generic(ts *ThreadState, self Value, name *StrObject) Value {
+	res := _PyObject_MaybeCallSpecialNoArgs(ts, self, name)
 	if res.IsNULL() && PyErr_Occurred(ts) == nil {
-		PyErr_Format(ts, PyExc_AttributeError, "object %.50s does not have %U method", Py_TYPE(self).TpName, internedValue(ts, name))
+		PyErr_Format(ts, PyExc_AttributeError, "object %.50s does not have %U method", Py_TYPE(self).TpName, name.value())
 	}
 	return res
 }
 
-func slot_am_await(ts *ThreadState, self Value) Value { return slot_am_generic(ts, self, "__await__") }
-func slot_am_aiter(ts *ThreadState, self Value) Value { return slot_am_generic(ts, self, "__aiter__") }
-func slot_am_anext(ts *ThreadState, self Value) Value { return slot_am_generic(ts, self, "__anext__") }
+func slot_am_await(ts *ThreadState, self Value) Value {
+	return slot_am_generic(ts, self, _Py_ID.__await__)
+}
+func slot_am_aiter(ts *ThreadState, self Value) Value {
+	return slot_am_generic(ts, self, _Py_ID.__aiter__)
+}
+func slot_am_anext(ts *ThreadState, self Value) Value {
+	return slot_am_generic(ts, self, _Py_ID.__anext__)
+}
 
 // slotdefs maps __foo__ names to slot offsets and slot_* functions.
 // Entries of one slot are consecutive. orochi: CPython's entries for the

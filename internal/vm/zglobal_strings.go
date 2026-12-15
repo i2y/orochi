@@ -18,15 +18,21 @@ var _Py_ID struct {
 	True                                *StrObject
 	__IOBase_closed                     *StrObject
 	__abc_tpflags__                     *StrObject
+	__abs__                             *StrObject
 	__abstractmethods__                 *StrObject
+	__add__                             *StrObject
 	__aenter__                          *StrObject
 	__aexit__                           *StrObject
+	__aiter__                           *StrObject
 	__all__                             *StrObject
+	__and__                             *StrObject
+	__anext__                           *StrObject
 	__annotate__                        *StrObject
 	__annotate_func__                   *StrObject
 	__annotations__                     *StrObject
 	__annotations_cache__               *StrObject
 	__args__                            *StrObject
+	__await__                           *StrObject
 	__bases__                           *StrObject
 	__bool__                            *StrObject
 	__buffer__                          *StrObject
@@ -48,15 +54,19 @@ var _Py_ID struct {
 	__delitem__                         *StrObject
 	__dict__                            *StrObject
 	__dir__                             *StrObject
+	__divmod__                          *StrObject
 	__doc__                             *StrObject
 	__enter__                           *StrObject
 	__eq__                              *StrObject
 	__exit__                            *StrObject
 	__file__                            *StrObject
 	__firstlineno__                     *StrObject
+	__float__                           *StrObject
 	__floor__                           *StrObject
+	__floordiv__                        *StrObject
 	__format__                          *StrObject
 	__fspath__                          *StrObject
+	__ge__                              *StrObject
 	__get__                             *StrObject
 	__getattr__                         *StrObject
 	__getattribute__                    *StrObject
@@ -65,42 +75,83 @@ var _Py_ID struct {
 	__getnewargs__                      *StrObject
 	__getnewargs_ex__                   *StrObject
 	__getstate__                        *StrObject
+	__gt__                              *StrObject
 	__hash__                            *StrObject
+	__iadd__                            *StrObject
+	__iand__                            *StrObject
+	__ifloordiv__                       *StrObject
+	__ilshift__                         *StrObject
+	__imatmul__                         *StrObject
+	__imod__                            *StrObject
 	__import__                          *StrObject
+	__imul__                            *StrObject
+	__index__                           *StrObject
 	__init__                            *StrObject
 	__init_subclass__                   *StrObject
 	__instancecheck__                   *StrObject
+	__int__                             *StrObject
+	__invert__                          *StrObject
+	__ior__                             *StrObject
 	__ipow__                            *StrObject
+	__irshift__                         *StrObject
 	__isabstractmethod__                *StrObject
+	__isub__                            *StrObject
 	__iter__                            *StrObject
+	__itruediv__                        *StrObject
+	__ixor__                            *StrObject
+	__le__                              *StrObject
 	__len__                             *StrObject
 	__length_hint__                     *StrObject
 	__loader__                          *StrObject
+	__lshift__                          *StrObject
+	__lt__                              *StrObject
 	__main__                            *StrObject
 	__match_args__                      *StrObject
+	__matmul__                          *StrObject
 	__missing__                         *StrObject
+	__mod__                             *StrObject
 	__module__                          *StrObject
 	__mro_entries__                     *StrObject
+	__mul__                             *StrObject
 	__name__                            *StrObject
+	__ne__                              *StrObject
+	__neg__                             *StrObject
 	__new__                             *StrObject
 	__newobj__                          *StrObject
 	__newobj_ex__                       *StrObject
+	__next__                            *StrObject
 	__notes__                           *StrObject
+	__or__                              *StrObject
 	__orig_class__                      *StrObject
 	__origin__                          *StrObject
 	__package__                         *StrObject
 	__parameters__                      *StrObject
 	__path__                            *StrObject
+	__pos__                             *StrObject
 	__pow__                             *StrObject
 	__prepare__                         *StrObject
 	__qualname__                        *StrObject
+	__radd__                            *StrObject
+	__rand__                            *StrObject
+	__rdivmod__                         *StrObject
 	__reduce__                          *StrObject
 	__reduce_ex__                       *StrObject
 	__release_buffer__                  *StrObject
 	__repr__                            *StrObject
 	__reversed__                        *StrObject
+	__rfloordiv__                       *StrObject
+	__rlshift__                         *StrObject
+	__rmatmul__                         *StrObject
+	__rmod__                            *StrObject
+	__rmul__                            *StrObject
+	__ror__                             *StrObject
 	__round__                           *StrObject
 	__rpow__                            *StrObject
+	__rrshift__                         *StrObject
+	__rshift__                          *StrObject
+	__rsub__                            *StrObject
+	__rtruediv__                        *StrObject
+	__rxor__                            *StrObject
 	__set__                             *StrObject
 	__set_name__                        *StrObject
 	__setattr__                         *StrObject
@@ -110,8 +161,11 @@ var _Py_ID struct {
 	__slotnames__                       *StrObject
 	__slots__                           *StrObject
 	__spec__                            *StrObject
+	__str__                             *StrObject
+	__sub__                             *StrObject
 	__subclasscheck__                   *StrObject
 	__subclasshook__                    *StrObject
+	__truediv__                         *StrObject
 	__trunc__                           *StrObject
 	__type_params__                     *StrObject
 	__typing_is_unpacked_typevartuple__ *StrObject
@@ -120,6 +174,7 @@ var _Py_ID struct {
 	__typing_unpacked_tuple_args__      *StrObject
 	__warningregistry__                 *StrObject
 	__weakref__                         *StrObject
+	__xor__                             *StrObject
 	_abc_impl                           *StrObject
 	_asyncio_future_blocking            *StrObject
 	_bless_my_loader                    *StrObject
@@ -304,15 +359,21 @@ var globalStrings = [...]struct {
 	{&_Py_ID.True, "True"},
 	{&_Py_ID.__IOBase_closed, "__IOBase_closed"},
 	{&_Py_ID.__abc_tpflags__, "__abc_tpflags__"},
+	{&_Py_ID.__abs__, "__abs__"},
 	{&_Py_ID.__abstractmethods__, "__abstractmethods__"},
+	{&_Py_ID.__add__, "__add__"},
 	{&_Py_ID.__aenter__, "__aenter__"},
 	{&_Py_ID.__aexit__, "__aexit__"},
+	{&_Py_ID.__aiter__, "__aiter__"},
 	{&_Py_ID.__all__, "__all__"},
+	{&_Py_ID.__and__, "__and__"},
+	{&_Py_ID.__anext__, "__anext__"},
 	{&_Py_ID.__annotate__, "__annotate__"},
 	{&_Py_ID.__annotate_func__, "__annotate_func__"},
 	{&_Py_ID.__annotations__, "__annotations__"},
 	{&_Py_ID.__annotations_cache__, "__annotations_cache__"},
 	{&_Py_ID.__args__, "__args__"},
+	{&_Py_ID.__await__, "__await__"},
 	{&_Py_ID.__bases__, "__bases__"},
 	{&_Py_ID.__bool__, "__bool__"},
 	{&_Py_ID.__buffer__, "__buffer__"},
@@ -334,15 +395,19 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__delitem__, "__delitem__"},
 	{&_Py_ID.__dict__, "__dict__"},
 	{&_Py_ID.__dir__, "__dir__"},
+	{&_Py_ID.__divmod__, "__divmod__"},
 	{&_Py_ID.__doc__, "__doc__"},
 	{&_Py_ID.__enter__, "__enter__"},
 	{&_Py_ID.__eq__, "__eq__"},
 	{&_Py_ID.__exit__, "__exit__"},
 	{&_Py_ID.__file__, "__file__"},
 	{&_Py_ID.__firstlineno__, "__firstlineno__"},
+	{&_Py_ID.__float__, "__float__"},
 	{&_Py_ID.__floor__, "__floor__"},
+	{&_Py_ID.__floordiv__, "__floordiv__"},
 	{&_Py_ID.__format__, "__format__"},
 	{&_Py_ID.__fspath__, "__fspath__"},
+	{&_Py_ID.__ge__, "__ge__"},
 	{&_Py_ID.__get__, "__get__"},
 	{&_Py_ID.__getattr__, "__getattr__"},
 	{&_Py_ID.__getattribute__, "__getattribute__"},
@@ -351,42 +416,83 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__getnewargs__, "__getnewargs__"},
 	{&_Py_ID.__getnewargs_ex__, "__getnewargs_ex__"},
 	{&_Py_ID.__getstate__, "__getstate__"},
+	{&_Py_ID.__gt__, "__gt__"},
 	{&_Py_ID.__hash__, "__hash__"},
+	{&_Py_ID.__iadd__, "__iadd__"},
+	{&_Py_ID.__iand__, "__iand__"},
+	{&_Py_ID.__ifloordiv__, "__ifloordiv__"},
+	{&_Py_ID.__ilshift__, "__ilshift__"},
+	{&_Py_ID.__imatmul__, "__imatmul__"},
+	{&_Py_ID.__imod__, "__imod__"},
 	{&_Py_ID.__import__, "__import__"},
+	{&_Py_ID.__imul__, "__imul__"},
+	{&_Py_ID.__index__, "__index__"},
 	{&_Py_ID.__init__, "__init__"},
 	{&_Py_ID.__init_subclass__, "__init_subclass__"},
 	{&_Py_ID.__instancecheck__, "__instancecheck__"},
+	{&_Py_ID.__int__, "__int__"},
+	{&_Py_ID.__invert__, "__invert__"},
+	{&_Py_ID.__ior__, "__ior__"},
 	{&_Py_ID.__ipow__, "__ipow__"},
+	{&_Py_ID.__irshift__, "__irshift__"},
 	{&_Py_ID.__isabstractmethod__, "__isabstractmethod__"},
+	{&_Py_ID.__isub__, "__isub__"},
 	{&_Py_ID.__iter__, "__iter__"},
+	{&_Py_ID.__itruediv__, "__itruediv__"},
+	{&_Py_ID.__ixor__, "__ixor__"},
+	{&_Py_ID.__le__, "__le__"},
 	{&_Py_ID.__len__, "__len__"},
 	{&_Py_ID.__length_hint__, "__length_hint__"},
 	{&_Py_ID.__loader__, "__loader__"},
+	{&_Py_ID.__lshift__, "__lshift__"},
+	{&_Py_ID.__lt__, "__lt__"},
 	{&_Py_ID.__main__, "__main__"},
 	{&_Py_ID.__match_args__, "__match_args__"},
+	{&_Py_ID.__matmul__, "__matmul__"},
 	{&_Py_ID.__missing__, "__missing__"},
+	{&_Py_ID.__mod__, "__mod__"},
 	{&_Py_ID.__module__, "__module__"},
 	{&_Py_ID.__mro_entries__, "__mro_entries__"},
+	{&_Py_ID.__mul__, "__mul__"},
 	{&_Py_ID.__name__, "__name__"},
+	{&_Py_ID.__ne__, "__ne__"},
+	{&_Py_ID.__neg__, "__neg__"},
 	{&_Py_ID.__new__, "__new__"},
 	{&_Py_ID.__newobj__, "__newobj__"},
 	{&_Py_ID.__newobj_ex__, "__newobj_ex__"},
+	{&_Py_ID.__next__, "__next__"},
 	{&_Py_ID.__notes__, "__notes__"},
+	{&_Py_ID.__or__, "__or__"},
 	{&_Py_ID.__orig_class__, "__orig_class__"},
 	{&_Py_ID.__origin__, "__origin__"},
 	{&_Py_ID.__package__, "__package__"},
 	{&_Py_ID.__parameters__, "__parameters__"},
 	{&_Py_ID.__path__, "__path__"},
+	{&_Py_ID.__pos__, "__pos__"},
 	{&_Py_ID.__pow__, "__pow__"},
 	{&_Py_ID.__prepare__, "__prepare__"},
 	{&_Py_ID.__qualname__, "__qualname__"},
+	{&_Py_ID.__radd__, "__radd__"},
+	{&_Py_ID.__rand__, "__rand__"},
+	{&_Py_ID.__rdivmod__, "__rdivmod__"},
 	{&_Py_ID.__reduce__, "__reduce__"},
 	{&_Py_ID.__reduce_ex__, "__reduce_ex__"},
 	{&_Py_ID.__release_buffer__, "__release_buffer__"},
 	{&_Py_ID.__repr__, "__repr__"},
 	{&_Py_ID.__reversed__, "__reversed__"},
+	{&_Py_ID.__rfloordiv__, "__rfloordiv__"},
+	{&_Py_ID.__rlshift__, "__rlshift__"},
+	{&_Py_ID.__rmatmul__, "__rmatmul__"},
+	{&_Py_ID.__rmod__, "__rmod__"},
+	{&_Py_ID.__rmul__, "__rmul__"},
+	{&_Py_ID.__ror__, "__ror__"},
 	{&_Py_ID.__round__, "__round__"},
 	{&_Py_ID.__rpow__, "__rpow__"},
+	{&_Py_ID.__rrshift__, "__rrshift__"},
+	{&_Py_ID.__rshift__, "__rshift__"},
+	{&_Py_ID.__rsub__, "__rsub__"},
+	{&_Py_ID.__rtruediv__, "__rtruediv__"},
+	{&_Py_ID.__rxor__, "__rxor__"},
 	{&_Py_ID.__set__, "__set__"},
 	{&_Py_ID.__set_name__, "__set_name__"},
 	{&_Py_ID.__setattr__, "__setattr__"},
@@ -396,8 +502,11 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__slotnames__, "__slotnames__"},
 	{&_Py_ID.__slots__, "__slots__"},
 	{&_Py_ID.__spec__, "__spec__"},
+	{&_Py_ID.__str__, "__str__"},
+	{&_Py_ID.__sub__, "__sub__"},
 	{&_Py_ID.__subclasscheck__, "__subclasscheck__"},
 	{&_Py_ID.__subclasshook__, "__subclasshook__"},
+	{&_Py_ID.__truediv__, "__truediv__"},
 	{&_Py_ID.__trunc__, "__trunc__"},
 	{&_Py_ID.__type_params__, "__type_params__"},
 	{&_Py_ID.__typing_is_unpacked_typevartuple__, "__typing_is_unpacked_typevartuple__"},
@@ -406,6 +515,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__typing_unpacked_tuple_args__, "__typing_unpacked_tuple_args__"},
 	{&_Py_ID.__warningregistry__, "__warningregistry__"},
 	{&_Py_ID.__weakref__, "__weakref__"},
+	{&_Py_ID.__xor__, "__xor__"},
 	{&_Py_ID._abc_impl, "_abc_impl"},
 	{&_Py_ID._asyncio_future_blocking, "_asyncio_future_blocking"},
 	{&_Py_ID._bless_my_loader, "_bless_my_loader"},

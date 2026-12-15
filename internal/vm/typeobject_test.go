@@ -146,3 +146,74 @@ sz = type.__sizeof__(NoSl)
 print(sz in (936, 1704), type.__sizeof__(Sl) <= sz <= type.__sizeof__(Sl) + 900)
 `)
 }
+
+// TestSlotDunderMethods calls a class's dunder methods through every kind of
+// slot function of typeslots.go (SLOT0, SLOT1, SLOT1BINFULL with the
+// reflected method of a subclass that overrides it, rich comparisons, the
+// async slots), which pass the method's name as a static string.
+func TestSlotDunderMethods(t *testing.T) {
+	checkSameAsCPython(t, `
+class N:
+    def __init__(self, v): self.v = v
+    def __repr__(self): return 'N(%r)' % (self.v,)
+    def __neg__(self): return 'neg'
+    def __pos__(self): return 'pos'
+    def __abs__(self): return 'abs'
+    def __invert__(self): return 'invert'
+    def __index__(self): return 7
+    def __int__(self): return 8
+    def __float__(self): return 9.5
+    def __str__(self): return 'str'
+    def __next__(self): return 'next'
+    def __getitem__(self, k): return ('item', k)
+for name in ('add', 'sub', 'mul', 'matmul', 'mod', 'divmod', 'pow', 'lshift', 'rshift',
+             'and', 'xor', 'or', 'floordiv', 'truediv'):
+    setattr(N, '__%s__' % name, lambda self, o, name=name: (name, self.v, o))
+    setattr(N, '__r%s__' % name, lambda self, o, name=name: ('r' + name, self.v, o))
+    setattr(N, '__i%s__' % name, lambda self, o, name=name: ('i' + name, self.v, o))
+for name in ('lt', 'le', 'eq', 'ne', 'gt', 'ge'):
+    setattr(N, '__%s__' % name, lambda self, o, name=name: (name, self.v, o))
+class M(N):
+    def __radd__(self, o): return ('M.radd', self.v, o)
+a, m = N(1), M(2)
+print(-a, +a, abs(a), ~a, [10, 20, 30, 40, 50, 60, 70, 80][a], int(a), float(a), str(a), next(a), a[3])
+print(a + 1, 1 + a, a - 1, 1 - a, a * 2, 2 * a, a @ 3, 3 @ a, a % 4, 4 % a, divmod(a, 5), divmod(5, a))
+print(pow(a, 2), pow(2, a), a << 1, 1 << a, a >> 1, 1 >> a, a & 1, 1 & a, a ^ 1, 1 ^ a, a | 1, 1 | a)
+print(a // 2, 2 // a, a / 2, 2 / a)
+print(a + m, m + a, m + 1, 1 + m)
+print(a < 1, a <= 1, a == 1, a != 1, a > 1, a >= 1, 1 < a, 1 == a)
+x = N(5)
+for op in ('+=', '-=', '*=', '@=', '%=', '**=', '<<=', '>>=', '&=', '^=', '|=', '//=', '/='):
+    y = x
+    exec('y %s 1' % op)
+    print(op, y)
+import asyncio
+class A:
+    def __init__(self): self.n = 0
+    def __await__(self): return iter(())
+    def __aiter__(self): return self
+    async def __anext__(self):
+        self.n += 1
+        if self.n > 3:
+            raise StopAsyncIteration
+        return self.n
+class NoAwait:
+    __await__ = None
+class Plain: pass
+async def main():
+    await A()
+    out = [z async for z in A()]
+    for obj in (NoAwait(), Plain()):
+        try:
+            await obj
+        except TypeError:
+            out.append('TypeError')
+    try:
+        async for z in Plain():
+            pass
+    except TypeError:
+        out.append('TypeError')
+    return out
+print(asyncio.run(main()))
+`)
+}
