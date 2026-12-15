@@ -231,6 +231,21 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		for i := len(t.ObItem) - 1; i >= 0; i-- {
 			s.visit(t.ObItem[i])
 		}
+	case typ == &PyODict_Type:
+		// odict_traverse: the instance dict, the keys of the nodes, then
+		// dict_traverse.
+		od := _PyODictObject_CAST(obj)
+		visitPointer(s, od.odInstDict)
+		for node := od.odFirst; node != nil; node = node.next {
+			s.visit(node.key)
+		}
+		gcTraverseBuiltin(s, obj, &PyDict_Type)
+	case typ == &PyODictIter_Type:
+		// odictiter_traverse. orochi: there is no di_result (see
+		// odictobject.go).
+		di := cast[odictiterobject](obj.O)
+		visitPointer(s, di.diOdict)
+		s.visit(di.diCurrent)
 	case PyType_FastSubclass(typ, Py_TPFLAGS_DICT_SUBCLASS):
 		// dict_traverse. orochi has no split tables.
 		d := asDict(obj)

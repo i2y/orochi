@@ -150,8 +150,7 @@ SIZES = (0, 1, 63, 64, 65, 200)
 func TestCollectionsModule(t *testing.T) {
 	checkCollectionsProgram(t, collectionsPrelude+`
 print(_collections.__name__, repr(_collections.__doc__))
-# orochi: OrderedDict (Objects/odictobject.c) is not translated yet.
-print([n for n in dir(_collections) if n != 'OrderedDict'])
+print(dir(_collections))
 it_type = type(iter(deque()))
 rit_type = type(reversed(deque()))
 print(it_type is _collections._deque_iterator, rit_type is _collections._deque_reverse_iterator)

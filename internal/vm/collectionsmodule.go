@@ -34,9 +34,6 @@
 //   - defaultdict's Py_tp_token, which defdict_or looks for with
 //     PyType_GetBaseByToken, is the static type itself: defdict_or asks
 //     PyType_IsSubtype.
-//   - OrderedDict (Objects/odictobject.c, which collections_exec adds as
-//     PyODict_Type) is not translated yet, so the module has no OrderedDict
-//     and the collections module keeps its pure-Python OrderedDict.
 //   - The free list of blocks (MAXFREEBLOCKS, numfreeblocks, freeblocks) is
 //     left out: newblock allocates a block, which cannot fail (Go's
 //     allocator does not return NULL), so the memory-error paths after
@@ -2500,8 +2497,9 @@ func collections_exec(ts *ThreadState, module Value) int {
 		return -1
 	}
 
-	// orochi: PyModule_AddType(module, &PyODict_Type) is left out until
-	// OrderedDict is translated (see the header).
+	if PyModule_AddType(ts, module, &PyODict_Type) < 0 {
+		return -1
+	}
 
 	return 0
 }
