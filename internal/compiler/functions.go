@@ -105,7 +105,7 @@ func (c *compiler) getRefType(name string) int64 {
 	return symtable.PySTGetScope(c.u.ste, name)
 }
 
-func (c *compiler) closureTupleFor(co *bytecode.Code, dst int32) *pyerr.Exception {
+func (c *compiler) closureTupleFor(loc location, co *bytecode.Code, dst int32) *pyerr.Exception {
 	nfree := 0
 	for _, k := range co.LocalsPlusKinds {
 		if k&CO_FAST_FREE != 0 {
@@ -126,10 +126,10 @@ func (c *compiler) closureTupleFor(co *bytecode.Code, dst int32) *pyerr.Exceptio
 		if r < 0 {
 			return c.systemError("_PyCompile_LookupArg(name=%q) failed in %s; freevars of code %s", name, c.u.metadata.name, co.Name)
 		}
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, base+int32(j), r, 0) // LOAD_CLOSURE
+		c.u.seq.emit(loc, bytecode.OpMove, 0, base+int32(j), r, 0) // LOAD_CLOSURE
 		j++
 	}
-	c.u.seq.emit(noLocation, bytecode.OpBuildTuple, 0, dst, base, int32(nfree))
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, dst, base, int32(nfree))
 	return nil
 }
 
@@ -381,7 +381,7 @@ func (c *compiler) makeClosure(loc location, co *bytecode.Code, funcflags int, d
 		}
 	}
 	if closure >= 0 {
-		if ex := c.closureTupleFor(co, closure); ex != nil {
+		if ex := c.closureTupleFor(loc, co, closure); ex != nil {
 			return ex
 		}
 	}
@@ -400,7 +400,7 @@ func (c *compiler) makeClosure(loc location, co *bytecode.Code, funcflags int, d
 	if len(attrs) != 0 {
 		run = c.u.regs.allocRun(len(attrs))
 		for i, r := range attrs {
-			c.u.seq.emit(noLocation, bytecode.OpMove, 0, run+int32(i), r, 0)
+			c.u.seq.emit(loc, bytecode.OpMove, 0, run+int32(i), r, 0)
 		}
 	}
 	c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(funcflags), dst, int32(ci), run)
@@ -603,7 +603,7 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		}
 	}
 	if closure >= 0 {
-		if ex := c.closureTupleFor(co, closure); ex != nil {
+		if ex := c.closureTupleFor(loc, co, closure); ex != nil {
 			return ex
 		}
 	}
@@ -611,7 +611,7 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	fn := c.u.regs.alloc()
 	if closure >= 0 {
 		run := c.u.regs.allocRun(1)
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, run, closure, 0)
+		c.u.seq.emit(loc, bytecode.OpMove, 0, run, closure, 0)
 		c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(flags), fn, int32(ci), run)
 	} else {
 		c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, fn, int32(ci), -1)

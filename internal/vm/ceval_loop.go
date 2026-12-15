@@ -157,6 +157,8 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			return NULL
 		}
 		_, _, regs, pc = loadFrame(frame)
+		ensureCodeInstrumentation(ts.interp, asCode(frame.fExecutable))
+		monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, pc)
 		mode = loopError
 	} else {
 		// start_frame:
@@ -165,12 +167,19 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		ts.pyRecursionRemaining--
 		if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
 			mode = loopExitUnwind
-		} else if at, ok := resumeChecksPeriodic(entryInstrs, pc); ok && ts.evalBreaker() {
-			// RESUME: _CHECK_PERIODIC_IF_NOT_YIELD_FROM
-			frame.instrPtr = at
-			if _Py_HandlePending(ts) != 0 {
-				pc = at
-				mode = loopError
+		} else {
+			if ts.interp.monitoring.version != 0 {
+				var entryFailed bool
+				entryInstrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, asCode(frame.fExecutable), entryInstrs, pc)
+				if entryFailed {
+					mode = loopError
+				}
+			} else if at, ok := resumeChecksPeriodic(asCode(frame.fExecutable), entryInstrs, pc); ok && ts.evalBreaker() {
+				frame.instrPtr = at
+				if _Py_HandlePending(ts) != 0 {
+					pc = at
+					mode = loopError
+				}
 			}
 		}
 		if mode < 0 {
@@ -184,6 +193,12 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 
 resume:
 	for {
+		if frame.linenoJumped {
+			// A trace callback in a frame above can move this frame while it is
+			// suspended in a call. Honor the exact target before resuming it.
+			frame.linenoJumped = false
+			pc = frame.instrPtr
+		}
 		frame, pc, regs = evalFast(ts, frame, pc, regs)
 		if pc == evalFastFailed {
 			pc = frame.instrPtr
@@ -198,6 +213,19 @@ resume:
 		{
 			in := instrAt(instrs, pc)
 			frame.instrPtr = pc
+			instrumented := false
+			if in.Op == opMonitoring {
+				generic, newpc, redirect, failed := monitoringBeforeInstruction(ts, frame, code, regs, pc)
+				if failed {
+					goto fail
+				}
+				if redirect {
+					pc = newpc
+					continue
+				}
+				in = &generic
+				instrumented = true
+			}
 			if framestressCheckReads(ts, code, instrs, regs, pc) {
 				goto fail
 			}
@@ -1486,7 +1514,15 @@ resume:
 				regs[in.A] = PyBool_FromLong((res != 0) != (in.Op == bytecode.OpNotIn))
 
 			case bytecode.OpJump:
-				pc = int(in.A)
+				if instrumented {
+					dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, pc, int(in.A))
+					if eventErr {
+						goto fail
+					}
+					pc = dest
+				} else {
+					pc = int(in.A)
+				}
 				continue
 
 			case bytecode.OpJumpBackward: // JUMP_BACKWARD
@@ -1495,7 +1531,11 @@ resume:
 						goto fail
 					}
 				}
-				pc = int(in.A)
+				dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, pc, int(in.A))
+				if eventErr {
+					goto fail
+				}
+				pc = dest
 				continue
 
 			case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse: // TO_BOOL, POP_JUMP_IF_TRUE/FALSE
@@ -1514,19 +1554,55 @@ resume:
 					truth = err != 0
 				}
 				if truth == (in.Op == bytecode.OpJumpIfTrue) {
-					pc = int(in.B)
+					dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
+					if eventErr {
+						goto fail
+					}
+					pc = dest
+					continue
+				}
+				dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+				if eventErr {
+					goto fail
+				}
+				if dest != pc+1 {
+					pc = dest
 					continue
 				}
 
 			case bytecode.OpJumpIfNone: // POP_JUMP_IF_NONE
 				if Is(regs[in.A], Py_None) {
-					pc = int(in.B)
+					dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
+					if eventErr {
+						goto fail
+					}
+					pc = dest
+					continue
+				}
+				dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+				if eventErr {
+					goto fail
+				}
+				if dest != pc+1 {
+					pc = dest
 					continue
 				}
 
 			case bytecode.OpJumpIfNotNone: // POP_JUMP_IF_NOT_NONE
 				if !Is(regs[in.A], Py_None) {
-					pc = int(in.B)
+					dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
+					if eventErr {
+						goto fail
+					}
+					pc = dest
+					continue
+				}
+				dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+				if eventErr {
+					goto fail
+				}
+				if dest != pc+1 {
+					pc = dest
 					continue
 				}
 
@@ -1559,7 +1635,7 @@ resume:
 				// The driver's own call is for the generators evalFast leaves
 				// to it: one already executing, at the recursion limit, or
 				// with the eval breaker set.
-				if Py_TYPE(iter).fastIter == fastIterGen {
+				if Py_TYPE(iter).fastIter == fastIterGen && !monitoringHasEventWrapper(code, pc) {
 					if genFrame := inlineGenFrame(ts, frame, iter, Py_None, true); genFrame != nil {
 						frame = genFrame
 						code, instrs, regs, pc = loadFrame(frame)
@@ -1567,7 +1643,14 @@ resume:
 							mode = loopExitUnwind
 							goto handle
 						}
-						if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
+						if ts.interp.monitoring.version != 0 {
+							var entryFailed bool
+							instrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, code, instrs, pc)
+							if entryFailed {
+								mode = loopError
+								goto handle
+							}
+						} else if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
 							frame.instrPtr = at
 							if _Py_HandlePending(ts) != 0 {
 								pc = at
@@ -1621,13 +1704,28 @@ resume:
 						if !PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
 							goto fail
 						}
+						if monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
+							goto fail
+						}
 						PyErr_Clear(ts)
 					}
 					// iterator ended normally
-					pc = int(in.C)
+					dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.C))
+					if eventErr {
+						goto fail
+					}
+					pc = dest
 					continue
 				}
 				regs[in.A] = next
+				dest, eventErr := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+				if eventErr {
+					goto fail
+				}
+				if dest != pc+1 {
+					pc = dest
+					continue
+				}
 
 			case bytecode.OpGetYieldFromIter: // GET_YIELD_FROM_ITER
 				iterable := regs[in.B]
@@ -1691,6 +1789,7 @@ resume:
 				exc := regs[in.A]
 				if !PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_StopAsyncIteration)) {
 					PyErr_SetRaisedException(ts, exc)
+					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
 					mode = loopUnwind
 					goto handle
 				}
@@ -1779,6 +1878,7 @@ resume:
 						simpleFrame.isEntry = false
 						simpleFrame.gen = nil
 						simpleFrame.initObj = NULL
+						resetFrameMonitoringState(simpleFrame)
 						switch positional {
 						case 1:
 							simpleFrame.localsplus[0] = regs[args0]
@@ -1804,9 +1904,16 @@ resume:
 							mode = loopExitUnwind
 							goto handle
 						}
-						if ts.evalBreaker() {
-							frame.instrPtr = pc
+						if ts.interp.monitoring.version != 0 {
+							var entryFailed bool
+							instrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, code, instrs, pc)
+							if entryFailed {
+								goto fail
+							}
+						} else if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
+							frame.instrPtr = at
 							if _Py_HandlePending(ts) != 0 {
+								pc = at
 								goto fail
 							}
 						}
@@ -1923,6 +2030,16 @@ resume:
 				if kwnames != nil {
 					positional -= len(kwnames.ObItem)
 				}
+				monArg0 := monitoringMISSING
+				if !regs[base+1].IsNULL() {
+					monArg0 = regs[base+1]
+				} else if nargs != 0 {
+					monArg0 = regs[base+2]
+				}
+				monCallable, monCArg0, monCCall := callable, monArg0, false
+				if ts.interp.monitoring.version != 0 {
+					monCallable, monCArg0, monCCall = monitoringCCallInfo(ts, code, pc, callable, monArg0)
+				}
 				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty {
 					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
 				}
@@ -1968,6 +2085,7 @@ resume:
 									simpleFrame.isEntry = false
 									simpleFrame.gen = nil
 									simpleFrame.initObj = NULL
+									resetFrameMonitoringState(simpleFrame)
 									switch positional {
 									case 1:
 										simpleFrame.localsplus[0] = args[0]
@@ -2015,9 +2133,16 @@ resume:
 						}
 						// The RESUME of the new frame (RESUME_AT_FUNC_START):
 						// _CHECK_PERIODIC_IF_NOT_YIELD_FROM.
-						if ts.evalBreaker() {
-							frame.instrPtr = pc
+						if ts.interp.monitoring.version != 0 {
+							var entryFailed bool
+							instrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, code, instrs, pc)
+							if entryFailed {
+								goto fail
+							}
+						} else if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
+							frame.instrPtr = at
 							if _Py_HandlePending(ts) != 0 {
+								pc = at
 								goto fail
 							}
 						}
@@ -2108,9 +2233,16 @@ resume:
 									mode = loopExitUnwind
 									goto handle
 								}
-								if ts.evalBreaker() {
-									frame.instrPtr = pc
+								if ts.interp.monitoring.version != 0 {
+									var entryFailed bool
+									instrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, code, instrs, pc)
+									if entryFailed {
+										goto fail
+									}
+								} else if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
+									frame.instrPtr = at
 									if _Py_HandlePending(ts) != 0 {
+										pc = at
 										goto fail
 									}
 								}
@@ -2132,11 +2264,17 @@ resume:
 					} else if PyLong_CheckExact(arg) {
 						res = long_to_decimal_string(ts, arg)
 						if res.IsNULL() {
+							if monCCall {
+								monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, true)
+							}
 							goto fail
 						}
 						fast = true
 					}
 					if fast {
+						if monCCall && monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, false) {
+							goto fail
+						}
 						regs[in.A] = res
 						// orochi applies this fast path without CPython's adaptive
 						// specialization, so it keeps the unspecialized CALL's
@@ -2155,6 +2293,12 @@ resume:
 				if kwnames == nil && positional == 1 && Is(callable, typeValue(&PyLong_Type)) {
 					res := PyNumber_Long(ts, args[0])
 					if res.IsNULL() {
+						if monCCall {
+							monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, true)
+						}
+						goto fail
+					}
+					if monCCall && monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, false) {
 						goto fail
 					}
 					regs[in.A] = res
@@ -2172,6 +2316,12 @@ resume:
 					if vc := asType(callable).TpVectorcall; vc != nil && isFunc(vc, BaseException_vectorcall) {
 						res := _Py_CheckFunctionResult(ts, callable, BaseException_vectorcall(ts, callable, args, kwnames), "")
 						if res.IsNULL() {
+							if monCCall {
+								monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, true)
+							}
+							goto fail
+						}
+						if monCCall && monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, false) {
 							goto fail
 						}
 						regs[in.A] = res
@@ -2228,6 +2378,12 @@ resume:
 					if fast {
 						res = _Py_CheckFunctionResult(ts, callable, res, "")
 						if res.IsNULL() {
+							if monCCall {
+								monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, true)
+							}
+							goto fail
+						}
+						if monCCall && monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, false) {
 							goto fail
 						}
 						regs[in.A] = res
@@ -2254,6 +2410,12 @@ resume:
 					res = PyObject_Vectorcall(ts, callable, args, kwnames)
 				}
 				if res.IsNULL() {
+					if monCCall {
+						monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, true)
+					}
+					goto fail
+				}
+				if monCCall && monitoringFinishCCall(ts, frame, pc, monCallable, monCArg0, false) {
 					goto fail
 				}
 				regs[in.A] = res
@@ -2337,9 +2499,16 @@ resume:
 						}
 						// The RESUME of the new frame (RESUME_AT_FUNC_START):
 						// _CHECK_PERIODIC_IF_NOT_YIELD_FROM.
-						if ts.evalBreaker() {
-							frame.instrPtr = pc
+						if ts.interp.monitoring.version != 0 {
+							var entryFailed bool
+							instrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, code, instrs, pc)
+							if entryFailed {
+								goto fail
+							}
+						} else if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
+							frame.instrPtr = at
 							if _Py_HandlePending(ts) != 0 {
+								pc = at
 								goto fail
 							}
 						}
@@ -2645,17 +2814,24 @@ resume:
 					// return in FOR_ITER ends the loop. Neither makes a
 					// StopIteration object.
 					parentInstr := instrAt(instrs, pc)
-					if parentInstr.Op == bytecode.OpSend {
+					if monitoringBaseOp(code, pc) == bytecode.OpSend {
 						regs[parentInstr.A] = retval
-					} else if parentInstr.Op != bytecode.OpForIter {
+						if monitorStopIteration(ts, frame, pc, retval) != 0 {
+							goto fail
+						}
+					} else if monitoringBaseOp(code, pc) != bytecode.OpForIter {
 						PyErr_Format(ts, PyExc_SystemError, "orochi: generator returned to %s", parentInstr.Op.String())
 						goto fail
 					}
 					pc = int(parentInstr.C)
 					continue
 				}
-				regs[instrs[pc].A] = retval
-				pc++
+				jumped := frame.linenoJumped
+				frame.linenoJumped = false
+				if !jumped {
+					regs[instrs[pc].A] = retval
+					pc++
+				}
 				continue
 
 			case bytecode.OpYield: // YIELD_VALUE
@@ -2697,8 +2873,13 @@ resume:
 				instrs = code.code
 				regs = frame.localsplus
 				pc = frame.instrPtr
+				jumped := frame.linenoJumped
+				frame.linenoJumped = false
+				if jumped {
+					continue
+				}
 				parentInstr := instrAt(instrs, pc)
-				if parentInstr.Op != bytecode.OpSend && parentInstr.Op != bytecode.OpForIter {
+				if monitoringBaseOp(code, pc) != bytecode.OpSend && monitoringBaseOp(code, pc) != bytecode.OpForIter {
 					PyErr_Format(ts, PyExc_SystemError, "orochi: generator yielded to %s", parentInstr.Op.String())
 					goto fail
 				}
@@ -2716,7 +2897,14 @@ resume:
 						mode = loopExitUnwind
 						goto handle
 					}
-					if at, ok := resumeChecksPeriodic(instrs, pc); ok && ts.evalBreaker() {
+					if ts.interp.monitoring.version != 0 {
+						var entryFailed bool
+						instrs, pc, entryFailed = monitoringResumeAndPending(ts, frame, code, instrs, pc)
+						if entryFailed {
+							mode = loopError
+							goto handle
+						}
+					} else if at, ok := resumeChecksPeriodic(code, instrs, pc); ok && ts.evalBreaker() {
 						frame.instrPtr = at
 						if _Py_HandlePending(ts) != 0 {
 							pc = at
@@ -2734,6 +2922,9 @@ resume:
 					retval = PyObject_CallMethodOneArg(ts, receiver, _Py_ID.send.value(), v)
 				}
 				if retval.IsNULL() {
+					if PyErr_ExceptionMatches(ts, PyExc_StopIteration) && monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
+						goto fail
+					}
 					if _PyGen_FetchStopIterationValue(ts, &retval) == 0 {
 						regs[in.A] = retval
 						pc = int(in.C)
@@ -2749,6 +2940,7 @@ resume:
 					regs[in.A] = cast[PyStopIterationObject](excValue.O).value
 				} else {
 					PyErr_SetRaisedException(ts, excValue)
+					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
 					mode = loopUnwind
 					goto handle
 				}
@@ -2774,6 +2966,7 @@ resume:
 					frame.instrPtr = int(lasti)
 				}
 				PyErr_SetRaisedException(ts, exc)
+				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
 				mode = loopUnwind
 				goto handle
 
@@ -2914,6 +3107,7 @@ handle:
 			if PyErr_Occurred(ts) == nil {
 				PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")
 			}
+			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc)
 			// Log traceback info.
 			if !_PyFrame_IsIncomplete(frame) {
 				frame.instrPtr = pc
@@ -2930,6 +3124,7 @@ handle:
 			h := get_exception_handler(hcode, pc)
 			if h == nil {
 				// No handlers, so exit.
+				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, pc)
 				mode = loopExitUnwind
 				continue
 			}
@@ -2940,6 +3135,11 @@ handle:
 			// a program can emulate the Python main loop.
 			regs[h.Reg] = PyErr_GetRaisedException(ts)
 			pc = int(h.Target)
+			frame.instrPtr = pc
+			if !regs[h.Reg].IsNULL() && monitoringFire(ts, frame, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc, regs[h.Reg]) != 0 {
+				mode = loopUnwind
+				continue
+			}
 			// Resume normal execution
 			goto resume
 
@@ -2974,12 +3174,12 @@ handle:
 // RESUME (compiler.go), and a generator resumes after its Yield, which has
 // the location of the RESUME after it and, as for throw(), stands for it;
 // its Flags&1 marks a yield from or an await.
-func resumeChecksPeriodic(instrs []bytecode.Instr, pc int) (int, bool) {
+func resumeChecksPeriodic(code *PyCodeObject, instrs []bytecode.Instr, pc int) (int, bool) {
 	if pc == 0 {
 		return 0, true
 	}
 	prev := &instrs[pc-1]
-	return pc - 1, prev.Op == bytecode.OpYield && prev.Flags&1 == 0
+	return pc - 1, monitoringBaseOp(code, pc-1) == bytecode.OpYield && prev.Flags&1 == 0
 }
 
 // skipInitialNop steps over the NOP that carries RESUME's position. This

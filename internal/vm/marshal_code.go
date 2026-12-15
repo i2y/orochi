@@ -115,7 +115,7 @@ type marshalCodeConstructor struct {
 // encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
 	buf := make([]byte, 0, 5*len(co.code))
-	for _, in := range bytecode.Generalize(co.code) {
+	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co)) {
 		buf = append(buf, byte(in.Op), in.Flags)
 		buf = binary.AppendVarint(buf, int64(in.A))
 		buf = binary.AppendVarint(buf, int64(in.B))

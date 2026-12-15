@@ -1626,6 +1626,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	simpleFrame.isEntry = false
 	simpleFrame.gen = nil
 	simpleFrame.initObj = NULL
+	resetFrameMonitoringState(simpleFrame)
 	simpleFrame.localsplus[0] = arg0
 	if positional == 2 {
 		simpleFrame.localsplus[1] = arg1

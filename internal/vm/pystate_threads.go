@@ -485,8 +485,12 @@ func init_threadstate(tstate *ThreadState, interp *Interpreter, id uint64, whenc
 	}
 
 	tstate.interp = interp
-	// orochi: no instrumentation version to start the eval breaker with
-	// (see ceval_gil.go).
+	// The monitoring version is sticky. A thread created after monitoring
+	// was first used starts with its high bit, as CPython's new thread states
+	// start from ceval.instrumentation_version.
+	if interp.monitoring.version != 0 {
+		tstate.evalBreakerBits.Store(_PY_MONITORING_BIT)
+	}
 
 	// next/prev are set in add_threadstate().
 
@@ -510,6 +514,7 @@ func init_threadstate(tstate *ThreadState, interp *Interpreter, id uint64, whenc
 	asyncioLListInit(&tstate.asyncioTasksHead)
 
 	tstate.currentFrame = nil
+	tstate.whatEvent = -1
 	tstate.datastack = nil
 	tstate.spareChunk = nil
 

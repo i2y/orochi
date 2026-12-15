@@ -1105,9 +1105,19 @@ eval:
 					periodic := genPC == 0
 					if genPC > 0 {
 						prev := instrAt(genInstrs, genPC-1)
-						periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
+						// Open-coded monitoringBaseOp: a call here would leave the
+						// one call region evalFast is allowed (DESIGN.md). When no
+						// tool instruments the generator the first branch predicts
+						// through and no further work happens.
+						baseOp := prev.Op
+						if baseOp == opMonitoring {
+							if md := genCode.coMonitoring; md != nil && md.inPlace && genPC-1 < len(md.wrappers) && md.wrappers[genPC-1] != 0 {
+								baseOp = md.generic[genPC-1].Op
+							}
+						}
+						periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
 					}
-					if !periodic || !ts.evalBreaker() {
+					if !periodic || !ts.entryBreaker() {
 						if gen.giFrameState != FRAME_CREATED {
 							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
 							regStore(genFrame.localsplus, yieldInstr.A, Py_None)
@@ -1183,11 +1193,18 @@ eval:
 							frame = parent
 							ts.currentFrame = frame
 							genFrame.previous = nil
-							regStore(frame.localsplus, parentInstr.A, retval)
+							jumped := frame.linenoJumped
+							frame.linenoJumped = false
+							if !jumped {
+								regStore(frame.localsplus, parentInstr.A, retval)
+							}
 							code = parentCode
 							instrs = parentInstrs
 							regs = frame.localsplus
 							pc = parentPC + 1
+							if jumped {
+								pc = parentPC
+							}
 							continue
 						}
 					}
@@ -1209,9 +1226,19 @@ eval:
 					periodic := genPC == 0
 					if genPC > 0 {
 						prev := instrAt(genInstrs, genPC-1)
-						periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
+						// Open-coded monitoringBaseOp: a call here would leave the
+						// one call region evalFast is allowed (DESIGN.md). When no
+						// tool instruments the generator the first branch predicts
+						// through and no further work happens.
+						baseOp := prev.Op
+						if baseOp == opMonitoring {
+							if md := genCode.coMonitoring; md != nil && md.inPlace && genPC-1 < len(md.wrappers) && md.wrappers[genPC-1] != 0 {
+								baseOp = md.generic[genPC-1].Op
+							}
+						}
+						periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
 					}
-					if !periodic || !ts.evalBreaker() {
+					if !periodic || !ts.entryBreaker() {
 						if gen.giFrameState != FRAME_CREATED {
 							v := regs[in.A]
 							if v.IsNULL() {
@@ -1346,7 +1373,7 @@ eval:
 					framestressBeforeCall(ts)
 					// A full chunk, pending work and recursion all need the slow
 					// instruction's calls. Reject them before any effect.
-					if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 						return frame, pc + 1, regs
 					}
 					var simpleFrame *_PyInterpreterFrame
@@ -1442,7 +1469,7 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 						return frame, pc + 1, regs
 					}
 					var newFrame *_PyInterpreterFrame

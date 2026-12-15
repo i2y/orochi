@@ -8,7 +8,6 @@
 // list of Python/stdlib_module_names.h.
 //
 // orochi: left out are
-//   - sys.monitoring: Python/instrumentation.c is not translated;
 //   - the calling of trace and profile functions: sys.settrace and
 //     sys.setprofile audit and keep the function, which sys.gettrace and
 //     sys.getprofile return, but the interpreter loop does not call it
@@ -989,72 +988,82 @@ func sys__is_interned_impl(ts *ThreadState, module, string Value) int {
 	return int(asStr(string).interned)
 }
 
-// sys_settrace is sys.settrace(function): sets the global debug tracing
-// function. orochi: the function is kept, and sys.gettrace returns it,
-// but the interpreter loop does not call it.
+// sys_settrace is sys.settrace(function): sets the debug tracing function
+// of the current thread.
 func sys_settrace(ts *ThreadState, module, function Value) Value {
+	if _PySys_Audit(ts, "sys.settrace") < 0 {
+		return NULL
+	}
 	if Is(function, Py_None) {
-		if sysSetTraceOrProfile(ts, "sys.settrace", &sysStateOf(ts.interp).traceObj, NULL) < 0 {
-			return NULL
-		}
-	} else {
-		if sysSetTraceOrProfile(ts, "sys.settrace", &sysStateOf(ts.interp).traceObj, function) < 0 {
-			return NULL
-		}
+		function = NULL
+	}
+	if legacySetTrace(ts, function) < 0 {
+		return NULL
 	}
 	return Py_None
 }
 
-// sysSetTraceOrProfile keeps arg in *obj after the audit event event.
-// orochi: what _PyEval_SetTrace and _PyEval_SetProfile of
-// Python/legacy_tracing.c do but the setting up of the trace or profile
-// callbacks, which are left out.
-func sysSetTraceOrProfile(ts *ThreadState, event string, obj *Value, arg Value) int {
-	/* Call _PySys_Audit() in the context of the current thread state,
-	   even if tstate is not the current thread state. */
-	if _PySys_Audit(ts, event) < 0 {
-		return -1
-	}
-	*obj = arg
-	return 0
-}
-
-// sys_gettrace_impl is sys.gettrace(): returns the global debug tracing
-// function set with sys.settrace.
+// sys_gettrace_impl is sys.gettrace(): returns the debug tracing function of
+// the current thread.
 func sys_gettrace_impl(ts *ThreadState, module Value) Value {
-	temp := sysStateOf(ts.interp).traceObj
-
+	temp := ts.traceObj
 	if temp.IsNULL() {
 		temp = Py_None
 	}
 	return temp
 }
 
-// sys_setprofile is sys.setprofile(function): sets the profiling
-// function. orochi: the function is kept, and sys.getprofile returns it,
-// but the interpreter loop does not call it.
-func sys_setprofile(ts *ThreadState, module, function Value) Value {
+// sys__settraceallthreads is sys._settraceallthreads(function).
+func sys__settraceallthreads(ts *ThreadState, module, function Value) Value {
+	if _PySys_Audit(ts, "sys.settrace") < 0 {
+		return NULL
+	}
 	if Is(function, Py_None) {
-		if sysSetTraceOrProfile(ts, "sys.setprofile", &sysStateOf(ts.interp).profileObj, NULL) < 0 {
-			return NULL
-		}
-	} else {
-		if sysSetTraceOrProfile(ts, "sys.setprofile", &sysStateOf(ts.interp).profileObj, function) < 0 {
-			return NULL
-		}
+		function = NULL
+	}
+	if legacySetTraceAllThreads(ts, function) < 0 {
+		return NULL
 	}
 	return Py_None
 }
 
-// sys_getprofile_impl is sys.getprofile(): returns the profiling function
-// set with sys.setprofile.
-func sys_getprofile_impl(ts *ThreadState, module Value) Value {
-	temp := sysStateOf(ts.interp).profileObj
+// sys_setprofile is sys.setprofile(function): sets the profiling function of
+// the current thread.
+func sys_setprofile(ts *ThreadState, module, function Value) Value {
+	if _PySys_Audit(ts, "sys.setprofile") < 0 {
+		return NULL
+	}
+	if Is(function, Py_None) {
+		function = NULL
+	}
+	if legacySetProfile(ts, function) < 0 {
+		return NULL
+	}
+	return Py_None
+}
 
+// sys_getprofile_impl is sys.getprofile(): returns the profiling function of
+// the current thread.
+func sys_getprofile_impl(ts *ThreadState, module Value) Value {
+	temp := ts.profileObj
 	if temp.IsNULL() {
 		temp = Py_None
 	}
 	return temp
+}
+
+// sys__setprofileallthreads is sys._setprofileallthreads(function).
+func sys__setprofileallthreads(ts *ThreadState, module, function Value) Value {
+	if _PySys_Audit(ts, "sys.setprofile") < 0 {
+		return NULL
+	}
+	if Is(function, Py_None) {
+		function = NULL
+	}
+	if legacySetProfileAllThreads(ts, function) < 0 {
+		return NULL
+	}
+	return Py_None
 }
 
 // sys_setswitchinterval is the parsing of sys.setswitchinterval's
@@ -1624,11 +1633,14 @@ func sys_call_tracing(ts *ThreadState, module Value, args []Value) Value {
 }
 
 // sys_call_tracing_impl is sys.call_tracing(func, args): calls
-// func(*args), while tracing is enabled. orochi: _PyEval_CallTracing
-// saves and clears the thread's tracing flag around the call; there is no
-// tracing here, so it is the call.
+// func(*args), while tracing is enabled. _PyEval_CallTracing saves and
+// clears the thread's tracing flag around the call.
 func sys_call_tracing_impl(ts *ThreadState, module, fn, funcargs Value) Value {
-	return PyObject_Call(ts, fn, asTuple(funcargs), nil)
+	saveTracing := ts.tracing
+	ts.tracing = 0
+	result := PyObject_Call(ts, fn, asTuple(funcargs), nil)
+	ts.tracing = saveTracing
+	return result
 }
 
 // sys__clear_type_cache_impl is sys._clear_type_cache().
@@ -1871,6 +1883,7 @@ var sys_methods = []PyMethodDef{
 			"A typical value is 0.005 (5 milliseconds)."},
 	{MlName: "getswitchinterval", MlMeth: methNoargs(sys_getswitchinterval), MlFlags: METH_NOARGS,
 		MlDoc: "getswitchinterval($module, /)\n--\n\nReturn the current thread switch interval; see sys.setswitchinterval()."},
+	{MlName: "_setprofileallthreads", MlMeth: methO(sys__setprofileallthreads), MlFlags: METH_O},
 	{MlName: "setprofile", MlMeth: methO(sys_setprofile), MlFlags: METH_O,
 		MlDoc: "setprofile($module, function, /)\n--\n\nSet the profiling function.\n\n" +
 			"It will be called on each function call and return.  See the profiler\n" +
@@ -1883,6 +1896,7 @@ var sys_methods = []PyMethodDef{
 			"This limit prevents infinite recursion from causing an overflow of the C\n" +
 			"stack and crashing Python.  The highest possible limit is platform-\n" +
 			"dependent."},
+	{MlName: "_settraceallthreads", MlMeth: methO(sys__settraceallthreads), MlFlags: METH_O},
 	{MlName: "settrace", MlMeth: methO(sys_settrace), MlFlags: METH_O,
 		MlDoc: "settrace($module, function, /)\n--\n\nSet the global debug tracing function.\n\n" +
 			"It will be called on each function call.  See the debugger chapter\n" +
@@ -2713,7 +2727,7 @@ var _jit_module = PyModuleDef{
 // sys.modules, sets interp.modules and interp.sysdict, and stores the
 // module in *sysmod_p.
 func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
-	var modules, sysmod, sysdict, _jit Value
+	var modules, sysmod, sysdict, monitoring, _jit Value
 	var err int
 	var status PyStatus
 
@@ -2759,7 +2773,13 @@ func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
 		goto error
 	}
 
-	// orochi: sys.monitoring (_Py_CreateMonitoringObject) is left out.
+	monitoring = _Py_CreateMonitoringObject(ts)
+	if monitoring.IsNULL() {
+		goto error
+	}
+	if PyDict_SetItemString(ts, sysdict, "monitoring", monitoring) < 0 {
+		goto error
+	}
 
 	_jit = PyModule_FromDef(ts, &_jit_module)
 	if _jit.IsNULL() {

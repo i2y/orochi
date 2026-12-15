@@ -86,8 +86,8 @@ func python_compute_suspended_yield_live_registers(code *PyCodeObject, yieldPC i
 			break
 		}
 	}
-	if yieldPC >= 0 && yieldPC < len(code.code) {
-		out := code.code[yieldPC].A
+	if base := monitoringBaseInstructions(code); yieldPC >= 0 && yieldPC < len(base) {
+		out := base[yieldPC].A
 		if out >= 0 && out != preserve && int(out) < code.coFramesize {
 			live[uint(out)/64] &^= uint64(1) << (uint(out) % 64)
 		}
@@ -119,7 +119,7 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		live: make([][]uint64, len(code.code)),
 		dead: make([][]int32, len(code.code)),
 	}
-	for pc, in := range code.code {
+	for pc, in := range monitoringBaseInstructions(code) {
 		if in.Op != bytecode.OpYield {
 			continue
 		}
@@ -270,7 +270,7 @@ func python_sweep_all_frames(ts *ThreadState) {
 func (code *PyCodeObject) liveInRegisters() [][]uint64 {
 	code.coLiveInOnce.Do(func() {
 		code.coLiveIn = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
-			Instrs:   code.code,
+			Instrs:   monitoringBaseInstructions(code),
 			Handlers: code.coExceptiontable,
 			NRegs:    code.coStacksize,
 		}, code.coNlocalsplus)

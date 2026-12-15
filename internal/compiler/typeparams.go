@@ -32,7 +32,7 @@ func (c *compiler) emitMakeFunction(loc location, co *bytecode.Code, flags int, 
 		}
 	}
 	if closure >= 0 {
-		if ex := c.closureTupleFor(co, closure); ex != nil {
+		if ex := c.closureTupleFor(loc, co, closure); ex != nil {
 			return ex
 		}
 	}
@@ -57,7 +57,7 @@ func (c *compiler) emitMakeFunction(loc location, co *bytecode.Code, flags int, 
 	if len(attrs) != 0 {
 		run = c.u.regs.allocRun(len(attrs))
 		for i, r := range attrs {
-			c.u.seq.emit(noLocation, bytecode.OpMove, 0, run+int32(i), r, 0)
+			c.u.seq.emit(loc, bytecode.OpMove, 0, run+int32(i), r, 0)
 		}
 	}
 	c.u.seq.emit(loc, bytecode.OpMakeFunction, uint8(flags), dst, int32(ci), run)

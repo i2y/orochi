@@ -292,6 +292,15 @@ func splitLineBlocks(instrs []bytecode.Instr, handlers []bytecode.Handler) []lin
 		}
 		_ = bi
 	}
+	// CPython's CFG has an explicit block-push edge for every protected
+	// interval. orochi records the interval only in the exception table, but
+	// the edge still counts as a predecessor for line propagation and exit
+	// duplication.
+	for _, h := range handlers {
+		if h.Target >= 0 && int(h.Target) < n {
+			blocks[blockAt[h.Target]].preds++
+		}
+	}
 	return blocks
 }
 
@@ -309,6 +318,12 @@ func blockHasNoLineno(positions []bytecode.Position, b lineBlock) bool {
 // jump edge when the successor block has one predecessor.
 func propagateLineNumbers(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) {
 	blocks := splitLineBlocks(instrs, handlers)
+	handlerTarget := make([]bool, len(instrs))
+	for _, h := range handlers {
+		if h.Target >= 0 && int(h.Target) < len(instrs) {
+			handlerTarget[h.Target] = true
+		}
+	}
 	blockAt := make([]int, len(instrs))
 	for bi, b := range blocks {
 		for pc := b.start; pc < b.end; pc++ {
@@ -327,13 +342,13 @@ func propagateLineNumbers(instrs []bytecode.Instr, positions []bytecode.Position
 		last := instrs[b.end-1]
 		if !noFallthrough(last.Op) && b.end < len(instrs) {
 			nb := blockAt[b.end]
-			if blocks[nb].preds == 1 && positions[b.end].Line < 0 {
+			if blocks[nb].preds == 1 && positions[b.end].Line < 0 && !handlerTarget[b.end] {
 				positions[b.end] = prev
 			}
 		}
 		if t, ok := jumpTarget(last); ok && int(t) >= 0 && int(t) < len(instrs) {
 			tb := blockAt[t]
-			if blocks[tb].preds == 1 && positions[t].Line < 0 {
+			if blocks[tb].preds == 1 && positions[t].Line < 0 && !handlerTarget[t] {
 				positions[t] = prev
 			}
 		}
@@ -345,6 +360,12 @@ func propagateLineNumbers(instrs []bytecode.Instr, positions []bytecode.Position
 // CPython's cfg blocks do. Positions of surviving instructions are unchanged.
 func removeRedundantNops(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
 	blocks := splitLineBlocks(instrs, handlers)
+	isTarget := make([]bool, len(instrs))
+	for _, in := range instrs {
+		if t, ok := jumpTarget(in); ok && int(t) >= 0 && int(t) < len(instrs) {
+			isTarget[t] = true
+		}
+	}
 	remove := make([]bool, len(instrs))
 	for bi, b := range blocks {
 		prevLine := int32(-1)
@@ -358,8 +379,15 @@ func removeRedundantNops(instrs []bytecode.Instr, positions []bytecode.Position,
 					if nextLine == line {
 						remove[pc] = true
 					} else if nextLine < 0 {
-						positions[pc+1] = positions[pc]
-						remove[pc] = true
+						// A line-bearing NOP that is itself a jump target is
+						// the line boundary for the edge that enters it. Moving
+						// its line onto the next instruction would also manufacture
+						// that boundary on edges that bypass the NOP (notably the
+						// shared cleanup exits of except* handlers).
+						if !isTarget[pc] {
+							positions[pc+1] = positions[pc]
+							remove[pc] = true
+						}
 					}
 				} else if bi+1 < len(blocks) {
 					nb := blocks[bi+1]
@@ -450,10 +478,10 @@ func compactInstructions(instrs []bytecode.Instr, positions []bytecode.Position,
 // removeRedundantJumpInstructions translates remove_redundant_jumps: an
 // unconditional jump whose target is the next non-empty instruction in normal
 // order is redundant. At this stage NOPs are the gaps left by optimization.
-func removeRedundantJumpInstructions(instrs []bytecode.Instr) int {
+func removeRedundantJumpInstructions(instrs []bytecode.Instr, positions []bytecode.Position) int {
 	changes := 0
 	nextNonNop := func(at int) int {
-		for at < len(instrs) && instrs[at].Op == bytecode.OpNop {
+		for at < len(instrs) && instrs[at].Op == bytecode.OpNop && positions[at].Line < 0 {
 			at++
 		}
 		return at
@@ -482,7 +510,7 @@ func removeRedundantNopsAndJumps(instrs []bytecode.Instr, positions []bytecode.P
 	for {
 		before := len(instrs)
 		instrs, positions, handlers = removeRedundantNops(instrs, positions, handlers)
-		jumpChanges := removeRedundantJumpInstructions(instrs)
+		jumpChanges := removeRedundantJumpInstructions(instrs, positions)
 		if len(instrs) == before && jumpChanges == 0 {
 			break
 		}
@@ -696,6 +724,136 @@ func foldIdentityNoneJumps(instrs []bytecode.Instr, positions []bytecode.Positio
 	return nopOutInstructions(instrs, positions, handlers, remove)
 }
 
+// resolveNoLineJumpTrampoline follows a chain of blocks that contain only
+// NO_LOCATION jumps and NOPs. The structured-statement compiler creates such
+// trampolines at the end of nested if/try blocks; CPython's CFG duplication
+// sees through them when it assigns the predecessor line of a shared exit.
+func resolveNoLineJumpTrampoline(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, pc int) int {
+	blocks := splitLineBlocks(instrs, handlers)
+	blockAt := make([]int, len(instrs))
+	for bi, b := range blocks {
+		for at := b.start; at < b.end; at++ {
+			blockAt[at] = bi
+		}
+	}
+	seen := make(map[int]bool)
+	for pc >= 0 && pc < len(instrs) && !seen[pc] {
+		seen[pc] = true
+		b := blocks[blockAt[pc]]
+		trampoline := true
+		for at := b.start; at < b.end; at++ {
+			op := instrs[at].Op
+			if positions[at].Line >= 0 || (op != bytecode.OpNop && op != bytecode.OpJump && op != bytecode.OpJumpBackward) {
+				trampoline = false
+				break
+			}
+		}
+		last := instrs[b.end-1]
+		next, ok := jumpTarget(last)
+		if !trampoline || !ok || !isUnconditionalJump(last.Op) {
+			return pc
+		}
+		pc = int(next)
+	}
+	return pc
+}
+
+// duplicateExitBlocksWithoutLineno translates the exit half of
+// duplicate_exits_without_lineno. CPython inserts each copy beside its
+// original CFG block. orochi can append it instead because a basic block has
+// no internal jumps and an exit block has no fallthrough successor; numeric
+// jump operands make its physical address irrelevant.
+func duplicateExitBlocksWithoutLineno(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+	n := len(instrs)
+	if n == 0 {
+		return instrs, positions, handlers
+	}
+	blocks := splitLineBlocks(instrs, handlers)
+	blockAt := make([]int, n)
+	for bi, b := range blocks {
+		for pc := b.start; pc < b.end; pc++ {
+			blockAt[pc] = bi
+		}
+	}
+	outI := append([]bytecode.Instr(nil), instrs...)
+	outP := append([]bytecode.Position(nil), positions...)
+	origLen := len(outI)
+	for bi, b := range blocks {
+		last := outI[b.end-1]
+		targetPC, ok := jumpTarget(last)
+		if !ok || int(targetPC) < 0 || int(targetPC) >= n {
+			continue
+		}
+		targetPC = int32(resolveNoLineJumpTrampoline(outI, outP, handlers, int(targetPC)))
+		if int(targetPC) < 0 || int(targetPC) >= n {
+			continue
+		}
+		tb := blockAt[targetPC]
+		target := blocks[tb]
+		if target.preds <= 1 || !blockHasNoLineno(positions, target) || !isScopeExit(outI[target.end-1].Op) {
+			continue
+		}
+		copyAt := len(outI)
+		for pc := target.start; pc < target.end; pc++ {
+			outI = append(outI, outI[pc])
+			outP = append(outP, outP[pc])
+		}
+		outP[copyAt] = outP[b.end-1]
+		// The copy is the same logical exit as its original, so a handler
+		// that covered the original covers the copy too: the exceptional
+		// exit of a finally inside an outer try must stay inside the outer
+		// try's protection wherever it physically stands.
+		for _, h := range handlers {
+			lo := max(int(h.Start), target.start)
+			hi := min(int(h.End), target.end)
+			if lo < hi {
+				handlers = append(handlers, bytecode.Handler{
+					Start:  int32(copyAt + lo - target.start),
+					End:    int32(copyAt + hi - target.start),
+					Target: h.Target,
+					Reg:    h.Reg,
+					Lasti:  h.Lasti,
+				})
+			}
+		}
+		switch last.Op {
+		case bytecode.OpJump, bytecode.OpJumpBackward:
+			outI[b.end-1].A = int32(copyAt)
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			outI[b.end-1].B = int32(copyAt)
+		case bytecode.OpForIter, bytecode.OpSend:
+			outI[b.end-1].C = int32(copyAt)
+		}
+		_ = bi
+	}
+	// The copies are deliberately unreachable from instruction zero in the
+	// linear reachability pass unless their predecessor was retargeted above.
+	// Retargeting uses the copy's absolute pc, so appending beyond origLen is
+	// not a problem for the later compaction passes.
+	_ = origLen
+	return outI, outP, handlers
+}
+
+// resolveExitLines applies the part of duplicate_exits_without_lineno that a
+// linear sequence can express without copying blocks: no instruction that
+// leaves the frame may keep NO_LOCATION. Its line is the nearest preceding
+// line-bearing instruction. Shared exits reached from different source lines
+// still need physical duplication; that remains a departure documented at
+// optimizeRegisterSequence.
+func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position) {
+	for pc, in := range instrs {
+		if !isScopeExit(in.Op) || positions[pc].Line >= 0 {
+			continue
+		}
+		for prev := pc - 1; prev >= 0; prev-- {
+			if positions[prev].Line >= 0 {
+				positions[pc] = positions[prev]
+				break
+			}
+		}
+	}
+}
+
 // optimizeRegisterSequence is the part of optimize_cfg that is implemented
 // so far, in C's order: remove_unreachable, resolve_line_numbers,
 // optimize_load_const (its conditional jumps), remove_unreachable again and
@@ -708,9 +866,7 @@ func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Posi
 		constTable = consts[0]
 	}
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
-	// orochi: duplicate_exits_without_lineno is represented by propagation
-	// through the linear CFG edges here; physical duplication is only needed
-	// for exact per-path positions and is a remaining departure.
+	instrs, positions, handlers = duplicateExitBlocksWithoutLineno(instrs, positions, handlers)
 	propagateLineNumbers(instrs, positions, handlers)
 	foldConstantConditionalJumps(instrs, positions, handlers, constTable)
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)

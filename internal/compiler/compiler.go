@@ -936,6 +936,7 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		}
 	}
 	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
+	resolveExitLines(instrs, positions)
 
 	constOrder := removeUnusedConsts(instrs, md.consts.order)
 	co := &bytecode.Code{Name: md.name, QualName: md.qualname, Filename: c.filename,

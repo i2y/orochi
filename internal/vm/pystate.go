@@ -99,6 +99,16 @@ type Interpreter struct {
 	// its pending calls (CPython's interp->ceval, ceval_gil.go).
 	ceval _ceval_state
 
+	// monitoring is the PEP 669 state (CPython's interp->monitors and
+	// monitoring_* fields; monitoring.go).
+	monitoring monitoringState
+
+	// sysTracingThreads and sysProfilingThreads count the thread states with
+	// a trace or profile function (CPython's sys_tracing_threads and
+	// sys_profiling_threads).
+	sysTracingThreads   int
+	sysProfilingThreads int
+
 	// _gil is the interpreter's own GIL, which ceval.gil points to
 	// (CPython's interp->_gil).
 	_gil _gil_runtime_state
@@ -266,6 +276,15 @@ type ThreadState struct {
 	// eval_breaker). Other goroutines may set it.
 	evalBreakerBits atomic.Uint32
 
+	// tracing suppresses monitoring callbacks inside monitoring callbacks,
+	// and whatEvent is the event being reported (CPython's tracing and
+	// what_event). traceObj and profileObj are this thread's sys.settrace
+	// and sys.setprofile functions (c_traceobj and c_profileobj).
+	tracing    int
+	whatEvent  int
+	traceObj   Value
+	profileObj Value
+
 	// sreCtype is the C library locale that _sre matches read on this
 	// thread (sre_ctype.go), nil until the first match. The locale itself is
 	// per interpreter and fixed (see the header of sre.go).
@@ -392,7 +411,13 @@ const (
 
 // evalBreaker reports whether the interpreter loop has work to do before
 // it goes on (_Py_HandlePending).
-func (ts *ThreadState) evalBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
+func (ts *ThreadState) evalBreaker() bool {
+	return ts.evalBreakerBits.Load()&_PY_EVAL_EVENTS_MASK != 0
+}
+
+// entryBreaker also includes the high instrumentation-version bits, which
+// CPython tests at frame entry but masks out of periodic interrupt checks.
+func (ts *ThreadState) entryBreaker() bool { return ts.evalBreakerBits.Load() != 0 }
 
 /* Bits that can be set in PyThreadState.eval_breaker */
 // orochi: of the bits of Include/internal/pycore_ceval.h, the one that is

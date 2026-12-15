@@ -126,6 +126,10 @@ type PyCodeObject struct {
 	// it is collected suspended, can do anything but free it: 0 is not
 	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
 	coGenFinalize atomic.Uint32
+
+	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
+	// or nil while the code object has never had a local event set.
+	coMonitoring *pyCodeMonitoring
 }
 
 // PyCode_Type is the type of code objects.
@@ -204,7 +208,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// their inline caches. The load-time forms of orochi's instructions
 	// likewise disappear here: their generic inverse is compared whole,
 	// operation, flags and operands.
-	coGeneric, cpGeneric = bytecode.Generalize(co.code), bytecode.Generalize(cp.code)
+	coGeneric, cpGeneric = bytecode.Generalize(monitoringBaseInstructions(co)), bytecode.Generalize(monitoringBaseInstructions(cp))
 	for i := range coGeneric {
 		if coGeneric[i] != cpGeneric[i] {
 			goto unequal
@@ -306,7 +310,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	// orochi: C scrambles in the operation and the argument of each
 	// instruction (see code_richcompare); here the generic inverse's
 	// operation, flags and operands.
-	for _, in := range bytecode.Generalize(co.code) {
+	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co)) {
 		SCRAMBLE_IN(uint64(in.Op))
 		SCRAMBLE_IN(uint64(in.Flags))
 		SCRAMBLE_IN(uint64(int64(in.A)))
@@ -347,6 +351,7 @@ func init() {
 			readonlyValueMember("co_name", func(c *PyCodeObject) Value { return c.coName.value() }),
 			readonlyValueMember("co_qualname", func(c *PyCodeObject) Value { return c.coQualname.value() }),
 			readonlyValueMember("co_code", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
+			readonlyValueMember("_co_code_adaptive", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
 			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return marshal_linetable(c) }),
 			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return marshal_exceptiontable(c) }),
 		},
@@ -1116,6 +1121,21 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 	return r_code_new(ts, con)
 }
 
+// code__varname_from_oparg is code._varname_from_oparg: the internal helper
+// dis uses to resolve a localsplus operand.
+func code__varname_from_oparg(ts *ThreadState, self, arg Value) Value {
+	co := asCode(self)
+	index := PyLong_AsLong(ts, arg)
+	if index == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	if index < 0 || index >= int64(len(co.coLocalsplusnames.ObItem)) {
+		PyErr_SetString(ts, PyExc_IndexError, "tuple index out of range")
+		return NULL
+	}
+	return co.coLocalsplusnames.ObItem[index]
+}
+
 // code_positions is code.co_positions(): an iterator of the (line,
 // end_line, column, end_column) of each instruction, with None where it
 // has none. orochi: one entry per instruction, which tb_lasti and f_lasti
@@ -1155,6 +1175,32 @@ func code_lines(ts *ThreadState, self Value) Value {
 		}
 		items = append(items, tupleFromSlice([]Value{MakeInt(int64(2 * start)), MakeInt(int64(2 * i)), line}).value())
 		start = i
+	}
+	return PyObject_GetIter(ts, listFromSlice(items).value())
+}
+
+// code_branches is code.co_branches(): an iterator of the (src, left, right)
+// byte offsets of every conditional jump, the fall-through edge first, as
+// CPython's branch events number them. orochi's offsets are its own
+// instruction indexes times two, the same units as co_lines and f_lasti.
+func code_branches(ts *ThreadState, self Value) Value {
+	co := asCode(self)
+	var items []Value
+	for pc, in := range co.code {
+		var target int32
+		switch in.Op {
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			target = in.B
+		case bytecode.OpForIter:
+			target = in.C
+		default:
+			continue
+		}
+		items = append(items, tupleFromSlice([]Value{
+			MakeInt(int64(2 * pc)),
+			MakeInt(int64(2 * (pc + 1))),
+			MakeInt(int64(2 * target)),
+		}).value())
 	}
 	return PyObject_GetIter(ts, listFromSlice(items).value())
 }
@@ -1420,6 +1466,8 @@ func init() {
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
 		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branches), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methO(code__varname_from_oparg), MlFlags: METH_O},
 		PyMethodDef{MlName: "replace", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: code_replace__doc__},
 		PyMethodDef{MlName: "__replace__", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 			MlDoc: "__replace__($self, /, **changes)\n--\n\nThe same as replace()."},

@@ -145,6 +145,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	newFrame.isEntry = false
 	newFrame.gen = nil
 	newFrame.initObj = NULL
+	resetFrameMonitoringState(newFrame)
 	localsplus := newFrame.localsplus
 	firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
 	endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
