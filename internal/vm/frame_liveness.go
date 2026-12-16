@@ -187,7 +187,8 @@ func python_sweep_thread_frames(ts *ThreadState) {
 			c := &code.coCaches[key.pc]
 			if c.kind == cacheCallPySimple || c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells || c.kind == cacheCallLen ||
 				c.kind == cacheCallPyKw || c.kind == cacheCallPyKwCells ||
-				c.kind == cacheCallNativeListAppend || c.kind == cacheCallNativeIsinstance || singleEntryCacheKind(c.kind) {
+				c.kind == cacheCallNativeListAppend || c.kind == cacheCallNativeIsinstance || c.kind == cacheModuleAttr ||
+				singleEntryCacheKind(c.kind) {
 				if singleEntryCacheKind(c.kind) {
 					// The backoff of an attribute cache restarts: its next
 					// publication is a first one.

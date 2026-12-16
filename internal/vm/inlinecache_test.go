@@ -153,6 +153,29 @@ print('shadow-restored', read_shadowed())
 // TestLoadNameModuleCacheSameAsCPython exercises the module-level LOAD_NAME
 // form of the global and builtin cache. The loops keep each load at one call
 // site while values, shapes and shadowing change around it.
+// TestModuleAttrCacheReleasesModule checks that a module object whose
+// attribute a specialized instruction loads dies once nothing else holds it,
+// and runs its weak references' callbacks, as in CPython, whose
+// LOAD_ATTR_MODULE keeps the version of the module dict's keys and not the
+// module: the frame sweep drops the entry here.
+func TestModuleAttrCacheReleasesModule(t *testing.T) {
+	checkSameAsCPython(t, `import gc, sys, types, weakref
+def total(m):
+    n = 0
+    for _ in range(8):
+        n += m.v
+    return n
+m = types.ModuleType('transient')
+m.v = 2
+w = weakref.ref(m)
+sys.modules['transient'] = weakref.proxy(m, lambda p: sys.modules.pop('transient', None))
+print(total(m))
+m = None
+gc.collect()
+print('module dead', w() is None, 'transient' in sys.modules)
+`)
+}
+
 func TestLoadNameModuleCacheSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import builtins

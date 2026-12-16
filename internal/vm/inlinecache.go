@@ -1085,7 +1085,9 @@ func loadAttrCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineCac
 	value := PyObject_GetAttr(ts, obj, name.value())
 	if mayFill {
 		if !value.IsNULL() {
-			if !fillModuleAttrCache(ts, obj, name, c) {
+			if fillModuleAttrCache(ts, obj, name, c) {
+				registerPythonFunctionCache(ts, ownerCode, pc)
+			} else {
 				fillAttrCacheForSite(ts, c, Py_TYPE(obj), plan, ownerCode, pc)
 			}
 			if c.kind != cacheEmpty {
@@ -1216,7 +1218,9 @@ func loadMethodCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 	isMeth := _PyObject_GetMethod(ts, obj, name, method)
 	if mayFill {
 		if !method.IsNULL() {
-			if !fillModuleAttrCache(ts, obj, name, c) {
+			if fillModuleAttrCache(ts, obj, name, c) {
+				registerPythonFunctionCache(ts, ownerCode, pc)
+			} else {
 				fillAttrCacheForSite(ts, c, Py_TYPE(obj), plan, ownerCode, pc)
 			}
 			if c.kind != cacheEmpty {
@@ -1544,7 +1548,9 @@ func fillGetItemCache(ts *ThreadState, c *inlineCache, container Value, ownerCod
 }
 
 // registerPythonFunctionCache lets the frame sweep drop the strong
-// function reference of a cache at ownerCode's pc before Go collection.
+// function reference of a cache at ownerCode's pc before Go collection, or
+// the module of a cacheModuleAttr entry, which CPython's LOAD_ATTR_MODULE
+// does not hold (it keeps the version of the module dict's keys).
 func registerPythonFunctionCache(ts *ThreadState, ownerCode *PyCodeObject, pc int) {
 	if interp := ts.interp; interp != nil {
 		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}
