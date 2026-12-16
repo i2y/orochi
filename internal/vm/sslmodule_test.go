@@ -579,3 +579,118 @@ for suppress in (True, False):
     cs.close()
 `)
 }
+
+// sslHandshakeTestPrelude runs memory-BIO handshakes that may fail, and
+// reports each side's outcome.
+const sslHandshakeTestPrelude = `import ssl, os
+base = '../../third_party/cpython-src/Lib/test/certdata'
+CA = os.path.join(base, 'pycacert.pem')
+SIGNED = os.path.join(base, 'keycert3.pem')
+
+def server_context(cert=SIGNED):
+    sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sc.load_cert_chain(cert)
+    return sc
+
+def client_context():
+    cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    cc.load_verify_locations(CA)
+    return cc
+
+def outcome(e, detail):
+    if e is None:
+        return 'OK'
+    if detail:
+        return '%s %s' % (type(e).__name__, getattr(e, 'reason', None))
+    return type(e).__name__
+
+def handshake(cc, sc, hostname='localhost', detail=(False, True)):
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname=hostname)
+    s = sc.wrap_bio(si, so, server_side=True)
+    errs = {}
+    done = set()
+    for step in range(60):
+        for name, obj, outp, other in (('client', c, co, si), ('server', s, so, ci)):
+            if name not in done:
+                try:
+                    obj.do_handshake()
+                    done.add(name)
+                except ssl.SSLWantReadError:
+                    pass
+                except Exception as e:
+                    errs[name] = e
+                    done.add(name)
+            if outp.pending:
+                other.write(outp.read())
+        if len(done) == 2:
+            break
+    if 'client' not in errs:
+        # TLS 1.3: the client finishes first; the server's verdict on the
+        # client's certificate arrives with the next read.
+        try:
+            c.read(1)
+        except ssl.SSLWantReadError:
+            pass
+        except Exception as e:
+            errs['client'] = e
+    return (outcome(errs.get('client'), detail[0]), outcome(errs.get('server'), detail[1]),
+            c.version() if not errs else None)
+`
+
+// The servername callback switches the connection to another context. As
+// SSL_set_SSL_CTX, that takes the new context's certificate, verify store,
+// cipher list and ALPN protocols, but the verify mode and the protocol
+// versions stay those of the context the socket was wrapped with.
+func TestSSLSNIContextSwitchKeepsPolicySameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslHandshakeTestPrelude+`
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    for a_mode, b_mode in ((ssl.CERT_REQUIRED, ssl.CERT_NONE), (ssl.CERT_NONE, ssl.CERT_REQUIRED)):
+        a, b = server_context(), server_context()
+        a.verify_mode, b.verify_mode = a_mode, b_mode
+        a.load_verify_locations(CA); b.load_verify_locations(CA)
+        a.sni_callback = lambda obj, name, ctx: setattr(obj, 'context', b)
+        cc = client_context()
+        cc.maximum_version = version
+        print(version.name, a_mode.name, b_mode.name, handshake(cc, a))
+
+# The protocol versions stay those of the first context.
+a, b = server_context(), server_context()
+a.minimum_version = ssl.TLSVersion.TLSv1_3
+a.sni_callback = lambda obj, name, ctx: setattr(obj, 'context', b)
+cc = client_context()
+cc.maximum_version = ssl.TLSVersion.TLSv1_2
+print('minimum_version', handshake(cc, a, detail=(False, False)))
+
+# The certificate, cipher list and ALPN protocols are the new context's.
+a, b = server_context(os.path.join(base, 'keycert.pem')), server_context()
+b.set_ciphers('ECDHE+AESGCM')
+b.set_alpn_protocols(['b-proto'])
+a.set_alpn_protocols(['a-proto'])
+a.sni_callback = lambda obj, name, ctx: setattr(obj, 'context', b)
+for ciphers in ('ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-RSA-CHACHA20-POLY1305'):
+    cc = client_context()
+    cc.maximum_version = ssl.TLSVersion.TLSv1_2
+    cc.set_ciphers(ciphers)
+    cc.set_alpn_protocols(['a-proto', 'b-proto'])
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = a.wrap_bio(si, so, server_side=True)
+    result = None
+    for step in range(30):
+        for obj, outp, other in ((c, co, si), (s, so, ci)):
+            try:
+                obj.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            except ssl.SSLError as e:
+                result = type(e).__name__
+                break
+            if outp.pending:
+                other.write(outp.read())
+        if result:
+            break
+    print(ciphers, result or (c.cipher()[0], c.selected_alpn_protocol(), s.selected_alpn_protocol(),
+          c.getpeercert()['subject'][-1]))
+`)
+}

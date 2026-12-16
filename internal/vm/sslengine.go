@@ -248,7 +248,21 @@ func (t *sslMemoryTransport) SetWriteDeadline(tm time.Time) error {
 
 type sslSNICallbackRequest struct {
 	serverName string
-	response   chan sslSNICallbackResponse
+	// base is the configuration the socket was wrapped with, and policy
+	// the verification settings SSL_new copied from its context.
+	base     *tls.Config
+	policy   sslServerVerifyPolicy
+	response chan sslSNICallbackResponse
+}
+
+// sslServerVerifyPolicy is what a server connection keeps of its original
+// context for verifying the client's certificate when the servername
+// callback switches contexts: SSL_new copied the verify mode and the
+// X509_VERIFY_PARAM into the SSL, which SSL_set_SSL_CTX leaves alone.
+type sslServerVerifyPolicy struct {
+	mode      int
+	flags     uint64
+	hostFlags uint64
 }
 
 type sslSNICallbackResponse struct {
@@ -390,7 +404,33 @@ func sslNamedCurve(name string) (tls.CurveID, bool) {
 	return 0, false
 }
 
-func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide bool, hostname string, forSNI bool) *tls.Config {
+// sslCipherSuiteIDs is the crypto/tls cipher suite list of an OpenSSL
+// cipher rule, or nil for crypto/tls's defaults.
+func sslCipherSuiteIDs(rule string) []uint16 {
+	var ids []uint16
+	for _, c := range sslSelectCiphers(rule) {
+		if c.goName != "" {
+			ids = append(ids, c.id)
+		}
+	}
+	return ids
+}
+
+// setServerCipherIDs records the cipher suites a server connection enables,
+// for shared_ciphers. A nil list means crypto/tls's defaults.
+func (e *sslEngine) setServerCipherIDs(suites []uint16) {
+	if len(suites) == 0 {
+		e.serverCipherIDs = nil
+		return
+	}
+	ids := make(map[uint16]bool, len(suites))
+	for _, id := range suites {
+		ids[id] = true
+	}
+	e.serverCipherIDs = ids
+}
+
+func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide bool, hostname string) *tls.Config {
 	ctx := sslContextCast(ctxv)
 	ctx.mu.Lock()
 	protocol := ctx.protocol
@@ -433,17 +473,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	if maxv == pyProtoMaximumSupported {
 		cfg.MaxVersion = 0
 	}
-	if ids := sslSelectCiphers(cipherRule); len(ids) != 0 {
-		cfg.CipherSuites = nil
-		for _, c := range ids {
-			if c.goName != "" {
-				cfg.CipherSuites = append(cfg.CipherSuites, c.id)
-			}
-		}
-		if len(cfg.CipherSuites) == 0 {
-			cfg.CipherSuites = nil
-		}
-	}
+	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
 	if hasCert {
 		cfg.Certificates = certs
 		if !serverSide {
@@ -463,15 +493,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 		}
 	}
 	if serverSide {
-		if len(cfg.CipherSuites) != 0 {
-			ids := make(map[uint16]bool, len(cfg.CipherSuites))
-			for _, id := range cfg.CipherSuites {
-				ids[id] = true
-			}
-			e.serverCipherIDs = ids
-		} else {
-			e.serverCipherIDs = nil
-		}
+		e.setServerCipherIDs(cfg.CipherSuites)
 		cfg.SessionTicketKey = ticketKey
 		// SSL_VERIFY_PEER asks for a client certificate and
 		// SSL_VERIFY_FAIL_IF_NO_PEER_CERT requires one; the certificate
@@ -491,44 +513,45 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 				return e.verifyConnection(cs, store, sslNewVerifyParam(verifyFlags, true, secLevel, uint32(hostFlags), "", nil), true, "")
 			}
 		}
-		if !forSNI {
-			cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-				e.stateMu.Lock()
-				e.clientCiphers = append([]uint16(nil), hello.CipherSuites...)
-				e.stateMu.Unlock()
-				adjustALPN := func(in *tls.Config) *tls.Config {
-					if len(in.NextProtos) == 0 || len(hello.SupportedProtos) == 0 {
-						return in
-					}
-					for _, serverProto := range in.NextProtos {
-						for _, clientProto := range hello.SupportedProtos {
-							if serverProto == clientProto {
-								return in
-							}
+		policy := sslServerVerifyPolicy{mode: verifyMode, flags: verifyFlags, hostFlags: hostFlags}
+		cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			e.stateMu.Lock()
+			e.clientCiphers = append([]uint16(nil), hello.CipherSuites...)
+			e.stateMu.Unlock()
+			adjustALPN := func(in *tls.Config) *tls.Config {
+				if len(in.NextProtos) == 0 || len(hello.SupportedProtos) == 0 {
+					return in
+				}
+				for _, serverProto := range in.NextProtos {
+					for _, clientProto := range hello.SupportedProtos {
+						if serverProto == clientProto {
+							return in
 						}
 					}
-					// OpenSSL's server-side ALPN selection does not make a
-					// lack of overlap fatal; the connection simply has no
-					// selected protocol. crypto/tls is fatal unless ALPN is
-					// disabled for this one connection.
-					clone := in.Clone()
-					clone.NextProtos = nil
-					return clone
 				}
-				if sni.IsNULL() {
-					return adjustALPN(cfg), nil
-				}
-				req := &sslSNICallbackRequest{
-					serverName: hello.ServerName,
-					response:   make(chan sslSNICallbackResponse, 1),
-				}
-				e.callbackCh <- req
-				res := <-req.response
-				if res.config != nil {
-					res.config = adjustALPN(res.config)
-				}
-				return res.config, res.err
+				// OpenSSL's server-side ALPN selection does not make a
+				// lack of overlap fatal; the connection simply has no
+				// selected protocol. crypto/tls is fatal unless ALPN is
+				// disabled for this one connection.
+				clone := in.Clone()
+				clone.NextProtos = nil
+				return clone
 			}
+			if sni.IsNULL() {
+				return adjustALPN(cfg), nil
+			}
+			req := &sslSNICallbackRequest{
+				serverName: hello.ServerName,
+				base:       cfg,
+				policy:     policy,
+				response:   make(chan sslSNICallbackResponse, 1),
+			}
+			e.callbackCh <- req
+			res := <-req.response
+			if res.config != nil {
+				res.config = adjustALPN(res.config)
+			}
+			return res.config, res.err
 		}
 	} else {
 		// _ssl_configure_hostname: the SNI extension is sent only for a
@@ -610,7 +633,7 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 	}
 	transport := &sslMemoryTransport{inbio: inbio, outbio: outbio, engine: e, closed: make(chan struct{})}
 	e.transport = transport
-	cfg := sslBuildTLSConfig(ts, e, ctxv, serverSide, hostname, false)
+	cfg := sslBuildTLSConfig(ts, e, ctxv, serverSide, hostname)
 	if !serverSide {
 		cache := &sslClientSessionCache{engine: e}
 		e.sessionCache = cache
@@ -953,8 +976,7 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	if Is(result, Py_None) {
 		// The callback customarily assigns sslobj.context. Use the context now
 		// associated with the socket for the rest of the handshake.
-		current := obj.ctxValue
-		res.config = sslBuildTLSConfig(ts, e, current, true, "", true)
+		res.config = e.sniConfig(req, obj.ctxValue)
 		res.err = nil
 		req.response <- res
 		return
@@ -966,11 +988,46 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 		return
 	}
 	if alert == 0 {
-		current := obj.ctxValue
-		res.config = sslBuildTLSConfig(ts, e, current, true, "", true)
+		res.config = e.sniConfig(req, obj.ctxValue)
 		res.err = nil
 	}
 	req.response <- res
+}
+
+// sniConfig is the configuration for the rest of a server handshake whose
+// servername callback has run, ctxv being the context now set on the
+// socket. SSL_set_SSL_CTX replaces only the connection's CERT, so the
+// certificate and key and the security level, and its SSL_CTX, whose
+// store verifies the client's certificate and whose cipher list and ALPN
+// callback apply. What SSL_new copied from the original context stays:
+// the verify mode and parameters, the options and protocol versions, the
+// groups, and the session and ticket settings (s->session_ctx).
+func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctxv Value) *tls.Config {
+	ctx := sslContextCast(ctxv)
+	ctx.mu.Lock()
+	certs := append([]tls.Certificate(nil), ctx.certificates...)
+	hasCert := ctx.hasCertificate
+	cipherRule := ctx.cipherString
+	alpn := append([]byte(nil), ctx.alpnWire...)
+	store := ctx.store
+	secLevel := ctx.securityLevel
+	ctx.mu.Unlock()
+
+	cfg := req.base.Clone()
+	cfg.GetConfigForClient = nil
+	cfg.Certificates = nil
+	if hasCert {
+		cfg.Certificates = certs
+	}
+	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
+	e.setServerCipherIDs(cfg.CipherSuites)
+	cfg.NextProtos = sslALPNProtocols(alpn)
+	if p := req.policy; p.mode != pySslCertNone {
+		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			return e.verifyConnection(cs, store, sslNewVerifyParam(p.flags, true, secLevel, uint32(p.hostFlags), "", nil), true, "")
+		}
+	}
+	return cfg
 }
 
 func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, fn func() sslOpResult) (sslOpResult, bool) {
