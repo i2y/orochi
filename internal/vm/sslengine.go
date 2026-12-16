@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -107,9 +106,7 @@ func (s *sslOpSlot) waitForTask() (*sslOpTask, bool) {
 func (s *sslOpSlot) runWorker(first *sslOpTask) {
 	for task := first; task != nil; {
 		op := task.op
-		sslEngineDebugf("op start %d", op.kind)
 		op.result = task.fn()
-		sslEngineDebugf("op done %d err=%v n=%d", op.kind, op.result.err, op.result.n)
 		close(op.done)
 
 		var ok bool
@@ -160,12 +157,6 @@ func (s *sslOpSlot) busy() bool {
 	return s.op != nil
 }
 
-func sslEngineDebugf(format string, args ...any) {
-	if os.Getenv("SSLENGINEDEBUG") != "" {
-		fmt.Fprintf(os.Stderr, "SSLENGINE "+format+"\n", args...)
-	}
-}
-
 type sslMemoryTransport struct {
 	inbio  *PySSLMemoryBIO
 	outbio *PySSLMemoryBIO
@@ -187,7 +178,6 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 	for {
 		t.inbio.mu.Lock()
 		if sslBIOPendingLocked(t.inbio) != 0 {
-			sslEngineDebugf("read have %d", sslBIOPendingLocked(t.inbio))
 			n := copy(p, t.inbio.buf[t.inbio.off:])
 			sslBIOConsumeLocked(t.inbio, n)
 			t.inbio.mu.Unlock()
@@ -201,14 +191,12 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		if t.engine != nil {
-			sslEngineDebugf("read wait gen=%d", generation)
 			t.engine.inputWaitGen.Store(generation)
 			t.engine.inputWaiting.Store(true)
 			t.engine.signalInputWait()
 		}
 		select {
 		case <-t.inbio.notify:
-			sslEngineDebugf("read notify")
 			if t.engine != nil {
 				t.engine.inputWaiting.Store(false)
 				t.engine.signalInputWait()
@@ -223,7 +211,6 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 }
 
 func (t *sslMemoryTransport) Write(p []byte) (int, error) {
-	sslEngineDebugf("write %d", len(p))
 	t.outbio.mu.Lock()
 	defer t.outbio.mu.Unlock()
 	if t.outbio.eofWritten {
@@ -884,7 +871,6 @@ func (e *sslEngine) inputUnchanged() bool {
 }
 
 func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
-	sslEngineDebugf("wait op kind=%d socket=%v", op.kind, e.hasSocket)
 	if e.hasSocket {
 		return e.waitForSocketOp(ts, op, watchInput)
 	}
@@ -895,7 +881,6 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput bool
 		default:
 		}
 		if watchInput && e.inputUnchanged() {
-			sslEngineDebugf("wait pre-want %d", op.kind)
 			return sslOpResult{}, false
 		}
 		save := PyEval_SaveThread(ts)
@@ -905,7 +890,6 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput bool
 			return op.result, true
 		case <-e.inputWaitCh:
 			PyEval_RestoreThread(save)
-			sslEngineDebugf("wait input signal %d watch=%v waiting=%v", op.kind, watchInput, e.inputWaiting.Load())
 			if watchInput && e.inputUnchanged() {
 				return sslOpResult{}, false
 			}

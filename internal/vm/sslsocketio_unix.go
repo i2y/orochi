@@ -180,9 +180,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		writeBlocked := false
 		for sslBIOLen(e.transport.outbio) != 0 {
 			data := sslBIOPeek(e.transport.outbio, 16384)
-			sslEngineDebugf("pump send len=%d", len(data))
 			n, errno := sslRawSend(ts, sock, data)
-			sslEngineDebugf("pump sent n=%d errno=%d", n, errno)
 			if n > 0 {
 				sslBIODiscard(e.transport.outbio, n)
 			}
@@ -251,9 +249,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			if need > len(buf) {
 				need = len(buf)
 			}
-			sslEngineDebugf("pump recv try")
 			n, errno := sslRawRecv(ts, sock, buf[:need])
-			sslEngineDebugf("pump recv n=%d errno=%d", n, errno)
 			if n > 0 {
 				e.pumpBuf = append(e.pumpBuf, buf[:n]...)
 				if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
@@ -282,7 +278,6 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		}
 
 		if timeout == 0 && (writeBlocked || (needRead && readBlocked)) {
-			sslEngineDebugf("pump nonblock out=%d writeblocked=%v needread=%v readblocked=%v waiting=%v", sslBIOLen(e.transport.outbio), writeBlocked, needRead, readBlocked, e.inputWaiting.Load())
 			return sslOpResult{wantWrite: writeBlocked || sslBIOLen(e.transport.outbio) != 0}, false
 		}
 		if hasTimeout {
