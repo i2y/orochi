@@ -22,7 +22,7 @@
 //     type is made, as CPython makes it); scheduling (the sched_*
 //     functions and sched_param, nice, getpriority, setpriority); extended
 //     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
-//     copy_file_range, splice and _fcopyfile; memfd_create, eventfd and
+//     copy_file_range and splice; memfd_create, eventfd and
 //     the timerfd functions; login_tty, posix_openpt, grantpt,
 //     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
@@ -4779,6 +4779,48 @@ exit:
 	return return_value
 }
 
+// os__fcopyfile_impl is os._fcopyfile (__APPLE__).
+func os__fcopyfile_impl(ts *ThreadState, module Value, in_fd int, out_fd int, flags int) Value {
+	var ret int
+
+	_save := PyEval_SaveThread(ts)
+	ret = fcopyfile(ts, in_fd, out_fd, flags)
+	PyEval_RestoreThread(_save)
+	if ret < 0 {
+		return posix_error(ts)
+	}
+	return Py_None
+}
+
+// os__fcopyfile parses the arguments of _fcopyfile (Argument Clinic).
+func os__fcopyfile(ts *ThreadState, module Value, args []Value) Value {
+	nargs := len(args)
+	var return_value Value
+	var in_fd int
+	var out_fd int
+	var flags int
+
+	if !_PyArg_CheckPositional(ts, "_fcopyfile", nargs, 3, 3) {
+		goto exit
+	}
+	in_fd = PyLong_AsInt(ts, args[0])
+	if in_fd == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	out_fd = PyLong_AsInt(ts, args[1])
+	if out_fd == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	flags = PyLong_AsInt(ts, args[2])
+	if flags == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = os__fcopyfile_impl(ts, module, in_fd, out_fd, flags)
+
+exit:
+	return return_value
+}
+
 // os_waitpid parses the arguments of waitpid (Argument Clinic).
 func os_waitpid(ts *ThreadState, module Value, args []Value) Value {
 	nargs := len(args)
@@ -6048,6 +6090,7 @@ var OS_UNLINK_METHODDEF = PyMethodDef{MlName: "unlink", MlMeth: methFastcallKw(o
 var OS_REMOVE_METHODDEF = PyMethodDef{MlName: "remove", MlMeth: methFastcallKw(os_remove), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_remove__doc__}
 var OS_UNAME_METHODDEF = PyMethodDef{MlName: "uname", MlMeth: methNoargs(os_uname), MlFlags: METH_NOARGS, MlDoc: os_uname__doc__}
 var OS_UTIME_METHODDEF = PyMethodDef{MlName: "utime", MlMeth: methFastcallKw(os_utime), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_utime__doc__}
+var OS__FCOPYFILE_METHODDEF = PyMethodDef{MlName: "_fcopyfile", MlMeth: methFastcall(os__fcopyfile), MlFlags: METH_FASTCALL, MlDoc: os__fcopyfile__doc__}
 var OS__EXIT_METHODDEF = PyMethodDef{MlName: "_exit", MlMeth: methFastcallKw(os__exit), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os__exit__doc__}
 var OS_REGISTER_AT_FORK_METHODDEF = PyMethodDef{MlName: "register_at_fork", MlMeth: methFastcallKw(os_register_at_fork), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_register_at_fork__doc__}
 var OS_GETEGID_METHODDEF = PyMethodDef{MlName: "getegid", MlMeth: methNoargs(os_getegid), MlFlags: METH_NOARGS, MlDoc: os_getegid__doc__}
@@ -6574,6 +6617,7 @@ var posix_methods = posix_methods_of(
 	OS_UTIME_METHODDEF,
 	OS_TIMES_METHODDEF,
 	OS__EXIT_METHODDEF,
+	ifdef(__APPLE__, OS__FCOPYFILE_METHODDEF),
 	OS_REGISTER_AT_FORK_METHODDEF,
 	ifdef(HAVE_OPENPTY, OS_OPENPTY_METHODDEF),
 	OS_GETEGID_METHODDEF,
@@ -6987,6 +7031,11 @@ const os_fchmod__doc__ = "fchmod($module, /, fd, mode)\n" +
 	"    be indicated with a ``0o`` prefix in Python.\n" +
 	"\n" +
 	"Equivalent to os.chmod(fd, mode)."
+
+const os__fcopyfile__doc__ = "_fcopyfile($module, in_fd, out_fd, flags, /)\n" +
+	"--\n" +
+	"\n" +
+	"Efficiently copy content or metadata of 2 regular file descriptors (macOS)."
 
 const os_lchmod__doc__ = "lchmod($module, /, path, mode)\n" +
 	"--\n" +

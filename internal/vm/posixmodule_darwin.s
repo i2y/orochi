@@ -67,3 +67,8 @@ TEXT posix_waitid_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_waitid(SB)
 GLOBL	·posix_waitid_trampoline_addr(SB), RODATA, $8
 DATA	·posix_waitid_trampoline_addr(SB)/8, $posix_waitid_trampoline<>(SB)
+
+TEXT posix_fcopyfile_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_fcopyfile(SB)
+GLOBL	·posix_fcopyfile_trampoline_addr(SB), RODATA, $8
+DATA	·posix_fcopyfile_trampoline_addr(SB)/8, $posix_fcopyfile_trampoline<>(SB)

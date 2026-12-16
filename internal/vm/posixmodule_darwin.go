@@ -135,6 +135,10 @@ var posix_getloadavg_trampoline_addr uintptr
 
 //go:cgo_import_dynamic posix_libc_getloadavg getloadavg "/usr/lib/libSystem.B.dylib"
 
+var posix_fcopyfile_trampoline_addr uintptr
+
+//go:cgo_import_dynamic posix_libc_fcopyfile fcopyfile "/usr/lib/libSystem.B.dylib"
+
 var posix_sysconf_trampoline_addr uintptr
 
 //go:cgo_import_dynamic posix_libc_sysconf sysconf "/usr/lib/libSystem.B.dylib"
@@ -155,6 +159,17 @@ func lchmod(ts *ThreadState, path string, mode uint32) int {
 		return -1
 	}
 	r1, _, errno := posix_syscall(posix_lchmod_trampoline_addr, uintptr(unsafe.Pointer(p)), uintptr(mode), 0)
+	if int32(r1) == -1 {
+		ts.errno = int(errno)
+		return -1
+	}
+	return 0
+}
+
+// fcopyfile is the C library's fcopyfile(in_fd, out_fd, NULL, flags): 0,
+// or -1 with ts.errno set.
+func fcopyfile(ts *ThreadState, in_fd int, out_fd int, flags int) int {
+	r1, _, errno := posix_syscall6(posix_fcopyfile_trampoline_addr, uintptr(in_fd), uintptr(out_fd), 0, uintptr(flags), 0, 0)
 	if int32(r1) == -1 {
 		ts.errno = int(errno)
 		return -1

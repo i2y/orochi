@@ -102,6 +102,13 @@ func lchmod(ts *ThreadState, path string, mode uint32) int {
 	return -1
 }
 
+// fcopyfile stands for the C library's fcopyfile, which only macOS has
+// (__APPLE__ is false, so nothing calls it): -1 with ts.errno ENOSYS.
+func fcopyfile(ts *ThreadState, in_fd int, out_fd int, flags int) int {
+	ts.errno = int(unix.ENOSYS)
+	return -1
+}
+
 // fchmodat behaves as the C function fchmodat: 0, or -1 with ts.errno set.
 // Without flags it is the system call. With flags, the system call
 // fchmodat2 takes them; on a kernel that has no fchmodat2 (ENOSYS) the
