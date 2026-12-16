@@ -44,7 +44,7 @@ What orochi takes from CPython 3.14.6 (https://www.python.org/ftp/python/3.14.6/
 - The pure-Python standard library, unmodified, in `stdlib/lib` (561 files) and `internal/frozen/lib` (the
   frozen modules, Modules/getpath.py and Tools/freeze/flag.py), each with CPython's LICENSE (`stdlib/lib/LICENSE`,
   `internal/frozen/lib/LICENSE`), and their compiled bytecode (`frozen_code.go`, `embedded_stdlib_code.go`,
-  and the `__pycache__` files that a release build embeds).
+  and the pyc files of `stdlib/bytecode/lib-pyc.zip` that a release build embeds).
 - Tables generated from CPython's generated headers (Unicode database, CJK codec maps, opcode metadata, global
   strings, AST types).
 

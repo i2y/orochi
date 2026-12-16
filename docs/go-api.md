@@ -279,8 +279,10 @@ The intended design:
 
 - **The standard library.** A separate package, `github.com/i2y/orochi/stdlib`, embeds CPython's
   `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter, turtledemo and ensurepip's
-  wheels) with its license. In release commits it also embeds orochi's compiled `.pyc` files,
-  made by `go generate` (see "Making a release").
+  wheels) with its license, deflated in a zip: `stdlib/lib.zip` is 2.7 MB for 10.0 MB of files. In
+  release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
+  zip, `stdlib/bytecode/lib-pyc.zip`, 4.9 MB for 11.6 MB (see "The embedded standard library" and
+  "Making a release").
   - Embedders who need no standard library do not pay for it in binary size.
   - The `orochi` command imports it, which makes the command a single binary; it does not need
     `PYTHONPATH`.
@@ -365,27 +367,47 @@ These details follow CPython or Go convention as shown:
    `PYTHONHOME` or next to the executable is found before this fallback and keeps precedence in
    the `orochi` command; `Options.Stdlib` is explicit and uses the embedded library even when a
    real one exists at the same virtual path.
-2. **`stdlib.FS` carries bytecode for optimization level zero only in release commits.**
+2. **The library is embedded as zips.** `stdlib/lib/` is the readable copy of CPython's `Lib/` and
+   the input of the generators; it is not embedded. `go generate ./stdlib`
+   (`tools/gen-stdlib-code`) writes `stdlib/lib.zip`, the sources and LICENSE, and
+   `stdlib/bytecode/lib-pyc.zip`, their pyc files. `stdlib.FS` serves the pyc zip's files over the
+   source zip's, with the directories of both merged, so it is rooted as Lib is and has the pyc
+   files in `__pycache__` directories. The zips are deflated at the best compression, with an entry
+   for every directory, the entries in a fixed order and fixed modification times, so that the same
+   files make the same zip with the same Go version; `TestSources` compares lib.zip's names and
+   decompressed files with lib/'s, not the zip's bytes, since compress/flate's output may change
+   between Go versions. The files of the modules that `orochi -c pass` imports (the encodings
+   package, encodings.aliases, encodings.utf_8 and linecache) are stored uncompressed, so that
+   start-up copies them instead of inflating them. The zips made the `orochi` command 13.8 MB
+   smaller (52.6 MB to 38.8 MB on darwin/arm64, built with the bytecode), and reading costs more:
+   Go's compress/flate inflates the pyc files at about 240 MB/s, and the command's importer reads a
+   pyc twice (its header, then its code without the marshal verifier), so `import asyncio` takes
+   77 ms instead of 55 ms and `import email.message, json, http.client` 47 ms instead of 35 ms with
+   an empty cache. `orochi -I -S -c pass` takes 18.4 ms instead of 17.5 ms, and `orochi -c pass`
+   19.8 ms instead of 19.2 ms (medians of 60 alternating runs, 2026-12-16).
+3. **`stdlib.FS` carries bytecode for optimization level zero only in release commits.**
    `go generate ./stdlib` compiles every copied `.py` file to an unchecked hash-based PEP 552 pyc
    named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-314.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
-   External cache entries are checked. The files are 11.6 MB and change whenever the compiler's
-   output does, so git ignores them (`__pycache__/`) and only a release commit holds them (see
-   "Making a release"). The importer does not need them: without a matching pyc it compiles the
-   embedded source, and writes the result to the external cache when the embedder gives one.
-   `-O` and `-OO`, and embedders whose `fs.FS` does not carry matching pyc files, take that path
-   too. `TestGeneratedPycs` in `stdlib/stdlib_test.go` checks the pyc files when they exist, and
-   skips with a message when they do not. The `orochi` command reads its embedded pyc files
-   without the marshal verifier, as part of its executable (as the frozen modules are), which
-   halves its import time; the test checks that the verifier accepts every one of them. An
-   embedder's `Options.Stdlib` is any `fs.FS`, so its pyc files are verified.
-3. **The external cache is opt-in for embedders.** `Options.StdlibCacheDir` names it; the zero
+   External cache entries are checked. The pyc files are 11.6 MB (4.9 MB in their zip) and
+   change whenever the compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and
+   only a release commit holds it (see "Making a release"); other commits have a README in its
+   place, which `//go:embed all:bytecode` needs. The importer does not need the bytecode:
+   without a matching pyc it compiles the embedded source, and writes the result to the external
+   cache when the embedder gives one. `-O` and `-OO`, and embedders whose `fs.FS` does not carry
+   matching pyc files, take that path too. `TestGeneratedPycs` in `stdlib/stdlib_test.go` checks
+   the pyc files when they exist, and skips with a message when they do not. The `orochi`
+   command reads its embedded pyc files without the marshal verifier, as part of its executable
+   (as the frozen modules are), which halves its import time; the test checks that the verifier
+   accepts every one of them. An embedder's `Options.Stdlib` is any `fs.FS`, so its pyc files
+   are verified.
+4. **The external cache is opt-in for embedders.** `Options.StdlibCacheDir` names it; the zero
    value disables it. The `orochi` command uses `os.UserCacheDir()/orochi`. Cache entries are
    checked-hash pyc files under `<cache>/<lowercase hex of the little-endian pyc magic>/opt-N/`,
    then the module's relative path. `-B` and `PYTHONDONTWRITEBYTECODE` suppress writes, as in
    CPython, but do not suppress reading valid embedded or cached bytecode.
-4. **`Path` keeps precedence over `Options.Stdlib`.** In the public API the embedded library's
+5. **`Path` keeps precedence over `Options.Stdlib`.** In the public API the embedded library's
    virtual root is appended after the entries of `Options.Path` when it is not already there.
    In the command it is already in the calculated `sys.path` after `PYTHONPATH` entries.
 
@@ -393,22 +415,24 @@ These details follow CPython or Go convention as shown:
 
 Embedders get the standard library, with or without bytecode, from the module's source: `go get`
 does not run `go generate`. Development commits therefore hold the 561 sources and CPython's
-license of `stdlib/lib` but not the bytecode, which git ignores. Imports from such a checkout
-compile from the embedded sources (about 5 times slower for `import asyncio` than with the
-bytecode: 479 ms against 102 ms with an empty cache, 2026-12-14), and use the external cache when the embedder gives `StdlibCacheDir`
-(the `orochi` command does).
+license, in `stdlib/lib` and `stdlib/lib.zip`, but not the bytecode, `stdlib/bytecode/lib-pyc.zip`,
+which git ignores. Imports from such a checkout compile from the embedded sources (about 6 times
+slower for `import asyncio` than with the bytecode: 496 ms against 84 ms with an empty cache,
+2026-12-16), and use the external cache when the embedder gives `StdlibCacheDir` (the `orochi`
+command does).
 
 The generated bytecode is committed only when a release tag is made:
 
 1. Start from a clean `main`, with `third_party/cpython-src` fetched (`tools/fetch-cpython.sh`).
 2. `go generate ./internal/frozen ./stdlib` regenerates the marshaled frozen modules, the
-   bootstrap of the embedded importer and the 561 pyc files. The first two are always committed;
-   `go test ./internal/vm ./stdlib` fails if they are stale.
+   bootstrap of the embedded importer, `stdlib/lib.zip` and `stdlib/bytecode/lib-pyc.zip` (the
+   561 pyc files). The first three are always committed; `go test ./internal/vm ./stdlib` fails
+   if they are stale.
 3. `go test ./stdlib` must pass without skipping: that is the check of the pyc files against the
    compiler and the marshal verifier, which the `orochi` command does not run on them. Run the
    other tests as for any commit.
-4. `git add -f stdlib/lib` adds the ignored `__pycache__` directories. Commit them and tag that
-   commit. To keep `main` free of them, make the release commit on a branch (`git switch -c
+4. `git add -f stdlib/bytecode` adds the ignored `lib-pyc.zip`. Commit it and tag that commit.
+   To keep `main` free of it, make the release commit on a branch (`git switch -c
    release/vX.Y.Z`) and tag it there; the tag is what `go get` resolves.
 
 Anyone who changes the compiler's output or `PYC_MAGIC_NUMBER` (`internal/vm/import.go`)

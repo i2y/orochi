@@ -1,0 +1,112 @@
+package stdlib
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"slices"
+	"strings"
+)
+
+// overlay is an fs.FS of upper's files over lower's: a name that upper has
+// is upper's, except that a directory of both lists the entries of both.
+// FS is lib-pyc.zip over lib.zip.
+type overlay struct {
+	upper, lower fs.FS
+}
+
+func (o overlay) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	upper, err := o.upper.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return o.lower.Open(name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	info, err := upper.Stat()
+	if err != nil {
+		upper.Close()
+		return nil, err
+	}
+	if !info.IsDir() {
+		return upper, nil
+	}
+	lower, err := o.lower.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return upper, nil
+	}
+	if err != nil {
+		upper.Close()
+		return nil, err
+	}
+	lowerInfo, err := lower.Stat()
+	if err != nil {
+		upper.Close()
+		lower.Close()
+		return nil, err
+	}
+	if !lowerInfo.IsDir() {
+		lower.Close()
+		return upper, nil
+	}
+	upperDir, ok1 := upper.(fs.ReadDirFile)
+	lowerDir, ok2 := lower.(fs.ReadDirFile)
+	if !ok1 || !ok2 {
+		upper.Close()
+		lower.Close()
+		return nil, &fs.PathError{Op: "open", Path: name, Err: errors.New("directory does not implement ReadDir")}
+	}
+	return &mergedDir{name: name, info: info, upper: upperDir, lower: lowerDir}, nil
+}
+
+// mergedDir is a directory of both layers of an overlay. Its information
+// is upper's, as its parent's listing has it.
+type mergedDir struct {
+	name         string
+	info         fs.FileInfo
+	upper, lower fs.ReadDirFile
+	entries      []fs.DirEntry // made by the first ReadDir
+	read         bool
+	offset       int
+}
+
+func (d *mergedDir) Stat() (fs.FileInfo, error) { return d.info, nil }
+
+func (d *mergedDir) Read([]byte) (int, error) {
+	return 0, &fs.PathError{Op: "read", Path: d.name, Err: errors.New("is a directory")}
+}
+
+func (d *mergedDir) Close() error {
+	return errors.Join(d.upper.Close(), d.lower.Close())
+}
+
+// ReadDir lists the entries of both layers, sorted by name, with upper's
+// entry where both have a name.
+func (d *mergedDir) ReadDir(count int) ([]fs.DirEntry, error) {
+	if !d.read {
+		upper, err := d.upper.ReadDir(-1)
+		if err != nil {
+			return nil, err
+		}
+		lower, err := d.lower.ReadDir(-1)
+		if err != nil {
+			return nil, err
+		}
+		entries := slices.Concat(upper, lower)
+		slices.SortStableFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		d.entries = slices.CompactFunc(entries, func(a, b fs.DirEntry) bool { return a.Name() == b.Name() })
+		d.read = true
+	}
+	rest := d.entries[d.offset:]
+	if count > 0 {
+		if len(rest) == 0 {
+			return nil, io.EOF
+		}
+		rest = rest[:min(count, len(rest))]
+	}
+	d.offset += len(rest)
+	return rest, nil
+}

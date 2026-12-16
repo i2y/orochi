@@ -854,19 +854,21 @@ scan generation, and the scan release is a subtraction and a generation incremen
   naming the command, when the data differs from what the compiler produces. The same holds for
   the bootstrap of the embedded importer (`embedded_stdlib.py`, `embedded_stdlib_code.go`).
 - The standard library can come from an `fs.FS`: package `stdlib` embeds CPython's pure-Python
-  `Lib/` (561 files), and `internal/vm/embedded_stdlib.py` is a path hook and loader modeled on
-  `zipimport` (`get_code`, `get_source`, `get_data`, `get_filename`, `is_package`,
-  `importlib.resources`). The library sits at a virtual `<prefix>/lib/python3.14`, which getpath's
+  `Lib/` (561 files) in a deflated zip, and `internal/vm/embedded_stdlib.py` is a path hook and
+  loader modeled on `zipimport` (`get_code`, `get_source`, `get_data`, `get_filename`,
+  `is_package`, `importlib.resources`). The library sits at a virtual `<prefix>/lib/python3.14`, which getpath's
   `isfile`/`isdir` answer for when no real file does, so `sys.path`, `__file__` and `sysconfig`
   look as in an installed CPython. In the `orochi` command it is a fallback: a library found
   through `PYTHONHOME` or next to the executable wins; `Options.Stdlib` of the Go API is
   explicit. Embedded files have no modification times, so compiled code is cached as
   checked-hash pyc files (PEP 552) under `os.UserCacheDir()/orochi/<magic>/opt-N/`. The
-  `.orochi-314.pyc` files that `go generate ./stdlib` writes into the package (11.6 MB, unchecked
-  hash-based, optimization level 0) are not committed during development: git ignores them and a
-  release commit adds them (docs/go-api.md, "Making a release"). Without them the importer
-  compiles the embedded source and uses the cache, which is why `import asyncio` takes about 5
-  times longer on a first run (479 ms against 102 ms with an empty cache, 2026-12-14).
+  `.orochi-314.pyc` files that `go generate ./stdlib` writes into the package's second zip,
+  `bytecode/lib-pyc.zip` (11.6 MB, 4.9 MB deflated, unchecked hash-based, optimization level 0),
+  are not committed during development: git ignores the zip and a release commit adds it
+  (docs/go-api.md, "Making a release"); `stdlib.FS` serves its files over those of the sources'
+  zip. Without them the importer compiles the embedded source and uses the cache, which is why
+  `import asyncio` takes about 6 times longer on a first run (496 ms against 84 ms with an empty
+  cache, 2026-12-16).
 - Built-in modules are Go functions in the table of built-in modules (`PyImport_Inittab`). There
   are no C extensions and no dynamic loading: `_imp.extension_suffixes()` is empty.
 - `_pickle` (`internal/vm/picklemodule.go`) translates `Modules/_pickle.c`: the bytes a Pickler

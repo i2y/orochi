@@ -1,22 +1,49 @@
-// Command gen-stdlib-code compiles the Python sources of stdlib/lib into
-// unchecked hash-based pyc files (PEP 552) in their __pycache__ directories.
-// go generate ./stdlib runs it. The bytecode is orochi's, so the cache tag is
-// orochi-314 rather than CPython's. git ignores the output: it is committed
-// only in a release commit (docs/go-api.md, "Making a release").
+// Command gen-stdlib-code writes the zip files that package stdlib embeds,
+// from stdlib/lib, the copy of CPython's Lib that tools/gen-stdlib.sh
+// makes:
+//
+//   - stdlib/lib.zip holds the Python sources and CPython's LICENSE. It is
+//     committed.
+//   - stdlib/bytecode/lib-pyc.zip holds their unchecked hash-based pyc files
+//     (PEP 552), named as the importer looks for them at optimization level
+//     0, such as json/__pycache__/__init__.orochi-314.pyc. The bytecode is
+//     orochi's, so the cache tag is orochi-314 rather than CPython's. git
+//     ignores the file: only a release commit adds it (docs/go-api.md,
+//     "Making a release").
+//
+// The files are deflated at the best compression (internal/stdlibzip),
+// except those of the modules that orochi -c pass imports, the encodings
+// package, encodings.aliases, encodings.utf_8 and linecache: start-up was
+// slower with the library zipped (16.9 to 18.3 ms for orochi -I -S -c pass,
+// darwin/arm64, 2026-12-16), so these are stored uncompressed and start-up
+// copies them instead of inflating them. The same files make the same zip
+// with the same Go version. go generate ./stdlib runs the command; with
+// -pyc=false it writes lib.zip alone, as tools/gen-stdlib.sh does after it
+// copies a new Lib.
 package main
 
 import (
 	"bytes"
-	"encoding/binary"
+	"flag"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 )
+
+// startup holds the files of the modules that orochi -c pass imports from
+// the library, with or without -I and -S: their sources and their pyc
+// files are stored uncompressed.
+var startup = map[string]bool{
+	"encodings/__init__.py": true,
+	"encodings/aliases.py":  true,
+	"encodings/utf_8.py":    true,
+	"linecache.py":          true,
+}
 
 func repositoryRoot() (string, error) {
 	dir, err := os.Getwd()
@@ -35,22 +62,13 @@ func repositoryRoot() (string, error) {
 	}
 }
 
-func pycacheName(rel string) string {
-	rel = filepath.ToSlash(rel)
-	dir, file := path.Split(rel)
-	base := strings.TrimSuffix(file, ".py")
-	return path.Join(dir, "__pycache__", base+"."+"orochi-314"+".pyc")
-}
-
-func main() {
-	root, err := repositoryRoot()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "gen-stdlib-code: %v\n", err)
-		os.Exit(1)
-	}
-	lib := filepath.Join(root, "stdlib", "lib")
-	var files []string
-	if err := filepath.WalkDir(lib, func(path string, entry os.DirEntry, err error) error {
+// librarySources returns the files of lib that lib.zip holds, the Python
+// sources and LICENSE, sorted by their slash-separated names. They are the
+// files that tools/gen-stdlib.sh copies; __pycache__ directories, which an
+// earlier layout of the package had, are skipped.
+func librarySources(lib string) ([]stdlibzip.File, error) {
+	var files []stdlibzip.File
+	err := filepath.WalkDir(lib, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -60,24 +78,28 @@ func main() {
 			}
 			return nil
 		}
-		if strings.HasSuffix(entry.Name(), ".py") {
-			rel, err := filepath.Rel(lib, path)
-			if err != nil {
-				return err
-			}
-			files = append(files, filepath.ToSlash(rel))
+		rel, err := filepath.Rel(lib, path)
+		if err != nil {
+			return err
 		}
+		rel = filepath.ToSlash(rel)
+		if !strings.HasSuffix(rel, ".py") && rel != "LICENSE" {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files = append(files, stdlibzip.File{Name: rel, Data: data, Stored: startup[rel]})
 		return nil
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "gen-stdlib-code: reading %s: %v\n", lib, err)
-		os.Exit(1)
-	}
-	sort.Strings(files)
-	if len(files) == 0 {
-		fmt.Fprintf(os.Stderr, "gen-stdlib-code: no Python files in %s\n", lib)
-		os.Exit(1)
-	}
+	})
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	return files, err
+}
 
+// compile compiles the Python sources of files into pyc files, in an
+// interpreter that runs on CPython's Lib under root.
+func compile(root string, files []stdlibzip.File) ([]stdlibzip.File, error) {
 	var stdout, stderr bytes.Buffer
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
@@ -91,86 +113,87 @@ func main() {
 	config.ModuleSearchPaths = []string{filepath.Join(root, "third_party", "cpython-src", "Lib")}
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.ErrMsg != "" {
-		fmt.Fprintf(os.Stderr, "gen-stdlib-code: initialization: %s: %s\n", status.Func, status.ErrMsg)
-		os.Exit(1)
+		return nil, fmt.Errorf("initialization: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
 	}
+	defer vm.Py_FinalizeEx(ts)
+	var pycs []stdlibzip.File
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name, ".py") {
+			continue
+		}
+		data, err := stdlibzip.Pyc(ts, f.Name, f.Data)
+		if err != nil {
+			return nil, err
+		}
+		pycs = append(pycs, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: data, Stored: f.Stored})
+	}
+	return pycs, nil
+}
 
-	type output struct {
-		rel  string
-		data []byte
+// writeZip writes files as the zip name, through a temporary file in the
+// same directory.
+func writeZip(name string, files []stdlibzip.File) error {
+	var buf bytes.Buffer
+	if err := stdlibzip.Write(&buf, files); err != nil {
+		return err
 	}
-	outputs := make([]output, 0, len(files))
-	failed := ""
-	for _, rel := range files {
-		source, err := os.ReadFile(filepath.Join(lib, rel))
-		if err != nil {
-			failed = fmt.Sprintf("reading %s: %v", rel, err)
-			break
-		}
-		filename := vm.PyUnicode_FromString("<embedded stdlib>/" + filepath.ToSlash(rel))
-		co := vm.Py_CompileStringObject(ts, source, filename, vm.Py_file_input, nil, 0)
-		if co.IsNULL() {
-			failed = "compiling " + rel
-			break
-		}
-		marshaled := vm.PyMarshal_WriteObjectToString(ts, co, vm.Py_MARSHAL_VERSION)
-		if marshaled.IsNULL() {
-			failed = "marshaling " + rel
-			break
-		}
-		body := vm.PyBytes_AS_STRING(marshaled)
-		data := make([]byte, 16+len(body))
-		binary.LittleEndian.PutUint32(data[0:4], uint32(vm.PYC_MAGIC_NUMBER_TOKEN))
-		binary.LittleEndian.PutUint32(data[4:8], 0b1) // hash-based, unchecked: the embedded source is immutable
-		binary.LittleEndian.PutUint64(data[8:16], vm.PyKeyedHash(uint64(vm.PYC_MAGIC_NUMBER_TOKEN), string(source)))
-		copy(data[16:], body)
-		outputs = append(outputs, output{rel: pycacheName(rel), data: data})
+	tmp, err := os.CreateTemp(filepath.Dir(name), ".tmp-"+filepath.Base(name)+"-*")
+	if err != nil {
+		return err
 	}
-	vm.Py_FinalizeEx(ts)
-	if failed != "" {
-		fmt.Fprintf(os.Stderr, "gen-stdlib-code: %s failed\n%s", failed, stderr.String())
-		os.Exit(1)
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		tmp.Close()
+		return err
 	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), name)
+}
 
-	expected := make(map[string]bool, len(outputs))
-	for _, out := range outputs {
-		expected[out.rel] = true
-		path := filepath.Join(lib, out.rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			fmt.Fprintf(os.Stderr, "gen-stdlib-code: creating %s: %v\n", filepath.Dir(path), err)
-			os.Exit(1)
-		}
-		if err := os.WriteFile(path, out.data, 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "gen-stdlib-code: writing %s: %v\n", path, err)
-			os.Exit(1)
-		}
-	}
-	// Remove pyc files of sources that the sync script removed.
-	var stale []string
-	if err := filepath.WalkDir(lib, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".pyc") {
-			return nil
-		}
-		rel, err := filepath.Rel(lib, path)
-		if err != nil {
-			return err
-		}
-		if !expected[filepath.ToSlash(rel)] {
-			stale = append(stale, path)
-		}
-		return nil
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "gen-stdlib-code: scanning for stale pyc files: %v\n", err)
+func main() {
+	pyc := flag.Bool("pyc", true, "also write stdlib/bytecode/lib-pyc.zip, the compiled bytecode")
+	flag.Parse()
+	fail := func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "gen-stdlib-code: "+format+"\n", args...)
 		os.Exit(1)
 	}
-	for _, path := range stale {
-		if err := os.Remove(path); err != nil {
-			fmt.Fprintf(os.Stderr, "gen-stdlib-code: removing stale %s: %v\n", path, err)
-			os.Exit(1)
+	root, err := repositoryRoot()
+	if err != nil {
+		fail("%v", err)
+	}
+	lib := filepath.Join(root, "stdlib", "lib")
+	files, err := librarySources(lib)
+	if err != nil {
+		fail("reading %s: %v", lib, err)
+	}
+	sources := 0
+	for _, f := range files {
+		if strings.HasSuffix(f.Name, ".py") {
+			sources++
 		}
 	}
-	fmt.Printf("wrote %d embedded stdlib pyc files\n", len(outputs))
+	if sources == 0 {
+		fail("no Python files in %s", lib)
+	}
+	if err := writeZip(filepath.Join(root, "stdlib", "lib.zip"), files); err != nil {
+		fail("writing stdlib/lib.zip: %v", err)
+	}
+	fmt.Printf("wrote stdlib/lib.zip: %d Python files and LICENSE\n", sources)
+	if !*pyc {
+		return
+	}
+	pycs, err := compile(root, files)
+	if err != nil {
+		fail("%v", err)
+	}
+	if err := writeZip(filepath.Join(root, "stdlib", "bytecode", "lib-pyc.zip"), pycs); err != nil {
+		fail("writing stdlib/bytecode/lib-pyc.zip: %v", err)
+	}
+	fmt.Printf("wrote stdlib/bytecode/lib-pyc.zip: %d pyc files\n", len(pycs))
 }

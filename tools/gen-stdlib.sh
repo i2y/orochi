@@ -2,10 +2,13 @@
 # Copy CPython 3.14.6's pure-Python standard library (the .py files of Lib/,
 # without the test suites, idlelib, tkinter, turtledemo and ensurepip's
 # bundled wheels) from third_party/cpython-src into stdlib/lib, with
-# CPython's license. The copies are committed so users of the module need
-# neither CPython's source tree nor a network fetch. The bytecode that
-# go generate ./stdlib compiles from them is not committed during development;
-# see "Making a release" in docs/go-api.md.
+# CPython's license, and write stdlib/lib.zip, the zip of them that package
+# stdlib embeds (tools/gen-stdlib-code -pyc=false). Both are committed so
+# users of the module need neither CPython's source tree nor a network fetch.
+# The bytecode that go generate ./stdlib compiles from them,
+# stdlib/bytecode/lib-pyc.zip, is not committed during development; the
+# script removes it, since it is the bytecode of the sources it replaces.
+# See "Making a release" in docs/go-api.md.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$root/third_party/cpython-src
@@ -28,3 +31,5 @@ while IFS= read -r -d '' file; do
 done < <(find "$src/Lib" -type f -name '*.py' -print0 | sort -z)
 cp "$src/LICENSE" "$dest/LICENSE"
 echo "copied $count Python files and LICENSE into $dest"
+rm -f "$root/stdlib/bytecode/lib-pyc.zip"
+(cd "$root" && go run -buildvcs=false ./tools/gen-stdlib-code -pyc=false)

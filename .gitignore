@@ -4,3 +4,5 @@
 /orochi
 /.cache/
 __pycache__/
+# The compiled bytecode of the embedded standard library: only release commits add it (git add -f).
+/stdlib/bytecode/lib-pyc.zip
