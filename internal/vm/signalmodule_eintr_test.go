@@ -400,6 +400,28 @@ def fill():
 def drain(n):
     while n > 0:
         n -= len(b.recv(65536))
+def drain_all():
+    b.setblocking(False)
+    try:
+        while b.recv(65536):
+            pass
+    except BlockingIOError:
+        pass
+    b.setblocking(True)
+def big(label, f):
+    # A send larger than the room of the socket, which blocks once it has
+    # sent what fits: the alarm, whose handler returns, ends it with the
+    # count of the bytes sent.
+    del got[:]
+    signal.signal(signal.SIGALRM, lambda n, f: got.append(n))
+    signal.setitimer(signal.ITIMER_REAL, 0.2)
+    try:
+        n = f(b'x' * 1000000)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, lambda n, f: None)
+    print(label, 'returned', 'some bytes' if 0 < n < 1000000 else n, got == [signal.SIGALRM])
+    drain_all()
 
 raising('recv', a.recv, 1)
 raising('recv_into', a.recv_into, bytearray(1))
@@ -411,6 +433,10 @@ raising('send', a.send, b'x')
 raising('sendall', a.sendall, b'x' * 100000)
 raising('sendmsg', a.sendmsg, [b'x'])
 drain(n)
+raising('sendall big', a.sendall, b'x' * 1000000)
+drain_all()
+big('send big', a.send)
+big('sendmsg big', lambda d: a.sendmsg([d]))
 a.settimeout(10)
 raising('recv timeout false', a.recv, 1, interrupt=False)
 a.settimeout(None)

@@ -748,3 +748,11 @@ const (
 	sock_accept_rcvtimeo = true
 	sock_timeo_restarts  = false
 )
+
+// sock_room tells darwin's sends in chunks the room of a socket
+// (socketmodule_darwin.go); linux sends with MSG_DONTWAIT instead.
+type sock_room struct{ kq int }
+
+func sock_room_open(fd int) sock_room { return sock_room{kq: -1} }
+func (r sock_room) get() (int, bool)  { return 0, false }
+func (r sock_room) close()            {}

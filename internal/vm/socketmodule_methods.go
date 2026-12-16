@@ -1360,8 +1360,8 @@ func sock_send_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 
 	// orochi: a blocking socket waits so that a signal interrupts it
 	// (socketmodule_eintr.go).
-	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), ctx.len, ctx.flags, func(off, flags int) int {
-		return libc_send(ts, get_sock_fd(s), ctx.buf[off:ctx.len], flags)
+	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), ctx.len, ctx.flags, sock_send_chunks(s, ctx.flags, false), func(off, n, flags int) int {
+		return libc_send(ts, get_sock_fd(s), ctx.buf[off:off+n], flags)
 	})
 	return boolToInt(ctx.result >= 0)
 }
@@ -1487,8 +1487,8 @@ func sock_sendto_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 
 	// orochi: a blocking socket waits so that a signal interrupts it
 	// (socketmodule_eintr.go).
-	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), ctx.len, ctx.flags, func(off, flags int) int {
-		return libc_sendto(ts, get_sock_fd(s), ctx.buf[off:ctx.len], flags,
+	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), ctx.len, ctx.flags, sock_send_chunks(s, ctx.flags, false), func(off, n, flags int) int {
+		return libc_sendto(ts, get_sock_fd(s), ctx.buf[off:off+n], flags,
 			ctx.addrbuf, socklen_t(ctx.addrlen))
 	})
 	return boolToInt(ctx.result >= 0)
@@ -1621,9 +1621,10 @@ func sock_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 
 	// orochi: a blocking socket waits so that a signal interrupts it
 	// (socketmodule_eintr.go).
-	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), msghdr_size(ctx.msg), ctx.flags, func(off, flags int) int {
-		return libc_sendmsg(ts, get_sock_fd(s), sendmsg_from(ctx.msg, off), flags)
-	})
+	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), msghdr_size(ctx.msg), ctx.flags,
+		sock_send_chunks(s, ctx.flags, ctx.msg.Controllen > 0), func(off, n, flags int) int {
+			return libc_sendmsg(ts, get_sock_fd(s), sendmsg_from(ctx.msg, off, n), flags)
+		})
 	return boolToInt(ctx.result >= 0)
 }
 

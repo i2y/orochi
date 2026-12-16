@@ -371,8 +371,9 @@ available.
   gave its action `SA_RESTART`, as in C. The differences:
   - Only the main thread is interrupted, as signals reach it in CPython.
   - A write that the kernel has begun (larger than the room of a pipe) is not
-    interrupted; on macOS, neither is a send larger than the room of the
-    socket once it is in the kernel.
+    interrupted; on macOS, neither is a send of a datagram, or with ancillary
+    data or flags such as `MSG_OOB`, larger than the room of the socket, once
+    it is in the kernel.
   - `connect` is not interrupted: the handler runs when it returns.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is

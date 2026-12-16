@@ -983,7 +983,8 @@ var sock_methods_platform []PyMethodDef
 
 // The calls of the blocking sockets of the thread that handles signals
 // (socketmodule_eintr.go): a send waits until the socket is writable, then
-// blocks in the kernel; accept does not follow SO_RCVTIMEO (its sleep has
+// blocks in the kernel, and a send of a stream is made in chunks that fit
+// (sock_room); accept does not follow SO_RCVTIMEO (its sleep has
 // no timeout); a call with SO_RCVTIMEO or SO_SNDTIMEO is restarted as the
 // others are when the signal's action has SA_RESTART (sbwait sleeps with
 // PCATCH, which gives ERESTART then).
@@ -992,3 +993,48 @@ const (
 	sock_accept_rcvtimeo = false
 	sock_timeo_restarts  = true
 )
+
+// sock_room tells the room of the send buffer of a stream socket, for a
+// send in chunks (sock_send_intr): the data of a kqueue's EVFILT_WRITE
+// event (filt_sowrite) is sbspace of the send buffer, the room that a
+// blocking send fills without waiting (sosendcheck), and for an AF_UNIX
+// stream no more than the room of the peer's receive buffer, where its
+// data goes. SO_SNDBUF and SO_NWRITE do not tell the room: an AF_UNIX
+// stream's SO_SNDBUF adds back what the peer holds and its SO_NWRITE is
+// 0, and the room of TCP counts the mbufs of small writes too. The kqueue
+// lives for one send (a kqueue is closed on exec and not inherited by
+// fork); kq is -1 when it cannot be made.
+type sock_room struct{ kq int }
+
+// sock_room_open returns the sock_room of the socket fd.
+func sock_room_open(fd int) sock_room {
+	kq, err := unix.Kqueue()
+	if err != nil {
+		return sock_room{kq: -1}
+	}
+	var ev unix.Kevent_t
+	unix.SetKevent(&ev, fd, unix.EVFILT_WRITE, unix.EV_ADD)
+	if _, err := unix.Kevent(kq, []unix.Kevent_t{ev}, nil, nil); err != nil {
+		unix.Close(kq)
+		return sock_room{kq: -1}
+	}
+	return sock_room{kq: kq}
+}
+
+// get returns the room of the socket and true when it is writable now,
+// else 0 and false (also when the check fails).
+func (r sock_room) get() (int, bool) {
+	var evs [1]unix.Kevent_t
+	n, err := unix.Kevent(r.kq, nil, evs[:], &unix.Timespec{})
+	if err != nil || n != 1 || evs[0].Flags&unix.EV_ERROR != 0 {
+		return 0, false
+	}
+	return int(evs[0].Data), true
+}
+
+// close closes the kqueue of r.
+func (r sock_room) close() {
+	if r.kq >= 0 {
+		unix.Close(r.kq)
+	}
+}

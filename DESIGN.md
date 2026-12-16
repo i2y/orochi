@@ -756,11 +756,19 @@ with its exception or waits again with the time that remains (PEP 475):
   until the socket is readable. On linux, a send is made with `MSG_DONTWAIT` and sends the rest
   when the socket has room again, so that a signal ends it with the count of the bytes sent, or
   with `EINTR` before any, as a blocking send ends. darwin's send blocks even with
-  `MSG_DONTWAIT`, so it waits until the socket is writable and then blocks in the kernel: a send
-  larger than the room of the socket is not interrupted once it is there. `SO_RCVTIMEO` and
-  `SO_SNDTIMEO` bound the waits as they bound the calls. `connect` is not interrupted. The poll
-  of a socket with a timeout (`internal_select`) watches the interrupt fd as the select module
-  does.
+  `MSG_DONTWAIT`, so a send of a stream (`AF_UNIX`, `AF_INET`, `AF_INET6`) is made in chunks
+  that fit in the room of the socket, each when the socket is writable: one of `SO_SNDLOWAT`
+  bytes, the room that a writable socket has, or the data of a kqueue's `EVFILT_WRITE` event
+  (`sbspace` of the send buffer, the room that `sosend` fills without waiting). A signal between
+  two chunks ends the send as on linux; else it sends all the bytes. `SO_SNDBUF` and `SO_NWRITE`
+  do not tell the room: an `AF_UNIX` stream queues its data at the peer, and the room of TCP
+  counts the mbufs of small writes. darwin's other sends (datagrams, which a chunk would split,
+  and which `AF_UNIX` fails with `ENOBUFS` rather than block; ancillary data; flags such as
+  `MSG_OOB`) wait until the socket is writable and then block in the kernel: one larger than the
+  room is not interrupted once it is there. `SO_RCVTIMEO` and `SO_SNDTIMEO` bound the waits as
+  they bound the calls, and each wait between two chunks has the whole timeout, as each wait of
+  darwin's send has. `connect` is not interrupted. The poll of a socket with a timeout
+  (`internal_select`) watches the interrupt fd as the select module does.
 - `os.waitpid` without `WNOHANG`: a helper goroutine waits for the change of state with `waitid`
   and `WNOWAIT`, which reaps nothing, while the call waits on the helper and the run's event;
   then `waitpid` takes the change at once. An interrupted wait leaves its helper waiting until a

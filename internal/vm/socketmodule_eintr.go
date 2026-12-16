@@ -22,10 +22,20 @@
 //     send the rest when the socket has room again, as a blocking send
 //     does: a signal that interrupts the wait ends the call with the count
 //     of the bytes sent, or with EINTR when none was (sendmsg sends its
-//     ancillary data with the first bytes). On darwin, they wait until the
-//     socket is writable, then block in the kernel: a send larger than the
-//     room of the socket is not interrupted once it is there
-//     (sock_send_dontwait).
+//     ancillary data with the first bytes).
+//   - darwin's send blocks even with MSG_DONTWAIT when the socket has less
+//     room than it sends (sock_send_dontwait). There a send of a stream
+//     (sock_send_chunks) is made in chunks no larger than the room of the
+//     socket, each when it is writable, so that a chunk does not block: a
+//     writable socket has room for SO_SNDLOWAT bytes (sowriteable), and
+//     the room of a larger send is the data of a kqueue's EVFILT_WRITE
+//     event (sock_room). A signal that interrupts the wait between two
+//     chunks ends the call as on linux; else the call sends all the bytes,
+//     as a blocking send does. The other sends (datagrams, which a chunk
+//     would split, and which AF_UNIX fails with ENOBUFS rather than block;
+//     sends with ancillary data or flags such as MSG_OOB; a send whose
+//     room is not known) wait until the socket is writable, then block in
+//     the kernel when it has too little room, uninterrupted.
 //   - connect is not interrupted: a blocking socket connects in the
 //     kernel.
 //   - SO_RCVTIMEO and SO_SNDTIMEO bound the waits as they bound the calls:
@@ -75,6 +85,7 @@ type sock_waiter struct {
 	read     bool
 	blocking bool
 	timed    bool
+	timeo    PyTime_t
 	deadline PyTime_t
 }
 
@@ -86,7 +97,8 @@ func (w *sock_waiter) blocks() bool {
 		if w.blocking && w.opt != 0 {
 			if ms := sock_timeo(w.fd, w.opt); ms >= 0 {
 				w.timed = true
-				w.deadline = _PyDeadline_Init(PyTime_t(ms) * 1000000)
+				w.timeo = PyTime_t(ms) * 1000000
+				w.deadline = _PyDeadline_Init(w.timeo)
 				if !sock_timeo_restarts {
 					w.e = w.e.every()
 				}
@@ -116,6 +128,14 @@ func (w *sock_waiter) wait() int {
 		w.ts.errno = EAGAIN
 	}
 	return -1
+}
+
+// rearm starts the socket's timeout again, for the next wait of a send in
+// chunks: each wait of darwin's send (sbwait) has the whole of SO_SNDTIMEO.
+func (w *sock_waiter) rearm() {
+	if w.timed {
+		w.deadline = _PyDeadline_Init(w.timeo)
+	}
 }
 
 // sock_timeo returns the timeout opt (SO_RCVTIMEO, SO_SNDTIMEO) of the
@@ -171,49 +191,152 @@ func sock_accept_wait(ts *ThreadState, e eintr, fd int) int {
 	return 0
 }
 
-// sock_send_intr makes the send call(off, flags) of the size bytes from
-// off of a blocking socket fd that e interrupts (see the top of the file):
-// the number of bytes sent, or -1 with ts.errno set.
-func sock_send_intr(ts *ThreadState, e eintr, fd int, size int, flags int, call func(off, flags int) int) int {
+// sock_send_intr makes the send call(off, n, flags) of the size bytes of
+// a blocking socket fd that e interrupts (see the top of the file), which
+// sends n bytes from off: the number of bytes sent, or -1 with ts.errno
+// set. chunks says that the send may be made in chunks where a send
+// blocks even with MSG_DONTWAIT (sock_send_chunks).
+func sock_send_intr(ts *ThreadState, e eintr, fd int, size int, flags int, chunks bool, call func(off, n, flags int) int) int {
 	if e.state == nil {
-		return call(0, flags)
+		return call(0, size, flags)
 	}
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLOUT, opt: unix.SO_SNDTIMEO}
-	if !sock_send_dontwait {
+	if sock_send_dontwait {
+		sent := 0
+		for {
+			n := call(sent, size-sent, flags|unix.MSG_DONTWAIT)
+			if n >= 0 {
+				sent += n
+				if sent >= size || n == 0 {
+					return sent
+				}
+				continue
+			}
+			if (ts.errno != EAGAIN && ts.errno != EWOULDBLOCK) || !w.blocks() || w.wait() < 0 {
+				if sent > 0 {
+					return sent
+				}
+				return -1
+			}
+		}
+	}
+	lowat := 0
+	if chunks && size > 0 {
+		lowat = sock_send_lowat(fd)
+	}
+	if lowat <= 0 {
 		if !fd_ready_now(ts, fd, unix.POLLOUT) && w.blocks() && w.wait() < 0 {
 			return -1
 		}
-		return call(0, flags)
+		return call(0, size, flags)
+	}
+	// A writable socket has room for SO_SNDLOWAT bytes, so that a send of
+	// no more does not block; a larger one is capped at the room of the
+	// socket (sock_room), or is the plain blocking send of the rest when
+	// the room is not known. The type that the kernel gives the socket
+	// says that a chunk splits no datagram, whatever the type that a
+	// socket object was given (socket.fromfd).
+	room := sock_room{kq: -1}
+	if size > lowat {
+		if t, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE); err == nil && t == unix.SOCK_STREAM {
+			room = sock_room_open(fd)
+		}
 	}
 	sent := 0
-	for {
-		n := call(sent, flags|unix.MSG_DONTWAIT)
-		if n >= 0 {
-			sent += n
-			if sent >= size || n == 0 {
-				return sent
-			}
-			continue
+	for sent < size {
+		n := size - sent
+		capped := n > lowat && room.kq >= 0
+		space := 0
+		var ready bool
+		if capped {
+			space, ready = room.get()
+		} else {
+			ready = fd_ready_now(ts, fd, unix.POLLOUT)
 		}
-		if (ts.errno != EAGAIN && ts.errno != EWOULDBLOCK) || !w.blocks() || w.wait() < 0 {
-			if sent > 0 {
-				return sent
+		if !ready {
+			if !w.blocks() {
+				// In non-blocking mode, the call sends what fits or fails
+				// with EAGAIN, and ends the send.
+				k := call(sent, n, flags)
+				room.close()
+				if k < 0 {
+					return sock_send_partial(ts, sent)
+				}
+				return sent + k
 			}
-			return -1
+			w.rearm()
+			if w.wait() < 0 {
+				room.close()
+				return sock_send_partial(ts, sent)
+			}
+			if capped {
+				space, _ = room.get()
+			}
+		}
+		if capped && space > 0 {
+			n = min(n, space)
+		}
+		k := call(sent, n, flags)
+		if k < 0 {
+			room.close()
+			return sock_send_partial(ts, sent)
+		}
+		sent += k
+		if k == 0 {
+			break
 		}
 	}
+	room.close()
+	return sent
 }
 
-// sendmsg_from returns msg for the bytes of its data from off: off is 0,
-// or msg without its ancillary data, which went with the first bytes, and
-// with its iovecs from off.
-func sendmsg_from(msg *msghdr, off int) *unix.Msghdr {
-	if off == 0 {
+// sock_send_lowat returns the SO_SNDLOWAT of the socket fd, the room that
+// it has when it is writable (darwin's sowriteable), or 0 when it is not
+// known.
+func sock_send_lowat(fd int) int {
+	n, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_SNDLOWAT)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// sock_send_partial is the result of a send in chunks that a wait or a
+// call ended after sent bytes, ts.errno set: as darwin's send, the count
+// of the bytes sent when a signal (EINTR) or the socket's timeout (EAGAIN)
+// ended it after some, else -1.
+func sock_send_partial(ts *ThreadState, sent int) int {
+	if sent > 0 && (ts.errno == EINTR || ts.errno == EAGAIN || ts.errno == EWOULDBLOCK) {
+		return sent
+	}
+	return -1
+}
+
+// sock_send_chunks reports whether a send of s with flags, with ancillary
+// data or not, may be made in chunks (sock_send_intr): a stream of
+// AF_UNIX, AF_INET or AF_INET6, without ancillary data, which goes with
+// the first bytes, and without the flags that a chunk would change
+// (MSG_OOB marks the last byte of each send, MSG_EOR and MSG_EOF end a
+// record or the connection, MSG_DONTWAIT asks for no wait).
+func sock_send_chunks(s *PySocketSockObject, flags int, ancillary bool) bool {
+	return s.sock_type == unix.SOCK_STREAM && !ancillary &&
+		(s.sock_family == unix.AF_UNIX || s.sock_family == unix.AF_INET || s.sock_family == unix.AF_INET6) &&
+		flags&^(unix.MSG_NOSIGNAL|unix.MSG_DONTROUTE) == 0
+}
+
+// sendmsg_from returns msg for the n bytes of its data from off: msg when
+// they are all its data, else msg with its iovecs from off to off+n, and
+// without its ancillary data unless off is 0 (it goes with the first
+// bytes).
+func sendmsg_from(msg *msghdr, off, n int) *unix.Msghdr {
+	if off == 0 && n >= msghdr_size(msg) {
 		return &msg.Msghdr
 	}
 	m := msg.Msghdr
-	m.Control = nil
-	m.SetControllen(0)
+	if off > 0 {
+		m.Control = nil
+		m.SetControllen(0)
+	}
 	var iovs []unix.Iovec
 	if msg.Iov != nil {
 		iovs = append(iovs, unsafe.Slice(msg.Iov, int(msg.Iovlen))...)
@@ -222,12 +345,20 @@ func sendmsg_from(msg *msghdr, off int) *unix.Msghdr {
 		off -= int(iovs[0].Len)
 		iovs = iovs[1:]
 	}
+	if len(iovs) > 0 && off > 0 {
+		iovs[0].Base = (*byte)(unsafe.Add(unsafe.Pointer(iovs[0].Base), off))
+		iovs[0].SetLen(int(iovs[0].Len) - off)
+	}
+	for i := range iovs {
+		if n <= int(iovs[i].Len) {
+			iovs[i].SetLen(n)
+			iovs = iovs[:i+1]
+			break
+		}
+		n -= int(iovs[i].Len)
+	}
 	m.Iov = nil
 	if len(iovs) > 0 {
-		if off > 0 {
-			iovs[0].Base = (*byte)(unsafe.Add(unsafe.Pointer(iovs[0].Base), off))
-			iovs[0].SetLen(int(iovs[0].Len) - off)
-		}
 		m.Iov = &iovs[0]
 	}
 	m.SetIovlen(len(iovs))
