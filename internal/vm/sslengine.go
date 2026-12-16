@@ -474,6 +474,48 @@ type sslEngine struct {
 	// SSL_read and SSL_do_handshake fail with no error queued (an EOF, for
 	// CPython) and SSL_shutdown with SHUTDOWN_WHILE_IN_INIT.
 	failed bool
+	// receivedShutdown is SSL_RECEIVED_SHUTDOWN: the peer's records ended
+	// (peerClosed), and SSL_read returns 0 with SSL_ERROR_ZERO_RETURN.
+	receivedShutdown bool
+
+	// ignoreUnexpectedEOF is SSL_OP_IGNORE_UNEXPECTED_EOF of the options
+	// that SSL_new copied from the context.
+	ignoreUnexpectedEOF bool
+}
+
+// peerClosed reports whether err of crypto/tls is the end of the peer's
+// records that OpenSSL takes as SSL_RECEIVED_SHUTDOWN, with no error: a
+// close_notify alert, or, with SSL_OP_IGNORE_UNEXPECTED_EOF, an EOF of the
+// transport (ossl_tls_handle_rlayer_return). Without that option, an EOF
+// of the transport is UNEXPECTED_EOF_WHILE_READING.
+func (e *sslEngine) peerClosed(err error) bool {
+	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false
+	}
+	if !e.transport.eofHit.Load() {
+		return errors.Is(err, io.EOF)
+	}
+	return e.ignoreUnexpectedEOF
+}
+
+// raiseError raises the error of an SSL call that crypto/tls failed with
+// err. The end of the peer's records (peerClosed) sets
+// SSL_RECEIVED_SHUTDOWN and is SSL_ERROR_ZERO_RETURN, also in the
+// handshake.
+//
+// orochi: after a close_notify in the handshake, OpenSSL's next
+// SSL_do_handshake or SSL_write reads on (WANT_READ until more records or
+// an EOF come); crypto/tls's handshake has ended with it, so they raise
+// SSLZeroReturnError again.
+func (e *sslEngine) raiseError(ts *ThreadState, state *sslmoduleState, err error, line int) {
+	if e.peerClosed(err) {
+		e.stateMu.Lock()
+		e.receivedShutdown = true
+		e.stateMu.Unlock()
+		fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", line)
+		return
+	}
+	sslRaiseGoError(ts, state, err, line)
 }
 
 func (e *sslEngine) signalInputWait() {
@@ -683,6 +725,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	ticketKey := ctx.sessionTicketKey
 	ctx.mu.Unlock()
 
+	e.ignoreUnexpectedEOF = options&sslOpIgnoreUnexpectedEOF != 0
 	minWire, maxWire, ok := sslEnabledVersions(minv, maxv, options)
 	if !ok {
 		// An empty range, which crypto/tls also rejects.
@@ -1382,7 +1425,7 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		if errors.Is(res.err, errSSLPumpRaised) {
 			return NULL
 		}
-		sslRaiseGoError(ts, state, res.err, 1082)
+		e.raiseError(ts, state, res.err, 1082)
 		return NULL
 	}
 	e.stateMu.Lock()
@@ -1468,9 +1511,25 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		e.handshakeStarted = true
 		e.stateMu.Unlock()
 	}
-	if size != 0 && e.hasFailed() {
-		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 2713)
-		return NULL
+	if size != 0 {
+		e.stateMu.Lock()
+		received, sent, failed := e.receivedShutdown, e.shutdownSent, e.failed
+		e.stateMu.Unlock()
+		if received {
+			// ssl_read_internal returns 0 at once (SSL_ERROR_ZERO_RETURN).
+			if sent {
+				fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", 2713)
+				return NULL
+			}
+			if hasBuffer {
+				return MakeInt(0)
+			}
+			return PyBytes_FromStringAndSize("")
+		}
+		if failed {
+			fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 2713)
+			return NULL
+		}
 	}
 	res, complete := e.runInputOperation(ts, sslOpRead, 2713, false, func() sslOpResult {
 		if size == 0 {
@@ -1531,24 +1590,22 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		sslRaiseWantRead(ts, state, 2713)
 		return NULL
 	}
-	zeroReturn := errors.Is(err, io.EOF) && !e.transport.eofHit.Load()
-	if zeroReturn && !e.shutdownSent {
-		// A close_notify alert is a clean end of the stream: SSL_read
-		// reports SSL_ERROR_ZERO_RETURN, which SSL_get_shutdown turns into
-		// a zero-length result while our own close_notify is unsent. A bare
-		// transport EOF is the violation below.
-		err = nil
+	if err != nil && e.peerClosed(err) {
+		// The end of the peer's records is a clean end of the stream:
+		// SSL_read reports SSL_ERROR_ZERO_RETURN, which SSL_get_shutdown
+		// turns into a zero-length result while our own close_notify is
+		// unsent. A bare transport EOF is UNEXPECTED_EOF_WHILE_READING,
+		// unless SSL_OP_IGNORE_UNEXPECTED_EOF makes it the same end.
+		e.stateMu.Lock()
+		e.receivedShutdown = true
+		sent := e.shutdownSent
+		e.stateMu.Unlock()
+		if !sent {
+			err = nil
+		}
 	}
 	if err != nil {
-		if zeroReturn {
-			fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", 2713)
-			return NULL
-		}
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "SSL", "UNEXPECTED_EOF_WHILE_READING", -1, "", 2713)
-		} else {
-			sslRaiseGoError(ts, state, err, 2713)
-		}
+		e.raiseError(ts, state, err, 2713)
 		return NULL
 	}
 	if !buffer.IsNULL() {
@@ -1622,7 +1679,7 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 		e.state = res.state
 		e.stateMu.Unlock()
 		if res.err != nil {
-			sslRaiseGoError(ts, state, res.err, 2556)
+			e.raiseError(ts, state, res.err, 2556)
 			return NULL
 		}
 		if res.handshakeOnly && res.state.HandshakeComplete {
@@ -1678,11 +1735,21 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 	// after SSL_shutdown.
 	for {
 		var err error
+		e.stateMu.Lock()
+		received := e.receivedShutdown
+		e.stateMu.Unlock()
 		e.plainMu.Lock()
-		pending := e.plainPendingLocked() != 0
+		pending := !received && e.plainPendingLocked() != 0
 		e.plainMu.Unlock()
 		if !pending {
-			res, complete := e.runInputOperation(ts, sslOpRead, 2841, true, e.readRecord)
+			read := e.readRecord
+			if received {
+				// Once SSL_RECEIVED_SHUTDOWN is set, ssl3_shutdown only
+				// sends its close_notify, which the operation's pump does
+				// on a socket, and reads nothing.
+				read = func() sslOpResult { return sslOpResult{state: e.conn.ConnectionState()} }
+			}
+			res, complete := e.runInputOperation(ts, sslOpRead, 2841, true, read)
 			if !complete {
 				if res.wantWrite {
 					sslRaiseWantWrite(ts, state, 2841)
@@ -1697,6 +1764,9 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 			e.stateMu.Lock()
 			e.state = res.state
 			e.stateMu.Unlock()
+			if received {
+				break
+			}
 			err = res.err
 			e.plainMu.Lock()
 			pending = e.plainPendingLocked() != 0
@@ -1719,13 +1789,17 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 			// such as a TLS 1.3 post-handshake message: read on.
 			continue
 		}
-		if errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) && !e.transport.eofHit.Load() {
-			// The peer's close_notify (SSL_RECEIVED_SHUTDOWN).
+		if errors.Is(err, net.ErrClosed) || e.peerClosed(err) {
+			// The peer's close_notify (SSL_RECEIVED_SHUTDOWN), or an EOF
+			// that SSL_OP_IGNORE_UNEXPECTED_EOF takes as one.
+			e.stateMu.Lock()
+			e.receivedShutdown = true
+			e.stateMu.Unlock()
 			break
 		}
 		// An EOF of the transport without close_notify is
 		// UNEXPECTED_EOF_WHILE_READING, as for SSL_read.
-		sslRaiseGoError(ts, state, err, 2841)
+		e.raiseError(ts, state, err, 2841)
 		return NULL
 	}
 	obj.shutdownDone = true

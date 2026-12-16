@@ -1111,3 +1111,82 @@ run('secp224r1', None, show_server=False)
 run('brainpoolP256r1', None, show_server=False)
 `)
 }
+
+// The end of the peer's records sets SSL_RECEIVED_SHUTDOWN without an
+// error: a close_notify, also in the handshake, and with
+// OP_IGNORE_UNEXPECTED_EOF an EOF of the transport. SSL_read then returns
+// empty bytes (SSLZeroReturnError once unwrap sent close_notify), the handshake
+// fails with SSLZeroReturnError, and unwrap reads no more.
+func TestSSLIgnoreUnexpectedEOFSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+import socket, threading
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    print('---', version)
+    for opt in (ssl.OP_IGNORE_UNEXPECTED_EOF,):
+        cc, sc = contexts(version)
+        cc.options |= opt
+        sc.options |= opt
+        ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+        c = cc.wrap_bio(ci, co, server_hostname='localhost')
+        s = sc.wrap_bio(si, so, server_side=True)
+        print('established', pump(c, s, ci, co, si, so))
+        ci.write_eof()
+        show('read', lambda: c.read(5))
+        show('read again', lambda: c.read(5))
+        show('read into', lambda: c.read(5, bytearray(5)))
+        show('write', lambda: c.write(b'x'))
+        show('do_handshake', c.do_handshake)
+        show('unwrap', c.unwrap)
+        show('sent close_notify', lambda: co.pending > 0)
+        show('read after unwrap', lambda: c.read(5))
+        # The same EOF in the handshake, on either side.
+        for side in ('client', 'server'):
+            ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+            c = cc.wrap_bio(ci, co, server_hostname='localhost')
+            s = sc.wrap_bio(si, so, server_side=True)
+            obj, inp = (c, ci) if side == 'client' else (s, si)
+            if side == 'client':
+                show(side + ' hello', c.do_handshake)
+            inp.write_eof()
+            show(side + ' hs', obj.do_handshake)
+            show(side + ' hs again', obj.do_handshake)
+            show(side + ' read', lambda: obj.read(5))
+            show(side + ' write', lambda: obj.write(b'x'))
+            show(side + ' unwrap', obj.unwrap)
+    # A close_notify from the server in place of its ServerHello.
+    cc, sc = contexts(version)
+    ci, co = ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    show('hello', c.do_handshake)
+    ci.write(bytes.fromhex('15030300020100'))
+    show('close_notify hs', c.do_handshake)
+    show('close_notify read', lambda: c.read(5))
+# A socket whose peer shuts down without close_notify.
+for opt in (0, ssl.OP_IGNORE_UNEXPECTED_EOF):
+    cc, sc = contexts()
+    cc.options |= opt
+    a, b = socket.socketpair()
+    server = []
+    def serve():
+        ss = sc.wrap_socket(a, server_side=True)
+        ss.sendall(b'data')
+        # Half-close the socket, without close_notify; keep it to read
+        # what the client sends then.
+        ss.shutdown(socket.SHUT_WR)
+        server.append(ss)
+    th = threading.Thread(target=serve)
+    th.start()
+    cs = cc.wrap_socket(b, server_hostname='localhost', suppress_ragged_eofs=False)
+    th.join()
+    show('socket recv', lambda: cs.recv(10))
+    show('socket recv eof', lambda: cs.recv(10))
+    if opt:
+        show('socket recv again', lambda: cs.recv(10))
+        show('socket unwrap', lambda: cs.unwrap() is not None)
+        # The close_notify reached the socket.
+        server[0].settimeout(5)
+        show('server got', lambda: server[0].recv(100)[:1])
+    cs.close()
+    server[0].close()
+`)
+}
