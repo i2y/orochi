@@ -81,13 +81,11 @@ func sslCipherByID(id uint16) (sslCipherInfo, bool) {
 	return sslCipherInfo{}, false
 }
 
+// sslCipherTuple is cipher_to_tuple: the name, SSL_CIPHER_get_version
+// ("TLSv1.0" for a cipher of TLS 1.0, unlike ssl_protocol_to_string) and
+// the bits of c.
 func sslCipherTuple(ts *ThreadState, c sslCipherInfo) Value {
-	bits := c.bits
-	protocol := c.protocol
-	if protocol == "TLSv1.0" {
-		protocol = "TLSv1"
-	}
-	return PyTuple_Pack(PyUnicode_FromString(c.name), PyUnicode_FromString(protocol), MakeInt(int64(bits)))
+	return PyTuple_Pack(PyUnicode_FromString(c.name), PyUnicode_FromString(c.protocol), MakeInt(int64(c.bits)))
 }
 
 func sslSocketCipher(ts *ThreadState, self Value) Value {

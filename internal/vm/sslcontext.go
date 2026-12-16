@@ -1004,7 +1004,14 @@ func sslCipherDescription(c sslCipherInfo) string {
 	if c.protocol == "TLSv1.3" {
 		kx, au = "any", "any"
 	}
-	return fmt.Sprintf("%-30s %-7s Kx=%-9sAu=%-6sEnc=%-23sMac=%s", c.name, c.protocol, kx, au, enc, mac)
+	// SSL_CIPHER_description names the version with
+	// ssl_protocol_to_string, which says "TLSv1" for TLS 1.0, where
+	// SSL_CIPHER_get_version says "TLSv1.0".
+	version := c.protocol
+	if version == "TLSv1.0" {
+		version = "TLSv1"
+	}
+	return fmt.Sprintf("%-30s %-7s Kx=%-9sAu=%-6sEnc=%-23sMac=%s", c.name, version, kx, au, enc, mac)
 }
 
 func sslCipherDict(ts *ThreadState, c sslCipherInfo) Value {

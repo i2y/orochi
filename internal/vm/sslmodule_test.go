@@ -1036,3 +1036,21 @@ load(ctx, 'ec cert with rsa key', 'keycertecc.pem', 'ssl_key.pem')
 load(ctx, 'then the rsa cert alone', 'ssl_cert.pem', 'keycertecc.pem')
 `)
 }
+
+// cipher() and shared_ciphers() give SSL_CIPHER_get_version, "TLSv1.0" for
+// a cipher of TLS 1.0, while the description of get_ciphers() says
+// "TLSv1", as SSL_CIPHER_description does.
+func TestSSLCipherProtocolStringsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+rule = 'ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA'
+c, s, ci, co, si, so = pair(ssl.TLSVersion.TLSv1_2)
+c.context.set_ciphers(rule)
+s.context.set_ciphers('ECDHE-RSA-AES128-SHA')
+c, s = c.context.wrap_bio(ci, co, server_hostname='localhost'), s.context.wrap_bio(si, so, server_side=True)
+print('handshake', pump(c, s, ci, co, si, so))
+print('cipher', c.cipher(), s.cipher())
+print('shared', s.shared_ciphers())
+for d in c.context.get_ciphers():
+    print(d['name'], d['protocol'], d['description'])
+`)
+}
