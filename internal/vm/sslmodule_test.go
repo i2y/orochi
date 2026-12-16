@@ -694,3 +694,14 @@ for ciphers in ('ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-RSA-CHACHA20-POLY1305'):
           c.getpeercert()['subject'][-1]))
 `)
 }
+
+// Any result of the servername callback but None fails the handshake,
+// ALERT_DESCRIPTION_CLOSE_NOTIFY (0) and False included.
+func TestSSLSNICallbackIntResultIsFatalSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslHandshakeTestPrelude+`
+for result in (None, 0, False, ssl.ALERT_DESCRIPTION_CLOSE_NOTIFY, ssl.ALERT_DESCRIPTION_ACCESS_DENIED, 2**40):
+    sc = server_context()
+    sc.sni_callback = lambda obj, name, ctx, result=result: result
+    print(repr(result), handshake(client_context(), sc))
+`)
+}

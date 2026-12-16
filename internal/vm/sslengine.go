@@ -981,15 +981,11 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 		req.response <- res
 		return
 	}
-	alert := PyLong_AsLongLong(ts, result)
+	// Any other result, an alert number included, is an error, even
+	// ALERT_DESCRIPTION_CLOSE_NOTIFY (0): SSL_TLSEXT_ERR_ALERT_FATAL.
+	PyLong_AsLongLong(ts, result)
 	if PyErr_Occurred(ts) != nil {
 		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback (result=%R)", result)
-		req.response <- res
-		return
-	}
-	if alert == 0 {
-		res.config = e.sniConfig(req, obj.ctxValue)
-		res.err = nil
 	}
 	req.response <- res
 }
