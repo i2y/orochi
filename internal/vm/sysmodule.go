@@ -3160,9 +3160,13 @@ var threadinfo_desc = PyStructSequence_Desc{
 // ThreadInfoType is the type of sys.thread_info.
 var ThreadInfoType TypeObject
 
-// PyThread_GetInfo returns sys.thread_info. orochi: CPython's values for
-// its POSIX threads ("pthread", "mutex+cond") and Windows threads ("nt",
-// None); the version, which CPython asks glibc for with confstr, is None.
+// PyThread_GetInfo returns sys.thread_info. orochi: the values of
+// CPython's builds. Its POSIX threads ("pthread") lock with semaphores
+// where the C library has sem_timedwait or sem_clockwait (USE_SEMAPHORES:
+// linux), and with a mutex and a condition variable elsewhere (macOS); the
+// version is what confstr gives for _CS_GNU_LIBPTHREAD_VERSION, which only
+// glibc has: that of glibc 2.39, which orochi's linux modules follow.
+// Windows threads are "nt", with no lock name or version.
 func PyThread_GetInfo(ts *ThreadState) Value {
 	var value Value
 	pos := 0
@@ -3184,15 +3188,21 @@ func PyThread_GetInfo(ts *ThreadState) Value {
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	pos++
 
-	if runtime.GOOS != "windows" { // _POSIX_THREADS
-		value = PyUnicode_FromString("mutex+cond")
-	} else {
+	switch runtime.GOOS {
+	case "windows":
 		value = Py_None
+	case "linux": // USE_SEMAPHORES
+		value = PyUnicode_FromString("semaphore")
+	default: // _POSIX_THREADS
+		value = PyUnicode_FromString("mutex+cond")
 	}
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	pos++
 
 	value = Py_None
+	if runtime.GOOS == "linux" { // confstr(_CS_GNU_LIBPTHREAD_VERSION)
+		value = PyUnicode_FromString("NPTL 2.39")
+	}
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	return threadinfo
 }
