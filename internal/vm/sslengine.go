@@ -528,6 +528,25 @@ type sslEngine struct {
 	ignoreUnexpectedEOF bool
 }
 
+// handshake runs the handshake for SSL_do_handshake, and for SSL_read and
+// SSL_write in init.
+func (e *sslEngine) handshake() error {
+	if err := e.checkProtocols(); err != nil {
+		return err
+	}
+	err := e.conn.Handshake()
+	if errors.Is(err, net.ErrClosed) {
+		// The SSL object was dropped.
+		return err
+	}
+	// The connection's state is the handshake's from now on, also while
+	// the SSL_read that ran it waits for data (SSL_is_init_finished).
+	e.stateMu.Lock()
+	e.state = e.conn.ConnectionState()
+	e.stateMu.Unlock()
+	return err
+}
+
 // peerClosed reports whether err of crypto/tls is the end of the peer's
 // records that OpenSSL takes as SSL_RECEIVED_SHUTDOWN, with no error: a
 // close_notify alert, or, with SSL_OP_IGNORE_UNEXPECTED_EOF, an EOF of the
@@ -1523,10 +1542,7 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		ctx.mu.Lock()
 		ctx.sessionStats[kind]++
 		ctx.mu.Unlock()
-		if err := e.checkProtocols(); err != nil {
-			return sslOpResult{err: err, state: e.conn.ConnectionState()}
-		}
-		err := e.conn.Handshake()
+		err := e.handshake()
 		st := e.conn.ConnectionState()
 		if err == nil {
 			ctx.mu.Lock()
@@ -1578,8 +1594,11 @@ func (e *sslEngine) readRecord() sslOpResult {
 		return sslOpResult{state: e.conn.ConnectionState()}
 	}
 	e.plainMu.Unlock()
-	if err := e.checkProtocols(); err != nil {
-		return sslOpResult{err: err, state: e.conn.ConnectionState()}
+	if !e.conn.ConnectionState().HandshakeComplete {
+		// SSL_read in init runs the handshake first.
+		if err := e.handshake(); err != nil {
+			return sslOpResult{err: err, state: e.conn.ConnectionState()}
+		}
 	}
 	buf := make([]byte, 16384)
 	n, err := e.conn.Read(buf)
@@ -1769,10 +1788,7 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 				// read or write took none, and the call that retries it
 				// writes its own data.
 				return func() sslOpResult {
-					if err := e.checkProtocols(); err != nil {
-						return sslOpResult{err: err, state: e.conn.ConnectionState()}
-					}
-					err := e.conn.Handshake()
+					err := e.handshake()
 					return sslOpResult{err: err, state: e.conn.ConnectionState(), handshakeOnly: true}
 				}
 			}

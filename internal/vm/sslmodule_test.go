@@ -1329,3 +1329,33 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
         show(where + ' alert', lambda: c.read(5))
 `)
 }
+
+// A handshake that SSL_read ran finishes the handshake for every call,
+// also while that SSL_read waits for data: version() reports the protocol
+// and a write writes.
+func TestSSLHandshakeOfWaitingReadSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    for reader in ('server', 'client'):
+        cc, sc = contexts(version)
+        ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+        c = cc.wrap_bio(ci, co, server_hostname='localhost')
+        s = sc.wrap_bio(si, so, server_side=True)
+        r = s if reader == 'server' else c
+        for i in range(4):
+            for o, outp, other in ((c, co, si), (s, so, ci)):
+                try:
+                    if o is r:
+                        o.read(1)
+                    else:
+                        o.do_handshake()
+                except ssl.SSLWantReadError:
+                    pass
+                if outp.pending:
+                    other.write(outp.read())
+        print(version, reader, 'version', r.version(), 'cipher', r.cipher() is not None)
+        show('write', lambda: r.write(b'data'))
+        (ci if r is s else si).write((so if r is s else co).read())
+        show('peer read', lambda: (c if r is s else s).read(10))
+`)
+}
