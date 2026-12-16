@@ -261,7 +261,7 @@ files at run time. Building it needs Go 1.27. The state on 2026-12-16:
 | platform | state |
 |---|---|
 | macOS on Apple silicon (`darwin/arm64`) | The development platform. The Go test suite passes, and the test modules above were run here. |
-| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. |
+| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](#building-and-testing)). |
 | macOS on Intel (`darwin/amd64`), Windows on x86-64 (`windows/amd64`) | The binary builds, but has not been run. |
 | Other targets | Not supported. 32-bit targets and FreeBSD do not build; others were not tried. |
 
@@ -440,7 +440,13 @@ are compared only where the reference's version gives orochi's.
     OROCHI_CPYTHON=~/cpython-3.14.6/bin/python3 go test ./...
 
 On an Apple M4 Max, `internal/vm` takes about six minutes and the other
-packages under a minute each. `tools/fetch-pyperformance.sh` and
+packages under a minute each. GitHub Actions
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same tests
+for every push to `main` and every pull request: on Ubuntu 24.04 (x86-64)
+against setup-python's CPython 3.14.6, and on macOS 26 (arm64) against the one
+`tools/build-cpython.sh` builds. It also checks the formatting with `gofmt`,
+runs `go vet` for Linux, macOS and Windows, and builds the command for
+linux/arm64, darwin/amd64 and windows/amd64. `tools/fetch-pyperformance.sh` and
 `tools/fetch-pyperformance-deps.sh` fetch what the pyperformance harness
 needs (see [docs/benchmarks.md](docs/benchmarks.md)). The generated files (the
 parser, the frozen modules and the embedded standard library) are checked in;
