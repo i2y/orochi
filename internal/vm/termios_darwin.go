@@ -180,8 +180,15 @@ func termiosCfgetospeed(mode *unix.Termios) uint64 { return mode.Ospeed }
 
 // termiosCfsetispeed and termiosCfsetospeed are cfsetispeed and
 // cfsetospeed: they set the fields of the structure.
-func termiosCfsetispeed(mode *unix.Termios, speed int64) { mode.Ispeed = uint64(speed) }
-func termiosCfsetospeed(mode *unix.Termios, speed int64) { mode.Ospeed = uint64(speed) }
+func termiosCfsetispeed(mode *unix.Termios, speed int64) int {
+	mode.Ispeed = uint64(speed)
+	return 0
+}
+
+func termiosCfsetospeed(mode *unix.Termios, speed int64) int {
+	mode.Ospeed = uint64(speed)
+	return 0
+}
 
 // termiosTcflag converts the long of the list to tcflag_t.
 func termiosTcflag(num int64) uint64 { return uint64(num) }

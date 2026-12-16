@@ -227,8 +227,12 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 		}
 	}
 
-	termiosCfsetispeed(mode, ispeed)
-	termiosCfsetospeed(mode, ospeed)
+	if errno = termiosCfsetispeed(mode, ispeed); errno != 0 {
+		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
+	}
+	if errno = termiosCfsetospeed(mode, ospeed); errno != 0 {
+		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
+	}
 
 	errno = termiosTcsetattr(fd, when, mode)
 	if errno != 0 {
