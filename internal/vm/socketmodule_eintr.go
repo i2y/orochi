@@ -40,7 +40,10 @@
 //     kernel.
 //   - SO_RCVTIMEO and SO_SNDTIMEO bound the waits as they bound the calls:
 //     when the time is up, the call fails with EAGAIN, or returns the bytes
-//     it sent. On linux, such a call fails with EINTR for every signal
+//     it sent. Each wait of a send has the whole of SO_SNDTIMEO where the
+//     kernel takes it again for each wait (darwin's sbwait) or for each
+//     buffer (linux's AF_UNIX stream); the waits of linux's other sends
+//     share it. On linux, such a call fails with EINTR for every signal
 //     (signal(7)), so its wait watches every trip (sock_timeo_restarts);
 //     linux's accept follows SO_RCVTIMEO, darwin's does not
 //     (sock_accept_rcvtimeo).
@@ -130,8 +133,8 @@ func (w *sock_waiter) wait() int {
 	return -1
 }
 
-// rearm starts the socket's timeout again, for the next wait of a send in
-// chunks: each wait of darwin's send (sbwait) has the whole of SO_SNDTIMEO.
+// rearm starts the socket's timeout again, for the next wait of a send
+// whose each wait has the whole of SO_SNDTIMEO (sock_send_intr).
 func (w *sock_waiter) rearm() {
 	if w.timed {
 		w.deadline = _PyDeadline_Init(w.timeo)
@@ -192,16 +195,21 @@ func sock_accept_wait(ts *ThreadState, e eintr, fd int) int {
 }
 
 // sock_send_intr makes the send call(off, n, flags) of the size bytes of
-// a blocking socket fd that e interrupts (see the top of the file), which
+// a blocking socket s that e interrupts (see the top of the file), which
 // sends n bytes from off: the number of bytes sent, or -1 with ts.errno
-// set. chunks says that the send may be made in chunks where a send
-// blocks even with MSG_DONTWAIT (sock_send_chunks).
-func sock_send_intr(ts *ThreadState, e eintr, fd int, size int, flags int, chunks bool, call func(off, n, flags int) int) int {
+// set. ancillary says that the send has ancillary data.
+func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, flags int, ancillary bool, call func(off, n, flags int) int) int {
 	if e.state == nil {
 		return call(0, size, flags)
 	}
+	fd := get_sock_fd(s)
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLOUT, opt: unix.SO_SNDTIMEO}
 	if sock_send_dontwait {
+		// Each wait of a send of an AF_UNIX stream has the whole of
+		// SO_SNDTIMEO, as linux takes it again for each buffer of the
+		// send (unix_stream_sendmsg, sock_alloc_send_pskb); the waits of
+		// the other sends share it (tcp_sendmsg_locked takes it once).
+		each := s.sock_family == unix.AF_UNIX && s.sock_type == unix.SOCK_STREAM
 		sent := 0
 		for {
 			n := call(sent, size-sent, flags|unix.MSG_DONTWAIT)
@@ -212,16 +220,24 @@ func sock_send_intr(ts *ThreadState, e eintr, fd int, size int, flags int, chunk
 				}
 				continue
 			}
-			if (ts.errno != EAGAIN && ts.errno != EWOULDBLOCK) || !w.blocks() || w.wait() < 0 {
-				if sent > 0 {
-					return sent
+			if ts.errno == EAGAIN || ts.errno == EWOULDBLOCK {
+				if w.blocks() {
+					if each {
+						w.rearm()
+					}
+					if w.wait() == 0 {
+						continue
+					}
 				}
-				return -1
 			}
+			if sent > 0 {
+				return sent
+			}
+			return -1
 		}
 	}
 	lowat := 0
-	if chunks && size > 0 {
+	if sock_send_chunks(s, flags, ancillary) && size > 0 {
 		lowat = sock_send_lowat(fd)
 	}
 	if lowat <= 0 {
@@ -313,7 +329,8 @@ func sock_send_partial(ts *ThreadState, sent int) int {
 }
 
 // sock_send_chunks reports whether a send of s with flags, with ancillary
-// data or not, may be made in chunks (sock_send_intr): a stream of
+// data or not, may be made in chunks where a send blocks even with
+// MSG_DONTWAIT (sock_send_intr): a stream of
 // AF_UNIX, AF_INET or AF_INET6, without ancillary data, which goes with
 // the first bytes, and without the flags that a chunk would change
 // (MSG_OOB marks the last byte of each send, MSG_EOR and MSG_EOF end a

@@ -472,6 +472,36 @@ show('rcvtimeo', a.recv, 1)
 `)
 }
 
+// TestSignalSendTimeoutEachWait checks the waits of a blocking send with
+// SO_SNDTIMEO (sock_send_intr) to a reader that is slower than the send
+// but quicker than the timeout: each wait of the send of a stream has the
+// whole timeout, as darwin's sbwait takes it and linux's AF_UNIX stream
+// takes it for each buffer, so the send sends all the bytes.
+func TestSignalSendTimeoutEachWait(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import socket, struct, threading
+a, b = socket.socketpair()
+a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', 0, 500000))
+N = 98304
+def reader():
+    while True:
+        time.sleep(0.1)
+        if not b.recv(8192):
+            break
+t = threading.Thread(target=reader)
+t.start()
+t0 = time.monotonic()
+try:
+    n = a.send(b'x' * N)
+    print('sent all', n == N, 'waited longer than the timeout', time.monotonic() - t0 > 0.5)
+finally:
+    a.close()
+    t.join()
+`)
+}
+
 // TestSignalInterruptsWaitpid checks os.waitpid (waitpid_intr in
 // posixmodule.go): for a child, for any child (-1) and for a stopped child
 // (WUNTRACED). A signal whose action has SA_RESTART (siginterrupt False)

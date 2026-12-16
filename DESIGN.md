@@ -766,9 +766,10 @@ with its exception or waits again with the time that remains (PEP 475):
   and which `AF_UNIX` fails with `ENOBUFS` rather than block; ancillary data; flags such as
   `MSG_OOB`) wait until the socket is writable and then block in the kernel: one larger than the
   room is not interrupted once it is there. `SO_RCVTIMEO` and `SO_SNDTIMEO` bound the waits as
-  they bound the calls, and each wait between two chunks has the whole timeout, as each wait of
-  darwin's send has. `connect` is not interrupted. The poll of a socket with a timeout
-  (`internal_select`) watches the interrupt fd as the select module does.
+  they bound the calls: each wait of a send has the whole timeout where the kernel takes it
+  again for each wait (darwin's `sbwait`) or each buffer (linux's `AF_UNIX` stream), and the
+  waits of linux's other sends share it. `connect` is not interrupted. The poll of a socket with
+  a timeout (`internal_select`) watches the interrupt fd as the select module does.
 - `os.waitpid` without `WNOHANG`: a helper goroutine waits for the change of state with `waitid`
   and `WNOWAIT`, which reaps nothing, while the call waits on the helper and the run's event;
   then `waitpid` takes the change at once. An interrupted wait leaves its helper waiting until a
