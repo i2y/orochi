@@ -6,8 +6,9 @@
 // NAME_CONSTRAINTS_check_CN, nc_minmax_valid, nc_match, nc_match_single,
 // nc_dn, nc_dns, nc_email_eai, nc_email, nc_uri, nc_ip, ia5memrchr and
 // ia5ncasecmp), with the helpers it calls from elsewhere: ossl_a2ulabel and
-// ossl_punycode_decode (crypto/punycode.c) and the part of OSSL_parse_url
-// (crypto/http/http_lib.c) that finds the scheme and host of a URI.
+// ossl_punycode_decode (crypto/punycode.c) and OSSL_parse_url
+// (crypto/http/http_lib.c) as far as nc_uri reads its results, the scheme
+// and the host.
 // check_name_constraints of x509_vfy.c, which calls these, is in
 // sslx509vfy.go.
 //
@@ -505,65 +506,125 @@ func sslNCEmail(eml, base []byte) int {
 	return X509_V_OK
 }
 
-// sslParseURLSchemeHost is the part of OSSL_parse_url that nc_uri uses:
-// the scheme (nil when there is no "://") and the host, ok false where the
-// URL does not parse.
-func sslParseURLSchemeHost(url []byte) (scheme, host []byte, ok bool) {
-	p := url
-	/* parse optional "scheme://" */
-	if k := bytes.Index(url, []byte("://")); k >= 0 {
-		scheme = url[:k]
-		p = url[k+3:]
+// sslOsslIsalpha and sslOsslIsdigit are ossl_isalpha and ossl_isdigit.
+func sslOsslIsalpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+func sslOsslIsdigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// sslSscanfU is sscanf(s, "%u", &v) > 0 with the value: white space is
+// skipped, then an optional sign and the decimal digits are converted to
+// a 64-bit unsigned integer as strtoull does (its maximum past its range,
+// a minus sign negating the value), which the C libraries of the 64-bit
+// platforms do for %u (glibc through strtoul, Apple's libc through
+// strtoumax, the Windows CRT through its 64-bit integer parser), and the
+// low 32 bits are stored in the unsigned int. ok is false where sscanf
+// returns EOF or 0.
+func sslSscanfU(s []byte) (uint32, bool) {
+	i := 0
+	for i < len(s) && sslOsslIsspace(s[i]) {
+		i++
 	}
+	if i == len(s) {
+		return 0, false /* EOF */
+	}
+	neg := false
+	if s[i] == '+' || s[i] == '-' {
+		neg = s[i] == '-'
+		i++
+	}
+	start := i
+	const ulongMax = ^uint64(0)
+	var v uint64
+	overflow := false
+	for ; i < len(s) && sslOsslIsdigit(s[i]); i++ {
+		d := uint64(s[i] - '0')
+		if v > (ulongMax-d)/10 {
+			overflow = true
+		}
+		v = v*10 + d
+	}
+	if i == start {
+		return 0, false /* matching failure */
+	}
+	if overflow {
+		v = ulongMax
+	} else if neg {
+		v = -v
+	}
+	return uint32(v), true
+}
+
+// sslOSSLParseURL is OSSL_parse_url as nc_uri calls it, for a C string
+// (the NUL-ended copy of the URI): the scheme, empty when the URL does not
+// start with one followed by "://", and the host. ok is false where
+// OSSL_parse_url fails.
+func sslOSSLParseURL(url []byte) (scheme, host []byte, ok bool) {
+	p := 0
+	/* check for optional prefix "<scheme>://" as per RFC 3986: */
+	schemeEnd := 0
+	if p < len(url) && sslOsslIsalpha(url[p]) {
+		for p < len(url) && (sslOsslIsalpha(url[p]) || sslOsslIsdigit(url[p]) || bytes.IndexByte([]byte("+-."), url[p]) >= 0) {
+			p++
+		}
+		if bytes.HasPrefix(url[p:], []byte("://")) {
+			schemeEnd = p
+			p += len("://")
+		} else {
+			p = 0
+		}
+	}
+	scheme = url[:schemeEnd]
+
 	/* parse optional "userinfo@" */
-	hostStart := p
-	if k := bytes.IndexByte(p, '@'); k >= 0 {
-		hostStart = p[k+1:]
+	authorityEnd := len(url)
+	if k := bytes.IndexAny(url[p:], "/?#"); k >= 0 {
+		authorityEnd = p + k
 	}
+	hostStart := p
+	if k := bytes.IndexByte(url[p:authorityEnd], '@'); k >= 0 {
+		hostStart = p + k + 1
+	}
+
+	/* parse hostname/address as far as needed here */
 	var hostEnd int
-	var rest []byte
-	if len(hostStart) > 0 && hostStart[0] == '[' {
-		/* ipv6 literal, which may include ':' */
-		k := bytes.IndexByte(hostStart[1:], ']')
+	if hostStart < len(url) && url[hostStart] == '[' {
+		/* IPv6 literal, which may include ':' */
+		k := bytes.IndexByte(url[hostStart+1:authorityEnd], ']')
 		if k < 0 {
 			return nil, nil, false
 		}
-		hostEnd = k + 2
-		rest = hostStart[hostEnd:]
+		hostEnd = hostStart + 1 + k + 1
 	} else {
 		/* look for start of optional port, path, query, or fragment */
-		hostEnd = -1
-		for _, c := range []byte{':', '/', '?', '#'} {
-			if k := bytes.IndexByte(hostStart, c); k >= 0 {
-				hostEnd = k
-				break
-			}
+		hostEnd = len(url)
+		if k := bytes.IndexAny(url[hostStart:], ":/?#"); k >= 0 {
+			hostEnd = hostStart + k
 		}
-		if hostEnd < 0 {
-			hostEnd = len(hostStart)
-		}
-		rest = hostStart[hostEnd:]
 	}
-	host = hostStart[:hostEnd]
+	host = url[hostStart:hostEnd]
+	p = hostEnd
+
 	/* parse optional port specification starting with ':' */
-	if len(rest) > 0 && rest[0] == ':' {
-		port := rest[1:]
-		n := 0
-		var v uint64
-		for n < len(port) && port[n] >= '0' && port[n] <= '9' {
-			v = v*10 + uint64(port[n]-'0')
-			if v > 65535 {
-				return nil, nil, false
-			}
-			n++
-		}
-		if n == 0 {
-			return nil, nil, false
-		}
-		rest = port[n:]
+	port := []byte("0") /* default */
+	explicitPort := false
+	if p < len(url) && url[p] == ':' {
+		p++
+		port = url[p:]
+		explicitPort = true
 	}
-	/* check for optional path starting with '/' or '?'. Else must start '#' or be at end */
-	if len(rest) > 0 && rest[0] != '/' && rest[0] != '?' && rest[0] != '#' {
+	/* make sure a decimal port number is given */
+	if portnum, ok := sslSscanfU(port); !ok || portnum > 65535 {
+		return nil, nil, false
+	}
+	portEnd := 0
+	for portEnd < len(port) && sslOsslIsdigit(port[portEnd]) {
+		portEnd++
+	}
+	if explicitPort { /* port was given explicitly */
+		p += portEnd
+	}
+
+	/* check for optional path starting with '/' or '?'. Else must start '#' */
+	if p < len(url) && url[p] != '/' && url[p] != '?' && url[p] != '#' {
 		return nil, nil, false
 	}
 	return scheme, host, true
@@ -572,7 +633,7 @@ func sslParseURLSchemeHost(url []byte) (scheme, host []byte, ok bool) {
 // sslNCURI is nc_uri.
 func sslNCURI(uri, base []byte) int {
 	uriCopy := sslCStr(uri)
-	scheme, host, ok := sslParseURLSchemeHost(uriCopy)
+	scheme, host, ok := sslOSSLParseURL(uriCopy)
 	if !ok {
 		return X509_V_ERR_UNSUPPORTED_NAME_SYNTAX
 	}
