@@ -80,9 +80,9 @@
 //     action has it does not interrupt the calls that C restarts then. A
 //     Python handler runs when the main thread next checks the signals: in
 //     the evaluation loop, or a function that waits.
-//   - os.kill of a signal that the hub catches, sent to this process,
-//     returns once the hub has tripped the signal (_PyOS_Kill), as C's
-//     kill delivers it before returning.
+//   - os.kill, and linux's signal.pidfd_send_signal, of a signal that the
+//     hub catches, sent to this process, return once the hub has tripped
+//     the signal (sighub_kill), as C's kill delivers it before returning.
 //   - An action can be a Go function (sig_chandler, what a C function is
 //     to sigaction): faulthandler's handlers. The hub calls it, without
 //     its mutex, with the signal and the siginfo (which says which thread
@@ -1100,17 +1100,27 @@ func sighub_raise(interp *Interpreter, sig int, ts *ThreadState) {
 // it sends this process a signal that the hub catches, it returns once
 // the hub has had it (see the top of the file).
 func _PyOS_Kill(pid int, sig int) error {
-	self := sig > 0 && sig < Py_NSIG &&
-		(pid == unix.Getpid() || pid == 0 || pid == -unix.Getpgrp())
+	return sighub_kill(sig, pid == unix.Getpid() || pid == 0 || pid == -unix.Getpgrp(), func() error {
+		return unix.Kill(pid, unix.Signal(int32(sig)))
+	})
+}
+
+// sighub_kill sends sig with send (kill, pidfd_send_signal), and self says
+// that it sends it to this process among others. A signal that the hub
+// catches and that the process sends itself counts as received before
+// sighub_kill returns, as C's kill delivers it before returning; a fault
+// signal goes to the Go function that took its action.
+func sighub_kill(sig int, self bool, send func() error) error {
+	self = self && sig > 0 && sig < Py_NSIG
+	wait := false
 	var n uint64
 	if self {
 		sighub.mu.Lock()
-		self = sighub.chans[sig] != nil
+		wait = sighub.chans[sig] != nil
 		n = sighub.received[sig]
 		sighub.mu.Unlock()
 	}
-	if sig > 0 && sig < Py_NSIG && !sighub_notifiable(sig) &&
-		(pid == unix.Getpid() || pid == 0 || pid == -unix.Getpgrp()) {
+	if self && !sighub_notifiable(sig) {
 		// A fault signal that this process sends itself: Go's runtime
 		// keeps its handler and no Go code can catch the signal, so the hub
 		// gives it to the Go function that took its action (the handlers
@@ -1124,10 +1134,10 @@ func _PyOS_Kill(pid int, sig int) error {
 			return nil
 		}
 	}
-	if err := unix.Kill(pid, unix.Signal(int32(sig))); err != nil {
+	if err := send(); err != nil {
 		return err
 	}
-	if !self {
+	if !wait {
 		return nil
 	}
 	deadline := time.Now().Add(time.Second)

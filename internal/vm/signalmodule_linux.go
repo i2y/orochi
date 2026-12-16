@@ -28,6 +28,7 @@ package vm
 import (
 	"encoding/binary"
 	"strconv"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -414,11 +415,97 @@ func signal_pidfd_send_signal_impl(ts *ThreadState, module Value, pidfd int, sig
 		PyErr_SetString(ts, PyExc_TypeError, "siginfo must be None")
 		return NULL
 	}
-	if pidfd_send_signal(pidfd, signalnum, flags, &ts.errno) < 0 {
+	// orochi: a signal that the process sends itself counts as received
+	// before the call returns, as with os.kill (sighub_kill).
+	if err := sighub_kill(signalnum, pidfd_self(pidfd, flags), func() error {
+		if pidfd_send_signal(pidfd, signalnum, flags, &ts.errno) < 0 {
+			return syscall.Errno(ts.errno)
+		}
+		return nil
+	}); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL
 	}
 	return Py_None
+}
+
+// pidfd_self reports whether pidfd_send_signal sends a signal with flags
+// to this process through pidfd as os.kill sends it to the pids that
+// _PyOS_Kill waits for: the process of pidfd (pidfd_pid) is this one, or
+// with PIDFD_SIGNAL_PROCESS_GROUP is in its process group; and the kernel
+// takes the call, as a send of the null signal tells (the flags: a kernel
+// before 6.9 takes none), so that sighub_kill gives a fault signal to its
+// Go function only where the kernel would send it.
+func pidfd_self(pidfd, flags int) bool {
+	pid := pidfd_pid(pidfd)
+	if pid <= 0 {
+		return false
+	}
+	if flags&unix.PIDFD_SIGNAL_PROCESS_GROUP != 0 {
+		pgid, err := unix.Getpgid(pid)
+		if err != nil || pgid != unix.Getpgrp() {
+			return false
+		}
+	} else if pid != unix.Getpid() {
+		return false
+	}
+	var errno int
+	return pidfd_send_signal(pidfd, 0, flags, &errno) == 0
+}
+
+// pidfd_pid returns the pid of the process (or thread) that fd refers to,
+// as pidfd_send_signal takes it: the Pid line of the fdinfo of a pid file
+// descriptor (pidfd_open), or the Tgid line of the status of a /proc/<pid>
+// directory (a directory of procfs); -1 when fd is neither or they cannot
+// be read.
+func pidfd_pid(fd int) int {
+	if fd < 0 {
+		return -1
+	}
+	if pid, ok := proc_status_field(func() (int, error) {
+		return unix.Open("/proc/self/fdinfo/"+strconv.Itoa(fd), unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	}, "Pid:"); ok {
+		return pid
+	}
+	var fs unix.Statfs_t
+	if unix.Fstatfs(fd, &fs) != nil || fs.Type != unix.PROC_SUPER_MAGIC {
+		return -1
+	}
+	if pid, ok := proc_status_field(func() (int, error) {
+		return unix.Openat(fd, "status", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	}, "Tgid:"); ok {
+		return pid
+	}
+	return -1
+}
+
+// proc_status_field reads the file that open opens, a file of /proc of
+// "Key:\tvalue" lines, and returns the number of the line of key.
+func proc_status_field(open func() (int, error), key string) (int, bool) {
+	fd, err := open()
+	if err != nil {
+		return 0, false
+	}
+	defer unix.Close(fd)
+	var data []byte
+	buf := make([]byte, 4096)
+	for {
+		n, err := unix.Read(fd, buf)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil || n <= 0 {
+			break
+		}
+		data = append(data, buf[:n]...)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if v, ok := strings.CutPrefix(line, key); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			return n, err == nil
+		}
+	}
+	return 0, false
 }
 
 const signal_pidfd_send_signal__doc__ = "pidfd_send_signal($module, pidfd, signalnum, siginfo=None, flags=0, /)\n" +

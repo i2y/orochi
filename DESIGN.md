@@ -724,7 +724,9 @@ Go's runtime takes every signal on a thread of its own and installs its handlers
 (`internal/vm/signalmodule_unix.go`): it receives the signals through `os/signal`, keeps the
 handlers, masks and pending signals of each run, and trips a signal for a run as C's
 `signal_handler` does. The Python handler runs when the main thread next checks the signals, as
-in CPython.
+in CPython. A signal that the process sends itself (`os.kill`, and `signal.pidfd_send_signal` on
+linux) is tripped before the call returns, as the kernel delivers it before the system call
+returns.
 
 No blocking system call fails with `EINTR` then, so the waits of the main thread watch the
 run's trips instead (`internal/vm/signalmodule_eintr.go`). A wait takes the run's count of trips
