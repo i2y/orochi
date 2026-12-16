@@ -1003,3 +1003,36 @@ cc.keylog_filename = None
 shutil.rmtree(d)
 `)
 }
+
+// load_cert_chain puts the certificate and the key in the slots of their
+// key types (ssl_set_cert, ssl_set_pkey): a key of the certificate's type
+// that is not its key fails in SSL_CTX_use_PrivateKey_file with X509's
+// KEY_VALUES_MISMATCH, and a key of another type, whose slot has no
+// certificate, fails SSL_CTX_check_private_key with NO_CERTIFICATE_ASSIGNED.
+// A key that matches the certificate of its own slot is accepted.
+func TestSSLLoadCertChainKeyMismatchSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+def p(n):
+    return os.path.join(base, n)
+def load(ctx, label, cert, key=None):
+    try:
+        ctx.load_cert_chain(p(cert), p(key) if key else None)
+        print(label, 'OK')
+    except Exception as e:
+        print(label, type(e).__name__, e.args, e.library, e.reason)
+for label, cert, key in (
+        ('rsa cert, other rsa key', 'ssl_cert.pem', 'keycert2.pem'),
+        ('rsa cert, ec key', 'ssl_cert.pem', 'keycertecc.pem'),
+        ('ec cert, rsa key', 'keycertecc.pem', 'keycert.pem'),
+        ('ec cert, other ec key', 'keycertecc.pem', 'leaf-missing-aki.keycert.pem'),
+        ('rsa cert, its key', 'ssl_cert.pem', 'ssl_key.pem')):
+    load(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), label, cert, key)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+load(ctx, 'rsa chain', 'keycert.pem')
+load(ctx, 'ec chain', 'keycertecc.pem')
+load(ctx, 'then rsa cert with the ec key', 'ssl_cert.pem', 'keycertecc.pem')
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+load(ctx, 'ec cert with rsa key', 'keycertecc.pem', 'ssl_key.pem')
+load(ctx, 'then the rsa cert alone', 'ssl_cert.pem', 'keycertecc.pem')
+`)
+}

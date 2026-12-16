@@ -464,6 +464,10 @@ type PySSLContext struct {
 	alpnWire     []byte
 	cipherString string
 
+	// certSlots are the CERT_PKEY slots of the CERT, by key type;
+	// certificates are those that have a chain and a key, which
+	// connections use.
+	certSlots      []*sslCertSlot
 	certificates   []tls.Certificate
 	hasCertificate bool
 	ecdhCurve      string

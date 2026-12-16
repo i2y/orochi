@@ -5,7 +5,7 @@
 package vm
 
 import (
-	"bytes"
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/des"
@@ -357,56 +357,104 @@ func sslKeyBlocksEncrypted(blocks []*pem.Block) bool {
 	return false
 }
 
-func sslLoadCertChain(ctx *PySSLContext, certDERs [][]byte, keyData []byte, password []byte) (tls.Certificate, error) {
-	var certPEM bytes.Buffer
-	for _, der := range certDERs {
-		certPEM.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
-	}
-	if certPEM.Len() == 0 {
-		return tls.Certificate{}, errors.New("PEM lib")
-	}
-	var keyPEM bytes.Buffer
+// sslLoadPrivateKey reads the private key of keyData, decrypting it with
+// password, as SSL_CTX_use_PrivateKey_file does: the first key of the
+// PEM data, in the encodings crypto/tls's X509KeyPair takes.
+func sslLoadPrivateKey(keyData []byte, password []byte) (crypto.Signer, error) {
 	for _, b := range sslPEMBlocks(keyData) {
 		switch b.Type {
 		case "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY":
 			enc := b.Type == "ENCRYPTED PRIVATE KEY" || x509.IsEncryptedPEMBlock(b)
 			if enc && len(password) == 0 {
-				return tls.Certificate{}, errors.New("PEM lib")
+				return nil, errors.New("PEM lib")
 			}
-			plain, typ, err := sslDecryptEncryptedPrivateKey(b, password)
+			plain, _, err := sslDecryptEncryptedPrivateKey(b, password)
 			if err != nil {
-				return tls.Certificate{}, errors.New("PEM lib")
+				return nil, errors.New("PEM lib")
 			}
-			_ = typ
-			keyPEM.Write(plain)
+			block, _ := pem.Decode(plain)
+			if block == nil {
+				return nil, errors.New("PEM lib")
+			}
+			var key any
+			if key, err = x509.ParsePKCS1PrivateKey(block.Bytes); err != nil {
+				if key, err = x509.ParsePKCS8PrivateKey(block.Bytes); err != nil {
+					if key, err = x509.ParseECPrivateKey(block.Bytes); err != nil {
+						return nil, errors.New("PEM lib")
+					}
+				}
+			}
+			switch key := key.(type) {
+			case *rsa.PrivateKey, *ecdsa.PrivateKey, ed25519.PrivateKey:
+				return key.(crypto.Signer), nil
+			}
+			return nil, errors.New("PEM lib")
 		}
 	}
-	if keyPEM.Len() == 0 {
-		return tls.Certificate{}, errors.New("PEM lib")
-	}
-	cert, err := tls.X509KeyPair(certPEM.Bytes(), keyPEM.Bytes())
-	if err != nil {
-		if strings.Contains(err.Error(), "private key does not match") || strings.Contains(err.Error(), "does not match") {
-			return tls.Certificate{}, errors.New("KEY_VALUES_MISMATCH")
-		}
-		return tls.Certificate{}, errors.New("PEM lib")
-	}
-	if len(cert.Certificate) != 0 {
-		cert.Leaf, _ = x509.ParseCertificate(cert.Certificate[0])
-	}
-	return cert, nil
+	return nil, errors.New("PEM lib")
 }
 
-func sslCertKeyKind(cert tls.Certificate) string {
-	switch cert.PrivateKey.(type) {
-	case *rsa.PrivateKey:
+// sslCertSlot is a CERT_PKEY of OpenSSL's CERT: the certificate chain and
+// the private key of one key type (ssl_cert_lookup_by_pkey), either of
+// which can be missing. A server offers the slots that have both.
+type sslCertSlot struct {
+	kind  string
+	chain [][]byte
+	leaf  *x509.Certificate
+	key   crypto.Signer
+}
+
+// sslPublicKeyKind is the slot of a public key: one for RSA, one for all
+// EC curves and one for Ed25519.
+func sslPublicKeyKind(pub crypto.PublicKey) string {
+	switch pub.(type) {
+	case *rsa.PublicKey:
 		return "rsa"
-	case *ecdsa.PrivateKey:
+	case *ecdsa.PublicKey:
 		return "ecdsa"
-	case ed25519.PrivateKey:
+	case ed25519.PublicKey:
 		return "ed25519"
 	}
 	return "unknown"
+}
+
+// sslKeyMatches is X509_check_private_key without its errors: whether key
+// is the private key of the public key pub.
+func sslKeyMatches(pub crypto.PublicKey, key crypto.Signer) bool {
+	eq, ok := pub.(interface{ Equal(crypto.PublicKey) bool })
+	return ok && eq.Equal(key.Public())
+}
+
+// slot returns the slot of kind, which it adds when the context has none.
+func (ctx *PySSLContext) slot(kind string) *sslCertSlot {
+	for _, sl := range ctx.certSlots {
+		if sl.kind == kind {
+			return sl
+		}
+	}
+	sl := &sslCertSlot{kind: kind}
+	ctx.certSlots = append(ctx.certSlots, sl)
+	return sl
+}
+
+// syncCertificates makes the certificates that connections use those of
+// the slots that have a chain and a key, the current one (c->key) last.
+func (ctx *PySSLContext) syncCertificates(current *sslCertSlot) {
+	ctx.certificates = nil
+	var last []tls.Certificate
+	for _, sl := range ctx.certSlots {
+		if sl.chain == nil || sl.key == nil {
+			continue
+		}
+		c := tls.Certificate{Certificate: sl.chain, PrivateKey: sl.key, Leaf: sl.leaf}
+		if sl == current {
+			last = append(last, c)
+			continue
+		}
+		ctx.certificates = append(ctx.certificates, c)
+	}
+	ctx.certificates = append(ctx.certificates, last...)
+	ctx.hasCertificate = len(ctx.certificates) != 0
 }
 
 func sslContextLoadDHParams(ts *ThreadState, self, filepath Value) Value {
@@ -521,34 +569,60 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 		}
 	}
 	ctx := sslContextCast(self)
-	cert, err := sslLoadCertChain(ctx, certDERs, keyData, passwordBytes)
-	if err != nil {
-		state := ssl_get_state(ts)
-		if err.Error() == "KEY_VALUES_MISMATCH" {
-			fillAndSetSSLError(ts, state, state.PySSLCertVerificationError, 0, "key values mismatch", "SSL", "KEY_VALUES_MISMATCH", -1, "", 4198)
-		} else {
-			fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
-		}
+	state := ssl_get_state(ts)
+	if len(certDERs) == 0 {
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
 		return NULL
 	}
-	ctx.mu.Lock()
-	// OpenSSL keeps one certificate per key type in a context: loading a
-	// second chain with a different key kind adds it (server picks using
-	// the peer's signature algorithms), while a chain of the same kind
-	// replaces the previous one.
-	replaced := false
-	for i, existing := range ctx.certificates {
-		if sslCertKeyKind(existing) == sslCertKeyKind(cert) {
-			ctx.certificates[i] = cert
-			replaced = true
-		}
+	leaf, err := x509.ParseCertificate(certDERs[0])
+	if err != nil {
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		return NULL
 	}
-	if !replaced {
-		ctx.certificates = append(ctx.certificates, cert)
+	key, err := sslLoadPrivateKey(keyData, passwordBytes)
+	if err != nil {
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		return NULL
 	}
-	ctx.hasCertificate = true
-	ctx.mu.Unlock()
+	switch ctx.useCertificateAndKey(certDERs, leaf, key) {
+	case "KEY_VALUES_MISMATCH":
+		fillAndSetSSLError(ts, state, NULL, 116, "key values mismatch", "X509", "KEY_VALUES_MISMATCH", -1, "", 4184)
+		return NULL
+	case "NO_CERTIFICATE_ASSIGNED":
+		fillAndSetSSLError(ts, state, NULL, 177, "no certificate assigned", "SSL", "NO_CERTIFICATE_ASSIGNED", -1, "", 4192)
+		return NULL
+	}
 	return Py_None
+}
+
+// useCertificateAndKey sets a certificate chain and its private key as
+// load_cert_chain does, and returns the reason of its failure, "" if none.
+// SSL_CTX_use_certificate_chain_file puts the chain in the slot of its key
+// type (ssl_set_cert), dropping the slot's private key when it does not
+// match the new certificate. SSL_CTX_use_PrivateKey_file puts the key in
+// the slot of its type (ssl_set_pkey), whose certificate, if any, must be
+// the key's (X509_check_private_key), and makes that slot the current one;
+// SSL_CTX_check_private_key then needs a certificate there. What a failing
+// step leaves stays, as in OpenSSL.
+func (ctx *PySSLContext) useCertificateAndKey(chain [][]byte, leaf *x509.Certificate, key crypto.Signer) string {
+	ctx.mu.Lock()
+	defer ctx.mu.Unlock()
+	certSlot := ctx.slot(sslPublicKeyKind(leaf.PublicKey))
+	certSlot.chain, certSlot.leaf = chain, leaf
+	if certSlot.key != nil && !sslKeyMatches(leaf.PublicKey, certSlot.key) {
+		certSlot.key = nil
+	}
+	keySlot := ctx.slot(sslPublicKeyKind(key.Public()))
+	if keySlot.chain != nil && !sslKeyMatches(keySlot.leaf.PublicKey, key) {
+		ctx.syncCertificates(certSlot)
+		return "KEY_VALUES_MISMATCH"
+	}
+	keySlot.key = key
+	ctx.syncCertificates(keySlot)
+	if keySlot.chain == nil {
+		return "NO_CERTIFICATE_ASSIGNED"
+	}
+	return ""
 }
 
 // sslSecurityCertKey is ssl_security_cert_key with the default security
@@ -575,7 +649,7 @@ func sslSecurityCertKey(x *sslX509, level int) bool {
 // ssl_security_cert (SSL_R_CA_KEY_TOO_SMALL). A read that stops at
 // anything but PEM_R_NO_START_LINE fails with that error. The result is
 // the DER of the certificate and its chain; setting them with the key is
-// left to sslLoadCertChain.
+// left to sslContextLoadCertChain.
 func sslUseCertificateChainSecurity(certData []byte, level int) ([][]byte, *sslOSSLErr) {
 	bp := &sslBIO{data: certData}
 	x, _ := sslPEMReadBioX509(bp, true)
