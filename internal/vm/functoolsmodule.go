@@ -465,10 +465,17 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	// orochi: no counterpart (see the header): the general path below
 	// makes that call.
 
-	// orochi: one allocation, where C uses a small array on the stack
-	// (small_stack) up to _PY_FASTCALL_SMALL_STACK items.
+	// small_stack stays on the stack, as map_next's does: vectorcallStack
+	// copies it for a callee that might keep it.
+	var small_stack [_PY_FASTCALL_SMALL_STACK]Value
+	var stack []Value
+
 	tot_nargskw := pto_nargs + nargskw - pto_phcount
-	stack := make([]Value, tot_nargskw)
+	if tot_nargskw <= len(small_stack) {
+		stack = small_stack[:tot_nargskw]
+	} else {
+		stack = make([]Value, tot_nargskw)
+	}
 
 	// tot_nargs, the number of positional arguments of the call, is
 	// len(stack) - len(kwnames) here (orochi: a vectorcall takes no
@@ -491,7 +498,7 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 		copy(stack, pto_args)
 		copy(stack[pto_nargs:], args[:nargskw])
 	}
-	ret := PyObject_Vectorcall(ts, pto.fn, stack, kwnames) // _PyObject_VectorcallTstate
+	ret := vectorcallStack(ts, pto.fn, stack, kwnames) // _PyObject_VectorcallTstate
 	return ret
 }
 

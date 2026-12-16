@@ -406,8 +406,8 @@ This section follows Ekuma's approach where Go and Python allow it.
   function pointer keeps nothing, so it moves such an array to the heap. `vectorcallStack`
   calls a Python function, or a method of one, through calls Go can follow, with the caller's
   array; any other callable gets a copy. The call helpers (`PyObject_CallOneArg`,
-  `PyObject_VectorcallMethod`, the slot wrappers' `vectorcall_method`, `map`) go through it,
-  with C's small stacks where C has them.
+  `PyObject_VectorcallMethod`, the slot wrappers' `vectorcall_method`, `map`, the call of a
+  `functools.partial`) go through it, with C's small stacks where C has them.
 - Slices: a slice with no step that is not constant is subscripted with `OpBinarySlice` and
   `OpStoreSlice` (`BINARY_SLICE`/`STORE_SLICE`, `codegen_subscript` and `codegen_augassign`):
   the start and the stop are two consecutive registers that an augmented assignment reads for
