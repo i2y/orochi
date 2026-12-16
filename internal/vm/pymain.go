@@ -789,6 +789,9 @@ func runUnwindingExit(runtime *_PyRuntimeState, f func() int) (status int) {
 		if r := recover(); r != nil {
 			e, ok := r.(exitPanic)
 			if !ok {
+				// orochi: a crash of the program: report it as CPython's
+				// fatal error or faulthandler would (see _Py_CrashHook).
+				_Py_CrashHook(runtime, runtime.mainTstate, r)
 				panic(r)
 			}
 			status = e.status

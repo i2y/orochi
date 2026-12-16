@@ -340,7 +340,17 @@ func thread_run(boot_raw any) {
 	PyEval_AcquireThread(tstate)
 	tstate.interp.threads.count.Add(1)
 
-	res = PyObject_Call(tstate, boot.func_, boot.args, boot.kwargs)
+	// orochi: a crash of the thread: report it as CPython's fatal error or
+	// faulthandler would (see _Py_CrashHook).
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
+				panic(r)
+			}
+		}()
+		res = PyObject_Call(tstate, boot.func_, boot.args, boot.kwargs)
+	}()
 	if res.IsNULL() {
 		if PyErr_ExceptionMatches(tstate, PyExc_SystemExit) {
 			/* SystemExit is ignored silently */

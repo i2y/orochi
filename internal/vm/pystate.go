@@ -92,6 +92,11 @@ type Interpreter struct {
 	// (__main__), else nil (CPython's interp->threads.main).
 	threadsMain atomic.Pointer[ThreadState]
 
+	// faulthandler is the state of the faulthandler module of the
+	// interpreter (CPython's _PyRuntime.faulthandler,
+	// faulthandlermodule.go), nil until the module is used.
+	faulthandler any
+
 	// threads holds the other fields of CPython's interp->threads: the
 	// list of the interpreter's thread states (pystate_threads.go).
 	threads pythreads

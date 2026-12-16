@@ -31,7 +31,7 @@
 //   - What orochi does not have is neither set up nor torn down: the
 //     GILState API (PyGILState_*), the interpreter's settings of
 //     subinterpreters (init_interp_settings), the memory allocators and
-//     the objects' state, faulthandler, tracemalloc, the perf
+//     the objects' state, tracemalloc, the perf
 //     trampoline, the JIT and its executors, subinterpreters and
 //     cross-interpreter data, the code and dtoa states, the interpreter's
 //     callable cache, the watcher of the builtins' dict, Py_REF_DEBUG's and
@@ -83,6 +83,8 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -158,6 +160,10 @@ type _PyRuntimeState struct {
 	// exitUnwinds counts the calls of Py_RunMain and pymain_main that
 	// recover the panic of Py_Exit (see the top of the file).
 	exitUnwinds int
+
+	// crashReported is set once _Py_CrashHook has reported the crash of
+	// the program.
+	crashReported atomic.Bool
 }
 
 // _PyRuntimeState_Init sets runtime to the state of a run that has not
@@ -976,7 +982,8 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		return _PyStatus_ERR("embedded standard library setup failed")
 	}
 
-	// orochi: _PyFaulthandler_Init: see the top of the file.
+	// orochi: _PyFaulthandler_Init is after init_sys_streams: the
+	// preliminary stderr has no file descriptor.
 
 	status = _PyUnicode_InitEncodings(tstate)
 	if _PyStatus_EXCEPTION(status) {
@@ -1001,6 +1008,14 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 	// file).
 	if ioModuleBuilt {
 		status = init_set_builtins_open(tstate)
+		if _PyStatus_EXCEPTION(status) {
+			return status
+		}
+	}
+
+	if is_main_interp {
+		/* initialize the faulthandler module */
+		status = _PyFaulthandler_Init(tstate, config.Faulthandler)
 		if _PyStatus_EXCEPTION(status) {
 			return status
 		}
@@ -1649,9 +1664,10 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	_PyImport_Fini()
 
 	/* unload faulthandler module */
+	_PyFaulthandler_Fini(tstate.interp)
+
 	/* dump hash stats */
-	// orochi: _PyFaulthandler_Fini and _PyHash_Fini: see the top of the
-	// file.
+	// orochi: _PyHash_Fini: see the top of the file.
 
 	finalize_interp_clear(tstate)
 	// orochi: finalize_interp_delete: Go's collector frees the
@@ -2040,26 +2056,15 @@ func putsNoraise(fd io.Writer, str string) {
 	}
 }
 
-// _Py_FatalError_DumpTracebacks writes the stack of the run's thread.
-// orochi: _Py_DumpTracebackThreads (Python/traceback.c) is not
-// translated: the run has one thread, whose id is the address of its
-// thread state (the goroutine has no thread id), and the frames are not
-// written, only "<no Python frame>" when there are none, which is the case
-// of the errors of the start-up. With no thread state, as in CPython
-// before the interpreter is made, nothing is written after the newline.
+// _Py_FatalError_DumpTracebacks writes the stacks of the threads of
+// interp, with the thread of tstate as the current thread. With no thread
+// state and no interpreter, as in CPython before the interpreter is made,
+// nothing is written after the newline.
 func _Py_FatalError_DumpTracebacks(fd io.Writer, interp *Interpreter, tstate *ThreadState) {
 	putsNoraise(fd, "\n")
 
 	/* display the current Python stack */
-	if tstate == nil {
-		return
-	}
-	putsNoraise(fd, "Current thread 0x")
-	putsNoraise(fd, fmt.Sprintf("%016x", uintptr(unsafe.Pointer(tstate))))
-	putsNoraise(fd, " (most recent call first):\n")
-	if tstate.currentFrame == nil {
-		putsNoraise(fd, "  <no Python frame>\n")
-	}
+	_Py_DumpTracebackThreads(fd, interp, tstate)
 }
 
 /* Print the current exception (if an exception is set) with its traceback,
@@ -2139,10 +2144,34 @@ func fatal_error_exit(status int) int {
 // header is set), the state of the run and the stack or the exception
 // being raised to fd, flushes the standard streams, and returns the exit
 // status, status (see fatal_error_exit).
-// orochi: CPython exits the process (see the top of the file); the
-// extension modules (_Py_DumpExtensionModules) are none, and there is no
-// faulthandler to disable.
+// orochi: CPython exits the process (see the top of the file); the current
+// thread state is the run's main thread state, once the interpreter is
+// made.
 func fatal_error(runtime *_PyRuntimeState, fd io.Writer, header int, prefix string, msg string, status int) int {
+	// Check if the current thread has a Python thread state
+	// and holds the GIL.
+	//
+	// orochi: the current thread state is the run's main thread state,
+	// once the interpreter is made.
+	tstate := runtime.mainTstate
+	var interp *Interpreter
+	if tstate != nil {
+		interp = tstate.interp
+	}
+	return fatal_error_tstate(runtime, tstate, interp, tstate != nil, fd, header, prefix, msg, status)
+}
+
+// fatal_error_thread is fatal_error for a thread without a thread state,
+// of interp (tss_tstate is NULL if Py_FatalError() is called from a C
+// thread which has no Python thread state).
+func fatal_error_thread(runtime *_PyRuntimeState, interp *Interpreter, tstate *ThreadState, fd io.Writer, header int, prefix string, msg string) int {
+	return fatal_error_tstate(runtime, tstate, interp, false, fd, header, prefix, msg, -1)
+}
+
+// fatal_error_tstate is fatal_error for the thread whose thread state is
+// tstate (nil if it has none) of interp, which holds the GIL when
+// has_tstate_and_gil is set.
+func fatal_error_tstate(runtime *_PyRuntimeState, tstate *ThreadState, interp *Interpreter, has_tstate_and_gil bool, fd io.Writer, header int, prefix string, msg string, status int) int {
 	if runtime.fatalErrorReentrant != 0 {
 		/* Py_FatalError() caused a second fatal error.
 		   Example: flush_std_files() raises a recursion error. */
@@ -2166,22 +2195,6 @@ func fatal_error(runtime *_PyRuntimeState, fd io.Writer, header int, prefix stri
 
 	fatal_error_dump_runtime(fd, runtime)
 
-	// Check if the current thread has a Python thread state
-	// and holds the GIL.
-	//
-	// tss_tstate is NULL if Py_FatalError() is called from a C thread which
-	// has no Python thread state.
-	//
-	// tss_tstate != tstate if the current Python thread does not hold the GIL.
-	// orochi: the current thread state is the run's main thread state,
-	// once the interpreter is made.
-	tstate := runtime.mainTstate
-	var interp *Interpreter
-	if tstate != nil {
-		interp = tstate.interp
-	}
-	has_tstate_and_gil := tstate != nil
-
 	if has_tstate_and_gil {
 		/* If an exception is set, print the exception with its traceback */
 		if _Py_FatalError_PrintExc(tstate) == 0 {
@@ -2192,6 +2205,14 @@ func fatal_error(runtime *_PyRuntimeState, fd io.Writer, header int, prefix stri
 		_Py_FatalError_DumpTracebacks(fd, interp, tstate)
 	}
 
+	_Py_DumpExtensionModules(fd, interp)
+
+	/* The main purpose of faulthandler is to display the traceback.
+	   This function already did its best to display a traceback.
+	   Disable faulthandler to prevent writing a second traceback
+	   on abort(). */
+	_PyFaulthandler_Fini(interp)
+
 	/* Check if the current Python thread hold the GIL */
 	if has_tstate_and_gil {
 		/* Flush sys.stdout and sys.stderr */
@@ -2199,6 +2220,35 @@ func fatal_error(runtime *_PyRuntimeState, fd io.Writer, header int, prefix stri
 	}
 
 	return fatal_error_exit(status)
+}
+
+// _Py_CrashHook reports what the end of the program by the panic r, which
+// a goroutine recovers before it lets it go on, is to CPython: a fatal
+// error (Py_FatalError panics with the string "Fatal Python error: " and
+// its message) writes what fatal_error writes, and a fault of Go code
+// (a nil dereference, a division by zero) calls the handler of faulthandler
+// when it is enabled. tstate is the thread state of the goroutine, nil when
+// it has none.
+// orochi: CPython's Py_FatalError aborts the process, and its faults are
+// signals (see faulthandlermodule.go); the panic goes on after the report,
+// with the Go stack, so that the report adds to what Go says.
+func _Py_CrashHook(runtime *_PyRuntimeState, tstate *ThreadState, r any) {
+	if runtime == nil || runtime.crashReported.Swap(true) {
+		return
+	}
+	var interp *Interpreter
+	if tstate != nil {
+		interp = tstate.interp
+	} else if runtime.mainTstate != nil {
+		interp = runtime.mainTstate.interp
+	}
+	if msg, ok := r.(string); ok && strings.HasPrefix(msg, "Fatal Python error: ") {
+		fatal_error_tstate(runtime, tstate, interp, tstate != nil && tstate.holdsGil,
+			runtime.stderr, 1, "", strings.TrimPrefix(msg, "Fatal Python error: "), -1)
+		return
+	}
+	_PyFaulthandler_Crash(interp, tstate, r)
+	// The handler runs once for the program, as the process ends.
 }
 
 // Py_ExitStatusException exits with the exit status of status, or writes

@@ -66,6 +66,16 @@
 //   - os.kill of a signal that the hub catches, sent to this process,
 //     returns once the hub has tripped the signal (_PyOS_Kill), as C's
 //     kill delivers it before returning.
+//   - An action can be a Go function (sig_chandler, what a C function is
+//     to sigaction): faulthandler's handlers. The hub calls it, without
+//     its mutex, with the signal and the siginfo (which says which thread
+//     raised it, for raise and pthread_kill) for the signals that os/signal
+//     hands it, and for the ones that a run sends itself (raise,
+//     pthread_kill, and os.kill of this process, which gives the faults
+//     that the runtime keeps to the function as the kernel would), before
+//     they return; it is the only way a SIGSEGV, SIGBUS, SIGILL or SIGFPE
+//     reaches Go code. A signal that comes from outside and that the
+//     runtime keeps (the four faults) is not caught.
 //   - Each run whose signals are initialized (_PySignal_Init) is a run of
 //     the hub, which keeps the run's signal state (C's _PyRuntime.signals)
 //     until _PySignal_Fini; the process's actions are the last ones set,
@@ -126,6 +136,12 @@ type siginfo_t struct {
 	si_uid    uint32
 	si_status int
 	si_band   int64
+
+	// ts is the thread state of the thread that raised the signal
+	// (raise, pthread_kill), nil for a signal from outside. orochi: the
+	// function of a sig_chandler learns from it which thread was running
+	// when a C handler would have run on it (PyGILState_GetThisThreadState).
+	ts *ThreadState
 }
 
 // What the default action of a signal does (sig_default_kind).
@@ -152,6 +168,10 @@ const (
 	// signal_handler (sighub_deliver).
 	signal_handler PyOS_sighandler_t = 2
 	sig_other      PyOS_sighandler_t = 3
+	// sig_chandler is the action that calls a Go function of the run's own
+	// (sighub.chandler): what a C function is to CPython's sigaction,
+	// like the handlers of faulthandler.
+	sig_chandler PyOS_sighandler_t = 4
 )
 
 // PyOS_getsig returns the action of sig, or SIG_ERR. orochi: the action
@@ -174,6 +194,41 @@ func PyOS_getsig(sig int) PyOS_sighandler_t {
 // (see the top of the file); sigaction refuses a handler of SIGKILL and
 // SIGSTOP.
 func PyOS_setsig(ts *ThreadState, sig int, handler PyOS_sighandler_t) PyOS_sighandler_t {
+	old, ok := sighub_setaction(ts, sig, sighub_sigaction{disp: handler})
+	if !ok {
+		return SIG_ERR
+	}
+	return old.disp
+}
+
+// sighub_sigaction is the action of a signal with the Go function of a
+// sig_chandler (nil for the other actions): what C's struct sigaction
+// holds of it.
+type sighub_sigaction struct {
+	disp PyOS_sighandler_t
+	fn   func(sig int, info siginfo_t)
+}
+
+// sighub_getaction returns the action of sig as C's sigaction reads it, or
+// false with ts.errno set.
+func sighub_getaction(ts *ThreadState, sig int) (sighub_sigaction, bool) {
+	var context sigaction_t
+	if sigaction(sig, nil, &context, &ts.errno) == -1 {
+		return sighub_sigaction{disp: SIG_ERR}, false
+	}
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	a := sighub_sigaction{disp: sighub_c_disp(sig, &context)}
+	if a.disp == sig_chandler {
+		a.fn = sighub.chandler[sig]
+	}
+	return a, true
+}
+
+// sighub_setaction sets the action of sig to a and returns its previous
+// action, or false with ts.errno set (C's errno): C's sigaction(sig, &a,
+// &old).
+func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_sigaction, bool) {
 	// HAVE_SIGACTION
 	/* Some code in Modules/signalmodule.c depends on sigaction() being
 	 * used here if HAVE_SIGACTION is defined.  Fix that if this code
@@ -181,25 +236,32 @@ func PyOS_setsig(ts *ThreadState, sig int, handler PyOS_sighandler_t) PyOS_sigha
 	 */
 	var ocontext sigaction_t
 	if sigaction(sig, nil, &ocontext, &ts.errno) == -1 {
-		return SIG_ERR
+		return sighub_sigaction{disp: SIG_ERR}, false
 	}
 	if sig == int(unix.SIGKILL) || sig == int(unix.SIGSTOP) {
 		ts.errno = int(unix.EINVAL)
-		return SIG_ERR
+		return sighub_sigaction{disp: SIG_ERR}, false
 	}
 
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
-	old := sighub_c_disp(sig, &ocontext)
-	sighub.disp[sig] = handler
+	old := sighub_sigaction{disp: sighub_c_disp(sig, &ocontext)}
+	if old.disp == sig_chandler {
+		old.fn = sighub.chandler[sig]
+	}
+	sighub.disp[sig] = a.disp
 	sighub.set[sig] = true
-	if sig_flushes_pending(sig, handler) {
+	sighub.chandler[sig] = nil
+	if a.disp == sig_chandler {
+		sighub.chandler[sig] = a.fn
+	}
+	if sig_flushes_pending(sig, a.disp) {
 		for _, state := range sighub_states() {
 			state.pending.del(sig)
 		}
 	}
 	sighub_apply(sig)
-	return old
+	return old, true
 }
 
 // sighub_c_disp returns the action of sig as C sees it: the one
@@ -252,6 +314,9 @@ var sighub struct {
 	// says it gave one.
 	disp [Py_NSIG]PyOS_sighandler_t
 	set  [Py_NSIG]bool
+	// chandler is the Go function of the signals whose action is
+	// sig_chandler.
+	chandler [Py_NSIG]func(sig int, info siginfo_t)
 	// touched says that the hub changed the signal's action, which was
 	// initial (as C sees it) before.
 	touched [Py_NSIG]bool
@@ -450,7 +515,7 @@ func sighub_apply(sig int) {
 	if sighub_runtime_needs(sig) {
 		return
 	}
-	handler := set && disp == signal_handler
+	handler := set && (disp == signal_handler || disp == sig_chandler)
 	if handler || held {
 		sighub.forHandler[sig] = handler
 		if sighub.chans[sig] != nil || !sighub_notifiable(sig) {
@@ -543,19 +608,21 @@ func sighub_watch(sig int, c chan os.Signal) {
 func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info siginfo_t) {
 	sighub.mu.Lock()
 	var states []*_signals_runtime_state
+	disp, set := sighub_c_disp_now(sig), sighub.set[sig]
+	// A Go function runs before the signal counts as received (_PyOS_Kill
+	// waits for it), so that what it does is done when os.kill returns, as
+	// the handler of a C program is.
+	chandler := set && disp == sig_chandler
 	if directed {
 		if target != nil {
 			states = []*_signals_runtime_state{target}
 		}
 	} else {
-		sighub.received[sig]++
-		if sighub.receivedEvent != nil {
-			close(sighub.receivedEvent)
-			sighub.receivedEvent = nil
+		if !chandler {
+			sighub_received(sig)
 		}
 		states = sighub_states()
 	}
-	disp, set := sighub_c_disp_now(sig), sighub.set[sig]
 	var acting []*_signals_runtime_state
 	for _, state := range states {
 		if state.held(sig) {
@@ -572,7 +639,23 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		acting = append(acting, state)
 	}
 	if len(states) > 0 && len(acting) == 0 {
+		if chandler && !directed {
+			sighub_received(sig)
+		}
 		sighub.mu.Unlock()
+		return
+	}
+	if chandler {
+		fn := sighub.chandler[sig]
+		sighub.mu.Unlock()
+		if fn != nil {
+			fn(sig, info)
+		}
+		if !directed {
+			sighub.mu.Lock()
+			sighub_received(sig)
+			sighub.mu.Unlock()
+		}
 		return
 	}
 	handled := set && disp == signal_handler
@@ -594,6 +677,16 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		return
 	}
 	sig_default_action(sig)
+}
+
+// sighub_received counts a signal that os/signal handed to the hub and
+// wakes the waits for it (_PyOS_Kill). The caller holds sighub.mu.
+func sighub_received(sig int) {
+	sighub.received[sig]++
+	if sighub.receivedEvent != nil {
+		close(sighub.receivedEvent)
+		sighub.receivedEvent = nil
+	}
 }
 
 // has_python_handler reports whether the run of state has a Python
@@ -737,6 +830,7 @@ func raise(ts *ThreadState, sig int) int {
 		si_code:  si_code_raise,
 		si_pid:   unix.Getpid(),
 		si_uid:   uint32(unix.Getuid()),
+		ts:       ts,
 	})
 	return 0
 }
@@ -749,10 +843,12 @@ func pthread_kill(ts *ThreadState, thread_id uint64, sig int) int {
 	}
 	found := false
 	interp := ts.interp
+	var target *ThreadState
 	HEAD_LOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
 		if PyThread_get_thread_ident_ex(t) == thread_id {
 			found = true
+			target = t
 			break
 		}
 	}
@@ -768,6 +864,7 @@ func pthread_kill(ts *ThreadState, thread_id uint64, sig int) int {
 		si_code:  si_code_raise,
 		si_pid:   unix.Getpid(),
 		si_uid:   uint32(unix.Getuid()),
+		ts:       target,
 	})
 	return 0
 }
@@ -897,6 +994,19 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 	}
 }
 
+// sighub_raise gives sig to the run of interp as raise does for the
+// thread that ts runs (ts may be nil): its action runs before sighub_raise
+// returns.
+func sighub_raise(interp *Interpreter, sig int, ts *ThreadState) {
+	sighub_deliver(sig, sighub_state(interp), true, siginfo_t{
+		si_signo: sig,
+		si_code:  si_code_raise,
+		si_pid:   unix.Getpid(),
+		si_uid:   uint32(unix.Getuid()),
+		ts:       ts,
+	})
+}
+
 // _PyOS_Kill is kill(pid, sig) for os.kill and os.killpg. orochi: when
 // it sends this process a signal that the hub catches, it returns once
 // the hub has had it (see the top of the file).
@@ -909,6 +1019,26 @@ func _PyOS_Kill(pid int, sig int) error {
 		self = sighub.chans[sig] != nil
 		n = sighub.received[sig]
 		sighub.mu.Unlock()
+	}
+	if sig > 0 && sig < Py_NSIG && !sighub_notifiable(sig) &&
+		(pid == unix.Getpid() || pid == 0 || pid == -unix.Getpgrp()) {
+		// A fault signal that this process sends itself: Go's runtime
+		// keeps its handler and no Go code can catch the signal, so the hub
+		// gives it to the Go function that took its action (the handlers
+		// of faulthandler), as the kernel gives it to a handler, before
+		// kill returns.
+		sighub.mu.Lock()
+		chandler := sighub.set[sig] && sighub.disp[sig] == sig_chandler
+		sighub.mu.Unlock()
+		if chandler {
+			sighub_deliver(sig, nil, true, siginfo_t{
+				si_signo: sig,
+				si_code:  si_code_raise,
+				si_pid:   unix.Getpid(),
+				si_uid:   uint32(unix.Getuid()),
+			})
+			return nil
+		}
 	}
 	if err := unix.Kill(pid, unix.Signal(int32(sig))); err != nil {
 		return err
