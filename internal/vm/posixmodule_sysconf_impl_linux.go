@@ -177,12 +177,27 @@ func sysconf_memory_pages(available bool) (int64, int) {
 	return int64((mem * unit) / pagesize), 0
 }
 
+// legacy_ARG_MAX is the ARG_MAX of the kernels before 2.6.23, whose
+// arguments did not depend on the stack size; maximum_ARG_MAX is the most
+// that linux 4.13 and later take (sysdeps/unix/sysv/linux/sysconf.c).
+const (
+	legacy_ARG_MAX  = 131072
+	maximum_ARG_MAX = 6 * 1024 * 1024
+)
+
 // posix_sysconf is sysconf: its value, or -1 and errno.
 func posix_sysconf(name int) (int64, int) {
 	switch name {
 	case scARG_MAX:
-		// linux's MAX_ARG_STRLEN-independent ARG_MAX (32 pages times 32).
-		return 2097152, 0
+		// A quarter of the soft limit of the stack, which is the room that
+		// execve gives the arguments and the environment, but at least
+		// the legacy ARG_MAX and at most the 6 MiB that linux takes.
+		var rlimit unix.Rlimit
+		if err := unix.Getrlimit(unix.RLIMIT_STACK, &rlimit); err == nil {
+			limit := max(legacy_ARG_MAX, rlimit.Cur/4)
+			return int64(min(limit, maximum_ARG_MAX)), 0
+		}
+		return legacy_ARG_MAX, 0
 	case scCHILD_MAX:
 		return rlimit_value(unix.RLIMIT_NPROC, true)
 	case scCLK_TCK:
