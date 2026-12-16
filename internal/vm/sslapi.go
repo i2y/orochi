@@ -243,6 +243,18 @@ func sslSocketSessionReusedGet(ts *ThreadState, obj Value, closure any) Value {
 	return PyBool_FromLong(st.DidResume)
 }
 
+// sslCopySession makes dst wrap the session that src wraps.
+func sslCopySession(dst, src *PySSLSession) {
+	dst.ctxValue = src.ctxValue
+	dst.goState = src.goState
+	dst.state = src.state
+	dst.id = src.id
+	dst.time = src.time
+	dst.timeout = src.timeout
+	dst.ticketLifetimeHint = src.ticketLifetimeHint
+	dst.hasTicket = src.hasTicket
+}
+
 func sslMakeSessionObject(ts *ThreadState, obj *PySSLSocket) Value {
 	v := PyType_GenericAlloc(ts, &PySSLSessionType, 0)
 	if v.IsNULL() {
@@ -269,7 +281,15 @@ func sslMakeSessionObject(ts *ThreadState, obj *PySSLSocket) Value {
 	}
 	st := sslConnectionState(obj)
 	if st.DidResume && !obj.sessionValue.IsNULL() && Py_IS_TYPE(obj.sessionValue, &PySSLSessionType) {
-		if prior := sslSessionCast(obj.sessionValue); len(prior.id) != 0 {
+		// A resumed connection has the session the client offered. In
+		// TLS 1.2 a new ticket goes into that session; in TLS 1.3 it
+		// comes with a new session (tls_process_new_session_ticket).
+		prior := sslSessionCast(obj.sessionValue)
+		if st.Version >= tls.VersionTLS13 {
+			if s.goState == nil || s.goState == prior.goState {
+				sslCopySession(s, prior)
+			}
+		} else if len(prior.id) != 0 {
 			s.id = append([]byte(nil), prior.id...)
 		}
 	}

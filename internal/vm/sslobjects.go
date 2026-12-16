@@ -241,7 +241,14 @@ func sslSocketSessionGet(ts *ThreadState, obj Value, closure any) Value {
 	}
 	v := self.sessionValue
 	if !v.IsNULL() && !complete {
-		return v
+		// SSL_get1_session() returns the session that the setter
+		// installed, in a new wrapper on every call.
+		nv := PyType_GenericAlloc(ts, &PySSLSessionType, 0)
+		if nv.IsNULL() {
+			return NULL
+		}
+		sslCopySession(sslSessionCast(nv), sslSessionCast(v))
+		return nv
 	}
 	if self.engine == nil || (!started && !complete) {
 		return Py_None

@@ -1412,3 +1412,42 @@ show('no protocols', c.do_handshake)
 print('no protocols', stats(cc))
 `)
 }
+
+// The session getter wraps the SSL object's session in a new object on
+// every call (SSL_get1_session), also for the session the setter
+// installed. A resumed connection has the session the client offered,
+// which in TLS 1.3 a new ticket replaces with a new session.
+func TestSSLSessionObjectsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+def hs(cc, sc, session=None, read=True):
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost', session=session)
+    s = sc.wrap_bio(si, so, server_side=True)
+    if session is not None:
+        print(' before: is', c.session is session, 'eq', c.session == session, 'again is', c.session is c.session)
+    for i in range(4):
+        for o, outp, other in ((c, co, si), (s, so, ci)):
+            try:
+                o.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            if outp.pending:
+                other.write(outp.read())
+    if read:
+        s.write(b'y')
+        ci.write(so.read())
+        c.read(1)
+    return c
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    cc, sc = contexts()
+    sc.minimum_version = sc.maximum_version = version
+    c = hs(cc, sc)
+    sess = c.session
+    print(version, 'first', sess.has_ticket, len(sess.id), 'is', c.session is sess, 'eq', c.session == sess)
+    for read in (False, True):
+        c2 = hs(cc, sc, sess, read)
+        s2 = c2.session
+        print(version, 'resumed', c2.session_reused, 'read', read, 'eq offered', s2 == sess,
+              'ticket', s2.has_ticket, len(s2.id), 'hint', s2.ticket_lifetime_hint)
+`)
+}
