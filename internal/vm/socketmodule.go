@@ -448,8 +448,12 @@ func internal_select(ts *ThreadState, s *PySocketSockObject, writing int, interv
 		ms = socket_INFTIM
 	}
 
+	// orochi: a signal interrupts the wait of the thread that handles
+	// signals as EINTR interrupts poll in C, which never restarts it, so
+	// every signal does (signalmodule_eintr.go).
+	e := eintr_start(ts)
 	_save := PyEval_SaveThread(ts)
-	n = libc_poll(ts, pollfd[:], int(ms))
+	n = poll_intr(ts, e, pollfd[:], int(ms))
 	PyEval_RestoreThread(_save)
 
 	if n < 0 {
@@ -561,6 +565,17 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 		/* inner loop to retry sock_func() when sock_func() is interrupted
 		   by a signal */
 		for {
+			// orochi: the call of a blocking socket of the thread that
+			// handles signals waits so that a signal whose action has no
+			// SA_RESTART interrupts it, as EINTR interrupts it in C
+			// (socketmodule_eintr.go).
+			if c, ok := data.(sock_eintr_setter); ok {
+				var e eintr
+				if !has_timeout && connect == 0 && s.sock_timeout < 0 {
+					e = eintr_start_restartable(ts)
+				}
+				c.set_eintr(e)
+			}
 			_save := PyEval_SaveThread(ts)
 			res = sock_func(ts, s, data)
 			PyEval_RestoreThread(_save)

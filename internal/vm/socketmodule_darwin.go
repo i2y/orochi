@@ -980,3 +980,15 @@ func getsockaddrlen_platform(ts *ThreadState, s *PySocketSockObject, len_ret *so
 
 // sock_methods_platform is the platform's methods of the socket type.
 var sock_methods_platform []PyMethodDef
+
+// The calls of the blocking sockets of the thread that handles signals
+// (socketmodule_eintr.go): a send waits until the socket is writable, then
+// blocks in the kernel; accept does not follow SO_RCVTIMEO (its sleep has
+// no timeout); a call with SO_RCVTIMEO or SO_SNDTIMEO is restarted as the
+// others are when the signal's action has SA_RESTART (sbwait sleeps with
+// PCATCH, which gives ERESTART then).
+const (
+	sock_send_dontwait   = false
+	sock_accept_rcvtimeo = false
+	sock_timeo_restarts  = true
+)

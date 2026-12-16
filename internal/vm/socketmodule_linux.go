@@ -737,3 +737,14 @@ func libc_if_indextoname(ts *ThreadState, index uint32) (string, bool) {
 
 // sock_methods_platform is the platform's methods of the socket type.
 var sock_methods_platform []PyMethodDef
+
+// The calls of the blocking sockets of the thread that handles signals
+// (socketmodule_eintr.go): a send is made with MSG_DONTWAIT, and the rest
+// sent when the socket has room again; accept follows SO_RCVTIMEO; a call
+// with SO_RCVTIMEO or SO_SNDTIMEO fails with EINTR whatever the
+// SA_RESTART of the signal's action (signal(7): sock_intr_errno).
+const (
+	sock_send_dontwait   = true
+	sock_accept_rcvtimeo = true
+	sock_timeo_restarts  = false
+)

@@ -750,6 +750,16 @@ with its exception or waits again with the time that remains (PEP 475):
   darwin, whose `poll` does not watch devices). A descriptor in non-blocking mode is not waited
   for. A write that the kernel has begun is not interrupted: one larger than the room of a pipe
   blocks there until it is done.
+- The calls of a blocking socket (`internal/vm/socketmodule_eintr.go`): a receive is made with
+  `MSG_DONTWAIT` and waits until the socket is readable when it has nothing; `accept` waits
+  until the socket is readable. On linux, a send is made with `MSG_DONTWAIT` and sends the rest
+  when the socket has room again, so that a signal ends it with the count of the bytes sent, or
+  with `EINTR` before any, as a blocking send ends. darwin's send blocks even with
+  `MSG_DONTWAIT`, so it waits until the socket is writable and then blocks in the kernel: a send
+  larger than the room of the socket is not interrupted once it is there. `SO_RCVTIMEO` and
+  `SO_SNDTIMEO` bound the waits as they bound the calls. `connect` is not interrupted. The poll
+  of a socket with a timeout (`internal_select`) watches the interrupt fd as the select module
+  does.
 
 C restarts some calls when the signal's action has `SA_RESTART` (`signal.siginterrupt(sig,
 False)`): reads and writes, the socket calls and `waitpid`. The hub keeps the flag of each
@@ -764,9 +774,8 @@ Only the main thread is interrupted, as signals reach it in CPython, and the hub
 only for a signal that reaches it: one sent to the process or to the main thread. A signal that
 another thread raises (`signal.raise_signal()`) runs C's handler on that thread, and
 `_thread.interrupt_main()` sends no signal (`PyErr_SetInterruptEx` only sets the flags), so
-neither ends a wait: the handler runs when the wait ends, as in CPython. The wait of a socket
-call (blocking or with a timeout) and `os.waitpid` are not interrupted: the handler runs when
-the call returns.
+neither ends a wait: the handler runs when the wait ends, as in CPython. `os.waitpid` is not
+interrupted: the handler runs when the call returns.
 
 ## Tracing and monitoring (PEP 669)
 

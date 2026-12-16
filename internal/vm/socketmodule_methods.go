@@ -17,6 +17,7 @@ type sock_accept_ctx struct {
 	addrlen *socklen_t
 	addrbuf *sock_addr_t
 	result  SOCKET_T
+	sock_call_eintr
 }
 
 func sock_accept_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
@@ -31,6 +32,12 @@ func sock_accept_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 			paddrlen = nil
 			*ctx.addrlen = 0
 		}
+	}
+	// orochi: a blocking socket waits until it is readable first, so that
+	// a signal interrupts it (socketmodule_eintr.go).
+	if sock_accept_wait(ts, ctx.e, get_sock_fd(s)) < 0 {
+		ctx.result = INVALID_SOCKET
+		return 0
 	}
 	if HAVE_ACCEPT4 {
 		if atomic.LoadInt32(&accept4_works) != 0 {
@@ -711,12 +718,17 @@ type sock_recv_ctx struct {
 	len    int
 	flags  int
 	result int
+	sock_call_eintr
 }
 
 func sock_recv_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 	ctx := data.(*sock_recv_ctx)
 
-	ctx.result = libc_recv(ts, get_sock_fd(s), ctx.cbuf[:ctx.len], ctx.flags)
+	// orochi: a blocking socket waits so that a signal interrupts it
+	// (socketmodule_eintr.go).
+	ctx.result = sock_recv_intr(ts, ctx.e, get_sock_fd(s), ctx.flags, func(flags int) int {
+		return libc_recv(ts, get_sock_fd(s), ctx.cbuf[:ctx.len], flags)
+	})
 	return boolToInt(ctx.result >= 0)
 }
 
@@ -855,14 +867,22 @@ type sock_recvfrom_ctx struct {
 	addrlen *socklen_t
 	addrbuf *sock_addr_t
 	result  int
+	sock_call_eintr
 }
 
 func sock_recvfrom_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 	ctx := data.(*sock_recvfrom_ctx)
 
-	clear(ctx.addrbuf.bytes()[:*ctx.addrlen])
-	ctx.result = libc_recvfrom(ts, get_sock_fd(s), ctx.cbuf[:ctx.len], ctx.flags,
-		ctx.addrbuf, ctx.addrlen)
+	// orochi: a blocking socket waits so that a signal interrupts it
+	// (socketmodule_eintr.go); each try starts from the length of the
+	// address buffer.
+	addrlen := *ctx.addrlen
+	ctx.result = sock_recv_intr(ts, ctx.e, get_sock_fd(s), ctx.flags, func(flags int) int {
+		*ctx.addrlen = addrlen
+		clear(ctx.addrbuf.bytes()[:*ctx.addrlen])
+		return libc_recvfrom(ts, get_sock_fd(s), ctx.cbuf[:ctx.len], flags,
+			ctx.addrbuf, ctx.addrlen)
+	})
 	return boolToInt(ctx.result >= 0)
 }
 
@@ -1022,12 +1042,28 @@ type sock_recvmsg_ctx struct {
 	msg    *msghdr
 	flags  int
 	result int
+	sock_call_eintr
 }
 
 func sock_recvmsg_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 	ctx := data.(*sock_recvmsg_ctx)
 
-	ctx.result = libc_recvmsg(ts, get_sock_fd(s), &ctx.msg.Msghdr, ctx.flags)
+	// orochi: a blocking socket waits so that a signal interrupts it
+	// (socketmodule_eintr.go); each try starts from the lengths of the
+	// buffers of the address and the ancillary data. darwin gives the
+	// flags of the call back in msg_flags, without the MSG_DONTWAIT that
+	// the wait adds.
+	in := ctx.msg.Msghdr
+	ctx.result = sock_recv_intr(ts, ctx.e, get_sock_fd(s), ctx.flags, func(flags int) int {
+		ctx.msg.Namelen = in.Namelen
+		ctx.msg.Controllen = in.Controllen
+		ctx.msg.Flags = in.Flags
+		n := libc_recvmsg(ts, get_sock_fd(s), &ctx.msg.Msghdr, flags)
+		if flags != ctx.flags {
+			ctx.msg.Flags &^= unix.MSG_DONTWAIT
+		}
+		return n
+	})
 	return boolToInt(ctx.result >= 0)
 }
 
@@ -1316,12 +1352,17 @@ type sock_send_ctx struct {
 	len    int
 	flags  int
 	result int
+	sock_call_eintr
 }
 
 func sock_send_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 	ctx := data.(*sock_send_ctx)
 
-	ctx.result = libc_send(ts, get_sock_fd(s), ctx.buf[:ctx.len], ctx.flags)
+	// orochi: a blocking socket waits so that a signal interrupts it
+	// (socketmodule_eintr.go).
+	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), ctx.len, ctx.flags, func(off, flags int) int {
+		return libc_send(ts, get_sock_fd(s), ctx.buf[off:ctx.len], flags)
+	})
 	return boolToInt(ctx.result >= 0)
 }
 
@@ -1438,13 +1479,18 @@ type sock_sendto_ctx struct {
 	addrlen int
 	addrbuf *sock_addr_t
 	result  int
+	sock_call_eintr
 }
 
 func sock_sendto_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 	ctx := data.(*sock_sendto_ctx)
 
-	ctx.result = libc_sendto(ts, get_sock_fd(s), ctx.buf[:ctx.len], ctx.flags,
-		ctx.addrbuf, socklen_t(ctx.addrlen))
+	// orochi: a blocking socket waits so that a signal interrupts it
+	// (socketmodule_eintr.go).
+	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), ctx.len, ctx.flags, func(off, flags int) int {
+		return libc_sendto(ts, get_sock_fd(s), ctx.buf[off:ctx.len], flags,
+			ctx.addrbuf, socklen_t(ctx.addrlen))
+	})
 	return boolToInt(ctx.result >= 0)
 }
 
@@ -1519,6 +1565,7 @@ type sock_sendmsg_ctx struct {
 	msg    *msghdr
 	flags  int
 	result int
+	sock_call_eintr
 }
 
 func sock_sendmsg_iovec(ts *ThreadState, s *PySocketSockObject, data_arg Value,
@@ -1572,7 +1619,11 @@ finally:
 func sock_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 	ctx := data.(*sock_sendmsg_ctx)
 
-	ctx.result = libc_sendmsg(ts, get_sock_fd(s), &ctx.msg.Msghdr, ctx.flags)
+	// orochi: a blocking socket waits so that a signal interrupts it
+	// (socketmodule_eintr.go).
+	ctx.result = sock_send_intr(ts, ctx.e, get_sock_fd(s), msghdr_size(ctx.msg), ctx.flags, func(off, flags int) int {
+		return libc_sendmsg(ts, get_sock_fd(s), sendmsg_from(ctx.msg, off), flags)
+	})
 	return boolToInt(ctx.result >= 0)
 }
 

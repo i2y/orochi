@@ -368,3 +368,80 @@ for interrupt in (None, True, False):
     print(seen)
 `)
 }
+
+// TestSignalInterruptsSockets checks the calls of the blocking sockets
+// (socketmodule_eintr.go) and the waits of the sockets with a timeout. A
+// signal whose action has SA_RESTART (siginterrupt False) does not
+// interrupt the calls of the blocking sockets: its handler runs when the
+// call returns (seen is False), while the poll of a socket with a timeout
+// is interrupted still. SO_RCVTIMEO ends a receive with EAGAIN.
+func TestSignalInterruptsSockets(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import socket, struct
+a, b = socket.socketpair()
+srv = socket.socket()
+srv.bind(('127.0.0.1', 0))
+srv.listen()
+clients = []
+def connect():
+    clients.append(socket.create_connection(srv.getsockname()))
+def fill():
+    # Fills a, so that a send blocks; returns the number of bytes sent.
+    a.setblocking(False)
+    n = 0
+    try:
+        while True:
+            n += a.send(b'z' * 4096)
+    except BlockingIOError:
+        pass
+    a.setblocking(True)
+    return n
+def drain(n):
+    while n > 0:
+        n -= len(b.recv(65536))
+
+raising('recv', a.recv, 1)
+raising('recv_into', a.recv_into, bytearray(1))
+raising('recvfrom', a.recvfrom, 1)
+raising('recvmsg', a.recvmsg, 1)
+raising('accept', srv.accept)
+n = fill()
+raising('send', a.send, b'x')
+raising('sendall', a.sendall, b'x' * 100000)
+raising('sendmsg', a.sendmsg, [b'x'])
+drain(n)
+a.settimeout(10)
+raising('recv timeout false', a.recv, 1, interrupt=False)
+a.settimeout(None)
+
+for interrupt in (None, True, False):
+    print('siginterrupt', interrupt)
+    del seen[:]
+    t = soon(b.send, b'x')
+    counting('recv', a.recv, 1, interrupt=interrupt)
+    t.join()
+    t = soon(b.send, b'y')
+    counting('recvfrom', lambda: a.recvfrom(1)[0], interrupt=interrupt)
+    t.join()
+    t = soon(b.send, b'z')
+    counting('recvmsg', lambda: a.recvmsg(1)[0], interrupt=interrupt)
+    t.join()
+    t = soon(connect)
+    counting('accept', lambda: srv.accept()[0].close(), interrupt=interrupt)
+    t.join()
+    n = fill()
+    t = soon(drain, n)
+    counting('send', a.send, b'x', interrupt=interrupt)
+    t.join()
+    drain(1)
+    n = fill()
+    t = soon(drain, n + 100000)
+    counting('sendall', a.sendall, b'x' * 100000, interrupt=interrupt)
+    t.join()
+    print(seen)
+
+a.setsockopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, struct.pack('ll', 0, 300000))
+show('rcvtimeo', a.recv, 1)
+`)
+}

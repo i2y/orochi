@@ -52,7 +52,9 @@
 //     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
 //     input()). It does not wait for a descriptor that is ready or in
 //     non-blocking mode, nor for a regular file of FileIO, which is always
-//     ready.
+//     ready. The calls of the blocking sockets wait so too
+//     (socketmodule_eintr.go), and the sockets with a timeout poll with
+//     poll_intr (internal_select).
 //   - The program may close the pipe's descriptors (os.closerange), and
 //     its numbers may be another file's then. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
@@ -120,6 +122,16 @@ func eintr_state(ts *ThreadState) *_signals_runtime_state {
 		return nil
 	}
 	return sighub_state(ts.interp)
+}
+
+// every returns the interruption of the wait of e by every signal that
+// trips (as eintr_start's), for a call that a signal interrupts whatever
+// the SA_RESTART of its action.
+func (e eintr) every() eintr {
+	if e.state == nil {
+		return e
+	}
+	return eintr{state: e.state, n: e.n, count: &e.state.trips, m: e.n}
 }
 
 // interrupted reports whether a signal that interrupts the wait tripped
@@ -426,15 +438,38 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 // wait first checks, without waiting, whether fd is ready, and asks for
 // the mode of fd (F_GETFL) only when it is not.
 func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
-	if e.state == nil || fd < 0 {
+	if e.state == nil || fd < 0 || fd_ready_now(ts, fd, events) || !fd_blocks(fd) {
 		return 0
 	}
-	if ready, _, ok := fd_poll(ts, fd, events, -1, 0); ready || !ok {
-		return 0
+	if fd_wait_ready(ts, e, fd, events, -1) < 0 {
+		return -1
 	}
+	return 0
+}
+
+// fd_ready_now reports whether fd is ready for events now, or the check
+// fails (fd_poll without waiting).
+func fd_ready_now(ts *ThreadState, fd int, events int16) bool {
+	ready, _, ok := fd_poll(ts, fd, events, -1, 0)
+	return ready || !ok
+}
+
+// fd_blocks reports whether fd is in blocking mode (no O_NONBLOCK), or
+// F_GETFL fails.
+func fd_blocks(fd int) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-	if err != nil || flags&unix.O_NONBLOCK != 0 {
-		return 0
+	return err != nil || flags&unix.O_NONBLOCK == 0
+}
+
+// fd_wait_ready waits until fd is ready for events, at most timeout
+// milliseconds (-1: no limit), for a wait that e interrupts (not the zero
+// eintr): it returns 0 when fd is ready (or the wait cannot watch it), 1
+// when the time is up, and -1 with ts.errno EINTR when a signal
+// interrupted the wait.
+func fd_wait_ready(ts *ThreadState, e eintr, fd int, events int16, timeout int) int {
+	var deadline PyTime_t
+	if timeout > 0 {
+		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
 	}
 	rfd := e.intr_fd()
 	for rfd >= 0 {
@@ -442,19 +477,14 @@ func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
 			ts.errno = EINTR
 			return -1
 		}
-		ready, intr, ok := fd_poll(ts, fd, events, rfd, -1)
-		if !ok {
-			if ts.errno == EINTR {
-				// A signal that Go's runtime took on this thread: the
-				// count of the run says whether it interrupts the wait.
-				continue
-			}
+		ready, intr, ok := fd_poll(ts, fd, events, rfd, timeout)
+		switch {
+		case !ok && ts.errno == EINTR:
+			// A signal that Go's runtime took on this thread: the count
+			// of the run says whether it interrupts the wait.
+		case !ok || ready:
 			return 0
-		}
-		if ready {
-			return 0
-		}
-		if intr {
+		case intr:
 			if e.interrupted() {
 				ts.errno = EINTR
 				return -1
@@ -464,16 +494,25 @@ func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
 			// SA_RESTART. Wait again.
 			e.intr_drain_stale()
 			rfd = e.intr_fd()
+		default:
+			return 1
+		}
+		if timeout > 0 {
+			left := _PyDeadline_Get(deadline)
+			if left <= 0 {
+				return 1
+			}
+			timeout = int(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING))
 		}
 	}
 	return 0
 }
 
 // fd_poll waits until fd is ready for events, or rfd (when it is not -1)
-// is readable, at most timeout milliseconds (0, or -1 for no limit): it
-// returns whether fd is ready (or has an error or a hang-up), whether rfd
-// is readable, and false with ts.errno set when the wait failed. Where
-// poll does not watch devices (darwin: poll_handles_devices), it is select
+// is readable, at most timeout milliseconds (-1: no limit): it returns
+// whether fd is ready (or has an error or a hang-up), whether rfd is
+// readable, and false with ts.errno set when the wait failed. Where poll
+// does not watch devices (darwin: poll_handles_devices), it is select
 // while the descriptors are below FD_SETSIZE.
 func fd_poll(ts *ThreadState, fd int, events int16, rfd int, timeout int) (ready, intr, ok bool) {
 	if !poll_handles_devices && fd < FD_SETSIZE && rfd < FD_SETSIZE {
@@ -489,10 +528,9 @@ func fd_poll(ts *ThreadState, fd int, events int16, rfd int, timeout int) (ready
 			r.Set(rfd)
 			nfds = max(nfds, rfd+1)
 		}
-		var zero timeval
-		tv := &zero
-		if timeout < 0 {
-			tv = nil
+		var tv *timeval
+		if timeout >= 0 {
+			tv = &timeval{tv_sec: int64(timeout / 1000), tv_usec: int64(timeout%1000) * 1000}
 		}
 		if libc_select(ts, nfds, &r, &w, nil, tv) < 0 {
 			return false, false, false
