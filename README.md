@@ -414,6 +414,10 @@ available.
   `accept`) and `os.waitpid` too, unless `signal.siginterrupt(sig, False)`
   gave its action `SA_RESTART`, as in C. The differences:
   - Only the main thread is interrupted, as signals reach it in CPython.
+  - A goroutine of orochi passes each signal on to its handler, where the C
+    handler of CPython marks it at once, so the Python handler runs a little
+    later. On a busy machine, a signal that came just before
+    `signal.signal()` replaced the handler can run the new handler.
   - A write that the kernel has begun (larger than the room of a pipe) is not
     interrupted; on macOS, neither is a send of a datagram, or with ancillary
     data or flags such as `MSG_OOB`, larger than the room of the socket, once
