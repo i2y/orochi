@@ -72,6 +72,16 @@ func sslOSSLTestLoadFile(t *testing.T, st *sslX509Store, data []byte) (int, erro
 	return len(st.objs) - before, err
 }
 
+// sslOSSLTestLoadData is load_verify_locations(cadata) of data, PEM or
+// DER: the number of objects the store gained and the error.
+func sslOSSLTestLoadData(st *sslX509Store, data []byte, isPEM bool) (int, *sslAddCACertsError) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	before := len(st.objs)
+	e := st.addCACertsLocked(data, isPEM)
+	return len(st.objs) - before, e
+}
+
 // sslOSSLTestCase is a chain and OpenSSL's verdict on it.
 type sslOSSLTestCase struct {
 	name  string
@@ -271,6 +281,35 @@ func TestSSLOpenSSLSmtpUTF8MailboxConstructed(t *testing.T) {
 	})
 }
 
+// TestSSLOpenSSLPEMProcType: PEM_get_EVP_CIPHER_INFO fails, with no
+// error, on a Proc-Type header that does not start with "4,"
+// (crypto/pem/pem_lib.c:538), so PEM_read_bio_X509 returns NULL there:
+// cadata loads the certificates before the block, and the CA file loader
+// (PEM_X509_INFO_read_bio_ex) fails (crypto/x509/by_file.c:251-254).
+func TestSSLOpenSSLPEMProcType(t *testing.T) {
+	data := append(append([]byte(sslOSSLTestCerts["root"]+"\n"),
+		sslOSSLTestPEM("CERTIFICATE", "Proc-Type: 3,ENCRYPTED", sslOSSLTestDER(t, sslOSSLTestCerts["inter"]))...),
+		sslOSSLTestCerts["leaf"]+"\n"...)
+	if n, e := sslOSSLTestLoadData(newSSLX509Store(), data, true); n != 1 || e != nil {
+		t.Errorf("cadata: %d certificates, %v; CPython: 1, no error", n, e)
+	}
+	if n, err := sslOSSLTestLoadFile(t, newSSLX509Store(), data); n != 0 || err != errX509PEMLib {
+		t.Errorf("cafile: %d certificates, %v; CPython: 0, [X509] PEM lib", n, err)
+	}
+}
+
+// TestSSLOpenSSLDERCADataNesting: asn1_d2i_read_bio reads nested
+// indefinite length headers in a loop, counting them
+// (crypto/asn1/a_d2i_fp.c:247); the input ends inside them, which is
+// ASN1_R_NOT_ENOUGH_DATA, and no certificate was loaded.
+func TestSSLOpenSSLDERCADataNesting(t *testing.T) {
+	data := bytes.Repeat([]byte{0x30, 0x80}, 12000000)
+	n, e := sslOSSLTestLoadData(newSSLX509Store(), data, false)
+	if n != 0 || e == nil || e.msg != "not enough data: cadata does not contain a certificate" {
+		t.Errorf("%d certificates, %+v; CPython: not enough data: cadata does not contain a certificate", n, e)
+	}
+}
+
 // TestSSLOpenSSLD2iRefuses: encodings d2i refuses.
 func TestSSLOpenSSLD2iRefuses(t *testing.T) {
 	leaf := sslOSSLTestDER(t, sslOSSLTestCerts["leaf"])
@@ -391,6 +430,100 @@ func TestSSLOpenSSLCRLEntries(t *testing.T) {
 		{name: "reason_remove", peer: []string{"leaf", "inter"}, crl: "reason_1", flags: X509_V_FLAG_CRL_CHECK, code: X509_V_OK},
 		{name: "reason_key_compromise", peer: []string{"leaf", "inter"}, crl: "reason_2", flags: X509_V_FLAG_CRL_CHECK, code: X509_V_ERR_CERT_REVOKED},
 	})
+}
+
+// TestSSLOpenSSLCALoaders: the PEM and DER readers of the CA loaders.
+func TestSSLOpenSSLCALoaders(t *testing.T) {
+	rootPEM := sslOSSLTestCerts["root"] + "\n"
+	root := sslOSSLTestDER(t, rootPEM)
+
+	// PEM_get_EVP_CIPHER_INFO checks the DEK-Info of an encrypted key in
+	// a CA file (crypto/pem/pem_info.c:174): a cipher
+	// EVP_get_cipherbyname knows, in any case or by its OID
+	// (pem_lib.c:571-576), with an IV of its length in hex
+	// (pem_lib.c:581-606).
+	for _, c := range []struct {
+		dek string
+		n   int
+		err error
+	}{
+		{"AES-128-CBC,00112233445566778899AABBCCDDEEFF", 1, nil},
+		{"aes-128-cbc,00112233445566778899aabbccddeeff", 1, nil},
+		{"2.16.840.1.101.3.4.1.2,00112233445566778899AABBCCDDEEFF", 1, nil},
+		{"AES-128-CBC", 0, errX509PEMLib},
+		{"NOSUCH-128-CBC,00112233445566778899AABBCCDDEEFF", 0, errX509PEMLib},
+		{"AES-128-ECB,00", 0, errX509PEMLib},
+		{"AES-128-CBC,0011223344556677889XAABBCCDDEEFF", 0, errX509PEMLib},
+		{"AES-128-CBC,0011", 0, errX509PEMLib},
+	} {
+		key := sslOSSLTestPEM("RSA PRIVATE KEY", "Proc-Type: 4,ENCRYPTED\nDEK-Info: "+c.dek, bytes.Repeat([]byte{1}, 48))
+		if n, err := sslOSSLTestLoadFile(t, newSSLX509Store(), append([]byte(rootPEM), key...)); n != c.n || err != c.err {
+			t.Errorf("DEK-Info %s: %d certificates, %v; CPython: %d, %v", c.dek, n, err, c.n, c.err)
+		}
+	}
+
+	// sanitize_line strips the trailing characters that compare as at
+	// most ' ' (crypto/pem/pem_lib.c:739), which with a signed char
+	// include the octets from 0x80 on: a base64 line ending in a0 reads
+	// as the line without it.
+	lines := strings.SplitAfter(rootPEM, "\n")
+	highBit := lines[0] + strings.TrimSuffix(lines[1], "\n") + "\xa0\n" + strings.Join(lines[2:], "")
+	want, wantErr := 1, error(nil)
+	if !sslCharIsSigned {
+		want, wantErr = 0, errX509PEMLib
+	}
+	if n, err := sslOSSLTestLoadFile(t, newSSLX509Store(), []byte(highBit)); n != want || err != wantErr {
+		t.Errorf("a0 after a line: %d certificates, %v; OpenSSL: %d, %v", n, err, want, wantErr)
+	}
+
+	// get_header_and_data passes each line to BIO_puts, which stops at a
+	// NUL (pem_lib.c:918).
+	nul := lines[0] + strings.TrimSuffix(lines[1], "\n") + "\x00!!!\n" + strings.Join(lines[2:], "")
+	if n, e := sslOSSLTestLoadData(newSSLX509Store(), []byte(nul), true); n != 1 || e != nil {
+		t.Errorf("NUL in a line, cadata: %d certificates, %+v; CPython: 1, no error", n, e)
+	}
+	if n, err := sslOSSLTestLoadFile(t, newSSLX509Store(), []byte(nul)); n != 1 || err != nil {
+		t.Errorf("NUL in a line, cafile: %d certificates, %v; CPython: 1, no error", n, err)
+	}
+
+	// A block whose text decodes to no octets ("-" ends the base64 data
+	// in EVP_DecodeUpdate): PEM_read_bio_ex fails with no error
+	// (PEM_MALLOC of 0 octets, pem_lib.c:1008), which ends cadata without
+	// an error and fails the CA file.
+	empty := "-----BEGIN CERTIFICATE-----\n-\n-----END CERTIFICATE-----\n"
+	if n, e := sslOSSLTestLoadData(newSSLX509Store(), []byte(rootPEM+empty), true); n != 1 || e != nil {
+		t.Errorf("empty block after a certificate, cadata: %d certificates, %+v; CPython: 1, no error", n, e)
+	}
+	if n, e := sslOSSLTestLoadData(newSSLX509Store(), []byte(empty+rootPEM), true); n != 0 || e == nil || e.msg != "no start line: cadata does not contain a certificate" {
+		t.Errorf("empty block first, cadata: %d certificates, %+v; CPython: no start line: cadata does not contain a certificate", n, e)
+	}
+	if n, err := sslOSSLTestLoadFile(t, newSSLX509Store(), []byte(rootPEM+empty)); n != 0 || err != errX509PEMLib {
+		t.Errorf("empty block, cafile: %d certificates, %v; CPython: 0, [X509] PEM lib", n, err)
+	}
+
+	// DER cadata after a certificate: the reasons asn1_d2i_read_bio raises
+	// (crypto/asn1/a_d2i_fp.c), which _add_ca_certs reports unless the
+	// input ended where a certificate could start.
+	for _, c := range []struct {
+		name, after string
+		err         *sslOSSLErr
+	}{
+		// a tag of more than five octets (a_d2i_fp.c:188)
+		{"tag_too_long", "1f 81 81 81 81 81 01 00", errASN1HeaderTooLong},
+		// nine length octets (a_d2i_fp.c:214)
+		{"length_too_long", "30 89 01 00 00 00 00 00 00 00 00", errASN1TooLong},
+		// 80 00 ends the indefinite length form as 00 00 does
+		// (a_d2i_fp.c:249); the object read is no certificate
+		{"eoc_of_any_class", "30 80 04 00 80 00", errASN1NestedASN1},
+		{"truncated_content", "30 05 02 01 01", errASN1NotEnoughData},
+		{"end_in_indefinite", "30 80 04 00", errASN1NotEnoughData},
+	} {
+		data := append(append([]byte{}, root...), sslOSSLTestHex(t, c.after)...)
+		n, e := sslOSSLTestLoadData(newSSLX509Store(), data, false)
+		if n != 1 || e == nil || e.last != c.err {
+			t.Errorf("%s: %d certificates, %+v; CPython: 1, %s", c.name, n, e, c.err.text)
+		}
+	}
 }
 
 // TestSSLOpenSSLNameCanonBitString: x509_name_canon copies a value of a

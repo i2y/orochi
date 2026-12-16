@@ -30,16 +30,17 @@
 //     the same subject can end up in either order, which changes the order
 //     get_ca_certs() returns them in and which one is tried first as an
 //     issuer.
-//   - X509_STORE_set_default_paths_ex also adds an X509_LOOKUP_store for
-//     the default store URI; it is not ported, as its default (the
-//     certificate directory) is already searched by the directory lookup.
+//   - X509_STORE_set_default_paths_ex also adds an X509_LOOKUP_store,
+//     with no URI (X509_LOOKUP_add_store_ex with NULL, which OpenSSL 3.6
+//     ignores), so that it finds nothing; it is not ported.
 //   - The default certificate file and directory are those of a Homebrew
 //     OpenSSL 3 on macOS and of the distribution's bundle on Linux, chosen
 //     when the module needs them (sslOpenSSLDefaultPaths).
-//   - Encrypted PEM blocks (Proc-Type: 4,ENCRYPTED) are refused as if the
-//     pass phrase were wrong (PEM_R_BAD_DECRYPT): no cipher of PEM's
-//     legacy encryption is ported. OpenSSL with no password callback asks
-//     for one on the terminal.
+//   - Encrypted PEM blocks (Proc-Type: 4,ENCRYPTED with a DEK-Info that
+//     PEM_get_EVP_CIPHER_INFO accepts) are refused as if the pass phrase
+//     were wrong (PEM_R_BAD_DECRYPT): no cipher of PEM's legacy encryption
+//     is ported. OpenSSL with no password callback asks for one on the
+//     terminal.
 //   - d2i_X509 failures are reported as ERR_R_NESTED_ASN1_ERROR, or
 //     ASN1_R_FIELD_MISSING for an empty SEQUENCE, the errors OpenSSL's
 //     template decoder leaves last for the common malformed inputs; other
@@ -50,8 +51,11 @@
 package vm
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/x509"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -84,12 +88,17 @@ var (
 	errPEMShortHeader    = &sslOSSLErr{"PEM", 112, "SHORT_HEADER", "short header"}
 	errPEMNotDekInfo     = &sslOSSLErr{"PEM", 105, "NOT_DEK_INFO", "not dek info"}
 	errPEMBadDecrypt     = &sslOSSLErr{"PEM", 101, "BAD_DECRYPT", "bad decrypt"}
+	errPEMBadIVChars     = &sslOSSLErr{"PEM", 103, "BAD_IV_CHARS", "bad iv chars"}
+	errPEMMissingDekIV   = &sslOSSLErr{"PEM", 129, "MISSING_DEK_IV", "missing dek iv"}
+	errPEMUnexpectedIV   = &sslOSSLErr{"PEM", 130, "UNEXPECTED_DEK_IV", "unexpected dek iv"}
+	errPEMUnsupportedEnc = &sslOSSLErr{"PEM", 114, "UNSUPPORTED_ENCRYPTION", "unsupported encryption"}
 	errPEMASN1Lib        = &sslOSSLErr{"PEM", sslErrRFlagCommon | 13, "", "ASN1 lib"}
 	errX509PEMLib        = &sslOSSLErr{"X509", sslErrRFlagCommon | 9, "", "PEM lib"}
 	errX509NoCertOrCRL   = &sslOSSLErr{"X509", 136, "NO_CERTIFICATE_OR_CRL_FOUND", "no certificate or crl found"}
 	errX509InvalidDir    = &sslOSSLErr{"X509", 113, "INVALID_DIRECTORY", "invalid directory"}
 	errASN1NotEnoughData = &sslOSSLErr{"ASN1", 142, "NOT_ENOUGH_DATA", "not enough data"}
 	errASN1HeaderTooLong = &sslOSSLErr{"ASN1", 123, "HEADER_TOO_LONG", "header too long"}
+	errASN1TooLong       = &sslOSSLErr{"ASN1", 155, "TOO_LONG", "too long"}
 	errASN1NestedASN1    = &sslOSSLErr{"ASN1", sslErrRFlagCommon | 266, "", "nested asn1 error"} // ERR_R_NESTED_ASN1_ERROR
 	errASN1FieldMissing  = &sslOSSLErr{"ASN1", 121, "FIELD_MISSING", "field missing"}
 	errSSLPEMLib         = &sslOSSLErr{"SSL", sslErrRFlagCommon | 9, "", "PEM lib"}
@@ -97,16 +106,58 @@ var (
 	errSSLCAKeyTooSmall  = &sslOSSLErr{"SSL", 397, "CA_KEY_TOO_SMALL", "ca key too small"}
 )
 
-// sslBIO is a read-only memory or file BIO.
+// sslBIO is a read-only memory BIO (data), or a file BIO (file), which
+// reads the file as its lines are asked for.
 type sslBIO struct {
-	data   []byte
-	pos    int
-	isFile bool
+	data []byte
+	pos  int
+
+	f       *os.File
+	file    *bufio.Reader
+	readErr error // the error of the last failed read: errno
+}
+
+// sslOpenFile is BIO_new_file(path, "r"), or "rb" on Windows: the error
+// is the system error of opening the file.
+func sslOpenFile(path string) (*sslBIO, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return &sslBIO{f: f, file: bufio.NewReader(f)}, nil
+}
+
+// close is BIO_free of a file BIO.
+func (b *sslBIO) close() {
+	if b.f != nil {
+		b.f.Close()
+	}
 }
 
 // gets is BIO_gets(bp, buf, size): at most size-1 octets, up to and
-// including a newline. A file BIO (fgets) reports strlen of what it read.
+// including a newline. A memory BIO returns them all (mem_gets); a file
+// BIO reads them with fgets and returns them up to the first NUL
+// (file_gets), and nothing where fgets fails.
 func (b *sslBIO) gets(size int) []byte {
+	if b.file != nil {
+		var line []byte
+		for len(line) < size-1 {
+			c, err := b.file.ReadByte()
+			if err != nil {
+				if err != io.EOF {
+					/* fgets returns NULL on a read error */
+					b.readErr = err
+					return nil
+				}
+				break
+			}
+			line = append(line, c)
+			if c == '\n' {
+				break
+			}
+		}
+		return sslCStr(line)
+	}
 	if b.pos >= len(b.data) {
 		return nil
 	}
@@ -119,13 +170,37 @@ func (b *sslBIO) gets(size int) []byte {
 	}
 	line := b.data[b.pos:end]
 	b.pos = end
-	if b.isFile {
-		if k := bytes.IndexByte(line, 0); k >= 0 {
-			line = line[:k]
-		}
-	}
 	return line
 }
+
+// eof is BIO_eof of a memory BIO.
+func (b *sslBIO) eof() bool {
+	return b.pos >= len(b.data)
+}
+
+// read is BIO_read of a memory BIO: up to n octets, appended to buf.
+func (b *sslBIO) read(buf []byte, n uint64) ([]byte, uint64) {
+	if avail := uint64(len(b.data) - b.pos); n > avail {
+		n = avail
+	}
+	buf = append(buf, b.data[b.pos:b.pos+int(n)]...)
+	b.pos += int(n)
+	return buf, n
+}
+
+// sslCharIsSigned is whether char is signed in the C ABI of the platform:
+// it is on x86, MIPS, LoongArch and WebAssembly and in Apple's and
+// Microsoft's ARM ABIs, and unsigned on other ARM platforms, PowerPC,
+// s390x and RISC-V.
+var sslCharIsSigned = func() bool {
+	switch runtime.GOARCH {
+	case "386", "amd64", "mips", "mipsle", "mips64", "mips64le", "loong64", "wasm":
+		return true
+	case "arm", "arm64":
+		return runtime.GOOS == "darwin" || runtime.GOOS == "ios" || runtime.GOOS == "windows"
+	}
+	return false
+}()
 
 const (
 	pemLineSize        = 255
@@ -143,7 +218,8 @@ const (
 
 // sslSanitizeLine is sanitize_line with PEM_FLAG_EAY_COMPATIBLE, which
 // PEM_read_bio uses: strip trailing white space and control characters and
-// end the line with one newline.
+// end the line with one newline. The octets are compared with ' ' as C
+// chars, so where char is signed the octets from 0x80 are stripped too.
 func sslSanitizeLine(line []byte, firstCall bool) []byte {
 	l := append([]byte(nil), line...)
 	if firstCall {
@@ -152,7 +228,7 @@ func sslSanitizeLine(line []byte, firstCall bool) []byte {
 		}
 	}
 	n := len(l) - 1
-	for n >= 0 && l[n] <= ' ' {
+	for n >= 0 && (l[n] <= ' ' || sslCharIsSigned && l[n] >= 0x80) {
 		n--
 	}
 	return append(l[:n+1], '\n')
@@ -237,7 +313,8 @@ func sslPEMGetHeaderAndData(bp *sslBIO, name string) (header, data []byte, err e
 			/* Malformed input; short line not at end of data. */
 			return nil, nil, errPEMBadEndLine, false
 		}
-		*tmp = append(*tmp, line...)
+		/* BIO_puts writes the line up to a NUL */
+		*tmp = append(*tmp, sslCStr(line)...)
 		if gotHeader == postHeader {
 			/* 65 includes the trailing newline */
 			if len(line) > 65 {
@@ -391,43 +468,99 @@ func sslPEMReadBioEx(bp *sslBIO) (name string, header, data []byte, err error, o
 	if !ok {
 		return "", nil, nil, errPEMBadBase64, false
 	}
+	/* PEM_MALLOC of no octets returns NULL, a failure with no error */
+	if len(decoded) == 0 {
+		return "", nil, nil, nil, false
+	}
 	return name, header, decoded, nil, true
 }
 
+// sslStrspn and sslStrcspn are strspn and strcspn.
+func sslStrspn(s []byte, set string) int {
+	n := 0
+	for n < len(s) && strings.IndexByte(set, s[n]) >= 0 {
+		n++
+	}
+	return n
+}
+
+func sslStrcspn(s []byte, set string) int {
+	n := 0
+	for n < len(s) && strings.IndexByte(set, s[n]) < 0 {
+		n++
+	}
+	return n
+}
+
 // sslPEMGetEVPCipherInfo is PEM_get_EVP_CIPHER_INFO: whether the header
-// is acceptable and whether it names an encryption.
-func sslPEMGetEVPCipherInfo(header []byte) (encrypted bool, err error) {
-	h := string(header)
-	if k := strings.IndexByte(h, 0); k >= 0 {
-		h = h[:k]
+// names an encryption, with a cipher EVP_get_cipherbyname knows and the IV
+// that load_iv reads. ok is false where OpenSSL returns 0, with err nil
+// where it raises no error (a Proc-Type other than "4,").
+func sslPEMGetEVPCipherInfo(header []byte) (encrypted bool, err error, ok bool) {
+	h := sslCStr(header)
+	if len(h) == 0 || h[0] == '\n' {
+		return false, nil, true
 	}
-	if h == "" || h[0] == '\n' {
-		return false, nil
+	if !bytes.HasPrefix(h, []byte("Proc-Type:")) {
+		return false, errPEMNotProcType, false
 	}
-	if !strings.HasPrefix(h, "Proc-Type:") {
-		return false, errPEMNotProcType
-	}
-	h = strings.TrimLeft(h[len("Proc-Type:"):], " \t")
+	h = h[len("Proc-Type:"):]
+	h = h[sslStrspn(h, " \t"):]
 	if len(h) < 2 || h[0] != '4' || h[1] != ',' {
-		return false, nil
+		return false, nil, false
 	}
-	h = strings.TrimLeft(h[2:], " \t")
-	if !strings.HasPrefix(h, "ENCRYPTED") {
-		return false, errPEMNotEncrypted
+	h = h[2:]
+	h = h[sslStrspn(h, " \t"):]
+
+	/* We expect "ENCRYPTED" followed by optional white-space + line break */
+	if !bytes.HasPrefix(h, []byte("ENCRYPTED")) || sslStrspn(h[len("ENCRYPTED"):], " \t\r\n") == 0 {
+		return false, errPEMNotEncrypted, false
 	}
 	h = h[len("ENCRYPTED"):]
-	if len(h) == 0 || !strings.ContainsRune(" \t\r\n", rune(h[0])) {
-		return false, errPEMNotEncrypted
-	}
-	h = strings.TrimLeft(h, " \t\r")
+	h = h[sslStrspn(h, " \t\r"):]
 	if len(h) == 0 || h[0] != '\n' {
-		return false, errPEMShortHeader
+		return false, errPEMShortHeader, false
 	}
 	h = h[1:]
-	if !strings.HasPrefix(h, "DEK-Info:") {
-		return false, errPEMNotDekInfo
+
+	/*-
+	 * https://tools.ietf.org/html/rfc1421#section-4.6.1.3
+	 * We expect "DEK-Info: algo[,hex-parameters]"
+	 */
+	if !bytes.HasPrefix(h, []byte("DEK-Info:")) {
+		return false, errPEMNotDekInfo, false
 	}
-	return true, nil
+	h = h[len("DEK-Info:"):]
+	h = h[sslStrspn(h, " \t"):]
+
+	/*
+	 * DEK-INFO is a comma-separated combination of algorithm name and optional
+	 * parameters.
+	 */
+	n := sslStrcspn(h, " \t,")
+	ivlen, found := sslEVPGetCipherIVLength(h[:n])
+	h = h[n:]
+	h = h[sslStrspn(h, " \t"):]
+
+	if !found {
+		return false, errPEMUnsupportedEnc, false
+	}
+	if ivlen > 0 {
+		if len(h) == 0 || h[0] != ',' {
+			return false, errPEMMissingDekIV, false
+		}
+		h = h[1:]
+	} else if len(h) > 0 && h[0] == ',' {
+		return false, errPEMUnexpectedIV, false
+	}
+
+	/* load_iv */
+	for i := 0; i < ivlen*2; i++ {
+		if i >= len(h) || sslHexchar2int(h[i]) < 0 {
+			return false, errPEMBadIVChars, false
+		}
+	}
+	return true, nil, true
 }
 
 // sslPEMCheckPEM is check_pem for the names _ssl reads: nm is acceptable
@@ -457,8 +590,8 @@ func sslPEMBytesReadBio(bp *sslBIO, name string) ([]byte, error, bool) {
 		if !sslPEMCheckPEM(nm, name) {
 			continue
 		}
-		enc, err := sslPEMGetEVPCipherInfo(header)
-		if err != nil {
+		enc, err, ok := sslPEMGetEVPCipherInfo(header)
+		if !ok {
 			return nil, err, false
 		}
 		if enc {
@@ -572,7 +705,7 @@ func sslPEMX509InfoReadBio(bp *sslBIO) ([]*sslX509Info, bool) {
 			raw := len(sslCStr(header)) > 10 || name == pemStringPKCS8
 			if raw {
 				/* encrypted key data */
-				if _, err := sslPEMGetEVPCipherInfo(header); err != nil {
+				if _, _, ok := sslPEMGetEVPCipherInfo(header); !ok {
 					return nil, false
 				}
 				continue
@@ -581,8 +714,8 @@ func sslPEMX509InfoReadBio(bp *sslBIO) ([]*sslX509Info, bool) {
 			decode = func() bool { return sslParsePrivateKeyLike(keyName, data) }
 		}
 		if decode != nil {
-			enc, err := sslPEMGetEVPCipherInfo(header)
-			if err != nil || enc {
+			enc, _, ok := sslPEMGetEVPCipherInfo(header)
+			if !ok || enc {
 				return nil, false
 			}
 			if !decode() {
@@ -618,95 +751,174 @@ func sslParsePrivateKeyLike(name string, der []byte) bool {
 	return err == nil
 }
 
-// sslASN1D2iReadBio is asn1_d2i_read_bio: the next DER (or BER
-// indefinite-length) object of the BIO. A nil error with ok false is the
-// end of the data.
+// sslASN1D2iReadBio is asn1_d2i_read_bio over a memory BIO: the octets of
+// the next object, read a header at a time, an indefinite length object
+// up to the end-of-contents octets that end it. A nil error with ok false
+// is the end of the data where an object would start.
 func sslASN1D2iReadBio(bp *sslBIO) ([]byte, error, bool) {
-	start := bp.pos
-	if start >= len(bp.data) {
-		return nil, nil, false
-	}
-	var readObj func(off int) (int, error)
-	readObj = func(off int) (int, error) {
-		data := bp.data
-		p := off
-		if p >= len(data) {
-			return 0, errASN1NotEnoughData
+	const (
+		headerSize       = 2         // HEADER_SIZE
+		chunkInitialSize = 16 * 1024 // ASN1_CHUNK_INITIAL_SIZE
+	)
+	var b []byte
+	want := uint64(headerSize)
+	var eos uint32
+	var off, length uint64
+
+	for {
+		diff := length - off
+		if want >= diff {
+			want -= diff
+			var i uint64
+			b, i = bp.read(b, want)
+			if i == 0 {
+				/*
+				 * An EOF in the middle of an object, or while still inside
+				 * an indefinite-length constructed value awaiting its
+				 * end-of-contents octets, means the input is truncated.
+				 * Only a clean EOF at a top-level object boundary is the
+				 * normal end of input, which raises no error.
+				 */
+				if diff != 0 || eos != 0 {
+					return nil, errASN1NotEnoughData, false
+				}
+				return nil, nil, false
+			}
+			length += i
+			if i < want {
+				continue
+			}
 		}
-		constructed := data[p]&0x20 != 0
-		tag := int(data[p] & 0x1f)
-		p++
-		if tag == 0x1f {
-			tag = 0
+		/* else data already loaded */
+
+		/* make sure there is enough data for a complete header */
+		p := b[off:length]
+		q := 0
+		diff = length - off
+		if diff < 2 {
+			/* Failed sanity check */
+			return nil, errASN1NotEnoughData, false
+		}
+
+		diff--
+		q++
+		if p[0]&0x1f == 0x1f {
+			/* Multi-byte tag.  See if we have the whole thing yet */
+			i := 0
 			for {
-				if p >= len(data) {
-					return 0, errASN1NotEnoughData
+				if i > 4 {
+					/* The tag value must fit into int */
+					return nil, errASN1HeaderTooLong, false
 				}
-				c := data[p]
-				p++
-				tag = tag<<7 | int(c&0x7f)
-				if tag > 0x7fffffff>>7 {
-					return 0, errASN1HeaderTooLong
+				i++
+				diff--
+				if diff == 0 {
+					break
 				}
+				c := p[q]
+				q++
 				if c&0x80 == 0 {
 					break
 				}
 			}
-		}
-		if p >= len(data) {
-			return 0, errASN1NotEnoughData
-		}
-		lb := data[p]
-		p++
-		if lb == 0x80 {
-			if !constructed {
-				return 0, errASN1HeaderTooLong
-			}
-			for {
-				if p+2 <= len(data) && data[p] == 0 && data[p+1] == 0 {
-					return p + 2, nil
+			if diff == 0 {
+				/*
+				 * End of current data, will need at least 1 more byte for
+				 * length.  2 if the tag is still incomplete
+				 */
+				want = uint64(q) + 2
+				if p[q]&0x80 != 0 {
+					want++
 				}
-				end, err := readObj(p)
-				if err != nil {
-					return 0, err
+				continue
+			}
+		}
+
+		/* Check the length.  This should also work for indefinite length */
+		diff--
+		if p[q]&0x80 != 0 {
+			i := uint64(p[q] & 0x7f)
+			if i > uint64(sslSizeofLong) {
+				return nil, errASN1TooLong, false
+			}
+			if i > diff {
+				want = uint64(q) + i + 1
+				continue
+			}
+		}
+
+		/*
+		 * We have a complete header now, assuming we didn't hit EOF. Parse
+		 * the tag and length
+		 */
+		h := sslASN1GetObject(p, len(p))
+		if h.reason != 0 && h.reason != sslASN1RTooLong {
+			return nil, errASN1HeaderTooLong, false
+		}
+		off += uint64(h.hdrlen) /* end of data */
+
+		if h.inf {
+			/* no data body so go round again */
+			if eos == math.MaxUint32 {
+				return nil, errASN1HeaderTooLong, false
+			}
+			eos++
+			want = headerSize
+		} else if eos != 0 && h.length == 0 && h.tag == 0 {
+			/* eos value, so go back and read another header */
+			eos--
+			if eos == 0 {
+				break
+			}
+			want = headerSize
+		} else {
+			/* suck in slen bytes of data */
+			want = h.length
+			if want > length-off {
+				chunkMax := uint64(chunkInitialSize)
+
+				want -= length - off
+				if want > math.MaxInt32 || length+want < length {
+					return nil, errASN1TooLong, false
 				}
-				p = end
+				for want > 0 {
+					/*
+					 * Read content in chunks of increasing size
+					 * so we can return an error for EOF without
+					 * having to allocate the entire content length
+					 * in one go.
+					 */
+					chunk := min(want, chunkMax)
+					want -= chunk
+					for chunk > 0 {
+						var i uint64
+						b, i = bp.read(b, chunk)
+						if i == 0 {
+							return nil, errASN1NotEnoughData, false
+						}
+						length += i
+						chunk -= i
+					}
+					if chunkMax < math.MaxInt32/2 {
+						chunkMax *= 2
+					}
+				}
 			}
+			if off+h.length < off {
+				return nil, errASN1TooLong, false
+			}
+			off += h.length
+			if eos == 0 {
+				break
+			}
+			want = headerSize
 		}
-		length := uint64(lb)
-		if lb&0x80 != 0 {
-			n := int(lb & 0x7f)
-			if p+n > len(data) {
-				return 0, errASN1NotEnoughData
-			}
-			for n > 0 && data[p] == 0 {
-				p++
-				n--
-			}
-			if n > 8 {
-				return 0, errASN1HeaderTooLong
-			}
-			length = 0
-			for ; n > 0; n-- {
-				length = length<<8 | uint64(data[p])
-				p++
-			}
-			if length > 1<<63-1 {
-				return 0, errASN1HeaderTooLong
-			}
-		}
-		if length > uint64(len(data)-p) {
-			return 0, errASN1NotEnoughData
-		}
-		return p + int(length), nil
 	}
-	end, err := readObj(start)
-	if err != nil {
-		bp.pos = len(bp.data)
-		return nil, err, false
+
+	if off > math.MaxInt32 {
+		return nil, errASN1TooLong, false
 	}
-	bp.pos = end
-	return bp.data[start:end], nil, true
+	return b[:off], nil, true
 }
 
 // sslD2iX509Bio is d2i_X509_bio.
@@ -936,27 +1148,28 @@ func (st *sslX509Store) get1CRLsLocked(name []byte) []*sslX509CRL {
 	return out
 }
 
-// sslReadFile opens and reads a file as BIO_new_file and the reads of a
-// file BIO do. The error is the system error.
-func sslReadFile(path string) (*sslBIO, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+// errnoOr is the error of a failed load of the file: the system error of
+// a read that failed (errno, which _ssl raises as an OSError when it is
+// set), else err.
+func (b *sslBIO) errnoOr(err error) error {
+	if b.readErr != nil {
+		return b.readErr
 	}
-	return &sslBIO{data: data, isFile: true}, nil
+	return err
 }
 
 // loadCertCRLFileLocked is X509_load_cert_crl_file_ex(ctx, file,
 // X509_FILETYPE_PEM): the number of objects added, and the error: an
 // *sslOSSLErr, or the system error of opening or reading the file.
 func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
-	in, err := sslReadFile(file)
+	in, err := sslOpenFile(file)
 	if err != nil {
 		return 0, err
 	}
 	inf, ok := sslPEMX509InfoReadBio(in)
+	in.close()
 	if !ok {
-		return 0, errX509PEMLib
+		return 0, in.errnoOr(errX509PEMLib)
 	}
 	count := 0
 	for _, itmp := range inf {
@@ -970,7 +1183,7 @@ func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
 		}
 	}
 	if count == 0 {
-		return 0, errX509NoCertOrCRL
+		return 0, in.errnoOr(errX509NoCertOrCRL)
 	}
 	return count, nil
 }
@@ -978,10 +1191,11 @@ func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
 // loadCertFileLocked is X509_load_cert_file_ex(ctx, file,
 // X509_FILETYPE_PEM), which the directory lookup uses.
 func (st *sslX509Store) loadCertFileLocked(file string) int {
-	in, err := sslReadFile(file)
+	in, err := sslOpenFile(file)
 	if err != nil {
 		return 0
 	}
+	defer in.close()
 	count := 0
 	for {
 		x, err := sslPEMReadBioX509(in, true)
@@ -999,10 +1213,11 @@ func (st *sslX509Store) loadCertFileLocked(file string) int {
 
 // loadCRLFileLocked is X509_load_crl_file(ctx, file, X509_FILETYPE_PEM).
 func (st *sslX509Store) loadCRLFileLocked(file string) int {
-	in, err := sslReadFile(file)
+	in, err := sslOpenFile(file)
 	if err != nil {
 		return 0
 	}
+	defer in.close()
 	count := 0
 	for {
 		crl, err := sslPEMReadBioX509CRL(in)
@@ -1205,10 +1420,15 @@ type sslAddCACertsError struct {
 func (st *sslX509Store) addCACertsLocked(data []byte, pem bool) *sslAddCACertsError {
 	biobuf := &sslBIO{data: data}
 	loaded := 0
+	wasBioEOF := false
 	var last error
 	for {
 		var cert *sslX509
 		if !pem {
+			if biobuf.eof() {
+				wasBioEOF = true
+				break
+			}
 			var ok bool
 			cert, last, ok = sslD2iX509Bio(biobuf)
 			if !ok {
@@ -1232,7 +1452,7 @@ func (st *sslX509Store) addCACertsLocked(data []byte, pem bool) *sslAddCACertsEr
 	}
 	e, _ := last.(*sslOSSLErr)
 	switch {
-	case !pem && e == errASN1HeaderTooLong:
+	case !pem && wasBioEOF:
 		/* EOF ASN1 file, not an error */
 		return nil
 	case pem && e == errPEMNoStartLine:
