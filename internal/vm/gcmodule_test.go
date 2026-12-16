@@ -86,8 +86,12 @@ for name in [m for m in dir(gc) if not m.startswith('_') and callable(getattr(gc
 `},
 	// is_tracked() of objects as they are made. The tuples are built when
 	// the code runs: CPython tracks the tuples of a code object's
-	// constants until a collection, where orochi goes by their items.
+	// constants until a collection, where orochi goes by their items. A
+	// new tuple is tracked when an item's type is a GC type, and a
+	// collection untracks it when no item can be tracked, as (int,): the
+	// collector is off, so that no collection runs as the cases are made.
 	{name: "tracked", src: `
+gc.disable()
 class C: pass
 def f(): pass
 def gen(): yield 1
