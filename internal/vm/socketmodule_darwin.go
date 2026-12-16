@@ -356,13 +356,15 @@ func socket_cstr(s cstring) (*byte, error) {
 }
 
 // socket_result is the int result of a libc call: r, or -1 with ts.errno
-// set.
+// set. An int is the low 32 bits of the register: a function of libc
+// such as sethostname returns -1 in them only (the system call stubs set
+// all 64 bits), as syscall's call of libc reads it (CMPW $-1).
 func socket_result(ts *ThreadState, r uintptr, e syscall.Errno) int {
-	if int64(r) == -1 {
+	if int32(r) == -1 {
 		ts.errno = int(e)
 		return -1
 	}
-	return int(r)
+	return int(int32(r))
 }
 
 // socket_result_ssize is the ssize_t result of a libc call.
