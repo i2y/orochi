@@ -79,11 +79,16 @@ def pump(timeout):
     buf.extend(data)
     return True
 
-def settle(start, marker, limit=30.0):
+def settle(start, marker, submitted=False, limit=30.0):
     end = time.monotonic() + limit
     want = marker.encode() if marker is not None else b''
     while time.monotonic() < end:
         new = bytes(buf[start:])
+        if submitted and want:
+            # The editor redraws the line, prompt included, at every key, and
+            # a terminal in canonical mode echoes the line: the next prompt
+            # comes after the newline that submits the line.
+            new = new[new.index(b'\n') + 1:] if b'\n' in new else b''
         if (want in new) if want else new:
             break
         if pump(end - time.monotonic()) is None:
@@ -113,8 +118,9 @@ os.close(slave)
 settle(0, '>>> ')
 for data, marker in session['steps']:
     start = len(buf)
-    os.write(master, bytes.fromhex(data))
-    settle(start, marker)
+    keys = bytes.fromhex(data)
+    os.write(master, keys)
+    settle(start, marker, keys.endswith(b'\r'))
 try:
     proc.wait(timeout=20)
 except subprocess.TimeoutExpired:
@@ -130,6 +136,9 @@ print('exit', proc.returncode)
 
 // replStep is a step of a session: keystrokes, and the text that the
 // output has once the interpreter is done with them ("" for any output).
+// After keystrokes that end with a carriage return, the text counts only
+// after the newline that submits the line, because the editor redraws the
+// prompt at every key and a canonical-mode terminal echoes the line.
 type replStep struct{ send, marker string }
 
 type replSession struct {
