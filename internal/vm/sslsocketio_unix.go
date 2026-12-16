@@ -183,13 +183,18 @@ func (e *sslEngine) feedPumpBuf() {
 	}
 }
 
-func sslRaisePumpTimeout(ts *ThreadState, kind sslOpKind, wantWrite bool) {
+// sslRaisePumpTimeout raises the TimeoutError of an operation whose socket
+// timed out. SSL_read's and SSL_write's name the call whatever it waited
+// for, as _ssl.c's read and write loops do, and SSL_shutdown's (a read
+// operation that sends: writer) name what it waited for: the write, when
+// wantWrite.
+func sslRaisePumpTimeout(ts *ThreadState, kind sslOpKind, writer, wantWrite bool) {
 	if kind == sslOpHandshake {
 		PyErr_SetString(ts, PyExc_TimeoutError, "_ssl.c:1064: The handshake operation timed out")
 		return
 	}
 	what := "read"
-	if kind == sslOpWrite || wantWrite {
+	if kind == sslOpWrite || writer && wantWrite {
 		what = "write"
 	}
 	PyErr_SetString(ts, PyExc_TimeoutError, "The "+what+" operation timed out")
@@ -395,7 +400,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if hasTimeout {
 			remaining = _PyDeadline_Get(deadline)
 			if remaining <= 0 {
-				sslRaisePumpTimeout(ts, op.kind, writeBlocked)
+				sslRaisePumpTimeout(ts, op.kind, writer, writeBlocked)
 				return sslOpResult{err: errSSLPumpRaised}, true
 			}
 		}
@@ -403,7 +408,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if writeBlocked || outputPending && (writer || e.writersActive.Load() == 0) {
 			res := sslSelect(ts, sock, 1, remaining)
 			if res == 1 {
-				sslRaisePumpTimeout(ts, op.kind, true)
+				sslRaisePumpTimeout(ts, op.kind, writer, true)
 				return sslOpResult{err: errSSLPumpRaised}, true
 			}
 			if res < 0 {
@@ -424,7 +429,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if needRead && readBlocked {
 			res := sslSelect(ts, sock, 0, remaining)
 			if res == 1 {
-				sslRaisePumpTimeout(ts, op.kind, false)
+				sslRaisePumpTimeout(ts, op.kind, writer, false)
 				return sslOpResult{err: errSSLPumpRaised}, true
 			}
 			if res < 0 {

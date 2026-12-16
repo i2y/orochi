@@ -441,3 +441,42 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
         print(version.name, 'server read', type(e).__name__, e)
 `)
 }
+
+// SSL_read that times out says "The read operation timed out" also when it
+// waited to send, as _ssl.c's read loop does: here SSL_read in init, whose
+// ClientHello a full socket cannot take.
+func TestSSLSocketTimeoutNamesTheCallSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+# SSL_read and SSL_write that time out say which call timed out, whatever
+# they waited for: here a read, write or handshake in init, whose
+# ClientHello the full socket cannot take.
+for what in ('recv', 'send', 'do_handshake', 'read then send'):
+    cc, sc = sock_contexts()
+    a, b = socket.socketpair()
+    a.setblocking(False)
+    try:
+        while True:
+            a.send(b'x' * 65536)
+    except BlockingIOError:
+        pass
+    cs = cc.wrap_socket(a, server_hostname='localhost', do_handshake_on_connect=False)
+    cs.settimeout(0.3)
+    try:
+        if what == 'recv':
+            cs.recv(10)
+        elif what == 'send':
+            cs.send(b'data')
+        elif what == 'do_handshake':
+            cs.do_handshake()
+        else:
+            try:
+                cs.recv(10)
+            except TimeoutError as e:
+                print(what, 'recv', e)
+            cs.send(b'data')
+    except Exception as e:
+        print(what, type(e).__name__, e)
+    cs.close()
+    b.close()
+`)
+}
