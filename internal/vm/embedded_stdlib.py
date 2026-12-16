@@ -161,6 +161,53 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
             rel = modpath.rpartition('/')[0]
         return _EmbeddedResourceReader(self.archive, rel)
 
+    def iter_modules(self, prefix=''):
+        # The modules and packages of this directory, as (prefix + name,
+        # ispkg), for pkgutil.iter_modules, which asks an importer that is
+        # not a FileFinder or a zipimporter for them; listed as pkgutil
+        # lists a directory of the file system (_iter_file_finder_modules).
+        rel = self.prefix.rstrip('/') or '.'
+        if _embedded_stat(rel) != 2:
+            return
+        suffixes = sorted((-len(suffix), suffix) for suffix in (
+            _bootstrap_external.SOURCE_SUFFIXES +
+            _bootstrap_external.BYTECODE_SUFFIXES +
+            _bootstrap_external.EXTENSION_SUFFIXES))
+
+        def modulename(filename):
+            # inspect.getmodulename
+            for neglen, suffix in suffixes:
+                if filename.endswith(suffix):
+                    return filename[:neglen]
+            return None
+
+        try:
+            filenames = sorted(_embedded_listdir(rel))
+        except OSError:
+            filenames = []
+        yielded = {}
+        for fn in filenames:
+            modname = modulename(fn)
+            if modname == '__init__' or modname in yielded:
+                continue
+            path = self.prefix + fn
+            ispkg = False
+            if not modname and _embedded_stat(path) == 2 and '.' not in fn:
+                modname = fn
+                try:
+                    dircontents = _embedded_listdir(path)
+                except OSError:
+                    dircontents = ()
+                for subname in dircontents:
+                    if modulename(subname) == '__init__':
+                        ispkg = True
+                        break
+                else:
+                    continue  # not a package
+            if modname and '.' not in modname:
+                yielded[modname] = 1
+                yield prefix + modname, ispkg
+
     def _embedded_pycache_path(self, rel):
         directory, sep, tail = rel.rpartition('/')
         if not tail.endswith('.py'):
