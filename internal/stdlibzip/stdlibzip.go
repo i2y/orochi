@@ -162,12 +162,6 @@ func (c *Compiler) Close() {
 // Pyc compiles source, the file name of the library, and returns its pyc
 // file: Header(source), then the marshaled code. The code's file name is
 // "<embedded stdlib>/" and name; the importer gives it the module's path.
-//
-// The bytes of the marshaled code depend on more than the source: a string
-// is marked interned when the process has interned it, and orochi interns
-// its one-character strings only when some code asks for it, so a string
-// such as the "*" of from x import * may be marked in one process and not
-// in another.
 func (c *Compiler) Pyc(name string, source []byte) ([]byte, error) {
 	ts := c.ts
 	filename := vm.PyUnicode_FromString("<embedded stdlib>/" + name)

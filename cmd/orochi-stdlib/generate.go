@@ -208,8 +208,9 @@ func libraryFiles(chosen []*choice, startup map[string]bool, pyc bool) (map[stri
 		s := size{source: len(source)}
 		if pyc {
 			// A release's stdlib.FS has the pyc files of its sources,
-			// which tools/gen-stdlib-code compiled: those are copied, so
-			// that they are the same bytes. Otherwise the source is
+			// which tools/gen-stdlib-code compiled: copying one saves
+			// compiling its source. Without one, or with one whose
+			// header holds the hash of another source, the source is
 			// compiled as tools/gen-stdlib-code compiles it.
 			pycName := stdlibzip.PycName(ch.file)
 			data, err := fs.ReadFile(stdlib.FS, pycName)
