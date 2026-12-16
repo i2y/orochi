@@ -1,0 +1,397 @@
+//go:build !orochi_nosqlite
+
+// Backup, serialization, limits and database configuration of
+// Modules/_sqlite/connection.c. See sqlite3module.go for the translation
+// notes.
+
+package vm
+
+import (
+	"math"
+
+	"modernc.org/libc"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+/* --- backup --------------------------------------------------------------- */
+
+var sqliteBackupParser = _PyArg_Parser{keywords: []string{"target", "pages", "progress", "name", "sleep"}, fname: "backup"}
+
+func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames *TupleObject) Value {
+	var buf [5]Value
+	nargs := builtinNargs(args, kwnames)
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &sqliteBackupParser, 1, 1, 0, false, buf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	unpacked = sqliteFixedArgs(unpacked, buf[:])
+	self := sqliteConnectionCAST(selfV)
+	if !PyObject_TypeCheck(unpacked[0], self.state.ConnectionType) {
+		_PyArg_BadArgument(ts, "backup", "argument 'target'", self.state.ConnectionType.TpName, unpacked[0])
+		return NULL
+	}
+	target := sqliteConnectionCAST(unpacked[0])
+	pages := -1
+	progress := Py_None
+	name := "main"
+	sleep := 0.25
+	if !unpacked[1].IsNULL() {
+		pages = PyLong_AsInt(ts, unpacked[1])
+		if pages == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+	}
+	if !unpacked[2].IsNULL() {
+		progress = unpacked[2]
+	}
+	if !unpacked[3].IsNULL() {
+		var ok bool
+		name, ok = sqliteUTF8Name(ts, "backup", unpacked[3])
+		if !ok {
+			return NULL
+		}
+	}
+	if !unpacked[4].IsNULL() {
+		sleep = PyFloat_AsDouble(ts, unpacked[4])
+		if sleep == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+	}
+
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	if !sqliteCheckConnection(ts, target) {
+		return NULL
+	}
+	if target == self {
+		PyErr_SetString(ts, PyExc_ValueError, "target cannot be the same connection instance")
+		return NULL
+	}
+	if !Is(progress, Py_None) && !PyCallable_Check(progress) {
+		PyErr_SetString(ts, PyExc_TypeError, "progress argument must be a callable")
+		return NULL
+	}
+	if pages == 0 {
+		pages = -1
+	}
+
+	tls := sqliteThreadTLS(ts)
+	zdest := sqliteCString(tls, "main")
+	zsource := sqliteCString(tls, name)
+	save := PyEval_SaveThread(ts)
+	backup := sqlite3.Xsqlite3_backup_init(tls, target.db, zdest, self.db, zsource)
+	PyEval_RestoreThread(save)
+	libc.Xfree(tls, zdest)
+	libc.Xfree(tls, zsource)
+	if backup == 0 {
+		sqliteSetErrorFromDB(ts, self.state, tls, target.db)
+		return NULL
+	}
+
+	var rc int32
+	for {
+		save = PyEval_SaveThread(ts)
+		rc = sqlite3.Xsqlite3_backup_step(tls, backup, int32(pages))
+		PyEval_RestoreThread(save)
+
+		if !Is(progress, Py_None) {
+			remaining := sqlite3.Xsqlite3_backup_remaining(tls, backup)
+			pagecount := sqlite3.Xsqlite3_backup_pagecount(tls, backup)
+			res := PyObject_Vectorcall(ts, progress,
+				[]Value{MakeInt(int64(rc)), MakeInt(int64(remaining)), MakeInt(int64(pagecount))}, nil)
+			if res.IsNULL() {
+				save = PyEval_SaveThread(ts)
+				sqlite3.Xsqlite3_backup_finish(tls, backup)
+				PyEval_RestoreThread(save)
+				return NULL
+			}
+		}
+
+		if rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED {
+			save = PyEval_SaveThread(ts)
+			sqlite3.Xsqlite3_sleep(tls, int32(sleep*1000.0))
+			PyEval_RestoreThread(save)
+		}
+		if rc != sqlite3.SQLITE_OK && rc != sqlite3.SQLITE_BUSY && rc != sqlite3.SQLITE_LOCKED {
+			break
+		}
+	}
+
+	save = PyEval_SaveThread(ts)
+	rc = sqlite3.Xsqlite3_backup_finish(tls, backup)
+	PyEval_RestoreThread(save)
+	if rc != sqlite3.SQLITE_OK {
+		sqliteSetErrorFromDB(ts, self.state, tls, target.db)
+		return NULL
+	}
+	return Py_None
+}
+
+/* --- serialize and deserialize -------------------------------------------- */
+
+var sqliteSerializeParser = _PyArg_Parser{keywords: []string{"name"}, fname: "serialize"}
+
+func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnames *TupleObject) Value {
+	var buf [1]Value
+	nargs := builtinNargs(args, kwnames)
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &sqliteSerializeParser, 0, 0, 0, false, buf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	unpacked = sqliteFixedArgs(unpacked, buf[:])
+	name := "main"
+	if len(unpacked) > 0 && !unpacked[0].IsNULL() {
+		var ok bool
+		name, ok = sqliteUTF8Name(ts, "serialize", unpacked[0])
+		if !ok {
+			return NULL
+		}
+	}
+	self := sqliteConnectionCAST(selfV)
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	tls := sqliteThreadTLS(ts)
+	zname := sqliteCString(tls, name)
+	sizep := tls.Alloc(8) // sqlite3_int64
+	flags := uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
+	save := PyEval_SaveThread(ts)
+	data := sqlite3.Xsqlite3_serialize(tls, self.db, zname, sizep, flags)
+	if data == 0 {
+		flags &^= uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
+		data = sqlite3.Xsqlite3_serialize(tls, self.db, zname, sizep, flags)
+	}
+	PyEval_RestoreThread(save)
+	size := uint64(libc.AtomicLoadNInt64(sizep, 0))
+	tls.Free(8)
+	libc.Xfree(tls, zname)
+	if data == 0 {
+		PyErr_Format(ts, asType(self.OperationalError), "unable to serialize '%s'", name)
+		return NULL
+	}
+	if size > math.MaxInt {
+		if flags&uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY) == 0 {
+			sqlite3.Xsqlite3_free(tls, data)
+		}
+		PyErr_NoMemory(ts)
+		return NULL
+	}
+	res := PyBytes_FromStringAndSize(sqliteGoStringN(data, int32(size)))
+	if flags&uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY) == 0 {
+		sqlite3.Xsqlite3_free(tls, data)
+	}
+	return res
+}
+
+var sqliteDeserializeParser = _PyArg_Parser{keywords: []string{"", "name"}, fname: "deserialize"}
+
+func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwnames *TupleObject) Value {
+	var buf [2]Value
+	nargs := builtinNargs(args, kwnames)
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &sqliteDeserializeParser, 1, 1, 0, false, buf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	unpacked = sqliteFixedArgs(unpacked, buf[:])
+	var data []byte
+	var view Py_buffer
+	haveView := false
+	if PyUnicode_Check(unpacked[0]) {
+		s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(unpacked[0]))
+		if !ok {
+			return NULL
+		}
+		data = []byte(s)
+	} else {
+		if PyObject_GetBuffer(ts, unpacked[0], &view, PyBUF_SIMPLE) != 0 {
+			return NULL
+		}
+		haveView = true
+		data = view.Buf[:view.Len]
+	}
+	name := "main"
+	if len(unpacked) > 1 && !unpacked[1].IsNULL() {
+		var ok bool
+		name, ok = sqliteUTF8Name(ts, "deserialize", unpacked[1])
+		if !ok {
+			if haveView {
+				PyBuffer_Release(ts, &view)
+			}
+			return NULL
+		}
+	}
+
+	self := sqliteConnectionCAST(selfV)
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		if haveView {
+			PyBuffer_Release(ts, &view)
+		}
+		return NULL
+	}
+	tls := sqliteThreadTLS(ts)
+	size := uint64(len(data))
+	bufptr := sqlite3.Xsqlite3_malloc64(tls, size)
+	if bufptr == 0 {
+		if haveView {
+			PyBuffer_Release(ts, &view)
+		}
+		return PyErr_NoMemory(ts)
+	}
+	if len(data) != 0 {
+		copy(libc.GoBytes(bufptr, len(data)), data)
+	}
+	zname := sqliteCString(tls, name)
+	flags := uint32(sqlite3.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.SQLITE_DESERIALIZE_RESIZEABLE)
+	save := PyEval_SaveThread(ts)
+	rc := sqlite3.Xsqlite3_deserialize(tls, self.db, zname, bufptr, sqlite3.Tsqlite3_int64(size), sqlite3.Tsqlite3_int64(size), flags)
+	PyEval_RestoreThread(save)
+	libc.Xfree(tls, zname)
+	if haveView {
+		PyBuffer_Release(ts, &view)
+	}
+	if rc != sqlite3.SQLITE_OK {
+		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		return NULL
+	}
+	return Py_None
+}
+
+/* --- limits --------------------------------------------------------------- */
+
+func sqliteSetlimitImpl(ts *ThreadState, self *sqliteConnection, category, limit int) Value {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	old := sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), self.db, int32(category), int32(limit))
+	if old < 0 {
+		PyErr_SetString(ts, asType(self.ProgrammingError), "'category' is out of bounds")
+		return NULL
+	}
+	return MakeInt(int64(old))
+}
+
+func sqliteConnectionSetlimit(ts *ThreadState, selfV Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "setlimit", len(args), 2, 2) {
+		return NULL
+	}
+	category := PyLong_AsInt(ts, args[0])
+	if category == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	limit := PyLong_AsInt(ts, args[1])
+	if limit == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return sqliteSetlimitImpl(ts, sqliteConnectionCAST(selfV), category, limit)
+}
+
+func sqliteConnectionGetlimit(ts *ThreadState, selfV, arg Value) Value {
+	category := PyLong_AsInt(ts, arg)
+	if category == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return sqliteSetlimitImpl(ts, sqliteConnectionCAST(selfV), category, -1)
+}
+
+/* --- configuration --------------------------------------------------------- */
+
+func sqliteIsIntConfig(op int) bool {
+	switch int32(op) {
+	case sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY,
+		sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER,
+		sqlite3.SQLITE_DBCONFIG_ENABLE_FTS3_TOKENIZER,
+		sqlite3.SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION,
+		sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+		sqlite3.SQLITE_DBCONFIG_ENABLE_QPSG,
+		sqlite3.SQLITE_DBCONFIG_TRIGGER_EQP,
+		sqlite3.SQLITE_DBCONFIG_RESET_DATABASE,
+		sqlite3.SQLITE_DBCONFIG_DEFENSIVE,
+		sqlite3.SQLITE_DBCONFIG_WRITABLE_SCHEMA,
+		sqlite3.SQLITE_DBCONFIG_DQS_DDL,
+		sqlite3.SQLITE_DBCONFIG_DQS_DML,
+		sqlite3.SQLITE_DBCONFIG_LEGACY_ALTER_TABLE,
+		sqlite3.SQLITE_DBCONFIG_ENABLE_VIEW,
+		sqlite3.SQLITE_DBCONFIG_LEGACY_FILE_FORMAT,
+		sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA:
+		return true
+	default:
+		return false
+	}
+}
+
+// sqliteDBConfigBool is sqlite3_db_config(db, op, enable, &actual).
+func sqliteDBConfigBool(tls *libc.TLS, db uintptr, op, enable int) (int32, int) {
+	const vaSlot = 8
+	va := libc.Xmalloc(tls, typesSizeT(2*vaSlot))
+	if va == 0 {
+		return sqlite3.SQLITE_NOMEM, 0
+	}
+	actualp := tls.Alloc(8) // int
+	rc := sqlite3.Xsqlite3_db_config(tls, db, int32(op), libc.VaList(va, int32(enable), actualp))
+	actual := int(libc.AtomicLoadNInt32(actualp, 0))
+	tls.Free(8)
+	libc.Xfree(tls, va)
+	return rc, actual
+}
+
+func sqliteConnectionSetconfigImpl(ts *ThreadState, self *sqliteConnection, op, enable int) Value {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	if !sqliteIsIntConfig(op) {
+		PyErr_Format(ts, PyExc_ValueError, "unknown config 'op': %d", op)
+		return NULL
+	}
+	tls := sqliteThreadTLS(ts)
+	rc, actual := sqliteDBConfigBool(tls, self.db, op, enable)
+	if rc != sqlite3.SQLITE_OK {
+		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		return NULL
+	}
+	if enable != actual {
+		PyErr_SetString(ts, asType(self.OperationalError), "Unable to set config")
+		return NULL
+	}
+	return Py_None
+}
+
+func sqliteConnectionSetconfig(ts *ThreadState, selfV Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "setconfig", len(args), 1, 2) {
+		return NULL
+	}
+	op := PyLong_AsInt(ts, args[0])
+	if op == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	enable := 1
+	if len(args) == 2 {
+		enable = PyObject_IsTrue(ts, args[1])
+		if enable < 0 {
+			return NULL
+		}
+	}
+	return sqliteConnectionSetconfigImpl(ts, sqliteConnectionCAST(selfV), op, enable)
+}
+
+func sqliteConnectionGetconfig(ts *ThreadState, selfV, arg Value) Value {
+	op := PyLong_AsInt(ts, arg)
+	if op == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	self := sqliteConnectionCAST(selfV)
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	if !sqliteIsIntConfig(op) {
+		PyErr_Format(ts, PyExc_ValueError, "unknown config 'op': %d", op)
+		return NULL
+	}
+	tls := sqliteThreadTLS(ts)
+	rc, current := sqliteDBConfigBool(tls, self.db, op, -1)
+	if rc != sqlite3.SQLITE_OK {
+		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		return NULL
+	}
+	return PyBool_FromLong(current != 0)
+}

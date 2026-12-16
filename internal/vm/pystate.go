@@ -6,6 +6,7 @@ package vm
 import (
 	"errors"
 	"sync/atomic"
+	"unsafe"
 	"weak"
 )
 
@@ -204,6 +205,12 @@ type ThreadState struct {
 	// holdsGil is set while the thread state holds the GIL (CPython's
 	// holds_gil).
 	holdsGil bool
+
+	// sqliteTLS is the modernc.org/libc TLS of this thread when _sqlite3 is
+	// in use (orochi's; sqlite3module.go). It is an unsafe.Pointer so the
+	// interpreter core does not import libc in orochi_nosqlite builds; it
+	// still is a GC-scanned pointer, written only by this thread.
+	sqliteTLS unsafe.Pointer
 
 	// whence says what made the thread state (_PyThreadState_WHENCE_*).
 	whence int

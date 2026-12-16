@@ -1,0 +1,460 @@
+//go:build !orochi_nosqlite
+
+// The object types of Modules/_sqlite: PrepareProtocol and Row here,
+// Connection, Cursor, Statement and Blob in their own files. See
+// sqlite3module.go for the translation notes.
+
+package vm
+
+import (
+	"strings"
+	"sync"
+
+	"modernc.org/libc"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+/* --- PrepareProtocol ------------------------------------------------------ */
+
+type sqlitePrepareProtocol struct {
+	Object
+}
+
+var sqlitePrepareProtocolType TypeObject
+
+func sqlitePrepareProtocolInit(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
+	return 0
+}
+
+/* --- Statement ------------------------------------------------------------- */
+
+// sqliteStatement is pysqlite_Statement. Its handle lives in a
+// sqliteStmtState of its own, which the connection's set of statements and
+// the statement's Go cleanup refer to without keeping the statement object
+// alive.
+type sqliteStatement struct {
+	Object
+	*sqliteStmtState
+}
+
+// sqliteStmtState is the SQLite side of a statement: its libc handle, which
+// stmt_dealloc finalizes (here the Go cleanup of the statement object, or
+// the closing of the connection, whichever comes first), and the cursor
+// that uses it.
+type sqliteStmtState struct {
+	st    uintptr
+	isDML int
+	// ownerToken is the token of the cursor currently using the statement.
+	// It is Python-level state, unlike sqlite3_stmt_busy: it stays set while
+	// the owning cursor is inside sqlite3_step with the GIL detached, so a
+	// second cursor cannot take the same cached statement in that window,
+	// and closing the connection does not finalize it.
+	ownerToken uint64
+	set        *sqliteStmtSet
+}
+
+// sqliteStmtSet holds the statements of one database handle that are not
+// finalized, so that closing the connection can finalize those no cursor
+// uses: in CPython, Py_CLEAR(self->statement_cache) frees them, as nothing
+// else refers to them. It holds the states, not the statement objects, so
+// the objects are freed when the program drops them.
+type sqliteStmtSet struct {
+	mu sync.Mutex
+	m  map[*sqliteStmtState]struct{}
+}
+
+func (set *sqliteStmtSet) add(s *sqliteStmtState) {
+	set.mu.Lock()
+	if set.m == nil {
+		set.m = make(map[*sqliteStmtState]struct{})
+	}
+	set.m[s] = struct{}{}
+	set.mu.Unlock()
+}
+
+func (set *sqliteStmtSet) remove(s *sqliteStmtState) {
+	set.mu.Lock()
+	delete(set.m, s)
+	set.mu.Unlock()
+}
+
+// finalizeIdle finalizes the statements of the set that no cursor uses. A
+// statement that a cursor uses keeps the database handle (a zombie after
+// sqlite3_close_v2) until the cursor drops it, as in CPython; finalizing it
+// here would free a handle that another thread may be stepping.
+func (set *sqliteStmtSet) finalizeIdle(ts *ThreadState) {
+	if set == nil {
+		return
+	}
+	set.mu.Lock()
+	var idle []*sqliteStmtState
+	for s := range set.m {
+		if s.ownerToken == 0 {
+			idle = append(idle, s)
+		}
+	}
+	set.mu.Unlock()
+	for _, s := range idle {
+		// Finalizing one releases the GIL: a cursor may take another
+		// meanwhile.
+		if s.ownerToken == 0 {
+			sqliteStmtFinalize(ts, s)
+		}
+	}
+}
+
+var sqliteStatementType TypeObject
+
+func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Value) *sqliteStatement {
+	state := connection.state
+	if !PyUnicode_Check(sql) {
+		PyErr_SetString(ts, PyExc_TypeError, "operation parameter must be str")
+		return nil
+	}
+	sqlC, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(sql))
+	if !ok {
+		return nil
+	}
+	tls := sqliteThreadTLS(ts)
+	db := connection.db
+	maxLength := sqlite3.Xsqlite3_limit(tls, db, sqlite3.SQLITE_LIMIT_SQL_LENGTH, -1)
+	if len(sqlC) > int(maxLength) {
+		PyErr_SetString(ts, asType(connection.state.DataError), "query string is too large")
+		return nil
+	}
+	if strings.IndexByte(sqlC, 0) >= 0 {
+		PyErr_SetString(ts, asType(connection.state.ProgrammingError),
+			"the query contains a null character")
+		return nil
+	}
+
+	csql := sqliteCString(tls, sqlC)
+	out := tls.Alloc(2 * sqlitePtrBytes)
+	save := PyEval_SaveThread(ts)
+	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sqlC)+1), out, out+sqlitePtrSize)
+	PyEval_RestoreThread(save)
+	stmt, tail := sqliteLoadPtr(out), sqliteLoadPtr(out+sqlitePtrSize)
+	tls.Free(2 * sqlitePtrBytes)
+	tailOff := len(sqlC)
+	if tail != 0 && tail >= csql && tail-csql <= uintptr(len(sqlC)) {
+		tailOff = int(tail - csql)
+	}
+	libc.Xfree(tls, csql)
+	if rc != sqlite3.SQLITE_OK {
+		sqliteSetErrorFromDB(ts, state, tls, db)
+		return nil
+	}
+	if sqliteLStripSQL(sqlC[tailOff:]) != "" {
+		PyErr_SetString(ts, asType(connection.state.ProgrammingError),
+			"You can only execute one statement at a time.")
+		save = PyEval_SaveThread(ts)
+		sqlite3.Xsqlite3_finalize(tls, stmt)
+		PyEval_RestoreThread(save)
+		return nil
+	}
+
+	// Determine if the statement is a DML statement. SELECT is the only
+	// exception. See #9924. (PyOS_strnicmp: ASCII case folding.)
+	isDML := 0
+	if p := sqliteLStripSQL(sqlC); sqliteHasPrefixFold(p, "insert") ||
+		sqliteHasPrefixFold(p, "update") || sqliteHasPrefixFold(p, "delete") ||
+		sqliteHasPrefixFold(p, "replace") {
+		isDML = 1
+	}
+
+	v := PyType_GenericAlloc(ts, state.StatementType, 0)
+	self := cast[sqliteStatement](v.O)
+	self.sqliteStmtState = &sqliteStmtState{st: stmt, isDML: isDML, set: connection.stmts}
+	connection.stmts.add(self.sqliteStmtState)
+	sqliteOnCollect(ts, v, sqliteStmtFinalize, self.sqliteStmtState)
+	return self
+}
+
+// sqliteHasPrefixFold reports whether s begins with the lower-case ASCII
+// word prefix, ignoring ASCII case (PyOS_strnicmp).
+func sqliteHasPrefixFold(s, prefix string) bool {
+	if len(s) < len(prefix) {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		c := s[i]
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != prefix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// sqliteLStripSQL strips leading whitespace and comments, as statement.c's
+// lstrip_sql does. It returns "" when only whitespace and comments remain.
+func sqliteLStripSQL(sql string) string {
+	for i := 0; i < len(sql); i++ {
+		switch sql[i] {
+		case ' ', '\t', '\f', '\n', '\r':
+		case '-':
+			if i+1 < len(sql) && sql[i+1] == '-' {
+				i += 2
+				for i < len(sql) && sql[i] != '\n' {
+					i++
+				}
+				if i >= len(sql) {
+					return ""
+				}
+				i--
+			} else {
+				return sql[i:]
+			}
+		case '/':
+			if i+1 < len(sql) && sql[i+1] == '*' {
+				i += 2
+				for i < len(sql) && (sql[i] != '*' || i+1 >= len(sql) || sql[i+1] != '/') {
+					i++
+				}
+				if i >= len(sql) {
+					return ""
+				}
+				i++
+			} else {
+				return sql[i:]
+			}
+		default:
+			return sql[i:]
+		}
+	}
+	return ""
+}
+
+func sqliteStatementReset(ts *ThreadState, self *sqliteStatement) int32 {
+	return sqliteStmtReset(ts, self.sqliteStmtState)
+}
+
+// sqliteStmtReset is stmt_reset.
+func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
+	if s.st == 0 {
+		return sqlite3.SQLITE_OK
+	}
+	tls := sqliteThreadTLS(ts)
+	save := PyEval_SaveThread(ts)
+	rc := sqlite3.Xsqlite3_reset(tls, s.st)
+	PyEval_RestoreThread(save)
+	return rc
+}
+
+// sqliteStmtFinalize finalizes the handle of s, once: stmt_dealloc, which
+// the Go cleanup of a collected statement runs.
+func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
+	if s.st == 0 {
+		return
+	}
+	st := s.st
+	s.st = 0
+	s.set.remove(s)
+	tls := sqliteThreadTLS(ts)
+	save := PyEval_SaveThread(ts)
+	sqlite3.Xsqlite3_finalize(tls, st)
+	PyEval_RestoreThread(save)
+}
+
+/* --- Row ------------------------------------------------------------------- */
+
+type sqliteRow struct {
+	Object
+	data        Value
+	description Value
+}
+
+var sqliteRowType TypeObject
+
+func sqliteRowNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	state := sqlite_get_state(ts)
+	baseTp := state.RowType
+	if (typ == baseTp || isFunc(typ.TpInit, baseTp.TpInit)) && !_PyArg_NoKeywords(ts, "Row", kwds) {
+		return NULL
+	}
+	var cursor, data Value
+	if !PyArg_UnpackTuple(ts, args, "Row", 2, 2, &cursor, &data) {
+		return NULL
+	}
+	if !PyObject_TypeCheck(cursor, state.CursorType) {
+		PyErr_Format(ts, PyExc_TypeError, "Row() argument 1 must be sqlite3.Cursor, not %.200s", Py_TYPE(cursor).TpName)
+		return NULL
+	}
+	if !PyTuple_Check(data) {
+		PyErr_Format(ts, PyExc_TypeError, "Row() argument 2 must be tuple, not %.200s", Py_TYPE(data).TpName)
+		return NULL
+	}
+	v := PyType_GenericAlloc(ts, typ, 0)
+	row := cast[sqliteRow](v.O)
+	row.data = data
+	row.description = cast[sqliteCursor](cursor.O).description
+	return v
+}
+
+func sqliteRowItem(ts *ThreadState, op Value, idx int) Value {
+	self := cast[sqliteRow](op.O)
+	return PyTuple_GetItem(ts, self.data, idx)
+}
+
+func sqliteEqualIgnoreCase(ts *ThreadState, left, right Value) int {
+	eq := PyObject_RichCompareBool(ts, left, right, Py_EQ)
+	if eq != 0 {
+		return eq
+	}
+	if !PyUnicode_Check(left) || !PyUnicode_Check(right) {
+		return 0
+	}
+	l, r := asStr(left), asStr(right)
+	if !PyUnicode_IS_ASCII(l) || !PyUnicode_IS_ASCII(r) {
+		return 0
+	}
+	if PyUnicode_GET_LENGTH(l) != PyUnicode_GET_LENGTH(r) {
+		return 0
+	}
+	ld, rd := PyUnicode_1BYTE_DATA(l), PyUnicode_1BYTE_DATA(r)
+	for i := range ld {
+		if Py_TOLOWER(ld[i]) != Py_TOLOWER(rd[i]) {
+			return 0
+		}
+	}
+	return 1
+}
+
+func sqliteRowSubscript(ts *ThreadState, op, idx Value) Value {
+	self := cast[sqliteRow](op.O)
+	if PyLong_Check(idx) {
+		i := PyNumber_AsSsize_t(ts, idx, PyExc_IndexError)
+		if i == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		if i < 0 {
+			i += PyTuple_GET_SIZE(asTuple(self.data))
+		}
+		return PyTuple_GetItem(ts, self.data, i)
+	}
+	if PyUnicode_Check(idx) {
+		if Is(self.description, Py_None) {
+			PyErr_Format(ts, PyExc_IndexError, "No item with key %R", idx)
+			return NULL
+		}
+		nitems := PyTuple_GET_SIZE(asTuple(self.description))
+		for i := 0; i < nitems; i++ {
+			descr := PyTuple_GET_ITEM(asTuple(self.description), i)
+			name := PyTuple_GET_ITEM(asTuple(descr), 0)
+			eq := sqliteEqualIgnoreCase(ts, idx, name)
+			if eq < 0 {
+				return NULL
+			}
+			if eq != 0 {
+				return PyTuple_GetItem(ts, self.data, i)
+			}
+		}
+		PyErr_SetString(ts, PyExc_IndexError, "No item with that key")
+		return NULL
+	}
+	if PySlice_Check(idx) {
+		return PyObject_GetItem(ts, self.data, idx)
+	}
+	PyErr_SetString(ts, PyExc_IndexError, "Index must be int or string")
+	return NULL
+}
+
+func sqliteRowLength(ts *ThreadState, op Value) int {
+	return PyTuple_GET_SIZE(asTuple(cast[sqliteRow](op.O).data))
+}
+
+func sqliteRowKeys(ts *ThreadState, self Value) Value {
+	row := cast[sqliteRow](self.O)
+	list := PyList_New(0).value()
+	if Is(row.description, Py_None) {
+		return list
+	}
+	nitems := PyTuple_GET_SIZE(asTuple(row.description))
+	for i := 0; i < nitems; i++ {
+		descr := PyTuple_GET_ITEM(asTuple(row.description), i)
+		name := PyTuple_GET_ITEM(asTuple(descr), 0)
+		if PyList_Append(ts, list, name) < 0 {
+			return NULL
+		}
+	}
+	return list
+}
+
+func sqliteRowIter(ts *ThreadState, op Value) Value {
+	return PyObject_GetIter(ts, cast[sqliteRow](op.O).data)
+}
+
+func sqliteRowHash(ts *ThreadState, op Value) Py_hash_t {
+	self := cast[sqliteRow](op.O)
+	return PyObject_Hash(ts, self.description) ^ PyObject_Hash(ts, self.data)
+}
+
+func sqliteRowRichcompare(ts *ThreadState, op, other Value, opid int) Value {
+	if opid != Py_EQ && opid != Py_NE {
+		return Py_NotImplemented
+	}
+	self := cast[sqliteRow](op.O)
+	state := sqlite_get_state(ts)
+	if PyObject_TypeCheck(other, state.RowType) {
+		otherRow := cast[sqliteRow](other.O)
+		eq := PyObject_RichCompareBool(ts, self.description, otherRow.description, Py_EQ)
+		if eq < 0 {
+			return NULL
+		}
+		if eq != 0 {
+			return PyObject_RichCompare(ts, self.data, otherRow.data, opid)
+		}
+		return PyBool_FromLong(opid != Py_EQ)
+	}
+	return Py_NotImplemented
+}
+
+var sqliteRowMethods = []PyMethodDef{
+	{MlName: "keys", MlMeth: methNoargs(sqliteRowKeys), MlFlags: METH_NOARGS, MlDoc: "keys($self, /)\n--\n\nReturns the keys of the row."},
+}
+
+func init() {
+	sqlitePrepareProtocolType = TypeObject{
+		TpName:      "sqlite3.PrepareProtocol",
+		TpBasicsize: 16,
+		TpInit:      sqlitePrepareProtocolInit,
+		// orochi: a heap type made from a spec inherits object's tp_new;
+		// a static type whose base is object would get
+		// Py_TPFLAGS_DISALLOW_INSTANTIATION instead (type_ready_set_new),
+		// so the type names object_new itself (which adds __new__ to its
+		// __dict__, where CPython's has none), as io's _IOBase does.
+		TpNew:   object_new,
+		TpDoc:   "PEP 246 style object adaption protocol type.",
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
+		layout:  layoutOf[sqlitePrepareProtocol](0),
+	}
+	sqliteStatementType = TypeObject{
+		TpName:      "sqlite3.Statement",
+		TpBasicsize: 24,
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
+		layout: layoutOf[sqliteStatement](0),
+	}
+	sqliteRowType = TypeObject{
+		TpName:        "sqlite3.Row",
+		TpBasicsize:   32,
+		TpHash:        sqliteRowHash,
+		TpMethods:     sqliteRowMethods,
+		TpRichcompare: sqliteRowRichcompare,
+		TpIter:        sqliteRowIter,
+		TpNew:         sqliteRowNew,
+		PyMappingMethods: PyMappingMethods{
+			MpLength:    sqliteRowLength,
+			MpSubscript: sqliteRowSubscript,
+		},
+		PySequenceMethods: PySequenceMethods{
+			SqLength: sqliteRowLength,
+			SqItem:   sqliteRowItem,
+		},
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
+			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
+		layout: layoutOf[sqliteRow](0),
+	}
+}

@@ -1,0 +1,920 @@
+//go:build !orochi_nosqlite
+
+// Translates Modules/_sqlite/module.c, microprotocols.c, prepare_protocol.c,
+// util.c and the generated argument parsing of Modules/_sqlite/clinic/module.c.h
+// of CPython 3.14.6: the built-in module _sqlite3, over the C API of
+// modernc.org/sqlite/lib (a Go translation of SQLite 3.54.1).
+//
+// orochi: how this differs from CPython:
+//   - SQLite is modernc.org/sqlite/lib rather than the native library. The
+//     module never goes through database/sql or the package's driver: it
+//     calls sqlite3_* through lib.Xsqlite3_* with modernc.org/libc TLS and
+//     memory. Loading native extensions is impossible, as with a CPython
+//     built with SQLITE_OMIT_LOAD_EXTENSION.
+//   - The types (sqlite3.Connection, sqlite3.Cursor, sqlite3.Row,
+//     sqlite3.Blob and sqlite3.PrepareProtocol) are static types shared by
+//     all interpreters, as zlib's are (zlibmodule.go). CPython 3.14 makes
+//     them heap types per module object with PyType_FromModuleAndSpec,
+//     which orochi does not have. So their __flags__ lack
+//     Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__, and every
+//     _sqlite3 module object of every interpreter has the same types.
+//     sqlite3.Statement is not in the module namespace, as in CPython.
+//   - The module state is one per interpreter, made by sqlite_get_state
+//     (see zlibmodule.go for the pattern), so a second _sqlite3 module
+//     object of an interpreter shares the first one's exception types and
+//     adapter/converter registries.
+//   - Deallocation (finalize.go). A Connection has CPython's tp_finalize
+//     (connection_finalize: a ResourceWarning for an unclosed database,
+//     then connection_close), run when Go finds it unreachable or at exit.
+//     A statement, cursor or Blob has no finalizer; what its tp_dealloc
+//     releases (stmt_dealloc finalizes the statement, cursor_clear resets
+//     the statement that the cursor still reads, blob_dealloc closes the
+//     handle) is released by a Go cleanup that queues the release on the
+//     interpreter's finalizer queue (sqliteOnCollect). The cleanups hold
+//     cells (sqliteStmtState, sqliteCursorRelease, sqliteBlobHandle), not
+//     the objects. close() and a second __init__ finalize the statements
+//     that no cursor is using, as dropping the cache frees them in CPython;
+//     the rest are finalized when their cursors drop them.
+//   - CPython's statement cache wraps the connection itself
+//     (lru_cache(maxsize)(connection)), a reference cycle that its collector
+//     frees. Go never frees a cycle that contains an object with a
+//     finalizer, so here the cache wraps a function that calls the
+//     connection through a weak pointer (sqliteConnectionCaller). A
+//     connection in a cycle of the program's own (a trace callback that
+//     refers to it) is finalized at exit, like any object with a finalizer
+//     in a cycle.
+//   - A statement that leaves the cache while no cursor uses it is
+//     finalized at the next Go collection rather than at once, so a program
+//     that runs many distinct SQL strings holds more SQLite memory between
+//     collections.
+//   - libc memory that SQLite writes through an out-parameter (the
+//     sqlite3** of sqlite3_open_v2, the sqlite3_stmt** and tail of
+//     sqlite3_prepare_v2, ...) is allocated on the libc TLS stack
+//     (tls.Alloc), never taken from a Go variable: a goroutine's stack moves
+//     when it grows, which would leave SQLite writing to a stale address.
+//   - libc TLS is per Python thread, not per connection: sqlite3's
+//     serialized connection mutex knows its owner by the TLS, and a Python
+//     callback that reenters SQLite on the connection must look like the
+//     same thread. TLS objects are closed when their thread state becomes
+//     unreachable. sqlite3_interrupt uses a fresh TLS, as the modernc.org
+//     driver does, because it may run while another thread uses the
+//     connection's caller TLS.
+//   - SQLite mutexes are the GIL-aware implementation of sqlite3mutex.go.
+//     SQLite may call Python while holding one; a contended mutex entry
+//     therefore drops the GIL before blocking, avoiding the opposite-order
+//     wait that otherwise deadlocks shared check_same_thread=False
+//     connections. Uncontended and already-owned recursive entries do not
+//     yield.
+//   - CPython's callback_context is a C allocation with a reference count
+//     because SQLite owns it until it destroys the registered function.
+//     Here callback contexts are Go values in a process-wide table keyed by
+//     the numeric user-data passed to SQLite; the destructor callback
+//     removes them. sqlite3_create_function_v2 and sqlite3_close_v2 do not
+//     run Python code.
+
+package vm
+
+import (
+	"runtime"
+	"strings"
+	"sync"
+	"unsafe"
+	"weak"
+
+	"modernc.org/libc"
+	"modernc.org/libc/sys/types"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+const (
+	sqlitePARSE_DECLTYPES            = 1
+	sqlitePARSE_COLNAMES             = 2
+	sqliteLEGACY_TRANSACTION_CONTROL = -1
+)
+
+const (
+	sqliteAUTOCOMMIT_LEGACY   = sqliteLEGACY_TRANSACTION_CONTROL
+	sqliteAUTOCOMMIT_ENABLED  = 1
+	sqliteAUTOCOMMIT_DISABLED = 0
+)
+
+// sqliteState is the state of the _sqlite3 module (orochi: one per
+// interpreter).
+type sqliteState struct {
+	Warning           Value
+	Error             Value
+	InterfaceError    Value
+	DatabaseError     Value
+	InternalError     Value
+	OperationalError  Value
+	ProgrammingError  Value
+	IntegrityError    Value
+	DataError         Value
+	NotSupportedError Value
+
+	BlobType            *TypeObject
+	ConnectionType      *TypeObject
+	CursorType          *TypeObject
+	PrepareProtocolType *TypeObject
+	RowType             *TypeObject
+	StatementType       *TypeObject
+
+	converters               Value
+	lruCache                 Value
+	psycoAdapters            Value
+	baseTypeAdapted          bool
+	enableCallbackTracebacks int
+
+	strAdapt         Value
+	strConform       Value
+	strExecutescript Value
+	strFinalize      Value
+	strInverse       Value
+	strStep          Value
+	strUpper         Value
+	strValue         Value
+}
+
+var sqliteStates struct {
+	sync.Mutex
+	m map[weak.Pointer[Interpreter]]*sqliteState
+}
+
+// sqlite_get_state returns the state of the _sqlite3 module of the
+// interpreter of ts, making it the first time. orochi: this stands for
+// CPython's PyType_GetModuleState and PyType_GetModule, which static types
+// cannot use (see zlibmodule.go).
+func sqlite_get_state(ts *ThreadState) *sqliteState {
+	interp := ts.interp
+	key := weak.Make(interp)
+	sqliteStates.Lock()
+	state := sqliteStates.m[key]
+	sqliteStates.Unlock()
+	if state != nil {
+		return state
+	}
+
+	state = &sqliteState{
+		BlobType:            &sqliteBlobType,
+		ConnectionType:      &sqliteConnectionType,
+		CursorType:          &sqliteCursorType,
+		PrepareProtocolType: &sqlitePrepareProtocolType,
+		RowType:             &sqliteRowType,
+		StatementType:       &sqliteStatementType,
+	}
+	makeExc := func(name string, base Value) Value {
+		v := PyErr_NewException(ts, "sqlite3."+name, base, nil)
+		if v.IsNULL() {
+			panic("orochi: cannot make sqlite3." + name + ": " + formatExceptionForPanic(ts))
+		}
+		return v
+	}
+	state.Error = makeExc("Error", typeValue(PyExc_Exception))
+	state.Warning = makeExc("Warning", typeValue(PyExc_Exception))
+	state.InterfaceError = makeExc("InterfaceError", state.Error)
+	state.DatabaseError = makeExc("DatabaseError", state.Error)
+	state.InternalError = makeExc("InternalError", state.DatabaseError)
+	state.OperationalError = makeExc("OperationalError", state.DatabaseError)
+	state.ProgrammingError = makeExc("ProgrammingError", state.DatabaseError)
+	state.IntegrityError = makeExc("IntegrityError", state.DatabaseError)
+	state.DataError = makeExc("DataError", state.DatabaseError)
+	state.NotSupportedError = makeExc("NotSupportedError", state.DatabaseError)
+
+	state.converters = PyDict_New()
+	state.psycoAdapters = PyDict_New()
+	state.strAdapt = PyUnicode_FromString("__adapt__")
+	state.strConform = PyUnicode_FromString("__conform__")
+	state.strExecutescript = PyUnicode_FromString("executescript")
+	state.strFinalize = PyUnicode_FromString("finalize")
+	state.strInverse = PyUnicode_FromString("inverse")
+	state.strStep = PyUnicode_FromString("step")
+	state.strUpper = PyUnicode_FromString("upper")
+	state.strValue = PyUnicode_FromString("value")
+
+	sqliteStates.Lock()
+	defer sqliteStates.Unlock()
+	if prev := sqliteStates.m[key]; prev != nil {
+		return prev
+	}
+	if sqliteStates.m == nil {
+		sqliteStates.m = make(map[weak.Pointer[Interpreter]]*sqliteState)
+	}
+	sqliteStates.m[key] = state
+	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
+		sqliteStates.Lock()
+		delete(sqliteStates.m, key)
+		sqliteStates.Unlock()
+	}, key)
+	return state
+}
+
+func get_sqlite_state(module Value) *sqliteState {
+	state := asModule(module).mdState
+	return state.(*sqliteState)
+}
+
+/* --- libc TLS and memory ------------------------------------------------ */
+
+var sqliteTLSs struct {
+	sync.Mutex
+	tsOf map[*libc.TLS]weak.Pointer[ThreadState]
+}
+
+// sqliteThreadTLS returns the libc TLS of the Python thread of ts. SQLite
+// is told that this thread owns connection mutexes it enters recursively
+// (notably when Python code called by SQLite uses SQLite again).
+func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
+	if tls := (*libc.TLS)(ts.sqliteTLS); tls != nil {
+		return tls
+	}
+	tls := libc.NewTLS()
+	ts.sqliteTLS = unsafe.Pointer(tls)
+	key := weak.Make(ts)
+	sqliteTLSs.Lock()
+	if sqliteTLSs.tsOf == nil {
+		sqliteTLSs.tsOf = make(map[*libc.TLS]weak.Pointer[ThreadState])
+	}
+	sqliteTLSs.tsOf[tls] = key
+	sqliteTLSs.Unlock()
+	runtime.AddCleanup(ts, func(tls *libc.TLS) {
+		sqliteTLSs.Lock()
+		delete(sqliteTLSs.tsOf, tls)
+		sqliteTLSs.Unlock()
+		tls.Close()
+	}, tls)
+	return tls
+}
+
+func sqliteTSOfTLS(tls *libc.TLS) *ThreadState {
+	sqliteTLSs.Lock()
+	key, ok := sqliteTLSs.tsOf[tls]
+	sqliteTLSs.Unlock()
+	if !ok {
+		return nil
+	}
+	return key.Value()
+}
+
+// sqliteCallbackGIL attaches the thread state whose SQLite call invoked a
+// callback, as PyGILState_Ensure does. It returns false when the thread
+// state is gone; fun is called with the GIL and the thread state is
+// detached again before the callback returns to SQLite.
+func sqliteWithCallbackGIL(tls *libc.TLS, fun func(ts *ThreadState)) bool {
+	ts := sqliteTSOfTLS(tls)
+	if ts == nil {
+		return false
+	}
+	_PyThreadState_Attach(ts)
+	defer _PyThreadState_Detach(ts)
+	fun(ts)
+	return true
+}
+
+// Out-parameters of SQLite calls (sqlite3 **, sqlite3_stmt **, int *, ...)
+// are in the thread's libc stack (tls.Alloc), never in Go memory: the C code
+// holds their address as a uintptr, which neither keeps a Go object alive
+// nor follows a goroutine stack that moves when it grows or shrinks during
+// the call.
+const (
+	sqlitePtrSize  = unsafe.Sizeof(uintptr(0)) // for address arithmetic
+	sqlitePtrBytes = int(sqlitePtrSize)        // for tls.Alloc and tls.Free
+)
+
+// sqliteLoadPtr reads the pointer stored at p, libc memory.
+func sqliteLoadPtr(p uintptr) uintptr { return libc.AtomicLoadNUintptr(p, 0) }
+
+// sqliteOnCollect makes release(ts, arg) run with the GIL on a thread of
+// ts's interpreter after Go's collector finds obj unreachable: what C does
+// in the tp_dealloc of obj's type, the release of a SQLite handle. arg must
+// not refer to obj.
+func sqliteOnCollect[T any](ts *ThreadState, obj Value, release func(ts *ThreadState, arg T), arg T) {
+	wi := interpreterWeakPointer(ts.interp)
+	runtime.AddCleanup(obj.O, func(arg T) {
+		finalizerEnqueueAction(wi, func(ts *ThreadState) { release(ts, arg) })
+	}, arg)
+}
+
+func sqliteCmem(tls *libc.TLS, n int) uintptr {
+	return libc.Xmalloc(tls, typesSizeT(n))
+}
+
+func typesSizeT(n int) types.Size_t { return types.Size_t(n) }
+
+func sqliteCString(tls *libc.TLS, s string) uintptr {
+	p, err := libc.CString(s)
+	if err != nil {
+		panic(err) // validated callers pass strings without NUL
+	}
+	return p
+}
+
+func sqliteGoBytes(p uintptr, n int32) []byte {
+	if p == 0 || n <= 0 {
+		return nil
+	}
+	return append([]byte(nil), libc.GoBytes(p, int(n))...)
+}
+
+func sqliteGoStringN(p uintptr, n int32) string {
+	if p == 0 || n <= 0 {
+		return ""
+	}
+	return string(libc.GoBytes(p, int(n)))
+}
+
+func sqliteGoString(p uintptr) string {
+	if p == 0 {
+		return ""
+	}
+	return libc.GoString(p)
+}
+
+/* --- microprotocols ------------------------------------------------------ */
+
+func sqlite_microprotocols_add(ts *ThreadState, state *sqliteState, typ Value, proto, cast Value) int {
+	key := PyTuple_Pack(typ, proto)
+	return PyDict_SetItem(ts, state.psycoAdapters, key, cast)
+}
+
+func sqlite_microprotocols_adapt(ts *ThreadState, state *sqliteState, obj, proto, alt Value) Value {
+	key := PyTuple_Pack(typeValue(Py_TYPE(obj)), proto)
+	var adapter Value
+	if PyDict_GetItemRef(ts, state.psycoAdapters, key, &adapter) < 0 {
+		return NULL
+	}
+	if !adapter.IsNULL() {
+		return PyObject_CallOneArg(ts, adapter, obj)
+	}
+
+	if PyObject_GetOptionalAttr(ts, proto, state.strAdapt, &adapter) < 0 {
+		return NULL
+	}
+	if !adapter.IsNULL() {
+		adapted := PyObject_CallOneArg(ts, adapter, obj)
+		if Is(adapted, Py_None) {
+			// None means unadapted.
+		} else if !adapted.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+			return adapted
+		} else {
+			PyErr_Clear(ts)
+		}
+	}
+
+	if PyObject_GetOptionalAttr(ts, obj, state.strConform, &adapter) < 0 {
+		return NULL
+	}
+	if !adapter.IsNULL() {
+		adapted := PyObject_CallOneArg(ts, adapter, proto)
+		if Is(adapted, Py_None) {
+			// None means unadapted.
+		} else if !adapted.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+			return adapted
+		} else {
+			PyErr_Clear(ts)
+		}
+	}
+
+	if !alt.IsNULL() {
+		return alt
+	}
+	PyErr_SetString(ts, asType(state.ProgrammingError), "can't adapt")
+	return NULL
+}
+
+/* --- errors -------------------------------------------------------------- */
+
+var sqliteErrorCodes = []struct {
+	name  string
+	value int32
+}{
+	{"SQLITE_ABORT", sqlite3.SQLITE_ABORT},
+	{"SQLITE_AUTH", sqlite3.SQLITE_AUTH},
+	{"SQLITE_BUSY", sqlite3.SQLITE_BUSY},
+	{"SQLITE_CANTOPEN", sqlite3.SQLITE_CANTOPEN},
+	{"SQLITE_CONSTRAINT", sqlite3.SQLITE_CONSTRAINT},
+	{"SQLITE_CORRUPT", sqlite3.SQLITE_CORRUPT},
+	{"SQLITE_DONE", sqlite3.SQLITE_DONE},
+	{"SQLITE_EMPTY", sqlite3.SQLITE_EMPTY},
+	{"SQLITE_ERROR", sqlite3.SQLITE_ERROR},
+	{"SQLITE_FORMAT", sqlite3.SQLITE_FORMAT},
+	{"SQLITE_FULL", sqlite3.SQLITE_FULL},
+	{"SQLITE_INTERNAL", sqlite3.SQLITE_INTERNAL},
+	{"SQLITE_INTERRUPT", sqlite3.SQLITE_INTERRUPT},
+	{"SQLITE_IOERR", sqlite3.SQLITE_IOERR},
+	{"SQLITE_LOCKED", sqlite3.SQLITE_LOCKED},
+	{"SQLITE_MISMATCH", sqlite3.SQLITE_MISMATCH},
+	{"SQLITE_MISUSE", sqlite3.SQLITE_MISUSE},
+	{"SQLITE_NOLFS", sqlite3.SQLITE_NOLFS},
+	{"SQLITE_NOMEM", sqlite3.SQLITE_NOMEM},
+	{"SQLITE_NOTADB", sqlite3.SQLITE_NOTADB},
+	{"SQLITE_NOTFOUND", sqlite3.SQLITE_NOTFOUND},
+	{"SQLITE_OK", sqlite3.SQLITE_OK},
+	{"SQLITE_PERM", sqlite3.SQLITE_PERM},
+	{"SQLITE_PROTOCOL", sqlite3.SQLITE_PROTOCOL},
+	{"SQLITE_RANGE", sqlite3.SQLITE_RANGE},
+	{"SQLITE_READONLY", sqlite3.SQLITE_READONLY},
+	{"SQLITE_ROW", sqlite3.SQLITE_ROW},
+	{"SQLITE_SCHEMA", sqlite3.SQLITE_SCHEMA},
+	{"SQLITE_TOOBIG", sqlite3.SQLITE_TOOBIG},
+	{"SQLITE_NOTICE", sqlite3.SQLITE_NOTICE},
+	{"SQLITE_WARNING", sqlite3.SQLITE_WARNING},
+	{"SQLITE_ABORT_ROLLBACK", sqlite3.SQLITE_ABORT_ROLLBACK},
+	{"SQLITE_BUSY_RECOVERY", sqlite3.SQLITE_BUSY_RECOVERY},
+	{"SQLITE_CANTOPEN_FULLPATH", sqlite3.SQLITE_CANTOPEN_FULLPATH},
+	{"SQLITE_CANTOPEN_ISDIR", sqlite3.SQLITE_CANTOPEN_ISDIR},
+	{"SQLITE_CANTOPEN_NOTEMPDIR", sqlite3.SQLITE_CANTOPEN_NOTEMPDIR},
+	{"SQLITE_CORRUPT_VTAB", sqlite3.SQLITE_CORRUPT_VTAB},
+	{"SQLITE_IOERR_ACCESS", sqlite3.SQLITE_IOERR_ACCESS},
+	{"SQLITE_IOERR_BLOCKED", sqlite3.SQLITE_IOERR_BLOCKED},
+	{"SQLITE_IOERR_CHECKRESERVEDLOCK", sqlite3.SQLITE_IOERR_CHECKRESERVEDLOCK},
+	{"SQLITE_IOERR_CLOSE", sqlite3.SQLITE_IOERR_CLOSE},
+	{"SQLITE_IOERR_DELETE", sqlite3.SQLITE_IOERR_DELETE},
+	{"SQLITE_IOERR_DELETE_NOENT", sqlite3.SQLITE_IOERR_DELETE_NOENT},
+	{"SQLITE_IOERR_DIR_CLOSE", sqlite3.SQLITE_IOERR_DIR_CLOSE},
+	{"SQLITE_IOERR_DIR_FSYNC", sqlite3.SQLITE_IOERR_DIR_FSYNC},
+	{"SQLITE_IOERR_FSTAT", sqlite3.SQLITE_IOERR_FSTAT},
+	{"SQLITE_IOERR_FSYNC", sqlite3.SQLITE_IOERR_FSYNC},
+	{"SQLITE_IOERR_LOCK", sqlite3.SQLITE_IOERR_LOCK},
+	{"SQLITE_IOERR_NOMEM", sqlite3.SQLITE_IOERR_NOMEM},
+	{"SQLITE_IOERR_RDLOCK", sqlite3.SQLITE_IOERR_RDLOCK},
+	{"SQLITE_IOERR_READ", sqlite3.SQLITE_IOERR_READ},
+	{"SQLITE_IOERR_SEEK", sqlite3.SQLITE_IOERR_SEEK},
+	{"SQLITE_IOERR_SHMLOCK", sqlite3.SQLITE_IOERR_SHMLOCK},
+	{"SQLITE_IOERR_SHMMAP", sqlite3.SQLITE_IOERR_SHMMAP},
+	{"SQLITE_IOERR_SHMOPEN", sqlite3.SQLITE_IOERR_SHMOPEN},
+	{"SQLITE_IOERR_SHMSIZE", sqlite3.SQLITE_IOERR_SHMSIZE},
+	{"SQLITE_IOERR_SHORT_READ", sqlite3.SQLITE_IOERR_SHORT_READ},
+	{"SQLITE_IOERR_TRUNCATE", sqlite3.SQLITE_IOERR_TRUNCATE},
+	{"SQLITE_IOERR_UNLOCK", sqlite3.SQLITE_IOERR_UNLOCK},
+	{"SQLITE_IOERR_WRITE", sqlite3.SQLITE_IOERR_WRITE},
+	{"SQLITE_LOCKED_SHAREDCACHE", sqlite3.SQLITE_LOCKED_SHAREDCACHE},
+	{"SQLITE_READONLY_CANTLOCK", sqlite3.SQLITE_READONLY_CANTLOCK},
+	{"SQLITE_READONLY_RECOVERY", sqlite3.SQLITE_READONLY_RECOVERY},
+	{"SQLITE_CONSTRAINT_CHECK", sqlite3.SQLITE_CONSTRAINT_CHECK},
+	{"SQLITE_CONSTRAINT_COMMITHOOK", sqlite3.SQLITE_CONSTRAINT_COMMITHOOK},
+	{"SQLITE_CONSTRAINT_FOREIGNKEY", sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY},
+	{"SQLITE_CONSTRAINT_FUNCTION", sqlite3.SQLITE_CONSTRAINT_FUNCTION},
+	{"SQLITE_CONSTRAINT_NOTNULL", sqlite3.SQLITE_CONSTRAINT_NOTNULL},
+	{"SQLITE_CONSTRAINT_PRIMARYKEY", sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY},
+	{"SQLITE_CONSTRAINT_TRIGGER", sqlite3.SQLITE_CONSTRAINT_TRIGGER},
+	{"SQLITE_CONSTRAINT_UNIQUE", sqlite3.SQLITE_CONSTRAINT_UNIQUE},
+	{"SQLITE_CONSTRAINT_VTAB", sqlite3.SQLITE_CONSTRAINT_VTAB},
+	{"SQLITE_READONLY_ROLLBACK", sqlite3.SQLITE_READONLY_ROLLBACK},
+	{"SQLITE_IOERR_MMAP", sqlite3.SQLITE_IOERR_MMAP},
+	{"SQLITE_NOTICE_RECOVER_ROLLBACK", sqlite3.SQLITE_NOTICE_RECOVER_ROLLBACK},
+	{"SQLITE_NOTICE_RECOVER_WAL", sqlite3.SQLITE_NOTICE_RECOVER_WAL},
+	{"SQLITE_BUSY_SNAPSHOT", sqlite3.SQLITE_BUSY_SNAPSHOT},
+	{"SQLITE_IOERR_GETTEMPPATH", sqlite3.SQLITE_IOERR_GETTEMPPATH},
+	{"SQLITE_WARNING_AUTOINDEX", sqlite3.SQLITE_WARNING_AUTOINDEX},
+	{"SQLITE_CANTOPEN_CONVPATH", sqlite3.SQLITE_CANTOPEN_CONVPATH},
+	{"SQLITE_IOERR_CONVPATH", sqlite3.SQLITE_IOERR_CONVPATH},
+	{"SQLITE_CONSTRAINT_ROWID", sqlite3.SQLITE_CONSTRAINT_ROWID},
+	{"SQLITE_READONLY_DBMOVED", sqlite3.SQLITE_READONLY_DBMOVED},
+	{"SQLITE_AUTH_USER", sqlite3.SQLITE_AUTH_USER},
+	{"SQLITE_IOERR_VNODE", sqlite3.SQLITE_IOERR_VNODE},
+	{"SQLITE_IOERR_AUTH", sqlite3.SQLITE_IOERR_AUTH},
+	{"SQLITE_OK_LOAD_PERMANENTLY", sqlite3.SQLITE_OK_LOAD_PERMANENTLY},
+	{"SQLITE_IOERR_BEGIN_ATOMIC", sqlite3.SQLITE_IOERR_BEGIN_ATOMIC},
+	{"SQLITE_IOERR_COMMIT_ATOMIC", sqlite3.SQLITE_IOERR_COMMIT_ATOMIC},
+	{"SQLITE_IOERR_ROLLBACK_ATOMIC", sqlite3.SQLITE_IOERR_ROLLBACK_ATOMIC},
+	{"SQLITE_ERROR_MISSING_COLLSEQ", sqlite3.SQLITE_ERROR_MISSING_COLLSEQ},
+	{"SQLITE_ERROR_RETRY", sqlite3.SQLITE_ERROR_RETRY},
+	{"SQLITE_READONLY_CANTINIT", sqlite3.SQLITE_READONLY_CANTINIT},
+	{"SQLITE_READONLY_DIRECTORY", sqlite3.SQLITE_READONLY_DIRECTORY},
+	{"SQLITE_CORRUPT_SEQUENCE", sqlite3.SQLITE_CORRUPT_SEQUENCE},
+	{"SQLITE_LOCKED_VTAB", sqlite3.SQLITE_LOCKED_VTAB},
+	{"SQLITE_CANTOPEN_DIRTYWAL", sqlite3.SQLITE_CANTOPEN_DIRTYWAL},
+	{"SQLITE_ERROR_SNAPSHOT", sqlite3.SQLITE_ERROR_SNAPSHOT},
+	{"SQLITE_CANTOPEN_SYMLINK", sqlite3.SQLITE_CANTOPEN_SYMLINK},
+	{"SQLITE_CONSTRAINT_PINNED", sqlite3.SQLITE_CONSTRAINT_PINNED},
+	{"SQLITE_OK_SYMLINK", sqlite3.SQLITE_OK_SYMLINK},
+	{"SQLITE_BUSY_TIMEOUT", sqlite3.SQLITE_BUSY_TIMEOUT},
+	{"SQLITE_CORRUPT_INDEX", sqlite3.SQLITE_CORRUPT_INDEX},
+	{"SQLITE_IOERR_DATA", sqlite3.SQLITE_IOERR_DATA},
+	{"SQLITE_IOERR_CORRUPTFS", sqlite3.SQLITE_IOERR_CORRUPTFS},
+}
+
+func sqlite_error_name(rc int32) string {
+	for _, e := range sqliteErrorCodes {
+		if e.value == rc {
+			return e.name
+		}
+	}
+	return ""
+}
+
+func sqliteExceptionClass(ts *ThreadState, state *sqliteState, code int32) Value {
+	switch code {
+	case sqlite3.SQLITE_OK:
+		PyErr_Clear(ts)
+		return NULL
+	case sqlite3.SQLITE_INTERNAL, sqlite3.SQLITE_NOTFOUND:
+		return state.InternalError
+	case sqlite3.SQLITE_NOMEM:
+		return PyErr_NoMemory(ts)
+	case sqlite3.SQLITE_ERROR, sqlite3.SQLITE_PERM, sqlite3.SQLITE_ABORT,
+		sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY,
+		sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_FULL,
+		sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PROTOCOL, sqlite3.SQLITE_EMPTY,
+		sqlite3.SQLITE_SCHEMA:
+		return state.OperationalError
+	case sqlite3.SQLITE_CORRUPT:
+		return state.DatabaseError
+	case sqlite3.SQLITE_TOOBIG:
+		return state.DataError
+	case sqlite3.SQLITE_CONSTRAINT, sqlite3.SQLITE_MISMATCH:
+		return state.IntegrityError
+	case sqlite3.SQLITE_MISUSE, sqlite3.SQLITE_RANGE:
+		return state.InterfaceError
+	default:
+		return state.DatabaseError
+	}
+}
+
+func sqliteRaiseException(ts *ThreadState, typ Value, errcode int32, errmsg string) {
+	msg := PyUnicode_DecodeUTF8(ts, errmsg, cstring{})
+	if msg.IsNULL() {
+		return
+	}
+	exc := PyObject_CallOneArg(ts, typ, msg)
+	if exc.IsNULL() {
+		return
+	}
+	if PyObject_SetAttrString(ts, exc, "sqlite_errorcode", MakeInt(int64(errcode))) < 0 {
+		return
+	}
+	name := sqlite_error_name(errcode)
+	if name == "" {
+		name = "unknown"
+	}
+	if PyObject_SetAttrString(ts, exc, "sqlite_errorname", PyUnicode_FromString(name)) < 0 {
+		return
+	}
+	PyErr_SetObject(ts, asType(typ), exc)
+}
+
+func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) {
+	errorcode := sqlite3.Xsqlite3_errcode(tls, db)
+	excClass := sqliteExceptionClass(ts, state, errorcode)
+	if excClass.IsNULL() {
+		return
+	}
+	extended := sqlite3.Xsqlite3_extended_errcode(tls, db)
+	errmsg := sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))
+	sqliteRaiseException(ts, excClass, extended, errmsg)
+}
+
+func sqliteSetErrorFromCode(ts *ThreadState, state *sqliteState, tls *libc.TLS, code int32) {
+	excClass := sqliteExceptionClass(ts, state, code)
+	if excClass.IsNULL() {
+		return
+	}
+	errmsg := sqliteGoString(sqlite3.Xsqlite3_errstr(tls, code))
+	sqliteRaiseException(ts, excClass, code, errmsg)
+}
+
+func sqliteLongAsInt64(ts *ThreadState, v Value) int64 {
+	value, overflow := PyLong_AsLongLongAndOverflow(ts, v)
+	if value == -1 && PyErr_Occurred(ts) != nil {
+		return -1
+	}
+	if overflow == 0 {
+		return value
+	}
+	PyErr_SetString(ts, PyExc_OverflowError,
+		"Python int too large to convert to SQLite INTEGER")
+	return -1
+}
+
+// sqliteFixedArgs makes the result of _PyArg_UnpackKeywords the fixed-size
+// argsbuf that Argument Clinic uses: the fast path can return the caller's
+// shorter slice, while missing optional arguments must read as NULL.
+func sqliteFixedArgs(unpacked, buf []Value) []Value {
+	copy(buf, unpacked)
+	return buf
+}
+
+/* --- module functions ---------------------------------------------------- */
+
+func sqlite_complete_statement_impl(ts *ThreadState, statement string) Value {
+	tls := sqliteThreadTLS(ts)
+	cs := sqliteCString(tls, statement)
+	rc := sqlite3.Xsqlite3_complete(tls, cs)
+	libc.Xfree(tls, cs)
+	return PyBool_FromLong(rc != 0)
+}
+
+var sqliteCompleteStatementParser = _PyArg_Parser{keywords: []string{"statement"}, fname: "complete_statement"}
+
+func sqlite_complete_statement(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	var buf [1]Value
+	nargs := builtinNargs(args, kwnames)
+	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &sqliteCompleteStatementParser, 1, 1, 0, false, buf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	if !PyUnicode_Check(unpacked[0]) {
+		_PyArg_BadArgument(ts, "complete_statement", "argument 'statement'", "str", unpacked[0])
+		return NULL
+	}
+	s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(unpacked[0]))
+	if !ok {
+		return NULL
+	}
+	if strings.IndexByte(s, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+		return NULL
+	}
+	return sqlite_complete_statement_impl(ts, s)
+}
+
+func sqlite_enable_callback_tracebacks(ts *ThreadState, module, arg Value) Value {
+	enable := PyLong_AsInt(ts, arg)
+	if enable == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	get_sqlite_state(module).enableCallbackTracebacks = enable
+	return Py_None
+}
+
+func sqlite_adapt(ts *ThreadState, module Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "adapt", len(args), 1, 3) {
+		return NULL
+	}
+	state := get_sqlite_state(module)
+	proto := typeValue(state.PrepareProtocolType)
+	if len(args) >= 2 {
+		proto = args[1]
+	}
+	alt := NULL
+	if len(args) >= 3 {
+		alt = args[2]
+	}
+	return sqlite_microprotocols_adapt(ts, state, args[0], proto, alt)
+}
+
+func sqlite_register_adapter(ts *ThreadState, module Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "register_adapter", len(args), 2, 2) {
+		return NULL
+	}
+	state := get_sqlite_state(module)
+	if Is(args[0], typeValue(&PyLong_Type)) || Is(args[0], typeValue(&PyFloat_Type)) ||
+		Is(args[0], typeValue(&PyUnicode_Type)) || Is(args[0], typeValue(&PyByteArray_Type)) {
+		state.baseTypeAdapted = true
+	}
+	if sqlite_microprotocols_add(ts, state, args[0], typeValue(state.PrepareProtocolType), args[1]) == -1 {
+		return NULL
+	}
+	return Py_None
+}
+
+func sqlite_register_converter(ts *ThreadState, module Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "register_converter", len(args), 2, 2) {
+		return NULL
+	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "register_converter", "argument 1", "str", args[0])
+		return NULL
+	}
+	state := get_sqlite_state(module)
+	name := PyObject_CallMethodNoArgs(ts, args[0], state.strUpper)
+	if name.IsNULL() {
+		return NULL
+	}
+	if PyDict_SetItem(ts, state.converters, name, args[1]) != 0 {
+		return NULL
+	}
+	return Py_None
+}
+
+// sqlite_connect calls the factory (Connection by default) with the
+// arguments unchanged, warning about deprecated positional parameters.
+func sqlite_connect(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	state := get_sqlite_state(module)
+	factory := typeValue(state.ConnectionType)
+	nargs := builtinNargs(args, kwnames)
+	if nargs > 1 && nargs <= 8 {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"Passing more than 1 positional argument to sqlite3.connect() is deprecated. Parameters 'timeout', 'detect_types', 'isolation_level', 'check_same_thread', 'factory', 'cached_statements' and 'uri' will become keyword-only parameters in Python 3.15.", 1) != 0 {
+			return NULL
+		}
+	}
+	const factoryPos = 5
+	if nargs > factoryPos {
+		factory = args[factoryPos]
+	} else if kwnames != nil {
+		for i, item := range kwnames.ObItem {
+			if _PyUnicode_EqualToASCIIString(asStr(item), "factory") {
+				factory = args[nargs+i]
+				break
+			}
+		}
+	}
+	return PyObject_Vectorcall(ts, factory, args, kwnames)
+}
+
+var sqliteModuleMethods = []PyMethodDef{
+	{MlName: "adapt", MlMeth: methFastcall(sqlite_adapt), MlFlags: METH_FASTCALL, MlDoc: "adapt($module, obj, proto=PrepareProtocolType, alt=<unrepresentable>, /)\n--\n\nAdapt given object to given protocol."},
+	{MlName: "complete_statement", MlMeth: methFastcallKw(sqlite_complete_statement), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "complete_statement($module, /, statement)\n--\n\nChecks if a string contains a complete SQL statement."},
+	{MlName: "connect", MlMeth: methFastcallKw(sqlite_connect), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "connect($module, /, database, timeout=5.0, detect_types=0,\n        isolation_level='', check_same_thread=True,\n        factory=ConnectionType, cached_statements=128, uri=False, *,\n        autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)\n--\n\nOpen a connection to the SQLite database file 'database'.\n\nYou can use \":memory:\" to open a database connection to a database that\nresides in RAM instead of on disk.\n\nNote: Passing more than 1 positional argument to _sqlite3.connect() is\ndeprecated. Parameters 'timeout', 'detect_types', 'isolation_level',\n'check_same_thread', 'factory', 'cached_statements' and 'uri' will\nbecome keyword-only parameters in Python 3.15.\n"},
+	{MlName: "enable_callback_tracebacks", MlMeth: methO(sqlite_enable_callback_tracebacks), MlFlags: METH_O, MlDoc: "enable_callback_tracebacks($module, enable, /)\n--\n\nEnable or disable callback functions throwing errors to stderr."},
+	{MlName: "register_adapter", MlMeth: methFastcall(sqlite_register_adapter), MlFlags: METH_FASTCALL, MlDoc: "register_adapter($module, type, adapter, /)\n--\n\nRegister a function to adapt Python objects to SQLite values."},
+	{MlName: "register_converter", MlMeth: methFastcall(sqlite_register_converter), MlFlags: METH_FASTCALL, MlDoc: "register_converter($module, typename, converter, /)\n--\n\nRegister a function to convert SQLite values to Python objects."},
+}
+
+func sqliteAddException(ts *ThreadState, module Value, state *sqliteState, name string, exc Value) int {
+	return PyModule_AddObjectRef(ts, module, name, exc)
+}
+
+func sqlite_exec(ts *ThreadState, module Value) int {
+	tls := sqliteThreadTLS(ts)
+	if err := sqliteConfigureMutex(tls); err != nil {
+		PyErr_SetString(ts, PyExc_ImportError, err.Error())
+		return -1
+	}
+	if sqlite3.Xsqlite3_libversion_number(tls) < 3015002 {
+		PyErr_SetString(ts, PyExc_ImportError, "sqlite3: SQLite 3.15.2 or higher required")
+		return -1
+	}
+	if rc := sqlite3.Xsqlite3_initialize(tls); rc != sqlite3.SQLITE_OK {
+		PyErr_SetString(ts, PyExc_ImportError, sqliteGoString(sqlite3.Xsqlite3_errstr(tls, rc)))
+		return -1
+	}
+
+	state := sqlite_get_state(ts)
+	PyModule_SetState(module, state)
+	if state.lruCache.IsNULL() {
+		state.lruCache = PyImport_ImportModuleAttrString(ts, "functools", "lru_cache")
+		if state.lruCache.IsNULL() {
+			return -1
+		}
+	}
+
+	for _, item := range []struct {
+		name string
+		typ  *TypeObject
+	}{
+		{"Blob", state.BlobType},
+		{"Connection", state.ConnectionType},
+		{"Cursor", state.CursorType},
+		{"PrepareProtocol", state.PrepareProtocolType},
+		{"Row", state.RowType},
+	} {
+		if PyModule_AddType(ts, module, item.typ) < 0 {
+			return -1
+		}
+	}
+	for _, item := range []struct {
+		name string
+		exc  Value
+	}{
+		{"Error", state.Error}, {"Warning", state.Warning},
+		{"InterfaceError", state.InterfaceError}, {"DatabaseError", state.DatabaseError},
+		{"InternalError", state.InternalError}, {"OperationalError", state.OperationalError},
+		{"ProgrammingError", state.ProgrammingError}, {"IntegrityError", state.IntegrityError},
+		{"DataError", state.DataError}, {"NotSupportedError", state.NotSupportedError},
+	} {
+		if sqliteAddException(ts, module, state, item.name, item.exc) < 0 {
+			return -1
+		}
+	}
+
+	for _, c := range sqliteErrorCodes {
+		if PyModule_AddIntConstant(ts, module, c.name, int64(c.value)) < 0 {
+			return -1
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		value int64
+	}{
+		{"PARSE_DECLTYPES", sqlitePARSE_DECLTYPES},
+		{"PARSE_COLNAMES", sqlitePARSE_COLNAMES},
+		{"SQLITE_DENY", sqlite3.SQLITE_DENY},
+		{"SQLITE_IGNORE", sqlite3.SQLITE_IGNORE},
+		{"SQLITE_CREATE_INDEX", sqlite3.SQLITE_CREATE_INDEX},
+		{"SQLITE_CREATE_TABLE", sqlite3.SQLITE_CREATE_TABLE},
+		{"SQLITE_CREATE_TEMP_INDEX", sqlite3.SQLITE_CREATE_TEMP_INDEX},
+		{"SQLITE_CREATE_TEMP_TABLE", sqlite3.SQLITE_CREATE_TEMP_TABLE},
+		{"SQLITE_CREATE_TEMP_TRIGGER", sqlite3.SQLITE_CREATE_TEMP_TRIGGER},
+		{"SQLITE_CREATE_TEMP_VIEW", sqlite3.SQLITE_CREATE_TEMP_VIEW},
+		{"SQLITE_CREATE_TRIGGER", sqlite3.SQLITE_CREATE_TRIGGER},
+		{"SQLITE_CREATE_VIEW", sqlite3.SQLITE_CREATE_VIEW},
+		{"SQLITE_DELETE", sqlite3.SQLITE_DELETE},
+		{"SQLITE_DROP_INDEX", sqlite3.SQLITE_DROP_INDEX},
+		{"SQLITE_DROP_TABLE", sqlite3.SQLITE_DROP_TABLE},
+		{"SQLITE_DROP_TEMP_INDEX", sqlite3.SQLITE_DROP_TEMP_INDEX},
+		{"SQLITE_DROP_TEMP_TABLE", sqlite3.SQLITE_DROP_TEMP_TABLE},
+		{"SQLITE_DROP_TEMP_TRIGGER", sqlite3.SQLITE_DROP_TEMP_TRIGGER},
+		{"SQLITE_DROP_TEMP_VIEW", sqlite3.SQLITE_DROP_TEMP_VIEW},
+		{"SQLITE_DROP_TRIGGER", sqlite3.SQLITE_DROP_TRIGGER},
+		{"SQLITE_DROP_VIEW", sqlite3.SQLITE_DROP_VIEW},
+		{"SQLITE_INSERT", sqlite3.SQLITE_INSERT},
+		{"SQLITE_PRAGMA", sqlite3.SQLITE_PRAGMA},
+		{"SQLITE_READ", sqlite3.SQLITE_READ},
+		{"SQLITE_SELECT", sqlite3.SQLITE_SELECT},
+		{"SQLITE_TRANSACTION", sqlite3.SQLITE_TRANSACTION},
+		{"SQLITE_UPDATE", sqlite3.SQLITE_UPDATE},
+		{"SQLITE_ATTACH", sqlite3.SQLITE_ATTACH},
+		{"SQLITE_DETACH", sqlite3.SQLITE_DETACH},
+		{"SQLITE_ALTER_TABLE", sqlite3.SQLITE_ALTER_TABLE},
+		{"SQLITE_REINDEX", sqlite3.SQLITE_REINDEX},
+		{"SQLITE_ANALYZE", sqlite3.SQLITE_ANALYZE},
+		{"SQLITE_CREATE_VTABLE", sqlite3.SQLITE_CREATE_VTABLE},
+		{"SQLITE_DROP_VTABLE", sqlite3.SQLITE_DROP_VTABLE},
+		{"SQLITE_FUNCTION", sqlite3.SQLITE_FUNCTION},
+		{"SQLITE_SAVEPOINT", sqlite3.SQLITE_SAVEPOINT},
+		{"SQLITE_RECURSIVE", sqlite3.SQLITE_RECURSIVE},
+		{"SQLITE_LIMIT_LENGTH", sqlite3.SQLITE_LIMIT_LENGTH},
+		{"SQLITE_LIMIT_SQL_LENGTH", sqlite3.SQLITE_LIMIT_SQL_LENGTH},
+		{"SQLITE_LIMIT_COLUMN", sqlite3.SQLITE_LIMIT_COLUMN},
+		{"SQLITE_LIMIT_EXPR_DEPTH", sqlite3.SQLITE_LIMIT_EXPR_DEPTH},
+		{"SQLITE_LIMIT_COMPOUND_SELECT", sqlite3.SQLITE_LIMIT_COMPOUND_SELECT},
+		{"SQLITE_LIMIT_VDBE_OP", sqlite3.SQLITE_LIMIT_VDBE_OP},
+		{"SQLITE_LIMIT_FUNCTION_ARG", sqlite3.SQLITE_LIMIT_FUNCTION_ARG},
+		{"SQLITE_LIMIT_ATTACHED", sqlite3.SQLITE_LIMIT_ATTACHED},
+		{"SQLITE_LIMIT_LIKE_PATTERN_LENGTH", sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH},
+		{"SQLITE_LIMIT_VARIABLE_NUMBER", sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER},
+		{"SQLITE_LIMIT_TRIGGER_DEPTH", sqlite3.SQLITE_LIMIT_TRIGGER_DEPTH},
+		{"SQLITE_LIMIT_WORKER_THREADS", sqlite3.SQLITE_LIMIT_WORKER_THREADS},
+		{"SQLITE_DBCONFIG_ENABLE_FKEY", sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY},
+		{"SQLITE_DBCONFIG_ENABLE_TRIGGER", sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER},
+		{"SQLITE_DBCONFIG_ENABLE_FTS3_TOKENIZER", sqlite3.SQLITE_DBCONFIG_ENABLE_FTS3_TOKENIZER},
+		{"SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION", sqlite3.SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION},
+		{"SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE", sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE},
+		{"SQLITE_DBCONFIG_ENABLE_QPSG", sqlite3.SQLITE_DBCONFIG_ENABLE_QPSG},
+		{"SQLITE_DBCONFIG_TRIGGER_EQP", sqlite3.SQLITE_DBCONFIG_TRIGGER_EQP},
+		{"SQLITE_DBCONFIG_RESET_DATABASE", sqlite3.SQLITE_DBCONFIG_RESET_DATABASE},
+		{"SQLITE_DBCONFIG_DEFENSIVE", sqlite3.SQLITE_DBCONFIG_DEFENSIVE},
+		{"SQLITE_DBCONFIG_WRITABLE_SCHEMA", sqlite3.SQLITE_DBCONFIG_WRITABLE_SCHEMA},
+		{"SQLITE_DBCONFIG_DQS_DDL", sqlite3.SQLITE_DBCONFIG_DQS_DDL},
+		{"SQLITE_DBCONFIG_DQS_DML", sqlite3.SQLITE_DBCONFIG_DQS_DML},
+		{"SQLITE_DBCONFIG_LEGACY_ALTER_TABLE", sqlite3.SQLITE_DBCONFIG_LEGACY_ALTER_TABLE},
+		{"SQLITE_DBCONFIG_ENABLE_VIEW", sqlite3.SQLITE_DBCONFIG_ENABLE_VIEW},
+		{"SQLITE_DBCONFIG_LEGACY_FILE_FORMAT", sqlite3.SQLITE_DBCONFIG_LEGACY_FILE_FORMAT},
+		{"SQLITE_DBCONFIG_TRUSTED_SCHEMA", sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA},
+	} {
+		if PyModule_AddIntConstant(ts, module, c.name, c.value) < 0 {
+			return -1
+		}
+	}
+
+	if PyModule_AddStringConstant(ts, module, "sqlite_version",
+		sqliteGoString(sqlite3.Xsqlite3_libversion(tls))) < 0 {
+		return -1
+	}
+	if PyModule_AddIntConstant(ts, module, "LEGACY_TRANSACTION_CONTROL", sqliteLEGACY_TRANSACTION_CONTROL) < 0 {
+		return -1
+	}
+	mode := sqlite3.Xsqlite3_threadsafe(tls)
+	threadsafety := int64(-1)
+	switch mode {
+	case 0:
+		threadsafety = 0
+	case 1:
+		threadsafety = 3
+	case 2:
+		threadsafety = 1
+	default:
+		PyErr_Format(ts, asType(state.InterfaceError),
+			"Unable to interpret SQLite threadsafety mode. Got %d, expected 0, 1, or 2", mode)
+		return -1
+	}
+	if PyModule_AddIntConstant(ts, module, "threadsafety", threadsafety) < 0 {
+		return -1
+	}
+	if PyModule_AddObjectRef(ts, module, "adapters", state.psycoAdapters) < 0 {
+		return -1
+	}
+	if PyModule_AddObjectRef(ts, module, "converters", state.converters) < 0 {
+		return -1
+	}
+	return 0
+}
+
+var sqliteModule = PyModuleDef{
+	MName:    "_sqlite3",
+	MMethods: sqliteModuleMethods,
+	MExec:    sqlite_exec,
+}
+
+func PyInit__sqlite3(ts *ThreadState) Value {
+	return PyModule_FromDef(ts, &sqliteModule)
+}
+
+func init() {
+	registerStaticType(&sqlitePrepareProtocolType)
+	registerStaticType(&sqliteConnectionType)
+	registerStaticType(&sqliteCursorType)
+	registerStaticType(&sqliteRowType)
+	registerStaticType(&sqliteStatementType)
+	registerStaticType(&sqliteBlobType)
+	PyImport_AppendInittab("_sqlite3", PyInit__sqlite3)
+}
+
+// cFuncPointer converts a function defined by a function declaration to a
+// C pointer, exactly as modernc.org/sqlite's own trampoline support does.
+// The result of using it on closures is undefined.
+func sqliteCFuncPointer[T any](f T) uintptr {
+	return *(*uintptr)(unsafe.Pointer(&struct{ f T }{f}))
+}
