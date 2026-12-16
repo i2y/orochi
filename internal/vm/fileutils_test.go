@@ -600,9 +600,19 @@ func TestFileutilsLocaleCodec(t *testing.T) {
 		env := []string{"LC_ALL=" + name}
 		want := fileutilsRun(t, python, env, fileutilsCodecPy)
 
+		// The pre-configuration of the reference's run (python -I): its
+		// UTF-8 Mode, which the C locale and the locales that do not
+		// exist turn on (PEP 540), says whether _Py_DecodeLocaleEx and
+		// _Py_EncodeLocaleEx with current_locale 0 are UTF-8 on linux.
 		var preconfig PyPreConfig
-		_PyPreConfig_InitCompatConfig(&preconfig)
-		ts := fileutilsLocaleTS(t, env, preconfig)
+		PyPreConfig_InitPythonConfig(&preconfig)
+		preconfig.Isolated = 1
+		rt := new(_PyRuntimeState)
+		_PyRuntimeState_Init(rt, nil, nil, nil, env)
+		if status := _PyPreConfig_Read(rt, &preconfig, nil); _PyStatus_EXCEPTION(status) {
+			t.Fatal(status.ErrMsg)
+		}
+		ts := fileutilsLocaleTS(t, rt.environ, preconfig)
 		var b strings.Builder
 		show := func(prefix string, v Value) {
 			if v.IsNULL() {

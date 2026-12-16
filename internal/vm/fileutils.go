@@ -39,12 +39,17 @@
 //   - The file system encoding: orochi decodes and encodes file names,
 //     the command line and the environment as UTF-8 on every platform
 //     (initconfig.go; unicode_codecs.go's fs_codec), as CPython does on
-//     macOS. So this file is compiled as if _Py_FORCE_UTF8_FS_ENCODING
-//     (pyport.h: Apple's platforms) were defined on linux too, and
-//     USE_FORCE_ASCII is not defined: check_force_ascii, encode_ascii,
-//     decode_ascii and _PyRuntime.fileutils.force_ascii are left out, as
-//     CPython leaves them out on macOS. _Py_FORCE_UTF8_LOCALE (Android,
-//     VxWorks) is not defined.
+//     macOS. So the functions of this file that take a thread state
+//     (_Py_DecodeLocaleEx, encode_locale_ex with current_locale 0) are
+//     UTF-8 on darwin, as _Py_FORCE_UTF8_FS_ENCODING (pyport.h: Apple's
+//     platforms) makes them, and on linux where the UTF-8 Mode is on; else
+//     they decode and encode with the locale, as CPython does there
+//     (fs_encoding_is_utf8 in the platform files). The functions that
+//     take no thread state (Py_DecodeLocale, Py_EncodeLocale) are UTF-8
+//     on linux too. USE_FORCE_ASCII is not defined: check_force_ascii,
+//     encode_ascii, decode_ascii and _PyRuntime.fileutils.force_ascii are
+//     left out (see fs_encoding_is_utf8 for glibc, where it is 0).
+//     _Py_FORCE_UTF8_LOCALE (Android, VxWorks) is not defined.
 //   - The C library: CPython calls the platform's C library for isatty(),
 //     mbstowcs(), mbrtowc(), wcstombs(), nl_langinfo(CODESET), fopen() and
 //     sysconf(), and for the system calls. orochi makes the system calls
@@ -707,9 +712,13 @@ func _Py_DecodeLocaleEx(ts *ThreadState, arg string, wstr *string, wlen *int,
 		return decode_current_locale(ts, arg, wstr, wlen, reason, errors)
 	}
 
-	// _Py_FORCE_UTF8_FS_ENCODING (see the top of the file)
-	return _Py_DecodeUTF8Ex(arg[:strlen(arg)], wstr, wlen, reason,
-		errors)
+	// _Py_FORCE_UTF8_FS_ENCODING, or the UTF-8 Mode (fs_encoding_is_utf8
+	// in the platform files)
+	if fs_encoding_is_utf8(ts) {
+		return _Py_DecodeUTF8Ex(arg[:strlen(arg)], wstr, wlen, reason,
+			errors)
+	}
+	return decode_current_locale(ts, arg, wstr, wlen, reason, errors)
 }
 
 // Py_DecodeLocale is initconfig.go's (see the top of the file).
@@ -821,8 +830,13 @@ func encode_locale_ex(ts *ThreadState, text string, str *string, error_pos *int,
 			errors)
 	}
 
-	// _Py_FORCE_UTF8_FS_ENCODING (see the top of the file)
-	return _Py_EncodeUTF8Ex(text, str, error_pos, reason,
+	// _Py_FORCE_UTF8_FS_ENCODING, or the UTF-8 Mode (fs_encoding_is_utf8
+	// in the platform files)
+	if fs_encoding_is_utf8(ts) {
+		return _Py_EncodeUTF8Ex(text, str, error_pos, reason,
+			errors)
+	}
+	return encode_current_locale(ts, text, str, error_pos, reason,
 		errors)
 }
 

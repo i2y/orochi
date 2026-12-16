@@ -232,3 +232,9 @@ func libc_codeset(name string) string {
 	}
 	return ""
 }
+
+// fs_encoding_is_utf8 says whether the file system encoding is UTF-8
+// whatever the locale: _Py_FORCE_UTF8_FS_ENCODING is defined on Apple's
+// platforms (pyport.h), where _Py_DecodeLocaleEx and encode_locale_ex with
+// current_locale 0 are UTF-8.
+func fs_encoding_is_utf8(ts *ThreadState) bool { return true }

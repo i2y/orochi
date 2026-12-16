@@ -755,3 +755,26 @@ func libc_strcasecmp(a, b string) bool {
 	}
 	return true
 }
+
+// fs_encoding_is_utf8 says whether _Py_DecodeLocaleEx and encode_locale_ex
+// with current_locale 0 are UTF-8: where the UTF-8 Mode is on
+// (_PyRuntime.preconfig.utf8_mode >= 1). Otherwise they use the locale, as
+// _Py_FORCE_UTF8_FS_ENCODING is not defined on linux and USE_FORCE_ASCII
+// is: with glibc check_force_ascii is 0 for every locale, as the C locale
+// (codeset ANSI_X3.4-1968) decodes none of the bytes 0x80-0xff, so
+// decode_ascii and encode_ascii are not needed.
+// orochi: the caller without a thread state (ts nil: Py_EncodeLocale of
+// initconfig_unix.go, which runs before the run's locale is known) cannot
+// tell the run's pre-configuration and is UTF-8, as on darwin; _PyRuntime's
+// pre-configuration is the run's (see _Py_device_encoding).
+func fs_encoding_is_utf8(ts *ThreadState) bool {
+	if ts == nil {
+		return true
+	}
+	if rt := ts.interp.config.runtime; rt != nil {
+		return rt.preconfig.Utf8Mode >= 1
+	}
+	// An interpreter made without a configuration reads a zero
+	// pre-configuration (utf8_mode 0).
+	return false
+}
