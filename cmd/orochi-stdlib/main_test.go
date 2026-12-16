@@ -126,6 +126,17 @@ def g():
         import zipfile
 `
 
+// dynSource imports the module that its first argument names, and exits
+// with its second argument, as an int if it is one, when it has one.
+const dynSource = `import sys
+
+__import__(sys.argv[1])
+print('imported', sys.argv[1])
+if len(sys.argv) > 2:
+    code = sys.argv[2]
+    sys.exit(int(code) if code.isdigit() else code)
+`
+
 const programMain = `import importlib
 import json
 import sys
@@ -160,7 +171,7 @@ func writeProgram(t *testing.T) string {
 		"pkg/__init__.py":    "from .colors import hue\n",
 		"pkg/colors.py":      "import colorsys\n\n\ndef hue():\n    return colorsys.rgb_to_hsv(1, 0, 0)[0]\n",
 		".hidden/ignored.py": "import sqlite3\n",
-		"tools/dyn.py":       "import sys\n\n__import__(sys.argv[1])\nprint('imported', sys.argv[1])\n",
+		"tools/dyn.py":       dynSource,
 	} {
 		name = filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
@@ -235,7 +246,7 @@ func TestSmallProgram(t *testing.T) {
 	dyn := filepath.Join(dir, "tools", "dyn.py")
 	files, output := generateIn(t, filepath.Join(t.TempDir(), "pystdlib"),
 		"-exclude", "doctest", "-include", "graphlib,zoneinfo.*", "-m", "venv",
-		"-run", dyn+" tomllib", dir)
+		"-run", shellQuote(dyn)+" tomllib", dir)
 	if want := "imported tomllib"; strings.TrimSpace(output) != want {
 		t.Errorf("-run printed %q, want %q", output, want)
 	}
@@ -513,7 +524,8 @@ func TestErrors(t *testing.T) {
 		{[]string{"-o", out, "-exclude", "json", "-m", "json.tool"}, "-m json.tool: excluded by -exclude json"},
 		{[]string{"-o", out, "-exclude", "encodings.utf_8"}, "-exclude encodings.utf_8: the interpreter imports encodings.utf_8 at start-up"},
 		{[]string{"-o", out, "-exclude", "encodings"}, "-exclude encodings: the interpreter imports encodings at start-up"},
-		{[]string{"-o", out, "-run", ""}, "-run: no program"},
+		{[]string{"-o", out, "-run", ""}, `invalid value "" for flag -run: no program`},
+		{[]string{"-o", out, "-run", "'app.py"}, `invalid value "'app.py" for flag -run: a single quote is not closed`},
 		{[]string{"-o", out, filepath.Join(t.TempDir(), "missing.py")}, "no such file or directory"},
 	} {
 		cfg, err := parseArgs(tc.args, io.Discard)
@@ -543,6 +555,110 @@ func TestMainBlocks(t *testing.T) {
 	why = reasons(t, files["modules.txt"])
 	if why["heapq"] != "-m heapq" || why["doctest"] != "imported by heapq" {
 		t.Errorf("-m heapq: heapq chosen for %q, doctest for %q", why["heapq"], why["doctest"])
+	}
+}
+
+// TestRunExit checks that -run records a program that raises SystemExit,
+// with a warning when its code is not 0 or None, and that it splits its
+// value as a shell does.
+func TestRunExit(t *testing.T) {
+	dyn := filepath.Join(t.TempDir(), "my tools", "dyn.py")
+	if err := os.MkdirAll(filepath.Dir(dyn), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dyn, []byte(dynSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runs := []string{
+		shellQuote(dyn) + " graphlib 3",
+		shellQuote(dyn) + ` colorsys "it's done"`,
+		shellQuote(dyn) + " wave 0",
+	}
+	var args []string
+	for _, r := range runs {
+		args = append(args, "-run", r)
+	}
+	files, output := generateIn(t, filepath.Join(t.TempDir(), "pystdlib"), args...)
+	want := "imported graphlib\n" +
+		"orochi-stdlib: warning: -run " + runs[0] + ": SystemExit with code 3: the program may have stopped before it imported all the modules it needs\n" +
+		"imported colorsys\n" +
+		"orochi-stdlib: warning: -run " + runs[1] + `: SystemExit with code "it's done": the program may have stopped before it imported all the modules it needs` + "\n" +
+		"imported wave\n"
+	if output != want {
+		t.Errorf("the runs printed\n%s\nwant\n%s", output, want)
+	}
+	why := reasons(t, files["modules.txt"])
+	for _, name := range []string{"graphlib", "colorsys", "wave"} {
+		if got := why[name]; got != "-run "+dyn {
+			t.Errorf("%s: chosen for %q, want %q", name, got, "-run "+dyn)
+		}
+	}
+}
+
+// TestShellWords checks that -run splits its value as a POSIX shell does,
+// against /bin/sh where there is one, and that it reads back the words
+// that shellQuote quotes.
+func TestShellWords(t *testing.T) {
+	sh, _ := exec.LookPath("/bin/sh")
+	for _, tc := range []struct {
+		s    string
+		want []string
+	}{
+		{"", nil},
+		{" \t\n", nil},
+		{"a b  c", []string{"a", "b", "c"}},
+		{"  a\tb\n", []string{"a", "b"}},
+		{`'a b' "c d"`, []string{"a b", "c d"}},
+		{`'it'\''s'`, []string{"it's"}},
+		{`''`, []string{""}},
+		{`"" a`, []string{"", "a"}},
+		{`a''b`, []string{"ab"}},
+		{`x"y"'z'`, []string{"xyz"}},
+		{`a\ b`, []string{"a b"}},
+		{`a\\b`, []string{`a\b`}},
+		{`\'`, []string{"'"}},
+		{"a\\\nb", []string{"ab"}},
+		{" \\\n b", []string{"b"}},
+		{`'a\b'`, []string{`a\b`}},
+		{`"'"`, []string{"'"}},
+		{`'"'`, []string{`"`}},
+		{`"a\"b"`, []string{`a"b`}},
+		{`"a\\b"`, []string{`a\b`}},
+		{`"a\b"`, []string{`a\b`}},
+		{`"a\'b"`, []string{`a\'b`}},
+		{`"\$x"`, []string{"$x"}},
+		{"\"a\\`b\"", []string{"a`b"}},
+		{"\"a\\\nb\"", []string{"ab"}},
+		{`"$x" *`, []string{"$x", "*"}},
+	} {
+		got, err := shellWords(tc.s)
+		if err != nil || !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
+			t.Errorf("shellWords(%q) = %q, %v; want %q", tc.s, got, err, tc.want)
+		}
+		if sh == "" || strings.ContainsAny(tc.s, "$*") {
+			continue // the shell would expand them
+		}
+		out, err := exec.Command(sh, "-c", "set -- "+tc.s+"\nfor a do printf '%s\\0' \"$a\"; done").Output()
+		var words []string
+		for w := range strings.SplitSeq(string(out), "\x00") {
+			words = append(words, w)
+		}
+		if err != nil || !slices.Equal(words[:len(words)-1], tc.want) {
+			t.Errorf("%s splits %q into %q, %v; want %q", sh, tc.s, words[:len(words)-1], err, tc.want)
+		}
+	}
+	for _, s := range []string{`'a`, `"a`, `a\`, `"a\"`, `'it'\''s`} {
+		if got, err := shellWords(s); err == nil {
+			t.Errorf("shellWords(%q) = %q, want an error", s, got)
+		}
+	}
+	words := []string{"app.py", "-v", "", "it's", "a b", `back\slash`, `"quoted"`, "tab\there", "new\nline", "$HOME", "*.py", "ünï", "''"}
+	var quoted []string
+	for _, w := range words {
+		quoted = append(quoted, shellQuote(w))
+	}
+	if got, err := shellWords(strings.Join(quoted, " ")); err != nil || !slices.Equal(got, words) {
+		t.Errorf("shellWords(%s) = %q, %v; want %q", strings.Join(quoted, " "), got, err, words)
 	}
 }
 

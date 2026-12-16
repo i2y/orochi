@@ -81,15 +81,12 @@ func startupFiles(site bool, stderr io.Writer) ([]string, error) {
 	return files, err
 }
 
-// runFiles runs the program of a -run flag, file.py and its arguments
-// split at spaces, under an interpreter made with the whole library, and
-// returns the files of the library that the modules in sys.modules came
-// from when the interpreter exited.
-func runFiles(run string, cfg *config) ([]string, error) {
-	args := strings.Fields(run)
-	if len(args) == 0 {
-		return nil, errors.New("-run: no program")
-	}
+// runFiles runs the program of a -run flag under an interpreter made with
+// the whole library, and returns the files of the library that the modules
+// in sys.modules came from when the interpreter exited. A program that
+// raises SystemExit is recorded too; when it exits with a code other than
+// 0 or None, runFiles warns on cfg.stderr that it may have stopped early.
+func runFiles(r run, cfg *config) ([]string, error) {
 	var files []string
 	recorded := false
 	host := orochi.NewModule("_orochi_stdlib", orochi.Members{
@@ -100,7 +97,7 @@ func runFiles(run string, cfg *config) ([]string, error) {
 	interp, err := orochi.New(orochi.Options{
 		Stdlib:  stdlib.FS,
 		Site:    cfg.site,
-		Args:    args,
+		Args:    r.args,
 		Env:     os.Environ(),
 		Stdin:   cfg.stdin,
 		Stdout:  cfg.stdout,
@@ -111,8 +108,10 @@ func runFiles(run string, cfg *config) ([]string, error) {
 		return nil, err
 	}
 	ctx := context.Background()
+	var namespace orochi.Object
 	err = interp.Run(ctx, func(t *orochi.Thread) error {
-		namespace, err := execSource(t, recorderSource, "<orochi-stdlib recorder.py>")
+		var err error
+		namespace, err = execSource(t, recorderSource, "<orochi-stdlib recorder.py>")
 		if err != nil {
 			return err
 		}
@@ -120,13 +119,25 @@ func runFiles(run string, cfg *config) ([]string, error) {
 		return err
 	})
 	if err == nil {
-		err = interp.RunFile(ctx, args[0])
+		err = interp.RunFile(ctx, r.args[0])
 		var exc *orochi.Exception
 		if errors.As(err, &exc) {
-			if exc.Type == "SystemExit" {
-				err = nil
-			} else {
+			var code *string // nil if exc is not a SystemExit
+			if codeErr := interp.Run(ctx, func(t *orochi.Thread) error {
+				result, err := callIn(t, namespace, "exit_code", exc.Object)
+				if err != nil {
+					return err
+				}
+				return t.ToGo(result, &code)
+			}); codeErr != nil {
+				err = codeErr
+			} else if code == nil {
 				err = fmt.Errorf("%w\n%s", err, strings.TrimRight(exc.Traceback, "\n"))
+			} else {
+				if *code != "" {
+					fmt.Fprintf(cfg.stderr, "orochi-stdlib: warning: -run %s: SystemExit with code %s: the program may have stopped before it imported all the modules it needs\n", r.value, *code)
+				}
+				err = nil
 			}
 		}
 	}
@@ -137,7 +148,7 @@ func runFiles(run string, cfg *config) ([]string, error) {
 		err = errors.New("its modules were not recorded at exit")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("-run %s: %w", run, err)
+		return nil, fmt.Errorf("-run %s: %w", r.value, err)
 	}
 	return files, nil
 }

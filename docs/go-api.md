@@ -467,7 +467,11 @@ The embedder passes `pystdlib.FS` as `Options.Stdlib`. Importing a module that i
 4. **`-include list`**: comma-separated modules; `pkg.*` is a package with all its submodules.
 5. **`-run 'file.py args'`**: the modules of the library that the program imported (`sys.modules`
    when its interpreter exits, after its atexit functions), run under orochi with the whole
-   library. The arguments are split at spaces.
+   library. The value is split into words as a POSIX shell splits them, with its quotes and
+   backslashes but none of its expansions, and as `stdlib.go`'s comment quotes the command line:
+   `-run "'my app.py' -v"` runs `my app.py` with the argument `-v`. A program that raises
+   `SystemExit` is recorded too; when its code is not 0 or None, the command warns that the
+   program may have stopped before it imported all the modules it needs.
 
 `-exclude list` leaves out the modules of the list with their submodules, and the imports that
 only they make. Excluding a start-up module is an error. `-m`, `-include`, `-exclude` and `-run`

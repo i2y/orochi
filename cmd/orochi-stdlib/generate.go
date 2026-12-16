@@ -82,13 +82,13 @@ func generate(cfg *config) (string, error) {
 			c.add(item, "-include "+item)
 		}
 	}
-	for _, run := range cfg.runs {
-		recorded, err := runFiles(run, cfg)
+	for _, r := range cfg.runs {
+		recorded, err := runFiles(r, cfg)
 		if err != nil {
 			return "", err
 		}
 		for _, name := range lib.moduleNames(recorded) {
-			c.add(name, "-run "+strings.Fields(run)[0])
+			c.add(name, "-run "+r.args[0])
 		}
 	}
 

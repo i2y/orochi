@@ -67,8 +67,10 @@
 //		leave out the modules of a comma-separated list, with their
 //		submodules; excluding a start-up module is an error (repeatable)
 //	-run 'file.py [args]'
-//		run the program, split at spaces, under orochi with the whole
-//		library, and add the library's modules it imported (repeatable)
+//		run the program under orochi with the whole library, and add
+//		the library's modules it imported (repeatable); the value is
+//		split into words as a POSIX shell splits them, with its quotes
+//		and backslashes but no expansions
 package main
 
 import (
@@ -92,7 +94,7 @@ type config struct {
 	modules []string // -m
 	include []string
 	exclude []string
-	runs    []string
+	runs    []run
 	paths   []string // the files and directories given
 
 	// command is the command line, for the comment of stdlib.go, and
@@ -139,6 +141,116 @@ func (f repeatedFlag) Set(value string) error {
 	return nil
 }
 
+// A run is the program of a -run flag.
+type run struct {
+	value string   // the flag's value
+	args  []string // its words: file.py and its arguments
+}
+
+// runFlag is the repeatable flag -run.
+type runFlag struct{ list *[]run }
+
+func (f runFlag) String() string {
+	if f.list == nil {
+		return ""
+	}
+	var values []string
+	for _, r := range *f.list {
+		values = append(values, r.value)
+	}
+	return strings.Join(values, " ")
+}
+
+func (f runFlag) Set(value string) error {
+	args, err := shellWords(value)
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		return errors.New("no program")
+	}
+	*f.list = append(*f.list, run{value: value, args: args})
+	return nil
+}
+
+// shellWords splits s into words as a POSIX shell does, without its
+// expansions. Unquoted spaces, tabs and newlines separate the words. A
+// backslash outside quotes keeps the character after it, except that a
+// backslash and a newline are removed. Single quotes keep every character
+// up to the next single quote. Double quotes keep every character up to the
+// next unescaped double quote; in them, a backslash keeps a $, `, ", \ or
+// newline after it (and a backslash and a newline are removed), and is
+// kept itself before any other character. Quotes make a word even when it
+// is empty: two quotes with nothing between them make the empty word.
+// These are the rules that shellQuote quotes for.
+func shellWords(s string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	inWord := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case ' ', '\t', '\n':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		case '\\':
+			i++
+			if i == len(s) {
+				return nil, errors.New("a backslash ends it")
+			}
+			if s[i] != '\n' {
+				word.WriteByte(s[i])
+				inWord = true
+			}
+		case '\'':
+			end := strings.IndexByte(s[i+1:], '\'')
+			if end < 0 {
+				return nil, errors.New("a single quote is not closed")
+			}
+			word.WriteString(s[i+1 : i+1+end])
+			i += 1 + end
+			inWord = true
+		case '"':
+			for i++; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '\\' && i+1 < len(s) && strings.IndexByte("$`\"\\\n", s[i+1]) >= 0 {
+					i++
+					if s[i] == '\n' {
+						continue
+					}
+				}
+				word.WriteByte(s[i])
+			}
+			if i == len(s) {
+				return nil, errors.New("a double quote is not closed")
+			}
+			inWord = true
+		default:
+			word.WriteByte(c)
+			inWord = true
+		}
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+// shellQuote returns word as a shell word: itself if it is made of
+// letters, digits and -_./,=:+@% only, and else in single quotes, in which
+// each single quote of word becomes these four characters:
+//
+//	'\''
+func shellQuote(word string) string {
+	if word != "" && !strings.ContainsFunc(word, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./,=:+@%", r))
+	}) {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
 func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	cfg := &config{command: commandLine(args)}
 	flags := flag.NewFlagSet("orochi-stdlib", flag.ContinueOnError)
@@ -154,7 +266,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	flags.Var(repeatedFlag{&cfg.modules}, "m", "add the `module`, and its __main__ for a package (repeatable)")
 	flags.Var(listFlag{&cfg.include}, "include", "add the modules of a comma-separated `list`; pkg.* adds a package with its submodules")
 	flags.Var(listFlag{&cfg.exclude}, "exclude", "leave out the modules of a comma-separated `list`, with their submodules")
-	flags.Var(repeatedFlag{&cfg.runs}, "run", "run `'file.py [args]'` with the whole library and add the modules it imported (repeatable)")
+	flags.Var(runFlag{&cfg.runs}, "run", "run `'file.py [args]'`, split as a shell splits it, with the whole library and add the modules it imported (repeatable)")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
 	}
@@ -171,12 +283,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 func commandLine(args []string) string {
 	words := []string{"orochi-stdlib"}
 	for _, arg := range args {
-		if arg == "" || strings.ContainsFunc(arg, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./,=:+@%", r))
-		}) {
-			arg = "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
-		}
-		words = append(words, arg)
+		words = append(words, shellQuote(arg))
 	}
 	return strings.Join(words, " ")
 }

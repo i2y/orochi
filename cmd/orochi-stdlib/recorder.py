@@ -33,3 +33,18 @@ def record_at_exit():
     import atexit
     import _orochi_stdlib
     atexit.register(lambda: _orochi_stdlib.record(library_files()))
+
+
+def exit_code(exc):
+    """Return None if exc is not a SystemExit. Else return '' if the program
+    exits with status 0, its code being None or 0, and the code as a warning
+    names it if not: an int code, or the repr of another code, with which
+    the program exits with status 1 (or of exc itself, without a code)."""
+    if not isinstance(exc, SystemExit):
+        return None
+    code = getattr(exc, 'code', exc)
+    if code is None:
+        return ''
+    if isinstance(code, int):
+        return '' if code == 0 else '%d' % code
+    return repr(code)
