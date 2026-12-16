@@ -310,24 +310,30 @@ func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
 		copy(all, fds)
 		all[len(fds)] = unix.PollFd{Fd: int32(rfd), Events: unix.POLLIN}
 		n := poll(ts, all, timeout)
-		if n < 0 {
+		if n < 0 && ts.errno != EINTR {
 			return -1
 		}
-		for i := range fds {
-			fds[i].Revents = all[i].Revents
+		if n >= 0 {
+			for i := range fds {
+				fds[i].Revents = all[i].Revents
+			}
+			if all[len(fds)].Revents == 0 {
+				return n
+			}
+			if n--; n > 0 {
+				return n
+			}
+			if e.interrupted() {
+				ts.errno = EINTR
+				return -1
+			}
+			// The byte of a trip before the wait started: wait again.
+			e.intr_drain_stale()
 		}
-		if all[len(fds)].Revents == 0 {
-			return n
-		}
-		if n--; n > 0 {
-			return n
-		}
-		if e.interrupted() {
-			ts.errno = EINTR
-			return -1
-		}
-		// The byte of a trip before the wait started: wait again.
-		e.intr_drain_stale()
+		// else EINTR: a signal that Go's runtime took on this thread, which
+		// the hub may trip only after the call returned. The check at the
+		// top of the loop says whether a trip since the wait started
+		// interrupts it; else the wait goes on with the time that remains.
 		if timeout > 0 {
 			left := _PyDeadline_Get(deadline)
 			if left <= 0 {
@@ -393,29 +399,35 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 		r := in[0]
 		r.Set(rfd)
 		n := libc_select(ts, max(nfds, rfd+1), &r, writefds, exceptfds, timeout)
-		if n < 0 {
+		if n < 0 && ts.errno != EINTR {
 			return -1
 		}
-		if !r.IsSet(rfd) {
-			if readfds != nil {
-				*readfds = r
+		if n >= 0 {
+			if !r.IsSet(rfd) {
+				if readfds != nil {
+					*readfds = r
+				}
+				return n
 			}
-			return n
-		}
-		r.Clear(rfd)
-		if n--; n > 0 {
-			if readfds != nil {
-				*readfds = r
+			r.Clear(rfd)
+			if n--; n > 0 {
+				if readfds != nil {
+					*readfds = r
+				}
+				return n
 			}
-			return n
 		}
 		restore()
-		if e.interrupted() {
-			ts.errno = EINTR
-			return -1
+		if n >= 0 {
+			if e.interrupted() {
+				ts.errno = EINTR
+				return -1
+			}
+			// The byte of a trip before the wait started: wait again.
+			e.intr_drain_stale()
 		}
-		// The byte of a trip before the wait started: wait again.
-		e.intr_drain_stale()
+		// else EINTR: as in poll_intr, the check at the top of the loop
+		// says whether a trip since the wait started interrupts it.
 		if timeout != nil {
 			left := _PyDeadline_Get(deadline)
 			if left <= 0 {
