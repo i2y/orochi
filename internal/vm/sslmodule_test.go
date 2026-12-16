@@ -1190,3 +1190,98 @@ for opt in (0, ssl.OP_IGNORE_UNEXPECTED_EOF):
     server[0].close()
 `)
 }
+
+// A fatal error (SSLfatal) leaves the connection in init and in error: its
+// next read, write and do_handshake fail with an SSLEOFError without
+// reason, or, after a fatal alert of the peer (SSL_RECEIVED_SHUTDOWN), read
+// returns empty bytes and the others fail with SSLZeroReturnError; unwrap
+// fails with SHUTDOWN_WHILE_IN_INIT, version() is None and getpeercert()
+// raises. cipher() keeps the session's cipher once it was set.
+func TestSSLFatalErrorStateSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+def kind(label, f):
+    try:
+        print(label, 'OK', repr(f()))
+    except Exception as e:
+        print(label, 'EXC', type(e).__name__)
+def proto(o):
+    c = o.cipher()
+    return c and c[1]
+def after(tag, o):
+    show(tag + ' read', lambda: o.read(5))
+    show(tag + ' read again', lambda: o.read(5))
+    show(tag + ' write', lambda: o.write(b'x'))
+    show(tag + ' do_handshake', o.do_handshake)
+    show(tag + ' version', o.version)
+    show(tag + ' cipher', lambda: proto(o))
+    show(tag + ' getpeercert', o.getpeercert)
+    show(tag + ' has unverified chain', lambda: len(o.get_unverified_chain()) > 0)
+    show(tag + ' set session', lambda: setattr(o, 'session', None))
+    show(tag + ' unwrap', o.unwrap)
+def bios():
+    return ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    print('---', version)
+    # An EOF without close_notify, after and in the handshake.
+    c, s, ci, co, si, so = pair(version)
+    print('established', pump(c, s, ci, co, si, so))
+    ci.write_eof()
+    after('eof', c)
+    c, s, ci, co, si, so = pair(version)
+    show('hello', c.do_handshake)
+    ci.write_eof()
+    show('eof in handshake', c.do_handshake)
+    after('eof in handshake', c)
+    # The client fails to verify the server; the server gets its alert.
+    cc, sc = contexts(version)
+    cc.verify_mode = ssl.CERT_REQUIRED
+    ci, co, si, so = bios()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    show('hello', c.do_handshake)
+    si.write(co.read())
+    show('server hello', s.do_handshake)
+    ci.write(so.read())
+    try:
+        c.do_handshake()
+    except ssl.SSLError as e:
+        print('verify', type(e).__name__, e.reason)
+    si.write(co.read())
+    kind('alert', s.do_handshake)
+    after('client', c)
+    after('server', s)
+    # The server rejects the client's certificate.
+    cc, sc = contexts(version)
+    cc.load_cert_chain(os.path.join(base, 'keycert.pem'))
+    sc.verify_mode = ssl.CERT_REQUIRED
+    sc.load_verify_locations(os.path.join(base, 'pycacert.pem'))
+    ci, co, si, so = bios()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    for i in range(4):
+        for o, outp, other in ((c, co, si), (s, so, ci)):
+            try:
+                o.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            except ssl.SSLError as e:
+                pass
+            if outp.pending:
+                other.write(outp.read())
+    kind('rejected client read', lambda: c.read(5))
+    after('rejected client', c)
+    after('rejecting server', s)
+    # A record that fails its MAC: the reader fails, the writer gets the alert.
+    c, s, ci, co, si, so = pair(version)
+    print('established', pump(c, s, ci, co, si, so))
+    c.write(b'hello')
+    rec = bytearray(co.read())
+    rec[-1] ^= 1
+    si.write(bytes(rec))
+    kind('bad record', lambda: s.read(5))
+    ci.write(so.read())
+    kind('bad record alert', lambda: c.read(5))
+    after('bad record server', s)
+    after('bad record client', c)
+`)
+}

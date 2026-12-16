@@ -20,10 +20,21 @@ func sslConnectionState(obj *PySSLSocket) tls.ConnectionState {
 	return st
 }
 
+// sslInitFinished is SSL_is_init_finished: the handshake is complete and
+// no fatal error has put the connection back in init since.
+func sslInitFinished(obj *PySSLSocket) bool {
+	if obj.engine == nil {
+		return false
+	}
+	obj.engine.stateMu.Lock()
+	defer obj.engine.stateMu.Unlock()
+	return obj.engine.state.HandshakeComplete && !obj.engine.failed
+}
+
 func sslSocketGetPeerCert(ts *ThreadState, self Value, binary bool) Value {
 	obj := sslSocketCast(self)
 	st := sslConnectionState(obj)
-	if !st.HandshakeComplete {
+	if !sslInitFinished(obj) {
 		PyErr_SetString(ts, PyExc_ValueError, "handshake not done yet")
 		return NULL
 	}
@@ -61,9 +72,21 @@ func sslSocketGetVerifiedChain(ts *ThreadState, self Value) Value {
 }
 
 func sslSocketGetUnverifiedChain(ts *ThreadState, self Value) Value {
-	st := sslConnectionState(sslSocketCast(self))
+	obj := sslSocketCast(self)
+	st := sslConnectionState(obj)
 	if len(st.PeerCertificates) == 0 {
 		return Py_None
+	}
+	if obj.serverSide {
+		// A server keeps the client's chain (SSL_get_peer_cert_chain) only
+		// once it passed verification (tls_process_client_certificate);
+		// a client keeps the server's whatever the verification gave.
+		obj.engine.stateMu.Lock()
+		rejected := obj.engine.verifyResult != X509_V_OK
+		obj.engine.stateMu.Unlock()
+		if rejected {
+			return Py_None
+		}
 	}
 	lst := PyList_New(len(st.PeerCertificates))
 	for i, cert := range st.PeerCertificates {
@@ -89,8 +112,11 @@ func sslCipherTuple(ts *ThreadState, c sslCipherInfo) Value {
 }
 
 func sslSocketCipher(ts *ThreadState, self Value) Value {
-	st := sslConnectionState(sslSocketCast(self))
-	if !st.HandshakeComplete || st.CipherSuite == 0 {
+	// SSL_get_current_cipher: the session's cipher, which a handshake
+	// that failed keeps once it was set.
+	obj := sslSocketCast(self)
+	st := sslConnectionState(obj)
+	if st.CipherSuite == 0 || !st.HandshakeComplete && !obj.engine.handshakeCipherSet(st) {
 		return Py_None
 	}
 	c, ok := sslCipherByID(st.CipherSuite)
@@ -136,8 +162,9 @@ func sslSocketSharedCiphers(ts *ThreadState, self Value) Value {
 }
 
 func sslSocketVersion(ts *ThreadState, self Value) Value {
-	st := sslConnectionState(sslSocketCast(self))
-	if !st.HandshakeComplete {
+	obj := sslSocketCast(self)
+	st := sslConnectionState(obj)
+	if !sslInitFinished(obj) {
 		return Py_None
 	}
 	switch st.Version {
@@ -199,7 +226,7 @@ func sslSocketSessionSet(ts *ThreadState, obj, value Value, closure any) int {
 		PyErr_SetString(ts, PyExc_ValueError, "Cannot set session for server-side SSLSocket.")
 		return -1
 	}
-	if self.engine != nil && sslConnectionState(self).HandshakeComplete {
+	if sslInitFinished(self) {
 		PyErr_SetString(ts, PyExc_ValueError, "Cannot set session after handshake.")
 		return -1
 	}

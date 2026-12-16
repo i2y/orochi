@@ -179,6 +179,42 @@ type sslMemoryTransport struct {
 	// checked; headerErr is the error of a header that failed the check.
 	firstChecked bool
 	headerErr    error
+
+	// outRecords follows the records written to the outgoing BIO;
+	// sentHandshake is set once one was a handshake record and sentCCS
+	// once one was a ChangeCipherSpec.
+	outRecords    sslRecordScanner
+	sentHandshake atomic.Bool
+	sentCCS       atomic.Bool
+}
+
+// sslRecordScanner follows the record headers of a stream of TLS records.
+type sslRecordScanner struct {
+	hdr  [5]byte
+	nhdr int
+	left int // bytes of the current record's body still to come
+}
+
+// scan takes the next bytes of the stream and calls record with the type
+// of each record whose header they complete.
+func (s *sslRecordScanner) scan(p []byte, record func(typ byte)) {
+	for len(p) != 0 {
+		if s.left != 0 {
+			n := min(s.left, len(p))
+			s.left -= n
+			p = p[n:]
+			continue
+		}
+		n := copy(s.hdr[s.nhdr:], p)
+		s.nhdr += n
+		p = p[n:]
+		if s.nhdr < len(s.hdr) {
+			return
+		}
+		record(s.hdr[0])
+		s.left = int(s.hdr[3])<<8 | int(s.hdr[4])
+		s.nhdr = 0
+	}
 }
 
 // sslKeylogMu is the module's keylog_lock: it serializes the lines of all
@@ -325,6 +361,14 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	t.outbio.buf = append(t.outbio.buf, p...)
+	t.outRecords.scan(p, func(typ byte) {
+		switch typ {
+		case 20:
+			t.sentCCS.Store(true)
+		case 22:
+			t.sentHandshake.Store(true)
+		}
+	})
 	if t.engine != nil && t.engine.outputWaitCh != nil {
 		select {
 		case t.engine.outputWaitCh <- struct{}{}:
@@ -515,7 +559,67 @@ func (e *sslEngine) raiseError(ts *ThreadState, state *sslmoduleState, err error
 		fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", line)
 		return
 	}
+	if sslErrorIsFatal(err) {
+		// SSLfatal: the connection is in error from now on. A fatal alert
+		// of the peer also sets SSL_RECEIVED_SHUTDOWN (ssl3_read_bytes).
+		var opErr *net.OpError
+		e.stateMu.Lock()
+		e.failed = true
+		if errors.As(err, &opErr) && opErr.Op == "remote error" {
+			e.receivedShutdown = true
+		}
+		e.stateMu.Unlock()
+	}
 	sslRaiseGoError(ts, state, err, line)
+}
+
+// handshakeCipherSet reports whether OpenSSL's session has the cipher of a
+// handshake that st, its state, has not completed (SSL_get_current_cipher).
+// TLS 1.3 sets it with the handshake keys (tls13_setup_key_block), once a
+// client has read the ServerHello and a server has sent it. TLS 1.2 sets it
+// with a ChangeCipherSpec, this side's (ossl_statem_*_post_work) or the
+// peer's (ssl3_do_change_cipher_spec); only this side's is known here, as
+// crypto/tls may have read the peer's before it failed on a record before.
+func (e *sslEngine) handshakeCipherSet(st tls.ConnectionState) bool {
+	if st.Version >= tls.VersionTLS13 {
+		return !e.serverSide || e.transport.sentHandshake.Load()
+	}
+	return e.transport.sentCCS.Load()
+}
+
+// sslErrorIsFatal reports whether OpenSSL fails the connection (SSLfatal)
+// with the error that crypto/tls returned as err. SSL_write after
+// close_notify and SSL_shutdown in init fail without it.
+func sslErrorIsFatal(err error) bool {
+	if errors.Is(err, errSSLWouldBlock) || errors.Is(err, errSSLPumpRaised) {
+		return false
+	}
+	switch err.Error() {
+	case "tls: protocol is shutdown", "tls: CloseWrite called before handshake complete":
+		return false
+	}
+	return true
+}
+
+// failedCallError raises the error of an SSL call on a connection that a
+// fatal error left in init (failed): its handshake fails at once with no
+// error queued, which SSL_get_error makes SSL_ERROR_ZERO_RETURN once
+// SSL_RECEIVED_SHUTDOWN is set and SSL_ERROR_SYSCALL, an EOF for CPython,
+// otherwise. It reports false, raising nothing, while the connection has
+// not failed.
+func (e *sslEngine) failedCallError(ts *ThreadState, state *sslmoduleState, line int) bool {
+	e.stateMu.Lock()
+	failed, received := e.failed, e.receivedShutdown
+	e.stateMu.Unlock()
+	if !failed {
+		return false
+	}
+	if received {
+		fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", line)
+	} else {
+		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", line)
+	}
+	return true
 }
 
 func (e *sslEngine) signalInputWait() {
@@ -1380,11 +1484,9 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	e := obj.engine
 	e.stateMu.Lock()
 	e.handshakeStarted = true
-	failed := e.failed
 	e.stateMu.Unlock()
 	state := ssl_get_state(ts)
-	if failed {
-		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 1082)
+	if e.failedCallError(ts, state, 1082) {
 		return NULL
 	}
 	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, true, func() sslOpResult {
@@ -1425,6 +1527,11 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		if errors.Is(res.err, errSSLPumpRaised) {
 			return NULL
 		}
+		// The cipher and certificates of the failed handshake stay
+		// (SSL_get_current_cipher, get_unverified_chain).
+		e.stateMu.Lock()
+		e.state = res.state
+		e.stateMu.Unlock()
 		e.raiseError(ts, state, res.err, 1082)
 		return NULL
 	}
@@ -1621,7 +1728,13 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 	state := ssl_get_state(ts)
 	e.stateMu.Lock()
 	e.handshakeStarted = true
+	sent := e.shutdownSent
 	e.stateMu.Unlock()
+	// ssl_write_internal fails with PROTOCOL_IS_SHUTDOWN after close_notify
+	// first, which crypto/tls does too.
+	if !sent && e.failedCallError(ts, state, 2556) {
+		return NULL
+	}
 	for {
 		e.stateMu.Lock()
 		handshakeComplete := e.state.HandshakeComplete
