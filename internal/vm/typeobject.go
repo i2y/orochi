@@ -164,6 +164,14 @@ func initStaticTypes() {
 				panic("orochi: two static strings are " + g.s)
 			}
 		}
+		// ... and so are the one-character strings of the code points below
+		// 256 (LATIN1), which are singletons: a string of one of them is
+		// always interned, whichever process marshals it.
+		for _, s := range latin1 {
+			if internStr(interp, s) != s {
+				panic("orochi: two static strings are " + PyUnicode_AsUTF8(s))
+			}
+		}
 		staticTypeSubclasses = make(map[*TypeObject][]*TypeObject)
 		for _, t := range staticTypes {
 			if PyType_Ready(ts, t) < 0 {

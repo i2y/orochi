@@ -225,20 +225,11 @@ for i, v in enumerate(values):
 	t.Logf("%d of %d dumps are CPython's bytes", exact, len(got)-1)
 }
 
-// marshalLatin1NotInterned is the reason of marshalDumpsDifferences.
-const marshalLatin1NotInterned = "CPython interns the strs of one Latin-1 character when it starts " +
-	"(init_global_interned_strings), orochi's unicodeobject.go only when something interns them, " +
-	"so marshal writes them with the type codes of strs that are not interned"
-
 // marshalDumpsDifferences holds bytes of TestMarshalDumpsSameAsCPython
 // that orochi does not write as CPython does, by CPython's bytes in hex:
 // orochi's bytes and the reason. The test fails when CPython's bytes are
 // written.
-var marshalDumpsDifferences = map[string]struct{ got, reason string }{
-	"f402000000c3a9": {"f502000000c3a9", marshalLatin1NotInterned}, // '\xe9', versions 3 to 5
-	"f40100000000":   {"f50100000000", marshalLatin1NotInterned},   // '\x00', version 3
-	"da0100":         {"fa0100", marshalLatin1NotInterned},         // '\x00', versions 4 and 5
-}
+var marshalDumpsDifferences = map[string]struct{ got, reason string }{}
 
 // marshalCanon returns a text of data, marshal data without code objects,
 // in which each object's type code has no FLAG_REF and each TYPE_REF is
