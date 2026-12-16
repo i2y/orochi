@@ -127,12 +127,13 @@ func TestPyTimeConversions(t *testing.T) {
 		cases = append(cases, pytimeCase{"_PyTime_FromSeconds", a, -1})
 	}
 
-	js, err := json.Marshal(cases)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := "CASES = r'''" + string(js) + "'''\n" + pytimeCPythonScript
-	want := strings.Split(strings.TrimSuffix(runCPython(t, src), "\n"), "\n")
+	want := runCPythonChunked(t, len(cases), func(lo, hi int) string {
+		js, err := json.Marshal(cases[lo:hi])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "CASES = r'''" + string(js) + "'''\n" + pytimeCPythonScript
+	})
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases", len(want), len(cases))
 	}

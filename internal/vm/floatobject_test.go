@@ -42,15 +42,16 @@ C = type('C', (complex,), {})
 // they print.
 func fcDiff(t *testing.T, ts *ThreadState, cases []fcCase) {
 	t.Helper()
-	var b strings.Builder
-	b.WriteString(fcPrelude)
-	for _, c := range cases {
-		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
-	}
-	out := runCPython(t, b.String())
-	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	want := runCPythonChunked(t, len(cases), func(lo, hi int) string {
+		var b strings.Builder
+		b.WriteString(fcPrelude)
+		for _, c := range cases[lo:hi] {
+			fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
+		}
+		return b.String()
+	})
 	if len(want) != len(cases) {
-		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
+		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), strings.Join(want, "\n"))
 	}
 	failed, near := 0, 0
 	for i, c := range cases {

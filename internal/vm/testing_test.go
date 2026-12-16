@@ -129,6 +129,33 @@ func runCPython(t testing.TB, src string) string {
 	return string(out)
 }
 
+// cpythonArgMax bounds the program that runCPythonChunked passes in one
+// -c argument: linux limits a single argument to MAX_ARG_STRLEN (32 pages,
+// 128 KiB with its NUL), and macOS all of them together to ARG_MAX (1 MiB).
+const cpythonArgMax = 120 << 10
+
+// runCPythonChunked runs with CPython 3.14 the programs that program makes
+// of the cases lo to hi-1, for consecutive runs of the n cases that keep each
+// program within cpythonArgMax bytes, and returns the lines of their
+// standard outputs in order. The cases must not depend on one another.
+func runCPythonChunked(t testing.TB, n int, program func(lo, hi int) string) []string {
+	t.Helper()
+	var lines []string
+	for lo := 0; lo < n; {
+		hi := n
+		src := program(lo, hi)
+		for len(src) > cpythonArgMax && hi-lo > 1 {
+			hi = lo + (hi-lo)/2
+			src = program(lo, hi)
+		}
+		if out := runCPython(t, src); out != "" {
+			lines = append(lines, strings.Split(strings.TrimSuffix(out, "\n"), "\n")...)
+		}
+		lo = hi
+	}
+	return lines
+}
+
 // mustOK fails the test when v is NULL, reporting the exception.
 func mustOK(t testing.TB, ts *ThreadState, v Value) Value {
 	t.Helper()
