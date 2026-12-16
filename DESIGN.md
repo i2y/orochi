@@ -717,6 +717,41 @@ test_array, test_dict, test_iter, test_ordered_dict and test_set; test_list's ke
 and its collector then finalizes the cycle that the test makes, which Go cannot. The failures of
 test_finalization, test_gc and test_generators that are left are the cycles above.
 
+### Signals
+
+Go's runtime takes every signal on a thread of its own and installs its handlers with
+`SA_RESTART`. The `_signal` module emulates C's handling with a hub
+(`internal/vm/signalmodule_unix.go`): it receives the signals through `os/signal`, keeps the
+handlers, masks and pending signals of each run, and trips a signal for a run as C's
+`signal_handler` does. The Python handler runs when the main thread next checks the signals, as
+in CPython.
+
+No blocking system call fails with `EINTR` then, so the waits of the main thread watch the
+run's trips instead (`internal/vm/signalmodule_eintr.go`). A wait takes the run's count of trips
+when it starts, before it releases the GIL, and is interrupted when the count moves. It then
+reports what C's call reports on `EINTR`, and CPython's code above it runs the handler and fails
+with its exception or waits again with the time that remains (PEP 475):
+
+- `time.sleep`, `signal.pause`, `sigwait` and the waits of the parking lot (`lock.go`: locks,
+  joins of threads, events, queues) wait on the run's event, a channel that a trip closes. The
+  parking lot's wait then gives `Py_PARK_INTR`, as a spurious wakeup of darwin's condition
+  variable does in CPython.
+- The waits of the select module (`select`, `poll`, `epoll` and `kqueue` objects, so the
+  selectors and asyncio's loop) watch the run's interrupt fd too: a pipe of the run, made when a
+  wait first needs it, to which a trip writes a byte. A wait drains the bytes of older trips
+  first; it fails with `EINTR` when the count moved and no other descriptor is ready. The run
+  keeps the device and inode of both ends and checks them before each use, so that a program
+  that closed them (`os.closerange`) gets a new pipe, and no byte goes to a file that took
+  their numbers.
+
+Only the main thread is interrupted, as signals reach it in CPython. A blocking read or write
+(files, pipes, `input()`), the wait of a socket call (blocking or with a timeout) and
+`os.waitpid` are not interrupted: the handler runs when the call returns. In C they are restarted when the handler has `SA_RESTART`
+(`signal.siginterrupt(sig, False)`), where `select`, `poll`, `kevent`, the sleeps and darwin's
+condition variable fail with `EINTR` anyway; the count of trips does not tell the two apart.
+`_thread.interrupt_main()` trips the signal, so it ends these waits too, where CPython's only
+sets the signal's flag and the handler runs when the wait ends.
+
 ## Tracing and monitoring (PEP 669)
 
 `sys.monitoring`, `sys.settrace` and `sys.setprofile` follow Python/instrumentation.c and

@@ -360,6 +360,16 @@ available.
   cannot be loaded. The C modules of the standard library are Go translations
   built into the binary.
 - **Threads.** A GIL serializes Python code, as in CPython.
+- **Signals.** Go's runtime takes the signals, so orochi emulates the `EINTR`
+  that a signal gives a blocking call in C (DESIGN.md, Signals). A signal with
+  a Python handler interrupts the waits of the main thread for locks, thread
+  joins, events and queues, `time.sleep`, `signal.pause`, and `select`,
+  `poll`, `epoll` and `kqueue` (so `selectors` and `asyncio`'s loop). It does
+  not interrupt a blocking read or write (files, pipes, `input()`), the wait
+  of a socket call (blocking or with a timeout) or `os.waitpid`: the handler
+  runs when the call returns. Only the main thread is interrupted, as in
+  CPython. `_thread.interrupt_main()` interrupts these waits too, where in
+  CPython the handler runs when the wait ends.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork` and the other functions that start a process without
   `subprocess` are missing (see [Missing](#missing)). `multiprocessing` works
