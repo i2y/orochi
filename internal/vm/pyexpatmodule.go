@@ -282,33 +282,45 @@ func pyexpatFlagError(self *xmlparseobject) {
 
 // pyexpatHandlerLines is the __LINE__ that pyexpat.c passes to
 // call_with_frame for each kind of handler, in handler_info's order: the
-// line of the call itself, or of the last line of the VOID_HANDLER,
-// INT_HANDLER or RC_HANDLER that makes it. The traceback of an exception
-// of a handler shows it as a line of pyexpat.c.
-var pyexpatHandlerLines = [xhNumHandlers]int{
-	490, // StartElement
-	556, // EndElement
-	562, // ProcessingInstruction
-	355, // CharacterData
-	574, // UnparsedEntityDecl
-	714, // NotationDecl
-	721, // StartNamespaceDecl
-	726, // EndNamespaceDecl
-	730, // Comment
-	734, // StartCdataSection
-	738, // EndCdataSection
-	742, // Default
-	746, // DefaultHandlerExpand
-	751, // NotStandalone
-	765, // ExternalEntityRef
-	775, // StartDoctypeDecl
-	777, // EndDoctypeDecl
-	591, // EntityDecl
-	601, // XmlDecl
-	669, // ElementDecl
-	695, // AttlistDecl
-	703, // SkippedEntity
+// line of the call itself, or, for a VOID_HANDLER, INT_HANDLER or
+// RC_HANDLER, which makes the call, the line that the compiler gives
+// __LINE__ in an invocation spanning several lines: its first line with
+// GCC, which builds CPython on linux, and its last one with Clang, which
+// builds it on macOS. The traceback of an exception of a handler shows it
+// as a line of pyexpat.c.
+var pyexpatHandlerLines = [xhNumHandlers][2]int{ // {GCC, Clang}
+	{490, 490}, // StartElement
+	{554, 556}, // EndElement
+	{558, 562}, // ProcessingInstruction
+	{355, 355}, // CharacterData
+	{564, 574}, // UnparsedEntityDecl
+	{706, 714}, // NotationDecl
+	{716, 721}, // StartNamespaceDecl
+	{723, 726}, // EndNamespaceDecl
+	{728, 730}, // Comment
+	{732, 734}, // StartCdataSection
+	{736, 738}, // EndCdataSection
+	{740, 742}, // Default
+	{744, 746}, // DefaultHandlerExpand
+	{749, 751}, // NotStandalone
+	{753, 765}, // ExternalEntityRef
+	{769, 775}, // StartDoctypeDecl
+	{777, 777}, // EndDoctypeDecl
+	{576, 591}, // EntityDecl
+	{593, 601}, // XmlDecl
+	{669, 669}, // ElementDecl
+	{684, 695}, // AttlistDecl
+	{698, 703}, // SkippedEntity
 }
+
+// pyexpatCompiler is the column of pyexpatHandlerLines of the compiler
+// that builds CPython on this platform: GCC on linux, Clang elsewhere.
+var pyexpatCompiler = func() int {
+	if runtime.GOOS == "linux" {
+		return 0
+	}
+	return 1
+}()
 
 // pyexpatFile is __FILE__ of pyexpat.c as CPython's build, which compiles
 // the file by its path relative to the source directory, has it.
@@ -323,7 +335,7 @@ func pyexpatCallWithFrame(ts *ThreadState, typ int, args *TupleObject, self *xml
 	res := PyObject_Call(ts, self.handlers[typ], args, nil)
 	if res.IsNULL() {
 		_PyTraceback_Add(ts, strings.TrimSuffix(pyexpatHandlerNames[typ], "Handler"),
-			pyexpatFile, pyexpatHandlerLines[typ])
+			pyexpatFile, pyexpatHandlerLines[typ][pyexpatCompiler])
 		self.itself.StopParser(false)
 	}
 	return res
