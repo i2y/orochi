@@ -40,6 +40,24 @@ except Exception as e:
 `)
 }
 
+// TestSysconfigdataCompiler checks the C compiler variables that build
+// tools read before they build an extension: setuptools' customize_compiler
+// joins them as strings, and on macOS _osx_support's takes the first word of
+// CC and CXX.
+func TestSysconfigdataCompiler(t *testing.T) {
+	checkSameAsCPython(t, `import sys
+import sysconfig
+
+for key in ('CC', 'CXX', 'CFLAGS', 'CCSHARED', 'LDSHARED', 'LDCXXSHARED', 'BLDSHARED', 'AR', 'ARFLAGS', 'SHLIB_SUFFIX'):
+    value = sysconfig.get_config_var(key)
+    print('var-shape', key, type(value).__name__, key in ('CFLAGS', 'CCSHARED') or bool(value.split()))
+if sys.platform == 'darwin':
+    import _osx_support
+    config = _osx_support.customize_compiler(dict(sysconfig.get_config_vars()))
+    print('customized', bool(config['CC'].split()), bool(config['CXX'].split()))
+`)
+}
+
 // TestStandardLibraryImports covers the imports this work makes possible,
 // including urllib.request's unconditional import of _scproxy on macOS.
 func TestStandardLibraryImports(t *testing.T) {

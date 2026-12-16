@@ -6,7 +6,8 @@
 // there is no CPython configure or Makefile run, so the module is built
 // in and build_time_vars holds the variables that mean something for an
 // orochi build, not the hundreds of C compiler and CPython object-file
-// variables of a CPython build. PREFIX, EXEC_PREFIX and PLATLIBDIR are
+// variables of a CPython build; the C compiler's own are there for the
+// build tools (see sysconfigdataCompiler). PREFIX, EXEC_PREFIX and PLATLIBDIR are
 // the same -ldflags -X build constants getpath uses, read when the module
 // is initialized so an installed orochi reports its own layout; TZPATH is
 // configure.ac's default. SOABI uses sys.implementation.cache_tag because
@@ -20,6 +21,24 @@ import (
 	"runtime"
 	"slices"
 )
+
+// sysconfigdataCompiler returns CC, CXX, CCSHARED, LDSHARED and
+// LDCXXSHARED: the platform's C compiler, as CPython's configure finds it,
+// without the flags of CPython's own build. orochi loads no C extensions,
+// but build tools read these variables before they build one: setuptools'
+// customize_compiler joins them as strings, and on macOS _osx_support's
+// takes the first word of CC and CXX, so empty or missing ones make them
+// fail with a TypeError or an IndexError. With the compiler named, the
+// build of an extension fails when it compiles, or the extension is never
+// imported (importlib.machinery.EXTENSION_SUFFIXES is empty), and a package
+// whose C extensions are optional (markupsafe's speedups, for example) runs
+// its Python code instead.
+func sysconfigdataCompiler() (cc, cxx, ccshared, ldshared, ldcxxshared string) {
+	if runtime.GOOS == "darwin" {
+		return "clang", "clang++", "", "clang -bundle -undefined dynamic_lookup", "clang++ -bundle -undefined dynamic_lookup"
+	}
+	return "gcc", "g++", "-fPIC", "gcc -shared", "g++ -shared"
+}
 
 // sysconfigdataBuildTimeVars returns the build_time_vars dict of the
 // platform's sysconfig data module.
@@ -42,18 +61,23 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 	includedir := PREFIX + "/include"
 	confincludedir := EXEC_PREFIX + "/include"
 	configdir := pythonlibdir + "/config-" + version + "-" + multiarch
+	cc, cxx, ccshared, ldshared, ldcxxshared := sysconfigdataCompiler()
 
 	strings := map[string]string{
 		"ABIFLAGS":           "",
 		"ABI_THREAD":         ABI_THREAD,
+		"AR":                 "ar",
+		"ARFLAGS":            "rcs",
 		"BINDIR":             EXEC_PREFIX + "/bin",
 		"BINLIBDEST":         binpythonlibdir,
-		"CC":                 "",
+		"BLDSHARED":          ldshared,
+		"CC":                 cc,
+		"CCSHARED":           ccshared,
 		"CFLAGS":             "",
 		"CONFINCLUDEDIR":     confincludedir,
 		"CONFINCLUDEPY":      confincludedir + "/python" + version,
 		"CPPFLAGS":           "",
-		"CXX":                "",
+		"CXX":                cxx,
 		"DATADIR":            PREFIX + "/share",
 		"DESTLIB":            pythonlibdir,
 		"DESTSHARED":         binpythonlibdir + "/lib-dynload",
@@ -61,7 +85,9 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 		"EXT_SUFFIX":         "." + soabi + ".so",
 		"INCLUDEDIR":         includedir,
 		"INCLUDEPY":          includedir + "/python" + version,
+		"LDCXXSHARED":        ldcxxshared,
 		"LDFLAGS":            "",
+		"LDSHARED":           ldshared,
 		"LIBDEST":            pythonlibdir,
 		"LIBDIR":             libdir,
 		"LIBPL":              configdir,

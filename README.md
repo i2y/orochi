@@ -402,7 +402,8 @@ available.
   `modulefinder` finds no imports.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
-  built into the binary.
+  built into the binary. Packages whose C extensions are optional install and
+  run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
 - **Threads.** A GIL serializes Python code, as in CPython.
 - **Signals.** Go's runtime takes the signals, so orochi emulates the `EINTR`
   that a signal gives a blocking call in C (DESIGN.md, Signals). A signal with
