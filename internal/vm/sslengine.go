@@ -448,9 +448,10 @@ func sslNamedCurve(name string) (tls.CurveID, bool) {
 }
 
 // sslCipherSuiteIDs is the crypto/tls cipher suite list of an OpenSSL
-// cipher rule, or nil for crypto/tls's defaults.
+// cipher rule. It is never nil, which would be crypto/tls's defaults: a
+// rule that selects only ciphers crypto/tls lacks enables no TLS 1.2 suite.
 func sslCipherSuiteIDs(rule string) []uint16 {
-	var ids []uint16
+	ids := []uint16{}
 	for _, c := range sslSelectCiphers(rule) {
 		if c.goName != "" {
 			ids = append(ids, c.id)
@@ -462,7 +463,7 @@ func sslCipherSuiteIDs(rule string) []uint16 {
 // setServerCipherIDs records the cipher suites a server connection enables,
 // for shared_ciphers. A nil list means crypto/tls's defaults.
 func (e *sslEngine) setServerCipherIDs(suites []uint16) {
-	if len(suites) == 0 {
+	if suites == nil {
 		e.serverCipherIDs = nil
 		return
 	}

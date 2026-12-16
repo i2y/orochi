@@ -748,3 +748,164 @@ for cm, sm, detail in [
     print(cm, sm, handshake(cc, sc, detail=detail))
 `)
 }
+
+// set_ciphers builds the cipher list as ssl_create_cipher_list does, from
+// OpenSSL's whole cipher table: the aliases and their classes, '+' that
+// only moves selected ciphers, '-' that puts ciphers back first, '!',
+// @STRENGTH, the separators, and a list that selects nothing replacing
+// the old one. get_ciphers shows the ciphers crypto/tls implements, in
+// OpenSSL's order.
+func TestSSLSetCiphersRulesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslHandshakeTestPrelude+`
+import random
+GO = ['ECDHE-ECDSA-AES256-GCM-SHA384', 'ECDHE-RSA-AES256-GCM-SHA384', 'ECDHE-ECDSA-AES128-GCM-SHA256',
+      'ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-ECDSA-CHACHA20-POLY1305', 'ECDHE-RSA-CHACHA20-POLY1305',
+      'ECDHE-ECDSA-AES128-SHA256', 'ECDHE-RSA-AES128-SHA256', 'ECDHE-ECDSA-AES128-SHA', 'ECDHE-RSA-AES128-SHA',
+      'ECDHE-ECDSA-AES256-SHA', 'ECDHE-RSA-AES256-SHA', 'AES128-GCM-SHA256', 'AES256-GCM-SHA384',
+      'AES128-SHA256', 'AES128-SHA', 'AES256-SHA']
+def names(ctx):
+    return [GO.index(c['name']) for c in ctx.get_ciphers()
+            if c['protocol'] != 'TLSv1.3' and c['name'] in GO]
+def check(rule):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        ctx.set_ciphers(rule)
+        print(repr(rule), ctx.security_level, names(ctx))
+    except ssl.SSLError as e:
+        print(repr(rule), 'SSLError', e.args, ctx.security_level, names(ctx))
+print('default', names(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))
+for rule in """DEFAULT
+ALL
+HIGH
+MEDIUM
+LOW
+FIPS
+AES
+AES128
+AES256
+AESGCM
+CHACHA20
+CBC
+ECDHE
+EECDH
+ECDH
+kEECDH
+kECDHE
+kEDH
+EDH
+DHE
+kDHE
+DH
+aECDSA
+ECDSA
+RSA
+aRSA
+kRSA
+SHA
+SHA1
+SHA256
+SHA384
+SSLv3
+TLSv1
+TLSv1.0
+TLSv1.2
+COMPLEMENTOFDEFAULT
+COMPLEMENTOFALL
+eNULL
+NULL
+aNULL
+rsa
+ARSA
+ecdhe
+ECDH+AESGCM
+AESGCM+ECDH
+RSA+AESGCM
+aRSA+AESGCM
+ECDHE+SHA256
+kRSA+SHA1
+HIGH+TLSv1.2
+TLSv1+TLSv1.2
+AES128+AES256
+ECDHE-RSA-AES128-GCM-SHA256+AES256
+ECDHE-RSA-AES128-GCM-SHA256+AES128
+AES128-SHA:ECDHE-RSA-AES256-GCM-SHA384
+HIGH:+AES128-SHA
+AES128-SHA:+ECDHE-RSA-AES128-GCM-SHA256
+AES128-SHA:ECDHE-RSA-AES128-GCM-SHA256:+AES128-SHA
+HIGH:-ECDHE-RSA-AES128-GCM-SHA256:-AES256-SHA:HIGH
+HIGH:-AES256-SHA:-ECDHE-RSA-AES128-GCM-SHA256:HIGH
+HIGH:!AES128-SHA:AES128-SHA
+AES128-SHA:AES256-SHA:@STRENGTH
+ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-SHA:ECDHE-RSA-CHACHA20-POLY1305:@STRENGTH
+HIGH:@STRENGTH
+ALL:+kRSA
+ALL:+SHA1:+AES128
+ALL:+RSA
+ALL:-RSA
+ALL:!RSA
+ALL:!SHA256
+ALL:+AESGCM
+AES128-SHA;AES256-SHA
+AES128-SHA AES256-SHA
+AES128-SHA,AES256-SHA
+AES128-SHA:DEFAULT
+DEFAULT:!kRSA
+DEFAULT@SECLEVEL=1
+DEFAULT:@STRENGTH
+TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+TLS_RSA_WITH_AES_128_CBC_SHA:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA
+FOO:AES128-SHA
+FOO
+AES128-SHA:@STRENGTH:+AES256
+@STRENGTH
+@SECLEVEL=0:AES128-SHA
+-ALL:AES128-SHA
+!ALL:AES128-SHA
+AES128-SHA:!ALL
++HIGH
+ECDH+AES:+SHA1
+ECDH+AESGCM:ECDH+CHACHA20:ECDH+AES:DHE+AES:!aNULL:!eNULL:!aDSS:!SHA1:!AESCCM
+ECDH+AES:ECDH+AESGCM
+AES:-AESGCM:AESGCM
+HIGH:-AES256:+AES128:AES256
+ECDHE:+aECDSA
+ECDHE:+ECDSA:+AES256
+ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:+ECDHE-ECDSA-AES128-SHA""".splitlines():
+    check(rule)
+tokens = ['ALL', 'HIGH', 'MEDIUM', 'FIPS', 'AES', 'AES128', 'AES256', 'AESGCM', 'AESCCM', 'AESCCM8', 'CHACHA20', 'CBC',
+          'ECDHE', 'EECDH', 'ECDH', 'kECDHE', 'kRSA', 'RSA', 'aRSA', 'aECDSA', 'ECDSA', 'DHE', 'kDHE', 'EDH', 'aNULL', 'eNULL',
+          'NULL', 'PSK', 'kPSK', 'SRP', 'CAMELLIA', 'ARIA', 'SHA', 'SHA1', 'SHA256', 'SHA384', 'MD5', 'SSLv3', 'TLSv1',
+          'TLSv1.0', 'TLSv1.2', 'COMPLEMENTOFDEFAULT', 'COMPLEMENTOFALL', 'DEFAULT', 'aDSS', 'ADH', 'AECDH',
+          'ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-ECDSA-AES256-SHA', 'AES128-SHA', 'AES256-SHA', 'AES128-GCM-SHA256',
+          'TLS_RSA_WITH_AES_256_CBC_SHA', 'ECDHE-RSA-CHACHA20-POLY1305', 'DHE-RSA-AES128-GCM-SHA256', 'bogus', 'aes']
+ops = ['', '', '', '-', '+', '!']
+seps = [':', ':', ':', ',', ' ', ';']
+rnd = random.Random(475)
+rules = []
+for i in range(250):
+    n = rnd.randint(1, 6)
+    parts = []
+    for j in range(n):
+        r = rnd.random()
+        if r < 0.06:
+            parts.append('@STRENGTH')
+            continue
+        if r < 0.08:
+            parts.append('@SECLEVEL=%d' % rnd.randint(0, 6))
+            continue
+        t = rnd.choice(tokens)
+        if rnd.random() < 0.25:
+            t += '+' + rnd.choice(tokens)
+        parts.append(rnd.choice(ops) + t)
+    s = parts[0]
+    for p in parts[1:]:
+        s += rnd.choice(seps) + p
+    rules.append(s)
+for rule in rules:
+    check(rule)
+# A list with no cipher crypto/tls implements still allows TLS 1.3.
+cc = client_context()
+cc.set_ciphers('DHE-RSA-AES128-GCM-SHA256')
+print('DHE only', names(cc), handshake(cc, server_context()))
+`)
+}

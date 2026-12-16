@@ -877,196 +877,21 @@ var sslCipherCatalog = []sslCipherInfo{
 	{id: 0x0035, name: "AES256-SHA", goName: "TLS_RSA_WITH_AES_256_CBC_SHA", protocol: "SSLv3", bits: 256, symmetric: "aes-256-cbc", digest: "sha1", kea: "kx-rsa", auth: "auth-rsa", insecure: true, rsaTransport: true},
 }
 
-var sslCipherMasterOrder = []string{
-	"ECDHE-ECDSA-AES256-GCM-SHA384", "ECDHE-RSA-AES256-GCM-SHA384",
-	"ECDHE-ECDSA-CHACHA20-POLY1305", "ECDHE-RSA-CHACHA20-POLY1305",
-	"ECDHE-ECDSA-AES128-GCM-SHA256", "ECDHE-RSA-AES128-GCM-SHA256",
-	"ECDHE-ECDSA-AES128-SHA256", "ECDHE-RSA-AES128-SHA256",
-	"ECDHE-ECDSA-AES256-SHA", "ECDHE-RSA-AES256-SHA",
-	"ECDHE-ECDSA-AES128-SHA", "ECDHE-RSA-AES128-SHA",
-	"AES256-GCM-SHA384", "AES128-GCM-SHA256",
-	"AES256-SHA256", "AES128-SHA256", "AES256-SHA", "AES128-SHA",
-}
-
-func sslCipherSelectionOrder() []sslCipherInfo {
-	rank := make(map[string]int)
-	for i, name := range sslCipherMasterOrder {
-		rank[name] = i
-	}
-	entries := append([]sslCipherInfo(nil), sslCipherCatalog[3:]...)
-	for i := 0; i < len(entries); i++ {
-		for j := i + 1; j < len(entries); j++ {
-			if rank[entries[j].name] < rank[entries[i].name] {
-				entries[i], entries[j] = entries[j], entries[i]
-			}
-		}
-	}
-	return entries
-}
-
-func sslCipherMatches(c sslCipherInfo, term string) bool {
-	upper := strings.ToUpper(term)
-	name := strings.ToUpper(c.name)
-	goName := strings.ToUpper(c.goName)
-	if upper == name || (goName != "" && upper == goName) {
-		return true
-	}
-	if c.protocol == "TLSv1.3" {
-		// TLS 1.3 suites are not controlled by OpenSSL cipher strings.
-		return false
-	}
-	switch upper {
-	case "ALL":
-		return !strings.Contains(name, "NULL")
-	case "DEFAULT":
-		return false // expanded by the caller
-	case "COMPLEMENTOFDEFAULT":
-		return false // handled by the caller
-	case "HIGH":
-		return c.bits >= 128
-	case "MEDIUM", "LOW", "EXP", "EXPORT":
-		return false
-	case "AES":
-		return strings.Contains(c.symmetric, "aes")
-	case "AES128":
-		return strings.Contains(c.symmetric, "aes-128")
-	case "AES256":
-		return strings.Contains(c.symmetric, "aes-256")
-	case "AESGCM":
-		return strings.Contains(c.symmetric, "gcm")
-	case "AESCCM":
-		return false
-	case "CHACHA20":
-		return strings.Contains(c.symmetric, "chacha20")
-	case "ECDHE", "EECDH", "ECDH":
-		return c.kea == "kx-ecdhe"
-	case "ECDSA":
-		return c.auth == "auth-ecdsa"
-	case "RSA":
-		return c.auth == "auth-rsa" || c.rsaTransport
-	case "ARSA":
-		return c.auth == "auth-rsa"
-	case "KRSA":
-		return c.rsaTransport
-	case "DHE", "EDH", "KEDH", "DSS", "ADH", "AECDH", "PSK", "SRP", "CAMELLIA", "ARIA":
-		return false
-	case "ANULL":
-		return false
-	case "ENULL", "NULL":
-		return strings.Contains(name, "NULL")
-	case "SHA1", "SHA":
-		return c.digest == "sha1"
-	case "SHA256":
-		return c.digest == "sha256" || strings.HasSuffix(name, "SHA256")
-	case "SHA384":
-		return c.digest == "sha384" || strings.HasSuffix(name, "SHA384")
-	case "SSLV3":
-		return c.protocol == "SSLv3"
-	case "TLSV1":
-		return c.protocol == "TLSv1.0"
-	case "TLSV1.2":
-		return c.protocol == "TLSv1.2"
-	}
-	return false
-}
-
-func sslCipherMatchesAll(c sslCipherInfo, token string) bool {
-	parts := strings.Split(token, "+")
-	for _, part := range parts {
-		if part == "" || !sslCipherMatches(c, part) {
-			return false
-		}
-	}
-	return true
-}
-
-func sslExpandCipherToken(token string) []string {
-	switch strings.ToUpper(token) {
-	case "DEFAULT":
-		return []string{"ALL", "!aNULL", "!eNULL", "!SSLv2", "!LOW", "!EXP"}
-	case "COMPLEMENTOFDEFAULT":
-		return []string{"ALL", "-HIGH", "-AES", "-CHACHA20"}
-	default:
-		return []string{token}
-	}
-}
-
+// sslSelectCiphers is the cipher list of a rule string, as OpenSSL builds
+// it (sslCipherList), less the ciphers crypto/tls does not implement.
+// TLS 1.3 suites are not in it.
 func sslSelectCiphers(rule string) []sslCipherInfo {
-	// ssl_create_cipher_list: a rule that starts with "DEFAULT" applies the
-	// default list first and then whatever follows the seven characters,
-	// so "DEFAULT@SECLEVEL=1" is "DEFAULT" and "@SECLEVEL=1".
-	if strings.HasPrefix(rule, "DEFAULT") {
-		rule = "DEFAULT:" + strings.TrimPrefix(rule[7:], ":")
+	ids, _, ok := sslCipherList(rule, 0)
+	if !ok {
+		return nil
 	}
-	var selected []sslCipherInfo
-	deleted := make(map[uint16]bool)
-	add := func(c sslCipherInfo, end bool) {
-		if c.protocol == "TLSv1.3" || deleted[c.id] {
-			return
-		}
-		for i, old := range selected {
-			if old.id == c.id {
-				if end {
-					selected = append(selected[:i], selected[i+1:]...)
-					selected = append(selected, c)
-				}
-				return
-			}
-		}
-		selected = append(selected, c)
-	}
-	remove := func(c sslCipherInfo, permanent bool) {
-		for i, old := range selected {
-			if old.id == c.id {
-				selected = append(selected[:i], selected[i+1:]...)
+	out := []sslCipherInfo{}
+	for _, id := range ids {
+		for _, c := range sslCipherCatalog[3:] {
+			if c.id == id && c.goName != "" {
+				out = append(out, c)
 				break
 			}
-		}
-		if permanent {
-			deleted[c.id] = true
-		}
-	}
-	for _, raw := range strings.FieldsFunc(rule, func(r rune) bool { return r == ':' || r == ',' || r == ' ' }) {
-		if raw == "" {
-			continue
-		}
-		if strings.HasPrefix(raw, "@SECLEVEL=") {
-			continue
-		}
-		op := byte(0)
-		token := raw
-		if strings.HasPrefix(raw, "!") || strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "+") {
-			op = raw[0]
-			token = raw[1:]
-		}
-		for _, expanded := range sslExpandCipherToken(token) {
-			expop := op
-			exptok := expanded
-			if op == 0 && (strings.HasPrefix(expanded, "!") || strings.HasPrefix(expanded, "-")) {
-				expop = expanded[0]
-				exptok = expanded[1:]
-			}
-			for _, c := range sslCipherSelectionOrder() {
-				if !sslCipherMatchesAll(c, exptok) {
-					continue
-				}
-				switch expop {
-				case '!':
-					remove(c, true)
-				case '-':
-					remove(c, false)
-				case '+':
-					add(c, true)
-				default:
-					add(c, false)
-				}
-			}
-		}
-	}
-	out := selected[:0]
-	for _, c := range selected {
-		if c.goName != "" {
-			out = append(out, c)
 		}
 	}
 	return out
@@ -1129,118 +954,34 @@ func sslCipherDict(ts *ThreadState, c sslCipherInfo) Value {
 	return d
 }
 
-// sslCipherRuleSecLevel follows ssl_create_cipher_list and
-// ssl_cipher_process_rulestr (ssl/ssl_ciph.c) through a cipher string for
-// its "@SECLEVEL=n" commands, which set the security level of the context
-// (c->sec_level) as they are met, whether or not the cipher string is
-// accepted in the end. It returns the level and whether the rules parse.
-// The other rules are matched by sslSelectCiphers; every alias of a
-// multi-part rule ("A+B") is taken as known here.
+// sslCipherRuleSecLevel follows ssl_create_cipher_list through a cipher
+// string for its "@SECLEVEL=n" commands, which set the security level of
+// the context (c->sec_level) as they are met, whether or not the cipher
+// string is accepted in the end. It returns the level and whether the
+// rules parse.
 func sslCipherRuleSecLevel(rule string, level int) (int, bool) {
-	isSep := func(c byte) bool { return c == ':' || c == ' ' || c == ';' || c == ',' }
-	at := func(l int) byte {
-		if l < len(rule) {
-			return rule[l]
-		}
-		return 0
-	}
-	process := func(r string) bool {
-		retval := true
-		l := 0
-		// the C string ends at its first NUL
-		if k := strings.IndexByte(r, 0); k >= 0 {
-			r = r[:k]
-		}
-		rule = r
-		for {
-			ch := at(l)
-			if ch == 0 {
-				break /* done */
-			}
-			special := false
-			switch ch {
-			case '-', '+', '!':
-				l++
-			case '@':
-				special = true
-				l++
-			}
-			if isSep(ch) {
-				l++
-				continue
-			}
-			var buf string
-			for {
-				start := l
-				ch = at(l)
-				for ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' || ch == '-' || ch == '_' || ch == '.' || ch == '=' {
-					l++
-					ch = at(l)
-				}
-				if l == start {
-					/* SSL_R_INVALID_COMMAND */
-					return false
-				}
-				buf = rule[start:l]
-				if special {
-					break
-				}
-				/* check for multi-part specification */
-				if ch != '+' {
-					break
-				}
-				l++
-			}
-			if special {
-				if len(buf) == 10 && strings.HasPrefix(buf, "SECLEVEL=") {
-					n := int(buf[9]) - '0'
-					if n < 0 || n > 5 {
-						retval = false
-					} else {
-						level = n
-					}
-				} else if !(len(buf) == 8 && buf == "STRENGTH") {
-					retval = false
-				}
-				for at(l) != 0 && !isSep(at(l)) {
-					l++
-				}
-			}
-			if at(l) == 0 {
-				break /* done */
-			}
-		}
-		return retval
-	}
-	ruleP := rule
-	ok := true
-	if strings.HasPrefix(ruleP, "DEFAULT") {
-		ruleP = ruleP[7:]
-		if strings.HasPrefix(ruleP, ":") {
-			ruleP = ruleP[1:]
-		}
-	}
-	if ruleP != "" {
-		ok = process(ruleP)
-	}
+	_, level, ok := sslCipherList(rule, level)
 	return level, ok
 }
 
+// sslContextSetCiphers is SSL_CTX_set_cipher_list. A rule string that
+// parses replaces the cipher list even when it selects no TLS 1.2 cipher,
+// which is still an error (SSL_R_NO_CIPHER_MATCH); one that does not
+// parse leaves the list alone.
 func sslContextSetCiphers(ts *ThreadState, self Value, rule string) Value {
 	ctx := sslContextCast(self)
 	ctx.mu.Lock()
-	level, parsed := sslCipherRuleSecLevel(rule, ctx.securityLevel)
+	ids, level, parsed := sslCipherList(rule, ctx.securityLevel)
 	ctx.securityLevel = level
+	if parsed {
+		ctx.cipherString = rule
+	}
 	ctx.mu.Unlock()
-	selected := sslSelectCiphers(rule)
-	if !parsed || len(selected) == 0 {
+	if !parsed || len(ids) == 0 {
 		state := ssl_get_state(ts)
 		PyErr_SetString(ts, sslErrorType(state, state.PySSLErrorObject), "No cipher can be selected.")
 		return NULL
 	}
-	ctx.mu.Lock()
-	ctx.cipherString = rule
-	ctx.mu.Unlock()
 	return Py_None
 }
 
