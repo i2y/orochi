@@ -16,6 +16,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// sighub_drain has nothing to do on darwin (see that of
+// signalmodule_linux.go): XNU gives a signal sent to the process to one of
+// its threads when it is sent (get_signalthread: the first that does not
+// block it), and that thread alone takes it, so another thread cannot take
+// it early.
+func sighub_drain(sig int) {}
+
 // Py_NSIG is NSIG of <sys/signal.h>: the number of signals, plus one.
 const Py_NSIG = 32
 

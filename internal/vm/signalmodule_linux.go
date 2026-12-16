@@ -27,6 +27,7 @@ package vm
 
 import (
 	"encoding/binary"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -123,6 +124,32 @@ type sigaction_t struct {
 // cancellation and for changing the ids of all threads (nptl(7)).
 func is_internal_signal(sig int) bool {
 	return sig == 32 || sig == 33
+}
+
+// sighub_drain delivers to Go's handler the instances of sig that the
+// kernel generated for the process before the hub takes that handler
+// away, but has not delivered yet: linux queues a signal sent to the
+// process (by kill or the timer of setitimer) and wakes one thread to
+// take it, preferably the main thread, which Go's runtime may not run for
+// a while. The action in effect when a signal is delivered is what
+// counts, so a SIG_DFL set meanwhile would end the process by a signal
+// that came under a handler; CPython's main thread is the one that sets
+// the action, and takes the signal before it can. Unblocking sig on this
+// thread makes the kernel look at the process's pending signals again
+// (recalc_sigpending) and deliver sig here before the call returns. The
+// caller holds sighub.mu.
+func sighub_drain(sig int) {
+	if sig <= 0 || sig > 64 {
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var set, old unix.Sigset_t
+	set.Val[0] = 1 << (sig - 1)
+	if unix.PthreadSigmask(unix.SIG_BLOCK, &set, &old) != nil {
+		return
+	}
+	unix.PthreadSigmask(unix.SIG_SETMASK, &old, nil)
 }
 
 // sigaction behaves as the C function sigaction: it returns 0, or -1 with

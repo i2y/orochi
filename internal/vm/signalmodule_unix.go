@@ -612,6 +612,9 @@ func sighub_apply(sig int) {
 		return
 	}
 	if c := sighub.chans[sig]; c != nil {
+		// A signal that came while Go's handler caught it takes that
+		// action, even when the kernel has not delivered it yet.
+		sighub_drain(sig)
 		signal.Stop(c)
 		close(c)
 		sighub.chans[sig] = nil
