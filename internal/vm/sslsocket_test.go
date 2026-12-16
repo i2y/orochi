@@ -65,3 +65,45 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     run(version, 20000, 10)
 `)
 }
+
+// A read or write that times out leaves the connection as it was: its
+// version, cipher and peer certificate stay, and a write that timed out
+// completes when it is retried.
+func TestSSLSocketTimeoutKeepsStateSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+import threading
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    cs, ss = socket_pair(version)
+    print('handshake', threaded_handshake(cs, ss))
+    def describe(label):
+        print(label, cs.version(), cs.cipher()[1], len(cs.getpeercert(True)), cs.session_reused)
+    describe('before')
+    cs.settimeout(0.2)
+    show('recv', lambda: cs.recv(10))
+    describe('after recv timeout')
+    total = 0
+    chunk = b'x' * 65536
+    try:
+        while True:
+            total += cs.send(chunk)
+    except Exception as e:
+        print('send', type(e).__name__, str(e))
+    describe('after send timeout')
+    got = []
+    def drain():
+        ss.settimeout(10)
+        n = 0
+        while n < total + len(chunk):
+            n += len(ss.recv(65536))
+        got.append(n)
+        ss.sendall(b'pong')
+    reader = threading.Thread(target=drain)
+    reader.start()
+    cs.settimeout(10)
+    print('retry', cs.send(chunk))
+    reader.join()
+    print('received', got == [total + len(chunk)], cs.recv(4))
+    describe('after')
+    cs.close(); ss.close()
+`)
+}

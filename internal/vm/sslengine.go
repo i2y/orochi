@@ -1236,6 +1236,11 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		}
 		return NULL
 	}
+	if errors.Is(res.err, errSSLPumpRaised) {
+		// A timeout or socket error of the pump, already raised. The
+		// operation may still finish later; the connection keeps its state.
+		return NULL
+	}
 	e.stateMu.Lock()
 	e.state = res.state
 	e.stateMu.Unlock()
@@ -1291,8 +1296,6 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		}
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "SSL", "UNEXPECTED_EOF_WHILE_READING", -1, "", 2713)
-		} else if errors.Is(err, errSSLPumpRaised) {
-			return NULL
 		} else {
 			sslRaiseGoError(ts, state, err, 2713)
 		}
@@ -1342,16 +1345,16 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 		}
 		return NULL
 	}
-	if !errors.Is(res.err, errSSLPumpRaised) {
-		res = e.output.collect(op)
+	if errors.Is(res.err, errSSLPumpRaised) {
+		// A timeout or socket error of the pump, already raised. The
+		// connection keeps its state.
+		return NULL
 	}
+	res = e.output.collect(op)
 	e.stateMu.Lock()
 	e.state = res.state
 	e.stateMu.Unlock()
 	if res.err != nil {
-		if errors.Is(res.err, errSSLPumpRaised) {
-			return NULL
-		}
 		sslRaiseGoError(ts, state, res.err, 2556)
 		return NULL
 	}
