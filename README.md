@@ -382,11 +382,15 @@ available.
 The Go version is 1.27 (see `go.mod`). The build needs nothing outside the
 repository. The tests and the code generators also read CPython's sources,
 which `tools/fetch-cpython.sh` downloads (CPython 3.14.6, checked against a
-SHA-256) into `third_party/cpython-src`. Differential tests compare orochi with
-a CPython 3.14 binary: `$OROCHI_CPYTHON`, else `/opt/homebrew/bin/python3`,
-else `python3` on `PATH`. They skip when none is found.
+SHA-256) into `third_party/cpython-src`, and the tests of `internal/bzip2` and
+`internal/lzma` read the sample files of bzip2 1.0.8 and xz 5.8.5, which
+`tools/fetch-bzip2-xz.sh` downloads the same way into `third_party`.
+Differential tests compare orochi with a CPython 3.14 binary:
+`$OROCHI_CPYTHON`, else `/opt/homebrew/bin/python3`, else `python3` on `PATH`.
+They skip when none is found.
 
     tools/fetch-cpython.sh
+    tools/fetch-bzip2-xz.sh
     go test ./...
 
 On an Apple M4 Max, `internal/vm` takes about six minutes and the other

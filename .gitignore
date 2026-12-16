@@ -1,5 +1,8 @@
 # Full CPython source, fetched by tools/fetch-cpython.sh (reference for translations and generators).
 /third_party/cpython-src/
+# bzip2 and xz, fetched by tools/fetch-bzip2-xz.sh (their sample files are test data).
+/third_party/bzip2/
+/third_party/xz/
 /third_party/pyperformance/
 /orochi
 /.cache/
