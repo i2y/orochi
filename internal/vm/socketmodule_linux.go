@@ -3,21 +3,20 @@
 // The linux parts of socketmodule.go: the socket system calls, made as
 // the C library makes them for 64-bit linux, and name resolution.
 //
-// orochi: a pure-Go program on linux has no C library, so the resolver is
-// Go's (package net) over its own DNS client, /etc/hosts, /etc/services and
-// /etc/protocols, not glibc's NSS: it does not use the passwd-like nsswitch
-// modules of the host (mDNS, LDAP, systemd-resolved's nss plugin and the
-// rest), it may order answers differently, and its legacy hostent aliases
-// are only what the DNS or the files give it. The interface is the one of
-// socketmodule.go (addrinfo, hostent and the EAI/h_errno codes), so the
-// difference is confined to this file. The socket system calls themselves
+// orochi: a pure-Go program on linux has no C library, so name resolution
+// is glibc's (getaddrinfo, getnameinfo and the gethostby* functions with
+// the name service switch of the hosts database), written in
+// socketmodule_linux_nss.go and socketmodule_linux_gai.go over the files
+// /etc/nsswitch.conf, /etc/hosts and /etc/host.conf and Go's DNS client for
+// the "dns" source; the other sources of the switch (modules of glibc that
+// need the C library) are not available. The EAI_* codes are glibc's, which
+// are negative. The interface is the one of socketmodule.go (addrinfo,
+// hostent and the EAI/h_errno codes). The socket system calls themselves
 // are the kernel's, exactly what the thin wrappers of the C library call.
 
 package vm
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -64,43 +63,58 @@ const (
 // socket_INFTIM is poll(2)'s infinite timeout.
 const socket_INFTIM = -1
 
-// The error codes of <netdb.h> (h_errno and getaddrinfo).
+// The error codes of <netdb.h> (h_errno and getaddrinfo) of glibc. NO_ADDRESS
+// is NO_DATA.
 const (
 	HOST_NOT_FOUND = 1
 	TRY_AGAIN      = 2
 	NO_RECOVERY    = 3
 	NO_DATA        = 4
 
-	EAI_ADDRFAMILY = 1
-	EAI_AGAIN      = 2
-	EAI_BADFLAGS   = 3
-	EAI_FAIL       = 4
-	EAI_FAMILY     = 5
-	EAI_MEMORY     = 6
-	EAI_NODATA     = 7
-	EAI_NONAME     = 8
-	EAI_SERVICE    = 9
-	EAI_SOCKTYPE   = 10
-	EAI_SYSTEM     = 11
-	EAI_OVERFLOW   = 21
+	EAI_BADFLAGS    = -1
+	EAI_NONAME      = -2
+	EAI_AGAIN       = -3
+	EAI_FAIL        = -4
+	EAI_NODATA      = -5
+	EAI_FAMILY      = -6
+	EAI_SOCKTYPE    = -7
+	EAI_SERVICE     = -8
+	EAI_ADDRFAMILY  = -9
+	EAI_MEMORY      = -10
+	EAI_SYSTEM      = -11
+	EAI_OVERFLOW    = -12
+	EAI_INPROGRESS  = -100
+	EAI_CANCELED    = -101
+	EAI_NOTCANCELED = -102
+	EAI_ALLDONE     = -103
+	EAI_INTR        = -104
+	EAI_IDN_ENCODE  = -105
 )
 
 // The flags of getaddrinfo().
 const (
-	AI_PASSIVE     = 0x00000001
-	AI_CANONNAME   = 0x00000002
-	AI_NUMERICHOST = 0x00000004
-	AI_NUMERICSERV = 0x00001000
+	AI_PASSIVE        = 0x0001
+	AI_CANONNAME      = 0x0002
+	AI_NUMERICHOST    = 0x0004
+	AI_V4MAPPED       = 0x0008
+	AI_ALL            = 0x0010
+	AI_ADDRCONFIG     = 0x0020
+	AI_IDN            = 0x0040
+	AI_CANONIDN       = 0x0080
+	DEPRECATED_AI_IDN = 0x0300
+	AI_NUMERICSERV    = 0x0400
+	AI_DEFAULT        = AI_V4MAPPED | AI_ADDRCONFIG
 )
 
 // The flags of getnameinfo().
 const (
-	NI_NOFQDN       = 0x00000001
-	NI_NUMERICHOST  = 0x00000002
-	NI_NAMEREQD     = 0x00000004
-	NI_NUMERICSERV  = 0x00000008
-	NI_NUMERICSCOPE = 0x00000010
-	NI_DGRAM        = 0x00000020
+	NI_NUMERICHOST    = 1
+	NI_NUMERICSERV    = 2
+	NI_NOFQDN         = 4
+	NI_NAMEREQD       = 8
+	NI_DGRAM          = 16
+	NI_IDN            = 32
+	DEPRECATED_NI_IDN = 192
 )
 
 // sockaddr_in_set_len and sockaddr_in6_set_len set sin_len and sin6_len,
@@ -476,412 +490,7 @@ func libc_inet_ntoa(src [4]byte) string {
 	return fmt.Sprintf("%d.%d.%d.%d", src[0], src[1], src[2], src[3])
 }
 
-/* Name resolution with Go's resolver (see the header). */
-
-func socket_eai_of_error(err error) int {
-	var dns *net.DNSError
-	if ok := errorAs(err, &dns); ok {
-		if dns.IsTemporary {
-			return EAI_AGAIN
-		}
-	}
-	return EAI_NONAME
-}
-
-// errorAs is errors.As.
-func errorAs(err error, target any) bool { return errors.As(err, target) }
-
-func socket_lookup_ips(name string, family int) ([]netip.Addr, int) {
-	if a, ok := socket_parse_numeric(name, unix.AF_INET); ok && family != unix.AF_INET6 {
-		return []netip.Addr{a}, 0
-	}
-	if a, ok := socket_parse_numeric(name, unix.AF_INET6); ok && family != unix.AF_INET {
-		return []netip.Addr{a}, 0
-	}
-	if strings.IndexByte(name, '%') >= 0 {
-		// netip parses the zone; LookupIP does not.
-		if a, err := netip.ParseAddr(name); err == nil && !a.Is4() && family != unix.AF_INET {
-			return []netip.Addr{a}, 0
-		}
-	}
-	network := "ip"
-	if family == unix.AF_INET {
-		network = "ip4"
-	} else if family == unix.AF_INET6 {
-		network = "ip6"
-	}
-	ips, err := net.DefaultResolver.LookupIP(context.Background(), network, name)
-	if err != nil {
-		return nil, socket_eai_of_error(err)
-	}
-	out := make([]netip.Addr, 0, len(ips))
-	for _, ip := range ips {
-		if a, ok := netip.AddrFromSlice(ip); ok {
-			out = append(out, a)
-		}
-	}
-	if len(out) == 0 {
-		return nil, EAI_NONAME
-	}
-	return out, 0
-}
-
-func socket_zone_index(zone string) uint32 {
-	if zone == "" {
-		return 0
-	}
-	if n, err := strconv.ParseUint(zone, 10, 32); err == nil {
-		return uint32(n)
-	}
-	if iface, err := net.InterfaceByName(zone); err == nil {
-		return uint32(iface.Index)
-	}
-	return 0
-}
-
-func socket_make_inet_addr(a netip.Addr, port int) *sock_addr_t {
-	out := &sock_addr_t{}
-	if a.Is4() {
-		sin := out.in()
-		sin.Family = unix.AF_INET
-		sin.Port = htons(uint16(port))
-		sin.Addr = a.As4()
-	} else {
-		sin := out.in6()
-		sin.Family = unix.AF_INET6
-		sin.Port = htons(uint16(port))
-		sin.Addr = a.As16()
-		sin.Scope_id = socket_zone_index(a.Zone())
-	}
-	return out
-}
-
-func socket_lookup_service(service string, socktype, protocol, flags int) (int, int) {
-	if service == "" {
-		return 0, 0
-	}
-	numeric := true
-	for _, c := range []byte(service) {
-		if c < '0' || c > '9' {
-			numeric = false
-			break
-		}
-	}
-	if numeric {
-		n, err := strconv.ParseUint(service, 10, 32)
-		if err != nil || n > 65535 {
-			return 0, EAI_SERVICE
-		}
-		return int(n), 0
-	}
-	if flags&AI_NUMERICSERV != 0 {
-		return 0, EAI_SERVICE
-	}
-	network := ""
-	switch {
-	case socktype == unix.SOCK_STREAM || protocol == unix.IPPROTO_TCP:
-		network = "tcp"
-	case socktype == unix.SOCK_DGRAM || protocol == unix.IPPROTO_UDP:
-		network = "udp"
-	}
-	if network != "" {
-		port, err := net.LookupPort(network, service)
-		if err != nil {
-			return 0, EAI_SERVICE
-		}
-		return port, 0
-	}
-	if port, err := net.LookupPort("tcp", service); err == nil {
-		return port, 0
-	}
-	if port, err := net.LookupPort("udp", service); err == nil {
-		return port, 0
-	}
-	return 0, EAI_SERVICE
-}
-
-func socket_addrinfo_port(ai *addrinfo, port int) {
-	if ai.ai_addr == nil {
-		return
-	}
-	switch ai.ai_family {
-	case unix.AF_INET:
-		ai.ai_addr.in().Port = htons(uint16(port))
-	case unix.AF_INET6:
-		ai.ai_addr.in6().Port = htons(uint16(port))
-	}
-}
-
-func libc_getaddrinfo(ts *ThreadState, node, service cstring, hints *addrinfo) ([]addrinfo, int) {
-	family, socktype, protocol, flags := 0, 0, 0, 0
-	if hints != nil {
-		family, socktype, protocol, flags = hints.ai_family, hints.ai_socktype, hints.ai_protocol, hints.ai_flags
-	}
-	if family != 0 && family != unix.AF_INET && family != unix.AF_INET6 && family != unix.AF_UNSPEC {
-		return nil, EAI_FAMILY
-	}
-	const ai_mask = AI_PASSIVE | AI_CANONNAME | AI_NUMERICHOST | AI_NUMERICSERV | 0x100 | 0x200 | 0x400 | 0x800
-	if flags&^ai_mask != 0 {
-		return nil, EAI_BADFLAGS
-	}
-	if node.isNULL() && service.isNULL() {
-		return nil, EAI_NONAME
-	}
-
-	serviceName := ""
-	if !service.isNULL() {
-		serviceName = service.s
-	}
-	port, eai := socket_lookup_service(serviceName, socktype, protocol, flags)
-	if eai != 0 {
-		return nil, eai
-	}
-
-	var ips []netip.Addr
-	if node.isNULL() || node.s == "" {
-		if flags&AI_PASSIVE != 0 {
-			if family != unix.AF_INET {
-				ips = append(ips, netip.IPv6Unspecified())
-			}
-			if family != unix.AF_INET6 {
-				ips = append(ips, netip.IPv4Unspecified())
-			}
-		} else {
-			if family != unix.AF_INET {
-				ips = append(ips, netip.MustParseAddr("::1"))
-			}
-			if family != unix.AF_INET6 {
-				ips = append(ips, netip.MustParseAddr("127.0.0.1"))
-			}
-		}
-	} else {
-		var errcode int
-		ips, errcode = socket_lookup_ips(node.s, family)
-		if errcode != 0 {
-			return nil, errcode
-		}
-		if flags&AI_NUMERICHOST != 0 {
-			numeric := false
-			for _, ip := range ips {
-				if ip.String() == node.s || strings.HasPrefix(node.s, ip.String()+"%") {
-					numeric = true
-				}
-			}
-			if !numeric {
-				if _, ok4 := socket_parse_numeric(node.s, unix.AF_INET); !ok4 {
-					if _, ok6 := socket_parse_numeric(node.s, unix.AF_INET6); !ok6 {
-						return nil, EAI_NONAME
-					}
-				}
-			}
-		}
-	}
-
-	type combination struct{ socktype, protocol int }
-	var combinations []combination
-	if socktype != 0 {
-		proto := protocol
-		if proto == 0 {
-			switch socktype {
-			case unix.SOCK_STREAM:
-				proto = unix.IPPROTO_TCP
-			case unix.SOCK_DGRAM:
-				proto = unix.IPPROTO_UDP
-			}
-		}
-		combinations = append(combinations, combination{socktype, proto})
-	} else if protocol == unix.IPPROTO_TCP {
-		combinations = append(combinations, combination{unix.SOCK_STREAM, unix.IPPROTO_TCP})
-	} else if protocol == unix.IPPROTO_UDP {
-		combinations = append(combinations, combination{unix.SOCK_DGRAM, unix.IPPROTO_UDP})
-	} else {
-		combinations = append(combinations,
-			combination{unix.SOCK_STREAM, unix.IPPROTO_TCP},
-			combination{unix.SOCK_DGRAM, unix.IPPROTO_UDP},
-			combination{unix.SOCK_RAW, 0})
-	}
-
-	canon := cstring{}
-	if flags&AI_CANONNAME != 0 && !node.isNULL() && node.s != "" {
-		name, err := net.DefaultResolver.LookupCNAME(context.Background(), node.s)
-		if err == nil {
-			canon = cstr(strings.TrimSuffix(name, "."))
-		} else {
-			canon = cstr(node.s)
-		}
-	}
-
-	var out []addrinfo
-	for _, ip := range ips {
-		if family == unix.AF_INET && !ip.Is4() {
-			continue
-		}
-		if family == unix.AF_INET6 && ip.Is4() {
-			continue
-		}
-		for _, c := range combinations {
-			sa := socket_make_inet_addr(ip, port)
-			ai := addrinfo{
-				ai_flags:     flags,
-				ai_family:    int(sa.sa().Family),
-				ai_socktype:  c.socktype,
-				ai_protocol:  c.protocol,
-				ai_canonname: canon,
-				ai_addr:      sa,
-			}
-			if ai.ai_family == unix.AF_INET {
-				ai.ai_addrlen = unix.SizeofSockaddrInet4
-			} else {
-				ai.ai_addrlen = unix.SizeofSockaddrInet6
-			}
-			out = append(out, ai)
-		}
-	}
-	if len(out) == 0 {
-		return nil, EAI_NONAME
-	}
-	return out, 0
-}
-
-func libc_getnameinfo(ts *ThreadState, addr *sock_addr_t, addrlen socklen_t, hostlen, servlen, flags int) (string, string, int) {
-	var ip netip.Addr
-	port := 0
-	switch sockaddr_family(addr) {
-	case unix.AF_INET:
-		a := addr.in()
-		ip = netip.AddrFrom4(a.Addr)
-		port = int(ntohs(a.Port))
-	case unix.AF_INET6:
-		a := addr.in6()
-		ip = netip.AddrFrom16(a.Addr)
-		port = int(ntohs(a.Port))
-	default:
-		return "", "", EAI_FAMILY
-	}
-	host := ip.String()
-	if flags&NI_NUMERICHOST == 0 {
-		names, err := net.DefaultResolver.LookupAddr(context.Background(), host)
-		if err != nil || len(names) == 0 {
-			if flags&NI_NAMEREQD != 0 {
-				return "", "", EAI_NONAME
-			}
-		} else {
-			host = names[0]
-			if flags&NI_NOFQDN != 0 {
-				if i := strings.IndexByte(host, '.'); i >= 0 {
-					host = host[:i]
-				}
-			}
-		}
-	}
-	serv := strconv.Itoa(port)
-	if flags&NI_NUMERICSERV == 0 {
-		proto := "tcp"
-		if flags&NI_DGRAM != 0 {
-			proto = "udp"
-		}
-		if s := socket_service_name_by_port(port, proto); s != "" {
-			serv = s
-		}
-	}
-	if len(host)+1 > hostlen || len(serv)+1 > servlen {
-		return "", "", EAI_OVERFLOW
-	}
-	return host, serv, 0
-}
-
-func gai_strerror(error int) string {
-	switch error {
-	case 0:
-		return "Success"
-	case EAI_ADDRFAMILY:
-		return "Address family for hostname not supported"
-	case EAI_AGAIN:
-		return "Temporary failure in name resolution"
-	case EAI_BADFLAGS:
-		return "Bad value for ai_flags"
-	case EAI_FAIL:
-		return "Non-recoverable failure in name resolution"
-	case EAI_FAMILY:
-		return "ai_family not supported"
-	case EAI_MEMORY:
-		return "Memory allocation failure"
-	case EAI_NODATA:
-		return "No address associated with hostname"
-	case EAI_NONAME:
-		return "Name or service not known"
-	case EAI_SERVICE:
-		return "Servname not supported for ai_socktype"
-	case EAI_SOCKTYPE:
-		return "ai_socktype not supported"
-	case EAI_SYSTEM:
-		return "System error"
-	case EAI_OVERFLOW:
-		return "Buffer overflow"
-	default:
-		return "Unknown error"
-	}
-}
-
-func hstrerror(h_error int) string {
-	switch h_error {
-	case HOST_NOT_FOUND:
-		return "Unknown host"
-	case TRY_AGAIN:
-		return "Host name lookup failure"
-	case NO_RECOVERY:
-		return "Unknown server error"
-	case NO_DATA:
-		return "No address associated with name"
-	default:
-		return "Unknown resolver error"
-	}
-}
-
-func libc_gethostbyname(ts *ThreadState, name string) (hostent, int) {
-	ips, err := net.DefaultResolver.LookupIP(context.Background(), "ip4", name)
-	if err != nil {
-		var dns *net.DNSError
-		if errorAs(err, &dns) && dns.IsTemporary {
-			return hostent{}, TRY_AGAIN
-		}
-		return hostent{}, HOST_NOT_FOUND
-	}
-	h := hostent{h_name: name, h_addrtype: unix.AF_INET, h_length: 4}
-	for _, ip := range ips {
-		if a, ok := netip.AddrFromSlice(ip); ok && a.Is4() {
-			b := a.As4()
-			h.h_addr_list = append(h.h_addr_list, b[:])
-		}
-	}
-	if len(h.h_addr_list) == 0 {
-		return hostent{}, NO_DATA
-	}
-	return h, 0
-}
-
-func libc_gethostbyaddr(ts *ThreadState, addr []byte, family int) (hostent, int) {
-	var ip netip.Addr
-	if family == unix.AF_INET && len(addr) == 4 {
-		ip = netip.AddrFrom4([4]byte(addr))
-	} else if family == unix.AF_INET6 && len(addr) == 16 {
-		ip = netip.AddrFrom16([16]byte(addr))
-	} else {
-		return hostent{}, HOST_NOT_FOUND
-	}
-	names, err := net.DefaultResolver.LookupAddr(context.Background(), ip.String())
-	if err != nil || len(names) == 0 {
-		return hostent{}, HOST_NOT_FOUND
-	}
-	h := hostent{h_name: strings.TrimSuffix(names[0], "."), h_addrtype: family, h_length: len(addr)}
-	if len(names) > 1 {
-		for _, name := range names[1:] {
-			h.h_aliases = append(h.h_aliases, strings.TrimSuffix(name, "."))
-		}
-	}
-	h.h_addr_list = [][]byte{append([]byte(nil), addr...)}
-	return h, 0
-}
+/* Name resolution is in socketmodule_linux_nss.go and socketmodule_linux_gai.go. */
 
 /*
 /etc/services, as nss_files reads it: name port/protocol aliases, with
