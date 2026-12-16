@@ -368,8 +368,7 @@ available.
   not interrupt a blocking read or write (files, pipes, `input()`), the wait
   of a socket call (blocking or with a timeout) or `os.waitpid`: the handler
   runs when the call returns. Only the main thread is interrupted, as in
-  CPython. `_thread.interrupt_main()` interrupts these waits too, where in
-  CPython the handler runs when the wait ends.
+  CPython.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork` and the other functions that start a process without
   `subprocess` are missing (see [Missing](#missing)). `multiprocessing` works

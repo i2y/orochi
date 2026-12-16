@@ -69,9 +69,12 @@
 //     them in C (signalmodule_eintr.go): the waits of the parking lot
 //     (lock.go: locks, joins of threads, queues), and those of the select
 //     module (select, poll, epoll and kqueue objects, so the selectors and
-//     asyncio's loop), which watch an interrupt fd of the run. A Python
-//     handler runs when the main thread next checks the signals: in the
-//     evaluation loop, or a function that waits.
+//     asyncio's loop), which watch an interrupt fd of the run. The trips
+//     that interrupt them are those of the signals that reach the main
+//     thread (signal_handler_trip): one sent to the process, or to the main
+//     thread; PyErr_SetInterruptEx sends none. A Python handler runs when
+//     the main thread next checks the signals: in the evaluation loop, or a
+//     function that waits.
 //   - os.kill of a signal that the hub catches, sent to this process,
 //     returns once the hub has tripped the signal (_PyOS_Kill), as C's
 //     kill delivers it before returning.
@@ -697,7 +700,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 	if handled {
 		for _, state := range acting {
 			if directed || state.has_python_handler(sig) {
-				signal_handler_trip(state, sig)
+				signal_handler_trip(state, sig, info.ts)
 			}
 		}
 		sighub.mu.Unlock()
@@ -760,10 +763,23 @@ func sig_default_action(sig int) {
 }
 
 // signal_handler_trip trips sig for the run of state: C's signal_handler.
-func signal_handler_trip(state *_signals_runtime_state, sig_num int) {
+// orochi: to is the thread that the signal was sent to (raise,
+// pthread_kill), nil for a signal sent to the process. A signal that
+// reaches the thread that handles signals interrupts its blocking call, as
+// EINTR does in C (signalmodule_eintr.go): it counts a trip of the run,
+// closes the run's event and writes to the interrupt fd. In C, a signal
+// sent to another thread interrupts the call of that thread, which orochi
+// does not interrupt (signalmodule_eintr.go), and PyErr_SetInterruptEx
+// calls trip_signal alone, which interrupts nothing.
+func signal_handler_trip(state *_signals_runtime_state, sig_num int, to *ThreadState) {
 	// orochi: errno is the thread state's, which a goroutine of the hub
 	// does not touch.
 	trip_signal(state, sig_num)
+	if to == nil || to.interp == nil || _Py_ThreadCanHandleSignals(to, to.interp) {
+		state.trips.Add(1)
+		state.fire_event()
+		state.intr_write()
+	}
 }
 
 /* --- the run's event ---------------------------------------------------- */

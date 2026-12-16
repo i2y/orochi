@@ -16,17 +16,21 @@
 //     the main thread of the run) takes the count of the run's trips
 //     (_signals_runtime_state.trips) when it starts (eintr_start); where
 //     the wait releases the GIL itself, before it releases it. It is
-//     interrupted when the count moves: trip_signal adds one, then closes
-//     the run's event (signal_event), which the waits on Go channels
-//     select on.
+//     interrupted when the count moves: signal_handler_trip, the hub's C
+//     signal_handler, adds one for a signal that reaches the thread that
+//     handles signals (one sent to the process, or to that thread), then
+//     closes the run's event (signal_event), which the waits on Go
+//     channels select on. PyErr_SetInterruptEx (_thread.interrupt_main)
+//     trips the signal without a signal, which interrupts nothing in C, so
+//     it does not count.
 //   - An interrupted wait reports what C's call reports on EINTR: errno
 //     EINTR, or the wait's own result (Py_PARK_INTR for the semaphores of
 //     the parking lot, lock.go), so that the code above it, CPython's,
 //     handles the signal as in C.
 //   - A wait on file descriptors watches the run's interrupt fd too: a pipe
 //     of the run, made when a wait first needs it (intr_fd), to which
-//     trip_signal writes a byte (intr_write). The wait drains the pipe of
-//     the bytes of the trips before it started, then waits on its
+//     signal_handler_trip writes a byte (intr_write). The wait drains the
+//     pipe of the bytes of the trips before it started, then waits on its
 //     descriptors and the read end of the pipe; woken by the read end, it
 //     is interrupted when the count moved, else the byte was an old one:
 //     it drains the pipe and waits again, with the time that remains. The
@@ -39,8 +43,8 @@
 //     its numbers may be another file's then. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
 //     of each end (st_dev and st_ino) and checks it before each use: the
-//     wait makes a new pipe when it changed, and trip_signal does not
-//     write.
+//     wait makes a new pipe when it changed, and signal_handler_trip does
+//     not write.
 //   - The waits of the other threads are not interrupted, as signals reach
 //     the main thread in CPython; nor are those of a run without signals.
 //     A wait whose call cannot block (a timeout of 0) needs no

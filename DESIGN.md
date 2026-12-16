@@ -744,13 +744,16 @@ with its exception or waits again with the time that remains (PEP 475):
   that closed them (`os.closerange`) gets a new pipe, and no byte goes to a file that took
   their numbers.
 
-Only the main thread is interrupted, as signals reach it in CPython. A blocking read or write
-(files, pipes, `input()`), the wait of a socket call (blocking or with a timeout) and
-`os.waitpid` are not interrupted: the handler runs when the call returns. In C they are restarted when the handler has `SA_RESTART`
-(`signal.siginterrupt(sig, False)`), where `select`, `poll`, `kevent`, the sleeps and darwin's
-condition variable fail with `EINTR` anyway; the count of trips does not tell the two apart.
-`_thread.interrupt_main()` trips the signal, so it ends these waits too, where CPython's only
-sets the signal's flag and the handler runs when the wait ends.
+Only the main thread is interrupted, as signals reach it in CPython, and the hub counts a trip
+only for a signal that reaches it: one sent to the process or to the main thread. A signal that
+another thread raises (`signal.raise_signal()`) runs C's handler on that thread, and
+`_thread.interrupt_main()` sends no signal (`PyErr_SetInterruptEx` only sets the flags), so
+neither ends a wait: the handler runs when the wait ends, as in CPython. A blocking read or
+write (files, pipes, `input()`), the wait of a socket call (blocking or with a timeout) and
+`os.waitpid` are not interrupted: the handler runs when the call returns. In C they are
+restarted when the handler has `SA_RESTART` (`signal.siginterrupt(sig, False)`), where
+`select`, `poll`, `kevent`, the sleeps and darwin's condition variable fail with `EINTR` anyway;
+the count of trips does not tell the two apart.
 
 ## Tracing and monitoring (PEP 669)
 

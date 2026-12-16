@@ -248,3 +248,53 @@ check(pipes)
 raising('select again', select.select, [r], [], [], 10)
 `)
 }
+
+// TestSignalInterruptsBySender checks which signals interrupt the waits
+// of the main thread: one sent to the process (os.kill, kill from another
+// process) or to the main thread (pthread_kill) does. One that another
+// thread raises (raise_signal) runs its C handler on that thread, and
+// _thread.interrupt_main sends no signal, so neither does: the wait goes
+// on until its time is up, and the handler runs after it.
+func TestSignalInterruptsBySender(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, select, subprocess
+main = _thread.get_ident()
+r, w = os.pipe()
+def boom1(n, f):
+    raise Alarm('usr1')
+signal.signal(signal.SIGUSR1, boom1)
+senders = [
+    ('interrupt_main', lambda: _thread.interrupt_main(signal.SIGUSR1)),
+    ('raise_signal', lambda: signal.raise_signal(signal.SIGUSR1)),
+    ('kill', lambda: os.kill(os.getpid(), signal.SIGUSR1)),
+    ('pthread_kill', lambda: signal.pthread_kill(main, signal.SIGUSR1)),
+    ('outside', lambda: subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()])),
+]
+lock = _thread.allocate_lock()
+lock.acquire()
+waits = [
+    ('select', lambda: select.select([r], [], [], 1.5)),
+    ('sleep', lambda: time.sleep(1.5)),
+    ('lock', lambda: lock.acquire(True, 1.5)),
+]
+def later(send):
+    time.sleep(0.2)
+    send()
+for wname, wait in waits:
+    for sname, send in senders:
+        t = threading.Thread(target=later, args=(send,))
+        t.start()
+        t0 = time.monotonic()
+        try:
+            wait()
+            for i in range(100):
+                pass
+            outcome = 'not raised'
+        except Alarm:
+            outcome = 'raised'
+        elapsed = time.monotonic() - t0
+        t.join()
+        print(wname, sname, outcome, 'early' if elapsed < 1 else 'after the wait', flush=True)
+`)
+}

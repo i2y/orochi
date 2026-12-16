@@ -312,13 +312,6 @@ func trip_signal(state *_signals_runtime_state, sig_num int) {
 			}
 		}
 	}
-
-	// orochi: a signal interrupts the waits of the run (EINTR in C; see
-	// signalmodule_eintr.go): those on Go channels by the event, those on
-	// file descriptors by a byte of the interrupt fd.
-	state.trips.Add(1)
-	state.fire_event()
-	state.intr_write()
 }
 
 // signal_alarm_impl arranges for SIGALRM to arrive after the given number
