@@ -322,11 +322,150 @@ print('uninterned-store', get_x(e2), list(e2.__dict__.items()))
 `)
 }
 
+// TestMethodWithDictCachesSameAsCPython checks the method and class
+// attribute loads from instances whose attributes are in a real dict
+// (cacheAttrMethodWithDict and cacheAttrClassWithDict, CPython's
+// LOAD_ATTR_METHOD_WITH_VALUES and LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES):
+// cached while the dict has no entry of the name, then shadowed through the
+// instance, its __dict__, vars() and an assigned dict, unshadowed, with
+// tables of other keys, uninterned names, more than SHARED_KEYS_MAX_SIZE
+// attributes, deepcopy, and sites that see shape storage and dicts.
+func TestMethodWithDictCachesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, shapeTestPrelude+`
+import copy
+
+class D:
+    k = 'class-k'
+    def m(self):
+        return 'method'
+    def n(self, a, b=2):
+        return ('n', a, b)
+
+def dict_backed(**kw):
+    o = D()
+    o.__dict__.update(kw)
+    return o
+
+def call_m(o):
+    return o.m()
+def call_n(o):
+    return o.n(1)
+def get_k(o):
+    return o.k
+def get_m(o):
+    return o.m
+def kinds(o):
+    return (call_m(o), call_n(o), get_k(o), type(get_m(o)).__name__)
+
+d = dict_backed(x=1, y=2)
+for _ in range(40):
+    r = kinds(d)
+print('cached', r)
+d.m = lambda: 'instance'
+d.k = 'instance-k'
+print('shadowed', kinds(d))
+del d.m, d.k
+print('unshadowed', kinds(d))
+d.__dict__['m'] = lambda: 'via __dict__'
+vars(d)['k'] = 'via vars'
+print('via-dict', call_m(d), get_k(d))
+del d.__dict__['m'], d.__dict__['k']
+print('deleted', kinds(d))
+d.__dict__ = {'m': lambda: 'assigned dict'}
+print('assigned', call_m(d), get_k(d))
+d.__dict__ = {}
+print('empty dict', kinds(d))
+d.__dict__[1] = 'int key'
+print('general keys', kinds(d))
+d.__dict__.pop(1)
+name = ''.join(['m'])
+d.__dict__[name] = lambda: 'uninterned'
+print('uninterned', call_m(d), call_n(d))
+del d.__dict__[name]
+for i in range(100):
+    d.__dict__['z%d' % i] = i
+print('resized', kinds(d))
+for i in range(100):
+    del d.__dict__['z%d' % i]
+print('shrunk', kinds(d))
+
+class Dsub(dict):
+    def __getitem__(self, key):
+        return 'getitem'
+e = D()
+e.__dict__ = Dsub(x=1)
+print('dict subclass', kinds(e))
+e.__dict__['m'] = lambda: 'subclass entry'
+print('dict subclass entry', call_m(e))
+
+w = D()
+for i in range(40):
+    setattr(w, 'a%d' % i, i)
+for _ in range(5):
+    r = kinds(w)
+print('wide', r)
+w.m = lambda: 'wide instance'
+print('wide shadowed', call_m(w))
+
+p = D()
+p.x = 1
+c = copy.deepcopy(p)
+for _ in range(5):
+    r = [kinds(o) for o in (p, c, d)]
+print('mixed', r)
+c.m = lambda: 'copy instance'
+print('mixed shadowed', [call_m(o) for o in (p, c, d)])
+p.m = lambda: 'shape instance'
+print('shape shadowed', [call_m(o) for o in (p, c, d)])
+def call_m3(o):
+    return o.m()
+p2 = D()
+p2.x = 2
+c2 = copy.deepcopy(p2)
+for _ in range(5):
+    call_m3(c2)
+q = D()
+q.m = lambda: 'shape q'
+print('shape after dict', call_m3(q), call_m3(c2), call_m3(D()), call_m3(c))
+def get_m3(o):
+    return o.m
+def get_k3(o):
+    return o.k
+for _ in range(5):
+    get_m3(c2)
+    get_k3(c2)
+q.k = 'shape k'
+print('shape after dict attr', get_m3(q)(), get_k3(q), get_m3(c2)(), get_k3(c2))
+
+D.m = lambda self: 'new class m'
+D.k = 'new class k'
+print('class changed', kinds(d), kinds(c))
+del D.m
+show('class m deleted', lambda: call_m(d))
+D.m = property(lambda self: lambda: 'property m')
+print('property', call_m(d), call_m(p))
+
+class S:
+    __slots__ = ('a', '__dict__')
+    def m(self):
+        return 'slots m'
+s = S()
+s.a = 1
+s.__dict__.update(b=2)
+for _ in range(5):
+    r = call_m(s)
+print('slots', r)
+s.m = lambda: 'slots instance'
+print('slots shadowed', call_m(s))
+`)
+}
+
 // TestAttrCacheBackoffAfterFailedPlans checks the backoff of attribute
 // caches whose plans fail, CPython's adaptive_counter_backoff after a failed
 // specialization. Sites that cannot be cached (__getattr__, a method of an
-// instance with a real dict, __setattr__) give the full protocol's result on
-// every execution while they back off, and the same sites are cached once
+// instance whose class defines __getattr__, __setattr__) give the full
+// protocol's result on every execution while they back off, and the same
+// sites are cached once
 // they see cacheable objects and the backoff expires. A constructor call,
 // whose cache shares the backoff fields, is not affected.
 func TestAttrCacheBackoffAfterFailedPlans(t *testing.T) {

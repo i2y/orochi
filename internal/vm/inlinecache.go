@@ -145,6 +145,20 @@ const (
 	// checks that the dict is still absent (lazyDictAbsent).
 	cacheAttrMethodLazyDict
 
+	// A method descriptor (cacheAttrMethodWithDict) or an attribute that is
+	// not a descriptor (cacheAttrClassWithDict) of a type whose instances
+	// keep their attributes in shape storage, loaded from an instance that
+	// keeps them in a real dict instead (after __dict__ access, deepcopy,
+	// unpickling, or past SHARED_KEYS_MAX_SIZE), which has no entry of the
+	// name. These are CPython's LOAD_ATTR_METHOD_WITH_VALUES and
+	// LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES: there an instance whose __dict__
+	// was materialized keeps its inline values, and the guards prove that
+	// it has no attribute of the name. value is the attribute. Each hit
+	// checks that the instance is out of shape storage and that its dict
+	// still has no entry of the name (instanceDictLacks).
+	cacheAttrMethodWithDict
+	cacheAttrClassWithDict
+
 	// The adaptive calls of C functions and methods (OpCallNative), named
 	// after the CPython instructions they translate. Their guards are in
 	// callNativeFast. value is the callable for the identity-guarded kinds
@@ -633,6 +647,27 @@ func instanceDictHint(ts *ThreadState, obj Value, name *StrObject) int {
 	return int(ix)
 }
 
+// instanceDictLacks reports whether obj, an instance of a type whose
+// instances keep their attributes in shape storage (l is its layout, which
+// the cache's type guard has checked), keeps them in a real dict instead,
+// and whether that dict has no entry of name, for a cacheAttrMethodWithDict
+// or cacheAttrClassWithDict. An instance with no dict has no attribute. A
+// table whose keys are not all exact strs is the full protocol's.
+func instanceDictLacks(obj Value, l *layout, name *StrObject) bool {
+	ext := instExtOf(obj, l)
+	if ext.shape != nil {
+		return false
+	}
+	mp := ext.dict
+	if mp == nil {
+		return true
+	}
+	if mp.maKeys.dkKind != DICT_KEYS_UNICODE {
+		return false
+	}
+	return unicodekeys_lookup_unicode(mp.maKeys, name.value(), unicodeHash(name)) == DKIX_EMPTY
+}
+
 // moduleAttrCacheHit resolves an exact module attribute entry.
 // builtinEntryCacheHit reads the cached builtins entry after the caller has
 // validated the globals and builtins mutation versions. Reading the entry on
@@ -700,6 +735,20 @@ func loadAttrCacheHit(ts *ThreadState, obj Value, c *inlineCache, name *StrObjec
 	case cacheAttrDictHint:
 		if ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value()); ep != nil {
 			return ep.meValue, true
+		}
+
+	case cacheAttrClassWithDict:
+		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
+			return c.value, true
+		}
+
+	case cacheAttrMethodWithDict:
+		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
+			f := Py_TYPE(c.value).TpDescrGet
+			if f == nil {
+				return NULL, false
+			}
+			return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
 		}
 
 	default:
@@ -822,6 +871,24 @@ func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMetho
 		if index := instanceDictHint(ts, obj, name); index >= 0 {
 			plan.kind = cacheAttrDictHint
 			plan.index = index
+			return plan
+		}
+		// An instance of a class whose instances keep their attributes in
+		// shape storage, with a real dict that has no entry of the name: the
+		// method or the non-descriptor of the type is the attribute, as
+		// specialize_attr_loadclassattr's LOAD_ATTR_METHOD_WITH_VALUES and
+		// LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES resolve it.
+		if !descr.IsNULL() && layoutHasManagedExtDict(tp.layout) && instanceDictLacks(obj, tp.layout, name) {
+			switch {
+			case _PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR):
+				plan.kind = cacheAttrMethodWithDict
+			case Py_TYPE(descr).TpDescrGet == nil:
+				plan.kind = cacheAttrClassWithDict
+			default:
+				return plan
+			}
+			plan.value = descr
+			plan.index = -1
 		}
 		return plan
 	}
@@ -1095,6 +1162,18 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 		if lazyDictAbsent(obj, Py_TYPE(obj).layout) {
 			*method = c.value
 			return 1, true
+		}
+
+	case cacheAttrMethodWithDict:
+		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
+			*method = c.value
+			return 1, true
+		}
+
+	case cacheAttrClassWithDict:
+		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
+			*method = c.value
+			return 0, true
 		}
 
 	default:

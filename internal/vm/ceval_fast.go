@@ -1921,6 +1921,7 @@ eval:
 			var meth Value
 			isMeth := 0
 			hit := false
+			var probeDict *DictObject
 			tp := Py_TYPE(owner)
 			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && unsafe.Pointer(owner.O) == c.owner {
 				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
@@ -1954,8 +1955,21 @@ eval:
 						}
 						continue
 					}
-					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot && ce.kind != cacheAttrMethodLazyDict {
+					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot && ce.kind != cacheAttrMethodLazyDict && ce.kind != cacheAttrMethodWithDict {
 						continue
+					}
+					if ce.kind == cacheAttrMethodWithDict {
+						// The instance's dict is probed below, once the
+						// entries are no longer live. There is one entry
+						// per type.
+						if ext := instExtOf(owner, tp.layout); ext.shape == nil {
+							if ext.dict == nil {
+								meth, isMeth, hit = ce.value, 1, true
+							} else {
+								meth, probeDict = ce.value, ext.dict
+							}
+						}
+						break
 					}
 					if ce.kind == cacheAttrMethodLazyDict {
 						// lazyDictAbsent, written out.
@@ -2005,6 +2019,30 @@ eval:
 									}
 								}
 							}
+						}
+					}
+				}
+			}
+			if probeDict != nil {
+				// cacheAttrMethodWithDict: instanceDictLacks, written out, for
+				// a table of up to 128 slots. A key of the name's hash, even
+				// another one, is the driver's.
+				if name := asStr(code.coNames.ObItem[in.C]); name.hash != -1 {
+					if dk := probeDict.maKeys; dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(name.hash)&mask, uint(name.hash)
+						for {
+							ix := int(indices[i])
+							if ix == DKIX_EMPTY {
+								isMeth, hit = 1, true
+								break
+							}
+							if ix >= 0 && asStr(ents[ix].meKey).hash == name.hash {
+								break
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
 						}
 					}
 				}

@@ -214,6 +214,13 @@ This section follows Ekuma's approach where Go and Python allow it.
   `LOAD_ATTR_WITH_HINT` and `STORE_ATTR_WITH_HINT` do: each hit checks the type version and
   that the entry at the index still holds the name. A load uses the hint when the class has
   no data descriptor of the name, and a store only when the class has no attribute of it.
+  A method or a class attribute that is not a descriptor, loaded from such an instance whose
+  dict has no entry of the name, is cached as for an instance in shape storage (CPython's
+  `LOAD_ATTR_METHOD_WITH_VALUES` and `LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES`, which still apply
+  once CPython has materialized the dict): each hit checks the type version and probes the
+  instance's dict for the name, and a key of the name misses. `evalFast` makes the probe for
+  a method in a dict of str keys of up to 128 slots and leaves any key of the name's hash to
+  the slow loop.
 - Loads from a class object (`C.attr`, `C.method`), from a module, of `__slots__` members and
   of a Python property, stores to `__slots__` members, and `o[i]` with a Python `__getitem__`
   are cached as CPython's `LOAD_ATTR_CLASS`, `LOAD_ATTR_CLASS_WITH_METACLASS_CHECK`,
