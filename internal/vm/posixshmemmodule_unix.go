@@ -9,20 +9,16 @@
 
 package vm
 
-// posixshmem_shm_open_impl is the implementation of _posixshmem.shm_open.
-func posixshmem_shm_open_impl(ts *ThreadState, module Value, path Value, flags int, mode int) Value {
-	if !PyUnicode_Check(path) {
-		_PyArg_BadArgument(ts, "shm_open", "argument 'path'", "str", path)
-		return NULL
-	}
+// posixshmem_shm_open_impl is the implementation of _posixshmem.shm_open:
+// the file descriptor, or -1 with an exception.
+func posixshmem_shm_open_impl(ts *ThreadState, module Value, path Value, flags int, mode int) int {
 	name, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(path))
 	if !ok {
-		return NULL
+		return -1
 	}
-	forbidden := strlen(name) != len(name)
-	if forbidden {
+	if strlen(name) != len(name) {
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
-		return NULL
+		return -1
 	}
 
 	var fd int
@@ -43,42 +39,32 @@ func posixshmem_shm_open_impl(ts *ThreadState, module Value, path Value, flags i
 		if asyncErr == 0 {
 			PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, errno, path)
 		}
-		return NULL
+		return -1
 	}
-	return PyLong_FromLong(int64(fd))
+	return fd
 }
 
-var posixshmem_shm_open_parser = _PyArg_Parser{
-	keywords: []string{"path", "flags", "mode"},
-	fname:    "shm_open",
-}
+// posixshmem_shm_open is the clinic wrapper of shm_open (METH_VARARGS |
+// METH_KEYWORDS, which CPython 3.14.6 parses with PyArg_ParseTupleAndKeywords).
+func posixshmem_shm_open(ts *ThreadState, module Value, args *TupleObject, kwargs *DictObject) Value {
+	var path Value
+	var flags int
+	mode := 511
 
-// posixshmem_shm_open is the clinic wrapper of shm_open.
-func posixshmem_shm_open(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
-	var argsbuf [3]Value
-	nargs := builtinNargs(args, kwnames)
-	noptargs := len(args) - 2
-	mode := 0o777
-
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &posixshmem_shm_open_parser,
-		/*minpos*/ 2 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "Ui|i:shm_open",
+		[]string{"path", "flags", "mode"}, &path, &flags, &mode) {
 		return NULL
 	}
-	flags := PyLong_AsInt(ts, args[1])
-	if flags == -1 && PyErr_Occurred(ts) != nil {
+	_return_value := posixshmem_shm_open_impl(ts, module, path, flags, mode)
+	if _return_value == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	if noptargs != 0 && !args[2].IsNULL() {
-		mode = PyLong_AsInt(ts, args[2])
-		if mode == -1 && PyErr_Occurred(ts) != nil {
-			return NULL
-		}
-	}
-	return posixshmem_shm_open_impl(ts, module, args[0], flags, mode)
+	return PyLong_FromLong(int64(_return_value))
 }
 
-const posixshmem_shm_open__doc__ = "shm_open(path, flags, mode=0o777)\n\n" +
+const posixshmem_shm_open__doc__ = "shm_open($module, /, path, flags, mode=511)\n" +
+	"--\n" +
+	"\n" +
 	"Open a shared memory object.  Returns a file descriptor (integer)."
 
 // posixshmem_shm_unlink_impl is the implementation of
@@ -125,7 +111,7 @@ func posixshmem_shm_unlink(ts *ThreadState, module Value, path Value) Value {
 	return posixshmem_shm_unlink_impl(ts, module, path)
 }
 
-const posixshmem_shm_unlink__doc__ = "shm_unlink(path, /)\n" +
+const posixshmem_shm_unlink__doc__ = "shm_unlink($module, path, /)\n" +
 	"--\n" +
 	"\n" +
 	"Remove a shared memory object (similar to unlink()).\n" +
@@ -135,7 +121,7 @@ const posixshmem_shm_unlink__doc__ = "shm_unlink(path, /)\n" +
 	"associated memory region."
 
 var posixshmem_methods = []PyMethodDef{
-	{MlName: "shm_open", MlMeth: methFastcallKw(posixshmem_shm_open), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: posixshmem_shm_open__doc__},
+	{MlName: "shm_open", MlMeth: methVarargsKw(posixshmem_shm_open), MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: posixshmem_shm_open__doc__},
 	{MlName: "shm_unlink", MlMeth: methO(posixshmem_shm_unlink), MlFlags: METH_O, MlDoc: posixshmem_shm_unlink__doc__},
 }
 
