@@ -12,13 +12,14 @@ import (
 )
 
 // checkHashopensslProgram runs src with orochi and with CPython 3.14 and
-// fails the test when their standard output or error differ.
+// fails the test when their standard output or error differ. src may use
+// REF_OPENSSL, the version of the reference's OpenSSL (refLibsPrelude).
 func checkHashopensslProgram(t *testing.T, src string) {
 	t.Helper()
 	if !hashlibStartupImports() {
 		t.Skip("the start-up does not install the import system")
 	}
-	checkSameAsCPython(t, src)
+	checkSameAsCPython(t, refLibsPrelude(t)+src)
 }
 
 // hashopensslPrelude imports _hashlib as H and defines show(label, f), which
@@ -106,9 +107,12 @@ except TypeError as e:
     print(type(e).__name__, e)
 show('HASH.digest(1)', lambda: H.HASH.digest(1))
 show('HASHXOF.digest(sha256)', lambda: H.HASHXOF.digest(H.new('sha256'), 3))
-show('HASH.digest(shake)', lambda: H.HASH.digest(H.new('shake_128')))
-show('HASH.hexdigest(shake)', lambda: H.HASH.hexdigest(H.new('shake_128')))
-show('HASH.digest_size(shake)', lambda: H.HASH.digest_size.__get__(H.new('shake_128')))
+# OpenSSL 3.4 took away the default length of SHAKE-128 and SHAKE-256,
+# which OpenSSL 3.0 to 3.3 give 16 and 32 bytes.
+if REF_OPENSSL >= (3, 4):
+    show('HASH.digest(shake)', lambda: H.HASH.digest(H.new('shake_128')))
+    show('HASH.hexdigest(shake)', lambda: H.HASH.hexdigest(H.new('shake_128')))
+    show('HASH.digest_size(shake)', lambda: H.HASH.digest_size.__get__(H.new('shake_128')))
 show('HASH.copy(shake)', lambda: type(H.HASH.copy(H.new('shake_128'))))
 show('setattr', lambda: setattr(H.new('md5'), 'name', 'x'))
 show('setattr', lambda: setattr(H.hmac_new(b'k', b'', 'md5'), 'digest_size', 1))
@@ -232,9 +236,18 @@ names = ['md5', 'MD5', 'Md5', 'sha1', 'SHA1', 'sha-1', 'SHA-1', 'ssl3-md5', 'SSL
          '2.16.840.1.101.3.4.2.3', '2.16.840.1.101.3.4.2.4', '2.16.840.1.101.3.4.2.5', '2.16.840.1.101.3.4.2.6',
          '2.16.840.1.101.3.4.2.7', '2.16.840.1.101.3.4.2.8', '2.16.840.1.101.3.4.2.9', '2.16.840.1.101.3.4.2.10',
          '2.16.840.1.101.3.4.2.11', '2.16.840.1.101.3.4.2.12', '2.16.840.1.101.3.4.2.13',
-         'sha256 ', 'sha256  ', 'SHA-256 ', ' sha256', 'sha256\t', '\tsha256', 'sha256\n', 'sha256:', 'sha256:md5',
-         'id-sha256', 'sha256WithRSAEncryption', 'RSA-SHA256', 'foo', '', ' ', 'sha', 'sha2', 'SHA3_256', 'SHA3-512 ',
+         ' sha256', 'sha256\t', '\tsha256', 'sha256\n', 'sha256:', 'sha256:md5',
+         'id-sha256', 'sha256WithRSAEncryption', 'RSA-SHA256', 'foo', '', ' ', 'sha', 'sha2', 'SHA3_256',
          'md4', 'md2', 'whirlpool', 'mdc2', 'é', '\ud800', 'sha256é']
+# OpenSSL 3.4 came to find a name with trailing spaces as the name without
+# them; OpenSSL 3.0 to 3.3 find none.
+if REF_OPENSSL >= (3, 4):
+    names += ['sha256 ', 'sha256  ', 'SHA-256 ', 'SHA3-512 ']
+def xof(n):
+    try:
+        return type(H.new(n)).__name__ == 'HASHXOF'
+    except Exception:
+        return False
 for n in names:
     def f():
         h = H.new(n, b'abc')
@@ -242,7 +255,9 @@ for n in names:
     show('new(%a)' % n, f)
     show('hmac_new(%a)' % n, lambda: H.hmac_new(b'k', b'abc', n).hexdigest())
     show('hmac_digest(%a)' % n, lambda: H.hmac_digest(b'k', b'abc', n).hex())
-    show('pbkdf2_hmac(%a)' % n, lambda: H.pbkdf2_hmac(n, b'p', b's', 2, 10).hex())
+    # OpenSSL 3.4's PBKDF2 refuses the XOFs (xof digests not allowed).
+    if REF_OPENSSL >= (3, 4) or not xof(n):
+        show('pbkdf2_hmac(%a)' % n, lambda: H.pbkdf2_hmac(n, b'p', b's', 2, 10).hex())
 show('new(NUL)', lambda: H.new('sha256\x00'))
 show('hmac_new(NUL)', lambda: H.hmac_new(b'k', b'abc', 'sha256\x00junk').hexdigest())
 show('hmac_new(NUL)', lambda: H.hmac_new(b'k', b'abc', 'md5\x00').hexdigest())
@@ -412,16 +427,21 @@ print(H.pbkdf2_hmac('SHA256', b'password', b'salt', 3, dklen=10).hex(), H.pbkdf2
 print(H.pbkdf2_hmac('sha512', bytearray(b'pw'), memoryview(b'salt'), 7).hex())
 class I:
     def __index__(self): return 3
-for args in [('sha256', b'p', b's', 0), ('sha256', b'p', b's', -1), ('sha256', b'p', b's', 2**31), ('sha256', b'p', b's', 2**63), ('sha256', b'p', b's', 2**64),
-             ('sha256', b'p', b's', 1.5), ('sha256', b'p', b's', '1'), ('sha256', b'p', b's', None), ('sha256', b'p', b's', I()),
-             ('sha256', b'p', b's', True), ('sha256', b'p', b's', 1, 0), ('sha256', b'p', b's', 1, -1),
-             ('sha256', b'p', b's', 1, 2**31), ('sha256', b'p', b's', 1, 2**63), ('sha256', b'p', b's', 1, 1.5),
-             ('sha256', b'p', b's', 1, '1'), ('sha256', b'p', b's', 1, I()), ('sha256', b'p', b's', 1, True),
-             ('sha256', 'p', b's', 1), ('sha256', b'p', 's', 1), ('sha256', b'p', b's'), ('sha256', b'p'),
-             (b'sha256', b'p', b's', 1), (1, b'p', b's', 1), ('nope', b'p', b's', 1), ('nope', 'p', b's', 0),
-             ('sha256', 'p', 's', 0), ('nope', b'p', b's', 0), ('shake_128', b'p', b's', 1), ('shake_256', b'p', b's', 1, 10),
-             ('shake_128', b'p', b's', 0), ('shake_128', b'p', b's', 1, 0), ('sha256', memoryview(bytearray(4)).cast('B', (2, 2)), b's', 1),
-             ('sha256', b'p', b's', 1, 2, 3)]:
+cases = [('sha256', b'p', b's', 0), ('sha256', b'p', b's', -1), ('sha256', b'p', b's', 2**31), ('sha256', b'p', b's', 2**63), ('sha256', b'p', b's', 2**64),
+         ('sha256', b'p', b's', 1.5), ('sha256', b'p', b's', '1'), ('sha256', b'p', b's', None), ('sha256', b'p', b's', I()),
+         ('sha256', b'p', b's', True), ('sha256', b'p', b's', 1, 0), ('sha256', b'p', b's', 1, -1),
+         ('sha256', b'p', b's', 1, 2**31), ('sha256', b'p', b's', 1, 2**63), ('sha256', b'p', b's', 1, 1.5),
+         ('sha256', b'p', b's', 1, '1'), ('sha256', b'p', b's', 1, I()), ('sha256', b'p', b's', 1, True),
+         ('sha256', 'p', b's', 1), ('sha256', b'p', 's', 1), ('sha256', b'p', b's'), ('sha256', b'p'),
+         (b'sha256', b'p', b's', 1), (1, b'p', b's', 1), ('nope', b'p', b's', 1), ('nope', 'p', b's', 0),
+         ('sha256', 'p', 's', 0), ('nope', b'p', b's', 0),
+         ('shake_128', b'p', b's', 0), ('shake_128', b'p', b's', 1, 0), ('sha256', memoryview(bytearray(4)).cast('B', (2, 2)), b's', 1),
+         ('sha256', b'p', b's', 1, 2, 3)]
+# OpenSSL 3.4 took away the default length of SHAKE (the length of a key
+# without dklen) and made PBKDF2 refuse the XOFs.
+if REF_OPENSSL >= (3, 4):
+    cases += [('shake_128', b'p', b's', 1), ('shake_256', b'p', b's', 1, 10)]
+for args in cases:
     show('pbkdf2_hmac%r' % (args[:3] + args[3:],), lambda: H.pbkdf2_hmac(*args).hex())
 show('pbkdf2_hmac(kw)', lambda: H.pbkdf2_hmac('sha256', b'p', b's', iterations=2, dklen=5).hex())
 show('pbkdf2_hmac(foo=)', lambda: H.pbkdf2_hmac('sha256', b'p', b's', 2, foo=5))

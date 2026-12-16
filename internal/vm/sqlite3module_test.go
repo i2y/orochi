@@ -142,8 +142,14 @@ show('udf-varargs', lambda: c.execute('select varargs(),varargs(1),varargs(1,"x"
 c.create_function('one', 1, lambda x: x)
 show('udf-wrongarity', lambda: c.execute('select one()').fetchall())
 show('create-badnargtype', lambda: c.create_function('x', '1', lambda x: x))
+# create_function checks the number of arguments against the connection's
+# limit, which starts at the SQLITE_MAX_FUNCTION_ARG of the SQLite that
+# CPython links (127 before SQLite 3.48, 1000 since): a limit set here
+# gives the same messages with any SQLite.
+farg = c.setlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG, 100)
 show('create-toomanyargs', lambda: c.create_function('x', 1001, lambda *a: 1))
 show('create-negative2', lambda: c.create_function('x', -2, lambda *a: 1))
+c.setlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG, farg)
 show('create-noncallable', lambda: c.create_function('x', 0, 1))
 show('create-baddet', lambda: c.create_function('x', 0, lambda: 1, deterministic='x'))
 c.create_function('det', 0, lambda: 4, deterministic=True)
@@ -419,7 +425,7 @@ print('registry', 'POINT' in sqlite3.converters, 'point' in sqlite3.converters, 
 }
 
 func TestSQLiteBackupSerializeLimitsConfigSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython(t, refLibsPrelude(t)+`
 import sqlite3
 
 def show(label, f):
@@ -461,9 +467,14 @@ show('deserialize-nul-name', lambda: new.deserialize(data, name='x\0y'))
 
 c = sqlite3.connect(':memory:')
 print('limit-length', c.getlimit(sqlite3.SQLITE_LIMIT_LENGTH))
-print('limit-farg', c.getlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG))
-print('setlimit', c.setlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG, 7), c.getlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG))
-c.setlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG, 1000)
+# The limit of a function's arguments starts at SQLITE_MAX_FUNCTION_ARG,
+# which SQLite 3.48 raised from 127 to 1000 (REF_SQLITE:
+# cpythonlibs_test.go).
+farg = c.getlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG)
+if REF_SQLITE >= (3, 48):
+    print('limit-farg', farg)
+print('setlimit', c.setlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG, 7) == farg, c.getlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG))
+c.setlimit(sqlite3.SQLITE_LIMIT_FUNCTION_ARG, farg)
 show('limit-bad-low', lambda: c.getlimit(-1))
 show('limit-bad-high', lambda: c.getlimit(999))
 show('limit-keyword', lambda: c.getlimit(category=0))

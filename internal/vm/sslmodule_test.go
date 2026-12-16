@@ -834,6 +834,7 @@ func TestSSLInsecureSuitesNeverEnabled(t *testing.T) {
 // securely, in OpenSSL's order (the others are never enabled: see
 // TestSSLInsecureSuitesNeverEnabled).
 func TestSSLSetCiphersRulesSameAsCPython(t *testing.T) {
+	requireRefOpenSSL(t, 3, 2, "cipher strings came to take IANA names, and to be accepted when they select no TLS 1.2 cipher (OpenSSL 3.0 and 3.1: No cipher can be selected)")
 	checkSameAsCPython(t, sslHandshakeTestPrelude+`
 import random
 GO = ['ECDHE-ECDSA-AES256-GCM-SHA384', 'ECDHE-RSA-AES256-GCM-SHA384', 'ECDHE-ECDSA-AES128-GCM-SHA256',
@@ -1095,11 +1096,16 @@ for d in c.context.get_ciphers():
 // internal_error alert, and a server that shares no group with the client
 // fails with NO_SUITABLE_KEY_SHARE.
 func TestSSLSetECDHCurveSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, sslMemoryTestPrelude+`
-for n in ['prime256v1', 'secp256r1', 'P-256', 'secp384r1', 'secp521r1', 'X25519', 'x25519', 'X448',
-          'secp224r1', 'brainpoolP256r1', 'brainpoolP256r1tls13', 'secp256k1', 'prime192v1', 'sect163k1',
-          'ffdhe2048', 'id-tc26-gost-3410-2012-256-paramSetA', 'sha256', 'SHA256', 'RSA', 'CN', 'ED25519',
-          'prime239v1', 'secp112r1', 'UNDEF', '']:
+	checkSameAsCPython(t, refLibsPrelude(t)+sslMemoryTestPrelude+`
+names = ['prime256v1', 'secp256r1', 'P-256', 'secp384r1', 'secp521r1', 'X25519', 'x25519', 'X448',
+         'secp224r1', 'brainpoolP256r1', 'secp256k1', 'prime192v1', 'sect163k1',
+         'ffdhe2048', 'id-tc26-gost-3410-2012-256-paramSetA', 'sha256', 'SHA256', 'RSA', 'CN', 'ED25519',
+         'prime239v1', 'secp112r1', 'UNDEF', '']
+# OpenSSL 3.2 added the Brainpool groups of TLS 1.3 (REF_OPENSSL:
+# cpythonlibs_test.go).
+if REF_OPENSSL >= (3, 2):
+    names.append('brainpoolP256r1tls13')
+for n in names:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     try:
         ctx.set_ecdh_curve(n)
@@ -1322,6 +1328,7 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
 // (SSL_AD_REASON_OFFSET plus the number), which an alert OpenSSL does not
 // know has none of.
 func TestSSLReceivedAlertReasonsSameAsCPython(t *testing.T) {
+	requireRefOpenSSL(t, 3, 2, `the reasons of received alerts became "ssl/tls alert ..." (OpenSSL 3.0 and 3.1: "sslv3 alert ...")`)
 	checkSameAsCPython(t, sslMemoryTestPrelude+`
 for n in (1, 10, 20, 21, 22, 30, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 60, 70, 71, 80,
           86, 90, 99, 100, 109, 110, 111, 112, 113, 114, 115, 116, 120, 121, 200, 255):
@@ -1344,6 +1351,7 @@ for n in (1, 10, 20, 21, 22, 30, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
 // A record that fails its MAC fails in OpenSSL's record layer, which
 // reports RECORD_LAYER_FAILURE, and the peer gets the bad_record_mac alert.
 func TestSSLBadRecordMACSameAsCPython(t *testing.T) {
+	requireRefOpenSSL(t, 3, 2, `the record layer was rewritten, with its errors, and the reasons of received alerts became "ssl/tls alert ..." (OpenSSL 3.0 and 3.1: DECRYPTION_FAILED_OR_BAD_RECORD_MAC, "sslv3 alert ...")`)
 	checkSameAsCPython(t, sslMemoryTestPrelude+`
 for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
     for where in ('data', 'header end'):

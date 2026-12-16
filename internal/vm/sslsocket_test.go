@@ -159,6 +159,7 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 // with the reason of tls_default_validate_record_header, whether the
 // record comes from a socket or a memory BIO.
 func TestSSLFirstRecordHeaderSameAsCPython(t *testing.T) {
+	requireRefOpenSSL(t, 3, 2, "the record layer was rewritten (OpenSSL 3.0 waits for the body of the first record)")
 	checkSameAsCPython(t, sslSocketTestPrelude+`
 import time
 def records(data):

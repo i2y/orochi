@@ -125,7 +125,7 @@ print('incremental-shapes', digest(blob), sizes)
 // max_length, stream state attributes, concatenated streams and padding,
 // truncation/corruption, memory limits, and the xz test-file corpus.
 func TestLZMAIncrementalAndContainerSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython(t, refLibsPrelude(t)+`
 import lzma, random, hashlib, glob, os
 
 def show(label, f):
@@ -225,9 +225,13 @@ while lo + 1 < hi:
         hi = mid
     else:
         lo = mid
-print('memthreshold', hi)
-for memlimit in [0, 1, 1000, hi - 1, hi, 2**64 - 1]:
-    show(('memlimit', memlimit), lambda m=memlimit: lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=m).decompress(small))
+# liblzma's accounting of memory differs between its versions: the
+# threshold is compared where the reference has liblzma 5.8, orochi's
+# (REF_LZMA: cpythonlibs_test.go), and the limits around it everywhere.
+if REF_LZMA[:2] == (5, 8):
+    print('memthreshold', hi)
+for name, memlimit in [(0, 0), (1, 1), (1000, 1000), ('threshold - 1', hi - 1), ('threshold', hi), (2**64 - 1, 2**64 - 1)]:
+    show(('memlimit', name), lambda m=memlimit: lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=m).decompress(small))
 
 for path in sorted(glob.glob('../../third_party/xz/tests/files/*')):
     if not path.endswith(('.xz', '.lzma', '.lz')):
@@ -515,7 +519,7 @@ for seed in range(40):
 // chunks, with the CRC32 check reported, the memory limit and a first byte
 // 'L' after another stream.
 func TestLZMALzipSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython(t, refLibsPrelude(t)+`
 import lzma, glob, os
 
 def show(label, f):
@@ -571,9 +575,12 @@ while lo + 1 < hi:
         hi = mid
     else:
         lo = mid
-print('lzip memthreshold', hi)
-for m in [1, hi - 1, hi]:
-    show(('memlimit', m), lambda m=m: lzma.LZMADecompressor(memlimit=m).decompress(good))
+# The threshold is liblzma's, compared where the reference has liblzma 5.8
+# (see the memthreshold of TestLZMAIncrementalAndContainerSameAsCPython).
+if REF_LZMA[:2] == (5, 8):
+    print('lzip memthreshold', hi)
+for name, m in [(1, 1), ('threshold - 1', hi - 1), ('threshold', hi)]:
+    show(('memlimit', name), lambda m=m: lzma.LZMADecompressor(memlimit=m).decompress(good))
 
 xz = lzma.compress(b'hello')
 alone = lzma.compress(b'hello', format=lzma.FORMAT_ALONE)
