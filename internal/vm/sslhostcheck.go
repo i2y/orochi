@@ -9,7 +9,9 @@ package vm
 // its helpers), so that _ssl's check_hostname accepts and rejects exactly the
 // names that OpenSSL does. Go's own x509.Certificate.VerifyHostname is not
 // used: it differs from OpenSSL for wildcards, case, trailing dots, the
-// subject CN and the X509_CHECK_FLAG_* flags.
+// subject CN and the X509_CHECK_FLAG_* flags. The subjectAltName entries
+// and the subject's commonName entries are those the certificate object of
+// sslx509.go decoded.
 //
 // The C code works on (pointer, length) pairs; here those are byte slices.
 // NUL bytes are ordinary bytes in a Go string, and the places where OpenSSL's
@@ -17,8 +19,6 @@ package vm
 
 import (
 	"bytes"
-	"crypto/x509"
-	"encoding/asn1"
 	"strings"
 )
 
@@ -63,13 +63,6 @@ const (
 	vASN1UniversalStr   = 28
 	vASN1BMPString      = 30
 )
-
-// sslASN1String is the part of OpenSSL's ASN1_STRING that the host check
-// uses: the type tag and the content octets.
-type sslASN1String struct {
-	typ  int
-	data []byte
-}
 
 // equal_fn
 type sslEqualFn func(pattern, subject []byte, flags uint32) int
@@ -290,57 +283,8 @@ func sslEqualWildcard(pattern, subject []byte, flags uint32) int {
 // ASN1_STRING_to_UTF8: converts a string of any of the ASN.1 string types to
 // UTF-8. ok is false where OpenSSL returns a negative length.
 func sslASN1StringToUTF8(in *sslASN1String) ([]byte, bool) {
-	switch in.typ {
-	case vASN1UTF8String:
-		// If string is already UTF8 just copy across
-		return append([]byte(nil), in.data...), true
-	case vASN1NumericString, vASN1PrintableStr, vASN1T61String, vASN1IA5String,
-		vASN1UTCTime, vASN1GeneralizedTim, vASN1ISO64String:
-		// One octet per character (MBSTRING_ASC): ISO 8859-1 to UTF-8.
-		out := make([]byte, 0, len(in.data))
-		for _, c := range in.data {
-			if c < 0x80 {
-				out = append(out, c)
-			} else {
-				out = append(out, 0xc0|c>>6, 0x80|c&0x3f)
-			}
-		}
-		return out, true
-	case vASN1BMPString:
-		// Two octets per character (MBSTRING_BMP); surrogates are not
-		// characters of a BMPString.
-		if len(in.data)&1 != 0 {
-			return nil, false
-		}
-		var out []byte
-		for i := 0; i < len(in.data); i += 2 {
-			c := rune(in.data[i])<<8 | rune(in.data[i+1])
-			if c >= 0xd800 && c <= 0xdfff {
-				return nil, false
-			}
-			out = appendRuneUTF8(out, c)
-		}
-		return out, true
-	case vASN1UniversalStr:
-		// Four octets per character (MBSTRING_UNIV).
-		if len(in.data)&3 != 0 {
-			return nil, false
-		}
-		var out []byte
-		for i := 0; i < len(in.data); i += 4 {
-			c := uint32(in.data[i])<<24 | uint32(in.data[i+1])<<16 | uint32(in.data[i+2])<<8 | uint32(in.data[i+3])
-			if c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) {
-				return nil, false
-			}
-			out = appendRuneUTF8(out, rune(c))
-		}
-		return out, true
-	}
-	return nil, false
-}
-
-func appendRuneUTF8(out []byte, c rune) []byte {
-	return append(out, string(c)...)
+	out, err := sslASN1StringToUTF8Tag(in.typ, in.data)
+	return out, err == nil
 }
 
 // OPENSSL_strndup: copies at most n bytes, stopping at a NUL.
@@ -388,101 +332,13 @@ func sslDoCheckString(a *sslASN1String, cmpType int, equal sslEqualFn, flags uin
 	return rv
 }
 
-// sslGeneralName is a GENERAL_NAME, as far as do_x509_check reads one: its
-// type and, for the types it looks at, the string payload.
-type sslGeneralName struct {
-	typ int
-	str sslASN1String
-}
-
-// sslGetSubjectAltNames is X509_get_ext_d2i(x, NID_subject_alt_name, ...) for
-// the parts do_x509_check uses: the entries of the subjectAltName extension
-// in their original order and with their types. ok is false where OpenSSL
-// returns NULL (no such extension, more than one, or one that does not
-// decode). Go's x509 parser keeps the DER of every extension in
-// Certificate.Extensions, so the raw SEQUENCE OF GeneralName is walked here;
-// dNSName and rfc822Name are IA5String and iPAddress an OCTET STRING.
-func sslGetSubjectAltNames(x *x509.Certificate) ([]sslGeneralName, bool) {
-	oidSAN := asn1.ObjectIdentifier{2, 5, 29, 17}
-	var der []byte
-	count := 0
-	for _, ext := range x.Extensions {
-		if ext.Id.Equal(oidSAN) {
-			der = ext.Value
-			count++
-		}
-	}
-	if count != 1 {
-		return nil, false
-	}
-	var seq asn1.RawValue
-	rest, err := asn1.Unmarshal(der, &seq)
-	if err != nil || len(rest) != 0 || seq.Class != asn1.ClassUniversal || seq.Tag != asn1.TagSequence || !seq.IsCompound {
-		return nil, false
-	}
-	gens := []sslGeneralName{}
-	body := seq.Bytes
-	for len(body) > 0 {
-		var el asn1.RawValue
-		body, err = asn1.Unmarshal(body, &el)
-		if err != nil || el.Class != asn1.ClassContextSpecific {
-			return nil, false
-		}
-		gen := sslGeneralName{typ: el.Tag}
-		switch el.Tag {
-		case genOtherName, genDirName, genX400, genEDIParty:
-			if !el.IsCompound {
-				return nil, false
-			}
-		case genEmail, genDNS, genURI, genIPAdd, genRID:
-			if el.IsCompound {
-				return nil, false
-			}
-			switch el.Tag {
-			case genDNS, genEmail:
-				gen.str = sslASN1String{typ: vASN1IA5String, data: el.Bytes}
-			case genIPAdd:
-				gen.str = sslASN1String{typ: vASN1OctetString, data: el.Bytes}
-			}
-		default:
-			return nil, false
-		}
-		gens = append(gens, gen)
-	}
-	return gens, true
-}
-
-// X509_NAME_get_index_by_NID(name, NID_commonName, ...) walked to the end:
-// the commonName entries of the subject, in order, flattened across RDNs, as
-// ASN1_STRINGs with the string type they were encoded with.
-type sslATV struct {
-	Type  asn1.ObjectIdentifier
-	Value asn1.RawValue
-}
-
-type sslRDNSET []sslATV
-
-func sslSubjectCommonNames(x *x509.Certificate) []sslASN1String {
-	var rdns []sslRDNSET
-	if rest, err := asn1.Unmarshal(x.RawSubject, &rdns); err != nil || len(rest) != 0 {
-		return nil
-	}
-	oidCN := asn1.ObjectIdentifier{2, 5, 4, 3}
-	var out []sslASN1String
-	for _, rdn := range rdns {
-		for _, atv := range rdn {
-			if !atv.Type.Equal(oidCN) || atv.Value.Class != asn1.ClassUniversal {
-				continue
-			}
-			out = append(out, sslASN1String{typ: atv.Value.Tag, data: atv.Value.Bytes})
-		}
-	}
-	return out
-}
-
 // do_x509_check. check_type is genDNS or genIPAdd (genEmail is not needed by
-// _ssl and is not ported).
-func sslDoX509Check(x *x509.Certificate, chk []byte, flags uint32, checkType int, peername *string) int {
+// _ssl and is not ported). The subjectAltName is X509_get_ext_d2i(x,
+// NID_subject_alt_name, NULL, NULL), which is what the extension cache
+// holds (altname): NULL where there is no such extension, more than one,
+// or one that does not decode, and the octets after the GeneralNames
+// ignored.
+func sslDoX509Check(x *sslX509, chk []byte, flags uint32, checkType int, peername *string) int {
 	cnid := false
 	var altType int
 	sanPresent := false
@@ -508,9 +364,10 @@ func sslDoX509Check(x *x509.Certificate, chk []byte, flags uint32, checkType int
 		equal = sslEqualCase
 	}
 
-	if gens, ok := sslGetSubjectAltNames(x); ok {
-		for i := range gens {
-			gen := &gens[i]
+	if x.hasAltname {
+		for i := range x.altname {
+			gen := &x.altname[i]
+			var cstr sslASN1String
 
 			switch gen.typ {
 			default:
@@ -524,14 +381,16 @@ func sslDoX509Check(x *x509.Certificate, chk []byte, flags uint32, checkType int
 				if checkType != genDNS {
 					continue
 				}
+				cstr = sslASN1String{typ: vASN1IA5String, data: gen.data}
 			case genIPAdd:
 				if checkType != genIPAdd {
 					continue
 				}
+				cstr = sslASN1String{typ: vASN1OctetString, data: gen.data}
 			}
 			sanPresent = true
 			// Positive on success, negative on error!
-			rv = sslDoCheckString(&gen.str, altType, equal, flags, chk, peername)
+			rv = sslDoCheckString(&cstr, altType, equal, flags, chk, peername)
 			if rv != 0 {
 				break
 			}
@@ -549,7 +408,13 @@ func sslDoX509Check(x *x509.Certificate, chk []byte, flags uint32, checkType int
 		return 0
 	}
 
-	for _, str := range sslSubjectCommonNames(x) {
+	// X509_NAME_get_index_by_NID(name, NID_commonName, i) walked to the end:
+	// the commonName entries of the subject, in order across RDNs.
+	for _, ne := range x.subjectEntries {
+		if ne.oid != oidCommonName {
+			continue
+		}
+		str := ne.value
 		// Positive on success, negative on error!
 		rv = sslDoCheckString(&str, -1, equal, flags, chk, peername)
 		if rv != 0 {
@@ -562,7 +427,7 @@ func sslDoX509Check(x *x509.Certificate, chk []byte, flags uint32, checkType int
 // X509_check_host: 1 for a match, 0 for no match, -1 on an error and -2 for
 // an invalid name. chklen as in C: 0 means the NUL-terminated length of chk.
 // peername, if not nil, receives the matched certificate name.
-func sslX509CheckHost(x *x509.Certificate, chk string, chklen int, flags uint32, peername *string) int {
+func sslX509CheckHost(x *sslX509, chk string, chklen int, flags uint32, peername *string) int {
 	// Embedded NULs are disallowed, except as the last character of a
 	// string of length 2 or more (tolerate caller including terminating
 	// NUL in string length).
@@ -587,7 +452,7 @@ func sslX509CheckHost(x *x509.Certificate, chk string, chklen int, flags uint32,
 }
 
 // X509_check_ip
-func sslX509CheckIP(x *x509.Certificate, chk []byte, flags uint32) int {
+func sslX509CheckIP(x *sslX509, chk []byte, flags uint32) int {
 	if chk == nil {
 		return -2
 	}
@@ -882,7 +747,7 @@ func sslIPv6Hex(out []byte, in string) bool {
 // X509_check_ip, otherwise it is set with X509_VERIFY_PARAM_set1_host and
 // checked with X509_check_host (check_hosts). It reports whether the check
 // passed (no X509_V_ERR_HOSTNAME_MISMATCH / X509_V_ERR_IP_ADDRESS_MISMATCH).
-func sslCheckID(x *x509.Certificate, hostname string, hostflags uint32) bool {
+func sslCheckID(x *sslX509, hostname string, hostflags uint32) bool {
 	if ip := sslA2iIPADDRESS(hostname); ip != nil {
 		return sslX509CheckIP(x, ip, hostflags) > 0
 	}

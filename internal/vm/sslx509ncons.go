@@ -54,16 +54,18 @@ func sslD2iGeneralSubtrees(content []byte) ([]sslGeneralSubtree, bool) {
 		}
 		i := 1
 		if i < len(parts) && parts[i].class == 2 && parts[i].tag == 0 {
-			v, ok := sslC2iASN1Integer(parts[i].content)
-			if !ok || parts[i].constructed {
+			// minimum [0] IMPLICIT INTEGER
+			v, ok := sslD2iASN1Integer(parts[i], sslV_ASN1_INTEGER)
+			if !ok {
 				return nil, false
 			}
 			sub.minimum = &v
 			i++
 		}
 		if i < len(parts) && parts[i].class == 2 && parts[i].tag == 1 {
-			v, ok := sslC2iASN1Integer(parts[i].content)
-			if !ok || parts[i].constructed {
+			// maximum [1] IMPLICIT INTEGER
+			v, ok := sslD2iASN1Integer(parts[i], sslV_ASN1_INTEGER)
+			if !ok {
 				return nil, false
 			}
 			sub.maximum = &v
@@ -94,15 +96,17 @@ func sslD2iNameConstraints(value []byte) (*sslNameConstraints, bool) {
 	if err != nil {
 		return nil, false
 	}
+	// permittedSubtrees [0] and excludedSubtrees [1], IMPLICIT SEQUENCE OF
+	// GeneralSubtree, whose form is not checked
 	nc := &sslNameConstraints{}
 	i := 0
-	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 0 && parts[i].constructed {
+	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 0 {
 		if nc.permitted, ok = sslD2iGeneralSubtrees(parts[i].content); !ok {
 			return nil, false
 		}
 		i++
 	}
-	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 1 && parts[i].constructed {
+	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 1 {
 		if nc.excluded, ok = sslD2iGeneralSubtrees(parts[i].content); !ok {
 			return nil, false
 		}
@@ -151,31 +155,31 @@ const sslNameCheckMax = 1 << 20
 
 // sslNameConstraintsCheck is NAME_CONSTRAINTS_check.
 func sslNameConstraintsCheck(x *sslX509, nc *sslNameConstraints) int {
-	oids, vals := sslX509NameEntries(x.subject)
+	nm := x.subjectEntries
 	/*
 	 * Guard against certificates with an excessive number of names or
 	 * constraints causing a computationally expensive name constraints check.
 	 */
-	nameCount := len(oids) + len(x.altname)
+	nameCount := len(nm) + len(x.altname)
 	constraintCount := len(nc.permitted) + len(nc.excluded)
 	if nameCount > 0 && constraintCount > sslNameCheckMax/nameCount {
 		return X509_V_ERR_UNSPECIFIED
 	}
 
-	if len(oids) > 0 {
-		gntmp := sslX509GeneralName{typ: genDirName, dirn: x.subject, dirnCanon: x.subjectCan}
+	if len(nm) > 0 {
+		gntmp := sslX509GeneralName{typ: genDirName, dirnEntries: nm, dirnCanon: x.subjectCan}
 		if r := sslNCMatch(&gntmp, nc); r != X509_V_OK {
 			return r
 		}
 		/* Process any email address attributes in subject name */
-		for k, oid := range oids {
-			if oid != oidEmailAddress {
+		for k := range nm {
+			if nm[k].oid != oidEmailAddress {
 				continue
 			}
-			if vals[k].tag != vASN1IA5String {
+			if nm[k].value.typ != vASN1IA5String {
 				return X509_V_ERR_UNSUPPORTED_NAME_SYNTAX
 			}
-			gntmp := sslX509GeneralName{typ: genEmail, data: vals[k].content}
+			gntmp := sslX509GeneralName{typ: genEmail, data: nm[k].value.data}
 			if r := sslNCMatch(&gntmp, nc); r != X509_V_OK {
 				return r
 			}
@@ -192,8 +196,8 @@ func sslNameConstraintsCheck(x *sslX509, nc *sslNameConstraints) int {
 
 // sslCn2dnsid is cn2dnsid: the CN as a DNS-ID when it looks like a host
 // name of two or more labels, else nil.
-func sslCn2dnsid(cn *sslDERNode) ([]byte, int) {
-	utf8Value, err := sslASN1StringToUTF8Tag(cn.tag, cn.content)
+func sslCn2dnsid(cn sslASN1String) ([]byte, int) {
+	utf8Value, err := sslASN1StringToUTF8Tag(cn.typ, cn.data)
 	if err != nil {
 		return nil, X509_V_ERR_OUT_OF_MEM
 	}
@@ -235,13 +239,13 @@ func sslCn2dnsid(cn *sslDERNode) ([]byte, int) {
 
 // sslNameConstraintsCheckCN is NAME_CONSTRAINTS_check_CN.
 func sslNameConstraintsCheckCN(x *sslX509, nc *sslNameConstraints) int {
-	oids, vals := sslX509NameEntries(x.subject)
-	for k, oid := range oids {
-		if oid != oidCommonName {
+	/* Process any commonName attributes in subject name */
+	for _, ne := range x.subjectEntries {
+		if ne.oid != oidCommonName {
 			continue
 		}
 		/* Only process attributes that look like hostnames */
-		idval, r := sslCn2dnsid(vals[k])
+		idval, r := sslCn2dnsid(ne.value)
 		if r != X509_V_OK {
 			return r
 		}
@@ -406,8 +410,8 @@ func sslCStr(b []byte) []byte {
 	return b
 }
 
-// sslNCEmailEAI is nc_email_eai.
-func sslNCEmailEAI(emltype *sslDERNode, base []byte) int {
+// sslNCEmailEAI is nc_email_eai: emltype is the value of the otherName.
+func sslNCEmailEAI(emltype *sslASN1Type, base []byte) int {
 	/* We do not accept embedded NUL characters */
 	for _, c := range base {
 		if c == 0 {
@@ -415,10 +419,10 @@ func sslNCEmailEAI(emltype *sslDERNode, base []byte) int {
 		}
 	}
 	baseptr := base
-	if emltype == nil || emltype.class != 0 || emltype.tag != vASN1UTF8String {
+	if emltype == nil || emltype.typ != vASN1UTF8String {
 		return X509_V_ERR_UNSUPPORTED_NAME_SYNTAX
 	}
-	eml := emltype.content
+	eml := emltype.value.data
 	emlat := sslIA5Memrchr(eml, '@')
 	if emlat < 0 {
 		return X509_V_ERR_UNSUPPORTED_NAME_SYNTAX

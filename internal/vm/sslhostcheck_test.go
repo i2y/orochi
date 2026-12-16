@@ -52,16 +52,24 @@ func sslTestDNS(names ...string) []sslHostTestGN {
 	return out
 }
 
-func sslTestMakeCert(t *testing.T, c sslHostTestCert) *x509.Certificate {
+// sslTestATV and sslTestRDNSET are an AttributeTypeAndValue and an RDN, for
+// encoding/asn1.
+type sslTestATV struct {
+	Type  asn1.ObjectIdentifier
+	Value asn1.RawValue
+}
+type sslTestRDNSET []sslTestATV
+
+func sslTestMakeCert(t *testing.T, c sslHostTestCert) *sslX509 {
 	t.Helper()
-	var rdns [][]sslATV
+	var rdns [][]sslTestATV
 	for _, cn := range c.cn {
-		rdns = append(rdns, []sslATV{{
+		rdns = append(rdns, []sslTestATV{{
 			Type:  asn1.ObjectIdentifier{2, 5, 4, 3},
 			Value: asn1.RawValue{Class: asn1.ClassUniversal, Tag: cn.tag, Bytes: cn.data},
 		}})
 	}
-	rdns = append(rdns, []sslATV{{
+	rdns = append(rdns, []sslTestATV{{
 		Type:  asn1.ObjectIdentifier{2, 5, 4, 10},
 		Value: asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagPrintableString, Bytes: []byte("verifytest")},
 	}})
@@ -98,18 +106,18 @@ func sslTestMakeCert(t *testing.T, c sslHostTestCert) *x509.Certificate {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, err := x509.ParseCertificate(der)
+	x, _, err := sslD2iX509(der)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cert
+	return x
 }
 
 // rdnSeq builds the DER SEQUENCE OF SET OF AttributeTypeAndValue of a Name.
-func rdnSeq(rdns [][]sslATV) []sslRDNSET {
-	out := make([]sslRDNSET, len(rdns))
+func rdnSeq(rdns [][]sslTestATV) []sslTestRDNSET {
+	out := make([]sslTestRDNSET, len(rdns))
 	for i, r := range rdns {
-		out[i] = sslRDNSET(r)
+		out[i] = sslTestRDNSET(r)
 	}
 	return out
 }
@@ -143,12 +151,12 @@ var sslHostTestCerts = map[string]sslHostTestCert{
 
 // sslHostTestCheck is what _ssl does for a server_hostname with check_hostname
 // on: set1_ip and X509_check_ip for an IP address, else X509_check_host.
-func sslHostTestCheck(c *x509.Certificate, host string, flags uint32) bool {
+func sslHostTestCheck(c *sslX509, host string, flags uint32) bool {
 	return sslCheckID(c, host, flags)
 }
 
 func TestSSLHostCheckMatrix(t *testing.T) {
-	certs := map[string]*x509.Certificate{}
+	certs := map[string]*sslX509{}
 	for name, spec := range sslHostTestCerts {
 		certs[name] = sslTestMakeCert(t, spec)
 	}

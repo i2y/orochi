@@ -371,7 +371,7 @@ func (ctx *sslX509StoreCtx) get1TrustedIssuer(x *sslX509) (int, *sslX509) {
 // get1Issuer is X509_STORE_CTX_get1_issuer: 1 and the issuer when found
 // in the store, 0 if not.
 func (ctx *sslX509StoreCtx) get1Issuer(x *sslX509) (int, *sslX509) {
-	ret, obj := ctx.store.getBySubjectLocked(x509LUX509, x.issuerCan, x.issuer)
+	ret, obj := ctx.store.getBySubjectLocked(x509LUX509, x.issuerCan)
 	if ret != 1 {
 		return ret, nil
 	}
@@ -381,7 +381,7 @@ func (ctx *sslX509StoreCtx) get1Issuer(x *sslX509) (int, *sslX509) {
 			return 1, obj.x509
 		}
 	}
-	certs := ctx.store.get1CertsLocked(x.issuerCan, x.issuer)
+	certs := ctx.store.get1CertsLocked(x.issuerCan)
 	issuer := ctx.get0BestIssuerSk(false, false /* allow duplicates */, certs, x)
 	if issuer != nil {
 		return 1, issuer
@@ -436,7 +436,7 @@ func (ctx *sslX509StoreCtx) checkIssued(x, issuer *sslX509) bool {
 // to x, 0 if there is none.
 func (ctx *sslX509StoreCtx) lookupCertMatch(x *sslX509) (int, *sslX509) {
 	/* Lookup all certs with matching subject name */
-	certs := ctx.store.get1CertsLocked(x.subjectCan, x.subject)
+	certs := ctx.store.get1CertsLocked(x.subjectCan)
 	/* Look for exact match */
 	for _, xtmp := range certs {
 		if sslX509Cmp(xtmp, x) == 0 {
@@ -907,9 +907,8 @@ func (ctx *sslX509StoreCtx) checkPurpose(x *sslX509, purpose, depth, mustBeCA in
 }
 
 // sslX509NameEntryCount is X509_NAME_entry_count.
-func sslX509NameEntryCount(der []byte) int {
-	oids, _ := sslX509NameEntries(der)
-	return len(oids)
+func sslX509NameEntryCount(entries []sslX509NameEntry) int {
+	return len(entries)
 }
 
 // checkExtensions is check_extensions.
@@ -1052,11 +1051,11 @@ func (ctx *sslX509StoreCtx) checkExtensionsStrict(x *sslX509, i, num int) int {
 		}
 	}
 	/* Check issuer is non-empty acc. to RFC 5280 section 4.1.2.4 */
-	if ctx.cbFailIf(sslX509NameEntryCount(x.issuer) == 0, x, i, X509_V_ERR_ISSUER_NAME_EMPTY) {
+	if ctx.cbFailIf(sslX509NameEntryCount(x.issuerEntries) == 0, x, i, X509_V_ERR_ISSUER_NAME_EMPTY) {
 		return 0
 	}
 	/* Check subject is non-empty acc. to RFC 5280 section 4.1.2.6 */
-	subjectCount := sslX509NameEntryCount(x.subject)
+	subjectCount := sslX509NameEntryCount(x.subjectEntries)
 	if ctx.cbFailIf((x.exFlags&exflagCA != 0 || x.exKusage&kuCRLSign != 0 || !x.hasAltname) && subjectCount == 0,
 		x, i, X509_V_ERR_SUBJECT_NAME_EMPTY) {
 		return 0
@@ -1110,51 +1109,6 @@ func sslHasSanID(x *sslX509, gtype int) bool {
 	return false
 }
 
-// sslX509NameRDNs returns the entries of a Name with the index of the RDN
-// each is in (X509_NAME_ENTRY_set), and the DER of each RDN.
-func sslX509NameRDNs(der []byte) (oids []string, sets []int, rdnDER [][]byte) {
-	n, _, err := sslParseDER(der)
-	if err != nil {
-		return nil, nil, nil
-	}
-	rdns, _ := sslDERChildren(n.content)
-	for k, rdn := range rdns {
-		rdnDER = append(rdnDER, rdn.full)
-		atvs, _ := sslDERChildren(rdn.content)
-		for _, atv := range atvs {
-			parts, err := sslDERChildren(atv.content)
-			if err != nil || len(parts) != 2 {
-				continue
-			}
-			oid, _ := sslDecodeOID(parts[0].content)
-			oids = append(oids, oid)
-			sets = append(sets, k)
-		}
-	}
-	return oids, sets, rdnDER
-}
-
-// sslDERSequence encodes a SEQUENCE of the given encodings.
-func sslDERSequence(items [][]byte) []byte {
-	var content []byte
-	for _, it := range items {
-		content = append(content, it...)
-	}
-	out := []byte{0x30}
-	l := len(content)
-	switch {
-	case l < 0x80:
-		out = append(out, byte(l))
-	case l < 0x100:
-		out = append(out, 0x81, byte(l))
-	case l < 0x10000:
-		out = append(out, 0x82, byte(l>>8), byte(l))
-	default:
-		out = append(out, 0x83, byte(l>>16), byte(l>>8), byte(l))
-	}
-	return append(out, content...)
-}
-
 // checkNameConstraints is check_name_constraints.
 func (ctx *sslX509StoreCtx) checkNameConstraints() int {
 	/* Check name constraints for all certificates */
@@ -1174,19 +1128,19 @@ func (ctx *sslX509StoreCtx) checkNameConstraints() int {
 		 */
 		if x.exFlags&exflagPROXY != 0 {
 			err := X509_V_OK
-			oids, sets, rdns := sslX509NameRDNs(x.subject)
-			lastLoc := len(oids) - 1
+			tmpsubject := x.subjectEntries
+			lastLoc := sslX509NameEntryCount(tmpsubject) - 1
 			switch {
 			case lastLoc < 1:
 				/* Check that there are at least two RDNs */
 				err = X509_V_ERR_PROXY_SUBJECT_NAME_VIOLATION
-			case len(oids) != sslX509NameEntryCount(x.issuer)+1:
+			case sslX509NameEntryCount(tmpsubject) != sslX509NameEntryCount(x.issuerEntries)+1:
 				/*
 				 * Check that there is exactly one more RDN in subject as
 				 * there is in issuer.
 				 */
 				err = X509_V_ERR_PROXY_SUBJECT_NAME_VIOLATION
-			case sets[lastLoc] == sets[lastLoc-1]:
+			case tmpsubject[lastLoc].set == tmpsubject[lastLoc-1].set:
 				/*
 				 * Check that the last subject component isn't part of a
 				 * multi-valued RDN
@@ -1195,14 +1149,16 @@ func (ctx *sslX509StoreCtx) checkNameConstraints() int {
 			default:
 				/*
 				 * Check that the last subject RDN is a commonName, and that
-				 * all the previous RDNs match the issuer exactly
+				 * all the previous RDNs match the issuer exactly: the
+				 * subject with its last entry deleted
+				 * (X509_NAME_delete_entry), compared by its canonical
+				 * encoding
 				 */
-				tmpsubject, cerr := sslX509NameCanon(sslDERSequence(rdns[:len(rdns)-1]))
-				if cerr != nil {
-					ctx.err = X509_V_ERR_OUT_OF_MEM
-					return -1
+				canon, ok := sslX509NameCanonEntries(tmpsubject[:lastLoc])
+				if !ok {
+					canon = nil /* X509_NAME_cmp returns -2 */
 				}
-				if oids[lastLoc] != oidCommonName || sslX509NameCmp(tmpsubject, x.issuerCan) != 0 {
+				if tmpsubject[lastLoc].oid != oidCommonName || sslX509NameCmp(canon, x.issuerCan) != 0 {
 					err = X509_V_ERR_PROXY_SUBJECT_NAME_VIOLATION
 				}
 			}
@@ -1255,7 +1211,7 @@ func (ctx *sslX509StoreCtx) checkID() int {
 			return 0
 		}
 	}
-	if vpm.ip != nil && sslX509CheckIP(x.goCert, vpm.ip, 0) <= 0 {
+	if vpm.ip != nil && sslX509CheckIP(x, vpm.ip, 0) <= 0 {
 		if ctx.verifyCbCert(ctx.cert, 0, X509_V_ERR_IP_ADDRESS_MISMATCH) == 0 {
 			return 0
 		}
@@ -1266,7 +1222,7 @@ func (ctx *sslX509StoreCtx) checkID() int {
 // checkHosts is check_hosts.
 func (ctx *sslX509StoreCtx) checkHosts(x *sslX509) int {
 	for _, name := range ctx.param.hosts {
-		if sslX509CheckHost(x.goCert, name, 0, ctx.param.hostflags, nil) > 0 {
+		if sslX509CheckHost(x, name, 0, ctx.param.hostflags, nil) > 0 {
 			return 1
 		}
 	}
@@ -2004,13 +1960,44 @@ func sslGeneralNameCmp(a, b *sslX509GeneralName) int {
 	if a.typ != b.typ {
 		return -1
 	}
-	if a.typ == genDirName {
+	switch a.typ {
+	case genX400:
+		return sslASN1StringCmp(sslV_ASN1_SEQUENCE, a.x400, sslV_ASN1_SEQUENCE, b.x400)
+	case genEDIParty:
+		return sslEDIPartyNameCmp(a, b)
+	case genOtherName:
+		/* OTHERNAME_cmp: check their type first, then the value */
+		if a.otherOID != b.otherOID {
+			return -1
+		}
+		return sslASN1TypeCmp(a.otherValue, b.otherValue)
+	case genEmail, genDNS, genURI:
+		return sslASN1StringCmp(sslV_ASN1_IA5STRING, a.data, sslV_ASN1_IA5STRING, b.data)
+	case genDirName:
 		return sslX509NameCmp(a.dirnCanon, b.dirnCanon)
+	case genIPAdd:
+		return sslASN1StringCmp(sslV_ASN1_OCTET_STRING, a.data, sslV_ASN1_OCTET_STRING, b.data)
+	case genRID:
+		return sslOBJCmp(a.data, b.data)
 	}
-	if string(a.full) == string(b.full) {
-		return 0
+	return -1
+}
+
+// sslEDIPartyNameCmp is edipartyname_cmp.
+func sslEDIPartyNameCmp(a, b *sslX509GeneralName) int {
+	if a.ediAssigner == nil && b.ediAssigner != nil {
+		return -1
 	}
-	return 1
+	if a.ediAssigner != nil && b.ediAssigner == nil {
+		return 1
+	}
+	/* If we get here then both have nameAssigner set, or both unset */
+	if a.ediAssigner != nil {
+		if res := sslASN1StringCmp(a.ediAssigner.typ, a.ediAssigner.data, b.ediAssigner.typ, b.ediAssigner.data); res != 0 {
+			return res
+		}
+	}
+	return sslASN1StringCmp(a.ediParty.typ, a.ediParty.data, b.ediParty.typ, b.ediParty.data)
 }
 
 // sslIdpCheckDp is idp_check_dp.
@@ -2127,7 +2114,7 @@ func (ctx *sslX509StoreCtx) getCRLDelta(x *sslX509) (int, *sslX509CRL, *sslX509C
 	ok := ctx.getCRLSk(&crl, &dcrl, &issuer, &crlScore, &reasons, nil)
 	if ok == 0 {
 		/* Lookup CRLs from store */
-		skcrl := ctx.store.get1CRLsLocked(x.issuerCan, x.issuer)
+		skcrl := ctx.store.get1CRLsLocked(x.issuerCan)
 
 		/* If no CRLs found and a near match from get_crl_sk use that */
 		if !(skcrl == nil && crl != nil) {

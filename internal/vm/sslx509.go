@@ -17,11 +17,14 @@
 // chains of them.
 //
 // orochi: how this differs from OpenSSL:
-//   - The DER is read by the small reader of sslcert.go (sslParseDER), not
-//     by OpenSSL's template decoder: lengths are definite (OpenSSL also
-//     takes BER indefinite lengths in constructed types), a BOOLEAN is any
-//     one octet, and primitive strings are not taken in constructed BER
-//     form. Each check below says which d2i rule it follows.
+//   - The DER is read by sslParseDER (sslcert.go) and the primitive
+//     decoders of sslx509asn1.go, not by OpenSSL's template decoder; each
+//     decoder below says which template it follows. Lengths must be
+//     definite: OpenSSL also takes the BER indefinite length form in
+//     constructed elements.
+//   - The SubjectPublicKeyInfo must be DER where Go's
+//     x509.ParsePKIXPublicKey reads it: d2i refuses a public key BIT STRING
+//     in constructed form, which OpenSSL collects.
 //   - Certificates the peer sends are first parsed by crypto/tls with Go's
 //     x509.ParseCertificate, which refuses certificates OpenSSL decodes
 //     (for example a malformed or duplicated basicConstraints, keyUsage or
@@ -219,59 +222,46 @@ func sslASN1IntegerCmp(x, y sslASN1Integer) int {
 	return ret
 }
 
-// sslASN1IntegerGet is ASN1_INTEGER_get: the value as a long, -1 when it
-// does not fit.
-func sslASN1IntegerGet(a sslASN1Integer) int64 {
-	if len(a.mag) > 8 || len(a.mag) == 8 && a.mag[0]&0x80 != 0 {
-		return -1
-	}
-	var v int64
-	for _, c := range a.mag {
-		v = v<<8 | int64(c)
-	}
-	if a.typ&sslV_ASN1_NEG != 0 {
-		v = -v
-	}
-	return v
-}
-
-// sslX509Algor is an X509_ALGOR: the algorithm and the DER of its
-// parameters (nil when absent).
+// sslX509Algor is an X509_ALGOR: the algorithm, and its parameters as
+// their encoding (for the key and signature decoders) and as the ASN1_TYPE
+// they decode to (both nil when absent).
 type sslX509Algor struct {
 	oid    string
 	params []byte
+	param  *sslASN1Type
 }
 
 // sslX509AlgorCmp is X509_ALGOR_cmp: the algorithm, then the parameters
-// (ASN1_TYPE_cmp, which here is a comparison of their encodings; absent
-// parameters differ from any present ones).
+// (ASN1_TYPE_cmp; absent parameters differ from any present ones).
 func sslX509AlgorCmp(a, b sslX509Algor) int {
 	if a.oid != b.oid {
 		return 1
 	}
-	if a.params == nil && b.params == nil {
+	if a.param == nil && b.param == nil {
 		return 0
 	}
-	if a.params == nil || b.params == nil {
-		return -1
-	}
-	return bytes.Compare(a.params, b.params)
+	return sslASN1TypeCmp(a.param, b.param)
 }
 
+// sslD2iX509Algor decodes an X509_ALGOR: SEQUENCE { algorithm OBJECT
+// IDENTIFIER, parameter ANY OPTIONAL }.
 func sslD2iX509Algor(n *sslDERNode) (sslX509Algor, bool) {
 	if n.class != 0 || n.tag != 16 || !n.constructed {
 		return sslX509Algor{}, false
 	}
 	parts, err := sslDERChildren(n.content)
-	if err != nil || len(parts) < 1 || len(parts) > 2 || parts[0].class != 0 || parts[0].tag != 6 {
+	if err != nil || len(parts) < 1 || len(parts) > 2 || !sslIsUniversal(parts[0], sslV_ASN1_OBJECT) {
 		return sslX509Algor{}, false
 	}
-	oid, err := sslDecodeOID(parts[0].content)
-	if err != nil {
+	oid, _, ok := sslD2iASN1Object(parts[0])
+	if !ok {
 		return sslX509Algor{}, false
 	}
 	a := sslX509Algor{oid: oid}
 	if len(parts) == 2 {
+		if a.param, ok = sslD2iASN1Any(parts[1]); !ok {
+			return sslX509Algor{}, false
+		}
 		a.params = parts[1].full
 	}
 	return a, true
@@ -284,11 +274,13 @@ type sslASN1Time struct {
 	data []byte
 }
 
+// sslD2iASN1Time decodes an ASN1_TIME, the MSTRING of B_ASN1_TIME.
 func sslD2iASN1Time(n *sslDERNode) (sslASN1Time, bool) {
-	if n.class != 0 || n.constructed || n.tag != vASN1UTCTime && n.tag != vASN1GeneralizedTim {
+	s, ok := sslD2iASN1MString(n, sslB_ASN1_TIME)
+	if !ok {
 		return sslASN1Time{}, false
 	}
-	return sslASN1Time{typ: n.tag, data: n.content}, true
+	return sslASN1Time{typ: s.typ, data: s.data}, true
 }
 
 // sslX509Ext is an X509_EXTENSION.
@@ -299,9 +291,11 @@ type sslX509Ext struct {
 }
 
 // sslD2iExtensions decodes Extensions (SEQUENCE SIZE (1..MAX) OF Extension;
-// OpenSSL also takes an empty one).
+// OpenSSL also takes an empty one, and does not check the form of the
+// SEQUENCE OF). An X509_EXTENSION is SEQUENCE { extnID OBJECT IDENTIFIER,
+// critical BOOLEAN DEFAULT FALSE, extnValue OCTET STRING }.
 func sslD2iExtensions(n *sslDERNode) ([]sslX509Ext, bool) {
-	if n.class != 0 || n.tag != 16 || !n.constructed {
+	if n.class != 0 || n.tag != 16 {
 		return nil, false
 	}
 	items, err := sslDERChildren(n.content)
@@ -314,26 +308,33 @@ func sslD2iExtensions(n *sslDERNode) ([]sslX509Ext, bool) {
 			return nil, false
 		}
 		parts, err := sslDERChildren(it.content)
-		if err != nil || len(parts) < 2 || len(parts) > 3 || parts[0].class != 0 || parts[0].tag != 6 {
+		if err != nil || len(parts) < 2 || len(parts) > 3 || !sslIsUniversal(parts[0], sslV_ASN1_OBJECT) {
 			return nil, false
 		}
-		oid, err := sslDecodeOID(parts[0].content)
-		if err != nil {
+		oid, _, ok := sslD2iASN1Object(parts[0])
+		if !ok {
 			return nil, false
 		}
 		ext := sslX509Ext{oid: oid}
 		v := parts[len(parts)-1]
 		if len(parts) == 3 {
-			b := parts[1]
-			if b.class != 0 || b.tag != 1 || b.constructed || len(b.content) != 1 {
+			if !sslIsUniversal(parts[1], sslV_ASN1_BOOLEAN) {
 				return nil, false
 			}
-			ext.critical = b.content[0] != 0
+			b, ok := sslD2iASN1Primitive(parts[1], sslV_ASN1_BOOLEAN)
+			if !ok {
+				return nil, false
+			}
+			ext.critical = b.data[0] != 0
 		}
-		if v.class != 0 || v.tag != 4 || v.constructed {
+		if !sslIsUniversal(v, sslV_ASN1_OCTET_STRING) {
 			return nil, false
 		}
-		ext.value = v.content
+		value, ok := sslD2iASN1Primitive(v, sslV_ASN1_OCTET_STRING)
+		if !ok {
+			return nil, false
+		}
+		ext.value = value.data
 		exts = append(exts, ext)
 	}
 	return exts, true
@@ -369,23 +370,6 @@ func sslX509HasExt(exts []sslX509Ext, oid string) bool {
 		}
 	}
 	return false
-}
-
-// sslASN1BitString is an ASN1_BIT_STRING: its octets with the unused bits
-// cleared (ossl_c2i_ASN1_BIT_STRING).
-func sslC2iASN1BitString(n *sslDERNode) ([]byte, bool) {
-	if n.class != 0 || n.tag != 3 || n.constructed || len(n.content) < 1 {
-		return nil, false
-	}
-	padding := int(n.content[0])
-	if padding > 7 {
-		return nil, false // ASN1_R_INVALID_BIT_STRING_BITS_LEFT
-	}
-	data := append([]byte(nil), n.content[1:]...)
-	if len(data) > 0 {
-		data[len(data)-1] &= byte(0xff << padding)
-	}
-	return data, true
 }
 
 // The decoders of the extension values (X509V3_EXT_d2i with the item of
@@ -425,8 +409,8 @@ func sslD2iBasicConstraints(value []byte) (*sslBasicConstraints, bool) {
 		i++
 	}
 	if i < len(parts) && parts[i].class == 0 && parts[i].tag == 2 {
-		v, ok := sslC2iASN1Integer(parts[i].content)
-		if !ok || parts[i].constructed {
+		v, ok := sslD2iASN1Integer(parts[i], sslV_ASN1_INTEGER)
+		if !ok {
 			return nil, false
 		}
 		bc.pathlen = &v
@@ -438,25 +422,33 @@ func sslD2iBasicConstraints(value []byte) (*sslBasicConstraints, bool) {
 	return bc, true
 }
 
+// sslD2iBitStringExt decodes an ASN1_BIT_STRING value (keyUsage,
+// nsCertType): its octets with the unused bits cleared.
 func sslD2iBitStringExt(value []byte) ([]byte, bool) {
 	n, ok := sslExtTop(value)
-	if !ok {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_BIT_STRING) {
 		return nil, false
 	}
-	return sslC2iASN1BitString(n)
+	s, ok := sslD2iASN1Primitive(n, sslV_ASN1_BIT_STRING)
+	return s.data, ok
 }
 
+// sslD2iOctetStringExt decodes an ASN1_OCTET_STRING value
+// (subjectKeyIdentifier).
 func sslD2iOctetStringExt(value []byte) ([]byte, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != 0 || n.tag != 4 || n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_OCTET_STRING) {
 		return nil, false
 	}
-	return n.content, true
+	s, ok := sslD2iASN1Primitive(n, sslV_ASN1_OCTET_STRING)
+	return s.data, ok
 }
 
+// sslD2iEKU decodes EXTENDED_KEY_USAGE, a SEQUENCE OF OBJECT IDENTIFIER
+// (whose form is not checked).
 func sslD2iEKU(value []byte) ([]string, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != 0 || n.tag != 16 || !n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_SEQUENCE) {
 		return nil, false
 	}
 	parts, err := sslDERChildren(n.content)
@@ -465,11 +457,11 @@ func sslD2iEKU(value []byte) ([]string, bool) {
 	}
 	oids := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if p.class != 0 || p.tag != 6 || p.constructed {
+		if !sslIsUniversal(p, sslV_ASN1_OBJECT) {
 			return nil, false
 		}
-		oid, err := sslDecodeOID(p.content)
-		if err != nil {
+		oid, _, ok := sslD2iASN1Object(p)
+		if !ok {
 			return nil, false
 		}
 		oids = append(oids, oid)
@@ -477,78 +469,146 @@ func sslD2iEKU(value []byte) ([]string, bool) {
 	return oids, true
 }
 
-// sslX509GeneralName is a GENERAL_NAME: its type and, by type, the content
-// of the IA5String or OCTET STRING, the DER of a directoryName, or the
-// type and value of an otherName.
+// sslX509GeneralName is a GENERAL_NAME (crypto/x509/v3_genn.c): its type
+// and, by type, what OpenSSL keeps of the value.
 type sslX509GeneralName struct {
-	typ        int
-	data       []byte // email, DNS, URI: IA5String; iPAddress: OCTET STRING; RID: OID content
-	dirn       []byte // directoryName: DER of the Name
-	dirnCanon  []byte
-	otherOID   string
-	otherValue *sslDERNode
-	full       []byte
+	typ         int
+	data        []byte             // rfc822Name, dNSName, URI: the IA5String; iPAddress: the OCTET STRING; registeredID: the content octets of the OBJECT IDENTIFIER
+	x400        []byte             // x400Address: the encoding of the element, which ASN1_SEQUENCE keeps whole
+	dirnEntries []sslX509NameEntry // directoryName
+	dirnCanon   []byte
+	otherOID    string       // otherName: type-id
+	otherValue  *sslASN1Type // otherName: value
+	ediAssigner *sslASN1String
+	ediParty    sslASN1String
 }
 
-// sslD2iGeneralName decodes one GeneralName (crypto/x509/v3_genn.c).
+// sslD2iGeneralName decodes one GeneralName, the CHOICE of the
+// GENERAL_NAME template, whose alternatives have context-specific tags.
 func sslD2iGeneralName(el *sslDERNode) (sslX509GeneralName, bool) {
+	gen := sslX509GeneralName{typ: el.tag}
 	if el.class != 2 {
-		return sslX509GeneralName{}, false
+		return gen, false // ASN1_R_NO_MATCHING_CHOICE_TYPE
 	}
-	gen := sslX509GeneralName{typ: el.tag, full: el.full}
+	// explicit is the inner element of an EXPLICIT tag, which must be
+	// constructed and hold exactly one element.
+	explicit := func(n *sslDERNode) (*sslDERNode, bool) {
+		if !n.constructed {
+			return nil, false // ASN1_R_EXPLICIT_TAG_NOT_CONSTRUCTED
+		}
+		inner, rest, err := sslParseDER(n.content)
+		if err != nil || len(rest) != 0 {
+			return nil, false // ASN1_R_EXPLICIT_LENGTH_MISMATCH
+		}
+		return inner, true
+	}
 	switch el.tag {
 	case genOtherName:
+		// [0] IMPLICIT OTHERNAME: SEQUENCE { type-id OBJECT IDENTIFIER,
+		// value [0] EXPLICIT ANY }
 		if !el.constructed {
-			return gen, false
+			return gen, false // ASN1_R_SEQUENCE_NOT_CONSTRUCTED
 		}
 		parts, err := sslDERChildren(el.content)
-		if err != nil || len(parts) != 2 || parts[0].class != 0 || parts[0].tag != 6 || parts[1].class != 2 || parts[1].tag != 0 || !parts[1].constructed {
+		if err != nil || len(parts) != 2 || !sslIsUniversal(parts[0], sslV_ASN1_OBJECT) || parts[1].class != 2 || parts[1].tag != 0 {
 			return gen, false
 		}
-		oid, err := sslDecodeOID(parts[0].content)
-		if err != nil {
-			return gen, false
-		}
-		inner, rest, err := sslParseDER(parts[1].content)
-		if err != nil || len(rest) != 0 {
-			return gen, false
-		}
-		gen.otherOID = oid
-		gen.otherValue = inner
-	case genX400, genEDIParty:
-		if !el.constructed {
-			return gen, false
-		}
-	case genDirName:
-		// [4] EXPLICIT Name
-		if !el.constructed {
-			return gen, false
-		}
-		inner, rest, err := sslParseDER(el.content)
-		if err != nil || len(rest) != 0 {
-			return gen, false
-		}
-		canon, ok := sslD2iX509Name(inner)
+		oid, _, ok := sslD2iASN1Object(parts[0])
 		if !ok {
 			return gen, false
 		}
-		gen.dirn = inner.full
-		gen.dirnCanon = canon
-	case genEmail, genDNS, genURI, genIPAdd, genRID:
-		if el.constructed {
+		inner, ok := explicit(parts[1])
+		if !ok {
 			return gen, false
 		}
-		gen.data = el.content
+		if gen.otherValue, ok = sslD2iASN1Any(inner); !ok {
+			return gen, false
+		}
+		gen.otherOID = oid
+	case genEmail, genDNS, genURI:
+		// [1], [2], [6] IMPLICIT IA5String
+		s, ok := sslD2iASN1Primitive(el, sslV_ASN1_IA5STRING)
+		if !ok {
+			return gen, false
+		}
+		gen.data = s.data
+	case genX400:
+		// [3] IMPLICIT ASN1_SEQUENCE
+		s, ok := sslD2iASN1Primitive(el, sslV_ASN1_SEQUENCE)
+		if !ok {
+			return gen, false
+		}
+		gen.x400 = s.data
+	case genDirName:
+		// [4] EXPLICIT Name
+		inner, ok := explicit(el)
+		if !ok {
+			return gen, false
+		}
+		if gen.dirnEntries, gen.dirnCanon, ok = sslD2iX509Name(inner); !ok {
+			return gen, false
+		}
+	case genEDIParty:
+		// [5] IMPLICIT EDIPARTYNAME: SEQUENCE { nameAssigner [0] EXPLICIT
+		// DirectoryString OPTIONAL, partyName [1] EXPLICIT DirectoryString }
+		if !el.constructed {
+			return gen, false // ASN1_R_SEQUENCE_NOT_CONSTRUCTED
+		}
+		parts, err := sslDERChildren(el.content)
+		if err != nil {
+			return gen, false
+		}
+		dirString := func(n *sslDERNode) (sslASN1String, bool) {
+			inner, ok := explicit(n)
+			if !ok {
+				return sslASN1String{}, false
+			}
+			return sslD2iASN1MString(inner, sslB_ASN1_DIRECTORYSTRING)
+		}
+		i := 0
+		if i < len(parts) && parts[i].class == 2 && parts[i].tag == 0 {
+			s, ok := dirString(parts[i])
+			if !ok {
+				return gen, false
+			}
+			gen.ediAssigner = &s
+			i++
+		}
+		if i >= len(parts) || parts[i].class != 2 || parts[i].tag != 1 {
+			return gen, false // ASN1_R_FIELD_MISSING, ASN1_R_WRONG_TAG
+		}
+		s, ok := dirString(parts[i])
+		if !ok {
+			return gen, false
+		}
+		gen.ediParty = s
+		if i+1 != len(parts) {
+			return gen, false // ASN1_R_SEQUENCE_LENGTH_MISMATCH
+		}
+	case genIPAdd:
+		// [7] IMPLICIT OCTET STRING
+		s, ok := sslD2iASN1Primitive(el, sslV_ASN1_OCTET_STRING)
+		if !ok {
+			return gen, false
+		}
+		gen.data = s.data
+	case genRID:
+		// [8] IMPLICIT OBJECT IDENTIFIER
+		_, content, ok := sslD2iASN1Object(el)
+		if !ok {
+			return gen, false
+		}
+		gen.data = content
 	default:
-		return gen, false
+		return gen, false // ASN1_R_NO_MATCHING_CHOICE_TYPE
 	}
 	return gen, true
 }
 
-// sslD2iGeneralNames decodes GENERAL_NAMES (SEQUENCE OF GeneralName) from
-// its node.
+// sslD2iGeneralNamesNode decodes GENERAL_NAMES (SEQUENCE OF GeneralName,
+// whose form is not checked) from its node.
 func sslD2iGeneralNamesNode(n *sslDERNode) ([]sslX509GeneralName, bool) {
-	if n.class != 0 || n.tag != 16 || !n.constructed {
+	if n.class != 0 || n.tag != 16 {
 		return nil, false
 	}
 	return sslD2iGeneralNamesContent(n.content)
@@ -599,16 +659,16 @@ func sslD2iAKID(value []byte) (*sslAuthorityKeyID, bool) {
 	a := &sslAuthorityKeyID{}
 	i := 0
 	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 0 {
-		if parts[i].constructed {
+		// keyIdentifier [0] IMPLICIT OCTET STRING
+		s, ok := sslD2iASN1Primitive(parts[i], sslV_ASN1_OCTET_STRING)
+		if !ok {
 			return nil, false
 		}
-		a.keyid, a.hasKey = parts[i].content, true
+		a.keyid, a.hasKey = s.data, true
 		i++
 	}
 	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 1 {
-		if !parts[i].constructed {
-			return nil, false
-		}
+		// authorityCertIssuer [1] IMPLICIT GeneralNames
 		gens, ok := sslD2iGeneralNamesContent(parts[i].content)
 		if !ok {
 			return nil, false
@@ -617,8 +677,9 @@ func sslD2iAKID(value []byte) (*sslAuthorityKeyID, bool) {
 		i++
 	}
 	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 2 {
-		v, ok := sslC2iASN1Integer(parts[i].content)
-		if !ok || parts[i].constructed {
+		// authorityCertSerialNumber [2] IMPLICIT INTEGER
+		v, ok := sslD2iASN1Integer(parts[i], sslV_ASN1_INTEGER)
+		if !ok {
 			return nil, false
 		}
 		a.serial = &v
@@ -631,14 +692,13 @@ func sslD2iAKID(value []byte) (*sslAuthorityKeyID, bool) {
 }
 
 // sslDistPointName is DIST_POINT_NAME: type 0 is fullname, type 1
-// nameRelativeToCRLIssuer; dpname is the full name DIST_POINT_set_dpname
-// builds for type 1 (the issuer name with the RDN added), as its DER and
-// canonical encoding.
+// nameRelativeToCRLIssuer; dpnameCanon is the canonical encoding of the
+// full name DIST_POINT_set_dpname builds for type 1, nil where it has
+// none.
 type sslDistPointName struct {
 	typ         int
 	fullname    []sslX509GeneralName
-	relative    []byte // DER of the RelativeDistinguishedName (a SET)
-	dpname      []byte
+	relative    []sslX509NameEntry
 	dpnameCanon []byte
 }
 
@@ -653,8 +713,9 @@ type sslDistPoint struct {
 
 func sslD2iDistPointName(n *sslDERNode) (*sslDistPointName, bool) {
 	// DistributionPointName ::= CHOICE { fullName [0] IMPLICIT GeneralNames,
-	// nameRelativeToCRLIssuer [1] IMPLICIT RelativeDistinguishedName }
-	if n.class != 2 || !n.constructed {
+	// nameRelativeToCRLIssuer [1] IMPLICIT RelativeDistinguishedName }, an
+	// IMPLICIT SEQUENCE OF and SET OF whose form is not checked
+	if n.class != 2 {
 		return nil, false
 	}
 	switch n.tag {
@@ -665,13 +726,13 @@ func sslD2iDistPointName(n *sslDERNode) (*sslDistPointName, bool) {
 		}
 		return &sslDistPointName{typ: 0, fullname: gens}, true
 	case 1:
-		atvs, err := sslDERChildren(n.content)
-		if err != nil || len(atvs) == 0 {
+		entries, ok := sslD2iX509NameEntrySet(n.content, 0)
+		if !ok {
 			return nil, false
 		}
-		return &sslDistPointName{typ: 1, relative: sslDERTLV(0, true, sslV_ASN1_SET, n.content)}, true
+		return &sslDistPointName{typ: 1, relative: entries}, true
 	}
-	return nil, false
+	return nil, false // ASN1_R_NO_MATCHING_CHOICE_TYPE
 }
 
 func sslD2iDistPoint(n *sslDERNode) (*sslDistPoint, bool) {
@@ -698,17 +759,16 @@ func sslD2iDistPoint(n *sslDERNode) (*sslDistPoint, bool) {
 		i++
 	}
 	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 1 {
-		bits, ok := sslC2iASN1BitString(&sslDERNode{tag: 3, content: parts[i].content})
-		if !ok || parts[i].constructed {
+		// reasons [1] IMPLICIT BIT STRING
+		bits, ok := sslD2iASN1Primitive(parts[i], sslV_ASN1_BIT_STRING)
+		if !ok {
 			return nil, false
 		}
-		dp.reasons, dp.hasReason = bits, true
+		dp.reasons, dp.hasReason = bits.data, true
 		i++
 	}
 	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 2 {
-		if !parts[i].constructed {
-			return nil, false
-		}
+		// cRLIssuer [2] IMPLICIT GeneralNames
 		gens, ok := sslD2iGeneralNamesContent(parts[i].content)
 		if !ok {
 			return nil, false
@@ -722,9 +782,11 @@ func sslD2iDistPoint(n *sslDERNode) (*sslDistPoint, bool) {
 	return dp, true
 }
 
+// sslD2iCRLDistPoints decodes CRL_DIST_POINTS, a SEQUENCE OF DIST_POINT
+// (whose form is not checked).
 func sslD2iCRLDistPoints(value []byte) ([]*sslDistPoint, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != 0 || n.tag != 16 || !n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_SEQUENCE) {
 		return nil, false
 	}
 	parts, err := sslDERChildren(n.content)
@@ -743,23 +805,27 @@ func sslD2iCRLDistPoints(value []byte) ([]*sslDistPoint, bool) {
 }
 
 // sslDistPointSetDpname is DIST_POINT_set_dpname: for a
-// nameRelativeToCRLIssuer, the full name is iname with the RDN appended as
-// a new last RDN.
-func sslDistPointSetDpname(dpn *sslDistPointName, iname []byte) bool {
+// nameRelativeToCRLIssuer, the full name is iname with the entries of the
+// RDN added after its last entry, X509_NAME_add_entry with loc -1 making
+// each a new RDN of its own; false where its canonical encoding fails.
+func sslDistPointSetDpname(dpn *sslDistPointName, iname []sslX509NameEntry) bool {
 	if dpn == nil || dpn.typ != 1 {
 		return true
 	}
-	n, _, err := sslParseDER(iname)
-	if err != nil {
+	dpn.dpnameCanon = nil
+	entries := append([]sslX509NameEntry{}, iname...)
+	for _, ne := range dpn.relative {
+		ne.set = 0
+		if len(entries) != 0 {
+			ne.set = entries[len(entries)-1].set + 1
+		}
+		entries = append(entries, ne)
+	}
+	canon, ok := sslX509NameCanonEntries(entries)
+	if !ok {
 		return false
 	}
-	content := append(append([]byte(nil), n.content...), dpn.relative...)
-	full := sslDERTLV(0, true, sslV_ASN1_SEQUENCE, content)
-	canon, err := sslX509NameCanon(full)
-	if err != nil {
-		return false
-	}
-	dpn.dpname, dpn.dpnameCanon = full, canon
+	dpn.dpnameCanon = canon
 	return true
 }
 
@@ -780,7 +846,7 @@ func sslD2iProxyCertInfo(value []byte) (*sslProxyCertInfo, bool) {
 	pci := &sslProxyCertInfo{}
 	i := 0
 	if parts[i].class == 0 && parts[i].tag == 2 {
-		v, ok := sslC2iASN1Integer(parts[i].content)
+		v, ok := sslD2iASN1Integer(parts[i], sslV_ASN1_INTEGER)
 		if !ok {
 			return nil, false
 		}
@@ -792,93 +858,21 @@ func sslD2iProxyCertInfo(value []byte) (*sslProxyCertInfo, bool) {
 		return nil, false
 	}
 	pp, err := sslDERChildren(parts[i].content)
-	if err != nil || len(pp) < 1 || len(pp) > 2 || pp[0].class != 0 || pp[0].tag != 6 {
+	if err != nil || len(pp) < 1 || len(pp) > 2 || !sslIsUniversal(pp[0], sslV_ASN1_OBJECT) {
 		return nil, false
 	}
-	if len(pp) == 2 && (pp[1].class != 0 || pp[1].tag != 4) {
+	if _, _, ok := sslD2iASN1Object(pp[0]); !ok {
 		return nil, false
+	}
+	if len(pp) == 2 {
+		if !sslIsUniversal(pp[1], sslV_ASN1_OCTET_STRING) {
+			return nil, false
+		}
+		if _, ok := sslD2iASN1Primitive(pp[1], sslV_ASN1_OCTET_STRING); !ok {
+			return nil, false
+		}
 	}
 	return pci, true
-}
-
-// sslB_ASN1_PRINTABLE reports whether a name entry value of the universal
-// tag is in B_ASN1_PRINTABLE (the MSTRING of X509_NAME_ENTRY), going
-// through the tag2bit table of crypto/asn1/tasn_dec.c.
-func sslB_ASN1_PRINTABLE(tag int) bool {
-	switch tag {
-	case 3, 7, 8, 9, 11, 12, 13, 14, 15, 16, 18, 19, 20, 22, 28, 29, 30:
-		return true
-	}
-	return false
-}
-
-// sslD2iX509Name is x509_name_ex_d2i: the Name must be a SEQUENCE OF
-// non-empty SET OF AttributeTypeAndValue whose values are of the types in
-// B_ASN1_PRINTABLE, and its canonical encoding must be computable. It
-// returns that encoding.
-func sslD2iX509Name(n *sslDERNode) ([]byte, bool) {
-	if n.class != 0 || n.tag != 16 || !n.constructed {
-		return nil, false
-	}
-	rdns, err := sslDERChildren(n.content)
-	if err != nil {
-		return nil, false
-	}
-	for _, rdn := range rdns {
-		if rdn.class != 0 || rdn.tag != 17 || !rdn.constructed {
-			return nil, false
-		}
-		atvs, err := sslDERChildren(rdn.content)
-		if err != nil || len(atvs) == 0 {
-			return nil, false
-		}
-		for _, atv := range atvs {
-			if atv.class != 0 || atv.tag != 16 || !atv.constructed {
-				return nil, false
-			}
-			parts, err := sslDERChildren(atv.content)
-			if err != nil || len(parts) != 2 || parts[0].class != 0 || parts[0].tag != 6 || parts[0].constructed {
-				return nil, false
-			}
-			if _, err := sslDecodeOID(parts[0].content); err != nil {
-				return nil, false
-			}
-			v := parts[1]
-			if v.class != 0 || !sslB_ASN1_PRINTABLE(v.tag) || v.constructed != (v.tag == 16) {
-				return nil, false
-			}
-		}
-	}
-	canon, err := sslX509NameCanon(n.full)
-	if err != nil {
-		return nil, false
-	}
-	return canon, true
-}
-
-// sslX509NameEntries returns the entries of a Name, in order across RDNs,
-// as (object, value node) pairs.
-func sslX509NameEntries(der []byte) ([]string, []*sslDERNode) {
-	n, _, err := sslParseDER(der)
-	if err != nil {
-		return nil, nil
-	}
-	var oids []string
-	var vals []*sslDERNode
-	rdns, _ := sslDERChildren(n.content)
-	for _, rdn := range rdns {
-		atvs, _ := sslDERChildren(rdn.content)
-		for _, atv := range atvs {
-			parts, err := sslDERChildren(atv.content)
-			if err != nil || len(parts) != 2 {
-				continue
-			}
-			oid, _ := sslDecodeOID(parts[0].content)
-			oids = append(oids, oid)
-			vals = append(vals, parts[1])
-		}
-	}
-	return oids, vals
 }
 
 // sslPKey is the part of an EVP_PKEY the verifier uses: the key type
@@ -954,10 +948,14 @@ func sslDecodePubkey(spki *sslDERNode) *sslPKey {
 	if !ok {
 		return nil
 	}
-	keyBits, ok := sslC2iASN1BitString(parts[1])
+	if !sslIsUniversal(parts[1], sslV_ASN1_BIT_STRING) || parts[1].constructed {
+		return nil
+	}
+	bits, ok := sslC2iASN1BitString(parts[1].content)
 	if !ok {
 		return nil
 	}
+	keyBits := bits.data
 	goKey, goErr := x509.ParsePKIXPublicKey(spki.full)
 	switch alg.oid {
 	case "1.2.840.113549.1.1.1", "1.2.840.113549.1.1.10":
@@ -1550,12 +1548,16 @@ type sslX509 struct {
 	issuerCan  []byte
 	subject    []byte
 	subjectCan []byte
-	notBefore  sslASN1Time
-	notAfter   sslASN1Time
-	spki       []byte
-	pkey       *sslPKey
-	exts       []sslX509Ext
-	aux        *sslX509Aux
+
+	issuerEntries  []sslX509NameEntry
+	subjectEntries []sslX509NameEntry
+
+	notBefore sslASN1Time
+	notAfter  sslASN1Time
+	spki      []byte
+	pkey      *sslPKey
+	exts      []sslX509Ext
+	aux       *sslX509Aux
 
 	// ossl_x509v3_cache_extensions
 	exFlags     uint32
@@ -1575,7 +1577,7 @@ type sslX509 struct {
 	siginf      sslX509SigInfo
 	policyCache *sslPolicyCache // ossl_policy_cache_set, filled on first use
 
-	goCert *x509.Certificate // the fields sslCheckID reads
+	goCert *x509.Certificate // the raw fields and extensions, for sslPublicCertificate
 }
 
 var errSSLD2i = errors.New("d2i_X509 failed")
@@ -1608,32 +1610,37 @@ func sslX509FromNode(top *sslDERNode) (*sslX509, bool) {
 	if x.sigAlg, ok = sslD2iX509Algor(parts[1]); !ok {
 		return nil, false
 	}
-	if parts[2].class != 0 || parts[2].tag != 3 || parts[2].constructed || len(parts[2].content) < 1 || parts[2].content[0] > 7 {
+	if !sslIsUniversal(parts[2], sslV_ASN1_BIT_STRING) {
 		return nil, false
 	}
-	x.sigPadding = int(parts[2].content[0])
-	x.signature = parts[2].content[1:]
+	sig, ok := sslD2iASN1Primitive(parts[2], sslV_ASN1_BIT_STRING)
+	if !ok {
+		return nil, false
+	}
+	x.sigPadding = sig.flags & 0x07
+	x.signature = sig.data
 	f, err := sslDERChildren(tbs.content)
 	if err != nil {
 		return nil, false
 	}
 	i := 0
 	if i < len(f) && f[i].class == 2 && f[i].tag == 0 {
+		// version [0] EXPLICIT INTEGER
 		inner, rest, err := sslParseDER(f[i].content)
-		if err != nil || len(rest) != 0 || !f[i].constructed || inner.class != 0 || inner.tag != 2 {
+		if err != nil || len(rest) != 0 || !f[i].constructed || !sslIsUniversal(inner, sslV_ASN1_INTEGER) {
 			return nil, false
 		}
-		v, ok := sslC2iASN1Integer(inner.content)
+		v, ok := sslD2iASN1Integer(inner, sslV_ASN1_INTEGER)
 		if !ok {
 			return nil, false
 		}
 		x.version = sslASN1IntegerGet(v)
 		i++
 	}
-	if i+6 > len(f) || f[i].class != 0 || f[i].tag != 2 || f[i].constructed {
+	if i+6 > len(f) || !sslIsUniversal(f[i], sslV_ASN1_INTEGER) {
 		return nil, false
 	}
-	if x.serial, ok = sslC2iASN1Integer(f[i].content); !ok {
+	if x.serial, ok = sslD2iASN1Integer(f[i], sslV_ASN1_INTEGER); !ok {
 		return nil, false
 	}
 	i++
@@ -1641,7 +1648,7 @@ func sslX509FromNode(top *sslDERNode) (*sslX509, bool) {
 		return nil, false
 	}
 	i++
-	if x.issuerCan, ok = sslD2iX509Name(f[i]); !ok {
+	if x.issuerEntries, x.issuerCan, ok = sslD2iX509Name(f[i]); !ok {
 		return nil, false
 	}
 	x.issuer = f[i].full
@@ -1660,7 +1667,7 @@ func sslX509FromNode(top *sslDERNode) (*sslX509, bool) {
 		return nil, false
 	}
 	i++
-	if x.subjectCan, ok = sslD2iX509Name(f[i]); !ok {
+	if x.subjectEntries, x.subjectCan, ok = sslD2iX509Name(f[i]); !ok {
 		return nil, false
 	}
 	x.subject = f[i].full
@@ -1682,14 +1689,15 @@ func sslX509FromNode(top *sslDERNode) (*sslX509, bool) {
 	x.spki = spki.full
 	x.pkey = sslDecodePubkey(spki)
 	i++
+	// issuerUniqueID [1] and subjectUniqueID [2], IMPLICIT BIT STRING
 	if i < len(f) && f[i].class == 2 && f[i].tag == 1 {
-		if f[i].constructed || len(f[i].content) < 1 || f[i].content[0] > 7 {
+		if _, ok := sslD2iASN1Primitive(f[i], sslV_ASN1_BIT_STRING); !ok {
 			return nil, false
 		}
 		i++
 	}
 	if i < len(f) && f[i].class == 2 && f[i].tag == 2 {
-		if f[i].constructed || len(f[i].content) < 1 || f[i].content[0] > 7 {
+		if _, ok := sslD2iASN1Primitive(f[i], sslV_ASN1_BIT_STRING); !ok {
 			return nil, false
 		}
 		i++
@@ -1709,11 +1717,11 @@ func sslX509FromNode(top *sslDERNode) (*sslX509, bool) {
 	}
 	x.goCert = &x509.Certificate{Raw: x.der, RawSubject: x.subject, RawIssuer: x.issuer}
 	for _, e := range x.exts {
-		oid, ok := sslOIDFromString(e.oid)
-		if !ok {
-			return nil, false
+		// An object identifier with an arc beyond an int has no
+		// asn1.ObjectIdentifier; its extension is left out.
+		if oid, ok := sslOIDFromString(e.oid); ok {
+			x.goCert.Extensions = append(x.goCert.Extensions, pkix.Extension{Id: oid, Critical: e.critical, Value: e.value})
 		}
-		x.goCert.Extensions = append(x.goCert.Extensions, pkix.Extension{Id: oid, Critical: e.critical, Value: e.value})
 	}
 	x.cacheExtensions()
 	return x, true
@@ -1723,7 +1731,8 @@ func sslX509FromNode(top *sslDERNode) (*sslX509, bool) {
 // X509_CERT_AUX (SEQUENCE { trust SEQUENCE OF OID OPTIONAL, reject [0]
 // IMPLICIT SEQUENCE OF OID OPTIONAL, alias UTF8String OPTIONAL, keyid
 // OCTET STRING OPTIONAL, other [1] IMPLICIT SEQUENCE OF AlgorithmIdentifier
-// OPTIONAL }).
+// OPTIONAL }). The form of the SEQUENCE OFs is not checked, and an empty
+// trust or reject list is a list, which obj_trust tells from none.
 func sslD2iX509Aux(der []byte) (*sslX509, error) {
 	x, rest, err := sslD2iX509(der)
 	if err != nil {
@@ -1746,13 +1755,13 @@ func sslD2iX509Aux(der []byte) (*sslX509, error) {
 		if err != nil {
 			return nil, false
 		}
-		var out []string
+		out := []string{}
 		for _, it := range items {
-			if it.class != 0 || it.tag != 6 {
+			if !sslIsUniversal(it, sslV_ASN1_OBJECT) {
 				return nil, false
 			}
-			o, err := sslDecodeOID(it.content)
-			if err != nil {
+			o, _, ok := sslD2iASN1Object(it)
+			if !ok {
 				return nil, false
 			}
 			out = append(out, o)
@@ -1760,7 +1769,7 @@ func sslD2iX509Aux(der []byte) (*sslX509, error) {
 		return out, true
 	}
 	i := 0
-	if i < len(parts) && parts[i].class == 0 && parts[i].tag == 16 {
+	if i < len(parts) && sslIsUniversal(parts[i], sslV_ASN1_SEQUENCE) {
 		var ok bool
 		if aux.trust, ok = oids(parts[i].content); !ok {
 			return nil, errSSLD2i
@@ -1774,13 +1783,28 @@ func sslD2iX509Aux(der []byte) (*sslX509, error) {
 		}
 		i++
 	}
-	if i < len(parts) && parts[i].class == 0 && parts[i].tag == 12 {
+	if i < len(parts) && sslIsUniversal(parts[i], sslV_ASN1_UTF8STRING) {
+		if _, ok := sslD2iASN1Primitive(parts[i], sslV_ASN1_UTF8STRING); !ok {
+			return nil, errSSLD2i
+		}
 		i++
 	}
-	if i < len(parts) && parts[i].class == 0 && parts[i].tag == 4 {
+	if i < len(parts) && sslIsUniversal(parts[i], sslV_ASN1_OCTET_STRING) {
+		if _, ok := sslD2iASN1Primitive(parts[i], sslV_ASN1_OCTET_STRING); !ok {
+			return nil, errSSLD2i
+		}
 		i++
 	}
 	if i < len(parts) && parts[i].class == 2 && parts[i].tag == 1 {
+		items, err := sslDERChildren(parts[i].content)
+		if err != nil {
+			return nil, errSSLD2i
+		}
+		for _, it := range items {
+			if _, ok := sslD2iX509Algor(it); !ok {
+				return nil, errSSLD2i
+			}
+		}
 		i++
 	}
 	if i != len(parts) {
@@ -2064,15 +2088,12 @@ func (x *sslX509) setupDP(dp *sslDistPoint) int {
 		return 1
 	}
 	/* Handle name fragment given by nameRelativeToCRLIssuer */
-	var iname []byte
+	iname := x.issuerEntries
 	for _, gen := range dp.crlIssuer {
 		if gen.typ == genDirName {
-			iname = gen.dirn
+			iname = gen.dirnEntries
 			break
 		}
-	}
-	if iname == nil {
-		iname = x.issuer
 	}
 	if sslDistPointSetDpname(dp.distpoint, iname) {
 		return 1

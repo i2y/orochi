@@ -8,12 +8,15 @@
 // template of crypto/x509/v3_crld.c.
 //
 // orochi: how this differs from OpenSSL:
-//   - The DER is read by sslParseDER (definite lengths only), as for
-//     certificates (sslx509.go).
-//   - def_crl_lookup sorts the revoked entries by serial number with a
-//     stable sort; OpenSSL's qsort may order entries with the same serial
-//     number differently, which only changes which of two such entries for
-//     different certificate issuers is found first.
+//   - The DER is read as for certificates (sslx509.go): lengths must be
+//     definite.
+//   - The revoked entries are sorted by serial number with a stable sort,
+//     where def_crl_lookup calls the C library's qsort, which may reorder
+//     entries with the same serial number. When two such entries both
+//     match the certificate's issuer, the first one decides the result: an
+//     entry with the reason removeFromCRL makes the certificate not
+//     revoked, any other entry makes it revoked. Here the entry that comes
+//     first in the CRL is found; OpenSSL may find the other one.
 
 package vm
 
@@ -33,9 +36,8 @@ const (
 	idpIndirect = 0x20
 	idpReasons  = 0x40
 
-	crlReasonNone           = -1
-	crlReasonRemoveFromCRL  = 8
-	sslV_ASN1_ENUMERATEDTAG = 10
+	crlReasonNone          = -1
+	crlReasonRemoveFromCRL = 8
 )
 
 // sslX509Revoked is X509_REVOKED with the cached issuer and reason.
@@ -68,6 +70,7 @@ type sslX509CRL struct {
 	sigPadding int
 	issuer     []byte
 	issuerCan  []byte
+	issuerEnts []sslX509NameEntry
 	lastUpdate sslASN1Time
 	nextUpdate *sslASN1Time
 	revoked    []*sslX509Revoked
@@ -129,13 +132,12 @@ func sslD2iIssuingDistPoint(value []byte) (*sslIssuingDistPoint, bool) {
 		}
 	}
 	if p := next(3); p != nil {
-		if p.constructed {
+		// onlySomeReasons [3] IMPLICIT BIT STRING
+		bits, ok := sslD2iASN1Primitive(p, sslV_ASN1_BIT_STRING)
+		if !ok {
 			return nil, false
 		}
-		if idp.onlysomereasons, ok = sslC2iASN1BitString(&sslDERNode{tag: 3, content: p.content}); !ok {
-			return nil, false
-		}
-		idp.hasReasons = true
+		idp.onlysomereasons, idp.hasReasons = bits.data, true
 	}
 	if p := next(4); p != nil {
 		if idp.indirectCRL, ok = sslD2iBoolean(p); !ok {
@@ -153,12 +155,13 @@ func sslD2iIssuingDistPoint(value []byte) (*sslIssuingDistPoint, bool) {
 	return idp, true
 }
 
+// sslD2iIntegerExt decodes an ASN1_INTEGER or ASN1_ENUMERATED (tag) value.
 func sslD2iIntegerExt(value []byte, tag int) (*sslASN1Integer, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != 0 || n.tag != tag || n.constructed {
+	if !ok || !sslIsUniversal(n, tag) {
 		return nil, false
 	}
-	v, ok := sslC2iASN1Integer(n.content)
+	v, ok := sslD2iASN1Integer(n, tag)
 	if !ok {
 		return nil, false
 	}
@@ -184,18 +187,22 @@ func sslD2iX509CRL(der []byte) (*sslX509CRL, []byte, error) {
 	if crl.sigAlg, ok = sslD2iX509Algor(parts[1]); !ok {
 		return nil, nil, errSSLD2i
 	}
-	if parts[2].class != 0 || parts[2].tag != 3 || parts[2].constructed || len(parts[2].content) < 1 || parts[2].content[0] > 7 {
+	if !sslIsUniversal(parts[2], sslV_ASN1_BIT_STRING) {
 		return nil, nil, errSSLD2i
 	}
-	crl.sigPadding = int(parts[2].content[0])
-	crl.signature = parts[2].content[1:]
+	sig, ok := sslD2iASN1Primitive(parts[2], sslV_ASN1_BIT_STRING)
+	if !ok {
+		return nil, nil, errSSLD2i
+	}
+	crl.sigPadding = sig.flags & 0x07
+	crl.signature = sig.data
 	f, err := sslDERChildren(tbs.content)
 	if err != nil {
 		return nil, nil, errSSLD2i
 	}
 	i := 0
-	if i < len(f) && f[i].class == 0 && f[i].tag == 2 {
-		v, ok := sslC2iASN1Integer(f[i].content)
+	if i < len(f) && sslIsUniversal(f[i], sslV_ASN1_INTEGER) {
+		v, ok := sslD2iASN1Integer(f[i], sslV_ASN1_INTEGER)
 		if !ok {
 			return nil, nil, errSSLD2i
 		}
@@ -209,7 +216,7 @@ func sslD2iX509CRL(der []byte) (*sslX509CRL, []byte, error) {
 		return nil, nil, errSSLD2i
 	}
 	i++
-	if crl.issuerCan, ok = sslD2iX509Name(f[i]); !ok {
+	if crl.issuerEnts, crl.issuerCan, ok = sslD2iX509Name(f[i]); !ok {
 		return nil, nil, errSSLD2i
 	}
 	crl.issuer = f[i].full
@@ -227,8 +234,11 @@ func sslD2iX509CRL(der []byte) (*sslX509CRL, []byte, error) {
 		i++
 	}
 	if i < len(f) && f[i].class == 0 && f[i].tag == 16 {
+		// revokedCertificates: a SEQUENCE OF (whose form is not checked)
+		// X509_REVOKED, SEQUENCE { userCertificate INTEGER, revocationDate
+		// Time, crlEntryExtensions Extensions OPTIONAL }
 		entries, err := sslDERChildren(f[i].content)
-		if err != nil || !f[i].constructed {
+		if err != nil {
 			return nil, nil, errSSLD2i
 		}
 		crl.hasRevoked = true
@@ -237,11 +247,11 @@ func sslD2iX509CRL(der []byte) (*sslX509CRL, []byte, error) {
 				return nil, nil, errSSLD2i
 			}
 			ep, err := sslDERChildren(e.content)
-			if err != nil || len(ep) < 2 || len(ep) > 3 || ep[0].class != 0 || ep[0].tag != 2 {
+			if err != nil || len(ep) < 2 || len(ep) > 3 || !sslIsUniversal(ep[0], sslV_ASN1_INTEGER) {
 				return nil, nil, errSSLD2i
 			}
 			rev := &sslX509Revoked{}
-			if rev.serial, ok = sslC2iASN1Integer(ep[0].content); !ok {
+			if rev.serial, ok = sslD2iASN1Integer(ep[0], sslV_ASN1_INTEGER); !ok {
 				return nil, nil, errSSLD2i
 			}
 			if _, ok := sslD2iASN1Time(ep[1]); !ok {
@@ -376,12 +386,13 @@ func (crl *sslX509CRL) setIssuers() {
 
 		ext, j = sslX509GetExt(rev.exts, oidCRLReason)
 		if ext != nil {
-			reason, ok := sslD2iIntegerExt(ext.value, sslV_ASN1_ENUMERATEDTAG)
+			reason, ok := sslD2iIntegerExt(ext.value, sslV_ASN1_ENUMERATED)
 			if !ok {
 				crl.flags |= exflagINVALID
 				return
 			}
-			rev.reason = int(sslASN1IntegerGet(*reason))
+			// The long of ASN1_ENUMERATED_get goes into an int.
+			rev.reason = int(int32(sslASN1EnumeratedGet(*reason)))
 		} else if j != -1 {
 			crl.flags |= exflagINVALID
 			return
@@ -435,7 +446,7 @@ func (crl *sslX509CRL) setupIDP(idp *sslIssuingDistPoint) bool {
 		}
 		crl.idpReasons &= crldpAllReasons
 	}
-	ret := sslDistPointSetDpname(idp.distpoint, crl.issuer)
+	ret := sslDistPointSetDpname(idp.distpoint, crl.issuerEnts)
 	/*
 	 * RFC5280 specifies that if onlyContainsUserCerts, onlyContainsCACerts,
 	 * indirectCRL, and OnlyContainsAttributeCerts are all FALSE, there must

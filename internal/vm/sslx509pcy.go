@@ -19,10 +19,9 @@
 // sslx509vfy.go.
 //
 // orochi: how this differs from OpenSSL:
-//   - The policy qualifiers are checked against their templates but not
-//     kept: nothing in _ssl reads them (they only reach the
-//     X509_POLICY_NODE accessors and the tree trace printing, which are
-//     not ported).
+//   - The policy qualifiers are decoded by their templates but not kept:
+//     nothing in _ssl reads them (they only reach the X509_POLICY_NODE
+//     accessors and the tree trace printing, which are not ported).
 //   - The tree is not returned: _ssl never asks for it
 //     (X509_STORE_CTX_get0_policy_tree), and the user policy set is always
 //     empty because _ssl sets no policies in the X509_VERIFY_PARAM.
@@ -50,29 +49,17 @@ const (
 
 // The X509_POLICY_DATA flags of pcy_local.h.
 const (
-	policyDataFlagMapped            = 0x1
-	policyDataFlagMappedAny         = 0x2
-	policyDataFlagMapMask           = 0x3
-	policyDataFlagSharedQualifiers  = 0x4
-	policyDataFlagExtraNode         = 0x8
-	policyDataFlagCritical          = 0x10
-	policyFlagAnyPolicy             = 0x2
-	opensslPolicyTreeNodesMax       = 1000
-	sslOIDContentAnyPolicy          = "\x55\x1d\x20\x00" // 2.5.29.32.0
-	sslOIDQualifierCPS              = "1.3.6.1.5.5.7.2.1"
-	sslOIDQualifierUserNotice       = "1.3.6.1.5.5.7.2.2"
-	sslPolicyDisplayTextIA5String   = 22
-	sslPolicyDisplayTextVisible     = 26
-	sslPolicyDisplayTextBMPString   = 30
-	sslPolicyDisplayTextUTF8String  = 12
-	sslPolicyASN1TagIA5String       = 22
-	sslPolicyASN1TagObjectID        = 6
-	sslPolicyASN1TagSequence        = 16
-	sslPolicyASN1TagInteger         = 2
-	sslPolicyASN1ContextSpecific    = 2
-	sslPolicyASN1ClassUniversal     = 0
-	sslPolicyIDPolicyConstraintsReq = 0
-	sslPolicyIDPolicyConstraintsInh = 1
+	policyDataFlagMapped           = 0x1
+	policyDataFlagMappedAny        = 0x2
+	policyDataFlagMapMask          = 0x3
+	policyDataFlagSharedQualifiers = 0x4
+	policyDataFlagExtraNode        = 0x8
+	policyDataFlagCritical         = 0x10
+	policyFlagAnyPolicy            = 0x2
+	opensslPolicyTreeNodesMax      = 1000
+	sslOIDContentAnyPolicy         = "\x55\x1d\x20\x00" // 2.5.29.32.0
+	sslOIDQualifierCPS             = "1.3.6.1.5.5.7.2.1"
+	sslOIDQualifierUserNotice      = "1.3.6.1.5.5.7.2.2"
 )
 
 // sslPolicyData is X509_POLICY_DATA; the OIDs are the content octets of
@@ -132,39 +119,61 @@ func sslIsAnyPolicy(oid []byte) bool {
 
 // --- the extension templates ---
 
-// sslD2iOIDNode is an OBJECT IDENTIFIER element: its content octets, which
-// must decode.
+// sslD2iOIDNode decodes an ASN1_OBJECT element: its content octets and
+// its text.
 func sslD2iOIDNode(n *sslDERNode) ([]byte, string, bool) {
-	if n.class != sslPolicyASN1ClassUniversal || n.tag != sslPolicyASN1TagObjectID || n.constructed {
+	if !sslIsUniversal(n, sslV_ASN1_OBJECT) {
 		return nil, "", false
 	}
-	s, err := sslDecodeOID(n.content)
-	if err != nil {
+	s, content, ok := sslD2iASN1Object(n)
+	if !ok {
 		return nil, "", false
 	}
-	return n.content, s, true
+	return content, s, true
 }
 
-// sslD2iDisplayText checks a DISPLAYTEXT (an MSTRING of IA5String,
-// VisibleString, BMPString or UTF8String).
+// sslD2iDisplayText decodes a DISPLAYTEXT, an MSTRING of IA5String,
+// VisibleString, BMPString or UTF8String.
 func sslD2iDisplayText(n *sslDERNode) bool {
-	if n.class != sslPolicyASN1ClassUniversal || n.constructed {
+	_, ok := sslD2iASN1MString(n, sslB_ASN1_DISPLAYTEXT)
+	return ok
+}
+
+// sslD2iNoticeRef decodes a NOTICEREF: SEQUENCE { organization
+// DISPLAYTEXT, noticenos SEQUENCE OF INTEGER }, whose tag the caller has
+// matched.
+func sslD2iNoticeRef(n *sslDERNode) bool {
+	if !n.constructed {
+		return false // ASN1_R_SEQUENCE_NOT_CONSTRUCTED
+	}
+	ref, err := sslDERChildren(n.content)
+	if err != nil || len(ref) != 2 || !sslD2iDisplayText(ref[0]) {
 		return false
 	}
-	switch n.tag {
-	case sslPolicyDisplayTextIA5String, sslPolicyDisplayTextVisible, sslPolicyDisplayTextUTF8String:
-		return true
-	case sslPolicyDisplayTextBMPString:
-		return len(n.content)%2 == 0
+	/* The form of a SEQUENCE OF is not checked. */
+	if !sslIsUniversal(ref[1], sslV_ASN1_SEQUENCE) {
+		return false
 	}
-	return false
+	nos, err := sslDERChildren(ref[1].content)
+	if err != nil {
+		return false
+	}
+	for _, no := range nos {
+		if !sslIsUniversal(no, sslV_ASN1_INTEGER) {
+			return false
+		}
+		if _, ok := sslD2iASN1Integer(no, sslV_ASN1_INTEGER); !ok {
+			return false
+		}
+	}
+	return true
 }
 
-// sslD2iUserNotice checks a USERNOTICE: SEQUENCE { noticeref NOTICEREF
-// OPTIONAL, exptext DISPLAYTEXT OPTIONAL }, NOTICEREF being SEQUENCE {
-// organization DISPLAYTEXT, noticenos SEQUENCE OF INTEGER }.
+// sslD2iUserNotice decodes a USERNOTICE: SEQUENCE { noticeref NOTICEREF
+// OPTIONAL, exptext DISPLAYTEXT OPTIONAL }. As the last field of the
+// SEQUENCE, exptext must decode when octets remain.
 func sslD2iUserNotice(n *sslDERNode) bool {
-	if n.class != sslPolicyASN1ClassUniversal || n.tag != sslPolicyASN1TagSequence || !n.constructed {
+	if !sslIsUniversal(n, sslV_ASN1_SEQUENCE) || !n.constructed {
 		return false
 	}
 	parts, err := sslDERChildren(n.content)
@@ -172,28 +181,9 @@ func sslD2iUserNotice(n *sslDERNode) bool {
 		return false
 	}
 	i := 0
-	if i < len(parts) && parts[i].class == sslPolicyASN1ClassUniversal && parts[i].tag == sslPolicyASN1TagSequence {
-		if !parts[i].constructed {
+	if i < len(parts) && sslIsUniversal(parts[i], sslV_ASN1_SEQUENCE) {
+		if !sslD2iNoticeRef(parts[i]) {
 			return false
-		}
-		ref, err := sslDERChildren(parts[i].content)
-		if err != nil || len(ref) != 2 || !sslD2iDisplayText(ref[0]) {
-			return false
-		}
-		if ref[1].class != sslPolicyASN1ClassUniversal || ref[1].tag != sslPolicyASN1TagSequence || !ref[1].constructed {
-			return false
-		}
-		nos, err := sslDERChildren(ref[1].content)
-		if err != nil {
-			return false
-		}
-		for _, no := range nos {
-			if no.class != sslPolicyASN1ClassUniversal || no.tag != sslPolicyASN1TagInteger || no.constructed {
-				return false
-			}
-			if _, ok := sslC2iASN1Integer(no.content); !ok {
-				return false
-			}
 		}
 		i++
 	}
@@ -206,6 +196,35 @@ func sslD2iUserNotice(n *sslDERNode) bool {
 	return i == len(parts)
 }
 
+// sslD2iPolicyQualInfo decodes a POLICYQUALINFO: SEQUENCE { pqualid
+// OBJECT IDENTIFIER, d ADB by pqualid: IA5String for id-qt-cps,
+// USERNOTICE for id-qt-unotice, else ANY }.
+func sslD2iPolicyQualInfo(qual *sslDERNode) bool {
+	if !sslIsUniversal(qual, sslV_ASN1_SEQUENCE) || !qual.constructed {
+		return false
+	}
+	qp, err := sslDERChildren(qual.content)
+	if err != nil || len(qp) != 2 {
+		return false
+	}
+	_, qid, ok := sslD2iOIDNode(qp[0])
+	if !ok {
+		return false
+	}
+	switch qid {
+	case sslOIDQualifierCPS:
+		if !sslIsUniversal(qp[1], vASN1IA5String) {
+			return false
+		}
+		_, ok = sslD2iASN1Primitive(qp[1], vASN1IA5String)
+	case sslOIDQualifierUserNotice:
+		ok = sslD2iUserNotice(qp[1])
+	default:
+		_, ok = sslD2iASN1Any(qp[1])
+	}
+	return ok
+}
+
 // sslPolicyInfo is POLICYINFO without its qualifiers.
 type sslPolicyInfo struct {
 	policyid []byte
@@ -213,12 +232,11 @@ type sslPolicyInfo struct {
 
 // sslD2iCertificatePolicies is d2i_CERTIFICATEPOLICIES: SEQUENCE OF
 // POLICYINFO, POLICYINFO being SEQUENCE { policyid OBJECT IDENTIFIER,
-// qualifiers SEQUENCE OF POLICYQUALINFO OPTIONAL } and POLICYQUALINFO
-// SEQUENCE { pqualid OBJECT IDENTIFIER, d ADB by pqualid: IA5String for
-// id-qt-cps, USERNOTICE for id-qt-unotice, else ANY }.
+// qualifiers SEQUENCE OF POLICYQUALINFO OPTIONAL }. The form of a
+// SEQUENCE OF is not checked.
 func sslD2iCertificatePolicies(value []byte) ([]sslPolicyInfo, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != sslPolicyASN1ClassUniversal || n.tag != sslPolicyASN1TagSequence || !n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_SEQUENCE) {
 		return nil, false
 	}
 	infos, err := sslDERChildren(n.content)
@@ -227,7 +245,7 @@ func sslD2iCertificatePolicies(value []byte) ([]sslPolicyInfo, bool) {
 	}
 	out := make([]sslPolicyInfo, 0, len(infos))
 	for _, info := range infos {
-		if info.class != sslPolicyASN1ClassUniversal || info.tag != sslPolicyASN1TagSequence || !info.constructed {
+		if !sslIsUniversal(info, sslV_ASN1_SEQUENCE) || !info.constructed {
 			return nil, false
 		}
 		parts, err := sslDERChildren(info.content)
@@ -240,7 +258,7 @@ func sslD2iCertificatePolicies(value []byte) ([]sslPolicyInfo, bool) {
 		}
 		if len(parts) == 2 {
 			q := parts[1]
-			if q.class != sslPolicyASN1ClassUniversal || q.tag != sslPolicyASN1TagSequence || !q.constructed {
+			if !sslIsUniversal(q, sslV_ASN1_SEQUENCE) {
 				return nil, false
 			}
 			quals, err := sslDERChildren(q.content)
@@ -248,26 +266,8 @@ func sslD2iCertificatePolicies(value []byte) ([]sslPolicyInfo, bool) {
 				return nil, false
 			}
 			for _, qual := range quals {
-				if qual.class != sslPolicyASN1ClassUniversal || qual.tag != sslPolicyASN1TagSequence || !qual.constructed {
+				if !sslD2iPolicyQualInfo(qual) {
 					return nil, false
-				}
-				qp, err := sslDERChildren(qual.content)
-				if err != nil || len(qp) != 2 {
-					return nil, false
-				}
-				_, qid, ok := sslD2iOIDNode(qp[0])
-				if !ok {
-					return nil, false
-				}
-				switch qid {
-				case sslOIDQualifierCPS:
-					if qp[1].class != sslPolicyASN1ClassUniversal || qp[1].tag != sslPolicyASN1TagIA5String || qp[1].constructed {
-						return nil, false
-					}
-				case sslOIDQualifierUserNotice:
-					if !sslD2iUserNotice(qp[1]) {
-						return nil, false
-					}
 				}
 			}
 		}
@@ -287,7 +287,7 @@ type sslPolicyConstraints struct {
 // inhibitPolicyMapping [1] IMPLICIT INTEGER OPTIONAL }.
 func sslD2iPolicyConstraints(value []byte) (*sslPolicyConstraints, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != sslPolicyASN1ClassUniversal || n.tag != sslPolicyASN1TagSequence || !n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_SEQUENCE) || !n.constructed {
 		return nil, false
 	}
 	parts, err := sslDERChildren(n.content)
@@ -296,16 +296,13 @@ func sslD2iPolicyConstraints(value []byte) (*sslPolicyConstraints, bool) {
 	}
 	pc := &sslPolicyConstraints{}
 	i := 0
-	for _, tag := range []int{sslPolicyIDPolicyConstraintsReq, sslPolicyIDPolicyConstraintsInh} {
-		if i < len(parts) && parts[i].class == sslPolicyASN1ContextSpecific && parts[i].tag == tag {
-			if parts[i].constructed {
-				return nil, false
-			}
-			v, ok := sslC2iASN1Integer(parts[i].content)
+	for _, tag := range []int{0, 1} {
+		if i < len(parts) && parts[i].class == 2 && parts[i].tag == tag {
+			v, ok := sslD2iASN1Integer(parts[i], sslV_ASN1_INTEGER)
 			if !ok {
 				return nil, false
 			}
-			if tag == sslPolicyIDPolicyConstraintsReq {
+			if tag == 0 {
 				pc.requireExplicitPolicy = &v
 			} else {
 				pc.inhibitPolicyMapping = &v
@@ -327,10 +324,10 @@ type sslPolicyMapping struct {
 
 // sslD2iPolicyMappings is d2i_POLICY_MAPPINGS: SEQUENCE OF SEQUENCE {
 // issuerDomainPolicy OBJECT IDENTIFIER, subjectDomainPolicy OBJECT
-// IDENTIFIER }.
+// IDENTIFIER }. The form of the SEQUENCE OF is not checked.
 func sslD2iPolicyMappings(value []byte) ([]sslPolicyMapping, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != sslPolicyASN1ClassUniversal || n.tag != sslPolicyASN1TagSequence || !n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_SEQUENCE) {
 		return nil, false
 	}
 	maps, err := sslDERChildren(n.content)
@@ -339,7 +336,7 @@ func sslD2iPolicyMappings(value []byte) ([]sslPolicyMapping, bool) {
 	}
 	out := make([]sslPolicyMapping, 0, len(maps))
 	for _, m := range maps {
-		if m.class != sslPolicyASN1ClassUniversal || m.tag != sslPolicyASN1TagSequence || !m.constructed {
+		if !sslIsUniversal(m, sslV_ASN1_SEQUENCE) || !m.constructed {
 			return nil, false
 		}
 		parts, err := sslDERChildren(m.content)
@@ -359,10 +356,10 @@ func sslD2iPolicyMappings(value []byte) ([]sslPolicyMapping, bool) {
 // sslD2iASN1IntegerExt is d2i_ASN1_INTEGER (the inhibitAnyPolicy value).
 func sslD2iASN1IntegerExt(value []byte) (*sslASN1Integer, bool) {
 	n, ok := sslExtTop(value)
-	if !ok || n.class != sslPolicyASN1ClassUniversal || n.tag != sslPolicyASN1TagInteger || n.constructed {
+	if !ok || !sslIsUniversal(n, sslV_ASN1_INTEGER) {
 		return nil, false
 	}
-	v, ok := sslC2iASN1Integer(n.content)
+	v, ok := sslD2iASN1Integer(n, sslV_ASN1_INTEGER)
 	if !ok {
 		return nil, false
 	}
@@ -1090,7 +1087,12 @@ func sslX509PolicyCheck(certs []*sslX509, policyOIDs [][]byte, flags uint64) (in
 	}
 
 	if initRet&x509PcyTreeExplicit != 0 {
-		if len(tree.userPolicies) <= 0 {
+		/* X509_policy_tree_get0_user_policies */
+		nodes := tree.userPolicies
+		if tree.flags&policyFlagAnyPolicy != 0 {
+			nodes = tree.authPolicies
+		}
+		if len(nodes) <= 0 {
 			return x509PcyTreeFailure, explicit
 		}
 	}

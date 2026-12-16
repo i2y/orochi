@@ -1,25 +1,20 @@
 //go:build !orochi_nossl
 
-// OpenSSL 3.6's canonical encoding of an X509_NAME, which X509_NAME_cmp
-// compares and X509_NAME_hash_ex hashes (crypto/x509/x_name.c,
+// OpenSSL 3.6's X509_NAME as d2i_X509_NAME decodes it, and its canonical
+// encoding, which X509_NAME_cmp compares and X509_NAME_hash_ex hashes
+// (crypto/x509/x_name.c: the X509_NAME_ENTRY template, x509_name_ex_d2i,
 // x509_name_canon, asn1_string_canon and i2d_name_canon; crypto/x509/
-// x509_cmp.c, X509_NAME_cmp and X509_NAME_hash_ex). The certificate store
-// of _ssl (sslx509store.go) orders and finds certificates and CRLs by it,
-// and a capath directory names its files by its hash, as OpenSSL's do.
-//
-// orochi: how this differs from OpenSSL:
-//   - The name is the DER of a Name that Go's parser accepted (the
-//     RawSubject or RawIssuer of a certificate, the RawIssuer of a CRL);
-//     sslX509NameCanon reads it again instead of keeping OpenSSL's parsed
-//     X509_NAME_ENTRY stack, and returns ok false where OpenSSL's
-//     canonicalization fails (a string that ASN1_STRING_to_UTF8 rejects).
+// x509_cmp.c: X509_NAME_cmp and X509_NAME_hash_ex; crypto/asn1/a_strex.c:
+// ASN1_STRING_to_UTF8; crypto/asn1/a_bitstr.c: ossl_i2c_ASN1_BIT_STRING).
+// The certificate store of _ssl (sslx509store.go) orders and finds
+// certificates and CRLs by the canonical encoding, and a capath directory
+// names its files by its hash, as OpenSSL's do.
 
 package vm
 
 import (
 	"bytes"
 	"crypto/sha1"
-	"encoding/asn1"
 	"errors"
 	"sort"
 	"unicode/utf8"
@@ -58,17 +53,17 @@ func sslASN1MaskCanon(tag int) bool {
 	return false
 }
 
-// sslASN1Tag2Nbyte is a_mbstr.c's tag2nbyte through ASN1_STRING_to_UTF8:
-// the width of a character of a string of the tag, 0 for UTF-8, -1 for a
-// type ASN1_STRING_to_UTF8 does not convert.
+// sslASN1Tag2Nbyte is tag2nbyte of crypto/asn1/a_strex.c, as
+// ASN1_STRING_to_UTF8 reads it: the width of a character of a string of
+// the tag, 0 for UTF-8, -1 for a type ASN1_STRING_to_UTF8 does not
+// convert.
 func sslASN1Tag2Nbyte(tag int) int {
 	switch tag {
 	case sslV_ASN1_UTF8STRING:
 		return 0
 	case sslV_ASN1_NUMERICSTRING, sslV_ASN1_PRINTABLESTRING, sslV_ASN1_T61STRING,
-		sslV_ASN1_VIDEOTEXSTRING, sslV_ASN1_IA5STRING, sslV_ASN1_UTCTIME,
-		sslV_ASN1_GENERALIZEDTIME, sslV_ASN1_GRAPHICSTRING, sslV_ASN1_VISIBLESTRING,
-		sslV_ASN1_GENERALSTRING:
+		sslV_ASN1_IA5STRING, sslV_ASN1_UTCTIME, sslV_ASN1_GENERALIZEDTIME,
+		sslV_ASN1_ISO64STRING:
 		return 1
 	case sslV_ASN1_UNIVERSALSTRING:
 		return 4
@@ -123,7 +118,8 @@ func sslASN1StringToUTF8Tag(tag int, data []byte) ([]byte, error) {
 	}
 	out := make([]byte, 0, len(values))
 	for _, v := range values {
-		// UTF8_putc refuses the surrogates.
+		// The surrogates are not characters (is_unicode_valid in type_str
+		// of crypto/asn1/a_mbstr.c).
 		if v >= 0xd800 && v <= 0xdfff {
 			return nil, errSSLASN1String
 		}
@@ -138,17 +134,18 @@ func sslOsslIsspace(c byte) bool {
 }
 
 // sslASN1StringCanon is asn1_string_canon: the canonical form of the value
-// of a name entry, as the DER of its new ASN1_STRING. A string of a type
-// in ASN1_MASK_CANON becomes a UTF8String without leading and trailing
-// white space, with each run of white space made one space and ASCII
-// letters made lower case; any other value is copied across.
-func sslASN1StringCanon(v asn1.RawValue) ([]byte, error) {
-	if v.Class != asn1.ClassUniversal || v.IsCompound || !sslASN1MaskCanon(v.Tag) {
-		return v.FullBytes, nil
+// of a name entry. A string of a type in ASN1_MASK_CANON becomes a
+// UTF8String without leading and trailing white space, with each run of
+// white space made one space and ASCII letters made lower case; any other
+// value is copied across (ASN1_STRING_copy, the flags included).
+func sslASN1StringCanon(in sslASN1String) (sslASN1String, error) {
+	/* If type not in bitmask just copy string across */
+	if !sslASN1MaskCanon(in.typ) {
+		return in, nil
 	}
-	data, err := sslASN1StringToUTF8Tag(v.Tag, v.Bytes)
+	data, err := sslASN1StringToUTF8Tag(in.typ, in.data)
 	if err != nil {
-		return nil, err
+		return sslASN1String{}, err
 	}
 	from := 0
 	length := len(data)
@@ -189,7 +186,52 @@ func sslASN1StringCanon(v asn1.RawValue) ([]byte, error) {
 			i++
 		}
 	}
-	return sslDERTLV(asn1.ClassUniversal, false, sslV_ASN1_UTF8STRING, out), nil
+	return sslASN1String{typ: sslV_ASN1_UTF8STRING, data: out}, nil
+}
+
+// sslI2cASN1BitString is ossl_i2c_ASN1_BIT_STRING: the unused bits octet
+// (from the flags when ASN1_STRING_FLAG_BITS_LEFT is set, else from the
+// last nonzero octet, whose trailing zero octets are dropped) and the
+// octets with the unused bits cleared.
+func sslI2cASN1BitString(a sslASN1String) []byte {
+	data := a.data
+	bits := 0
+	if len(data) > 0 {
+		if a.flags&sslASN1StringFlagBitsLeft != 0 {
+			bits = a.flags & 0x07
+		} else {
+			for len(data) > 0 && data[len(data)-1] == 0 {
+				data = data[:len(data)-1]
+			}
+			if len(data) > 0 {
+				j := data[len(data)-1]
+				for bits = 0; bits < 8 && j&(1<<bits) == 0; bits++ {
+				}
+				if bits == 8 {
+					bits = 0 /* should not happen */
+				}
+			}
+		}
+	}
+	out := append([]byte{byte(bits)}, data...)
+	if len(data) > 0 {
+		out[len(out)-1] &= byte(0xff << bits)
+	}
+	return out
+}
+
+// sslI2dASN1String is the encoding asn1_i2d_ex_primitive writes for a
+// string of an MSTRING (its type is the tag): a SEQUENCE, SET or OTHER
+// value is its kept encoding, a BIT STRING goes through
+// ossl_i2c_ASN1_BIT_STRING, any other type is its octets.
+func sslI2dASN1String(a sslASN1String) []byte {
+	switch a.typ {
+	case sslV_ASN1_SEQUENCE, sslV_ASN1_SET, sslV_ASN1_OTHER:
+		return a.data
+	case sslV_ASN1_BIT_STRING:
+		return sslDERTLV(0, false, sslV_ASN1_BIT_STRING, sslI2cASN1BitString(a))
+	}
+	return sslDERTLV(0, false, a.typ, a.data)
 }
 
 // sslDERTLV encodes a DER element of the class, form and tag (low tag
@@ -225,52 +267,140 @@ func sslDERCmp(a, b []byte) int {
 	return len(a) - len(b)
 }
 
+// sslX509NameEntry is an X509_NAME_ENTRY: the object (its text and content
+// octets), the value (an ASN1_PRINTABLE) and the index of the RDN of the
+// Name it came from (set).
+type sslX509NameEntry struct {
+	oid    string
+	oidDER []byte
+	value  sslASN1String
+	set    int
+}
+
+// sslX509NameMax is X509_NAME_MAX, the most octets x509_name_ex_d2i reads.
+const sslX509NameMax = 1024 * 1024
+
+// sslD2iX509NameEntry decodes an X509_NAME_ENTRY: SEQUENCE { object OBJECT
+// IDENTIFIER, value ASN1_PRINTABLE }.
+func sslD2iX509NameEntry(n *sslDERNode) (sslX509NameEntry, bool) {
+	if n.class != 0 || n.tag != sslV_ASN1_SEQUENCE || !n.constructed {
+		return sslX509NameEntry{}, false
+	}
+	parts, err := sslDERChildren(n.content)
+	if err != nil || len(parts) != 2 || !sslIsUniversal(parts[0], sslV_ASN1_OBJECT) {
+		return sslX509NameEntry{}, false
+	}
+	oid, oidDER, ok := sslD2iASN1Object(parts[0])
+	if !ok {
+		return sslX509NameEntry{}, false
+	}
+	value, ok := sslD2iASN1MString(parts[1], sslB_ASN1_PRINTABLE)
+	if !ok {
+		return sslX509NameEntry{}, false
+	}
+	return sslX509NameEntry{oid: oid, oidDER: oidDER, value: value}, true
+}
+
+// sslD2iX509NameEntrySet decodes the content of a SET OF X509_NAME_ENTRY
+// (an RDN, or a nameRelativeToCRLIssuer), giving the entries the set
+// index.
+func sslD2iX509NameEntrySet(content []byte, set int) ([]sslX509NameEntry, bool) {
+	items, err := sslDERChildren(content)
+	if err != nil {
+		return nil, false
+	}
+	entries := make([]sslX509NameEntry, 0, len(items))
+	for _, it := range items {
+		e, ok := sslD2iX509NameEntry(it)
+		if !ok {
+			return nil, false
+		}
+		e.set = set
+		entries = append(entries, e)
+	}
+	return entries, true
+}
+
+// sslD2iX509Name is x509_name_ex_d2i: the Name, at most X509_NAME_MAX
+// octets, is a SEQUENCE OF SET OF X509_NAME_ENTRY (the form of the
+// SEQUENCE OF and SET OF is not checked, and an RDN may be empty), whose
+// entries take the index of their RDN as set; its canonical encoding must
+// be computable. It returns the entries and that encoding.
+func sslD2iX509Name(n *sslDERNode) ([]sslX509NameEntry, []byte, bool) {
+	if len(n.full) > sslX509NameMax || n.class != 0 || n.tag != sslV_ASN1_SEQUENCE {
+		return nil, nil, false
+	}
+	rdns, err := sslDERChildren(n.content)
+	if err != nil {
+		return nil, nil, false
+	}
+	entries := []sslX509NameEntry{}
+	for i, rdn := range rdns {
+		if rdn.class != 0 || rdn.tag != sslV_ASN1_SET {
+			return nil, nil, false
+		}
+		es, ok := sslD2iX509NameEntrySet(rdn.content, i)
+		if !ok {
+			return nil, nil, false
+		}
+		entries = append(entries, es...)
+	}
+	canon, ok := sslX509NameCanonEntries(entries)
+	if !ok {
+		return nil, nil, false
+	}
+	return entries, canon, true
+}
+
+// sslX509NameCanonEntries is x509_name_canon followed by i2d_name_canon:
+// the canonical encoding of a name with these entries. Each run of
+// entries with the same set is an RDN, encoded as a SET OF its entries
+// with canonical values in DER order; the encodings of the RDNs follow one
+// another with no SEQUENCE around them, and a name with no entries has
+// the empty encoding.
+func sslX509NameCanonEntries(entries []sslX509NameEntry) ([]byte, bool) {
+	out := []byte{}
+	var rdn [][]byte
+	flush := func() {
+		if rdn == nil {
+			return
+		}
+		sort.SliceStable(rdn, func(i, j int) bool { return sslDERCmp(rdn[i], rdn[j]) < 0 })
+		out = append(out, sslDERTLV(0, true, sslV_ASN1_SET, bytes.Join(rdn, nil))...)
+		rdn = nil
+	}
+	set := -1
+	for _, e := range entries {
+		if e.set != set {
+			flush()
+			rdn = [][]byte{}
+			set = e.set
+		}
+		value, err := sslASN1StringCanon(e.value)
+		if err != nil {
+			return nil, false
+		}
+		ent := append(sslDERTLV(0, false, sslV_ASN1_OBJECT, e.oidDER), sslI2dASN1String(value)...)
+		rdn = append(rdn, sslDERTLV(0, true, sslV_ASN1_SEQUENCE, ent))
+	}
+	flush()
+	return out, true
+}
+
 var errSSLName = errors.New("malformed X509_NAME")
 
-// sslX509NameCanon is x509_name_canon followed by i2d_name_canon: the
-// canonical encoding of the Name whose DER is der, the encodings of its
-// RDNs (SET OF X509_NAME_ENTRY, its entries canonical and in DER order)
-// one after the other with no SEQUENCE around them, and empty for an empty
-// name.
+// sslX509NameCanon is the canonical encoding of the Name whose DER is der,
+// as d2i_X509_NAME leaves it.
 func sslX509NameCanon(der []byte) ([]byte, error) {
-	var name asn1.RawValue
-	rest, err := asn1.Unmarshal(der, &name)
-	if err != nil || len(rest) != 0 || name.Class != asn1.ClassUniversal || name.Tag != sslV_ASN1_SEQUENCE {
+	n, _, err := sslParseDER(der)
+	if err != nil {
 		return nil, errSSLName
 	}
-	out := []byte{}
-	rdns := name.Bytes
-	for len(rdns) > 0 {
-		var set asn1.RawValue
-		if rdns, err = asn1.Unmarshal(rdns, &set); err != nil || set.Tag != sslV_ASN1_SET {
-			return nil, errSSLName
-		}
-		var entries [][]byte
-		atvs := set.Bytes
-		for len(atvs) > 0 {
-			var atv asn1.RawValue
-			if atvs, err = asn1.Unmarshal(atvs, &atv); err != nil || atv.Tag != sslV_ASN1_SEQUENCE {
-				return nil, errSSLName
-			}
-			var oid, value asn1.RawValue
-			fields, err := asn1.Unmarshal(atv.Bytes, &oid)
-			if err != nil || oid.Tag != asn1.TagOID {
-				return nil, errSSLName
-			}
-			if fields, err = asn1.Unmarshal(fields, &value); err != nil || len(fields) != 0 {
-				return nil, errSSLName
-			}
-			canon, err := sslASN1StringCanon(value)
-			if err != nil {
-				return nil, err
-			}
-			entry := append(append([]byte{}, oid.FullBytes...), canon...)
-			entries = append(entries, sslDERTLV(asn1.ClassUniversal, true, sslV_ASN1_SEQUENCE, entry))
-		}
-		sort.SliceStable(entries, func(i, j int) bool { return sslDERCmp(entries[i], entries[j]) < 0 })
-		out = append(out, sslDERTLV(asn1.ClassUniversal, true, sslV_ASN1_SET, bytes.Join(entries, nil))...)
+	_, canon, ok := sslD2iX509Name(n)
+	if !ok {
+		return nil, errSSLName
 	}
-	return out, nil
+	return canon, nil
 }
 
 // sslX509NameCmp is X509_NAME_cmp over canonical encodings: the shorter
@@ -288,14 +418,19 @@ func sslX509NameCmp(a, b []byte) int {
 	return bytes.Compare(a, b)
 }
 
-// sslX509NameHash is X509_NAME_hash_ex: the first four bytes of the SHA-1
-// of the canonical encoding, little-endian. ok is false where the name has
-// no canonical encoding.
+// sslX509NameHashCanon is X509_NAME_hash_ex of a name with the canonical
+// encoding: the first four bytes of its SHA-1, little-endian.
+func sslX509NameHashCanon(canon []byte) uint32 {
+	md := sha1.Sum(canon)
+	return uint32(md[0]) | uint32(md[1])<<8 | uint32(md[2])<<16 | uint32(md[3])<<24
+}
+
+// sslX509NameHash is X509_NAME_hash_ex of the Name whose DER is der. ok is
+// false where d2i_X509_NAME fails.
 func sslX509NameHash(der []byte) (h uint32, ok bool) {
 	canon, err := sslX509NameCanon(der)
 	if err != nil {
 		return 0, false
 	}
-	md := sha1.Sum(canon)
-	return uint32(md[0]) | uint32(md[1])<<8 | uint32(md[2])<<16 | uint32(md[3])<<24, true
+	return sslX509NameHashCanon(canon), true
 }

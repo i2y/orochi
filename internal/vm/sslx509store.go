@@ -875,14 +875,14 @@ func (st *sslX509Store) retrieveBySubjectLocked(typ int, name []byte) *sslX509Ob
 }
 
 // getBySubjectLocked is ossl_x509_store_ctx_get_by_subject: 1 with the
-// object when one is found, 0 if not.
-func (st *sslX509Store) getBySubjectLocked(typ int, name []byte, nameDER []byte) (int, *sslX509Object) {
+// object when one is found, 0 if not. name is the canonical encoding.
+func (st *sslX509Store) getBySubjectLocked(typ int, name []byte) (int, *sslX509Object) {
 	/* Should already be sorted...but just in case */
 	st.sortLocked()
 	tmp := st.retrieveBySubjectLocked(typ, name)
 	if tmp == nil || typ == x509LUCRL {
 		if st.hasDir {
-			if obj := st.dirGetBySubjectLocked(typ, name, nameDER); obj != nil {
+			if obj := st.dirGetBySubjectLocked(typ, name); obj != nil {
 				tmp = obj
 			}
 		}
@@ -894,7 +894,7 @@ func (st *sslX509Store) getBySubjectLocked(typ int, name []byte, nameDER []byte)
 }
 
 // get1CertsLocked is X509_STORE_CTX_get1_certs.
-func (st *sslX509Store) get1CertsLocked(name, nameDER []byte) []*sslX509 {
+func (st *sslX509Store) get1CertsLocked(name []byte) []*sslX509 {
 	st.sortLocked()
 	idx, cnt := st.idxCntLocked(x509LUX509, name)
 	if idx < 0 {
@@ -902,7 +902,7 @@ func (st *sslX509Store) get1CertsLocked(name, nameDER []byte) []*sslX509 {
 		 * Nothing found in cache: do lookup to possibly add new objects to
 		 * cache
 		 */
-		if i, _ := st.getBySubjectLocked(x509LUX509, name, nameDER); i <= 0 {
+		if i, _ := st.getBySubjectLocked(x509LUX509, name); i <= 0 {
 			return nil
 		}
 		st.sortLocked()
@@ -919,9 +919,9 @@ func (st *sslX509Store) get1CertsLocked(name, nameDER []byte) []*sslX509 {
 }
 
 // get1CRLsLocked is X509_STORE_CTX_get1_crls.
-func (st *sslX509Store) get1CRLsLocked(name, nameDER []byte) []*sslX509CRL {
+func (st *sslX509Store) get1CRLsLocked(name []byte) []*sslX509CRL {
 	/* Always do lookup to possibly add new CRLs to cache */
-	if i, _ := st.getBySubjectLocked(x509LUCRL, name, nameDER); i == 0 {
+	if i, _ := st.getBySubjectLocked(x509LUCRL, name); i == 0 {
 		return nil
 	}
 	st.sortLocked()
@@ -1062,65 +1062,65 @@ func (st *sslX509Store) addDirLookupLocked(dir string) error {
 }
 
 // dirGetBySubjectLocked is get_cert_by_subject_ex of the directory lookup.
-func (st *sslX509Store) dirGetBySubjectLocked(typ int, name, nameDER []byte) *sslX509Object {
+// The hash is X509_NAME_hash_ex of the name, the SHA-1 of its canonical
+// encoding.
+func (st *sslX509Store) dirGetBySubjectLocked(typ int, name []byte) *sslX509Object {
 	postfix := ""
 	if typ == x509LUCRL {
 		postfix = "r"
 	}
-	h, ok := sslX509NameHash(nameDER)
+	h := sslX509NameHashCanon(name)
 	var found *sslX509Object
-	if ok {
-		for _, ent := range st.dirs {
-			k := 0
-			hasEnt := false
-			if typ == x509LUCRL {
-				if suffix, present := ent.hashes[h]; present {
-					k = suffix
-					hasEnt = true
+	for _, ent := range st.dirs {
+		k := 0
+		hasEnt := false
+		if typ == x509LUCRL {
+			if suffix, present := ent.hashes[h]; present {
+				k = suffix
+				hasEnt = true
+			}
+		}
+		for {
+			path := ent.dir + "/" + sslHex8(h) + "." + postfix + strconv.Itoa(k)
+			if _, err := os.Lstat(path); err != nil {
+				break /* file does not exist, not even a symlink */
+			}
+			if runtime.GOOS != "windows" {
+				if _, err := os.Stat(path); err != nil {
+					k++
+					continue /* symlink is broken: following it went wrong */
 				}
 			}
-			for {
-				path := ent.dir + "/" + sslHex8(h) + "." + postfix + strconv.Itoa(k)
-				if _, err := os.Lstat(path); err != nil {
-					break /* file does not exist, not even a symlink */
-				}
-				if runtime.GOOS != "windows" {
-					if _, err := os.Stat(path); err != nil {
-						k++
-						continue /* symlink is broken: following it went wrong */
-					}
-				}
-				if typ == x509LUX509 {
-					st.loadCertFileLocked(path)
-				} else {
-					st.loadCRLFileLocked(path)
-				}
-				/* gracefully skip found file if cert/CRL fails to load. */
-				k++
+			if typ == x509LUX509 {
+				st.loadCertFileLocked(path)
+			} else {
+				st.loadCRLFileLocked(path)
 			}
-			/* we have added it to the cache so now pull it out again */
-			var tmp *sslX509Object
-			if k > 0 {
-				stmp := &sslX509Object{typ: typ}
-				if typ == x509LUX509 {
-					stmp.x509 = &sslX509{subjectCan: name}
-				} else {
-					stmp.crl = &sslX509CRL{issuerCan: name}
-				}
-				if j := st.findLocked(stmp); j >= 0 {
-					tmp = st.objs[j]
-				}
+			/* gracefully skip found file if cert/CRL fails to load. */
+			k++
+		}
+		/* we have added it to the cache so now pull it out again */
+		var tmp *sslX509Object
+		if k > 0 {
+			stmp := &sslX509Object{typ: typ}
+			if typ == x509LUX509 {
+				stmp.x509 = &sslX509{subjectCan: name}
+			} else {
+				stmp.crl = &sslX509CRL{issuerCan: name}
 			}
-			/* If a CRL, update the last file suffix added for this. */
-			if typ == x509LUCRL && k > 0 {
-				if !hasEnt || ent.hashes[h] < k {
-					ent.hashes[h] = k
-				}
+			if j := st.findLocked(stmp); j >= 0 {
+				tmp = st.objs[j]
 			}
-			if tmp != nil {
-				found = tmp
-				break
+		}
+		/* If a CRL, update the last file suffix added for this. */
+		if typ == x509LUCRL && k > 0 {
+			if !hasEnt || ent.hashes[h] < k {
+				ent.hashes[h] = k
 			}
+		}
+		if tmp != nil {
+			found = tmp
+			break
 		}
 	}
 	/* If we changed anything, resort the objects for faster lookup */
