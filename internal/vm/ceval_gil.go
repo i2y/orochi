@@ -170,6 +170,13 @@ func pthread_cond_timedwait_relative_np(cond *PyCOND_T, mut *PyMUTEX_T, reltime 
 func cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
 	w := cond.enqueue()
 	mut.Unlock()
+	ev := e.event()
+	if reltime == nil && ev == nil {
+		// A wait that no signal interrupts (the zero eintr).
+		<-w.ch
+		mut.Lock()
+		return 0
+	}
 	var timeout <-chan time.Time
 	if reltime != nil {
 		timer := time.NewTimer(time.Duration(reltime.tv_sec)*time.Second + time.Duration(reltime.tv_nsec))
@@ -178,7 +185,6 @@ func cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
 	}
 	r := 0
 	for {
-		ev := e.event()
 		if e.interrupted() {
 			// A spurious wakeup, unless a signal took w off the list
 			// first: then the wait was signaled. Both return 0.
@@ -193,7 +199,9 @@ func cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
 			}
 			// else a signal took w off the list: the wait was signaled.
 		case <-ev:
-			continue // a trip, or a signal kept pending: check again
+			// A trip, or a signal kept pending: check again.
+			ev = e.event()
+			continue
 		}
 		break
 	}
