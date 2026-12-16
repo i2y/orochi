@@ -994,6 +994,9 @@ func init() {
 		TpMethods:   pyepoll_methods,
 		TpNew:       select_epoll,
 		layout:      layoutOf[pyEpoll_Object](0),
+		// The spec sets Py_tp_getattro, so the heap type has the wrapper
+		// __getattribute__ in its dict.
+		specSlots: true,
 	}
 	registerStaticType(&pyEpoll_Type)
 }

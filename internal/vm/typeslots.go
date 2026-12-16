@@ -1826,7 +1826,7 @@ func add_operators(ts *ThreadState, t *TypeObject) int {
 			continue
 		}
 		// Also ignore when the type slot has been inherited.
-		if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 &&
+		if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 && !t.specSlots &&
 			t.TpBase != nil &&
 			slot_inherited(t, p, ptr) {
 			continue
