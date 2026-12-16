@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="436" viewBox="0 0 760 436" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">pyperformance: orochi time relative to CPython 3.14.6, by kind of program</title>
+<desc id="d">One dot per pyperformance benchmark, in six groups, on a log scale from 0.25 to 8, with each group's geometric mean marked. The README lists every value.</desc>
+<rect x="0.5" y="0.5" width="759" height="435" rx="8" fill="#ffffff" stroke="rgba(11,11,11,0.10)"/>
+<text x="24.0" y="32.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">pyperformance 1.14.0: orochi's time ÷ CPython 3.14.6's time</text>
+<text x="24.0" y="52.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">88 benchmarks, grouped by where they spend their time; log scale, left of 1 means orochi is faster</text>
+<circle cx="29.0" cy="74.0" r="4.5" fill="#257de0"/>
+<text x="40.0" y="78.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">faster than CPython</text>
+<circle cx="192.4" cy="74.0" r="4.5" fill="#ec4647"/>
+<text x="203.4" y="78.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">slower</text>
+<circle cx="270.0" cy="74.0" r="4.5" fill="#8f8f8f"/>
+<text x="281.0" y="78.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">different code on the two sides</text>
+<line x1="512.6" y1="66.0" x2="512.6" y2="81.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<text x="523.6" y="78.0" font-size="12" fill="#666666" text-anchor="start" font-weight="400">group's geometric mean</text>
+<line x1="252.0" y1="96" x2="252.0" y2="376" stroke="#e7e7e7" stroke-width="1"/>
+<text x="252.0" y="392.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.25</text>
+<line x1="346.4" y1="96" x2="346.4" y2="376" stroke="#e7e7e7" stroke-width="1"/>
+<text x="346.4" y="392.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.5</text>
+<line x1="440.8" y1="96" x2="440.8" y2="376" stroke="#c2c2c2" stroke-width="1"/>
+<text x="440.8" y="392.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">1</text>
+<line x1="535.2" y1="96" x2="535.2" y2="376" stroke="#e7e7e7" stroke-width="1"/>
+<text x="535.2" y="392.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">2</text>
+<line x1="629.6" y1="96" x2="629.6" y2="376" stroke="#e7e7e7" stroke-width="1"/>
+<text x="629.6" y="392.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">4</text>
+<line x1="724.0" y1="96" x2="724.0" y2="376" stroke="#e7e7e7" stroke-width="1"/>
+<text x="724.0" y="392.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">8</text>
+<text x="440.8" y="410.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">1 = CPython's time</text>
+<text x="238.0" y="121.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Small Python programs</text>
+<text x="238.0" y="136.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">24 benchmarks · mean 1.17</text>
+<line x1="461.9" y1="106.0" x2="461.9" y2="140.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="315.3" cy="123.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="388.7" cy="114.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="405.6" cy="132.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="407.0" cy="118.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="411.1" cy="127.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="415.1" cy="110.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="448.9" cy="136.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="450.5" cy="123.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="450.9" cy="114.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="452.8" cy="132.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="459.2" cy="118.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="465.4" cy="127.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="473.5" cy="110.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="477.7" cy="136.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="489.4" cy="123.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="495.1" cy="114.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="498.8" cy="132.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="502.2" cy="118.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="503.2" cy="127.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="503.8" cy="110.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="506.3" cy="136.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="516.1" cy="123.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="519.6" cy="114.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="529.7" cy="132.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<line x1="24" y1="146.0" x2="736" y2="146.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="238.0" y="167.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">asyncio</text>
+<text x="238.0" y="182.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">17 benchmarks · mean 1.20</text>
+<line x1="465.7" y1="152.0" x2="465.7" y2="186.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="430.9" cy="169.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="437.9" cy="160.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="446.4" cy="178.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="447.6" cy="164.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="451.0" cy="173.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="451.5" cy="156.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="451.9" cy="182.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="453.7" cy="169.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="453.8" cy="160.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="460.2" cy="178.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="465.7" cy="164.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="467.9" cy="173.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="476.6" cy="156.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="477.8" cy="182.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="486.4" cy="169.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="521.1" cy="160.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="536.8" cy="178.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<line x1="24" y1="192.0" x2="736" y2="192.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="238.0" y="213.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Python applications and libraries</text>
+<text x="238.0" y="228.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">25 benchmarks · mean 1.60</text>
+<line x1="504.7" y1="198.0" x2="504.7" y2="232.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="466.2" cy="215.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="206.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="474.5" cy="224.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="480.4" cy="210.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="482.3" cy="219.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="484.0" cy="202.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="484.4" cy="228.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="485.3" cy="215.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="488.8" cy="206.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="489.5" cy="224.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="493.3" cy="210.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="496.3" cy="219.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="497.2" cy="202.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="500.7" cy="228.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="514.5" cy="215.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="514.9" cy="206.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="517.4" cy="224.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="520.1" cy="210.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="521.2" cy="219.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="521.5" cy="202.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="530.4" cy="228.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="531.6" cy="215.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="539.3" cy="206.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="555.8" cy="224.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="556.9" cy="210.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<line x1="24" y1="238.0" x2="736" y2="238.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="238.0" y="259.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Work in C modules (Go translations)</text>
+<text x="238.0" y="274.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">14 benchmarks · mean 1.92</text>
+<line x1="529.6" y1="244.0" x2="529.6" y2="278.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="467.7" cy="261.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="485.0" cy="252.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="487.9" cy="270.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="519.7" cy="256.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="524.1" cy="265.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="524.9" cy="248.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="528.9" cy="274.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="531.1" cy="261.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="537.0" cy="252.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="546.7" cy="270.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="547.6" cy="256.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="548.7" cy="265.5" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="561.0" cy="248.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="603.5" cy="274.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<line x1="24" y1="284.0" x2="736" y2="284.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="238.0" y="305.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Start-up</text>
+<text x="238.0" y="320.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">2 benchmarks · mean 1.33</text>
+<line x1="479.3" y1="290.0" x2="479.3" y2="324.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="462.9" cy="307.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="495.7" cy="298.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<line x1="24" y1="330.0" x2="736" y2="330.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="238.0" y="351.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Different code on the two sides</text>
+<text x="238.0" y="366.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">6 benchmarks · mean 2.45</text>
+<line x1="562.7" y1="336.0" x2="562.7" y2="370.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="485.2" cy="353.0" r="4" fill="#8f8f8f" stroke="#ffffff" stroke-width="2"/>
+<circle cx="495.6" cy="344.0" r="4" fill="#8f8f8f" stroke="#ffffff" stroke-width="2"/>
+<circle cx="502.1" cy="362.0" r="4" fill="#8f8f8f" stroke="#ffffff" stroke-width="2"/>
+<circle cx="561.0" cy="348.5" r="4" fill="#8f8f8f" stroke="#ffffff" stroke-width="2"/>
+<circle cx="611.6" cy="357.5" r="4" fill="#8f8f8f" stroke="#ffffff" stroke-width="2"/>
+<circle cx="720.7" cy="340.0" r="4" fill="#8f8f8f" stroke="#ffffff" stroke-width="2"/>
+<text x="315.3" y="114.0" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="400" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">pidigits 0.40</text>
+<text x="711.7" y="344.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">coverage 7.81</text>
+</svg>

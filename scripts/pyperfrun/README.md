@@ -45,7 +45,8 @@ What it does, in order:
    `ratios.json` there.
 
 The summary has the geometric mean over the rows that ran on both, with and
-without `telco` (its `decimal` runs in pure Python on orochi, a ratio of tens).
+without `telco` (whose ratio was in the tens while orochi's `decimal` was
+the pure-Python one).
 `--previous` takes a results directory, a `results.json` or a ratios list (such
 as a `ratios.json`, or a file written by `--ratios-out`): the table gets the
 previous ratio and the change per row, and the summary compares the geometric
