@@ -448,8 +448,10 @@ type sslEngine struct {
 	pumpBuf []byte
 	pumpFed int
 
-	// noProtocols is set when the context enabled no protocol version.
+	// noProtocols is set when the context enabled no protocol version,
+	// noGroups when a client's groups give it none that it can offer.
 	noProtocols      bool
+	noGroups         bool
 	noProtocolsAlert sync.Once
 
 	// sendMu is held by the one thread that sends the outgoing BIO to the
@@ -518,17 +520,32 @@ var errSSLNoProtocols = errors.New("no protocols available")
 // SSLfatal sends when no protocol version is available.
 var sslProtocolVersionAlert = []byte{21, 3, 3, 0, 2, 2, 70}
 
+// errSSLNoSuitableGroups is tls_construct_ctos_supported_groups's
+// failure: the client has no group to offer for its versions.
+var errSSLNoSuitableGroups = errors.New("no suitable groups")
+
+// sslInternalErrorAlert is the fatal internal_error alert record that
+// SSLfatal sends before the ClientHello.
+var sslInternalErrorAlert = []byte{21, 3, 1, 0, 2, 2, 80}
+
 // checkProtocols fails a handshake that has no protocol version to offer
-// before it sends or reads anything, as tls_setup_handshake does, and
-// sends the alert SSLfatal sends with it.
+// before it sends or reads anything, as tls_setup_handshake does, or a
+// client's that has no group to offer, as its ClientHello's construction
+// does, and sends the alert SSLfatal sends with it.
 func (e *sslEngine) checkProtocols() error {
-	if !e.noProtocols {
-		return nil
+	switch {
+	case e.noProtocols:
+		e.noProtocolsAlert.Do(func() {
+			e.transport.Write(sslProtocolVersionAlert)
+		})
+		return errSSLNoProtocols
+	case e.noGroups:
+		e.noProtocolsAlert.Do(func() {
+			e.transport.Write(sslInternalErrorAlert)
+		})
+		return errSSLNoSuitableGroups
 	}
-	e.noProtocolsAlert.Do(func() {
-		e.transport.Write(sslProtocolVersionAlert)
-	})
-	return errSSLNoProtocols
+	return nil
 }
 
 func sslALPNProtocols(wire []byte) []string {
@@ -545,18 +562,77 @@ func sslALPNProtocols(wire []byte) []string {
 	return out
 }
 
-func sslNamedCurve(name string) (tls.CurveID, bool) {
-	switch name {
-	case "prime256v1":
-		return tls.CurveP256, true
-	case "secp384r1":
-		return tls.CurveP384, true
-	case "secp521r1":
-		return tls.CurveP521, true
-	case "X25519":
-		return tls.X25519, true
+// sslTLSGroups are the groups that SSL_CTX_set1_groups takes by NID
+// (ssl/t1_lib.c's nid_to_group), by the short name of the NID, with their
+// TLS code points.
+var sslTLSGroups = map[string]tls.CurveID{
+	"sect163k1":                            1,
+	"sect163r1":                            2,
+	"sect163r2":                            3,
+	"sect193r1":                            4,
+	"sect193r2":                            5,
+	"sect233k1":                            6,
+	"sect233r1":                            7,
+	"sect239k1":                            8,
+	"sect283k1":                            9,
+	"sect283r1":                            10,
+	"sect409k1":                            11,
+	"sect409r1":                            12,
+	"sect571k1":                            13,
+	"sect571r1":                            14,
+	"secp160k1":                            15,
+	"secp160r1":                            16,
+	"secp160r2":                            17,
+	"secp192k1":                            18,
+	"prime192v1":                           19,
+	"secp224k1":                            20,
+	"secp224r1":                            21,
+	"secp256k1":                            22,
+	"prime256v1":                           23,
+	"secp384r1":                            24,
+	"secp521r1":                            25,
+	"brainpoolP256r1":                      26,
+	"brainpoolP384r1":                      27,
+	"brainpoolP512r1":                      28,
+	"X25519":                               29,
+	"X448":                                 30,
+	"brainpoolP256r1tls13":                 31,
+	"brainpoolP384r1tls13":                 32,
+	"brainpoolP512r1tls13":                 33,
+	"id-tc26-gost-3410-2012-256-paramSetA": 34,
+	"id-tc26-gost-3410-2012-256-paramSetB": 35,
+	"id-tc26-gost-3410-2012-256-paramSetC": 36,
+	"id-tc26-gost-3410-2012-256-paramSetD": 37,
+	"id-tc26-gost-3410-2012-512-paramSetA": 38,
+	"id-tc26-gost-3410-2012-512-paramSetB": 39,
+	"id-tc26-gost-3410-2012-512-paramSetC": 40,
+	"ffdhe2048":                            256,
+	"ffdhe3072":                            257,
+	"ffdhe4096":                            258,
+	"ffdhe6144":                            259,
+	"ffdhe8192":                            260,
+}
+
+// sslHasECDHESuite reports whether one of the TLS 1.2 suites ids uses
+// ECDHE, which use_ecc looks for.
+func sslHasECDHESuite(ids []uint16) bool {
+	for _, id := range ids {
+		for _, c := range sslOpenSSLCiphers {
+			if c.id == id && c.mkey&sslkECDHE != 0 {
+				return true
+			}
+		}
 	}
-	return 0, false
+	return false
+}
+
+// sslGoGroup reports whether crypto/tls implements the group.
+func sslGoGroup(id tls.CurveID) bool {
+	switch id {
+	case tls.CurveP256, tls.CurveP384, tls.CurveP521, tls.X25519:
+		return true
+	}
+	return false
 }
 
 // sslCipherSuiteIDs is the crypto/tls cipher suite list of an OpenSSL
@@ -634,9 +710,16 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 			}
 		}
 	}
-	if ecdhCurve != "" {
-		if id, ok := sslNamedCurve(ecdhCurve); ok {
-			cfg.CurvePreferences = []tls.CurveID{id}
+	if id, ok := sslTLSGroups[ecdhCurve]; ok {
+		// set_ecdh_curve made it the only group (SSL_CTX_set1_groups).
+		// crypto/tls leaves out a group it does not implement, as OpenSSL
+		// does one that no provider offers (tls_valid_group), so it then
+		// has none: a client fails before its ClientHello, unless it would
+		// send no supported_groups (tls_construct_ctos_supported_groups),
+		// and a server finds no group or ECDHE cipher in common.
+		cfg.CurvePreferences = []tls.CurveID{id}
+		if !serverSide && !sslGoGroup(id) && (maxWire >= tls.VersionTLS13 || sslHasECDHESuite(cfg.CipherSuites)) {
+			e.noGroups = true
 		}
 	}
 	if serverSide {
@@ -974,6 +1057,10 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 		fillAndSetSSLError(ts, state, NULL, 1, "no protocols available", "SSL", "NO_PROTOCOLS_AVAILABLE", -1, "", line)
 		return
 	}
+	if errors.Is(err, errSSLNoSuitableGroups) {
+		fillAndSetSSLError(ts, state, NULL, 1, "no suitable groups", "SSL", "NO_SUITABLE_GROUPS", -1, "", line)
+		return
+	}
 	var hdrErr *sslRecordHeaderError
 	if errors.As(err, &hdrErr) {
 		fillAndSetSSLError(ts, state, NULL, 1, hdrErr.text, "SSL", hdrErr.reason, -1, "", line)
@@ -1019,6 +1106,12 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 	if strings.HasPrefix(msg, "tls: no cipher suite supported by both client and server") {
 		errstr = "no shared cipher"
 		reason = "NO_SHARED_CIPHER"
+	}
+	if msg == "tls: no key exchanges supported by both client and server" {
+		// A TLS 1.3 server with no group in common with the client
+		// (tls_parse_ctos_key_share's caller).
+		errstr = "no suitable key share"
+		reason = "NO_SUITABLE_KEY_SHARE"
 	}
 	if strings.Contains(msg, "remote error:") {
 		alertName := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(msg, "remote error: tls:")))

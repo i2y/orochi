@@ -769,26 +769,41 @@ func sslContextSetECDHCurve(ts *ThreadState, self, nameV Value) Value {
 	if PyUnicode_FSConverter(ts, nameV, &nameBytes) == 0 {
 		return NULL
 	}
-	// crypto/tls chooses from its fixed supported curve set, which the
-	// context only records (OpenSSL's OBJ_sn2nid knows more names than
-	// crypto/tls has curves).
+	// OBJ_sn2nid takes the short name of any object; SSL_CTX_set1_groups
+	// then takes only those of TLS groups, without an error of its own.
 	name := PyBytes_AS_STRING(nameBytes)
-	switch name {
-	case "prime256v1", "secp384r1", "secp521r1", "X25519":
-		ctx := sslContextCast(self)
-		ctx.mu.Lock()
-		ctx.ecdhCurve = name
-		ctx.mu.Unlock()
-		return Py_None
-	case "secp256k1":
-		// crypto/tls never offered secp256k1. OpenSSL builds in the
-		// curated-curve configuration accept the name but cannot use it;
-		// storing nothing keeps later handshakes unrestricted.
-		return Py_None
-	default:
+	if sslOBJsn2nid(name) == 0 {
 		PyErr_Format(ts, PyExc_ValueError, "unknown elliptic curve name %R", nameV)
 		return NULL
 	}
+	if _, ok := sslTLSGroups[name]; !ok {
+		fillAndSetSSLError(ts, ssl_get_state(ts), NULL, 0, "unknown error (0x0)", "", "", -1, "", 4659)
+		return NULL
+	}
+	ctx := sslContextCast(self)
+	ctx.mu.Lock()
+	ctx.ecdhCurve = name
+	ctx.mu.Unlock()
+	return Py_None
+}
+
+var (
+	sslSNToNIDOnce sync.Once
+	sslSNToNID     map[string]int
+)
+
+// sslOBJsn2nid is OBJ_sn2nid: the NID of the object whose short name is
+// sn, 0 if none.
+func sslOBJsn2nid(sn string) int {
+	sslSNToNIDOnce.Do(func() {
+		sslSNToNID = make(map[string]int, len(sslOIDByNID))
+		for nid, info := range sslOIDByNID {
+			if old, ok := sslSNToNID[info.shortName]; !ok || nid < old {
+				sslSNToNID[info.shortName] = nid
+			}
+		}
+	})
+	return sslSNToNID[sn]
 }
 
 // sslContextSetPSKClientCallback and sslContextSetPSKServerCallback are the

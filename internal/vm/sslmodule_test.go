@@ -1054,3 +1054,60 @@ for d in c.context.get_ciphers():
     print(d['name'], d['protocol'], d['description'])
 `)
 }
+
+// set_ecdh_curve takes the short name of an object (OBJ_sn2nid), else
+// raises ValueError, and SSL_CTX_set1_groups then takes it only as a TLS
+// group: another object fails with an SSLError without reason. The group
+// becomes the context's only one: a client whose group it cannot offer
+// fails before its ClientHello with NO_SUITABLE_GROUPS and an
+// internal_error alert, and a server that shares no group with the client
+// fails with NO_SUITABLE_KEY_SHARE.
+func TestSSLSetECDHCurveSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+for n in ['prime256v1', 'secp256r1', 'P-256', 'secp384r1', 'secp521r1', 'X25519', 'x25519', 'X448',
+          'secp224r1', 'brainpoolP256r1', 'brainpoolP256r1tls13', 'secp256k1', 'prime192v1', 'sect163k1',
+          'ffdhe2048', 'id-tc26-gost-3410-2012-256-paramSetA', 'sha256', 'SHA256', 'RSA', 'CN', 'ED25519',
+          'prime239v1', 'secp112r1', 'UNDEF', '']:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        ctx.set_ecdh_curve(n)
+        print(repr(n), 'OK')
+    except Exception as e:
+        print(repr(n), type(e).__name__, e.args, getattr(e, 'library', None), getattr(e, 'reason', None))
+def run(ccurve, scurve, version=None, show_server=True):
+    cc, sc = contexts(version)
+    if ccurve:
+        cc.set_ecdh_curve(ccurve)
+    if scurve:
+        sc.set_ecdh_curve(scurve)
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    res = {}
+    for i in range(10):
+        for name, o, outp, other in (('client', c, co, si), ('server', s, so, ci)):
+            if name in res:
+                continue
+            try:
+                o.do_handshake()
+                res[name] = 'ok %s' % o.version()
+            except ssl.SSLWantReadError:
+                pass
+            except ssl.SSLError as e:
+                res[name] = '%s %s' % (e.reason, outp.pending and outp.read(outp.pending).hex())
+            if outp.pending:
+                other.write(outp.read())
+        if len(res) == 2 or not show_server and 'client' in res:
+            break
+    if not show_server:
+        res.pop('server', None)
+    print(ccurve, scurve, version, sorted(res.items()))
+run('prime256v1', None)
+run('X25519', 'X25519', ssl.TLSVersion.TLSv1_2)
+run('secp384r1', 'secp384r1')
+run('prime256v1', 'secp384r1')
+run(None, 'secp224r1')
+run('secp224r1', None, show_server=False)
+run('brainpoolP256r1', None, show_server=False)
+`)
+}
