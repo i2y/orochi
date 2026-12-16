@@ -14,6 +14,8 @@ import (
 	"weak"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // fileutilsPipe returns the descriptors of a new pipe, closed when the test
@@ -191,12 +193,8 @@ print(os.sysconf("SC_CLK_TCK"))
 // fileutilsHaveCPython reports whether cpython(t) finds CPython 3.14,
 // without skipping the test.
 func fileutilsHaveCPython(t *testing.T) bool {
-	path := os.Getenv("OROCHI_CPYTHON")
-	if path == "" {
-		path = "/opt/homebrew/bin/python3"
-	}
-	out, err := exec.Command(path, "-c", "import sys; print(sys.version_info[:2] == (3, 14))").Output()
-	return err == nil && strings.TrimSpace(string(out)) == "True"
+	_, ok := cpytest.Lookup()
+	return ok
 }
 
 func TestFileutilsErrors(t *testing.T) {

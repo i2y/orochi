@@ -11,20 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/pyerr"
 )
 
 func oraclePython(t *testing.T) string {
 	t.Helper()
-	path := os.Getenv("OROCHI_CPYTHON")
-	if path == "" {
-		path = "/opt/homebrew/bin/python3"
-	}
-	out, err := exec.Command(path, "-I", "-B", "-c", "import sys; print(sys.version_info[:2]==(3,14))").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "True" {
-		t.Skip("CPython 3.14 oracle not available")
-	}
-	return path
+	return cpytest.Path(t)
 }
 
 type oracleError struct {

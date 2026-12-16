@@ -108,19 +108,11 @@ func testPythonpathEnv() string {
 	return "PYTHONPATH=" + testStdlibDir
 }
 
-// cpython returns the path of CPython 3.14 (OROCHI_CPYTHON, else
-// /opt/homebrew/bin/python3), skipping the test when there is none.
+// cpython returns the path of CPython 3.14 (see package cpytest),
+// skipping the test when there is none.
 func cpython(t testing.TB) string {
 	t.Helper()
-	path := os.Getenv("OROCHI_CPYTHON")
-	if path == "" {
-		path = "/opt/homebrew/bin/python3"
-	}
-	out, err := exec.Command(path, "-c", "import sys; print(sys.version_info[:2] == (3, 14))").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "True" {
-		t.Skip("CPython 3.14 not found")
-	}
-	return path
+	return cpytest.Path(t)
 }
 
 // runCPython runs the Python source src with CPython 3.14 and returns its

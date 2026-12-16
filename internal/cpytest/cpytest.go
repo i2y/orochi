@@ -44,6 +44,13 @@ func find() {
 	}
 }
 
+// Lookup returns the CPython 3.14 interpreter and true, or "" and false
+// when there is none.
+func Lookup() (string, bool) {
+	once.Do(find)
+	return path, path != ""
+}
+
 // Path returns the CPython 3.14 interpreter, or skips t when there is none.
 func Path(t testing.TB) string {
 	t.Helper()
