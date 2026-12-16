@@ -107,7 +107,7 @@ type _signals_runtime_state struct {
 	trips     atomic.Uint64
 	eintrs    atomic.Uint64
 	eventMu   sync.Mutex
-	event     chan struct{}
+	event     atomic.Pointer[chan struct{}]
 
 	// orochi: the run's interrupt fd (signalmodule_eintr.go): the read and
 	// write ends of a pipe (-1 when there is none), the identity of each,
@@ -117,6 +117,14 @@ type _signals_runtime_state struct {
 	intrfd      [2]int
 	intrid      [2]fd_identity
 	intrDrained uint64
+}
+
+// interp_signals is what an interpreter keeps of the signals of its run:
+// the run's signal state, while the run is a run of the hub, for the
+// interpreter that initialized them (sighub_register), so that
+// sighub_state finds it without looking it up.
+type interp_signals struct {
+	state atomic.Pointer[_signals_runtime_state]
 }
 
 // _signals_RUNTIME_INIT gives state its initial values (C's static

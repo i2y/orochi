@@ -104,6 +104,10 @@ func _PyOS_IsMainThread(ts *ThreadState) int {
 	return 0
 }
 
+// interp_signals is what an interpreter keeps of the signals of its run:
+// nothing here.
+type interp_signals struct{}
+
 // _PyOS_SignalEvent returns the channel that a signal of the run of ts
 // closes: nil here, as no signal comes (see signalmodule_unix.go).
 func _PyOS_SignalEvent(ts *ThreadState) <-chan struct{} {

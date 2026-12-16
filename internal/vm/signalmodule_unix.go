@@ -415,9 +415,17 @@ func sighub_go_handler() uintptr {
 
 // sighub_state returns the signal state of the run of interp, or nil
 // when interp belongs to no run or its run's signals are not initialized
-// (C's _PyRuntime.signals; see the top of signalmodule.go).
+// (C's _PyRuntime.signals; see the top of signalmodule.go). The
+// interpreter that initialized them keeps it (interp_signals); the others
+// look it up.
 func sighub_state(interp *Interpreter) *_signals_runtime_state {
-	if interp == nil || interp.config.runtime == nil {
+	if interp == nil {
+		return nil
+	}
+	if state := interp.signals.state.Load(); state != nil {
+		return state
+	}
+	if interp.config.runtime == nil {
 		return nil
 	}
 	key := weak.Make(interp.config.runtime)
@@ -449,6 +457,7 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 	}
 	sighub.runs[key] = state
 	sighub.runsMu.Unlock()
+	tstate.interp.signals.state.Store(state)
 	// A run that is dropped without _PySignal_Fini leaves the hub when it
 	// is collected.
 	runtime.AddCleanup(rt, func(key weak.Pointer[_PyRuntimeState]) {
@@ -486,6 +495,9 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 	sighub.runsMu.Lock()
 	delete(sighub.runs, key)
 	sighub.runsMu.Unlock()
+	if interp := state.interp.Value(); interp != nil {
+		interp.signals.state.CompareAndSwap(state, nil)
+	}
 	for sig := 1; sig < Py_NSIG; sig++ {
 		if kept.has(sig) {
 			sighub_apply(sig)
@@ -808,21 +820,27 @@ func sighub_setrestart(sig int, flag bool) {
 // signal_event returns the event of the run of state: a channel that is
 // closed when the hub trips a signal for the run or keeps one pending.
 func (state *_signals_runtime_state) signal_event() <-chan struct{} {
+	// A wait that takes the event as fire_event closes it wakes at once,
+	// as it must: the event is read without the mutex.
+	if p := state.event.Load(); p != nil {
+		return *p
+	}
 	state.eventMu.Lock()
 	defer state.eventMu.Unlock()
-	if state.event == nil {
-		state.event = make(chan struct{})
+	if p := state.event.Load(); p != nil {
+		return *p
 	}
-	return state.event
+	ch := make(chan struct{})
+	state.event.Store(&ch)
+	return ch
 }
 
 // fire_event closes the event of the run of state.
 func (state *_signals_runtime_state) fire_event() {
 	state.eventMu.Lock()
 	defer state.eventMu.Unlock()
-	if state.event != nil {
-		close(state.event)
-		state.event = nil
+	if p := state.event.Swap(nil); p != nil {
+		close(*p)
 	}
 }
 

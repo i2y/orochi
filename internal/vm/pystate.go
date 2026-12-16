@@ -92,6 +92,10 @@ type Interpreter struct {
 	// (__main__), else nil (CPython's interp->threads.main).
 	threadsMain atomic.Pointer[ThreadState]
 
+	// signals is what the interpreter keeps of the signals of its run
+	// (signalmodule.go).
+	signals interp_signals
+
 	// faulthandler is the state of the faulthandler module of the
 	// interpreter (CPython's _PyRuntime.faulthandler,
 	// faulthandlermodule.go), nil until the module is used.
