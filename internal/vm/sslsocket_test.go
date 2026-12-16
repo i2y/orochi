@@ -6,6 +6,10 @@ package vm
 // TCP connections only.
 
 import (
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -239,7 +243,29 @@ for chunk in [b'', b'22', b'0 s']:
 // gets the signal of the second part in its poll() for real.
 func TestSSLSocketEINTRSameAsCPython(t *testing.T) {
 	var sends, recvs atomic.Int64
+	// Dumps of the goroutines of the TLS code during orochi's run, which
+	// starts with the hook's first call (CPython never calls it), for the
+	// log of a failure: where a pump or an engine waits shows in them.
+	var dumpMu sync.Mutex
+	var dumps []string
+	var startDumps sync.Once
+	stopDumps := make(chan struct{})
+	dumping := func() {
+		for i := 1; i <= 6; i++ {
+			select {
+			case <-stopDumps:
+				return
+			case <-time.After(3 * time.Second):
+			}
+			buf := make([]byte, 1<<20)
+			buf = buf[:runtime.Stack(buf, true)]
+			dumpMu.Lock()
+			dumps = append(dumps, fmt.Sprintf("after %d s:\n%s", 3*i, sslGoroutines(string(buf))))
+			dumpMu.Unlock()
+		}
+	}
 	hook := func(call string) bool {
+		startDumps.Do(func() { go dumping() })
 		switch call {
 		case "poll":
 			time.Sleep(2 * time.Millisecond)
@@ -269,18 +295,26 @@ def transfer(mode, timeout):
     ss.settimeout(10)
     cs.settimeout(timeout)
     report = []
+    # The times of the steps, which a failure prints.
+    t0 = time.monotonic()
+    steps = []
+    def step(name):
+        steps.append((name, round(time.monotonic() - t0, 2)))
     def server():
         try:
             ss.do_handshake()
+            step('server handshake')
             got = 0
             while got < 300000:
                 d = ss.recv(65536)
                 if not d:
                     break
                 got += len(d)
+            step('server received')
             ss.sendall(b's' * 200000)
             report.append(got)
         except Exception as e:
+            step('server failed')
             report.append((type(e).__name__, str(e)))
             # Unblock the client at once instead of hanging the test.
             socket.socket.shutdown(ss, socket.SHUT_RDWR)
@@ -298,7 +332,9 @@ def transfer(mode, timeout):
                 got += len(nb_call(cs, lambda: cs.recv(65536)))
         else:
             cs.do_handshake()
+            step('client handshake')
             cs.sendall(b'c' * 300000)
+            step('client sent')
             got = 0
             while got < 200000:
                 d = cs.recv(65536)
@@ -307,10 +343,13 @@ def transfer(mode, timeout):
                 got += len(d)
         print(mode, 'client got', got, cs.version())
     except Exception as e:
+        step('client failed')
         print(mode, 'client', type(e).__name__, e)
         socket.socket.shutdown(cs, socket.SHUT_RDWR)
     t.join(30)
     print(mode, 'server got', report)
+    if any(name.endswith('failed') for name, _ in steps):
+        print(mode, 'steps', steps)
     cs.close()
     ss.close()
 
@@ -358,9 +397,35 @@ except Exception as e:
 cs.close()
 ss.close()
 `)
+	close(stopDumps)
 	if sends.Load() == 0 || recvs.Load() == 0 {
 		t.Errorf("the hook saw %d sends and %d recvs", sends.Load(), recvs.Load())
 	}
+	if t.Failed() {
+		dumpMu.Lock()
+		for _, d := range dumps {
+			t.Logf("the goroutines of the TLS code %s", d)
+		}
+		dumpMu.Unlock()
+	}
+}
+
+// sslGoroutines keeps the goroutines of a dump of all of them that run
+// the TLS code, each in its first 40 lines.
+func sslGoroutines(dump string) string {
+	var b strings.Builder
+	for _, g := range strings.Split(dump, "\n\n") {
+		if !strings.Contains(g, "/internal/vm.ssl") && !strings.Contains(g, "/internal/vm.(*ssl") && !strings.Contains(g, "crypto/tls.") {
+			continue
+		}
+		lines := strings.Split(g, "\n")
+		if len(lines) > 40 {
+			lines = append(lines[:40], "\t...")
+		}
+		b.WriteString(strings.Join(lines, "\n"))
+		b.WriteString("\n\n")
+	}
+	return b.String()
 }
 
 // An SSL_write during the handshake takes no data (ssl3_write_bytes runs
