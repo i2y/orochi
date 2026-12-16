@@ -128,6 +128,27 @@ func sslPumpCompleteRecord(pumpBuf []byte) []byte {
 	return pumpBuf
 }
 
+// feedPumpBuf passes the record being read in pumpBuf to the engine: its
+// header as soon as it is complete, and its body once that is complete.
+// ssl3_get_record reads and checks the header before it reads the body,
+// so a peer that does not speak TLS, such as a server sending a plaintext
+// banner, fails the handshake at once instead of leaving it waiting for
+// the body the header seems to announce. The engine checks the header
+// before it asks for more, so the body is read only after that.
+func (e *sslEngine) feedPumpBuf() {
+	if e.pumpFed == 0 && len(e.pumpBuf) >= 5 {
+		sslBIOWriteBytes(e.transport.inbio, e.pumpBuf[:5])
+		e.pumpFed = 5
+	}
+	if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
+		if len(rec) > e.pumpFed {
+			sslBIOWriteBytes(e.transport.inbio, rec[e.pumpFed:])
+		}
+		e.pumpBuf = e.pumpBuf[:0]
+		e.pumpFed = 0
+	}
+}
+
 func sslRaisePumpTimeout(ts *ThreadState, kind sslOpKind, wantWrite bool) {
 	if kind == sslOpHandshake {
 		PyErr_SetString(ts, PyExc_TimeoutError, "_ssl.c:1064: The handshake operation timed out")
@@ -280,8 +301,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		}
 		if feeding {
 			if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
-				sslBIOWriteBytes(e.transport.inbio, rec)
-				e.pumpBuf = e.pumpBuf[:0]
+				e.feedPumpBuf()
 				e.pumpMu.Unlock()
 				continue
 			}
@@ -292,18 +312,16 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			n, errno := sslRawRecv(ts, sock, buf[:need])
 			if n > 0 {
 				e.pumpBuf = append(e.pumpBuf, buf[:n]...)
-				if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
-					sslBIOWriteBytes(e.transport.inbio, rec)
-					e.pumpBuf = e.pumpBuf[:0]
-				}
+				e.feedPumpBuf()
 				e.pumpMu.Unlock()
 				continue
 			}
 			if n == 0 {
-				if len(e.pumpBuf) != 0 {
-					sslBIOWriteBytes(e.transport.inbio, e.pumpBuf)
-					e.pumpBuf = e.pumpBuf[:0]
+				if len(e.pumpBuf) > e.pumpFed {
+					sslBIOWriteBytes(e.transport.inbio, e.pumpBuf[e.pumpFed:])
 				}
+				e.pumpBuf = e.pumpBuf[:0]
+				e.pumpFed = 0
 				sslBIOWriteEOF(e.transport.inbio)
 				e.pumpMu.Unlock()
 				continue

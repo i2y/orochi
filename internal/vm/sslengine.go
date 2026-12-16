@@ -167,6 +167,58 @@ type sslMemoryTransport struct {
 	closed    chan struct{}
 	closeOnce sync.Once
 	eofHit    atomic.Bool
+
+	// firstChecked is set once the header of the first record has been
+	// checked; headerErr is the error of a header that failed the check.
+	firstChecked bool
+	headerErr    error
+}
+
+// sslRecordHeaderError is a record header that OpenSSL's record layer
+// rejects: reason and text are the error it reports.
+type sslRecordHeaderError struct {
+	reason, text string
+}
+
+func (e *sslRecordHeaderError) Error() string { return e.text }
+
+// sslCheckFirstRecordHeader checks the header of the first record as
+// OpenSSL's record layer does before it reads the body (ssl3_get_record,
+// tls_default_validate_record_header). A peer that does not speak TLS
+// fails here at once, without an alert, and errors that come with an
+// alert are reported as RECORD_LAYER_FAILURE (the alert is SSLfatal's).
+// alert is the alert to send, nil if none.
+func sslCheckFirstRecordHeader(hdr []byte, serverSide bool) (err error, alert []byte) {
+	if serverSide && hdr[0]&0x80 != 0 && hdr[2] == 1 {
+		// An SSLv2 format ClientHello, which has its own header.
+		return nil, nil
+	}
+	if hdr[1] != 3 {
+		// Not even the major version of SSLv3 and TLS.
+		for _, method := range []string{"GET ", "POST ", "HEAD ", "PATCH", "OPTIO", "DELET", "TRACE", "PUT "} {
+			if strings.HasPrefix(string(hdr), method) {
+				return &sslRecordHeaderError{"HTTP_REQUEST", "http request"}, nil
+			}
+		}
+		if strings.HasPrefix(string(hdr), "CONNE") {
+			return &sslRecordHeaderError{"HTTPS_PROXY_REQUEST", "https proxy request"}, nil
+		}
+		return &sslRecordHeaderError{"WRONG_VERSION_NUMBER", "wrong version number"}, nil
+	}
+	version := byte(3)
+	if !serverSide {
+		version = 1
+	}
+	if int(hdr[3])<<8|int(hdr[4]) > 16384 {
+		// Longer than a record that is not encrypted can be.
+		return &sslRecordHeaderError{"RECORD_LAYER_FAILURE", "record layer failure"}, []byte{21, 3, version, 0, 2, 2, 22}
+	}
+	if hdr[0] != 22 && hdr[0] != 21 {
+		// Neither a handshake nor an alert, which ssl3_read_bytes rejects
+		// with an unexpected_message alert.
+		return &sslRecordHeaderError{"UNEXPECTED_MESSAGE", "unexpected message"}, []byte{21, 3, version, 0, 2, 2, 10}
+	}
+	return nil, nil
 }
 
 func (t *sslMemoryTransport) inputGeneration() uint64 {
@@ -177,9 +229,31 @@ func (t *sslMemoryTransport) inputGeneration() uint64 {
 }
 
 func (t *sslMemoryTransport) Read(p []byte) (int, error) {
+	if t.headerErr != nil {
+		return 0, t.headerErr
+	}
 	for {
 		t.inbio.mu.Lock()
-		if sslBIOPendingLocked(t.inbio) != 0 {
+		pending := sslBIOPendingLocked(t.inbio)
+		if !t.firstChecked && pending != 0 {
+			if pending >= 5 {
+				t.firstChecked = true
+				hdr := t.inbio.buf[t.inbio.off : t.inbio.off+5]
+				serverSide := t.engine != nil && t.engine.serverSide
+				if err, alert := sslCheckFirstRecordHeader(hdr, serverSide); err != nil {
+					t.inbio.mu.Unlock()
+					t.headerErr = err
+					if alert != nil {
+						t.Write(alert)
+					}
+					return 0, err
+				}
+			} else if !t.inbio.eofWritten {
+				// Wait for the whole header of the first record.
+				pending = 0
+			}
+		}
+		if pending != 0 {
 			n := copy(p, t.inbio.buf[t.inbio.off:])
 			sslBIOConsumeLocked(t.inbio, n)
 			t.inbio.mu.Unlock()
@@ -333,8 +407,11 @@ type sslEngine struct {
 	plainOff      int
 	afterPlainErr error
 
+	// pumpBuf holds the record the socket pump is reading, of which the
+	// first pumpFed bytes are in the input BIO already.
 	pumpMu  sync.Mutex
 	pumpBuf []byte
+	pumpFed int
 
 	// noProtocols is set when the context enabled no protocol version.
 	noProtocols      bool
@@ -849,6 +926,21 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 	if errors.Is(err, errSSLNoProtocols) {
 		fillAndSetSSLError(ts, state, NULL, 1, "no protocols available", "SSL", "NO_PROTOCOLS_AVAILABLE", -1, "", line)
 		return
+	}
+	var hdrErr *sslRecordHeaderError
+	if errors.As(err, &hdrErr) {
+		fillAndSetSSLError(ts, state, NULL, 1, hdrErr.text, "SSL", hdrErr.reason, -1, "", line)
+		return
+	}
+	var goHdrErr tls.RecordHeaderError
+	if errors.As(err, &goHdrErr) {
+		switch {
+		case strings.HasPrefix(goHdrErr.Msg, "received record with version"),
+			strings.HasPrefix(goHdrErr.Msg, "oversized record received"):
+			// Record layer errors that come with an alert.
+			fillAndSetSSLError(ts, state, NULL, 1, "record layer failure", "SSL", "RECORD_LAYER_FAILURE", -1, "", line)
+			return
+		}
 	}
 	var verr *sslCertVerifyError
 	if errors.As(err, &verr) {

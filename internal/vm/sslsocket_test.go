@@ -148,3 +148,77 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
         cs.close(); ss.close()
 `)
 }
+
+// OpenSSL checks the header of the first record before it reads the body,
+// so a peer that does not speak TLS, such as a server sending a plaintext
+// banner or a client sending an HTTP request, fails the handshake at once,
+// with the reason of tls_default_validate_record_header, whether the
+// record comes from a socket or a memory BIO.
+func TestSSLFirstRecordHeaderSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+import time
+def records(data):
+    out = []
+    while len(data) >= 5:
+        n = 5 + (data[3] << 8 | data[4])
+        out.append(data[:n])
+        data = data[n:]
+    return out
+def sent_after(b, skip):
+    # What the side under test sent, less its first 'skip' records.
+    b.settimeout(5)
+    data = b''
+    while True:
+        try:
+            d = b.recv(65536)
+        except OSError:
+            break
+        if not d:
+            break
+        data += d
+    return [r.hex() for r in records(data)[skip:]]
+cc, sc = sock_contexts()
+for banner in [b'220 smtp.example.com ESMTP ready\r\n', b'HTTP/1.1 400 Bad Request\r\n\r\n',
+               b'\x16\x02\x00\x00\x05hello', b'\x17\x03\x03\x00\x02hi', b'\x16\x03\x03\x40\x01']:
+    a, b = socket.socketpair()
+    b.sendall(banner)
+    a.settimeout(3)
+    cs = cc.wrap_socket(a, server_hostname='localhost', do_handshake_on_connect=False)
+    t0 = time.monotonic()
+    try:
+        cs.do_handshake()
+        r = 'OK'
+    except (ssl.SSLError, OSError) as e:
+        r = '%s %s' % (type(e).__name__, getattr(e, 'reason', e))
+    fast = time.monotonic() - t0 < 2
+    cs.close()
+    print('client', banner[:5], r, fast, sent_after(b, 1))
+    b.close()
+for request in [b'GET / HTTP/1.1\r\nHost: x\r\n\r\n', b'CONNECT x:443 HTTP/1.1\r\n\r\n', b'PUT /x HTTP/1.1\r\n\r\n',
+                b'hello world\r\n', b'\x16\x03\x01\x40\x01', b'\x14\x03\x01\x00\x01\x01']:
+    a, b = socket.socketpair()
+    b.sendall(request)
+    a.settimeout(3)
+    ss = sc.wrap_socket(a, server_side=True, do_handshake_on_connect=False)
+    t0 = time.monotonic()
+    try:
+        ss.do_handshake()
+        r = 'OK'
+    except (ssl.SSLError, OSError) as e:
+        r = '%s %s' % (type(e).__name__, getattr(e, 'reason', e))
+    fast = time.monotonic() - t0 < 2
+    ss.close()
+    print('server', request[:5], r, fast, sent_after(b, 0))
+    b.close()
+# A memory BIO that receives the header a few bytes at a time.
+inc, out = ssl.MemoryBIO(), ssl.MemoryBIO()
+obj = cc.wrap_bio(inc, out, server_hostname='localhost')
+for chunk in [b'', b'22', b'0 s']:
+    inc.write(chunk)
+    try:
+        obj.do_handshake()
+        print('bio OK')
+    except ssl.SSLError as e:
+        print('bio', repr(chunk), type(e).__name__, e.reason)
+`)
+}
