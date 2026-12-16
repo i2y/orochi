@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 package vm
 
 import (

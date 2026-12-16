@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && !orochi_nossl
 
 // The Windows-only functions of _ssl: enum_certificates and enum_crls, a
 // translation of the `#ifdef _MSC_VER` block of Modules/_ssl.c of CPython

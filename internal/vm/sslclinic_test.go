@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 package vm
 
 // Differential tests of the Python-visible surface of _ssl against CPython

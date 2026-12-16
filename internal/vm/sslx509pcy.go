@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // A port of OpenSSL 3.6's certificate policy checking
 // (crypto/x509/pcy_cache.c: policy_cache_create, policy_cache_new,
 // ossl_policy_cache_set, ossl_policy_cache_find_data, policy_cache_set_int;

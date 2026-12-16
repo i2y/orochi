@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // Certificate decoding and ASN.1 object identifiers for _ssl.
 
 package vm

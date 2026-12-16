@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build (darwin || linux) && !orochi_nossl
 
 // Pumping between a Python socket and the memory BIOs of an SSL engine.
 // The engine sees OpenSSL-shaped non-blocking memory transport; this file

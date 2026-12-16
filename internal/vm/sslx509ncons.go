@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // A port of OpenSSL 3.6's name constraints checking
 // (crypto/x509/v3_ncons.c: the NAME_CONSTRAINTS and GENERAL_SUBTREE
 // templates, add_lengths, NAME_CONSTRAINTS_check, cn2dnsid,

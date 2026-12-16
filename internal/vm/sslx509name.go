@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // OpenSSL 3.6's canonical encoding of an X509_NAME, which X509_NAME_cmp
 // compares and X509_NAME_hash_ex hashes (crypto/x509/x_name.c,
 // x509_name_canon, asn1_string_canon and i2d_name_canon; crypto/x509/

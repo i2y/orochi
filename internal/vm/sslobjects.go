@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // Python-visible SSL object types other than SSLContext and MemoryBIO.
 
 package vm

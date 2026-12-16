@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 package vm
 
 // Differential tests of _ssl over SSLObject and MemoryBIO. The programs use

@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // The CRL object of OpenSSL 3.6's verifier (crypto/x509/x_crl.c: the
 // X509_CRL, X509_CRL_INFO and X509_REVOKED templates, crl_cb, setup_idp,
 // crl_set_issuers, X509_REVOKED_cmp, def_crl_verify,

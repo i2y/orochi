@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // The certificate object of OpenSSL 3.6's verifier: the parts of an X509
 // that d2i_X509 (crypto/x509/x_x509.c, through the templates of
 // crypto/asn1/tasn_dec.c) decodes, the extension cache of

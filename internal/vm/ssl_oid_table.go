@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // Generated from CPython/OpenSSL nid2obj on OpenSSL 3.x.
 
 package vm

@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // SSLContext certificate stores, private keys and cipher configuration.
 
 package vm

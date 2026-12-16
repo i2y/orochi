@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // A port of OpenSSL 3.6's certificate store and its loaders, for _ssl's
 // load_verify_locations, set_default_verify_paths, get_ca_certs and
 // cert_store_stats and for the verifier (sslx509vfy.go):

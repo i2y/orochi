@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !orochi_nossl
 
 package vm
 

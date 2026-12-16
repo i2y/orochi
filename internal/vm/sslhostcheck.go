@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 package vm
 
 // A port of OpenSSL 3.6's host name and IP address matching

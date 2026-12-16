@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // The argument parsing of the Python-visible surface of _ssl: a translation
 // of Modules/clinic/_ssl.c.h and Modules/_ssl/clinic/cert.c.h of CPython
 // 3.14.6, and of the hand-written getters and setters of Modules/_ssl.c and

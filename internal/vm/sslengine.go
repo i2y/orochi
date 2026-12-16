@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // The TLS engine of _ssl: crypto/tls over memory BIOs.
 //
 // TLS operations run on short-lived operation goroutines because tls.Conn is

@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // A port of OpenSSL 3.6's certificate chain verification
 // (crypto/x509/x509_vfy.c: X509_verify_cert, x509_verify_x509,
 // verify_chain, build_chain, get1_trusted_issuer, X509_STORE_CTX_get1_issuer,

@@ -1,3 +1,5 @@
+//go:build !orochi_nossl
+
 // Informational methods of _ssl sockets and context callback attributes.
 
 package vm
