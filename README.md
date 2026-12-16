@@ -338,9 +338,11 @@ available.
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns
   0. CPython's tests of such cycles (test_finalization, parts of test_gc)
   fail for this reason.
-- **Bytecode.** orochi compiles to its own register bytecode. `dis` shows
-  orochi's instructions, `co_code` is not CPython's, and the `.pyc` magic
-  number is orochi's own (compiled files are not shared with CPython).
+- **Bytecode.** orochi compiles to its own register bytecode: `co_code` is
+  not CPython's, and the `.pyc` magic number is orochi's own (compiled files
+  are not shared with CPython). Modules that decode `co_code` with CPython's
+  opcode table give wrong results: `dis` prints meaningless instructions, and
+  `modulefinder` finds no imports.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
   built into the binary.
