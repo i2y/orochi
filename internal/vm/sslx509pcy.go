@@ -19,6 +19,8 @@
 // sslx509vfy.go.
 //
 // orochi: how this differs from OpenSSL:
+//   - The extensions are read as certificates are (sslx509.go): lengths
+//     must be definite.
 //   - The policy qualifiers are decoded by their templates but not kept:
 //     nothing in _ssl reads them (they only reach the X509_POLICY_NODE
 //     accessors and the tree trace printing, which are not ported).

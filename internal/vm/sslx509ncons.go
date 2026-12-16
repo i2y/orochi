@@ -13,6 +13,8 @@
 // sslx509vfy.go.
 //
 // orochi: how this differs from OpenSSL:
+//   - The extension is read as certificates are (sslx509.go): lengths must
+//     be definite.
 //   - Strings are Go byte slices. Where the C code works on a NUL-ended copy
 //     (OPENSSL_strndup in nc_uri and nc_email_eai, strlen of the host) the
 //     copy stops at the first NUL octet here too.
