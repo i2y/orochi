@@ -1003,7 +1003,10 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 			return -1
 		}
 	}
-	if PyModule_AddStringConstant(ts, module, "OPENSSL_VERSION", "Go crypto/tls (OpenSSL 3.6.0 API compatibility)") < 0 ||
+	// OPENSSL_VERSION begins with "OpenSSL" and the version of
+	// OPENSSL_VERSION_INFO, as OpenSSL's own string does: test_ssl checks
+	// that, and urllib3 treats any other library as one that is not OpenSSL.
+	if PyModule_AddStringConstant(ts, module, "OPENSSL_VERSION", "OpenSSL 3.6.4 compatible (Go crypto/tls)") < 0 ||
 		PyModule_AddStringConstant(ts, module, "_DEFAULT_CIPHERS", "@SECLEVEL=2:ECDH+AESGCM:ECDH+CHACHA20:ECDH+AES:DHE+AES:!aNULL:!eNULL:!aDSS:!SHA1:!AESCCM") < 0 ||
 		PyModule_Add(ts, module, "OPENSSL_VERSION_INFO", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(4), MakeInt(0))) < 0 ||
 		PyModule_Add(ts, module, "_OPENSSL_API_VERSION", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(3), MakeInt(0))) < 0 {

@@ -455,7 +455,7 @@ available.
   name has one. Some
   alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
   `internal_error` for an exception in `sni_callback`.
-  `ssl.OPENSSL_VERSION` is `Go crypto/tls (OpenSSL 3.6.0 API compatibility)`.
+  `ssl.OPENSSL_VERSION` is `OpenSSL 3.6.4 compatible (Go crypto/tls)`.
 - **Not implemented.** The modules listed above, and some `sys` facilities
   (for example `sys._settraceallthreads`).
 - **Asyncio.** Futures and tasks are not finalizers, so
