@@ -1285,3 +1285,26 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
     after('bad record client', c)
 `)
 }
+
+// A fatal alert from the peer fails with OpenSSL's reason for its number
+// (SSL_AD_REASON_OFFSET plus the number), which an alert OpenSSL does not
+// know has none of.
+func TestSSLReceivedAlertReasonsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+for n in (1, 10, 20, 21, 22, 30, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 60, 70, 71, 80,
+          86, 90, 99, 100, 109, 110, 111, 112, 113, 114, 115, 116, 120, 121, 200, 255):
+    cc, sc = contexts()
+    ci, co = ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    try:
+        c.do_handshake()
+    except ssl.SSLWantReadError:
+        pass
+    ci.write(bytes([21, 3, 3, 0, 2, 2, n]))
+    try:
+        c.do_handshake()
+        print(n, 'OK')
+    except ssl.SSLError as e:
+        print(n, type(e).__name__, e.library, e.reason, e.args)
+`)
+}

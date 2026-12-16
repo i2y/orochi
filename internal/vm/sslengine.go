@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -562,10 +563,10 @@ func (e *sslEngine) raiseError(ts *ThreadState, state *sslmoduleState, err error
 	if sslErrorIsFatal(err) {
 		// SSLfatal: the connection is in error from now on. A fatal alert
 		// of the peer also sets SSL_RECEIVED_SHUTDOWN (ssl3_read_bytes).
-		var opErr *net.OpError
+		_, alert := sslRemoteAlert(err)
 		e.stateMu.Lock()
 		e.failed = true
-		if errors.As(err, &opErr) && opErr.Op == "remote error" {
+		if alert {
 			e.receivedShutdown = true
 		}
 		e.stateMu.Unlock()
@@ -585,6 +586,61 @@ func (e *sslEngine) handshakeCipherSet(st tls.ConnectionState) bool {
 		return !e.serverSide || e.transport.sentHandshake.Load()
 	}
 	return e.transport.sentCCS.Load()
+}
+
+// sslRemoteAlert reports the number of the fatal alert from the peer that
+// crypto/tls failed with as err, if it did.
+func sslRemoteAlert(err error) (uint8, bool) {
+	var opErr *net.OpError
+	if !errors.As(err, &opErr) || opErr.Op != "remote error" {
+		return 0, false
+	}
+	// crypto/tls's alert type is unexported: take its number.
+	v := reflect.ValueOf(opErr.Err)
+	if v.Kind() != reflect.Uint8 {
+		return 0, false
+	}
+	return uint8(v.Uint()), true
+}
+
+// sslAlertReasons are OpenSSL's reasons for a fatal alert from the peer
+// (SSL_R_SSLV3_ALERT_*, SSL_R_TLSV1_* and SSL_R_TLSV13_*, numbered
+// SSL_AD_REASON_OFFSET plus the alert's number) with their strings
+// (ssl_err.c), by the alert's number.
+var sslAlertReasons = map[uint8][2]string{
+	10:  {"SSLV3_ALERT_UNEXPECTED_MESSAGE", "ssl/tls alert unexpected message"},
+	20:  {"SSLV3_ALERT_BAD_RECORD_MAC", "ssl/tls alert bad record mac"},
+	21:  {"TLSV1_ALERT_DECRYPTION_FAILED", "tlsv1 alert decryption failed"},
+	22:  {"TLSV1_ALERT_RECORD_OVERFLOW", "tlsv1 alert record overflow"},
+	30:  {"SSLV3_ALERT_DECOMPRESSION_FAILURE", "ssl/tls alert decompression failure"},
+	40:  {"SSLV3_ALERT_HANDSHAKE_FAILURE", "ssl/tls alert handshake failure"},
+	41:  {"SSLV3_ALERT_NO_CERTIFICATE", "ssl/tls alert no certificate"},
+	42:  {"SSLV3_ALERT_BAD_CERTIFICATE", "ssl/tls alert bad certificate"},
+	43:  {"SSLV3_ALERT_UNSUPPORTED_CERTIFICATE", "ssl/tls alert unsupported certificate"},
+	44:  {"SSLV3_ALERT_CERTIFICATE_REVOKED", "ssl/tls alert certificate revoked"},
+	45:  {"SSLV3_ALERT_CERTIFICATE_EXPIRED", "ssl/tls alert certificate expired"},
+	46:  {"SSLV3_ALERT_CERTIFICATE_UNKNOWN", "ssl/tls alert certificate unknown"},
+	47:  {"SSLV3_ALERT_ILLEGAL_PARAMETER", "ssl/tls alert illegal parameter"},
+	48:  {"TLSV1_ALERT_UNKNOWN_CA", "tlsv1 alert unknown ca"},
+	49:  {"TLSV1_ALERT_ACCESS_DENIED", "tlsv1 alert access denied"},
+	50:  {"TLSV1_ALERT_DECODE_ERROR", "tlsv1 alert decode error"},
+	51:  {"TLSV1_ALERT_DECRYPT_ERROR", "tlsv1 alert decrypt error"},
+	60:  {"TLSV1_ALERT_EXPORT_RESTRICTION", "tlsv1 alert export restriction"},
+	70:  {"TLSV1_ALERT_PROTOCOL_VERSION", "tlsv1 alert protocol version"},
+	71:  {"TLSV1_ALERT_INSUFFICIENT_SECURITY", "tlsv1 alert insufficient security"},
+	80:  {"TLSV1_ALERT_INTERNAL_ERROR", "tlsv1 alert internal error"},
+	86:  {"TLSV1_ALERT_INAPPROPRIATE_FALLBACK", "tlsv1 alert inappropriate fallback"},
+	90:  {"TLSV1_ALERT_USER_CANCELLED", "tlsv1 alert user cancelled"},
+	100: {"TLSV1_ALERT_NO_RENEGOTIATION", "tlsv1 alert no renegotiation"},
+	109: {"TLSV13_ALERT_MISSING_EXTENSION", "tlsv13 alert missing extension"},
+	110: {"TLSV1_UNSUPPORTED_EXTENSION", "tlsv1 unsupported extension"},
+	111: {"TLSV1_CERTIFICATE_UNOBTAINABLE", "tlsv1 certificate unobtainable"},
+	112: {"TLSV1_UNRECOGNIZED_NAME", "tlsv1 unrecognized name"},
+	113: {"TLSV1_BAD_CERTIFICATE_STATUS_RESPONSE", "tlsv1 bad certificate status response"},
+	114: {"TLSV1_BAD_CERTIFICATE_HASH_VALUE", "tlsv1 bad certificate hash value"},
+	115: {"TLSV1_ALERT_UNKNOWN_PSK_IDENTITY", "tlsv1 alert unknown psk identity"},
+	116: {"TLSV13_ALERT_CERTIFICATE_REQUIRED", "tlsv13 alert certificate required"},
+	120: {"TLSV1_ALERT_NO_APPLICATION_PROTOCOL", "tlsv1 alert no application protocol"},
 }
 
 // sslErrorIsFatal reports whether OpenSSL fails the connection (SSLfatal)
@@ -1260,54 +1316,14 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 		errstr = "no suitable key share"
 		reason = "NO_SUITABLE_KEY_SHARE"
 	}
-	if strings.Contains(msg, "remote error:") {
-		alertName := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(msg, "remote error: tls:")))
-		alertName = strings.ReplaceAll(alertName, " ", "_")
-		type alertMapping struct {
-			reason string
-			text   string
-		}
-		// Keys are crypto/tls's alert texts, normalized; values are the
-		// reason and error string OpenSSL 3.x reports for the same alert.
-		mappings := map[string]alertMapping{
-			"UNEXPECTED_MESSAGE":              {"TLSV1_ALERT_UNEXPECTED_MESSAGE", "tlsv1 alert unexpected message"},
-			"BAD_RECORD_MAC":                  {"TLSV1_ALERT_BAD_RECORD_MAC", "tlsv1 alert bad record mac"},
-			"DECRYPTION_FAILED":               {"TLSV13_ALERT_DECRYPTION_FAILED", "tlsv13 alert decryption failed"},
-			"RECORD_OVERFLOW":                 {"TLSV1_ALERT_RECORD_OVERFLOW", "tlsv1 alert record overflow"},
-			"DECOMPRESSION_FAILURE":           {"TLSV1_ALERT_DECOMPRESSION_FAILURE", "tlsv1 alert decompression failure"},
-			"HANDSHAKE_FAILURE":               {"SSLV3_ALERT_HANDSHAKE_FAILURE", "ssl/tls alert handshake failure"},
-			"BAD_CERTIFICATE":                 {"SSLV3_ALERT_BAD_CERTIFICATE", "ssl/tls alert bad certificate"},
-			"UNSUPPORTED_CERTIFICATE":         {"SSLV3_ALERT_UNSUPPORTED_CERTIFICATE", "ssl/tls alert unsupported certificate"},
-			"REVOKED_CERTIFICATE":             {"SSLV3_ALERT_CERTIFICATE_REVOKED", "ssl/tls alert certificate revoked"},
-			"EXPIRED_CERTIFICATE":             {"SSLV3_ALERT_CERTIFICATE_EXPIRED", "ssl/tls alert certificate expired"},
-			"UNKNOWN_CERTIFICATE":             {"SSLV3_ALERT_CERTIFICATE_UNKNOWN", "ssl/tls alert certificate unknown"},
-			"ILLEGAL_PARAMETER":               {"SSLV3_ALERT_ILLEGAL_PARAMETER", "ssl/tls alert illegal parameter"},
-			"UNKNOWN_CERTIFICATE_AUTHORITY":   {"TLSV1_ALERT_UNKNOWN_CA", "tlsv1 alert unknown ca"},
-			"ACCESS_DENIED":                   {"TLSV1_ALERT_ACCESS_DENIED", "tlsv1 alert access denied"},
-			"ERROR_DECODING_MESSAGE":          {"TLSV1_ALERT_DECODE_ERROR", "tlsv1 alert decode error"},
-			"ERROR_DECRYPTING_MESSAGE":        {"TLSV1_ALERT_DECRYPT_ERROR", "tlsv1 alert decrypt error"},
-			"EXPORT_RESTRICTION":              {"TLSV1_ALERT_EXPORT_RESTRICTION", "tlsv1 alert export restriction"},
-			"PROTOCOL_VERSION_NOT_SUPPORTED":  {"TLSV1_ALERT_PROTOCOL_VERSION", "tlsv1 alert protocol version"},
-			"INSUFFICIENT_SECURITY_LEVEL":     {"TLSV1_ALERT_INSUFFICIENT_SECURITY", "tlsv1 alert insufficient security"},
-			"INTERNAL_ERROR":                  {"TLSV1_ALERT_INTERNAL_ERROR", "tlsv1 alert internal error"},
-			"INAPPROPRIATE_FALLBACK":          {"TLSV1_ALERT_INAPPROPRIATE_FALLBACK", "tlsv1 alert inappropriate fallback"},
-			"USER_CANCELED":                   {"TLSV1_ALERT_USER_CANCELED", "tlsv1 alert user canceled"},
-			"NO_RENEGOTIATION":                {"TLSV1_ALERT_NO_RENEGOTIATION", "tlsv1 alert no renegotiation"},
-			"MISSING_EXTENSION":               {"TLSV13_ALERT_MISSING_EXTENSION", "tlsv13 alert missing extension"},
-			"UNSUPPORTED_EXTENSION":           {"TLSV1_ALERT_UNSUPPORTED_EXTENSION", "tlsv1 alert unsupported extension"},
-			"CERTIFICATE_UNOBTAINABLE":        {"TLSV1_ALERT_CERTIFICATE_UNOBTAINABLE", "tlsv1 alert certificate unobtainable"},
-			"UNRECOGNIZED_NAME":               {"TLSV1_ALERT_UNRECOGNIZED_NAME", "tlsv1 alert unrecognized name"},
-			"BAD_CERTIFICATE_STATUS_RESPONSE": {"TLSV1_ALERT_BAD_CERTIFICATE_STATUS_RESPONSE", "tlsv1 alert bad certificate status response"},
-			"BAD_CERTIFICATE_HASH_VALUE":      {"TLSV1_ALERT_BAD_CERTIFICATE_HASH_VALUE", "tlsv1 alert bad certificate hash value"},
-			"UNKNOWN_PSK_IDENTITY":            {"TLSV1_ALERT_UNKNOWN_PSK_IDENTITY", "tlsv1 alert unknown psk identity"},
-			"CERTIFICATE_REQUIRED":            {"TLSV13_ALERT_CERTIFICATE_REQUIRED", "tlsv13 alert certificate required"},
-			"NO_APPLICATION_PROTOCOL":         {"TLSV1_ALERT_NO_APPLICATION_PROTOCOL", "tlsv1 alert no application protocol"},
-		}
-		if m, ok := mappings[alertName]; ok {
-			reason = m.reason
-			errstr = m.text
+	if desc, ok := sslRemoteAlert(err); ok {
+		// ssl3_read_bytes fails with SSL_AD_REASON_OFFSET plus the
+		// alert's number, which only OpenSSL's known alerts name.
+		if m, ok := sslAlertReasons[desc]; ok {
+			reason, errstr = m[0], m[1]
 		} else {
-			reason = alertName
+			fillAndSetSSLError(ts, state, NULL, 1, fmt.Sprintf("unknown error (0x%x)", 20<<23|(1000+int(desc))), "SSL", "", -1, "", line)
+			return
 		}
 	}
 	fillAndSetSSLError(ts, state, NULL, 1, errstr, "SSL", reason, -1, "", line)
