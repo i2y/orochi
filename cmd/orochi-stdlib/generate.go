@@ -182,9 +182,11 @@ func checkNames(cfg *config, c *chooser) error {
 type size struct{ source, pyc int }
 
 // libraryFiles returns the files of stdlib.zip: CPython's LICENSE and the
-// chosen modules' sources, with their pyc files if pyc is true. The files
-// of the start-up modules are stored uncompressed, as package stdlib's
-// are: every interpreter reads them.
+// chosen modules' sources, with their pyc files if pyc is true. As in
+// package stdlib, the sources of the start-up modules, which every
+// interpreter reads, and all the pyc files are stored uncompressed: an
+// import then copies them instead of inflating them (tools/gen-stdlib-code
+// gives the times).
 func libraryFiles(chosen []*choice, startup map[string]bool, pyc bool) (map[string]size, []stdlibzip.File, error) {
 	license, err := fs.ReadFile(stdlib.FS, "LICENSE")
 	if err != nil {
@@ -224,7 +226,7 @@ func libraryFiles(chosen []*choice, startup map[string]bool, pyc bool) (map[stri
 					return nil, nil, err
 				}
 			}
-			files = append(files, stdlibzip.File{Name: pycName, Data: data, Stored: stored})
+			files = append(files, stdlibzip.File{Name: pycName, Data: data, Stored: true})
 			s.pyc = len(data)
 		}
 		sizes[ch.name] = s
