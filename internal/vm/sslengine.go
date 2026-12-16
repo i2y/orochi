@@ -686,8 +686,22 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 				policy:     policy,
 				response:   make(chan sslSNICallbackResponse, 1),
 			}
-			e.callbackCh <- req
-			res := <-req.response
+			// The callback runs on the Python thread of the next call
+			// that waits for the handshake (handleSNICallback). If none
+			// comes, the SSL object is dropped and its cleanup closes
+			// the transport, which ends the handshake instead of leaving
+			// this goroutine waiting for an answer that cannot come.
+			var res sslSNICallbackResponse
+			select {
+			case e.callbackCh <- req:
+			case <-e.transport.closed:
+				return nil, net.ErrClosed
+			}
+			select {
+			case res = <-req.response:
+			case <-e.transport.closed:
+				return nil, net.ErrClosed
+			}
 			if res.config != nil {
 				res.config = adjustALPN(res.config)
 			}

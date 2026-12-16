@@ -423,6 +423,48 @@ cs.close(); ss.close()
 	}
 }
 
+// A server's handshake that reads the ClientHello while no call waits for
+// it (written to the incoming BIO after do_handshake returned
+// SSLWantReadError) asks for its sni_callback on the Python thread of the
+// next call. When the SSL object is dropped instead, its cleanup closes the
+// transport, and the handshake's goroutine must end rather than wait for
+// the callback's answer.
+func TestSSLSNIRequestOfDroppedObjectLeavesNoGoroutine(t *testing.T) {
+	_, _, status := runOrochi("import ssl\n")
+	if status != 0 {
+		t.Fatalf("ssl import status %d", status)
+	}
+	before := sslTestGoroutines()
+	out, errout, status := runOrochi(sslMemoryTestPrelude + `
+import time
+calls = []
+def run():
+    cc, sc = contexts()
+    sc.sni_callback = lambda sslobj, name, ctx: calls.append(name)
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    for obj in (c, s):
+        try:
+            obj.do_handshake()
+        except ssl.SSLWantReadError:
+            pass
+    si.write(co.read())
+    time.sleep(0.2)
+for i in range(3):
+    run()
+gc.collect()
+print('callbacks', calls)
+`)
+	if status != 0 || out != "callbacks []\n" {
+		t.Fatalf("status %d\nstdout:\n%s\nstderr:\n%s", status, out, errout)
+	}
+	after := sslTestGoroutines()
+	if after != before {
+		t.Fatalf("goroutines before=%d after=%d", before, after)
+	}
+}
+
 const sslSocketTestPrelude = `import ssl, socket, os, threading, select
 base = '../../third_party/cpython-src/Lib/test/certdata'
 def sock_contexts():
