@@ -494,8 +494,8 @@ when the function is called, reaches much of the library from a few modules: `co
 warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports
 nothing, or only json, which is reached anyway, the command chooses 163 of the 561 modules:
-`stdlib.zip` is 3.2 MB with bytecode and 1.1 MB without, against 14.4 MB for `stdlib.FS`'s two
-zips, and a Go program that embeds orochi and runs `print('hello')` is 34.3 MB instead of 45.6 MB
+`stdlib.zip` is 6.1 MB with bytecode and 1.1 MB without, against 14.4 MB for `stdlib.FS`'s two
+zips, and a Go program that embeds orochi and runs `print('hello')` is 37.2 MB instead of 45.6 MB
 with `stdlib.FS` (darwin/arm64, 2026-12-16). The command takes 1.4 seconds for it, and 2.4 seconds
 when it is built without the library's bytecode, which it then compiles. `-exclude` trims further,
 at the cost of a `ModuleNotFoundError` in the paths that need what it leaves out; `modules.txt`
