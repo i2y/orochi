@@ -40,7 +40,9 @@ def counting(label, f, *args):
         r = f(*args)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        # A handler that returns, for an alarm that came before the timer
+        # stopped (SIG_DFL would report it as a race).
+        signal.signal(signal.SIGALRM, lambda n, f: None)
     print(label, 'returned', r, flush=True)
 seen = []
 def soon(f, *args):
