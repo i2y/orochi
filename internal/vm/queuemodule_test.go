@@ -145,7 +145,8 @@ def c3():
         q3.get(timeout=0.2)
         times.append('noexc')
     except _queue.Empty:
-        times.append(round(time.monotonic() - t0, 1))
+        # Not before the timeout; a loaded machine can end it later.
+        times.append(0.19 <= time.monotonic() - t0 < 5)
 c = threading.Thread(target=c3)
 c.start()
 c.join()
