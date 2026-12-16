@@ -174,6 +174,31 @@ type sslMemoryTransport struct {
 	headerErr    error
 }
 
+// sslKeylogMu is the module's keylog_lock: it serializes the lines of all
+// connections and the replacement of a context's keylog file.
+var sslKeylogMu sync.Mutex
+
+// sslKeyLogWriter is _PySSL_keylog_callback: OpenSSL calls it through the
+// context the SSL object has when a secret is logged (SSL_set_SSL_CTX and
+// the context attribute change it), which writes the line to that
+// context's keylog file, if it has one at that moment.
+type sslKeyLogWriter struct{ e *sslEngine }
+
+func (w sslKeyLogWriter) Write(line []byte) (int, error) {
+	ctx := w.e.keylogContext.Load()
+	if ctx == nil {
+		return len(line), nil
+	}
+	sslKeylogMu.Lock()
+	defer sslKeylogMu.Unlock()
+	if ctx.keylogFile != nil {
+		// CPython raises a failed write after the SSL call; crypto/tls
+		// would fail the handshake instead, so the line is dropped.
+		_, _ = ctx.keylogFile.Write(line)
+	}
+	return len(line), nil
+}
+
 // sslRecordHeaderError is a record header that OpenSSL's record layer
 // rejects: reason and text are the error it reports.
 type sslRecordHeaderError struct {
@@ -399,8 +424,11 @@ type sslEngine struct {
 
 	pythonObject weak.Pointer[Object]
 	contextValue Value
-	serverSide   bool
-	hostname     string
+	// keylogContext is the context of the SSL object, which its context
+	// attribute changes, for sslKeyLogWriter.
+	keylogContext atomic.Pointer[PySSLContext]
+	serverSide    bool
+	hostname      string
 
 	plainMu       sync.Mutex
 	plain         []byte
@@ -568,7 +596,6 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	store := ctx.store
 	verifyFlags := ctx.verifyFlags
 	secLevel := ctx.securityLevel
-	keylog := ctx.keylogFile
 	sni := ctx.sniCallback
 	ticketKey := ctx.sessionTicketKey
 	ctx.mu.Unlock()
@@ -585,9 +612,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 		NextProtos:                  sslALPNProtocols(alpn),
 		DynamicRecordSizingDisabled: true,
 	}
-	if keylog != nil {
-		cfg.KeyLogWriter = keylog
-	}
+	cfg.KeyLogWriter = sslKeyLogWriter{e}
 	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
 	if hasCert {
 		cfg.Certificates = certs
@@ -746,6 +771,7 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 		serverSide:   serverSide,
 		hostname:     hostname,
 	}
+	e.keylogContext.Store(ctx)
 	transport := &sslMemoryTransport{inbio: inbio, outbio: outbio, engine: e, closed: make(chan struct{})}
 	e.transport = transport
 	cfg := sslBuildTLSConfig(ts, e, ctxv, serverSide, hostname)

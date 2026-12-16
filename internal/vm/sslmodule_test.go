@@ -604,10 +604,12 @@ def outcome(e, detail):
         return '%s %s' % (type(e).__name__, getattr(e, 'reason', None))
     return type(e).__name__
 
-def handshake(cc, sc, hostname='localhost', detail=(False, True)):
+def handshake(cc, sc, hostname='localhost', detail=(False, True), wrapped=None):
     ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
     c = cc.wrap_bio(ci, co, server_hostname=hostname)
     s = sc.wrap_bio(si, so, server_side=True)
+    if wrapped is not None:
+        wrapped(c, s)
     errs = {}
     done = set()
     for step in range(60):
@@ -907,5 +909,55 @@ for rule in rules:
 cc = client_context()
 cc.set_ciphers('DHE-RSA-AES128-GCM-SHA256')
 print('DHE only', names(cc), handshake(cc, server_context()))
+`)
+}
+
+// The keylog callback writes each secret to the keylog file of the
+// context the SSL object has at that moment: one set or reset after the
+// object was made, or the context an sni_callback switched to.
+func TestSSLKeylogFollowsContextSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslHandshakeTestPrelude+`
+import tempfile, shutil
+d = tempfile.mkdtemp()
+def path(name):
+    return os.path.join(d, name)
+def labels(name):
+    if not os.path.exists(path(name)):
+        return None
+    with open(path(name)) as f:
+        return [line.split()[0] for line in f]
+def tls12(ctx):
+    ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+# Reset after the object was made, before the handshake.
+cc = tls12(client_context())
+cc.keylog_filename = path('a')
+def reset(c, s):
+    cc.keylog_filename = None
+print('reset', handshake(cc, server_context(), wrapped=reset), labels('a'))
+# Set after the object was made.
+cc = tls12(client_context())
+def set_later(c, s):
+    cc.keylog_filename = path('b')
+print('set later', handshake(cc, server_context(), wrapped=set_later), labels('b'))
+# Replaced by another file.
+cc = tls12(client_context())
+cc.keylog_filename = path('c1')
+def replace(c, s):
+    cc.keylog_filename = path('c2')
+print('replaced', handshake(cc, server_context(), wrapped=replace), labels('c1'), labels('c2'))
+# The context an sni_callback switches to, with and without a keylog file.
+for other_logs in (True, False):
+    sa, sb = tls12(server_context()), tls12(server_context())
+    sa.keylog_filename = path('sa%d' % other_logs)
+    if other_logs:
+        sb.keylog_filename = path('sb%d' % other_logs)
+    def switch(sock, name, ctx):
+        sock.context = sb
+    sa.sni_callback = switch
+    print('sni', other_logs, handshake(client_context(), sa), labels('sa%d' % other_logs), labels('sb%d' % other_logs))
+    sa.keylog_filename = sb.keylog_filename = None
+cc.keylog_filename = None
+shutil.rmtree(d)
 `)
 }

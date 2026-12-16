@@ -187,7 +187,12 @@ func sslSocketContextSet(ts *ThreadState, obj, value Value, closure any) int {
 		PyErr_SetString(ts, PyExc_TypeError, "The value must be a SSLContext")
 		return -1
 	}
-	sslSocketCast(obj).ctxValue = value
+	self := sslSocketCast(obj)
+	self.ctxValue = value
+	if self.engine != nil {
+		// SSL_set_SSL_CTX: secrets are logged through the new context.
+		self.engine.keylogContext.Store(sslContextCast(value))
+	}
 	return 0
 }
 
