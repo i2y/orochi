@@ -320,6 +320,26 @@ eval:
 					pc++
 					continue
 				}
+			} else {
+				// A float and an int: float_add and float_sub.
+				var a, b float64
+				mixed := false
+				if lhs.O == floatObject {
+					if rhs.isSmallInt() && exactFloat64Int(rhs.smallInt()) {
+						a, b, mixed = lhs.inlineFloat(), float64(rhs.smallInt()), true
+					}
+				} else if rhs.O == floatObject && lhs.isSmallInt() && exactFloat64Int(lhs.smallInt()) {
+					a, b, mixed = float64(lhs.smallInt()), rhs.inlineFloat(), true
+				}
+				if mixed {
+					if in.Op == bytecode.OpAdd {
+						regs[in.A] = MakeFloat(a + b)
+					} else {
+						regs[in.A] = MakeFloat(a - b)
+					}
+					pc++
+					continue
+				}
 			}
 
 		case bytecode.OpMultiply, bytecode.OpTrueDivide, bytecode.OpFloorDivide,
@@ -403,9 +423,43 @@ eval:
 						res = MakeInt(a | b)
 					case bytecode.OpXor:
 						res = MakeInt(a ^ b)
+					case bytecode.OpFloorDivide:
+						// long_div's floor: the truncated quotient, one less
+						// when the division is inexact and the remainder (of
+						// the sign of a) and b differ in sign.
+						// A zero divisor raises and MinInt64 // -1 is 2**63,
+						// both in the general path.
+						if b != 0 && (b != -1 || a != math.MinInt64) {
+							q := a / b
+							if r := a - q*b; r != 0 && (r < 0) != (b < 0) {
+								q--
+							}
+							res = MakeInt(q)
+						} else {
+							done = false
+						}
 					case bytecode.OpRemainder:
-						if a >= 0 && b > 0 {
-							res = MakeInt(a % b)
+						// long_mod: the remainder has the sign of the divisor.
+						// Go's MinInt64 % -1 is 0, as Python's is.
+						if b != 0 {
+							r := a % b
+							if r != 0 && (r < 0) != (b < 0) {
+								r += b
+							}
+							res = MakeInt(r)
+						} else {
+							done = false
+						}
+					case bytecode.OpTrueDivide:
+						// long_true_divide converts operands below 2**53 to
+						// doubles and divides once, and is correctly rounded
+						// for the others: with both at most 2**53 in magnitude
+						// the conversions are exact and the one IEEE division is
+						// the correctly rounded quotient, with its sign (0 / -1
+						// is -0.0 in both). A zero divisor raises in the general
+						// path.
+						if b != 0 && exactFloat64Int(a) && exactFloat64Int(b) {
+							res = MakeFloat(float64(a) / float64(b))
 						} else {
 							done = false
 						}
@@ -417,6 +471,43 @@ eval:
 					regs[in.A] = res
 					pc++
 					continue
+				}
+			} else {
+				// A float and an int: float_add, float_sub, float_mul and
+				// float_div, whose zero divisor raises in the general path.
+				var a, b float64
+				mixed := false
+				if lhs.O == floatObject {
+					if rhs.isSmallInt() && exactFloat64Int(rhs.smallInt()) {
+						a, b, mixed = lhs.inlineFloat(), float64(rhs.smallInt()), true
+					}
+				} else if rhs.O == floatObject && lhs.isSmallInt() && exactFloat64Int(lhs.smallInt()) {
+					a, b, mixed = float64(lhs.smallInt()), rhs.inlineFloat(), true
+				}
+				if mixed {
+					done := true
+					var res Value
+					switch base {
+					case bytecode.OpAdd:
+						res = MakeFloat(a + b)
+					case bytecode.OpSubtract:
+						res = MakeFloat(a - b)
+					case bytecode.OpMultiply:
+						res = MakeFloat(a * b)
+					case bytecode.OpTrueDivide:
+						if b != 0 {
+							res = MakeFloat(a / b)
+						} else {
+							done = false
+						}
+					default:
+						done = false
+					}
+					if done {
+						regs[in.A] = res
+						pc++
+						continue
+					}
 				}
 			}
 
@@ -2144,4 +2235,11 @@ eval:
 		}
 		return frame, pc + 1, regs
 	}
+}
+
+// exactFloat64Int reports whether the int i converts to a float64 exactly
+// (|i| <= 2**53), where every correctly rounded conversion, PyLong_AsDouble's
+// among them, gives the same double.
+func exactFloat64Int(i int64) bool {
+	return i >= -1<<53 && i <= 1<<53
 }

@@ -408,3 +408,182 @@ for n in range(20):
 print(total)
 `)
 }
+
+// evalFastArithPrelude formats results exactly: a float with its repr and
+// its bits (float.hex keeps the sign of a zero), an exception with its type
+// and message.
+const evalFastArithPrelude = `
+def show(x):
+    if type(x) is float:
+        return repr(x) + ' ' + x.hex()
+    return repr(x)
+
+def attempt(f, a, b):
+    try:
+        return show(f(a, b))
+    except Exception as e:
+        return type(e).__name__ + ': ' + str(e)
+
+P = 2**53
+M = 2**63 - 1
+m = -2**63
+`
+
+func TestEvalFastIntDivisionMatchesCPython(t *testing.T) {
+	// The operands come from lists, so that no division is folded at compile
+	// time, and the operations are written out in the loops, so that
+	// evalFast runs them (the lambdas of attempt run them too, in their own
+	// frames).
+	checkSameAsCPython(t, evalFastArithPrelude+`
+ints = [0, 1, -1, 2, -2, 3, -3, 7, -7, 10, -10, 255, -256, 1000003, -1000003,
+        P - 1, P, P + 1, -P + 1, -P, -P - 1, M, M - 1, m, m + 1,
+        2**64, -2**64, 10**30, -10**30, True, False]
+def run(xs):
+    for a in xs:
+        for b in xs:
+            row = [show(a), show(b)]
+            try:
+                row.append(show(a // b))
+            except ZeroDivisionError as e:
+                row.append('ZeroDivisionError: ' + str(e))
+            try:
+                row.append(show(a % b))
+            except ZeroDivisionError as e:
+                row.append('ZeroDivisionError: ' + str(e))
+            try:
+                row.append(show(a / b))
+            except (ZeroDivisionError, OverflowError) as e:
+                row.append(type(e).__name__ + ': ' + str(e))
+            c = a
+            try:
+                c //= b
+                row.append(show(c))
+            except ZeroDivisionError as e:
+                row.append('ZeroDivisionError: ' + str(e))
+            c = a
+            try:
+                c %= b
+                row.append(show(c))
+            except ZeroDivisionError as e:
+                row.append('ZeroDivisionError: ' + str(e))
+            c = a
+            try:
+                c /= b
+                row.append(show(c))
+            except ZeroDivisionError as e:
+                row.append('ZeroDivisionError: ' + str(e))
+            row.append(attempt(lambda x, y: divmod(x, y), a, b))
+            print(*row)
+run(ints)
+
+# Correct rounding of int / int over the whole exact range: a linear
+# congruential generator spreads the operands over |x| <= 2**53, and every
+# quotient's bits are compared.
+seed = 12345
+def nxt():
+    global seed
+    seed = (seed * 6364136223846793005 + 1442695040888963407) % 2**64
+    return seed
+def operands(n):
+    out = []
+    for i in range(n):
+        r = nxt()
+        bits = r % 54
+        v = (nxt() % (2**bits + 1))
+        if r & (1 << 60):
+            v = -v
+        out.append(v)
+    return out
+xs = operands(400)
+ys = operands(400)
+acc = []
+for i in range(len(xs)):
+    a = xs[i]
+    b = ys[i] or 1
+    acc.append((a / b).hex())
+    acc.append(str(a // b))
+    acc.append(str(a % b))
+    acc.append((b / (a or 3)).hex())
+print(len(acc))
+print(' '.join(acc))
+`)
+}
+
+func TestEvalFastFloatIntMixMatchesCPython(t *testing.T) {
+	checkSameAsCPython(t, evalFastArithPrelude+`
+floats = [0.0, -0.0, 1.0, -1.0, 0.5, -2.5, 1/3, 1e16, 2.0**53, -2.0**53,
+          1e308, -1e308, 5e-324, float('inf'), float('-inf'), float('nan')]
+ints = [0, 1, -1, 3, -7, 10**6, P - 1, P, -P, P + 1, -P - 1, M, m,
+        2**64, 10**30, 2**1024, -2**1024, True, False]
+def run(fs, xs):
+    for f in fs:
+        for i in xs:
+            row = [show(f), show(i)]
+            for a, b in ((f, i), (i, f)):
+                try:
+                    row.append(show(a + b))
+                except OverflowError as e:
+                    row.append('OverflowError: ' + str(e))
+                try:
+                    row.append(show(a - b))
+                except OverflowError as e:
+                    row.append('OverflowError: ' + str(e))
+                try:
+                    row.append(show(a * b))
+                except OverflowError as e:
+                    row.append('OverflowError: ' + str(e))
+                try:
+                    row.append(show(a / b))
+                except (ZeroDivisionError, OverflowError) as e:
+                    row.append(type(e).__name__ + ': ' + str(e))
+                c = a
+                try:
+                    c += b
+                    row.append(show(c))
+                except OverflowError as e:
+                    row.append('OverflowError: ' + str(e))
+                c = a
+                try:
+                    c -= b
+                    row.append(show(c))
+                except OverflowError as e:
+                    row.append('OverflowError: ' + str(e))
+                c = a
+                try:
+                    c *= b
+                    row.append(show(c))
+                except OverflowError as e:
+                    row.append('OverflowError: ' + str(e))
+                c = a
+                try:
+                    c /= b
+                    row.append(show(c))
+                except (ZeroDivisionError, OverflowError) as e:
+                    row.append(type(e).__name__ + ': ' + str(e))
+                row.append(attempt(lambda x, y: x // y, a, b))
+                row.append(attempt(lambda x, y: x % y, a, b))
+            print(*row)
+run(floats, ints)
+
+# The 2**53 boundary: P + 1 is not a double, and its sums with a float are
+# rounded once by the general path, as CPython rounds them.
+for i in (P - 1, P, P + 1, P + 2, P + 3, -P - 1, -P - 3):
+    for f in (0.5, 1.0, 1.5, 2.0, -0.5, -1.0):
+        print(show(i), show(f), show(i + f), show(f - i), show(i * f), show(i / f), show(f / i))
+
+# Subclasses of int and float take the general path: their methods run.
+class I(int):
+    def __add__(self, other):
+        return 'I.__add__'
+    def __rtruediv__(self, other):
+        return 'I.__rtruediv__'
+class F(float):
+    def __radd__(self, other):
+        return 'F.__radd__'
+    def __floordiv__(self, other):
+        return 'F.__floordiv__'
+def sub(a, b, c):
+    print(a + 1.5, 2.5 / a, 1 + c, c // 2, a // 2, a % -3, b / 2)
+sub(I(7), 7, F(2.0))
+`)
+}
