@@ -32,7 +32,6 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/stdlibzip"
-	"github.com/i2y/orochi/internal/vm"
 )
 
 // startup holds the files of the modules that orochi -c pass imports from
@@ -98,30 +97,19 @@ func librarySources(lib string) ([]stdlibzip.File, error) {
 }
 
 // compile compiles the Python sources of files into pyc files, in an
-// interpreter that runs on CPython's Lib under root.
+// interpreter whose standard library is CPython's Lib under root.
 func compile(root string, files []stdlibzip.File) ([]stdlibzip.File, error) {
-	var stdout, stderr bytes.Buffer
-	var config vm.PyConfig
-	vm.PyConfig_InitIsolatedConfig(&config)
-	config.Stdin = strings.NewReader("")
-	config.Stdout = &stdout
-	config.Stderr = &stderr
-	config.WriteBytecode = 0
-	config.UseHashSeed = 1
-	config.HashSeed = 0
-	config.ModuleSearchPathsSet = 1
-	config.ModuleSearchPaths = []string{filepath.Join(root, "third_party", "cpython-src", "Lib")}
-	ts, status := vm.Py_InitializeFromConfig(&config)
-	if status.ErrMsg != "" {
-		return nil, fmt.Errorf("initialization: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
+	compiler, err := stdlibzip.NewCompiler(os.DirFS(filepath.Join(root, "third_party", "cpython-src", "Lib")))
+	if err != nil {
+		return nil, err
 	}
-	defer vm.Py_FinalizeEx(ts)
+	defer compiler.Close()
 	var pycs []stdlibzip.File
 	for _, f := range files {
 		if !strings.HasSuffix(f.Name, ".py") {
 			continue
 		}
-		data, err := stdlibzip.Pyc(ts, f.Name, f.Data)
+		data, err := compiler.Pyc(f.Name, f.Data)
 		if err != nil {
 			return nil, err
 		}

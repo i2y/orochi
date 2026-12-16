@@ -1,12 +1,14 @@
 // Package stdlibzip makes the zip files that hold orochi's embedded
 // standard library: package stdlib's lib.zip and bytecode/lib-pyc.zip,
-// which tools/gen-stdlib-code writes. It compiles the sources into the pyc
-// files that the importer reads, and writes zips whose bytes depend only
-// on the files given and on the compress/flate of the Go version.
+// which tools/gen-stdlib-code writes, and the stdlib.zip of the packages
+// that cmd/orochi-stdlib writes. It compiles the sources into the pyc files
+// that the importer reads, and writes zips whose bytes depend only on the
+// files given and on the compress/flate of the Go version.
 package stdlibzip
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/flate"
 	"encoding/binary"
 	"fmt"
@@ -121,14 +123,53 @@ func PycName(name string) string {
 	return path.Join(dir, "__pycache__", strings.TrimSuffix(file, ".py")+"."+CacheTag+".pyc")
 }
 
-// Pyc compiles source, the file name of the library, with the interpreter
-// of ts and returns an unchecked hash-based pyc file of it (PEP 552): an
-// embedded source cannot change apart from its pyc, so the importer need
-// not read the source, and --check-hash-based-pycs=always still checks it.
-// The code's file name is "<embedded stdlib>/" and name; the importer
-// gives it the module's path. The interpreter must have a fixed hash seed,
-// for the marshaled sets and frozensets to be the same at every run.
-func Pyc(ts *vm.ThreadState, name string, source []byte) ([]byte, error) {
+// A Compiler compiles sources into pyc files in an interpreter of its own.
+// Only one interpreter may be open in a process at a time: close the
+// Compiler before another starts.
+type Compiler struct {
+	ts             *vm.ThreadState
+	stdout, stderr bytes.Buffer
+}
+
+// NewCompiler starts the interpreter of a Compiler, isolated, with library
+// as its standard library and a fixed hash seed, so that the marshaled
+// sets and frozensets are the same at every run.
+func NewCompiler(library fs.FS) (*Compiler, error) {
+	c := new(Compiler)
+	var config vm.PyConfig
+	vm.PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &c.stdout
+	config.Stderr = &c.stderr
+	config.WriteBytecode = 0
+	config.UseHashSeed = 1
+	config.HashSeed = 0
+	config.ModuleSearchPathsSet = 1
+	config.EmbeddedStdlib = library
+	ts, status := vm.Py_InitializeFromConfig(&config)
+	if status.ErrMsg != "" {
+		return nil, fmt.Errorf("stdlibzip: starting the compiler's interpreter: %s: %s\n%s", status.Func, status.ErrMsg, c.stderr.String())
+	}
+	c.ts = ts
+	return c, nil
+}
+
+// Close finalizes the Compiler's interpreter.
+func (c *Compiler) Close() {
+	vm.Py_FinalizeEx(c.ts)
+}
+
+// Pyc compiles source, the file name of the library, and returns its pyc
+// file: Header(source), then the marshaled code. The code's file name is
+// "<embedded stdlib>/" and name; the importer gives it the module's path.
+//
+// The bytes of the marshaled code depend on more than the source: a string
+// is marked interned when the process has interned it, and orochi interns
+// its one-character strings only when some code asks for it, so a string
+// such as the "*" of from x import * may be marked in one process and not
+// in another.
+func (c *Compiler) Pyc(name string, source []byte) ([]byte, error) {
+	ts := c.ts
 	filename := vm.PyUnicode_FromString("<embedded stdlib>/" + name)
 	co := vm.Py_CompileStringObject(ts, source, filename, vm.Py_file_input, nil, 0)
 	if co.IsNULL() {
@@ -138,13 +179,19 @@ func Pyc(ts *vm.ThreadState, name string, source []byte) ([]byte, error) {
 	if marshaled.IsNULL() {
 		return nil, fmt.Errorf("marshaling %s: %s", name, raisedText(ts))
 	}
-	body := vm.PyBytes_AS_STRING(marshaled)
-	data := make([]byte, 16+len(body))
-	binary.LittleEndian.PutUint32(data[0:4], vm.PYC_MAGIC_NUMBER_TOKEN)
-	binary.LittleEndian.PutUint32(data[4:8], 0b1) // hash-based, unchecked
-	binary.LittleEndian.PutUint64(data[8:16], vm.PyKeyedHash(uint64(vm.PYC_MAGIC_NUMBER_TOKEN), string(source)))
-	copy(data[16:], body)
-	return data, nil
+	return append(Header(source), vm.PyBytes_AS_STRING(marshaled)...), nil
+}
+
+// Header returns the header of the pyc file of source: an unchecked
+// hash-based pyc file (PEP 552), since an embedded source cannot change
+// apart from its pyc, so the importer need not read the source, and
+// --check-hash-based-pycs=always still checks it.
+func Header(source []byte) []byte {
+	header := make([]byte, 16)
+	binary.LittleEndian.PutUint32(header[0:4], vm.PYC_MAGIC_NUMBER_TOKEN)
+	binary.LittleEndian.PutUint32(header[4:8], 0b1) // hash-based, unchecked
+	binary.LittleEndian.PutUint64(header[8:16], vm.PyKeyedHash(uint64(vm.PYC_MAGIC_NUMBER_TOKEN), string(source)))
+	return header
 }
 
 // raisedText takes the raised exception and returns its str.

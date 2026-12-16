@@ -283,7 +283,9 @@ The intended design:
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
   zip, `stdlib/bytecode/lib-pyc.zip`, 4.9 MB for 11.6 MB (see "The embedded standard library" and
   "Making a release").
-  - Embedders who need no standard library do not pay for it in binary size.
+  - Embedders who need no standard library do not pay for it in binary size, and
+    `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A
+    library of the modules a program needs").
   - The `orochi` command imports it, which makes the command a single binary; it does not need
     `PYTHONPATH`.
   - The data files of `Lib/` (`venv/scripts/*`, `pydoc_data/_pydoc.css`) are not embedded, so
@@ -410,6 +412,85 @@ These details follow CPython or Go convention as shown:
 5. **`Path` keeps precedence over `Options.Stdlib`.** In the public API the embedded library's
    virtual root is appended after the entries of `Options.Path` when it is not already there.
    In the command it is already in the calculated `sys.path` after `PYTHONPATH` entries.
+
+## A library of the modules a program needs: cmd/orochi-stdlib
+
+`Options.Stdlib` takes any `fs.FS`, and package stdlib is linked only into programs that import
+it. `cmd/orochi-stdlib` writes a Go package that embeds only the modules of the standard library
+that a program needs:
+
+    go run github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py
+
+writes three files to `pystdlib/` (the flags come before the files and directories):
+
+- `stdlib.zip`: the chosen modules' sources and CPython's LICENSE and, unless `-pyc=false`, their
+  pyc files, with the names and in the form of `stdlib.FS`'s. They are copied from `stdlib.FS`
+  when it has them, as a release has, and compiled as `tools/gen-stdlib-code` compiles them
+  otherwise. The files of the start-up modules are stored uncompressed, as in `stdlib/lib.zip`.
+- `stdlib.go`: package `pystdlib` (`-pkg` names another), whose `FS` is an `archive/zip` reader
+  over the embedded `stdlib.zip`. Its comment gives the command line, the orochi version and the
+  pyc magic number. An orochi whose pyc files have another magic number compiles the sources
+  instead of reading the pyc files, so a package made for an earlier orochi still works, without
+  the bytecode's speed until the command is run again.
+- `modules.txt`: each chosen module, the sizes of its source and pyc files, and why it was chosen.
+
+The embedder passes `pystdlib.FS` as `Options.Stdlib`. Importing a module that is not in it raises
+`ModuleNotFoundError`. The chosen modules are the union of these:
+
+1. **Start-up**: the modules that an interpreter imports from the library's files before it runs
+   any code, with the site module when `-site` is given, as `Options.Site` does. The command reads
+   them from `sys.modules` of an interpreter made with the whole library: the encodings package,
+   encodings.aliases and encodings.utf_8, with site or without. The modules frozen into orochi
+   (codecs, io, os, site and others) and the built-in modules come from no file.
+2. **Static**: the imports of the files given, of the `.py` files under the directories given
+   (outside hidden directories), and of every chosen module, transitively. Python's `ast` module
+   finds them, in an orochi interpreter that the command makes:
+   - import and from-import statements anywhere in a file, in functions, try/except and
+     if-blocks too;
+   - relative imports, resolved against the module's package (those of the program's files are
+     the program's own);
+   - `from pkg import name` adds `pkg.name` when that is a submodule;
+   - calls of `importlib.import_module` and `__import__` whose first argument is a string
+     constant.
+
+   The packages of every chosen module are chosen. Names that are not modules of the standard
+   library are not followed: built-in modules, the program's own modules and third-party ones.
+3. **`-m mod`**: `mod`, and `mod.__main__` for a package, as `python -m mod` runs them.
+4. **`-include list`**: comma-separated modules; `pkg.*` is a package with all its submodules.
+5. **`-run 'file.py args'`**: the modules of the library that the program imported (`sys.modules`
+   when its interpreter exits, after its atexit functions), run under orochi with the whole
+   library. The arguments are split at spaces.
+
+`-exclude list` leaves out the modules of the list with their submodules, and the imports that
+only they make. Excluding a start-up module is an error. `-m`, `-include`, `-exclude` and `-run`
+can be given more than once.
+
+The analysis cannot see these imports:
+
+- Names computed at run time: `importlib.import_module(name)`, `__import__` of a variable, the
+  imports of code given to `exec` as a string, and those of pickles, which name the modules of
+  their classes.
+- Codecs, which are looked up by name: `"é".encode("latin-1")` imports `encodings.latin_1`, and
+  `open(path, encoding="cp1252")` imports `encodings.cp1252`. UTF-8 is the only codec among the
+  start-up modules, so a program that uses another encoding needs it with `-include`:
+  `-include encodings.latin_1`, or `-include 'encodings.*'` for all of them (120 modules, 0.6 MB
+  with bytecode).
+- A `-run` sees the imports of the paths that the program took in that run only.
+
+It also chooses more than a program uses. Following the imports inside functions, which run only
+when the function is called, reaches much of the library from a few modules: `codecs.open` imports
+warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
+reach re, typing, subprocess, pathlib, email and urllib.request; heapq's
+`if __name__ == "__main__":` block imports doctest, which imports pdb and unittest, and pdb imports
+asyncio and pydoc. For a program that imports nothing, or only json, which is reached anyway, the
+command chooses 287 of the 561 modules: `stdlib.zip` is 5.2 MB with bytecode and 1.8 MB without,
+against 7.5 MB for `stdlib.FS`'s two zips, and a Go program that embeds orochi and runs
+`print('hello')` is 36.3 MB instead of 38.7 MB with `stdlib.FS`. With `-exclude doctest` it chooses
+163 modules: `stdlib.zip` is 3.2 MB (1.1 MB without bytecode) and the program 34.3 MB
+(darwin/arm64, 2026-12-16). The command takes 2 seconds for it, and 3.5 seconds when it is built
+without the library's bytecode, which it then compiles. `-exclude` trims further, at the cost of a
+`ModuleNotFoundError` in the paths that need what it leaves out; `modules.txt` says what imports
+each module.
 
 ## Making a release
 
