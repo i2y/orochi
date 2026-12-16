@@ -11,9 +11,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -28,65 +30,177 @@ type sslDERNode struct {
 	full        []byte
 }
 
-func sslParseDER(data []byte) (*sslDERNode, []byte, error) {
-	if len(data) < 2 {
-		return nil, nil, errors.New("short DER")
+// sslSizeofLong is sizeof(long) of the C compiler OpenSSL is built with: 4
+// on Windows and on 32-bit platforms, 8 elsewhere.
+var sslSizeofLong = func() int {
+	if runtime.GOOS == "windows" || strconv.IntSize == 32 {
+		return 4
 	}
-	start := data
-	first := data[0]
-	data = data[1:]
-	class := int(first >> 6)
-	constructed := first&0x20 != 0
-	tag := int(first & 0x1f)
-	if tag == 0x1f {
-		tag = 0
-		for {
-			if len(data) == 0 {
-				return nil, nil, errors.New("short high-tag-number")
-			}
-			c := data[0]
-			data = data[1:]
-			tag = tag<<7 | int(c&0x7f)
-			if c&0x80 == 0 {
-				break
-			}
-		}
-	}
-	if len(data) == 0 {
-		return nil, nil, errors.New("short length")
-	}
-	lb := data[0]
-	data = data[1:]
-	var length int
-	if lb&0x80 == 0 {
-		length = int(lb)
-	} else {
-		n := int(lb & 0x7f)
-		if n == 0 || n > 4 || len(data) < n {
-			return nil, nil, errors.New("bad length")
-		}
-		for i := 0; i < n; i++ {
-			length = length<<8 | int(data[i])
-		}
-		data = data[n:]
-	}
-	if length < 0 || len(data) < length {
-		return nil, nil, errors.New("short content")
-	}
-	content := data[:length]
-	rest := data[length:]
-	return &sslDERNode{
-		class:       class,
-		tag:         tag,
-		constructed: constructed,
-		content:     content,
-		full:        start[:len(start)-len(rest)],
-	}, rest, nil
+	return 8
+}()
+
+// sslLongMax is LONG_MAX.
+var sslLongMax = uint64(1)<<(8*sslSizeofLong-1) - 1
+
+// The reasons ASN1_get_object raises.
+const (
+	sslASN1RTooSmall      = 1 // ASN1_R_TOO_SMALL
+	sslASN1RHeaderTooLong = 2 // ASN1_R_HEADER_TOO_LONG
+	sslASN1RTooLong       = 3 // ASN1_R_TOO_LONG
+)
+
+// sslASN1Header is what ASN1_get_object (crypto/asn1/asn1_lib.c) reads of
+// an identifier and length: the number of header octets, the class, tag
+// and form, whether the length is the indefinite form, and the length of
+// the content. reason is 0, or the ASN1_R_* reason OpenSSL raises: the
+// header does not fit in the max octets (HEADER_TOO_LONG, also for a tag
+// number above INT_MAX >> 7 before its last octet, a length of more
+// significant octets than a long has or above LONG_MAX, and the indefinite
+// form of a primitive), or the content does not fit (TOO_LONG, where the
+// header is still returned).
+type sslASN1Header struct {
+	hdrlen      int
+	class       int
+	tag         int
+	constructed bool
+	inf         bool
+	length      uint64
+	reason      int
 }
 
+func sslASN1GetObject(data []byte, omax int) sslASN1Header {
+	var h sslASN1Header
+	if omax <= 0 {
+		h.reason = sslASN1RTooSmall
+		return h
+	}
+	max := omax
+	p := 0
+	h.constructed = data[0]&0x20 != 0
+	h.class = int(data[0] >> 6)
+	if i := int(data[0] & 0x1f); i == 0x1f { /* high-tag */
+		p++
+		if max--; max == 0 {
+			h.reason = sslASN1RHeaderTooLong
+			return h
+		}
+		l := 0
+		for data[p]&0x80 != 0 {
+			l <<= 7
+			l |= int(data[p] & 0x7f)
+			p++
+			if max--; max == 0 {
+				h.reason = sslASN1RHeaderTooLong
+				return h
+			}
+			if l > math.MaxInt32>>7 {
+				h.reason = sslASN1RHeaderTooLong
+				return h
+			}
+		}
+		l <<= 7
+		l |= int(data[p] & 0x7f)
+		p++
+		h.tag = l
+		if max--; max == 0 {
+			h.reason = sslASN1RHeaderTooLong
+			return h
+		}
+	} else {
+		h.tag = i
+		p++
+		if max--; max == 0 {
+			h.reason = sslASN1RHeaderTooLong
+			return h
+		}
+	}
+	/* asn1_get_length */
+	if max < 1 {
+		h.reason = sslASN1RHeaderTooLong
+		return h
+	}
+	max--
+	if data[p] == 0x80 {
+		h.inf = true
+		p++
+	} else {
+		i := int(data[p] & 0x7f)
+		long := data[p]&0x80 != 0
+		p++
+		if long {
+			if max < i {
+				h.reason = sslASN1RHeaderTooLong
+				return h
+			}
+			/* Skip leading zeroes */
+			for i > 0 && data[p] == 0 {
+				p++
+				i--
+			}
+			if i > sslSizeofLong {
+				h.reason = sslASN1RHeaderTooLong
+				return h
+			}
+			for ; i > 0; i-- {
+				h.length = h.length<<8 | uint64(data[p])
+				p++
+			}
+			if h.length > sslLongMax {
+				h.reason = sslASN1RHeaderTooLong
+				return h
+			}
+		} else {
+			h.length = uint64(i)
+		}
+	}
+	if h.inf && !h.constructed {
+		h.reason = sslASN1RHeaderTooLong
+		return h
+	}
+	h.hdrlen = p
+	if h.length > uint64(omax-p) {
+		h.reason = sslASN1RTooLong
+	}
+	return h
+}
+
+var errSSLDERHeader = errors.New("bad object header")
+
+// sslParseDER reads the element at the start of data as asn1_check_tlen
+// (crypto/asn1/tasn_dec.c) does through ASN1_get_object: any number of
+// octets for a high tag number, leading zero octets in a long form length,
+// and an error where OpenSSL raises ASN1_R_BAD_OBJECT_HEADER. The
+// indefinite length form, which OpenSSL takes in constructed elements, is
+// refused here.
+func sslParseDER(data []byte) (*sslDERNode, []byte, error) {
+	h := sslASN1GetObject(data, len(data))
+	if h.reason != 0 || h.inf {
+		return nil, nil, errSSLDERHeader
+	}
+	end := h.hdrlen + int(h.length)
+	return &sslDERNode{
+		class:       h.class,
+		tag:         h.tag,
+		constructed: h.constructed,
+		content:     data[h.hdrlen:end],
+		full:        data[:end],
+	}, data[end:], nil
+}
+
+var errSSLUnexpectedEOC = errors.New("unexpected end of contents")
+
+// sslDERChildren reads the elements of the content of a constructed
+// element, the fields of a SEQUENCE or the items of a SEQUENCE OF or SET
+// OF. Two zero octets where an element starts are an end-of-contents,
+// which outside the indefinite length form is ASN1_R_UNEXPECTED_EOC
+// (asn1_check_eoc in the SEQUENCE and SEQUENCE OF decoders of
+// asn1_item_embed_d2i and asn1_template_noexp_d2i).
 func sslDERChildren(content []byte) ([]*sslDERNode, error) {
 	var out []*sslDERNode
 	for len(content) != 0 {
+		if len(content) >= 2 && content[0] == 0 && content[1] == 0 {
+			return nil, errSSLUnexpectedEOC
+		}
 		n, rest, err := sslParseDER(content)
 		if err != nil {
 			return nil, err
@@ -97,35 +211,70 @@ func sslDERChildren(content []byte) ([]*sslDERNode, error) {
 	return out, nil
 }
 
+var errSSLObjectEncoding = errors.New("invalid object encoding")
+
+// sslDecodeOID is the text of the OBJECT IDENTIFIER with the content
+// octets, as OBJ_obj2txt (crypto/objects/obj_dat.c) writes it with no_name
+// set, with any number of octets in a subidentifier. The content must be
+// what ossl_c2i_ASN1_OBJECT (crypto/asn1/a_object.c) takes: at least one
+// octet, the last with its high bit clear, and no subidentifier starting
+// with the octet 0x80. Distinct valid encodings have distinct texts.
 func sslDecodeOID(content []byte) (string, error) {
-	if len(content) == 0 {
-		return "", errors.New("empty oid")
+	if len(content) == 0 || content[len(content)-1]&0x80 != 0 {
+		return "", errSSLObjectEncoding
 	}
-	first := int(content[0])
-	vals := []int{first / 40, first % 40}
-	if first >= 80 {
-		vals[0] = 2
-		vals[1] = first - 80
-	}
-	v := 0
-	invalue := false
-	for _, c := range content[1:] {
-		invalue = true
-		v = v<<7 | int(c&0x7f)
-		if c&0x80 == 0 {
-			vals = append(vals, v)
-			v = 0
-			invalue = false
+	for i, c := range content {
+		if c == 0x80 && (i == 0 || content[i-1]&0x80 == 0) {
+			return "", errSSLObjectEncoding
 		}
 	}
-	if invalue {
-		return "", errors.New("truncated oid")
+	var sb strings.Builder
+	first := true
+	for len(content) > 0 {
+		var l uint64
+		var bl *big.Int
+		for {
+			c := content[0]
+			content = content[1:]
+			if bl != nil {
+				bl.Or(bl, big.NewInt(int64(c&0x7f)))
+			} else {
+				l |= uint64(c & 0x7f)
+			}
+			if c&0x80 == 0 {
+				break
+			}
+			if bl == nil && l > math.MaxUint64>>7 {
+				bl = new(big.Int).SetUint64(l)
+			}
+			if bl != nil {
+				bl.Lsh(bl, 7)
+			} else {
+				l <<= 7
+			}
+		}
+		if first {
+			first = false
+			if bl != nil || l >= 80 {
+				sb.WriteByte('2')
+				if bl != nil {
+					bl.Sub(bl, big.NewInt(80))
+				} else {
+					l -= 80
+				}
+			} else {
+				sb.WriteByte(byte('0' + l/40))
+				l %= 40
+			}
+		}
+		sb.WriteByte('.')
+		if bl != nil {
+			sb.WriteString(bl.String())
+		} else {
+			sb.WriteString(strconv.FormatUint(l, 10))
+		}
 	}
-	parts := make([]string, len(vals))
-	for i, v := range vals {
-		parts[i] = strconv.Itoa(v)
-	}
-	return strings.Join(parts, "."), nil
+	return sb.String(), nil
 }
 
 func sslOIDLongName(oid string) string {
