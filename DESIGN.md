@@ -1,0 +1,978 @@
+# orochi design
+
+orochi is a Python 3.14 interpreter written in pure Go, for embedding in Go
+programs. It follows the design of [Ekuma](https://github.com/hajimehoshi/ekuma), a pure-Go
+JavaScript engine, where the two languages allow it, and CPython 3.14.6 everywhere the
+language's behavior is concerned. The eight heads of the orochi stand for parallel execution on
+many cores and goroutines. That is a direction, not a feature yet: one thread runs the Python code
+of an interpreter at a time (a GIL), and one interpreter can be open per process.
+
+## Goals
+
+- **CPython 3.14 semantics.** The language, the built-in types and the error messages behave as
+  CPython 3.14.6's do. Where they differ, the difference is recorded with its reason in this
+  document. The pure-Python standard library runs unmodified.
+- **Pure Go.** No cgo, no assembly. Every Go target.
+- **Cheap interpreters.** The goal is that creating an interpreter costs microseconds and tens of
+  KiB, that calls between Go and Python cost nanoseconds, and that many interpreters run on many
+  goroutines. This is not met yet: one interpreter can be open per process, because the static
+  types, the interned strings and the pending-call state are process-wide, and starting an
+  interpreter takes about 16 ms (docs/go-api.md). A host function called from a Python loop costs
+  48 ns and `Thread.Call` of a Python function 37 ns (2026-12-14).
+- **Bounded execution.** The goal is that a context.Context cancels running code and that
+  per-interpreter budgets bound memory, instructions and stack depth. Not implemented yet: the
+  `ctx` of `Interpreter.Run` is checked when `Run` starts, not while Python code runs, and there
+  are no budgets. Only the recursion limit bounds stack depth (`RecursionError`).
+- **Speed of the CPython interpreter or better** on ordinary code, without a JIT.
+
+Non-goals: CPython's C API and C extension modules; the bytecode format of CPython (`dis`
+shows orochi's own instructions); refcount-timed finalization (as on PyPy).
+
+## Pipeline
+
+```
+source bytes
+  -> internal/tokenizer   Go translation of Parser/lexer and Parser/tokenizer
+  -> internal/parser      parser generated from Grammar/python.gram by tools/pegen_go,
+                          over a Go translation of Parser/pegen.c, action_helpers.c,
+                          pegen_errors.c and string_parser.c
+  -> internal/ast         node types generated from Parser/Python.asdl by tools/asdlgen
+  -> internal/symtable    Go translation of Python/symtable.c
+  -> internal/compiler    AST -> orochi's register bytecode
+  -> internal/vm          the interpreter loop, frames, generators, exceptions
+```
+
+`ast.dump()` of the AST that internal/parser produces is compared with CPython's for every
+file of CPython's `Lib/` (see Testing), so the parser is checked against the real one.
+
+## Translating CPython
+
+CPython has no specification apart from its documentation and its C code, so the behavior
+that programs can observe is translated from the C code of CPython 3.14.6
+(`third_party/cpython-src`, fetched by `tools/fetch-cpython.sh`; never committed).
+
+- A translated Go file starts with a comment naming the C file(s) it translates and the
+  CPython version.
+- Functions keep their C names (Go accepts `_PyPegen_seq_flatten`), and their structure and
+  order, so the Go can be read next to the C. Struct fields become exported Go fields
+  named by CamelCasing the C name (`multi_line_start` -> `MultiLineStart`).
+- Pointers into a buffer become int offsets into a Go slice; a NULL pointer becomes -1.
+- Reference counting, arenas and memory-error paths disappear. Everything else stays,
+  including error paths that set an exception.
+- Where the Go code has to differ, a `// orochi:` comment says how and why.
+- A borrowed reference that C keeps in a structure becomes a `weak.Pointer`, so that the
+  structure does not keep its objects alive. An example is the per-thread list of asyncio
+  tasks, which a task leaves when it is deallocated. The entries of collected objects are
+  pruned when the structure is read.
+- In the packages below `internal/vm`, which have no object model, an exception is a
+  `*pyerr.Exception` (type name and arguments) and a warning goes through a
+  `pyerr.WarnExplicitFunc`.
+- The C libraries CPython vendors translate the same way, one Go package per library, with
+  the library's license file: zlib is `internal/zlib` under `internal/vm/zlibmodule.go`, and
+  expat 2.8.1 (`Modules/expat`: xmlparse.c, xmltok*.c, xmlrole.c) is `internal/expat` under
+  `internal/vm/pyexpatmodule.go` (`pyexpat`). The tokenizer's byte-type tables, the prolog
+  role machine, the error codes, messages and positions and the amplification protection are
+  bit-for-bit expat's; the open-addressed hash tables of named entities become Go maps, and
+  allocation failures and the hash salt disappear (Go allocations do not fail, and the maps
+  are not salted). bzip2 1.0.8 (`third_party/bzip2`) is `internal/bzip2` under
+  `internal/vm/bz2module.go` (`_bz2`). The block sorts, Huffman coding, bit-level
+  resumable state machine, randomised blocks, CRCs and BZ_* return codes are bit-for-bit
+  bzip2's. Decompression's fast Huffman table is only a lookahead: entries outside the
+  exact canonical-decoder result fall back to the bit-by-bit path, and input bytes
+  advance exactly as GET_BITS would advance them; output runs use bulk writes and a
+  slicing-by-8 CRC without changing suspension or corrupt-input behavior. The large arrays
+  of a finished stream (a decompressor's tt, a compressor's arr1, arr2 and ftab) are recycled
+  through a per-block-size `sync.Pool` (`internal/bzip2/pool.go`); C's are malloc'd and not
+  cleared either, and nothing reads them before writing, which `TestPooledArraysDirty` and
+  `TestPooledTTCorruptStreams` check with filled arrays. libmpdec
+  2.5.1 (`Modules/_decimal/libmpdec`) is `internal/mpdec`
+  under `internal/vm` (`_decimal`). The coefficient is libmpdec's: little-endian
+  words of 19 decimal digits (radix 10**19) with a one-word fast path, schoolbook and
+  Karatsuba multiplication, Knuth division, and the number-theoretic transform
+  (three 64-bit primes and the CRT, with Montgomery multiplication in place of
+  `mulmod`) above 1500 words. Division of large coefficients is Burnikel-Ziegler
+  rather than libmpdec's Newton reciprocal (integer division is unique, so the
+  quotients are identical). `fourstep.c`, `sixstep.c` and `transpose.c` (cache
+  blocking of the transform) are not translated. The arithmetic state machine,
+  rounding, flags and special-value rules are bit-for-bit libmpdec's.
+
+  liblzma 5.8.5 (`third_party/xz/src/liblzma`) is `internal/lzma` under
+  `internal/vm/lzmamodule.go` (`_lzma`). It covers the xz, alone and raw
+  containers, concatenated streams, indexes, stream padding, memory-limited
+  decoding, LZMA1/LZMA2, delta and every BCJ filter including ARM64 and RISC-V;
+  the integrity checks use Go's crc32, crc64 and sha256 packages. The lzip
+  decoder is translated because CPython's FORMAT_AUTO reaches it through
+  `lzma_auto_decoder`. The threaded coders, file-info and microlzma APIs are
+  outside CPython's module and are not translated. Its layout is:
+
+  - C's `next_in`/`avail_in` and `next_out`/`avail_out` pairs are the unconsumed
+    input and free output slices of `lzma.Stream`; positions in the dictionary,
+    window, hash chains and binary trees are uint32 indices rather than unsafe
+    pointers. The VM copies only the unconsumed input tail that CPython's
+    input_buffer copies, so compressor and decompressor input is not copied in
+    the common case.
+  - The LZMA decoder has both modes of lzma_decode: the resumable loop
+    (`lzma_decoder.go`) and the non-resumable fast loop (`lzma_decoder_fast.go`)
+    that decodes whole symbols with the range coder in locals while 21 bytes of
+    input are left, as the C code does without HAVE_SMALL. The bit trees take
+    their bits without a branch. Decoding the sources of the standard library
+    is 1.2 times CPython's time, where the resumable loop alone took 2.0.
+  - The range coder, state machine, probability prices, optimum parsers, hash
+    chains and binary-tree match finders follow liblzma's operation order so
+    compressed output is byte-identical, not merely round-trip compatible.
+  - `lzma_memcmplen` compares eight bytes at a time through a byte-only unsafe
+    load; it is small enough to inline at the binary-tree call sites. No unsafe
+    view is made of Go memory that can contain pointers.
+  - liblzma zeroes a new hash table but deliberately does not initialise the
+    binary-tree `son` array or the dictionary/window bytes: the logical fill
+    length, not the contents of untouched memory, decides what is valid, so
+    stale bytes never reach the output. orochi recycles those exact-size arrays
+    when a stream ends (compressor flush, decompressor EOF, `Stream.End`) and
+    clears a reused hash, as liblzma's memzero does. The cache holds the arrays
+    through `weak.Pointer`: it keeps nothing alive, so an array nobody took is
+    reclaimed by the next collection like any garbage (a cache that held them
+    strongly would raise the heap size the collector aims for, six times the
+    live heap at orochi's GOGC of 500, and `gc.collect()` needs no hook). It is
+    process-wide rather than a `sync.Pool`, which keeps one copy per P: with
+    goroutines moving between Ps a preset-9 encoder's hundreds of megabytes
+    would multiply rather than be reused. It matters mostly for speed (a
+    preset-6 `lzma.compress` of a small input is 10 times faster, because Go
+    would clear 90 MB for every stream) and for loops of compressions, whose
+    peak RSS it cuts from 4.4 GB to 0.2 GB at preset 9.
+  - The decompressor's input buffer follows C: `lzs.In` is a suffix view of
+    `inputBuffer`, new data is appended in place, and the buffer is moved or
+    grown only when `decompress()` in C moves or reallocates it, so calls with
+    `b""` (the `max_length` loop) copy nothing.
+  - Filter specs are read by `PyArg_ParseTupleAndKeywords` with the spec as
+    the keywords dict, as in C: a dict subclass is read as the dict it is, with
+    no `__getitem__`, `keys` or `__missing__`. Only the `id` and `preset`
+    lookups go through the mapping protocol.
+
+## Values and objects
+
+This section follows Ekuma's approach where Go and Python allow it.
+
+- A value is two words, `{N uint64, O *Object}` with an uncomparable marker, as in Ekuma:
+  an int that fits in int64 and a float are held in N with O pointing to a per-kind sentinel
+  object; None, True and False are sentinels; everything else is a heap object. No Go
+  interface boxing on hot paths, so ints and floats never allocate.
+- Every object has a type. A type holds Go function slots for its operations (as CPython's
+  `tp_*`/`nb_*`/`sq_*`/`mp_*`), filled with Go functions for built-in types and with wrappers
+  that call the dunder methods for classes that define them; assigning a dunder to a class
+  updates the slots of the class and its subclasses, as `update_slot` does.
+- Fast paths for exact built-in types (Ekuma's "quiet" layer): an operation on an exact `int`,
+  `float`, `str`, `list`, `dict`, ... runs Go code directly and never calls Python code; any
+  other operand takes the full protocol (`__add__`/`__radd__` with the subclass rule,
+  descriptors, `__getattr__`, ...). Both operands are exact built-in types, which is what
+  makes the paths invisible: a right operand of a proper subtype (`"%s" % S("x")`, where `S`
+  is a `str` subclass that defines `__rmod__`) has its slot tried first by `binary_op1`, and
+  `do_richcompare` does the same, so only `%` of an exact `str` accepts a right operand of
+  another type, and not of a `str` subclass. Constructing the call of `__init__` follows
+  `CALL_ALLOC_AND_ENTER_INIT`: the object is allocated by `PyType_GenericAlloc`, which is
+  every type's `tp_alloc` here (`TypeObject` has none), so the `tp_alloc` check of
+  `get_init_for_simple_managed_python_class` always holds.
+- Operations that take any bytes-like object (concatenation, `find` and its relatives,
+  `join`, `bytearray.extend`, `bytes()`, `struct.unpack_from`) read an exact `bytes` or
+  `bytearray` directly instead of exporting a `Py_buffer`. A subclass of either takes the
+  buffer protocol, because it may define `__buffer__` (PEP 688), whose buffer replaces the
+  object's own bytes. A bytearray's buffer has the capacity of Go's size class, which later
+  resizes reuse while at least half of it stays in use; below half, which is CPython's
+  major downsize, the bytearray gets a fresh buffer, so the old memory goes as with C's
+  `realloc`.
+- Errors inside the runtime follow CPython's convention, which keeps translations line by
+  line: a function returns the zero Value (or -1) and the exception is stored in the
+  thread state that every runtime function takes as its first argument.
+
+### Type version tags and inline caches
+
+- Types carry version tags, invalidated when the type or a class in its MRO is modified, which
+  the inline caches key on. Types with `Py_TPFLAGS_IMMUTABLETYPE` (the static types, which the
+  interpreters share, and the immutable heap types) take their tags from one process-wide
+  counter, so no two types that an interpreter can see have the same tag. `_PyType_Lookup` has
+  CPython's type attribute cache: 4096 entries per interpreter, keyed by version tag and name,
+  missing names included. Where C borrows the cached value, orochi's entry holds it, and the
+  sweep before each collection empties the cache, so it never keeps a value alive through a
+  collection. Module, globals and builtins caches instead use the identity of the dict keys
+  object, the address of a present key's entry, or dict mutation versions, so replacing or
+  removing a name invalidates exactly the state they depend on. A dict's version changes with
+  every insertion, deletion and clear, and with every replacement of its keys object
+  (`dictresize` too), because the builtin caches keep a pointer into the entries of the keys
+  object and check only the versions.
+- Instance attributes live in slots described by shapes (hidden classes, Ekuma's `Shape`;
+  CPython's key-sharing dicts), with a per-instruction inline cache for loads and stores. A
+  real dict replaces the shape storage when code asks for `__dict__` as a mapping that it
+  can change. The caches are a side array of each code object, indexed by instruction, so
+  neither the bytecode encoding nor marshal depends on them. Attribute sites cache one
+  monomorphic entry and a small polymorphic set, with backoff for megamorphic sites, and a
+  site whose plan fails backs off exponentially before it plans again (CPython's
+  `adaptive_counter_backoff` after a failed specialization).
+- Shape storage holds at most 30 attributes of an instance (`SHARED_KEYS_MAX_SIZE`, the limit
+  of CPython's shared keys); the next new attribute gives the instance a real dict, so an
+  instance with many attributes finds them by hash rather than through a long shape chain.
+  Attributes in such a real dict (after `__dict__` access, `copy.deepcopy`, unpickling, or
+  past the limit) are cached by their index among the dict's entries, as CPython's
+  `LOAD_ATTR_WITH_HINT` and `STORE_ATTR_WITH_HINT` do: each hit checks the type version and
+  that the entry at the index still holds the name. A load uses the hint when the class has
+  no data descriptor of the name, and a store only when the class has no attribute of it.
+- Loads from a class object (`C.attr`, `C.method`), from a module, of `__slots__` members and
+  of a Python property, stores to `__slots__` members, and `o[i]` with a Python `__getitem__`
+  are cached as CPython's `LOAD_ATTR_CLASS`, `LOAD_ATTR_CLASS_WITH_METACLASS_CHECK`,
+  `LOAD_ATTR_MODULE`, `LOAD_ATTR_SLOT`, `STORE_ATTR_SLOT`, `LOAD_ATTR_PROPERTY` and
+  `BINARY_OP_SUBSCR_GETITEM` are, with the same guards and classification
+  (`classifyDescriptor` is `classify_descriptor`): the class version, plus the metaclass
+  version when the metaclass is mutable, and a metaclass attribute of the name that is a data
+  descriptor gives no cache. An unset slot misses, so `member_get`'s error is raised by the
+  full protocol. A property and a `__getitem__` push the frame of the function directly, as
+  a simple Python call does (`coSimpleCall`: no generator, cell, free variable, `*args`,
+  `**kwargs` or keyword-only parameter, and exactly the one or two positional parameters), and
+  a function whose `__code__` was replaced misses. The slow loop makes that push: any push in
+  `evalFast` grew its stack frame (48 to 160 bytes) and slowed every benchmark of `bench/` by
+  1 to 4 percent, even though no benchmark executes it. A class attribute
+  whose value has a mutable type (an enum member) is cached too, which CPython does not do:
+  `type_getattro` calls the value's `__get__`, and that can appear without any change of the
+  class that holds the value, so the cache also guards the value's exact type and that type's
+  version. These caches hold one entry (a second type replaces it, with backoff) and are
+  dropped by the frame sweep, so gc.collect() frees what they would otherwise keep alive.
+  Every attribute load cache is guarded by the version of the type that its plan was made for
+  (`plan.version`), as CPython's specialization records it, not by the version the type has
+  once the full protocol has run: a property's getter can replace or delete the property, and
+  the cache must not then describe the new class by the old plan.
+
+### Identity
+
+An int or float held in the value has no object of its own, so `is` compares
+the values, as PyPy does: `float('nan') is float('nan')` is True, and so are the identity
+shortcuts of containers (`[float('nan')] == [float('nan')]`), where CPython compares two
+objects.
+
+### Strings
+
+`str` follows PEP 393: one, two or four bytes per code point, chosen by the largest code
+point, with an ASCII flag. Algorithms (CPython's stringlib) are Go generics over the three
+widths. An ASCII string's data is a Go string, shared with Go code without copying.
+
+`s += x` appends in place when it can, as CPython's `PyUnicode_Append` does when the left
+operand's reference count is 1 (`internal/vm/unicode_concat.go`). orochi has no reference
+counts, so it uses Ekuma's scheme, which needs none: a concatenation result can share a
+buffer with spare capacity, and a record in the buffer holds its high-water mark, the number
+of bytes that some str views. `a + b` writes b into the spare capacity after a, and returns a
+new str that views the longer prefix, when a ends exactly at the high-water mark (no other str
+has claimed those bytes) and the PEP 393 kind of the result is a's (a narrower b is widened as
+it is written); otherwise it allocates a new buffer. Strings stay immutable: only bytes past
+the length of every str that views the buffer are written, so the bytes of a str never
+change, and hashes, `sys.getsizeof` (computed from length and kind, never from capacity),
+interning, subclasses and `__add__`/`__radd__` are untouched. `StrObject.cat` is a one-byte
+hint (in the object's padding, so the struct stays 64 bytes) that says whether the data is a
+concatenation buffer. Only buffers that the concatenation allocates carry it, and only they
+are ever written; the data of Go string literals, static and interned strings, inline data,
+and a subclass instance that shares its `str`'s data is never written. The record is the
+header of the buffer's own allocation (a `[]uint64`, two words, the code units after it, so a
+str needs no pointer to it). Spare capacity follows Go's `append` (double up to 256 bytes,
+then 1.25x plus 192, rounded up to the allocator's size class), and a buffer is made only for
+a chain: a left operand that a concatenation made and that has not been a left operand
+before, or a buffer that is full, and only for results of more than the 24 bytes that a str
+keeps inline. A result of `prefix + x` for many `x`, and the second result from a buffer that
+another result already extended, have exact size (CPython's `PyUnicode_Concat` allocation),
+so a short result never pins more than Go's growth would give a chain. 1,000,000 appends
+take about 30 ms, as in CPython (13 s without the buffer). Under free threading the claim would have to
+be a compare-and-swap of the high-water mark from the length of a to the new length, made
+before the bytes are written (a thread that loses allocates a new buffer), and `cat` would
+become an atomic; the written bytes reach other threads with the new object, as its
+fields do.
+
+WTF-8, which Ekuma uses for JavaScript strings, does not fit Python: in Python
+`'\ud83d' + '\ude00'` is a two-code-point string distinct from `'\U0001F600'`, and WTF-8
+merges the pair on concatenation. In the front end, where there are no objects yet, text that
+may hold lone surrogates (string literals in the AST) is generalized UTF-8: UTF-8 that also encodes each
+surrogate code point on its own in three bytes (`internal/gutf8`).
+
+Performance choices of the codec and stringlib paths:
+
+- The ASCII scans of the decoders (`find_first_nonascii`) and of max-char detection
+  (`ucs1lib_find_max_char`) read a word at a time with the 0x8080.. mask, as CPython's
+  ASCII_CHAR_MASK loops of unicodeobject.c and stringlib/find_max_char.h do; Go has no
+  unaligned size_t, so the reads are explicit unsafe loads whose bytes are rescanned
+  where the position matters, which keeps them endian-independent.
+- `_PyUnicode_FromUCS1` copies into the object's inline storage (`newStrAlloc` + copy):
+  `string(u)` + `newStrData` costs a separate data allocation per piece, so a
+  whitespace split paid two allocations per word instead of one.
+- `PyUnicodeWriter_WriteStr`/`WriteRepr` format an exact int straight into the writer
+  (CPython's `_PyLong_FormatWriter`): writing a temporary str and copying it doubled
+  the cost of `repr` of a container of ints.
+- Small-method fast paths: the argument-clinic unpack of `bytes.decode` and of the
+  `re` match/search methods is skipped when the call has exactly the arguments the
+  fast case needs (zero or one positional, no keywords); the generic parser runs
+  otherwise.
+
+### The regex engine
+
+`_sre` (`internal/vm/sre.go`, `internal/vm/sre_lib.go`) translates Modules/_sre of
+CPython 3.14.6: the state, the compile step and the objects in sre.go, the matching
+engine (sre_lib.h, instantiated per character width in C) in sre_lib.go as Go generics
+over the code-unit type. Pointers into the string are code-unit indices, pointers into
+the pattern are sub-slices of it, and the computed-goto dispatch is a switch whose
+cases jump to labelled statements. Performance choices:
+
+- The state of the module is a field of the interpreter, made on first use; the C
+  library locale that LOCALE matching reads is cached in the thread state. Both were
+  weak-keyed global map lookups with a mutex, which cost more than a small match.
+- The match state must stay on the stack: the exported buffer of a bytes-like input is
+  a separate allocation (`state.buffer` is a `*Py_buffer`, nil for a str), because an
+  embedded buffer whose address reaches the buffer protocol puts the whole state on
+  the heap through Go's escape analysis — and so does a slice over an inline mark
+  array, which is why the marks stay a small heap allocation as in C.
+- The first context of the data stack — the one every SRE(match) allocates — is a
+  field of the state (`data_stack_ctx`); the contexts that DO_JUMP adds are
+  individually allocated and kept in `data_stack_ctxs` at their depth, never moving,
+  so the reloads of the current context that C does when its single stack block moves
+  are unnecessary. The slice is a high-water mark: a pop drops only the depth counter,
+  so the pushes and pops of backtracking neither write nor scan slice headers, and
+  DO_JUMP reuses the context of its depth inline.
+- Repeat contexts come from the match state's pool, as in CPython, instead of one
+  allocation per repeat entry.
+- A match object with no capture group keeps its two marks inline in the object, as
+  the variable part of C's allocation does.
+- The literal-prefix scan of SRE(search) is CPython's algorithm (the overlap table for
+  longer prefixes) over zero-based window loops, which Go compiles without a bounds
+  check per character. A vectorized scan (bytes.IndexByte) was measured and rejected:
+  it wins sparse scans but costs one function call per position where hits are dense.
+
+### Numbers and hashing
+
+`int` is an int64 in the value when it fits and a `math/big` integer otherwise. Hashes are
+CPython's: integers modulo 2**61-1, `_Py_HashDouble` for floats, xxHash-based tuple hashes,
+SipHash-1-3 for str and bytes over their PEP 393 data, keyed as CPython keys it (a random key,
+or the LCG of `PYTHONHASHSEED`), so that with the same `PYTHONHASHSEED` a set iterates in the
+same order as in CPython. `set` and `frozenset` translate `Objects/setobject.c` (probe
+sequence, resizing, dummies) for the same reason; `dict` keeps insertion order.
+
+## Execution
+
+This section follows Ekuma's approach where Go and Python allow it.
+
+- A register-based bytecode. Python-to-Python calls push frames on an interpreter stack of
+  their own, not on Go's stack, so recursion depth is bounded and checked
+  (`RecursionError`). Loop back-edges (`OpJumpBackward`) and calls check the eval breaker, which
+  carries pending calls, signals and scheduled collections. A `context.Context` does not set it:
+  `Interpreter.Run` checks its `ctx` once, when it starts, and cancellation of running code is
+  not implemented (docs/go-api.md, "Cancellation and budgets").
+- Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
+  keeps its registers and pc on the heap, as Ekuma's generator does. The generator object and
+  the registers of its frame are one allocation for frames of up to 33 registers.
+- `SEND` runs an exact generator or coroutine, and `FOR_ITER` an exact generator, in the
+  caller's loop when its frame is not executing, as CPython's `SEND_GEN` and `FOR_ITER_GEN`
+  do. The generator's frame is linked behind the caller's and is not an entry frame. A yield
+  resumes the caller after the `SEND` or `FOR_ITER` with the value in its register. A return
+  continues at the instruction's target (`SEND` keeps the value) without a `StopIteration`.
+  An exception unwinds into the caller at the `SEND` or `FOR_ITER`, as from a call. The
+  resumption checks the eval breaker where CPython's `RESUME` does: at the start and after a
+  plain yield, not after the yield of a `yield from` or an `await`. Async generators,
+  subclasses and other iterators and awaitables take the full protocol (`gen_send_ex2` or
+  `tp_iternext`).
+- Exceptions unwind through per-code exception tables (CPython 3.11's zero-cost model). The
+  compiler records a protected range for each of C's `SETUP_*` blocks, and the innermost range
+  that covers an instruction handles it. C's `POP_BLOCK` on a path that leaves a block before
+  its end becomes a span the range does not cover. Such a path is the normal completion of an
+  except handler, or a `return`, `break` or `continue` that runs the `finally` bodies and
+  `__exit__` calls of the blocks it leaves. So an exception raised there goes to the
+  enclosing block's handler, as in CPython.
+- Calls of exact Python functions use vectorcall-style register slices, not argument tuples.
+  Frame structs are values in pointer-stable chunks, and their registers lie in the thread's
+  data-stack chunks. A call clears only the fast locals that argument binding left unwritten,
+  and a return clears nothing. Before each collection (`gc.collect()`, and once per Go GC cycle
+  through the eval breaker) a sweep drops what popped frames, slots above the stack top and
+  temporaries dead at a frame's instruction still hold, as CPython's reference counts would
+  have; a generator clears its dead temporaries when it suspends. Method calls pass the receiver directly where the method was loaded as a bound method, and
+  construction of a heap type can enter a Python `__init__` frame directly. Calls outside
+  those exact guards take the full protocol. The `TypeError` for an `__init__` that returns
+  something other than `None` is raised in the caller, at the call, once `__init__`'s frame is
+  gone, as `EXIT_INIT_CHECK` of the `_Py_InitCleanup` shim frame does: `__init__`'s handlers
+  do not see it and its frame is not in the traceback.
+- CPython's static strings, `&_Py_ID(name)` and `&_Py_STR(name)`, are the fields of `_Py_ID`
+  and `_Py_STR` (`internal/vm/zglobal_strings.go`, which `scripts/globalstringsgen` generates
+  from the names the package uses): naming one is a load, not a lookup in the table of interned
+  strings. Package initialization makes them, and `initStaticTypes` interns them before anything
+  else, as `_PyUnicode_InitStaticStrings` does. `TestNoLiteralInterning` rejects the interning
+  of a string literal.
+- Go code that calls an object passes the arguments in an array that the callee may not keep,
+  as C does (the rule of `internal/vm/call.go`). Go cannot see that a callee reached through a
+  function pointer keeps nothing, so it moves such an array to the heap. `vectorcallStack`
+  calls a Python function, or a method of one, through calls Go can follow, with the caller's
+  array; any other callable gets a copy. The call helpers (`PyObject_CallOneArg`,
+  `PyObject_VectorcallMethod`, the slot wrappers' `vectorcall_method`, `map`) go through it,
+  with C's small stacks where C has them.
+- Slices: a slice with no step that is not constant is subscripted with `OpBinarySlice` and
+  `OpStoreSlice` (`BINARY_SLICE`/`STORE_SLICE`, `codegen_subscript` and `codegen_augassign`):
+  the start and the stop are two consecutive registers that an augmented assignment reads for
+  both instructions. An exact list with inline int bounds is sliced without the slice object.
+  The eval loop fuses no instruction into its successor unless it performs every register
+  write of both (`CHECK_FAST`+`MOVE`, `LOAD_GLOBAL`+`LOAD_NULL`, a comparison and its branch,
+  `LOAD_CONST` and the int operation that reads it).
+- The eval loop is split as Ekuma's `execFast`/`exec` are. `evalFast` (`internal/vm/ceval_fast.go`)
+  is a `//go:noinline` loop over the instructions whose fast paths need no Go call: moves,
+  constants, int and float arithmetic, comparisons and branches, cache hits of globals, names
+  and attributes, iteration over the built-in iterators listed below, simple Python calls and
+  the return. Every other
+  opcode is an empty case, so the switch compiles to a jump table. An instruction it cannot
+  complete returns to the driver, `_PyEval_EvalFrameDefault`, with none of its effects applied;
+  the driver executes that one instruction in full and calls `evalFast` again. Only the frame,
+  the pc and the registers cross between them, so Go keeps the loop's state in registers (a call
+  in the wrong place makes Go store it before every dispatch; see the calls of C functions
+  below). `frame.instrPtr` is written at calls
+  and before each slow instruction, not for each fast one.
+- FOR_ITER takes in `evalFast` the step of each built-in iterator whose `tp_iternext` needs no
+  Go call: list, range, tuple, dict keys and values, str (Latin-1 characters), bytes,
+  bytearray, set and reversed list. A one-byte tag on these types (`fastIterKind` in
+  `internal/vm/fastiter.go`; none of them can be subclassed) selects the step through a jump
+  table, so an iterator of any other type pays one bounds check on its way to the driver,
+  where a chain of type comparisons had cost each step about 1.5 ns. Each step first checks
+  for what makes `tp_iternext` raise (a set or dict that changed size, dict keys that changed)
+  and for a result that needs an allocation (a str character past Latin-1). It leaves those
+  to the driver with the iterator unchanged.
+- A for loop that unpacks each item into names (`for k, v in d.items()`, `enumerate`, `zip`)
+  never makes the item's tuple, where CPython reuses one. Its `FOR_ITER` gets
+  `InstrFlagForIterUnpack` at load when the `UNPACK_SEQUENCE` of the iterated value comes
+  next and its registers include the value's own register. The step writes the items into
+  those registers and skips the unpacking, which leaves the same registers behind as the tuple
+  and the unpacking would. Dict items take this step in `evalFast`. An exact `enumerate` and
+  an exact `zip` that is not strict take it in the driver (`forIterUnpack`), because their
+  inner iterators may run Python code. Any other iterator, or an unpacking of the wrong length,
+  takes `tp_iternext` and the unpacking, which raise what they raise.
+- Specialization happens at load, as BEAM's loader does it: pyc files hold generic instructions,
+  and `bytecode.Specialize` (`internal/bytecode/specialize.go`) rewrites them in place, without
+  moving any index, through a table of rules that each have an inverse (constant-operand
+  forms, fusion flags, move chains). `co_code`, marshal and code comparison see the generic
+  instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of the same exact
+  Python function (or a bound method of it, whose `self` is unpacked into the argument window)
+  becomes `OpCallPySimple`, which binds any number of positional arguments and, for a callee
+  that has defaults, keyword-only defaults or free variables, fills them from the function
+  object once its `__defaults__`, `__kwdefaults__` and closure still match what the cache saw
+  (CPython's `CALL_PY_EXACT_ARGS` and `CALL_PY_GENERAL`). One of `len` becomes `OpCallLen`.
+  A `CALL` of a C callable becomes `OpCallNative`: `list.append` on an exact list,
+  `isinstance`, `type(x)`, `str(x)` and `tuple(x)` guard the identity of the callable (a
+  rebound `isinstance` or a subclass of `list` fails the guard), and the builtin functions
+  and the method descriptors of `METH_O`, `METH_NOARGS` and `METH_FASTCALL` (with or without
+  keywords) guard the callable's exact type and flags, and a method descriptor also the exact
+  type of `self`. A failed guard makes the call generic once; repeated failures restore `CALL`
+  for good.
+  `evalFast` makes calls from one place only, the case of `OpCallNative`: the calls of C
+  functions (`callNativeRun`, and `callNativeFast` for the kinds that run less). Go has no
+  callee-saved registers, so every value that is live across a call is stored before it and
+  loaded after it, and `evalFast`'s loop state is live across every call it makes. Where the
+  stores go is the point: Go puts the store of a value in the block that dominates all of that
+  value's loads. With the call sites inside one case that block is the case, and the stores
+  run only when the case calls. A second call site in another case (a cold path of
+  `OpCallLen` was enough) moves them to the dispatch of every instruction: eight stores before
+  each dispatch jump, `range_loop10` +21%, `call_f1` +17%, `attr_instance` +14%. It makes no difference whether the call is a plain
+  `go:noinline` function, a `go:nosplit` one or a call through a function value. A call
+  at the end of the function (`return f(...)`) has nothing live across it and costs no stores,
+  but it leaves `evalFast` for good and the driver enters it again, which is what the driver's
+  own round trip costs. Any other call that `evalFast` should make belongs in the `OpCallNative`
+  case, or in a block that a `goto` from that case and from the others reaches (checked in the
+  generated code: the stores stay in that block), and `TestEvalFastMachineCode`
+  (`evalfast_asm_test.go`) checks the machine code for it. The test disassembles `evalFast`
+  with `go tool objdump` (from a `go test -c` build of the package, since `go test` links
+  its binary without a symbol table), cuts the code into basic blocks, and takes the code
+  that runs on the way from the loop into each indirect jump that is reachable from the entry
+  (the jump table of the opcode switch; the code of the entry runs once and does not count). It
+  fails when that code holds more stack stores (stores addressed from SP) than the architecture's
+  budget, with the stores listed with their source lines, and when any call that can return
+  (not a panic, the stack check or the write barrier) is made from outside the `OpCallNative`
+  case, whose lines it finds in `ceval_fast.go`. The budget is 0 on arm64, where the second
+  call site of a cold path in `OpCallLen` brings eight stores; on amd64 it is 9: with fewer
+  registers, `evalFast` spills nine loop values at the dispatch with no call site at all (a build of
+  `evalFast` that made no calls has the same nine; many cases reload them, 23 to 87
+  loads of each slot, so the spill goes to the one block that dominates every reload, the
+  dispatch), so there the call-site check is what
+  guards the single call site, and the budget only keeps the nine from growing. The test
+  skips on other architectures, in race, coverage, msan, asan and framestress builds and when
+  inlining is off, where the code differs, and without the go tool. `OROCHI_EVALFAST_BINARY`
+  and `OROCHI_EVALFAST_GOARCH` point it at the test binary of another architecture
+  (`GOARCH=amd64 go test -c`), so that one machine can check both.
+  The width of the call matters as much as its number. With the instruction, its cache, `pc`, the
+  registers as a slice, the first argument, the argument count and a flag (eleven words) the loop
+  state of `evalFast` got the registers that those arguments do not want, and Go made three more
+  register moves in the integer add and subtract (`01_loop_arithmetic` +2-3%) and stored the
+  values that it held in R16 and R17 around the write barrier of every register store, which
+  clobbers them; with a frame of 288 bytes and three instructions more at entry `range_loop10` was
+  +4%. Now the call is `callNativeRun(ts, frame, pc, in, c)`: the callee takes the registers from
+  `frame.localsplus`, returns `ts` (an argument that stays live across a call is stored at every
+  entry of `evalFast`: 2.5% of `range_loop10`), and after the call `evalFast` reads `regs` and
+  `code` from the frame again, so that only `pc`, `frame` and the pointer of `instrs` are stored
+  across it; the length of `instrs` is dead in the loop (`OpCheckFast` uses `len(code.code)`),
+  which also frees a register. The frame is 128 bytes, the entry the one of the build without the
+  call, and the integer cases have the same instructions. Check any change to the call by
+  comparing the assembly of `evalFast` before and after (`go tool objdump -s 'vm.evalFast$'`): the
+  instructions of each case, the stack stores and the register moves. The guards of the five kinds
+  are written twice, in `callNativeRun` and in `callNativeGuard` (the dry run), and must agree:
+  `TestNativeCallGuardsAgree` applies builtin functions, method descriptors, stubs of every flag
+  combination and other callables to many register shapes and compares the two copies with a table
+  of CPython's guards (removing any one condition from either copy fails it). A
+  call of a C function that raises makes `evalFast` return `evalFastFailed` as the pc and the
+  driver unwinds from `frame.instrPtr`; a guard that fails returns to the driver as any other
+  instruction `evalFast` cannot complete, and the driver keeps the slow paths of these call sites
+  (the miss of `OpCallPySimple`, filling a cache for a C callable) in
+  `go:noinline` functions (`callPySimpleMiss`, `fillEmptyCallSite`, `driveNativeCall`): the same
+  code inline grew the driver's frame by 144 bytes and slowed loops, integer arithmetic and
+  attribute loads by 5-15 percent. The sweep before each collection drops the caches'
+  references to the functions, so a cache never keeps one alive. A `CALL_FUNCTION_EX` of an
+  exact Python function that is not a generator or coroutine function enters the callee's frame
+  in the same loop (no nested evaluation), and a call with a lone `*args` passes the object as
+  it is and lets the instruction make the tuple, as CPython compiles it.
+- `LOAD_NAME` with the locals being the globals reads one dict once only when it is an exact
+  `dict`; a dict subclass takes `_PyEval_LoadName` (its `__getitem__` is the locals' lookup,
+  and the globals' is not).
+- Exact containers are probed without a call in `evalFast`: `d[k]`, `k in d`, `d[k] = v` on an
+  existing key and `k in s` for an exact dict (keys that are small non-negative ints, or exact
+  strs of a unicode-keys table of up to 128 slots, compared by identity or by hash, length
+  and a bounded byte loop), `x in s` for an exact set or frozenset of int keys, `s[i]` for a
+  Latin-1 str, and `LIST_APPEND` on an exact list with room (`allocated > len`). Anything
+  else (a miss that needs a resize, a key of another type, an entry of equal hash that is not
+  an int) returns to the driver with no effect. `internal/vm/dictfast.go` has the same probes
+  as ordinary Go functions for the driver and the C-level lookups: `dictProbe` (a generic over
+  the four index widths), `dictSetFast` (insert or replace an int or exact-str key when no
+  resize is needed) and `setAddFast`. A string-compare loop in the set probe made `evalFast`
+  spill (its frame 64 to 80 bytes, `range_loop10` +7%), so the set probe handles ints only.
+- A small dict keys object (8, 16 and 32 slots) is one Go allocation with its indices and
+  entries (`dictKeysWith`), and a tuple of 3 to 16 items one allocation with its items
+  (`tupleWith`; `inlineItems` stays the last field of `TupleObject`). A Go allocation costs
+  13 ns for 64 bytes and 50 for 256 with pointers, so the number of allocations, not their
+  size, is what an object's creation costs. A list is not given the same treatment: its items
+  must be replaceable by a growth that follows CPython's `allocated` (visible in
+  `sys.getsizeof`), which is why `[x for x in ...]` stays at 2x.
+- `sorted()` and `list.sort` keep one `MergeState` (about 9 KB) per thread (`ts.sortState`) and
+  clear exactly the slots a sort used before returning it, so no sort keeps an object alive
+  (`TestSortKeepsNothingAliveSameAsCPython`); allocating the state for each sort had been two
+  thirds of a sort of ten items. `sorted()` calls `list_sort` on its fresh list directly, as
+  nothing can replace `sort` on an exact list.
+- In a comprehension copy propagation drops the register copy before `ListAppend`, `SetAdd` and
+  `MapAdd`, which only read their operands (`copyScalarReadFields`).
+- `LOAD_SUPER_ATTR` follows CPython's specializations: when the global `super` is the built-in
+  type and the class is a type, the attribute comes from `_PySuper_Lookup` with no super object
+  and, for a method, no bound method (`loadSuperAttr` in `internal/vm/superobject.go`). The
+  compiler loads the class and the first parameter as `load_args_for_super` does (the
+  parameter by its name, so a deleted one raises `UnboundLocalError` and a cell is read as a
+  cell) and does not compile `super().__class__` this way, as CPython does not. The liveness
+  analysis reads all three registers of the instruction in both forms. A zero-argument call in
+  a function whose first parameter is a cell, or with no positional parameter, takes the
+  general call. The driver cases of `LOAD_SUPER_ATTR`, `BUILD_TUPLE` and `BUILD_LIST` are
+  calls of `go:noinline` functions: the inline code grew the driver's frame by 16 bytes
+  (1600 to 1616), and with the three calls it is 1568.
+- One thread runs Python code of an interpreter at a time (a GIL with an eval breaker). The
+  intended source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
+  `concurrent.interpreters` (PEP 734); that is not implemented, because one interpreter can be
+  open per process (see the Go embedding API below).
+- A build tag that checks bytecode generation and execution, as Ekuma's `ekumavalidate` does, is
+  not implemented.
+- Lifetimes: a register keeps its value until it is overwritten or the frame ends, where
+  CPython releases a stack entry as soon as an instruction consumes it. Objects are freed by
+  Go's collector either way, so what can differ is reachability. The compiler narrows
+  that difference: copy propagation removes redundant register copies, and a flow-sensitive
+  liveness pass compacts temporary registers whose lifetimes do not overlap
+  (`internal/bytecode/regcompact.go`). A dead temporary is therefore overwritten sooner,
+  often within the same frame, but Python code must still not depend on collector timing.
+  One lifetime the compiler keeps as CPython's stack does: a `for` loop's iterator counts as
+  used by every instruction of the body (the instructions between its `ForIter` and the
+  `ForIter`'s exit), so a body that ends in `break`, `return` or `raise` and never reaches
+  the `ForIter` again still has the iterator in its register, and the register compactor
+  never gives it to a temporary. Without that an object that only the iterator holds was
+  freed inside the body, and a bytearray that `re.finditer` scans could be resized there
+  (`BufferError` in CPython).
+- Garbage collection setting: the `orochi` command sets Go's `GOGC` to 500 when the environment
+  does not set it, and an environment `GOGC` overrides it. orochi trades memory for speed here: the heap can grow to about 6 times the live data instead of about 2 times, and the
+  geometric mean of the 21 benchmarks is 0.62 of CPython's time against 0.63 under
+  `GOGC=100` (2026-12-16). Embedders that call `vm.Py_BytesMain` keep their own setting.
+### Finalization
+
+Finalization (PEP 442), `internal/vm/finalize.go`. Go has no reference counts, so nothing says
+when an object dies. orochi uses Go's two mechanisms, finalizers and cleanups, together with a
+finalization of the live objects at exit. `tp_finalize` runs in three places:
+
+- When Go's collector finds a registered object unreachable. A registered object has a Go
+  finalizer (`runtime.SetFinalizer`), which runs on Go's own goroutine and so never runs Python:
+  it puts the object on the interpreter's queue and sets the eval breaker's
+  scheduled-collection bit on every thread state (a thread that takes the GIL while the queue
+  is not empty sets it too). The thread that next reaches a safe point (`_Py_HandlePending`,
+  where the weak reference callbacks run) calls `tp_finalize` of what the queue holds, the
+  oldest object first, once at a time (a finalizer that reaches the eval breaker does not run
+  the next one inside itself). `gc.collect()` runs Go's collector, waits until Go has queued
+  the finalizers and cleanups of what it found (a second at most), runs the queue, and collects
+  again as long as finalizers ran (an object that held another with a finalizer, a weak
+  reference whose referent was finalized), so after it returns `__del__` has run for what the
+  program dropped, as `support.gc_collect()` followed by a check expects. The `evalFast` fast
+  path is untouched.
+- At the end of the run (`Py_FinalizeEx`, so the `orochi` command's exit and
+  `Interpreter.Close`): every object that is registered and still alive is finalized, as
+  CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds
+  them. The objects made while the modules are alive are finalized before the modules are
+  destroyed (oldest first, but the io objects, a TextIOWrapper before the BufferedWriter and
+  FileIO under it, newest first), and what is left once the interpreter is cleared (the
+  standard streams, objects that finalizers made) after it. A file that was written and never
+  closed is flushed, and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit).
+  This is what finalizes an object in a reference cycle.
+- Nowhere else: an object's `tp_finalize` runs at most once (`gc.is_finalized(obj)` is true
+  after it; the flag is a weak-keyed set, as `Object` has no header bits), and an object that
+  its finalizer resurrects is not finalized again when it dies a second time.
+Registered: instances of a class that defines `__del__` (a type's `tp_finalize` is
+`slot_tp_finalize`; the instance is registered when it is made, so a `__del__` added to a
+class later does not apply to instances that already exist); io objects (FileIO, Buffered*,
+TextIOWrapper, and the Python subclasses of any io class, but not an exact BytesIO or StringIO,
+which hold memory only), whose `iobase_finalize` closes the file with CPython's ResourceWarning,
+and sockets (`sock_finalize`); a file or socket that is closed explicitly takes its Go
+finalizer off, so closing a file costs one removal; generators, coroutines and async
+generators, but only those with a yield that a handler other than the generator's own covers (a
+`try`, a `with`, an `except`: closing the generator runs code there), and every async
+generator, as its finalizer hook (`sys.set_asyncgen_hooks`) is called. Not registered: other
+generators; other coroutines, so `RuntimeWarning: coroutine ... was never awaited` is made only
+for a coroutine whose code awaits inside a handler (registering every coroutine slows the
+`coroutines` benchmark 2.8 times and the asyncio tree benchmarks by 9 to 16 percent); a generator or coroutine suspended in a `yield from` or `await` of an object that
+is not a generator (an iterator with a `close()`), whose `close()` CPython calls; asyncio
+futures and tasks (so no `Task was destroyed but it is pending!`); `select.kqueue` objects.
+Releases without a finalizer: an object whose `tp_dealloc` frees a resource but which has no
+`tp_finalize` (the statements, cursors and Blobs of `_sqlite3`) gets a Go cleanup
+(`runtime.AddCleanup`) over a cell that holds the resource and not the object, so the object
+is freed as usual, cycles included. The cleanup queues the release on the same queue, where
+it runs with the GIL after the finalizers of its batch; a sqlite3 Connection has
+`tp_finalize` and is registered.
+How this differs from CPython:
+- An object with a finalizer that is part of a reference cycle (a `__del__` instance that
+  refers to itself, a generator whose frame refers to an object that refers to the generator, a
+  pending task and its coroutine) is never freed by Go (`runtime.SetFinalizer`: "a cycle that
+  includes a block with a finalizer is not collected"), so its finalizer does not run before
+  the end of the run, where the exit pass finalizes it, and its memory stays until then. CPython
+  3.4 and later finalize and free such cycles. `runtime.AddCleanup` over state kept apart from
+  the object is no way out: the state would hold what the object holds, so the cycle would keep
+  the cleanup's argument alive just as well. The CPython tests that make such cycles
+  (test_finalization's `SelfCycleFinalizationTest` and `CycleChainFinalizationTest`, test_gc's
+  `test_resurrection_*`, `DEBUG_SAVEALL`'s `gc.garbage`) fail for this reason. `gc.garbage`
+  stays empty and `gc.collect()` returns 0. Without a finalizer, Go frees such a cycle without
+  running anything; with one it keeps the cycle until exit. Measured with 20,000 objects of 10 KB
+  that each hold a generator of their own method, suspended at a yield inside a `try` and
+  dropped (2026-12-16): CPython runs every `finally` and peaks at 25 MB; orochi without the
+  generators' finalizers ran none and peaked at 84 MB, and with them runs none before exit and
+  peaks at 368 MB, growing with the count. orochi registers the generators' finalizers anyway,
+  for the common case without a cycle (a `for x in gen(): break` closes the `with` inside the
+  generator).
+- A finalizer runs when a thread next reaches a safe point after Go found the object, not when
+  the last reference goes, and in the thread that gets there first. The objects that one
+  collection found are finalized oldest first, where CPython finalizes in the order the program
+  drops them. `del x` alone runs nothing; `gc.collect()` does.
+  The finalizers and weak reference callbacks are those of objects that died before the point
+  where they run, and CPython runs them as the objects die, before signals that are pending now
+  arrived. So the automatic run (`_Py_RunGC`) does not run while the main thread has a signal
+  whose Python handler has not run: it stays scheduled for the next safe point, which comes after
+  the handlers start. Run before the handlers, a finalizer or callback would run them at its first
+  eval-breaker check, and a handler's exception (a `KeyboardInterrupt`) would end that callback,
+  be reported as unraisable and not reach the code that the signal interrupted.
+- Go clears the weak pointers to an object when it queues the object's finalizer, where CPython
+  clears the weak references of a non-cyclic object after `tp_finalize`. `finalizeObject`
+  points the weak references back at the object before the finalizer runs, so it sees them
+  alive and an object it resurrects keeps them; their callbacks run after the finalizer, at the
+  collection that follows it (`runtime.AddCleanup` waits for the finalizer to finish), as
+  CPython's do. Between the finalizer and that collection a weak reference to an object that
+  did not resurrect itself still returns it; CPython's returns None.
+- Exit order: CPython's finalization at exit finalizes the module globals in the order
+  in which the dict clears them, with an incidental order from its collector for the rest;
+  orochi finalizes them oldest first. A program that depends on the order of two `__del__`
+  at exit can differ.
+- Registering costs a weak pointer, a Go finalizer and a registry entry: about 330 ns in Go's
+  benchmark, and 150 to 230 ns to make a generator or coroutine in the interpreter (a generator
+  with a `try` goes from 160 to 310 ns to make and exhaust; `asyncio.sleep` is such a
+  coroutine, as it awaits inside a `try`). The fast paths of the evaluator are untouched; the
+  benchmarks of `bench/` do not change.
+What is left of this in the CPython suites: the
+`check_free_after_iterating` tests pass in test_str, test_bytes, test_tuple, test_userlist,
+test_array, test_dict, test_iter, test_ordered_dict and test_set; test_list's keeps failing for
+`reversed` alone, since CPython's reverse list iterator keeps its list after it is exhausted
+and its collector then finalizes the cycle that the test makes, which Go cannot. The failures of
+test_finalization, test_gc and test_generators that are left are the cycles above.
+
+## Tracing and monitoring (PEP 669)
+
+`sys.monitoring`, `sys.settrace` and `sys.setprofile` follow Python/instrumentation.c and
+Python/legacy_tracing.c of CPython 3.14.6.
+
+- Instrumentation is in place: when an event set makes a location interesting, the
+  instruction word of the code array is replaced by `opMonitoring` and the generic
+  instruction is kept in the code object's monitoring data (`pyCodeMonitoring`), exactly as
+  CPython swaps in its INSTRUMENTED_* opcodes. The mutation touches no pointers, and frames
+  that cached the instruction slice see it because the array identity never changes. A
+  per-instruction bit mask records why the location is wrapped: a line start, an INSTRUCTION
+  event, or the event of the operation itself. JUMP, BRANCH_LEFT and BRANCH_RIGHT are
+  instrumented events in CPython, so they can only fire where a wrapped instruction stands;
+  a plain jump executes with no monitoring work at all.
+- A global instrumentation version (`interp.monitoring.version`, CPython's
+  `ceval.instrumentation_version`) invalidates lazy instrumentation. Monitoring is not
+  sticky: while any tool has events every thread state has `monitoringActive` set, and bit 32
+  of its `evalBreakerBits` (`_PY_MONITORING_ACTIVE_BIT`, above the 32 bits of
+  `_Py_HandlePending`'s events, so `evalBreaker()` is the low half and `entryBreaker()` the
+  whole word). The frame entries of evalFast test the whole word (one load, as they tested
+  the breaker), so a call or a generator resumption goes to the driver while a tool is on,
+  and the driver's frame entries test the whole word too, then `ts.monitoringActive`, then
+  the breaker, so an entry with neither pending work nor a tool costs one load. When the
+  last event is turned off the flag clears and every code object that was wrapped
+  (`interp.monitoring.instrumented`) gets its instructions back, so a program runs at its
+  normal speed after `sys.settrace(None)` or
+  `sys.monitoring.set_events(tool, 0)`. While instrumented, the fused flags of the
+  instructions next to a wrapper are cleared (a fused compare-and-branch would take the branch
+  before its event) and the call forms that evalFast and the specializers write at run time
+  (`OpCallPySimple` and the rest) do not overwrite a wrapper; a call that reports C_RETURN or
+  C_RAISE (a type call too, which the inlined `__init__` path would skip) takes the driver's
+  generic call.
+- The wrapper `opMonitoring` is `bytecode.OpCount`, the first value past the operations, and
+  a case of the driver's own switch: it fires the events of the instruction
+  (`monitoringBeforeInstruction`), then runs the generic form read from the code's `generic`
+  array in the same dispatch. No other instruction pays a test for it. The driver's frame is
+  1584 bytes against 1552 without monitoring, and evalFast's stays 128: every cold path of the
+  monitoring is a function of monitoring.go. The state of the line events is two things
+  that are not in the driver: `_PyInterpreterFrame.monLine`, the last line of the frame, in
+  the padding of the frame's flags (a frame is still 144 bytes and still pushed without being
+  cleared; the entry of a frame that monitoring sees resets it), and a map of the lines
+  already fired, for the re-raise copies of a line.
+- LINE events follow `initialize_lines`: the compiler's position table is reduced to the
+  set of line starts, and a line event fires when execution crosses one. orochi's register
+  CFG duplicates exception-cleanup regions, so a frame remembers its last positive line and
+  the lines it already reported; the re-raise copies of one logical line do not repeat its
+  events. Instruction offsets in callbacks are orochi's own instruction indexes times two,
+  consistent with `f_lasti`, `co_positions` and `co_lines`.
+- `sys.settrace` and `sys.setprofile` are tools 5 and 6 of the monitoring machinery
+  (PY_MONITORING_SYS_TRACE_ID/PROFILE_ID), as in legacy_tracing.c: their callbacks translate
+  the monitoring events into call/line/return/exception/opcode and c_call/c_return/
+  c_exception. A hook that raises turns its own kind of tracing off. `f_trace`,
+  `f_trace_lines` and `f_trace_opcodes` drive the per-frame local events of the tool.
+- Assigning `f_lineno` validates the jump as CPython's `frame_jump` does: the target must be
+  a line start, not jump into or out of `finally`/with bodies or exception handlers, and the
+  value stack must be compatible. orochi's analogue of CPython's `mark_stacks` is the set
+  and type shape of the live temporary registers, computed by a liveness analysis whose
+  jump-target view uses normal-flow liveness (handler-only values do not constrain the
+  target) while the jump source keeps full liveness so live values survive. A jump never
+  fires the line event of its landing line, as in CPython.
+  Only the frame whose event is being reported can be jumped (`ts.whatFrame`; CPython
+  crashes on the older frames and orochi raises ValueError), and a jump out of an except
+  block gives back the exception state that block saved in its register (the register
+  PUSH_EXC_INFO filled and only POP_EXCEPT reads), as CPython pops the Except entry of its
+  stack: without it `sys.exception()` kept the handled exception after the jump and chained
+  into every exception raised later.
+- Calls are reported as CPython reports them: CALL_FUNCTION_EX makes its arguments a tuple
+  before the event (the event carries the first item) and reports C_RETURN, `super()`'s
+  LOAD_SUPER_ATTR is its general form under monitoring (the call of `super`, its C_RETURN,
+  then the attribute of the super object, bound, for a method too), and a class statement
+  reports `__build_class__`. EXCEPTION_HANDLED runs with the frame still at the instruction
+  that raised, as in CPython.
+- The compiler gives lines as CPython's code generator and flow graph do, because line and
+  jump events follow them: a call or attribute over several lines is at the line of its
+  attribute (`update_start_location_to_match_attr`), nested tuples of constants and negated
+  numbers fold to one constant at the line of the enclosing tuple or def (the defaults of a
+  multi-line `def` are no line events), and the exits and handler entries that have no
+  location take the line of the block before (`guarantee_lineno_for_exits`). Over the 12387
+  code objects of 171 standard library files, the sets of lines of `co_lines()` differ from
+  CPython's in 12: what is left is the constant folding of binary
+  operations, which orochi does not do, and test_unparse's multi-line string constants.
+- Where orochi differs from CPython, observably: a generator or an object whose last
+  reference goes away is finalized when the collector finds it, not at the statement (the
+  `GeneratorExit` throw of an abandoned generator, which test_sys_settrace's test_13_genexp
+  expects at the end of `any(gen())`, and the `__del__` of test_reentrancy's trace object);
+  the finalizers run Python code at the safe points, traced like any call by the thread that
+  reaches the point (events are off inside callbacks, so a tracer that makes finalizable
+  objects itself does not recurse); orochi does not copy a small exit block into the jumps
+  that go to it (`inline_small_or_no_lineno_blocks`), so a jump to a `return` after a try
+  statement or an if chain is one more JUMP event; and a dict display creates the dict before
+  its elements, so its line comes first (`1 2 3 1` against CPython's `2 3 1` for a
+  multi-line dict literal).
+  `pdb.set_trace()` stops at the next instruction (bdb's `set_stepinstr`), which is the
+  call statement's POP_TOP in CPython and the next line's first instruction in orochi, so a
+  pdb session starts one line later than CPython's (most of test_pdb's doctests).
+- `threading.settrace`/`setprofile` and their `_all_threads` forms walk the interpreter's
+  thread states as `PyThreadState` does.
+
+## memoryview exports
+
+CPython's reference counts release a temporary memoryview as soon as the evaluation stack
+drops it, so the export it holds never blocks the exporter's next resize. orochi has no
+reference counts, and a full collection per resize costs microseconds that grow with the
+heap. `internal/vm/memoryview_exports.go` decides instead, at the moment an in-memory
+exporter (bytearray, array.array, io.BytesIO) refuses an operation because exports exist,
+whether the running code still holds a view: it scans the frames of the interpreter's
+threads — every fast local, the cell and free variables, the temporaries live at the
+current instruction, the module namespace of module-level code — and the exports of the
+views it does not find are released at once, so the operation proceeds. This deliberately
+differs from CPython when the only reference to a view is an object's: a list, dict,
+attribute, another module's global, a suspended generator or coroutine, or the closure of
+a frame that is not running. CPython keeps the export and raises BufferError at the
+resize; orochi cannot tell that object graph from garbage without a collection, so the
+operation proceeds, the view becomes a released view, and using it raises ValueError with
+an explanation that names the resized object. Correct programs are unaffected, because
+CPython raises in exactly those cases. `-X dev` restores CPython's behavior exactly (with
+its cost), and mmap and shared memory always keep the exact collection, because releasing
+a mapping that a live view still uses would crash. The scan costs nothing per memoryview:
+the exporter counts the master exports of its managed buffers and stamps each with its
+scan generation, and the scan release is a subtraction and a generation increment.
+
+## Imports
+
+- `import` runs CPython's own importlib. `importlib._bootstrap`, `importlib._bootstrap_external`
+  and the other frozen modules are CPython's sources (`internal/frozen`) with the file names
+  CPython's frozen code has (`<frozen importlib._bootstrap>`). As in CPython (`_freeze_module`),
+  their marshaled code objects are made at build time: `go generate ./internal/frozen`
+  (`tools/gen-frozen-code`) writes `internal/frozen/frozen_code.go`, which is committed because
+  `go build` does not run `go generate`. Start-up unmarshals the data without the verifier that
+  `marshal.loads` runs (see marshal below), since it is part of the executable, and that
+  removes most of start-up (`-c pass` took 109.5 ms with the frozen modules compiled from source at every start, and takes about 16 ms now). The generated file records a fingerprint of the bytecode format (the
+  magic number and the number, name and operand roles of every operation); the runtime uses the
+  data only when it equals its own, and otherwise compiles the sources, so a build that forgot to
+  regenerate runs slowly rather than running stale bytecode. `TestFrozenCodeGenerated` fails,
+  naming the command, when the data differs from what the compiler produces. The same holds for
+  the bootstrap of the embedded importer (`embedded_stdlib.py`, `embedded_stdlib_code.go`).
+- The standard library can come from an `fs.FS`: package `stdlib` embeds CPython's pure-Python
+  `Lib/` (561 files), and `internal/vm/embedded_stdlib.py` is a path hook and loader modeled on
+  `zipimport` (`get_code`, `get_source`, `get_data`, `get_filename`, `is_package`,
+  `importlib.resources`). The library sits at a virtual `<prefix>/lib/python3.14`, which getpath's
+  `isfile`/`isdir` answer for when no real file does, so `sys.path`, `__file__` and `sysconfig`
+  look as in an installed CPython. In the `orochi` command it is a fallback: a library found
+  through `PYTHONHOME` or next to the executable wins; `Options.Stdlib` of the Go API is
+  explicit. Embedded files have no modification times, so compiled code is cached as
+  checked-hash pyc files (PEP 552) under `os.UserCacheDir()/orochi/<magic>/opt-N/`. The
+  `.orochi-314.pyc` files that `go generate ./stdlib` writes into the package (11.6 MB, unchecked
+  hash-based, optimization level 0) are not committed during development: git ignores them and a
+  release commit adds them (docs/go-api.md, "Making a release"). Without them the importer
+  compiles the embedded source and uses the cache, which is why `import asyncio` takes about 5
+  times longer on a first run (479 ms against 102 ms with an empty cache, 2026-12-14).
+- Built-in modules are Go functions in the table of built-in modules (`PyImport_Inittab`). There
+  are no C extensions and no dynamic loading: `_imp.extension_suffixes()` is empty.
+- `_pickle` (`internal/vm/picklemodule.go`) translates `Modules/_pickle.c`: the bytes a Pickler
+  writes, the objects an Unpickler builds, the memo proxies and the error messages are
+  CPython's, so a pickle stream is byte-identical to CPython's for the same object and
+  protocol (0 to 5, framing and out-of-band buffers included); the write buffer, which no
+  Python object can observe, is recycled across picklers.
+- `_sqlite3` (`internal/vm/sqlite3*.go`) translates `Modules/_sqlite/` directly over the C API
+  of `modernc.org/sqlite/lib` (SQLite 3.54.1, itself a Go translation), never through
+  `database/sql` or that package's driver. Native extension loading is impossible and the
+  module behaves as CPython built without loadable SQLite extensions: Connection has no
+  `enable_load_extension` or `load_extension` method. The binding drops the GIL around the
+  SQLite calls CPython does (open, prepare, step, finalize, close, backup steps and Blob I/O)
+  and reacquires it in scalar, aggregate, window, collation, authorizer, progress and trace
+  callbacks. SQLite's own mutex methods are replaced by a GIL-aware implementation: only a
+  contended acquisition drops the GIL, so a thread waiting for a connection mutex cannot hold
+  the GIL while the callback that owns the mutex waits for it. A cached statement is owned by
+  at most one cursor until its result is reset or complete; a second cursor that needs the same
+  SQL while it is active prepares a fresh statement rather than resetting the active one.
+  SQLite handles are released where CPython releases them: `close()` and the context manager
+  close the Blobs, finalize the statements no cursor is using and close the database
+  (`sqlite3_close_v2`, which waits for the statements that cursors still read). A Connection
+  that the program drops is finalized (`connection_finalize`: `ResourceWarning: unclosed
+  database`, then close). A dropped statement, cursor or Blob is released as its `tp_dealloc`
+  releases it (finalize the statement, reset the statement the cursor was reading, close the
+  Blob) by a Go cleanup that queues the release on the interpreter's finalizer queue
+  (Finalization, above). CPython's statement cache wraps the connection itself, a cycle its
+  collector frees; Go never frees a cycle that contains an object with a finalizer, so the
+  cache here wraps a function that calls the connection through a weak pointer. Out-parameters
+  that SQLite writes (the `sqlite3**` of `sqlite3_open_v2`, the statement and tail of
+  `sqlite3_prepare_v2`) live on the libc TLS stack, never in a Go variable, whose address moves
+  with the goroutine's stack. The `orochi_nosqlite` build tag leaves the module and its Go
+  dependencies out of the executable; `import sqlite3` then fails with `ModuleNotFoundError: No
+  module named '_sqlite3'`.
+- Source encodings: the tokenizer decodes a source with a coding cookie other than UTF-8,
+  latin-1 and ASCII through the codec machinery, as CPython's tokenizer does. It is given a
+  `tokenizer.Codecs` (`internal/tokenizer/helpers.go`), which the front end implements
+  (`internal/vm/pythonrun_codecs.go`): `Decode` for a string (`PyUnicode_Decode`, as
+  `decode_str`) and `OpenReadline` for a file (a `TextIOWrapper`, as `fp_setreadl`, so a
+  decoding error in the first chunk is `SyntaxError: encoding problem: X`). A tokenizer
+  without Codecs (the tests of the packages below `vm`) decodes the three native encodings
+  and raises `unknown encoding` for the rest; one with Codecs falls back to native decoding
+  for those three when the codecs themselves are missing (a bare interpreter without the
+  `encodings` package). The line of a `SyntaxError` is read back from the file for any
+  `exec` parse (`_PyErr_ProgramDecodedTextObject`, `ParserOptions.ProgramText`).
+- pyc files hold orochi's bytecode, so they must never mix with CPython's: their magic number
+  is orochi's own, 0x7780 (the files start with `b"\x80w\r\n"`; no CPython version uses
+  0x7700-0x77ff, and CPython 3.14's is 3627), and `sys.implementation.cache_tag` is
+  `orochi-314` (`__pycache__/NAME.orochi-314.pyc`). Writing and reading them needs `marshal`
+  for orochi's code objects.
+
+### marshal
+
+`marshal` translates `Python/marshal.c` (`internal/vm/marshal.go`). Code objects are the one part
+of the format that is orochi's own (`internal/vm/marshal_code.go`, whose top comment specifies
+it):
+
+- `TYPE_CODE` keeps CPython's fields, in CPython's order. `co_code`, `co_linetable` and
+  `co_exceptiontable` are bytes in orochi's encoding of its register bytecode: zigzag LEB128
+  numbers; an instruction as its operation and flags bytes and A, B, C; each instruction's
+  position as four deltas; each exception table entry as four numbers. The format has no
+  version of its own: `PYC_MAGIC_NUMBER` (`import.go`, currently 0x7780) versions it, and changes
+  whenever the format or the meaning of an instruction changes, and whenever the compiler's output
+  changes so that pyc files written before would be wrong or would fail the verifier (a new
+  operation or instruction flag, a corrected translation of a construct, new line information for
+  instructions); new operations are appended to the list of operations
+  (`internal/bytecode/ops.go`), so the numbers that earlier code objects hold keep their meaning.
+  A change of the magic number (or of what the compiler emits) requires running
+  `go generate ./internal/frozen` and committing the result: `frozen_code.go` and
+  `embedded_stdlib_code.go` hold marshaled code. The pyc files of `stdlib` are not committed
+  outside releases, so `go generate ./stdlib` is a release step.
+- Reading validates a code object completely before making it, so that no marshal data can make
+  the interpreter loop misbehave (the code embedded in the executable, the frozen modules, the
+  importer's bootstrap and the command's embedded standard-library bytecode, is read through
+  `PyMarshal_ReadTrustedObjectFromString`, which skips the verifier and keeps the cheap shape
+  checks; the importer reads a library's pyc files that way only when the configuration says
+  the library is part of the executable, `EmbeddedStdlibTrusted`, which the command sets for
+  `stdlib.FS` and the public API does not, and `_embedded_code` takes a file name of the
+  library, never bytes; `TestGeneratedPycs` runs the verifier over the release pyc files): CPython's `_PyCode_Validate` checks, the structure
+  (`bytecode.Validate`), that every loop passes an `OpJumpBackward` (which checks the eval
+  breaker) or an `OpYield`, and a flow-sensitive verifier of what `ceval_loop.go` assumes of the
+  registers it reads without checking (a cell for `LOAD_DEREF`, an exception for `RERAISE`, a
+  tuple of strs for the keyword names of a call, never NULL where NULL would crash, ...). The
+  verifier models `ceval_loop.go` and what `frame.f_locals`, generators and `super()` do with a
+  frame's registers: a change there must change it, and `PYC_MAGIC_NUMBER`. A failure is a
+  `ValueError("bad marshal data (...)")`. Known limitation: three operands that the compiler itself fills
+  from variables cannot be verified, so the loop has to check their types, and until it does,
+  crafted marshal data can crash the interpreter through them: the defaults and keyword
+  defaults of `MAKE_FUNCTION` (a generic function's type-parameter scope passes them as
+  arguments) and the parameters of `Generic[*params]` (`INTRINSIC_SUBSCRIPT_GENERIC`, from the
+  cell `.type_params`). Marshal rejects two kinds of code that the compiler makes, which the
+  loop could misexecute (`marshalCodeDifferences` in `marshal_test.go`).
+- `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
+  orochi has no reference counts and counts the references inside the value written, so its
+  bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something
+  outside the value also references; the values read back are the same.
+
+## The Go embedding API
+
+The package at the module root (`github.com/i2y/orochi`; docs/go-api.md documents it) is a thin layer over `internal/vm`'s CPython-shaped API:
+`Interpreter` over `PyConfig_InitIsolatedConfig`/`Py_InitializeFromConfig`/`Py_FinalizeEx`,
+`Thread` over a `ThreadState` that `Run` makes with `PyThreadState_New` and attaches with
+`PyEval_AcquireThread`, and `Object` over a `vm.Value` plus its owning interpreter. Go's collector
+owns the objects, so an `Object` is a strong reference with no `Close`.
+
+- One interpreter is open at a time (`New` fails otherwise), because static types and the
+  interned strings are process-wide.
+- `Run` takes the calling goroutine's turn on the GIL. `Thread.check` is on every operation, so it
+  reads three flags and nothing else (the Run or host call has not returned, the interpreter is
+  not closed, the thread state is attached): Go has no cheap goroutine identity, so use from
+  another goroutine is not detected. Only `Run` parses `runtime.Stack` for a goroutine id, to
+  refuse a nested `Run`.
+- `Thread.Detach(fn)` is `PyEval_SaveThread` and `PyEval_RestoreThread` around `fn` (the pair that
+  `time.sleep`, lock acquisition and the `posix` calls use), with the restore in a deferred call so
+  that a panic or `runtime.Goexit` in `fn` takes the GIL back before it unwinds. A detached thread
+  state fails the same `Thread.check` (the attach flag), so a misuse is a panic that names
+  `Detach`. It is stated as detaching, not as releasing the GIL, so that it keeps its meaning in a
+  build without a GIL, as free-threaded CPython keeps `PyEval_SaveThread`. A `Run` on a goroutine
+  whose enclosing `Run` is detached is allowed (`Interpreter.active` maps each goroutine to its
+  innermost `Run`'s Thread, and `enterRun` asks that thread state whether it is attached). Eval
+  breaker bits that arrive while detached are left for the next check, as in CPython.
+- A Python exception becomes an `*Exception` that holds the exception object, its qualified type
+  name and `str(exc)`. The traceback is formatted (through the `traceback` module) only when the
+  exception leaves a `Run` in an error, or on `Thread.Traceback`, so Go code that handles a
+  `KeyError` pays nothing for it.
+- Host functions are `builtin_function_or_method` objects whose `MlMeth` calls the Go function
+  with the call's own `ThreadState`; host modules are entries of `PyImport_Inittab`.
+
+## Testing
+
+- **Differential tests against CPython 3.14.6** (`/opt/homebrew/bin/python3`, or
+  `OROCHI_CPYTHON`): token streams, `ast.dump()` output and syntax errors for every file of
+  `Lib/` and for corpora of edge cases; program output for test programs. Tests skip when the
+  interpreter is missing or is not 3.14.
+- **CPython's own tests** (`Lib/test`), run file by file with `orochi -m unittest test.<name>`
+  from the `Lib` directory of CPython's sources. The failures that
+  remain come mostly from the differences from CPython described above (object lifetime in
+  particular).
+- Benchmarks against CPython 3.14 on the same machine.

@@ -1,0 +1,418 @@
+# The Go API for embedding orochi
+
+The package `github.com/i2y/orochi` lets a Go program create a Python interpreter, run Python
+code, call Python objects and expose Go functions and modules to Python. This document specifies
+it. It also records what is not implemented yet.
+
+Implemented: the package (`Interpreter`, `Thread`, `Object`, conversions, exceptions, host
+functions and modules, `Detach`, the options), the precompiled frozen modules, the embedded
+standard library (package `stdlib`) and the single-binary `orochi` command.
+
+Not implemented yet (see "Cancellation and budgets" and "Limitations"):
+
+- Cancellation of running code: `ctx` is checked when `Run` starts, not while Python code runs.
+- The budgets `MaxSteps`, `MaxDepth` and `MaxMemory`: `Options` has no such fields.
+- More than one open interpreter per process.
+- `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
+  a Go program can drive.
+
+## Constraints
+
+- **The interpreter is CPython-shaped.** The code is under `internal/`. `cmd/orochi` calls
+  `vm.Py_BytesMain`, and the functions inside keep CPython's C API names and shapes:
+  `Py_InitializeFromConfig`, `PyRun_SimpleStringFlags`, `PyObject_Call`, with a `*ThreadState`
+  as their first argument. The public package is a layer over them.
+- **There is one interpreter per process** (`ceval_gil.go`, `buffer.go`). Some state is
+  process-wide: the static types' dicts and caches, interned strings, and the pending-call state.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 16 ms, and
+  CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-16). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Execution cannot be bounded yet.** DESIGN.md's goal is cancellation through a
+  `context.Context` and budgets for memory, instructions and stack depth. Neither is implemented
+  (see "Cancellation and budgets").
+
+## Design influences
+
+- **Starlark-go** is the Go embedding of a Python-like language that Go programmers know.
+  - Every operation that can run code takes an explicit `*starlark.Thread`.
+  - A thread carries cancellation (`Cancel`) and a step budget (`SetMaxExecutionSteps`).
+  - Host functions are `NewBuiltin(name, func(thread, fn, args, kwargs) (Value, error))`.
+- **Ramune**, a JavaScript runtime for Go, is built around one object instead: `New`,
+  `Eval`/`Exec`, `RegisterFunc`, `Register[F]`, `Bind`, and `Value` methods that lock
+  internally.
+  - It routes every call to one engine thread because JSC demands it.
+  - orochi does not need that: any goroutine may run Python while it holds the interpreter's GIL.
+- **What Python adds.** Almost every Python operation can run arbitrary code: attribute access
+  through descriptors and `__getattr__`, comparison, `len`, iteration. So every operation needs
+  the GIL, a thread state and a cancellation point, not only calls.
+
+## The API
+
+One package at the module root, `github.com/i2y/orochi`, named `orochi`. Three types:
+
+| type | role | CPython counterpart |
+|---|---|---|
+| `Interpreter` | modules, `sys`, builtins, import state | `PyInterpreterState` |
+| `Thread` | one goroutine's use of an interpreter; holds the GIL while Python runs | `PyThreadState` |
+| `Object` | an opaque handle to a Python object | `PyObject *` |
+
+```go
+interp, err := orochi.New(orochi.Options{
+    Stdout: os.Stdout,
+    Stdlib: stdlib.FS, // package github.com/i2y/orochi/stdlib, opt-in
+    Path:   []string{"./py"},
+    Modules: []*orochi.Module{hostModule},
+})
+defer interp.Close()
+
+err = interp.Run(ctx, func(t *orochi.Thread) error {
+    json, err := t.Import("json")
+    if err != nil {
+        return err
+    }
+    dumps, err := t.Attr(json, "dumps")
+    if err != nil {
+        return err
+    }
+    data, err := t.FromGo(map[string]any{"a": []int{1, 2}})
+    if err != nil {
+        return err
+    }
+    s, err := t.Call(dumps, data)
+    if err != nil {
+        return err
+    }
+    text, err := t.String(s) // `{"a": [1, 2]}`
+    ...
+})
+```
+
+### Interpreter
+
+- `New(Options) (*Interpreter, error)` and `Close() error`.
+  - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does.
+- `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
+  function, and releases the GIL.
+  - Several goroutines may call `Run` at once. They take turns on the GIL, as Python threads do,
+    and the eval breaker switches between them.
+- Shortcuts for one-off calls, each a `Run` around one operation: `Exec(ctx, src)`,
+  `Eval(ctx, expr)`, `RunFile(ctx, path)` (as `python path`), `RunModule(ctx, name, args...)`
+  (as `python -m`) and `Import(ctx, name)`.
+- `Options`:
+  - `Stdin`, `Stdout`, `Stderr`;
+  - `Args` (`sys.argv`), `Env` (`os.environ`), `Path` (`sys.path` entries);
+  - `Stdlib` (an `fs.FS` of the standard library), `Modules` (host modules) and `Site`.
+  - Isolated by default, as `python -I`: no PYTHON* variables, no user site directory, an
+    empty environment unless `Env` gives one, and no host paths unless `Path` names them.
+
+### Thread
+
+- Valid only inside the `Run` or host-function call that passed it. Use after that Run or
+  call has returned, after Close, or while it does not hold the GIL panics. Use from another
+  goroutine while its owner runs is a data race that is not detected, as with a CPython
+  `PyThreadState` used from another C thread.
+- Code: `Exec(src)`, `Eval(expr)`, `Compile(src, filename, mode)`, `Import(name)`, `Main()`.
+- Operations, each returning an error for a Python exception:
+  - attributes: `Attr`, `SetAttr`, `DelAttr`, `HasAttr`;
+  - calls: `Call(fn, args...)`, `CallKw(fn, args, kwargs)`, `CallMethod(obj, name, args...)`;
+  - items: `Item`, `SetItem`, `DelItem`, `Len`, `Contains`;
+  - iteration: `Iter(obj, func(Object) error)`;
+  - text and tests: `Repr`, `Str`, `Truth`, `Compare(a, op, b)`, `IsInstance`, `Type`.
+- Conversions:
+  - from Python: `Int` (int64), `BigInt`, `Float`, `String`, `Bytes`, `Bool`, and a
+    reflection-based `ToGo(obj, &dst)` (dict to map or struct, list and tuple to slice);
+  - to Python: `NewInt`, `NewStr`, `NewBytes`, `NewList`, `NewDict`, `NewTuple`, and
+    `FromGo(any)`.
+  - `None`, `True` and `False` are package-level `Object`s.
+- Errors:
+  - A Python exception comes back as `*orochi.Exception`. It holds the exception `Object`, its
+    type's qualified name and its message, and works with `errors.As`.
+  - Its traceback is formatted lazily: an exception handled inside the `Run` does not import or
+    use the traceback module. Before `Run` returns an error chain, it formats every exception in
+    the chain while the GIL is still held; inside a `Run`, `Thread.Traceback(e)` formats and
+    caches one on demand.
+  - `Raise(excType, msg)` builds one for a host function to return.
+- Blocking: `Detach(fn func())` runs `fn` without the GIL, so that other Python threads run while
+  Go code blocks (see "Blocking in Go code: Detach").
+
+### Object
+
+- A plain value: `Object{}` is invalid, and `obj.IsNone()` and `obj.Is(other)` need no thread.
+- Objects belong to one interpreter. Passing one to another interpreter returns an error.
+- Go's collector owns Python objects in orochi, so there is no `Close` or reference counting.
+  - An Object held by Go keeps its Python object alive, as a strong reference does in CPython.
+  - Objects may be kept between `Run`s.
+
+### Host functions and modules
+
+```go
+add := orochi.Func("add", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+    var a, b int64
+    if err := args.Unpack("add", &a, &b); err != nil { // PyArg_ParseTupleAndKeywords
+        return orochi.Object{}, err
+    }
+    return t.NewInt(a + b), nil
+})
+mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
+```
+
+- `Func` makes a `builtin_function_or_method`. `Args` holds the positional and keyword arguments
+  as vectorcall passes them, so a call allocates nothing. A host function must use the Thread it
+  is given and must not call `Run` while it holds the GIL (inside `Thread.Detach` it may: see
+  "Blocking in Go code: Detach"). A host function that blocks should detach the thread.
+- `FuncOf(name, goFunc)` converts by reflection, as Ramune's `Register[F]` does: `func(a, b int)
+  int` becomes `add(a, b)`.
+- A Go `error` returned from a host function is raised as `RuntimeError`, unless it is an
+  `*orochi.Exception`, which is raised as itself.
+- Host modules import like built-in modules (`PyImport_AppendInittab`).
+- Not implemented: `Bind` for Go structs as Python types, as Ramune's `Bind` does.
+
+### Blocking in Go code: Detach
+
+A host function, or Go code in a `Run` callback, that blocks (a read from a socket, a wait on a
+channel, a call into a library) must not do it while holding the GIL: no other Python thread and
+no other `Run` can proceed meanwhile. C extensions release the GIL around such calls with
+`Py_BEGIN_ALLOW_THREADS` and `Py_END_ALLOW_THREADS` (`PyEval_SaveThread` and
+`PyEval_RestoreThread`). The Go counterpart is a method of `Thread`:
+
+```go
+func (t *Thread) Detach(fn func())
+```
+
+```go
+receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+    var n int64
+    t.Detach(func() { n = <-results }) // other Python threads run while this waits
+    return t.NewInt(n), nil
+})
+```
+
+- **Name and shape.**
+  - It detaches the thread state, as `PyEval_SaveThread` does in every CPython build (PyO3 renamed
+    `allow_threads` to `detach` for the same reason). With a GIL, detaching releases it. The
+    contract is written as detaching: a detached thread runs no Python code and touches none of the
+    interpreter's state. That stays true, and stays what the function means, if orochi later runs
+    threads without a GIL (the free-threaded build keeps the same functions; a detached thread is
+    one that stop-the-world operations do not wait for).
+  - A callback, like `Run` and `Iter`: the thread is attached again when `fn` returns or leaves by
+    panic, and the caller cannot forget it. The package has no explicit save and restore pair: a
+    forgotten restore would leave the thread detached for good, and Go has no destructor to catch it.
+  - It is the interpreter's own mechanism, not a second one: `time.sleep`, lock acquisition and the
+    `posix` calls use the `PyEval_SaveThread` and `PyEval_RestoreThread` that `Detach` calls.
+- **What `fn` may do.**
+  - Run Go code on Go values: channels, locks, sockets, files, sleeping, computing, calling
+    libraries.
+  - Call `Interpreter.Run` on its own goroutine. The goroutine holds no GIL there, so the new `Run`
+    takes it with a thread state and `Thread` of its own, as a library callback that calls
+    `PyGILState_Ensure` does. A `Run` inside an attached `Run` is still refused ("nested Run").
+  - Use `Object.IsNone` and `Object.Is`, which read no interpreter state, and pass `Object`s around
+    as opaque values.
+- **What `fn` may not do.**
+  - Use `t`, or any other `Thread` of the interpreter, or the `Args` of the host function: no
+    Python call, attribute access, conversion or constructor.
+  - Read the contents of an `Object` or change it. Another Python thread may be changing it, and
+    reading it would be a data race: copy what `fn` needs into Go values before `Detach` (`Bytes`,
+    `String`, `Int`, `ToGo`) and make the Python objects of its results after it returns.
+  - Call `t.Detach` again: `t` is already detached.
+- **What happens when `fn` does.** Every operation of `Thread` and `Args` begins with the check that
+  the thread state is attached, so on the goroutine of `fn` the misuse is a panic that names
+  `Detach`, such as `orochi: Thread used inside the function of Thread.Detach, which runs without
+  the GIL; use it after Detach returns`. It is a Go panic raised before the operation touches
+  anything, never memory corruption. A `Thread` that is not the one being detached (the `Thread`
+  of the enclosing `Run`, when the host function runs under it) panics with `Thread used while it
+  does not hold the GIL`. Using a `Thread` from another goroutine is, as before, a data race
+  that the package does not detect. `Detach(nil)` panics, and so does `Detach` on a `Thread` after its
+  `Run` has returned.
+- **Panics and `runtime.Goexit` in `fn`.** A deferred call attaches the thread, taking the GIL
+  again, before the panic leaves `Detach`. A `recover` in the `Run` callback or the host function
+  finds the thread usable. A panic that is not recovered unwinds through the interpreter's frames
+  with the GIL held and leaves `Run`, which releases it as it does when its function returns an
+  error. It is a Go panic, not a Python exception: the Python code on the stack, its `except` and
+  `finally` clauses included, does not see it, and unless something above `Run` recovers it, it ends
+  the process as any Go panic does.
+- **After the GIL is back.** `Detach` does not look at what happened meanwhile, as
+  `PyEval_RestoreThread` does not.
+  - Asynchronous exceptions (`PyThreadState_SetAsyncExc`) and pending calls that arrived set bits in
+    the thread state, and so do signals for the main thread. They are acted on at the thread's next
+    eval breaker check: when the host function returns to the Python code that called it (the check
+    after a call), or when the `Run` callback next runs Python code. The exception surfaces from that
+    call or statement, not from `Detach`, and the code that follows the call in the same block
+    does not run. This is the order CPython gives a thread that is interrupted while it is inside
+    `time.sleep`.
+  - Signal handlers run only in the main thread of the interpreter, which no `Run` thread is, so
+    they never run on one (`signal.signal` from a `Run` thread raises `ValueError`, as it does from a
+    non-main thread in CPython). On the main thread, a signal that arrives while it is detached runs
+    its Python handler after the thread attaches again, at the same check (a handler that raises
+    makes the call that was detached raise).
+  - GIL switching works as for Python code: while `fn` runs, other threads may hold the GIL for as
+    long as they like (the switch interval applies to them), so the thread takes it again when it
+    gets a turn, not at once.
+- **Other points.**
+  - `Run`'s `ctx` does not interrupt `fn` (cancellation of running code is not implemented): `fn`
+    must watch its own context, channel or deadline.
+  - `Close` waits for non-daemon Python threads, so a host function blocked in `Detach` in one of
+    them keeps `Close` waiting until `fn` returns. A daemon thread that is still detached when
+    `Close` finalizes the interpreter stops when it tries to take the GIL, as in CPython.
+  - `Detach` costs a GIL release and acquisition, what `time.sleep` pays. It suits a call that
+    blocks or computes for long, not one that returns in microseconds.
+
+### Cancellation and budgets
+
+Not implemented. `Run` checks `ctx` once, when it starts, and returns `ctx.Err()` if the context is
+already done. A context that is cancelled or reaches its deadline while Python code runs does not
+interrupt it, and `Options` has no budget fields.
+
+The intended design:
+
+- The `ctx` given to `Run` cancels running code.
+  - A goroutine sets an eval-breaker bit when `ctx` is done.
+  - The next back-edge, call or blocking wait raises an exception that `except` clauses cannot
+    catch. `finally` blocks and `__exit__` still run, and the interrupt stays pending, so a loop
+    inside a `finally` stops too.
+  - `Run` returns `ctx.Err()`, wrapped.
+- Budgets in `Options`:
+  - `MaxSteps`, counted at the eval breaker's periodic check;
+  - `MaxDepth`, the Python recursion limit, fixed by the host;
+  - `MaxMemory`, approximate: Go has no per-interpreter accounting, so object constructors would
+    count the bytes they allocate.
+
+### Standard library and start-up
+
+- **The standard library.** A separate package, `github.com/i2y/orochi/stdlib`, embeds CPython's
+  `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter, turtledemo and ensurepip's
+  wheels) with its license. In release commits it also embeds orochi's compiled `.pyc` files,
+  made by `go generate` (see "Making a release").
+  - Embedders who need no standard library do not pay for it in binary size.
+  - The `orochi` command imports it, which makes the command a single binary; it does not need
+    `PYTHONPATH`.
+  - The data files of `Lib/` (`venv/scripts/*`, `pydoc_data/_pydoc.css`) are not embedded, so
+    `python -m venv` and HTML `pydoc` cannot work from the embedded library alone.
+- **Start-up.** The frozen modules are marshaled code generated at build time, as CPython's are,
+  and a test fails when the generated code no longer matches the compiler (`go generate
+  ./internal/frozen` regenerates it). This removes the per-start compilation: `-c pass` took 109.5 ms when the
+  frozen modules were compiled from source at every start, and takes about 16 ms now
+  (2026-12-16).
+
+## Limitations
+
+- One interpreter per process. `New` returns an error while another interpreter made through the
+  package is open, because the static types and the interned strings are process-wide. Several
+  interpreters that share one GIL, and one GIL per interpreter so that they run in parallel (as
+  PEP 684 and PEP 734 do), are not implemented; both need the process-wide state moved into the
+  interpreter.
+- No cancellation of running code and no budgets (see "Cancellation and budgets").
+- No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
+
+## Design choices
+
+1. **Operations take an explicit thread** (`t.Attr(obj, "x")`), not methods on `Object` that take
+   the GIL on each call as Ramune's do. Most Python operations run code, so the explicit thread
+   makes the GIL, the cancellation scope and the goroutine rule visible, and lets a batch of
+   operations share one GIL acquisition.
+2. **The package is the module root**, `github.com/i2y/orochi`.
+3. **The standard library is a separate opt-in package**, `github.com/i2y/orochi/stdlib`; the
+   `orochi` command imports it and becomes a single binary.
+4. **Cancellation is an interrupt `except` cannot catch**; `finally` blocks and `__exit__` still
+   run, and the interrupt stays pending (not implemented yet).
+5. **Interpreters are isolated by default**, as `python -I`: the host's environment, `PYTHON*`
+   variables and paths only when the options give them.
+
+## Behavior of the package
+
+These details follow CPython or Go convention as shown:
+
+1. **Host `Run` threads are embedding threads.** Python's `threading` module treats them as
+   foreign ("dummy") threads, exactly as it treats non-Python threads in a CPython embedding.
+   Consequently a `threading.Thread` created without an explicit `daemon` inherits `True` there;
+   pass `daemon=False` when the thread is to keep the interpreter alive. Raw
+   `_thread.start_new_thread` threads are non-daemon in the usual way.
+2. **`RunFile` and `RunModule` restore process state.** They set `sys.argv` (and, for a file,
+   put the script's absolute directory first in `sys.path`) for the duration of the run, as the `python`
+   command does, then restore the embedding interpreter's previous values when the run returns. A file run also gives `__main__` the command's absolute `__file__` and `SourceFileLoader` while it runs; a module run uses `_run_module_as_main`, so it shares `__main__` as `python -m` does.
+3. **`CallKw` orders keyword names.** Go maps have no call order, so keyword names are passed in
+   sorted order. Order is observable only to functions that inspect `**kwargs` order.
+4. **`Args.Unpack` is positional-only.** It cannot know the keyword names of a raw host function;
+   keyword arguments make it fail, and the function reads them with `Args.Keyword`. Conversion
+   failures use the same Python exception objects that the underlying conversions produce.
+5. **Go conversion rules.** Nil pointers, interfaces, slices and maps convert to `None`;
+   non-nil slices and arrays convert to lists, `[]byte` to bytes, maps to dicts and structs to
+   dicts of exported fields. A `python:"name"` tag renames a struct field and `python:"-"` omits
+   it. String-keyed maps are inserted in sorted-key order so conversion is deterministic.
+   Conversion depth is limited (currently 100), so cyclic Go or Python values return a Go error
+   instead of recursing forever.
+6. **Strict scalar conversions.** `Thread.String` accepts only `str` and subclasses, and
+   `Thread.Bytes` only `bytes` and subclasses. `Thread.Str` is the general Python `str(obj)`
+   operation. `Thread.Float` follows `PyFloat_AsDouble`, not the more permissive `float(x)`
+   constructor.
+7. **`FuncOf` results and keywords.** Zero results become `None`, one result is returned as it
+   is, and several non-error results become a tuple. A final `error` result is not exposed.
+   Keywords are rejected because Go reflection has no parameter names.
+8. **Exception details.** `Exception.Type` is the type's `__qualname__` without its module.
+   The formatted text matches the command: ordinary exceptions include their traceback and
+   chained causes; `SystemExit` has empty text for integer or `None` codes and `str(code)` plus
+   a newline otherwise.
+9. **The one-interpreter rule is scoped to this package.** `New` returns an error while another
+   interpreter made through the public package is open. Direct use of `internal/vm` is internal
+   and is not part of the API.
+
+## The embedded standard library
+
+1. **The embedded library's virtual installation prefix is the build prefix.** When the embedded
+   library supplies the landmarks that getpath.py looks for, it does so at the compiled-in
+   `PREFIX` and `EXEC_PREFIX` (`/usr/local` in a normal build, settable with `-ldflags -X`), so
+   `sys.path`, `sys._stdlib_dir` and sysconfig use `<prefix>/lib/python3.14` exactly as an
+   installed CPython's do. On Windows, whose build has no such prefix, the executable's directory
+   is the prefix, as it is for an installed `python.exe`. A real standard library found through
+   `PYTHONHOME` or next to the executable is found before this fallback and keeps precedence in
+   the `orochi` command; `Options.Stdlib` is explicit and uses the embedded library even when a
+   real one exists at the same virtual path.
+2. **`stdlib.FS` carries bytecode for optimization level zero only in release commits.**
+   `go generate ./stdlib` compiles every copied `.py` file to an unchecked hash-based PEP 552 pyc
+   named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-314.pyc`.
+   The embedded source is immutable and travels with its pyc, so the unchecked form lets the
+   importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
+   External cache entries are checked. The files are 11.6 MB and change whenever the compiler's
+   output does, so git ignores them (`__pycache__/`) and only a release commit holds them (see
+   "Making a release"). The importer does not need them: without a matching pyc it compiles the
+   embedded source, and writes the result to the external cache when the embedder gives one.
+   `-O` and `-OO`, and embedders whose `fs.FS` does not carry matching pyc files, take that path
+   too. `TestGeneratedPycs` in `stdlib/stdlib_test.go` checks the pyc files when they exist, and
+   skips with a message when they do not. The `orochi` command reads its embedded pyc files
+   without the marshal verifier, as part of its executable (as the frozen modules are), which
+   halves its import time; the test checks that the verifier accepts every one of them. An
+   embedder's `Options.Stdlib` is any `fs.FS`, so its pyc files are verified.
+3. **The external cache is opt-in for embedders.** `Options.StdlibCacheDir` names it; the zero
+   value disables it. The `orochi` command uses `os.UserCacheDir()/orochi`. Cache entries are
+   checked-hash pyc files under `<cache>/<lowercase hex of the little-endian pyc magic>/opt-N/`,
+   then the module's relative path. `-B` and `PYTHONDONTWRITEBYTECODE` suppress writes, as in
+   CPython, but do not suppress reading valid embedded or cached bytecode.
+4. **`Path` keeps precedence over `Options.Stdlib`.** In the public API the embedded library's
+   virtual root is appended after the entries of `Options.Path` when it is not already there.
+   In the command it is already in the calculated `sys.path` after `PYTHONPATH` entries.
+
+## Making a release
+
+Embedders get the standard library, with or without bytecode, from the module's source: `go get`
+does not run `go generate`. Development commits therefore hold the 561 sources and CPython's
+license of `stdlib/lib` but not the bytecode, which git ignores. Imports from such a checkout
+compile from the embedded sources (about 5 times slower for `import asyncio` than with the
+bytecode: 479 ms against 102 ms with an empty cache, 2026-12-14), and use the external cache when the embedder gives `StdlibCacheDir`
+(the `orochi` command does).
+
+The generated bytecode is committed only when a release tag is made:
+
+1. Start from a clean `main`, with `third_party/cpython-src` fetched (`tools/fetch-cpython.sh`).
+2. `go generate ./internal/frozen ./stdlib` regenerates the marshaled frozen modules, the
+   bootstrap of the embedded importer and the 561 pyc files. The first two are always committed;
+   `go test ./internal/vm ./stdlib` fails if they are stale.
+3. `go test ./stdlib` must pass without skipping: that is the check of the pyc files against the
+   compiler and the marshal verifier, which the `orochi` command does not run on them. Run the
+   other tests as for any commit.
+4. `git add -f stdlib/lib` adds the ignored `__pycache__` directories. Commit them and tag that
+   commit. To keep `main` free of them, make the release commit on a branch (`git switch -c
+   release/vX.Y.Z`) and tag it there; the tag is what `go get` resolves.
+
+Anyone who changes the compiler's output or `PYC_MAGIC_NUMBER` (`internal/vm/import.go`)
+regenerates `frozen_code.go` and `embedded_stdlib_code.go` with `go generate ./internal/frozen`
+in the same commit. Until then the frozen modules compile from their sources at every start
+(the embedded code carries a fingerprint of the bytecode format, and is not used when it
+differs), and `TestFrozenCodeGenerated` and `TestEmbeddedStdlibBootstrapGenerated` fail.
