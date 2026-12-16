@@ -982,17 +982,18 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	}
 	cfg.KeyLogWriter = sslKeyLogWriter{e}
 	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
-	if hasCert {
+	if hasCert && serverSide {
+		cfg.GetCertificate = sslServerCertificate(certs, store)
+	} else if hasCert {
 		cfg.Certificates = certs
-		if !serverSide {
-			// OpenSSL presents the configured client certificate whenever
-			// the server asks for one. crypto/tls instead suppresses a
-			// chain that does not match the server's acceptable-CA list,
-			// which changes which alert a STRICT server sends back.
-			cert := certs[len(certs)-1]
-			cfg.GetClientCertificate = func(info *tls.CertificateRequestInfo) (*tls.Certificate, error) {
-				return &cert, nil
-			}
+		// OpenSSL presents the configured client certificate whenever the
+		// server asks for one. crypto/tls instead suppresses a chain that
+		// does not match the server's acceptable-CA list, which changes
+		// which alert a STRICT server sends back.
+		cert := certs[len(certs)-1]
+		cfg.GetClientCertificate = func(info *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			c := sslAutoChain(store, cert)
+			return &c, nil
 		}
 	}
 	if id, ok := sslTLSGroups[ecdhCurve]; ok {
@@ -1264,6 +1265,59 @@ type sslCertVerifyError struct {
 
 func (e *sslCertVerifyError) Error() string { return e.err.Error() }
 func (e *sslCertVerifyError) Unwrap() error { return e.err }
+
+// sslServerCertificate is the certificate a server sends: of certs, the
+// one crypto/tls picks among Config.Certificates (the first one the
+// client supports, else the first), with the chain ssl_add_cert_chain
+// sends from the verify store.
+func sslServerCertificate(certs []tls.Certificate, store *sslX509Store) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		c := certs[0]
+		if len(certs) > 1 {
+			for i := range certs {
+				if hello.SupportsCertificate(&certs[i]) == nil {
+					c = certs[i]
+					break
+				}
+			}
+		}
+		c = sslAutoChain(store, c)
+		return &c, nil
+	}
+}
+
+// sslAutoChain is ssl_add_cert_chain for a certificate whose file had no
+// chain certificates, so that its chain is NULL (_ssl sets no extra chain
+// certificates and no SSL_MODE_NO_AUTO_CHAIN): it sends the chain that
+// X509_verify_cert builds for the certificate from the context's verify
+// store, as far as it gets, when it sends the Certificate message. The
+// store context has the store's own parameters and the default ones
+// (X509_STORE_CTX_init with no SSL; _ssl's verify_flags are the
+// SSL_CTX's, not the store's).
+func sslAutoChain(store *sslX509Store, c tls.Certificate) tls.Certificate {
+	if store == nil || len(c.Certificate) != 1 {
+		return c
+	}
+	x, _, err := sslD2iX509(c.Certificate[0])
+	if err != nil {
+		return c
+	}
+	param := &sslVerifyParam{flags: X509_V_FLAG_TRUSTED_FIRST, depth: 100, trust: x509TrustDefault, authLevel: -1}
+	store.mu.Lock()
+	xs := sslX509StoreCtxInit(store, x, nil, param)
+	xs.X509VerifyCert()
+	chain := xs.chain
+	store.mu.Unlock()
+	if len(chain) <= 1 {
+		return c
+	}
+	der := [][]byte{c.Certificate[0]}
+	for _, cx := range chain[1:] {
+		der = append(der, cx.der)
+	}
+	c.Certificate = der
+	return c
+}
 
 // verifyConnection is ssl_verify_internal for the peer's chain, run by
 // crypto/tls once the peer's Certificate message has been read: the
@@ -1546,8 +1600,9 @@ func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctxv Value) *tls.Confi
 	cfg := req.base.Clone()
 	cfg.GetConfigForClient = nil
 	cfg.Certificates = nil
+	cfg.GetCertificate = nil
 	if hasCert {
-		cfg.Certificates = certs
+		cfg.GetCertificate = sslServerCertificate(certs, store)
 	}
 	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
 	e.setServerCipherIDs(cfg.CipherSuites)

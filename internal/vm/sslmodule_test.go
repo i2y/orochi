@@ -1483,3 +1483,44 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
         print(version, sopt, 'resumed', s.session_reused, 'server id', len(s.session.id))
 `)
 }
+
+// A certificate loaded with no chain certificates is sent with the chain
+// built from the context's verify store when the Certificate message is
+// sent (ssl_add_cert_chain): the store of the context the SNI callback
+// switched to, certificates loaded after the wrap, and a client's
+// certificate too.
+func TestSSLAutoChainSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+ca = os.path.join(base, 'pycacert.pem')
+def wrap(cc, sc):
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    return c, s, ci, co, si, so
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    for when in ('none', 'before', 'after'):
+        cc, sc = contexts(version)
+        if when == 'before':
+            sc.load_verify_locations(ca)
+        objs = wrap(cc, sc)
+        if when == 'after':
+            sc.load_verify_locations(ca)
+        print(version, when, pump(*objs), len(objs[0].get_unverified_chain()))
+    cc, sc = contexts(version)
+    sc.verify_mode = ssl.CERT_REQUIRED
+    sc.load_verify_locations(ca)
+    cc.load_cert_chain(os.path.join(base, 'keycert3.pem'))
+    cc.load_verify_locations(ca)
+    objs = wrap(cc, sc)
+    s = objs[1]
+    print(version, 'client cert', pump(*objs), len(s.get_unverified_chain()), len(s.get_verified_chain()))
+    cc, sc = contexts(version)
+    other = contexts(version)[1]
+    other.load_verify_locations(ca)
+    def switch(sslobj, name, ctx):
+        sslobj.context = other
+    sc.sni_callback = switch
+    objs = wrap(cc, sc)
+    print(version, 'sni', pump(*objs), len(objs[0].get_unverified_chain()))
+`)
+}
