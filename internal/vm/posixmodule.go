@@ -9,8 +9,8 @@
 // posixmodule_darwin.go, posixmodule_linux.go and posixmodule_setids_unix.go
 // hold what differs between the two platforms: the fields of stat_result, the constants of all_ins,
 // the HAVE_* names of _have_functions, and the C library functions that
-// golang.org/x/sys/unix does not have, translated from the C libraries
-// (Apple's Libc, glibc).
+// golang.org/x/sys/unix does not have: on darwin translated from Apple's
+// Libc, on linux written from the documented behavior of the C library.
 //
 // orochi: how this differs from CPython, and what is left out:
 //   - Left out, and their HAVE_* names with them from _have_functions:

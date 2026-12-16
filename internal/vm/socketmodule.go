@@ -28,8 +28,8 @@
 //     trampolines and linux makes the system call. Name resolution is the
 //     C library's in CPython: darwin calls libSystem's functions (see
 //     socketmodule_darwin.go); linux, whose static Go programs cannot call
-//     glibc, has Go translations of what glibc does (see
-//     socketmodule_linux.go).
+//     the C library, resolves names with Go's resolver (package net) and
+//     the files the C library reads (see socketmodule_linux.go).
 //   - The C structures that the C library returns (struct addrinfo lists,
 //     struct hostent, struct servent, struct protoent, struct
 //     if_nameindex arrays) come back as Go copies (addrinfo, hostent...),
