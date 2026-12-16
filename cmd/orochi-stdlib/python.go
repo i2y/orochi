@@ -176,15 +176,21 @@ func newAnalyzer(stderr io.Writer) (*analyzer, error) {
 }
 
 // importsOf returns the names that source, the file filename of the
-// module named module, may import; module is "" for a program's file.
-func (a *analyzer) importsOf(source []byte, filename, module string, pkg bool) ([]string, error) {
+// module named module, may import; module is "" for a program's file. main
+// says that the file runs as __main__, so that the bodies of its
+// if __name__ == "__main__" blocks run too.
+func (a *analyzer) importsOf(source []byte, filename, module string, pkg, main bool) ([]string, error) {
 	var names []string
 	err := a.interp.Run(context.Background(), func(t *orochi.Thread) error {
 		isPackage, err := t.FromGo(pkg)
 		if err != nil {
 			return err
 		}
-		result, err := t.Call(a.imports, t.NewBytes(source), t.NewStr(filename), t.NewStr(module), isPackage)
+		isMain, err := t.FromGo(main)
+		if err != nil {
+			return err
+		}
+		result, err := t.Call(a.imports, t.NewBytes(source), t.NewStr(filename), t.NewStr(module), isPackage, isMain)
 		if err != nil {
 			return err
 		}

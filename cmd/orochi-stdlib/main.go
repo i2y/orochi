@@ -25,7 +25,10 @@
 //     relative ones resolved against the module's package, from pkg import
 //     name adding pkg.name when that is a submodule, and the calls of
 //     importlib.import_module and __import__ whose first argument is a string
-//     constant, found with Python's ast module in an orochi interpreter;
+//     constant, found with Python's ast module in an orochi interpreter; but
+//     not those in the body of an if __name__ == "__main__" block of a module
+//     that is imported, which never runs on import, only in the blocks of the
+//     program's files and of the module that -m runs as __main__;
 //   - the packages of every chosen module;
 //   - the modules of -m and -include;
 //   - the modules of the library that the programs of -run imported.
@@ -34,9 +37,8 @@
 // modules, the program's own modules and third-party ones. -exclude leaves
 // modules out, and the imports that only they make. The imports inside
 // functions, which run only when the function is called, reach much of the
-// library from a few modules: a program that imports nothing gets 287 of the
-// 561 modules, and 163 with -exclude doctest (docs/go-api.md, "A library of
-// the modules a program needs").
+// library from a few modules: a program that imports nothing gets 163 of the
+// 561 modules (docs/go-api.md, "A library of the modules a program needs").
 //
 // The analysis cannot see imports whose names are computed at run time:
 // codecs, for one, are looked up by name (encodings.<name>), so a program

@@ -36,7 +36,7 @@ func generate(cfg *config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	c := &chooser{lib: lib, exclude: cfg.exclude, chosen: make(map[string]*choice)}
+	c := &chooser{lib: lib, exclude: cfg.exclude, chosen: make(map[string]*choice), mains: make(map[string]bool)}
 	if err := checkNames(cfg, c); err != nil {
 		return "", err
 	}
@@ -62,10 +62,15 @@ func generate(cfg *config) (string, error) {
 		return "", errors.New("found no encodings package among the modules imported at start-up")
 	}
 	for _, name := range cfg.modules {
+		// As python -m does, -m runs a package's __main__ as __main__,
+		// and another module itself.
 		c.add(name, "-m "+name)
+		main := name
 		if lib.modules[name].pkg {
-			c.add(name+".__main__", "-m "+name)
+			main = name + ".__main__"
+			c.add(main, "-m "+name)
 		}
+		c.mains[main] = true
 	}
 	for _, item := range cfg.include {
 		if pkg, ok := strings.CutSuffix(item, ".*"); ok {
@@ -93,7 +98,7 @@ func generate(cfg *config) (string, error) {
 		return "", fmt.Errorf("starting the analysis: %w", err)
 	}
 	for _, f := range files {
-		names, err := a.importsOf(f.source, f.name, "", false)
+		names, err := a.importsOf(f.source, f.name, "", false, true)
 		if err != nil {
 			a.close()
 			return "", fmt.Errorf("analyzing %s: %w", f.name, err)

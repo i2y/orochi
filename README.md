@@ -140,9 +140,9 @@ github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py` writes a package,
 `pystdlib`, whose `FS` holds only the modules of the standard library that
 `main.py` may import, found with Python's `ast` module, and lists them in
 `modules.txt`. It follows the imports inside functions too, so even a program
-that imports nothing gets 287 of the 561 modules (5.2 MB instead of 7.5 MB with
-bytecode), and 163 with `-exclude doctest` (3.2 MB). The flags, and the imports
-the analysis cannot see, are in
+that imports nothing gets 163 of the 561 modules (3.2 MB with bytecode, instead
+of 14.4 MB for the whole library). The flags, and the imports the analysis
+cannot see, are in
 [docs/go-api.md](docs/go-api.md#a-library-of-the-modules-a-program-needs-cmdorochi-stdlib).
 
 ### Running code

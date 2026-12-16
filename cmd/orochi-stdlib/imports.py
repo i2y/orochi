@@ -4,6 +4,7 @@
 # standard library, or in a package of it.
 
 import ast
+from collections import deque
 
 
 def _resolve(name, package, level):
@@ -31,19 +32,52 @@ def _argument(call, position, keyword):
     return None
 
 
-def imports(source, filename, module, is_package):
+def _is_name(node):
+    return isinstance(node, ast.Name) and node.id == '__name__'
+
+
+def _is_main(node):
+    return isinstance(node, ast.Constant) and node.value == '__main__'
+
+
+def _is_main_test(test):
+    # __name__ == '__main__', in either order.
+    if not (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq)):
+        return False
+    left, right = test.left, test.comparators[0]
+    return _is_name(left) and _is_main(right) or _is_main(left) and _is_name(right)
+
+
+def _walk(tree, main):
+    # ast.walk, which skips the body of every if __name__ == '__main__'
+    # block, but not its else branch, unless main is true: the body runs
+    # only when the module runs as __main__, never when it is imported.
+    todo = deque([tree])
+    while todo:
+        node = todo.popleft()
+        if not main and isinstance(node, ast.If) and _is_main_test(node.test):
+            todo.extend(node.orelse)
+            continue
+        todo.extend(ast.iter_child_nodes(node))
+        yield node
+
+
+def imports(source, filename, module, is_package, main):
     """Return the names of the modules that source may import.
 
     source is the contents of filename, which is the module named module,
     a package if is_package is true. module is '' for a program's file, whose
-    relative imports are its own and are not resolved. The names come from
-    every import and from-import statement of the file, at module level or
-    not, with relative imports resolved against the module's package; for
-    from pkg import name, from both pkg and pkg.name, which the command keeps
-    only if it is a module. They also come from the calls of functions named
-    import_module (importlib.import_module) and __import__ whose first
-    argument is a string constant; for a relative name, import_module's
-    package must be a string constant, __package__ or __name__.
+    relative imports are its own and are not resolved. main is true for a
+    file that runs as __main__: a program's file, or the module that -m runs.
+    The names come from every import and from-import statement of the file,
+    at module level or not, with relative imports resolved against the
+    module's package; for from pkg import name, from both pkg and pkg.name,
+    which the command keeps only if it is a module. They also come from the
+    calls of functions named import_module (importlib.import_module) and
+    __import__ whose first argument is a string constant; for a relative
+    name, import_module's package must be a string constant, __package__ or
+    __name__. Unless main is true, the bodies of the if __name__ ==
+    '__main__' blocks are left out.
     """
     tree = ast.parse(source, filename)
     package = module if is_package else module.rpartition('.')[0]
@@ -56,7 +90,7 @@ def imports(source, filename, module, is_package):
             return None
         return _resolve(name, package, level)
 
-    for node in ast.walk(tree):
+    for node in _walk(tree, main):
         if isinstance(node, ast.Import):
             names.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):

@@ -148,6 +148,9 @@ type chooser struct {
 	exclude []string
 	chosen  map[string]*choice
 	queue   []*module // chosen modules whose imports are not followed yet
+	// mains are the modules that run as __main__, those that -m runs: the
+	// bodies of their if __name__ == "__main__" blocks are followed too.
+	mains map[string]bool
 }
 
 // excluded reports whether name is a module that -exclude leaves out: one
@@ -195,7 +198,7 @@ func (c *chooser) addImport(name, why string) {
 
 // follow chooses the imports of the chosen modules, transitively, finding
 // them with imports.
-func (c *chooser) follow(imports func(source []byte, filename, module string, pkg bool) ([]string, error)) error {
+func (c *chooser) follow(imports func(source []byte, filename, module string, pkg, main bool) ([]string, error)) error {
 	for len(c.queue) > 0 {
 		m := c.queue[0]
 		c.queue = c.queue[1:]
@@ -203,7 +206,7 @@ func (c *chooser) follow(imports func(source []byte, filename, module string, pk
 		if err != nil {
 			return err
 		}
-		names, err := imports(source, m.file, m.name, m.pkg)
+		names, err := imports(source, m.file, m.name, m.pkg, c.mains[m.name])
 		if err != nil {
 			return fmt.Errorf("analyzing %s: %w", m.file, err)
 		}

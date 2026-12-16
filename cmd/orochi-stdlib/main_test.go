@@ -34,7 +34,7 @@ func TestImports(t *testing.T) {
 	defer a.close()
 	for _, tc := range []struct {
 		name, source, module string
-		pkg                  bool
+		pkg, main            bool
 		want                 []string
 	}{
 		{
@@ -75,9 +75,22 @@ func TestImports(t *testing.T) {
 			want: []string{"importlib", "importlib", "importlib.import_module", "wave", "json.tool", "pkg.x", "a.y",
 				"http.client", "http.client.HTTPConnection", "pkg.q"},
 		},
+		{
+			name:   "__main__ blocks of a module imported",
+			source: mainBlocks,
+			module: "mod",
+			want:   []string{"os", "wave", "json", "tomllib"},
+		},
+		{
+			name:   "__main__ blocks of a module run as __main__",
+			source: mainBlocks,
+			module: "mod",
+			main:   true,
+			want:   []string{"os", "doctest", "csv", "wave", "json", "pdb", "tomllib", "zipfile"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := a.importsOf([]byte(tc.source), "test.py", tc.module, tc.pkg)
+			got, err := a.importsOf([]byte(tc.source), "test.py", tc.module, tc.pkg, tc.main)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -88,10 +101,30 @@ func TestImports(t *testing.T) {
 			}
 		})
 	}
-	if _, err := a.importsOf([]byte("import\n"), "bad.py", "", false); err == nil || !strings.Contains(err.Error(), "SyntaxError") {
+	if _, err := a.importsOf([]byte("import\n"), "bad.py", "", false, true); err == nil || !strings.Contains(err.Error(), "SyntaxError") {
 		t.Errorf("a syntax error: %v", err)
 	}
 }
+
+// mainBlocks has if __name__ == "__main__" blocks, whose bodies run only
+// when the module runs as __main__, and blocks that are not those.
+const mainBlocks = `import os
+if __name__ == '__main__':
+    import doctest
+    def f():
+        import csv
+elif os.name:
+    import wave
+else:
+    import json
+if '__main__' == __name__:
+    import pdb
+if __name__ == '__main__' and os.name:
+    import tomllib
+def g():
+    if __name__ == "__main__":
+        import zipfile
+`
 
 const programMain = `import importlib
 import json
@@ -494,6 +527,22 @@ func TestErrors(t *testing.T) {
 	}
 	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a refused command line made %s: %v", out, err)
+	}
+}
+
+// TestMainBlocks checks that the bodies of the if __name__ == "__main__"
+// blocks of the library's modules are followed only for -m: heapq's
+// imports doctest.
+func TestMainBlocks(t *testing.T) {
+	files, _ := generateIn(t, filepath.Join(t.TempDir(), "pystdlib"))
+	why := reasons(t, files["modules.txt"])
+	if why["heapq"] == "" || why["doctest"] != "" {
+		t.Errorf("without -m: heapq chosen for %q, doctest for %q; want heapq only", why["heapq"], why["doctest"])
+	}
+	files, _ = generateIn(t, filepath.Join(t.TempDir(), "pystdlib"), "-m", "heapq")
+	why = reasons(t, files["modules.txt"])
+	if why["heapq"] != "-m heapq" || why["doctest"] != "imported by heapq" {
+		t.Errorf("-m heapq: heapq chosen for %q, doctest for %q", why["heapq"], why["doctest"])
 	}
 }
 

@@ -454,7 +454,12 @@ The embedder passes `pystdlib.FS` as `Options.Stdlib`. Importing a module that i
      the program's own);
    - `from pkg import name` adds `pkg.name` when that is a submodule;
    - calls of `importlib.import_module` and `__import__` whose first argument is a string
-     constant.
+     constant;
+   - but not in the body of an `if __name__ == "__main__":` block (or `"__main__" == __name__`)
+     of a module that is imported, which never runs on import: heapq's imports doctest, which
+     would bring pdb, unittest, asyncio and pydoc. The `else` branch of such a block is followed,
+     and so are the blocks of the program's files and of the module that `-m` runs, which run as
+     `__main__`.
 
    The packages of every chosen module are chosen. Names that are not modules of the standard
    library are not followed: built-in modules, the program's own modules and third-party ones.
@@ -483,17 +488,14 @@ The analysis cannot see these imports:
 It also chooses more than a program uses. Following the imports inside functions, which run only
 when the function is called, reaches much of the library from a few modules: `codecs.open` imports
 warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
-reach re, typing, subprocess, pathlib, email and urllib.request; heapq's
-`if __name__ == "__main__":` block imports doctest, which imports pdb and unittest, and pdb imports
-asyncio and pydoc. For a program that imports nothing, or only json, which is reached anyway, the
-command chooses 287 of the 561 modules: `stdlib.zip` is 5.2 MB with bytecode and 1.8 MB without,
-against 7.5 MB for `stdlib.FS`'s two zips, and a Go program that embeds orochi and runs
-`print('hello')` is 36.3 MB instead of 38.7 MB with `stdlib.FS`. With `-exclude doctest` it chooses
-163 modules: `stdlib.zip` is 3.2 MB (1.1 MB without bytecode) and the program 34.3 MB
-(darwin/arm64, 2026-12-16). The command takes 2 seconds for it, and 3.5 seconds when it is built
-without the library's bytecode, which it then compiles. `-exclude` trims further, at the cost of a
-`ModuleNotFoundError` in the paths that need what it leaves out; `modules.txt` says what imports
-each module.
+reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports
+nothing, or only json, which is reached anyway, the command chooses 163 of the 561 modules:
+`stdlib.zip` is 3.2 MB with bytecode and 1.1 MB without, against 14.4 MB for `stdlib.FS`'s two
+zips, and a Go program that embeds orochi and runs `print('hello')` is 34.3 MB instead of 45.6 MB
+with `stdlib.FS` (darwin/arm64, 2026-12-16). The command takes 1.4 seconds for it, and 2.4 seconds
+when it is built without the library's bytecode, which it then compiles. `-exclude` trims further,
+at the cost of a `ModuleNotFoundError` in the paths that need what it leaves out; `modules.txt`
+says what imports each module.
 
 ## Making a release
 
