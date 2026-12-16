@@ -17,7 +17,7 @@ var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
 
 // Windows does not have orochi's socket module yet, so a socket-backed SSL
 // object cannot be created there. This stub keeps _ssl itself portable.
-func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
+func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
 	PyErr_SetString(ts, PyExc_NotImplementedError, "socket-backed SSL is not supported on this platform")
 	return sslOpResult{err: errSSLPumpRaised}, true
 }

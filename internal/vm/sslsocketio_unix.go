@@ -153,16 +153,19 @@ func sslRaiseSocketGone(ts *ThreadState, closed bool) {
 
 // flushOutput sends the ciphertext of the outgoing BIO to the socket until
 // the BIO is empty or the socket would block. SSL_write sends its own
-// records, and SSL_read never sends those of an SSL_write on another
-// thread. So one thread sends at a time, and a read operation leaves the
-// output to a handshake, write or shutdown pumping on another thread
-// (deferred): sending the writer's records too would duplicate or reorder
-// them, and a reader blocked in send() while the peer waits for this side
-// to read would deadlock the pair. A writer waits for the sender to finish
-// with the GIL released. errno is that of a failed send, 0 if none.
+// records, and SSL_read never sends those of an SSL_write: neither of one
+// on another thread nor of one that has not returned (writeOutstanding),
+// which OpenSSL keeps in its pending write buffer for the retry. So one
+// thread sends at a time, and a read operation leaves the output to a
+// handshake, write or shutdown (writer) pumping on another thread or to
+// the retry of the write (deferred): sending the writer's records too
+// would duplicate or reorder them, and a reader blocked in send() while
+// the peer waits for this side to read would deadlock the pair. A writer
+// waits for the sender to finish with the GIL released. errno is that of
+// a failed send, 0 if none.
 func (e *sslEngine) flushOutput(ts *ThreadState, sock *PySocketSockObject, writer bool) (writeBlocked, deferred bool, errno int) {
 	for sslBIOLen(e.transport.outbio) != 0 {
-		if !writer && e.writersActive.Load() > 0 {
+		if !writer && (e.writersActive.Load() > 0 || e.writeOutstanding()) {
 			return false, true, 0
 		}
 		if !e.sendMu.TryLock() {
@@ -200,7 +203,7 @@ func (e *sslEngine) flushOutput(ts *ThreadState, sock *PySocketSockObject, write
 // ciphertext from the outgoing memory BIO to the socket and ciphertext from
 // the socket into the incoming memory BIO until the TLS operation finishes,
 // the socket timeout expires, or a non-blocking socket would block.
-func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
+func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput, writer bool) (sslOpResult, bool) {
 	sock, ok := e.socketObject()
 	if !ok {
 		sslRaiseSocketGone(ts, false)
@@ -214,7 +217,6 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 	}
 	remaining := timeout
 	buf := make([]byte, 65536)
-	writer := op.kind != sslOpRead
 	if writer {
 		e.writersActive.Add(1)
 		defer e.writersActive.Add(-1)

@@ -341,8 +341,8 @@ type sslEngine struct {
 	noProtocolsAlert sync.Once
 
 	// sendMu is held by the one thread that sends the outgoing BIO to the
-	// socket; writersActive counts the handshake, write and shutdown
-	// operations pumping on some thread. See sslEngine.flushOutput.
+	// socket; writersActive counts the threads pumping a handshake, write
+	// or shutdown. See sslEngine.flushOutput.
 	sendMu        sync.Mutex
 	writersActive atomic.Int32
 
@@ -947,9 +947,9 @@ func (e *sslEngine) inputUnchanged() bool {
 	return e.inputWaiting.Load() && e.inputWaitGen.Load() == e.transport.inputGeneration()
 }
 
-func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
+func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
 	if e.hasSocket {
-		return e.waitForSocketOp(ts, op, watchInput)
+		return e.waitForSocketOp(ts, op, watchInput, sends)
 	}
 	for {
 		select {
@@ -1072,12 +1072,15 @@ func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctxv Value) *tls.Confi
 	return cfg
 }
 
-func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, fn func() sslOpResult) (sslOpResult, bool) {
+// runInputOperation runs the handshake, SSL_read or the read of
+// SSL_shutdown. sends is whether the caller sends the pending output: all
+// but SSL_read do (see sslEngine.flushOutput).
+func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, sends bool, fn func() sslOpResult) (sslOpResult, bool) {
 	op, compatible := e.input.getOrStart(kind, fn)
 	if !compatible {
 		return sslOpResult{err: errSSLWouldBlock}, false
 	}
-	res, complete := e.waitForOp(ts, op, true)
+	res, complete := e.waitForOp(ts, op, true, sends)
 	if !complete {
 		return res, false
 	}
@@ -1108,7 +1111,7 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 1082)
 		return NULL
 	}
-	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, func() sslOpResult {
+	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, true, func() sslOpResult {
 		ctx := sslContextCast(e.contextValue)
 		kind := "connect"
 		good := "connect_good"
@@ -1186,6 +1189,20 @@ func (e *sslEngine) readRecord() sslOpResult {
 	return sslOpResult{err: err, state: e.conn.ConnectionState()}
 }
 
+// writeOutstanding reports whether the output slot holds an SSL_write of
+// the established connection that has not returned yet, because it timed
+// out, failed on the socket or would block. Its records that are still in
+// the outgoing BIO are OpenSSL's pending write buffer, which only a retry
+// of the write sends.
+func (e *sslEngine) writeOutstanding() bool {
+	if !e.output.busy() {
+		return false
+	}
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	return e.state.HandshakeComplete
+}
+
 func (e *sslEngine) hasFailed() bool {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
@@ -1222,7 +1239,7 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 2713)
 		return NULL
 	}
-	res, complete := e.runInputOperation(ts, sslOpRead, 2713, func() sslOpResult {
+	res, complete := e.runInputOperation(ts, sslOpRead, 2713, false, func() sslOpResult {
 		if size == 0 {
 			return sslOpResult{state: e.conn.ConnectionState()}
 		}
@@ -1336,7 +1353,7 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 		// an earlier nonblocking read is still waiting for more input.
 		watchInput = false
 	}
-	res, complete := e.waitForOp(ts, op, watchInput)
+	res, complete := e.waitForOp(ts, op, watchInput, true)
 	if !complete {
 		if res.wantWrite {
 			sslRaiseWantWrite(ts, state, 2556)
@@ -1410,7 +1427,7 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 		pending := e.plainPendingLocked() != 0
 		e.plainMu.Unlock()
 		if !pending {
-			res, complete := e.runInputOperation(ts, sslOpRead, 2841, e.readRecord)
+			res, complete := e.runInputOperation(ts, sslOpRead, 2841, true, e.readRecord)
 			if !complete {
 				if res.wantWrite {
 					sslRaiseWantWrite(ts, state, 2841)

@@ -107,3 +107,44 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     cs.close(); ss.close()
 `)
 }
+
+// SSL_read does not send the records of an SSL_write that timed out or
+// would block: OpenSSL keeps them for the retry of the write. So a read
+// after a write timed out returns what the peer sent, and the retried
+// write sends the rest.
+func TestSSLSocketReadAfterWriteTimeoutSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+import threading, time
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    for blocking in (True, False):
+        cs, ss = socket_pair(version)
+        threaded_handshake(cs, ss)
+        cs.settimeout(0.2)
+        chunk = b'x' * 65536
+        total = 0
+        try:
+            while True:
+                total += cs.send(chunk)
+        except Exception as e:
+            print(version.name, blocking, 'send', type(e).__name__, str(e))
+        ss.sendall(b'pong')
+        if not blocking:
+            cs.setblocking(False)
+            time.sleep(0.1)
+        show('recv', lambda: cs.recv(4))
+        got = []
+        def drain():
+            ss.settimeout(10)
+            n = 0
+            while n < total + len(chunk):
+                n += len(ss.recv(65536))
+            got.append(n)
+        reader = threading.Thread(target=drain)
+        reader.start()
+        cs.settimeout(10)
+        print('retry', cs.send(chunk))
+        reader.join()
+        print('received', got == [total + len(chunk)])
+        cs.close(); ss.close()
+`)
+}
