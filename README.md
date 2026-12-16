@@ -327,7 +327,7 @@ Each module run as above, on darwin/arm64 and in a linux/arm64 container
 | test_posix | 179 | OK | OK |
 | test_os | 375 | 5 failures, 3 errors | 5 failures, 3 errors |
 | test_stat | 22 | OK | OK |
-| test_shutil | 224 | 6 errors (`posix._fcopyfile` is missing) | OK |
+| test_shutil | 224 | OK | OK |
 | test_tempfile | 118 | 1 failure, 1 error | 1 failure, 1 error |
 | test_subprocess | 353 | 4 failures, 7 errors | 6 failures, 8 errors |
 | test_signal | 57 | 5 failures | 5 failures |
