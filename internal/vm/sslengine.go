@@ -1310,6 +1310,13 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 		errstr = "no shared cipher"
 		reason = "NO_SHARED_CIPHER"
 	}
+	if msg == "local error: tls: bad record MAC" || msg == "local error: tls: record overflow" {
+		// A record that fails decryption, or whose plaintext is too long,
+		// fails in OpenSSL's record layer (RLAYERfatal), which
+		// ossl_tls_handle_rlayer_return reports as RECORD_LAYER_FAILURE.
+		errstr = "record layer failure"
+		reason = "RECORD_LAYER_FAILURE"
+	}
 	if msg == "tls: no key exchanges supported by both client and server" {
 		// A TLS 1.3 server with no group in common with the client
 		// (tls_parse_ctos_key_share's caller).

@@ -1308,3 +1308,24 @@ for n in (1, 10, 20, 21, 22, 30, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
         print(n, type(e).__name__, e.library, e.reason, e.args)
 `)
 }
+
+// A record that fails its MAC fails in OpenSSL's record layer, which
+// reports RECORD_LAYER_FAILURE, and the peer gets the bad_record_mac alert.
+func TestSSLBadRecordMACSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    for where in ('data', 'header end'):
+        c, s, ci, co, si, so = pair(version)
+        print('established', pump(c, s, ci, co, si, so))
+        c.write(b'hello')
+        rec = bytearray(co.read())
+        if where == 'data':
+            rec[-1] ^= 1
+        else:
+            rec[5] ^= 1
+        si.write(bytes(rec))
+        show(where, lambda: s.read(5))
+        ci.write(so.read())
+        show(where + ' alert', lambda: c.read(5))
+`)
+}
