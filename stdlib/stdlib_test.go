@@ -2,7 +2,10 @@ package stdlib_test
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"io/fs"
 	"os"
 	"path"
@@ -12,6 +15,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
@@ -41,7 +45,7 @@ func embeddedFiles(t *testing.T) (sources, pycs []string) {
 }
 
 // libFiles returns the files of lib/ that lib.zip holds, by name: the
-// Python sources and LICENSE, outside the __pycache__ directories of an
+// Python sources, ensurepip's pip wheel and LICENSE, outside the __pycache__ directories of an
 // earlier layout of the package.
 func libFiles(t *testing.T) map[string][]byte {
 	t.Helper()
@@ -56,7 +60,7 @@ func libFiles(t *testing.T) map[string][]byte {
 			}
 			return nil
 		}
-		if strings.HasSuffix(name, ".py") || name == "LICENSE" {
+		if strings.HasSuffix(name, ".py") || name == "LICENSE" || strings.HasPrefix(name, "ensurepip/_bundled/pip-") && strings.HasSuffix(name, ".whl") {
 			data, err := os.ReadFile(filepath.Join("lib", filepath.FromSlash(name)))
 			if err != nil {
 				return err
@@ -124,7 +128,7 @@ func TestSources(t *testing.T) {
 		}
 	}
 	for _, name := range sources {
-		for _, excluded := range []string{"test/", "tests/", "idlelib/", "tkinter/", "turtledemo/", "ensurepip/_bundled/"} {
+		for _, excluded := range []string{"test/", "tests/", "idlelib/", "tkinter/", "turtledemo/"} {
 			if strings.HasPrefix(name, excluded) || strings.Contains(name, "/"+excluded) {
 				t.Errorf("stdlib.FS holds %s, which the sync script excludes", name)
 			}
@@ -222,5 +226,37 @@ func TestGeneratedPycs(t *testing.T) {
 		if !wanted[name] {
 			t.Errorf("%s: pyc of a source that is not in stdlib.FS; run go generate ./stdlib", name)
 		}
+	}
+}
+
+// TestPipWheelResource checks that the embedded library gives ensurepip its
+// bundled pip wheel through importlib.resources, byte for byte as CPython's
+// source tree has it, as ensurepip reads it for venv.
+func TestPipWheelResource(t *testing.T) {
+	wheels, err := filepath.Glob(filepath.Join("..", "third_party", "cpython-src", "Lib", "ensurepip", "_bundled", "pip-*.whl"))
+	if err != nil || len(wheels) != 1 {
+		t.Skipf("CPython's source tree has the wheels %q (%v), want one", wheels, err)
+	}
+	data, err := os.ReadFile(wheels[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.Close()
+	src := `import ensurepip, hashlib, importlib.resources as resources
+wheel = resources.files('ensurepip').joinpath('_bundled', f'pip-{ensurepip._PIP_VERSION}-py3-none-any.whl')
+got = hashlib.sha256(wheel.read_bytes()).hexdigest()
+assert got == '` + hex.EncodeToString(sum[:]) + `', got
+# as_file keeps the name, which pip reads the version from.
+with resources.as_file(wheel) as path:
+    assert path.name == wheel.name, path
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == got
+`
+	if err := interp.Exec(context.Background(), src); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -26,7 +26,8 @@ import (
 	"strings"
 )
 
-// libZip is lib.zip, the Python sources of lib/ and its LICENSE.
+// libZip is lib.zip, the Python sources of lib/, ensurepip's pip wheel and
+// the LICENSE.
 //
 //go:embed lib.zip
 var libZip string
@@ -39,7 +40,8 @@ var bytecode embed.FS
 
 // FS is CPython 3.14.6's pure-Python standard library, rooted as Lib is:
 // "os.py", "encodings/__init__.py" and so on. It does not include the test
-// suites, idlelib, tkinter, turtledemo or ensurepip's bundled wheels.
+// suites, idlelib, tkinter or turtledemo. Its one file that is not Python
+// is ensurepip's bundled pip wheel, which ensurepip reads as a resource.
 var FS fs.FS = newFS()
 
 // newFS returns lib.zip's files, with those of lib-pyc.zip over them when

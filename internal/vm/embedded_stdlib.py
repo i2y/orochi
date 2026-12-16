@@ -72,12 +72,45 @@ class _EmbeddedTraversable:
         return self._root
 
 
+_as_file_registered = False
+
+
+def _register_as_file():
+    # importlib.resources.as_file copies a Traversable that is not a
+    # pathlib.Path to a temporary file whose name has a random prefix. A
+    # resource that is read by its name, such as ensurepip's pip wheel, whose
+    # file name pip parses, must keep its name, so the embedded files are
+    # copied into a temporary directory under their own names.
+    global _as_file_registered
+    if _as_file_registered:
+        return
+    _as_file_registered = True
+    import contextlib
+    import pathlib
+    import tempfile
+    from importlib.resources import _common
+
+    @contextlib.contextmanager
+    def _temp_named_file(path):
+        with tempfile.TemporaryDirectory() as directory:
+            result = pathlib.Path(directory, path.name)
+            result.write_bytes(path.read_bytes())
+            yield result
+
+    @_common.as_file.register(_EmbeddedTraversable)
+    def _(path):
+        if path.is_dir():
+            return _common._temp_dir(path)
+        return _temp_named_file(path)
+
+
 class _EmbeddedResourceReader:
     def __init__(self, root, rel):
         self._root = root
         self._rel = rel
 
     def files(self):
+        _register_as_file()
         return _EmbeddedTraversable(self._root, self._rel)
 
     def open_resource(self, resource):

@@ -929,7 +929,7 @@ scan generation, and the scan release is a subtraction and a generation incremen
   naming the command, when the data differs from what the compiler produces. The same holds for
   the bootstrap of the embedded importer (`embedded_stdlib.py`, `embedded_stdlib_code.go`).
 - The standard library can come from an `fs.FS`: package `stdlib` embeds CPython's pure-Python
-  `Lib/` (561 files) in a deflated zip, and `internal/vm/embedded_stdlib.py` is a path hook and
+  `Lib/` (561 Python files and ensurepip's pip wheel) in a deflated zip, and `internal/vm/embedded_stdlib.py` is a path hook and
   loader modeled on `zipimport` (`get_code`, `get_source`, `get_data`, `get_filename`,
   `is_package`, `importlib.resources`). The library sits at a virtual `<prefix>/lib/python3.14`, which getpath's
   `isfile`/`isdir` answer for when no real file does, so `sys.path`, `__file__` and `sysconfig`

@@ -64,8 +64,14 @@ func repositoryRoot() (string, error) {
 	}
 }
 
+// pipWheel reports whether rel is ensurepip's bundled pip wheel, the one
+// file of lib/ that is not Python: it is stored in lib.zip and never compiled.
+func pipWheel(rel string) bool {
+	return strings.HasPrefix(rel, "ensurepip/_bundled/pip-") && strings.HasSuffix(rel, ".whl")
+}
+
 // librarySources returns the files of lib that lib.zip holds, the Python
-// sources and LICENSE, sorted by their slash-separated names. They are the
+// sources, the pip wheel and LICENSE, sorted by their slash-separated names. They are the
 // files that tools/gen-stdlib.sh copies; __pycache__ directories, which an
 // earlier layout of the package had, are skipped.
 func librarySources(lib string) ([]stdlibzip.File, error) {
@@ -85,7 +91,7 @@ func librarySources(lib string) ([]stdlibzip.File, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if !strings.HasSuffix(rel, ".py") && rel != "LICENSE" {
+		if !strings.HasSuffix(rel, ".py") && !pipWheel(rel) && rel != "LICENSE" {
 			return nil
 		}
 		data, err := os.ReadFile(path)
@@ -175,7 +181,7 @@ func main() {
 	if err := writeZip(filepath.Join(root, "stdlib", "lib.zip"), files); err != nil {
 		fail("writing stdlib/lib.zip: %v", err)
 	}
-	fmt.Printf("wrote stdlib/lib.zip: %d Python files and LICENSE\n", sources)
+	fmt.Printf("wrote stdlib/lib.zip: %d Python files, the pip wheel and LICENSE\n", sources)
 	if !*pyc {
 		return
 	}

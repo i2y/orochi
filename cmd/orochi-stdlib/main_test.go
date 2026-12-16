@@ -669,3 +669,29 @@ func TestCommandLine(t *testing.T) {
 		t.Errorf("commandLine = %s, want %s", got, want)
 	}
 }
+
+// TestEnsurepipCarriesPipWheel checks that stdlib.zip holds ensurepip's
+// bundled pip wheel, which ensurepip reads as a resource, when ensurepip is
+// chosen, and holds no wheel when it is not.
+func TestEnsurepipCarriesPipWheel(t *testing.T) {
+	wheels, err := fs.Glob(stdlib.FS, "ensurepip/_bundled/pip-*.whl")
+	if err != nil || len(wheels) != 1 {
+		t.Fatalf("stdlib.FS has the wheels %q (%v), want one", wheels, err)
+	}
+	want, err := fs.ReadFile(stdlib.FS, wheels[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files, _ := generateIn(t, filepath.Join(dir, "with"), "-include", "ensurepip", dir)
+	got, err := fs.ReadFile(openZip(t, files["stdlib.zip"]), wheels[0])
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("stdlib.zip's %s differs from stdlib.FS's or is missing: %v", wheels[0], err)
+	}
+	files, _ = generateIn(t, filepath.Join(dir, "without"), "-include", "json", dir)
+	for _, f := range openZip(t, files["stdlib.zip"]).File {
+		if strings.HasSuffix(f.Name, ".whl") {
+			t.Errorf("stdlib.zip holds %s without ensurepip", f.Name)
+		}
+	}
+}

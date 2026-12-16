@@ -278,8 +278,8 @@ The intended design:
 ### Standard library and start-up
 
 - **The standard library.** A separate package, `github.com/i2y/orochi/stdlib`, embeds CPython's
-  `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter, turtledemo and ensurepip's
-  wheels) with its license, deflated in a zip: `stdlib/lib.zip` is 2.7 MB for 10.0 MB of files. In
+  `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter and turtledemo, and with
+  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.6 MB for 11.8 MB of files. In
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
   zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 11.6 MB uncompressed (see "The embedded
   standard library" and "Making a release").
@@ -288,8 +288,11 @@ The intended design:
     library of the modules a program needs").
   - The `orochi` command imports it, which makes the command a single binary; it does not need
     `PYTHONPATH`.
-  - The data files of `Lib/` (`venv/scripts/*`, `pydoc_data/_pydoc.css`) are not embedded, so
-    `python -m venv` and HTML `pydoc` cannot work from the embedded library alone.
+  - Of the data files of `Lib/`, only ensurepip's pip wheel is embedded, so that `orochi -m venv`
+    installs pip. `venv/scripts/*` and `pydoc_data/_pydoc.css` are not: `venv` finds its scripts
+    with `os.walk` over its own directory, which does not see the embedded library (as with
+    CPython's zipped standard library), so the environments it makes have no activate scripts,
+    and HTML `pydoc` cannot work from the embedded library alone.
 - **Start-up.** The frozen modules are marshaled code generated at build time, as CPython's are,
   and a test fails when the generated code no longer matches the compiler (`go generate
   ./internal/frozen` regenerates it). This removes the per-start compilation: `-c pass` took 109.5 ms when the

@@ -182,7 +182,8 @@ func checkNames(cfg *config, c *chooser) error {
 type size struct{ source, pyc int }
 
 // libraryFiles returns the files of stdlib.zip: CPython's LICENSE and the
-// chosen modules' sources, with their pyc files if pyc is true. As in
+// chosen modules' sources, with their pyc files if pyc is true, and
+// ensurepip's pip wheel if ensurepip is chosen. As in
 // package stdlib, the sources of the start-up modules, which every
 // interpreter reads, and all the pyc files are stored uncompressed: an
 // import then copies them instead of inflating them (tools/gen-stdlib-code
@@ -230,6 +231,20 @@ func libraryFiles(chosen []*choice, startup map[string]bool, pyc bool) (map[stri
 			s.pyc = len(data)
 		}
 		sizes[ch.name] = s
+		if ch.name == "ensurepip" {
+			// ensurepip reads its bundled pip wheel as a resource.
+			wheels, err := fs.Glob(stdlib.FS, "ensurepip/_bundled/pip-*.whl")
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, wheel := range wheels {
+				data, err := fs.ReadFile(stdlib.FS, wheel)
+				if err != nil {
+					return nil, nil, err
+				}
+				files = append(files, stdlibzip.File{Name: wheel, Data: data})
+			}
+		}
 	}
 	return sizes, files, nil
 }
