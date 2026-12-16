@@ -195,6 +195,7 @@ func TestComplexArith(t *testing.T) {
 }
 
 func TestComplexPow(t *testing.T) {
+	libmDarwinOnly(t)
 	ts := newTestThreadState(t)
 	bases := []struct{ re, im float64 }{
 		{0, 0}, {0, 1}, {1, 1}, {1, 2}, {-1.5, 0.5}, {3, -4}, {0.5, 0}, {-2, 0}, {1e300, 1e300}, {1e-200, 1e-200},

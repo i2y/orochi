@@ -578,6 +578,7 @@ func checkCmathDifferential(t *testing.T, src string) {
 // CPython's: numerical results (reprs, signs of zeros and NaNs), argument
 // conversion and errors, keywords, constants and documentation.
 func TestCmathDifferential(t *testing.T) {
+	libmDarwinOnly(t)
 	checkCmathDifferential(t, cmathDifferentialProgram)
 }
 

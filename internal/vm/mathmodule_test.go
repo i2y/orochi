@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -164,6 +165,19 @@ func checkMathProgram(t *testing.T, src string) {
 	t.Logf("%d lines, %d of them within the tolerance of the platform's libm", len(want), near)
 }
 
+// libmDarwinOnly skips the tests whose results are those of the C
+// library's libm where it is not Apple's: orochi's libm functions return
+// macOS's results on every platform (libm.go), and glibc's and the UCRT's
+// differ from them in the last bit of some results, in the signs of NaNs
+// and in the errno they set (glibc's cos(inf) sets EDOM, which makes the
+// complex ** of CPython raise ZeroDivisionError).
+func libmDarwinOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("the results are those of Apple's libm")
+	}
+}
+
 // TestMathModule checks the module's attributes: its constants, the
 // names it defines and their docs.
 func TestMathModule(t *testing.T) {
@@ -195,6 +209,7 @@ func TestMathInittab(t *testing.T) {
 // zeros, infinities, NaNs, subnormals, huge values, ints (also too large
 // for a float) and bools.
 func TestMathSpecialValues(t *testing.T) {
+	libmDarwinOnly(t)
 	checkMathProgram(t, `
 EXACT = [0.0, -0.0, INF, -INF, NAN, -NAN]
 OTHER = [1.0, -1.0, 0.5, -0.5, 2.0, -2.0, 1.5, -1.5, 5e-324, -5e-324,
@@ -243,6 +258,7 @@ for x in [0.0, -0.0, 1.0, -1.0, 2.0, 0.5, INF, -INF, NAN, -NAN, 5e-324, 1.797693
 // counts and types, domain and range errors, __index__, __float__ and the
 // special methods of trunc, floor and ceil.
 func TestMathErrors(t *testing.T) {
+	libmDarwinOnly(t)
 	checkMathProgram(t, `
 x = -1.1
 for f in [math.sqrt, math.log, math.log2, math.log10, math.log1p, math.acosh,
@@ -792,6 +808,7 @@ for a, b in [(1.0, 1.0 + 1e-9), (1.0, 1.0 + 1.1e-9), (0.0, 1e-300), (1e-8, 0.0),
 // TestMathLogs checks log, log2 and log10 on ints too large for a float,
 // where loghelper computes the logarithm itself.
 func TestMathLogs(t *testing.T) {
+	libmDarwinOnly(t)
 	checkMathProgram(t, `
 for n in [1, 2, 3, 10, 2**53 + 1, 2**64, 10**22, 10**23, 2**1023, 2**1024, 2**1024 + 1, 10**308, 10**309, 3**700,
           2**10000, 10**1000, 7**5000 + 1, 2**100000 - 1, True, N(2**2000)]:
@@ -1119,6 +1136,7 @@ var mathMaxRates = map[string]float64{
 // from CPython's (macOS's libm), and checks that they differ by at most
 // mathTolerances ulps and not much more often than measured.
 func TestMathLibmRates(t *testing.T) {
+	libmDarwinOnly(t)
 	cpython(t)
 	e := newMathEnv(t)
 	r := rand.New(rand.NewPCG(1, 2))
@@ -1400,6 +1418,7 @@ var mathLibmDifferences = map[string]string{}
 // nextafter and of fma on special values bit for bit (NaN payloads and
 // signs included) against macOS's libm, as CPython returns them.
 func TestMathLibmSpecialValues(t *testing.T) {
+	libmDarwinOnly(t)
 	cpython(t)
 	e := newMathEnv(t)
 	args := []uint64{0, 1 << 63, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000000, 0xfff8000000000000,
@@ -1473,6 +1492,7 @@ func TestMathLibmSpecialValues(t *testing.T) {
 // in CPython and in orochi and compares the results; it also counts how
 // many of orochi's equal the correctly rounded results the file gives.
 func TestMathTestcases(t *testing.T) {
+	libmDarwinOnly(t)
 	cpython(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "mathdata", "math_testcases.txt"))
 	if err != nil {
