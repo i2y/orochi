@@ -909,7 +909,7 @@ for proto in (0, 1, 2, 3, 4, 5):
 // rejected before C allocates or at most 16 MiB.
 func TestPickleUnpicklerEdgeCasesSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
-import io, pickle, struct
+import io, pickle, struct, sys
 
 def t(label, f, *a, **k):
     try:
@@ -924,12 +924,18 @@ t('bigput-max', pickle.loads, b'Np%d\n.' % (2 ** 63 - 1))
 t('bigput-over', pickle.loads, b'Np%d\n.' % (2 ** 63))
 t('bigput-neg', pickle.loads, b'Np-1\n.')
 
-# u.memo = {} leaves a memo array of size 0 that the next PUT writes past
+# u.memo = {} leaves a memo array of size 0 that the next PUT writes past.
+# A PUT of index 0 first reads the word it replaces, past the array: macOS's
+# malloc has it zeroed, glibc's holds a free-list pointer, which CPython
+# decrefs and crashes on.
 def emptymemo(data):
     u = pickle.Unpickler(io.BytesIO(data))
     u.memo = {}
     return (u.load(), sorted(u.memo.copy().items()))
-for d in (b'N\x94.', b'Nq\x00.', b'Np0\n.', b'N\x94N\x94.', b'N\x94h\x00.', b'Np0\ng0\n.', b'Nq\x01.'):
+cases = [b'Nq\x01.']
+if sys.platform == 'darwin':
+    cases[:0] = [b'N\x94.', b'Nq\x00.', b'Np0\n.', b'N\x94N\x94.', b'N\x94h\x00.', b'Np0\ng0\n.']
+for d in cases:
     t('emptymemo %r' % d, emptymemo, d)
 
 # Unpickler(file, *, fix_imports, encoding, errors, buffers)
