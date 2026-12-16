@@ -491,6 +491,9 @@ d, i = signal.setitimer(signal.ITIMER_REAL, 0)
 print(9 < d <= 10, i)
 print(signal.getitimer(signal.ITIMER_REAL))
 print(signal.getitimer(signal.ITIMER_VIRTUAL), signal.getitimer(signal.ITIMER_PROF))
+# The timer of a microsecond can expire before the next call stops it, and
+# SIGALRM's default action would end the program then.
+signal.signal(signal.SIGALRM, signal.SIG_IGN)
 print(signal.setitimer(signal.ITIMER_REAL, 0.000001), signal.setitimer(signal.ITIMER_REAL, 0)[1])
 got = []
 signal.signal(signal.SIGALRM, lambda s, f: got.append(s))

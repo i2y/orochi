@@ -403,8 +403,10 @@ def fill():
     a.setblocking(True)
     return n
 def drain(n):
+    # Reads exactly n bytes, and not those that a send makes once the
+    # drain has made room for them.
     while n > 0:
-        n -= len(b.recv(65536))
+        n -= len(b.recv(min(n, 65536)))
 def drain_all():
     b.setblocking(False)
     try:
