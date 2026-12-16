@@ -10,7 +10,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
-	"hash/fnv"
 	"weak"
 )
 
@@ -60,13 +59,9 @@ func certificateRepr(ts *ThreadState, op Value) Value {
 func certificateHash(ts *ThreadState, op Value) Py_hash_t {
 	self := sslCertificateCast(op)
 	if self.hash == -1 {
-		h := fnv.New64a()
-		h.Write(self.cert.RawSubject)
-		v := int64(h.Sum64() & 0x7fffffffffffffff)
-		if v == -1 {
-			v = -2
-		}
-		self.hash = v
+		// X509_subject_name_hash, 0 where it fails.
+		h, _ := sslX509NameHash(self.cert.RawSubject)
+		self.hash = int64(h)
 	}
 	return self.hash
 }

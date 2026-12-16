@@ -164,13 +164,14 @@ func sslNameTestCerts(t *testing.T) (cafile, leaf, empty string) {
 		sslNameTestWritePEM(t, dir, "empty.pem", bare.key, bare)
 }
 
-// The repr of a Certificate prints its subject as X509_NAME_print_ex with
-// XN_FLAG_RFC2253 does, from the name as d2i_X509_NAME decodes it, for a
-// peer's certificate and for one from the verify store; an empty subject
-// raises SSLError.
-func TestSSLCertificateReprSameAsCPython(t *testing.T) {
+// sslNameTestSource is src after a prelude with handshake(cc, certfile),
+// which runs a handshake of a client of cc with a server of the
+// certificate and key in certfile and returns the client's _ssl object,
+// and cc, a client that verifies with the CA file of sslNameTestCerts.
+// LEAF and EMPTY in src name the server files of sslNameTestCerts.
+func sslNameTestSource(t *testing.T, src string) string {
 	cafile, leaf, empty := sslNameTestCerts(t)
-	src := strings.NewReplacer("CAFILE", cafile, "LEAF", leaf, "EMPTY", empty).Replace(`import ssl
+	return strings.NewReplacer("CAFILE", cafile, "LEAF", leaf, "EMPTY", empty).Replace(`import ssl
 def handshake(cc, certfile):
     sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     sc.load_cert_chain(certfile)
@@ -187,20 +188,39 @@ def handshake(cc, certfile):
                 other.write(outp.read())
     print('handshake', c.version() is not None)
     return c._sslobj
+cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+cc.check_hostname = False
+cc.load_verify_locations('CAFILE')
+` + src)
+}
+
+// The repr of a Certificate prints its subject as X509_NAME_print_ex with
+// XN_FLAG_RFC2253 does, from the name as d2i_X509_NAME decodes it, for a
+// peer's certificate and for one from the verify store; an empty subject
+// raises SSLError.
+func TestSSLCertificateReprSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslNameTestSource(t, `
 def show(label, certs):
     for x in certs:
         try:
             print(label, repr(x))
         except ssl.SSLError as e:
             print(label, type(e).__name__, e.args, e.library, e.reason)
-cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-cc.check_hostname = False
-cc.load_verify_locations('CAFILE')
 c = handshake(cc, 'LEAF')
 show('unverified', c.get_unverified_chain())
 show('verified', c.get_verified_chain())
 cc.verify_mode = ssl.CERT_NONE
 show('empty', handshake(cc, 'EMPTY').get_unverified_chain())
-`)
-	checkSameAsCPython(t, src)
+`))
+}
+
+// The hash of a Certificate is X509_subject_name_hash, the first four
+// bytes of the SHA-1 of its subject's canonical encoding.
+func TestSSLCertificateHashSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslNameTestSource(t, `
+c = handshake(cc, 'LEAF')
+print([hash(x) for x in c.get_verified_chain()])
+cc.verify_mode = ssl.CERT_NONE
+print([hash(x) for x in handshake(cc, 'EMPTY').get_unverified_chain()])
+`))
 }
