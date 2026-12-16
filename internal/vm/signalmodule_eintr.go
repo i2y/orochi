@@ -63,7 +63,11 @@
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
 //     of each end (st_dev and st_ino) and checks it before each use: the
 //     wait makes a new pipe when it changed, and signal_handler_trip does
-//     not write.
+//     not write. darwin gives a new pipe the inode numbers of one just
+//     closed, so there the ends have a mark too (intr_mark: the
+//     F_NOSIGPIPE flag of the open file), which a pipe that the program
+//     made on the numbers lacks. A pipe whose ends fail the check is
+//     forgotten without closing them: their numbers are the program's.
 //   - The waits of the other threads are not interrupted, as signals reach
 //     the main thread in CPython; nor are those of a run without signals.
 //     A wait whose call cannot block (a timeout of 0) needs no
@@ -172,10 +176,13 @@ func fd_identity_of(fd int) (fd_identity, bool) {
 	return fd_identity{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true
 }
 
-// is reports whether fd is still the file of id.
+// is reports whether fd is still the end of a run's interrupt fd whose
+// identity is id: the same file, with the mark that intr_pipe gives the
+// ends (intr_marked), since darwin gives a new pipe the inode numbers of
+// one just closed.
 func (id fd_identity) is(fd int) bool {
 	got, ok := fd_identity_of(fd)
-	return ok && got == id
+	return ok && got == id && intr_marked(fd)
 }
 
 // intr_fd returns the read end of the run's interrupt fd for the wait of

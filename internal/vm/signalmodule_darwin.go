@@ -301,9 +301,10 @@ func sig_discarded_when_blocked(sig int, disp PyOS_sighandler_t) bool {
 }
 
 // intr_pipe makes the pipe of a run's interrupt fd (signalmodule_eintr.go):
-// its ends do not block and are closed on exec. darwin has no pipe2: the
-// ends are marked close-on-exec under syscall.ForkLock, as Go's os.Pipe
-// does, so that no child started meanwhile inherits them.
+// its ends do not block, are closed on exec and have the mark of
+// intr_marked. darwin has no pipe2: the ends are marked close-on-exec under
+// syscall.ForkLock, as Go's os.Pipe does, so that no child started
+// meanwhile inherits them.
 func intr_pipe(p *[2]int) bool {
 	syscall.ForkLock.RLock()
 	err := unix.Pipe(p[:])
@@ -315,12 +316,33 @@ func intr_pipe(p *[2]int) bool {
 	if err != nil {
 		return false
 	}
-	if unix.SetNonblock(p[0], true) != nil || unix.SetNonblock(p[1], true) != nil {
+	if unix.SetNonblock(p[0], true) != nil || unix.SetNonblock(p[1], true) != nil ||
+		!intr_mark(p[0]) || !intr_mark(p[1]) {
 		unix.Close(p[0])
 		unix.Close(p[1])
 		return false
 	}
 	return true
+}
+
+// intr_mark marks fd, an end of a run's interrupt fd, with F_SETNOSIGPIPE,
+// which intr_marked checks. The identity of an end (st_dev, st_ino) does
+// not tell the run's pipe from one that the program made on its numbers
+// after it closed them: darwin gives a new pipe the inode numbers of one
+// just closed (a hash of the address of the pipe in the kernel, whose
+// memory the new pipe takes). The flag does: it belongs to the open file,
+// which a dup shares and a new pipe does not, and a write to the pipe
+// never needs SIGPIPE (the run keeps the read end open).
+func intr_mark(fd int) bool {
+	_, err := unix.FcntlInt(uintptr(fd), unix.F_SETNOSIGPIPE, 1)
+	return err == nil
+}
+
+// intr_marked reports whether fd has the mark of intr_mark, which the
+// ends of a run's interrupt fd have (fd_identity.is).
+func intr_marked(fd int) bool {
+	v, err := unix.FcntlInt(uintptr(fd), unix.F_GETNOSIGPIPE, 0)
+	return err == nil && v != 0
 }
 
 // poll_handles_devices says that poll watches every kind of descriptor:

@@ -481,6 +481,14 @@ func intr_pipe(p *[2]int) bool {
 	return unix.Pipe2(p[:], unix.O_NONBLOCK|unix.O_CLOEXEC) == nil
 }
 
+// intr_marked reports whether fd has the mark of the ends of a run's
+// interrupt fd (fd_identity.is): linux needs none, as a new pipe does not
+// take the inode numbers of one just closed (pipefs numbers its inodes
+// with get_next_ino).
+func intr_marked(fd int) bool {
+	return true
+}
+
 // poll_handles_devices says that poll watches every kind of descriptor, so
 // that the waits of signalmodule_eintr.go use it (fd_poll).
 const poll_handles_devices = true

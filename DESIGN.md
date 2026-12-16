@@ -742,7 +742,8 @@ with its exception or waits again with the time that remains (PEP 475):
   first; it fails with `EINTR` when the count moved and no other descriptor is ready. The run
   keeps the device and inode of both ends and checks them before each use, so that a program
   that closed them (`os.closerange`) gets a new pipe, and no byte goes to a file that took
-  their numbers.
+  their numbers. darwin gives a new pipe the inode numbers of one just closed, so there both
+  ends carry the `F_NOSIGPIPE` flag too, which a pipe of the program lacks.
 - A read or a write of `_Py_read` and `_Py_write` (`os.read`, `os.write`, the files of `open()`,
   so `input()`) waits first until its descriptor is ready, watching the interrupt fd too. A
   regular file is always ready: a file object whose file was a regular file when it was opened
