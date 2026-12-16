@@ -535,11 +535,21 @@ This section follows Ekuma's approach where Go and Python allow it.
   and a bounded byte loop), `x in s` for an exact set or frozenset of int keys, `s[i]` for a
   Latin-1 str, and `LIST_APPEND` on an exact list with room (`allocated > len`). Anything
   else (a miss that needs a resize, a key of another type, an entry of equal hash that is not
-  an int) returns to the driver with no effect. `internal/vm/dictfast.go` has the same probes
-  as ordinary Go functions for the driver and the C-level lookups: `dictProbe` (a generic over
-  the four index widths), `dictSetFast` (insert or replace an int or exact-str key when no
-  resize is needed) and `setAddFast`. A string-compare loop in the set probe made `evalFast`
-  spill (its frame 64 to 80 bytes, `range_loop10` +7%), so the set probe handles ints only.
+  an int) returns to the driver with no effect. A dict subclass gets the same probes when its
+  slot for the operation is dict's (`mp_subscript` is `dict_subscript`, `sq_contains` is
+  `PyDict_Contains`, `mp_ass_subscript` is `dict_ass_sub`): lookups in `defaultdict`,
+  `OrderedDict`, `Counter` and a subclass that does not define `__getitem__`, membership in
+  `defaultdict` and `OrderedDict`, and stores to `defaultdict` and a subclass that defines
+  neither `__setitem__` nor `__delitem__`. A hit gives what the slot would, and a miss, which
+  calls `__missing__`, is the driver's. CPython specializes these instructions for an exact
+  dict only, and a subclass goes through the generic instruction to the same slot, which costs
+  CPython little; the round trip to the driver made orochi's lookups in a `defaultdict` or an
+  `OrderedDict` 2 to 3 times as slow as CPython's. `internal/vm/dictfast.go` has the same
+  probes as ordinary Go functions for the driver and the C-level lookups: `dictProbe` (a
+  generic over the four index widths), `dictSetFast` (insert or replace an int or exact-str
+  key when no resize is needed) and `setAddFast`. A string-compare loop in the set probe made
+  `evalFast` spill (its frame 64 to 80 bytes, `range_loop10` +7%), so the set probe handles
+  ints only.
 - A small dict keys object (8, 16 and 32 slots) is one Go allocation with its indices and
   entries (`dictKeysWith`), and a tuple of 3 to 16 items one allocation with its items
   (`tupleWith`; `inlineItems` stays the last field of `TupleObject`). A Go allocation costs

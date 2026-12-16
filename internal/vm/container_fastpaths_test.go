@@ -399,6 +399,90 @@ print(readz()); g['zz_new'] = 3; print(readz()); g['zz_new'] = 4; print(readz())
 `)
 }
 
+// TestDictSubclassProbesSameAsCPython looks up, stores to and tests
+// membership in dict subclasses through the instructions evalFast completes
+// for those whose slot is dict's, at the same sites as classes whose slots
+// change: defined, assigned to and deleted from the class.
+func TestDictSubclassProbesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import collections
+def get(d, k):
+    try: return d[k]
+    except KeyError: return 'KeyError'
+def has(d, k):
+    return k in d, k not in d
+def put(d, k, v):
+    d[k] = v
+def run(d, keys):
+    out = []
+    for _ in range(3):
+        out = [(get(d, k), has(d, k)) for k in keys]
+    return out
+keys = [0, 1, 5, -1, -2, 2**61 - 1, 'a', 'b', 'zz', 1.0, True, None]
+src = {0: 'zero', 1: 'one', -1: 'm1', -2: 'm2', 'a': 'A', None: 'N'}
+dd = collections.defaultdict(lambda: 'made', src)
+print(run(dd, keys), sorted(dd, key=repr))
+od = collections.OrderedDict(src)
+print(run(od, keys))
+for k in [1, 'a', 0]:
+    put(od, k, 'new%r' % (k,))
+put(od, 'tail', 1)
+od.move_to_end(1)
+print(list(od.items()), run(od, [1, 'a', 'tail']))
+cnt = collections.Counter({1: 2, 'x': 3})
+print(run(cnt, [1, 'x', 2, 'y']), cnt)
+for _ in range(4):
+    put(cnt, 1, get(cnt, 1) + 1)
+    put(cnt, 'x', get(cnt, 'x') + 1)
+print(cnt)
+strs = {'k%d' % i: i for i in range(20)}
+for cls in (dict, collections.defaultdict, collections.OrderedDict, collections.Counter):
+    d = cls(strs) if cls is not collections.defaultdict else cls(int, strs)
+    probe = [''.join(['k', str(i)]) for i in range(22)]
+    r = run(d, probe)
+    for k in probe[:10]:
+        put(d, k, -1)
+    print(cls.__name__, r, sum(d.values()))
+class UD(dict):
+    pass
+u = UD(src)
+print(run(u, keys))
+for k in [0, 'a', 7]:
+    put(u, k, 'u%r' % (k,))
+print(sorted(u.items(), key=repr))
+log = []
+UD.__getitem__ = lambda s, k: log.append(('get', k)) or 'over'
+UD.__contains__ = lambda s, k: log.append(('has', k)) or k == 'a'
+UD.__setitem__ = lambda s, k, v: log.append(('set', k, v))
+print(run(u, [0, 'a']), log[:6])
+put(u, 0, 'ignored'); put(u, 'a', 'ignored')
+print(dict.__getitem__(u, 0), dict.__getitem__(u, 'a'), log[-2:])
+del UD.__getitem__, UD.__contains__, UD.__setitem__
+log.clear()
+put(u, 0, 'back')
+print(run(u, [0, 'a', 'gone']), log, u[0])
+class MissingD(dict):
+    def __missing__(s, k):
+        return 'missing%r' % (k,)
+m = MissingD({1: 'one', 'a': 'A'})
+print(run(m, [1, 2, 'a', 'b']))
+MissingD.__missing__ = lambda s, k: 'later'
+print(run(m, [1, 2, 'a', 'b']))
+class Sub(collections.defaultdict):
+    def __getitem__(s, k):
+        return ('sub', collections.defaultdict.__getitem__(s, k))
+sd = Sub(int, {1: 1, 'a': 2})
+print(run(sd, [1, 'a', 3]))
+class OSub(collections.OrderedDict):
+    pass
+o = OSub(a=1, b=2)
+for k in ['a', 'c', 'b']:
+    put(o, k, k * 2)
+o.move_to_end('a')
+print(list(o.items()), run(o, ['a', 'b', 'c', 'd']))
+`)
+}
+
 // TestSetProbesSameAsCPython tests membership in sets and frozensets of
 // ints and strs, including collisions, deleted entries and equal keys that
 // are not ints.

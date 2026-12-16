@@ -122,6 +122,11 @@ func isFunc[F any](a, b F) bool {
 // funcPtr returns the pointer that the function value f holds.
 func funcPtr[F any](f F) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&f)) }
 
+// slotIs is isFunc for the slot of a type object at slot, which it reads in
+// place: isFunc's copy of the slot's value is a variable whose address is
+// taken, which can cost evalFast a store to its stack frame.
+func slotIs[F any](slot *F, f F) bool { return *(*unsafe.Pointer)(unsafe.Pointer(slot)) == funcPtr(f) }
+
 // The static built-in types, readied once per process (orochi: CPython
 // readies them per interpreter, keeping per-interpreter state for their
 // subclasses; here they are immutable once ready and shared, and the heap

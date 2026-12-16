@@ -719,12 +719,20 @@ eval:
 							continue
 						}
 					}
-				} else if Py_TYPE(container) == &PyDict_Type {
+				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
 					// BINARY_OP_SUBSCR_DICT for a non-negative int, whose hash
 					// is its value, in a table of mixed keys of up to 128
 					// slots: dictProbeIndices without the calls. A miss, a key
 					// of the same hash that is not an int, and every other
-					// table or key are the driver's.
+					// table or key are the driver's. A dict subclass whose
+					// mp_subscript is dict's (defaultdict, OrderedDict,
+					// Counter) returns what the dict holds, as dict_subscript
+					// does for it; only a miss calls its __missing__. (The
+					// slot is tested by itself: in a condition with &&, Go
+					// makes its result a value and tests that.)
+					if !slotIs(&tp.MpSubscript, dict_subscript) {
+						break
+					}
 					dk := asDict(container).maKeys
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
 						indices, ents := dk.dkIndices8, dk.dkEntries
@@ -751,13 +759,17 @@ eval:
 						}
 					}
 				}
-			} else if key.O.ObType == &PyUnicode_Type && Py_TYPE(container) == &PyDict_Type {
+			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
 				// BINARY_OP_SUBSCR_DICT for a str whose hash is known, in a
 				// table of str keys of up to 128 slots: unicodekeys_lookup_unicode
 				// without the calls, which compares the text of a key of the
 				// same hash itself when it is short (a call of memequal would
 				// cost every instruction its registers). A miss, a long key and
-				// every other table are the driver's.
+				// every other table are the driver's. A dict subclass is
+				// probed as the int key's case says.
+				if !slotIs(&tp.MpSubscript, dict_subscript) {
+					break
+				}
 				dk := asDict(container).maKeys
 				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
 					indices, ents := dk.dkIndices8, dk.dkEntries
@@ -809,12 +821,18 @@ eval:
 					pc++
 					continue
 				}
-			} else if Py_TYPE(container) == &PyDict_Type {
+			} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
 				// STORE_SUBSCR_DICT where the key is present: insertdict
 				// replaces the value (a new key, which may resize the table,
 				// is the driver's). The key is found as BINARY_OP_SUBSCR_DICT
 				// finds it, for an int in a table of mixed keys and a str in a
-				// table of str keys, of up to 128 slots.
+				// table of str keys, of up to 128 slots. A dict subclass whose
+				// mp_ass_subscript is dict's (defaultdict, or a class that
+				// defines neither __setitem__ nor __delitem__) stores as
+				// dict_ass_sub does for it.
+				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) {
+					break
+				}
 				dk := asDict(container).maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
@@ -887,7 +905,12 @@ eval:
 			// entry, decides. The driver decides on any key whose comparison
 			// needs a call, and on every other container and key.
 			key, container := regs[in.B], regs[in.C]
-			if Py_TYPE(container) == &PyDict_Type {
+			if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+				// A dict subclass whose sq_contains is dict's (defaultdict,
+				// OrderedDict) answers as PyDict_Contains does for it.
+				if !slotIs(&tp.SqContains, PyDict_Contains) {
+					break
+				}
 				dk := asDict(container).maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
