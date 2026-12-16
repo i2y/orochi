@@ -211,7 +211,12 @@ print(seen)
 
 async def idle():
     await asyncio.sleep(10)
-raising('asyncio', asyncio.run, idle())
+# The loop is made before the alarm is set, so that the alarm comes during
+# its wait and not while it is made, which can take longer than 0.2 s on a
+# loaded machine.
+with asyncio.Runner() as runner:
+    runner.get_loop()
+    raising('asyncio', runner.run, idle())
 `)
 }
 
