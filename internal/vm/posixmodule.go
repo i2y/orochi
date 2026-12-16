@@ -27,7 +27,7 @@
 //     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
 //     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
-//     minor and makedev; readv, writev, pread, pwrite, preadv
+//     minor and makedev; readv, writev, pwrite, preadv
 //     and pwritev (the modules above do not use them); lockf,
 //     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
 //     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
@@ -2955,6 +2955,49 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	return PyBytes_FromStringAndSize(string(buffer[:n]))
 }
 
+// os_pread_impl is os.pread.
+func os_pread_impl(ts *ThreadState, module Value, fd int, length int, offset int64) Value {
+	var n int
+	async_err := 0
+
+	if length < 0 {
+		ts.errno = int(unix.EINVAL)
+		return posix_error(ts)
+	}
+	buffer := PyBytes_FromStringAndSizeNULL(ts, length)
+	if buffer.IsNULL() {
+		return NULL
+	}
+
+	for {
+		_save := PyEval_SaveThread(ts)
+		var err error
+		n, err = unix.Pread(fd, bytesData(buffer), offset)
+		if err != nil {
+			n = -1
+			ts.errno = posix_errno(err)
+		}
+		PyEval_RestoreThread(_save)
+		if !(n < 0 && ts.errno == EINTR) {
+			break
+		}
+		if async_err = PyErr_CheckSignals(ts); async_err != 0 {
+			break
+		}
+	}
+
+	if n < 0 {
+		if async_err == 0 {
+			posix_error(ts)
+		}
+		return NULL
+	}
+	if n != length {
+		_PyBytes_Resize(ts, &buffer, n)
+	}
+	return buffer
+}
+
 // os_readinto_impl is os.readinto: the number of bytes read into buffer,
 // or -1 with an exception.
 func os_readinto_impl(ts *ThreadState, module Value, fd int, buffer *Py_buffer) int {
@@ -4999,6 +5042,41 @@ exit:
 	return return_value
 }
 
+// os_pread parses the arguments of pread (Argument Clinic).
+func os_pread(ts *ThreadState, module Value, args []Value) Value {
+	nargs := len(args)
+	var return_value Value
+	var fd int
+	var length int
+	var offset int64
+
+	if !_PyArg_CheckPositional(ts, "pread", nargs, 3, 3) {
+		goto exit
+	}
+	fd = PyLong_AsInt(ts, args[0])
+	if fd == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		length = ival
+	}
+	if Py_off_t_converter(ts, args[2], &offset) == 0 {
+		goto exit
+	}
+	return_value = os_pread_impl(ts, module, fd, length, offset)
+
+exit:
+	return return_value
+}
+
 // os_readinto parses the arguments of readinto (Argument Clinic).
 func os_readinto(ts *ThreadState, module Value, args []Value) Value {
 	nargs := len(args)
@@ -5904,6 +5982,7 @@ var OS_CLOSERANGE_METHODDEF = PyMethodDef{MlName: "closerange", MlMeth: methFast
 var OS_DUP_METHODDEF = PyMethodDef{MlName: "dup", MlMeth: methO(os_dup), MlFlags: METH_O, MlDoc: os_dup__doc__}
 var OS_DUP2_METHODDEF = PyMethodDef{MlName: "dup2", MlMeth: methFastcallKw(os_dup2), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_dup2__doc__}
 var OS_LSEEK_METHODDEF = PyMethodDef{MlName: "lseek", MlMeth: methFastcall(os_lseek), MlFlags: METH_FASTCALL, MlDoc: os_lseek__doc__}
+var OS_PREAD_METHODDEF = PyMethodDef{MlName: "pread", MlMeth: methFastcall(os_pread), MlFlags: METH_FASTCALL, MlDoc: os_pread__doc__}
 var OS_READ_METHODDEF = PyMethodDef{MlName: "read", MlMeth: methFastcall(os_read), MlFlags: METH_FASTCALL, MlDoc: os_read__doc__}
 var OS_READINTO_METHODDEF = PyMethodDef{MlName: "readinto", MlMeth: methFastcall(os_readinto), MlFlags: METH_FASTCALL, MlDoc: os_readinto__doc__}
 var OS_WRITE_METHODDEF = PyMethodDef{MlName: "write", MlMeth: methFastcall(os_write), MlFlags: METH_FASTCALL, MlDoc: os_write__doc__}
@@ -6429,6 +6508,7 @@ var posix_methods = posix_methods_of(
 	OS_LSEEK_METHODDEF,
 	OS_READ_METHODDEF,
 	OS_READINTO_METHODDEF,
+	OS_PREAD_METHODDEF,
 	OS_WRITE_METHODDEF,
 	OS_FSTAT_METHODDEF,
 	OS_ISATTY_METHODDEF,
@@ -7219,6 +7299,14 @@ const os_read__doc__ = "read($module, fd, length, /)\n" +
 	"--\n" +
 	"\n" +
 	"Read from a file descriptor.  Returns a bytes object."
+
+const os_pread__doc__ = "pread($module, fd, length, offset, /)\n" +
+	"--\n" +
+	"\n" +
+	"Read a number of bytes from a file descriptor starting at a particular offset.\n" +
+	"\n" +
+	"Read length bytes from file descriptor fd, starting at offset bytes from\n" +
+	"the beginning of the file.  The file offset remains unchanged."
 
 const os_readinto__doc__ = "readinto($module, fd, buffer, /)\n" +
 	"--\n" +

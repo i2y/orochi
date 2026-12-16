@@ -96,7 +96,7 @@ var posixKnownMissing = []string{
 	"initgroups", "killpg", "lchflags", "listxattr", "lockf", "login_tty",
 	"major", "makedev", "memfd_create", "minor", "mkfifo", "mknod", "nice",
 	"pathconf", "pathconf_names", "pidfd_open", "posix_fadvise",
-	"posix_fallocate", "posix_openpt", "posix_spawn", "posix_spawnp", "pread",
+	"posix_fallocate", "posix_openpt", "posix_spawn", "posix_spawnp",
 	"preadv", "ptsname", "pwrite", "pwritev", "readv",
 	"removexattr", "sched_get_priority_max", "sched_get_priority_min",
 	"sched_getaffinity", "sched_getparam", "sched_getscheduler",
