@@ -1,7 +1,9 @@
 // The linux parts of fcntlmodule.go: the constants that all_ins adds (the
 // values of linux's <fcntl.h>, <sys/file.h> and <linux/fs.h>, the same on
-// x86-64 and arm64; HAVE_STROPTS_H is not defined, as the C library of linux
-// has had no <stropts.h> for a long time), and fcntl, ioctl and flock as
+// x86-64 and arm64, as the headers of glibc 2.39 and Linux 6.8 (Ubuntu
+// 24.04), which orochi's linux modules follow, define them: F_DUPFD_QUERY
+// came in Linux 6.10; HAVE_STROPTS_H is not defined, as the C library of
+// linux has had no <stropts.h> for a long time), and fcntl, ioctl and flock as
 // system calls. They behave as the functions of the C library do, which is
 // what Python programs on linux see; the behavior is that documented in
 // fcntl(2), ioctl(2) and flock(2).
@@ -90,7 +92,6 @@ var fcntl_all_ins_constants = []fcntl_constant{
 	{"F_SETLEASE", 1024},
 	{"F_GETLEASE", 1025},
 	{"F_NOTIFY", 1026},
-	{"F_DUPFD_QUERY", 1027},
 	/* Old BSD flock(). */
 	{"F_EXLCK", 4},
 	{"F_SHLCK", 8},
