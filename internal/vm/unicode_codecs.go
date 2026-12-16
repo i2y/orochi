@@ -1498,16 +1498,18 @@ func PyUnicode_EncodeFSDefault(ts *ThreadState, unicode Value) Value {
 const Py_CLEANUP_SUPPORTED = 0x20000
 
 // PyUnicode_FSConverter is the converter of a file name argument to
-// bytes: it stores the bytes in *addr and returns Py_CLEANUP_SUPPORTED,
-// or returns 0 with an exception set. A NULL arg releases *addr.
-func PyUnicode_FSConverter(ts *ThreadState, arg Value, addr *Value) int {
+// bytes: it stores the bytes in *addr, a *Value, and returns
+// Py_CLEANUP_SUPPORTED, or returns 0 with an exception set. A NULL arg
+// releases *addr. addr is a void * as in C, so that the converter is one
+// of PyArg_Parse's "O&".
+func PyUnicode_FSConverter(ts *ThreadState, arg Value, addr any) int {
 	var path Value
 	var output Value
 	var size int
 	var data string
 
 	if arg.IsNULL() {
-		*addr = NULL
+		*addr.(*Value) = NULL
 		return 1
 	}
 	path = PyOS_FSPath(ts, arg)
@@ -1529,7 +1531,7 @@ func PyUnicode_FSConverter(ts *ThreadState, arg Value, addr *Value) int {
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null byte")
 		return 0
 	}
-	*addr = output
+	*addr.(*Value) = output
 	return Py_CLEANUP_SUPPORTED
 }
 

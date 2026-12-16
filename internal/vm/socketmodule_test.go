@@ -212,6 +212,50 @@ show('closebad', lambda: socket.close(999999))
 `)
 }
 
+// TestSocketSethostnameErrorsDifferential checks the arguments of
+// socket.sethostname, which takes bytes ("S") or converts its argument
+// with PyUnicode_FSConverter ("O&"), and of an AF_SYSTEM address given by
+// name (darwin), without changing the host name: an audit hook stops the
+// calls whose argument converts.
+func TestSocketSethostnameErrorsDifferential(t *testing.T) {
+	checkSameAsCPython(t, `
+import pathlib, socket, sys
+
+def show(label, fn, *args):
+    try:
+        fn(*args)
+        print(label, 'returned')
+    except Exception as e:
+        print(label, type(e).__name__, getattr(e, 'errno', None), str(e))
+
+class Stop(Exception):
+    pass
+seen = []
+def hook(event, args):
+    if event == 'socket.sethostname':
+        seen.append(args)
+        raise Stop(event)
+sys.addaudithook(hook)
+
+if hasattr(socket, 'sethostname'):
+    show('int', socket.sethostname, 1)
+    show('nul', socket.sethostname, 'a\0b')
+    show('bytearray', socket.sethostname, bytearray(b'x'))
+    show('none', socket.sethostname)
+    show('two', socket.sethostname, 'a', 'b')
+    show('str', socket.sethostname, 'orochi-test')
+    show('bytes', socket.sethostname, b'orochi-test')
+    show('pathlike', socket.sethostname, pathlib.PurePath('orochi-test'))
+    print(seen)
+if hasattr(socket, 'AF_SYSTEM') and hasattr(socket, 'SYSPROTO_CONTROL'):
+    s = socket.socket(socket.AF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL)
+    show('ctl unknown', s.connect, 'orochi.no.such.control')
+    show('ctl nul', s.connect, 'a\0b')
+    show('ctl long', s.connect, 'x' * 200)
+    s.close()
+`)
+}
+
 func TestSocketLocalResolutionDifferential(t *testing.T) {
 	checkSameAsCPython(t, `
 import socket
