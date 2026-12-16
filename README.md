@@ -402,11 +402,16 @@ SHA-256) into `third_party/cpython-src`, and the tests of `internal/bzip2` and
 `tools/fetch-bzip2-xz.sh` downloads the same way into `third_party`.
 Differential tests compare orochi with a CPython 3.14 binary:
 `$OROCHI_CPYTHON`, else `/opt/homebrew/bin/python3`, else `python3` on `PATH`.
-They skip when none is found.
+They skip when none is found. They expect the results of CPython 3.14.6, which
+`tools/build-cpython.sh <prefix>` builds from the fetched sources (on macOS,
+linked as Homebrew's python@3.14 is, with its OpenSSL, SQLite, xz, zstd and
+mpdecimal); results that depend on the version of OpenSSL, SQLite or liblzma
+are compared only where the reference's version gives orochi's.
 
     tools/fetch-cpython.sh
     tools/fetch-bzip2-xz.sh
-    go test ./...
+    tools/build-cpython.sh ~/cpython-3.14.6    # optional
+    OROCHI_CPYTHON=~/cpython-3.14.6/bin/python3 go test ./...
 
 On an Apple M4 Max, `internal/vm` takes about six minutes and the other
 packages under a minute each. `tools/fetch-pyperformance.sh` and
