@@ -214,6 +214,41 @@ that. `OROCHI_CPUPROFILE=file` writes a Go CPU profile, and
 Compiled bytecode of the embedded standard library is cached in the user cache
 directory (`os.UserCacheDir()` plus `/orochi`).
 
+### Environments and tools
+
+`orochi -m venv .venv` makes a virtual environment with pip in it, from the
+pip wheel that the standard library embeds, as `python3 -m venv` does. pip
+installs pure-Python packages from PyPI; a package that needs a C extension
+does not work, since orochi does not load them. The environment has no
+activate scripts: `venv` copies them from the files of its own directory,
+which the embedded standard library does not have. Run its commands by their
+path, or make the environment with uv, which writes its own scripts:
+
+    orochi -m venv .venv
+    .venv/bin/pip install pytest
+    .venv/bin/pytest
+
+    uv venv --python "$(command -v orochi)" .venv
+    .venv/bin/python -m ensurepip --default-pip
+
+- pip prints `Disabling truststore` on macOS, where truststore reads the
+  system's certificates through `ctypes`, which orochi does not have; pip
+  then checks the certificates of PyPI with its own bundle (certifi).
+- Build backends run under orochi: `pip install -e .` and `pip wheel` work
+  with setuptools and hatchling.
+- In the environment markers of requirements, `implementation_name` is
+  `orochi`, but `platform_python_implementation` is `CPython`: that is what
+  `platform.python_implementation()` returns, as CPython's `platform` module
+  does for an implementation it does not know (it knows PyPy and Jython).
+- pytest runs, with its rewriting of `assert` statements.
+- ty checks code against the packages of an environment:
+  `uvx ty check --python .venv`.
+- uv makes environments (`uv venv`) and runs commands in them
+  (`uv run --no-project`). Its commands that install packages (`uv pip
+  install`, `uv sync`, `uv add`, `uv tool`) stop with `Unknown
+  implementation: orochi`, because uv computes the wheel tags of CPython,
+  PyPy, GraalPy and Pyston only; pip installs the packages instead.
+
 ## Execution limits
 
 `Interpreter.Run` checks its `ctx` when it starts. Cancelling it does not
