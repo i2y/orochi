@@ -335,10 +335,13 @@ func resource_methods() []PyMethodDef {
 	methods := []PyMethodDef{
 		{MlName: "getrusage", MlMeth: methO(resource_getrusage), MlFlags: METH_O, MlDoc: resource_getrusage__doc__},
 		{MlName: "getrlimit", MlMeth: methO(resource_getrlimit), MlFlags: METH_O, MlDoc: resource_getrlimit__doc__},
-		{MlName: "setrlimit", MlMeth: methFastcall(resource_setrlimit), MlFlags: METH_FASTCALL, MlDoc: resource_setrlimit__doc__},
-		{MlName: "getpagesize", MlMeth: methNoargs(resource_getpagesize), MlFlags: METH_NOARGS, MlDoc: resource_getpagesize__doc__},
 	}
+	// RESOURCE_PRLIMIT_METHODDEF is between getrlimit and setrlimit.
 	methods = append(methods, resource_platform_methods()...)
+	methods = append(methods,
+		PyMethodDef{MlName: "setrlimit", MlMeth: methFastcall(resource_setrlimit), MlFlags: METH_FASTCALL, MlDoc: resource_setrlimit__doc__},
+		PyMethodDef{MlName: "getpagesize", MlMeth: methNoargs(resource_getpagesize), MlFlags: METH_NOARGS, MlDoc: resource_getpagesize__doc__},
+	)
 	return methods
 }
 

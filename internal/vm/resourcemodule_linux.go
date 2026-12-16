@@ -29,6 +29,7 @@ func resource_all_ins_constants() []resource_constant {
 		{"RLIMIT_STACK", unix.RLIMIT_STACK},
 		{"RLIMIT_CORE", unix.RLIMIT_CORE},
 		{"RLIMIT_NOFILE", unix.RLIMIT_NOFILE},
+		{"RLIMIT_OFILE", unix.RLIMIT_NOFILE}, /* glibc: #define RLIMIT_OFILE RLIMIT_NOFILE */
 		{"RLIMIT_AS", unix.RLIMIT_AS},
 		{"RLIMIT_RSS", unix.RLIMIT_RSS},
 		{"RLIMIT_NPROC", unix.RLIMIT_NPROC},
@@ -124,7 +125,7 @@ func resource_prlimit_impl(ts *ThreadState, module Value, pid int32, resource in
 }
 
 // resource_platform_methods are the methods of the platform beyond the
-// shared ones: prlimit.
+// shared ones: prlimit, which goes between getrlimit and setrlimit.
 func resource_platform_methods() []PyMethodDef {
 	return []PyMethodDef{
 		{MlName: "prlimit", MlMeth: methFastcall(resource_prlimit), MlFlags: METH_FASTCALL, MlDoc: resource_prlimit__doc__},
