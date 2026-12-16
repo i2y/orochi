@@ -52,6 +52,13 @@ func _PyErr_CheckSignals(ts *ThreadState) int {
 	return _PyErr_CheckSignalsTstate(ts)
 }
 
+// signalHandlersPending reports whether a signal has arrived whose Python
+// handler the thread of tstate has not run yet: none has (_Py_RunGC in
+// gcmodule.go asks it).
+func signalHandlersPending(tstate *ThreadState) bool {
+	return false
+}
+
 // Simulate the effect of a signal arriving. The next time PyErr_CheckSignals
 // is called,  the corresponding Python signal handler will be raised.
 //

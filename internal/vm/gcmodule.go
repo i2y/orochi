@@ -648,7 +648,22 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // callbacks of the weak references to the referents it has collected
 // (runPendingWeakrefCallbacks in weakrefobject.go), enabled or not, as
 // CPython calls those of referents that reference counting frees.
+//
+// Those finalizers and callbacks are of objects that died before this
+// point, where CPython ran them as the objects died, before the signals
+// that are pending now arrived. So a collection that finds a signal whose
+// handler the thread of tstate is to run stays scheduled, for the next
+// eval-breaker check, which comes after the handlers start. Run first, the
+// callbacks would run those handlers (the eval-breaker check of the first
+// callback's RESUME; PyErr_CheckSignals calls this before the handlers),
+// and a handler's exception, a KeyboardInterrupt, would end the callback,
+// reported as unraisable (handle_callback), and not reach the code that
+// the signal interrupted, as it does in CPython.
 func _Py_RunGC(tstate *ThreadState) {
+	if signalHandlersPending(tstate) {
+		_Py_ScheduleGC(tstate)
+		return
+	}
 	runPendingFinalizers(tstate)
 	runPendingWeakrefCallbacks(tstate)
 }

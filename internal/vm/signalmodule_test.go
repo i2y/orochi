@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -37,6 +39,7 @@ var signalChildModes = map[string]func(){
 	"fini":   signalFiniChild,
 	"runs":   signalRunsChild,
 	"detach": signalDetachChild,
+	"queued": signalQueuedChild,
 }
 
 // signalChildCheck runs the child's work when the test binary is a child
@@ -949,6 +952,100 @@ try:
 except KeyboardInterrupt:
     raised = 'KeyboardInterrupt'
 print(raised, log, reached, flush=True)
+`)
+	Py_FinalizeEx(ts)
+}
+
+// TestSignalBeforeQueuedCallbacks checks that the handlers of the signals
+// that posix.kill sends the process are not run inside the finalizers and
+// weak reference callbacks that Go's collector queued since the last
+// eval-breaker check: a handler gets the frame of the code that called
+// kill, and kill raises its exception, as in CPython, where reference
+// counting ran those callbacks when the objects died, before the signal.
+// Run inside a callback (at the eval-breaker check of its RESUME), the
+// handler's exception ended the callback and was reported as unraisable;
+// TestSignalKill failed so when Go queued the callback of a module lock of
+// importlib just before a kill.
+func TestSignalBeforeQueuedCallbacks(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "queued", "")
+	want := "caught boom\n" +
+		"[('handler', '<module>')] 1 1\n" +
+		"KeyboardInterrupt\n" +
+		"[] 1 1\n"
+	if out != want || errOut != "" || end != "exit 0" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
+	}
+}
+
+// signalQueuedChild defines kill_queued(d, r, signum), which queues d, an
+// object with a __del__, and the list of the weak references of r, as
+// Go's finalizer and cleanup queue them when Go finds the objects
+// unreachable, and then calls posix.kill(posix.getpid(), signum), with no
+// eval-breaker check between; it sends SIGUSR2, whose handler raises,
+// and SIGINT.
+func signalQueuedChild() {
+	ts := signalStart()
+	run := func(src string) {
+		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+			os.Exit(1)
+		}
+	}
+	posix := PyImport_ImportModule(ts, "posix")
+	if posix.IsNULL() {
+		fmt.Println(formatExceptionForPanic(ts))
+		os.Exit(1)
+	}
+	ml := &PyMethodDef{MlName: "kill_queued", MlFlags: METH_FASTCALL,
+		MlMeth: methFastcall(func(ts *ThreadState, self Value, args []Value) Value {
+			d, r := args[0], args[1]
+			signum := PyLong_AsLong(ts, args[2])
+			// Go's finalizer runs once; it has run.
+			runtime.SetFinalizer(d.O, nil)
+			finalizerEnqueue(interpreterWeakPointer(ts.interp), d.O, math.MaxUint64-1)
+			weakrefListCleanup(_PyWeakref_CAST(r).wrList)
+			return os_kill_impl(ts, posix, unix.Getpid(), int(signum))
+		})}
+	main := PyImport_AddModule(ts, "__main__")
+	if main.IsNULL() {
+		fmt.Println(formatExceptionForPanic(ts))
+		os.Exit(1)
+	}
+	globals := PyModule_GetDict(ts, main)
+	if PyDict_SetItemString(ts, globals, ml.MlName, PyCFunction_NewEx(ml, NULL, NULL)) < 0 {
+		fmt.Println(formatExceptionForPanic(ts))
+		os.Exit(1)
+	}
+	run(`import _signal as signal, _weakref
+class W:
+    pass
+class D:
+    def __del__(self):
+        log.append('__del__')
+def boom(n, f):
+    log.append(('handler', f.f_code.co_name))
+    raise ZeroDivisionError('boom')
+signal.signal(signal.SIGUSR2, boom)
+log = []
+o = W()
+r = _weakref.ref(o, lambda r: log.append('callback'))
+try:
+    kill_queued(D(), r, signal.SIGUSR2)
+except ZeroDivisionError as e:
+    print('caught', e)
+for i in range(3):
+    pass
+print([x for x in log if x not in ('__del__', 'callback')], log.count('__del__'), log.count('callback'), flush=True)
+log = []
+o = W()
+r = _weakref.ref(o, lambda r: log.append('callback'))
+try:
+    kill_queued(D(), r, signal.SIGINT)
+except KeyboardInterrupt:
+    print('KeyboardInterrupt')
+for i in range(3):
+    pass
+print([x for x in log if x not in ('__del__', 'callback')], log.count('__del__'), log.count('callback'), flush=True)
 `)
 	Py_FinalizeEx(ts)
 }

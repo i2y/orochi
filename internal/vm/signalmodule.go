@@ -1153,6 +1153,28 @@ func _PyErr_CheckSignals(ts *ThreadState) int {
 	return _PyErr_CheckSignalsTstate(tstate)
 }
 
+// signalHandlersPending reports whether a signal has arrived whose Python
+// handler the thread of tstate is to run and has not run yet: the
+// thread handles the signals (_Py_ThreadCanHandleSignals) and a signal
+// is tripped. orochi's: _Py_RunGC asks it (gcmodule.go). The flags are
+// those that _PyErr_CheckSignalsTstate reads; is_tripped alone may stay
+// set with no signal tripped (after a handler failed, or the NOTE there).
+func signalHandlersPending(tstate *ThreadState) bool {
+	if !_Py_ThreadCanHandleSignals(tstate, tstate.interp) {
+		return false
+	}
+	state := signal_global_state(tstate)
+	if state == nil || state.is_tripped.Load() == 0 {
+		return false
+	}
+	for i := 1; i < Py_NSIG; i++ {
+		if state.handlers[i].tripped.Load() != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Simulate the effect of a signal arriving. The next time PyErr_CheckSignals
 // is called,  the corresponding Python signal handler will be raised.
 //
