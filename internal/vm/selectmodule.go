@@ -22,6 +22,13 @@
 //     PyEval_SaveThread and PyEval_RestoreThread (ceval_gil.go). The
 //     critical sections of the Argument Clinic wrappers and of the kqueue
 //     tracking disappear.
+//   - A signal interrupts the waits of the main thread as EINTR does in C,
+//     though Go's runtime takes the signals (signalmodule_eintr.go): before
+//     it releases the GIL, a wait takes the interruption (eintr_start), and
+//     waits with libc_select_intr, poll_intr, epoll_wait_intr or
+//     kevent_intr, which watch the run's interrupt fd too and fail with
+//     EINTR when a signal tripped and no descriptor is ready. The code of
+//     CPython then handles EINTR.
 //   - The types (select.poll, select.epoll, select.kqueue, select.kevent)
 //     are static types, shared by all interpreters (registerStaticType), as
 //     posix's are (posixmodule.go). CPython 3.14 makes them heap types per
@@ -332,9 +339,11 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 		if emax != 0 {
 			ep = &efdset
 		}
+		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
+		e := eintr_start(ts)
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		n = libc_select(ts,
+		n = libc_select_intr(ts, e,
 			max,
 			ip,
 			op,
@@ -611,9 +620,11 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 	/* call poll() */
 	async_err = 0
 	for {
+		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
+		e := eintr_start(ts)
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		poll_result = poll(ts, self.ufds[:self.ufd_len], int(ms))
+		poll_result = poll_intr(ts, e, self.ufds[:self.ufd_len], int(ms))
 		PyEval_RestoreThread(_save)
 
 		if ts.errno != EINTR {

@@ -134,3 +134,115 @@ t.join()
 print(seen)
 `)
 }
+
+// TestSignalInterruptsSelect checks the waits of the select module:
+// select.select, the poll objects, kqueue.control and epoll.poll, and so
+// the selectors and asyncio's loop. A wait whose timeout ends while the
+// handler runs returns nothing.
+func TestSignalInterruptsSelect(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, select, selectors, asyncio
+r, w = os.pipe()
+def drain():
+    os.read(r, 100)
+
+raising('select', select.select, [r], [], [])
+raising('select timeout', select.select, [r], [], [], 10)
+raising('select write', select.select, [], [], [r], 10)
+t = soon(os.write, w, b'x')
+counting('select', lambda: select.select([r], [], []) == ([r], [], []))
+t.join()
+drain()
+counting('select timeout', select.select, [r], [], [], 0.5)
+print(seen)
+
+del seen[:]
+p = select.poll()
+p.register(r, select.POLLIN)
+raising('poll', p.poll)
+raising('poll timeout', p.poll, 10000)
+t = soon(os.write, w, b'x')
+counting('poll', lambda: [(fd == r, ev) for fd, ev in p.poll()])
+t.join()
+drain()
+counting('poll timeout', p.poll, 500)
+raising('poll none', select.poll().poll)
+print(seen)
+
+del seen[:]
+if hasattr(select, 'kqueue'):
+    kq = select.kqueue()
+    kq.control([select.kevent(r, select.KQ_FILTER_READ, select.KQ_EV_ADD)], 0)
+    wait = lambda *a: [(ev.ident == r, ev.filter) for ev in kq.control(None, 1, *a)]
+    ready = [(True, select.KQ_FILTER_READ)]
+elif hasattr(select, 'epoll'):
+    ep = select.epoll()
+    ep.register(r, select.EPOLLIN)
+    wait = lambda *a: [(fd == r, ev) for fd, ev in ep.poll(*a)]
+    ready = [(True, select.EPOLLIN)]
+raising('kqueue or epoll', wait)
+raising('kqueue or epoll timeout', wait, 10)
+t = soon(os.write, w, b'x')
+counting('kqueue or epoll', lambda: wait() == ready)
+t.join()
+drain()
+counting('kqueue or epoll timeout', wait, 0.5)
+print(seen)
+
+del seen[:]
+sel = selectors.DefaultSelector()
+sel.register(r, selectors.EVENT_READ)
+raising('selector', sel.select)
+t = soon(os.write, w, b'x')
+counting('selector', lambda: [(key.fd == r, ev) for key, ev in sel.select()])
+t.join()
+drain()
+print(seen)
+
+async def idle():
+    await asyncio.sleep(10)
+raising('asyncio', asyncio.run, idle())
+`)
+}
+
+// TestSignalInterruptFdClosed checks the interrupt fd of the run
+// (signalmodule_eintr.go) when the program closes its descriptors and
+// opens others, which take their numbers: the wait makes a new pipe, and
+// the signals write nothing to the program's files.
+func TestSignalInterruptFdClosed(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, select, stat
+def fds():
+    found = set()
+    for name in os.listdir('/dev/fd'):
+        try:
+            if stat.S_ISFIFO(os.fstat(int(name)).st_mode):
+                found.add(int(name))
+        except OSError:
+            pass
+    return found
+def check(pipes):
+    for pr, pw in pipes:
+        os.set_blocking(pr, False)
+        try:
+            print('read', os.read(pr, 10))
+        except BlockingIOError:
+            print('empty')
+r, w = os.pipe()
+before = fds()
+select.select([r], [], [], 0.01)
+for fd in sorted(fds() - before):
+    os.close(fd)
+pipes = [os.pipe() for i in range(2)]
+signal.signal(signal.SIGALRM, lambda n, f: None)
+signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+time.sleep(0.3)
+signal.setitimer(signal.ITIMER_REAL, 0)
+check(pipes)
+raising('select', select.select, [r], [], [], 10)
+check(pipes)
+raising('select again', select.select, [r], [], [], 10)
+`)
+}

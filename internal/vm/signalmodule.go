@@ -104,14 +104,24 @@ type _signals_runtime_state struct {
 	trips     atomic.Uint64
 	eventMu   sync.Mutex
 	event     chan struct{}
+
+	// orochi: the run's interrupt fd (signalmodule_eintr.go): the read and
+	// write ends of a pipe (-1 when there is none), the identity of each,
+	// and the count of trips when the read end was last drained, which
+	// intrMu guards.
+	intrMu      sync.Mutex
+	intrfd      [2]int
+	intrid      [2]fd_identity
+	intrDrained uint64
 }
 
 // _signals_RUNTIME_INIT gives state its initial values (C's static
 // initializer _signals_RUNTIME_INIT). orochi: the hub calls it when it
-// makes the state of a run.
+// makes the state of a run, which has no interrupt fd yet.
 func _signals_RUNTIME_INIT(state *_signals_runtime_state) {
 	state.wakeup.fd.Store(INVALID_FD)
 	state.wakeup.warn_on_full_buffer.Store(1)
+	state.intrfd = [2]int{-1, -1}
 }
 
 /* --- Modules/signalmodule.c ---------------------------------------------- */
@@ -303,9 +313,12 @@ func trip_signal(state *_signals_runtime_state, sig_num int) {
 		}
 	}
 
-	// orochi: a signal interrupts the waits of the run (EINTR in C).
+	// orochi: a signal interrupts the waits of the run (EINTR in C; see
+	// signalmodule_eintr.go): those on Go channels by the event, those on
+	// file descriptors by a byte of the interrupt fd.
 	state.trips.Add(1)
 	state.fire_event()
+	state.intr_write()
 }
 
 // signal_alarm_impl arranges for SIGALRM to arrive after the given number
@@ -1020,6 +1033,8 @@ func _PySignal_Fini(tstate *ThreadState) {
 		return
 	}
 	sighub_unregister(state)
+	// orochi: the run's interrupt fd (signalmodule_eintr.go).
+	state.intr_close()
 
 	// Restore default signals and clear handlers
 	for signum := 1; signum < Py_NSIG; signum++ {

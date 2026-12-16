@@ -184,6 +184,41 @@ func epoll_wait(ts *ThreadState, epfd int, events []unix.EpollEvent, maxevents i
 	return n
 }
 
+// epoll_wait_intr is epoll_wait for a wait that e interrupts
+// (signalmodule_eintr.go). A wait that can block (a timeout that is not
+// zero) waits until epfd is readable or a signal trips (poll_intr) and
+// takes the events with an epoll_wait that does not wait, while it has
+// none, with the time that remains. timeout is in milliseconds, negative
+// for none.
+func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEvent, maxevents int, timeout int) int {
+	if e.state == nil || timeout == 0 {
+		return epoll_wait(ts, epfd, events, maxevents, timeout)
+	}
+	var deadline PyTime_t
+	if timeout > 0 {
+		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
+	}
+	fds := []unix.PollFd{{Fd: int32(epfd), Events: unix.POLLIN}}
+	for {
+		n := poll_intr(ts, e, fds, timeout)
+		if n < 0 {
+			return -1
+		}
+		if n > 0 {
+			if n = epoll_wait(ts, epfd, events, maxevents, 0); n != 0 {
+				return n
+			}
+		}
+		if timeout > 0 {
+			left := _PyDeadline_Get(deadline)
+			if left <= 0 {
+				return 0
+			}
+			timeout = int(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING))
+		}
+	}
+}
+
 /* --- Modules/selectmodule.c ------------------------------------------- */
 
 // _selectstate_kqueue holds the fields of _selectstate of HAVE_KQUEUE,
@@ -510,9 +545,11 @@ func select_epoll_poll_impl(ts *ThreadState, self *pyEpoll_Object, timeout_obj V
 	evs = make([]unix.EpollEvent, maxevents) // PyMem_New(struct epoll_event, maxevents)
 
 	for {
+		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
+		e := eintr_start(ts)
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		nfds = epoll_wait(ts, self.epfd, evs, maxevents, int(ms))
+		nfds = epoll_wait_intr(ts, e, self.epfd, evs, maxevents, int(ms))
 		PyEval_RestoreThread(_save)
 
 		if ts.errno != EINTR {

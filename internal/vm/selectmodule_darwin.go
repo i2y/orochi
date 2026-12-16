@@ -179,6 +179,52 @@ func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set
 	return int(int32(r1))
 }
 
+// kevent_intr is kevent for a wait that e interrupts
+// (signalmodule_eintr.go). A wait that can block (events asked for, and a
+// timeout that is not zero) makes the changes with a kevent that does not
+// wait, so that their errors are reported as kevent reports them; while it
+// has no events, it waits until kq is readable or a signal trips
+// (poll_intr: poll waits on a kqueue on darwin) and takes the events with
+// a kevent that does not wait, with the time that remains.
+func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, nchanges int,
+	eventlist []struct_kevent, nevents int, timeout *timespec) int {
+	if e.state == nil || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
+		return kevent(ts, kq, changelist, nchanges, eventlist, nevents, timeout)
+	}
+	var zero timespec
+	n := kevent(ts, kq, changelist, nchanges, eventlist, nevents, &zero)
+	if n != 0 {
+		return n
+	}
+	var deadline PyTime_t
+	ms := -1
+	if timeout != nil {
+		var t PyTime_t
+		_ = pytime_fromtimespec(ts, &t, timeout, false)
+		deadline = _PyDeadline_Init(t)
+		ms = int(min(_PyTime_AsMilliseconds(t, _PyTime_ROUND_CEILING), INT_MAX))
+	}
+	fds := []unix.PollFd{{Fd: int32(kq), Events: unix.POLLIN}}
+	for {
+		n = poll_intr(ts, e, fds, ms)
+		if n < 0 {
+			return -1
+		}
+		if n > 0 {
+			if n = kevent(ts, kq, nil, 0, eventlist, nevents, &zero); n != 0 {
+				return n
+			}
+		}
+		if timeout != nil {
+			left := _PyDeadline_Get(deadline)
+			if left <= 0 {
+				return 0
+			}
+			ms = int(min(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING), INT_MAX))
+		}
+	}
+}
+
 // kevent is the C library's kevent: the number of events placed in
 // eventlist, or -1 with ts.errno set. orochi: the lists are slices; an
 // empty one is passed as NULL, where C passes NULL or a block of no
@@ -1021,9 +1067,11 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 	}
 
 	for {
+		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
+		e := eintr_start(ts)
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		gotevents = kevent(ts, self.kqfd, chl, nchanges,
+		gotevents = kevent_intr(ts, e, self.kqfd, chl, nchanges,
 			evl, maxevents, ptimeoutspec)
 		PyEval_RestoreThread(_save)
 

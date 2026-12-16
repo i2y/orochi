@@ -67,9 +67,11 @@
 //     (timemodule), wait for the event of the run (_PyOS_SignalEvent); the
 //     blocking calls of the main thread are interrupted as EINTR interrupts
 //     them in C (signalmodule_eintr.go): the waits of the parking lot
-//     (lock.go: locks, joins of threads, queues). A Python handler runs
-//     when the main thread next checks the signals: in the evaluation
-//     loop, or a function that waits.
+//     (lock.go: locks, joins of threads, queues), and those of the select
+//     module (select, poll, epoll and kqueue objects, so the selectors and
+//     asyncio's loop), which watch an interrupt fd of the run. A Python
+//     handler runs when the main thread next checks the signals: in the
+//     evaluation loop, or a function that waits.
 //   - os.kill of a signal that the hub catches, sent to this process,
 //     returns once the hub has tripped the signal (_PyOS_Kill), as C's
 //     kill delivers it before returning.

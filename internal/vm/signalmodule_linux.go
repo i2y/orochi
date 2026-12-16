@@ -474,3 +474,9 @@ exit:
 func sig_discarded_when_blocked(sig int, disp PyOS_sighandler_t) bool {
 	return false
 }
+
+// intr_pipe makes the pipe of a run's interrupt fd (signalmodule_eintr.go):
+// its ends do not block and are closed on exec.
+func intr_pipe(p *[2]int) bool {
+	return unix.Pipe2(p[:], unix.O_NONBLOCK|unix.O_CLOEXEC) == nil
+}

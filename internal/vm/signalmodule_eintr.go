@@ -23,12 +23,34 @@
 //     EINTR, or the wait's own result (Py_PARK_INTR for the semaphores of
 //     the parking lot, lock.go), so that the code above it, CPython's,
 //     handles the signal as in C.
+//   - A wait on file descriptors watches the run's interrupt fd too: a pipe
+//     of the run, made when a wait first needs it (intr_fd), to which
+//     trip_signal writes a byte (intr_write). The wait drains the pipe of
+//     the bytes of the trips before it started, then waits on its
+//     descriptors and the read end of the pipe; woken by the read end, it
+//     is interrupted when the count moved, else the byte was an old one:
+//     it drains the pipe and waits again, with the time that remains. The
+//     descriptors that are ready are returned, interrupted or not: the
+//     wait fails with EINTR only when none is. select.select, the poll
+//     objects, epoll.poll and kqueue.control wait so (libc_select_intr,
+//     poll_intr, epoll_wait_intr in selectmodule_linux.go, kevent_intr in
+//     selectmodule_darwin.go).
+//   - The program may close the pipe's descriptors (os.closerange), and
+//     its numbers may be another file's then. As CPython keeps the fd of
+//     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
+//     of each end (st_dev and st_ino) and checks it before each use: the
+//     wait makes a new pipe when it changed, and trip_signal does not
+//     write.
 //   - The waits of the other threads are not interrupted, as signals reach
 //     the main thread in CPython; nor are those of a run without signals.
 //     A wait whose call cannot block (a timeout of 0) needs no
 //     interruption.
 
 package vm
+
+import (
+	"golang.org/x/sys/unix"
+)
 
 /* --- the interruption of a wait ---------------------------------------- */
 
@@ -69,4 +91,278 @@ func (e eintr) event() <-chan struct{} {
 		return nil
 	}
 	return e.state.signal_event()
+}
+
+/* --- the interrupt fd ---------------------------------------------------- */
+
+// fd_identity is what tells an open file from another: the st_dev and
+// st_ino of fstat.
+type fd_identity struct {
+	dev uint64
+	ino uint64
+}
+
+// fd_identity_of returns the identity of the file of fd, and whether fstat
+// succeeded.
+func fd_identity_of(fd int) (fd_identity, bool) {
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil {
+		return fd_identity{}, false
+	}
+	return fd_identity{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true
+}
+
+// is reports whether fd is still the file of id.
+func (id fd_identity) is(fd int) bool {
+	got, ok := fd_identity_of(fd)
+	return ok && got == id
+}
+
+// intr_fd returns the read end of the run's interrupt fd for the wait of
+// e, or -1: for the zero eintr, or when the pipe cannot be made. It makes
+// the pipe when the run has none, or when the program closed an end of it;
+// it drains the read end when signals tripped since it was last drained,
+// so that the bytes of the trips before the wait started do not end it.
+func (e eintr) intr_fd() int {
+	state := e.state
+	if state == nil {
+		return -1
+	}
+	state.intrMu.Lock()
+	defer state.intrMu.Unlock()
+	if state.intrfd[0] >= 0 && !(state.intrid[0].is(state.intrfd[0]) && state.intrid[1].is(state.intrfd[1])) {
+		state.intr_forget()
+	}
+	if state.intrfd[0] < 0 {
+		var p [2]int
+		if !intr_pipe(&p) {
+			return -1
+		}
+		for i := range p {
+			id, ok := fd_identity_of(p[i])
+			if !ok {
+				unix.Close(p[0])
+				unix.Close(p[1])
+				return -1
+			}
+			state.intrid[i] = id
+		}
+		state.intrfd = p
+	} else if state.intrDrained != e.n {
+		intr_drain(state.intrfd[0])
+	}
+	state.intrDrained = e.n
+	return state.intrfd[0]
+}
+
+// intr_drain_stale drains the run's interrupt fd for the wait of e, which
+// a byte of a trip before the wait started woke.
+func (e eintr) intr_drain_stale() {
+	state := e.state
+	state.intrMu.Lock()
+	defer state.intrMu.Unlock()
+	if state.intrfd[0] >= 0 && state.intrid[0].is(state.intrfd[0]) {
+		intr_drain(state.intrfd[0])
+	}
+}
+
+// intr_drain reads what the read end fd of an interrupt fd holds.
+func intr_drain(fd int) {
+	var buf [64]byte
+	for {
+		n, err := unix.Read(fd, buf[:])
+		if err != nil || n < len(buf) {
+			return
+		}
+	}
+}
+
+// intr_write writes a byte to the run's interrupt fd, when the run has one
+// and its write end is still the pipe's: the waits on file descriptors
+// watch its read end. A full pipe (EAGAIN) holds a byte already.
+func (state *_signals_runtime_state) intr_write() {
+	state.intrMu.Lock()
+	defer state.intrMu.Unlock()
+	fd := state.intrfd[1]
+	if fd < 0 || !state.intrid[1].is(fd) {
+		return
+	}
+	b := [1]byte{0}
+	_, _ = unix.Write(fd, b[:])
+}
+
+// intr_close closes the run's interrupt fd: _PySignal_Fini calls it.
+func (state *_signals_runtime_state) intr_close() {
+	state.intrMu.Lock()
+	defer state.intrMu.Unlock()
+	state.intr_forget()
+}
+
+// intr_forget forgets the run's interrupt fd. It closes the ends that are
+// still the pipe's and leaves the others, whose numbers may be other
+// files' now, as CPython forgets the fd of /dev/urandom that the program
+// closed. The caller holds intrMu.
+func (state *_signals_runtime_state) intr_forget() {
+	for i, fd := range state.intrfd {
+		if fd >= 0 && state.intrid[i].is(fd) {
+			unix.Close(fd)
+		}
+	}
+	state.intrfd = [2]int{-1, -1}
+}
+
+/* --- the waits on file descriptors ------------------------------------- */
+
+// poll_intr is poll (selectmodule.go) for a wait that e interrupts: it
+// watches the read end of the run's interrupt fd too, and fails with EINTR
+// when a signal tripped since the wait started and no descriptor of fds is
+// ready. timeout is in milliseconds, negative for none.
+func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
+	if e.state == nil || timeout == 0 {
+		return poll(ts, fds, timeout)
+	}
+	rfd := e.intr_fd()
+	if rfd < 0 {
+		return poll(ts, fds, timeout)
+	}
+	var deadline PyTime_t
+	if timeout > 0 {
+		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
+	}
+	all := make([]unix.PollFd, len(fds)+1)
+	for {
+		if e.interrupted() {
+			// The byte of the trip may be drained: what is ready now.
+			n := poll(ts, fds, 0)
+			if n == 0 {
+				ts.errno = EINTR
+				return -1
+			}
+			return n
+		}
+		copy(all, fds)
+		all[len(fds)] = unix.PollFd{Fd: int32(rfd), Events: unix.POLLIN}
+		n := poll(ts, all, timeout)
+		if n < 0 {
+			return -1
+		}
+		for i := range fds {
+			fds[i].Revents = all[i].Revents
+		}
+		if all[len(fds)].Revents == 0 {
+			return n
+		}
+		if n--; n > 0 {
+			return n
+		}
+		if e.interrupted() {
+			ts.errno = EINTR
+			return -1
+		}
+		// The byte of a trip before the wait started: wait again.
+		e.intr_drain_stale()
+		if timeout > 0 {
+			left := _PyDeadline_Get(deadline)
+			if left <= 0 {
+				return 0
+			}
+			timeout = int(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING))
+		}
+		if rfd = e.intr_fd(); rfd < 0 {
+			return poll(ts, fds, timeout)
+		}
+	}
+}
+
+// libc_select_intr is libc_select (selectmodule_darwin.go,
+// selectmodule_linux.go) for a wait that e interrupts: it adds the read end
+// of the run's interrupt fd to readfds, while the read end is below
+// FD_SETSIZE (else it waits without it), and fails with EINTR when a
+// signal tripped since the wait started and no other descriptor is ready;
+// the sets are then left as they were, as select leaves them when it
+// fails.
+func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exceptfds *fd_set, timeout *timeval) int {
+	if e.state == nil || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_usec == 0) {
+		return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
+	}
+	rfd := e.intr_fd()
+	if rfd < 0 || rfd >= FD_SETSIZE || (readfds != nil && readfds.IsSet(rfd)) {
+		return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
+	}
+	var deadline PyTime_t
+	if timeout != nil {
+		var t PyTime_t
+		_ = pytime_fromtimeval(ts, &t, timeout, false)
+		deadline = _PyDeadline_Init(t)
+	}
+	// The sets as the caller gave them, for an interrupted wait and for
+	// the next wait.
+	var in [3]fd_set
+	sets := [3]*fd_set{readfds, writefds, exceptfds}
+	for i, set := range sets {
+		if set != nil {
+			in[i] = *set
+		}
+	}
+	restore := func() {
+		for i, set := range sets {
+			if set != nil {
+				*set = in[i]
+			}
+		}
+	}
+	for {
+		if e.interrupted() {
+			// The byte of the trip may be drained: what is ready now.
+			var zero timeval
+			n := libc_select(ts, nfds, readfds, writefds, exceptfds, &zero)
+			if n == 0 {
+				restore()
+				ts.errno = EINTR
+				return -1
+			}
+			return n
+		}
+		r := in[0]
+		r.Set(rfd)
+		n := libc_select(ts, max(nfds, rfd+1), &r, writefds, exceptfds, timeout)
+		if n < 0 {
+			return -1
+		}
+		if !r.IsSet(rfd) {
+			if readfds != nil {
+				*readfds = r
+			}
+			return n
+		}
+		r.Clear(rfd)
+		if n--; n > 0 {
+			if readfds != nil {
+				*readfds = r
+			}
+			return n
+		}
+		restore()
+		if e.interrupted() {
+			ts.errno = EINTR
+			return -1
+		}
+		// The byte of a trip before the wait started: wait again.
+		e.intr_drain_stale()
+		if timeout != nil {
+			left := _PyDeadline_Get(deadline)
+			if left <= 0 {
+				for _, set := range sets {
+					if set != nil {
+						set.Zero()
+					}
+				}
+				return 0
+			}
+			_PyTime_AsTimeval_clamp(left, timeout, _PyTime_ROUND_CEILING)
+		}
+		if rfd = e.intr_fd(); rfd < 0 || rfd >= FD_SETSIZE || in[0].IsSet(rfd) {
+			return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
+		}
+	}
 }
