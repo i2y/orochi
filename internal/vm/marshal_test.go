@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -1062,6 +1063,26 @@ func TestMarshalCodeRoundTrip(t *testing.T) {
 			if third := marshalTestDump(t, ts, back2, version); third != again {
 				t.Errorf("%s, version %d: writing what was read gives other bytes", name, version)
 			}
+		}
+	}
+}
+
+// TestMarshalVerifierNewVerifierNoStateRegisters loads code whose blocks
+// keep no register (module code, which uses names) and loops, with a
+// verifier that the pool makes new: two collections empty marshalVerifiers.
+// Its blocks must count as reached once a path reached them; a block that
+// counted as reached for the first time on every path made the loop run
+// until the work budget ("too complex to verify").
+func TestMarshalVerifierNewVerifierNoStateRegisters(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	src := "import os\nif __name__ == '__main__':\n    while True:\n        buf = os.read(0, 1024)\n        if not buf:\n            break\n        os.write(1, buf)\n"
+	co := marshalTestCompile(t, ts, src, "echo.py")
+	data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
+	for i := 0; i < 5; i++ {
+		runtime.GC()
+		runtime.GC()
+		if back, msg := marshalTestLoad(ts, data); back.IsNULL() {
+			t.Fatalf("load %d: %s", i, msg)
 		}
 	}
 }

@@ -1037,9 +1037,18 @@ func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
 func (v *marshalVerifier) blockState(b int32) []aval {
 	g := len(v.gRegs)
 	st := v.states[int(b)*g : int(b+1)*g : int(b+1)*g]
+	if st == nil {
+		// No registers (v.states of a new verifier is nil): in[b] must still
+		// say that a path reached the block, or every path would reach it
+		// for the first time and mark it changed.
+		st = marshalNoRegs
+	}
 	v.in[b] = st
 	return st
 }
+
+// marshalNoRegs is the state of a block whose state keeps no register.
+var marshalNoRegs = []aval{}
 
 // raises joins the state of the exceptional edge of the instruction into
 // its handler, if it has one: the state before the instruction, and the
