@@ -22,7 +22,9 @@
 //     standard input (cStdin), shared by its readers as a FILE is.
 //   - exit_sigint does not kill the process with SIGINT: the run is
 //     in-process (see the top of pylifecycle.go). It returns the status
-//     that a shell gives a process killed by SIGINT.
+//     that a shell gives a process killed by SIGINT, and the orochi
+//     command, which is a process of its own, kills itself after the run
+//     (UnhandledKeyboardInterrupt, ExitSigint).
 //   - pymain_free has nothing to free, and there is no Py_InspectFlag (see
 //     pymain_set_inspect).
 
@@ -36,6 +38,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -726,6 +729,7 @@ func pymain_exit_error(runtime *_PyRuntimeState, status PyStatus) int {
 // in Py_Exit (see the top of the file).
 func Py_RunMain(ts *ThreadState) int {
 	runtime := ts.interp.config.runtime
+	lastRunMainSigint.Store(false)
 	return runUnwindingExit(runtime, func() int {
 		exitcode := 0
 
@@ -742,11 +746,24 @@ func Py_RunMain(ts *ThreadState) int {
 		pymain_free(runtime)
 
 		if runtime.unhandledKeyboardInterrupt != 0 {
+			lastRunMainSigint.Store(true)
 			exitcode = exit_sigint()
 		}
 
 		return exitcode
 	})
+}
+
+// lastRunMainSigint records whether the last Py_RunMain of the process
+// returned the status of exit_sigint (UnhandledKeyboardInterrupt).
+var lastRunMainSigint atomic.Bool
+
+// UnhandledKeyboardInterrupt reports whether the last run of Py_RunMain in
+// the process (Py_Main, Py_BytesMain and the others) returned the status
+// of exit_sigint: a KeyboardInterrupt ended the program. CPython's python3
+// then kills itself by SIGINT, as the orochi command does with ExitSigint.
+func UnhandledKeyboardInterrupt() bool {
+	return lastRunMainSigint.Load()
 }
 
 // pymain_main runs the python command with the command line args, and

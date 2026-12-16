@@ -58,5 +58,11 @@ func main() {
 		pprof.StopCPUProfile()
 		profile.Close()
 	}
+	if vm.UnhandledKeyboardInterrupt() {
+		// python3 ends by SIGINT when a KeyboardInterrupt ended the program
+		// (exit_sigint of Modules/main.c), so that a calling shell knows
+		// about the user's ^C, and stops a loop that runs the command.
+		status = vm.ExitSigint()
+	}
 	os.Exit(status)
 }

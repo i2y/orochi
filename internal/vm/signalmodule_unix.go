@@ -103,6 +103,7 @@
 package vm
 
 import (
+	"fmt"
 	"os"
 	"os/signal"
 	"runtime"
@@ -303,6 +304,31 @@ func UseCSignalDefaults() {
 		sighub.set[sig] = true
 		sighub_apply(sig)
 	}
+}
+
+// ExitSigint does for the process what exit_sigint of CPython's python3
+// does (Modules/main.c) when a KeyboardInterrupt ended the program, so
+// that a calling process such as a shell knows about the user's ^C: it
+// gives SIGINT the action SIG_DFL and sends it to the process, which dies
+// by it. It returns the exit status for a process that is still alive
+// (128 + SIGINT). The command calls it after its run
+// (UnhandledKeyboardInterrupt), as Py_RunMain does not end the process.
+func ExitSigint() int {
+	// PyOS_setsig(SIGINT, SIG_DFL), with a scratch thread state for errno:
+	// the run is over.
+	var scratch ThreadState
+	if _, ok := sighub_setaction(&scratch, int(unix.SIGINT), sighub_sigaction{disp: SIG_DFL}); !ok {
+		fmt.Fprintf(os.Stderr, "signal: %s\n", strerror(scratch.errno)) /* Impossible in normal environments. */
+	} else {
+		_PyOS_Kill(unix.Getpid(), int(unix.SIGINT))
+		// C's kill delivers the signal to the calling thread before it
+		// returns; here another thread may take it, so the process has
+		// time to die, as in sig_default_action.
+		time.Sleep(time.Second)
+	}
+	/* If setting SIG_DFL failed, or kill failed to terminate us,
+	 * there isn't much else we can do aside from an error code. */
+	return int(unix.SIGINT) + 128
 }
 
 // sighub_c_disp returns the action of sig as C sees it: the one

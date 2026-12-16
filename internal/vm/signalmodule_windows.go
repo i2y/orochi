@@ -79,6 +79,10 @@ func PyErr_SetInterrupt(interp *Interpreter) {
 // signals of the Windows C library.
 func UseCSignalDefaults() {}
 
+// ExitSigint returns the status of exit_sigint (pymain.go) on Windows:
+// STATUS_CONTROL_C_EXIT, which cmd.exe detects.
+func ExitSigint() int { return exit_sigint() }
+
 // _PySignal_Init initializes the signals of the run of tstate: there are
 // none.
 func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {
