@@ -1,6 +1,6 @@
 // Translates Modules/md5module.c of CPython 3.14.6 with
 // Modules/clinic/md5module.c.h: the built-in module _md5, which hashlib
-// falls back to when it has no _hashlib (orochi has none).
+// falls back to when it has no _hashlib (hashopenssl.go).
 //
 // orochi: how this differs from CPython:
 //   - MD5 is Go's crypto/md5, with the same results, in place of HACL*'s

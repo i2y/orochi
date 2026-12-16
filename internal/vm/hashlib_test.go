@@ -5,7 +5,7 @@ package vm
 // blake2_hacl.go): Python programs that use _md5, _sha1, _sha2, _sha3 and
 // _blake2 run with orochi and with CPython 3.14, whose outputs must be the
 // same. The programs import the built-in modules themselves: CPython's
-// hashlib would use _hashlib (OpenSSL), which orochi does not have.
+// hashlib would use _hashlib (hashopenssl.go) instead.
 // sha3module_test.go and blake2module_test.go test what is particular to
 // SHAKE and BLAKE2.
 

@@ -1,7 +1,7 @@
 // Translates Modules/sha3module.c of CPython 3.14.6 with
 // Modules/clinic/sha3module.c.h: the built-in module _sha3 (SHA3-224,
 // SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256), which hashlib uses
-// when it has no _hashlib (orochi has none).
+// when it has no _hashlib (hashopenssl.go).
 //
 // orochi: how this differs from CPython:
 //   - SHA-3 and SHAKE are Go's crypto/sha3, with the same results, in place

@@ -1,6 +1,6 @@
 // Translates Modules/sha1module.c of CPython 3.14.6 with
 // Modules/clinic/sha1module.c.h: the built-in module _sha1, which hashlib
-// falls back to when it has no _hashlib (orochi has none).
+// falls back to when it has no _hashlib (hashopenssl.go).
 //
 // orochi: how this differs from CPython:
 //   - SHA-1 is Go's crypto/sha1, with the same results, in place of HACL*'s

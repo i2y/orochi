@@ -1,7 +1,7 @@
 // Translates Modules/sha2module.c of CPython 3.14.6 with
 // Modules/clinic/sha2module.c.h: the built-in module _sha2 (SHA-224,
 // SHA-256, SHA-384 and SHA-512), which hashlib falls back to when it has no
-// _hashlib (orochi has none), and which random imports (from _sha2 import
+// _hashlib (hashopenssl.go), and which random imports (from _sha2 import
 // sha512).
 //
 // orochi: how this differs from CPython:
