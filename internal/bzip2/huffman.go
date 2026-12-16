@@ -1,5 +1,20 @@
 // Translates huffman.c of bzip2 1.0.8.
 
+// The notice of huffman.c of bzip2 1.0.8:
+// ------------------------------------------------------------------
+//    This file is part of bzip2/libbzip2, a program and library for
+//    lossless, block-sorting data compression.
+//
+//    bzip2/libbzip2 version 1.0.8 of 13 July 2019
+//    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+//
+//    Please read the WARNING, DISCLAIMER and PATENTS sections in the
+//    README file.
+//
+//    This program is released under the terms of the license contained
+//    in the file LICENSE.
+//    ------------------------------------------------------------------
+
 package bzip2
 
 func weightOf(zz0 int32) int32 { return int32(uint32(zz0) & 0xffffff00) }

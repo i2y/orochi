@@ -8,6 +8,21 @@
 // re-entry points keeps C's structure. Bit input is the self-contained
 // getBits loop of C's GET_BITS: it is atomic with respect to suspension
 // because the partial bit buffer already lives in DState.
+// The notice of decompress.c of bzip2 1.0.8:
+// ------------------------------------------------------------------
+//    This file is part of bzip2/libbzip2, a program and library for
+//    lossless, block-sorting data compression.
+//
+//    bzip2/libbzip2 version 1.0.8 of 13 July 2019
+//    Copyright (C) 1996-2019 Julian Seward <jseward@acm.org>
+//
+//    Please read the WARNING, DISCLAIMER and PATENTS sections in the
+//    README file.
+//
+//    This program is released under the terms of the license contained
+//    in the file LICENSE.
+//    ------------------------------------------------------------------
+
 package bzip2
 
 func makeMapsD(s *DState) {

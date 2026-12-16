@@ -46,6 +46,9 @@
 //     so is the funcp argument of time2sub, time2 and time1, which is
 //     always localsub here.
 
+// The notice of localtime.c, private.h and tzfile.h (stdtime/FreeBSD of Apple's Libc):
+// This file is in the public domain, so clarified as of 1996-06-05 by Arthur David Olson.
+
 package vm
 
 import (

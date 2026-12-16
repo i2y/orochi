@@ -46,6 +46,17 @@
 //   - VERBOSE is 0, so TRACE and MARK_TRACE are gone; so is the Py_DEBUG
 //     code of MAYBE_CHECK_SIGNALS (_fail_after).
 
+// The notice of Modules/_sre/sre_lib.h:
+/*
+ * Secret Labs' Regular Expression Engine
+ *
+ * regular expression matching engine
+ *
+ * Copyright (c) 1997-2001 by Secret Labs AB.  All rights reserved.
+ *
+ * See the sre.c file for information on usage and redistribution.
+ */
+
 package vm
 
 import "unsafe"
