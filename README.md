@@ -199,6 +199,13 @@ interactive session when standard input is a terminal. Examples:
     orochi script.py arg1 arg2
     orochi -m http.server
 
+The interactive session is CPython's REPL (`_pyrepl`), with multi-line
+editing, completion, colors, paste mode and the history of
+`~/.python_history` (or `PYTHON_HISTORY`). `PYTHON_BASIC_REPL=1` selects the
+basic REPL, which has no line editing, and in which a ^C at the prompt raises
+`KeyboardInterrupt` only once a line is entered. A program that
+`KeyboardInterrupt` ends makes the command end by SIGINT, as `python3` does.
+
 Three environment variables are specific to the command. `GOGC` is set to 500
 when the environment does not set it, and a value in the environment overrides
 that. `OROCHI_CPUPROFILE=file` writes a Go CPU profile, and
@@ -229,7 +236,8 @@ pure-Python standard library runs unmodified.
 Compatibility is checked by running CPython 3.14.6's own tests under orochi
 and by comparing orochi's output with CPython's. Some results of CPython's test
 modules, each run as `orochi -m unittest test.<name>` from the `Lib` directory
-of CPython's sources (2026-12-16, darwin/arm64, tests counted by unittest):
+of CPython's sources (2026-12-16 and 2026-12-17, darwin/arm64, tests counted
+by unittest):
 
 | module | tests | result |
 |---|---:|---|
@@ -241,6 +249,7 @@ of CPython's sources (2026-12-16, darwin/arm64, tests counted by unittest):
 | test_sqlite3 | 508 | OK, 10 skipped (CPython: 6 skipped) |
 | test_zipfile | 380 | OK, 36 skipped |
 | test_functools | 325 | 2 failures (`test_lru_cache_weakrefable`), 3 skipped |
+| test_pyrepl | 244 | OK, 25 skipped (CPython: 254 tests, 20 skipped; the others need `readline` or `_curses`) |
 | test_ssl | 196 | 6 failures, 37 skipped (alerts, `msg_callback`, the key log, the version string) |
 | test_re | 165 | OK, 13 skipped |
 | test_hmac | 145 | OK, 31 skipped |
