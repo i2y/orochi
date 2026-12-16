@@ -27,7 +27,7 @@
 //     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
 //     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
-//     minor and makedev; readv, readinto, writev, pread, pwrite, preadv
+//     minor and makedev; readv, writev, pread, pwrite, preadv
 //     and pwritev (the modules above do not use them); lockf,
 //     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
 //     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
@@ -2955,6 +2955,18 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	return PyBytes_FromStringAndSize(string(buffer[:n]))
 }
 
+// os_readinto_impl is os.readinto: the number of bytes read into buffer,
+// or -1 with an exception.
+func os_readinto_impl(ts *ThreadState, module Value, fd int, buffer *Py_buffer) int {
+	// assert(buffer->len >= 0)
+	result := _Py_read(ts, fd, buffer.Buf[:buffer.Len])
+	/* Ensure negative is never returned without an error. Simplifies calling
+	   code. _Py_read should succeed, possibly reading 0 bytes, _or_ set an
+	   error. */
+	// assert(result >= 0 || (result == -1 && PyErr_Occurred()))
+	return result
+}
+
 // os_write_impl is os.write: the number of bytes written, or -1 with an
 // exception.
 func os_write_impl(ts *ThreadState, module Value, fd int, data *Py_buffer) int {
@@ -4987,6 +4999,40 @@ exit:
 	return return_value
 }
 
+// os_readinto parses the arguments of readinto (Argument Clinic).
+func os_readinto(ts *ThreadState, module Value, args []Value) Value {
+	nargs := len(args)
+	var return_value Value
+	var fd int
+	var buffer Py_buffer
+	var _return_value int
+
+	if !_PyArg_CheckPositional(ts, "readinto", nargs, 2, 2) {
+		goto exit
+	}
+	fd = PyLong_AsInt(ts, args[0])
+	if fd == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	if PyObject_GetBuffer(ts, args[1], &buffer, PyBUF_WRITABLE) < 0 {
+		_PyArg_BadArgument(ts, "readinto", "argument 2", "read-write bytes-like object", args[1])
+		goto exit
+	}
+	_return_value = os_readinto_impl(ts, module, fd, &buffer)
+	if (_return_value == -1) && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = PyLong_FromSsize_t(_return_value)
+
+exit:
+	/* Cleanup for buffer */
+	if !buffer.Obj.IsNULL() {
+		PyBuffer_Release(ts, &buffer)
+	}
+
+	return return_value
+}
+
 // os_write parses the arguments of write (Argument Clinic).
 func os_write(ts *ThreadState, module Value, args []Value) Value {
 	nargs := len(args)
@@ -5859,6 +5905,7 @@ var OS_DUP_METHODDEF = PyMethodDef{MlName: "dup", MlMeth: methO(os_dup), MlFlags
 var OS_DUP2_METHODDEF = PyMethodDef{MlName: "dup2", MlMeth: methFastcallKw(os_dup2), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_dup2__doc__}
 var OS_LSEEK_METHODDEF = PyMethodDef{MlName: "lseek", MlMeth: methFastcall(os_lseek), MlFlags: METH_FASTCALL, MlDoc: os_lseek__doc__}
 var OS_READ_METHODDEF = PyMethodDef{MlName: "read", MlMeth: methFastcall(os_read), MlFlags: METH_FASTCALL, MlDoc: os_read__doc__}
+var OS_READINTO_METHODDEF = PyMethodDef{MlName: "readinto", MlMeth: methFastcall(os_readinto), MlFlags: METH_FASTCALL, MlDoc: os_readinto__doc__}
 var OS_WRITE_METHODDEF = PyMethodDef{MlName: "write", MlMeth: methFastcall(os_write), MlFlags: METH_FASTCALL, MlDoc: os_write__doc__}
 var OS_FSTAT_METHODDEF = PyMethodDef{MlName: "fstat", MlMeth: methFastcallKw(os_fstat), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_fstat__doc__}
 var OS_ISATTY_METHODDEF = PyMethodDef{MlName: "isatty", MlMeth: methO(os_isatty), MlFlags: METH_O, MlDoc: os_isatty__doc__}
@@ -6381,6 +6428,7 @@ var posix_methods = posix_methods_of(
 	OS_DUP2_METHODDEF,
 	OS_LSEEK_METHODDEF,
 	OS_READ_METHODDEF,
+	OS_READINTO_METHODDEF,
 	OS_WRITE_METHODDEF,
 	OS_FSTAT_METHODDEF,
 	OS_ISATTY_METHODDEF,
@@ -7171,6 +7219,21 @@ const os_read__doc__ = "read($module, fd, length, /)\n" +
 	"--\n" +
 	"\n" +
 	"Read from a file descriptor.  Returns a bytes object."
+
+const os_readinto__doc__ = "readinto($module, fd, buffer, /)\n" +
+	"--\n" +
+	"\n" +
+	"Read into a buffer object from a file descriptor.\n" +
+	"\n" +
+	"The buffer should be mutable and bytes-like.  On success, returns the\n" +
+	"number of bytes read.  Less bytes may be read than the size of the\n" +
+	"buffer.  The underlying system call will be retried when interrupted by\n" +
+	"a signal, unless the signal handler raises an exception.  Other errors\n" +
+	"will not be retried and an error will be raised.\n" +
+	"\n" +
+	"Returns 0 if *fd* is at end of file or if the provided *buffer* has\n" +
+	"length 0 (which can be used to check for errors without reading data).\n" +
+	"Never returns negative."
 
 const os_write__doc__ = "write($module, fd, data, /)\n" +
 	"--\n" +

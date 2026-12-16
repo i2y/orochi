@@ -97,7 +97,7 @@ var posixKnownMissing = []string{
 	"major", "makedev", "memfd_create", "minor", "mkfifo", "mknod", "nice",
 	"pathconf", "pathconf_names", "pidfd_open", "posix_fadvise",
 	"posix_fallocate", "posix_openpt", "posix_spawn", "posix_spawnp", "pread",
-	"preadv", "ptsname", "pwrite", "pwritev", "readinto", "readv",
+	"preadv", "ptsname", "pwrite", "pwritev", "readv",
 	"removexattr", "sched_get_priority_max", "sched_get_priority_min",
 	"sched_getaffinity", "sched_getparam", "sched_getscheduler",
 	"sched_param", "sched_rr_get_interval", "sched_setaffinity",
@@ -644,6 +644,48 @@ fd = posix.open('rw', posix.O_RDONLY, dir_fd=dfd)
 print(posix.read(fd, 2))
 posix.close(fd)
 posix.close(dfd)
+`, nil)
+}
+
+// TestPosixReadinto compares os.readinto (new in 3.14; _pyio's FileIO and
+// multiprocessing's forkserver use it) with CPython's.
+func TestPosixReadinto(t *testing.T) {
+	checkPosixProgram(t, `
+import array
+print(posix.readinto.__doc__.splitlines()[0])
+fd = posix.open(D + '/ri', posix.O_RDWR | posix.O_CREAT, 0o600)
+posix.write(fd, b'abcdefgh')
+posix.lseek(fd, 0, 0)
+buf = bytearray(3)
+print(posix.readinto(fd, buf), buf)
+m = memoryview(bytearray(b'......'))
+print(posix.readinto(fd, m[2:5]), bytes(m))
+a = array.array('b', [0] * 4)
+print(posix.readinto(fd, a), a.tobytes())
+print(posix.readinto(fd, bytearray(4)), posix.readinto(fd, bytearray()))
+posix.lseek(fd, 0, 0)
+print(posix.readinto(fd, bytearray()), posix.lseek(fd, 0, 1))
+show('bytes', posix.readinto, fd, b'xx')
+show('memoryview of bytes', posix.readinto, fd, memoryview(b'xx'))
+show('str', posix.readinto, fd, 'xx')
+show('int', posix.readinto, fd, 3)
+show('fd str', posix.readinto, '0', bytearray(1))
+show('one arg', posix.readinto, fd)
+show('keyword', lambda: posix.readinto(fd=fd, buffer=bytearray(1)))
+posix.close(fd)
+show('closed', posix.readinto, fd, bytearray(1))
+r, w = posix.pipe()
+posix.write(w, b'xyz')
+posix.close(w)
+b = bytearray(10)
+print(posix.readinto(r, b), posix.readinto(r, b), b)
+posix.close(r)
+import _pyio
+with _pyio.FileIO(D + '/ri', 'r') as f:
+    print(f.readall())
+with _pyio.FileIO(D + '/ri', 'r') as f:
+    b = bytearray(5)
+    print(f.readinto(b), b, f.read(), f.read())
 `, nil)
 }
 
