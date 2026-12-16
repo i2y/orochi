@@ -62,9 +62,22 @@ type pymainResult struct {
 // name "orochi"), the standard input stdin and the environment env.
 func runPymainOrochi(args []string, stdin string, env []string) pymainResult {
 	var stdout, stderr bytes.Buffer
-	status := py_BytesMain(append([]string{"orochi"}, args...), strings.NewReader(stdin), &stdout, &stderr, env)
+	argv0 := "orochi"
+	executable, err := os.Executable()
+	if err == nil && !isApple && !MS_WINDOWS {
+		// sys.executable comes from the program name where the system
+		// does not tell the path of the running program (getpath.py:
+		// real_executable is empty): "orochi" is in no directory of PATH,
+		// so sys.executable would be empty, as CPython's is when run as
+		// "orochi" (and runpy would print ": can't find '__main__'
+		// module"). CPython runs as "python", which PATH resolves, so
+		// orochi runs as the path of the test binary, which becomes
+		// "orochi" below as CPython's path does.
+		argv0 = executable
+	}
+	status := py_BytesMain(append([]string{argv0}, args...), strings.NewReader(stdin), &stdout, &stderr, env)
 	out, errout := stdout.String(), stderr.String()
-	if executable, err := os.Executable(); err == nil {
+	if err == nil {
 		out = strings.ReplaceAll(out, executable, "orochi")
 		errout = strings.ReplaceAll(errout, executable, "orochi")
 	}
