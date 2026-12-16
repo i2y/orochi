@@ -411,6 +411,7 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 	// orochi: the runtime's main thread (_PyRuntime.main_thread and
 	// main_tstate) is the interpreter's (pystate_threads.go).
 	interp.threads.mainThread = PyThread_get_thread_ident(ts)
+	ts.threadName = threadNameMain()
 	interp.threads.mainTstate = ts
 	_PyEval_InitGIL(ts, 1)
 	// The end of _PyTypes_InitTypes, which readied the static types

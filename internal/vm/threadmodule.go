@@ -66,7 +66,9 @@
 //     and truncated as it would be given to pthread_setname_np, in the thread
 //     state (ThreadState.threadName), and _get_name returns it, decoded as
 //     the name pthread_getname_np returns; a thread whose name was never set
-//     has the empty name, as on darwin and linux. _NAME_MAXLEN is the
+//     has the name of its creator on linux (clone copies the comm; the main
+//     thread's is the process's comm) and the empty name on darwin
+//     (threadname_linux.go). _NAME_MAXLEN is the
 //     platform's _PYTHREAD_NAME_MAXLEN (63 on darwin, 15 on linux). The
 //     branches of Windows (SetThreadDescription and GetThreadDescription,
 //     names of UTF-16 code units) are left out: there the names are kept
@@ -419,6 +421,9 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 		}
 		goto start_failed
 	}
+	// orochi: the name the new OS thread has before it sets its own
+	// (threadname_linux.go).
+	boot.tstate.threadName = threadNameInherited(ts)
 	boot.func_ = func_
 	boot.args = args
 	boot.kwargs = kwargs

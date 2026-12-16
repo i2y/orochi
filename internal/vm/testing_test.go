@@ -174,6 +174,7 @@ func reprOf(t testing.TB, ts *ThreadState, v Value) string {
 // TestMain fixes the hash secret as PYTHONHASHSEED=0 does, so that the
 // iteration order of sets matches CPython run with PYTHONHASHSEED=0.
 func TestMain(m *testing.M) {
+	nameTestProcess()
 	os.Setenv("PYTHONHASHSEED", "0")
 	pythonhome := setupTestPythonhome()
 	if testStdlibDir != "" {
