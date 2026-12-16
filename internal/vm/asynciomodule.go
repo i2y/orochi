@@ -1504,9 +1504,9 @@ func _asyncio_Future__make_cancelled_error(ts *ThreadState, self Value) Value {
 	return _asyncio_Future__make_cancelled_error_impl(ts, castFuture(self))
 }
 
-// FutureObj_finalize is Future's tp_finalize. orochi never calls
-// tp_finalize yet (DESIGN.md, "Finalization (open)"); it is translated for
-// the type, as the other finalizers are.
+// FutureObj_finalize is Future's tp_finalize. orochi does not register
+// futures for finalization (DESIGN.md, "Finalization"); it is translated
+// for the type, as the other finalizers are.
 func FutureObj_finalize(ts *ThreadState, op Value) {
 	fut := castFuture(op)
 	if !fut.FutLogTb {

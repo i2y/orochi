@@ -272,9 +272,9 @@ func (i *Interpreter) Close() error {
 // goroutine holds the GIL, unless the enclosing Run's thread is detached:
 // inside the function of Thread.Detach the nested Run takes the GIL itself.
 //
-// Phase 1 does not cancel running Python code: ctx is checked before Run
-// starts, but cancellation while fn runs is reserved for the cancellation
-// design in docs/go-api.md.
+// Run does not cancel running Python code: ctx is checked before Run
+// starts, and cancellation while fn runs is not implemented (docs/go-api.md,
+// "Cancellation and budgets").
 func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
