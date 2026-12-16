@@ -67,14 +67,19 @@
 //     (timemodule), wait for the event of the run (_PyOS_SignalEvent); the
 //     blocking calls of the main thread are interrupted as EINTR interrupts
 //     them in C (signalmodule_eintr.go): the waits of the parking lot
-//     (lock.go: locks, joins of threads, queues), and those of the select
+//     (lock.go: locks, joins of threads, queues), those of the select
 //     module (select, poll, epoll and kqueue objects, so the selectors and
-//     asyncio's loop), which watch an interrupt fd of the run. The trips
-//     that interrupt them are those of the signals that reach the main
-//     thread (signal_handler_trip): one sent to the process, or to the main
-//     thread; PyErr_SetInterruptEx sends none. A Python handler runs when
-//     the main thread next checks the signals: in the evaluation loop, or a
-//     function that waits.
+//     asyncio's loop) and of the sockets with a timeout, which watch an
+//     interrupt fd of the run, and the reads and writes of _Py_read and
+//     _Py_write, the calls of the blocking sockets and os.waitpid, which
+//     wait for their descriptor or child first. The trips that interrupt
+//     them are those of the signals that reach the main thread
+//     (signal_handler_trip): one sent to the process, or to the main
+//     thread; PyErr_SetInterruptEx sends none. The hub keeps the SA_RESTART
+//     flag of each signal's action (sighub_setrestart), and a signal whose
+//     action has it does not interrupt the calls that C restarts then. A
+//     Python handler runs when the main thread next checks the signals: in
+//     the evaluation loop, or a function that waits.
 //   - os.kill of a signal that the hub catches, sent to this process,
 //     returns once the hub has tripped the signal (_PyOS_Kill), as C's
 //     kill delivers it before returning.

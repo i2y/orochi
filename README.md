@@ -279,14 +279,14 @@ Each module run as above, on darwin/arm64 and in a linux/arm64 container
 | test_poll | 7 | OK | OK |
 | test_epoll | 10 | (Linux only) | OK |
 | test_kqueue | 8 | OK | (macOS only) |
-| test_selectors | 121 | 4 failures | 4 failures |
+| test_selectors | 121 | OK | OK |
 | test_posix | 179 | OK | OK |
 | test_os | 375 | 5 failures, 3 errors | 5 failures, 3 errors |
 | test_stat | 22 | OK | OK |
 | test_shutil | 224 | 6 errors (`posix._fcopyfile` is missing) | OK |
 | test_tempfile | 118 | 1 failure, 1 error | 1 failure, 1 error |
 | test_subprocess | 353 | 4 failures, 7 errors | 6 failures, 8 errors |
-| test_signal | 57 | 7 failures | 7 failures |
+| test_signal | 57 | 5 failures | 5 failures |
 | test_time | 63 | OK | OK |
 | test_locale | 43 | 3 failures, 1 error | 3 failures, 1 error |
 | test_utf8_mode | 12 | OK | 2 failures |
@@ -296,10 +296,10 @@ Each module run as above, on darwin/arm64 and in a linux/arm64 container
 
 Most failures are in what needs a process started without `subprocess`
 (`os.fork`, `os.spawnv`, `preexec_fn`, `pty.fork`), in the timing of
-finalization, in signals that interrupt system calls, and in the missing
-`_locale`. Two differences are Linux's own: with `-X utf8=0` in the C locale,
-the command line is decoded as UTF-8 instead of ASCII (`test_utf8_mode`), and a
-child of `subprocess` with `close_fds` keeps one descriptor it should not
+finalization, in the delivery of signals, and in the missing `_locale`. Two
+differences are Linux's own: with `-X utf8=0` in the C locale, the command
+line is decoded as UTF-8 instead of ASCII (`test_utf8_mode`), and a child of
+`subprocess` with `close_fds` keeps one descriptor it should not
 (`test_subprocess`).
 
 </details>
@@ -363,16 +363,20 @@ available.
 - **Signals.** Go's runtime takes the signals, so orochi emulates the `EINTR`
   that a signal gives a blocking call in C (DESIGN.md, Signals). A signal with
   a Python handler interrupts the waits of the main thread for locks, thread
-  joins, events and queues, `time.sleep`, `signal.pause`, and `select`,
-  `poll`, `epoll` and `kqueue` (so `selectors` and `asyncio`'s loop), the
-  waits of the sockets with a timeout, and the reads and writes of files,
-  pipes and blocking sockets (`os.read`, `os.write`, `input()`, `recv`,
-  `send`, `accept`) and `os.waitpid`, unless `signal.siginterrupt(sig,
-  False)` gave its action `SA_RESTART`. A write that the kernel has begun
-  (larger than the room of a pipe) is not interrupted; on macOS, neither is a
-  send larger than the room of the socket once it is in the kernel. `connect`
-  is not interrupted: the handler runs when the call returns. Only the main
-  thread is interrupted, as in CPython.
+  joins, events and queues, `time.sleep`, `signal.pause`, `select`, `poll`,
+  `epoll` and `kqueue` (so `selectors` and `asyncio`'s loop) and the sockets
+  with a timeout. It interrupts the reads and writes of files, pipes and
+  blocking sockets (`os.read`, `os.write`, `input()`, `recv`, `send`,
+  `accept`) and `os.waitpid` too, unless `signal.siginterrupt(sig, False)`
+  gave its action `SA_RESTART`, as in C. The differences:
+  - Only the main thread is interrupted, as signals reach it in CPython.
+  - A write that the kernel has begun (larger than the room of a pipe) is not
+    interrupted; on macOS, neither is a send larger than the room of the
+    socket once it is in the kernel.
+  - `connect` is not interrupted: the handler runs when it returns.
+  - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
+    False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
+    restarted (on macOS, CPython's lock wait ends either way).
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork` and the other functions that start a process without
   `subprocess` are missing (see [Missing](#missing)). `multiprocessing` works
