@@ -14,5 +14,5 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/src.tar.xz" "https://www.python.org/ftp/python/$version/Python-$version.tar.xz"
 echo "$sha256  $tmp/src.tar.xz" | shasum -a 256 -c -
 tar -C "$tmp" -xf "$tmp/src.tar.xz"
-rm -rf "$dest"; mv "$tmp/Python-$version" "$dest"
+rm -rf "$dest"; mkdir -p "$root/third_party"; mv "$tmp/Python-$version" "$dest"
 echo "fetched CPython $version into $dest"
