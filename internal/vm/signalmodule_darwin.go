@@ -282,6 +282,15 @@ func strsignal(signum int) string {
 // sends.
 const si_code_raise = SI_USER
 
+// sigwait_code is the si_code that the C library's sigtimedwait and
+// sigwaitinfo return for a signal of code: code itself.
+func sigwait_code(code int) int { return code }
+
+// si_band_kill is the si_band that fill_siginfo reads from the information
+// of a signal that kill or pthread_kill sent: darwin's siginfo_t has a
+// field of its own for it, which the kernel leaves zero.
+func si_band_kill(pid int, uid uint32) int64 { return 0 }
+
 // sig_discarded_when_blocked reports whether the system discards sig when
 // it is generated blocked, its action being disp: XNU discards a signal
 // that its action ignores (SIG_IGN, or SIG_DFL when the default action

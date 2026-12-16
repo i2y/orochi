@@ -736,7 +736,9 @@ if hasattr(signal, 'sigtimedwait'):
     print(signal.sigtimedwait([signal.SIGUSR1], 0.05))
     signal.raise_signal(signal.SIGUSR1)
     info = signal.sigtimedwait([signal.SIGUSR1], 1)
-    print(type(info).__name__, info[0], info.si_signo, info.si_code, info.si_pid == posix.getpid(), info.si_uid == posix.getuid(), info.si_status, info.si_errno, info.si_band, len(info))
+    # si_band is 0, or on linux the bytes of si_pid and si_uid (a union).
+    band = info.si_band and (info.si_band & 0xffffffff == posix.getpid(), info.si_band >> 32 == posix.getuid())
+    print(type(info).__name__, info[0], info.si_signo, info.si_code, info.si_pid == posix.getpid(), info.si_uid == posix.getuid(), info.si_status, info.si_errno, band, len(info))
     signal.raise_signal(signal.SIGUSR1)
     info = signal.sigwaitinfo([signal.SIGUSR1])
     print(info.si_signo, info.si_code)

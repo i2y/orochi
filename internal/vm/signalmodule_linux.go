@@ -14,15 +14,19 @@
 //     what the C library returns, the English descriptions of the signals
 //     and its texts for the real-time signals and the others.
 //   - sigwaitinfo and sigtimedwait wait in the emulation of the hub
-//     (signalmodule_unix.go): the signal information they return has
-//     si_errno, si_status and si_band of zero for a signal that the run
-//     sent itself (raise_signal, pthread_kill) and si_pid and si_uid of the
-//     run's process; os/signal does not say who sent the others, whose
-//     si_code is SI_USER and si_pid and si_uid 0.
+//     (signalmodule_unix.go): the signal information they return for a
+//     signal that the run sent itself (raise_signal, pthread_kill) has
+//     SI_USER, into which the C library folds the SI_TKILL of tgkill
+//     (sigwait_code), the si_pid and si_uid of the run's process, the
+//     si_band that linux's siginfo_t keeps in their place (si_band_kill),
+//     and si_errno and si_status of zero; os/signal does not say who sent
+//     the others, whose si_code is SI_USER and si_pid, si_uid and si_band
+//     0.
 
 package vm
 
 import (
+	"encoding/binary"
 	"strconv"
 	"syscall"
 	"unsafe"
@@ -379,6 +383,29 @@ func pidfd_send_signal(pidfd, sig, flags int, errno *int) int {
 // si_code_raise is the si_code of a signal that raise or pthread_kill
 // sends (tgkill).
 const si_code_raise = SI_TKILL
+
+// sigwait_code is the si_code that the C library's sigtimedwait and
+// sigwaitinfo return for a signal of code: glibc folds SI_TKILL, the code
+// of the signals that raise sends with tgkill, into SI_USER
+// (sysdeps/unix/sysv/linux/sigtimedwait.c).
+func sigwait_code(code int) int {
+	if code == SI_TKILL {
+		return SI_USER
+	}
+	return code
+}
+
+// si_band_kill is the si_band that fill_siginfo reads from the information
+// of a signal that kill, tkill or tgkill sent from the process pid of the
+// user uid: linux's siginfo_t keeps si_band (a long) in the union where
+// those signals keep si_pid and si_uid (two ints), so si_band is their
+// bytes.
+func si_band_kill(pid int, uid uint32) int64 {
+	var b [8]byte
+	binary.NativeEndian.PutUint32(b[0:], uint32(int32(pid)))
+	binary.NativeEndian.PutUint32(b[4:], uid)
+	return int64(binary.NativeEndian.Uint64(b[:]))
+}
 
 // signal_pidfd_send_signal_impl sends a signal to a process referred to
 // by a pid file descriptor.
