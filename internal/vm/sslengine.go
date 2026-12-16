@@ -23,6 +23,7 @@ import (
 	"net"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -535,6 +536,12 @@ type sslEngine struct {
 	// that SSL_new copied from the context.
 	ignoreUnexpectedEOF bool
 
+	// noTicket is SSL_OP_NO_TICKET of the options that SSL_new copied,
+	// and ticketExpected is set when a server will issue a TLS 1.2 ticket
+	// to a client that offered the session_ticket extension.
+	noTicket       bool
+	ticketExpected bool
+
 	// handshakeCounted and handshakeEndCounted are set once the start and
 	// the end of the handshake are in the context's session statistics.
 	handshakeCounted    bool
@@ -960,6 +967,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	ctx.mu.Unlock()
 
 	e.ignoreUnexpectedEOF = options&sslOpIgnoreUnexpectedEOF != 0
+	e.noTicket = options&sslOpNoTicket != 0
 	minWire, maxWire, ok := sslEnabledVersions(minv, maxv, options)
 	if !ok {
 		// An empty range, which crypto/tls also rejects.
@@ -1024,6 +1032,9 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 		cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 			e.stateMu.Lock()
 			e.clientCiphers = append([]uint16(nil), hello.CipherSuites...)
+			// tls_get_ticket_from_client: the session_ticket extension
+			// of a client that wants a ticket, unless tickets are off.
+			e.ticketExpected = !e.noTicket && slices.Contains(hello.Extensions, 35)
 			e.stateMu.Unlock()
 			adjustALPN := func(in *tls.Config) *tls.Config {
 				if len(in.NextProtos) == 0 || len(hello.SupportedProtos) == 0 {

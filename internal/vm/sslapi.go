@@ -294,6 +294,15 @@ func sslMakeSessionObject(ts *ThreadState, obj *PySSLSocket) Value {
 		}
 	}
 	if obj.serverSide && st.HandshakeComplete {
+		obj.engine.stateMu.Lock()
+		ticket := obj.engine.ticketExpected
+		obj.engine.stateMu.Unlock()
+		if st.Version < tls.VersionTLS13 && !st.DidResume && ticket {
+			// A new TLS 1.2 session for which the server issues a ticket
+			// has no id (ssl_generate_session_id).
+			s.id = nil
+			return v
+		}
 		// OpenSSL exposes a server session id. crypto/tls uses stateless tickets
 		// and does not expose its internal identity; report a stable per-object
 		// random-looking id rather than the TLS finished message.

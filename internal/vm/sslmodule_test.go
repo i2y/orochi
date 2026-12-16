@@ -1451,3 +1451,35 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
               'ticket', s2.has_ticket, len(s2.id), 'hint', s2.ticket_lifetime_hint)
 `)
 }
+
+// A TLS 1.2 server that issues a ticket for a new session gives it no id
+// (ssl_generate_session_id); one with OP_NO_TICKET, a resumed one and a
+// TLS 1.3 one have an id.
+func TestSSLServerSessionIDSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+def run(cc, sc, session=None):
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost', session=session)
+    s = sc.wrap_bio(si, so, server_side=True)
+    for i in range(4):
+        for o, outp, other in ((c, co, si), (s, so, ci)):
+            try:
+                o.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            if outp.pending:
+                other.write(outp.read())
+    s.write(b'y')
+    ci.write(so.read())
+    c.read(1)
+    return c, s
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    for sopt in (0, ssl.OP_NO_TICKET):
+        cc, sc = contexts(version)
+        sc.options |= sopt
+        c, s = run(cc, sc)
+        print(version, sopt, 'server id', len(s.session.id))
+        c, s = run(cc, sc, c.session)
+        print(version, sopt, 'resumed', s.session_reused, 'server id', len(s.session.id))
+`)
+}
