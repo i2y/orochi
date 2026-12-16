@@ -361,3 +361,83 @@ ss.close()
 		t.Errorf("the hook saw %d sends and %d recvs", sends.Load(), recvs.Load())
 	}
 }
+
+// An SSL_write during the handshake takes no data (ssl3_write_bytes runs
+// the handshake first), so the call that retries it writes its own. The
+// write operation, which can go on after its call returns, never reads the
+// caller's buffer then: it wrote the bytes the buffer held when the
+// handshake ended, which the caller had changed after the first call.
+func TestSSLWriteRetryDuringHandshakeSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+# SSL_write in init runs the handshake and takes no data: the call that
+# retries it after SSLWantReadError writes its own data, here not the
+# buffer the first call had, which its caller changed meanwhile.
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    cs, ss = socket_pair(version)
+    cs.setblocking(False)
+    got = []
+    def server():
+        try:
+            ss.do_handshake()
+            got.append(ss.recv(100))
+        except Exception as e:
+            got.append((type(e).__name__, str(e)))
+    t = threading.Thread(target=server)
+    t.start()
+    first = bytearray(b'a' * 10)
+    try:
+        print('send', cs.send(first))
+    except ssl.SSLWantReadError:
+        print('send wants read')
+    first[:] = b'x' * 10
+    for i in range(100):
+        select.select([cs], [], [], 5)
+        try:
+            print('send', cs.send(b'b' * 10))
+            break
+        except ssl.SSLWantReadError:
+            pass
+    t.join(10)
+    print(version.name, 'server got', got)
+    cs.close()
+    ss.close()
+
+# The same over memory BIOs: the server's flight completes the client's
+# handshake before the retry, which still writes its own data.
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    cc, sc = sock_contexts()
+    cc.minimum_version = cc.maximum_version = version
+    sc.minimum_version = sc.maximum_version = version
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    first = bytearray(b'a' * 10)
+    try:
+        print('write', c.write(first))
+    except ssl.SSLWantReadError:
+        print('write wants read')
+    first[:] = b'x' * 10
+    sent = None
+    for i in range(20):
+        if co.pending:
+            si.write(co.read())
+        try:
+            s.do_handshake()
+        except ssl.SSLWantReadError:
+            pass
+        if so.pending:
+            ci.write(so.read())
+        if sent is None:
+            try:
+                sent = c.write(b'b' * 10)
+                print('write', sent)
+            except ssl.SSLWantReadError:
+                pass
+        if sent is not None and not co.pending:
+            break
+    try:
+        print(version.name, 'server read', s.read(100))
+    except Exception as e:
+        print(version.name, 'server read', type(e).__name__, e)
+`)
+}

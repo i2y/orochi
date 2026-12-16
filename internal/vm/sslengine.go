@@ -14,6 +14,7 @@
 package vm
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -43,6 +44,9 @@ type sslOpResult struct {
 	err       error
 	state     tls.ConnectionState
 	wantWrite bool
+	// handshakeOnly marks the result of an SSL_write that ran the
+	// handshake and took no data (sslSocketWrite).
+	handshakeOnly bool
 }
 
 type sslPendingOp struct {
@@ -119,7 +123,10 @@ func (s *sslOpSlot) runWorker(first *sslOpTask) {
 	}
 }
 
-func (s *sslOpSlot) getOrStart(kind sslOpKind, fn func() sslOpResult) (*sslPendingOp, bool) {
+// getOrStart returns the slot's operation and whether it is of kind. When
+// the slot has none, it starts one of kind, which runs the function that
+// start returns: start runs only then, under the slot's lock.
+func (s *sslOpSlot) getOrStart(kind sslOpKind, start func() func() sslOpResult) (*sslPendingOp, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.op != nil {
@@ -127,7 +134,7 @@ func (s *sslOpSlot) getOrStart(kind sslOpKind, fn func() sslOpResult) (*sslPendi
 	}
 	op := &sslPendingOp{kind: kind, done: make(chan struct{})}
 	s.op = op
-	task := &sslOpTask{op: op, fn: fn}
+	task := &sslOpTask{op: op, fn: start()}
 	if s.workerActive {
 		s.task = task
 		select {
@@ -1209,7 +1216,7 @@ func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctxv Value) *tls.Confi
 // SSL_shutdown. sends is whether the caller sends the pending output: all
 // but SSL_read do (see sslEngine.flushOutput).
 func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, sends bool, fn func() sslOpResult) (sslOpResult, bool) {
-	op, compatible := e.input.getOrStart(kind, fn)
+	op, compatible := e.input.getOrStart(kind, func() func() sslOpResult { return fn })
 	if !compatible {
 		return sslOpResult{err: errSSLWouldBlock}, false
 	}
@@ -1465,50 +1472,72 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 	e.stateMu.Lock()
 	e.handshakeStarted = true
 	e.stateMu.Unlock()
-	op, compatible := e.output.getOrStart(sslOpWrite, func() sslOpResult {
-		if err := e.checkProtocols(); err != nil {
-			return sslOpResult{err: err, state: e.conn.ConnectionState()}
-		}
-		n, err := e.conn.Write(data)
-		return sslOpResult{n: n, err: err, state: e.conn.ConnectionState()}
-	})
-	if !compatible {
-		sslRaiseWantWrite(ts, state, 2556)
-		return NULL
-	}
-	watchInput := true
-	e.stateMu.Lock()
-	handshakeComplete := e.state.HandshakeComplete
-	e.stateMu.Unlock()
-	if handshakeComplete {
-		// A post-handshake TLS write does not consume input in crypto/tls.
-		// In particular it must not be reported as wanting read merely because
-		// an earlier nonblocking read is still waiting for more input.
-		watchInput = false
-	}
-	res, complete := e.waitForOp(ts, op, watchInput, true)
-	if !complete {
-		if res.wantWrite {
+	for {
+		e.stateMu.Lock()
+		handshakeComplete := e.state.HandshakeComplete
+		e.stateMu.Unlock()
+		op, compatible := e.output.getOrStart(sslOpWrite, func() func() sslOpResult {
+			if !handshakeComplete {
+				// SSL_write in init runs the handshake and takes no data
+				// until it is done (ssl3_write_bytes): a call that wants
+				// read or write took none, and the call that retries it
+				// writes its own data.
+				return func() sslOpResult {
+					if err := e.checkProtocols(); err != nil {
+						return sslOpResult{err: err, state: e.conn.ConnectionState()}
+					}
+					err := e.conn.Handshake()
+					return sslOpResult{err: err, state: e.conn.ConnectionState(), handshakeOnly: true}
+				}
+			}
+			// The operation may go on after this call returns, wanting
+			// write, when the caller's buffer is the caller's again: it
+			// writes a copy, whose records the retry finishes sending.
+			buf := bytes.Clone(data)
+			return func() sslOpResult {
+				if err := e.checkProtocols(); err != nil {
+					return sslOpResult{err: err, state: e.conn.ConnectionState()}
+				}
+				n, err := e.conn.Write(buf)
+				return sslOpResult{n: n, err: err, state: e.conn.ConnectionState()}
+			}
+		})
+		if !compatible {
 			sslRaiseWantWrite(ts, state, 2556)
-		} else {
-			sslRaiseWantRead(ts, state, 2556)
+			return NULL
 		}
-		return NULL
+		// A post-handshake TLS write does not consume input in
+		// crypto/tls. In particular it must not be reported as wanting
+		// read merely because an earlier nonblocking read is still
+		// waiting for more input.
+		res, complete := e.waitForOp(ts, op, !handshakeComplete, true)
+		if !complete {
+			if res.wantWrite {
+				sslRaiseWantWrite(ts, state, 2556)
+			} else {
+				sslRaiseWantRead(ts, state, 2556)
+			}
+			return NULL
+		}
+		if errors.Is(res.err, errSSLPumpRaised) {
+			// A timeout or socket error of the pump, already raised. The
+			// connection keeps its state.
+			return NULL
+		}
+		res = e.output.collect(op)
+		e.stateMu.Lock()
+		e.state = res.state
+		e.stateMu.Unlock()
+		if res.err != nil {
+			sslRaiseGoError(ts, state, res.err, 2556)
+			return NULL
+		}
+		if res.handshakeOnly && res.state.HandshakeComplete {
+			// The handshake is done: write this call's data.
+			continue
+		}
+		return MakeInt(int64(res.n))
 	}
-	if errors.Is(res.err, errSSLPumpRaised) {
-		// A timeout or socket error of the pump, already raised. The
-		// connection keeps its state.
-		return NULL
-	}
-	res = e.output.collect(op)
-	e.stateMu.Lock()
-	e.state = res.state
-	e.stateMu.Unlock()
-	if res.err != nil {
-		sslRaiseGoError(ts, state, res.err, 2556)
-		return NULL
-	}
-	return MakeInt(int64(res.n))
 }
 
 func sslSocketPending(ts *ThreadState, self Value) Value {
