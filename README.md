@@ -214,7 +214,8 @@ memory or instructions; only the recursion limit bounds the stack
 (`RecursionError`). orochi is not a sandbox: Python code can do what the
 process can, such as reading files, opening sockets and starting processes.
 Run untrusted code in a separate process, under the isolation and the resource
-limits of the operating system.
+limits of the operating system. Cancellation, budgets and a sandbox are on the
+[roadmap](#roadmap).
 
 ## Status
 
@@ -409,6 +410,19 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   allows them, and the remaining failures in CPython's tests.
 - **Bounded execution.** A `context.Context` that cancels running Python
   code, and budgets for memory, instructions and stack depth.
+- **Sandboxing.** An interpreter that reaches only what its embedder grants:
+  the files of an `fs.FS` or of chosen directories, read-only or writable,
+  the network hosts on an allow list, and no processes, signals or
+  environment variables unless they are granted. orochi loads no native code
+  (it has no `ctypes` and no C extensions), so these checks can sit in Go,
+  at the calls where the interpreter reaches the operating system. A Go
+  callback sees each request as the audit event that CPython raises for it
+  (PEP 578), to log it or to deny it.
+- **Code from AI agents.** A ready-made configuration for running code that
+  an AI agent writes, built on the two items above: a fresh interpreter for
+  each task, the sandbox and the budgets, and a result that reports the
+  output, the value or the exception, and the time and memory used. It will
+  be in the Go API and in the `orochi` command, for tools that call it.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
   stand for this direction: today one interpreter can be open per process,
