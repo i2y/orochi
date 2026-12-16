@@ -33,6 +33,14 @@
 //     most once (the finalized set), as CPython's _PyGC_FINALIZED flag
 //     says.
 //
+// The queue also carries releases (finalizerEnqueueAction) for objects
+// without a finalizer whose tp_dealloc frees a resource, as the statements,
+// cursors and Blobs of _sqlite3 hold SQLite handles. Such an object gets a
+// Go cleanup (runtime.AddCleanup) over a cell that holds the handle and not
+// the object, so the object is freed as usual, even in a cycle. The cleanup
+// runs no Python code: it queues the release, which the thread that drains
+// the queue runs with the GIL, after the finalizers of the same batch.
+//
 // How this differs from CPython (DESIGN.md, "Finalization"):
 //   - An object with a finalizer that is part of a reference cycle is
 //     never freed, and its finalizer does not run before the interpreter
@@ -63,6 +71,7 @@ package vm
 
 import (
 	"cmp"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -143,6 +152,9 @@ type finEntry struct {
 type finQueued struct {
 	o   *Object
 	seq uint64
+	// action, when set, is a function that a cleanup of Go's runtime has
+	// queued (finalizerEnqueueAction); o is then nil.
+	action func(ts *ThreadState)
 }
 
 // finalizerState is the state of the finalizers of an interpreter
@@ -373,10 +385,31 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 	if interp == nil || genFinishedForFinalizer(o) {
 		return
 	}
-	fs := &interp.fin
+	interp.fin.enqueue(interp, finQueued{o: o, seq: seq})
+}
+
+// finalizerEnqueueAction queues action to run with the GIL on a thread of
+// the interpreter that wi points to, at the safe point where the finalizers
+// that Go queued run (runPendingFinalizers), after the finalizers of its
+// batch. A cleanup of Go's runtime (runtime.AddCleanup), which runs on a
+// goroutine that must not run Python code, calls it to release what C
+// releases in a type's tp_dealloc when the release needs the GIL (the
+// statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
+// of the objects it finds, as it runs their finalizers.
+func finalizerEnqueueAction(wi weak.Pointer[Interpreter], action func(ts *ThreadState)) {
+	interp := wi.Value()
+	if interp == nil {
+		return
+	}
+	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, action: action})
+}
+
+// enqueue appends q to the queue of interp's finalizers and, when the queue
+// was empty, schedules its run on the threads of interp.
+func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	fs.mu.Lock()
 	first := len(fs.queue) == 0
-	fs.queue = append(fs.queue, finQueued{o, seq})
+	fs.queue = append(fs.queue, q)
 	fs.nqueued.Store(int32(len(fs.queue)))
 	fs.mu.Unlock()
 	if first {
@@ -422,7 +455,11 @@ func runPendingFinalizers(ts *ThreadState) int {
 		slices.SortStableFunc(batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
 		for i, q := range batch {
 			batch[i] = finQueued{}
-			finalizeObject(ts, Value{O: q.o})
+			if q.action != nil {
+				q.action(ts)
+			} else {
+				finalizeObject(ts, Value{O: q.o})
+			}
 			n++
 		}
 	}
