@@ -300,9 +300,9 @@ func getlogin_r(name []byte) int {
 
 // getlogin_r_loginuid answers getlogin_r from /proc/self/loginuid: 0 with
 // the name in name; -1 when that file cannot be used (unreadable, not a
-// number, or the user not in the passwd file), so that the caller goes on
-// to utmp; otherwise an error number (ENXIO for a process with no login
-// uid, ERANGE for a name that does not fit in name).
+// number, the uid of a process that has no login uid, or the user not in
+// the passwd file), so that the caller goes on to utmp; otherwise an error
+// number (ERANGE for a name that does not fit in name).
 // orochi: the passwd entry of the uid is the first with that uid in
 // /etc/passwd (the "files" source of NSS); the other sources of
 // nsswitch.conf are left out.
@@ -322,9 +322,10 @@ func getlogin_r_loginuid(name []byte) int {
 	}
 
 	// A process without a login uid has the largest uid_t there; no user
-	// is looked up for it.
+	// is looked up for it, and utmp is asked instead (glibc 2.38 and
+	// later, bug 30235).
 	if uint32(uid) == ^uint32(0) {
-		return int(unix.ENXIO)
+		return -1
 	}
 
 	pw_name, ok := getpwuid_files(uint32(uid))
