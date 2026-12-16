@@ -1,0 +1,343 @@
+//go:build darwin || linux
+
+// Pumping between a Python socket and the memory BIOs of an SSL engine.
+// The engine sees OpenSSL-shaped non-blocking memory transport; this file
+// performs the socket select/recv/send side of _ssl.c's PySSL_select loop.
+
+package vm
+
+import (
+	"errors"
+
+	"golang.org/x/sys/unix"
+)
+
+var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
+
+func (e *sslEngine) socketObject() (*PySocketSockObject, bool) {
+	pyobjPtr := e.pythonObject.Value()
+	if pyobjPtr == nil {
+		return nil, false
+	}
+	obj := sslSocketCast(objectValue(pyobjPtr))
+	sockptr := obj.socketWeak.Value()
+	if sockptr == nil {
+		return nil, false
+	}
+	return cast[PySocketSockObject](sockptr), true
+}
+
+func sslBIOPeek(bio *PySSLMemoryBIO, n int) []byte {
+	bio.mu.Lock()
+	defer bio.mu.Unlock()
+	pending := sslBIOPendingLocked(bio)
+	if pending < n {
+		n = pending
+	}
+	// Bytes already in a memory BIO are immutable. Appending may replace the
+	// backing array but never modifies this prefix, so the pump can borrow it
+	// until sslBIODiscard consumes it.
+	return bio.buf[bio.off : bio.off+n]
+}
+
+func sslBIODiscard(bio *PySSLMemoryBIO, n int) {
+	bio.mu.Lock()
+	sslBIOConsumeLocked(bio, n)
+	bio.mu.Unlock()
+}
+
+func sslBIOWriteBytes(bio *PySSLMemoryBIO, data []byte) {
+	bio.mu.Lock()
+	if !bio.eofWritten {
+		bio.buf = append(bio.buf, data...)
+		bio.generation++
+		sslMemoryBIOSignal(bio)
+	}
+	bio.mu.Unlock()
+}
+
+func sslBIOWriteEOF(bio *PySSLMemoryBIO) {
+	bio.mu.Lock()
+	if !bio.eofWritten {
+		bio.eofWritten = true
+		bio.generation++
+		sslMemoryBIOSignal(bio)
+	}
+	bio.mu.Unlock()
+}
+
+func sslBIOLen(bio *PySSLMemoryBIO) int {
+	bio.mu.Lock()
+	n := sslBIOPendingLocked(bio)
+	bio.mu.Unlock()
+	return n
+}
+
+func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
+	save := PyEval_SaveThread(ts)
+	n := libc_send(ts, get_sock_fd(sock), data, 0)
+	errno := GET_SOCK_ERROR(ts)
+	PyEval_RestoreThread(save)
+	return n, errno
+}
+
+func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
+	save := PyEval_SaveThread(ts)
+	n := libc_recv(ts, get_sock_fd(sock), data, 0)
+	errno := GET_SOCK_ERROR(ts)
+	PyEval_RestoreThread(save)
+	return n, errno
+}
+
+func sslErrnoIsWouldBlock(errno int) bool {
+	return errno == int(unix.EAGAIN) || errno == int(unix.EWOULDBLOCK)
+}
+
+func sslRaisePumpOSError(ts *ThreadState, errno int) {
+	if errno == 0 {
+		errno = int(unix.EIO)
+	}
+	PyErr_SetFromErrno(ts, PyExc_OSError, errno)
+}
+
+// sslPumpRecordNeed reports how many more bytes complete the TLS record
+// being accumulated in pumpBuf: first the 5-byte record header, then the
+// payload the header announces.
+func sslPumpRecordNeed(pumpBuf []byte) int {
+	if len(pumpBuf) < 5 {
+		return 5 - len(pumpBuf)
+	}
+	total := 5 + int(pumpBuf[3])<<8 + int(pumpBuf[4])
+	if total <= len(pumpBuf) {
+		return 0
+	}
+	return total - len(pumpBuf)
+}
+
+// sslPumpCompleteRecord returns pumpBuf as a complete TLS record, or nil if
+// more bytes are needed.
+func sslPumpCompleteRecord(pumpBuf []byte) []byte {
+	if len(pumpBuf) < 5 {
+		return nil
+	}
+	total := 5 + int(pumpBuf[3])<<8 + int(pumpBuf[4])
+	if len(pumpBuf) < total {
+		return nil
+	}
+	return pumpBuf
+}
+
+func sslRaisePumpTimeout(ts *ThreadState, kind sslOpKind, wantWrite bool) {
+	if kind == sslOpHandshake {
+		PyErr_SetString(ts, PyExc_TimeoutError, "_ssl.c:1064: The handshake operation timed out")
+		return
+	}
+	what := "read"
+	if kind == sslOpWrite || wantWrite {
+		what = "write"
+	}
+	PyErr_SetString(ts, PyExc_TimeoutError, "The "+what+" operation timed out")
+}
+
+func sslRaiseSocketGone(ts *ThreadState, closed bool) {
+	state := ssl_get_state(ts)
+	msg := "Underlying socket connection gone"
+	if closed {
+		msg = "Underlying socket has been closed."
+	}
+	if state != nil {
+		PyErr_SetString(ts, sslErrorType(state, state.PySSLErrorObject), msg)
+	}
+}
+
+// waitForSocketOp is the socket-backed counterpart of waitForOp. It pumps
+// ciphertext from the outgoing memory BIO to the socket and ciphertext from
+// the socket into the incoming memory BIO until the TLS operation finishes,
+// the socket timeout expires, or a non-blocking socket would block.
+func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
+	sock, ok := e.socketObject()
+	if !ok {
+		sslRaiseSocketGone(ts, false)
+		return sslOpResult{err: errSSLPumpRaised}, true
+	}
+	timeout := sock.sock_timeout
+	hasTimeout := timeout > 0
+	var deadline PyTime_t
+	if hasTimeout {
+		deadline = _PyDeadline_Init(timeout)
+	}
+	remaining := timeout
+	buf := make([]byte, 65536)
+
+	for {
+		if get_sock_fd(sock) == INVALID_SOCKET {
+			sslRaiseSocketGone(ts, true)
+			return sslOpResult{err: errSSLPumpRaised}, true
+		}
+
+		// Send all ciphertext the engine has produced so far. Keep unsent
+		// bytes in the BIO, so a WANT_WRITE retry continues exactly there.
+		writeBlocked := false
+		for sslBIOLen(e.transport.outbio) != 0 {
+			data := sslBIOPeek(e.transport.outbio, 16384)
+			sslEngineDebugf("pump send len=%d", len(data))
+			n, errno := sslRawSend(ts, sock, data)
+			sslEngineDebugf("pump sent n=%d errno=%d", n, errno)
+			if n > 0 {
+				sslBIODiscard(e.transport.outbio, n)
+			}
+			if n == len(data) {
+				continue
+			}
+			if n < 0 && sslErrnoIsWouldBlock(errno) {
+				writeBlocked = true
+				break
+			}
+			if n < 0 {
+				sslRaisePumpOSError(ts, errno)
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+			writeBlocked = true
+			break
+		}
+
+		select {
+		case <-op.done:
+			if sslBIOLen(e.transport.outbio) == 0 {
+				return op.result, true
+			}
+		default:
+		}
+
+		// inputUnchanged means the engine is blocked for input and no bytes
+		// have been added since it started waiting. If the generation changed,
+		// it is still consuming what was just fed and will signal again.
+		// Only an operation that itself consumes input may wait on the
+		// socket's read side here: a concurrent SSL_read commonly has the
+		// input engine parked while an SSL_write on another thread merely
+		// flushes ciphertext, and a blocking recv in the writer would
+		// deadlock the pair (GH-137583-shaped concurrency).
+		needRead := watchInput && e.inputUnchanged()
+		readBlocked := false
+		// Feed the engine one TLS record at a time, and only when it has
+		// consumed everything fed so far, in every socket mode. OpenSSL's
+		// socket BIO reads exactly the ciphertext of the record being
+		// processed when read-ahead is off, as CPython leaves it: the
+		// header, then the length the header announces. Bytes after that
+		// record stay in the socket, so the cleartext a peer sends right
+		// after close_notify is left for the caller of unwrap() (CPython's
+		// _ssl__SSLSocket_shutdown_impl relies on this), and select() still
+		// reports records the engine has not reached yet, which
+		// non-blocking event loops (asyncore) rely on to call SSL_read again.
+		if needRead && sslBIOLen(e.transport.inbio) != 0 {
+			needRead = false
+		}
+		feeding := false
+		if needRead {
+			if e.pumpMu.TryLock() {
+				feeding = true
+			} else {
+				needRead = false
+			}
+		}
+		if feeding {
+			if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
+				sslBIOWriteBytes(e.transport.inbio, rec)
+				e.pumpBuf = e.pumpBuf[:0]
+				e.pumpMu.Unlock()
+				continue
+			}
+			need := sslPumpRecordNeed(e.pumpBuf)
+			if need > len(buf) {
+				need = len(buf)
+			}
+			sslEngineDebugf("pump recv try")
+			n, errno := sslRawRecv(ts, sock, buf[:need])
+			sslEngineDebugf("pump recv n=%d errno=%d", n, errno)
+			if n > 0 {
+				e.pumpBuf = append(e.pumpBuf, buf[:n]...)
+				if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
+					sslBIOWriteBytes(e.transport.inbio, rec)
+					e.pumpBuf = e.pumpBuf[:0]
+				}
+				e.pumpMu.Unlock()
+				continue
+			}
+			if n == 0 {
+				if len(e.pumpBuf) != 0 {
+					sslBIOWriteBytes(e.transport.inbio, e.pumpBuf)
+					e.pumpBuf = e.pumpBuf[:0]
+				}
+				sslBIOWriteEOF(e.transport.inbio)
+				e.pumpMu.Unlock()
+				continue
+			}
+			e.pumpMu.Unlock()
+			if sslErrnoIsWouldBlock(errno) {
+				readBlocked = true
+			} else {
+				sslRaisePumpOSError(ts, errno)
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+		}
+
+		if timeout == 0 && (writeBlocked || (needRead && readBlocked)) {
+			sslEngineDebugf("pump nonblock out=%d writeblocked=%v needread=%v readblocked=%v waiting=%v", sslBIOLen(e.transport.outbio), writeBlocked, needRead, readBlocked, e.inputWaiting.Load())
+			return sslOpResult{wantWrite: writeBlocked || sslBIOLen(e.transport.outbio) != 0}, false
+		}
+		if hasTimeout {
+			remaining = _PyDeadline_Get(deadline)
+			if remaining <= 0 {
+				sslRaisePumpTimeout(ts, op.kind, writeBlocked)
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+		}
+
+		if writeBlocked || sslBIOLen(e.transport.outbio) != 0 {
+			res := internal_select(ts, sock, 1, remaining, 0)
+			if res == 1 {
+				sslRaisePumpTimeout(ts, op.kind, true)
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+			if res < 0 {
+				if CHECK_ERRNO(ts, EINTR) && PyErr_CheckSignals(ts) != 0 {
+					return sslOpResult{err: errSSLPumpRaised}, true
+				}
+				sslRaisePumpOSError(ts, GET_SOCK_ERROR(ts))
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+			continue
+		}
+		if needRead && readBlocked {
+			res := internal_select(ts, sock, 0, remaining, 0)
+			if res == 1 {
+				sslRaisePumpTimeout(ts, op.kind, false)
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+			if res < 0 {
+				if CHECK_ERRNO(ts, EINTR) && PyErr_CheckSignals(ts) != 0 {
+					return sslOpResult{err: errSSLPumpRaised}, true
+				}
+				sslRaisePumpOSError(ts, GET_SOCK_ERROR(ts))
+				return sslOpResult{err: errSSLPumpRaised}, true
+			}
+			continue
+		}
+
+		// The engine is computing, consuming freshly fed input, or about to
+		// produce output. Wait for one of its state transitions. Python
+		// callbacks still run on this thread, as in the memory-BIO path.
+		save := PyEval_SaveThread(ts)
+		select {
+		case <-op.done:
+			PyEval_RestoreThread(save)
+		case <-e.inputWaitCh:
+			PyEval_RestoreThread(save)
+		case <-e.outputWaitCh:
+			PyEval_RestoreThread(save)
+		case req := <-e.callbackCh:
+			PyEval_RestoreThread(save)
+			e.handleSNICallback(ts, req)
+		}
+	}
+}

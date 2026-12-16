@@ -1,0 +1,511 @@
+package vm
+
+// Differential tests of _ssl over SSLObject and MemoryBIO. The programs use
+// only localhost-independent memory transport and the certificates of
+// CPython's test suite. Outputs avoid the implementation-dependent cipher
+// ordering of crypto/tls and OpenSSL.
+
+import (
+	"runtime"
+	"testing"
+	"time"
+)
+
+const sslTestCertbase = "../../third_party/cpython-src/Lib/test/certdata"
+
+const sslMemoryTestPrelude = `import ssl, os, gc, weakref
+base = '../../third_party/cpython-src/Lib/test/certdata'
+def contexts(version=None):
+    sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sc.load_cert_chain(os.path.join(base, 'keycert3.pem'))
+    cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    cc.check_hostname = False
+    cc.verify_mode = ssl.CERT_NONE
+    if version is not None:
+        sc.minimum_version = sc.maximum_version = version
+        cc.minimum_version = cc.maximum_version = version
+    return cc, sc
+
+def pair(version=None):
+    cc, sc = contexts(version)
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_side=False, server_hostname='localhost')
+    s = sc.wrap_bio(si, so, server_side=True)
+    return c, s, ci, co, si, so
+
+def pump(c, s, ci, co, si, so):
+    cdone = sdone = False
+    for step in range(200):
+        for obj, outp, other, isclient in ((c, co, si, True), (s, so, ci, False)):
+            if (isclient and not cdone) or (not isclient and not sdone):
+                try:
+                    obj.do_handshake()
+                    if isclient: cdone = True
+                    else: sdone = True
+                except ssl.SSLWantReadError:
+                    pass
+            if outp.pending:
+                other.write(outp.read(outp.pending))
+        if cdone and sdone:
+            return True
+    return False
+
+def show(label, f):
+    try:
+        print(label, 'OK', repr(f()))
+    except Exception as e:
+        print(label, 'EXC', type(e).__name__, str(e), repr(e.args))
+`
+
+func TestSSLMemoryBIOArgsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `import ssl
+def show(label, f):
+    try:
+        print(label, 'OK', repr(f()))
+    except Exception as e:
+        print(label, 'EXC', type(e).__name__, str(e), repr(e.args))
+show('ctor1', lambda: ssl.MemoryBIO(1))
+show('ctorkw', lambda: ssl.MemoryBIO(x=1))
+b = ssl.MemoryBIO()
+for label, f in [
+    ('readnone', lambda: b.read(None)),
+    ('readstr', lambda: b.read('x')),
+    ('readneg', lambda: b.read(-1)),
+    ('read0', lambda: b.read(0)),
+    ('readbig', lambda: b.read(2**70)),
+    ('writeint', lambda: b.write(1)),
+    ('writestr', lambda: b.write('x')),
+    ('writebytes', lambda: b.write(b'x')),
+    ('writemvslice', lambda: (lambda bb: (bb.write(memoryview(bytearray(b'abc'))[:2]), bb.pending, bb.read(10)))(ssl.MemoryBIO())),
+    ('readafter', lambda: b.read(10)),
+    ('eofwrite', lambda: (b.write_eof(), b.write(b'x'))),
+    ('eofread', lambda: b.read(1)),
+]:
+    show(label, f)
+print('final', b.pending, b.eof)
+`)
+}
+
+func TestSSLObjectPreHandshakeSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+c, s, ci, co, si, so = pair()
+show('read0', lambda: c.read(0))
+show('readneg', lambda: c.read(-1))
+show('readbuf0', lambda: c.read(0, bytearray()))
+show('readstr', lambda: c.read('x'))
+show('readnonebuf', lambda: c.read(1, None))
+show('writeempty', lambda: c.write(b''))
+show('cipher', lambda: c.cipher())
+show('version', lambda: c.version())
+show('pending', lambda: c.pending())
+show('compression', lambda: c.compression())
+show('alpn', lambda: c.selected_alpn_protocol())
+show('cb', lambda: c.get_channel_binding())
+show('cbwrong', lambda: c.get_channel_binding('x'))
+show('peer', lambda: c.getpeercert())
+show('peerbin', lambda: c.getpeercert(True))
+show('vchain', lambda: c.get_verified_chain())
+show('shared', lambda: c.shared_ciphers())
+print('sessiontype', type(c.session).__name__)
+show('sessreuse', lambda: c.session_reused)
+print('ctxsame', c.context is c.context)
+show('owner', lambda: c.owner)
+`)
+}
+
+func TestSSLMemoryHandshakeDataSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+c, s, ci, co, si, so = pair(ssl.TLSVersion.TLSv1_2)
+print('handshake', pump(c, s, ci, co, si, so))
+print('meta', c.version(), s.version(), c.server_side, s.server_side, c.server_hostname, s.server_hostname)
+print('peerkeys', sorted(c.getpeercert()), len(c.getpeercert(True)))
+print('chains', len(c.get_verified_chain()), len(c.get_unverified_chain()), len(s.get_verified_chain()), len(s.get_unverified_chain()))
+print('write', c.write(b'hello'))
+si.write(co.read(co.pending))
+print('beforefeed-pending', s.pending())
+print('read2', s.read(2), s.pending())
+print('readrest', s.read(10), s.pending())
+print('writeback', s.write(b'xy'))
+ci.write(so.read(so.pending))
+buf = bytearray(b'ZZZZZ')
+print('readbuf', c.read(5, buf), buf)
+`)
+}
+
+func TestSSLMemoryReadSizeChangesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+c, s, ci, co, si, so = pair()
+print('handshake', pump(c, s, ci, co, si, so))
+c.write(b'hello')
+try:
+    s.read(5)
+except Exception as e:
+    print('first', type(e).__name__)
+si.write(co.read(co.pending))
+print('second2', s.read(2), s.pending())
+print('third', s.read(10), s.pending())
+`)
+}
+
+func TestSSLMemoryShutdownAndEOFSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+c, s, ci, co, si, so = pair()
+print('handshake', pump(c, s, ci, co, si, so))
+for obj, outp, other, label in ((c, co, si, 'c'), (s, so, ci, 's')):
+    for i in range(3):
+        try:
+            r = obj.unwrap()
+            print(label, 'unwrap', i, r)
+            break
+        except ssl.SSLWantReadError:
+            print(label, 'want', i)
+        if outp.pending:
+            other.write(outp.read(outp.pending))
+# A clean close makes subsequent reads SSLZeroReturnError.
+for obj, label in ((c, 'c'), (s, 's')):
+    try:
+        obj.read(1)
+    except Exception as e:
+        print(label, 'read', type(e).__name__, str(e), repr(e.args))
+# A ragged EOF is SSLEOFError.
+c, s, ci, co, si, so = pair()
+print('handshake2', pump(c, s, ci, co, si, so))
+si.write_eof()
+try:
+    s.read(1)
+except Exception as e:
+    print('ragged', type(e).__name__, str(e), repr(e.args))
+`)
+}
+
+func TestSSLDecodeCertSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `import ssl, os
+base = '../../third_party/cpython-src/Lib/test/certdata'
+for name in ('keycert3.pem', 'allsans.pem', 'idnsans.pem', 'nosan.pem', 'nokia.pem'):
+    try:
+        print(name, repr(ssl._ssl._test_decode_cert(os.path.join(base, name))))
+    except Exception as e:
+        print(name, type(e).__name__, str(e))
+`)
+}
+
+func TestSSLVerificationErrorSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+cc, sc = contexts()
+sc.load_verify_locations(os.path.join(base, 'pycacert.pem'))
+cc.verify_mode = ssl.CERT_REQUIRED
+cc.load_verify_locations(os.path.join(base, 'pycacert.pem'))
+# keycert.pem is self-signed; keycert3 with a wrong hostname is a hostname error.
+for cert, host in (('keycert.pem', 'localhost'), ('keycert3.pem', 'wronghost')):
+    sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sc.load_cert_chain(os.path.join(base, cert))
+    cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    cc.verify_mode = ssl.CERT_REQUIRED
+    cc.load_verify_locations(os.path.join(base, 'pycacert.pem'))
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_side=False, server_hostname=host)
+    s = sc.wrap_bio(si, so, server_side=True)
+    ce = se = None
+    for step in range(100):
+        for obj, outp, other, isclient in ((c, co, si, True), (s, so, ci, False)):
+            try:
+                obj.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            except Exception as e:
+                if isclient: ce = e
+                else: se = e
+            if outp.pending:
+                try: other.write(outp.read(outp.pending))
+                except Exception: pass
+        if ce and se: break
+    print(cert, type(ce).__name__, str(ce), ce.verify_code, repr(ce.verify_message), ce.library, ce.reason)
+    print(cert, 'server', type(se).__name__)
+`)
+}
+
+func TestSSLSessionAndGCsameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+c, s, ci, co, si, so = pair()
+print('handshake', pump(c, s, ci, co, si, so))
+sess = c.session
+print('session0', type(sess).__name__, len(sess.id), sess.has_ticket, sess.ticket_lifetime_hint, sess.timeout)
+print('eqhash', sess == c.session, end=' ')
+try:
+    hash(sess)
+except Exception as e:
+    print(type(e).__name__, str(e))
+c.write(b'x'); si.write(co.read(co.pending)); s.read(1)
+s.write(b'y'); ci.write(so.read(so.pending)); c.read(1)
+sess = c.session
+print('session1', len(sess.id), sess.has_ticket, sess.ticket_lifetime_hint, sess.timeout)
+obj = contexts()[0].wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO())
+ref = weakref.ref(obj)
+low = obj._sslobj
+print('owner', low.owner is obj)
+del obj
+gc.collect()
+print('weakowner', ref() is None, low.owner)
+`)
+}
+
+func TestSSLWrapBIOArgsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `import ssl
+cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+cc.check_hostname = False
+cc.verify_mode = ssl.CERT_NONE
+sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+def mb(): return ssl.MemoryBIO()
+def show(label, f):
+    try:
+        r = f()
+        print(label, 'OK', type(r).__name__)
+    except Exception as e:
+        print(label, 'EXC', type(e).__name__, str(e))
+for label, f in [
+ ('noargs', lambda: cc._wrap_bio()),
+ ('one', lambda: cc._wrap_bio(mb())),
+ ('two', lambda: cc._wrap_bio(mb(), mb())),
+ ('five', lambda: cc._wrap_bio(mb(), mb(), False, 'x', None)),
+ ('badin', lambda: cc._wrap_bio(None, mb(), False)),
+ ('badout', lambda: cc._wrap_bio(mb(), None, False)),
+ ('badside', lambda: cc._wrap_bio(mb(), mb(), 'x')),
+ ('badhnint', lambda: cc._wrap_bio(mb(), mb(), False, 1)),
+ ('hnbytes', lambda: cc._wrap_bio(mb(), mb(), False, b'x')),
+ ('hnunicode', lambda: cc._wrap_bio(mb(), mb(), False, 'é')),
+ ('emptyhn', lambda: cc._wrap_bio(mb(), mb(), False, '')),
+ ('dothn', lambda: cc._wrap_bio(mb(), mb(), False, '.x')),
+ ('dup', lambda: cc._wrap_bio(mb(), mb(), False, server_side=False)),
+ ('badkw', lambda: cc._wrap_bio(mb(), mb(), False, z=1)),
+ ('serverclientctx', lambda: cc._wrap_bio(mb(), mb(), True)),
+ ('clientserverctx', lambda: sc._wrap_bio(mb(), mb(), False)),
+]: show(label, f)
+`)
+}
+
+const sslOneByteProgram = sslMemoryTestPrelude + `
+def pump1(c, s, ci, co, si, so):
+    cdone = sdone = False
+    for step in range(20000):
+        for obj, outp, other, isclient in ((c, co, si, True), (s, so, ci, False)):
+            if (isclient and not cdone) or (not isclient and not sdone):
+                try:
+                    obj.do_handshake()
+                    if isclient: cdone = True
+                    else: sdone = True
+                except ssl.SSLWantReadError:
+                    pass
+            if outp.pending:
+                other.write(outp.read(1))
+        if cdone and sdone and not co.pending and not so.pending:
+            return True
+    return False
+
+def feed1(outp, other):
+    while outp.pending:
+        other.write(outp.read(1))
+
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    c, s, ci, co, si, so = pair(version)
+    print('handshake', version, pump1(c, s, ci, co, si, so), c.version(), s.version())
+    print('cwrite', c.write(b'client'))
+    feed1(co, si)
+    print('sread', s.read(6))
+    print('swrite', s.write(b'server'))
+    feed1(so, ci)
+    print('cread', c.read(6))
+`
+
+func TestSSLEngineOneByteFeedingSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslOneByteProgram)
+}
+
+func sslTestGoroutines() int {
+	runtime.GC()
+	for i := 0; i < 20; i++ {
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+	return runtime.NumGoroutine()
+}
+
+func TestSSLEngineLeavesNoGoroutine(t *testing.T) {
+	// The first embedded interpreter can create long-lived runtime service
+	// goroutines. Warm that baseline up, then measure complete handshakes.
+	_, _, status := runOrochi("import ssl\n")
+	if status != 0 {
+		t.Fatalf("ssl import status %d", status)
+	}
+	before := sslTestGoroutines()
+	out, errout, status := runOrochi(sslOneByteProgram + "\n" + sslSocketTestPrelude + `
+cs, ss = socket_pair()
+print('sockhandshake', threaded_handshake(cs, ss))
+cs.write(b'x')
+print('sockread', ss.read(1))
+cs.close(); ss.close()
+`)
+	if status != 0 {
+		t.Fatalf("status %d\nstdout:\n%s\nstderr:\n%s", status, out, errout)
+	}
+	after := sslTestGoroutines()
+	if after != before {
+		t.Fatalf("goroutines before=%d after=%d", before, after)
+	}
+}
+
+const sslSocketTestPrelude = `import ssl, socket, os, threading, select
+base = '../../third_party/cpython-src/Lib/test/certdata'
+def sock_contexts():
+    sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sc.load_cert_chain(os.path.join(base, 'keycert3.pem'))
+    cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    cc.check_hostname = False
+    cc.verify_mode = ssl.CERT_NONE
+    return cc, sc
+
+def socket_pair(make_version=None):
+    cc, sc = sock_contexts()
+    if make_version is not None:
+        cc.minimum_version = cc.maximum_version = make_version
+        sc.minimum_version = sc.maximum_version = make_version
+    a, b = socket.socketpair()
+    ss = sc.wrap_socket(b, server_side=True, do_handshake_on_connect=False)
+    cs = cc.wrap_socket(a, server_hostname='localhost', do_handshake_on_connect=False)
+    return cs, ss
+
+def threaded_handshake(cs, ss):
+    errors = []
+    def server():
+        try: ss.do_handshake()
+        except Exception as e: errors.append(('server', type(e).__name__, str(e)))
+    t = threading.Thread(target=server)
+    t.start()
+    try: cs.do_handshake()
+    except Exception as e: errors.append(('client', type(e).__name__, str(e)))
+    t.join(2)
+    return errors, t.is_alive()
+
+def show(label, f):
+    try: print(label, 'OK', repr(f()))
+    except Exception as e: print(label, 'EXC', type(e).__name__, str(e), repr(e.args))
+`
+
+func TestSSLSocketBlockingSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+cs, ss = socket_pair(ssl.TLSVersion.TLSv1_2)
+print('handshake', threaded_handshake(cs, ss))
+show('cwrite', lambda: cs.write(b'hello'))
+print('sread', ss.read(5))
+show('swrite', lambda: ss.write(b'world'))
+print('cread', cs.read(5))
+print('meta', cs.version(), ss.version(), cs.server_side, ss.server_side, cs.server_hostname, ss.server_hostname, cs.pending(), ss.pending())
+print('peerkeys', sorted(cs.getpeercert()), len(cs.getpeercert(True)))
+cs.close(); ss.close()
+`)
+}
+
+func TestSSLSocketNonblockingAndTimeoutsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+cc, sc = sock_contexts()
+a, b = socket.socketpair(); a.setblocking(False); b.setblocking(False)
+ss = sc.wrap_socket(b, server_side=True, do_handshake_on_connect=False)
+cs = cc.wrap_socket(a, server_hostname='localhost', do_handshake_on_connect=False)
+cd = sd = False; seq = []
+for i in range(1000):
+    for obj, label in ((cs, 'c'), (ss, 's')):
+        if (label == 'c' and cd) or (label == 's' and sd): continue
+        try:
+            obj.do_handshake(); seq.append(label + 'done')
+            cd = cd or label == 'c'; sd = sd or label == 's'
+        except ssl.SSLWantReadError: seq.append(label + 'r')
+        except ssl.SSLWantWriteError: seq.append(label + 'w')
+    if cd and sd: break
+    select.select([cs, ss], [cs, ss], [], 0.01)
+print('nonblock', cd, sd, ''.join(x[1] for x in seq), len(seq))
+cs.close(); ss.close()
+
+cc, sc = sock_contexts()
+a, b = socket.socketpair(); a.settimeout(0.05)
+cs = cc.wrap_socket(a, server_hostname='localhost', do_handshake_on_connect=False)
+show('handtimeout', lambda: cs.do_handshake())
+cs.close(); b.close()
+
+cs, ss = socket_pair()
+print('setup', threaded_handshake(cs, ss))
+cs.settimeout(0.05)
+show('readtimeout', lambda: cs.read(1))
+cs.close(); ss.close()
+`)
+}
+
+func TestSSLSocketWriteWouldBlockSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+cs, ss = socket_pair()
+print('setup', threaded_handshake(cs, ss))
+cs.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+ss.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+cs.setblocking(False)
+data = b'x' * 65536
+try:
+    cs.write(data)
+    print('nonblocking-write', 'completed')
+except Exception as e:
+    print('nonblocking-write', type(e).__name__, str(e))
+cs.close(); ss.close()
+
+cs, ss = socket_pair()
+print('setup2', threaded_handshake(cs, ss))
+cs.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+ss.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+cs.settimeout(0.05)
+try:
+    cs.write(data)
+    print('timeout-write', 'completed')
+except Exception as e:
+    print('timeout-write', type(e).__name__, str(e), repr(e.args))
+cs.close(); ss.close()
+`)
+}
+
+func TestSSLSocketShutdownCleartextSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+cs, ss = socket_pair()
+print('setup', threaded_handshake(cs, ss))
+out = []
+def server_unwrap():
+    r = ss.unwrap()
+    out.append(('unwrap', r is ss, ss.recv(3)))
+t = threading.Thread(target=server_unwrap)
+t.start()
+rc = cs.unwrap()
+print('cunwrap', rc is cs)
+print('clearsend', cs.send(b'abc'))
+t.join(2)
+print('serverout', out, t.is_alive())
+cs.close(); ss.close()
+`)
+}
+
+func TestSSLSocketRaggedEOFSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+for suppress in (True, False):
+    cc, sc = sock_contexts()
+    listener = socket.socket()
+    listener.bind(('127.0.0.1', 0))
+    listener.listen()
+    def server():
+        raw, _ = listener.accept()
+        server_ssl = sc.wrap_socket(raw, server_side=True)
+        server_ssl.close()
+        listener.close()
+    t = threading.Thread(target=server)
+    t.start()
+    cs = cc.wrap_socket(socket.create_connection(listener.getsockname()), server_hostname='localhost', suppress_ragged_eofs=suppress)
+    t.join(2)
+    try:
+        print('ragged', suppress, repr(cs.read(1)))
+    except Exception as e:
+        print('ragged', suppress, type(e).__name__, str(e), repr(e.args))
+    cs.close()
+`)
+}

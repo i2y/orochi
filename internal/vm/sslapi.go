@@ -1,0 +1,358 @@
+// Informational methods of _ssl sockets and context callback attributes.
+
+package vm
+
+import (
+	"crypto/rand"
+	"crypto/tls"
+	"time"
+)
+
+func sslConnectionState(obj *PySSLSocket) tls.ConnectionState {
+	if obj.engine == nil {
+		return tls.ConnectionState{}
+	}
+	obj.engine.stateMu.Lock()
+	st := obj.engine.state
+	obj.engine.stateMu.Unlock()
+	return st
+}
+
+func sslSocketGetPeerCert(ts *ThreadState, self Value, binary bool) Value {
+	obj := sslSocketCast(self)
+	st := sslConnectionState(obj)
+	if !st.HandshakeComplete {
+		PyErr_SetString(ts, PyExc_ValueError, "handshake not done yet")
+		return NULL
+	}
+	if len(st.PeerCertificates) == 0 {
+		return Py_None
+	}
+	cert := st.PeerCertificates[0]
+	if binary {
+		return PyBytes_FromStringAndSize(string(cert.Raw))
+	}
+	ctx := sslContextCast(obj.ctxValue)
+	if ctx.verifyMode == pySslCertNone {
+		d := PyDict_New()
+		return d
+	}
+	return sslDecodeCertificate(ts, cert)
+}
+
+// sslSocketGetVerifiedChain is get_verified_chain: the chain
+// ssl_verify_internal built (SSL_get0_verified_chain), also when the
+// verification failed; None when the peer's certificate was not verified.
+func sslSocketGetVerifiedChain(ts *ThreadState, self Value) Value {
+	obj := sslSocketCast(self)
+	obj.engine.stateMu.Lock()
+	chain := obj.engine.verifiedChain
+	obj.engine.stateMu.Unlock()
+	if chain == nil {
+		return Py_None
+	}
+	lst := PyList_New(len(chain))
+	for i, cert := range chain {
+		PyList_SET_ITEM(lst, i, sslNewCertificate(ts, cert))
+	}
+	return lst.value()
+}
+
+func sslSocketGetUnverifiedChain(ts *ThreadState, self Value) Value {
+	st := sslConnectionState(sslSocketCast(self))
+	if len(st.PeerCertificates) == 0 {
+		return Py_None
+	}
+	lst := PyList_New(len(st.PeerCertificates))
+	for i, cert := range st.PeerCertificates {
+		PyList_SET_ITEM(lst, i, sslNewCertificate(ts, cert))
+	}
+	return lst.value()
+}
+
+func sslCipherByID(id uint16) (sslCipherInfo, bool) {
+	for _, c := range sslCipherCatalog {
+		if c.id == id {
+			return c, true
+		}
+	}
+	return sslCipherInfo{}, false
+}
+
+func sslCipherTuple(ts *ThreadState, c sslCipherInfo) Value {
+	bits := c.bits
+	protocol := c.protocol
+	if protocol == "TLSv1.0" {
+		protocol = "TLSv1"
+	}
+	return PyTuple_Pack(PyUnicode_FromString(c.name), PyUnicode_FromString(protocol), MakeInt(int64(bits)))
+}
+
+func sslSocketCipher(ts *ThreadState, self Value) Value {
+	st := sslConnectionState(sslSocketCast(self))
+	if !st.HandshakeComplete || st.CipherSuite == 0 {
+		return Py_None
+	}
+	c, ok := sslCipherByID(st.CipherSuite)
+	if !ok {
+		return Py_None
+	}
+	return sslCipherTuple(ts, c)
+}
+
+func sslSocketSharedCiphers(ts *ThreadState, self Value) Value {
+	obj := sslSocketCast(self)
+	if !obj.serverSide || obj.engine == nil {
+		return Py_None
+	}
+	obj.engine.stateMu.Lock()
+	ids := append([]uint16(nil), obj.engine.clientCiphers...)
+	obj.engine.stateMu.Unlock()
+	if len(ids) == 0 {
+		return Py_None
+	}
+	// SSL_get_shared_ciphers intersects what the client offered with what
+	// the server has enabled, keeping the client's preference order. TLS 1.3
+	// suites are always enabled on both sides. A nil serverCipherIDs means
+	// the server accepts crypto/tls's default TLS 1.2 suite set, which is
+	// the same universe the client side of this implementation offers.
+	enabled := obj.engine.serverCipherIDs
+	vals := make([]Value, 0, len(ids))
+	for _, id := range ids {
+		c, ok := sslCipherByID(id)
+		if !ok {
+			continue
+		}
+		if c.protocol != "TLSv1.3" && enabled != nil && !enabled[id] {
+			continue
+		}
+		vals = append(vals, sslCipherTuple(ts, c))
+	}
+	lst := PyList_New(len(vals))
+	for i, v := range vals {
+		PyList_SET_ITEM(lst, i, v)
+	}
+	return lst.value()
+}
+
+func sslSocketVersion(ts *ThreadState, self Value) Value {
+	st := sslConnectionState(sslSocketCast(self))
+	if !st.HandshakeComplete {
+		return Py_None
+	}
+	switch st.Version {
+	case tls.VersionTLS12:
+		return PyUnicode_FromString("TLSv1.2")
+	case tls.VersionTLS13:
+		return PyUnicode_FromString("TLSv1.3")
+	default:
+		return Py_None
+	}
+}
+
+func sslSocketSelectedALPN(ts *ThreadState, self Value) Value {
+	st := sslConnectionState(sslSocketCast(self))
+	if !st.HandshakeComplete || st.NegotiatedProtocol == "" {
+		return Py_None
+	}
+	return PyUnicode_FromString(st.NegotiatedProtocol)
+}
+
+func sslSocketCompression(ts *ThreadState, self Value) Value {
+	return Py_None
+}
+
+func sslSocketGetChannelBinding(ts *ThreadState, self Value, cbtype string) Value {
+	if cbtype != "tls-unique" {
+		PyErr_Format(ts, PyExc_ValueError, "'%s' channel binding type not implemented", cbtype)
+		return NULL
+	}
+	st := sslConnectionState(sslSocketCast(self))
+	if !st.HandshakeComplete || st.Version == tls.VersionTLS13 || len(st.TLSUnique) == 0 {
+		return Py_None
+	}
+	return PyBytes_FromStringAndSize(string(st.TLSUnique))
+}
+
+func sslSocketVerifyClientPostHandshake(ts *ThreadState, self Value) Value {
+	PyErr_SetString(ts, PyExc_NotImplementedError, "Post-handshake auth is not supported by your OpenSSL version.")
+	return NULL
+}
+
+func sslSocketSessionSet(ts *ThreadState, obj, value Value, closure any) int {
+	self := sslSocketCast(obj)
+	if value.IsNULL() {
+		// orochi: CPython dereferences the NULL of a deletion here
+		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		return -1
+	}
+	if !Py_IS_TYPE(value, &PySSLSessionType) {
+		PyErr_SetString(ts, PyExc_TypeError, "Value is not a SSLSession.")
+		return -1
+	}
+	sess := sslSessionCast(value)
+	if !sess.ctxValue.IsNULL() && sess.ctxValue.O != self.ctxValue.O {
+		PyErr_SetString(ts, PyExc_ValueError, "Session refers to a different SSLContext.")
+		return -1
+	}
+	if self.serverSide {
+		PyErr_SetString(ts, PyExc_ValueError, "Cannot set session for server-side SSLSocket.")
+		return -1
+	}
+	if self.engine != nil && sslConnectionState(self).HandshakeComplete {
+		PyErr_SetString(ts, PyExc_ValueError, "Cannot set session after handshake.")
+		return -1
+	}
+	self.sessionValue = value
+	if self.engine != nil && self.engine.sessionCache != nil {
+		self.engine.sessionCache.setPending(sess.goState)
+	}
+	return 0
+}
+
+func sslSocketSessionReusedGet(ts *ThreadState, obj Value, closure any) Value {
+	self := sslSocketCast(obj)
+	st := sslConnectionState(self)
+	return PyBool_FromLong(st.DidResume)
+}
+
+func sslMakeSessionObject(ts *ThreadState, obj *PySSLSocket) Value {
+	v := PyType_GenericAlloc(ts, &PySSLSessionType, 0)
+	if v.IsNULL() {
+		return NULL
+	}
+	s := sslSessionCast(v)
+	s.ctxValue = obj.ctxValue
+	s.time = time.Now().Unix()
+	s.timeout = 7200
+	s.ticketLifetimeHint = 0
+	if obj.engine != nil && obj.engine.sessionCache != nil {
+		s.goState = obj.engine.sessionCache.getLatest()
+	}
+	s.hasTicket = false
+	if s.goState != nil {
+		ticket, _, _ := s.goState.ResumptionState()
+		s.hasTicket = len(ticket) != 0
+		if s.hasTicket {
+			s.ticketLifetimeHint = 7200
+		}
+		if len(ticket) >= 32 {
+			s.id = append([]byte(nil), ticket[:32]...)
+		}
+	}
+	st := sslConnectionState(obj)
+	if st.DidResume && !obj.sessionValue.IsNULL() && Py_IS_TYPE(obj.sessionValue, &PySSLSessionType) {
+		if prior := sslSessionCast(obj.sessionValue); len(prior.id) != 0 {
+			s.id = append([]byte(nil), prior.id...)
+		}
+	}
+	if obj.serverSide && st.HandshakeComplete {
+		// OpenSSL exposes a server session id. crypto/tls uses stateless tickets
+		// and does not expose its internal identity; report a stable per-object
+		// random-looking id rather than the TLS finished message.
+		if len(obj.sessionID) == 0 {
+			id := make([]byte, 32)
+			if _, err := rand.Read(id); err == nil {
+				obj.sessionID = id
+			}
+		}
+		s.id = append([]byte(nil), obj.sessionID...)
+	}
+	return v
+}
+
+func sslContextSNICallbackGet(ts *ThreadState, obj Value, closure any) Value {
+	v := sslContextCast(obj).sniCallback
+	if v.IsNULL() {
+		return Py_None
+	}
+	return v
+}
+
+// sslContextSNICallbackSet is _ssl__SSLContext_sni_callback_set_impl.
+func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) int {
+	ctx := sslContextCast(obj)
+	if ctx.protocol == pySslVersionTLSClient {
+		PyErr_SetString(ts, PyExc_ValueError, "sni_callback cannot be set on TLS_CLIENT context")
+		return -1
+	}
+	// A deleted attribute (NULL) is not callable, and not None.
+	if value.IsNULL() || !PyCallable_Check(value) {
+		ctx.sniCallback = NULL
+		if value.IsNULL() || !Is(value, Py_None) {
+			PyErr_SetString(ts, PyExc_TypeError, "not a callable object")
+			return -1
+		}
+		return 0
+	}
+	ctx.sniCallback = value
+	return 0
+}
+
+func sslContextKeylogFilenameGet(ts *ThreadState, obj Value, closure any) Value {
+	ctx := sslContextCast(obj)
+	if ctx.keylogFilename.IsNULL() {
+		return Py_None
+	}
+	return ctx.keylogFilename
+}
+
+// sslContextKeylogFilenameSet is _PySSLContext_set_keylog_filename.
+func sslContextKeylogFilenameSet(ts *ThreadState, obj, value Value, closure any) int {
+	ctx := sslContextCast(obj)
+	if value.IsNULL() {
+		// orochi: CPython passes the NULL of a deletion to Py_fopen
+		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		return -1
+	}
+	// Reset variables and callback first
+	ctx.keylogFilename = NULL
+	if ctx.keylogFile != nil {
+		ctx.keylogFile.Close()
+		ctx.keylogFile = nil
+	}
+	if Is(value, Py_None) {
+		// None disables the callback
+		return 0
+	}
+	// Py_fopen() also checks that arg is of proper type.
+	f, _ := Py_fopen(ts, value, "a")
+	if f == nil {
+		return -1
+	}
+	ctx.keylogFilename = value
+	// Write a header for seekable, empty files (this excludes pipes).
+	if st, err := f.Stat(); err == nil && st.Mode().IsRegular() && st.Size() == 0 {
+		_, _ = f.WriteString("# TLS secrets log file, generated by OpenSSL / Python\n")
+	}
+	ctx.keylogFile = f
+	return 0
+}
+
+// sslContextMsgCallbackGet is _PySSLContext_get_msg_callback.
+func sslContextMsgCallbackGet(ts *ThreadState, obj Value, closure any) Value {
+	ctx := sslContextCast(obj)
+	if ctx.msgCallback.IsNULL() {
+		return Py_None
+	}
+	return ctx.msgCallback
+}
+
+// sslContextMsgCallbackSet is _PySSLContext_set_msg_callback. The callback is
+// stored and returned by the getter, but never called: crypto/tls has no hook
+// that reports the handshake messages (OpenSSL's SSL_CTX_set_msg_callback), so
+// there is nothing to call it with.
+func sslContextMsgCallbackSet(ts *ThreadState, obj, value Value, closure any) int {
+	ctx := sslContextCast(obj)
+	ctx.msgCallback = NULL
+	if !value.IsNULL() && Is(value, Py_None) {
+		return 0
+	}
+	// A deleted attribute (NULL) is not callable.
+	if value.IsNULL() || !PyCallable_Check(value) {
+		PyErr_SetString(ts, PyExc_TypeError, "not a callable object")
+		return -1
+	}
+	ctx.msgCallback = value
+	return 0
+}

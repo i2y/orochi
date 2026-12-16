@@ -1,0 +1,23 @@
+//go:build !darwin && !linux
+
+package vm
+
+import "errors"
+
+// Minimal socket-module stand-ins for platforms where socketmodule.go is
+// not built. socket_get_state is nil there, so _wrap_socket rejects every
+// object before touching a file descriptor.
+type PySocketSockObject struct{ Object }
+
+type socket_state struct{ sock_type *TypeObject }
+
+func socket_get_state(ts *ThreadState) *socket_state { return nil }
+
+var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
+
+// Windows does not have orochi's socket module yet, so a socket-backed SSL
+// object cannot be created there. This stub keeps _ssl itself portable.
+func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
+	PyErr_SetString(ts, PyExc_NotImplementedError, "socket-backed SSL is not supported on this platform")
+	return sslOpResult{err: errSSLPumpRaised}, true
+}

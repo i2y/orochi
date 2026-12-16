@@ -1,0 +1,1299 @@
+// The TLS engine of _ssl: crypto/tls over memory BIOs.
+//
+// TLS operations run on short-lived operation goroutines because tls.Conn is
+// synchronous while OpenSSL's memory-BIO API is not. At most one input
+// operation and one output operation per connection can exist. Their results
+// are retained until the Python call that continues the operation collects
+// them, so no plaintext is lost across SSLWantReadError retries. Python
+// callbacks are never invoked on those goroutines: the goroutine blocks on a
+// response channel and the Python thread that is waiting for the operation
+// performs the callback with the GIL held.
+
+package vm
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"weak"
+)
+
+type sslOpKind int
+
+const (
+	sslOpNone sslOpKind = iota
+	sslOpHandshake
+	sslOpRead
+	sslOpShutdown
+	sslOpWrite
+)
+
+type sslOpResult struct {
+	n         int
+	data      []byte
+	err       error
+	state     tls.ConnectionState
+	wantWrite bool
+}
+
+type sslPendingOp struct {
+	kind   sslOpKind
+	done   chan struct{}
+	result sslOpResult
+}
+
+type sslOpTask struct {
+	op *sslPendingOp
+	fn func() sslOpResult
+}
+
+type sslOpSlot struct {
+	mu           sync.Mutex
+	op           *sslPendingOp
+	task         *sslOpTask
+	workerActive bool
+	signal       chan struct{}
+}
+
+const sslOpWorkerIdleTimeout = time.Millisecond
+
+// runWorker executes one operation slot's tasks. It stays alive briefly after
+// each task because adjacent SSL_read/SSL_write calls commonly consume one TLS
+// record apiece; starting a goroutine for every record dominated localhost
+// throughput. The idle timeout keeps the worker bounded even when its Python
+// object is dropped without close.
+func (s *sslOpSlot) waitForTask() (*sslOpTask, bool) {
+	timer := time.NewTimer(sslOpWorkerIdleTimeout)
+	for {
+		select {
+		case <-s.signal:
+			s.mu.Lock()
+			task := s.task
+			if task != nil {
+				s.task = nil
+				s.mu.Unlock()
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				return task, true
+			}
+			s.mu.Unlock()
+		case <-timer.C:
+			s.mu.Lock()
+			if s.task == nil {
+				s.workerActive = false
+				s.mu.Unlock()
+				return nil, false
+			}
+			task := s.task
+			s.task = nil
+			s.mu.Unlock()
+			return task, true
+		}
+	}
+}
+
+func (s *sslOpSlot) runWorker(first *sslOpTask) {
+	for task := first; task != nil; {
+		op := task.op
+		sslEngineDebugf("op start %d", op.kind)
+		op.result = task.fn()
+		sslEngineDebugf("op done %d err=%v n=%d", op.kind, op.result.err, op.result.n)
+		close(op.done)
+
+		var ok bool
+		task, ok = s.waitForTask()
+		if !ok {
+			return
+		}
+	}
+}
+
+func (s *sslOpSlot) getOrStart(kind sslOpKind, fn func() sslOpResult) (*sslPendingOp, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.op != nil {
+		return s.op, s.op.kind == kind
+	}
+	op := &sslPendingOp{kind: kind, done: make(chan struct{})}
+	s.op = op
+	task := &sslOpTask{op: op, fn: fn}
+	if s.workerActive {
+		s.task = task
+		select {
+		case s.signal <- struct{}{}:
+		default:
+		}
+		return op, true
+	}
+	if s.signal == nil {
+		s.signal = make(chan struct{}, 1)
+	}
+	s.workerActive = true
+	go s.runWorker(task)
+	return op, true
+}
+
+func (s *sslOpSlot) collect(op *sslPendingOp) sslOpResult {
+	s.mu.Lock()
+	if s.op == op {
+		s.op = nil
+	}
+	s.mu.Unlock()
+	return op.result
+}
+
+func (s *sslOpSlot) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.op != nil
+}
+
+func sslEngineDebugf(format string, args ...any) {
+	if os.Getenv("SSLENGINEDEBUG") != "" {
+		fmt.Fprintf(os.Stderr, "SSLENGINE "+format+"\n", args...)
+	}
+}
+
+type sslMemoryTransport struct {
+	inbio  *PySSLMemoryBIO
+	outbio *PySSLMemoryBIO
+	engine *sslEngine
+
+	closed    chan struct{}
+	closeOnce sync.Once
+	eofHit    atomic.Bool
+}
+
+func (t *sslMemoryTransport) inputGeneration() uint64 {
+	t.inbio.mu.Lock()
+	generation := t.inbio.generation
+	t.inbio.mu.Unlock()
+	return generation
+}
+
+func (t *sslMemoryTransport) Read(p []byte) (int, error) {
+	for {
+		t.inbio.mu.Lock()
+		if sslBIOPendingLocked(t.inbio) != 0 {
+			sslEngineDebugf("read have %d", sslBIOPendingLocked(t.inbio))
+			n := copy(p, t.inbio.buf[t.inbio.off:])
+			sslBIOConsumeLocked(t.inbio, n)
+			t.inbio.mu.Unlock()
+			return n, nil
+		}
+		eof := t.inbio.eofWritten
+		generation := t.inbio.generation
+		t.inbio.mu.Unlock()
+		if eof {
+			t.eofHit.Store(true)
+			return 0, io.EOF
+		}
+		if t.engine != nil {
+			sslEngineDebugf("read wait gen=%d", generation)
+			t.engine.inputWaitGen.Store(generation)
+			t.engine.inputWaiting.Store(true)
+			t.engine.signalInputWait()
+		}
+		select {
+		case <-t.inbio.notify:
+			sslEngineDebugf("read notify")
+			if t.engine != nil {
+				t.engine.inputWaiting.Store(false)
+				t.engine.signalInputWait()
+			}
+		case <-t.closed:
+			if t.engine != nil {
+				t.engine.inputWaiting.Store(false)
+			}
+			return 0, net.ErrClosed
+		}
+	}
+}
+
+func (t *sslMemoryTransport) Write(p []byte) (int, error) {
+	sslEngineDebugf("write %d", len(p))
+	t.outbio.mu.Lock()
+	defer t.outbio.mu.Unlock()
+	if t.outbio.eofWritten {
+		return 0, io.ErrClosedPipe
+	}
+	t.outbio.buf = append(t.outbio.buf, p...)
+	if t.engine != nil && t.engine.outputWaitCh != nil {
+		select {
+		case t.engine.outputWaitCh <- struct{}{}:
+		default:
+		}
+	}
+	return len(p), nil
+}
+
+func (t *sslMemoryTransport) Close() error {
+	t.closeOnce.Do(func() { close(t.closed) })
+	return nil
+}
+
+type sslNetAddr string
+
+func (a sslNetAddr) Network() string { return "memory" }
+func (a sslNetAddr) String() string  { return string(a) }
+
+func (t *sslMemoryTransport) LocalAddr() net.Addr                { return sslNetAddr("local") }
+func (t *sslMemoryTransport) RemoteAddr() net.Addr               { return sslNetAddr("remote") }
+func (t *sslMemoryTransport) SetDeadline(tm time.Time) error     { return nil }
+func (t *sslMemoryTransport) SetReadDeadline(tm time.Time) error { return nil }
+func (t *sslMemoryTransport) SetWriteDeadline(tm time.Time) error {
+	return nil
+}
+
+type sslSNICallbackRequest struct {
+	serverName string
+	response   chan sslSNICallbackResponse
+}
+
+type sslSNICallbackResponse struct {
+	config *tls.Config
+	err    error
+}
+
+type sslClientSessionCache struct {
+	mu      sync.Mutex
+	engine  *sslEngine
+	pending *tls.ClientSessionState
+	latest  *tls.ClientSessionState
+}
+
+func (c *sslClientSessionCache) Get(key string) (*tls.ClientSessionState, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending == nil {
+		return nil, false
+	}
+	return c.pending, true
+}
+
+func (c *sslClientSessionCache) Put(key string, cs *tls.ClientSessionState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cs == nil {
+		c.pending = nil
+		c.latest = nil
+		return
+	}
+	c.latest = cs
+}
+
+func (c *sslClientSessionCache) setPending(cs *tls.ClientSessionState) {
+	c.mu.Lock()
+	c.pending = cs
+	c.mu.Unlock()
+}
+
+func (c *sslClientSessionCache) getLatest() *tls.ClientSessionState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.latest
+}
+
+type sslEngine struct {
+	conn      *tls.Conn
+	transport *sslMemoryTransport
+
+	input  sslOpSlot
+	output sslOpSlot
+
+	inputWaiting atomic.Bool
+	inputWaitGen atomic.Uint64
+	inputWaitCh  chan struct{}
+	outputWaitCh chan struct{}
+	callbackCh   chan *sslSNICallbackRequest
+	hasSocket    bool
+
+	pythonObject weak.Pointer[Object]
+	contextValue Value
+	serverSide   bool
+	hostname     string
+
+	plainMu       sync.Mutex
+	plain         []byte
+	plainOff      int
+	afterPlainErr error
+
+	pumpMu  sync.Mutex
+	pumpBuf []byte
+
+	stateMu          sync.Mutex
+	state            tls.ConnectionState
+	verifiedChain    []*x509.Certificate // SSL_get0_verified_chain, nil for NULL
+	verifyResult     int                 // SSL_get_verify_result
+	sessionCache     *sslClientSessionCache
+	clientCiphers    []uint16
+	serverCipherIDs  map[uint16]bool
+	shutdownSent     bool
+	handshakeStarted bool
+}
+
+func (e *sslEngine) signalInputWait() {
+	select {
+	case e.inputWaitCh <- struct{}{}:
+	default:
+	}
+}
+
+func sslTLSVersion(v int) uint16 {
+	switch v {
+	case pyProtoTLSv1_2:
+		return tls.VersionTLS12
+	case pyProtoTLSv1_3:
+		return tls.VersionTLS13
+	default:
+		return 0
+	}
+}
+
+func sslALPNProtocols(wire []byte) []string {
+	var out []string
+	for len(wire) != 0 {
+		n := int(wire[0])
+		wire = wire[1:]
+		if len(wire) < n {
+			break
+		}
+		out = append(out, string(wire[:n]))
+		wire = wire[n:]
+	}
+	return out
+}
+
+func sslNamedCurve(name string) (tls.CurveID, bool) {
+	switch name {
+	case "prime256v1":
+		return tls.CurveP256, true
+	case "secp384r1":
+		return tls.CurveP384, true
+	case "secp521r1":
+		return tls.CurveP521, true
+	case "X25519":
+		return tls.X25519, true
+	}
+	return 0, false
+}
+
+func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide bool, hostname string, forSNI bool) *tls.Config {
+	ctx := sslContextCast(ctxv)
+	ctx.mu.Lock()
+	protocol := ctx.protocol
+	minv, maxv := ctx.minVersion, ctx.maxVersion
+	verifyMode := ctx.verifyMode
+	checkHostname := ctx.checkHostname
+	hostFlags := ctx.hostFlags
+	cipherRule := ctx.cipherString
+	alpn := append([]byte(nil), ctx.alpnWire...)
+	certs := append([]tls.Certificate(nil), ctx.certificates...)
+	hasCert := ctx.hasCertificate
+	ecdhCurve := ctx.ecdhCurve
+	store := ctx.store
+	verifyFlags := ctx.verifyFlags
+	secLevel := ctx.securityLevel
+	keylog := ctx.keylogFile
+	sni := ctx.sniCallback
+	ticketKey := ctx.sessionTicketKey
+	ctx.mu.Unlock()
+
+	minWire, maxWire := sslTLSVersion(minv), sslTLSVersion(maxv)
+	if ctx.options&sslOpNoTLSv1_2 != 0 && minWire == tls.VersionTLS12 {
+		minWire = tls.VersionTLS13
+	}
+	if ctx.options&sslOpNoTLSv1_3 != 0 && maxWire == tls.VersionTLS13 {
+		maxWire = tls.VersionTLS12
+	}
+	cfg := &tls.Config{
+		MinVersion:                  minWire,
+		MaxVersion:                  maxWire,
+		NextProtos:                  sslALPNProtocols(alpn),
+		DynamicRecordSizingDisabled: true,
+	}
+	if keylog != nil {
+		cfg.KeyLogWriter = keylog
+	}
+	if minv == pyProtoMaximumSupported {
+		cfg.MinVersion = 0
+	}
+	if maxv == pyProtoMaximumSupported {
+		cfg.MaxVersion = 0
+	}
+	if ids := sslSelectCiphers(cipherRule); len(ids) != 0 {
+		cfg.CipherSuites = nil
+		for _, c := range ids {
+			if c.goName != "" {
+				cfg.CipherSuites = append(cfg.CipherSuites, c.id)
+			}
+		}
+		if len(cfg.CipherSuites) == 0 {
+			cfg.CipherSuites = nil
+		}
+	}
+	if hasCert {
+		cfg.Certificates = certs
+		if !serverSide {
+			// OpenSSL presents the configured client certificate whenever
+			// the server asks for one. crypto/tls instead suppresses a
+			// chain that does not match the server's acceptable-CA list,
+			// which changes which alert a STRICT server sends back.
+			cert := certs[len(certs)-1]
+			cfg.GetClientCertificate = func(info *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				return &cert, nil
+			}
+		}
+	}
+	if ecdhCurve != "" {
+		if id, ok := sslNamedCurve(ecdhCurve); ok {
+			cfg.CurvePreferences = []tls.CurveID{id}
+		}
+	}
+	if serverSide {
+		if len(cfg.CipherSuites) != 0 {
+			ids := make(map[uint16]bool, len(cfg.CipherSuites))
+			for _, id := range cfg.CipherSuites {
+				ids[id] = true
+			}
+			e.serverCipherIDs = ids
+		} else {
+			e.serverCipherIDs = nil
+		}
+		cfg.SessionTicketKey = ticketKey
+		// SSL_VERIFY_PEER asks for a client certificate and
+		// SSL_VERIFY_FAIL_IF_NO_PEER_CERT requires one; the certificate
+		// is verified by ssl_verify_internal (sslVerifyConnection), and a
+		// failure ends the handshake in either mode
+		// (tls_process_client_certificate). _ssl sets no client CA list.
+		switch verifyMode {
+		case pySslCertNone:
+			cfg.ClientAuth = tls.NoClientCert
+		case pySslCertOptional:
+			cfg.ClientAuth = tls.RequestClientCert
+		case pySslCertRequired:
+			cfg.ClientAuth = tls.RequireAnyClientCert
+		}
+		if verifyMode != pySslCertNone {
+			cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+				return e.verifyConnection(cs, store, sslNewVerifyParam(verifyFlags, true, secLevel, uint32(hostFlags), "", nil), true, "")
+			}
+		}
+		if !forSNI {
+			cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+				e.stateMu.Lock()
+				e.clientCiphers = append([]uint16(nil), hello.CipherSuites...)
+				e.stateMu.Unlock()
+				adjustALPN := func(in *tls.Config) *tls.Config {
+					if len(in.NextProtos) == 0 || len(hello.SupportedProtos) == 0 {
+						return in
+					}
+					for _, serverProto := range in.NextProtos {
+						for _, clientProto := range hello.SupportedProtos {
+							if serverProto == clientProto {
+								return in
+							}
+						}
+					}
+					// OpenSSL's server-side ALPN selection does not make a
+					// lack of overlap fatal; the connection simply has no
+					// selected protocol. crypto/tls is fatal unless ALPN is
+					// disabled for this one connection.
+					clone := in.Clone()
+					clone.NextProtos = nil
+					return clone
+				}
+				if sni.IsNULL() {
+					return adjustALPN(cfg), nil
+				}
+				req := &sslSNICallbackRequest{
+					serverName: hello.ServerName,
+					response:   make(chan sslSNICallbackResponse, 1),
+				}
+				e.callbackCh <- req
+				res := <-req.response
+				if res.config != nil {
+					res.config = adjustALPN(res.config)
+				}
+				return res.config, res.err
+			}
+		}
+	} else {
+		// _ssl_configure_hostname: the SNI extension is sent only for a
+		// server_hostname that a2i_IPADDRESS does not accept as an IP address.
+		if hostname != "" && sslA2iIPADDRESS(hostname) == nil {
+			cfg.ServerName = hostname
+		}
+		// crypto/tls's own verifier is not used: ssl_verify_internal
+		// (sslVerifyConnection) verifies the server's chain against the
+		// context's store, also under CERT_NONE, where a failure does not
+		// end the handshake (tls_post_process_server_certificate).
+		// _ssl_configure_hostname gives the verifier the host name or IP
+		// address only when check_hostname is set.
+		host, ip := "", []byte(nil)
+		if checkHostname && hostname != "" {
+			if ip = sslA2iIPADDRESS(hostname); ip == nil {
+				host = hostname
+			}
+		}
+		param := func() *sslVerifyParam {
+			return sslNewVerifyParam(verifyFlags, false, secLevel, uint32(hostFlags), host, ip)
+		}
+		cfg.InsecureSkipVerify = true
+		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			return e.verifyConnection(cs, store, param(), verifyMode != pySslCertNone, hostname)
+		}
+	}
+	_ = protocol
+	return cfg
+}
+
+func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string, hasHostname bool,
+	inbio, outbio *PySSLMemoryBIO, owner, socketv, session Value) Value {
+
+	ctx := sslContextCast(ctxv)
+	state := ssl_get_state(ts)
+	if serverSide && ctx.protocol == pySslVersionTLSClient {
+		fillAndSetSSLError(ts, state, state.PySSLErrorObject, 0, "Cannot create a server socket with a PROTOCOL_TLS_CLIENT context", "", "", -1, "", 868)
+		return NULL
+	}
+	if !serverSide && ctx.protocol == pySslVersionTLSServer {
+		fillAndSetSSLError(ts, state, state.PySSLErrorObject, 0, "Cannot create a client socket with a PROTOCOL_TLS_SERVER context", "", "", -1, "", 875)
+		return NULL
+	}
+
+	objv := PyType_GenericAlloc(ts, &PySSLSocketType, 0)
+	if objv.IsNULL() {
+		return NULL
+	}
+	obj := sslSocketCast(objv)
+	obj.ctxValue = ctxv
+	if !socketv.IsNULL() && !Is(socketv, Py_None) {
+		obj.socketWeak = weak.Make(socketv.O)
+	}
+	obj.serverSide = serverSide
+	obj.isBIO = socketv.IsNULL() || Is(socketv, Py_None)
+	obj.inbio = inbio
+	obj.outbio = outbio
+	if hasHostname {
+		// _ssl_configure_hostname: disable OpenSSL's special mode with a
+		// leading dot in the host name.
+		if len(hostname) == 0 || hostname[0] == '.' {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"server_hostname cannot be an empty string or start with a leading dot.")
+			return NULL
+		}
+		obj.serverHostname = PyUnicode_FromString(hostname)
+	}
+
+	e := &sslEngine{
+		inputWaitCh:  make(chan struct{}, 1),
+		outputWaitCh: make(chan struct{}, 1),
+		callbackCh:   make(chan *sslSNICallbackRequest, 1),
+		hasSocket:    !socketv.IsNULL() && !Is(socketv, Py_None),
+		pythonObject: weak.Make(objv.O),
+		contextValue: ctxv,
+		serverSide:   serverSide,
+		hostname:     hostname,
+	}
+	transport := &sslMemoryTransport{inbio: inbio, outbio: outbio, engine: e, closed: make(chan struct{})}
+	e.transport = transport
+	cfg := sslBuildTLSConfig(ts, e, ctxv, serverSide, hostname, false)
+	if !serverSide {
+		cache := &sslClientSessionCache{engine: e}
+		e.sessionCache = cache
+		cfg.ClientSessionCache = cache
+	}
+	e.conn = tls.Client(transport, cfg)
+	if serverSide {
+		e.conn = tls.Server(transport, cfg)
+	}
+	obj.engine = e
+	runtime.AddCleanup(objv.O, func(e *sslEngine) {
+		if e != nil && e.transport != nil {
+			_ = e.transport.Close()
+		}
+	}, e)
+	if !Is(owner, Py_None) {
+		if sslSocketOwnerSet(ts, objv, owner, nil) < 0 {
+			return NULL
+		}
+	}
+	if !Is(session, Py_None) {
+		if sslSocketSessionSet(ts, objv, session, nil) < 0 {
+			return NULL
+		}
+	}
+	return objv
+}
+
+// sslHostname is the "es" conversion that clinic's _wrap_socket and _wrap_bio
+// do for server_hostname: PyArg_Parse(hostname_obj, "es", "ascii", &hostname).
+func sslHostname(ts *ThreadState, v Value) (string, bool, bool) {
+	if Is(v, Py_None) {
+		return "", false, true
+	}
+	var hostname string
+	if !PyArg_Parse(ts, v, "es", cstr("ascii"), &hostname) {
+		return "", false, false
+	}
+	return hostname, true, true
+}
+
+func sslNewMemoryBIOForEngine(ts *ThreadState) (*PySSLMemoryBIO, Value) {
+	v := PyType_GenericAlloc(ts, &PySSLMemoryBIOType, 0)
+	if v.IsNULL() {
+		return nil, NULL
+	}
+	bio := sslMemoryBIOCast(v)
+	bio.notify = make(chan struct{}, 1)
+	return bio, v
+}
+
+// sslContextWrapBIO is _ssl__SSLContext__wrap_bio_impl.
+func sslContextWrapBIO(ts *ThreadState, self Value, incoming, outgoing *PySSLMemoryBIO, serverSide bool,
+	hostnameObj, owner, session Value) Value {
+	// server_hostname is either None (or absent), or to be encoded as IDNA
+	// A-label (punycode)
+	hostname, hasHostname, ok := sslHostname(ts, hostnameObj)
+	if !ok {
+		return NULL
+	}
+	return sslNewEngine(ts, self, serverSide, hostname, hasHostname, incoming, outgoing, owner, NULL, session)
+}
+
+// sslContextWrapSocket is _ssl__SSLContext__wrap_socket_impl.
+func sslContextWrapSocket(ts *ThreadState, self, sock Value, serverSide bool,
+	hostnameObj, owner, session Value) Value {
+	hostname, hasHostname, ok := sslHostname(ts, hostnameObj)
+	if !ok {
+		return NULL
+	}
+	inbio, inobj := sslNewMemoryBIOForEngine(ts)
+	if inobj.IsNULL() {
+		return NULL
+	}
+	outbio, outobj := sslNewMemoryBIOForEngine(ts)
+	if outobj.IsNULL() {
+		return NULL
+	}
+	return sslNewEngine(ts, self, serverSide, hostname, hasHostname, inbio, outbio, owner, sock, session)
+}
+
+func sslRaiseWantRead(ts *ThreadState, state *sslmoduleState, line int) {
+	fillAndSetSSLError(ts, state, state.PySSLWantReadError, 2, "The operation did not complete (read)", "", "", -1, "", line)
+}
+
+func sslRaiseWantWrite(ts *ThreadState, state *sslmoduleState, line int) {
+	fillAndSetSSLError(ts, state, state.PySSLWantWriteError, 3, "The operation did not complete (write)", "", "", -1, "", line)
+}
+
+type sslCertVerifyError struct {
+	err     error
+	code    int
+	message string
+}
+
+func (e *sslCertVerifyError) Error() string { return e.err.Error() }
+func (e *sslCertVerifyError) Unwrap() error { return e.err }
+
+// verifyConnection is ssl_verify_internal for the peer's chain, run by
+// crypto/tls once the peer's Certificate message has been read: the
+// verified chain and the verify result are kept on the engine whatever the
+// outcome, and with mustVerify a failure ends the handshake with the
+// CERTIFICATE_VERIFY_FAILED error. It runs on crypto/tls's goroutine and
+// touches no Python object.
+//
+// orochi: how this differs from OpenSSL:
+//   - crypto/tls answers every VerifyConnection error with a
+//     bad_certificate alert; OpenSSL picks the alert from the verify error
+//     (ssl_x509err2alert: unknown_ca, certificate_expired,
+//     certificate_revoked, unsupported_certificate, certificate_unknown,
+//     ...). The local side raises the same SSLCertVerificationError; only
+//     the peer sees a different alert.
+//   - crypto/tls parses every peer certificate with x509.ParseCertificate
+//     before this runs, so a certificate that Go's parser refuses (for
+//     example a duplicate extension or certificatePolicies OID) ends the
+//     handshake with "tls: failed to parse certificate" where OpenSSL
+//     would parse it and let the verifier decide.
+func (e *sslEngine) verifyConnection(cs tls.ConnectionState, store *sslX509Store, param *sslVerifyParam, mustVerify bool, serverHostname string) error {
+	if len(cs.PeerCertificates) == 0 || cs.DidResume {
+		// No certificate (a server that asked for an optional one), or a
+		// resumed session, which OpenSSL does not verify again.
+		return nil
+	}
+	peer := make([]*sslX509, len(cs.PeerCertificates))
+	pub := make(map[*sslX509]*x509.Certificate, len(cs.PeerCertificates))
+	for i, c := range cs.PeerCertificates {
+		x := sslX509FromGo(c)
+		if x == nil {
+			// d2i_X509 refuses a certificate Go's parser took: OpenSSL
+			// ends the handshake while reading the Certificate message.
+			return errors.New("tls: ASN1 lib")
+		}
+		peer[i] = x
+		pub[x] = c
+	}
+	res := sslVerifyPeerChain(store, peer, param)
+	chain := make([]*x509.Certificate, len(res.chain))
+	for i, x := range res.chain {
+		chain[i] = sslPublicCertificate(x, pub)
+	}
+	e.stateMu.Lock()
+	e.verifiedChain = chain
+	e.verifyResult = res.code
+	e.stateMu.Unlock()
+	if res.ok || !mustVerify {
+		return nil
+	}
+	// fill_and_set_sslerror's verify message.
+	message := X509_verify_cert_error_string(res.code)
+	switch res.code {
+	case X509_V_ERR_HOSTNAME_MISMATCH:
+		message = fmt.Sprintf("Hostname mismatch, certificate is not valid for '%s'.", serverHostname)
+	case X509_V_ERR_IP_ADDRESS_MISMATCH:
+		message = fmt.Sprintf("IP address mismatch, certificate is not valid for '%s'.", serverHostname)
+	}
+	return &sslCertVerifyError{err: errors.New("certificate verify failed"), code: res.code, message: message}
+}
+
+func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, net.ErrClosed) {
+		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "SSL", "UNEXPECTED_EOF_WHILE_READING", -1, "", line)
+		return
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "SSL", "UNEXPECTED_EOF_WHILE_READING", -1, "", line)
+		return
+	}
+	if errors.Is(err, errSNICallback) {
+		fillAndSetSSLError(ts, state, NULL, 1, "callback failed", "SSL", "CALLBACK_FAILED", -1, "", line)
+		return
+	}
+	var verr *sslCertVerifyError
+	if errors.As(err, &verr) {
+		fillAndSetSSLError(ts, state, state.PySSLCertVerificationError, 1,
+			"certificate verify failed", "SSL", "CERTIFICATE_VERIFY_FAILED", verr.code, verr.message, line)
+		return
+	}
+	msg := err.Error()
+	reason := "SSL_ERROR_SSL"
+	errstr := msg
+	if msg == "tls: client didn't provide a certificate" {
+		errstr = "peer did not return a certificate"
+		reason = "PEER_DID_NOT_RETURN_A_CERTIFICATE"
+	}
+	if msg == "tls: CloseWrite called before handshake complete" {
+		errstr = "shutdown while in init"
+		reason = "SHUTDOWN_WHILE_IN_INIT"
+	}
+	if strings.HasPrefix(msg, "tls: no cipher suite supported by both client and server") {
+		errstr = "no shared cipher"
+		reason = "NO_SHARED_CIPHER"
+	}
+	if strings.Contains(msg, "remote error:") {
+		alertName := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(msg, "remote error: tls:")))
+		alertName = strings.ReplaceAll(alertName, " ", "_")
+		type alertMapping struct {
+			reason string
+			text   string
+		}
+		// Keys are crypto/tls's alert texts, normalized; values are the
+		// reason and error string OpenSSL 3.x reports for the same alert.
+		mappings := map[string]alertMapping{
+			"UNEXPECTED_MESSAGE":              {"TLSV1_ALERT_UNEXPECTED_MESSAGE", "tlsv1 alert unexpected message"},
+			"BAD_RECORD_MAC":                  {"TLSV1_ALERT_BAD_RECORD_MAC", "tlsv1 alert bad record mac"},
+			"DECRYPTION_FAILED":               {"TLSV13_ALERT_DECRYPTION_FAILED", "tlsv13 alert decryption failed"},
+			"RECORD_OVERFLOW":                 {"TLSV1_ALERT_RECORD_OVERFLOW", "tlsv1 alert record overflow"},
+			"DECOMPRESSION_FAILURE":           {"TLSV1_ALERT_DECOMPRESSION_FAILURE", "tlsv1 alert decompression failure"},
+			"HANDSHAKE_FAILURE":               {"SSLV3_ALERT_HANDSHAKE_FAILURE", "ssl/tls alert handshake failure"},
+			"BAD_CERTIFICATE":                 {"SSLV3_ALERT_BAD_CERTIFICATE", "ssl/tls alert bad certificate"},
+			"UNSUPPORTED_CERTIFICATE":         {"SSLV3_ALERT_UNSUPPORTED_CERTIFICATE", "ssl/tls alert unsupported certificate"},
+			"REVOKED_CERTIFICATE":             {"SSLV3_ALERT_CERTIFICATE_REVOKED", "ssl/tls alert certificate revoked"},
+			"EXPIRED_CERTIFICATE":             {"SSLV3_ALERT_CERTIFICATE_EXPIRED", "ssl/tls alert certificate expired"},
+			"UNKNOWN_CERTIFICATE":             {"SSLV3_ALERT_CERTIFICATE_UNKNOWN", "ssl/tls alert certificate unknown"},
+			"ILLEGAL_PARAMETER":               {"SSLV3_ALERT_ILLEGAL_PARAMETER", "ssl/tls alert illegal parameter"},
+			"UNKNOWN_CERTIFICATE_AUTHORITY":   {"TLSV1_ALERT_UNKNOWN_CA", "tlsv1 alert unknown ca"},
+			"ACCESS_DENIED":                   {"TLSV1_ALERT_ACCESS_DENIED", "tlsv1 alert access denied"},
+			"ERROR_DECODING_MESSAGE":          {"TLSV1_ALERT_DECODE_ERROR", "tlsv1 alert decode error"},
+			"ERROR_DECRYPTING_MESSAGE":        {"TLSV1_ALERT_DECRYPT_ERROR", "tlsv1 alert decrypt error"},
+			"EXPORT_RESTRICTION":              {"TLSV1_ALERT_EXPORT_RESTRICTION", "tlsv1 alert export restriction"},
+			"PROTOCOL_VERSION_NOT_SUPPORTED":  {"TLSV1_ALERT_PROTOCOL_VERSION", "tlsv1 alert protocol version"},
+			"INSUFFICIENT_SECURITY_LEVEL":     {"TLSV1_ALERT_INSUFFICIENT_SECURITY", "tlsv1 alert insufficient security"},
+			"INTERNAL_ERROR":                  {"TLSV1_ALERT_INTERNAL_ERROR", "tlsv1 alert internal error"},
+			"INAPPROPRIATE_FALLBACK":          {"TLSV1_ALERT_INAPPROPRIATE_FALLBACK", "tlsv1 alert inappropriate fallback"},
+			"USER_CANCELED":                   {"TLSV1_ALERT_USER_CANCELED", "tlsv1 alert user canceled"},
+			"NO_RENEGOTIATION":                {"TLSV1_ALERT_NO_RENEGOTIATION", "tlsv1 alert no renegotiation"},
+			"MISSING_EXTENSION":               {"TLSV13_ALERT_MISSING_EXTENSION", "tlsv13 alert missing extension"},
+			"UNSUPPORTED_EXTENSION":           {"TLSV1_ALERT_UNSUPPORTED_EXTENSION", "tlsv1 alert unsupported extension"},
+			"CERTIFICATE_UNOBTAINABLE":        {"TLSV1_ALERT_CERTIFICATE_UNOBTAINABLE", "tlsv1 alert certificate unobtainable"},
+			"UNRECOGNIZED_NAME":               {"TLSV1_ALERT_UNRECOGNIZED_NAME", "tlsv1 alert unrecognized name"},
+			"BAD_CERTIFICATE_STATUS_RESPONSE": {"TLSV1_ALERT_BAD_CERTIFICATE_STATUS_RESPONSE", "tlsv1 alert bad certificate status response"},
+			"BAD_CERTIFICATE_HASH_VALUE":      {"TLSV1_ALERT_BAD_CERTIFICATE_HASH_VALUE", "tlsv1 alert bad certificate hash value"},
+			"UNKNOWN_PSK_IDENTITY":            {"TLSV1_ALERT_UNKNOWN_PSK_IDENTITY", "tlsv1 alert unknown psk identity"},
+			"CERTIFICATE_REQUIRED":            {"TLSV13_ALERT_CERTIFICATE_REQUIRED", "tlsv13 alert certificate required"},
+			"NO_APPLICATION_PROTOCOL":         {"TLSV1_ALERT_NO_APPLICATION_PROTOCOL", "tlsv1 alert no application protocol"},
+		}
+		if m, ok := mappings[alertName]; ok {
+			reason = m.reason
+			errstr = m.text
+		} else {
+			reason = alertName
+		}
+	}
+	fillAndSetSSLError(ts, state, NULL, 1, errstr, "SSL", reason, -1, "", line)
+}
+
+func (e *sslEngine) plainPendingLocked() int { return len(e.plain) - e.plainOff }
+
+func (e *sslEngine) consumePlainLocked(n int) {
+	e.plainOff += n
+	if e.plainOff == len(e.plain) {
+		e.plain = e.plain[:0]
+		e.plainOff = 0
+	}
+}
+
+func (e *sslEngine) inputUnchanged() bool {
+	return e.inputWaiting.Load() && e.inputWaitGen.Load() == e.transport.inputGeneration()
+}
+
+func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput bool) (sslOpResult, bool) {
+	sslEngineDebugf("wait op kind=%d socket=%v", op.kind, e.hasSocket)
+	if e.hasSocket {
+		return e.waitForSocketOp(ts, op, watchInput)
+	}
+	for {
+		select {
+		case <-op.done:
+			return op.result, true
+		default:
+		}
+		if watchInput && e.inputUnchanged() {
+			sslEngineDebugf("wait pre-want %d", op.kind)
+			return sslOpResult{}, false
+		}
+		save := PyEval_SaveThread(ts)
+		select {
+		case <-op.done:
+			PyEval_RestoreThread(save)
+			return op.result, true
+		case <-e.inputWaitCh:
+			PyEval_RestoreThread(save)
+			sslEngineDebugf("wait input signal %d watch=%v waiting=%v", op.kind, watchInput, e.inputWaiting.Load())
+			if watchInput && e.inputUnchanged() {
+				return sslOpResult{}, false
+			}
+		case req := <-e.callbackCh:
+			PyEval_RestoreThread(save)
+			e.handleSNICallback(ts, req)
+		}
+	}
+}
+
+func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackRequest) {
+	res := sslSNICallbackResponse{err: errSNICallback}
+	ctxv := e.contextValue
+	ctx := sslContextCast(ctxv)
+	cb := ctx.sniCallback
+	if cb.IsNULL() {
+		res.config = nil
+		res.err = nil
+		req.response <- res
+		return
+	}
+	pyobjPtr := e.pythonObject.Value()
+	if pyobjPtr == nil {
+		req.response <- res
+		return
+	}
+	pyobj := objectValue(pyobjPtr)
+	obj := sslSocketCast(pyobj)
+	target := Py_None
+	if owner := obj.ownerWeak.Value(); owner != nil {
+		target = objectValue(owner)
+	} else if obj.ownerWasSet {
+		// OpenSSL's callback bridge fails before entering Python when the
+		// owner object passed to wrap_bio has already died.
+		req.response <- res
+		return
+	} else if sock := obj.socketWeak.Value(); sock != nil {
+		target = objectValue(sock)
+	} else {
+		target = pyobj
+	}
+	name := Py_None
+	if req.serverName != "" {
+		name = PyUnicode_FromString(req.serverName)
+	}
+	callargs := PyTuple_Pack(target, name, ctxv)
+	result := PyObject_CallObject(ts, cb, callargs)
+	if result.IsNULL() {
+		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback %R", cb)
+		req.response <- res
+		return
+	}
+	if Is(result, Py_None) {
+		// The callback customarily assigns sslobj.context. Use the context now
+		// associated with the socket for the rest of the handshake.
+		current := obj.ctxValue
+		res.config = sslBuildTLSConfig(ts, e, current, true, "", true)
+		res.err = nil
+		req.response <- res
+		return
+	}
+	alert := PyLong_AsLongLong(ts, result)
+	if PyErr_Occurred(ts) != nil {
+		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback (result=%R)", result)
+		req.response <- res
+		return
+	}
+	if alert == 0 {
+		current := obj.ctxValue
+		res.config = sslBuildTLSConfig(ts, e, current, true, "", true)
+		res.err = nil
+	}
+	req.response <- res
+}
+
+func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, fn func() sslOpResult) (sslOpResult, bool) {
+	op, compatible := e.input.getOrStart(kind, fn)
+	if !compatible {
+		return sslOpResult{err: errSSLWouldBlock}, false
+	}
+	res, complete := e.waitForOp(ts, op, true)
+	if !complete {
+		return res, false
+	}
+	if errors.Is(res.err, errSSLPumpRaised) {
+		return res, true
+	}
+	return e.input.collect(op), true
+}
+
+var errSSLWouldBlock = errors.New("SSL operation would block")
+var errSNICallback = errors.New("sni callback failed")
+
+func (e *sslEngine) handshakeState() tls.ConnectionState {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	return e.state
+}
+
+func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
+	obj := sslSocketCast(self)
+	e := obj.engine
+	e.stateMu.Lock()
+	e.handshakeStarted = true
+	e.stateMu.Unlock()
+	state := ssl_get_state(ts)
+	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, func() sslOpResult {
+		ctx := sslContextCast(e.contextValue)
+		kind := "connect"
+		good := "connect_good"
+		if e.serverSide {
+			kind = "accept"
+			good = "accept_good"
+		}
+		ctx.mu.Lock()
+		ctx.sessionStats[kind]++
+		ctx.mu.Unlock()
+		err := e.conn.Handshake()
+		st := e.conn.ConnectionState()
+		if err == nil {
+			ctx.mu.Lock()
+			ctx.sessionStats[good]++
+			if e.serverSide && st.DidResume {
+				ctx.sessionStats["hits"]++
+			}
+			ctx.mu.Unlock()
+		}
+		return sslOpResult{err: err, state: st}
+	})
+	if !complete {
+		if res.wantWrite {
+			sslRaiseWantWrite(ts, state, 1082)
+		} else {
+			sslRaiseWantRead(ts, state, 1082)
+		}
+		return NULL
+	}
+	if res.err != nil {
+		if errors.Is(res.err, errSSLPumpRaised) {
+			return NULL
+		}
+		sslRaiseGoError(ts, state, res.err, 1082)
+		return NULL
+	}
+	e.stateMu.Lock()
+	e.state = res.state
+	e.stateMu.Unlock()
+	return Py_None
+}
+
+// sslSocketRead is _ssl__SSLSocket_read_impl; mem is the buffer of the
+// optional buffer argument (hasBuffer).
+func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []byte) Value {
+	obj := sslSocketCast(self)
+	e := obj.engine
+	state := ssl_get_state(ts)
+	buffer := NULL
+	if hasBuffer {
+		buffer = Py_True // only whether there is a buffer matters below
+	}
+	if !hasBuffer && size < 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "size should not be negative")
+		return NULL
+	}
+	if !hasBuffer && size == 0 {
+		return PyBytes_FromStringAndSize("")
+	}
+	if hasBuffer && (size <= 0 || size > len(mem)) {
+		size = len(mem)
+		if size == 0 {
+			return MakeInt(0)
+		}
+	}
+	if size != 0 {
+		e.stateMu.Lock()
+		e.handshakeStarted = true
+		e.stateMu.Unlock()
+	}
+	res, complete := e.runInputOperation(ts, sslOpRead, 2713, func() sslOpResult {
+		if size == 0 {
+			return sslOpResult{state: e.conn.ConnectionState()}
+		}
+		e.plainMu.Lock()
+		if e.plainPendingLocked() != 0 {
+			e.plainMu.Unlock()
+			return sslOpResult{state: e.conn.ConnectionState()}
+		}
+		e.plainMu.Unlock()
+
+		// Read a complete TLS plaintext record. User-visible reads may use a
+		// different size on every retry, so the size must not be part of the
+		// engine operation. Extra plaintext remains in e.plain.
+		buf := make([]byte, 16384)
+		n, err := e.conn.Read(buf)
+		if n > 0 {
+			e.plainMu.Lock()
+			e.plain = append(e.plain, buf[:n]...)
+			if err != nil {
+				e.afterPlainErr = err
+			}
+			e.plainMu.Unlock()
+			err = nil
+		}
+		return sslOpResult{err: err, state: e.conn.ConnectionState()}
+	})
+	if !complete {
+		if res.wantWrite {
+			sslRaiseWantWrite(ts, state, 2713)
+		} else {
+			sslRaiseWantRead(ts, state, 2713)
+		}
+		return NULL
+	}
+	e.stateMu.Lock()
+	e.state = res.state
+	e.stateMu.Unlock()
+
+	var data []byte
+	var dataString string
+	var err error
+	if size != 0 {
+		e.plainMu.Lock()
+		if e.plainPendingLocked() != 0 {
+			n := size
+			if e.plainPendingLocked() < n {
+				n = e.plainPendingLocked()
+			}
+			if buffer.IsNULL() {
+				dataString = string(e.plain[e.plainOff : e.plainOff+n])
+			} else {
+				data = append([]byte(nil), e.plain[e.plainOff:e.plainOff+n]...)
+			}
+			e.consumePlainLocked(n)
+			if e.plainPendingLocked() == 0 {
+				err = e.afterPlainErr
+				e.afterPlainErr = nil
+			}
+		} else {
+			err = res.err
+			if err == nil {
+				err = e.afterPlainErr
+				e.afterPlainErr = nil
+			}
+		}
+		e.plainMu.Unlock()
+	}
+	if err == nil && size != 0 && len(data) == 0 && dataString == "" {
+		// TLS 1.3 post-handshake control records can make crypto/tls finish
+		// a read without producing application data. OpenSSL reports that as
+		// WANT_READ; a zero return is reserved for close_notify.
+		sslRaiseWantRead(ts, state, 2713)
+		return NULL
+	}
+	zeroReturn := errors.Is(err, io.EOF) && !e.transport.eofHit.Load()
+	if zeroReturn && !e.shutdownSent {
+		// A close_notify alert is a clean end of the stream: SSL_read
+		// reports SSL_ERROR_ZERO_RETURN, which SSL_get_shutdown turns into
+		// a zero-length result while our own close_notify is unsent. A bare
+		// transport EOF is the violation below.
+		err = nil
+	}
+	if err != nil {
+		if zeroReturn {
+			fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", 2713)
+			return NULL
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "SSL", "UNEXPECTED_EOF_WHILE_READING", -1, "", 2713)
+		} else if errors.Is(err, errSSLPumpRaised) {
+			return NULL
+		} else {
+			sslRaiseGoError(ts, state, err, 2713)
+		}
+		return NULL
+	}
+	if !buffer.IsNULL() {
+		copy(mem, data)
+		return MakeInt(int64(len(data)))
+	}
+	return PyBytes_FromStringAndSize(dataString)
+}
+
+func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
+	obj := sslSocketCast(self)
+	e := obj.engine
+	state := ssl_get_state(ts)
+	e.stateMu.Lock()
+	e.handshakeStarted = true
+	e.stateMu.Unlock()
+	op, compatible := e.output.getOrStart(sslOpWrite, func() sslOpResult {
+		n, err := e.conn.Write(data)
+		return sslOpResult{n: n, err: err, state: e.conn.ConnectionState()}
+	})
+	if !compatible {
+		sslRaiseWantWrite(ts, state, 2556)
+		return NULL
+	}
+	watchInput := true
+	e.stateMu.Lock()
+	handshakeComplete := e.state.HandshakeComplete
+	e.stateMu.Unlock()
+	if handshakeComplete {
+		// A post-handshake TLS write does not consume input in crypto/tls.
+		// In particular it must not be reported as wanting read merely because
+		// an earlier nonblocking read is still waiting for more input.
+		watchInput = false
+	}
+	res, complete := e.waitForOp(ts, op, watchInput)
+	if !complete {
+		if res.wantWrite {
+			sslRaiseWantWrite(ts, state, 2556)
+		} else {
+			sslRaiseWantRead(ts, state, 2556)
+		}
+		return NULL
+	}
+	if !errors.Is(res.err, errSSLPumpRaised) {
+		res = e.output.collect(op)
+	}
+	e.stateMu.Lock()
+	e.state = res.state
+	e.stateMu.Unlock()
+	if res.err != nil {
+		if errors.Is(res.err, errSSLPumpRaised) {
+			return NULL
+		}
+		sslRaiseGoError(ts, state, res.err, 2556)
+		return NULL
+	}
+	return MakeInt(int64(res.n))
+}
+
+func sslSocketPending(ts *ThreadState, self Value) Value {
+	e := sslSocketCast(self).engine
+	e.plainMu.Lock()
+	n := e.plainPendingLocked()
+	e.plainMu.Unlock()
+	return MakeInt(int64(n))
+}
+
+func sslSocketShutdown(ts *ThreadState, self Value) Value {
+	obj := sslSocketCast(self)
+	e := obj.engine
+	state := ssl_get_state(ts)
+	// Sending close_notify only encrypts into the outgoing memory BIO, so
+	// it cannot block, and crypto/tls serializes it against writers through
+	// the output lock independently of a reader parked in the input engine.
+	// Doing it here rather than inside the input operation matters: a
+	// nonblocking SSL_read commonly leaves the input engine parked when
+	// unwrap starts (asyncio's SSLProtocol always has one), and the peer's
+	// close_notify answer is exactly what un-parks it.
+	if !e.shutdownSent {
+		e.stateMu.Lock()
+		if !e.shutdownSent {
+			if err := e.conn.CloseWrite(); err != nil {
+				e.stateMu.Unlock()
+				sslRaiseGoError(ts, state, err, 2841)
+				return NULL
+			}
+			e.shutdownSent = true
+		}
+		e.stateMu.Unlock()
+	}
+	res, complete := e.runInputOperation(ts, sslOpShutdown, 2841, func() sslOpResult {
+		var err error
+		buf := make([]byte, 1024)
+		for {
+			_, err = e.conn.Read(buf)
+			if err == io.EOF {
+				return sslOpResult{state: e.conn.ConnectionState()}
+			}
+			if err != nil {
+				return sslOpResult{err: err, state: e.conn.ConnectionState()}
+			}
+		}
+	})
+	if !complete {
+		if res.wantWrite {
+			sslRaiseWantWrite(ts, state, 2841)
+		} else {
+			sslRaiseWantRead(ts, state, 2841)
+		}
+		return NULL
+	}
+	if res.err != nil && !errors.Is(res.err, net.ErrClosed) {
+		if errors.Is(res.err, errSSLPumpRaised) {
+			return NULL
+		}
+		sslRaiseGoError(ts, state, res.err, 2841)
+		return NULL
+	}
+	obj.shutdownDone = true
+	if obj.isBIO {
+		return Py_None
+	}
+	if sock := obj.socketWeak.Value(); sock != nil {
+		return objectValue(sock)
+	}
+	return Py_None
+}

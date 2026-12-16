@@ -1,0 +1,1249 @@
+// A port of OpenSSL 3.6's certificate store and its loaders, for _ssl's
+// load_verify_locations, set_default_verify_paths, get_ca_certs and
+// cert_store_stats and for the verifier (sslx509vfy.go):
+//   - crypto/x509/x509_lu.c: the X509_OBJECT stack of an X509_STORE
+//     (x509_object_cmp, x509_store_add, X509_STORE_add_cert,
+//     X509_STORE_add_crl, X509_OBJECT_retrieve_match, x509_object_idx_cnt,
+//     X509_OBJECT_retrieve_by_subject, ossl_x509_store_ctx_get_by_subject,
+//     X509_STORE_CTX_get1_certs and X509_STORE_CTX_get1_crls);
+//   - crypto/x509/by_file.c: X509_load_cert_file_ex, X509_load_crl_file and
+//     X509_load_cert_crl_file_ex, and the default file of by_file_ctrl_ex;
+//   - crypto/x509/by_dir.c: add_cert_dir, get_cert_by_subject_ex and the
+//     default directory of dir_ctrl;
+//   - crypto/x509/x509_d2.c: X509_STORE_set_default_paths_ex;
+//   - crypto/pem/pem_lib.c and pem_info.c: PEM_read_bio_ex (get_name,
+//     get_header_and_data, sanitize_line), PEM_bytes_read_bio (check_pem),
+//     PEM_get_EVP_CIPHER_INFO and PEM_X509_INFO_read_bio_ex;
+//   - crypto/evp/encode.c: EVP_DecodeUpdate and EVP_DecodeFinal;
+//   - crypto/asn1/a_d2i_fp.c: asn1_d2i_read_bio, as d2i_X509_bio reads one
+//     DER object;
+//   - Modules/_ssl.c of CPython: _add_ca_certs.
+// Errors are kept as OpenSSL's error queue keeps them, as far as _ssl looks
+// at them: the library, reason code, reason name and text of the last one.
+//
+// orochi: how this differs from OpenSSL:
+//   - The store sorts its objects with a stable sort. OpenSSL sorts with
+//     the C library's qsort, which is not stable for seven or more objects
+//     on macOS (and on glibc 2.37 and 2.38); there two certificates with
+//     the same subject can end up in either order, which changes the order
+//     get_ca_certs() returns them in and which one is tried first as an
+//     issuer.
+//   - X509_STORE_set_default_paths_ex also adds an X509_LOOKUP_store for
+//     the default store URI; it is not ported, as its default (the
+//     certificate directory) is already searched by the directory lookup.
+//   - The default certificate file and directory are those of a Homebrew
+//     OpenSSL 3 on macOS and of the distribution's bundle on Linux, chosen
+//     when the module needs them (sslOpenSSLDefaultPaths).
+//   - Encrypted PEM blocks (Proc-Type: 4,ENCRYPTED) are refused as if the
+//     pass phrase were wrong (PEM_R_BAD_DECRYPT): no cipher of PEM's
+//     legacy encryption is ported. OpenSSL with no password callback asks
+//     for one on the terminal.
+//   - d2i_X509 failures are reported as ERR_R_NESTED_ASN1_ERROR, or
+//     ASN1_R_FIELD_MISSING for an empty SEQUENCE, the errors OpenSSL's
+//     template decoder leaves last for the common malformed inputs; other
+//     inputs may leave a different ASN1 reason in OpenSSL.
+//   - Private keys in a CA file are checked with Go's parsers (PKCS#8,
+//     PKCS#1 and SEC 1), which do not take every key OpenSSL decodes.
+
+package vm
+
+import (
+	"bytes"
+	"crypto/x509"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// sslOSSLErr is an entry of OpenSSL's error queue as _ssl reports it:
+// library name, ERR_GET_REASON of the code, the reason name CPython's
+// table knows ("" for none) and ERR_reason_error_string.
+type sslOSSLErr struct {
+	lib    string
+	reason int
+	name   string
+	text   string
+}
+
+func (e *sslOSSLErr) Error() string { return e.text }
+
+const sslErrRFlagCommon = 1 << 19
+
+var (
+	errPEMNoStartLine    = &sslOSSLErr{"PEM", 108, "NO_START_LINE", "no start line"}
+	errPEMBadEndLine     = &sslOSSLErr{"PEM", 102, "BAD_END_LINE", "bad end line"}
+	errPEMBadBase64      = &sslOSSLErr{"PEM", 100, "BAD_BASE64_DECODE", "bad base64 decode"}
+	errPEMNotProcType    = &sslOSSLErr{"PEM", 107, "NOT_PROC_TYPE", "not proc type"}
+	errPEMNotEncrypted   = &sslOSSLErr{"PEM", 106, "NOT_ENCRYPTED", "not encrypted"}
+	errPEMShortHeader    = &sslOSSLErr{"PEM", 112, "SHORT_HEADER", "short header"}
+	errPEMNotDekInfo     = &sslOSSLErr{"PEM", 105, "NOT_DEK_INFO", "not dek info"}
+	errPEMBadDecrypt     = &sslOSSLErr{"PEM", 101, "BAD_DECRYPT", "bad decrypt"}
+	errPEMASN1Lib        = &sslOSSLErr{"PEM", sslErrRFlagCommon | 13, "", "ASN1 lib"}
+	errX509PEMLib        = &sslOSSLErr{"X509", sslErrRFlagCommon | 9, "", "PEM lib"}
+	errX509NoCertOrCRL   = &sslOSSLErr{"X509", 136, "NO_CERTIFICATE_OR_CRL_FOUND", "no certificate or crl found"}
+	errX509InvalidDir    = &sslOSSLErr{"X509", 113, "INVALID_DIRECTORY", "invalid directory"}
+	errASN1NotEnoughData = &sslOSSLErr{"ASN1", 142, "NOT_ENOUGH_DATA", "not enough data"}
+	errASN1HeaderTooLong = &sslOSSLErr{"ASN1", 123, "HEADER_TOO_LONG", "header too long"}
+	errASN1NestedASN1    = &sslOSSLErr{"ASN1", sslErrRFlagCommon | 266, "", "nested asn1 error"} // ERR_R_NESTED_ASN1_ERROR
+	errASN1FieldMissing  = &sslOSSLErr{"ASN1", 121, "FIELD_MISSING", "field missing"}
+	errSSLPEMLib         = &sslOSSLErr{"SSL", sslErrRFlagCommon | 9, "", "PEM lib"}
+	errSSLEEKeyTooSmall  = &sslOSSLErr{"SSL", 399, "EE_KEY_TOO_SMALL", "ee key too small"}
+	errSSLCAKeyTooSmall  = &sslOSSLErr{"SSL", 397, "CA_KEY_TOO_SMALL", "ca key too small"}
+)
+
+// sslBIO is a read-only memory or file BIO.
+type sslBIO struct {
+	data   []byte
+	pos    int
+	isFile bool
+}
+
+// gets is BIO_gets(bp, buf, size): at most size-1 octets, up to and
+// including a newline. A file BIO (fgets) reports strlen of what it read.
+func (b *sslBIO) gets(size int) []byte {
+	if b.pos >= len(b.data) {
+		return nil
+	}
+	end := b.pos
+	for end < len(b.data) && end-b.pos < size-1 {
+		end++
+		if b.data[end-1] == '\n' {
+			break
+		}
+	}
+	line := b.data[b.pos:end]
+	b.pos = end
+	if b.isFile {
+		if k := bytes.IndexByte(line, 0); k >= 0 {
+			line = line[:k]
+		}
+	}
+	return line
+}
+
+const (
+	pemLineSize        = 255
+	pemFlagEAYCompat   = 0x2
+	pemBeginStr        = "-----BEGIN "
+	pemEndStr          = "-----END "
+	pemTailStr         = "-----\n"
+	pemStringX509Old   = "X509 CERTIFICATE"
+	pemStringX509      = "CERTIFICATE"
+	pemStringX509Trust = "TRUSTED CERTIFICATE"
+	pemStringX509CRL   = "X509 CRL"
+	pemStringPKCS8     = "ENCRYPTED PRIVATE KEY"
+	pemStringPKCS8Inf  = "PRIVATE KEY"
+)
+
+// sslSanitizeLine is sanitize_line with PEM_FLAG_EAY_COMPATIBLE, which
+// PEM_read_bio uses: strip trailing white space and control characters and
+// end the line with one newline.
+func sslSanitizeLine(line []byte, firstCall bool) []byte {
+	l := append([]byte(nil), line...)
+	if firstCall {
+		if len(l) > 3 && l[0] == 0xEF && l[1] == 0xBB && l[2] == 0xBF {
+			l = l[3:]
+		}
+	}
+	n := len(l) - 1
+	for n >= 0 && l[n] <= ' ' {
+		n--
+	}
+	return append(l[:n+1], '\n')
+}
+
+// sslPEMGetName is get_name.
+func sslPEMGetName(bp *sslBIO) (string, error) {
+	first := true
+	for {
+		raw := bp.gets(pemLineSize)
+		if len(raw) == 0 {
+			return "", errPEMNoStartLine
+		}
+		line := sslSanitizeLine(raw, first)
+		first = false
+		s := string(line)
+		/* Allow leading empty or non-matching lines. */
+		if strings.HasPrefix(s, pemBeginStr) && len(s) >= len(pemTailStr) && strings.HasSuffix(s, pemTailStr) {
+			if len(s)-len(pemTailStr) < len(pemBeginStr) {
+				continue
+			}
+			name := s[len(pemBeginStr) : len(s)-len(pemTailStr)]
+			// The C string ends at a NUL.
+			if k := strings.IndexByte(name, 0); k >= 0 {
+				name = name[:k]
+			}
+			return name, nil
+		}
+	}
+}
+
+// sslPEMGetHeaderAndData is get_header_and_data: the header and the
+// base64 text of the block called name. err nil with ok false is a failure
+// that leaves no error.
+func sslPEMGetHeaderAndData(bp *sslBIO, name string) (header, data []byte, err error, ok bool) {
+	const (
+		maybeHeader = iota
+		inHeader
+		postHeader
+	)
+	var headerB, dataB []byte
+	tmp := &headerB
+	gotHeader := maybeHeader
+	end := false
+	partial := false
+	for {
+		raw := bp.gets(pemLineSize)
+		if len(raw) == 0 {
+			return nil, nil, errPEMBadEndLine, false
+		}
+		prevPartial := partial
+		partial = len(raw) == pemLineSize-1 && raw[pemLineSize-2] != '\n'
+		if gotHeader == maybeHeader && bytes.IndexByte(raw, ':') >= 0 {
+			gotHeader = inHeader
+		}
+		line := sslSanitizeLine(raw, false)
+
+		/* Check for end of header. */
+		if line[0] == '\n' {
+			if !prevPartial {
+				if gotHeader == postHeader {
+					/* Another blank line is an error. */
+					return nil, nil, errPEMBadEndLine, false
+				}
+				gotHeader = postHeader
+				tmp = &dataB
+			}
+			continue
+		}
+
+		/* Check for end of stream (which means there is no header). */
+		if bytes.HasPrefix(line, []byte(pemEndStr)) {
+			p := string(line[len(pemEndStr):])
+			if !strings.HasPrefix(p, name) || !strings.HasPrefix(p[len(name):], pemTailStr) {
+				return nil, nil, errPEMBadEndLine, false
+			}
+			if gotHeader == maybeHeader {
+				headerB, dataB = dataB, headerB
+			}
+			break
+		} else if end {
+			/* Malformed input; short line not at end of data. */
+			return nil, nil, errPEMBadEndLine, false
+		}
+		*tmp = append(*tmp, line...)
+		if gotHeader == postHeader {
+			/* 65 includes the trailing newline */
+			if len(line) > 65 {
+				return nil, nil, nil, false
+			}
+			if len(line) < 65 {
+				end = true
+			}
+		}
+	}
+	return headerB, dataB, nil, true
+}
+
+// sslBase64Class is conv_ascii2bin of crypto/evp/encode.c: the value of a
+// base64 digit (and 0 for '='), or one of the classes below.
+const (
+	b64WS    = 0xE0
+	b64EOLN  = 0xF0
+	b64CR    = 0xF1
+	b64EOF   = 0xF2
+	b64Error = 0xFF
+)
+
+func sslConvASCII2Bin(c byte) int {
+	switch {
+	case c&0x80 != 0:
+		return b64Error
+	case c >= 'A' && c <= 'Z':
+		return int(c - 'A')
+	case c >= 'a' && c <= 'z':
+		return int(c-'a') + 26
+	case c >= '0' && c <= '9':
+		return int(c-'0') + 52
+	case c == '+':
+		return 62
+	case c == '/':
+		return 63
+	case c == '=':
+		return 0
+	case c == '\t' || c == ' ':
+		return b64WS
+	case c == '\n':
+		return b64EOLN
+	case c == '\r':
+		return b64CR
+	case c == '-':
+		return b64EOF
+	}
+	return b64Error
+}
+
+func sslB64NotBase64(v int) bool { return v|0x13 == 0xF3 }
+
+// sslEVPDecode is EVP_DecodeInit, one EVP_DecodeUpdate over in and
+// EVP_DecodeFinal: the decoded octets, ok false where either fails.
+func sslEVPDecode(in []byte) ([]byte, bool) {
+	var d []byte
+	eof := 0
+	var out []byte
+	block := func() bool {
+		// evp_decodeblock_int over the saved digits, with eof pad
+		// characters at the end
+		if len(d)%4 != 0 {
+			return false
+		}
+		for k := 0; k+4 <= len(d); k += 4 {
+			v := [4]int{}
+			for j := 0; j < 4; j++ {
+				v[j] = sslConvASCII2Bin(d[k+j])
+			}
+			n := v[0]<<18 | v[1]<<12 | v[2]<<6 | v[3]
+			out = append(out, byte(n>>16), byte(n>>8), byte(n))
+		}
+		pad := 0
+		if len(d) > 0 && d[len(d)-1] == '=' {
+			pad++
+			if len(d) > 1 && d[len(d)-2] == '=' {
+				pad++
+			}
+		}
+		decoded := len(d)/4*3 - pad
+		if decoded == 0 && eof > 0 {
+			return false
+		}
+		out = out[:len(out)-pad]
+		d = d[:0]
+		return true
+	}
+	seof := false
+	for _, c := range in {
+		v := sslConvASCII2Bin(c)
+		if v == b64Error {
+			return nil, false
+		}
+		if c == '=' {
+			eof++
+		} else if eof > 0 && !sslB64NotBase64(v) {
+			/* More data after padding. */
+			return nil, false
+		}
+		if eof > 2 {
+			return nil, false
+		}
+		if v == b64EOF {
+			seof = true
+			break
+		}
+		/* Only save valid base64 characters. */
+		if !sslB64NotBase64(v) {
+			d = append(d, c)
+		}
+		if len(d) == 64 {
+			if !block() {
+				return nil, false
+			}
+		}
+	}
+	if len(d) > 0 {
+		if len(d)&3 == 0 {
+			if !block() {
+				return nil, false
+			}
+		} else if seof {
+			/* EOF in the middle of a base64 block. */
+			return nil, false
+		}
+	}
+	// EVP_DecodeFinal
+	if len(d) != 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+// sslPEMReadBioEx is PEM_read_bio_ex with PEM_FLAG_EAY_COMPATIBLE: the
+// name, header and decoded data of the next PEM block. A nil error with ok
+// false is a failure that raises nothing (a block with no data).
+func sslPEMReadBioEx(bp *sslBIO) (name string, header, data []byte, err error, ok bool) {
+	if name, err = sslPEMGetName(bp); err != nil {
+		return "", nil, nil, err, false
+	}
+	header, text, err, ok := sslPEMGetHeaderAndData(bp, name)
+	if !ok {
+		return "", nil, nil, err, false
+	}
+	/* There was no data in the PEM file */
+	if len(text) == 0 {
+		return "", nil, nil, nil, false
+	}
+	decoded, ok := sslEVPDecode(text)
+	if !ok {
+		return "", nil, nil, errPEMBadBase64, false
+	}
+	return name, header, decoded, nil, true
+}
+
+// sslPEMGetEVPCipherInfo is PEM_get_EVP_CIPHER_INFO: whether the header
+// is acceptable and whether it names an encryption.
+func sslPEMGetEVPCipherInfo(header []byte) (encrypted bool, err error) {
+	h := string(header)
+	if k := strings.IndexByte(h, 0); k >= 0 {
+		h = h[:k]
+	}
+	if h == "" || h[0] == '\n' {
+		return false, nil
+	}
+	if !strings.HasPrefix(h, "Proc-Type:") {
+		return false, errPEMNotProcType
+	}
+	h = strings.TrimLeft(h[len("Proc-Type:"):], " \t")
+	if len(h) < 2 || h[0] != '4' || h[1] != ',' {
+		return false, nil
+	}
+	h = strings.TrimLeft(h[2:], " \t")
+	if !strings.HasPrefix(h, "ENCRYPTED") {
+		return false, errPEMNotEncrypted
+	}
+	h = h[len("ENCRYPTED"):]
+	if len(h) == 0 || !strings.ContainsRune(" \t\r\n", rune(h[0])) {
+		return false, errPEMNotEncrypted
+	}
+	h = strings.TrimLeft(h, " \t\r")
+	if len(h) == 0 || h[0] != '\n' {
+		return false, errPEMShortHeader
+	}
+	h = h[1:]
+	if !strings.HasPrefix(h, "DEK-Info:") {
+		return false, errPEMNotDekInfo
+	}
+	return true, nil
+}
+
+// sslPEMCheckPEM is check_pem for the names _ssl reads: nm is acceptable
+// where name is wanted.
+func sslPEMCheckPEM(nm, name string) bool {
+	if nm == name {
+		return true
+	}
+	/* Make PEM_STRING_EVP_PKEY match any private key */
+	if name == pemStringX509 {
+		return nm == pemStringX509Old
+	}
+	if name == pemStringX509Trust {
+		return nm == pemStringX509Old || nm == pemStringX509
+	}
+	return false
+}
+
+// sslPEMBytesReadBio is PEM_bytes_read_bio followed by PEM_do_header: the
+// data of the next block acceptable as name.
+func sslPEMBytesReadBio(bp *sslBIO, name string) ([]byte, error, bool) {
+	for {
+		nm, header, data, err, ok := sslPEMReadBioEx(bp)
+		if !ok {
+			return nil, err, false
+		}
+		if !sslPEMCheckPEM(nm, name) {
+			continue
+		}
+		enc, err := sslPEMGetEVPCipherInfo(header)
+		if err != nil {
+			return nil, err, false
+		}
+		if enc {
+			return nil, errPEMBadDecrypt, false
+		}
+		return data, nil, true
+	}
+}
+
+// sslPEMReadBioX509 is PEM_read_bio_X509 (aux false, d2i_X509) or
+// PEM_read_bio_X509_AUX (aux true, d2i_X509_AUX).
+func sslPEMReadBioX509(bp *sslBIO, aux bool) (*sslX509, error) {
+	name := pemStringX509
+	if aux {
+		name = pemStringX509Trust
+	}
+	data, err, ok := sslPEMBytesReadBio(bp, name)
+	if !ok {
+		return nil, err
+	}
+	var x *sslX509
+	if aux {
+		x, err = sslD2iX509Aux(data)
+	} else {
+		x, _, err = sslD2iX509(data)
+	}
+	if err != nil {
+		return nil, errPEMASN1Lib
+	}
+	return x, nil
+}
+
+// sslPEMReadBioX509CRL is PEM_read_bio_X509_CRL.
+func sslPEMReadBioX509CRL(bp *sslBIO) (*sslX509CRL, error) {
+	data, err, ok := sslPEMBytesReadBio(bp, pemStringX509CRL)
+	if !ok {
+		return nil, err
+	}
+	crl, _, err := sslD2iX509CRL(data)
+	if err != nil {
+		return nil, errPEMASN1Lib
+	}
+	return crl, nil
+}
+
+// sslX509Info is X509_INFO.
+type sslX509Info struct {
+	x509   *sslX509
+	crl    *sslX509CRL
+	hasKey bool
+}
+
+// sslPEMX509InfoReadBio is PEM_X509_INFO_read_bio_ex. ok false is a NULL
+// return.
+func sslPEMX509InfoReadBio(bp *sslBIO) ([]*sslX509Info, bool) {
+	var ret []*sslX509Info
+	xi := &sslX509Info{}
+	for {
+		name, header, data, err, ok := sslPEMReadBioEx(bp)
+		if !ok {
+			if err == errPEMNoStartLine {
+				break
+			}
+			return nil, false
+		}
+	start:
+		var decode func() bool
+		switch {
+		case name == pemStringX509 || name == pemStringX509Old || name == pemStringX509Trust:
+			if xi.x509 != nil {
+				ret = append(ret, xi)
+				xi = &sslX509Info{}
+				goto start
+			}
+			trusted := name == pemStringX509Trust
+			decode = func() bool {
+				var x *sslX509
+				var err error
+				if trusted {
+					x, err = sslD2iX509Aux(data)
+				} else {
+					x, _, err = sslD2iX509(data)
+				}
+				if err != nil {
+					return false
+				}
+				xi.x509 = x
+				return true
+			}
+		case name == pemStringX509CRL:
+			if xi.crl != nil {
+				ret = append(ret, xi)
+				xi = &sslX509Info{}
+				goto start
+			}
+			decode = func() bool {
+				crl, _, err := sslD2iX509CRL(data)
+				if err != nil {
+					return false
+				}
+				xi.crl = crl
+				return true
+			}
+		case strings.Contains(name, pemStringPKCS8Inf):
+			if xi.hasKey {
+				ret = append(ret, xi)
+				xi = &sslX509Info{}
+				goto start
+			}
+			xi.hasKey = true
+			raw := len(sslCStr(header)) > 10 || name == pemStringPKCS8
+			if raw {
+				/* encrypted key data */
+				if _, err := sslPEMGetEVPCipherInfo(header); err != nil {
+					return nil, false
+				}
+				continue
+			}
+			keyName := name
+			decode = func() bool { return sslParsePrivateKeyLike(keyName, data) }
+		}
+		if decode != nil {
+			enc, err := sslPEMGetEVPCipherInfo(header)
+			if err != nil || enc {
+				return nil, false
+			}
+			if !decode() {
+				return nil, false
+			}
+		}
+	}
+	/* if the last one hasn't been pushed yet and there is anything in it then add it to the stack ... */
+	if xi.x509 != nil || xi.crl != nil || xi.hasKey {
+		ret = append(ret, xi)
+	}
+	return ret, true
+}
+
+// sslParsePrivateKeyLike stands for d2i_AutoPrivateKey and
+// d2i_PrivateKey_ex of the key type a "... PRIVATE KEY" block names.
+func sslParsePrivateKeyLike(name string, der []byte) bool {
+	switch name {
+	case "RSA PRIVATE KEY":
+		_, err := x509.ParsePKCS1PrivateKey(der)
+		return err == nil
+	case "EC PRIVATE KEY":
+		_, err := x509.ParseECPrivateKey(der)
+		return err == nil
+	}
+	if _, err := x509.ParsePKCS8PrivateKey(der); err == nil {
+		return true
+	}
+	if _, err := x509.ParsePKCS1PrivateKey(der); err == nil {
+		return true
+	}
+	_, err := x509.ParseECPrivateKey(der)
+	return err == nil
+}
+
+// sslASN1D2iReadBio is asn1_d2i_read_bio: the next DER (or BER
+// indefinite-length) object of the BIO. A nil error with ok false is the
+// end of the data.
+func sslASN1D2iReadBio(bp *sslBIO) ([]byte, error, bool) {
+	start := bp.pos
+	if start >= len(bp.data) {
+		return nil, nil, false
+	}
+	var readObj func(off int) (int, error)
+	readObj = func(off int) (int, error) {
+		data := bp.data
+		p := off
+		if p >= len(data) {
+			return 0, errASN1NotEnoughData
+		}
+		constructed := data[p]&0x20 != 0
+		tag := int(data[p] & 0x1f)
+		p++
+		if tag == 0x1f {
+			tag = 0
+			for {
+				if p >= len(data) {
+					return 0, errASN1NotEnoughData
+				}
+				c := data[p]
+				p++
+				tag = tag<<7 | int(c&0x7f)
+				if tag > 0x7fffffff>>7 {
+					return 0, errASN1HeaderTooLong
+				}
+				if c&0x80 == 0 {
+					break
+				}
+			}
+		}
+		if p >= len(data) {
+			return 0, errASN1NotEnoughData
+		}
+		lb := data[p]
+		p++
+		if lb == 0x80 {
+			if !constructed {
+				return 0, errASN1HeaderTooLong
+			}
+			for {
+				if p+2 <= len(data) && data[p] == 0 && data[p+1] == 0 {
+					return p + 2, nil
+				}
+				end, err := readObj(p)
+				if err != nil {
+					return 0, err
+				}
+				p = end
+			}
+		}
+		length := uint64(lb)
+		if lb&0x80 != 0 {
+			n := int(lb & 0x7f)
+			if p+n > len(data) {
+				return 0, errASN1NotEnoughData
+			}
+			for n > 0 && data[p] == 0 {
+				p++
+				n--
+			}
+			if n > 8 {
+				return 0, errASN1HeaderTooLong
+			}
+			length = 0
+			for ; n > 0; n-- {
+				length = length<<8 | uint64(data[p])
+				p++
+			}
+			if length > 1<<63-1 {
+				return 0, errASN1HeaderTooLong
+			}
+		}
+		if length > uint64(len(data)-p) {
+			return 0, errASN1NotEnoughData
+		}
+		return p + int(length), nil
+	}
+	end, err := readObj(start)
+	if err != nil {
+		bp.pos = len(bp.data)
+		return nil, err, false
+	}
+	bp.pos = end
+	return bp.data[start:end], nil, true
+}
+
+// sslD2iX509Bio is d2i_X509_bio.
+func sslD2iX509Bio(bp *sslBIO) (*sslX509, error, bool) {
+	der, err, ok := sslASN1D2iReadBio(bp)
+	if !ok {
+		return nil, err, false
+	}
+	x, _, derr := sslD2iX509(der)
+	if derr != nil {
+		top, _, perr := sslParseDER(der)
+		if perr == nil && top.class == 0 && top.tag == 16 && top.constructed && len(top.content) == 0 {
+			return nil, errASN1FieldMissing, false
+		}
+		return nil, errASN1NestedASN1, false
+	}
+	return x, nil, true
+}
+
+// The X509_OBJECT types.
+const (
+	x509LUX509 = 1
+	x509LUCRL  = 2
+)
+
+// sslX509Object is X509_OBJECT.
+type sslX509Object struct {
+	typ  int
+	x509 *sslX509
+	crl  *sslX509CRL
+}
+
+// name is the subject of a certificate or the issuer of a CRL.
+func (o *sslX509Object) name() []byte {
+	if o.typ == x509LUX509 {
+		return o.x509.subjectCan
+	}
+	return o.crl.issuerCan
+}
+
+// sslX509ObjectCmp is x509_object_cmp: by type, then by name
+// (X509_subject_name_cmp, X509_CRL_cmp).
+func sslX509ObjectCmp(a, b *sslX509Object) int {
+	if ret := a.typ - b.typ; ret != 0 {
+		return ret
+	}
+	return sslX509NameCmp(a.name(), b.name())
+}
+
+// sslByDirEntry is BY_DIR_ENTRY: a directory and the last suffix loaded
+// for each CRL issuer hash.
+type sslByDirEntry struct {
+	dir     string
+	dirType int
+	hashes  map[uint32]int
+}
+
+// sslX509Store is X509_STORE as _ssl uses it: the object stack, whether a
+// file lookup and a directory lookup have been added, and the directories
+// of the latter. mu is the store lock; a verification holds it from start
+// to end.
+type sslX509Store struct {
+	mu        sync.Mutex
+	objs      []*sslX509Object
+	sorted    bool
+	hasFile   bool
+	hasDir    bool
+	dirs      []*sslByDirEntry
+	lookupDir int // index of the dir lookup in get_cert_methods, -1 if none
+}
+
+func newSSLX509Store() *sslX509Store {
+	return &sslX509Store{lookupDir: -1}
+}
+
+// sortLocked is sk_X509_OBJECT_sort.
+func (st *sslX509Store) sortLocked() {
+	if st.sorted {
+		return
+	}
+	sort.SliceStable(st.objs, func(i, j int) bool { return sslX509ObjectCmp(st.objs[i], st.objs[j]) < 0 })
+	st.sorted = true
+}
+
+// findLocked is sk_X509_OBJECT_find: the first object equal to x by
+// x509_object_cmp (a binary search for the first match on a sorted stack
+// and a linear one otherwise find the same object), -1 if none.
+func (st *sslX509Store) findLocked(x *sslX509Object) int {
+	for i, o := range st.objs {
+		if sslX509ObjectCmp(x, o) == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// retrieveMatchLocked is X509_OBJECT_retrieve_match.
+func (st *sslX509Store) retrieveMatchLocked(x *sslX509Object) *sslX509Object {
+	idx := st.findLocked(x)
+	if idx < 0 {
+		return nil
+	}
+	for i := idx; i < len(st.objs); i++ {
+		obj := st.objs[i]
+		if sslX509ObjectCmp(obj, x) != 0 {
+			return nil
+		}
+		if x.typ == x509LUX509 {
+			if sslX509Cmp(obj.x509, x.x509) == 0 {
+				return obj
+			}
+		} else if x.typ == x509LUCRL {
+			if sslX509CRLMatch(obj.crl, x.crl) == 0 {
+				return obj
+			}
+		}
+	}
+	return nil
+}
+
+// addLocked is x509_store_add.
+func (st *sslX509Store) addLocked(obj *sslX509Object) {
+	if st.retrieveMatchLocked(obj) != nil {
+		return
+	}
+	st.objs = append(st.objs, obj)
+	st.sorted = false
+}
+
+// AddCert is X509_STORE_add_cert.
+func (st *sslX509Store) addCertLocked(x *sslX509) {
+	st.addLocked(&sslX509Object{typ: x509LUX509, x509: x})
+}
+
+// AddCRL is X509_STORE_add_crl.
+func (st *sslX509Store) addCRLLocked(crl *sslX509CRL) {
+	st.addLocked(&sslX509Object{typ: x509LUCRL, crl: crl})
+}
+
+// idxCntLocked is x509_object_idx_cnt on a sorted stack: the first index
+// of the objects of the type and name and their number.
+func (st *sslX509Store) idxCntLocked(typ int, name []byte) (int, int) {
+	idx := -1
+	cnt := 0
+	for i, o := range st.objs {
+		if o.typ != typ {
+			continue
+		}
+		if sslX509NameCmp(name, o.name()) == 0 {
+			if idx < 0 {
+				idx = i
+			}
+			cnt++
+		}
+	}
+	return idx, cnt
+}
+
+// retrieveBySubjectLocked is X509_OBJECT_retrieve_by_subject.
+func (st *sslX509Store) retrieveBySubjectLocked(typ int, name []byte) *sslX509Object {
+	idx, _ := st.idxCntLocked(typ, name)
+	if idx < 0 {
+		return nil
+	}
+	return st.objs[idx]
+}
+
+// getBySubjectLocked is ossl_x509_store_ctx_get_by_subject: 1 with the
+// object when one is found, 0 if not.
+func (st *sslX509Store) getBySubjectLocked(typ int, name []byte, nameDER []byte) (int, *sslX509Object) {
+	/* Should already be sorted...but just in case */
+	st.sortLocked()
+	tmp := st.retrieveBySubjectLocked(typ, name)
+	if tmp == nil || typ == x509LUCRL {
+		if st.hasDir {
+			if obj := st.dirGetBySubjectLocked(typ, name, nameDER); obj != nil {
+				tmp = obj
+			}
+		}
+		if tmp == nil {
+			return 0, nil
+		}
+	}
+	return 1, tmp
+}
+
+// get1CertsLocked is X509_STORE_CTX_get1_certs.
+func (st *sslX509Store) get1CertsLocked(name, nameDER []byte) []*sslX509 {
+	st.sortLocked()
+	idx, cnt := st.idxCntLocked(x509LUX509, name)
+	if idx < 0 {
+		/*
+		 * Nothing found in cache: do lookup to possibly add new objects to
+		 * cache
+		 */
+		if i, _ := st.getBySubjectLocked(x509LUX509, name, nameDER); i <= 0 {
+			return nil
+		}
+		st.sortLocked()
+		idx, cnt = st.idxCntLocked(x509LUX509, name)
+	}
+	if idx < 0 {
+		return nil
+	}
+	out := make([]*sslX509, 0, cnt)
+	for i := 0; i < cnt; i++ {
+		out = append(out, st.objs[idx+i].x509)
+	}
+	return out
+}
+
+// get1CRLsLocked is X509_STORE_CTX_get1_crls.
+func (st *sslX509Store) get1CRLsLocked(name, nameDER []byte) []*sslX509CRL {
+	/* Always do lookup to possibly add new CRLs to cache */
+	if i, _ := st.getBySubjectLocked(x509LUCRL, name, nameDER); i == 0 {
+		return nil
+	}
+	st.sortLocked()
+	idx, cnt := st.idxCntLocked(x509LUCRL, name)
+	if idx < 0 {
+		return nil
+	}
+	out := make([]*sslX509CRL, 0, cnt)
+	for i := 0; i < cnt; i++ {
+		out = append(out, st.objs[idx+i].crl)
+	}
+	return out
+}
+
+// sslReadFile opens and reads a file as BIO_new_file and the reads of a
+// file BIO do. The error is the system error.
+func sslReadFile(path string) (*sslBIO, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &sslBIO{data: data, isFile: true}, nil
+}
+
+// loadCertCRLFileLocked is X509_load_cert_crl_file_ex(ctx, file,
+// X509_FILETYPE_PEM): the number of objects added, and the error: an
+// *sslOSSLErr, or the system error of opening or reading the file.
+func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
+	in, err := sslReadFile(file)
+	if err != nil {
+		return 0, err
+	}
+	inf, ok := sslPEMX509InfoReadBio(in)
+	if !ok {
+		return 0, errX509PEMLib
+	}
+	count := 0
+	for _, itmp := range inf {
+		if itmp.x509 != nil {
+			st.addCertLocked(itmp.x509)
+			count++
+		}
+		if itmp.crl != nil {
+			st.addCRLLocked(itmp.crl)
+			count++
+		}
+	}
+	if count == 0 {
+		return 0, errX509NoCertOrCRL
+	}
+	return count, nil
+}
+
+// loadCertFileLocked is X509_load_cert_file_ex(ctx, file,
+// X509_FILETYPE_PEM), which the directory lookup uses.
+func (st *sslX509Store) loadCertFileLocked(file string) int {
+	in, err := sslReadFile(file)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for {
+		x, err := sslPEMReadBioX509(in, true)
+		if x == nil {
+			if err == errPEMNoStartLine && count > 0 {
+				break
+			}
+			return 0
+		}
+		st.addCertLocked(x)
+		count++
+	}
+	return count
+}
+
+// loadCRLFileLocked is X509_load_crl_file(ctx, file, X509_FILETYPE_PEM).
+func (st *sslX509Store) loadCRLFileLocked(file string) int {
+	in, err := sslReadFile(file)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for {
+		crl, err := sslPEMReadBioX509CRL(in)
+		if crl == nil {
+			if err == errPEMNoStartLine && count > 0 {
+				break
+			}
+			return 0
+		}
+		st.addCRLLocked(crl)
+		count++
+	}
+	return count
+}
+
+// sslListSeparator is LIST_SEPARATOR_CHAR.
+func sslListSeparator() byte {
+	if runtime.GOOS == "windows" {
+		return ';'
+	}
+	return ':'
+}
+
+// addCertDirLocked is add_cert_dir.
+func (st *sslX509Store) addCertDirLocked(dir string, typ int) error {
+	if dir == "" || dir[0] == 0 {
+		return errX509InvalidDir
+	}
+	if k := strings.IndexByte(dir, 0); k >= 0 {
+		dir = dir[:k]
+	}
+	sep := sslListSeparator()
+	for _, d := range strings.Split(dir, string(sep)) {
+		if d == "" {
+			continue
+		}
+		dup := false
+		for _, ent := range st.dirs {
+			if ent.dir == d {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		st.dirs = append(st.dirs, &sslByDirEntry{dir: d, dirType: 1, hashes: map[uint32]int{}})
+	}
+	return nil
+}
+
+// addDirLookupLocked is X509_STORE_add_lookup(store, X509_LOOKUP_hash_dir())
+// followed by X509_LOOKUP_add_dir(lookup, dir, X509_FILETYPE_PEM).
+func (st *sslX509Store) addDirLookupLocked(dir string) error {
+	st.hasDir = true
+	return st.addCertDirLocked(dir, 1)
+}
+
+// dirGetBySubjectLocked is get_cert_by_subject_ex of the directory lookup.
+func (st *sslX509Store) dirGetBySubjectLocked(typ int, name, nameDER []byte) *sslX509Object {
+	postfix := ""
+	if typ == x509LUCRL {
+		postfix = "r"
+	}
+	h, ok := sslX509NameHash(nameDER)
+	var found *sslX509Object
+	if ok {
+		for _, ent := range st.dirs {
+			k := 0
+			hasEnt := false
+			if typ == x509LUCRL {
+				if suffix, present := ent.hashes[h]; present {
+					k = suffix
+					hasEnt = true
+				}
+			}
+			for {
+				path := ent.dir + "/" + sslHex8(h) + "." + postfix + strconv.Itoa(k)
+				if _, err := os.Lstat(path); err != nil {
+					break /* file does not exist, not even a symlink */
+				}
+				if runtime.GOOS != "windows" {
+					if _, err := os.Stat(path); err != nil {
+						k++
+						continue /* symlink is broken: following it went wrong */
+					}
+				}
+				if typ == x509LUX509 {
+					st.loadCertFileLocked(path)
+				} else {
+					st.loadCRLFileLocked(path)
+				}
+				/* gracefully skip found file if cert/CRL fails to load. */
+				k++
+			}
+			/* we have added it to the cache so now pull it out again */
+			var tmp *sslX509Object
+			if k > 0 {
+				stmp := &sslX509Object{typ: typ}
+				if typ == x509LUX509 {
+					stmp.x509 = &sslX509{subjectCan: name}
+				} else {
+					stmp.crl = &sslX509CRL{issuerCan: name}
+				}
+				if j := st.findLocked(stmp); j >= 0 {
+					tmp = st.objs[j]
+				}
+			}
+			/* If a CRL, update the last file suffix added for this. */
+			if typ == x509LUCRL && k > 0 {
+				if !hasEnt || ent.hashes[h] < k {
+					ent.hashes[h] = k
+				}
+			}
+			if tmp != nil {
+				found = tmp
+				break
+			}
+		}
+	}
+	/* If we changed anything, resort the objects for faster lookup */
+	st.sortLocked()
+	return found
+}
+
+func sslHex8(h uint32) string {
+	s := strconv.FormatUint(uint64(h), 16)
+	return strings.Repeat("0", 8-len(s)) + s
+}
+
+// sslOpenSSLDefaultPaths is X509_get_default_cert_file and
+// X509_get_default_cert_dir of the OpenSSL CPython is linked with. The
+// OPENSSLDIR is chosen at run time: on macOS the first of Homebrew's
+// OpenSSL 3 directories that exists, then /etc/ssl; on Linux the directory
+// of the first CA bundle of Go's list (crypto/x509/root_linux.go) that
+// exists, with that bundle as the default file.
+func sslOpenSSLDefaultPaths() (string, string) {
+	switch runtime.GOOS {
+	case "darwin":
+		for _, d := range []string{"/opt/homebrew/etc/openssl@3", "/usr/local/etc/openssl@3", "/etc/ssl"} {
+			if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+				return d + "/cert.pem", d + "/certs"
+			}
+		}
+		return "/etc/ssl/cert.pem", "/etc/ssl/certs"
+	case "windows":
+		d := `C:\Program Files\Common Files\SSL`
+		return d + `\cert.pem`, d + `\certs`
+	case "linux":
+		for _, f := range []string{
+			"/etc/ssl/certs/ca-certificates.crt",
+			"/etc/pki/tls/certs/ca-bundle.crt",
+			"/etc/ssl/ca-bundle.pem",
+			"/etc/pki/tls/cacert.pem",
+			"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+			"/etc/ssl/cert.pem",
+		} {
+			if _, err := os.Stat(f); err == nil {
+				d := filepath.Dir(f)
+				if filepath.Base(d) == "certs" {
+					return f, d
+				}
+				return f, d + "/certs"
+			}
+		}
+		return "/usr/local/ssl/cert.pem", "/usr/local/ssl/certs"
+	}
+	return "/etc/ssl/cert.pem", "/etc/ssl/certs"
+}
+
+// setDefaultPathsLocked is X509_STORE_set_default_paths_ex: the default
+// file (or $SSL_CERT_FILE) and directory (or $SSL_CERT_DIR), errors
+// ignored.
+func (st *sslX509Store) setDefaultPathsLocked() {
+	cafile, capath := sslOpenSSLDefaultPaths()
+	st.hasFile = true
+	/* ossl_safe_getenv: a variable set to "" is used as it is */
+	if f, ok := os.LookupEnv("SSL_CERT_FILE"); ok {
+		cafile = f
+	}
+	st.loadCertCRLFileLocked(cafile)
+	st.hasDir = true
+	if d, ok := os.LookupEnv("SSL_CERT_DIR"); ok {
+		capath = d
+	}
+	st.addCertDirLocked(capath, 1)
+}
+
+// sslAddCACertsError is the error _add_ca_certs raises: msg set is a
+// message of its own (_setSSLError(msg, 0, ...)); otherwise err is the
+// last OpenSSL error.
+type sslAddCACertsError struct {
+	msg  string
+	last *sslOSSLErr
+}
+
+// addCACertsLocked is _add_ca_certs of CPython's _ssl.c over the store:
+// the PEM (pem true) or DER certificates of data. A nil result is
+// success.
+func (st *sslX509Store) addCACertsLocked(data []byte, pem bool) *sslAddCACertsError {
+	biobuf := &sslBIO{data: data}
+	loaded := 0
+	var last error
+	for {
+		var cert *sslX509
+		if !pem {
+			var ok bool
+			cert, last, ok = sslD2iX509Bio(biobuf)
+			if !ok {
+				break
+			}
+		} else {
+			cert, last = sslPEMReadBioX509(biobuf, false)
+			if cert == nil {
+				break
+			}
+		}
+		st.addCertLocked(cert)
+		loaded++
+	}
+	if loaded == 0 {
+		msg := "no start line: cadata does not contain a certificate"
+		if !pem {
+			msg = "not enough data: cadata does not contain a certificate"
+		}
+		return &sslAddCACertsError{msg: msg}
+	}
+	e, _ := last.(*sslOSSLErr)
+	switch {
+	case !pem && e == errASN1HeaderTooLong:
+		/* EOF ASN1 file, not an error */
+		return nil
+	case pem && e == errPEMNoStartLine:
+		/* EOF PEM file, not an error */
+		return nil
+	case e != nil:
+		return &sslAddCACertsError{last: e}
+	}
+	return nil
+}
+
+// objectsLocked is X509_STORE_get1_objects: the objects in their current
+// order.
+func (st *sslX509Store) objectsLocked() []*sslX509Object {
+	return append([]*sslX509Object(nil), st.objs...)
+}
