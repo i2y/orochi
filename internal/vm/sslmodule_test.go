@@ -705,3 +705,46 @@ for result in (None, 0, False, ssl.ALERT_DESCRIPTION_CLOSE_NOTIFY, ssl.ALERT_DES
     print(repr(result), handshake(client_context(), sc))
 `)
 }
+
+// The protocol versions a connection enables are those between the
+// context's minimum and maximum versions that its OP_NO_* options leave,
+// as ssl_get_min_max_version computes them, and the errors when there is
+// no version in common or none at all are OpenSSL's.
+func TestSSLProtocolVersionOptionsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslHandshakeTestPrelude+`
+import warnings
+warnings.simplefilter('ignore')
+def configure(ctx, mods):
+    for m in mods:
+        if m == 'no12': ctx.options |= ssl.OP_NO_TLSv1_2
+        elif m == 'no13': ctx.options |= ssl.OP_NO_TLSv1_3
+        elif m.startswith('min='): ctx.minimum_version = getattr(ssl.TLSVersion, m[4:])
+        elif m.startswith('max='): ctx.maximum_version = getattr(ssl.TLSVersion, m[4:])
+# detail: whether to show the client's and the server's reasons. A server
+# that receives the client's protocol_version alert as its first record
+# reports UNEXPECTED_MESSAGE in OpenSSL and the alert in crypto/tls.
+for cm, sm, detail in [
+        ([], [], (True, True)),
+        (['no13'], [], (True, True)),
+        ([], ['no13'], (True, True)),
+        (['no13'], ['no13'], (True, True)),
+        (['no12'], ['max=TLSv1_2'], (True, True)),
+        (['min=MINIMUM_SUPPORTED', 'no12'], ['max=TLSv1_2'], (True, True)),
+        (['min=TLSv1', 'no12'], ['max=TLSv1_2'], (True, True)),
+        (['min=TLSv1_1', 'no12'], ['max=TLSv1_2'], (True, True)),
+        (['max=TLSv1_2'], ['min=MINIMUM_SUPPORTED', 'no12'], (True, True)),
+        (['min=TLSv1_3'], ['max=TLSv1_2'], (True, True)),
+        (['max=TLSv1_2'], ['min=TLSv1_3'], (True, True)),
+        (['min=MAXIMUM_SUPPORTED'], [], (True, True)),
+        (['no12', 'no13'], [], (True, False)),
+        (['max=TLSv1_1'], [], (True, False)),
+        (['max=MINIMUM_SUPPORTED'], [], (True, False)),
+        (['min=TLSv1_3', 'no13'], [], (True, False)),
+        ([], ['no12', 'no13'], (True, True)),
+        ([], ['max=TLSv1_1'], (True, True))]:
+    cc, sc = client_context(), server_context()
+    configure(cc, cm)
+    configure(sc, sm)
+    print(cm, sm, handshake(cc, sc, detail=detail))
+`)
+}

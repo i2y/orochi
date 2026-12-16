@@ -620,32 +620,6 @@ func sslContextOptionsSet(ts *ThreadState, obj Value, newOpts uint64) int {
 	return 0
 }
 
-func sslVersionsFromOptions(options uint64, minv, maxv int) (int, int) {
-	// CPython maps OpenSSL's version-disable options onto the contiguous
-	// supported range. crypto/tls supports only TLS 1.2 and 1.3.
-	allowed := map[int]bool{pyProtoTLSv1_2: true, pyProtoTLSv1_3: true}
-	if options&sslOpNoTLSv1_2 != 0 {
-		delete(allowed, pyProtoTLSv1_2)
-	}
-	if options&sslOpNoTLSv1_3 != 0 {
-		delete(allowed, pyProtoTLSv1_3)
-	}
-	vals := []int{pyProtoTLSv1_2, pyProtoTLSv1_3}
-	first, last := 0, 0
-	for _, v := range vals {
-		if allowed[v] {
-			if first == 0 {
-				first = v
-			}
-			last = v
-		}
-	}
-	if first == 0 {
-		return minv, maxv
-	}
-	return first, last
-}
-
 func sslContextVerifyFlagsGet(ts *ThreadState, obj Value, closure any) Value {
 	return PyLong_FromUnsignedLongLong(sslContextCast(obj).verifyFlags)
 }

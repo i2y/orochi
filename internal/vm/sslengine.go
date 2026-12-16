@@ -336,6 +336,10 @@ type sslEngine struct {
 	pumpMu  sync.Mutex
 	pumpBuf []byte
 
+	// noProtocols is set when the context enabled no protocol version.
+	noProtocols      bool
+	noProtocolsAlert sync.Once
+
 	// sendMu is held by the one thread that sends the outgoing BIO to the
 	// socket; writersActive counts the handshake, write and shutdown
 	// operations pumping on some thread. See sslEngine.flushOutput.
@@ -365,15 +369,54 @@ func (e *sslEngine) signalInputWait() {
 	}
 }
 
-func sslTLSVersion(v int) uint16 {
-	switch v {
-	case pyProtoTLSv1_2:
-		return tls.VersionTLS12
-	case pyProtoTLSv1_3:
-		return tls.VersionTLS13
-	default:
-		return 0
+// sslEnabledVersions is the range of protocol versions a connection
+// enables, as ssl_get_min_max_version computes it from the context's
+// minimum and maximum versions and its SSL_OP_NO_* options. crypto/tls
+// implements TLS 1.2 and 1.3 of them; the security level of a default
+// context disables the older versions (SSL_SECOP_VERSION) anyway. ok is
+// false when no version is left: SSL_R_NO_PROTOCOLS_AVAILABLE.
+func sslEnabledVersions(minv, maxv int, options uint64) (lo, hi uint16, ok bool) {
+	enabled := func(v int, noOption uint64) bool {
+		if minv > v {
+			return false
+		}
+		if maxv != pyProtoMaximumSupported && maxv < v {
+			return false
+		}
+		return options&noOption == 0
 	}
+	has12 := enabled(pyProtoTLSv1_2, sslOpNoTLSv1_2)
+	has13 := enabled(pyProtoTLSv1_3, sslOpNoTLSv1_3)
+	switch {
+	case has12 && has13:
+		return tls.VersionTLS12, tls.VersionTLS13, true
+	case has12:
+		return tls.VersionTLS12, tls.VersionTLS12, true
+	case has13:
+		return tls.VersionTLS13, tls.VersionTLS13, true
+	}
+	return 0, 0, false
+}
+
+// errSSLNoProtocols is ssl_get_min_max_version's failure: the context's
+// versions and options leave no protocol version enabled.
+var errSSLNoProtocols = errors.New("no protocols available")
+
+// sslProtocolVersionAlert is the fatal protocol_version alert record that
+// SSLfatal sends when no protocol version is available.
+var sslProtocolVersionAlert = []byte{21, 3, 3, 0, 2, 2, 70}
+
+// checkProtocols fails a handshake that has no protocol version to offer
+// before it sends or reads anything, as tls_setup_handshake does, and
+// sends the alert SSLfatal sends with it.
+func (e *sslEngine) checkProtocols() error {
+	if !e.noProtocols {
+		return nil
+	}
+	e.noProtocolsAlert.Do(func() {
+		e.transport.Write(sslProtocolVersionAlert)
+	})
+	return errSSLNoProtocols
 }
 
 func sslALPNProtocols(wire []byte) []string {
@@ -435,6 +478,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	ctx.mu.Lock()
 	protocol := ctx.protocol
 	minv, maxv := ctx.minVersion, ctx.maxVersion
+	options := ctx.options
 	verifyMode := ctx.verifyMode
 	checkHostname := ctx.checkHostname
 	hostFlags := ctx.hostFlags
@@ -451,12 +495,11 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	ticketKey := ctx.sessionTicketKey
 	ctx.mu.Unlock()
 
-	minWire, maxWire := sslTLSVersion(minv), sslTLSVersion(maxv)
-	if ctx.options&sslOpNoTLSv1_2 != 0 && minWire == tls.VersionTLS12 {
-		minWire = tls.VersionTLS13
-	}
-	if ctx.options&sslOpNoTLSv1_3 != 0 && maxWire == tls.VersionTLS13 {
-		maxWire = tls.VersionTLS12
+	minWire, maxWire, ok := sslEnabledVersions(minv, maxv, options)
+	if !ok {
+		// An empty range, which crypto/tls also rejects.
+		minWire, maxWire = tls.VersionTLS13, tls.VersionTLS12
+		e.noProtocols = true
 	}
 	cfg := &tls.Config{
 		MinVersion:                  minWire,
@@ -466,12 +509,6 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	}
 	if keylog != nil {
 		cfg.KeyLogWriter = keylog
-	}
-	if minv == pyProtoMaximumSupported {
-		cfg.MinVersion = 0
-	}
-	if maxv == pyProtoMaximumSupported {
-		cfg.MaxVersion = 0
 	}
 	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
 	if hasCert {
@@ -808,6 +845,10 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 		fillAndSetSSLError(ts, state, NULL, 1, "callback failed", "SSL", "CALLBACK_FAILED", -1, "", line)
 		return
 	}
+	if errors.Is(err, errSSLNoProtocols) {
+		fillAndSetSSLError(ts, state, NULL, 1, "no protocols available", "SSL", "NO_PROTOCOLS_AVAILABLE", -1, "", line)
+		return
+	}
 	var verr *sslCertVerifyError
 	if errors.As(err, &verr) {
 		fillAndSetSSLError(ts, state, state.PySSLCertVerificationError, 1,
@@ -829,6 +870,11 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 	if msg == "tls: CloseWrite called before handshake complete" {
 		errstr = "shutdown while in init"
 		reason = "SHUTDOWN_WHILE_IN_INIT"
+	}
+	if strings.HasPrefix(msg, "tls: client offered only unsupported versions") {
+		// ssl_choose_server_version found no version in common.
+		errstr = "unsupported protocol"
+		reason = "UNSUPPORTED_PROTOCOL"
 	}
 	if strings.HasPrefix(msg, "tls: no cipher suite supported by both client and server") {
 		errstr = "no shared cipher"
@@ -1073,6 +1119,9 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		ctx.mu.Lock()
 		ctx.sessionStats[kind]++
 		ctx.mu.Unlock()
+		if err := e.checkProtocols(); err != nil {
+			return sslOpResult{err: err, state: e.conn.ConnectionState()}
+		}
 		err := e.conn.Handshake()
 		st := e.conn.ConnectionState()
 		if err == nil {
@@ -1120,6 +1169,9 @@ func (e *sslEngine) readRecord() sslOpResult {
 		return sslOpResult{state: e.conn.ConnectionState()}
 	}
 	e.plainMu.Unlock()
+	if err := e.checkProtocols(); err != nil {
+		return sslOpResult{err: err, state: e.conn.ConnectionState()}
+	}
 	buf := make([]byte, 16384)
 	n, err := e.conn.Read(buf)
 	if n > 0 {
@@ -1261,6 +1313,9 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 	e.handshakeStarted = true
 	e.stateMu.Unlock()
 	op, compatible := e.output.getOrStart(sslOpWrite, func() sslOpResult {
+		if err := e.checkProtocols(); err != nil {
+			return sslOpResult{err: err, state: e.conn.ConnectionState()}
+		}
 		n, err := e.conn.Write(data)
 		return sslOpResult{n: n, err: err, state: e.conn.ConnectionState()}
 	})
