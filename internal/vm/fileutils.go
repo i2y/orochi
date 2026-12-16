@@ -51,8 +51,8 @@
 //     with golang.org/x/sys/unix and translates the rest from the C
 //     libraries of darwin (Apple's Libc) and linux (glibc): see "The C
 //     library" below and the platform files.
-//   - FILE * is *os.File, as in pymain.go's Py_fopen (the start-up code's,
-//     which returns the errno of a failed fopen() with the file);
+//   - FILE * is *os.File, as in pymain.go's Py_fopen (which returns the
+//     errno of a failed fopen() with the file);
 //     _Py_fopen_obj, the deprecated alias of the header, calls it.
 //   - Not here: Py_DecodeLocale is initconfig.go's, which decodes UTF-8
 //     with the surrogateescape error handler (_Py_DecodeLocaleEx with

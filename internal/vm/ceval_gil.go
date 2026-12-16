@@ -42,8 +42,8 @@
 //     (recreate_gil, _PyEval_ReInitThreads) and the deprecated
 //     PyEval_InitThreads are left out.
 //   - DEFAULT_INTERVAL, which ceval_gil.c defines, is sysmodule.go's.
-//   - _PY_GC_SCHEDULED_BIT is defined in pystate.go with the collector's
-//     _Py_ScheduleGC.
+//   - _PY_GC_SCHEDULED_BIT is defined in pystate.go, and _Py_ScheduleGC
+//     in gcmodule.go.
 
 package vm
 

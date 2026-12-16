@@ -1,6 +1,5 @@
 // Differential tests (checkSameAsCPython) of the fast paths of the regex
-// engine, the codecs and the str/bytes methods that orochi
-// optimized: the data-stack and literal-prefix handling of _sre, the
+// engine, the codecs and the str/bytes methods: the data-stack and literal-prefix handling of _sre, the
 // word-at-a-time ASCII scans of the decoders, the single-allocation pieces
 // of split and the direct-to-writer int formatting of repr.
 

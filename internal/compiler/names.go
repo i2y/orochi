@@ -71,8 +71,8 @@ func (c *compiler) loadName(loc location, name string, dst int32) {
 	switch optype {
 	case 0: // fast
 		// orochi: the precise LOAD_FAST_CHECK flow analysis is not complete;
-		// checking every fast load is the conservative fallback described in the
-		// design. It is semantically correct and costs one instruction.
+		// checking every fast load is the conservative fallback. It is
+		// semantically correct and costs one instruction.
 		c.u.seq.emit(loc, bytecode.OpCheckFast, 0, arg, 0, 0)
 		if dst != arg {
 			c.u.seq.emit(loc, bytecode.OpMove, 0, dst, arg, 0)

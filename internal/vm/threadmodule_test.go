@@ -227,8 +227,7 @@ func runThreadProgram(t *testing.T, src string) (string, string, int) {
 		}
 		// orochi: _Py_Finalize does not mark the thread states of the
 		// daemon threads still running as shutting down yet, which makes
-		// them end when they wait for the GIL :
-		// the test does it.
+		// them end when they wait for the GIL: the test does it.
 		for p := _PyThreadState_RemoveExcept(ts); p != nil; p = p.next {
 			_PyThreadState_SetShuttingDown(p)
 		}

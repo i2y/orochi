@@ -901,8 +901,8 @@ for proto in (0, 1, 2, 3, 4, 5):
 `)
 }
 
-// TestPickleUnpicklerEdgeCasesSameAsCPython compares edge cases of
-// the Unpickler: a memo index too large to allocate, the empty memo
+// TestPickleUnpicklerEdgeCasesSameAsCPython compares edge cases of the
+// Unpickler: a memo index too large to allocate, the empty memo
 // of "u.memo = {}", the keyword-only parameters of Unpickler(), the argument
 // count messages of the positional-only methods and the order in which a
 // truncated BINBYTES or BYTEARRAY8 fails. Every declared length is either
