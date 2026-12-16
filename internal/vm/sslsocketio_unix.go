@@ -35,8 +35,9 @@ func sslBIOPeek(bio *PySSLMemoryBIO, n int) []byte {
 		n = pending
 	}
 	// Bytes already in a memory BIO are immutable. Appending may replace the
-	// backing array but never modifies this prefix, so the pump can borrow it
-	// until sslBIODiscard consumes it.
+	// backing array but never modifies this prefix, and only the holder of
+	// the engine's sendMu consumes the outgoing BIO, so the pump can borrow
+	// it until sslBIODiscard consumes it.
 	return bio.buf[bio.off : bio.off+n]
 }
 
@@ -150,6 +151,51 @@ func sslRaiseSocketGone(ts *ThreadState, closed bool) {
 	}
 }
 
+// flushOutput sends the ciphertext of the outgoing BIO to the socket until
+// the BIO is empty or the socket would block. SSL_write sends its own
+// records, and SSL_read never sends those of an SSL_write on another
+// thread. So one thread sends at a time, and a read operation leaves the
+// output to a handshake, write or shutdown pumping on another thread
+// (deferred): sending the writer's records too would duplicate or reorder
+// them, and a reader blocked in send() while the peer waits for this side
+// to read would deadlock the pair. A writer waits for the sender to finish
+// with the GIL released. errno is that of a failed send, 0 if none.
+func (e *sslEngine) flushOutput(ts *ThreadState, sock *PySocketSockObject, writer bool) (writeBlocked, deferred bool, errno int) {
+	for sslBIOLen(e.transport.outbio) != 0 {
+		if !writer && e.writersActive.Load() > 0 {
+			return false, true, 0
+		}
+		if !e.sendMu.TryLock() {
+			if !writer {
+				return false, true, 0
+			}
+			save := PyEval_SaveThread(ts)
+			e.sendMu.Lock()
+			PyEval_RestoreThread(save)
+		}
+		for sslBIOLen(e.transport.outbio) != 0 {
+			data := sslBIOPeek(e.transport.outbio, 16384)
+			n, err := sslRawSend(ts, sock, data)
+			if n > 0 {
+				sslBIODiscard(e.transport.outbio, n)
+			}
+			if n == len(data) {
+				continue
+			}
+			e.sendMu.Unlock()
+			if n < 0 && !sslErrnoIsWouldBlock(err) {
+				if err == 0 {
+					err = int(unix.EIO)
+				}
+				return false, false, err
+			}
+			return true, false, 0
+		}
+		e.sendMu.Unlock()
+	}
+	return false, false, 0
+}
+
 // waitForSocketOp is the socket-backed counterpart of waitForOp. It pumps
 // ciphertext from the outgoing memory BIO to the socket and ciphertext from
 // the socket into the incoming memory BIO until the TLS operation finishes,
@@ -168,6 +214,11 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 	}
 	remaining := timeout
 	buf := make([]byte, 65536)
+	writer := op.kind != sslOpRead
+	if writer {
+		e.writersActive.Add(1)
+		defer e.writersActive.Add(-1)
+	}
 
 	for {
 		if get_sock_fd(sock) == INVALID_SOCKET {
@@ -177,31 +228,18 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 
 		// Send all ciphertext the engine has produced so far. Keep unsent
 		// bytes in the BIO, so a WANT_WRITE retry continues exactly there.
-		writeBlocked := false
-		for sslBIOLen(e.transport.outbio) != 0 {
-			data := sslBIOPeek(e.transport.outbio, 16384)
-			n, errno := sslRawSend(ts, sock, data)
-			if n > 0 {
-				sslBIODiscard(e.transport.outbio, n)
-			}
-			if n == len(data) {
-				continue
-			}
-			if n < 0 && sslErrnoIsWouldBlock(errno) {
-				writeBlocked = true
-				break
-			}
-			if n < 0 {
-				sslRaisePumpOSError(ts, errno)
-				return sslOpResult{err: errSSLPumpRaised}, true
-			}
-			writeBlocked = true
-			break
+		writeBlocked, deferred, errno := e.flushOutput(ts, sock, writer)
+		if errno != 0 {
+			sslRaisePumpOSError(ts, errno)
+			return sslOpResult{err: errSSLPumpRaised}, true
 		}
+		// Output that this read left to a writer on another thread does
+		// not hold the read up.
+		outputPending := !deferred && sslBIOLen(e.transport.outbio) != 0
 
 		select {
 		case <-op.done:
-			if sslBIOLen(e.transport.outbio) == 0 {
+			if !outputPending {
 				return op.result, true
 			}
 		default:
@@ -278,7 +316,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		}
 
 		if timeout == 0 && (writeBlocked || (needRead && readBlocked)) {
-			return sslOpResult{wantWrite: writeBlocked || sslBIOLen(e.transport.outbio) != 0}, false
+			return sslOpResult{wantWrite: writeBlocked || outputPending}, false
 		}
 		if hasTimeout {
 			remaining = _PyDeadline_Get(deadline)
@@ -288,7 +326,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			}
 		}
 
-		if writeBlocked || sslBIOLen(e.transport.outbio) != 0 {
+		if writeBlocked || outputPending && (writer || e.writersActive.Load() == 0) {
 			res := internal_select(ts, sock, 1, remaining, 0)
 			if res == 1 {
 				sslRaisePumpTimeout(ts, op.kind, true)

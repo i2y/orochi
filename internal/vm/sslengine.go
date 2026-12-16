@@ -322,6 +322,12 @@ type sslEngine struct {
 	pumpMu  sync.Mutex
 	pumpBuf []byte
 
+	// sendMu is held by the one thread that sends the outgoing BIO to the
+	// socket; writersActive counts the handshake, write and shutdown
+	// operations pumping on some thread. See sslEngine.flushOutput.
+	sendMu        sync.Mutex
+	writersActive atomic.Int32
+
 	stateMu          sync.Mutex
 	state            tls.ConnectionState
 	verifiedChain    []*x509.Certificate // SSL_get0_verified_chain, nil for NULL

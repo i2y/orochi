@@ -1,0 +1,67 @@
+//go:build (darwin || linux) && !orochi_nossl
+
+package vm
+
+// Differential tests of _ssl over real sockets: socket pairs and localhost
+// TCP connections only.
+
+import "testing"
+
+// A reader thread blocked in recv() while the main thread sends, against an
+// echo server (GH-137583's shape). Each side's records must reach the socket
+// once and in order; a reader that also sent the writer's records corrupted
+// the stream with bad_record_mac.
+func TestSSLSocketReaderThreadAndWriterSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+import time
+def run(version, total, chunk):
+    cs, ss = socket_pair(version)
+    print('handshake', threaded_handshake(cs, ss))
+    ss.settimeout(10)  # a broken stream fails the echo side instead of hanging
+    errors = []
+    def fail(who, e, sock):
+        errors.append((who, type(e).__name__))
+        # Unblock the other threads at once instead of hanging the test.
+        try: socket.socket.shutdown(sock, socket.SHUT_RDWR)
+        except OSError: pass
+    def echo():
+        try:
+            while True:
+                d = ss.recv(65536)
+                if not d:
+                    break
+                ss.sendall(d)
+        except Exception as e:
+            fail('echo', e, ss)
+    got = []
+    def reader():
+        n = 0
+        try:
+            while n < total:
+                d = cs.recv(65536)
+                if not d:
+                    break
+                n += len(d)
+        except Exception as e:
+            fail('reader', e, cs)
+        got.append(n)
+    te = threading.Thread(target=echo, daemon=True)
+    tr = threading.Thread(target=reader, daemon=True)
+    te.start(); tr.start()
+    time.sleep(0.05)  # the reader is parked in recv()
+    try:
+        for i in range(0, total, chunk):
+            cs.sendall(b'z' * chunk)
+    except Exception as e:
+        fail('writer', e, cs)
+    tr.join(30)
+    print(version.name, 'reader alive', tr.is_alive(), 'got', got, 'errors', errors)
+    cs.close()
+    te.join(30)
+    print(version.name, 'echo alive', te.is_alive())
+    ss.close()
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    run(version, 1000000, 50000)
+    run(version, 20000, 10)
+`)
+}
