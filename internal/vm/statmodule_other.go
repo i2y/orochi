@@ -1,7 +1,7 @@
 //go:build !darwin && !windows
 
-// The macros of glibc's <sys/stat.h> (linux) that Modules/_stat.c of
-// CPython 3.14.6 reads (see statmodule.go). glibc defines the file types
+// The macros of <sys/stat.h> (linux) that Modules/_stat.c of CPython
+// 3.14.6 reads (see statmodule.go). The C library defines the file types
 // and the permission bits; the others are _stat.c's defaults: S_IFDOOR,
 // S_IFPORT and S_IFWHT, S_ISDOOR, S_ISPORT and S_ISWHT, S_ENFMT, and the
 // UF_* and SF_* flags, which linux does not have.
@@ -10,22 +10,22 @@ package vm
 
 import "math"
 
-// mode_t is glibc's mode_t (__mode_t, an unsigned int).
+// mode_t is linux's mode_t, an unsigned int.
 type mode_t = uint32
 
 // stat_ULONG_MAX is ULONG_MAX, the largest C unsigned long.
 const stat_ULONG_MAX = math.MaxUint64
 
-/* S_IFXXX constants (file types) */
+// The S_IF* constants: the file type bits of st_mode.
 const (
-	S_IFMT   = 0o170000 /* These bits determine file type.  */
-	S_IFDIR  = 0o040000 /* Directory.  */
-	S_IFCHR  = 0o020000 /* Character device.  */
-	S_IFBLK  = 0o060000 /* Block device.  */
-	S_IFREG  = 0o100000 /* Regular file.  */
-	S_IFIFO  = 0o010000 /* FIFO.  */
-	S_IFLNK  = 0o120000 /* Symbolic link.  */
-	S_IFSOCK = 0o140000 /* Socket.  */
+	S_IFMT   = 0o170000 // mask of the file type bits
+	S_IFDIR  = 0o040000 // directory
+	S_IFCHR  = 0o020000 // character device
+	S_IFBLK  = 0o060000 // block device
+	S_IFREG  = 0o100000 // regular file
+	S_IFIFO  = 0o010000 // FIFO
+	S_IFLNK  = 0o120000 // symbolic link
+	S_IFSOCK = 0o140000 // socket
 	S_IFDOOR = 0        // _stat.c's default
 	S_IFPORT = 0        // _stat.c's default
 	S_IFWHT  = 0        // _stat.c's default
@@ -40,31 +40,28 @@ func S_ISPORT(mode mode_t) bool { return false }
 // S_ISWHT is _stat.c's default: linux's header has no whiteouts.
 func S_ISWHT(mode mode_t) bool { return false }
 
-/* S_I* file permission */
+// The S_I* constants: the permission bits of st_mode.
 const (
-	S_ISUID  = 0o4000 /* Set user ID on execution.  */
-	S_ISGID  = 0o2000 /* Set group ID on execution.  */
-	S_ISVTX  = 0o1000 /* Save swapped text after use (sticky).  */
-	S_IREAD  = 0o400  /* Read by owner.  */
-	S_IWRITE = 0o200  /* Write by owner.  */
-	S_IEXEC  = 0o100  /* Execute by owner.  */
+	S_ISUID  = 0o4000 // set-user-ID on execution
+	S_ISGID  = 0o2000 // set-group-ID on execution
+	S_ISVTX  = 0o1000 // sticky
+	S_IREAD  = 0o400  // read by the owner
+	S_IWRITE = 0o200  // write by the owner
+	S_IEXEC  = 0o100  // execute by the owner
 
-	S_IRUSR = S_IREAD  /* Read by owner.  */
-	S_IWUSR = S_IWRITE /* Write by owner.  */
-	S_IXUSR = S_IEXEC  /* Execute by owner.  */
-	/* Read, write, and execute by owner.  */
-	S_IRWXU = S_IREAD | S_IWRITE | S_IEXEC
+	S_IRUSR = S_IREAD
+	S_IWUSR = S_IWRITE
+	S_IXUSR = S_IEXEC
+	S_IRWXU = S_IREAD | S_IWRITE | S_IEXEC // all of the owner's
 
-	S_IRGRP = S_IRUSR >> 3 /* Read by group.  */
-	S_IWGRP = S_IWUSR >> 3 /* Write by group.  */
-	S_IXGRP = S_IXUSR >> 3 /* Execute by group.  */
-	/* Read, write, and execute by group.  */
+	S_IRGRP = S_IRUSR >> 3 // the group's, the owner's shifted
+	S_IWGRP = S_IWUSR >> 3
+	S_IXGRP = S_IXUSR >> 3
 	S_IRWXG = S_IRWXU >> 3
 
-	S_IROTH = S_IRGRP >> 3 /* Read by others.  */
-	S_IWOTH = S_IWGRP >> 3 /* Write by others.  */
-	S_IXOTH = S_IXGRP >> 3 /* Execute by others.  */
-	/* Read, write, and execute by others.  */
+	S_IROTH = S_IRGRP >> 3 // the others', the group's shifted
+	S_IWOTH = S_IWGRP >> 3
+	S_IXOTH = S_IXGRP >> 3
 	S_IRWXO = S_IRWXG >> 3
 
 	S_ENFMT = S_ISGID // _stat.c's default

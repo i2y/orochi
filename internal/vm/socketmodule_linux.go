@@ -1,7 +1,7 @@
 //go:build linux
 
 // The linux parts of socketmodule.go: the socket system calls, made as
-// glibc makes them for 64-bit linux, and name resolution.
+// the C library makes them for 64-bit linux, and name resolution.
 //
 // orochi: a pure-Go program on linux has no C library, so the resolver is
 // Go's (package net) over its own DNS client, /etc/hosts, /etc/services and
@@ -11,7 +11,7 @@
 // are only what the DNS or the files give it. The interface is the one of
 // socketmodule.go (addrinfo, hostent and the EAI/h_errno codes), so the
 // difference is confined to this file. The socket system calls themselves
-// are the kernel's, exactly what glibc's thin wrappers call.
+// are the kernel's, exactly what the thin wrappers of the C library call.
 
 package vm
 
@@ -40,7 +40,7 @@ type sa_family_t = uint16
 // unix_sun_path_offset is offsetof(struct sockaddr_un, sun_path).
 const unix_sun_path_offset = 2
 
-// The configuration of linux (pyconfig.h and the glibc/kernel headers)
+// The configuration of linux (pyconfig.h and the C library and kernel headers)
 // that socketmodule.go tests.
 const (
 	HAVE_ACCEPT4       = true
@@ -64,7 +64,7 @@ const (
 // socket_INFTIM is poll(2)'s infinite timeout.
 const socket_INFTIM = -1
 
-/* Error codes of glibc's <netdb.h>. */
+// The error codes of <netdb.h> (h_errno and getaddrinfo).
 const (
 	HOST_NOT_FOUND = 1
 	TRY_AGAIN      = 2
@@ -85,7 +85,7 @@ const (
 	EAI_OVERFLOW   = 21
 )
 
-/* Flags of getaddrinfo(). */
+// The flags of getaddrinfo().
 const (
 	AI_PASSIVE     = 0x00000001
 	AI_CANONNAME   = 0x00000002
@@ -93,7 +93,7 @@ const (
 	AI_NUMERICSERV = 0x00001000
 )
 
-/* Flags of getnameinfo(). */
+// The flags of getnameinfo().
 const (
 	NI_NOFQDN       = 0x00000001
 	NI_NUMERICHOST  = 0x00000002
@@ -111,8 +111,8 @@ func sockaddr_in6_set_len(sin *unix.RawSockaddrInet6) {}
 // cmsg_align is linux's CMSG_ALIGN (size_t alignment).
 func cmsg_align(length uint64) uint64 { return (length + 7) &^ 7 }
 
-// CMSG_NXTHDR is glibc's macro: the offset of the header after cmsgh, or
-// -1.
+// CMSG_NXTHDR is the macro of cmsg(3): the offset of the header after
+// cmsgh, or -1.
 func CMSG_NXTHDR(msg *msghdr, cmsgh int) int {
 	if cmsgh == -1 {
 		return CMSG_FIRSTHDR(msg)
@@ -316,7 +316,7 @@ func libc_sethostname(ts *ThreadState, name []byte) int {
 
 /* inet_pton and inet_ntop. orochi: linux has no libSystem/libc to call;
    these are translations of their RFC 3493 behavior. inet_aton is the
-   historical inet_addr syntax of glibc (octal, hexadecimal and the short
+   historical inet_addr syntax (octal, hexadecimal and the short
    forms). */
 
 func socket_parse_ipv4(s string) ([4]byte, bool) {

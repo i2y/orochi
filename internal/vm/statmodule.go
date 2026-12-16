@@ -4,7 +4,7 @@
 // orochi: the values of the macros of <sys/stat.h> (and of <windows.h> for
 // the FILE_ATTRIBUTE_* and IO_REPARSE_TAG_* constants) are those of each
 // platform's headers, in statmodule_darwin.go, statmodule_windows.go and
-// statmodule_other.go (glibc's on linux), with _stat.c's defaults where a
+// statmodule_other.go (those of linux), with _stat.c's defaults where a
 // header does not define a macro; mode_t is as wide as the platform's.
 
 package vm

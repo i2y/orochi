@@ -9,10 +9,10 @@ import "golang.org/x/sys/unix"
 
 // socket_constants are the integer constants that socket_exec adds on
 // linux: the ADD_INT_MACRO and ADD_INT_CONST calls that the preprocessor
-// keeps with the headers of glibc and of the kernel that CPython includes,
+// keeps with the headers of the C library and of the kernel that CPython includes,
 // in C's order with C's comments, and their values. orochi: the macros
-// are those of golang.org/x/sys/unix and of glibc's netdb.h, netinet/in.h
-// and net/ethernet.h, not checked against a CPython on linux (see
+// are those of golang.org/x/sys/unix and of the netdb.h, netinet/in.h
+// and net/ethernet.h of the C library, not checked against a CPython on linux (see
 // socketmodule_linux.go).
 var socket_constants = []socket_constant{
 	/* Address families (we only support AF_INET and AF_UNIX) */

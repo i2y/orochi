@@ -1,10 +1,10 @@
 //go:build darwin || linux
 
-// The linux terminal operations of termios.go: what glibc's tc*
-// functions do, over the ioctls of golang.org/x/sys/unix, and the
-// constants of the linux headers. orochi: the baud rates of c_cflag
-// that glibc encodes into the kernel termios are the ones the kernel
-// keeps in c_ispeed and c_ospeed, which the ioctls carry already.
+// The linux terminal operations of termios.go: what the tc* functions of
+// the C library do (termios(3)), over the ioctls of golang.org/x/sys/unix,
+// and the constants of the linux headers. orochi: the baud rates that the
+// C library encodes into c_cflag of the kernel termios are the ones the
+// kernel keeps in c_ispeed and c_ospeed, which the ioctls carry already.
 
 package vm
 
@@ -38,7 +38,7 @@ const (
 	tcTCION  = 3
 )
 
-// termiosTcgetattr is glibc's tcgetattr: the TCGETS ioctl.
+// termiosTcgetattr behaves as tcgetattr: the TCGETS ioctl.
 func termiosTcgetattr(fd int) (*unix.Termios, int) {
 	mode, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil {
@@ -47,7 +47,7 @@ func termiosTcgetattr(fd int) (*unix.Termios, int) {
 	return mode, 0
 }
 
-// termiosTcsetattr is glibc's tcsetattr: the TCSETS, TCSETSW or TCSETSF
+// termiosTcsetattr behaves as tcsetattr: the TCSETS, TCSETSW or TCSETSF
 // ioctl of the action, EINVAL for another.
 func termiosTcsetattr(fd int, when int, mode *unix.Termios) int {
 	var cmd uint
@@ -67,7 +67,7 @@ func termiosTcsetattr(fd int, when int, mode *unix.Termios) int {
 	return 0
 }
 
-// termiosTcsendbreak is glibc's tcsendbreak: the TCSBRK ioctl with a
+// termiosTcsendbreak behaves as tcsendbreak: the TCSBRK ioctl with a
 // zero argument, the duration unused.
 func termiosTcsendbreak(fd, duration int) int {
 	if err := unix.IoctlSetInt(fd, unix.TCSBRK, 0); err != nil {
@@ -76,7 +76,7 @@ func termiosTcsendbreak(fd, duration int) int {
 	return 0
 }
 
-// termiosTcdrain is glibc's tcdrain: the TCSBRK ioctl with an argument
+// termiosTcdrain behaves as tcdrain: the TCSBRK ioctl with an argument
 // of one.
 func termiosTcdrain(fd int) int {
 	if err := unix.IoctlSetInt(fd, unix.TCSBRK, 1); err != nil {
@@ -85,7 +85,7 @@ func termiosTcdrain(fd int) int {
 	return 0
 }
 
-// termiosTcflush is glibc's tcflush: the TCFLSH ioctl of the queue
+// termiosTcflush behaves as tcflush: the TCFLSH ioctl of the queue
 // selector, EINVAL for an invalid one.
 func termiosTcflush(fd, queue int) int {
 	if queue != tcTCIFLUSH && queue != tcTCOFLUSH && queue != tcTCIOFLUSH {
@@ -97,7 +97,7 @@ func termiosTcflush(fd, queue int) int {
 	return 0
 }
 
-// termiosTcflow is glibc's tcflow: the TCXONC ioctl of the action,
+// termiosTcflow behaves as tcflow: the TCXONC ioctl of the action,
 // EINVAL for an invalid one.
 func termiosTcflow(fd, action int) int {
 	if action != tcTCOOFF && action != tcTCOON && action != tcTCIOFF && action != tcTCION {

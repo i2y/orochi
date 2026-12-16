@@ -1,4 +1,4 @@
-// The errno macros of glibc's <errno.h> on linux (the kernel's
+// The errno macros of <errno.h> on linux (the kernel's
 // <asm-generic/errno-base.h> and <asm-generic/errno.h>, the same on amd64
 // and arm64) that Modules/errnomodule.c of CPython 3.14.6 tests (see
 // errnomodule.go).

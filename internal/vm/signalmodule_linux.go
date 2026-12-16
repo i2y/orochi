@@ -1,18 +1,18 @@
 //go:build linux
 
 // The linux parts of Modules/signalmodule.c of CPython 3.14.6 (see
-// signalmodule.go): the constants of <signal.h> and <sys/time.h> of glibc,
+// signalmodule.go): the constants of <signal.h> and <sys/time.h> of linux,
 // the system calls the module makes, and the descriptions of strsignal.
 //
 // orochi: how this differs from CPython:
 //   - There is no C library: sigaction is the system call rt_sigaction,
-//     with glibc's checks (the signals 32 and 33, which glibc keeps for its
-//     threads, are refused with EINVAL, as are numbers out of range);
-//     setitimer and getitimer are the system calls; alarm is glibc's alarm
-//     over setitimer (sysdeps/unix/alarm.c), whose result is the system
-//     call's; strsignal is glibc's, with its descriptions
-//     (__sigdescr_np, in English) and its texts for the real-time signals
-//     and the others.
+//     with the checks that the C library of linux makes (the signals 32 and
+//     33, which it keeps for its threads, are refused with EINVAL, as are
+//     numbers out of range); setitimer and getitimer are the system calls;
+//     alarm behaves as the C function (a timer set with setitimer, the
+//     seconds left of the old one returned, rounded); strsignal returns
+//     what the C library returns, the English descriptions of the signals
+//     and its texts for the real-time signals and the others.
 //   - sigwaitinfo and sigtimedwait wait in the emulation of the hub
 //     (signalmodule_unix.go): the signal information they return has
 //     si_errno, si_status and si_band of zero for a signal that the run
@@ -30,11 +30,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Py_NSIG is NSIG of glibc's <signal.h>: the number of signals, plus one.
+// Py_NSIG is NSIG of <signal.h>: the number of signals, plus one.
 const Py_NSIG = 65
 
-// The constants of glibc's <bits/sigaction.h>, <bits/signum-generic.h> and
-// <bits/siginfo-consts.h>.
+// The constants of linux's signal ABI (sigprocmask, sigaction and siginfo).
 const (
 	SIG_BLOCK   = 0
 	SIG_UNBLOCK = 1
@@ -44,8 +43,8 @@ const (
 	SA_RESTART  = 0x10000000
 	SA_RESTORER = 0x04000000
 
-	// SIGRTMIN and SIGRTMAX are glibc's (__libc_current_sigrtmin and
-	// __libc_current_sigrtmax): it keeps 32 and 33 for itself.
+	// SIGRTMIN and SIGRTMAX are those of the C library, which keeps 32
+	// and 33 for itself (the kernel's first real-time signal is 32).
 	SIGRTMIN = 34
 	SIGRTMAX = 64
 
@@ -59,7 +58,7 @@ const (
 )
 
 // signal_constants are the signals that signal_add_constants adds, in its
-// order: the macros that glibc's <signal.h> defines.
+// order: the macros that <signal.h> defines on linux.
 var signal_constants = []struct {
 	name  string
 	value int
@@ -102,11 +101,11 @@ var signal_constants = []struct {
 	{"SIGSTKFLT", int(unix.SIGSTKFLT)},
 }
 
-// HAVE_SIGWAITINFO and HAVE_SIGTIMEDWAIT: glibc has both.
+// HAVE_SIGWAITINFO and HAVE_SIGTIMEDWAIT: linux has both.
 const HAVE_SIGWAITINFO = true
 
-// sigaction_t is the kernel's struct sigaction (the system call's, which
-// glibc's struct kernel_sigaction mirrors).
+// sigaction_t is the kernel's struct sigaction (the system call's, not the
+// C library's).
 type sigaction_t struct {
 	sa_handler  uintptr
 	sa_flags    uint64
@@ -114,13 +113,16 @@ type sigaction_t struct {
 	sa_mask     uint64
 }
 
-// is_internal_signal reports whether glibc keeps sig for itself
-// (__is_internal_signal: SIGCANCEL and SIGSETXID).
+// is_internal_signal reports whether the C library keeps sig for itself:
+// the first two real-time signals, 32 and 33, which its threads use for
+// cancellation and for changing the ids of all threads (nptl(7)).
 func is_internal_signal(sig int) bool {
 	return sig == 32 || sig == 33
 }
 
-// sigaction is glibc's sigaction: it returns 0, or -1 with *errno set.
+// sigaction behaves as the C function sigaction: it returns 0, or -1 with
+// *errno set (EINVAL for a signal out of range or kept by the C library,
+// else the error of the system call).
 func sigaction(sig int, act, oact *sigaction_t, errno *int) int {
 	if sig <= 0 || sig >= Py_NSIG || is_internal_signal(sig) {
 		*errno = int(unix.EINVAL)
@@ -153,12 +155,12 @@ func sigaction_restart(act *sigaction_t, flag bool) {
 	}
 }
 
-// sigaddset_valid reports whether glibc's sigaddset accepts sig, which is
-// in [1; Py_NSIG - 1].
+// sigaddset_valid reports whether the C function sigaddset accepts sig,
+// which is in [1; Py_NSIG - 1]: it does not for the signals it keeps.
 func sigaddset_valid(sig int) bool { return !is_internal_signal(sig) }
 
-// sigfillset_mask is the set of sigfillset: every signal but the ones
-// glibc keeps (__sigfillset clears them).
+// sigfillset_mask is the set of sigfillset: every signal but the ones the
+// C library keeps.
 func sigfillset_mask() sigset_t {
 	var mask sigset_t
 	for sig := 1; sig < Py_NSIG; sig++ {
@@ -169,9 +171,9 @@ func sigfillset_mask() sigset_t {
 	return mask
 }
 
-// raise_valid reports whether raise and pthread_kill accept sig: glibc's
-// pthread_kill refuses its own signals, the kernel the numbers out of
-// range.
+// raise_valid reports whether raise and pthread_kill accept sig: they
+// refuse the signals that the C library keeps, and the kernel refuses the
+// numbers out of range.
 func raise_valid(sig int) bool {
 	return sig >= 0 && sig < Py_NSIG && !is_internal_signal(sig)
 }
@@ -211,26 +213,27 @@ func sighub_runtime_needs(sig int) bool {
 	return false
 }
 
-// alarm is glibc's alarm (sysdeps/unix/alarm.c, which the system call of
-// the same name matches): it sets ITIMER_REAL to seconds and returns the
-// seconds that were left, rounded to the nearest, never zero when the
-// alarm was still set.
+// alarm behaves as the C function alarm (alarm(2)): it arms the real-time
+// timer to expire in seconds (0 cancels it) and returns the seconds that
+// were left on the previous one, rounded to the nearest second but at least
+// 1 while that timer was still running.
 func alarm(seconds uint32) uint32 {
-	old, err := unix.Setitimer(unix.ITIMER_REAL, unix.Itimerval{
+	prev, err := unix.Setitimer(unix.ITIMER_REAL, unix.Itimerval{
 		Value: unix.Timeval{Sec: int64(seconds)},
 	})
 	if err != nil {
 		return 0
 	}
 
-	retval := uint32(old.Value.Sec)
-	/* Round to the nearest second, but never report zero seconds when
-	   the alarm is still set.  */
-	if (old.Value.Usec >= 500000 && retval != ^uint32(0)) ||
-		(retval == 0 && old.Value.Usec > 0) {
-		retval++
+	left := uint32(prev.Value.Sec)
+	if prev.Value.Usec > 0 {
+		if left == 0 {
+			left = 1 // running, with under a second to go
+		} else if prev.Value.Usec >= 500000 && left != ^uint32(0) {
+			left++ // round up from half a second
+		}
 	}
-	return retval
+	return left
 }
 
 // setitimer is setitimer(2): it returns 0, or -1 with *errno set.
@@ -264,46 +267,84 @@ func getitimer(which int, old *itimerval, errno *int) int {
 	return 0
 }
 
-// sigdescr is glibc's __sigdescr_np: the descriptions of the signals that
-// have one (sysdeps/unix/sysv/linux/siglist-arch.h and signal/siglist.h).
-var sigdescr = [...]string{
-	1:  "Hangup",
-	2:  "Interrupt",
-	3:  "Quit",
-	4:  "Illegal instruction",
-	5:  "Trace/breakpoint trap",
-	6:  "Aborted",
-	7:  "Bus error",
-	8:  "Floating point exception",
-	9:  "Killed",
-	10: "User defined signal 1",
-	11: "Segmentation fault",
-	12: "User defined signal 2",
-	13: "Broken pipe",
-	14: "Alarm clock",
-	15: "Terminated",
-	16: "Stack fault",
-	17: "Child exited",
-	18: "Continued",
-	19: "Stopped (signal)",
-	20: "Stopped",
-	21: "Stopped (tty input)",
-	22: "Stopped (tty output)",
-	23: "Urgent I/O condition",
-	24: "CPU time limit exceeded",
-	25: "File size limit exceeded",
-	26: "Virtual timer expired",
-	27: "Profiling timer expired",
-	28: "Window changed",
-	29: "I/O possible",
-	30: "Power failure",
-	31: "Bad system call",
+// sigdescr returns the description of a signal that has one ("" for the
+// others). The strings are those that the C library of linux returns from
+// strsignal, which Python exposes in signal.strsignal; they must not be
+// changed.
+func sigdescr(sig int) string {
+	switch syscall.Signal(sig) {
+	case unix.SIGHUP:
+		return "Hangup"
+	case unix.SIGINT:
+		return "Interrupt"
+	case unix.SIGQUIT:
+		return "Quit"
+	case unix.SIGILL:
+		return "Illegal instruction"
+	case unix.SIGTRAP:
+		return "Trace/breakpoint trap"
+	case unix.SIGABRT:
+		return "Aborted"
+	case unix.SIGBUS:
+		return "Bus error"
+	case unix.SIGFPE:
+		return "Floating point exception"
+	case unix.SIGKILL:
+		return "Killed"
+	case unix.SIGUSR1:
+		return "User defined signal 1"
+	case unix.SIGSEGV:
+		return "Segmentation fault"
+	case unix.SIGUSR2:
+		return "User defined signal 2"
+	case unix.SIGPIPE:
+		return "Broken pipe"
+	case unix.SIGALRM:
+		return "Alarm clock"
+	case unix.SIGTERM:
+		return "Terminated"
+	case unix.SIGSTKFLT:
+		return "Stack fault"
+	case unix.SIGCHLD:
+		return "Child exited"
+	case unix.SIGCONT:
+		return "Continued"
+	case unix.SIGSTOP:
+		return "Stopped (signal)"
+	case unix.SIGTSTP:
+		return "Stopped"
+	case unix.SIGTTIN:
+		return "Stopped (tty input)"
+	case unix.SIGTTOU:
+		return "Stopped (tty output)"
+	case unix.SIGURG:
+		return "Urgent I/O condition"
+	case unix.SIGXCPU:
+		return "CPU time limit exceeded"
+	case unix.SIGXFSZ:
+		return "File size limit exceeded"
+	case unix.SIGVTALRM:
+		return "Virtual timer expired"
+	case unix.SIGPROF:
+		return "Profiling timer expired"
+	case unix.SIGWINCH:
+		return "Window changed"
+	case unix.SIGIO:
+		return "I/O possible"
+	case unix.SIGPWR:
+		return "Power failure"
+	case unix.SIGSYS:
+		return "Bad system call"
+	}
+	return ""
 }
 
-// strsignal is glibc's strsignal (string/strsignal.c).
+// strsignal behaves as the C function strsignal: the description of the
+// signal, "Real-time signal N" for the real-time signals (N counted from
+// SIGRTMIN), and "Unknown signal N" for anything else.
 func strsignal(signum int) string {
-	if signum >= 0 && signum < len(sigdescr) && sigdescr[signum] != "" {
-		return sigdescr[signum]
+	if d := sigdescr(signum); d != "" {
+		return d
 	}
 	if signum >= SIGRTMIN && signum <= SIGRTMAX {
 		return "Real-time signal " + strconv.Itoa(signum-SIGRTMIN)
@@ -387,9 +428,9 @@ exit:
 }
 
 // sig_discarded_when_blocked reports whether the system discards sig when
-// it is generated blocked, its action being disp: Linux never does
-// (kernel/signal.c: "Blocked signals are never ignored, since the signal
-// handler may change by the time it is unblocked").
+// it is generated blocked, its action being disp: Linux never does, a
+// blocked signal stays pending even when it is ignored, since the action
+// can change before it is unblocked.
 func sig_discarded_when_blocked(sig int, disp PyOS_sighandler_t) bool {
 	return false
 }

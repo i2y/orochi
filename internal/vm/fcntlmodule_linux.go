@@ -1,10 +1,10 @@
-// The linux parts of fcntlmodule.go: the constants that all_ins adds, from
-// the headers of linux (glibc 2.42's <fcntl.h> and <sys/file.h> with
-// _GNU_SOURCE, the kernel's <linux/fs.h>; HAVE_STROPTS_H is not defined,
-// glibc having no <stropts.h> since 2.30), the same on x86-64 and arm64,
-// and the C library's fcntl, ioctl and flock, translated from glibc 2.42
-// for 64-bit linux (sysdeps/unix/sysv/linux/fcntl64.c, fcntl_nocancel.c,
-// ioctl.c) to system calls.
+// The linux parts of fcntlmodule.go: the constants that all_ins adds (the
+// values of linux's <fcntl.h>, <sys/file.h> and <linux/fs.h>, the same on
+// x86-64 and arm64; HAVE_STROPTS_H is not defined, as the C library of linux
+// has had no <stropts.h> for a long time), and fcntl, ioctl and flock as
+// system calls. They behave as the functions of the C library do, which is
+// what Python programs on linux see; the behavior is that documented in
+// fcntl(2), ioctl(2) and flock(2).
 
 package vm
 
@@ -17,17 +17,16 @@ import (
 // flock_t is <fcntl.h>'s struct flock.
 type flock_t = unix.Flock_t
 
-// The macros of <fcntl.h> and <sys/file.h> that fcntlmodule.go uses, and
-// those of glibc's fcntl.
+// The macros of <fcntl.h> and <sys/file.h> that fcntlmodule.go uses.
 const (
-	LOCK_SH = 1 /* Shared lock.  */
-	LOCK_EX = 2 /* Exclusive lock.  */
-	LOCK_NB = 4 /* Or'd with one of the above to prevent blocking.  */
-	LOCK_UN = 8 /* Remove lock.  */
+	LOCK_SH = 1 // flock: shared lock
+	LOCK_EX = 2 // flock: exclusive lock
+	LOCK_NB = 4 // flock: do not block (or'ed with one of the others)
+	LOCK_UN = 8 // flock: unlock
 
-	F_GETLK  = 5 /* Get record locking info.  */
-	F_SETLK  = 6 /* Set record locking info (non-blocking).  */
-	F_SETLKW = 7 /* Set record locking info (blocking).  */
+	F_GETLK  = 5
+	F_SETLK  = 6
+	F_SETLKW = 7
 
 	F_SETLKW64   = 7
 	F_OFD_SETLKW = 38
@@ -35,13 +34,13 @@ const (
 	F_GETOWN    = 9
 	F_GETOWN_EX = 16
 
-	F_RDLCK = 0 /* Read lock.  */
-	F_WRLCK = 1 /* Write lock.  */
-	F_UNLCK = 2 /* Remove lock.  */
+	F_RDLCK = 0 // record lock types of struct flock
+	F_WRLCK = 1
+	F_UNLCK = 2
 
-	F_OWNER_TID  = 0 /* Kernel thread.  */
-	F_OWNER_PID  = 1 /* Process.  */
-	F_OWNER_PGRP = 2 /* Process group.  */
+	F_OWNER_TID  = 0 // the kinds of owner of struct f_owner_ex
+	F_OWNER_PID  = 1
+	F_OWNER_PGRP = 2
 	F_OWNER_GID  = F_OWNER_PGRP
 )
 
@@ -139,12 +138,13 @@ var fcntl_all_ins_constants = []fcntl_constant{
 
 // f_owner_ex is <fcntl.h>'s struct f_owner_ex.
 type f_owner_ex struct {
-	type_ int32 // enum __pid_type
+	type_ int32 // F_OWNER_TID, F_OWNER_PID or F_OWNER_PGRP
 	pid   int32
 }
 
-// fcntl_result returns the result of the system call fcntl or ioctl:
-// r1, or -1 with ts.errno set (glibc's INLINE_SYSCALL_CALL).
+// fcntl_result converts the outcome of the system call fcntl, ioctl or
+// flock to the result of the C function: the value the kernel returned, or
+// -1 with ts.errno set to the error.
 func fcntl_result(ts *ThreadState, r1 uintptr, errno unix.Errno) int {
 	if errno != 0 {
 		ts.errno = int(errno)
@@ -153,35 +153,31 @@ func fcntl_result(ts *ThreadState, r1 uintptr, errno unix.Errno) int {
 	return int(int32(r1))
 }
 
-// fcntl_getown is the F_GETOWN case of glibc's
-// __fcntl64_nocancel_adjusted: the owner of fd, from F_GETOWN_EX, as a
-// process ID, or as the negated ID of a process group; or -1 with ts.errno
-// set.
+// fcntl_getown answers F_GETOWN as fcntl(2) describes it for the C library:
+// the kernel's F_GETOWN returns a negative value for a process group, which
+// is indistinguishable from an error for a group ID in the top range, so the
+// owner is fetched with F_GETOWN_EX and returned as the process ID, or as the
+// negated group ID for a process group; or -1 with ts.errno set.
 func fcntl_getown(ts *ThreadState, fd int) int {
-	var fex f_owner_ex
-	_, _, errno := unix.Syscall(unix.SYS_FCNTL, uintptr(fd), F_GETOWN_EX, uintptr(unsafe.Pointer(&fex)))
-	if errno == 0 {
-		if fex.type_ == F_OWNER_GID {
-			return int(-fex.pid)
-		}
-		return int(fex.pid)
+	var owner f_owner_ex
+	_, _, errno := unix.Syscall(unix.SYS_FCNTL, uintptr(fd), F_GETOWN_EX, uintptr(unsafe.Pointer(&owner)))
+	if errno != 0 {
+		ts.errno = int(errno)
+		return -1
 	}
-	ts.errno = int(errno)
-	return -1
+	if owner.type_ == F_OWNER_PGRP {
+		return int(-owner.pid)
+	}
+	return int(owner.pid)
 }
 
-// fcntl is glibc's fcntl (__libc_fcntl64) with an int arg: the result of
-// the system call, or -1 with ts.errno set. F_SETLKW, F_SETLKW64 and
-// F_OFD_SETLKW are cancellation points (SYSCALL_CANCEL), the other
-// commands are __fcntl64_nocancel_adjusted's, which makes F_GETOWN
-// F_GETOWN_EX. orochi: orochi does not cancel threads; glibc reads its
-// varargs as a pointer, whose upper bits the compilers zero when they pass
-// an int, as here.
+// fcntl behaves as the C function fcntl with an integer argument: the
+// result of the system call, or -1 with ts.errno set; F_GETOWN is made
+// by fcntl_getown. orochi does not cancel threads, so the commands that may
+// block (F_SETLKW and its variants) need no treatment of their own. The
+// argument is passed zero-extended from 32 bits, as a C caller passing an
+// int in a variadic position leaves it.
 func fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
-	if cmd == F_SETLKW || cmd == F_SETLKW64 || cmd == F_OFD_SETLKW {
-		r1, _, errno := unix.Syscall(unix.SYS_FCNTL, uintptr(fd), uintptr(cmd), uintptr(uint32(arg)))
-		return fcntl_result(ts, r1, errno)
-	}
 	if cmd == F_GETOWN {
 		return fcntl_getown(ts, fd)
 	}
@@ -189,13 +185,8 @@ func fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
 	return fcntl_result(ts, r1, errno)
 }
 
-// fcntl_ptr is glibc's fcntl (__libc_fcntl64, see fcntl) with a pointer
-// arg.
+// fcntl_ptr is fcntl with a pointer argument.
 func fcntl_ptr(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
-	if cmd == F_SETLKW || cmd == F_SETLKW64 || cmd == F_OFD_SETLKW {
-		r1, _, errno := unix.Syscall(unix.SYS_FCNTL, uintptr(fd), uintptr(cmd), uintptr(arg))
-		return fcntl_result(ts, r1, errno)
-	}
 	if cmd == F_GETOWN {
 		return fcntl_getown(ts, fd)
 	}
@@ -203,20 +194,22 @@ func fcntl_ptr(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
 	return fcntl_result(ts, r1, errno)
 }
 
-// ioctl is glibc's ioctl with an int arg: the result of the system call,
-// or -1 with ts.errno set. orochi: as for fcntl, the int is zero-extended.
+// ioctl behaves as the C function ioctl with an integer argument: the
+// result of the system call, or -1 with ts.errno set. The argument is
+// zero-extended as for fcntl.
 func ioctl(ts *ThreadState, fd int, request uint64, arg int) int {
 	r1, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(request), uintptr(uint32(arg)))
 	return fcntl_result(ts, r1, errno)
 }
 
-// ioctl_ptr is glibc's ioctl with a pointer arg.
+// ioctl_ptr is ioctl with a pointer argument.
 func ioctl_ptr(ts *ThreadState, fd int, request uint64, arg unsafe.Pointer) int {
 	r1, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(request), uintptr(arg))
 	return fcntl_result(ts, r1, errno)
 }
 
-// flock is glibc's flock, the system call: 0, or -1 with ts.errno set.
+// flock behaves as the C function flock, which is the system call: 0, or -1
+// with ts.errno set.
 func flock(ts *ThreadState, fd int, operation int) int {
 	return posix_result(ts, unix.Flock(fd, operation))
 }

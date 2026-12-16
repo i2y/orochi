@@ -1,7 +1,7 @@
 //go:build linux
 
 // The sysconf names of posixmodule.c's posix_constants_sysconf whose
-// _SC constants glibc's bits/confname.h defines.
+// _SC constants that the C library of linux defines (the numbers of its ABI).
 
 package vm
 

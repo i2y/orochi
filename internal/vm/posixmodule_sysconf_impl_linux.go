@@ -1,12 +1,13 @@
 //go:build linux
 
-// glibc's sysconf for linux, insofar as it can be implemented with
-// linux's system calls and /proc/sysfs data rather than glibc.
+// sysconf for linux, implemented with linux's system calls and /proc and
+// /sys data, with the values that the C library of linux reports for it
+// (sysconf(3), and the POSIX limits and minimums it gives).
 //
-// orochi: glibc's sysconf is a C library function and orochi's linux
-// binary does not link glibc.  This implements the usual linux values
-// directly; constants whose values are user-visible POSIX minimums use
-// glibc's minimums, so some obscure values can differ from glibc.
+// orochi: sysconf is a C library function and orochi's linux binary does
+// not link a C library. This implements the usual linux values directly;
+// the values of limits that are POSIX minimums are those minimums, so some
+// obscure values can differ from those of the C library.
 
 package vm
 

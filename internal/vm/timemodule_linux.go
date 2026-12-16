@@ -1,14 +1,15 @@
 // The linux parts of Modules/timemodule.c of CPython 3.14.6 (see
 // timemodule.go): the CLOCK_* constants of <time.h>, pysleep with
-// clock_nanosleep() (HAVE_CLOCK_NANOSLEEP), and the C library (glibc)
-// functions the module calls: clock_settime, times and clock.
+// clock_nanosleep() (HAVE_CLOCK_NANOSLEEP), and the C library functions the
+// module calls: clock_settime, times and clock.
 //
 // orochi:
 //   - pthread_getcpuclockid (HAVE_PTHREAD_GETCPUCLOCKID) is left out (see
 //     timemodule.go).
 //   - The local time and strftime are Apple's tzcode and strftime.c
-//     (timemodule_tz.go, timemodule_strftime.go) standing in for glibc's,
-//     with glibc's TZDIR and FILENAME_MAX and %z from tm_gmtoff.
+//     (timemodule_tz.go, timemodule_strftime.go) standing in for those of
+//     the C library of linux, with its TZDIR and FILENAME_MAX and %z from
+//     tm_gmtoff.
 
 package vm
 
@@ -24,7 +25,7 @@ const TZDIR = "/usr/share/zoneinfo"
 const FILENAME_MAX = 4096
 
 // TM_GMTOFF says whether strftime's %z takes the offset from tm_gmtoff, as
-// glibc's does.
+// the C library's does.
 const TM_GMTOFF = true
 
 // sizeof_time_char is sizeof(wchar_t).
@@ -70,16 +71,15 @@ func times(buffer *tms) int64 {
 	return int64(ticks)
 }
 
-// clock is glibc's clock (sysdeps/unix/sysv/linux/clock.c): the processor
-// time of the process in units of 1/CLOCKS_PER_SEC seconds, or -1
-// ((clock_t)-1).
+// clock behaves as the C function clock (clock(3)): the processor time
+// used by the process, which is its CLOCK_PROCESS_CPUTIME_ID clock, in
+// units of 1/CLOCKS_PER_SEC seconds; or -1 ((clock_t)-1) when that clock
+// cannot be read.
 func clock() int64 {
-	var ts unix.Timespec
-
-	if unix.ClockGettime(unix.CLOCK_PROCESS_CPUTIME_ID, &ts) != nil {
+	var cpu unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_PROCESS_CPUTIME_ID, &cpu) != nil {
 		return -1
 	}
-
-	return int64(ts.Sec)*CLOCKS_PER_SEC +
-		int64(ts.Nsec)/(1000000000/CLOCKS_PER_SEC)
+	const nsec_per_tick = 1000000000 / CLOCKS_PER_SEC
+	return int64(cpu.Sec)*CLOCKS_PER_SEC + int64(cpu.Nsec)/nsec_per_tick
 }

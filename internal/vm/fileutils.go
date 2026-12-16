@@ -49,8 +49,9 @@
 //     mbstowcs(), mbrtowc(), wcstombs(), nl_langinfo(CODESET), fopen() and
 //     sysconf(), and for the system calls. orochi makes the system calls
 //     with golang.org/x/sys/unix and translates the rest from the C
-//     libraries of darwin (Apple's Libc) and linux (glibc): see "The C
-//     library" below and the platform files.
+//     library of darwin (Apple's Libc), or writes it from the documented
+//     behavior of the C library of linux: see "The C library" below and the
+//     platform files.
 //   - FILE * is *os.File, as in pymain.go's Py_fopen (which returns the
 //     errno of a failed fopen() with the file);
 //     _Py_fopen_obj, the deprecated alias of the header, calls it.

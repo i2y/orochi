@@ -1,11 +1,10 @@
 // The linux parts of selectmodule.go: the epoll objects (HAVE_EPOLL, with
 // HAVE_EPOLL_CREATE1) of Modules/selectmodule.c and
 // Modules/clinic/selectmodule.c.h of CPython 3.14.6; the constants that
-// _select_exec adds, from the headers of linux (glibc 2.42's <limits.h>,
-// <poll.h> and <sys/epoll.h> with _GNU_SOURCE), the same on x86-64 and
-// arm64; and the C library's select, translated from glibc 2.42 for
-// 64-bit linux (sysdeps/unix/sysv/linux/select.c) to the system call
-// pselect6.
+// _select_exec adds, from the headers of linux (<limits.h>, <poll.h> and
+// <sys/epoll.h> with _GNU_SOURCE), the same on x86-64 and arm64; and the
+// C library's select, which here is written from the description of
+// select(2) and of the system call pselect6 that it is made with.
 //
 // orochi: how this differs from CPython:
 //   - The epoll control fd of an epoll object is in a pyEpoll_fds of its
@@ -13,8 +12,8 @@
 //     (selectmodule.go's header), where pyepoll_dealloc closes it.
 //   - epoll_create1, epoll_ctl and epoll_wait are golang.org/x/sys/unix's
 //     system calls; its epoll_wait is the system call epoll_pwait with no
-//     signal mask, which glibc's epoll_wait makes where there is no system
-//     call epoll_wait (arm64), with the same results.
+//     signal mask, which the C library's epoll_wait makes where there is no
+//     system call epoll_wait (arm64), with the same results.
 //   - Py_BuildValue("iI", ...) builds the tuple itself.
 
 package vm
@@ -31,35 +30,31 @@ import (
 // pipe writes atomically.
 const PIPE_BUF = 4096
 
-// INFTIM: glibc's <poll.h> does not define it; the poll of
+// INFTIM: the <poll.h> of linux does not define it; the poll of
 // select_poll_poll_impl takes the -1 of the #else branch.
 const INFTIM = -1
 
-// The macros of <poll.h> (glibc's <bits/poll.h>).
+// The macros of <poll.h>.
 const (
-	/* Event types that can be polled for.  These bits may be set in `events'
-	   to indicate the interesting event types; they will appear in `revents'
-	   to indicate the status of the file descriptor.  */
-	POLLIN  = 0x001 /* There is data to read.  */
-	POLLPRI = 0x002 /* There is urgent data to read.  */
-	POLLOUT = 0x004 /* Writing now will not block.  */
+	// events that a caller can ask for, and that revents reports
+	POLLIN  = 0x001 // data to read
+	POLLPRI = 0x002 // urgent data to read
+	POLLOUT = 0x004 // writing does not block
 
-	/* These values are defined in XPG4.2.  */
-	POLLRDNORM = 0x040 /* Normal data may be read.  */
-	POLLRDBAND = 0x080 /* Priority data may be read.  */
-	POLLWRNORM = 0x100 /* Writing now will not block.  */
-	POLLWRBAND = 0x200 /* Priority data may be written.  */
+	// the XPG4.2 refinements
+	POLLRDNORM = 0x040 // normal data to read
+	POLLRDBAND = 0x080 // priority data to read
+	POLLWRNORM = 0x100 // writing normal data does not block
+	POLLWRBAND = 0x200 // writing priority data does not block
 
-	/* These are extensions for Linux.  */
+	// linux's additions
 	POLLMSG   = 0x400
 	POLLRDHUP = 0x2000
 
-	/* Event types always implicitly polled for.  These bits need not be set in
-	   `events', but they will appear in `revents' to indicate the status of
-	   the file descriptor.  */
-	POLLERR  = 0x008 /* Error condition.  */
-	POLLHUP  = 0x010 /* Hung up.  */
-	POLLNVAL = 0x020 /* Invalid polling request.  */
+	// reported in revents whether asked for or not
+	POLLERR  = 0x008 // error condition
+	POLLHUP  = 0x010 // hung up
+	POLLNVAL = 0x020 // the descriptor is not open
 )
 
 // select_poll_constants are the constants of <poll.h> that _select_exec
@@ -82,8 +77,7 @@ var select_poll_constants = []select_constant{
 
 // The macros of <sys/epoll.h>.
 const (
-	/* Flags to be passed to epoll_create1.  */
-	EPOLL_CLOEXEC = 02000000
+	EPOLL_CLOEXEC = 02000000 // flag of epoll_create1
 
 	EPOLLIN        = 0x001
 	EPOLLPRI       = 0x002
@@ -101,64 +95,59 @@ const (
 	EPOLLONESHOT   = 1 << 30
 	EPOLLET        = 1 << 31
 
-	/* Valid opcodes ( "op" parameter ) to issue to epoll_ctl().  */
-	EPOLL_CTL_ADD = 1 /* Add a file descriptor to the interface.  */
-	EPOLL_CTL_DEL = 2 /* Remove a file descriptor from the interface.  */
-	EPOLL_CTL_MOD = 3 /* Change file descriptor epoll_event structure.  */
+	// the operations of epoll_ctl
+	EPOLL_CTL_ADD = 1 // register a descriptor
+	EPOLL_CTL_DEL = 2 // remove a descriptor
+	EPOLL_CTL_MOD = 3 // change the events of a descriptor
 )
 
-// The constants of glibc's select.
+// The time units that the timeout of select is converted with.
 const (
 	select_USEC_PER_SEC  = 1000000
 	select_NSEC_PER_USEC = 1000
 	select_NSEC_PER_SEC  = 1000000000
 )
 
-// libc_select is glibc's select (__select64): the number of ready
-// descriptors, or -1 with ts.errno set. It normalizes the timeout, makes
-// the system call pselect6 with it as a timespec and no signal mask, and
-// writes the time left to timeout. orochi: select is a cancellation
-// point, but orochi does not cancel threads.
+// libc_select behaves as the C function select on linux (select(2)): how
+// many descriptors are ready, or -1 with ts.errno set. The timeout, a timeval, is
+// refused when negative; a tv_usec of a second or more is carried over to
+// the seconds (saturating at the largest time); the system call pselect6 is
+// made with the result as a timespec and with no signal mask; and the time
+// left, which linux reports there, is stored back to timeout. orochi: select
+// is a cancellation point in C, but orochi does not cancel threads.
 func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set, timeout *timeval) int {
-	var s int64
-	var us int32
+	var sec int64
+	var usec int32
 	if timeout != nil {
-		s = timeout.tv_sec
-		us = int32(timeout.tv_usec)
+		sec = timeout.tv_sec
+		usec = int32(timeout.tv_usec)
 	}
-	var ns int32
-
-	if s < 0 || us < 0 {
+	if sec < 0 || usec < 0 {
 		ts.errno = int(unix.EINVAL)
 		return -1
 	}
 
-	/* Normalize the timeout, as legacy Linux __NR_select and __NR__newselect.
-	   Different than syscall, it also handle possible overflow.  */
-	if int64(us/select_USEC_PER_SEC) > math.MaxInt64-s {
-		s = math.MaxInt64
-		ns = select_NSEC_PER_SEC - 1
-	} else {
-		s += int64(us / select_USEC_PER_SEC)
-		us = us % select_USEC_PER_SEC
-		ns = us * select_NSEC_PER_USEC
-	}
-
-	var ts64 unix.Timespec
-	var pts64 *unix.Timespec
+	var limit unix.Timespec
+	var plimit *unix.Timespec
 	if timeout != nil {
-		ts64.Sec = s
-		ts64.Nsec = int64(ns)
-		pts64 = &ts64
+		carry := int64(usec / select_USEC_PER_SEC)
+		if sec > math.MaxInt64-carry {
+			limit.Sec = math.MaxInt64
+			limit.Nsec = select_NSEC_PER_SEC - 1
+		} else {
+			limit.Sec = sec + carry
+			limit.Nsec = int64(usec%select_USEC_PER_SEC) * select_NSEC_PER_USEC
+		}
+		plimit = &limit
 	}
 
 	r, _, errno := unix.Syscall6(unix.SYS_PSELECT6, uintptr(nfds),
 		uintptr(unsafe.Pointer(readfds)), uintptr(unsafe.Pointer(writefds)),
-		uintptr(unsafe.Pointer(exceptfds)), uintptr(unsafe.Pointer(pts64)), 0)
+		uintptr(unsafe.Pointer(exceptfds)), uintptr(unsafe.Pointer(plimit)), 0)
 	if timeout != nil {
-		// TIMESPEC_TO_TIMEVAL (timeout, pts64)
-		timeout.tv_sec = pts64.Sec
-		timeout.tv_usec = pts64.Nsec / 1000
+		// the time left, back as a timeval
+		timeout.tv_sec = limit.Sec
+		timeout.tv_usec = limit.Nsec / select_NSEC_PER_USEC
 	}
 	if errno != 0 {
 		ts.errno = int(errno)
@@ -167,8 +156,8 @@ func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set
 	return int(int32(r))
 }
 
-// epoll_create1 is glibc's epoll_create1: a new epoll instance, or -1 with
-// ts.errno set.
+// epoll_create1 behaves as the C function epoll_create1: a new epoll
+// instance, or -1 with ts.errno set.
 func epoll_create1(ts *ThreadState, flags int) int {
 	fd, err := unix.EpollCreate1(flags)
 	if err != nil {
@@ -178,13 +167,14 @@ func epoll_create1(ts *ThreadState, flags int) int {
 	return fd
 }
 
-// epoll_ctl is glibc's epoll_ctl: 0, or -1 with ts.errno set.
+// epoll_ctl behaves as the C function epoll_ctl: 0, or -1 with ts.errno
+// set.
 func epoll_ctl(ts *ThreadState, epfd int, op int, fd int, event *unix.EpollEvent) int {
 	return posix_result(ts, unix.EpollCtl(epfd, op, fd, event))
 }
 
-// epoll_wait is glibc's epoll_wait: the number of events placed in events,
-// or -1 with ts.errno set. orochi: see the header.
+// epoll_wait behaves as the C function epoll_wait: the number of events
+// placed in events, or -1 with ts.errno set. orochi: see the header.
 func epoll_wait(ts *ThreadState, epfd int, events []unix.EpollEvent, maxevents int, timeout int) int {
 	n, err := unix.EpollWait(epfd, events[:maxevents], timeout)
 	if err != nil {
