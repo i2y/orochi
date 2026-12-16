@@ -33,10 +33,16 @@
 //     semaphores with timed waits, as on darwin: a mutex, a condition
 //     variable and a counter (PyMUTEX_T and PyCOND_T, ceval_gil.go), waiting
 //     with pthread_cond_timedwait_relative_np. The branches of Windows and of
-//     POSIX semaphores are left out. Py_PARK_INTR, which a signal handler
-//     interrupting the wait gives in CPython, never happens: signals are not
-//     translated (signalmodule.go), and the condition variable has no
-//     spurious wakeups. _PY_LOCK_HANDLE_SIGNALS keeps its branch.
+//     POSIX semaphores are left out. A signal that trips for the run of the
+//     thread that handles signals ends the wait of that thread, as a
+//     spurious wakeup of the condition variable (signalmodule_eintr.go), so
+//     the wait gives Py_PARK_INTR, as a signal handler interrupting the wait
+//     gives it in CPython, and the code above it handles the signal as
+//     CPython's does (_PY_LOCK_HANDLE_SIGNALS, the joins of threads,
+//     SimpleQueue.get). _PySemaphore_Wait and _PySemaphore_PlatformWait
+//     take the interruption of the wait, which _PyParkingLot_Park takes
+//     before it releases the GIL; the waits of the other threads are not
+//     interrupted.
 //   - MAX_SPIN_COUNT is 0, as in the build with the GIL, so _Py_yield is
 //     never called and is left out.
 //   - Left out: _PyRWMutex and _PySeqLock (the free-threaded build and the
@@ -735,7 +741,8 @@ func _PySemaphore_Destroy(sema *_PySemaphore) {
 	// free.
 }
 
-func _PySemaphore_PlatformWait(sema *_PySemaphore, timeout PyTime_t) int {
+// orochi: e is the interruption of the wait (see the top of the file).
+func _PySemaphore_PlatformWait(sema *_PySemaphore, timeout PyTime_t, e eintr) int {
 	var res int
 	// orochi: the branch of the condition variable, with
 	// pthread_cond_timedwait_relative_np (see the top of the file).
@@ -745,9 +752,9 @@ func _PySemaphore_PlatformWait(sema *_PySemaphore, timeout PyTime_t) int {
 		if timeout >= 0 {
 			var ts timespec
 			_PyTime_AsTimespec_clamp(timeout, &ts)
-			err = pthread_cond_timedwait_relative_np(&sema.cond, &sema.mutex, &ts)
+			err = pthread_cond_timedwait_relative_np(&sema.cond, &sema.mutex, &ts, e)
 		} else {
-			err = PyCOND_WAIT(&sema.cond, &sema.mutex)
+			err = pthread_cond_wait(&sema.cond, &sema.mutex, e)
 		}
 	}
 	if sema.counter > 0 {
@@ -766,8 +773,10 @@ func _PySemaphore_PlatformWait(sema *_PySemaphore, timeout PyTime_t) int {
 // If `detach` is true, then the thread will detach/release the GIL while
 // sleeping.
 //
-// orochi: ts is the thread state of the caller, nil for none.
-func _PySemaphore_Wait(ts *ThreadState, sema *_PySemaphore, timeout PyTime_t, detach int) int {
+// orochi: ts is the thread state of the caller, nil for none; e is the
+// interruption of the wait, which the caller takes (eintr_start) before
+// the GIL is released (see the top of the file).
+func _PySemaphore_Wait(ts *ThreadState, sema *_PySemaphore, timeout PyTime_t, detach int, e eintr) int {
 	var tstate *ThreadState
 	if detach != 0 {
 		tstate = ts
@@ -778,7 +787,7 @@ func _PySemaphore_Wait(ts *ThreadState, sema *_PySemaphore, timeout PyTime_t, de
 			tstate = nil
 		}
 	}
-	res := _PySemaphore_PlatformWait(sema, timeout)
+	res := _PySemaphore_PlatformWait(sema, timeout, e)
 	if tstate != nil {
 		PyEval_AcquireThread(tstate)
 	}
@@ -881,6 +890,9 @@ func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uin
 	enqueue(bucket, addr, wait)
 	_PyRawMutex_Unlock(&bucket.mutex)
 
+	// orochi: a signal that trips from now on interrupts the wait of the
+	// thread that handles signals (see the top of the file).
+	e := eintr_start(ts)
 	var tstate *ThreadState
 	if detach != 0 {
 		tstate = ts
@@ -892,7 +904,7 @@ func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uin
 		}
 	}
 
-	res := _PySemaphore_Wait(ts, &wait.sema, timeout_ns, 0)
+	res := _PySemaphore_Wait(ts, &wait.sema, timeout_ns, 0, e)
 	if res == Py_PARK_OK {
 		goto done
 	}
@@ -904,7 +916,9 @@ func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uin
 		// Another thread has started to unpark us. Wait until we process the
 		// wakeup signal.
 		for {
-			res = _PySemaphore_Wait(ts, &wait.sema, -1, 0)
+			// orochi: a signal that trips from now on interrupts it, and
+			// the loop waits again, as in C.
+			res = _PySemaphore_Wait(ts, &wait.sema, -1, 0, eintr_start(ts))
 			if res == Py_PARK_OK {
 				break
 			}

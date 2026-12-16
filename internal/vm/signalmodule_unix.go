@@ -60,12 +60,16 @@
 //     process are its threads, as it were); raise_signal and pthread_kill
 //     send a signal to the run that calls them, at once, as C's raise
 //     sends it to the calling thread: its action runs before they return.
-//   - A signal does not interrupt a blocking system call (EINTR): Go's
-//     runtime takes it on a thread of its own. Waits that a signal must
-//     end wait for the event of the run (_PyOS_SignalEvent): signal.pause,
-//     sigwait and the others here, and time.sleep when timemodule waits
-//     on it. A Python handler runs when the main thread next checks the
-//     signals: in the evaluation loop, or a function that waits.
+//   - Go's runtime takes a signal on a thread of its own and restarts the
+//     system calls it interrupts, so no blocking call fails with EINTR.
+//     The waits that a signal ends watch the trips of the run instead:
+//     signal.pause, sigwait and the others here, and time.sleep
+//     (timemodule), wait for the event of the run (_PyOS_SignalEvent); the
+//     blocking calls of the main thread are interrupted as EINTR interrupts
+//     them in C (signalmodule_eintr.go): the waits of the parking lot
+//     (lock.go: locks, joins of threads, queues). A Python handler runs
+//     when the main thread next checks the signals: in the evaluation
+//     loop, or a function that waits.
 //   - os.kill of a signal that the hub catches, sent to this process,
 //     returns once the hub has tripped the signal (_PyOS_Kill), as C's
 //     kill delivers it before returning.

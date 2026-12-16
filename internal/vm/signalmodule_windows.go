@@ -109,3 +109,18 @@ func _PyOS_IsMainThread(ts *ThreadState) int {
 func _PyOS_SignalEvent(ts *ThreadState) <-chan struct{} {
 	return nil
 }
+
+// eintr is the interruption of a wait by the signals of a run
+// (signalmodule_eintr.go): none here, as no signal comes.
+type eintr struct{}
+
+// eintr_start returns the interruption of a wait of ts: none.
+func eintr_start(ts *ThreadState) eintr { return eintr{} }
+
+// interrupted reports whether a signal tripped since the wait started:
+// never.
+func (e eintr) interrupted() bool { return false }
+
+// event returns the channel that the next trip closes: nil, which never
+// fires.
+func (e eintr) event() <-chan struct{} { return nil }

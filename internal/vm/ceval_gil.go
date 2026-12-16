@@ -16,8 +16,15 @@
 //     PyCOND_SIGNAL takes the first waiter off the list and sends on its
 //     channel; a timed wait that times out takes itself off the list, unless
 //     a signal took it off first, in which case the wait counts as signaled,
-//     so that no signal is lost. There are no spurious wakeups, which the
-//     callers allow for anyway.
+//     so that no signal is lost. The waits of the GIL (PyCOND_WAIT,
+//     PyCOND_TIMEDWAIT) have no spurious wakeups, which the callers allow
+//     for anyway. The waits of the semaphores of lock.go
+//     (pthread_cond_wait, pthread_cond_timedwait_relative_np) end early, as
+//     a spurious wakeup, when a signal trips for the run of the thread that
+//     handles signals (signalmodule_eintr.go), as darwin's
+//     pthread_cond_wait returns after a signal handler ran: the waiter
+//     takes itself off the list, unless a signal of the condition took it
+//     off first, in which case the wait was signaled.
 //   - The GIL is the interpreter's own (CPython's interp->_gil, own_gil set):
 //     each run has one interpreter, its main interpreter (pylifecycle.go), so
 //     interpreters do not share a GIL (init_shared_gil), and the main
@@ -122,13 +129,10 @@ func PyCOND_BROADCAST(cond *PyCOND_T) int {
 }
 
 // PyCOND_WAIT unlocks mut, waits until cond is signaled and locks mut
-// again. The caller holds mut.
+// again. The caller holds mut. orochi: the GIL's wait, which signals do
+// not interrupt (see the top of the file).
 func PyCOND_WAIT(cond *PyCOND_T, mut *PyMUTEX_T) int {
-	w := cond.enqueue()
-	mut.Unlock()
-	<-w.ch
-	mut.Lock()
-	return 0
+	return pthread_cond_wait(cond, mut, eintr{})
 }
 
 // PyCOND_TIMEDWAIT is PyCOND_WAIT for at most us microseconds: it returns
@@ -136,29 +140,62 @@ func PyCOND_WAIT(cond *PyCOND_T, mut *PyMUTEX_T) int {
 // time that _PyThread_cond_after computes; here the wait is relative.
 func PyCOND_TIMEDWAIT(cond *PyCOND_T, mut *PyMUTEX_T, us int64) int {
 	reltime := timespec{tv_sec: us / 1000000, tv_nsec: us % 1000000 * 1000}
-	if pthread_cond_timedwait_relative_np(cond, mut, &reltime) == int(syscall.ETIMEDOUT) {
+	if pthread_cond_timedwait_relative_np(cond, mut, &reltime, eintr{}) == int(syscall.ETIMEDOUT) {
 		return 1
 	}
 	return 0
 }
 
+// pthread_cond_wait is the function of the C library for a PyCOND_T: it
+// unlocks mut, waits until cond is signaled and locks mut again; the
+// caller holds mut. It returns 0. orochi: e is the interruption of the
+// wait (signalmodule_eintr.go): a signal that trips for the run of the
+// thread that handles signals ends it early, as a spurious wakeup (see
+// the top of the file). The semaphore of lock.go waits with it, as
+// CPython's does on darwin.
+func pthread_cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, e eintr) int {
+	return cond_wait(cond, mut, nil, e)
+}
+
 // pthread_cond_timedwait_relative_np is the function of darwin's C library
-// for a PyCOND_T: PyCOND_WAIT for at most the time reltime says. It returns
-// ETIMEDOUT when the wait timed out, else 0. The semaphore of lock.go waits
-// with it, as CPython's does on darwin.
-func pthread_cond_timedwait_relative_np(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec) int {
+// for a PyCOND_T: pthread_cond_wait for at most the time reltime says. It
+// returns ETIMEDOUT when the wait timed out, else 0. The semaphore of
+// lock.go waits with it, as CPython's does on darwin.
+func pthread_cond_timedwait_relative_np(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
+	return cond_wait(cond, mut, reltime, e)
+}
+
+// cond_wait is pthread_cond_wait (reltime nil) and
+// pthread_cond_timedwait_relative_np.
+func cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
 	w := cond.enqueue()
 	mut.Unlock()
-	timer := time.NewTimer(time.Duration(reltime.tv_sec)*time.Second + time.Duration(reltime.tv_nsec))
+	var timeout <-chan time.Time
+	if reltime != nil {
+		timer := time.NewTimer(time.Duration(reltime.tv_sec)*time.Second + time.Duration(reltime.tv_nsec))
+		defer timer.Stop()
+		timeout = timer.C
+	}
 	r := 0
-	select {
-	case <-w.ch:
-		timer.Stop()
-	case <-timer.C:
-		if cond.remove(w) {
-			r = int(syscall.ETIMEDOUT)
+	for {
+		ev := e.event()
+		if e.interrupted() {
+			// A spurious wakeup, unless a signal took w off the list
+			// first: then the wait was signaled. Both return 0.
+			cond.remove(w)
+			break
 		}
-		// else a signal took w off the list: the wait was signaled.
+		select {
+		case <-w.ch:
+		case <-timeout:
+			if cond.remove(w) {
+				r = int(syscall.ETIMEDOUT)
+			}
+			// else a signal took w off the list: the wait was signaled.
+		case <-ev:
+			continue // a trip, or a signal kept pending: check again
+		}
+		break
 	}
 	mut.Lock()
 	return r
