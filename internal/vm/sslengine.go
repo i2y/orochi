@@ -454,6 +454,14 @@ func (c *sslClientSessionCache) setPending(cs *tls.ClientSessionState) {
 	c.mu.Unlock()
 }
 
+// offered reports whether the session setter gave the client a session
+// to offer (SSL_set_session).
+func (c *sslClientSessionCache) offered() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pending != nil
+}
+
 func (c *sslClientSessionCache) getLatest() *tls.ClientSessionState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -526,24 +534,71 @@ type sslEngine struct {
 	// ignoreUnexpectedEOF is SSL_OP_IGNORE_UNEXPECTED_EOF of the options
 	// that SSL_new copied from the context.
 	ignoreUnexpectedEOF bool
+
+	// handshakeCounted and handshakeEndCounted are set once the start and
+	// the end of the handshake are in the context's session statistics.
+	handshakeCounted    bool
+	handshakeEndCounted bool
 }
 
 // handshake runs the handshake for SSL_do_handshake, and for SSL_read and
-// SSL_write in init.
+// SSL_write in init, and keeps the session statistics of the context the
+// connection was made with (session_ctx) as OpenSSL's state machine does,
+// once whichever call runs it: connect or accept once the connection has
+// a protocol version (tls_setup_handshake), and when the handshake ends
+// connect_good or accept_good and a hit for a resumed session
+// (tls_finish_handshake, and ssl_get_prev_session for a server), or a miss
+// for a client whose session the server did not resume
+// (tls_process_server_hello).
 func (e *sslEngine) handshake() error {
 	if err := e.checkProtocols(); err != nil {
 		return err
 	}
+	ctx := sslContextCast(e.contextValue)
+	e.stateMu.Lock()
+	start := !e.handshakeCounted
+	e.handshakeCounted = true
+	e.stateMu.Unlock()
+	if start {
+		ctx.mu.Lock()
+		if e.serverSide {
+			ctx.sessionStats["accept"]++
+		} else {
+			ctx.sessionStats["connect"]++
+		}
+		ctx.mu.Unlock()
+	}
 	err := e.conn.Handshake()
+	st := e.conn.ConnectionState()
 	if errors.Is(err, net.ErrClosed) {
 		// The SSL object was dropped.
 		return err
 	}
+	e.stateMu.Lock()
 	// The connection's state is the handshake's from now on, also while
 	// the SSL_read that ran it waits for data (SSL_is_init_finished).
-	e.stateMu.Lock()
-	e.state = e.conn.ConnectionState()
+	e.state = st
+	end := !e.handshakeEndCounted
+	e.handshakeEndCounted = true
 	e.stateMu.Unlock()
+	if !end {
+		return err
+	}
+	offered := !e.serverSide && e.sessionCache != nil && e.sessionCache.offered()
+	ctx.mu.Lock()
+	switch {
+	case err == nil && e.serverSide:
+		ctx.sessionStats["accept_good"]++
+	case err == nil:
+		ctx.sessionStats["connect_good"]++
+	}
+	if st.DidResume && (e.serverSide || err == nil) {
+		ctx.sessionStats["hits"]++
+	}
+	if offered && st.Version != 0 && !st.DidResume {
+		ctx.sessionStats["misses"]++
+	}
+	ctx.mu.Unlock()
 	return err
 }
 
@@ -1532,27 +1587,8 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		return NULL
 	}
 	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, true, func() sslOpResult {
-		ctx := sslContextCast(e.contextValue)
-		kind := "connect"
-		good := "connect_good"
-		if e.serverSide {
-			kind = "accept"
-			good = "accept_good"
-		}
-		ctx.mu.Lock()
-		ctx.sessionStats[kind]++
-		ctx.mu.Unlock()
 		err := e.handshake()
-		st := e.conn.ConnectionState()
-		if err == nil {
-			ctx.mu.Lock()
-			ctx.sessionStats[good]++
-			if e.serverSide && st.DidResume {
-				ctx.sessionStats["hits"]++
-			}
-			ctx.mu.Unlock()
-		}
-		return sslOpResult{err: err, state: st}
+		return sslOpResult{err: err, state: e.conn.ConnectionState()}
 	})
 	if !complete {
 		if res.wantWrite {

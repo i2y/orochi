@@ -1359,3 +1359,56 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
         show('peer read', lambda: (c if r is s else s).read(10))
 `)
 }
+
+// The session statistics count each handshake once, whichever call runs
+// it: connect or accept once it has a protocol version, connect_good or
+// accept_good when it is done, a hit for a resumed session on either side
+// and, on a client, a miss for a session the server did not resume.
+func TestSSLSessionStatsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+def stats(ctx):
+    return {k: v for k, v in ctx.session_stats().items() if v and k != 'number'}
+def run(cc, sc, session=None, start='handshake'):
+    ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost', session=session)
+    s = sc.wrap_bio(si, so, server_side=True)
+    for i in range(6):
+        for o, outp, other in ((c, co, si), (s, so, ci)):
+            try:
+                if start == 'write' and o is c:
+                    o.write(b'x')
+                elif start == 'read' and o is s:
+                    o.read(1)
+                else:
+                    o.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            except ssl.SSLError as e:
+                print('error', e.reason)
+            if outp.pending:
+                other.write(outp.read())
+    s.write(b'y')
+    ci.write(so.read())
+    c.read(1)
+    return c
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    cc, sc = contexts(version)
+    c = run(cc, sc)
+    print(version, 'first', stats(cc), stats(sc))
+    sess = c.session
+    c = run(cc, sc, sess)
+    print(version, 'resumed', c.session_reused, stats(cc), stats(sc))
+    cc2, sc2 = contexts(version)
+    c = run(cc, sc2, sess)
+    print(version, 'not resumed', c.session_reused, stats(cc), stats(sc2))
+    c = run(cc, sc, start='write')
+    c = run(cc, sc, start='read')
+    print(version, 'write and read', stats(cc), stats(sc))
+cc, sc = contexts()
+cc.minimum_version = ssl.TLSVersion.TLSv1_3
+cc.maximum_version = ssl.TLSVersion.TLSv1_2
+c = cc.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO(), server_hostname='localhost')
+show('no protocols', c.do_handshake)
+print('no protocols', stats(cc))
+`)
+}
