@@ -178,46 +178,69 @@ func embeddedStdlibStat(ts *ThreadState, self Value, args []Value) Value {
 	return PyLong_FromLong(1)
 }
 
-func embeddedStdlibRead(ts *ThreadState, self Value, args []Value) Value {
-	if len(args) != 1 || !PyUnicode_Check(args[0]) {
-		PyErr_BadArgument(ts)
-		return NULL
-	}
-	name, _ := PyUnicode_AsGoString(args[0])
-	data, err := fs.ReadFile(ts.interp.config.EmbeddedStdlib, name)
-	if err != nil {
-		PyErr_SetString(ts, PyExc_OSError, err.Error())
-		return NULL
-	}
-	return PyBytes_FromString(string(data))
+// An embeddedPycRead is the pyc file of the library that _embedded_read
+// returned last on a thread, when the library is part of the executable:
+// its name and the bytes object, which _embedded_code unmarshals without
+// the verifier.
+type embeddedPycRead struct {
+	name string
+	data Value
 }
 
-// embeddedStdlibCode is _embedded_code(name): the code object of the
-// bytecode file name of the library, read without the marshal verifier as
-// the frozen modules are, when the library is part of the executable
-// (EmbeddedStdlibTrusted). It returns None otherwise, and for a name that
-// is not a file of a __pycache__ directory: the importer then reads the
-// file with marshal.loads. The importer has checked the 16-byte header.
-func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
+// isEmbeddedPycName reports whether name is a file of a __pycache__
+// directory of the library, such as json/__pycache__/__init__.orochi-314.pyc.
+func isEmbeddedPycName(name string) bool {
+	return strings.HasSuffix(name, ".pyc") && path.Base(path.Dir(name)) == "__pycache__"
+}
+
+func embeddedStdlibRead(ts *ThreadState, self Value, args []Value) Value {
 	if len(args) != 1 || !PyUnicode_Check(args[0]) {
 		PyErr_BadArgument(ts)
 		return NULL
 	}
 	config := &ts.interp.config.PyConfig
 	name, _ := PyUnicode_AsGoString(args[0])
-	if !config.EmbeddedStdlibTrusted || config.EmbeddedStdlib == nil ||
-		!strings.HasSuffix(name, ".pyc") || path.Base(path.Dir(name)) != "__pycache__" {
-		return Py_None
-	}
 	data, err := fs.ReadFile(config.EmbeddedStdlib, name)
 	if err != nil {
 		PyErr_SetString(ts, PyExc_OSError, err.Error())
 		return NULL
 	}
+	v := PyBytes_FromString(string(data))
+	if config.EmbeddedStdlibTrusted && isEmbeddedPycName(name) {
+		ts.embeddedPyc = embeddedPycRead{name: name, data: v}
+	}
+	return v
+}
+
+// embeddedStdlibCode is _embedded_code(name, data): the code object of the
+// bytecode file name of the library, unmarshaled from data[16:] without the
+// marshal verifier, as the frozen modules are, when the library is part of
+// the executable (EmbeddedStdlibTrusted) and data is the bytes object that
+// the thread's last _embedded_read of a pyc file returned for name. The
+// importer reads a pyc file once, checks its 16-byte header and unmarshals
+// the rest, as CPython's SourceLoader.get_code does; that the bytes came
+// from the library is what lets it skip the verifier. _embedded_code
+// returns None otherwise, and for a name that is not a file of a
+// __pycache__ directory: the importer then unmarshals data with
+// marshal.loads, which verifies it.
+func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 2 || !PyUnicode_Check(args[0]) || !PyBytes_Check(args[1]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	config := &ts.interp.config.PyConfig
+	name, _ := PyUnicode_AsGoString(args[0])
+	last := ts.embeddedPyc
+	ts.embeddedPyc = embeddedPycRead{}
+	if !config.EmbeddedStdlibTrusted || config.EmbeddedStdlib == nil || !isEmbeddedPycName(name) ||
+		last.name != name || !Is(last.data, args[1]) {
+		return Py_None
+	}
+	data := PyBytes_AS_STRING(args[1])
 	if len(data) < 16 {
 		return Py_None
 	}
-	co := PyMarshal_ReadTrustedObjectFromString(ts, string(data[16:]))
+	co := PyMarshal_ReadTrustedObjectFromString(ts, data[16:])
 	if co.IsNULL() {
 		return NULL
 	}

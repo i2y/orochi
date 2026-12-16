@@ -199,8 +199,9 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
                 _bootstrap_external._validate_hash_pyc(data, source_hash, fullname, exc_details)
             if embedded:
                 # The library's own bytecode, when the library is part of the
-                # executable: read as the frozen modules are.
-                code = _embedded_code(pyc_path)
+                # executable: unmarshaled from the bytes read and checked
+                # above, without the verifier, as the frozen modules are.
+                code = _embedded_code(pyc_path, data)
                 if code is not None:
                     _bootstrap._verbose_message('code object from {!r}', pyc_path)
                     if source_path is not None:

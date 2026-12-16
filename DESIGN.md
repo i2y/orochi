@@ -863,12 +863,12 @@ scan generation, and the scan release is a subtraction and a generation incremen
   explicit. Embedded files have no modification times, so compiled code is cached as
   checked-hash pyc files (PEP 552) under `os.UserCacheDir()/orochi/<magic>/opt-N/`. The
   `.orochi-314.pyc` files that `go generate ./stdlib` writes into the package's second zip,
-  `bytecode/lib-pyc.zip` (11.6 MB, 4.9 MB deflated, unchecked hash-based, optimization level 0),
-  are not committed during development: git ignores the zip and a release commit adds it
-  (docs/go-api.md, "Making a release"); `stdlib.FS` serves its files over those of the sources'
-  zip. Without them the importer compiles the embedded source and uses the cache, which is why
-  `import asyncio` takes about 6 times longer on a first run (496 ms against 84 ms with an empty
-  cache, 2026-12-16).
+  `bytecode/lib-pyc.zip` (11.6 MB, stored uncompressed, unchecked hash-based, optimization
+  level 0), are not committed during development: git ignores the zip and a release commit adds
+  it (docs/go-api.md, "Making a release"); `stdlib.FS` serves its files over those of the
+  sources' zip. Without them the importer compiles the embedded source and uses the cache, which
+  is why `import asyncio` takes about 8 times longer on a first run (439 ms against 54 ms with an
+  empty cache, 2026-12-16).
 - Built-in modules are Go functions in the table of built-in modules (`PyImport_Inittab`). There
   are no C extensions and no dynamic loading: `_imp.extension_suffixes()` is empty.
 - `_pickle` (`internal/vm/picklemodule.go`) translates `Modules/_pickle.c`: the bytes a Pickler
@@ -946,8 +946,9 @@ it):
   `PyMarshal_ReadTrustedObjectFromString`, which skips the verifier and keeps the cheap shape
   checks; the importer reads a library's pyc files that way only when the configuration says
   the library is part of the executable, `EmbeddedStdlibTrusted`, which the command sets for
-  `stdlib.FS` and the public API does not, and `_embedded_code` takes a file name of the
-  library, never bytes; `TestGeneratedPycs` runs the verifier over the release pyc files): CPython's `_PyCode_Validate` checks, the structure
+  `stdlib.FS` and the public API does not, and `_embedded_code` unmarshals only the bytes
+  object that the thread's last `_embedded_read` of a pyc file of the library returned;
+  `TestGeneratedPycs` runs the verifier over the release pyc files): CPython's `_PyCode_Validate` checks, the structure
   (`bytecode.Validate`), that every loop passes an `OpJumpBackward` (which checks the eval
   breaker) or an `OpYield`, and a flow-sensitive verifier of what `ceval_loop.go` assumes of the
   registers it reads without checking (a cell for `LOAD_DEREF`, an exception for `RERAISE`, a

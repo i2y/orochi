@@ -394,9 +394,17 @@ func TestEmbeddedStdlibTrustedBytecode(t *testing.T) {
 		config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
 		config.EmbeddedStdlib = embeddedTestOverlayFS{base: os.DirFS(testStdlibDir), overlay: overlay, prefix: "tprobe"}
 		config.EmbeddedStdlibTrusted = trusted
+		// _embedded_code unmarshals only the bytes object that
+		// _embedded_read returned for the pyc file: not a copy of it, and
+		// not the bytes of a source file.
 		src := fmt.Sprintf(`import tprobe
-code = type(tprobe.__spec__.loader).get_code.__globals__['_embedded_code']
-print(code('tprobe/mod.py'), type(code(%q)).__name__)
+g = type(tprobe.__spec__.loader).get_code.__globals__
+read, code = g['_embedded_read'], g['_embedded_code']
+data = read(%[1]q)
+copied = type(code(%[1]q, bytes(bytearray(data)))).__name__
+source = code('tprobe/mod.py', read('tprobe/mod.py'))
+data = read(%[1]q)
+print(source, copied, type(code(%[1]q, data)).__name__)
 try:
     import tprobe.mod
 except ValueError as e:
@@ -404,13 +412,35 @@ except ValueError as e:
 else:
     print(tprobe.mod.C().m())
 `, pycName)
-		want := "None code\n[0, 1, 2]\n"
+		want := "None NoneType code\n[0, 1, 2]\n"
 		if !trusted {
-			want = "None NoneType\nValueError True\n"
+			want = "None NoneType NoneType\nValueError True\n"
 		}
 		stdout, stderr, result := runConfigProgram(t, config, src)
 		if result != 0 || stdout != want {
 			t.Errorf("trusted %v: result %d stdout %q, want %q; stderr %q", trusted, result, stdout, want, stderr)
 		}
 	}
+
+	// The importer reads the pyc file once, as CPython's
+	// SourceLoader.get_code does.
+	config = embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	library := countingFS{FS: embeddedTestOverlayFS{base: os.DirFS(testStdlibDir), overlay: overlay, prefix: "tprobe"}, opens: map[string]int{}}
+	config.EmbeddedStdlib = library
+	config.EmbeddedStdlibTrusted = true
+	stdout, stderr, result = runConfigProgram(t, config, "import tprobe.mod\nprint(tprobe.mod.C().m())\n")
+	if result != 0 || stdout != "[0, 1, 2]\n" || library.opens[pycName] != 1 {
+		t.Errorf("importing tprobe.mod: result %d stdout %q, %d opens of %s; stderr %q", result, stdout, library.opens[pycName], pycName, stderr)
+	}
+}
+
+// countingFS counts the opens of each name of its FS.
+type countingFS struct {
+	fs.FS
+	opens map[string]int
+}
+
+func (f countingFS) Open(name string) (fs.File, error) {
+	f.opens[name]++
+	return f.FS.Open(name)
 }

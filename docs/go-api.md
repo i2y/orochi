@@ -281,8 +281,8 @@ The intended design:
   `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter, turtledemo and ensurepip's
   wheels) with its license, deflated in a zip: `stdlib/lib.zip` is 2.7 MB for 10.0 MB of files. In
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
-  zip, `stdlib/bytecode/lib-pyc.zip`, 4.9 MB for 11.6 MB (see "The embedded standard library" and
-  "Making a release").
+  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 11.6 MB uncompressed (see "The embedded
+  standard library" and "Making a release").
   - Embedders who need no standard library do not pay for it in binary size, and
     `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A
     library of the modules a program needs").
@@ -374,27 +374,30 @@ These details follow CPython or Go convention as shown:
    (`tools/gen-stdlib-code`) writes `stdlib/lib.zip`, the sources and LICENSE, and
    `stdlib/bytecode/lib-pyc.zip`, their pyc files. `stdlib.FS` serves the pyc zip's files over the
    source zip's, with the directories of both merged, so it is rooted as Lib is and has the pyc
-   files in `__pycache__` directories. The zips are deflated at the best compression, with an entry
-   for every directory, the entries in a fixed order and fixed modification times, so that the same
-   files make the same zip with the same Go version; `TestSources` compares lib.zip's names and
-   decompressed files with lib/'s, not the zip's bytes, since compress/flate's output may change
-   between Go versions. The files of the modules that `orochi -c pass` imports (the encodings
-   package, encodings.aliases, encodings.utf_8 and linecache) are stored uncompressed, so that
-   start-up copies them instead of inflating them. The zips made the `orochi` command 13.8 MB
-   smaller (52.6 MB to 38.8 MB on darwin/arm64, built with the bytecode), and reading costs more:
-   Go's compress/flate inflates the pyc files at about 240 MB/s, and the command's importer reads a
-   pyc twice (its header, then its code without the marshal verifier), so `import asyncio` takes
-   77 ms instead of 55 ms and `import email.message, json, http.client` 47 ms instead of 35 ms with
-   an empty cache. `orochi -I -S -c pass` takes 18.4 ms instead of 17.5 ms, and `orochi -c pass`
-   19.8 ms instead of 19.2 ms (medians of 60 alternating runs, 2026-12-16).
+   files in `__pycache__` directories. The zips have an entry for every directory, the entries in
+   a fixed order and fixed modification times, so that the same files make the same zip with the
+   same Go version; `TestSources` compares lib.zip's names and decompressed files with lib/'s, not
+   the zip's bytes, since compress/flate's output may change between Go versions. The sources are
+   deflated at the best compression, except those of the modules that `orochi -c pass` imports
+   (the encodings package, encodings.aliases, encodings.utf_8 and linecache), which are stored
+   uncompressed so that start-up copies them instead of inflating them. The pyc files are all
+   stored uncompressed: deflated, they took 6.9 MB less, but Go's compress/flate inflates them at
+   about 240 MB/s, which made `import asyncio` about a third slower with an empty cache. The
+   command's importer reads each pyc once, checks its header and unmarshals the rest, as
+   CPython's `SourceLoader.get_code` does. The `orochi` command is 45.7 MB instead of 52.6 MB
+   (darwin/arm64, built with the bytecode). `orochi -I -S -c pass` takes 18.4 ms instead of
+   17.9 ms, and `orochi -c pass` 19.9 ms instead of 19.3 ms, which includes the 0.2 ms that
+   package stdlib's initialization takes to read the zips' directories; `import asyncio` takes
+   56.6 ms instead of 55.7 ms, and `import email.message, json, http.client` 36.4 ms instead of
+   35.5 ms, with an empty cache (medians of 100 alternating runs, 2026-12-16).
 3. **`stdlib.FS` carries bytecode for optimization level zero only in release commits.**
    `go generate ./stdlib` compiles every copied `.py` file to an unchecked hash-based PEP 552 pyc
    named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-314.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
-   External cache entries are checked. The pyc files are 11.6 MB (4.9 MB in their zip) and
-   change whenever the compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and
-   only a release commit holds it (see "Making a release"); other commits have a README in its
+   External cache entries are checked. The pyc files are 11.6 MB and change whenever the
+   compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and only a release
+   commit holds it (see "Making a release"); other commits have a README in its
    place, which `//go:embed all:bytecode` needs. The importer does not need the bytecode:
    without a matching pyc it compiles the embedded source, and writes the result to the external
    cache when the embedder gives one. `-O` and `-OO`, and embedders whose `fs.FS` does not carry
@@ -497,8 +500,8 @@ each module.
 Embedders get the standard library, with or without bytecode, from the module's source: `go get`
 does not run `go generate`. Development commits therefore hold the 561 sources and CPython's
 license, in `stdlib/lib` and `stdlib/lib.zip`, but not the bytecode, `stdlib/bytecode/lib-pyc.zip`,
-which git ignores. Imports from such a checkout compile from the embedded sources (about 6 times
-slower for `import asyncio` than with the bytecode: 496 ms against 84 ms with an empty cache,
+which git ignores. Imports from such a checkout compile from the embedded sources (about 8 times
+slower for `import asyncio` than with the bytecode: 439 ms against 54 ms with an empty cache,
 2026-12-16), and use the external cache when the embedder gives `StdlibCacheDir` (the `orochi`
 command does).
 

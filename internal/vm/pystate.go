@@ -367,6 +367,10 @@ type ThreadState struct {
 	// monLinesFired holds, for the frames whose line events the LINE hook
 	// has seen, the lines it fired (monitoring.go).
 	monLinesFired map[*_PyInterpreterFrame]map[int32]struct{}
+
+	// embeddedPyc is the pyc file of the embedded standard library that
+	// _embedded_read returned last on this thread (embedded_stdlib.go).
+	embeddedPyc embeddedPycRead
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

@@ -11,13 +11,16 @@
 //     ignores the file: only a release commit adds it (docs/go-api.md,
 //     "Making a release").
 //
-// The files are deflated at the best compression (internal/stdlibzip),
+// The sources are deflated at the best compression (internal/stdlibzip),
 // except those of the modules that orochi -c pass imports, the encodings
 // package, encodings.aliases, encodings.utf_8 and linecache: start-up was
 // slower with the library zipped (16.9 to 18.3 ms for orochi -I -S -c pass,
 // darwin/arm64, 2026-12-16), so these are stored uncompressed and start-up
-// copies them instead of inflating them. The same files make the same zip
-// with the same Go version. go generate ./stdlib runs the command; with
+// copies them instead of inflating them. The pyc files are all stored
+// uncompressed: deflated, they took 6.9 MB less in the binary, but
+// compress/flate inflates them at about 240 MB/s, which made import asyncio
+// about a third slower with an empty cache. The same files make the same
+// zip with the same Go version. go generate ./stdlib runs the command; with
 // -pyc=false it writes lib.zip alone, as tools/gen-stdlib.sh does after it
 // copies a new Lib.
 package main
@@ -35,8 +38,8 @@ import (
 )
 
 // startup holds the files of the modules that orochi -c pass imports from
-// the library, with or without -I and -S: their sources and their pyc
-// files are stored uncompressed.
+// the library, with or without -I and -S: their sources are stored
+// uncompressed, as all the pyc files are.
 var startup = map[string]bool{
 	"encodings/__init__.py": true,
 	"encodings/aliases.py":  true,
@@ -113,7 +116,7 @@ func compile(root string, files []stdlibzip.File) ([]stdlibzip.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		pycs = append(pycs, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: data, Stored: f.Stored})
+		pycs = append(pycs, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: data, Stored: true})
 	}
 	return pycs, nil
 }
