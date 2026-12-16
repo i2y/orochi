@@ -1355,6 +1355,15 @@ func Py_fclose(ts *ThreadState, file *os.File) int {
 // Release the GIL to call read(). The caller must hold the GIL.
 // orochi: buf and count are the slice buf.
 func _Py_read(ts *ThreadState, fd int, buf []byte) int {
+	return _Py_read_ex(ts, fd, buf, false)
+}
+
+// _Py_read_ex is _Py_read. orochi: in the thread that handles signals, the
+// read waits until fd is readable, or until a signal whose action has no
+// SA_RESTART interrupts it, as EINTR interrupts read in C
+// (signalmodule_eintr.go); regular says that fd is a regular file, which
+// is always readable, so that the read does not check (FileIO knows it).
+func _Py_read_ex(ts *ThreadState, fd int, buf []byte, regular bool) int {
 	var n int
 	var err int
 	async_err := 0
@@ -1369,9 +1378,13 @@ func _Py_read(ts *ThreadState, fd int, buf []byte) int {
 	}
 
 	for {
+		var e eintr
+		if !regular {
+			e = eintr_start_restartable(ts)
+		}
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		n = libc_read(ts, fd, buf[:count])
+		n = read_intr(ts, e, fd, buf[:count])
 		/* save/restore errno because PyErr_CheckSignals()
 		 * and PyErr_SetFromErrno() can modify it */
 		err = ts.errno
@@ -1420,7 +1433,32 @@ func libc_write(ts *ThreadState, fd int, buf []byte) int {
 	return n
 }
 
-func _Py_write_impl(ts *ThreadState, fd int, buf []byte, gil_held int) int {
+// read_intr is libc_read for a read that e interrupts: it waits until fd
+// is readable first (fd_wait_intr), and fails with EINTR when a signal
+// interrupts the wait.
+func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
+	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
+		return -1
+	}
+	return libc_read(ts, fd, buf)
+}
+
+// write_intr is libc_write for a write that e interrupts: it waits until
+// fd is writable first (fd_wait_intr), and fails with EINTR when a signal
+// interrupts the wait. A write that the kernel has begun is not
+// interrupted: one larger than the room of a pipe or a socket blocks there
+// until it is done.
+func write_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
+	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
+		return -1
+	}
+	return libc_write(ts, fd, buf)
+}
+
+// orochi: regular says that fd is a regular file, which is always
+// writable, so that the write of the thread that handles signals does not
+// wait for it (see _Py_read_ex).
+func _Py_write_impl(ts *ThreadState, fd int, buf []byte, gil_held int, regular bool) int {
 	var n int
 	var err int
 	async_err := 0
@@ -1432,9 +1470,13 @@ func _Py_write_impl(ts *ThreadState, fd int, buf []byte, gil_held int) int {
 
 	if gil_held != 0 {
 		for {
+			var e eintr
+			if !regular {
+				e = eintr_start_restartable(ts)
+			}
 			_save := PyEval_SaveThread(ts)
 			ts.errno = 0
-			n = libc_write(ts, fd, buf[:count])
+			n = write_intr(ts, e, fd, buf[:count])
 			/* save/restore errno because PyErr_CheckSignals()
 			 * and PyErr_SetFromErrno() can modify it */
 			err = ts.errno
@@ -1490,7 +1532,13 @@ func _Py_write(ts *ThreadState, fd int, buf []byte) int {
 	 * caller may think that write() was interrupted by a signal and the signal
 	 * handler raised an exception. */
 
-	return _Py_write_impl(ts, fd, buf, 1)
+	return _Py_write_impl(ts, fd, buf, 1, false)
+}
+
+// _Py_write_ex is _Py_write. orochi: regular says that fd is a regular
+// file (see _Py_read_ex).
+func _Py_write_ex(ts *ThreadState, fd int, buf []byte, regular bool) int {
+	return _Py_write_impl(ts, fd, buf, 1, regular)
 }
 
 // Write count bytes of buf into fd.
@@ -1501,7 +1549,7 @@ func _Py_write(ts *ThreadState, fd int, buf []byte) int {
 // When interrupted by a signal (write() fails with EINTR), retry the syscall
 // without calling the Python signal handler.
 func _Py_write_noraise(ts *ThreadState, fd int, buf []byte) int {
-	return _Py_write_impl(ts, fd, buf, 0)
+	return _Py_write_impl(ts, fd, buf, 0, false)
 }
 
 // The caller must ensure "buffer" is big enough.

@@ -9,15 +9,20 @@ import "testing"
 // program runs in a child of the test binary and in CPython (see
 // checkSignalProgram): a handler that raises ends the call with its
 // exception; one that returns runs while the call waits, and the call goes
-// on until it is done (PEP 475). eintrPrelude follows signalPrelude.
+// on until it is done (PEP 475). The interrupt argument of raising and
+// counting, when it is not None, is that of signal.siginterrupt for the
+// alarm: False gives its action SA_RESTART, so that the calls that C
+// restarts then are not interrupted. eintrPrelude follows signalPrelude.
 const eintrPrelude = `import threading
 class Alarm(Exception):
     pass
 def boom(n, f):
     raise Alarm('alarm')
-def raising(label, f, *args):
+def raising(label, f, *args, interrupt=None):
     # The alarm's handler raises while f(*args) waits.
     signal.signal(signal.SIGALRM, boom)
+    if interrupt is not None:
+        signal.siginterrupt(signal.SIGALRM, interrupt)
     signal.setitimer(signal.ITIMER_REAL, 0.2)
     t0 = time.monotonic()
     try:
@@ -30,11 +35,13 @@ def raising(label, f, *args):
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, signal.SIG_DFL)
 got = []
-def counting(label, f, *args):
+def counting(label, f, *args, interrupt=None):
     # The alarm's handler returns, each 0.05 s, while f(*args) waits: it
     # runs during the wait, and the call goes on.
     del got[:]
     signal.signal(signal.SIGALRM, lambda n, f: got.append(n))
+    if interrupt is not None:
+        signal.siginterrupt(signal.SIGALRM, interrupt)
     signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
     try:
         r = f(*args)
@@ -296,5 +303,68 @@ for wname, wait in waits:
         elapsed = time.monotonic() - t0
         t.join()
         print(wname, sname, outcome, 'early' if elapsed < 1 else 'after the wait', flush=True)
+`)
+}
+
+// TestSignalInterruptsReadWrite checks the reads and writes of _Py_read
+// and _Py_write: os.read, os.write, FileIO and input() on pipes. A signal
+// whose action has SA_RESTART (siginterrupt False) does not interrupt
+// them: its handler runs when the call returns (seen is False), while
+// select and time.sleep, which C never restarts, are interrupted still.
+func TestSignalInterruptsReadWrite(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, select
+r, w = os.pipe()
+def fill():
+    # Fills the pipe, so that a write blocks.
+    os.set_blocking(w, False)
+    try:
+        while True:
+            os.write(w, b'z' * 4096)
+    except BlockingIOError:
+        pass
+    os.set_blocking(w, True)
+def empty():
+    os.set_blocking(r, False)
+    try:
+        while os.read(r, 65536):
+            pass
+    except BlockingIOError:
+        pass
+    os.set_blocking(r, True)
+f = open(r, 'rb', buffering=0, closefd=False)
+b = open(r, 'rb', closefd=False)
+sys.stdin = open(r, closefd=False)
+
+raising('os.read', os.read, r, 1)
+raising('FileIO.read', f.read, 1)
+raising('BufferedReader.read', b.read, 1)
+raising('input', input)
+fill()
+raising('os.write', os.write, w, b'x')
+raising('os.write true', os.write, w, b'x', interrupt=True)
+empty()
+raising('select false', select.select, [r], [], [], 10, interrupt=False)
+raising('sleep false', time.sleep, 10, interrupt=False)
+
+for interrupt in (None, True, False):
+    print('siginterrupt', interrupt)
+    del seen[:]
+    t = soon(os.write, w, b'x')
+    counting('os.read', os.read, r, 1, interrupt=interrupt)
+    t.join()
+    t = soon(os.write, w, b'y')
+    counting('FileIO.read', f.read, 1, interrupt=interrupt)
+    t.join()
+    t = soon(os.write, w, b'line\n')
+    counting('input', input, interrupt=interrupt)
+    t.join()
+    fill()
+    t = soon(os.read, r, 65536)
+    counting('os.write', os.write, w, b'x', interrupt=interrupt)
+    t.join()
+    empty()
+    print(seen)
 `)
 }

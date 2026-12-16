@@ -322,3 +322,8 @@ func intr_pipe(p *[2]int) bool {
 	}
 	return true
 }
+
+// poll_handles_devices says that poll watches every kind of descriptor:
+// darwin's does not watch devices (poll(2): POLLNVAL), so the waits of
+// signalmodule_eintr.go use select (fd_poll).
+const poll_handles_devices = false

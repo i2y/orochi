@@ -47,6 +47,12 @@
 //     objects, epoll.poll and kqueue.control wait so (libc_select_intr,
 //     poll_intr, epoll_wait_intr in selectmodule_linux.go, kevent_intr in
 //     selectmodule_darwin.go).
+//   - A call that blocks until a descriptor is ready waits so first
+//     (fd_wait_intr), then makes the call: the reads and writes of
+//     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
+//     input()). It does not wait for a descriptor that is ready or in
+//     non-blocking mode, nor for a regular file of FileIO, which is always
+//     ready.
 //   - The program may close the pipe's descriptors (os.closerange), and
 //     its numbers may be another file's then. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
@@ -404,4 +410,107 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 			return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
 		}
 	}
+}
+
+/* --- the waits of the calls that block on a file descriptor ------------ */
+
+// fd_wait_intr is the wait of a call of the thread that handles signals
+// that blocks until fd is ready for events (unix.POLLIN for read, recv and
+// accept, unix.POLLOUT for write and send), for a wait that e interrupts
+// (eintr_start_restartable): it waits until fd is ready, or until a signal
+// interrupts the wait, when it fails with EINTR (-1, ts.errno set), as the
+// call fails in C. It returns 0 when the call may go on: fd is ready, the
+// call does not block (fd is in non-blocking mode: the call fails with
+// EAGAIN as it would) or the wait cannot watch fd (the call then blocks as
+// it would, and no signal interrupts it). A zero eintr does not wait. The
+// wait first checks, without waiting, whether fd is ready, and asks for
+// the mode of fd (F_GETFL) only when it is not.
+func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
+	if e.state == nil || fd < 0 {
+		return 0
+	}
+	if ready, _, ok := fd_poll(ts, fd, events, -1, 0); ready || !ok {
+		return 0
+	}
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err != nil || flags&unix.O_NONBLOCK != 0 {
+		return 0
+	}
+	rfd := e.intr_fd()
+	for rfd >= 0 {
+		if e.interrupted() {
+			ts.errno = EINTR
+			return -1
+		}
+		ready, intr, ok := fd_poll(ts, fd, events, rfd, -1)
+		if !ok {
+			if ts.errno == EINTR {
+				// A signal that Go's runtime took on this thread: the
+				// count of the run says whether it interrupts the wait.
+				continue
+			}
+			return 0
+		}
+		if ready {
+			return 0
+		}
+		if intr {
+			if e.interrupted() {
+				ts.errno = EINTR
+				return -1
+			}
+			// The byte of a trip that does not interrupt the wait: one
+			// before it started, or of a signal whose action has
+			// SA_RESTART. Wait again.
+			e.intr_drain_stale()
+			rfd = e.intr_fd()
+		}
+	}
+	return 0
+}
+
+// fd_poll waits until fd is ready for events, or rfd (when it is not -1)
+// is readable, at most timeout milliseconds (0, or -1 for no limit): it
+// returns whether fd is ready (or has an error or a hang-up), whether rfd
+// is readable, and false with ts.errno set when the wait failed. Where
+// poll does not watch devices (darwin: poll_handles_devices), it is select
+// while the descriptors are below FD_SETSIZE.
+func fd_poll(ts *ThreadState, fd int, events int16, rfd int, timeout int) (ready, intr, ok bool) {
+	if !poll_handles_devices && fd < FD_SETSIZE && rfd < FD_SETSIZE {
+		var r, w fd_set
+		writing := events&unix.POLLOUT != 0
+		if writing {
+			w.Set(fd)
+		} else {
+			r.Set(fd)
+		}
+		nfds := fd + 1
+		if rfd >= 0 {
+			r.Set(rfd)
+			nfds = max(nfds, rfd+1)
+		}
+		var zero timeval
+		tv := &zero
+		if timeout < 0 {
+			tv = nil
+		}
+		if libc_select(ts, nfds, &r, &w, nil, tv) < 0 {
+			return false, false, false
+		}
+		if writing {
+			ready = w.IsSet(fd)
+		} else {
+			ready = r.IsSet(fd)
+		}
+		return ready, rfd >= 0 && r.IsSet(rfd), true
+	}
+	fds := [2]unix.PollFd{{Fd: int32(fd), Events: events}, {Fd: int32(rfd), Events: unix.POLLIN}}
+	nfds := 1
+	if rfd >= 0 {
+		nfds = 2
+	}
+	if poll(ts, fds[:nfds], timeout) < 0 {
+		return false, false, false
+	}
+	return fds[0].Revents != 0, rfd >= 0 && fds[1].Revents != 0, true
 }

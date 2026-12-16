@@ -743,17 +743,30 @@ with its exception or waits again with the time that remains (PEP 475):
   keeps the device and inode of both ends and checks them before each use, so that a program
   that closed them (`os.closerange`) gets a new pipe, and no byte goes to a file that took
   their numbers.
+- A read or a write of `_Py_read` and `_Py_write` (`os.read`, `os.write`, the files of `open()`,
+  so `input()`) waits first until its descriptor is ready, watching the interrupt fd too. A
+  regular file is always ready: a file object whose file was a regular file when it was opened
+  does not wait, and `os.read` and `os.write` check with a poll that does not wait (`select` on
+  darwin, whose `poll` does not watch devices). A descriptor in non-blocking mode is not waited
+  for. A write that the kernel has begun is not interrupted: one larger than the room of a pipe
+  blocks there until it is done.
+
+C restarts some calls when the signal's action has `SA_RESTART` (`signal.siginterrupt(sig,
+False)`): reads and writes, the socket calls and `waitpid`. The hub keeps the flag of each
+signal (`siginterrupt` sets and clears it, `signal.signal` clears it, as `PyOS_setsig` installs
+its handler with `SA_ONSTACK` alone) and counts apart the trips of the signals whose action has
+none, which the waits of these calls watch. `select`, `poll`, `epoll`, `kevent`, the sleeps and
+the parking lot watch every trip, as C never restarts them; darwin's condition variable wakes
+anyway, and on linux, where CPython's semaphore (`sem_clockwait`) is restarted, orochi's lock
+wait ends as on darwin.
 
 Only the main thread is interrupted, as signals reach it in CPython, and the hub counts a trip
 only for a signal that reaches it: one sent to the process or to the main thread. A signal that
 another thread raises (`signal.raise_signal()`) runs C's handler on that thread, and
 `_thread.interrupt_main()` sends no signal (`PyErr_SetInterruptEx` only sets the flags), so
-neither ends a wait: the handler runs when the wait ends, as in CPython. A blocking read or
-write (files, pipes, `input()`), the wait of a socket call (blocking or with a timeout) and
-`os.waitpid` are not interrupted: the handler runs when the call returns. In C they are
-restarted when the handler has `SA_RESTART` (`signal.siginterrupt(sig, False)`), where
-`select`, `poll`, `kevent`, the sleeps and darwin's condition variable fail with `EINTR` anyway;
-the count of trips does not tell the two apart.
+neither ends a wait: the handler runs when the wait ends, as in CPython. The wait of a socket
+call (blocking or with a timeout) and `os.waitpid` are not interrupted: the handler runs when
+the call returns.
 
 ## Tracing and monitoring (PEP 669)
 

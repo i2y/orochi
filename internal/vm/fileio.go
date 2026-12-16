@@ -86,6 +86,13 @@ type fileio struct {
 // PyFileIO_CAST is the fileio of op.
 func PyFileIO_CAST(op Value) *fileio { return cast[fileio](op.O) }
 
+// regular reports whether the stat result at open says that the file is a
+// regular file. orochi: its reads and writes do not wait for it to be
+// ready, as they do for the thread that handles signals (_Py_read_ex).
+func (self *fileio) regular() bool {
+	return self.statAtopen != nil && self.statAtopen.Mode&unix.S_IFMT == unix.S_IFREG
+}
+
 // _PyFileIO_closed reports (1) whether the FileIO self is closed.
 func _PyFileIO_closed(self Value) int {
 	return b2i(PyFileIO_CAST(self).fd < 0)
@@ -673,7 +680,7 @@ func _io_FileIO_readinto_impl(ts *ThreadState, self *fileio, cls *TypeObject, bu
 		return err_mode(ts, state, "reading")
 	}
 
-	n = _Py_read(ts, self.fd, buffer.Buf[:buffer.Len])
+	n = _Py_read_ex(ts, self.fd, buffer.Buf[:buffer.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
 
@@ -811,7 +818,7 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 			}
 		}
 
-		n = _Py_read(ts, self.fd, result[bytes_read:bufsize])
+		n = _Py_read_ex(ts, self.fd, result[bytes_read:bufsize], self.regular())
 
 		if n == 0 {
 			break
@@ -908,7 +915,7 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 		return NULL
 	}
 
-	n = _Py_read(ts, self.fd, bytes)
+	n = _Py_read_ex(ts, self.fd, bytes, self.regular())
 	if n == -1 {
 		/* copy errno because Py_DECREF() can indirectly modify it */
 		err := ts.errno
@@ -980,7 +987,7 @@ func _io_FileIO_write_impl(ts *ThreadState, self *fileio, cls *TypeObject, b *Py
 		return err_mode(ts, state, "writing")
 	}
 
-	n = _Py_write(ts, self.fd, b.Buf[:b.Len])
+	n = _Py_write_ex(ts, self.fd, b.Buf[:b.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
 
