@@ -33,7 +33,6 @@ const (
 	sslOpNone sslOpKind = iota
 	sslOpHandshake
 	sslOpRead
-	sslOpShutdown
 	sslOpWrite
 )
 
@@ -343,6 +342,11 @@ type sslEngine struct {
 	serverCipherIDs  map[uint16]bool
 	shutdownSent     bool
 	handshakeStarted bool
+	// failed is set when the connection failed the way OpenSSL's SSLfatal
+	// leaves it: in init, with its state machine in MSG_FLOW_ERROR, where
+	// SSL_read and SSL_do_handshake fail with no error queued (an EOF, for
+	// CPython) and SSL_shutdown with SHUTDOWN_WHILE_IN_INIT.
+	failed bool
 }
 
 func (e *sslEngine) signalInputWait() {
@@ -799,6 +803,11 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 		errstr = "peer did not return a certificate"
 		reason = "PEER_DID_NOT_RETURN_A_CERTIFICATE"
 	}
+	if msg == "tls: protocol is shutdown" {
+		// SSL_write after SSL_shutdown sent close_notify (ssl_write_internal).
+		errstr = "protocol is shutdown"
+		reason = "PROTOCOL_IS_SHUTDOWN"
+	}
 	if msg == "tls: CloseWrite called before handshake complete" {
 		errstr = "shutdown while in init"
 		reason = "SHUTDOWN_WHILE_IN_INIT"
@@ -1001,8 +1010,13 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	e := obj.engine
 	e.stateMu.Lock()
 	e.handshakeStarted = true
+	failed := e.failed
 	e.stateMu.Unlock()
 	state := ssl_get_state(ts)
+	if failed {
+		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 1082)
+		return NULL
+	}
 	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, func() sslOpResult {
 		ctx := sslContextCast(e.contextValue)
 		kind := "connect"
@@ -1049,6 +1063,38 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 
 // sslSocketRead is _ssl__SSLSocket_read_impl; mem is the buffer of the
 // optional buffer argument (hasBuffer).
+// readRecord is the input operation of SSL_read, and of SSL_shutdown while
+// it waits for the peer's close_notify: crypto/tls reads one record, whose
+// plaintext goes to e.plain. User-visible reads may use a different size on
+// every retry, so the size is not part of the operation; plaintext that a
+// read does not take stays in e.plain.
+func (e *sslEngine) readRecord() sslOpResult {
+	e.plainMu.Lock()
+	if e.plainPendingLocked() != 0 {
+		e.plainMu.Unlock()
+		return sslOpResult{state: e.conn.ConnectionState()}
+	}
+	e.plainMu.Unlock()
+	buf := make([]byte, 16384)
+	n, err := e.conn.Read(buf)
+	if n > 0 {
+		e.plainMu.Lock()
+		e.plain = append(e.plain, buf[:n]...)
+		if err != nil {
+			e.afterPlainErr = err
+		}
+		e.plainMu.Unlock()
+		err = nil
+	}
+	return sslOpResult{err: err, state: e.conn.ConnectionState()}
+}
+
+func (e *sslEngine) hasFailed() bool {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	return e.failed
+}
+
 func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []byte) Value {
 	obj := sslSocketCast(self)
 	e := obj.engine
@@ -1075,32 +1121,15 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		e.handshakeStarted = true
 		e.stateMu.Unlock()
 	}
+	if size != 0 && e.hasFailed() {
+		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 2713)
+		return NULL
+	}
 	res, complete := e.runInputOperation(ts, sslOpRead, 2713, func() sslOpResult {
 		if size == 0 {
 			return sslOpResult{state: e.conn.ConnectionState()}
 		}
-		e.plainMu.Lock()
-		if e.plainPendingLocked() != 0 {
-			e.plainMu.Unlock()
-			return sslOpResult{state: e.conn.ConnectionState()}
-		}
-		e.plainMu.Unlock()
-
-		// Read a complete TLS plaintext record. User-visible reads may use a
-		// different size on every retry, so the size must not be part of the
-		// engine operation. Extra plaintext remains in e.plain.
-		buf := make([]byte, 16384)
-		n, err := e.conn.Read(buf)
-		if n > 0 {
-			e.plainMu.Lock()
-			e.plain = append(e.plain, buf[:n]...)
-			if err != nil {
-				e.afterPlainErr = err
-			}
-			e.plainMu.Unlock()
-			err = nil
-		}
-		return sslOpResult{err: err, state: e.conn.ConnectionState()}
+		return e.readRecord()
 	})
 	if !complete {
 		if res.wantWrite {
@@ -1241,6 +1270,10 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 	obj := sslSocketCast(self)
 	e := obj.engine
 	state := ssl_get_state(ts)
+	if e.hasFailed() {
+		fillAndSetSSLError(ts, state, NULL, 1, "shutdown while in init", "SSL", "SHUTDOWN_WHILE_IN_INIT", -1, "", 2841)
+		return NULL
+	}
 	// Sending close_notify only encrypts into the outgoing memory BIO, so
 	// it cannot block, and crypto/tls serializes it against writers through
 	// the output lock independently of a reader parked in the input engine.
@@ -1260,32 +1293,64 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 		}
 		e.stateMu.Unlock()
 	}
-	res, complete := e.runInputOperation(ts, sslOpShutdown, 2841, func() sslOpResult {
+	// With its close_notify sent, ssl3_shutdown reads the peer's records
+	// (ssl3_read_bytes with no record type) for the peer's close_notify.
+	// Application data there, in a record that SSL_read has not finished
+	// or a new one, is the peer still sending: ssl3_read_bytes drops it and
+	// fails the connection with APPLICATION_DATA_AFTER_CLOSE_NOTIFY. The
+	// read is SSL_read's own operation, so when it waits for input, a later
+	// SSL_read takes it over and returns the peer's data, as SSL_read does
+	// after SSL_shutdown.
+	for {
 		var err error
-		buf := make([]byte, 1024)
-		for {
-			_, err = e.conn.Read(buf)
-			if err == io.EOF {
-				return sslOpResult{state: e.conn.ConnectionState()}
+		e.plainMu.Lock()
+		pending := e.plainPendingLocked() != 0
+		e.plainMu.Unlock()
+		if !pending {
+			res, complete := e.runInputOperation(ts, sslOpRead, 2841, e.readRecord)
+			if !complete {
+				if res.wantWrite {
+					sslRaiseWantWrite(ts, state, 2841)
+				} else {
+					sslRaiseWantRead(ts, state, 2841)
+				}
+				return NULL
 			}
-			if err != nil {
-				return sslOpResult{err: err, state: e.conn.ConnectionState()}
+			if errors.Is(res.err, errSSLPumpRaised) {
+				return NULL
 			}
+			e.stateMu.Lock()
+			e.state = res.state
+			e.stateMu.Unlock()
+			err = res.err
+			e.plainMu.Lock()
+			pending = e.plainPendingLocked() != 0
+			e.plainMu.Unlock()
 		}
-	})
-	if !complete {
-		if res.wantWrite {
-			sslRaiseWantWrite(ts, state, 2841)
-		} else {
-			sslRaiseWantRead(ts, state, 2841)
-		}
-		return NULL
-	}
-	if res.err != nil && !errors.Is(res.err, net.ErrClosed) {
-		if errors.Is(res.err, errSSLPumpRaised) {
+		if pending {
+			e.plainMu.Lock()
+			e.plain = e.plain[:0]
+			e.plainOff = 0
+			e.afterPlainErr = nil
+			e.plainMu.Unlock()
+			e.stateMu.Lock()
+			e.failed = true
+			e.stateMu.Unlock()
+			fillAndSetSSLError(ts, state, NULL, 1, "application data after close notify", "SSL", "APPLICATION_DATA_AFTER_CLOSE_NOTIFY", -1, "", 2841)
 			return NULL
 		}
-		sslRaiseGoError(ts, state, res.err, 2841)
+		if err == nil {
+			// A record that was neither application data nor an alert,
+			// such as a TLS 1.3 post-handshake message: read on.
+			continue
+		}
+		if errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) && !e.transport.eofHit.Load() {
+			// The peer's close_notify (SSL_RECEIVED_SHUTDOWN).
+			break
+		}
+		// An EOF of the transport without close_notify is
+		// UNEXPECTED_EOF_WHILE_READING, as for SSL_read.
+		sslRaiseGoError(ts, state, err, 2841)
 		return NULL
 	}
 	obj.shutdownDone = true

@@ -178,6 +178,74 @@ except Exception as e:
 `)
 }
 
+// After SSL_shutdown sent close_notify, SSL_read still returns the peer's
+// data, while SSL_shutdown fails on it with APPLICATION_DATA_AFTER_CLOSE_NOTIFY
+// and leaves the connection failed (rec_layer_s3.c, ssl3_read_bytes).
+func TestSSLMemoryDataAfterCloseNotifySameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+def unwrapped():
+    c, s, ci, co, si, so = pair()
+    pump(c, s, ci, co, si, so)
+    try:
+        s.unwrap()
+    except ssl.SSLWantReadError:
+        pass
+    ci.write(so.read())
+    return c, s, ci, co, si, so
+
+def unwrap_after_data():
+    c, s, ci, co, si, so = unwrapped()
+    c.write(b'trailing')
+    si.write(co.read())
+    return s.unwrap()
+show('unwrap after data', unwrap_after_data)
+
+def read_after_unwrap():
+    c, s, ci, co, si, so = unwrapped()
+    c.write(b'trailing')
+    c.write(b'more')
+    si.write(co.read())
+    out = [s.read(100), s.read(100)]
+    try:
+        s.read(100)
+    except ssl.SSLWantReadError:
+        out.append('want')
+    c.unwrap()
+    si.write(co.read())
+    try:
+        s.read(100)
+    except ssl.SSLZeroReturnError:
+        out.append('zero')
+    out.append(s.unwrap())
+    return out
+show('read after unwrap', read_after_unwrap)
+
+def eof_during_unwrap():
+    c, s, ci, co, si, so = unwrapped()
+    si.write_eof()
+    return s.unwrap()
+show('eof during unwrap', eof_during_unwrap)
+
+def unread_data():
+    c, s, ci, co, si, so = pair()
+    pump(c, s, ci, co, si, so)
+    c.write(b'0123456789')
+    si.write(co.read())
+    print('partial', s.read(3))
+    return s.unwrap()
+show('unread data', unread_data)
+
+c, s, ci, co, si, so = unwrapped()
+c.write(b'trailing')
+si.write(co.read())
+show('fail', s.unwrap)
+show('read after failure', lambda: s.read(10))
+show('write after failure', lambda: s.write(b'x'))
+show('unwrap after failure', s.unwrap)
+show('handshake after failure', s.do_handshake)
+`)
+}
+
 func TestSSLDecodeCertSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `import ssl, os
 base = '../../third_party/cpython-src/Lib/test/certdata'
