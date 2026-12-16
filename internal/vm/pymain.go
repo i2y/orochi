@@ -9,14 +9,15 @@
 //     All that a run prints goes to its streams, and a run does not exit
 //     the process: Py_Exit unwinds to Py_RunMain or pymain_main
 //     (runUnwindingExit), which return its status.
-//   - _pyrepl, a package of Lib/, cannot be imported (the import system
-//     has no importers of files yet: see the top of pylifecycle.go), so the
-//     REPL that a terminal on stdin starts prints "Could not import
-//     _pyrepl.main" and the exception, as CPython does when it cannot
-//     import it. The basic REPL (_PyRun_InteractiveLoopObject of
-//     Python/pythonrun.c, pythonrun_interactive.go) is what
-//     _PyRun_AnyFileObject runs for an interactive file (PYTHON_BASIC_REPL,
-//     or -i with stdin not a terminal).
+//   - The REPL that a terminal on stdin starts is _pyrepl's, as in
+//     CPython. There is no readline module (Modules/readline.c wraps GNU
+//     readline or libedit), so site.register_readline keeps the history
+//     with _pyrepl.readline, as CPython does without one. The basic REPL
+//     (_PyRun_InteractiveLoopObject of Python/pythonrun.c,
+//     pythonrun_interactive.go) is what _PyRun_AnyFileObject runs for an
+//     interactive file (PYTHON_BASIC_REPL, or -i with stdin not a
+//     terminal), and what sys._baserepl runs when _pyrepl cannot drive the
+//     terminal.
 //   - C's stdin is a reader with a buffer of its own over the run's
 //     standard input (cStdin), shared by its readers as a FILE is.
 //   - exit_sigint does not kill the process with SIGINT: the run is
@@ -264,7 +265,6 @@ error:
 
 // pymain_start_pyrepl runs the REPL of _pyrepl and returns the exit
 // status; pythonstartup says whether it runs PYTHONSTARTUP.
-// orochi: _pyrepl cannot be imported yet (see the top of the file).
 func pymain_start_pyrepl(ts *ThreadState, pythonstartup int) int {
 	res := 0
 	var console, kwargs, console_result, main_module Value

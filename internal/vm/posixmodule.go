@@ -32,8 +32,7 @@
 //     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
 //     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
 //     getpgrp, setpgrp, getsid, setsid, setpgid, tcgetpgrp, tcsetpgrp,
-//     killpg, plock and abort; setns and unshare; _inputhook and
-//     _is_inputhook_installed (the REPL's); the Windows functions.
+//     killpg, plock and abort; setns and unshare; the Windows functions.
 //   - errno is the field errno of the thread state, ts.errno, as in
 //     fileutils.go: the C library functions set it (posix_result and
 //     posix_result_n for those that golang.org/x/sys/unix gives, and
@@ -6056,6 +6055,17 @@ exit:
 	return return_value
 }
 
+// os__inputhook parses the arguments of _inputhook (Argument Clinic).
+func os__inputhook(ts *ThreadState, module Value) Value {
+	return os__inputhook_impl(ts, module)
+}
+
+// os__is_inputhook_installed parses the arguments of
+// _is_inputhook_installed (Argument Clinic).
+func os__is_inputhook_installed(ts *ThreadState, module Value) Value {
+	return os__is_inputhook_installed_impl(ts, module)
+}
+
 // os__create_environ parses the arguments of _create_environ (Argument Clinic).
 func os__create_environ(ts *ThreadState, module Value) Value {
 	return os__create_environ_impl(ts, module)
@@ -6152,6 +6162,8 @@ var OS_DIRENTRY___FSPATH___METHODDEF = PyMethodDef{MlName: "__fspath__", MlMeth:
 var OS_SCANDIR_METHODDEF = PyMethodDef{MlName: "scandir", MlMeth: methFastcallKw(os_scandir), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_scandir__doc__}
 var OS_FSPATH_METHODDEF = PyMethodDef{MlName: "fspath", MlMeth: methFastcallKw(os_fspath), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_fspath__doc__}
 var OS_WAITSTATUS_TO_EXITCODE_METHODDEF = PyMethodDef{MlName: "waitstatus_to_exitcode", MlMeth: methFastcallKw(os_waitstatus_to_exitcode), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_waitstatus_to_exitcode__doc__}
+var OS__INPUTHOOK_METHODDEF = PyMethodDef{MlName: "_inputhook", MlMeth: methNoargs(os__inputhook), MlFlags: METH_NOARGS, MlDoc: os__inputhook__doc__}
+var OS__IS_INPUTHOOK_INSTALLED_METHODDEF = PyMethodDef{MlName: "_is_inputhook_installed", MlMeth: methNoargs(os__is_inputhook_installed), MlFlags: METH_NOARGS, MlDoc: os__is_inputhook_installed__doc__}
 var OS__CREATE_ENVIRON_METHODDEF = PyMethodDef{MlName: "_create_environ", MlMeth: methNoargs(os__create_environ), MlFlags: METH_NOARGS, MlDoc: os__create_environ__doc__}
 
 var DirEntry_methods = []PyMethodDef{
@@ -6511,6 +6523,31 @@ func os_waitstatus_to_exitcode_impl(ts *ThreadState, module Value, status_obj Va
 	return PyLong_FromLong(int64(exitcode))
 }
 
+// PyOS_InputHook is the hook of Parser/myreadline.c that a GUI toolkit
+// sets, to handle its events while the REPL waits for input; nil when
+// none is set. orochi: nothing sets it (there is no Tkinter), and only
+// os._inputhook calls it: the basic REPL does not (see the top of
+// pythonrun_interactive.go).
+var PyOS_InputHook func() int
+
+// os__inputhook_impl is os._inputhook(): it calls PyOS_InputHook, when it
+// is set, without the GIL, and returns its result.
+func os__inputhook_impl(ts *ThreadState, module Value) Value {
+	result := 0
+	if PyOS_InputHook != nil {
+		_save := PyEval_SaveThread(ts)
+		result = PyOS_InputHook()
+		PyEval_RestoreThread(_save)
+	}
+	return PyLong_FromLong(int64(result))
+}
+
+// os__is_inputhook_installed_impl is os._is_inputhook_installed(): whether
+// PyOS_InputHook is set.
+func os__is_inputhook_installed_impl(ts *ThreadState, module Value) Value {
+	return PyBool_FromLong(PyOS_InputHook != nil)
+}
+
 // os__create_environ_impl is os._create_environ.
 func os__create_environ_impl(ts *ThreadState, module Value) Value {
 	return convertenviron(ts)
@@ -6677,6 +6714,8 @@ var posix_methods = posix_methods_of(
 	OS_SCANDIR_METHODDEF,
 	OS_FSPATH_METHODDEF,
 	OS_WAITSTATUS_TO_EXITCODE_METHODDEF,
+	OS__INPUTHOOK_METHODDEF,
+	OS__IS_INPUTHOOK_INSTALLED_METHODDEF,
 	OS__CREATE_ENVIRON_METHODDEF,
 )
 
@@ -7713,6 +7752,16 @@ const os_waitstatus_to_exitcode__doc__ = "waitstatus_to_exitcode($module, /, sta
 	"On Unix, if the process is being traced or if waitpid() was called with\n" +
 	"WUNTRACED option, the caller must first check if WIFSTOPPED(status) is\n" +
 	"true.  This function must not be called if WIFSTOPPED(status) is true."
+
+const os__inputhook__doc__ = "_inputhook($module, /)\n" +
+	"--\n" +
+	"\n" +
+	"Calls PyOS_CallInputHook droppong the GIL first"
+
+const os__is_inputhook_installed__doc__ = "_is_inputhook_installed($module, /)\n" +
+	"--\n" +
+	"\n" +
+	"Checks if PyOS_CallInputHook is set"
 
 const os__create_environ__doc__ = "_create_environ($module, /)\n" +
 	"--\n" +

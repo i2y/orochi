@@ -28,7 +28,6 @@
 //     PyUnstable_PerfMapState_*), the remote debugger
 //     (is_remote_debug_enabled, remote_exec), _dump_tracelets, the
 //     Py_STATS functions, and sys.dllhandle, winver and _vpath;
-//   - sys._baserepl, which runs the REPL on C's stdin;
 //   - the legacy embedding API: PySys_AddWarnOption(Unicode),
 //     PySys_ResetWarnOptions, PySys_HasWarnOptions, PySys_AddXOption,
 //     PySys_GetXOptions and their lists from before the initialization,
@@ -1740,6 +1739,20 @@ func sys__get_cpu_count_config_impl(ts *ThreadState, module Value) int {
 	return config.CpuCount
 }
 
+// sys__baserepl_impl is sys._baserepl(): the basic REPL on C's stdin
+// (cStdin), which _pyrepl runs when it cannot run its own.
+// orochi: a run without standard streams (no runtime) reads an empty
+// stdin.
+func sys__baserepl_impl(ts *ThreadState, module Value) Value {
+	cf := _PyCompilerFlags_INIT()
+	var stdin io.Reader = strings.NewReader("")
+	if rt := ts.interp.config.runtime; rt != nil {
+		stdin = cStdin(rt)
+	}
+	PyRun_AnyFileExFlags(ts, stdin, "<stdin>", 0, &cf)
+	return Py_None
+}
+
 // sys__get_cpu_count_config is sys._get_cpu_count_config() with the
 // conversion of its result that Argument Clinic generates.
 func sys__get_cpu_count_config(ts *ThreadState, module Value) Value {
@@ -1939,6 +1952,8 @@ var sys_methods = []PyMethodDef{
 	{MlName: "set_int_max_str_digits", MlMeth: methFastcallKw(sys_set_int_max_str_digits), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: "set_int_max_str_digits($module, /, maxdigits)\n--\n\n" +
 			"Set the maximum string digits limit for non-binary int<->str conversions."},
+	{MlName: "_baserepl", MlMeth: methNoargs(sys__baserepl_impl), MlFlags: METH_NOARGS,
+		MlDoc: "_baserepl($module, /)\n--\n\nPrivate function for getting the base REPL"},
 	{MlName: "_get_cpu_count_config", MlMeth: methNoargs(sys__get_cpu_count_config), MlFlags: METH_NOARGS,
 		MlDoc: "_get_cpu_count_config($module, /)\n--\n\nPrivate function for getting PyConfig.cpu_count"},
 	{MlName: "_clear_type_descriptors", MlMeth: methO(sys__clear_type_descriptors), MlFlags: METH_O,

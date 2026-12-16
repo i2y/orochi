@@ -13,8 +13,8 @@
 //     stdout is not a terminal: it flushes C's stdout, writes the prompt
 //     to C's stderr (stdioReadlinePrompt), and reads a line as fgets
 //     does. So there is no line editing, no hook of the readline module
-//     (PyOS_ReadlineFunctionPointer) and no PyOS_InputHook, and signals
-//     do not interrupt a read.
+//     (PyOS_ReadlineFunctionPointer) and no call of PyOS_InputHook (which
+//     nothing sets: posixmodule.go), and signals do not interrupt a read.
 //   - fp, C's FILE *, is an io.Reader, which the tokenizer reads through a
 //     bufio.Reader of tokenizer.BUFSIZ bytes (bufio.NewReaderSize): a
 //     *bufio.Reader of that size or more, as C's stdin is (cStdin in
