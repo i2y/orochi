@@ -16,14 +16,15 @@ import (
 var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
 
 // sslTestHookEINTR, when a test sets it, is asked before each socket call
-// of the pump ("send", "recv" or "poll"), with the GIL released, whether a
-// signal interrupts the call: the call then fails with EINTR without being
-// made, as when the kernel delivers a signal to the thread during it.
-var sslTestHookEINTR atomic.Pointer[func(call string) bool]
+// of the pump ("send", "recv" or "poll") on the descriptor fd, with the GIL
+// released, whether a signal interrupts the call: the call then fails with
+// EINTR without being made, as when the kernel delivers a signal to the
+// thread during it.
+var sslTestHookEINTR atomic.Pointer[func(call string, fd int) bool]
 
-func sslInterrupted(call string) bool {
+func sslInterrupted(call string, sock *PySocketSockObject) bool {
 	h := sslTestHookEINTR.Load()
-	return h != nil && (*h)(call)
+	return h != nil && (*h)(call, int(get_sock_fd(sock)))
 }
 
 func (e *sslEngine) socketObject() (*PySocketSockObject, bool) {
@@ -88,7 +89,7 @@ func sslBIOLen(bio *PySSLMemoryBIO) int {
 
 func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
 	save := PyEval_SaveThread(ts)
-	if sslInterrupted("send") {
+	if sslInterrupted("send", sock) {
 		PyEval_RestoreThread(save)
 		return -1, int(unix.EINTR)
 	}
@@ -100,7 +101,7 @@ func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, in
 
 func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
 	save := PyEval_SaveThread(ts)
-	if sslInterrupted("recv") {
+	if sslInterrupted("recv", sock) {
 		PyEval_RestoreThread(save)
 		return -1, int(unix.EINTR)
 	}
@@ -115,7 +116,7 @@ func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, in
 // error (errno set) and 0 otherwise, as internal_select does.
 func sslSelect(ts *ThreadState, sock *PySocketSockObject, writing int, interval PyTime_t) int {
 	save := PyEval_SaveThread(ts)
-	interrupted := sslInterrupted("poll")
+	interrupted := sslInterrupted("poll", sock)
 	PyEval_RestoreThread(save)
 	if interrupted {
 		SET_SOCK_ERROR(ts, EINTR)

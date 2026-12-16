@@ -236,7 +236,10 @@ for chunk in [b'', b'22', b'0 s']:
 // (SIGURG) or a process signal that the kernel delivers to the thread
 // polling the socket. The hook makes each poll() of the pump wait 2 ms and
 // fail with EINTR, as a stream of signals does, and every other send() and
-// recv() fail with EINTR at once. As _ssl.c does over OpenSSL's socket BIO
+// recv() of each socket fail with EINTR at once (of each: with one count for
+// both sockets, a client and a server whose pumps loop in step can each get
+// only the calls that fail, so that neither reads what the other sent). As
+// _ssl.c does over OpenSSL's socket BIO
 // (PEP 475), the pump runs the signal handlers, ends the call with the
 // exception of one that raises, and otherwise waits again for the time that
 // is left of the socket's timeout. CPython, which the hook does not touch,
@@ -264,18 +267,26 @@ func TestSSLSocketEINTRSameAsCPython(t *testing.T) {
 			dumpMu.Unlock()
 		}
 	}
-	hook := func(call string) bool {
+	var callsMu sync.Mutex
+	calls := map[string]int{}
+	hook := func(call string, fd int) bool {
 		startDumps.Do(func() { go dumping() })
 		switch call {
 		case "poll":
 			time.Sleep(2 * time.Millisecond)
 			return true
 		case "send":
-			return sends.Add(1)%2 == 1
+			sends.Add(1)
 		case "recv":
-			return recvs.Add(1)%2 == 1
+			recvs.Add(1)
+		default:
+			return false
 		}
-		return false
+		callsMu.Lock()
+		defer callsMu.Unlock()
+		key := fmt.Sprint(call, fd)
+		calls[key]++
+		return calls[key]%2 == 1
 	}
 	sslTestHookEINTR.Store(&hook)
 	defer sslTestHookEINTR.Store(nil)
