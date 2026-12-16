@@ -1362,13 +1362,12 @@ func libc_getnameinfo(ts *ThreadState, addr *sock_addr_t, addrlen socklen_t, hos
 			if flags&NI_NAMEREQD != 0 {
 				return "", "", EAI_NONAME
 			}
-			var ip netip.Addr
-			if family == unix.AF_INET6 {
-				ip = netip.AddrFrom16([16]byte(raw))
-			} else {
-				ip = netip.AddrFrom4([4]byte(raw))
+			h, ok := libc_inet_ntop(ts, family, raw, hostlen)
+			if !ok {
+				return "", "", EAI_OVERFLOW
 			}
-			host = ip.String()
+			host = h
+			ip, _ := netip.AddrFromSlice(raw)
 			if family == unix.AF_INET6 && scope != 0 {
 				suffix := "%" + strconv.FormatUint(uint64(scope), 10)
 				if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {

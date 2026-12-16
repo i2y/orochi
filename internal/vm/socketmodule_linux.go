@@ -392,6 +392,62 @@ func libc_inet_pton(ts *ThreadState, family int, src string, dst []byte) int {
 	return 1
 }
 
+// inet_ntop6 is glibc's inet_ntop for AF_INET6 (resolv/inet_ntop.c, from
+// BIND): the longest run of two or more zero words, the first of equal
+// ones, is "::", and an address whose first 96 bits are zero or ::ffff ends
+// in the dotted IPv4 address (Go's netip writes only the latter so).
+func inet_ntop6(src []byte) string {
+	var words [8]int
+	for i := 0; i < 16; i += 2 {
+		words[i/2] = int(src[i])<<8 | int(src[i+1])
+	}
+	bestBase, bestLen, curBase, curLen := -1, 0, -1, 0
+	for i := range words {
+		if words[i] == 0 {
+			if curBase == -1 {
+				curBase, curLen = i, 1
+			} else {
+				curLen++
+			}
+		} else if curBase != -1 {
+			if bestBase == -1 || curLen > bestLen {
+				bestBase, bestLen = curBase, curLen
+			}
+			curBase = -1
+		}
+	}
+	if curBase != -1 && (bestBase == -1 || curLen > bestLen) {
+		bestBase, bestLen = curBase, curLen
+	}
+	if bestBase != -1 && bestLen < 2 {
+		bestBase = -1
+	}
+	var b strings.Builder
+	for i := range words {
+		// Inside the best run of zeros.
+		if bestBase != -1 && i >= bestBase && i < bestBase+bestLen {
+			if i == bestBase {
+				b.WriteByte(':')
+			}
+			continue
+		}
+		if i != 0 {
+			b.WriteByte(':')
+		}
+		// An encapsulated IPv4 address.
+		if i == 6 && bestBase == 0 && (bestLen == 6 || (bestLen == 5 && words[5] == 0xffff)) {
+			fmt.Fprintf(&b, "%d.%d.%d.%d", src[12], src[13], src[14], src[15])
+			break
+		}
+		fmt.Fprintf(&b, "%x", words[i])
+	}
+	// A trailing run of zeros.
+	if bestBase != -1 && bestBase+bestLen == len(words) {
+		b.WriteByte(':')
+	}
+	return b.String()
+}
+
 func libc_inet_ntop(ts *ThreadState, family int, src []byte, size int) (string, bool) {
 	var s string
 	switch family {
@@ -406,7 +462,7 @@ func libc_inet_ntop(ts *ThreadState, family int, src []byte, size int) (string, 
 			ts.errno = int(unix.EAFNOSUPPORT)
 			return "", false
 		}
-		s = netip.AddrFrom16([16]byte(src[:16])).String()
+		s = inet_ntop6(src[:16])
 	default:
 		ts.errno = int(unix.EAFNOSUPPORT)
 		return "", false
