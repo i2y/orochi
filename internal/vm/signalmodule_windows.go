@@ -75,6 +75,10 @@ func PyErr_SetInterrupt(interp *Interpreter) {
 	_ = PyErr_SetInterruptEx(interp, 2) // SIGINT
 }
 
+// UseCSignalDefaults does nothing: Go's runtime ignores none of the
+// signals of the Windows C library.
+func UseCSignalDefaults() {}
+
 // _PySignal_Init initializes the signals of the run of tstate: there are
 // none.
 func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {

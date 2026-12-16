@@ -15,6 +15,10 @@ import (
 )
 
 func main() {
+	// python3 is a C program, which starts with the default action of
+	// every signal; Go's runtime ignores SIGALRM, SIGUSR1 and others that
+	// end a C program.
+	vm.UseCSignalDefaults()
 	// GOGC defaults to 500 when the environment does not set it: speed was
 	// chosen over memory. The heap may grow to about 6 times the live data
 	// instead of about 2 times, and the geometric mean of the 21 benchmarks

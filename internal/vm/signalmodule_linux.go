@@ -201,6 +201,19 @@ func sighub_notifiable(sig int) bool {
 	return sig != 32 && sig != 33 && sig != 34
 }
 
+// sig_runtime_ignores reports whether Go's runtime ignores sig when
+// os/signal does not catch it, where the default action of a C program
+// ends the process: runtime/sigtab_linux_generic.go gives these _SigNotify
+// alone, the real-time signals from 35 on among them.
+func sig_runtime_ignores(sig int) bool {
+	switch syscall.Signal(sig) {
+	case unix.SIGUSR1, unix.SIGUSR2, unix.SIGPIPE, unix.SIGALRM, unix.SIGXCPU,
+		unix.SIGXFSZ, unix.SIGVTALRM, unix.SIGIO, unix.SIGPWR:
+		return true
+	}
+	return sig >= 35 && sig < Py_NSIG
+}
+
 // sighub_runtime_needs reports whether Go's runtime needs its handler of
 // sig: the synchronous faults it turns into panics or reports, and the
 // profiling signal.

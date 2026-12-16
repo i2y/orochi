@@ -31,7 +31,10 @@
 //     terminates a C program; it dies by SIGHUP, SIGINT and SIGTERM as C
 //     does); while a run blocks it or waits for it, the hub catches it,
 //     then gives it back to the runtime. An inherited SIG_IGN shows only
-//     for SIGHUP and SIGINT, which Go leaves ignored.
+//     for SIGHUP and SIGINT, which Go leaves ignored. The command gives
+//     the signals that Go ignores their default action before Python
+//     starts (UseCSignalDefaults), as python3, a C program, has it; a
+//     program that embeds orochi keeps its runtime's actions.
 //   - What the runtime keeps is not taken over: the action of SIGILL,
 //     SIGTRAP, SIGFPE, SIGBUS, SIGSEGV and SIGPROF stays the runtime's
 //     (their Python handlers are recorded and called only for raise_signal
@@ -262,6 +265,28 @@ func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_siga
 	}
 	sighub_apply(sig)
 	return old, true
+}
+
+// UseCSignalDefaults gives the signals that Go's runtime ignores when
+// nothing catches them, though their default action ends a C program
+// (sig_runtime_ignores: SIGALRM, SIGUSR1, SIGUSR2 and others), that
+// default action, as a C program starts with it: a Python program that
+// does not handle them dies by them, as it does under CPython's python3.
+// It sets SIG_DFL as PyOS_setsig does, so the hub keeps that action when
+// it takes a signal over and gives it back. The command calls it before
+// Python starts (orochi's). An inherited SIG_IGN of these signals is not
+// kept: the runtime replaced it before main.
+func UseCSignalDefaults() {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if !sig_runtime_ignores(sig) || sighub.set[sig] {
+			continue
+		}
+		sighub.disp[sig] = SIG_DFL
+		sighub.set[sig] = true
+		sighub_apply(sig)
+	}
 }
 
 // sighub_c_disp returns the action of sig as C sees it: the one

@@ -191,6 +191,18 @@ func sighub_notifiable(sig int) bool {
 	return true
 }
 
+// sig_runtime_ignores reports whether Go's runtime ignores sig when
+// os/signal does not catch it, where the default action of a C program
+// ends the process: runtime/sigtab_darwin.go gives these _SigNotify alone.
+func sig_runtime_ignores(sig int) bool {
+	switch syscall.Signal(sig) {
+	case unix.SIGPIPE, unix.SIGALRM, unix.SIGXCPU, unix.SIGXFSZ, unix.SIGVTALRM,
+		unix.SIGUSR1, unix.SIGUSR2:
+		return true
+	}
+	return false
+}
+
 // sighub_runtime_needs reports whether Go's runtime needs its handler of
 // sig: the synchronous faults it turns into panics or reports, and the
 // profiling signal.
