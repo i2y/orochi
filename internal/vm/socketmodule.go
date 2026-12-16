@@ -162,6 +162,10 @@ type PySocketSockObject struct {
 	sock_timeout PyTime_t /* Operation timeout in seconds;
 	   0.0 means non-blocking */
 	state *socket_state
+	// orochi: sndlowat is the SO_SNDLOWAT of the socket as a blocking send
+	// in chunks read it (darwin: sock_send_lowat), 0 until then and after
+	// setsockopt sets SO_SNDLOWAT or SO_SNDBUF, which bounds it.
+	sndlowat atomic.Int32
 }
 
 /* --- C API ----------------------------------------------------*/

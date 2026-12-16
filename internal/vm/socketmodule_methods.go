@@ -318,6 +318,11 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	PyBuffer_Release(ts, &optval)
 
 done:
+	// orochi: the SO_SNDLOWAT that a send read (sock_send_lowat) may have
+	// changed.
+	if level == unix.SOL_SOCKET && (optname == unix.SO_SNDLOWAT || optname == unix.SO_SNDBUF) {
+		s.sndlowat.Store(0)
+	}
 	if res < 0 {
 		return s.errorhandler(ts)
 	}

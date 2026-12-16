@@ -238,7 +238,7 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 	}
 	lowat := 0
 	if sock_send_chunks(s, flags, ancillary) && size > 0 {
-		lowat = sock_send_lowat(fd)
+		lowat = sock_send_lowat(s, fd)
 	}
 	if lowat <= 0 {
 		if !fd_ready_now(ts, fd, unix.POLLOUT) && w.blocks() && w.wait() < 0 {
@@ -306,14 +306,22 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 	return sent
 }
 
-// sock_send_lowat returns the SO_SNDLOWAT of the socket fd, the room that
-// it has when it is writable (darwin's sowriteable), or 0 when it is not
-// known.
-func sock_send_lowat(fd int) int {
+// sock_send_lowat returns the SO_SNDLOWAT of the socket s, whose
+// descriptor is fd: the room that it has when it is writable (darwin's
+// sowriteable), or 0 when it is not known. s keeps it from one send to the
+// next, and forgets it when its setsockopt sets SO_SNDLOWAT or SO_SNDBUF.
+// A value that a setsockopt through another object of the socket made
+// stale only lets a chunk block in the kernel, uninterrupted, as a send
+// whose room is not known does.
+func sock_send_lowat(s *PySocketSockObject, fd int) int {
+	if n := s.sndlowat.Load(); n > 0 {
+		return int(n)
+	}
 	n, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_SNDLOWAT)
-	if err != nil {
+	if err != nil || n <= 0 || n > INT_MAX {
 		return 0
 	}
+	s.sndlowat.Store(int32(n))
 	return n
 }
 
