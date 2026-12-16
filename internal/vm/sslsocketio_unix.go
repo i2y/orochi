@@ -8,11 +8,23 @@ package vm
 
 import (
 	"errors"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
 
 var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
+
+// sslTestHookEINTR, when a test sets it, is asked before each socket call
+// of the pump ("send", "recv" or "poll"), with the GIL released, whether a
+// signal interrupts the call: the call then fails with EINTR without being
+// made, as when the kernel delivers a signal to the thread during it.
+var sslTestHookEINTR atomic.Pointer[func(call string) bool]
+
+func sslInterrupted(call string) bool {
+	h := sslTestHookEINTR.Load()
+	return h != nil && (*h)(call)
+}
 
 func (e *sslEngine) socketObject() (*PySocketSockObject, bool) {
 	pyobjPtr := e.pythonObject.Value()
@@ -76,6 +88,10 @@ func sslBIOLen(bio *PySSLMemoryBIO) int {
 
 func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
 	save := PyEval_SaveThread(ts)
+	if sslInterrupted("send") {
+		PyEval_RestoreThread(save)
+		return -1, int(unix.EINTR)
+	}
 	n := libc_send(ts, get_sock_fd(sock), data, 0)
 	errno := GET_SOCK_ERROR(ts)
 	PyEval_RestoreThread(save)
@@ -84,10 +100,28 @@ func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, in
 
 func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
 	save := PyEval_SaveThread(ts)
+	if sslInterrupted("recv") {
+		PyEval_RestoreThread(save)
+		return -1, int(unix.EINTR)
+	}
 	n := libc_recv(ts, get_sock_fd(sock), data, 0)
 	errno := GET_SOCK_ERROR(ts)
 	PyEval_RestoreThread(save)
 	return n, errno
+}
+
+// sslSelect is PySSL_select's poll(): it waits until sock is writable
+// (writing) or readable, at most interval. It returns 1 on timeout, -1 on
+// error (errno set) and 0 otherwise, as internal_select does.
+func sslSelect(ts *ThreadState, sock *PySocketSockObject, writing int, interval PyTime_t) int {
+	save := PyEval_SaveThread(ts)
+	interrupted := sslInterrupted("poll")
+	PyEval_RestoreThread(save)
+	if interrupted {
+		SET_SOCK_ERROR(ts, EINTR)
+		return -1
+	}
+	return internal_select(ts, sock, writing, interval, 0)
 }
 
 func sslErrnoIsWouldBlock(errno int) bool {
@@ -182,9 +216,14 @@ func sslRaiseSocketGone(ts *ThreadState, closed bool) {
 // the retry of the write (deferred): sending the writer's records too
 // would duplicate or reorder them, and a reader blocked in send() while
 // the peer waits for this side to read would deadlock the pair. A writer
-// waits for the sender to finish with the GIL released. errno is that of
-// a failed send, 0 if none.
+// waits for the sender to finish with the GIL released. As OpenSSL's
+// ssl3_write_pending does, the sender sends the rest of what a send()
+// took only part of, which a signal does to a blocking send(), and sends
+// again after a send() that a signal interrupted (EINTR) once the signal
+// handlers ran (PEP 475). errno is that of a failed send, 0 if none, and
+// -1 if a signal handler raised an exception.
 func (e *sslEngine) flushOutput(ts *ThreadState, sock *PySocketSockObject, writer bool) (writeBlocked, deferred bool, errno int) {
+flush:
 	for sslBIOLen(e.transport.outbio) != 0 {
 		if !writer && (e.writersActive.Load() > 0 || e.writeOutstanding()) {
 			return false, true, 0
@@ -202,11 +241,17 @@ func (e *sslEngine) flushOutput(ts *ThreadState, sock *PySocketSockObject, write
 			n, err := sslRawSend(ts, sock, data)
 			if n > 0 {
 				sslBIODiscard(e.transport.outbio, n)
-			}
-			if n == len(data) {
 				continue
 			}
 			e.sendMu.Unlock()
+			if n < 0 && err == int(unix.EINTR) {
+				// The handlers run without sendMu, which one that
+				// uses this socket waits for.
+				if PyErr_CheckSignals(ts) != 0 {
+					return false, false, -1
+				}
+				continue flush
+			}
 			if n < 0 && !sslErrnoIsWouldBlock(err) {
 				if err == 0 {
 					err = int(unix.EIO)
@@ -253,7 +298,9 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		// bytes in the BIO, so a WANT_WRITE retry continues exactly there.
 		writeBlocked, deferred, errno := e.flushOutput(ts, sock, writer)
 		if errno != 0 {
-			sslRaisePumpOSError(ts, errno)
+			if errno > 0 {
+				sslRaisePumpOSError(ts, errno)
+			}
 			return sslOpResult{err: errSSLPumpRaised}, true
 		}
 		// Output that this read left to a writer on another thread does
@@ -327,7 +374,14 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 				continue
 			}
 			e.pumpMu.Unlock()
-			if sslErrnoIsWouldBlock(errno) {
+			if errno == int(unix.EINTR) {
+				// A recv that a signal interrupts runs the handlers and
+				// then is one that would block (BIO_sock_should_retry).
+				if PyErr_CheckSignals(ts) != 0 {
+					return sslOpResult{err: errSSLPumpRaised}, true
+				}
+				readBlocked = true
+			} else if sslErrnoIsWouldBlock(errno) {
 				readBlocked = true
 			} else {
 				sslRaisePumpOSError(ts, errno)
@@ -347,14 +401,20 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		}
 
 		if writeBlocked || outputPending && (writer || e.writersActive.Load() == 0) {
-			res := internal_select(ts, sock, 1, remaining, 0)
+			res := sslSelect(ts, sock, 1, remaining)
 			if res == 1 {
 				sslRaisePumpTimeout(ts, op.kind, true)
 				return sslOpResult{err: errSSLPumpRaised}, true
 			}
 			if res < 0 {
-				if CHECK_ERRNO(ts, EINTR) && PyErr_CheckSignals(ts) != 0 {
-					return sslOpResult{err: errSSLPumpRaised}, true
+				if CHECK_ERRNO(ts, EINTR) {
+					// poll() was interrupted by a signal: run the
+					// handlers, then wait again for the time that is
+					// left, which the next pass computes (PEP 475).
+					if PyErr_CheckSignals(ts) != 0 {
+						return sslOpResult{err: errSSLPumpRaised}, true
+					}
+					continue
 				}
 				sslRaisePumpOSError(ts, GET_SOCK_ERROR(ts))
 				return sslOpResult{err: errSSLPumpRaised}, true
@@ -362,14 +422,17 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			continue
 		}
 		if needRead && readBlocked {
-			res := internal_select(ts, sock, 0, remaining, 0)
+			res := sslSelect(ts, sock, 0, remaining)
 			if res == 1 {
 				sslRaisePumpTimeout(ts, op.kind, false)
 				return sslOpResult{err: errSSLPumpRaised}, true
 			}
 			if res < 0 {
-				if CHECK_ERRNO(ts, EINTR) && PyErr_CheckSignals(ts) != 0 {
-					return sslOpResult{err: errSSLPumpRaised}, true
+				if CHECK_ERRNO(ts, EINTR) {
+					if PyErr_CheckSignals(ts) != 0 {
+						return sslOpResult{err: errSSLPumpRaised}, true
+					}
+					continue
 				}
 				sslRaisePumpOSError(ts, GET_SOCK_ERROR(ts))
 				return sslOpResult{err: errSSLPumpRaised}, true

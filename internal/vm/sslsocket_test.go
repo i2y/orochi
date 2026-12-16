@@ -5,7 +5,11 @@ package vm
 // Differential tests of _ssl over real sockets: socket pairs and localhost
 // TCP connections only.
 
-import "testing"
+import (
+	"sync/atomic"
+	"testing"
+	"time"
+)
 
 // A reader thread blocked in recv() while the main thread sends, against an
 // echo server (GH-137583's shape). Each side's records must reach the socket
@@ -221,4 +225,139 @@ for chunk in [b'', b'22', b'0 s']:
     except ssl.SSLError as e:
         print('bio', repr(chunk), type(e).__name__, e.reason)
 `)
+}
+
+// Signals interrupt the pump's socket calls (EINTR): Go's preemption signal
+// (SIGURG) or a process signal that the kernel delivers to the thread
+// polling the socket. The hook makes each poll() of the pump wait 2 ms and
+// fail with EINTR, as a stream of signals does, and every other send() and
+// recv() fail with EINTR at once. As _ssl.c does over OpenSSL's socket BIO
+// (PEP 475), the pump runs the signal handlers, ends the call with the
+// exception of one that raises, and otherwise waits again for the time that
+// is left of the socket's timeout. CPython, which the hook does not touch,
+// gets the signal of the second part in its poll() for real.
+func TestSSLSocketEINTRSameAsCPython(t *testing.T) {
+	var sends, recvs atomic.Int64
+	hook := func(call string) bool {
+		switch call {
+		case "poll":
+			time.Sleep(2 * time.Millisecond)
+			return true
+		case "send":
+			return sends.Add(1)%2 == 1
+		case "recv":
+			return recvs.Add(1)%2 == 1
+		}
+		return false
+	}
+	sslTestHookEINTR.Store(&hook)
+	defer sslTestHookEINTR.Store(nil)
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+import time, signal
+def nb_call(sock, f):
+    while True:
+        try:
+            return f()
+        except ssl.SSLWantReadError:
+            select.select([sock], [], [], 5)
+        except ssl.SSLWantWriteError:
+            select.select([], [sock], [], 5)
+
+def transfer(mode, timeout):
+    cs, ss = socket_pair()
+    ss.settimeout(10)
+    cs.settimeout(timeout)
+    report = []
+    def server():
+        try:
+            ss.do_handshake()
+            got = 0
+            while got < 300000:
+                d = ss.recv(65536)
+                if not d:
+                    break
+                got += len(d)
+            ss.sendall(b's' * 200000)
+            report.append(got)
+        except Exception as e:
+            report.append((type(e).__name__, str(e)))
+            # Unblock the client at once instead of hanging the test.
+            socket.socket.shutdown(ss, socket.SHUT_RDWR)
+    t = threading.Thread(target=server)
+    t.start()
+    try:
+        if timeout == 0:
+            nb_call(cs, cs.do_handshake)
+            data = b'c' * 300000
+            sent = 0
+            while sent < len(data):
+                sent += nb_call(cs, lambda: cs.send(data[sent:]))
+            got = 0
+            while got < 200000:
+                got += len(nb_call(cs, lambda: cs.recv(65536)))
+        else:
+            cs.do_handshake()
+            cs.sendall(b'c' * 300000)
+            got = 0
+            while got < 200000:
+                d = cs.recv(65536)
+                if not d:
+                    break
+                got += len(d)
+        print(mode, 'client got', got, cs.version())
+    except Exception as e:
+        print(mode, 'client', type(e).__name__, e)
+        socket.socket.shutdown(cs, socket.SHUT_RDWR)
+    t.join(30)
+    print(mode, 'server got', report)
+    cs.close()
+    ss.close()
+
+for mode, timeout in (('blocking', None), ('timeout', 10.0), ('nonblocking', 0.0)):
+    transfer(mode, timeout)
+
+# A signal while recv() waits on a socket with a timeout: its handler runs
+# then, and the recv goes on; a handler that raises ends the recv.
+cs, ss = socket_pair()
+print('handshake', threaded_handshake(cs, ss))
+cs.settimeout(10)
+def later():
+    time.sleep(0.3)
+    os.kill(os.getpid(), signal.SIGUSR1)
+    time.sleep(0.4)
+    ss.sendall(b'data')
+hits = []
+signal.signal(signal.SIGUSR1, lambda *a: hits.append(time.monotonic()))
+th = threading.Thread(target=later)
+th.start()
+t0 = time.monotonic()
+print('recv', cs.recv(10), 'handler ran', len(hits), 'while waiting', bool(hits) and hits[0] - t0 < 0.6)
+th.join()
+class Boom(Exception):
+    pass
+def boom(*a):
+    raise Boom('boom')
+signal.signal(signal.SIGUSR1, boom)
+th = threading.Thread(target=later)
+th.start()
+try:
+    print('recv', cs.recv(10))
+except Boom as e:
+    print('recv raised', type(e).__name__, e)
+th.join()
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+print('then recv', cs.recv(10))
+# The timeout counts from the start of the call, whatever interrupts it.
+cs.settimeout(0.5)
+t0 = time.monotonic()
+try:
+    cs.recv(10)
+except Exception as e:
+    print('idle recv', type(e).__name__, e, 0.4 < time.monotonic() - t0 < 5)
+cs.close()
+ss.close()
+`)
+	if sends.Load() == 0 || recvs.Load() == 0 {
+		t.Errorf("the hook saw %d sends and %d recvs", sends.Load(), recvs.Load())
+	}
 }
