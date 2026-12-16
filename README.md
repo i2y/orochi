@@ -195,6 +195,37 @@ interpreters run alternately on the same machine.
   to 2.7x), and methods on instances with a real `__dict__` (3.3x); allocation
   in Go costs more than CPython's free lists.
 
+### bench/ by program
+
+`go run ./scripts/benchrunner -n 5`, run twice on 2026-12-16. Each program
+measures its own work (after start-up) in milliseconds; benchrunner keeps the
+best of five runs of each interpreter, alternating, and the table gives the
+mean of the two runs' best times.
+
+| program | what it does | orochi ms | CPython ms | orochi/CPython |
+|---|---|---:|---:|---:|
+| `01_loop_arithmetic` | a while loop of int arithmetic | 90.6 | 221.1 | 0.41 |
+| `02_function_calls` | calls of a small function | 29.4 | 68.9 | 0.43 |
+| `03_fib` | recursive calls (fib) | 27.2 | 35.3 | 0.77 |
+| `04_object_attr` | instance creation and an attribute load | 76.9 | 112.0 | 0.69 |
+| `05_dict_update` | dict stores and loads | 29.3 | 59.0 | 0.50 |
+| `06_instance_method` | instance creation and a method call | 43.5 | 55.1 | 0.79 |
+| `07_dict_iter` | iteration over keys, values and items of a dict | 14.4 | 41.0 | 0.35 |
+| `08_str_ops` | str methods, join and count | 14.2 | 15.0 | 0.95 |
+| `09_method_calls` | method calls on one instance | 36.2 | 75.3 | 0.48 |
+| `10_global_builtin` | global and builtin loads (`len`) | 27.4 | 81.9 | 0.33 |
+| `11_list_ops` | list append, indexing and iteration | 33.4 | 94.8 | 0.35 |
+| `12_closures` | closures | 47.5 | 89.2 | 0.53 |
+| `13_generators` | generators | 18.3 | 41.1 | 0.45 |
+| `14_try_except` | raising and catching exceptions | 38.8 | 36.9 | 1.05 |
+| `15_str_concat_format` | str concatenation, `%`, `format` and f-strings | 29.7 | 39.1 | 0.76 |
+| `16_nbody` | n-body simulation (floats) | 32.4 | 46.5 | 0.70 |
+| `17_spectral_norm` | spectral norm (int and float arithmetic) | 43.9 | 80.9 | 0.54 |
+| `18_fannkuch` | fannkuch (list slices and swaps) | 187.9 | 179.2 | 1.05 |
+| `19_float` | float math in objects | 25.0 | 25.9 | 0.97 |
+| `20_chaos` | chaos game (objects and floats) | 26.4 | 27.5 | 0.96 |
+| `21_richards` | richards (classes and method calls) | 155.0 | 171.3 | 0.91 |
+
 ### pyperformance by kind of program
 
 pyperformance 1.14.0, run through `scripts/pyperfrun` on 2026-12-16: 99 rows
