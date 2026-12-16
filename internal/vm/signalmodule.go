@@ -95,13 +95,17 @@ type _signals_runtime_state struct {
 	// the run alive), its signal mask, its pending signals and what they
 	// carry, the count of the waits for each signal (sigwait and the
 	// others), the count of its trips and the event that wakes its waits.
-	// The hub's mutex guards mask, pending, pendinfo and waitcount.
+	// The hub's mutex guards mask, pending, pendinfo and waitcount. eintrs
+	// counts the trips of the signals whose action has no SA_RESTART
+	// (sighub.restart), which interrupt the calls that C restarts under
+	// SA_RESTART (signalmodule_eintr.go).
 	interp    weak.Pointer[Interpreter]
 	mask      sigset_t
 	pending   sigset_t
 	pendinfo  [Py_NSIG]siginfo_t
 	waitcount [Py_NSIG]int
 	trips     atomic.Uint64
+	eintrs    atomic.Uint64
 	eventMu   sync.Mutex
 	event     chan struct{}
 
@@ -464,6 +468,9 @@ func signal_siginterrupt_impl(ts *ThreadState, module Value, signalnum int, flag
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL
 	}
+	// orochi: the hub's SA_RESTART of the signal's action (see
+	// sighub_setrestart).
+	sighub_setrestart(signalnum, flag == 0)
 	return Py_None
 }
 

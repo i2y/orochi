@@ -204,7 +204,7 @@ func PyOS_getsig(sig int) PyOS_sighandler_t {
 // PyOS_setsig sets the action of sig to handler and returns its previous
 // action, or SIG_ERR with ts.errno set (C's errno). orochi: the hub's
 // (see the top of the file); sigaction refuses a handler of SIGKILL and
-// SIGSTOP.
+// SIGSTOP. The action has SA_ONSTACK alone in C, so no SA_RESTART.
 func PyOS_setsig(ts *ThreadState, sig int, handler PyOS_sighandler_t) PyOS_sighandler_t {
 	old, ok := sighub_setaction(ts, sig, sighub_sigaction{disp: handler})
 	if !ok {
@@ -214,11 +214,12 @@ func PyOS_setsig(ts *ThreadState, sig int, handler PyOS_sighandler_t) PyOS_sigha
 }
 
 // sighub_sigaction is the action of a signal with the Go function of a
-// sig_chandler (nil for the other actions): what C's struct sigaction
-// holds of it.
+// sig_chandler (nil for the other actions) and its SA_RESTART flag: what
+// C's struct sigaction holds of it.
 type sighub_sigaction struct {
-	disp PyOS_sighandler_t
-	fn   func(sig int, info siginfo_t)
+	disp    PyOS_sighandler_t
+	fn      func(sig int, info siginfo_t)
+	restart bool
 }
 
 // sighub_getaction returns the action of sig as C's sigaction reads it, or
@@ -230,7 +231,7 @@ func sighub_getaction(ts *ThreadState, sig int) (sighub_sigaction, bool) {
 	}
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
-	a := sighub_sigaction{disp: sighub_c_disp(sig, &context)}
+	a := sighub_sigaction{disp: sighub_c_disp(sig, &context), restart: sighub.restart[sig]}
 	if a.disp == sig_chandler {
 		a.fn = sighub.chandler[sig]
 	}
@@ -257,12 +258,13 @@ func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_siga
 
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
-	old := sighub_sigaction{disp: sighub_c_disp(sig, &ocontext)}
+	old := sighub_sigaction{disp: sighub_c_disp(sig, &ocontext), restart: sighub.restart[sig]}
 	if old.disp == sig_chandler {
 		old.fn = sighub.chandler[sig]
 	}
 	sighub.disp[sig] = a.disp
 	sighub.set[sig] = true
+	sighub.restart[sig] = a.restart
 	sighub.chandler[sig] = nil
 	if a.disp == sig_chandler {
 		sighub.chandler[sig] = a.fn
@@ -348,6 +350,9 @@ var sighub struct {
 	// says it gave one.
 	disp [Py_NSIG]PyOS_sighandler_t
 	set  [Py_NSIG]bool
+	// restart says that the action of each signal has SA_RESTART
+	// (sighub_setrestart).
+	restart [Py_NSIG]bool
 	// chandler is the Go function of the signals whose action is
 	// sig_chandler.
 	chandler [Py_NSIG]func(sig int, info siginfo_t)
@@ -766,20 +771,36 @@ func sig_default_action(sig int) {
 // orochi: to is the thread that the signal was sent to (raise,
 // pthread_kill), nil for a signal sent to the process. A signal that
 // reaches the thread that handles signals interrupts its blocking call, as
-// EINTR does in C (signalmodule_eintr.go): it counts a trip of the run,
-// closes the run's event and writes to the interrupt fd. In C, a signal
-// sent to another thread interrupts the call of that thread, which orochi
-// does not interrupt (signalmodule_eintr.go), and PyErr_SetInterruptEx
-// calls trip_signal alone, which interrupts nothing.
+// EINTR does in C (signalmodule_eintr.go): it counts a trip of the run
+// (and one of eintrs when its action has no SA_RESTART), closes the run's
+// event and writes to the interrupt fd. In C, a signal sent to another
+// thread interrupts the call of that thread, which orochi does not
+// interrupt (signalmodule_eintr.go), and PyErr_SetInterruptEx calls
+// trip_signal alone, which interrupts nothing. The caller holds sighub.mu.
 func signal_handler_trip(state *_signals_runtime_state, sig_num int, to *ThreadState) {
 	// orochi: errno is the thread state's, which a goroutine of the hub
 	// does not touch.
 	trip_signal(state, sig_num)
 	if to == nil || to.interp == nil || _Py_ThreadCanHandleSignals(to, to.interp) {
+		if !sighub.restart[sig_num] {
+			state.eintrs.Add(1)
+		}
 		state.trips.Add(1)
 		state.fire_event()
 		state.intr_write()
 	}
+}
+
+// sighub_setrestart sets (flag true) or clears the SA_RESTART flag of the
+// action of sig, as signal.siginterrupt does: a call that C restarts under
+// SA_RESTART (read, write, the socket calls, waitpid) is not interrupted
+// by the signal while it is set (signalmodule_eintr.go), and the calls
+// that C never restarts are. Setting the action (sighub_setaction) sets
+// the flag of the new action.
+func sighub_setrestart(sig int, flag bool) {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	sighub.restart[sig] = flag
 }
 
 /* --- the run's event ---------------------------------------------------- */

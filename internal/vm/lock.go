@@ -42,7 +42,11 @@
 //     SimpleQueue.get). _PySemaphore_Wait and _PySemaphore_PlatformWait
 //     take the interruption of the wait, which _PyParkingLot_Park takes
 //     before it releases the GIL; the waits of the other threads are not
-//     interrupted.
+//     interrupted. Every signal ends the wait (eintr_start), as it wakes
+//     darwin's condition variable whether its action has SA_RESTART or
+//     not; on linux, CPython's semaphore (sem_clockwait) is restarted when
+//     the action has SA_RESTART (signal.siginterrupt(sig, False)), where
+//     orochi's wait ends as on darwin.
 //   - MAX_SPIN_COUNT is 0, as in the build with the GIL, so _Py_yield is
 //     never called and is left out.
 //   - Left out: _PyRWMutex and _PySeqLock (the free-threaded build and the

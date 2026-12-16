@@ -23,6 +23,14 @@
 //     channels select on. PyErr_SetInterruptEx (_thread.interrupt_main)
 //     trips the signal without a signal, which interrupts nothing in C, so
 //     it does not count.
+//   - A call that C restarts when the signal's action has SA_RESTART
+//     (signal.siginterrupt(sig, False); signal(7)) takes
+//     eintr_start_restartable: read, write, the socket calls and waitpid.
+//     It is interrupted when the run's eintrs moves, the count of the
+//     trips of the signals whose action has none (sighub.restart). The
+//     calls that C never restarts (select, poll, epoll_wait, kevent, the
+//     sleeps, pause) and the waits of the parking lot (lock.go) are
+//     interrupted by every trip.
 //   - An interrupted wait reports what C's call reports on EINTR: errno
 //     EINTR, or the wait's own result (Py_PARK_INTR for the semaphores of
 //     the parking lot, lock.go), so that the code above it, CPython's,
@@ -32,7 +40,7 @@
 //     signal_handler_trip writes a byte (intr_write). The wait drains the
 //     pipe of the bytes of the trips before it started, then waits on its
 //     descriptors and the read end of the pipe; woken by the read end, it
-//     is interrupted when the count moved, else the byte was an old one:
+//     is interrupted when its count moved, else the byte was an old one:
 //     it drains the pipe and waits again, with the time that remains. The
 //     descriptors that are ready are returned, interrupted or not: the
 //     wait fails with EINTR only when none is. select.select, the poll
@@ -53,38 +61,65 @@
 package vm
 
 import (
+	"sync/atomic"
+
 	"golang.org/x/sys/unix"
 )
 
 /* --- the interruption of a wait ---------------------------------------- */
 
 // eintr is the interruption of a wait by the signals of a run: the run's
-// signal state and its count of trips when the wait started. The zero
-// value interrupts nothing: the wait of a thread that does not handle
-// signals, or of a run without signals.
+// signal state and its count of trips when the wait started, and the count
+// that interrupts the wait (the trips, or the run's eintrs) with its value
+// then. The zero value interrupts nothing: the wait of a thread that does
+// not handle signals, or of a run without signals.
 type eintr struct {
 	state *_signals_runtime_state
 	n     uint64
+	count *atomic.Uint64
+	m     uint64
 }
 
 // eintr_start returns the interruption of a wait of ts that starts now:
 // the zero eintr unless ts is the thread that handles the signals of its
-// run.
+// run. Every signal that trips interrupts it: the wait of a call that C
+// never restarts (select, poll, the sleeps), or one of the parking lot.
 func eintr_start(ts *ThreadState) eintr {
-	if ts == nil || ts.interp == nil || !_Py_ThreadCanHandleSignals(ts, ts.interp) {
-		return eintr{}
-	}
-	state := sighub_state(ts.interp)
+	state := eintr_state(ts)
 	if state == nil {
 		return eintr{}
 	}
-	return eintr{state: state, n: state.trips.Load()}
+	n := state.trips.Load()
+	return eintr{state: state, n: n, count: &state.trips, m: n}
 }
 
-// interrupted reports whether a signal tripped for the run since the wait
-// started.
+// eintr_start_restartable is eintr_start for the wait of a call that C
+// restarts when the signal's action has SA_RESTART (read, write, the
+// socket calls, waitpid): only the signals whose action has none
+// interrupt it (the run's eintrs). A byte of the interrupt fd from a
+// signal with SA_RESTART is an old one for it.
+func eintr_start_restartable(ts *ThreadState) eintr {
+	state := eintr_state(ts)
+	if state == nil {
+		return eintr{}
+	}
+	m := state.eintrs.Load()
+	return eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m}
+}
+
+// eintr_state returns the signal state of the run of ts when ts is the
+// thread that handles its signals, else nil.
+func eintr_state(ts *ThreadState) *_signals_runtime_state {
+	if ts == nil || ts.interp == nil || !_Py_ThreadCanHandleSignals(ts, ts.interp) {
+		return nil
+	}
+	return sighub_state(ts.interp)
+}
+
+// interrupted reports whether a signal that interrupts the wait tripped
+// for the run since the wait started.
 func (e eintr) interrupted() bool {
-	return e.state != nil && e.state.trips.Load() != e.n
+	return e.state != nil && e.count.Load() != e.m
 }
 
 // event returns the run's event, which the next trip closes (nil, which
