@@ -111,6 +111,18 @@ const (
 	// makes (the cells are allocations, which evalFast does not call).
 	cacheCallPyGeneralCells
 
+	// A CALL_KW of one exact Python function object, CPython's CALL_KW_PY,
+	// whose keywords name parameters by identity. owner is a
+	// *pythonCallGeneralCache whose kwnames is the instruction's tuple of
+	// names and kwslots the parameter of each keyword, value the function,
+	// entry its code object and index the number of arguments, self and
+	// keyword values included. The instruction stays CALL_KW.
+	cacheCallPyKw
+
+	// The same for a callee with cell variables, whose frame the driver
+	// makes.
+	cacheCallPyKwCells
+
 	// A positional call of the exact len builtin. value is the builtin.
 	cacheCallLen
 
@@ -1592,6 +1604,32 @@ func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, call
 		interp.simpleCallCaches[key] = struct{}{}
 	}
 	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+}
+
+// fillKwCallCache publishes the guard of a CALL_KW site that calls the
+// Python function fn with nargs arguments (CALL_KW_PY). The instruction is
+// not rewritten: its keyword names are in a register that a CALL lacks.
+func fillKwCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, nargs int, aux *pythonCallGeneralCache) {
+	c := &ownerCode.coCaches[pc]
+	c.owner = unsafe.Pointer(aux)
+	c.shapeOrBuiltins = nil
+	c.entry = unsafe.Pointer(fn.funcCode)
+	c.value = callable
+	c.version = 0
+	c.auxVersion = 0
+	c.index = int32(nargs)
+	c.kind = cacheCallPyKw
+	if fn.funcCode.coNcellvars != 0 {
+		c.kind = cacheCallPyKwCells
+	}
+	c.backoffShift = 0
+	if interp := ts.interp; interp != nil {
+		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}
+		if interp.simpleCallCaches == nil {
+			interp.simpleCallCaches = make(map[pythonCallSimpleCacheKey]struct{})
+		}
+		interp.simpleCallCaches[key] = struct{}{}
+	}
 }
 
 // noteSimpleCallMiss counts a guard failure. Repeated failures deoptimize

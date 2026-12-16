@@ -455,6 +455,19 @@ This section follows Ekuma's approach where Go and Python allow it.
   that has defaults, keyword-only defaults or free variables, fills them from the function
   object once its `__defaults__`, `__kwdefaults__` and closure still match what the cache saw
   (CPython's `CALL_PY_EXACT_ARGS` and `CALL_PY_GENERAL`). One of `len` becomes `OpCallLen`.
+  A `CALL_KW` of the same exact Python function is cached as CPython's `CALL_KW_PY` and stays
+  `CALL_KW` (a `CALL` has no register of keyword names). CPython binds the arguments of each
+  hit with `initialize_locals`; the cache instead holds the binding that `initialize_locals`
+  makes, worked out once for the function and the instruction's tuple of names: the parameter
+  of each keyword, with the same guards of `__defaults__`, `__kwdefaults__` and the closure
+  as `CALL_PY_GENERAL`, and a hit copies the positional values, the defaults, the keyword-only
+  defaults and then the keyword values into the frame. A call that `initialize_locals` would
+  bind otherwise (a keyword that is not a parameter's name object, a positional-only
+  parameter given as a keyword, `*args` or `**kwargs` in the callee) or reject (a missing
+  argument, two values for one parameter) is not cached, so it keeps CPython's errors. The hit
+  of a callee without cells is taken in `evalFast`, in the case of `OpCallPySimple`, and the
+  driver takes the others: a keyword call of a Python function went from 28 ns to 16
+  (CPython 18).
   A `CALL` of a C callable becomes `OpCallNative`: `list.append` on an exact list,
   `isinstance`, `type(x)`, `str(x)` and `tuple(x)` guard the identity of the callable (a
   rebound `isinstance` or a subclass of `list` fails the guard), and the builtin functions

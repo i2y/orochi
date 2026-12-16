@@ -1879,7 +1879,7 @@ resume:
 						// CALL_PY_GENERAL. A refused push (pending work, the
 						// recursion limit, a full stack) is no guard failure:
 						// the generic call below owns those cases.
-						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, args0, positional); newFrame != nil {
+						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, args0, positional, nil); newFrame != nil {
 							frame = newFrame
 							code = asCode(frame.fExecutable)
 							instrs = code.code
@@ -2050,7 +2050,24 @@ resume:
 				}
 				fallthrough
 
-			case bytecode.OpCall, bytecode.OpCallKw: // CALL, CALL_KW
+			case bytecode.OpCallKw: // CALL_KW
+				// CALL_KW_PY and its specialization (evalFast takes the hits
+				// of a callee without cells), in a case of its own so that
+				// the generic call below keeps its registers. The cases above
+				// fall through here into the generic call.
+				if in.Op == bytecode.OpCallKw && code.coCaches[pc].kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
+					if newFrame := callKwSite(ts, frame, code, pc, in, regs); newFrame != nil {
+						frame = newFrame
+						code = asCode(frame.fExecutable)
+						instrs = code.code
+						regs = frame.localsplus
+						pc = skipInitialNop(instrs, frame.instrPtr)
+						continue
+					}
+				}
+				fallthrough
+
+			case bytecode.OpCall: // CALL, and CALL_KW
 				// instrAt is a pointer into the instruction array, which
 				// adaptive specialization below rewrites. The periodic checks
 				// must use the operation dispatched here, not the rewritten
@@ -2084,6 +2101,7 @@ resume:
 				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty && !runsGeneric(code, instrs) {
 					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
 				}
+
 				// Check if the call can be inlined or not
 				if Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn := asFunction(callable)

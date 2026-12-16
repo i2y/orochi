@@ -1462,7 +1462,11 @@ eval:
 				}
 			}
 
-		case bytecode.OpCallPySimple:
+		case bytecode.OpCallPySimple, bytecode.OpCallKw:
+			// A CALL_KW site has only the kinds cacheCallPyKw and
+			// cacheCallPyKwCells (callKwSite), so the simple path below is
+			// never its; its nargs counts the keyword values, whose names
+			// are in the register after them.
 			base := int(in.B)
 			callable := regs[base]
 			nargs := int(in.C)
@@ -1567,11 +1571,13 @@ eval:
 				}
 			}
 
-			if c.kind == cacheCallPyGeneral && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
-				// CALL_PY_GENERAL for a callee without cell variables, whose
-				// binding needs no call (see the comment of OpCallNative
-				// below for why evalFast makes none); the driver binds the
-				// others (cacheCallPyGeneralCells).
+			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+				// CALL_PY_GENERAL and CALL_KW_PY for a callee without cell
+				// variables, whose binding needs no call (see the comment of
+				// OpCallNative below for why evalFast makes none); the driver
+				// binds the others (cacheCallPyGeneralCells,
+				// cacheCallPyKwCells). The keyword names of a CALL_KW are the
+				// constant that its cache was made for.
 				fn := asFunction(callable)
 				callcode := fn.funcCode
 				aux := (*pythonCallGeneralCache)(c.owner)
@@ -1627,18 +1633,22 @@ eval:
 					for i := firstUnbound; i < endUnbound; i++ {
 						localsplus[i].O = nil
 					}
-					for i := 0; i < positional; i++ {
+					npos := positional - len(aux.kwslots)
+					for i := 0; i < npos; i++ {
 						localsplus[i] = regs[args0+i]
 					}
-					if positional < callcode.coArgcount {
+					if npos < callcode.coArgcount && aux.defaults != nil {
 						defaults := aux.defaults.ObItem
 						firstDefault := callcode.coArgcount - len(defaults)
-						for i := positional; i < callcode.coArgcount; i++ {
+						for i := max(npos, firstDefault); i < callcode.coArgcount; i++ {
 							localsplus[i] = defaults[i-firstDefault]
 						}
 					}
 					for i, entry := range aux.kwentries {
 						localsplus[callcode.coArgcount+i] = entry.meValue
+					}
+					for k, slot := range aux.kwslots {
+						localsplus[slot] = regs[args0+npos+k]
 					}
 					if n := callcode.coNfreevars; n != 0 {
 						offset := callcode.coNlocalsplus - n
@@ -2285,7 +2295,7 @@ eval:
 		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
 		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem:
 		case bytecode.OpGetIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
-		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
+		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
 		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
 		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpSetAdd:
 		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
