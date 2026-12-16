@@ -2619,8 +2619,12 @@ func os_waitpid_impl(ts *ThreadState, module Value, pid int, options int) Value 
 	status = 0                 // WAIT_STATUS_INT(status) = 0
 
 	for {
+		// orochi: a signal whose action has no SA_RESTART interrupts the
+		// wait of the thread that handles signals, as EINTR interrupts it
+		// in C (waitpid_intr).
+		e := eintr_start_restartable(ts)
 		_save := PyEval_SaveThread(ts)
-		res = posix_result_n[int](ts)(unix.Wait4(pid, &status, options, nil)) // waitpid
+		res = waitpid_intr(ts, e, pid, &status, options) // waitpid
 		PyEval_RestoreThread(_save)
 		if !(res < 0 && ts.errno == EINTR) {
 			break
@@ -2637,6 +2641,89 @@ func os_waitpid_impl(ts *ThreadState, module Value, pid int, options int) Value 
 	}
 
 	return PyTuple_Pack(PyLong_FromLong(int64(res)), PyLong_FromLong(int64(int32(status))))
+}
+
+// waitpid_intr is waitpid for a wait that e interrupts
+// (signalmodule_eintr.go). Without WNOHANG, a helper goroutine waits for a
+// change of state of the children of pid with waitid and WNOWAIT, which
+// reaps nothing (waitid_start), while the call waits on the helper and on
+// the run's event; then waitpid takes the change at once. An interrupted
+// wait fails with EINTR. Its helper waits until a child of pid changes
+// state, which is harmless (WNOWAIT), and the next wait for pid waits on
+// it.
+func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int) int {
+	if e.state != nil && options&unix.WNOHANG == 0 {
+		idtype, id := waitid_P_PID, pid
+		switch {
+		case pid == -1:
+			idtype, id = waitid_P_ALL, 0
+		case pid == 0:
+			idtype, id = waitid_P_PGID, unix.Getpgrp()
+		case pid < -1:
+			idtype, id = waitid_P_PGID, -pid
+		}
+		wopts := unix.WEXITED | unix.WNOWAIT | options&waitid_passed_options
+		if options&unix.WUNTRACED != 0 {
+			wopts |= unix.WSTOPPED
+		}
+		if options&unix.WCONTINUED != 0 {
+			wopts |= unix.WCONTINUED
+		}
+		done := waitid_start(waitid_key{idtype, id, wopts})
+		ev := e.event()
+		for waiting := true; waiting; {
+			if e.interrupted() {
+				ts.errno = EINTR
+				return -1
+			}
+			select {
+			case <-done:
+				waiting = false
+			case <-ev:
+				ev = e.event()
+			}
+		}
+	}
+	return posix_result_n[int](ts)(unix.Wait4(pid, status, options, nil))
+}
+
+// waitid_key is what a helper of waitpid_intr waits for: the children of
+// an id, and the options of waitid.
+type waitid_key struct {
+	idtype, id, options int
+}
+
+// waitid_helpers are the helpers of waitpid_intr that wait, by what they
+// wait for.
+var waitid_helpers struct {
+	mu sync.Mutex
+	m  map[waitid_key]chan struct{}
+}
+
+// waitid_start returns a channel that is closed when a child of key
+// changes state, or waitid fails (the call that follows reports the
+// error): that of the helper that waits for key already, or that of a new
+// one.
+func waitid_start(key waitid_key) <-chan struct{} {
+	waitid_helpers.mu.Lock()
+	defer waitid_helpers.mu.Unlock()
+	if done := waitid_helpers.m[key]; done != nil {
+		return done
+	}
+	if waitid_helpers.m == nil {
+		waitid_helpers.m = make(map[waitid_key]chan struct{})
+	}
+	done := make(chan struct{})
+	waitid_helpers.m[key] = done
+	go func() {
+		for waitid(key.idtype, key.id, key.options) == EINTR {
+		}
+		waitid_helpers.mu.Lock()
+		delete(waitid_helpers.m, key)
+		waitid_helpers.mu.Unlock()
+		close(done)
+	}()
+	return done
 }
 
 // os_readlink_impl is os.readlink (HAVE_READLINK).

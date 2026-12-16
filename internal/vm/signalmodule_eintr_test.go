@@ -445,3 +445,42 @@ a.setsockopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, struct.pack('ll', 0, 300000)
 show('rcvtimeo', a.recv, 1)
 `)
 }
+
+// TestSignalInterruptsWaitpid checks os.waitpid (waitpid_intr in
+// posixmodule.go): for a child, for any child (-1) and for a stopped child
+// (WUNTRACED). A signal whose action has SA_RESTART (siginterrupt False)
+// does not interrupt it: its handler runs when the call returns (seen is
+// False).
+func TestSignalInterruptsWaitpid(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, subprocess
+def child():
+    return subprocess.Popen(['/bin/sleep', '30'])
+p = child()
+raising('waitpid', os.waitpid, p.pid, 0)
+raising('waitpid any', os.waitpid, -1, 0)
+raising('waitpid untraced', os.waitpid, p.pid, os.WUNTRACED)
+p.kill()
+print(os.waitpid(p.pid, 0)[1])
+
+for interrupt in (None, True, False):
+    print('siginterrupt', interrupt)
+    del seen[:]
+    p = child()
+    t = soon(p.kill)
+    counting('waitpid', lambda: os.waitpid(p.pid, 0)[1], interrupt=interrupt)
+    t.join()
+    p = child()
+    t = soon(p.kill)
+    counting('waitpid any', lambda: os.waitpid(-1, 0) == (p.pid, 9), interrupt=interrupt)
+    t.join()
+    p = child()
+    t = soon(os.kill, p.pid, signal.SIGSTOP)
+    counting('waitpid untraced', lambda: os.WIFSTOPPED(os.waitpid(p.pid, os.WUNTRACED)[1]), interrupt=interrupt)
+    t.join()
+    p.kill()
+    os.waitpid(p.pid, 0)
+    print(seen)
+`)
+}

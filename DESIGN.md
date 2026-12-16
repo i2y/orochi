@@ -760,6 +760,10 @@ with its exception or waits again with the time that remains (PEP 475):
   `SO_SNDTIMEO` bound the waits as they bound the calls. `connect` is not interrupted. The poll
   of a socket with a timeout (`internal_select`) watches the interrupt fd as the select module
   does.
+- `os.waitpid` without `WNOHANG`: a helper goroutine waits for the change of state with `waitid`
+  and `WNOWAIT`, which reaps nothing, while the call waits on the helper and the run's event;
+  then `waitpid` takes the change at once. An interrupted wait leaves its helper waiting until a
+  child changes state, and the next wait for the same children waits on it.
 
 C restarts some calls when the signal's action has `SA_RESTART` (`signal.siginterrupt(sig,
 False)`): reads and writes, the socket calls and `waitpid`. The hub keeps the flag of each
@@ -774,8 +778,7 @@ Only the main thread is interrupted, as signals reach it in CPython, and the hub
 only for a signal that reaches it: one sent to the process or to the main thread. A signal that
 another thread raises (`signal.raise_signal()`) runs C's handler on that thread, and
 `_thread.interrupt_main()` sends no signal (`PyErr_SetInterruptEx` only sets the flags), so
-neither ends a wait: the handler runs when the wait ends, as in CPython. `os.waitpid` is not
-interrupted: the handler runs when the call returns.
+neither ends a wait: the handler runs when the wait ends, as in CPython.
 
 ## Tracing and monitoring (PEP 669)
 

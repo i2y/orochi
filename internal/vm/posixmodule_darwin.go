@@ -143,6 +143,10 @@ var posix_getentropy_trampoline_addr uintptr
 
 //go:cgo_import_dynamic posix_libc_getentropy getentropy "/usr/lib/libSystem.B.dylib"
 
+var posix_waitid_trampoline_addr uintptr
+
+//go:cgo_import_dynamic posix_libc_waitid waitid "/usr/lib/libSystem.B.dylib"
+
 // lchmod is the C library's lchmod: 0, or -1 with ts.errno set.
 func lchmod(ts *ThreadState, path string, mode uint32) int {
 	p, err := unix.BytePtrFromString(path)
@@ -489,4 +493,25 @@ func posixOpenpty() (master, slave int, errno int) {
 		return -1, -1, int(err)
 	}
 	return int(fds[0]), int(fds[1]), 0
+}
+
+// The waitid of waitpid_intr (posixmodule.go): the idtype_t values of
+// <sys/wait.h>, and the options of waitpid that waitid takes as they are
+// (none: darwin's waitid takes WSTOPPED where waitpid takes WUNTRACED).
+const (
+	waitid_P_ALL  = 0
+	waitid_P_PID  = 1
+	waitid_P_PGID = 2
+
+	waitid_passed_options = 0
+)
+
+// waitid is the C library's waitid for waitpid_intr: it returns 0 or an
+// errno value. orochi: the siginfo_t that it fills (104 bytes) is not
+// read.
+func waitid(idtype int, id int, options int) int {
+	var info [128]byte
+	_, _, e := posix_syscall6(posix_waitid_trampoline_addr, uintptr(idtype), uintptr(id),
+		uintptr(unsafe.Pointer(&info[0])), uintptr(options), 0, 0)
+	return int(e)
 }

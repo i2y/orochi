@@ -55,6 +55,9 @@
 //     ready. The calls of the blocking sockets wait so too
 //     (socketmodule_eintr.go), and the sockets with a timeout poll with
 //     poll_intr (internal_select).
+//   - os.waitpid waits for a helper goroutine that waits for the change of
+//     state with waitid and WNOWAIT, and on the run's event
+//     (waitpid_intr in posixmodule.go).
 //   - The program may close the pipe's descriptors (os.closerange), and
 //     its numbers may be another file's then. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity

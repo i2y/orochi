@@ -62,3 +62,8 @@ TEXT posix_errorptr_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc___error(SB)
 GLOBL	·posix_errorptr_trampoline_addr(SB), RODATA, $8
 DATA	·posix_errorptr_trampoline_addr(SB)/8, $posix_errorptr_trampoline<>(SB)
+
+TEXT posix_waitid_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_waitid(SB)
+GLOBL	·posix_waitid_trampoline_addr(SB), RODATA, $8
+DATA	·posix_waitid_trampoline_addr(SB)/8, $posix_waitid_trampoline<>(SB)

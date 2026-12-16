@@ -908,3 +908,25 @@ func posixOpenpty() (master, slave int, errno int) {
 	}
 	return masterFd, slaveFd, 0
 }
+
+// The waitid of waitpid_intr (posixmodule.go): the idtype_t values of
+// <sys/wait.h>, and the options of waitpid that waitid takes as they are
+// (the clone options; waitid takes WSTOPPED where waitpid takes
+// WUNTRACED, of the same value).
+const (
+	waitid_P_ALL  = unix.P_ALL
+	waitid_P_PID  = unix.P_PID
+	waitid_P_PGID = unix.P_PGID
+
+	waitid_passed_options = unix.WALL | unix.WCLONE | unix.WNOTHREAD
+)
+
+// waitid is the system call waitid for waitpid_intr: it returns 0 or an
+// errno value. The siginfo_t that it fills is not read.
+func waitid(idtype int, id int, options int) int {
+	var info unix.Siginfo
+	if err := unix.Waitid(idtype, id, &info, options, nil); err != nil {
+		return posix_errno(err)
+	}
+	return 0
+}

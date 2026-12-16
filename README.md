@@ -367,12 +367,12 @@ available.
   `poll`, `epoll` and `kqueue` (so `selectors` and `asyncio`'s loop), the
   waits of the sockets with a timeout, and the reads and writes of files,
   pipes and blocking sockets (`os.read`, `os.write`, `input()`, `recv`,
-  `send`, `accept`), unless `signal.siginterrupt(sig, False)` gave its action
-  `SA_RESTART`. A write that the kernel has begun (larger than the room of a
-  pipe) is not interrupted; on macOS, neither is a send larger than the room
-  of the socket once it is in the kernel. `connect` and `os.waitpid` are not
-  interrupted: the handler runs when the call returns. Only the main thread is
-  interrupted, as in CPython.
+  `send`, `accept`) and `os.waitpid`, unless `signal.siginterrupt(sig,
+  False)` gave its action `SA_RESTART`. A write that the kernel has begun
+  (larger than the room of a pipe) is not interrupted; on macOS, neither is a
+  send larger than the room of the socket once it is in the kernel. `connect`
+  is not interrupted: the handler runs when the call returns. Only the main
+  thread is interrupted, as in CPython.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork` and the other functions that start a process without
   `subprocess` are missing (see [Missing](#missing)). `multiprocessing` works
