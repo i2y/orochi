@@ -177,10 +177,11 @@ Python threads run meanwhile.
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64 it is about 46 MB, of which
+needs no files outside itself. On darwin/arm64 it is about 50 MB, of which
 about 14.4 MB is the embedded standard library (the sources compressed, the
-compiled bytecode not) and about 6 MB is SQLite. `-ldflags='-s -w'` leaves out
-the symbol table (about 36 MB), and `-tags orochi_nosqlite` leaves `_sqlite3`
+compiled bytecode not), about 6 MB is SQLite and about 4 MB is `_ssl`.
+`-ldflags='-s -w'` leaves out the symbol table (about 39 MB), and
+`-tags orochi_nosqlite` and `-tags orochi_nossl` leave `_sqlite3` and `_ssl`
 out.
 
 The command takes the options of CPython's `python3` command, and
@@ -240,6 +241,7 @@ of CPython's sources (2026-12-16, darwin/arm64, tests counted by unittest):
 | test_sqlite3 | 508 | OK, 10 skipped (CPython: 6 skipped) |
 | test_zipfile | 380 | OK, 36 skipped |
 | test_functools | 325 | 2 failures (`test_lru_cache_weakrefable`), 3 skipped |
+| test_ssl | 196 | 6 failures, 37 skipped (alerts, `msg_callback`, the key log, the version string) |
 | test_re | 165 | OK, 13 skipped |
 | test_hmac | 145 | OK, 31 skipped |
 | test_str | 138 | OK, 8 skipped |
@@ -311,7 +313,6 @@ These modules of CPython 3.14 are not available:
 - `readline`
 - `tkinter`
 - `tracemalloc` (`_tracemalloc`)
-- `ssl` (`_ssl`; in progress, not in this release)
 - `cProfile` (`_lsprof`); `profile` works
 - the subinterpreter modules (`_interpreters`, `_interpqueues`,
   `_interpchannels`)
@@ -366,6 +367,20 @@ available.
   is `forkserver`, which needs `os.fork`: call
   `multiprocessing.set_start_method("spawn")` or use
   `multiprocessing.get_context("spawn")`.
+- **`ssl`.** `_ssl` puts CPython's `ssl` API on Go's `crypto/tls`, with
+  OpenSSL 3.6.4's certificate verification translated to Go (chains, host
+  names, name constraints, policies and CRLs). The rest is what `crypto/tls`
+  offers: TLS 1.2 and 1.3 only, and only the TLS 1.2 cipher suites that it
+  implements securely (a default context lists 9 ciphers, CPython's 17; no
+  DHE, CCM, ARIA or CAMELLIA suites), no X448 or finite-field groups, no
+  `msg_callback`, and no TLS 1.3 channel binding. `num_tickets` and
+  `OP_NO_TICKET` have no effect. A peer's certificate must also parse with
+  Go's x509 parser, even under `CERT_NONE`. A client sends a server name
+  without its trailing dot, and a server refuses a client hello whose server
+  name has one. Some
+  alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
+  `internal_error` for an exception in `sni_callback`.
+  `ssl.OPENSSL_VERSION` is `Go crypto/tls (OpenSSL 3.6.0 API compatibility)`.
 - **Not implemented.** The modules listed above, and some `sys` facilities
   (for example `sys._settraceallthreads`).
 - **Asyncio.** Futures and tasks are not finalizers, so
@@ -409,9 +424,9 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   generators), the Go translations of C modules that pyperformance shows
   behind (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`), start-up time
   and memory use.
-- **Compatibility.** `ssl` (in progress, on Go's `crypto/tls` behind
-  CPython's `ssl` API), the other missing modules and `os` functions where Go
-  allows them, and the remaining failures in CPython's tests.
+- **Compatibility.** The differences of `ssl` that `crypto/tls` lets close,
+  the missing modules and `os` functions where Go allows them, and the
+  remaining failures in CPython's tests.
 - **Bounded execution.** A `context.Context` that cancels running Python
   code, and budgets for memory, instructions and stack depth.
 - **Sandboxing.** An interpreter that reaches only what its embedder grants:
