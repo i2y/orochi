@@ -261,7 +261,7 @@ files at run time. Building it needs Go 1.27. The state on 2026-12-16:
 | platform | state |
 |---|---|
 | macOS on Apple silicon (`darwin/arm64`) | The development platform. The Go test suite passes, and the test modules above were run here. |
-| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite has not been run on Linux yet. |
+| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. |
 | macOS on Intel (`darwin/amd64`), Windows on x86-64 (`windows/amd64`) | The binary builds, but has not been run. |
 | Other targets | Not supported. 32-bit targets and FreeBSD do not build; others were not tried. |
 
@@ -378,6 +378,14 @@ available.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
     restarted (on macOS, CPython's lock wait ends either way).
+- **The C library.** orochi's `math` and `cmath` functions, local time and
+  `time.strftime` give the results of macOS's C library on every platform.
+  On Linux, CPython's come from glibc, whose results differ in the last bit
+  of some `math` results, in the signs of NaNs and in some `strftime`
+  formats. The other functions of the C library behave on Linux as in
+  CPython built on Ubuntu 24.04: name resolution, terminal attributes and
+  shared memory as in glibc 2.39, with the constants of the headers of
+  Linux 6.8.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork` and the other functions that start a process without
   `subprocess` are missing (see [Missing](#missing)). `multiprocessing` works
@@ -469,8 +477,8 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   in a process, running on many goroutines. The eight heads of the orochi
   stand for this direction: today one interpreter can be open per process,
   and a GIL serializes its threads.
-- **Platforms.** Running the test suites on Linux and Windows, and
-  continuous integration.
+- **Platforms.** Running the test suites on Windows, and adding Windows and
+  linux/arm64 to continuous integration.
 - **Python 3.15.** orochi moves to CPython 3.15 once code that targets it is
   common.
 
