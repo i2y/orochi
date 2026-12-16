@@ -914,16 +914,20 @@ func sslContextCertStoreStats(ts *ThreadState, self Value) Value {
 // ---- cipher rules ---------------------------------------------------------
 
 type sslCipherInfo struct {
-	id           uint16
-	name         string
-	goName       string
-	protocol     string
-	bits         int
-	aead         bool
-	symmetric    string
-	digest       string
-	kea          string
-	auth         string
+	id        uint16
+	name      string
+	goName    string
+	protocol  string
+	bits      int
+	aead      bool
+	symmetric string
+	digest    string
+	kea       string
+	auth      string
+	// insecure marks the suites of tls.InsecureCipherSuites: crypto/tls
+	// implements them, but not safely enough to enable (no forward
+	// secrecy, or CBC with SHA-256 without the countermeasures to Lucky13
+	// that OpenSSL has), so orochi never does, whatever the rule.
 	insecure     bool
 	rsaTransport bool
 }
@@ -952,8 +956,9 @@ var sslCipherCatalog = []sslCipherInfo{
 }
 
 // sslSelectCiphers is the cipher list of a rule string, as OpenSSL builds
-// it (sslCipherList), less the ciphers crypto/tls does not implement.
-// TLS 1.3 suites are not in it.
+// it (sslCipherList), less the ciphers crypto/tls does not implement and
+// those it implements insecurely (sslCipherInfo.insecure). TLS 1.3 suites
+// are not in it.
 func sslSelectCiphers(rule string) []sslCipherInfo {
 	ids, _, ok := sslCipherList(rule, 0)
 	if !ok {
@@ -962,7 +967,7 @@ func sslSelectCiphers(rule string) []sslCipherInfo {
 	out := []sslCipherInfo{}
 	for _, id := range ids {
 		for _, c := range sslCipherCatalog[3:] {
-			if c.id == id && c.goName != "" {
+			if c.id == id && c.goName != "" && !c.insecure {
 				out = append(out, c)
 				break
 			}

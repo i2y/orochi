@@ -8,6 +8,7 @@ package vm
 // ordering of crypto/tls and OpenSSL.
 
 import (
+	"crypto/tls"
 	"runtime"
 	"testing"
 	"time"
@@ -793,20 +794,51 @@ for cm, sm, detail in [
 `)
 }
 
+// TestSSLInsecureSuitesNeverEnabled checks that no cipher rule, the
+// default context's (_DEFAULT_CIPHERS) included, enables a suite of
+// tls.InsecureCipherSuites, and that the catalog marks exactly those.
+func TestSSLInsecureSuitesNeverEnabled(t *testing.T) {
+	insecure := map[uint16]string{}
+	for _, s := range tls.InsecureCipherSuites() {
+		insecure[s.ID] = s.Name
+	}
+	for _, c := range sslCipherCatalog {
+		if _, bad := insecure[c.id]; c.goName != "" && bad != c.insecure {
+			t.Errorf("%s: insecure is %v, crypto/tls says %v", c.name, c.insecure, bad)
+		}
+	}
+	for _, rule := range []string{
+		"@SECLEVEL=2:ECDH+AESGCM:ECDH+CHACHA20:ECDH+AES:DHE+AES:!aNULL:!eNULL:!aDSS:!SHA1:!AESCCM",
+		"DEFAULT", "ALL", "ALL:@SECLEVEL=0", "AES128-SHA:AES256-SHA:AES128-SHA256",
+		"ECDHE-RSA-AES128-SHA256:ECDHE-ECDSA-AES128-SHA256", "AES128-GCM-SHA256:AES256-GCM-SHA384",
+	} {
+		ids := sslCipherSuiteIDs(rule)
+		for _, id := range ids {
+			if name, bad := insecure[id]; bad {
+				t.Errorf("%q enables %s", rule, name)
+			}
+		}
+		for _, c := range sslSelectCiphers(rule) {
+			if c.insecure {
+				t.Errorf("%q lists %s", rule, c.name)
+			}
+		}
+	}
+}
+
 // set_ciphers builds the cipher list as ssl_create_cipher_list does, from
 // OpenSSL's whole cipher table: the aliases and their classes, '+' that
 // only moves selected ciphers, '-' that puts ciphers back first, '!',
 // @STRENGTH, the separators, and a list that selects nothing replacing
-// the old one. get_ciphers shows the ciphers crypto/tls implements, in
-// OpenSSL's order.
+// the old one. get_ciphers shows the ciphers crypto/tls implements
+// securely, in OpenSSL's order (the others are never enabled: see
+// TestSSLInsecureSuitesNeverEnabled).
 func TestSSLSetCiphersRulesSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, sslHandshakeTestPrelude+`
 import random
 GO = ['ECDHE-ECDSA-AES256-GCM-SHA384', 'ECDHE-RSA-AES256-GCM-SHA384', 'ECDHE-ECDSA-AES128-GCM-SHA256',
       'ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-ECDSA-CHACHA20-POLY1305', 'ECDHE-RSA-CHACHA20-POLY1305',
-      'ECDHE-ECDSA-AES128-SHA256', 'ECDHE-RSA-AES128-SHA256', 'ECDHE-ECDSA-AES128-SHA', 'ECDHE-RSA-AES128-SHA',
-      'ECDHE-ECDSA-AES256-SHA', 'ECDHE-RSA-AES256-SHA', 'AES128-GCM-SHA256', 'AES256-GCM-SHA384',
-      'AES128-SHA256', 'AES128-SHA', 'AES256-SHA']
+      'ECDHE-ECDSA-AES128-SHA', 'ECDHE-RSA-AES128-SHA', 'ECDHE-ECDSA-AES256-SHA', 'ECDHE-RSA-AES256-SHA']
 def names(ctx):
     return [GO.index(c['name']) for c in ctx.get_ciphers()
             if c['protocol'] != 'TLSv1.3' and c['name'] in GO]
