@@ -6523,15 +6523,8 @@ func os_waitstatus_to_exitcode_impl(ts *ThreadState, module Value, status_obj Va
 	return PyLong_FromLong(int64(exitcode))
 }
 
-// PyOS_InputHook is the hook of Parser/myreadline.c that a GUI toolkit
-// sets, to handle its events while the REPL waits for input; nil when
-// none is set. orochi: nothing sets it (there is no Tkinter), and only
-// os._inputhook calls it: the basic REPL does not (see the top of
-// pythonrun_interactive.go).
-var PyOS_InputHook func() int
-
-// os__inputhook_impl is os._inputhook(): it calls PyOS_InputHook, when it
-// is set, without the GIL, and returns its result.
+// os__inputhook_impl is os._inputhook(): it calls PyOS_InputHook
+// (myreadline.go), when it is set, without the GIL, and returns its result.
 func os__inputhook_impl(ts *ThreadState, module Value) Value {
 	result := 0
 	if PyOS_InputHook != nil {

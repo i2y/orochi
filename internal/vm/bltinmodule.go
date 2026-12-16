@@ -19,6 +19,7 @@ package vm
 import (
 	"math"
 	"math/big"
+	"os"
 	"strings"
 	"unsafe"
 )
@@ -2572,7 +2573,9 @@ On *nix systems, readline is used if available.
 func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 	var fin, fout, ferr, tmp Value
 	var fd int64
+	var tty bool
 	var auditArg Value
+	rt := ts.interp.config.runtime
 
 	/* Check that stdin/out/err are intact */
 	fin = _PySys_GetRequiredAttr(ts, _Py_ID.stdin.value())
@@ -2619,15 +2622,39 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 	tmp = PyObject_CallMethodNoArgs(ts, fin, _Py_ID.fileno.value())
 	if tmp.IsNULL() {
 		PyErr_Clear(ts)
+		tty = false
 	} else {
 		fd = PyLong_AsLong(ts, tmp)
 		if fd < 0 && PyErr_Occurred(ts) != nil {
 			goto error
 		}
-		// orochi: tty = fd == fileno(stdin) && isatty(fd) chooses
-		// PyOS_Readline, which orochi does not have; tty stays 0, so the
-		// check of sys.stdout's fileno() and the readline path that follow
-		// in CPython are left out, and input() takes the fallback below.
+		tty = rt != nil && fd == cStdioFileno(rt.stdin) && stdioIsatty(rt.stdin)
+	}
+	if tty {
+		tmp = PyObject_CallMethodNoArgs(ts, fout, _Py_ID.fileno.value())
+		if tmp.IsNULL() {
+			PyErr_Clear(ts)
+			tty = false
+		} else {
+			fd = PyLong_AsLong(ts, tmp)
+			if fd < 0 && PyErr_Occurred(ts) != nil {
+				goto error
+			}
+			tty = fd == cStdioFileno(rt.stdout) && stdioIsatty(rt.stdout)
+		}
+	}
+
+	/* If we're interactive, use (GNU) readline */
+	if tty {
+		var result Value
+		if result, tty = builtin_input_readline(ts, rt, fin, fout, prompt); !result.IsNULL() {
+			return result
+		}
+		// _readline_errors:
+		if tty {
+			goto error
+		}
+		PyErr_Clear(ts)
 	}
 
 	/* Fallback if we're not interactive */
@@ -2644,6 +2671,119 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 
 error:
 	return NULL
+}
+
+// builtin_input_readline is the terminal case of input(), the block of
+// builtin_input_impl under "If we're interactive": it reads the line from
+// C's stdin with PyOS_Readline, the prompt encoded as sys.stdout encodes
+// it, and decodes it as sys.stdin does. It returns the line, or NULL with
+// an exception set and true, or NULL and false (tty set to 0 before
+// _readline_errors) when sys.stdin or sys.stdout has no str encoding or
+// errors: input() then clears the error and takes the fallback.
+func builtin_input_readline(ts *ThreadState, rt *_PyRuntimeState, fin, fout, prompt Value) (Value, bool) {
+	var promptstr string
+	var ok bool
+
+	/* stdin is a text stream, so it must have an encoding. */
+	stdin_encoding := PyObject_GetAttr(ts, fin, _Py_ID.encoding.value())
+	if stdin_encoding.IsNULL() {
+		return NULL, false
+	}
+	stdin_errors := PyObject_GetAttr(ts, fin, _Py_ID.errors.value())
+	if stdin_errors.IsNULL() {
+		return NULL, false
+	}
+	if !PyUnicode_Check(stdin_encoding) ||
+		!PyUnicode_Check(stdin_errors) {
+		return NULL, false
+	}
+	stdin_encoding_str, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(stdin_encoding))
+	if !ok {
+		return NULL, true
+	}
+	stdin_errors_str, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(stdin_errors))
+	if !ok {
+		return NULL, true
+	}
+	if _PyFile_Flush(ts, fout) < 0 {
+		PyErr_Clear(ts)
+	}
+	if !prompt.IsNULL() {
+		/* We have a prompt, encode it as stdout would */
+		stdout_encoding := PyObject_GetAttr(ts, fout, _Py_ID.encoding.value())
+		if stdout_encoding.IsNULL() {
+			return NULL, false
+		}
+		stdout_errors := PyObject_GetAttr(ts, fout, _Py_ID.errors.value())
+		if stdout_errors.IsNULL() {
+			return NULL, false
+		}
+		if !PyUnicode_Check(stdout_encoding) ||
+			!PyUnicode_Check(stdout_errors) {
+			return NULL, false
+		}
+		stdout_encoding_str, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(stdout_encoding))
+		if !ok {
+			return NULL, true
+		}
+		stdout_errors_str, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(stdout_errors))
+		if !ok {
+			return NULL, true
+		}
+		stringpo := PyObject_Str(ts, prompt)
+		if stringpo.IsNULL() {
+			return NULL, true
+		}
+		po := PyUnicode_AsEncodedString(ts, stringpo,
+			cstr(stdout_encoding_str), cstr(stdout_errors_str))
+		if po.IsNULL() {
+			return NULL, true
+		}
+		promptstr = PyBytes_AS_STRING(po)
+		if strings.IndexByte(promptstr, 0) >= 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"input: prompt string cannot contain null characters")
+			return NULL, true
+		}
+	}
+	s, ok := PyOS_Readline(ts, cStdin(rt), sysConfigStdout(ts.interp), cstr(promptstr))
+	if !ok {
+		PyErr_CheckSignals(ts)
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetNone(ts, PyExc_KeyboardInterrupt)
+		}
+		return NULL, true
+	}
+
+	var result Value
+	n := len(s)
+	if n == 0 {
+		PyErr_SetNone(ts, PyExc_EOFError)
+		result = NULL
+	} else {
+		n-- /* strip trailing '\n' */
+		if n != 0 && s[n-1] == '\r' {
+			n-- /* strip trailing '\r' */
+		}
+		result = PyUnicode_Decode(ts, string(s[:n]),
+			cstr(stdin_encoding_str), cstr(stdin_errors_str))
+	}
+
+	if !result.IsNULL() {
+		if PySys_Audit(ts, "builtins.input/result", result) < 0 {
+			return NULL, true
+		}
+	}
+	return result, true
+}
+
+// cStdioFileno returns fileno() of the C stream over f, the run's standard
+// input or output: the descriptor of f when it is an *os.File, else -1.
+func cStdioFileno(f any) int64 {
+	if file, ok := f.(*os.File); ok && file != nil {
+		return int64(file.Fd())
+	}
+	return -1
 }
 
 const builtin_input__doc__ = "input($module, prompt='', /)\n" +

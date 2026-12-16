@@ -233,6 +233,7 @@ var _Py_ID struct {
 	encoding                            *StrObject
 	end_lineno                          *StrObject
 	end_offset                          *StrObject
+	errors                              *StrObject
 	excepthook                          *StrObject
 	exception                           *StrObject
 	expression                          *StrObject
@@ -574,6 +575,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.encoding, "encoding"},
 	{&_Py_ID.end_lineno, "end_lineno"},
 	{&_Py_ID.end_offset, "end_offset"},
+	{&_Py_ID.errors, "errors"},
 	{&_Py_ID.excepthook, "excepthook"},
 	{&_Py_ID.exception, "exception"},
 	{&_Py_ID.expression, "expression"},

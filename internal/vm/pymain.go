@@ -885,7 +885,7 @@ func _PyCompilerFlags_INIT() PyCompilerFlags {
 // the tokenizer, which buffers its file in tokenizer.BUFSIZ bytes, reads
 // through it (bufio.NewReaderSize returns a *bufio.Reader that is large
 // enough). A stdin that is not open (nil) reads as an empty file.
-func cStdin(runtime *_PyRuntimeState) io.Reader {
+func cStdin(runtime *_PyRuntimeState) *bufio.Reader {
 	if runtime.cstdin == nil {
 		var r io.Reader = strings.NewReader("")
 		if readerOrNil(runtime.stdin) != nil {

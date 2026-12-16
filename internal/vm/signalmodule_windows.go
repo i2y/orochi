@@ -125,6 +125,15 @@ type eintr struct{}
 // eintr_start returns the interruption of a wait of ts: none.
 func eintr_start(ts *ThreadState) eintr { return eintr{} }
 
+// eintr_start_restartable returns the interruption of the wait of a call
+// that C restarts when the action of the signal has SA_RESTART: none.
+func eintr_start_restartable(ts *ThreadState) eintr { return eintr{} }
+
+// fd_wait_readable is the wait of a call that reads fd until fd is
+// readable, which a signal interrupts (signalmodule_eintr.go): none here,
+// as no signal comes.
+func fd_wait_readable(ts *ThreadState, e eintr, fd int) int { return 0 }
+
 // interrupted reports whether a signal tripped since the wait started:
 // never.
 func (e eintr) interrupted() bool { return false }

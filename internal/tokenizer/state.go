@@ -2,6 +2,7 @@
 package tokenizer
 
 import (
+	"bufio"
 	"io"
 
 	"github.com/i2y/orochi/internal/pyerr"
@@ -116,6 +117,14 @@ type State struct {
 	Prompt       *string   // nil for C's NULL
 	NextPrompt   *string   // nil for C's NULL
 	PromptWriter io.Writer // orochi: where interactive prompts are written.
+	// orochi: PyOSReadline is PyOS_Readline (Parser/myreadline.c), with which
+	// the interactive input reads a line of fp, C's FILE, which is the
+	// tokenizer's reader of its file, after writing the prompt (nil:
+	// none): the line with its newline, an empty line at the end of the
+	// input, or false for C's NULL, when the read was interrupted or
+	// failed (E_INTR). nil: the prompt goes to PromptWriter and the line
+	// is read as fgets reads it, uninterrupted.
+	PyOSReadline func(fp *bufio.Reader, prompt *string) ([]byte, bool)
 	// orochi: WriteStderr is PySys_WriteStderr, with which the
 	// interactive input writes the newline at its end; nil writes to
 	// os.Stderr.

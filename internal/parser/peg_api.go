@@ -4,6 +4,7 @@
 package parser
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 
@@ -60,6 +61,11 @@ type ParserOptions struct {
 	// the newline at the end of the input (nil: os.Stderr).
 	PromptWriter io.Writer
 	WriteStderr  func(s string)
+
+	// PyOSReadline, when not nil, is PyOS_Readline, with which the
+	// interactive input of a file reads its lines (tokenizer.State
+	// PyOSReadline); PromptWriter is then not used.
+	PyOSReadline func(fp *bufio.Reader, prompt *string) ([]byte, bool)
 }
 
 func applyParserOptions(p *Parser, opts *ParserOptions) {
@@ -72,6 +78,7 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 	if opts.PromptWriter != nil {
 		p.Tok.PromptWriter = opts.PromptWriter
 	}
+	p.Tok.PyOSReadline = opts.PyOSReadline
 	p.Tok.WriteStderr = opts.WriteStderr
 	if opts.IntMaxStrDigits != 0 {
 		p.IntMaxStrDigits = opts.IntMaxStrDigits

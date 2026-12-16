@@ -282,19 +282,27 @@ func tok_underflow_interactive(tok *State) int {
 		return 1
 	}
 	// orochi: PyOS_Readline(tok->fp ? tok->fp : stdin, stdout,
-	// tok->prompt) as PyOS_StdioReadline runs it: the prompt goes to
-	// PromptWriter (C's stderr, after a flush of C's stdout), then a line
-	// is read as fgets reads it. At the end of the input the line is ""
-	// (not NULL, which only an interrupted read returns; reads are not
-	// interrupted here).
-	if tok.PromptWriter == nil {
-		tok.PromptWriter = os.Stderr
+	// tok->prompt) is tok.PyOSReadline when it is set. Else it runs as
+	// PyOS_StdioReadline does: the prompt goes to PromptWriter (C's
+	// stderr, after a flush of C's stdout), then a line is read as fgets
+	// reads it. At the end of the input the line is "" (not NULL, which
+	// only an interrupted read returns; those reads are not interrupted).
+	var newtok, line []byte
+	if tok.PyOSReadline != nil {
+		var ok bool
+		if line, ok = tok.PyOSReadline(tok.file.r, tok.Prompt); ok {
+			newtok = []byte{}
+		}
+	} else {
+		if tok.PromptWriter == nil {
+			tok.PromptWriter = os.Stderr
+		}
+		if tok.Prompt != nil {
+			_, _ = io.WriteString(tok.PromptWriter, *tok.Prompt)
+		}
+		newtok = []byte{}
+		line = tok.file.readLine()
 	}
-	if tok.Prompt != nil {
-		_, _ = io.WriteString(tok.PromptWriter, *tok.Prompt)
-	}
-	newtok := []byte{}
-	line := tok.file.readLine()
 	if len(line) != 0 {
 		newtok = _PyTokenizer_translate_newlines(line, 0, 0, tok)
 		if newtok == nil {

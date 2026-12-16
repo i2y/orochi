@@ -205,7 +205,34 @@ var replScenarios = map[string][]replSession{
 		files: map[string]string{"startup.py": "b = 'from startup'\n"},
 		steps: []replStep{{"b\r", prompt}, {"exit\r", ""}},
 	}},
+	// The basic REPL: multi-line input, a traceback, ^D.
+	"basic-repl": {{env: basicEnv, files: basicFiles, steps: []replStep{
+		{"def f(x):\r", more}, {"    return x * 2\r", more}, {"\r", prompt},
+		{"f(21)\r", prompt}, {"1/0\r", prompt}, {"\x04", ""},
+	}}},
+	// ^C at the prompt of the basic REPL, after some input, and in a loop.
+	"basic-sigint": {{env: basicEnv, files: basicFiles, steps: []replStep{
+		{"\x03", prompt}, {"x = 1\x03", prompt}, {"while True: pass\r", more},
+		{"\r", ""}, {"\x03", prompt}, {"x\r", prompt}, {"\x04", ""},
+	}}},
+	// input() at a terminal in the basic REPL: a line, ^C and ^D.
+	"basic-input": {{env: basicEnv, files: basicFiles, steps: []replStep{
+		{"input('name? ')\r", "name? "}, {"bob\r", prompt},
+		{"input()\r", ""}, {"\x03", prompt},
+		{"input()\r", ""}, {"\x04", prompt}, {"\x04", ""},
+	}}},
 }
+
+// basicEnv and basicFiles make a session of the basic REPL
+// (PYTHON_BASIC_REPL). CPython would read its lines with the readline
+// module, which orochi does not have and which CPython imports before it
+// adds the working directory to sys.path; a readline.py in the working
+// directory, on PYTHONPATH, makes the import fail for both, so that
+// CPython reads the lines as orochi does, with PyOS_StdioReadline.
+var (
+	basicEnv   = map[string]string{"PYTHON_BASIC_REPL": "1", "PYTHONPATH": "."}
+	basicFiles = map[string]string{"readline.py": "raise ImportError('no readline')\n"}
+)
 
 // TestREPLSameAsCPython runs sessions of the REPL in a pseudo-terminal with
 // CPython's python3 and with the command, and compares all that the

@@ -469,6 +469,11 @@ func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
 	return 0
 }
 
+// fd_wait_readable is fd_wait_intr for a call that reads fd.
+func fd_wait_readable(ts *ThreadState, e eintr, fd int) int {
+	return fd_wait_intr(ts, e, fd, unix.POLLIN)
+}
+
 // fd_ready_now reports whether fd is ready for events now, or the check
 // fails (fd_poll without waiting).
 func fd_ready_now(ts *ThreadState, fd int, events int16) bool {

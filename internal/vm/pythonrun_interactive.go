@@ -7,14 +7,10 @@
 // has Python objects.
 //
 // orochi: how this differs from CPython, and what is left out:
-//   - There is no PyOS_Readline (Parser/myreadline.c): the tokenizer's
-//     interactive input reads the lines of fp itself, as
-//     PyOS_StdioReadline does, which is what CPython runs when stdin or
-//     stdout is not a terminal: it flushes C's stdout, writes the prompt
-//     to C's stderr (stdioReadlinePrompt), and reads a line as fgets
-//     does. So there is no line editing, no hook of the readline module
-//     (PyOS_ReadlineFunctionPointer) and no call of PyOS_InputHook (which
-//     nothing sets: posixmodule.go), and signals do not interrupt a read.
+//   - The tokenizer reads the lines of interactive input with
+//     PyOS_Readline (myreadline.go), which has no readline module to
+//     call: the line is read without editing, as CPython reads it when
+//     stdin or stdout is not a terminal.
 //   - fp, C's FILE *, is an io.Reader, which the tokenizer reads through a
 //     bufio.Reader of tokenizer.BUFSIZ bytes (bufio.NewReaderSize): a
 //     *bufio.Reader of that size or more, as C's stdin is (cStdin in
@@ -34,6 +30,7 @@
 package vm
 
 import (
+	"bufio"
 	"io"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -295,12 +292,28 @@ func _PyParser_InteractiveASTFromFile(ts *ThreadState, fp io.Reader, filename_ob
 	}
 	fe := newFrontEnd(ts)
 	opts := fe.parserOptions()
-	opts.PromptWriter = stdioReadlinePrompt{ts.interp}
+	readlineFailed := false
+	opts.PyOSReadline = func(fp *bufio.Reader, prompt *string) ([]byte, bool) {
+		p := cstring{}
+		if prompt != nil {
+			p = cstr(*prompt)
+		}
+		line, ok := PyOS_Readline(ts, fp, sysConfigStdout(ts.interp), p)
+		readlineFailed = readlineFailed || !ok
+		return line, ok
+	}
 	opts.WriteStderr = func(s string) { PySys_WriteStderr(ts, "%s", s) }
 	var src []byte
 	mod, exc := parser.InteractiveASTFromFile(fp, asStr(filename_ob).goString(), enc.s, mode,
 		cstringPtr(ps1), cstringPtr(ps2), parserFlags(flags), errcode, &src, opts)
 	if exc != nil {
+		// The exception that a failed PyOS_Readline left set (that of a
+		// signal handler, or its RuntimeError) is the one that C's
+		// parser keeps (_Pypegen_tokenizer_error for E_INTR); the
+		// parser's KeyboardInterrupt stands for none.
+		if readlineFailed && PyErr_Occurred(ts) != nil {
+			return nil
+		}
 		fe.raise(exc, filename_ob)
 		return nil
 	}
@@ -322,20 +335,4 @@ func cstringPtr(c cstring) *string {
 		return nil
 	}
 	return &c.s
-}
-
-/* --- Parser/myreadline.c ---------------------------------------- */
-
-// stdioReadlinePrompt writes the prompts of the tokenizer's interactive
-// input as PyOS_StdioReadline does: it flushes C's stdout, writes the
-// prompt to C's stderr and flushes it (C's streams are those of the run of
-// interp: sysConfigStdout and sysConfigStderr).
-type stdioReadlinePrompt struct{ interp *Interpreter }
-
-func (p stdioReadlinePrompt) Write(prompt []byte) (int, error) {
-	cFlush(sysConfigStdout(p.interp))
-	stderr := sysConfigStderr(p.interp)
-	n, err := stderr.Write(prompt)
-	cFlush(stderr)
-	return n, err
 }

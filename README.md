@@ -202,8 +202,8 @@ interactive session when standard input is a terminal. Examples:
 The interactive session is CPython's REPL (`_pyrepl`), with multi-line
 editing, completion, colors, paste mode and the history of
 `~/.python_history` (or `PYTHON_HISTORY`). `PYTHON_BASIC_REPL=1` selects the
-basic REPL, which has no line editing, and in which a ^C at the prompt raises
-`KeyboardInterrupt` only once a line is entered. A program that
+basic REPL, which reads lines without editing, as CPython does without its
+`readline` module, which orochi does not have. A program that
 `KeyboardInterrupt` ends makes the command end by SIGINT, as `python3` does.
 
 Three environment variables are specific to the command. `GOGC` is set to 500
