@@ -41,7 +41,20 @@ func certificateRepr(ts *ThreadState, op Value) Value {
 	if cert == nil {
 		return PyUnicode_FromString("<_ssl.Certificate>")
 	}
-	return PyUnicode_FromString(fmt.Sprintf("<_ssl.Certificate '%s'>", cert.Subject.String()))
+	// _x509name_print(X509_get_subject_name(cert), 0, XN_FLAG_RFC2253).
+	var subject string
+	if n, rest, err := sslParseDER(cert.RawSubject); err == nil && len(rest) == 0 {
+		if entries, _, ok := sslD2iX509Name(n); ok {
+			subject = sslX509NamePrintRFC2253(entries)
+		}
+	}
+	if subject == "" {
+		// X509_NAME_print_ex printed nothing, which _x509name_print takes
+		// for a failure, with no error on OpenSSL's queue.
+		fillAndSetSSLError(ts, nil, NULL, 0, "unknown error (0x0)", "", "", -1, "", 143)
+		return NULL
+	}
+	return PyUnicode_FromString(fmt.Sprintf("<_ssl.Certificate '%s'>", subject))
 }
 
 func certificateHash(ts *ThreadState, op Value) Py_hash_t {
