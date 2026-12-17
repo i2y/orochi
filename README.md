@@ -222,7 +222,8 @@ installs pure-Python packages from PyPI; a package that needs a C extension
 does not work, since orochi does not load them. The environment has no
 activate scripts: `venv` copies them from the files of its own directory,
 which the embedded standard library does not have. Run its commands by their
-path, or make the environment with uv, which writes its own scripts:
+path, or make the environment with uv or virtualenv, which write their own
+scripts:
 
     orochi -m venv .venv
     .venv/bin/pip install pytest
@@ -247,7 +248,19 @@ path, or make the environment with uv, which writes its own scripts:
   (`uv run --no-project`). Its commands that install packages (`uv pip
   install`, `uv sync`, `uv add`, `uv tool`) stop with `Unknown
   implementation: orochi`, because uv computes the wheel tags of CPython,
-  PyPy, GraalPy and Pyston only; pip installs the packages instead.
+  PyPy, GraalPy and Pyston only. uv still locks a project, running on
+  CPython, and pip installs the lock into an orochi environment. pip reads
+  `pylock.toml` as an experimental feature; without `--format`, `uv export`
+  writes a `requirements.txt`:
+
+      uv lock
+      uv export --format pylock.toml --no-emit-project -o pylock.toml
+      .venv/bin/pip install -r pylock.toml
+
+- Tools that make an environment for an interpreter given by its path work
+  with orochi when CPython runs them: pipx (`pipx install --python
+  "$(command -v orochi)" black`), virtualenv (`virtualenv -p`), nox
+  (`python=` the path of orochi) and tox (`base_python =` the path).
 
 ## Execution limits
 
