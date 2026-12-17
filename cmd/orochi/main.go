@@ -19,6 +19,10 @@ func main() {
 	// every signal; Go's runtime ignores SIGALRM, SIGUSR1 and others that
 	// end a C program.
 	vm.UseCSignalDefaults()
+	// python3 keeps the RLIMIT_NOFILE it inherits; Go's runtime raised the
+	// soft limit at start-up. Every child, os.sysconf('SC_OPEN_MAX') and
+	// resource.getrlimit see the inherited one again.
+	vm.UseCFileLimit()
 	// GOGC defaults to 500 when the environment does not set it: speed was
 	// chosen over memory. The heap may grow to about 6 times the live data
 	// instead of about 2 times, and the geometric mean of the 21 benchmarks

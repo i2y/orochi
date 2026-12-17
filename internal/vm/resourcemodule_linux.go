@@ -6,7 +6,11 @@
 
 package vm
 
-import "golang.org/x/sys/unix"
+import (
+	"os"
+
+	"golang.org/x/sys/unix"
+)
 
 // RLIM_NLIMITS is <sys/resource.h>'s: the number of resource limits.
 const RLIM_NLIMITS = 16
@@ -106,6 +110,9 @@ func resource_prlimit_impl(ts *ThreadState, module Value, pid int32, resource in
 			return NULL
 		}
 		err = unix.Prlimit(int(pid), resource, &new_limit, &old_limit)
+		if err == nil && resource == unix.RLIMIT_NOFILE && (pid == 0 || int(pid) == os.Getpid()) {
+			nofile_clear()
+		}
 	} else {
 		err = unix.Prlimit(int(pid), resource, nil, &old_limit)
 	}

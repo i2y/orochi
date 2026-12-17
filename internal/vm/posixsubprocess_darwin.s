@@ -93,3 +93,8 @@ TEXT posixsubprocess_sigaction_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posixsubprocess_libc_sigaction(SB)
 GLOBL	·posixsubprocess_sigaction_trampoline_addr(SB), RODATA, $8
 DATA	·posixsubprocess_sigaction_trampoline_addr(SB)/8, $posixsubprocess_sigaction_trampoline<>(SB)
+
+TEXT posixsubprocess_setrlimit_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posixsubprocess_libc_setrlimit(SB)
+GLOBL	·posixsubprocess_setrlimit_trampoline_addr(SB), RODATA, $8
+DATA	·posixsubprocess_setrlimit_trampoline_addr(SB)/8, $posixsubprocess_setrlimit_trampoline<>(SB)

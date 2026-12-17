@@ -26,6 +26,9 @@
 //     them): signals are blocked across fork and the child clears Go's
 //     handlers and restores the mask. This is needed for the exec'ed
 //     program not to inherit Go's blocked mask or handlers.
+//   - The child gets the soft RLIMIT_NOFILE that the process started
+//     with, which CPython's has, where Go's runtime raised the process's
+//     at start-up (fdlimit_unix.go).
 //   - os.Environ/posix_environ is the environment for env=None: CPython's
 //     execv uses the C library's environ, while a Go program's
 //     environment is os.Environ (or the interpreter's configured
@@ -239,6 +242,8 @@ type posixsubprocessChildParams struct {
 	fdsToKeep       []int
 	maxFD           int
 	direntBuf       []byte
+	restoreNofile   bool        // set nofile before exec
+	nofile          unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
 }
 
 // posixsubprocess_charp_data returns the argv/envp pointer of a
@@ -472,6 +477,13 @@ func child_exec(params *posixsubprocessChildParams) {
 		posixsubprocess_close_open_fds(3, params.fdsToKeep, params.maxFD, params.direntBuf)
 	}
 
+	// orochi: the RLIMIT_NOFILE that the process started with, which
+	// Go's runtime raised, as syscall.forkAndExecInChild gives it back
+	// (fdlimit_unix.go).
+	if params.restoreNofile {
+		posixsubprocess_child_setrlimit_nofile(&params.nofile)
+	}
+
 	/* This loop matches os.py _execvpe's PATH search. */
 	saved_errno = 0
 	errno = 0
@@ -681,6 +693,8 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 		maxFD:           posixsubprocess_max_fd(),
 		direntBuf:       direntBuf,
 	}
+
+	params.nofile, params.restoreNofile = nofile_restore()
 
 	pid, errno := do_fork_exec(params)
 	if errno != 0 {

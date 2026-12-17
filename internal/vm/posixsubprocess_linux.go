@@ -156,6 +156,16 @@ func posixsubprocess_child_close_range(first, last int) int {
 	return int(errno)
 }
 
+// posixsubprocess_child_setrlimit_nofile sets RLIMIT_NOFILE with
+// prlimit64, as syscall.forkAndExecInChild gives the child the limit Go
+// found at start-up (fdlimit_unix.go). Errors are ignored, as there.
+//
+//go:nosplit
+func posixsubprocess_child_setrlimit_nofile(lim *unix.Rlimit) {
+	unix.RawSyscall6(unix.SYS_PRLIMIT64, 0, uintptr(unix.RLIMIT_NOFILE),
+		uintptr(unsafe.Pointer(lim)), 0, 0, 0)
+}
+
 // posixsubprocess_child_sigaction is the kernel's rt_sigaction for the
 // child, where the sigaction of signalmodule_linux.go is not known to be
 // nosplit.

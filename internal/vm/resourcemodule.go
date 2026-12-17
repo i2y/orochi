@@ -15,6 +15,11 @@
 //   - rlim_t is uint64 on both platforms and pid_t is int32.
 //   - struct rusage's fields are x/sys/unix's Rusage's: same layout,
 //     Go names.
+//   - Setting RLIMIT_NOFILE (setrlimit, or prlimit of the process itself)
+//     tells orochi's children to inherit the process's limit from then on,
+//     instead of the one the process started with, which Go's runtime
+//     raised (fdlimit_unix.go). x/sys/unix's Setrlimit and Prlimit are
+//     syscall's, which tells Go's own exec code the same.
 
 package vm
 
@@ -304,7 +309,11 @@ func resource_setrlimit_impl(ts *ThreadState, module Value, resource int, limits
 		return NULL
 	}
 
-	if err := unix.Setrlimit(resource, &rl); err != nil {
+	err := unix.Setrlimit(resource, &rl)
+	if err == nil && resource == unix.RLIMIT_NOFILE {
+		nofile_clear()
+	}
+	if err != nil {
 		errno := posix_errno(err)
 		if errno == int(unix.EINVAL) {
 			PyErr_SetString(ts, PyExc_ValueError,

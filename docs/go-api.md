@@ -373,7 +373,12 @@ does for all.
   assignments to `os.environ` call) to its environment, though each interpreter's `os.environ`
   is a copy of its own, made when it starts. The working directory is one per process: an
   interpreter that changes it changes what relative paths mean in the others. File descriptors are the process's, standard input,
-  output and error included.
+  output and error included. The soft `RLIMIT_NOFILE` of a Go program is the one Go's runtime
+  raised it to at start-up, which `resource.getrlimit` reports; the children that `subprocess`
+  and `os.system` start, and the program that `os.execv` runs, get the limit the process
+  started with, as the children of Go's `os/exec` do, until the limit is set (by
+  `resource.setrlimit` or by Go code). The `orochi` command gives itself the limit it started
+  with, as `python3` keeps it.
 - **The actions of signals.** The action of a signal (a handler, `SIG_IGN` or `SIG_DFL`) is the
   process's, as `sigaction` makes it in C: when interpreters set different actions for one
   signal, the last one set holds. A signal that comes from outside the process reaches every

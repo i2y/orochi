@@ -42,15 +42,12 @@
 //       - the descriptors. Go opens its own with O_CLOEXEC, as orochi opens
 //         Python's non-inheritable ones (_Py_open, os.pipe): execve closes
 //         them; nothing is to be done.
-//       - the limits. Go raises the soft RLIMIT_NOFILE at start-up, and
-//         keeps the limit it found, which only its own exec and fork code
-//         can read; syscall.Exec gives the process that limit back before
-//         execve (unless Python set RLIMIT_NOFILE, which Go then keeps). So
-//         execve by a path is syscall.Exec. When it fails, the process keeps
-//         the limit it had when it started, as Go's own syscall.Exec leaves
-//         it, which is CPython's. linux's fexecve, an execveat that
-//         syscall.Exec cannot make, leaves the limit as it is: the new
-//         program has Go's limit then.
+//       - the limits. Go raises the soft RLIMIT_NOFILE at start-up;
+//         posix_exec gives the process the limit it started with before
+//         execve, as syscall.Exec does, unless RLIMIT_NOFILE was set since
+//         (fdlimit_unix.go), for execve by a path and linux's fexecve
+//         alike. When execve fails, the process keeps the limit it started
+//         with, as syscall.Exec leaves it, which is CPython's.
 //       - the buffers. orochi keeps no data in Go below Python's io objects
 //         (their writes are write(2) calls), so nothing is to be written
 //         first; Python's own buffers are not flushed, as in CPython.
@@ -73,11 +70,12 @@
 //     run's mask. SIGCHLD is not blocked: orochi's masks are the run's,
 //     shared by its threads, where C blocks it in the calling thread only,
 //     which runs no Python code until system returns; a Python handler of
-//     SIGCHLD runs after system returns either way. The shell has the
-//     soft RLIMIT_NOFILE of orochi, as the children of _posixsubprocess
-//     have it (see the limits above). darwin's Libc serializes calls of
-//     system; glibc runs them together and gives SIGINT and SIGQUIT back
-//     when the last one ends, and passes "--" before the command.
+//     SIGCHLD runs after system returns either way. The shell gets the
+//     soft RLIMIT_NOFILE that the process started with, as the children
+//     of _posixsubprocess get it (fdlimit_unix.go). darwin's Libc
+//     serializes calls of system; glibc runs them together and gives
+//     SIGINT and SIGQUIT back when the last one ends, and passes "--"
+//     before the command.
 //   - The waits that a signal interrupts in C (EINTR) are those of
 //     waitpid_intr (posixmodule.go), which wait4_intr and waitid_intr
 //     extend to wait3, wait4 and waitid.
@@ -375,6 +373,9 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 		}
 	}
 
+	// The limit the process started with (see the top of the file).
+	nofile_restore_process()
+
 	var errno int
 	if path.fd > -1 {
 		errno = exec_fexecve(path.fd, argv, envp)
@@ -514,6 +515,7 @@ func posix_system(ts *ThreadState, command string) int {
 		child.mask = exec_child_sigset(0)
 	}
 	sighub.mu.Unlock()
+	child.nofile, child.restoreNofile = nofile_restore()
 
 	pid, errno := posix_system_fork(child)
 	if errno == 0 {
@@ -567,6 +569,9 @@ type posix_system_child struct {
 	ign  []int
 	dfl  []int
 	mask exec_child_mask
+	// The RLIMIT_NOFILE to set, if restoreNofile (fdlimit_unix.go).
+	restoreNofile bool
+	nofile        unix.Rlimit
 }
 
 // posix_system_fork forks and runs posix_system_child_exec in the child,
@@ -593,9 +598,10 @@ func posix_system_fork(child *posix_system_child) (int, int) {
 	return -1, 0 // unreachable: the child execs or exits
 }
 
-// posix_system_child_exec gives the child of posix_system its actions and
-// mask, and runs the shell; it exits with 127 when the shell cannot run.
-// As child_exec, it must not allocate, take a lock or schedule.
+// posix_system_child_exec gives the child of posix_system its actions,
+// mask and RLIMIT_NOFILE, and runs the shell; it exits with 127 when the
+// shell cannot run. As child_exec, it must not allocate, take a lock or
+// schedule.
 //
 //go:norace
 //go:noinline
@@ -613,6 +619,9 @@ func posix_system_child_exec(child *posix_system_child) {
 		posixsubprocess_child_sigaction(sig, &act)
 	}
 	exec_child_setmask(&child.mask)
+	if child.restoreNofile {
+		posixsubprocess_child_setrlimit_nofile(&child.nofile)
+	}
 	posixsubprocess_child_execve(child.path, &child.argv[0], &child.envp[0])
 	for {
 		posixsubprocess_child_exit(127)

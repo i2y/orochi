@@ -101,6 +101,10 @@ var posixsubprocess_sigaction_trampoline_addr uintptr
 
 //go:cgo_import_dynamic posixsubprocess_libc_sigaction sigaction "/usr/lib/libSystem.B.dylib"
 
+var posixsubprocess_setrlimit_trampoline_addr uintptr
+
+//go:cgo_import_dynamic posixsubprocess_libc_setrlimit setrlimit "/usr/lib/libSystem.B.dylib"
+
 //go:nosplit
 func posixsubprocess_child_fork() (int, int) {
 	r1, _, errno := posixsubprocess_rawSyscall(posixsubprocess_fork_trampoline_addr, 0, 0, 0)
@@ -227,6 +231,16 @@ func posixsubprocess_child_getdirentries64(fd int, buf []byte, basep *uintptr) (
 	r1, _, errno := posixsubprocess_rawSyscall6(posixsubprocess_getdirentries64_trampoline_addr,
 		uintptr(fd), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(basep)), 0, 0)
 	return int(int32(r1)), int(errno)
+}
+
+// posixsubprocess_child_setrlimit_nofile sets RLIMIT_NOFILE, as
+// syscall.forkAndExecInChild gives the child the limit Go found at
+// start-up (fdlimit_unix.go). Errors are ignored, as there.
+//
+//go:nosplit
+func posixsubprocess_child_setrlimit_nofile(lim *unix.Rlimit) {
+	posixsubprocess_rawSyscall(posixsubprocess_setrlimit_trampoline_addr,
+		uintptr(unix.RLIMIT_NOFILE), uintptr(unsafe.Pointer(lim)), 0)
 }
 
 //go:nosplit
