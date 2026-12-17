@@ -1202,10 +1202,10 @@ func PyImport_ExtendInittab(newtab []_inittab) int {
 	}
 
 	/* Copy the tables into the new memory. */
-	p := make([]_inittab, 0, len(PyImport_Inittab)+n)
-	p = append(p, PyImport_Inittab...)
-	p = append(p, newtab...)
-	PyImport_Inittab = p
+	// orochi: the table grows as a slice grows, as C's realloc grows it:
+	// the Go file of each module adds it from an init function, so that a
+	// new copy for each would copy the table once per module.
+	PyImport_Inittab = append(PyImport_Inittab, newtab...)
 	return 0
 }
 
