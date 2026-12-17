@@ -481,7 +481,7 @@ func _abc__abc_init(ts *ThreadState, module, self Value) Value {
 	 * their special status w.r.t. pattern matching. */
 	if PyType_Check(self) {
 		cls := asType(self)
-		dict := _PyType_GetDict(cls)
+		dict := _PyType_GetDict(ts, cls)
 		flags := NULL
 		if PyDict_Pop(ts, dict.value(), _Py_ID.__abc_tpflags__.value(), &flags) < 0 {
 			return NULL

@@ -15,8 +15,10 @@
 //     Py_TPFLAGS_HEAPTYPE and have Py_TPFLAGS_IMMUTABLETYPE (setting an
 //     attribute of ast.AST raises TypeError), its __module__ is not in its
 //     __dict__, and its _fields, __match_args__ and _attributes go into its
-//     dict once per process (add_ast_fields). The node classes are heap
-//     types that each interpreter makes by calling type, as in CPython.
+//     dict once per process, when the static types are ready
+//     (ast_init_type_dict), before any interpreter copies the dict. The
+//     node classes are heap types that each interpreter makes by calling
+//     type, as in CPython.
 //   - ast_dealloc, ast_traverse and ast_clear are Go's collector's.
 //   - The tree is internal/ast's, not arena-allocated C structs (see
 //     tools/asdlgen/asdl_vm.py). Its identifiers and strings are Go strings
@@ -51,7 +53,6 @@ package vm
 import (
 	"math/big"
 	"reflect"
-	"sync"
 	"unsafe"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -823,6 +824,7 @@ func init() {
 		layout:       layoutOf[AST_object](unsafe.Offsetof(AST_object{}.dict)),
 	}
 	registerStaticType(&AST_Type)
+	registerStaticTypeInit(ast_init_type_dict)
 }
 
 // make_type returns a new node class named type, a subclass of base with
@@ -1144,28 +1146,25 @@ func astOptionalString(v Value) *string {
 	return &s
 }
 
-// ast_fields_once makes add_ast_fields fill in AST_Type once.
-var ast_fields_once sync.Once
+// ast_init_type_dict gives ast.AST its _fields, __match_args__ and
+// _attributes, all (), which add_ast_fields sets in C (see the top of the
+// file).
+func ast_init_type_dict(ts *ThreadState) int {
+	empty_tuple := PyTuple_New(0).value()
+	dict := _PyType_GetDict(ts, &AST_Type).value()
+	for _, name := range []string{"_fields", "__match_args__", "_attributes"} {
+		if PyDict_SetItem(ts, dict, PyUnicode_InternFromString(ts, name).value(), empty_tuple) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
 
 // add_ast_fields gives ast.AST its _fields, __match_args__ and
-// _attributes, all ().
-// orochi: AST_Type is static, immutable once ready and shared by the
-// interpreters (see the top of the file), so the empty tuples go into its
-// dict the first time, where CPython sets them on each interpreter's AST
-// type.
+// _attributes. orochi: ast_init_type_dict has done it once for all
+// interpreters.
 func add_ast_fields(ts *ThreadState, state *ast_state) int {
-	res := 0
-	ast_fields_once.Do(func() {
-		empty_tuple := PyTuple_New(0).value()
-		dict := AST_Type.TpDict.value()
-		if PyDict_SetItem(ts, dict, state._fields, empty_tuple) < 0 ||
-			PyDict_SetItem(ts, dict, state.__match_args__, empty_tuple) < 0 ||
-			PyDict_SetItem(ts, dict, state._attributes, empty_tuple) < 0 {
-			res = -1
-		}
-		PyType_Modified(ts, &AST_Type)
-	})
-	return res
+	return 0
 }
 
 // _astmodule is the definition of the _ast module.

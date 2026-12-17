@@ -1143,9 +1143,11 @@ func mbstreamreader_iread(ts *ThreadState, selfV Value, method string, sizehint 
 	for {
 		var cres Value
 		if sizehint < 0 {
-			cres = PyObject_CallMethodNoArgs(ts, selfo.stream, mbLookupSpecialString(ts, method))
+			// orochi: PyObject_CallMethod(self->stream, method, NULL),
+			// which looks the method up by a new string.
+			cres = PyObject_CallMethodNoArgs(ts, selfo.stream, PyUnicode_FromString(method))
 		} else {
-			cres = PyObject_CallMethodOneArg(ts, selfo.stream, mbLookupSpecialString(ts, method), PyLong_FromSsize_t(sizehint))
+			cres = PyObject_CallMethodOneArg(ts, selfo.stream, PyUnicode_FromString(method), PyLong_FromSsize_t(sizehint))
 		}
 		if cres.IsNULL() {
 			return NULL
@@ -1198,19 +1200,6 @@ func mbstreamreader_iread(ts *ThreadState, selfV Value, method string, sizehint 
 	}
 
 	return PyUnicodeWriter_Finish(ts, buf.writer)
-}
-
-var mbStrInterned = map[string]Value{}
-
-// mbLookupSpecialString interns short method names. orochi: C calls
-// PyObject_CallMethod with a format string; we intern the names once.
-func mbLookupSpecialString(ts *ThreadState, name string) Value {
-	if v, ok := mbStrInterned[name]; ok {
-		return v
-	}
-	v := PyUnicode_InternFromString(ts, name).value()
-	mbStrInterned[name] = v
-	return v
 }
 
 func mbstreamreader_readimpl(ts *ThreadState, self Value, sizeobj Value) Value {
@@ -1373,7 +1362,9 @@ func mbstreamwriter_iwrite(ts *ThreadState, selfV Value, unistr Value) int {
 	if str.IsNULL() {
 		return -1
 	}
-	wr := PyObject_CallMethodOneArg(ts, selfo.stream, mbLookupSpecialString(ts, "write"), str)
+	// orochi: state->str_write, the interned "write", is the static
+	// string, which interning "write" gives in every interpreter.
+	wr := PyObject_CallMethodOneArg(ts, selfo.stream, _Py_ID.write.value(), str)
 	if wr.IsNULL() {
 		return -1
 	}
@@ -1434,7 +1425,7 @@ func mbstreamwriter_reset_method(ts *ThreadState, self Value, cls *TypeObject, a
 		return NULL
 	}
 	if PyBytes_GET_SIZE(pwrt) > 0 {
-		wr := PyObject_CallMethodOneArg(ts, selfo.stream, mbLookupSpecialString(ts, "write"), pwrt)
+		wr := PyObject_CallMethodOneArg(ts, selfo.stream, _Py_ID.write.value(), pwrt)
 		if wr.IsNULL() {
 			return NULL
 		}

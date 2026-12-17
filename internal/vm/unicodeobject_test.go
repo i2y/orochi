@@ -1224,3 +1224,9 @@ func TestUnicodeMemoryGuard(t *testing.T) {
 		u.m(ucS("a"), "__format__", ucS(">9007199254740992")),
 	})
 }
+
+// The static types of the tests are readied with the others, before any
+// interpreter runs (static_shared.go).
+func init() {
+	registerStaticType(&ucSubType)
+}

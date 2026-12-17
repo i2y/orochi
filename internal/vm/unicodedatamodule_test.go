@@ -985,3 +985,10 @@ func TestUnicodedataCapsule(t *testing.T) {
 		}
 	}
 }
+
+// The static types of the tests are readied with the others, before any
+// interpreter runs (static_shared.go).
+func init() {
+	registerStaticType(&unicodedataTestExporterType)
+	registerStaticType(&unicodedataTestReleasingType)
+}

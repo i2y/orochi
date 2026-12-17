@@ -1405,7 +1405,7 @@ func get_token_missing() Value {
 func _PyContext_Init(ts *ThreadState, interp *Interpreter) PyStatus {
 	missing := get_token_missing()
 	if PyDict_SetItemString(ts,
-		_PyType_GetDict(&PyContextToken_Type).value(), "MISSING", missing) < 0 {
+		_PyType_GetDict(ts, &PyContextToken_Type).value(), "MISSING", missing) < 0 {
 		return _PyStatus_ERR("can't init context types")
 	}
 

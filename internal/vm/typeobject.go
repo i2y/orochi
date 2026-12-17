@@ -179,12 +179,6 @@ func initStaticTypes() {
 			}
 		}
 		_PyExc_InitTypes()
-		// Cache __reduce__ from PyBaseObject_Type object
-		// (_PyTypes_InitTypes).
-		objreduce = PyDict_GetItemWithError(ts, PyBaseObject_Type.TpDict.value(), _Py_ID.__reduce__.value())
-		if objreduce.IsNULL() {
-			panic("orochi: Can't get __reduce__ from base object")
-		}
 		if _PyInterpolation_InitTypes(ts) < 0 {
 			panic("orochi: cannot initialize the interpolation type: " + formatExceptionForPanic(ts))
 		}
@@ -197,16 +191,28 @@ func initStaticTypes() {
 		if _PyStatus_EXCEPTION(_PyContext_Init(ts, interp)) {
 			panic("orochi: cannot initialize the context types: " + formatExceptionForPanic(ts))
 		}
+		// orochi: what modules put in the dicts of their static types.
+		for _, init := range staticTypeInits {
+			if init(ts) < 0 {
+				panic("orochi: cannot initialize the static types: " + formatExceptionForPanic(ts))
+			}
+		}
 		for _, t := range staticTypes {
 			if !assign_version_tag(ts, t) {
 				panic("orochi: no version tag for the static type " + t.TpName)
 			}
+		}
+		// The empty string is CPython's _Py_STR(empty), one of the static
+		// strings that are interned at start-up.
+		if internStr(interp, unicode_empty) != unicode_empty {
+			panic("orochi: two empty static strings")
 		}
 		for _, s := range interp.interned {
 			s.interned = SSTATE_INTERNED_IMMORTAL
 			unicodeHash(s)
 		}
 		staticInterned = interp.interned
+		freezeSharedObjects(ts)
 		staticTypesReady = true
 	})
 }
@@ -251,7 +257,6 @@ func is_readying(t *TypeObject) bool {
 	return t.TpFlags&Py_TPFLAGS_READYING != 0
 }
 
-func lookup_tp_dict(t *TypeObject) *DictObject   { return t.TpDict }
 func lookup_tp_bases(t *TypeObject) *TupleObject { return t.TpBases }
 func lookup_tp_mro(t *TypeObject) *TupleObject   { return t.TpMro }
 
@@ -496,11 +501,10 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 	}
 	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
 		// static types
-		// orochi: also a static type that PyType_Modified reset after
-		// start-up, such as ast.AST. The interpreters share it: a tag from
-		// one interpreter's counter could be the tag of a heap type of
-		// another, whose caches that key on tags would take one type for
-		// the other.
+		// orochi: and the other immutable types. The interpreters share
+		// the static types: a tag from one interpreter's counter could be
+		// the tag of a heap type of another, whose caches that key on tags
+		// would take one type for the other.
 		for {
 			tag := nextGlobalVersionTag.Load()
 			if tag > _Py_MAX_GLOBAL_TYPE_VERSION_TAG {
@@ -670,7 +674,7 @@ func type_abstractmethods(ts *ThreadState, tp Value, closure any) Value {
 	// return that.
 	if t == &PyType_Type {
 		PyErr_SetObject(ts, PyExc_AttributeError, _Py_ID.__abstractmethods__.value())
-	} else if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__abstractmethods__.value(), &res) == 0 {
+	} else if PyDict_GetItemRef(ts, lookup_tp_dict(ts, t).value(), _Py_ID.__abstractmethods__.value(), &res) == 0 {
 		PyErr_SetObject(ts, PyExc_AttributeError, _Py_ID.__abstractmethods__.value())
 	}
 	return res
@@ -878,7 +882,7 @@ func type_dict(ts *ThreadState, tp Value, closure any) Value {
 	if t.TpDict == nil {
 		return Py_None
 	}
-	return PyDictProxy_New(ts, t.TpDict.value())
+	return PyDictProxy_New(ts, lookup_tp_dict(ts, t).value())
 }
 
 // type_get_doc is type.__doc__.
@@ -888,7 +892,7 @@ func type_get_doc(ts *ThreadState, tp Value, closure any) Value {
 		return _PyType_GetDocFromInternalDoc(t.TpName, t.TpDoc)
 	}
 	var result Value
-	if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__doc__.value(), &result) == 0 {
+	if PyDict_GetItemRef(ts, lookup_tp_dict(ts, t).value(), _Py_ID.__doc__.value(), &result) == 0 {
 		result = Py_None
 	} else if !result.IsNULL() {
 		if descrGet := Py_TYPE(result).TpDescrGet; descrGet != nil {
@@ -921,7 +925,7 @@ func type_get_annotate(ts *ThreadState, tp Value, closure any) Value {
 	}
 
 	var annotate Value
-	dict := lookup_tp_dict(type_).value()
+	dict := lookup_tp_dict(ts, type_).value()
 	// First try __annotate__, in case that's been set explicitly
 	if PyDict_GetItemRef(ts, dict, _Py_ID.__annotate__.value(), &annotate) < 0 {
 		return NULL
@@ -963,7 +967,7 @@ func type_set_annotate(ts *ThreadState, tp, value Value, closure any) int {
 		return -1
 	}
 
-	dict := lookup_tp_dict(type_).value()
+	dict := lookup_tp_dict(ts, type_).value()
 	if PyDict_SetItem(ts, dict, _Py_ID.__annotate_func__.value(), value) < 0 {
 		return -1
 	}
@@ -986,7 +990,7 @@ func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
 	}
 
 	var annotations Value
-	dict := lookup_tp_dict(type_).value()
+	dict := lookup_tp_dict(ts, type_).value()
 	// First try __annotations__ (e.g. for "from __future__ import annotations")
 	if PyDict_GetItemRef(ts, dict, _Py_ID.__annotations__.value(), &annotations) < 0 {
 		return NULL
@@ -1041,7 +1045,7 @@ func type_set_annotations(ts *ThreadState, tp, value Value, closure any) int {
 		return -1
 	}
 
-	dict := lookup_tp_dict(type_).value()
+	dict := lookup_tp_dict(ts, type_).value()
 	result := PyDict_ContainsString(ts, dict, "__annotations__")
 	if result < 0 {
 		return -1
@@ -1100,7 +1104,7 @@ func type_get_type_params(ts *ThreadState, tp Value, closure any) Value {
 		return emptyTuple.value()
 	}
 	var params Value
-	if PyDict_GetItemRef(ts, t.TpDict.value(), _Py_ID.__type_params__.value(), &params) != 0 {
+	if PyDict_GetItemRef(ts, lookup_tp_dict(ts, t).value(), _Py_ID.__type_params__.value(), &params) != 0 {
 		return params
 	}
 	return emptyTuple.value()
@@ -2667,7 +2671,7 @@ func find_name_in_mro(ts *ThreadState, t *TypeObject, name *StrObject, out *Valu
 	}
 	exact := PyUnicode_CheckExact(name.value())
 	for _, base := range mro.ObItem {
-		dict := asType(base).TpDict
+		dict := lookup_tp_dict(ts, asType(base))
 		if exact {
 			*out = dictGetStr(ts, dict, name)
 			if out.IsNULL() && PyErr_Occurred(ts) != nil {
@@ -3518,21 +3522,11 @@ func _PyObject_LookupSpecialMethod(ts *ThreadState, attr *StrObject, self Value,
 	return 1
 }
 
-// _PyType_GetDict returns the dict of the type t. orochi: the static
-// types' dicts are shared by the interpreters (CPython keeps one per
-// interpreter for its static builtin types).
-func _PyType_GetDict(t *TypeObject) *DictObject { return t.TpDict }
-
 // Stuff to implement __reduce_ex__ for pickle protocols >= 2.
 // We fall back to helpers in copyreg for:
 //   - pickle protocols < 2
 //   - calculating the list of slot names (done only once per class)
 //   - the __newobj__ function (which is used as a token but never called)
-
-// objreduce is object.__dict__['__reduce__'] (CPython's
-// _Py_INTERP_CACHED_OBJECT(interp, objreduce); the dicts of static types
-// are shared by the interpreters in orochi).
-var objreduce Value
 
 // import_copyreg returns the copyreg module.
 func import_copyreg(ts *ThreadState) Value {
@@ -3552,7 +3546,7 @@ func import_copyreg(ts *ThreadState) Value {
 // bases (a list), or None.
 func _PyType_GetSlotNames(ts *ThreadState, cls *TypeObject) Value {
 	// Get the slot names from the cache in the class if possible.
-	dict := lookup_tp_dict(cls)
+	dict := lookup_tp_dict(ts, cls)
 	var slotnames Value
 	if PyDict_GetItemRef(ts, dict.value(), _Py_ID.__slotnames__.value(), &slotnames) < 0 {
 		return NULL
@@ -3924,7 +3918,7 @@ func object___reduce_ex___impl(ts *ThreadState, self Value, protocol int) Value 
 			return NULL
 		}
 
-		override := !Is(clsreduce, objreduce)
+		override := !Is(clsreduce, interpObjreduce(ts))
 		if override {
 			return _PyObject_CallNoArgs(ts, reduce)
 		}

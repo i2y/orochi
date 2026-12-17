@@ -16,14 +16,20 @@ const (
 	PyTrace_OPCODE      = 7
 )
 
-var legacyWhatStrings [8]Value
-
+// legacyWhatString returns the static string of the event what for the
+// profile and trace functions (whatstrings of Python/sysmodule.c).
 func legacyWhatString(ts *ThreadState, what int) Value {
-	if legacyWhatStrings[what].IsNULL() {
-		names := [8]string{"call", "exception", "line", "return", "c_call", "c_exception", "c_return", "opcode"}
-		legacyWhatStrings[what] = PyUnicode_InternFromString(ts, names[what]).value()
+	whatstrings := [8]*StrObject{
+		_Py_ID.call,
+		_Py_ID.exception,
+		_Py_ID.line,
+		_Py_ID.return_,
+		_Py_ID.c_call,
+		_Py_ID.c_exception,
+		_Py_ID.c_return,
+		_Py_ID.opcode,
 	}
-	return legacyWhatStrings[what]
+	return whatstrings[what].value()
 }
 
 // legacyCurrentFrame returns the frame object visible to the legacy hook.

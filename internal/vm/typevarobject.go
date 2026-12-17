@@ -2496,7 +2496,7 @@ func typevarobject_type_from_spec(ts *ThreadState, spec *typevarobject_type_spec
 		return nil
 	}
 
-	dict := lookup_tp_dict(typ)
+	dict := lookup_tp_dict(ts, typ)
 	if typ.TpDoc != "" {
 		__doc__ := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
 		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), __doc__) < 0 {

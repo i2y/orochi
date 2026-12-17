@@ -194,7 +194,6 @@ func sharedStateSnapshot() map[string]string {
 	for _, s := range latin1 {
 		visit(s.value())
 	}
-	visit(objreduce)
 	return snap
 }
 
@@ -250,39 +249,6 @@ func TestStaticStateUnchanged(t *testing.T) {
 	}
 }
 
-// knownSharedStateWrites are the changes that the interpreters make to
-// shared state today, which are to go.
-var knownSharedStateWrites = map[string]bool{
-	"builtin_function_or_method: weakrefs":       true,
-	"bytes: hash":                                true,
-	"classmethod_descriptor: qualname":           true,
-	"getset_descriptor: qualname":                true,
-	"member_descriptor: qualname":                true,
-	"method_descriptor: qualname":                true,
-	"wrapper_descriptor: qualname":               true,
-	"staticmethod: dict,len":                     true,
-	"str: hash":                                  true,
-	"str: hash,interned":                         true,
-	"str: new":                                   true,
-	"tuple: hash":                                true,
-	"tuple: new":                                 true,
-	"type _blake2.blake2b: version,len,keys":     true,
-	"type _blake2.blake2s: version,len,keys":     true,
-	"type _multiprocessing.SemLock: version,len": true,
-	"type ast.AST: tag,used,version,len":         true,
-	"type asyncgen_hooks: version,len,keys":      true,
-	"type decimal.Context: version,len":          true,
-	"type decimal.ContextManager: version,len":   true,
-	"type decimal.Decimal: version,len":          true,
-	"type decimal.SignalDictMixin: version,len":  true,
-	"type sys.flags: version,len":                true,
-	"type sys.float_info: version,len":           true,
-	"type sys.hash_info: version,len":            true,
-	"type sys.int_info: version,len,keys":        true,
-	"type sys.thread_info: version,len,keys":     true,
-	"type sys.version_info: version,len,keys":    true,
-}
-
 func staticStateChild(t *testing.T) {
 	initStaticTypes()
 	before := sharedStateSnapshot()
@@ -292,15 +258,43 @@ func staticStateChild(t *testing.T) {
 		}
 		diffs := diffSharedState(before, sharedStateSnapshot())
 		for _, d := range diffs {
-			if knownSharedStateWrites[d[:strings.LastIndex(d, " (")]] {
-				t.Logf("interpreter %d changed shared state (known): %s", i, d)
-				continue
-			}
 			t.Errorf("interpreter %d changed shared state: %s", i, d)
 		}
 		if len(diffs) != 0 {
 			return
 		}
+	}
+}
+
+// TestStaticTypeDictsPerInterpreter checks that each interpreter has its
+// own dicts of the static types, as in CPython: what one interpreter does
+// to the objects of a static type's __dict__ another does not see.
+func TestStaticTypeDictsPerInterpreter(t *testing.T) {
+	first := `
+import weakref, pickle
+sm = str.__dict__['maketrans']
+sm.orochi_attribute = 1
+assert str.__dict__['maketrans'].orochi_attribute == 1
+r = weakref.ref(int.__new__)
+assert r() is int.__new__
+assert vars(int)['__add__'] is int.__dict__['__add__']
+class C:
+    pass
+c = C()
+c.x = 1
+assert pickle.loads(pickle.dumps(c)).x == 1
+assert C().__reduce_ex__(2)[0].__name__ == '__newobj__'
+`
+	second := `
+assert not hasattr(str.__dict__['maketrans'], 'orochi_attribute')
+import weakref
+assert weakref.getweakrefcount(int.__new__) == 0
+`
+	if err := runIsolatedProgram(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := runIsolatedProgram(second); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -353,7 +347,7 @@ func TestInterpretersInParallel(t *testing.T) {
 		go func(g int) {
 			defer wg.Done()
 			for r := 0; r < rounds; r++ {
-				if err := runIsolatedProgram(parallelWorkload); err != nil {
+				if err := runIsolatedProgram(staticStateWorkload + parallelWorkload); err != nil {
 					errs <- fmt.Errorf("interpreter %d, round %d: %v", g, r, err)
 				}
 			}

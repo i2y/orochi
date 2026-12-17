@@ -450,4 +450,14 @@ var multiprocessingSemLockType = TypeObject{
 
 func init() {
 	registerStaticType(&multiprocessingSemLockType)
+	registerStaticTypeInit(multiprocessing_init_type_dict)
+}
+
+// multiprocessing_init_type_dict adds SEM_VALUE_MAX to the dict of SemLock,
+// which _multiprocessing_exec does in C. orochi: the type is static and the
+// interpreters copy its dict, which is filled in once, when the static
+// types are ready.
+func multiprocessing_init_type_dict(ts *ThreadState) int {
+	return PyDict_SetItemString(ts, _PyType_GetDict(ts, &multiprocessingSemLockType).value(),
+		"SEM_VALUE_MAX", PyLong_FromLong(int64(multiprocessingSEM_VALUE_MAX)))
 }

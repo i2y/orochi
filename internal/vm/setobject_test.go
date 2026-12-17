@@ -1247,3 +1247,9 @@ func TestSetCAPI(t *testing.T) {
 		t.Error("a list passes a check of sets")
 	}
 }
+
+// The static types of the tests are readied with the others, before any
+// interpreter runs (static_shared.go).
+func init() {
+	registerStaticType(&setTestKeyType)
+}

@@ -109,7 +109,7 @@ func interpolation_reduce(ts *ThreadState, op Value) Value {
 func _PyInterpolation_InitTypes(ts *ThreadState) int {
 	tuple := PyTuple_Pack(_Py_ID.value.value(), _Py_ID.expression.value(),
 		_Py_ID.conversion.value(), _Py_ID.format_spec.value())
-	dict := _PyType_GetDict(&_PyInterpolation_Type)
+	dict := _PyType_GetDict(ts, &_PyInterpolation_Type)
 	if dict == nil {
 		return -1
 	}

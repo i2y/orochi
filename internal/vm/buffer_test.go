@@ -570,3 +570,9 @@ print(calls)
 		t.Errorf("PyBuffer_SizeFromFormat:\n%s", lineDiff(got, want))
 	}
 }
+
+// The static types of the tests are readied with the others, before any
+// interpreter runs (static_shared.go).
+func init() {
+	registerStaticType(&bufferTestExporterType)
+}

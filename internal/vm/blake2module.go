@@ -29,8 +29,9 @@
 //     PyType_FromModuleAndSpec, which orochi does not have yet. So their
 //     __flags__ lack Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__,
 //     and every _blake2 module object of every interpreter has the same
-//     types; blake2_exec adds SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE and
-//     MAX_DIGEST_SIZE to their dicts each time, with the same values. Their
+//     types; SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE and MAX_DIGEST_SIZE,
+//     which blake2_exec adds to their dicts in C, are added once, to the
+//     dicts that the interpreters copy (blake2_init_type_dicts). Their
 //     Go names are PyBlake2_BLAKE2bType and PyBlake2_BLAKE2sType, the names
 //     of CPython's static types before they became heap types.
 //   - The module state (Blake2State) holds those static types and the CPU
@@ -183,6 +184,29 @@ func blake2_ADD_INT_CONST(ts *ThreadState, m Value, NAME string, VALUE int64) in
 	return 0
 }
 
+// blake2_init_type_dicts adds the constants that blake2_exec adds to the
+// dicts of the types in C (see the header).
+func blake2_init_type_dicts(ts *ThreadState) int {
+	for _, c := range []struct {
+		t                               *TypeObject
+		salt, person, maxKey, maxDigest int64
+	}{
+		{&PyBlake2_BLAKE2bType, HACL_HASH_BLAKE2B_SALT_BYTES, HACL_HASH_BLAKE2B_PERSONAL_BYTES,
+			HACL_HASH_BLAKE2B_KEY_BYTES, HACL_HASH_BLAKE2B_OUT_BYTES},
+		{&PyBlake2_BLAKE2sType, HACL_HASH_BLAKE2S_SALT_BYTES, HACL_HASH_BLAKE2S_PERSONAL_BYTES,
+			HACL_HASH_BLAKE2S_KEY_BYTES, HACL_HASH_BLAKE2S_OUT_BYTES},
+	} {
+		d := _PyType_GetDict(ts, c.t).value()
+		if blake2_ADD_INT(ts, d, "SALT_SIZE", c.salt) < 0 ||
+			blake2_ADD_INT(ts, d, "PERSON_SIZE", c.person) < 0 ||
+			blake2_ADD_INT(ts, d, "MAX_KEY_SIZE", c.maxKey) < 0 ||
+			blake2_ADD_INT(ts, d, "MAX_DIGEST_SIZE", c.maxDigest) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
 // blake2_exec fills in the _blake2 module. orochi: C makes the heap types
 // from their specs; here the types are static (see the header).
 func blake2_exec(ts *ThreadState, m Value) int {
@@ -208,19 +232,8 @@ func blake2_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	d := _PyType_GetDict(st.blake2b_type).value() // st->blake2b_type->tp_dict
-	if blake2_ADD_INT(ts, d, "SALT_SIZE", HACL_HASH_BLAKE2B_SALT_BYTES) < 0 {
-		return -1
-	}
-	if blake2_ADD_INT(ts, d, "PERSON_SIZE", HACL_HASH_BLAKE2B_PERSONAL_BYTES) < 0 {
-		return -1
-	}
-	if blake2_ADD_INT(ts, d, "MAX_KEY_SIZE", HACL_HASH_BLAKE2B_KEY_BYTES) < 0 {
-		return -1
-	}
-	if blake2_ADD_INT(ts, d, "MAX_DIGEST_SIZE", HACL_HASH_BLAKE2B_OUT_BYTES) < 0 {
-		return -1
-	}
+	// orochi: the tp_dict entries SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE and
+	// MAX_DIGEST_SIZE are in the dict already (blake2_init_type_dicts).
 
 	if blake2_ADD_INT_CONST(ts, m, "BLAKE2B_SALT_SIZE", HACL_HASH_BLAKE2B_SALT_BYTES) < 0 {
 		return -1
@@ -246,19 +259,8 @@ func blake2_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	d = _PyType_GetDict(st.blake2s_type).value() // st->blake2s_type->tp_dict
-	if blake2_ADD_INT(ts, d, "SALT_SIZE", HACL_HASH_BLAKE2S_SALT_BYTES) < 0 {
-		return -1
-	}
-	if blake2_ADD_INT(ts, d, "PERSON_SIZE", HACL_HASH_BLAKE2S_PERSONAL_BYTES) < 0 {
-		return -1
-	}
-	if blake2_ADD_INT(ts, d, "MAX_KEY_SIZE", HACL_HASH_BLAKE2S_KEY_BYTES) < 0 {
-		return -1
-	}
-	if blake2_ADD_INT(ts, d, "MAX_DIGEST_SIZE", HACL_HASH_BLAKE2S_OUT_BYTES) < 0 {
-		return -1
-	}
+	// orochi: the tp_dict entries SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE and
+	// MAX_DIGEST_SIZE are in the dict already (blake2_init_type_dicts).
 
 	if blake2_ADD_INT_CONST(ts, m, "BLAKE2S_SALT_SIZE", HACL_HASH_BLAKE2S_SALT_BYTES) < 0 {
 		return -1
@@ -1307,6 +1309,7 @@ func init() {
 
 	registerStaticType(&PyBlake2_BLAKE2bType)
 	registerStaticType(&PyBlake2_BLAKE2sType)
+	registerStaticTypeInit(blake2_init_type_dicts)
 
 	PyImport_AppendInittab("_blake2", PyInit__blake2)
 }

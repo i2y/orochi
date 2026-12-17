@@ -18,7 +18,6 @@ package vm
 
 import (
 	"strings"
-	"sync"
 )
 
 // PyStructSequence_Field describes a field of a struct sequence.
@@ -80,7 +79,7 @@ const (
 const PyStructSequence_UnnamedField = "unnamed field"
 
 func get_type_attr_as_size(ts *ThreadState, tp *TypeObject, name string) int {
-	v := PyDict_GetItemWithError(ts, _PyType_GetDict(tp).value(), internedValue(ts, name))
+	v := PyDict_GetItemWithError(ts, _PyType_GetDict(ts, tp).value(), internedValue(ts, name))
 	if v.IsNULL() && PyErr_Occurred(ts) == nil {
 		PyErr_Format(ts, PyExc_TypeError, "Missed attribute '%U' of type %s", internedValue(ts, name), tp.TpName)
 		return -1
@@ -555,20 +554,17 @@ func initialize_static_type(ts *ThreadState, typ *TypeObject, desc *PyStructSequ
 		return -1
 	}
 
-	if initialize_structseq_dict(ts, desc, _PyType_GetDict(typ), n_members, n_unnamed_members) < 0 {
+	if initialize_structseq_dict(ts, desc, _PyType_GetDict(ts, typ), n_members, n_unnamed_members) < 0 {
 		return -1
 	}
 
 	return 0
 }
 
-// structseqBuiltinDicts records the static struct sequence types whose
-// dict initialize_structseq_dict has filled in, and its lock orders the
-// interpreters that come to fill it in.
-var structseqBuiltinDicts struct {
-	sync.Mutex
-	done map[*TypeObject]bool
-}
+// structseqBuiltins are the static struct sequence types that
+// _PyStructSequence_RegisterBuiltin has registered; package init functions
+// fill it in, and it is read only afterwards.
+var structseqBuiltins = make(map[*TypeObject]bool)
 
 // _PyStructSequence_RegisterBuiltin fills in the static type for the
 // struct sequences that desc describes and adds it to the static types
@@ -580,6 +576,8 @@ var structseqBuiltinDicts struct {
 // define such types run it, so that the type is readied, gets its version
 // tag and becomes a subclass of tuple with the other static types, once
 // per process; _PyStructSequence_InitBuiltinWithFlags then finds it ready.
+// The entries of the type's dict that initialize_structseq_dict sets are
+// set then too, once, in the dict that the interpreters copy.
 func _PyStructSequence_RegisterBuiltin(typ *TypeObject, desc *PyStructSequence_Desc, tp_flags uint64) {
 	if typ.ObType == nil {
 		typ.ObType = &PyType_Type
@@ -589,6 +587,10 @@ func _PyStructSequence_RegisterBuiltin(typ *TypeObject, desc *PyStructSequence_D
 	members := initialize_members(desc, n_members, n_unnamed_members)
 	initialize_static_fields(typ, desc, members, n_members, tp_flags)
 	registerStaticType(typ)
+	structseqBuiltins[typ] = true
+	registerStaticTypeInit(func(ts *ThreadState) int {
+		return initialize_structseq_dict(ts, desc, _PyType_GetDict(ts, typ), n_members, n_unnamed_members)
+	})
 }
 
 // _PyStructSequence_InitBuiltinWithFlags makes the static type ready for
@@ -597,8 +599,9 @@ func _PyStructSequence_RegisterBuiltin(typ *TypeObject, desc *PyStructSequence_D
 //
 // orochi: static types are shared by the interpreters and ready once per
 // process, so the dict entries that CPython sets in each interpreter's
-// dict of the type (initialize_structseq_dict) are set once, by the first
-// interpreter that comes here, under structseqBuiltinDicts's lock.
+// dict of the type (initialize_structseq_dict) are set once, when the
+// static types are ready (_PyStructSequence_RegisterBuiltin), and the type
+// must have been registered so.
 func _PyStructSequence_InitBuiltinWithFlags(ts *ThreadState, typ *TypeObject, desc *PyStructSequence_Desc,
 	tp_flags uint64) int {
 	if typ.ObType == nil {
@@ -620,18 +623,9 @@ func _PyStructSequence_InitBuiltinWithFlags(ts *ThreadState, typ *TypeObject, de
 		return -1
 	}
 
-	structseqBuiltinDicts.Lock()
-	defer structseqBuiltinDicts.Unlock()
-	if structseqBuiltinDicts.done[typ] {
-		return 0
+	if !structseqBuiltins[typ] {
+		panic("orochi: the static struct sequence type " + desc.Name + " is not registered with _PyStructSequence_RegisterBuiltin")
 	}
-	if initialize_structseq_dict(ts, desc, _PyType_GetDict(typ), n_members, n_unnamed_members) < 0 {
-		return -1
-	}
-	if structseqBuiltinDicts.done == nil {
-		structseqBuiltinDicts.done = make(map[*TypeObject]bool)
-	}
-	structseqBuiltinDicts.done[typ] = true
 
 	return 0
 }
@@ -693,7 +687,7 @@ func _PyStructSequence_NewType(ts *ThreadState, desc *PyStructSequence_Desc, tp_
 		return nil
 	}
 
-	if initialize_structseq_dict(ts, desc, _PyType_GetDict(typ), n_members, n_unnamed_members) < 0 {
+	if initialize_structseq_dict(ts, desc, _PyType_GetDict(ts, typ), n_members, n_unnamed_members) < 0 {
 		return nil
 	}
 
@@ -799,7 +793,7 @@ func structseq_type_from_spec(ts *ThreadState, specName, specDoc string, specBas
 		return nil
 	}
 
-	dict := lookup_tp_dict(typ)
+	dict := lookup_tp_dict(ts, typ)
 	if typ.TpDoc != "" {
 		__doc__ := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
 		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), __doc__) < 0 {

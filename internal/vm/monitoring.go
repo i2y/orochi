@@ -549,20 +549,15 @@ func monitoringToolsForLocation(ts *ThreadState, co *PyCodeObject, event, pc int
 
 func monitoringOffset(pc int) Value { return MakeInt(int64(pc * 2)) }
 
-// monitoringDISABLE and monitoringMISSING are CPython's singleton objects.
+// monitoringDISABLE and monitoringMISSING are CPython's singleton objects
+// (_PyInstrumentation_DISABLE and _PyInstrumentation_MISSING, instances of
+// object shared by the interpreters).
 var (
-	monitoringDISABLEObject Object
-	monitoringMISSINGObject Object
+	monitoringDISABLEObject = Object{ObType: &PyBaseObject_Type}
+	monitoringMISSINGObject = Object{ObType: &PyBaseObject_Type}
 	monitoringDISABLE       = Value{O: &monitoringDISABLEObject}
 	monitoringMISSING       = Value{O: &monitoringMISSINGObject}
 )
-
-func initMonitoringSingletons() {
-	if monitoringDISABLEObject.ObType == nil {
-		monitoringDISABLEObject.ObType = &PyBaseObject_Type
-		monitoringMISSINGObject.ObType = &PyBaseObject_Type
-	}
-}
 
 // callOneMonitoring invokes one callback with CPython's tracing recursion
 // guard and what_event. It returns 1 for DISABLE, 0 for another result and
@@ -1039,7 +1034,6 @@ var monitoringMethods = []PyMethodDef{
 }
 
 func monitoringModuleExec(ts *ThreadState, module Value) int {
-	initMonitoringSingletons()
 	if PyObject_SetAttrString(ts, module, "DISABLE", monitoringDISABLE) != 0 {
 		return -1
 	}

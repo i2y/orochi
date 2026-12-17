@@ -2,15 +2,22 @@
 package vm
 
 import (
-	"sync"
-
 	"github.com/i2y/orochi/internal/mpdec"
 )
 
-// decimalTypeModules records "decimal" as the __module__ in the dict of the
-// types of the module once: the types are static and shared by the
-// interpreters, and their dicts are not changed afterwards.
-var decimalTypeModules sync.Once
+// decimal_init_type_dicts records "decimal" as the __module__ in the dicts
+// of the types of the module, once, when the static types are ready: the
+// types are static and the interpreters copy their dicts, which are not
+// changed afterwards.
+func decimal_init_type_dicts(ts *ThreadState) int {
+	module := PyUnicode_FromString("decimal")
+	for _, t := range []*TypeObject{&PyDec_Type, &PyDecContext_Type, &PyDecSignalDictMixin_Type, &PyDecContextManager_Type} {
+		if PyDict_SetItemString(ts, _PyType_GetDict(ts, t).value(), "__module__", module) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
 
 func ctxManagerEnter(ts *ThreadState, self Value) Value {
 	m := cast[PyDecContextManagerObject](self.O)
@@ -88,6 +95,7 @@ func init() {
 		layout: layoutOf[PyDecContextManagerObject](0),
 	}
 	registerStaticType(&PyDecContextManager_Type)
+	registerStaticTypeInit(decimal_init_type_dicts)
 }
 
 func decimal_exec(ts *ThreadState, mod Value) int {
@@ -96,20 +104,7 @@ func decimal_exec(ts *ThreadState, mod Value) int {
 
 	// In _decimal.c the types are created from specs, which leaves
 	// __module__ in their dicts; Decimal and Context are also given it
-	// explicitly.
-	var failed bool
-	decimalTypeModules.Do(func() {
-		module := PyUnicode_FromString("decimal")
-		for _, t := range []*TypeObject{&PyDec_Type, &PyDecContext_Type, &PyDecSignalDictMixin_Type, &PyDecContextManager_Type} {
-			if PyDict_SetItemString(ts, _PyType_GetDict(t).value(), "__module__", module) < 0 {
-				failed = true
-				return
-			}
-		}
-	})
-	if failed {
-		return -1
-	}
+	// explicitly. orochi: decimal_init_type_dicts has put it there.
 
 	if PyModule_AddType(ts, mod, &PyDec_Type) < 0 {
 		return -1

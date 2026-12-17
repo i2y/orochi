@@ -1782,7 +1782,7 @@ func sys__clear_type_descriptors_impl(ts *ThreadState, module, typ Value) Value 
 		PyErr_SetString(ts, PyExc_TypeError, "argument is immutable")
 		return NULL
 	}
-	dict := _PyType_GetDict(typeobj).value()
+	dict := _PyType_GetDict(ts, typeobj).value()
 	var dunder_dict Value
 	if PyDict_Pop(ts, dict, _Py_ID.__dict__.value(), &dunder_dict) < 0 {
 		return NULL

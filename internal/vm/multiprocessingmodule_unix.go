@@ -74,13 +74,8 @@ var multiprocessing_methods = []PyMethodDef{
 
 // multiprocessing_exec is the Py_mod_exec slot of _multiprocessing.
 func multiprocessing_exec(ts *ThreadState, module Value) int {
-	if !_PyType_IsReady(&multiprocessingSemLockType) && PyType_Ready(ts, &multiprocessingSemLockType) < 0 {
-		return -1
-	}
-	if PyDict_SetItemString(ts, multiprocessingSemLockType.TpDict.value(),
-		"SEM_VALUE_MAX", PyLong_FromLong(int64(multiprocessingSEM_VALUE_MAX))) < 0 {
-		return -1
-	}
+	// orochi: SemLock is a static type, ready with SEM_VALUE_MAX in its
+	// dict (multiprocessing_init_type_dict).
 	if rc := PyModule_AddType(ts, module, &multiprocessingSemLockType); rc < 0 {
 		return rc
 	}

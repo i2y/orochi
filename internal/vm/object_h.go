@@ -205,6 +205,11 @@ type TypeObject struct {
 	HtQualname *StrObject // __qualname__
 	HtSlots    *TupleObject
 	HtModule   Value
+
+	// staticIndex is, for a static type that interpreters share, one more
+	// than the index of the type's dict in Interpreter.staticDicts, else 0
+	// (static_shared.go).
+	staticIndex int32
 }
 
 // Type flags (Include/object.h).

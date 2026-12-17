@@ -1121,3 +1121,10 @@ func TestDescrCAPIErrors(t *testing.T) {
 	d.check("PyDescr_IsData(T.v)", fmt.Sprint(PyDescr_IsData(d.attr(typeValue(&descrTestType), "v"))), "true")
 	d.check("PyDescr_IsData(T.noargs)", fmt.Sprint(PyDescr_IsData(d.attr(typeValue(&descrTestType), "noargs"))), "false")
 }
+
+// The static types of the tests are readied with the others, before any
+// interpreter runs (static_shared.go).
+func init() {
+	registerStaticType(&descrTestType)
+	registerStaticType(&descrTestSubType)
+}

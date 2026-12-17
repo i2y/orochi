@@ -68,7 +68,7 @@ func _super_lookup_descr(ts *ThreadState, suType, suObjType *TypeObject, name Va
 	}
 	for ; i < n; i++ {
 		obj := mro.ObItem[i]
-		dict := lookup_tp_dict(asType(obj))
+		dict := lookup_tp_dict(ts, asType(obj))
 		var res Value
 		if PyDict_GetItemRef(ts, dict.value(), name, &res) != 0 {
 			// found or error

@@ -166,6 +166,14 @@ type Interpreter struct {
 	// typeCache is the type attribute lookup cache (interp->types.type_cache,
 	// typeobject.go).
 	typeCache typeCache
+
+	// staticDicts are the interpreter's dicts of the static types, by their
+	// staticIndex, made when first looked up (CPython's
+	// interp->types.builtins[i].tp_dict; static_shared.go).
+	staticDicts []*DictObject
+	// objreduce is object.__dict__['__reduce__'] in the interpreter
+	// (_Py_INTERP_CACHED_OBJECT(interp, objreduce)).
+	objreduce Value
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:
@@ -402,6 +410,7 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 		interned:         make(map[string]*StrObject),
 		staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 		nextVersionTag:   _Py_TYPE_BASE_VERSION_TAG,
+		staticDicts:      make([]*DictObject, len(staticDictTypes)),
 	}
 	// The thread state, bound to the calling thread, which takes the GIL
 	// (CPython's init_interpreter, pycore_create_interpreter and

@@ -117,23 +117,19 @@ func sslErrorStr(ts *ThreadState, op Value) Value {
 	return PyObject_Str(ts, self.args.value())
 }
 
-// sslErrorType's static type is ssl.SSLError, the type that CPython makes with
+// PySSLErrorType is ssl.SSLError, the type that CPython makes with
 // PyType_FromSpecWithBases(&sslerror_type_spec, PyExc_OSError).
 // orochi: a static type, shared by the interpreters like the other static
-// types, made when the first interpreter imports _ssl.
-var sslErrorTypeOnce sync.Once
+// types and readied with them (sslInitErrorType).
 var PySSLErrorType *TypeObject
 
-func sslErrorStaticType(ts *ThreadState) *TypeObject {
-	sslErrorTypeOnce.Do(func() {
-		t := exceptionType(PyExc_OSError, "ssl.SSLError", sslErrorDoc)
-		t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE
-		t.TpStr = sslErrorStr
-		if PyType_Ready(ts, t) == 0 {
-			PySSLErrorType = t
-		}
-	})
-	return PySSLErrorType
+// sslInitErrorType makes PySSLErrorType.
+func sslInitErrorType() {
+	t := exceptionType(PyExc_OSError, "ssl.SSLError", sslErrorDoc)
+	t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE
+	t.TpStr = sslErrorStr
+	PySSLErrorType = t
+	registerStaticType(t)
 }
 
 // sslNewException is PyErr_NewExceptionWithDoc("ssl."+name, doc, base, NULL).
@@ -156,11 +152,7 @@ func ssl_get_state(ts *ThreadState) *sslmoduleState {
 	sslStates.Unlock()
 
 	state := &sslmoduleState{}
-	errType := sslErrorStaticType(ts)
-	if errType == nil {
-		return nil
-	}
-	state.PySSLErrorObject = typeValue(errType)
+	state.PySSLErrorObject = typeValue(PySSLErrorType)
 	// ssl.CertificateError used to be a subclass of ValueError
 	state.PySSLCertVerificationError = sslNewException(ts, "SSLCertVerificationError", sslCertVerificationErrorDoc,
 		PyTuple_Pack(state.PySSLErrorObject, typeValue(PyExc_ValueError)))
@@ -893,6 +885,10 @@ func init() {
 	}
 
 	sslInitObjectTypes()
+	sslInitErrorType()
+	for _, t := range []*TypeObject{&PySSLContextType, &PySSLMemoryBIOType, &PySSLSessionType, &PySSLCertificateType, &PySSLSocketType} {
+		registerStaticType(t)
+	}
 	PyImport_AppendInittab("_ssl", PyInit__ssl)
 }
 
@@ -905,10 +901,8 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 	if state == nil {
 		return -1
 	}
+	// orochi: the types are static and ready (registerStaticType).
 	for _, t := range []*TypeObject{&PySSLContextType, &PySSLMemoryBIOType, &PySSLSessionType, &PySSLCertificateType, &PySSLSocketType} {
-		if !_PyType_IsReady(t) && PyType_Ready(ts, t) < 0 {
-			return -1
-		}
 		if PyModule_AddType(ts, module, t) < 0 {
 			return -1
 		}

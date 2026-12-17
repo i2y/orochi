@@ -378,7 +378,7 @@ func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_sp
 		return nil
 	}
 
-	dict := lookup_tp_dict(typ)
+	dict := lookup_tp_dict(ts, typ)
 	if typ.TpDoc != "" {
 		doc := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
 		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), doc) < 0 {

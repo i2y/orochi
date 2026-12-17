@@ -212,6 +212,10 @@ var _Py_ID struct {
 	big                                 *StrObject
 	buffer                              *StrObject
 	builtins                            *StrObject
+	c_call                              *StrObject
+	c_exception                         *StrObject
+	c_return                            *StrObject
+	call                                *StrObject
 	call_exception_handler              *StrObject
 	call_soon                           *StrObject
 	cancel                              *StrObject
@@ -267,6 +271,7 @@ var _Py_ID struct {
 	last_type                           *StrObject
 	last_value                          *StrObject
 	latin1                              *StrObject
+	line                                *StrObject
 	lineno                              *StrObject
 	little                              *StrObject
 	locale                              *StrObject
@@ -284,6 +289,7 @@ var _Py_ID struct {
 	null                                *StrObject
 	obj                                 *StrObject
 	offset                              *StrObject
+	opcode                              *StrObject
 	open                                *StrObject
 	origin                              *StrObject
 	parent                              *StrObject
@@ -309,6 +315,7 @@ var _Py_ID struct {
 	replace                             *StrObject
 	reset                               *StrObject
 	result                              *StrObject
+	return_                             *StrObject
 	reversed                            *StrObject
 	seek                                *StrObject
 	seekable                            *StrObject
@@ -554,6 +561,10 @@ var globalStrings = [...]struct {
 	{&_Py_ID.big, "big"},
 	{&_Py_ID.buffer, "buffer"},
 	{&_Py_ID.builtins, "builtins"},
+	{&_Py_ID.c_call, "c_call"},
+	{&_Py_ID.c_exception, "c_exception"},
+	{&_Py_ID.c_return, "c_return"},
+	{&_Py_ID.call, "call"},
 	{&_Py_ID.call_exception_handler, "call_exception_handler"},
 	{&_Py_ID.call_soon, "call_soon"},
 	{&_Py_ID.cancel, "cancel"},
@@ -609,6 +620,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.last_type, "last_type"},
 	{&_Py_ID.last_value, "last_value"},
 	{&_Py_ID.latin1, "latin1"},
+	{&_Py_ID.line, "line"},
 	{&_Py_ID.lineno, "lineno"},
 	{&_Py_ID.little, "little"},
 	{&_Py_ID.locale, "locale"},
@@ -626,6 +638,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.null, "null"},
 	{&_Py_ID.obj, "obj"},
 	{&_Py_ID.offset, "offset"},
+	{&_Py_ID.opcode, "opcode"},
 	{&_Py_ID.open, "open"},
 	{&_Py_ID.origin, "origin"},
 	{&_Py_ID.parent, "parent"},
@@ -651,6 +664,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.replace, "replace"},
 	{&_Py_ID.reset, "reset"},
 	{&_Py_ID.result, "result"},
+	{&_Py_ID.return_, "return"},
 	{&_Py_ID.reversed, "reversed"},
 	{&_Py_ID.seek, "seek"},
 	{&_Py_ID.seekable, "seekable"},

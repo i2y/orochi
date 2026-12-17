@@ -1500,3 +1500,9 @@ func TestListCAPI(t *testing.T) {
 		t.Errorf("PyList_New(4)")
 	}
 }
+
+// The static types of the tests are readied with the others, before any
+// interpreter runs (static_shared.go).
+func init() {
+	registerStaticType(&listTestKeyType)
+}

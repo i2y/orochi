@@ -592,6 +592,13 @@ func PyType_Ready(ts *ThreadState, t *TypeObject) int {
 	}
 	// Historically, all static types were immutable. See bpo-43908
 	if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+		// orochi: the static types are readied once, before any
+		// interpreter runs, and each interpreter copies their dicts
+		// (static_shared.go); a static type readied later would be
+		// shared with a dict that the interpreters change.
+		if staticTypesReady {
+			panic("orochi: the static type " + t.TpName + " is not registered with registerStaticType")
+		}
 		t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE | _Py_TPFLAGS_STATIC_BUILTIN
 	}
 	return type_ready(ts, t)

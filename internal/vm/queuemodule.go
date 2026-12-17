@@ -592,6 +592,7 @@ func init() {
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_WEAKREF,
 		layout: layoutOfWeak(0, func(o *simplequeueobject) **weakrefList { return &o.weakreflist }),
 	}
+	registerStaticType(&SimpleQueueType)
 
 	PyImport_AppendInittab("_queue", PyInit__queue)
 }
@@ -603,9 +604,7 @@ const queue_module_doc = "C implementation of the Python queue module.\n" +
 func queuemodule_exec(ts *ThreadState, module Value) int {
 	state := simplequeue_get_state(ts)
 
-	if !_PyType_IsReady(&SimpleQueueType) && PyType_Ready(ts, &SimpleQueueType) < 0 {
-		return -1
-	}
+	// orochi: SimpleQueueType is static and ready (registerStaticType).
 
 	if PyModule_AddObjectRef(ts, module, "Empty", state.EmptyError) < 0 {
 		return -1

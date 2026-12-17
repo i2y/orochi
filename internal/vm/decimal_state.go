@@ -104,7 +104,7 @@ func makeDecimalState(ts *ThreadState) *decimalState {
 		return nil
 	}
 	state.decimalTuple = asType(nt)
-	if PyDict_SetItemString(ts, _PyType_GetDict(asType(nt)).value(), "__module__", PyUnicode_FromString("decimal")) < 0 {
+	if PyDict_SetItemString(ts, _PyType_GetDict(ts, asType(nt)).value(), "__module__", PyUnicode_FromString("decimal")) < 0 {
 		return nil
 	}
 
