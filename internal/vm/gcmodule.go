@@ -62,6 +62,7 @@ import (
 	"runtime/metrics"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 )
@@ -177,6 +178,11 @@ type _gc_runtime_state struct {
 	// frame checks the eval breaker, returns instead of running the next
 	// callbacks inside the first one.
 	weakrefRunning bool
+
+	// callbackLists is the number of the lists of weak references with
+	// callbacks whose referents Go has not collected yet (setHasCallbacks
+	// and weakrefListCleanup): a collection can still find one of them.
+	callbackLists atomic.Int64
 }
 
 // GCState is the state of the collector of an interpreter.
@@ -404,16 +410,26 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 		gcstate.generations[i].count = 0
 	}
 
-	// orochi: frames and datastack slots can still hold references that
-	// CPython's reference counts dropped. Drop those stale references in
-	// every thread before Go's collector traces the heap.
-	python_sweep_all_frames(ts)
-
 	// orochi: in place of finding the unreachable objects, clearing
 	// their weak references, calling the callbacks and finalizers and
-	// clearing the objects.
-	collectGoGarbage()
-	finalizeCollected(ts)
+	// clearing the objects. A collection of the interpreter's finalization
+	// whose Go collection could find nothing that runs code (no object
+	// with a Go finalizer, no weak reference callback, no release of a
+	// handle waits for one: shutdownCollectionFinds) runs what is queued
+	// already and leaves the memory to Go's next collection.
+	shutdown := reason == _Py_GC_REASON_SHUTDOWN
+	if !shutdown || shutdownCollectionFinds(ts) {
+		// orochi: frames and datastack slots can still hold references
+		// that CPython's reference counts dropped. Drop those stale
+		// references in every thread before Go's collector traces the
+		// heap.
+		python_sweep_all_frames(ts)
+		if shutdown {
+			shutdownGoCollections.Add(1)
+		}
+		collectGoGarbage()
+	}
+	finalizeCollected(ts, shutdown)
 	runPendingWeakrefCallbacks(ts)
 
 	if gcstate.debug&_PyGC_DEBUG_STATS != 0 {
@@ -446,6 +462,25 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	gcstate.collecting = 0
 	return n + m
 }
+
+// shutdownCollectionFinds reports whether a Go collection at the
+// finalization of ts's interpreter can find something whose finalizer,
+// weak reference callback or release then runs: a list of weak references
+// with callbacks whose referent Go has not collected, a release of a handle
+// (sqliteOnCollect) whose object Go has not collected, or a live object of
+// the registry that still has its Go finalizer (finalizerState.armed).
+// Nothing else that a collection does is seen by a program then: the
+// collector runs no callbacks of gc.callbacks at the finalization, and
+// orochi's gc.garbage is not filled by it.
+func shutdownCollectionFinds(ts *ThreadState) bool {
+	interp := ts.interp
+	return interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 || interp.fin.armed()
+}
+
+// shutdownGoCollections counts the Go collections that the collections of
+// interpreters' finalization ran (gc_collect_main and finalizeCollected),
+// for tests.
+var shutdownGoCollections atomic.Int64
 
 // collectGoGarbage runs Go's collector and waits until Go has run the
 // cleanups of the objects that it found unreachable, which queue the lists

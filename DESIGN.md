@@ -675,7 +675,13 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   FileIO under it, newest first), and what is left once the interpreter is cleared (the
   standard streams, objects that finalizers made) after it. A file that was written and never
   closed is flushed, and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit).
-  This is what finalizes an object in a reference cycle.
+  This is what finalizes an object in a reference cycle. The collections of the finalization
+  (the two of `finalize_modules`, the one of `finalize_interp_clear`, and the rounds that follow
+  finalizers) run Go's collector only while it can find something that then runs code: a
+  registered object that is alive and still has its Go finalizer (not finalized, not closed, not
+  a finished generator), a weak reference with a callback whose referent Go has not collected,
+  or a release whose object Go has not collected. Otherwise they leave the memory to Go. At the
+  exit of `orochi -c pass`, three Go collections run where six did.
 - Nowhere else: an object's `tp_finalize` runs at most once (`gc.is_finalized(obj)` is true
   after it; the flag is a weak-keyed set, as `Object` has no header bits), and an object that
   its finalizer resurrects is not finalized again when it dies a second time.
@@ -688,7 +694,9 @@ and sockets (`sock_finalize`); a file or socket that is closed explicitly takes 
 finalizer off, so closing a file costs one removal; generators, coroutines and async
 generators, but only those with a yield that a handler other than the generator's own covers (a
 `try`, a `with`, an `except`: closing the generator runs code there), and every async
-generator, as its finalizer hook (`sys.set_asyncgen_hooks`) is called. Not registered: other
+generator, as its finalizer hook (`sys.set_asyncgen_hooks`) is called, once its first
+`__anext__`, `asend`, `athrow` or `aclose` initializes its hooks (before that it has not started
+and has no hook, and finalizing it does nothing). Not registered: other
 generators; other coroutines, so `RuntimeWarning: coroutine ... was never awaited` is made only
 for a coroutine whose code awaits inside a handler (registering every coroutine slows the
 `coroutines` benchmark 2.8 times and the asyncio tree benchmarks by 9 to 16 percent); a generator or coroutine suspended in a `yield from` or `await` of an object that

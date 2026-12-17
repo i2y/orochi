@@ -143,6 +143,10 @@ type weakrefList struct {
 	// list; only such lists are queued when the referent dies. The
 	// cleanup reads it from another goroutine.
 	hasCallbacks atomic.Bool
+
+	// collectable is set when the referent has a cleanup, which a static
+	// type, never collected, has not.
+	collectable bool
 }
 
 // next returns the weak reference of l at index i or after it that Go has
@@ -554,7 +558,7 @@ func get_or_create_weakref(ts *ThreadState, typ *TypeObject, obj, callback Value
 		insert_weakref(newref, list)
 	}
 	if !callback.IsNULL() {
-		(*list).hasCallbacks.Store(true)
+		(*list).setHasCallbacks()
 	}
 	return newref
 }
@@ -1248,9 +1252,26 @@ func _PyWeakref_IsDead(weakref Value) bool {
 func newWeakrefList(ts *ThreadState, obj Value) *weakrefList {
 	list := &weakrefList{interp: interpreterWeakPointer(ts.interp)}
 	if !(PyType_Check(obj) && asType(obj).TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0) {
+		list.collectable = true
 		runtime.AddCleanup(obj.O, weakrefListCleanup, list)
 	}
 	return list
+}
+
+// setHasCallbacks records that a weak reference with a callback joined l.
+// The first time, a list whose referent Go can collect counts among the
+// lists of its interpreter whose callbacks a collection can still run
+// (callbackLists), until its cleanup queues it. The referent is alive while
+// a weak reference to it is made, so the cleanup runs after this.
+func (l *weakrefList) setHasCallbacks() {
+	if l.hasCallbacks.Load() || !l.hasCallbacks.CompareAndSwap(false, true) {
+		return
+	}
+	if l.collectable {
+		if interp := l.interp.Value(); interp != nil {
+			interp.gc.callbackLists.Add(1)
+		}
+	}
 }
 
 // interpreterWeakPointer returns a weak pointer to interp, made once.
@@ -1281,6 +1302,7 @@ func weakrefListCleanup(list *weakrefList) {
 	gcstate.weakrefMu.Lock()
 	gcstate.weakrefPending = append(gcstate.weakrefPending, list)
 	gcstate.weakrefMu.Unlock()
+	gcstate.callbackLists.Add(-1)
 	HEAD_LOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
 		_Py_ScheduleGC(t)

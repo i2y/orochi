@@ -387,6 +387,7 @@ func sqliteLoadPtr(p uintptr) uintptr { return libc.AtomicLoadNUintptr(p, 0) }
 // not refer to obj.
 func sqliteOnCollect[T any](ts *ThreadState, obj Value, release func(ts *ThreadState, arg T), arg T) {
 	wi := interpreterWeakPointer(ts.interp)
+	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(obj.O, func(arg T) {
 		finalizerEnqueueAction(wi, func(ts *ThreadState) { release(ts, arg) })
 	}, arg)

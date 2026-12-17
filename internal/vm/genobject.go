@@ -766,7 +766,9 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	gen.giFrameState = FRAME_CREATED
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	genFrame.gen = gen
-	if codeGenFinalizable(code) {
+	// orochi: an async generator is registered when its hooks are
+	// initialized (async_gen_init_hooks).
+	if code.coFlags&CO_ASYNC_GENERATOR == 0 && codeGenFinalizable(code) {
 		finalizerAllocatedGen(ts, genv)
 	}
 	return genv
@@ -1109,6 +1111,11 @@ func async_gen_init_hooks(ts *ThreadState, o *PyAsyncGenObject) int {
 	}
 
 	o.giHooksInited = true
+	// orochi: the async generator is registered for finalization now.
+	// Before, it has not started and has no finalizer hook, and
+	// _PyGen_Finalize does nothing to it, so one that is never iterated
+	// needs no finalizer (codeGenFinalizable).
+	finalizerAllocatedGen(ts, valueOf(o))
 
 	finalizer := ts.asyncGenFinalizer
 	if !finalizer.IsNULL() {

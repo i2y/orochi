@@ -28,7 +28,13 @@
 //     finalizer are never freed by Go (SetFinalizer's rule: a cycle that
 //     includes a block with a finalizer is not collected), so this is
 //     where their finalizers run, at the point where CPython's module
-//     teardown would drop them.
+//     teardown would drop them. The collections of the finalization
+//     (_PyGC_CollectNoFail) run Go's collector only while it can find
+//     something that then runs code (shutdownCollectionFinds): an armed
+//     object of the registry (finEntry.armed), a list of weak references
+//     with callbacks whose referent Go has not collected, or a release
+//     whose object Go has not collected. Otherwise the memory is left to
+//     Go's next collection, if the process has one.
 //   - Nowhere else: an object whose finalizer is queued is finalized at
 //     most once (the finalized set), as CPython's _PyGC_FINALIZED flag
 //     says.
@@ -184,20 +190,23 @@ type finalizerState struct {
 	// streams were made: finalizeLiveObjects leaves what has a number up
 	// to it for after the modules are gone.
 	stdioSeq uint64
+
+	// releases is the number of the releases of handles
+	// (finalizerReleaseRegistered) that their objects' cleanups have not
+	// queued yet. A cleanup may decrement it on a goroutine of Go's.
+	releases atomic.Int64
 }
 
-// finalizedObjects is the set of the objects whose tp_finalize has run (the
-// weak keys; entries of freed objects are dropped as the set grows):
-// CPython's _PyGC_FINALIZED flag, which orochi's objects have no room for.
-var finalizedObjects struct {
+// objectSet is a set of objects that does not keep them alive (the keys are
+// weak; entries of freed objects are dropped as the set grows).
+type objectSet struct {
 	sync.Mutex
 	set     map[weak.Pointer[Object]]struct{}
 	pruneAt int
 }
 
-// markFinalized records that obj has been finalized.
-func markFinalized(obj Value) {
-	f := &finalizedObjects
+// add puts obj in the set.
+func (f *objectSet) add(obj Value) {
 	f.Lock()
 	if f.set == nil {
 		f.set = make(map[weak.Pointer[Object]]struct{})
@@ -215,9 +224,8 @@ func markFinalized(obj Value) {
 	f.Unlock()
 }
 
-// isFinalizedObject reports whether obj has been finalized.
-func isFinalizedObject(obj Value) bool {
-	f := &finalizedObjects
+// has reports whether obj is in the set.
+func (f *objectSet) has(obj Value) bool {
 	f.Lock()
 	defer f.Unlock()
 	if len(f.set) == 0 {
@@ -226,6 +234,20 @@ func isFinalizedObject(obj Value) bool {
 	_, ok := f.set[weak.Make(obj.O)]
 	return ok
 }
+
+// finalizedObjects is the set of the objects whose tp_finalize has run:
+// CPython's _PyGC_FINALIZED flag, which orochi's objects have no room for.
+var finalizedObjects objectSet
+
+// releasedObjects is the set of the io objects and sockets whose Go
+// finalizers a close took off (finalizerRelease).
+var releasedObjects objectSet
+
+// markFinalized records that obj has been finalized.
+func markFinalized(obj Value) { finalizedObjects.add(obj) }
+
+// isFinalizedObject reports whether obj has been finalized.
+func isFinalizedObject(obj Value) bool { return finalizedObjects.has(obj) }
 
 // _PyGC_FINALIZED reports whether tp_finalize of obj has run. (orochi:
 // CPython's is a flag of the collector's header of the object.)
@@ -247,9 +269,11 @@ func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
 // program sees: it is suspended at a yield that an exception handler (a
 // try, a with) covers, so closing it runs the handler's code. An async
 // generator is always one, as its finalizer hook (sys.set_asyncgen_hooks)
-// is called. (CPython finalizes every generator, but closing one that is
-// not inside a handler only frees it, and a coroutine that was never
-// awaited is not found: see DESIGN.md.)
+// is called; it is registered when its hooks are initialized, at its first
+// __anext__, asend, athrow or aclose (async_gen_init_hooks). (CPython
+// finalizes every generator, but closing one that is not inside a handler
+// only frees it, and a coroutine that was never awaited is not found: see
+// DESIGN.md.)
 func codeGenFinalizable(code *PyCodeObject) bool {
 	switch code.coGenFinalize.Load() {
 	case 1:
@@ -284,6 +308,7 @@ func codeGenFinalizable(code *PyCodeObject) bool {
 func finalizerRelease(obj Value, f destructor) {
 	if isFunc(Py_TYPE(obj).TpFinalize, f) {
 		runtime.SetFinalizer(obj.O, nil)
+		releasedObjects.add(obj)
 	}
 }
 
@@ -328,7 +353,9 @@ func yieldHandlerObservable(code *PyCodeObject, pc int) bool {
 }
 
 // finalizerAllocatedGen registers the generator, coroutine or async
-// generator gen of a code that codeGenFinalizable accepts.
+// generator gen of a code that codeGenFinalizable accepts: a generator or
+// coroutine when it is made, an async generator when its hooks are
+// initialized.
 func finalizerAllocatedGen(ts *ThreadState, gen Value) {
 	registerFinalizer(ts, gen, finOther, true)
 }
@@ -365,6 +392,34 @@ func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer boo
 	}
 }
 
+// armed reports whether e's object is alive and still has a Go finalizer
+// that can run its tp_finalize: one that neither a close (finalizerRelease)
+// nor the finalization at exit (finalizeLiveObjects) took off, of an object
+// not finalized yet, which is not a generator that has finished. Once an
+// object's Go finalizer has run, the object is queued, and Go has cleared
+// e's weak pointer.
+func (e *finEntry) armed() bool {
+	if !e.goFinalizer {
+		return false
+	}
+	o := e.wp.Value()
+	if o == nil || genFinishedForFinalizer(o) {
+		return false
+	}
+	v := Value{O: o}
+	return !isFinalizedObject(v) && !releasedObjects.has(v)
+}
+
+// armed reports whether an object of the registry is armed (finEntry.armed).
+func (fs *finalizerState) armed() bool {
+	for i := range fs.registry {
+		if fs.registry[i].armed() {
+			return true
+		}
+	}
+	return false
+}
+
 // compactRegistry drops the entries of freed and queued objects.
 func (fs *finalizerState) compactRegistry() {
 	live := fs.registry[:0]
@@ -395,14 +450,20 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // goroutine that must not run Python code, calls it to release what C
 // releases in a type's tp_dealloc when the release needs the GIL (the
 // statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
-// of the objects it finds, as it runs their finalizers.
+// of the objects it finds, as it runs their finalizers. The cleanup that
+// calls it was counted by finalizerReleaseRegistered when it was registered.
 func finalizerEnqueueAction(wi weak.Pointer[Interpreter], action func(ts *ThreadState)) {
 	interp := wi.Value()
 	if interp == nil {
 		return
 	}
 	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, action: action})
+	interp.fin.releases.Add(-1)
 }
+
+// finalizerReleaseRegistered records that an object of ts's interpreter has
+// a cleanup that will call finalizerEnqueueAction once.
+func finalizerReleaseRegistered(ts *ThreadState) { ts.interp.fin.releases.Add(1) }
 
 // enqueue appends q to the queue of interp's finalizers and, when the queue
 // was empty, schedules its run on the threads of interp.
@@ -520,7 +581,8 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 		runPendingFinalizers(ts)
 		var others, ios []Value
 		last := done
-		for _, e := range fs.registry {
+		for i := range fs.registry {
+			e := &fs.registry[i]
 			if e.seq <= done {
 				continue
 			}
@@ -534,6 +596,7 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 			v := Value{O: o}
 			if e.goFinalizer {
 				runtime.SetFinalizer(o, nil)
+				e.goFinalizer = false
 			}
 			if e.kind == finIO {
 				ios = append(ios, v)
@@ -562,10 +625,19 @@ func (fs *finalizerState) finalizerQueueLen() int { return int(fs.nqueued.Load()
 // collected again, which queues the finalizers of the objects that those
 // objects held and, for the weak references to the finalized objects, their
 // callbacks (see the top of the file).
-func finalizeCollected(ts *ThreadState) {
+//
+// At the finalization of the interpreter (shutdown), a round collects again
+// only when the collection can find something (shutdownCollectionFinds).
+func finalizeCollected(ts *ThreadState, shutdown bool) {
 	for round := 0; round < 50; round++ {
 		if runPendingFinalizers(ts) == 0 {
 			return
+		}
+		if shutdown {
+			if !shutdownCollectionFinds(ts) {
+				return
+			}
+			shutdownGoCollections.Add(1)
 		}
 		python_sweep_all_frames(ts)
 		collectGoGarbage()

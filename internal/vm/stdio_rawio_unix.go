@@ -200,6 +200,9 @@ func stdioRaw_flush(ts *ThreadState, op Value) Value {
 
 func stdioRaw_close(ts *ThreadState, op Value) Value {
 	asStdioRawIO(op).closed = true
+	// As FileIO's close: the finalizer of a closed stream has nothing to
+	// do.
+	finalizerRelease(op, iobase_finalize)
 	return Py_None
 }
 
