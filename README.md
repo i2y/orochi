@@ -576,7 +576,13 @@ available.
     go build ./cmd/orochi
 
 The Go version is 1.27 (see `go.mod`). The build needs nothing outside the
-repository. The tests and the code generators also read CPython's sources,
+repository. `cmd/orochi/default.pgo` is the CPU profile from which Go's
+profile-guided optimization builds the command (`go build` and `go install`
+use it). With it, the command takes 2.5% less time over the 92 pyperformance
+benchmarks, none of which the profile comes from. `tools/gen-pgo.sh` makes the
+profile again, from CPython's tests of common modules and the programs of
+`bench/`. A Go program that embeds orochi gets the same optimization by
+putting such a profile in its own main package. The tests and the code generators also read CPython's sources,
 which `tools/fetch-cpython.sh` downloads (CPython 3.14.6, checked against a
 SHA-256) into `third_party/cpython-src`, and the tests of `internal/bzip2` and
 `internal/lzma` read the sample files of bzip2 1.0.8 and xz 5.8.5, which
