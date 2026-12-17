@@ -196,6 +196,12 @@ func TestExecutorTimeout(t *testing.T) {
 			t.Fatalf("the session after the stop:\n%s", resultJSON(res))
 		}
 	}
+	// An exception whose str() never returns: the Execute returns after
+	// the time limit and the grace of the description of the exception.
+	res := execute(t, e, "class E(Exception):\n    def __str__(self):\n        while True: pass\nraise E()")
+	if res.Stop != StopTime || res.Exception == nil || res.Exception.Type != "E" || res.Duration > timeout+2*grace+3*time.Second {
+		t.Errorf("str() without end:\n%s", resultJSON(res))
+	}
 	// The deadline of the caller's context stops the code too, and its
 	// cancellation is a stop of its own.
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
