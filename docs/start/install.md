@@ -62,11 +62,11 @@ Most Python code runs unchanged. The main differences:
 
 ## Make the binary smaller
 
-The binary is about 50 MB. Most of that is the standard library, SQLite and TLS. Leave out what you do not need:
+The binary is about 58 MB. The standard library takes about 14 MB of it, SQLite about 6 MB and TLS about 4 MB. Leave out what you do not need:
 
 ```console
-$ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 39 MB
-$ go build -tags orochi_nosqlite,orochi_nossl ./cmd/orochi   # without sqlite3 and ssl
+$ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 46 MB
+$ go build -tags orochi_nosqlite,orochi_nossl ./cmd/orochi   # without sqlite3 and ssl: about 48 MB
 ```
 
 To build a Go program that embeds only the standard-library modules it uses, see [The standard library](../guide/stdlib.md).

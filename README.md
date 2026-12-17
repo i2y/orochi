@@ -197,10 +197,10 @@ Python threads run meanwhile.
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64 it is about 50 MB, of which
+needs no files outside itself. On darwin/arm64 it is about 58 MB, of which
 about 14.4 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite and about 4 MB is `_ssl`.
-`-ldflags='-s -w'` leaves out the symbol table (about 39 MB), and
+`-ldflags='-s -w'` leaves out the symbol table (about 46 MB), and
 `-tags orochi_nosqlite` and `-tags orochi_nossl` leave `_sqlite3` and `_ssl`
 out.
 

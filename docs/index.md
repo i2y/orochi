@@ -39,7 +39,7 @@ hide:
 
     ---
 
-    Copy one file of about 50 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there.
+    Copy one file of about 58 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there.
 
     [:lucide-arrow-right: Install and run](start/install.md)
 
