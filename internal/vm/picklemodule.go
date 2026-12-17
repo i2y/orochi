@@ -44,6 +44,7 @@
 package vm
 
 import (
+	"math/bits"
 	"strconv"
 	"strings"
 	"sync"
@@ -544,9 +545,36 @@ func PyMemoTable_New() *PyMemoTable {
 		mtUsed:      0,
 		mtAllocated: MT_MINSIZE,
 		mtMask:      MT_MINSIZE - 1,
-		mtTable:     make([]PyMemoEntry, MT_MINSIZE),
+		mtTable:     pickleNewMemoEntries(MT_MINSIZE),
 	}
 	return memo
+}
+
+// pickleMemoEntries recycles the entries of memo tables, by the log2 of
+// their size: C frees the entries of a table when a resize replaces them
+// and when the pickler goes, and its allocator gives the memory, still in
+// the cache, to the next table, which C's code zeroes. orochi: the
+// entries are zeroed when they come back, so that they keep no object.
+var pickleMemoEntries [17]sync.Pool
+
+// pickleNewMemoEntries returns the zeroed entries of a table of size
+// entries, a power of two.
+func pickleNewMemoEntries(size int) []PyMemoEntry {
+	if k := bits.TrailingZeros(uint(size)); k < len(pickleMemoEntries) {
+		if p, _ := pickleMemoEntries[k].Get().(*PyMemoEntry); p != nil {
+			return unsafe.Slice(p, size)
+		}
+	}
+	return make([]PyMemoEntry, size)
+}
+
+// pickleFreeMemoEntries recycles the entries of a table that no memo
+// table holds any more.
+func pickleFreeMemoEntries(table []PyMemoEntry) {
+	if k := bits.TrailingZeros(uint(len(table))); len(table) > 0 && k < len(pickleMemoEntries) {
+		clear(table)
+		pickleMemoEntries[k].Put(&table[0])
+	}
 }
 
 // PyMemoTable_Copy returns a copy of the memo table self.
@@ -624,7 +652,7 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 
 	/* Allocate new table. */
 	oldtable := self.mtTable
-	self.mtTable = make([]PyMemoEntry, newSize)
+	self.mtTable = pickleNewMemoEntries(newSize)
 	self.mtAllocated = newSize
 	self.mtMask = newSize - 1
 
@@ -639,6 +667,9 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 			newentry.meValue = oldentry.meValue
 		}
 	}
+
+	/* Deallocate the old table. */
+	pickleFreeMemoEntries(oldtable)
 }
 
 /* Returns NULL on failure, a pointer to the value otherwise. */
@@ -7417,9 +7448,11 @@ func _pickle_dump_impl(ts *ThreadState, module, obj, file, protocol Value,
 		goto error
 	}
 
+	pickleFreePrivateMemo(pickler)
 	return Py_None
 
 error:
+	pickleFreePrivateMemo(pickler)
 	return NULL
 }
 
@@ -7465,6 +7498,7 @@ func _pickle_dump(ts *ThreadState, module Value, args []Value, kwnames *TupleObj
 // _pickle_dumps_impl is _pickle.dumps().
 func _pickle_dumps_impl(ts *ThreadState, module, obj, protocol Value,
 	fixImports bool, bufferCallback Value) Value {
+	var result Value
 	state := _pickle_get_state(ts)
 	pickler := _Pickler_New(ts)
 
@@ -7484,10 +7518,23 @@ func _pickle_dumps_impl(ts *ThreadState, module, obj, protocol Value,
 		goto error
 	}
 
-	return _Pickler_GetString(ts, pickler)
+	result = _Pickler_GetString(ts, pickler)
+	pickleFreePrivateMemo(pickler)
+	return result
 
 error:
+	pickleFreePrivateMemo(pickler)
 	return NULL
+}
+
+// pickleFreePrivateMemo recycles the memo table of the pickler of dumps or
+// dump, which no other code holds, as Py_DECREF(pickler) frees it in C.
+func pickleFreePrivateMemo(pickler *PicklerObject) {
+	if memo := pickler.memo; memo != nil {
+		pickler.memo = nil
+		pickleFreeMemoEntries(memo.mtTable)
+		memo.mtTable = nil
+	}
 }
 
 var _pickle_dumps_parser = _PyArg_Parser{
