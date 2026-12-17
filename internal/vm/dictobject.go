@@ -1147,10 +1147,25 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 	// old one (cacheBuiltin) must not outlive it, whatever the caller does
 	// next.
 	noteDictMutation(mp)
+	dictkeys_release(oldkeys)
 
 	mp.maKeys.dkUsable -= numentries
 	mp.maKeys.dkNentries = numentries
 	return 0
+}
+
+// dictkeys_release empties keys, a table its dict has left, where CPython
+// frees it (dictkeys_decref, free_keys_object). orochi: an inline cache
+// filled before the dict left the table (cacheGlobal, cacheBuiltin,
+// cacheModuleAttr) still points into it, and would keep the keys and values
+// it held alive; every reader of a cached entry checks the table or the
+// dict's version first, and takes an empty entry for a miss.
+// Py_EMPTY_KEYS is shared and holds nothing.
+func dictkeys_release(keys *PyDictKeysObject) {
+	if keys == Py_EMPTY_KEYS {
+		return
+	}
+	clear(keys.dkEntries[:keys.dkNentries])
 }
 
 func dict_new_presized(minused int, unicode bool) Value {
@@ -1651,6 +1666,7 @@ func clear_lock_held(op Value) {
 	mp.maUsed = 0
 	mp.maKeys = Py_EMPTY_KEYS
 	noteDictMutation(mp)
+	dictkeys_release(oldkeys)
 }
 
 func _PyDict_Clear_LockHeld(op Value) {
@@ -2371,9 +2387,11 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
 				USABLE_FRACTION(DK_SIZE(okeys)/2) < other.maUsed) {
 			keys := clone_combined_dict_keys(other)
 
+			oldkeys := mp.maKeys
 			mp.maKeys = keys
 			mp.maUsed = other.maUsed
 			noteDictMutation(mp)
+			dictkeys_release(oldkeys)
 			return 0
 		}
 	}

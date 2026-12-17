@@ -158,6 +158,40 @@ print('shadow-restored', read_shadowed())
 // and runs its weak references' callbacks, as in CPython, whose
 // LOAD_ATTR_MODULE keeps the version of the module dict's keys and not the
 // module: the frame sweep drops the entry here.
+// TestNameCacheReleasesValues checks that the caches of global names do
+// not keep alive the values of a table that their dict has left, by a
+// resize or a clear: CPython frees the table, and its caches hold only its
+// version.
+func TestNameCacheReleasesValues(t *testing.T) {
+	checkSameAsCPython(t, `import gc, weakref
+class C: pass
+obj = C()
+w = weakref.ref(obj)
+obj
+for i in range(40):
+    globals()['g%d' % i] = i
+obj = None
+gc.collect()
+print('module level, resized', w() is None)
+src = 'def read():\n    return obj\n'
+for how in ('resized', 'cleared'):
+    ns = {}
+    exec(src, ns)
+    ns['obj'] = C()
+    w = weakref.ref(ns['obj'])
+    read = ns['read']
+    read()
+    if how == 'resized':
+        for i in range(40):
+            ns['g%d' % i] = i
+        ns['obj'] = None
+    else:
+        ns.clear()
+    gc.collect()
+    print('function, %s' % how, w() is None)
+`)
+}
+
 func TestModuleAttrCacheReleasesModule(t *testing.T) {
 	checkSameAsCPython(t, `import gc, sys, types, weakref
 def total(m):
