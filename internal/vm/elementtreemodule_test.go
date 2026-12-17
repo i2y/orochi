@@ -356,3 +356,50 @@ show(lambda: ET.Element('a', MyD(q=1)))
 show(lambda: ET.Element('a', **{'attrib': MyD(q=1), 'z': 2}))
 `)
 }
+
+// TestElementTreeSlices applies random insertions, removals, deletions and
+// slice assignments to the children of an Element: orochi and CPython end up
+// with the same children each time, including where both differ from a list.
+func TestElementTreeSlices(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, xml.etree.ElementTree as ET
+random.seed(12345)
+def tags(e): return ','.join(c.tag for c in e)
+n = 0
+for trial in range(3000):
+    e = ET.Element('r'); lst = []
+    for i in range(random.randint(0, 12)):
+        c = ET.Element('c%d' % i); e.append(c); lst.append(c)
+    op = random.choice(['del', 'set', 'setext', 'get', 'ins', 'rem', 'pop'])
+    def sl():
+        f = lambda: random.choice([None, random.randint(-15, 15)])
+        s = random.choice([None, 1, 2, 3, -1, -2, -3])
+        return slice(f(), f(), s)
+    try:
+        if op == 'del':
+            s = sl(); del e[s]; del lst[s]
+        elif op == 'set':
+            s = sl(); new = [ET.Element('n%d' % j) for j in range(random.randint(0, 6))]
+            e[s] = new; lst[s] = new
+        elif op == 'setext':
+            s = slice(random.choice([None, 0, 1, 5]), random.choice([None, 3, 7]), random.choice([2, 3, -1, -2]))
+            new = [ET.Element('x%d' % j) for j in range(random.randint(0, 6))]
+            e[s] = new; lst[s] = new
+        elif op == 'get':
+            s = sl(); r = e[s]; print([x.tag for x in r] == [x.tag for x in lst[s]])
+        elif op == 'ins':
+            k = random.randint(-15, 15); x = ET.Element('i'); e.insert(k, x); lst.insert(k, x)
+        elif op == 'rem':
+            if lst:
+                x = random.choice(lst); e.remove(x); lst.remove(x)
+        elif op == 'pop':
+            if lst:
+                k = random.randint(-len(lst), len(lst) - 1); del e[k]; del lst[k]
+    except ValueError as ex:
+        print(trial, op, 'ValueError', ex)
+    if tags(e) != ','.join(c.tag for c in lst): print('differs from list', trial, op)
+    print(trial, op, tags(e))
+    n += len(e)
+print('ok', n)
+`)
+}

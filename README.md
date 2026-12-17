@@ -476,8 +476,9 @@ the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
 `internal/vm/posixmodule.go`.
 
 These accelerator modules are absent, and the pure-Python fallbacks are used:
-`_elementtree`, `_zoneinfo`. `_datetime` is built in
-(`internal/vm/datetimemodule.go`, translated from `_datetimemodule.c`).
+`_zoneinfo`. `_datetime` and `_elementtree` are built in
+(`internal/vm/datetimemodule.go` and `internal/vm/elementtreemodule.go`,
+translated from `_datetimemodule.c` and `_elementtree.c`).
 
 `sqlite3` is included. It is CPython's `Modules/_sqlite` translated to Go over
 modernc.org/sqlite (SQLite 3.54.1). Loadable extensions and FTS3/FTS4 are not

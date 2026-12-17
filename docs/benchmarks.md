@@ -60,6 +60,10 @@ median. Each benchmark runs three times per implementation, alternating, one
 process at a time, and its time is the median of the three. The machine was
 otherwise idle. The two start-up rows (`python_startup`, `python_startup_no_site`)
 were run again later the same day, after changes that shortened the start-up.
+`xml_etree` was run again on its own after `_elementtree` became a Go
+translation (three runs per implementation: 1.48, where it was 3.52); the
+geometric means of the groups and of the totals that it affects were recomputed
+from the rounded ratios, not measured again.
 
 The groups are by where a program spends its time:
 
@@ -68,11 +72,11 @@ The groups are by where a program spends its time:
 | Small Python programs | 24 | 1.10 | 7 | `pidigits` 0.39, `spectral_norm` 0.55, `nbody` 0.67, `richards` 0.78, `float` 0.96, `chaos` 1.02, `go` 1.06, `raytrace` 1.11, `generators` 1.41 |
 | asyncio | 19 | 1.17 | 4 | `async_tree_cpu_io_mixed` 0.90, `async_tree_io` 1.02, `async_tree` 1.16, `asyncio_websockets` 1.37, `asyncio_tcp` 1.65, `async_generators` 1.86 |
 | Python applications and libraries | 25 | 1.48 | 0 | `tomli_loads` 1.24, `html5lib` 1.31, `networkx` 1.36, `django_template` 1.40, `docutils` 1.47, `genshi` 1.68, `sympy` 1.70 |
-| Work in CPython's C modules, which orochi has as Go translations (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`, `binascii`), and the collector (`gc_traversal`) | 14 | 1.87 | 0 | `base64` 1.19, `json_dumps` 1.36, `regex_dna` 1.42, `json_loads` 1.80, `pickle` 1.86, `regex_v8` 2.01, `telco` 2.29, `sqlite_synth` 3.19 |
-| Different code on the two sides: extension modules that only CPython loads (`coverage`, `sqlalchemy_declarative`, `sphinx`, `yaml`, `mako`, `tornado_http`), `asyncio_tcp_ssl`, whose TLS is OpenSSL's in CPython and Go's `crypto/tls` in orochi, and `xml_etree`, which CPython runs on its C `_elementtree` | 8 | 2.13 | 0 | `yaml` 1.15, `mako` 1.35, `tornado_http` 1.68, `asyncio_tcp_ssl` 1.78, `xml_etree` 3.52, `coverage` 7.62 |
+| Work in CPython's C modules, which orochi has as Go translations (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`, `binascii`, `_elementtree`), and the collector (`gc_traversal`) | 15 | 1.84 | 0 | `base64` 1.19, `json_dumps` 1.36, `regex_dna` 1.42, `xml_etree` 1.48, `json_loads` 1.80, `pickle` 1.86, `regex_v8` 2.01, `telco` 2.29, `sqlite_synth` 3.19 |
+| Different code on the two sides: extension modules that only CPython loads (`coverage`, `sqlalchemy_declarative`, `sphinx`, `yaml`, `mako`, `tornado_http`), `asyncio_tcp_ssl`, whose TLS is OpenSSL's in CPython and Go's `crypto/tls` in orochi | 7 | 1.98 | 0 | `yaml` 1.15, `mako` 1.35, `tornado_http` 1.68, `asyncio_tcp_ssl` 1.78, `coverage` 7.62 |
 
 Of the 99 benchmarks selected, 92 ran on both implementations. The geometric
-mean of the 92 is 1.39, of the 84 that run the same code on both (all but the
+mean of the 92 is 1.38, of the 85 that run the same code on both (all but the
 last group) 1.33, and of the 68 that run Python code (the first three groups)
 1.25. Of the 7 that failed, two need a C extension (`dask` psutil, `fastapi`
 pydantic_core), one `_ctypes` (`xdsl`), one a dependency that could not be
@@ -84,9 +88,9 @@ Every benchmark by group:
 - Small Python programs: `pidigits` 0.39, `spectral_norm` 0.55, `nbody` 0.67, `richards` 0.78, `richards_super` 0.81, `unpack_sequence` 0.91, `float` 0.96, `chaos` 1.02, `fannkuch` 1.04, `go` 1.06, `pyflate` 1.08, `raytrace` 1.11, `hexiom` 1.24, `bpe_tokeniser` 1.28, `nqueens` 1.35, `deltablue` 1.36, `generators` 1.41, `meteor_contest` 1.43, `mdp` 1.44, `coroutines` 1.44, `unpickle_pure_python` 1.53, `comprehensions` 1.57, `pickle_pure_python` 1.61, `scimark` 1.75
 - asyncio: `async_tree_cpu_io_mixed` 0.90, `async_tree_cpu_io_mixed_tg` 0.93, `async_tree_io_tg` 0.95, `async_tree_eager_io_tg` 0.98, `async_tree_eager_cpu_io_mixed_tg` 1.00, `async_tree_io` 1.02, `async_tree_memoization_tg` 1.02, `async_tree_eager_io` 1.03, `async_tree_memoization` 1.06, `async_tree_eager_cpu_io_mixed` 1.07, `async_tree_eager_memoization_tg` 1.11, `async_tree_tg` 1.16, `async_tree` 1.16, `async_tree_eager_tg` 1.25, `async_tree_eager_memoization` 1.34, `asyncio_websockets` 1.37, `asyncio_tcp` 1.65, `async_generators` 1.86, `async_tree_eager` 1.96
 - Python applications and libraries: `networkx_k_core` 1.17, `tomli_loads` 1.24, `concurrent_imap` 1.25, `sqlglot_v2_parse` 1.26, `sqlglot_v2_transpile` 1.28, `html5lib` 1.31, `argparse_subparsers` 1.31, `pathlib` 1.34, `pprint` 1.35, `networkx` 1.36, `django_template` 1.40, `networkx_connected_components` 1.46, `docutils` 1.47, `sqlglot_v2_optimize` 1.49, `argparse` 1.50, `sqlglot_v2` 1.52, `chameleon` 1.55, `regex_compile` 1.60, `2to3` 1.68, `genshi` 1.68, `sympy` 1.70, `dulwich_log` 1.80, `deepcopy` 1.84, `typing_runtime_protocols` 1.94, `logging` 1.96
-- Work in CPython's C modules and the collector: `base64` 1.19, `json_dumps` 1.36, `regex_dna` 1.42, `json_loads` 1.80, `regex_effbot` 1.81, `pickle_list` 1.84, `pickle` 1.86, `gc_traversal` 1.88, `regex_v8` 2.01, `unpickle` 2.04, `unpickle_list` 2.09, `pickle_dict` 2.19, `telco` 2.29, `sqlite_synth` 3.19
+- Work in CPython's C modules and the collector: `base64` 1.19, `json_dumps` 1.36, `regex_dna` 1.42, `xml_etree` 1.48, `json_loads` 1.80, `regex_effbot` 1.81, `pickle_list` 1.84, `pickle` 1.86, `gc_traversal` 1.88, `regex_v8` 2.01, `unpickle` 2.04, `unpickle_list` 2.09, `pickle_dict` 2.19, `telco` 2.29, `sqlite_synth` 3.19
 - Start-up: `python_startup` 1.03, `python_startup_no_site` 1.28
-- Different code on the two sides: `yaml` 1.15, `mako` 1.35, `sphinx` 1.49, `tornado_http` 1.68, `asyncio_tcp_ssl` 1.78, `sqlalchemy_declarative` 2.30, `xml_etree` 3.52, `coverage` 7.62
+- Different code on the two sides: `yaml` 1.15, `mako` 1.35, `sphinx` 1.49, `tornado_http` 1.68, `asyncio_tcp_ssl` 1.78, `sqlalchemy_declarative` 2.30, `coverage` 7.62
 
 ## Start-up and memory
 
