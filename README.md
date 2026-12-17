@@ -67,12 +67,12 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
-  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.05 for 14_try_except and 18_fannkuch; geometric mean 0.62. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
+  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.07 for 14_try_except; geometric mean 0.62. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 88 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.17, asyncio 1.20, Python applications and libraries 1.60, work in C modules 1.92, start-up 1.33, different code on the two sides 2.45. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.17, Python applications and libraries 1.48, work in C modules 1.87, start-up 1.44, different code on the two sides 2.13. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 Each value is orochi's time divided by CPython 3.14.6's on the same machine.
@@ -81,22 +81,27 @@ Lower is faster: below 1, orochi is faster than CPython.
 - **`bench/`**, 21 small CPU-bound programs: geometric mean 0.62, and orochi
   is faster on 19 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.17 of CPython's
-  time, asyncio programs at 1.20, Python applications and libraries at 1.60,
+- **pyperformance 1.14.0**: small Python programs run at 1.10 of CPython's
+  time, asyncio programs at 1.17, Python applications and libraries at 1.48,
   and programs whose work is in CPython's C modules (Go translations in
-  orochi) at 1.92. Over the 82 benchmarks that run the same code on both, the
-  geometric mean is 1.41. The six in the last group run different code on the
-  two sides, such as C extensions that only CPython loads.
-- **Start-up and memory**: `orochi -I -S -c pass` takes about 16 ms, against
-  12 ms, and an empty process about 33 MB of memory, against 15 MB. The
+  orochi) at 1.87. Over the 84 benchmarks that run the same code on both, the
+  geometric mean is 1.34. The eight in the last group run different code on
+  the two sides, such as C extensions that only CPython loads.
+- **Interpreters in parallel**: interpreters that one Go program opens with
+  `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.91
+  times the work of one with two, 3.62 times with four and 7.00 times with
+  eight. Separate processes do 1.99, 3.74 and 7.30 times, so sharing a
+  process costs eight interpreters 3%.
+- **Start-up and memory**: `orochi -I -S -c pass` takes about 17 ms, against
+  11 ms, and an empty process about 38 MB of memory, against 15 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
-- **Slowest operations**: calls with `**kwargs` (about 3x), creating small
-  tuples (2.2x), loads and stores of instance attributes (2.0 to 2.7x), and
-  methods on instances with a real `__dict__` (3.3x). Allocation in Go costs
-  more than CPython's free lists.
+- **Slowest operations**: calls with `**kwargs` (about 3x), comprehensions of
+  a few elements (2x for lists and dicts, 2.8x for sets), creating small
+  tuples (1.8x), and loads and stores of instance attributes (1.5 to 1.7x).
+  Allocation in Go costs more than CPython's free lists.
 
-Measured on 2026-12-16: Apple M4 Max, macOS 27.0.1, go1.27.0, against CPython
+Measured on 2026-12-17: Apple M4 Max, macOS 27.0.1, go1.27.0, against CPython
 3.14.6 from Homebrew (built with PGO and LTO). See
 [docs/benchmarks.md](docs/benchmarks.md) for the method, the environment and
 every result.

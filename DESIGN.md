@@ -15,8 +15,8 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
 - **Pure Go.** No cgo, no assembly. Every Go target.
 - **Cheap interpreters.** The goal is that creating an interpreter costs microseconds and tens of
   KiB, that calls between Go and Python cost nanoseconds, and that many interpreters run on many
-  goroutines. This is met in part: interpreters run in parallel, but starting one takes about
-  16 ms (docs/go-api.md). A host function called from a Python loop costs
+  goroutines. This is met in part: interpreters run in parallel, eight of them doing seven times
+  the work of one (docs/benchmarks.md), but starting one takes about 17 ms (docs/go-api.md). A host function called from a Python loop costs
   48 ns and `Thread.Call` of a Python function 37 ns (2026-12-14).
 - **Bounded execution.** The goal is that a context.Context cancels running code and that
   per-interpreter budgets bound memory, instructions and stack depth. Not implemented yet: the
@@ -954,7 +954,7 @@ scan generation, and the scan release is a subtraction and a generation incremen
   (`tools/gen-frozen-code`) writes `internal/frozen/frozen_code.go`, which is committed because
   `go build` does not run `go generate`. Start-up unmarshals the data without the verifier that
   `marshal.loads` runs (see marshal below), since it is part of the executable, and that
-  removes most of start-up (`-c pass` took 109.5 ms with the frozen modules compiled from source at every start, and takes about 16 ms now). The generated file records a fingerprint of the bytecode format (the
+  removes most of start-up (`-c pass` took 109.5 ms with the frozen modules compiled from source at every start, and takes about 17 ms now). The generated file records a fingerprint of the bytecode format (the
   magic number and the number, name and operand roles of every operation); the runtime uses the
   data only when it equals its own, and otherwise compiles the sources, so a build that forgot to
   regenerate runs slowly rather than running stale bytecode. `TestFrozenCodeGenerated` fails,
