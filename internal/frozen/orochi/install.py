@@ -1,0 +1,520 @@
+"""Install the packages of a pylock.toml file (PEP 751).
+
+    python -m orochi.install [options] [pylock.toml]
+
+The lock file decides the packages: there is no resolver. The packages
+install into the environment of the interpreter that runs this module, as
+pip installs them, or into --target DIR. Wheels only, unless --allow-sdist:
+a pure wheel (py3-none-any, or py3-none-<platform>) chosen in the order of
+the tags of this interpreter; an sdist then goes to the environment's pip.
+The sha256 of every archive is checked, and archives are kept in a cache
+keyed by their hash.
+
+The selection (markers, extras, dependency groups, tags) is packaging's
+(orochi._packaging, packaging 26.2, as pip 26.1.2 vendors it); the work is
+done by the built-in module _orochi_install, in Go.
+"""
+
+import os
+import sys
+
+_PROG = "orochi.install"
+
+
+class _Error(Exception):
+    pass
+
+
+def _parse_args(argv):
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog=f"{os.path.basename(sys.executable) or 'python'} -m orochi.install",
+        description="Install the packages of a pylock.toml file (PEP 751) "
+        "into this environment.",
+    )
+    parser.add_argument(
+        "lockfile", nargs="?", default="pylock.toml",
+        help="the lock file (default: pylock.toml)",
+    )
+    parser.add_argument(
+        "--target", metavar="DIR",
+        help="install into DIR instead of the environment",
+    )
+    parser.add_argument(
+        "--extras", action="append", default=[], metavar="EXTRA[,EXTRA...]",
+        help="extras of the lock to install (repeatable)",
+    )
+    groups = parser.add_mutually_exclusive_group()
+    groups.add_argument(
+        "--group", action="append", default=[], metavar="GROUP[,GROUP...]",
+        help="dependency groups to install besides the default groups "
+        "(repeatable)",
+    )
+    groups.add_argument(
+        "--only-group", action="append", default=[], metavar="GROUP[,GROUP...]",
+        help="install these dependency groups instead of the default groups "
+        "(repeatable)",
+    )
+    parser.add_argument(
+        "--no-compile", action="store_true",
+        help="do not compile the Python files to bytecode",
+    )
+    parser.add_argument(
+        "--offline", action="store_true",
+        help="use only the archives of the cache",
+    )
+    parser.add_argument(
+        "--cache-dir", metavar="DIR",
+        help="the cache of archives (default: the user cache directory "
+        "of orochi)",
+    )
+    parser.add_argument(
+        "--no-cache", action="store_true",
+        help="neither read nor fill the cache",
+    )
+    parser.add_argument(
+        "--allow-sdist", action="store_true",
+        help="build a package that has no usable wheel from its sdist, "
+        "with the environment's pip",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="print what would be installed, and change nothing",
+    )
+    parser.add_argument(
+        "-q", "--quiet", action="store_true",
+        help="print nothing but errors",
+    )
+    parser.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="print a line for each package",
+    )
+    args = parser.parse_args(argv)
+    if args.offline and args.no_cache:
+        parser.error("--offline needs the cache: it cannot go with --no-cache")
+    return args
+
+
+def _split(values):
+    out = []
+    for value in values:
+        out.extend(v.strip() for v in value.split(",") if v.strip())
+    return out
+
+
+def _running_under_virtualenv():
+    return sys.prefix != getattr(sys, "base_prefix", sys.prefix) or hasattr(
+        sys, "real_prefix"
+    )
+
+
+def _scheme(target):
+    """The directories of the installation, as pip's get_scheme()."""
+    import sysconfig
+
+    python_xy = f"python{sys.version_info[0]}.{sys.version_info[1]}"
+    if target is not None:
+        # pip --target installs with the home scheme into a temporary
+        # directory, then moves the library directory's contents and the
+        # other directories into the target: that layout is made directly.
+        home = os.path.abspath(target)
+        keys = ["installed_base", "base", "installed_platbase", "platbase",
+                "prefix", "exec_prefix"]
+        if sysconfig.get_config_var("userbase") is not None:
+            keys.append("userbase")
+        paths = sysconfig.get_paths(
+            scheme=sysconfig.get_preferred_scheme("home"),
+            vars={k: home for k in keys},
+        )
+        if _running_under_virtualenv():
+            paths["include"] = os.path.join(home, "include", "site", python_xy)
+        return {
+            "purelib": home,
+            "platlib": home,
+            "scripts": paths["scripts"],
+            "data": paths["data"],
+            "headers": paths["include"],
+        }, home
+    paths = sysconfig.get_paths(scheme=sysconfig.get_preferred_scheme("prefix"))
+    if _running_under_virtualenv():
+        paths["include"] = os.path.join(sys.prefix, "include", "site", python_xy)
+        prefix = os.path.realpath(sys.prefix)
+    else:
+        prefix = ""
+        marker = os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")
+        if os.path.isfile(marker):
+            raise _Error(
+                "this environment is externally managed (PEP 668): make a "
+                "virtual environment (orochi -m venv .venv) or use --target"
+            )
+    return {
+        "purelib": paths["purelib"],
+        "platlib": paths["platlib"],
+        "scripts": paths["scripts"],
+        "data": paths["data"],
+        "headers": paths["include"],
+    }, prefix
+
+
+def _file_name(dist):
+    name = getattr(dist, "name", None)
+    if name:
+        return name
+    location = dist.path if dist.path is not None else dist.url
+    return location.replace("\\", "/").rstrip("/").rpartition("/")[2].split("?")[0].split("#")[0]
+
+
+def _plan(lock, lock_path, args, tags):
+    """The packages to install: one dict for each, in the lock's order."""
+    from orochi._packaging import pylock
+    from orochi._packaging.utils import (
+        canonicalize_name, parse_sdist_filename, parse_wheel_filename,
+    )
+
+    extras = _split(args.extras)
+    known = {canonicalize_name(e) for e in (lock.extras or [])}
+    for extra in extras:
+        if canonicalize_name(extra) not in known:
+            raise _Error(f"the lock file has no extra {extra!r}")
+    if args.group or args.only_group:
+        wanted = _split(args.only_group or args.group)
+        known = {canonicalize_name(g) for g in
+                 list(lock.dependency_groups or []) + list(lock.default_groups or [])}
+        for group in wanted:
+            if canonicalize_name(group) not in known:
+                raise _Error(f"the lock file has no dependency group {group!r}")
+        if args.only_group:
+            groups = wanted
+        else:
+            groups = list(lock.default_groups or []) + wanted
+    else:
+        groups = None  # the default groups
+    try:
+        selected = list(lock.select(tags=tags, extras=extras,
+                                    dependency_groups=groups))
+    except pylock.PylockSelectError as e:
+        raise _Error(str(e)) from None
+
+    lock_dir = os.path.dirname(os.path.abspath(lock_path))
+    plan = []
+    missing = []
+    for package, dist in selected:
+        if isinstance(dist, (pylock.PackageVcs, pylock.PackageDirectory)):
+            kind = "vcs" if isinstance(dist, pylock.PackageVcs) else "directory"
+            raise _Error(
+                f"{package.name}: orochi.install does not install {kind} "
+                f"sources; install it with pip"
+            )
+        filename = _file_name(dist)
+        direct_url = ""
+        if isinstance(dist, pylock.PackageArchive):
+            if dist.subdirectory:
+                raise _Error(f"{package.name}: archives with a subdirectory "
+                             f"are not supported; install it with pip")
+            kind = "wheel" if filename.endswith(".whl") else "sdist"
+        elif isinstance(dist, pylock.PackageWheel):
+            kind = "wheel"
+        else:
+            kind = "sdist"
+        version = package.version
+        if kind == "wheel":
+            try:
+                _, wheel_version, _, wheel_tags = parse_wheel_filename(filename)
+            except Exception as e:
+                raise _Error(f"{package.name}: invalid wheel file name "
+                             f"{filename!r}: {e}") from None
+            if isinstance(dist, pylock.PackageArchive) and not (wheel_tags & set(tags)):
+                raise _Error(f"{package.name}: {filename} is not a supported "
+                             f"wheel for this interpreter")
+            if version is None:
+                version = wheel_version
+        elif version is None and kind == "sdist":
+            try:
+                version = parse_sdist_filename(filename)[1]
+            except Exception:
+                version = None
+        if kind == "sdist" and not args.allow_sdist:
+            missing.append(f"{package.name} {version or ''}".rstrip())
+        sha256 = dist.hashes.get("sha256")
+        if not sha256:
+            raise _Error(f"{package.name}: the lock file gives no sha256 "
+                         f"for {filename}")
+        path = url = None
+        if dist.path is not None:
+            path = dist.path
+            if not os.path.isabs(path):
+                path = os.path.join(lock_dir, path)
+        else:
+            url = dist.url
+        if isinstance(dist, pylock.PackageArchive) and kind == "wheel":
+            import json
+            # pip's DirectUrl.to_json() of the archive's URL and hash.
+            from urllib.request import pathname2url
+            location = url if url is not None else "file://" + pathname2url(path)
+            direct_url = json.dumps({
+                "archive_info": {"hash": f"sha256={sha256}",
+                                 "hashes": {"sha256": sha256}},
+                "url": location,
+            }, sort_keys=True)
+        plan.append({
+            "name": package.name,
+            "version": str(version) if version is not None else "",
+            "kind": kind,
+            "filename": filename,
+            "url": url or "",
+            "path": path or "",
+            "size": dist.size,
+            "sha256": sha256,
+            "direct_url": direct_url,
+            "requested": True,
+            "archive": isinstance(dist, pylock.PackageArchive),
+        })
+    if missing:
+        raise _Error(
+            "no wheel of the lock file installs on this interpreter for: "
+            + ", ".join(missing)
+            + ". orochi runs pure-Python wheels only; --allow-sdist builds "
+            "these from their sdists with pip"
+        )
+    return plan
+
+
+def _same_version(a, b):
+    from orochi._packaging.version import InvalidVersion, Version
+
+    try:
+        return Version(a) == Version(b)
+    except InvalidVersion:
+        return a == b
+
+
+def _human(n):
+    for unit in ("B", "kB", "MB", "GB"):
+        if n < 1000 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1000
+
+
+def _build_sdists(sdists, args, out):
+    import subprocess
+    import tempfile
+
+    for item in sdists:
+        with tempfile.TemporaryDirectory(prefix="orochi-install-") as tmp:
+            links = os.path.join(tmp, "links")
+            os.mkdir(links)
+            local = os.path.join(links, item["filename"])
+            try:
+                os.link(item["file"], local)
+            except OSError:
+                import shutil
+                shutil.copyfile(item["file"], local)
+            # A page of links whose link has the hash: pip prefers a
+            # candidate whose hash it knows, so a plain directory would lose
+            # to the index's copy of the same file.
+            page = os.path.join(links, "index.html")
+            from html import escape
+            from urllib.parse import quote
+            with open(page, "w", encoding="utf-8") as f:
+                f.write(f'<a href="{escape(quote(item["filename"]))}'
+                        f'#sha256={item["sha256"]}">{escape(item["filename"])}</a>\n')
+            req = os.path.join(tmp, "requirements.txt")
+            with open(req, "w", encoding="utf-8") as f:
+                f.write(f"{item['name']}=={item['version']} "
+                        f"--hash=sha256:{item['sha256']}\n")
+            cmd = [sys.executable, "-m", "pip", "install", "--no-deps",
+                   "--disable-pip-version-check", "--no-input",
+                   "--find-links", page, "-r", req]
+            if args.target is not None:
+                cmd += ["--target", os.path.abspath(args.target), "--upgrade"]
+            if args.no_compile:
+                cmd.append("--no-compile")
+            if args.offline:
+                cmd.append("--no-index")
+            if args.no_cache:
+                cmd.append("--no-cache-dir")
+            if not args.verbose:
+                cmd.append("-q")
+            if subprocess.run(cmd).returncode != 0:
+                raise _Error(f"{item['name']}: pip failed to build and "
+                             f"install {item['filename']}")
+        out.append(item)
+
+
+def main(argv=None):
+    import time
+
+    start = time.perf_counter()
+    args = _parse_args(argv)
+    try:
+        return _main(args, start)
+    except _Error as e:
+        print(f"{_PROG}: error: {e}", file=sys.stderr)
+        return 1
+
+
+def _main(args, start):
+    import json
+    import time
+    import tomllib
+
+    import _orochi_install
+    from orochi._packaging import pylock
+    from orochi._packaging.tags import sys_tags
+
+    try:
+        with open(args.lockfile, "rb") as f:
+            data = tomllib.load(f)
+    except OSError as e:
+        raise _Error(f"cannot read {args.lockfile}: {e.strerror or e}") from None
+    except tomllib.TOMLDecodeError as e:
+        raise _Error(f"{args.lockfile} is not valid TOML: {e}") from None
+    try:
+        lock = pylock.Pylock.from_dict(data)
+    except pylock.PylockValidationError as e:
+        raise _Error(f"{args.lockfile} is not a valid lock file: {e}") from None
+
+    if not sys.executable:
+        raise _Error("sys.executable is empty: the interpreter's path is unknown")
+    scheme, prefix = _scheme(args.target)
+    tags = list(sys_tags())
+    plan = _plan(lock, args.lockfile, args, tags)
+
+    found = json.loads(_orochi_install.find_installed(json.dumps({
+        "dirs": [scheme["purelib"], scheme["platlib"]],
+        "names": [p["name"] for p in plan],
+    })))
+    if "error" in found:
+        raise _Error(found["error"])
+    found = found["found"]
+    todo, kept = [], []
+    from orochi._packaging.utils import canonicalize_name
+    for p in plan:
+        old = found.get(canonicalize_name(p["name"]))
+        if old is not None and p["version"] and _same_version(old["version"], p["version"]):
+            kept.append(p)
+            continue
+        p["replace"] = old if p["kind"] == "wheel" else None
+        p["old_version"] = old["version"] if old is not None else None
+        todo.append(p)
+
+    if args.dry_run:
+        if not args.quiet:
+            for p in kept:
+                print(f"  = {p['name']} {p['version']} (already installed)")
+            for p in todo:
+                how = (f"{p['filename']}" if p["kind"] == "wheel"
+                       else f"pip builds it from {p['filename']}")
+                if p["old_version"] is not None:
+                    print(f"  ~ {p['name']} {p['old_version']} -> {p['version']} ({how})")
+                else:
+                    print(f"  + {p['name']} {p['version']} ({how})")
+            print(f"Would install {len(todo)} packages; "
+                  f"{len(kept)} already installed")
+        return 0
+
+    sdists = [p for p in todo if p["kind"] == "sdist"]
+    if sdists:
+        import importlib.util
+        if importlib.util.find_spec("pip") is None:
+            raise _Error(
+                "building " + ", ".join(p["name"] for p in sdists)
+                + " from sdists needs pip, which this environment does not "
+                "have (python -m ensurepip installs it)"
+            )
+
+    import tempfile
+    import warnings
+
+    environ = os.environ
+    umask = os.umask(0)
+    os.umask(umask)
+    request = {
+        "scheme": scheme,
+        "prefix": prefix,
+        "executable": sys.executable,
+        "umask": umask,
+        "cache_dir": "" if args.no_cache else os.path.abspath(args.cache_dir) if args.cache_dir else "",
+        "no_cache": args.no_cache,
+        "tmp_dir": tempfile.gettempdir(),
+        "offline": args.offline,
+        "jobs": 0,
+        "compile": not args.no_compile,
+        "cache_tag": sys.implementation.cache_tag,
+        "optimization_tag": str(sys.flags.optimize) if sys.flags.optimize else "",
+        "pycache_prefix": sys.pycache_prefix or "",
+        "checked_hash_pycs": bool(environ.get("SOURCE_DATE_EPOCH")),
+        "py_major": str(sys.version_info[0]),
+        "py_major_minor": f"{sys.version_info[0]}.{sys.version_info[1]}",
+        "ensurepip_options": environ.get("ENSUREPIP_OPTIONS", ""),
+        "ensurepip_options_set": "ENSUREPIP_OPTIONS" in environ,
+        "packages": todo,
+        "fail_package": environ.get("_OROCHI_INSTALL_FAIL_PACKAGE", ""),
+        "fail_after": int(environ.get("_OROCHI_INSTALL_FAIL_AFTER", "-1")),
+    }
+    if not todo:
+        if not args.quiet:
+            print(f"Nothing to install: {len(kept)} packages are already installed")
+        return 0
+    with warnings.catch_warnings():
+        # pip compiles with the warnings ignored.
+        warnings.simplefilter("ignore")
+        result = json.loads(_orochi_install.run(json.dumps(request)))
+    done = result.get("packages") or []
+    for r in done:
+        for w in r.get("warnings") or []:
+            if not args.quiet:
+                print(f"{_PROG}: warning: {r['name']}: {w}", file=sys.stderr)
+    if result.get("error"):
+        installed = [r for r in done if r.get("status") == "installed"]
+        if installed:
+            print(f"{_PROG}: installed before the error: "
+                  + ", ".join(f"{r['name']} {r['version']}" for r in installed),
+                  file=sys.stderr)
+        raise _Error(result["error"])
+
+    by_name = {p["name"]: p for p in todo}
+    built = []
+    to_build = []
+    for r in done:
+        if r["status"] == "fetched":
+            p = by_name[r["name"]]
+            to_build.append(dict(p, file=r["file"]))
+    try:
+        if to_build:
+            _build_sdists(to_build, args, built)
+    finally:
+        if result.get("sdist_dir"):
+            import shutil
+            shutil.rmtree(result["sdist_dir"], ignore_errors=True)
+
+    elapsed = time.perf_counter() - start
+    if not args.quiet:
+        if args.verbose:
+            for p in kept:
+                print(f"  = {p['name']} {p['version']} (already installed)")
+            for r in done:
+                p = by_name[r["name"]]
+                if r["status"] == "fetched":
+                    how = f"built by pip from {p['filename']}"
+                elif r.get("cached"):
+                    how = "from the cache"
+                elif r.get("downloaded"):
+                    how = f"downloaded, {_human(r['downloaded'])}"
+                else:
+                    how = "from " + p["path"]
+                if p["old_version"] is not None:
+                    print(f"  ~ {p['name']} {p['old_version']} -> {p['version']} ({how})")
+                else:
+                    print(f"  + {p['name']} {p['version']} ({how})")
+        n = len(done)
+        line = f"Installed {n} package{'s' if n != 1 else ''} in {elapsed:.2f}s"
+        if kept:
+            line += f"; {len(kept)} already installed"
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

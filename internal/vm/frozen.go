@@ -37,7 +37,7 @@ type FrozenModuleSpec struct {
 // which is frozen into the executable without being importable.
 func FrozenModuleSpecsForGeneration() []FrozenModuleSpec {
 	var out []FrozenModuleSpec
-	for _, table := range [][]_frozen{bootstrap_modules, stdlib_modules, test_modules} {
+	for _, table := range [][]_frozen{bootstrap_modules, stdlib_modules, test_modules, orochi_modules} {
 		for _, m := range table {
 			out = append(out, FrozenModuleSpec{m.name, m.source, m.frozenid, m.isPackage})
 		}
@@ -105,6 +105,31 @@ var (
 	_PyImport_FrozenTest      = test_modules
 )
 
+// orochi_modules is the package orochi (internal/frozen/orochi), which
+// exists only frozen: orochi.install, the installer of pylock.toml files,
+// and the copy of packaging it uses. orochi is an application of the runtime
+// that declares its own frozen modules, so they are PyImport_FrozenModules
+// (below), which CPython looks up before the frozen modules of the standard
+// library and whatever -X frozen_modules says, and lists in
+// _imp._frozen_module_names(). Their aliases have no original name, as
+// __hello_only__'s, so their specs have no file in the standard library.
+var orochi_modules = []_frozen{
+	{"orochi", "orochi/__init__.py", "orochi", true},
+	{"orochi.install", "orochi/install.py", "orochi.install", false},
+	{"orochi._packaging", "orochi/_packaging/__init__.py", "orochi._packaging", true},
+	{"orochi._packaging._elffile", "orochi/_packaging/_elffile.py", "orochi._packaging._elffile", false},
+	{"orochi._packaging._manylinux", "orochi/_packaging/_manylinux.py", "orochi._packaging._manylinux", false},
+	{"orochi._packaging._musllinux", "orochi/_packaging/_musllinux.py", "orochi._packaging._musllinux", false},
+	{"orochi._packaging._parser", "orochi/_packaging/_parser.py", "orochi._packaging._parser", false},
+	{"orochi._packaging._tokenizer", "orochi/_packaging/_tokenizer.py", "orochi._packaging._tokenizer", false},
+	{"orochi._packaging.markers", "orochi/_packaging/markers.py", "orochi._packaging.markers", false},
+	{"orochi._packaging.pylock", "orochi/_packaging/pylock.py", "orochi._packaging.pylock", false},
+	{"orochi._packaging.specifiers", "orochi/_packaging/specifiers.py", "orochi._packaging.specifiers", false},
+	{"orochi._packaging.tags", "orochi/_packaging/tags.py", "orochi._packaging.tags", false},
+	{"orochi._packaging.utils", "orochi/_packaging/utils.py", "orochi._packaging.utils", false},
+	{"orochi._packaging.version", "orochi/_packaging/version.py", "orochi._packaging.version", false},
+}
+
 var aliases = []_module_alias{
 	{"_frozen_importlib", origName("importlib._bootstrap")},
 	{"_frozen_importlib_external", origName("importlib._bootstrap_external")},
@@ -114,6 +139,20 @@ var aliases = []_module_alias{
 	{"__phello__.__init__", origName("<__phello__")},
 	{"__phello__.ham.__init__", origName("<__phello__.ham")},
 	{"__hello_only__", nil},
+	{"orochi", nil},
+	{"orochi.install", nil},
+	{"orochi._packaging", nil},
+	{"orochi._packaging._elffile", nil},
+	{"orochi._packaging._manylinux", nil},
+	{"orochi._packaging._musllinux", nil},
+	{"orochi._packaging._parser", nil},
+	{"orochi._packaging._tokenizer", nil},
+	{"orochi._packaging.markers", nil},
+	{"orochi._packaging.pylock", nil},
+	{"orochi._packaging.specifiers", nil},
+	{"orochi._packaging.tags", nil},
+	{"orochi._packaging.utils", nil},
+	{"orochi._packaging.version", nil},
 }
 
 // _PyImport_FrozenAliases are the aliases of the frozen modules.
@@ -122,4 +161,5 @@ var _PyImport_FrozenAliases = aliases
 // PyImport_FrozenModules is the collection of frozen modules that an
 // embedding application sets, nil for none: CPython's
 // PyImport_FrozenModules, which is looked up before the others.
-var PyImport_FrozenModules []_frozen
+// orochi: the modules of the package orochi (orochi_modules).
+var PyImport_FrozenModules = orochi_modules

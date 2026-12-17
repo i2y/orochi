@@ -107,7 +107,7 @@ func TestImpFrozen(t *testing.T) {
 			return impSlice(ts, impCall(ts, imp, "find_frozen", []Value{ustr("__phello__"), Py_True}, "withdata"), 1, 3)
 		}},
 		exprCase{"_imp._frozen_module_names()", func() Value {
-			return impCall(ts, imp, "_frozen_module_names", nil)
+			return frozenNamesOfCPython(ts, impCall(ts, imp, "_frozen_module_names", nil))
 		}},
 		exprCase{"_imp.find_frozen()", func() Value {
 			return impCall(ts, imp, "find_frozen", nil)
@@ -188,7 +188,7 @@ func TestImpFrozenOff(t *testing.T) {
 	}
 	cases = append(cases,
 		exprCase{"_imp._frozen_module_names()", func() Value {
-			return impCall(ts, imp, "_frozen_module_names", nil)
+			return frozenNamesOfCPython(ts, impCall(ts, imp, "_frozen_module_names", nil))
 		}},
 		exprCase{"_imp.get_frozen_object('__hello__')", func() Value {
 			return impCall(ts, imp, "get_frozen_object", []Value{ustr("__hello__")})
@@ -1260,4 +1260,49 @@ func pyStrList(names []string) string {
 	}
 	b.WriteByte(']')
 	return b.String()
+}
+
+// frozenNamesOfCPython returns the list names of _imp._frozen_module_names()
+// without the modules of PyImport_FrozenModules, which orochi declares as
+// an application of CPython would (the package orochi; see frozen.go) and
+// CPython's python3 lacks.
+func frozenNamesOfCPython(ts *ThreadState, names Value) Value {
+	if names.IsNULL() {
+		return names
+	}
+	own := map[string]bool{}
+	for _, m := range PyImport_FrozenModules {
+		own[m.name] = true
+	}
+	out := PyList_New(0)
+	for _, item := range asList(names).ObItem {
+		if !own[asStr(item).goString()] {
+			PyList_Append(ts, out.value(), item)
+		}
+	}
+	return out.value()
+}
+
+// TestImpFrozenOrochi checks the frozen package orochi, which is frozen
+// only (it has no source in the standard library, so its origname is None,
+// as that of __hello_only__): it stays frozen with
+// -X frozen_modules=off, as PyImport_FrozenModules does in CPython.
+func TestImpFrozenOrochi(t *testing.T) {
+	ts, imp := newImpTestState(t)
+	for _, override := range []int64{0, -1} {
+		mustOK(t, ts, impCall(ts, imp, "_override_frozen_modules_for_tests", []Value{MakeInt(override)}))
+		for name, want := range map[string]string{
+			"orochi":                    "(None, True, None)",
+			"orochi.install":            "(None, False, None)",
+			"orochi._packaging.markers": "(None, False, None)",
+		} {
+			if got := reprOf(t, ts, impCall(ts, imp, "find_frozen", []Value{ustr(name)})); got != want {
+				t.Errorf("override %d: find_frozen(%q) = %s, want %s", override, name, got, want)
+			}
+		}
+		names := reprOf(t, ts, impCall(ts, imp, "_frozen_module_names", nil))
+		if !strings.Contains(names, "'orochi.install'") {
+			t.Errorf("override %d: _frozen_module_names() lacks orochi.install: %s", override, names)
+		}
+	}
 }

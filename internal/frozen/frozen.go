@@ -7,6 +7,13 @@
 // copied by tools/gen-frozen.sh; lib/LICENSE is CPython's license, under
 // which they are distributed.
 //
+// The files under orochi/ are the package orochi, which exists only frozen
+// (as __pypy__ exists only in PyPy): orochi.install, the installer of
+// pylock.toml files, is orochi's own code, and orochi/_packaging is
+// packaging 26.2 (https://github.com/pypa/packaging, the release that pip
+// 26.1.2 vendors), copied unchanged; its licenses are
+// orochi/_packaging/LICENSE*.
+//
 // go generate regenerates frozen_code.go (tools/gen-frozen-code), and with it
 // the marshaled bootstrap of the embedded standard-library importer
 // (internal/vm/embedded_stdlib_code.go, tools/gen-embedded-bootstrap). Both
@@ -20,17 +27,30 @@
 
 package frozen
 
-import "embed"
+import (
+	"embed"
+	"strings"
+)
 
 // lib holds the sources (all: the names of several start with _).
 //
 //go:embed all:lib
 var lib embed.FS
 
+// own holds the sources of the package orochi.
+//
+//go:embed all:orochi
+var own embed.FS
+
 // Source returns the source of the file path of lib/, such as
-// "importlib/_bootstrap.py", and whether there is one.
+// "importlib/_bootstrap.py", or of the package orochi, such as
+// "orochi/install.py", and whether there is one.
 func Source(path string) ([]byte, bool) {
-	b, err := lib.ReadFile("lib/" + path)
+	fsys, name := lib, "lib/"+path
+	if strings.HasPrefix(path, "orochi/") {
+		fsys, name = own, path
+	}
+	b, err := fsys.ReadFile(name)
 	if err != nil {
 		return nil, false
 	}

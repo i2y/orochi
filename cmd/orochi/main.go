@@ -10,6 +10,8 @@ import (
 	"runtime/pprof"
 	"strconv"
 
+	// The built-in module _orochi_install, of python -m orochi.install.
+	_ "github.com/i2y/orochi/internal/installer"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )

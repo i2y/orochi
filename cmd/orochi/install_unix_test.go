@@ -1,0 +1,685 @@
+//go:build darwin || linux
+
+package main
+
+// Tests of python -m orochi.install (internal/frozen/orochi/install.py and
+// internal/installer) through the command, with wheels and sdists that the
+// tests make, served by httptest or read from local paths: no network.
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+)
+
+// wheelFile is a member of a test wheel.
+type wheelFile struct {
+	name string
+	data string
+	mode os.FileMode // 0 for 0o644
+}
+
+// testWheel describes a wheel to make.
+type testWheel struct {
+	name, version, tag string
+	files              []wheelFile
+	entryPoints        string
+	rootIsPurelib      string // "" for "true"
+	// badRecord makes the RECORD's hash of the first file wrong.
+	badRecord bool
+	// raw members, written without RECORD rows (for escaping paths)
+	raw []wheelFile
+}
+
+func (w testWheel) filename() string {
+	return fmt.Sprintf("%s-%s-%s.whl", strings.ReplaceAll(w.name, "-", "_"), w.version, w.tag)
+}
+
+func (w testWheel) infoDir() string {
+	return fmt.Sprintf("%s-%s.dist-info", strings.ReplaceAll(w.name, "-", "_"), w.version)
+}
+
+func recordHashOf(data string) string {
+	sum := sha256.Sum256([]byte(data))
+	return "sha256=" + base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// bytes returns the wheel's zip archive, with a RECORD of its files.
+func (w testWheel) bytes(t *testing.T) []byte {
+	t.Helper()
+	info := w.infoDir()
+	files := append([]wheelFile(nil), w.files...)
+	purelib := w.rootIsPurelib
+	if purelib == "" {
+		purelib = "true"
+	}
+	files = append(files,
+		wheelFile{name: info + "/METADATA", data: fmt.Sprintf("Metadata-Version: 2.1\nName: %s\nVersion: %s\n\n", w.name, w.version)},
+		wheelFile{name: info + "/WHEEL", data: fmt.Sprintf("Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: %s\nTag: %s\n\n", purelib, w.tag)},
+	)
+	if w.entryPoints != "" {
+		files = append(files, wheelFile{name: info + "/entry_points.txt", data: w.entryPoints})
+	}
+	var record strings.Builder
+	for i, f := range files {
+		h := recordHashOf(f.data)
+		if w.badRecord && i == 0 {
+			h = recordHashOf(f.data + "x")
+		}
+		fmt.Fprintf(&record, "%s,%s,%d\n", f.name, h, len(f.data))
+	}
+	fmt.Fprintf(&record, "%s/RECORD,,\n", info)
+	files = append(files, wheelFile{name: info + "/RECORD", data: record.String()})
+	files = append(files, w.raw...)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range files {
+		mode := f.mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		hdr := &zip.FileHeader{Name: f.name, Method: zip.Deflate}
+		hdr.SetMode(mode)
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fw.Write([]byte(f.data))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// installEnv is a directory of archives served over HTTP, the lock files
+// that name them, and a cache.
+type installEnv struct {
+	t        *testing.T
+	dir      string
+	srv      *httptest.Server
+	files    map[string][]byte
+	requests atomic.Int64
+	cache    string
+}
+
+func newInstallEnv(t *testing.T) *installEnv {
+	e := &installEnv{t: t, dir: t.TempDir(), files: map[string][]byte{}}
+	e.cache = filepath.Join(e.dir, "cache")
+	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.requests.Add(1)
+		data, ok := e.files[strings.TrimPrefix(r.URL.Path, "/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(data)
+	}))
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+// add serves data as name and returns the TOML of a file entry with its
+// URL, size and sha256.
+func (e *installEnv) add(name string, data []byte) string {
+	e.files[name] = data
+	return fmt.Sprintf(`{ url = "%s/%s", size = %d, hashes = { sha256 = "%s" } }`, e.srv.URL, name, len(data), sha256Hex(data))
+}
+
+// lock writes a lock file of the packages (TOML [[packages]] tables) and
+// returns its path.
+func (e *installEnv) lock(name, header string, packages ...string) string {
+	var b strings.Builder
+	b.WriteString("lock-version = \"1.0\"\ncreated-by = \"test\"\n")
+	b.WriteString(header)
+	for _, p := range packages {
+		b.WriteString("\n[[packages]]\n")
+		b.WriteString(p)
+		b.WriteString("\n")
+	}
+	p := filepath.Join(e.dir, name)
+	if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	return p
+}
+
+// wheelPackage returns the TOML of a package with the given wheels.
+func (e *installEnv) wheelPackage(name, version, marker string, wheels ...testWheel) string {
+	var entries []string
+	for _, w := range wheels {
+		entries = append(entries, e.add(w.filename(), w.bytes(e.t)))
+	}
+	s := fmt.Sprintf("name = %q\nversion = %q\n", name, version)
+	if marker != "" {
+		s += fmt.Sprintf("marker = %q\n", marker)
+	}
+	return s + "wheels = [" + strings.Join(entries, ", ") + "]"
+}
+
+// run runs python -m orochi.install with args and returns the output and
+// whether it succeeded.
+func (e *installEnv) run(args ...string) (string, bool) {
+	return e.runWith(nil, args...)
+}
+
+func (e *installEnv) runWith(env []string, args ...string) (string, bool) {
+	e.t.Helper()
+	return runPython(e.t, os.Args[0], env, append([]string{"-m", "orochi.install", "--cache-dir", e.cache}, args...)...)
+}
+
+func runPython(t *testing.T, exe string, env []string, args ...string) (string, bool) {
+	t.Helper()
+	cmd := exec.Command(exe, args...)
+	cmd.Env = append(append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1"), env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err == nil
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
+// listTree returns the files below dir, relative to it.
+func listTree(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, rel)
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
+}
+
+// platformTag returns the best platform tag of the interpreter, as
+// packaging computes it under orochi.
+func platformTag(t *testing.T) string {
+	out, ok := runPython(t, os.Args[0], nil, "-I", "-c",
+		"from orochi._packaging.tags import sys_tags\nprint(next(t.platform for t in sys_tags() if t.platform != 'any'))")
+	if !ok {
+		t.Fatalf("sys_tags: %s", out)
+	}
+	return strings.TrimSpace(out)
+}
+
+func TestInstallChoosesWheelByTagOrder(t *testing.T) {
+	e := newInstallEnv(t)
+	plat := platformTag(t)
+	mk := func(tag, marker string) testWheel {
+		return testWheel{name: "pick", version: "1.0", tag: tag, files: []wheelFile{{name: "pick.py", data: "TAG = " + fmt.Sprintf("%q", marker) + "\n"}}}
+	}
+	lock := e.lock("pylock.toml", "", e.wheelPackage("pick", "1.0", "",
+		mk("cp314-cp314-"+plat, "cpython"),
+		mk("py3-none-any", "any"),
+		mk("py3-none-"+plat, "platform"),
+		mk("py2-none-any", "py2"),
+	))
+	target := filepath.Join(e.dir, "target")
+	if out, ok := e.run("--target", target, lock); !ok {
+		t.Fatalf("install failed: %s", out)
+	}
+	if got := readFile(t, filepath.Join(target, "pick.py")); got != "TAG = \"platform\"\n" {
+		t.Errorf("installed %q, want the py3-none-%s wheel", got, plat)
+	}
+	// Without a usable wheel nor an sdist, the selection fails.
+	lock2 := e.lock("pylock.none.toml", "", e.wheelPackage("pick", "1.0", "", mk("cp314-cp314-"+plat, "cpython")))
+	out, ok := e.run("--target", filepath.Join(e.dir, "t2"), lock2)
+	if ok || !strings.Contains(out, "No wheel found matching the provided tags") {
+		t.Errorf("a lock without a usable wheel: ok=%v, output %q", ok, out)
+	}
+}
+
+func TestInstallMarkersExtrasAndGroups(t *testing.T) {
+	e := newInstallEnv(t)
+	pkg := func(name, marker string) string {
+		w := testWheel{name: name, version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: name + ".py", data: "\n"}}}
+		return e.wheelPackage(name, "1.0", marker, w)
+	}
+	header := "extras = [\"cli\"]\ndependency-groups = [\"dev\"]\ndefault-groups = [\"default\"]\n"
+	lock := e.lock("pylock.toml", header,
+		pkg("always", ""),
+		pkg("orochi-only", "implementation_name == 'orochi' and platform_python_implementation == 'CPython'"),
+		pkg("never", "sys_platform == 'nonexistent'"),
+		pkg("cli", "'cli' in extras"),
+		pkg("dev", "'dev' in dependency_groups"),
+		pkg("default", "'default' in dependency_groups"),
+	)
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{nil, []string{"always", "default", "orochi-only"}},
+		{[]string{"--extras", "CLI"}, []string{"always", "cli", "default", "orochi-only"}},
+		{[]string{"--group", "dev"}, []string{"always", "default", "dev", "orochi-only"}},
+		{[]string{"--only-group", "dev"}, []string{"always", "dev", "orochi-only"}},
+	} {
+		target := filepath.Join(e.dir, "t-"+strings.Join(c.args, "_"))
+		args := append(append([]string{"--target", target}, c.args...), lock)
+		if out, ok := e.run(args...); !ok {
+			t.Fatalf("%v: install failed: %s", c.args, out)
+		}
+		var got []string
+		for _, f := range listTree(t, target) {
+			if strings.HasSuffix(f, ".py") && !strings.Contains(f, "/") {
+				got = append(got, strings.TrimSuffix(f, ".py"))
+			}
+		}
+		if strings.Join(got, " ") != strings.Join(c.want, " ") {
+			t.Errorf("%v: installed %v, want %v", c.args, got, c.want)
+		}
+	}
+	for _, args := range [][]string{{"--extras", "nope"}, {"--group", "nope"}} {
+		out, ok := e.run(append(append([]string{"--target", filepath.Join(e.dir, "bad")}, args...), lock)...)
+		if ok || !strings.Contains(out, "the lock file has no") {
+			t.Errorf("%v: ok=%v, output %q", args, ok, out)
+		}
+	}
+	// The lock's environments must match.
+	lock3 := e.lock("pylock.env.toml", "environments = [\"sys_platform == 'nonexistent'\"]\n", pkg("always", ""))
+	if out, ok := e.run("--target", filepath.Join(e.dir, "t3"), lock3); ok || !strings.Contains(out, "environments") {
+		t.Errorf("a lock for other environments: ok=%v, output %q", ok, out)
+	}
+}
+
+func TestInstallFilesScriptsAndRecord(t *testing.T) {
+	e := newInstallEnv(t)
+	w := testWheel{
+		name: "demo", version: "2.0", tag: "py3-none-any",
+		files: []wheelFile{
+			{name: "demo/__init__.py", data: "VALUE = 1\n"},
+			{name: "demo/cli.py", data: "def main():\n    print('main')\n    return 0\ndef gui():\n    return 0\n"},
+			{name: "demo/tool.sh", data: "#!/bin/sh\n", mode: 0o755},
+			{name: "demo/bad_syntax.py", data: "def (:\n"},
+			{name: "demo-2.0.data/purelib/demo_extra.py", data: "X = 2\n"},
+			{name: "demo-2.0.data/data/share/demo/readme.txt", data: "hello\n"},
+			{name: "demo-2.0.data/headers/demo.h", data: "/* h */\n"},
+			{name: "demo-2.0.data/scripts/demo-run", data: "#!python -u\nprint('run')\n", mode: 0o755},
+			{name: "demo-2.0.data/scripts/plain.sh", data: "#!/bin/sh\necho plain\n", mode: 0o755},
+			// A wrapper that setuptools made for the entry point demo: left out.
+			{name: "demo-2.0.data/scripts/demo", data: "#!python\nold wrapper\n", mode: 0o755},
+		},
+		entryPoints: "[console_scripts]\ndemo = demo.cli:main\n\n[gui_scripts]\ndemo-gui = demo.cli:gui\n\n[other]\nx = y:z\n",
+	}
+	lock := e.lock("pylock.toml", "", e.wheelPackage("demo", "2.0", "", w))
+	// A target and an interpreter whose paths have a space: the scripts
+	// start with pip's /bin/sh launcher.
+	spaced := filepath.Join(e.dir, "with space")
+	if err := os.MkdirAll(spaced, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(spaced, "python")
+	if err := os.Symlink(os.Args[0], exe); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(spaced, "target")
+	out, ok := runPython(t, exe, nil, "-m", "orochi.install", "--cache-dir", e.cache, "-v", "--target", target, lock)
+	if !ok {
+		t.Fatalf("install failed: %s", out)
+	}
+	if !strings.Contains(out, "+ demo 2.0") {
+		t.Errorf("verbose output %q lacks the package's line", out)
+	}
+	files := listTree(t, target)
+	want := []string{
+		"bin/demo", "bin/demo-gui", "bin/demo-run", "bin/plain.sh",
+		"demo-2.0.dist-info/INSTALLER", "demo-2.0.dist-info/METADATA", "demo-2.0.dist-info/RECORD",
+		"demo-2.0.dist-info/REQUESTED", "demo-2.0.dist-info/WHEEL", "demo-2.0.dist-info/entry_points.txt",
+		"demo/__init__.py", "demo/__pycache__/__init__.orochi-314.pyc", "demo/__pycache__/cli.orochi-314.pyc",
+		"demo/bad_syntax.py", "demo/cli.py", "demo/tool.sh",
+		"demo_extra.py",
+		"include/python/demo/demo.h",
+		"share/demo/readme.txt",
+		"__pycache__/demo_extra.orochi-314.pyc",
+	}
+	sort.Strings(want)
+	if strings.Join(files, "\n") != strings.Join(want, "\n") {
+		t.Errorf("installed files:\n%s\nwant:\n%s", strings.Join(files, "\n"), strings.Join(want, "\n"))
+	}
+	launcher := "#!/bin/sh\n'''exec' \"" + exe + "\" \"$0\" \"$@\"\n' '''\n"
+	wantScript := launcher + "import sys\nfrom demo.cli import main\nif __name__ == '__main__':\n" +
+		"    sys.argv[0] = sys.argv[0].removesuffix('.exe')\n    sys.exit(main())\n"
+	if got := readFile(t, filepath.Join(target, "bin/demo")); got != wantScript {
+		t.Errorf("bin/demo:\n%s\nwant:\n%s", got, wantScript)
+	}
+	if got := readFile(t, filepath.Join(target, "bin/demo-run")); got != "#!"+exe+"\nprint('run')\n" {
+		t.Errorf("bin/demo-run: %q", got)
+	}
+	if got := readFile(t, filepath.Join(target, "bin/plain.sh")); got != "#!/bin/sh\necho plain\n" {
+		t.Errorf("bin/plain.sh: %q", got)
+	}
+	umask := currentUmask()
+	for f, mode := range map[string]os.FileMode{
+		"bin/demo":                     (0o666&^umask | 0o555) & 0o7777,
+		"bin/demo-run":                 0o777&^umask | 0o111,
+		"demo/tool.sh":                 0o777&^umask | 0o111,
+		"demo/cli.py":                  0o666 &^ umask,
+		"demo-2.0.dist-info/RECORD":    0o666 &^ umask,
+		"demo-2.0.dist-info/INSTALLER": 0o666 &^ umask,
+	} {
+		st, err := os.Stat(filepath.Join(target, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != mode {
+			t.Errorf("%s: mode %o, want %o", f, st.Mode().Perm(), mode)
+		}
+	}
+	if got := readFile(t, filepath.Join(target, "demo-2.0.dist-info/INSTALLER")); got != "orochi\n" {
+		t.Errorf("INSTALLER: %q", got)
+	}
+	// The script of the entry point runs through its launcher. (That of
+	// .data/scripts has pip's plain shebang, which a path with a space
+	// breaks, as with pip.)
+	cmd := exec.Command(filepath.Join(target, "bin/demo"))
+	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONPATH="+target)
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "main\n" {
+		t.Errorf("bin/demo: %q, %v", out, err)
+	}
+
+	// RECORD: the wheel's rows with the installed paths, the scripts and
+	// the files written, the pyc files without hashes; sorted, CRLF.
+	record := readFile(t, filepath.Join(target, "demo-2.0.dist-info/RECORD"))
+	if !strings.HasSuffix(record, "\r\n") || strings.Count(record, "\n") != strings.Count(record, "\r\n") {
+		t.Errorf("RECORD does not end its lines with CRLF: %q", record)
+	}
+	lines := strings.Split(strings.TrimSuffix(record, "\r\n"), "\r\n")
+	if !sort.StringsAreSorted(lines) {
+		t.Errorf("RECORD is not sorted:\n%s", record)
+	}
+	rows := map[string]string{}
+	for _, l := range lines {
+		path, rest, _ := strings.Cut(l, ",")
+		rows[path] = rest
+	}
+	for _, f := range files {
+		row, ok := rows[f]
+		if !ok {
+			t.Errorf("RECORD lacks %s", f)
+			continue
+		}
+		data := readFile(t, filepath.Join(target, f))
+		switch {
+		case strings.HasSuffix(f, ".pyc"), f == "demo-2.0.dist-info/RECORD":
+			if row != "," {
+				t.Errorf("RECORD row of %s: %q, want no hash", f, row)
+			}
+		default:
+			if want := fmt.Sprintf("%s,%d", recordHashOf(data), len(data)); row != want {
+				t.Errorf("RECORD row of %s: %q, want %q", f, row, want)
+			}
+		}
+	}
+	// pip keeps the row of the wrapper it left out.
+	if _, ok := rows["demo-2.0.data/scripts/demo"]; !ok {
+		t.Errorf("RECORD lacks the row of the wheel's demo-2.0.data/scripts/demo")
+	}
+	if len(rows) != len(files)+1 {
+		t.Errorf("RECORD has %d rows for %d files:\n%s", len(rows), len(files), record)
+	}
+	// The pyc file is what py_compile writes for the installed source.
+	check, ok := runPython(t, os.Args[0], nil, "-I", "-c", `
+import importlib.util, marshal, sys
+src = sys.argv[1]
+pyc = importlib.util.cache_from_source(src)
+data = open(pyc, "rb").read()
+assert data[:4] == importlib.util.MAGIC_NUMBER, data[:4]
+code = marshal.loads(data[16:])
+assert code.co_filename == src, code.co_filename
+want = compile(open(src, "rb").read(), src, "exec", dont_inherit=True)
+assert marshal.dumps(code) == marshal.dumps(want)
+print("ok")
+`, filepath.Join(target, "demo", "cli.py"))
+	if !ok || strings.TrimSpace(check) != "ok" {
+		t.Errorf("pyc check: %s", check)
+	}
+
+	// --no-compile writes no pyc files.
+	target2 := filepath.Join(e.dir, "nocompile")
+	if out, ok := e.run("--no-compile", "-q", "--target", target2, lock); !ok || out != "" {
+		t.Fatalf("--no-compile -q: ok=%v output %q", ok, out)
+	}
+	for _, f := range listTree(t, target2) {
+		if strings.HasSuffix(f, ".pyc") {
+			t.Errorf("--no-compile wrote %s", f)
+		}
+	}
+}
+
+func TestInstallRefusesBadArchives(t *testing.T) {
+	e := newInstallEnv(t)
+	good := testWheel{name: "good", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "good.py", data: "\n"}}}
+	goodPkg := e.wheelPackage("good", "1.0", "", good)
+	cases := []struct {
+		name, pkg, want string
+	}{
+		{"hash mismatch", func() string {
+			w := testWheel{name: "bad", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "bad.py", data: "\n"}}}
+			data := w.bytes(t)
+			e.files[w.filename()] = data
+			return fmt.Sprintf("name = \"bad\"\nversion = \"1.0\"\nwheels = [{ url = \"%s/%s\", hashes = { sha256 = \"%s\" } }]",
+				e.srv.URL, w.filename(), strings.Repeat("0", 64))
+		}(), "the sha256 of"},
+		{"size mismatch", func() string {
+			w := testWheel{name: "bad", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "bad.py", data: "\n"}}}
+			data := w.bytes(t)
+			e.files[w.filename()] = data
+			return fmt.Sprintf("name = \"bad\"\nversion = \"1.0\"\nwheels = [{ url = \"%s/%s\", size = 3, hashes = { sha256 = \"%s\" } }]",
+				e.srv.URL, w.filename(), sha256Hex(data))
+		}(), "bytes, but the lock file says 3"},
+		{"missing sha256", func() string {
+			w := testWheel{name: "bad", version: "1.1", tag: "py3-none-any", files: []wheelFile{{name: "bad.py", data: "\n"}}}
+			data := w.bytes(t)
+			e.files[w.filename()] = data
+			return fmt.Sprintf("name = \"bad\"\nversion = \"1.1\"\nwheels = [{ url = \"%s/%s\", hashes = { md5 = \"0\" } }]",
+				e.srv.URL, w.filename())
+		}(), "gives no sha256"},
+		{"escaping member", e.wheelPackage("bad", "1.2", "", testWheel{name: "bad", version: "1.2", tag: "py3-none-any",
+			files: []wheelFile{{name: "bad.py", data: "\n"}}, raw: []wheelFile{{name: "../escape.py", data: "x\n"}}}), "outside the target directory"},
+		{"absolute member", e.wheelPackage("bad", "1.3", "", testWheel{name: "bad", version: "1.3", tag: "py3-none-any",
+			files: []wheelFile{{name: "bad.py", data: "\n"}}, raw: []wheelFile{{name: "/tmp/escape.py", data: "x\n"}}}), "outside the target directory"},
+		{"data escape", e.wheelPackage("bad", "1.4", "", testWheel{name: "bad", version: "1.4", tag: "py3-none-any",
+			files: []wheelFile{{name: "bad-1.4.data/data/../../x.py", data: "\n"}}}), "outside the target directory"},
+		{"RECORD hash", e.wheelPackage("bad", "1.5", "", testWheel{name: "bad", version: "1.5", tag: "py3-none-any", badRecord: true,
+			files: []wheelFile{{name: "bad.py", data: "\n"}}}), "differs from the one in its RECORD"},
+		{"sdist only", func() string {
+			e.files["bad-1.6.tar.gz"] = []byte("not really")
+			return fmt.Sprintf("name = \"bad\"\nversion = \"1.6\"\nsdist = { url = \"%s/bad-1.6.tar.gz\", hashes = { sha256 = \"%s\" } }",
+				e.srv.URL, sha256Hex([]byte("not really")))
+		}(), "--allow-sdist"},
+	}
+	for _, c := range cases {
+		lock := e.lock("pylock."+strings.ReplaceAll(c.name, " ", "-")+".toml", "", goodPkg, c.pkg)
+		target := filepath.Join(e.dir, "t-"+strings.ReplaceAll(c.name, " ", "-"))
+		out, ok := e.run("--target", target, lock)
+		if ok || !strings.Contains(out, c.want) {
+			t.Errorf("%s: ok=%v, output %q, want an error with %q", c.name, ok, out, c.want)
+		}
+		// Nothing is installed, not even the good package before it.
+		if files := listTree(t, target); len(files) != 0 {
+			t.Errorf("%s: files were installed: %v", c.name, files)
+		}
+	}
+	// --allow-sdist hands the sdist to pip, which this environment lacks.
+	lock := e.lock("pylock.sdist.toml", "", goodPkg, cases[len(cases)-1].pkg)
+	out, ok := e.run("--allow-sdist", "--target", filepath.Join(e.dir, "sdist"), lock)
+	if ok || !strings.Contains(out, "needs pip") {
+		t.Errorf("--allow-sdist without pip: ok=%v, output %q", ok, out)
+	}
+}
+
+func TestInstallCacheAndOffline(t *testing.T) {
+	e := newInstallEnv(t)
+	w := testWheel{name: "cached", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "cached.py", data: "\n"}}}
+	lock := e.lock("pylock.toml", "", e.wheelPackage("cached", "1.0", "", w))
+	// --offline with an empty cache fails without a request.
+	out, ok := e.run("--offline", "--target", filepath.Join(e.dir, "t0"), lock)
+	if ok || !strings.Contains(out, "not in the cache") || e.requests.Load() != 0 {
+		t.Errorf("--offline with an empty cache: ok=%v, %d requests, output %q", ok, e.requests.Load(), out)
+	}
+	if out, ok := e.run("-v", "--target", filepath.Join(e.dir, "t1"), lock); !ok || !strings.Contains(out, "downloaded") {
+		t.Fatalf("first install: ok=%v output %q", ok, out)
+	}
+	if n := e.requests.Load(); n != 1 {
+		t.Errorf("first install made %d requests, want 1", n)
+	}
+	e.srv.Close()
+	out, ok = e.run("-v", "--offline", "--target", filepath.Join(e.dir, "t2"), lock)
+	if !ok || !strings.Contains(out, "from the cache") {
+		t.Fatalf("--offline install from the cache: ok=%v output %q", ok, out)
+	}
+	out, ok = e.run("-v", "--target", filepath.Join(e.dir, "t3"), lock)
+	if !ok || !strings.Contains(out, "from the cache") {
+		t.Fatalf("install from the cache: ok=%v output %q", ok, out)
+	}
+	// A damaged file of the cache is not used.
+	var cached []string
+	filepath.Walk(e.cache, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			cached = append(cached, p)
+		}
+		return nil
+	})
+	if len(cached) != 1 || filepath.Base(cached[0]) != sha256Hex(w.bytes(t)) {
+		t.Fatalf("the cache holds %v", cached)
+	}
+	os.WriteFile(cached[0], []byte("damaged"), 0o644)
+	out, ok = e.run("--offline", "--target", filepath.Join(e.dir, "t4"), lock)
+	if ok || !strings.Contains(out, "not in the cache") {
+		t.Errorf("a damaged cache: ok=%v output %q", ok, out)
+	}
+	// --no-cache neither reads nor fills it.
+	os.RemoveAll(e.cache)
+	out, ok = e.run("--no-cache", "--offline", lock)
+	if ok || !strings.Contains(out, "--offline") {
+		t.Errorf("--no-cache --offline: ok=%v output %q", ok, out)
+	}
+	// A local path, relative to the lock file.
+	os.WriteFile(filepath.Join(e.dir, w.filename()), w.bytes(t), 0o644)
+	lockPath := e.lock("pylock.path.toml", "", fmt.Sprintf("name = \"cached\"\nversion = \"1.0\"\nwheels = [{ path = %q, hashes = { sha256 = %q } }]",
+		w.filename(), sha256Hex(w.bytes(t))))
+	if out, ok := e.run("--no-cache", "--target", filepath.Join(e.dir, "t5"), lockPath); !ok {
+		t.Errorf("a local path: %s", out)
+	}
+	if exists(e.cache) {
+		t.Errorf("--no-cache made the cache")
+	}
+	if !exists(filepath.Join(e.dir, "t5", "cached.py")) {
+		t.Errorf("the local wheel was not installed")
+	}
+}
+
+func TestInstallReplacesAndRollsBack(t *testing.T) {
+	e := newInstallEnv(t)
+	v1 := testWheel{name: "rep", version: "1.0", tag: "py3-none-any",
+		files: []wheelFile{
+			{name: "rep/__init__.py", data: "V = 1\n"},
+			{name: "rep/old_only.py", data: "\n"},
+		},
+		entryPoints: "[console_scripts]\nrep-old = rep:main\n"}
+	v2 := testWheel{name: "rep", version: "2.0", tag: "py3-none-any",
+		files: []wheelFile{
+			{name: "rep/__init__.py", data: "V = 2\n"},
+			{name: "rep/new_only.py", data: "\n"},
+		},
+		entryPoints: "[console_scripts]\nrep-new = rep:main\n"}
+	other := testWheel{name: "other", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "other.py", data: "\n"}}}
+	lock1 := e.lock("pylock.v1.toml", "", e.wheelPackage("rep", "1.0", "", v1))
+	lock2 := e.lock("pylock.v2.toml", "", e.wheelPackage("other", "1.0", "", other), e.wheelPackage("rep", "2.0", "", v2))
+	target := filepath.Join(e.dir, "target")
+	if out, ok := e.run("--target", target, lock1); !ok {
+		t.Fatalf("install of 1.0: %s", out)
+	}
+	before := listTree(t, target)
+	// A file that RECORD does not list stays, with its directory.
+	os.WriteFile(filepath.Join(target, "rep", "mine.txt"), []byte("mine"), 0o644)
+
+	// A failure while the second package moves into place leaves the
+	// first package installed, and 1.0 of the second as it was.
+	out, ok := e.runWith([]string{"_OROCHI_INSTALL_FAIL_PACKAGE=rep", "_OROCHI_INSTALL_FAIL_AFTER=2"}, "--target", target, lock2)
+	if ok || !strings.Contains(out, "injected failure") || !strings.Contains(out, "installed before the error: other 1.0") {
+		t.Fatalf("injected failure: ok=%v output %q", ok, out)
+	}
+	after := listTree(t, target)
+	var withoutOther []string
+	for _, f := range after {
+		if !strings.HasPrefix(f, "other") && f != "rep/mine.txt" && f != "__pycache__/other.orochi-314.pyc" {
+			withoutOther = append(withoutOther, f)
+		}
+	}
+	if strings.Join(withoutOther, "\n") != strings.Join(before, "\n") {
+		t.Errorf("after the failure:\n%s\nwant:\n%s", strings.Join(withoutOther, "\n"), strings.Join(before, "\n"))
+	}
+	if got := readFile(t, filepath.Join(target, "rep", "__init__.py")); got != "V = 1\n" {
+		t.Errorf("rep/__init__.py is %q after the failure", got)
+	}
+	for _, f := range after {
+		if strings.Contains(f, ".~orochi-") || strings.Contains(f, ".orochi-install-") {
+			t.Errorf("a leftover of the failed install: %s", f)
+		}
+	}
+
+	out, ok = e.run("-v", "--target", target, lock2)
+	if !ok || !strings.Contains(out, "~ rep 1.0 -> 2.0") || !strings.Contains(out, "= other 1.0 (already installed)") {
+		t.Fatalf("replacing 1.0: ok=%v output %q", ok, out)
+	}
+	files := strings.Join(listTree(t, target), "\n")
+	for _, gone := range []string{"rep/old_only.py", "rep/__pycache__/old_only.orochi-314.pyc", "bin/rep-old", "rep-1.0.dist-info/RECORD"} {
+		if strings.Contains(files, gone) {
+			t.Errorf("%s of 1.0 is still installed", gone)
+		}
+	}
+	for _, kept := range []string{"rep/new_only.py", "bin/rep-new", "rep-2.0.dist-info/RECORD", "rep/mine.txt"} {
+		if !strings.Contains(files, kept) {
+			t.Errorf("%s is missing", kept)
+		}
+	}
+	// The same version is left alone.
+	out, ok = e.run("--target", target, lock2)
+	if !ok || !strings.Contains(out, "Nothing to install: 2 packages are already installed") {
+		t.Errorf("the same versions again: ok=%v output %q", ok, out)
+	}
+	// --dry-run changes nothing.
+	out, ok = e.run("--dry-run", "--target", target, lock1)
+	if !ok || !strings.Contains(out, "~ rep 2.0 -> 1.0") || !exists(filepath.Join(target, "rep-2.0.dist-info")) {
+		t.Errorf("--dry-run: ok=%v output %q", ok, out)
+	}
+}
+
+// currentUmask returns the umask, which the child processes inherit.
+func currentUmask() os.FileMode {
+	m := syscall.Umask(0)
+	syscall.Umask(m)
+	return os.FileMode(m)
+}
