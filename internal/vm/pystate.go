@@ -5,7 +5,6 @@ package vm
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -102,11 +101,6 @@ type Interpreter struct {
 	// (signalmodule.go).
 	signals interp_signals
 
-	// faulthandler is the state of the faulthandler module of the
-	// interpreter (CPython's _PyRuntime.faulthandler,
-	// faulthandlermodule.go), nil until the module is used.
-	faulthandler any
-
 	// threads holds the other fields of CPython's interp->threads: the
 	// list of the interpreter's thread states (pystate_threads.go).
 	threads pythreads
@@ -180,6 +174,49 @@ type Interpreter struct {
 	// objreduce is object.__dict__['__reduce__'] in the interpreter
 	// (_Py_INTERP_CACHED_OBJECT(interp, objreduce)).
 	objreduce Value
+
+	// next is the next interpreter of the runtime's list, older than
+	// this one (CPython's interp->next).
+	next *Interpreter
+
+	// id is the interpreter's ID, 0 for the main interpreter, and
+	// idRefcount and requiresIdref the references to it
+	// (_PyInterpreterState_IDIncref).
+	id            int64
+	idRefcount    atomic.Int64
+	requiresIdref int
+
+	// _whence says what made the interpreter (_PyInterpreterState_WHENCE_*).
+	_whence int
+
+	/* Has been initialized to a safe state.
+
+	   In order to be effective, this must be set to 0 during or right
+	   after allocation. */
+	_initialized int
+	/* Has been fully initialized via pylifecycle.c. */
+	_ready     int
+	finalizing int
+
+	/* Reference to the _PyRuntime global variable. This field exists
+	   to not have to pass runtime in addition to tstate to a function.
+	   Get runtime from tstate: tstate->interp->runtime. */
+	// orochi: the runtime of the interpreter's run, which
+	// interp.config.runtime is too (pylifecycle.go); an interpreter that
+	// no run made (newInterpreter) has a runtime of its own, and no
+	// config.runtime.
+	runtime *_PyRuntimeState
+
+	/* Set by Py_EndInterpreter().
+
+	   Use _PyInterpreterState_GetFinalizing()
+	   and _PyInterpreterState_SetFinalizing()
+	   to access it, don't access it directly. */
+	_finalizing atomic.Pointer[ThreadState]
+
+	// featureFlags are the interpreter's Py_RTFLAGS_* (interpconfig.go),
+	// which its configuration sets (init_interp_settings).
+	featureFlags uint64
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:
@@ -188,9 +225,10 @@ type interpConfig struct {
 	// PyConfig is the configuration of the interpreter (CPython's
 	// interp->config, which _PyInterpreterState_GetConfig returns):
 	// pycore_create_interpreter (pylifecycle.go) copies the configuration
-	// that Py_InitializeFromConfig read, and fills the fields below from
-	// it. An interpreter made by newInterpreter alone has a zero PyConfig
-	// (nil streams and Environ: the process's).
+	// that Py_InitializeFromConfig read, and new_interpreter that of the
+	// interpreter that makes a subinterpreter, and they fill the fields
+	// below from it. An interpreter made by newInterpreter (the tests')
+	// alone has a zero PyConfig (nil streams and Environ: the process's).
 	PyConfig
 
 	// bytesWarning is the count of -b options: 1 warns about comparing
@@ -398,6 +436,9 @@ type ThreadState struct {
 	ctx         context.Context
 	cancel      *ThreadCancel
 	cancelGrace time.Duration
+	// cancelExc is the interrupt of the cancellation that the thread state
+	// raised, a KeyboardInterrupt of its interpreter (cancel.go).
+	cancelExc Value
 
 	// steps counts the steps of the Run of the thread while it has a
 	// budget, which runs out when they pass stepsLimit; stepsErr is the
@@ -428,12 +469,63 @@ const (
 	defaultMaxStrDigits    = 4300 // _PY_LONG_DEFAULT_MAX_STR_DIGITS
 )
 
-// newInterpreter returns a new interpreter and the thread state that runs
-// its code (CPython's Py_NewInterpreterFromConfig without the modules,
-// which the import system adds).
-func newInterpreter() (*Interpreter, *ThreadState, error) {
+/* --- Include/internal/pycore_interp.h --------------------------------- */
+
+// The values of Interpreter._whence: what made the interpreter.
+const (
+	_PyInterpreterState_WHENCE_NOTSET      = -1
+	_PyInterpreterState_WHENCE_UNKNOWN     = 0
+	_PyInterpreterState_WHENCE_RUNTIME     = 1
+	_PyInterpreterState_WHENCE_LEGACY_CAPI = 2
+	_PyInterpreterState_WHENCE_CAPI        = 3
+	_PyInterpreterState_WHENCE_XI          = 4
+	_PyInterpreterState_WHENCE_STDLIB      = 5
+	_PyInterpreterState_WHENCE_MAX         = 5
+)
+
+// _PyInterpreterState_GetFinalizing returns the thread state that ends
+// interp (Py_EndInterpreter, or _Py_Finalize for the main interpreter), or
+// nil.
+func _PyInterpreterState_GetFinalizing(interp *Interpreter) *ThreadState {
+	return interp._finalizing.Load()
+}
+
+// _PyInterpreterState_SetFinalizing records the thread state that ends
+// interp. orochi: C's _finalizing_id, the identifier of its thread, has no
+// reader.
+func _PyInterpreterState_SetFinalizing(interp *Interpreter, tstate *ThreadState) {
+	interp._finalizing.Store(tstate)
+}
+
+/* --- Python/pystate.c -------------------------------------------------- */
+
+/*************************************/
+/* the per-interpreter runtime state */
+/*************************************/
+
+//----------
+// lifecycle
+//----------
+
+/* Calling this indicates that the runtime is ready to create interpreters. */
+
+// _PyInterpreterState_Enable lets runtime make interpreters.
+func _PyInterpreterState_Enable(runtime *_PyRuntimeState) PyStatus {
+	interpreters := &runtime.interpreters
+	interpreters.next_id = 0
+	return _PyStatus_OK()
+}
+
+// alloc_interpreter returns a new interpreter in the state of C's static
+// initializer _PyInterpreterState_INIT. orochi: Go's allocator does not
+// fail, and the main interpreter is not allocated with the runtime
+// (_main_interpreter). The static types are the process's (see
+// initStaticTypes in typeobject.go): they are readied before the first
+// interpreter, which keeps a dict for each (staticDicts).
+func alloc_interpreter() *Interpreter {
 	initStaticTypes()
-	interp := &Interpreter{
+	return &Interpreter{
+		_whence:          _PyInterpreterState_WHENCE_NOTSET,
 		recursionLimit:   defaultRecursionLimit,
 		intMaxStrDigits:  defaultMaxStrDigits,
 		interned:         make(map[string]*StrObject),
@@ -441,36 +533,388 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 		nextVersionTag:   _Py_TYPE_BASE_VERSION_TAG,
 		staticDicts:      make([]*DictObject, len(staticDictTypes)),
 	}
-	// The thread state, bound to the calling thread, which takes the GIL
-	// (CPython's init_interpreter, pycore_create_interpreter and
-	// init_interp_create_gil; ceval_gil.go and pystate_threads.go).
-	asyncioLListInit(&interp.asyncioTasksHead)
+}
+
+/* Get the interpreter state to a minimal consistent state.
+   Further init happens in pylifecycle.c before it can be used.
+   All fields not initialized here are expected to be zeroed out,
+   e.g. by PyMem_RawCalloc() or memset(), or otherwise pre-initialized.
+   The runtime state is not manipulated.  Instead it is assumed that
+   the interpreter is getting added to the runtime.
+
+   Note that the main interpreter was statically initialized as part
+   of the runtime and most state is already set properly.  That leaves
+   a small number of fields to initialize dynamically, as well as some
+   that are initialized lazily.
+
+   For subinterpreters we memcpy() the main interpreter in
+   PyInterpreterState_New(), leaving it in the same mostly-initialized
+   state.  The only difference is that the interpreter has some
+   self-referential state that is statically initializexd to the
+   main interpreter.  We fix those fields here, in addition
+   to the other dynamically initialized fields.
+*/
+
+// init_interpreter sets the fields of interp, which alloc_interpreter
+// made, that make it an interpreter of runtime with the ID id, before
+// next in the runtime's list.
+func init_interpreter(interp *Interpreter, runtime *_PyRuntimeState, id int64,
+	next *Interpreter, whence int) PyStatus {
+	if interp._initialized != 0 {
+		return _PyStatus_ERR("interpreter already initialized")
+	}
+
+	interp._whence = whence
+
+	interp.runtime = runtime
+
+	interp.id = id
+
+	interp.idRefcount.Store(0)
+
+	interp.next = next
+
+	// We would call _PyObject_InitState() at this point
+	// if interp->feature_flags were alredy set.
+
 	_PyEval_InitState(interp)
 	_PyGC_InitState(&interp.gc)
+	// orochi: PyConfig_InitPythonConfig(&interp->config): the
+	// configuration is copied in by pycore_create_interpreter and
+	// new_interpreter, and an interpreter that no run made has a zero one
+	// (see interpConfig). The type cache, the monitoring tools and the
+	// code object generation start zero, and there are no allocator
+	// queues, JIT executors or dtoa state (_PyType_InitCache,
+	// mem_free_queue, the executor lists, _dtoa_state_INIT).
+	asyncioLListInit(&interp.asyncioTasksHead) // llist_init(&interp->asyncio_tasks_head)
+	// orochi: the frame sweep that follows each collection of Go's
+	// (gcmodule.go).
 	startFrameSweepSentinel(interp)
-	ts := _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
-	_PyThreadState_Bind(ts)
-	// orochi: the runtime's main thread (_PyRuntime.main_thread and
-	// main_tstate) is the interpreter's (pystate_threads.go).
-	interp.threads.mainThread = PyThread_get_thread_ident(ts)
-	ts.threadName = threadNameMain()
-	interp.threads.mainTstate = ts
-	_PyEval_InitGIL(ts, 1)
-	// The end of _PyTypes_InitTypes, which readied the static types
-	// (initStaticTypes):
-	// Must be after static types are initialized
-	if _Py_initialize_generic(ts, interp) < 0 {
-		return nil, nil, errors.New("Can't initialize generic types: " + formatExceptionForPanic(ts))
+
+	interp._initialized = 1
+	return _PyStatus_OK()
+}
+
+// _PyInterpreterState_New makes a new interpreter of runtime, which it
+// adds to the runtime's list, and stores it in *pinterp. tstate is the
+// thread state of the caller, nil when pycore_create_interpreter makes the
+// main interpreter. orochi: the runtime is an argument (CPython's is
+// _PyRuntime).
+func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pinterp **Interpreter) PyStatus {
+	*pinterp = nil
+
+	// tstate is NULL when pycore_create_interpreter() calls
+	// _PyInterpreterState_New() to create the main interpreter.
+	if tstate != nil {
+		if _PySys_Audit(tstate, "cpython.PyInterpreterState_New") < 0 {
+			return _PyStatus_ERR("sys.audit failed")
+		}
 	}
-	if _PyExc_InitState(ts) < 0 {
-		return nil, nil, errors.New("orochi: cannot make the exception state: " + formatExceptionForPanic(ts))
+
+	/* We completely serialize creation of multiple interpreters, since
+	   it simplifies things here and blocking concurrent calls isn't a problem.
+	   Regardless, we must fully block subinterpreter creation until
+	   after the main interpreter is created. */
+	HEAD_LOCK(runtime)
+
+	interpreters := &runtime.interpreters
+	id := interpreters.next_id
+	interpreters.next_id += 1
+
+	// Allocate the interpreter and add it to the runtime state.
+	var interp *Interpreter
+	var status PyStatus
+	old_head := interpreters.head
+	if old_head == nil {
+		// We are creating the main interpreter.
+		interp = alloc_interpreter()
+
+		interpreters.main = interp
+	} else {
+		if id < 0 {
+			/* overflow or Py_Initialize() not called yet! */
+			status = _PyStatus_ERR("failed to get an interpreter ID")
+			goto error
+		}
+
+		interp = alloc_interpreter()
 	}
-	// pycore_init_builtins: the builtins all and any join when the
-	// builtins module is made.
-	interp.commonConsts[CONSTANT_ASSERTIONERROR] = typeValue(PyExc_AssertionError)
-	interp.commonConsts[CONSTANT_NOTIMPLEMENTEDERROR] = typeValue(PyExc_NotImplementedError)
-	interp.commonConsts[CONSTANT_BUILTIN_TUPLE] = typeValue(&PyTuple_Type)
-	return interp, ts, nil
+	interpreters.head = interp
+
+	status = init_interpreter(interp, runtime,
+		id, old_head, _PyInterpreterState_WHENCE_UNKNOWN)
+	if _PyStatus_EXCEPTION(status) {
+		goto error
+	}
+
+	HEAD_UNLOCK(runtime)
+
+	*pinterp = interp
+	return _PyStatus_OK()
+
+error:
+	HEAD_UNLOCK(runtime)
+
+	// orochi: free_interpreter: Go's collector frees the interpreter.
+	return status
+}
+
+// PyInterpreterState_Delete removes interp, cleared, from its runtime with
+// its thread states. tcur is the thread state of the caller, or nil: it is
+// detached when it belongs to interp. orochi: there is no current thread
+// state, and nothing to free (Go's collector frees the interpreter, its
+// configuration and its thread states).
+func PyInterpreterState_Delete(tcur *ThreadState, interp *Interpreter) {
+	runtime := interp.runtime
+	interpreters := &runtime.interpreters
+
+	// XXX Clearing the "current" thread state should happen before
+	// we start finalizing the interpreter (or the current thread state).
+	if tcur != nil && interp == tcur.interp {
+		/* Unset current thread.  After this, many C API calls become crashy. */
+		_PyThreadState_Detach(tcur)
+	}
+
+	zapthreads(interp)
+
+	// orochi: no reference totals or allocated blocks to account for
+	// (_PyInterpreterState_FinalizeRefTotal and
+	// _PyInterpreterState_FinalizeAllocatedBlocks).
+
+	HEAD_LOCK(runtime)
+	var p **Interpreter
+	for p = &interpreters.head; ; p = &(*p).next {
+		if *p == nil {
+			HEAD_UNLOCK(runtime)
+			Py_FatalError("PyInterpreterState_Delete: NULL interpreter")
+		}
+		if *p == interp {
+			break
+		}
+	}
+	if interp.threads.head != nil {
+		HEAD_UNLOCK(runtime)
+		Py_FatalError("PyInterpreterState_Delete: remaining threads")
+	}
+	*p = interp.next
+
+	if interpreters.main == interp {
+		interpreters.main = nil
+		if interpreters.head != nil {
+			HEAD_UNLOCK(runtime)
+			Py_FatalError("PyInterpreterState_Delete: remaining subinterpreters")
+		}
+	}
+	HEAD_UNLOCK(runtime)
+
+	// orochi: _Py_qsbr_fini, _PyObject_FiniState, PyConfig_Clear and
+	// free_interpreter: see above.
+}
+
+//----------
+// accessors
+//----------
+
+// _PyInterpreterState_IsReady reports whether interp is fully initialized.
+func _PyInterpreterState_IsReady(interp *Interpreter) bool {
+	return interp._ready != 0
+}
+
+// _PyInterpreterState_GetWhence says what made interp
+// (_PyInterpreterState_WHENCE_*).
+func _PyInterpreterState_GetWhence(interp *Interpreter) int {
+	return interp._whence
+}
+
+// _PyInterpreterState_SetWhence records what made interp.
+func _PyInterpreterState_SetWhence(interp *Interpreter, whence int) {
+	interp._whence = whence
+}
+
+//----------
+// interp ID
+//----------
+
+// _PyInterpreterState_ObjectToID returns the interpreter ID idobj, an int,
+// or -1 with an exception set.
+func _PyInterpreterState_ObjectToID(ts *ThreadState, idobj Value) int64 {
+	if !_PyIndex_Check(idobj) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"interpreter ID must be an int, got %.100s",
+			Py_TYPE(idobj).TpName)
+		return -1
+	}
+
+	// This may raise OverflowError.
+	// For now, we don't worry about if LLONG_MAX < INT64_MAX.
+	id := PyLong_AsLongLong(ts, idobj)
+	if id == -1 && PyErr_Occurred(ts) != nil {
+		return -1
+	}
+
+	if id < 0 {
+		PyErr_Format(ts, PyExc_ValueError,
+			"interpreter ID must be a non-negative int, got %R",
+			idobj)
+		return -1
+	}
+	return id
+}
+
+// PyInterpreterState_GetID returns the ID of interp, or -1 with
+// RuntimeError set when interp is nil.
+func PyInterpreterState_GetID(ts *ThreadState, interp *Interpreter) int64 {
+	if interp == nil {
+		PyErr_SetString(ts, PyExc_RuntimeError, "no interpreter provided")
+		return -1
+	}
+	return interp.id
+}
+
+// _PyInterpreterState_GetIDObject returns the ID of interp as an int.
+func _PyInterpreterState_GetIDObject(interp *Interpreter) Value {
+	interpid := interp.id
+	if interpid < 0 {
+		return NULL
+	}
+	return PyLong_FromLongLong(interpid)
+}
+
+// _PyInterpreterState_IDIncref adds a reference to the ID of interp.
+func _PyInterpreterState_IDIncref(interp *Interpreter) {
+	interp.idRefcount.Add(1)
+}
+
+// _PyInterpreterState_IDDecref drops a reference to the ID of interp, and
+// ends interp when it was the last one and interp requires the references
+// (_PyInterpreterState_RequireIDRef). caller is a thread state of the
+// calling thread, which it runs (attached) or not, or nil (a thread that
+// orochi did not start). orochi: there is no current thread state: it is
+// caller when caller is attached. The thread state that ends interp is
+// bound to the thread of caller.
+func _PyInterpreterState_IDDecref(caller *ThreadState, interp *Interpreter) {
+	runtime := interp.runtime
+
+	refcount := interp.idRefcount.Add(-1) + 1
+
+	if refcount == 1 && interp.requiresIdref != 0 {
+		tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, caller)
+
+		var current *ThreadState
+		if caller != nil && _PyThreadState_IsAttached(caller) {
+			current = caller
+		}
+		// XXX Possible GILState issues?
+		save_tstate := _PyThreadState_Swap(runtime, current, tstate)
+		Py_EndInterpreter(tstate)
+		_PyThreadState_Swap(runtime, nil, save_tstate)
+	}
+}
+
+// _PyInterpreterState_RequiresIDRef reports whether interp ends when the
+// last reference to its ID goes.
+func _PyInterpreterState_RequiresIDRef(interp *Interpreter) bool {
+	return interp.requiresIdref != 0
+}
+
+// _PyInterpreterState_RequireIDRef sets whether interp ends when the last
+// reference to its ID goes.
+func _PyInterpreterState_RequireIDRef(interp *Interpreter, required bool) {
+	if required {
+		interp.requiresIdref = 1
+	} else {
+		interp.requiresIdref = 0
+	}
+}
+
+//-----------------------------
+// look up an interpreter state
+//-----------------------------
+
+func interp_look_up_id(ts *ThreadState, runtime *_PyRuntimeState, requested_id int64) *Interpreter {
+	interp := runtime.interpreters.head
+	for interp != nil {
+		id := PyInterpreterState_GetID(ts, interp)
+		if id < 0 {
+			return nil
+		}
+		if requested_id == id {
+			return interp
+		}
+		interp = PyInterpreterState_Next(interp)
+	}
+	return nil
+}
+
+/* Return the interpreter state with the given ID.
+
+   Fail with RuntimeError if the interpreter is not found. */
+
+// _PyInterpreterState_LookUpID returns the interpreter of the run of ts
+// whose ID is requested_id, or nil with InterpreterNotFoundError set.
+// orochi: the interpreters of the run of ts (CPython's of its one
+// runtime).
+func _PyInterpreterState_LookUpID(ts *ThreadState, requested_id int64) *Interpreter {
+	var interp *Interpreter
+	if requested_id >= 0 {
+		runtime := ts.interp.runtime
+		HEAD_LOCK(runtime)
+		interp = interp_look_up_id(ts, runtime, requested_id)
+		HEAD_UNLOCK(runtime)
+	}
+	if interp == nil && PyErr_Occurred(ts) == nil {
+		PyErr_Format(ts, PyExc_InterpreterNotFoundError,
+			"unrecognized interpreter ID %lld", requested_id)
+	}
+	return interp
+}
+
+// _PyInterpreterState_LookUpIDObject is _PyInterpreterState_LookUpID for
+// an ID that is an int.
+func _PyInterpreterState_LookUpIDObject(ts *ThreadState, requested_id Value) *Interpreter {
+	id := _PyInterpreterState_ObjectToID(ts, requested_id)
+	if id < 0 {
+		return nil
+	}
+	return _PyInterpreterState_LookUpID(ts, id)
+}
+
+/***********************************/
+/* routines for advanced debuggers */
+/***********************************/
+
+// PyInterpreterState_Head returns the newest interpreter of runtime.
+// orochi: the runtime is an argument (CPython's is _PyRuntime).
+func PyInterpreterState_Head(runtime *_PyRuntimeState) *Interpreter {
+	return runtime.interpreters.head
+}
+
+// PyInterpreterState_Main returns the main interpreter of runtime.
+func PyInterpreterState_Main(runtime *_PyRuntimeState) *Interpreter {
+	return _PyInterpreterState_Main(runtime)
+}
+
+// PyInterpreterState_Next returns the interpreter after interp in the
+// list of its runtime.
+func PyInterpreterState_Next(interp *Interpreter) *Interpreter {
+	return interp.next
+}
+
+// _PyInterpreterState_Main returns the main interpreter of runtime.
+func _PyInterpreterState_Main(runtime *_PyRuntimeState) *Interpreter {
+	return runtime.interpreters.main
+}
+
+// _Py_IsMainInterpreterFinalizing reports whether interp is the main
+// interpreter and its run is being finalized.
+func _Py_IsMainInterpreterFinalizing(interp *Interpreter) bool {
+	/* bpo-39877: Access _PyRuntime directly rather than using
+	   tstate->interp->runtime to support calls from Python daemon threads.
+	   After Py_Finalize() has been called, tstate can be a dangling pointer:
+	   point to PyThreadState freed memory. */
+	// orochi: Go's collector keeps the interpreter that the caller holds.
+	return _PyRuntimeState_GetFinalizing(interp.runtime) != nil &&
+		interp == _PyInterpreterState_Main(interp.runtime)
 }
 
 // nextCodeVersion returns a new version number for a code object.

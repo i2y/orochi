@@ -1690,11 +1690,7 @@ for sys.is_finalizing(). */
 // sys_is_finalizing_impl is sys.is_finalizing(): returns True if Python
 // is exiting.
 func sys_is_finalizing_impl(ts *ThreadState, module Value) Value {
-	// orochi: the body of Py_IsFinalizing of Python/pylifecycle.c, over
-	// the runtime of the interpreter's run (CPython's _PyRuntime), which
-	// an interpreter made without a configuration does not have.
-	runtime := ts.interp.config.runtime
-	return PyBool_FromLong(runtime != nil && _PyRuntimeState_GetFinalizing(runtime) != nil)
+	return PyBool_FromLong(Py_IsFinalizing(ts))
 }
 
 var sys__getframemodulename_parser = _PyArg_Parser{keywords: []string{"depth"}, fname: "_getframemodulename"}

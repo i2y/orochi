@@ -1,0 +1,698 @@
+package vm
+
+// Tests of the subinterpreters of a run (pylifecycle.go, pystate.go,
+// interpconfig.go): Py_NewInterpreterFromConfig and Py_EndInterpreter with
+// their own GIL and with the main interpreter's, made one after another
+// and at once on goroutines of their own, swapping thread states on one
+// goroutine, finalize_subinterpreters, the interpreter IDs, the dict form
+// of the configuration, and what goes with the thread from one interpreter
+// to the next (the context of a Run and its cancellation) or is the run's
+// (the embedder's audit hook).
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// lockedBuffer is a bytes.Buffer for the standard streams of a run whose
+// interpreters write at once.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// newSubinterpRun starts a run with the isolated configuration (-I) and
+// returns its main thread state, which holds the GIL, and the output of
+// its standard streams. The run is finalized when the test ends, unless
+// the test did it.
+func newSubinterpRun(t *testing.T) (*ThreadState, *lockedBuffer) {
+	t.Helper()
+	out := &lockedBuffer{}
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = out
+	config.Stderr = out
+	config.WriteBytecode = 0
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, out.String())
+	}
+	t.Cleanup(func() {
+		if ts.interp.runtime.initialized != 0 {
+			if !_PyThreadState_IsAttached(ts) {
+				t.Errorf("the main thread state is not attached at the end of the test")
+				return
+			}
+			Py_FinalizeEx(ts)
+		}
+		if t.Failed() {
+			t.Logf("the run's output:\n%s", out.String())
+		}
+	})
+	return ts, out
+}
+
+// subinterpExec runs src in the __main__ module of the interpreter of ts,
+// which is attached, and returns the exception it raised, as "Type:
+// message", or "".
+func subinterpExec(ts *ThreadState, src string) string {
+	m := PyImport_AddModuleRef(ts, "__main__")
+	if !m.IsNULL() {
+		d := PyModule_GetDict(ts, m)
+		if !PyRun_StringFlags(ts, []byte(src), Py_file_input, d, d, nil).IsNULL() {
+			return ""
+		}
+	}
+	s := formatExceptionForPanic(ts)
+	PyErr_Clear(ts)
+	return s
+}
+
+// subinterpEval returns str() of the expression expr in the __main__
+// module of the interpreter of ts.
+func subinterpEval(t *testing.T, ts *ThreadState, expr string) string {
+	t.Helper()
+	m := PyImport_AddModuleRef(ts, "__main__")
+	if m.IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	d := PyModule_GetDict(ts, m)
+	v := PyRun_StringFlags(ts, []byte(expr), Py_eval_input, d, d, nil)
+	if v.IsNULL() {
+		t.Fatalf("%s: %s", expr, formatExceptionForPanic(ts))
+	}
+	s := PyObject_Str(ts, v)
+	if s.IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	return PyUnicode_AsUTF8(asStr(s))
+}
+
+// newSubinterp makes a subinterpreter of the run of caller with config,
+// and returns its thread state, attached in place of caller's.
+func newSubinterp(t *testing.T, caller *ThreadState, config PyInterpreterConfig) *ThreadState {
+	t.Helper()
+	var sub *ThreadState
+	status := Py_NewInterpreterFromConfig(caller, &sub, &config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("Py_NewInterpreterFromConfig: %s: %s", status.Func, status.ErrMsg)
+	}
+	return sub
+}
+
+// subinterpIDs returns the IDs of the interpreters of runtime, newest
+// first.
+func subinterpIDs(runtime *_PyRuntimeState) []int64 {
+	HEAD_LOCK(runtime)
+	defer HEAD_UNLOCK(runtime)
+	var ids []int64
+	for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
+		ids = append(ids, interp.id)
+	}
+	return ids
+}
+
+// subinterpWork is code that a subinterpreter runs: imports of modules
+// with state, threads, exceptions and a collection.
+const subinterpWork = `
+import collections, functools, itertools, json, re, struct, array, io
+import math, operator, string, textwrap, enum, dataclasses, weakref, gc
+import threading, queue, decimal, datetime, random, hashlib, _thread
+
+@dataclasses.dataclass
+class Point:
+    x: int
+    y: int
+
+counts = collections.Counter(re.findall(r"\w+", "a b a c b a"))
+assert counts.most_common(1) == [("a", 3)], counts
+data = json.loads(json.dumps({"p": [Point(1, 2).x, Point(3, 4).y]}))
+assert data == {"p": [1, 4]}, data
+assert struct.unpack("<i", struct.pack("<i", -5)) == (-5,)
+assert array.array("i", range(5)).tolist() == [0, 1, 2, 3, 4]
+assert str(decimal.Decimal(1) / decimal.Decimal(8)) == "0.125"
+assert hashlib.sha256(b"x").hexdigest().startswith("2d711642")
+assert functools.reduce(operator.add, itertools.islice(itertools.count(), 10)) == 45
+random.seed(1)
+assert len({random.random() for _ in range(10)}) == 10
+
+q = queue.Queue()
+def worker(n):
+    q.put(sum(range(n)))
+threads = [threading.Thread(target=worker, args=(n,)) for n in range(1, 5)]
+for th in threads:
+    th.start()
+for th in threads:
+    th.join()
+assert sorted(q.get() for _ in range(4)) == [0, 1, 3, 6]
+
+try:
+    {}["missing"]
+except KeyError as e:
+    caught = e
+assert caught.args == ("missing",)
+gc.collect()
+is_main = _thread._is_main_interpreter()
+`
+
+func TestSubinterpLifecycle(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	if !_Py_IsMainInterpreter(main.interp) || main.interp.id != 0 ||
+		_PyInterpreterState_GetWhence(main.interp) != _PyInterpreterState_WHENCE_RUNTIME {
+		t.Fatalf("the main interpreter: main %v, id %d, whence %d", _Py_IsMainInterpreter(main.interp),
+			main.interp.id, _PyInterpreterState_GetWhence(main.interp))
+	}
+	var mainConfig PyInterpreterConfig
+	_PyInterpreterConfig_InitFromState(&mainConfig, main.interp)
+	wantMain := _PyInterpreterConfig_LEGACY_INIT()
+	wantMain.Gil = PyInterpreterConfig_OWN_GIL
+	if mainConfig != wantMain {
+		t.Errorf("the main interpreter's configuration: %+v, want %+v", mainConfig, wantMain)
+	}
+
+	for i, config := range []PyInterpreterConfig{_PyInterpreterConfig_INIT(), _PyInterpreterConfig_LEGACY_INIT()} {
+		sub := newSubinterp(t, main, config)
+		interp := sub.interp
+		if _PyThreadState_IsAttached(main) || !_PyThreadState_IsAttached(sub) {
+			t.Fatalf("after Py_NewInterpreterFromConfig: main attached %v, sub attached %v",
+				_PyThreadState_IsAttached(main), _PyThreadState_IsAttached(sub))
+		}
+		if _Py_IsMainInterpreter(interp) || interp.runtime != runtime || interp.id != int64(i+1) ||
+			_PyInterpreterState_GetWhence(interp) != _PyInterpreterState_WHENCE_CAPI ||
+			!_PyInterpreterState_IsReady(interp) {
+			t.Errorf("subinterpreter %d: main %v, id %d, whence %d", i, _Py_IsMainInterpreter(interp),
+				interp.id, _PyInterpreterState_GetWhence(interp))
+		}
+		if got := subinterpIDs(runtime); fmt.Sprint(got) != fmt.Sprint([]int64{int64(i + 1), 0}) {
+			t.Errorf("the run's interpreters: %v", got)
+		}
+		var got PyInterpreterConfig
+		_PyInterpreterConfig_InitFromState(&got, interp)
+		if got != config {
+			t.Errorf("subinterpreter %d runs with %+v, want %+v", i, got, config)
+		}
+		ownGil := config.Gil == PyInterpreterConfig_OWN_GIL
+		if (interp.ceval.gil == main.interp.ceval.gil) == ownGil || (interp.ceval.ownGil != 0) != ownGil {
+			t.Errorf("subinterpreter %d: own GIL %v, shares the main interpreter's %v", i,
+				interp.ceval.ownGil, interp.ceval.gil == main.interp.ceval.gil)
+		}
+		if interp.modules == main.interp.modules || interp.builtins == main.interp.builtins ||
+			interp.sysdict == main.interp.sysdict {
+			t.Errorf("subinterpreter %d shares the main interpreter's modules", i)
+		}
+		// The thread is the main thread, which does not handle signals
+		// outside the main interpreter.
+		if !_Py_IsMainThread(sub) || _Py_ThreadCanHandleSignals(sub, interp) {
+			t.Errorf("subinterpreter %d: main thread %v, handles signals %v", i,
+				_Py_IsMainThread(sub), _Py_ThreadCanHandleSignals(sub, interp))
+		}
+
+		if e := subinterpExec(sub, subinterpWork); e != "" {
+			t.Fatalf("subinterpreter %d: %s", i, e)
+		}
+		if got := subinterpEval(t, sub, "is_main"); got != "False" {
+			t.Errorf("_thread._is_main_interpreter() in subinterpreter %d: %s", i, got)
+		}
+		if e := subinterpExec(sub, "raise ValueError('boom')"); e != "ValueError: boom" {
+			t.Errorf("subinterpreter %d raised %q", i, e)
+		}
+
+		Py_EndInterpreter(sub)
+		if _PyThreadState_IsAttached(sub) || interp.threads.head != nil {
+			t.Errorf("subinterpreter %d: its thread state is still attached or listed", i)
+		}
+		if _PyThreadState_Swap(runtime, nil, main) != nil {
+			t.Fatal("_PyThreadState_Swap returned a thread state for none")
+		}
+		if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
+			t.Errorf("the run's interpreters after Py_EndInterpreter: %v", got)
+		}
+		if e := subinterpExec(main, "x = 1 + 1"); e != "" {
+			t.Fatalf("the main interpreter after subinterpreter %d: %s", i, e)
+		}
+		if got := subinterpEval(t, main, "x"); got != "2" {
+			t.Errorf("the main interpreter's x: %s", got)
+		}
+	}
+}
+
+func TestSubinterpSequential(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	for i := 0; i < 5; i++ {
+		sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+		if sub.interp.id != int64(i+1) {
+			t.Errorf("subinterpreter %d has ID %d", i, sub.interp.id)
+		}
+		if e := subinterpExec(sub, fmt.Sprintf("import sys, json\nn = %d\nassert json.loads('[%d]') == [n]", i, i)); e != "" {
+			t.Fatalf("subinterpreter %d: %s", i, e)
+		}
+		Py_EndInterpreter(sub)
+		_PyThreadState_Swap(runtime, nil, main)
+	}
+	if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
+		t.Errorf("the run's interpreters: %v", got)
+	}
+}
+
+// TestSubinterpConcurrent runs subinterpreters at once on goroutines of
+// their own, each with its own GIL, or all with the main interpreter's.
+func TestSubinterpConcurrent(t *testing.T) {
+	for _, config := range []PyInterpreterConfig{_PyInterpreterConfig_INIT(), _PyInterpreterConfig_LEGACY_INIT()} {
+		name := "own"
+		if config.Gil == PyInterpreterConfig_SHARED_GIL {
+			name = "shared"
+		}
+		t.Run(name, func(t *testing.T) {
+			main, _ := newSubinterpRun(t)
+			runtime := main.interp.runtime
+			const n = 4
+			errs := make(chan string, n)
+			// The goroutines' thread states of the main interpreter take
+			// its GIL to end.
+			_PyThreadState_Detach(main)
+			var wg sync.WaitGroup
+			for i := 0; i < n; i++ {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					// A thread state of the goroutine, which it does not
+					// run: CPython's caller without a current thread
+					// state.
+					caller := PyThreadState_New(main.interp)
+					var sub *ThreadState
+					status := Py_NewInterpreterFromConfig(caller, &sub, &config)
+					if _PyStatus_EXCEPTION(status) {
+						errs <- fmt.Sprintf("goroutine %d: %s", i, status.ErrMsg)
+						return
+					}
+					if sub.threadId != caller.threadId {
+						errs <- fmt.Sprintf("goroutine %d: the subinterpreter's thread %d is not the caller's %d",
+							i, sub.threadId, caller.threadId)
+					}
+					for round := 0; round < 3; round++ {
+						if e := subinterpExec(sub, subinterpWork); e != "" {
+							errs <- fmt.Sprintf("goroutine %d: %s", i, e)
+							break
+						}
+					}
+					Py_EndInterpreter(sub)
+					_PyThreadState_Attach(caller)
+					PyThreadState_Clear(caller)
+					_PyThreadState_DeleteCurrent(caller)
+				}(i)
+			}
+			wg.Wait()
+			_PyThreadState_Attach(main)
+			close(errs)
+			for e := range errs {
+				t.Error(e)
+			}
+			if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
+				t.Errorf("the run's interpreters: %v", got)
+			}
+		})
+	}
+}
+
+// TestSubinterpSwap swaps the thread states of the main interpreter and of
+// subinterpreters on one goroutine, as _PyThreadState_Swap does on one OS
+// thread, with a shared GIL and with one of the subinterpreter's own.
+func TestSubinterpSwap(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	shared := newSubinterp(t, main, _PyInterpreterConfig_LEGACY_INIT())
+	_PyThreadState_Swap(runtime, shared, main)
+	own := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	_PyThreadState_Swap(runtime, own, main)
+
+	for i, ts := range []*ThreadState{main, shared, own} {
+		if i > 0 {
+			_PyThreadState_Swap(runtime, main, ts)
+		}
+		if e := subinterpExec(ts, fmt.Sprintf("who = %d", i)); e != "" {
+			t.Fatal(e)
+		}
+		if i > 0 {
+			_PyThreadState_Swap(runtime, ts, main)
+		}
+	}
+	for i, ts := range []*ThreadState{main, shared, own} {
+		if i > 0 {
+			_PyThreadState_Swap(runtime, main, ts)
+		}
+		if got := subinterpEval(t, ts, "who"); got != fmt.Sprint(i) {
+			t.Errorf("interpreter %d sees who = %s", i, got)
+		}
+		if i > 0 {
+			_PyThreadState_Swap(runtime, ts, main)
+		}
+	}
+
+	// A thread of the subinterpreter that shares the GIL runs while the
+	// main interpreter's thread state, which takes the same GIL, runs too.
+	_PyThreadState_Swap(runtime, main, shared)
+	if e := subinterpExec(shared, `
+import threading, time
+done = threading.Event()
+ticks = []
+def tick():
+    while not done.is_set():
+        ticks.append(1)
+        time.sleep(0.001)
+th = threading.Thread(target=tick)
+th.start()
+`); e != "" {
+		t.Fatal(e)
+	}
+	_PyThreadState_Swap(runtime, shared, main)
+	if e := subinterpExec(main, `
+import time
+deadline = time.monotonic() + 0.05
+n = 0
+while time.monotonic() < deadline:
+    n += 1
+`); e != "" {
+		t.Fatal(e)
+	}
+	_PyThreadState_Swap(runtime, main, shared)
+	if e := subinterpExec(shared, "done.set()\nth.join()\nassert ticks"); e != "" {
+		t.Fatal(e)
+	}
+	Py_EndInterpreter(shared)
+	_PyThreadState_Swap(runtime, nil, own)
+	Py_EndInterpreter(own)
+	_PyThreadState_Swap(runtime, nil, main)
+	if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
+		t.Errorf("the run's interpreters: %v", got)
+	}
+}
+
+// TestSubinterpFinalize finalizes a run whose subinterpreters are alive:
+// finalize_subinterpreters warns and ends them, which runs their atexit
+// functions and waits for their threads, also when the caller of
+// Py_FinalizeEx runs a subinterpreter (resolve_final_tstate).
+func TestSubinterpFinalize(t *testing.T) {
+	for _, fromSub := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fromSub=%v", fromSub), func(t *testing.T) {
+			main, out := newSubinterpRun(t)
+			runtime := main.interp.runtime
+			var last *ThreadState
+			for i, config := range []PyInterpreterConfig{_PyInterpreterConfig_INIT(), _PyInterpreterConfig_LEGACY_INIT()} {
+				sub := newSubinterp(t, main, config)
+				if e := subinterpExec(sub, fmt.Sprintf(`
+import atexit, threading, time
+atexit.register(print, "atexit of subinterpreter %d")
+def late():
+    time.sleep(0.02)
+    print("thread of subinterpreter %d")
+threading.Thread(target=late).start()
+`, i, i)); e != "" {
+					t.Fatal(e)
+				}
+				last = sub
+				if !fromSub || i == 0 {
+					_PyThreadState_Swap(runtime, sub, main)
+					last = main
+				}
+			}
+			if Py_FinalizeEx(last) < 0 {
+				t.Error("Py_FinalizeEx failed")
+			}
+			got := out.String()
+			for _, want := range []string{
+				"RuntimeWarning: remaining subinterpreters; close them with Interpreter.close()",
+				"atexit of subinterpreter 0", "atexit of subinterpreter 1",
+				"thread of subinterpreter 0", "thread of subinterpreter 1",
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("the output lacks %q:\n%s", want, got)
+				}
+			}
+			if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
+				t.Errorf("the run's interpreters: %v", got)
+			}
+		})
+	}
+}
+
+func TestSubinterpLookUpID(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if got := _PyInterpreterState_LookUpID(sub, 0); got != main.interp {
+		t.Errorf("ID 0 is %p, want the main interpreter", got)
+	}
+	if got := _PyInterpreterState_LookUpIDObject(sub, MakeInt(1)); got != sub.interp {
+		t.Errorf("ID 1 is %p, want the subinterpreter", got)
+	}
+	if got := _PyInterpreterState_LookUpID(sub, 7); got != nil ||
+		formatExceptionForPanic(sub) != "concurrent.interpreters.InterpreterNotFoundError: unrecognized interpreter ID 7" {
+		t.Errorf("ID 7: %p, %s", got, formatExceptionForPanic(sub))
+	}
+	PyErr_Clear(sub)
+	for _, tc := range []struct {
+		id   Value
+		want string
+	}{
+		{MakeInt(-1), "ValueError: interpreter ID must be a non-negative int, got -1"},
+		{PyUnicode_FromString("1"), "TypeError: interpreter ID must be an int, got str"},
+	} {
+		if got := _PyInterpreterState_LookUpIDObject(sub, tc.id); got != nil || formatExceptionForPanic(sub) != tc.want {
+			t.Errorf("%v: %p, %s", tc.id, got, formatExceptionForPanic(sub))
+		}
+		PyErr_Clear(sub)
+	}
+	if id := PyInterpreterState_GetID(sub, sub.interp); id != 1 {
+		t.Errorf("PyInterpreterState_GetID: %d", id)
+	}
+
+	// An interpreter that requires references to its ID ends with the last
+	// one.
+	_PyInterpreterState_RequireIDRef(sub.interp, true)
+	_PyInterpreterState_IDIncref(sub.interp)
+	_PyInterpreterState_IDIncref(sub.interp)
+	_PyThreadState_Swap(runtime, sub, main)
+	_PyInterpreterState_IDDecref(main, sub.interp)
+	if got := subinterpIDs(runtime); fmt.Sprint(got) != "[1 0]" {
+		t.Errorf("the run's interpreters after a reference went: %v", got)
+	}
+	_PyInterpreterState_IDDecref(main, sub.interp)
+	if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
+		t.Errorf("the run's interpreters after the last reference went: %v", got)
+	}
+	if !_PyThreadState_IsAttached(main) {
+		t.Error("the main thread state is not attached again")
+	}
+}
+
+func TestSubinterpConfigDict(t *testing.T) {
+	ts, _ := newSubinterpRun(t)
+	run := func(src string) string {
+		t.Helper()
+		if e := subinterpExec(ts, src); e != "" {
+			t.Fatal(e)
+		}
+		return ""
+	}
+	var config PyInterpreterConfig
+	isolated := _PyInterpreterConfig_INIT()
+	d := _PyInterpreterConfig_AsDict(ts, &isolated)
+	if d.IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	m := PyImport_AddModuleRef(ts, "__main__")
+	PyDict_SetItemString(ts, PyModule_GetDict(ts, m), "d", d)
+	if got := subinterpEval(t, ts, "sorted(d.items())"); got != "[('allow_daemon_threads', False), "+
+		"('allow_exec', False), ('allow_fork', False), ('allow_threads', True), "+
+		"('check_multi_interp_extensions', True), ('gil', 'own'), ('use_main_obmalloc', False)]" {
+		t.Errorf("the dict of the isolated configuration: %s", got)
+	}
+	if _PyInterpreterConfig_InitFromDict(ts, &config, d) < 0 || config != isolated {
+		t.Errorf("InitFromDict: %+v, %s", config, formatExceptionForPanic(ts))
+	}
+	run("u = {'gil': 'shared', 'allow_fork': True}")
+	u := subinterpGlobal(t, ts, "u")
+	if _PyInterpreterConfig_UpdateFromDict(ts, &config, u) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	want := isolated
+	want.Gil = PyInterpreterConfig_SHARED_GIL
+	want.AllowFork = 1
+	if config != want {
+		t.Errorf("UpdateFromDict: %+v, want %+v", config, want)
+	}
+
+	for _, tc := range []struct {
+		src    string
+		update bool
+		want   string
+	}{
+		{"{}", false, "ValueError: missing config key: use_main_obmalloc"},
+		{"dict(d, gil='spam')", false, "ValueError: unsupported interpreter config .gil value 'spam'"},
+		{"dict(d, gil='own' + 'x' * 30)", true, "ValueError: unsupported interpreter config .gil value 'ownxxxxxxxxxxxxxxxx'"},
+		{"dict(d, allow_fork=1)", false, "TypeError: invalid config type: allow_fork"},
+		{"dict(d, gil=1)", true, "TypeError: invalid config type: gil"},
+		{"dict(d, spam=1)", false, "ValueError: config dict has 1 extra item ({'spam': 1})"},
+		{"{'spam': 1, 'eggs': 2}", true, "ValueError: config dict has 2 extra items ({'spam': 1, 'eggs': 2})"},
+		{"[]", true, "TypeError: dict expected"},
+	} {
+		run("arg = " + tc.src)
+		arg := subinterpGlobal(t, ts, "arg")
+		var rc int
+		c := isolated
+		if tc.update {
+			rc = _PyInterpreterConfig_UpdateFromDict(ts, &c, arg)
+		} else {
+			rc = _PyInterpreterConfig_InitFromDict(ts, &c, arg)
+		}
+		if got := formatExceptionForPanic(ts); rc != -1 || got != tc.want {
+			t.Errorf("%s: %d, %s, want %s", tc.src, rc, got, tc.want)
+		}
+		PyErr_Clear(ts)
+	}
+
+	bad := PyInterpreterConfig{Gil: 7}
+	if !_PyInterpreterConfig_AsDict(ts, &bad).IsNULL() ||
+		formatExceptionForPanic(ts) != "SystemError: invalid interpreter config 'gil' value" {
+		t.Errorf("AsDict of gil 7: %s", formatExceptionForPanic(ts))
+	}
+	PyErr_Clear(ts)
+
+	// The configurations that new_interpreter refuses.
+	var sub *ThreadState
+	for _, tc := range []struct {
+		config PyInterpreterConfig
+		want   string
+	}{
+		{PyInterpreterConfig{Gil: 7, CheckMultiInterpExtensions: 1}, "invalid interpreter config 'gil' value"},
+		{PyInterpreterConfig{Gil: PyInterpreterConfig_OWN_GIL}, "per-interpreter obmalloc does not support single-phase init extension modules"},
+	} {
+		status := Py_NewInterpreterFromConfig(ts, &sub, &tc.config)
+		if !_PyStatus_EXCEPTION(status) || status.ErrMsg != tc.want || sub != nil {
+			t.Errorf("%+v: %q, %v", tc.config, status.ErrMsg, sub)
+		}
+		if !_PyThreadState_IsAttached(ts) {
+			t.Fatal("the caller's thread state is not attached again")
+		}
+	}
+	if got := subinterpIDs(ts.interp.runtime); fmt.Sprint(got) != "[0]" {
+		t.Errorf("the run's interpreters: %v", got)
+	}
+}
+
+// subinterpGlobal returns the global name of the __main__ module of the
+// interpreter of ts.
+func subinterpGlobal(t *testing.T, ts *ThreadState, name string) Value {
+	t.Helper()
+	m := PyImport_AddModuleRef(ts, "__main__")
+	var v Value
+	if PyDict_GetItemStringRef(ts, PyModule_GetDict(ts, m), name, &v) <= 0 {
+		t.Fatalf("no global %s", name)
+	}
+	return v
+}
+
+// TestSubinterpCancel cancels the context of a Run while its thread runs
+// a subinterpreter: the subinterpreter's thread state raises the
+// interrupt, and the cancellation goes back to the Run's thread state when
+// the subinterpreter ends.
+func TestSubinterpCancel(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	PyThreadState_WatchContext(main, ctx, time.Second)
+	c := PyThreadState_Cancellation(main)
+	defer c.Release()
+
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if sub.cancel != c || main.cancel != nil || PyThreadState_Context(sub) != ctx {
+		t.Fatalf("the subinterpreter's thread state holds %p (want %p), the Run's %p",
+			sub.cancel, c, main.cancel)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+	if e := subinterpExec(sub, "while True:\n    pass"); e != "KeyboardInterrupt" {
+		t.Errorf("the subinterpreter raised %q", e)
+	}
+	if c.Interrupted() == nil {
+		t.Error("the cancellation does not say that the thread raised the interrupt")
+	}
+	if sub.cancelExc.IsNULL() || !main.cancelExc.IsNULL() {
+		t.Error("the interrupt is not the subinterpreter's thread state's alone")
+	}
+	Py_EndInterpreter(sub)
+	if main.cancel != c || c.ts != main {
+		t.Fatalf("the cancellation did not go back to the Run's thread state")
+	}
+	_PyThreadState_Swap(runtime, nil, main)
+	// The Run's context is done: the main interpreter's code is
+	// interrupted too.
+	if e := subinterpExec(main, "while True:\n    pass"); e != "KeyboardInterrupt" {
+		t.Errorf("the main interpreter raised %q", e)
+	}
+}
+
+// TestSubinterpAudit checks the audit event of a new interpreter, raised
+// in the caller's, and the embedder's audit hook, which the run's
+// subinterpreters share.
+func TestSubinterpAudit(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	var mu sync.Mutex
+	events := map[string][]int64{}
+	PySys_SetInterpreterAuditHook(main.interp, func(ts *ThreadState, event string, args Value) int {
+		if strings.HasPrefix(event, "cpython.") || event == "subinterp.test" {
+			mu.Lock()
+			events[event] = append(events[event], ts.interp.id)
+			mu.Unlock()
+		}
+		if event == "subinterp.deny" {
+			PyErr_SetString(ts, PyExc_PermissionError, "denied")
+			return -1
+		}
+		return 0
+	})
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if e := subinterpExec(sub, "import sys\nsys.audit('subinterp.test')"); e != "" {
+		t.Fatal(e)
+	}
+	if e := subinterpExec(sub, "import sys\nsys.audit('subinterp.deny')"); e != "PermissionError: denied" {
+		t.Errorf("the hook did not deny the event in the subinterpreter: %q", e)
+	}
+	Py_EndInterpreter(sub)
+	_PyThreadState_Swap(runtime, nil, main)
+	mu.Lock()
+	defer mu.Unlock()
+	for event, want := range map[string]string{
+		"cpython.PyInterpreterState_New":   "[0]",
+		"subinterp.test":                   "[1]",
+		"cpython.PyInterpreterState_Clear": "[1]",
+	} {
+		if got := fmt.Sprint(events[event]); got != want {
+			t.Errorf("%s in interpreters %s, want %s", event, got, want)
+		}
+	}
+}

@@ -35,10 +35,11 @@
 //     thread_state_by_type, and lock_new, whose newlockobject takes a state
 //     rather than a module.
 //   - The list of the handles to non-daemon threads (shutdown_handles) is
-//     locked by HEAD_LOCK of the interpreter (C's HEAD_LOCK(&_PyRuntime),
-//     the runtime's lock: a run has one interpreter, pystate_threads.go), so
-//     add_to_shutdown_handles, clear_shutdown_handles and
-//     remove_from_shutdown_handles take the interpreter. A handle's ident is
+//     locked by HEAD_LOCK of the interpreter, the lock of its thread states
+//     (C's HEAD_LOCK(&_PyRuntime), the runtime's lock: see
+//     pystate_threads.go), so add_to_shutdown_handles,
+//     clear_shutdown_handles and remove_from_shutdown_handles take the
+//     interpreter. A handle's ident is
 //     an atomic, as thread_shutdown reads it without the handle's mutex (as
 //     C does).
 //   - The list of all the handles of the runtime (_PyRuntime.threads.handles,
@@ -78,10 +79,6 @@
 //     configuration allows threads and daemon threads (Py_RTFLAGS_THREADS,
 //     Py_RTFLAGS_DAEMON_THREADS), so daemon_threads_allowed returns True and
 //     do_start_new_thread's check passes.
-//   - The interpreter has no finalizing thread state of its own
-//     (_PyInterpreterState_GetFinalizing): the runtime's
-//     (_PyRuntimeState_GetFinalizing), which _Py_Finalize sets at the same
-//     point, stands for it and for Py_IsFinalizing.
 //   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
 //     no counterpart in orochi's PyModuleDef.
 
@@ -503,8 +500,7 @@ func ThreadHandle_join(ts *ThreadState, self *ThreadHandle, timeout_ns PyTime_t)
 			PyErr_SetString(ts, ThreadError(), "Cannot join current thread")
 			return -1
 		}
-		// orochi: Py_IsFinalizing() (see the top of the file).
-		if _PyRuntimeState_GetFinalizing(ts.interp.config.runtime) != nil {
+		if Py_IsFinalizing(ts) {
 			// gh-123940: On finalization, other threads are prevented from
 			// running Python code. They cannot finalize themselves,
 			// so join() would hang forever (or until timeout).
@@ -1598,9 +1594,7 @@ func do_start_new_thread(ts *ThreadState, state *thread_module_state, func_ Valu
 	interp := ts.interp
 	// orochi: _PyInterpreterState_HasFeature(interp, Py_RTFLAGS_THREADS)
 	// holds for a main interpreter (see the top of the file).
-	// orochi: _PyInterpreterState_GetFinalizing(interp) is the runtime's
-	// (see the top of the file).
-	if _PyRuntimeState_GetFinalizing(interp.config.runtime) != nil {
+	if _PyInterpreterState_GetFinalizing(interp) != nil {
 		PyErr_SetString(ts, PyExc_PythonFinalizationError,
 			"can't create new thread at interpreter shutdown")
 		return -1
@@ -2112,9 +2106,8 @@ const thread__make_thread_handle_doc = "_make_thread_handle($module, ident, /)\n
 	"by the _thread or threading module."
 
 func thread__get_main_thread_ident(ts *ThreadState, module Value) Value {
-	// orochi: _PyRuntime.main_thread is the interpreter's
-	// (pystate_threads.go).
-	return PyLong_FromUnsignedLongLong(ts.interp.threads.mainThread)
+	// orochi: _PyRuntime.main_thread is the one of the run of ts.
+	return PyLong_FromUnsignedLongLong(ts.interp.runtime.mainThread)
 }
 
 const thread__get_main_thread_ident_doc = "_get_main_thread_ident($module, /)\n" +

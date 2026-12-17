@@ -16,11 +16,8 @@
 //     and bufferedReleaseLock do what bufferedio.c asks of them. As C's
 //     do, they keep the thread state attached while they wait:
 //     _enter_buffered_busy detaches it around its wait
-//     (Py_BEGIN_ALLOW_THREADS). PyThread_get_thread_ident and
-//     _Py_IsInterpreterFinalizing take the thread state of the caller,
-//     as there is no current one, and the interpreter has no finalizing
-//     thread state of its own (interp->_finalizing), so
-//     _Py_IsInterpreterFinalizing is the run's (see pylifecycle.go).
+//     (Py_BEGIN_ALLOW_THREADS). PyThread_get_thread_ident takes the
+//     thread state of the caller, as there is no current one.
 //   - buffered_clear, buffered_dealloc, buffered_traverse,
 //     bufferedrwpair_traverse, bufferedrwpair_clear and
 //     bufferedrwpair_dealloc are left out, and with buffered_dealloc its
@@ -461,11 +458,7 @@ func _enter_buffered_busy(ts *ThreadState, self *buffered) int {
 		return 0
 	}
 	interp := ts.interp
-	// orochi: _Py_IsInterpreterFinalizing(interp), whose interpreter has
-	// no finalizing thread state of its own (see the header); an
-	// interpreter made outside a run has no runtime.
-	rt := interp.config.runtime
-	relax_locking = rt != nil && _PyRuntimeState_GetFinalizing(rt) != nil
+	relax_locking = _Py_IsInterpreterFinalizing(interp)
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	if !relax_locking {
 		st = PyLockStatus(bufferedAcquireLock(self.lock, 1))

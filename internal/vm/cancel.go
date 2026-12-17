@@ -33,6 +33,15 @@
 //     unwinds its stack, running only the code of the handlers that makes
 //     no call and no loop.
 //
+// The cancellation belongs to the thread of the Run: when the thread runs
+// another interpreter (a thread state that _PyThreadState_Swap or
+// new_interpreter attaches in place of the Run's), the thread state it
+// attaches takes the Run's context and its cancellation over
+// (cancel_handover), and gives them back when the thread swaps back, or to
+// the Run's thread state when it is deleted. Each thread state raises an
+// interrupt of its own interpreter (ThreadState.cancelExc): an exception
+// does not cross from one interpreter to another.
+//
 // A wait is interrupted when the cancellation moves on (the context ends,
 // or the grace) while it waits, unless the thread handles the interrupt
 // and the grace lasts. A wait that starts after the context ended, outside
@@ -69,7 +78,11 @@ const (
 type ThreadCancel struct {
 	ctx   context.Context
 	grace time.Duration
-	ts    *ThreadState
+	// ts is the thread state that holds the cancellation: home, the
+	// thread state of the Run, or one that its thread attached in its
+	// place (cancel_handover). mu guards it.
+	ts   *ThreadState
+	home *ThreadState
 
 	// mu orders start, harden and Release.
 	mu       sync.Mutex
@@ -87,9 +100,9 @@ type ThreadCancel struct {
 	// interrupted at once (cancel_wait).
 	armed atomic.Bool
 
-	// exc is the interrupt, a KeyboardInterrupt made when it is first
-	// raised, and raised says that it was. Only the thread uses them.
-	exc    Value
+	// raised says that the thread raised the interrupt (the
+	// KeyboardInterrupt of each thread state, ThreadState.cancelExc). Only
+	// the thread uses it.
 	raised bool
 
 	// hub wakes the waits of the thread (cancel_unix.go).
@@ -120,7 +133,7 @@ func PyThreadState_Cancellation(ts *ThreadState) *ThreadCancel {
 // cancel_new makes the cancellation of the Run of ts, which the end of its
 // context starts when the context can be done.
 func cancel_new(ts *ThreadState) *ThreadCancel {
-	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts}
+	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts, home: ts}
 	c.hub.init(ts)
 	ts.cancel = c
 	if ts.ctx.Done() != nil {
@@ -179,7 +192,7 @@ func (c *ThreadCancel) harden() {
 func (c *ThreadCancel) Release() {
 	c.mu.Lock()
 	c.released = true
-	stop, timer := c.stop, c.timer
+	stop, timer, ts := c.stop, c.timer, c.ts
 	c.mu.Unlock()
 	if stop != nil {
 		stop()
@@ -187,9 +200,9 @@ func (c *ThreadCancel) Release() {
 	if timer != nil {
 		timer.Stop()
 	}
-	_Py_unset_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
-	if c.ts.cancel == c {
-		c.ts.cancel = nil
+	_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
+	if ts.cancel == c {
+		ts.cancel = nil
 	}
 	c.hub.close()
 }
@@ -264,25 +277,26 @@ func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
 	case cancelNone:
 		return 0
 	case cancelSoft:
-		if c.exc.IsNULL() || !cancel_caused(handled, c.exc) || cancel_handling(ts, c) {
+		if ts.cancelExc.IsNULL() || !cancel_caused(handled, ts.cancelExc) || cancel_handling(ts, c) {
 			return 0
 		}
 	}
 	return cancel_raise(ts, c)
 }
 
-// cancel_raise raises the interrupt in ts.
+// cancel_raise raises the interrupt in ts, a KeyboardInterrupt made when
+// ts first raises it.
 func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
 	c.armed.Store(true)
-	if c.exc.IsNULL() {
+	if ts.cancelExc.IsNULL() {
 		exc := PyObject_CallNoArgs(ts, typeValue(PyExc_KeyboardInterrupt))
 		if exc.IsNULL() {
 			return -1
 		}
-		c.exc = exc
+		ts.cancelExc = exc
 	}
 	c.raised = true
-	_PyErr_SetObject(ts, Py_TYPE(c.exc), c.exc)
+	_PyErr_SetObject(ts, Py_TYPE(ts.cancelExc), ts.cancelExc)
 	return -1
 }
 
@@ -290,15 +304,47 @@ func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
 // exception of its exc_info stack is the interrupt or was raised while it
 // was handled.
 func cancel_handling(ts *ThreadState, c *ThreadCancel) bool {
-	if c.exc.IsNULL() {
+	if ts.cancelExc.IsNULL() {
 		return false
 	}
 	for item := ts.excInfo; item != nil; item = item.previous {
-		if cancel_caused(item.excValue, c.exc) {
+		if cancel_caused(item.excValue, ts.cancelExc) {
 			return true
 		}
 	}
 	return false
+}
+
+// cancel_handover gives the context of the Run of from and its
+// cancellation to to, a thread state that the thread of from attaches in
+// its place (see the top of the file). The context goes to to in any
+// case; the cancellation unless to has one of its own.
+func cancel_handover(from, to *ThreadState) {
+	if from.ctx != nil {
+		to.ctx = from.ctx
+	}
+	c := from.cancel
+	if c == nil || to.cancel != nil {
+		return
+	}
+	c.mu.Lock()
+	from.cancel = nil
+	to.cancel = c
+	c.ts = to
+	if !c.released && c.stage.Load() != cancelNone {
+		_Py_unset_eval_breaker_bit(from, _PY_CANCEL_BIT)
+		_Py_set_eval_breaker_bit(to, _PY_CANCEL_BIT)
+	}
+	c.mu.Unlock()
+}
+
+// cancel_return gives the cancellation that tstate holds for the thread
+// of a Run back to the Run's thread state, when tstate is deleted
+// (tstate_delete_common).
+func cancel_return(tstate *ThreadState) {
+	if c := tstate.cancel; c != nil && c.home != tstate {
+		cancel_handover(tstate, c.home)
+	}
 }
 
 // cancelContextDepth bounds the walk of a chain of __context__, which

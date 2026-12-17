@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,34 @@ import (
 
 	"github.com/i2y/orochi/internal/cpytest"
 )
+
+// newInterpreter returns a new interpreter and its thread state, which
+// holds the GIL: the main interpreter of a runtime of its own, which no run
+// started (its configuration is zero, and config.runtime nil), with its
+// types made (pycore_create_interpreter and pycore_init_types) but without
+// the modules, which the start-up of a run adds.
+func newInterpreter() (*Interpreter, *ThreadState, error) {
+	runtime := new(_PyRuntimeState)
+	status := _PyRuntimeState_Init(runtime, nil, nil, nil, nil)
+	if !_PyStatus_EXCEPTION(status) {
+		status = _PyInterpreterState_Enable(runtime)
+	}
+	var tstate *ThreadState
+	if !_PyStatus_EXCEPTION(status) {
+		status = pycore_create_interpreter(runtime, &PyConfig{}, &tstate)
+	}
+	if !_PyStatus_EXCEPTION(status) {
+		status = pycore_init_types(tstate)
+	}
+	if _PyStatus_EXCEPTION(status) {
+		msg := status.ErrMsg
+		if tstate != nil && PyErr_Occurred(tstate) != nil {
+			msg += ": " + formatExceptionForPanic(tstate)
+		}
+		return nil, nil, errors.New(msg)
+	}
+	return tstate.interp, tstate, nil
+}
 
 // newTestThreadState returns the thread state of a new interpreter.
 func newTestThreadState(t testing.TB) *ThreadState {

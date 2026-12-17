@@ -25,13 +25,10 @@
 //     pthread_cond_wait returns after a signal handler ran: the waiter
 //     takes itself off the list, unless a signal of the condition took it
 //     off first, in which case the wait was signaled.
-//   - The GIL is the interpreter's own (CPython's interp->_gil, own_gil set):
-//     each run has one interpreter, its main interpreter (pylifecycle.go), so
-//     interpreters do not share a GIL (init_shared_gil), and the main
-//     thread's pending calls and main thread state (CPython's
-//     _PyRuntime.ceval.pending_mainthread and _PyRuntime.main_tstate) are the
-//     interpreter's (interp.ceval.pendingMainthread and
-//     interp.threads.mainTstate, pystate_threads.go).
+//   - The runtime is the run's (pylifecycle.go): the main thread's pending
+//     calls and main thread state (CPython's
+//     _PyRuntime.ceval.pending_mainthread and _PyRuntime.main_tstate) are
+//     those of the runtime of the interpreter (interp.runtime).
 //   - There is no current thread state: the functions take the thread state
 //     they act for (PyEval_SaveThread returns it, as CPython's does).
 //   - take_gil does not save and restore errno: orochi's errno is
@@ -268,6 +265,18 @@ type _pending_calls struct {
 	next    int
 }
 
+// _ceval_runtime_state is the runtime's part of the state of the
+// evaluation loop (CPython's _PyRuntime.ceval). orochi: there is no perf
+// trampoline, and sys_trace_profile_mutex is left out.
+type _ceval_runtime_state struct {
+	/* Pending calls to be made only on the main thread. */
+	// The signal machinery falls back on this
+	// so it must be especially stable and efficient.
+	// For example, we use a preallocated array
+	// for the list of pending calls.
+	pendingMainthread _pending_calls
+}
+
 // _ceval_state is the state of an interpreter's evaluation loop (CPython's
 // interp->ceval). orochi: recursion_limit is the interpreter's
 // recursionLimit (pystate.go), and there is no instrumentation_version.
@@ -276,10 +285,6 @@ type _ceval_state struct {
 	ownGil int
 	// pending holds the calls that any thread of the interpreter may make.
 	pending _pending_calls
-	// pendingMainthread holds the calls that only the main thread makes
-	// (CPython's _PyRuntime.ceval.pending_mainthread; see the top of the
-	// file).
-	pendingMainthread _pending_calls
 }
 
 /* --- Include/internal/pycore_ceval_state.h ---------------------------- */
@@ -404,7 +409,7 @@ func update_eval_breaker_for_thread(interp *Interpreter, tstate *ThreadState) {
 	if npending != 0 {
 		_Py_set_eval_breaker_bit(tstate, _PY_CALLS_TO_DO_BIT)
 	} else if _Py_IsMainThread(tstate) {
-		npending = interp.ceval.pendingMainthread.npending.Load()
+		npending = interp.runtime.ceval.pendingMainthread.npending.Load()
 		if npending != 0 {
 			_Py_set_eval_breaker_bit(tstate, _PY_CALLS_TO_DO_BIT)
 		}
@@ -657,14 +662,14 @@ func _PyEval_GetSwitchInterval(ts *ThreadState) uint64 {
 	return gil.interval.Load()
 }
 
-// _PyEval_ThreadsInitialized reports whether the GIL of the interpreter of
-// ts is created. orochi: CPython asks the main interpreter's, which ts's
-// is (each run has one interpreter).
+// _PyEval_ThreadsInitialized reports whether the GIL of the main
+// interpreter of the run of ts is created. orochi: CPython asks the main
+// interpreter of its one runtime.
 func _PyEval_ThreadsInitialized(ts *ThreadState) int {
 	/* XXX This is only needed for an assert in PyGILState_Ensure(),
 	 * which currently does not work with subinterpreters.
 	 * Thus we only use the main interpreter. */
-	interp := ts.interp
+	interp := _PyInterpreterState_Main(ts.interp.runtime)
 	if interp == nil {
 		return 0
 	}
@@ -680,19 +685,26 @@ func PyEval_ThreadsInitialized(ts *ThreadState) int {
 	return _PyEval_ThreadsInitialized(ts)
 }
 
+func init_shared_gil(interp *Interpreter, gil *_gil_runtime_state) {
+	interp.ceval.gil = gil
+	interp.ceval.ownGil = 0
+}
+
 func init_own_gil(interp *Interpreter, gil *_gil_runtime_state) {
 	create_gil(gil)
 	interp.ceval.gil = gil
 	interp.ceval.ownGil = 1
 }
 
-// _PyEval_InitGIL creates the GIL of the interpreter of tstate and attaches
-// tstate, which takes it. orochi: interpreters do not share a GIL (see the
-// top of the file), so own_gil must be set.
+// _PyEval_InitGIL gives the interpreter of tstate its own GIL, which it
+// creates, or the main interpreter's when own_gil is 0, and attaches
+// tstate, which takes it.
 func _PyEval_InitGIL(tstate *ThreadState, own_gil int) {
 	if own_gil == 0 {
 		/* The interpreter will share the main interpreter's instead. */
-		Py_FatalError("_PyEval_InitGIL: interpreters do not share a GIL")
+		main_interp := _PyInterpreterState_Main(tstate.interp.runtime)
+		gil := main_interp.ceval.gil
+		init_shared_gil(tstate.interp, gil)
 	} else {
 		PyThread_init_thread()
 		init_own_gil(tstate.interp, &tstate.interp._gil)
@@ -774,12 +786,11 @@ func PyEval_RestoreThread(tstate *ThreadState) {
 	_PyThreadState_Attach(tstate)
 }
 
-// _PyEval_SignalReceived asks the main thread of interp to handle the
-// signals that arrived. orochi: CPython asks _PyRuntime.main_tstate, the
-// main thread state of the process's main interpreter; a run's is its
-// interpreter's (see the top of the file).
+// _PyEval_SignalReceived asks the main thread of the main interpreter to
+// handle the signals that arrived. orochi: the runtime is that of interp,
+// an interpreter of the run (CPython's is _PyRuntime).
 func _PyEval_SignalReceived(interp *Interpreter) {
-	_Py_set_eval_breaker_bit(interp.threads.mainTstate, _PY_SIGNALS_PENDING_BIT)
+	_Py_set_eval_breaker_bit(interp.runtime.mainTstate, _PY_SIGNALS_PENDING_BIT)
 }
 
 func signal_active_thread(interp *Interpreter, bit uint32) {
@@ -874,7 +885,7 @@ func _PyEval_AddPendingCall(interp *Interpreter, fn _Py_pending_call_func, arg a
 	main_only := (flags & _Py_PENDING_MAINTHREADONLY) != 0
 	if main_only {
 		/* The main thread only exists in the main interpreter. */
-		pending = &interp.ceval.pendingMainthread
+		pending = &interp.runtime.ceval.pendingMainthread
 	}
 
 	pending.mutex.Lock()
@@ -882,7 +893,7 @@ func _PyEval_AddPendingCall(interp *Interpreter, fn _Py_pending_call_func, arg a
 	pending.mutex.Unlock()
 
 	if main_only {
-		_Py_set_eval_breaker_bit(interp.threads.mainTstate, _PY_CALLS_TO_DO_BIT)
+		_Py_set_eval_breaker_bit(interp.runtime.mainTstate, _PY_CALLS_TO_DO_BIT)
 	} else {
 		signal_active_thread(interp, _PY_CALLS_TO_DO_BIT)
 	}
@@ -891,11 +902,12 @@ func _PyEval_AddPendingCall(interp *Interpreter, fn _Py_pending_call_func, arg a
 }
 
 // Py_AddPendingCall schedules fn(arg) to be called by the main thread of
-// interp. orochi: CPython targets the process's main interpreter; a run's
-// is its interpreter (see the top of the file).
+// the main interpreter. orochi: of the run of interp, an interpreter of
+// the run (CPython's runtime is the process's).
 func Py_AddPendingCall(interp *Interpreter, fn _Py_pending_call_func, arg any) int {
 	/* Legacy users of this API will continue to target the main thread
 	   (of the main interpreter). */
+	interp = _PyInterpreterState_Main(interp.runtime)
 	r := _PyEval_AddPendingCall(interp, fn, arg, _Py_PENDING_MAINTHREADONLY)
 	if r == _Py_ADD_PENDING_FULL {
 		return -1
@@ -980,7 +992,7 @@ func clear_pending_handling_thread(pending *_pending_calls) {
 func make_pending_calls(tstate *ThreadState) int {
 	interp := tstate.interp
 	pending := &interp.ceval.pending
-	pending_main := &interp.ceval.pendingMainthread
+	pending_main := &interp.runtime.ceval.pendingMainthread
 
 	/* Only one thread (per interpreter) may run the pending calls
 	   at once.  In the same way, we don't do recursive pending calls. */
@@ -1060,7 +1072,7 @@ func _Py_FinishPendingCalls(tstate *ThreadState) {
 	pending := &tstate.interp.ceval.pending
 	var pending_main *_pending_calls
 	if _Py_IsMainThread(tstate) && _Py_IsMainInterpreter(tstate.interp) {
-		pending_main = &tstate.interp.ceval.pendingMainthread
+		pending_main = &tstate.interp.runtime.ceval.pendingMainthread
 	}
 	/* make_pending_calls() may return early without making all pending
 	   calls, so we keep trying until we're actually done. */
@@ -1135,8 +1147,6 @@ func _PyEval_InitState(interp *Interpreter) {
 	// orochi: the static initializers of CPython.
 	interp.ceval.pending.max = MAXPENDINGCALLS
 	interp.ceval.pending.maxloop = MAXPENDINGCALLSLOOP
-	interp.ceval.pendingMainthread.max = MAXPENDINGCALLS_MAIN
-	interp.ceval.pendingMainthread.maxloop = MAXPENDINGCALLSLOOP_MAIN
 }
 
 /* Do periodic things, like check for signals and async I/0.

@@ -573,16 +573,9 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 	return _PyConfig_FromDict(ts, config, configDict)
 }
 
-// calculate_path calculates the path configuration.
-func calculate_path(config *PyConfig) PyStatus {
-	runtime := config.runtime
-	var ts *ThreadState
-	if runtime != nil {
-		ts = runtime.mainTstate
-	}
-	if ts == nil {
-		return _PyStatus_ERR("missing thread state")
-	}
+// calculate_path calculates the path configuration with ts, the thread
+// state of the interpreter whose configuration it is.
+func calculate_path(ts *ThreadState, config *PyConfig) PyStatus {
 	if calculate_path_impl(ts, config) < 0 {
 		PyErr_FormatUnraisable(ts, "Exception ignored in getpath calculation")
 		return _PyStatus_ERR("error in getpath calculation")
@@ -591,11 +584,17 @@ func calculate_path(config *PyConfig) PyStatus {
 }
 
 // _PyConfig_InitPathConfig computes the path configuration of config
-// when compute_path_config is set.
-func _PyConfig_InitPathConfig(config *PyConfig, compute_path_config int) PyStatus {
+// when compute_path_config is set, with ts, the thread state of the
+// interpreter whose configuration it is. orochi: there is no current
+// thread state: the caller passes it, nil when there is none.
+func _PyConfig_InitPathConfig(ts *ThreadState, config *PyConfig, compute_path_config int) PyStatus {
 	status := _PyStatus_OK() // _PyPathConfig_ReadGlobal(config)
 	if _PyStatus_EXCEPTION(status) || compute_path_config == 0 {
 		return status
 	}
-	return calculate_path(config)
+
+	if ts == nil {
+		return PyStatus_Error("cannot calculate path configuration without GIL")
+	}
+	return calculate_path(ts, config)
 }

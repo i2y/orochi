@@ -207,11 +207,15 @@ func config_dict_invalid_value(ts *ThreadState, name string) {
 }
 
 // config_dict_get returns the member name of dict, or NULL with an
-// exception set.
+// exception set: ValueError for a missing member (Python/config_common.h,
+// with _config_dict_get in interpconfig.go).
 func config_dict_get(ts *ThreadState, dict Value, name string) Value {
-	item := PyDict_GetItemString(ts, dict, name)
-	if item.IsNULL() && PyErr_Occurred(ts) == nil {
-		PyErr_SetObject(ts, PyExc_KeyError, PyUnicode_FromString(name))
+	var item Value
+	if _config_dict_get(ts, dict, name, &item) < 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_Format(ts, PyExc_ValueError, "missing config key: %s", name)
+		}
+		return NULL
 	}
 	return item
 }

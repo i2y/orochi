@@ -26,14 +26,25 @@
 //     and return its thread's identifiers.
 //   - There is no current thread state (CPython's _Py_tss_tstate and the
 //     GIL state API's thread-specific storage): functions take the thread
-//     state they act for. PyThreadState_Get, PyThreadState_Swap,
+//     state they act for, and _PyThreadState_Swap and PyThreadState_Swap
+//     the one that the caller runs. PyThreadState_Get,
 //     PyThreadState_GetUnchecked, PyThreadState_DeleteCurrent and the
 //     PyGILState functions are left out, and bound_gilstate stays unset.
 //   - The list of an interpreter's thread states is locked by a mutex of
-//     the interpreter (HEAD_LOCK locks CPython's
-//     _PyRuntime.interpreters.mutex): each run has one interpreter
-//     (pylifecycle.go), which keeps the runtime's main thread
-//     (_PyRuntime.main_thread and main_tstate) too.
+//     the interpreter, and the list of the interpreters of a runtime by a
+//     mutex of the runtime: HEAD_LOCK(interp) and HEAD_LOCK(runtime), where
+//     CPython's HEAD_LOCK always locks _PyRuntime.interpreters.mutex. So the
+//     interpreters of a run that have their own GIL do not wait for each
+//     other to start and end threads.
+//   - A thread state that a thread makes to run another interpreter (in
+//     new_interpreter, finalize_subinterpreters, resolve_final_tstate and
+//     _PyInterpreterState_IDDecref) is bound to the thread of a thread
+//     state of the caller, whose identifier it takes
+//     (_PyThreadState_BindTo, _PyThreadState_NewBoundTo), as CPython's is
+//     bound to the current OS thread. So the main thread of a run
+//     (_Py_IsMainThread) is the main thread in the subinterpreters it runs
+//     too, where, as in CPython, it does not handle signals
+//     (_Py_ThreadCanHandleSignals).
 //   - Memory: thread states have no reference count (decref_threadstate),
 //     no preallocated initial thread state and nothing to free
 //     (free_threadstate): Go's collector frees them. Mimalloc, QSBR, biased
@@ -178,7 +189,7 @@ type _PyThreadState_status struct {
 
 // pythreads holds the thread states of an interpreter: CPython's
 // interp->threads (whose main field is Interpreter.threadsMain), with the
-// runtime's fields for the main thread (see the top of the file).
+// mutex of the list (see the top of the file).
 type pythreads struct {
 	// mutex locks the list (HEAD_LOCK; see the top of the file).
 	mutex sync.Mutex
@@ -193,20 +204,23 @@ type pythreads struct {
 	   or the size specified by the THREAD_STACK_SIZE macro. */
 	/* Used in Python/thread.c. */
 	stacksize uintptr
-
-	// mainThread is the identifier of the main thread, which started the
-	// interpreter (CPython's _PyRuntime.main_thread), and mainTstate its
-	// thread state (_PyRuntime.main_tstate).
-	mainThread PyThread_ident_t
-	mainTstate *ThreadState
 }
 
-// HEAD_LOCK locks the list of the thread states of interp. orochi: see
-// the top of the file.
-func HEAD_LOCK(interp *Interpreter) { interp.threads.mutex.Lock() }
+// headLocked is a list that HEAD_LOCK locks: the interpreters of a runtime
+// (*_PyRuntimeState) or the thread states of an interpreter
+// (*Interpreter). orochi: see the top of the file.
+type headLocked interface{ headMutex() *sync.Mutex }
 
-// HEAD_UNLOCK unlocks the list of the thread states of interp.
-func HEAD_UNLOCK(interp *Interpreter) { interp.threads.mutex.Unlock() }
+func (runtime *_PyRuntimeState) headMutex() *sync.Mutex { return &runtime.interpreters.mutex }
+
+func (interp *Interpreter) headMutex() *sync.Mutex { return &interp.threads.mutex }
+
+// HEAD_LOCK locks the list of x: the interpreters of a runtime or the
+// thread states of an interpreter.
+func HEAD_LOCK(x headLocked) { x.headMutex().Lock() }
+
+// HEAD_UNLOCK unlocks the list of x.
+func HEAD_UNLOCK(x headLocked) { x.headMutex().Unlock() }
 
 /* --- Python/thread.c and Python/thread_pthread.h ---------------------- */
 
@@ -557,8 +571,19 @@ func PyThreadState_New(interp *Interpreter) *ThreadState {
 }
 
 func _PyThreadState_NewBound(interp *Interpreter, whence int) *ThreadState {
+	return _PyThreadState_NewBoundTo(interp, whence, nil)
+}
+
+// _PyThreadState_NewBoundTo is _PyThreadState_NewBound for a thread state
+// bound to the thread that runs thread, a thread state of the caller (nil:
+// a thread that orochi did not start). orochi: CPython binds the thread
+// state to the current OS thread (see the top of the file).
+func _PyThreadState_NewBoundTo(interp *Interpreter, whence int, thread *ThreadState) *ThreadState {
 	tstate := new_threadstate(interp, whence)
 	if tstate != nil {
+		if thread != nil {
+			tstate.threadId = thread.threadId
+		}
 		bind_tstate(tstate)
 		// This makes sure there's a gilstate tstate bound
 		// as soon as possible.
@@ -639,7 +664,10 @@ func PyThreadState_Clear(tstate *ThreadState) {
 		tstate.threadingLocalSentinel = NULL
 		current := tstate
 		if gil := tstate.interp.ceval.gil; gil != nil {
-			if holder := gil.lastHolder.Load(); holder != nil && gil.locked.Load() > 0 {
+			// orochi: a GIL that interpreters share may be held by a
+			// thread state of another one.
+			if holder := gil.lastHolder.Load(); holder != nil && gil.locked.Load() > 0 &&
+				holder.interp == tstate.interp {
 				current = holder
 			}
 		}
@@ -685,6 +713,12 @@ func tstate_delete_common(tstate *ThreadState, release_gil int) {
 	interp := tstate.interp
 	if interp == nil {
 		Py_FatalError("NULL interpreter")
+	}
+
+	// orochi: the cancellation of a Run that tstate holds for its thread
+	// goes back to the Run's thread state (cancel.go).
+	if tstate.cancel != nil {
+		cancel_return(tstate)
 	}
 
 	HEAD_LOCK(interp)
@@ -982,6 +1016,50 @@ func _PyThreadState_Bind(tstate *ThreadState) {
 	// orochi: there is no GIL state API (see the top of the file).
 }
 
+// _PyThreadState_BindTo is _PyThreadState_Bind for the thread that runs
+// thread, a thread state of the caller (nil: a thread that orochi did not
+// start), whose identifier tstate takes. orochi: see the top of the file.
+func _PyThreadState_BindTo(tstate, thread *ThreadState) {
+	if thread != nil {
+		tstate.threadId = thread.threadId
+	}
+	_PyThreadState_Bind(tstate)
+}
+
+//---------------------------------
+// API for the current thread state
+//---------------------------------
+
+// _PyThreadState_Swap detaches oldts, the thread state that the calling
+// thread runs (nil: none), and attaches newts (nil: none), which takes the
+// GIL of its interpreter; it returns oldts. orochi: there is no current
+// thread state: the caller passes the one it runs. The context of the Run
+// of oldts and its cancellation go to newts with the thread (cancel.go).
+func _PyThreadState_Swap(runtime *_PyRuntimeState, oldts, newts *ThreadState) *ThreadState {
+	if oldts != nil {
+		_PyThreadState_Detach(oldts)
+	}
+	if oldts != nil && newts != nil {
+		cancel_handover(oldts, newts)
+	}
+	if newts != nil {
+		_PyThreadState_Attach(newts)
+	}
+	return oldts
+}
+
+// PyThreadState_Swap is _PyThreadState_Swap in the runtime of the thread
+// states. orochi: see _PyThreadState_Swap.
+func PyThreadState_Swap(oldts, newts *ThreadState) *ThreadState {
+	var runtime *_PyRuntimeState
+	if newts != nil {
+		runtime = newts.interp.runtime
+	} else if oldts != nil {
+		runtime = oldts.interp.runtime
+	}
+	return _PyThreadState_Swap(runtime, oldts, newts)
+}
+
 /***********************************/
 /* routines for advanced debuggers */
 /***********************************/
@@ -1012,8 +1090,11 @@ func PyThreadState_Next(tstate *ThreadState) *ThreadState {
 
 // _PyThread_CurrentFrames returns a dict of the identifiers of the threads
 // of the interpreter of ts to their top frames. orochi: CPython reports
-// the threads of every interpreter; a run has one (see the top of the
-// file). Stopping the world is the free-threaded build's.
+// the threads of every interpreter, which it stops
+// (_PyEval_StopTheWorldAll) while it reads their frames; orochi has
+// nothing that stops the threads of the other interpreters, which may run
+// meanwhile, each holding the GIL of its own (ceval_gil.go), so it reports
+// the threads of the interpreter of ts, whose GIL the caller holds.
 func _PyThread_CurrentFrames(ts *ThreadState) Value {
 	if _PySys_Audit(ts, "sys._current_frames") < 0 {
 		return NULL
@@ -1135,11 +1216,11 @@ func _PyThreadState_HangThread(tstate *ThreadState) {
 }
 
 // _Py_IsMainThread reports whether the thread that runs tstate is the main
-// thread. orochi: CPython asks for the identifier of the current thread;
-// the caller's thread is tstate's (see the top of the file).
+// thread of its run. orochi: CPython asks for the identifier of the current
+// thread; the caller's thread is tstate's (see the top of the file).
 func _Py_IsMainThread(tstate *ThreadState) bool {
 	thread := PyThread_get_thread_ident(tstate)
-	return thread == tstate.interp.threads.mainThread
+	return thread == tstate.interp.runtime.mainThread
 }
 
 // _Py_ThreadCanHandleSignals reports whether the thread that runs tstate

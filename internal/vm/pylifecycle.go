@@ -2,6 +2,7 @@
 // an interpreter for a run of the command line and end it: the
 // pre-initialization and the initialization from a PyConfig, the sys and
 // builtins modules, the standard streams and the __main__ module, the
+// subinterpreters (new_interpreter and Py_EndInterpreter), the
 // finalization, the fatal errors of the start-up (Py_ExitStatusException),
 // Py_Exit and Py_FdIsInteractive; with them _PyImport_InitDefaultImportFunc
 // of Python/import.c, which pycore_init_builtins calls, and
@@ -12,11 +13,14 @@
 //   - There is no process-wide runtime (CPython's _PyRuntime): each run of
 //     the start-up has a _PyRuntimeState of its own, which the
 //     configuration carries (PyConfig.runtime, which the interpreter's
-//     copy of the configuration keeps: interp.config.runtime). Nor is there
-//     a current thread state: Py_InitializeFromConfig returns the thread
-//     state of the interpreter it makes, which Py_RunMain, Py_FinalizeEx and
-//     Py_Exit take. Each run's interpreter is the main interpreter of its
-//     runtime (_Py_IsMainInterpreter), run by its main thread.
+//     copy of the configuration keeps: interp.config.runtime), and which
+//     holds the run's interpreters (interp.runtime): its main interpreter,
+//     which Py_InitializeFromConfig makes, and the subinterpreters that
+//     new_interpreter makes (Py_NewInterpreterFromConfig). Nor is there a
+//     current thread state: Py_InitializeFromConfig returns the thread
+//     state of the main interpreter, which Py_RunMain, Py_FinalizeEx and
+//     Py_Exit take, and new_interpreter, Py_EndInterpreter and
+//     resolve_final_tstate take the thread state that the caller runs.
 //   - The _io module is built for darwin and linux only (ioModuleBuilt):
 //     on the other platforms, Windows among them, the start-up installs no
 //     importers of files (_PyImport_InitExternal, import.go), whose
@@ -29,17 +33,16 @@
 //     where _io is not built they are the text streams of stdio.go
 //     (pylifecycle_stdio_other.go).
 //   - What orochi does not have is neither set up nor torn down: the
-//     GILState API (PyGILState_*), the interpreter's settings of
-//     subinterpreters (init_interp_settings), the memory allocators and
-//     the objects' state, tracemalloc, the perf
-//     trampoline, the JIT and its executors, subinterpreters and
-//     cross-interpreter data, the code and dtoa states, the interpreter's
-//     callable cache, the watcher of the builtins' dict, Py_REF_DEBUG's and
-//     Py_TRACE_REFS's reports, pymalloc's statistics, the statistics of
-//     Py_STATS and Py_HASH_STATS builds (_PyEval_Fini, _PyHash_Fini), and
-//     the streams of Android's and Apple's system logs. The static types,
-//     the exception state, the GIL and the binding of the main thread
-//     state are made by newInterpreter (pystate.go).
+//     GILState API (PyGILState_*), the memory allocators and the objects'
+//     state (so use_main_obmalloc of an interpreter's configuration only
+//     sets its feature flag), tracemalloc, the perf trampoline, the JIT and
+//     its executors, cross-interpreter data, the code and dtoa states, the
+//     interpreter's callable cache, the watcher of the builtins' dict,
+//     Py_REF_DEBUG's and Py_TRACE_REFS's reports, pymalloc's statistics,
+//     the statistics of Py_STATS and Py_HASH_STATS builds (_PyEval_Fini,
+//     _PyHash_Fini), and the streams of Android's and Apple's system logs.
+//     The static types are the process's, readied once (initStaticTypes in
+//     typeobject.go).
 //   - The C library's LC_CTYPE locale, which the pre-initialization sets
 //     and coerces (PEP 538), is emulated for each run (see setlocale).
 //   - The finalization (_Py_Finalize) waits for the threads of the
@@ -49,15 +52,18 @@
 //     modules (finalize_modules: the values of their dicts become None,
 //     those of sys and builtins last) and the import state, clears the
 //     interpreter state that its modules keep (see interpreter_clear) and
-//     calls the functions of Py_AtExit. It does not delete the
-//     interpreter, which Go's collector frees once the run is over. Before
-//     the modules are destroyed, and again after the interpreter is cleared,
-//     it finalizes the objects that are still alive and have a finalizer
-//     (`__del__`, flushing and closing files: finalizeLiveObjects in
-//     finalize.go). There are no reference counts: an object is not
-//     deallocated when its last reference goes, and a collection runs Go's
-//     collector and the callbacks of the weak references to what it freed
-//     (gcmodule.go). So a module that only sys.modules held dies at the
+//     calls the functions of Py_AtExit. It ends the subinterpreters that
+//     are left (finalize_subinterpreters), but does not delete the main
+//     interpreter, which stays in the runtime's list and which Go's
+//     collector frees once the run is over. Before the modules are
+//     destroyed, and again after the interpreter is cleared, it finalizes
+//     the objects that are still alive and have a finalizer (`__del__`,
+//     flushing and closing files: finalizeLiveObjects in finalize.go), and
+//     so does Py_EndInterpreter for a subinterpreter. There are no
+//     reference counts: an object is not deallocated when its last
+//     reference goes, and a collection runs Go's collector and the
+//     callbacks of the weak references to what it freed (gcmodule.go).
+//     So a module that only sys.modules held dies at the
 //     collection that finalize_modules makes after emptying sys.modules,
 //     where CPython's dies at once: either way, its dict is not cleared.
 //     And what waits in a standard stream after the first flush_std_files
@@ -84,6 +90,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unsafe"
 )
@@ -108,11 +115,30 @@ type _PyRuntimeState struct {
 
 	/* Set by Py_FinalizeEx(). Only reset to NULL if Py_Initialize()
 	   is called again. */
-	finalizing *ThreadState
+	// orochi: atomic, as C's _finalizing is (_Py_atomic_load_ptr_relaxed).
+	finalizing atomic.Pointer[ThreadState]
 
-	// mainTstate is the thread state of the main interpreter's main
-	// thread (CPython's main_tstate).
+	// interpreters is the list of the run's interpreters (CPython's
+	// struct pyinterpreters).
+	interpreters pyinterpreters
+
+	/* Platform-specific identifier and PyThreadState, respectively, for the
+	   main thread in the main interpreter. */
+	// orochi: the identifier is the one of the thread that makes the main
+	// interpreter, which its first thread state is bound to
+	// (pycore_create_interpreter): a goroutine has no identifier to ask
+	// for when the runtime is initialized (pystate_threads.go).
+	mainThread PyThread_ident_t
 	mainTstate *ThreadState
+
+	// ceval is the runtime's part of the state of the evaluation loop
+	// (CPython's _PyRuntime.ceval, ceval_gil.go).
+	ceval _ceval_runtime_state
+
+	// faulthandler is the state of the faulthandler module (CPython's
+	// _PyRuntime.faulthandler, faulthandlermodule.go), nil until the
+	// module is used. orochi: the run's, which its interpreters share.
+	faulthandler any
 
 	// importsInittab is the run's table of built-in modules (CPython's
 	// imports.inittab): PyImport_Inittab and the run's own built-in
@@ -181,9 +207,35 @@ func _PyRuntimeState_Init(runtime *_PyRuntimeState, stdin io.Reader, stdout, std
 		stderr:  stderr,
 		environ: environ,
 	}
+	// orochi: the values of C's static initializer _PyRuntimeState_INIT.
+	runtime.interpreters.next_id = -1
+	runtime.ceval.pendingMainthread.max = MAXPENDINGCALLS_MAIN
+	runtime.ceval.pendingMainthread.maxloop = MAXPENDINGCALLSLOOP_MAIN
 	// orochi: a C program starts in the "C" locale.
 	runtime.lc_ctype.name, runtime.lc_ctype.codeset, _ = setlocale_LC_CTYPE(nil, "C")
 	return _PyStatus_OK()
+}
+
+// pyinterpreters is the list of the interpreters of a runtime (CPython's
+// struct pyinterpreters of Include/internal/pycore_runtime_structs.h).
+type pyinterpreters struct {
+	// orochi: a sync.Mutex, held for a few instructions (HEAD_LOCK).
+	mutex sync.Mutex
+	/* The linked list of interpreters, newest first. */
+	head *Interpreter
+	/* The runtime's initial interpreter, which has a special role
+	   in the operation of the runtime.  It is also often the only
+	   interpreter. */
+	main *Interpreter
+	/* next_id is an auto-numbered sequence of small
+	   integers.  It gets initialized in _PyInterpreterState_Enable(),
+	   which is called in Py_Initialize(), and used in
+	   PyInterpreterState_New().  A negative interpreter ID
+	   indicates an error occurred.  The main interpreter will
+	   always have an ID of 0.  Overflow results in a RuntimeError.
+	   If that becomes a problem later then we can adjust, e.g. by
+	   using a Python int. */
+	next_id int64
 }
 
 // _PyRuntime_Initialize returns the runtime state of the run that config
@@ -212,13 +264,20 @@ func _PyRuntime_Finalize() {}
 // _PyRuntimeState_GetFinalizing returns the thread state that finalizes
 // the run, or nil.
 func _PyRuntimeState_GetFinalizing(runtime *_PyRuntimeState) *ThreadState {
-	return runtime.finalizing
+	return runtime.finalizing.Load()
 }
 
 // _PyRuntimeState_SetFinalizing records the thread state that finalizes
-// the run.
+// the run. orochi: C's _finalizing_id, the identifier of its thread, has
+// no reader.
 func _PyRuntimeState_SetFinalizing(runtime *_PyRuntimeState, tstate *ThreadState) {
-	runtime.finalizing = tstate
+	runtime.finalizing.Store(tstate)
+}
+
+// Py_IsFinalizing reports whether the run of ts is being finalized.
+// orochi: CPython asks its one runtime, _PyRuntime.
+func Py_IsFinalizing(ts *ThreadState) bool {
+	return _PyRuntimeState_GetFinalizing(ts.interp.runtime) != nil
 }
 
 // _Py_IsCoreInitialized reports whether the core of the run of ts is
@@ -493,9 +552,9 @@ func _Py_GetConfig(ts *ThreadState) *PyConfig {
 }
 
 // _Py_IsMainInterpreter reports whether interp is the main interpreter of
-// its run. orochi: every run has one interpreter, its main one.
+// its run (Include/internal/pycore_pystate.h).
 func _Py_IsMainInterpreter(interp *Interpreter) bool {
-	return true
+	return interp == _PyInterpreterState_Main(interp.runtime)
 }
 
 // interpreter_update_config writes the configuration of the interpreter
@@ -609,24 +668,87 @@ func pycore_init_runtime(runtime *_PyRuntimeState, config *PyConfig) PyStatus {
 		return status
 	}
 
-	// orochi: _PyInterpreterState_Enable has nothing to do: the run makes
-	// one interpreter.
+	status = _PyInterpreterState_Enable(runtime)
+	if _PyStatus_EXCEPTION(status) {
+		return status
+	}
 	return _PyStatus_OK()
 }
 
+// init_interp_settings sets the feature flags of interp from config.
+func init_interp_settings(interp *Interpreter, config *PyInterpreterConfig) PyStatus {
+	if config.UseMainObmalloc != 0 {
+		interp.featureFlags |= Py_RTFLAGS_USE_MAIN_OBMALLOC
+	} else if config.CheckMultiInterpExtensions == 0 {
+		/* The reason: PyModuleDef.m_base.m_copy leaks objects between
+		   interpreters. */
+		return _PyStatus_ERR("per-interpreter obmalloc does not support " +
+			"single-phase init extension modules")
+	}
+
+	if config.AllowFork != 0 {
+		interp.featureFlags |= Py_RTFLAGS_FORK
+	}
+	if config.AllowExec != 0 {
+		interp.featureFlags |= Py_RTFLAGS_EXEC
+	}
+	// Note that fork+exec is always allowed.
+
+	if config.AllowThreads != 0 {
+		interp.featureFlags |= Py_RTFLAGS_THREADS
+	}
+	if config.AllowDaemonThreads != 0 {
+		interp.featureFlags |= Py_RTFLAGS_DAEMON_THREADS
+	}
+
+	if config.CheckMultiInterpExtensions != 0 {
+		interp.featureFlags |= Py_RTFLAGS_MULTI_INTERP_EXTENSIONS
+	}
+
+	switch config.Gil {
+	case PyInterpreterConfig_DEFAULT_GIL:
+	case PyInterpreterConfig_SHARED_GIL:
+	case PyInterpreterConfig_OWN_GIL:
+	default:
+		return _PyStatus_ERR("invalid interpreter config 'gil' value")
+	}
+
+	return _PyStatus_OK()
+}
+
+// init_interp_create_gil gives the interpreter of tstate its GIL, its own
+// for PyInterpreterConfig_OWN_GIL and the main interpreter's otherwise,
+// and attaches tstate, which takes it.
+func init_interp_create_gil(tstate *ThreadState, gil int) {
+	/* finalize_interp_delete() comment explains why _PyEval_FiniGIL() is
+	   only called here. */
+	// XXX This is broken with a per-interpreter GIL.
+	_PyEval_FiniGIL(tstate.interp)
+
+	/* Auto-thread-state API */
+	// orochi: there is no GIL state API (_PyGILState_SetTstate).
+
+	own_gil := 0
+	if gil == PyInterpreterConfig_OWN_GIL {
+		own_gil = 1
+	}
+
+	/* Create the GIL and take it */
+	_PyEval_InitGIL(tstate, own_gil)
+}
+
 // pycore_create_interpreter makes the main interpreter of the run with
-// the configuration src_config, and stores its thread state in *tstate_p.
+// the configuration src_config, and stores its thread state, which holds
+// the interpreter's GIL, in *tstate_p.
 func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, tstate_p **ThreadState) PyStatus {
 	var status PyStatus
-	// orochi: newInterpreter makes the interpreter and its thread state
-	// (CPython's _PyInterpreterState_New and _PyThreadState_New), with the
-	// static types and the exception state (pycore_init_types), binds the
-	// thread state (_PyThreadState_Bind) and makes the GIL, which the
-	// thread state takes (init_interp_create_gil).
-	interp, tstate, err := newInterpreter()
-	if err != nil {
-		return _PyStatus_ERR(err.Error())
+	var interp *Interpreter
+	status = _PyInterpreterState_New(nil, runtime, &interp)
+	if _PyStatus_EXCEPTION(status) {
+		return status
 	}
+	_PyInterpreterState_SetWhence(interp, _PyInterpreterState_WHENCE_RUNTIME)
+	interp._ready = 1
 
 	status = _PyConfig_Copy(&interp.config.PyConfig, src_config)
 	if _PyStatus_EXCEPTION(status) {
@@ -637,13 +759,69 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	interp.config.bytesWarning = interp.config.BytesWarning
 	interp.config.safePath = interp.config.SafePath != 0
 
-	// orochi: _PyGILState_Init, init_interp_settings, _PyObject_InitState,
-	// _PyMem_init_obmalloc and _PyTraceMalloc_Init: see the top of the
-	// file.
+	/* Auto-thread-state API */
+	// orochi: there is no GIL state API (_PyGILState_Init).
 
+	config := _PyInterpreterConfig_LEGACY_INIT()
+	// The main interpreter always has its own GIL and supports single-phase
+	// init extensions.
+	config.Gil = PyInterpreterConfig_OWN_GIL
+	config.CheckMultiInterpExtensions = 0
+	status = init_interp_settings(interp, &config)
+	if _PyStatus_EXCEPTION(status) {
+		return status
+	}
+
+	// orochi: _PyObject_InitState, _PyMem_init_obmalloc and
+	// _PyTraceMalloc_Init: see the top of the file.
+
+	tstate := _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
+	if tstate == nil {
+		return _PyStatus_ERR("can't make first thread")
+	}
 	runtime.mainTstate = tstate
+	_PyThreadState_Bind(tstate)
+	// orochi: the main thread is the one that makes the main interpreter
+	// (see _PyRuntimeState.mainThread), named as the process's main thread.
+	runtime.mainThread = PyThread_get_thread_ident(tstate)
+	tstate.threadName = threadNameMain()
+
+	init_interp_create_gil(tstate, config.Gil)
 
 	*tstate_p = tstate
+	return _PyStatus_OK()
+}
+
+// pycore_init_types makes the types and the exception state of the
+// interpreter of tstate. orochi: it takes the thread state, which raising
+// needs. The static types are the process's (initStaticTypes in
+// typeobject.go readies them once, with the types that
+// _PyTypes_InitTypes, _PyLong_InitTypes, _PyUnicode_InitTypes,
+// _PyFloat_InitTypes, _PyExc_InitTypes, _PyErr_InitTypes, _PyContext_Init
+// and _PyInterpolation_InitTypes ready); there are no preallocated
+// MemoryErrors (_PyExc_InitGlobalObjects), cross-interpreter types
+// (_PyXI_InitTypes) or datetime C API types (_PyDateTime_InitTypes).
+func pycore_init_types(tstate *ThreadState) PyStatus {
+	interp := tstate.interp
+
+	// The end of _PyTypes_InitTypes:
+	// Must be after static types are initialized
+	if _Py_initialize_generic(tstate, interp) < 0 {
+		return _PyStatus_ERR("Can't initialize generic types")
+	}
+
+	if _PyExc_InitState(tstate) < 0 {
+		return _PyStatus_ERR("can't make the exception state")
+	}
+
+	// orochi: the common constants that are static objects, which
+	// CPython's pycore_init_builtins sets with the builtins all and any
+	// (_PyBuiltin_Init sets those): an interpreter that no run made has no
+	// builtins module, and runs code that loads them.
+	interp.commonConsts[CONSTANT_ASSERTIONERROR] = typeValue(PyExc_AssertionError)
+	interp.commonConsts[CONSTANT_NOTIMPLEMENTEDERROR] = typeValue(PyExc_NotImplementedError)
+	interp.commonConsts[CONSTANT_BUILTIN_TUPLE] = typeValue(&PyTuple_Type)
+
 	return _PyStatus_OK()
 }
 
@@ -671,7 +849,7 @@ func pycore_init_builtins(tstate *ThreadState) PyStatus {
 
 	// orochi: the interpreter has no callable cache (isinstance, len,
 	// list.append and object.__getattribute__); _PyBuiltin_Init sets the
-	// common constants (all and any join those that newInterpreter sets)
+	// common constants (all and any join those that pycore_init_types sets)
 	// and adds the exceptions to the module (_PyBuiltins_AddExceptions).
 
 	if copy := PyDict_Copy(tstate, builtins_dict); copy.IsNULL() {
@@ -721,7 +899,10 @@ func pycore_interp_init(tstate *ThreadState) PyStatus {
 		return status
 	}
 
-	// orochi: pycore_init_types: newInterpreter readied the types.
+	status = pycore_init_types(tstate)
+	if _PyStatus_EXCEPTION(status) {
+		goto done
+	}
 
 	if _PyWarnings_InitState(tstate) < 0 {
 		return _PyStatus_ERR("can't initialize warnings")
@@ -960,7 +1141,7 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 	}
 
 	// Initialize the import-related configuration.
-	status = _PyConfig_InitImportConfig(&interp.config.PyConfig)
+	status = _PyConfig_InitImportConfig(tstate, &interp.config.PyConfig)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
@@ -1501,19 +1682,59 @@ func flush_std_files(ts *ThreadState) int {
 
 */
 
-// resolve_final_tstate returns the thread state that finalizes runtime:
-// its main thread state. orochi: there is no current thread state to
-// swap.
-func resolve_final_tstate(runtime *_PyRuntimeState) *ThreadState {
-	return runtime.mainTstate
+// resolve_final_tstate returns the thread state that finalizes runtime,
+// its main thread state, which it attaches in place of tstate, the thread
+// state that the caller runs, when tstate is another one of the main
+// thread. orochi: there is no current thread state: the caller passes the
+// one it runs. A thread state of the main interpreter on another thread
+// (which runs the main thread state's code, as CPython's does) is left
+// attached.
+func resolve_final_tstate(runtime *_PyRuntimeState, tstate *ThreadState) *ThreadState {
+	main_tstate := runtime.mainTstate
+	main_interp := _PyInterpreterState_Main(runtime)
+
+	if _Py_IsMainThread(tstate) {
+		if tstate != main_tstate {
+			/* This implies that Py_Finalize() was called while
+			   a non-main interpreter was active or while the main
+			   tstate was temporarily swapped out with another.
+			   Neither case should be allowed, but, until we get around
+			   to fixing that (and Py_Exit()), we're letting it go. */
+			_PyThreadState_Swap(runtime, tstate, main_tstate)
+		}
+	} else {
+		/* This is another unfortunate case where Py_Finalize() was
+		   called when it shouldn't have been.  We can't simply switch
+		   over to the main thread.  At the least, however, we can make
+		   sure the main interpreter is active. */
+		if !_Py_IsMainInterpreter(tstate.interp) {
+			/* We don't go to the trouble of updating runtime->main_tstate
+			   since it will be dead soon anyway. */
+			main_tstate = _PyThreadState_New(main_interp, _PyThreadState_WHENCE_FINI)
+			if main_tstate != nil {
+				_PyThreadState_BindTo(main_tstate, tstate)
+				_PyThreadState_Swap(runtime, tstate, main_tstate)
+			} else {
+				/* Fall back to the current tstate.  It's better than nothing. */
+				// XXX No it's not
+				main_tstate = tstate
+			}
+		}
+	}
+
+	/* We might want to warn if main_tstate->current_frame != NULL. */
+
+	return main_tstate
 }
 
 // _Py_Finalize ends the run of runtime: it waits for the threading
-// module's threads, calls the exit functions, flushes the standard
-// streams, clears the modules and the interpreter. It returns -1 when
-// flushing failed.
-// orochi: see the top of the file for the steps left out.
-func _Py_Finalize(runtime *_PyRuntimeState) int {
+// module's threads, calls the exit functions, ends the subinterpreters,
+// flushes the standard streams, clears the modules and the interpreter.
+// It returns -1 when flushing failed. caller is the thread state that the
+// caller runs.
+// orochi: see the top of the file for the steps left out. There is no
+// current thread state: the caller passes the one it runs.
+func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	status := 0
 
 	/* Bail out early if already finalized (or never initialized). */
@@ -1522,11 +1743,10 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	}
 
 	/* Get final thread state pointer. */
-	tstate := resolve_final_tstate(runtime)
+	tstate := resolve_final_tstate(runtime, caller)
 
 	// Block some operations.
-	// orochi: the interpreter has no finalizing flag (interp->finalizing):
-	// nothing reads it.
+	tstate.interp.finalizing = 1
 
 	// Wrap up existing "threading"-module-created, non-daemon threads.
 	wait_for_thread_shutdown(tstate)
@@ -1546,7 +1766,15 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 
 	_PyAtExit_Call(tstate, tstate.interp)
 
-	// orochi: finalize_subinterpreters: there are no subinterpreters.
+	/* Clean up any lingering subinterpreters.
+
+	   Two preconditions need to be met here:
+
+	    - This has to happen before _PyRuntimeState_SetFinalizing is
+	      called, or else threads might get prematurely blocked.
+	    - The world must not be stopped, as finalizers can run.
+	*/
+	finalize_subinterpreters(tstate)
 
 	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
 	// malloc_stats: see the top of the file.
@@ -1558,9 +1786,7 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 
 	/* Remaining daemon threads will be trapped in PyThread_hang_thread
 	   when they attempt to take the GIL (ex: PyEval_RestoreThread()). */
-	// orochi: _PyInterpreterState_SetFinalizing: the runtime's finalizing
-	// thread state stands for the interpreter's (see
-	// _Py_IsInterpreterFinalizing).
+	_PyInterpreterState_SetFinalizing(tstate.interp, tstate)
 	_PyRuntimeState_SetFinalizing(runtime, tstate)
 	runtime.initialized = 0
 	runtime.coreInitialized = 0
@@ -1675,8 +1901,10 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	// orochi: _PyHash_Fini: see the top of the file.
 
 	finalize_interp_clear(tstate)
-	// orochi: finalize_interp_delete: Go's collector frees the
-	// interpreter.
+	// orochi: finalize_interp_delete: the main interpreter stays in the
+	// runtime's list, with its thread state, which the caller of
+	// Py_FinalizeEx keeps, and Go's collector frees them once the run is
+	// over (see the top of the file).
 
 	// orochi: finalize what is left alive (see finalizeLiveObjects): the
 	// standard streams, if something kept them alive until now, and what
@@ -1699,9 +1927,9 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 // collector, which frees them with the interpreter; there is no perf
 // trampoline and no memory allocator (delayed frees, mimalloc heaps).
 func finalize_interp_clear(tstate *ThreadState) {
-	is_main_interp := true // orochi: each run has one interpreter.
+	is_main_interp := _Py_IsMainInterpreter(tstate.interp)
 
-	// orochi: _PyXI_Fini: there are no subinterpreters.
+	// orochi: _PyXI_Fini: there is no cross-interpreter state yet.
 	// orochi: _PyExc_ClearExceptionGroupType: see above.
 	_Py_clear_generic_types(tstate.interp)
 
@@ -1719,6 +1947,23 @@ func finalize_interp_clear(tstate *ThreadState) {
 	// _Py_ClearFileSystemEncoding, _PyPerfTrampoline_Fini,
 	// finalize_interp_types, _PyDtoa_Fini, _PyMem_FiniDelayed and
 	// _PyThreadState_ClearMimallocHeaps: see above.
+}
+
+// finalize_interp_delete removes interp, cleared, from its runtime with
+// its thread states. tcur is the thread state of the caller, which is
+// detached when it belongs to interp. orochi: there is no current thread
+// state (see PyInterpreterState_Delete).
+func finalize_interp_delete(tcur *ThreadState, interp *Interpreter) {
+	/* Cleanup auto-thread-state */
+	// orochi: there is no GIL state API (_PyGILState_Fini).
+
+	/* We can't call _PyEval_FiniGIL() here because destroying the GIL lock can
+	   fail when it is being awaited by another running daemon thread (see
+	   bpo-9901). Instead pycore_create_interpreter() destroys the previously
+	   created GIL, which ensures that Py_Initialize / Py_FinalizeEx can be
+	   called multiple times. */
+
+	PyInterpreterState_Delete(tcur, interp)
 }
 
 // _PyInterpreterState_Clear clears the state of the interpreter of tstate
@@ -1833,7 +2078,7 @@ func Py_FinalizeEx(ts *ThreadState) int {
 	if runtime == nil {
 		return 0
 	}
-	return _Py_Finalize(runtime)
+	return _Py_Finalize(runtime, ts)
 }
 
 // Py_Finalize is Py_FinalizeEx without its result.
@@ -1841,26 +2086,309 @@ func Py_Finalize(ts *ThreadState) {
 	_ = Py_FinalizeEx(ts)
 }
 
+/* Create and initialize a new interpreter and thread, and return the
+   new thread.  This requires that Py_Initialize() has been called
+   first.
+
+   Unsuccessful initialization yields a NULL pointer.  Note that *no*
+   exception information is available even in this case -- the
+   exception information is held in the thread, and there is no
+   thread.
+
+   Locking: as above.
+
+*/
+
+// new_interpreter makes a new interpreter of the run of caller, as config
+// says, and stores its thread state, attached, in *tstate_p (nil on
+// error). caller is a thread state of the calling thread: the one that it
+// runs (attached), which is then detached, and stays so when
+// new_interpreter succeeds (the caller swaps back to it,
+// _PyThreadState_Swap), or one that it detached (CPython's current thread
+// state is then NULL, as for _interpreters.create, which swaps it out
+// first). orochi: there is no current thread state, and no runtime of the
+// process: the runtime is the run's of caller. The new thread state is
+// bound to the thread of caller (pystate_threads.go), and takes the
+// context and the cancellation of its Run over (cancel.go).
+func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
+	config *PyInterpreterConfig, whence int) PyStatus {
+	var status PyStatus
+	var tstate *ThreadState
+	var interp *Interpreter
+	var src_config *PyConfig
+	detached := false // orochi: see the error below
+
+	// orochi: _PyRuntime_Initialize: the runtime is the run's.
+	runtime := caller.interp.runtime
+
+	if runtime.initialized == 0 {
+		return _PyStatus_ERR("Py_Initialize must be called first")
+	}
+
+	/* Issue #10915, #15751: The GIL API doesn't work with multiple
+	   interpreters: disable PyGILState_Check(). */
+	// orochi: there is no GIL state API (pystate_threads.go).
+
+	// XXX Might new_interpreter() have been called without the GIL held?
+	var save_tstate *ThreadState
+	if _PyThreadState_IsAttached(caller) {
+		save_tstate = caller
+	}
+	status = _PyInterpreterState_New(save_tstate, runtime, &interp)
+	if interp == nil {
+		goto error
+	}
+	_PyInterpreterState_SetWhence(interp, whence)
+	interp._ready = 1
+
+	/* From this point until the init_interp_create_gil() call,
+	   we must not do anything that requires that the GIL be held
+	   (or otherwise exist).  That applies whether or not the new
+	   interpreter has its own GIL (e.g. the main interpreter). */
+	if save_tstate != nil {
+		_PyThreadState_Detach(save_tstate)
+		detached = true
+	}
+
+	/* Copy the current interpreter config into the new interpreter */
+	if save_tstate != nil {
+		src_config = _PyInterpreterState_GetConfig(save_tstate.interp)
+	} else {
+		/* No current thread state, copy from the main interpreter */
+		main_interp := _PyInterpreterState_Main(runtime)
+		src_config = _PyInterpreterState_GetConfig(main_interp)
+	}
+
+	/* This does not require that the GIL be held. */
+	status = _PyConfig_Copy(&interp.config.PyConfig, src_config)
+	if _PyStatus_EXCEPTION(status) {
+		goto error
+	}
+	// orochi: the fields of interpConfig that the runtime reads besides
+	// PyConfig's (pycore_create_interpreter).
+	interp.config.bytesWarning = interp.config.BytesWarning
+	interp.config.safePath = interp.config.SafePath != 0
+
+	/* This does not require that the GIL be held. */
+	status = init_interp_settings(interp, config)
+	if _PyStatus_EXCEPTION(status) {
+		goto error
+	}
+
+	// orochi: _PyObject_InitState and _PyMem_init_obmalloc: see the top
+	// of the file.
+
+	// orochi: the hook of the embedder of the run (Options.Audit), which
+	// stands for CPython's hooks of PySys_AddAuditHook, the runtime's
+	// (sysmodule.go), is the main interpreter's.
+	interp.embedderAuditHook = _PyInterpreterState_Main(runtime).embedderAuditHook
+
+	tstate = _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
+	if tstate == nil {
+		status = _PyStatus_NO_MEMORY()
+		goto error
+	}
+
+	// orochi: bound to the thread of caller (see above).
+	_PyThreadState_BindTo(tstate, caller)
+	cancel_handover(caller, tstate)
+	init_interp_create_gil(tstate, config.Gil)
+
+	/* No objects have been created yet. */
+
+	status = pycore_interp_init(tstate)
+	if _PyStatus_EXCEPTION(status) {
+		goto error
+	}
+
+	status = init_interp_main(tstate)
+	if _PyStatus_EXCEPTION(status) {
+		goto error
+	}
+
+	*tstate_p = tstate
+	return _PyStatus_OK()
+
+error:
+	*tstate_p = nil
+	if tstate != nil {
+		Py_EndInterpreter(tstate)
+	} else if interp != nil {
+		PyInterpreterState_Delete(nil, interp)
+	}
+	// orochi: save_tstate is attached again only when it was detached:
+	// CPython's attaches it after _PyInterpreterState_New failed too (an
+	// audit hook that raised), a fatal error ("non-NULL old thread
+	// state").
+	if save_tstate != nil && detached {
+		_PyThreadState_Attach(save_tstate)
+	}
+	return status
+}
+
+// Py_NewInterpreterFromConfig makes a new interpreter of the run of
+// caller, as config says (see new_interpreter).
+func Py_NewInterpreterFromConfig(caller *ThreadState, tstate_p **ThreadState,
+	config *PyInterpreterConfig) PyStatus {
+	whence := _PyInterpreterState_WHENCE_CAPI
+	return new_interpreter(caller, tstate_p, config, whence)
+}
+
+// Py_NewInterpreter makes a new interpreter of the run of caller with the
+// legacy configuration, and returns its thread state (see
+// new_interpreter). orochi: Py_ExitStatusException reports a failure and
+// returns rather than exiting the process (see the top of the file):
+// Py_NewInterpreter then returns nil.
+func Py_NewInterpreter(caller *ThreadState) *ThreadState {
+	var tstate *ThreadState
+	whence := _PyInterpreterState_WHENCE_LEGACY_CAPI
+	config := _PyInterpreterConfig_LEGACY_INIT()
+	status := new_interpreter(caller, &tstate, &config, whence)
+	if _PyStatus_EXCEPTION(status) {
+		Py_ExitStatusException(caller.interp.runtime, status)
+	}
+	return tstate
+}
+
+/* Delete an interpreter.  This requires that the given thread state
+   is current, and that the thread has no remaining frames.
+   It is a fatal error to violate these constraints.
+
+   (Py_FinalizeEx() doesn't have these constraints -- it zaps
+   everything, regardless.)
+
+   Locking: as above.
+
+*/
+
+// Py_EndInterpreter ends the interpreter of tstate, which must be attached
+// and run no code: it waits for the interpreter's threads, makes its
+// pending calls, calls its atexit functions, clears its modules and its
+// state, and deletes it with its thread states, tstate among them, which
+// is detached. orochi: there is no current thread state: tstate stands
+// for it. As _Py_Finalize does, the objects of the interpreter that are
+// still alive and have a finalizer are finalized before its modules are
+// destroyed and after it is cleared (finalizeLiveObjects in finalize.go).
+func Py_EndInterpreter(tstate *ThreadState) {
+	interp := tstate.interp
+
+	if !_PyThreadState_IsAttached(tstate) {
+		Py_FatalError("Py_EndInterpreter: thread is not current")
+	}
+	if tstate.currentFrame != nil {
+		Py_FatalError("Py_EndInterpreter: thread still has a frame")
+	}
+	interp.finalizing = 1
+
+	// Wrap up existing "threading"-module-created, non-daemon threads.
+	wait_for_thread_shutdown(tstate)
+
+	// Make any remaining pending calls.
+	_Py_FinishPendingCalls(tstate)
+
+	_PyAtExit_Call(tstate, tstate.interp)
+	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
+	// below, do nothing with the GIL: they stop the world of the
+	// free-threaded build.
+	/* Remaining daemon threads will automatically exit
+	   when they attempt to take the GIL (ex: PyEval_RestoreThread()). */
+	_PyInterpreterState_SetFinalizing(interp, tstate)
+
+	list := _PyThreadState_RemoveExcept(tstate)
+	for p := list; p != nil; p = p.next {
+		_PyThreadState_SetShuttingDown(p)
+	}
+
+	_PyThreadState_DeleteList(list, 0 /*is_after_fork*/)
+
+	// XXX Call something like _PyImport_Disable() here?
+
+	// orochi: see above.
+	finalizeLiveObjects(tstate, tstate.interp.fin.stdioSeq)
+
+	_PyImport_FiniExternal(tstate, tstate.interp)
+	finalize_modules(tstate)
+	_PyImport_FiniCore(tstate, tstate.interp)
+
+	finalize_interp_clear(tstate)
+	// orochi: see above.
+	finalizeLiveObjects(tstate, 0)
+	finalize_interp_delete(tstate, tstate.interp)
+}
+
 // _Py_IsInterpreterFinalizing reports whether the finalization of interp
-// (or of the runtime) has started: whether _Py_Finalize has set the
-// finalizing thread state.
-// orochi: the interpreter has no finalizing thread state of its own
-// (interp->_finalizing, _PyInterpreterState_GetFinalizing): each run has
-// one interpreter, the main one, and the runtime's, which _Py_Finalize
-// sets at the same point, stands for it. An interpreter that no run has
-// made (newInterpreter, which tests call) has no runtime state: it is not
-// finalized.
+// (or of its runtime) has started: whether _Py_Finalize or
+// Py_EndInterpreter has set the finalizing thread state.
 func _Py_IsInterpreterFinalizing(interp *Interpreter) bool {
 	/* We check the runtime first since, in a daemon thread,
 	   interp might be dangling pointer. */
-	runtime := interp.config.runtime
-	if runtime == nil {
-		return false
+	finalizing := _PyRuntimeState_GetFinalizing(interp.runtime)
+	if finalizing == nil {
+		finalizing = _PyInterpreterState_GetFinalizing(interp)
 	}
-	finalizing := _PyRuntimeState_GetFinalizing(runtime)
-	// orochi: if finalizing == nil, the interpreter's, which is the
-	// runtime's (see above).
 	return finalizing != nil
+}
+
+// finalize_subinterpreters ends the subinterpreters of the run that
+// final_tstate, the main interpreter's thread state, finalizes, warning
+// when there are some. orochi: the thread state is an argument (CPython's
+// is the current one). The thread states that end the subinterpreters
+// are bound to the thread of final_tstate.
+func finalize_subinterpreters(final_tstate *ThreadState) {
+	main_interp := _PyInterpreterState_Main(final_tstate.interp.runtime)
+	runtime := main_interp.runtime
+	interpreters := &runtime.interpreters
+
+	/* Get the first interpreter in the list. */
+	HEAD_LOCK(runtime)
+	interp := interpreters.head
+	if interp == main_interp {
+		interp = interp.next
+	}
+	HEAD_UNLOCK(runtime)
+
+	/* Bail out if there are no subinterpreters left. */
+	if interp == nil {
+		return
+	}
+
+	/* Warn the user if they forgot to clean up subinterpreters. */
+	PyErr_WarnEx(final_tstate,
+		PyExc_RuntimeWarning,
+		"remaining subinterpreters; "+
+			"close them with Interpreter.close()",
+		0)
+
+	/* Swap out the current tstate, which we know must belong
+	   to the main interpreter. */
+	_PyThreadState_Detach(final_tstate)
+
+	/* Clean up all remaining subinterpreters. */
+	for interp != nil {
+		/* Make a tstate for finalization. */
+		tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, final_tstate)
+		if tstate == nil {
+			// XXX Some graceful way to always get a thread state?
+			Py_FatalError("finalize_subinterpreters: thread state allocation failed")
+		}
+
+		/* Enter the subinterpreter. */
+		_PyThreadState_Attach(tstate)
+
+		/* Destroy the subinterpreter. */
+		Py_EndInterpreter(tstate)
+
+		/* Advance to the next interpreter. */
+		HEAD_LOCK(runtime)
+		interp = interpreters.head
+		if interp == main_interp {
+			interp = interp.next
+		}
+		HEAD_UNLOCK(runtime)
+	}
+
+	/* Switch back to the main interpreter. */
+	_PyThreadState_Attach(final_tstate)
 }
 
 /* Add the __main__ module */
@@ -2353,7 +2881,7 @@ func Py_Exit(ts *ThreadState, sts int) {
 	if tstate != nil {
 		runtime = tstate.interp.config.runtime
 	}
-	if runtime != nil && _Py_Finalize(runtime) < 0 {
+	if runtime != nil && _Py_Finalize(runtime, tstate) < 0 {
 		sts = 120
 	}
 

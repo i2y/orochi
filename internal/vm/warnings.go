@@ -209,7 +209,7 @@ func get_warnings_attr(ts *ThreadState, interp *Interpreter, attr Value, try_imp
 
 	/* don't try to import after the start of the Python finallization */
 	// orochi: nor in an interpreter without importlib, such as
-	// newInterpreter's (pystate.go) for tests, whose import of a module
+	// newInterpreter's (testing_test.go) for tests, whose import of a module
 	// that is not in sys.modules raises SystemError (see import.go): there
 	// warnings is only looked up in sys.modules, as below, as if the
 	// import had raised ImportError, after which CPython falls back to the

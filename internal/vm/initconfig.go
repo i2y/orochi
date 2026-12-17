@@ -1569,11 +1569,12 @@ func config_init_fs_encoding(config *PyConfig, preconfig *PyPreConfig) PyStatus 
 }
 
 // config_init_import reads the path configuration and the frozen modules
-// options.
-func config_init_import(config *PyConfig, compute_path_config int) PyStatus {
+// options. ts is the thread state of the interpreter whose configuration
+// it is, nil when there is none (orochi: there is no current one).
+func config_init_import(ts *ThreadState, config *PyConfig, compute_path_config int) PyStatus {
 	var status PyStatus
 
-	status = _PyConfig_InitPathConfig(config, compute_path_config)
+	status = _PyConfig_InitPathConfig(ts, config, compute_path_config)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
@@ -1607,9 +1608,11 @@ func config_init_import(config *PyConfig, compute_path_config int) PyStatus {
 	return _PyStatus_OK()
 }
 
-// _PyConfig_InitImportConfig computes the path configuration.
-func _PyConfig_InitImportConfig(config *PyConfig) PyStatus {
-	return config_init_import(config, 1)
+// _PyConfig_InitImportConfig computes the path configuration of the
+// interpreter of ts, config. orochi: there is no current thread state:
+// the caller passes it.
+func _PyConfig_InitImportConfig(ts *ThreadState, config *PyConfig) PyStatus {
+	return config_init_import(ts, config, 1)
 }
 
 // config_read reads the options from the environment variables and the
@@ -1647,7 +1650,8 @@ func config_read(config *PyConfig, compute_path_config int) PyStatus {
 	}
 
 	if config.InstallImportlib != 0 {
-		status = config_init_import(config, compute_path_config)
+		// orochi: no thread state, as C's current one at this point.
+		status = config_init_import(nil, config, compute_path_config)
 		if _PyStatus_EXCEPTION(status) {
 			return status
 		}

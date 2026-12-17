@@ -57,9 +57,10 @@
 //     write what CPython writes where its C library has no backtrace().
 //     _fatal_error_c_thread's thread is a goroutine without a thread
 //     state.
-//   - The state is the interpreter's, not the process's (CPython's is
-//     _PyRuntime.faulthandler). The module is built on darwin and linux, as
-//     the signal and posix modules are: the other systems have none of the
+//   - The state is the run's, which its interpreters share (CPython's is
+//     the process's, _PyRuntime.faulthandler): the runtime is a run's
+//     (pylifecycle.go). The module is built on darwin and linux, as the
+//     signal and posix modules are: the other systems have none of the
 //     file descriptors and signals it needs.
 
 package vm
@@ -133,7 +134,7 @@ type faulthandler_thread struct {
 }
 
 // faulthandlerState is the state of the module (CPython's
-// _PyRuntime.faulthandler), the interpreter's.
+// _PyRuntime.faulthandler), the run's (see the top of the file).
 type faulthandlerState struct {
 	// mu guards the fields, which the handlers read from goroutines of the
 	// hub.
@@ -166,11 +167,12 @@ type faulthandlerState struct {
 // faulthandlerStates keeps the states of the module from being made twice.
 var faulthandlerStates sync.Mutex
 
-// faulthandler_get_state returns the state of the module in interp.
+// faulthandler_get_state returns the state of the module in the run of
+// interp.
 func faulthandler_get_state(interp *Interpreter) *faulthandlerState {
 	faulthandlerStates.Lock()
 	defer faulthandlerStates.Unlock()
-	if fh, ok := interp.faulthandler.(*faulthandlerState); ok {
+	if fh, ok := interp.runtime.faulthandler.(*faulthandlerState); ok {
 		return fh
 	}
 	fh := &faulthandlerState{}
@@ -183,16 +185,16 @@ func faulthandler_get_state(interp *Interpreter) *faulthandlerState {
 		   searching the handler fails in faulthandler_fatal_error() */
 		{signum: int(unix.SIGSEGV), name: "Segmentation fault"},
 	}
-	interp.faulthandler = fh
+	interp.runtime.faulthandler = fh
 	return fh
 }
 
-// faulthandler_existing_state returns the state of the module in interp,
-// or nil when the module never ran in it.
+// faulthandler_existing_state returns the state of the module in the run
+// of interp, or nil when the module never ran in it.
 func faulthandler_existing_state(interp *Interpreter) *faulthandlerState {
 	faulthandlerStates.Lock()
 	defer faulthandlerStates.Unlock()
-	fh, _ := interp.faulthandler.(*faulthandlerState)
+	fh, _ := interp.runtime.faulthandler.(*faulthandlerState)
 	return fh
 }
 
@@ -275,12 +277,13 @@ func faulthandler_get_fileno(ts *ThreadState, file_ptr *Value) int {
 }
 
 // fh_main_thread returns the thread state that a signal that comes from
-// outside finds running, in the interpreter of interp: the main thread's.
+// outside finds running, in the run of interp: the main thread's of the
+// main interpreter (_PyRuntime.main_tstate).
 func fh_main_thread(interp *Interpreter) *ThreadState {
 	if interp == nil {
 		return nil
 	}
-	return interp.threads.mainTstate
+	return interp.runtime.mainTstate
 }
 
 func faulthandler_dump_traceback(fh *faulthandlerState, fd io.Writer, all_threads bool,

@@ -107,10 +107,7 @@ func unicode_check_encoding_errors(ts *ThreadState, encoding, errors cstring) in
 
 	/* Disable checks during Python finalization. For example, it allows to
 	   call _PyObject_Dump() during finalization for debugging purpose. */
-	// orochi: _PyInterpreterState_GetFinalizing(interp): Py_FinalizeEx
-	// sets the interpreter's finalizing thread state with the runtime's,
-	// and orochi keeps the runtime's only (pylifecycle.go).
-	if runtime := interp.config.runtime; runtime != nil && _PyRuntimeState_GetFinalizing(runtime) != nil {
+	if _PyInterpreterState_GetFinalizing(interp) != nil {
 		return 0
 	}
 
