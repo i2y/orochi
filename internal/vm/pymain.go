@@ -733,7 +733,7 @@ func Py_RunMain(ts *ThreadState) int {
 	return runUnwindingExit(runtime, func() int {
 		exitcode := 0
 
-		runtime.unhandledKeyboardInterrupt = 0
+		runtime.unhandledKeyboardInterrupt.Store(0)
 
 		pymain_run_python(ts, &exitcode)
 
@@ -745,7 +745,7 @@ func Py_RunMain(ts *ThreadState) int {
 
 		pymain_free(runtime)
 
-		if runtime.unhandledKeyboardInterrupt != 0 {
+		if runtime.unhandledKeyboardInterrupt.Load() != 0 {
 			lastRunMainSigint.Store(true)
 			exitcode = exit_sigint()
 		}

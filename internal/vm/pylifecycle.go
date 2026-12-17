@@ -157,9 +157,9 @@ type _PyRuntimeState struct {
 	atexitCallbacks []func()
 
 	// unhandledKeyboardInterrupt is set when a KeyboardInterrupt ended the
-	// program's code (CPython's signals.unhandled_keyboard_interrupt):
-	// Py_RunMain then exits as SIGINT would.
-	unhandledKeyboardInterrupt int
+	// program's code (CPython's signals.unhandled_keyboard_interrupt), in
+	// any interpreter of the run: Py_RunMain then exits as SIGINT would.
+	unhandledKeyboardInterrupt atomic.Int32
 
 	// fatalErrorReentrant is set while fatal_error runs (its static
 	// reentrant variable in CPython).

@@ -425,7 +425,7 @@ func TestSystemExitStatus(t *testing.T) {
 		t.Errorf("KeyboardInterrupt: the exception is not left set")
 	}
 	PyErr_Clear(ts)
-	if ts.interp.config.runtime.unhandledKeyboardInterrupt != 1 {
+	if ts.interp.config.runtime.unhandledKeyboardInterrupt.Load() != 1 {
 		t.Errorf("KeyboardInterrupt: unhandledKeyboardInterrupt not set")
 	}
 

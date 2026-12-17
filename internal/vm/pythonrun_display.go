@@ -73,7 +73,7 @@ func _Py_HandleSystemExitAndKeyboardInterrupt(ts *ThreadState, exitcode_p *int) 
 		// orochi: _PyRuntime.signals.unhandled_keyboard_interrupt is the
 		// run's (an interpreter made without a configuration has no run).
 		if runtime := ts.interp.config.runtime; runtime != nil {
-			runtime.unhandledKeyboardInterrupt = 1
+			runtime.unhandledKeyboardInterrupt.Store(1)
 		}
 		return 0
 	}
