@@ -233,6 +233,9 @@ type compiler struct {
 	stack          []*compilerUnit
 	disableWarning int
 	err            *pyerr.Exception
+	// depth is the depth of the recursion of visitExpr (C's
+	// Py_EnterRecursiveCall in codegen_visit_expr).
+	depth int
 }
 
 func (c *compiler) error(loc location, format string, args ...any) *pyerr.Exception {

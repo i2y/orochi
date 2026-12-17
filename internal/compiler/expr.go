@@ -154,6 +154,13 @@ func (c *compiler) codegenExpression(e ast.ExprTy) *pyerr.Exception {
 }
 
 func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
+	// C's Py_EnterRecursiveCall(" during compilation"), with a count of the
+	// levels where Go's stack stands in for C's (pyerr.CompileRecursionLimit).
+	if c.depth >= pyerr.CompileRecursionLimit {
+		return pyerr.CompileRecursionError()
+	}
+	c.depth++
+	defer func() { c.depth-- }()
 	if e == nil {
 		c.emitLoadNone(noLocation, dst)
 		return nil

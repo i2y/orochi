@@ -110,6 +110,10 @@ type Symtable struct {
 	stSource    []byte
 
 	err *pyerr.Exception
+
+	// recursionDepth is the depth of the recursion of the visitors that
+	// count it (enterRecursive in symtable.go).
+	recursionDepth int
 }
 
 type symtable = Symtable

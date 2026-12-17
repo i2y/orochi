@@ -863,10 +863,30 @@ func maybe_set_ste_coroutine_for_module(st *Symtable, s ast.StmtTy) {
 	}
 }
 
+// enterRecursive is C's ENTER_RECURSIVE (Py_EnterRecursiveCall(" during
+// compilation")) in symtable_visit_stmt, symtable_visit_expr,
+// symtable_visit_type_param and symtable_visit_pattern: it counts a level of
+// their recursion, or returns false with RecursionError at
+// pyerr.CompileRecursionLimit, where Go's stack stands in for C's.
+// leaveRecursive is LEAVE_RECURSIVE.
+func (st *Symtable) enterRecursive() bool {
+	if st.recursionDepth >= pyerr.CompileRecursionLimit {
+		if st.err == nil {
+			st.err = pyerr.CompileRecursionError()
+		}
+		return false
+	}
+	st.recursionDepth++
+	return true
+}
+
+func (st *Symtable) leaveRecursive() { st.recursionDepth-- }
+
 func symtable_visit_stmt(st *Symtable, s ast.StmtTy) bool {
-	// orochi: CPython's ENTER_RECURSIVE/LEAVE_RECURSIVE protect the finite C
-	// stack. Go grows goroutine stacks, so the recursion guard is omitted here;
-	// very deeply nested trees are a remaining difference recorded in the port.
+	if !st.enterRecursive() {
+		return false
+	}
+	defer st.leaveRecursive()
 	switch s := s.(type) {
 	case *ast.FunctionDef:
 		if !symtable_add_def(st, s.Name, DEF_LOCAL, LOCATION(s)) {
@@ -1549,6 +1569,10 @@ func symtable_handle_namedexpr(st *Symtable, e *ast.NamedExpr) bool {
 }
 
 func symtable_visit_expr(st *Symtable, e ast.ExprTy) bool {
+	if !st.enterRecursive() {
+		return false
+	}
+	defer st.leaveRecursive()
 	switch e := e.(type) {
 	case *ast.NamedExpr:
 		if !symtable_raise_if_annotation_block(st, "named expression", e) {
@@ -1849,6 +1873,10 @@ func symtable_visit_type_param_bound_or_default(st *Symtable, e ast.ExprTy, name
 }
 
 func symtable_visit_type_param(st *Symtable, tp ast.TypeParamTy) bool {
+	if !st.enterRecursive() {
+		return false
+	}
+	defer st.leaveRecursive()
 	switch tp := tp.(type) {
 	case *ast.TypeVar:
 		if !symtable_add_def(st, tp.Name, DEF_TYPE_PARAM|DEF_LOCAL, LOCATION(tp)) {
@@ -1899,6 +1927,10 @@ func symtable_visit_type_param(st *Symtable, tp ast.TypeParamTy) bool {
 }
 
 func symtable_visit_pattern(st *Symtable, p ast.PatternTy) bool {
+	if !st.enterRecursive() {
+		return false
+	}
+	defer st.leaveRecursive()
 	switch p := p.(type) {
 	case *ast.MatchValue:
 		if !symtable_visit_expr(st, p.Value) {

@@ -66,6 +66,26 @@ func (e *Exception) Error() string {
 	return e.Type + ": " + e.Msg
 }
 
+// CompileRecursionLimit bounds the depth of the recursion of the passes of
+// the compiler over a syntax tree: the preprocessing (astfold_expr,
+// astfold_stmt, astfold_pattern), the symbol table (symtable_visit_stmt,
+// symtable_visit_expr, symtable_visit_type_param, symtable_visit_pattern)
+// and the code generation (codegen_visit_expr), where CPython's
+// ENTER_RECURSIVE (Py_EnterRecursiveCall(" during compilation")) raises
+// RecursionError as the C stack nears its end. orochi: Go grows a
+// goroutine's stack until it ends the process, so a count of the levels
+// stands in for the stack, as the C recursion limit of the runtime
+// (internal/vm), which has the same value, does for its Go code. Left-
+// recursive constructs, such as a long chain of + or of attributes, make
+// trees that deep without deep recursion in the parser.
+const CompileRecursionLimit = 10000
+
+// CompileRecursionError returns the exception of a pass of the compiler
+// that reached CompileRecursionLimit.
+func CompileRecursionError() *Exception {
+	return New("RecursionError", "maximum recursion depth exceeded during compilation")
+}
+
 // New returns an exception of the type typ with the message msg.
 func New(typ, msg string) *Exception {
 	return &Exception{Type: typ, Msg: msg}

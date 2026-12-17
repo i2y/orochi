@@ -45,12 +45,29 @@ type pyASTPreprocessState struct {
 	warn pyerr.WarnExplicitFunc
 	src  []byte
 	err  *pyerr.Exception
+
+	// depth is the depth of the recursion of astfold_expr, astfold_stmt
+	// and astfold_pattern (enterRecursive).
+	depth int
 }
 
-// orochi: C's ENTER_RECURSIVE and LEAVE_RECURSIVE (Py_EnterRecursiveCall
-// in astfold_expr, astfold_stmt and astfold_pattern) protect the finite C
-// stack. This package has no thread state, and Go grows goroutine stacks,
-// so the guard is omitted, as in the symbol table (symtable.go).
+// enterRecursive is C's ENTER_RECURSIVE (Py_EnterRecursiveCall(" during
+// compilation")) in astfold_expr, astfold_stmt and astfold_pattern: it
+// counts a level of their recursion, or returns false with RecursionError
+// at pyerr.CompileRecursionLimit, where Go's stack stands in for C's.
+// leaveRecursive is LEAVE_RECURSIVE.
+func (state *pyASTPreprocessState) enterRecursive() bool {
+	if state.depth >= pyerr.CompileRecursionLimit {
+		if state.err == nil {
+			state.err = pyerr.CompileRecursionError()
+		}
+		return false
+	}
+	state.depth++
+	return true
+}
+
+func (state *pyASTPreprocessState) leaveRecursive() { state.depth-- }
 
 func getCfFinallyTop(state *pyASTPreprocessState) *controlFlowInFinallyContext {
 	return &state.cfFinally[len(state.cfFinally)-1]
@@ -520,6 +537,10 @@ func astfoldMod(node ast.ModTy, state *pyASTPreprocessState) bool {
 // astfoldExpr is astfold_expr for the expression *node, which make_const
 // and optimize_format may replace.
 func astfoldExpr(node *ast.ExprTy, state *pyASTPreprocessState) bool {
+	if !state.enterRecursive() {
+		return false
+	}
+	defer state.leaveRecursive()
 	switch x := (*node).(type) {
 	case *ast.BoolOp:
 		if !astfoldExprSeq(x.Values, state) {
@@ -754,6 +775,10 @@ func astfoldArg(node ast.ArgTy, state *pyASTPreprocessState) bool {
 }
 
 func astfoldStmt(node ast.StmtTy, state *pyASTPreprocessState) bool {
+	if !state.enterRecursive() {
+		return false
+	}
+	defer state.leaveRecursive()
 	switch x := node.(type) {
 	case *ast.FunctionDef:
 		if !astfoldTypeParamSeq(x.TypeParams, state) {
@@ -1078,6 +1103,10 @@ func foldConstMatchPatterns(node *ast.ExprTy, state *pyASTPreprocessState) bool 
 }
 
 func astfoldPattern(node ast.PatternTy, state *pyASTPreprocessState) bool {
+	if !state.enterRecursive() {
+		return false
+	}
+	defer state.leaveRecursive()
 	// Currently, this is really only used to form complex/negative numeric
 	// constants in MatchValue and MatchMapping nodes
 	// We still recurse into all subexpressions and subpatterns anyway
