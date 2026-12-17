@@ -380,7 +380,7 @@ by unittest):
 | module | tests | result |
 |---|---:|---|
 | test_argparse | 1893 | OK |
-| test_datetime | 1804 | OK, 29 skipped |
+| test_datetime | 3608 | 1 failure (needs `InterpreterPoolExecutor`), 56 skipped; runs the pure-Python and the `_datetime` halves |
 | test_pickle | 999 | OK, 78 skipped |
 | test_unittest | 948 | 14 failures, 5 skipped (AsyncMock assertions, one command-line test) |
 | test_decimal | 732 | OK, 10 skipped |
@@ -476,7 +476,8 @@ the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
 `internal/vm/posixmodule.go`.
 
 These accelerator modules are absent, and the pure-Python fallbacks are used:
-`_datetime`, `_elementtree`, `_zoneinfo`.
+`_elementtree`, `_zoneinfo`. `_datetime` is built in
+(`internal/vm/datetimemodule.go`, translated from `_datetimemodule.c`).
 
 `sqlite3` is included. It is CPython's `Modules/_sqlite` translated to Go over
 modernc.org/sqlite (SQLite 3.54.1). Loadable extensions and FTS3/FTS4 are not
