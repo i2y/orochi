@@ -18,10 +18,11 @@ func walkTestCodeObjects(co *PyCodeObject, yield func(*PyCodeObject)) {
 	}
 }
 
-// TestLoadTimeSpecializationGenericViews checks that execution holds the
-// load-time specialized instructions while marshal's encoded view is the
-// exact generic instruction sequence restored by the rules' inverses.
-func TestLoadTimeSpecializationGenericViews(t *testing.T) {
+// TestSpecializationGenericViews checks that a code object ready to run
+// (codeReady) holds the specialized instructions while marshal's encoded
+// view is the exact generic instruction sequence restored by the rules'
+// inverses.
+func TestSpecializationGenericViews(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	module := marshalTestCompile(t, ts, `
 a = b = 0
@@ -40,6 +41,7 @@ def f(n):
 	objects := 0
 	specialized := 0
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		codeReady(co)
 		objects++
 		generic := bytecode.Generalize(co.code)
 		for i := range generic {
@@ -97,6 +99,7 @@ def f(d):
 `, "<forunpack>")
 	var fused, plain int
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		codeReady(co)
 		for _, in := range co.code {
 			if in.Op == bytecode.OpForIter {
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
@@ -171,6 +174,7 @@ def f(x):
 `, "<multiply-const>")
 	found := 0
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		codeReady(co)
 		for pc, in := range co.code {
 			if in.Op != bytecode.OpMultiplyConst {
 				continue
@@ -200,6 +204,7 @@ def f(xs):
 `, "<getitem-const>")
 	found := 0
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		codeReady(co)
 		for pc, in := range co.code {
 			if in.Op != bytecode.OpGetItemConst {
 				continue
@@ -216,6 +221,33 @@ def f(xs):
 	})
 	if found == 0 {
 		t.Fatal("the test function did not receive GetItemConst")
+	}
+}
+
+// TestCodeQuickenedOnFirstRun checks that a code object is specialized and
+// gets its inline caches when a frame first runs it, not when it is made: a
+// function that has not been called keeps its generic instructions and has
+// no caches, and its first call makes both.
+func TestCodeQuickenedOnFirstRun(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	evalSpecializeTestModule(t, ts, `
+def quickened_later(x):
+    return x * 2
+`)
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	fn := PyDict_GetItemString(ts, globals, "quickened_later")
+	if fn.IsNULL() || !PyFunction_Check(fn) {
+		t.Fatal("no function quickened_later in __main__")
+	}
+	co := asFunction(fn).funcCode
+	if co.coCaches != nil || !slices.Equal(co.code, bytecode.Generalize(co.code)) {
+		t.Fatal("the code of a function that has not run has inline caches or specialized instructions")
+	}
+	if res := PyObject_Vectorcall(ts, fn, []Value{MakeInt(3)}, nil); res.IsNULL() {
+		t.Fatalf("call: %s", formatExceptionForPanic(ts))
+	}
+	if len(co.coCaches) != len(co.code) || slices.Equal(co.code, bytecode.Generalize(co.code)) {
+		t.Fatal("the first call did not specialize the code and make its inline caches")
 	}
 }
 

@@ -98,10 +98,10 @@ type PyCodeObject struct {
 
 	// code holds the instructions. coCaches is their per-instruction
 	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
-	// the bytecode format unchanged.
-	code      []bytecode.Instr
-	coCaches  []inlineCache
-	coLeaders []uint64
+	// the bytecode format unchanged. It is nil until a frame first runs
+	// the code (codeReady), which specializes the instructions then.
+	code     []bytecode.Instr
+	coCaches []inlineCache
 
 	// orochi: coLiveIn is the per-instruction register liveness of
 	// bytecode.LiveInRegisters, computed once on first use
@@ -544,49 +544,26 @@ func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_ca
 	return v
 }
 
-// markCodeLeaders marks instructions at which control may enter other than
-// by fall-through. The eval loop uses the marks when it fuses a side-effect
-// free instruction into its predecessor: a fused instruction that is such
-// an entry point must remain independently executable.
-func markCodeLeaders(instrs []bytecode.Instr, handlers []bytecode.Handler) []uint64 {
-	if len(instrs) == 0 {
-		return nil
+// codeReady makes co ready to run, the first time a frame is set up to
+// run it: codeQuicken.
+func codeReady(co *PyCodeObject) {
+	if co.coCaches == nil {
+		codeQuicken(co)
 	}
-	leaders := make([]uint64, (len(instrs)+63)/64)
-	mark := func(pc int32) {
-		if pc >= 0 && int(pc) < len(instrs) {
-			leaders[uint(pc)/64] |= 1 << (uint(pc) % 64)
-		}
-	}
-	mark(0)
-	for _, in := range instrs {
-		kinds := bytecode.OperandKinds[in.Op]
-		for field, kind := range kinds {
-			if kind != bytecode.OperandJump {
-				continue
-			}
-			var target int32
-			switch field {
-			case 0:
-				target = in.A
-			case 1:
-				target = in.B
-			case 2:
-				target = in.C
-			}
-			mark(target)
-		}
-	}
-	for _, h := range handlers {
-		mark(h.Start)
-		mark(h.End)
-		mark(h.Target)
-	}
-	return leaders
 }
 
-func codeLeader(co *PyCodeObject, pc int) bool {
-	return co.coLeaders[uint(pc)/64]&(1<<(uint(pc)%64)) != 0
+// codeQuicken specializes the instructions of co in place
+// (bytecode.Specialize) and makes its inline caches: CPython's
+// _PyCode_Quicken, which init_code calls when it makes the code object.
+// orochi: it runs when a frame first runs co (codeReady), with the GIL of
+// co's interpreter, or before instrumentation changes co's instructions,
+// so that code that never runs (most of what the start-up unmarshals)
+// costs neither the rewriting nor an inline cache per instruction.
+// co_code, marshal and code comparison see the generic instructions
+// either way (bytecode.Generalize).
+func codeQuicken(co *PyCodeObject) {
+	bytecode.Specialize(co.code, co.coExceptiontable)
+	co.coCaches = make([]inlineCache, len(co.code))
 }
 
 // _PyCode_FromBytecode returns the code object of the compiled code c, or
@@ -873,9 +850,8 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	} else {
 		co.code = slices.Clone(con.code)
 	}
-	bytecode.Specialize(co.code, co.coExceptiontable)
-	co.coCaches = make([]inlineCache, len(co.code))
-	co.coLeaders = markCodeLeaders(co.code, co.coExceptiontable)
+	// orochi: the instructions are specialized and the inline caches made
+	// when a frame first runs the code (codeReady), not here.
 }
 
 // remove_column_info returns the positions of locations without their

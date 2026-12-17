@@ -335,6 +335,8 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	if co.coFlags&CO_NO_MONITORING_EVENTS != 0 {
 		return
 	}
+	// The instrumentation is made over the specialized instructions.
+	codeReady(co)
 	md := co.monitoring()
 	updateActiveMonitors(interp, co, md)
 	if interp.monitoring.restartVersion >= md.version && md.disabled != nil {

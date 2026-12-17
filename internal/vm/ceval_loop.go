@@ -1918,6 +1918,7 @@ resume:
 						}
 					}
 					if simpleFrame != nil {
+						codeReady(callcode)
 						simpleFrame.fExecutable = callcode.value()
 						simpleFrame.previous = frame
 						simpleFrame.fFuncobj = valueOf(fn)
@@ -2137,6 +2138,7 @@ resume:
 									}
 								}
 								if simpleFrame != nil {
+									codeReady(code)
 									simpleFrame.fExecutable = code.value()
 									simpleFrame.previous = frame
 									simpleFrame.fFuncobj = valueOf(fn)

@@ -1866,6 +1866,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if simpleFrame == nil {
 		return false
 	}
+	codeReady(callcode)
 	simpleFrame.fExecutable = callcode.value()
 	simpleFrame.previous = frame
 	simpleFrame.fFuncobj = valueOf(fn)

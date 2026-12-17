@@ -199,12 +199,13 @@ This section follows Ekuma's approach where Go and Python allow it.
   object and check only the versions.
 - Instance attributes live in slots described by shapes (hidden classes, Ekuma's `Shape`;
   CPython's key-sharing dicts), with a per-instruction inline cache for loads and stores. A
-  real dict replaces the shape storage when code asks for `__dict__` as a mapping that it
-  can change. The caches are a side array of each code object, indexed by instruction, so
-  neither the bytecode encoding nor marshal depends on them. Attribute sites cache one
-  monomorphic entry and a small polymorphic set, with backoff for megamorphic sites, and a
-  site whose plan fails backs off exponentially before it plans again (CPython's
-  `adaptive_counter_backoff` after a failed specialization).
+  real dict replaces the shape storage when code asks for `__dict__` as a mapping that it can
+  change. The caches are a side array of each code object, indexed by instruction, so neither
+  the bytecode encoding nor marshal depends on them. A code object gets the array when a frame
+  first runs it (`codeReady`, with the specialization below), so code that never runs has none.
+  Attribute sites cache one monomorphic entry and a small polymorphic set, with backoff for
+  megamorphic sites, and a site whose plan fails backs off exponentially before it plans again
+  (CPython's `adaptive_counter_backoff` after a failed specialization).
 - Shape storage holds at most 30 attributes of an instance (`SHARED_KEYS_MAX_SIZE`, the limit
   of CPython's shared keys); the next new attribute gives the instance a real dict, so an
   instance with many attributes finds them by hash rather than through a long shape chain.
@@ -460,15 +461,18 @@ This section follows Ekuma's approach where Go and Python allow it.
   to the driver with the iterator unchanged.
 - A for loop that unpacks each item into names (`for k, v in d.items()`, `enumerate`, `zip`)
   never makes the item's tuple, where CPython reuses one. Its `FOR_ITER` gets
-  `InstrFlagForIterUnpack` at load when the `UNPACK_SEQUENCE` of the iterated value comes
-  next and its registers include the value's own register. The step writes the items into
-  those registers and skips the unpacking, which leaves the same registers behind as the tuple
-  and the unpacking would. Dict items take this step in `evalFast`. An exact `enumerate` and
-  an exact `zip` that is not strict take it in the driver (`forIterUnpack`), because their
-  inner iterators may run Python code. Any other iterator, or an unpacking of the wrong length,
-  takes `tp_iternext` and the unpacking, which raise what they raise.
-- Specialization happens at load, as BEAM's loader does it: pyc files hold generic instructions,
-  and `bytecode.Specialize` (`internal/bytecode/specialize.go`) rewrites them in place, without
+  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the
+  iterated value comes next and its registers include the value's own register. The step writes
+  the items into those registers and skips the unpacking, which leaves the same registers
+  behind as the tuple and the unpacking would. Dict items take this step in `evalFast`. An
+  exact `enumerate` and an exact `zip` that is not strict take it in the driver
+  (`forIterUnpack`), because their inner iterators may run Python code. Any other iterator, or
+  an unpacking of the wrong length, takes `tp_iternext` and the unpacking, which raise what
+  they raise.
+- Specialization happens when a frame first runs a code object (`codeReady`), where CPython
+  quickens a code object when it makes it: most of the code that the start-up unmarshals never
+  runs. pyc files hold generic instructions, and `bytecode.Specialize`
+  (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
   forms, fusion flags, move chains). `co_code`, marshal and code comparison see the generic
   instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of the same exact

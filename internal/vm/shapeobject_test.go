@@ -514,6 +514,8 @@ plain = Plain()
 	site := func(fn string, op bytecode.Op) *inlineCache {
 		t.Helper()
 		code := asFunction(get(fn)).funcCode
+		// The inline caches are made when a frame first runs the code.
+		codeReady(code)
 		for pc, in := range code.code {
 			if in.Op == op {
 				return &code.coCaches[pc]

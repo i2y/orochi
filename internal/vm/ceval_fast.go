@@ -1490,9 +1490,10 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					// A full chunk, pending work and recursion all need the slow
+					// A full chunk, pending work, recursion and a callee whose
+					// code has not run yet (codeReady) all need the slow
 					// instruction's calls. Reject them before any effect.
-					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coCaches == nil {
 						return frame, pc + 1, regs
 					}
 					var simpleFrame *_PyInterpreterFrame
@@ -1590,7 +1591,7 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coCaches == nil {
 						return frame, pc + 1, regs
 					}
 					var newFrame *_PyInterpreterFrame

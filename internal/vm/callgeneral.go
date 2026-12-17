@@ -241,6 +241,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	if newFrame == nil {
 		return nil
 	}
+	codeReady(callcode)
 	newFrame.fExecutable = callcode.value()
 	newFrame.previous = frame
 	newFrame.fFuncobj = valueOf(fn)
