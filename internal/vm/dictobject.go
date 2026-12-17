@@ -37,6 +37,7 @@ package vm
 
 import (
 	"math/bits"
+	"unsafe"
 	"weak"
 )
 
@@ -648,6 +649,24 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	return dk
 }
 
+// dictKeysBytes is the size of the indices and the entries of the table
+// that new_keys_object makes for 2**log2_size slots.
+func dictKeysBytes(log2_size uint8) int {
+	var indexBytes int
+	switch {
+	case log2_size < 8:
+		indexBytes = 1
+	case log2_size < 16:
+		indexBytes = 2
+	case log2_size >= 32:
+		indexBytes = 8
+	default:
+		indexBytes = 4
+	}
+	size := 1 << log2_size
+	return size*indexBytes + USABLE_FRACTION(size)*int(unsafe.Sizeof(PyDictKeyEntry{}))
+}
+
 // dictKeysWith is a table with its indices and entries in the same allocation.
 type dictKeysWith[I, E any] struct {
 	PyDictKeysObject
@@ -1164,6 +1183,12 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 	 */
 
 	/* Allocate a new table. */
+	// orochi: new_keys_object's PyMem_Malloc fails past allocTooLarge's
+	// bound.
+	if allocTooLarge(dictKeysBytes(log2_newsize)) {
+		PyErr_NoMemory(ts)
+		return -1
+	}
 	newkeys = new_keys_object(log2_newsize, unicode)
 
 	numentries := mp.maUsed
@@ -2464,6 +2489,12 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
 		if other.maUsed == okeys.dkNentries &&
 			(DK_LOG_SIZE(okeys) == PyDict_LOG_MINSIZE ||
 				USABLE_FRACTION(DK_SIZE(okeys)/2) < other.maUsed) {
+			// orochi: the PyMem_Malloc of clone_combined_dict_keys fails
+			// past allocTooLarge's bound.
+			if allocTooLarge(dictKeysBytes(DK_LOG_SIZE(okeys))) {
+				PyErr_NoMemory(ts)
+				return -1
+			}
 			keys := clone_combined_dict_keys(other)
 
 			typeDictWrite(mp)
@@ -2664,6 +2695,11 @@ func copy_lock_held(ts *ThreadState, o Value) Value {
 		   operations and copied after that.  In cases like this, we defer to
 		   PyDict_Merge, which produces a compacted copy.
 		*/
+		// orochi: the PyMem_Malloc of clone_combined_dict_keys fails past
+		// allocTooLarge's bound.
+		if allocTooLarge(dictKeysBytes(DK_LOG_SIZE(mp.maKeys))) {
+			return PyErr_NoMemory(ts)
+		}
 		keys := clone_combined_dict_keys(mp)
 		new := new_dict(keys, 0)
 

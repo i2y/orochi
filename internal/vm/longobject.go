@@ -242,14 +242,14 @@ func _PyLong_GetOne() Value { return MakeInt(1) }
 
 // long_alloc_size checks that an int of size digits can be made, raising
 // what CPython's long_alloc raises when it cannot: OverflowError past
-// MAX_LONG_DIGITS, and (orochi: see maxLongBits) MemoryError past
-// maxLongBits.
+// MAX_LONG_DIGITS, and (orochi: see maxLongBits and allocTooLarge)
+// MemoryError past maxLongBits or the memory limit.
 func long_alloc_size(ts *ThreadState, size int64) bool {
 	if size > MAX_LONG_DIGITS {
 		PyErr_SetString(ts, PyExc_OverflowError, "too many digits in integer")
 		return false
 	}
-	if size > maxLongBits/PyLong_SHIFT {
+	if size > maxLongBits/PyLong_SHIFT || allocTooLarge(int(size*PyLong_SHIFT/8)) {
 		PyErr_NoMemory(ts)
 		return false
 	}
@@ -1873,7 +1873,10 @@ func long_pow(ts *ThreadState, v, w, x Value) Value {
 			// |a| >= 2: the result has about exp * log2(|a|) bits.
 			var e int64
 			m := _PyLong_Frexp(a, &e)
-			if eb != nil || float64(exp)*(float64(e)+math.Log2(math.Abs(m))) > maxLongBits {
+			if eb != nil {
+				return PyErr_NoMemory(ts)
+			}
+			if nbits := float64(exp) * (float64(e) + math.Log2(math.Abs(m))); nbits > maxLongBits || allocTooLarge(int(nbits/8)) {
 				return PyErr_NoMemory(ts)
 			}
 		}

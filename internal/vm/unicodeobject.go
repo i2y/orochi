@@ -580,15 +580,6 @@ func PyUnicode_New(ts *ThreadState, size int, maxchar rune) *StrObject {
 	return newStrAlloc(size, kind, isASCII)
 }
 
-// allocTooLarge reports whether an object of nbytes bytes is past the
-// bound of orochi's allocations, maxLongBits bits (8 GiB; see
-// longobject.go), the one bound for ints, strs and bytes. orochi: CPython
-// raises MemoryError when an allocation fails; Go ends the process instead.
-// So where an operation can make a huge object from small operands (the
-// repetition, padding, joining and formatting of strs), it raises
-// MemoryError past this bound, as C's failed allocation does.
-func allocTooLarge(nbytes int) bool { return uint64(nbytes) > maxLongBits/8 }
-
 // unicode_fill stores value at length code units from start of data.
 func unicode_fill(kind int, data []byte, value rune, start, length int) {
 	switch kind {

@@ -194,19 +194,28 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 	return cancel_raise(ts, c)
 }
 
-// _PyIter_CheckBounds raises the interrupt of the cancellation of the Run
-// of ts, as its next check of the eval breaker would, and returns -1, or
-// returns 0. The iterators whose __next__ is Go code and that can run
-// without end, or for very long, call it (itertools' count, repeat, cycle,
-// product, combinations, combinations_with_replacement and permutations,
-// the callable iterator, and the iterators of range), so that a loop of Go
-// code over them, such as sum(itertools.count()) or
-// collections.deque(itertools.repeat(0), maxlen=1), stops as a Python loop
-// does. CPython checks nothing there, and a SIGINT does not stop such a
-// loop: the signals are left so.
+// _PyIter_CheckBounds raises what orochi's bounds ask of ts, as its next
+// check of the eval breaker would: MemoryError past the memory limit
+// (memlimit.go) or the interrupt of the cancellation of its Run, and
+// returns -1; or it returns 0. The iterators whose __next__ is Go code and
+// that can run without end, or for very long, call it (itertools' count,
+// repeat, cycle, product, combinations, combinations_with_replacement and
+// permutations, the callable iterator, and the iterators of range), so
+// that a loop of Go code over them, such as sum(itertools.count()) or
+// collections.deque(itertools.count()), stops as a Python loop does.
+// CPython checks nothing there, and a SIGINT does not stop such a loop:
+// the signals are left so.
 func _PyIter_CheckBounds(ts *ThreadState) int {
-	if uint32(ts.evalBreakerBits.Load())&_PY_CANCEL_BIT == 0 {
+	if uint32(ts.evalBreakerBits.Load())&(_PY_CANCEL_BIT|_PY_MEMORY_BIT) == 0 {
 		return 0
+	}
+	return _PyIter_HandleBounds(ts)
+}
+
+// _PyIter_HandleBounds is _PyIter_CheckBounds when a bit is set.
+func _PyIter_HandleBounds(ts *ThreadState) int {
+	if _PyMem_HandleBit(ts) != 0 {
+		return -1
 	}
 	return _PyThreadState_CheckCancel(ts)
 }

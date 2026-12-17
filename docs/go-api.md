@@ -6,12 +6,14 @@ it. It also records what is not implemented yet.
 
 Implemented: the package (`Interpreter`, `Thread`, `Object`, conversions, exceptions, host
 functions and modules, `Detach`, the options), the cancellation of running code by the `ctx` of
-`Run`, the audit hook of the embedder (`Options.Audit`), the precompiled frozen modules, the
+`Run`, the memory limit of the process (`SetMemoryLimit`), the audit hook of the embedder
+(`Options.Audit`), the precompiled frozen modules, the
 embedded standard library (package `stdlib`) and the single-binary `orochi` command.
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
-- The budgets `MaxSteps`, `MaxDepth` and `MaxMemory`: `Options` has no such fields.
+- The budgets `MaxSteps` and `MaxDepth`: `Options` has no such fields. Memory has a limit for the
+  whole process (`SetMemoryLimit`), not one for each interpreter.
 - Interpreters made from Python code: `concurrent.interpreters` (PEP 734) and its modules.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
@@ -26,9 +28,10 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   their code runs in parallel. Some state is the process's (see "Process-wide state").
 - **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 13 ms, and
   CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-17). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
-- **Execution is bounded in time only.** The `ctx` of `Run` cancels running code. DESIGN.md's
-  budgets for memory, instructions and stack depth are not implemented (see "Cancellation and
-  budgets").
+- **Execution is bounded in time and memory.** The `ctx` of `Run` cancels running code, and
+  `SetMemoryLimit` limits the memory of the process. DESIGN.md's budgets for instructions and
+  stack depth are not implemented, and memory has no budget for each interpreter (see
+  "Cancellation and budgets").
 
 ## Design influences
 
@@ -309,13 +312,44 @@ What it does not interrupt:
   only the main thread in CPython.
 - On Windows, the blocking waits: the interrupt is raised when they return.
 
-Budgets are not implemented: `Options` has no `MaxSteps`, `MaxDepth` or `MaxMemory`. The intended
-design:
+The memory of the process has a limit, `SetMemoryLimit(limit)`, past which Python code raises
+`MemoryError`, as CPython does when an allocation fails, where a Go process would grow until the
+operating system or the Go runtime ended it. It returns the previous limit; `math.MaxInt64`, the
+value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and changes nothing.
+
+- The limit is on the memory that stays in use after a collection: the live objects and the memory
+  that the Go runtime uses beside them (stacks, metadata), as Go's memory limit
+  (`runtime/debug.SetMemoryLimit`) counts it, without the garbage. It is the process's: the
+  allocations of the host and of every interpreter count against it.
+- An allocation of 32 KiB or more that would not fit raises `MemoryError` at once, after a
+  collection that frees what it can: the repetition of a `str`, `bytes` or a list, a huge `int`,
+  the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file.
+- A structure that grows by small objects is found by the collections. When one leaves the memory
+  over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
+  loop's backward jump, a call, the iterators that can run without end, the code that checks the
+  signals), if a collection at the check still finds the memory over the limit. Threads that wait
+  (for a lock, I/O or the GIL) are left alone, as in CPython it is the threads that allocate that
+  fail. The memory passes the limit by what the program allocates while a collection runs: a few
+  MiB when a list of 1,000-byte objects grows past a limit of 300 MiB, up to a third of the limit
+  for a long chain of small lists, whose marking cannot be done in parallel.
+- `SetMemoryLimit` sets Go's memory limit to the same value, so that the collector runs as the
+  memory nears it. A host that wants another Go memory limit sets it after this call.
+- Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
+  after each collection. A Run whose `ctx` is done is interrupted as usual.
+- Memory that the Go runtime does not allocate is not counted: the maps of `mmap` and the memory of
+  SQLite.
+
+```go
+orochi.SetMemoryLimit(512 << 20) // MemoryError past 512 MiB
+```
+
+The budgets of instructions and stack depth are not implemented: `Options` has no `MaxSteps` or
+`MaxDepth`. The intended design:
 
 - `MaxSteps`, counted at the checks of the eval breaker;
-- `MaxDepth`, the Python recursion limit, fixed by the host;
-- `MaxMemory`, approximate: Go has no per-interpreter accounting, so object constructors would
-  count the bytes they allocate.
+- `MaxDepth`, the Python recursion limit, fixed by the host.
+
+Memory has no budget for each interpreter: Go has no per-interpreter accounting of its heap.
 
 ### Audit events
 
@@ -385,7 +419,8 @@ untrusted code in a separate process, under the limits of the operating system.
 - Python code cannot make interpreters: the modules `_interpreters`, `_interpqueues` and
   `_interpchannels`, and so `concurrent.interpreters` (PEP 734), are not implemented. A Go program
   makes them with `New`, and each has its own GIL, as PEP 684's interpreters do.
-- No budgets, and Go code is not interrupted by a cancellation (see "Cancellation and budgets").
+- No budgets of instructions or stack depth, no memory budget for each interpreter, and Go code is
+  not interrupted by a cancellation (see "Cancellation and budgets").
 - No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
 
 ## Design choices
@@ -471,7 +506,8 @@ does for all.
   above.
 - **The Go heap.** The objects of every interpreter are in one heap. `gc.collect()` in any
   interpreter runs a collection of the whole heap (`runtime.GC`), and `GOGC` and `GOMEMLIMIT`
-  are one setting for all interpreters.
+  are one setting for all interpreters. So is the limit of `SetMemoryLimit`: the objects of every
+  interpreter count against it.
 - **The hash secret.** `PYTHONHASHSEED` is read from the process's environment once, when the
   first interpreter starts, and every interpreter hashes `str` and `bytes` with that secret.
 - **The built-in types and the static strings.** They are made once per process and do not

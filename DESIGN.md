@@ -20,8 +20,10 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
   48 ns and `Thread.Call` of a Python function 37 ns (2026-12-14).
 - **Bounded execution.** The goal is that a context.Context cancels running code and that
   per-interpreter budgets bound memory, instructions and stack depth. The first is met: the
-  `ctx` of `Interpreter.Run` interrupts the Python code of the Run (internal/vm/cancel.go). There
-  are no budgets yet. Only the recursion limit bounds stack depth (`RecursionError`).
+  `ctx` of `Interpreter.Run` interrupts the Python code of the Run (internal/vm/cancel.go). Memory
+  is bounded for the process, not for each interpreter: past the limit of `SetMemoryLimit`, Python
+  code raises `MemoryError` (internal/vm/memlimit.go). There are no budgets of instructions or
+  stack depth yet. Only the recursion limit bounds stack depth (`RecursionError`).
 - **Speed of the CPython interpreter or better** on ordinary code, without a JIT.
 
 Non-goals: CPython's C API and C extension modules; the bytecode format of CPython (`dis`

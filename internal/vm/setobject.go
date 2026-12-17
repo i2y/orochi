@@ -440,8 +440,9 @@ func set_table_resize(ts *ThreadState, so *PySetObject, minused int) int {
 		}
 	} else {
 		// orochi: PyMem_NEW's check that the size in bytes fits in a
-		// Py_ssize_t; Go panics when it runs out of memory.
-		if newsize > math.MaxInt/uint64(unsafe.Sizeof(setentry{})) {
+		// Py_ssize_t, and its failure past allocTooLarge's bound.
+		if newsize > math.MaxInt/uint64(unsafe.Sizeof(setentry{})) ||
+			allocTooLarge(int(newsize)*int(unsafe.Sizeof(setentry{}))) {
 			PyErr_NoMemory(ts)
 			return -1
 		}
