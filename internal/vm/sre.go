@@ -556,11 +556,12 @@ func char_loc_ignore(state *SRE_STATE, pattern SRE_CODE, ch SRE_CODE) bool {
 /* helpers */
 
 func data_stack_dealloc(state *SRE_STATE) {
-	if state.data_stack_ctxs != nil || state.data_stack_words != nil {
-		// PyMem_Free(state->data_stack)
-		state.data_stack_ctxs = nil
-		state.data_stack_words = nil
-	}
+	// PyMem_Free(state->data_stack). orochi: the contexts and the memory of
+	// the words stay with the state, for the allocations after the data
+	// stack grows again from nothing (state_reset frees it between the
+	// matches of findall(), split() and sub()), as C's allocator gives back
+	// memory it was given; state_fini passes them on to the thread.
+	state.data_stack_words = state.data_stack_words[:0]
 	// orochi: the depth counts the embedded first context too. An SRE(match)
 	// that returns an error leaves its contexts on the stack (C's RETURN_ERROR
 	// does not pop them), and with only the first one there is no slice to
@@ -569,6 +570,14 @@ func data_stack_dealloc(state *SRE_STATE) {
 	state.data_stack_size = 0
 	state.data_stack_base = 0
 }
+
+// sreKeepCtxs and sreKeepWords bound the memory of a data stack that a
+// thread keeps for its next state (see state_fini): a few kilobytes,
+// which a deep match goes past.
+const (
+	sreKeepCtxs  = 256
+	sreKeepWords = 4096
+)
 
 func data_stack_grow(state *SRE_STATE, size int) int {
 	var minsize, cursize int
@@ -918,6 +927,10 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 	var ok bool
 
 	*state = SRE_STATE{}
+	// orochi: the memory of the data stack that the last state of this
+	// thread left (see state_fini).
+	state.data_stack_ctxs, ts.sreCtxs = ts.sreCtxs, nil
+	state.data_stack_words, ts.sreWords = ts.sreWords, nil
 
 	// PyMem_New(const void *, pattern->groups * 2). orochi: see the
 	// header.
@@ -1001,6 +1014,12 @@ func state_fini(ts *ThreadState, state *SRE_STATE) {
 	}
 	// Py_XDECREF(state->string)
 	data_stack_dealloc(state)
+	// orochi: the next state of this thread takes the memory of the data
+	// stack (see state_init), unless it grew past what is worth keeping.
+	if len(state.data_stack_ctxs) <= sreKeepCtxs && cap(state.data_stack_words) <= sreKeepWords {
+		ts.sreCtxs, ts.sreWords = state.data_stack_ctxs, state.data_stack_words
+	}
+	state.data_stack_ctxs, state.data_stack_words = nil, nil
 	/* See above PyMem_Free() for why we explicitly cast here. */
 	state.mark = nil
 	/* SRE_REPEAT pool */
