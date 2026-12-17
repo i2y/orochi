@@ -1,12 +1,16 @@
 """Writes the README's benchmark charts as SVG, in light and dark variants.
 
-usage: python3 -I scripts/benchcharts/charts.py OUTDIR PYPERF_REPORT BENCH_TABLE...
+usage: python3 -I scripts/benchcharts/charts.py [--parallel SCALE PROCS] OUTDIR PYPERF_REPORT BENCH_TABLE...
 
 PYPERF_REPORT is the report.md that scripts/pyperfrun writes. Each BENCH_TABLE
 is a table that scripts/benchrunner writes with -out (best of -n 5 runs); a
 bench/ program's ratio is orochi's mean time over the tables divided by
 CPython's. The charts go to OUTDIR as bench-{light,dark}.svg and
 pyperformance-{light,dark}.svg.
+
+--parallel names the two tables that scripts/interpscale writes, the first for
+interpreters in one process and the second (with -procs) for separate
+processes; it adds parallel-{light,dark}.svg.
 """
 
 import math
@@ -133,6 +137,10 @@ def legend(parts, x, y, t):
             out.append(f'<line x1="{x + 5:.1f}" y1="{y - 12:.1f}" x2="{x + 5:.1f}" y2="{y + 3:.1f}" '
                        f'stroke="{color}" stroke-width="2.5" stroke-linecap="round"/>')
             x += 16
+        elif kind == "line":
+            out.append(f'<line x1="{x:.1f}" y1="{y - 4:.1f}" x2="{x + 16:.1f}" y2="{y - 4:.1f}" '
+                       f'stroke="{color}" stroke-width="2" stroke-linecap="round"/>')
+            x += 22
         elif kind == "dash":
             out.append(f'<line x1="{x:.1f}" y1="{y - 4:.1f}" x2="{x + 16:.1f}" y2="{y - 4:.1f}" '
                        f'stroke="{color}" stroke-width="1.5" stroke-dasharray="6 4"/>')
@@ -249,15 +257,93 @@ def pyperf_chart(t, data):
     return "\n".join(out) + "\n"
 
 
+def load_scale(f):
+    """Returns the CPU line and the (count, throughput) rows of an interpscale table."""
+    lines = open(f).read().splitlines()
+    rows = []
+    for line in lines:
+        m = re.match(r"\| (\d+) \| [\d.]+ \| ([\d.]+)x \|", line)
+        if m:
+            rows.append((int(m.group(1)), float(m.group(2))))
+    return lines[0], rows
+
+
+def parallel_chart(t, cpus, one, procs):
+    W, left, right = 760, 64, 176
+    top, plot_h = 96, 220
+    plot_w = W - left - right
+    H = top + plot_h + 64
+    xmax = one[-1][0]
+    ymax = float(xmax)  # linear scaling reaches the top
+
+    def x(v):
+        return left + v / xmax * plot_w
+
+    def y(v):
+        return top + plot_h - v / ymax * plot_h
+    out = svg_open(W, H, "Interpreters in parallel: throughput relative to one interpreter",
+                   "Line chart of throughput against the number of interpreters, relative to one. "
+                   "In one process: " + ", ".join(f"{n} give {v:.2f}" for n, v in one[1:])
+                   + ". In separate processes: " + ", ".join(f"{n} give {v:.2f}" for n, v in procs[1:])
+                   + ". A dashed line marks linear scaling.", t)
+    out.append(text(24, 32, "Interpreters in parallel: throughput relative to one", 15, t["ink"], weight=600))
+    out.append(text(24, 52, f"each interpreter runs a CPU-bound loop; {cpus}", 12, t["ink2"]))
+    out += legend([("line", t["faster"], "interpreters in one process"),
+                   ("line", t["ink2"], "separate processes, one interpreter each"),
+                   ("dash", t["base"], "linear")], 24, 78, t)
+    step = max(1, xmax // 4)
+    for v in range(0, xmax + 1, step):
+        yv = y(v)
+        out.append(f'<line x1="{left}" y1="{yv:.1f}" x2="{W - right}" y2="{yv:.1f}" '
+                   f'stroke="{t["base"] if v == 0 else t["grid"]}" stroke-width="1"/>')
+        out.append(text(left - 10, yv + 4, f"{v}x", 12, t["ink2"], "end",
+                        extra=' style="font-variant-numeric: tabular-nums"'))
+    for n, _ in one:
+        out.append(text(x(n), top + plot_h + 18, str(n), 12, t["ink2"], "middle"))
+    out.append(text(left + plot_w / 2, top + plot_h + 40, "interpreters (or processes)", 12, t["ink2"],
+                    "middle"))
+    out.append(f'<line x1="{x(0):.1f}" y1="{y(0):.1f}" x2="{x(xmax):.1f}" y2="{y(xmax):.1f}" '
+               f'stroke="{t["base"]}" stroke-width="1.5" stroke-dasharray="6 4"/>')
+    for rows, color in ((procs, t["ink2"]), (one, t["faster"])):
+        pts = " ".join(f"{x(n):.1f},{y(v):.1f}" for n, v in rows)
+        out.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2" '
+                   f'stroke-linejoin="round" stroke-linecap="round"/>')
+        for n, v in rows:
+            out.append(f'<circle cx="{x(n):.1f}" cy="{y(v):.1f}" r="4" fill="{color}" '
+                       f'stroke="{t["surface"]}" stroke-width="2"/>')
+    # End labels, kept 15 px apart.
+    ends = [("linear", float(xmax)), ("separate processes", procs[-1][1]), ("one process", one[-1][1])]
+    prev = None
+    for name, v in ends:
+        yc = y(v) if prev is None else max(y(v), prev + 15)
+        prev = yc
+        label = f"{name} {v:.2f}x" if name != "linear" else f"linear {v:g}x"
+        out.append(text(x(xmax) + 12, yc + 4, label, 12, t["ink"], extra=' style="font-variant-numeric: tabular-nums"'))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 def main():
-    if len(sys.argv) < 4:
+    args = sys.argv[1:]
+    parallel = None
+    if "--parallel" in args:
+        i = args.index("--parallel")
+        parallel = args[i + 1:i + 3]
+        args[i:i + 3] = []
+        if len(parallel) < 2:
+            sys.exit(__doc__)
+    if len(args) < 3:
         sys.exit(__doc__)
-    outdir, report, tables = sys.argv[1], sys.argv[2], sys.argv[3:]
+    outdir, report, tables = args[0], args[1], args[2:]
     bench = load_bench(tables)
     pyperf = load_pyperf(report)
     for mode, t in THEMES.items():
         open(f"{outdir}/bench-{mode}.svg", "w").write(bench_chart(t, bench, len(tables)))
         open(f"{outdir}/pyperformance-{mode}.svg", "w").write(pyperf_chart(t, pyperf))
+        if parallel:
+            cpus, one = load_scale(parallel[0])
+            procs = load_scale(parallel[1])[1]
+            open(f"{outdir}/parallel-{mode}.svg", "w").write(parallel_chart(t, cpus, one, procs))
 
 
 if __name__ == "__main__":
