@@ -908,6 +908,93 @@ func subinterpGlobal(t *testing.T, ts *ThreadState, name string) Value {
 	return v
 }
 
+// TestSubinterpPerInterpreter checks what is the main interpreter's alone
+// and what each interpreter has of its own: signal handlers are set in the
+// main thread of the main interpreter only, while the trace function, the
+// tools of sys.monitoring, the atexit functions and the hooks of
+// sys.addaudithook are the interpreter's.
+func TestSubinterpPerInterpreter(t *testing.T) {
+	main, out := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	if e := subinterpExec(main, `
+import sys, atexit
+main_events = []
+def hook(event, args):
+    if event.startswith("subinterp."):
+        main_events.append(event)
+sys.addaudithook(hook)
+sys.monitoring.use_tool_id(3, "main tool")
+def main_trace(frame, event, arg):
+    return None
+sys.settrace(main_trace)
+atexit.register(print, "main atexit")
+`); e != "" {
+		t.Fatal(e)
+	}
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if e := subinterpExec(sub, `
+import sys, signal, atexit
+def call(f, *args):
+    try:
+        f(*args)
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    return ""
+results = {
+    "signal": call(signal.signal, signal.SIGINT, signal.default_int_handler),
+    "set_wakeup_fd": call(signal.set_wakeup_fd, -1),
+    "tool 3": str(sys.monitoring.get_tool(3)),
+    "trace": str(sys.gettrace()),
+}
+sub_events = []
+def hook(event, args):
+    if event.startswith("subinterp."):
+        sub_events.append(event)
+sys.addaudithook(hook)
+sys.audit("subinterp.sub")
+results["sub_events"] = str(sub_events)
+sys.monitoring.use_tool_id(4, "sub tool")
+def sub_trace(frame, event, arg):
+    return None
+sys.settrace(sub_trace)
+atexit.register(print, "sub atexit")
+`); e != "" {
+		t.Fatal(e)
+	}
+	for key, want := range map[string]string{
+		"signal":        "ValueError: signal only works in main thread of the main interpreter",
+		"set_wakeup_fd": "ValueError: set_wakeup_fd only works in main thread of the main interpreter",
+		"tool 3":        "None",
+		"trace":         "None",
+		"sub_events":    "['subinterp.sub']",
+	} {
+		if got := subinterpEval(t, sub, fmt.Sprintf("results[%q]", key)); got != want {
+			t.Errorf("the subinterpreter: %s: %q, want %q", key, got, want)
+		}
+	}
+	Py_EndInterpreter(sub)
+	_PyThreadState_Swap(runtime, nil, main)
+	if got := out.String(); !strings.Contains(got, "sub atexit") || strings.Contains(got, "main atexit") {
+		t.Errorf("the output after the subinterpreter's end: %q", got)
+	}
+	if e := subinterpExec(main, "sys.audit('subinterp.main')"); e != "" {
+		t.Fatal(e)
+	}
+	for expr, want := range map[string]string{
+		"main_events":                  "['subinterp.main']",
+		"sys.monitoring.get_tool(3)":   "main tool",
+		"sys.monitoring.get_tool(4)":   "None",
+		"sys.gettrace() is main_trace": "True",
+	} {
+		if got := subinterpEval(t, main, expr); got != want {
+			t.Errorf("the main interpreter: %s: %q, want %q", expr, got, want)
+		}
+	}
+	if e := subinterpExec(main, "sys.settrace(None)"); e != "" {
+		t.Fatal(e)
+	}
+}
+
 // TestSubinterpCancel cancels the context of a Run while its thread runs
 // a subinterpreter: the subinterpreter's thread state raises the
 // interrupt, and the cancellation goes back to the Run's thread state when
