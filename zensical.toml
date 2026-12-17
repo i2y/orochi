@@ -23,6 +23,7 @@ nav = [
     { "The orochi command" = "guide/command.md" },
     { "Go and Python together" = "guide/go-python.md" },
     { "Running untrusted code" = "guide/safety.md" },
+    { "Running code from AI agents" = "guide/agents.md" },
     { "Interpreters in parallel" = "guide/parallel.md" },
     { "Packages and tools" = "guide/packages.md" },
     { "The standard library" = "guide/stdlib.md" },

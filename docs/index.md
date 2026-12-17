@@ -90,7 +90,7 @@ hide:
 **A good fit:**
 
 - A Go program that needs a scripting language its users already know: plugins, rules, notebooks, configuration with logic.
-- Running Python that someone else wrote, such as an AI agent or a user, inside limits that you set.
+- Running Python that someone else wrote, such as an [AI agent](guide/agents.md) or a user, inside limits that you set.
 - Shipping a Python tool as one file, or running Python where you cannot install it.
 
 **Not a fit (yet):**

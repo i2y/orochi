@@ -2,6 +2,8 @@
 
 Python that someone else wrote (a user, a plugin author, an AI agent) may loop forever, use too much memory, or read files it should not. orochi gives you a separate control for each of these.
 
+For the code that AI agents write, [`Executor`](agents.md) puts these controls together, with tools and results ready for the model.
+
 ## Pick the right control
 
 | The risk | The control | What the code sees |

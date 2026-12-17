@@ -1,0 +1,148 @@
+# Running code from AI agents
+
+Many AI agents write a short Python program instead of calling tools one at a time. The program calls the tools, loops over what they return, and works out the answer. This pattern is known as CodeAct or "code mode". `orochi.Executor` runs such programs inside your Go program:
+
+- **Nothing by default.** The code can reach no file, host or process unless you allow it.
+- **Limits on every run:** time, steps, output and tool calls.
+- **A session.** Names stay from one run to the next, as in a notebook.
+- **Your Go functions as tools.** The code calls them as Python functions.
+- **Results for the model.** The output, the value of the last expression, the exception and the reason the code stopped, ready to send back as JSON.
+
+## Run code once
+
+```go
+res, err := orochi.RunCode(ctx, "sum(range(10))", orochi.ExecOptions{Stdlib: stdlib.FS})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(res.Stop, res.Value) // finished 45
+```
+
+Whatever the Python code does, even raising an exception or looping forever, comes back in the `Result`. The `error` is only for problems on the Go side, such as invalid options or a closed session.
+
+## A session with tools
+
+```go
+tools := []orochi.Tool{{
+	Name:        "weather",
+	Description: "weather(city) returns the forecast of a city as a dict.",
+	Params:      []string{"city"},
+	Call: func(ctx context.Context, args string) (string, error) {
+		var in struct{ City string }
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf(`{"city": %q, "summary": "sunny", "high": 21}`, in.City), nil
+	},
+}}
+e, err := orochi.NewExecutor(orochi.ExecOptions{
+	Stdlib: stdlib.FS,
+	Tools:  tools,
+	Limits: orochi.Limits{Timeout: time.Second},
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer e.Close()
+
+for _, code := range []string{
+	"import tools\nw = tools.weather('Kyoto')\nprint(w['summary'])\nw['high']",
+	"w['high'] * 9 / 5 + 32",
+	"open('/etc/hosts').read()",
+	"while True: pass",
+} {
+	res, err := e.Execute(ctx, code)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if res.Exception != nil {
+		fmt.Println(res.Stop, res.Exception.Type)
+	} else {
+		fmt.Println(res.Stop, res.Value)
+	}
+}
+```
+
+```text
+finished 21
+finished 69.8
+exception PermissionError
+time KeyboardInterrupt
+```
+
+- The tool receives its arguments as JSON, and its JSON result reaches the code as a dict.
+- The value of the last expression comes back as its `repr`, as in a notebook: `21`. What the code prints is in `res.Stdout`, here `"sunny\n"`.
+- `w` from the first run is still there in the second.
+- The sandbox refuses `/etc/hosts`, as it refuses every file that you did not allow.
+- `while True: pass` stops after the one-second `Timeout`, and the session can still be used.
+
+## What goes back to the model
+
+`Result` marshals to JSON. A run that called `sys.exit(3)` after printing a line looks like this:
+
+```json
+{"stop":"exit","stdout":"hi\n","stderr":"","exit_code":3,"duration_ns":122000,
+ "steps":0,"tool_calls":0,"result_size":3,"process_memory":33113600}
+```
+
+A run that raised an exception has an `exception` object, with its `type`, `message` and `traceback`. `stop` says why the code stopped:
+
+| `stop` | When |
+|---|---|
+| `finished` | The code ran to its end. |
+| `exception` | It raised an exception. |
+| `exit` | It called `exit()` or `sys.exit()`; `exit_code` has the code. |
+| `time` | It ran past `Limits.Timeout`. |
+| `cancelled` | The `ctx` given to `Execute` was cancelled. |
+| `steps` | It ran past `Limits.MaxSteps`. |
+| `tool_calls` | It called tools more often than `Limits.MaxToolCalls`. |
+| `result_size` | Its output and tool results passed `Limits.MaxResultSize`. |
+| `memory` | It ran out of memory under `orochi.SetMemoryLimit`. |
+
+## Limits
+
+`ExecOptions.Limits` applies to each run. A zero field takes its default:
+
+| Field | Default | Past it |
+|---|---|---|
+| `Timeout` | 30 seconds | The code is interrupted: `time`. |
+| `MaxSteps` | none | The code is interrupted: `steps`. |
+| `MaxOutput` | 1 MiB | Further output is dropped and counted in `output_dropped`; the code goes on. |
+| `MaxToolCalls` | 1000 | The call fails with `ToolError`, and the code is interrupted: `tool_calls`. |
+| `MaxResultSize` | 64 MiB | The code is interrupted: `result_size`. |
+
+## Packages that are not there
+
+Models often reach for NumPy or pandas. orochi runs pure Python only, so `import pandas` fails with `ModuleNotFoundError`, as it would in a CPython without pandas. The `Result` then also carries a hint for the model:
+
+```json
+"hint": "pandas is not available: this interpreter runs Python code and the standard library, without packages of C extensions. Rewrite the code with the standard library, such as csv, statistics, math, datetime, collections, json and sqlite3."
+```
+
+To tell the model up front what it can import, put the list from `Executor.Modules` in your tool's description:
+
+```go
+mods, err := e.Modules(ctx) // abc, annotationlib, antigravity, argparse, array, ...
+```
+
+## Files and the network
+
+The sandbox starts empty. To give the code a directory to work in, or hosts to reach, set `ExecOptions.Sandbox`. It takes the same rules as the sandbox of [Running untrusted code](safety.md):
+
+```go
+orochi.ExecOptions{
+	Stdlib:  stdlib.FS,
+	Sandbox: &orochi.Sandbox{Read: []string{"./data"}, Write: []string{"./scratch"}},
+}
+```
+
+`NoSandbox: true` runs the code with every right of your process. Use it only for code that you trust.
+
+## Good to know
+
+- **Memory.** In your process, the memory limit (`orochi.SetMemoryLimit`) is shared by everything in it. A backend that runs each session in a process of its own, with its own memory limit, is planned.
+- **Tools are your code.** The sandbox does not check what a tool does. Check its arguments, and make it return when its `ctx` is done.
+- **Threads** that the code starts keep running between the runs of a session, as in a notebook. `Close` stops them.
+- **Windows** has no sandbox yet, so an Executor there needs `NoSandbox: true`.
+
+The [Go API reference](../go-api.md) has every option.
