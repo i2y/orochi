@@ -1355,6 +1355,27 @@ func PyUnicode_DecodeUTF8(ts *ThreadState, s string, errors cstring) Value {
 	return PyUnicode_DecodeUTF8Stateful(ts, s, errors, nil)
 }
 
+// PyUnicode_DecodeUTF8Bytes is PyUnicode_DecodeUTF8 of bytes that the str
+// must not share, such as the input of an unpickler, which can change.
+// orochi: unicode_decode_utf8 makes the str of an ASCII Go string share
+// it, so such callers copied the bytes to a Go string first. This makes
+// the str of ASCII bytes as C's unicode_decode_utf8 does, PyUnicode_New
+// and a copy, which is one allocation for a short str (see newStrAlloc),
+// and copies the bytes to a Go string for the other cases.
+func PyUnicode_DecodeUTF8Bytes(ts *ThreadState, b []byte, errors cstring) Value {
+	size := len(b)
+	if size > 1 && size <= maxSsize-sizeofPyCompactUnicodeObject &&
+		find_first_nonascii(unsafe.String(unsafe.SliceData(b), size)) == size { // fast path: ASCII string.
+		u := PyUnicode_New(ts, size, 127)
+		if u == nil {
+			return NULL
+		}
+		copy(PyUnicode_1BYTE_DATA(u), b)
+		return u.value()
+	}
+	return PyUnicode_DecodeUTF8(ts, string(b), errors)
+}
+
 // PyUnicode_DecodeLatin1 decodes the Latin-1 s.
 func PyUnicode_DecodeLatin1(ts *ThreadState, s string, errors cstring) Value {
 	// Latin-1 is equivalent to the first 256 ordinals in Unicode.

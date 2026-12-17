@@ -4785,7 +4785,7 @@ func load_counted_binunicode(ts *ThreadState, st *PickleState, self *UnpicklerOb
 		return -1
 	}
 
-	str := PyUnicode_DecodeUTF8(ts, string(data), cstr("surrogatepass"))
+	str := PyUnicode_DecodeUTF8Bytes(ts, data, cstr("surrogatepass"))
 	if str.IsNULL() {
 		return -1
 	}
