@@ -7,18 +7,19 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // entryRE is distlib's ENTRY_RE (util.py), with Python's Unicode \w, \s
-// and \S.
-var entryRE = func() *regexp.Regexp {
+// and \S, compiled on first use.
+var entryRE = sync.OnceValue(func() *regexp.Regexp {
 	w := `[\p{L}\p{N}_]`
 	s := `[\t\n\v\f\r \x1c-\x1f\x85\p{Z}]`
 	S := `[^\t\n\v\f\r \x1c-\x1f\x85\p{Z}]`
 	return regexp.MustCompile(`(?P<name>([^\[]` + S + `*))` +
 		s + `*=` + s + `*(?P<callable>(` + w + `+)([:\.]` + w + `+)*)` +
 		s + `*(\[` + s + `*(?P<flags>[\p{L}\p{N}_-]+(=` + w + `+)?(,` + s + `*` + w + `+(=` + w + `+)?)*)` + s + `*\])?`)
-}()
+})
 
 // exportEntry is distlib's ExportEntry.
 type exportEntry struct {
@@ -39,7 +40,7 @@ func (e *exportEntry) String() string {
 // getExportEntry is distlib's get_export_entry: nil for a specification
 // that is not an entry.
 func getExportEntry(spec string) (*exportEntry, error) {
-	m := entryRE.FindStringSubmatchIndex(spec)
+	m := entryRE().FindStringSubmatchIndex(spec)
 	if m == nil {
 		if strings.ContainsAny(spec, "[]") {
 			return nil, fmt.Errorf("Invalid specification '%s'", spec)
@@ -47,7 +48,7 @@ func getExportEntry(spec string) (*exportEntry, error) {
 		return nil, nil
 	}
 	group := func(name string) (string, bool) {
-		i := entryRE.SubexpIndex(name)
+		i := entryRE().SubexpIndex(name)
 		if m[2*i] < 0 {
 			return "", false
 		}

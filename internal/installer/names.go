@@ -7,14 +7,18 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
-var canonicalRE = regexp.MustCompile(`[-_.]+`)
+// canonicalRE is compiled on first use, as are the package's other regular
+// expressions, so that the orochi command, which links the package, does
+// not compile them each time it starts.
+var canonicalRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[-_.]+`) })
 
 // canonicalizeName is packaging.utils.canonicalize_name.
 func canonicalizeName(name string) string {
-	return strings.ToLower(canonicalRE.ReplaceAllString(name, "-"))
+	return strings.ToLower(canonicalRE().ReplaceAllString(name, "-"))
 }
 
 // pySplitLines splits text as Python's str.splitlines() does.
