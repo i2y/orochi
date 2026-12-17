@@ -2213,6 +2213,16 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	// PyConfig's (pycore_create_interpreter).
 	interp.config.bytesWarning = interp.config.BytesWarning
 	interp.config.safePath = interp.config.SafePath != 0
+	// orochi: the sandbox of src_interp holds from the first Python code
+	// of the new interpreter (sandbox.go): the two share it, with its
+	// table of descriptors, as they share the process's descriptors. The
+	// new interpreter releases it when it is deleted
+	// (PyInterpreterState_Delete).
+	if sb := src_interp.sandbox; sb != nil {
+		sb.Retain()
+		interp.sandbox = sb
+		interp.sandboxRetained = true
+	}
 
 	/* This does not require that the GIL be held. */
 	status = init_interp_settings(interp, config)

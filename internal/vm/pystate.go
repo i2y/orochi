@@ -228,8 +228,11 @@ type Interpreter struct {
 	// sandbox is the interpreter's allow-list of files, hosts and
 	// subprocesses (orochi's; sandbox.go), or nil. It is set before the
 	// interpreter runs Python code and does not change; a subinterpreter
-	// made from this one gets the same (one assignment, with a Retain).
-	sandbox *Sandbox
+	// made from this one gets the same (new_interpreter), with a Retain
+	// that sandboxRetained records and PyInterpreterState_Delete
+	// releases. The main interpreter's is the run's, which releases it.
+	sandbox         *Sandbox
+	sandboxRetained bool
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:
@@ -728,6 +731,13 @@ func PyInterpreterState_Delete(tcur *ThreadState, interp *Interpreter) {
 		}
 	}
 	HEAD_UNLOCK(runtime)
+
+	// orochi: a subinterpreter ends its use of the sandbox that it shares
+	// (new_interpreter), now that it runs no more code.
+	if interp.sandboxRetained {
+		interp.sandboxRetained = false
+		interp.sandbox.Release()
+	}
 
 	// orochi: _Py_qsbr_fini, _PyObject_FiniState, PyConfig_Clear and
 	// free_interpreter: see above.

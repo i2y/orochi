@@ -1231,10 +1231,12 @@ is outside it.
 - **Processes.** Without `Exec`, the functions that start processes or wait for them refuse.
   The operations that change the whole process are refused always (`sandboxForbid`); the
   environment is the interpreter's own copy (`posix_setenv`).
-- **Subinterpreters.** Python code cannot make interpreters yet. When `_interpreters` lands, an
-  interpreter made from a sandboxed one must share its sandbox (`Sandbox.Retain`, and `Release`
-  when it is finalized) before it runs any code, and the classification test must classify the
-  new module.
+- **Subinterpreters.** A subinterpreter (`new_interpreter`) shares the sandbox of the interpreter
+  that its configuration is copied from (the caller's, or the main interpreter's when the caller
+  runs none): it takes a use of it (`Sandbox.Retain`) before its first Python code and ends it
+  when it is deleted (`PyInterpreterState_Delete`), and so shares its table of descriptors, as
+  the interpreters share the process's descriptors. Python code cannot make interpreters yet;
+  when `_interpreters` lands, the classification test must classify the new module.
 - **Completeness.** `TestSandboxClasses` (`sandbox_classes_test.go`) lists every function and
   method of the built-in modules and their types in an interpreter, and fails for one without a
   class in its table; for each function of a checked class it calls it in a sandbox and expects

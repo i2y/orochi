@@ -652,7 +652,8 @@ What the sandbox does not cover:
 - Information about the system, as listed above, and whether a link outside the entries leads
   into one.
 
-An interpreter can only be sandboxed when it is made; a sandbox cannot be lifted. Code that the
+An interpreter can only be sandboxed when it is made; a sandbox cannot be lifted, and the
+subinterpreters of a sandboxed interpreter share its sandbox and its descriptors. Code that the
 host does not trust should still run in a process of its own under the operating system's
 isolation (containers, seccomp and Landlock on Linux, `sandbox-exec` on macOS) and its resource
 limits: they cover Go code and every descriptor, and do not depend on orochi being right. The
