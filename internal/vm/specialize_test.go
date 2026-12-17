@@ -290,9 +290,9 @@ for i in range(8):
 	}
 	cache := &callerCode.coCaches[found]
 	warmAdaptiveCallCache(t, ts, callerValue, []Value{PyLong_FromLong(0)}, func() bool {
-		return cache.kind == cacheCallPySimple && !cache.value.IsNULL() && cache.entry != nil
+		return cache.kind == cacheCallPySimple && !cache.value.isNULL() && cache.entry != 0
 	})
-	if cache.kind != cacheCallPySimple || cache.value.IsNULL() || cache.entry == nil {
+	if cache.kind != cacheCallPySimple || cache.value.isNULL() || cache.entry == 0 {
 		t.Errorf("simple-call cache is not filled: %+v", cache)
 	}
 }
@@ -365,7 +365,7 @@ for i in range(8):
 	// not always enough.
 	cache := &code.coCaches[found]
 	warmAdaptiveCallCache(t, ts, measure, []Value{PyList_New(0).value()}, func() bool {
-		return cache.kind == cacheCallLen && !cache.value.IsNULL()
+		return cache.kind == cacheCallLen && !cache.value.isNULL()
 	})
 	generic := bytecode.Generalize(code.code)
 	if generic[found].Op != bytecode.OpCall {
@@ -378,7 +378,7 @@ for i in range(8):
 	if encoded[found].Op != bytecode.OpCall {
 		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
 	}
-	if cache.kind != cacheCallLen || cache.value.IsNULL() {
+	if cache.kind != cacheCallLen || cache.value.isNULL() {
 		t.Errorf("len cache is not filled: %+v", cache)
 	}
 }

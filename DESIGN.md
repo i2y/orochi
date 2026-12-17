@@ -226,8 +226,8 @@ This section follows Ekuma's approach where Go and Python allow it.
   `LOAD_ATTR_MODULE`, `LOAD_ATTR_SLOT`, `STORE_ATTR_SLOT`, `LOAD_ATTR_PROPERTY` and
   `BINARY_OP_SUBSCR_GETITEM` are, with the same guards and classification
   (`classifyDescriptor` is `classify_descriptor`): the class version, plus the metaclass
-  version when the metaclass is mutable, and a metaclass attribute of the name that is a data
-  descriptor gives no cache. An unset slot misses, so `member_get`'s error is raised by the
+  version when the metaclass is mutable (or, in orochi, a heap type, as the cache borrows the
+  metaclass), and a metaclass attribute of the name that is a data descriptor gives no cache. An unset slot misses, so `member_get`'s error is raised by the
   full protocol. A property and a `__getitem__` push the frame of the function directly, as
   a simple Python call does (`coSimpleCall`: no generator, cell, free variable, `*args`,
   `**kwargs` or keyword-only parameter, and exactly the one or two positional parameters), and
@@ -237,8 +237,25 @@ This section follows Ekuma's approach where Go and Python allow it.
   whose value has a mutable type (an enum member) is cached too, which CPython does not do:
   `type_getattro` calls the value's `__get__`, and that can appear without any change of the
   class that holds the value, so the cache also guards the value's exact type and that type's
-  version. These caches hold one entry (a second type replaces it, with backoff) and are
-  dropped by the frame sweep, so gc.collect() frees what they would otherwise keep alive.
+  version. These caches hold one entry (a second type replaces it, with backoff); those of a
+  property and a `__getitem__` hold the function and its code, which the type's version does
+  not guard (`property.__init__` can replace a getter in place, an assignment of `__code__` the
+  code), and are dropped by the frame sweep, so gc.collect() frees what they would otherwise
+  keep alive.
+- The attribute caches that a type version guards (instance, class, descriptor, method, slot
+  and dict-hint loads and stores, class-object loads, their polymorphic entries, and the
+  `__init__` of a constructor call) borrow what they point to, as CPython's do: the type, the
+  value found in its MRO and the value's type are addresses (`cacheRef`) that Go's collector
+  does not trace, compared with the object at hand and made pointers again only once the
+  guard holds. The guard proves them alive: the type is the one of the object at hand, version
+  tags are never reused, and while a type keeps its version the dicts of its MRO keep the
+  value (a change of a base's dict resets the versions of its subclasses). So a class that
+  nothing else refers to dies at gc.collect() even after its attributes were read through a
+  cache. Shapes stay strong references, as they refer to no class. The other caches (names,
+  module attributes, calls) hold their objects in a side record (`cacheKeep`). `STORE_NAME`
+  keeps a cache only in module-level code, where the locals are the globals, as `LOAD_NAME`
+  does (CPython caches neither): a class body runs once, and a cache of its namespace would
+  keep the class alive through `__classdictcell__`.
   Every attribute load cache is guarded by the version of the type that its plan was made for
   (`plan.version`), as CPython's specialization records it, not by the version the type has
   once the full protocol has run: a property's getter can replace or delete the property, and

@@ -209,10 +209,8 @@ func python_sweep_thread_frames(ts *ThreadState) {
 					c.backoff = 0
 					c.backoffShift = 0
 				}
-				c.owner = nil
+				c.dropObjects()
 				c.shapeOrBuiltins = nil
-				c.entry = nil
-				c.value = NULL
 				c.version = 0
 				c.auxVersion = 0
 				c.index = 0

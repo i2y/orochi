@@ -182,12 +182,12 @@ func pythonCallGeneralStateCurrent(fn *PyFunctionObject, aux *pythonCallGeneralC
 // callable with nargs arguments, self and keyword values included, and the
 // keyword names kwnames (nil for a CALL).
 func generalCallGuard(c *inlineCache, callable Value, nargs int, kwnames *TupleObject) bool {
-	if !Py_IS_TYPE(callable, &PyFunction_Type) || !Is(c.value, callable) {
+	if !Py_IS_TYPE(callable, &PyFunction_Type) || !c.value.is(callable) {
 		return false
 	}
 	fn := asFunction(callable)
-	aux := (*pythonCallGeneralCache)(c.owner)
-	return unsafe.Pointer(fn.funcCode) == c.entry && nargs == int(c.index) && aux.kwnames == kwnames &&
+	aux := (*pythonCallGeneralCache)(c.owner.pointer())
+	return c.entry.is(unsafe.Pointer(fn.funcCode)) && nargs == int(c.index) && aux.kwnames == kwnames &&
 		pythonCallGeneralStateCurrent(fn, aux)
 }
 
@@ -208,7 +208,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	}
 	fn := asFunction(callable)
 	callcode := fn.funcCode
-	aux := (*pythonCallGeneralCache)(c.owner)
+	aux := (*pythonCallGeneralCache)(c.owner.pointer())
 	positional := nargs - len(aux.kwslots)
 	if framestressBuild {
 		frame.instrPtr = pc
@@ -327,9 +327,7 @@ func callKwSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject,
 		}
 		if c.backoff >= 3 {
 			// As noteSimpleCallMiss, without rewriting the instruction.
-			c.owner = nil
-			c.entry = nil
-			c.value = NULL
+			c.dropObjects()
 			c.index = 0
 			c.kind = cacheCallPySimpleMegamorphic
 			return nil

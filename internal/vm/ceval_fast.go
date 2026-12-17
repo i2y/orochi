@@ -1388,16 +1388,16 @@ eval:
 			hit := false
 			var v Value
 			if Is(frame.fLocals, frame.fGlobals.value()) && Py_TYPE(frame.fLocals) == &PyDict_Type {
-				if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 							v, hit = entry.meValue, true
 						}
 					}
-				} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 						v, hit = entry.meValue, true
 					}
 				}
@@ -1413,8 +1413,8 @@ eval:
 			ns := frame.fLocals
 			if PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
-				if c.kind == cacheGlobal && (*DictObject)(c.owner) == mp && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 						entry.meValue = value
 						pc++
 						continue
@@ -1427,16 +1427,16 @@ eval:
 			c := &code.coCaches[pc]
 			var v Value
 			hit := false
-			if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+			if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 				if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 						v, hit = entry.meValue, true
 					}
 				}
-			} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+			} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 				cacheBuiltins(c) == frame.fBuiltins &&
 				frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-				if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 					v, hit = entry.meValue, true
 				}
 			}
@@ -1454,8 +1454,8 @@ eval:
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
-			if c.kind == cacheGlobal && (*DictObject)(c.owner) == mp && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-				if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 					entry.meValue = value
 					pc++
 					continue
@@ -1477,10 +1477,10 @@ eval:
 				args0 = base + 1
 				positional = nargs + 1
 			}
-			if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+			if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
 				fn := asFunction(callable)
 				callcode := fn.funcCode
-				if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount {
+				if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
 					if framestressBuild {
 						// A stress sweep needs the liveness of the call. Normal
 						// builds write the same pc below, after the frame shape is
@@ -1571,7 +1571,7 @@ eval:
 				}
 			}
 
-			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
 				// CALL_PY_GENERAL and CALL_KW_PY for a callee without cell
 				// variables, whose binding needs no call (see the comment of
 				// OpCallNative below for why evalFast makes none); the driver
@@ -1580,8 +1580,8 @@ eval:
 				// constant that its cache was made for.
 				fn := asFunction(callable)
 				callcode := fn.funcCode
-				aux := (*pythonCallGeneralCache)(c.owner)
-				if unsafe.Pointer(callcode) == c.entry && positional == int(c.index) &&
+				aux := (*pythonCallGeneralCache)(c.owner.pointer())
+				if c.entry.is(unsafe.Pointer(callcode)) && positional == int(c.index) &&
 					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults && fn.funcClosure == aux.closure &&
 					(aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion) {
 					if framestressBuild {
@@ -1694,7 +1694,7 @@ eval:
 				args0 = base + 1
 				positional = nargs + 1
 			}
-			if c.kind == cacheCallLen && Is(c.value, callable) && positional == 1 {
+			if c.kind == cacheCallLen && c.value.is(callable) && positional == 1 {
 				arg := regs[args0]
 				n := 0
 				fastLen := true
@@ -1740,7 +1740,7 @@ eval:
 			switch c.kind {
 			case cacheCallNativeListAppend:
 				// CALL_LIST_APPEND, with room in the list's array.
-				if total == 2 && Is(c.value, regLoad(regs, base)) && Py_IS_TYPE(regLoad(regs, args0), &PyList_Type) {
+				if total == 2 && c.value.is(regLoad(regs, base)) && Py_IS_TYPE(regLoad(regs, args0), &PyList_Type) {
 					list := asList(regLoad(regs, args0))
 					if n := len(list.ObItem); list.allocated > n {
 						list.ObItem = list.ObItem[:n+1]
@@ -1760,7 +1760,7 @@ eval:
 			case cacheCallNativeIsinstance:
 				// CALL_ISINSTANCE, when the object's type is the class:
 				// the quick test that PyObject_IsInstance starts with.
-				if total == 2 && Is(c.value, regLoad(regs, base)) && Is(typeValue(Py_TYPE(regLoad(regs, args0))), regLoad(regs, args0+1)) {
+				if total == 2 && c.value.is(regLoad(regs, base)) && Is(typeValue(Py_TYPE(regLoad(regs, args0))), regLoad(regs, args0+1)) {
 					regStore(regs, in.A, Py_True)
 					pc++
 					continue
@@ -1877,21 +1877,25 @@ eval:
 					// does not guard.
 					if ce.kind == cacheAttrClassObject {
 						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK:
-						// ce.owner is the metatype, which only the second kind
-						// guards by version. The class version is the guard of
-						// the first; zero is no version, and ce.version is never
-						// zero.
+						// ce.owner is the metatype, which the second kind guards
+						// by version, as it does a heap metatype that is
+						// immutable (planClassLoadAttrCache): it is checked
+						// first, since the cache only borrows it, and only a
+						// metatype that it proves makes obj a class. The class
+						// version is the guard of the first; zero is no
+						// version, and ce.version is never zero.
 						if cacheOwnerIs(ce, tp) {
-							if cls := asType(obj); uint64(cls.TpVersionTag) == ce.version &&
-								(ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
-								(ce.entry == nil || Py_TYPE(ce.value) == (*TypeObject)(ce.entry) && (*TypeObject)(ce.entry).TpVersionTag == uint32(ce.index)) {
-								attr, hit = ce.value, true
+							if cls := asType(obj); (ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
+								uint64(cls.TpVersionTag) == ce.version {
+								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
+									attr, hit = v, true
+								}
 							}
 						}
-					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && unsafe.Pointer(obj.O) == ce.owner {
+					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && ce.owner.is(unsafe.Pointer(obj.O)) {
 						// LOAD_ATTR_MODULE
 						if mp := asModule(obj).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == ce.shapeOrBuiltins {
-							if entry := (*PyDictKeyEntry)(ce.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+							if entry := cacheDictEntry(ce); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
 								attr, hit = entry.meValue, true
 							}
 						}
@@ -1927,7 +1931,7 @@ eval:
 							attr, hit = ext.shapeValues[ce.index], true
 						}
 					case cacheAttrClass:
-						attr, hit = ce.value, true
+						attr, hit = ce.value.get(), true
 					default:
 						if ce.kind == cacheAttrSlot {
 							// LOAD_ATTR_SLOT: an unset slot is the full protocol's
@@ -1956,14 +1960,14 @@ eval:
 			hit := false
 			var probeDict *DictObject
 			tp := Py_TYPE(owner)
-			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && unsafe.Pointer(owner.O) == c.owner {
+			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && c.owner.is(unsafe.Pointer(owner.O)) {
 				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
 						meth, hit = entry.meValue, true
 					}
 				}
 			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
-				meth, isMeth, hit = c.value, 1, true
+				meth, isMeth, hit = c.value.get(), 1, true
 			} else {
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 					ce := c
@@ -1980,10 +1984,11 @@ eval:
 						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK,
 						// as in OpLoadAttr.
 						if ce.kind == cacheAttrClassObject && cacheOwnerIs(ce, tp) {
-							if cls := asType(owner); uint64(cls.TpVersionTag) == ce.version &&
-								(ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
-								(ce.entry == nil || Py_TYPE(ce.value) == (*TypeObject)(ce.entry) && (*TypeObject)(ce.entry).TpVersionTag == uint32(ce.index)) {
-								meth, hit = ce.value, true
+							if cls := asType(owner); (ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
+								uint64(cls.TpVersionTag) == ce.version {
+								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
+									meth, hit = v, true
+								}
 							}
 						}
 						continue
@@ -1997,9 +2002,9 @@ eval:
 						// per type.
 						if ext := instExtOf(owner, tp.layout); ext.shape == nil {
 							if ext.dict == nil {
-								meth, isMeth, hit = ce.value, 1, true
+								meth, isMeth, hit = ce.value.get(), 1, true
 							} else {
-								meth, probeDict = ce.value, ext.dict
+								meth, probeDict = ce.value.get(), ext.dict
 							}
 						}
 						break
@@ -2007,7 +2012,7 @@ eval:
 					if ce.kind == cacheAttrMethodLazyDict {
 						// lazyDictAbsent, written out.
 						if l := tp.layout; l.dictOffset != 0 && *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)) == nil {
-							meth, isMeth, hit = ce.value, 1, true
+							meth, isMeth, hit = ce.value.get(), 1, true
 						}
 						continue
 					}
@@ -2036,9 +2041,9 @@ eval:
 					if shapeOK {
 						switch ce.kind {
 						case cacheAttrMethod:
-							meth, isMeth, hit = ce.value, 1, true
+							meth, isMeth, hit = ce.value.get(), 1, true
 						case cacheAttrClass:
-							meth, hit = ce.value, true
+							meth, hit = ce.value.get(), true
 						case cacheAttrInstance:
 							if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
 								meth, hit = ext.shapeValues[ce.index], true

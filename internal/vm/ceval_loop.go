@@ -624,16 +624,16 @@ resume:
 					name := code.coNames.ObItem[in.B]
 					c := &code.coCaches[pc]
 					hit := false
-					if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+					if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 						if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-							if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+							if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 								v, hit = entry.meValue, true
 							}
 						}
-					} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+					} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 						cacheBuiltins(c) == frame.fBuiltins &&
 						frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 							v, hit = entry.meValue, true
 						}
 					}
@@ -656,11 +656,16 @@ resume:
 					goto fail
 				}
 				var err int
-				if PyDict_CheckExact(ns) {
+				// orochi: CPython's STORE_NAME has no cache. Only module-level
+				// code, whose locals are its globals, keeps one here, as
+				// LOAD_NAME does: a class body runs once, and a cache of its
+				// namespace would keep the namespace, and through its
+				// __classdictcell__ the class, alive.
+				if PyDict_CheckExact(ns) && Is(ns, frame.fGlobals.value()) {
 					mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
 					stored := false
-					if c.kind == cacheGlobal && (*DictObject)(c.owner) == mp && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 							entry.meValue = value
 							stored = true
 						}
@@ -692,16 +697,16 @@ resume:
 				c := &code.coCaches[pc]
 				var v Value
 				hit := false
-				if c.kind == cacheGlobal && (*DictObject)(c.owner) == frame.fGlobals {
+				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 							v, hit = entry.meValue, true
 						}
 					}
-				} else if c.kind == cacheBuiltin && cacheGlobals(c) == frame.fGlobals &&
+				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-					if entry := (*PyDictKeyEntry)(c.entry); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 						v, hit = entry.meValue, true
 					}
 				}
@@ -808,11 +813,11 @@ resume:
 								attr, hit = ext.shapeValues[ce.index], true
 							}
 						case cacheAttrClass:
-							attr, hit = ce.value, true
+							attr, hit = ce.value.get(), true
 						case cacheAttrProperty:
 							// LOAD_ATTR_PROPERTY: run the frame of fget as a call of it.
-							fn := asFunction(ce.value)
-							if callcode := fn.funcCode; unsafe.Pointer(callcode) == ce.entry &&
+							fn := asFunction(ce.value.get())
+							if callcode := fn.funcCode; ce.entry.is(unsafe.Pointer(callcode)) &&
 								pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
 								frame = ts.currentFrame
 								code = callcode
@@ -845,7 +850,7 @@ resume:
 					// The monomorphic method-descriptor hit of a type whose
 					// instances have no attribute dict: str.upper, list.append
 					// and the other calls that dominate built-in method use.
-					meth, isMeth, hit = c.value, 1, true
+					meth, isMeth, hit = c.value.get(), 1, true
 				} else {
 					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 						ce := c
@@ -863,7 +868,7 @@ resume:
 						}
 						if ce.kind == cacheAttrMethodLazyDict {
 							if lazyDictAbsent(owner, tp.layout) {
-								meth, isMeth, hit = ce.value, 1, true
+								meth, isMeth, hit = ce.value.get(), 1, true
 							}
 							continue
 						}
@@ -878,9 +883,9 @@ resume:
 						if shapeOK {
 							switch ce.kind {
 							case cacheAttrMethod:
-								meth, isMeth, hit = ce.value, 1, true
+								meth, isMeth, hit = ce.value.get(), 1, true
 							case cacheAttrClass:
-								meth, hit = ce.value, true
+								meth, hit = ce.value.get(), true
 							case cacheAttrInstance:
 								if ext != nil && ce.index >= 0 && int(ce.index) < len(ext.shapeValues) {
 									meth, hit = ext.shapeValues[ce.index], true
@@ -1014,8 +1019,8 @@ resume:
 					if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 						// BINARY_OP_SUBSCR_GETITEM: run the frame of __getitem__ as
 						// a call of it.
-						fn := asFunction(c.value)
-						if callcode := fn.funcCode; unsafe.Pointer(callcode) == c.entry &&
+						fn := asFunction(c.value.get())
+						if callcode := fn.funcCode; c.entry.is(unsafe.Pointer(callcode)) &&
 							pushPythonInlineFrame(ts, frame, fn, container, key) {
 							frame = ts.currentFrame
 							code = callcode
@@ -1864,17 +1869,17 @@ resume:
 				generalHit := false
 				var fn *PyFunctionObject
 				var callcode *PyCodeObject
-				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
 					fn = asFunction(callable)
 					callcode = fn.funcCode
-					if unsafe.Pointer(callcode) == c.entry && positional == callcode.coArgcount {
+					if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
 						hit = true
 					}
 				}
-				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && Is(c.value, callable) {
+				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
 					generalFn := asFunction(callable)
-					generalAux := (*pythonCallGeneralCache)(c.owner)
-					generalHit = unsafe.Pointer(generalFn.funcCode) == c.entry && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
+					generalAux := (*pythonCallGeneralCache)(c.owner.pointer())
+					generalHit = c.entry.is(unsafe.Pointer(generalFn.funcCode)) && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
 					if generalHit {
 						// CALL_PY_GENERAL. A refused push (pending work, the
 						// recursion limit, a full stack) is no guard failure:
@@ -2006,7 +2011,7 @@ resume:
 						args0 = base + 1
 						positional = nargs + 1
 					}
-					if c.kind == cacheCallLen && Is(c.value, callable) && positional == 1 {
+					if c.kind == cacheCallLen && c.value.is(callable) && positional == 1 {
 						arg := regs[args0]
 						n := 0
 						fastLen := true
@@ -2234,11 +2239,11 @@ resume:
 						meth := NULL
 						mayFill := false
 						cacheHit := callCache.kind == cacheCallInit &&
-							unsafe.Pointer(callable.O) == callCache.owner &&
+							callCache.owner.is(unsafe.Pointer(callable.O)) &&
 							t.TpVersionTag != 0 && uint64(t.TpVersionTag) == callCache.version &&
-							Py_IS_TYPE(callCache.value, &PyFunction_Type)
+							Py_IS_TYPE(callCache.value.get(), &PyFunction_Type)
 						if cacheHit {
-							meth = callCache.value
+							meth = callCache.value.get()
 						} else {
 							// The backoff of an empty call cache counts the calls
 							// that were neither len nor a simple function (above),
@@ -2261,10 +2266,12 @@ resume:
 							fn := asFunction(meth)
 							if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
 								if !cacheHit && mayFill && t.TpVersionTag != 0 {
-									callCache.owner = unsafe.Pointer(callable.O)
+									// Borrowed: the class is the callable,
+									// and while its version holds, its MRO
+									// holds the __init__ that lookup_method
+									// found there.
+									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
 									callCache.shapeOrBuiltins = nil
-									callCache.entry = nil
-									callCache.value = meth
 									callCache.version = uint64(t.TpVersionTag)
 									callCache.auxVersion = 0
 									callCache.index = 0

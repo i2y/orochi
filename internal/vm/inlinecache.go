@@ -21,13 +21,25 @@ import (
 // inlineCache is the cache entry of one instruction. owner is the exact
 // attribute type (*TypeObject) for attribute caches and the globals
 // (*DictObject) for global caches; shapeOrBuiltins is the instance shape or
-// the builtins dict. Using unsafe.Pointer keeps one entry one cache line
-// without making the instruction array a union of larger cache types.
+// the builtins dict.
+//
+// owner, entry and value are borrowed (cacheRef): Go's collector does not
+// trace them, as CPython's caches hold no reference to what they point to.
+// For the kinds that a type version guards, the guard proves that the
+// objects are alive whenever it holds: the type is the one of the object at
+// hand, its version tags are never reused, and while the version is the
+// same the dicts of its MRO still hold the values that the cache found
+// there. The other kinds (global, builtin and module names, calls, and the
+// attribute kinds whose guard does not prove the life of everything they
+// point to) hold their objects in keep, which publishStrong fills. A shape
+// is held strongly: it points to its parent shapes and attribute names,
+// never to a class, and an instance of another class (after a __class__
+// assignment) can still use a shape whose type has died.
 type inlineCache struct {
-	owner           unsafe.Pointer
+	owner           cacheRef
 	shapeOrBuiltins unsafe.Pointer
-	entry           unsafe.Pointer
-	value           Value
+	entry           cacheRef
+	value           cacheValue
 	version         uint64
 	auxVersion      uint64
 	index           int32
@@ -35,6 +47,89 @@ type inlineCache struct {
 	backoff         uint8
 	backoffShift    uint8
 	poly            *attrPolyCache
+	keep            *cacheKeep
+}
+
+// cacheRef is the address of an object that a cache entry borrows, CPython's
+// borrowed reference: an integer to Go's collector, so the cache keeps
+// nothing alive. A guard compares it with an object at hand (is), which is
+// always valid; only once the guards of the entry hold may it become a
+// pointer again (pointer), when the guards prove that the object is alive
+// or keep holds it. A pointer made from the address of a dead object would
+// make Go's collector fail on a stack or register that holds it.
+type cacheRef uintptr
+
+// refOf is the cacheRef of p.
+func refOf(p unsafe.Pointer) cacheRef { return cacheRef(uintptr(p)) }
+
+// is reports whether r is the address of p, with no conversion of r.
+func (r cacheRef) is(p unsafe.Pointer) bool { return r == cacheRef(uintptr(p)) }
+
+// pointer converts r back to the pointer that it was made from. It reads
+// the word of r as a pointer, so that the conversion is one load of the
+// field, as a pointer field's is, and no uintptr becomes a pointer through
+// arithmetic (which go vet and checkptr reject). Call it only once the
+// guards of the cache entry have held.
+func (r *cacheRef) pointer() unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(r)) }
+
+// cacheValue is a borrowed Value: N as it is, and O as a cacheRef.
+type cacheValue struct {
+	n uint64
+	o cacheRef
+}
+
+func cacheValueOf(v Value) cacheValue { return cacheValue{n: v.N, o: refOf(unsafe.Pointer(v.O))} }
+
+// get is the Value; the guards of the entry must have held (cacheRef.pointer).
+func (v *cacheValue) get() Value { return Value{N: v.n, O: (*Object)(v.o.pointer())} }
+
+// is reports whether v is x (Is), with no conversion of v.
+func (v *cacheValue) is(x Value) bool { return v.o.is(unsafe.Pointer(x.O)) && v.n == x.N }
+
+func (v *cacheValue) isNULL() bool { return v.o == 0 }
+
+// cacheKeep holds the objects of a cache entry whose guard does not prove
+// their life, so that the borrowed copies in the entry stay valid. The
+// frame sweep drops it with the entry for the kinds that it registers.
+type cacheKeep struct {
+	owner unsafe.Pointer
+	entry unsafe.Pointer
+	value *Object
+}
+
+// publishBorrowed sets the borrowed objects of c for a kind whose guard
+// proves their life, and drops what c held before.
+func (c *inlineCache) publishBorrowed(owner, entry unsafe.Pointer, value Value) {
+	c.owner = refOf(owner)
+	c.entry = refOf(entry)
+	c.value = cacheValueOf(value)
+	if c.keep != nil {
+		*c.keep = cacheKeep{}
+	}
+}
+
+// publishStrong sets the objects of c and holds them in c.keep, for a kind
+// whose guard does not prove their life.
+func (c *inlineCache) publishStrong(owner, entry unsafe.Pointer, value Value) {
+	if c.keep == nil {
+		c.keep = &cacheKeep{}
+	}
+	c.keep.owner = owner
+	c.keep.entry = entry
+	c.keep.value = value.O
+	c.owner = refOf(owner)
+	c.entry = refOf(entry)
+	c.value = cacheValueOf(value)
+}
+
+// dropObjects clears the objects of c and what keep holds for them.
+func (c *inlineCache) dropObjects() {
+	c.owner = 0
+	c.entry = 0
+	c.value = cacheValue{}
+	if c.keep != nil {
+		*c.keep = cacheKeep{}
+	}
 }
 
 // attrPolyCache holds the polymorphic attribute entries that do not fit in
@@ -81,7 +176,7 @@ const (
 	// class object itself (CPython's LOAD_ATTR_CLASS and
 	// LOAD_ATTR_CLASS_WITH_METACLASS_CHECK). owner is the metatype,
 	// version the class object's type version, and auxVersion the
-	// metatype's version when the metatype is mutable.
+	// metatype's version when the metatype is mutable or a heap type.
 	cacheAttrClassObject
 
 	// Attribute store caches.
@@ -227,7 +322,8 @@ func attrCacheMayFill(c *inlineCache) bool {
 
 // singleEntryCacheKind reports whether kind is held in the first entry of
 // a cache only, never in a polymorphic one: those whose guard objects the
-// frame sweep drops, and the Python frames that the slow loop pushes.
+// frame sweep drops, the Python frames that the slow loop pushes, and the
+// class-object caches, whose owner is a metatype that many classes share.
 func singleEntryCacheKind(kind uint8) bool {
 	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheGetItemPy
 }
@@ -278,14 +374,22 @@ func startAttrCacheFill(c *inlineCache) {
 // address of a smaller allocation is a pointer to memory that the
 // allocation does not have (unsafe.Pointer rule 1: the result type may be
 // no larger than the variable the address points to; -race's checkptr
-// rejects it). The guard that every attribute load runs first sees entries
-// of any kind, so it compares through this.
-func cacheOwnerIs(c *inlineCache, tp *TypeObject) bool { return c.owner == unsafe.Pointer(tp) }
+// rejects it), and the owner of a borrowed entry may be dead. The guard
+// that every attribute load runs first sees entries of any kind, so it
+// compares through this.
+func cacheOwnerIs(c *inlineCache, tp *TypeObject) bool { return c.owner.is(unsafe.Pointer(tp)) }
 func cacheShape(c *inlineCache) *instanceShape         { return (*instanceShape)(c.shapeOrBuiltins) }
-func cacheGlobals(c *inlineCache) *DictObject          { return (*DictObject)(c.owner) }
+
+// cacheGlobalsIs reports whether the globals of a cacheGlobal or
+// cacheBuiltin entry are mp.
+func cacheGlobalsIs(c *inlineCache, mp *DictObject) bool { return c.owner.is(unsafe.Pointer(mp)) }
 func cacheBuiltins(c *inlineCache) *DictObject {
 	return (*DictObject)(c.shapeOrBuiltins)
 }
+
+// cacheDictEntry is the dict entry of a cacheGlobal, cacheBuiltin or
+// cacheModuleAttr entry, which keep holds.
+func cacheDictEntry(c *inlineCache) *PyDictKeyEntry { return (*PyDictKeyEntry)(c.entry.pointer()) }
 
 // attrCacheTypeValid reports whether c's exact-type and type-version guard
 // holds for tp.
@@ -497,7 +601,10 @@ func planClassLoadAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCac
 	if tpVersion == 0 {
 		return plan
 	}
-	metaclassCheck := metatype.TpFlags&Py_TPFLAGS_IMMUTABLETYPE == 0
+	// orochi: the cache borrows the metatype (inlineCache), so its version
+	// also guards a heap metatype that is immutable, which can die and leave
+	// its address to another type; a static one cannot.
+	metaclassCheck := metatype.TpFlags&Py_TPFLAGS_IMMUTABLETYPE == 0 || metatype.TpFlags&Py_TPFLAGS_HEAPTYPE != 0
 	if metaclassCheck && metaVersion == 0 {
 		return plan
 	}
@@ -545,21 +652,26 @@ func classLoadAttrCacheHit(obj Value, c *inlineCache) (Value, bool) {
 	if !cacheOwnerIs(c, metatype) || metatype.TpFlags&Py_TPFLAGS_TYPE_SUBCLASS == 0 {
 		return NULL, false
 	}
+	// The metatype's version first: the cache borrows the metatype, and a
+	// static one, which has no version here, never dies.
+	if c.auxVersion != 0 && uint64(metatype.TpVersionTag) != c.auxVersion {
+		return NULL, false
+	}
 	cls := asType(obj)
 	if cls.TpVersionTag == 0 || uint64(cls.TpVersionTag) != c.version {
 		return NULL, false
 	}
-	if c.auxVersion != 0 && uint64(metatype.TpVersionTag) != c.auxVersion {
-		return NULL, false
-	}
-	if c.entry != nil {
-		// The value has a mutable type (see planClassLoadAttrCache).
-		dt := (*TypeObject)(c.entry)
-		if Py_TYPE(c.value) != dt || dt.TpVersionTag != uint32(c.index) {
+	value := c.value.get()
+	if c.entry != 0 {
+		// The value has a mutable type (see planClassLoadAttrCache), which
+		// the cache borrows: it compares the address with the value's type
+		// before it reads the version.
+		dt := Py_TYPE(value)
+		if !c.entry.is(unsafe.Pointer(dt)) || dt.TpVersionTag != uint32(c.index) {
 			return NULL, false
 		}
 	}
-	return c.value, true
+	return value, true
 }
 
 // cacheableClassAttr reports whether the class attribute value's own type
@@ -604,11 +716,10 @@ func dictEntryForStr(ts *ThreadState, mp *DictObject, key Value) (*PyDictKeyEntr
 
 // dictEntryCacheHit reads a cached dict entry for key. valid is false when
 // the keys object or the entry no longer represents key.
-func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entryptr unsafe.Pointer, key Value) (Value, bool) {
+func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entry *PyDictKeyEntry, key Value) (Value, bool) {
 	if mp == nil || unsafe.Pointer(mp.maKeys) != keys {
 		return NULL, false
 	}
-	entry := (*PyDictKeyEntry)(entryptr)
 	if entry == nil || entry.meValue.IsNULL() {
 		return NULL, false
 	}
@@ -685,8 +796,7 @@ func instanceDictLacks(obj Value, l *layout, name *StrObject) bool {
 // validated the globals and builtins mutation versions. Reading the entry on
 // every hit is essential: replacing an existing builtin's value does not
 // change the key-set version, while inserting or deleting a name does.
-func builtinEntryCacheHit(entryptr unsafe.Pointer, name Value) (Value, bool) {
-	entry := (*PyDictKeyEntry)(entryptr)
+func builtinEntryCacheHit(entry *PyDictKeyEntry, name Value) (Value, bool) {
 	if entry == nil || entry.meValue.IsNULL() || !Is(entry.meKey, name) {
 		return NULL, false
 	}
@@ -694,10 +804,10 @@ func builtinEntryCacheHit(entryptr unsafe.Pointer, name Value) (Value, bool) {
 }
 
 func moduleAttrCacheHit(obj Value, c *inlineCache, name *StrObject) (Value, bool) {
-	if !PyModule_CheckExact(obj) || unsafe.Pointer(obj.O) != c.owner {
+	if !PyModule_CheckExact(obj) || !c.owner.is(unsafe.Pointer(obj.O)) {
 		return NULL, false
 	}
-	return dictEntryCacheHit(asModule(obj).mdDict, c.shapeOrBuiltins, c.entry, name.value())
+	return dictEntryCacheHit(asModule(obj).mdDict, c.shapeOrBuiltins, cacheDictEntry(c), name.value())
 }
 
 // loadAttrCacheHit resolves obj.name through c. ok is false when a guard
@@ -725,24 +835,24 @@ func loadAttrCacheHit(ts *ThreadState, obj Value, c *inlineCache, name *StrObjec
 		if _, ok := attrCacheShape(c, obj); !ok {
 			return NULL, false
 		}
-		return c.value, true
+		return c.value.get(), true
 
 	case cacheAttrNonData, cacheAttrMethod:
 		if _, ok := attrCacheShape(c, obj); !ok {
 			return NULL, false
 		}
-		f := Py_TYPE(c.value).TpDescrGet
+		f := Py_TYPE(c.value.get()).TpDescrGet
 		if f == nil {
 			return NULL, false
 		}
-		return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
+		return f(ts, c.value.get(), obj, typeValue(Py_TYPE(obj))), true
 
 	case cacheAttrData:
-		f := Py_TYPE(c.value).TpDescrGet
+		f := Py_TYPE(c.value.get()).TpDescrGet
 		if f == nil {
 			return NULL, false
 		}
-		return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
+		return f(ts, c.value.get(), obj, typeValue(Py_TYPE(obj))), true
 
 	case cacheAttrDictHint:
 		if ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value()); ep != nil {
@@ -751,16 +861,16 @@ func loadAttrCacheHit(ts *ThreadState, obj Value, c *inlineCache, name *StrObjec
 
 	case cacheAttrClassWithDict:
 		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
-			return c.value, true
+			return c.value.get(), true
 		}
 
 	case cacheAttrMethodWithDict:
 		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
-			f := Py_TYPE(c.value).TpDescrGet
+			f := Py_TYPE(c.value.get()).TpDescrGet
 			if f == nil {
 				return NULL, false
 			}
-			return f(ts, c.value, obj, typeValue(Py_TYPE(obj))), true
+			return f(ts, c.value.get(), obj, typeValue(Py_TYPE(obj))), true
 		}
 
 	default:
@@ -929,10 +1039,24 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 		return
 	}
 	startAttrCacheFill(c)
-	c.owner = unsafe.Pointer(tp)
+	if plan.kind == cacheAttrProperty {
+		// The guard proves the life of the type and of the property, but
+		// not of the getter and its code: property.__init__ can replace
+		// the getter of the property in place. The frame sweep drops the
+		// entry (fillAttrCacheForSite).
+		c.publishStrong(unsafe.Pointer(tp), plan.entry, plan.value)
+	} else {
+		// tp is the exact type of the object at hand, and its version, never
+		// reused, guards every hit; while the version holds, the dicts of
+		// tp's MRO hold plan.value, which _PyType_Lookup found there (any
+		// change of them, a base's included, resets the version: see
+		// type_modified_unlocked). For a cacheAttrClassObject, tp is the
+		// metatype, the class version guards the value and plan.entry, the
+		// type of the value, is compared before it is read
+		// (classLoadAttrCacheHit).
+		c.publishBorrowed(unsafe.Pointer(tp), plan.entry, plan.value)
+	}
 	c.shapeOrBuiltins = unsafe.Pointer(plan.shape)
-	c.entry = plan.entry
-	c.value = plan.value
 	c.version = uint64(tp.TpVersionTag)
 	if plan.version != 0 {
 		c.version = uint64(plan.version)
@@ -979,14 +1103,16 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 }
 
 // fillAttrCacheForSite publishes plan for the instruction of ownerCode at
-// pc. A cache whose guard objects C only borrows (the function of a
-// property, or the value that a class object's attribute lookup found) is
-// kept in the first entry, where python_sweep_thread_frames can drop it, so
-// that the cache keeps nothing alive across gc.collect().
+// pc. A property cache, which holds its getter (fillAttrCache), is kept in
+// the first entry, where python_sweep_thread_frames can drop it, so that
+// the cache keeps nothing alive across gc.collect(). A class-object cache
+// is kept there too: its owner is the metatype, which many classes share.
 func fillAttrCacheForSite(ts *ThreadState, c *inlineCache, tp *TypeObject, plan attrCachePlan, ownerCode *PyCodeObject, pc int) {
 	if plan.kind == cacheAttrProperty || plan.kind == cacheAttrClassObject {
 		fillAttrCache(c, tp, plan)
-		registerPythonFunctionCache(ts, ownerCode, pc)
+		if plan.kind == cacheAttrProperty {
+			registerPythonFunctionCache(ts, ownerCode, pc)
+		}
 		return
 	}
 	fillAttrCachePolymorphic(c, tp, plan)
@@ -1054,10 +1180,8 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 		return false
 	}
 	startAttrCacheFill(c)
-	c.owner = unsafe.Pointer(obj.O)
+	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
-	c.entry = unsafe.Pointer(entry)
-	c.value = NULL
 	c.version = 0
 	c.auxVersion = 0
 	c.index = 0
@@ -1145,25 +1269,25 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 		if _, ok := attrCacheShape(c, obj); !ok {
 			return 0, false
 		}
-		*method = c.value
+		*method = c.value.get()
 		return 0, true
 
 	case cacheAttrMethod:
 		if _, ok := attrCacheShape(c, obj); !ok {
 			return 0, false
 		}
-		*method = c.value
+		*method = c.value.get()
 		return 1, true
 
 	case cacheAttrNonData:
 		if _, ok := attrCacheShape(c, obj); !ok {
 			return 0, false
 		}
-		f := Py_TYPE(c.value).TpDescrGet
+		f := Py_TYPE(c.value.get()).TpDescrGet
 		if f == nil {
 			return 0, false
 		}
-		*method = f(ts, c.value, obj, typeValue(Py_TYPE(obj)))
+		*method = f(ts, c.value.get(), obj, typeValue(Py_TYPE(obj)))
 		return 0, true
 
 	case cacheAttrDictHint:
@@ -1174,19 +1298,19 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 
 	case cacheAttrMethodLazyDict:
 		if lazyDictAbsent(obj, Py_TYPE(obj).layout) {
-			*method = c.value
+			*method = c.value.get()
 			return 1, true
 		}
 
 	case cacheAttrMethodWithDict:
 		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
-			*method = c.value
+			*method = c.value.get()
 			return 1, true
 		}
 
 	case cacheAttrClassWithDict:
 		if instanceDictLacks(obj, Py_TYPE(obj).layout, name) {
-			*method = c.value
+			*method = c.value.get()
 			return 0, true
 		}
 
@@ -1377,9 +1501,9 @@ func planStoreShapeCache(obj Value, name *StrObject, before *instanceShape) attr
 // full dict path; the hit path is only the value store and version mutation
 // that PyDict_SetItem performs for the same state.
 func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *inlineCache) int {
-	if c.kind == cacheGlobal && cacheGlobals(c) == mp {
+	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) {
 		if unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-			entry := (*PyDictKeyEntry)(c.entry)
+			entry := cacheDictEntry(c)
 			if entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 				entry.meValue = value
 				return 0
@@ -1390,10 +1514,8 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 		return -1
 	}
 	if entry, ok := dictEntryForStr(ts, mp, name); ok {
-		c.owner = unsafe.Pointer(mp)
+		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
-		c.entry = unsafe.Pointer(entry)
-		c.value = NULL
 		c.version = 0
 		c.auxVersion = 0
 		c.index = 0
@@ -1408,10 +1530,10 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 //
 //go:noinline
 func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) (Value, bool) {
-	if cacheGlobals(c) != globals || cacheBuiltins(c) != builtins || builtins.maVersion != c.auxVersion {
+	if !cacheGlobalsIs(c, globals) || cacheBuiltins(c) != builtins || builtins.maVersion != c.auxVersion {
 		return NULL, false
 	}
-	value, ok := builtinEntryCacheHit(c.entry, name)
+	value, ok := builtinEntryCacheHit(cacheDictEntry(c), name)
 	if !ok {
 		return NULL, false
 	}
@@ -1445,15 +1567,15 @@ func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name 
 func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
 	switch c.kind {
 	case cacheGlobal:
-		if cacheGlobals(c) == globals {
-			if value, ok := dictEntryCacheHit(globals, c.shapeOrBuiltins, c.entry, name); ok {
+		if cacheGlobalsIs(c, globals) {
+			if value, ok := dictEntryCacheHit(globals, c.shapeOrBuiltins, cacheDictEntry(c), name); ok {
 				return value
 			}
 		}
 	case cacheBuiltin:
-		if cacheGlobals(c) == globals && cacheBuiltins(c) == builtins &&
+		if cacheGlobalsIs(c, globals) && cacheBuiltins(c) == builtins &&
 			globals.maVersion == c.version && builtins.maVersion == c.auxVersion {
-			if value, ok := builtinEntryCacheHit(c.entry, name); ok {
+			if value, ok := builtinEntryCacheHit(cacheDictEntry(c), name); ok {
 				return value
 			}
 		}
@@ -1479,10 +1601,8 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		return NULL
 	}
 	if entry, ok := dictEntryForStr(ts, globals, name); ok {
-		c.owner = unsafe.Pointer(globals)
+		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
-		c.entry = unsafe.Pointer(entry)
-		c.value = NULL
 		c.version = 0
 		c.auxVersion = 0
 		c.index = 0
@@ -1494,10 +1614,8 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		*c = inlineCache{}
 		return value
 	}
-	c.owner = unsafe.Pointer(globals)
+	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
-	c.entry = unsafe.Pointer(entry)
-	c.value = NULL
 	c.version = globals.maVersion
 	c.auxVersion = builtins.maVersion
 	c.index = 0
@@ -1528,10 +1646,11 @@ func fillGetItemCache(ts *ThreadState, c *inlineCache, container Value, ownerCod
 		if !descr.IsNULL() && Py_IS_TYPE(descr, &PyFunction_Type) {
 			if fn := asFunction(descr); simplePythonCallCandidate(fn, 2) {
 				startAttrCacheFill(c)
-				c.owner = unsafe.Pointer(tp)
+				// The guard proves the life of the type and of its
+				// __getitem__, but not of the code, which a __code__
+				// assignment replaces. The frame sweep drops the entry.
+				c.publishStrong(unsafe.Pointer(tp), unsafe.Pointer(fn.funcCode), descr)
 				c.shapeOrBuiltins = nil
-				c.entry = unsafe.Pointer(fn.funcCode)
-				c.value = descr
 				c.version = uint64(tp.TpVersionTag)
 				c.auxVersion = 0
 				c.index = 0
@@ -1567,10 +1686,8 @@ func registerPythonFunctionCache(ts *ThreadState, ownerCode *PyCodeObject, pc in
 // collector can otherwise keep the function alive through the cache.
 func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int) {
 	c := &ownerCode.coCaches[pc]
-	c.owner = nil
+	c.publishStrong(nil, unsafe.Pointer(fn.funcCode), callable)
 	c.shapeOrBuiltins = nil
-	c.entry = unsafe.Pointer(fn.funcCode)
-	c.value = callable
 	c.version = 0
 	c.auxVersion = 0
 	c.index = int32(positional)
@@ -1590,10 +1707,8 @@ func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, calla
 // whose binding needs the general fast frame initializer.
 func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int, aux *pythonCallGeneralCache) {
 	c := &ownerCode.coCaches[pc]
-	c.owner = unsafe.Pointer(aux)
+	c.publishStrong(unsafe.Pointer(aux), unsafe.Pointer(fn.funcCode), callable)
 	c.shapeOrBuiltins = nil
-	c.entry = unsafe.Pointer(fn.funcCode)
-	c.value = callable
 	c.version = 0
 	c.auxVersion = 0
 	c.index = int32(positional)
@@ -1617,10 +1732,8 @@ func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, call
 // not rewritten: its keyword names are in a register that a CALL lacks.
 func fillKwCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, nargs int, aux *pythonCallGeneralCache) {
 	c := &ownerCode.coCaches[pc]
-	c.owner = unsafe.Pointer(aux)
+	c.publishStrong(unsafe.Pointer(aux), unsafe.Pointer(fn.funcCode), callable)
 	c.shapeOrBuiltins = nil
-	c.entry = unsafe.Pointer(fn.funcCode)
-	c.value = callable
 	c.version = 0
 	c.auxVersion = 0
 	c.index = int32(nargs)
@@ -1648,10 +1761,8 @@ func noteSimpleCallMiss(ownerCode *PyCodeObject, pc int) {
 	if c.backoff < 3 {
 		return
 	}
-	c.owner = nil
+	c.dropObjects()
 	c.shapeOrBuiltins = nil
-	c.entry = nil
-	c.value = NULL
 	c.version = 0
 	c.auxVersion = 0
 	c.index = 0
@@ -1674,10 +1785,8 @@ func builtinLenCallable(callable Value) bool {
 // and rewrites its instruction.
 func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, positional int) {
 	c := &ownerCode.coCaches[pc]
-	c.owner = nil
+	c.publishStrong(nil, nil, callable)
 	c.shapeOrBuiltins = nil
-	c.entry = nil
-	c.value = callable
 	c.version = 0
 	c.auxVersion = 0
 	c.index = int32(positional)

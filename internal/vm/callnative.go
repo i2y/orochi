@@ -57,7 +57,7 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 	switch c.kind {
 	case cacheCallNativeListAppend:
 		// CALL_LIST_APPEND: the cached descriptor, called on an exact list.
-		if total != 2 || !Is(c.value, callable) || !Py_IS_TYPE(regLoad(regs, args0), &PyList_Type) {
+		if total != 2 || !c.value.is(callable) || !Py_IS_TYPE(regLoad(regs, args0), &PyList_Type) {
 			return nativeCallMiss
 		}
 		if !exec {
@@ -89,7 +89,7 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 
 	case cacheCallNativeIsinstance:
 		// CALL_ISINSTANCE
-		if total != 2 || !Is(c.value, callable) {
+		if total != 2 || !c.value.is(callable) {
 			return nativeCallMiss
 		}
 		if !exec {
@@ -437,10 +437,8 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 		return false
 	}
 	c := &ownerCode.coCaches[pc]
-	c.owner = nil
+	c.dropObjects()
 	c.shapeOrBuiltins = nil
-	c.entry = nil
-	c.value = NULL
 	c.version = 0
 	c.auxVersion = 0
 	c.index = 0
@@ -448,14 +446,14 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 	c.backoffShift = 0
 	identity := kind == cacheCallNativeListAppend || kind == cacheCallNativeIsinstance
 	if identity {
-		c.value = callable
+		c.publishStrong(nil, nil, callable)
 	}
 	old := ownerCode.code[pc].Op
 	ownerCode.code[pc].Op = bytecode.OpCallNative
 	args0, total := nativeCallArgs(regs, &ownerCode.code[pc])
 	if callNativeFast(ts, frame, &ownerCode.code[pc], c, pc, regs, args0, total, false) != nativeCallHit {
 		ownerCode.code[pc].Op = old
-		c.value = NULL
+		c.dropObjects()
 		c.kind = cacheEmpty
 		return false
 	}
