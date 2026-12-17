@@ -57,7 +57,9 @@ func TestInstallInInterpreters(t *testing.T) {
 			}
 			defer interp.Close()
 			target := filepath.Join(dir, fmt.Sprint("t", i))
-			src := fmt.Sprintf("from orochi.install import main\nassert main(['-q', '--no-cache', '--target', %q, %q]) == 0\n", target, lock)
+			// An interpreter of the Go API may not know its executable
+			// (sys.executable is empty on Linux), which the shebangs need.
+			src := fmt.Sprintf("import sys\nsys.executable = sys.executable or '/usr/bin/python3'\nfrom orochi.install import main\nassert main(['-q', '--no-cache', '--target', %q, %q]) == 0\n", target, lock)
 			if err := interp.Exec(context.Background(), src); err != nil {
 				errs[i] = fmt.Errorf("%v\n%s", err, out.String())
 			}
