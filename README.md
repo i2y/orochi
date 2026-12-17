@@ -264,10 +264,64 @@ scripts:
       uv export --format pylock.toml --no-emit-project -o pylock.toml
       .venv/bin/pip install -r pylock.toml
 
+- `python -m orochi.install` installs a `pylock.toml` without pip and
+  without the network once its cache holds the files (below).
 - Tools that make an environment for an interpreter given by its path work
   with orochi when CPython runs them: pipx (`pipx install --python
   "$(command -v orochi)" black`), virtualenv (`virtualenv -p`), nox
   (`python=` the path of orochi) and tox (`base_python =` the path).
+
+#### Installing a lock file
+
+`orochi.install` installs the packages of a `pylock.toml` (PEP 751) into the
+environment of the interpreter that runs it, as pip would, or into a
+directory with `--target DIR`. It comes with the `orochi` binary and is
+started with `-m`:
+
+    uv lock
+    uv export --format pylock.toml --no-emit-project -o pylock.toml
+    orochi -m venv .venv
+    .venv/bin/python -m orochi.install pylock.toml
+
+It selects the packages as packaging's `Pylock.select` does, with the
+markers, the lock's `environments` and the wheel tags of this interpreter
+(`--extras`, `--group`, `--only-group` choose the extras and dependency
+groups), and installs wheels only: `py3-none-any` and the pure wheels of
+the platform (`py3-none-macosx_11_0_arm64`). It requires the sha256 of every
+file and checks it; downloads run in parallel and go to a cache keyed by the
+hash (`~/Library/Caches/orochi` on macOS, `~/.cache/orochi` on Linux;
+`--cache-dir`, `--no-cache`), so a second installation needs no network,
+and `--offline` uses the cache only. It writes the files, scripts,
+`INSTALLER` (`orochi`), `RECORD`, `REQUESTED` and `direct_url.json` and the
+pyc files as pip 26.1 does (`--no-compile` skips the pyc files); `pip
+list`, `pip check` and `pip uninstall` work afterwards. An installed package
+of another version is replaced; one of the same version is left alone.
+Nothing of a package is in place until all of it is: a failure leaves the
+packages before it installed and the others as they were. `--dry-run`
+prints the plan, `-v` a line per package, `-q` nothing but errors. With
+the two locks we timed, it took 27% and 54% of pip's time
+(warm caches).
+
+What it does not do:
+
+- It does not resolve: the lock file is the list. Requirements files are
+  pip's.
+- It runs no package code. A package without a usable wheel is an error;
+  `--allow-sdist` gives its sdist, downloaded and checked like a wheel, to
+  the environment's pip (`pip install --no-deps`), which builds and
+  installs it.
+- Packages from VCS or from a directory, and archives with a
+  `subdirectory`, are not supported.
+- It does not replace a package installed with `.egg-info` metadata
+  (`setup.py install`); uninstall it with pip first.
+- Outside a virtual environment it installs into the interpreter's
+  site-packages, as pip does, and stops at an `EXTERNALLY-MANAGED` marker;
+  it has no `--user`.
+- Ctrl-C does not stop the downloads, unpacking and compiling: the
+  installation runs to its end, and then `KeyboardInterrupt` stops the
+  interpreter. A process killed while it moves a package into place leaves
+  that package half replaced, with the replaced files beside it as
+  `.~orochi-*`.
 
 ## Execution limits
 

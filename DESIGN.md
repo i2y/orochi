@@ -976,6 +976,29 @@ scan generation, and the scan release is a subtraction and a generation incremen
   sources' zip. Without them the importer compiles the embedded source and uses the cache, which
   is why `import asyncio` takes about 8 times longer on a first run (439 ms against 54 ms with an
   empty cache, 2026-12-16).
+- orochi's own Python modules, the package `orochi`, are frozen modules of the table that an
+  application embedding CPython declares, `PyImport_FrozenModules` (`internal/vm/frozen.go`):
+  their sources live in `internal/frozen/orochi`, outside the copy of CPython's `Lib/`, and
+  `go generate ./internal/frozen` compiles them with the others. Unlike the standard library's
+  frozen modules they have no source file (`origname` is None, as for `__hello_only__`), and
+  `-X frozen_modules=off` leaves them frozen, as CPython does for that table. `orochi.install`
+  (`python -m orochi.install pylock.toml`) installs a PEP 751 lock file: a Python front end
+  parses the options and the lock and selects the packages with packaging 26.2, copied unchanged
+  as `orochi._packaging` (`Pylock.select`, the markers and `sys_tags()`, so the choices are
+  packaging's and pip's with this interpreter's values), then hands one JSON request to the
+  built-in module `_orochi_install` (`internal/installer`). The Go side downloads in parallel
+  (`net/http`), checks the sha256 of every archive, keeps a cache keyed by it
+  (`os.UserCacheDir()/orochi/archives`), checks the wheels' member paths and RECORD hashes,
+  unpacks into a staging directory inside the target, writes scripts, INSTALLER, REQUESTED,
+  direct_url.json and RECORD as pip 26.1 does, compiles the pyc files, and moves each package
+  into place, stashing what it replaces so that a failure rolls back that package. It releases
+  the GIL for all of it except the step from orochi's code to a Python code object and its
+  marshaling: the parser and the compiler (`internal/parser`, `internal/compiler`) are plain Go
+  with no shared state, so `vm.PycCompiler.CompileNoGIL` runs them in several goroutines
+  (checked with `-race` by `TestPycCompilerParallel`); a source they cannot compile alone (a
+  coding cookie that needs a codec, a syntax error) goes to `compile()` with the GIL. The
+  state of an installation lives in its call: there are no package-level variables to share
+  between interpreters. Sdists are built only with `--allow-sdist`, by the environment's pip.
 - Built-in modules are Go functions in the table of built-in modules (`PyImport_Inittab`). There
   are no C extensions and no dynamic loading: `_imp.extension_suffixes()` is empty.
 - `_pickle` (`internal/vm/picklemodule.go`) translates `Modules/_pickle.c`: the bytes a Pickler

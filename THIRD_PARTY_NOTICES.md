@@ -21,7 +21,7 @@ Which parts apply to which distribution:
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
 3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*
-4. Notices that the embedded standard library carries
+4. Notices that the embedded standard library carries, and packaging
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
 7. Benchmarks and test material (source distribution only)
@@ -853,7 +853,7 @@ Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.14.6.
 
 ---
 
-## 4. Notices that the embedded standard library carries
+## 4. Notices that the embedded standard library carries, and packaging
 
 The files of `stdlib/lib` and `internal/frozen/lib` are unmodified copies of CPython 3.14.6's Lib and are embedded
 as source in the binary (go:embed), so the notice that each file carries travels with it. They include, besides
@@ -978,6 +978,46 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### 4.5 packaging 26.2 (Apache-2.0 OR BSD-2-Clause)
+
+The files of `internal/frozen/orochi/_packaging` are unmodified copies of the modules of packaging 26.2
+(pypi.org/project/packaging), which the binary embeds, as source and compiled, as the frozen package
+`orochi._packaging` that `python -m orochi.install` uses. The directory keeps packaging's LICENSE,
+LICENSE.APACHE and LICENSE.BSD. orochi distributes them under the BSD license, whose text follows, after that
+of LICENSE (both from the directory):
+
+```text
+This software is made available under the terms of *either* of the licenses
+found in LICENSE.APACHE or LICENSE.BSD. Contributions to this software is made
+under the terms of *both* these licenses.
+```
+
+```text
+Copyright (c) Donald Stufft and individual contributors.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ---
