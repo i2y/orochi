@@ -487,8 +487,11 @@ func (ts *ThreadState) setMonitoringActive(on bool) {
 const _PY_GC_SCHEDULED_BIT = 1 << 4
 
 // _PY_FRAME_SWEEP_BIT asks the thread holding the GIL to drop stale frame
-// and datastack references after a Go GC cycle (orochi's bit).
-const _PY_FRAME_SWEEP_BIT = 1 << 5
+// and datastack references after a Go GC cycle (orochi's bit). It is above
+// the bits of CPython (_PY_EVAL_EVENTS_BITS): one of theirs would also ask
+// for what that bit asks, as _PY_EVAL_PLEASE_STOP_BIT (1 << 5) asks the
+// thread to detach and attach again.
+const _PY_FRAME_SWEEP_BIT = 1 << 9
 
 func get_main_thread(interp *Interpreter) *ThreadState { return interp.threadsMain.Load() }
 

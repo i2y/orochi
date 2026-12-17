@@ -506,3 +506,33 @@ except KeyboardInterrupt as e:
 		t.Fatalf("done = %s\nwant   %s", got, want)
 	}
 }
+
+// TestEvalBreakerBitsDistinct checks that every event of _Py_HandlePending
+// has a bit of its own: a bit that two events share asks for both, as the
+// frame sweep of each Go collection did when it shared the bit of a
+// stop-the-world request, which detached every thread and attached it
+// again.
+func TestEvalBreakerBitsDistinct(t *testing.T) {
+	bits := map[string]uint64{
+		"_PY_GIL_DROP_REQUEST_BIT":         _PY_GIL_DROP_REQUEST_BIT,
+		"_PY_SIGNALS_PENDING_BIT":          _PY_SIGNALS_PENDING_BIT,
+		"_PY_CALLS_TO_DO_BIT":              _PY_CALLS_TO_DO_BIT,
+		"_PY_ASYNC_EXCEPTION_BIT":          _PY_ASYNC_EXCEPTION_BIT,
+		"_PY_GC_SCHEDULED_BIT":             _PY_GC_SCHEDULED_BIT,
+		"_PY_EVAL_PLEASE_STOP_BIT":         _PY_EVAL_PLEASE_STOP_BIT,
+		"_PY_EVAL_EXPLICIT_MERGE_BIT":      _PY_EVAL_EXPLICIT_MERGE_BIT,
+		"_PY_EVAL_JIT_INVALIDATE_COLD_BIT": _PY_EVAL_JIT_INVALIDATE_COLD_BIT,
+		"_PY_FRAME_SWEEP_BIT":              _PY_FRAME_SWEEP_BIT,
+		"_PY_MONITORING_ACTIVE_BIT":        _PY_MONITORING_ACTIVE_BIT,
+	}
+	seen := map[uint64]string{}
+	for name, bit := range bits {
+		if bit == 0 || bit&(bit-1) != 0 {
+			t.Errorf("%s = %#x is not a single bit", name, bit)
+		}
+		if other, ok := seen[bit]; ok {
+			t.Errorf("%s and %s are both %#x", name, other, bit)
+		}
+		seen[bit] = name
+	}
+}
