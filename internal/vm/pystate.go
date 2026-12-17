@@ -239,6 +239,14 @@ type Interpreter struct {
 	// releases. The main interpreter's is the run's, which releases it.
 	sandbox         *Sandbox
 	sandboxRetained bool
+
+	// dict is the interpreter's dict of PyInterpreterState_GetDict, made
+	// when it is first asked for (nil until then).
+	dict *DictObject
+
+	// xi is the interpreter's cross-interpreter state (CPython's
+	// interp->xi, crossinterp.go).
+	xi _PyXI_state_t
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:
@@ -1121,4 +1129,14 @@ func _Py_CheckMainModule(ts *ThreadState, module Value) int {
 		return -1
 	}
 	return 0
+}
+
+// PyInterpreterState_GetDict returns the dict that interp keeps for
+// extensions, made the first time.
+func PyInterpreterState_GetDict(interp *Interpreter) Value {
+	if interp.dict == nil {
+		interp.dict = asDict(PyDict_New())
+	}
+	/* Returning NULL means no per-interpreter dict is available. */
+	return interp.dict.value()
 }

@@ -666,6 +666,11 @@ func PyType_GetQualName(ts *ThreadState, t *TypeObject) Value {
 	return type_qualname(ts, typeValue(t), nil)
 }
 
+// PyType_GetName returns the __name__ of t.
+func PyType_GetName(ts *ThreadState, t *TypeObject) Value {
+	return type_name(ts, typeValue(t), nil)
+}
+
 // type_abstractmethods is type.__abstractmethods__.
 func type_abstractmethods(ts *ThreadState, tp Value, closure any) Value {
 	t := asType(tp)

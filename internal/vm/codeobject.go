@@ -451,6 +451,389 @@ func _PyCode_GetFreevars(co *PyCodeObject) Value {
 	return get_localsplus_names(co, CO_FAST_FREE, co.coNfreevars)
 }
 
+// _PyCode_var_counts_t counts the variables of a code object
+// (Include/internal/pycore_code.h).
+type _PyCode_var_counts_t struct {
+	total  int
+	locals co_locals_counts
+	// numfree counts the nonlocal variables.
+	numfree int
+	unbound co_unbound_counts
+}
+
+// co_locals_counts counts the locals of a code object.
+type co_locals_counts struct {
+	total int
+	args  struct {
+		total      int
+		numposonly int
+		numposorkw int
+		numkwonly  int
+		varargs    int
+		varkwargs  int
+	}
+	numpure int
+	cells   struct {
+		total int
+		// numargs does not contribute to locals.total.
+		numargs   int
+		numothers int
+	}
+	hidden struct {
+		total    int
+		numpure  int
+		numcells int
+	}
+}
+
+// co_unbound_counts counts the names of a code object that are not
+// locals.
+type co_unbound_counts struct {
+	total   int
+	globals struct {
+		total      int
+		numglobal  int
+		numbuiltin int
+		numunknown int
+	}
+	numattrs   int
+	numunknown int
+}
+
+// identify_unbound_names counts the names that the instructions of co
+// load as globals and as attributes, adding them to the sets globalnames
+// and attrnames. orochi: CPython's LOAD_GLOBAL is OpLoadGlobal, whose
+// name is Names[B], and its LOAD_ATTR, with or without the method flag,
+// is OpLoadAttr and OpLoadMethod, whose name is Names[C]; the instructions
+// are the generic ones (bytecode.Generalize of what monitoring has not
+// changed), as C reads them with _Py_GetBaseCodeUnit.
+func identify_unbound_names(ts *ThreadState, co *PyCodeObject,
+	globalnames, attrnames Value, globalsns, builtinsns Value,
+	counts *co_unbound_counts, p_numdupes *int) int {
+	// This function is inspired by inspect.getclosurevars().
+	// It would be nicer if we had something similar to co_localspluskinds,
+	// but for co_names.
+	var unbound co_unbound_counts
+	numdupes := 0
+	for _, inst := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+		if inst.Op == bytecode.OpLoadAttr || inst.Op == bytecode.OpLoadMethod {
+			name := PyTuple_GET_ITEM(co.coNames, int(inst.C))
+			if r := PySet_Contains(ts, attrnames, name); r != 0 {
+				if r < 0 {
+					return -1
+				}
+				continue
+			}
+			unbound.total += 1
+			unbound.numattrs += 1
+			if PySet_Add(ts, attrnames, name) < 0 {
+				return -1
+			}
+			if r := PySet_Contains(ts, globalnames, name); r != 0 {
+				if r < 0 {
+					return -1
+				}
+				numdupes += 1
+			}
+		} else if inst.Op == bytecode.OpLoadGlobal {
+			name := PyTuple_GET_ITEM(co.coNames, int(inst.B))
+			if r := PySet_Contains(ts, globalnames, name); r != 0 {
+				if r < 0 {
+					return -1
+				}
+				continue
+			}
+			unbound.total += 1
+			unbound.globals.total += 1
+			if r := dictContainsOpt(ts, globalsns, name); r != 0 {
+				if r < 0 {
+					return -1
+				}
+				unbound.globals.numglobal += 1
+			} else if r := dictContainsOpt(ts, builtinsns, name); r != 0 {
+				if r < 0 {
+					return -1
+				}
+				unbound.globals.numbuiltin += 1
+			} else {
+				unbound.globals.numunknown += 1
+			}
+			if PySet_Add(ts, globalnames, name) < 0 {
+				return -1
+			}
+			if r := PySet_Contains(ts, attrnames, name); r != 0 {
+				if r < 0 {
+					return -1
+				}
+				numdupes += 1
+			}
+		}
+	}
+	if counts != nil {
+		*counts = unbound
+	}
+	if p_numdupes != nil {
+		*p_numdupes = numdupes
+	}
+	return 0
+}
+
+// dictContainsOpt is C's "ns != NULL && PyDict_Contains(ns, name)": 0
+// for a NULL ns.
+func dictContainsOpt(ts *ThreadState, ns, name Value) int {
+	if ns.IsNULL() {
+		return 0
+	}
+	return PyDict_Contains(ts, ns, name)
+}
+
+// _PyCode_GetVarCounts counts the variables of co into counts: the
+// locals, cells and free variables from co_localspluskinds, and every
+// name of co_names as unbound and unknown (_PyCode_SetUnboundVarCounts
+// tells them apart).
+func _PyCode_GetVarCounts(co *PyCodeObject, counts *_PyCode_var_counts_t) {
+	// Count the locals, cells, and free vars.
+	var locals co_locals_counts
+	numfree := 0
+	for _, kind := range co.coLocalspluskinds {
+		if kind&CO_FAST_FREE != 0 {
+			numfree += 1
+		} else {
+			// Apparently not all non-free vars a CO_FAST_LOCAL.
+			locals.total += 1
+			if kind&CO_FAST_ARG != 0 {
+				locals.args.total += 1
+				if kind&CO_FAST_ARG_VAR != 0 {
+					if kind&CO_FAST_ARG_POS != 0 {
+						locals.args.varargs = 1
+					} else {
+						locals.args.varkwargs = 1
+					}
+				} else if kind&CO_FAST_ARG_POS != 0 {
+					if kind&CO_FAST_ARG_KW != 0 {
+						locals.args.numposorkw += 1
+					} else {
+						locals.args.numposonly += 1
+					}
+				} else {
+					locals.args.numkwonly += 1
+				}
+				if kind&CO_FAST_CELL != 0 {
+					locals.cells.total += 1
+					locals.cells.numargs += 1
+				}
+				// Args are never hidden currently.
+			} else {
+				if kind&CO_FAST_CELL != 0 {
+					locals.cells.total += 1
+					locals.cells.numothers += 1
+					if kind&CO_FAST_HIDDEN != 0 {
+						locals.hidden.total += 1
+						locals.hidden.numcells += 1
+					}
+				} else {
+					locals.numpure += 1
+					if kind&CO_FAST_HIDDEN != 0 {
+						locals.hidden.total += 1
+						locals.hidden.numpure += 1
+					}
+				}
+			}
+		}
+	}
+
+	// Get the unbound counts.
+	numunbound := PyTuple_GET_SIZE(co.coNames)
+	unbound := co_unbound_counts{
+		total: numunbound,
+		// numglobal and numattrs can be set later
+		// with _PyCode_SetUnboundVarCounts().
+		numunknown: numunbound,
+	}
+
+	// "Return" the result.
+	*counts = _PyCode_var_counts_t{
+		total:   locals.total + numfree + unbound.total,
+		locals:  locals,
+		numfree: numfree,
+		unbound: unbound,
+	}
+}
+
+// _PyCode_SetUnboundVarCounts counts the unbound names of co, which
+// counts has from _PyCode_GetVarCounts, as globals (found in globalsns,
+// in builtinsns, or neither) and attributes. globalnames and attrnames
+// are sets that collect the names, or NULL.
+func _PyCode_SetUnboundVarCounts(ts *ThreadState, co *PyCodeObject, counts *_PyCode_var_counts_t,
+	globalnames, attrnames, globalsns, builtinsns Value) int {
+	// Prep the name sets.
+	if globalnames.IsNULL() {
+		globalnames = PySet_New(ts, NULL)
+		if globalnames.IsNULL() {
+			return -1
+		}
+	} else if !PySet_Check(globalnames) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"expected a set for \"globalnames\", got %R", globalnames)
+		return -1
+	}
+	if attrnames.IsNULL() {
+		attrnames = PySet_New(ts, NULL)
+		if attrnames.IsNULL() {
+			return -1
+		}
+	} else if !PySet_Check(attrnames) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"expected a set for \"attrnames\", got %R", attrnames)
+		return -1
+	}
+
+	// Fill in unbound.globals and unbound.numattrs.
+	var unbound co_unbound_counts
+	numdupes := 0
+	if identify_unbound_names(ts, co, globalnames, attrnames, globalsns, builtinsns,
+		&unbound, &numdupes) < 0 {
+		return -1
+	}
+	// There may be a name that is both a global and an attr.
+	totalunbound := counts.unbound.total + numdupes
+	unbound.numunknown = totalunbound - unbound.total
+	unbound.total = totalunbound
+	counts.unbound = unbound
+	counts.total += numdupes
+	return 0
+}
+
+// _PyCode_CheckNoInternalState reports whether co has no state of its
+// own, storing why not in *p_errmsg. orochi: a code object has no
+// co_extra (PyUnstable_Code_SetExtra), the only state that C checks, so
+// every code object passes.
+func _PyCode_CheckNoInternalState(co *PyCodeObject, p_errmsg *string) bool {
+	// We don't worry about co_executors, co_instrumentation,
+	// or co_monitoring.  They are essentially ephemeral.
+	return true
+}
+
+// _PyCode_CheckNoExternalState reports whether co, with the variable
+// counts counts, uses no state outside it (closures, globals), storing
+// why not in *p_errmsg.
+func _PyCode_CheckNoExternalState(co *PyCodeObject, counts *_PyCode_var_counts_t, p_errmsg *string) bool {
+	errmsg := ""
+	if counts.numfree > 0 { // It's a closure.
+		errmsg = "closures not supported"
+	} else if counts.unbound.globals.numglobal > 0 {
+		errmsg = "globals not supported"
+	} else if counts.unbound.globals.numbuiltin > 0 &&
+		counts.unbound.globals.numunknown > 0 {
+		errmsg = "globals not supported"
+	}
+	// Otherwise we don't check counts.unbound.globals.numunknown since we can't
+	// distinguish beween globals and builtins here.
+
+	if errmsg != "" {
+		if p_errmsg != nil {
+			*p_errmsg = errmsg
+		}
+		return false
+	}
+	return true
+}
+
+// _PyCode_VerifyStateless raises ValueError unless co is stateless: no
+// closure, and no globals but those of builtinsns (when not NULL).
+func _PyCode_VerifyStateless(ts *ThreadState, co *PyCodeObject,
+	globalnames, globalsns, builtinsns Value) int {
+	var errmsg string
+	var counts _PyCode_var_counts_t
+	_PyCode_GetVarCounts(co, &counts)
+	if _PyCode_SetUnboundVarCounts(ts, co, &counts, globalnames, NULL,
+		globalsns, builtinsns) < 0 {
+		return -1
+	}
+	// We may consider relaxing the internal state constraints
+	// if it becomes a problem.
+	if !_PyCode_CheckNoInternalState(co, &errmsg) {
+		PyErr_SetString(ts, PyExc_ValueError, errmsg)
+		return -1
+	}
+	if !builtinsns.IsNULL() {
+		// Make sure the next check will fail for globals,
+		// even if there aren't any builtins.
+		counts.unbound.globals.numbuiltin += 1
+	}
+	if !_PyCode_CheckNoExternalState(co, &counts, &errmsg) {
+		PyErr_SetString(ts, PyExc_ValueError, errmsg)
+		return -1
+	}
+	// Note that we don't check co->co_flags & CO_NESTED for anything here.
+	return 0
+}
+
+// _PyCode_CheckPureFunction reports whether co is a plain function, not
+// a generator or coroutine, storing why not in *p_errmsg.
+func _PyCode_CheckPureFunction(co *PyCodeObject, p_errmsg *string) bool {
+	errmsg := ""
+	if co.coFlags&CO_GENERATOR != 0 {
+		errmsg = "generators not supported"
+	} else if co.coFlags&CO_COROUTINE != 0 {
+		errmsg = "coroutines not supported"
+	} else if co.coFlags&CO_ITERABLE_COROUTINE != 0 {
+		errmsg = "coroutines not supported"
+	} else if co.coFlags&CO_ASYNC_GENERATOR != 0 {
+		errmsg = "generators not supported"
+	}
+
+	if errmsg != "" {
+		if p_errmsg != nil {
+			*p_errmsg = errmsg
+		}
+		return false
+	}
+	return true
+}
+
+/* Here "value" means a non-None value, since a bare return is identical
+ * to returning None explicitly.  Likewise a missing return statement
+ * at the end of the function is turned into "return None". */
+// orochi: C's RETURN_VALUE returns what the instruction before it pushed,
+// and it ignores the returns whose instruction before is a LOAD_CONST of
+// None (C first looks for None in co_consts: without it, no instruction
+// loads None, and so any return returns a value). orochi's OpReturn
+// returns its register A: it ignores the returns whose instruction
+// before loads None into that register (OpLoadNone, or an OpLoadConst of
+// None), when it is a temporary register (past the localsplus), as C's
+// value stack is; a local that is set to None and then returned is a
+// LOAD_FAST in C. The instructions are the generic ones (see
+// identify_unbound_names).
+func code_returns_only_none(co *PyCodeObject) bool {
+	if !_PyCode_CheckPureFunction(co, nil) {
+		return false
+	}
+	instrs := bytecode.Generalize(monitoringBaseInstructions(co))
+	for i, inst := range instrs {
+		if inst.Op != bytecode.OpReturn {
+			continue
+		}
+		// Ignore it if it returns None.
+		if i > 0 && int(inst.A) >= co.coNlocalsplus {
+			prev := instrs[i-1]
+			if prev.A == inst.A && (prev.Op == bytecode.OpLoadNone ||
+				prev.Op == bytecode.OpLoadConst &&
+					Is(PyTuple_GET_ITEM(co.coConsts, int(prev.B)), Py_None)) {
+				continue
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// _PyCode_ReturnsOnlyNone reports whether co returns only None (see
+// code_returns_only_none). orochi: C's critical section is the GIL.
+func _PyCode_ReturnsOnlyNone(co *PyCodeObject) bool {
+	return code_returns_only_none(co)
+}
+
 // codeConst returns the object of the constant c, merged with the
 // constant cache const_cache, or NULL with an exception set.
 //

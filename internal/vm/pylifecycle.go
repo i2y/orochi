@@ -216,6 +216,10 @@ type _PyRuntimeState struct {
 	// crashReported is set once _Py_CrashHook has reported the crash of
 	// the program.
 	crashReported atomic.Bool
+
+	// xi is the run's cross-interpreter state (CPython's _PyRuntime.xi,
+	// crossinterp_session.go).
+	xi _PyXI_global_state_t
 }
 
 // _PyRuntimeState_Init sets runtime to the state of a run that has not
@@ -230,6 +234,7 @@ func _PyRuntimeState_Init(runtime *_PyRuntimeState, stdin io.Reader, stdout, std
 	}
 	// orochi: the values of C's static initializer _PyRuntimeState_INIT.
 	runtime.interpreters.next_id = -1
+	runtime.xi.data_lookup.registry.global = true
 	runtime.ceval.pendingMainthread.max = MAXPENDINGCALLS_MAIN
 	runtime.ceval.pendingMainthread.maxloop = MAXPENDINGCALLSLOOP_MAIN
 	// orochi: a C program starts in the "C" locale.
@@ -827,8 +832,9 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 // _PyTypes_InitTypes, _PyLong_InitTypes, _PyUnicode_InitTypes,
 // _PyFloat_InitTypes, _PyExc_InitTypes, _PyErr_InitTypes, _PyContext_Init
 // and _PyInterpolation_InitTypes ready); there are no preallocated
-// MemoryErrors (_PyExc_InitGlobalObjects), cross-interpreter types
-// (_PyXI_InitTypes) or datetime C API types (_PyDateTime_InitTypes).
+// MemoryErrors (_PyExc_InitGlobalObjects) or datetime C API types
+// (_PyDateTime_InitTypes); _PyXI_InitTypes records the cross-interpreter
+// exception types in the interpreter's state.
 func pycore_init_types(tstate *ThreadState) PyStatus {
 	interp := tstate.interp
 
@@ -840,6 +846,11 @@ func pycore_init_types(tstate *ThreadState) PyStatus {
 
 	if _PyExc_InitState(tstate) < 0 {
 		return _PyStatus_ERR("can't make the exception state")
+	}
+
+	status := _PyXI_InitTypes(interp)
+	if _PyStatus_EXCEPTION(status) {
+		return status
 	}
 
 	// orochi: the common constants that are static objects, which
@@ -951,7 +962,10 @@ func pycore_interp_init(tstate *ThreadState) PyStatus {
 		goto done
 	}
 
-	// orochi: _PyXI_Init: there are no subinterpreters.
+	status = _PyXI_Init(tstate)
+	if _PyStatus_EXCEPTION(status) {
+		goto done
+	}
 
 	config = _PyInterpreterState_GetConfig(interp)
 
@@ -1957,7 +1971,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 func finalize_interp_clear(tstate *ThreadState) {
 	is_main_interp := _Py_IsMainInterpreter(tstate.interp)
 
-	// orochi: _PyXI_Fini: there is no cross-interpreter state yet.
+	_PyXI_Fini(tstate.interp)
 	// orochi: _PyExc_ClearExceptionGroupType: see above.
 	_Py_clear_generic_types(tstate.interp)
 
@@ -2006,10 +2020,10 @@ func _PyInterpreterState_Clear(tstate *ThreadState) {
 // orochi: it clears the thread states, the audit hooks of
 // sys.addaudithook, the codec registry, the state of the _ast module, the
 // atexit callbacks and the warnings state, and collects garbage a last
-// time. What it leaves is Go's collector's to free with the interpreter,
-// or is not in orochi: the monitoring tools, the configuration
-// (PyConfig_Clear), the copies of the sys and builtins dicts, the
-// interpreter's dict, the fork hooks, the tier 2 executors, the
+// time, and drops the interpreter's dict. What it leaves is Go's
+// collector's to free with the interpreter, or is not in orochi: the
+// monitoring tools, the configuration (PyConfig_Clear), the copies of the
+// sys and builtins dicts, the fork hooks, the tier 2 executors, the
 // collector's lists (_PyGC_Fini: gc.garbage and gc.callbacks), the dicts
 // of sys and builtins, whose values finalize_modules has set to None
 // (PyDict_Clear and Py_CLEAR would drop their keys and the dicts), and the
@@ -2068,8 +2082,9 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 
 	_PyCodec_Fini(interp)
 
-	// orochi: the copies of sysdict and builtins, interp->dict, the fork
-	// hooks and _Py_ClearExecutorDeletionList: see above.
+	// orochi: the copies of sysdict and builtins, the fork hooks and
+	// _Py_ClearExecutorDeletionList: see above.
+	interp.dict = nil // Py_CLEAR(interp->dict)
 
 	_PyAST_Fini(interp)
 	_PyAtExit_Fini(tstate, interp)

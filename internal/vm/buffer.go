@@ -21,10 +21,10 @@
 // (PyErr_NoMemory) are gone: a Go allocation does not fail. Left out: the
 // old buffer API that abstract.c keeps for the stable ABI only
 // (PyObject_CheckReadBuffer, PyObject_AsCharBuffer, PyObject_AsReadBuffer,
-// PyObject_AsWriteBuffer; no header declares them) and
-// _PyBuffer_ReleaseInInterpreter(AndRawFree), which release a buffer in
-// another interpreter (orochi's interpreters do not pass objects to each
-// other).
+// PyObject_AsWriteBuffer; no header declares them).
+// _PyBuffer_ReleaseInInterpreter and _PyBuffer_ReleaseInInterpreterAndRawFree
+// take the thread state of the caller, whose interpreter is C's current
+// one (crossinterp.go).
 
 package vm
 
@@ -491,6 +491,29 @@ func PyBuffer_Release(ts *ThreadState, view *Py_buffer) {
 		pb.BfReleasebuffer(ts, obj, view)
 	}
 	view.Obj = NULL
+}
+
+// _buffer_release_call releases the buffer arg, a *Py_buffer, in the
+// interpreter of tstate.
+func _buffer_release_call(tstate *ThreadState, arg any) int {
+	PyBuffer_Release(tstate, arg.(*Py_buffer))
+	return 0
+}
+
+// _PyBuffer_ReleaseInInterpreter releases view in interp, the interpreter
+// that exported it: at once when it is the interpreter of ts, the thread
+// state of the caller, else in a pending call of interp.
+func _PyBuffer_ReleaseInInterpreter(ts *ThreadState, interp *Interpreter,
+	view *Py_buffer) int {
+	return _Py_CallInInterpreter(ts, interp, _buffer_release_call, view)
+}
+
+// _PyBuffer_ReleaseInInterpreterAndRawFree is
+// _PyBuffer_ReleaseInInterpreter for a view that C then frees. orochi: Go's
+// collector frees it.
+func _PyBuffer_ReleaseInInterpreterAndRawFree(ts *ThreadState, interp *Interpreter,
+	view *Py_buffer) int {
+	return _Py_CallInInterpreterAndRawFree(ts, interp, _buffer_release_call, view)
 }
 
 // --- Objects/memoryobject.c ---------------------------------------------

@@ -390,6 +390,38 @@ func _PyModule_GetFilenameObject(ts *ThreadState, mod Value) Value {
 	return fileobj
 }
 
+// _PyModule_GetFilenameUTF8 returns the __file__ of the module mod in
+// UTF-8 and its length: "" and 0 for a missing, empty or invalid
+// filename, or -1 with an exception set (ValueError when it is longer
+// than maxlen bytes). orochi: C copies it into buffer, of maxlen bytes.
+func _PyModule_GetFilenameUTF8(ts *ThreadState, mod Value, maxlen int) (string, int) {
+	// We "return" an empty string for an invalid module
+	// and for a missing, empty, or invalid filename.
+	size := -1
+	filenameobj := _PyModule_GetFilenameObject(ts, mod)
+	if filenameobj.IsNULL() {
+		return "", -1
+	}
+	var filename string
+	if Is(filenameobj, Py_None) {
+		// It is missing or invalid.
+		size = 0
+	} else {
+		var ok bool
+		filename, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(filenameobj))
+		if !ok {
+			return "", -1
+		}
+		size = len(filename)
+		if size > maxlen {
+			size = -1
+			filename = ""
+			PyErr_SetString(ts, PyExc_ValueError, "__file__ too long")
+		}
+	}
+	return filename, size
+}
+
 // PyModule_GetFilenameObject returns the __file__ of the module mod.
 func PyModule_GetFilenameObject(ts *ThreadState, mod Value) Value {
 	fileobj := _PyModule_GetFilenameObject(ts, mod)

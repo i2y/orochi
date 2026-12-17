@@ -682,6 +682,62 @@ func func_vectorcall(ts *ThreadState, fn Value, args []Value, kwnames *TupleObje
 	return asFunction(fn).vectorcall(ts, fn, args, kwnames)
 }
 
+// _PyFunction_VerifyStateless raises unless the function func is
+// stateless: no defaults, closure or globals (but builtins), as its code
+// verifies (_PyCode_VerifyStateless). orochi: the globals and builtins of
+// a function are always dicts, so their checks always pass.
+func _PyFunction_VerifyStateless(ts *ThreadState, fn Value) int {
+	op := asFunction(fn)
+	// Check the globals.
+	var globalsns Value
+	if op.funcGlobals != nil {
+		globalsns = op.funcGlobals.value()
+	}
+	if !globalsns.IsNULL() && !PyDict_Check(globalsns) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"unsupported globals %R", globalsns)
+		return -1
+	}
+	// Check the builtins.
+	var builtinsns Value
+	if op.funcBuiltins != nil {
+		builtinsns = op.funcBuiltins.value()
+	}
+	if !builtinsns.IsNULL() && !PyDict_Check(builtinsns) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"unsupported builtins %R", builtinsns)
+		return -1
+	}
+	// Disallow __defaults__.
+	if defaults := op.funcDefaults; defaults != nil {
+		if PyTuple_GET_SIZE(defaults) > 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"defaults not supported")
+			return -1
+		}
+	}
+	// Disallow __kwdefaults__.
+	if kwdefaults := op.funcKwdefaults; kwdefaults != nil {
+		if PyDict_Size(ts, kwdefaults.value()) > 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"keyword defaults not supported")
+			return -1
+		}
+	}
+	// Disallow __closure__.
+	if closure := op.funcClosure; closure != nil {
+		if PyTuple_GET_SIZE(closure) > 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "closures not supported")
+			return -1
+		}
+	}
+	// Check the code.
+	if _PyCode_VerifyStateless(ts, op.funcCode, NULL, globalsns, builtinsns) < 0 {
+		return -1
+	}
+	return 0
+}
+
 // functools_copy_attr copies the attribute name of wrapped to wrapper, if
 // wrapped has it.
 func functools_copy_attr(ts *ThreadState, wrapper, wrapped Value, name string) int {

@@ -1,7 +1,8 @@
 // Translates Python/bltinmodule.c and Python/clinic/bltinmodule.c.h of
 // CPython 3.14.6: the builtins module (its functions, the filter, map and
 // zip types, and _PyBuiltin_Init), with _Py_SourceAsString of
-// Python/pythonrun.c, which compile(), eval() and exec() use.
+// Python/pythonrun.c, which compile(), eval() and exec() use, and
+// _PyObject_SupportedAsScript, which comes before it there.
 //
 // orochi: left out are
 //   - the readline path of input() (PyOS_Readline): input() always takes
@@ -3703,6 +3704,23 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 	}
 
 	return mod
+}
+
+// _PyObject_SupportedAsScript reports whether cmd is an object whose
+// source _Py_SourceAsString takes: a str, bytes, a bytearray or another
+// object with the buffer protocol.
+func _PyObject_SupportedAsScript(cmd Value) bool {
+	if PyUnicode_Check(cmd) {
+		return true
+	} else if PyBytes_Check(cmd) {
+		return true
+	} else if PyByteArray_Check(cmd) {
+		return true
+	} else if PyObject_CheckBuffer(cmd) {
+		return true
+	} else {
+		return false
+	}
 }
 
 // _Py_SourceAsString returns the source code that cmd, the source argument
