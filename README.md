@@ -383,6 +383,17 @@ under the isolation and the resource limits of the operating system. docs/go-api
 ("Sandbox") gives each rule and what it leaves out; it is not available on
 Windows. A budget of stack depth is on the [roadmap](#roadmap).
 
+`orochi.Executor` puts these together for the code that an AI agent writes,
+as CodeAct and code mode have a model write code that calls its tools:
+`Execute` runs the code in a session that keeps its names, as a notebook does,
+under a sandbox that allows nothing unless the host gives a `Sandbox` or says
+`NoSandbox`, with a time limit, a step budget and limits on the output and on
+the calls of the Go functions it offers as tools, and returns a `Result` that
+encodes to JSON: why the code stopped, its output, the `repr()` of its last
+expression, its exception with the traceback as CPython formats it, and what
+it used. `orochi.RunCode` runs one program in a fresh interpreter
+(docs/go-api.md, "Running code from AI agents").
+
 ```go
 interp, err := orochi.New(orochi.Options{
     Stdlib: stdlib.FS,
@@ -673,11 +684,13 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 - **Sandboxing.** `Options.Sandbox` (see "Execution limits") limits the
   files, network hosts, processes and descriptors of an interpreter on darwin
   and Linux. Still ahead: Windows and the files of an `fs.FS`.
-- **Code from AI agents.** A ready-made configuration for running code that
-  an AI agent writes, built on the two items above: a fresh interpreter for
-  each task, the sandbox and the budgets, and a result that reports the
-  output, the value or the exception, and the time and memory used. It will
-  be in the Go API and in the `orochi` command, for tools that call it.
+- **Code from AI agents.** The Go API has it: `Executor` and `RunCode` run
+  the code that an AI agent writes, in process, under the sandbox and the
+  limits, and report the output, the value or the exception, and the time and
+  memory used (see "Execution limits"). Still ahead: a backend that runs the
+  code in a child process with a memory limit of its own, limits on concurrent
+  and conflicting tool calls, and the `orochi` command's interface for tools
+  that call it.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
   stand for this direction: interpreters made with `New`, and those that

@@ -9,9 +9,10 @@ functions and modules, `Detach`, the options), the cancellation of running code 
 `Run`, the step budget of a Run (`Options.MaxSteps`), the memory limit of the process
 (`SetMemoryLimit`), the audit hook of the embedder
 (`Options.Audit`), the precompiled frozen modules, the
-embedded standard library (package `stdlib`), the single-binary `orochi` command, and the
+embedded standard library (package `stdlib`), the single-binary `orochi` command, the
 interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
-`concurrent.futures.InterpreterPoolExecutor`; see "Limitations").
+`concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), and the executor of the code
+of AI agents (`Executor`, `RunCode`), in process.
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -21,6 +22,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   `concurrent.interpreters` works without it.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
+- The child-process backend of `Executor`, the limits of concurrent and conflicting tool calls,
+  and the `orochi` command's interface to the executor.
 
 ## Constraints
 
@@ -664,6 +667,155 @@ isolation (containers, seccomp and Landlock on Linux, `sandbox-exec` on macOS) a
 limits: they cover Go code and every descriptor, and do not depend on orochi being right. The
 sandbox gives an embedding a narrower interpreter in its own process, whose refusals are Python
 exceptions the code can handle.
+
+### Running code from AI agents: Executor and RunCode
+
+`Executor` runs the code that an AI agent writes, as CodeAct and code mode have a model write
+code instead of calling tools one at a time, in the process of the Go program and without a
+container. `RunCode` runs one program in a fresh interpreter; an `Executor` is a session, an
+interpreter whose names stay from one `Execute` to the next, as a notebook's kernel keeps them.
+The code runs under a sandbox, with limits on each call, and each call returns a `Result`, which
+encodes to JSON for the model.
+
+```go
+tools := []orochi.Tool{{
+    Name:        "weather",
+    Description: "weather(city) returns the forecast of a city as a dict.",
+    Params:      []string{"city"},
+    Call: func(ctx context.Context, args string) (string, error) {
+        var in struct{ City string }
+        if err := json.Unmarshal([]byte(args), &in); err != nil {
+            return "", err
+        }
+        // JSON text, which the code gets as json.loads reads it, or any text, a str.
+        return fmt.Sprintf(`{"city": %q, "summary": "sunny", "high": 21}`, in.City), nil
+    },
+}}
+e, err := orochi.NewExecutor(orochi.ExecOptions{
+    Stdlib: stdlib.FS,
+    Tools:  tools, // import tools; tools.weather("Kyoto")
+    Limits: orochi.Limits{Timeout: time.Second, MaxOutput: 64 << 10},
+    // Sandbox nil: the code may open no file, host or process.
+})
+if err != nil {
+    return err
+}
+defer e.Close()
+res, err := e.Execute(ctx, "import tools\nw = tools.weather('Kyoto')\nprint(w['summary'])\nw['high']")
+if err != nil {
+    return err // the Executor cannot run code (it is closed)
+}
+// res.Stop is "finished", res.Stdout "sunny\n" and res.Value "21", repr() of w['high'].
+// The next Execute sees w. An exception of the code is res.Exception (open('/etc/hosts')
+// gives PermissionError), and a stop of a limit res.Stop ("time" for `while True: pass`).
+reply, _ := json.Marshal(res) // for the model
+```
+
+`ExampleExecutor` in example_executor_test.go runs this example.
+
+The options (`ExecOptions`):
+
+- **The sandbox.** `Sandbox` is the interpreter's sandbox (see "Sandbox"). When it is nil, the
+  code may reach no file, host or process: an empty `Sandbox`. Only `NoSandbox`, set explicitly,
+  runs the code with the rights of the process, which Windows needs, as the sandbox is not
+  implemented there. Every refusal is the code's `PermissionError`, which the `Result` shows.
+- **The interpreter.** It runs without `site`, with the standard library of `Stdlib` and the
+  entries of `Path`, `Env` as `os.environ` (empty when nil), `Args` as `sys.argv` and `Stdin`,
+  the bytes that the session's code reads from its standard input (end of file at once when nil).
+  `exit`, `quit` and `help` are in the builtins, as `site` puts them there.
+- **The tools** (`Tools`, in the module `ToolModule`, `tools` by default): Go functions that the
+  code calls with keyword arguments, or with the positional ones that `Params` names, or with one
+  dict. The arguments go to `Call` as the JSON object that `json.dumps` makes of them (a value it
+  cannot encode is the code's `TypeError`), and the result comes back as `json.loads` reads it,
+  or as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`,
+  with the error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the
+  limits end: it should return then, as Go code cannot be interrupted. A tool can be called only
+  while an Execute runs; a thread that calls it between Executes gets `ToolError`.
+- **The limits of each Execute** (`Limits`; a zero field is its default): `Timeout` (30 seconds;
+  negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
+  budget of "Cancellation and budgets"; none by default), `MaxOutput` (the bytes of stdout and
+  stderr together that the `Result` keeps, 1 MiB; the rest is dropped and counted, and the code
+  goes on; it bounds `Value` too), `MaxToolCalls` (1,000) and `MaxResultSize` (the bytes of all
+  the output and of the results of the tools, kept or not, 64 MiB). A limit stops the code as the
+  `ctx` of a Run does: `KeyboardInterrupt`, with `CancelGrace` for its handlers. The call past
+  `MaxToolCalls` is refused with `ToolError` as well. A session has no totals: the host adds up
+  the `Result`s if it wants a budget for the whole session.
+- **The backend.** `Backend` selects where the code runs. `InProcess`, the zero value, is the only
+  one so far. A backend that runs the code in a child process, the `orochi` command, with its own
+  memory limit and killed after the grace, is planned, with the same API.
+
+The `Result` of an Execute:
+
+- `Stop`: `finished`; `exception` (an exception that the code did not catch); `exit` (`SystemExit`:
+  `sys.exit`, `exit()`, `raise SystemExit`, with `ExitCode` as the python command makes its exit
+  status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
+  (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
+  `tool_calls`; `result_size`.
+- `Stdout` and `Stderr`, up to `MaxOutput`, cut at the start of a character, and
+  `OutputDropped`. The output of the session's threads between two Executes comes at the start of
+  the next `Result`. `sys.stdout` is buffered and `sys.stderr` is line-buffered, as with a pipe in
+  CPython, so the two are not interleaved line by line.
+- `Value`: `repr()` of the value of the last statement of the code when it is an expression, as
+  the REPL shows it; empty when it is not one or the value is `None`. The code is parsed as a
+  module (`compile` with `PyCF_ONLY_AST`); when its last statement is an expression, the module
+  runs without it and the expression is evaluated after it, as IPython does. Each Execute is
+  compiled as the module `<cell-N>`, whose source is in `linecache` for the tracebacks, and the
+  `__future__` imports of one Execute hold for the next, as the REPL's do.
+- `Exception`: the exception that ended the code. `Type` is its type as the last line of the
+  traceback names it (`ValueError`, `json.decoder.JSONDecodeError`), `Message` is `str()` of it,
+  and `Traceback` is what `traceback.format_exception` makes of it, from the frames of the code
+  on: a syntax error has the line and the caret of CPython. For a stop of a limit it is the
+  `KeyboardInterrupt`, whose traceback shows where the code was. `MissingModule` is the name of
+  the module of a `ModuleNotFoundError`. For numpy, pandas, scipy, sklearn and matplotlib, `Hint`
+  says that they are not available and to write the code with the standard library (`csv`,
+  `statistics`, `math`, `datetime`, `collections`, `json`, `sqlite3`); the exception itself is
+  CPython's. Of the standard library, only the modules whose C part orochi does not have are
+  missing: `cProfile`, `ctypes`, `curses`, `readline`, `syslog`, `tkinter` and `turtle`,
+  `tracemalloc`, and those of Windows (2026-12-18).
+- `Duration` (wall time), `Steps` (counted only under `MaxSteps`), `ToolCalls`, `ResultSize`, and
+  `ProcessMemory`: the memory in use when the Execute ended, as `SetMemoryLimit` counts it (the
+  live objects of Go's heap at its last collection and the memory of the runtime beside them). It
+  is the whole process's: Go has no accounting of the memory of one interpreter.
+
+The threads of the code:
+
+- The code of the Executes runs in the interpreter's main thread, one Execute at a time, so
+  `threading.main_thread()` is the thread of the Executes, and the threads that the code starts
+  are not daemons unless it says so, as in a program.
+- The threads that the code starts keep running between Executes, as a notebook's do; the limits
+  of an Execute do not stop them.
+- `Close` interrupts them, as a limit interrupts an Execute's code: `KeyboardInterrupt`, in their
+  waits too, with the grace for their handlers. It then closes the interpreter, whose
+  finalization waits for the threads that are not daemons and runs the `atexit` functions, within
+  one more grace. A thread that runs or waits still then ends when it next wants the interpreter,
+  as a daemon thread does at the end of CPython, and its goroutine with it. Their output then is
+  dropped.
+- `RunCode` closes its interpreter as the python command ends: it waits for the threads that are
+  not daemons, and its time limit interrupts them; what they and the `atexit` functions write is
+  in the `Result`.
+- The interpreters that the code makes (`concurrent.interpreters`) share the sandbox, and their
+  threads stop with those of the session.
+
+The memory limit is the process's (`SetMemoryLimit`). An Executor does not set it: the host sets
+it once, to what the process may use, host and sessions together, and the code that passes it
+gets `MemoryError` (`Stop` is `memory`), and so does the code of every other interpreter that
+allocates then. `ProcessMemory` shows how close the process is to it.
+
+What the Executor does not cover, beside what "What the sandbox does not cover" lists:
+
+- The sandbox covers the code, not the Go code of the tools, which runs with the rights of the
+  process, nor amounts of resources: CPU time, memory, disk space, threads.
+- There is no sandbox on Windows: an Executor there needs `NoSandbox`.
+- The memory limit is the process's, so code that takes the memory gives `MemoryError` to the
+  code of the other sessions and to the host's interpreters. The child-process backend will give
+  each its own limit.
+- There is no budget of stack depth. The recursion limit stops Python's recursion with
+  `RecursionError`, and the passes of the compiler, `repr()`, `==`, `json`, `pickle`, `copy` and
+  `re` stop deep nesting with it, without growing Go's stack.
+- Go code that runs long without checks, such as the arithmetic of big integers
+  (`10 ** 10 ** 8`), is interrupted only when it returns, as `SIGINT` waits for C code in
+  CPython.
+- The threads that the code leaves running between Executes take CPU time until `Close`.
 
 ### Standard library and start-up
 
