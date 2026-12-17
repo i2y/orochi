@@ -471,6 +471,10 @@ type ThreadState struct {
 	// socket call names while it runs, in a sandbox (sandbox_unix.go's
 	// UnixAddr): the call's caller closes them (sandboxUnpin).
 	sandboxPins []int
+
+	// sandboxSQLite is the last refusal of the SQLite authorizer of a
+	// sandbox on this thread (sqlite3sandbox.go).
+	sandboxSQLite sandboxSQLiteDenial
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

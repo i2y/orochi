@@ -1,6 +1,9 @@
+//go:build darwin || linux
+
 package orochi
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -145,12 +148,6 @@ func TestSandboxNew(t *testing.T) {
 		if err == nil {
 			it.Close()
 			t.Errorf("New with %+v succeeded", sb)
-		}
-	}
-	if runtime.GOOS == "windows" {
-		_, err := tryStartTestInterpreter(func(o *Options) { o.Sandbox = &Sandbox{} })
-		if err == nil {
-			t.Error("New with a sandbox succeeded on windows")
 		}
 	}
 }
@@ -522,7 +519,7 @@ t('copytree', lambda: shutil.copytree(RO, RW + '/copy') == RW + '/copy')
 t('glob', lambda: sorted(os.path.relpath(p, RW + '/copy') for p in glob.glob(RW + '/copy/**/*.*', recursive=True)))
 t('copytree out', shutil.copytree, OUT, RW + '/copy2')
 t('rmtree', shutil.rmtree, RW + '/copy')
-t('pathlib', lambda: [p.name for p in pathlib.Path(RO).iterdir()])
+t('pathlib', lambda: sorted(p.name for p in pathlib.Path(RO).iterdir()))
 def zf():
     with zipfile.ZipFile(RW + '/z.zip', 'w') as z:
         z.write(RO + '/a.txt', 'a.txt')
@@ -735,6 +732,27 @@ t('family inet6', lambda: socket.socket(socket.AF_INET6).close())
 t('family unix', lambda: socket.socket(socket.AF_UNIX).close())
 t('family other', socket.socket, 32 if sys.platform == 'darwin' else 16, socket.SOCK_DGRAM)
 t('socketpair', lambda: [s.close() for s in socket.socketpair()])
+def raw():
+    # Refused by the system too without privileges: the strerror tells.
+    try:
+        socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP).close()
+        return 'created'
+    except OSError as e:
+        return type(e).__name__, e.errno, 'sandbox' in e.strerror
+t('raw socket', raw)
+def icmp():
+    # Allowed by the sandbox; the system may refuse it.
+    try:
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
+        return True
+    except OSError as e:
+        return 'sandbox' not in e.strerror
+t('icmp datagram', icmp)
+def adopt():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        with socket.socket(fileno=os.dup(u.fileno())) as s:
+            return s.type == socket.SOCK_DGRAM
+t('adopt a socket', adopt)
 t('connect', conn, '127.0.0.1', PORT)
 t('connect other port', conn, '127.0.0.1', OTHER)
 t('connect_ex other', lambda: socket.socket().connect_ex(('127.0.0.1', OTHER)))
@@ -772,6 +790,9 @@ t('gethostname', lambda: bool(socket.gethostname()))
 		family unix: ok None
 		family other: PermissionError 1
 		socketpair: ok [None, None]
+		raw socket: ok ('PermissionError', 1, True)
+		icmp datagram: ok True
+		adopt a socket: ok True
 		connect: ok True
 		connect other port: PermissionError 13
 		connect_ex other: PermissionError 13
@@ -922,4 +943,318 @@ func testCertPEM(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// TestSandboxSQLite checks the files of sqlite3: connect, ATTACH and
+// VACUUM INTO by the rules of the sandbox, journals through SQLite's
+// system calls, and an authorizer that Python cannot remove.
+func TestSandboxSQLite(t *testing.T) {
+	ro, rw, out := sandboxDirs(t)
+	vars := map[string]string{"RO": ro, "RW": rw, "OUT": out}
+	setup := runSandboxed(t, Sandbox{Write: []string{ro, out}}, nil, vars, `
+import sqlite3
+for path, table in [(RO + '/b.db', 'u'), (OUT + '/secret.db', 's')]:
+    c = sqlite3.connect(path)
+    c.execute('create table %s(x)' % table)
+    c.execute("insert into %s values ('data')" % table)
+    c.commit()
+    c.close()
+print('setup done')
+`)
+	checkLines(t, setup, "setup done")
+	if err := os.Mkdir(filepath.Join(rw, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(out, "victim")
+	if err := os.Mkdir(victim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(rw, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	got := runSandboxed(t, Sandbox{Read: []string{ro}, Write: []string{rw}}, nil, vars, `
+import sqlite3
+def q(c, sql, *args):
+    return c.execute(sql, args).fetchall()
+c = sqlite3.connect(RW + '/a.db')
+t('connect rw', q, c, 'create table t(x)')
+t('insert', lambda: (q(c, 'insert into t values (1)'), c.commit())[0])
+t('wal', q, c, 'pragma journal_mode=wal')
+t('wal insert', lambda: (q(c, 'insert into t values (2)'), c.commit(), q(c, 'select count(*) from t'))[2])
+t('connect ro', sqlite3.connect, RO + '/b.db')
+t('connect ro uri', lambda: q(sqlite3.connect('file:' + RO + '/b.db?mode=ro', uri=True), 'select * from u'))
+t('write ro uri', lambda: q(sqlite3.connect('file:' + RO + '/b.db?mode=ro', uri=True), "insert into u values (1)"))
+t('connect out', sqlite3.connect, OUT + '/secret.db')
+t('connect out ro', lambda: sqlite3.connect('file:' + OUT + '/secret.db?mode=ro', uri=True))
+t('connect out link', lambda: sqlite3.connect(RW + '/evil/x.db'))
+t('memory', lambda: q(sqlite3.connect(':memory:'), 'select 1'))
+t('temporary', lambda: q(sqlite3.connect(''), 'select 1'))
+t('vfs', lambda: sqlite3.connect('file:' + RW + '/v.db?vfs=unix-none', uri=True))
+t('shared cache', lambda: sqlite3.connect('file::memory:?cache=shared', uri=True))
+t('memdb', lambda: sqlite3.connect('file:/x?vfs=memdb', uri=True))
+t('vfs plain name', lambda: sqlite3.connect('file:x?vfs=memdb'))
+t('attach param', q, c, 'attach ? as x', OUT + '/secret.db')
+t('attach out', lambda: q(c, "attach '%s' as x" % (OUT + '/secret.db')))
+t('attach ro', lambda: q(c, "attach '%s' as x" % (RO + '/b.db')))
+t('attach rw', lambda: (q(c, "attach '%s' as x" % (RW + '/e.db')), q(c, 'detach x'))[0])
+cu = sqlite3.connect(RW + '/u.db', uri=True)
+t('attach ro uri', lambda: (q(cu, "attach 'file:%s?mode=ro' as y" % (RO + '/b.db')), q(cu, 'select * from y.u'))[1])
+t('attach out uri', lambda: q(cu, "attach 'file:%s?mode=ro' as z" % (OUT + '/secret.db')))
+t('attach shared', lambda: q(cu, "attach 'file::memory:?cache=shared' as z"))
+t('attach vfs', lambda: q(cu, "attach 'file:%s/w.db?vfs=unix-dotfile' as z" % RW))
+t('vacuum into out', lambda: q(c, "vacuum into '%s'" % (OUT + '/v.db')))
+t('vacuum into param', q, c, 'vacuum into ?', OUT + '/v.db')
+t('vacuum into rw', q, c, 'vacuum into ?', RW + '/v.db')
+t('vacuum', q, c, 'vacuum')
+def spill():
+    q(c, 'pragma temp.cache_size=2')
+    q(c, 'create temp table tt(x)')
+    q(c, 'insert into tt select randomblob(1000) from (with recursive r(i) as (select 1 union all select i+1 from r where i<500) select i from r)')
+    return q(c, 'select count(*) from tt')
+t('temporary files', spill)
+c.set_authorizer(lambda *a: sqlite3.SQLITE_OK)
+t('authorizer attach out', lambda: q(c, "attach '%s' as x" % (OUT + '/secret.db')))
+c.set_authorizer(None)
+t('no authorizer attach out', lambda: q(c, "attach '%s' as x" % (OUT + '/secret.db')))
+c.set_authorizer(lambda action, *a: sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_SELECT else sqlite3.SQLITE_OK)
+t('user authorizer', q, c, 'select 1')
+c.set_authorizer(None)
+t('setlimit', lambda: c.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 10) > 0)
+t('limit attach out', lambda: q(c, "attach '%s' as x" % (OUT + '/secret.db')))
+t('pragma temp dir', q, c, "pragma temp_store_directory = '/tmp'")
+t('pragma soft heap', q, c, 'pragma soft_heap_limit = 1')
+t('pragma hard heap', q, c, 'pragma hard_heap_limit = 1')
+t('pragma soft heap read', lambda: len(q(c, 'pragma soft_heap_limit')))
+t('pragma function', q, c, 'select * from pragma_soft_heap_limit(1)')
+t('soft heap limit', q, c, 'pragma soft_heap_limit')
+cd = sqlite3.connect(RW + '/d/x.db')
+q(cd, 'create table t(x)')
+cd.commit()
+os.rename(RW + '/d', RW + '/d2')
+os.rename(RW + '/evil', RW + '/d')
+t('journal through a link', lambda: (q(cd, 'insert into t values (1)'), cd.commit()))
+t('attach through a link', lambda: q(c, "attach '%s' as x" % (RW + '/d/y.db')))
+t('backup', lambda: c.backup(sqlite3.connect(RW + '/backup.db')))
+`)
+	checkLines(t, got, fmt.Sprintf(`
+		connect rw: ok []
+		insert: ok []
+		wal: ok [('wal',)]
+		wal insert: ok [(2,)]
+		connect ro: PermissionError 13
+		connect ro uri: ok [('data',)]
+		write ro uri: OperationalError
+		connect out: PermissionError 13
+		connect out ro: PermissionError 13
+		connect out link: PermissionError 13
+		memory: ok [(1,)]
+		temporary: ok [(1,)]
+		vfs: PermissionError 1
+		shared cache: PermissionError 1
+		memdb: PermissionError 1
+		vfs plain name: PermissionError 1
+		attach param: PermissionError 13
+		attach out: PermissionError 13
+		attach ro: PermissionError 13
+		attach rw: ok []
+		attach ro uri: ok [('data',)]
+		attach out uri: PermissionError 13
+		attach shared: PermissionError 1
+		attach vfs: PermissionError 1
+		vacuum into out: PermissionError 13
+		vacuum into param: PermissionError 13
+		vacuum into rw: ok []
+		vacuum: ok []
+		temporary files: ok [(500,)]
+		authorizer attach out: PermissionError 13
+		no authorizer attach out: PermissionError 13
+		user authorizer: DatabaseError
+		setlimit: ok True
+		limit attach out: PermissionError 13
+		pragma temp dir: PermissionError 1
+		pragma soft heap: PermissionError 1
+		pragma hard heap: PermissionError 1
+		pragma soft heap read: ok 1
+		pragma function: OperationalError
+		soft heap limit: ok [(0,)]
+		journal through a link: %s
+		attach through a link: PermissionError 13
+		backup: ok None
+	`, "OperationalError"))
+	entries, err := os.ReadDir(victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("SQLite wrote %d files outside the sandbox", len(entries))
+	}
+	for _, name := range []string{"v.db", "secret.db-journal", "secret.db-wal"} {
+		if _, err := os.Lstat(filepath.Join(out, name)); err == nil {
+			t.Errorf("SQLite made %s outside the sandbox", name)
+		}
+	}
+}
+
+// TestSandboxAdversarial attacks the file rules: a thread that swaps a
+// directory with a link out of the sandbox while others open files below
+// it, a zip archive outside, loops of links, descriptors of directories,
+// and /dev/fd and /proc.
+func TestSandboxAdversarial(t *testing.T) {
+	ro, rw, out := sandboxDirs(t)
+	for _, d := range []string{filepath.Join(rw, "d"), filepath.Join(out, "d")} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(rw, "d", "f"), []byte("inside file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "d", "f"), []byte("SECRET"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		"link":  filepath.Join(out, "d"),
+		"loop1": filepath.Join(rw, "loop2"),
+		"loop2": filepath.Join(rw, "loop1"),
+	} {
+		if err := os.Symlink(target, filepath.Join(rw, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, z := range []struct{ path, module string }{
+		{filepath.Join(out, "mod.zip"), "secretmod"},
+		{filepath.Join(ro, "ok.zip"), "okmod"},
+	} {
+		f, err := os.Create(z.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zw := zip.NewWriter(f)
+		w, err := zw.Create(z.module + ".py")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(w, "X = %q\n", z.module)
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	// A name in rw and in the directory that holds the entries.
+	if err := os.WriteFile(filepath.Join(rw, "out"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var parent syscall.Stat_t
+	if err := syscall.Stat(filepath.Dir(rw), &parent); err != nil {
+		t.Fatal(err)
+	}
+	const swaps = 10000
+	got := runSandboxed(t, Sandbox{Read: []string{ro}, Write: []string{rw}}, nil,
+		map[string]string{"RO": ro, "RW": rw, "OUT": out, "SWAPS": fmt.Sprint(swaps),
+			"PARENT_INO": fmt.Sprint(parent.Ino)}, `
+import threading, zipimport, errno
+D, LINK, TMP = RW + '/d', RW + '/link', RW + '/tmp'
+done = False
+count = 0
+def swap():
+    global count
+    for i in range(int(SWAPS)):
+        os.rename(D, TMP)
+        os.rename(LINK, D)
+        os.rename(D, LINK)
+        os.rename(TMP, D)
+        count += 1
+seen = {}
+def read():
+    while not done:
+        for f in (lambda: open(D + '/f').read(), lambda: os.stat(D + '/f').st_size):
+            try:
+                r = f()
+                r = 'inside' if r in ('inside file', 11) else 'SECRET'
+            except OSError as e:
+                r = 'OSError'
+            seen[r] = seen.get(r, 0) + 1
+swapper = threading.Thread(target=swap)
+readers = [threading.Thread(target=read) for _ in range(2)]
+for r in readers:
+    r.start()
+swapper.start()
+swapper.join()
+done = True
+for r in readers:
+    r.join()
+print('swaps:', count)
+print('secret read:', 'SECRET' in seen)
+print('outcomes:', sorted(seen))
+t('zipimporter out', zipimport.zipimporter, OUT + '/mod.zip')
+sys.path.insert(0, OUT + '/mod.zip')
+t('import from a zip out', __import__, 'secretmod')
+sys.path.insert(0, RO + '/ok.zip')
+t('import from a zip in', lambda: __import__('okmod').X)
+t('loop of links', lambda: open(RW + '/loop1').read())
+fd = os.open(RW, os.O_RDONLY)
+t('dir fd stat', os.stat, '..', dir_fd=fd)
+t('dir fd open', os.open, '../ro/a.txt', os.O_RDONLY, dir_fd=fd)
+t('dir fd scandir', lambda: sorted(e.name for e in os.scandir(fd))[:2])
+t('dir fd chdir', os.fchdir, fd)
+# On Linux /dev/fd/N is a link, to the directory in the sandbox here; on
+# darwin it is a device outside the entries.
+t('dev fd', lambda: open('/dev/fd/%d' % fd))
+t('dev fd up', lambda: os.listdir('/dev/fd/%d/..' % fd))
+# The sandbox holds descriptors of the directory that holds its entries;
+# a descriptor is listed, and its entries looked at, only in the sandbox.
+def fstat_or_none(fd):
+    try:
+        return os.fstat(fd)
+    except OSError:
+        return None
+pfds = [n for n in range(3, 1024) if (s := fstat_or_none(n)) is not None and s.st_ino == int(PARENT_INO)]
+print('parent fds held:', len(pfds) > 0)
+t('listdir parent fd', os.listdir, pfds[0])
+t('scandir parent fd', lambda: [e.name for e in os.scandir(pfds[0])])
+fd2 = os.open(RW, os.O_RDONLY)
+ent = next(e for e in os.scandir(fd2) if e.name == 'out')
+os.dup2(pfds[0], fd2)
+t('entry stat after dup2', lambda: ent.stat().st_size)
+t('entry lstat after dup2', lambda: ent.stat(follow_symlinks=False).st_size)
+if os.path.exists('/proc/self'):
+    t('proc root', lambda: open('/proc/self/root' + OUT + '/secret').read())
+    t('proc fd', lambda: os.listdir('/proc/self/fd/%d/..' % fd))
+    t('proc cwd', lambda: os.listdir('/proc/self/cwd'))
+else:
+    print('proc root: PermissionError 13')
+    print('proc fd: PermissionError 13')
+    print('proc cwd: PermissionError 13')
+`)
+	eloop := int(syscall.ELOOP)
+	devFd := "PermissionError 13"
+	if runtime.GOOS == "linux" {
+		devFd = "IsADirectoryError 21"
+	}
+	checkLines(t, got, fmt.Sprintf(`
+		swaps: %d
+		secret read: False
+		outcomes: ['OSError', 'inside']
+		zipimporter out: ZipImportError
+		import from a zip out: ModuleNotFoundError
+		import from a zip in: ok 'okmod'
+		loop of links: OSError %d
+		dir fd stat: NotImplementedError
+		dir fd open: NotImplementedError
+		dir fd scandir: ok ['d', 'link']
+		dir fd chdir: PermissionError 1
+		dev fd: %s
+		dev fd up: PermissionError 13
+		parent fds held: True
+		listdir parent fd: PermissionError 13
+		scandir parent fd: PermissionError 13
+		entry stat after dup2: PermissionError 13
+		entry lstat after dup2: PermissionError 13
+		proc root: PermissionError 13
+		proc fd: PermissionError 13
+		proc cwd: PermissionError 13
+	`, swaps, eloop, devFd))
+	if b, err := os.ReadFile(filepath.Join(out, "d", "f")); err != nil || string(b) != "SECRET" {
+		t.Errorf("the file outside changed: %q, %v", b, err)
+	}
 }

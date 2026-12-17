@@ -654,6 +654,10 @@ func sqliteRaiseException(ts *ThreadState, typ Value, errcode int32, errmsg stri
 
 func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) {
 	errorcode := sqlite3.Xsqlite3_errcode(tls, db)
+	if ts.sandboxSQLite.err != nil && sqliteSandboxRaise(ts, errorcode) {
+		// orochi: the sandbox's authorizer refused (sqlite3sandbox.go).
+		return
+	}
 	excClass := sqliteExceptionClass(ts, state, errorcode)
 	if excClass.IsNULL() {
 		return

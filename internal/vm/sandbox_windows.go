@@ -40,3 +40,7 @@ func (sb *Sandbox) openFile(path string) (*os.File, error) {
 func (sb *Sandbox) exists(path string, follow bool) error {
 	return errors.New("orochi: the sandbox is not implemented on windows")
 }
+
+func (sb *Sandbox) SQLiteFile(path string, write bool) error {
+	return errors.New("orochi: the sandbox is not implemented on windows")
+}

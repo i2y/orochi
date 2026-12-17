@@ -143,7 +143,8 @@ converts values between Go and Python, and lets Python call Go functions.
 `python -I` is: no `PYTHON*` variables, an empty environment, and a module path
 that is exactly `Options.Path`. `Stdlib: stdlib.FS` gives it the embedded
 standard library. `Stdin`, `Stdout`, `Stderr`, `Args`, `Env`, `Modules` and
-`Site` configure the rest. Interpreters may be open at once in a process, each
+`Site` configure the rest, and `Sandbox` limits what the code may reach (see
+[Execution limits](#execution-limits)). Interpreters may be open at once in a process, each
 with its own host modules. Each has its own GIL, so the code of different
 interpreters runs in parallel on different goroutines, while the threads of
 one interpreter take turns, as in CPython.
@@ -365,11 +366,33 @@ raises `MemoryError` where the process would run out of memory. Only the
 recursion limit bounds the stack (`RecursionError`). `Options.Audit` is a Go
 function that sees
 each audit event (PEP 578) of the code, such as `open`, `socket.connect` and
-`subprocess.Popen`, and can deny the operation by returning an error. orochi is
-not a sandbox, though: Python code can do what the process can, and CPython
-raises no event for some operations, such as `os.stat`. Run untrusted code in a
-separate process, under the isolation and the resource limits of the operating
-system. A budget of stack depth and a sandbox are on the [roadmap](#roadmap).
+`subprocess.Popen`, and can deny the operation by returning an error.
+
+`Options.Sandbox` is an allow-list of the files that the code may read or
+write, the network hosts it may reach and whether it may start processes. It is
+checked in orochi's own code wherever the interpreter reaches the operating
+system (files and directories, sockets and name resolution, TLS files, SQLite
+databases, subprocesses), with symbolic links resolved as Go's `os.Root`
+resolves them, and the operations that change the whole process (signals to
+processes, user ids, limits, the working directory) are refused. A refusal
+raises `PermissionError`. It does not cover Go code (host functions), the
+descriptors of the process, which the code can use by number, or resources:
+code that you do not trust should also run in a process of its own, under the
+isolation and the resource limits of the operating system. docs/go-api.md
+("Sandbox") gives each rule and what it leaves out; it is not available on
+Windows. A budget of stack depth is on the [roadmap](#roadmap).
+
+```go
+interp, err := orochi.New(orochi.Options{
+    Stdlib: stdlib.FS,
+    Sandbox: &orochi.Sandbox{
+        Read:  []string{"./data"},              // read-only
+        Write: []string{"./out"},               // read and write
+        Net:   []string{"api.example.com:443"}, // one host, one port
+        // Exec: false, so no subprocesses
+    },
+})
+```
 
 ## Status
 
@@ -637,13 +660,10 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   `context.Context` that cancels running Python code, the step budget of a
   Run (`Options.MaxSteps`) and the memory limit of the process
   (`SetMemoryLimit`).
-- **Sandboxing.** An interpreter that reaches only what its embedder grants:
-  the files of an `fs.FS` or of chosen directories, read-only or writable,
-  the network hosts on an allow list, and no processes, signals or
-  environment variables unless they are granted. orochi loads no native code
-  (it has no `ctypes` and no C extensions), so these checks can sit in Go,
-  at the calls where the interpreter reaches the operating system, and they
-  can cover what CPython's audit events (`Options.Audit`) leave out.
+- **Sandboxing.** `Options.Sandbox` (see "Execution limits") limits the
+  files, network hosts and processes of an interpreter on darwin and Linux.
+  Still ahead: Windows, the files of an `fs.FS`, and limiting the descriptors
+  that the code may use to those it opened.
 - **Code from AI agents.** A ready-made configuration for running code that
   an AI agent writes, built on the two items above: a fresh interpreter for
   each task, the sandbox and the budgets, and a result that reports the

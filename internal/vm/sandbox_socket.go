@@ -17,6 +17,19 @@ func sandbox_socket_family(family int) bool {
 	return family == unix.AF_INET || family == unix.AF_INET6 || family == unix.AF_UNIX
 }
 
+// sandbox_socket_type reports whether a sandbox allows sockets of the type
+// typ (with Linux's flags): streams, datagrams and sequenced packets. A
+// raw socket, which needs privileges, reads the packets of other
+// connections and writes packets whose headers choose where they go,
+// whatever address the call names.
+func sandbox_socket_type(typ int) bool {
+	switch typ &^ (SOCK_NONBLOCK | SOCK_CLOEXEC) {
+	case unix.SOCK_STREAM, unix.SOCK_DGRAM, unix.SOCK_SEQPACKET:
+		return true
+	}
+	return false
+}
+
 // sandboxUnpin closes the descriptors that the AF_UNIX address of the last
 // socket call of ts named (ThreadState.sandboxPins).
 func sandboxUnpin(ts *ThreadState) {

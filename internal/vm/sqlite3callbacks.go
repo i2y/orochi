@@ -572,12 +572,17 @@ func sqliteAuthorizerString(ts *ThreadState, p uintptr) Value {
 }
 
 func sqliteAuthorizerTrampoline(tls *libc.TLS, context uintptr, action int32, arg1, arg2, dbname, source uintptr) int32 {
+	ctx := sqliteCallbackContextOf(context)
+	if ctx == nil {
+		return sqlite3.SQLITE_DENY
+	}
+	return sqliteAuthorizerCall(tls, ctx, action, arg1, arg2, dbname, source)
+}
+
+// sqliteAuthorizerCall calls the authorizer of ctx (authorizer_callback).
+func sqliteAuthorizerCall(tls *libc.TLS, ctx *sqliteCallbackContext, action int32, arg1, arg2, dbname, source uintptr) int32 {
 	rc := int32(sqlite3.SQLITE_DENY)
 	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
-		ctx := sqliteCallbackContextOf(context)
-		if ctx == nil {
-			return
-		}
 		// PyObject_CallFunction(callable, "issss", ...): a string that is
 		// not UTF-8 fails the call.
 		var strs [4]Value
@@ -944,6 +949,17 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 		return NULL
 	}
 	callable := unpacked[0]
+	if a := self.sandboxAuth; a != nil {
+		// orochi: the sandbox's authorizer stays, and calls this one after
+		// its own checks (sqlite3sandbox.go).
+		var ctx *sqliteCallbackContext
+		if !Is(callable, Py_None) {
+			ctx = sqliteNewConnectionCallback(callable, self.state)
+		}
+		a.user.Store(ctx)
+		sqliteReplaceConnectionCallback(&self.authorizerCtx, ctx)
+		return Py_None
+	}
 	tls := sqliteThreadTLS(ts)
 	var rc int32
 	if Is(callable, Py_None) {

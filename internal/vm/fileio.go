@@ -1187,6 +1187,11 @@ func _io_FileIO_truncate_impl(ts *ThreadState, self *fileio, cls *TypeObject, po
 		return NULL
 	}
 
+	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
+		// orochi: as os.ftruncate in a sandbox (sandbox.go).
+		return NULL
+	}
+
 	// Py_BEGIN_ALLOW_THREADS
 	ts.errno = 0
 	ret = 0

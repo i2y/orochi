@@ -1992,6 +1992,17 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 					return -1
 				}
 			}
+			if ts.interp.sandbox != nil {
+				// orochi: the types of a sandbox (sandbox_socket.go): the
+				// socket's own, whatever type the call gives.
+				var tmp int32
+				slen := socklen_t(unsafe.Sizeof(tmp))
+				if libc_getsockopt(ts, fd, unix.SOL_SOCKET, unix.SO_TYPE,
+					unsafe.Pointer(&tmp), &slen) != 0 || !sandbox_socket_type(int(tmp)) {
+					sandboxForbid(ts)
+					return -1
+				}
+			}
 			if type_ == -1 {
 				var tmp int32
 				slen := socklen_t(unsafe.Sizeof(tmp))
@@ -2024,13 +2035,14 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 		if family == -1 {
 			family = unix.AF_INET
 		}
-		if ts.interp.sandbox != nil && !sandbox_socket_family(family) {
-			// orochi: the families of a sandbox (sandbox_net.go).
-			sandboxForbid(ts)
-			return -1
-		}
 		if type_ == -1 {
 			type_ = unix.SOCK_STREAM
+		}
+		if ts.interp.sandbox != nil && (!sandbox_socket_family(family) || !sandbox_socket_type(type_)) {
+			// orochi: the families and types of a sandbox
+			// (sandbox_socket.go).
+			sandboxForbid(ts)
+			return -1
 		}
 		if proto == -1 {
 			proto = 0

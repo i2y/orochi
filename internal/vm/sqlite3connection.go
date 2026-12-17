@@ -64,6 +64,7 @@ type sqliteConnection struct {
 	traceCtx      *sqliteCallbackContext
 	progressCtx   *sqliteCallbackContext
 	authorizerCtx *sqliteCallbackContext
+	sandboxAuth   *sqliteSandboxAuth // orochi: in a sandbox (sqlite3sandbox.go)
 
 	// Exception objects (C's borrowed references).
 	Warning           Value
@@ -319,10 +320,28 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 
 	path := PyBytes_AS_STRING(bytesV)
 	tls := sqliteThreadTLS(ts)
+	// orochi: SQLite's files in a sandbox (sqlite3sandbox.go).
+	sqliteInstallSandboxHooks(tls)
+	var sandboxAuth *sqliteSandboxAuth
+	if sb := ts.interp.sandbox; sb != nil {
+		if !sqliteSandboxHooksReady() {
+			sandboxForbid(ts)
+			return -1
+		}
+		if err := sqliteSandboxCheck(sb, path, uri != 0); err != nil {
+			sandboxRaise(ts, err, database)
+			return -1
+		}
+		sandboxAuth = sqliteNewSandboxAuth(sb, uri != 0)
+	}
 	cpath := sqliteCString(tls, path)
 	flags := int32(sqlite3.SQLITE_OPEN_READWRITE | sqlite3.SQLITE_OPEN_CREATE)
 	if uri != 0 {
 		flags |= sqlite3.SQLITE_OPEN_URI
+	}
+	if sandboxAuth != nil {
+		// Not the shared cache of another connection of the process.
+		flags |= sqlite3.SQLITE_OPEN_PRIVATECACHE
 	}
 	out := tls.Alloc(sqlitePtrBytes)
 	save := PyEval_SaveThread(ts)
@@ -340,6 +359,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	}
 	state := sqlite_get_state(ts)
 	if rc != sqlite3.SQLITE_OK {
+		sqliteFreeSandboxAuth(sandboxAuth)
 		if db != 0 {
 			sqliteSetErrorFromDB(ts, state, tls, db)
 			save = PyEval_SaveThread(ts)
@@ -353,6 +373,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 
 	statementCache := sqliteNewStatementCache(ts, self, state, cacheSize)
 	if statementCache.IsNULL() {
+		sqliteFreeSandboxAuth(sandboxAuth)
 		save = PyEval_SaveThread(ts)
 		sqlite3.Xsqlite3_close(tls, db)
 		PyEval_RestoreThread(save)
@@ -379,6 +400,10 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	self.traceCtx = nil
 	self.progressCtx = nil
 	self.authorizerCtx = nil
+	self.sandboxAuth = sandboxAuth
+	if sandboxAuth != nil {
+		sqlite3.Xsqlite3_set_authorizer(tls, db, sqliteSandboxAuthorizerPtr, sandboxAuth.registration)
+	}
 
 	self.Warning = state.Warning
 	self.Error = state.Error
@@ -442,6 +467,8 @@ func sqliteFreeCallbackContexts(self *sqliteConnection) {
 	sqliteReplaceConnectionCallback(&self.traceCtx, nil)
 	sqliteReplaceConnectionCallback(&self.progressCtx, nil)
 	sqliteReplaceConnectionCallback(&self.authorizerCtx, nil)
+	sqliteFreeSandboxAuth(self.sandboxAuth)
+	self.sandboxAuth = nil
 }
 
 // sqliteRemoveCallbacks is remove_callbacks.

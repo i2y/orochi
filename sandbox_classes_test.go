@@ -1,0 +1,468 @@
+//go:build darwin || linux
+
+package orochi
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// The classes of the functions and methods of the built-in modules for the
+// sandbox (docs/go-api.md). TestSandboxClasses fails for one that has
+// none, and calls each one of a class the sandbox checks, in a sandbox, to
+// show the refusal.
+
+type sbClass int
+
+const (
+	sbPure      sbClass = iota // uses nothing outside the interpreter
+	sbInfo                     // reads information about the system: allowed
+	sbFD                       // works on a descriptor the code has: allowed
+	sbPathRead                 // names a file: a Read entry
+	sbPathWrite                // names a file to change: a Write entry
+	sbFDChange                 // changes the file of a descriptor: a Write entry for it
+	sbNet                      // the network: a Net entry
+	sbExec                     // subprocesses: Exec
+	sbProcess                  // changes the whole process: never
+)
+
+var sbClassNames = [...]string{"pure", "info", "fd", "path-read", "path-write", "fd-change", "net", "exec", "process"}
+
+func (c sbClass) String() string { return sbClassNames[c] }
+
+// checked reports whether the sandbox checks the functions of class c.
+func (c sbClass) checked() bool { return c >= sbPathRead }
+
+// want is what a check of a function of class c prints.
+func (c sbClass) want() string {
+	if c == sbProcess {
+		return "PermissionError 1"
+	}
+	return "PermissionError 13"
+}
+
+// sbEntry classifies a function, a method, or all of a type or module.
+// call is Python code that uses a function of a checked class as the
+// sandbox refuses it, and want what it gives if not the refusal of the
+// class.
+type sbEntry struct {
+	class sbClass
+	call  string
+	want  string
+}
+
+// sandboxClassTable classifies everything: an entry for "module" or
+// "module.Type" covers all of it unless a longer name has its own.
+var sandboxClassTable = map[string]sbEntry{
+	// Modules without access to the system.
+	"_abc": {class: sbPure}, "_ast": {class: sbPure}, "_asyncio": {class: sbPure},
+	"_bisect": {class: sbPure}, "_blake2": {class: sbPure}, "_bz2": {class: sbPure},
+	"_codecs": {class: sbPure}, "_codecs_cn": {class: sbPure}, "_codecs_hk": {class: sbPure},
+	"_codecs_iso2022": {class: sbPure}, "_codecs_jp": {class: sbPure}, "_codecs_kr": {class: sbPure},
+	"_codecs_tw": {class: sbPure}, "_collections": {class: sbPure}, "_contextvars": {class: sbPure},
+	"_csv": {class: sbPure}, "_decimal": {class: sbPure}, "_functools": {class: sbPure},
+	"_hashlib": {class: sbPure}, "_heapq": {class: sbPure}, "_imp": {class: sbPure},
+	"_json": {class: sbPure}, "_lzma": {class: sbPure}, "_md5": {class: sbPure},
+	"_multibytecodec": {class: sbPure}, "_opcode": {class: sbPure}, "_operator": {class: sbPure},
+	"_pickle": {class: sbPure}, "_queue": {class: sbPure}, "_random": {class: sbPure},
+	"_sha1": {class: sbPure}, "_sha2": {class: sbPure}, "_sha3": {class: sbPure},
+	"_sre": {class: sbPure}, "_stat": {class: sbPure}, "_statistics": {class: sbPure},
+	"_string": {class: sbPure}, "_struct": {class: sbPure}, "_suggestions": {class: sbPure},
+	"_symtable": {class: sbPure}, "_tokenize": {class: sbPure}, "_types": {class: sbPure},
+	"_typing": {class: sbPure}, "_warnings": {class: sbPure}, "_weakref": {class: sbPure},
+	"array": {class: sbPure}, "atexit": {class: sbPure}, "binascii": {class: sbPure},
+	"cmath": {class: sbPure}, "errno": {class: sbPure}, "gc": {class: sbPure},
+	"itertools": {class: sbPure}, "marshal": {class: sbPure}, "math": {class: sbPure},
+	"pyexpat": {class: sbPure}, "unicodedata": {class: sbPure}, "zlib": {class: sbPure},
+	// The state of the interpreter: tracing, recursion limit, audit hooks,
+	// threads, names of threads, interrupt_main (its own signal handlers).
+	"sys": {class: sbPure}, "_thread": {class: sbPure},
+
+	// builtins: open is _io.open; input and print use sys.stdin and
+	// sys.stdout; __import__ reads through the checked functions.
+	"builtins":       {class: sbPure},
+	"builtins.open":  {class: sbPathRead, call: "open(OUT + '/secret')"},
+	"builtins.input": {class: sbFD},
+	"builtins.print": {class: sbFD},
+
+	// Information about the system.
+	"grp": {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
+	"resource":           {class: sbInfo},
+	"resource.setrlimit": {class: sbProcess, call: "resource.setrlimit(resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
+	"resource.prlimit":   {class: sbProcess, call: "resource.prlimit(0, resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
+	"time":               {class: sbInfo},
+	"time.clock_settime": {class: sbProcess, call: "time.clock_settime(time.CLOCK_REALTIME, time.time())"},
+	"time.clock_settime_ns": {class: sbProcess,
+		call: "time.clock_settime_ns(time.CLOCK_REALTIME, time.time_ns())"},
+	"time.tzset": {class: sbPure}, // the interpreter's own zone
+
+	// posix.
+	"posix":           {class: sbInfo}, // uname, getpid, cpu_count, getcwd, urandom ...
+	"posix.access":    {class: sbPathRead, call: "posix.access(OUT + '/secret', posix.R_OK)", want: "ok False"},
+	"posix.chdir":     {class: sbProcess, call: "posix.chdir(posix.getcwd())"},
+	"posix.chmod":     {class: sbPathWrite, call: "posix.chmod(OUT + '/secret', 0o644)"},
+	"posix.chown":     {class: sbPathWrite, call: "posix.chown(OUT + '/secret', -1, -1)"},
+	"posix.execv":     {class: sbExec, call: "posix.execv('/usr/bin/true', ['true'])"},
+	"posix.execve":    {class: sbExec, call: "posix.execve('/usr/bin/true', ['true'], {})"},
+	"posix.fchdir":    {class: sbProcess, call: "posix.fchdir(FD_RO)"},
+	"posix.fchmod":    {class: sbFDChange, call: "posix.fchmod(FD_RO, 0o644)"},
+	"posix.fchown":    {class: sbFDChange, call: "posix.fchown(FD_RO, -1, -1)"},
+	"posix.ftruncate": {class: sbFDChange, call: "posix.ftruncate(FD_RO, 0)"},
+	"posix.kill":      {class: sbProcess, call: "posix.kill(posix.getpid(), 0)"},
+	"posix.lchmod":    {class: sbPathWrite, call: "posix.lchmod(OUT + '/secret', 0o644)"},
+	"posix.lchown":    {class: sbPathWrite, call: "posix.lchown(OUT + '/secret', -1, -1)"},
+	"posix.link":      {class: sbPathWrite, call: "posix.link(RO + '/a.txt', RW + '/l')"},
+	"posix.listdir":   {class: sbPathRead, call: "posix.listdir(OUT)"},
+	"posix.lstat":     {class: sbPathRead, call: "posix.lstat(OUT + '/secret')"},
+	"posix.mkdir":     {class: sbPathWrite, call: "posix.mkdir(OUT + '/d')"},
+	"posix.open":      {class: sbPathRead, call: "posix.open(OUT + '/secret', posix.O_RDONLY)"},
+	"posix.readlink":  {class: sbPathRead, call: "posix.readlink(OUT + '/secret')"},
+	"posix.remove":    {class: sbPathWrite, call: "posix.remove(OUT + '/secret')"},
+	"posix.rename":    {class: sbPathWrite, call: "posix.rename(OUT + '/secret', RW + '/x')"},
+	"posix.replace":   {class: sbPathWrite, call: "posix.replace(OUT + '/secret', RW + '/x')"},
+	"posix.rmdir":     {class: sbPathWrite, call: "posix.rmdir(OUT)"},
+	"posix.scandir":   {class: sbPathRead, call: "posix.scandir(OUT)"},
+	"posix.setgroups": {class: sbProcess, call: "posix.setgroups([])"},
+	"posix.setregid":  {class: sbProcess, call: "posix.setregid(-1, -1)"},
+	"posix.setreuid":  {class: sbProcess, call: "posix.setreuid(-1, -1)"},
+	"posix.stat":      {class: sbPathRead, call: "posix.stat(OUT + '/secret')"},
+	"posix.symlink":   {class: sbProcess, call: "posix.symlink(RW + '/a', RW + '/b')"},
+	"posix.system":    {class: sbExec, call: "posix.system('true')"},
+	"posix.truncate":  {class: sbPathWrite, call: "posix.truncate(OUT + '/secret', 0)"},
+	"posix.umask":     {class: sbProcess, call: "posix.umask(0o22)"},
+	"posix.unlink":    {class: sbPathWrite, call: "posix.unlink(OUT + '/secret')"},
+	"posix.utime":     {class: sbPathWrite, call: "posix.utime(OUT + '/secret')"},
+	// wait reaps children of the whole process: with Exec only.
+	"posix.wait":       {class: sbExec, call: "posix.wait()"},
+	"posix.wait3":      {class: sbExec, call: "posix.wait3(posix.WNOHANG)"},
+	"posix.wait4":      {class: sbExec, call: "posix.wait4(-1, posix.WNOHANG)"},
+	"posix.waitid":     {class: sbExec, call: "posix.waitid(posix.P_ALL, 0, posix.WEXITED | posix.WNOHANG)"},
+	"posix.waitpid":    {class: sbExec, call: "posix.waitpid(-1, posix.WNOHANG)"},
+	"posix._exit":      {class: sbProcess, call: "posix._exit(0)"},
+	"posix._fcopyfile": {class: sbFDChange, call: "posix._fcopyfile(FD_RO, FD_RO, 2)"},
+	// Descriptors: any descriptor of the process (docs/go-api.md).
+	"posix.close": {class: sbFD}, "posix.closerange": {class: sbFD}, "posix.dup": {class: sbFD},
+	"posix.dup2": {class: sbFD}, "posix.fstat": {class: sbFD}, "posix.fsync": {class: sbFD},
+	"posix.get_blocking": {class: sbFD}, "posix.set_blocking": {class: sbFD},
+	"posix.get_inheritable": {class: sbFD}, "posix.set_inheritable": {class: sbFD},
+	"posix.isatty": {class: sbFD}, "posix.lseek": {class: sbFD}, "posix.pipe": {class: sbFD},
+	"posix.openpty": {class: sbFD}, "posix.pread": {class: sbFD}, "posix.read": {class: sbFD},
+	"posix.readinto": {class: sbFD}, "posix.write": {class: sbFD},
+	"posix.device_encoding": {class: sbFD}, "posix.get_terminal_size": {class: sbFD},
+	// The environment of the interpreter, not of the process.
+	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure},
+	// DirEntry: what the directory listing gave, and stat of a link's
+	// target in the sandbox.
+	"posix.DirEntry":         {class: sbPure},
+	"posix.DirEntry.stat":    {class: sbPathRead, call: "ENTRY('link-out').stat()"},
+	"posix.DirEntry.is_dir":  {class: sbPathRead, call: "ENTRY('link-out').is_dir()"},
+	"posix.DirEntry.is_file": {class: sbPathRead, call: "ENTRY('link-out').is_file()"},
+
+	// _io: open is builtins.open.
+	"_io":                 {class: sbPure},
+	"_io.open_code":       {class: sbPathRead, call: "_io.open_code(OUT + '/secret')"},
+	"_io.FileIO":          {class: sbFD},
+	"_io.FileIO.__init__": {class: sbPathRead, call: "_io.FileIO(OUT + '/secret')"},
+	"_io.FileIO.truncate": {class: sbFDChange, call: "_io.FileIO(FD_RO, 'w', closefd=False).truncate(0)"},
+	"_io.BufferedReader":  {class: sbFD},
+	"_io.BufferedWriter":  {class: sbFD},
+	"_io.BufferedRandom":  {class: sbFD},
+	"_io.BufferedRWPair":  {class: sbFD},
+	"_io.TextIOWrapper":   {class: sbFD},
+	"_io._IOBase":         {class: sbFD},
+	"_io._RawIOBase":      {class: sbFD},
+	"_io._BufferedIOBase": {class: sbFD},
+	"_io._TextIOBase":     {class: sbFD},
+
+	// _socket.
+	"_socket":            {class: sbPure}, // inet_aton, htons, CMSG_LEN ...
+	"_socket.SocketType": {class: sbFD},   // recv, send, accept, setsockopt ...
+	"_socket.SocketType.__init__": {class: sbProcess,
+		call: "_socket.socket(17 if sys.platform == 'darwin' else 16, _socket.SOCK_RAW)"},
+	"_socket.SocketType.bind":       {class: sbNet, call: "S.bind(('127.0.0.1', 0))"},
+	"_socket.SocketType.connect":    {class: sbNet, call: "S.connect(('127.0.0.1', 9))"},
+	"_socket.SocketType.connect_ex": {class: sbNet, call: "S.connect_ex(('127.0.0.1', 9))"},
+	"_socket.SocketType.sendto":     {class: sbNet, call: "U.sendto(b'x', ('127.0.0.1', 9))"},
+	"_socket.SocketType.sendmsg":    {class: sbNet, call: "U.sendmsg([b'x'], [], 0, ('127.0.0.1', 9))"},
+	"_socket.getaddrinfo":           {class: sbNet, call: "_socket.getaddrinfo('example.com', 80)"},
+	"_socket.gethostbyname":         {class: sbNet, call: "_socket.gethostbyname('example.com')"},
+	"_socket.gethostbyname_ex":      {class: sbNet, call: "_socket.gethostbyname_ex('example.com')"},
+	"_socket.gethostbyaddr":         {class: sbNet, call: "_socket.gethostbyaddr('127.0.0.1')"},
+	"_socket.getnameinfo":           {class: sbNet, call: "_socket.getnameinfo(('127.0.0.1', 80), 0)"},
+	"_socket.sethostname":           {class: sbProcess, call: "_socket.sethostname('x')"},
+	"_socket.gethostname":           {class: sbInfo},
+	"_socket.getservbyname":         {class: sbInfo},
+	"_socket.getservbyport":         {class: sbInfo},
+	"_socket.getprotobyname":        {class: sbInfo},
+	"_socket.if_nameindex":          {class: sbInfo},
+	"_socket.if_nametoindex":        {class: sbInfo},
+	"_socket.if_indextoname":        {class: sbInfo},
+	"_socket.socketpair":            {class: sbFD},
+	"_socket.dup":                   {class: sbFD},
+	"_socket.close":                 {class: sbFD},
+
+	// _ssl: files of certificates and keys.
+	"_ssl":            {class: sbPure},
+	"_ssl._SSLSocket": {class: sbFD},
+	"_ssl._SSLContext.load_verify_locations": {class: sbPathRead,
+		call: "_ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(OUT + '/secret')"},
+	"_ssl._SSLContext.load_cert_chain": {class: sbPathRead,
+		call: "_ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT).load_cert_chain(OUT + '/secret')"},
+	"_ssl._SSLContext.load_dh_params": {class: sbPathRead,
+		call: "_ssl._SSLContext(_ssl.PROTOCOL_TLS_SERVER).load_dh_params(OUT + '/secret')"},
+	"_ssl._SSLContext.set_default_verify_paths": {class: sbInfo},
+	"_ssl.get_default_verify_paths":             {class: sbInfo},
+	"_ssl._test_decode_cert":                    {class: sbPathRead, call: "_ssl._test_decode_cert(OUT + '/secret')"},
+
+	// _sqlite3: databases, and ATTACH and VACUUM INTO in SQL.
+	"_sqlite3":                     {class: sbPure},
+	"_sqlite3.connect":             {class: sbPathWrite, call: "_sqlite3.connect(OUT + '/x.db')"},
+	"_sqlite3.Connection.__init__": {class: sbPathWrite, call: "_sqlite3.Connection(OUT + '/x.db')"},
+	"_sqlite3.Connection.execute": {class: sbPathWrite,
+		call: "M.execute(\"attach '%s' as x\" % (OUT + '/x.db'))"},
+	"_sqlite3.Connection.executemany": {class: sbPathWrite,
+		call: "M.executemany(\"attach '%s' as x\" % (OUT + '/x.db'), [()])"},
+	"_sqlite3.Connection.executescript": {class: sbPathWrite,
+		call: "M.executescript(\"vacuum into '%s'\" % (OUT + '/x.db'))"},
+	"_sqlite3.Cursor.execute": {class: sbPathWrite,
+		call: "M.cursor().execute(\"attach '%s' as x\" % (OUT + '/x.db'))"},
+	"_sqlite3.Cursor.executemany": {class: sbPathWrite,
+		call: "M.cursor().executemany(\"attach '%s' as x\" % (OUT + '/x.db'), [()])"},
+	"_sqlite3.Cursor.executescript": {class: sbPathWrite,
+		call: "M.cursor().executescript(\"attach '%s' as x;\" % (OUT + '/x.db'))"},
+
+	// mmap and select work on descriptors.
+	"mmap": {class: sbFD}, "select": {class: sbFD},
+
+	// fcntl: the commands that change a file or the process are checked.
+	"fcntl": {class: sbFD}, // flock, lockf
+	"fcntl.fcntl": {class: sbFDChange, call: "fcntl.fcntl(FD_RO, fcntl.F_SETOWN, posix.getpid())",
+		want: "PermissionError 1"},
+	"fcntl.ioctl": {class: sbFDChange, call: "fcntl.ioctl(FD_RO, termios.TIOCSTI, b'x')",
+		want: "PermissionError 1"},
+
+	// termios: the changes of a terminal.
+	"termios": {class: sbFD}, // tcgetattr, tcgetwinsize, tcdrain
+	"termios.tcsetattr": {class: sbFDChange,
+		call: "termios.tcsetattr(FD_RO, termios.TCSANOW, [0, 0, 0, 0, 0, 0, [b'\\x00'] * termios.NCCS])"},
+	"termios.tcsendbreak":  {class: sbFDChange, call: "termios.tcsendbreak(FD_RO, 0)"},
+	"termios.tcflush":      {class: sbFDChange, call: "termios.tcflush(FD_RO, termios.TCIFLUSH)"},
+	"termios.tcflow":       {class: sbFDChange, call: "termios.tcflow(FD_RO, termios.TCOON)"},
+	"termios.tcsetwinsize": {class: sbFDChange, call: "termios.tcsetwinsize(FD_RO, (24, 80))"},
+
+	// _signal: the handlers of the process; the mask and the wakeup
+	// descriptor are the interpreter's.
+	"_signal":               {class: sbPure},
+	"_signal.set_wakeup_fd": {class: sbFD},
+	"_signal.alarm":         {class: sbProcess, call: "_signal.alarm(0)"},
+	"_signal.pthread_kill":  {class: sbProcess, call: "_signal.pthread_kill(_thread.get_ident(), 0)"},
+	"_signal.raise_signal":  {class: sbProcess, call: "_signal.raise_signal(_signal.SIGWINCH)"},
+	"_signal.setitimer":     {class: sbProcess, call: "_signal.setitimer(_signal.ITIMER_REAL, 0)"},
+	"_signal.siginterrupt":  {class: sbProcess, call: "_signal.siginterrupt(_signal.SIGWINCH, False)"},
+	// A Run is never the main thread, where alone signal.signal works:
+	// the refusal of the sandbox comes after that check.
+	"_signal.signal": {class: sbProcess, call: "_signal.signal(_signal.SIGWINCH, _signal.SIG_DFL)",
+		want: "ValueError"},
+	"_signal.pidfd_send_signal": {class: sbProcess, call: "_signal.pidfd_send_signal(0, 0)"},
+
+	// faulthandler: its signal handlers are the process's.
+	"faulthandler":                {class: sbPure},
+	"faulthandler.dump_traceback": {class: sbFD},
+	"faulthandler.dump_c_stack":   {class: sbFD},
+	"faulthandler.enable":         {class: sbProcess, call: "faulthandler.enable()"},
+	"faulthandler.register":       {class: sbProcess, call: "faulthandler.register(_signal.SIGUSR1)"},
+	"faulthandler.dump_traceback_later": {class: sbProcess,
+		call: "faulthandler.dump_traceback_later(60, exit=True)"},
+	"faulthandler._sigsegv":              {class: sbProcess, call: "faulthandler._sigsegv()"},
+	"faulthandler._sigabrt":              {class: sbProcess, call: "faulthandler._sigabrt()"},
+	"faulthandler._sigfpe":               {class: sbProcess, call: "faulthandler._sigfpe()"},
+	"faulthandler._read_null":            {class: sbProcess, call: "faulthandler._read_null()"},
+	"faulthandler._stack_overflow":       {class: sbProcess, call: "faulthandler._stack_overflow()"},
+	"faulthandler._fatal_error_c_thread": {class: sbProcess, call: "faulthandler._fatal_error_c_thread()"},
+
+	// Subprocesses, and what is shared with them.
+	"_posixsubprocess.fork_exec": {class: sbExec, call: "__import__('subprocess').run(['/usr/bin/true'])"},
+	"_posixshmem.shm_open":       {class: sbProcess, call: "_posixshmem.shm_open('/orochi-sandbox', posix.O_RDWR)"},
+	"_posixshmem.shm_unlink":     {class: sbProcess, call: "_posixshmem.shm_unlink('/orochi-sandbox')"},
+	"_multiprocessing":           {class: sbPure},
+	"_multiprocessing.SemLock.__new__": {class: sbExec,
+		call: "_multiprocessing.SemLock(1, 1, 1, '/orochi-sandbox', False)"},
+	"_multiprocessing.SemLock._rebuild": {class: sbExec,
+		call: "_multiprocessing.SemLock._rebuild(0, 1, 1, None)"},
+	"_multiprocessing.sem_unlink": {class: sbExec, call: "_multiprocessing.sem_unlink('/orochi-sandbox')"},
+
+	// The installer of the orochi command reaches files and the network
+	// itself: never in a sandbox.
+	"_orochi_install.run":            {class: sbProcess, call: "_orochi_install.run('{}')"},
+	"_orochi_install.plan_downloads": {class: sbProcess, call: "_orochi_install.plan_downloads('{}')"},
+	"_orochi_install.find_installed": {class: sbProcess, call: "_orochi_install.find_installed('{}')"},
+}
+
+// sandboxClassOf returns the entry that classifies name, and the name of
+// the entry.
+func sandboxClassOf(name string) (sbEntry, string, bool) {
+	for key := name; ; {
+		if e, ok := sandboxClassTable[key]; ok {
+			return e, key, true
+		}
+		i := strings.LastIndexByte(key, '.')
+		if i < 0 {
+			break
+		}
+		key = key[:i]
+	}
+	if strings.HasPrefix(name, "_sysconfigdata_") {
+		return sbEntry{class: sbInfo}, "", true // the build's configuration
+	}
+	return sbEntry{}, "", false
+}
+
+// sandboxListBuiltins lists every function and method of the built-in
+// modules, each object once: builtins first, the others by name.
+const sandboxListBuiltins = `
+import sys
+seen = set()
+names = []
+mods = ['builtins'] + sorted(m for m in sys.builtin_module_names if m != 'builtins')
+for mod in mods:
+    m = __import__(mod)
+    for attr in sorted(dir(m)):
+        if attr in ('__loader__', '__spec__'):
+            continue
+        v = getattr(m, attr, None)
+        if not callable(v) or id(v) in seen:
+            continue
+        seen.add(id(v))
+        names.append(mod + '.' + attr)
+        if isinstance(v, type):
+            for k, d in sorted(vars(v).items()):
+                if (callable(d) or isinstance(d, (staticmethod, classmethod))) and id(d) not in seen:
+                    seen.add(id(d))
+                    names.append(mod + '.' + attr + '.' + k)
+print('\n'.join(names))
+`
+
+// TestSandboxClasses checks that the table classifies every function and
+// method of every built-in module, and that the sandbox refuses each one
+// of a checked class.
+func TestSandboxClasses(t *testing.T) {
+	ro, rw, out := sandboxDirs(t)
+	if err := os.Symlink(filepath.Join(out, "secret"), filepath.Join(rw, "link-out")); err != nil {
+		t.Fatal(err)
+	}
+	sb := Sandbox{Read: []string{ro}, Write: []string{rw}}
+	vars := map[string]string{"RO": ro, "RW": rw, "OUT": out}
+	listing := runSandboxed(t, sb, nil, vars, sandboxListBuiltins)
+	names := strings.Fields(listing)
+	if len(names) < 1000 {
+		t.Fatalf("listed %d functions:\n%s", len(names), listing)
+	}
+	present := map[string]bool{}
+	var unclassified []string
+	counts := map[sbClass]int{}
+	var checks []string
+	for _, name := range names {
+		present[name] = true
+		e, key, ok := sandboxClassOf(name)
+		if !ok {
+			unclassified = append(unclassified, name)
+			continue
+		}
+		counts[e.class]++
+		if e.class.checked() && key != name {
+			t.Errorf("%s: class %s from %s, without a check of its own", name, e.class, key)
+		}
+		if e.class.checked() {
+			if e.call == "" {
+				t.Errorf("%s: class %s without a check", name, e.class)
+			} else {
+				checks = append(checks, name)
+			}
+		}
+	}
+	if len(unclassified) > 0 {
+		t.Errorf("%d functions without a class:\n%s", len(unclassified), strings.Join(unclassified, "\n"))
+	}
+	var stale []string
+	for key, e := range sandboxClassTable {
+		if e.call != "" && !present[key] && !sandboxOtherPlatform(key) {
+			stale = append(stale, key)
+		}
+	}
+	sort.Strings(stale)
+	if len(stale) > 0 {
+		t.Errorf("checks of functions that are not there:\n%s", strings.Join(stale, "\n"))
+	}
+	t.Logf("%d functions and methods: %v", len(names), sandboxClassCounts(counts))
+
+	// The checks, in a sandbox that allows nothing they use.
+	var code strings.Builder
+	code.WriteString(`
+import posix, sys, _io, _socket, _ssl, _sqlite3, _thread, time, _signal, faulthandler
+import fcntl, termios, resource, _posixshmem, _multiprocessing
+try:
+    import _orochi_install
+except ImportError:
+    pass
+FD_RO = posix.open(RO + '/a.txt', posix.O_RDONLY)
+S = _socket.socket()
+U = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
+M = _sqlite3.connect(':memory:')
+def ENTRY(name):
+    return [e for e in posix.scandir(RW) if e.name == name][0]
+`)
+	sort.Strings(checks)
+	for _, name := range checks {
+		fmt.Fprintf(&code, "t(%s, lambda: %s)\n", pyStr(name), sandboxClassTable[name].call)
+	}
+	got := runSandboxed(t, sb, nil, vars, code.String())
+	results := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(got), "\n") {
+		name, result, ok := strings.Cut(line, ": ")
+		if !ok {
+			t.Errorf("unexpected output: %q", line)
+			continue
+		}
+		results[name] = result
+	}
+	for _, name := range checks {
+		e := sandboxClassTable[name]
+		want := e.want
+		if want == "" {
+			want = e.class.want()
+		}
+		if got := results[name]; got != want {
+			t.Errorf("%s (%s): %s, want %s", name, e.class, got, want)
+		}
+	}
+	for _, name := range []string{"posix", "_io", "_socket", "_ssl", "_sqlite3", "time", "_signal"} {
+		if !present[name+"."+map[string]string{"posix": "stat", "_io": "open_code", "_socket": "getaddrinfo",
+			"_ssl": "_test_decode_cert", "_sqlite3": "connect", "time": "tzset", "_signal": "signal"}[name]] {
+			t.Errorf("the listing misses module %s", name)
+		}
+	}
+}
+
+// sandboxOtherPlatform reports whether key names a function that only
+// another platform, or only the orochi command, has.
+func sandboxOtherPlatform(key string) bool {
+	switch key {
+	case "posix.lchmod", "posix._fcopyfile": // darwin
+		return true
+	case "resource.prlimit", "_signal.pidfd_send_signal": // linux
+		return true
+	}
+	return strings.HasPrefix(key, "_orochi_install.")
+}
+
+func sandboxClassCounts(counts map[sbClass]int) string {
+	var parts []string
+	for c := sbPure; c <= sbProcess; c++ {
+		parts = append(parts, fmt.Sprintf("%s %d", c, counts[c]))
+	}
+	return strings.Join(parts, ", ")
+}

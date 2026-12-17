@@ -1165,6 +1165,67 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
 - Host functions are `builtin_function_or_method` objects whose `MlMeth` calls the Go function
   with the call's own `ThreadState`; host modules are entries of `PyImport_Inittab`.
 
+### The sandbox
+
+`Options.Sandbox` (docs/go-api.md, "Sandbox") has no counterpart in CPython. It is enforced in
+orochi's own Go code at each point where an interpreter reaches the operating system, not with
+audit hooks: CPython raises no event for some operations (`os.stat`), and a hook sees a path
+string that a symbolic link can redirect between the check and the use. orochi loads no native
+code, so these points are all the ways Python code has to the system; Go code (host functions)
+is outside it.
+
+- **One pointer per interpreter.** `NewSandbox` (`internal/vm/sandbox.go`) resolves the entries
+  once, and `Interpreter.sandbox` holds the result from before the first Python code runs. Each
+  checked point reads it once, so an interpreter without a sandbox pays a nil test; the SQLite
+  hooks, which are the process's, read one atomic counter of the sandboxes alive. A denial is an
+  errno with a flag bit (`sandboxErrnoFlag`) that `PyErr_SetFromErrno` and its relatives turn
+  into a `PermissionError` whose `strerror` says that the sandbox refused.
+- **Files** (`sandbox_unix.go`). Each entry is opened as a directory descriptor. A path is made
+  absolute, the longest entry that begins it chooses the root, and the rest is resolved by the
+  walk of Go's `os.Root`: each component opened with `openat` and `O_NOFOLLOW` from the one
+  before, links read and spliced in, `..` handled by starting over from the root, and the
+  operation done with the `*at` function on the last component relative to its directory, with
+  `AT_SYMLINK_NOFOLLOW` or `O_NOFOLLOW`. A link or `..` that leaves the entry ends the walk, and
+  the path it leads to is resolved again as a path of its own, refused unless an entry holds it.
+  Entries of both kinds nested in each other are told apart by the device and inode of each
+  directory that the walk opens. `dir_fd` is refused (the `*at` functions leave
+  `_have_functions`): a descriptor of a directory would be a root of its own. A change through a
+  descriptor looks up the descriptor's current path (`F_GETPATH`, `/proc/self/fd`) and refuses
+  when it cannot.
+- **Network** (`sandbox_net.go`, `sandbox_socket.go`). A socket's family and type are checked when
+  it is made, or adopted from a descriptor (with the descriptor's own family and type). Every
+  address that a socket method takes goes through `getsockaddrarg`, so the check sits in a wrapper
+  around it, after parsing, for `bind`, `connect`, `connect_ex`, `sendto` and `sendmsg`. Names are
+  checked where they are resolved (`setipaddr`, `getaddrinfo`, `gethostbyname_ex`), and the
+  addresses they resolve to are recorded in the sandbox, for the ports of the name's entry; this is
+  the only state of a sandbox that changes. An `AF_UNIX` path is resolved by the file walk. For
+  `connect`, `sendto` and `sendmsg` on Linux the socket is then pinned with an `O_PATH` descriptor
+  and the kernel is given `/proc/self/fd/N`, so the check and the use see one file; `bind`, which
+  makes the file, and darwin, which has no such path, check and then use.
+- **SQLite** (`sqlite3sandbox.go`, `sqlite3sandbox_unix.go`). `connect` checks the database's
+  name with a port of `sqlite3ParseUri`. Beyond the files it names, SQLite opens journals,
+  write-ahead logs and attached databases itself, so orochi replaces the entries of the system
+  call table of modernc's unix VFS (`xSetSystemCall`: `open`, `access`, `stat`, `lstat`,
+  `readlink`, `unlink`, `mkdir`, `rmdir`) with functions that find the interpreter of the calling
+  thread from its C thread state and run the call through the walk. The table is the process's;
+  it is installed at the first `connect` of any interpreter and passes the calls of the threads of
+  interpreters without a sandbox through. SQLite's temporary files (`etilqs_*`, created with
+  `O_EXCL` in its temporary directory) are let through. An authorizer that `set_authorizer`
+  chains after, and cannot remove, checks `ATTACH` (and the internal `ATTACH` of `VACUUM INTO`)
+  and refuses the pragmas that change the process.
+- **Processes.** Without `Exec`, the functions that start processes or wait for them refuse.
+  The operations that change the whole process are refused always (`sandboxForbid`); the
+  environment is the interpreter's own copy (`posix_setenv`).
+- **Subinterpreters.** Python code cannot make interpreters yet. When `_interpreters` lands, an
+  interpreter made from a sandboxed one must share its sandbox (`Sandbox.Retain`, and `Release`
+  when it is finalized) before it runs any code, and the classification test must classify the
+  new module.
+- **Completeness.** `TestSandboxClasses` (`sandbox_classes_test.go`) lists every function and
+  method of the built-in modules and their types in an interpreter, and fails for one without a
+  class in its table; for each function of a checked class it calls it in a sandbox and expects
+  the refusal. A new built-in function therefore needs a decision. It lists callables only: a
+  property that reaches the system (`SSLContext.keylog_filename`) is tested on its own.
+
 ## Testing
 
 - **Differential tests against CPython 3.14.6** (`/opt/homebrew/bin/python3`, or

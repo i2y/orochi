@@ -1953,6 +1953,15 @@ func fdopendir(ts *ThreadState, fd int) *posix_DIR {
 		ts.errno = ENOTDIR
 		return nil
 	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a Read entry for the directory that fd names now, as
+		// for a listing by path: the descriptor may be the host's
+		// (sandbox.go).
+		if err := sb.CheckFdRead(fd); err != nil {
+			ts.errno = posix_errno(err)
+			return nil
+		}
+	}
 	if fdopendir_check(ts, fd) < 0 {
 		return nil
 	}
@@ -3738,17 +3747,14 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 	path := PyBytes_AS_STRING(ub)
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a Read entry (sandbox.go). An entry of scandir(fd) is
-		// in the directory of the descriptor; a link it is is followed
-		// in the sandbox, from the directory's current path.
+		// in the directory that the descriptor names now, which the code
+		// may have replaced with dup2 since the listing.
 		_save := PyEval_SaveThread(ts)
 		if self.dir_fd != DEFAULT_DIR_FD {
-			result = posix_result(ts, unix.Fstatat(self.dir_fd, path, &st, unix.AT_SYMLINK_NOFOLLOW))
-			if result == 0 && follow_symlinks != 0 && st.Mode&unix.S_IFMT == unix.S_IFLNK {
-				if dir, ok := sbFdPath(self.dir_fd); ok {
-					result = posix_result(ts, sb.Stat(dir+"/"+path, true, &st))
-				} else {
-					result = posix_result(ts, errSandboxDenied)
-				}
+			if dir, ok := sbFdPath(self.dir_fd); ok {
+				result = posix_result(ts, sb.Stat(dir+"/"+path, follow_symlinks != 0, &st))
+			} else {
+				result = posix_result(ts, errSandboxDenied)
 			}
 		} else {
 			result = posix_result(ts, sb.Stat(path, follow_symlinks != 0, &st))
@@ -7084,7 +7090,8 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 	for _, trace := range have_functions {
 		if ts.interp.sandbox != nil && sandbox_at_functions[trace.label] {
 			// orochi: an interpreter with a sandbox has no *at
-			// functions (sandbox.go), so os.supports_dir_fd is empty.
+			// functions (sandbox.go), so os.supports_dir_fd holds only
+			// lstat, which os.py adds for HAVE_LSTAT.
 			continue
 		}
 		unicode := PyUnicode_DecodeASCII(ts, trace.label, cstring{})

@@ -62,6 +62,10 @@ func jsonResult(ts *vm.ThreadState, v any) vm.Value {
 }
 
 func findInstalled(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
+	if vm.SandboxRefuses(ts) {
+		// The installer reads and writes files and the network itself.
+		return vm.NULL
+	}
 	s, ok := jsonArg(ts, arg)
 	if !ok {
 		return vm.NULL
@@ -82,6 +86,10 @@ func findInstalled(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
 }
 
 func planDownloads(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
+	if vm.SandboxRefuses(ts) {
+		// The installer reads and writes files and the network itself.
+		return vm.NULL
+	}
 	s, ok := jsonArg(ts, arg)
 	if !ok {
 		return vm.NULL
@@ -101,6 +109,10 @@ func planDownloads(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
 }
 
 func run(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
+	if vm.SandboxRefuses(ts) {
+		// The installer reads and writes files and the network itself.
+		return vm.NULL
+	}
 	s, ok := jsonArg(ts, arg)
 	if !ok {
 		return vm.NULL

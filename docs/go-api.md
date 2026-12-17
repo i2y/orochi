@@ -105,8 +105,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - `Stdin`, `Stdout`, `Stderr`;
   - `Args` (`sys.argv`), `Env` (`os.environ`), `Path` (`sys.path` entries);
   - `Stdlib` (an `fs.FS` of the standard library), `Modules` (host modules) and `Site`;
-  - `CancelGrace` and `MaxSteps` (see "Cancellation and budgets") and `Audit` (see "Audit
-    events").
+  - `CancelGrace` and `MaxSteps` (see "Cancellation and budgets"), `Audit` (see "Audit events")
+    and `Sandbox` (see "Sandbox").
   - Isolated by default, as `python -I`: no PYTHON* variables, no user site directory, an
     empty environment unless `Env` gives one, and no host paths unless `Path` names them.
 
@@ -461,8 +461,162 @@ opts.Audit = func(t *orochi.Thread, event string, args []orochi.Object) error {
 
 It lets a host log what the code it runs does, and deny it: writing files, reaching the network,
 starting processes. It is not a sandbox by itself: CPython raises no event for some operations,
-such as `os.stat`, `os.access` and the reading of `os.environ`, so they cannot be denied. Run
-untrusted code in a separate process, under the limits of the operating system.
+such as `os.stat`, `os.access` and the reading of `os.environ`, so they cannot be denied. For that,
+see "Sandbox".
+
+### Sandbox
+
+`Options.Sandbox` is an allow-list of the files, network hosts and subprocesses that the Python
+code of an interpreter may reach, as Deno's `--allow-read`, `--allow-write`, `--allow-net` and
+`--allow-run` are. It is checked in orochi's own Go code where the interpreter reaches the
+operating system (`posix`, `_io`, `socket`, `ssl`, `sqlite3`, `_posixsubprocess` and the modules
+that change the whole process), from the interpreter's first line (`encodings`, `site`) on.
+orochi loads no native code (no `ctypes`, no C extensions), so Python code has no other way to
+the system.
+
+```go
+type Sandbox struct {
+    Read  []string // files and directories the code may read
+    Write []string // files and directories it may change (and read)
+    Net   []string // "host", "host:port", "*.example.com", "ip", "ip:port", "[ipv6]:port", "cidr", "cidr:port"
+    Exec  bool     // subprocesses and exec
+}
+```
+
+```go
+work, err := os.MkdirTemp("", "task")
+...
+interp, err := orochi.New(orochi.Options{
+    Stdlib: stdlib.FS,
+    Env:    []string{"TMPDIR=" + work}, // tempfile writes where the code may write
+    Sandbox: &orochi.Sandbox{
+        Read:  []string{"./data"},
+        Write: []string{work},
+        Net:   []string{"api.example.com:443"},
+    },
+})
+```
+
+- `New` resolves each `Read` and `Write` entry once (an absolute path, its symbolic links
+  evaluated) and fails for one that does not exist, for a `Net` entry it cannot parse, and on
+  Windows, where the sandbox is not implemented: it never runs code under a sandbox it does not
+  enforce. A path under several entries has the rights of the longest: `Write: ["/data"]` with
+  `Read: ["/data/ro"]` makes `/data/ro` read-only.
+- A refusal raises `PermissionError`: errno `EACCES` for what the entries do not grant, `EPERM`
+  for what a sandbox never allows; the path, if there is one, as `filename`, and a `strerror`
+  that says the sandbox refused ("Permission denied by the sandbox"). Nothing else changes: with
+  `Sandbox` nil, each check is one nil test.
+
+Files:
+
+- A path is resolved component by component from the entry that holds it, each component
+  opened relative to its directory without following links, as Go's `os.Root` does. A symbolic
+  link is followed inside the sandbox, and `..` too; one that leads out of the entries is refused
+  wherever it is, so a link swapped in during the call cannot redirect it. Paths outside the
+  entries that lead into one (`/tmp` to `/private/tmp`) are resolved too.
+- Read: `open` without the flags that write or create, `os.stat`, `os.lstat`, `os.access` (which
+  returns False), `os.listdir`, `os.scandir`, `os.readlink`, `io.open_code` and the imports.
+  `os.listdir` and `os.scandir` of a descriptor need a Read entry for the directory it names,
+  and so does `DirEntry.stat` of their entries.
+  Write: `open` for writing or creating, `os.mkdir`, `os.rmdir`, `os.unlink`, `os.remove`,
+  `os.truncate`, `os.chmod`, `os.chown`, `os.utime`, and for both paths `os.rename`,
+  `os.replace` and `os.link` (whose source needs a Write entry too, so that no read-only file is
+  linked into a writable directory). Never: `os.symlink`, `os.chdir`, `os.fchdir`.
+- `dir_fd` is not available: it raises `NotImplementedError`, the `*at` functions are not in
+  `os._have_functions`, and so `shutil.rmtree` uses paths. (`os.supports_dir_fd` still holds
+  `os.lstat`, which `os.py` adds for `HAVE_LSTAT`.)
+- A change through a descriptor (`os.fchmod`, `os.fchown`, `os.ftruncate`, `FileIO.truncate`,
+  `os.utime` of a descriptor, `fcntl` and `ioctl` commands that change a file, the changes of
+  `termios`) needs a Write entry for the file that the descriptor names when it is made
+  (`F_GETPATH` on darwin, `/proc/self/fd` on Linux), and is refused when that path is not known.
+  The `fcntl` and `ioctl` commands that act on other processes or terminals (`F_SETOWN`,
+  `TIOCSTI`, ...) are never allowed.
+- `os.devnull` may be read and written without an entry. `/dev/fd/N` and `/proc/self/...` are
+  paths like the others.
+- Imports read the directories and zip files of `sys.path` that Read entries cover; the others
+  are as empty ones. The standard library of `Options.Stdlib` is read by the host; a sandboxed
+  interpreter never writes its cache of compiled modules.
+- `sqlite3.connect` needs a Write entry for the database and its directory, where SQLite makes
+  its journals, or a Read entry with a `mode=ro` URI; `":memory:"` and `""` need nothing. A URI
+  with a `vfs` parameter or `cache=shared`, which reach the databases of other connections of the
+  process, is never allowed. `ATTACH` and `VACUUM INTO` follow the same rules, checked by an
+  authorizer that `set_authorizer` cannot remove (it adds its callback after it), and `ATTACH`
+  of a name SQLite knows only when it runs (`ATTACH ? AS x`) is refused. Every file that SQLite
+  opens, makes, looks at or removes, journals and write-ahead logs too, goes through the same
+  resolution: orochi replaces the system calls of SQLite's unix VFS. The pragmas that change the
+  process (`temp_store_directory`, `soft_heap_limit`, `hard_heap_limit`) are refused.
+- `ssl`: `load_verify_locations` (its `cafile`, and its `capath` directories with the files
+  later read from them), `load_cert_chain` and `load_dh_params` need Read entries, and
+  `keylog_filename` a Write entry. `set_default_verify_paths` and `create_default_context` read
+  the system's certificates, which need none.
+
+Network:
+
+- Sockets are `AF_INET`, `AF_INET6` and `AF_UNIX`, of the types `SOCK_STREAM`, `SOCK_DGRAM` and
+  `SOCK_SEQPACKET`; others raise `EPERM` (a raw socket, which needs privileges, would see the
+  packets of other connections). So must be a socket made from a descriptor
+  (`socket.socket(fileno=...)`, `socket.fromfd`). `socketpair` is allowed.
+- `connect`, `connect_ex`, `sendto` and `sendmsg` to an internet address need a Net entry that
+  holds the address and, if the entry has a port, the port. So does `bind`, where port 0 needs
+  an entry without a port. `accept`, and `send` and `recv` on a connected socket, need nothing.
+- A name resolution reaches the network: `getaddrinfo`, `gethostbyname`, `gethostbyname_ex`
+  and the methods given a host name need a Net entry for the name (the same name in any case, or
+  `*.example.com` for the names under `example.com`). The addresses the name resolves to become
+  allowed, for the ports of its entry. A numeric host needs no resolution. `gethostbyaddr`, and
+  `getnameinfo` without `NI_NUMERICHOST`, need an entry for the address.
+- An `AF_UNIX` path needs a Write entry, as a file does: `bind` makes it, and `connect`,
+  `sendto` and `sendmsg` reach the socket there, following links in the sandbox. Linux's
+  abstract names are never allowed.
+
+Processes:
+
+- Without `Exec`, `subprocess`, `os.system`, `os.execv` and `os.execve` are refused, and so are
+  `os.wait`, `os.waitpid` and the other waits, which reap the children of the whole process, and
+  `multiprocessing`'s semaphores. A child process is not sandboxed.
+- Never allowed, as they change the whole process: `os.kill`, `signal.pthread_kill`,
+  `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`, `signal.siginterrupt`,
+  `signal.alarm`, `signal.setitimer`, `faulthandler.enable`, `faulthandler.register`,
+  `faulthandler.dump_traceback_later(exit=True)`, `os._exit`, `os.setreuid`, `os.setregid`,
+  `os.setgroups`, `os.umask`, `resource.setrlimit`, `resource.prlimit`, `time.clock_settime`,
+  `socket.sethostname`, `_posixshmem.shm_open` and `shm_unlink`.
+- Allowed: the environment, which is the interpreter's own (`os.environ`, `os.putenv`);
+  `time.tzset`, whose zone is the interpreter's; `signal.pthread_sigmask`, `signal.sigwait` and
+  `signal.set_wakeup_fd`, which are the interpreter's; and information about the system: `os.uname`,
+  `os.cpu_count`, `os.getpid`, `os.getuid` and the other ids, `os.getcwd`, `os.getloadavg`,
+  `os.sysconf`, `os.urandom`, `socket.gethostname`, `pwd`, `grp`, the resolver's files
+  (`/etc/services`, `/etc/protocols`), and the time zone files of the system.
+
+`TestSandboxClasses` lists the 3,486 functions and methods of the built-in modules: each has a
+class (pure, information, descriptor, path read, path write, descriptor change, network,
+subprocess, process), and the test calls each one of a checked class in a sandbox and expects the
+refusal.
+
+What the sandbox does not cover:
+
+- Go code: host functions and modules, `Options.Audit`, the files of `Options.Stdlib`, the file
+  that `RunFile` runs (the host opens it), and `Thread.Detach`.
+- The descriptors of the process: `os.read`, `os.write`, `os.close`, `os.dup2` and the others
+  take any descriptor number, those of the host included (0, 1 and 2, and files and sockets that
+  Go code opened), and `signal.set_wakeup_fd` writes to the one it is given. Only the changes
+  listed above, and the listing of a directory, are checked.
+- SQLite's temporary files, which it makes in the temporary directory of the process (its
+  `TMPDIR`, which the host sets).
+- What another process does: a hard link from an entry to a file outside that already exists, a
+  bind mount, or a directory that another process moves out of an entry while a call runs.
+  `AF_UNIX` `bind`, and `connect` on darwin, check the path and then give it to the kernel, so a
+  link that the code renames into place between the two is followed (a link it cannot make: it
+  needs one that already exists in a Write entry, pointing out).
+- `setsockopt`: joining a multicast group is not checked.
+- Resources: time, memory, disk space, threads, descriptors (see "Cancellation and budgets").
+- Information about the system, as listed above, and whether a link outside the entries leads
+  into one.
+
+An interpreter can only be sandboxed when it is made; a sandbox cannot be lifted. Code that the
+host does not trust should still run in a process of its own under the operating system's
+isolation (containers, seccomp and Landlock on Linux, `sandbox-exec` on macOS) and its resource
+limits: they cover Go code and every descriptor, and do not depend on orochi being right. The
+sandbox gives an embedding a narrower interpreter in its own process, whose refusals are Python
+exceptions the code can handle.
 
 ### Standard library and start-up
 
@@ -495,6 +649,7 @@ untrusted code in a separate process, under the limits of the operating system.
   makes them with `New`, and each has its own GIL, as PEP 684's interpreters do.
 - No budget of stack depth and no memory budget for each interpreter, and Go code is neither
   interrupted by a cancellation nor counted by the step budget (see "Cancellation and budgets").
+- No sandbox on Windows: `New` fails there when `Options.Sandbox` is set.
 - No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
 
 ## Design choices
@@ -560,7 +715,8 @@ not seen by another. The following are the process's: what one interpreter does 
 does for all.
 
 - **The operating system's state of the process.** `os.chdir`, `os.umask` and
-  `resource.setrlimit` change the process. So do `os.putenv` and `os.unsetenv` (which
+  `resource.setrlimit` change the process (a sandboxed interpreter cannot call them; see
+  "Sandbox"). So do `os.putenv` and `os.unsetenv` (which
   assignments to `os.environ` call) to its environment, though each interpreter's `os.environ`
   is a copy of its own, made when it starts. The working directory is one per process: an
   interpreter that changes it changes what relative paths mean in the others. File descriptors are the process's, standard input,

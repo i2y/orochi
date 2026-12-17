@@ -13,7 +13,9 @@
 // opened with openat and O_NOFOLLOW from the one before; a symbolic link
 // is read and its target spliced into the rest of the path; ".." starts
 // over from the root with the components it removes gone. A link or ".."
-// that leads out of the root, and an absolute link, is refused. The
+// that leads out of the root, and an absolute link, ends the walk there:
+// the path it leads to is resolved again from the start, as a path of its
+// own, and so is refused unless an entry holds it (walk). The
 // operation itself is the *at function of the last component, relative to
 // the descriptor of the directory that holds it, with AT_SYMLINK_NOFOLLOW
 // (or O_NOFOLLOW) wherever the function takes it: a link put in place of
@@ -1059,7 +1061,18 @@ func (sb *Sandbox) Truncate(path string, length int64) error {
 // (fchmod, fchown, futimens, ftruncate): the file's current path must be
 // in a Write entry and name that file still. It fails when the path
 // cannot be found.
-func (sb *Sandbox) CheckFdChange(fd int) error {
+func (sb *Sandbox) CheckFdChange(fd int) error { return sb.checkFd(fd, sbWrite) }
+
+// CheckFdRead is the check of a listing of the directory of the
+// descriptor fd (listdir and scandir of a descriptor): its current path
+// must be in a Read entry and name that directory still, as for a listing
+// by path. The descriptor may be one that the code did not open: the
+// host's, or the sandbox's own of the directory that holds an entry.
+func (sb *Sandbox) CheckFdRead(fd int) error { return sb.checkFd(fd, sbRead) }
+
+// checkFd checks that the current path of the file of fd is where the
+// sandbox allows need.
+func (sb *Sandbox) checkFd(fd int, need sbPerm) error {
 	var fst unix.Stat_t
 	if err := unix.Fstat(fd, &fst); err != nil {
 		return err
@@ -1069,7 +1082,7 @@ func (sb *Sandbox) CheckFdChange(fd int) error {
 		return errSandboxDenied
 	}
 	err := sb.walk(path, 0, func(at *sbAt) error {
-		if err := sbNeed(at.perm, sbWrite); err != nil {
+		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
 		var st unix.Stat_t
@@ -1172,4 +1185,33 @@ func (sb *Sandbox) openFile(path string) (*os.File, error) {
 func (sb *Sandbox) exists(path string, follow bool) error {
 	var st unix.Stat_t
 	return sb.Stat(path, follow, &st)
+}
+
+// SQLiteFile checks a database file before SQLite opens it for a
+// connection, ATTACH or VACUUM INTO (sqlite3sandbox.go): a Read entry for
+// the file when write is false (mode=ro), else a Write entry for the file
+// and for the directory that holds it, where SQLite makes its journals.
+// Links are followed in the sandbox, as SQLite resolves them.
+func (sb *Sandbox) SQLiteFile(path string, write bool) error {
+	need := sbRead
+	if write {
+		need = sbWrite
+	}
+	dir := ""
+	err := sb.walk(path, sbFollow, func(at *sbAt) error {
+		if err := sbNeed(at.perm, need); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, true); err != nil && err != unix.ENOENT {
+			return err
+		}
+		dir = filepath.Dir(at.physical())
+		return nil
+	})
+	if err != nil || !write {
+		return err
+	}
+	return sb.walk(dir, sbFollow, func(at *sbAt) error {
+		return sbNeed(at.perm, sbWrite)
+	})
 }

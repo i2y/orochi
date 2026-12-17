@@ -442,6 +442,10 @@ func signal_pidfd_send_signal_impl(ts *ThreadState, module Value, pidfd int, sig
 		PyErr_SetString(ts, PyExc_TypeError, "siginfo must be None")
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: as os.kill, never in a sandbox (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	// orochi: a signal that the process sends itself counts as received
 	// before the call returns, as with os.kill (sighub_kill).
 	if err := sighub_kill(signalnum, pidfd_self(pidfd, flags), func() error {

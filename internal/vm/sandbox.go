@@ -19,8 +19,14 @@
 //     O_NOFOLLOW walk of Go's os.Root, so that a symbolic link or ".."
 //     cannot lead out of it, and a change to a file through a descriptor
 //     needs a Write entry for the file's current path;
-//   - network (sandbox_net.go): the addresses of socket's methods, the
-//     names that are resolved, and the families of new sockets;
+//   - SQLite (sqlite3sandbox.go, sqlite3sandbox_unix.go): the system
+//     calls of SQLite's unix VFS are replaced, so that each file it opens,
+//     makes, looks at or removes goes through the same walk, and an
+//     authorizer that Python code cannot remove checks ATTACH and VACUUM
+//     INTO and the pragmas that change the process;
+//   - network (sandbox_net.go, sandbox_socket.go): the addresses of
+//     socket's methods, the names that are resolved, and the families and
+//     types of sockets;
 //   - processes: Exec allows exec, system and fork_exec; the operations
 //     that change the whole process (signals to processes, ids, limits,
 //     the working directory, umask, the clock, the host name) are always
@@ -82,7 +88,21 @@ func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
 		return nil, err
 	}
 	sb.refs.Store(1)
+	sandboxLive.Add(1)
 	return sb, nil
+}
+
+// sandboxLive is the number of sandboxes in use in the process: the hooks
+// that every interpreter passes through (SQLite's system calls,
+// sqlite3sandbox_unix.go) look for the caller's sandbox only when there is
+// one.
+var sandboxLive atomic.Int32
+
+// sandboxSQLiteDenial is a refusal of the sandbox's SQLite authorizer
+// (sqlite3sandbox.go), which the error of the statement reports.
+type sandboxSQLiteDenial struct {
+	err  error
+	name string // the file, or ""
 }
 
 // Retain adds a user of sb: a subinterpreter made from an interpreter
@@ -95,6 +115,7 @@ func (sb *Sandbox) Retain() { sb.refs.Add(1) }
 func (sb *Sandbox) Release() {
 	if sb.refs.Add(-1) == 0 {
 		sb.files.close()
+		sandboxLive.Add(-1)
 	}
 }
 
@@ -242,6 +263,19 @@ func sandboxDeniesFdChange(ts *ThreadState, fd int, class int) bool {
 		return true
 	}
 	return false
+}
+
+// SandboxRefuses raises the PermissionError (EPERM) of an operation that a
+// sandboxed interpreter never allows, and returns true, when the
+// interpreter of ts has a sandbox: for the built-in modules of other
+// packages that reach the system without these checks (the installer of
+// the orochi command).
+func SandboxRefuses(ts *ThreadState) bool {
+	if ts.interp.sandbox == nil {
+		return false
+	}
+	sandboxForbid(ts)
+	return true
 }
 
 // AllowsExec reports whether the sandbox allows subprocesses and exec.
