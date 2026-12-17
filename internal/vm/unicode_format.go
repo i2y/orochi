@@ -171,7 +171,7 @@ func _PyUnicodeWriter_PrepareInternal(ts *ThreadState, writer *PyUnicodeWriter, 
 			return -1
 		}
 		writer.buffer = buffer
-		writer.capacity = newlen
+		writer.capacity = writerCapacity(buffer, newlen)
 	} else if newlen > writer.size {
 		if writer.overallocate && newlen <= (maxSsize-newlen/OVERALLOCATE_FACTOR) {
 			// overallocate to limit the number of realloc()
@@ -225,8 +225,20 @@ func writerNewBuffer(ts *ThreadState, writer *PyUnicodeWriter, newlen int, maxch
 	if capacity != newlen {
 		buffer.data = buffer.data[:newlen*int(buffer.kind)]
 	}
-	writer.capacity = capacity
+	writer.capacity = writerCapacity(buffer, capacity)
 	return buffer
+}
+
+// writerCapacity returns the number of code points that the memory of
+// buffer, a str just made with capacity code points, holds: those of the
+// inline storage of the object when its code units are there (see
+// newStrAlloc), as realloc grows a block in place up to its size class.
+func writerCapacity(buffer *StrObject, capacity int) int {
+	if n := len(buffer.inlineData) * 8 / int(buffer.kind); n > capacity &&
+		unsafe.StringData(buffer.data) == (*byte)(unsafe.Pointer(&buffer.inlineData[0])) {
+		return n
+	}
+	return capacity
 }
 
 // writerResize returns writer's buffer with newlen code points: within its
@@ -247,12 +259,24 @@ func writerResize(ts *ThreadState, writer *PyUnicodeWriter, newlen int) *StrObje
 		buffer.data = unsafe.String(unsafe.StringData(buffer.data), newlen*kind)
 		return buffer
 	}
-	newbuffer := writerNewBuffer(ts, writer, newlen, PyUnicode_MAX_CHAR_VALUE(buffer))
-	if newbuffer == nil {
+	// The buffer gets new memory, as resize_compact gives a str new memory
+	// (C's realloc keeps the object's header with its data): nothing else
+	// refers to the buffer. The memory holds at least twice what writer
+	// has written (see writerNewBuffer).
+	capacity := newlen
+	if capacity < 2*writer.pos && writer.pos <= maxSsize/8 {
+		capacity = 2 * writer.pos
+	}
+	// orochi: the failure of PyObject_Realloc (see allocTooLarge).
+	if allocTooLarge(struct_size + (capacity+1)*kind) {
+		PyErr_NoMemory(ts)
 		return nil
 	}
-	copy(PyUnicode_DATA(newbuffer), buffer.data[:writer.pos*kind])
-	return newbuffer
+	data := unicodeAlloc(capacity, kind)
+	copy(unsafe.Slice(unsafe.StringData(data), len(data)), buffer.data[:writer.pos*kind])
+	buffer.data = data[:newlen*kind]
+	writer.capacity = capacity
+	return buffer
 }
 
 // _PyUnicodeWriter_PrepareKind makes writer's buffer of kind kind or wider
