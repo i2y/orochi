@@ -1,0 +1,281 @@
+// orochi's allow-list sandbox: the files, network hosts and subprocesses
+// that the Python code of an interpreter may reach (the root package's
+// Options.Sandbox). CPython has nothing like it; it is enforced inside
+// orochi's own code that touches the operating system, at each operation,
+// and not with audit hooks, which some operations do not raise (os.stat)
+// and whose path strings a symbolic link can change between the check and
+// the use.
+//
+// The sandbox is the interpreter's (Interpreter.sandbox), set before its
+// first Python code runs. Each checked point of the modules reads it once:
+// an interpreter without a sandbox pays a nil check and nothing more. A
+// subinterpreter made from a sandboxed interpreter shares its sandbox
+// (Retain), which is immutable but for the addresses that allowed names
+// resolved to (sandboxNet).
+//
+// What each part enforces, and where:
+//   - files (sandbox_unix.go): the paths of posix, _io, sqlite3, ssl and
+//     socket's AF_UNIX are resolved inside an entry with the openat and
+//     O_NOFOLLOW walk of Go's os.Root, so that a symbolic link or ".."
+//     cannot lead out of it, and a change to a file through a descriptor
+//     needs a Write entry for the file's current path;
+//   - network (sandbox_net.go): the addresses of socket's methods, the
+//     names that are resolved, and the families of new sockets;
+//   - processes: Exec allows exec, system and fork_exec; the operations
+//     that change the whole process (signals to processes, ids, limits,
+//     the working directory, umask, the clock, the host name) are always
+//     refused (sandboxForbid).
+//
+// Denials raise PermissionError: errno EACCES for what the allow-list
+// refuses and EPERM for what is never allowed, with the path as filename
+// where there is one, and a strerror that says the sandbox refused
+// (sandboxErrnoFlag).
+
+package vm
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+)
+
+// SandboxConfig is the allow-list of a sandbox (the root package's
+// Sandbox): the paths that may be read, those that may be written (and
+// read), the hosts that may be reached, and whether subprocesses may be
+// started.
+type SandboxConfig struct {
+	Read  []string
+	Write []string
+	Net   []string
+	Exec  bool
+}
+
+// Sandbox is the resolved allow-list of an interpreter. Its methods are
+// safe for concurrent use: the interpreters that share it run in parallel,
+// and its file operations run without the GIL.
+type Sandbox struct {
+	files sandboxFiles
+	net   sandboxNet
+	exec  bool
+
+	// refs counts the interpreters that use the sandbox (NewSandbox's
+	// caller and the subinterpreters that Retain it). The last Release
+	// closes its directories.
+	refs atomic.Int32
+}
+
+// NewSandbox resolves cfg: each Read and Write entry is made absolute,
+// its symbolic links evaluated, and opened; each Net entry is parsed. It
+// fails for an entry that does not exist or cannot be parsed, and on a
+// platform where a part of the sandbox is not implemented.
+func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
+	sb := &Sandbox{exec: cfg.Exec}
+	if err := sb.files.init(cfg.Read, cfg.Write); err != nil {
+		return nil, err
+	}
+	if err := sb.net.init(cfg.Net); err != nil {
+		sb.files.close()
+		return nil, err
+	}
+	sb.refs.Store(1)
+	return sb, nil
+}
+
+// Retain adds a user of sb: a subinterpreter made from an interpreter
+// with this sandbox shares it, and calls Release when it ends.
+func (sb *Sandbox) Retain() { sb.refs.Add(1) }
+
+// Release ends a use of sb; the last closes its directories. An operation
+// still in progress keeps them open until it ends, and any later one is
+// refused.
+func (sb *Sandbox) Release() {
+	if sb.refs.Add(-1) == 0 {
+		sb.files.close()
+	}
+}
+
+// SetSandbox makes sb the sandbox of the interpreter of ts. orochi: the
+// sandbox is the interpreter's, so a subinterpreter inherits its
+// creator's with this one assignment (and a Retain).
+func (interp *Interpreter) SetSandbox(sb *Sandbox) { interp.sandbox = sb }
+
+// GetSandbox returns the sandbox of interp, or nil.
+func (interp *Interpreter) GetSandbox() *Sandbox { return interp.sandbox }
+
+// sandboxErrnoFlag marks an errno that the sandbox set (ts.errno): the
+// OSError that PyErr_SetFromErrnoWithFilenameObjects raises for it has
+// the errno without the flag and says that the sandbox refused. No errno
+// of the operating system has this bit, so a comparison with one (EINTR,
+// ENOENT) fails, as it should.
+const sandboxErrnoFlag = 1 << 24
+
+// sandboxDenial is the error of an operation that the sandbox refuses:
+// EACCES for what the allow-list does not cover, EPERM for what is never
+// allowed. posix_errno turns it into its errno with sandboxErrnoFlag.
+type sandboxDenial syscall.Errno
+
+func (e sandboxDenial) Error() string { return sandboxStrerror(int(e)) }
+
+// Is makes errors.Is(err, fs.ErrPermission) and the like hold for a
+// denial, as for the errno of the operating system.
+func (e sandboxDenial) Is(target error) bool { return syscall.Errno(e).Is(target) }
+
+var (
+	// errSandboxDenied is the denial of the allow-list.
+	errSandboxDenied error = sandboxDenial(syscall.EACCES)
+	// errSandboxForbidden is the denial of what is never allowed.
+	errSandboxForbidden error = sandboxDenial(syscall.EPERM)
+)
+
+// sandboxStrerror is the strerror of an errno of the sandbox.
+func sandboxStrerror(errno int) string {
+	if errno == int(syscall.EPERM) {
+		return "Operation not permitted by the sandbox"
+	}
+	return "Permission denied by the sandbox"
+}
+
+// sandboxErrno returns the errno of err with sandboxErrnoFlag when the
+// sandbox refused, as posix_errno does.
+func sandboxErrno(err error) (int, bool) {
+	var d sandboxDenial
+	if errors.As(err, &d) {
+		return int(d) | sandboxErrnoFlag, true
+	}
+	return 0, false
+}
+
+// sandboxRaise raises the PermissionError of err, a denial of the
+// sandbox, with the file name filename (NULL for none), and returns NULL.
+func sandboxRaise(ts *ThreadState, err error, filename Value) Value {
+	errno, ok := sandboxErrno(err)
+	if !ok {
+		errno = int(syscall.EACCES) | sandboxErrnoFlag
+	}
+	return PyErr_SetFromErrnoWithFilenameObjects(ts, PyExc_OSError, errno, filename, NULL)
+}
+
+// sandboxForbid raises the PermissionError (EPERM) of an operation that a
+// sandboxed interpreter never allows, and returns NULL.
+func sandboxForbid(ts *ThreadState) Value {
+	return sandboxRaise(ts, errSandboxForbidden, NULL)
+}
+
+// sandboxForbidExec raises the PermissionError of a subprocess or an exec
+// when the sandbox does not allow them, and returns NULL.
+func sandboxForbidExec(ts *ThreadState, filename Value) Value {
+	return sandboxRaise(ts, errSandboxDenied, filename)
+}
+
+// posix_COPYFILE_DATA is <copyfile.h>'s COPYFILE_DATA (posix._COPYFILE_DATA):
+// a copy of the data only, which _fcopyfile makes without the metadata.
+const posix_COPYFILE_DATA = 1 << 3
+
+// sandbox_at_functions are the *at functions of posix._have_functions,
+// which an interpreter with a sandbox does not have: os.supports_dir_fd is
+// empty, and dir_fd raises NotImplementedError (dir_fd_converter).
+var sandbox_at_functions = map[string]bool{
+	"HAVE_FACCESSAT":  true,
+	"HAVE_FCHMODAT":   true,
+	"HAVE_FCHOWNAT":   true,
+	"HAVE_FSTATAT":    true,
+	"HAVE_FUTIMESAT":  true,
+	"HAVE_LINKAT":     true,
+	"HAVE_MKDIRAT":    true,
+	"HAVE_MKFIFOAT":   true,
+	"HAVE_MKNODAT":    true,
+	"HAVE_OPENAT":     true,
+	"HAVE_READLINKAT": true,
+	"HAVE_RENAMEAT":   true,
+	"HAVE_SYMLINKAT":  true,
+	"HAVE_UNLINKAT":   true,
+	"HAVE_UTIMENSAT":  true,
+}
+
+// sandboxReadFile reads the file at path as os.ReadFile does, in the
+// sandbox of the interpreter of ts when it has one (a Read entry): the
+// source lines of tracebacks and SyntaxErrors, which name any file.
+func sandboxReadFile(ts *ThreadState, path string) ([]byte, error) {
+	if sb := ts.interp.sandbox; sb != nil {
+		return sb.readFile(path)
+	}
+	return os.ReadFile(path)
+}
+
+// The classes of the fcntl commands and ioctl requests in a sandbox
+// (sandboxFcntl, sandboxIoctl).
+const (
+	sbFdAllowed   = iota // the descriptor's own state, a query or a lock
+	sbFdChange           // a change of the file: a Write entry for its path
+	sbFdForbidden        // never: signals to processes, terminal input
+)
+
+// sandboxDeniesFdChange raises the PermissionError of a change of a file
+// through the descriptor fd and returns true when the interpreter of ts
+// has a sandbox that refuses it (CheckFdChange), or a sandbox and class
+// sbFdForbidden; it returns false when the change is allowed. class is
+// sbFdChange, or the class of an fcntl command or ioctl request.
+func sandboxDeniesFdChange(ts *ThreadState, fd int, class int) bool {
+	sb := ts.interp.sandbox
+	if sb == nil || class == sbFdAllowed {
+		return false
+	}
+	if class == sbFdForbidden {
+		sandboxForbid(ts)
+		return true
+	}
+	_save := PyEval_SaveThread(ts)
+	err := sb.CheckFdChange(fd)
+	PyEval_RestoreThread(_save)
+	if err != nil {
+		sandboxRaise(ts, err, NULL)
+		return true
+	}
+	return false
+}
+
+// AllowsExec reports whether the sandbox allows subprocesses and exec.
+func (sb *Sandbox) AllowsExec() bool { return sb.exec }
+
+// sandboxDeniesExec raises the PermissionError of a subprocess, an exec or
+// a wait for a child when the interpreter of ts has a sandbox without
+// Exec, and returns true; it returns false when they are allowed. A wait
+// is refused with them: an interpreter without children would reap the
+// host's.
+func sandboxDeniesExec(ts *ThreadState, filename Value) bool {
+	if sb := ts.interp.sandbox; sb != nil && !sb.exec {
+		sandboxRaise(ts, errSandboxDenied, filename)
+		return true
+	}
+	return false
+}
+
+// sandboxEntryError is the error of an entry that NewSandbox cannot use.
+func sandboxEntryError(kind, entry string, err error) error {
+	return fmt.Errorf("orochi: sandbox %s entry %q: %w", kind, entry, err)
+}
+
+// readCache reads the file name of the embedded standard library's
+// bytecode cache, the host's directory dir (_embedded_cache_read). The
+// code of the interpreter can call that function with any name: only the
+// files below dir are read, without leaving it. (Writing the cache is
+// refused: other interpreters run what it holds.)
+func (sb *Sandbox) readCache(dir, name string) ([]byte, error) {
+	if dir == "" || !strings.HasPrefix(name, dir+string(filepath.Separator)) {
+		return nil, errSandboxDenied
+	}
+	rel := name[len(dir)+1:]
+	if !filepath.IsLocal(rel) {
+		return nil, errSandboxDenied
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(rel)
+}

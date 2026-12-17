@@ -571,6 +571,11 @@ func faulthandler_py_enable(ts *ThreadState, self Value, args *TupleObject, kwar
 		"|Opp:enable", faulthandler_py_enable_kwlist, &file, &all_threads, &c_stack) {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the actions of the fatal signals are the whole
+		// process's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 
 	fd := faulthandler_get_fileno(ts, &file)
 	if fd < 0 {
@@ -707,6 +712,10 @@ func faulthandler_dump_traceback_later(ts *ThreadState, self Value, args *TupleO
 		&timeout_obj, &repeat, &file, &exit) {
 		return NULL
 	}
+	if exit != 0 && ts.interp.sandbox != nil {
+		// orochi: exit=True ends the whole process (sandbox.go).
+		return sandboxForbid(ts)
+	}
 
 	if _PyTime_FromSecondsObject(ts, &timeout, timeout_obj, _PyTime_ROUND_TIMEOUT) < 0 {
 		return NULL
@@ -836,6 +845,11 @@ func faulthandler_register_py(ts *ThreadState, self Value, args *TupleObject, kw
 		&signum, &file, &all_threads, &chain) {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the action of a signal is the whole process's
+		// (sandbox.go).
+		return sandboxForbid(ts)
+	}
 
 	fh := faulthandler_get_state(ts.interp)
 	if !check_signum(ts, fh, signum) {
@@ -931,6 +945,11 @@ func faulthandler_suppress_crash_report() {
 var faulthandlerNull *int32
 
 func faulthandler_read_null(ts *ThreadState, self Value) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: the crashes of test_faulthandler end the whole
+		// process, and change its core dump limit (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	faulthandler_suppress_crash_report()
 	// A fault of the process: Go's runtime turns it into a panic (see the
 	// top of the file).
@@ -947,6 +966,10 @@ func faulthandler_sigsegv(ts *ThreadState, self Value, args *TupleObject) Value 
 	release_gil := 0
 	if !PyArg_ParseTuple(ts, args, "|i:_sigsegv", &release_gil) {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: see faulthandler_read_null.
+		return sandboxForbid(ts)
 	}
 
 	if release_gil != 0 {
@@ -973,6 +996,10 @@ func faulthandler_fatal_error_thread(interp *Interpreter) {
 }
 
 func faulthandler_fatal_error_c_thread(ts *ThreadState, self Value) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: see faulthandler_read_null.
+		return sandboxForbid(ts)
+	}
 	faulthandler_suppress_crash_report()
 
 	lock := make(chan struct{})
@@ -994,6 +1021,10 @@ func faulthandler_fatal_error_c_thread(ts *ThreadState, self Value) Value {
 }
 
 func faulthandler_sigfpe(ts *ThreadState, self Value) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: see faulthandler_read_null.
+		return sandboxForbid(ts)
+	}
 	faulthandler_suppress_crash_report()
 
 	/* Do an integer division by zero: raise a SIGFPE on Intel CPU, but not on
@@ -1007,6 +1038,10 @@ func faulthandler_sigfpe(ts *ThreadState, self Value) Value {
 }
 
 func faulthandler_sigabrt(ts *ThreadState, self Value) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: see faulthandler_read_null.
+		return sandboxForbid(ts)
+	}
 	faulthandler_suppress_crash_report()
 	faulthandler_abort(ts)
 	return Py_None
@@ -1030,6 +1065,10 @@ func stack_overflow(depth *int, maxdepth int) {
 }
 
 func faulthandler_stack_overflow(ts *ThreadState, self Value) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: see faulthandler_read_null.
+		return sandboxForbid(ts)
+	}
 	faulthandler_suppress_crash_report()
 	depth := 0
 

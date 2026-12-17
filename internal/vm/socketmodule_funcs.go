@@ -59,6 +59,10 @@ func socket_sethostname(ts *ThreadState, self Value, args *TupleObject) Value {
 	if PySys_Audit(ts, "socket.sethostname", hnobj) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the host name is the system's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 
 	res = PyObject_GetBuffer(ts, hnobj, &buf, PyBUF_SIMPLE)
 	if res == 0 {

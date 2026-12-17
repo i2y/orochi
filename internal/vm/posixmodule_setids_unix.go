@@ -12,6 +12,10 @@ import "golang.org/x/sys/unix"
 
 // os_setreuid_impl is os.setreuid (HAVE_SETREUID).
 func os_setreuid_impl(ts *ThreadState, module Value, ruid uint32, euid uint32) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: the ids are the whole process's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	if posix_result(ts, unix.Setreuid(int(ruid), int(euid))) < 0 {
 		return posix_error(ts)
 	}
@@ -43,6 +47,10 @@ var OS_SETREUID_METHODDEF = PyMethodDef{MlName: "setreuid", MlMeth: methFastcall
 
 // os_setregid_impl is os.setregid (HAVE_SETREGID).
 func os_setregid_impl(ts *ThreadState, module Value, rgid uint32, egid uint32) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: the ids are the whole process's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	if posix_result(ts, unix.Setregid(int(rgid), int(egid))) < 0 {
 		return posix_error(ts)
 	}
@@ -107,6 +115,10 @@ func os_setgroups(ts *ThreadState, module Value, groups Value) Value {
 		}
 	}
 
+	if ts.interp.sandbox != nil {
+		// orochi: the groups are the whole process's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	if posix_result(ts, posixSetgroups(grouplist)) < 0 {
 		return posix_error(ts)
 	}

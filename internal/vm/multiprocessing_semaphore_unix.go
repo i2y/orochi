@@ -266,6 +266,11 @@ func multiprocessingSemlock_new(ts *ThreadState, typ *TypeObject, argsTuple *Tup
 		PyErr_SetString(ts, PyExc_ValueError, "unrecognized kind")
 		return NULL
 	}
+	if sandboxDeniesExec(ts, fastargs[3]) {
+		// orochi: named semaphores are the system's, shared with other
+		// processes (sandbox.go).
+		return NULL
+	}
 
 	fd, errno := multiprocessingSemOpen(name, true, int64(value))
 	if errno != 0 {
@@ -288,6 +293,12 @@ func multiprocessingSemlock_new(ts *ThreadState, typ *TypeObject, argsTuple *Tup
 func multiprocessingSemlock_rebuild(ts *ThreadState, cls Value, args []Value) Value {
 	if len(args) != 4 {
 		PyErr_Format(ts, PyExc_TypeError, "_rebuild() takes exactly 4 arguments (%d given)", len(args))
+		return NULL
+	}
+	if sandboxDeniesExec(ts, NULL) {
+		// orochi: a semaphore of another process, by its name or its
+		// handle (on darwin a pointer, which the code could forge)
+		// (sandbox.go).
 		return NULL
 	}
 	// The handle is validated as the C converter validates it, though a

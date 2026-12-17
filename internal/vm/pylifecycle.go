@@ -779,6 +779,8 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	// PyConfig's.
 	interp.config.bytesWarning = interp.config.BytesWarning
 	interp.config.safePath = interp.config.SafePath != 0
+	// orochi: the sandbox holds from the interpreter's first Python code.
+	interp.sandbox = src_config.Sandbox
 
 	/* Auto-thread-state API */
 	// orochi: there is no GIL state API (_PyGILState_Init).

@@ -125,6 +125,10 @@ func time_clock_settime(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !PyArg_ParseTuple(ts, args, "iO:clock_settime", &clk_id, &obj) {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the clocks are the system's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 
 	if _PyTime_FromSecondsObject(ts, &t, obj, _PyTime_ROUND_FLOOR) < 0 {
 		return NULL
@@ -155,6 +159,10 @@ func time_clock_settime_ns(ts *ThreadState, self Value, args *TupleObject) Value
 
 	if !PyArg_ParseTuple(ts, args, "iO:clock_settime", &clk_id, &obj) {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: the clocks are the system's (sandbox.go).
+		return sandboxForbid(ts)
 	}
 
 	if _PyTime_FromLong(ts, &t, obj) < 0 {

@@ -158,6 +158,11 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 		return NULL
 	}
 
+	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
+		// orochi: a change of the terminal (sandbox.go).
+		return NULL
+	}
+
 	/* Get the old mode, in case there are any hidden fields... */
 	state := get_termios_state(module)
 
@@ -283,6 +288,10 @@ const termios_tcsendbreak__doc__ = "tcsendbreak($module, fd, duration, /)\n" +
 
 // termios_tcsendbreak_impl is the implementation of termios.tcsendbreak.
 func termios_tcsendbreak_impl(ts *ThreadState, module Value, fd, duration int) Value {
+	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
+		// orochi: a change of the terminal (sandbox.go).
+		return NULL
+	}
 	state := get_termios_state(module)
 
 	errno := termiosTcsendbreak(fd, duration)
@@ -358,6 +367,10 @@ const termios_tcflush__doc__ = "tcflush($module, fd, queue, /)\n" +
 
 // termios_tcflush_impl is the implementation of termios.tcflush.
 func termios_tcflush_impl(ts *ThreadState, module Value, fd, queue int) Value {
+	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
+		// orochi: a change of the terminal (sandbox.go).
+		return NULL
+	}
 	state := get_termios_state(module)
 
 	errno := termiosTcflush(fd, queue)
@@ -407,6 +420,10 @@ const termios_tcflow__doc__ = "tcflow($module, fd, action, /)\n" +
 
 // termios_tcflow_impl is the implementation of termios.tcflow.
 func termios_tcflow_impl(ts *ThreadState, module Value, fd, action int) Value {
+	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
+		// orochi: a change of the terminal (sandbox.go).
+		return NULL
+	}
 	state := get_termios_state(module)
 
 	errno := termiosTcflow(fd, action)
@@ -502,6 +519,10 @@ const termios_tcsetwinsize__doc__ = "tcsetwinsize($module, fd, winsize, /)\n" +
 // termios.tcsetwinsize. TIOCGWINSZ and TIOCSWINSZ are defined on darwin
 // and linux.
 func termios_tcsetwinsize_impl(ts *ThreadState, module Value, fd int, winsz Value) Value {
+	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
+		// orochi: a change of the terminal (sandbox.go).
+		return NULL
+	}
 	if !PySequence_Check(winsz) || PySequence_Size(ts, winsz) != 2 {
 		PyErr_SetString(ts, PyExc_TypeError,
 			"tcsetwinsize, arg 2: must be a two-item sequence")

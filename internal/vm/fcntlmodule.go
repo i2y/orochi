@@ -88,6 +88,10 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 	if PySys_Audit(ts, "fcntl.fcntl", fd, code, auditArg) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil && sandboxDeniesFdChange(ts, fd, sandboxFcntl(code)) {
+		// orochi: a change of the file, or signals (sandbox.go).
+		return NULL
+	}
 
 	if arg.IsNULL() || PyIndex_Check(arg) {
 		var int_arg uint32 = 0
@@ -194,6 +198,11 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		auditArg = Py_None
 	}
 	if PySys_Audit(ts, "fcntl.ioctl", fd, PyLong_FromUnsignedLong(code), auditArg) < 0 {
+		return NULL
+	}
+	if ts.interp.sandbox != nil && sandboxDeniesFdChange(ts, fd, sandboxIoctl(code)) {
+		// orochi: a change of the file or the device, or the input of a
+		// terminal (sandbox.go).
 		return NULL
 	}
 

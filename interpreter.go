@@ -90,6 +90,11 @@ type Options struct {
 	// *Exception (see Thread.Raise) as its Python exception, another error
 	// as RuntimeError. See docs/go-api.md, "Audit events".
 	Audit func(t *Thread, event string, args []Object) error
+	// Sandbox, when it is not nil, is the allow-list of the files, hosts
+	// and subprocesses that the interpreter's Python code may reach, from
+	// its first line (encodings, site) on. See Sandbox and docs/go-api.md,
+	// "Sandbox".
+	Sandbox *Sandbox
 }
 
 // DefaultCancelGrace is the CancelGrace of an Options that sets none.
@@ -126,6 +131,7 @@ type Interpreter struct {
 	cancelGrace time.Duration
 	maxSteps    int64
 	audit       func(*Thread, string, []Object) error
+	sandbox     *vm.Sandbox
 
 	runtimeError  vm.Value
 	typeError     vm.Value
@@ -144,6 +150,11 @@ func New(opts Options) (*Interpreter, error) {
 		return nil, fmt.Errorf("orochi: negative MaxSteps %d", opts.MaxSteps)
 	}
 
+	sandbox, err := newSandbox(opts.Sandbox)
+	if err != nil {
+		return nil, err
+	}
+
 	interp := &Interpreter{
 		active:  make(map[uint64]*Thread),
 		modules: append([]*Module(nil), opts.Modules...),
@@ -151,6 +162,7 @@ func New(opts Options) (*Interpreter, error) {
 		cancelGrace: cancelGrace(opts.CancelGrace),
 		maxSteps:    opts.MaxSteps,
 		audit:       opts.Audit,
+		sandbox:     sandbox,
 	}
 
 	var config vm.PyConfig
@@ -186,9 +198,13 @@ func New(opts Options) (*Interpreter, error) {
 	} else {
 		config.SiteImport = 0
 	}
+	config.Sandbox = sandbox
 
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.Type != 0 {
+		if sandbox != nil {
+			sandbox.Release()
+		}
 		msg := status.ErrMsg
 		if msg == "" {
 			msg = "interpreter initialization failed"
@@ -199,6 +215,9 @@ func New(opts Options) (*Interpreter, error) {
 		return nil, fmt.Errorf("orochi: %s", msg)
 	}
 	if ts == nil {
+		if sandbox != nil {
+			sandbox.Release()
+		}
 		return nil, fmt.Errorf("orochi: interpreter initialization returned no thread state")
 	}
 
@@ -206,6 +225,9 @@ func New(opts Options) (*Interpreter, error) {
 	interp.mainTS = ts
 	if err := interp.cacheBuiltinTypes(); err != nil {
 		vm.Py_FinalizeEx(ts)
+		if sandbox != nil {
+			sandbox.Release()
+		}
 		return nil, err
 	}
 	if interp.audit != nil {
@@ -286,6 +308,11 @@ func (i *Interpreter) Close() error {
 
 	vm.PyEval_RestoreThread(i.mainTS)
 	rc := vm.Py_FinalizeEx(i.mainTS)
+	if i.sandbox != nil {
+		// The finalization ran Python code in the sandbox; its
+		// directories close once nothing uses them.
+		i.sandbox.Release()
+	}
 
 	i.stateMu.Lock()
 	i.closing = false

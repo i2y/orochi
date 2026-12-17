@@ -1,0 +1,1124 @@
+//go:build darwin || linux
+
+// The files of the sandbox (sandbox.go) on darwin and linux.
+//
+// Each Read and Write entry is resolved once, by NewSandbox: made
+// absolute, its symbolic links evaluated, and opened, a directory as the
+// root of its tree (as Go's os.OpenRoot opens one) and a file through the
+// directory that holds it. A path that Python code gives is made absolute
+// against the process's working directory, which the code cannot change.
+// The longest entry whose components begin it chooses the root, and the
+// rest of the path, not cleaned lexically, is resolved inside that root by
+// the walk of Go's os.Root (root_openat.go's doInRoot): each directory is
+// opened with openat and O_NOFOLLOW from the one before; a symbolic link
+// is read and its target spliced into the rest of the path; ".." starts
+// over from the root with the components it removes gone. A link or ".."
+// that leads out of the root, and an absolute link, is refused. The
+// operation itself is the *at function of the last component, relative to
+// the descriptor of the directory that holds it, with AT_SYMLINK_NOFOLLOW
+// (or O_NOFOLLOW) wherever the function takes it: a link put in place of
+// the component between the walk and the operation is then acted on
+// itself, inside the root, and not followed out of it.
+//
+// When no entry begins a path, the components before the first entry are
+// resolved as the kernel would, with lstat and readlink, the targets of
+// links spliced into the path, so that a path through a link outside the
+// entries (/tmp is /private/tmp on darwin) reaches its entry. This only
+// chooses the root; the use is the walk inside it.
+//
+// When the entries are of both kinds, a path may pass through an entry
+// below the root that the walk started from (Write: /data, Read: /data/ro,
+// and a path through a renamed parent or a "..": /data/x/../ro/f): the
+// walk compares the device and inode of each directory it opens, and of
+// the last component, with those of the entries, and the deepest entry it
+// passes through decides.
+
+package vm
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	"golang.org/x/sys/unix"
+)
+
+// sbPerm is what the sandbox allows at a path.
+type sbPerm uint8
+
+const (
+	sbNone sbPerm = iota
+	sbRead
+	sbWrite
+)
+
+// sandboxID identifies a file: its device and inode.
+type sandboxID struct{ dev, ino uint64 }
+
+func sandboxStatID(st *unix.Stat_t) sandboxID {
+	return sandboxID{dev: uint64(st.Dev), ino: uint64(st.Ino)}
+}
+
+// sandboxEntry is a Read or Write entry, opened by NewSandbox.
+type sandboxEntry struct {
+	path  string   // absolute, symbolic links evaluated, clean
+	parts []string // the components of path; none for /
+	perm  sbPerm
+	dir   bool
+	// fd is the directory (dir entries), open as a root; -1 for a file.
+	fd int
+	// parent is the directory that holds the entry, -1 for /; name is the
+	// entry's last component.
+	parent int
+	name   string
+	id     sandboxID
+}
+
+// sandboxFiles is the file part of a sandbox.
+type sandboxFiles struct {
+	entries []*sandboxEntry // the longest path first
+	// mixed is set when there are entries of both kinds: the walk then
+	// compares what it passes through with the entries (byID).
+	mixed bool
+	byID  map[sandboxID]*sandboxEntry
+
+	// mu guards refs and closed: an operation holds a reference to the
+	// descriptors of the entries while it runs (as Go's os.Root does),
+	// and the last one after close closes them.
+	mu     sync.Mutex
+	refs   int
+	closed bool
+}
+
+// init opens the entries of read and write.
+func (f *sandboxFiles) init(read, write []string) error {
+	type want struct {
+		path  string
+		perm  sbPerm
+		input string
+		kind  string
+	}
+	var wants []want
+	for _, list := range []struct {
+		paths []string
+		perm  sbPerm
+		kind  string
+	}{{read, sbRead, "Read"}, {write, sbWrite, "Write"}} {
+		for _, p := range list.paths {
+			if p == "" {
+				return sandboxEntryError(list.kind, p, unix.ENOENT)
+			}
+			abs, err := filepath.Abs(p)
+			if err != nil {
+				return sandboxEntryError(list.kind, p, err)
+			}
+			real, err := filepath.EvalSymlinks(abs)
+			if err != nil {
+				return sandboxEntryError(list.kind, p, err)
+			}
+			wants = append(wants, want{path: filepath.Clean(real), perm: list.perm, input: p, kind: list.kind})
+		}
+	}
+	byPath := map[string]*sandboxEntry{}
+	for _, w := range wants {
+		if e := byPath[w.path]; e != nil {
+			// The same path in Read and Write: writing implies reading.
+			e.perm = max(e.perm, w.perm)
+			continue
+		}
+		e, err := openSandboxEntry(w.path, w.perm)
+		if err != nil {
+			f.closeEntries()
+			return sandboxEntryError(w.kind, w.input, err)
+		}
+		byPath[w.path] = e
+		f.entries = append(f.entries, e)
+	}
+	sort.SliceStable(f.entries, func(i, j int) bool {
+		return len(f.entries[i].parts) > len(f.entries[j].parts)
+	})
+	perms := map[sbPerm]bool{}
+	f.byID = map[sandboxID]*sandboxEntry{}
+	for _, e := range f.entries {
+		perms[e.perm] = true
+		f.byID[e.id] = e
+	}
+	f.mixed = len(perms) > 1
+	return nil
+}
+
+// openSandboxEntry opens the entry at path, which is absolute, clean and
+// has no symbolic links.
+func openSandboxEntry(path string, perm sbPerm) (*sandboxEntry, error) {
+	e := &sandboxEntry{path: path, perm: perm, fd: -1, parent: -1}
+	if path != "/" {
+		e.parts = strings.Split(path[1:], "/")
+		e.name = e.parts[len(e.parts)-1]
+		parent, err := sbOpenDirPath(filepath.Dir(path))
+		if err != nil {
+			return nil, err
+		}
+		e.parent = parent
+	}
+	var st unix.Stat_t
+	var err error
+	if e.parent < 0 {
+		err = sbRetry(func() error { return unix.Stat("/", &st) })
+	} else {
+		err = sbRetry(func() error { return unix.Fstatat(e.parent, e.name, &st, unix.AT_SYMLINK_NOFOLLOW) })
+	}
+	if err != nil {
+		e.closeFds()
+		return nil, err
+	}
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFLNK:
+		// The entry became a link after it was resolved.
+		e.closeFds()
+		return nil, unix.ELOOP
+	case unix.S_IFDIR:
+		e.dir = true
+		var fd int
+		if e.parent < 0 {
+			fd, err = sbOpenDirPath("/")
+		} else {
+			fd, err = sbOpenat(e.parent, e.name, sbDirFlags, 0)
+		}
+		if err != nil {
+			e.closeFds()
+			return nil, err
+		}
+		e.fd = fd
+		var st2 unix.Stat_t
+		if err := unix.Fstat(fd, &st2); err != nil || sandboxStatID(&st2) != sandboxStatID(&st) {
+			e.closeFds()
+			if err == nil {
+				err = unix.ENOENT
+			}
+			return nil, err
+		}
+	}
+	e.id = sandboxStatID(&st)
+	return e, nil
+}
+
+func (e *sandboxEntry) closeFds() {
+	if e.fd >= 0 {
+		unix.Close(e.fd)
+		e.fd = -1
+	}
+	if e.parent >= 0 {
+		unix.Close(e.parent)
+		e.parent = -1
+	}
+}
+
+func (f *sandboxFiles) closeEntries() {
+	for _, e := range f.entries {
+		e.closeFds()
+	}
+}
+
+// close closes the entries once no operation uses them.
+func (f *sandboxFiles) close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return
+	}
+	f.closed = true
+	if f.refs == 0 {
+		f.closeEntries()
+	}
+}
+
+func (f *sandboxFiles) incref() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return errSandboxDenied
+	}
+	f.refs++
+	return nil
+}
+
+func (f *sandboxFiles) decref() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refs--
+	if f.closed && f.refs == 0 {
+		f.closeEntries()
+	}
+}
+
+// sbRetry calls fn until it does not fail with EINTR.
+func sbRetry(fn func() error) error {
+	for {
+		err := fn()
+		if err != unix.EINTR {
+			return err
+		}
+	}
+}
+
+// sbOpenat is openat, retried on EINTR.
+func sbOpenat(dirfd int, name string, flags int, mode uint32) (int, error) {
+	for {
+		fd, err := unix.Openat(dirfd, name, flags, mode)
+		if err != unix.EINTR {
+			return fd, err
+		}
+	}
+}
+
+// sbOpenDirPath opens the directory at the absolute path, for the walk,
+// following its links (NewSandbox has evaluated them).
+func sbOpenDirPath(path string) (int, error) {
+	fd, err := sbOpenat(unix.AT_FDCWD, path, sbDirFlags, 0)
+	if err == unix.EACCES && sbSearchFlags != 0 {
+		fd, err = sbOpenat(unix.AT_FDCWD, path, sbSearchFlags, 0)
+	}
+	return fd, err
+}
+
+// sbOpenDir opens the directory name of dirfd for the walk, without
+// following a link: an errSymlink with the link's target when name is
+// one.
+func sbOpenDir(dirfd int, name string) (int, error) {
+	fd, err := sbOpenat(dirfd, name, sbDirFlags, 0)
+	if err == unix.EACCES && sbSearchFlags != 0 {
+		// A directory that may be searched but not read, as the kernel's
+		// own walk allows.
+		fd, err = sbOpenat(dirfd, name, sbSearchFlags, 0)
+	}
+	switch err {
+	case nil:
+		return fd, nil
+	case unix.ELOOP, unix.ENOTDIR:
+		return -1, sbCheckSymlink(dirfd, name, err)
+	case unix.ENOTSUP:
+		return -1, unix.ENOTDIR
+	}
+	return -1, err
+}
+
+// errSymlink reports that the last component is a symbolic link to be
+// followed, and holds its target (Go's os.errSymlink).
+type errSymlink string
+
+func (errSymlink) Error() string { return "symbolic link" }
+
+// sbCheckSymlink returns errSymlink with the target of name when it is a
+// symbolic link, and origErr otherwise.
+func sbCheckSymlink(dirfd int, name string, origErr error) error {
+	target, err := sbReadlinkat(dirfd, name)
+	if err != nil {
+		return origErr
+	}
+	return errSymlink(target)
+}
+
+// sbReadlinkat is readlinkat, its buffer grown until the target fits.
+func sbReadlinkat(dirfd int, name string) (string, error) {
+	for n := 256; ; n *= 2 {
+		b := make([]byte, n)
+		var r int
+		err := sbRetry(func() error {
+			var e error
+			r, e = unix.Readlinkat(dirfd, name, b)
+			return e
+		})
+		if err != nil {
+			return "", err
+		}
+		if r < n {
+			return string(b[:r]), nil
+		}
+	}
+}
+
+// sbSplit splits the absolute path p into its components, dropping the
+// empty ones and the "." ones but a last, and reports whether p ends in
+// a slash (Go's splitPathInRoot).
+func sbSplit(p string) (parts []string, endsInSlash bool) {
+	for i := 0; i < len(p); {
+		for i < len(p) && p[i] == '/' {
+			i++
+		}
+		if i == len(p) {
+			break
+		}
+		j := i
+		for j < len(p) && p[j] != '/' {
+			j++
+		}
+		if len(parts) > 0 && parts[len(parts)-1] == "." {
+			parts = parts[:len(parts)-1]
+		}
+		parts = append(parts, p[i:j])
+		i = j
+	}
+	endsInSlash = len(parts) > 0 && strings.HasSuffix(p, "/")
+	return parts, endsInSlash
+}
+
+// sbSplitLink splits the target of a link spliced between prefix and
+// suffix, as sbSplit and Go's splitPathInRoot do.
+func sbSplitLink(target string, prefix, suffix []string) ([]string, bool) {
+	parts, endsInSlash := sbSplit(target)
+	out := slices.Clone(prefix)
+	if len(suffix) > 0 && len(parts) > 0 && parts[len(parts)-1] == "." {
+		parts = parts[:len(parts)-1]
+	}
+	out = append(out, parts...)
+	out = append(out, suffix...)
+	return out, endsInSlash
+}
+
+// absolute returns path made absolute against the process's working
+// directory.
+func sbAbsolute(path string) (string, error) {
+	if strings.HasPrefix(path, "/") {
+		return path, nil
+	}
+	wd, err := unix.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return wd, nil
+	}
+	return wd + "/" + path, nil
+}
+
+// match returns the longest entry whose components begin parts, and the
+// rest of parts.
+func (f *sandboxFiles) match(parts []string) (*sandboxEntry, []string) {
+	for _, e := range f.entries {
+		if len(e.parts) <= len(parts) && slices.Equal(e.parts, parts[:len(e.parts)]) {
+			return e, parts[len(e.parts):]
+		}
+	}
+	return nil, nil
+}
+
+// sbMaxSymlinks is the number of symbolic links a path may pass through
+// (Linux's limit; darwin's MAXSYMLINKS is 32).
+const sbMaxSymlinks = 40
+
+// locate returns the entry whose root parts lie in, and the rest of
+// parts, resolving the links of the components outside the entries.
+func (f *sandboxFiles) locate(parts []string, follow bool) (*sandboxEntry, []string, error) {
+	if e, rest := f.match(parts); e != nil {
+		return e, rest, nil
+	}
+	parts = slices.Clone(parts)
+	links := 0
+	for i := 0; i < len(parts); {
+		if e, rest := f.match(parts); e != nil {
+			return e, rest, nil
+		}
+		switch parts[i] {
+		case ".":
+			parts = slices.Delete(parts, i, i+1)
+			continue
+		case "..":
+			if i == 0 {
+				parts = slices.Delete(parts, 0, 1)
+			} else {
+				parts = slices.Delete(parts, i-1, i+1)
+				i--
+			}
+			continue
+		}
+		last := i == len(parts)-1
+		p := "/" + strings.Join(parts[:i+1], "/")
+		var st unix.Stat_t
+		if err := sbRetry(func() error { return unix.Lstat(p, &st) }); err != nil {
+			return nil, nil, errSandboxDenied
+		}
+		switch st.Mode & unix.S_IFMT {
+		case unix.S_IFLNK:
+			if last && !follow {
+				return nil, nil, errSandboxDenied
+			}
+			links++
+			if links > sbMaxSymlinks {
+				return nil, nil, errSandboxDenied
+			}
+			target, err := sbReadlinkat(unix.AT_FDCWD, p)
+			if err != nil {
+				return nil, nil, errSandboxDenied
+			}
+			if strings.HasPrefix(target, "/") {
+				parts, _ = sbSplitLink(target, nil, parts[i+1:])
+				i = 0
+			} else {
+				parts, _ = sbSplitLink(target, parts[:i], parts[i+1:])
+			}
+		case unix.S_IFDIR:
+			i++
+		default:
+			return nil, nil, errSandboxDenied
+		}
+	}
+	if e, rest := f.match(parts); e != nil {
+		return e, rest, nil
+	}
+	return nil, nil, errSandboxDenied
+}
+
+// The flags of a walk.
+const (
+	// sbFollow follows a symbolic link in the last component.
+	sbFollow = 1 << iota
+	// sbOnName is an operation on the name of the last component, in the
+	// directory that holds it (unlink, rmdir, rename, link): for an entry
+	// itself, it is the name in the entry's parent, which must still be
+	// the entry.
+	sbOnName
+	// sbCreatingDir is mkdir: a path that ends in a slash may name a
+	// directory that does not exist yet.
+	sbCreatingDir
+	// sbNoTerminalSlash leaves a slash at the end to the operation.
+	sbNoTerminalSlash
+)
+
+// sbAt is the last component of a path that a walk has resolved: its name
+// in the directory dirfd, what the sandbox allows there, and whether the
+// path ends in a slash.
+type sbAt struct {
+	dirfd       int
+	name        string
+	perm        sbPerm
+	endsInSlash bool
+
+	// root and parts give the path of the component (physical): the
+	// directory the walk started from and the components below it.
+	root  string
+	parts []string
+}
+
+// physical returns the absolute path of the component as the walk
+// resolved it, without links or "..".
+func (a *sbAt) physical() string {
+	p := a.root
+	for _, part := range a.parts {
+		if part == "." {
+			continue
+		}
+		if p != "/" {
+			p += "/"
+		}
+		p += part
+	}
+	return p
+}
+
+// sbFunc is an operation on the last component of a path. It may return
+// an errSymlink to have the walk follow the link that the component is.
+type sbFunc func(at *sbAt) error
+
+// walk resolves path in the sandbox and calls fn on its last component.
+// It returns fn's error, an error of the walk, or errSandboxDenied.
+func (sb *Sandbox) walk(path string, flags int, fn sbFunc) error {
+	f := &sb.files
+	if err := f.incref(); err != nil {
+		return err
+	}
+	defer f.decref()
+	if path == "" {
+		return unix.ENOENT
+	}
+	abs, err := sbAbsolute(path)
+	if err != nil {
+		return err
+	}
+	parts, endsInSlash := sbSplit(abs)
+	w := sbWalk{flags: flags, fn: fn}
+	for relocations := 0; ; relocations++ {
+		if relocations > sbMaxSymlinks {
+			return unix.ELOOP
+		}
+		e, rest, err := f.locate(parts, flags&sbFollow != 0 || endsInSlash)
+		if err != nil {
+			return err
+		}
+		err = f.walkIn(&w, e, rest, endsInSlash)
+		if rel, ok := err.(*sbRelocate); ok {
+			// The path leaves the entry: an absolute link, or "..". Its
+			// rest is resolved from the start, as a path of its own.
+			parts, endsInSlash = rel.parts, rel.endsInSlash
+			continue
+		}
+		return err
+	}
+}
+
+// sbWalk is the state of a walk that goes on through the entries it
+// leaves: its flags and operation, and the links it has followed.
+type sbWalk struct {
+	flags    int
+	fn       sbFunc
+	symlinks int
+}
+
+// sbRelocate is the error of walkIn for a path that leaves its entry, with
+// the absolute path where it goes on.
+type sbRelocate struct {
+	parts       []string
+	endsInSlash bool
+}
+
+func (*sbRelocate) Error() string { return "orochi: the path leaves the sandbox entry" }
+
+// sbJoinParts returns the components of the directory root (an absolute
+// path without links) followed by parts.
+func sbJoinParts(root string, parts []string) []string {
+	out, _ := sbSplit(root)
+	return append(slices.Clone(out), parts...)
+}
+
+// walkIn resolves rest below the entry e and calls the operation of w
+// (Go's doInRoot). A path that leaves e returns an *sbRelocate.
+func (f *sandboxFiles) walkIn(w *sbWalk, e *sandboxEntry, rest []string, endsInSlash bool) error {
+	flags, fn := w.flags, w.fn
+	rootfd, rootPath := e.fd, e.path
+	var parts []string
+	fixed := 0 // the leading components that must stay as they are
+	checkEntry := false
+	switch {
+	case e.dir && len(rest) == 0 && flags&sbOnName != 0:
+		if e.parent < 0 {
+			return errSandboxDenied // / itself
+		}
+		rootfd, rootPath, parts, fixed, checkEntry = e.parent, filepath.Dir(e.path), []string{e.name}, 1, true
+	case e.dir && len(rest) == 0:
+		return fn(&sbAt{dirfd: e.fd, name: ".", perm: e.perm, endsInSlash: endsInSlash, root: e.path})
+	case e.dir:
+		parts = slices.Clone(rest)
+	default:
+		rootfd, rootPath, parts, fixed = e.parent, filepath.Dir(e.path), append([]string{e.name}, rest...), 1
+	}
+
+	dirfd := rootfd
+	defer func() {
+		if dirfd != rootfd {
+			unix.Close(dirfd)
+		}
+	}()
+	restart := func() {
+		if dirfd != rootfd {
+			unix.Close(dirfd)
+		}
+		dirfd = rootfd
+	}
+	perm := e.perm
+
+	const maxSteps = 255
+	const maxRestarts = 8
+	i, steps, restarts := 0, 0, 0
+	for {
+		steps++
+		if steps > maxSteps && restarts > maxRestarts {
+			return unix.ENAMETOOLONG
+		}
+
+		if parts[i] == ".." {
+			// Start over from the root without the components that the
+			// ".." components remove.
+			restarts++
+			end := i + 1
+			for end < len(parts) && parts[end] == ".." {
+				end++
+			}
+			count := end - i
+			if count > i-fixed {
+				// Out of the entry: parts[:i] are the directories the walk
+				// opened, without links, so ".." removes them.
+				up := sbJoinParts(rootPath, parts[:i])
+				if count > len(up) {
+					count = len(up) // "/.." is "/"
+				}
+				up = append(up[:len(up)-count], parts[end:]...)
+				return &sbRelocate{parts: up, endsInSlash: endsInSlash}
+			}
+			parts = slices.Delete(parts, i-count, end)
+			if len(parts) == 0 {
+				parts = []string{"."}
+			}
+			i = 0
+			restart()
+			perm = e.perm
+			continue
+		}
+
+		var err error
+		if i == len(parts)-1 {
+			name := parts[i]
+			if endsInSlash && flags&sbNoTerminalSlash == 0 {
+				var st unix.Stat_t
+				err = sbRetry(func() error { return unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW) })
+				switch {
+				case err == unix.ENOENT && flags&sbCreatingDir != 0:
+					err = nil
+				case err != nil:
+				case st.Mode&unix.S_IFMT == unix.S_IFDIR:
+				case st.Mode&unix.S_IFMT == unix.S_IFLNK:
+					err = sbCheckSymlink(dirfd, name, unix.ENOTDIR)
+				default:
+					err = unix.ENOTDIR
+				}
+			}
+			if err == nil {
+				lastPerm := perm
+				if checkEntry || f.mixed {
+					var st unix.Stat_t
+					serr := sbRetry(func() error { return unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW) })
+					if checkEntry && i == 0 && (serr != nil || sandboxStatID(&st) != e.id) {
+						// The name in the parent is not the entry any more.
+						return errSandboxDenied
+					}
+					if serr == nil && f.mixed {
+						if e2 := f.byID[sandboxStatID(&st)]; e2 != nil {
+							lastPerm = e2.perm
+						}
+					}
+				}
+				err = fn(&sbAt{dirfd: dirfd, name: name, perm: lastPerm, endsInSlash: endsInSlash, root: rootPath, parts: parts})
+				if err == nil {
+					return nil
+				}
+			}
+		} else {
+			var fd int
+			fd, err = sbOpenDir(dirfd, parts[i])
+			if err == nil {
+				if dirfd != rootfd {
+					unix.Close(dirfd)
+				}
+				dirfd = fd
+				if f.mixed {
+					var st unix.Stat_t
+					if serr := unix.Fstat(fd, &st); serr != nil {
+						return serr
+					}
+					if e2 := f.byID[sandboxStatID(&st)]; e2 != nil {
+						perm = e2.perm
+					}
+				}
+			}
+		}
+
+		switch target := err.(type) {
+		case nil:
+		case errSymlink:
+			if i < fixed {
+				return errSandboxDenied // the entry itself became a link
+			}
+			w.symlinks++
+			if w.symlinks > sbMaxSymlinks {
+				return unix.ELOOP
+			}
+			if string(target) == "" {
+				return unix.ENOENT
+			}
+			lastPart := i == len(parts)-1
+			if strings.HasPrefix(string(target), "/") {
+				// An absolute link: the path goes on from it.
+				newparts, newEndsInSlash := sbSplitLink(string(target), nil, parts[i+1:])
+				return &sbRelocate{parts: newparts, endsInSlash: endsInSlash || (lastPart && newEndsInSlash)}
+			}
+			newparts, newEndsInSlash := sbSplitLink(string(target), parts[:i], parts[i+1:])
+			if lastPart && newEndsInSlash {
+				endsInSlash = true
+			}
+			if len(newparts) < i || !slices.Equal(parts[:i], newparts[:i]) {
+				i = 0
+				restart()
+				perm = e.perm
+			}
+			parts = newparts
+			if len(parts) == 0 {
+				parts = []string{"."}
+			}
+			continue
+		default:
+			return err
+		}
+		i++
+	}
+}
+
+// sbDirFlags are the flags of the directories of the walk.
+const sbDirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+
+// sbNeed is the check of the permission an operation needs.
+func sbNeed(perm, need sbPerm) error {
+	if perm < need {
+		return errSandboxDenied
+	}
+	return nil
+}
+
+// sandboxDevNull is os.devnull, which may be opened for reading and
+// writing, and stat'ed, without an entry.
+const sandboxDevNull = "/dev/null"
+
+// sbOpenDevNull opens os.devnull, which must be the character device.
+func sbOpenDevNull(flags int, mode uint32) (int, error) {
+	if flags&(unix.O_CREAT|unix.O_EXCL) == unix.O_CREAT|unix.O_EXCL || flags&sbOpenNoFollowFlags != 0 {
+		return -1, errSandboxDenied
+	}
+	fd, err := sbOpenat(unix.AT_FDCWD, sandboxDevNull, flags|unix.O_NOFOLLOW, mode)
+	if err != nil {
+		return -1, err
+	}
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFCHR {
+		unix.Close(fd)
+		return -1, errSandboxDenied
+	}
+	return fd, nil
+}
+
+// sbWriteFlags are the flags of open that need a Write entry.
+const sbWriteFlags = unix.O_WRONLY | unix.O_RDWR | unix.O_CREAT | unix.O_TRUNC | unix.O_APPEND
+
+// Open is open(2) of path in the sandbox: a Write entry for the flags that
+// write or create, a Read entry otherwise. A link in the last component is
+// followed, inside the root, unless flags has O_NOFOLLOW (or darwin's
+// O_SYMLINK), or O_CREAT with O_EXCL. The descriptor is the caller's.
+func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
+	if path == sandboxDevNull {
+		return sbOpenDevNull(flags, mode)
+	}
+	need := sbRead
+	if flags&sbWriteFlags != 0 {
+		need = sbWrite
+	}
+	userNoFollow := flags&sbOpenNoFollowFlags != 0
+	createExcl := flags&(unix.O_CREAT|unix.O_EXCL) == unix.O_CREAT|unix.O_EXCL
+	follow := !userNoFollow && !createExcl
+	wflags := 0
+	if follow {
+		wflags |= sbFollow
+	}
+	fd := -1
+	err := sb.walk(path, wflags, func(at *sbAt) error {
+		if err := sbNeed(at.perm, need); err != nil {
+			return err
+		}
+		nfd, err := sbOpenat(at.dirfd, at.name, flags|unix.O_NOFOLLOW, mode)
+		if err != nil {
+			if follow && (err == unix.ELOOP || err == unix.ENOTDIR) {
+				return sbCheckSymlink(at.dirfd, at.name, err)
+			}
+			if createExcl && err == unix.ELOOP {
+				err = unix.EEXIST
+			}
+			return err
+		}
+		if sbOpenPathFlag != 0 && flags&sbOpenPathFlag != 0 && follow {
+			// O_PATH with O_NOFOLLOW opens a link itself.
+			var st unix.Stat_t
+			if unix.Fstat(nfd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFLNK {
+				unix.Close(nfd)
+				return sbCheckSymlink(at.dirfd, at.name, unix.ELOOP)
+			}
+		}
+		fd = nfd
+		return nil
+	})
+	return fd, err
+}
+
+// sbResolveLast returns an errSymlink when follow is set and the last
+// component is a symbolic link, so that the walk follows it before an
+// operation that does not follow links itself.
+func sbResolveLast(at *sbAt, follow bool) error {
+	if !follow {
+		return nil
+	}
+	var st unix.Stat_t
+	if err := sbRetry(func() error { return unix.Fstatat(at.dirfd, at.name, &st, unix.AT_SYMLINK_NOFOLLOW) }); err != nil {
+		return err
+	}
+	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+		return sbCheckSymlink(at.dirfd, at.name, unix.ELOOP)
+	}
+	return nil
+}
+
+func sbWalkFlags(follow bool) int {
+	if follow {
+		return sbFollow
+	}
+	return 0
+}
+
+// Stat is stat(2) (follow) or lstat(2) of path in the sandbox: a Read
+// entry.
+func (sb *Sandbox) Stat(path string, follow bool, st *unix.Stat_t) error {
+	if path == sandboxDevNull {
+		return sbRetry(func() error { return unix.Stat(path, st) })
+	}
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbRead); err != nil {
+			return err
+		}
+		if err := sbRetry(func() error { return unix.Fstatat(at.dirfd, at.name, st, unix.AT_SYMLINK_NOFOLLOW) }); err != nil {
+			return err
+		}
+		if follow && st.Mode&unix.S_IFMT == unix.S_IFLNK {
+			return sbCheckSymlink(at.dirfd, at.name, unix.ELOOP)
+		}
+		return nil
+	})
+}
+
+// Access is access(2) or faccessat(2) of path in the sandbox: a Read
+// entry, and W_OK is refused where the sandbox does not allow writing.
+func (sb *Sandbox) Access(path string, mode uint32, follow, effective bool) error {
+	flags := unix.AT_SYMLINK_NOFOLLOW
+	if effective {
+		flags |= unix.AT_EACCESS
+	}
+	if path == sandboxDevNull {
+		return sbRetry(func() error { return unix.Faccessat(unix.AT_FDCWD, path, mode, flags&^unix.AT_SYMLINK_NOFOLLOW) })
+	}
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbRead); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, follow); err != nil {
+			return err
+		}
+		if mode&unix.W_OK != 0 && at.perm < sbWrite {
+			return errSandboxDenied
+		}
+		return sbRetry(func() error { return unix.Faccessat(at.dirfd, at.name, mode, flags) })
+	})
+}
+
+// Readlink is readlink(2) of path in the sandbox: a Read entry.
+func (sb *Sandbox) Readlink(path string) (string, error) {
+	var target string
+	err := sb.walk(path, 0, func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbRead); err != nil {
+			return err
+		}
+		t, err := sbReadlinkat(at.dirfd, at.name)
+		target = t
+		return err
+	})
+	return target, err
+}
+
+// Mkdir is mkdir(2) of path in the sandbox: a Write entry.
+func (sb *Sandbox) Mkdir(path string, mode uint32) error {
+	flags := sbCreatingDir
+	if sbMkdirNoTerminalSlash {
+		flags |= sbNoTerminalSlash
+	}
+	return sb.walk(path, flags, func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		return sbRetry(func() error { return unix.Mkdirat(at.dirfd, at.name, mode) })
+	})
+}
+
+// Unlink is unlink(2) or, with dir, rmdir(2) of path in the sandbox: a
+// Write entry.
+func (sb *Sandbox) Unlink(path string, dir bool) error {
+	uflags := 0
+	if dir {
+		uflags = unix.AT_REMOVEDIR
+	}
+	return sb.walk(path, sbOnName, func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		if at.name == "." {
+			return unix.EINVAL
+		}
+		return sbRetry(func() error { return unix.Unlinkat(at.dirfd, at.name, uflags) })
+	})
+}
+
+// Rename is rename(2) of src to dst in the sandbox: Write entries for both.
+func (sb *Sandbox) Rename(src, dst string) error {
+	return sb.walk(src, sbOnName, func(s *sbAt) error {
+		if err := sbNeed(s.perm, sbWrite); err != nil {
+			return err
+		}
+		return sb.walk(dst, sbOnName|sbCreatingDir, func(d *sbAt) error {
+			if err := sbNeed(d.perm, sbWrite); err != nil {
+				return err
+			}
+			if d.endsInSlash {
+				var st unix.Stat_t
+				if err := unix.Fstatat(s.dirfd, s.name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+					return err
+				}
+				if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+					return unix.ENOTDIR
+				}
+			}
+			return sbRetry(func() error { return unix.Renameat(s.dirfd, s.name, d.dirfd, d.name) })
+		})
+	})
+}
+
+// Link is link(2) of src to dst in the sandbox: Write entries for both,
+// since writing through the new name changes the file of src. follow
+// follows a link in the last component of src, inside its root.
+func (sb *Sandbox) Link(src, dst string, follow bool) error {
+	return sb.walk(src, sbOnName|sbWalkFlags(follow), func(s *sbAt) error {
+		if err := sbNeed(s.perm, sbWrite); err != nil {
+			return err
+		}
+		if err := sbResolveLast(s, follow); err != nil {
+			return err
+		}
+		return sb.walk(dst, sbOnName, func(d *sbAt) error {
+			if err := sbNeed(d.perm, sbWrite); err != nil {
+				return err
+			}
+			return sbRetry(func() error { return unix.Linkat(s.dirfd, s.name, d.dirfd, d.name, 0) })
+		})
+	})
+}
+
+// Chmod is chmod(2) (follow) or lchmod of path in the sandbox: a Write
+// entry. The change itself never follows a link (sbChmodNoFollow).
+func (sb *Sandbox) Chmod(path string, mode uint32, follow bool) error {
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, follow); err != nil {
+			return err
+		}
+		return sbChmodNoFollow(at.dirfd, at.name, mode)
+	})
+}
+
+// Chown is chown(2) (follow) or lchown(2) of path in the sandbox: a Write
+// entry.
+func (sb *Sandbox) Chown(path string, uid, gid int, follow bool) error {
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, follow); err != nil {
+			return err
+		}
+		return sbRetry(func() error { return unix.Fchownat(at.dirfd, at.name, uid, gid, unix.AT_SYMLINK_NOFOLLOW) })
+	})
+}
+
+// Utime is utimensat(2) of path in the sandbox: a Write entry. times nil
+// is now.
+func (sb *Sandbox) Utime(path string, times *[2]unix.Timespec, follow bool) error {
+	var ts []unix.Timespec // nil: now
+	if times != nil {
+		ts = times[:]
+	}
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, follow); err != nil {
+			return err
+		}
+		return sbRetry(func() error { return unix.UtimesNanoAt(at.dirfd, at.name, ts, unix.AT_SYMLINK_NOFOLLOW) })
+	})
+}
+
+// Truncate is truncate(2) of path in the sandbox: a Write entry. The file
+// is opened for writing (without blocking on a FIFO) and ftruncate'd.
+func (sb *Sandbox) Truncate(path string, length int64) error {
+	fd, err := sb.Open(path, unix.O_WRONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if err == unix.ENXIO {
+			err = unix.EINVAL // a FIFO without a reader
+		}
+		return err
+	}
+	defer unix.Close(fd)
+	return sbRetry(func() error { return unix.Ftruncate(fd, length) })
+}
+
+// CheckFdChange is the check of a change to the file of the descriptor fd
+// (fchmod, fchown, futimens, ftruncate): the file's current path must be
+// in a Write entry and name that file still. It fails when the path
+// cannot be found.
+func (sb *Sandbox) CheckFdChange(fd int) error {
+	var fst unix.Stat_t
+	if err := unix.Fstat(fd, &fst); err != nil {
+		return err
+	}
+	path, ok := sbFdPath(fd)
+	if !ok || !strings.HasPrefix(path, "/") {
+		return errSandboxDenied
+	}
+	err := sb.walk(path, 0, func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		var st unix.Stat_t
+		if err := sbRetry(func() error { return unix.Fstatat(at.dirfd, at.name, &st, unix.AT_SYMLINK_NOFOLLOW) }); err != nil {
+			return err
+		}
+		if sandboxStatID(&st) != sandboxStatID(&fst) {
+			return errSandboxDenied
+		}
+		return nil
+	})
+	if err != nil {
+		return errSandboxDenied
+	}
+	return nil
+}
+
+// readFile reads the file at path in the sandbox: a Read entry.
+func (sb *Sandbox) readFile(path string) ([]byte, error) {
+	fd, err := sb.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return nil, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, unix.EINVAL // not a FIFO or a device
+	}
+	return io.ReadAll(f)
+}
+
+// sandboxFcntl returns the class of the fcntl command cmd.
+func sandboxFcntl(cmd int) int {
+	if c, ok := sbFcntlClasses[cmd]; ok {
+		return c
+	}
+	return sbFdChange
+}
+
+// sandboxIoctl returns the class of the ioctl request req. The kernels
+// read the request as 32 bits; a known query with other bits set is not
+// known.
+func sandboxIoctl(req uint64) int {
+	if c, ok := sbIoctlClasses[uint32(req)]; ok && (c != sbFdAllowed || req>>32 == 0) {
+		return c
+	}
+	return sbFdChange
+}

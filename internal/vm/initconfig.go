@@ -615,6 +615,11 @@ type PyConfig struct {
 	EmbeddedStdlibIsFallback bool
 	EmbeddedStdlibTrusted    bool
 
+	// Sandbox is the allow-list of files, hosts and subprocesses of the
+	// interpreter (orochi's; sandbox.go), or nil for none. The interpreter
+	// has it from its creation, before its first Python code runs.
+	Sandbox *Sandbox
+
 	// BuiltinModules are built-in modules of the run only: its table of
 	// built-in modules has them after PyImport_Inittab's. They are the
 	// host modules of an embedding, which C adds to PyImport_Inittab

@@ -1,0 +1,31 @@
+// The sandbox (sandbox.go) is not implemented on Windows: NewSandbox
+// fails, so that an interpreter never runs with a sandbox it does not
+// enforce.
+
+package vm
+
+import "errors"
+
+// sandboxFiles is the file part of a sandbox; Windows has none.
+type sandboxFiles struct{}
+
+func (f *sandboxFiles) init(read, write []string) error {
+	return errors.New("orochi: the sandbox is not implemented on windows")
+}
+
+func (f *sandboxFiles) close() {}
+
+func (sb *Sandbox) readFile(path string) ([]byte, error) {
+	return nil, errors.New("orochi: the sandbox is not implemented on windows")
+}
+
+// Open stands for the open of the sandbox, which Windows does not have.
+func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
+	return -1, errors.New("orochi: the sandbox is not implemented on windows")
+}
+
+// CheckFdChange stands for the check of the sandbox, which Windows does
+// not have.
+func (sb *Sandbox) CheckFdChange(fd int) error {
+	return errors.New("orochi: the sandbox is not implemented on windows")
+}

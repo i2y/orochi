@@ -464,8 +464,9 @@ const tzload_bufsize = 2*sizeof_tzhead + 2*(24+8*TZ_MAX_TIMES+TZ_MAX_TIMES+24*TZ
 
 // tzload loads the zone file name (TZDEFAULT for NULL) into *sp, and, when
 // doextend is set, the transitions of the POSIX TZ string at its end.
-// It returns 0, or -1 on failure.
-func tzload(name cstring, sp *tzstate, doextend bool) int {
+// It returns 0, or -1 on failure. orochi: sb is the sandbox of the
+// interpreter whose TZ names the file, or nil (see tzload_open).
+func tzload(sb *Sandbox, name cstring, sp *tzstate, doextend bool) int {
 	var p int
 	var i int
 	var stored int
@@ -507,10 +508,10 @@ func tzload(name cstring, sp *tzstate, doextend bool) int {
 			}
 			s = fullname
 		}
-		if doaccess && unix.Access(s, unix.R_OK) != nil {
+		if sb == nil && doaccess && unix.Access(s, unix.R_OK) != nil {
 			return -1
 		}
-		f, err := os.Open(s)
+		f, err := tzload_open(sb, s, doaccess)
 		if err != nil {
 			return -1
 		}
@@ -1080,7 +1081,7 @@ func tzparse(name string, sp *tzstate, lastditch bool) int {
 			return -1
 		}
 	}
-	load_result = tzload(cstr(TZDEFRULES), sp, false)
+	load_result = tzload(nil, cstr(TZDEFRULES), sp, false)
 	if load_result != 0 {
 		sp.leapcnt = 0 /* so, we're off a little */
 	}
@@ -1299,9 +1300,25 @@ func tzparse(name string, sp *tzstate, lastditch bool) int {
 
 // gmtload loads UTC into *sp.
 func gmtload(sp *tzstate) {
-	if tzload(cstr(gmt), sp, true) != 0 {
+	if tzload(nil, cstr(gmt), sp, true) != 0 {
 		tzparse(gmt, sp, true)
 	}
+}
+
+// tzload_open opens the zone file s for tzload. orochi: in a sandbox (sb
+// not nil), a file that TZ names by a path of its own (doaccess: an
+// absolute path, or one with a '.', which may climb out of TZDIR) must be
+// in a Read entry, and is opened in the sandbox; the system's time zones
+// (a name in TZDIR, /etc/localtime) are information the sandbox allows.
+func tzload_open(sb *Sandbox, s string, doaccess bool) (*os.File, error) {
+	if sb == nil || !doaccess {
+		return os.Open(s)
+	}
+	fd, err := sb.Open(s, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), s), nil
 }
 
 // tzsetwall_basic sets the local state from /etc/localtime, once.
@@ -1311,7 +1328,7 @@ func tzsetwall_basic(lt *libc_time) {
 	}
 	lt.lcl_is_set = -1
 
-	if tzload(cstring{}, &lt.lclmem, true) != 0 {
+	if tzload(nil, cstring{}, &lt.lclmem, true) != 0 {
 		gmtload(&lt.lclmem)
 	}
 	settzname(lt)
@@ -1351,7 +1368,7 @@ func tzset_basic(ts *ThreadState, lt *libc_time) {
 		lclptr.ttis[0].tt_gmtoff = 0
 		lclptr.ttis[0].tt_abbrind = 0
 		copy(lclptr.chars[:], gmt+"\x00")
-	} else if tzload(cstr(name), lclptr, true) != 0 {
+	} else if tzload(ts.interp.sandbox, cstr(name), lclptr, true) != 0 {
 		if name[0] == ':' || tzparse(name, lclptr, false) != 0 {
 			gmtload(lclptr)
 		}

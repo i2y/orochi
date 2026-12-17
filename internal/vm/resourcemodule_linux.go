@@ -111,6 +111,11 @@ func resource_prlimit_impl(ts *ThreadState, module Value, pid int32, resource in
 	if PySys_Audit(ts, "resource.prlimit", int(pid), resource, limitsArg) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil && !Is(limits, Py_None) {
+		// orochi: the limits are the whole process's, or another
+		// process's (sandbox.go); reading them is allowed.
+		return sandboxForbid(ts)
+	}
 
 	var err error
 	if !Is(limits, Py_None) {

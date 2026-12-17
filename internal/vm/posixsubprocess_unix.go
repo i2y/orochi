@@ -671,6 +671,9 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 		executable_list, process_args, env_list) < 0 {
 		return NULL
 	}
+	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
 
 	var direntBuf []byte
 	if close_fds != 0 {

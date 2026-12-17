@@ -239,6 +239,9 @@ func os_execv_impl(ts *ThreadState, module Value, path *path_t, argv Value) Valu
 		free_string_array(argvlist, argc)
 		return NULL
 	}
+	if sandboxDeniesExec(ts, path.object) {
+		return NULL
+	}
 
 	// execv(path->narrow, argvlist): execve with the environment
 	// (posix_environ, which is C's environ in orochi).
@@ -301,6 +304,9 @@ func os_execve_impl(ts *ThreadState, module Value, path *path_t, argv Value, env
 	}
 
 	if PySys_Audit(ts, "os.exec", path.object, argv, env) < 0 {
+		goto fail_1
+	}
+	if sandboxDeniesExec(ts, path.object) {
 		goto fail_1
 	}
 
@@ -445,6 +451,9 @@ func os_system_impl(ts *ThreadState, module Value, command Value) int {
 	bytes := PyBytes_AS_STRING(command) // PyBytes_AsString
 
 	if PySys_Audit(ts, "os.system", command) < 0 {
+		return -1
+	}
+	if sandboxDeniesExec(ts, NULL) {
 		return -1
 	}
 
@@ -696,6 +705,9 @@ func wait_helper(ts *ThreadState, module Value, pid int, status int, ru *unix.Ru
 
 // os_wait3_impl is os.wait3 (HAVE_WAIT3).
 func os_wait3_impl(ts *ThreadState, module Value, options int) Value {
+	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
 	var pid int
 	var ru unix.Rusage
 	async_err := 0
@@ -727,6 +739,9 @@ func os_wait3_impl(ts *ThreadState, module Value, options int) Value {
 
 // os_wait4_impl is os.wait4 (HAVE_WAIT4).
 func os_wait4_impl(ts *ThreadState, module Value, pid int, options int) Value {
+	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
 	var res int
 	var ru unix.Rusage
 	async_err := 0
@@ -758,6 +773,9 @@ func os_wait4_impl(ts *ThreadState, module Value, pid int, options int) Value {
 
 // os_waitid_impl is os.waitid (HAVE_WAITID).
 func os_waitid_impl(ts *ThreadState, module Value, idtype int, id uint32, options int) Value {
+	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
 	var res int
 	async_err := 0
 	var si waitid_siginfo
@@ -813,6 +831,9 @@ func os_waitid_impl(ts *ThreadState, module Value, idtype int, id uint32, option
 
 // os_wait_impl is os.wait (HAVE_WAIT).
 func os_wait_impl(ts *ThreadState, module Value) Value {
+	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
 	var pid int
 	async_err := 0
 	var status unix.WaitStatus // WAIT_TYPE

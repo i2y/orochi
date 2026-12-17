@@ -20,6 +20,11 @@ func posixshmem_shm_open_impl(ts *ThreadState, module Value, path Value, flags i
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 		return -1
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: shared memory objects are the system's (sandbox.go).
+		sandboxRaise(ts, errSandboxForbidden, path)
+		return -1
+	}
 
 	var fd int
 	var errno int
@@ -81,6 +86,10 @@ func posixshmem_shm_unlink_impl(ts *ThreadState, module Value, path Value) Value
 	if strlen(name) != len(name) {
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: shared memory objects are the system's (sandbox.go).
+		return sandboxRaise(ts, errSandboxForbidden, path)
 	}
 
 	var rv int

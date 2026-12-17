@@ -323,6 +323,11 @@ func trip_signal(state *_signals_runtime_state, sig_num int) {
 // signal_alarm_impl arranges for SIGALRM to arrive after the given number
 // of seconds.
 func signal_alarm_impl(ts *ThreadState, module Value, seconds int) int64 {
+	if ts.interp.sandbox != nil {
+		// orochi: the alarm is the whole process's (sandbox.go).
+		sandboxForbid(ts)
+		return -1
+	}
 	/* alarm() returns the number of seconds remaining */
 	return int64(alarm(uint32(seconds)))
 }
@@ -345,6 +350,11 @@ func signal_pause_impl(ts *ThreadState, module Value) Value {
 // signal_raise_signal_impl sends a signal to the executing process.
 func signal_raise_signal_impl(ts *ThreadState, module Value, signalnum int) Value {
 	var err int
+	if ts.interp.sandbox != nil {
+		// orochi: a signal may take its default action, which ends the
+		// whole process (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	err = raise(ts, signalnum)
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
@@ -379,6 +389,11 @@ func signal_signal_impl(ts *ThreadState, module Value, signalnum int, handler Va
 		PyErr_SetString(tstate, PyExc_ValueError,
 			"signal number out of range")
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: the action of a signal is the whole process's
+		// (signalmodule_unix.go, sandbox.go).
+		return sandboxForbid(ts)
 	}
 	if PyCallable_Check(handler) {
 		func_ = signal_handler
@@ -456,6 +471,11 @@ func signal_siginterrupt_impl(ts *ThreadState, module Value, signalnum int, flag
 		PyErr_SetString(ts, PyExc_ValueError,
 			"signal number out of range")
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: the action of a signal is the whole process's
+		// (sandbox.go).
+		return sandboxForbid(ts)
 	}
 	// HAVE_SIGACTION
 	var act sigaction_t
@@ -543,6 +563,12 @@ func signal_setitimer_impl(ts *ThreadState, module Value, which int, seconds Val
 	}
 	if timeval_from_double(ts, interval, &new_.it_interval) < 0 {
 		return NULL
+	}
+
+	if ts.interp.sandbox != nil {
+		// orochi: the interval timers are the whole process's
+		// (sandbox.go).
+		return sandboxForbid(ts)
 	}
 
 	/* Let OS check "which" value */
@@ -780,6 +806,11 @@ func signal_pthread_kill_impl(ts *ThreadState, module Value, thread_id uint64, s
 
 	if PySys_Audit(ts, "signal.pthread_kill", PyLong_FromUnsignedLong(thread_id), signalnum) < 0 {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: a signal may take its default action, which ends the
+		// whole process (sandbox.go).
+		return sandboxForbid(ts)
 	}
 
 	err = pthread_kill(ts, thread_id, signalnum)

@@ -312,6 +312,10 @@ func resource_setrlimit_impl(ts *ThreadState, module Value, resource int, limits
 	if PySys_Audit(ts, "resource.setrlimit", resource, limitsArg) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the limits are the whole process's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 
 	if py2rlimit(ts, limits, &rl) < 0 {
 		return NULL

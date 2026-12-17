@@ -94,6 +94,10 @@ func posix_errno(err error) int {
 	if errors.As(err, &e) {
 		return int(e)
 	}
+	// orochi: a denial of the sandbox, whose OSError says so.
+	if errno, ok := sandboxErrno(err); ok {
+		return errno
+	}
 	return int(unix.EINVAL)
 }
 
@@ -420,7 +424,16 @@ func dir_fd_converter(ts *ThreadState, o Value, p *int) int {
 		*p = DEFAULT_DIR_FD
 		return 1
 	} else if PyIndex_Check(o) {
-		return _fd_converter(ts, o, p)
+		if _fd_converter(ts, o, p) == 0 {
+			return 0
+		}
+		if ts.interp.sandbox != nil && *p != DEFAULT_DIR_FD {
+			// orochi: an interpreter with a sandbox has no *at functions
+			// (sandbox.go), as a platform without them.
+			argument_unavailable_error(ts, "", "dir_fd")
+			return 0
+		}
+		return 1
 	} else {
 		PyErr_Format(ts, PyExc_TypeError,
 			"argument should be integer or None, not %.200s",
@@ -980,6 +993,11 @@ func posix_setenv(ts *ThreadState, name, value string) int {
 		ts.errno = int(unix.EINVAL)
 		return -1
 	}
+	if ts.interp.config.Environ == nil && ts.interp.sandbox != nil {
+		// orochi: a sandboxed interpreter changes its own view of the
+		// environment only (sandbox.go).
+		ts.interp.config.Environ = os.Environ()
+	}
 	if environ := ts.interp.config.Environ; environ != nil {
 		entry := name + "=" + value
 		// orochi: under configMu, against the copy that new_interpreter
@@ -1005,6 +1023,10 @@ func posix_unsetenv(ts *ThreadState, name string) int {
 	if name == "" || strings.IndexByte(name, '=') >= 0 {
 		ts.errno = int(unix.EINVAL)
 		return -1
+	}
+	if ts.interp.config.Environ == nil && ts.interp.sandbox != nil {
+		// orochi: see posix_setenv.
+		ts.interp.config.Environ = os.Environ()
 	}
 	if environ := ts.interp.config.Environ; environ != nil {
 		// orochi: see posix_setenv.
@@ -1404,9 +1426,13 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if path.fd != -1 {
 		result = posix_result(ts, unix.Fstat(path.fd, &st)) // FSTAT
+	} else if sb != nil {
+		// orochi: a Read entry (sandbox.go).
+		result = posix_result(ts, sb.Stat(*path.narrow, follow_symlinks != 0, &st))
 	} else if (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) { // HAVE_LSTAT
 		result = posix_result(ts, unix.Lstat(*path.narrow, &st)) // LSTAT
 	} else if (dir_fd != DEFAULT_DIR_FD) || follow_symlinks == 0 { // HAVE_FSTATAT
@@ -1444,8 +1470,13 @@ func os_access_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_f
 	var return_value int
 	var result int
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if (dir_fd != DEFAULT_DIR_FD) ||
+	if sb != nil {
+		// orochi: a Read entry, and W_OK is false where the sandbox does
+		// not allow writing (sandbox.go).
+		result = posix_result(ts, sb.Access(*path.narrow, uint32(mode), follow_symlinks != 0, effective_ids != 0))
+	} else if (dir_fd != DEFAULT_DIR_FD) ||
 		effective_ids != 0 ||
 		follow_symlinks == 0 { // HAVE_FACCESSAT
 		flags := 0
@@ -1475,6 +1506,13 @@ func os_chdir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	if PySys_Audit(ts, "os.chdir", path.object) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the working directory is the whole process's.
+		if path.fd != -1 {
+			return sandboxForbid(ts)
+		}
+		return sandboxRaise(ts, errSandboxForbidden, path.object)
+	}
 
 	_save := PyEval_SaveThread(ts)
 	if path.fd != -1 { // HAVE_FCHDIR
@@ -1495,6 +1533,10 @@ func os_chdir_impl(ts *ThreadState, module Value, path *path_t) Value {
 func os_fchdir_impl(ts *ThreadState, module Value, fd int) Value {
 	if PySys_Audit(ts, "os.chdir", fd) < 0 {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: the working directory is the whole process's.
+		return sandboxForbid(ts)
 	}
 	return posix_fildes_fd(ts, fd, unix.Fchdir)
 }
@@ -1517,8 +1559,21 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.fd != -1 { // HAVE_FCHMOD
+	if sb != nil && path.fd != -1 {
+		// orochi: a change through a descriptor (sandbox.go).
+		result = posix_result(ts, sb.CheckFdChange(path.fd))
+		if result == 0 {
+			result = posix_result(ts, unix.Fchmod(path.fd, uint32(mode)))
+		}
+	} else if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Chmod(*path.narrow, uint32(mode), follow_symlinks != 0))
+		fchmodat_nofollow_unsupported = result != 0 &&
+			((ts.errno == int(unix.ENOTSUP)) || (ts.errno == int(unix.EOPNOTSUPP))) &&
+			follow_symlinks == 0
+	} else if path.fd != -1 { // HAVE_FCHMOD
 		result = posix_result(ts, unix.Fchmod(path.fd, uint32(mode)))
 	} else if HAVE_LCHMOD && (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) {
 		result = lchmod(ts, *path.narrow, uint32(mode))
@@ -1574,6 +1629,15 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 	if PySys_Audit(ts, "os.chmod", fd, mode, -1) < 0 {
 		return NULL
 	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a change through a descriptor (sandbox.go).
+		_save := PyEval_SaveThread(ts)
+		res = posix_result(ts, sb.CheckFdChange(fd))
+		PyEval_RestoreThread(_save)
+		if res != 0 {
+			return posix_error(ts)
+		}
+	}
 
 	async_err := 0
 	for {
@@ -1603,8 +1667,14 @@ func os_lchmod_impl(ts *ThreadState, module Value, path *path_t, mode int) Value
 	if PySys_Audit(ts, "os.chmod", path.object, mode, -1) < 0 {
 		return NULL
 	}
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	res = lchmod(ts, *path.narrow, uint32(mode))
+	if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		res = posix_result(ts, sb.Chmod(*path.narrow, uint32(mode), false))
+	} else {
+		res = lchmod(ts, *path.narrow, uint32(mode))
+	}
 	PyEval_RestoreThread(_save)
 	if res != 0 {
 		path_error(ts, path)
@@ -1636,8 +1706,18 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.fd != -1 { // HAVE_FCHOWN
+	if sb != nil && path.fd != -1 {
+		// orochi: a change through a descriptor (sandbox.go).
+		result = posix_result(ts, sb.CheckFdChange(path.fd))
+		if result == 0 {
+			result = posix_result(ts, unix.Fchown(path.fd, int(int32(uid)), int(int32(gid))))
+		}
+	} else if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Chown(*path.narrow, int(int32(uid)), int(int32(gid)), follow_symlinks != 0))
+	} else if path.fd != -1 { // HAVE_FCHOWN
 		result = posix_result(ts, unix.Fchown(path.fd, int(int32(uid)), int(int32(gid))))
 	} else if (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) { // HAVE_LCHOWN
 		result = posix_result(ts, unix.Lchown(*path.narrow, int(int32(uid)), int(int32(gid))))
@@ -1667,6 +1747,12 @@ func os_fchown_impl(ts *ThreadState, module Value, fd int, uid uint32, gid uint3
 	if PySys_Audit(ts, "os.chown", fd, uid, gid, -1) < 0 {
 		return NULL
 	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a change through a descriptor (sandbox.go).
+		if posix_result(ts, sb.CheckFdChange(fd)) != 0 {
+			return posix_error(ts)
+		}
+	}
 
 	for {
 		res = posix_result(ts, unix.Fchown(fd, int(int32(uid)), int(int32(gid))))
@@ -1693,8 +1779,14 @@ func os_lchown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid
 	if PySys_Audit(ts, "os.chown", path.object, uid, gid, -1) < 0 {
 		return NULL
 	}
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	res = posix_result(ts, unix.Lchown(*path.narrow, int(int32(uid)), int(int32(gid))))
+	if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		res = posix_result(ts, sb.Chown(*path.narrow, int(int32(uid)), int(int32(gid)), false))
+	} else {
+		res = posix_result(ts, unix.Lchown(*path.narrow, int(int32(uid)), int(int32(gid))))
+	}
 	PyEval_RestoreThread(_save)
 	if res != 0 {
 		return path_error(ts, path)
@@ -1782,13 +1874,19 @@ func os_link_impl(ts *ThreadState, module Value, src *path_t, dst *path_t, src_d
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	flags := 0
-	if follow_symlinks != 0 {
-		flags = unix.AT_SYMLINK_FOLLOW
+	if sb != nil {
+		// orochi: Write entries for both paths (sandbox.go).
+		result = posix_result(ts, sb.Link(*src.narrow, *dst.narrow, follow_symlinks != 0))
+	} else {
+		flags := 0
+		if follow_symlinks != 0 {
+			flags = unix.AT_SYMLINK_FOLLOW
+		}
+		result = posix_result(ts, unix.Linkat(src_dir_fd, *src.narrow,
+			dst_dir_fd, *dst.narrow, flags))
 	}
-	result = posix_result(ts, unix.Linkat(src_dir_fd, *src.narrow,
-		dst_dir_fd, *dst.narrow, flags))
 	PyEval_RestoreThread(_save)
 
 	if result != 0 {
@@ -1827,7 +1925,14 @@ type posix_dirent struct {
 // opendir is the C library's opendir: the directory stream of the
 // directory name, or nil with ts.errno set.
 func opendir(ts *ThreadState, name string) *posix_DIR {
-	fd, err := unix.Open(name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	var fd int
+	var err error
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a Read entry (sandbox.go).
+		fd, err = sb.Open(name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	} else {
+		fd, err = unix.Open(name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	}
 	if err != nil {
 		ts.errno = posix_errno(err)
 		return nil
@@ -2066,8 +2171,12 @@ func os_mkdir_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if dir_fd != DEFAULT_DIR_FD { // HAVE_MKDIRAT
+	if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Mkdir(*path.narrow, uint32(mode)))
+	} else if dir_fd != DEFAULT_DIR_FD { // HAVE_MKDIRAT
 		result = posix_result(ts, unix.Mkdirat(dir_fd, *path.narrow, uint32(mode)))
 	} else {
 		result = posix_result(ts, unix.Mkdir(*path.narrow, uint32(mode)))
@@ -2099,8 +2208,12 @@ func internal_rename(ts *ThreadState, src *path_t, dst *path_t, src_dir_fd int, 
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if dir_fd_specified { // HAVE_RENAMEAT
+	if sb != nil {
+		// orochi: Write entries for both paths (sandbox.go).
+		result = posix_result(ts, sb.Rename(*src.narrow, *dst.narrow))
+	} else if dir_fd_specified { // HAVE_RENAMEAT
 		result = posix_result(ts, unix.Renameat(src_dir_fd, *src.narrow, dst_dir_fd, *dst.narrow))
 	} else {
 		result = posix_result(ts, unix.Rename(*src.narrow, *dst.narrow))
@@ -2137,8 +2250,12 @@ func os_rmdir_impl(ts *ThreadState, module Value, path *path_t, dir_fd int) Valu
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if dir_fd != DEFAULT_DIR_FD { // HAVE_UNLINKAT
+	if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Unlink(*path.narrow, true))
+	} else if dir_fd != DEFAULT_DIR_FD { // HAVE_UNLINKAT
 		result = posix_result(ts, unix.Unlinkat(dir_fd, *path.narrow, unix.AT_REMOVEDIR))
 	} else {
 		result = posix_result(ts, unix.Rmdir(*path.narrow))
@@ -2154,6 +2271,10 @@ func os_rmdir_impl(ts *ThreadState, module Value, path *path_t, dir_fd int) Valu
 
 // os_umask_impl is os.umask.
 func os_umask_impl(ts *ThreadState, module Value, mask int) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: the mask is the whole process's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	i := unix.Umask(mask)
 	if i < 0 {
 		// orochi: umask cannot fail, so errno is what an earlier call
@@ -2175,8 +2296,12 @@ func os_unlink_impl(ts *ThreadState, module Value, path *path_t, dir_fd int) Val
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if dir_fd != DEFAULT_DIR_FD { // HAVE_UNLINKAT
+	if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Unlink(*path.narrow, false))
+	} else if dir_fd != DEFAULT_DIR_FD { // HAVE_UNLINKAT
 		result = posix_result(ts, unix.Unlinkat(dir_fd, *path.narrow, 0))
 	} else {
 		result = posix_result(ts, unix.Unlink(*path.narrow))
@@ -2437,8 +2562,18 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) { // UTIME_HAVE_NOFOLLOW_SYMLINKS
+	if sb != nil && path.fd != -1 {
+		// orochi: a change through a descriptor (sandbox.go).
+		result = posix_result(ts, sb.CheckFdChange(path.fd))
+		if result == 0 {
+			result = utime_fd(ts, &utime, path.fd)
+		}
+	} else if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Utime(*path.narrow, UTIME_TO_TIMESPEC(&utime), follow_symlinks != 0))
+	} else if (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) { // UTIME_HAVE_NOFOLLOW_SYMLINKS
 		result = utime_nofollow_symlinks(ts, &utime, *path.narrow)
 	} else if (dir_fd != DEFAULT_DIR_FD) || (follow_symlinks == 0) { // HAVE_UTIMENSAT
 		result = utime_dir_fd(ts, &utime, dir_fd, *path.narrow, follow_symlinks)
@@ -2470,6 +2605,10 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 // os__exit_impl is os._exit: the process ends with status, without
 // normal exit processing.
 func os__exit_impl(ts *ThreadState, module Value, status int) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: the process is the host's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	// orochi: Go's syscall.Exit is the C library's _exit (darwin) or the
 	// exit_group system call (linux, glibc's _exit).
 	syscall.Exit(status)
@@ -2599,6 +2738,10 @@ func os_kill_impl(ts *ThreadState, module Value, pid int, signal int) Value {
 	if PySys_Audit(ts, "os.kill", pid, signal) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the processes are the host's (sandbox.go).
+		return sandboxForbid(ts)
+	}
 	// orochi: _PyOS_Kill waits for the hub to trip a signal the process
 	// sends itself, as C's kill delivers it before returning
 	// (signalmodule_unix.go).
@@ -2618,6 +2761,9 @@ func os_kill_impl(ts *ThreadState, module Value, pid int, signal int) Value {
 
 // os_waitpid_impl is os.waitpid (HAVE_WAITPID).
 func os_waitpid_impl(ts *ThreadState, module Value, pid int, options int) Value {
+	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
 	var res int
 	async_err := 0
 	var status unix.WaitStatus // WAIT_TYPE
@@ -2743,8 +2889,16 @@ func os_readlink_impl(ts *ThreadState, module Value, path *path_t, dir_fd int) V
 	buffer := make([]byte, MAXPATHLEN+1) // char buffer[MAXPATHLEN+1]
 	var length int
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if dir_fd != DEFAULT_DIR_FD { // HAVE_READLINKAT
+	if sb != nil {
+		// orochi: a Read entry (sandbox.go).
+		target, err := sb.Readlink(*path.narrow)
+		if len(target) > MAXPATHLEN {
+			target, err = "", unix.ENAMETOOLONG
+		}
+		length = posix_result_n[int](ts)(copy(buffer, target), err)
+	} else if dir_fd != DEFAULT_DIR_FD { // HAVE_READLINKAT
 		length = posix_result_n[int](ts)(unix.Readlinkat(dir_fd, *path.narrow, buffer[:MAXPATHLEN]))
 	} else {
 		length = posix_result_n[int](ts)(unix.Readlink(*path.narrow, buffer[:MAXPATHLEN]))
@@ -2774,6 +2928,12 @@ func os_symlink_impl(ts *ThreadState, module Value, src *path_t, dst *path_t,
 	if PySys_Audit(ts, "os.symlink", src.object, dst.object,
 		audit_dir_fd) < 0 {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: never allowed: the host may follow a link that the code
+		// made in a shared directory (sandbox.go).
+		ts.errno = int(unix.EPERM) | sandboxErrnoFlag
+		return path_error2(ts, src, dst)
 	}
 
 	_save := PyEval_SaveThread(ts)
@@ -2871,9 +3031,14 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 		return -1
 	}
 
+	sb := ts.interp.sandbox
 	for {
 		_save := PyEval_SaveThread(ts)
-		if dir_fd != DEFAULT_DIR_FD { // HAVE_OPENAT
+		if sb != nil {
+			// orochi: a Read entry, or a Write entry for the flags that
+			// write or create (sandbox.go).
+			fd = posix_result_n[int](ts)(sb.Open(*path.narrow, flags, uint32(mode)))
+		} else if dir_fd != DEFAULT_DIR_FD { // HAVE_OPENAT
 			fd = posix_result_n[int](ts)(unix.Openat(dir_fd, *path.narrow, flags, uint32(mode)))
 		} else {
 			fd = posix_result_n[int](ts)(unix.Open(*path.narrow, flags, uint32(mode)))
@@ -3221,6 +3386,15 @@ func os_ftruncate_impl(ts *ThreadState, module Value, fd int, length int64) Valu
 	if PySys_Audit(ts, "os.truncate", fd, length) < 0 {
 		return NULL
 	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a change through a descriptor (sandbox.go).
+		_save := PyEval_SaveThread(ts)
+		result = posix_result(ts, sb.CheckFdChange(fd))
+		PyEval_RestoreThread(_save)
+		if result != 0 {
+			return posix_error(ts)
+		}
+	}
 
 	for {
 		_save := PyEval_SaveThread(ts)
@@ -3254,8 +3428,14 @@ func os_truncate_impl(ts *ThreadState, module Value, path *path_t, length int64)
 		return NULL
 	}
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	result = posix_result(ts, unix.Truncate(*path.narrow, length))
+	if sb != nil {
+		// orochi: a Write entry (sandbox.go).
+		result = posix_result(ts, sb.Truncate(*path.narrow, length))
+	} else {
+		result = posix_result(ts, unix.Truncate(*path.narrow, length))
+	}
 	PyEval_RestoreThread(_save)
 	if result < 0 {
 		return posix_path_error(ts, path)
@@ -3556,7 +3736,25 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 		return NULL
 	}
 	path := PyBytes_AS_STRING(ub)
-	if self.dir_fd != DEFAULT_DIR_FD {
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a Read entry (sandbox.go). An entry of scandir(fd) is
+		// in the directory of the descriptor; a link it is is followed
+		// in the sandbox, from the directory's current path.
+		_save := PyEval_SaveThread(ts)
+		if self.dir_fd != DEFAULT_DIR_FD {
+			result = posix_result(ts, unix.Fstatat(self.dir_fd, path, &st, unix.AT_SYMLINK_NOFOLLOW))
+			if result == 0 && follow_symlinks != 0 && st.Mode&unix.S_IFMT == unix.S_IFLNK {
+				if dir, ok := sbFdPath(self.dir_fd); ok {
+					result = posix_result(ts, sb.Stat(dir+"/"+path, true, &st))
+				} else {
+					result = posix_result(ts, errSandboxDenied)
+				}
+			}
+		} else {
+			result = posix_result(ts, sb.Stat(path, follow_symlinks != 0, &st))
+		}
+		PyEval_RestoreThread(_save)
+	} else if self.dir_fd != DEFAULT_DIR_FD {
 		// HAVE_FSTATAT, HAVE_FSTATAT_RUNTIME
 		flags := 0
 		if follow_symlinks == 0 {
@@ -4795,8 +4993,16 @@ exit:
 func os__fcopyfile_impl(ts *ThreadState, module Value, in_fd int, out_fd int, flags int) Value {
 	var ret int
 
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	ret = fcopyfile(ts, in_fd, out_fd, flags)
+	if sb != nil && flags&^posix_COPYFILE_DATA != 0 {
+		// orochi: copying the metadata of a file changes it, as fchmod
+		// does (sandbox.go).
+		ret = posix_result(ts, sb.CheckFdChange(out_fd))
+	}
+	if ret == 0 {
+		ret = fcopyfile(ts, in_fd, out_fd, flags)
+	}
 	PyEval_RestoreThread(_save)
 	if ret < 0 {
 		return posix_error(ts)
@@ -6876,6 +7082,11 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 	 */
 	list := PyList_New(0).value()
 	for _, trace := range have_functions {
+		if ts.interp.sandbox != nil && sandbox_at_functions[trace.label] {
+			// orochi: an interpreter with a sandbox has no *at
+			// functions (sandbox.go), so os.supports_dir_fd is empty.
+			continue
+		}
 		unicode := PyUnicode_DecodeASCII(ts, trace.label, cstring{})
 		if unicode.IsNULL() {
 			return -1

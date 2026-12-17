@@ -553,6 +553,10 @@ func mmap_mmap_resize_impl(ts *ThreadState, self *mmap_object, new_size int) Val
 		return NULL
 	}
 	if self.resource.fd != -1 {
+		if sandboxDeniesFdChange(ts, self.resource.fd, sbFdChange) {
+			// orochi: ftruncate of the file (sandbox.go).
+			return NULL
+		}
 		if err := unix.Ftruncate(self.resource.fd, self.offset+int64(new_size)); err != nil {
 			PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 			return NULL

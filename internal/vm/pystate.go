@@ -224,6 +224,12 @@ type Interpreter struct {
 	// featureFlags are the interpreter's Py_RTFLAGS_* (interpconfig.go),
 	// which its configuration sets (init_interp_settings).
 	featureFlags uint64
+
+	// sandbox is the interpreter's allow-list of files, hosts and
+	// subprocesses (orochi's; sandbox.go), or nil. It is set before the
+	// interpreter runs Python code and does not change; a subinterpreter
+	// made from this one gets the same (one assignment, with a Retain).
+	sandbox *Sandbox
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:

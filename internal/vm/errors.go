@@ -533,7 +533,7 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 		return NULL
 	}
 
-	data, err := os.ReadFile(asStr(filename).goString())
+	data, err := sandboxReadFile(ts, asStr(filename).goString())
 	if err != nil {
 		return NULL
 	}
@@ -770,7 +770,11 @@ func PyErr_SetFromErrnoWithFilenameObjects(ts *ThreadState, exc *TypeObject, err
 		return NULL
 	}
 
-	if i != 0 {
+	if i&sandboxErrnoFlag != 0 {
+		// orochi: the sandbox refused (sandbox.go).
+		i &^= sandboxErrnoFlag
+		message = PyUnicode_FromString(sandboxStrerror(i))
+	} else if i != 0 {
 		s := strerror(i)
 		message = PyUnicode_FromString(s)
 	} else {

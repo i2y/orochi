@@ -277,7 +277,16 @@ func embeddedCacheRead(ts *ThreadState, self Value, args []Value) Value {
 		return NULL
 	}
 	name, _ := PyUnicode_AsGoString(args[0])
-	data, err := os.ReadFile(name)
+	var data []byte
+	var err error
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a sandboxed interpreter reads the host's cache, and
+		// nothing else, through these functions, which its code can
+		// reach (sandbox.go).
+		data, err = sb.readCache(ts.interp.config.EmbeddedStdlibCacheDir, name)
+	} else {
+		data, err = os.ReadFile(name)
+	}
 	if err != nil {
 		return Py_None
 	}
@@ -291,6 +300,11 @@ func embeddedCacheWrite(ts *ThreadState, self Value, args []Value) Value {
 	}
 	name, _ := PyUnicode_AsGoString(args[0])
 	data := PyBytes_AS_STRING(args[1])
+	if ts.interp.sandbox != nil {
+		// orochi: a sandboxed interpreter never writes the cache, whose
+		// bytecode other interpreters run (sandbox.go).
+		return Py_False
+	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o777); err != nil {
 		return Py_False
 	}

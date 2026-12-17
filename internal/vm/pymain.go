@@ -1014,8 +1014,22 @@ func Py_fopen(ts *ThreadState, path Value, mode string) (*os.File, int) {
 	}
 	if saved_errno == 0 {
 		var err error
-		f, err = os.OpenFile(path_bytes, flag, 0o666)
+		if sb := ts.interp.sandbox; sb != nil {
+			// orochi: a Read entry, or a Write entry for the modes that
+			// write (sandbox.go).
+			var fd int
+			fd, err = sb.Open(path_bytes, flag|syscall.O_CLOEXEC, 0o666)
+			if err == nil {
+				f = os.NewFile(uintptr(fd), path_bytes)
+			}
+		} else {
+			f, err = os.OpenFile(path_bytes, flag, 0o666)
+		}
 		if err != nil {
+			if errno, ok := sandboxErrno(err); ok {
+				PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, errno, path)
+				return nil, errno &^ sandboxErrnoFlag
+			}
 			f = nil
 			var errno syscall.Errno
 			if errors.As(err, &errno) {

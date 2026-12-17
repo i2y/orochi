@@ -50,6 +50,11 @@ func multiprocessing_sem_unlink_impl(ts *ThreadState, module Value, nameobj Valu
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 		return NULL
 	}
+	if sandboxDeniesExec(ts, nameobj) {
+		// orochi: named semaphores are the system's, shared with other
+		// processes (sandbox.go).
+		return NULL
+	}
 	if errno := multiprocessingSemUnlink(name); errno != 0 {
 		ts.errno = errno
 		return _PyMp_SetError(ts, nil, MP_STANDARD_ERROR)

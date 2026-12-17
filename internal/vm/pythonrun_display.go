@@ -30,7 +30,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"runtime"
 	"strings"
 
@@ -746,7 +745,7 @@ func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []
 		}
 		namebuf += tail
 
-		binary, err := os.ReadFile(namebuf)
+		binary, err := sandboxReadFile(ts, namebuf)
 		if err == nil {
 			return binary, true
 		}
@@ -818,7 +817,7 @@ func display_source_line(ts *ThreadState, f, filename Value, lineno int, indent 
 		PyErr_Clear(ts)
 	} else {
 		var err error
-		binary, err = os.ReadFile(PyBytes_AS_STRING(filebytes))
+		binary, err = sandboxReadFile(ts, PyBytes_AS_STRING(filebytes))
 		ok = err == nil
 	}
 	if !ok {
