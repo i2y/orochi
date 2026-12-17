@@ -72,6 +72,17 @@ func checkStop(t *testing.T, res *Result, stop StopReason, excType string) {
 // names, as a notebook's cells do, and what each returns: the value of a
 // last expression, the output, the exceptions as the traceback module
 // formats them, and the exits.
+// TestExecutorImportsTraceback checks that a session starts with the
+// traceback module imported, so that describing its first exception does
+// not have to import it within the grace of the description.
+func TestExecutorImportsTraceback(t *testing.T) {
+	e := newTestExecutor(t, ExecOptions{})
+	res := execute(t, e, "import sys\n'traceback' in sys.modules")
+	if res.Stop != StopFinished || res.Value != "True" {
+		t.Fatalf("traceback not imported at the start:\n%s", resultJSON(res))
+	}
+}
+
 func TestExecutorSession(t *testing.T) {
 	e := newTestExecutor(t, ExecOptions{})
 	for _, c := range []struct {

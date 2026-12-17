@@ -416,6 +416,14 @@ func (e *Executor) setup(t *Thread, toolModule string, tools bool) error {
 			return err
 		}
 	}
+	// describe prints the traceback of an exception with the traceback
+	// module, as PyErr_Display does, within a grace of its own. The module
+	// is imported now, so that the time of its import does not count
+	// against the grace of the first exception of the session, which a
+	// slow or loaded machine can make it exceed.
+	if _, err := t.Import("traceback"); err != nil {
+		return err
+	}
 	// site.setquit, with the end-of-file key of the platform's terminal.
 	eof := "Ctrl-D (i.e. EOF)"
 	if runtime.GOOS == "windows" {
