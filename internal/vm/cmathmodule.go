@@ -37,9 +37,7 @@
 //   - _Py_c_quot and _Py_c_abs return the errno they set as a second
 //     result (complexobject.go); their callers here merge it into
 //     ts.errno as C's writes to the errno variable do.
-//   - The module has no state (m_size is 0) and no types. The slots
-//     Py_mod_multiple_interpreters and Py_mod_gil are left out: orochi's
-//     PyModuleDef has no slots, and its modules support every interpreter.
+//   - The module has no state (m_size is 0) and no types.
 //   - The C static module_doc is cmath_module_doc (the package is one
 //     namespace). Py_BuildValue("dd", ...) is PyTuple_Pack of the floats.
 
@@ -2005,6 +2003,7 @@ var cmathmodule = PyModuleDef{
 	MDoc:     cmath_module_doc,
 	MMethods: cmath_methods,
 	MExec:    cmath_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_cmath makes the cmath module.

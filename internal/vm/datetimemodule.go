@@ -5888,9 +5888,10 @@ func _datetime_exec(ts *ThreadState, module Value) int {
 
 // datetimemodule is the definition of the _datetime module.
 var datetimemodule = PyModuleDef{
-	MName: "_datetime",
-	MDoc:  "Fast implementation of the datetime module.",
-	MExec: _datetime_exec,
+	MName:  "_datetime",
+	MDoc:   "Fast implementation of the datetime module.",
+	MExec:  _datetime_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__datetime makes the _datetime module.

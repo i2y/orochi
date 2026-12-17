@@ -5,9 +5,7 @@
 // Its semaphore type is in multiprocessing_semaphore_unix.go
 // (Modules/_multiprocessing/semaphore.c).
 //
-// orochi:
-//   - Windows's closesocket, recv and send are absent with Windows.
-//   - Py_mod_multiple_interpreters and Py_mod_gil have no counterpart.
+// orochi: Windows's closesocket, recv and send are absent with Windows.
 
 package vm
 
@@ -104,6 +102,7 @@ var multiprocessingmodule = PyModuleDef{
 	MDoc:     "Multiprocessing support module",
 	MMethods: multiprocessing_methods,
 	MExec:    multiprocessing_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__multiprocessing makes the _multiprocessing module.

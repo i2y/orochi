@@ -1552,6 +1552,7 @@ var gcmodule = PyModuleDef{
 	MDoc:     gc__doc__,
 	MMethods: GcMethods,
 	MExec:    gcmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_gc makes the gc module.

@@ -321,6 +321,7 @@ var errnomodule = PyModuleDef{
 	MDoc:     errno__doc__,
 	MMethods: errno_methods,
 	MExec:    errno_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_errno makes the errno module.

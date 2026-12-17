@@ -21,9 +21,7 @@
 //     calls. The deallocators and traverse functions (array_dealloc,
 //     array_tp_traverse, arrayiter_dealloc, arrayiter_traverse) are
 //     dropped, and so are array_traverse, array_clear and array_free,
-//     which release the references of the module state, and the
-//     Py_mod_multiple_interpreters and Py_mod_gil slots, which orochi's
-//     module definitions do not have.
+//     which release the references of the module state.
 //   - The module state (array_state) is the interpreter's, as in
 //     zlibmodule.go: the static types are reachable without the module
 //     (object.__subclasses__()), so array_get_state makes it the first
@@ -3822,6 +3820,7 @@ var arraymodule = PyModuleDef{
 	MDoc:     array_module_doc,
 	MMethods: a_methods,
 	MExec:    array_modexec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_array makes the array module.

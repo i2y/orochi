@@ -5,8 +5,6 @@
 //   - EXPORT_STATIC_TYPE's assert that the type is immortal and the
 //     reference count that PyModule_AddObjectRef takes are gone: orochi
 //     has no reference counts.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 /* _types module */
 
@@ -60,9 +58,10 @@ func types_exec(ts *ThreadState, m Value) int {
 
 // _typesmodule is the definition of the _types module.
 var _typesmodule = PyModuleDef{
-	MName: "_types",
-	MDoc:  "Define names for built-in types.",
-	MExec: types_exec,
+	MName:  "_types",
+	MDoc:   "Define names for built-in types.",
+	MExec:  types_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__types makes the _types module.

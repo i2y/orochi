@@ -872,14 +872,13 @@ func imp_module_exec(ts *ThreadState, module Value) int {
 	return 0
 }
 
-// imp_module is the definition of the _imp module. orochi: CPython's
-// slots Py_mod_multiple_interpreters and Py_mod_gil have nothing to say
-// here: every interpreter makes its own _imp.
+// imp_module is the definition of the _imp module.
 var imp_module = PyModuleDef{
 	MName:    "_imp",
 	MDoc:     doc_imp,
 	MMethods: imp_methods,
 	MExec:    imp_module_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__imp makes the _imp module.

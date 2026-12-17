@@ -52,11 +52,10 @@
 //     Reader_dealloc and Writer_dealloc: Go's collector frees the objects
 //     and their buffers), the GC traversal and clearing (Dialect_traverse,
 //     Dialect_clear, Reader_traverse, Reader_clear, Writer_traverse,
-//     Writer_clear, _csv_traverse, _csv_clear and _csv_free), the asserts,
-//     the sentinels of the tables (Go's slices have their lengths), and the
-//     module's slots Py_mod_multiple_interpreters and Py_mod_gil, which
-//     orochi's module definitions do not have. _csv is a built-in module
-//     here, so it has no __file__ (CPython builds it as a shared library).
+//     Writer_clear, _csv_traverse, _csv_clear and _csv_free), the asserts
+//     and the sentinels of the tables (Go's slices have their lengths).
+//     _csv is a built-in module here, so it has no __file__ (CPython
+//     builds it as a shared library).
 
 package vm
 
@@ -1702,6 +1701,7 @@ var _csvmodule = PyModuleDef{
 	MDoc:     csv_module_doc,
 	MMethods: csv_methods,
 	MExec:    csv_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__csv makes the _csv module.

@@ -44,8 +44,6 @@
 //     itemgetter_traverse, attrgetter_clear, attrgetter_traverse,
 //     methodcaller_clear, methodcaller_traverse), the deallocators and the
 //     module's traverse, clear and free functions disappear.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -2490,6 +2488,7 @@ var operatormodule = PyModuleDef{
 	MDoc:     operator_doc,
 	MMethods: operator_methods,
 	MExec:    operator_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__operator makes the _operator module.

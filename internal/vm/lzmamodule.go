@@ -1215,6 +1215,7 @@ var lzmaModuleDef = PyModuleDef{
 	MName:    "_lzma",
 	MMethods: lzmaMethods,
 	MExec:    lzma_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 func PyInit__lzma(ts *ThreadState) Value {

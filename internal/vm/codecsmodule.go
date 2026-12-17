@@ -10,9 +10,7 @@
 // (MS_WINDOWS): mbcs_decode, oem_decode, code_page_decode, mbcs_encode,
 // oem_encode and code_page_encode, as their codecs (the MBCS and code page
 // codecs of unicodeobject.c) are not translated. The module has no state
-// (m_size is 0), and its slots (Py_mod_multiple_interpreters and
-// Py_mod_gil) have no counterpart in PyModuleDef: orochi has one
-// interpreter per process and no GIL. The decoders take a Go string, so
+// (m_size is 0). The decoders take a Go string, so
 // the bytes of the Py_buffer are copied into one (buffer_string): the str
 // objects and exceptions that a decoder makes may share the memory of its
 // input, which the exporter of a buffer may change once it is released. A
@@ -3043,12 +3041,12 @@ var _codecs_functions = []PyMethodDef{
 		MlDoc: _codecs_lookup_error__doc__},
 }
 
-// codecsmodule is the definition of the _codecs module. orochi: C's
-// _codecs_slots (Py_mod_multiple_interpreters, Py_mod_gil) are left out
-// (see the header); its doc is NULL.
+// codecsmodule is the definition of the _codecs module. orochi: its doc
+// is NULL.
 var codecsmodule = PyModuleDef{
 	MName:    "_codecs",
 	MMethods: _codecs_functions,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__codecs makes the _codecs module.

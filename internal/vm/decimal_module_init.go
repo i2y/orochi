@@ -238,6 +238,7 @@ var decimalmoduledef = PyModuleDef{
 	MDoc:     doc__decimal,
 	MMethods: decimal_methods,
 	MExec:    decimal_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__decimal makes the _decimal module.

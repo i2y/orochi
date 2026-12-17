@@ -4,8 +4,8 @@
 // CPython 3.14.6, with Modules/_multiprocessing/clinic/posixshmem.c.h):
 // POSIX shm_open and shm_unlink.
 //
-// orochi: Py_mod_multiple_interpreters and Py_mod_gil have no counterpart.
-// The platform files say how the C library/kernel operation is reached.
+// orochi: the platform files say how the C library/kernel operation is
+// reached.
 
 package vm
 
@@ -129,6 +129,7 @@ var posixshmemmodule = PyModuleDef{
 	MName:    "_posixshmem",
 	MDoc:     "POSIX shared memory module",
 	MMethods: posixshmem_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__posixshmem makes the _posixshmem module.

@@ -264,6 +264,7 @@ var pwdmodule = PyModuleDef{
 	MDoc:     pwd__doc__,
 	MMethods: pwd_methods,
 	MExec:    pwdmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_pwd makes the pwd module.

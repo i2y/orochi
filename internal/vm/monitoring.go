@@ -1082,7 +1082,7 @@ var monitoringModuleDef = PyModuleDef{
 
 // _Py_CreateMonitoringObject makes sys.monitoring.
 func _Py_CreateMonitoringObject(ts *ThreadState) Value {
-	return PyModule_FromDef(ts, &monitoringModuleDef)
+	return _PyModule_CreateInitialized(ts, &monitoringModuleDef)
 }
 
 // callLegacyMonitoring is filled in with the sys.settrace/sys.setprofile

@@ -41,8 +41,6 @@
 //     py_blake2_dealloc, py_blake2_traverse, _blake2_traverse,
 //     _blake2_clear, _blake2_free) disappear: Go's collector frees the
 //     objects and the HACL* states.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -284,6 +282,7 @@ var blake2_module = PyModuleDef{
 	MDoc:     blake2mod__doc__,
 	MMethods: blake2mod_functions,
 	MExec:    blake2_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__blake2 makes the _blake2 module.

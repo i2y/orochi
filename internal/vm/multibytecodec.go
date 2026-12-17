@@ -1539,6 +1539,7 @@ func _multibytecodec_exec(ts *ThreadState, mod Value) int {
 var _multibytecodec_def = &PyModuleDef{
 	MName:    "_multibytecodec",
 	MMethods: _multibytecodec_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 func PyInit__multibytecodec(ts *ThreadState) Value {

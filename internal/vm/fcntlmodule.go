@@ -761,6 +761,7 @@ var fcntlmodule = PyModuleDef{
 	MDoc:     fcntl_module_doc,
 	MMethods: fcntl_methods,
 	MExec:    fcntl_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_fcntl makes the fcntl module.

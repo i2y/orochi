@@ -1108,6 +1108,7 @@ var faulthandlermodule = PyModuleDef{
 	MName:    "faulthandler",
 	MDoc:     faulthandler_module_doc,
 	MMethods: faulthandler_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_faulthandler makes the faulthandler module.

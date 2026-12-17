@@ -62,8 +62,6 @@
 //     which only releases the links of an unlinked list), the deallocators,
 //     the module's traverse, clear and free functions, critical sections and
 //     the free-threaded build's atomics disappear.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -1751,6 +1749,7 @@ var _functools_module = PyModuleDef{
 	MDoc:     _functools_doc,
 	MMethods: _functools_methods,
 	MExec:    _functools_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__functools makes the _functools module.

@@ -2770,7 +2770,7 @@ func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
 		goto error
 	}
 
-	sysmod = PyModule_FromDef(ts, &sysmodule)
+	sysmod = _PyModule_CreateInitialized(ts, &sysmodule)
 	if sysmod.IsNULL() {
 		return _PyStatus_ERR("failed to create a module object")
 	}
@@ -2813,7 +2813,7 @@ func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
 		goto error
 	}
 
-	_jit = PyModule_FromDef(ts, &_jit_module)
+	_jit = _PyModule_CreateInitialized(ts, &_jit_module)
 	if _jit.IsNULL() {
 		goto error
 	}

@@ -16,8 +16,7 @@
 //     module object holds the package's state, tokenize_static_state, as in
 //     itertoolsmodule.go. The module's traverse, clear and free functions
 //     and tokenizeriter_dealloc, which release references, are not
-//     translated, nor are the module's Py_mod_multiple_interpreters and
-//     Py_mod_gil slots.
+//     translated.
 //   - The tokenizer half of the iterator is internal/tokenizer's Iter
 //     (iter.go): the tok_state of tokenizeriterobject, its fields done,
 //     last_lineno, last_end_lineno and byte_col_offset_diff, and the part of
@@ -495,8 +494,9 @@ func tokenizemodule_exec(ts *ThreadState, m Value) int {
 // _tokenizemodule is the definition of the _tokenize module. Its methods
 // are none (tokenize_methods has only the sentinel).
 var _tokenizemodule = PyModuleDef{
-	MName: "_tokenize",
-	MExec: tokenizemodule_exec,
+	MName:  "_tokenize",
+	MExec:  tokenizemodule_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__tokenize makes the _tokenize module.

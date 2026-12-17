@@ -38,8 +38,6 @@
 //     Go's collector frees the objects and the hash states, and a hash
 //     object refers to no other object, so its Py_tp_clear slot has nothing
 //     to break.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -932,8 +930,9 @@ func _sha3_exec(ts *ThreadState, m Value) int {
 
 // _sha3module is the definition of the _sha3 module.
 var _sha3module = PyModuleDef{
-	MName: "_sha3",
-	MExec: _sha3_exec,
+	MName:  "_sha3",
+	MExec:  _sha3_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__sha3 makes the _sha3 module.

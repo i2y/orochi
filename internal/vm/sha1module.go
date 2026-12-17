@@ -30,8 +30,6 @@
 //   - Deallocation, GC traversal and clearing (SHA1_traverse, SHA1_dealloc,
 //     _sha1_traverse, _sha1_clear, _sha1_free) disappear: Go's collector
 //     frees the objects and the hash states.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -509,6 +507,7 @@ var _sha1module = PyModuleDef{
 	MName:    "_sha1",
 	MMethods: SHA1_functions,
 	MExec:    _sha1_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__sha1 makes the _sha1 module.

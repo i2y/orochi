@@ -37,8 +37,6 @@
 //     MemoryError (allocTooLarge), as C's failed allocation does.
 //   - Only the build with the GIL: the objects hold the mutex of hashlib.h
 //     and take it when a large update releases the GIL (use_mutex).
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have no
-//     counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -2252,6 +2250,7 @@ func init() {
 		MDoc:     "OpenSSL interface for hashlib module",
 		MMethods: EVP_functions,
 		MExec:    hashlib_exec,
+		MSlots:   perInterpreterGILModuleSlots,
 	}
 
 	PyImport_AppendInittab("_hashlib", PyInit__hashlib)

@@ -47,8 +47,6 @@
 //     links without recursion), the module's traverse, clear and free
 //     functions, and the free-threaded build's code (Py_GIL_DISABLED, the
 //     atomic loads and stores, the critical sections) are gone.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -3967,6 +3965,7 @@ var itertoolsmodule = PyModuleDef{
 	MDoc:     itertools_module_doc,
 	MMethods: itertools_module_methods,
 	MExec:    itertoolsmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_itertools makes the itertools module.

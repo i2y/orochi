@@ -853,6 +853,7 @@ var opcodemodule = PyModuleDef{
 	MDoc:     "Opcode support module.",
 	MMethods: opcode_functions,
 	MExec:    _opcode_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__opcode makes the _opcode module.

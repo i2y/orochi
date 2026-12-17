@@ -222,6 +222,7 @@ var weakrefmodule = PyModuleDef{
 	MDoc:     "Weak-reference support module.",
 	MMethods: weakref_functions,
 	MExec:    weakref_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__weakref makes the _weakref module.

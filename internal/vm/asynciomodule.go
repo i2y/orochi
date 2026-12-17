@@ -3523,6 +3523,7 @@ var _asynciomodule = PyModuleDef{
 	MDoc:     asyncioModuleDoc,
 	MMethods: asyncioMethods,
 	MExec:    asyncioModuleExec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__asyncio makes the _asyncio module.

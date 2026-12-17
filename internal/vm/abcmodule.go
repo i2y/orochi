@@ -29,8 +29,6 @@
 //   - Reference counting, GC traversal and clearing (abc_data_traverse,
 //     abc_data_clear), the deallocator and the module's traverse, clear and
 //     free functions disappear.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 /* ABCMeta implementation */
 
@@ -969,6 +967,7 @@ var _abcmodule = PyModuleDef{
 	MDoc:     _abc__doc__,
 	MMethods: _abcmodule_methods,
 	MExec:    _abcmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__abc makes the _abc module.

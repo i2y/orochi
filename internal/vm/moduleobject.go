@@ -1,8 +1,12 @@
 // Translates Objects/moduleobject.c of CPython 3.14.6: modules. orochi:
 // a module written in Go is described by a PyModuleDef of Go functions;
-// multi-phase initialization slots, module state of a given size and the
-// extension-module API (PyModule_FromDefAndSpec2, the ABI checks, GIL
-// slots) are left out.
+// its exec function is MExec, and its other slots (MSlots) say whether it
+// supports subinterpreters (Py_mod_multiple_interpreters, which
+// PyModule_FromDef checks as PyModule_FromDefAndSpec2 does) and whether it
+// needs the GIL (Py_mod_gil, which, as in CPython's build with the GIL,
+// changes nothing). Module state of a given size and the rest of the
+// extension-module API (the module spec, Py_mod_create, the ABI checks)
+// are left out.
 
 package vm
 
@@ -18,9 +22,64 @@ type PyModuleDef struct {
 	MName    string
 	MDoc     string
 	MMethods []PyMethodDef
+	// MSlots are the module's slots (m_slots) other than its exec
+	// function: Py_mod_multiple_interpreters and Py_mod_gil.
+	MSlots []PyModuleDef_Slot
 	// MExec, when not nil, runs after the methods are added (CPython's
 	// Py_mod_exec slot).
 	MExec func(ts *ThreadState, module Value) int
+}
+
+/* --- Include/moduleobject.h -------------------------------------------- */
+
+// PyModuleDef_Slot is a slot of a module definition. orochi: the values
+// are those of Py_mod_multiple_interpreters and Py_mod_gil, C's void
+// pointers that are small integers.
+type PyModuleDef_Slot struct {
+	Slot  int
+	Value uintptr
+}
+
+// The slot IDs. orochi: Py_mod_create and Py_mod_exec have no slot here
+// (MExec is the exec function), so their IDs are unknown slot IDs in
+// MSlots.
+const (
+	Py_mod_create                = 1
+	Py_mod_exec                  = 2
+	Py_mod_multiple_interpreters = 3
+	Py_mod_gil                   = 4
+	_Py_mod_LAST_SLOT            = 4
+)
+
+/* for Py_mod_multiple_interpreters: */
+const (
+	Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED = 0
+	Py_MOD_MULTIPLE_INTERPRETERS_SUPPORTED     = 1
+	Py_MOD_PER_INTERPRETER_GIL_SUPPORTED       = 2
+)
+
+/* for Py_mod_gil: */
+const (
+	Py_MOD_GIL_USED     = 0
+	Py_MOD_GIL_NOT_USED = 1
+)
+
+// perInterpreterGILModuleSlots are the slots of the modules of CPython's
+// standard library that orochi translates, but _suggestions: each
+// supports interpreters with a GIL of their own and does not need the GIL
+// ({Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+// {Py_mod_gil, Py_MOD_GIL_NOT_USED}). The core modules (sys, builtins)
+// have no slots.
+var perInterpreterGILModuleSlots = []PyModuleDef_Slot{
+	{Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+	{Py_mod_gil, Py_MOD_GIL_NOT_USED},
+}
+
+// suggestionsModuleSlots are the slots of the _suggestions module, which
+// does not support subinterpreters (Modules/_suggestions.c).
+var suggestionsModuleSlots = []PyModuleDef_Slot{
+	{Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+	{Py_mod_gil, Py_MOD_GIL_NOT_USED},
 }
 
 // PyModuleObject is a module.
@@ -137,10 +196,88 @@ func _add_methods_to_object(ts *ThreadState, module, name Value, functions []PyM
 	return 0
 }
 
-// PyModule_FromDef returns the module that def describes, with its
-// functions added and its exec function run (CPython's PyModule_Create
-// followed by PyModule_ExecDef).
+// PyModule_FromDef returns the module that def describes, made in the
+// interpreter of ts, with its functions added and its exec function run
+// (CPython's PyModule_FromDefAndSpec followed by PyModule_ExecDef, for a
+// multi-phase init module, as orochi's built-in modules are: import.go).
+// It checks the slots of def first, as PyModule_FromDefAndSpec2 does: an
+// interpreter that checks its modules (check_multi_interp_extensions)
+// refuses one that does not support subinterpreters, or their own GIL.
+// orochi: the name is def's (there is no module spec).
 func PyModule_FromDef(ts *ThreadState, def *PyModuleDef) Value {
+	has_multiple_interpreters_slot := false
+	var multiple_interpreters uintptr = 0
+	has_gil_slot := false
+	var gil_slot uintptr = Py_MOD_GIL_USED
+	interp := ts.interp
+	name := def.MName
+
+	for _, cur_slot := range def.MSlots {
+		switch cur_slot.Slot {
+		case Py_mod_multiple_interpreters:
+			if has_multiple_interpreters_slot {
+				PyErr_Format(ts, PyExc_SystemError,
+					"module %s has more than one 'multiple interpreters' slots",
+					name)
+				return NULL
+			}
+			multiple_interpreters = cur_slot.Value
+			has_multiple_interpreters_slot = true
+		case Py_mod_gil:
+			if has_gil_slot {
+				PyErr_Format(ts, PyExc_SystemError,
+					"module %s has more than one 'gil' slot",
+					name)
+				return NULL
+			}
+			gil_slot = cur_slot.Value
+			has_gil_slot = true
+		default:
+			PyErr_Format(ts, PyExc_SystemError,
+				"module %s uses unknown slot ID %i",
+				name, cur_slot.Slot)
+			return NULL
+		}
+	}
+
+	/* By default, multi-phase init modules are expected
+	   to work under multiple interpreters. */
+	if !has_multiple_interpreters_slot {
+		multiple_interpreters = Py_MOD_MULTIPLE_INTERPRETERS_SUPPORTED
+	}
+	if multiple_interpreters == Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED {
+		if !_Py_IsMainInterpreter(interp) &&
+			_PyImport_CheckSubinterpIncompatibleExtensionAllowed(ts, name) < 0 {
+			return NULL
+		}
+	} else if multiple_interpreters != Py_MOD_PER_INTERPRETER_GIL_SUPPORTED &&
+		interp.ceval.ownGil != 0 &&
+		!_Py_IsMainInterpreter(interp) &&
+		_PyImport_CheckSubinterpIncompatibleExtensionAllowed(ts, name) < 0 {
+		return NULL
+	}
+	_ = gil_slot // (void)gil_slot: the GIL of the free-threaded build
+
+	return module_from_def(ts, def)
+}
+
+// _PyModule_CreateInitialized returns the module that def describes, a
+// single-phase module, which has no slots, made in the interpreter of ts
+// with its functions and its doc: the core modules sys and builtins, and
+// sys.monitoring and sys._jit. orochi: MExec stands for the code of the C
+// caller that fills the module, and runs too.
+func _PyModule_CreateInitialized(ts *ThreadState, def *PyModuleDef) Value {
+	if def.MSlots != nil {
+		PyErr_Format(ts, PyExc_SystemError,
+			"module %s: PyModule_Create is incompatible with m_slots", def.MName)
+		return NULL
+	}
+	return module_from_def(ts, def)
+}
+
+// module_from_def makes the module of def, adds its functions and its doc
+// and runs its exec function.
+func module_from_def(ts *ThreadState, def *PyModuleDef) Value {
 	m := PyModule_New(ts, def.MName)
 	if m.IsNULL() {
 		return NULL

@@ -619,9 +619,10 @@ func queuemodule_exec(ts *ThreadState, module Value) int {
 
 // queuemodule is the definition of the _queue module.
 var queuemodule = PyModuleDef{
-	MName: "_queue",
-	MDoc:  queue_module_doc,
-	MExec: queuemodule_exec,
+	MName:  "_queue",
+	MDoc:   queue_module_doc,
+	MExec:  queuemodule_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__queue makes the _queue module.

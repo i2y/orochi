@@ -293,6 +293,7 @@ var grpmodule = PyModuleDef{
 	MDoc:     grp__doc__,
 	MMethods: grp_methods,
 	MExec:    grpmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_grp makes the grp module.

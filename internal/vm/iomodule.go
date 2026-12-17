@@ -810,6 +810,7 @@ var _PyIO_Module = PyModuleDef{
 	MDoc:     _io_module_doc,
 	MMethods: _io_module_methods,
 	MExec:    iomodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__io makes the module _io.

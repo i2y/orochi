@@ -171,9 +171,10 @@ func sysconfigdata_exec(ts *ThreadState, module Value) int {
 }
 
 var sysconfigdatamodule = PyModuleDef{
-	MName: "_sysconfigdata",
-	MDoc:  "system configuration generated and used by the sysconfig module",
-	MExec: sysconfigdata_exec,
+	MName:  "_sysconfigdata",
+	MDoc:   "system configuration generated and used by the sysconfig module",
+	MExec:  sysconfigdata_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // sysconfigdataModuleName is the name sysconfig computes for the data

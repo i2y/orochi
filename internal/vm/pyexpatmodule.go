@@ -2377,6 +2377,7 @@ var pyexpatmoduleDef = PyModuleDef{
 	MDoc:     pyexpat_module_documentation,
 	MMethods: pyexpatMethods,
 	MExec:    pyexpatExec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_pyexpat makes the pyexpat module.

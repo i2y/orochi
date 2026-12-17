@@ -1386,8 +1386,9 @@ func mmap_exec(ts *ThreadState, module Value) int {
 // mmapmodule is the definition of the mmap module (C's mmap_slots go with
 // it: Py_mod_exec is MExec).
 var mmapmodule = PyModuleDef{
-	MName: "mmap",
-	MExec: mmap_exec,
+	MName:  "mmap",
+	MExec:  mmap_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit_mmap makes the mmap module.

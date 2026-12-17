@@ -392,12 +392,12 @@ func resource_exec(ts *ThreadState, module Value) int {
 	return 0
 }
 
-// resource_module is the definition of the resource module. orochi:
-// Py_mod_multiple_interpreters and Py_mod_gil have no counterpart.
+// resource_module is the definition of the resource module.
 var resource_module = PyModuleDef{
 	MName:    "resource",
 	MMethods: resource_methods(),
 	MExec:    resource_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_resource makes the resource module.

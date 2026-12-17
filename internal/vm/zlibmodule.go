@@ -81,10 +81,8 @@
 //     frees the objects, their locks and zlib's state, which deflateEnd and
 //     inflateEnd free in C), the GC traversal (compobject_traverse,
 //     ZlibDecompressor_traverse, zlib_traverse, zlib_clear and zlib_free),
-//     ZLIBNG_VERSION (zlib-ng's), the check of zlib's version at compile
-//     time, and the slots Py_mod_multiple_interpreters and Py_mod_gil,
-//     which orochi's module definitions do not have. zlib is a built-in
-//     module here, so it has no __file__.
+//     ZLIBNG_VERSION (zlib-ng's) and the check of zlib's version at
+//     compile time. zlib is a built-in module here, so it has no __file__.
 //   - The blocks output buffer (pycore_blocks_output_buffer.h, which _bz2
 //     and _lzma share with zlib) is here, with its C names, until another
 //     module needs it.
@@ -3225,6 +3223,7 @@ var zlibmodule = PyModuleDef{
 	MDoc:     zlib_module_documentation,
 	MMethods: zlib_methods,
 	MExec:    zlib_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_zlib makes the zlib module.

@@ -6909,6 +6909,7 @@ var posixmodule = PyModuleDef{
 	MDoc:     posix__doc__,
 	MMethods: posix_methods,
 	MExec:    posixmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_posix makes the module (C's INITFUNC).

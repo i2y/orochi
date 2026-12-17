@@ -79,8 +79,6 @@
 //     configuration allows threads and daemon threads (Py_RTFLAGS_THREADS,
 //     Py_RTFLAGS_DAEMON_THREADS), so daemon_threads_allowed returns True and
 //     do_start_new_thread's check passes.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -2388,6 +2386,7 @@ var thread_module = PyModuleDef{
 	MDoc:     thread_doc,
 	MMethods: thread_methods,
 	MExec:    thread_module_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__thread makes the _thread module.

@@ -53,8 +53,7 @@
 //   - Left out: the deallocators and the clear and traverse functions of
 //     the types and of the module (Go's collector does what they do),
 //     Py_tp_alloc (PyType_GenericAlloc is what the types use), and the
-//     assertions of C. The Py_mod_multiple_interpreters and Py_mod_gil
-//     slots say what is true of every module here.
+//     assertions of C.
 
 package vm
 
@@ -4045,6 +4044,7 @@ var elementtreemodule = PyModuleDef{
 	MName:    "_elementtree",
 	MMethods: _elementtree_functions,
 	MExec:    module_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__elementtree makes the _elementtree module.

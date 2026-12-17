@@ -14,8 +14,7 @@
 //   - ste_id is the entry's synthetic key (internal/symtable keys the
 //     blocks by a synthetic integer, not the AST node's address): an
 //     arbitrary integer, as CPython's pointer-derived one is.
-//   - The module has no state and no slots: Py_mod_multiple_interpreters
-//     and Py_mod_gil are left out, as elsewhere.
+//   - The module has no state.
 //   - symtable_init_constants is an exec in CPython; the constants go in
 //     here at module creation, as the other modules' do.
 
@@ -250,7 +249,8 @@ var symtablemodule = PyModuleDef{
 	MMethods: []PyMethodDef{
 		{MlName: "symtable", MlMeth: methFastcall(_symtable_symtable), MlFlags: METH_FASTCALL, MlDoc: _symtable_symtable__doc__},
 	},
-	MExec: symtable_exec,
+	MExec:  symtable_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__symtable makes the _symtable module.

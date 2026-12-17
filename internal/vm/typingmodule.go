@@ -2,10 +2,6 @@
 // of CPython 3.14.6: the _typing module, the primitives in C of the typing
 // module (TypeVar and its kin, Generic, TypeAliasType, Union, NoDefault)
 // and _idfunc, which makes typing.NewType.__call__ faster.
-//
-// orochi: the Py_mod_multiple_interpreters and Py_mod_gil slots of the
-// module are left out (orochi's PyModuleDef has no slots; every
-// interpreter has its own module, whose types are the interpreter's).
 
 package vm
 
@@ -90,6 +86,7 @@ var typingmodule = PyModuleDef{
 	MDoc:     typing_doc,
 	MMethods: typing_methods,
 	MExec:    _typing_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__typing makes the _typing module.

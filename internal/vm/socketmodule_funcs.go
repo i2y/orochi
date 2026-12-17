@@ -980,6 +980,7 @@ var socketmodule = PyModuleDef{
 	MDoc:     socket_module_doc,
 	MMethods: socket_methods,
 	MExec:    socket_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__socket makes the _socket module.

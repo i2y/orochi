@@ -26,14 +26,14 @@
 //     as CPython does. Left out with it are the package context of shared
 //     libraries, the dlopen flags, _PyImport_ClearExtension (for
 //     _testinternalcapi), the switch to the main interpreter in
-//     import_run_extension (every interpreter is the main interpreter of its
-//     run: _Py_IsMainInterpreter), the GIL slots of the free-threaded build
-//     and the DTrace probes.
+//     import_run_extension (which is for single-phase modules, whose init
+//     function runs once in the main interpreter), the GIL slots of the
+//     free-threaded build and the DTrace probes.
 //   - PyModuleDef (moduleobject.go) has no m_base: the indexes of the
 //     definitions (m_base.m_index), which PyState_FindModule and
 //     modules_by_index use, are kept in a table of the process
 //     (moduleDefIndexes), and a definition has slots (m_slots) when it has
-//     an exec function, MExec being orochi's only slot.
+//     an exec function (MExec) or other slots (MSlots).
 //   - The frozen modules are sources (frozen.go): unmarshal_frozen_code
 //     compiles them, with the file name "<frozen NAME>" that
 //     Programs/_freeze_module gives, and keeps the code object of each for
@@ -564,7 +564,7 @@ func _modules_by_index_clear_one(ts *ThreadState, interp *Interpreter, index int
 // interpreter of ts, or NULL.
 func PyState_FindModule(ts *ThreadState, module *PyModuleDef) Value {
 	interp := ts.interp
-	if module.MExec != nil { // module->m_slots
+	if module.MExec != nil || module.MSlots != nil { // module->m_slots
 		return NULL
 	}
 	index := _get_module_index_from_def(module)
@@ -579,7 +579,7 @@ func _PyState_AddModule(ts *ThreadState, module Value, def *PyModuleDef) int {
 	if def == nil {
 		return -1
 	}
-	if def.MExec != nil { // def->m_slots
+	if def.MExec != nil || def.MSlots != nil { // def->m_slots
 		PyErr_SetString(ts, PyExc_SystemError,
 			"PyState_AddModule called on module with slots")
 		return -1
@@ -596,7 +596,7 @@ func PyState_AddModule(ts *ThreadState, module Value, def *PyModuleDef) int {
 		return -1
 	}
 
-	if def.MExec != nil { // def->m_slots
+	if def.MExec != nil || def.MSlots != nil { // def->m_slots
 		PyErr_SetString(ts, PyExc_SystemError,
 			"PyState_AddModule called on module with slots")
 		return -1
@@ -618,7 +618,7 @@ func PyState_AddModule(ts *ThreadState, module Value, def *PyModuleDef) int {
 // PyState_RemoveModule forgets the module of the definition def in the
 // interpreter of ts.
 func PyState_RemoveModule(ts *ThreadState, def *PyModuleDef) int {
-	if def.MExec != nil { // def->m_slots
+	if def.MExec != nil || def.MSlots != nil { // def->m_slots
 		PyErr_SetString(ts, PyExc_SystemError,
 			"PyState_RemoveModule called on module with slots")
 		return -1
@@ -860,17 +860,17 @@ error:
 }
 
 // check_multi_interp_extensions reports whether the interpreter refuses
-// single-phase modules.
+// the modules that do not support it (the single-phase modules, and the
+// modules that do not support subinterpreters, or their own GIL).
 func check_multi_interp_extensions(interp *Interpreter) bool {
 	override := importsOf(interp).overrideMultiInterpExtensionsCheck
 	if override < 0 {
 		return false
 	} else if override > 0 {
 		return true
+	} else if _PyInterpreterState_HasFeature(interp, Py_RTFLAGS_MULTI_INTERP_EXTENSIONS) {
+		return true
 	}
-	// orochi: an interpreter has no feature flags
-	// (Py_RTFLAGS_MULTI_INTERP_EXTENSIONS): each is the main interpreter
-	// of its run, which allows single-phase modules.
 	return false
 }
 
@@ -1050,9 +1050,10 @@ func import_find_extension(ts *ThreadState, info *_Py_ext_module_loader_info) Va
 // multi-phase init module (PyModule_FromDefAndSpec), it is returned as it
 // is, neither recorded (update_global_state_for_extension) nor put in
 // sys.modules (finish_singlephase_extension). The init function runs in
-// the interpreter of ts, which is its run's main interpreter
-// (switch_to_main_interpreter has nothing to do); spec and modules are
-// not used.
+// the interpreter of ts, as a multi-phase module's does
+// (switch_to_main_interpreter is for single-phase modules), and its
+// PyModule_FromDef checks whether the interpreter takes the module;
+// spec and modules are not used.
 func import_run_extension(ts *ThreadState, p0 func(*ThreadState) Value,
 	info *_Py_ext_module_loader_info, spec, modules Value) Value {
 	var mod Value

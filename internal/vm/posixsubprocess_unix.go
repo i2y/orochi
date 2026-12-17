@@ -35,7 +35,6 @@
 //     environment; posixmodule.go documents this).
 //   - Memory allocation failure is absent (Go does not return one), so
 //     the MemoryError paths of the conversions are unreachable.
-//   - Py_mod_multiple_interpreters and Py_mod_gil have no counterpart.
 
 package vm
 
@@ -821,6 +820,7 @@ var _posixsubprocessmodule = PyModuleDef{
 	MName:    "_posixsubprocess",
 	MDoc:     posixsubprocess_module_doc,
 	MMethods: posixsubprocess_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__posixsubprocess makes the _posixsubprocess module.

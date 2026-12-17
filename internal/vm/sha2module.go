@@ -36,8 +36,6 @@
 //     SHA256_dealloc, SHA512_dealloc, _sha2_traverse, _sha2_clear,
 //     _sha2_free) disappear: Go's collector frees the objects and the hash
 //     states.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -1253,6 +1251,7 @@ var _sha2module = PyModuleDef{
 	MName:    "_sha2",
 	MMethods: SHA2_functions,
 	MExec:    sha2_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__sha2 makes the _sha2 module.

@@ -32,6 +32,12 @@ func initModule(ts *vm.ThreadState) vm.Value {
 			{MlName: "find_installed", MlMeth: findInstalled, MlFlags: vm.METH_O,
 				MlDoc: "find_installed(request_json, /)\n--\n\nReturn, as JSON, the distributions of the given directories with the given names."},
 		},
+		// The module has no state, and its functions share none: it
+		// supports interpreters with a GIL of their own.
+		MSlots: []vm.PyModuleDef_Slot{
+			{Slot: vm.Py_mod_multiple_interpreters, Value: vm.Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+			{Slot: vm.Py_mod_gil, Value: vm.Py_MOD_GIL_NOT_USED},
+		},
 	}
 	return vm.PyModule_FromDef(ts, def)
 }

@@ -995,6 +995,7 @@ var sqliteModule = PyModuleDef{
 	MName:    "_sqlite3",
 	MMethods: sqliteModuleMethods,
 	MExec:    sqlite_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 func PyInit__sqlite3(ts *ThreadState) Value {

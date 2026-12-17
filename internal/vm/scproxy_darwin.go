@@ -10,8 +10,7 @@
 // orochi: a CFTypeRef is a uintptr, never an unsafe.Pointer (go vet's
 // unsafeptr); only the memory copied out of a CFString becomes Go memory.
 // PyMem_Malloc cannot fail in Go, so cfstring_to_pystring has no
-// MemoryError path. Py_mod_multiple_interpreters and Py_mod_gil have no
-// counterpart.
+// MemoryError path.
 
 package vm
 
@@ -339,6 +338,7 @@ var scproxy_methods = []PyMethodDef{
 var _scproxy_module = PyModuleDef{
 	MName:    "_scproxy",
 	MMethods: scproxy_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__scproxy makes the _scproxy module.

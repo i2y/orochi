@@ -50,8 +50,6 @@
 //     the memory-error paths of the allocations that cannot fail in Go
 //     (PyTuple_New, PyLong_From*, the PyMem_Malloc of random_seed's key,
 //     whose int already exists) disappear.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 /* Random objects */
 
@@ -805,9 +803,10 @@ func random_save_Long___abs__(ts *ThreadState) int {
 
 // _randommodule is the definition of the _random module.
 var _randommodule = PyModuleDef{
-	MName: "_random",
-	MDoc:  random_module_doc,
-	MExec: _random_exec,
+	MName:  "_random",
+	MDoc:   random_module_doc,
+	MExec:  _random_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__random makes the _random module.

@@ -17,8 +17,6 @@
 //     as C has it.
 //   - The statics module_doc and __about__ are heapq_module_doc and
 //     heapq___about__: the package is one namespace.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 /* Drop in replacement for heapq.py
 
@@ -1026,6 +1024,7 @@ var _heapqmodule = PyModuleDef{
 	MDoc:     heapq_module_doc,
 	MMethods: heapq_methods,
 	MExec:    heapq_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__heapq makes the _heapq module.

@@ -17,8 +17,6 @@
 //     of orochi yet.
 //   - MAX_MARSHAL_STACK_DEPTH is CPython's value for the platforms that
 //     are not Windows, WASI or iOS, on every platform.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil are
-//     left out: orochi's modules have no such slots.
 
 package vm
 
@@ -2424,6 +2422,7 @@ var marshalmodule = PyModuleDef{
 	MDoc:     marshal_module_doc,
 	MMethods: marshal_methods,
 	MExec:    marshal_module_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyMarshal_Init returns the marshal module. orochi: CPython returns the

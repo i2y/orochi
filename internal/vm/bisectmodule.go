@@ -17,8 +17,6 @@
 //     namespace.
 //   - Reference counting and the module's clear and free functions
 //     disappear.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 /* Bisection algorithms. Drop in replacement for bisect.py
 
@@ -786,6 +784,7 @@ var _bisectmodule = PyModuleDef{
 	MDoc:     bisect_module_doc,
 	MMethods: bisect_methods,
 	MExec:    bisect_modexec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__bisect makes the _bisect module.

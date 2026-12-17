@@ -1,9 +1,6 @@
 // Translates Modules/_suggestions.c and Modules/clinic/_suggestions.c.h
 // of CPython 3.14.6: the built-in module _suggestions, over the edit
 // distance of Python/suggestions.c (suggestions.go).
-//
-// orochi: the module's slots Py_mod_multiple_interpreters and Py_mod_gil
-// have no counterpart in PyModuleDef, whose only slot is MExec.
 
 package vm
 
@@ -78,11 +75,12 @@ var suggestions_module_methods = []PyMethodDef{
 	{MlName: "_generate_suggestions", MlMeth: methFastcall(_suggestions__generate_suggestions), MlFlags: METH_FASTCALL, MlDoc: _suggestions__generate_suggestions__doc__},
 }
 
-// orochi: the slots of module_slots (Py_mod_multiple_interpreters,
-// Py_mod_gil) are left out (the header note).
+// suggestions_module is the definition of the _suggestions module, which
+// does not support subinterpreters (module_slots).
 var suggestions_module = PyModuleDef{
 	MName:    "_suggestions",
 	MMethods: suggestions_module_methods,
+	MSlots:   suggestionsModuleSlots,
 }
 
 // PyInit__suggestions makes the _suggestions module.

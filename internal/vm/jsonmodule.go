@@ -71,8 +71,6 @@
 //     take a tuple and a dict; the TpCall slots are scanner_tp_call and
 //     encoder_tp_call, which call them as _PyObject_MakeTpCall does
 //     (callTupleDict).
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 package vm
 
 /* JSON accelerator C extensor: _json module.
@@ -1927,6 +1925,7 @@ var jsonmodule = PyModuleDef{
 	MDoc:     json_module_doc,
 	MMethods: speedups_methods,
 	MExec:    _json_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__json makes the _json module.

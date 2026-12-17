@@ -1006,13 +1006,13 @@ func signal_module_exec(ts *ThreadState, m Value) int {
 	return 0
 }
 
-// signal_module is the definition of the _signal module. orochi:
-// Py_mod_multiple_interpreters and Py_mod_gil have no counterpart.
+// signal_module is the definition of the _signal module.
 var signal_module = PyModuleDef{
 	MName:    "_signal",
 	MDoc:     signal_module_doc,
 	MMethods: signal_methods,
 	MExec:    signal_module_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__signal makes the _signal module.

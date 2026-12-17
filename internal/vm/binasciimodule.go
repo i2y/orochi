@@ -17,10 +17,9 @@
 //     binascii_exec makes for each module object and keeps with it
 //     (PyModule_SetState), where C allocates m_size bytes of state with the
 //     module object. binascii_traverse, binascii_clear and binascii_free
-//     disappear with reference counting and GC traversal; the slots
-//     Py_mod_multiple_interpreters and Py_mod_gil have no counterpart in
-//     orochi's PyModuleDef. get_binascii_state takes the thread state, as
-//     PyModule_GetState does.
+//     disappear with reference counting and GC traversal.
+//     get_binascii_state takes the thread state, as PyModule_GetState
+//     does.
 //   - Pointers into the buffer of a _PyBytesWriter are positions in it
 //     (bytesobject.go's convention), and so are the pointers into the input
 //     data and into a new bytes object (the buffer is data.Buf, the bytes
@@ -1191,6 +1190,7 @@ var binasciimodule = PyModuleDef{
 	MDoc:     doc_binascii,
 	MMethods: binascii_module_methods,
 	MExec:    binascii_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_binascii makes the binascii module.

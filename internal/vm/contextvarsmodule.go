@@ -1,10 +1,6 @@
 // Translates Python/_contextvars.c and Python/clinic/_contextvars.c.h of
 // CPython 3.14.6: the _contextvars module, which the contextvars module
 // imports. Its types are the static types of context.go.
-//
-// orochi: the Py_mod_multiple_interpreters and Py_mod_gil slots of the
-// module are left out (orochi's PyModuleDef has no slots; every
-// interpreter has its own module).
 
 package vm
 
@@ -55,6 +51,7 @@ var _contextvarsmodule = PyModuleDef{
 	MDoc:     contextvars_module_doc,
 	MMethods: _contextvars_methods,
 	MExec:    _contextvars_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__contextvars makes the _contextvars module.

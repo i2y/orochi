@@ -78,8 +78,6 @@
 //     a module_doc, and the package is one namespace. The macros
 //     RANGE_ERROR and ENSURE_STRUCT_IS_READY are the functions RANGE_ERROR
 //     and ENSURE_STRUCT_IS_READY, whose callers return their results.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 package vm
 
 import (
@@ -2807,6 +2805,7 @@ var _structmodule = PyModuleDef{
 	MDoc:     struct_module_doc,
 	MMethods: struct_module_functions,
 	MExec:    _structmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__struct makes the _struct module.

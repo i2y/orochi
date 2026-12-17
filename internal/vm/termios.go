@@ -627,6 +627,7 @@ var termiosmodule = PyModuleDef{
 	MDoc:     termios__doc__,
 	MMethods: termios_methods,
 	MExec:    termios_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_termios makes the termios module.

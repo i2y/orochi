@@ -309,6 +309,7 @@ var atexitmodule = PyModuleDef{
 	MName:    "atexit",
 	MDoc:     atexit__doc__,
 	MMethods: atexit_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_atexit makes the atexit module.

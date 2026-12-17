@@ -285,7 +285,7 @@ func cjkWriteASCII(out *cjkOut, s string) bool {
 // cjkcodecsModuleDef makes one of the _codecs_* modules. orochi: their
 // state is the static tables; register_maps exports the same capsules as C.
 func cjkcodecsModuleDef(name string) *PyModuleDef {
-	return &PyModuleDef{MName: name, MMethods: cjk_methods}
+	return &PyModuleDef{MName: name, MMethods: cjk_methods, MSlots: perInterpreterGILModuleSlots}
 }
 
 func cjkGetCodec(ts *ThreadState, self, encoding Value) Value {

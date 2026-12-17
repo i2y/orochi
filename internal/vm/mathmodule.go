@@ -36,9 +36,7 @@
 //     CPython that does not contract (x86-64 Linux, for one) rounds the
 //     product first. Everywhere else, an explicit float64 conversion keeps
 //     Go from fusing a product into a later addition.
-//   - The module has no state (m_size is 0) and no types. The slots
-//     Py_mod_multiple_interpreters and Py_mod_gil are left out: orochi's
-//     PyModuleDef has no slots, and its modules support every interpreter.
+//   - The module has no state (m_size is 0) and no types.
 //   - The C static module_doc is math_module_doc (the package is one
 //     namespace). _fsum_realloc grows a Go slice, so its MemoryError
 //     ("math.fsum partials") comes only past PY_SSIZE_T_MAX / 8 partials.
@@ -4903,6 +4901,7 @@ var mathmodule = PyModuleDef{
 	MDoc:     math_module_doc,
 	MMethods: math_methods,
 	MExec:    math_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_math makes the math module.

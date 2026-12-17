@@ -985,6 +985,7 @@ var selectmodule = PyModuleDef{
 	MDoc:     select_module_doc,
 	MMethods: select_methods,
 	MExec:    _select_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_select makes the select module.

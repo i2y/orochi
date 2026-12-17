@@ -2,9 +2,6 @@
 // implementation of str.format() and str.format_map(), with the _string
 // module of Objects/unicodeobject.c, which exports its parsers to
 // string.Formatter.
-//
-// orochi: the _string module has no module slots (Py_mod_gil and
-// Py_mod_multiple_interpreters say what is always true here).
 
 package vm
 
@@ -1305,6 +1302,7 @@ var _string_module = PyModuleDef{
 	MName:    "_string",
 	MDoc:     "string helper module",
 	MMethods: _string_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__string makes the _string module.

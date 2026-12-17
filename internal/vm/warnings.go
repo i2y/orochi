@@ -6,11 +6,8 @@
 // and it is the _warnings module, whose warn and warn_explicit the
 // warnings module uses in place of its own.
 //
-// orochi: left out are
-//   - the Py_mod_multiple_interpreters and Py_mod_gil slots of the module
-//     (orochi's PyModuleDef has no slots; every interpreter has its own
-//     state and module);
-//   - Py_DEBUG's init_filters (an empty list) and the asserts.
+// orochi: left out are Py_DEBUG's init_filters (an empty list) and the
+// asserts.
 //
 // The file also translates, after the module, PyThreadState_GetFrame of
 // Python/pystate.c, which _warnings.c calls and the package does not have
@@ -1736,6 +1733,7 @@ var warnings_module = PyModuleDef{
 	MDoc:     warnings__doc__,
 	MMethods: warnings_functions,
 	MExec:    warnings_module_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // _PyWarnings_Init returns the _warnings module of the interpreter of ts.

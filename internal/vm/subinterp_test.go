@@ -274,6 +274,124 @@ func TestSubinterpSequential(t *testing.T) {
 	}
 }
 
+// TestSubinterpModuleSlots checks what the slots of a module definition
+// say about subinterpreters (PyModule_FromDef, as PyModule_FromDefAndSpec2
+// does): an isolated subinterpreter imports every built-in module but
+// _suggestions, which does not support subinterpreters, unless
+// _imp._override_multi_interp_extensions_check says otherwise; a module
+// without slots goes into a subinterpreter that shares the GIL, not into
+// one with its own; a legacy subinterpreter, which does not check, takes
+// any.
+func TestSubinterpModuleSlots(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	if e := subinterpExec(main, "import _imp\n_imp._override_multi_interp_extensions_check(1)"); e !=
+		"RuntimeError: _imp._override_multi_interp_extensions_check() cannot be used in the main interpreter" {
+		t.Errorf("the override in the main interpreter: %q", e)
+	}
+	// The slots are checked in the order of the definition.
+	for _, c := range []struct {
+		slots []PyModuleDef_Slot
+		want  string
+	}{
+		{[]PyModuleDef_Slot{{Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_SUPPORTED},
+			{Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_SUPPORTED}},
+			"SystemError: module spam has more than one 'multiple interpreters' slots"},
+		{[]PyModuleDef_Slot{{Py_mod_gil, Py_MOD_GIL_USED}, {Py_mod_gil, Py_MOD_GIL_NOT_USED}},
+			"SystemError: module spam has more than one 'gil' slot"},
+		{[]PyModuleDef_Slot{{Py_mod_gil, Py_MOD_GIL_USED}, {99, 0}},
+			"SystemError: module spam uses unknown slot ID 99"},
+	} {
+		if m := PyModule_FromDef(main, &PyModuleDef{MName: "spam", MSlots: c.slots}); !m.IsNULL() {
+			t.Errorf("%v: made a module", c.slots)
+		} else if got := formatExceptionForPanic(main); got != c.want {
+			t.Errorf("%v: %q, want %q", c.slots, got, c.want)
+		}
+		PyErr_Clear(main)
+	}
+	if m := _PyModule_CreateInitialized(main, &PyModuleDef{MName: "spam", MSlots: perInterpreterGILModuleSlots}); !m.IsNULL() {
+		t.Error("_PyModule_CreateInitialized made a module with slots")
+	} else if got, want := formatExceptionForPanic(main),
+		"SystemError: module spam: PyModule_Create is incompatible with m_slots"; got != want {
+		t.Errorf("_PyModule_CreateInitialized: %q, want %q", got, want)
+	}
+	PyErr_Clear(main)
+	notSupported := &PyModuleDef{MName: "eggs", MSlots: suggestionsModuleSlots}
+	noSlots := &PyModuleDef{MName: "ham"}
+	for _, def := range []*PyModuleDef{notSupported, noSlots} {
+		if PyModule_FromDef(main, def).IsNULL() {
+			t.Errorf("the main interpreter refuses %s: %s", def.MName, formatExceptionForPanic(main))
+			PyErr_Clear(main)
+		}
+	}
+
+	refused := func(ts *ThreadState, def *PyModuleDef) string {
+		if !PyModule_FromDef(ts, def).IsNULL() {
+			return ""
+		}
+		e := formatExceptionForPanic(ts)
+		PyErr_Clear(ts)
+		return e
+	}
+	isolated := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if e := subinterpExec(isolated, `
+import sys, importlib
+refused = []
+for name in sorted(sys.builtin_module_names):
+    try:
+        importlib.import_module(name)
+    except ImportError as e:
+        refused.append(f"{name}: {e}")
+`); e != "" {
+		t.Fatal(e)
+	}
+	if got, want := subinterpEval(t, isolated, "refused"),
+		"['_suggestions: module _suggestions does not support loading in subinterpreters']"; got != want {
+		t.Errorf("the isolated subinterpreter refuses %s, want %s", got, want)
+	}
+	if e := subinterpExec(isolated, `
+import _imp
+assert _imp._override_multi_interp_extensions_check(-1) == 0
+import _suggestions
+assert _suggestions._generate_suggestions(["spam", "eggs"], "spamm") == "spam"
+assert _imp._override_multi_interp_extensions_check(0) == -1
+`); e != "" {
+		t.Errorf("the override in the isolated subinterpreter: %s", e)
+	}
+	for _, def := range []*PyModuleDef{notSupported, noSlots} {
+		if got, want := refused(isolated, def),
+			"ImportError: module "+def.MName+" does not support loading in subinterpreters"; got != want {
+			t.Errorf("the isolated subinterpreter and %s: %q, want %q", def.MName, got, want)
+		}
+	}
+	Py_EndInterpreter(isolated)
+
+	sharedChecked := _PyInterpreterConfig_INIT()
+	sharedChecked.UseMainObmalloc = 1
+	sharedChecked.Gil = PyInterpreterConfig_SHARED_GIL
+	shared := newSubinterp(t, main, sharedChecked)
+	if got, want := refused(shared, notSupported),
+		"ImportError: module eggs does not support loading in subinterpreters"; got != want {
+		t.Errorf("a subinterpreter that shares the GIL and checks, and eggs: %q, want %q", got, want)
+	}
+	if got := refused(shared, noSlots); got != "" {
+		t.Errorf("a subinterpreter that shares the GIL refuses a module without slots: %s", got)
+	}
+	Py_EndInterpreter(shared)
+
+	legacy := newSubinterp(t, main, _PyInterpreterConfig_LEGACY_INIT())
+	for _, def := range []*PyModuleDef{notSupported, noSlots} {
+		if got := refused(legacy, def); got != "" {
+			t.Errorf("the legacy subinterpreter refuses %s: %s", def.MName, got)
+		}
+	}
+	if e := subinterpExec(legacy, "import _suggestions"); e != "" {
+		t.Errorf("the legacy subinterpreter: %s", e)
+	}
+	Py_EndInterpreter(legacy)
+	_PyThreadState_Swap(runtime, nil, main)
+}
+
 // TestSubinterpConcurrent runs subinterpreters at once on goroutines of
 // their own, each with its own GIL, or all with the main interpreter's.
 func TestSubinterpConcurrent(t *testing.T) {

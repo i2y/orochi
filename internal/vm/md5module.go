@@ -28,8 +28,6 @@
 //   - Deallocation, GC traversal and clearing (MD5_traverse, MD5_dealloc,
 //     _md5_traverse, _md5_clear, _md5_free) disappear: Go's collector frees
 //     the objects and the hash states.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -516,6 +514,7 @@ var _md5module = PyModuleDef{
 	MName:    "_md5",
 	MMethods: MD5_functions,
 	MExec:    md5_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__md5 makes the _md5 module.

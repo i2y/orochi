@@ -3636,7 +3636,7 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 
 	config := _PyInterpreterState_GetConfig(interp)
 
-	mod := PyModule_FromDef(ts, &builtinsmodule) // _PyModule_CreateInitialized
+	mod := _PyModule_CreateInitialized(ts, &builtinsmodule)
 	if mod.IsNULL() {
 		return NULL
 	}

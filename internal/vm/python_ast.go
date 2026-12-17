@@ -1168,12 +1168,12 @@ func add_ast_fields(ts *ThreadState, state *ast_state) int {
 }
 
 // _astmodule is the definition of the _ast module.
-// orochi: astmodule_slots' Py_mod_exec is MExec; Py_mod_multiple_interpreters
-// and Py_mod_gil have no counterpart.
+// orochi: astmodule_slots' Py_mod_exec is MExec.
 var _astmodule = PyModuleDef{
 	MName: "_ast",
 	// The _ast module uses a per-interpreter state (PyInterpreterState.ast)
-	MExec: astmodule_exec,
+	MExec:  astmodule_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__ast makes the _ast module.

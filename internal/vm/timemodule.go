@@ -1191,6 +1191,7 @@ var timemodule = PyModuleDef{
 	MDoc:     module_doc,
 	MMethods: time_methods,
 	MExec:    time_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 func PyInit_time(ts *ThreadState) Value {

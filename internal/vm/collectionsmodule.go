@@ -53,8 +53,6 @@
 //     tuplegetter_dealloc, collections_traverse, collections_clear,
 //     collections_free) and critical sections disappear. deque_clear,
 //     deque's tp_clear in C, stays for the methods that call it.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -2510,6 +2508,7 @@ var _collectionsmodule = PyModuleDef{
 	MDoc:     collections_doc,
 	MMethods: collections_methods,
 	MExec:    collections_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__collections makes the _collections module.

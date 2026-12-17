@@ -79,8 +79,6 @@
 //     fail_after_count and fail_after_exc of the pattern and the state).
 //   - The static names copyright and _functions are sre_copyright and
 //     _sre_functions: package vm holds every module.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 package vm
 
@@ -4295,6 +4293,7 @@ var sremodule = PyModuleDef{
 	MName:    "_sre",
 	MMethods: _sre_functions,
 	MExec:    sre_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__sre makes the _sre module.

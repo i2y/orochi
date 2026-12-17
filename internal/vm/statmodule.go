@@ -485,6 +485,7 @@ var statmodule = PyModuleDef{
 	MDoc:     stat_module_doc,
 	MMethods: stat_methods,
 	MExec:    stat_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__stat makes the _stat module.

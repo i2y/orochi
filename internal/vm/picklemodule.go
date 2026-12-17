@@ -41,8 +41,6 @@
 //     nil checks of allocations are gone: a Go allocation does not fail.
 //   - The critical sections around dict and set iteration are gone: orochi
 //     has a global interpreter lock.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 package vm
 
 import (
@@ -7762,6 +7760,7 @@ var _picklemodule = PyModuleDef{
 	MDoc:     pickle_module_doc,
 	MMethods: pickle_methods,
 	MExec:    _pickle_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__pickle makes the _pickle module.

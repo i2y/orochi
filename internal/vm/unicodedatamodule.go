@@ -26,9 +26,7 @@
 //     the module objects of all interpreters share one UCD type (each has
 //     its own ucd_3_2_0 and capsule). ucd_traverse and ucd_dealloc are
 //     left out: there is no reference counting, and Go's collector frees
-//     UCD objects. The module has no state, in CPython either (m_size 0);
-//     its slots Py_mod_multiple_interpreters and Py_mod_gil have no
-//     counterpart in orochi's PyModuleDef.
+//     UCD objects. The module has no state, in CPython either (m_size 0).
 //   - C's char buffers are []byte, with the length C passes (buflen) passed
 //     too and a NUL ending the string in them; the names that C passes as a
 //     const char * and a length are Go strings (which may hold NULs) and
@@ -2339,6 +2337,7 @@ var unicodedata_module = PyModuleDef{
 	MDoc:     unicodedata_docstring,
 	MMethods: unicodedata_functions,
 	MExec:    unicodedata_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit_unicodedata makes the unicodedata module.

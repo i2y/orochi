@@ -49,10 +49,8 @@
 //     locks, their input buffers and the library's state, which
 //     BZ2_bzCompressEnd and BZ2_bzDecompressEnd free in C), the GC
 //     traversal and the module state functions (the types are static,
-//     the module has no other state), and the slots
-//     Py_mod_multiple_interpreters and Py_mod_gil, which orochi's module
-//     definitions do not have. _bz2 is a built-in module here, so it has
-//     no __file__.
+//     the module has no other state). _bz2 is a built-in module here, so
+//     it has no __file__.
 
 package vm
 
@@ -828,8 +826,9 @@ func _bz2_exec(ts *ThreadState, module Value) int {
 // _bz2module is the definition of the _bz2 module. _bz2_traverse,
 // _bz2_clear and _bz2_free: orochi: left out (see the header).
 var _bz2moduleDef = PyModuleDef{
-	MName: "_bz2",
-	MExec: _bz2_exec,
+	MName:  "_bz2",
+	MExec:  _bz2_exec,
+	MSlots: perInterpreterGILModuleSlots,
 }
 
 // PyInit__bz2 makes the _bz2 module.

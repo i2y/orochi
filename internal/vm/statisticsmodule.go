@@ -14,8 +14,6 @@
 //     macOS's arm64 libm is not correctly rounded for log (see the top
 //     comments of libm.go), so a result can differ from CPython's on macOS
 //     by an ulp where the log of the tail differs.
-//   - The module's slots Py_mod_multiple_interpreters and Py_mod_gil have
-//     no counterpart in orochi's PyModuleDef.
 
 /* statistics accelerator C extension: _statistics module. */
 
@@ -190,6 +188,7 @@ var _statisticsmodule = PyModuleDef{
 	MName:    "_statistics",
 	MDoc:     statistics_doc,
 	MMethods: statistics_methods,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__statistics makes the _statistics module.

@@ -1038,6 +1038,7 @@ var sslmoduleDef = PyModuleDef{
 		"for documentation.",
 	MMethods: sslmoduleMethods,
 	MExec:    sslmoduleExec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 func PyInit__ssl(ts *ThreadState) Value {
