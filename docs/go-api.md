@@ -621,8 +621,10 @@ Processes:
   `signal.set_wakeup_fd` (of a descriptor of the code), which are the interpreter's; and
   information about the system: `os.uname`,
   `os.cpu_count`, `os.getpid`, `os.getuid` and the other ids, `os.getcwd`, `os.getloadavg`,
-  `os.sysconf`, `os.urandom`, `socket.gethostname`, `pwd`, `grp`, the resolver's files
-  (`/etc/services`, `/etc/protocols`), and the time zone files of the system.
+  `os.sysconf`, `os.urandom`, `socket.gethostname`, the network interfaces (`socket.if_nameindex`,
+  `if_nametoindex`, `if_indextoname`), `pwd`, `grp`, the resolver's files (`/etc/services`,
+  `/etc/protocols`), the proxy settings of macOS (`_scproxy`, which `urllib.request` reads), and the
+  time zone files of the system.
 
 `TestSandboxClasses` lists the functions and methods of the built-in modules (3,684 on darwin):
 each has a class (pure, information, descriptor object, descriptor, path read, path write,
