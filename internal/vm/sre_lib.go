@@ -584,46 +584,6 @@ const (
 	JUMP_ATOMIC_GROUP   = 16
 )
 
-// DO_JUMPX is the part of the macro before its goto entrance: it saves
-// pattern and ptr in ctx and pushes a context for nextpattern, whose
-// parent is ctx at position ctx_pos and which resumes the parent at
-// jumpvalue, and returns it and its position, or nil, 0 and the error that
-// the macro returns from SRE(match). The caller makes the new context
-// ctx, sets pattern to nextpattern and goes to entrance; at the jump
-// label, the parent takes back pattern and ptr from its context. (DO_JUMP
-// passes ctx->toplevel as toplevel_, DO_JUMP0 0.)
-func DO_JUMPX(state *SRE_STATE, ctx *sre_ucs_match_context, ctx_pos int, pattern int, ptr int,
-	jumpvalue int, nextpattern int, toplevel_ int) (*sre_ucs_match_context, int, int) {
-	ctx.pattern = pattern
-	ctx.ptr = ptr
-
-	// DATA_ALLOC(SRE(match_context), nextctx). The hot path reuses the
-	// context at alloc_pos, which an earlier jump at the same depth left in
-	// the backing array when it was popped; the rest is DATA_STACK_ALLOC's.
-	alloc_pos := state.data_stack_len
-	var nextctx *sre_ucs_match_context
-	if sizeof_sre_match_context <= state.data_stack_size-state.data_stack_base && alloc_pos > 0 {
-		if i := alloc_pos - 1; i < len(state.data_stack_ctxs) {
-			nextctx = state.data_stack_ctxs[i]
-		}
-	}
-	if nextctx == nil {
-		var j int
-		nextctx, alloc_pos, j = DATA_STACK_ALLOC(state)
-		if j < 0 {
-			return nil, 0, j
-		}
-	} else {
-		state.data_stack_len++
-		state.data_stack_base += sizeof_sre_match_context
-	}
-	nextctx.pattern = nextpattern
-	nextctx.toplevel = toplevel_
-	nextctx.jump = jumpvalue
-	nextctx.last_ctx_pos = ctx_pos
-	return nextctx, alloc_pos, 0
-}
-
 // sre_ucs_match_context is SRE(match_context): sre_ucs1_match_context,
 // sre_ucs2_match_context and sre_ucs4_match_context. orochi: the union u
 // of chr and rep is two fields; pattern is an index into the code of the
@@ -668,6 +628,9 @@ func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, code []SRE_CODE, to
 	// orochi: the variables that C declares in the handlers' blocks.
 	var j, groupref, p, e int
 	var repeat_of_tail *SRE_REPEAT
+	// orochi: the arguments of DO_JUMPX (see do_jump), and its nextctx.
+	var jumpvalue, nextpattern, toplevel_ int
+	var nextctx *sre_ucs_match_context
 
 	// DATA_ALLOC(SRE(match_context), ctx). orochi: the first context of the
 	// stack, which an SRE(match) at the top allocates, is the one in the
@@ -686,6 +649,39 @@ func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, code []SRE_CODE, to
 	ctx.jump = JUMP_NONE
 	ctx.toplevel = toplevel
 	ctx_pos = alloc_pos
+	goto entrance
+
+	// DO_JUMPX(jumpvalue, jumplabel, nextpattern, toplevel_), up to its goto
+	// entrance. orochi: C's macro puts this code at every jump; here every
+	// jump sets jumpvalue, nextpattern and toplevel_ (DO_JUMP passes
+	// ctx->toplevel, DO_JUMP0 0) and comes here, and the parent, back at
+	// its label through the switch at exit, takes pattern and ptr back from
+	// its context.
+do_jump:
+	ctx.pattern = pattern
+	ctx.ptr = ptr
+	// DATA_ALLOC(SRE(match_context), nextctx). The hot path reuses the
+	// context at alloc_pos, which an earlier jump at the same depth left in
+	// the backing array when it was popped; the rest is DATA_STACK_ALLOC's.
+	alloc_pos = state.data_stack_len
+	if sizeof_sre_match_context <= state.data_stack_size-state.data_stack_base &&
+		alloc_pos > 0 && alloc_pos-1 < len(state.data_stack_ctxs) {
+		nextctx = state.data_stack_ctxs[alloc_pos-1]
+		state.data_stack_len++
+		state.data_stack_base += sizeof_sre_match_context
+	} else {
+		nextctx, alloc_pos, j = DATA_STACK_ALLOC(state)
+		if j < 0 {
+			return j
+		}
+	}
+	nextctx.pattern = nextpattern
+	nextctx.toplevel = toplevel_
+	nextctx.jump = jumpvalue
+	nextctx.last_ctx_pos = ctx_pos
+	pattern = nextpattern
+	ctx_pos = alloc_pos
+	ctx = nextctx
 
 entrance:
 
@@ -1025,11 +1021,8 @@ branch_cond:
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_BRANCH, jump_branch, pattern+1)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_BRANCH, pattern+1, ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_BRANCH, pattern+1, ctx.toplevel
+	goto do_jump
 jump_branch:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1121,11 +1114,8 @@ repeat_one_literal_for:
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT_ONE_1, jump_repeat_one_1, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT_ONE_1, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_REPEAT_ONE_1, pattern+int(code[pattern]), ctx.toplevel
+	goto do_jump
 jump_repeat_one_1:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1158,11 +1148,8 @@ repeat_one_general_while:
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT_ONE_2, jump_repeat_one_2, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT_ONE_2, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_REPEAT_ONE_2, pattern+int(code[pattern]), ctx.toplevel
+	goto do_jump
 jump_repeat_one_2:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1247,11 +1234,8 @@ min_repeat_one_while:
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_MIN_REPEAT_ONE, jump_min_repeat_one, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_REPEAT_ONE, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_MIN_REPEAT_ONE, pattern+int(code[pattern]), ctx.toplevel
+	goto do_jump
 jump_min_repeat_one:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1356,11 +1340,8 @@ TARGET_SRE_OP_REPEAT:
 
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT, jump_repeat, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_REPEAT, pattern+int(code[pattern]), ctx.toplevel
+	goto do_jump
 jump_repeat:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1395,11 +1376,8 @@ TARGET_SRE_OP_MAX_UNTIL:
 		/* not enough matches */
 		ctx.rep.count = ctx.count
 		// DO_JUMP(JUMP_MAX_UNTIL_1, jump_max_until_1, ctx->u.rep->pattern+3)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_1, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
-			return j
-		}
-		pattern = ctx.pattern
-		goto entrance
+		jumpvalue, nextpattern, toplevel_ = JUMP_MAX_UNTIL_1, ctx.rep.pattern+3, ctx.toplevel
+		goto do_jump
 	}
 
 	if (ctx.count < int(code[ctx.rep.pattern+2]) ||
@@ -1418,11 +1396,8 @@ TARGET_SRE_OP_MAX_UNTIL:
 		}
 		ctx.rep.last_ptr = state.ptr
 		// DO_JUMP(JUMP_MAX_UNTIL_2, jump_max_until_2, ctx->u.rep->pattern+3)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_2, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
-			return j
-		}
-		pattern = ctx.pattern
-		goto entrance
+		jumpvalue, nextpattern, toplevel_ = JUMP_MAX_UNTIL_2, ctx.rep.pattern+3, ctx.toplevel
+		goto do_jump
 	}
 	goto max_until_tail
 jump_max_until_1:
@@ -1458,11 +1433,8 @@ max_until_tail:
 	   tail matches */
 	state.repeat = ctx.rep.prev
 	// DO_JUMP(JUMP_MAX_UNTIL_3, jump_max_until_3, pattern)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_3, pattern, ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_MAX_UNTIL_3, pattern, ctx.toplevel
+	goto do_jump
 jump_max_until_3:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1495,11 +1467,8 @@ TARGET_SRE_OP_MIN_UNTIL:
 		/* not enough matches */
 		ctx.rep.count = ctx.count
 		// DO_JUMP(JUMP_MIN_UNTIL_1, jump_min_until_1, ctx->u.rep->pattern+3)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_1, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
-			return j
-		}
-		pattern = ctx.pattern
-		goto entrance
+		jumpvalue, nextpattern, toplevel_ = JUMP_MIN_UNTIL_1, ctx.rep.pattern+3, ctx.toplevel
+		goto do_jump
 	}
 
 	/* see if the tail matches */
@@ -1513,11 +1482,8 @@ TARGET_SRE_OP_MIN_UNTIL:
 	}
 
 	// DO_JUMP(JUMP_MIN_UNTIL_2, jump_min_until_2, pattern)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_2, pattern, ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_MIN_UNTIL_2, pattern, ctx.toplevel
+	goto do_jump
 jump_min_until_1:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1565,11 +1531,8 @@ jump_min_until_2:
 	}
 	ctx.rep.last_ptr = state.ptr
 	// DO_JUMP(JUMP_MIN_UNTIL_3, jump_min_until_3, ctx->u.rep->pattern+3)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_3, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_MIN_UNTIL_3, ctx.rep.pattern+3, ctx.toplevel
+	goto do_jump
 jump_min_until_3:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1611,11 +1574,8 @@ poss_repeat_min_while:
 	}
 	/* not enough matches */
 	// DO_JUMP0(JUMP_POSS_REPEAT_1, jump_poss_repeat_1, &pattern[3])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_POSS_REPEAT_1, pattern+3, 0); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_POSS_REPEAT_1, pattern+3, 0
+	goto do_jump
 jump_poss_repeat_1:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1675,11 +1635,8 @@ poss_repeat_while:
 	/* We have not reached the maximin matches, so try to
 	   match once more. */
 	// DO_JUMP0(JUMP_POSS_REPEAT_2, jump_poss_repeat_2, &pattern[3])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_POSS_REPEAT_2, pattern+3, 0); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_POSS_REPEAT_2, pattern+3, 0
+	goto do_jump
 jump_poss_repeat_2:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1740,11 +1697,8 @@ TARGET_SRE_OP_ATOMIC_GROUP:
 	   code, is reached. */
 	/* Group Pattern begins at an offset of 1 code. */
 	// DO_JUMP0(JUMP_ATOMIC_GROUP, jump_atomic_group, &pattern[1])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ATOMIC_GROUP, pattern+1, 0); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_ATOMIC_GROUP, pattern+1, 0
+	goto do_jump
 jump_atomic_group:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1883,11 +1837,8 @@ TARGET_SRE_OP_ASSERT:
 	}
 	state.ptr = ptr - int(code[pattern+1])
 	// DO_JUMP0(JUMP_ASSERT, jump_assert, pattern+2)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ASSERT, pattern+2, 0); j < 0 {
-		return j
-	}
-	pattern = ctx.pattern
-	goto entrance
+	jumpvalue, nextpattern, toplevel_ = JUMP_ASSERT, pattern+2, 0
+	goto do_jump
 jump_assert:
 	pattern = ctx.pattern
 	ptr = ctx.ptr
@@ -1914,11 +1865,8 @@ TARGET_SRE_OP_ASSERT_NOT:
 		}
 
 		// DO_JUMP0(JUMP_ASSERT_NOT, jump_assert_not, pattern+2)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ASSERT_NOT, pattern+2, 0); j < 0 {
-			return j
-		}
-		pattern = ctx.pattern
-		goto entrance
+		jumpvalue, nextpattern, toplevel_ = JUMP_ASSERT_NOT, pattern+2, 0
+		goto do_jump
 	}
 	goto assert_not_end
 jump_assert_not:
