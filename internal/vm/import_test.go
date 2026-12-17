@@ -721,6 +721,10 @@ func TestInittab(t *testing.T) {
 	if (runtime.GOOS == "darwin" || runtime.GOOS == "linux") && !sysconfigdataSeen {
 		t.Errorf("%s is not built in", sysconfigdataName)
 	}
+	// The table may not change once a start-up has copied it. The state
+	// above is an interpreter made without the start-up, so start one here
+	// rather than depend on a test that ran before.
+	newInitializedThreadState(t)
 	func() {
 		defer func() {
 			want := "Fatal Python error: PyImport_AppendInittab: " +
