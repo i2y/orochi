@@ -268,9 +268,9 @@ func intersectInto(dst, src []uint64) bool {
 // defAssignMemory holds the slices of validateDefiniteAssignment, whose
 // memory the next validation reuses.
 type defAssignMemory struct {
-	in, scratch                            []uint64
-	reached                                []bool
-	cover, entryNext, queue, reads, writes []int32
+	in, scratch                                            []uint64
+	reached, pending                                       []bool
+	cover, entryNext, queue, block, leaders, reads, writes []int32
 }
 
 // defAssignMemories holds the memory of the validations that ended.
@@ -292,25 +292,46 @@ func resize[T any](s []T, n int) []T {
 	return s[:n]
 }
 
+// controlFlow returns where ins may continue other than into the next
+// instruction: the target of a jump, or -1, and whether the next instruction
+// follows it.
+func controlFlow(ins *Instr) (target int, fall bool) {
+	switch ins.Op {
+	case OpJump, OpJumpBackward:
+		return int(ins.A), false
+	case OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNone, OpJumpIfNotNone:
+		return int(ins.B), true
+	case OpForIter, OpSend:
+		return int(ins.C), true
+	case OpReturn, OpRaise, OpReraise:
+		return -1, false
+	}
+	return -1, true
+}
+
 // validateDefiniteAssignment checks that every temporary register read on a
 // normal or exceptional path was written earlier on that path. Localsplus are
 // deliberately exempt: Python locals may be unbound and OpCheckFast/OpLoadDeref
 // implement those runtime errors.
+//
+// The registers known to be written are a bit set, narrowed to the
+// intersection over the paths that reach a point. The analysis keeps one only
+// at the start of each basic block, a block's leader (the first instruction,
+// a jump or handler target, or the instruction after one that jumps or
+// ends), and carries one state through the instructions of a block, so its
+// memory is the blocks times the registers, not the instructions times the
+// registers: a dict display of 64Ki items is a single block of 128Ki
+// instructions.
 func validateDefiniteAssignment(co *Code) error {
 	n := len(co.Instrs)
+	if n == 0 {
+		return nil
+	}
 	locals := len(co.LocalsPlusNames)
 	total := locals + co.NRegs
 	words := (total + 63) / 64
 	m := defAssignMemories.Get().(*defAssignMemory)
 	defer m.release()
-	// The state on entry of each instruction, words words from pc*words,
-	// written when a path first reaches it, and whether one did.
-	in := resize(m.in, n*words)
-	clear(in[:words])
-	reached := resize(m.reached, n)
-	clear(reached)
-	scratch := resize(m.scratch, words)
-	m.in, m.reached, m.scratch = in, reached, scratch
 	// The handler that covers each instruction (validate checked that the
 	// ranges do not overlap), and the handlers whose target each instruction
 	// is, chained through entryNext.
@@ -330,77 +351,111 @@ func validateDefiniteAssignment(co *Code) error {
 		entryNext[i] = entry[h.Target]
 		entry[h.Target] = int32(i)
 	}
+	// The blocks. block[pc] is the number of the block that begins at pc, or
+	// -1; leaders[b] is the first instruction of block b.
+	block := resize(m.block, n)
+	m.block = block
+	for i := range block {
+		block[i] = -1
+	}
+	leaders := m.leaders[:0]
+	lead := func(pc int) {
+		if pc >= 0 && pc < n && block[pc] < 0 {
+			block[pc] = int32(len(leaders))
+			leaders = append(leaders, int32(pc))
+		}
+	}
+	lead(0)
+	for pc := range co.Instrs {
+		target, fall := controlFlow(&co.Instrs[pc])
+		if target >= 0 || !fall {
+			lead(target)
+			lead(pc + 1)
+		}
+	}
+	for _, h := range co.Handlers {
+		lead(int(h.Target))
+	}
+	m.leaders = leaders
+	nb := len(leaders)
+	// The state on entry of each block, words words from b*words, written
+	// when a path first reaches it, and whether one did. The entry of the
+	// first is empty.
+	in := resize(m.in, nb*words)
+	clear(in[:words])
+	reached := resize(m.reached, nb)
+	clear(reached)
+	pending := resize(m.pending, nb)
+	clear(pending)
+	scratch := resize(m.scratch, words)
+	m.in, m.reached, m.pending, m.scratch = in, reached, pending, scratch
 	isTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	reads, writes := m.reads[:0], m.writes[:0]
-	reached[0] = true
+	reached[0], pending[0] = true, true
 	queue := append(m.queue[:0], 0)
 	defer func() { m.queue, m.reads, m.writes = queue, reads, writes }()
+	// flow narrows the entry of the block at pc to what a path with state
+	// reaches it with, and queues the block if that changed.
+	flow := func(pc int, state []uint64) {
+		b := block[pc]
+		qin := in[int(b)*words : int(b+1)*words]
+		changed := false
+		if !reached[b] {
+			reached[b] = true
+			copy(qin, state)
+			changed = true
+		} else {
+			// If the intersection lost bits, the block needs the narrower input.
+			changed = intersectInto(qin, state)
+		}
+		if changed && !pending[b] {
+			pending[b] = true
+			queue = append(queue, b)
+		}
+	}
 	for head := 0; head < len(queue); head++ {
-		pc := int(queue[head])
+		b := queue[head]
+		pending[b] = false
 		state := scratch
-		copy(state, in[pc*words:(pc+1)*words])
-		// At a handler target the vm first writes the exception and optionally lasti.
-		for i := entry[pc]; i >= 0; i = entryNext[i] {
-			h := &co.Handlers[i]
-			setBit(state, h.Reg)
-			if h.Lasti {
-				setBit(state, h.Reg+1)
+		copy(state, in[int(b)*words:int(b+1)*words])
+		for pc := int(leaders[b]); pc < n; pc++ {
+			// At a handler target the vm first writes the exception and optionally lasti.
+			for i := entry[pc]; i >= 0; i = entryNext[i] {
+				h := &co.Handlers[i]
+				setBit(state, h.Reg)
+				if h.Lasti {
+					setBit(state, h.Reg+1)
+				}
 			}
-		}
-		reads, writes = appendRegEffects(reads[:0], writes[:0], co, co.Instrs[pc])
-		for _, r := range reads {
-			if isTemp(r) && !hasBit(state, r) {
-				return fmt.Errorf("bytecode: instruction %d (%s): temporary register r%d read before assignment", pc, co.Instrs[pc].Op, r)
+			ins := &co.Instrs[pc]
+			reads, writes = appendRegEffects(reads[:0], writes[:0], co, *ins)
+			for _, r := range reads {
+				if isTemp(r) && !hasBit(state, r) {
+					return fmt.Errorf("bytecode: instruction %d (%s): temporary register r%d read before assignment", pc, ins.Op, r)
+				}
 			}
-		}
-		for _, r := range writes {
-			if int(r) >= 0 && int(r) < total {
-				setBit(state, r)
+			for _, r := range writes {
+				if int(r) >= 0 && int(r) < total {
+					setBit(state, r)
+				}
 			}
-		}
-		ins := &co.Instrs[pc]
-		// The successors: a jump's target, the next instruction, and the
-		// handler.
-		var succ [3]int
-		k := 0
-		target := -1
-		fall := true
-		switch ins.Op {
-		case OpJump, OpJumpBackward:
-			target = int(ins.A)
-			fall = false
-		case OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNone, OpJumpIfNotNone:
-			target = int(ins.B)
-		case OpForIter:
-			target = int(ins.C)
-		case OpSend:
-			target = int(ins.C)
-		case OpReturn, OpRaise, OpReraise:
-			fall = false
-		}
-		if target >= 0 && target < n {
-			succ[k], k = target, k+1
-		}
-		if fall && pc+1 < n {
-			succ[k], k = pc+1, k+1
-		}
-		// An exception at any covered instruction may enter its handler. This
-		// conservative edge is exactly the path validate must account for.
-		if h := cover[pc]; h >= 0 {
-			succ[k], k = int(co.Handlers[h].Target), k+1
-		}
-		for _, q := range succ[:k] {
-			if q >= n {
-				continue
+			// The successors: a jump's target, the next instruction, and the
+			// handler. An exception at any covered instruction may enter its
+			// handler. This conservative edge is exactly the path validate
+			// must account for.
+			target, fall := controlFlow(ins)
+			if target >= 0 && target < n {
+				flow(target, state)
 			}
-			qin := in[q*words : (q+1)*words]
-			if !reached[q] {
-				reached[q] = true
-				copy(qin, state)
-				queue = append(queue, int32(q))
-			} else if intersectInto(qin, state) {
-				// If the intersection lost bits, successors need the narrower input.
-				queue = append(queue, int32(q))
+			if h := cover[pc]; h >= 0 {
+				flow(int(co.Handlers[h].Target), state)
+			}
+			if !fall || pc+1 >= n {
+				break
+			}
+			if block[pc+1] >= 0 {
+				flow(pc+1, state)
+				break
 			}
 		}
 	}
