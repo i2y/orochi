@@ -3392,7 +3392,8 @@ var PyBaseObject_Type TypeObject
 const type_doc = "type(object) -> the object's type\n" +
 	"type(name, bases, dict, **kwds) -> a new type"
 
-const object_doc = "The base class of the class hierarchy.\n\n" +
+const object_doc = "object()\n--\n\n" +
+	"The base class of the class hierarchy.\n\n" +
 	"When called, it accepts no arguments and returns a new featureless\n" +
 	"instance that has no instance attributes and cannot be given any.\n"
 

@@ -237,3 +237,19 @@ class B:
 print(B()(300))
 `)
 }
+
+// TestObjectTextSignature: object's doc starts with the signature "object()",
+// so object.__text_signature__ is '()' and inspect.signature() of a class
+// that defines neither __init__ nor __new__ is (). orochi gave None, and
+// inspect.signature raised ValueError.
+func TestObjectTextSignature(t *testing.T) {
+	checkSameAsCPython(t, `
+import inspect
+print(repr(object.__text_signature__), repr(object.__doc__[:20]))
+class T: pass
+print(inspect.signature(T), inspect.signature(object))
+class U(T):
+    def f(self): pass
+print(inspect.signature(U))
+`)
+}
