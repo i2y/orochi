@@ -5,6 +5,7 @@ package vm
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -150,6 +151,12 @@ type Interpreter struct {
 	ast ast_state
 
 	config interpConfig
+	// configMu guards the fields of config that change after the start-up,
+	// PyConfig.Environ (posix_setenv, posix_unsetenv) and IntMaxStrDigits
+	// (_PySys_SetIntMaxStrDigits), whose writers hold the GIL as well,
+	// against the copy of config that new_interpreter makes without the
+	// GIL (orochi's: see new_interpreter).
+	configMu sync.Mutex
 
 	// asyncioTasksHead is the list of the asyncio tasks whose thread state
 	// ended while they were registered (interp->asyncio_tasks_head), and

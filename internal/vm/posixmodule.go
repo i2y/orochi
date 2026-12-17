@@ -982,6 +982,10 @@ func posix_setenv(ts *ThreadState, name, value string) int {
 	}
 	if environ := ts.interp.config.Environ; environ != nil {
 		entry := name + "=" + value
+		// orochi: under configMu, against the copy that new_interpreter
+		// makes of the configuration (pylifecycle.go).
+		ts.interp.configMu.Lock()
+		defer ts.interp.configMu.Unlock()
 		for i, kv := range environ {
 			if strings.HasPrefix(kv, name) && len(kv) > len(name) && kv[len(name)] == '=' {
 				environ[i] = entry
@@ -1003,6 +1007,9 @@ func posix_unsetenv(ts *ThreadState, name string) int {
 		return -1
 	}
 	if environ := ts.interp.config.Environ; environ != nil {
+		// orochi: see posix_setenv.
+		ts.interp.configMu.Lock()
+		defer ts.interp.configMu.Unlock()
 		kept := environ[:0]
 		for _, kv := range environ {
 			if strings.HasPrefix(kv, name) && len(kv) > len(name) && kv[len(name)] == '=' {

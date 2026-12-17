@@ -50,8 +50,10 @@ func newSubinterpRun(t *testing.T) (*ThreadState, *lockedBuffer) {
 }
 
 // newSubinterpRunWith is newSubinterpRun with stdin for the standard input
-// and out for the standard output and error, whose text output returns.
-func newSubinterpRunWith(t *testing.T, stdin io.Reader, out io.Writer, output func() string) *ThreadState {
+// and out for the standard output and error, whose text output returns;
+// setup changes the configuration of the run.
+func newSubinterpRunWith(t *testing.T, stdin io.Reader, out io.Writer, output func() string,
+	setup ...func(*PyConfig)) *ThreadState {
 	t.Helper()
 	var config PyConfig
 	PyConfig_InitIsolatedConfig(&config)
@@ -59,6 +61,9 @@ func newSubinterpRunWith(t *testing.T, stdin io.Reader, out io.Writer, output fu
 	config.Stdout = out
 	config.Stderr = out
 	config.WriteBytecode = 0
+	for _, f := range setup {
+		f(&config)
+	}
 	ts, status := Py_InitializeFromConfig(&config)
 	if _PyStatus_EXCEPTION(status) {
 		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, output())
@@ -663,6 +668,84 @@ func TestSubinterpConcurrent(t *testing.T) {
 				t.Errorf("the run's interpreters: %v", got)
 			}
 		})
+	}
+}
+
+// TestSubinterpConfigCopy makes and ends subinterpreters while a thread of
+// the main interpreter changes the fields of its configuration that change
+// after the start-up: the run's own environment, which os.environ writes,
+// and sys.set_int_max_str_digits. new_interpreter copies the configuration
+// of the caller's interpreter, after it detached the caller, or that of
+// the main interpreter for a caller that runs none, while that thread
+// runs. Run it with -race.
+func TestSubinterpConfigCopy(t *testing.T) {
+	out := &lockedBuffer{}
+	main := newSubinterpRunWith(t, strings.NewReader(""), out, out.String, func(config *PyConfig) {
+		config.Environ = []string{"SUBINTERP_TEST=1"}
+	})
+	runtime := main.interp.runtime
+	if e := subinterpExec(main, `
+import os, sys, threading
+stop = threading.Event()
+started = threading.Event()
+def churn():
+    i = 0
+    while not stop.is_set():
+        os.environ["SUBINTERP_A"] = str(i)
+        os.environ["SUBINTERP_B"] = str(i)
+        del os.environ["SUBINTERP_A"]
+        sys.set_int_max_str_digits(5000 + i % 2)
+        i += 1
+        started.set()
+churner = threading.Thread(target=churn)
+churner.start()
+started.wait()
+`); e != "" {
+		t.Fatal(e)
+	}
+	// The caller runs the main interpreter.
+	for i := 0; i < 20; i++ {
+		sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+		if i == 0 {
+			if got := subinterpEval(t, sub, "__import__('os').environ['SUBINTERP_TEST']"); got != "1" {
+				t.Errorf("the subinterpreter's environment has SUBINTERP_TEST=%s", got)
+			}
+		}
+		Py_EndInterpreter(sub)
+		_PyThreadState_Swap(runtime, nil, main)
+	}
+	// The callers run no interpreter.
+	_PyThreadState_Detach(main)
+	const n = 2
+	errs := make(chan string, n)
+	var wg sync.WaitGroup
+	for g := 0; g < n; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			caller := PyThreadState_New(main.interp)
+			for i := 0; i < 10; i++ {
+				var sub *ThreadState
+				config := _PyInterpreterConfig_INIT()
+				if status := Py_NewInterpreterFromConfig(caller, &sub, &config); _PyStatus_EXCEPTION(status) {
+					errs <- status.ErrMsg
+					break
+				}
+				Py_EndInterpreter(sub)
+			}
+			_PyThreadState_Attach(caller)
+			PyThreadState_Clear(caller)
+			_PyThreadState_DeleteCurrent(caller)
+		}()
+	}
+	wg.Wait()
+	_PyThreadState_Attach(main)
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	if e := subinterpExec(main, "stop.set()\nchurner.join()"); e != "" {
+		t.Fatal(e)
 	}
 }
 

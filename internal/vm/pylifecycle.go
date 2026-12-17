@@ -2134,6 +2134,7 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	var status PyStatus
 	var tstate *ThreadState
 	var interp *Interpreter
+	var src_interp *Interpreter
 	var src_config *PyConfig
 	detached := false // orochi: see the error below
 
@@ -2171,15 +2172,30 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 
 	/* Copy the current interpreter config into the new interpreter */
 	if save_tstate != nil {
+		src_interp = save_tstate.interp
 		src_config = _PyInterpreterState_GetConfig(save_tstate.interp)
 	} else {
 		/* No current thread state, copy from the main interpreter */
 		main_interp := _PyInterpreterState_Main(runtime)
+		src_interp = main_interp
 		src_config = _PyInterpreterState_GetConfig(main_interp)
 	}
 
 	/* This does not require that the GIL be held. */
+	// orochi: it holds the configMu of src_interp (pystate.go). orochi's
+	// configuration changes after the start-up: PyConfig.Environ, the
+	// run's own environment, which os.putenv and os.unsetenv change
+	// (posix_setenv), and IntMaxStrDigits, which CPython's changes too;
+	// their writers hold the GIL of src_interp and configMu. The threads
+	// of src_interp run while the copy is made (save_tstate is detached; a
+	// caller that runs no thread state holds no GIL), and a slice that
+	// another thread writes would be copied torn. Taking the GIL of
+	// src_interp for the copy would block where CPython does not, as when
+	// the thread that holds the main interpreter's GIL waits for a caller
+	// that runs no thread state.
+	src_interp.configMu.Lock()
 	status = _PyConfig_Copy(&interp.config.PyConfig, src_config)
+	src_interp.configMu.Unlock()
 	if _PyStatus_EXCEPTION(status) {
 		goto error
 	}

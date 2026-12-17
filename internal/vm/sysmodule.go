@@ -2979,7 +2979,11 @@ func _PySys_SetIntMaxStrDigits(ts *ThreadState, maxdigits int) int {
 	// and PyInterpreterState.config.int_max_str_digits.
 	interp := ts.interp
 	interp.intMaxStrDigits = maxdigits
+	// orochi: under configMu, against the copy that new_interpreter makes
+	// of the configuration (pylifecycle.go).
+	interp.configMu.Lock()
 	interp.config.IntMaxStrDigits = maxdigits
+	interp.configMu.Unlock()
 	return 0
 }
 
