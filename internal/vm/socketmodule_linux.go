@@ -756,3 +756,10 @@ type sock_room struct{ kq int }
 func sock_room_open(fd int) sock_room { return sock_room{kq: -1} }
 func (r sock_room) get() (int, bool)  { return 0, false }
 func (r sock_room) close()            {}
+
+// sock_listen_state reports whether the socket fd listens (SO_ACCEPTCONN),
+// and whether that is known.
+func sock_listen_state(fd int) (listening, known bool) {
+	v, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ACCEPTCONN)
+	return v != 0, err == nil
+}

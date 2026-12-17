@@ -285,7 +285,7 @@ by unittest):
 | test_zipfile | 380 | OK, 36 skipped |
 | test_functools | 325 | 2 failures (`test_lru_cache_weakrefable`), 3 skipped |
 | test_pyrepl | 244 | OK, 25 skipped (CPython: 254 tests, 20 skipped; the others need `readline` or `_curses`) |
-| test_ssl | 196 | 6 failures, 37 skipped (alerts, `msg_callback`, the key log, the version string) |
+| test_ssl | 196 | 5 failures, 37 skipped (alerts, `msg_callback`, the key log) |
 | test_re | 165 | OK, 13 skipped |
 | test_hmac | 145 | OK, 31 skipped |
 | test_str | 138 | OK, 8 skipped |

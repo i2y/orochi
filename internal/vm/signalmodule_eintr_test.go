@@ -479,6 +479,41 @@ show('rcvtimeo', a.recv, 1)
 `)
 }
 
+// TestSocketCallsThatFailAtOnce checks the calls of blocking sockets that
+// the kernel fails at once instead of waiting: the sends of a stream
+// socket that is not connected, whose socket is never writable, and the
+// accept of a TCP socket that does not listen, which is never readable
+// (darwin tells whether a TCP socket listens, not an AF_UNIX one). The
+// waits that let a signal interrupt a call (socketmodule_eintr.go) must not
+// wait for them; an alarm ends a call that waits.
+func TestSocketCallsThatFailAtOnce(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import errno, socket
+def waited(signum, frame):
+    raise TimeoutError('the call waited')
+signal.signal(signal.SIGALRM, waited)
+calls = [
+    ('send', lambda s: s.send(b'x')),
+    ('send large', lambda s: s.send(b'x' * 300000)),
+    ('sendall', lambda s: s.sendall(b'x' * 300000)),
+    ('sendmsg', lambda s: s.sendmsg([b'x'])),
+]
+inet = [('sendto', lambda s: s.sendto(b'x', ('127.0.0.1', 9))), ('accept', lambda s: s.accept())]
+for family in (socket.AF_INET, socket.AF_UNIX):
+    for label, call in calls + (inet if family == socket.AF_INET else []):
+        with socket.socket(family, socket.SOCK_STREAM) as s:
+            signal.alarm(5)
+            try:
+                call(s)
+                print(family.name, label, 'returned')
+            except OSError as e:
+                print(family.name, label, type(e).__name__, errno.errorcode.get(e.errno))
+            finally:
+                signal.alarm(0)
+`)
+}
+
 // TestSignalSendTimeoutEachWait checks the waits of a blocking send with
 // SO_SNDTIMEO (sock_send_intr) to a reader that is slower than the send
 // but quicker than the timeout: each wait of the send of a stream has the

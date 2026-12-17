@@ -17,7 +17,9 @@
 //     kernel for the rest, uninterrupted.
 //   - accept waits until the socket is readable, then accepts: when another
 //     process takes the connection first, it blocks in the kernel,
-//     uninterrupted.
+//     uninterrupted. A socket that does not listen is never readable: when
+//     the system tells that it does not (sock_listen_state), its accept is
+//     made at once, which fails with EINVAL.
 //   - On linux, send, sendto and sendmsg are called with MSG_DONTWAIT, and
 //     send the rest when the socket has room again, as a blocking send
 //     does: a signal that interrupts the wait ends the call with the count
@@ -35,7 +37,9 @@
 //     would split, and which AF_UNIX fails with ENOBUFS rather than block;
 //     sends with ancillary data or flags such as MSG_OOB; a send whose
 //     room is not known) wait until the socket is writable, then block in
-//     the kernel when it has too little room, uninterrupted.
+//     the kernel when it has too little room, uninterrupted. A stream
+//     socket that is not connected is never writable, and its send is made
+//     at once, which fails with ENOTCONN (sock_send_fails_now).
 //   - connect is not interrupted: a blocking socket connects in the
 //     kernel.
 //   - SO_RCVTIMEO and SO_SNDTIMEO bound the waits as they bound the calls:
@@ -188,10 +192,33 @@ func sock_accept_wait(ts *ThreadState, e eintr, fd int) int {
 	if sock_accept_rcvtimeo {
 		w.opt = unix.SO_RCVTIMEO
 	}
-	if !fd_ready_now(ts, fd, unix.POLLIN) && w.blocks() && w.wait() < 0 {
+	if !fd_ready_now(ts, fd, unix.POLLIN) && sock_accept_waits(fd) && w.blocks() && w.wait() < 0 {
 		return -1
 	}
 	return 0
+}
+
+// sock_accept_waits reports whether the accept of the blocking socket fd,
+// which is not readable, may wait for a connection: the accept of a socket
+// that does not listen fails at once with EINVAL, where a wait for it to be
+// readable would never end. A socket whose state is not known is waited for.
+func sock_accept_waits(fd int) bool {
+	listening, known := sock_listen_state(fd)
+	return listening || !known
+}
+
+// sock_send_fails_now reports whether a send of the blocking socket fd,
+// which is not writable, fails at once rather than waiting for room: darwin
+// fails the send of a stream or seqpacket socket that is not connected
+// with ENOTCONN before it would wait (sosendcheck), and such a socket is
+// never writable (sowriteable).
+func sock_send_fails_now(fd int) bool {
+	t, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
+	if err != nil || (t != unix.SOCK_STREAM && t != unix.SOCK_SEQPACKET) {
+		return false
+	}
+	_, err = unix.Getpeername(fd)
+	return err == unix.ENOTCONN
 }
 
 // sock_send_intr makes the send call(off, n, flags) of the size bytes of
@@ -241,7 +268,7 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 		lowat = sock_send_lowat(s, fd)
 	}
 	if lowat <= 0 {
-		if !fd_ready_now(ts, fd, unix.POLLOUT) && w.blocks() && w.wait() < 0 {
+		if !fd_ready_now(ts, fd, unix.POLLOUT) && !sock_send_fails_now(fd) && w.blocks() && w.wait() < 0 {
 			return -1
 		}
 		return call(0, size, flags)
@@ -270,9 +297,10 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 			ready = fd_ready_now(ts, fd, unix.POLLOUT)
 		}
 		if !ready {
-			if !w.blocks() {
+			if !w.blocks() || sock_send_fails_now(fd) {
 				// In non-blocking mode, the call sends what fits or fails
-				// with EAGAIN, and ends the send.
+				// with EAGAIN, and ends the send; a socket that is not
+				// connected fails it at once.
 				k := call(sent, n, flags)
 				room.close()
 				if k < 0 {

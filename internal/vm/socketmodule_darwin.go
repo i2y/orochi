@@ -1040,3 +1040,15 @@ func (r sock_room) close() {
 		unix.Close(r.kq)
 	}
 }
+
+// sock_listen_state reports whether the socket fd listens, and whether that
+// is known. darwin does not read SO_ACCEPTCONN (ENOPROTOOPT): the state of
+// a TCP socket (TCP_CONNECTION_INFO) tells, TCPS_LISTEN (1) in
+// netinet/tcp_fsm.h; that of another socket is not known.
+func sock_listen_state(fd int) (listening, known bool) {
+	info, err := unix.GetsockoptTCPConnectionInfo(fd, unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
+	if err != nil {
+		return false, false
+	}
+	return info.State == 1, true
+}
