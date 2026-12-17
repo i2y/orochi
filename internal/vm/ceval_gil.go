@@ -1265,6 +1265,10 @@ func _Py_HandlePending(tstate *ThreadState) int {
 		return -1
 	}
 
+	// orochi: _PY_STEPS_BIT, the step budget of the Run of tstate, which
+	// stays set while it has one, is counted by the checks that are steps
+	// (_Py_HandlePendingStep, steps.go).
+
 	// orochi: the cancellation of the Run of tstate (cancel.go), whose bit
 	// stays set while it lasts.
 	if (breaker & _PY_CANCEL_BIT) != 0 {

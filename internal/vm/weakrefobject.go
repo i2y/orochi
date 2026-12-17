@@ -1327,6 +1327,9 @@ func runPendingWeakrefCallbacks(ts *ThreadState) {
 	}
 	gcstate.weakrefRunning = true
 	gcstate.weakrefMu.Unlock()
+	// orochi: their steps are counted apart (steps.go).
+	steps_enter_collector(ts)
+	defer steps_leave_collector(ts)
 	for {
 		gcstate.weakrefMu.Lock()
 		pending := gcstate.weakrefPending

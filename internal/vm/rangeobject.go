@@ -639,11 +639,12 @@ type _PyRangeIterObject struct {
 var PyRangeIter_Type TypeObject
 
 // rangeiter_next returns the next int of the iterator. orochi: it checks
-// the bounds of the Run (_PyIter_CheckBounds) once in 1024 ints.
+// the bounds of the Run (_PyIter_CheckBounds) once in 1024 ints, which
+// count 1024 steps.
 func rangeiter_next(ts *ThreadState, op Value) Value {
 	r := cast[_PyRangeIterObject](op.O)
 	if r.len > 0 {
-		if r.len&1023 == 0 && _PyIter_CheckBounds(ts) != 0 {
+		if r.len&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
 			return NULL
 		}
 		result := r.start
@@ -833,7 +834,7 @@ func longrangeiter_setstate(ts *ThreadState, op, state Value) Value {
 
 // longrangeiter_next returns the next int of the iterator.
 func longrangeiter_next(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	r := cast[longrangeiterobject](op.O)

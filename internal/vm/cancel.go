@@ -13,6 +13,9 @@
 // (_PyIter_CheckBounds), and in a blocking wait, which the cancellation
 // wakes as a signal does (signalmodule_eintr.go). Go code that checks
 // none of these, such as the arithmetic of big integers, runs to its end.
+// The step budget of the Run (steps.go) starts the cancellation too, when
+// it runs out: synchronously, at the check that took the last step, where
+// the interrupt is raised at once.
 //
 // The interrupt cannot be swallowed:
 //   - The handlers of the interrupt run: except clauses, finally blocks and
@@ -56,30 +59,31 @@ const _PY_CANCEL_BIT = 1 << 8
 
 // The stages of a cancellation.
 const (
-	cancelNone = iota // the context is not done
-	cancelSoft        // the context is done, and the grace lasts
+	cancelNone = iota // the context is not done, and the budget lasts
+	cancelSoft        // the context is done or the budget ran out, and the grace lasts
 	cancelHard        // the grace has ended
 )
 
 // ThreadCancel is the cancellation of the Run of a thread state by the
-// Run's context.
+// Run's context or by its step budget.
 type ThreadCancel struct {
 	ctx   context.Context
 	grace time.Duration
 	ts    *ThreadState
 
-	// mu orders fire, harden and Release.
+	// mu orders start, harden and Release.
 	mu       sync.Mutex
 	released bool
 	stop     func() bool
 	timer    *time.Timer
-	// err is the context's error, set before stage leaves cancelNone.
+	// err is the context's error, or that of the step budget, set before
+	// stage leaves cancelNone.
 	err error
 
 	// stage is cancelNone, cancelSoft or cancelHard.
 	stage atomic.Uint32
-	// armed is set when the context ends and when the thread raises the
-	// interrupt: the next wait that the interrupt applies to is
+	// armed is set when the cancellation starts and when the thread raises
+	// the interrupt: the next wait that the interrupt applies to is
 	// interrupted at once (cancel_wait).
 	armed atomic.Bool
 
@@ -93,21 +97,37 @@ type ThreadCancel struct {
 }
 
 // PyThreadState_WatchContext makes ctx the context of the Run of ts, which
-// PyThreadState_Context returns. When ctx can be done, it returns the
-// cancellation that ctx's end starts, whose handlers have grace to run;
-// the caller releases it, on the thread, when the Run ends. It returns nil
-// for a context that is never done.
-func PyThreadState_WatchContext(ts *ThreadState, ctx context.Context, grace time.Duration) *ThreadCancel {
+// PyThreadState_Context returns. When ctx can be done, it makes the
+// cancellation that ctx's end starts, whose handlers have grace to run. A
+// step budget (steps.go) makes one too, for a context that is never done.
+// The caller releases the cancellation (PyThreadState_Cancellation), on the
+// thread, when the Run ends.
+func PyThreadState_WatchContext(ts *ThreadState, ctx context.Context, grace time.Duration) {
 	ts.ctx = ctx
-	if ctx.Done() == nil {
-		return nil
+	ts.cancelGrace = grace
+	if ctx.Done() != nil {
+		cancel_new(ts)
 	}
-	c := &ThreadCancel{ctx: ctx, grace: grace, ts: ts}
+}
+
+// PyThreadState_Cancellation returns the cancellation of the Run of ts, or
+// nil when it has none: its context is never done and it had no step
+// budget.
+func PyThreadState_Cancellation(ts *ThreadState) *ThreadCancel {
+	return ts.cancel
+}
+
+// cancel_new makes the cancellation of the Run of ts, which the end of its
+// context starts when the context can be done.
+func cancel_new(ts *ThreadState) *ThreadCancel {
+	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts}
 	c.hub.init(ts)
 	ts.cancel = c
-	c.mu.Lock()
-	c.stop = context.AfterFunc(ctx, c.fire)
-	c.mu.Unlock()
+	if ts.ctx.Done() != nil {
+		c.mu.Lock()
+		c.stop = context.AfterFunc(ts.ctx, c.fire)
+		c.mu.Unlock()
+	}
 	return c
 }
 
@@ -122,12 +142,19 @@ func PyThreadState_Context(ts *ThreadState) context.Context {
 
 // fire starts the cancellation: the context is done.
 func (c *ThreadCancel) fire() {
+	c.start(c.ctx.Err())
+}
+
+// start starts the cancellation, whose error is err, unless it has started
+// already: the end of the context, or the end of the step budget
+// (steps.go), whichever comes first.
+func (c *ThreadCancel) start(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.released {
+	if c.released || c.stage.Load() != cancelNone {
 		return
 	}
-	c.err = c.ctx.Err()
+	c.err = err
 	c.armed.Store(true)
 	c.stage.Store(cancelSoft)
 	c.timer = time.AfterFunc(c.grace, c.harden)
@@ -154,7 +181,9 @@ func (c *ThreadCancel) Release() {
 	c.released = true
 	stop, timer := c.stop, c.timer
 	c.mu.Unlock()
-	stop()
+	if stop != nil {
+		stop()
+	}
 	if timer != nil {
 		timer.Stop()
 	}
@@ -197,24 +226,28 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 // _PyIter_CheckBounds raises what orochi's bounds ask of ts, as its next
 // check of the eval breaker would: MemoryError past the memory limit
 // (memlimit.go) or the interrupt of the cancellation of its Run, and
-// returns -1; or it returns 0. The iterators whose __next__ is Go code and
-// that can run without end, or for very long, call it (itertools' count,
-// repeat, cycle, product, combinations, combinations_with_replacement and
-// permutations, the callable iterator, and the iterators of range), so
-// that a loop of Go code over them, such as sum(itertools.count()) or
-// collections.deque(itertools.count()), stops as a Python loop does.
-// CPython checks nothing there, and a SIGINT does not stop such a loop:
-// the signals are left so.
-func _PyIter_CheckBounds(ts *ThreadState) int {
-	if uint32(ts.evalBreakerBits.Load())&(_PY_CANCEL_BIT|_PY_MEMORY_BIT) == 0 {
+// returns -1; or it returns 0. It counts n steps of the budget of the Run
+// (steps.go), for a check once in n items. The iterators whose __next__ is
+// Go code and that can run without end, or for very long, call it
+// (itertools' count, repeat, cycle, product, combinations,
+// combinations_with_replacement and permutations, the callable iterator,
+// and the iterators of range), so that a loop of Go code over them, such
+// as sum(itertools.count()) or collections.deque(itertools.count()), stops
+// as a Python loop does. CPython checks nothing there, and a SIGINT does
+// not stop such a loop: the signals are left so.
+func _PyIter_CheckBounds(ts *ThreadState, n int64) int {
+	if uint32(ts.evalBreakerBits.Load())&(_PY_CANCEL_BIT|_PY_MEMORY_BIT|_PY_STEPS_BIT) == 0 {
 		return 0
 	}
-	return _PyIter_HandleBounds(ts)
+	return _PyIter_HandleBounds(ts, n)
 }
 
 // _PyIter_HandleBounds is _PyIter_CheckBounds when a bit is set.
-func _PyIter_HandleBounds(ts *ThreadState) int {
+func _PyIter_HandleBounds(ts *ThreadState, n int64) int {
 	if _PyMem_HandleBit(ts) != 0 {
+		return -1
+	}
+	if _PyThreadState_HandleSteps(ts, n) != 0 {
 		return -1
 	}
 	return _PyThreadState_CheckCancel(ts)

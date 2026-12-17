@@ -6,13 +6,14 @@ it. It also records what is not implemented yet.
 
 Implemented: the package (`Interpreter`, `Thread`, `Object`, conversions, exceptions, host
 functions and modules, `Detach`, the options), the cancellation of running code by the `ctx` of
-`Run`, the memory limit of the process (`SetMemoryLimit`), the audit hook of the embedder
+`Run`, the step budget of a Run (`Options.MaxSteps`), the memory limit of the process
+(`SetMemoryLimit`), the audit hook of the embedder
 (`Options.Audit`), the precompiled frozen modules, the
 embedded standard library (package `stdlib`) and the single-binary `orochi` command.
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
-- The budgets `MaxSteps` and `MaxDepth`: `Options` has no such fields. Memory has a limit for the
+- The budget of stack depth, `MaxDepth`: `Options` has no such field. Memory has a limit for the
   whole process (`SetMemoryLimit`), not one for each interpreter.
 - Interpreters made from Python code: `concurrent.interpreters` (PEP 734) and its modules.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
@@ -28,10 +29,10 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   their code runs in parallel. Some state is the process's (see "Process-wide state").
 - **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 13 ms, and
   CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-17). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
-- **Execution is bounded in time and memory.** The `ctx` of `Run` cancels running code, and
-  `SetMemoryLimit` limits the memory of the process. DESIGN.md's budgets for instructions and
-  stack depth are not implemented, and memory has no budget for each interpreter (see
-  "Cancellation and budgets").
+- **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
+  `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
+  process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for
+  each interpreter (see "Cancellation and budgets").
 
 ## Design influences
 
@@ -104,7 +105,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - `Stdin`, `Stdout`, `Stderr`;
   - `Args` (`sys.argv`), `Env` (`os.environ`), `Path` (`sys.path` entries);
   - `Stdlib` (an `fs.FS` of the standard library), `Modules` (host modules) and `Site`;
-  - `CancelGrace` (see "Cancellation and budgets") and `Audit` (see "Audit events").
+  - `CancelGrace` and `MaxSteps` (see "Cancellation and budgets") and `Audit` (see "Audit
+    events").
   - Isolated by default, as `python -I`: no PYTHON* variables, no user site directory, an
     empty environment unless `Env` gives one, and no host paths unless `Path` names them.
 
@@ -137,6 +139,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - `Raise(excType, msg)` builds one for a host function to return.
 - Blocking: `Detach(fn func())` runs `fn` without the GIL, so that other Python threads run while
   Go code blocks (see "Blocking in Go code: Detach").
+- Budget: `SetMaxSteps(n)` and `Steps()`, the step budget of the Run and the steps it has taken
+  (see "Cancellation and budgets").
 
 ### Object
 
@@ -312,6 +316,80 @@ What it does not interrupt:
   only the main thread in CPython.
 - On Windows, the blocking waits: the interrupt is raised when they return.
 
+`Options.MaxSteps` is a budget of steps for each Run, as Starlark-go's `SetMaxExecutionSteps` is
+for a thread. A step is one of the checks that the interpreter makes as the code runs:
+
+- a loop's backward jump: each iteration of a `for` or `while` loop or of a comprehension;
+- the entry of a Python frame: the call of a Python function, and the resumption of a generator
+  or coroutine, except at the `yield` of a `yield from` or an `await`, where the code it delegates
+  to takes the steps;
+- an item of the iterators of builtins that can run without end, listed above: a step for each
+  item, which the iterators of `range` and, for the most part, of `itertools.count` and
+  `itertools.repeat` take 1,024 at a time, once in 1,024 items (a `for` loop over a `range` takes
+  its items itself, without these steps);
+- a check of the signals by Go code that runs long: the regular expression matcher makes one in
+  4,096 of its operations.
+
+So `for i in range(n): f(i)` takes 2n steps, n backward jumps and n calls of `f`, and every loop
+and every recursion takes steps. When the code takes more steps than the budget, the Run is
+cancelled as when its `ctx` is done: `KeyboardInterrupt` is raised at the check that goes past the
+budget, its handlers run for the grace, and `Run` returns an error that wraps `orochi.ErrMaxSteps`
+and the Python exception. With a budget and a `ctx` that ends, the first to come stops the Run,
+and `Run`'s error wraps its cause, not the other's.
+
+- The count depends only on what the Run's thread runs: its code, its input (with what the
+  reads and writes of files, pipes and sockets return: one that a signal interrupts or that the
+  system cuts short checks the signals again) and the state of the interpreter, such as the
+  modules that are imported and the patterns in the cache of `re`. It does not depend on the
+  machine, its load, the other threads or how the interpreter specializes the instructions: the
+  same program with the same budget stops at the same place in every run.
+- Finalizers (`__del__`) and the callbacks of weak references run when Go's collector finds their
+  objects, not where the program drops them as in CPython. Their steps are counted apart, against
+  a budget of the same size: it bounds them, and they do not move the place where the program
+  stops. When they take more steps than it, the Run is cancelled too, at a place that depends on
+  when Go collected.
+- Not counted: Go code that makes none of these checks, such as the arithmetic of big integers,
+  host functions and the function of `Thread.Detach` (the deadline of `ctx` and the memory limit
+  bound them), and the threads that the Python code starts, which the cancellation does not
+  interrupt either.
+- `Thread.SetMaxSteps(n)` gives the Run n steps more than it has taken, from the Run's function or
+  from a host function; 0 removes the budget, and a budget that ran out cannot be renewed.
+  `Thread.Steps()` returns the steps taken, without those of finalizers and callbacks.
+- The steps are counted only while the Run has a budget: a Run without one counts nothing, and its
+  code runs as fast as it did before the budget existed. With a budget, loops run as fast as
+  without one, but the calls of Python functions and the resumptions of generators take a slower
+  way: the 21 programs of bench/ ran 2% slower in the median and 11% in the geometric mean, and a
+  tight loop of calls up to 1.7 times slower (2026-12-17).
+
+```go
+interp, err := orochi.New(orochi.Options{MaxSteps: 10_000_000})
+if err != nil {
+    return err
+}
+defer interp.Close()
+err = interp.Exec(ctx, src)
+var exc *orochi.Exception
+switch {
+case errors.Is(err, orochi.ErrMaxSteps):
+    // The code took more than 10,000,000 steps; errors.As(err, &exc) gives the KeyboardInterrupt.
+case errors.Is(err, context.DeadlineExceeded):
+    // The code ran out of time.
+case errors.As(err, &exc):
+    // The code raised exc.
+}
+```
+
+A Run can set its own budget, and read the steps it took:
+
+```go
+err := interp.Run(ctx, func(t *orochi.Thread) error {
+    t.SetMaxSteps(1_000_000)
+    err := t.Exec(src)
+    log.Printf("%d steps", t.Steps())
+    return err
+})
+```
+
 The memory of the process has a limit, `SetMemoryLimit(limit)`, past which Python code raises
 `MemoryError`, as CPython does when an allocation fails, where a Go process would grow until the
 operating system or the Go runtime ended it. It returns the previous limit; `math.MaxInt64`, the
@@ -343,13 +421,9 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
 orochi.SetMemoryLimit(512 << 20) // MemoryError past 512 MiB
 ```
 
-The budgets of instructions and stack depth are not implemented: `Options` has no `MaxSteps` or
-`MaxDepth`. The intended design:
-
-- `MaxSteps`, counted at the checks of the eval breaker;
-- `MaxDepth`, the Python recursion limit, fixed by the host.
-
-Memory has no budget for each interpreter: Go has no per-interpreter accounting of its heap.
+The budget of stack depth is not implemented: `Options` has no `MaxDepth`. The intended design
+is the Python recursion limit, fixed by the host. Memory has no budget for each interpreter: Go
+has no per-interpreter accounting of its heap.
 
 ### Audit events
 
@@ -419,8 +493,8 @@ untrusted code in a separate process, under the limits of the operating system.
 - Python code cannot make interpreters: the modules `_interpreters`, `_interpqueues` and
   `_interpchannels`, and so `concurrent.interpreters` (PEP 734), are not implemented. A Go program
   makes them with `New`, and each has its own GIL, as PEP 684's interpreters do.
-- No budgets of instructions or stack depth, no memory budget for each interpreter, and Go code is
-  not interrupted by a cancellation (see "Cancellation and budgets").
+- No budget of stack depth and no memory budget for each interpreter, and Go code is neither
+  interrupted by a cancellation nor counted by the step budget (see "Cancellation and budgets").
 - No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
 
 ## Design choices

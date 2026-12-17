@@ -1309,7 +1309,7 @@ func itertools_cycle_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Va
 
 // cycle_next returns the next item of the cycle.
 func cycle_next(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	lz := cycleobject_CAST(op)
@@ -2130,7 +2130,7 @@ const sizeof_doc = "Returns size in memory, in bytes."
 
 // product_next returns the next tuple of the product.
 func product_next(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	lz := productobject_CAST(op)
@@ -2367,7 +2367,7 @@ func combinations_sizeof(ts *ThreadState, op Value) Value {
 
 // combinations_next returns the next combination.
 func combinations_next(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	co := combinationsobject_CAST(op)
@@ -2618,7 +2618,7 @@ func cwr_sizeof(ts *ThreadState, op Value) Value {
 
 // cwr_next returns the next combination with replacement.
 func cwr_next(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	co := cwrobject_CAST(op)
@@ -2877,7 +2877,7 @@ func permutations_sizeof(ts *ThreadState, op Value) Value {
 
 // permutations_next returns the next permutation.
 func permutations_next(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	po := permutationsobject_CAST(op)
@@ -3568,17 +3568,17 @@ func count_nextlong(ts *ThreadState, lz *countobject) Value {
 }
 
 // count_next returns the next count. orochi: it checks the bounds of the
-// Run (_PyIter_CheckBounds) once in 1024 counts, and at each count of the
-// slow mode.
+// Run (_PyIter_CheckBounds) once in 1024 counts, which count 1024 steps,
+// and at each count of the slow mode.
 func count_next(ts *ThreadState, op Value) Value {
 	lz := countobject_CAST(op)
 	if lz.cnt == maxSsize { // PY_SSIZE_T_MAX
-		if _PyIter_CheckBounds(ts) != 0 {
+		if _PyIter_CheckBounds(ts, 1) != 0 {
 			return NULL
 		}
 		return count_nextlong(ts, lz)
 	}
-	if lz.cnt&1023 == 0 && _PyIter_CheckBounds(ts) != 0 {
+	if lz.cnt&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
 		return NULL
 	}
 	r := PyLong_FromSsize_t(lz.cnt)
@@ -3670,14 +3670,18 @@ func repeat_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dic
 
 // repeat_next returns the element while the count lasts. orochi: it checks
 // the bounds of the Run (_PyIter_CheckBounds) once in 1024 elements of a
-// count, and at each element of an endless repeat.
+// count, which count 1024 steps, and at each element of an endless repeat.
 func repeat_next(ts *ThreadState, op Value) Value {
 	ro := repeatobject_CAST(op)
 	cnt := ro.cnt
 	if cnt == 0 {
 		return NULL
 	}
-	if (cnt < 0 || cnt&1023 == 0) && _PyIter_CheckBounds(ts) != 0 {
+	if cnt < 0 {
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			return NULL
+		}
+	} else if cnt&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
 		return NULL
 	}
 	if cnt > 0 {

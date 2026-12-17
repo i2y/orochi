@@ -1,0 +1,180 @@
+// The step budget of a Run: orochi's own, with no counterpart in CPython,
+// as Starlark-go's SetMaxExecutionSteps is. The public package gives the
+// budget of each Run (Options.MaxSteps, Thread.SetMaxSteps) to
+// PyThreadState_SetMaxSteps (docs/go-api.md, "Cancellation and budgets").
+//
+// The steps of the thread of a Run that has a budget are:
+//   - a backward jump (JUMP_BACKWARD);
+//   - the entry of a Python frame, at RESUME's check: a call, and the
+//     resumption of a generator or coroutine, except at the yield of a
+//     yield from or an await, which CPython does not check either
+//     (_CHECK_PERIODIC_IF_NOT_YIELD_FROM): the subiterator takes the steps
+//     there;
+//   - an item of the iterators that can run without end, counted at their
+//     check (_PyIter_CheckBounds): n steps for a check once in n items;
+//   - a call of PyErr_CheckSignals, which the code that runs long without
+//     the eval loop makes, such as the regular expression matcher (once in
+//     4096 of its operations).
+//
+// Every loop and every recursion takes steps, and the count depends only
+// on what the thread runs: not on the machine, its load or the other
+// threads, nor on how the instructions are specialized, which changes the
+// checks that the end of a call of a builtin makes (CALL's
+// _CHECK_PERIODIC, which CALL_LEN and CALL_TYPE_1 leave out), so those
+// are not steps. The same program with the same input and the same state
+// of the interpreter takes the same steps in every run, and a budget stops
+// it at the same place. Go code that checks none of these, such as the
+// arithmetic of big integers, takes no steps; the memory limit and the
+// deadline bound it. The threads that the Run's code starts are not
+// counted, as the cancellation does not interrupt them.
+//
+// The code that Go's collector queued, the finalizers and the callbacks of
+// weak references (runPendingFinalizers and runPendingWeakrefCallbacks),
+// runs when Go finds their objects, which no program decides: CPython runs
+// most of it where the program drops the last reference. Its steps are
+// counted apart, on a count of its own with a budget of the same size (the
+// fields steps and stepsOther are swapped while it runs): the budget bounds
+// it, and it does not move the place where the program stops. The steps of
+// the Run (PyThreadState_Steps) are those of the other count.
+//
+// While the Run has a budget, the bit _PY_STEPS_BIT of its thread is set,
+// so that the checks take the slow way. evalFast counts the step of a
+// backward jump when the bit is all that is set and the budget has room
+// for the step; it leaves the other backward jumps, and the frames that it
+// enters itself without a budget, to the driver, whose checks count them
+// (_Py_HandlePendingStep). The checks that are not steps, CALL's
+// _CHECK_PERIODIC after a call of a builtin, pass over the bit alone
+// (pendingBreaker). Counting the frame entries in evalFast as well made
+// the calls of a Run without a budget 4 to 5 percent slower
+// (bench/02_function_calls, 03_fib). Without a budget, the checks cost
+// what they cost before, and a Run without a budget counts no steps. When
+// a step takes the count past the budget, the Run is cancelled as when its
+// context is done (cancel.go): the thread raises the interrupt at that
+// check, at once and on the thread, its handlers have the grace of the
+// Run, then the hard stage comes, and the Run returns the error of the
+// budget.
+
+package vm
+
+import (
+	"errors"
+	"math"
+)
+
+// _PY_STEPS_BIT is set on the thread of a Run while it has a step budget,
+// so that the checks of the eval breaker take the slow way, which counts
+// the steps (orochi's bit, steps.go).
+const _PY_STEPS_BIT = 1 << 11
+
+// errStepsExhausted is the error of a Run whose budget ran out, when
+// PyThreadState_SetMaxSteps is given none.
+var errStepsExhausted = errors.New("step budget exhausted")
+
+// PyThreadState_SetMaxSteps sets the steps left of the Run of ts to n, and
+// err as the error of the Run when they run out; 0 removes the budget. It
+// returns false, and changes nothing, for a thread state of no Run (one
+// that a thread of Python code made), or for a negative n. Only the thread
+// of ts calls it.
+func PyThreadState_SetMaxSteps(ts *ThreadState, n int64, err error) bool {
+	if ts == nil || ts.ctx == nil || n < 0 {
+		return false
+	}
+	if n == 0 {
+		_Py_unset_eval_breaker_bit(ts, _PY_STEPS_BIT)
+		return true
+	}
+	if err == nil {
+		err = errStepsExhausted
+	}
+	if ts.cancel == nil {
+		cancel_new(ts)
+	}
+	ts.stepsErr = err
+	ts.stepsLimit = steps_limit(ts.steps, n)
+	ts.stepsOtherLimit = steps_limit(ts.stepsOther, n)
+	_Py_set_eval_breaker_bit(ts, _PY_STEPS_BIT)
+	return true
+}
+
+// steps_limit is the limit of a count at steps with n steps left.
+func steps_limit(steps, n int64) int64 {
+	if steps > math.MaxInt64-n {
+		return math.MaxInt64
+	}
+	return steps + n
+}
+
+// PyThreadState_Steps returns the steps that the Run of ts has taken while
+// it had a budget, without those of the code of the collector.
+func PyThreadState_Steps(ts *ThreadState) int64 {
+	if ts == nil {
+		return 0
+	}
+	if ts.stepsCollector > 0 {
+		return ts.stepsOther
+	}
+	return ts.steps
+}
+
+// steps_enter_collector makes the count of the steps of ts that of the code
+// that Go's collector queued (see the top of the file), until the
+// steps_leave_collector that matches it.
+func steps_enter_collector(ts *ThreadState) {
+	if ts.stepsCollector == 0 {
+		steps_swap(ts)
+	}
+	ts.stepsCollector++
+}
+
+// steps_leave_collector ends a steps_enter_collector.
+func steps_leave_collector(ts *ThreadState) {
+	ts.stepsCollector--
+	if ts.stepsCollector == 0 {
+		steps_swap(ts)
+	}
+}
+
+// steps_swap swaps the two counts of the steps of ts.
+func steps_swap(ts *ThreadState) {
+	ts.steps, ts.stepsOther = ts.stepsOther, ts.steps
+	ts.stepsLimit, ts.stepsOtherLimit = ts.stepsOtherLimit, ts.stepsLimit
+}
+
+// _Py_HandlePendingStep is _Py_HandlePending at the checks that are steps
+// of the budget (see the top of the file): a backward jump and RESUME. The
+// step comes first, so that the budget stops the thread at the same check
+// whatever else is pending.
+func _Py_HandlePendingStep(ts *ThreadState) int {
+	if _PyThreadState_HandleSteps(ts, 1) != 0 {
+		return -1
+	}
+	return _Py_HandlePending(ts)
+}
+
+// _PyThreadState_HandleSteps counts n steps of ts when its Run has a
+// budget, and cancels the Run when they take it past the budget: it raises
+// the interrupt, and returns -1, as _PyThreadState_CheckCancel does.
+// Otherwise it returns 0.
+func _PyThreadState_HandleSteps(ts *ThreadState, n int64) int {
+	if !_Py_eval_breaker_bit_is_set(ts, _PY_STEPS_BIT) {
+		return 0
+	}
+	ts.steps += n
+	if ts.steps <= ts.stepsLimit {
+		return 0
+	}
+	return steps_run_out(ts)
+}
+
+// steps_run_out starts the cancellation of the Run of ts, whose budget has
+// run out, and raises its interrupt at once. A cancellation that has
+// started already, by the context or by an earlier step, is left to its
+// own bit.
+func steps_run_out(ts *ThreadState) int {
+	c := ts.cancel
+	if c == nil || c.stage.Load() != cancelNone {
+		return 0
+	}
+	c.start(ts.stepsErr)
+	return _PyThreadState_CheckCancel(ts)
+}

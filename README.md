@@ -352,16 +352,23 @@ and has `Options.CancelGrace` (one second by default) for its `finally`
 blocks and `__exit__` methods. `Run` then returns an error that wraps
 `ctx.Err()`, and the interpreter can run code again. Go code that the Python
 code calls is not interrupted (docs/go-api.md, "Cancellation and budgets").
+`Options.MaxSteps` is a budget of steps for each Run, as Starlark-go's
+`SetMaxExecutionSteps` is: a step is a loop's iteration, a call of a Python
+function or the resumption of a generator, an item of an iterator such as
+`itertools.count`, or the periodic check of a regular expression's match.
+Past it, the code is interrupted in the same way, and `Run` returns an error
+that wraps `orochi.ErrMaxSteps`. The count depends on the code, not on the
+machine or its load, so the same program stops at the same place in every run.
 `orochi.SetMemoryLimit` limits the memory of the process: past it, Python code
-raises `MemoryError` where the process would run out of memory. There is no
-budget for instructions yet; only the recursion limit bounds the stack
-(`RecursionError`). `Options.Audit` is a Go function that sees
+raises `MemoryError` where the process would run out of memory. Only the
+recursion limit bounds the stack (`RecursionError`). `Options.Audit` is a Go
+function that sees
 each audit event (PEP 578) of the code, such as `open`, `socket.connect` and
 `subprocess.Popen`, and can deny the operation by returning an error. orochi is
 not a sandbox, though: Python code can do what the process can, and CPython
 raises no event for some operations, such as `os.stat`. Run untrusted code in a
 separate process, under the isolation and the resource limits of the operating
-system. A budget of instructions and a sandbox are on the [roadmap](#roadmap).
+system. A budget of stack depth and a sandbox are on the [roadmap](#roadmap).
 
 ## Status
 
@@ -625,9 +632,10 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 - **Compatibility.** The differences of `ssl` that `crypto/tls` lets close,
   the missing modules and `os` functions where Go allows them, and the
   remaining failures in CPython's tests.
-- **Bounded execution.** Budgets for instructions and stack depth, beside
-  the `context.Context` that cancels running Python code and the memory
-  limit of the process (`SetMemoryLimit`).
+- **Bounded execution.** A budget for stack depth, beside the
+  `context.Context` that cancels running Python code, the step budget of a
+  Run (`Options.MaxSteps`) and the memory limit of the process
+  (`SetMemoryLimit`).
 - **Sandboxing.** An interpreter that reaches only what its embedder grants:
   the files of an `fs.FS` or of chosen directories, read-only or writable,
   the network hosts on an allow list, and no processes, signals or

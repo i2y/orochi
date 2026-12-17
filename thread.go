@@ -57,6 +57,37 @@ func (t *Thread) Context() context.Context {
 	return vm.PyThreadState_Context(t.ts)
 }
 
+// SetMaxSteps sets the steps that the Python code of t's Run may still take
+// to n, from the steps it has taken (Steps): when the code takes more, the
+// Run is cancelled as when its ctx is done, and Run returns an error that
+// wraps ErrMaxSteps (see Options.MaxSteps). 0 removes the budget, which
+// Options.MaxSteps sets at the start of each Run. A budget that ran out
+// cannot be renewed: the Run stays cancelled, as with a ctx that is done.
+// It panics if n is negative. On the Thread of a host function that a
+// thread started by Python code calls, which belongs to no Run, it does
+// nothing: those threads take no steps.
+func (t *Thread) SetMaxSteps(n int64) {
+	t.check()
+	if n < 0 {
+		panic("orochi: Thread.SetMaxSteps with a negative budget")
+	}
+	vm.PyThreadState_SetMaxSteps(t.ts, n, ErrMaxSteps)
+}
+
+// Steps returns the steps that the Python code of t's Run has taken so far
+// while the Run had a budget (Options.MaxSteps, SetMaxSteps). The steps are
+// counted only then, so that a Run without a budget pays nothing for them:
+// a Run that never had one has taken 0. The steps of finalizers and of the
+// callbacks of weak references, which run when Go's collector finds their
+// objects, are counted apart, against a budget of the same size, and are
+// not in it (see docs/go-api.md, "Cancellation and budgets"). It returns 0
+// on the Thread of a host function that a thread started by Python code
+// calls.
+func (t *Thread) Steps() int64 {
+	t.check()
+	return vm.PyThreadState_Steps(t.ts)
+}
+
 // Detach calls fn with the thread detached from the interpreter, and
 // attaches it again when fn returns. With a GIL, detaching releases it, so
 // the interpreter's other Python threads and Runs proceed while fn blocks.

@@ -499,7 +499,10 @@ func runPendingFinalizers(ts *ThreadState) int {
 	}
 	fs.running = true
 	fs.mu.Unlock()
+	// orochi: their steps are counted apart (steps.go).
+	steps_enter_collector(ts)
 	defer func() {
+		steps_leave_collector(ts)
 		fs.mu.Lock()
 		fs.running = false
 		fs.mu.Unlock()

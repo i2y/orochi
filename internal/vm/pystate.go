@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
+	"time"
 	"unsafe"
 	"weak"
 )
@@ -390,11 +391,27 @@ type ThreadState struct {
 	embeddedPyc embeddedPycRead
 
 	// ctx is the context of the Run of the thread, and cancel the
-	// cancellation by it, while the context can be done (cancel.go). Only
-	// the thread uses them. They are last, after the fields that the
+	// cancellation by it, while the context can be done or the Run has a
+	// step budget (cancel.go), whose handlers have cancelGrace. Only the
+	// thread uses them. They are last, after the fields that the
 	// interpreter loop reads.
-	ctx    context.Context
-	cancel *ThreadCancel
+	ctx         context.Context
+	cancel      *ThreadCancel
+	cancelGrace time.Duration
+
+	// steps counts the steps of the Run of the thread while it has a
+	// budget, which runs out when they pass stepsLimit; stepsErr is the
+	// error of the Run then. While the code that Go's collector queued
+	// runs (stepsCollector calls deep), steps and stepsLimit are its own,
+	// and stepsOther and stepsOtherLimit hold those of the Run's other
+	// code; at other times they hold the collector's (steps.go). Only the
+	// thread uses them.
+	steps           int64
+	stepsLimit      int64
+	stepsOther      int64
+	stepsOtherLimit int64
+	stepsCollector  int
+	stepsErr        error
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:
@@ -474,6 +491,16 @@ const (
 // evalBreaker reports whether the interpreter loop has work to do before
 // it goes on (_Py_HandlePending).
 func (ts *ThreadState) evalBreaker() bool { return uint32(ts.evalBreakerBits.Load()) != 0 }
+
+// pendingBreaker is evalBreaker for the checks that are not steps of the
+// budget of a Run (steps.go), CALL's _CHECK_PERIODIC of the calls of C
+// functions: the bit of the budget alone leaves _Py_HandlePending nothing
+// to do there. The interpreter loops, which the inliner gives only the
+// smallest functions, open-code it or call _Py_HandlePending for nothing.
+func pendingBreaker(ts *ThreadState) bool {
+	b := uint32(ts.evalBreakerBits.Load())
+	return b != 0 && b != _PY_STEPS_BIT
+}
 
 // _PY_MONITORING_ACTIVE_BIT is set in evalBreakerBits while monitoring has
 // events (monitoringActive).

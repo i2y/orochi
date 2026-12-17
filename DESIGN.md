@@ -20,10 +20,14 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
   48 ns and `Thread.Call` of a Python function 37 ns (2026-12-14).
 - **Bounded execution.** The goal is that a context.Context cancels running code and that
   per-interpreter budgets bound memory, instructions and stack depth. The first is met: the
-  `ctx` of `Interpreter.Run` interrupts the Python code of the Run (internal/vm/cancel.go). Memory
-  is bounded for the process, not for each interpreter: past the limit of `SetMemoryLimit`, Python
-  code raises `MemoryError` (internal/vm/memlimit.go). There are no budgets of instructions or
-  stack depth yet. Only the recursion limit bounds stack depth (`RecursionError`).
+  `ctx` of `Interpreter.Run` interrupts the Python code of the Run (internal/vm/cancel.go).
+  Instructions are bounded by the step budget of each Run (`Options.MaxSteps`,
+  internal/vm/steps.go): its backward jumps, frame entries and the items of the iterators that
+  can run without end are counted, the same in every run of a program, and past the budget the
+  Run is cancelled as by its `ctx`. Memory is bounded for the process, not for each interpreter:
+  past the limit of `SetMemoryLimit`, Python code raises `MemoryError` (internal/vm/memlimit.go).
+  There is no budget of stack depth yet. Only the recursion limit bounds stack depth
+  (`RecursionError`).
 - **Speed of the CPython interpreter or better** on ordinary code, without a JIT.
 
 Non-goals: CPython's C API and C extension modules; the bytecode format of CPython (`dis`
@@ -389,7 +393,10 @@ This section follows Ekuma's approach where Go and Python allow it.
   `ctx` of `Interpreter.Run` is done, the Run's thread raises `KeyboardInterrupt` at its next
   check and in its blocking waits, which the cancellation wakes as a signal does, and a handler
   that swallows the interrupt raises it again (internal/vm/cancel.go; docs/go-api.md,
-  "Cancellation and budgets").
+  "Cancellation and budgets"). While a Run has a step budget, a bit of the breaker makes the
+  back-edges of `evalFast` count the steps, and sends its calls to the driver, which counts the
+  frame entries; past the budget, the Run is cancelled (internal/vm/steps.go). A Run without a
+  budget pays nothing for it.
 - Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
   keeps its registers and pc on the heap, as Ekuma's generator does. The generator object and
   the registers of its frame are one allocation for frames of up to 33 registers.

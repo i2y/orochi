@@ -2,6 +2,7 @@ package orochi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -58,12 +59,26 @@ type Options struct {
 	// Site imports the site module during initialization, as python without
 	// -S does. The zero value does not.
 	Site bool
-	// CancelGrace is how long the clean-up of a Run whose context is done may
-	// run: its finally blocks, except clauses and __exit__ methods, with the
-	// calls, loops and waits they make. When it has passed, the clean-up is
-	// interrupted too. The zero value is DefaultCancelGrace; a negative value
-	// gives no grace.
+	// CancelGrace is how long the clean-up of a Run whose context is done,
+	// or whose step budget ran out, may run: its finally blocks, except
+	// clauses and __exit__ methods, with the calls, loops and waits they
+	// make. When it has passed, the clean-up is interrupted too. The zero
+	// value is DefaultCancelGrace; a negative value gives no grace.
 	CancelGrace time.Duration
+	// MaxSteps is the step budget of each Run: the steps that its Python
+	// code may take. A step is a check that the interpreter makes as the
+	// code runs: a loop's backward jump, the entry of a Python function or
+	// the resumption of a generator or coroutine, an item of the iterators
+	// of builtins that can run without end, such as itertools.count, and
+	// the periodic check of Go code that runs long, such as a regular
+	// expression's match. The count depends only on the code, its input and
+	// the state of the interpreter, not on the machine or its load. When
+	// the code takes more steps, the Run is cancelled as when its ctx is
+	// done, at the check that goes past the budget, and Run returns an
+	// error that wraps ErrMaxSteps. The zero value is no budget;
+	// Thread.SetMaxSteps changes it during a Run. It must not be negative.
+	// See docs/go-api.md, "Cancellation and budgets".
+	MaxSteps int64
 	// Audit, when it is not nil, is called for every audit event (PEP 578)
 	// that the interpreter raises once New has returned: open, import,
 	// exec, socket.connect, subprocess.Popen and the other events of
@@ -82,6 +97,12 @@ type Options struct {
 // for one, waits a quarter of a second for a child after KeyboardInterrupt
 // before it kills it.
 const DefaultCancelGrace = time.Second
+
+// ErrMaxSteps is the error of a Run whose Python code took more steps than
+// its budget (Options.MaxSteps, Thread.SetMaxSteps). The error that Run
+// returns then wraps it and the Python exception, KeyboardInterrupt, as it
+// wraps ctx.Err() for a Run whose ctx is done.
+var ErrMaxSteps = errors.New("orochi: step budget exhausted")
 
 // Interpreter is a Python interpreter: its modules, sys, builtins and
 // import state. Interpreters may be open at once; each has its own GIL,
@@ -103,6 +124,7 @@ type Interpreter struct {
 	modules []*Module
 
 	cancelGrace time.Duration
+	maxSteps    int64
 	audit       func(*Thread, string, []Object) error
 
 	runtimeError  vm.Value
@@ -118,12 +140,16 @@ func New(opts Options) (*Interpreter, error) {
 	if err := validateModules(opts.Modules); err != nil {
 		return nil, err
 	}
+	if opts.MaxSteps < 0 {
+		return nil, fmt.Errorf("orochi: negative MaxSteps %d", opts.MaxSteps)
+	}
 
 	interp := &Interpreter{
 		active:  make(map[uint64]*Thread),
 		modules: append([]*Module(nil), opts.Modules...),
 
 		cancelGrace: cancelGrace(opts.CancelGrace),
+		maxSteps:    opts.MaxSteps,
 		audit:       opts.Audit,
 	}
 
@@ -305,6 +331,11 @@ func cancelGrace(d time.Duration) time.Duration {
 // when fn returned nil. Go code that fn or a host function runs is not
 // interrupted; it can watch Thread.Context. Threads that the Python code
 // started keep running. See docs/go-api.md, "Cancellation and budgets".
+//
+// With a step budget (Options.MaxSteps, Thread.SetMaxSteps), the Python
+// code is interrupted in the same way when it takes more steps than the
+// budget, at the check that goes past it, and Run returns an error that
+// wraps ErrMaxSteps and the Python exception.
 func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
@@ -331,7 +362,10 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	}
 	thread.ts = ts
 	vm.PyEval_AcquireThread(ts)
-	cancel := vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
+	vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
+	if i.maxSteps > 0 {
+		vm.PyThreadState_SetMaxSteps(ts, i.maxSteps, ErrMaxSteps)
+	}
 	thread.active.Store(true)
 	defer func() {
 		thread.active.Store(false)
@@ -340,7 +374,10 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		vm.PyThreadState_Delete(ts)
 	}()
 	err := fn(thread)
-	if cancel != nil {
+	// The budget ends with fn: the formatting of the tracebacks below
+	// takes no steps.
+	vm.PyThreadState_SetMaxSteps(ts, 0, nil)
+	if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
 		cancel.Release()
 		if cause := cancel.Interrupted(); cause != nil {
 			err = &interruptedError{cause: cause, err: err}
@@ -352,19 +389,21 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	return err
 }
 
-// interruptedError is the error of a Run whose context interrupted its
-// Python code: the context's error, and what the Run's function returned
-// (usually the *Exception of the KeyboardInterrupt), or nil.
+// interruptedError is the error of a Run whose context or step budget
+// interrupted its Python code: the context's error or ErrMaxSteps, and
+// what the Run's function returned (usually the *Exception of the
+// KeyboardInterrupt), or nil.
 type interruptedError struct {
 	cause error
 	err   error
 }
 
 func (e *interruptedError) Error() string {
+	cause := strings.TrimPrefix(e.cause.Error(), "orochi: ")
 	if e.err == nil {
-		return "orochi: Python code interrupted: " + e.cause.Error()
+		return "orochi: Python code interrupted: " + cause
 	}
-	return "orochi: Python code interrupted: " + e.cause.Error() + ": " + e.err.Error()
+	return "orochi: Python code interrupted: " + cause + ": " + e.err.Error()
 }
 
 func (e *interruptedError) Unwrap() []error {

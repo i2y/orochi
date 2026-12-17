@@ -119,7 +119,7 @@ func PyCallIter_New(callable, sentinel Value) Value {
 // calliter_iternext calls the callable, ending when it returns the
 // sentinel or raises StopIteration.
 func calliter_iternext(ts *ThreadState, op Value) Value {
-	if _PyIter_CheckBounds(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	it := cast[calliterobject](op.O)

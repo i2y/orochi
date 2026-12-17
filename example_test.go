@@ -208,3 +208,28 @@ func ExampleException() {
 	// ZeroDivisionError: division by zero
 	// true
 }
+
+func ExampleOptions_maxSteps() {
+	interp := exampleInterpreter(func(o *orochi.Options) { o.MaxSteps = 100_000 })
+	defer closeExample(interp)
+
+	err := interp.Exec(context.Background(), "while True:\n    pass\n")
+	var exc *orochi.Exception
+	fmt.Println(errors.Is(err, orochi.ErrMaxSteps))
+	fmt.Println(errors.As(err, &exc) && exc.Type == "KeyboardInterrupt")
+
+	// The entry of the module's frame and a step for each iteration.
+	err = interp.Run(context.Background(), func(t *orochi.Thread) error {
+		err := t.Exec("for i in range(1000):\n    pass\n")
+		fmt.Println(t.Steps())
+		return err
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	// Output:
+	// true
+	// true
+	// 1001
+}

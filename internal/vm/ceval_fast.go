@@ -618,7 +618,13 @@ eval:
 
 		case bytecode.OpJumpBackward:
 			if ts.evalBreaker() {
-				return frame, pc + 1, regs
+				// orochi: the step of the budget of the Run (steps.go) is
+				// taken here when it is all the work that is pending and
+				// the budget has room for it; the driver takes the others.
+				if uint32(ts.evalBreakerBits.Load()) != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
+					return frame, pc + 1, regs
+				}
+				ts.steps++
 			}
 			pc = int(in.A)
 			continue
@@ -1718,7 +1724,9 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					if ts.evalBreaker() {
+					// pendingBreaker, open coded: a call here would leave the
+					// one call region evalFast is allowed (DESIGN.md).
+					if b := uint32(ts.evalBreakerBits.Load()); b != 0 && b != _PY_STEPS_BIT {
 						return frame, pc + 1, regs
 					}
 					regs[in.A] = MakeInt(int64(n))

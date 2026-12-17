@@ -1266,7 +1266,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 func monitoringResumeAndPending(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int) (int, bool) {
 	if at, ok := resumeChecksPeriodic(code, code.code, pc); ok && ts.evalBreaker() {
 		frame.instrPtr = at
-		if _Py_HandlePending(ts) != 0 {
+		if _Py_HandlePendingStep(ts) != 0 {
 			return at, true
 		}
 	}

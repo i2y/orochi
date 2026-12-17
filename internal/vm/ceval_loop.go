@@ -184,7 +184,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 				} else if ts.evalBreaker() {
 					if at, ok := resumeChecksPeriodic(asCode(frame.fExecutable), entryInstrs, pc); ok {
 						frame.instrPtr = at
-						if _Py_HandlePending(ts) != 0 {
+						if _Py_HandlePendingStep(ts) != 0 {
 							pc = at
 							mode = loopError
 						}
@@ -1546,7 +1546,7 @@ resume:
 
 			case bytecode.OpJumpBackward: // JUMP_BACKWARD
 				if ts.evalBreaker() {
-					if _Py_HandlePending(ts) != 0 {
+					if _Py_HandlePendingStep(ts) != 0 {
 						goto fail
 					}
 				}
@@ -1696,7 +1696,7 @@ resume:
 							} else if ts.evalBreaker() {
 								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
 									frame.instrPtr = at
-									if _Py_HandlePending(ts) != 0 {
+									if _Py_HandlePendingStep(ts) != 0 {
 										pc = at
 										mode = loopError
 										goto handle
@@ -1967,7 +1967,7 @@ resume:
 							} else if ts.evalBreaker() {
 								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
 									frame.instrPtr = at
-									if _Py_HandlePending(ts) != 0 {
+									if _Py_HandlePendingStep(ts) != 0 {
 										pc = at
 										goto fail
 									}
@@ -2209,7 +2209,7 @@ resume:
 							} else if ts.evalBreaker() {
 								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
 									frame.instrPtr = at
-									if _Py_HandlePending(ts) != 0 {
+									if _Py_HandlePendingStep(ts) != 0 {
 										pc = at
 										goto fail
 									}
@@ -2321,7 +2321,7 @@ resume:
 									} else if ts.evalBreaker() {
 										if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
 											frame.instrPtr = at
-											if _Py_HandlePending(ts) != 0 {
+											if _Py_HandlePendingStep(ts) != 0 {
 												pc = at
 												goto fail
 											}
@@ -2569,7 +2569,7 @@ resume:
 							} else if ts.evalBreaker() {
 								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
 									frame.instrPtr = at
-									if _Py_HandlePending(ts) != 0 {
+									if _Py_HandlePendingStep(ts) != 0 {
 										pc = at
 										goto fail
 									}
@@ -2971,7 +2971,7 @@ resume:
 						} else if ts.evalBreaker() {
 							if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
 								frame.instrPtr = at
-								if _Py_HandlePending(ts) != 0 {
+								if _Py_HandlePendingStep(ts) != 0 {
 									pc = at
 									mode = loopError
 									goto handle
