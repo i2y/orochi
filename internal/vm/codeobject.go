@@ -484,8 +484,23 @@ func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_ca
 	case bytecode.ConstComplex:
 		v = PyComplex_FromDoubles(c.Float, c.Imag)
 	case bytecode.ConstStr:
-		// _PyCode_New interns some of them (intern_constants).
-		v = unicodeFromString(c.Str).value()
+		// _PyCode_New interns some of them (intern_constants). orochi:
+		// they are interned as they are made. CPython's interned strs
+		// die with their last reference, so a str that no code object
+		// keeps is not interned when the next compilation makes it,
+		// and the first intern_constants makes the object itself the
+		// interned one: nothing is replaced, and a frozenset or tuple
+		// that two code objects share stays shared. orochi's table
+		// keeps its strs, so a str that an earlier compilation interned
+		// would be replaced by that one, and the frozenset of the
+		// cache by a new one for each code object that has it: the
+		// same source would give code objects with other sharing, and
+		// other marshal bytes, each time it is compiled.
+		s := unicodeFromString(c.Str)
+		if should_intern_string(s) {
+			s = PyUnicode_InternMortal(ts, s)
+		}
+		v = s.value()
 	case bytecode.ConstBytes:
 		v = PyBytes_FromString(c.Str)
 	case bytecode.ConstSlice:
