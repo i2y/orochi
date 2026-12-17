@@ -6,6 +6,7 @@ package vm
 import (
 	"os"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -131,6 +132,14 @@ const (
 	libc_PATH_LOCALE  = "/usr/share/locale" // _PATH_LOCALE
 )
 
+// libc_cachedRuneLocale is CachedRuneLocale of Apple's Libc's
+// __setrunelocale(): the locale that it last loaded from its LC_CTYPE file,
+// which it uses again, without reading the file, for the same name.
+var libc_cachedRuneLocale struct {
+	sync.Mutex
+	ctype *libc_ctype
+}
+
 // libc_setlocale_ctype is setlocale(LC_CTYPE, locale) of Apple's Libc
 // (setlocale(), __get_locale_env(), loadlocale(), __detect_path_locale()
 // and __setrunelocale()), environ being the environment: it returns the
@@ -182,6 +191,19 @@ func libc_setlocale_ctype(environ []string, locale string) *libc_ctype {
 		ctype.codeset = libc_codeset(name)
 		return ctype
 	}
+	/*
+	 * If the locale name is the same as our cache, use the cache.
+	 */
+	libc_cachedRuneLocale.Lock()
+	cached := libc_cachedRuneLocale.ctype
+	libc_cachedRuneLocale.Unlock()
+	if cached != nil && cached.name == name {
+		ctype := *cached
+		return &ctype
+	}
+	/*
+	 * Slurp the locale file into the cache.
+	 */
 	data, err := os.ReadFile(pathLocale + "/" + name + "/LC_CTYPE")
 	if err != nil && pathLocale != libc_PATH_LOCALE {
 		// orochi: Apple's Libc then looks in _PATH_LOCALE, which
@@ -216,7 +238,15 @@ func libc_setlocale_ctype(environ []string, locale string) *libc_ctype {
 	default:
 		return nil // EFTYPE
 	}
-	return &libc_ctype{name: name, codeset: libc_codeset(name), enc: enc}
+	ctype := &libc_ctype{name: name, codeset: libc_codeset(name), enc: enc}
+	/*
+	 * Save the cache.
+	 */
+	saved := *ctype
+	libc_cachedRuneLocale.Lock()
+	libc_cachedRuneLocale.ctype = &saved
+	libc_cachedRuneLocale.Unlock()
+	return ctype
 }
 
 // libc_codeset is nl_langinfo(CODESET) of Apple's Libc in the LC_CTYPE
