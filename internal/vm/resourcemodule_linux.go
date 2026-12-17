@@ -104,6 +104,14 @@ func resource_prlimit_impl(ts *ThreadState, module Value, pid int32, resource in
 		return NULL
 	}
 
+	limitsArg := limits
+	if limitsArg.IsNULL() {
+		limitsArg = Py_None
+	}
+	if PySys_Audit(ts, "resource.prlimit", int(pid), resource, limitsArg) < 0 {
+		return NULL
+	}
+
 	var err error
 	if !Is(limits, Py_None) {
 		if py2rlimit(ts, limits, &new_limit) < 0 {

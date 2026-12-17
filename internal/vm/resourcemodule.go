@@ -305,6 +305,14 @@ func resource_setrlimit_impl(ts *ThreadState, module Value, resource int, limits
 		return NULL
 	}
 
+	limitsArg := limits
+	if limitsArg.IsNULL() {
+		limitsArg = Py_None
+	}
+	if PySys_Audit(ts, "resource.setrlimit", resource, limitsArg) < 0 {
+		return NULL
+	}
+
 	if py2rlimit(ts, limits, &rl) < 0 {
 		return NULL
 	}

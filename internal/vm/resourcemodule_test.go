@@ -156,3 +156,30 @@ func TestResourceInittab(t *testing.T) {
 	}
 	t.Error("resource is not in PyImport_Inittab")
 }
+
+// TestResourceAudit checks the audit events of setrlimit and prlimit, which
+// a hook sees before the call and can deny.
+func TestResourceAudit(t *testing.T) {
+	checkSameAsCPython(t, resourcePrelude+`
+import sys
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+def hook(ev, args):
+    if ev.startswith('resource.'):
+        print(ev, [a == (soft, hard) or a for a in args])
+sys.addaudithook(hook)
+check(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+check(resource.setrlimit, resource.RLIM_NLIMITS, (soft, hard))
+check(resource.setrlimit, resource.RLIMIT_NOFILE, 'x')
+if hasattr(resource, 'prlimit'):
+    resource.prlimit(0, resource.RLIMIT_NOFILE)
+    resource.prlimit(0, resource.RLIMIT_NOFILE, (soft, hard))
+    check(resource.prlimit, 0, resource.RLIM_NLIMITS)
+def deny(ev, args):
+    if ev.startswith('resource.'):
+        raise RuntimeError('denied')
+sys.addaudithook(deny)
+check(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+if hasattr(resource, 'prlimit'):
+    check(resource.prlimit, 0, resource.RLIMIT_NOFILE)
+`)
+}
