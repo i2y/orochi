@@ -34,11 +34,12 @@
 //     no call and no loop.
 //
 // The cancellation belongs to the thread of the Run: when the thread runs
-// another interpreter (a thread state that _PyThreadState_Swap or
-// new_interpreter attaches in place of the Run's), the thread state it
-// attaches takes the Run's context and its cancellation over
-// (cancel_handover), and gives them back when the thread swaps back, or to
-// the Run's thread state when it is deleted. Each thread state raises an
+// another interpreter (a thread state that _PyThreadState_Swap attaches in
+// place of the Run's, or that new_interpreter makes, once the start-up of
+// the new interpreter is done), the thread state it attaches takes the
+// Run's context and its cancellation over (cancel_handover), and gives
+// them back when the thread swaps back, or to the Run's thread state when
+// it is deleted. Each thread state raises an
 // interrupt of its own interpreter (ThreadState.cancelExc): an exception
 // does not cross from one interpreter to another.
 //

@@ -2128,7 +2128,8 @@ func Py_Finalize(ts *ThreadState) {
 // first). orochi: there is no current thread state, and no runtime of the
 // process: the runtime is the run's of caller. The new thread state is
 // bound to the thread of caller (pystate_threads.go), and takes the
-// context and the cancellation of its Run over (cancel.go).
+// context and the cancellation of its Run over after the start-up
+// (cancel.go).
 func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	config *PyInterpreterConfig, whence int) PyStatus {
 	var status PyStatus
@@ -2226,7 +2227,6 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 
 	// orochi: bound to the thread of caller (see above).
 	_PyThreadState_BindTo(tstate, caller)
-	cancel_handover(caller, tstate)
 	init_interp_create_gil(tstate, config.Gil)
 
 	/* No objects have been created yet. */
@@ -2240,6 +2240,15 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	if _PyStatus_EXCEPTION(status) {
 		goto error
 	}
+
+	// orochi: the new thread state takes the context and the cancellation
+	// of the Run of caller over once the start-up is done (cancel.go): the
+	// cancellation interrupts the Run's code that the thread runs in the
+	// new interpreter, not its start-up, as neither CPython's signals,
+	// which only the main interpreter handles, nor an asynchronous
+	// exception of the caller's thread state interrupt the start-up of a
+	// subinterpreter.
+	cancel_handover(caller, tstate)
 
 	*tstate_p = tstate
 	return _PyStatus_OK()

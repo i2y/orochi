@@ -1245,6 +1245,39 @@ func TestSubinterpCancel(t *testing.T) {
 	}
 }
 
+// TestSubinterpCancelDone makes a subinterpreter on the thread of a Run
+// whose context is done already: the start-up of the subinterpreter is not
+// interrupted, and the subinterpreter's code is, at its first check.
+func TestSubinterpCancelDone(t *testing.T) {
+	main, out := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	PyThreadState_WatchContext(main, ctx, time.Second)
+	c := PyThreadState_Cancellation(main)
+	defer c.Release()
+	for c.stage.Load() == cancelNone {
+		time.Sleep(time.Millisecond)
+	}
+
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if sub.cancel != c || main.cancel != nil {
+		t.Fatalf("the subinterpreter's thread state holds %p (want %p), the Run's %p",
+			sub.cancel, c, main.cancel)
+	}
+	if got := out.String(); got != "" {
+		t.Errorf("the start-up of the subinterpreter wrote %q", got)
+	}
+	if e := subinterpExec(sub, "while True:\n    pass"); e != "KeyboardInterrupt" {
+		t.Errorf("the subinterpreter raised %q", e)
+	}
+	Py_EndInterpreter(sub)
+	_PyThreadState_Swap(runtime, nil, main)
+	if main.cancel != c || !_Py_eval_breaker_bit_is_set(main, _PY_CANCEL_BIT) {
+		t.Errorf("the cancellation did not go back to the Run's thread state")
+	}
+}
+
 // TestSubinterpAudit checks the audit event of a new interpreter, raised
 // in the caller's, and the embedder's audit hook, which the run's
 // subinterpreters share.
