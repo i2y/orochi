@@ -1647,9 +1647,10 @@ func look_up_frozen(ts *ThreadState, name string) *_frozen {
 }
 
 // frozen_info is what find_frozen finds out about a frozen module.
-// orochi: data is the module's source (see unmarshal_frozen_code), or the
-// data given to _imp.get_frozen_object; frozenid, the frozen id of the
-// source, is "" for the latter.
+// orochi: data is only the data given to _imp.get_frozen_object, whose
+// frozenid is "". A module of the table has its frozen id, and source, the
+// path of its source in package frozen, which is read only when the module
+// has no marshaled code to unmarshal (see unmarshal_frozen_code).
 type frozen_info struct {
 	nameobj   Value
 	data      []byte
@@ -1658,6 +1659,7 @@ type frozen_info struct {
 	isAlias   bool
 	origname  *string
 	frozenid  string
+	source    string
 }
 
 // find_frozen looks up the frozen module nameobj, and stores what it
@@ -1699,16 +1701,13 @@ func find_frozen(ts *ThreadState, nameobj Value, info *frozen_info) frozen_statu
 	// one ("") has none (C's NULL code). An empty source, such as that of
 	// __phello__.ham, is the code of a module without statements, which
 	// CPython marshals as any other: the code that does not contain
-	// executable code is a source that package frozen lacks.
-	var code []byte
-	found := false
-	if p.source != "" {
-		code, found = frozen.Source(p.source)
-	}
+	// executable code is a source that package frozen lacks. It is read only
+	// to be compiled (frozen_source_code), which the marshaled code of the
+	// module makes unnecessary.
+	found := p.source != "" && frozen.Has(p.source)
 	if info != nil {
 		info.nameobj = nameobj // borrowed
-		info.data = code
-		info.size = len(code)
+		info.source = p.source
 		info.isPackage = p.isPackage
 		// orochi: there are no negative sizes (for packages, kept by
 		// CPython for backward compatibility).
@@ -1783,9 +1782,14 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 				return NULL
 			}
 		} else {
+			source, ok := frozen.Source(info.source)
+			if !ok {
+				set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
+				return NULL
+			}
 			noteFrozenSourceCompilation()
 			filename := PyUnicode_FromString("<frozen " + info.frozenid + ">")
-			co = Py_CompileStringObject(ts, info.data, filename, Py_file_input, nil, 0)
+			co = Py_CompileStringObject(ts, source, filename, Py_file_input, nil, 0)
 			if co.IsNULL() {
 				return NULL
 			}

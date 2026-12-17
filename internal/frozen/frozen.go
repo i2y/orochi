@@ -29,6 +29,7 @@ package frozen
 
 import (
 	"embed"
+	"io/fs"
 	"strings"
 )
 
@@ -46,13 +47,26 @@ var own embed.FS
 // "importlib/_bootstrap.py", or of the package orochi, such as
 // "orochi/install.py", and whether there is one.
 func Source(path string) ([]byte, bool) {
-	fsys, name := lib, "lib/"+path
-	if strings.HasPrefix(path, "orochi/") {
-		fsys, name = own, path
-	}
+	fsys, name := locate(path)
 	b, err := fsys.ReadFile(name)
 	if err != nil {
 		return nil, false
 	}
 	return b, true
+}
+
+// Has says whether Source has a source for path, without reading it, which
+// copies it.
+func Has(path string) bool {
+	fsys, name := locate(path)
+	info, err := fs.Stat(fsys, name)
+	return err == nil && !info.IsDir()
+}
+
+// locate returns the file system and the name in it of path.
+func locate(path string) (embed.FS, string) {
+	if strings.HasPrefix(path, "orochi/") {
+		return own, path
+	}
+	return lib, "lib/" + path
 }
