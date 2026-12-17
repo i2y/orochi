@@ -44,7 +44,13 @@
 //     The static types are the process's, readied once (initStaticTypes in
 //     typeobject.go).
 //   - The C library's LC_CTYPE locale, which the pre-initialization sets
-//     and coerces (PEP 538), is emulated for each run (see setlocale).
+//     and coerces (PEP 538), is emulated for each run (see setlocale), and
+//     after the start-up for each interpreter (libc_current_ctype of
+//     fileutils.go), as are the environment of a run that has one of its
+//     own (PyConfig.Environ, which a subinterpreter copies from the main
+//     interpreter's configuration) and the time zone of time.tzset: what
+//     a subinterpreter sets there, the main interpreter does not see,
+//     where CPython's are the process's.
 //   - The finalization (_Py_Finalize) waits for the threads of the
 //     threading module, makes the pending calls, calls the functions of the
 //     atexit module (_PyAtExit_Call), removes and clears the other thread
@@ -78,7 +84,10 @@
 //     a run, Py_Exit exits the process as CPython does.
 //   - The C library's streams, which CPython's messages of the start-up and
 //     of fatal errors go to, are the run's: _PyRuntimeState's stdin, stdout
-//     and stderr.
+//     and stderr, which its interpreters, the subinterpreters with GILs of
+//     their own among them, read and write through the locks of the run's
+//     streams (stdoutLock, stdinLock), as the C library's stdio functions
+//     take the lock of their FILE.
 
 package vm
 
