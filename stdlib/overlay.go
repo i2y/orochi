@@ -110,3 +110,16 @@ func (d *mergedDir) ReadDir(count int) ([]fs.DirEntry, error) {
 	d.offset += len(rest)
 	return rest, nil
 }
+
+// Stat is fs.Stat without opening the file: the information of the upper
+// layer's name when it has one, else of the lower layer's.
+func (o overlay) Stat(name string) (fs.FileInfo, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	info, err := fs.Stat(o.upper, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fs.Stat(o.lower, name)
+	}
+	return info, err
+}

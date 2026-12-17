@@ -2484,7 +2484,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 9. The Go toolchain
 
 Every orochi executable contains the Go runtime and standard library (BSD-3-Clause). Source: LICENSE of the Go
-1.27.0 distribution used for the build (GOROOT/LICENSE; go.mod requires go 1.27).
+1.27.0 distribution used for the build (GOROOT/LICENSE; go.mod requires go 1.27). stdlib/zipfs.go follows parts
+of the standard library's archive/zip (its checksum reader, its pool of flate readers and its time-zone
+estimate) under the same license.
 
 ```text
 Copyright 2009 The Go Authors.
