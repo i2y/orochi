@@ -444,6 +444,12 @@ func clearValues(items []Value) {
 func Pdata_grow(self *Pdata) {
 	allocated := self.allocated
 	newAllocated := (allocated >> 3) + 6 + allocated
+	if newAllocated <= cap(self.data) {
+		// orochi: the memory of a recycled stack (unpicklerSpare) has room,
+		// as when realloc grows a block in place.
+		self.allocated = newAllocated
+		return
+	}
 	data := make([]Value, len(self.data), newAllocated)
 	copy(data, self.data)
 	self.data = data
@@ -793,6 +799,9 @@ type UnpicklerObject struct {
 	   "strict". */
 	marks []int /* Mark stack, used for unpickling container
 	   objects. */
+	// spare is the unpicklerSpare whose memory the unpickler of load or
+	// loads took.
+	spare      *unpicklerSpare
 	numMarks   int  /* Number of marks in the mark stack. */
 	marksSize  int  /* Current allocated size of the mark stack. */
 	proto      int  /* Protocol of the pickle loaded. */
@@ -1365,6 +1374,14 @@ func _Unpickler_Readline(ts *ThreadState, st *PickleState, self *UnpicklerObject
 // _Unpickler_ResizeMemoList grows the memo array of self to new_size.
 func _Unpickler_ResizeMemoList(self *UnpicklerObject, newSize int) {
 	// assert(newSize > self.memoSize)
+	if newSize <= cap(self.memo) {
+		// orochi: the memory of a recycled memo (unpicklerSpare) has room,
+		// as when realloc grows a block in place; C clears the new part.
+		self.memo = self.memo[:newSize]
+		clearValues(self.memo[self.memoSize:])
+		self.memoSize = newSize
+		return
+	}
 	memoNew := make([]Value, newSize)
 	copy(memoNew, self.memo)
 	self.memo = memoNew
@@ -1422,12 +1439,67 @@ func _Unpickler_MemoCleanup(self *UnpicklerObject) {
 	self.memo = nil
 }
 
-// _Unpickler_New returns a new Unpickler.
+// unpicklerSpare holds the memory of the stack, the memo and the mark
+// stack of an unpickler of load or loads, which no other code holds when
+// they return: C frees them, and its allocator gives the memory, still in
+// the cache, to the next unpickler, whose PyMem_RESIZE calls then grow them
+// in place. orochi: the arrays are cleared when they come back, so that
+// they keep no object, and those of more than unpicklerSpareMax entries
+// are left to the GC.
+type unpicklerSpare struct {
+	stack, memo []Value
+	marks       []int
+}
+
+const unpicklerSpareMax = 1 << 14
+
+var unpicklerSpares sync.Pool
+
+// _Unpickler_Recycle gives the memory of the unpickler of load or loads
+// to the next one, as Py_DECREF(unpickler) frees it in C.
+func _Unpickler_Recycle(self *UnpicklerObject) {
+	sp := self.spare
+	if sp == nil {
+		sp = new(unpicklerSpare)
+	}
+	self.spare = nil
+	*sp = unpicklerSpare{}
+	// Only the first allocated items of the stack and the first memoSize
+	// entries of the memo can hold objects: the rest came cleared.
+	if data := self.stack.data; cap(data) <= unpicklerSpareMax {
+		clearValues(data[:self.stack.allocated])
+		sp.stack = data[:0]
+	}
+	if cap(self.memo) <= unpicklerSpareMax {
+		clearValues(self.memo[:self.memoSize])
+		sp.memo = self.memo[:0]
+	}
+	if cap(self.marks) <= unpicklerSpareMax {
+		sp.marks = self.marks[:0]
+	}
+	self.stack.data = nil
+	self.memo = nil
+	self.marks = nil
+	unpicklerSpares.Put(sp)
+}
+
+// _Unpickler_New returns a new Unpickler of load or loads, with the memory
+// that an earlier one left (unpicklerSpare).
 func _Unpickler_New(ts *ThreadState) *UnpicklerObject {
 	const MEMO_SIZE = 32
-	memo := _Unpickler_NewMemo(MEMO_SIZE)
-
-	stack := Pdata_New()
+	var memo []Value
+	var stack *Pdata
+	sp, _ := unpicklerSpares.Get().(*unpicklerSpare)
+	if sp != nil && cap(sp.memo) >= MEMO_SIZE {
+		memo = sp.memo[:MEMO_SIZE]
+	} else {
+		memo = _Unpickler_NewMemo(MEMO_SIZE)
+	}
+	if sp != nil && cap(sp.stack) >= 8 {
+		stack = &Pdata{data: sp.stack[:0], allocated: 8}
+	} else {
+		stack = Pdata_New()
+	}
 
 	selfv := PyType_GenericAlloc(ts, &PyUnpickler_Type, 0)
 	if selfv.IsNULL() {
@@ -1447,6 +1519,10 @@ func _Unpickler_New(ts *ThreadState) *UnpicklerObject {
 	self.proto = 0
 	self.fixImports = false
 	self.running = false
+	if sp != nil {
+		self.marks = sp.marks
+		self.spare = sp
+	}
 
 	return self
 }
@@ -5857,9 +5933,15 @@ func load_mark(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	if self.numMarks >= len(self.marks) {
 		alloc := self.numMarks*2 + 20
-		marksNew := make([]int, alloc)
-		copy(marksNew, self.marks)
-		self.marks = marksNew
+		if alloc <= cap(self.marks) {
+			// orochi: the memory of a recycled mark stack (unpicklerSpare)
+			// has room, as when realloc grows a block in place.
+			self.marks = self.marks[:alloc]
+		} else {
+			marksNew := make([]int, alloc)
+			copy(marksNew, self.marks)
+			self.marks = marksNew
+		}
 	}
 
 	self.stack.markSet = true
@@ -7600,10 +7682,13 @@ func _pickle_load_impl(ts *ThreadState, module, file Value, fixImports bool,
 
 	{
 		state := _pickle_get_state(ts)
-		return load(ts, state, unpickler)
+		result := load(ts, state, unpickler)
+		_Unpickler_Recycle(unpickler)
+		return result
 	}
 
 error:
+	_Unpickler_Recycle(unpickler)
 	return NULL
 }
 
@@ -7700,10 +7785,13 @@ func _pickle_loads_impl(ts *ThreadState, module, data Value, fixImports bool,
 
 	{
 		state := _pickle_get_state(ts)
-		return load(ts, state, unpickler)
+		result := load(ts, state, unpickler)
+		_Unpickler_Recycle(unpickler)
+		return result
 	}
 
 error:
+	_Unpickler_Recycle(unpickler)
 	return NULL
 }
 
