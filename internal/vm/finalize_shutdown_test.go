@@ -2,28 +2,110 @@ package vm
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // TestShutdownCollectionsSkipped: the collections of the interpreter's
-// finalization run Go's collector only when it can find something whose
-// finalizer, weak reference callback or release then runs. In a program
-// that leaves none of them, two Go collections run: those of the two
-// collections of finalize_modules, before which the standard streams are
-// alive. After the second, which finalizes the streams, no round collects
-// again for what their finalizers released, and the collection of
+// finalization run Go's collector only when it can change what the program
+// sees. In a program that leaves nothing for one to find, one Go collection
+// runs: that of the second collection of finalize_modules, before which the
+// sys module, which holds the standard streams at the first one, has been
+// cleared. After it has finalized the streams, no round collects again for
+// what their finalizers released, and the collection of
 // finalize_interp_clear runs none. (Py_FinalizeEx's first collection is a
-// manual one, as gc.collect(), and is not counted.)
+// manual one, as gc.collect(), and is not counted.) With -v, or with an
+// audit hook, which can see the modules that the first collection of
+// finalize_modules leaves alive, every collection runs.
 func TestShutdownCollectionsSkipped(t *testing.T) {
-	before := shutdownGoCollections.Load()
-	var stdout, stderr strings.Builder
-	status := Py_BytesMain([]string{"orochi", "-I", "-S", "-c", "pass"}, strings.NewReader(""), &stdout, &stderr)
-	if status != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Fatalf("status %d, stdout %q, stderr %q", status, stdout.String(), stderr.String())
+	collections := func(args ...string) int64 {
+		t.Helper()
+		before := shutdownGoCollections.Load()
+		var stdout, stderr strings.Builder
+		status := Py_BytesMain(append([]string{"orochi", "-I", "-S"}, args...), strings.NewReader(""), &stdout, &stderr)
+		if status != 0 || stdout.Len() != 0 {
+			t.Fatalf("%q: status %d, stdout %q, stderr %q", args, status, stdout.String(), stderr.String())
+		}
+		return shutdownGoCollections.Load() - before
 	}
-	if n := shutdownGoCollections.Load() - before; n != 2 {
-		t.Errorf("the finalization ran Go's collector %d times, want 2", n)
+	n := collections("-c", "pass")
+	if n != 1 {
+		t.Errorf("the finalization ran Go's collector %d times, want 1", n)
+	}
+	if nv := collections("-v", "-c", "pass"); nv <= n {
+		t.Errorf("with -v, the finalization ran Go's collector %d times, want more than %d", nv, n)
+	}
+	if na := collections("-c", "import sys; sys.addaudithook(lambda *a: None)"); na <= n {
+		t.Errorf("with an audit hook, the finalization ran Go's collector %d times, want more than %d", na, n)
+	}
+}
+
+// TestShutdownCollectionSysStreams: the standard streams that the sys
+// module holds, with the buffer and the raw stream under each, are left out
+// of the armed objects that a collection at the finalization can find
+// (sysStreamsHeld) when they are built as the start-up builds them; not a
+// subclass of TextIOWrapper, which can have a finalizer of its own, nor a
+// file that closes its file descriptor, whose finalizer warns. Once the sys
+// module no longer holds a stream, the stream counts.
+func TestShutdownCollectionSysStreams(t *testing.T) {
+	g := newGILTest(t)
+	path := filepath.Join(t.TempDir(), "out.txt")
+	if err := g.run(g.ts, `
+import gc, io, os, sys
+class T(io.TextIOWrapper): pass
+fd = os.open(`+"'"+path+"'"+`, os.O_WRONLY | os.O_CREAT)
+out = open(fd, "w", closefd=False)
+sub = T(open(`+"'"+path+"'"+`, "wb"))
+own = open(`+"'"+path+"'"+`, "w")
+chain = lambda s: [s, s.buffer, s.buffer.raw]
+err = chain(sys.__stderr__)
+for _ in range(3): gc.collect()
+`); err != "" {
+		t.Fatal(err)
+	}
+	chain := func(names ...string) []Value {
+		var vs []Value
+		for _, name := range names {
+			if err := g.run(g.ts, "c = chain("+name+")"); err != "" {
+				t.Fatal(err)
+			}
+			c := asList(g.get("c"))
+			for i := range PyList_GET_SIZE(c) {
+				vs = append(vs, PyList_GET_ITEM(c, i))
+			}
+		}
+		return vs
+	}
+	check := func(stdout string, want bool) {
+		t.Helper()
+		if err := g.run(g.ts, "sys.stdout = "+stdout); err != "" {
+			t.Fatal(err)
+		}
+		held := sysStreamsHeld(g.ts)
+		for _, v := range chain("sys.__stderr__") {
+			if !slices.Contains(held, v.O) {
+				t.Errorf("with sys.stdout = %s: sys.__stderr__'s %s is not held", stdout, reprOf(t, g.ts, v))
+			}
+		}
+		for _, v := range chain(stdout) {
+			if slices.Contains(held, v.O) != want {
+				t.Errorf("with sys.stdout = %s: held(%s) is %v, want %v", stdout, reprOf(t, g.ts, v), !want, want)
+			}
+		}
+	}
+	check("out", true)
+	check("sub", false)
+	check("own", false)
+	check("sys.__stdout__", true)
+	if !entryArmed(t, g.ts, g.get("out")) {
+		t.Fatal("out is not armed")
+	}
+	if slices.Contains(sysStreamsHeld(g.ts), g.get("out").O) || !g.ts.interp.fin.armedExcept(sysStreamsHeld(g.ts)) {
+		t.Error("out does not count once sys no longer holds it")
+	}
+	if err := g.run(g.ts, "for s in (out, sub, own): s.close()\nos.close(fd)"); err != "" {
+		t.Fatal(err)
 	}
 }
 

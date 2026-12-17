@@ -464,17 +464,27 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 }
 
 // shutdownCollectionFinds reports whether a Go collection at the
-// finalization of ts's interpreter can find something whose finalizer,
-// weak reference callback or release then runs: a list of weak references
-// with callbacks whose referent Go has not collected, a release of a handle
-// (sqliteOnCollect) whose object Go has not collected, or a live object of
-// the registry that still has its Go finalizer (finalizerState.armed).
-// Nothing else that a collection does is seen by a program then: the
+// finalization of ts's interpreter can change what the program sees: when
+// it can find something whose finalizer, weak reference callback or release
+// then runs (a list of weak references with callbacks whose referent Go has
+// not collected, a release of a handle, sqliteOnCollect, whose object Go
+// has not collected, or a live object of the registry that still has its Go
+// finalizer, finEntry.armed), or when an audit hook or the output of -v can
+// see which modules the first collection of finalize_modules leaves alive;
+// no other code of the program runs during the rest of the finalization.
+// The standard streams that the sys module holds are not counted among the
+// armed objects (sysStreamsHeld): no collection finds them while sys holds
+// them, and their finalizers, which run once the sys module is cleared, run
+// no code of the program. Nothing else that a collection does is seen: the
 // collector runs no callbacks of gc.callbacks at the finalization, and
 // orochi's gc.garbage is not filled by it.
 func shutdownCollectionFinds(ts *ThreadState) bool {
 	interp := ts.interp
-	return interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 || interp.fin.armed()
+	if interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 ||
+		should_audit(interp) != 0 || _PyInterpreterState_GetConfig(interp).Verbose != 0 {
+		return true
+	}
+	return interp.fin.armedExcept(sysStreamsHeld(ts))
 }
 
 // shutdownGoCollections counts the Go collections that the collections of

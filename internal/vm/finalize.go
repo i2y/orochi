@@ -410,10 +410,12 @@ func (e *finEntry) armed() bool {
 	return !isFinalizedObject(v) && !releasedObjects.has(v)
 }
 
-// armed reports whether an object of the registry is armed (finEntry.armed).
-func (fs *finalizerState) armed() bool {
+// armedExcept reports whether an object of the registry other than those
+// of held is armed (finEntry.armed).
+func (fs *finalizerState) armedExcept(held []*Object) bool {
 	for i := range fs.registry {
-		if fs.registry[i].armed() {
+		e := &fs.registry[i]
+		if e.armed() && !slices.Contains(held, e.wp.Value()) {
 			return true
 		}
 	}

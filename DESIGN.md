@@ -677,11 +677,16 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   closed is flushed, and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit).
   This is what finalizes an object in a reference cycle. The collections of the finalization
   (the two of `finalize_modules`, the one of `finalize_interp_clear`, and the rounds that follow
-  finalizers) run Go's collector only while it can find something that then runs code: a
-  registered object that is alive and still has its Go finalizer (not finalized, not closed, not
-  a finished generator), a weak reference with a callback whose referent Go has not collected,
-  or a release whose object Go has not collected. Otherwise they leave the memory to Go. At the
-  exit of `orochi -c pass`, three Go collections run where six did.
+  finalizers) run Go's collector only while it can change what the program sees: while it can
+  find something that then runs code (a registered object that is alive and still has its Go
+  finalizer, so not finalized, not closed, not a finished generator; a weak reference with a
+  callback whose referent Go has not collected; a release whose object Go has not collected), or
+  while an audit hook or `-v` can see which modules the first collection of `finalize_modules`
+  leaves alive. The standard streams that `sys` still holds are not counted: no collection finds
+  them before `sys` is cleared, and the finalizers of the streams that the start-up makes run no
+  code of the program. Otherwise the collections leave the memory to Go. At the exit of
+  `orochi -c pass`, two Go collections run where six did (the manual one of `Py_FinalizeEx`, for
+  the weak reference callbacks of the import locks, and the one that finalizes the streams).
 - Nowhere else: an object's `tp_finalize` runs at most once (`gc.is_finalized(obj)` is true
   after it; the flag is a weak-keyed set, as `Object` has no header bits), and an object that
   its finalizer resurrects is not finalized again when it dies a second time.
