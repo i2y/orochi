@@ -135,6 +135,12 @@ standard library. `Stdin`, `Stdout`, `Stderr`, `Args`, `Env`, `Modules` and
 time, because interpreters share process-wide state: `New` fails while another
 is open.
 
+Some state is the process's, so interpreters share it: the working directory,
+the environment, the umask and the resource limits; the actions of signals (a
+signal from outside the process reaches every interpreter); the Go heap, which
+`gc.collect()` collects whole and whose `GOGC` is one setting; and the hash
+secret. [docs/go-api.md](docs/go-api.md#process-wide-state) lists it.
+
 `Options.Stdlib` takes any `fs.FS`. `go run
 github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py` writes a package,
 `pystdlib`, whose `FS` holds only the modules of the standard library that

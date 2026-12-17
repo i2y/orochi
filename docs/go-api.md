@@ -361,6 +361,37 @@ These details follow CPython or Go convention as shown:
    interpreter made through the public package is open. Direct use of `internal/vm` is internal
    and is not part of the API.
 
+## Process-wide state
+
+Each interpreter has its own modules, `sys`, builtins, threads, GIL, interned strings, type
+attribute cache, signal handlers and pending calls. Each has its own dicts of the built-in
+types too, as in CPython: an attribute set on an object of `str.__dict__` in one interpreter is
+not seen by another. The following are the process's: what one interpreter does to them, it
+does for all.
+
+- **The operating system's state of the process.** `os.chdir`, `os.umask` and
+  `resource.setrlimit` change the process. So do `os.putenv` and `os.unsetenv` (which
+  assignments to `os.environ` call) to its environment, though each interpreter's `os.environ`
+  is a copy of its own, made when it starts. The working directory is one per process: an
+  interpreter that changes it changes what relative paths mean in the others. File descriptors are the process's, standard input,
+  output and error included.
+- **The actions of signals.** The action of a signal (a handler, `SIG_IGN` or `SIG_DFL`) is the
+  process's, as `sigaction` makes it in C: when interpreters set different actions for one
+  signal, the last one set holds. A signal that comes from outside the process reaches every
+  interpreter, and each runs its own Python handler for it. `signal.raise_signal` and
+  `signal.pthread_kill` send a signal to the interpreter that calls them only.
+- **faulthandler's signal handlers.** faulthandler's state is the interpreter's, but the actions
+  that `faulthandler.enable` and `faulthandler.register` set for signals are the process's, as
+  above.
+- **The Go heap.** The objects of every interpreter are in one heap. `gc.collect()` in any
+  interpreter runs a collection of the whole heap (`runtime.GC`), and `GOGC` and `GOMEMLIMIT`
+  are one setting for all interpreters.
+- **The hash secret.** `PYTHONHASHSEED` is read from the process's environment once, when the
+  first interpreter starts, and every interpreter hashes `str` and `bytes` with that secret.
+- **The built-in types and the static strings.** They are made once per process and do not
+  change once the first interpreter has started (each interpreter has its own dicts of the
+  types, as said above). Their type version tags are the same in every interpreter.
+
 ## The embedded standard library
 
 1. **The embedded library's virtual installation prefix is the build prefix.** When the embedded
