@@ -34,9 +34,12 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 		_Py_RunGC(tstate)
 	}
 
-	// orochi: a step of the budget of the Run of tstate (steps.go) and its
-	// cancellation (cancel.go), which the code that runs long checks with
-	// the signals.
+	// orochi: the memory limit (memlimit.go), a step of the budget of the
+	// Run of tstate (steps.go) and its cancellation (cancel.go), which the
+	// code that runs long checks with the signals.
+	if _PyMem_HandleBit(tstate) != 0 {
+		return -1
+	}
 	if _PyThreadState_HandleSteps(tstate, 1) != 0 {
 		return -1
 	}
