@@ -321,6 +321,23 @@ os.write(w, b'z')
 th.join()
 t('read result', lambda: got)
 t('closed after read', host.isopen, r)
+a, b = socket.socketpair()
+a.settimeout(1.5)
+m = a.fileno()
+got = []
+def recv():
+    try:
+        got.append(a.recv(1))
+    except OSError as e:
+        got.append(type(e).__name__)
+th = threading.Thread(target=recv)
+th.start()
+time.sleep(0.5)
+t('close while waiting', os.close, m)
+t('open while waiting', host.isopen, m)
+th.join()
+t('wait result', lambda: got)
+t('closed after wait', host.isopen, m)
 `)
 	checkLines(t, got, `
 		reused: ok True
@@ -342,6 +359,10 @@ t('closed after read', host.isopen, r)
 		open while read: ok True
 		read result: ok [b'z']
 		closed after read: ok False
+		close while waiting: ok None
+		open while waiting: ok True
+		wait result: ok ['TimeoutError']
+		closed after wait: ok False
 	`)
 	for fd, name := range opened() {
 		checkHostFile(t, fd, name)

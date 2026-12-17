@@ -422,6 +422,13 @@ func internal_select(ts *ThreadState, s *PySocketSockObject, writing int, interv
 	if get_sock_fd(s) == INVALID_SOCKET {
 		return 0
 	}
+	// orochi: a descriptor of the code, held during the wait, so that a
+	// close by another thread does not let the number go to the host
+	// while it is polled (sandbox_fds.go).
+	if !sandboxFdHold(ts, get_sock_fd(s)) {
+		return -1
+	}
+	defer sandboxFdDone(ts, get_sock_fd(s))
 
 	/* Prefer poll, if available, since you can poll() any fd
 	 * which can't be done with select(). */
