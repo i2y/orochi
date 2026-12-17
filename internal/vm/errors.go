@@ -770,8 +770,10 @@ func PyErr_SetFromErrnoWithFilenameObjects(ts *ThreadState, exc *TypeObject, err
 		return NULL
 	}
 
-	if i&sandboxErrnoFlag != 0 {
-		// orochi: the sandbox refused (sandbox.go).
+	if i > 0 && i&sandboxErrnoFlag != 0 {
+		// orochi: the sandbox refused (sandbox.go). A negative errno
+		// (glibc's getlogin sets -ENOTTY) has the bit too, and is not
+		// the sandbox's.
 		i &^= sandboxErrnoFlag
 		message = PyUnicode_FromString(sandboxStrerror(i))
 	} else if i != 0 {

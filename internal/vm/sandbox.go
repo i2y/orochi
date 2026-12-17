@@ -140,9 +140,10 @@ func (interp *Interpreter) GetSandbox() *Sandbox { return interp.sandbox }
 
 // sandboxErrnoFlag marks an errno that the sandbox set (ts.errno): the
 // OSError that PyErr_SetFromErrnoWithFilenameObjects raises for it has
-// the errno without the flag and says that the sandbox refused. No errno
-// of the operating system has this bit, so a comparison with one (EINTR,
-// ENOENT) fails, as it should.
+// the errno without the flag and says that the sandbox refused. No
+// positive errno of the operating system has this bit, so a comparison
+// with one (EINTR, ENOENT) fails, as it should; a negative one, which
+// glibc's getlogin sets, has it and is not the sandbox's.
 const sandboxErrnoFlag = 1 << 24
 
 // sandboxDenial is the error of an operation that the sandbox refuses:
