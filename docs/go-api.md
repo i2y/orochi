@@ -771,7 +771,10 @@ The `Result` of an Execute:
   `statistics`, `math`, `datetime`, `collections`, `json`, `sqlite3`); the exception itself is
   CPython's. Of the standard library, only the modules whose C part orochi does not have are
   missing: `cProfile`, `ctypes`, `curses`, `readline`, `syslog`, `tkinter` and `turtle`,
-  `tracemalloc`, and those of Windows (2026-12-18).
+  `tracemalloc`, and those of Windows (2026-12-18). `Executor.Modules` lists the modules that
+  the code can import, without importing them, for the host to describe to the model: those of
+  the standard library that work, the built-in ones, those of `Path` that the sandbox lets the
+  code list, and the module of the tools.
 - `Duration` (wall time), `Steps` (counted only under `MaxSteps`), `ToolCalls`, `ResultSize`, and
   `ProcessMemory`: the memory in use when the Execute ended, as `SetMemoryLimit` counts it (the
   live objects of Go's heap at its last collection and the memory of the runtime beside them). It
