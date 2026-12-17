@@ -271,6 +271,23 @@ var _PyRuntime_audit_hooks struct {
 // the interpreter's sysState while no interpreter has any.
 var sysAuditHookInterps atomic.Int32
 
+// Py_InterpreterAuditHook is the audit hook of the embedder of an
+// interpreter: it is called with the name and the tuple of arguments of
+// each audit event that the interpreter raises, and returns 0, or -1 with
+// an exception set to abort the operation that raised the event.
+type Py_InterpreterAuditHook func(ts *ThreadState, event string, args Value) int
+
+// PySys_SetInterpreterAuditHook makes hook the audit hook of the embedder
+// of interp, or removes it (nil). orochi's own: CPython's embedders have
+// the hooks of PySys_AddAuditHook, which are the process's. It is called
+// after those and before the hooks of sys.addaudithook, and the clearing
+// of the interpreter removes it, after its event
+// cpython.PyInterpreterState_Clear. The interpreter's threads read it
+// holding its GIL, so it is set before they run, or holding the GIL.
+func PySys_SetInterpreterAuditHook(interp *Interpreter, hook Py_InterpreterAuditHook) {
+	interp.embedderAuditHook = hook
+}
+
 // should_audit returns 1 if there are audit hooks to call for an event of
 // interp, else 0.
 func should_audit(interp *Interpreter) int {
@@ -279,7 +296,7 @@ func should_audit(interp *Interpreter) int {
 		return 0
 	}
 	// orochi: PyDTrace_AUDIT_ENABLED() is always false (no DTrace probe).
-	if _PyRuntime_audit_hooks.head.Load() != nil ||
+	if _PyRuntime_audit_hooks.head.Load() != nil || interp.embedderAuditHook != nil ||
 		(sysAuditHookInterps.Load() != 0 && !sysStateOf(interp).auditHooks.IsNULL()) {
 		return 1
 	}
@@ -390,6 +407,10 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 	}
 
 	/* Call interpreter hooks */
+	// orochi: the hook of the embedder first (PySys_SetInterpreterAuditHook).
+	if hook := is.embedderAuditHook; hook != nil && hook(ts, event, eventArgs) < 0 {
+		goto exit
+	}
 	if sysAuditHookInterps.Load() != 0 {
 		auditHooks = sysStateOf(is).auditHooks
 	}

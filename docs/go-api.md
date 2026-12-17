@@ -6,8 +6,8 @@ it. It also records what is not implemented yet.
 
 Implemented: the package (`Interpreter`, `Thread`, `Object`, conversions, exceptions, host
 functions and modules, `Detach`, the options), the cancellation of running code by the `ctx` of
-`Run`, the precompiled frozen modules, the embedded standard library (package `stdlib`) and the
-single-binary `orochi` command.
+`Run`, the audit hook of the embedder (`Options.Audit`), the precompiled frozen modules, the
+embedded standard library (package `stdlib`) and the single-binary `orochi` command.
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -100,7 +100,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
 - `Options`:
   - `Stdin`, `Stdout`, `Stderr`;
   - `Args` (`sys.argv`), `Env` (`os.environ`), `Path` (`sys.path` entries);
-  - `Stdlib` (an `fs.FS` of the standard library), `Modules` (host modules) and `Site`.
+  - `Stdlib` (an `fs.FS` of the standard library), `Modules` (host modules) and `Site`;
+  - `CancelGrace` (see "Cancellation and budgets") and `Audit` (see "Audit events").
   - Isolated by default, as `python -I`: no PYTHON* variables, no user site directory, an
     empty environment unless `Env` gives one, and no host paths unless `Path` names them.
 
@@ -299,6 +300,31 @@ design:
 - `MaxDepth`, the Python recursion limit, fixed by the host;
 - `MaxMemory`, approximate: Go has no per-interpreter accounting, so object constructors would
   count the bytes they allocate.
+
+### Audit events
+
+`Options.Audit` is a Go function that sees every audit event (PEP 578) of the interpreter, as the
+hooks of `PySys_AddAuditHook` see the events of every interpreter in CPython: `open` (the opening
+of a file, by `open`, `os.open`, the imports and the others), `import`, `exec`, `compile`,
+`os.listdir`, `os.remove`, `os.mkdir`, `socket.connect`, `socket.bind`, `socket.getaddrinfo`,
+`subprocess.Popen`, `os.system`, `os.kill`, `os.putenv` and the other events of CPython's table,
+and those that Python code raises with `sys.audit`.
+
+- It is called with the `Thread` that raises the event, holding its GIL, the event's name and its
+  arguments, from the end of `New` until `Close` clears the interpreter (the last event it sees is
+  `cpython.PyInterpreterState_Clear`).
+- It runs before the hooks that Python code adds with `sys.addaudithook`, which cannot remove it.
+  Adding one raises the event `sys.addaudithook`, which it sees too.
+- An error it returns aborts the operation that raised the event, which raises it as a host
+  function's error is raised: the Python exception of an `*Exception`, made with `Thread.Raise`,
+  for one, or a `RuntimeError` with the message of another error. The hooks of
+  `sys.addaudithook` are not called then.
+- It may run Python code through its `Thread`; the events of that code call it again.
+
+It lets a host log what the code it runs does, and deny it: writing files, reaching the network,
+starting processes. It is not a sandbox by itself: CPython raises no event for some operations,
+such as `os.stat`, `os.access` and the reading of `os.environ`, so they cannot be denied. Run
+untrusted code in a separate process, under the limits of the operating system.
 
 ### Standard library and start-up
 

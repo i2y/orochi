@@ -24,6 +24,10 @@ type Interpreter struct {
 	// intMaxStrDigits is sys.get_int_max_str_digits().
 	intMaxStrDigits int
 
+	// embedderAuditHook is the audit hook of the embedder of the
+	// interpreter (PySys_SetInterpreterAuditHook, sysmodule.go), or nil.
+	embedderAuditHook Py_InterpreterAuditHook
+
 	// The interned strings (CPython's interned dict) other than the static
 	// ones (staticInterned).
 	interned map[string]*StrObject

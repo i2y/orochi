@@ -353,11 +353,13 @@ blocks and `__exit__` methods. `Run` then returns an error that wraps
 `ctx.Err()`, and the interpreter can run code again. Go code that the Python
 code calls is not interrupted (docs/go-api.md, "Cancellation and budgets").
 There are no budgets for memory or instructions; only the recursion limit
-bounds the stack (`RecursionError`). orochi is not a sandbox: Python code can
-do what the process can, such as reading files, opening sockets and starting
-processes. Run untrusted code in a separate process, under the isolation and
-the resource limits of the operating system. Budgets and a sandbox are on the
-[roadmap](#roadmap).
+bounds the stack (`RecursionError`). `Options.Audit` is a Go function that sees
+each audit event (PEP 578) of the code, such as `open`, `socket.connect` and
+`subprocess.Popen`, and can deny the operation by returning an error. orochi is
+not a sandbox, though: Python code can do what the process can, and CPython
+raises no event for some operations, such as `os.stat`. Run untrusted code in a
+separate process, under the isolation and the resource limits of the operating
+system. Budgets and a sandbox are on the [roadmap](#roadmap).
 
 ## Status
 
@@ -620,9 +622,8 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   the network hosts on an allow list, and no processes, signals or
   environment variables unless they are granted. orochi loads no native code
   (it has no `ctypes` and no C extensions), so these checks can sit in Go,
-  at the calls where the interpreter reaches the operating system. A Go
-  callback sees each request as the audit event that CPython raises for it
-  (PEP 578), to log it or to deny it.
+  at the calls where the interpreter reaches the operating system, and they
+  can cover what CPython's audit events (`Options.Audit`) leave out.
 - **Code from AI agents.** A ready-made configuration for running code that
   an AI agent writes, built on the two items above: a fresh interpreter for
   each task, the sandbox and the budgets, and a result that reports the

@@ -1782,6 +1782,8 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	// XXX Make sure we properly deal with problematic finalizers.
 
 	sysStateOf(interp).auditHooks = NULL // Py_CLEAR(interp->audit_hooks)
+	// orochi: and the hook of the embedder (PySys_SetInterpreterAuditHook).
+	interp.embedderAuditHook = nil
 
 	// gh-140257: Threads have already been cleared, but daemon threads may
 	// still access eval_breaker atomically via take_gil() right before they

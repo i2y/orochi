@@ -64,6 +64,17 @@ type Options struct {
 	// interrupted too. The zero value is DefaultCancelGrace; a negative value
 	// gives no grace.
 	CancelGrace time.Duration
+	// Audit, when it is not nil, is called for every audit event (PEP 578)
+	// that the interpreter raises once New has returned: open, import,
+	// exec, socket.connect, subprocess.Popen and the other events of
+	// CPython's table, and those of sys.audit. It runs on the thread that
+	// raises the event, holding its GIL, before the hooks that Python code
+	// adds with sys.addaudithook, which cannot remove it. args are the
+	// event's arguments. An error aborts the operation that raised the
+	// event, which raises it as a host function's error is raised: an
+	// *Exception (see Thread.Raise) as its Python exception, another error
+	// as RuntimeError. See docs/go-api.md, "Audit events".
+	Audit func(t *Thread, event string, args []Object) error
 }
 
 // DefaultCancelGrace is the CancelGrace of an Options that sets none.
@@ -92,6 +103,7 @@ type Interpreter struct {
 	modules []*Module
 
 	cancelGrace time.Duration
+	audit       func(*Thread, string, []Object) error
 
 	runtimeError  vm.Value
 	typeError     vm.Value
@@ -112,6 +124,7 @@ func New(opts Options) (*Interpreter, error) {
 		modules: append([]*Module(nil), opts.Modules...),
 
 		cancelGrace: cancelGrace(opts.CancelGrace),
+		audit:       opts.Audit,
 	}
 
 	var config vm.PyConfig
@@ -169,8 +182,32 @@ func New(opts Options) (*Interpreter, error) {
 		vm.Py_FinalizeEx(ts)
 		return nil, err
 	}
+	if interp.audit != nil {
+		vm.PySys_SetInterpreterAuditHook(interp.vmInterp, interp.callAuditHook)
+	}
 	vm.PyEval_SaveThread(ts)
 	return interp, nil
+}
+
+// callAuditHook is the audit hook of the embedder of the interpreter: it
+// calls Options.Audit with the event's arguments.
+func (i *Interpreter) callAuditHook(ts *vm.ThreadState, event string, args vm.Value) int {
+	thread := &Thread{interp: i, ts: ts}
+	thread.active.Store(true)
+	defer thread.active.Store(false)
+	n := vm.PyTuple_Size(ts, args)
+	if n < 0 {
+		return -1
+	}
+	objs := make([]Object, n)
+	for k := range objs {
+		objs[k] = thread.wrap(vm.PyTuple_GetItem(ts, args, k))
+	}
+	if err := i.audit(thread, event, objs); err != nil {
+		thread.raiseHostError(err, "audit hook")
+		return -1
+	}
+	return 0
 }
 
 func (i *Interpreter) cacheBuiltinTypes() error {

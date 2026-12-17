@@ -157,19 +157,7 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, v
 
 	result, err := hf.fn(thread, Args{thread: thread, values: values, kwnames: kwnames})
 	if err != nil {
-		if pyerr, ok := err.(*Exception); ok && pyerr != nil && pyerr.Object.valid() {
-			if pyerr.Object.owner != nil && pyerr.Object.owner != i {
-				thread.setException(i.runtimeError, "host function returned an exception of another interpreter")
-				return vm.NULL
-			}
-			if !vm.PyExceptionInstance_Check(pyerr.Object.value) {
-				thread.setException(i.runtimeError, "host function returned an Exception whose object is not a BaseException instance")
-				return vm.NULL
-			}
-			vm.PyErr_SetRaisedException(ts, pyerr.Object.value)
-			return vm.NULL
-		}
-		thread.setException(i.runtimeError, err.Error())
+		thread.raiseHostError(err, "host function")
 		return vm.NULL
 	}
 	if !result.valid() {
@@ -181,6 +169,26 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, v
 		return vm.NULL
 	}
 	return result.value
+}
+
+// raiseHostError raises err, the error that the host's Go code what
+// returned to Python code: the Python exception of an *Exception, else a
+// RuntimeError with err's message.
+func (t *Thread) raiseHostError(err error, what string) {
+	i := t.interp
+	if pyerr, ok := err.(*Exception); ok && pyerr != nil && pyerr.Object.valid() {
+		if pyerr.Object.owner != nil && pyerr.Object.owner != i {
+			t.setException(i.runtimeError, what+" returned an exception of another interpreter")
+			return
+		}
+		if !vm.PyExceptionInstance_Check(pyerr.Object.value) {
+			t.setException(i.runtimeError, what+" returned an Exception whose object is not a BaseException instance")
+			return
+		}
+		vm.PyErr_SetRaisedException(t.ts, pyerr.Object.value)
+		return
+	}
+	t.setException(i.runtimeError, err.Error())
 }
 
 // Args holds the arguments of a host function in the vectorcall layout:
