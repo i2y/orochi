@@ -4,6 +4,7 @@
 package vm
 
 import (
+	"context"
 	"errors"
 	"sync/atomic"
 	"unsafe"
@@ -383,6 +384,13 @@ type ThreadState struct {
 	// embeddedPyc is the pyc file of the embedded standard library that
 	// _embedded_read returned last on this thread (embedded_stdlib.go).
 	embeddedPyc embeddedPycRead
+
+	// ctx is the context of the Run of the thread, and cancel the
+	// cancellation by it, while the context can be done (cancel.go). Only
+	// the thread uses them. They are last, after the fields that the
+	// interpreter loop reads.
+	ctx    context.Context
+	cancel *ThreadCancel
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

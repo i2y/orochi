@@ -76,6 +76,7 @@
 package vm
 
 import (
+	"sync"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
@@ -86,26 +87,35 @@ import (
 // eintr is the interruption of a wait by the signals of a run: the run's
 // signal state and its count of trips when the wait started, and the count
 // that interrupts the wait (the trips, or the run's eintrs) with its value
-// then. The zero value interrupts nothing: the wait of a thread that does
-// not handle signals, or of a run without signals.
+// then. orochi: and by the cancellation of the Run of the thread
+// (cancel.go): the cancellation, its stage when the wait started, and
+// whether it interrupts the wait at once. The zero value interrupts
+// nothing: the wait of a thread that does not handle signals, or of a run
+// without signals, in a Run without a cancellation.
 type eintr struct {
 	state *_signals_runtime_state
 	n     uint64
 	count *atomic.Uint64
 	m     uint64
+
+	cancel *ThreadCancel
+	stage  uint32
+	pre    bool
 }
 
 // eintr_start returns the interruption of a wait of ts that starts now:
 // the zero eintr unless ts is the thread that handles the signals of its
-// run. Every signal that trips interrupts it: the wait of a call that C
-// never restarts (select, poll, the sleeps), or one of the parking lot.
+// run, or its Run has a cancellation. Every signal that trips interrupts
+// it: the wait of a call that C never restarts (select, poll, the sleeps),
+// or one of the parking lot.
 func eintr_start(ts *ThreadState) eintr {
-	state := eintr_state(ts)
-	if state == nil {
-		return eintr{}
+	var e eintr
+	if state := eintr_state(ts); state != nil {
+		n := state.trips.Load()
+		e = eintr{state: state, n: n, count: &state.trips, m: n}
 	}
-	n := state.trips.Load()
-	return eintr{state: state, n: n, count: &state.trips, m: n}
+	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	return e
 }
 
 // eintr_start_restartable is eintr_start for the wait of a call that C
@@ -114,12 +124,13 @@ func eintr_start(ts *ThreadState) eintr {
 // interrupt it (the run's eintrs). A byte of the interrupt fd from a
 // signal with SA_RESTART is an old one for it.
 func eintr_start_restartable(ts *ThreadState) eintr {
-	state := eintr_state(ts)
-	if state == nil {
-		return eintr{}
+	var e eintr
+	if state := eintr_state(ts); state != nil {
+		m := state.eintrs.Load()
+		e = eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m}
 	}
-	m := state.eintrs.Load()
-	return eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m}
+	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	return e
 }
 
 // eintr_state returns the signal state of the run of ts when ts is the
@@ -131,6 +142,11 @@ func eintr_state(ts *ThreadState) *_signals_runtime_state {
 	return sighub_state(ts.interp)
 }
 
+// none reports whether nothing interrupts the wait of e.
+func (e eintr) none() bool {
+	return e.state == nil && e.cancel == nil
+}
+
 // every returns the interruption of the wait of e by every signal that
 // trips (as eintr_start's), for a call that a signal interrupts whatever
 // the SA_RESTART of its action.
@@ -138,23 +154,44 @@ func (e eintr) every() eintr {
 	if e.state == nil {
 		return e
 	}
-	return eintr{state: e.state, n: e.n, count: &e.state.trips, m: e.n}
+	e.count, e.m = &e.state.trips, e.n
+	return e
 }
 
 // interrupted reports whether a signal that interrupts the wait tripped
-// for the run since the wait started.
+// for the run since the wait started, or the cancellation interrupts it.
 func (e eintr) interrupted() bool {
-	return e.state != nil && e.count.Load() != e.m
+	if e.state != nil && e.count.Load() != e.m {
+		return true
+	}
+	return e.cancel != nil && (e.pre || cancel_moved(e.cancel, e.stage))
 }
 
 // event returns the run's event, which the next trip closes (nil, which
 // never fires, for the zero eintr). A wait takes it, then checks
-// interrupted, then waits on it, so that no trip is missed.
+// interrupted, then waits on it, so that no trip is missed. orochi: the
+// cancellation closes it too; a thread that does not handle signals takes
+// the cancellation's own.
 func (e eintr) event() <-chan struct{} {
-	if e.state == nil {
-		return nil
+	if e.state != nil {
+		return e.state.signal_event()
 	}
-	return e.state.signal_event()
+	if e.cancel != nil {
+		return e.cancel.hub.event()
+	}
+	return nil
+}
+
+// pipe returns the interrupt fd that the wait of e watches, and the count
+// of the trips, or the stage of the cancellation, when the wait started.
+func (e eintr) pipe() (*intrPipe, uint64) {
+	if e.state != nil {
+		return &e.state.intr, e.n
+	}
+	if e.cancel != nil {
+		return &e.cancel.hub.pipe, uint64(e.stage)
+	}
+	return nil, 0
 }
 
 /* --- the interrupt fd ---------------------------------------------------- */
@@ -185,51 +222,66 @@ func (id fd_identity) is(fd int) bool {
 	return ok && got == id && intr_marked(fd)
 }
 
+// intrPipe is an interrupt fd: the read and write ends of a pipe (-1 when
+// there is none), the identity of each, and the count of trips (of a run),
+// or the stage (of a cancellation), when the read end was last drained,
+// which mu guards. A run's and a cancellation's are made when a wait first
+// needs them.
+type intrPipe struct {
+	mu      sync.Mutex
+	fd      [2]int
+	id      [2]fd_identity
+	drained uint64
+}
+
 // intr_fd returns the read end of the run's interrupt fd for the wait of
 // e, or -1: for the zero eintr, or when the pipe cannot be made. It makes
 // the pipe when the run has none, or when the program closed an end of it;
 // it drains the read end when signals tripped since it was last drained,
 // so that the bytes of the trips before the wait started do not end it.
 func (e eintr) intr_fd() int {
-	state := e.state
-	if state == nil {
+	p, n := e.pipe()
+	if p == nil {
 		return -1
 	}
-	state.intrMu.Lock()
-	defer state.intrMu.Unlock()
-	if state.intrfd[0] >= 0 && !(state.intrid[0].is(state.intrfd[0]) && state.intrid[1].is(state.intrfd[1])) {
-		state.intr_forget()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fd[0] >= 0 && !(p.id[0].is(p.fd[0]) && p.id[1].is(p.fd[1])) {
+		p.forget()
 	}
-	if state.intrfd[0] < 0 {
-		var p [2]int
-		if !intr_pipe(&p) {
+	if p.fd[0] < 0 {
+		var fds [2]int
+		if !intr_pipe(&fds) {
 			return -1
 		}
-		for i := range p {
-			id, ok := fd_identity_of(p[i])
+		for i := range fds {
+			id, ok := fd_identity_of(fds[i])
 			if !ok {
-				unix.Close(p[0])
-				unix.Close(p[1])
+				unix.Close(fds[0])
+				unix.Close(fds[1])
 				return -1
 			}
-			state.intrid[i] = id
+			p.id[i] = id
 		}
-		state.intrfd = p
-	} else if state.intrDrained != e.n {
-		intr_drain(state.intrfd[0])
+		p.fd = fds
+	} else if p.drained != n {
+		intr_drain(p.fd[0])
 	}
-	state.intrDrained = e.n
-	return state.intrfd[0]
+	p.drained = n
+	return p.fd[0]
 }
 
 // intr_drain_stale drains the run's interrupt fd for the wait of e, which
 // a byte of a trip before the wait started woke.
 func (e eintr) intr_drain_stale() {
-	state := e.state
-	state.intrMu.Lock()
-	defer state.intrMu.Unlock()
-	if state.intrfd[0] >= 0 && state.intrid[0].is(state.intrfd[0]) {
-		intr_drain(state.intrfd[0])
+	p, _ := e.pipe()
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fd[0] >= 0 && p.id[0].is(p.fd[0]) {
+		intr_drain(p.fd[0])
 	}
 }
 
@@ -248,10 +300,15 @@ func intr_drain(fd int) {
 // and its write end is still the pipe's: the waits on file descriptors
 // watch its read end. A full pipe (EAGAIN) holds a byte already.
 func (state *_signals_runtime_state) intr_write() {
-	state.intrMu.Lock()
-	defer state.intrMu.Unlock()
-	fd := state.intrfd[1]
-	if fd < 0 || !state.intrid[1].is(fd) {
+	state.intr.write()
+}
+
+// write writes a byte to the interrupt fd p (see intr_write).
+func (p *intrPipe) write() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	fd := p.fd[1]
+	if fd < 0 || !p.id[1].is(fd) {
 		return
 	}
 	b := [1]byte{0}
@@ -260,22 +317,27 @@ func (state *_signals_runtime_state) intr_write() {
 
 // intr_close closes the run's interrupt fd: _PySignal_Fini calls it.
 func (state *_signals_runtime_state) intr_close() {
-	state.intrMu.Lock()
-	defer state.intrMu.Unlock()
-	state.intr_forget()
+	state.intr.close()
 }
 
-// intr_forget forgets the run's interrupt fd. It closes the ends that are
-// still the pipe's and leaves the others, whose numbers may be other
-// files' now, as CPython forgets the fd of /dev/urandom that the program
-// closed. The caller holds intrMu.
-func (state *_signals_runtime_state) intr_forget() {
-	for i, fd := range state.intrfd {
-		if fd >= 0 && state.intrid[i].is(fd) {
+// close closes the interrupt fd p.
+func (p *intrPipe) close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.forget()
+}
+
+// forget forgets the interrupt fd p. It closes the ends that are still the
+// pipe's and leaves the others, whose numbers may be other files' now, as
+// CPython forgets the fd of /dev/urandom that the program closed. The
+// caller holds p.mu.
+func (p *intrPipe) forget() {
+	for i, fd := range p.fd {
+		if fd >= 0 && p.id[i].is(fd) {
 			unix.Close(fd)
 		}
 	}
-	state.intrfd = [2]int{-1, -1}
+	p.fd = [2]int{-1, -1}
 }
 
 /* --- the waits on file descriptors ------------------------------------- */
@@ -285,7 +347,7 @@ func (state *_signals_runtime_state) intr_forget() {
 // when a signal tripped since the wait started and no descriptor of fds is
 // ready. timeout is in milliseconds, negative for none.
 func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
-	if e.state == nil || timeout == 0 {
+	if e.none() || timeout == 0 {
 		return poll(ts, fds, timeout)
 	}
 	rfd := e.intr_fd()
@@ -355,7 +417,7 @@ func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
 // the sets are then left as they were, as select leaves them when it
 // fails.
 func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exceptfds *fd_set, timeout *timeval) int {
-	if e.state == nil || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_usec == 0) {
+	if e.none() || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_usec == 0) {
 		return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
 	}
 	rfd := e.intr_fd()
@@ -460,7 +522,7 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 // wait first checks, without waiting, whether fd is ready, and asks for
 // the mode of fd (F_GETFL) only when it is not.
 func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
-	if e.state == nil || fd < 0 || fd_ready_now(ts, fd, events) || !fd_blocks(fd) {
+	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_blocks(fd) {
 		return 0
 	}
 	if fd_wait_ready(ts, e, fd, events, -1) < 0 {

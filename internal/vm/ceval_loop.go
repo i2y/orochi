@@ -3047,11 +3047,22 @@ resume:
 				excInfo.excValue = regs[in.B]
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
+				handled := ts.excInfo.excValue
 				excValue := regs[in.A]
 				if Is(excValue, Py_None) {
 					excValue = NULL
 				}
 				ts.excInfo.excValue = excValue
+				// orochi: a handler that ends without raising, while the
+				// Run of ts has a cancellation, may have swallowed its
+				// interrupt, which is then raised again (cancel.go). A
+				// POP_EXCEPT before RERAISE is the clean-up of a handler
+				// that raised: the exception goes on.
+				if ts.cancel != nil && !handled.IsNULL() &&
+					(pc+1 >= len(code.code) || instrBaseOp(code, &code.code[pc+1], pc+1) != bytecode.OpReraise) &&
+					_PyThreadState_CancelSwallowed(ts, handled) != 0 {
+					goto fail
+				}
 
 			case bytecode.OpCheckExcMatch: // CHECK_EXC_MATCH
 				right := regs[in.C]

@@ -2657,7 +2657,7 @@ func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, op
 // resource usage of the child in *rusage (nil for none), for wait, wait3
 // and wait4 (posixmodule_exec_unix.go).
 func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int, rusage *unix.Rusage) int {
-	if e.state != nil && options&unix.WNOHANG == 0 {
+	if !e.none() && options&unix.WNOHANG == 0 {
 		idtype, id := waitid_P_PID, pid
 		switch {
 		case pid == -1:

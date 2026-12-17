@@ -1,6 +1,7 @@
 package orochi
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,6 +44,17 @@ func (t *Thread) check() {
 		}
 		panic("orochi: Thread used while it does not hold the GIL (for example, inside the function of Thread.Detach)")
 	}
+}
+
+// Context returns the context of the Run that t belongs to: the ctx given
+// to Run, for the Thread of a Run and for the Thread of a host function
+// that the Run's Python code calls, and context.Background() for the Thread
+// of a host function that a thread started by Python code calls. Go code
+// that blocks or computes for long in a host function, which a cancelled
+// Run cannot interrupt, can watch it.
+func (t *Thread) Context() context.Context {
+	t.check()
+	return vm.PyThreadState_Context(t.ts)
 }
 
 // Detach calls fn with the thread detached from the interpreter, and

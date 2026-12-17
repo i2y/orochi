@@ -5,12 +5,12 @@ code, call Python objects and expose Go functions and modules to Python. This do
 it. It also records what is not implemented yet.
 
 Implemented: the package (`Interpreter`, `Thread`, `Object`, conversions, exceptions, host
-functions and modules, `Detach`, the options), the precompiled frozen modules, the embedded
-standard library (package `stdlib`) and the single-binary `orochi` command.
+functions and modules, `Detach`, the options), the cancellation of running code by the `ctx` of
+`Run`, the precompiled frozen modules, the embedded standard library (package `stdlib`) and the
+single-binary `orochi` command.
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
-- Cancellation of running code: `ctx` is checked when `Run` starts, not while Python code runs.
 - The budgets `MaxSteps`, `MaxDepth` and `MaxMemory`: `Options` has no such fields.
 - Interpreters made from Python code: `concurrent.interpreters` (PEP 734) and its modules.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
@@ -26,9 +26,9 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   their code runs in parallel. Some state is the process's (see "Process-wide state").
 - **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 13 ms, and
   CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-17). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
-- **Execution cannot be bounded yet.** DESIGN.md's goal is cancellation through a
-  `context.Context` and budgets for memory, instructions and stack depth. Neither is implemented
-  (see "Cancellation and budgets").
+- **Execution is bounded in time only.** The `ctx` of `Run` cancels running code. DESIGN.md's
+  budgets for memory, instructions and stack depth are not implemented (see "Cancellation and
+  budgets").
 
 ## Design influences
 
@@ -247,8 +247,9 @@ receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (oroc
     long as they like (the switch interval applies to them), so the thread takes it again when it
     gets a turn, not at once.
 - **Other points.**
-  - `Run`'s `ctx` does not interrupt `fn` (cancellation of running code is not implemented): `fn`
-    must watch its own context, channel or deadline.
+  - `Run`'s `ctx` does not interrupt `fn`, which is Go code: `fn` can watch `Thread.Context()`
+    (the Run's `ctx`) or its own channel or deadline. The interrupt is raised when the thread
+    attaches again.
   - `Close` waits for non-daemon Python threads, so a host function blocked in `Detach` in one of
     them keeps `Close` waiting until `fn` returns. A daemon thread that is still detached when
     `Close` finalizes the interpreter stops when it tries to take the GIL, as in CPython.
@@ -257,23 +258,47 @@ receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (oroc
 
 ### Cancellation and budgets
 
-Not implemented. `Run` checks `ctx` once, when it starts, and returns `ctx.Err()` if the context is
-already done. A context that is cancelled or reaches its deadline while Python code runs does not
-interrupt it, and `Options` has no budget fields.
+The `ctx` given to `Run` cancels the Python code that the Run's function runs. When `ctx` is done:
 
-The intended design:
+- The Run's thread raises `KeyboardInterrupt`, the exception of a request to stop from outside the
+  program, as a `SIGINT` handler raises it. It is raised at the thread's next check: a loop's
+  backward jump, a call, a return from a builtin, the periodic check of code that runs long and
+  checks the signals (regular expressions), and a blocking wait, which the cancellation wakes as a
+  signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
+  `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes and sockets,
+  `os.waitpid` (so `subprocess`).
+- The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
+  `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
+  raising raises it again where it ends, and so does an exception raised while it was handled.
+- The handlers run for `Options.CancelGrace` at most (`DefaultCancelGrace`, one second, when it is
+  zero: `subprocess` waits a quarter of a second for a child before it kills it). Then the
+  interrupt is raised at every check and in every wait, handlers included, and every handler that
+  ends raises it again, so the thread unwinds, running only the code of its handlers that makes no
+  call and no loop.
+- `Run` returns an error that wraps `ctx.Err()` and the Python exception, whose traceback shows
+  where the code was: `errors.Is(err, context.DeadlineExceeded)` and `errors.As(err, &exc)` both
+  hold. It returns this error even when the Run's function returned nil, and it returns what the
+  function returned when `ctx` was done but the interrupt was never raised.
+- The interpreter stays usable: a later Run with another context runs normally.
 
-- The `ctx` given to `Run` cancels running code.
-  - A goroutine sets an eval-breaker bit when `ctx` is done.
-  - The next back-edge, call or blocking wait raises an exception that `except` clauses cannot
-    catch. `finally` blocks and `__exit__` still run, and the interrupt stays pending, so a loop
-    inside a `finally` stops too.
-  - `Run` returns `ctx.Err()`, wrapped.
-- Budgets in `Options`:
-  - `MaxSteps`, counted at the eval breaker's periodic check;
-  - `MaxDepth`, the Python recursion limit, fixed by the host;
-  - `MaxMemory`, approximate: Go has no per-interpreter accounting, so object constructors would
-    count the bytes they allocate.
+What it does not interrupt:
+
+- Go code: a host function, the function of `Thread.Detach`, a read from the `io.Reader` given as
+  `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and the computations of
+  builtins written in Go that do not check the signals, such as the arithmetic of big integers.
+  The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
+  is the Run's `ctx`.
+- Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
+  only the main thread in CPython.
+- On Windows, the blocking waits: the interrupt is raised when they return.
+
+Budgets are not implemented: `Options` has no `MaxSteps`, `MaxDepth` or `MaxMemory`. The intended
+design:
+
+- `MaxSteps`, counted at the checks of the eval breaker;
+- `MaxDepth`, the Python recursion limit, fixed by the host;
+- `MaxMemory`, approximate: Go has no per-interpreter accounting, so object constructors would
+  count the bytes they allocate.
 
 ### Standard library and start-up
 
@@ -304,7 +329,7 @@ The intended design:
 - Python code cannot make interpreters: the modules `_interpreters`, `_interpqueues` and
   `_interpchannels`, and so `concurrent.interpreters` (PEP 734), are not implemented. A Go program
   makes them with `New`, and each has its own GIL, as PEP 684's interpreters do.
-- No cancellation of running code and no budgets (see "Cancellation and budgets").
+- No budgets, and Go code is not interrupted by a cancellation (see "Cancellation and budgets").
 - No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
 
 ## Design choices
@@ -316,8 +341,9 @@ The intended design:
 2. **The package is the module root**, `github.com/i2y/orochi`.
 3. **The standard library is a separate opt-in package**, `github.com/i2y/orochi/stdlib`; the
    `orochi` command imports it and becomes a single binary.
-4. **Cancellation is an interrupt `except` cannot catch**; `finally` blocks and `__exit__` still
-   run, and the interrupt stays pending (not implemented yet).
+4. **Cancellation is an interrupt that cannot be swallowed**: `KeyboardInterrupt`, raised where
+   the thread next checks; `except` clauses, `finally` blocks and `__exit__` run within a grace
+   period, and a handler that ends without raising raises it again.
 5. **Interpreters are isolated by default**, as `python -I`: the host's environment, `PYTHON*`
    variables and paths only when the options give them.
 

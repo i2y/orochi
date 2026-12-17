@@ -344,13 +344,19 @@ What it does not do:
 
 ## Execution limits
 
-`Interpreter.Run` checks its `ctx` when it starts. Cancelling it does not
-interrupt Python code that is already running, and there are no budgets for
-memory or instructions; only the recursion limit bounds the stack
-(`RecursionError`). orochi is not a sandbox: Python code can do what the
-process can, such as reading files, opening sockets and starting processes.
-Run untrusted code in a separate process, under the isolation and the resource
-limits of the operating system. Cancellation, budgets and a sandbox are on the
+The `ctx` of `Interpreter.Run` interrupts the Python code that the Run runs
+when it is cancelled or reaches its deadline: the code raises
+`KeyboardInterrupt` at its next loop, call or blocking wait (`time.sleep`,
+locks, queues, `select`, sockets, pipes, `subprocess`), cannot swallow it,
+and has `Options.CancelGrace` (one second by default) for its `finally`
+blocks and `__exit__` methods. `Run` then returns an error that wraps
+`ctx.Err()`, and the interpreter can run code again. Go code that the Python
+code calls is not interrupted (docs/go-api.md, "Cancellation and budgets").
+There are no budgets for memory or instructions; only the recursion limit
+bounds the stack (`RecursionError`). orochi is not a sandbox: Python code can
+do what the process can, such as reading files, opening sockets and starting
+processes. Run untrusted code in a separate process, under the isolation and
+the resource limits of the operating system. Budgets and a sandbox are on the
 [roadmap](#roadmap).
 
 ## Status
@@ -607,8 +613,8 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 - **Compatibility.** The differences of `ssl` that `crypto/tls` lets close,
   the missing modules and `os` functions where Go allows them, and the
   remaining failures in CPython's tests.
-- **Bounded execution.** A `context.Context` that cancels running Python
-  code, and budgets for memory, instructions and stack depth.
+- **Bounded execution.** Budgets for memory, instructions and stack depth,
+  beside the `context.Context` that cancels running Python code.
 - **Sandboxing.** An interpreter that reaches only what its embedder grants:
   the files of an `fs.FS` or of chosen directories, read-only or writable,
   the network hosts on an allow list, and no processes, signals or

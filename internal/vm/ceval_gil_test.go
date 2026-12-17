@@ -523,6 +523,7 @@ func TestEvalBreakerBitsDistinct(t *testing.T) {
 		"_PY_EVAL_EXPLICIT_MERGE_BIT":      _PY_EVAL_EXPLICIT_MERGE_BIT,
 		"_PY_EVAL_JIT_INVALIDATE_COLD_BIT": _PY_EVAL_JIT_INVALIDATE_COLD_BIT,
 		"_PY_FRAME_SWEEP_BIT":              _PY_FRAME_SWEEP_BIT,
+		"_PY_CANCEL_BIT":                   _PY_CANCEL_BIT,
 		"_PY_MONITORING_ACTIVE_BIT":        _PY_MONITORING_ACTIVE_BIT,
 	}
 	seen := map[uint64]string{}

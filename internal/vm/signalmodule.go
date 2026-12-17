@@ -109,14 +109,8 @@ type _signals_runtime_state struct {
 	eventMu   sync.Mutex
 	event     atomic.Pointer[chan struct{}]
 
-	// orochi: the run's interrupt fd (signalmodule_eintr.go): the read and
-	// write ends of a pipe (-1 when there is none), the identity of each,
-	// and the count of trips when the read end was last drained, which
-	// intrMu guards.
-	intrMu      sync.Mutex
-	intrfd      [2]int
-	intrid      [2]fd_identity
-	intrDrained uint64
+	// orochi: the run's interrupt fd (signalmodule_eintr.go).
+	intr intrPipe
 }
 
 // interp_signals is what an interpreter keeps of the signals of its run:
@@ -133,7 +127,7 @@ type interp_signals struct {
 func _signals_RUNTIME_INIT(state *_signals_runtime_state) {
 	state.wakeup.fd.Store(INVALID_FD)
 	state.wakeup.warn_on_full_buffer.Store(1)
-	state.intrfd = [2]int{-1, -1}
+	state.intr.fd = [2]int{-1, -1}
 }
 
 /* --- Modules/signalmodule.c ---------------------------------------------- */
@@ -1074,6 +1068,12 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+	}
+
+	// orochi: the cancellation of the Run of tstate (cancel.go), which the
+	// code that runs long checks with the signals.
+	if tstate.cancel != nil && _PyThreadState_CheckCancel(tstate) != 0 {
+		return -1
 	}
 
 	if !_Py_ThreadCanHandleSignals(tstate, tstate.interp) {

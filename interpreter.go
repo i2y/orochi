@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -57,7 +58,19 @@ type Options struct {
 	// Site imports the site module during initialization, as python without
 	// -S does. The zero value does not.
 	Site bool
+	// CancelGrace is how long the clean-up of a Run whose context is done may
+	// run: its finally blocks, except clauses and __exit__ methods, with the
+	// calls, loops and waits they make. When it has passed, the clean-up is
+	// interrupted too. The zero value is DefaultCancelGrace; a negative value
+	// gives no grace.
+	CancelGrace time.Duration
 }
+
+// DefaultCancelGrace is the CancelGrace of an Options that sets none.
+// It is long enough for the clean-up of the standard library: subprocess,
+// for one, waits a quarter of a second for a child after KeyboardInterrupt
+// before it kills it.
+const DefaultCancelGrace = time.Second
 
 // Interpreter is a Python interpreter: its modules, sys, builtins and
 // import state. Interpreters may be open at once; each has its own GIL,
@@ -78,6 +91,8 @@ type Interpreter struct {
 
 	modules []*Module
 
+	cancelGrace time.Duration
+
 	runtimeError  vm.Value
 	typeError     vm.Value
 	valueError    vm.Value
@@ -95,6 +110,8 @@ func New(opts Options) (*Interpreter, error) {
 	interp := &Interpreter{
 		active:  make(map[uint64]*Thread),
 		modules: append([]*Module(nil), opts.Modules...),
+
+		cancelGrace: cancelGrace(opts.CancelGrace),
 	}
 
 	var config vm.PyConfig
@@ -219,6 +236,18 @@ func (i *Interpreter) Close() error {
 	return nil
 }
 
+// cancelGrace is the grace of the clean-up of a cancelled Run that
+// Options.CancelGrace gives.
+func cancelGrace(d time.Duration) time.Duration {
+	switch {
+	case d == 0:
+		return DefaultCancelGrace
+	case d < 0:
+		return 0
+	}
+	return d
+}
+
 // Run gives the calling goroutine a new Python thread state, takes the
 // interpreter's GIL and calls fn. Concurrent Runs take turns on the GIL,
 // as Python threads do. The Thread is valid only during fn. Using it after
@@ -229,9 +258,16 @@ func (i *Interpreter) Close() error {
 // goroutine holds the GIL, unless the enclosing Run's thread is detached:
 // inside the function of Thread.Detach the nested Run takes the GIL itself.
 //
-// Run does not cancel running Python code: ctx is checked before Run
-// starts, and cancellation while fn runs is not implemented (docs/go-api.md,
-// "Cancellation and budgets").
+// When ctx is done while fn runs, the Python code that fn runs is
+// interrupted: it raises KeyboardInterrupt at its next check (a loop, a
+// call, a blocking wait, or the periodic check of a long computation such
+// as a regular expression), and cannot go on. Its finally blocks, except
+// clauses and __exit__ methods run, for Options.CancelGrace at most. Run
+// then returns an error that wraps ctx.Err() and the Python exception
+// (errors.Is(err, context.DeadlineExceeded), errors.As(err, &exc)), even
+// when fn returned nil. Go code that fn or a host function runs is not
+// interrupted; it can watch Thread.Context. Threads that the Python code
+// started keep running. See docs/go-api.md, "Cancellation and budgets".
 func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
@@ -258,6 +294,7 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	}
 	thread.ts = ts
 	vm.PyEval_AcquireThread(ts)
+	cancel := vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
 	thread.active.Store(true)
 	defer func() {
 		thread.active.Store(false)
@@ -266,10 +303,38 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		vm.PyThreadState_Delete(ts)
 	}()
 	err := fn(thread)
+	if cancel != nil {
+		cancel.Release()
+		if cause := cancel.Interrupted(); cause != nil {
+			err = &interruptedError{cause: cause, err: err}
+		}
+	}
 	if err != nil {
 		formatExceptionTracebacks(thread, err)
 	}
 	return err
+}
+
+// interruptedError is the error of a Run whose context interrupted its
+// Python code: the context's error, and what the Run's function returned
+// (usually the *Exception of the KeyboardInterrupt), or nil.
+type interruptedError struct {
+	cause error
+	err   error
+}
+
+func (e *interruptedError) Error() string {
+	if e.err == nil {
+		return "orochi: Python code interrupted: " + e.cause.Error()
+	}
+	return "orochi: Python code interrupted: " + e.cause.Error() + ": " + e.err.Error()
+}
+
+func (e *interruptedError) Unwrap() []error {
+	if e.err == nil {
+		return []error{e.cause}
+	}
+	return []error{e.cause, e.err}
 }
 
 // enterRun registers thread as the innermost Run of goroutine gid. A Run may

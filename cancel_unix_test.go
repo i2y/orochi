@@ -1,0 +1,93 @@
+//go:build darwin || linux
+
+package orochi
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// TestRunCancelSubprocess checks that the clean-up of subprocess.run runs
+// when the cancellation interrupts its wait: it kills the child, within the
+// default grace.
+func TestRunCancelSubprocess(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	src := "import subprocess\nsubprocess.run(['/bin/sh', '-c', 'echo $$ > " + pidFile + "; exec /bin/sleep 60'])\n"
+	err, after := runInterrupted(t, it, src, 200*time.Millisecond)
+	checkInterrupted(t, err, context.Canceled)
+	if after > 2*time.Second {
+		t.Fatalf("Run returned %v after the cancel", after)
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The child was killed: it is a zombie, or Python reaped it.
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var status syscall.WaitStatus
+		got, err := syscall.Wait4(pid, &status, syscall.WNOHANG, nil)
+		if err == syscall.ECHILD || (got == pid && status.Signaled()) {
+			return
+		}
+		if got == pid {
+			t.Fatalf("the child ended with %v, not killed", status)
+		}
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatal("the child was not killed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestRunCancelHandlerWaits checks that the waits of the handlers of the
+// interrupt wait, within the grace, until they end, without spinning: the
+// cancellation woke the waits of the thread once, when the context ended.
+func TestRunCancelHandlerWaits(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 5 * time.Second })
+	defer closeTestInterpreter(t, it)
+	for _, test := range []struct{ name, wait string }{
+		{"select", "select.select([r], [], [], 0.3)"},
+		{"poll", "p = select.poll(); p.register(r, select.POLLIN); p.poll(300)"},
+		{"socket", "a.settimeout(0.3)\n    try:\n        a.recv(1)\n    except TimeoutError:\n        pass"},
+		{"lock", "lock.acquire(timeout=0.3)"},
+		{"sleep", "time.sleep(0.3)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src := "import os, select, socket, threading, time\n" +
+				"r, w = os.pipe()\na, b = socket.socketpair()\nlock = threading.Lock(); lock.acquire()\n" +
+				"try:\n    while True:\n        pass\nfinally:\n" +
+				"    cpu0, wall0 = time.process_time(), time.monotonic()\n" +
+				"    " + test.wait + "\n" +
+				"    cpu, wall = time.process_time() - cpu0, time.monotonic() - wall0\n"
+			err, _ := runInterrupted(t, it, src, 100*time.Millisecond)
+			checkInterrupted(t, err, context.Canceled)
+			wall, err := strconv.ParseFloat(evalString(t, it, "str(wall)"), 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cpu, err := strconv.ParseFloat(evalString(t, it, "str(cpu)"), 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wall < 0.25 {
+				t.Fatalf("the wait of the handler ended after %.3fs, before its timeout", wall)
+			}
+			if cpu > 0.15 {
+				t.Fatalf("the wait of the handler took %.3fs of CPU in %.3fs: it spins", cpu, wall)
+			}
+		})
+	}
+}

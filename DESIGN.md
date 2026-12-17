@@ -19,9 +19,9 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
   the work of one (docs/benchmarks.md), but starting one takes about 13 ms (docs/go-api.md). A host function called from a Python loop costs
   48 ns and `Thread.Call` of a Python function 37 ns (2026-12-14).
 - **Bounded execution.** The goal is that a context.Context cancels running code and that
-  per-interpreter budgets bound memory, instructions and stack depth. Not implemented yet: the
-  `ctx` of `Interpreter.Run` is checked when `Run` starts, not while Python code runs, and there
-  are no budgets. Only the recursion limit bounds stack depth (`RecursionError`).
+  per-interpreter budgets bound memory, instructions and stack depth. The first is met: the
+  `ctx` of `Interpreter.Run` interrupts the Python code of the Run (internal/vm/cancel.go). There
+  are no budgets yet. Only the recursion limit bounds stack depth (`RecursionError`).
 - **Speed of the CPython interpreter or better** on ordinary code, without a JIT.
 
 Non-goals: CPython's C API and C extension modules; the bytecode format of CPython (`dis`
@@ -383,9 +383,11 @@ This section follows Ekuma's approach where Go and Python allow it.
 - A register-based bytecode. Python-to-Python calls push frames on an interpreter stack of
   their own, not on Go's stack, so recursion depth is bounded and checked
   (`RecursionError`). Loop back-edges (`OpJumpBackward`) and calls check the eval breaker, which
-  carries pending calls, signals and scheduled collections. A `context.Context` does not set it:
-  `Interpreter.Run` checks its `ctx` once, when it starts, and cancellation of running code is
-  not implemented (docs/go-api.md, "Cancellation and budgets").
+  carries pending calls, signals, scheduled collections and the cancellation of a Run: when the
+  `ctx` of `Interpreter.Run` is done, the Run's thread raises `KeyboardInterrupt` at its next
+  check and in its blocking waits, which the cancellation wakes as a signal does, and a handler
+  that swallows the interrupt raises it again (internal/vm/cancel.go; docs/go-api.md,
+  "Cancellation and budgets").
 - Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
   keeps its registers and pc on the heap, as Ekuma's generator does. The generator object and
   the registers of its frame are one allocation for frames of up to 33 registers.

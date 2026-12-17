@@ -188,7 +188,7 @@ func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set
 // a kevent that does not wait, with the time that remains.
 func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, nchanges int,
 	eventlist []struct_kevent, nevents int, timeout *timespec) int {
-	if e.state == nil || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
+	if e.none() || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
 		return kevent(ts, kq, changelist, nchanges, eventlist, nevents, timeout)
 	}
 	var zero timespec

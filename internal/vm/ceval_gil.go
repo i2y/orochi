@@ -1113,6 +1113,13 @@ Py_MakePendingCalls() is a simple wrapper for the sake
 	of backward-compatibility.
 */
 func Py_MakePendingCalls(tstate *ThreadState) int {
+	// orochi: the cancellation of the Run of tstate (cancel.go), which
+	// interrupts its waits as a signal interrupts the waits of the main
+	// thread.
+	if tstate.cancel != nil && _PyThreadState_CheckCancel(tstate) != 0 {
+		return -1
+	}
+
 	/* Only execute pending calls on the main thread. */
 	if !_Py_IsMainThread(tstate) || !_Py_IsMainInterpreter(tstate.interp) {
 		return 0
@@ -1248,6 +1255,14 @@ func _Py_HandlePending(tstate *ThreadState) int {
 		exc := tstate.asyncExc.Swap(nil)
 		if exc != nil {
 			_PyErr_SetNoneValue(tstate, *exc)
+			return -1
+		}
+	}
+
+	// orochi: the cancellation of the Run of tstate (cancel.go), whose bit
+	// stays set while it lasts.
+	if (breaker & _PY_CANCEL_BIT) != 0 {
+		if _PyThreadState_CheckCancel(tstate) != 0 {
 			return -1
 		}
 	}

@@ -1,0 +1,275 @@
+package orochi
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// runInterrupted runs src in it under a context that is cancelled after
+// delay, and returns Run's error and how long Run took after the cancel.
+func runInterrupted(t *testing.T, it *testInterpreter, src string, delay time.Duration) (error, time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var cancelled time.Time
+	timer := time.AfterFunc(delay, func() {
+		cancelled = time.Now()
+		cancel()
+	})
+	defer timer.Stop()
+	err := it.Exec(ctx, src)
+	if cancelled.IsZero() {
+		t.Fatalf("Run returned before the cancel: %v\nstderr:\n%s", err, it.stderr.String())
+	}
+	return err, time.Since(cancelled)
+}
+
+// evalString returns the str that expr gives in it.
+func evalString(t *testing.T, it *testInterpreter, expr string) string {
+	t.Helper()
+	var s string
+	err := it.Run(context.Background(), func(th *Thread) error {
+		got, err := th.Eval(expr)
+		if err != nil {
+			return err
+		}
+		s, err = th.String(got)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// skipWaitOnWindows skips a test of a blocking wait on Windows, where the
+// cancellation does not wake the waits.
+func skipWaitOnWindows(t *testing.T, wait bool) {
+	t.Helper()
+	if wait && runtime.GOOS == "windows" {
+		t.Skip("the cancellation does not wake the waits on Windows")
+	}
+}
+
+// checkInterrupted checks that err is the error of a Run that its
+// context interrupted with KeyboardInterrupt.
+func checkInterrupted(t *testing.T, err error, cause error) {
+	t.Helper()
+	if !errors.Is(err, cause) {
+		t.Fatalf("Run returned %v, want an error that wraps %v", err, cause)
+	}
+	var exc *Exception
+	if !errors.As(err, &exc) {
+		t.Fatalf("Run returned %v, which wraps no *Exception", err)
+	}
+	if exc.Type != "KeyboardInterrupt" {
+		t.Fatalf("the Python exception is %s: %s, want KeyboardInterrupt", exc.Type, exc.Message)
+	}
+	if !strings.Contains(exc.Traceback, "KeyboardInterrupt") {
+		t.Fatalf("the traceback of the interrupt is %q", exc.Traceback)
+	}
+}
+
+// TestRunCancelInterrupts checks that a context that is done while a Run's
+// Python code runs interrupts it: loops, calls, and the blocking waits,
+// which the cancellation wakes.
+func TestRunCancelInterrupts(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	for _, test := range []struct {
+		name, src string
+		wait      bool
+	}{
+		{"loop", "while True:\n    pass\n", false},
+		{"calls", "def f():\n    pass\nwhile True:\n    f()\n", false},
+		{"recursion", "def f(n):\n    return f(n - 1) if n else 0\nwhile True:\n    f(100)\n", false},
+		{"sleep", "import time\ntime.sleep(60)\n", true},
+		{"lock", "import threading\nl = threading.Lock()\nl.acquire()\nl.acquire()\n", true},
+		{"rlock", "import threading\nc = threading.Condition()\nwith c:\n    c.wait()\n", true},
+		{"event", "import threading\nthreading.Event().wait()\n", true},
+		{"queue", "import queue\nqueue.Queue().get()\n", true},
+		{"simplequeue", "import queue\nqueue.SimpleQueue().get()\n", true},
+		{"join", "import threading, time\nt = threading.Thread(target=time.sleep, args=(3,), daemon=True)\nt.start()\nt.join()\n", true},
+		{"select", "import os, select\nr, w = os.pipe()\nselect.select([r], [], [])\n", true},
+		{"read", "import os\nr, w = os.pipe()\nos.read(r, 1)\n", true},
+		{"socket", "import socket\na, b = socket.socketpair()\na.recv(1)\n", true},
+		{"regex", "import re\nre.match(r'(a+)+$', 'a' * 64 + 'b')\n", false},
+		{"asyncio", "import asyncio\nasync def main():\n    await asyncio.sleep(60)\nasyncio.run(main())\n", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			skipWaitOnWindows(t, test.wait)
+			err, after := runInterrupted(t, it, test.src, 100*time.Millisecond)
+			checkInterrupted(t, err, context.Canceled)
+			if after > 2*time.Second {
+				t.Fatalf("Run returned %v after the cancel", after)
+			}
+		})
+	}
+	// The interpreter runs code again after the interrupts.
+	if s := evalString(t, it, "str(40 + 2)"); s != "42" {
+		t.Fatalf("40 + 2 = %s after the interrupts", s)
+	}
+}
+
+// TestRunCancelDeadline checks that a context's deadline interrupts the
+// Run as its cancel does, and that Run's error wraps
+// context.DeadlineExceeded.
+func TestRunCancelDeadline(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := it.Exec(ctx, "while True:\n    pass\n")
+	checkInterrupted(t, err, context.DeadlineExceeded)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("Run took %v with a deadline of 100ms", took)
+	}
+}
+
+// TestRunCancelNotSwallowed checks that Python code cannot go on after the
+// interrupt: a handler that swallows it, or an exception raised while it
+// was handled, raises it again where it ends.
+func TestRunCancelNotSwallowed(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	for _, test := range []struct{ name, src string }{
+		{"except", "while True:\n    try:\n        while True:\n            pass\n    except BaseException:\n        pass\n"},
+		{"bare", "while True:\n    try:\n        while True:\n            pass\n    except:\n        pass\n"},
+		{"keyboardinterrupt", "while True:\n    try:\n        while True:\n            pass\n    except KeyboardInterrupt:\n        pass\n"},
+		{"converted", "while True:\n    try:\n        try:\n            while True:\n                pass\n        except BaseException:\n            raise ValueError\n    except ValueError:\n        pass\n"},
+		{"suppress", "import contextlib\nwhile True:\n    with contextlib.suppress(BaseException):\n        while True:\n            pass\n"},
+		{"finally", "while True:\n    try:\n        while True:\n            pass\n    finally:\n        continue\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err, after := runInterrupted(t, it, test.src, 100*time.Millisecond)
+			checkInterrupted(t, err, context.Canceled)
+			if after > 2*time.Second {
+				t.Fatalf("Run returned %v after the cancel", after)
+			}
+		})
+	}
+}
+
+// TestRunCancelCleanUp checks that the handlers of the interrupt run, with
+// their calls, loops and waits, within the grace.
+func TestRunCancelCleanUp(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 5 * time.Second })
+	defer closeTestInterpreter(t, it)
+	src := `
+import contextlib, time
+done = []
+def record(what):
+    done.append(what)
+@contextlib.contextmanager
+def managed():
+    try:
+        yield
+    finally:
+        record("exit")
+try:
+    with managed():
+        try:
+            while True:
+                pass
+        except KeyboardInterrupt:
+            record("except")
+            raise
+        finally:
+            for i in range(1000):
+                pass
+            time.sleep(0.01)
+            record("finally")
+finally:
+    record("outer")
+`
+	err, _ := runInterrupted(t, it, src, 100*time.Millisecond)
+	checkInterrupted(t, err, context.Canceled)
+	if s := evalString(t, it, "repr(done)"); s != "['except', 'finally', 'exit', 'outer']" {
+		t.Fatalf("the handlers recorded %s", s)
+	}
+}
+
+// TestRunCancelGrace checks that the grace bounds the handlers: a handler
+// that loops or waits is interrupted when it ends.
+func TestRunCancelGrace(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 200 * time.Millisecond })
+	defer closeTestInterpreter(t, it)
+	for _, test := range []struct {
+		name, src string
+		wait      bool
+	}{
+		{"loop", "try:\n    while True:\n        pass\nfinally:\n    while True:\n        pass\n", false},
+		{"sleep", "import time\ntry:\n    time.sleep(60)\nfinally:\n    time.sleep(60)\n", true},
+		{"catch", "while True:\n    try:\n        while True:\n            pass\n    except BaseException as e:\n        while True:\n            try:\n                pass\n            except BaseException:\n                pass\n", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			skipWaitOnWindows(t, test.wait)
+			err, after := runInterrupted(t, it, test.src, 100*time.Millisecond)
+			checkInterrupted(t, err, context.Canceled)
+			if after < 200*time.Millisecond {
+				t.Fatalf("Run returned %v after the cancel, before the end of the grace", after)
+			}
+			if after > 2*time.Second {
+				t.Fatalf("Run returned %v after the cancel", after)
+			}
+		})
+	}
+}
+
+// TestRunCancelNotRaised checks that a Run whose context is done after its
+// Python code ran returns what its function returned: the interrupt was
+// never raised.
+func TestRunCancelNotRaised(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := it.Run(ctx, func(th *Thread) error {
+		if err := th.Exec("x = 1\n"); err != nil {
+			return err
+		}
+		cancel()
+		<-th.Context().Done()
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Run returned %v", err)
+	}
+}
+
+// TestThreadContext checks that Thread.Context gives a host function the
+// context of the Run whose Python code calls it.
+func TestThreadContext(t *testing.T) {
+	type key struct{}
+	value := Func("value", func(th *Thread, args Args) (Object, error) {
+		v, _ := th.Context().Value(key{}).(string)
+		return th.FromGo(v)
+	})
+	it := startTestInterpreter(t, func(o *Options) {
+		o.Modules = []*Module{NewModule("ctxhost", Members{"value": value})}
+	})
+	defer closeTestInterpreter(t, it)
+	ctx := context.WithValue(context.Background(), key{}, "the run's")
+	err := it.Run(ctx, func(th *Thread) error {
+		got, err := th.Eval("__import__('ctxhost').value()")
+		if err != nil {
+			return err
+		}
+		s, err := th.String(got)
+		if err != nil {
+			return err
+		}
+		if s != "the run's" {
+			t.Errorf("the host function's context has %q", s)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

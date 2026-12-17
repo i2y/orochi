@@ -48,9 +48,9 @@ func signalIntrFdChild() {
 	run("import _signal as signal\ngot = []\nsignal.signal(signal.SIGUSR1, lambda n, f: got.append(n))\n")
 	state := sighub_state(ts.interp)
 	ends := func() ([2]int, [2]fd_identity) {
-		state.intrMu.Lock()
-		defer state.intrMu.Unlock()
-		return state.intrfd, state.intrid
+		state.intr.mu.Lock()
+		defer state.intr.mu.Unlock()
+		return state.intr.fd, state.intr.id
 	}
 	if eintr_start(ts).intr_fd() < 0 {
 		fmt.Println("no interrupt fd")

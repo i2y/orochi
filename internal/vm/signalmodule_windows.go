@@ -34,6 +34,12 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 		_Py_RunGC(tstate)
 	}
 
+	// orochi: the cancellation of the Run of tstate (cancel.go), which the
+	// code that runs long checks with the signals.
+	if tstate.cancel != nil && _PyThreadState_CheckCancel(tstate) != 0 {
+		return -1
+	}
+
 	if !_Py_ThreadCanHandleSignals(tstate, tstate.interp) {
 		return 0
 	}

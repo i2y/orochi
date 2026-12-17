@@ -1,0 +1,301 @@
+// The cancellation of a Run: orochi's own, with no counterpart in CPython,
+// whose embedders stop running code with signals or with
+// PyThreadState_SetAsyncExc. The public package gives the context of each
+// Run to PyThreadState_WatchContext (docs/go-api.md, "Cancellation and
+// budgets").
+//
+// When the context is done, the thread of the Run raises KeyboardInterrupt,
+// the exception of a request to stop from outside the program, as a signal
+// handler raises it for SIGINT: at its next check of the eval breaker (a
+// backward jump, a call, a return from a builtin), in the code that checks
+// the signals while it runs long (PyErr_CheckSignals: the regular
+// expressions), and in a blocking wait, which the cancellation wakes as a
+// signal does (signalmodule_eintr.go). Go code that checks neither, such
+// as the arithmetic of big integers, runs to its end.
+//
+// The interrupt cannot be swallowed:
+//   - The handlers of the interrupt run: except clauses, finally blocks and
+//     __exit__ methods, with the calls, loops and waits they make. While a
+//     thread handles the interrupt, or an exception that was raised while
+//     it handled it (one with the interrupt in its chain of __context__),
+//     the interrupt is not raised again.
+//   - A handler that ends without raising, so that the code after the try
+//     statement would go on, raises the interrupt again where it ends
+//     (POP_EXCEPT), and so does every later check of a thread that no
+//     longer handles it.
+//   - The handlers have a grace period (the grace of the Run). When it ends,
+//     the interrupt is raised at every check and in every wait, handlers
+//     included, and every handler that ends raises it again: the thread
+//     unwinds its stack, running only the code of the handlers that makes
+//     no call and no loop.
+//
+// A wait is interrupted when the cancellation moves on (the context ends,
+// or the grace) while it waits, unless the thread handles the interrupt
+// and the grace lasts. A wait that starts after the context ended, outside
+// the handlers or after the grace, is interrupted at once unless the wait
+// before it was (armed, which each raise of the interrupt sets too): the
+// waits whose callers check the signals when they are interrupted raise
+// the interrupt again, and so the next wait is interrupted at once too,
+// while a caller that waits again when it is interrupted, as the internal
+// locks do, waits again for good, and not in a loop that spins.
+
+package vm
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// _PY_CANCEL_BIT asks the thread whose Run's context is done to raise the
+// interrupt (orochi's bit, cancel.go). It stays set while the
+// cancellation lasts.
+const _PY_CANCEL_BIT = 1 << 8
+
+// The stages of a cancellation.
+const (
+	cancelNone = iota // the context is not done
+	cancelSoft        // the context is done, and the grace lasts
+	cancelHard        // the grace has ended
+)
+
+// ThreadCancel is the cancellation of the Run of a thread state by the
+// Run's context.
+type ThreadCancel struct {
+	ctx   context.Context
+	grace time.Duration
+	ts    *ThreadState
+
+	// mu orders fire, harden and Release.
+	mu       sync.Mutex
+	released bool
+	stop     func() bool
+	timer    *time.Timer
+	// err is the context's error, set before stage leaves cancelNone.
+	err error
+
+	// stage is cancelNone, cancelSoft or cancelHard.
+	stage atomic.Uint32
+	// armed is set when the context ends and when the thread raises the
+	// interrupt: the next wait that the interrupt applies to is
+	// interrupted at once (cancel_wait).
+	armed atomic.Bool
+
+	// exc is the interrupt, a KeyboardInterrupt made when it is first
+	// raised, and raised says that it was. Only the thread uses them.
+	exc    Value
+	raised bool
+
+	// hub wakes the waits of the thread (cancel_unix.go).
+	hub cancelHub
+}
+
+// PyThreadState_WatchContext makes ctx the context of the Run of ts, which
+// PyThreadState_Context returns. When ctx can be done, it returns the
+// cancellation that ctx's end starts, whose handlers have grace to run;
+// the caller releases it, on the thread, when the Run ends. It returns nil
+// for a context that is never done.
+func PyThreadState_WatchContext(ts *ThreadState, ctx context.Context, grace time.Duration) *ThreadCancel {
+	ts.ctx = ctx
+	if ctx.Done() == nil {
+		return nil
+	}
+	c := &ThreadCancel{ctx: ctx, grace: grace, ts: ts}
+	c.hub.init(ts)
+	ts.cancel = c
+	c.mu.Lock()
+	c.stop = context.AfterFunc(ctx, c.fire)
+	c.mu.Unlock()
+	return c
+}
+
+// PyThreadState_Context returns the context of the Run of ts, or
+// context.Background() for a thread state of no Run.
+func PyThreadState_Context(ts *ThreadState) context.Context {
+	if ts == nil || ts.ctx == nil {
+		return context.Background()
+	}
+	return ts.ctx
+}
+
+// fire starts the cancellation: the context is done.
+func (c *ThreadCancel) fire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.released {
+		return
+	}
+	c.err = c.ctx.Err()
+	c.armed.Store(true)
+	c.stage.Store(cancelSoft)
+	c.timer = time.AfterFunc(c.grace, c.harden)
+	_Py_set_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
+	c.hub.wake()
+}
+
+// harden ends the grace.
+func (c *ThreadCancel) harden() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.released {
+		return
+	}
+	c.armed.Store(true)
+	c.stage.Store(cancelHard)
+	c.hub.wake()
+}
+
+// Release ends the cancellation of the Run, on its thread, when the Run's
+// function has returned.
+func (c *ThreadCancel) Release() {
+	c.mu.Lock()
+	c.released = true
+	stop, timer := c.stop, c.timer
+	c.mu.Unlock()
+	stop()
+	if timer != nil {
+		timer.Stop()
+	}
+	_Py_unset_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
+	if c.ts.cancel == c {
+		c.ts.cancel = nil
+	}
+	c.hub.close()
+}
+
+// Interrupted returns the context's error when the thread raised the
+// interrupt, else nil.
+func (c *ThreadCancel) Interrupted() error {
+	if !c.raised {
+		return nil
+	}
+	return c.err
+}
+
+// _PyThreadState_CheckCancel raises the interrupt in ts, and returns -1,
+// when the cancellation of its Run applies (see the top of the file): the
+// eval breaker's handler (_Py_HandlePending), PyErr_CheckSignals and
+// Py_MakePendingCalls call it.
+func _PyThreadState_CheckCancel(ts *ThreadState) int {
+	c := ts.cancel
+	if c == nil {
+		return 0
+	}
+	switch c.stage.Load() {
+	case cancelNone:
+		return 0
+	case cancelSoft:
+		if cancel_handling(ts, c) {
+			return 0
+		}
+	}
+	return cancel_raise(ts, c)
+}
+
+// _PyThreadState_CancelSwallowed is called by POP_EXCEPT when a handler of
+// handled ends without raising, while ts has a cancellation: it raises the
+// interrupt again, and returns -1, when the handler swallowed it (handled
+// is the interrupt or was raised while it was handled, and ts no longer
+// handles it), or when the grace has ended.
+func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
+	c := ts.cancel
+	switch c.stage.Load() {
+	case cancelNone:
+		return 0
+	case cancelSoft:
+		if c.exc.IsNULL() || !cancel_caused(handled, c.exc) || cancel_handling(ts, c) {
+			return 0
+		}
+	}
+	return cancel_raise(ts, c)
+}
+
+// cancel_raise raises the interrupt in ts.
+func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
+	c.armed.Store(true)
+	if c.exc.IsNULL() {
+		exc := PyObject_CallNoArgs(ts, typeValue(PyExc_KeyboardInterrupt))
+		if exc.IsNULL() {
+			return -1
+		}
+		c.exc = exc
+	}
+	c.raised = true
+	_PyErr_SetObject(ts, Py_TYPE(c.exc), c.exc)
+	return -1
+}
+
+// cancel_handling reports whether ts handles the interrupt of c: whether an
+// exception of its exc_info stack is the interrupt or was raised while it
+// was handled.
+func cancel_handling(ts *ThreadState, c *ThreadCancel) bool {
+	if c.exc.IsNULL() {
+		return false
+	}
+	for item := ts.excInfo; item != nil; item = item.previous {
+		if cancel_caused(item.excValue, c.exc) {
+			return true
+		}
+	}
+	return false
+}
+
+// cancelContextDepth bounds the walk of a chain of __context__, which
+// Python code can make long or circular.
+const cancelContextDepth = 100
+
+// cancel_caused reports whether v is exc or has exc in its chain of
+// __context__.
+func cancel_caused(v, exc Value) bool {
+	for i := 0; i < cancelContextDepth; i++ {
+		if v.IsNULL() || Is(v, Py_None) {
+			return false
+		}
+		if Is(v, exc) {
+			return true
+		}
+		if !PyExceptionInstance_Check(v) {
+			return false
+		}
+		v = PyException_GetContext(v)
+	}
+	return false
+}
+
+// cancel_wait returns the cancellation of the wait of ts that starts now,
+// for eintr_start: the cancellation, its stage, and whether the wait is
+// interrupted at once.
+func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
+	if ts == nil || ts.cancel == nil {
+		return nil, 0, false
+	}
+	c = ts.cancel
+	stage = c.stage.Load()
+	switch stage {
+	case cancelSoft:
+		if cancel_handling(ts, c) {
+			// A wait of a handler of the interrupt, within the grace:
+			// the end of the grace interrupts it.
+			return c, stage, false
+		}
+		fallthrough
+	case cancelHard:
+		// The wait takes the token, and leaves it to the next wait when it
+		// finds none.
+		for {
+			armed := c.armed.Load()
+			if c.armed.CompareAndSwap(armed, !armed) {
+				pre = armed
+				break
+			}
+		}
+	}
+	return c, stage, pre
+}
+
+// cancel_moved reports whether the cancellation c, which was at stage
+// when a wait started, moved on since.
+func cancel_moved(c *ThreadCancel, stage uint32) bool {
+	return c.stage.Load() != stage
+}

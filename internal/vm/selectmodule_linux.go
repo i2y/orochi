@@ -191,7 +191,7 @@ func epoll_wait(ts *ThreadState, epfd int, events []unix.EpollEvent, maxevents i
 // none, with the time that remains. timeout is in milliseconds, negative
 // for none.
 func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEvent, maxevents int, timeout int) int {
-	if e.state == nil || timeout == 0 {
+	if e.none() || timeout == 0 {
 		return epoll_wait(ts, epfd, events, maxevents, timeout)
 	}
 	var deadline PyTime_t

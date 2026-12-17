@@ -1,0 +1,15 @@
+//go:build windows
+
+package vm
+
+// cancelHub wakes the waits of the thread of a cancellation (cancel.go):
+// none on Windows, whose waits nothing interrupts (signalmodule_windows.go
+// has no interruption of a wait). The interrupt is raised when the wait
+// returns.
+type cancelHub struct{}
+
+func (h *cancelHub) init(ts *ThreadState) {}
+
+func (h *cancelHub) wake() {}
+
+func (h *cancelHub) close() {}

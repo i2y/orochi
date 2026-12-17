@@ -160,7 +160,7 @@ func sock_timeo(fd int, opt int) int {
 // that e interrupts (see the top of the file): the number of bytes, or -1
 // with ts.errno set.
 func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags int) int) int {
-	if e.state == nil {
+	if e.none() {
 		return call(flags)
 	}
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLIN, opt: unix.SO_RCVTIMEO}
@@ -185,7 +185,7 @@ func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags
 // e interrupts (see the top of the file): it returns 0 when the accept may
 // go on, or -1 with ts.errno set as the accept's would be.
 func sock_accept_wait(ts *ThreadState, e eintr, fd int) int {
-	if e.state == nil {
+	if e.none() {
 		return 0
 	}
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLIN}
@@ -226,7 +226,7 @@ func sock_send_fails_now(fd int) bool {
 // sends n bytes from off: the number of bytes sent, or -1 with ts.errno
 // set. ancillary says that the send has ancillary data.
 func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, flags int, ancillary bool, call func(off, n, flags int) int) int {
-	if e.state == nil {
+	if e.none() {
 		return call(0, size, flags)
 	}
 	fd := get_sock_fd(s)
