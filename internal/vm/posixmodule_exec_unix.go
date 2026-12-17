@@ -54,9 +54,6 @@
 //     Other goroutines may run Go code meanwhile, as other threads of
 //     CPython run C code: they see the actions that posix_exec gives for
 //     as long as execve takes.
-//   - CPython refuses exec in an isolated subinterpreter
-//     (Py_RTFLAGS_EXEC); orochi's interpreters have no such flags and may
-//     all exec, as CPython's main interpreter may.
 //   - System. CPython calls the C library's system(3), which ignores
 //     SIGINT and SIGQUIT (through sigaction, for the process) and blocks
 //     SIGCHLD (in the calling thread) while it waits for /bin/sh -c
@@ -206,7 +203,12 @@ func os_execv_impl(ts *ThreadState, module Value, path *path_t, argv Value) Valu
 	var argvlist []string
 	var argc int
 
-	// orochi: no Py_RTFLAGS_EXEC (see the top of the file).
+	interp := ts.interp
+	if !_PyInterpreterState_HasFeature(interp, Py_RTFLAGS_EXEC) {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"exec not supported for isolated subinterpreters")
+		return NULL
+	}
 
 	/* execv has two arguments: (path, argv), where
 	   argv is a list or tuple of strings. */
@@ -255,7 +257,12 @@ func os_execve_impl(ts *ThreadState, module Value, path *path_t, argv Value, env
 	var envlist []string
 	var argc, envc int
 
-	// orochi: no Py_RTFLAGS_EXEC (see the top of the file).
+	interp := ts.interp
+	if !_PyInterpreterState_HasFeature(interp, Py_RTFLAGS_EXEC) {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"exec not supported for isolated subinterpreters")
+		return NULL
+	}
 
 	/* execve has three arguments: (path, argv, env), where
 	   argv is a list or tuple of strings and env is a dictionary

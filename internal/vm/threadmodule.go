@@ -74,11 +74,6 @@
 //     branches of Windows (SetThreadDescription and GetThreadDescription,
 //     names of UTF-16 code units) are left out: there the names are kept
 //     as elsewhere.
-//   - The interpreter has no feature flags (interp->feature_flags): a run's
-//     interpreter is a main interpreter (pylifecycle.go), whose
-//     configuration allows threads and daemon threads (Py_RTFLAGS_THREADS,
-//     Py_RTFLAGS_DAEMON_THREADS), so daemon_threads_allowed returns True and
-//     do_start_new_thread's check passes.
 
 package vm
 
@@ -1576,9 +1571,12 @@ func clear_locals(ts *ThreadState, locals_and_key, dummyweakref Value) Value {
 /* Module functions */
 
 func thread_daemon_threads_allowed(ts *ThreadState, module Value) Value {
-	// orochi: interp->feature_flags & Py_RTFLAGS_DAEMON_THREADS: a main
-	// interpreter allows daemon threads (see the top of the file).
-	return Py_True
+	interp := ts.interp
+	if interp.featureFlags&Py_RTFLAGS_DAEMON_THREADS != 0 {
+		return Py_True
+	} else {
+		return Py_False
+	}
 }
 
 const daemon_threads_allowed_doc = "daemon_threads_allowed($module, /)\n" +
@@ -1590,8 +1588,11 @@ const daemon_threads_allowed_doc = "daemon_threads_allowed($module, /)\n" +
 func do_start_new_thread(ts *ThreadState, state *thread_module_state, func_ Value, args *TupleObject,
 	kwargs *DictObject, handle *ThreadHandle, daemon int) int {
 	interp := ts.interp
-	// orochi: _PyInterpreterState_HasFeature(interp, Py_RTFLAGS_THREADS)
-	// holds for a main interpreter (see the top of the file).
+	if !_PyInterpreterState_HasFeature(interp, Py_RTFLAGS_THREADS) {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"thread is not supported for isolated subinterpreters")
+		return -1
+	}
 	if _PyInterpreterState_GetFinalizing(interp) != nil {
 		PyErr_SetString(ts, PyExc_PythonFinalizationError,
 			"can't create new thread at interpreter shutdown")

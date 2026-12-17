@@ -14,10 +14,11 @@
 //     allocate and lock; it reads /dev/fd or /proc/self/fd with the
 //     kernel's directory entries itself.
 //   - preexec_fn cannot run there (it would call back into Python), so
-//     fork_exec rejects it before forking with the RuntimeError CPython
-//     uses within subinterpreters. CPython's PyGC_Disable/Enable,
-//     PyOS_BeforeFork, PyOS_AfterFork_Child/Parent and the call of
-//     preexec_fn in the child are gone with it.
+//     fork_exec rejects it before forking, in the main interpreter too,
+//     with the RuntimeError that CPython raises within subinterpreters.
+//     CPython's PyGC_Disable/Enable, PyOS_BeforeFork,
+//     PyOS_AfterFork_Child/Parent and the call of preexec_fn in the child
+//     are gone with it.
 //   - Linux's vfork path is not used: the child always comes from fork
 //     (clone(SIGCHLD) on linux). vfork is an optimization here because
 //     the child never runs Python; pthread_sigmask is not needed for it.
@@ -549,9 +550,21 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 	uid_object Value, child_umask int,
 	preexec_fn Value) Value {
 
+	interp := ts.interp
+	if !Is(preexec_fn, Py_None) &&
+		_PyInterpreterState_GetFinalizing(interp) != nil {
+		PyErr_SetString(ts, PyExc_PythonFinalizationError,
+			"preexec_fn not supported at interpreter shutdown")
+		return NULL
+	}
+	if !Is(preexec_fn, Py_None) && interp != PyInterpreterState_Main(interp.runtime) {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"preexec_fn not supported within subinterpreters")
+		return NULL
+	}
 	// orochi: preexec_fn cannot call back into Python in a child of the
-	// multithreaded Go runtime. Reject it before forking, as CPython does
-	// within subinterpreters.
+	// multithreaded Go runtime. Reject it before forking in the main
+	// interpreter too, as CPython does within subinterpreters.
 	if !Is(preexec_fn, Py_None) {
 		PyErr_SetString(ts, PyExc_RuntimeError,
 			"preexec_fn not supported within subinterpreters")

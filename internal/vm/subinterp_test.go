@@ -392,6 +392,88 @@ assert _imp._override_multi_interp_extensions_check(0) == -1
 	_PyThreadState_Swap(runtime, nil, main)
 }
 
+// TestSubinterpFeatures checks what the configuration of a subinterpreter
+// allows (its feature flags): threads (do_start_new_thread), daemon
+// threads (_thread.daemon_threads_allowed, which threading checks), exec
+// (os.execv and os.execve) and preexec_fn (_posixsubprocess.fork_exec,
+// which no subinterpreter allows).
+func TestSubinterpFeatures(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	noThreads := _PyInterpreterConfig_INIT()
+	noThreads.AllowThreads = 0
+	for _, c := range []struct {
+		name   string
+		config PyInterpreterConfig
+		want   map[string]string
+	}{
+		{"isolated", _PyInterpreterConfig_INIT(), map[string]string{
+			"daemon_threads_allowed": "False",
+			"thread":                 "",
+			"daemon":                 "RuntimeError: daemon threads are disabled in this (sub)interpreter",
+			"execv":                  "RuntimeError: exec not supported for isolated subinterpreters",
+			"execve":                 "RuntimeError: exec not supported for isolated subinterpreters",
+			"preexec_fn":             "RuntimeError: preexec_fn not supported within subinterpreters",
+		}},
+		{"without threads", noThreads, map[string]string{
+			"daemon_threads_allowed": "False",
+			"thread":                 "RuntimeError: thread is not supported for isolated subinterpreters",
+			"daemon":                 "RuntimeError: daemon threads are disabled in this (sub)interpreter",
+			"start_new_thread":       "RuntimeError: thread is not supported for isolated subinterpreters",
+		}},
+		{"legacy", _PyInterpreterConfig_LEGACY_INIT(), map[string]string{
+			"daemon_threads_allowed": "True",
+			"thread":                 "",
+			"daemon":                 "",
+			"start_new_thread":       "",
+			"execv":                  "ValueError: execv() arg 2 must not be empty",
+			"execve":                 "ValueError: execve: argv must not be empty",
+			"preexec_fn":             "RuntimeError: preexec_fn not supported within subinterpreters",
+		}},
+	} {
+		sub := newSubinterp(t, main, c.config)
+		if e := subinterpExec(sub, `
+import _thread, os, subprocess, sys, threading
+def call(f, *args, **kwargs):
+    try:
+        f(*args, **kwargs)
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    return ""
+def run_thread(daemon):
+    th = threading.Thread(target=lambda: None, daemon=daemon)
+    th.start()
+    th.join()
+def start_new_thread():
+    done = _thread.allocate_lock()
+    done.acquire()
+    _thread.start_new_thread(done.release, ())
+    done.acquire()
+results = {
+    "daemon_threads_allowed": str(_thread.daemon_threads_allowed()),
+    "thread": call(run_thread, False),
+    "daemon": call(run_thread, True),
+    "start_new_thread": call(start_new_thread),
+    "execv": call(os.execv, "/bin/true", []),
+    "execve": call(os.execve, "/bin/true", [], {}),
+    "preexec_fn": call(subprocess.run, ["/bin/true"], preexec_fn=lambda: None),
+}
+`); e != "" {
+			t.Fatalf("%s: %s", c.name, e)
+		}
+		for key, want := range c.want {
+			if got := subinterpEval(t, sub, fmt.Sprintf("results[%q]", key)); got != want {
+				t.Errorf("%s: %s: %q, want %q", c.name, key, got, want)
+			}
+		}
+		Py_EndInterpreter(sub)
+		_PyThreadState_Swap(runtime, nil, main)
+	}
+	if got := subinterpEval(t, main, "__import__('_thread').daemon_threads_allowed()"); got != "True" {
+		t.Errorf("the main interpreter: daemon_threads_allowed() is %s", got)
+	}
+}
+
 // TestSubinterpConcurrent runs subinterpreters at once on goroutines of
 // their own, each with its own GIL, or all with the main interpreter's.
 func TestSubinterpConcurrent(t *testing.T) {
