@@ -54,6 +54,12 @@ type Interpreter struct {
 	// lives as long as its interpreter either way.
 	sreState *_sremodulestate
 
+	// decimalState and pickleState are the states of the _decimal and
+	// _pickle modules (decimalmodule.go, picklemodule.go), made when first
+	// needed, which live as long as their interpreter.
+	decimalState *decimalState
+	pickleState  *PickleState
+
 	// codeVersion counts the code objects made (CPython's
 	// func_state.next_version is per function; code versions number the
 	// code objects for caches).

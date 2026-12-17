@@ -14,10 +14,6 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
-	"weak"
-
 	"github.com/i2y/orochi/internal/mpdec"
 )
 
@@ -123,39 +119,23 @@ func PyDecSignalDict_Check(v Value) bool {
 	return PyObject_TypeCheck(v, &PyDecSignalDictMixin_Type)
 }
 
-// decimalStates maps each interpreter to the state of its _decimal module.
-var decimalStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*decimalState
-}
-
+// decimal_get_state returns the state of the _decimal module of the
+// interpreter of ts, making it the first time it is needed.
 func decimal_get_state(ts *ThreadState) *decimalState {
 	interp := ts.interp
-	key := weak.Make(interp)
-	decimalStates.Lock()
-	state := decimalStates.m[key]
-	decimalStates.Unlock()
-	if state != nil {
+	if state := interp.decimalState; state != nil {
 		return state
 	}
-	state = makeDecimalState(ts)
+	state := makeDecimalState(ts)
 	if state == nil {
 		panic("orochi: cannot make decimal state: " + formatExceptionForPanic(ts))
 	}
-	decimalStates.Lock()
-	defer decimalStates.Unlock()
-	if prev := decimalStates.m[key]; prev != nil {
+	// Making the state runs Python code, which may let another thread
+	// make it first.
+	if prev := interp.decimalState; prev != nil {
 		return prev
 	}
-	if decimalStates.m == nil {
-		decimalStates.m = make(map[weak.Pointer[Interpreter]]*decimalState)
-	}
-	decimalStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		decimalStates.Lock()
-		delete(decimalStates.m, key)
-		decimalStates.Unlock()
-	}, key)
+	interp.decimalState = state
 	return state
 }
 

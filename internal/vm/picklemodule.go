@@ -44,12 +44,10 @@
 package vm
 
 import (
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
-	"weak"
 )
 
 /* pickle accelerator C extensor: _pickle module. */
@@ -222,13 +220,6 @@ type PickleState struct {
 	UnpicklerMemoProxyType Value
 }
 
-// pickleStates maps each interpreter to the state of its _pickle module
-// (orochi: see the header).
-var pickleStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*PickleState
-}
-
 // _pickle_initState is _Pickle_InitState: it fills the tables of the
 // state from copyreg, _compat_pickle, codecs and functools. It returns
 // false with an exception set on failure.
@@ -354,14 +345,10 @@ func _pickle_initState(ts *ThreadState, st *PickleState) bool {
 // _pickle_exec makes in C. orochi: see the header.
 func _pickle_get_state(ts *ThreadState) *PickleState {
 	interp := ts.interp
-	key := weak.Make(interp)
-	pickleStates.Lock()
-	state := pickleStates.m[key]
-	pickleStates.Unlock()
-	if state != nil {
+	if state := interp.pickleState; state != nil {
 		return state
 	}
-	state = &PickleState{
+	state := &PickleState{
 		Pickler_Type:           typeValue(&PyPickler_Type),
 		Unpickler_Type:         typeValue(&PyUnpickler_Type),
 		PicklerMemoProxyType:   typeValue(&PyPicklerMemoProxy_Type),
@@ -382,21 +369,11 @@ func _pickle_get_state(ts *ThreadState) *PickleState {
 		panic("orochi: cannot make _pickle.UnpicklingError: " + formatExceptionForPanic(ts))
 	}
 
-	pickleStates.Lock()
-	defer pickleStates.Unlock()
-	if prev := pickleStates.m[key]; prev != nil {
+	if prev := interp.pickleState; prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if pickleStates.m == nil {
-		pickleStates.m = make(map[weak.Pointer[Interpreter]]*PickleState)
-	}
-	pickleStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		pickleStates.Lock()
-		delete(pickleStates.m, key)
-		pickleStates.Unlock()
-	}, key)
+	interp.pickleState = state
 	return state
 }
 
