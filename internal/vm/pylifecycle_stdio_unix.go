@@ -12,16 +12,24 @@ import (
 	"os"
 )
 
-// stdioIOModule imports the io module for init_sys_streams.
-func stdioIOModule(ts *ThreadState) Value {
-	ioModule := PyImport_ImportModule(ts, "io")
-	if ioModule.IsNULL() {
+// stdioIOModule imports the _io module for init_sys_streams, as
+// CPython's does: the start-up does not import the io module.
+//
+// orochi: when config gives a standard stream that create_stdio wraps in
+// a stdioRawIO (stdioEmbedded), the io module is imported too, to
+// register stdioRawIO with io.RawIOBase: like FileIO, which io.py
+// registers there, it implements the binary raw stream interface but has
+// no Python subclass of the ABC.
+func stdioIOModule(ts *ThreadState, config *PyConfig) Value {
+	ioModule := PyImport_ImportModule(ts, "_io")
+	if ioModule.IsNULL() || !stdioEmbedded(config) {
+		return ioModule
+	}
+	pyIO := PyImport_ImportModule(ts, "io")
+	if pyIO.IsNULL() {
 		return NULL
 	}
-	// orochi: FileIO is registered with io.RawIOBase in io.py. Register
-	// the embedded streams' raw type too: like FileIO, it implements the
-	// binary raw stream interface but has no Python subclass of the ABC.
-	rawIOBase := PyObject_GetAttr(ts, ioModule, _Py_ID.RawIOBase.value())
+	rawIOBase := PyObject_GetAttr(ts, pyIO, _Py_ID.RawIOBase.value())
 	if rawIOBase.IsNULL() {
 		return NULL
 	}
@@ -29,6 +37,18 @@ func stdioIOModule(ts *ThreadState) Value {
 		return NULL
 	}
 	return ioModule
+}
+
+// stdioEmbedded reports whether a standard stream of config is a Go
+// reader or writer other than an *os.File, which create_stdio wraps in a
+// stdioRawIO.
+func stdioEmbedded(config *PyConfig) bool {
+	for _, f := range []any{readerOrNil(config.Stdin), writerOrNil(config.Stdout), writerOrNil(config.Stderr)} {
+		if _, ok := f.(*os.File); f != nil && !ok {
+			return true
+		}
+	}
+	return false
 }
 
 // create_stdio returns the standard stream name ("<stdin>", "<stdout>"

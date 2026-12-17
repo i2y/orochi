@@ -6,8 +6,8 @@
 
 package vm
 
-// stdioIOModule stands for the io module where there is none.
-func stdioIOModule(ts *ThreadState) Value { return Py_None }
+// stdioIOModule stands for the _io module where there is none.
+func stdioIOModule(ts *ThreadState, config *PyConfig) Value { return Py_None }
 
 // create_stdio returns the standard stream name, for writing when
 // write_mode is set, with encoding and errors.

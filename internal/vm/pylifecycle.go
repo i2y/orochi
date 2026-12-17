@@ -1967,7 +1967,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 		}
 	}
 
-	ioModule := stdioIOModule(tstate)
+	ioModule := stdioIOModule(tstate, config)
 	if ioModule.IsNULL() {
 		goto error
 	}

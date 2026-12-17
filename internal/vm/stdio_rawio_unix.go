@@ -6,10 +6,11 @@
 // _io.BufferedReader or _io.BufferedWriter and _io.TextIOWrapper.
 //
 // orochi: CPython's standard streams always have a file descriptor and
-// their raw stream is _io.FileIO. This type is the duck-typed raw stream
-// for orochi's embedded streams, which have none. It is not a subclass
-// of _io.RawIOBase, though it implements the methods the buffered and
-// text layers use itself.
+// their raw stream is _io.FileIO. This type is the raw stream for
+// orochi's embedded streams, which have none. Like FileIO, it is a
+// subclass of _io._RawIOBase that implements the methods the buffered
+// and text layers use itself, and io.RawIOBase knows it by registration
+// (stdioIOModule).
 
 package vm
 
