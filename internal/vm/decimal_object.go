@@ -117,7 +117,13 @@ func PyDecType_FromUnicode(ts *ThreadState, typ *TypeObject, u Value, context Va
 	return PyDecType_FromCString(ts, typ, decNumericAsASCII(u, false, false), context)
 }
 
+// mpdFromPythonLong is the conversion of dec_from_long: an int that
+// PyLong_Export gives as a value, one that fits in an int64, is set with
+// mpd_qset_i64, and any other from its digits.
 func mpdFromPythonLong(v Value, ctx *mpdec.Context, status *uint32) mpdec.Mpd {
+	if small, b := longValue(v); b == nil {
+		return mpdec.QsetI64(small, ctx, status)
+	}
 	x := longBig(v)
 	sign := uint8(mpdec.MPD_POS)
 	abs := x
