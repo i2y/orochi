@@ -13,6 +13,8 @@ Python that someone else wrote (a user, a plugin author, an AI agent) may loop f
 | It reads or writes files, uses the network, or starts programs | `Options.Sandbox` | `PermissionError` |
 | You want to see, or veto, what it does | `Options.Audit` | your error, raised as an exception |
 
+Interpreters that the code starts itself, with `concurrent.interpreters`, keep every one of these controls.
+
 ## All of them together
 
 ```go
@@ -128,7 +130,7 @@ Know the limits before you rely on them:
 
 - **Your Go functions.** The sandbox checks orochi's own code. A host function that you give to Python can do anything that Go can, so check its arguments yourself.
 - **Amounts of resources.** The sandbox decides *which* files and hosts, not *how much*: disk space, the number of connections or threads.
-- **Stack depth in Go.** Only Python's recursion limit bounds recursion. A budget for stack depth is on the [roadmap](../project/roadmap.md).
+- **Stack depth in Go.** orochi raises `RecursionError` where CPython guards its C stack, but the depth of Go's stack has no budget of its own yet. One is on the [roadmap](../project/roadmap.md).
 - **Windows** has no sandbox yet.
 
 !!! tip "For code that may be hostile"
