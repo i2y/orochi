@@ -466,6 +466,11 @@ type ThreadState struct {
 	stepsOtherLimit int64
 	stepsCollector  int
 	stepsErr        error
+
+	// sandboxPins are the descriptors that the AF_UNIX address of a
+	// socket call names while it runs, in a sandbox (sandbox_unix.go's
+	// UnixAddr): the call's caller closes them (sandboxUnpin).
+	sandboxPins []int
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

@@ -14,7 +14,6 @@ import (
 	"math"
 	"math/big"
 	"net"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -858,8 +857,13 @@ func sslTestDecodeCert(ts *ThreadState, path string) Value {
 	if state == nil {
 		return NULL
 	}
-	data, err := os.ReadFile(path)
+	data, err := sandboxReadFile(ts, path)
 	if err != nil {
+		if errno, ok := sandboxErrno(err); ok {
+			// orochi: a denial of the sandbox (sandbox.go).
+			PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, errno, PyUnicode_FromString(path))
+			return NULL
+		}
 		PyErr_SetString(ts, sslErrorType(state, state.PySSLErrorObject), "Can't open file")
 		return NULL
 	}

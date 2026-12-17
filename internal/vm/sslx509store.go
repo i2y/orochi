@@ -118,9 +118,16 @@ type sslBIO struct {
 }
 
 // sslOpenFile is BIO_new_file(path, "r"), or "rb" on Windows: the error
-// is the system error of opening the file.
-func sslOpenFile(path string) (*sslBIO, error) {
-	f, err := os.Open(path)
+// is the system error of opening the file. orochi: sb is the sandbox of
+// the interpreter whose code named the file, or nil (the default paths).
+func sslOpenFile(sb *Sandbox, path string) (*sslBIO, error) {
+	var f *os.File
+	var err error
+	if sb != nil {
+		f, err = sb.openFile(path)
+	} else {
+		f, err = os.Open(path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -974,6 +981,7 @@ type sslByDirEntry struct {
 	dir     string
 	dirType int
 	hashes  map[uint32]int
+	sb      *Sandbox // orochi: the sandbox the files are read in, or nil
 }
 
 // sslX509Store is X509_STORE as _ssl uses it: the object stack, whether a
@@ -1162,7 +1170,13 @@ func (b *sslBIO) errnoOr(err error) error {
 // X509_FILETYPE_PEM): the number of objects added, and the error: an
 // *sslOSSLErr, or the system error of opening or reading the file.
 func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
-	in, err := sslOpenFile(file)
+	return st.loadCertCRLFileSandboxLocked(nil, file)
+}
+
+// loadCertCRLFileSandboxLocked is loadCertCRLFileLocked of a file that the
+// code of an interpreter with the sandbox sb names (nil for none).
+func (st *sslX509Store) loadCertCRLFileSandboxLocked(sb *Sandbox, file string) (int, error) {
+	in, err := sslOpenFile(sb, file)
 	if err != nil {
 		return 0, err
 	}
@@ -1190,8 +1204,8 @@ func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
 
 // loadCertFileLocked is X509_load_cert_file_ex(ctx, file,
 // X509_FILETYPE_PEM), which the directory lookup uses.
-func (st *sslX509Store) loadCertFileLocked(file string) int {
-	in, err := sslOpenFile(file)
+func (st *sslX509Store) loadCertFileLocked(sb *Sandbox, file string) int {
+	in, err := sslOpenFile(sb, file)
 	if err != nil {
 		return 0
 	}
@@ -1212,8 +1226,8 @@ func (st *sslX509Store) loadCertFileLocked(file string) int {
 }
 
 // loadCRLFileLocked is X509_load_crl_file(ctx, file, X509_FILETYPE_PEM).
-func (st *sslX509Store) loadCRLFileLocked(file string) int {
-	in, err := sslOpenFile(file)
+func (st *sslX509Store) loadCRLFileLocked(sb *Sandbox, file string) int {
+	in, err := sslOpenFile(sb, file)
 	if err != nil {
 		return 0
 	}
@@ -1243,6 +1257,13 @@ func sslListSeparator() byte {
 
 // addCertDirLocked is add_cert_dir.
 func (st *sslX509Store) addCertDirLocked(dir string, typ int) error {
+	return st.addCertDirSandboxLocked(dir, typ, nil)
+}
+
+// addCertDirSandboxLocked is addCertDirLocked of directories that the code
+// of an interpreter with the sandbox sb names (nil for none): the lookups
+// read their files in the sandbox.
+func (st *sslX509Store) addCertDirSandboxLocked(dir string, typ int, sb *Sandbox) error {
 	if dir == "" || dir[0] == 0 {
 		return errX509InvalidDir
 	}
@@ -1264,16 +1285,16 @@ func (st *sslX509Store) addCertDirLocked(dir string, typ int) error {
 		if dup {
 			continue
 		}
-		st.dirs = append(st.dirs, &sslByDirEntry{dir: d, dirType: 1, hashes: map[uint32]int{}})
+		st.dirs = append(st.dirs, &sslByDirEntry{dir: d, dirType: 1, hashes: map[uint32]int{}, sb: sb})
 	}
 	return nil
 }
 
 // addDirLookupLocked is X509_STORE_add_lookup(store, X509_LOOKUP_hash_dir())
 // followed by X509_LOOKUP_add_dir(lookup, dir, X509_FILETYPE_PEM).
-func (st *sslX509Store) addDirLookupLocked(dir string) error {
+func (st *sslX509Store) addDirLookupLocked(dir string, sb *Sandbox) error {
 	st.hasDir = true
-	return st.addCertDirLocked(dir, 1)
+	return st.addCertDirSandboxLocked(dir, 1, sb)
 }
 
 // dirGetBySubjectLocked is get_cert_by_subject_ex of the directory lookup.
@@ -1297,19 +1318,31 @@ func (st *sslX509Store) dirGetBySubjectLocked(typ int, name []byte) *sslX509Obje
 		}
 		for {
 			path := ent.dir + "/" + sslHex8(h) + "." + postfix + strconv.Itoa(k)
-			if _, err := os.Lstat(path); err != nil {
-				break /* file does not exist, not even a symlink */
-			}
-			if runtime.GOOS != "windows" {
-				if _, err := os.Stat(path); err != nil {
+			if ent.sb != nil {
+				// orochi: the files of a directory of the code of a
+				// sandboxed interpreter are read in its sandbox.
+				if ent.sb.exists(path, false) != nil {
+					break
+				}
+				if ent.sb.exists(path, true) != nil {
 					k++
-					continue /* symlink is broken: following it went wrong */
+					continue
+				}
+			} else {
+				if _, err := os.Lstat(path); err != nil {
+					break /* file does not exist, not even a symlink */
+				}
+				if runtime.GOOS != "windows" {
+					if _, err := os.Stat(path); err != nil {
+						k++
+						continue /* symlink is broken: following it went wrong */
+					}
 				}
 			}
 			if typ == x509LUX509 {
-				st.loadCertFileLocked(path)
+				st.loadCertFileLocked(ent.sb, path)
 			} else {
-				st.loadCRLFileLocked(path)
+				st.loadCRLFileLocked(ent.sb, path)
 			}
 			/* gracefully skip found file if cert/CRL fails to load. */
 			k++

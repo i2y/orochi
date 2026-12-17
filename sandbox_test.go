@@ -2,14 +2,25 @@ package orochi
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/i2y/orochi/stdlib"
 )
@@ -684,4 +695,231 @@ for k in range(50):
 			t.Error(err)
 		}
 	}
+}
+
+// TestSandboxNet checks the rules of the network with servers of the test
+// on the loopback interface.
+func TestSandboxNet(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "hello from "+r.URL.Path)
+	}))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	otherPort := other.Addr().(*net.TCPAddr).Port
+	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	udpPort := udp.LocalAddr().(*net.UDPAddr).Port
+
+	got := runSandboxed(t, Sandbox{Net: []string{
+		fmt.Sprintf("127.0.0.1:%d", port),
+		fmt.Sprintf("127.0.0.1:%d", udpPort),
+		"localhost:1",
+		"::1",
+	}}, nil, map[string]string{"PORT": fmt.Sprint(port), "OTHER": fmt.Sprint(otherPort), "UDP": fmt.Sprint(udpPort)}, `
+import socket, urllib.request
+PORT, OTHER, UDP = int(PORT), int(OTHER), int(UDP)
+def conn(host, port):
+    with socket.socket() as s:
+        s.settimeout(5)
+        s.connect((host, port))
+        return True
+t('family inet6', lambda: socket.socket(socket.AF_INET6).close())
+t('family unix', lambda: socket.socket(socket.AF_UNIX).close())
+t('family other', socket.socket, 32 if sys.platform == 'darwin' else 16, socket.SOCK_DGRAM)
+t('socketpair', lambda: [s.close() for s in socket.socketpair()])
+t('connect', conn, '127.0.0.1', PORT)
+t('connect other port', conn, '127.0.0.1', OTHER)
+t('connect_ex other', lambda: socket.socket().connect_ex(('127.0.0.1', OTHER)))
+t('urlopen', lambda: urllib.request.urlopen('http://127.0.0.1:%d/x' % PORT, timeout=5).read())
+t('urlopen other', lambda: urllib.request.urlopen('http://127.0.0.1:%d/x' % OTHER, timeout=5).read())
+t('resolve denied', socket.getaddrinfo, 'example.com', 80)
+t('gethostbyname denied', socket.gethostbyname, 'example.com')
+t('gethostbyname_ex denied', socket.gethostbyname_ex, 'example.com')
+t('connect name denied', conn, 'example.com', 80)
+t('resolve numeric', lambda: socket.getaddrinfo('10.1.2.3', 80, type=socket.SOCK_STREAM)[0][4])
+t('resolve allowed', lambda: '127.0.0.1' in {a[4][0] for a in socket.getaddrinfo('localhost', 1)})
+t('learned other port', conn, '127.0.0.1', OTHER)
+t('learned port', lambda: socket.socket().connect_ex(('127.0.0.1', 1)) != 0)
+t('bind port 0', lambda: socket.socket(socket.AF_INET6).bind(('::1', 0)))
+t('bind port 0 needs any port', lambda: socket.socket().bind(('127.0.0.1', 0)))
+t('bind wildcard', lambda: socket.socket().bind(('', 0)))
+def udp(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        return s.sendto(b'x', ('127.0.0.1', port))
+t('sendto', udp, UDP)
+t('sendto other', udp, OTHER)
+def sendmsg(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        return s.sendmsg([b'x'], [], 0, ('127.0.0.1', port))
+t('sendmsg', sendmsg, UDP)
+t('sendmsg other', sendmsg, OTHER)
+t('gethostbyaddr', socket.gethostbyaddr, '10.1.2.3')
+t('getnameinfo numeric', socket.getnameinfo, ('10.1.2.3', 80), socket.NI_NUMERICHOST | socket.NI_NUMERICSERV)
+t('getnameinfo', socket.getnameinfo, ('10.1.2.3', 80), socket.NI_NUMERICSERV)
+t('sethostname', socket.sethostname, 'x')
+t('gethostname', lambda: bool(socket.gethostname()))
+`)
+	checkLines(t, got, `
+		family inet6: ok None
+		family unix: ok None
+		family other: PermissionError 1
+		socketpair: ok [None, None]
+		connect: ok True
+		connect other port: PermissionError 13
+		connect_ex other: PermissionError 13
+		urlopen: ok b'hello from /x'
+		urlopen other: URLError
+		resolve denied: PermissionError 13
+		gethostbyname denied: PermissionError 13
+		gethostbyname_ex denied: PermissionError 13
+		connect name denied: PermissionError 13
+		resolve numeric: ok ('10.1.2.3', 80)
+		resolve allowed: ok True
+		learned other port: PermissionError 13
+		learned port: ok True
+		bind port 0: ok None
+		bind port 0 needs any port: PermissionError 13
+		bind wildcard: PermissionError 13
+		sendto: ok 1
+		sendto other: PermissionError 13
+		sendmsg: ok 1
+		sendmsg other: PermissionError 13
+		gethostbyaddr: PermissionError 13
+		getnameinfo numeric: ok ('10.1.2.3', '80')
+		getnameinfo: PermissionError 13
+		sethostname: PermissionError 1
+		gethostname: ok True
+	`)
+}
+
+// TestSandboxUnixSockets checks AF_UNIX sockets: their paths need a Write
+// entry.
+func TestSandboxUnixSockets(t *testing.T) {
+	// The path of an AF_UNIX socket is short: a directory of its own.
+	dir, err := os.MkdirTemp("", "sb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	rw, ro, out := filepath.Join(dir, "rw"), filepath.Join(dir, "ro"), filepath.Join(dir, "out")
+	for _, d := range []string{rw, ro, out} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := net.Listen("unix", filepath.Join(out, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := os.Symlink(filepath.Join(out, "s"), filepath.Join(rw, "link-out")); err != nil {
+		t.Fatal(err)
+	}
+	got := runSandboxed(t, Sandbox{Read: []string{ro}, Write: []string{rw}}, nil,
+		map[string]string{"RW": rw, "RO": ro, "OUT": out}, `
+import socket
+def server(path):
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(path)
+    s.listen()
+    return s
+def client(path):
+    with socket.socket(socket.AF_UNIX) as c:
+        c.connect(path)
+        return True
+t('bind rw', lambda: server(RW + '/s').getsockname())
+t('connect rw', client, RW + '/s')
+t('bind ro', server, RO + '/s')
+t('bind out', server, OUT + '/s2')
+t('connect out', client, OUT + '/s')
+t('connect via link', client, RW + '/link-out')
+t('connect missing', client, RW + '/missing')
+t('abstract', lambda: socket.socket(socket.AF_UNIX).bind('\0x'))
+`)
+	checkLines(t, got, fmt.Sprintf(`
+		bind rw: ok %s
+		connect rw: ok True
+		bind ro: PermissionError 13
+		bind out: PermissionError 13
+		connect out: PermissionError 13
+		connect via link: PermissionError 13
+		connect missing: FileNotFoundError 2
+		abstract: PermissionError 1
+	`, pyRepr(filepath.Join(rw, "s"))))
+}
+
+// TestSandboxTLSFiles checks the files of ssl: their paths need a Read
+// entry (keylog_filename a Write entry).
+func TestSandboxTLSFiles(t *testing.T) {
+	ro, rw, out := sandboxDirs(t)
+	cert := testCertPEM(t)
+	for _, d := range []string{ro, out} {
+		if err := os.WriteFile(filepath.Join(d, "ca.pem"), cert, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := runSandboxed(t, Sandbox{Read: []string{ro}, Write: []string{rw}}, nil,
+		map[string]string{"RO": ro, "RW": rw, "OUT": out}, `
+import ssl
+def ctx():
+    return ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+t('cafile', lambda: ctx().load_verify_locations(cafile=RO + '/ca.pem'))
+t('cafile out', lambda: ctx().load_verify_locations(cafile=OUT + '/ca.pem'))
+t('capath', lambda: ctx().load_verify_locations(capath=RO))
+t('capath out', lambda: ctx().load_verify_locations(capath=OUT))
+t('cert chain out', lambda: ctx().load_cert_chain(OUT + '/ca.pem'))
+t('dh params out', lambda: ctx().load_dh_params(OUT + '/ca.pem'))
+t('decode out', ssl._ssl._test_decode_cert, OUT + '/ca.pem')
+t('decode', lambda: ssl._ssl._test_decode_cert(RO + '/ca.pem')['subject'])
+def keylog(path):
+    c = ctx()
+    c.keylog_filename = path
+t('keylog ro', keylog, RO + '/keys')
+t('keylog rw', keylog, RW + '/keys')
+t('default paths', lambda: ctx().set_default_verify_paths())
+t('default context', lambda: ssl.create_default_context().cert_store_stats()['x509_ca'] >= 0)
+`)
+	checkLines(t, got, `
+		cafile: ok None
+		cafile out: PermissionError 13
+		capath: ok None
+		capath out: PermissionError 13
+		cert chain out: PermissionError 13
+		dh params out: PermissionError 13
+		decode out: PermissionError 13
+		decode: ok ((('commonName', 'orochi sandbox test'),),)
+		keylog ro: PermissionError 13
+		keylog rw: ok None
+		default paths: ok None
+		default context: ok True
+	`)
+}
+
+// testCertPEM returns a self-signed certificate in PEM form.
+func testCertPEM(t *testing.T) []byte {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "orochi sandbox test"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }

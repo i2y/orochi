@@ -12,6 +12,7 @@
 package vm
 
 import (
+	"net/netip"
 	"runtime"
 	"strconv"
 	"sync/atomic"
@@ -213,6 +214,9 @@ func socket_gethostbyname_ex(ts *ThreadState, self Value, args *TupleObject) Val
 		h, herr = libc_gethostbyname(ts, name)
 		netdb_lock.Unlock()
 		PyEval_RestoreThread(_save)
+		if sb := ts.interp.sandbox; sb != nil && herr == 0 {
+			sb.Learn(name, sandbox_hostent_addrs(h))
+		}
 		ret = gethost_common(ts, state, h, herr, &addr, int(unsafe.Sizeof(addr)), sockaddr_family(&addr))
 	}
 finally:
@@ -248,6 +252,14 @@ func socket_gethostbyaddr(ts *ThreadState, self Value, args *TupleObject) Value 
 	default:
 		PyErr_SetString(ts, PyExc_OSError, "unsupported address family")
 		goto finally
+	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: the lookup of the name reaches the network
+		// (sandbox_net.go).
+		if a, ok := netip.AddrFromSlice(ap); !ok || !sb.AllowsAddrLookup(a) {
+			sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(ip_num))
+			goto finally
+		}
 	}
 	{
 		_save := PyEval_SaveThread(ts)
@@ -632,6 +644,11 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 		hobj, pobj, family, socktype, protocol) < 0 {
 		goto err
 	}
+	if sb := ts.interp.sandbox; sb != nil && !hptr.isNULL() && flags&AI_NUMERICHOST == 0 && !sb.AllowsName(hptr.s) {
+		// orochi: the resolution reaches the network (sandbox_net.go).
+		sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(hptr.s))
+		goto err
+	}
 
 	hints.ai_family = family
 	hints.ai_socktype = socktype
@@ -647,6 +664,9 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 		state := get_module_state(self)
 		set_gaierror(ts, state, error)
 		goto err
+	}
+	if sb := ts.interp.sandbox; sb != nil && !hptr.isNULL() {
+		sb.Learn(hptr.s, sandbox_addrinfo_addrs(res0))
 	}
 
 	all = PyList_New(0).value()
@@ -748,6 +768,14 @@ func socket_getnameinfo(ts *ThreadState, self Value, args *TupleObject) Value {
 		sin6 := res[0].ai_addr.in6()
 		sin6.Flowinfo = htonl(flowinfo)
 		sin6.Scope_id = scope_id
+	}
+	if sb := ts.interp.sandbox; sb != nil && flags&NI_NUMERICHOST == 0 {
+		// orochi: the lookup of the name reaches the network
+		// (sandbox_net.go).
+		if a, ok := sandbox_sockaddr_ip(res[0].ai_addr); !ok || !sb.AllowsAddrLookup(a) {
+			sandboxRaise(ts, errSandboxDenied, sa)
+			goto fail
+		}
 	}
 	{
 		_save := PyEval_SaveThread(ts)

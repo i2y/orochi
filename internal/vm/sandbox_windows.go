@@ -4,7 +4,10 @@
 
 package vm
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 // sandboxFiles is the file part of a sandbox; Windows has none.
 type sandboxFiles struct{}
@@ -27,5 +30,13 @@ func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
 // CheckFdChange stands for the check of the sandbox, which Windows does
 // not have.
 func (sb *Sandbox) CheckFdChange(fd int) error {
+	return errors.New("orochi: the sandbox is not implemented on windows")
+}
+
+func (sb *Sandbox) openFile(path string) (*os.File, error) {
+	return nil, errors.New("orochi: the sandbox is not implemented on windows")
+}
+
+func (sb *Sandbox) exists(path string, follow bool) error {
 	return errors.New("orochi: the sandbox is not implemented on windows")
 }

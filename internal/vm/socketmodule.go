@@ -800,6 +800,12 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 	}
 
 	/* perform a name resolution */
+	sb := ts.interp.sandbox
+	if sb != nil && !sb.AllowsName(name) {
+		// orochi: the resolution reaches the network (sandbox_net.go).
+		sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(name))
+		return -1
+	}
 	hints = addrinfo{}
 	hints.ai_family = af
 	_save := PyEval_SaveThread(ts)
@@ -809,6 +815,9 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 		res = nil // no-op, remind us that it is invalid; gh-100795
 		set_gaierror(ts, state, error)
 		return -1
+	}
+	if sb != nil {
+		sb.Learn(name, sandbox_addrinfo_addrs(res[:1]))
 	}
 	if int(res[0].ai_addrlen) < addr_ret_size {
 		addr_ret_size = int(res[0].ai_addrlen)
@@ -1044,6 +1053,22 @@ func containsNUL(s string) bool {
    through len_ret. */
 
 func getsockaddrarg(ts *ThreadState, s *PySocketSockObject, args Value,
+	addrbuf *sock_addr_t, len_ret *int, caller string) int {
+	if ts.interp.sandbox == nil {
+		return getsockaddrarg_parse(ts, s, args, addrbuf, len_ret, caller)
+	}
+	// orochi: in a sandbox, every method that takes an address checks it
+	// here (sandbox_net.go, sandbox_unix.go).
+	sandboxUnpin(ts)
+	if getsockaddrarg_parse(ts, s, args, addrbuf, len_ret, caller) == 0 {
+		return 0
+	}
+	return sandbox_sockaddr(ts, s, args, addrbuf, len_ret, caller)
+}
+
+// getsockaddrarg_parse is getsockaddrarg of C: the address args in the
+// family of s.
+func getsockaddrarg_parse(ts *ThreadState, s *PySocketSockObject, args Value,
 	addrbuf *sock_addr_t, len_ret *int, caller string) int {
 	switch s.sock_family {
 	case unix.AF_UNIX:

@@ -94,6 +94,10 @@ func sslFSPath(ts *ThreadState, v Value, what string) (string, bool) {
 
 // sslGoErrno returns the errno that a Go file error carries.
 func sslGoErrno(err error) int {
+	if errno, ok := sandboxErrno(err); ok {
+		// orochi: a denial of the sandbox (sandbox.go).
+		return errno
+	}
 	errno := int(syscall.EINVAL)
 	var pathErr *os.PathError
 	if errors.As(err, &pathErr) {
@@ -535,14 +539,14 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	if hasKeyfile {
 		keypath = PyBytes_AS_STRING(keyfileBytes)
 	}
-	certData, err := os.ReadFile(certpath)
+	certData, err := sandboxReadFile(ts, certpath)
 	if err != nil {
 		sslRaiseGoOSError(ts, err)
 		return NULL
 	}
 	keyData := certData
 	if hasKeyfile {
-		keyData, err = os.ReadFile(keypath)
+		keyData, err = sandboxReadFile(ts, keypath)
 		if err != nil {
 			sslRaiseGoOSError(ts, err)
 			return NULL
@@ -790,14 +794,32 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 		st := ctx.store
 		st.mu.Lock()
 		var err error
+		sb := ts.interp.sandbox
 		if hasCafile {
 			/* SSL_CTX_load_verify_file: X509_LOOKUP_load_file_ex */
 			st.hasFile = true
-			_, err = st.loadCertCRLFileLocked(PyBytes_AS_STRING(cafileBytes))
+			_, err = st.loadCertCRLFileSandboxLocked(sb, PyBytes_AS_STRING(cafileBytes))
 		}
 		if err == nil && hasCapath {
 			/* SSL_CTX_load_verify_dir: X509_LOOKUP_add_dir */
-			err = st.addDirLookupLocked(PyBytes_AS_STRING(capathBytes))
+			// orochi: in a sandbox, each directory needs a Read entry
+			// now, and its files are read in the sandbox later.
+			if sb != nil {
+				for _, d := range strings.Split(PyBytes_AS_STRING(capathBytes), string(sslListSeparator())) {
+					if d == "" {
+						continue
+					}
+					if e := sb.exists(d, true); e != nil {
+						if _, denied := sandboxErrno(e); denied {
+							err = e
+							break
+						}
+					}
+				}
+			}
+			if err == nil {
+				err = st.addDirLookupLocked(PyBytes_AS_STRING(capathBytes), sb)
+			}
 		}
 		st.mu.Unlock()
 		if err != nil {

@@ -86,3 +86,17 @@ var sbIoctlClasses = map[uint32]int{
 	unix.TIOCSPGRP:  sbFdForbidden,
 	unix.TIOCCONS:   sbFdForbidden,
 }
+
+// sbUnixPin checks the socket name in dirfd for connect: a link is
+// followed in the sandbox (errSymlink). darwin has no descriptor that
+// names a socket: the call names the path (-1).
+func sbUnixPin(dirfd int, name string) (int, error) {
+	var st unix.Stat_t
+	if err := sbRetry(func() error { return unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW) }); err != nil {
+		return -1, err
+	}
+	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+		return -1, sbCheckSymlink(dirfd, name, unix.ELOOP)
+	}
+	return -1, nil
+}

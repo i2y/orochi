@@ -1122,3 +1122,54 @@ func sandboxIoctl(req uint64) int {
 	}
 	return sbFdChange
 }
+
+// UnixAddr checks the AF_UNIX path of a socket call: bind needs a Write
+// entry for the directory that is to hold the socket; connect, sendto and
+// sendmsg need one for the socket, whose links the walk follows in the
+// sandbox. It returns a descriptor of the socket that the call must name
+// instead of path (sbUnixPin, linux), to be closed after the call, or -1
+// when the call names path itself: the kernel resolves path again then,
+// and a link that another process puts in its place in between is not
+// seen (see docs/go-api.md).
+func (sb *Sandbox) UnixAddr(path string, bind bool) (int, error) {
+	pinned := -1
+	flags := sbFollow
+	if bind {
+		flags = 0
+	}
+	err := sb.walk(path, flags, func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		if bind {
+			return nil
+		}
+		fd, err := sbUnixPin(at.dirfd, at.name)
+		if err != nil {
+			return err
+		}
+		pinned = fd
+		return nil
+	})
+	if err != nil && pinned >= 0 {
+		unix.Close(pinned)
+		pinned = -1
+	}
+	return pinned, err
+}
+
+// openFile opens the file at path for reading in the sandbox (a Read
+// entry).
+func (sb *Sandbox) openFile(path string) (*os.File, error) {
+	fd, err := sb.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
+// exists is stat (follow) or lstat of path in the sandbox, for its error.
+func (sb *Sandbox) exists(path string, follow bool) error {
+	var st unix.Stat_t
+	return sb.Stat(path, follow, &st)
+}

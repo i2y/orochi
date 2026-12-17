@@ -151,10 +151,16 @@ func sandboxErrno(err error) (int, bool) {
 
 // sandboxRaise raises the PermissionError of err, a denial of the
 // sandbox, with the file name filename (NULL for none), and returns NULL.
+// Another error of a check (a walk's ENOENT) raises its OSError.
 func sandboxRaise(ts *ThreadState, err error, filename Value) Value {
 	errno, ok := sandboxErrno(err)
 	if !ok {
-		errno = int(syscall.EACCES) | sandboxErrnoFlag
+		var en syscall.Errno
+		if errors.As(err, &en) {
+			errno = int(en)
+		} else {
+			errno = int(syscall.EACCES) | sandboxErrnoFlag
+		}
 	}
 	return PyErr_SetFromErrnoWithFilenameObjects(ts, PyExc_OSError, errno, filename, NULL)
 }

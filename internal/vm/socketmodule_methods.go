@@ -411,6 +411,7 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 /* s.bind(sockaddr) method */
 
 func sock_bind(ts *ThreadState, self, addro Value) Value {
+	defer sandboxUnpin(ts)
 	s := _PySocketSockObject_CAST(self)
 	var addrbuf sock_addr_t
 	var addrlen int
@@ -583,6 +584,7 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 /* s.connect(sockaddr) method */
 
 func sock_connect(ts *ThreadState, self, addro Value) Value {
+	defer sandboxUnpin(ts)
 	s := _PySocketSockObject_CAST(self)
 	var addrbuf sock_addr_t
 	var addrlen int
@@ -609,6 +611,7 @@ func sock_connect(ts *ThreadState, self, addro Value) Value {
 /* s.connect_ex(sockaddr) method */
 
 func sock_connect_ex(ts *ThreadState, self, addro Value) Value {
+	defer sandboxUnpin(ts)
 	s := _PySocketSockObject_CAST(self)
 	var addrbuf sock_addr_t
 	var addrlen int
@@ -1502,6 +1505,7 @@ func sock_sendto_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 /* s.sendto(data, [flags,] sockaddr) method */
 
 func sock_sendto(ts *ThreadState, self Value, args *TupleObject) Value {
+	defer sandboxUnpin(ts)
 	s := _PySocketSockObject_CAST(self)
 
 	var pbuf Py_buffer
@@ -1635,6 +1639,7 @@ func sock_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 /* s.sendmsg(buffers[, ancdata[, flags[, address]]]) method */
 
 func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
+	defer sandboxUnpin(ts)
 	s := _PySocketSockObject_CAST(self)
 
 	var i, ndatabufs, ncmsgs, ncmsgbufs int
@@ -1971,6 +1976,15 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 				if family == -1 {
 					family = sockaddr_family(&addrbuf)
 				}
+				if ts.interp.sandbox != nil && (family != sockaddr_family(&addrbuf) || !sandbox_socket_family(family)) {
+					// orochi: the families of a sandbox (sandbox_net.go).
+					sandboxForbid(ts)
+					return -1
+				}
+			} else if ts.interp.sandbox != nil {
+				// orochi: a socket whose family the sandbox cannot see.
+				sandboxForbid(ts)
+				return -1
 			} else {
 				/* getsockname() is not supported for SOL_ALG on Linux. */
 				if family == -1 || CHECK_ERRNO(ts, int(unix.EBADF)) || CHECK_ERRNO(ts, int(unix.ENOTSOCK)) {
@@ -2009,6 +2023,11 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 		/* No fd, default to AF_INET and SOCK_STREAM */
 		if family == -1 {
 			family = unix.AF_INET
+		}
+		if ts.interp.sandbox != nil && !sandbox_socket_family(family) {
+			// orochi: the families of a sandbox (sandbox_net.go).
+			sandboxForbid(ts)
+			return -1
 		}
 		if type_ == -1 {
 			type_ = unix.SOCK_STREAM

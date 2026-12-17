@@ -123,3 +123,28 @@ var sbIoctlClasses = map[uint32]int{
 	unix.TIOCSPGRP:  sbFdForbidden,
 	unix.TIOCCONS:   sbFdForbidden,
 }
+
+// sbUnixPin opens the socket name in dirfd for connect with O_PATH, so
+// that the call names the socket the walk found through /proc/self/fd
+// (as systemd's connect_unix_path does): a link is followed in the
+// sandbox (errSymlink); without /proc the call is refused.
+func sbUnixPin(dirfd int, name string) (int, error) {
+	fd, err := sbOpenat(dirfd, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, err
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return -1, err
+	}
+	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+		unix.Close(fd)
+		return -1, sbCheckSymlink(dirfd, name, unix.ELOOP)
+	}
+	if unix.Access(sandbox_proc_fd_path(fd), unix.F_OK) != nil {
+		unix.Close(fd)
+		return -1, errSandboxDenied
+	}
+	return fd, nil
+}
