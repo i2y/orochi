@@ -337,6 +337,31 @@ func PyThread_hang_thread() {
 	runtime.Goexit()
 }
 
+// pythreadName is the name of a thread, which the kernel keeps for an OS
+// thread in CPython (pthread_setname_np, pthread_getname_np) and orochi
+// for the goroutine that is the thread (see the top of threadmodule.go).
+// Other threads read it (faulthandler's dumps).
+type pythreadName struct {
+	name atomic.Pointer[string]
+}
+
+// get returns the name, "" for none (n may be nil: a thread state that
+// new_threadstate did not make).
+func (n *pythreadName) get() string {
+	if n == nil {
+		return ""
+	}
+	if p := n.name.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// set gives the thread the name s.
+func (n *pythreadName) set(s string) {
+	n.name.Store(&s)
+}
+
 /* return the current thread stack size */
 func PyThread_get_stacksize(tstate *ThreadState) uintptr {
 	return tstate.interp.threads.stacksize
@@ -546,6 +571,9 @@ func add_threadstate(interp *Interpreter, tstate *ThreadState, next *ThreadState
 func new_threadstate(interp *Interpreter, whence int) *ThreadState {
 	// Allocate the thread state.
 	tstate := &ThreadState{}
+	// orochi: the name of its thread, until it is bound to the thread of
+	// another thread state (_PyThreadState_NewBoundTo).
+	tstate.threadName = new(pythreadName)
 
 	/* We serialize concurrent creation to protect global state. */
 	HEAD_LOCK(interp)
@@ -583,6 +611,7 @@ func _PyThreadState_NewBoundTo(interp *Interpreter, whence int, thread *ThreadSt
 	if tstate != nil {
 		if thread != nil {
 			tstate.threadId = thread.threadId
+			tstate.threadName = thread.threadName
 		}
 		bind_tstate(tstate)
 		// This makes sure there's a gilstate tstate bound
@@ -1022,6 +1051,7 @@ func _PyThreadState_Bind(tstate *ThreadState) {
 func _PyThreadState_BindTo(tstate, thread *ThreadState) {
 	if thread != nil {
 		tstate.threadId = thread.threadId
+		tstate.threadName = thread.threadName
 	}
 	_PyThreadState_Bind(tstate)
 }

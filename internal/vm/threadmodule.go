@@ -64,8 +64,9 @@
 //   - detach_thread, the C static of this file, is ThreadHandle_detach_thread:
 //     pystate_threads.go has pystate.c's detach_thread.
 //   - A goroutine has no OS thread to name: set_name keeps the name, encoded
-//     and truncated as it would be given to pthread_setname_np, in the thread
-//     state (ThreadState.threadName), and _get_name returns it, decoded as
+//     and truncated as it would be given to pthread_setname_np, with the
+//     thread state (ThreadState.threadName, which the thread states bound
+//     to one thread share), and _get_name returns it, decoded as
 //     the name pthread_getname_np returns; a thread whose name was never set
 //     has the name of its creator on linux (clone copies the comm; the main
 //     thread's is the process's comm) and the empty name on darwin
@@ -413,7 +414,7 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	}
 	// orochi: the name the new OS thread has before it sets its own
 	// (threadname_linux.go).
-	boot.tstate.threadName = threadNameInherited(ts)
+	boot.tstate.threadName.set(threadNameInherited(ts))
 	boot.func_ = func_
 	boot.args = args
 	boot.kwargs = kwargs
@@ -2145,7 +2146,7 @@ Get the name of the current thread.
 func _thread__get_name_impl(ts *ThreadState, module Value) Value {
 	// orochi: the name that set_name kept in the thread state, as
 	// pthread_getname_np returns it (see the top of the file).
-	name := ts.threadName
+	name := ts.threadName.get()
 
 	return PyUnicode_DecodeFSDefault(ts, name)
 }
@@ -2185,7 +2186,7 @@ func _thread_set_name_impl(ts *ThreadState, module, name_obj Value) Value {
 	if i := strings.IndexByte(name, 0); i >= 0 {
 		name = name[:i]
 	}
-	ts.threadName = name
+	ts.threadName.set(name)
 	return Py_None
 }
 

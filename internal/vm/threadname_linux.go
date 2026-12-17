@@ -29,5 +29,5 @@ func threadNameMain() string {
 // clone(2) copies the comm of the creator to the new thread, so the new
 // thread has the name of the creator until it sets its own.
 func threadNameInherited(creator *ThreadState) string {
-	return creator.threadName
+	return creator.threadName.get()
 }

@@ -238,7 +238,7 @@ func _Py_DumpTraceback(fd io.Writer, tstate *ThreadState) {
 // write_thread_name writes the name of the thread of tstate: " [name]"
 // where it has one.
 func write_thread_name(fd io.Writer, tstate *ThreadState) {
-	name := tstate.threadName
+	name := tstate.threadName.get()
 	if len(name) != 0 {
 		putsNoraise(fd, " [")
 		putsNoraise(fd, name)

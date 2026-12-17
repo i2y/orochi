@@ -822,7 +822,7 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	// orochi: the main thread is the one that makes the main interpreter
 	// (see _PyRuntimeState.mainThread), named as the process's main thread.
 	runtime.mainThread = PyThread_get_thread_ident(tstate)
-	tstate.threadName = threadNameMain()
+	tstate.threadName.set(threadNameMain())
 
 	init_interp_create_gil(tstate, config.Gil)
 

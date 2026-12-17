@@ -335,8 +335,10 @@ type ThreadState struct {
 
 	// threadName is the name of the thread that _thread.set_name gave it
 	// (threadmodule.go): what CPython gives the OS thread with
-	// pthread_setname_np.
-	threadName string
+	// pthread_setname_np. The thread states bound to the same thread share
+	// it (_PyThreadState_NewBoundTo, _PyThreadState_BindTo), as they share
+	// the OS thread in CPython.
+	threadName *pythreadName
 
 	// currentException is the exception being raised (NULL when none):
 	// CPython's current_exception.
