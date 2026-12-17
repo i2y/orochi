@@ -255,6 +255,67 @@ func sre_ucs_charset(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
 	}
 }
 
+// sre_ucs_charset_find returns the index of the first character of
+// data[ptr:end] that is a member of the set set (SRE(charset)), or end: the
+// loop of SRE(search), while (ptr < end && !SRE(charset)(...)) ptr++.
+// orochi: C's compiler puts SRE(charset), a LOCAL (inline) function, in
+// the loop; Go does not inline a function of its size, so the loop walks
+// the set itself for the common operations, and asks sre_ucs_charset about
+// the whole set for a character that meets another.
+func sre_ucs_charset_find[T ucs](state *SRE_STATE, set []SRE_CODE, data []T, ptr, end int) int {
+	data = data[:end]
+	for ; ptr < len(data); ptr++ {
+		ch := SRE_CODE(data[ptr])
+		member := false
+		ok := true
+		s := 0
+	walk:
+		for {
+			op := set[s]
+			s++
+			switch op {
+			case SRE_OP_FAILURE:
+				member = !ok
+				break walk
+			case SRE_OP_LITERAL:
+				if ch == set[s] {
+					member = ok
+					break walk
+				}
+				s++
+			case SRE_OP_CATEGORY:
+				if sre_category(state, set[s], ch) {
+					member = ok
+					break walk
+				}
+				s++
+			case SRE_OP_CHARSET:
+				if ch < 256 &&
+					(set[s+int(ch/SRE_CODE_BITS)]&(1<<(ch&(SRE_CODE_BITS-1)))) != 0 {
+					member = ok
+					break walk
+				}
+				s += 256 / SRE_CODE_BITS
+			case SRE_OP_RANGE:
+				if set[s] <= ch && ch <= set[s+1] {
+					member = ok
+					break walk
+				}
+				s += 2
+			case SRE_OP_NEGATE:
+				ok = !ok
+			default:
+				member = sre_ucs_charset(state, set, ch)
+				break walk
+			}
+		}
+		if member {
+			break
+		}
+	}
+	return ptr
+}
+
 // sre_ucs_charset_loc_ignore reports whether ch, in either case of the
 // locale, is a member of the set set (SRE(charset_loc_ignore)).
 func sre_ucs_charset_loc_ignore(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
@@ -2131,9 +2192,7 @@ func sre_ucs_search[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE
 		end = state.end
 		state.must_advance = 0
 		for {
-			for ptr < end && !sre_ucs_charset(state, charset, SRE_CODE(data[ptr])) {
-				ptr++
-			}
+			ptr = sre_ucs_charset_find(state, charset, data, ptr, end)
 			if ptr >= end {
 				return 0
 			}
