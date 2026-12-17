@@ -1,6 +1,7 @@
 # orochi
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
+[![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)
 
 orochi is a Python 3.14 interpreter written in pure Go. It compiles Python to
 its own register bytecode and runs it without a JIT. It follows CPython 3.14.6
@@ -9,6 +10,10 @@ and much of its source is a direct translation of CPython's C files into Go.
 It needs no cgo and no installed Python: the standard library is embedded in
 the binary. orochi is both a `python3`-style command and a library that Go
 programs embed. The Go API is unstable. See [Status](#status).
+
+The documentation is at https://i2y.github.io/orochi/: how to install and
+embed orochi, guides to running untrusted code and code from AI agents, and
+the reference of the Go API.
 
     go install github.com/i2y/orochi/cmd/orochi@latest
     orochi -c 'import sys; print(sys.version)'
