@@ -82,12 +82,30 @@ func _PyUnicodeWriter_Init(writer *PyUnicodeWriter) {
 }
 
 // PyUnicodeWriter_Create returns a writer with room for length code points.
+//
+// orochi: C takes the writer from a freelist. This function is small
+// enough for the compiler to inline it, so that the writer of a caller
+// that does not keep it past its return (most callers: they finish or
+// discard it) lives in the caller's frame, which costs what C's freelist
+// does; unicodeWriterCreatePrepare is the rest of C's function, which an
+// empty writer (length 0) does not need.
 func PyUnicodeWriter_Create(ts *ThreadState, length int) *PyUnicodeWriter {
+	writer := &PyUnicodeWriter{}
+	if length != 0 {
+		return unicodeWriterCreatePrepare(ts, writer, length)
+	}
+	writer.overallocate = true
+	return writer
+}
+
+// unicodeWriterCreatePrepare returns writer, an empty writer, ready for
+// length code points, as PyUnicodeWriter_Create does, or nil with an
+// exception set.
+func unicodeWriterCreatePrepare(ts *ThreadState, writer *PyUnicodeWriter, length int) *PyUnicodeWriter {
 	if length < 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "length must be positive")
 		return nil
 	}
-	writer := &PyUnicodeWriter{}
 	if _PyUnicodeWriter_Prepare(ts, writer, length, 127) < 0 {
 		PyUnicodeWriter_Discard(writer)
 		return nil
