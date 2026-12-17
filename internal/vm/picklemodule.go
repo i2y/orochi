@@ -3919,7 +3919,12 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 	var reduceValue Value
 	status := 0
 
-	if _Pickler_OpcodeBoundary(ts, self) < 0 {
+	// _Pickler_OpcodeBoundary(self). orochi: C's compiler puts the test of
+	// this static function in place; Go does not inline the function, so
+	// the test is here and the call only commits a full frame.
+	if self.framing && self.frameStart != -1 &&
+		self.outputLen-self.frameStart-FRAME_HEADER_SIZE >= FRAME_SIZE_TARGET &&
+		_Pickler_OpcodeBoundary(ts, self) < 0 {
 		return -1
 	}
 
