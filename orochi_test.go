@@ -29,9 +29,19 @@ type testInterpreter struct {
 
 func startTestInterpreter(t testing.TB, configure func(*Options)) *testInterpreter {
 	t.Helper()
-	lib, err := filepath.Abs(filepath.Join("third_party", "cpython-src", "Lib"))
+	it, err := tryStartTestInterpreter(configure)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return it
+}
+
+// tryStartTestInterpreter is startTestInterpreter for goroutines other than
+// the test's: it returns the error.
+func tryStartTestInterpreter(configure func(*Options)) (*testInterpreter, error) {
+	lib, err := filepath.Abs(filepath.Join("third_party", "cpython-src", "Lib"))
+	if err != nil {
+		return nil, err
 	}
 	it := new(testInterpreter)
 	opts := Options{
@@ -45,10 +55,10 @@ func startTestInterpreter(t testing.TB, configure func(*Options)) *testInterpret
 	}
 	interp, err := New(opts)
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		return nil, fmt.Errorf("New: %v", err)
 	}
 	it.Interpreter = interp
-	return it
+	return it, nil
 }
 
 func closeTestInterpreter(t testing.TB, it *testInterpreter) {
@@ -79,9 +89,41 @@ func TestNewSequential(t *testing.T) {
 
 // TestInterpretersInParallel opens interpreters at once, each with a host
 // module of its own, and runs Python in all of them on goroutines: each
-// sees its own host module only, and its own static types' dicts.
+// sees its own host module only, and its own static types' dicts. Other
+// interpreters open and close meanwhile.
 func TestInterpretersInParallel(t *testing.T) {
 	const n = 4
+	churnDone := make(chan error, 1)
+	stop := make(chan struct{})
+	go func() {
+		var err error
+		for k := 0; err == nil; k++ {
+			select {
+			case <-stop:
+				churnDone <- nil
+				return
+			default:
+			}
+			mod := NewModule("churnhost", Members{"k": k})
+			var it *testInterpreter
+			it, err = tryStartTestInterpreter(func(o *Options) { o.Modules = []*Module{mod} })
+			if err != nil {
+				break
+			}
+			if err = it.Exec(context.Background(), fmt.Sprintf("import churnhost\nassert churnhost.k == %d", k)); err == nil {
+				err = it.Close()
+			} else {
+				it.Close()
+			}
+		}
+		churnDone <- err
+	}()
+	defer func() {
+		close(stop)
+		if err := <-churnDone; err != nil {
+			t.Errorf("an interpreter opened and closed meanwhile: %v", err)
+		}
+	}()
 	its := make([]*testInterpreter, n)
 	for i := range its {
 		i := i
