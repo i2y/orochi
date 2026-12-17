@@ -1,0 +1,115 @@
+# The documentation site, built by Zensical (https://zensical.org):
+#   make docs-serve    # preview at http://localhost:8000
+#   make docs-build    # write the site to site/
+# The pages are docs/; docs/go-api.md and docs/benchmarks.md are also read on
+# GitHub, from the README's links.
+
+[project]
+site_name = "orochi"
+site_description = "Python 3.14 in pure Go: a python3 command and an interpreter that Go programs embed."
+site_url = "https://i2y.github.io/orochi/"
+repo_url = "https://github.com/i2y/orochi"
+repo_name = "i2y/orochi"
+edit_uri = "edit/main/docs/"
+copyright = "orochi is released under the MIT License. Parts translated from CPython are under the PSF License."
+
+nav = [
+  { "Home" = "index.md" },
+  { "Get started" = [
+    { "Install and run" = "start/install.md" },
+    { "Embed in Go" = "start/embed.md" },
+  ] },
+  { "Guides" = [
+    { "The orochi command" = "guide/command.md" },
+    { "Go and Python together" = "guide/go-python.md" },
+    { "Running untrusted code" = "guide/safety.md" },
+    { "Interpreters in parallel" = "guide/parallel.md" },
+    { "Packages and tools" = "guide/packages.md" },
+    { "The standard library" = "guide/stdlib.md" },
+  ] },
+  { "Reference" = [
+    { "Go API" = "go-api.md" },
+    { "Compatibility" = "reference/compatibility.md" },
+    { "Performance" = "benchmarks.md" },
+  ] },
+  { "Project" = [
+    { "How it works" = "project/how-it-works.md" },
+    { "FAQ" = "project/faq.md" },
+    { "Roadmap" = "project/roadmap.md" },
+    { "Development" = "project/development.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.action.edit",
+  "content.action.view",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.footnote.tooltips",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/i2y/orochi"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.mark = {}
+pymdownx.smartsymbols = {}
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true

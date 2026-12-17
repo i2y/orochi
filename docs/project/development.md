@@ -1,0 +1,81 @@
+# Development
+
+## Build
+
+```console
+$ git clone https://github.com/i2y/orochi
+$ cd orochi
+$ make build          # the command, in .cache/bin/orochi
+```
+
+You need Go 1.27. The build needs nothing outside the repository, and `go build ./cmd/orochi` works too. `make build` also compiles the embedded standard library's bytecode once, for a fast start-up, and builds with the profile-guided optimization profile `cmd/orochi/default.pgo`.
+
+## The Makefile
+
+Run `make` to list every target. The ones you use most:
+
+| Target | What it does |
+|---|---|
+| `make build` | Build the command into `.cache/bin/orochi` |
+| `make fetch` | Download the sources that the tests read: CPython's, bzip2's and xz's |
+| `make test` | The full test suite, as continuous integration runs it |
+| `make test-run RUN=TestSandbox PKGS=.` | Focused tests |
+| `make race RUN=TestSubinterp PKGS=.` | Focused tests under the race detector |
+| `make check` | gofmt, `go vet` for three systems, and cross-builds: the lint job of CI |
+| `make linux-image`, `make test-linux` | The tests on Linux, in Docker |
+| `make bench` | Time the programs of `bench/` on orochi and on CPython |
+| `make pyperformance` | Run the pyperformance benchmarks on both |
+| `make generate` | Compile the frozen modules and the standard library again, after compiler changes |
+| `make docs-serve` | Preview this site at http://localhost:8000 |
+
+## Tests
+
+The tests read CPython's sources, and many of them compare orochi's output with a real CPython 3.14.6:
+
+```console
+$ make fetch
+$ make test
+```
+
+The differential tests look for CPython in `$OROCHI_CPYTHON`, then `/opt/homebrew/bin/python3`, then `python3` on your `PATH`. They skip when they find none. `make reference-python` builds the exact CPython 3.14.6 that they expect.
+
+On an Apple M4 Max, `internal/vm` takes about six minutes, and each other package under a minute.
+
+### On Linux, from a Mac
+
+`tools/linux` has a Docker image with Ubuntu 24.04, Go and CPython 3.14.6:
+
+```console
+$ make linux-image                  # once, about five minutes
+$ make test-linux                   # the full suite
+$ make test-linux RUN=TestSandbox PKGS=.
+```
+
+`ARCH=amd64` uses an x86-64 image instead. On Apple silicon, it runs under emulation.
+
+## Continuous integration
+
+GitHub Actions runs the tests on every push to `main` and on every pull request:
+
+- on Ubuntu 24.04 (x86-64), against setup-python's CPython 3.14.6;
+- on macOS 26 (arm64), against a CPython that `tools/build-cpython.sh` builds.
+
+It also checks formatting and runs `go vet` for Linux, macOS and Windows. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.
+
+## Measuring performance
+
+```console
+$ make bench OUT=bench.md                       # bench/, nine runs each
+$ make fetch-pyperformance && make pyperformance
+$ make charts REPORT=<report> BENCH='bench.md'  # redraw docs/images
+```
+
+[Performance](../benchmarks.md) explains the method and the environment of the published numbers.
+
+## Generated code
+
+The parser, the frozen modules and the embedded standard library are generated and checked in, and the generators are under `tools/`. `make generate` brings the frozen modules and the standard library's bytecode up to date. `make pgo` makes the PGO profile again.
+
+## This site
+
+The site is built with [Zensical](https://zensical.org) from `zensical.toml` and `docs/`. Some pages include sections of `README.md`. `make docs-serve` previews it, and the `Docs` workflow publishes it.

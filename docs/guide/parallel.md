@@ -1,0 +1,64 @@
+# Interpreters in parallel
+
+CPython runs one Python thread at a time per interpreter, because of its global interpreter lock (GIL). orochi has the same rule, with one difference that matters: **every interpreter has its own lock**. Interpreters that you open in one Go program run truly in parallel, each on its own goroutine.
+
+## Run work on many cores
+
+```go
+jobs := []string{
+	"sum(range(10_000_000))",
+	"max(range(5_000_000))",
+	"sum(i * i for i in range(3_000_000))",
+}
+results := make([]int64, len(jobs))
+
+var wg sync.WaitGroup
+for i, job := range jobs {
+	wg.Go(func() {
+		interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS})
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer interp.Close()
+
+		err = interp.Run(ctx, func(t *orochi.Thread) error {
+			obj, err := t.Eval(job)
+			if err != nil {
+				return err
+			}
+			results[i], err = t.Int(obj)
+			return err
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+	})
+}
+wg.Wait()
+```
+
+## How well it scales
+
+Each interpreter here runs a CPU-bound loop on its own goroutine, and the work done is counted against one interpreter:
+
+![Throughput against the number of interpreters: 1.91 with two, 3.62 with four, 7.00 with eight; separate processes 1.99, 3.74 and 7.30](../images/parallel-light.svg#only-light)
+![Throughput against the number of interpreters: 1.91 with two, 3.62 with four, 7.00 with eight; separate processes 1.99, 3.74 and 7.30](../images/parallel-dark.svg#only-dark)
+
+| Interpreters | In one process | In separate processes |
+|---:|---:|---:|
+| 2 | 1.91× | 1.99× |
+| 4 | 3.62× | 3.74× |
+| 8 | 7.00× | 7.30× |
+
+Sharing one process costs eight interpreters about 3% against eight separate processes. You keep the convenience of one process: shared Go data and no inter-process communication.
+
+## Tips
+
+- **Reuse interpreters.** Making one and closing it takes about 10 ms. For many short jobs, keep a pool of interpreters and give each job to a free one. Open a new interpreter when a job must not see what the previous ones left behind.
+- **One goroutine per interpreter at a time.** Calls on one interpreter take turns on its lock. Parallelism comes from having several interpreters.
+- **Threads inside one interpreter** work as in CPython. `threading` works, and the threads take turns on that interpreter's lock. They help with waiting (network, disk), not with computing.
+- **Release the lock while Go waits.** A host function that blocks should call [`t.Detach`](go-python.md#go-code-that-blocks), so that the interpreter's other threads can run.
+- **Shared process state.** The working directory, the process environment, signals and Go's heap belong to the whole process. The [Go API reference](../go-api.md#process-wide-state) lists them.
+
+!!! info "Subinterpreters from Python"
+    CPython 3.14 lets Python code create interpreters itself, with `concurrent.interpreters` and `InterpreterPoolExecutor`. orochi already has the machinery underneath, and this Python interface is being finished: see the [roadmap](../project/roadmap.md).

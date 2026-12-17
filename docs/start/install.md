@@ -1,0 +1,78 @@
+# Install and run
+
+## Install
+
+You need [Go](https://go.dev/dl/) 1.27 or later. That is all: orochi brings its own copy of Python's standard library.
+
+```console
+$ go install github.com/i2y/orochi/cmd/orochi@latest
+```
+
+This puts the `orochi` command in Go's `bin` directory, `$(go env GOPATH)/bin`, which is usually `~/go/bin`. Make sure that directory is on your `PATH`, then check:
+
+```console
+$ orochi -V
+Python 3.14.6
+```
+
+!!! tip "One file, no dependencies"
+    The binary needs nothing else on the machine it runs on. You can copy it to another computer of the same kind, a Mac to a Mac or a Linux machine to a Linux machine, and run it there.
+
+## Run Python
+
+`orochi` works like `python3`, with the same options:
+
+```console
+$ orochi -c 'print("hello")'                      # run a line of code
+hello
+$ orochi script.py arg1 arg2                      # run a script
+$ orochi -m http.server                           # run a module
+$ orochi                                          # start the interactive prompt
+```
+
+The interactive prompt is the same one that CPython 3.14 has, with colors, multi-line editing, completion and history.
+
+You can check which Python you are talking to:
+
+```pycon
+>>> import sys
+>>> sys.version
+'3.14.6 (orochi) [Go go1.27.0]'
+>>> sys.implementation.name
+'orochi'
+```
+
+## What is different from `python3`
+
+Most Python code runs unchanged. The main differences:
+
+- **No C extensions.** Packages that ship compiled C code, such as NumPy, pandas or lxml, cannot be imported. Pure-Python packages work. See [Packages and tools](../guide/packages.md).
+- **The standard library is built in.** The standard library is inside the binary, so there is no `Lib/` directory on disk. Compiled bytecode is cached in your user cache directory.
+- **Memory use.** An empty process takes about 35 MB, against CPython's 15 MB. The command trades memory for speed by running Go's garbage collector less often (`GOGC=500`). Set the `GOGC` environment variable to change that.
+
+[Compatibility](../reference/compatibility.md) has the details.
+
+## Platforms
+
+| Platform | State |
+|---|---|
+| macOS on Apple silicon | Main development platform; fully tested |
+| Linux, arm64 and x86-64 | Tested |
+| macOS on Intel, Windows | Builds, but not tested yet |
+
+## Make the binary smaller
+
+The binary is about 50 MB. Most of that is the standard library, SQLite and TLS. Leave out what you do not need:
+
+```console
+$ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 39 MB
+$ go build -tags orochi_nosqlite,orochi_nossl ./cmd/orochi   # without sqlite3 and ssl
+```
+
+To build a Go program that embeds only the standard-library modules it uses, see [The standard library](../guide/stdlib.md).
+
+## Next steps
+
+- [Embed orochi in a Go program](embed.md)
+- [Use venv, pip and pytest](../guide/packages.md)
+- [Learn all the command's options](../guide/command.md)

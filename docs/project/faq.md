@@ -1,0 +1,52 @@
+# FAQ
+
+## Is orochi faster than CPython?
+
+It depends on the program:
+
+- **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.61 of CPython's time.
+- **Typical pure-Python code:** a little slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.25 of CPython's time.
+- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.46. These modules are Go translations of C, and they are being optimized.
+- **Start-up:** about the same, 13 ms against 12 ms.
+
+[Performance](../benchmarks.md) has every number and how they were measured.
+
+## Can I use NumPy, pandas or other packages with C code?
+
+No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md).
+
+## Why does it use more memory than CPython?
+
+An empty process takes about 35 MB, against CPython's 15 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
+
+## Does orochi have a GIL?
+
+Yes, one per interpreter, as CPython has. Threads of one interpreter take turns. Separate interpreters run in parallel. See [Interpreters in parallel](../guide/parallel.md).
+
+## Is the sandbox enough for hostile code?
+
+The sandbox, the budgets and the audit hook make the inside of the interpreter safe and predictable. They do not check your own Go functions, and they do not cap resources such as disk space. For code that may be hostile, also run it in a process of its own, under the operating system's limits. See [Running untrusted code](../guide/safety.md#what-these-controls-do-not-cover).
+
+## Can I cross-compile?
+
+Yes. orochi is pure Go with no cgo, so `GOOS=linux GOARCH=arm64 go build` works as for any Go program. Continuous integration builds for Linux, macOS and Windows.
+
+## Does it run on Windows?
+
+It builds for Windows, but it has not been tested there yet, and the sandbox is not available on Windows.
+
+## Is the Go API stable?
+
+Not yet. orochi is young, and the API may change between versions until 1.0.
+
+## Which Python version does it follow?
+
+Python 3.14, exactly CPython 3.14.6. orochi will move to 3.15 once code that targets 3.15 is common.
+
+## How is orochi licensed?
+
+orochi is under the MIT License. The parts translated from CPython, and the embedded standard library, remain under the Python Software Foundation License. The repository's `THIRD_PARTY_NOTICES.md` lists every third-party component.
+
+## Why "orochi"?
+
+Yamata no Orochi is the eight-headed serpent of Japanese myth. The eight heads stand for the direction of the project: many interpreters in one process, all running at once.

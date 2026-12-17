@@ -408,6 +408,7 @@ interp, err := orochi.New(orochi.Options{
 
 ## Status
 
+<!-- --8<-- [start:status] -->
 orochi is a work in progress. It is not a drop-in replacement for CPython, and
 it does not load C extension modules (CPython's C API is a non-goal). The
 pure-Python standard library runs unmodified.
@@ -612,6 +613,8 @@ available.
   `coroutine ... was never awaited` is reported only for some coroutines
   (DESIGN.md, Finalization).
 
+<!-- --8<-- [end:status] -->
+
 ## Building and testing
 
     git clone https://github.com/i2y/orochi
@@ -667,6 +670,7 @@ the generators are under `tools/`.
 
 ## Roadmap
 
+<!-- --8<-- [start:roadmap] -->
 orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 
 - **Speed.** The operations that are still slower than CPython's (instance
@@ -700,6 +704,8 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   linux/arm64 to continuous integration.
 - **Python 3.15.** orochi moves to CPython 3.15 once code that targets it is
   common.
+
+<!-- --8<-- [end:roadmap] -->
 
 ## License
 

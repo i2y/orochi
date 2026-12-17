@@ -1,0 +1,137 @@
+# Running untrusted code
+
+Python that someone else wrote (a user, a plugin author, an AI agent) may loop forever, use too much memory, or read files it should not. orochi gives you a separate control for each of these.
+
+## Pick the right control
+
+| The risk | The control | What the code sees |
+|---|---|---|
+| It runs too long | The `ctx` of the call (a timeout) | `KeyboardInterrupt`, which it cannot suppress |
+| It runs too many steps | `Options.MaxSteps` | the same, at the same step every time |
+| It uses too much memory | `orochi.SetMemoryLimit` | `MemoryError` |
+| It recurses without end | The recursion limit (always on) | `RecursionError` |
+| It reads or writes files, uses the network, or starts programs | `Options.Sandbox` | `PermissionError` |
+| You want to see, or veto, what it does | `Options.Audit` | your error, raised as an exception |
+
+## All of them together
+
+```go
+interp, err := orochi.New(orochi.Options{
+	Stdlib:   stdlib.FS,
+	MaxSteps: 10_000_000, // per Run
+	Sandbox: &orochi.Sandbox{
+		Read:  []string{"./data"},              // read-only
+		Write: []string{"./out"},               // read and write
+		Net:   []string{"api.example.com:443"}, // one host, one port
+		// Exec is false: no subprocesses
+	},
+	Audit: func(t *orochi.Thread, event string, args []orochi.Object) error {
+		log.Println("audit:", event)
+		return nil // or an error, to refuse the operation
+	},
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer interp.Close()
+
+ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+defer cancel()
+err = interp.Exec(ctx, untrustedCode)
+```
+
+Here is what such code meets:
+
+```python
+open("data/in.txt").read()          # allowed
+open("/etc/passwd")                 # PermissionError: Permission denied by the sandbox: '/etc/passwd'
+open("data/new.txt", "w")           # PermissionError: data/ is read-only
+open("out/new.txt", "w")            # allowed
+socket.create_connection(("example.org", 80))  # PermissionError: not in Net
+subprocess.run(["ls"])              # PermissionError: Exec is false
+while True: pass                    # stopped after 10,000,000 steps or 5 seconds
+```
+
+## Time limits
+
+Cancel the `ctx` of a call, or give it a deadline, and the Python code is interrupted at its next loop iteration, call or blocking wait, such as `time.sleep`, a lock, a queue or a socket. The code receives `KeyboardInterrupt`, and it cannot catch it and carry on. If it tries, it is interrupted again.
+
+The code then has a short grace period, `Options.CancelGrace` (one second by default), to run its `finally` blocks and `with` exits. After that, those are interrupted too. The call returns an error that wraps `ctx.Err()`, so `errors.Is(err, context.DeadlineExceeded)` works, and the interpreter can be used again.
+
+!!! note
+    Go code that the Python code calls, such as your host functions, is not interrupted. Make it watch `t.Context()`.
+
+## Step budgets
+
+`Options.MaxSteps` limits how many *steps* each `Run` may take. A step is roughly one loop iteration or one function call. Unlike a timeout, the count does not depend on the machine or its load: the same program stops at the same place every time. That makes budgets fair, and tests repeatable.
+
+```go
+err := interp.Exec(ctx, "while True: pass")
+errors.Is(err, orochi.ErrMaxSteps) // true
+```
+
+Inside a `Run`, `t.Steps()` tells how many steps were taken so far, and `t.SetMaxSteps(n)` changes the budget.
+
+## Memory
+
+```go
+orochi.SetMemoryLimit(512 << 20) // 512 MiB
+```
+
+Past the limit, Python code gets `MemoryError` where it would otherwise exhaust memory:
+
+```python
+x = bytearray(1 << 32)   # MemoryError
+```
+
+!!! warning "The memory limit is for the whole process"
+    `SetMemoryLimit` counts all the memory of your Go process, and every interpreter in it shares the limit. One runaway script can therefore make code in other interpreters fail with `MemoryError` too. To limit tasks one by one, run them in separate processes.
+
+## The sandbox
+
+`Options.Sandbox` is an allow-list, like Deno's `--allow-read`, `--allow-write`, `--allow-net` and `--allow-run`. Anything not listed is refused with `PermissionError`.
+
+| Field | Allows |
+|---|---|
+| `Read` | Reading these files and directories, with everything below them |
+| `Write` | Reading and writing them. Where entries overlap, the longest path decides. |
+| `Net` | Connecting to these hosts: `"host"`, `"host:port"`, `"*.example.com"`, IP addresses, CIDR ranges |
+| `Exec` | Starting subprocesses. A child process is outside the sandbox. |
+| `FDs` | Using these file descriptors of your process, such as a pipe to the host |
+
+Details worth knowing:
+
+- **Paths are checked safely.** Symbolic links are resolved, as Go's `os.Root` resolves them, so a link cannot lead out of an allowed directory.
+- **Descriptors are private.** The code can use only the descriptors that it opened itself, its standard streams, and those in `FDs`. To the code, every other descriptor of your process is closed.
+- **Process-wide changes are refused**, even with every other permission. Examples: signals to other processes, changing user ids, resource limits or the working directory.
+- **What is checked:** everything in orochi that reaches the operating system: files and directories, sockets and name lookups, TLS certificate files, SQLite databases and subprocesses.
+- **Platforms:** macOS and Linux. On Windows, `New` refuses a sandbox rather than run without one.
+
+## Audit hooks
+
+`Options.Audit` is called for every audit event ([PEP 578](https://peps.python.org/pep-0578/)) that the code raises: `open`, `import`, `exec`, `socket.connect`, `subprocess.Popen` and many more. Return an error to refuse the operation:
+
+```go
+Audit: func(t *orochi.Thread, event string, args []orochi.Object) error {
+	if event == "socket.gethostbyname" {
+		return errors.New("no DNS lookups here") // raised as RuntimeError
+	}
+	return nil
+},
+```
+
+Python code cannot remove this hook.
+
+## What these controls do not cover
+
+Know the limits before you rely on them:
+
+- **Your Go functions.** The sandbox checks orochi's own code. A host function that you give to Python can do anything that Go can, so check its arguments yourself.
+- **Amounts of resources.** The sandbox decides *which* files and hosts, not *how much*: disk space, the number of connections or threads.
+- **Stack depth in Go.** Only Python's recursion limit bounds recursion. A budget for stack depth is on the [roadmap](../project/roadmap.md).
+- **Windows** has no sandbox yet.
+
+!!! tip "For code that may be hostile"
+    Use these controls, and also run the code in a process of its own, under the operating system's limits: a container, a separate user, `ulimit`. orochi makes the inside safe and predictable, and the process boundary contains the rest.
+
+The [Go API reference](../go-api.md) has the exact rules of each control.

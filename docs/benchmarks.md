@@ -1,7 +1,7 @@
 # Benchmarks
 
 The method, the environment and every result behind the figures in the
-README's [Performance](../README.md#performance) section. Every figure is
+README's [Performance](https://github.com/i2y/orochi#performance) section. Every figure is
 orochi's time divided by CPython 3.14.6's time on the same machine: lower is
 faster, and below 1 orochi is faster than CPython. Means are geometric.
 
@@ -53,7 +53,7 @@ command's default `GOGC=500`, it was 0.63 against 0.62.
 ## pyperformance
 
 [pyperformance](https://github.com/python/pyperformance) 1.14.0, run with
-[`scripts/pyperfrun`](../scripts/pyperfrun/README.md) on 2026-12-18. It runs
+[`scripts/pyperfrun`](https://github.com/i2y/orochi/blob/main/scripts/pyperfrun/README.md) on 2026-12-18. It runs
 each benchmark in process through a stand-in for pyperf, so that both
 implementations do the same work: the loop count doubles until a timed call
 takes 0.2 s, then one warm-up and five timed values, of which it takes the
@@ -143,7 +143,7 @@ imports, which slows start-up. `benchrunner` takes `-orochi` and `-python` for
 the two executables. For pyperformance, fetch the suite and its dependencies
 with `tools/fetch-pyperformance.sh` and `tools/fetch-pyperformance-deps.sh`,
 then run `python3 -I scripts/pyperfrun/runner.py` with CPython 3.14
-([its README](../scripts/pyperfrun/README.md) has the options).
+([its README](https://github.com/i2y/orochi/blob/main/scripts/pyperfrun/README.md) has the options).
 `python3 -I scripts/benchcharts/charts.py docs/images REPORT TABLE...` draws
 the README's charts from the runner's `report.md` and benchrunner's tables.
 With `--parallel SCALE PROCS` before `docs/images`, naming the tables that
