@@ -17,6 +17,13 @@ import (
 )
 
 func main() {
+	// --mcp is orochi's own first flag; python3 rejects it, so no
+	// valid python3 command line changes meaning. Every other command line
+	// goes to Py_BytesMainWithEmbeddedStdlib below.
+	if len(os.Args) > 1 && os.Args[1] == "--mcp" {
+		os.Exit(runMCP(os.Args[2:]))
+	}
+
 	// python3 is a C program, which starts with the default action of
 	// every signal; Go's runtime ignores SIGALRM, SIGUSR1 and others that
 	// end a C program.
