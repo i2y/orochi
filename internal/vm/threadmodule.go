@@ -79,10 +79,12 @@
 package vm
 
 import (
+	"context"
 	"math"
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -282,6 +284,11 @@ type bootstate struct {
 	kwargs       *DictObject
 	handle       *ThreadHandle
 	handle_ready PyEvent
+
+	// orochi: the context of the threads of the interpreter, and the grace
+	// of their handlers (PyInterpreterState_WatchThreads, cancel.go).
+	ctx   context.Context
+	grace time.Duration
 }
 
 func thread_bootstate_free(boot *bootstate, decref int) {
@@ -330,6 +337,11 @@ func thread_run(boot_raw any) {
 	// ThreadHandle_start stored in the handle (see the top of the file).
 	tstate.threadId = handle.ident.Load()
 	_PyThreadState_Bind(tstate)
+	// orochi: the thread watches the context of the threads of its
+	// interpreter (cancel.go).
+	if boot.ctx != nil {
+		PyThreadState_WatchContext(tstate, boot.ctx, boot.grace)
+	}
 	PyEval_AcquireThread(tstate)
 	tstate.interp.threads.count.Add(1)
 
@@ -357,6 +369,10 @@ func thread_run(boot_raw any) {
 	thread_bootstate_free(boot, 1)
 
 	tstate.interp.threads.count.Add(-1)
+	// orochi: see above.
+	if c := PyThreadState_Cancellation(tstate); c != nil {
+		c.Release()
+	}
 	PyThreadState_Clear(tstate)
 	_PyThreadState_DeleteCurrent(tstate)
 
@@ -420,6 +436,8 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	boot.kwargs = kwargs
 	boot.handle = self
 	boot.handle_ready = PyEvent{}
+	// orochi: see bootstate.
+	boot.ctx, boot.grace = interp.threadsCtx, interp.threadsGrace
 
 	if PyThread_start_joinable_thread(thread_run, boot, &ident, &os_handle) != 0 {
 		PyThreadState_Clear(boot.tstate)

@@ -288,6 +288,15 @@ func (i *Interpreter) cacheBuiltinTypes() error {
 // non-daemon Python threads, as Py_FinalizeEx does. Close is idempotent. It returns an error if a Run is
 // still active in another goroutine.
 func (i *Interpreter) Close() error {
+	return i.closeContext(nil, 0)
+}
+
+// closeContext is Close with the Python code of the finalization (the wait
+// for the non-daemon threads, the atexit functions and the finalizers)
+// watching ctx, with grace for its handlers, as the code of a Run watches
+// its context: when ctx is done, that code is interrupted, and the
+// finalization goes on. A nil ctx is none.
+func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
 	}
@@ -307,7 +316,13 @@ func (i *Interpreter) Close() error {
 	i.stateMu.Unlock()
 
 	vm.PyEval_RestoreThread(i.mainTS)
+	if ctx != nil {
+		vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
+	}
 	rc := vm.Py_FinalizeEx(i.mainTS)
+	if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
+		cancel.Release()
+	}
 	if i.sandbox != nil {
 		// The finalization ran Python code in the sandbox; its
 		// directories close once nothing uses them.
@@ -414,6 +429,50 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		formatExceptionTracebacks(thread, err)
 	}
 	return err
+}
+
+// runMain is Run on the interpreter's main thread state, for the Executes
+// of an Executor: the code runs as a program's does, in the main thread
+// (threading.main_thread(), whose threads are not daemons by default), and
+// the state of that thread stays from one call to the next. maxSteps is the
+// step budget of the call (0 for none), and steps the steps that it took.
+// Unlike Run, it leaves the tracebacks of the error unformatted. The caller
+// makes sure that no two runMains run at once.
+func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, fn func(*Thread) error) (err error, steps int64) {
+	if err := ctx.Err(); err != nil {
+		return err, 0
+	}
+	gid := goroutineID()
+	thread := &Thread{interp: i}
+	if err := i.enterRun(gid, thread); err != nil {
+		return err, 0
+	}
+	defer i.leaveRun(gid, thread)
+
+	ts := i.mainTS
+	thread.ts = ts
+	vm.PyEval_RestoreThread(ts)
+	vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
+	start := vm.PyThreadState_Steps(ts)
+	if maxSteps > 0 {
+		vm.PyThreadState_SetMaxSteps(ts, maxSteps, ErrMaxSteps)
+	}
+	thread.active.Store(true)
+	defer func() {
+		thread.active.Store(false)
+		vm.PyEval_SaveThread(ts)
+	}()
+	err = fn(thread)
+	steps = vm.PyThreadState_Steps(ts) - start
+	vm.PyThreadState_SetMaxSteps(ts, 0, nil)
+	if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
+		cancel.Release()
+		if cause := cancel.Interrupted(); cause != nil {
+			err = &interruptedError{cause: cause, err: err}
+		}
+	}
+	vm.PyThreadState_UnwatchContext(ts)
+	return err, steps
 }
 
 // interruptedError is the error of a Run whose context or step budget

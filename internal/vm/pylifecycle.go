@@ -2243,6 +2243,12 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 		interp.sandbox = sb
 		interp.sandboxRetained = true
 	}
+	// orochi: the threads that Python code starts in the new interpreter
+	// watch the context of those of src_interp, with its grace
+	// (PyInterpreterState_WatchThreads in cancel.go), so that what stops
+	// the threads of src_interp, such as the end of a session of the public
+	// package's Executor, stops them too.
+	interp.threadsCtx, interp.threadsGrace = src_interp.threadsCtx, src_interp.threadsGrace
 
 	/* This does not require that the GIL be held. */
 	status = init_interp_settings(interp, config)

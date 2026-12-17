@@ -128,6 +128,38 @@ func PyThreadState_WatchContext(ts *ThreadState, ctx context.Context, grace time
 	}
 }
 
+// PyThreadState_UnwatchContext ends what PyThreadState_WatchContext began
+// for ts, whose Run has ended and whose cancellation the caller released:
+// ts forgets the context of the Run and its interrupt, so that it can run
+// another Run with a context of its own. The main thread state of an
+// interpreter, which runs the Executes of the public package's Executor one
+// after another, is such a thread state.
+func PyThreadState_UnwatchContext(ts *ThreadState) {
+	ts.ctx = nil
+	ts.cancelGrace = 0
+	ts.cancelExc = NULL
+}
+
+// PyInterpreterState_WatchThreads makes ctx the context of the threads that
+// Python code starts in interp from now on, with grace for their handlers
+// (orochi's: the public package's Executor gives it the context of its
+// session). Each such thread watches ctx from its start to its end, as the
+// thread of a Run watches the Run's (PyThreadState_WatchContext): when ctx
+// is done, the thread raises the interrupt at its next check and in its
+// waits, which the cancellation wakes, its handlers run for the grace, and
+// then it unwinds. A thread that is woken or wants the GIL after the
+// finalization of interp ends there (_PyThreadState_MustExit), as a daemon
+// thread does in CPython. A nil ctx is no context for the threads that
+// start later. The caller holds the GIL of interp.
+//
+// The interpreters that Python code makes (concurrent.interpreters) take
+// ctx over from the interpreter that makes them (new_interpreter), so that
+// their threads stop with its.
+func PyInterpreterState_WatchThreads(interp *Interpreter, ctx context.Context, grace time.Duration) {
+	interp.threadsCtx = ctx
+	interp.threadsGrace = grace
+}
+
 // PyThreadState_Cancellation returns the cancellation of the Run of ts, or
 // nil when it has none: its context is never done and it had no step
 // budget.
@@ -217,6 +249,33 @@ func (c *ThreadCancel) Release() {
 	_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
 	if ts.cancel == c {
 		ts.cancel = nil
+	}
+	c.hub.close()
+}
+
+// cancel_abandon ends the cancellation of the thread of ts, which ends for
+// good without the GIL (_PyThreadState_HangThread) and so never releases
+// it: the cancellation stops watching its context and closes its interrupt
+// fd. It leaves ts alone, which the finalization of its interpreter
+// deletes meanwhile.
+func cancel_abandon(ts *ThreadState) {
+	c := ts.cancel
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.released || c.ts != ts {
+		c.mu.Unlock()
+		return
+	}
+	c.released = true
+	stop, timer := c.stop, c.timer
+	c.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if timer != nil {
+		timer.Stop()
 	}
 	c.hub.close()
 }

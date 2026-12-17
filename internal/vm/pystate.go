@@ -247,6 +247,12 @@ type Interpreter struct {
 	// xi is the interpreter's cross-interpreter state (CPython's
 	// interp->xi, crossinterp.go).
 	xi _PyXI_state_t
+
+	// threadsCtx is the context of the threads that Python code starts in
+	// the interpreter, with threadsGrace for their handlers, or nil
+	// (orochi's; PyInterpreterState_WatchThreads in cancel.go).
+	threadsCtx   context.Context
+	threadsGrace time.Duration
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:

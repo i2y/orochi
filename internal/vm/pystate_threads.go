@@ -1241,7 +1241,10 @@ func _PyThreadState_MustExit(tstate *ThreadState) bool {
 // _PyThreadState_HangThread stops the thread of tstate for good (see
 // PyThread_hang_thread).
 func _PyThreadState_HangThread(tstate *ThreadState) {
-	// orochi: no reference count to drop (decref_threadstate).
+	// orochi: no reference count to drop (decref_threadstate). The
+	// cancellation that the thread watches lets go of its context and its
+	// interrupt fd (cancel.go).
+	cancel_abandon(tstate)
 	PyThread_hang_thread()
 }
 

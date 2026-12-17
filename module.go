@@ -110,6 +110,8 @@ func (t *Thread) memberValue(x any, module vm.Value) (vm.Value, error) {
 type HostFunction struct {
 	name string
 	fn   func(*Thread, Args) (Object, error)
+	// doc is the function's __doc__, or "" for the default.
+	doc string
 }
 
 // Func makes a Python builtin function named name from fn. fn receives the
@@ -133,6 +135,9 @@ func (i *Interpreter) makeHostFunction(ts *vm.ThreadState, module vm.Value, hf *
 		MlName:  hf.name,
 		MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS,
 		MlDoc:   hf.name + "(...)\n\nHost function implemented in Go.",
+	}
+	if hf.doc != "" {
+		def.MlDoc = hf.doc
 	}
 	def.MlMeth = func(callTS *vm.ThreadState, self vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
 		return i.invokeHostFunction(callTS, hf, args, kwnames)

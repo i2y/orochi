@@ -134,6 +134,29 @@ func mem_measure_locked() {
 	memOver.Store(inUse > memLimit.Load())
 }
 
+// PyMem_GetMemoryInUse returns the memory in use as the memory limit counts
+// it (mem_measure_locked): the live objects of the heap that the last
+// collection found, and the memory that the runtime uses beside the heap's
+// objects now. It is the whole process's.
+func PyMem_GetMemoryInUse() int64 {
+	s := []metrics.Sample{
+		{Name: "/gc/heap/live:bytes"},
+		{Name: "/memory/classes/total:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"},
+		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/memory/classes/heap/objects:bytes"},
+	}
+	metrics.Read(s)
+	live := s[0].Value.Uint64()
+	total := s[1].Value.Uint64()
+	other := s[2].Value.Uint64() + s[3].Value.Uint64() + s[4].Value.Uint64()
+	var nonHeap uint64
+	if total > other {
+		nonHeap = total - other
+	}
+	return int64(min(live+nonHeap, math.MaxInt64))
+}
+
 // mem_cycle runs after each Go GC cycle, from the frame sweep sentinel of
 // interp (gcmodule.go), on a runtime goroutine: under a limit, it measures
 // the memory in use, and when that is over the limit it asks the threads
