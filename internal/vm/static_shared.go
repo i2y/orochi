@@ -175,14 +175,18 @@ func checkStaticDictValue(t *TypeObject, key, v Value, top bool) {
 // freezeSharedObjects fills in the lazy caches of the objects that the
 // interpreters share: what the templates of the static types and the
 // singletons reach. It runs once, when the static types are ready.
+//
+// A type is visited once, which its staticIndex records; every cycle of
+// these objects goes through a type, since tuples and frozensets cannot
+// hold themselves. Another object may be visited again where it is
+// reached again, which fills in nothing new: that is cheaper than a set
+// of the visited objects, which the start-up of every process would make.
 func freezeSharedObjects(ts *ThreadState) {
-	seen := make(map[*Object]bool)
 	var freeze func(v Value)
 	freeze = func(v Value) {
-		if v.O == nil || seen[v.O] {
+		if v.O == nil {
 			return
 		}
-		seen[v.O] = true
 		switch {
 		case PyUnicode_Check(v):
 			s := asStr(v)
@@ -211,7 +215,7 @@ func freezeSharedObjects(ts *ThreadState) {
 			freeze(cast[staticmethod](v.O).smCallable)
 		case PyType_Check(v):
 			t := asType(v)
-			if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN == 0 {
+			if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN == 0 || t.staticIndex != 0 {
 				return
 			}
 			staticDictTypes = append(staticDictTypes, t)
