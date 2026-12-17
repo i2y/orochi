@@ -88,7 +88,7 @@ def show(label, f, *args, **kw):
 // linux that orochi leaves out (see the top of posixmodule.go).
 var posixKnownMissing = []string{
 	"abort", "chflags", "chroot", "confstr", "confstr_names", "copy_file_range",
-	"ctermid", "eventfd", "eventfd_read", "eventfd_write", "execv", "execve",
+	"ctermid", "eventfd", "eventfd_read", "eventfd_write",
 	"fchflags", "fdatasync", "fexecve", "fork", "forkpty", "fpathconf",
 	"fstatvfs", "getgrouplist", "getpgid", "getpgrp", "getpriority",
 	"getrandom", "getresgid", "getresuid", "getsid", "getxattr", "grantpt",
@@ -104,16 +104,16 @@ var posixKnownMissing = []string{
 	"setegid", "seteuid", "setgid", "setns", "setpgid",
 	"setpgrp", "setpriority", "setresgid", "setresuid",
 	"setsid", "setuid", "setxattr", "splice", "statvfs", "sync",
-	"system", "tcgetpgrp", "tcsetpgrp",
+	"tcgetpgrp", "tcsetpgrp",
 	"timerfd_create", "timerfd_gettime", "timerfd_gettime_ns",
 	"timerfd_settime", "timerfd_settime_ns", "ttyname", "unlockpt",
-	"unshare", "wait", "wait3", "wait4", "waitid", "writev",
+	"unshare", "writev",
 }
 
 // posixKnownMissingFunctions are the HAVE_* names of CPython's
 // _have_functions that orochi's leaves out.
 var posixKnownMissingFunctions = []string{
-	"HAVE_EVENTFD", "HAVE_FEXECVE", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
+	"HAVE_EVENTFD", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
 	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE", "HAVE_MKFIFOAT", "HAVE_MKNODAT",
 	"HAVE_PTSNAME_R", "HAVE_TIMERFD_CREATE",
 }

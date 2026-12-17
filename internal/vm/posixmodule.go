@@ -14,12 +14,11 @@
 //
 // orochi: how this differs from CPython, and what is left out:
 //   - Left out, and their HAVE_* names with them from _have_functions:
-//     process creation (fork, fork1, forkpty, the exec* and spawn* functions,
-//     posix_spawn, posix_spawnp, system: they need subprocess support), so
-//     register_at_fork only keeps the callables it is given (orochi does
-//     not fork, so they are never called); wait, wait3, wait4, waitid and
-//     pidfd_open (waitpid and the W* functions are here; the waitid_result
-//     type is made, as CPython makes it); scheduling (the sched_*
+//     process creation (fork, fork1, forkpty, the spawn* functions,
+//     posix_spawn, posix_spawnp), so register_at_fork only keeps the
+//     callables it is given (orochi does not fork, so they are never
+//     called); pidfd_open (execv, execve, system and the wait functions
+//     are in posixmodule_exec_unix.go); scheduling (the sched_*
 //     functions and sched_param, nice, getpriority, setpriority); extended
 //     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
 //     copy_file_range and splice; memfd_create, eventfd and
@@ -2651,6 +2650,13 @@ func os_waitpid_impl(ts *ThreadState, module Value, pid int, options int) Value 
 // state, which is harmless (WNOWAIT), and the next wait for pid waits on
 // it.
 func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int) int {
+	return wait4_intr(ts, e, pid, status, options, nil)
+}
+
+// wait4_intr is wait4 for a wait that e interrupts: waitpid_intr with the
+// resource usage of the child in *rusage (nil for none), for wait, wait3
+// and wait4 (posixmodule_exec_unix.go).
+func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int, rusage *unix.Rusage) int {
 	if e.state != nil && options&unix.WNOHANG == 0 {
 		idtype, id := waitid_P_PID, pid
 		switch {
@@ -2683,7 +2689,7 @@ func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, op
 			}
 		}
 	}
-	return posix_result_n[int](ts)(unix.Wait4(pid, status, options, nil))
+	return posix_result_n[int](ts)(unix.Wait4(pid, status, options, rusage))
 }
 
 // waitid_key is what a helper of waitpid_intr waits for: the children of
@@ -6640,6 +6646,7 @@ var posix_methods = posix_methods_of(
 	OS_REPLACE_METHODDEF,
 	OS_RMDIR_METHODDEF,
 	OS_SYMLINK_METHODDEF,
+	OS_SYSTEM_METHODDEF,
 	OS_UMASK_METHODDEF,
 	OS_UNAME_METHODDEF,
 	OS_UNLINK_METHODDEF,
@@ -6648,6 +6655,8 @@ var posix_methods = posix_methods_of(
 	OS_TIMES_METHODDEF,
 	OS__EXIT_METHODDEF,
 	ifdef(__APPLE__, OS__FCOPYFILE_METHODDEF),
+	OS_EXECV_METHODDEF,
+	OS_EXECVE_METHODDEF,
 	OS_REGISTER_AT_FORK_METHODDEF,
 	ifdef(HAVE_OPENPTY, OS_OPENPTY_METHODDEF),
 	OS_GETEGID_METHODDEF,
@@ -6659,6 +6668,10 @@ var posix_methods = posix_methods_of(
 	OS_GETUID_METHODDEF,
 	ifdef(HAVE_GETLOGIN, OS_GETLOGIN_METHODDEF),
 	OS_KILL_METHODDEF,
+	OS_WAIT_METHODDEF,
+	OS_WAIT3_METHODDEF,
+	OS_WAIT4_METHODDEF,
+	OS_WAITID_METHODDEF,
 	OS_WAITPID_METHODDEF,
 	OS_OPEN_METHODDEF,
 	OS_CLOSE_METHODDEF,
@@ -6843,7 +6856,6 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		if state.billion = PyLong_FromLong(1000000000); state.billion.IsNULL() {
 			return -1
 		}
-		// orochi: struct_rusage is left out with wait3 and wait4.
 		st_mode := PyUnicode_InternFromString(ts, "st_mode")
 		if st_mode == nil {
 			return -1

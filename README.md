@@ -386,9 +386,9 @@ These modules of CPython 3.14 are not available:
 - `idlelib` and `turtledemo` are not embedded
 
 Some functions of `os` are missing too: process creation (`fork`, `forkpty`,
-the `exec*` and `spawn*` functions, `posix_spawn`, `posix_spawnp` and
-`system`; `subprocess` works), `wait`, `wait3`, `wait4` and `waitid`
-(`waitpid` works), `readv`, `writev`, `pread`, `pwrite`, `preadv`, `pwritev`,
+the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
+`os.system` and the `exec*` functions work), `readv`, `writev`, `pread`,
+`pwrite`, `preadv`, `pwritev`,
 `sendfile`, and others. The full list is at the top of
 `internal/vm/posixmodule.go`.
 
@@ -456,8 +456,9 @@ available.
   shared memory as in glibc 2.39, with the constants of the headers of
   Linux 6.8.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
-  `os.fork` and the other functions that start a process without
-  `subprocess` are missing (see [Missing](#missing)). `multiprocessing` works
+  `os.fork`, `os.forkpty` and the `spawn*` and `posix_spawn*` functions are
+  missing (see [Missing](#missing)); `subprocess`, `os.system` and the
+  `exec*` functions work. `multiprocessing` works
   with the `spawn` start method, the default on macOS. On Linux its default
   is `forkserver`, which needs `os.fork`: call
   `multiprocessing.set_start_method("spawn")` or use

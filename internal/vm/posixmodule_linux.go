@@ -853,7 +853,7 @@ var all_ins_constants = []posix_int_constant{
 
 // have_functions are the HAVE_* names of linux that _have_functions
 // lists. orochi: CPython also lists HAVE_EVENTFD, HAVE_TIMERFD_CREATE,
-// HAVE_FEXECVE, HAVE_FPATHCONF, HAVE_FSTATVFS, HAVE_MEMFD_CREATE,
+// HAVE_FPATHCONF, HAVE_FSTATVFS, HAVE_MEMFD_CREATE,
 // HAVE_MKFIFOAT, HAVE_MKNODAT and HAVE_PTSNAME_R, whose functions are left
 // out (see the header). HAVE_FUTIMES, HAVE_FUTIMESAT and HAVE_LUTIMES
 // stand for os.utime with a file descriptor, with dir_fd and with
@@ -865,6 +865,7 @@ var have_functions = []have_function{
 	{"HAVE_FCHMODAT"},
 	{"HAVE_FCHOWN"},
 	{"HAVE_FCHOWNAT"},
+	{"HAVE_FEXECVE"},
 	{"HAVE_FDOPENDIR"},
 	{"HAVE_FSTATAT"},
 	{"HAVE_FTRUNCATE"},
