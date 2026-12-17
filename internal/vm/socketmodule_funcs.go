@@ -348,7 +348,7 @@ func socket_close(ts *ThreadState, self, fdobj Value) Value {
 		return NULL
 	}
 	_save := PyEval_SaveThread(ts)
-	res := libc_close(ts, fd)
+	res := sandboxClose(ts, fd) // orochi: libc_close (sandbox_fds.go)
 	PyEval_RestoreThread(_save)
 	if res < 0 && !CHECK_ERRNO(ts, int(unix.ECONNRESET)) {
 		return set_error(ts)
@@ -361,13 +361,19 @@ func socket_dup(ts *ThreadState, self, fdobj Value) Value {
 	if fd == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
+	if !sandboxFdHold(ts, fd) {
+		// orochi: a descriptor of the code (sandbox_fds.go).
+		return set_error(ts)
+	}
 	newfd := _Py_dup(ts, fd)
+	sandboxFdDone(ts, fd)
 	if newfd == INVALID_SOCKET {
 		return NULL
 	}
+	sandboxFdAdd(ts, newfd) // orochi: the code's (sandbox_fds.go)
 	newfdobj := PyLong_FromSocket_t(newfd)
 	if newfdobj.IsNULL() {
-		libc_close(ts, newfd)
+		sandboxClose(ts, newfd)
 	}
 	return newfdobj
 }
@@ -407,6 +413,11 @@ func socket_socketpair(ts *ThreadState, self Value, args *TupleObject) Value {
 	if ret < 0 {
 		return set_error(ts)
 	}
+	// orochi: the code's, held until socketpair returns (sandbox_fds.go).
+	sandboxFdAddHeld(ts, int(sv[0]))
+	sandboxFdAddHeld(ts, int(sv[1]))
+	defer sandboxFdDone(ts, int(sv[0]))
+	defer sandboxFdDone(ts, int(sv[1]))
 
 	if _Py_set_inheritable(ts, int(sv[0]), 0, atomic_flag_works) < 0 {
 		goto finally
@@ -428,10 +439,10 @@ func socket_socketpair(ts *ThreadState, self Value, args *TupleObject) Value {
 finally:
 	if res.IsNULL() {
 		if s0 == nil {
-			libc_close(ts, int(sv[0]))
+			sandboxClose(ts, int(sv[0])) // orochi: libc_close
 		}
 		if s1 == nil {
-			libc_close(ts, int(sv[1]))
+			sandboxClose(ts, int(sv[1])) // orochi: libc_close
 		}
 	}
 	return res

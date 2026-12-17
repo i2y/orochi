@@ -339,6 +339,13 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 		ts.errno = int(unix.EFAULT)
 		return
 	}
+	if path.fd > -1 {
+		// orochi: a descriptor of the code (sandbox_fds.go).
+		if !sandboxFdHold(ts, path.fd) {
+			return
+		}
+		defer sandboxFdDone(ts, path.fd)
+	}
 
 	// The mask and the pending signals are the calling thread's, which
 	// must be the one that calls execve.

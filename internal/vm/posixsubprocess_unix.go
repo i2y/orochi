@@ -41,6 +41,7 @@ package vm
 
 import (
 	"math"
+	"sort"
 	"syscall"
 	"unsafe"
 
@@ -674,6 +675,20 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 	if sandboxDeniesExec(ts, NULL) {
 		return NULL
 	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: the descriptors that the child gets are the code's,
+		// held until it has its copies (sandbox_fds.go).
+		release, keep, ok := sandbox_fork_exec_fds(ts, sb, close_fds != 0, c_fds_to_keep, errpipe_write,
+			p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite, errpipe_read, errpipe_write)
+		if !ok {
+			return NULL
+		}
+		defer release()
+		if close_fds == 0 {
+			close_fds = 1
+			c_fds_to_keep = keep
+		}
+	}
 
 	var direntBuf []byte
 	if close_fds != 0 {
@@ -846,4 +861,64 @@ func PyInit__posixsubprocess(ts *ThreadState) Value {
 
 func init() {
 	PyImport_AppendInittab("_posixsubprocess", PyInit__posixsubprocess)
+}
+
+// sandbox_fork_exec_fds checks that the descriptors fds and fdsToKeep (the
+// pass_fds) that fork_exec gives the child are the code's, in a sandbox,
+// and holds them until the function that it returns is called
+// (sandbox_fds.go); it raises OSError (EBADF) for another. Without
+// close_fds, the child would inherit every inheritable descriptor of the
+// process, the host's included: it returns the descriptors that the child
+// keeps then, the code's inheritable ones (held too), for fork_exec to
+// close the others as with close_fds.
+func sandbox_fork_exec_fds(ts *ThreadState, sb *Sandbox, closeFds bool, fdsToKeep []int, errpipe_write int,
+	fds ...int) (func(), []int, bool) {
+	var held []int
+	release := func() {
+		for _, fd := range held {
+			sb.fds.done(fd)
+		}
+	}
+	for _, list := range [][]int{fds, fdsToKeep} {
+		for _, fd := range list {
+			if fd == -1 {
+				continue
+			}
+			if !sb.fds.use(fd) {
+				release()
+				ts.errno = int(unix.EBADF) | sandboxErrnoFlag
+				PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+				return nil, nil, false
+			}
+			held = append(held, fd)
+		}
+	}
+	if closeFds {
+		return release, nil, true
+	}
+	keep := map[int]bool{errpipe_write: true}
+	for _, fd := range fdsToKeep {
+		keep[fd] = true
+	}
+	for _, fd := range sb.fds.inRange(3, math.MaxInt32) {
+		if keep[fd] {
+			continue
+		}
+		if !sb.fds.use(fd) {
+			continue
+		}
+		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+		if err != nil || flags&unix.FD_CLOEXEC != 0 {
+			sb.fds.done(fd)
+			continue
+		}
+		held = append(held, fd)
+		keep[fd] = true
+	}
+	sorted := make([]int, 0, len(keep))
+	for fd := range keep {
+		sorted = append(sorted, fd)
+	}
+	sort.Ints(sorted)
+	return release, sorted, true
 }

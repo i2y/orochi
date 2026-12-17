@@ -129,7 +129,15 @@ func internal_close(ts *ThreadState, self *fileio) int {
 		self.fd = -1
 		/* fd is accessible and someone else may have closed it */
 		// Py_BEGIN_ALLOW_THREADS
-		if e := unix.Close(fd); e != nil {
+		var e error
+		if sb := ts.interp.sandbox; sb != nil {
+			// orochi: through the table of descriptors, which the
+			// number leaves first (sandbox_fds.go).
+			e = sb.fds.close(fd)
+		} else {
+			e = unix.Close(fd)
+		}
+		if e != nil {
 			err = -1
 			save_errno = posix_errno(e)
 		}
@@ -409,6 +417,13 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 	}
 
 	if fd >= 0 {
+		// orochi: a descriptor of the code, held until the end of
+		// __init__; another is, for the code, not open: EBADF, as fstat's
+		// below (sandbox_fds.go).
+		if !sandboxFdUse(ts, fd) {
+			goto error
+		}
+		defer sandboxFdDone(ts, fd)
 		self.fd = fd
 		self.closefd = closefd != 0
 	} else {
@@ -431,6 +446,12 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 					_save := PyEval_SaveThread(ts)
 					nfd, e = sb.Open(name, flags, 0666)
 					PyEval_RestoreThread(_save)
+					if e == nil {
+						// The code's, held until the end of __init__
+						// (sandbox_fds.go).
+						sb.fds.addHeld(nfd)
+						defer sb.fds.done(nfd)
+					}
 				} else {
 					nfd, e = unix.Open(name, flags, 0666)
 				}
@@ -482,6 +503,14 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 				}
 				goto error
 			}
+			// orochi: the opener's descriptor must be the code's, or the
+			// file would own (and close) another; it is held until the end
+			// of __init__ (sandbox_fds.go).
+			if !sandboxFdUse(ts, self.fd) {
+				self.fd = -1
+				goto error
+			}
+			defer sandboxFdDone(ts, self.fd)
 		}
 		fd_is_own = 1
 
@@ -690,6 +719,10 @@ func _io_FileIO_readinto_impl(ts *ThreadState, self *fileio, cls *TypeObject, bu
 		return err_mode(ts, state, "reading")
 	}
 
+	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, self.fd)
 	n = _Py_read_ex(ts, self.fd, buffer.Buf[:buffer.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
@@ -754,6 +787,10 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
+	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, self.fd)
 
 	if self.statAtopen != nil && int64(self.statAtopen.Size) < int64(_PY_READ_MAX) {
 		end = Py_off_t(self.statAtopen.Size)
@@ -925,6 +962,10 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 		return NULL
 	}
 
+	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, self.fd)
 	n = _Py_read_ex(ts, self.fd, bytes, self.regular())
 	if n == -1 {
 		/* copy errno because Py_DECREF() can indirectly modify it */
@@ -997,6 +1038,10 @@ func _io_FileIO_write_impl(ts *ThreadState, self *fileio, cls *TypeObject, b *Py
 		return err_mode(ts, state, "writing")
 	}
 
+	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, self.fd)
 	n = _Py_write_ex(ts, self.fd, b.Buf[:b.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
@@ -1034,8 +1079,12 @@ func portable_lseek(ts *ThreadState, self *fileio, posobj Value, whence int, sup
 		}
 	}
 
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
 	// Py_BEGIN_ALLOW_THREADS
 	off, e := unix.Seek(fd, pos, whence)
+	sandboxFdDone(ts, fd)
 	if e != nil {
 		off = -1
 		ts.errno = posix_errno(e)
@@ -1187,6 +1236,10 @@ func _io_FileIO_truncate_impl(ts *ThreadState, self *fileio, cls *TypeObject, po
 		return NULL
 	}
 
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
 		// orochi: as os.ftruncate in a sandbox (sandbox.go).
 		return NULL
@@ -1294,6 +1347,10 @@ func _io_FileIO_isatty_impl(ts *ThreadState, self *fileio) Value {
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
+	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, self.fd)
 	// Py_BEGIN_ALLOW_THREADS
 	res = isatty(ts, self.fd)
 	// Py_END_ALLOW_THREADS

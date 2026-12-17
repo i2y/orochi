@@ -2628,7 +2628,9 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 		if fd < 0 && PyErr_Occurred(ts) != nil {
 			goto error
 		}
-		tty = rt != nil && fd == cStdioFileno(rt.stdin) && stdioIsatty(rt.stdin)
+		// orochi: and, in a sandbox, a descriptor of the code
+		// (sandbox_fds.go).
+		tty = rt != nil && fd == cStdioFileno(rt.stdin) && sandboxFdKnown(ts, int(fd)) && stdioIsatty(rt.stdin)
 	}
 	if tty {
 		tmp = PyObject_CallMethodNoArgs(ts, fout, _Py_ID.fileno.value())
@@ -2640,7 +2642,7 @@ func builtin_input_impl(ts *ThreadState, module, prompt Value) Value {
 			if fd < 0 && PyErr_Occurred(ts) != nil {
 				goto error
 			}
-			tty = fd == cStdioFileno(rt.stdout) && stdioIsatty(rt.stdout)
+			tty = fd == cStdioFileno(rt.stdout) && sandboxFdKnown(ts, int(fd)) && stdioIsatty(rt.stdout)
 		}
 	}
 

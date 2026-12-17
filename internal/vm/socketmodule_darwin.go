@@ -390,31 +390,55 @@ func libc_socket(ts *ThreadState, domain, type_, protocol int) int {
 }
 
 func libc_bind(ts *ThreadState, fd int, addr *sock_addr_t, addrlen socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_bind_trampoline_addr, uintptr(fd), uintptr(unsafe.Pointer(addr)), uintptr(addrlen))
 	return socket_result(ts, r, e)
 }
 
 func libc_connect(ts *ThreadState, fd int, addr *sock_addr_t, addrlen socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_connect_trampoline_addr, uintptr(fd), uintptr(unsafe.Pointer(addr)), uintptr(addrlen))
 	return socket_result(ts, r, e)
 }
 
 func libc_getsockname(ts *ThreadState, fd int, addr *sock_addr_t, addrlen *socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_getsockname_trampoline_addr, uintptr(fd), uintptr(unsafe.Pointer(addr)), uintptr(unsafe.Pointer(addrlen)))
 	return socket_result(ts, r, e)
 }
 
 func libc_getpeername(ts *ThreadState, fd int, addr *sock_addr_t, addrlen *socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_getpeername_trampoline_addr, uintptr(fd), uintptr(unsafe.Pointer(addr)), uintptr(unsafe.Pointer(addrlen)))
 	return socket_result(ts, r, e)
 }
 
 func libc_listen(ts *ThreadState, fd, backlog int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_listen_trampoline_addr, uintptr(fd), uintptr(backlog), 0)
 	return socket_result(ts, r, e)
 }
 
 func libc_accept(ts *ThreadState, fd int, addr *sock_addr_t, addrlen *socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	var ap, lp uintptr
 	if addr != nil {
 		ap = uintptr(unsafe.Pointer(addr))
@@ -432,6 +456,10 @@ func libc_accept4(ts *ThreadState, fd int, addr *sock_addr_t, addrlen *socklen_t
 }
 
 func libc_recv(ts *ThreadState, fd int, buf []byte, flags int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	var p uintptr
 	if len(buf) != 0 {
 		p = uintptr(unsafe.Pointer(&buf[0]))
@@ -441,6 +469,10 @@ func libc_recv(ts *ThreadState, fd int, buf []byte, flags int) int {
 }
 
 func libc_recvfrom(ts *ThreadState, fd int, buf []byte, flags int, addr *sock_addr_t, addrlen *socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	var p uintptr
 	if len(buf) != 0 {
 		p = uintptr(unsafe.Pointer(&buf[0]))
@@ -450,11 +482,19 @@ func libc_recvfrom(ts *ThreadState, fd int, buf []byte, flags int, addr *sock_ad
 }
 
 func libc_recvmsg(ts *ThreadState, fd int, msg *unix.Msghdr, flags int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_recvmsg_trampoline_addr, uintptr(fd), uintptr(unsafe.Pointer(msg)), uintptr(flags))
 	return socket_result_ssize(ts, r, e)
 }
 
 func libc_send(ts *ThreadState, fd int, buf []byte, flags int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	var p uintptr
 	if len(buf) != 0 {
 		p = uintptr(unsafe.Pointer(&buf[0]))
@@ -464,6 +504,10 @@ func libc_send(ts *ThreadState, fd int, buf []byte, flags int) int {
 }
 
 func libc_sendto(ts *ThreadState, fd int, buf []byte, flags int, addr *sock_addr_t, addrlen socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	var p uintptr
 	if len(buf) != 0 {
 		p = uintptr(unsafe.Pointer(&buf[0]))
@@ -473,21 +517,37 @@ func libc_sendto(ts *ThreadState, fd int, buf []byte, flags int, addr *sock_addr
 }
 
 func libc_sendmsg(ts *ThreadState, fd int, msg *unix.Msghdr, flags int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_sendmsg_trampoline_addr, uintptr(fd), uintptr(unsafe.Pointer(msg)), uintptr(flags))
 	return socket_result_ssize(ts, r, e)
 }
 
 func libc_setsockopt(ts *ThreadState, fd, level, opt int, value unsafe.Pointer, optlen socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall6(socket_setsockopt_trampoline_addr, uintptr(fd), uintptr(level), uintptr(opt), uintptr(value), uintptr(optlen), 0)
 	return socket_result(ts, r, e)
 }
 
 func libc_getsockopt(ts *ThreadState, fd, level, opt int, value unsafe.Pointer, optlen *socklen_t) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall6(socket_getsockopt_trampoline_addr, uintptr(fd), uintptr(level), uintptr(opt), uintptr(value), uintptr(unsafe.Pointer(optlen)), 0)
 	return socket_result(ts, r, e)
 }
 
 func libc_shutdown(ts *ThreadState, fd, how int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_shutdown_trampoline_addr, uintptr(fd), uintptr(how), 0)
 	return socket_result(ts, r, e)
 }
@@ -507,12 +567,20 @@ func libc_poll(ts *ThreadState, fds []unix.PollFd, timeout int) int {
 }
 
 func libc_dup(ts *ThreadState, fd int) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	r, _, e := posix_syscall(socket_dup_trampoline_addr, uintptr(fd), 0, 0)
 	return socket_result(ts, r, e)
 }
 
 // libc_ioctl_FIONBIO is ioctl(fd, FIONBIO, &blocking).
 func libc_ioctl_FIONBIO(ts *ThreadState, fd int, blocking int32) int {
+	if !sandboxFdHold(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	return ioctl_ptr(ts, fd, uint64(FIONBIO), unsafe.Pointer(&blocking))
 }
 

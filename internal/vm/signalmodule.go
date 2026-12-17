@@ -302,7 +302,18 @@ func trip_signal(state *_signals_runtime_state, sig_num int) {
 			   a signal (fails with EINTR). */
 			// orochi: a thread state for its errno (see the top of the file).
 			errts := new(ThreadState)
-			rc := _Py_write_noraise(errts, fd, byte_)
+			var rc int
+			if sb := interp.sandbox; sb != nil && !sb.fds.use(fd) {
+				// orochi: in a sandbox, a descriptor that the code no
+				// longer has is, for it, not open (sandbox_fds.go).
+				rc = -1
+				errts.errno = int(unix.EBADF) | sandboxErrnoFlag
+			} else {
+				rc = _Py_write_noraise(errts, fd, byte_)
+				if sb != nil {
+					sb.fds.done(fd)
+				}
+			}
 
 			if rc < 0 {
 				errno := errts.errno
@@ -516,6 +527,12 @@ func signal_set_wakeup_fd_impl(ts *ThreadState, module Value, fdobj Value, warn_
 	if fd != -1 {
 		var blocking int
 
+		// orochi: in a sandbox, a descriptor of the code (sandbox_fds.go),
+		// and trip_signal writes only while it is one.
+		if !sandboxFdUse(ts, fd) {
+			return NULL
+		}
+		defer sandboxFdDone(ts, fd)
 		if _Py_fstat(ts, fd, &status) != 0 {
 			return NULL
 		}

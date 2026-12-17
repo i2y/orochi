@@ -46,6 +46,10 @@ const termios_tcgetattr__doc__ = "tcgetattr($module, fd, /)\n" +
 
 // termios_tcgetattr_impl is the implementation of termios.tcgetattr.
 func termios_tcgetattr_impl(ts *ThreadState, module Value, fd int) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
 	mode, errno := termiosTcgetattr(fd)
@@ -120,6 +124,17 @@ func termios_tcgetattr_impl(ts *ThreadState, module Value, fd int) Value {
 	return v
 }
 
+// termios_hold holds fd, a descriptor of the code of a sandbox, until
+// sandboxFdDone (sandbox_fds.go), or raises termios.error (EBADF) for a
+// number that is not the code's.
+func termios_hold(ts *ThreadState, module Value, fd int) bool {
+	if sandboxFdHold(ts, fd) {
+		return true
+	}
+	PyErr_SetFromErrno(ts, asType(get_termios_state(module).TermiosError), ts.errno)
+	return false
+}
+
 // termios_fd is the clinic fildes converter of the termios methods.
 func termios_fd(ts *ThreadState, arg Value) (int, bool) {
 	fd := PyObject_AsFileDescriptor(ts, arg)
@@ -152,6 +167,10 @@ const termios_tcsetattr__doc__ = "tcsetattr($module, fd, when, attributes, /)\n"
 
 // termios_tcsetattr_impl is the implementation of termios.tcsetattr.
 func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Value) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if !PyList_Check(term) || PyList_Size(ts, term) != 7 {
 		PyErr_SetString(ts, PyExc_TypeError,
 			"tcsetattr, arg 3: must be 7 element list")
@@ -288,6 +307,10 @@ const termios_tcsendbreak__doc__ = "tcsendbreak($module, fd, duration, /)\n" +
 
 // termios_tcsendbreak_impl is the implementation of termios.tcsendbreak.
 func termios_tcsendbreak_impl(ts *ThreadState, module Value, fd, duration int) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
 		// orochi: a change of the terminal (sandbox.go).
 		return NULL
@@ -337,6 +360,10 @@ const termios_tcdrain__doc__ = "tcdrain($module, fd, /)\n" +
 
 // termios_tcdrain_impl is the implementation of termios.tcdrain.
 func termios_tcdrain_impl(ts *ThreadState, module Value, fd int) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
 	errno := termiosTcdrain(fd)
@@ -367,6 +394,10 @@ const termios_tcflush__doc__ = "tcflush($module, fd, queue, /)\n" +
 
 // termios_tcflush_impl is the implementation of termios.tcflush.
 func termios_tcflush_impl(ts *ThreadState, module Value, fd, queue int) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
 		// orochi: a change of the terminal (sandbox.go).
 		return NULL
@@ -420,6 +451,10 @@ const termios_tcflow__doc__ = "tcflow($module, fd, action, /)\n" +
 
 // termios_tcflow_impl is the implementation of termios.tcflow.
 func termios_tcflow_impl(ts *ThreadState, module Value, fd, action int) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
 		// orochi: a change of the terminal (sandbox.go).
 		return NULL
@@ -472,6 +507,10 @@ const termios_tcgetwinsize__doc__ = "tcgetwinsize($module, fd, /)\n" +
 // termios_tcgetwinsize_impl is the implementation of
 // termios.tcgetwinsize. TIOCGWINSZ is defined on darwin and linux.
 func termios_tcgetwinsize_impl(ts *ThreadState, module Value, fd int) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
 	w, errno := termiosTcgetwinsize(fd)
@@ -519,6 +558,10 @@ const termios_tcsetwinsize__doc__ = "tcsetwinsize($module, fd, winsize, /)\n" +
 // termios.tcsetwinsize. TIOCGWINSZ and TIOCSWINSZ are defined on darwin
 // and linux.
 func termios_tcsetwinsize_impl(ts *ThreadState, module Value, fd int, winsz Value) Value {
+	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sandboxDeniesFdChange(ts, fd, sbFdChange) {
 		// orochi: a change of the terminal (sandbox.go).
 		return NULL

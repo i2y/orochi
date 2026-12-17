@@ -1197,11 +1197,12 @@ is outside it.
   address that a socket method takes goes through `getsockaddrarg`, so the check sits in a wrapper
   around it, after parsing, for `bind`, `connect`, `connect_ex`, `sendto` and `sendmsg`. Names are
   checked where they are resolved (`setipaddr`, `getaddrinfo`, `gethostbyname_ex`), and the
-  addresses they resolve to are recorded in the sandbox, for the ports of the name's entry; this is
-  the only state of a sandbox that changes. An `AF_UNIX` path is resolved by the file walk. For
-  `connect`, `sendto` and `sendmsg` on Linux the socket is then pinned with an `O_PATH` descriptor
-  and the kernel is given `/proc/self/fd/N`, so the check and the use see one file; `bind`, which
-  makes the file, and darwin, which has no such path, check and then use.
+  addresses they resolve to are recorded in the sandbox, for the ports of the name's entry; with
+  the table of descriptors, this is the state of a sandbox that changes. An `AF_UNIX` path is
+  resolved by the file walk. For `connect`, `sendto` and `sendmsg` on Linux the socket is then
+  pinned with an `O_PATH` descriptor and the kernel is given `/proc/self/fd/N`, so the check and
+  the use see one file; `bind`, which makes the file, and darwin, which has no such path, check
+  and then use.
 - **SQLite** (`sqlite3sandbox.go`, `sqlite3sandbox_unix.go`). `connect` checks the database's
   name with a port of `sqlite3ParseUri`. Beyond the files it names, SQLite opens journals,
   write-ahead logs and attached databases itself, so orochi replaces the entries of the system
@@ -1213,6 +1214,17 @@ is outside it.
   `O_EXCL` in its temporary directory) are let through. An authorizer that `set_authorizer`
   chains after, and cannot remove, checks `ATTACH` (and the internal `ATTACH` of `VACUUM INTO`)
   and refuses the pragmas that change the process.
+- **Descriptors** (`sandbox_fds.go`). A descriptor is a number of the process, which the host
+  shares, so each sandbox keeps a table of the numbers that its code may use: those that the
+  interpreter opened for it (each function that makes one adds it), its standard streams and the
+  host's `FDs` (shared: the code's close only takes them out, and `dup2` over them is refused).
+  Every function that takes a descriptor holds it in the table for the call (`use`, `done`),
+  without the GIL too; a number that is not in it raises `EBADF` (with the flag bit), so that code
+  that probes descriptors sees one that is not open. A close takes the number out first and
+  closes the descriptor when the last call that holds it is done, so that a number that the
+  kernel gives back to the host is never the code's, whichever thread closes it; finalizers close
+  through the table too. A descriptor that the interpreter itself opens and closes (`mmap`'s
+  copy, `fdopendir`'s, the parents of the file walk) never enters the table.
 - **Processes.** Without `Exec`, the functions that start processes or wait for them refuse.
   The operations that change the whole process are refused always (`sandboxForbid`); the
   environment is the interpreter's own copy (`posix_setenv`).
@@ -1223,7 +1235,8 @@ is outside it.
 - **Completeness.** `TestSandboxClasses` (`sandbox_classes_test.go`) lists every function and
   method of the built-in modules and their types in an interpreter, and fails for one without a
   class in its table; for each function of a checked class it calls it in a sandbox and expects
-  the refusal. A new built-in function therefore needs a decision. It lists callables only: a
+  the refusal, and it calls each function that takes a descriptor with one of the host's. A new
+  built-in function therefore needs a decision. It lists callables only: a
   property that reaches the system (`SSLContext.keylog_filename`) is tested on its own.
 
 ## Testing

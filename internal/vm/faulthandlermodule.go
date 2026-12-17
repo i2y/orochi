@@ -352,6 +352,13 @@ func faulthandler_dump_traceback_py(ts *ThreadState, self Value, args *TupleObje
 	if fd < 0 {
 		return NULL
 	}
+	// orochi: in a sandbox, a descriptor of the code, held during the
+	// dump; into another, which is not open for the code, the dump
+	// writes nothing, as into a closed descriptor (sandbox_fds.go).
+	if !sandboxFdHold(ts, fd) {
+		return Py_None
+	}
+	defer sandboxFdDone(ts, fd)
 
 	tstate := ts
 
@@ -390,6 +397,11 @@ func faulthandler_dump_c_stack_py(ts *ThreadState, self Value, args *TupleObject
 	if fd < 0 {
 		return NULL
 	}
+	// orochi: as in dump_traceback (sandbox_fds.go).
+	if !sandboxFdHold(ts, fd) {
+		return Py_None
+	}
+	defer sandboxFdDone(ts, fd)
 
 	_Py_DumpStack(fdWriter(fd))
 
@@ -647,12 +659,21 @@ func faulthandler_thread_run(fh *faulthandlerState, th *faulthandler_thread) {
 		}
 
 		/* Timeout => dump traceback */
-		fd := fdWriter(th.fd)
-		putsNoraise(fd, th.header)
+		// orochi: in a sandbox, into a descriptor of the code, held
+		// during the dump: one that the code closed since is not open for
+		// it, and the dump writes nothing into it (sandbox_fds.go).
+		ok := true
+		if sb := th.interp.sandbox; sb == nil || sb.fds.use(th.fd) {
+			fd := fdWriter(th.fd)
+			putsNoraise(fd, th.header)
 
-		errmsg := ""
-		fh_safe(func() { errmsg = _Py_DumpTracebackThreads(fd, th.interp, nil) })
-		ok := errmsg == ""
+			errmsg := ""
+			fh_safe(func() { errmsg = _Py_DumpTracebackThreads(fd, th.interp, nil) })
+			ok = errmsg == ""
+			if sb != nil {
+				sb.fds.done(th.fd)
+			}
+		}
 
 		if th.exit {
 			os.Exit(1) // _exit(1)

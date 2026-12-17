@@ -202,6 +202,11 @@ func seq2set(ts *ThreadState, seq Value, set *fd_set, fd2obj *[FD_SETSIZE + 1]py
 				"too many file descriptors in select()")
 			goto finally
 		}
+		// orochi: a descriptor of the code, held until select returns
+		// (sandbox_fds.go, select_fds_done).
+		if !sandboxFdUse(ts, v) {
+			goto finally
+		}
 		fd2obj[index].obj = o
 		fd2obj[index].fd = v
 		fd2obj[index].sentinel = 0
@@ -393,10 +398,24 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 	}
 
 finally:
+	select_fds_done(ts, &rfd2obj)
+	select_fds_done(ts, &wfd2obj)
+	select_fds_done(ts, &efd2obj)
 	reap_obj(&rfd2obj)
 	reap_obj(&wfd2obj)
 	reap_obj(&efd2obj)
 	return ret
+}
+
+// select_fds_done ends the holds of seq2set on the descriptors of fd2obj
+// in a sandbox (sandbox_fds.go).
+func select_fds_done(ts *ThreadState, fd2obj *[FD_SETSIZE + 1]pylist) {
+	if ts.interp.sandbox == nil {
+		return
+	}
+	for i := 0; i < FD_SETSIZE+1 && fd2obj[i].sentinel >= 0; i++ {
+		sandboxFdDone(ts, fd2obj[i].fd)
+	}
 }
 
 /*
@@ -624,7 +643,12 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 		e := eintr_start(ts)
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		poll_result = poll_intr(ts, e, self.ufds[:self.ufd_len], int(ms))
+		if ts.interp.sandbox != nil {
+			// orochi: sandbox_fds.go.
+			poll_result = sandbox_poll(ts, e, self.ufds[:self.ufd_len], int(ms))
+		} else {
+			poll_result = poll_intr(ts, e, self.ufds[:self.ufd_len], int(ms))
+		}
 		PyEval_RestoreThread(_save)
 
 		if ts.errno != EINTR {
@@ -1006,4 +1030,45 @@ func init() {
 	registerStaticType(&poll_Type)
 
 	PyImport_AppendInittab("select", PyInit_select)
+}
+
+// sandbox_poll is poll_intr for the code of a sandbox (sandbox_fds.go): a
+// number that is not the code's is not polled and has the event POLLNVAL,
+// as the kernel reports a descriptor that is not open (and poll then does
+// not wait); the code's descriptors are held during the wait.
+func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
+	sb := ts.interp.sandbox
+	var held, bad []int
+	numbers := make([]int32, len(fds))
+	for i := range fds {
+		numbers[i] = fds[i].Fd
+		fds[i].Revents = 0
+		if fds[i].Fd < 0 {
+			continue // poll ignores a negative number
+		}
+		if sb.fds.use(int(fds[i].Fd)) {
+			held = append(held, int(fds[i].Fd))
+		} else {
+			bad = append(bad, i)
+			fds[i].Fd = -1
+		}
+	}
+	if len(bad) > 0 {
+		timeout = 0
+	}
+	n := poll_intr(ts, e, fds, timeout)
+	for _, fd := range held {
+		sb.fds.done(fd)
+	}
+	for i := range fds {
+		fds[i].Fd = numbers[i]
+	}
+	if n < 0 {
+		return n
+	}
+	for _, i := range bad {
+		fds[i].Revents = unix.POLLNVAL
+		n++
+	}
+	return n
 }

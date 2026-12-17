@@ -1148,11 +1148,27 @@ func TestSandboxAdversarial(t *testing.T) {
 	if err := syscall.Stat(filepath.Dir(rw), &parent); err != nil {
 		t.Fatal(err)
 	}
+	// The host's side: the descriptors of the process that name the
+	// directory that holds the entries (the sandbox's own), and a move of
+	// a directory, as another process would make it.
+	hostMod := NewModule("host", Members{
+		"parentfds": FuncOf("parentfds", func() []int {
+			var fds []int
+			for fd := 0; fd < 4096; fd++ {
+				var st syscall.Stat_t
+				if syscall.Fstat(fd, &st) == nil && st.Ino == parent.Ino && st.Dev == parent.Dev {
+					fds = append(fds, fd)
+				}
+			}
+			return fds
+		}),
+		"move": FuncOf("move", os.Rename),
+	})
 	const swaps = 10000
-	got := runSandboxed(t, Sandbox{Read: []string{ro}, Write: []string{rw}}, nil,
-		map[string]string{"RO": ro, "RW": rw, "OUT": out, "SWAPS": fmt.Sprint(swaps),
-			"PARENT_INO": fmt.Sprint(parent.Ino)}, `
-import threading, zipimport, errno
+	got := runSandboxed(t, Sandbox{Read: []string{ro}, Write: []string{rw}}, func(o *Options) {
+		o.Modules = append(o.Modules, hostMod)
+	}, map[string]string{"RO": ro, "RW": rw, "OUT": out, "SWAPS": fmt.Sprint(swaps)}, `
+import threading, zipimport, errno, host
 D, LINK, TMP = RW + '/d', RW + '/link', RW + '/tmp'
 done = False
 count = 0
@@ -1201,22 +1217,24 @@ t('dir fd chdir', os.fchdir, fd)
 # darwin it is a device outside the entries.
 t('dev fd', lambda: open('/dev/fd/%d' % fd))
 t('dev fd up', lambda: os.listdir('/dev/fd/%d/..' % fd))
-# The sandbox holds descriptors of the directory that holds its entries;
-# a descriptor is listed, and its entries looked at, only in the sandbox.
-def fstat_or_none(fd):
-    try:
-        return os.fstat(fd)
-    except OSError:
-        return None
-pfds = [n for n in range(3, 1024) if (s := fstat_or_none(n)) is not None and s.st_ino == int(PARENT_INO)]
+# The sandbox holds descriptors of the directory that holds its entries,
+# which are not the code's.
+pfds = host.parentfds()
 print('parent fds held:', len(pfds) > 0)
+t('fstat parent fd', os.fstat, pfds[0])
 t('listdir parent fd', os.listdir, pfds[0])
 t('scandir parent fd', lambda: [e.name for e in os.scandir(pfds[0])])
 fd2 = os.open(RW, os.O_RDONLY)
-ent = next(e for e in os.scandir(fd2) if e.name == 'out')
-os.dup2(pfds[0], fd2)
-t('entry stat after dup2', lambda: ent.stat().st_size)
-t('entry lstat after dup2', lambda: ent.stat(follow_symlinks=False).st_size)
+t('dup2 parent fd', os.dup2, pfds[0], fd2)
+# A descriptor of the code is listed, and the entries of its listing
+# looked at, only where the directory is when they are: here outside, as
+# another process moved it.
+fd3 = os.open(D, os.O_RDONLY)
+ent = next(e for e in os.scandir(fd3) if e.name == 'f')
+host.move(D, OUT + '/moved')
+t('entry stat after move', lambda: ent.stat().st_size)
+t('entry lstat after move', lambda: ent.stat(follow_symlinks=False).st_size)
+t('listdir after move', os.listdir, fd3)
 if os.path.exists('/proc/self'):
     t('proc root', lambda: open('/proc/self/root' + OUT + '/secret').read())
     t('proc fd', lambda: os.listdir('/proc/self/fd/%d/..' % fd))
@@ -1246,10 +1264,13 @@ else:
 		dev fd: %s
 		dev fd up: PermissionError 13
 		parent fds held: True
-		listdir parent fd: PermissionError 13
-		scandir parent fd: PermissionError 13
-		entry stat after dup2: PermissionError 13
-		entry lstat after dup2: PermissionError 13
+		fstat parent fd: OSError 9
+		listdir parent fd: OSError 9
+		scandir parent fd: OSError 9
+		dup2 parent fd: OSError 9
+		entry stat after move: PermissionError 13
+		entry lstat after move: PermissionError 13
+		listdir after move: PermissionError 13
 		proc root: PermissionError 13
 		proc fd: PermissionError 13
 		proc cwd: PermissionError 13

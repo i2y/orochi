@@ -781,6 +781,11 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	interp.config.safePath = interp.config.SafePath != 0
 	// orochi: the sandbox holds from the interpreter's first Python code.
 	interp.sandbox = src_config.Sandbox
+	if sb := src_config.Sandbox; sb != nil {
+		// orochi: the standard streams that are descriptors are the
+		// code's to use (sandbox_fds.go).
+		sb.GrantStdio(readerOrNil(src_config.Stdin), writerOrNil(src_config.Stdout), writerOrNil(src_config.Stderr))
+	}
 
 	/* Auto-thread-state API */
 	// orochi: there is no GIL state API (_PyGILState_Init).

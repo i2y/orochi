@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -21,7 +22,8 @@ type sbClass int
 const (
 	sbPure      sbClass = iota // uses nothing outside the interpreter
 	sbInfo                     // reads information about the system: allowed
-	sbFD                       // works on a descriptor the code has: allowed
+	sbFDObject                 // uses the descriptors of its objects, or opens new ones: each use checked
+	sbFD                       // takes a descriptor: one of the code's
 	sbPathRead                 // names a file: a Read entry
 	sbPathWrite                // names a file to change: a Write entry
 	sbFDChange                 // changes the file of a descriptor: a Write entry for it
@@ -30,36 +32,49 @@ const (
 	sbProcess                  // changes the whole process: never
 )
 
-var sbClassNames = [...]string{"pure", "info", "fd", "path-read", "path-write", "fd-change", "net", "exec", "process"}
+var sbClassNames = [...]string{"pure", "info", "fd-object", "fd", "path-read", "path-write", "fd-change", "net", "exec", "process"}
 
 func (c sbClass) String() string { return sbClassNames[c] }
 
 // checked reports whether the sandbox checks the functions of class c.
-func (c sbClass) checked() bool { return c >= sbPathRead }
+func (c sbClass) checked() bool { return c >= sbFD }
 
 // want is what a check of a function of class c prints.
 func (c sbClass) want() string {
-	if c == sbProcess {
+	switch c {
+	case sbFD:
+		return sbWantFD
+	case sbProcess:
 		return "PermissionError 1"
 	}
 	return "PermissionError 13"
 }
 
+// sbWantFD is what a function prints for a descriptor that is not the
+// code's: EBADF, as for one that is not open.
+const sbWantFD = "OSError 9"
+
 // sbEntry classifies a function, a method, or all of a type or module.
 // call is Python code that uses a function of a checked class as the
 // sandbox refuses it, and want what it gives if not the refusal of the
-// class.
+// class. fd, for a function of another class that also takes a
+// descriptor, uses it with HOST, a descriptor of the host, and fdWant is
+// what it gives if not sbWantFD.
 type sbEntry struct {
-	class sbClass
-	call  string
-	want  string
+	class  sbClass
+	call   string
+	want   string
+	fd     string
+	fdWant string
 }
 
 // sandboxClassTable classifies everything: an entry for "module" or
 // "module.Type" covers all of it unless a longer name has its own.
 var sandboxClassTable = map[string]sbEntry{
 	// Modules without access to the system.
-	"_abc": {class: sbPure}, "_ast": {class: sbPure}, "_asyncio": {class: sbPure},
+	"_datetime":    {class: sbInfo}, // the clock and the local zone, as time's
+	"_elementtree": {class: sbPure},
+	"_abc":         {class: sbPure}, "_ast": {class: sbPure}, "_asyncio": {class: sbPure},
 	"_bisect": {class: sbPure}, "_blake2": {class: sbPure}, "_bz2": {class: sbPure},
 	"_codecs": {class: sbPure}, "_codecs_cn": {class: sbPure}, "_codecs_hk": {class: sbPure},
 	"_codecs_iso2022": {class: sbPure}, "_codecs_jp": {class: sbPure}, "_codecs_kr": {class: sbPure},
@@ -84,10 +99,11 @@ var sandboxClassTable = map[string]sbEntry{
 
 	// builtins: open is _io.open; input and print use sys.stdin and
 	// sys.stdout; __import__ reads through the checked functions.
-	"builtins":       {class: sbPure},
-	"builtins.open":  {class: sbPathRead, call: "open(OUT + '/secret')"},
-	"builtins.input": {class: sbFD},
-	"builtins.print": {class: sbFD},
+	"builtins": {class: sbPure},
+	"builtins.open": {class: sbPathRead, call: "open(OUT + '/secret')",
+		fd: "open(HOST, closefd=False)"},
+	"builtins.input": {class: sbFDObject},
+	"builtins.print": {class: sbFDObject},
 
 	// Information about the system.
 	"grp": {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
@@ -101,22 +117,24 @@ var sandboxClassTable = map[string]sbEntry{
 	"time.tzset": {class: sbPure}, // the interpreter's own zone
 
 	// posix.
-	"posix":           {class: sbInfo}, // uname, getpid, cpu_count, getcwd, urandom ...
-	"posix.access":    {class: sbPathRead, call: "posix.access(OUT + '/secret', posix.R_OK)", want: "ok False"},
-	"posix.chdir":     {class: sbProcess, call: "posix.chdir(posix.getcwd())"},
-	"posix.chmod":     {class: sbPathWrite, call: "posix.chmod(OUT + '/secret', 0o644)"},
-	"posix.chown":     {class: sbPathWrite, call: "posix.chown(OUT + '/secret', -1, -1)"},
+	"posix":        {class: sbInfo}, // uname, getpid, cpu_count, getcwd, urandom ...
+	"posix.access": {class: sbPathRead, call: "posix.access(OUT + '/secret', posix.R_OK)", want: "ok False"},
+	"posix.chdir":  {class: sbProcess, call: "posix.chdir(posix.getcwd())"},
+	"posix.chmod": {class: sbPathWrite, call: "posix.chmod(OUT + '/secret', 0o644)",
+		fd: "posix.chmod(HOST, 0o644)"},
+	"posix.chown": {class: sbPathWrite, call: "posix.chown(OUT + '/secret', -1, -1)",
+		fd: "posix.chown(HOST, -1, -1)"},
 	"posix.execv":     {class: sbExec, call: "posix.execv('/usr/bin/true', ['true'])"},
 	"posix.execve":    {class: sbExec, call: "posix.execve('/usr/bin/true', ['true'], {})"},
 	"posix.fchdir":    {class: sbProcess, call: "posix.fchdir(FD_RO)"},
-	"posix.fchmod":    {class: sbFDChange, call: "posix.fchmod(FD_RO, 0o644)"},
-	"posix.fchown":    {class: sbFDChange, call: "posix.fchown(FD_RO, -1, -1)"},
-	"posix.ftruncate": {class: sbFDChange, call: "posix.ftruncate(FD_RO, 0)"},
+	"posix.fchmod":    {class: sbFDChange, call: "posix.fchmod(FD_RO, 0o644)", fd: "posix.fchmod(HOST, 0o644)"},
+	"posix.fchown":    {class: sbFDChange, call: "posix.fchown(FD_RO, -1, -1)", fd: "posix.fchown(HOST, -1, -1)"},
+	"posix.ftruncate": {class: sbFDChange, call: "posix.ftruncate(FD_RO, 0)", fd: "posix.ftruncate(HOST, 0)"},
 	"posix.kill":      {class: sbProcess, call: "posix.kill(posix.getpid(), 0)"},
 	"posix.lchmod":    {class: sbPathWrite, call: "posix.lchmod(OUT + '/secret', 0o644)"},
 	"posix.lchown":    {class: sbPathWrite, call: "posix.lchown(OUT + '/secret', -1, -1)"},
 	"posix.link":      {class: sbPathWrite, call: "posix.link(RO + '/a.txt', RW + '/l')"},
-	"posix.listdir":   {class: sbPathRead, call: "posix.listdir(OUT)"},
+	"posix.listdir":   {class: sbPathRead, call: "posix.listdir(OUT)", fd: "posix.listdir(HOST)"},
 	"posix.lstat":     {class: sbPathRead, call: "posix.lstat(OUT + '/secret')"},
 	"posix.mkdir":     {class: sbPathWrite, call: "posix.mkdir(OUT + '/d')"},
 	"posix.open":      {class: sbPathRead, call: "posix.open(OUT + '/secret', posix.O_RDONLY)"},
@@ -125,34 +143,49 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.rename":    {class: sbPathWrite, call: "posix.rename(OUT + '/secret', RW + '/x')"},
 	"posix.replace":   {class: sbPathWrite, call: "posix.replace(OUT + '/secret', RW + '/x')"},
 	"posix.rmdir":     {class: sbPathWrite, call: "posix.rmdir(OUT)"},
-	"posix.scandir":   {class: sbPathRead, call: "posix.scandir(OUT)"},
+	"posix.scandir":   {class: sbPathRead, call: "posix.scandir(OUT)", fd: "posix.scandir(HOST)"},
 	"posix.setgroups": {class: sbProcess, call: "posix.setgroups([])"},
 	"posix.setregid":  {class: sbProcess, call: "posix.setregid(-1, -1)"},
 	"posix.setreuid":  {class: sbProcess, call: "posix.setreuid(-1, -1)"},
-	"posix.stat":      {class: sbPathRead, call: "posix.stat(OUT + '/secret')"},
+	"posix.stat":      {class: sbPathRead, call: "posix.stat(OUT + '/secret')", fd: "posix.stat(HOST)"},
 	"posix.symlink":   {class: sbProcess, call: "posix.symlink(RW + '/a', RW + '/b')"},
 	"posix.system":    {class: sbExec, call: "posix.system('true')"},
-	"posix.truncate":  {class: sbPathWrite, call: "posix.truncate(OUT + '/secret', 0)"},
+	"posix.truncate":  {class: sbPathWrite, call: "posix.truncate(OUT + '/secret', 0)", fd: "posix.truncate(HOST, 0)"},
 	"posix.umask":     {class: sbProcess, call: "posix.umask(0o22)"},
 	"posix.unlink":    {class: sbPathWrite, call: "posix.unlink(OUT + '/secret')"},
-	"posix.utime":     {class: sbPathWrite, call: "posix.utime(OUT + '/secret')"},
+	"posix.utime":     {class: sbPathWrite, call: "posix.utime(OUT + '/secret')", fd: "posix.utime(HOST)"},
 	// wait reaps children of the whole process: with Exec only.
-	"posix.wait":       {class: sbExec, call: "posix.wait()"},
-	"posix.wait3":      {class: sbExec, call: "posix.wait3(posix.WNOHANG)"},
-	"posix.wait4":      {class: sbExec, call: "posix.wait4(-1, posix.WNOHANG)"},
-	"posix.waitid":     {class: sbExec, call: "posix.waitid(posix.P_ALL, 0, posix.WEXITED | posix.WNOHANG)"},
-	"posix.waitpid":    {class: sbExec, call: "posix.waitpid(-1, posix.WNOHANG)"},
-	"posix._exit":      {class: sbProcess, call: "posix._exit(0)"},
-	"posix._fcopyfile": {class: sbFDChange, call: "posix._fcopyfile(FD_RO, FD_RO, 2)"},
-	// Descriptors: any descriptor of the process (docs/go-api.md).
-	"posix.close": {class: sbFD}, "posix.closerange": {class: sbFD}, "posix.dup": {class: sbFD},
-	"posix.dup2": {class: sbFD}, "posix.fstat": {class: sbFD}, "posix.fsync": {class: sbFD},
-	"posix.get_blocking": {class: sbFD}, "posix.set_blocking": {class: sbFD},
-	"posix.get_inheritable": {class: sbFD}, "posix.set_inheritable": {class: sbFD},
-	"posix.isatty": {class: sbFD}, "posix.lseek": {class: sbFD}, "posix.pipe": {class: sbFD},
-	"posix.openpty": {class: sbFD}, "posix.pread": {class: sbFD}, "posix.read": {class: sbFD},
-	"posix.readinto": {class: sbFD}, "posix.write": {class: sbFD},
-	"posix.device_encoding": {class: sbFD}, "posix.get_terminal_size": {class: sbFD},
+	"posix.wait":    {class: sbExec, call: "posix.wait()"},
+	"posix.wait3":   {class: sbExec, call: "posix.wait3(posix.WNOHANG)"},
+	"posix.wait4":   {class: sbExec, call: "posix.wait4(-1, posix.WNOHANG)"},
+	"posix.waitid":  {class: sbExec, call: "posix.waitid(posix.P_ALL, 0, posix.WEXITED | posix.WNOHANG)"},
+	"posix.waitpid": {class: sbExec, call: "posix.waitpid(-1, posix.WNOHANG)"},
+	"posix._exit":   {class: sbProcess, call: "posix._exit(0)"},
+	"posix._fcopyfile": {class: sbFDChange, call: "posix._fcopyfile(FD_RO, FD_RO, 2)",
+		fd: "posix._fcopyfile(HOST, FD_RO, 8)"},
+	// Descriptors: the code's own (docs/go-api.md). A descriptor that is
+	// not is as one that is not open: EBADF, not a terminal, and nothing
+	// to close in a range (the host's stays open: checkHostFile).
+	"posix.close":             {class: sbFD, call: "posix.close(HOST)"},
+	"posix.closerange":        {class: sbFD, call: "posix.closerange(HOST, HOST + 1)", want: "ok None"},
+	"posix.dup":               {class: sbFD, call: "posix.dup(HOST)"},
+	"posix.dup2":              {class: sbFD, call: "posix.dup2(FD_RO, HOST)"},
+	"posix.fstat":             {class: sbFD, call: "posix.fstat(HOST)"},
+	"posix.fsync":             {class: sbFD, call: "posix.fsync(HOST)"},
+	"posix.get_blocking":      {class: sbFD, call: "posix.get_blocking(HOST)"},
+	"posix.set_blocking":      {class: sbFD, call: "posix.set_blocking(HOST, False)"},
+	"posix.get_inheritable":   {class: sbFD, call: "posix.get_inheritable(HOST)"},
+	"posix.set_inheritable":   {class: sbFD, call: "posix.set_inheritable(HOST, True)"},
+	"posix.isatty":            {class: sbFD, call: "posix.isatty(HOST)", want: "ok False"},
+	"posix.lseek":             {class: sbFD, call: "posix.lseek(HOST, 0, 0)"},
+	"posix.pread":             {class: sbFD, call: "posix.pread(HOST, 1, 0)"},
+	"posix.read":              {class: sbFD, call: "posix.read(HOST, 1)"},
+	"posix.readinto":          {class: sbFD, call: "posix.readinto(HOST, bytearray(1))"},
+	"posix.write":             {class: sbFD, call: "posix.write(HOST, b'x')"},
+	"posix.device_encoding":   {class: sbFD, call: "posix.device_encoding(HOST)", want: "ok None"},
+	"posix.get_terminal_size": {class: sbFD, call: "posix.get_terminal_size(HOST)"},
+	"posix.pipe":              {class: sbFDObject},
+	"posix.openpty":           {class: sbFDObject},
 	// The environment of the interpreter, not of the process.
 	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure},
 	// DirEntry: what the directory listing gave, and stat of a link's
@@ -162,52 +195,56 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.DirEntry.is_dir":  {class: sbPathRead, call: "ENTRY('link-out').is_dir()"},
 	"posix.DirEntry.is_file": {class: sbPathRead, call: "ENTRY('link-out').is_file()"},
 
-	// _io: open is builtins.open.
-	"_io":                 {class: sbPure},
-	"_io.open_code":       {class: sbPathRead, call: "_io.open_code(OUT + '/secret')"},
-	"_io.FileIO":          {class: sbFD},
-	"_io.FileIO.__init__": {class: sbPathRead, call: "_io.FileIO(OUT + '/secret')"},
+	// _io: open is builtins.open. The methods of the files use their
+	// descriptors, which FileIO checks at each use.
+	"_io":           {class: sbPure},
+	"_io.open_code": {class: sbPathRead, call: "_io.open_code(OUT + '/secret')"},
+	"_io.FileIO":    {class: sbFDObject},
+	"_io.FileIO.__init__": {class: sbPathRead, call: "_io.FileIO(OUT + '/secret')",
+		fd: "_io.FileIO(HOST, closefd=False)"},
 	"_io.FileIO.truncate": {class: sbFDChange, call: "_io.FileIO(FD_RO, 'w', closefd=False).truncate(0)"},
-	"_io.BufferedReader":  {class: sbFD},
-	"_io.BufferedWriter":  {class: sbFD},
-	"_io.BufferedRandom":  {class: sbFD},
-	"_io.BufferedRWPair":  {class: sbFD},
-	"_io.TextIOWrapper":   {class: sbFD},
-	"_io._IOBase":         {class: sbFD},
-	"_io._RawIOBase":      {class: sbFD},
-	"_io._BufferedIOBase": {class: sbFD},
-	"_io._TextIOBase":     {class: sbFD},
+	"_io.BufferedReader":  {class: sbFDObject},
+	"_io.BufferedWriter":  {class: sbFDObject},
+	"_io.BufferedRandom":  {class: sbFDObject},
+	"_io.BufferedRWPair":  {class: sbFDObject},
+	"_io.TextIOWrapper":   {class: sbFDObject},
+	"_io._IOBase":         {class: sbFDObject},
+	"_io._RawIOBase":      {class: sbFDObject},
+	"_io._BufferedIOBase": {class: sbFDObject},
+	"_io._TextIOBase":     {class: sbFDObject},
 
 	// _socket.
-	"_socket":            {class: sbPure}, // inet_aton, htons, CMSG_LEN ...
-	"_socket.SocketType": {class: sbFD},   // recv, send, accept, setsockopt ...
+	"_socket":            {class: sbPure},     // inet_aton, htons, CMSG_LEN ...
+	"_socket.SocketType": {class: sbFDObject}, // recv, send, accept, setsockopt ...
 	"_socket.SocketType.__init__": {class: sbProcess,
-		call: "_socket.socket(17 if sys.platform == 'darwin' else 16, _socket.SOCK_RAW)"},
+		call: "_socket.socket(17 if sys.platform == 'darwin' else 16, _socket.SOCK_RAW)",
+		fd:   "_socket.socket(fileno=HOST)"},
 	"_socket.SocketType.bind":       {class: sbNet, call: "S.bind(('127.0.0.1', 0))"},
 	"_socket.SocketType.connect":    {class: sbNet, call: "S.connect(('127.0.0.1', 9))"},
 	"_socket.SocketType.connect_ex": {class: sbNet, call: "S.connect_ex(('127.0.0.1', 9))"},
 	"_socket.SocketType.sendto":     {class: sbNet, call: "U.sendto(b'x', ('127.0.0.1', 9))"},
-	"_socket.SocketType.sendmsg":    {class: sbNet, call: "U.sendmsg([b'x'], [], 0, ('127.0.0.1', 9))"},
-	"_socket.getaddrinfo":           {class: sbNet, call: "_socket.getaddrinfo('example.com', 80)"},
-	"_socket.gethostbyname":         {class: sbNet, call: "_socket.gethostbyname('example.com')"},
-	"_socket.gethostbyname_ex":      {class: sbNet, call: "_socket.gethostbyname_ex('example.com')"},
-	"_socket.gethostbyaddr":         {class: sbNet, call: "_socket.gethostbyaddr('127.0.0.1')"},
-	"_socket.getnameinfo":           {class: sbNet, call: "_socket.getnameinfo(('127.0.0.1', 80), 0)"},
-	"_socket.sethostname":           {class: sbProcess, call: "_socket.sethostname('x')"},
-	"_socket.gethostname":           {class: sbInfo},
-	"_socket.getservbyname":         {class: sbInfo},
-	"_socket.getservbyport":         {class: sbInfo},
-	"_socket.getprotobyname":        {class: sbInfo},
-	"_socket.if_nameindex":          {class: sbInfo},
-	"_socket.if_nametoindex":        {class: sbInfo},
-	"_socket.if_indextoname":        {class: sbInfo},
-	"_socket.socketpair":            {class: sbFD},
-	"_socket.dup":                   {class: sbFD},
-	"_socket.close":                 {class: sbFD},
+	"_socket.SocketType.sendmsg": {class: sbNet, call: "U.sendmsg([b'x'], [], 0, ('127.0.0.1', 9))",
+		fd: "U.sendmsg([b'x'], [(_socket.SOL_SOCKET, _socket.SCM_RIGHTS, HOST.to_bytes(4, sys.byteorder))])"},
+	"_socket.getaddrinfo":      {class: sbNet, call: "_socket.getaddrinfo('example.com', 80)"},
+	"_socket.gethostbyname":    {class: sbNet, call: "_socket.gethostbyname('example.com')"},
+	"_socket.gethostbyname_ex": {class: sbNet, call: "_socket.gethostbyname_ex('example.com')"},
+	"_socket.gethostbyaddr":    {class: sbNet, call: "_socket.gethostbyaddr('127.0.0.1')"},
+	"_socket.getnameinfo":      {class: sbNet, call: "_socket.getnameinfo(('127.0.0.1', 80), 0)"},
+	"_socket.sethostname":      {class: sbProcess, call: "_socket.sethostname('x')"},
+	"_socket.gethostname":      {class: sbInfo},
+	"_socket.getservbyname":    {class: sbInfo},
+	"_socket.getservbyport":    {class: sbInfo},
+	"_socket.getprotobyname":   {class: sbInfo},
+	"_socket.if_nameindex":     {class: sbInfo},
+	"_socket.if_nametoindex":   {class: sbInfo},
+	"_socket.if_indextoname":   {class: sbInfo},
+	"_socket.socketpair":       {class: sbFDObject},
+	"_socket.dup":              {class: sbFD, call: "_socket.dup(HOST)"},
+	"_socket.close":            {class: sbFD, call: "_socket.close(HOST)"},
 
 	// _ssl: files of certificates and keys.
 	"_ssl":            {class: sbPure},
-	"_ssl._SSLSocket": {class: sbFD},
+	"_ssl._SSLSocket": {class: sbFDObject},
 	"_ssl._SSLContext.load_verify_locations": {class: sbPathRead,
 		call: "_ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(OUT + '/secret')"},
 	"_ssl._SSLContext.load_cert_chain": {class: sbPathRead,
@@ -235,29 +272,58 @@ var sandboxClassTable = map[string]sbEntry{
 	"_sqlite3.Cursor.executescript": {class: sbPathWrite,
 		call: "M.cursor().executescript(\"attach '%s' as x;\" % (OUT + '/x.db'))"},
 
-	// mmap and select work on descriptors.
-	"mmap": {class: sbFD}, "select": {class: sbFD},
+	// mmap and select work on descriptors: those of the objects, checked
+	// at each use, and those they take.
+	"mmap":              {class: sbFDObject},
+	"mmap.mmap.__new__": {class: sbFD, call: "mmap.mmap(HOST, 1)"},
+	"select":            {class: sbPure}, // kevent
+	"select.select":     {class: sbFD, call: "select.select([HOST], [], [], 0)"},
+	// poll reports a descriptor that is not open as POLLNVAL (32).
+	"select.poll": {class: sbFD, call: "(lambda p: (p.register(HOST), [e for f, e in p.poll(0)])[1])(select.poll())",
+		want: "ok [32]"},
+	"select.kqueue":        {class: sbFDObject},
+	"select.kqueue.fromfd": {class: sbFD, call: "select.kqueue.fromfd(HOST)"},
+	"select.kqueue.control": {class: sbFD,
+		call: "select.kqueue().control([select.kevent(HOST, select.KQ_FILTER_READ, select.KQ_EV_ADD)], 0)"},
+	"select.epoll":            {class: sbFDObject},
+	"select.epoll.fromfd":     {class: sbFD, call: "select.epoll.fromfd(HOST)"},
+	"select.epoll.register":   {class: sbFD, call: "select.epoll().register(HOST)"},
+	"select.epoll.modify":     {class: sbFD, call: "select.epoll().modify(HOST, 1)"},
+	"select.epoll.unregister": {class: sbFD, call: "select.epoll().unregister(HOST)"},
 
 	// fcntl: the commands that change a file or the process are checked.
-	"fcntl": {class: sbFD}, // flock, lockf
+	"fcntl":       {class: sbPure},
+	"fcntl.flock": {class: sbFD, call: "fcntl.flock(HOST, fcntl.LOCK_SH)"},
+	"fcntl.lockf": {class: sbFD, call: "fcntl.lockf(HOST, fcntl.LOCK_SH)"},
 	"fcntl.fcntl": {class: sbFDChange, call: "fcntl.fcntl(FD_RO, fcntl.F_SETOWN, posix.getpid())",
-		want: "PermissionError 1"},
+		want: "PermissionError 1", fd: "fcntl.fcntl(HOST, fcntl.F_GETFD)"},
 	"fcntl.ioctl": {class: sbFDChange, call: "fcntl.ioctl(FD_RO, termios.TIOCSTI, b'x')",
-		want: "PermissionError 1"},
+		want: "PermissionError 1", fd: "fcntl.ioctl(HOST, termios.FIOCLEX)"},
 
-	// termios: the changes of a terminal.
-	"termios": {class: sbFD}, // tcgetattr, tcgetwinsize, tcdrain
+	// termios: the changes of a terminal. Its errors are termios.error.
+	"termios":              {class: sbPure}, // error
+	"termios.tcgetattr":    {class: sbFD, call: "termios.tcgetattr(HOST)", want: "error"},
+	"termios.tcgetwinsize": {class: sbFD, call: "termios.tcgetwinsize(HOST)", want: "error"},
+	"termios.tcdrain":      {class: sbFD, call: "termios.tcdrain(HOST)", want: "error"},
 	"termios.tcsetattr": {class: sbFDChange,
-		call: "termios.tcsetattr(FD_RO, termios.TCSANOW, [0, 0, 0, 0, 0, 0, [b'\\x00'] * termios.NCCS])"},
-	"termios.tcsendbreak":  {class: sbFDChange, call: "termios.tcsendbreak(FD_RO, 0)"},
-	"termios.tcflush":      {class: sbFDChange, call: "termios.tcflush(FD_RO, termios.TCIFLUSH)"},
-	"termios.tcflow":       {class: sbFDChange, call: "termios.tcflow(FD_RO, termios.TCOON)"},
-	"termios.tcsetwinsize": {class: sbFDChange, call: "termios.tcsetwinsize(FD_RO, (24, 80))"},
+		call:   "termios.tcsetattr(FD_RO, termios.TCSANOW, [0, 0, 0, 0, 0, 0, [b'\\x00'] * termios.NCCS])",
+		fd:     "termios.tcsetattr(HOST, termios.TCSANOW, [0, 0, 0, 0, 0, 0, [b'\\x00'] * termios.NCCS])",
+		fdWant: "error"},
+	"termios.tcsendbreak": {class: sbFDChange, call: "termios.tcsendbreak(FD_RO, 0)",
+		fd: "termios.tcsendbreak(HOST, 0)", fdWant: "error"},
+	"termios.tcflush": {class: sbFDChange, call: "termios.tcflush(FD_RO, termios.TCIFLUSH)",
+		fd: "termios.tcflush(HOST, termios.TCIFLUSH)", fdWant: "error"},
+	"termios.tcflow": {class: sbFDChange, call: "termios.tcflow(FD_RO, termios.TCOON)",
+		fd: "termios.tcflow(HOST, termios.TCOON)", fdWant: "error"},
+	"termios.tcsetwinsize": {class: sbFDChange, call: "termios.tcsetwinsize(FD_RO, (24, 80))",
+		fd: "termios.tcsetwinsize(HOST, (24, 80))", fdWant: "error"},
 
 	// _signal: the handlers of the process; the mask and the wakeup
-	// descriptor are the interpreter's.
+	// descriptor are the interpreter's. set_wakeup_fd, which takes a
+	// descriptor of the code, works only in the main thread, which a Run
+	// never is.
 	"_signal":               {class: sbPure},
-	"_signal.set_wakeup_fd": {class: sbFD},
+	"_signal.set_wakeup_fd": {class: sbFD, call: "_signal.set_wakeup_fd(HOST)", want: "ValueError"},
 	"_signal.alarm":         {class: sbProcess, call: "_signal.alarm(0)"},
 	"_signal.pthread_kill":  {class: sbProcess, call: "_signal.pthread_kill(_thread.get_ident(), 0)"},
 	"_signal.raise_signal":  {class: sbProcess, call: "_signal.raise_signal(_signal.SIGWINCH)"},
@@ -270,9 +336,11 @@ var sandboxClassTable = map[string]sbEntry{
 	"_signal.pidfd_send_signal": {class: sbProcess, call: "_signal.pidfd_send_signal(0, 0)"},
 
 	// faulthandler: its signal handlers are the process's.
-	"faulthandler":                {class: sbPure},
-	"faulthandler.dump_traceback": {class: sbFD},
-	"faulthandler.dump_c_stack":   {class: sbFD},
+	"faulthandler": {class: sbPure},
+	// A dump into a descriptor that is not the code's writes nothing, as
+	// into one that is not open (checkHostFile).
+	"faulthandler.dump_traceback": {class: sbFD, call: "faulthandler.dump_traceback(HOST)", want: "ok None"},
+	"faulthandler.dump_c_stack":   {class: sbFD, call: "faulthandler.dump_c_stack(HOST)", want: "ok None"},
 	"faulthandler.enable":         {class: sbProcess, call: "faulthandler.enable()"},
 	"faulthandler.register":       {class: sbProcess, call: "faulthandler.register(_signal.SIGUSR1)"},
 	"faulthandler.dump_traceback_later": {class: sbProcess,
@@ -355,7 +423,11 @@ func TestSandboxClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb := Sandbox{Read: []string{ro}, Write: []string{rw}}
-	vars := map[string]string{"RO": ro, "RW": rw, "OUT": out}
+	// A descriptor of the host, outside the entries, for the functions
+	// that take a descriptor.
+	host := sandboxHostFile(t, out, "host")
+	hostfd := int(host.Fd())
+	vars := map[string]string{"RO": ro, "RW": rw, "OUT": out, "HOST_": strconv.Itoa(hostfd)}
 	listing := runSandboxed(t, sb, nil, vars, sandboxListBuiltins)
 	names := strings.Fields(listing)
 	if len(names) < 1000 {
@@ -364,7 +436,7 @@ func TestSandboxClasses(t *testing.T) {
 	present := map[string]bool{}
 	var unclassified []string
 	counts := map[sbClass]int{}
-	var checks []string
+	var checks, fdChecks []string
 	for _, name := range names {
 		present[name] = true
 		e, key, ok := sandboxClassOf(name)
@@ -383,13 +455,16 @@ func TestSandboxClasses(t *testing.T) {
 				checks = append(checks, name)
 			}
 		}
+		if e.fd != "" && key == name {
+			fdChecks = append(fdChecks, name)
+		}
 	}
 	if len(unclassified) > 0 {
 		t.Errorf("%d functions without a class:\n%s", len(unclassified), strings.Join(unclassified, "\n"))
 	}
 	var stale []string
 	for key, e := range sandboxClassTable {
-		if e.call != "" && !present[key] && !sandboxOtherPlatform(key) {
+		if (e.call != "" || e.fd != "") && !present[key] && !sandboxOtherPlatform(key) {
 			stale = append(stale, key)
 		}
 	}
@@ -397,17 +472,19 @@ func TestSandboxClasses(t *testing.T) {
 	if len(stale) > 0 {
 		t.Errorf("checks of functions that are not there:\n%s", strings.Join(stale, "\n"))
 	}
-	t.Logf("%d functions and methods: %v", len(names), sandboxClassCounts(counts))
+	t.Logf("%d functions and methods: %v; %d more checks with a descriptor of the host",
+		len(names), sandboxClassCounts(counts), len(fdChecks))
 
 	// The checks, in a sandbox that allows nothing they use.
 	var code strings.Builder
 	code.WriteString(`
 import posix, sys, _io, _socket, _ssl, _sqlite3, _thread, time, _signal, faulthandler
-import fcntl, termios, resource, _posixshmem, _multiprocessing
+import fcntl, termios, resource, _posixshmem, _multiprocessing, mmap, select
 try:
     import _orochi_install
 except ImportError:
     pass
+HOST = int(HOST_)
 FD_RO = posix.open(RO + '/a.txt', posix.O_RDONLY)
 S = _socket.socket()
 U = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
@@ -418,6 +495,10 @@ def ENTRY(name):
 	sort.Strings(checks)
 	for _, name := range checks {
 		fmt.Fprintf(&code, "t(%s, lambda: %s)\n", pyStr(name), sandboxClassTable[name].call)
+	}
+	sort.Strings(fdChecks)
+	for _, name := range fdChecks {
+		fmt.Fprintf(&code, "t(%s, lambda: %s)\n", pyStr(name+" fd"), sandboxClassTable[name].fd)
 	}
 	got := runSandboxed(t, sb, nil, vars, code.String())
 	results := map[string]string{}
@@ -439,6 +520,16 @@ def ENTRY(name):
 			t.Errorf("%s (%s): %s, want %s", name, e.class, got, want)
 		}
 	}
+	for _, name := range fdChecks {
+		want := sandboxClassTable[name].fdWant
+		if want == "" {
+			want = sbWantFD
+		}
+		if got := results[name+" fd"]; got != want {
+			t.Errorf("%s with a descriptor of the host: %s, want %s", name, got, want)
+		}
+	}
+	checkHostFile(t, hostfd, filepath.Join(out, "host"))
 	for _, name := range []string{"posix", "_io", "_socket", "_ssl", "_sqlite3", "time", "_signal"} {
 		if !present[name+"."+map[string]string{"posix": "stat", "_io": "open_code", "_socket": "getaddrinfo",
 			"_ssl": "_test_decode_cert", "_sqlite3": "connect", "time": "tzset", "_signal": "signal"}[name]] {
@@ -451,9 +542,11 @@ def ENTRY(name):
 // another platform, or only the orochi command, has.
 func sandboxOtherPlatform(key string) bool {
 	switch key {
-	case "posix.lchmod", "posix._fcopyfile": // darwin
+	case "posix.lchmod", "posix._fcopyfile", "select.kqueue", "select.kqueue.fromfd",
+		"select.kqueue.control": // darwin
 		return true
-	case "resource.prlimit", "_signal.pidfd_send_signal": // linux
+	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
+		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister": // linux
 		return true
 	}
 	return strings.HasPrefix(key, "_orochi_install.")

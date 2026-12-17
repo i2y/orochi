@@ -33,6 +33,15 @@ type Sandbox struct {
 	// Exec allows subprocesses and exec. A child process is outside the
 	// sandbox.
 	Exec bool
+	// FDs are descriptors of the process that the code may use, besides
+	// those that it opens and the standard streams when they are
+	// descriptors (Options.Stdin, Stdout and Stderr nil or *os.File): a
+	// pipe or a socket to the host, for example. The code may use no other
+	// descriptor of the process: any other number is, for it, a
+	// descriptor that is not open (EBADF). The host keeps these: when the
+	// code closes one, it only stops using it, and it cannot dup2 another
+	// descriptor over one.
+	FDs []int
 }
 
 // newSandbox resolves s for an interpreter.
@@ -45,5 +54,6 @@ func newSandbox(s *Sandbox) (*vm.Sandbox, error) {
 		Write: append([]string(nil), s.Write...),
 		Net:   append([]string(nil), s.Net...),
 		Exec:  s.Exec,
+		FDs:   append([]int(nil), s.FDs...),
 	})
 }

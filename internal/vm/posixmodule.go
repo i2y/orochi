@@ -1428,7 +1428,10 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.fd != -1 {
+	if sb != nil && path.fd != -1 {
+		// orochi: a descriptor of the code (sandbox_fds.go).
+		result = posix_result(ts, sb.WithFd(path.fd, func() error { return unix.Fstat(path.fd, &st) }))
+	} else if path.fd != -1 {
 		result = posix_result(ts, unix.Fstat(path.fd, &st)) // FSTAT
 	} else if sb != nil {
 		// orochi: a Read entry (sandbox.go).
@@ -1562,11 +1565,14 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && path.fd != -1 {
-		// orochi: a change through a descriptor (sandbox.go).
-		result = posix_result(ts, sb.CheckFdChange(path.fd))
-		if result == 0 {
-			result = posix_result(ts, unix.Fchmod(path.fd, uint32(mode)))
-		}
+		// orochi: a change through a descriptor of the code (sandbox.go,
+		// sandbox_fds.go).
+		result = posix_result(ts, sb.WithFd(path.fd, func() error {
+			if err := sb.CheckFdChange(path.fd); err != nil {
+				return err
+			}
+			return unix.Fchmod(path.fd, uint32(mode))
+		}))
 	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
 		result = posix_result(ts, sb.Chmod(*path.narrow, uint32(mode), follow_symlinks != 0))
@@ -1629,6 +1635,10 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 	if PySys_Audit(ts, "os.chmod", fd, mode, -1) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a change through a descriptor (sandbox.go).
 		_save := PyEval_SaveThread(ts)
@@ -1685,6 +1695,10 @@ func os_lchmod_impl(ts *ThreadState, module Value, path *path_t, mode int) Value
 
 // os_fsync_impl is os.fsync (HAVE_FSYNC).
 func os_fsync_impl(ts *ThreadState, module Value, fd int) Value {
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	return posix_fildes_fd(ts, fd, unix.Fsync)
 }
 
@@ -1709,11 +1723,14 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && path.fd != -1 {
-		// orochi: a change through a descriptor (sandbox.go).
-		result = posix_result(ts, sb.CheckFdChange(path.fd))
-		if result == 0 {
-			result = posix_result(ts, unix.Fchown(path.fd, int(int32(uid)), int(int32(gid))))
-		}
+		// orochi: a change through a descriptor of the code (sandbox.go,
+		// sandbox_fds.go).
+		result = posix_result(ts, sb.WithFd(path.fd, func() error {
+			if err := sb.CheckFdChange(path.fd); err != nil {
+				return err
+			}
+			return unix.Fchown(path.fd, int(int32(uid)), int(int32(gid)))
+		}))
 	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
 		result = posix_result(ts, sb.Chown(*path.narrow, int(int32(uid)), int(int32(gid)), follow_symlinks != 0))
@@ -1747,6 +1764,10 @@ func os_fchown_impl(ts *ThreadState, module Value, fd int, uid uint32, gid uint3
 	if PySys_Audit(ts, "os.chown", fd, uid, gid, -1) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a change through a descriptor (sandbox.go).
 		if posix_result(ts, sb.CheckFdChange(fd)) != 0 {
@@ -2025,7 +2046,7 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 	ts.errno = 0
 	if path.fd != -1 { // HAVE_FDOPENDIR
 		/* closedir() closes the FD, so we duplicate it */
-		fd = _Py_dup(ts, path.fd)
+		fd = sandboxDupFd(ts, path.fd) // orochi: _Py_dup (sandbox_fds.go)
 		if fd == -1 {
 			return NULL
 		}
@@ -2574,10 +2595,16 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && path.fd != -1 {
-		// orochi: a change through a descriptor (sandbox.go).
-		result = posix_result(ts, sb.CheckFdChange(path.fd))
-		if result == 0 {
-			result = utime_fd(ts, &utime, path.fd)
+		// orochi: a change through a descriptor of the code (sandbox.go,
+		// sandbox_fds.go).
+		if !sb.fds.use(path.fd) {
+			result = posix_result(ts, errSandboxBadFd)
+		} else {
+			result = posix_result(ts, sb.CheckFdChange(path.fd))
+			if result == 0 {
+				result = utime_fd(ts, &utime, path.fd)
+			}
+			sb.fds.done(path.fd)
 		}
 	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
@@ -3072,6 +3099,8 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 		unix.Close(fd)
 		return -1
 	}
+	// orochi: the code's descriptor (sandbox_fds.go).
+	sandboxFdAdd(ts, fd)
 
 	return fd
 }
@@ -3084,7 +3113,13 @@ func os_close_impl(ts *ThreadState, module Value, fd int) Value {
 	 * for more details.
 	 */
 	_save := PyEval_SaveThread(ts)
-	res = posix_result(ts, unix.Close(fd))
+	if ts.interp.sandbox != nil {
+		// orochi: through the table of descriptors, which the number
+		// leaves first (sandbox_fds.go).
+		res = sandboxFdClose(ts, fd)
+	} else {
+		res = posix_result(ts, unix.Close(fd))
+	}
 	PyEval_RestoreThread(_save)
 	if res < 0 {
 		return posix_error(ts)
@@ -3096,13 +3131,30 @@ func os_close_impl(ts *ThreadState, module Value, fd int) Value {
 // fd_low to fd_high - 1, ignoring errors.
 func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) Value {
 	_save := PyEval_SaveThread(ts)
-	_Py_closerange(fd_low, fd_high-1)
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: only the descriptors of the code (sandbox_fds.go).
+		for _, fd := range sb.fds.inRange(fd_low, fd_high-1) {
+			sb.fds.close(fd)
+		}
+	} else {
+		_Py_closerange(fd_low, fd_high-1)
+	}
 	PyEval_RestoreThread(_save)
 	return Py_None
 }
 
 // os_dup_impl is os.dup.
 func os_dup_impl(ts *ThreadState, module Value, fd int) int {
+	if ts.interp.sandbox != nil {
+		// orochi: a descriptor of the code, and a new one (sandbox_fds.go).
+		if !sandboxFdUse(ts, fd) {
+			return -1
+		}
+		defer sandboxFdDone(ts, fd)
+		newfd := _Py_dup(ts, fd)
+		sandboxFdAdd(ts, newfd)
+		return newfd
+	}
 	return _Py_dup(ts, fd)
 }
 
@@ -3116,6 +3168,20 @@ func init() { dup3_works.Store(-1) }
 // os_dup2_impl is os.dup2 (dup2() is provided by the C library).
 func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable int) int {
 	res := 0
+
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: both are descriptors of the code, and fd2, which dup2
+		// replaces, is not the host's (sandbox_fds.go).
+		if !sandboxFdUse(ts, fd) {
+			return -1
+		}
+		defer sandboxFdDone(ts, fd)
+		if err := sb.fds.useTarget(fd2); err != nil {
+			sandboxRaise(ts, err, NULL)
+			return -1
+		}
+		defer sb.fds.done(fd2)
+	}
 
 	/* dup2() can fail with EINTR if the target FD is already open, because it
 	 * then has to be closed. See os_close_impl() for why we don't handle EINTR
@@ -3152,7 +3218,11 @@ func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable in
 		}
 
 		if inheritable == 0 && _Py_set_inheritable(ts, fd2, 0, nil) < 0 {
-			unix.Close(fd2)
+			if sb := ts.interp.sandbox; sb != nil {
+				sb.fds.close(fd2) // orochi: sandbox_fds.go
+			} else {
+				unix.Close(fd2)
+			}
 			return -1
 		}
 	}
@@ -3193,6 +3263,10 @@ func os_lseek_impl(ts *ThreadState, module Value, fd int, position int64, how in
 		how = unix.SEEK_END
 	}
 
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	_save := PyEval_SaveThread(ts)
 	result = posix_result_n[int64](ts)(unix.Seek(fd, position, how))
 	PyEval_RestoreThread(_save)
@@ -3220,6 +3294,10 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	// from the bytes read.
 	buffer := make([]byte, length)
 
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	n = _Py_read(ts, fd, buffer)
 	if n == -1 {
 		return NULL
@@ -3242,6 +3320,10 @@ func os_pread_impl(ts *ThreadState, module Value, fd int, length int, offset int
 		return NULL
 	}
 
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	for {
 		_save := PyEval_SaveThread(ts)
 		var err error
@@ -3275,6 +3357,10 @@ func os_pread_impl(ts *ThreadState, module Value, fd int, length int, offset int
 // or -1 with an exception.
 func os_readinto_impl(ts *ThreadState, module Value, fd int, buffer *Py_buffer) int {
 	// assert(buffer->len >= 0)
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	result := _Py_read(ts, fd, buffer.Buf[:buffer.Len])
 	/* Ensure negative is never returned without an error. Simplifies calling
 	   code. _Py_read should succeed, possibly reading 0 bytes, _or_ set an
@@ -3286,6 +3372,10 @@ func os_readinto_impl(ts *ThreadState, module Value, fd int, buffer *Py_buffer) 
 // os_write_impl is os.write: the number of bytes written, or -1 with an
 // exception.
 func os_write_impl(ts *ThreadState, module Value, fd int, data *Py_buffer) int {
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	return _Py_write(ts, fd, data.Buf[:data.Len])
 }
 
@@ -3294,6 +3384,11 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 	var st STRUCT_STAT
 	var res int
 	async_err := 0
+
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 
 	for {
 		_save := PyEval_SaveThread(ts)
@@ -3319,6 +3414,12 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 // os_isatty_impl is os.isatty.
 func os_isatty_impl(ts *ThreadState, module Value, fd int) int {
 	var return_value int
+	// orochi: a number that is not the code's is not open, so not a
+	// terminal (sandbox_fds.go).
+	if !sandboxFdHold(ts, fd) {
+		return 0
+	}
+	defer sandboxFdDone(ts, fd)
 	_save := PyEval_SaveThread(ts)
 	return_value = isatty(ts, fd)
 	PyEval_RestoreThread(_save)
@@ -3370,6 +3471,9 @@ func os_pipe_impl(ts *ThreadState, module Value) Value {
 	if res != 0 {
 		return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 	}
+	// orochi: the code's descriptors (sandbox_fds.go).
+	sandboxFdAdd(ts, fds[0])
+	sandboxFdAdd(ts, fds[1])
 
 	return PyTuple_Pack(PyLong_FromLong(int64(fds[0])), PyLong_FromLong(int64(fds[1])))
 }
@@ -3383,6 +3487,9 @@ func os_pipe2_impl(ts *ThreadState, module Value, flags int) Value {
 	if res != 0 {
 		return posix_error(ts)
 	}
+	// orochi: the code's descriptors (sandbox_fds.go).
+	sandboxFdAdd(ts, fds[0])
+	sandboxFdAdd(ts, fds[1])
 
 	return PyTuple_Pack(PyLong_FromLong(int64(fds[0])), PyLong_FromLong(int64(fds[1])))
 }
@@ -3395,6 +3502,10 @@ func os_ftruncate_impl(ts *ThreadState, module Value, fd int, length int64) Valu
 	if PySys_Audit(ts, "os.truncate", fd, length) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a change through a descriptor (sandbox.go).
 		_save := PyEval_SaveThread(ts)
@@ -3556,6 +3667,12 @@ func os_getloadavg_impl(ts *ThreadState, module Value) Value {
 
 // os_device_encoding_impl is os.device_encoding.
 func os_device_encoding_impl(ts *ThreadState, module Value, fd int) Value {
+	// orochi: a number that is not the code's is not open, so not a
+	// terminal (sandbox_fds.go).
+	if !sandboxFdHold(ts, fd) {
+		return Py_None
+	}
+	defer sandboxFdDone(ts, fd)
 	return _Py_device_encoding(ts, fd)
 }
 
@@ -3611,7 +3728,11 @@ func os_get_terminal_size_impl(ts *ThreadState, module Value, fd int) Value {
 
 	// TERMSIZE_USE_IOCTL
 	{
+		if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+			return NULL
+		}
 		w, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+		sandboxFdDone(ts, fd)
 		if posix_result(ts, err) != 0 {
 			return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		}
@@ -3664,6 +3785,10 @@ func os_cpu_count_impl(ts *ThreadState, module Value) Value {
 // os_get_inheritable_impl is os.get_inheritable.
 func os_get_inheritable_impl(ts *ThreadState, module Value, fd int) int {
 	var return_value int
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	return_value = _Py_get_inheritable(ts, fd)
 	return return_value
 }
@@ -3671,6 +3796,10 @@ func os_get_inheritable_impl(ts *ThreadState, module Value, fd int) int {
 // os_set_inheritable_impl is os.set_inheritable.
 func os_set_inheritable_impl(ts *ThreadState, module Value, fd int, inheritable int) Value {
 	var result int
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 
 	result = _Py_set_inheritable(ts, fd, inheritable, nil)
 	if result < 0 {
@@ -3682,6 +3811,10 @@ func os_set_inheritable_impl(ts *ThreadState, module Value, fd int, inheritable 
 // os_get_blocking_impl is os.get_blocking.
 func os_get_blocking_impl(ts *ThreadState, module Value, fd int) int {
 	var blocking int
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 
 	blocking = _Py_get_blocking(ts, fd)
 	return blocking
@@ -3690,6 +3823,10 @@ func os_get_blocking_impl(ts *ThreadState, module Value, fd int) int {
 // os_set_blocking_impl is os.set_blocking.
 func os_set_blocking_impl(ts *ThreadState, module Value, fd int, blocking int) Value {
 	var result int
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 
 	result = _Py_set_blocking(ts, fd, blocking)
 	if result < 0 {
@@ -3751,11 +3888,13 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 		// may have replaced with dup2 since the listing.
 		_save := PyEval_SaveThread(ts)
 		if self.dir_fd != DEFAULT_DIR_FD {
-			if dir, ok := sbFdPath(self.dir_fd); ok {
-				result = posix_result(ts, sb.Stat(dir+"/"+path, follow_symlinks != 0, &st))
-			} else {
-				result = posix_result(ts, errSandboxDenied)
-			}
+			// orochi: a descriptor of the code (sandbox_fds.go).
+			result = posix_result(ts, sb.WithFd(self.dir_fd, func() error {
+				if dir, ok := sbFdPath(self.dir_fd); ok {
+					return sb.Stat(dir+"/"+path, follow_symlinks != 0, &st)
+				}
+				return errSandboxDenied
+			}))
 		} else {
 			result = posix_result(ts, sb.Stat(path, follow_symlinks != 0, &st))
 		}
@@ -5000,6 +5139,17 @@ func os__fcopyfile_impl(ts *ThreadState, module Value, in_fd int, out_fd int, fl
 	var ret int
 
 	sb := ts.interp.sandbox
+	if sb != nil {
+		// orochi: descriptors of the code (sandbox_fds.go).
+		if !sandboxFdUse(ts, in_fd) {
+			return NULL
+		}
+		defer sandboxFdDone(ts, in_fd)
+		if !sandboxFdUse(ts, out_fd) {
+			return NULL
+		}
+		defer sandboxFdDone(ts, out_fd)
+	}
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && flags&^posix_COPYFILE_DATA != 0 {
 		// orochi: copying the metadata of a file changes it, as fchmod
@@ -6648,7 +6798,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	if iterator.path.fd != -1 { // HAVE_FDOPENDIR
 		// HAVE_FDOPENDIR_RUNTIME
 		/* closedir() closes the FD, so we duplicate it */
-		fd = _Py_dup(ts, iterator.path.fd)
+		fd = sandboxDupFd(ts, iterator.path.fd) // orochi: _Py_dup (sandbox_fds.go)
 		if fd == -1 {
 			goto error
 		}
@@ -6832,6 +6982,9 @@ func os_openpty_impl(ts *ThreadState, module Value) Value {
 	}
 	asTuple(v).ObItem[0] = PyLong_FromLong(int64(masterFd))
 	asTuple(v).ObItem[1] = PyLong_FromLong(int64(slaveFd))
+	// orochi: the code's descriptors (sandbox_fds.go).
+	sandboxFdAdd(ts, masterFd)
+	sandboxFdAdd(ts, slaveFd)
 	return v
 }
 

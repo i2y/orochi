@@ -381,6 +381,9 @@ func kqueue_event_Check(op Value, state *_selectstate) bool {
 // orochi: see the header.
 type kqueue_queue_fds struct {
 	kqfd int // SOCKET kqfd; /* kqueue control fd */
+	// sb is the sandbox of the interpreter, whose table of descriptors
+	// holds kqfd (sandbox_fds.go), or nil.
+	sb *Sandbox
 }
 
 // kqueue_queue_Object is a kqueue object.
@@ -810,7 +813,7 @@ func kqueue_queue_internal_close(ts *ThreadState, self *kqueue_queue_Object) int
 		state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
 		kqueue_tracking_remove(state, self)
 		_save := PyEval_SaveThread(ts)
-		if libc_close(ts, kqfd) < 0 {
+		if sandboxClose(ts, kqfd) < 0 { // orochi: libc_close (sandbox_fds.go)
 			save_errno = ts.errno
 		}
 		PyEval_RestoreThread(_save)
@@ -831,7 +834,11 @@ func kqueue_queue_cleanup(c kqueue_queue_cleanup_arg) {
 	}
 	c.state.kqueue_open_list_mutex.Unlock()
 	if kqfd >= 0 {
-		unix.Close(kqfd)
+		if c.fds.sb != nil {
+			c.fds.sb.fds.close(kqfd) // orochi: sandbox_fds.go
+		} else {
+			unix.Close(kqfd)
+		}
 	}
 }
 
@@ -851,9 +858,19 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		_save := PyEval_SaveThread(ts)
 		self.kqfd = kqueue(ts)
 		PyEval_RestoreThread(_save)
+		// orochi: the code's, held until the object is made
+		// (sandbox_fds.go).
+		sandboxFdAddHeld(ts, self.kqfd)
+		defer sandboxFdDone(ts, self.kqfd)
+	} else if !sandboxFdKnown(ts, fd) {
+		// orochi: fromfd of a descriptor that is not the code's, which
+		// is, for it, not open (sandbox_fds.go).
+		self.kqfd = -1
+		ts.errno = int(unix.EBADF) | sandboxErrnoFlag
 	} else {
 		self.kqfd = fd
 	}
+	self.sb = ts.interp.sandbox
 	if self.kqfd < 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		kqueue_queue_finalize(ts, valueOf(self)) // Py_DECREF(self)
@@ -1064,6 +1081,17 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 
 	if ptimeoutspec != nil {
 		deadline = _PyDeadline_Init(timeout)
+	}
+
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: the queue and the descriptors of the changes are the
+		// code's, held until kevent returns (sandbox_fds.go).
+		release, err := sandbox_kevent_hold(sb, self.kqfd, chl[:nchanges])
+		if err != nil {
+			sandboxRaise(ts, err, NULL)
+			goto error
+		}
+		defer release()
 	}
 
 	for {
@@ -1360,4 +1388,51 @@ func init() {
 	}
 	registerStaticType(&kqueue_queue_Type)
 	registerFinalizerKind(kqueue_queue_finalize, finOther)
+}
+
+// EVFILT_USER and EVFILT_EXCEPT are <sys/event.h>'s filters of a user
+// event and of the exceptional conditions of a descriptor.
+const (
+	EVFILT_USER   = unix.EVFILT_USER
+	EVFILT_EXCEPT = unix.EVFILT_EXCEPT
+)
+
+// sandbox_kevent_hold holds kq and the descriptors of the changes chl for
+// a kevent of the code of a sandbox (sandbox_fds.go): the filters of a
+// descriptor (read, write, vnode, except) take one of the code's, and the
+// filters whose identifier is not a descriptor of the process are those
+// of a timer, of a user event and of a signal; the others (a process, a
+// Mach port, the file systems, the memory) are refused. It returns the
+// function that ends the holds.
+func sandbox_kevent_hold(sb *Sandbox, kq int, chl []struct_kevent) (func(), error) {
+	var held []int
+	release := func() {
+		for _, fd := range held {
+			sb.fds.done(fd)
+		}
+	}
+	hold := func(fd int) bool {
+		if !sb.fds.use(fd) {
+			return false
+		}
+		held = append(held, fd)
+		return true
+	}
+	if !hold(kq) {
+		return release, errSandboxBadFd
+	}
+	for i := range chl {
+		switch chl[i].filter {
+		case EVFILT_READ, EVFILT_WRITE, EVFILT_VNODE, EVFILT_EXCEPT:
+			if chl[i].ident > math.MaxInt32 || !hold(int(chl[i].ident)) {
+				release()
+				return nil, errSandboxBadFd
+			}
+		case EVFILT_TIMER, EVFILT_USER, EVFILT_SIGNAL:
+		default:
+			release()
+			return nil, errSandboxForbidden
+		}
+	}
+	return release, nil
 }

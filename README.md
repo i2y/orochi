@@ -374,11 +374,12 @@ checked in orochi's own code wherever the interpreter reaches the operating
 system (files and directories, sockets and name resolution, TLS files, SQLite
 databases, subprocesses), with symbolic links resolved as Go's `os.Root`
 resolves them, and the operations that change the whole process (signals to
-processes, user ids, limits, the working directory) are refused. A refusal
-raises `PermissionError`. It does not cover Go code (host functions), the
-descriptors of the process, which the code can use by number, or resources:
-code that you do not trust should also run in a process of its own, under the
-isolation and the resource limits of the operating system. docs/go-api.md
+processes, user ids, limits, the working directory) are refused. The code may
+use only the descriptors that it opened, its standard streams and those that the
+host grants; to it, the other descriptors of the process are not open. A refusal
+raises `PermissionError`. It does not cover Go code (host functions) or
+resources: code that you do not trust should also run in a process of its own,
+under the isolation and the resource limits of the operating system. docs/go-api.md
 ("Sandbox") gives each rule and what it leaves out; it is not available on
 Windows. A budget of stack depth is on the [roadmap](#roadmap).
 
@@ -661,9 +662,8 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   Run (`Options.MaxSteps`) and the memory limit of the process
   (`SetMemoryLimit`).
 - **Sandboxing.** `Options.Sandbox` (see "Execution limits") limits the
-  files, network hosts and processes of an interpreter on darwin and Linux.
-  Still ahead: Windows, the files of an `fs.FS`, and limiting the descriptors
-  that the code may use to those it opened.
+  files, network hosts, processes and descriptors of an interpreter on darwin
+  and Linux. Still ahead: Windows and the files of an `fs.FS`.
 - **Code from AI agents.** A ready-made configuration for running code that
   an AI agent writes, built on the two items above: a fresh interpreter for
   each task, the sandbox and the budgets, and a result that reports the

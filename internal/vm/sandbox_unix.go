@@ -277,6 +277,18 @@ func sbOpenat(dirfd int, name string, flags int, mode uint32) (int, error) {
 	}
 }
 
+// sbCloseFd closes fd (the table of descriptors, sandbox_fds.go).
+func sbCloseFd(fd int) error { return unix.Close(fd) }
+
+// sbValidFd checks that fd, a descriptor that the host grants, is open.
+func sbValidFd(fd int) error {
+	if fd < 0 {
+		return unix.EBADF
+	}
+	var st unix.Stat_t
+	return unix.Fstat(fd, &st)
+}
+
 // sbOpenDirPath opens the directory at the absolute path, for the walk,
 // following its links (NewSandbox has evaluated them).
 func sbOpenDirPath(path string) (int, error) {

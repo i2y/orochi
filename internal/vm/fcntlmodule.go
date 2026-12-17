@@ -34,6 +34,8 @@ package vm
 import (
 	"bytes"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 /* fcntl module */
@@ -88,6 +90,10 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 	if PySys_Audit(ts, "fcntl.fcntl", fd, code, auditArg) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if ts.interp.sandbox != nil && sandboxDeniesFdChange(ts, fd, sandboxFcntl(code)) {
 		// orochi: a change of the file, or signals (sandbox.go).
 		return NULL
@@ -117,6 +123,9 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 				return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 			}
 			return NULL
+		}
+		if code == unix.F_DUPFD || code == unix.F_DUPFD_CLOEXEC {
+			sandboxFdAdd(ts, ret) // orochi: the code's (sandbox_fds.go)
 		}
 		return PyLong_FromLong(int64(ret))
 	}
@@ -200,6 +209,10 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 	if PySys_Audit(ts, "fcntl.ioctl", fd, PyLong_FromUnsignedLong(code), auditArg) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 	if ts.interp.sandbox != nil && sandboxDeniesFdChange(ts, fd, sandboxIoctl(code)) {
 		// orochi: a change of the file or the device, or the input of a
 		// terminal (sandbox.go).
@@ -344,6 +357,10 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 	if PySys_Audit(ts, "fcntl.flock", fd, code) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 
 	if HAVE_FLOCK {
 		for {
@@ -421,6 +438,10 @@ func fcntl_lockf_impl(ts *ThreadState, module Value, fd int, code int, lenobj Va
 	if PySys_Audit(ts, "fcntl.lockf", fd, code, lenArg, startArg, whence) < 0 {
 		return NULL
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
+		return NULL
+	}
+	defer sandboxFdDone(ts, fd)
 
 	{
 		var l flock_t

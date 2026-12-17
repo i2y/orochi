@@ -480,6 +480,7 @@ type Sandbox struct {
     Write []string // files and directories it may change (and read)
     Net   []string // "host", "host:port", "*.example.com", "ip", "ip:port", "[ipv6]:port", "cidr", "cidr:port"
     Exec  bool     // subprocesses and exec
+    FDs   []int    // descriptors of the host that the code may use, besides its own
 }
 ```
 
@@ -568,6 +569,40 @@ Network:
   `sendto` and `sendmsg` reach the socket there, following links in the sandbox. Linux's
   abstract names are never allowed.
 
+Descriptors:
+
+- The code may use its own descriptors only: those that the interpreter opened for it (`open`,
+  `os.open`, `os.pipe`, `os.dup`, `os.openpty`, `fcntl`'s `F_DUPFD`, `socket`, `accept`,
+  `socketpair`, `socket.dup`, `select.kqueue`, `select.epoll`, and the descriptors that
+  `recvmsg` receives in `SCM_RIGHTS`), the standard streams when they are descriptors
+  (`Options.Stdin`, `Stdout` and `Stderr` nil or an `*os.File`), and those that the host grants
+  in `FDs`. Other descriptors of the process, such as the files, sockets and pipes that Go code
+  opened, are not the code's.
+- Every function that takes a descriptor checks it: `os.read`, `os.write`, `os.fstat`,
+  `os.close`, `os.dup2` (both ends) and the other functions of `os`, the files that `open` and
+  `FileIO` make from a descriptor or an `opener`, `socket.socket(fileno=...)`, `socket.dup`,
+  `select`, `poll`, `kqueue` and `epoll`, `mmap`, `fcntl`, `termios`, the dumps of
+  `faulthandler`, `signal.set_wakeup_fd`, the descriptors that `sendmsg` sends, and the
+  `pass_fds` and standard streams of a subprocess. For the code, any other number is a descriptor
+  that is not open: `OSError` with errno `EBADF` and the `strerror` "Bad file descriptor: not a
+  descriptor of the sandbox". So `os.isatty` returns False and `os.device_encoding` None for it,
+  `poll` reports `POLLNVAL`, `os.closerange` closes the code's descriptors only, and a dump of
+  `faulthandler` into it writes nothing: code that probes descriptors, as `subprocess` does,
+  sees numbers that are not open.
+  `kqueue.control` registers the code's descriptors, timers, user events and signals;
+  `KQ_FILTER_PROC` and the other filters, which watch other processes and the system, raise
+  `EPERM`.
+- The host's descriptors stay the host's: `os.close` of a standard stream or of one of `FDs`
+  only stops the code from using it, and `os.dup2` over one raises `EPERM` (the standard streams
+  are the whole process's). `os.dup` of one is the code's own. `os.dup2` to a number that is not
+  open raises `EBADF`, as the host could open that number in the meantime.
+- A close takes the number from the code before it closes the descriptor, and a descriptor that
+  another thread is reading, writing or waiting on is closed when that call returns: a number
+  that the kernel gives back to the host is never the code's. The closes of finalizers go the
+  same way.
+- A subprocess gets the descriptors of `pass_fds` and its standard streams, which must be the
+  code's; with `close_fds=False`, the code's inheritable descriptors, not the host's.
+
 Processes:
 
 - Without `Exec`, `subprocess`, `os.system`, `os.execv` and `os.execve` are refused, and so are
@@ -581,24 +616,26 @@ Processes:
   `socket.sethostname`, `_posixshmem.shm_open` and `shm_unlink`.
 - Allowed: the environment, which is the interpreter's own (`os.environ`, `os.putenv`);
   `time.tzset`, whose zone is the interpreter's; `signal.pthread_sigmask`, `signal.sigwait` and
-  `signal.set_wakeup_fd`, which are the interpreter's; and information about the system: `os.uname`,
+  `signal.set_wakeup_fd` (of a descriptor of the code), which are the interpreter's; and
+  information about the system: `os.uname`,
   `os.cpu_count`, `os.getpid`, `os.getuid` and the other ids, `os.getcwd`, `os.getloadavg`,
   `os.sysconf`, `os.urandom`, `socket.gethostname`, `pwd`, `grp`, the resolver's files
   (`/etc/services`, `/etc/protocols`), and the time zone files of the system.
 
-`TestSandboxClasses` lists the 3,486 functions and methods of the built-in modules: each has a
-class (pure, information, descriptor, path read, path write, descriptor change, network,
-subprocess, process), and the test calls each one of a checked class in a sandbox and expects the
-refusal.
+`TestSandboxClasses` lists the functions and methods of the built-in modules (3,684 on darwin):
+each has a class (pure, information, descriptor object, descriptor, path read, path write,
+descriptor change, network, subprocess, process), and the test calls each one of a checked class
+in a sandbox and expects the refusal, and calls the 22 functions of other classes that also take
+a descriptor with a descriptor of the host, which must give `EBADF`.
 
 What the sandbox does not cover:
 
 - Go code: host functions and modules, `Options.Audit`, the files of `Options.Stdlib`, the file
   that `RunFile` runs (the host opens it), and `Thread.Detach`.
-- The descriptors of the process: `os.read`, `os.write`, `os.close`, `os.dup2` and the others
-  take any descriptor number, those of the host included (0, 1 and 2, and files and sockets that
-  Go code opened), and `signal.set_wakeup_fd` writes to the one it is given. Only the changes
-  listed above, and the listing of a directory, are checked.
+- The descriptors that a child process, outside the sandbox anyway, inherits: a child of
+  `subprocess` inherits the standard streams of the process (0, 1 and 2) when the code gives it
+  none, and a child of `os.system`, `os.execv` and the others every inheritable descriptor of the
+  process.
 - SQLite's temporary files, which it makes in the temporary directory of the process (its
   `TMPDIR`, which the host sets).
 - What another process does: a hard link from an entry to a file outside that already exists, a

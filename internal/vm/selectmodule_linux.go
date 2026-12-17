@@ -170,6 +170,15 @@ func epoll_create1(ts *ThreadState, flags int) int {
 // epoll_ctl behaves as the C function epoll_ctl: 0, or -1 with ts.errno
 // set.
 func epoll_ctl(ts *ThreadState, epfd int, op int, fd int, event *unix.EpollEvent) int {
+	// orochi: both are descriptors of the code (sandbox_fds.go).
+	if !sandboxFdHold(ts, epfd) {
+		return -1
+	}
+	defer sandboxFdDone(ts, epfd)
+	if !sandboxFdHold(ts, fd) {
+		return -1
+	}
+	defer sandboxFdDone(ts, fd)
 	return posix_result(ts, unix.EpollCtl(epfd, op, fd, event))
 }
 
@@ -191,6 +200,12 @@ func epoll_wait(ts *ThreadState, epfd int, events []unix.EpollEvent, maxevents i
 // none, with the time that remains. timeout is in milliseconds, negative
 // for none.
 func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEvent, maxevents int, timeout int) int {
+	// orochi: a descriptor of the code, held during the wait
+	// (sandbox_fds.go).
+	if !sandboxFdHold(ts, epfd) {
+		return -1
+	}
+	defer sandboxFdDone(ts, epfd)
 	if e.none() || timeout == 0 {
 		return epoll_wait(ts, epfd, events, maxevents, timeout)
 	}
@@ -241,6 +256,9 @@ func select_poll_is_broken() bool {
 // the header.
 type pyEpoll_fds struct {
 	epfd int // SOCKET epfd; /* epoll control file descriptor */
+	// sb is the sandbox of the interpreter, whose table of descriptors
+	// holds epfd (sandbox_fds.go), or nil.
+	sb *Sandbox
 }
 
 // pyEpoll_Object is an epoll object.
@@ -262,7 +280,7 @@ func pyepoll_internal_close(ts *ThreadState, self *pyEpoll_Object) int {
 		epfd := self.epfd
 		self.epfd = -1
 		_save := PyEval_SaveThread(ts)
-		if libc_close(ts, epfd) < 0 {
+		if sandboxClose(ts, epfd) < 0 { // orochi: libc_close (sandbox_fds.go)
 			save_errno = ts.errno
 		}
 		PyEval_RestoreThread(_save)
@@ -277,7 +295,11 @@ func pyepoll_cleanup(fds *pyEpoll_fds) {
 	if fds.epfd >= 0 {
 		epfd := fds.epfd
 		fds.epfd = -1
-		unix.Close(epfd)
+		if fds.sb != nil {
+			fds.sb.fds.close(epfd) // orochi: sandbox_fds.go
+		} else {
+			unix.Close(epfd)
+		}
 	}
 }
 
@@ -290,9 +312,16 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 		_save := PyEval_SaveThread(ts)
 		self.epfd = epoll_create1(ts, EPOLL_CLOEXEC) // HAVE_EPOLL_CREATE1
 		PyEval_RestoreThread(_save)
+		sandboxFdAdd(ts, self.epfd) // orochi: the code's (sandbox_fds.go)
+	} else if !sandboxFdKnown(ts, fd) {
+		// orochi: fromfd of a descriptor that is not the code's, which
+		// is, for it, not open (sandbox_fds.go).
+		self.epfd = -1
+		ts.errno = int(unix.EBADF) | sandboxErrnoFlag
 	} else {
 		self.epfd = fd
 	}
+	self.sb = ts.interp.sandbox
 	if self.epfd < 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL // Py_DECREF(self): pyepoll_dealloc has no fd to close

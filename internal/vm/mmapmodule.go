@@ -1249,6 +1249,15 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 	if PySys_Audit(ts, "mmap.__new__", fd, map_size, access, offset) < 0 {
 		return NULL
 	}
+	if fd != -1 {
+		// orochi: a descriptor of the code, held until it is mapped
+		// (sandbox_fds.go). The copy that trackfd keeps is the
+		// interpreter's, not the code's.
+		if !sandboxFdUse(ts, fd) {
+			return NULL
+		}
+		defer sandboxFdDone(ts, fd)
+	}
 
 	mmap_fullfsync(ts, fd)
 

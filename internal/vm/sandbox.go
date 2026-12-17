@@ -58,6 +58,9 @@ type SandboxConfig struct {
 	Write []string
 	Net   []string
 	Exec  bool
+	// FDs are descriptors of the host that the code may use
+	// (sandbox_fds.go).
+	FDs []int
 }
 
 // Sandbox is the resolved allow-list of an interpreter. Its methods are
@@ -66,6 +69,7 @@ type SandboxConfig struct {
 type Sandbox struct {
 	files sandboxFiles
 	net   sandboxNet
+	fds   sandboxFds
 	exec  bool
 
 	// refs counts the interpreters that use the sandbox (NewSandbox's
@@ -80,6 +84,13 @@ type Sandbox struct {
 // platform where a part of the sandbox is not implemented.
 func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
 	sb := &Sandbox{exec: cfg.Exec}
+	sb.fds.m = make(map[int]*sandboxFd)
+	for _, fd := range cfg.FDs {
+		if err := sbValidFd(fd); err != nil {
+			return nil, fmt.Errorf("orochi: sandbox descriptor %d: %w", fd, err)
+		}
+		sb.fds.addShared(fd)
+	}
 	if err := sb.files.init(cfg.Read, cfg.Write); err != nil {
 		return nil, err
 	}
@@ -154,10 +165,24 @@ var (
 
 // sandboxStrerror is the strerror of an errno of the sandbox.
 func sandboxStrerror(errno int) string {
-	if errno == int(syscall.EPERM) {
+	switch errno {
+	case int(syscall.EPERM):
 		return "Operation not permitted by the sandbox"
+	case int(syscall.EBADF):
+		return "Bad file descriptor: not a descriptor of the sandbox"
 	}
 	return "Permission denied by the sandbox"
+}
+
+// GrantStdio puts the standard streams of the interpreter in the table of
+// descriptors of sb when they are the host's descriptors (*os.File), as
+// create_stdio opens them: they are the code's to use, and the host's.
+func (sb *Sandbox) GrantStdio(streams ...any) {
+	for _, f := range streams {
+		if file, ok := f.(*os.File); ok && file != nil {
+			sb.fds.addShared(int(file.Fd()))
+		}
+	}
 }
 
 // sandboxErrno returns the errno of err with sandboxErrnoFlag when the

@@ -85,17 +85,20 @@ func sock_accept(ts *ThreadState, self Value) Value {
 		return NULL
 	}
 	newfd = ctx.result
+	// orochi: the code's, held until accept returns (sandbox_fds.go).
+	sandboxFdAddHeld(ts, newfd)
+	defer sandboxFdDone(ts, newfd)
 
 	if !HAVE_ACCEPT4 || atomic.LoadInt32(&accept4_works) == 0 {
 		if _Py_set_inheritable(ts, newfd, 0, nil) < 0 {
-			libc_close(ts, newfd)
+			sandboxClose(ts, newfd)
 			goto finally
 		}
 	}
 
 	sock = PyLong_FromSocket_t(newfd)
 	if sock.IsNULL() {
-		libc_close(ts, newfd)
+		sandboxClose(ts, newfd)
 		goto finally
 	}
 
@@ -462,7 +465,7 @@ func _socket_socket_close_impl(ts *ThreadState, s *PySocketSockObject) Value {
 		   http://linux.derkeiler.com/Mailing-Lists/Kernel/2005-09/3000.html
 		   for more details. */
 		_save := PyEval_SaveThread(ts)
-		res = libc_close(ts, fd)
+		res = sandboxClose(ts, fd) // orochi: libc_close (sandbox_fds.go)
 		PyEval_RestoreThread(_save)
 		/* bpo-30319: The peer can already have closed the connection.
 		   Python ignores ECONNRESET on close(). */
@@ -1152,6 +1155,11 @@ func sock_recvmsg_guts(ts *ThreadState, s *PySocketSockObject, iov []iovec,
 	if sock_call(ts, s, 0, sock_recvmsg_impl, &ctx) < 0 {
 		goto finally
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: the descriptors received are the code's
+		// (sandbox_fds.go).
+		cmsg_fds(&msg, func(fd int) { sandboxFdAdd(ts, fd) })
+	}
 
 	/* Make list of (level, type, data) tuples from control messages. */
 	cmsg_list = PyList_New(0).value()
@@ -1216,12 +1224,22 @@ finally:
 
 err_closefds:
 	/* Close all descriptors coming from SCM_RIGHTS, so they don't leak. */
-	cmsgh = -1
+	// orochi: through the table of descriptors in a sandbox
+	// (sandbox_fds.go).
+	cmsg_fds(&msg, func(fd int) { sandboxClose(ts, fd) })
+	goto finally
+}
+
+// cmsg_fds calls f with each descriptor of the SCM_RIGHTS control
+// messages of msg: the loop of sock_recvmsg_guts's err_closefds.
+func cmsg_fds(msg *msghdr, f func(fd int)) {
+	var cmsgdatalen uint64
+	cmsgh := -1
 	if msg.controllen() > 0 {
-		cmsgh = CMSG_FIRSTHDR(&msg)
+		cmsgh = CMSG_FIRSTHDR(msg)
 	}
-	for ; cmsgh != -1; cmsgh = CMSG_NXTHDR(&msg, cmsgh) {
-		cmsg_status = get_cmsg_data_len(&msg, cmsgh, &cmsgdatalen)
+	for ; cmsgh != -1; cmsgh = CMSG_NXTHDR(msg, cmsgh) {
+		cmsg_status := get_cmsg_data_len(msg, cmsgh, &cmsgdatalen)
 		if cmsg_status < 0 {
 			break
 		}
@@ -1232,7 +1250,7 @@ err_closefds:
 			numfds = cmsgdatalen / 4 // sizeof(int)
 			fdp := CMSG_DATA(cmsgh)
 			for ; numfds > 0; numfds-- {
-				libc_close(ts, int(int32(binaryNativeUint32(msg.control[fdp:]))))
+				f(int(int32(binaryNativeUint32(msg.control[fdp:]))))
 				fdp += 4
 			}
 		}
@@ -1240,7 +1258,6 @@ err_closefds:
 			break
 		}
 	}
-	goto finally
 }
 
 // make_iovecs returns the struct iovec array of the buffers iov.
@@ -1801,6 +1818,33 @@ func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
 		goto finally
 	}
 
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: the descriptors sent are the code's, held until the
+		// message is sent (sandbox_fds.go).
+		var held []int
+		bad := false
+		cmsg_fds(&msg, func(fd int) {
+			if bad {
+				return
+			}
+			if !sb.fds.use(fd) {
+				bad = true
+				return
+			}
+			held = append(held, fd)
+		})
+		defer func() {
+			for _, fd := range held {
+				sb.fds.done(fd)
+			}
+		}()
+		if bad {
+			ts.errno = int(unix.EBADF) | sandboxErrnoFlag
+			s.errorhandler(ts)
+			goto finally
+		}
+	}
+
 	ctx.msg = &msg
 	ctx.flags = flags
 	if sock_call(ts, s, 1, sock_sendmsg_impl, &ctx) < 0 {
@@ -1892,7 +1936,7 @@ func sock_finalize(ts *ThreadState, self Value) {
 
 		/* We do not want to retry upon EINTR: see sock_close() */
 		_save := PyEval_SaveThread(ts)
-		libc_close(ts, fd)
+		sandboxClose(ts, fd) // orochi: libc_close (sandbox_fds.go)
 		PyEval_RestoreThread(_save)
 	}
 
@@ -1965,6 +2009,13 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 			}
 			if fd < 0 {
 				PyErr_SetString(ts, PyExc_ValueError, "negative file descriptor")
+				return -1
+			}
+			if !sandboxFdKnown(ts, fd) {
+				// orochi: a descriptor that is not the code's is, for it,
+				// not open (sandbox_fds.go).
+				ts.errno = int(unix.EBADF) | sandboxErrnoFlag
+				set_error(ts)
 				return -1
 			}
 
@@ -2070,14 +2121,18 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 			set_error(ts)
 			return -1
 		}
+		// orochi: the code's, held until __init__ returns
+		// (sandbox_fds.go).
+		sandboxFdAddHeld(ts, fd)
+		defer sandboxFdDone(ts, fd)
 
 		if _Py_set_inheritable(ts, fd, 0, atomic_flag_works) < 0 {
-			libc_close(ts, fd)
+			sandboxClose(ts, fd)
 			return -1
 		}
 	}
 	if init_sockobject(ts, state, self, fd, family, type_, proto) == -1 {
-		libc_close(ts, fd)
+		sandboxClose(ts, fd) // orochi: libc_close (sandbox_fds.go)
 		return -1
 	}
 
