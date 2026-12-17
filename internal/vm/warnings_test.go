@@ -1275,3 +1275,29 @@ print(list(__warningregistry__))
 print(list(sys.__warningregistry__))
 `)
 }
+
+// TestFStringInvalidEscape: a backslash that ends the literal part of an
+// f-string before a replacement field (f'\{x}') is a backslash, with the
+// SyntaxWarning of the tokenizer for "\{" (orochi raised TypeError), and
+// the literal parts of an f-string warn about an invalid escape sequence as
+// those of a plain string do (orochi gave no warning).
+func TestFStringInvalidEscape(t *testing.T) {
+	checkSameAsCPython(t, `import ast, warnings
+for src in ["f'\\{3}'", "f'a\\{3}b'", "f'\\z{3}'", "f'\\z'", "f'a\\n{3}\\q'",
+            "f'''x\n\\y{1}\n\\q'''", "f'\\{3}' '\\w' f'\\e'", "f'{1:\\{2}}'", "rf'\\z{1}'"]:
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always')
+        try:
+            r = ast.dump(ast.parse(src))
+        except SyntaxError as e:
+            r = 'SyntaxError ' + str(e)
+    print(repr(src), r)
+    for x in w:
+        print('  ', x.category.__name__, x.lineno, x.message)
+    warnings.simplefilter('error')
+    try:
+        compile(src, 'x', 'exec')
+    except SyntaxError as e:
+        print('  error', e)
+`)
+}

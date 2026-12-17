@@ -55,8 +55,11 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
 			continue
 		}
 		if pos >= end {
-			res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(startinpos, pos, "\\ at end of string"))
-			return res
+			// CPython's decode_unicode_with_escapes writes "\u005c" after a
+			// backslash that ends the buffer, which an f-string part ends
+			// with before a replacement field (f'\{x}').
+			out = append(out, '\\')
+			break
 		}
 		escpos := pos
 		c := s[pos]
