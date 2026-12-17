@@ -406,13 +406,13 @@ pure-Python standard library runs unmodified.
 Compatibility is checked by running CPython 3.14.6's own tests under orochi
 and by comparing orochi's output with CPython's. Some results of CPython's test
 modules, each run as `orochi -m unittest test.<name>` from the `Lib` directory
-of CPython's sources (2026-12-16 and 2026-12-17, darwin/arm64, tests counted
+of CPython's sources (2026-12-16 to 2026-12-18, darwin/arm64, tests counted
 by unittest):
 
 | module | tests | result |
 |---|---:|---|
 | test_argparse | 1893 | OK |
-| test_datetime | 3608 | 1 failure (needs `InterpreterPoolExecutor`), 56 skipped; runs the pure-Python and the `_datetime` halves |
+| test_datetime | 3608 | OK, 56 skipped; runs the pure-Python and the `_datetime` halves |
 | test_pickle | 999 | OK, 78 skipped |
 | test_unittest | 948 | 14 failures, 5 skipped (AsyncMock assertions, one command-line test) |
 | test_decimal | 732 | OK, 10 skipped |
