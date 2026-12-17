@@ -49,7 +49,7 @@ func decimalLocalcontext(ts *ThreadState, module Value, args *TupleObject, kwarg
 	local := Py_None
 	prec, rounding, emin, emax := Py_None, Py_None, Py_None, Py_None
 	capitals, clamp, status, traps := Py_None, Py_None, Py_None, Py_None
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "|OOOOOOOOO", kwlist,
+	if !parseObjectArgs(ts, args, kwargs, "|OOOOOOOOO", kwlist,
 		&local, &prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps) {
 		return NULL
 	}

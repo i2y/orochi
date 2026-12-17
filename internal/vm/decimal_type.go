@@ -286,7 +286,7 @@ func decRichcompare(ts *ThreadState, v, w Value, op int) Value {
 func decMethodCompare(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	kwlist := []string{"other", "context"}
 	var other, context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "O|O", kwlist, &other, &context) {
+	if !parseObjectArgs(ts, args, kwargs, "O|O", kwlist, &other, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -334,7 +334,7 @@ func decMethodAdjusted(ts *ThreadState, self Value) Value {
 func decMethodSameQuantum(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	kwlist := []string{"other", "context"}
 	var other, context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "O|O", kwlist, &other, &context) {
+	if !parseObjectArgs(ts, args, kwargs, "O|O", kwlist, &other, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -356,7 +356,7 @@ func decMethodSameQuantum(ts *ThreadState, self Value, args *TupleObject, kwargs
 func decMethodNormalize(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	kwlist := []string{"context"}
 	var context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "|O", kwlist, &context) {
+	if !parseObjectArgs(ts, args, kwargs, "|O", kwlist, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -376,7 +376,7 @@ func decMethodNormalize(ts *ThreadState, self Value, args *TupleObject, kwargs *
 func decMethodToIntegral(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject, exact bool) Value {
 	kwlist := []string{"rounding", "context"}
 	var rounding, context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "|OO", kwlist, &rounding, &context) {
+	if !parseObjectArgs(ts, args, kwargs, "|OO", kwlist, &rounding, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -434,7 +434,7 @@ func decMethodCopy(ts *ThreadState, self Value) Value { return self }
 
 func decRound(ts *ThreadState, self Value, args *TupleObject) Value {
 	var xv Value
-	if !PyArg_ParseTuple(ts, args, "|O", &xv) {
+	if !parseObjectArgs(ts, args, nil, "|O", nil, &xv) {
 		return NULL
 	}
 	context := decimalCurrentContext(ts)

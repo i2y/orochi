@@ -7,27 +7,28 @@ import (
 	"github.com/i2y/orochi/internal/mpdec"
 )
 
+// The kwlists of C's Dec_UnaryFuncVA, Dec_BinaryFuncVA and
+// Dec_TernaryFuncVA.
+var (
+	decUnaryKwlist   = [...]string{"context"}
+	decBinaryKwlist  = [...]string{"other", "context"}
+	decTernaryKwlist = [...]string{"other", "third", "context"}
+)
+
 // decMethodCtx resolves the optional context argument shared by most
 // Decimal methods (C's Dec_UnaryFuncVA/Dec_BinaryFuncVA machinery).
 func decMethodCtx(ts *ThreadState, args *TupleObject, kwargs *DictObject, positional int, outs ...*Value) Value {
-	names := []string{"other", "third"}
-	kwlist := make([]string, positional+1)
-	for i := 0; i < positional; i++ {
-		kwlist[i] = names[i]
-	}
-	kwlist[positional] = "context"
-	fmt := ""
-	for i := 0; i < positional; i++ {
-		fmt += "O"
-	}
-	fmt += "|O"
-	ptrs := make([]any, 0, positional+1)
-	for _, p := range outs {
-		ptrs = append(ptrs, p)
-	}
 	var context Value
-	ptrs = append(ptrs, &context)
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, fmt, kwlist, ptrs...) {
+	var ok bool
+	switch positional {
+	case 0: // Dec_UnaryFuncVA
+		ok = parseObjectArgs(ts, args, kwargs, "|O", decUnaryKwlist[:], &context)
+	case 1: // Dec_BinaryFuncVA
+		ok = parseObjectArgs(ts, args, kwargs, "O|O", decBinaryKwlist[:], outs[0], &context)
+	default: // Dec_TernaryFuncVA
+		ok = parseObjectArgs(ts, args, kwargs, "OO|O", decTernaryKwlist[:], outs[0], outs[1], &context)
+	}
+	if !ok {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -108,7 +109,7 @@ func ctxUnaryMethod(f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) func(
 func ctxBinaryMethod(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) func(ts *ThreadState, self Value, args *TupleObject) Value {
 	return func(ts *ThreadState, self Value, args *TupleObject) Value {
 		var av, bv Value
-		if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+		if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 			return NULL
 		}
 		a := decConvertOp(ts, av, self, true)
@@ -128,7 +129,7 @@ func ctxBinaryMethod(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpd
 func ctxTernaryMethod(f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) func(ts *ThreadState, self Value, args *TupleObject) Value {
 	return func(ts *ThreadState, self Value, args *TupleObject) Value {
 		var av, bv, cv Value
-		if !PyArg_ParseTuple(ts, args, "OOO", &av, &bv, &cv) {
+		if !parseObjectArgs(ts, args, nil, "OOO", nil, &av, &bv, &cv) {
 			return NULL
 		}
 		a := decConvertOp(ts, av, self, true)
@@ -424,7 +425,7 @@ func decFormat(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	var fmtarg, override Value
-	if !PyArg_ParseTuple(ts, args, "O|O", &fmtarg, &override) {
+	if !parseObjectArgs(ts, args, nil, "O|O", nil, &fmtarg, &override) {
 		return NULL
 	}
 	if !PyUnicode_Check(fmtarg) {

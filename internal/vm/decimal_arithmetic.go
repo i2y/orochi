@@ -24,64 +24,133 @@ func decFinishUnary(ts *ThreadState, x mpdec.Mpd, context Value, status uint32) 
 	return PyDec_FromMpd(ts, x, &asDecContext(context).ctx)
 }
 
-func decUnaryOp(ts *ThreadState, v Value, f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) Value {
-	context := decimalCurrentContext(ts)
+// decUnaryOperand is the start of C's Dec_UnaryNumberMethod: the current
+// context, with ok false when the method returns res, an error (NULL) or
+// NotImplemented.
+func decUnaryOperand(ts *ThreadState, v Value) (context, res Value, ok bool) {
+	context = decimalCurrentContext(ts)
 	if context.IsNULL() {
-		return NULL
+		return NULL, NULL, false
 	}
 	if !PyDec_Check(v) {
-		return Py_NotImplemented
+		return NULL, Py_NotImplemented, false
 	}
-	status := uint32(0)
-	x := f(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return context, NULL, true
 }
 
-func decBinaryOp(ts *ThreadState, v, w Value, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) Value {
-	context := decimalCurrentContext(ts)
+// decBinaryOperands is the start of C's Dec_BinaryNumberMethod: the current
+// context and the operands as Decimals, with ok false when the method
+// returns res, an error (NULL) or NotImplemented.
+func decBinaryOperands(ts *ThreadState, v, w Value) (context, a, b, res Value, ok bool) {
+	context = decimalCurrentContext(ts)
 	if context.IsNULL() {
-		return NULL
+		return NULL, NULL, NULL, NULL, false
 	}
-	a := decConvertOp(ts, v, context, false)
+	a = decConvertOp(ts, v, context, false)
 	if a.IsNULL() || Is(a, Py_NotImplemented) {
-		return a
+		return NULL, NULL, NULL, a, false
 	}
-	b := decConvertOp(ts, w, context, false)
+	b = decConvertOp(ts, w, context, false)
 	if b.IsNULL() || Is(b, Py_NotImplemented) {
-		return b
+		return NULL, NULL, NULL, b, false
+	}
+	return context, a, b, NULL, true
+}
+
+// The number methods are those that C's Dec_BinaryNumberMethod and
+// Dec_UnaryNumberMethod make, one for each operation, which they call
+// directly. orochi: so the status, which the operation takes by address,
+// stays in the frame; through a function value, Go's escape analysis would
+// move it to the heap at every operation.
+
+func nmDecAdd(ts *ThreadState, v, w Value) Value {
+	context, a, b, res, ok := decBinaryOperands(ts, v, w)
+	if !ok {
+		return res
 	}
 	status := uint32(0)
-	x := f(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qadd(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
-func nmDecAdd(ts *ThreadState, a, b Value) Value {
-	return decBinaryOp(ts, a, b, mpdec.Qadd)
-}
-func nmDecSub(ts *ThreadState, a, b Value) Value {
-	return decBinaryOp(ts, a, b, mpdec.Qsub)
-}
-func nmDecMul(ts *ThreadState, a, b Value) Value {
-	return decBinaryOp(ts, a, b, mpdec.Qmul)
-}
-func nmDecDiv(ts *ThreadState, a, b Value) Value {
-	return decBinaryOp(ts, a, b, mpdec.Qdiv)
-}
-func nmDecRem(ts *ThreadState, a, b Value) Value {
-	return decBinaryOp(ts, a, b, mpdec.Qrem)
-}
-func nmDecFloorDiv(ts *ThreadState, a, b Value) Value {
-	return decBinaryOp(ts, a, b, mpdec.Qdivint)
+func nmDecSub(ts *ThreadState, v, w Value) Value {
+	context, a, b, res, ok := decBinaryOperands(ts, v, w)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qsub(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
 }
 
-func nmDecNegative(ts *ThreadState, a Value) Value {
-	return decUnaryOp(ts, a, mpdec.Qminus)
+func nmDecMul(ts *ThreadState, v, w Value) Value {
+	context, a, b, res, ok := decBinaryOperands(ts, v, w)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qmul(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
 }
-func nmDecPositive(ts *ThreadState, a Value) Value {
-	return decUnaryOp(ts, a, mpdec.Qplus)
+
+func nmDecDiv(ts *ThreadState, v, w Value) Value {
+	context, a, b, res, ok := decBinaryOperands(ts, v, w)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qdiv(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
 }
-func nmDecAbsolute(ts *ThreadState, a Value) Value {
-	return decUnaryOp(ts, a, mpdec.Qabs)
+
+func nmDecRem(ts *ThreadState, v, w Value) Value {
+	context, a, b, res, ok := decBinaryOperands(ts, v, w)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qrem(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
+}
+
+func nmDecFloorDiv(ts *ThreadState, v, w Value) Value {
+	context, a, b, res, ok := decBinaryOperands(ts, v, w)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qdivint(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
+}
+
+func nmDecNegative(ts *ThreadState, v Value) Value {
+	context, res, ok := decUnaryOperand(ts, v)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qminus(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
+}
+
+func nmDecPositive(ts *ThreadState, v Value) Value {
+	context, res, ok := decUnaryOperand(ts, v)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qplus(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
+}
+
+func nmDecAbsolute(ts *ThreadState, v Value) Value {
+	context, res, ok := decUnaryOperand(ts, v)
+	if !ok {
+		return res
+	}
+	status := uint32(0)
+	x := mpdec.Qabs(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
+	return decFinishUnary(ts, x, context, status)
 }
 
 func nmDecBool(ts *ThreadState, a Value) int {
@@ -116,7 +185,7 @@ func nmDecDivmod(ts *ThreadState, a, b Value) Value {
 func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	kwlist := []string{"exp", "rounding", "context"}
 	var expv, rounding, context Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "O|OO", kwlist, &expv, &rounding, &context) {
+	if !parseObjectArgs(ts, args, kwargs, "O|OO", kwlist, &expv, &rounding, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -147,7 +216,7 @@ func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *D
 
 func ctxQuantize(ts *ThreadState, self Value, args *TupleObject) Value {
 	var av, bv Value
-	if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+	if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 		return NULL
 	}
 	a := decConvertOp(ts, av, self, true)
@@ -194,7 +263,7 @@ func ctxPower(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject
 	var av, bv Value
 	cv := Py_None
 	kwlist := []string{"a", "b", "modulo"}
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs, "OO|O", kwlist, &av, &bv, &cv) {
+	if !parseObjectArgs(ts, args, kwargs, "OO|O", kwlist, &av, &bv, &cv) {
 		return NULL
 	}
 	a := decConvertOp(ts, av, self, true)

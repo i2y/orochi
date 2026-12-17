@@ -269,7 +269,7 @@ func contextInit(ts *ThreadState, self Value, args *TupleObject, kwds *DictObjec
 	kwlist := []string{"prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps"}
 	prec, rounding, emin, emax := Py_None, Py_None, Py_None, Py_None
 	capitals, clamp, status, traps := Py_None, Py_None, Py_None, Py_None
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OOOOOOOO", kwlist,
+	if !parseObjectArgs(ts, args, kwds, "|OOOOOOOO", kwlist,
 		&prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps) {
 		return -1
 	}
@@ -467,7 +467,7 @@ func init() {
 			}), MlFlags: METH_O, MlDoc: doc_ctx_to_sci_string},
 			{MlName: "compare", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
@@ -484,7 +484,7 @@ func init() {
 			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare},
 			{MlName: "compare_signal", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
@@ -501,7 +501,7 @@ func init() {
 			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare_signal},
 			{MlName: "divmod", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
@@ -528,7 +528,7 @@ func init() {
 			}), MlFlags: METH_O, MlDoc: doc_ctx_number_class},
 			{MlName: "same_quantum", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
@@ -581,7 +581,7 @@ func init() {
 			}), MlFlags: METH_O, MlDoc: doc_ctx_copy_negate},
 			{MlName: "copy_sign", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
@@ -608,7 +608,7 @@ func init() {
 			}), MlFlags: METH_O, MlDoc: doc_ctx_to_eng_string},
 			{MlName: "compare_total", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
@@ -624,7 +624,7 @@ func init() {
 			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare_total},
 			{MlName: "compare_total_mag", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
 				var av, bv Value
-				if !PyArg_ParseTuple(ts, args, "OO", &av, &bv) {
+				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
 					return NULL
 				}
 				a := decConvertOp(ts, av, self, true)
