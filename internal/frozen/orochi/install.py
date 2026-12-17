@@ -286,12 +286,37 @@ def _human(n):
         n /= 1000
 
 
-def _pip_command(local, args):
-    """The command that builds and installs the sdist file local with the
-    environment's pip. pip gets the file that orochi.install checked, under
-    its own name (pip reads the name and version from it), so that it does
-    not fetch the sdist again; it fetches only the build dependencies (the
-    build backend), from its index, as for any sdist."""
+def _sdist_lock(item):
+    """A lock file of the package of item alone, whose sdist is the file
+    item["filename"] next to it, with the lock's sha256. pip installs a
+    package of a lock file as `name==version` pinned to the lock's link
+    (install_req_from_pylock_package), so it records what it records for
+    the same package of the whole lock file: no direct_url.json, REQUESTED.
+    Given the file itself (pip install FILE), pip would record the file's
+    temporary URL in direct_url.json instead."""
+    import json
+
+    q = json.dumps  # a JSON string is a TOML basic string
+    lines = [
+        'lock-version = "1.0"',
+        f"created-by = {q(_PROG)}",
+        "",
+        "[[packages]]",
+        f"name = {q(item['name'])}",
+    ]
+    if item["version"]:
+        lines.append(f"version = {q(item['version'])}")
+    lines.append(f"sdist = {{ path = {q(item['filename'])}, "
+                 f"hashes = {{ sha256 = {q(item['sha256'])} }} }}")
+    return "\n".join(lines) + "\n"
+
+
+def _pip_command(lock, args):
+    """The command that builds and installs the sdist of the lock file lock
+    (_sdist_lock) with the environment's pip: pip uses the file that
+    orochi.install checked, next to the lock, and does not fetch it again;
+    it fetches only the build dependencies (the build backend), from its
+    index, as for any sdist."""
     cmd = [sys.executable, "-m", "pip", "install", "--no-deps",
            "--disable-pip-version-check", "--no-input"]
     if args.target is not None:
@@ -304,7 +329,7 @@ def _pip_command(local, args):
         cmd.append("--no-cache-dir")
     if not args.verbose:
         cmd.append("-q")
-    return cmd + [local]
+    return cmd + ["-r", lock]
 
 
 def _build_sdists(sdists, args, out):
@@ -322,7 +347,10 @@ def _build_sdists(sdists, args, out):
             except OSError:
                 import shutil
                 shutil.copyfile(item["file"], local)
-            cmd = _pip_command(local, args)
+            lock = os.path.join(tmp, "pylock.toml")
+            with open(lock, "w", encoding="utf-8") as f:
+                f.write(_sdist_lock(item))
+            cmd = _pip_command(lock, args)
             if args.verbose:
                 import shlex
                 print("  " + shlex.join(cmd), flush=True)

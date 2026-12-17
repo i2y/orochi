@@ -7,8 +7,10 @@ package main
 // tests make, served by httptest or read from local paths: no network.
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -783,17 +785,121 @@ func TestInstallKeepsInstalledSdistPackage(t *testing.T) {
 	}
 }
 
-// pip gets the checked sdist as a local file, so that it does not fetch it
-// again from its index.
+// pip builds and installs an sdist from a lock file of that package alone,
+// whose sdist is the checked file next to it, so that it does not fetch it
+// again and records what it records for the package of the whole lock: no
+// direct_url.json, REQUESTED, and a RECORD of the files.
+func TestInstallSdistWithPip(t *testing.T) {
+	e := newInstallEnv(t)
+	sdist := makeSdist(t)
+	lock := e.lock("pylock.toml", "", fmt.Sprintf("name = \"sdpkg\"\nversion = \"1.0\"\nsdist = %s", e.add("sdpkg-1.0.tar.gz", sdist)))
+	venv := filepath.Join(e.dir, "venv")
+	if out, ok := runPython(t, os.Args[0], nil, "-I", "-m", "venv", venv); !ok {
+		t.Fatalf("venv: %s", out)
+	}
+	py := filepath.Join(venv, "bin", "python")
+	// pip must not need an index: the backend is in the sdist.
+	noIndex := []string{"PIP_INDEX_URL=" + e.srv.URL + "/simple/", "PIP_NO_CACHE_DIR=1"}
+	out, ok := runPython(t, py, noIndex, "-m", "orochi.install", "-v", "--cache-dir", e.cache, "--allow-sdist", lock)
+	if !ok {
+		t.Fatalf("install: %s", out)
+	}
+	if !strings.Contains(out, "-r ") || !strings.Contains(out, "+ sdpkg 1.0 (built by pip from sdpkg-1.0.tar.gz)") {
+		t.Errorf("output: %s", out)
+	}
+	if strings.Contains(out, "Downloading") {
+		t.Errorf("pip downloaded: %s", out)
+	}
+	site, _ := filepath.Glob(filepath.Join(venv, "lib", "python3.*", "site-packages"))
+	if len(site) != 1 {
+		t.Fatalf("site-packages: %v", site)
+	}
+	info := filepath.Join(site[0], "sdpkg-1.0.dist-info")
+	if exists(filepath.Join(info, "direct_url.json")) {
+		t.Errorf("pip wrote direct_url.json: %s", readFile(t, filepath.Join(info, "direct_url.json")))
+	}
+	if !exists(filepath.Join(info, "REQUESTED")) {
+		t.Errorf("no REQUESTED")
+	}
+	record := readFile(t, filepath.Join(info, "RECORD"))
+	for _, row := range []string{"sdpkg.py,", "sdpkg-1.0.dist-info/METADATA,", "sdpkg-1.0.dist-info/RECORD,,", "sdpkg-1.0.dist-info/REQUESTED,"} {
+		if !strings.Contains(record, row) {
+			t.Errorf("RECORD lacks %q:\n%s", row, record)
+		}
+	}
+	if strings.Contains(record, "direct_url.json") {
+		t.Errorf("RECORD lists direct_url.json:\n%s", record)
+	}
+	// The lock's sdist package installed again: nothing to do, also
+	// without --allow-sdist.
+	if out, ok := runPython(t, py, noIndex, "-m", "orochi.install", "--cache-dir", e.cache, lock); !ok || !strings.Contains(out, "Nothing to install") {
+		t.Errorf("again: ok=%v, %s", ok, out)
+	}
+}
+
+// makeSdist returns an sdist of the package sdpkg 1.0 whose build backend
+// is in the sdist (backend-path), so that pip builds it without an index.
+func makeSdist(t *testing.T) []byte {
+	t.Helper()
+	backend := `import base64, hashlib, os, zipfile
+def _h(b):
+    return "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(b).digest()).rstrip(b"=").decode()
+META = "Metadata-Version: 2.1\nName: sdpkg\nVersion: 1.0\n"
+def get_requires_for_build_wheel(config_settings=None):
+    return []
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    name = "sdpkg-1.0-py3-none-any.whl"
+    files = {
+        "sdpkg.py": b"VALUE = 1\n",
+        "sdpkg-1.0.dist-info/METADATA": META.encode(),
+        "sdpkg-1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = "".join(f"{k},{_h(v)},{len(v)}\n" for k, v in files.items()) + "sdpkg-1.0.dist-info/RECORD,,\n"
+    files["sdpkg-1.0.dist-info/RECORD"] = record.encode()
+    with zipfile.ZipFile(os.path.join(wheel_directory, name), "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return name
+`
+	files := map[string]string{
+		"sdpkg-1.0/pyproject.toml": "[build-system]\nrequires = []\nbuild-backend = \"backend\"\nbackend-path = [\".\"]\n",
+		"sdpkg-1.0/backend.py":     backend,
+		"sdpkg-1.0/PKG-INFO":       "Metadata-Version: 2.1\nName: sdpkg\nVersion: 1.0\n",
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		data := files[name]
+		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg})
+		tw.Write([]byte(data))
+	}
+	tw.Close()
+	gz.Close()
+	return buf.Bytes()
+}
+
+// The command that pip runs takes the lock file of the sdist alone, whose
+// sdist is the file next to it with the lock's hash.
 func TestInstallPipCommandOfSdist(t *testing.T) {
-	src := `import argparse, sys
-from orochi.install import _pip_command
+	src := `import argparse, sys, tomllib
+from orochi.install import _pip_command, _sdist_lock
+from orochi._packaging import pylock
 a = argparse.Namespace(target="t", no_compile=True, offline=True, no_cache=True, verbose=False)
-cmd = _pip_command("/tmp/x/sd-1.0.tar.gz", a)
+cmd = _pip_command("/tmp/x/pylock.toml", a)
 assert cmd[:6] == [sys.executable, "-m", "pip", "install", "--no-deps", "--disable-pip-version-check"], cmd
-assert cmd[-1] == "/tmp/x/sd-1.0.tar.gz", cmd
+assert cmd[-2:] == ["-r", "/tmp/x/pylock.toml"], cmd
 assert "--no-index" in cmd and "--no-cache-dir" in cmd and "--no-compile" in cmd and "-q" in cmd, cmd
-assert not any(c.startswith(("--find-links", "-r")) for c in cmd), cmd
+text = _sdist_lock({"name": "a-b", "version": "1.0", "filename": "a_b-1.0.tar.gz", "sha256": "0" * 64})
+lock = pylock.Pylock.from_dict(tomllib.loads(text))
+(pkg, dist), = lock.select()
+assert pkg.name == "a-b" and str(pkg.version) == "1.0", pkg
+assert isinstance(dist, pylock.PackageSdist) and dist.path == "a_b-1.0.tar.gz" and dist.hashes == {"sha256": "0" * 64}, dist
 print("ok")
 `
 	out, ok := runPython(t, os.Args[0], nil, "-I", "-c", src)

@@ -310,12 +310,14 @@ What it does not do:
   pip's.
 - It runs no package code. A package without a usable wheel is an error;
   `--allow-sdist` gives its sdist, downloaded and checked like a wheel, to
-  the environment's pip as a local file (`pip install --no-deps FILE`),
-  which builds and installs it. A package already installed at the locked
-  version needs neither. pip fetches the build dependencies (setuptools,
-  say) from its index, so `--offline --allow-sdist`, which passes
-  `--no-index`, works only when pip finds them without an index. pip
-  records the file it was given, a temporary one, in `direct_url.json`.
+  the environment's pip, which builds and installs it: `pip install
+  --no-deps -r pylock.toml`, with a lock file of that package alone whose
+  sdist is the checked local file, so pip does not fetch it again and
+  records what it records for the package of the whole lock (no
+  `direct_url.json`). A package already installed at the locked version
+  needs neither. pip fetches the build dependencies (setuptools, say) from
+  its index, so `--offline --allow-sdist`, which passes `--no-index`, works
+  only when pip finds them without an index.
 - Packages from VCS or from a directory, and archives with a
   `subdirectory`, are not supported.
 - It does not replace a package installed with `.egg-info` metadata
