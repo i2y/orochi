@@ -30,8 +30,11 @@
 //     read with dt_at, which gives NUL past the end.
 //   - PyOS_snprintf and sprintf are fmt.Sprintf; Py_BuildValue and
 //     PyObject_CallFunction with "i" and "O" units are PyObject_Call with
-//     a tuple of the values. The locks (critical sections, atomic loads and
-//     stores of the hash code) are plain accesses.
+//     a tuple of the values. The locks (critical sections) are no-ops; the
+//     hash caches are read and written with sync/atomic, as C does with
+//     FT_ATOMIC_LOAD_SSIZE_RELAXED and FT_ATOMIC_STORE_SSIZE_RELAXED, since
+//     the objects in the dicts of the types, utc_timezone and the epoch are
+//     shared by the interpreters.
 //   - normalize_century asks the C library's strftime whether %Y pads the
 //     year 99 to four digits (on Linux and macOS it does not, so it is
 //     true); here it is true on every platform, where time.strftime does
@@ -45,6 +48,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -1672,7 +1676,7 @@ func diff_to_bool(diff, op int) Value {
  * due to ubiquitous overflow possibilities.
  */
 func delta_to_microseconds(ts *ThreadState, self Value) Value {
-	st := &datetime_st
+	st := datetime_get_state(ts)
 
 	x1 := PyLong_FromLong(int64(GET_TD_DAYS(self)))
 	x2 := PyNumber_Multiply(ts, x1, st.seconds_per_day) /* days in seconds */
@@ -1720,7 +1724,7 @@ func checked_divmod(ts *ThreadState, a, b Value) Value {
 /* Convert a number of us (as a Python int) to a timedelta.
  */
 func microseconds_to_delta_ex(ts *ThreadState, pyus Value, typ *TypeObject) Value {
-	st := &datetime_st
+	st := datetime_get_state(ts)
 
 	tuple := checked_divmod(ts, pyus, st.us_per_second)
 	if tuple.IsNULL() {
@@ -1958,11 +1962,11 @@ func delta_richcompare(ts *ThreadState, self, other Value, op int) Value {
 
 func delta_hash(ts *ThreadState, op Value) Py_hash_t {
 	self := PyDelta_CAST(op)
-	hash := self.hashcode
+	hash := atomic.LoadInt64(&self.hashcode)
 	if hash == -1 {
 		temp := delta_getstate(self)
 		hash = PyObject_Hash(ts, temp)
-		self.hashcode = hash
+		atomic.StoreInt64(&self.hashcode, hash)
 	}
 	return hash
 }
@@ -2147,7 +2151,7 @@ var delta_new_keywords = []string{
 }
 
 func delta_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
-	st := &datetime_st
+	st := datetime_get_state(ts)
 
 	/* Argument objects. */
 	var day, second, us, ms, minute, hour, week Value
@@ -2331,7 +2335,7 @@ func delta_total_seconds(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 
-	return PyNumber_TrueDivide(ts, total_microseconds, datetime_st.us_per_second)
+	return PyNumber_TrueDivide(ts, total_microseconds, datetime_get_state(ts).us_per_second)
 }
 
 func delta_reduce(ts *ThreadState, op Value) Value {
@@ -2982,10 +2986,10 @@ func generic_hash(data []byte) Py_hash_t {
 
 func date_hash(ts *ThreadState, op Value) Py_hash_t {
 	self := PyDate_CAST(op)
-	hash := self.hashcode
+	hash := atomic.LoadInt64(&self.hashcode)
 	if hash == -1 {
 		hash = generic_hash(self.data[:_PyDateTime_DATE_DATASIZE])
-		self.hashcode = hash
+		atomic.StoreInt64(&self.hashcode, hash)
 	}
 
 	return hash
@@ -3775,7 +3779,7 @@ func time_richcompare(ts *ThreadState, self, other Value, op int) Value {
 
 func time_hash(ts *ThreadState, op Value) Py_hash_t {
 	self := PyTime_CAST(op)
-	hash := self.hashcode
+	hash := atomic.LoadInt64(&self.hashcode)
 	if hash == -1 {
 		var offset, self0 Value
 		if TIME_GET_FOLD(op) != 0 {
@@ -3804,7 +3808,7 @@ func time_hash(ts *ThreadState, op Value) Py_hash_t {
 		/* Reduce this to a hash of another object. */
 		if Is(offset, Py_None) {
 			hash = generic_hash(self.data[:_PyDateTime_TIME_DATASIZE])
-			self.hashcode = hash
+			atomic.StoreInt64(&self.hashcode, hash)
 		} else {
 			seconds := TIME_GET_HOUR(op)*3600 +
 				TIME_GET_MINUTE(op)*60 +
@@ -3819,7 +3823,7 @@ func time_hash(ts *ThreadState, op Value) Py_hash_t {
 				return -1
 			}
 			hash = PyObject_Hash(ts, temp2)
-			self.hashcode = hash
+			atomic.StoreInt64(&self.hashcode, hash)
 		}
 	}
 	return hash
@@ -5084,7 +5088,7 @@ func datetime_richcompare(ts *ThreadState, self, other Value, op int) Value {
 
 func datetime_hash(ts *ThreadState, op Value) Py_hash_t {
 	self := PyDateTime_CAST(op)
-	hash := self.hashcode
+	hash := atomic.LoadInt64(&self.hashcode)
 	if hash == -1 {
 		var offset, self0 Value
 		if DATE_GET_FOLD(op) != 0 {
@@ -5112,7 +5116,7 @@ func datetime_hash(ts *ThreadState, op Value) Py_hash_t {
 		/* Reduce this to a hash of another object. */
 		if Is(offset, Py_None) {
 			hash = generic_hash(self.data[:_PyDateTime_DATETIME_DATASIZE])
-			self.hashcode = hash
+			atomic.StoreInt64(&self.hashcode, hash)
 		} else {
 			days := ymd_to_ord(GET_YEAR(op),
 				GET_MONTH(op),
@@ -5131,7 +5135,7 @@ func datetime_hash(ts *ThreadState, op Value) Py_hash_t {
 				return -1
 			}
 			hash = PyObject_Hash(ts, temp2)
-			self.hashcode = hash
+			atomic.StoreInt64(&self.hashcode, hash)
 		}
 	}
 	return hash
@@ -5726,8 +5730,7 @@ func create_timezone_from_delta(ts *ThreadState, days, sec, ms int, normalize bo
  */
 
 // datetime_get_state returns the module state, making it the first time
-// (C's init_state without an old module, and _PyDateTime_InitTypes, which
-// puts min, max, resolution and utc in the dicts of the types).
+// (C's init_state without an old module).
 func datetime_get_state(ts *ThreadState) *datetime_state {
 	datetime_st_once.Do(func() {
 		if datetime_init_state(ts) < 0 {
@@ -5761,11 +5764,15 @@ func datetime_init_state(ts *ThreadState) int {
 		return -1
 	}
 
-	return datetime_init_types(ts)
+	return 0
 }
 
 // datetime_init_types is _PyDateTime_InitTypes: the values in the dicts of
 // the types (the types themselves are readied with the other static types).
+// CPython runs it for every interpreter when it starts; orochi runs it once,
+// when the static types are ready (registerStaticTypeInit), before any
+// interpreter copies the templates, so that every interpreter has the
+// values before any import and no one writes a template later.
 func datetime_init_types(ts *ThreadState) int {
 	set := func(typ *TypeObject, name string, value Value) bool {
 		if value.IsNULL() {
@@ -6039,6 +6046,7 @@ func init() {
 	registerStaticType(&PyDateTime_TZInfoType)
 	registerStaticType(&PyDateTime_TimeZoneType)
 	registerStaticType(&isocal_type)
+	registerStaticTypeInit(datetime_init_types)
 
 	PyImport_AppendInittab("_datetime", PyInit__datetime)
 }

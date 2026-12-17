@@ -305,3 +305,33 @@ print(datetime.__doc__, datetime.now.__doc__, datetime.fromisoformat.__doc__, da
 print(datetime.today().tzinfo, datetime.now().tzinfo, datetime.min.year, datetime(1, 1, 1).timestamp() if False else '')
 `)
 }
+
+// The types are readied at start-up, so Python code reaches them before any
+// import of datetime; CPython's _PyDateTime_InitTypes has put min, max and
+// resolution in their dicts by then.
+func TestDatetimeValuesOfTypesBeforeImport(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+assert 'datetime' not in sys.modules and '_datetime' not in sys.modules
+def sub(name):
+    return [c for c in object.__subclasses__() if c.__name__ == name and c.__module__ == 'datetime'][0]
+date, time, td, tz = sub('date'), sub('time'), sub('timedelta'), sub('timezone')
+print(repr(date.min), repr(date.max), repr(date.resolution))
+print(repr(time.min), repr(time.max), repr(time.resolution))
+print(repr(td.min), repr(td.max), repr(td.resolution))
+print(repr(tz.utc), repr(tz.min), repr(tz.max))
+print(repr(sub('datetime').min), repr(sub('datetime').max), repr(sub('datetime').resolution))
+import datetime
+print(datetime.timezone.utc is datetime.UTC, datetime.date is date, datetime.date.min is date.min)
+`)
+}
+
+// timedelta objects reached before the import work as CPython's do.
+func TestDatetimeTimedeltaBeforeImport(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+td = [c for c in object.__subclasses__() if c.__name__ == 'timedelta' and c.__module__ == 'datetime'][0]
+print(td(1, 2, 3).total_seconds(), td(hours=1.5, milliseconds=7), td.max.total_seconds(), td.min / td.resolution)
+print('datetime' in sys.modules)
+`)
+}

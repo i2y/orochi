@@ -141,7 +141,10 @@ func cloneStaticDictValue(ts *ThreadState, v Value) Value {
 // checkStaticDictValue panics unless v, a value of the template of the
 // dict of the static type t under key, is of a kind that
 // cloneStaticDictValue copies (when top, for a value of the dict itself) or
-// of one that nothing changes.
+// of one that nothing changes. The date, time, datetime, timedelta and
+// timezone objects of _datetime (min, max, resolution, utc) are such: their
+// fields are immutable and their hash caches are atomic, so the interpreters
+// share them.
 func checkStaticDictValue(t *TypeObject, key, v Value, top bool) {
 	if v.O == nil {
 		return
@@ -165,6 +168,8 @@ func checkStaticDictValue(t *TypeObject, key, v Value, top bool) {
 		for _PySet_NextEntry(v, &pos, &item, &hash) {
 			checkStaticDictValue(t, key, item, false)
 		}
+	case tp == &PyDateTime_DateType || tp == &PyDateTime_TimeType || tp == &PyDateTime_DateTimeType ||
+		tp == &PyDateTime_DeltaType || tp == &PyDateTime_TimeZoneType:
 	case PyType_Check(v) && asType(v).TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0:
 	default:
 		panic(fmt.Sprintf("orochi: the dict of the static type %s holds a %s at %s, which the interpreters "+
