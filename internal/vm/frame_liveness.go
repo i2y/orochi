@@ -80,7 +80,21 @@ func python_compute_suspended_yield_live_registers(code *PyCodeObject, yieldPC i
 	live := append([]uint64(nil), normal...)
 	for _, h := range code.coExceptiontable {
 		if int(h.Start) <= yieldPC && yieldPC < int(h.End) && int(h.Target) < len(liveIn) {
-			for i, x := range liveIn[int(h.Target)] {
+			// The edge into the handler writes the exception (and lasti)
+			// into its entry registers before the handler reads them, so
+			// what the suspended frame holds there is not live on that
+			// path: the register compactor gives them to temporaries of the
+			// body, such as the value that the Yield yields.
+			handlerLive := append([]uint64(nil), liveIn[int(h.Target)]...)
+			for _, r := range []int32{h.Reg, h.Reg + 1} {
+				if r == h.Reg+1 && !h.Lasti {
+					break
+				}
+				if r >= 0 && int(uint(r)/64) < len(handlerLive) {
+					handlerLive[uint(r)/64] &^= uint64(1) << (uint(r) % 64)
+				}
+			}
+			for i, x := range handlerLive {
 				live[i] |= x
 			}
 			break

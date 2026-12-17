@@ -601,6 +601,16 @@ This section follows Ekuma's approach where Go and Python allow it.
   liveness pass compacts temporary registers whose lifetimes do not overlap
   (`internal/bytecode/regcompact.go`). A dead temporary is therefore overwritten sooner,
   often within the same frame, but Python code must still not depend on collector timing.
+  The pass shares registers inside the ranges that handlers protect too: a write there ends
+  the old value's life on the paths that leave the instruction normally, a register that a
+  handler reads stays live through the whole range it protects (the handler sees the old
+  value when the instruction raises before its write), and the registers that the edge into
+  a handler writes the exception and lasti to are kept apart from what is live at the
+  handler. A generator's and a coroutine's whole body is such a range (the handler that turns
+  a `StopIteration` into a `RuntimeError`); when a protected write killed nothing, no two
+  temporaries there shared a register, and `return await f(n - 1) + await f(n - 2)` had 20
+  temporaries where it now has 4, so each coroutine of it was a Go allocation of 576 bytes
+  instead of 320.
   One lifetime the compiler keeps as CPython's stack does: a `for` loop's iterator counts as
   used by every instruction of the body (the instructions between its `ForIter` and the
   `ForIter`'s exit), so a body that ends in `break`, `return` or `raise` and never reaches

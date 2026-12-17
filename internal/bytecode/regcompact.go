@@ -156,29 +156,37 @@ func eachBit(bs []uint64, f func(int32)) {
 func clearBit(bs []uint64, r int32) { bs[uint(r)/64] &^= 1 << (uint(r) % 64) }
 
 // compactLiveness computes the temporary registers live before and after
-// every instruction. Handlers are exceptional CFG edges. In a protected
-// instruction a write does not kill its register: when the instruction
-// raises before that write, the handler still sees the old value.
+// every instruction. Handlers are exceptional CFG edges. A write in a
+// protected instruction kills its register on the paths that leave the
+// instruction normally, and the registers that a handler reads are live
+// before every instruction it protects: when the instruction raises before
+// its write, the handler sees the old value. The edge into a handler
+// writes the handler's entry registers; CompactRegisters keeps them apart
+// from what is live at the handler's target.
 func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
-	return liveness(co, locals, false)
+	return liveness(co, locals)
 }
 
-// liveness is compactLiveness. With exactKill a write in a protected
-// instruction kills its register on the paths that leave the instruction
-// normally, and keeps it live only toward the handlers (the old value is what
-// a handler sees when the instruction raises before the write). The default
-// keeps it live on every path, which only costs the register compactor a
-// little sharing; exactKill is what an observer of the registers of a
-// suspended frame needs (LiveInRegisters), so that the temporaries of a
-// finished expression in a try body, or a loop around one, are dead.
-func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
+// liveness is compactLiveness, which is also what an observer of the
+// registers of a suspended frame needs (LiveInRegisters), so that the
+// temporaries of a finished expression in a try body, or a loop around
+// one, are dead. A write in a protected instruction kills its register on
+// the paths that leave the instruction normally and keeps it live only
+// toward the handlers (the old value is what a handler sees when the
+// instruction raises before the write). The compactor's analysis once let
+// a protected write kill nothing, so every temporary of a protected range
+// was live from the range's start to its last use. That shared nothing in
+// a generator or a coroutine, whose whole body a handler protects (the one
+// that turns an escaping StopIteration into a RuntimeError), and it gave
+// `return await f(n - 1) + await f(n - 2)` 20 temporaries where 4 do,
+// which every coroutine of it carried.
+func liveness(co *Code, locals int) (in, out [][]uint64) {
 	n := len(co.Instrs)
 	total := locals + co.NRegs
 	uses := make([][]uint64, n)
 	defs := make([][]uint64, n)
 	in = make([][]uint64, n)
 	out = make([][]uint64, n)
-	protected := make([]bool, n)
 	for i := range uses {
 		uses[i] = bitset(total)
 		defs[i] = bitset(total)
@@ -225,34 +233,22 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 		handlerDefs[i] = bitset(total)
 	}
 	for _, h := range co.Handlers {
-		for pc := int(h.Start); pc < int(h.End); pc++ {
-			protected[pc] = true
-		}
 		// The exception value (and lasti when present) is written on the
-		// edge into the handler. The compactor must not clobber a temporary
-		// that stays live across the edge, which it approximates by keeping
-		// the entry registers occupied. Exact liveness instead removes them
-		// from the edge's input: the handler reads the exception just written
-		// there, not the temporary the protected body held in the register.
-		if exactKill {
-			if keepTemp(h.Reg) {
-				setBit(handlerDefs[int(h.Target)], h.Reg)
-			}
-			if h.Lasti && keepTemp(h.Reg+1) {
-				setBit(handlerDefs[int(h.Target)], h.Reg+1)
-			}
-		} else {
-			if keepTemp(h.Reg) {
-				setBit(uses[int(h.Target)], h.Reg)
-			}
-			if h.Lasti && keepTemp(h.Reg+1) {
-				setBit(uses[int(h.Target)], h.Reg+1)
-			}
+		// edge into the handler, so they are not live on the edge's input:
+		// the handler reads the exception just written there, not the
+		// temporary the protected body held in the register. The compactor
+		// keeps these registers apart from what is live at the handler's
+		// target (CompactRegisters), which the edge must not clobber.
+		if keepTemp(h.Reg) {
+			setBit(handlerDefs[int(h.Target)], h.Reg)
+		}
+		if h.Lasti && keepTemp(h.Reg+1) {
+			setBit(handlerDefs[int(h.Target)], h.Reg+1)
 		}
 	}
 
 	succ := make([][]int, n)
-	hsucc := make([][]int, n) // the handlers' targets, apart from succ for exactKill
+	hsucc := make([][]int, n) // the handlers' targets, apart from succ
 	for pc := range co.Instrs {
 		ins := &co.Instrs[pc]
 		add := func(x int) {
@@ -298,30 +294,15 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 			for _, q := range succ[pc] {
 				unionInto(out[pc], in[q])
 			}
-			if exactKill && protected[pc] {
-				// A protected write kills its register on the paths that
-				// leave the instruction normally; the handlers' live
-				// registers stay live.
-				for i, u := range uses[pc] {
-					nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
-				}
-				for _, q := range hsucc[pc] {
-					unionHandler(out[pc], q)
-					unionHandler(nextIn, q)
-				}
-			} else {
-				for _, q := range hsucc[pc] {
-					unionHandler(out[pc], q)
-				}
-				if protected[pc] {
-					for i, u := range uses[pc] {
-						nextIn[i] = u | out[pc][i]
-					}
-				} else {
-					for i, u := range uses[pc] {
-						nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
-					}
-				}
+			// A write kills its register on the paths that leave the
+			// instruction normally; the live registers of the handlers that
+			// protect it stay live before it.
+			for i, u := range uses[pc] {
+				nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
+			}
+			for _, q := range hsucc[pc] {
+				unionHandler(out[pc], q)
+				unionHandler(nextIn, q)
 			}
 			if !bitsEqual(nextIn, in[pc]) {
 				copy(in[pc], nextIn)
@@ -337,10 +318,9 @@ func liveness(co *Code, locals int, exactKill bool) (in, out [][]uint64) {
 // (locals included in the indexes, though only temporary registers are set).
 // Handlers are exceptional control-flow edges. A write in a protected
 // instruction kills its register on the paths that leave the instruction
-// normally (the compactor's own analysis keeps it live there, which only
-// costs it a little sharing). The bit sets must not be changed.
+// normally. The bit sets must not be changed.
 func LiveInRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := liveness(co, locals, true)
+	in, _ := liveness(co, locals)
 	return in
 }
 
@@ -349,7 +329,7 @@ func LiveInRegisters(co *Code, locals int) [][]uint64 {
 // outputs while Go code of the instruction runs, so those registers are
 // live there even when no later instruction reads the old values.
 func LiveInOrWrittenRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := liveness(co, locals, true)
+	in, _ := liveness(co, locals)
 	total := locals + co.NRegs
 	for pc, ins := range co.Instrs {
 		for _, r := range regEffectsOf(co, ins).write {
@@ -433,6 +413,29 @@ func CompactRegisters(co *Code) {
 				row[i] |= w
 			}
 			clearBit(row, a)
+		}
+	}
+	// The edge into a handler writes the exception (and lasti) into the
+	// handler's entry registers, which the liveness above leaves out of the
+	// protected instructions (it is the exception the handler reads there,
+	// not what they held). The write must not clobber a temporary that is
+	// live at the handler's target, whether or not the handler reads the
+	// entry registers.
+	for _, h := range co.Handlers {
+		entry := []int32{h.Reg}
+		if h.Lasti {
+			entry = append(entry, h.Reg+1)
+		}
+		for _, r := range entry {
+			ve, ok := temp(r)
+			if !ok || int(h.Target) >= len(liveIn) {
+				continue
+			}
+			eachBit(liveIn[h.Target], func(x int32) {
+				if vx, ok := temp(x); ok {
+					addInter(ve, vx)
+				}
+			})
 		}
 	}
 	for pc, ins := range co.Instrs {

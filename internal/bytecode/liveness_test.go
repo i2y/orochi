@@ -9,8 +9,7 @@ func liveAt(in [][]uint64, pc int, r int32) bool {
 // TestLiveInRegistersProtectedWrite checks that a write in an instruction of
 // a try body ends the old value's life on the path that leaves the
 // instruction normally, while a handler that reads the register keeps the old
-// value live up to the write. The register compactor's analysis, which keeps
-// the old value live on every path, is the contrast.
+// value live up to the write. The register compactor's analysis is the same.
 func TestLiveInRegistersProtectedWrite(t *testing.T) {
 	// 0: r0 = None  1: r2 = bool(r0)  2: goto 0, in a try body (0-2) whose
 	// handler (3) returns the exception, r1.
@@ -35,7 +34,7 @@ func TestLiveInRegistersProtectedWrite(t *testing.T) {
 		}
 	}
 	compact, _ := compactLiveness(co, 0)
-	for pc, want := range []bool{true, true, true} {
+	for pc, want := range []bool{false, true, false} {
 		if got := liveAt(compact, pc, 0); got != want {
 			t.Errorf("compactor: r0 live before %d: %v, want %v", pc, got, want)
 		}
@@ -45,10 +44,66 @@ func TestLiveInRegistersProtectedWrite(t *testing.T) {
 	// writes it raises first: r0 is live all through the body.
 	co = loop(0)
 	exact = LiveInRegisters(co, 0)
+	compact, _ = compactLiveness(co, 0)
 	for pc := 0; pc < 3; pc++ {
 		if !liveAt(exact, pc, 0) {
 			t.Errorf("handler reads r0: not live before %d", pc)
 		}
+		if !liveAt(compact, pc, 0) {
+			t.Errorf("compactor: handler reads r0: not live before %d", pc)
+		}
+	}
+}
+
+// TestCompactSharesInProtectedRange checks that temporaries whose lives do
+// not overlap share a register inside a protected range, as they do outside
+// one: a generator's or a coroutine's whole body is such a range.
+func TestCompactSharesInProtectedRange(t *testing.T) {
+	// 0: r1 = None  1: r2 = bool(r1)  2: r3 = None  3: r4 = bool(r3)
+	// 4: return r4, all in a try body (0-5) whose handler (5) returns the
+	// exception, r0.
+	co := &Code{
+		NRegs: 5,
+		Instrs: []Instr{
+			{Op: OpLoadNone, A: 1},
+			{Op: OpToBool, A: 2, B: 1},
+			{Op: OpLoadNone, A: 3},
+			{Op: OpToBool, A: 4, B: 3},
+			{Op: OpReturn, A: 4},
+			{Op: OpReturn, A: 0},
+		},
+		Handlers: []Handler{{Start: 0, End: 5, Target: 5, Reg: 0}},
+	}
+	CompactRegisters(co)
+	// The exception register stays apart from nothing that the handler
+	// needs, and the four temporaries of the body fit in one.
+	if co.NRegs > 2 {
+		t.Errorf("NRegs = %d after compaction, want at most 2", co.NRegs)
+	}
+}
+
+// TestCompactHandlerEntryRegister checks that the register the edge into a
+// handler writes the exception to is not shared with a temporary that is
+// live at the handler's target, also when the handler never reads the
+// exception.
+func TestCompactHandlerEntryRegister(t *testing.T) {
+	// 0: r1 = None (a temporary the handler returns)  1: r2 = None
+	// 2: r3 = bool(r2), protected  3: return r3
+	// 4: return r1, the handler, whose exception register r0 nothing reads.
+	co := &Code{
+		NRegs: 4,
+		Instrs: []Instr{
+			{Op: OpLoadNone, A: 1},
+			{Op: OpLoadNone, A: 2},
+			{Op: OpToBool, A: 3, B: 2},
+			{Op: OpReturn, A: 3},
+			{Op: OpReturn, A: 1},
+		},
+		Handlers: []Handler{{Start: 2, End: 3, Target: 4, Reg: 0}},
+	}
+	CompactRegisters(co)
+	if co.Handlers[0].Reg == co.Instrs[4].A {
+		t.Errorf("the handler's exception register r%d holds the temporary it returns", co.Handlers[0].Reg)
 	}
 }
 
