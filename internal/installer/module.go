@@ -11,7 +11,7 @@ import (
 // The built-in module _orochi_install is the Go half of orochi.install. The
 // orochi command imports this package, which adds the module to the table
 // of built-in modules; an embedding of the Go API, which does not import
-// it, has no installer and does not link net/http for it.
+// it, has no installer.
 func init() {
 	vm.PyImport_AppendInittab("_orochi_install", initModule)
 }
@@ -27,6 +27,8 @@ func initModule(ts *vm.ThreadState) vm.Value {
 		MMethods: []vm.PyMethodDef{
 			{MlName: "run", MlMeth: run, MlFlags: vm.METH_O,
 				MlDoc: "run(request_json, /)\n--\n\nFetch the archives of the request and install its wheels; return the result as JSON."},
+			{MlName: "plan_downloads", MlMeth: planDownloads, MlFlags: vm.METH_O,
+				MlDoc: "plan_downloads(request_json, /)\n--\n\nCheck the cache for the archives of the request; return, as JSON, the directory of each download to make."},
 			{MlName: "find_installed", MlMeth: findInstalled, MlFlags: vm.METH_O,
 				MlDoc: "find_installed(request_json, /)\n--\n\nReturn, as JSON, the distributions of the given directories with the given names."},
 		},
@@ -71,6 +73,25 @@ func findInstalled(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
 		return jsonResult(ts, map[string]any{"error": err.Error()})
 	}
 	return jsonResult(ts, map[string]any{"found": found})
+}
+
+func planDownloads(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
+	s, ok := jsonArg(ts, arg)
+	if !ok {
+		return vm.NULL
+	}
+	var req struct {
+		Request
+		TmpDownloads string `json:"tmp_downloads"`
+	}
+	if err := json.Unmarshal([]byte(s), &req); err != nil {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError, err.Error())
+		return vm.NULL
+	}
+	save := vm.PyEval_SaveThread(ts)
+	plan := PlanDownloads(&req.Request, req.TmpDownloads)
+	vm.PyEval_RestoreThread(save)
+	return jsonResult(ts, plan)
 }
 
 func run(ts *vm.ThreadState, self, arg vm.Value) vm.Value {

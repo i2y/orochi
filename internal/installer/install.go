@@ -1,7 +1,7 @@
 // Package installer is the Go part of orochi.install, the installer of
 // pylock.toml files (PEP 751) that the orochi command has: it obtains the
-// archives that the lock chose (downloads in parallel, a cache keyed by
-// their sha256), checks them, and installs wheels as pip installs them
+// archives that the lock chose (from a cache keyed by their sha256, or
+// downloaded by the front end), checks them, and installs wheels as pip installs them
 // (pip/_internal/operations/install/wheel.py of pip 26.1.2): the files,
 // the .data directories, the scripts of the entry points, INSTALLER,
 // REQUESTED, direct_url.json, RECORD and the compiled pyc files. A version
@@ -34,7 +34,7 @@ type Request struct {
 
 	CacheDir string `json:"cache_dir"` // "" for the default, os.UserCacheDir()/orochi
 	NoCache  bool   `json:"no_cache"`
-	TmpDir   string `json:"tmp_dir"` // where downloads go without a cache
+	TmpDir   string `json:"tmp_dir"` // for the sdists kept for pip without a cache
 	Offline  bool   `json:"offline"`
 	Jobs     int    `json:"jobs"`
 
@@ -70,6 +70,10 @@ type Package struct {
 	Replace   *InstalledDist `json:"replace"`
 	DirectURL string         `json:"direct_url"`
 	Requested bool           `json:"requested"`
+	// Download is the file that the front end downloaded from URL, in the
+	// directory that PlanDownloads gave; Run checks it and moves it into
+	// the cache.
+	Download string `json:"download"`
 }
 
 // PackageResult is what happened to a package.
@@ -120,44 +124,26 @@ func Run(ctx context.Context, req *Request, comp Compiler, gil GIL) (res Result)
 		}
 		gil.Acquire()
 	}()
-	jobs := req.Jobs
-	if jobs <= 0 {
-		jobs = min(8, max(2, runtime.NumCPU()))
-	}
+	jobs := jobsOf(req)
 
 	tmpDir := req.TmpDir
 	if tmpDir == "" {
 		tmpDir = os.TempDir()
 	}
-	runTmp, err := os.MkdirTemp(tmpDir, "orochi-install-")
-	if err != nil {
-		return Result{Error: err.Error()}
-	}
-	defer os.RemoveAll(runTmp)
+	var err error
 
 	// Fetch every archive, wheels and sdists.
 	archives := make([]*archive, len(req.Packages))
 	for i, p := range req.Packages {
-		size := int64(-1)
-		if p.Size != nil {
-			size = *p.Size
-		}
-		archives[i] = &archive{name: p.Name, file: p.Filename, url: p.URL, path: p.Path, size: size, sha256: strings.ToLower(p.SHA256)}
-		if len(archives[i].sha256) != 64 {
-			return Result{Error: fmt.Sprintf("%s: the lock file gives no sha256 for %s", p.Name, p.Filename)}
+		if archives[i], err = newArchive(p); err != nil {
+			return Result{Error: err.Error()}
 		}
 	}
-	cacheDir := req.CacheDir
-	if req.NoCache {
-		cacheDir = ""
-	} else if cacheDir == "" {
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			return Result{Error: fmt.Sprintf("no cache directory: %v (--cache-dir names one)", err)}
-		}
-		cacheDir = filepath.Join(dir, "orochi")
+	cacheDir, err := cacheDirOf(req)
+	if err != nil {
+		return Result{Error: err.Error()}
 	}
-	f := newFetcher(ctx, cacheDir, runTmp, req.Offline)
+	f := &fetcher{cacheDir: cacheDir, offline: req.Offline}
 	if err := f.fetchAll(archives, jobs); err != nil {
 		return Result{Error: err.Error()}
 	}
@@ -272,6 +258,15 @@ func Run(ctx context.Context, req *Request, comp Compiler, gil GIL) (res Result)
 
 // parallel runs fn(0..n-1) with up to jobs at a time and returns the
 // error of the lowest index that failed.
+// jobsOf returns the number of goroutines that check files, unpack and
+// compile at once.
+func jobsOf(req *Request) int {
+	if req.Jobs > 0 {
+		return req.Jobs
+	}
+	return min(8, max(2, runtime.NumCPU()))
+}
+
 func parallel(n, jobs int, fn func(int) error) error {
 	errs := make([]error, n)
 	sem := make(chan struct{}, max(1, jobs))

@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // wheelFile is a member of a test wheel.
@@ -119,16 +121,29 @@ type installEnv struct {
 	files    map[string][]byte
 	requests atomic.Int64
 	cache    string
+	// slowStarted receives when a download of a file below slow/ has
+	// started; the server never finishes it.
+	slowStarted chan struct{}
 }
 
 func newInstallEnv(t *testing.T) *installEnv {
-	e := &installEnv{t: t, dir: t.TempDir(), files: map[string][]byte{}}
+	e := &installEnv{t: t, dir: t.TempDir(), files: map[string][]byte{}, slowStarted: make(chan struct{}, 16)}
 	e.cache = filepath.Join(e.dir, "cache")
 	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.requests.Add(1)
-		data, ok := e.files[strings.TrimPrefix(r.URL.Path, "/")]
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		data, ok := e.files[name]
 		if !ok {
 			http.NotFound(w, r)
+			return
+		}
+		if strings.HasPrefix(name, "slow/") {
+			// Half of the file, then nothing until the client goes.
+			w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+			w.Write(data[:len(data)/2])
+			w.(http.Flusher).Flush()
+			e.slowStarted <- struct{}{}
+			<-r.Context().Done()
 			return
 		}
 		w.Write(data)
@@ -513,6 +528,8 @@ func TestInstallRefusesBadArchives(t *testing.T) {
 			files: []wheelFile{{name: "bad-1.4.data/data/../../x.py", data: "\n"}}}), "outside the target directory"},
 		{"RECORD hash", e.wheelPackage("bad", "1.5", "", testWheel{name: "bad", version: "1.5", tag: "py3-none-any", badRecord: true,
 			files: []wheelFile{{name: "bad.py", data: "\n"}}}), "differs from the one in its RECORD"},
+		{"not found", fmt.Sprintf("name = \"bad\"\nversion = \"1.7\"\nwheels = [{ url = \"%s/bad-1.7-py3-none-any.whl\", hashes = { sha256 = \"%s\" } }]",
+			e.srv.URL, strings.Repeat("1", 64)), "HTTP 404"},
 		{"sdist only", func() string {
 			e.files["bad-1.6.tar.gz"] = []byte("not really")
 			return fmt.Sprintf("name = \"bad\"\nversion = \"1.6\"\nsdist = { url = \"%s/bad-1.6.tar.gz\", hashes = { sha256 = \"%s\" } }",
@@ -531,6 +548,8 @@ func TestInstallRefusesBadArchives(t *testing.T) {
 			t.Errorf("%s: files were installed: %v", c.name, files)
 		}
 	}
+	// No download stays in the cache but the good ones.
+	assertNoPartialDownloads(t, e.cache)
 	// --allow-sdist hands the sdist to pip, which this environment lacks.
 	lock := e.lock("pylock.sdist.toml", "", goodPkg, cases[len(cases)-1].pkg)
 	out, ok := e.run("--allow-sdist", "--target", filepath.Join(e.dir, "sdist"), lock)
@@ -682,4 +701,59 @@ func currentUmask() os.FileMode {
 	m := syscall.Umask(0)
 	syscall.Umask(m)
 	return os.FileMode(m)
+}
+
+// assertNoPartialDownloads fails when the cache holds a temporary file of
+// a download.
+func assertNoPartialDownloads(t *testing.T, cache string) {
+	t.Helper()
+	filepath.Walk(cache, func(p string, info os.FileInfo, err error) error {
+		if err == nil && strings.HasPrefix(info.Name(), ".download-") {
+			t.Errorf("a partial download stays in the cache: %s", p)
+		}
+		return nil
+	})
+}
+
+// Ctrl-C while the downloads run stops orochi.install at once: the
+// downloads stop, their files are removed and nothing is installed.
+func TestInstallInterrupted(t *testing.T) {
+	e := newInstallEnv(t)
+	fast := testWheel{name: "fast", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "fast.py", data: "\n"}}}
+	slow := testWheel{name: "slow", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "slow.py", data: strings.Repeat("# padding\n", 20000)}}}
+	data := slow.bytes(t)
+	slowPkg := "name = \"slow\"\nversion = \"1.0\"\nwheels = [" + e.add("slow/"+slow.filename(), data) + "]"
+	lock := e.lock("pylock.toml", "", e.wheelPackage("fast", "1.0", "", fast), slowPkg)
+	target := filepath.Join(e.dir, "target")
+	cmd := exec.Command(os.Args[0], "-m", "orochi.install", "--cache-dir", e.cache, "--target", target, lock)
+	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-e.slowStarted:
+	case err := <-done:
+		t.Fatalf("orochi.install ended before the download: %v, %s", err, out.String())
+	}
+	cmd.Process.Signal(os.Interrupt)
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(10 * time.Second):
+		cmd.Process.Kill()
+		<-done
+		t.Fatalf("orochi.install went on after SIGINT: %s", out.String())
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 130 || !strings.Contains(out.String(), "interrupted") {
+		t.Errorf("after SIGINT: %v, output %q", err, out.String())
+	}
+	assertNoPartialDownloads(t, e.cache)
+	if files := listTree(t, target); len(files) != 0 {
+		t.Errorf("files were installed: %v", files)
+	}
 }

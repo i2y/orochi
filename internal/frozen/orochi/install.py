@@ -342,6 +342,144 @@ def _build_sdists(sdists, args, out):
         out.append(item)
 
 
+_USER_AGENT = "orochi.install"
+_CHUNK = 1 << 16
+_TIMEOUT = 15  # seconds, pip's default --timeout
+
+
+def _redact(url):
+    # pip's redact_auth_from_url.
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit(url)
+    if parts.username is None and parts.password is None:
+        return url
+    host = parts.hostname or ""
+    if parts.port is not None:
+        host += f":{parts.port}"
+    user = "****" if parts.password is None else f"{parts.username}:****"
+    return urlunsplit(parts._replace(netloc=f"{user}@{host}"))
+
+
+def _request(url):
+    """The urllib request of url: the user and password of the URL, which
+    urllib does not send, go into an Authorization header, as requests
+    sends them for pip."""
+    import base64
+    import urllib.request
+    from urllib.parse import unquote, urlsplit, urlunsplit
+
+    headers = {"User-Agent": _USER_AGENT}
+    parts = urlsplit(url)
+    if parts.username is not None or parts.password is not None:
+        cred = f"{unquote(parts.username or '')}:{unquote(parts.password or '')}"
+        headers["Authorization"] = "Basic " + base64.b64encode(cred.encode()).decode()
+        url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    return urllib.request.Request(url, headers=headers)
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _socket_of(resp):
+    """The socket that resp reads from, or None."""
+    raw = getattr(getattr(resp, "fp", None), "raw", None)
+    return getattr(raw, "_sock", None)
+
+
+def _download(p, directory, cancel, made, live):
+    """Downloads the archive of p into a new temporary file of directory,
+    with a few retries of the failures that a retry may cure, as pip
+    retries. urlopen uses the default SSL context and the proxies of the
+    environment. The file's hash and size are checked by
+    _orochi_install.run, which moves it into the cache."""
+    import http.client
+    import tempfile
+    import time
+    import urllib.error
+    import urllib.request
+
+    fd, tmp = tempfile.mkstemp(prefix=".download-", dir=directory)
+    made.append(tmp)
+    url = p["url"]
+    last = None
+    with open(fd, "wb") as f:
+        for attempt in range(3):
+            if attempt:
+                if cancel.wait(0.5 * attempt):
+                    raise _Cancelled
+                f.seek(0)
+                f.truncate()
+            try:
+                with urllib.request.urlopen(_request(url), timeout=_TIMEOUT) as resp:
+                    sock = _socket_of(resp)
+                    if sock is not None:
+                        live.add(sock)
+                    try:
+                        if cancel.is_set():
+                            raise _Cancelled
+                        while chunk := resp.read(_CHUNK):
+                            if cancel.is_set():
+                                raise _Cancelled
+                            f.write(chunk)
+                    finally:
+                        live.discard(sock)
+                return tmp
+            except urllib.error.HTTPError as e:
+                last = f"HTTP {e.code} {e.reason}"
+                if e.code < 500 and e.code != 429:
+                    break
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                reason = getattr(e, "reason", None) or e
+                last = str(reason)
+            if cancel.is_set():
+                raise _Cancelled
+    raise _Error(f"{p['name']}: downloading {_redact(url)}: {last}")
+
+
+def _download_all(todo, dirs, jobs):
+    """Downloads the archives of todo whose dirs entry names a directory, in
+    a pool of threads, and records each file as the package's "download".
+    On an error or a KeyboardInterrupt the other downloads stop and every
+    file made is removed, so that the cache keeps no partial file."""
+    import concurrent.futures
+    import threading
+
+    work = [(p, d) for p, d in zip(todo, dirs) if d]
+    if not work:
+        return
+    cancel = threading.Event()
+    made = []
+    live = set()
+    pool = concurrent.futures.ThreadPoolExecutor(
+        max_workers=min(jobs, len(work)), thread_name_prefix="orochi.install")
+    ok = False
+    try:
+        futures = {pool.submit(_download, p, d, cancel, made, live): p for p, d in work}
+        for fut in concurrent.futures.as_completed(futures):
+            futures[fut]["download"] = fut.result()
+        ok = True
+    finally:
+        if not ok:
+            cancel.set()
+            # A thread that waits for data wakes up when its socket is shut
+            # down; the others see cancel between two reads.
+            import socket
+            for sock in list(live):
+                try:
+                    socket.socket.shutdown(sock, socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        pool.shutdown(wait=True, cancel_futures=True)
+        if not ok:
+            for f in made:
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+
+
 def main(argv=None):
     import time
 
@@ -352,6 +490,9 @@ def main(argv=None):
     except _Error as e:
         print(f"{_PROG}: error: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print(f"{_PROG}: interrupted", file=sys.stderr)
+        return 130
 
 
 def _main(args, start):
@@ -457,10 +598,24 @@ def _main(args, start):
         if not args.quiet:
             print(f"Nothing to install: {len(kept)} packages are already installed")
         return 0
-    with warnings.catch_warnings():
-        # pip compiles with the warnings ignored.
-        warnings.simplefilter("ignore")
-        result = json.loads(_orochi_install.run(json.dumps(request)))
+    tmp_downloads = None
+    try:
+        if not args.offline:
+            if args.no_cache:
+                tmp_downloads = tempfile.mkdtemp(prefix="orochi-downloads-")
+            plan = json.loads(_orochi_install.plan_downloads(
+                json.dumps(dict(request, tmp_downloads=tmp_downloads or ""))))
+            if plan.get("error"):
+                raise _Error(plan["error"])
+            _download_all(todo, plan["dirs"], 8)
+        with warnings.catch_warnings():
+            # pip compiles with the warnings ignored.
+            warnings.simplefilter("ignore")
+            result = json.loads(_orochi_install.run(json.dumps(request)))
+    finally:
+        if tmp_downloads is not None:
+            import shutil
+            shutil.rmtree(tmp_downloads, ignore_errors=True)
     done = result.get("packages") or []
     for r in done:
         for w in r.get("warnings") or []:
