@@ -664,9 +664,18 @@ func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 	var j, groupref, p, e int
 	var repeat_of_tail *SRE_REPEAT
 
-	ctx, alloc_pos, j = DATA_STACK_ALLOC(state) // DATA_ALLOC(SRE(match_context), ctx)
-	if j < 0 {
-		return j
+	// DATA_ALLOC(SRE(match_context), ctx). orochi: the first context of the
+	// stack, which an SRE(match) at the top allocates, is the one in the
+	// state; the rest is DATA_STACK_ALLOC's.
+	if state.data_stack_len == 0 && sizeof_sre_match_context <= state.data_stack_size-state.data_stack_base {
+		state.data_stack_len = 1
+		state.data_stack_base += sizeof_sre_match_context
+		ctx, alloc_pos = &state.data_stack_ctx, 0
+	} else {
+		ctx, alloc_pos, j = DATA_STACK_ALLOC(state)
+		if j < 0 {
+			return j
+		}
 	}
 	ctx.last_ctx_pos = -1
 	ctx.jump = JUMP_NONE
