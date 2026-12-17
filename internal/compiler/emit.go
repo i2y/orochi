@@ -239,6 +239,20 @@ func (r *regAlloc) release(mark int) {
 	}
 }
 
+// releaseOverflow frees the registers allocated since mark when more than
+// bytecode.MaxCompactRegisters are allocated. Registers are numbered without
+// reuse so that CompactRegisters can pack them by liveness, as C's stack
+// does, and it can do so for that many. A function that needs more, a module
+// of tens of thousands of statements or a chain of as many comparisons, would
+// take as many registers as it has temporaries, and the passes over its code
+// memory by their number times its blocks. Where C pops its stack, the code
+// that has finished with its temporaries calls this.
+func (r *regAlloc) releaseOverflow(mark int) {
+	if r.next > bytecode.MaxCompactRegisters {
+		r.release(mark)
+	}
+}
+
 // resolve applies labels and turns the per-instruction protected intervals
 // into the sorted, non-overlapping exception table. When intervals nest, the
 // innermost interval owns the instruction, exactly as CPython's flowgraph

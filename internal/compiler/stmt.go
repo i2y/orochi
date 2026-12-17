@@ -140,7 +140,17 @@ func (c *compiler) isInteractiveTopLevel() bool {
 	return c.interactive && len(c.stack) == 0
 }
 
+// codegenStmt is codegen_visit_stmt. C's stack is as it was after a
+// statement, and a statement frees its registers when the function has
+// more than regAlloc.releaseOverflow lets it keep.
 func (c *compiler) codegenStmt(st ast.StmtTy) *pyerr.Exception {
+	mark := c.u.regs.mark()
+	ex := c.codegenStmt1(st)
+	c.u.regs.releaseOverflow(mark)
+	return ex
+}
+
+func (c *compiler) codegenStmt1(st ast.StmtTy) *pyerr.Exception {
 	loc := LOC(st)
 	switch x := st.(type) {
 	case *ast.Pass:

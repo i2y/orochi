@@ -350,6 +350,12 @@ type compactBlock struct {
 	pos     int32
 }
 
+// MaxCompactRegisters is the number of temporaries up to which
+// CompactRegisters renumbers them: its interference graph is the square of
+// the number. The compiler does not leave more registers allocated than that
+// at the end of a statement (see codegenStmt).
+const MaxCompactRegisters = 2048
+
 // CompactRegisters renumbers the temporary registers of co so that
 // non-overlapping lifetimes share space, and reduces NRegs accordingly.
 // co must already be valid. If the temporary area is too large for the
@@ -358,7 +364,7 @@ type compactBlock struct {
 func CompactRegisters(co *Code) {
 	locals := len(co.LocalsPlusNames)
 	nvirt := co.NRegs
-	if nvirt <= 1 || nvirt > 2048 || len(co.Instrs) == 0 {
+	if nvirt <= 1 || nvirt > MaxCompactRegisters || len(co.Instrs) == 0 {
 		return
 	}
 	total := locals + nvirt

@@ -450,25 +450,24 @@ func (c *compiler) codegenJumpIf(e ast.ExprTy, next label, cond bool) *pyerr.Exc
 			}
 			loc := LOC(x)
 			cleanup := c.u.seq.newLabel()
+			// Two operands at a time, as in codegenCompare.
 			left := c.u.regs.alloc()
-			if ex := c.visitExpr(x.Left, left); ex != nil {
+			res := c.u.regs.alloc()
+			right := c.u.regs.alloc()
+			if ex := c.visitOperand(x.Left, left); ex != nil {
 				return ex
 			}
 			for i := 0; i < n; i++ {
-				right := c.u.regs.alloc()
-				if ex := c.visitExpr(x.Comparators[i], right); ex != nil {
+				if ex := c.visitOperand(x.Comparators[i], right); ex != nil {
 					return ex
 				}
-				res := c.u.regs.alloc()
 				c.u.seq.emit(loc, cmpop(x.Ops[i]), 0, res, left, right)
 				c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
-				left = right
+				left, right = right, left
 			}
-			right := c.u.regs.alloc()
-			if ex := c.visitExpr(x.Comparators[n], right); ex != nil {
+			if ex := c.visitOperand(x.Comparators[n], right); ex != nil {
 				return ex
 			}
-			res := c.u.regs.alloc()
 			c.u.seq.emit(loc, cmpop(x.Ops[n]), 0, res, left, right)
 			op := bytecode.OpJumpIfFalse
 			if cond {
@@ -585,6 +584,14 @@ func (c *compiler) codegenCheckCompare(e *ast.Compare) *pyerr.Exception {
 	return nil
 }
 
+// visitOperand evaluates an operand of a comparison into dst, and frees the
+// temporaries that its expression took where C pops them from its stack.
+func (c *compiler) visitOperand(e ast.ExprTy, dst int32) *pyerr.Exception {
+	mark := c.u.regs.mark()
+	defer c.u.regs.releaseOverflow(mark)
+	return c.visitExpr(e, dst)
+}
+
 // codegenCompare is codegen_compare.
 func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 	loc := LOC(x)
@@ -609,23 +616,26 @@ func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 	// res, so the JUMP_NO_INTERRUPT over the cleanup (SWAP 2, POP_TOP, which
 	// registers do not need) is left out.
 	cleanup := c.u.seq.newLabel()
+	// The chain keeps two operands at a time, as C's stack does: the one
+	// compared and the next. The temporaries of an operand's expression are
+	// free once it is evaluated, and the register of the operand that has
+	// been compared is the next one's.
 	left := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Left, left); ex != nil {
+	res := c.u.regs.alloc()
+	right := c.u.regs.alloc()
+	if ex := c.visitOperand(x.Left, left); ex != nil {
 		return ex
 	}
-	res := c.u.regs.alloc()
 	for i := 0; i < n; i++ {
-		right := c.u.regs.alloc()
-		if ex := c.visitExpr(x.Comparators[i], right); ex != nil {
+		if ex := c.visitOperand(x.Comparators[i], right); ex != nil {
 			return ex
 		}
 		c.u.seq.emit(loc, cmpop(x.Ops[i]), 0, res, left, right)
 		// COPY 1, TO_BOOL, POP_JUMP_IF_FALSE
 		c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
-		left = right
+		left, right = right, left
 	}
-	right := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Comparators[n], right); ex != nil {
+	if ex := c.visitOperand(x.Comparators[n], right); ex != nil {
 		return ex
 	}
 	c.u.seq.emit(loc, cmpop(x.Ops[n]), 0, res, left, right)
