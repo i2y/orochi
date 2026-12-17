@@ -21,7 +21,12 @@ func TestRunCancelSubprocess(t *testing.T) {
 	defer closeTestInterpreter(t, it)
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	src := "import subprocess\nsubprocess.run(['/bin/sh', '-c', 'echo $$ > " + pidFile + "; exec /bin/sleep 60'])\n"
-	err, after := runInterrupted(t, it, src, 200*time.Millisecond)
+	// Cancel once the child has written its pid, so that the cancel
+	// interrupts the wait of subprocess.run.
+	err, after := runInterruptedWhen(t, it, src, func() bool {
+		data, err := os.ReadFile(pidFile)
+		return err == nil && strings.HasSuffix(string(data), "\n")
+	})
 	checkInterrupted(t, err, context.Canceled)
 	if after > 2*time.Second {
 		t.Fatalf("Run returned %v after the cancel", after)

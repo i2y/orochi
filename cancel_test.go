@@ -28,6 +28,34 @@ func runInterrupted(t *testing.T, it *testInterpreter, src string, delay time.Du
 	return err, time.Since(cancelled)
 }
 
+// runInterruptedWhen runs src in it and cancels the Run once ready returns
+// true, polling it, for code that must reach some point before the cancel
+// (a slow machine or the race detector can delay it past any fixed delay).
+func runInterruptedWhen(t *testing.T, it *testInterpreter, src string, ready func() bool) (error, time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var cancelled time.Time
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for deadline := time.Now().Add(30 * time.Second); !ready() && time.Now().Before(deadline); {
+			select {
+			case <-done:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		cancelled = time.Now()
+		cancel()
+	}()
+	err := it.Exec(ctx, src)
+	if ctx.Err() == nil {
+		t.Fatalf("Run returned before the cancel: %v\nstderr:\n%s", err, it.stderr.String())
+	}
+	return err, time.Since(cancelled)
+}
+
 // evalString returns the str that expr gives in it.
 func evalString(t *testing.T, it *testInterpreter, expr string) string {
 	t.Helper()
