@@ -87,6 +87,12 @@ Lower is faster: below 1, orochi is faster than CPython.
   orochi) at 1.87. Over the 84 benchmarks that run the same code on both, the
   geometric mean is 1.34. The eight in the last group run different code on
   the two sides, such as C extensions that only CPython loads.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/parallel-dark.svg">
+  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.91 with two, 3.62 with four, 7.00 with eight. Separate processes, one interpreter each: 1.99, 3.74 and 7.30. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
+</picture>
+
 - **Interpreters in parallel**: interpreters that one Go program opens with
   `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.91
   times the work of one with two, 3.62 times with four and 7.00 times with

@@ -104,7 +104,8 @@ allocate much run faster for it, at the cost of memory.
 grows with the number of interpreters that run at once in one process. It makes
 N interpreters with `orochi.New` and the embedded standard library, and each
 evaluates the same function, a loop of integer arithmetic (`f(6000000)`), on
-its own goroutine; a round ends when every interpreter has returned.
+its own goroutine; a round ends when every interpreter has returned. The
+README's chart of interpreters in parallel draws the two tables below.
 `go run ./scripts/interpscale -reps 8` runs each count in eight processes of
 five rounds, of which the first is a warm-up, the counts in alternating order.
 Throughput is the number of calls per second relative to one interpreter, from
@@ -144,3 +145,6 @@ then run `python3 -I scripts/pyperfrun/runner.py` with CPython 3.14
 ([its README](../scripts/pyperfrun/README.md) has the options).
 `python3 -I scripts/benchcharts/charts.py docs/images REPORT TABLE...` draws
 the README's charts from the runner's `report.md` and benchrunner's tables.
+With `--parallel SCALE PROCS` before `docs/images`, naming the tables that
+`interpscale` and `interpscale -procs` print, saved to files, it also draws the
+chart of interpreters in parallel.
