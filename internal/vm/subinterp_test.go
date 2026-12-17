@@ -282,6 +282,130 @@ func TestSubinterpSequential(t *testing.T) {
 	}
 }
 
+// subinterpModulesWork is code that uses the state of many modules of
+// the standard library, which subinterpreters with GILs of their own run
+// at once in TestSubinterpModulesConcurrent.
+const subinterpModulesWork = `
+import sys, importlib
+for name in sorted(sys.builtin_module_names):
+    if name != "_suggestions":
+        importlib.import_module(name)
+
+import asyncio, bz2, codecs, contextvars, copy, csv, enum, fractions
+import heapq, io, json, lzma, operator, pickle, re, socket, sqlite3, ssl
+import statistics, string, tempfile, textwrap, time, traceback, typing
+import unicodedata, unittest, warnings, weakref, zlib, abc, ast, inspect
+import datetime, decimal, hashlib, locale, select, selectors, struct, array
+import xml.etree.ElementTree as ET
+
+async def main(n):
+    await asyncio.sleep(0)
+    return sum(await asyncio.gather(*(asyncio.sleep(0, result=i) for i in range(n))))
+assert asyncio.run(main(5)) == 10
+
+con = sqlite3.connect(":memory:")
+con.execute("create table t (x)")
+con.executemany("insert into t values (?)", [(i,) for i in range(10)])
+assert con.execute("select sum(x) from t").fetchone() == (45,)
+con.create_function("twice", 1, lambda x: 2 * x)
+assert con.execute("select twice(21)").fetchone() == (42,)
+con.close()
+
+ctx = ssl.create_default_context()
+assert ctx.verify_mode == ssl.CERT_REQUIRED
+
+for data in (b"spam" * 100, bytes(range(256))):
+    assert zlib.decompress(zlib.compress(data)) == data
+    assert bz2.decompress(bz2.compress(data)) == data
+    assert lzma.decompress(lzma.compress(data)) == data
+assert "\u65e5\u672c".encode("shift_jis").decode("shift_jis") == "\u65e5\u672c"
+assert codecs.decode(codecs.encode("abc", "rot13"), "rot13") == "abc"
+assert pickle.loads(pickle.dumps({"a": [1, 2.5, None]})) == {"a": [1, 2.5, None]}
+out = io.StringIO()
+csv.writer(out).writerow(["a", 1])
+assert next(csv.reader([out.getvalue()])) == ["a", "1"]
+root = ET.fromstring("<a><b>x</b><b>y</b></a>")
+assert [b.text for b in root.iter("b")] == ["x", "y"]
+assert unicodedata.name("\u00e9") == "LATIN SMALL LETTER E WITH ACUTE"
+assert str(fractions.Fraction(1, 3) + fractions.Fraction(1, 6)) == "1/2"
+assert statistics.mean([1, 2, 3, 4]) == 2.5
+a, b = socket.socketpair()
+a.sendall(b"ping")
+assert b.recv(4) == b"ping"
+a.close(); b.close()
+with tempfile.TemporaryDirectory() as d:
+    pass
+assert ast.literal_eval("[1, (2, 3)]") == [1, (2, 3)]
+with warnings.catch_warnings(record=True) as w:
+    warnings.simplefilter("always")
+    warnings.warn("spam")
+assert len(w) == 1
+
+class T(unittest.TestCase):
+    def test(self):
+        self.assertEqual(1 + 1, 2)
+result = unittest.TextTestRunner(stream=io.StringIO()).run(unittest.defaultTestLoader.loadTestsFromTestCase(T))
+assert result.wasSuccessful()
+
+def f():
+    raise ValueError("boom")
+try:
+    f()
+except ValueError:
+    tb = traceback.format_exc()
+assert "boom" in tb
+
+calls = []
+def tracer(frame, event, arg):
+    calls.append(event)
+    return tracer
+sys.settrace(tracer)
+f2 = lambda: 1
+f2()
+sys.settrace(None)
+assert "call" in calls
+`
+
+// TestSubinterpModulesConcurrent runs subinterpreters with GILs of their own
+// at once, each importing every built-in module and using the state of
+// many: under -race it finds state that the run's interpreters share.
+func TestSubinterpModulesConcurrent(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	const n = 4
+	errs := make(chan string, n)
+	_PyThreadState_Detach(main)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			caller := PyThreadState_New(main.interp)
+			var sub *ThreadState
+			config := _PyInterpreterConfig_INIT()
+			if status := Py_NewInterpreterFromConfig(caller, &sub, &config); _PyStatus_EXCEPTION(status) {
+				errs <- fmt.Sprintf("goroutine %d: %s", i, status.ErrMsg)
+				return
+			}
+			for round := 0; round < 2; round++ {
+				if e := subinterpExec(sub, subinterpModulesWork); e != "" {
+					errs <- fmt.Sprintf("goroutine %d: %s", i, e)
+					break
+				}
+			}
+			Py_EndInterpreter(sub)
+			_PyThreadState_Attach(caller)
+			PyThreadState_Clear(caller)
+			_PyThreadState_DeleteCurrent(caller)
+		}(i)
+	}
+	wg.Wait()
+	_PyThreadState_Attach(main)
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+}
+
 // TestSubinterpModuleSlots checks what the slots of a module definition
 // say about subinterpreters (PyModule_FromDef, as PyModule_FromDefAndSpec2
 // does): an isolated subinterpreter imports every built-in module but
