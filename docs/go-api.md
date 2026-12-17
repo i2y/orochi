@@ -567,7 +567,9 @@ Network:
   `getnameinfo` without `NI_NUMERICHOST`, need an entry for the address.
 - An `AF_UNIX` path needs a Write entry, as a file does: `bind` makes it, and `connect`,
   `sendto` and `sendmsg` reach the socket there, following links in the sandbox. Linux's
-  abstract names are never allowed.
+  abstract names are never allowed. `bind` checks the path again and binds while no sandboxed
+  code of the process renames, links or removes a name, so the socket is made where the check
+  found the directory, and its address stays the path the code gave (`getsockname`).
 
 Descriptors:
 
@@ -639,10 +641,12 @@ What the sandbox does not cover:
 - SQLite's temporary files, which it makes in the temporary directory of the process (its
   `TMPDIR`, which the host sets).
 - What another process does: a hard link from an entry to a file outside that already exists, a
-  bind mount, or a directory that another process moves out of an entry while a call runs.
-  `AF_UNIX` `bind`, and `connect` on darwin, check the path and then give it to the kernel, so a
-  link that the code renames into place between the two is followed (a link it cannot make: it
-  needs one that already exists in a Write entry, pointing out).
+  bind mount, a directory that another process moves out of an entry while a call runs, or a
+  link that it renames into the path of an `AF_UNIX` `bind` between the check and the bind.
+- `connect`, `sendto` and `sendmsg` to an `AF_UNIX` path on darwin check the path and then give
+  it to the kernel, so a link that the code renames into place between the two is followed (a
+  link it cannot make: it needs one that already exists in a Write entry, pointing out, which
+  `os.link` can copy). On Linux the kernel is given the socket that the check found.
 - `setsockopt`: joining a multicast group is not checked.
 - Resources: time, memory, disk space, threads, descriptors (see "Cancellation and budgets").
 - Information about the system, as listed above, and whether a link outside the entries leads

@@ -429,7 +429,13 @@ func sock_bind(ts *ThreadState, self, addro Value) Value {
 	}
 
 	_save := PyEval_SaveThread(ts)
-	res = libc_bind(ts, get_sock_fd(s), &addrbuf, socklen_t(addrlen))
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: an AF_UNIX path is checked again with the bind
+		// (sandbox_socket.go).
+		res = sandbox_bind(ts, sb, s, &addrbuf, addrlen)
+	} else {
+		res = libc_bind(ts, get_sock_fd(s), &addrbuf, socklen_t(addrlen))
+	}
 	PyEval_RestoreThread(_save)
 	if res < 0 {
 		return s.errorhandler(ts)

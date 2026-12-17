@@ -933,8 +933,35 @@ func (sb *Sandbox) Readlink(path string) (string, error) {
 	return target, err
 }
 
+// sbNames orders the changes of names that the code of a sandbox makes
+// (Mkdir, Unlink, Rename, Link: read) before or after an AF_UNIX bind
+// (BindUnix: write), whose path the kernel resolves again after the walk,
+// which cannot hand it a directory: so no link or directory that the code
+// of any sandbox of the process renames, links or removes changes the
+// path between the check and the bind. (It cannot make a link: os.symlink
+// is refused.)
+var sbNames sync.RWMutex
+
+// BindUnix is bind(2) of the AF_UNIX socket fd to addr, of length addrlen,
+// whose path is path: UnixAddr's check of path and the bind are made
+// while the code of no sandbox changes a name (sbNames). bind is the
+// function that makes the call. The socket address stays the path that
+// the code gave, as getsockname reports it: a bind through
+// /proc/self/fd, as for connect, would make that the address, which
+// getsockname returns and peers see.
+func (sb *Sandbox) BindUnix(path string, bind func() error) error {
+	sbNames.Lock()
+	defer sbNames.Unlock()
+	if _, err := sb.UnixAddr(path, true); err != nil {
+		return err
+	}
+	return bind()
+}
+
 // Mkdir is mkdir(2) of path in the sandbox: a Write entry.
 func (sb *Sandbox) Mkdir(path string, mode uint32) error {
+	sbNames.RLock()
+	defer sbNames.RUnlock()
 	flags := sbCreatingDir
 	if sbMkdirNoTerminalSlash {
 		flags |= sbNoTerminalSlash
@@ -950,6 +977,8 @@ func (sb *Sandbox) Mkdir(path string, mode uint32) error {
 // Unlink is unlink(2) or, with dir, rmdir(2) of path in the sandbox: a
 // Write entry.
 func (sb *Sandbox) Unlink(path string, dir bool) error {
+	sbNames.RLock()
+	defer sbNames.RUnlock()
 	uflags := 0
 	if dir {
 		uflags = unix.AT_REMOVEDIR
@@ -967,6 +996,8 @@ func (sb *Sandbox) Unlink(path string, dir bool) error {
 
 // Rename is rename(2) of src to dst in the sandbox: Write entries for both.
 func (sb *Sandbox) Rename(src, dst string) error {
+	sbNames.RLock()
+	defer sbNames.RUnlock()
 	return sb.walk(src, sbOnName, func(s *sbAt) error {
 		if err := sbNeed(s.perm, sbWrite); err != nil {
 			return err
@@ -993,6 +1024,8 @@ func (sb *Sandbox) Rename(src, dst string) error {
 // since writing through the new name changes the file of src. follow
 // follows a link in the last component of src, inside its root.
 func (sb *Sandbox) Link(src, dst string, follow bool) error {
+	sbNames.RLock()
+	defer sbNames.RUnlock()
 	return sb.walk(src, sbOnName|sbWalkFlags(follow), func(s *sbAt) error {
 		if err := sbNeed(s.perm, sbWrite); err != nil {
 			return err
@@ -1153,9 +1186,10 @@ func sandboxIoctl(req uint64) int {
 // sendmsg need one for the socket, whose links the walk follows in the
 // sandbox. It returns a descriptor of the socket that the call must name
 // instead of path (sbUnixPin, linux), to be closed after the call, or -1
-// when the call names path itself: the kernel resolves path again then,
-// and a link that another process puts in its place in between is not
-// seen (see docs/go-api.md).
+// when the call names path itself: the kernel resolves path again then.
+// For bind, the check and the call are made while the code of no sandbox
+// changes a name (BindUnix); for connect on darwin, a link that is
+// renamed into the path in between is followed (see docs/go-api.md).
 func (sb *Sandbox) UnixAddr(path string, bind bool) (int, error) {
 	pinned := -1
 	flags := sbFollow

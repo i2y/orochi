@@ -100,18 +100,13 @@ func sandbox_sockaddr(ts *ThreadState, s *PySocketSockObject, args Value,
 		}
 		return 1
 	case unix.AF_UNIX:
-		addr := addrbuf.un()
-		n := *len_ret - unix_sun_path_offset
-		path := int8sToBytes(addr.Path[:])
-		if n <= 0 || path[0] == 0 {
+		name, ok := sandbox_unix_name(addrbuf, *len_ret)
+		if !ok {
 			// The abstract names of Linux, and its automatic binding.
 			sandboxForbid(ts)
 			return 0
 		}
-		name := string(path[:n])
-		if k := indexNUL(name); k >= 0 {
-			name = name[:k]
-		}
+		path := int8sToBytes(addrbuf.un().Path[:])
 		pinned, err := sb.UnixAddr(name, caller == "bind")
 		if err != nil {
 			sandboxRaise(ts, err, args)
@@ -131,6 +126,43 @@ func sandbox_sockaddr(ts *ThreadState, s *PySocketSockObject, args Value,
 	// The sandbox has no sockets of other families (sock_initobj_impl).
 	sandboxForbid(ts)
 	return 0
+}
+
+// sandbox_unix_name returns the path of an AF_UNIX address of length
+// addrlen, or false for Linux's abstract names and automatic binding.
+func sandbox_unix_name(addrbuf *sock_addr_t, addrlen int) (string, bool) {
+	n := addrlen - unix_sun_path_offset
+	path := int8sToBytes(addrbuf.un().Path[:])
+	if n <= 0 || path[0] == 0 {
+		return "", false
+	}
+	name := string(path[:n])
+	if k := indexNUL(name); k >= 0 {
+		name = name[:k]
+	}
+	return name, true
+}
+
+// sandbox_bind is bind(2) of the socket s to addrbuf, of length addrlen,
+// for an interpreter with the sandbox sb: an AF_UNIX path is checked again
+// and bound while the code of no sandbox changes a name
+// (Sandbox.BindUnix). sandbox_sockaddr checked the address first. It runs
+// without the GIL, and returns 0, or -1 with ts.errno set.
+func sandbox_bind(ts *ThreadState, sb *Sandbox, s *PySocketSockObject, addrbuf *sock_addr_t, addrlen int) int {
+	name, ok := sandbox_unix_name(addrbuf, addrlen)
+	if s.sock_family != unix.AF_UNIX || !ok {
+		return libc_bind(ts, get_sock_fd(s), addrbuf, socklen_t(addrlen))
+	}
+	var res int
+	err := sb.BindUnix(name, func() error {
+		res = libc_bind(ts, get_sock_fd(s), addrbuf, socklen_t(addrlen))
+		return nil
+	})
+	if err != nil {
+		ts.errno = posix_errno(err)
+		return -1
+	}
+	return res
 }
 
 // sandbox_proc_fd_path is the path of the descriptor fd in /proc.

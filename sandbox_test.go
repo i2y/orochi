@@ -877,6 +877,75 @@ t('abstract', lambda: socket.socket(socket.AF_UNIX).bind('\0x'))
 	`, pyRepr(filepath.Join(rw, "s"))))
 }
 
+// TestSandboxUnixBindRace binds AF_UNIX sockets through a link to a
+// directory of a Write entry while another thread of the code replaces the
+// link, in one rename, with a copy of a link to a directory outside, and
+// back: the kernel resolves the path of a bind again after the sandbox's
+// check, so a bind whose check ran before such a rename would make its
+// socket outside. None is ever made there.
+func TestSandboxUnixBindRace(t *testing.T) {
+	dir, err := os.MkdirTemp("", "sb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	rw, out := filepath.Join(dir, "rw"), filepath.Join(dir, "out")
+	for _, d := range []string{rw, out, filepath.Join(rw, "d"), filepath.Join(out, "d")} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"in": "d", "l": "d", "out": filepath.Join(out, "d")} {
+		if err := os.Symlink(target, filepath.Join(rw, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const binds = 20000
+	got := runSandboxed(t, Sandbox{Write: []string{rw}}, nil,
+		map[string]string{"RW": rw, "BINDS": fmt.Sprint(binds)}, `
+import socket, threading
+L, T = RW + '/l', RW + '/t'
+done = False
+swaps = 0
+def swap():
+    global swaps
+    while not done:
+        for target in ('/out', '/in'):
+            os.link(RW + target, T, follow_symlinks=False)
+            os.replace(T, L)
+        swaps += 1
+outcomes = {}
+swapper = threading.Thread(target=swap)
+swapper.start()
+for i in range(int(BINDS)):
+    with socket.socket(socket.AF_UNIX) as s:
+        try:
+            s.bind(L + '/s%d' % i)
+            r = 'bound'
+        except OSError as e:
+            r = type(e).__name__
+    outcomes[r] = outcomes.get(r, 0) + 1
+done = True
+swapper.join()
+print('swapped:', swaps > 0)
+print('bound:', 'bound' in outcomes)
+print(outcomes)
+`)
+	got, outcomes, _ := strings.Cut(strings.TrimSpace(got), "\n{")
+	t.Logf("outcomes of the binds: {%s", outcomes)
+	checkLines(t, got, `
+		swapped: True
+		bound: True
+	`)
+	names, err := os.ReadDir(filepath.Join(out, "d"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) > 0 {
+		t.Errorf("%d sockets made outside the entries, such as %s", len(names), names[0].Name())
+	}
+}
+
 // TestSandboxTLSFiles checks the files of ssl: their paths need a Read
 // entry (keylog_filename a Write entry).
 func TestSandboxTLSFiles(t *testing.T) {

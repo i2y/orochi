@@ -1201,8 +1201,11 @@ is outside it.
   the table of descriptors, this is the state of a sandbox that changes. An `AF_UNIX` path is
   resolved by the file walk. For `connect`, `sendto` and `sendmsg` on Linux the socket is then
   pinned with an `O_PATH` descriptor and the kernel is given `/proc/self/fd/N`, so the check and
-  the use see one file; `bind`, which makes the file, and darwin, which has no such path, check
-  and then use.
+  the use see one file; darwin, which has no such path, checks and then uses. `bind` makes the
+  file, and the kernel keeps the path it is given as the socket's address, which `getsockname`
+  returns and peers see, so a `/proc/self/fd/N/name` would change the address: instead the walk
+  is made again and the bind made while a process-wide lock (`sbNames`) holds off the renames,
+  links, removals and new directories of all sandboxed code, which cannot make a symbolic link.
 - **SQLite** (`sqlite3sandbox.go`, `sqlite3sandbox_unix.go`). `connect` checks the database's
   name with a port of `sqlite3ParseUri`. Beyond the files it names, SQLite opens journals,
   write-ahead logs and attached databases itself, so orochi replaces the entries of the system
