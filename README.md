@@ -288,7 +288,9 @@ markers, the lock's `environments` and the wheel tags of this interpreter
 (`--extras`, `--group`, `--only-group` choose the extras and dependency
 groups), and installs wheels only: `py3-none-any` and the pure wheels of
 the platform (`py3-none-macosx_11_0_arm64`). It requires the sha256 of every
-file and checks it; downloads run in parallel and go to a cache keyed by the
+file and checks it; it downloads with `urllib.request` (the default SSL
+context, and the proxies that urllib finds, such as `https_proxy`),
+several files at once, into a cache keyed by the
 hash (`~/Library/Caches/orochi` on macOS, `~/.cache/orochi` on Linux;
 `--cache-dir`, `--no-cache`), so a second installation needs no network,
 and `--offline` uses the cache only. It writes the files, scripts,
@@ -317,9 +319,9 @@ What it does not do:
 - Outside a virtual environment it installs into the interpreter's
   site-packages, as pip does, and stops at an `EXTERNALLY-MANAGED` marker;
   it has no `--user`.
-- Ctrl-C does not stop the downloads, unpacking and compiling: the
-  installation runs to its end, and then `KeyboardInterrupt` stops the
-  interpreter. A process killed while it moves a package into place leaves
+- Ctrl-C stops the downloads and removes their files, but not the
+  unpacking and compiling, which run to their end before the interpreter
+  sees `KeyboardInterrupt`. A process killed while it moves a package into place leaves
   that package half replaced, with the replaced files beside it as
   `.~orochi-*`.
 

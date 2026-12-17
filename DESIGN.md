@@ -985,10 +985,14 @@ scan generation, and the scan release is a subtraction and a generation incremen
   (`python -m orochi.install pylock.toml`) installs a PEP 751 lock file: a Python front end
   parses the options and the lock and selects the packages with packaging 26.2, copied unchanged
   as `orochi._packaging` (`Pylock.select`, the markers and `sys_tags()`, so the choices are
-  packaging's and pip's with this interpreter's values), then hands one JSON request to the
-  built-in module `_orochi_install` (`internal/installer`). The Go side downloads in parallel
-  (`net/http`), checks the sha256 of every archive, keeps a cache keyed by it
-  (`os.UserCacheDir()/orochi/archives`), checks the wheels' member paths and RECORD hashes,
+  packaging's and pip's with this interpreter's values), and downloads what the cache lacks
+  with `urllib.request` in a pool of 8 threads (the default SSL context and the proxies of the
+  environment; socket and SSL reads release the GIL, so the threads overlap), so that the
+  binary does not link `net/http`. The rest is the built-in module `_orochi_install`
+  (`internal/installer`), which takes JSON requests: it says which archives the cache lacks
+  and where their temporary files go, checks the size and sha256 of every archive, renames
+  each download into a cache keyed by the hash (`os.UserCacheDir()/orochi/archives`), so that
+  a cache file is always whole and checked, checks the wheels' member paths and RECORD hashes,
   unpacks into a staging directory inside the target, writes scripts, INSTALLER, REQUESTED,
   direct_url.json and RECORD as pip 26.1 does, compiles the pyc files, and moves each package
   into place, stashing what it replaces so that a failure rolls back that package. It releases
