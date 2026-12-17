@@ -444,6 +444,27 @@ func jsonPostIncrement(p *int) int {
 	return v
 }
 
+// scanstring_chunk is the loop of scanstring_unicode that finds the end
+// of the string or the next escape in data, the code units of the string,
+// from end on. It returns where it stopped, the character it read last (0
+// if none, as C's d), and whether it stopped at a control character that
+// strict forbids. orochi: C reads the characters with PyUnicode_READ, whose
+// switch on the kind a C compiler moves out of the loop, as the kind does
+// not change in it; the function has an instantiation for each kind, which
+// scanstring_unicode chooses.
+func scanstring_chunk[T ucs](data []T, end int, strict int) (next int, d rune, ctrl bool) {
+	for next = end; next < len(data); next++ {
+		d = rune(data[next])
+		if d == '"' || d == '\\' {
+			break
+		}
+		if d <= 0x1f && strict != 0 {
+			return next, d, true
+		}
+	}
+	return next, d, false
+}
+
 // scanstring_unicode returns the JSON string of the str pystr whose
 // opening quote is at end-1, and sets *next_end_ptr to the index after its
 // closing quote (-1 on error).
@@ -482,15 +503,20 @@ func scanstring_unicode(ts *ThreadState, pystr Value, end int, strict int, next_
 		{
 			// Use tight scope variable to help register allocation.
 			var d rune = 0
-			for next = end; next < len; next++ {
-				d = PyUnicode_READ(kind, buf, next)
-				if d == '"' || d == '\\' {
-					break
-				}
-				if d <= 0x1f && strict != 0 {
-					raise_errmsg(ts, "Invalid control character at", pystr, next)
-					goto bail
-				}
+			// orochi: the loop is scanstring_chunk, one instantiation
+			// per kind (see there).
+			var ctrl bool
+			switch kind {
+			case PyUnicode_1BYTE_KIND:
+				next, d, ctrl = scanstring_chunk(PyUnicode_1BYTE_DATA(asStr(pystr)), end, strict)
+			case PyUnicode_2BYTE_KIND:
+				next, d, ctrl = scanstring_chunk(PyUnicode_2BYTE_DATA(asStr(pystr)), end, strict)
+			default:
+				next, d, ctrl = scanstring_chunk(PyUnicode_4BYTE_DATA(asStr(pystr)), end, strict)
+			}
+			if ctrl {
+				raise_errmsg(ts, "Invalid control character at", pystr, next)
+				goto bail
 			}
 			c = d
 		}
