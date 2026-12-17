@@ -186,8 +186,8 @@ func removeUnreachable(instrs []bytecode.Instr, positions []bytecode.Position, h
 	}
 	oldToNew := make([]int32, n)
 	kept := make([]bool, n)
-	var newInstrs []bytecode.Instr
-	var newPositions []bytecode.Position
+	newInstrs := make([]bytecode.Instr, 0, n)
+	newPositions := make([]bytecode.Position, 0, n)
 	for i := range instrs {
 		if reachable[i] {
 			oldToNew[i] = int32(len(newInstrs))
@@ -415,8 +415,8 @@ func removeRedundantNops(instrs []bytecode.Instr, positions []bytecode.Position,
 func compactInstructions(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, remove []bool) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
 	n := len(instrs)
 	oldToNew := make([]int32, n)
-	var outI []bytecode.Instr
-	var outP []bytecode.Position
+	outI := make([]bytecode.Instr, 0, n)
+	outP := make([]bytecode.Position, 0, n)
 	for i := range instrs {
 		if remove[i] {
 			oldToNew[i] = -1
