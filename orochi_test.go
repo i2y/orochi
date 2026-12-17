@@ -178,6 +178,82 @@ assert str.__dict__['maketrans'].owner == %d
 	}
 }
 
+// TestElementTreeInterpretersInParallel starts four interpreters at once,
+// each importing xml.etree.ElementTree (the built-in module _elementtree)
+// and parsing, searching, copying, pickling and serializing documents of its
+// own on two threads, with comment factories of its own: the module state of
+// each interpreter is its own, and the static types of _elementtree and
+// pyexpat's dispatch table are shared. Run it with -race.
+func TestElementTreeInterpretersInParallel(t *testing.T) {
+	const n = 4
+	its := make([]*testInterpreter, n)
+	for i := range its {
+		its[i] = startTestInterpreter(t, nil)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i, it := range its {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			src := fmt.Sprintf(`
+import copy, io, pickle, threading
+import _elementtree
+import xml.etree.ElementTree as ET
+assert ET.Element is _elementtree.Element and ET.XMLParser is _elementtree.XMLParser
+I = %d
+old = _elementtree._set_factories(lambda text=None: ET.Element('comment%%d' %% I, text=text), None)
+assert old[0] is ET.Comment
+errors = []
+def work(k):
+    try:
+        for r in range(150):
+            rows = ''.join('<row n="%%d" i="%%d"><c>%%d</c><!--x--></row>' %% (j, I, j * I) for j in range(20))
+            doc = '<?xml version="1.0"?><t xmlns:p="urn:p%%d"><p:h>head%%d</p:h>%%s</t>' %% (I, k, rows)
+            root = ET.fromstring(doc)
+            assert len(root) == 21
+            assert root.find('{urn:p%%d}h' %% I).text == 'head%%d' %% k
+            assert sum(int(c.text) for c in root.iterfind('.//c')) == I * 190
+            assert [e.get('i') for e in root.iter('row')] == [str(I)] * 20
+            copy.deepcopy(root)
+            back = pickle.loads(pickle.dumps(root))
+            assert ET.tostring(back) == ET.tostring(root)
+            builder = ET.TreeBuilder(insert_comments=True)
+            parser = ET.XMLParser(target=builder)
+            parser.feed(doc)
+            tree = parser.close()
+            assert tree.find('row').find('comment%%d' %% I) is not None, ET.tostring(tree)
+            events = [(ev, el.tag) for ev, el in ET.iterparse(io.BytesIO(doc.encode()), events=('start', 'end'))]
+            assert len(events) == 2 * (2 + 40), len(events)
+        try:
+            ET.fromstring('<a><b></a>')
+        except ET.ParseError as e:
+            assert e.position[0] == 1
+        else:
+            raise AssertionError('no ParseError')
+    except BaseException as e:
+        errors.append(repr(e))
+ts = [threading.Thread(target=work, args=(k,)) for k in range(2)]
+for th in ts:
+    th.start()
+for th in ts:
+    th.join()
+assert not errors, errors
+`, i)
+			errs[i] = it.Exec(context.Background(), src)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("interpreter %d: %v\nstderr:\n%s", i, err, its[i].stderr.String())
+		}
+	}
+	for _, it := range its {
+		closeTestInterpreter(t, it)
+	}
+}
+
 // withoutBytecodeFS hides the __pycache__ directories of an fs.FS, so that
 // the embedded standard library looks as it does in a development checkout,
 // where its bytecode is not generated.
