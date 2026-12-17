@@ -304,8 +304,10 @@ type TemplateObject struct {
 // SRE_REPEAT is a repeat context: SRE_REPEAT_T. orochi: the fields
 // pool_prev and pool_next of the pool are gone (see the header).
 type SRE_REPEAT struct {
-	count    int
-	pattern  []SRE_CODE  /* points to REPEAT operator arguments */
+	count int
+	// pattern is the index of the REPEAT operator's arguments in the code of
+	// the SRE(match) that made the repeat context (see sre_ucs_match).
+	pattern  int         /* points to REPEAT operator arguments */
 	last_ptr int         /* helper to check for infinite loops */
 	prev     *SRE_REPEAT /* points to previous repeat context */
 

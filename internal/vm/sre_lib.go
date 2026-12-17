@@ -592,8 +592,8 @@ const (
 // ctx, sets pattern to nextpattern and goes to entrance; at the jump
 // label, the parent takes back pattern and ptr from its context. (DO_JUMP
 // passes ctx->toplevel as toplevel_, DO_JUMP0 0.)
-func DO_JUMPX(state *SRE_STATE, ctx *sre_ucs_match_context, ctx_pos int, pattern []SRE_CODE, ptr int,
-	jumpvalue int, nextpattern []SRE_CODE, toplevel_ int) (*sre_ucs_match_context, int, int) {
+func DO_JUMPX(state *SRE_STATE, ctx *sre_ucs_match_context, ctx_pos int, pattern int, ptr int,
+	jumpvalue int, nextpattern int, toplevel_ int) (*sre_ucs_match_context, int, int) {
 	ctx.pattern = pattern
 	ctx.ptr = ptr
 
@@ -626,7 +626,8 @@ func DO_JUMPX(state *SRE_STATE, ctx *sre_ucs_match_context, ctx_pos int, pattern
 
 // sre_ucs_match_context is SRE(match_context): sre_ucs1_match_context,
 // sre_ucs2_match_context and sre_ucs4_match_context. orochi: the union u
-// of chr and rep is two fields; ptr is an index into the string,
+// of chr and rep is two fields; pattern is an index into the code of the
+// SRE(match) that the context belongs to, ptr an index into the string,
 // last_ctx_pos a position on the stack of contexts.
 type sre_ucs_match_context struct {
 	count int
@@ -635,7 +636,7 @@ type sre_ucs_match_context struct {
 	rep          *SRE_REPEAT
 	lastmark     int
 	lastindex    int
-	pattern      []SRE_CODE
+	pattern      int
 	ptr          int
 	toplevel     int
 	jump         int
@@ -647,7 +648,7 @@ type sre_ucs_match_context struct {
 
 // sre_ucs_match is SRE(match): sre_ucs1_match, sre_ucs2_match and
 // sre_ucs4_match.
-func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE, toplevel int) int {
+func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, code []SRE_CODE, toplevel int) int {
 	data := sre_chars[T](state)
 	end := state.end
 	var alloc_pos int
@@ -659,6 +660,10 @@ func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 	var ctx *sre_ucs_match_context
 
 	var ptr int
+	// orochi: pattern is C's pattern as an index into code, the code that
+	// this SRE(match) is given, as ptr is an index into the string; the
+	// contexts and repeat contexts keep it so.
+	pattern := 0
 	var op SRE_CODE
 	// orochi: the variables that C declares in the handlers' blocks.
 	var j, groupref, p, e int
@@ -686,13 +691,13 @@ entrance:
 
 	ptr = state.ptr
 
-	if pattern[0] == SRE_OP_INFO {
+	if code[pattern] == SRE_OP_INFO {
 		/* optimization info block */
 		/* <INFO> <1=skip> <2=flags> <3=min> ... */
-		if pattern[3] != 0 && uint(end-ptr) < uint(pattern[3]) {
+		if code[pattern+3] != 0 && uint(end-ptr) < uint(code[pattern+3]) {
 			goto RETURN_FAILURE
 		}
-		pattern = pattern[pattern[1]+1:]
+		pattern += int(code[pattern+1]) + 1
 	}
 
 dispatch:
@@ -701,8 +706,8 @@ dispatch:
 	if (0 == (sigcount & 0xfff)) && PyErr_CheckSignals(ts) != 0 {
 		return SRE_ERROR_INTERRUPTED // RETURN_ERROR
 	}
-	op = pattern[0]
-	pattern = pattern[1:]
+	op = code[pattern]
+	pattern++
 	// sre_targets
 	switch op {
 	case SRE_OP_FAILURE:
@@ -801,7 +806,7 @@ TARGET_SRE_OP_MARK:
 	/* set mark */
 	/* <MARK> <gid> */
 	{
-		i := int(pattern[0])
+		i := int(code[pattern])
 		if i&1 != 0 {
 			state.lastindex = i/2 + 1
 		}
@@ -819,26 +824,26 @@ TARGET_SRE_OP_MARK:
 		}
 		state.mark[i] = ptr
 	}
-	pattern = pattern[1:]
+	pattern++
 	goto dispatch
 
 TARGET_SRE_OP_LITERAL:
 	/* match literal string */
 	/* <LITERAL> <code> */
-	if ptr >= end || SRE_CODE(data[ptr]) != pattern[0] {
+	if ptr >= end || SRE_CODE(data[ptr]) != code[pattern] {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_NOT_LITERAL:
 	/* match anything that is not literal character */
 	/* <NOT_LITERAL> <code> */
-	if ptr >= end || SRE_CODE(data[ptr]) == pattern[0] {
+	if ptr >= end || SRE_CODE(data[ptr]) == code[pattern] {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
@@ -855,19 +860,19 @@ TARGET_SRE_OP_SUCCESS:
 TARGET_SRE_OP_AT:
 	/* match at given position */
 	/* <AT> <code> */
-	if !sre_ucs_at(state, data, ptr, pattern[0]) {
+	if !sre_ucs_at(state, data, ptr, code[pattern]) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	goto dispatch
 
 TARGET_SRE_OP_CATEGORY:
 	/* match at given category */
 	/* <CATEGORY> <code> */
-	if ptr >= end || !sre_category(state, pattern[0], uint32(data[ptr])) {
+	if ptr >= end || !sre_category(state, code[pattern], uint32(data[ptr])) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
@@ -893,93 +898,93 @@ TARGET_SRE_OP_IN:
 	/* match set member (or non_member) */
 	/* <IN> <skip> <set> */
 	if ptr >= end ||
-		!sre_ucs_charset(state, pattern[1:], SRE_CODE(data[ptr])) {
+		!sre_ucs_charset(state, code[pattern+1:], SRE_CODE(data[ptr])) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_LITERAL_IGNORE:
 	if ptr >= end ||
-		sre_lower_ascii(uint32(data[ptr])) != pattern[0] {
+		sre_lower_ascii(uint32(data[ptr])) != code[pattern] {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_LITERAL_UNI_IGNORE:
 	if ptr >= end ||
-		sre_lower_unicode(uint32(data[ptr])) != pattern[0] {
+		sre_lower_unicode(uint32(data[ptr])) != code[pattern] {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_LITERAL_LOC_IGNORE:
 	if ptr >= end ||
-		!char_loc_ignore(state, pattern[0], SRE_CODE(data[ptr])) {
+		!char_loc_ignore(state, code[pattern], SRE_CODE(data[ptr])) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_NOT_LITERAL_IGNORE:
 	if ptr >= end ||
-		sre_lower_ascii(uint32(data[ptr])) == pattern[0] {
+		sre_lower_ascii(uint32(data[ptr])) == code[pattern] {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_NOT_LITERAL_UNI_IGNORE:
 	if ptr >= end ||
-		sre_lower_unicode(uint32(data[ptr])) == pattern[0] {
+		sre_lower_unicode(uint32(data[ptr])) == code[pattern] {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_NOT_LITERAL_LOC_IGNORE:
 	if ptr >= end ||
-		char_loc_ignore(state, pattern[0], SRE_CODE(data[ptr])) {
+		char_loc_ignore(state, code[pattern], SRE_CODE(data[ptr])) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[1:]
+	pattern++
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_IN_IGNORE:
 	if ptr >= end ||
-		!sre_ucs_charset(state, pattern[1:],
+		!sre_ucs_charset(state, code[pattern+1:],
 			sre_lower_ascii(uint32(data[ptr]))) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_IN_UNI_IGNORE:
 	if ptr >= end ||
-		!sre_ucs_charset(state, pattern[1:],
+		!sre_ucs_charset(state, code[pattern+1:],
 			sre_lower_unicode(uint32(data[ptr]))) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	ptr++
 	goto dispatch
 
 TARGET_SRE_OP_IN_LOC_IGNORE:
 	if ptr >= end ||
-		!sre_ucs_charset_loc_ignore(state, pattern[1:], SRE_CODE(data[ptr])) {
+		!sre_ucs_charset_loc_ignore(state, code[pattern+1:], SRE_CODE(data[ptr])) {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	ptr++
 	goto dispatch
 
@@ -987,7 +992,7 @@ TARGET_SRE_OP_JUMP:
 TARGET_SRE_OP_INFO:
 	/* jump forward */
 	/* <JUMP> <offset> */
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	goto dispatch
 
 TARGET_SRE_OP_BRANCH:
@@ -1002,25 +1007,25 @@ TARGET_SRE_OP_BRANCH:
 	// for (; pattern[0]; pattern += pattern[0])
 	goto branch_cond
 branch_next:
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 branch_cond:
-	if pattern[0] == 0 {
+	if code[pattern] == 0 {
 		goto branch_end
 	}
-	if pattern[1] == SRE_OP_LITERAL &&
+	if code[pattern+1] == SRE_OP_LITERAL &&
 		(ptr >= end ||
-			SRE_CODE(data[ptr]) != pattern[2]) {
+			SRE_CODE(data[ptr]) != code[pattern+2]) {
 		goto branch_next // continue
 	}
-	if pattern[1] == SRE_OP_IN &&
+	if code[pattern+1] == SRE_OP_IN &&
 		(ptr >= end ||
-			!sre_ucs_charset(state, pattern[3:],
+			!sre_ucs_charset(state, code[pattern+3:],
 				SRE_CODE(data[ptr]))) {
 		goto branch_next // continue
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_BRANCH, jump_branch, pattern+1)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_BRANCH, pattern[1:], ctx.toplevel); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_BRANCH, pattern+1, ctx.toplevel); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1058,13 +1063,13 @@ TARGET_SRE_OP_REPEAT_ONE:
 
 	/* <REPEAT_ONE> <skip> <1=min> <2=max> item <SUCCESS> tail */
 
-	if int(pattern[1]) > end-ptr {
+	if int(code[pattern+1]) > end-ptr {
 		goto RETURN_FAILURE /* cannot match */
 	}
 
 	state.ptr = ptr
 
-	ret = sre_ucs_count[T](ts, state, pattern[3:], int(pattern[2]))
+	ret = sre_ucs_count[T](ts, state, code[pattern+3:], int(code[pattern+2]))
 	if ret < 0 { // RETURN_ON_ERROR(ret)
 		return ret
 	}
@@ -1077,11 +1082,11 @@ TARGET_SRE_OP_REPEAT_ONE:
 	   string.  check if the rest of the pattern matches,
 	   and backtrack if not. */
 
-	if ctx.count < int(pattern[1]) {
+	if ctx.count < int(code[pattern+1]) {
 		goto RETURN_FAILURE
 	}
 
-	if pattern[pattern[0]] == SRE_OP_SUCCESS &&
+	if code[pattern+int(code[pattern])] == SRE_OP_SUCCESS &&
 		ptr == state.end &&
 		!(ctx.toplevel != 0 && state.must_advance != 0 && ptr == state.start) {
 		/* tail is empty.  we're finished */
@@ -1096,27 +1101,27 @@ TARGET_SRE_OP_REPEAT_ONE:
 		}
 	}
 
-	if pattern[pattern[0]] == SRE_OP_LITERAL {
+	if code[pattern+int(code[pattern])] == SRE_OP_LITERAL {
 		/* tail starts with a literal. skip positions where
 		   the rest of the pattern cannot possibly match */
-		ctx.chr = pattern[pattern[0]+1]
+		ctx.chr = code[pattern+int(code[pattern])+1]
 		goto repeat_one_literal_for
 	}
 	/* general case */
 	goto repeat_one_general_while
 
 repeat_one_literal_for:
-	for ctx.count >= int(pattern[1]) &&
+	for ctx.count >= int(code[pattern+1]) &&
 		(ptr >= end || SRE_CODE(data[ptr]) != ctx.chr) {
 		ptr--
 		ctx.count--
 	}
-	if ctx.count < int(pattern[1]) {
+	if ctx.count < int(code[pattern+1]) {
 		goto repeat_one_literal_break
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT_ONE_1, jump_repeat_one_1, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT_ONE_1, pattern[pattern[0]:], ctx.toplevel); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT_ONE_1, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1148,12 +1153,12 @@ repeat_one_literal_break:
 	goto RETURN_FAILURE
 
 repeat_one_general_while:
-	if ctx.count < int(pattern[1]) {
+	if ctx.count < int(code[pattern+1]) {
 		goto repeat_one_general_end
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT_ONE_2, jump_repeat_one_2, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT_ONE_2, pattern[pattern[0]:], ctx.toplevel); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT_ONE_2, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1194,22 +1199,22 @@ TARGET_SRE_OP_MIN_REPEAT_ONE:
 
 	/* <MIN_REPEAT_ONE> <skip> <1=min> <2=max> item <SUCCESS> tail */
 
-	if int(pattern[1]) > end-ptr {
+	if int(code[pattern+1]) > end-ptr {
 		goto RETURN_FAILURE /* cannot match */
 	}
 
 	state.ptr = ptr
 
-	if pattern[1] == 0 {
+	if code[pattern+1] == 0 {
 		ctx.count = 0
 	} else {
 		/* count using pattern min as the maximum */
-		ret = sre_ucs_count[T](ts, state, pattern[3:], int(pattern[1]))
+		ret = sre_ucs_count[T](ts, state, code[pattern+3:], int(code[pattern+1]))
 		if ret < 0 { // RETURN_ON_ERROR(ret)
 			return ret
 		}
 		ctx = DATA_STACK_LOOKUP_AT(state, ctx_pos)
-		if ret < int(pattern[1]) {
+		if ret < int(code[pattern+1]) {
 			/* didn't match minimum number of times */
 			goto RETURN_FAILURE
 		}
@@ -1218,7 +1223,7 @@ TARGET_SRE_OP_MIN_REPEAT_ONE:
 		ptr += ctx.count
 	}
 
-	if pattern[pattern[0]] == SRE_OP_SUCCESS &&
+	if code[pattern+int(code[pattern])] == SRE_OP_SUCCESS &&
 		!(ctx.toplevel != 0 &&
 			((state.match_all != 0 && ptr != state.end) ||
 				(state.must_advance != 0 && ptr == state.start))) {
@@ -1236,13 +1241,13 @@ TARGET_SRE_OP_MIN_REPEAT_ONE:
 	}
 
 min_repeat_one_while:
-	if !(int(pattern[2]) == int(SRE_MAXREPEAT) ||
-		ctx.count <= int(pattern[2])) {
+	if !(int(code[pattern+2]) == int(SRE_MAXREPEAT) ||
+		ctx.count <= int(code[pattern+2])) {
 		goto min_repeat_one_end
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_MIN_REPEAT_ONE, jump_min_repeat_one, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_REPEAT_ONE, pattern[pattern[0]:], ctx.toplevel); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_REPEAT_ONE, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1265,7 +1270,7 @@ jump_min_repeat_one:
 	LASTMARK_RESTORE(state, ctx)
 
 	state.ptr = ptr
-	ret = sre_ucs_count[T](ts, state, pattern[3:], 1)
+	ret = sre_ucs_count[T](ts, state, code[pattern+3:], 1)
 	if ret < 0 { // RETURN_ON_ERROR(ret)
 		return ret
 	}
@@ -1295,13 +1300,13 @@ TARGET_SRE_OP_POSSESSIVE_REPEAT_ONE:
 	/* <POSSESSIVE_REPEAT_ONE> <skip> <1=min> <2=max> item <SUCCESS>
 	   tail */
 
-	if ptr+int(pattern[1]) > end {
+	if ptr+int(code[pattern+1]) > end {
 		goto RETURN_FAILURE /* cannot match */
 	}
 
 	state.ptr = ptr
 
-	ret = sre_ucs_count[T](ts, state, pattern[3:], int(pattern[2]))
+	ret = sre_ucs_count[T](ts, state, code[pattern+3:], int(code[pattern+2]))
 	if ret < 0 { // RETURN_ON_ERROR(ret)
 		return ret
 	}
@@ -1315,16 +1320,16 @@ TARGET_SRE_OP_POSSESSIVE_REPEAT_ONE:
 	   and fail if not. */
 
 	/* Test for not enough repetitions in match */
-	if ctx.count < int(pattern[1]) {
+	if ctx.count < int(code[pattern+1]) {
 		goto RETURN_FAILURE
 	}
 
 	/* Update the pattern to point to the next op code */
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 
 	/* Let the tail be evaluated separately and consider this
 	   match successful. */
-	if pattern[0] == SRE_OP_SUCCESS &&
+	if code[pattern] == SRE_OP_SUCCESS &&
 		ptr == state.end &&
 		!(ctx.toplevel != 0 && state.must_advance != 0 && ptr == state.start) {
 		/* tail is empty.  we're finished */
@@ -1351,7 +1356,7 @@ TARGET_SRE_OP_REPEAT:
 
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT, jump_repeat, pattern+pattern[0])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT, pattern[pattern[0]:], ctx.toplevel); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_REPEAT, pattern+int(code[pattern]), ctx.toplevel); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1386,19 +1391,19 @@ TARGET_SRE_OP_MAX_UNTIL:
 
 	ctx.count = ctx.rep.count + 1
 
-	if ctx.count < int(ctx.rep.pattern[1]) {
+	if ctx.count < int(code[ctx.rep.pattern+1]) {
 		/* not enough matches */
 		ctx.rep.count = ctx.count
 		// DO_JUMP(JUMP_MAX_UNTIL_1, jump_max_until_1, ctx->u.rep->pattern+3)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_1, ctx.rep.pattern[3:], ctx.toplevel); j < 0 {
+		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_1, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
 			return j
 		}
 		pattern = ctx.pattern
 		goto entrance
 	}
 
-	if (ctx.count < int(ctx.rep.pattern[2]) ||
-		ctx.rep.pattern[2] == SRE_MAXREPEAT) &&
+	if (ctx.count < int(code[ctx.rep.pattern+2]) ||
+		code[ctx.rep.pattern+2] == SRE_MAXREPEAT) &&
 		state.ptr != ctx.rep.last_ptr {
 		/* we may have enough matches, but if we can
 		   match another item, do so */
@@ -1413,7 +1418,7 @@ TARGET_SRE_OP_MAX_UNTIL:
 		}
 		ctx.rep.last_ptr = state.ptr
 		// DO_JUMP(JUMP_MAX_UNTIL_2, jump_max_until_2, ctx->u.rep->pattern+3)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_2, ctx.rep.pattern[3:], ctx.toplevel); j < 0 {
+		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MAX_UNTIL_2, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
 			return j
 		}
 		pattern = ctx.pattern
@@ -1486,11 +1491,11 @@ TARGET_SRE_OP_MIN_UNTIL:
 
 	ctx.count = ctx.rep.count + 1
 
-	if ctx.count < int(ctx.rep.pattern[1]) {
+	if ctx.count < int(code[ctx.rep.pattern+1]) {
 		/* not enough matches */
 		ctx.rep.count = ctx.count
 		// DO_JUMP(JUMP_MIN_UNTIL_1, jump_min_until_1, ctx->u.rep->pattern+3)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_1, ctx.rep.pattern[3:], ctx.toplevel); j < 0 {
+		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_1, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
 			return j
 		}
 		pattern = ctx.pattern
@@ -1547,8 +1552,8 @@ jump_min_until_2:
 
 	state.ptr = ptr
 
-	if (ctx.count >= int(ctx.rep.pattern[2]) &&
-		ctx.rep.pattern[2] != SRE_MAXREPEAT) ||
+	if (ctx.count >= int(code[ctx.rep.pattern+2]) &&
+		code[ctx.rep.pattern+2] != SRE_MAXREPEAT) ||
 		state.ptr == ctx.rep.last_ptr {
 		goto RETURN_FAILURE
 	}
@@ -1560,7 +1565,7 @@ jump_min_until_2:
 	}
 	ctx.rep.last_ptr = state.ptr
 	// DO_JUMP(JUMP_MIN_UNTIL_3, jump_min_until_3, ctx->u.rep->pattern+3)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_3, ctx.rep.pattern[3:], ctx.toplevel); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_MIN_UNTIL_3, ctx.rep.pattern+3, ctx.toplevel); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1591,7 +1596,7 @@ TARGET_SRE_OP_POSSESSIVE_REPEAT:
 	/* Set state->repeat to non-NULL */
 	ctx.rep = repeat_pool_malloc(state)
 	ctx.rep.count = -1
-	ctx.rep.pattern = nil
+	ctx.rep.pattern = -1
 	ctx.rep.prev = state.repeat
 	ctx.rep.last_ptr = -1
 	state.repeat = ctx.rep
@@ -1601,12 +1606,12 @@ TARGET_SRE_OP_POSSESSIVE_REPEAT:
 
 	/* Check for minimum required matches. */
 poss_repeat_min_while:
-	if ctx.count >= int(pattern[1]) {
+	if ctx.count >= int(code[pattern+1]) {
 		goto poss_repeat_min_end
 	}
 	/* not enough matches */
 	// DO_JUMP0(JUMP_POSS_REPEAT_1, jump_poss_repeat_1, &pattern[3])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_POSS_REPEAT_1, pattern[3:], 0); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_POSS_REPEAT_1, pattern+3, 0); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1637,8 +1642,8 @@ poss_repeat_min_end:
 	/* Keep trying to parse the <pattern> sub-pattern until the
 	   end is reached, creating a new context each time. */
 poss_repeat_while:
-	if !((ctx.count < int(pattern[2]) ||
-		int(pattern[2]) == int(SRE_MAXREPEAT)) &&
+	if !((ctx.count < int(code[pattern+2]) ||
+		int(code[pattern+2]) == int(SRE_MAXREPEAT)) &&
 		state.ptr != ptr) {
 		goto poss_repeat_end
 	}
@@ -1670,7 +1675,7 @@ poss_repeat_while:
 	/* We have not reached the maximin matches, so try to
 	   match once more. */
 	// DO_JUMP0(JUMP_POSS_REPEAT_2, jump_poss_repeat_2, &pattern[3])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_POSS_REPEAT_2, pattern[3:], 0); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_POSS_REPEAT_2, pattern+3, 0); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1718,7 +1723,7 @@ poss_repeat_end:
 	/* Evaluate Tail */
 	/* Jump to end of pattern indicated by skip, and then skip
 	   the SUCCESS op code that follows it. */
-	pattern = pattern[pattern[0]+1:]
+	pattern += int(code[pattern]) + 1
 	ptr = state.ptr
 	goto dispatch
 
@@ -1735,7 +1740,7 @@ TARGET_SRE_OP_ATOMIC_GROUP:
 	   code, is reached. */
 	/* Group Pattern begins at an offset of 1 code. */
 	// DO_JUMP0(JUMP_ATOMIC_GROUP, jump_atomic_group, &pattern[1])
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ATOMIC_GROUP, pattern[1:], 0); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ATOMIC_GROUP, pattern+1, 0); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1758,13 +1763,13 @@ jump_atomic_group:
 	/* Evaluate Tail */
 	/* Jump to end of pattern indicated by skip, and then skip
 	   the SUCCESS op code that follows it. */
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	ptr = state.ptr
 	goto dispatch
 
 TARGET_SRE_OP_GROUPREF:
 	/* match backreference */
-	groupref = int(pattern[0]) * 2
+	groupref = int(code[pattern]) * 2
 	if groupref >= state.lastmark {
 		goto RETURN_FAILURE
 	} else {
@@ -1781,12 +1786,12 @@ TARGET_SRE_OP_GROUPREF:
 			ptr++
 		}
 	}
-	pattern = pattern[1:]
+	pattern++
 	goto dispatch
 
 TARGET_SRE_OP_GROUPREF_IGNORE:
 	/* match backreference */
-	groupref = int(pattern[0]) * 2
+	groupref = int(code[pattern]) * 2
 	if groupref >= state.lastmark {
 		goto RETURN_FAILURE
 	} else {
@@ -1804,12 +1809,12 @@ TARGET_SRE_OP_GROUPREF_IGNORE:
 			ptr++
 		}
 	}
-	pattern = pattern[1:]
+	pattern++
 	goto dispatch
 
 TARGET_SRE_OP_GROUPREF_UNI_IGNORE:
 	/* match backreference */
-	groupref = int(pattern[0]) * 2
+	groupref = int(code[pattern]) * 2
 	if groupref >= state.lastmark {
 		goto RETURN_FAILURE
 	} else {
@@ -1827,12 +1832,12 @@ TARGET_SRE_OP_GROUPREF_UNI_IGNORE:
 			ptr++
 		}
 	}
-	pattern = pattern[1:]
+	pattern++
 	goto dispatch
 
 TARGET_SRE_OP_GROUPREF_LOC_IGNORE:
 	/* match backreference */
-	groupref = int(pattern[0]) * 2
+	groupref = int(code[pattern]) * 2
 	if groupref >= state.lastmark {
 		goto RETURN_FAILURE
 	} else {
@@ -1850,35 +1855,35 @@ TARGET_SRE_OP_GROUPREF_LOC_IGNORE:
 			ptr++
 		}
 	}
-	pattern = pattern[1:]
+	pattern++
 	goto dispatch
 
 TARGET_SRE_OP_GROUPREF_EXISTS:
 	/* <GROUPREF_EXISTS> <group> <skip> codeyes <JUMP> codeno ... */
-	groupref = int(pattern[0]) * 2
+	groupref = int(code[pattern]) * 2
 	if groupref >= state.lastmark {
-		pattern = pattern[pattern[1]:]
+		pattern += int(code[pattern+1])
 		goto dispatch
 	} else {
 		p = state.mark[groupref]
 		e = state.mark[groupref+1]
 		if p == -1 || e == -1 || e < p {
-			pattern = pattern[pattern[1]:]
+			pattern += int(code[pattern+1])
 			goto dispatch
 		}
 	}
-	pattern = pattern[2:]
+	pattern += 2
 	goto dispatch
 
 TARGET_SRE_OP_ASSERT:
 	/* assert subpattern */
 	/* <ASSERT> <skip> <back> <pattern> */
-	if uint(ptr) < uint(pattern[1]) { // (uintptr_t)(ptr - state->beginning) < pattern[1]
+	if uint(ptr) < uint(code[pattern+1]) { // (uintptr_t)(ptr - state->beginning) < pattern[1]
 		goto RETURN_FAILURE
 	}
-	state.ptr = ptr - int(pattern[1])
+	state.ptr = ptr - int(code[pattern+1])
 	// DO_JUMP0(JUMP_ASSERT, jump_assert, pattern+2)
-	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ASSERT, pattern[2:], 0); j < 0 {
+	if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ASSERT, pattern+2, 0); j < 0 {
 		return j
 	}
 	pattern = ctx.pattern
@@ -1893,14 +1898,14 @@ jump_assert:
 	if ret == 0 {
 		goto RETURN_FAILURE
 	}
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	goto dispatch
 
 TARGET_SRE_OP_ASSERT_NOT:
 	/* assert not subpattern */
 	/* <ASSERT_NOT> <skip> <back> <pattern> */
-	if uint(ptr) >= uint(pattern[1]) { // (uintptr_t)(ptr - state->beginning) >= pattern[1]
-		state.ptr = ptr - int(pattern[1])
+	if uint(ptr) >= uint(code[pattern+1]) { // (uintptr_t)(ptr - state->beginning) >= pattern[1]
+		state.ptr = ptr - int(code[pattern+1])
 		LASTMARK_SAVE(state, ctx)
 		if state.repeat != nil {
 			if j = MARK_PUSH(state, ctx.lastmark); j < 0 {
@@ -1909,7 +1914,7 @@ TARGET_SRE_OP_ASSERT_NOT:
 		}
 
 		// DO_JUMP0(JUMP_ASSERT_NOT, jump_assert_not, pattern+2)
-		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ASSERT_NOT, pattern[2:], 0); j < 0 {
+		if ctx, ctx_pos, j = DO_JUMPX(state, ctx, ctx_pos, pattern, ptr, JUMP_ASSERT_NOT, pattern+2, 0); j < 0 {
 			return j
 		}
 		pattern = ctx.pattern
@@ -1933,7 +1938,7 @@ jump_assert_not:
 	}
 	LASTMARK_RESTORE(state, ctx)
 assert_not_end:
-	pattern = pattern[pattern[0]:]
+	pattern += int(code[pattern])
 	goto dispatch
 
 TARGET_SRE_OP_FAILURE:
