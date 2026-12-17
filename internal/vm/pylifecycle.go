@@ -59,9 +59,11 @@
 //     those of sys and builtins last) and the import state, clears the
 //     interpreter state that its modules keep (see interpreter_clear) and
 //     calls the functions of Py_AtExit. It ends the subinterpreters that
-//     are left (finalize_subinterpreters), but does not delete the main
-//     interpreter, which stays in the runtime's list and which Go's
-//     collector frees once the run is over. Before the modules are
+//     are left (finalize_subinterpreters), and removes the main
+//     interpreter from the runtime's list with its thread states, the
+//     caller's among them, which it detaches (finalize_interp_delete), so
+//     that Py_InitializeFromConfig can start the run again from the same
+//     configuration; Go's collector frees them. Before the modules are
 //     destroyed, and again after the interpreter is cleared, it finalizes
 //     the objects that are still alive and have a finalizer (`__del__`,
 //     flushing and closing files: finalizeLiveObjects in finalize.go), and
@@ -1920,17 +1922,17 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// orochi: _PyHash_Fini: see the top of the file.
 
 	finalize_interp_clear(tstate)
-	// orochi: finalize_interp_delete: the main interpreter stays in the
-	// runtime's list, with its thread state, which the caller of
-	// Py_FinalizeEx keeps, and Go's collector frees them once the run is
-	// over (see the top of the file).
 
 	// orochi: finalize what is left alive (see finalizeLiveObjects): the
 	// standard streams, if something kept them alive until now, and what
 	// the finalizers and the destruction of the modules made. Their
 	// finalizers find the interpreter cleared, as CPython's find it while
-	// the interpreter is cleared.
+	// the interpreter is cleared, before it is deleted.
 	finalizeLiveObjects(tstate, 0)
+
+	// orochi: Go's collector frees the interpreter and its thread state,
+	// which this detaches and removes, once nothing refers to them.
+	finalize_interp_delete(tstate, tstate.interp)
 
 	call_ll_exitfuncs(runtime)
 

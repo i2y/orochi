@@ -952,10 +952,68 @@ threading.Thread(target=late).start()
 					t.Errorf("the output lacks %q:\n%s", want, got)
 				}
 			}
-			if got := subinterpIDs(runtime); fmt.Sprint(got) != "[0]" {
-				t.Errorf("the run's interpreters: %v", got)
+			if got := subinterpIDs(runtime); len(got) != 0 {
+				t.Errorf("the finalized run's interpreters: %v", got)
 			}
 		})
+	}
+}
+
+// TestSubinterpReinitialize finalizes a run and starts it again from the
+// same configuration, whose runtime it reuses: the new interpreter is the
+// run's main interpreter, with ID 0, alone in the runtime's list, and it
+// is the one that handles the signals; the finalization leaves the list
+// empty.
+func TestSubinterpReinitialize(t *testing.T) {
+	out := &lockedBuffer{}
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = out
+	config.Stderr = out
+	config.WriteBytecode = 0
+	for round := 0; round < 3; round++ {
+		ts, status := Py_InitializeFromConfig(&config)
+		if _PyStatus_EXCEPTION(status) {
+			t.Fatalf("round %d: start-up: %s: %s\n%s", round, status.Func, status.ErrMsg, out.String())
+		}
+		runtime := ts.interp.runtime
+		if runtime != config.runtime {
+			t.Fatalf("round %d: the run has a new runtime", round)
+		}
+		if ts.interp != _PyInterpreterState_Main(runtime) || ts.interp.id != 0 {
+			t.Errorf("round %d: the new interpreter is not the main interpreter (ID %d)", round, ts.interp.id)
+		}
+		if got := fmt.Sprint(subinterpIDs(runtime)); got != "[0]" {
+			t.Errorf("round %d: the run's interpreters: %s", round, got)
+		}
+		sub := newSubinterp(t, ts, _PyInterpreterConfig_INIT())
+		if sub.interp.id != 1 {
+			t.Errorf("round %d: the subinterpreter's ID is %d", round, sub.interp.id)
+		}
+		Py_EndInterpreter(sub)
+		_PyThreadState_Swap(runtime, nil, ts)
+		if e := subinterpExec(ts, `
+import _thread, signal
+assert _thread._is_main_interpreter()
+handler = signal.getsignal(signal.SIGINT)
+if handler is not None:
+    signal.signal(signal.SIGINT, handler)
+`); e != "" {
+			t.Errorf("round %d: %s", round, e)
+		}
+		if Py_FinalizeEx(ts) < 0 {
+			t.Errorf("round %d: the finalization failed", round)
+		}
+		if got := subinterpIDs(runtime); len(got) != 0 || _PyInterpreterState_Main(runtime) != nil {
+			t.Errorf("round %d: the finalized run's interpreters: %v", round, got)
+		}
+		if _PyThreadState_IsAttached(ts) {
+			t.Errorf("round %d: the finalization left the main thread state attached", round)
+		}
+	}
+	if t.Failed() {
+		t.Logf("the run's output:\n%s", out.String())
 	}
 }
 
