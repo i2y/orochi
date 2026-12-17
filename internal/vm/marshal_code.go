@@ -541,7 +541,9 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 // value at an instruction is the union of what reaches it on every path
 // (an abstract interpretation; a block's state keeps only the registers
 // that some block reads before it writes them, the other registers being
-// unknown at its start).
+// unknown at its start, and of those it joins only the ones that a path
+// from its start reads before writing them, holding NULL in the others:
+// liveness).
 //
 // What else changes a frame's registers is modeled too: frame.f_locals
 // writes any object to a variable that is not hidden (CO_FAST_HIDDEN) and
@@ -654,6 +656,17 @@ type marshalVerifierMemory struct {
 
 	preps []int32 // the INTRINSIC_PREP_RERAISE_STAR and their lists
 
+	// The liveness of the registers of the blocks' states (liveness): what
+	// vmEffects found each block reads before it writes (effUse), writes
+	// (effDef) and flows to (effSucc), from effStart[3*b] on, and the
+	// registers live at the entry of each block, as bits of the indexes of
+	// gRegs (live), with gIndex the index of each register in gRegs (-1:
+	// none).
+	effUse, effDef, effSucc []int32
+	effStart                []int32
+	gIndex                  []int32
+	live                    []uint64
+
 	// checkLoops' successors, marks, work list and stack.
 	loopSuccs []int32
 	loopNSucc []uint8
@@ -690,6 +703,8 @@ func newMarshalVerifier() *marshalVerifier {
 	m.blockOf, m.starts, m.leader, m.hidx = m.blockOf[:0], m.starts[:0], m.leader[:0], m.hidx[:0]
 	m.gRegs, m.in, m.dirty, m.states = m.gRegs[:0], m.in[:0], m.dirty[:0], m.states[:0]
 	m.work, m.stamp, m.read, m.preps = m.work[:0], m.stamp[:0], m.read[:0], m.preps[:0]
+	m.effUse, m.effDef, m.effSucc, m.effStart = m.effUse[:0], m.effDef[:0], m.effSucc[:0], m.effStart[:0]
+	m.gIndex, m.live = m.gIndex[:0], m.live[:0]
 	m.loopSuccs, m.loopNSucc = m.loopSuccs[:0], m.loopNSucc[:0]
 	m.loopState, m.loopWork, m.loopStack = m.loopState[:0], m.loopWork[:0], m.loopStack[:0]
 	m.bcStrings, m.bcConsts = m.bcStrings[:0], m.bcConsts[:0]
@@ -916,6 +931,9 @@ func (v *marshalVerifier) get(r int32) aval {
 
 // set sets the value of the register r in the state.
 func (v *marshalVerifier) set(r int32, a aval) {
+	if v.mode == vmEffects && v.stamp[r] != v.cur {
+		v.effDef = append(v.effDef, r)
+	}
 	v.work[r] = a
 	v.stamp[r] = v.cur
 	if v.read[r] {
@@ -951,6 +969,7 @@ func (v *marshalVerifier) rd(r int32, need uint16, flags int) aval {
 	if v.mode == vmEffects {
 		if v.stamp[r] != v.cur {
 			v.read[r] = true
+			v.effUse = append(v.effUse, r)
 		}
 		return avTop
 	}
@@ -1005,6 +1024,9 @@ func (v *marshalVerifier) refine(r int32, f func(aval) aval) {
 // instruction to, with the value of the register r replaced by f of it
 // when f is not nil (the refinement of the branch).
 func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
+	if v.mode == vmEffects {
+		v.effSucc = append(v.effSucc, v.blockOf[to])
+	}
 	if v.mode != vmFlow {
 		return
 	}
@@ -1019,6 +1041,11 @@ func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
 		a := v.get(g)
 		if g == r && f != nil {
 			a = f(a).norm()
+		}
+		if !v.liveAt(b, i) {
+			// No path from the block reads the register before it writes
+			// it: what it holds is nothing to join.
+			a = avNull
 		}
 		if first {
 			st[i] = a
@@ -1086,6 +1113,8 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 			a = avOf(mkExc)
 		} else if h.Lasti && g == h.Reg+1 {
 			a = avOf(mkLasti)
+		} else if !v.liveAt(b, i) {
+			a = avNull
 		}
 		if first {
 			st[i] = a
@@ -2028,6 +2057,9 @@ func (v *marshalVerifier) verify() error {
 	if int64(nblocks)*int64(len(v.gRegs)) > marshal_MAX_STATES {
 		return fmt.Errorf("code: %d blocks of %d registers", nblocks, len(v.gRegs))
 	}
+	if err := v.liveness(); err != nil {
+		return err
+	}
 
 	// The states of the blocks, from the state of a new frame.
 	v.mode = vmFlow
@@ -2094,9 +2126,131 @@ func (v *marshalVerifier) verify() error {
 	return v.err
 }
 
+// liveness computes the registers of the blocks' states that are live at
+// the entry of each block: those that a path from the block's start reads
+// before it writes them. The edge into a handler writes the handler's entry
+// registers, and the registers live at a handler are live at the start of
+// every block that has an instruction it protects. A register that is not
+// live at a block's entry is not joined there (flowTo, raisesKeeping): the
+// register compactor gives one register to temporaries whose lives do not
+// overlap, and the stale value of one path, such as the list of an except*
+// clause, would otherwise meet another value where neither is read again,
+// and the list would escape.
+func (v *marshalVerifier) liveness() error {
+	nblocks := len(v.starts)
+	g := len(v.gRegs)
+	words := (g + 63) / 64
+	v.gIndex = marshalResize(v.gIndex, v.nregs)
+	for i := range v.gIndex {
+		v.gIndex[i] = -1
+	}
+	for i, r := range v.gRegs {
+		v.gIndex[r] = int32(i)
+	}
+	v.live = marshalZeroed(v.live, nblocks*words)
+	if words == 0 {
+		return nil
+	}
+	v.effStart = append(v.effStart, int32(len(v.effUse)), int32(len(v.effDef)), int32(len(v.effSucc)))
+	bit := func(set []uint64, r int32) {
+		if i := v.gIndex[r]; i >= 0 {
+			set[i/64] |= 1 << (uint(i) % 64)
+		}
+	}
+	use := make([]uint64, nblocks*words)
+	def := make([]uint64, nblocks*words)
+	for b := 0; b < nblocks; b++ {
+		u, d := use[b*words:(b+1)*words], def[b*words:(b+1)*words]
+		for _, r := range v.effUse[v.effStart[3*b]:v.effStart[3*b+3]] {
+			bit(u, r)
+		}
+		for _, r := range v.effDef[v.effStart[3*b+1]:v.effStart[3*b+4]] {
+			bit(d, r)
+		}
+	}
+	next := make([]uint64, words)
+	entry := make([]uint64, words)
+	// A pass costs about the words of the blocks' sets and of their
+	// successors' and handlers'; the passes are bounded as the flow's are.
+	pass := int64(len(v.instrs)) + int64(nblocks+len(v.effSucc)+int(v.nhandled()))*int64(words+2)
+	limit := v.steps + marshal_MAX_PASSES*pass + 1<<20
+	for changed := true; changed; {
+		if v.steps > limit {
+			return fmt.Errorf("code: too complex to verify")
+		}
+		changed = false
+		for b := nblocks - 1; b >= 0; b-- {
+			clear(next)
+			for _, s := range v.effSucc[v.effStart[3*b+2]:v.effStart[3*b+5]] {
+				for w, x := range v.live[int(s)*words : int(s+1)*words] {
+					next[w] |= x
+				}
+			}
+			u, d := use[b*words:(b+1)*words], def[b*words:(b+1)*words]
+			for w := range next {
+				next[w] = u[w] | next[w]&^d[w]
+			}
+			end := len(v.instrs)
+			if b+1 < nblocks {
+				end = int(v.starts[b+1])
+			}
+			var last *bytecode.Handler
+			for pc := int(v.starts[b]); pc < end; pc++ {
+				h := v.handlerOf(pc)
+				v.steps++
+				if h == nil || h == last {
+					continue
+				}
+				last = h
+				v.steps += int64(words)
+				clear(entry)
+				bit(entry, h.Reg)
+				if h.Lasti {
+					bit(entry, h.Reg+1)
+				}
+				hb := int(v.blockOf[h.Target])
+				for w, x := range v.live[hb*words : (hb+1)*words] {
+					next[w] |= x &^ entry[w]
+				}
+			}
+			v.steps += int64(words+1) * int64(2+len(v.effSucc[v.effStart[3*b+2]:v.effStart[3*b+5]]))
+			cur := v.live[b*words : (b+1)*words]
+			for w, x := range next {
+				if x != cur[w] {
+					copy(cur, next)
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// nhandled returns the number of instructions that a handler protects.
+func (v *marshalVerifier) nhandled() int64 {
+	n := int64(0)
+	for _, i := range v.hidx {
+		if i >= 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// liveAt reports whether the register gRegs[i] is live at the entry of the
+// block b.
+func (v *marshalVerifier) liveAt(b int32, i int) bool {
+	words := (len(v.gRegs) + 63) / 64
+	return v.live[int(b)*words+i/64]&(1<<(uint(i)%64)) != 0
+}
+
 // runBlock runs the block b from its state on entry.
 func (v *marshalVerifier) runBlock(b int) {
 	v.cur++
+	if v.mode == vmEffects {
+		v.effStart = append(v.effStart, int32(len(v.effUse)), int32(len(v.effDef)), int32(len(v.effSucc)))
+	}
 	if v.mode != vmEffects {
 		for i, r := range v.gRegs {
 			v.set(r, v.in[b][i])

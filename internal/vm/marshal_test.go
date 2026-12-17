@@ -1179,6 +1179,13 @@ def f8(x):
     assert x
 def f9(a, g):
     return a + g()
+def f10(g):
+    try:
+        g()
+    except* ValueError as e:
+        g(1)
+    except* TypeError as e:
+        g(2)
 `
 
 // marshalTestFindOp returns the index of the first instruction of co with
@@ -1415,6 +1422,30 @@ func TestMarshalCodeRejected(t *testing.T) {
 			co.coFlags |= CO_HAS_DOCSTRING
 			return true
 		}, "code: CO_HAS_DOCSTRING without constants"},
+		// The list of the exceptions that except* clauses raise must hold
+		// only exceptions, and nothing else may get it, also now that the
+		// verifier joins only the registers live at a block's start.
+		{"except* list item", "f10", func(co *PyCodeObject) bool {
+			in := last(co, bytecode.OpListAppend)
+			if in != nil {
+				in.B = 0 // the argument g
+			}
+			return in != nil
+		}, "(Intrinsic2): register"},
+		{"except* list escapes", "f10", func(co *PyCodeObject) bool {
+			e := -1
+			for i, name := range co.coLocalsplusnames.ObItem {
+				if PyUnicode_AsUTF8(asStr(name)) == "e" {
+					e = i
+				}
+			}
+			in := at(co, bytecode.OpListAppend)
+			if in == nil || e < 0 {
+				return false
+			}
+			*in = bytecode.Instr{Op: bytecode.OpMove, A: int32(e), B: in.A}
+			return true
+		}, "(Intrinsic2): register"},
 		{"too few variables", "f1", func(co *PyCodeObject) bool {
 			co.coArgcount = 2
 			return true
