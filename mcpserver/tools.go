@@ -187,7 +187,36 @@ func (s *server) toolDefinitions() []map[string]any {
 func runPythonDescription(exec orochi.ExecOptions) string {
 	return "Run Python 3.14 code with its standard library; no third-party packages are installed. " +
 		"State persists between calls as in a notebook (variables, imports and files) until reset, and the value of the last expression is returned. " +
-		sandboxDescription(exec) + " " + limitsDescription(exec)
+		toolsDescription(exec) + sandboxDescription(exec) + " " + limitsDescription(exec)
+}
+
+// toolsDescription tells the model about the host tools that its code can
+// call, so that it does not have to guess their names and parameters.
+func toolsDescription(exec orochi.ExecOptions) string {
+	if len(exec.Tools) == 0 {
+		return ""
+	}
+	module := exec.ToolModule
+	if module == "" {
+		module = "tools"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The module %s has functions of the host, which the code calls as Python functions:", module)
+	for i, t := range exec.Tools {
+		if i > 0 {
+			b.WriteString(";")
+		}
+		params := "**kwargs"
+		if len(t.Params) > 0 {
+			params = strings.Join(t.Params, ", ")
+		}
+		fmt.Fprintf(&b, " %s(%s)", t.Name, params)
+		if d := strings.Join(strings.Fields(t.Description), " "); d != "" {
+			b.WriteString(": " + d)
+		}
+	}
+	fmt.Fprintf(&b, ". A failure of one raises %s.ToolError. ", module)
+	return b.String()
 }
 
 func sandboxDescription(exec orochi.ExecOptions) string {

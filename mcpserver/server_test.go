@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi"
 )
 
 type testConn struct {
@@ -621,6 +623,35 @@ func TestInvalidRunPythonArgumentsAreToolErrors(t *testing.T) {
 	response = call(t, c, 20, "tools/call", map[string]any{"name": "run_python", "arguments": map[string]any{"code": "6 * 7", "language": "python"}})
 	if response.Error != nil || toolIsError(t, response) || !strings.Contains(toolResultText(t, response), "42") {
 		t.Errorf("extra argument: %#v %#v", response.Error, response.Result)
+	}
+}
+
+// TestToolsInDescription checks that the description of run_python lists
+// the host tools, and that the code can call them.
+func TestToolsInDescription(t *testing.T) {
+	lookup := orochi.Tool{
+		Name:        "lookup_order",
+		Description: "lookup_order(order_id) returns the order\nas a dict.",
+		Params:      []string{"order_id"},
+		Call: func(ctx context.Context, args string) (string, error) {
+			return `{"id": 1001, "total": 1200}`, nil
+		},
+	}
+	c := initializedConn(t, Options{Exec: orochi.ExecOptions{Tools: []orochi.Tool{lookup}}}, "2025-11-25")
+	response := call(t, c, 2, "tools/list", map[string]any{})
+	tools, _ := response.Result["tools"].([]any)
+	if len(tools) == 0 {
+		t.Fatalf("tools/list: %#v", response.Result)
+	}
+	description, _ := tools[0].(map[string]any)["description"].(string)
+	for _, want := range []string{"The module tools has functions of the host", "lookup_order(order_id): lookup_order(order_id) returns the order as a dict.", "tools.ToolError", "tool calls"} {
+		if !strings.Contains(description, want) {
+			t.Errorf("description has no %q: %s", want, description)
+		}
+	}
+	response = call(t, c, 3, "tools/call", map[string]any{"name": "run_python", "arguments": map[string]any{"code": "from tools import lookup_order\nlookup_order(1001)['total']"}})
+	if toolIsError(t, response) || !strings.Contains(toolResultText(t, response), "1200") {
+		t.Errorf("call of the tool: %#v", response.Result)
 	}
 }
 
