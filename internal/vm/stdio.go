@@ -41,6 +41,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"reflect"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -157,15 +158,31 @@ func newStdioTextStream(ts *ThreadState, r io.Reader, w io.Writer, name, encodin
 // cStdioWriter returns w, the Go writer of the stdout or stderr of the
 // run runtime, as the run writes to it: an *os.File as it is (the system
 // orders the writes of its file descriptor), another writer behind the
-// lock of the run's output streams (stdoutLock), as the C library's
-// stdio functions take the lock of their FILE. orochi: the interpreters
-// of a run write to its writers, and those with GILs of their own at
-// once.
+// lock of its C stream (stdoutLock or stderrLock), as the C library's
+// stdio functions take the lock of their FILE. A stderr that is the same
+// Go writer as stdout takes stdout's lock, as the system would order the
+// writes of one file descriptor. orochi: the interpreters of a run write
+// to its writers, and those with GILs of their own at once.
 func cStdioWriter(runtime *_PyRuntimeState, w io.Writer) io.Writer {
 	if _, ok := w.(*os.File); ok || w == nil {
 		return w
 	}
-	return &cStdioLockedWriter{w: w, mu: &runtime.stdoutLock}
+	mu := &runtime.stdoutLock
+	if !cStdioSameWriter(w, runtime.stdout) && cStdioSameWriter(w, runtime.stderr) {
+		mu = &runtime.stderrLock
+	}
+	return &cStdioLockedWriter{w: w, mu: mu}
+}
+
+// cStdioSameWriter reports whether a and b are the same Go writer, as a
+// run's stdout and stderr may be. Writers of a type that cannot be
+// compared are not the same: they share stdout's lock (cStdioWriter).
+func cStdioSameWriter(a, b io.Writer) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	t := reflect.TypeOf(a)
+	return t == reflect.TypeOf(b) && t.Comparable() && a == b
 }
 
 // cStdioReader returns r, the Go reader of the stdin of the run runtime,
@@ -178,7 +195,7 @@ func cStdioReader(runtime *_PyRuntimeState, r io.Reader) io.Reader {
 }
 
 // cStdioLockedWriter is a Go writer of a run's stdout or stderr that takes
-// the lock of the run's output streams (cStdioWriter).
+// the lock of its C stream (cStdioWriter).
 type cStdioLockedWriter struct {
 	w  io.Writer
 	mu *sync.Mutex

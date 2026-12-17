@@ -2690,7 +2690,7 @@ error:
 
 // sysConfigStdout and sysConfigStderr return C's stdout and stderr for
 // interp: the C library's streams of its run (_PyRuntimeState), which
-// take the lock of the run's output streams (cStdioWriter), where writes
+// take the locks of the run's C streams (cStdioWriter), where writes
 // to a nil one (an invalid file descriptor) are lost, or the process's
 // for an interpreter made without a configuration.
 func sysConfigStdout(interp *Interpreter) io.Writer {

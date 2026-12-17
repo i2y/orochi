@@ -838,6 +838,80 @@ for j in range(%d):
 	}
 }
 
+// blockingWriter is a Go writer whose writes wait until release is closed;
+// started is closed when the first write starts.
+type blockingWriter struct {
+	started, release chan struct{}
+	once             sync.Once
+	buf              lockedBuffer
+}
+
+func (w *blockingWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.started) })
+	<-w.release
+	return w.buf.Write(p)
+}
+
+// TestSubinterpStdioBlocked blocks a write to the run's stdout, a Go writer
+// that waits, in a subinterpreter with a GIL of its own: another one
+// writes to the run's stderr meanwhile, as the C library's streams each
+// have a lock of their own.
+func TestSubinterpStdioBlocked(t *testing.T) {
+	stdout := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
+	stderr := &lockedBuffer{}
+	main := newSubinterpRunWith(t, strings.NewReader(""), stdout, stderr.String, func(config *PyConfig) {
+		config.Stderr = stderr
+	})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(stdout.release) }) }
+	defer release()
+	_PyThreadState_Detach(main)
+	run := func(src string) <-chan string {
+		done := make(chan string, 1)
+		go func() {
+			caller := PyThreadState_New(main.interp)
+			var sub *ThreadState
+			config := _PyInterpreterConfig_INIT()
+			if status := Py_NewInterpreterFromConfig(caller, &sub, &config); _PyStatus_EXCEPTION(status) {
+				done <- status.ErrMsg
+				return
+			}
+			e := subinterpExec(sub, src)
+			Py_EndInterpreter(sub)
+			_PyThreadState_Attach(caller)
+			PyThreadState_Clear(caller)
+			_PyThreadState_DeleteCurrent(caller)
+			done <- e
+		}()
+		return done
+	}
+	outDone := run("print('to stdout', flush=True)")
+	<-stdout.started
+	errDone := run("import sys\nprint('to stderr', file=sys.stderr, flush=True)")
+	var e string
+	select {
+	case e = <-errDone:
+	case <-time.After(10 * time.Second):
+		t.Error("the write to stderr waited for the write to stdout")
+		release()
+		e = <-errDone
+	}
+	if e != "" {
+		t.Error(e)
+	}
+	release()
+	if e := <-outDone; e != "" {
+		t.Error(e)
+	}
+	_PyThreadState_Attach(main)
+	if got := stdout.buf.String(); got != "to stdout\n" {
+		t.Errorf("stdout: %q", got)
+	}
+	if got := stderr.String(); got != "to stderr\n" {
+		t.Errorf("stderr: %q", got)
+	}
+}
+
 // TestSubinterpSwap swaps the thread states of the main interpreter and of
 // subinterpreters on one goroutine, as _PyThreadState_Swap does on one OS
 // thread, with a shared GIL and with one of the subinterpreter's own.

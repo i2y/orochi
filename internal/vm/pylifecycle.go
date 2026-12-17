@@ -88,8 +88,8 @@
 //     of fatal errors go to, are the run's: _PyRuntimeState's stdin, stdout
 //     and stderr, which its interpreters, the subinterpreters with GILs of
 //     their own among them, read and write through the locks of the run's
-//     streams (stdoutLock, stdinLock), as the C library's stdio functions
-//     take the lock of their FILE.
+//     streams (stdoutLock, stderrLock, stdinLock), as the C library's stdio
+//     functions take the lock of their FILE.
 
 package vm
 
@@ -199,15 +199,15 @@ type _PyRuntimeState struct {
 	// pymain.go); nil until it is first read.
 	cstdin atomic.Pointer[bufio.Reader]
 
-	// stdoutLock and stdinLock are the locks of the C library's streams
-	// of the run, which its stdio functions take (flockfile):
-	// stdoutLock that of stdout and stderr, which may be one Go writer,
-	// stdinLock that of stdin. orochi: the interpreters of the run, which
-	// with GILs of their own run at once, read and write the run's Go
-	// reader and writers through them (cStdioReader, cStdioWriter); an
-	// *os.File needs neither, as the system orders the reads and writes
-	// of its file descriptor.
-	stdoutLock, stdinLock sync.Mutex
+	// stdoutLock, stderrLock and stdinLock are the locks of the C
+	// library's streams of the run, which its stdio functions take
+	// (flockfile): a stderr that is the same Go writer as stdout takes
+	// stdoutLock (cStdioWriter). orochi: the interpreters of the run,
+	// which with GILs of their own run at once, read and write the run's
+	// Go reader and writers through them (cStdioReader, cStdioWriter); an
+	// *os.File needs none, as the system orders the reads and writes of
+	// its file descriptor.
+	stdoutLock, stderrLock, stdinLock sync.Mutex
 
 	// exitUnwinds counts the calls of Py_RunMain and pymain_main that
 	// recover the panic of Py_Exit (see the top of the file).
