@@ -105,6 +105,10 @@ type ThreadCancel struct {
 	// KeyboardInterrupt of each thread state, ThreadState.cancelExc). Only
 	// the thread uses it.
 	raised bool
+	// budget says that the Run has a step budget (steps.go), whose counts
+	// are in the fields of ts, which has the bit _PY_STEPS_BIT; it goes
+	// with the cancellation (cancel_handover). Only the thread uses it.
+	budget bool
 
 	// hub wakes the waits of the thread (cancel_unix.go).
 	hub cancelHub
@@ -316,13 +320,15 @@ func cancel_handling(ts *ThreadState, c *ThreadCancel) bool {
 	return false
 }
 
-// cancel_handover gives the context of the Run of from and its
-// cancellation to to, a thread state that the thread of from attaches in
-// its place (see the top of the file). The context goes to to in any
-// case; the cancellation unless to has one of its own.
+// cancel_handover gives the context of the Run of from, with the grace of
+// its handlers, and its cancellation and step budget to to, a thread state
+// that the thread of from attaches in its place (see the top of the
+// file). The context goes to to in any case; the cancellation and the
+// budget unless to has a cancellation of its own.
 func cancel_handover(from, to *ThreadState) {
 	if from.ctx != nil {
 		to.ctx = from.ctx
+		to.cancelGrace = from.cancelGrace
 	}
 	c := from.cancel
 	if c == nil || to.cancel != nil {
@@ -337,6 +343,9 @@ func cancel_handover(from, to *ThreadState) {
 		_Py_set_eval_breaker_bit(to, _PY_CANCEL_BIT)
 	}
 	c.mu.Unlock()
+	// The steps that the thread takes in the interpreter of to are the
+	// Run's (steps.go).
+	steps_handover(from, to, c.budget)
 }
 
 // cancel_return gives the cancellation that tstate holds for the thread

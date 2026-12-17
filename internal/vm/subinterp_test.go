@@ -12,6 +12,7 @@ package vm
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -1276,6 +1277,58 @@ func TestSubinterpCancelDone(t *testing.T) {
 	if main.cancel != c || !_Py_eval_breaker_bit_is_set(main, _PY_CANCEL_BIT) {
 		t.Errorf("the cancellation did not go back to the Run's thread state")
 	}
+}
+
+// TestSubinterpSteps gives the Run a step budget: the steps that its
+// thread takes in a subinterpreter are the Run's, against its budget, and
+// the budget goes back to the Run's thread state with the cancellation.
+func TestSubinterpSteps(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	errBudget := errors.New("budget")
+	PyThreadState_WatchContext(main, context.Background(), time.Second)
+	if !PyThreadState_SetMaxSteps(main, 100000, errBudget) {
+		t.Fatal("PyThreadState_SetMaxSteps refused the budget")
+	}
+	c := PyThreadState_Cancellation(main)
+	defer c.Release()
+	if e := subinterpExec(main, "for i in range(1000):\n    pass"); e != "" {
+		t.Fatal(e)
+	}
+	before := PyThreadState_Steps(main)
+	if before < 1000 {
+		t.Fatalf("the main interpreter took %d steps", before)
+	}
+
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	if got := PyThreadState_Steps(sub); got != before {
+		t.Errorf("the subinterpreter's thread state starts at %d steps, not at the Run's %d", got, before)
+	}
+	if e := subinterpExec(sub, "for i in range(10**6):\n    pass"); e != "KeyboardInterrupt" {
+		t.Errorf("the loop of the subinterpreter raised %q, not the interrupt of the budget", e)
+	}
+	if i, overflow := PyLong_AsLongAndOverflow(subinterpGlobal(t, sub, "i")); overflow != 0 || i >= 999999 {
+		t.Errorf("the loop of the subinterpreter ran to its end")
+	}
+	steps := PyThreadState_Steps(sub)
+	if steps <= 100000 || steps > 101000 {
+		t.Errorf("the budget of 100000 steps stopped the subinterpreter after %d", steps)
+	}
+	if err := c.Interrupted(); err != errBudget {
+		t.Errorf("the cancellation's error is %v, not the budget's", err)
+	}
+	Py_EndInterpreter(sub)
+	_PyThreadState_Swap(runtime, nil, main)
+	if got := PyThreadState_Steps(main); got < steps {
+		t.Errorf("the Run's thread state has %d steps back, not the %d that its thread took", got, steps)
+	}
+	if !_Py_eval_breaker_bit_is_set(main, _PY_STEPS_BIT) {
+		t.Errorf("the budget did not go back to the Run's thread state")
+	}
+	if e := subinterpExec(main, "while True:\n    pass"); e != "KeyboardInterrupt" {
+		t.Errorf("the main interpreter raised %q", e)
+	}
+	PyThreadState_SetMaxSteps(main, 0, nil)
 }
 
 // TestSubinterpAudit checks the audit event of a new interpreter, raised

@@ -26,7 +26,10 @@
 // it at the same place. Go code that checks none of these, such as the
 // arithmetic of big integers, takes no steps; the memory limit and the
 // deadline bound it. The threads that the Run's code starts are not
-// counted, as the cancellation does not interrupt them.
+// counted, as the cancellation does not interrupt them. The steps that the
+// thread of the Run takes in a subinterpreter are counted: the budget goes
+// with the cancellation of the Run to the thread state that the thread
+// runs there (steps_handover).
 //
 // The code that Go's collector queued, the finalizers and the callbacks of
 // weak references (runPendingFinalizers and runPendingWeakrefCallbacks),
@@ -81,6 +84,9 @@ func PyThreadState_SetMaxSteps(ts *ThreadState, n int64, err error) bool {
 	}
 	if n == 0 {
 		_Py_unset_eval_breaker_bit(ts, _PY_STEPS_BIT)
+		if ts.cancel != nil {
+			ts.cancel.budget = false
+		}
 		return true
 	}
 	if err == nil {
@@ -89,6 +95,7 @@ func PyThreadState_SetMaxSteps(ts *ThreadState, n int64, err error) bool {
 	if ts.cancel == nil {
 		cancel_new(ts)
 	}
+	ts.cancel.budget = true
 	ts.stepsErr = err
 	ts.stepsLimit = steps_limit(ts.steps, n)
 	ts.stepsOtherLimit = steps_limit(ts.stepsOther, n)
@@ -138,6 +145,27 @@ func steps_leave_collector(ts *ThreadState) {
 func steps_swap(ts *ThreadState) {
 	ts.steps, ts.stepsOther = ts.stepsOther, ts.steps
 	ts.stepsLimit, ts.stepsOtherLimit = ts.stepsOtherLimit, ts.stepsLimit
+}
+
+// steps_handover gives the step budget of the Run of from, with its counts
+// and its error, to to, a thread state that the thread of from attaches
+// in its place and that takes the cancellation of the Run over with it
+// (cancel_handover, cancel.go): the steps that the thread takes in another
+// interpreter are the Run's, and the budget comes back with the
+// cancellation. budget says that the Run has one (ThreadCancel.budget),
+// which the bit of from no longer says once the interpreter of from is
+// cleared (finalize_interp_clear clears the bits). The counts that from
+// keeps lie unused, without the bit, until the budget comes back.
+func steps_handover(from, to *ThreadState, budget bool) {
+	to.steps, to.stepsLimit = from.steps, from.stepsLimit
+	to.stepsOther, to.stepsOtherLimit = from.stepsOther, from.stepsOtherLimit
+	to.stepsCollector, to.stepsErr = from.stepsCollector, from.stepsErr
+	_Py_unset_eval_breaker_bit(from, _PY_STEPS_BIT)
+	if budget {
+		_Py_set_eval_breaker_bit(to, _PY_STEPS_BIT)
+	} else {
+		_Py_unset_eval_breaker_bit(to, _PY_STEPS_BIT)
+	}
 }
 
 // _Py_HandlePendingStep is _Py_HandlePending at the checks that are steps
