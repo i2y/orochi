@@ -856,7 +856,7 @@ def client(path):
     with socket.socket(socket.AF_UNIX) as c:
         c.connect(path)
         return True
-t('bind rw', lambda: server(RW + '/s').getsockname())
+t('bind rw', lambda: server(RW + '/s').getsockname() == RW + '/s')
 t('connect rw', client, RW + '/s')
 t('bind ro', server, RO + '/s')
 t('bind out', server, OUT + '/s2')
@@ -865,8 +865,8 @@ t('connect via link', client, RW + '/link-out')
 t('connect missing', client, RW + '/missing')
 t('abstract', lambda: socket.socket(socket.AF_UNIX).bind('\0x'))
 `)
-	checkLines(t, got, fmt.Sprintf(`
-		bind rw: ok %s
+	checkLines(t, got, `
+		bind rw: ok True
 		connect rw: ok True
 		bind ro: PermissionError 13
 		bind out: PermissionError 13
@@ -874,7 +874,7 @@ t('abstract', lambda: socket.socket(socket.AF_UNIX).bind('\0x'))
 		connect via link: PermissionError 13
 		connect missing: FileNotFoundError 2
 		abstract: PermissionError 1
-	`, pyRepr(filepath.Join(rw, "s"))))
+	`)
 }
 
 // TestSandboxUnixBindRace binds AF_UNIX sockets through a link to a
