@@ -1,0 +1,6 @@
+# The build context of tools/linux/Dockerfile: only the files it copies.
+*
+!tools/fetch-cpython.sh
+!tools/fetch-bzip2-xz.sh
+!go.mod
+!go.sum

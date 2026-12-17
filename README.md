@@ -632,6 +632,15 @@ are compared only where the reference's version gives orochi's.
     tools/build-cpython.sh ~/cpython-3.14.6    # optional
     OROCHI_CPYTHON=~/cpython-3.14.6/bin/python3 go test ./...
 
+The `Makefile` has these steps and the other common tasks of development as
+targets, and `make` lists them. For example:
+- `make fetch` and `make test` fetch the sources and run the full suite.
+- `make test-run RUN=TestSandbox PKGS=.` runs focused tests.
+- `make check` runs the checks of continuous integration.
+- `make linux-image` and `make test-linux` run the tests on Linux, in Docker
+  ([`tools/linux`](tools/linux)).
+- `make bench` and `make pyperformance` take the measurements.
+
 On an Apple M4 Max, `internal/vm` takes about six minutes and the other
 packages under a minute each. GitHub Actions
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same tests
