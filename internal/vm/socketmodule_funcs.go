@@ -260,10 +260,13 @@ finally:
 /* The service and protocol databases. */
 
 func socket_getservbyname(ts *ThreadState, self Value, args *TupleObject) Value {
-	var name string
-	var proto cstring
-	if !PyArg_ParseTuple(ts, args, "s|z:getservbyname", &name, &proto) {
+	var name, protoArg string
+	var proto cstring // NULL unless given, as C's proto
+	if !PyArg_ParseTuple(ts, args, "s|s:getservbyname", &name, &protoArg) {
 		return NULL
+	}
+	if PyTuple_GET_SIZE(args) > 1 {
+		proto = cstr(protoArg)
 	}
 	if PySys_Audit(ts, "socket.getservbyname", name, proto) < 0 {
 		return NULL
@@ -280,9 +283,13 @@ func socket_getservbyname(ts *ThreadState, self Value, args *TupleObject) Value 
 
 func socket_getservbyport(ts *ThreadState, self Value, args *TupleObject) Value {
 	var port int
-	var proto cstring
-	if !PyArg_ParseTuple(ts, args, "i|z:getservbyport", &port, &proto) {
+	var protoArg string
+	var proto cstring // NULL unless given, as C's proto
+	if !PyArg_ParseTuple(ts, args, "i|s:getservbyport", &port, &protoArg) {
 		return NULL
+	}
+	if PyTuple_GET_SIZE(args) > 1 {
+		proto = cstr(protoArg)
 	}
 	if port < 0 || port > 0xffff {
 		PyErr_SetString(ts, PyExc_OverflowError,

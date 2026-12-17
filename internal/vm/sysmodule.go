@@ -308,8 +308,9 @@ func should_audit(interp *Interpreter) int {
 // orochi: it stands in for Py_VaBuildValue with the format of the C
 // caller, the arguments being Go values of the units of the format: a
 // Value is "O" (a NULL one is an error, as Py_BuildValue's "O" with NULL),
-// a Go string "s", a Go integer "i" or "n", a bool "p", a float64 "d",
-// a *TypeObject or a *StrObject "O", and nil "z" with NULL (None). One
+// a Go string "s", a cstring "s" or "z" (None when it is NULL), a Go
+// integer "i" or "n", a bool "p", a float64 "d", a *TypeObject, a
+// *StrObject or a *TupleObject "O", and nil "z" with NULL (None). One
 // argument gives that object, which sys_audit_tstate uses as the tuple of
 // arguments when it is a tuple, as C's format "O" does; to pass a tuple as
 // the only argument (C's "(O)"), the caller passes PyTuple_Pack of it.
@@ -329,6 +330,12 @@ func sysAuditBuildValue(ts *ThreadState, args []any) Value {
 			}
 		case string:
 			v = PyUnicode_FromString(a)
+		case cstring:
+			if a.isNULL() {
+				v = Py_None
+			} else {
+				v = PyUnicode_FromString(a.s)
+			}
 		case int:
 			v = PyLong_FromLong(int64(a))
 		case int32:
@@ -345,10 +352,16 @@ func sysAuditBuildValue(ts *ThreadState, args []any) Value {
 			v = typeValue(a)
 		case *StrObject:
 			v = a.value()
+		case *TupleObject:
+			v = a.value()
 		case nil:
 			v = Py_None
 		default:
-			panic(fmt.Sprintf("orochi: audit event argument of a %T", a))
+			// A unit that the format does not have, as do_mkvalue's
+			// default case.
+			PyErr_SetString(ts, PyExc_SystemError,
+				"bad format char passed to Py_BuildValue")
+			return NULL
 		}
 		items[i] = v
 	}

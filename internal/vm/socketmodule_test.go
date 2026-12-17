@@ -279,3 +279,35 @@ print('serv', socket.getservbyname('http', 'tcp'), socket.getservbyport(80, 'tcp
 print('proto', socket.getprotobyname('tcp'), socket.getprotobyname('udp'))
 `)
 }
+
+// TestSocketNetdbAudit checks the audit events of the functions of socket
+// that look up hosts and services while a hook is installed: their
+// arguments are those of C's formats ("O" of the arguments, "ss" and
+// "is", with None for a protocol that is not given), and a protocol of
+// None is refused, as C's "s" refuses it.
+func TestSocketNetdbAudit(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket, sys
+def hook(ev, args):
+    if ev.startswith(('socket.gethost', 'socket.getserv')):
+        print(ev, args)
+sys.addaudithook(hook)
+def call(f, *args):
+    try:
+        f(*args)
+        print(f.__name__, 'ok')
+    except TypeError as e:
+        print(f.__name__, 'TypeError', e)
+    except OSError as e:
+        print(f.__name__, 'OSError')
+call(socket.getservbyname, 'http')
+call(socket.getservbyname, 'http', 'tcp')
+call(socket.getservbyname, 'http', None)
+call(socket.getservbyport, 80)
+call(socket.getservbyport, 80, 'tcp')
+call(socket.getservbyport, 80, None)
+print(socket.gethostbyname('127.0.0.1'))
+print(socket.gethostbyname_ex('127.0.0.1')[2])
+print(socket.gethostbyaddr('127.0.0.1')[2])
+`)
+}
