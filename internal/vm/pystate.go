@@ -847,12 +847,24 @@ func _PyInterpreterState_IDIncref(interp *Interpreter) {
 // orochi did not start). orochi: there is no current thread state: it is
 // caller when caller is attached. The thread state that ends interp is
 // bound to the thread of caller.
+//
+// orochi: a thread state of interp that drops the last reference while
+// interp is being ended (interp.finalizing, which Py_EndInterpreter sets
+// first) leaves interp to the end under way, as when interp's own
+// Interpreter object is finalized at its end. CPython 3.14.6 starts a
+// second Py_EndInterpreter of interp there, inside the first, which hangs
+// (an interpreter whose last reference is its own, closed or left at the
+// exit); orochi's finalizers run later than CPython's (finalize.go), so
+// the last reference goes at the end more often.
 func _PyInterpreterState_IDDecref(caller *ThreadState, interp *Interpreter) {
 	runtime := interp.runtime
 
 	refcount := interp.idRefcount.Add(-1) + 1
 
 	if refcount == 1 && interp.requiresIdref != 0 {
+		if caller != nil && caller.interp == interp && interp.finalizing != 0 {
+			return
+		}
 		tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, caller)
 
 		var current *ThreadState
