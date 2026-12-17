@@ -310,8 +310,12 @@ What it does not do:
   pip's.
 - It runs no package code. A package without a usable wheel is an error;
   `--allow-sdist` gives its sdist, downloaded and checked like a wheel, to
-  the environment's pip (`pip install --no-deps`), which builds and
-  installs it.
+  the environment's pip as a local file (`pip install --no-deps FILE`),
+  which builds and installs it. A package already installed at the locked
+  version needs neither. pip fetches the build dependencies (setuptools,
+  say) from its index, so `--offline --allow-sdist`, which passes
+  `--no-index`, works only when pip finds them without an index. pip
+  records the file it was given, a temporary one, in `direct_url.json`.
 - Packages from VCS or from a directory, and archives with a
   `subdirectory`, are not supported.
 - It does not replace a package installed with `.egg-info` metadata

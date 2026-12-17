@@ -757,3 +757,47 @@ func TestInstallInterrupted(t *testing.T) {
 		t.Errorf("files were installed: %v", files)
 	}
 }
+
+// A package that the lock gives only as an sdist needs no --allow-sdist
+// when its locked version is installed already; another version does.
+func TestInstallKeepsInstalledSdistPackage(t *testing.T) {
+	e := newInstallEnv(t)
+	w := testWheel{name: "sd", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "sd.py", data: "\n"}}}
+	target := filepath.Join(e.dir, "target")
+	if out, ok := e.run("--target", target, e.lock("pylock.wheel.toml", "", e.wheelPackage("sd", "1.0", "", w))); !ok {
+		t.Fatalf("install of the wheel: %s", out)
+	}
+	sdist := func(version string) string {
+		data := []byte("sdist " + version)
+		name := "sd-" + version + ".tar.gz"
+		e.files[name] = data
+		return fmt.Sprintf("name = \"sd\"\nversion = %q\nsdist = { url = \"%s/%s\", hashes = { sha256 = %q } }", version, e.srv.URL, name, sha256Hex(data))
+	}
+	out, ok := e.run("--target", target, e.lock("pylock.sdist.toml", "", sdist("1.0")))
+	if !ok || !strings.Contains(out, "Nothing to install: 1 packages are already installed") {
+		t.Errorf("the installed version: ok=%v, output %q", ok, out)
+	}
+	out, ok = e.run("--target", target, e.lock("pylock.sdist2.toml", "", sdist("2.0")))
+	if ok || !strings.Contains(out, "sd 2.0") || !strings.Contains(out, "--allow-sdist") {
+		t.Errorf("another version: ok=%v, output %q", ok, out)
+	}
+}
+
+// pip gets the checked sdist as a local file, so that it does not fetch it
+// again from its index.
+func TestInstallPipCommandOfSdist(t *testing.T) {
+	src := `import argparse, sys
+from orochi.install import _pip_command
+a = argparse.Namespace(target="t", no_compile=True, offline=True, no_cache=True, verbose=False)
+cmd = _pip_command("/tmp/x/sd-1.0.tar.gz", a)
+assert cmd[:6] == [sys.executable, "-m", "pip", "install", "--no-deps", "--disable-pip-version-check"], cmd
+assert cmd[-1] == "/tmp/x/sd-1.0.tar.gz", cmd
+assert "--no-index" in cmd and "--no-cache-dir" in cmd and "--no-compile" in cmd and "-q" in cmd, cmd
+assert not any(c.startswith(("--find-links", "-r")) for c in cmd), cmd
+print("ok")
+`
+	out, ok := runPython(t, os.Args[0], nil, "-I", "-c", src)
+	if !ok || strings.TrimSpace(out) != "ok" {
+		t.Errorf("%s", out)
+	}
+}

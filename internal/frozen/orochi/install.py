@@ -198,7 +198,6 @@ def _plan(lock, lock_path, args, tags):
 
     lock_dir = os.path.dirname(os.path.abspath(lock_path))
     plan = []
-    missing = []
     for package, dist in selected:
         if isinstance(dist, (pylock.PackageVcs, pylock.PackageDirectory)):
             kind = "vcs" if isinstance(dist, pylock.PackageVcs) else "directory"
@@ -234,8 +233,6 @@ def _plan(lock, lock_path, args, tags):
                 version = parse_sdist_filename(filename)[1]
             except Exception:
                 version = None
-        if kind == "sdist" and not args.allow_sdist:
-            missing.append(f"{package.name} {version or ''}".rstrip())
         sha256 = dist.hashes.get("sha256")
         if not sha256:
             raise _Error(f"{package.name}: the lock file gives no sha256 "
@@ -270,13 +267,6 @@ def _plan(lock, lock_path, args, tags):
             "requested": True,
             "archive": isinstance(dist, pylock.PackageArchive),
         })
-    if missing:
-        raise _Error(
-            "no wheel of the lock file installs on this interpreter for: "
-            + ", ".join(missing)
-            + ". orochi runs pure-Python wheels only; --allow-sdist builds "
-            "these from their sdists with pip"
-        )
     return plan
 
 
@@ -296,46 +286,46 @@ def _human(n):
         n /= 1000
 
 
+def _pip_command(local, args):
+    """The command that builds and installs the sdist file local with the
+    environment's pip. pip gets the file that orochi.install checked, under
+    its own name (pip reads the name and version from it), so that it does
+    not fetch the sdist again; it fetches only the build dependencies (the
+    build backend), from its index, as for any sdist."""
+    cmd = [sys.executable, "-m", "pip", "install", "--no-deps",
+           "--disable-pip-version-check", "--no-input"]
+    if args.target is not None:
+        cmd += ["--target", os.path.abspath(args.target), "--upgrade"]
+    if args.no_compile:
+        cmd.append("--no-compile")
+    if args.offline:
+        cmd.append("--no-index")
+    if args.no_cache:
+        cmd.append("--no-cache-dir")
+    if not args.verbose:
+        cmd.append("-q")
+    return cmd + [local]
+
+
 def _build_sdists(sdists, args, out):
     import subprocess
     import tempfile
 
     for item in sdists:
+        name = item["filename"]
+        if name in ("", ".", "..") or "/" in name or os.sep in name:
+            raise _Error(f"{item['name']}: invalid sdist file name {name!r}")
         with tempfile.TemporaryDirectory(prefix="orochi-install-") as tmp:
-            links = os.path.join(tmp, "links")
-            os.mkdir(links)
-            local = os.path.join(links, item["filename"])
+            local = os.path.join(tmp, name)
             try:
                 os.link(item["file"], local)
             except OSError:
                 import shutil
                 shutil.copyfile(item["file"], local)
-            # A page of links whose link has the hash: pip prefers a
-            # candidate whose hash it knows, so a plain directory would lose
-            # to the index's copy of the same file.
-            page = os.path.join(links, "index.html")
-            from html import escape
-            from urllib.parse import quote
-            with open(page, "w", encoding="utf-8") as f:
-                f.write(f'<a href="{escape(quote(item["filename"]))}'
-                        f'#sha256={item["sha256"]}">{escape(item["filename"])}</a>\n')
-            req = os.path.join(tmp, "requirements.txt")
-            with open(req, "w", encoding="utf-8") as f:
-                f.write(f"{item['name']}=={item['version']} "
-                        f"--hash=sha256:{item['sha256']}\n")
-            cmd = [sys.executable, "-m", "pip", "install", "--no-deps",
-                   "--disable-pip-version-check", "--no-input",
-                   "--find-links", page, "-r", req]
-            if args.target is not None:
-                cmd += ["--target", os.path.abspath(args.target), "--upgrade"]
-            if args.no_compile:
-                cmd.append("--no-compile")
-            if args.offline:
-                cmd.append("--no-index")
-            if args.no_cache:
-                cmd.append("--no-cache-dir")
-            if not args.verbose:
-                cmd.append("-q")
+            cmd = _pip_command(local, args)
+            if args.verbose:
+                import shlex
+                print("  " + shlex.join(cmd), flush=True)
             if subprocess.run(cmd).returncode != 0:
                 raise _Error(f"{item['name']}: pip failed to build and "
                              f"install {item['filename']}")
@@ -539,6 +529,17 @@ def _main(args, start):
         p["replace"] = old if p["kind"] == "wheel" else None
         p["old_version"] = old["version"] if old is not None else None
         todo.append(p)
+
+    # A package that only an sdist provides is an error without
+    # --allow-sdist, unless the locked version is installed already.
+    missing = [p for p in todo if p["kind"] == "sdist"]
+    if missing and not args.allow_sdist:
+        raise _Error(
+            "no wheel of the lock file installs on this interpreter for: "
+            + ", ".join(f"{p['name']} {p['version']}".rstrip() for p in missing)
+            + ". orochi runs pure-Python wheels only; --allow-sdist builds "
+            "these from their sdists with pip"
+        )
 
     if args.dry_run:
         if not args.quiet:
