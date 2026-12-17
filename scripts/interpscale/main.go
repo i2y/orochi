@@ -3,7 +3,7 @@
 // API: each interpreter, made with orochi.New, evaluates the same loop on its
 // own goroutine.
 //
-//	go run ./scripts/interpscale [-n 1,2,4,8] [-reps 4] [-rounds 5] [-loops 6000000]
+//	go run ./scripts/interpscale [-n 1,2,4,8] [-reps 4] [-rounds 5] [-loops 6000000] [-procs]
 //
 // Each repetition runs one process for each interpreter count, the counts in
 // alternating order. A process makes its interpreters, then runs -rounds
@@ -11,6 +11,10 @@
 // own goroutine, and reports the wall time of every round but the first (a
 // warm-up). The throughput of N interpreters is the number of calls per
 // second at N over that at the first count, from the median round times.
+//
+// With -procs, a count of N runs N processes of one interpreter each at once
+// instead, the control of the interpreters that share a process: what the
+// processes lose too is the machine's, not the sharing's.
 package main
 
 import (
@@ -43,6 +47,7 @@ var (
 	reps   = flag.Int("reps", 4, "processes for each count")
 	rounds = flag.Int("rounds", 5, "rounds in each process, the first a warm-up")
 	loops  = flag.Int("loops", 6000000, "iterations of the loop in each call")
+	procs  = flag.Bool("procs", false, "run N processes of one interpreter each, not one process of N interpreters")
 	child  = flag.Int("child", 0, "run as one process with this many interpreters (used by the command itself)")
 )
 
@@ -71,30 +76,56 @@ func main() {
 			slices.Reverse(order)
 		}
 		for _, n := range order {
-			cmd := exec.Command(self, "-child", strconv.Itoa(n),
-				"-rounds", strconv.Itoa(*rounds), "-loops", strconv.Itoa(*loops))
-			cmd.Stderr = os.Stderr
-			out, err := cmd.Output()
-			if err != nil {
-				fatal(fmt.Errorf("%d interpreters: %v", n, err))
-			}
-			for _, f := range strings.Fields(string(out)) {
-				ms, err := strconv.ParseFloat(f, 64)
-				if err != nil {
-					fatal(err)
-				}
-				times[n] = append(times[n], ms)
-			}
+			times[n] = append(times[n], run(self, n)...)
 		}
 	}
+	what := "Interpreters"
+	if *procs {
+		what = "Processes"
+	}
 	fmt.Printf("%d CPUs, GOMAXPROCS %d, f(%d) per call\n\n", runtime.NumCPU(), runtime.GOMAXPROCS(0), *loops)
-	fmt.Println("| Interpreters | Median round (ms) | Throughput | Rounds |")
+	fmt.Printf("| %s | Median round (ms) | Throughput | Samples |\n", what)
 	fmt.Println("|---:|---:|---:|---:|")
 	base := float64(ns[0]) / median(times[ns[0]])
 	for _, n := range ns {
 		m := median(times[n])
 		fmt.Printf("| %d | %.1f | %.2fx | %d |\n", n, m, float64(n)/m/base, len(times[n]))
 	}
+}
+
+// run runs the processes of a count of n and returns the round times that
+// they report: one process of n interpreters, or with -procs n processes of
+// one interpreter each, started at once.
+func run(self string, n int) []float64 {
+	nproc, interps := 1, n
+	if *procs {
+		nproc, interps = n, 1
+	}
+	cmds := make([]*exec.Cmd, nproc)
+	outs := make([]strings.Builder, nproc)
+	for i := range cmds {
+		cmds[i] = exec.Command(self, "-child", strconv.Itoa(interps),
+			"-rounds", strconv.Itoa(*rounds), "-loops", strconv.Itoa(*loops))
+		cmds[i].Stdout = &outs[i]
+		cmds[i].Stderr = os.Stderr
+		if err := cmds[i].Start(); err != nil {
+			fatal(err)
+		}
+	}
+	var ms []float64
+	for i, cmd := range cmds {
+		if err := cmd.Wait(); err != nil {
+			fatal(fmt.Errorf("count %d: %v", n, err))
+		}
+		for _, f := range strings.Fields(outs[i].String()) {
+			v, err := strconv.ParseFloat(f, 64)
+			if err != nil {
+				fatal(err)
+			}
+			ms = append(ms, v)
+		}
+	}
+	return ms
 }
 
 // runChild makes n interpreters and prints the wall time in milliseconds of

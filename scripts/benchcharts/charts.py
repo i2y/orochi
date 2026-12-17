@@ -88,10 +88,10 @@ def load_pyperf(report):
     small = ("richards richards_super nbody spectral_norm pidigits unpack_sequence chaos go hexiom raytrace "
              "float deltablue fannkuch nqueens meteor_contest pyflate scimark mdp generators coroutines "
              "comprehensions bpe_tokeniser pickle_pure_python unpickle_pure_python").split()
-    asyncio_ = [r for r in rows if r.startswith("async_tree")] + ["async_generators"]
+    asyncio_ = [r for r in rows if r.startswith("async_tree")] + ["async_generators", "asyncio_tcp", "asyncio_websockets"]
     cmods = ("pickle pickle_dict pickle_list unpickle unpickle_list regex_v8 regex_effbot regex_dna json_loads "
              "json_dumps telco sqlite_synth base64 gc_traversal").split()
-    different = "coverage xml_etree sqlalchemy_declarative sphinx yaml mako".split()
+    different = "coverage xml_etree sqlalchemy_declarative sphinx yaml mako tornado_http asyncio_tcp_ssl".split()
     startup = "python_startup python_startup_no_site".split()
 
     def group(r):
