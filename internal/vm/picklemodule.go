@@ -3983,29 +3983,28 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 	if _Py_EnterRecursiveCall(ts, " while pickling an object") != 0 {
 		return -1
 	}
-	defer _Py_LeaveRecursiveCall(ts)
 
 	if typ == &PyDict_Type {
 		status = save_dict(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PySet_Type {
 		status = save_set(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PyFrozenSet_Type {
 		status = save_frozenset(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PyList_Type {
 		status = save_list(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PyTuple_Type {
 		status = save_tuple(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PyByteArray_Type {
 		status = save_bytearray(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PyPickleBuffer_Type {
 		status = save_picklebuffer(ts, st, self, obj)
-		return status
+		goto done
 	}
 
 	/* Now, check reducer_override.  If it returns NotImplemented,
@@ -4015,7 +4014,7 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 	if !self.reducerOverride.IsNULL() {
 		reduceValue = PyObject_CallOneArg(ts, self.reducerOverride, obj)
 		if reduceValue.IsNULL() {
-			return -1
+			goto error
 		}
 		if !Is(reduceValue, Py_NotImplemented) {
 			goto reduce
@@ -4025,10 +4024,10 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 
 	if typ == &PyType_Type {
 		status = save_type(ts, st, self, obj)
-		return status
+		goto done
 	} else if typ == &PyFunction_Type {
 		status = save_global(ts, st, self, obj, NULL)
-		return status
+		goto done
 	}
 
 	/* Get a reduction callable, and call it.  This may come from
@@ -4039,24 +4038,22 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 		reduceFunc = PyDict_GetItemWithError(ts, st.dispatch_table, typeValue(typ))
 		if reduceFunc.IsNULL() {
 			if PyErr_Occurred(ts) != nil {
-				return -1
+				goto error
 			}
 		}
-	} else {
-		if PyMapping_GetOptionalItem(ts, self.dispatchTable, typeValue(typ), &reduceFunc) < 0 {
-			return -1
-		}
+	} else if PyMapping_GetOptionalItem(ts, self.dispatchTable, typeValue(typ), &reduceFunc) < 0 {
+		goto error
 	}
 
 	if !reduceFunc.IsNULL() {
 		reduceValue = _Pickle_FastCall(ts, reduceFunc, obj)
 	} else if PyType_IsSubtype(typ, &PyType_Type) {
 		status = save_global(ts, st, self, obj, NULL)
-		return status
+		goto done
 	} else {
 		/* Check for a __reduce_ex__ method. */
 		if PyObject_GetOptionalAttr(ts, obj, _Py_ID.__reduce_ex__.value(), &reduceFunc) < 0 {
-			return -1
+			goto error
 		}
 		if !reduceFunc.IsNULL() {
 			proto := PyLong_FromLong(int64(self.proto))
@@ -4064,39 +4061,46 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 		} else {
 			/* Check for a __reduce__ method. */
 			if PyObject_GetOptionalAttr(ts, obj, _Py_ID.__reduce__.value(), &reduceFunc) < 0 {
-				return -1
+				goto error
 			}
 			if !reduceFunc.IsNULL() {
 				reduceValue = PyObject_CallNoArgs(ts, reduceFunc)
 			} else {
 				PyErr_Format(ts, st.PicklingError,
 					"Can't pickle %T object", obj)
-				return -1
+				goto error
 			}
 		}
 	}
 
 	if reduceValue.IsNULL() {
-		return -1
+		goto error
 	}
 
 reduce:
 	if PyUnicode_Check(reduceValue) {
 		status = save_global(ts, st, self, obj, reduceValue)
-		return status
+		goto done
 	}
 
 	if !PyTuple_Check(reduceValue) {
 		PyErr_Format(ts, st.PicklingError,
 			"__reduce__ must return a string or tuple, not %T", reduceValue)
 		_PyErr_FormatNote(ts, "when serializing %T object", obj)
-		return -1
+		goto error
 	}
 
 	status = save_reduce(ts, st, self, reduceValue, obj)
 	if status < 0 {
 		_PyErr_FormatNote(ts, "when serializing %T object", obj)
 	}
+	goto done
+
+error:
+	status = -1
+done:
+
+	_Py_LeaveRecursiveCall(ts)
 
 	return status
 }
