@@ -220,6 +220,11 @@ type _PyRuntimeState struct {
 	// xi is the run's cross-interpreter state (CPython's _PyRuntime.xi,
 	// crossinterp_session.go).
 	xi _PyXI_global_state_t
+
+	// interpqueues is the state of the _interpqueues module that its
+	// interpreters share (C's process-global _globals,
+	// interpqueuesmodule.go).
+	interpqueues interpqueues_globals
 }
 
 // _PyRuntimeState_Init sets runtime to the state of a run that has not

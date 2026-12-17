@@ -99,6 +99,7 @@ var sandboxClassTable = map[string]sbEntry{
 	// Subinterpreters, which share the sandbox of the interpreter that
 	// makes them (docs/go-api.md).
 	"_interpreters": {class: sbPure},
+	"_interpqueues": {class: sbPure},
 
 	// builtins: open is _io.open; input and print use sys.stdin and
 	// sys.stdout; __import__ reads through the checked functions.

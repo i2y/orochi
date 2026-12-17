@@ -18,8 +18,9 @@ package vm
 /* Callback machinery. */
 
 // atexit_datacallbackfunc is a low-level callback of PyUnstable_AtExit,
-// which gets its data.
-type atexit_datacallbackfunc = func(data any)
+// which gets its data, and the thread state that finalizes the
+// interpreter (C's current one).
+type atexit_datacallbackfunc = func(ts *ThreadState, data any)
 
 // atexit_callback is an entry of the list of the low-level callbacks.
 type atexit_callback struct {
@@ -100,7 +101,7 @@ func _PyAtExit_Fini(ts *ThreadState, interp *Interpreter) {
 		next = callback.next
 		exitfunc := callback.fn
 		data := callback.data
-		exitfunc(data)
+		exitfunc(ts, data)
 	}
 }
 

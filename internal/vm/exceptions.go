@@ -2416,6 +2416,25 @@ func PyErr_NewException(ts *ThreadState, name string, base Value, dict *DictObje
 		[]Value{PyUnicode_FromString(name[dot+1:]), bases, dict.value()}, nil)
 }
 
+// PyErr_NewExceptionWithDoc is PyErr_NewException for a class whose
+// __doc__ is doc (NULL: none) (Python/errors.c).
+func PyErr_NewExceptionWithDoc(ts *ThreadState, name string, doc cstring,
+	base Value, dict *DictObject) Value {
+	if dict == nil {
+		dict = asDict(PyDict_New())
+	}
+
+	if !doc.isNULL() {
+		docobj := PyUnicode_FromString(doc.s)
+		result := PyDict_SetItemString(ts, dict.value(), "__doc__", docobj)
+		if result < 0 {
+			return NULL
+		}
+	}
+
+	return PyErr_NewException(ts, name, base, dict)
+}
+
 /* except* (moved from intrinsics.go, its first user) */
 
 // _PyBaseExceptionGroup_Check reports whether x is a BaseExceptionGroup (the
