@@ -17,6 +17,11 @@ hide:
     $ go install github.com/i2y/orochi/cmd/orochi@latest
     $ orochi -c 'import sys; print(sys.version)'
     3.14.6 (orochi) [Go go1.27.0]
+    $ orochi
+    Python 3.14.6 (orochi) [Go go1.27.0] on darwin
+    Type "help", "copyright", "credits" or "license" for more information.
+    >>> 6 * 7
+    42
     ```
 
 === "Inside a Go program"
@@ -39,9 +44,9 @@ hide:
 
     ---
 
-    Copy one file of about 58 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there.
+    Copy one file of about 58 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there. Type `orochi` alone for CPython 3.14's interactive prompt, with colors, completion and history.
 
-    [:lucide-arrow-right: Install and run](start/install.md)
+    [:lucide-arrow-right: Install and run](start/install.md) · [:lucide-arrow-right: The interactive prompt](guide/command.md#the-interactive-prompt)
 
 -   :lucide-blocks: **Embed Python in Go**
 

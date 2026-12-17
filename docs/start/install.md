@@ -30,7 +30,7 @@ $ orochi -m http.server                           # run a module
 $ orochi                                          # start the interactive prompt
 ```
 
-The interactive prompt is the same one that CPython 3.14 has, with colors, multi-line editing, completion and history.
+The interactive prompt is the same one that CPython 3.14 has, with colors, multi-line editing, completion and history. [The interactive prompt](../guide/command.md#the-interactive-prompt) lists its keys.
 
 You can check which Python you are talking to:
 

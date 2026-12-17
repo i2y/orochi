@@ -46,9 +46,54 @@ orochi supports these options of CPython's `python3`. `orochi --help` describes 
 
 ## The interactive prompt
 
-The prompt is CPython 3.14's own, translated: colored output, multi-line editing, tab completion, paste mode (++f3++), and history in `~/.python_history` (or in the file that `PYTHON_HISTORY` names).
+Run `orochi` with no arguments to start the interactive prompt (the REPL). It is CPython 3.14's own prompt, translated into Go, so it looks and works the same:
 
-`PYTHON_BASIC_REPL=1` gives the simple prompt, which reads plain lines.
+```pycon
+$ orochi
+Python 3.14.6 (orochi) [Go go1.27.0] on darwin
+Type "help", "copyright", "credits" or "license" for more information.
+>>> def double(x):
+...     return x * 2
+...
+>>> double(21)
+42
+>>> exit
+```
+
+What it does for you:
+
+- **Colors.** Keywords, strings and numbers are colored as you type, and so are the prompts and the tracebacks.
+- **Blocks.** After a line that ends with `:`, the next line is indented for you. An empty line ends the block and runs it. ++arrow-up++ brings a whole block back, to edit and run again.
+- **Completion.** ++tab++ completes names, attributes, and the modules in an `import` statement.
+- **History.** What you type is saved in `~/.python_history`, or in the file that `PYTHON_HISTORY` names, and comes back in the next session.
+- **Commands.** `exit`, `quit`, `help` and `clear` work without parentheses.
+
+### Keys
+
+| Key | What it does |
+|---|---|
+| ++enter++ | Run the entry, or start a new line inside a block |
+| ++tab++ | Complete a name, an attribute or a module |
+| ++arrow-up++ ++arrow-down++ | The previous and the next entries of the history |
+| ++ctrl+r++ | Search the history as you type. ++enter++ ends the search with the entry it found, and ++enter++ again runs it |
+| ++f1++ | Python's help. `q` goes back to the prompt |
+| ++f2++ | The history without prompts or output, to copy code from. `q` closes it |
+| ++f3++ | Paste mode: a pasted block keeps its own indentation. ++f3++ again ends it, and ++enter++ runs the block |
+| ++ctrl+c++ | Drop the current entry, or stop the code that is running |
+| ++ctrl+d++ | Leave the prompt (on an empty line) |
+| ++ctrl+l++ | Clear the screen |
+
+In terminals that support bracketed paste, which most do, a pasted block keeps its indentation without ++f3++.
+
+### Options and settings
+
+| You want to | Use |
+|---|---|
+| Run a script, then stay in the prompt with its variables | `orochi -i script.py` |
+| Start without the banner | `orochi -q` |
+| Run a file of your own each time the prompt starts | `PYTHONSTARTUP=~/.pythonrc.py orochi` |
+| Turn the colors off | `NO_COLOR=1` or `PYTHON_COLORS=0` |
+| Use the simple prompt, which reads plain lines | `PYTHON_BASIC_REPL=1` |
 
 ## Environment variables
 
