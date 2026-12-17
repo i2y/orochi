@@ -20,7 +20,7 @@ LINUX_IMAGE ?= orochi-linuxci:ci-$(ARCH)
 .DEFAULT_GOAL := help
 .PHONY: help generate build install fmt fmt-check vet cross check fetch reference-python \
 	test test-run race linux-image test-linux fetch-pyperformance bench pyperformance charts \
-	interpscale pgo release-check clean
+	interpscale pgo release-check docs-serve docs-build clean
 
 help: ## List the targets.
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -102,6 +102,16 @@ interpscale: ## Measure how interpreters made with New scale on goroutines.
 
 pgo: ## Make cmd/orochi/default.pgo again (tools/gen-pgo.sh).
 	tools/gen-pgo.sh
+
+# The documentation site (zensical.toml, docs/), with Zensical run by uv
+
+ZENSICAL ?= uvx --from zensical==0.1.6 zensical
+
+docs-serve: ## Preview the documentation site at http://localhost:8000.
+	$(ZENSICAL) serve
+
+docs-build: ## Build the documentation site into site/.
+	$(ZENSICAL) build --clean
 
 # Releases (docs/go-api.md, "Making a release")
 

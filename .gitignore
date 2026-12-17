@@ -9,3 +9,5 @@
 __pycache__/
 # The compiled bytecode of the embedded standard library: only release commits add it (git add -f).
 /stdlib/bytecode/lib-pyc.zip
+# The documentation site that make docs-build writes.
+/site/
