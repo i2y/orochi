@@ -33,6 +33,16 @@
 //   - The allocation of expat (PyMem_Malloc through the memory suite)
 //     is Go's, which does not fail: the no-memory branches stay where
 //     the translation can still reach them.
+//   - expat_CAPI is a *pyexpatCAPI, struct PyExpat_CAPI with the names of
+//     Include/pyexpat.h, whose members are Go functions over
+//     internal/expat; _elementtree uses them through the capsule as C
+//     does. A handler or a callback of C (a function pointer with a
+//     void *userData) is a func with userData as its first argument, as
+//     internal/expat has them. ParserCreate_MM has no memory suite (Go's
+//     allocation is not replaceable) and takes the separator as an
+//     XMLString (nil for NULL); DefaultUnknownEncodingHandler takes the
+//     thread state of the caller in place of encodingHandlerData, which
+//     C leaves NULL and which finds the interpreter through the GIL.
 
 package vm
 
@@ -1834,11 +1844,17 @@ func pyexpatHashSecret() []byte {
 // template buffer with the encoding of the declaration's name, strict
 // single-byte result in the map; a replacement character is -1.
 func pyexpatUnknownEncodingHandler(self *xmlparseobject, name expat.XMLString, info *expat.XMLEncoding) int {
+	return PyUnknownEncodingHandler(self.ts, name, info)
+}
+
+// PyUnknownEncodingHandler is PyUnknownEncodingHandler, the
+// DefaultUnknownEncodingHandler of expat_CAPI (orochi: it takes the thread
+// state of the caller; see the header).
+func PyUnknownEncodingHandler(ts *ThreadState, name expat.XMLString, info *expat.XMLEncoding) int {
 	template := make([]byte, 256)
 	for i := range template {
 		template[i] = byte(i)
 	}
-	ts := self.ts
 	if ts == nil || PyErr_Occurred(ts) != nil {
 		return 0 // XML_STATUS_ERROR
 	}
@@ -2213,15 +2229,9 @@ func pyexpatExec(ts *ThreadState, mod Value) int {
 		}
 	}
 
-	// expat_CAPI: the capsule of PyExpat_CAPI. Nothing inside orochi
-	// consumes it (_elementtree is not this interpreter's), so its
-	// pointer is the Go struct of the same layout of names.
-	capi := &pyexpatCAPI{
-		major: expat.XMLMajorVersion,
-		minor: expat.XMLMinorVersion,
-		micro: expat.XMLMicroVersion,
-	}
-	capiObject := PyCapsule_New(ts, capi, cstr("pyexpat.expat_CAPI"), nil)
+	// expat_CAPI: the capsule of PyExpat_CAPI (see the header).
+	capi := newPyexpatCAPI()
+	capiObject := PyCapsule_New(ts, capi, cstr(PyExpat_CAPSULE_NAME), nil)
 	if capiObject.IsNULL() {
 		return -1
 	}
@@ -2231,10 +2241,135 @@ func pyexpatExec(ts *ThreadState, mod Value) int {
 	return 0
 }
 
-// pyexpatCAPI stands for struct PyExpat_CAPI; orochi keeps the version
-// fields the capsule exposes for introspection (see the header).
+// PyExpat_CAPI_MAGIC and PyExpat_CAPSULE_NAME are those of
+// Include/pyexpat.h.
+const (
+	PyExpat_CAPI_MAGIC   = "pyexpat.expat_CAPI 1.1"
+	PyExpat_CAPSULE_NAME = "pyexpat.expat_CAPI"
+)
+
+// pyexpatCAPI is struct PyExpat_CAPI of Include/pyexpat.h (see the header
+// for how its members differ). A member that C may leave NULL is nil here.
 type pyexpatCAPI struct {
-	major, minor, micro int64
+	magic         string
+	size          int
+	MAJOR_VERSION int
+	MINOR_VERSION int
+	MICRO_VERSION int
+
+	/* pointers to selected expat functions.  add new functions at
+	   the end, if needed */
+	ErrorString          func(code expat.XMLError) string
+	GetErrorCode         func(parser *expat.Parser) expat.XMLError
+	GetErrorColumnNumber func(parser *expat.Parser) uint64
+	GetErrorLineNumber   func(parser *expat.Parser) uint64
+	Parse                func(parser *expat.Parser, s []byte, isFinal bool) expat.XMLStatus
+	ParserCreate_MM      func(encoding, namespaceSeparator expat.XMLString) *expat.Parser
+	ParserFree           func(parser *expat.Parser)
+
+	SetCharacterDataHandler         func(parser *expat.Parser, handler func(userData any, data []byte))
+	SetCommentHandler               func(parser *expat.Parser, handler func(userData any, data expat.XMLString))
+	SetDefaultHandlerExpand         func(parser *expat.Parser, handler func(userData any, data []byte))
+	SetElementHandler               func(parser *expat.Parser, start func(userData any, name expat.XMLString, atts []expat.XMLString), end func(userData any, name expat.XMLString))
+	SetNamespaceDeclHandler         func(parser *expat.Parser, start func(userData any, prefix, uri expat.XMLString), end func(userData any, prefix expat.XMLString))
+	SetProcessingInstructionHandler func(parser *expat.Parser, handler func(userData any, target, data expat.XMLString))
+	SetUnknownEncodingHandler       func(parser *expat.Parser, handler func(userData any, name expat.XMLString, info *expat.XMLEncoding) int, encodingHandlerData any)
+	SetUserData                     func(parser *expat.Parser, userData any)
+	SetStartDoctypeDeclHandler      func(parser *expat.Parser, start func(userData any, doctypeName, sysid, pubid expat.XMLString, hasInternalSubset int))
+	SetEncoding                     func(parser *expat.Parser, encoding expat.XMLString) expat.XMLStatus
+
+	DefaultUnknownEncodingHandler func(ts *ThreadState, name expat.XMLString, info *expat.XMLEncoding) int
+
+	/* might be NULL for expat < 2.1.0 */
+	SetHashSalt func(parser *expat.Parser, hashSalt uint64) int
+	/* might be NULL for expat < 2.6.0 */
+	SetReparseDeferralEnabled func(parser *expat.Parser, enabled bool) bool
+	/* might be NULL for expat < 2.7.2 */
+	SetAllocTrackerActivationThreshold  func(parser *expat.Parser, activationThresholdBytes uint64) bool
+	SetAllocTrackerMaximumAmplification func(parser *expat.Parser, maxAmplificationFactor float32) bool
+	/* might be NULL for expat < 2.4.0 */
+	SetBillionLaughsAttackProtectionActivationThreshold  func(parser *expat.Parser, activationThresholdBytes uint64) bool
+	SetBillionLaughsAttackProtectionMaximumAmplification func(parser *expat.Parser, maxAmplificationFactor float32) bool
+	/* might be NULL for expat < 2.8.0 */
+	SetHashSalt16Bytes func(parser *expat.Parser, entropy [16]byte) bool
+	/* always add new stuff to the end! */
+}
+
+// sizeofPyExpatCAPI is sizeof(struct PyExpat_CAPI) of C on a 64-bit
+// platform: the magic, the four ints (padded), and 25 function pointers.
+const sizeofPyExpatCAPI = 8 + 16 + 25*8
+
+// newPyexpatCAPI makes the dispatch table that the module exec of
+// pyexpat.c fills in.
+func newPyexpatCAPI() *pyexpatCAPI {
+	capi := &pyexpatCAPI{}
+	/* initialize pyexpat dispatch table */
+	capi.size = sizeofPyExpatCAPI
+	capi.magic = PyExpat_CAPI_MAGIC
+	capi.MAJOR_VERSION = expat.XMLMajorVersion
+	capi.MINOR_VERSION = expat.XMLMinorVersion
+	capi.MICRO_VERSION = expat.XMLMicroVersion
+	capi.ErrorString = expat.XMLErrorString
+	capi.GetErrorCode = (*expat.Parser).GetErrorCode
+	capi.GetErrorColumnNumber = (*expat.Parser).GetCurrentColumnNumber
+	capi.GetErrorLineNumber = (*expat.Parser).GetCurrentLineNumber
+	capi.Parse = (*expat.Parser).Parse
+	capi.ParserCreate_MM = func(encoding, namespaceSeparator expat.XMLString) *expat.Parser {
+		if namespaceSeparator != nil {
+			return expat.ParserCreateNS(encoding, namespaceSeparator[0])
+		}
+		return expat.ParserCreate(encoding)
+	}
+	// XML_ParserFree: Go's collector frees the parser (see the header).
+	capi.ParserFree = func(parser *expat.Parser) {}
+	capi.SetCharacterDataHandler = func(parser *expat.Parser, handler func(userData any, data []byte)) {
+		parser.SetCharacterDataHandler(handler)
+	}
+	capi.SetCommentHandler = func(parser *expat.Parser, handler func(userData any, data expat.XMLString)) {
+		parser.SetCommentHandler(handler)
+	}
+	capi.SetDefaultHandlerExpand = func(parser *expat.Parser, handler func(userData any, data []byte)) {
+		parser.SetDefaultHandlerExpand(handler)
+	}
+	capi.SetElementHandler = func(parser *expat.Parser, start func(userData any, name expat.XMLString, atts []expat.XMLString), end func(userData any, name expat.XMLString)) {
+		parser.SetElementHandler(start, end)
+	}
+	capi.SetNamespaceDeclHandler = func(parser *expat.Parser, start func(userData any, prefix, uri expat.XMLString), end func(userData any, prefix expat.XMLString)) {
+		parser.SetNamespaceDeclHandler(start, end)
+	}
+	capi.SetProcessingInstructionHandler = func(parser *expat.Parser, handler func(userData any, target, data expat.XMLString)) {
+		parser.SetProcessingInstructionHandler(handler)
+	}
+	capi.SetUnknownEncodingHandler = func(parser *expat.Parser, handler func(userData any, name expat.XMLString, info *expat.XMLEncoding) int, encodingHandlerData any) {
+		parser.SetUnknownEncodingHandler(handler, encodingHandlerData)
+	}
+	capi.SetUserData = (*expat.Parser).SetUserData
+	capi.SetStartDoctypeDeclHandler = func(parser *expat.Parser, start func(userData any, doctypeName, sysid, pubid expat.XMLString, hasInternalSubset int)) {
+		parser.SetStartDoctypeDeclHandler(start)
+	}
+	capi.SetEncoding = (*expat.Parser).SetEncoding
+	capi.DefaultUnknownEncodingHandler = PyUnknownEncodingHandler
+	capi.SetHashSalt = func(parser *expat.Parser, hashSalt uint64) int {
+		// XML_SetHashSalt: k[0] = 0, k[1] = hash_salt, and the salt counts
+		// as set only if it is not zero.
+		var salt [16]byte
+		for i := 0; i < 8; i++ {
+			salt[8+i] = byte(hashSalt >> (8 * i))
+		}
+		if hashSalt == 0 {
+			return 1
+		}
+		return parser.SetHashSalt(salt)
+	}
+	capi.SetHashSalt16Bytes = func(parser *expat.Parser, entropy [16]byte) bool {
+		return parser.SetHashSalt(entropy) != 0
+	}
+	capi.SetReparseDeferralEnabled = (*expat.Parser).SetReparseDeferralEnabled
+	capi.SetAllocTrackerActivationThreshold = (*expat.Parser).SetAllocTrackerActivationThreshold
+	capi.SetAllocTrackerMaximumAmplification = (*expat.Parser).SetAllocTrackerMaximumAmplification
+	capi.SetBillionLaughsAttackProtectionActivationThreshold = (*expat.Parser).SetBillionLaughsAttackProtectionActivationThreshold
+	capi.SetBillionLaughsAttackProtectionMaximumAmplification = (*expat.Parser).SetBillionLaughsAttackProtectionMaximumAmplification
+	return capi
 }
 
 var pyexpatmoduleDef = PyModuleDef{
