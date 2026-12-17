@@ -310,8 +310,8 @@ func TestImpCoreModules(t *testing.T) {
 		if !Is(got, m) {
 			t.Errorf("create_builtin(%q) made a new module", name)
 		}
-		if is_builtin(ustr(name)) != -1 {
-			t.Errorf("is_builtin(%q) = %d, want -1", name, is_builtin(ustr(name)))
+		if is_builtin(ts, ustr(name)) != -1 {
+			t.Errorf("is_builtin(%q) = %d, want -1", name, is_builtin(ts, ustr(name)))
 		}
 	}
 }
@@ -977,7 +977,7 @@ func newImportTest(t *testing.T, external bool) *impEndToEnd {
 	ts := it.ts
 	if _PyImport_IsInitialized(ts.interp) && ts.interp.importlib.IsNULL() {
 		var have bool
-		for _, e := range INITTAB() {
+		for _, e := range INITTAB(ts) {
 			have = have || e.name == "_thread"
 		}
 		if !have {

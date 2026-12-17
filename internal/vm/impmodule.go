@@ -546,7 +546,7 @@ Returns True if the module name corresponds to a built-in module.
 [clinic start generated code]*/
 
 func _imp_is_builtin_impl(ts *ThreadState, module, name Value) Value {
-	return PyLong_FromLong(int64(is_builtin(name)))
+	return PyLong_FromLong(int64(is_builtin(ts, name)))
 }
 
 // _imp_is_frozen__doc__ is the doc of is_frozen.

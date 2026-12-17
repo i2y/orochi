@@ -114,11 +114,14 @@ var PyImport_Inittab = _PyImport_Inittab
 // _PyRuntime_imports is the runtime-global import state (CPython's
 // _PyRuntime.imports, struct _import_runtime_state). orochi: it is the
 // process's, shared by its runs, as CPython's is shared by the
-// interpreters of its runtime; the extensions cache and the package
-// context are left out (see the top of the file).
+// interpreters of its runtime, but for the table of built-in modules,
+// which is the run's (_PyRuntimeState.importsInittab); the extensions
+// cache and the package context are left out (see the top of the file).
 var _PyRuntime_imports struct {
-	/* The builtin modules (defined in config.c). */
-	inittab atomic.Pointer[[]_inittab]
+	// inittabCopied is set once a run has copied PyImport_Inittab, which
+	// may not change afterwards (CPython checks that its runtime's copy is
+	// NULL).
+	inittabCopied atomic.Bool
 	/* The most recent value assigned to a PyModuleDef.m_base.m_index.
 	   This is incremented each time PyModuleDef_Init() is called,
 	   which is just about every time an extension module is imported.
@@ -127,15 +130,14 @@ var _PyRuntime_imports struct {
 }
 
 // INITTAB returns the runtime's table of built-in modules (CPython's
-// INITTAB macro). orochi: the table is made on first use when no run has
-// made it (_PyImport_Init), as for an interpreter made without the
-// start-up, where C would read a NULL table.
-func INITTAB() []_inittab {
-	if p := _PyRuntime_imports.inittab.Load(); p != nil {
-		return *p
+// INITTAB macro), that of the run of ts. orochi: an interpreter made
+// without the start-up, whose run has no table, where C would read a NULL
+// table, has PyImport_Inittab.
+func INITTAB(ts *ThreadState) []_inittab {
+	if runtime := ts.interp.config.runtime; runtime != nil && runtime.importsInittab != nil {
+		return runtime.importsInittab
 	}
-	init_builtin_modules_table()
-	return *_PyRuntime_imports.inittab.Load()
+	return PyImport_Inittab
 }
 
 /*******************************/
@@ -1110,8 +1112,8 @@ finally:
 
 // is_builtin returns 1 when name is a built-in module, -1 when it is one
 // that cannot be made again (sys and builtins), and 0 otherwise.
-func is_builtin(name Value) int {
-	inittab := INITTAB()
+func is_builtin(ts *ThreadState, name Value) int {
+	inittab := INITTAB(ts)
 	for i := range inittab {
 		if _PyUnicode_EqualToASCIIString(asStr(name), inittab[i].name) {
 			if inittab[i].initfunc == nil {
@@ -1143,7 +1145,7 @@ func create_builtin(ts *ThreadState, name, spec Value) Value {
 	// top of the file).
 
 	var found *_inittab
-	inittab := INITTAB()
+	inittab := INITTAB(ts)
 	for i := range inittab {
 		if _PyUnicode_EqualToASCIIString(asStr(info.name), inittab[i].name) {
 			found = &inittab[i]
@@ -1182,7 +1184,7 @@ func create_builtin(ts *ThreadState, name, spec Value) Value {
 // a mistake of the program (a panic), where CPython lets the last entry of
 // the name make the module.
 func PyImport_ExtendInittab(newtab []_inittab) int {
-	if _PyRuntime_imports.inittab.Load() != nil {
+	if _PyRuntime_imports.inittabCopied.Load() {
 		Py_FatalError("PyImport_ExtendInittab: PyImport_ExtendInittab() may not be called after Py_Initialize()")
 	}
 
@@ -1213,7 +1215,7 @@ func PyImport_ExtendInittab(newtab []_inittab) int {
 // built-in modules. orochi: the Go file of a module calls it from an init
 // function, as Modules/config.c lists the module.
 func PyImport_AppendInittab(name string, initfunc func(ts *ThreadState) Value) int {
-	if _PyRuntime_imports.inittab.Load() != nil {
+	if _PyRuntime_imports.inittabCopied.Load() {
 		Py_FatalError("PyImport_AppendInittab: PyImport_AppendInittab() may not be called after Py_Initialize()")
 	}
 
@@ -1225,11 +1227,22 @@ func PyImport_AppendInittab(name string, initfunc func(ts *ThreadState) Value) i
 /* the internal table */
 
 // init_builtin_modules_table makes the runtime's copy of the table of
-// built-in modules. orochi: the first copy is kept (see _PyImport_Init).
-func init_builtin_modules_table() int {
+// built-in modules. orochi: the copy of a run has the run's own built-in
+// modules too (PyConfig.BuiltinModules), after PyImport_Inittab's.
+func init_builtin_modules_table(runtime *_PyRuntimeState, config *PyConfig) int {
+	_PyRuntime_imports.inittabCopied.Store(true)
 	/* Make the copy. */
-	copied := append([]_inittab(nil), PyImport_Inittab...)
-	_PyRuntime_imports.inittab.CompareAndSwap(nil, &copied)
+	copied := make([]_inittab, 0, len(PyImport_Inittab)+len(config.BuiltinModules))
+	copied = append(copied, PyImport_Inittab...)
+	for _, m := range config.BuiltinModules {
+		for _, e := range copied {
+			if e.name == m.Name {
+				return -1
+			}
+		}
+		copied = append(copied, _inittab{name: m.Name, initfunc: m.Init})
+	}
+	runtime.importsInittab = copied
 	return 0
 }
 
@@ -1237,7 +1250,7 @@ func init_builtin_modules_table() int {
 // built-in modules.
 func _PyImport_GetBuiltinModuleNames(ts *ThreadState) Value {
 	list := PyList_New(0).value()
-	inittab := INITTAB()
+	inittab := INITTAB(ts)
 	for i := range inittab {
 		name := PyUnicode_FromString(inittab[i].name)
 		if PyList_Append(ts, list, name) < 0 {
@@ -2635,25 +2648,25 @@ func PyImport_Import(ts *ThreadState, module_name Value) Value {
 /* runtime lifecycle */
 /*********************/
 
-// _PyImport_Init makes the runtime's table of built-in modules.
-// orochi: the runs of a process share the table (see _PyRuntime_imports),
-// so a table that an earlier run made is not an error ("global import
-// state already initialized").
-func _PyImport_Init() PyStatus {
-	if _PyRuntime_imports.inittab.Load() != nil {
-		return _PyStatus_OK()
+// _PyImport_Init makes the runtime's table of built-in modules: the
+// table of the run, from config.
+func _PyImport_Init(runtime *_PyRuntimeState, config *PyConfig) PyStatus {
+	if runtime.importsInittab != nil {
+		return _PyStatus_ERR("global import state already initialized")
 	}
-	if init_builtin_modules_table() != 0 {
-		return PyStatus_NoMemory()
+	if init_builtin_modules_table(runtime, config) != 0 {
+		return _PyStatus_ERR("a built-in module of the configuration is in the table already")
 	}
 	return _PyStatus_OK()
 }
 
 // _PyImport_Fini frees the runtime's import state. orochi: there is no
-// extensions cache to destroy (see the top of the file), and the table of
-// built-in modules stays for the later runs of the process
-// (fini_builtin_modules_table is left out).
-func _PyImport_Fini() {
+// extensions cache to destroy (see the top of the file); the run's table
+// of built-in modules is dropped, as fini_builtin_modules_table does, so
+// that the run can be initialized again.
+func _PyImport_Fini(runtime *_PyRuntimeState) {
+	/* Free memory allocated by _PyImport_Init() */
+	runtime.importsInittab = nil
 }
 
 // _PyImport_Fini2 resets PyImport_Inittab. orochi: the table keeps the
@@ -2832,14 +2845,4 @@ func PyImport_InittabHas(name string) bool {
 		}
 	}
 	return false
-}
-
-// PyImport_ResetRuntimeInittab drops the runtime's copy of the built-in
-// module table, so a later interpreter copies PyImport_Inittab again.
-// CPython keeps the first copy for the lifetime of the runtime. orochi's
-// embedding API finalizes its one interpreter before starting another, so
-// the runtime's copy is dead then; resetting it lets each interpreter see
-// the host modules registered for it.
-func PyImport_ResetRuntimeInittab() {
-	_PyRuntime_imports.inittab.Store(nil)
 }

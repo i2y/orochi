@@ -123,9 +123,8 @@ func PycName(name string) string {
 	return path.Join(dir, "__pycache__", strings.TrimSuffix(file, ".py")+"."+CacheTag+".pyc")
 }
 
-// A Compiler compiles sources into pyc files in an interpreter of its own.
-// Only one interpreter may be open in a process at a time: close the
-// Compiler before another starts.
+// A Compiler compiles sources into pyc files in an interpreter of its own,
+// which Close finalizes.
 type Compiler struct {
 	ts             *vm.ThreadState
 	stdout, stderr bytes.Buffer

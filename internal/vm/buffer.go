@@ -23,7 +23,8 @@
 // (PyObject_CheckReadBuffer, PyObject_AsCharBuffer, PyObject_AsReadBuffer,
 // PyObject_AsWriteBuffer; no header declares them) and
 // _PyBuffer_ReleaseInInterpreter(AndRawFree), which release a buffer in
-// another interpreter (orochi has one interpreter per process).
+// another interpreter (orochi's interpreters do not pass objects to each
+// other).
 
 package vm
 

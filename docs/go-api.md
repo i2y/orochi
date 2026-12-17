@@ -12,7 +12,7 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
 - Cancellation of running code: `ctx` is checked when `Run` starts, not while Python code runs.
 - The budgets `MaxSteps`, `MaxDepth` and `MaxMemory`: `Options` has no such fields.
-- More than one open interpreter per process.
+- Interpreters made from Python code: `concurrent.interpreters` (PEP 734) and its modules.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
 
@@ -22,8 +22,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   `vm.Py_BytesMain`, and the functions inside keep CPython's C API names and shapes:
   `Py_InitializeFromConfig`, `PyRun_SimpleStringFlags`, `PyObject_Call`, with a `*ThreadState`
   as their first argument. The public package is a layer over them.
-- **There is one interpreter per process** (`ceval_gil.go`, `buffer.go`). Some state is
-  process-wide: the static types' dicts and caches, interned strings, and the pending-call state.
+- **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
+  their code runs in parallel. Some state is the process's (see "Process-wide state").
 - **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 16 ms, and
   CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-16). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution cannot be bounded yet.** DESIGN.md's goal is cancellation through a
@@ -301,11 +301,9 @@ The intended design:
 
 ## Limitations
 
-- One interpreter per process. `New` returns an error while another interpreter made through the
-  package is open, because the static types and the interned strings are process-wide. Several
-  interpreters that share one GIL, and one GIL per interpreter so that they run in parallel (as
-  PEP 684 and PEP 734 do), are not implemented; both need the process-wide state moved into the
-  interpreter.
+- Python code cannot make interpreters: the modules `_interpreters`, `_interpqueues` and
+  `_interpchannels`, and so `concurrent.interpreters` (PEP 734), are not implemented. A Go program
+  makes them with `New`, and each has its own GIL, as PEP 684's interpreters do.
 - No cancellation of running code and no budgets (see "Cancellation and budgets").
 - No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
 
@@ -357,9 +355,10 @@ These details follow CPython or Go convention as shown:
    The formatted text matches the command: ordinary exceptions include their traceback and
    chained causes; `SystemExit` has empty text for integer or `None` codes and `str(code)` plus
    a newline otherwise.
-9. **The one-interpreter rule is scoped to this package.** `New` returns an error while another
-   interpreter made through the public package is open. Direct use of `internal/vm` is internal
-   and is not part of the API.
+9. **Interpreters are independent.** Interpreters made with `New` may be open at once and run in
+   parallel, each with its own GIL, modules and host modules. An `Object` belongs to the
+   interpreter that made it. "Process-wide state" says what they share. Direct use of
+   `internal/vm` is internal and is not part of the API.
 
 ## Process-wide state
 

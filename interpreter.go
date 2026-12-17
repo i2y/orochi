@@ -60,8 +60,9 @@ type Options struct {
 }
 
 // Interpreter is a Python interpreter: its modules, sys, builtins and
-// import state. At most one Interpreter may be open in a process at a
-// time. Close it before opening another.
+// import state. Interpreters may be open at once; each has its own GIL,
+// so their code runs in parallel. Some state is the process's (see
+// docs/go-api.md, "Process-wide state").
 type Interpreter struct {
 	vmInterp *vm.Interpreter
 	mainTS   *vm.ThreadState
@@ -75,8 +76,7 @@ type Interpreter struct {
 
 	closeMu sync.Mutex
 
-	inittabBase int
-	modules     []*Module
+	modules []*Module
 
 	runtimeError  vm.Value
 	typeError     vm.Value
@@ -85,61 +85,28 @@ type Interpreter struct {
 	systemExit    vm.Value
 }
 
-var processInterpreter struct {
-	sync.Mutex
-	open bool
-}
-
-// New opens an interpreter configured by opts. It returns an error while
-// another interpreter of this package is open.
+// New opens an interpreter configured by opts. Interpreters may be open at
+// once, each with its own GIL, and run on goroutines in parallel.
 func New(opts Options) (*Interpreter, error) {
-	processInterpreter.Lock()
-	if processInterpreter.open {
-		processInterpreter.Unlock()
-		return nil, fmt.Errorf("orochi: another interpreter is open")
-	}
-	processInterpreter.open = true
-	processInterpreter.Unlock()
-
-	opened := false
-	defer func() {
-		if !opened {
-			processInterpreter.Lock()
-			processInterpreter.open = false
-			processInterpreter.Unlock()
-		}
-	}()
-
 	if err := validateModules(opts.Modules); err != nil {
 		return nil, err
 	}
 
-	baseLen := len(vm.PyImport_Inittab)
 	interp := &Interpreter{
-		active:      make(map[uint64]*Thread),
-		inittabBase: baseLen,
-		modules:     append([]*Module(nil), opts.Modules...),
-	}
-	registered := 0
-	for _, mod := range interp.modules {
-		m := mod
-		if vm.PyImport_AppendInittab(m.name, func(ts *vm.ThreadState) vm.Value {
-			return interp.initHostModule(ts, m)
-		}) < 0 {
-			vm.PyImport_Inittab = vm.PyImport_Inittab[:baseLen]
-			return nil, fmt.Errorf("orochi: cannot register host module %q", m.name)
-		}
-		registered++
-	}
-	undoInittab := func() {
-		if registered != 0 {
-			vm.PyImport_Inittab = vm.PyImport_Inittab[:baseLen]
-		}
-		vm.PyImport_ResetRuntimeInittab()
+		active:  make(map[uint64]*Thread),
+		modules: append([]*Module(nil), opts.Modules...),
 	}
 
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
+	// The host modules are built-in modules of this interpreter only.
+	for _, mod := range interp.modules {
+		m := mod
+		config.BuiltinModules = append(config.BuiltinModules, vm.BuiltinModule{
+			Name: m.name,
+			Init: func(ts *vm.ThreadState) vm.Value { return interp.initHostModule(ts, m) },
+		})
+	}
 	if opts.Stdin != nil {
 		config.Stdin = opts.Stdin
 	}
@@ -166,7 +133,6 @@ func New(opts Options) (*Interpreter, error) {
 
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.Type != 0 {
-		undoInittab()
 		msg := status.ErrMsg
 		if msg == "" {
 			msg = "interpreter initialization failed"
@@ -177,7 +143,6 @@ func New(opts Options) (*Interpreter, error) {
 		return nil, fmt.Errorf("orochi: %s", msg)
 	}
 	if ts == nil {
-		undoInittab()
 		return nil, fmt.Errorf("orochi: interpreter initialization returned no thread state")
 	}
 
@@ -185,11 +150,9 @@ func New(opts Options) (*Interpreter, error) {
 	interp.mainTS = ts
 	if err := interp.cacheBuiltinTypes(); err != nil {
 		vm.Py_FinalizeEx(ts)
-		undoInittab()
 		return nil, err
 	}
 	vm.PyEval_SaveThread(ts)
-	opened = true
 	return interp, nil
 }
 
@@ -219,9 +182,8 @@ func (i *Interpreter) cacheBuiltinTypes() error {
 	return nil
 }
 
-// Close finalizes the interpreter. It runs atexit handlers, waits for
-// non-daemon Python threads and releases the host-module registrations, as
-// Py_FinalizeEx does. Close is idempotent. It returns an error if a Run is
+// Close finalizes the interpreter. It runs atexit handlers and waits for
+// non-daemon Python threads, as Py_FinalizeEx does. Close is idempotent. It returns an error if a Run is
 // still active in another goroutine.
 func (i *Interpreter) Close() error {
 	if i == nil {
@@ -251,11 +213,6 @@ func (i *Interpreter) Close() error {
 	i.closedAtomic.Store(true)
 	i.stateMu.Unlock()
 
-	vm.PyImport_Inittab = vm.PyImport_Inittab[:i.inittabBase]
-	vm.PyImport_ResetRuntimeInittab()
-	processInterpreter.Lock()
-	processInterpreter.open = false
-	processInterpreter.Unlock()
 	if rc != 0 {
 		return fmt.Errorf("orochi: interpreter finalization failed")
 	}

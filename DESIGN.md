@@ -4,8 +4,8 @@ orochi is a Python 3.14 interpreter written in pure Go, for embedding in Go
 programs. It follows the design of [Ekuma](https://github.com/hajimehoshi/ekuma), a pure-Go
 JavaScript engine, where the two languages allow it, and CPython 3.14.6 everywhere the
 language's behavior is concerned. The eight heads of the orochi stand for parallel execution on
-many cores and goroutines. That is a direction, not a feature yet: one thread runs the Python code
-of an interpreter at a time (a GIL), and one interpreter can be open per process.
+many cores and goroutines: one thread runs the Python code of an interpreter at a time (a GIL),
+and interpreters, each with its own GIL, run in parallel on goroutines.
 
 ## Goals
 
@@ -15,9 +15,8 @@ of an interpreter at a time (a GIL), and one interpreter can be open per process
 - **Pure Go.** No cgo, no assembly. Every Go target.
 - **Cheap interpreters.** The goal is that creating an interpreter costs microseconds and tens of
   KiB, that calls between Go and Python cost nanoseconds, and that many interpreters run on many
-  goroutines. This is not met yet: one interpreter can be open per process, because the static
-  types, the interned strings and the pending-call state are process-wide, and starting an
-  interpreter takes about 16 ms (docs/go-api.md). A host function called from a Python loop costs
+  goroutines. This is met in part: interpreters run in parallel, but starting one takes about
+  16 ms (docs/go-api.md). A host function called from a Python loop costs
   48 ns and `Thread.Call` of a Python function 37 ns (2026-12-14).
 - **Bounded execution.** The goal is that a context.Context cancels running code and that
   per-interpreter budgets bound memory, instructions and stack depth. Not implemented yet: the
@@ -589,9 +588,9 @@ This section follows Ekuma's approach where Go and Python allow it.
   calls of `go:noinline` functions: the inline code grew the driver's frame by 16 bytes
   (1600 to 1616), and with the three calls it is 1568.
 - One thread runs Python code of an interpreter at a time (a GIL with an eval breaker). The
-  intended source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
-  `concurrent.interpreters` (PEP 734); that is not implemented, because one interpreter can be
-  open per process (see the Go embedding API below).
+  source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
+  `concurrent.interpreters` (PEP 734): the Go embedding API opens interpreters that run in
+  parallel (see below); Python code cannot make them yet.
 - A build tag that checks bytecode generation and execution, as Ekuma's `ekumavalidate` does, is
   not implemented.
 - Lifetimes: a register keeps its value until it is overwritten or the frame ends, where
@@ -1060,8 +1059,13 @@ The package at the module root (`github.com/i2y/orochi`; docs/go-api.md document
 `PyEval_AcquireThread`, and `Object` over a `vm.Value` plus its owning interpreter. Go's collector
 owns the objects, so an `Object` is a strong reference with no `Close`.
 
-- One interpreter is open at a time (`New` fails otherwise), because static types and the
-  interned strings are process-wide.
+- Interpreters may be open at once. Each `New` is a run of its own (`Py_InitializeFromConfig`
+  with its own runtime state, GIL and table of built-in modules, which has its host modules), so
+  runs execute in parallel. The static types are readied once per process and do not change
+  afterwards; each interpreter has its own dicts of them, made from the types' dicts on first
+  use (`internal/vm/static_shared.go`), and the objects that interpreters share have their
+  hashes and other caches filled in before the first interpreter starts. docs/go-api.md lists
+  the state that is the process's.
 - `Run` takes the calling goroutine's turn on the GIL. `Thread.check` is on every operation, so it
   reads three flags and nothing else (the Run or host call has not returned, the interpreter is
   not closed, the thread state is attached): Go has no cheap goroutine identity, so use from

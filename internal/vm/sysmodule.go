@@ -1968,12 +1968,12 @@ var sys_methods = []PyMethodDef{
 // built-in modules (sys.builtin_module_names).
 func list_builtin_module_names(ts *ThreadState) Value {
 	// orochi: the body of _PyImport_GetBuiltinModuleNames of
-	// Python/import.c, over PyImport_Inittab; sys and builtins, which the
-	// interpreter makes at its start-up, are added when the table does not
-	// have them.
+	// Python/import.c, over the run's table (INITTAB); sys and builtins,
+	// which the interpreter makes at its start-up, are added when the
+	// table does not have them.
 	list := PyList_New(0).value()
 	haveSys, haveBuiltins := false, false
-	for _, inittab := range PyImport_Inittab {
+	for _, inittab := range INITTAB(ts) {
 		name := PyUnicode_FromString(inittab.name)
 		if PyList_Append(ts, list, name) < 0 {
 			return NULL

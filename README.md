@@ -131,9 +131,10 @@ converts values between Go and Python, and lets Python call Go functions.
 `python -I` is: no `PYTHON*` variables, an empty environment, and a module path
 that is exactly `Options.Path`. `Stdlib: stdlib.FS` gives it the embedded
 standard library. `Stdin`, `Stdout`, `Stderr`, `Args`, `Env`, `Modules` and
-`Site` configure the rest. Only one interpreter may be open in a process at a
-time, because interpreters share process-wide state: `New` fails while another
-is open.
+`Site` configure the rest. Interpreters may be open at once in a process, each
+with its own host modules. Each has its own GIL, so the code of different
+interpreters runs in parallel on different goroutines, while the threads of
+one interpreter take turns, as in CPython.
 
 Some state is the process's, so interpreters share it: the working directory,
 the environment, the umask and the resource limits; the actions of signals (a
@@ -549,8 +550,9 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   be in the Go API and in the `orochi` command, for tools that call it.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
-  stand for this direction: today one interpreter can be open per process,
-  and a GIL serializes its threads.
+  stand for this direction: interpreters made with `New` run in parallel
+  today, but each takes milliseconds to start, and Python code cannot make
+  interpreters yet (`concurrent.interpreters`).
 - **Platforms.** Running the test suites on Windows, and adding Windows and
   linux/arm64 to continuous integration.
 - **Python 3.15.** orochi moves to CPython 3.15 once code that targets it is

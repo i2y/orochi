@@ -615,10 +615,24 @@ type PyConfig struct {
 	EmbeddedStdlibIsFallback bool
 	EmbeddedStdlibTrusted    bool
 
+	// BuiltinModules are built-in modules of the run only: its table of
+	// built-in modules has them after PyImport_Inittab's. They are the
+	// host modules of an embedding, which C adds to PyImport_Inittab
+	// before Py_Initialize; orochi's runs each have a table of their own,
+	// so that runs open at once can have different host modules.
+	BuiltinModules []BuiltinModule
+
 	// runtime is the state of the run that reads the configuration and
 	// initializes the interpreter (CPython's _PyRuntime): see
 	// _PyRuntimeState. It is made by the first function that needs it.
 	runtime *_PyRuntimeState
+}
+
+// BuiltinModule is a built-in module of a run (PyConfig.BuiltinModules): an
+// entry of its table of built-in modules (struct _inittab).
+type BuiltinModule struct {
+	Name string
+	Init func(ts *ThreadState) Value
 }
 
 // MAX_HASH_SEED is the largest value of PYTHONHASHSEED.

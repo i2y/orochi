@@ -58,21 +58,13 @@ func closeTestInterpreter(t testing.TB, it *testInterpreter) {
 	}
 }
 
-func TestNewSingletonAndSequential(t *testing.T) {
+func TestNewSequential(t *testing.T) {
 	if failed, err := New(Options{}); err == nil {
 		failed.Close()
 		t.Fatal("New without any standard-library path unexpectedly succeeded")
 	}
 
 	first := startTestInterpreter(t, nil)
-	second, err := New(Options{})
-	if err == nil {
-		second.Close()
-		t.Fatal("New succeeded while another interpreter was open")
-	}
-	if !strings.Contains(err.Error(), "another interpreter") {
-		t.Fatalf("New error %q does not name the open interpreter", err)
-	}
 	closeTestInterpreter(t, first)
 	if err := first.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
@@ -83,6 +75,65 @@ func TestNewSingletonAndSequential(t *testing.T) {
 
 	again := startTestInterpreter(t, nil)
 	closeTestInterpreter(t, again)
+}
+
+// TestInterpretersInParallel opens interpreters at once, each with a host
+// module of its own, and runs Python in all of them on goroutines: each
+// sees its own host module only, and its own static types' dicts.
+func TestInterpretersInParallel(t *testing.T) {
+	const n = 4
+	its := make([]*testInterpreter, n)
+	for i := range its {
+		i := i
+		mod := NewModule(fmt.Sprintf("host%d", i), Members{
+			"ident": FuncOf("ident", func() int { return i }),
+		})
+		its[i] = startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{mod} })
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i, it := range its {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			src := fmt.Sprintf(`
+import importlib, json, threading
+host = importlib.import_module('host%d')
+assert host.ident() == %d
+for j in range(4):
+    if j != %d:
+        try:
+            importlib.import_module('host%%d' %% j)
+        except ImportError:
+            pass
+        else:
+            raise AssertionError('host%%d is importable' %% j)
+str.__dict__['maketrans'].owner = %d
+def work():
+    total = 0
+    for k in range(20000):
+        total += len(json.dumps({'k': k}))
+    return total
+ts = [threading.Thread(target=work) for _ in range(2)]
+for th in ts:
+    th.start()
+for th in ts:
+    th.join()
+assert work() > 0
+assert str.__dict__['maketrans'].owner == %d
+`, i, i, i, i, i)
+			errs[i] = it.Exec(context.Background(), src)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("interpreter %d: %v\nstderr:\n%s", i, err, its[i].stderr.String())
+		}
+	}
+	for _, it := range its {
+		closeTestInterpreter(t, it)
+	}
 }
 
 // withoutBytecodeFS hides the __pycache__ directories of an fs.FS, so that

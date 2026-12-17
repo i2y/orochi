@@ -3,8 +3,7 @@
 // distance of Python/suggestions.c (suggestions.go).
 //
 // orochi: the module's slots Py_mod_multiple_interpreters and Py_mod_gil
-// have no counterpart in PyModuleDef: orochi has one interpreter and no
-// GIL.
+// have no counterpart in PyModuleDef, whose only slot is MExec.
 
 package vm
 

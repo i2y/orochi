@@ -114,6 +114,11 @@ type _PyRuntimeState struct {
 	// thread (CPython's main_tstate).
 	mainTstate *ThreadState
 
+	// importsInittab is the run's table of built-in modules (CPython's
+	// imports.inittab): PyImport_Inittab and the run's own built-in
+	// modules (_PyImport_Init).
+	importsInittab []_inittab
+
 	// preconfig is the pre-configuration in use (CPython's preconfig).
 	preconfig PyPreConfig
 
@@ -599,7 +604,7 @@ func pycore_init_runtime(runtime *_PyRuntimeState, config *PyConfig) PyStatus {
 	// hash secret is the process's, set from PYTHONHASHSEED by
 	// hashSecretFromEnv in typeobject.go) have nothing to do.
 
-	status = _PyImport_Init()
+	status = _PyImport_Init(runtime, config)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
@@ -1661,7 +1666,7 @@ func _Py_Finalize(runtime *_PyRuntimeState) int {
 	/* Finalize any remaining import state */
 	// XXX Move these up to where finalize_modules() is currently.
 	_PyImport_FiniCore(tstate, tstate.interp)
-	_PyImport_Fini()
+	_PyImport_Fini(runtime)
 
 	/* unload faulthandler module */
 	_PyFaulthandler_Fini(tstate.interp)
