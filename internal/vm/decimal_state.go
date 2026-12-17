@@ -107,6 +107,10 @@ func makeDecimalState(ts *ThreadState) *decimalState {
 	if PyDict_SetItemString(ts, _PyType_GetDict(ts, asType(nt)).value(), "__module__", PyUnicode_FromString("decimal")) < 0 {
 		return nil
 	}
+	// orochi: namedtuple ran Python code with the class, so a cache may
+	// borrow the __module__ replaced here; the version must change with it
+	// (inlineCache). CPython writes the dict without PyType_Modified.
+	PyType_Modified(ts, asType(nt))
 
 	state.defaultContextTemplate = newDecimalContext(ts, state, &PyDecContext_Type)
 	if state.defaultContextTemplate.IsNULL() {

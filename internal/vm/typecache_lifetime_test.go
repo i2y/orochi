@@ -294,3 +294,33 @@ for i in range(100):
 print('class assignment', bad)
 `)
 }
+
+// _abc._abc_init pops __abc_tpflags__ from the class dict after the
+// _abc_impl assignment, which a metaclass __setattr__ can follow with loads
+// of the attribute that fill a cache. orochi modifies the type with the pop,
+// so the load after it raises; CPython does not, and its borrowed cache
+// still returns the popped value.
+func TestTypeCacheAbcTpflagsPopSameAsCPython(t *testing.T) {
+	checkSameAsCPythonExcept(t, map[string]struct{ got, reason string }{
+		"after not an intnot an intnot an int": {"after AttributeError", "CPython's cache keeps the value that _abc_init popped"},
+	}, `import abc, gc
+def get(c):
+    return c.__abc_tpflags__
+class Meta(abc.ABCMeta):
+    def __setattr__(cls, name, value):
+        super().__setattr__(name, value)
+        if name == '_abc_impl':
+            for _ in range(20):
+                get(cls)
+def make():
+    class C(metaclass=Meta):
+        __abc_tpflags__ = ''.join(['not an int'] * 3)
+    return C
+C = make()
+gc.collect()
+try:
+    print('after', get(C))
+except AttributeError as e:
+    print('after AttributeError')
+`)
+}
