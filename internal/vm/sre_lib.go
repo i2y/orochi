@@ -167,9 +167,13 @@ func sre_ucs_charset(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
 
 	ok := true
 
+	// orochi: s is C's set as an index into the code that set starts with:
+	// moving an index, instead of slicing set again for every operand,
+	// keeps set's three words in place.
+	s := 0
 	for {
-		op := set[0]
-		set = set[1:]
+		op := set[s]
+		s++
 		switch op {
 
 		case SRE_OP_FAILURE:
@@ -177,46 +181,46 @@ func sre_ucs_charset(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
 
 		case SRE_OP_LITERAL:
 			/* <LITERAL> <code> */
-			if ch == set[0] {
+			if ch == set[s] {
 				return ok
 			}
-			set = set[1:]
+			s++
 
 		case SRE_OP_CATEGORY:
 			/* <CATEGORY> <code> */
-			if sre_category(state, set[0], ch) {
+			if sre_category(state, set[s], ch) {
 				return ok
 			}
-			set = set[1:]
+			s++
 
 		case SRE_OP_CHARSET:
 			/* <CHARSET> <bitmap> */
 			if ch < 256 &&
-				(set[ch/SRE_CODE_BITS]&(1<<(ch&(SRE_CODE_BITS-1)))) != 0 {
+				(set[s+int(ch/SRE_CODE_BITS)]&(1<<(ch&(SRE_CODE_BITS-1)))) != 0 {
 				return ok
 			}
-			set = set[256/SRE_CODE_BITS:]
+			s += 256 / SRE_CODE_BITS
 
 		case SRE_OP_RANGE:
 			/* <RANGE> <lower> <upper> */
-			if set[0] <= ch && ch <= set[1] {
+			if set[s] <= ch && ch <= set[s+1] {
 				return ok
 			}
-			set = set[2:]
+			s += 2
 
 		case SRE_OP_RANGE_UNI_IGNORE:
 			/* <RANGE_UNI_IGNORE> <lower> <upper> */
 			{
 				var uch SRE_CODE
 				/* ch is already lower cased */
-				if set[0] <= ch && ch <= set[1] {
+				if set[s] <= ch && ch <= set[s+1] {
 					return ok
 				}
 				uch = sre_upper_unicode(ch)
-				if set[0] <= uch && uch <= set[1] {
+				if set[s] <= uch && uch <= set[s+1] {
 					return ok
 				}
-				set = set[2:]
+				s += 2
 			}
 
 		case SRE_OP_NEGATE:
@@ -226,21 +230,21 @@ func sre_ucs_charset(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
 			/* <BIGCHARSET> <blockcount> <256 blockindices> <blocks> */
 			{
 				var count, block int
-				count = int(set[0])
-				set = set[1:]
+				count = int(set[s])
+				s++
 
 				if ch < 0x10000 {
-					block = int(sre_code_byte(set, int(ch>>8)))
+					block = int(sre_code_byte(set, s*SIZEOF_SRE_CODE+int(ch>>8)))
 				} else {
 					block = -1
 				}
-				set = set[256/SIZEOF_SRE_CODE:]
+				s += 256 / SIZEOF_SRE_CODE
 				if block >= 0 &&
-					(set[(block*256+int(ch&255))/SRE_CODE_BITS]&
+					(set[s+(block*256+int(ch&255))/SRE_CODE_BITS]&
 						(1<<(ch&(SRE_CODE_BITS-1)))) != 0 {
 					return ok
 				}
-				set = set[count*(256/SRE_CODE_BITS):]
+				s += count * (256 / SRE_CODE_BITS)
 			}
 
 		default:
