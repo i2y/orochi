@@ -876,6 +876,12 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 		return nil
 	}
 	if !seenStar && !big {
+		if n == 0 {
+			// There are no operands, and a run of none has no register to
+			// begin at that is certain to exist.
+			c.u.seq.emit(loc, op, 0, dst, dst, 0)
+			return nil
+		}
 		base := c.u.regs.allocRun(n)
 		for i, elt := range xs {
 			if ex := c.visitExpr(elt, base+int32(i)); ex != nil {
@@ -915,17 +921,21 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 				c.u.seq.emit(loc, build, 0, dst, base, int32(i))
 				sequenceBuilt = true
 			}
+			mark := c.u.regs.mark()
 			v := c.u.regs.alloc()
 			if ex := c.visitExpr(s.Value, v); ex != nil {
 				return ex
 			}
 			c.u.seq.emit(loc, extend, 0, dst, v, 0)
+			c.u.regs.release(mark)
 		} else if sequenceBuilt {
+			mark := c.u.regs.mark()
 			v := c.u.regs.alloc()
 			if ex := c.visitExpr(elt, v); ex != nil {
 				return ex
 			}
 			c.u.seq.emit(loc, add, 0, dst, v, 0)
+			c.u.regs.release(mark)
 		} else if ex := c.visitExpr(elt, base+int32(i)); ex != nil {
 			return ex
 		}
@@ -936,28 +946,107 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 	return nil
 }
 
+// codegenSubdict is codegen_subdict: the items begin..end-1 of x, which have
+// no **. A run of more than _PY_STACK_USE_GUIDELINE operands is built one
+// item at a time with BUILD_MAP 0 and MAP_ADD, so that the temporaries of
+// one item are free for the next, as C's stack is; a shorter one is a run of
+// registers for one BUILD_MAP. The dict is made in dst.
+func (c *compiler) codegenSubdict(x *ast.Dict, begin, end int, dst int32) *pyerr.Exception {
+	loc := LOC(x)
+	n := end - begin
+	big := n*2 > _PY_STACK_USE_GUIDELINE
+	if big {
+		c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, dst, 0)
+		for i := begin; i < end; i++ {
+			mark := c.u.regs.mark()
+			k, v := c.u.regs.alloc(), c.u.regs.alloc()
+			if ex := c.visitExpr(x.Keys[i], k); ex != nil {
+				return ex
+			}
+			if ex := c.visitExpr(x.Values[i], v); ex != nil {
+				return ex
+			}
+			c.u.seq.emit(loc, bytecode.OpMapAdd, 0, dst, k, v)
+			c.u.regs.release(mark)
+		}
+		return nil
+	}
+	mark := c.u.regs.mark()
+	base := c.u.regs.allocRun(2 * n)
+	for i := begin; i < end; i++ {
+		j := int32(2 * (i - begin))
+		if ex := c.visitExpr(x.Keys[i], base+j); ex != nil {
+			return ex
+		}
+		if ex := c.visitExpr(x.Values[i], base+j+1); ex != nil {
+			return ex
+		}
+	}
+	c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, base, int32(n))
+	c.u.regs.release(mark)
+	return nil
+}
+
+// codegenDict is codegen_dict. The items between two ** are built a
+// subdict at a time, and each is merged into the dict made so far with
+// DICT_UPDATE, so that a dict display needs a bounded number of registers
+// however many items it has.
 func (c *compiler) codegenDict(x *ast.Dict, dst int32) *pyerr.Exception {
 	loc := LOC(x)
-	// A dictionary containing ** is built one literal segment at a time and
-	// updated with DICT_UPDATE, following starunpack_helper.
-	c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, dst, 0)
-	for i := range x.Values {
+	n := len(x.Values)
+	haveDict := false
+	elements := 0
+	// subdict builds the items begin..end-1, into dst when the dict has not
+	// been begun and else into a register of its own, to be merged.
+	subdict := func(begin, end int) *pyerr.Exception {
+		mark := c.u.regs.mark()
+		defer c.u.regs.release(mark)
+		if !haveDict {
+			haveDict = true
+			return c.codegenSubdict(x, begin, end, dst)
+		}
+		sub := c.u.regs.alloc()
+		if ex := c.codegenSubdict(x, begin, end, sub); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpDictUpdate, 0, dst, sub, 0)
+		return nil
+	}
+	for i := 0; i < n; i++ {
 		if x.Keys[i] == nil {
+			if elements != 0 {
+				if ex := subdict(i-elements, i); ex != nil {
+					return ex
+				}
+				elements = 0
+			}
+			if !haveDict {
+				c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, dst, 0)
+				haveDict = true
+			}
+			mark := c.u.regs.mark()
 			v := c.u.regs.alloc()
 			if ex := c.visitExpr(x.Values[i], v); ex != nil {
 				return ex
 			}
-			c.u.seq.emit(LOC(x.Values[i]), bytecode.OpDictUpdate, 0, dst, v, 0)
-			continue
+			c.u.seq.emit(loc, bytecode.OpDictUpdate, 0, dst, v, 0)
+			c.u.regs.release(mark)
+		} else if elements*2 > _PY_STACK_USE_GUIDELINE {
+			if ex := subdict(i-elements, i+1); ex != nil {
+				return ex
+			}
+			elements = 0
+		} else {
+			elements++
 		}
-		k, v := c.u.regs.alloc(), c.u.regs.alloc()
-		if ex := c.visitExpr(x.Keys[i], k); ex != nil {
+	}
+	if elements != 0 {
+		if ex := subdict(n-elements, n); ex != nil {
 			return ex
 		}
-		if ex := c.visitExpr(x.Values[i], v); ex != nil {
-			return ex
-		}
-		c.u.seq.emit(LOC(x.Values[i]), bytecode.OpMapAdd, 0, dst, k, v)
+	}
+	if !haveDict {
+		c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, dst, 0)
 	}
 	return nil
 }
