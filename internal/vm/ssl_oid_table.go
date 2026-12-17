@@ -4,6 +4,8 @@
 
 package vm
 
+import "sync"
+
 type sslOIDInfo struct {
 	nid       int
 	shortName string
@@ -12,7 +14,12 @@ type sslOIDInfo struct {
 	hasOID    bool
 }
 
-var sslOIDByNID = map[int]sslOIDInfo{
+// sslOIDByNID is OpenSSL's table of objects (nid_objs of obj_dat.h), indexed
+// by NID. The numbers that OpenSSL does not assign have an empty entry, which
+// has no short name (sslNID2Info). As in OpenSSL, the table is static data: an
+// array literal of constants costs nothing when the process starts, where Go
+// builds a map literal then.
+var sslOIDByNID = [...]sslOIDInfo{
 	1:    {nid: 1, shortName: "rsadsi", longName: "RSA Data Security, Inc.", oid: "1.2.840.113549", hasOID: true},
 	2:    {nid: 2, shortName: "pkcs", longName: "RSA Data Security, Inc. PKCS", oid: "1.2.840.113549.1", hasOID: true},
 	3:    {nid: 3, shortName: "MD2", longName: "md2", oid: "1.2.840.113549.2.2", hasOID: true},
@@ -1310,16 +1317,27 @@ type sslObjectIndexes struct {
 	byName map[string]sslOIDInfo
 }
 
-var sslOIDIndexes = buildSSLObjectIndexes()
+// sslOIDIndexes returns the lookups of sslOIDByNID by OID and by name, which
+// OpenSSL makes with its sorted tables (obj_objs, sn_objs and ln_objs of
+// obj_dat.h). They are built on first use, so that a process that does not
+// use them does not build them.
+var sslOIDIndexes = sync.OnceValue(buildSSLObjectIndexes)
+
+// sslNID2Info returns the entry of nid in sslOIDByNID, and whether OpenSSL
+// assigns nid.
+func sslNID2Info(nid int) (sslOIDInfo, bool) {
+	if nid <= 0 || nid >= len(sslOIDByNID) {
+		return sslOIDInfo{}, false
+	}
+	info := sslOIDByNID[nid]
+	return info, info.shortName != ""
+}
 
 func buildSSLObjectIndexes() sslObjectIndexes {
 	r := sslObjectIndexes{byOID: make(map[string]sslOIDInfo), byName: make(map[string]sslOIDInfo)}
-	for i := 1; ; i++ {
-		info, ok := sslOIDByNID[i]
+	for nid := 1; nid < len(sslOIDByNID); nid++ {
+		info, ok := sslNID2Info(nid)
 		if !ok {
-			if i > 1300 {
-				break
-			}
 			continue
 		}
 		if info.hasOID {

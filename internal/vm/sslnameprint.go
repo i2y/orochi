@@ -64,7 +64,7 @@ func sslX509NamePrintRFC2253(entries []sslX509NameEntry) string {
 			}
 		}
 		prev = ent.set
-		info, known := sslOIDIndexes.byOID[ent.oid]
+		info, known := sslOIDIndexes().byOID[ent.oid]
 		if known {
 			b.WriteString(info.shortName)
 		} else {

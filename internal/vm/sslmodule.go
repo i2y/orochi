@@ -789,7 +789,11 @@ var (
 func sslOBJsn2nid(sn string) int {
 	sslSNToNIDOnce.Do(func() {
 		sslSNToNID = make(map[string]int, len(sslOIDByNID))
-		for nid, info := range sslOIDByNID {
+		for nid := range sslOIDByNID {
+			info, assigned := sslNID2Info(nid)
+			if !assigned {
+				continue
+			}
 			if old, ok := sslSNToNID[info.shortName]; !ok || nid < old {
 				sslSNToNID[info.shortName] = nid
 			}
