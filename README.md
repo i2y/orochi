@@ -67,12 +67,12 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
-  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.07 for 14_try_except; geometric mean 0.62. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
+  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.06 for 18_fannkuch; geometric mean 0.62. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.17, Python applications and libraries 1.48, work in C modules 1.87, start-up 1.15, different code on the two sides 2.13. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.09, asyncio 1.16, Python applications and libraries 1.44, work in C modules 1.80, start-up 1.05, different code on the two sides 1.98. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 Each value is orochi's time divided by CPython 3.14.6's on the same machine.
@@ -81,11 +81,11 @@ Lower is faster: below 1, orochi is faster than CPython.
 - **`bench/`**, 21 small CPU-bound programs: geometric mean 0.62, and orochi
   is faster on 19 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.10 of CPython's
-  time, asyncio programs at 1.17, Python applications and libraries at 1.48,
+- **pyperformance 1.14.0**: small Python programs run at 1.09 of CPython's
+  time, asyncio programs at 1.16, Python applications and libraries at 1.44,
   and programs whose work is in CPython's C modules (Go translations in
-  orochi) at 1.87. Over the 84 benchmarks that run the same code on both, the
-  geometric mean is 1.33. The eight in the last group run different code on
+  orochi) at 1.80. Over the 85 benchmarks that run the same code on both, the
+  geometric mean is 1.31. The seven in the last group run different code on
   the two sides, such as C extensions that only CPython loads.
 
 <picture>
@@ -107,8 +107,9 @@ Lower is faster: below 1, orochi is faster than CPython.
   tuples (1.8x), and loads and stores of instance attributes (1.5 to 1.7x).
   Allocation in Go costs more than CPython's free lists.
 
-Measured on 2026-12-17: Apple M4 Max, macOS 27.0.1, go1.27.0, against CPython
-3.14.6 from Homebrew (built with PGO and LTO). See
+Measured on 2026-12-17: Apple M4 Max, macOS 27.0.1, orochi built by go1.27.0
+with the command's PGO profile, against CPython 3.14.6 from Homebrew (built
+with PGO and LTO). See
 [docs/benchmarks.md](docs/benchmarks.md) for the method, the environment and
 every result.
 
