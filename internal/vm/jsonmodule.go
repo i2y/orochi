@@ -26,8 +26,16 @@
 //     the two entries of speedups_methods that hold them, which every
 //     _json.encode_basestring_ascii and _json.encode_basestring points to
 //     (PyModule_FromDef keeps a pointer to the entry) and which are the
-//     only PyMethodDefs of those functions. fast_encode holds the function
-//     of the entry.
+//     only PyMethodDefs of those functions.
+//   - fast_encode and encoder_write_string are those of CPython's main
+//     branch, commit dec624e0afe6 (gh-135336), with the change of commit
+//     b7e1d51e6b07 (gh-148241) for subclasses of str: write_escaped_ascii
+//     and write_escaped_unicode write a string that needs no escape to the
+//     writer between its quotes, where 3.14 makes the escaped str and then
+//     writes it, which writes the same text. The text is the same in every
+//     case, no Python code is called (the characters of a subclass of str
+//     are read directly, as 3.14's ascii_escape_unicode and escape_unicode
+//     read them), and the errors are the same.
 //   - PyLong_FromVoidPtr(obj), the key of obj in markers, is
 //     builtin_id_of(obj), the id() of obj, which is its address in orochi
 //     as in CPython (see bltinmodule.go).
@@ -129,7 +137,7 @@ type PyEncoderObject struct {
 	sort_keys      int8 // char
 	skipkeys       int8 // char
 	allow_nan      int
-	fast_encode    methO // PyCFunction
+	fast_encode    func(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) int // see the header
 }
 
 // PyEncoderObject_CAST is C's macro.
@@ -200,22 +208,12 @@ func ascii_escape_unichar(c rune, output []byte, chars int) int {
 	return chars
 }
 
-// ascii_escape_unicode returns the ASCII-only JSON string of the str
-// pystr, in double quotes.
-func ascii_escape_unicode(ts *ThreadState, pystr Value) Value {
-	/* Take a PyUnicode pystr and return a new ASCII-only escaped PyUnicode */
+// ascii_escape_size returns the length of the ASCII-only JSON string of
+// the input_chars code points of input, of kind kind, in double quotes, or
+// -1 with an exception set.
+func ascii_escape_size(ts *ThreadState, input string, kind int, input_chars int) int {
 	var i int
-	var input_chars int
 	var output_size int
-	var chars int
-	var rval *StrObject
-	var input string
-	var output []byte
-	var kind int
-
-	input_chars = PyUnicode_GET_LENGTH(asStr(pystr))
-	input = asStr(pystr).data // PyUnicode_DATA(pystr)
-	kind = PyUnicode_KIND(asStr(pystr))
 
 	/* Compute the output size */
 	for i, output_size = 0, 2; i < input_chars; i++ {
@@ -238,10 +236,22 @@ func ascii_escape_unicode(ts *ThreadState, pystr Value) Value {
 		}
 		if output_size > maxSsize-d {
 			PyErr_SetString(ts, PyExc_OverflowError, "string is too long to escape")
-			return NULL
+			return -1
 		}
 		output_size += d
 	}
+
+	return output_size
+}
+
+// ascii_escape_unicode_and_size returns the ASCII-only JSON string, of
+// length output_size, of the input_chars code points of input, of kind
+// kind.
+func ascii_escape_unicode_and_size(ts *ThreadState, input string, kind int, input_chars int, output_size int) Value {
+	var i int
+	var chars int
+	var rval *StrObject
+	var output []byte
 
 	rval = PyUnicode_New(ts, output_size, 127)
 	if rval == nil {
@@ -265,22 +275,67 @@ func ascii_escape_unicode(ts *ThreadState, pystr Value) Value {
 	return rval.value()
 }
 
-// escape_unicode returns the JSON string of the str pystr, in double
-// quotes, with the characters that need no escape as they are.
-func escape_unicode(ts *ThreadState, pystr Value) Value {
-	/* Take a PyUnicode pystr and return a new escaped PyUnicode */
-	var i int
+// ascii_escape_unicode returns the ASCII-only JSON string of the str
+// pystr, in double quotes.
+func ascii_escape_unicode(ts *ThreadState, pystr Value) Value {
+	/* Take a PyUnicode pystr and return a new ASCII-only escaped PyUnicode */
+	input_chars := PyUnicode_GET_LENGTH(asStr(pystr))
+	input := asStr(pystr).data // PyUnicode_DATA(pystr)
+	kind := PyUnicode_KIND(asStr(pystr))
+
+	output_size := ascii_escape_size(ts, input, kind, input_chars)
+	if output_size < 0 {
+		return NULL
+	}
+
+	return ascii_escape_unicode_and_size(ts, input, kind, input_chars, output_size)
+}
+
+// write_escaped_ascii writes the ASCII-only JSON string of the str pystr,
+// in double quotes, to writer (the fast_encode of
+// _json.encode_basestring_ascii; see the header).
+func write_escaped_ascii(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) int {
 	var input_chars int
-	var output_size int
-	var rval *StrObject
 	var input string
 	var kind int
-	var maxchar rune
 
-	maxchar = PyUnicode_MAX_CHAR_VALUE(asStr(pystr))
 	input_chars = PyUnicode_GET_LENGTH(asStr(pystr))
 	input = asStr(pystr).data // PyUnicode_DATA(pystr)
 	kind = PyUnicode_KIND(asStr(pystr))
+
+	output_size := ascii_escape_size(ts, input, kind, input_chars)
+	if output_size < 0 {
+		return -1
+	}
+
+	if output_size == input_chars+2 {
+		/* No need to escape anything */
+		if PyUnicodeWriter_WriteChar(ts, writer, '"') < 0 {
+			return -1
+		}
+		// gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
+		// on str subclasses
+		// assert(PyUnicode_IS_ASCII(pystr))
+		if PyUnicodeWriter_WriteASCII(ts, writer, input) < 0 {
+			return -1
+		}
+		return PyUnicodeWriter_WriteChar(ts, writer, '"')
+	}
+
+	rval := ascii_escape_unicode_and_size(ts, input, kind, input_chars, output_size)
+	if rval.IsNULL() {
+		return -1
+	}
+
+	return _steal_accumulate(ts, writer, rval)
+}
+
+// escape_size returns the length of the JSON string of the input_chars
+// code points of input, of kind kind, in double quotes, or -1 with an
+// exception set.
+func escape_size(ts *ThreadState, input string, kind int, input_chars int) int {
+	var i int
+	var output_size int
 
 	/* Compute the output size */
 	for i, output_size = 0, 2; i < input_chars; i++ {
@@ -299,10 +354,19 @@ func escape_unicode(ts *ThreadState, pystr Value) Value {
 		}
 		if output_size > maxSsize-d {
 			PyErr_SetString(ts, PyExc_OverflowError, "string is too long to escape")
-			return NULL
+			return -1
 		}
 		output_size += d
 	}
+
+	return output_size
+}
+
+// escape_unicode_and_size returns the JSON string, of length output_size,
+// of the input_chars code points of input, of kind kind, whose largest
+// code point is at most maxchar.
+func escape_unicode_and_size(ts *ThreadState, input string, kind int, maxchar rune, input_chars int, output_size int) Value {
+	var rval *StrObject
 
 	rval = PyUnicode_New(ts, output_size, maxchar)
 	if rval == nil {
@@ -323,6 +387,58 @@ func escape_unicode(ts *ThreadState, pystr Value) Value {
 	}
 
 	return rval.value()
+}
+
+// escape_unicode returns the JSON string of the str pystr, in double
+// quotes, with the characters that need no escape as they are.
+func escape_unicode(ts *ThreadState, pystr Value) Value {
+	/* Take a PyUnicode pystr and return a new escaped PyUnicode */
+	input_chars := PyUnicode_GET_LENGTH(asStr(pystr))
+	input := asStr(pystr).data // PyUnicode_DATA(pystr)
+	kind := PyUnicode_KIND(asStr(pystr))
+	maxchar := PyUnicode_MAX_CHAR_VALUE(asStr(pystr))
+
+	output_size := escape_size(ts, input, kind, input_chars)
+	if output_size < 0 {
+		return NULL
+	}
+
+	return escape_unicode_and_size(ts, input, kind, maxchar, input_chars, output_size)
+}
+
+// write_escaped_unicode writes the JSON string of the str pystr, in double
+// quotes, to writer (the fast_encode of _json.encode_basestring; see the
+// header).
+func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) int {
+	input_chars := PyUnicode_GET_LENGTH(asStr(pystr))
+	input := asStr(pystr).data // PyUnicode_DATA(pystr)
+	kind := PyUnicode_KIND(asStr(pystr))
+	maxchar := PyUnicode_MAX_CHAR_VALUE(asStr(pystr))
+
+	output_size := escape_size(ts, input, kind, input_chars)
+	if output_size < 0 {
+		return -1
+	}
+
+	if output_size == input_chars+2 {
+		/* No need to escape anything */
+		if PyUnicodeWriter_WriteChar(ts, writer, '"') < 0 {
+			return -1
+		}
+		// gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
+		// on str subclasses
+		if _PyUnicodeWriter_WriteStr(ts, writer, asStr(pystr)) < 0 {
+			return -1
+		}
+		return PyUnicodeWriter_WriteChar(ts, writer, '"')
+	}
+
+	rval := escape_unicode_and_size(ts, input, kind, maxchar, input_chars, output_size)
+	if rval.IsNULL() {
+		return -1
+	}
+
+	return _steal_accumulate(ts, writer, rval)
 }
 
 // ENCODE_OUTPUT is the macro of escape_unicode: it writes the JSON string
@@ -1360,8 +1476,10 @@ func encoder_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 		// PyMethodDef of the function compared with their entries of
 		// speedups_methods (see the header).
 		f := cast[PyCFunctionObject](s.encoder.O).mMl
-		if f == &speedups_methods[0] || f == &speedups_methods[1] {
-			s.fast_encode = f.MlMeth.(methO)
+		if f == &speedups_methods[0] { // py_encode_basestring_ascii
+			s.fast_encode = write_escaped_ascii
+		} else if f == &speedups_methods[1] { // py_encode_basestring
+			s.fast_encode = write_escaped_unicode
 		}
 	}
 
@@ -1525,23 +1643,27 @@ func encoder_encode_float(ts *ThreadState, s *PyEncoderObject, obj Value) Value 
 	return PyFloat_Type.TpRepr(ts, obj)
 }
 
-// encoder_encode_string returns the JSON text of the str obj, made by the
-// encoder.
-func encoder_encode_string(ts *ThreadState, s *PyEncoderObject, obj Value) Value {
+// encoder_write_string writes the JSON text of the str obj, made by the
+// encoder, to writer: C's encoder_encode_string and _steal_accumulate, as
+// CPython's main branch has them in one function (see the header).
+func encoder_write_string(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, obj Value) int {
 	/* Return the JSON representation of a string */
 	var encoded Value
 
 	if s.fast_encode != nil {
-		return s.fast_encode(ts, NULL, obj)
+		return s.fast_encode(ts, writer, obj)
 	}
 	encoded = PyObject_CallOneArg(ts, s.encoder, obj)
-	if !encoded.IsNULL() && !PyUnicode_Check(encoded) {
+	if encoded.IsNULL() {
+		return -1
+	}
+	if !PyUnicode_Check(encoded) {
 		PyErr_Format(ts, PyExc_TypeError,
 			"encoder() must return a string, not %.80s",
 			Py_TYPE(encoded).TpName)
-		return NULL
+		return -1
 	}
-	return encoded
+	return _steal_accumulate(ts, writer, encoded)
 }
 
 // _steal_accumulate writes stolen to writer.
@@ -1566,11 +1688,7 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 	} else if Is(obj, Py_False) {
 		return PyUnicodeWriter_WriteASCII(ts, writer, "false")
 	} else if PyUnicode_Check(obj) {
-		encoded := encoder_encode_string(ts, s, obj)
-		if encoded.IsNULL() {
-			return -1
-		}
-		return _steal_accumulate(ts, writer, encoded)
+		return encoder_write_string(ts, s, writer, obj)
 	} else if PyLong_Check(obj) {
 		if PyLong_CheckExact(obj) {
 			// Fast-path for exact integers
@@ -1651,7 +1769,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 	indent_level int, indent_cache Value,
 	item_separator Value) int {
 	var keystr Value
-	var encoded Value
+	var rv int
 
 	if PyUnicode_Check(key) {
 		keystr = key
@@ -1689,12 +1807,9 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 		}
 	}
 
-	encoded = encoder_encode_string(ts, s, keystr)
-	if encoded.IsNULL() {
-		return -1
-	}
+	rv = encoder_write_string(ts, s, writer, keystr)
 
-	if _steal_accumulate(ts, writer, encoded) < 0 {
+	if rv < 0 {
 		return -1
 	}
 	if PyUnicodeWriter_WriteStr(ts, writer, s.key_separator) < 0 {
