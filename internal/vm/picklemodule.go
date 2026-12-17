@@ -983,7 +983,15 @@ func _Pickler_Write(ts *ThreadState, self *PicklerObject, s []byte) int {
 		}
 		self.outputLen += FRAME_HEADER_SIZE
 	}
-	copy(buffer[self.outputLen:], s)
+	if dataLen < 8 {
+		/* This is faster than memcpy when the string is short. */
+		out := buffer[self.outputLen : self.outputLen+dataLen]
+		for i := range out {
+			out[i] = s[i]
+		}
+	} else {
+		copy(buffer[self.outputLen:], s)
+	}
 	self.outputLen += dataLen
 	return dataLen
 }
