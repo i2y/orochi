@@ -5232,7 +5232,7 @@ func local_timezone_from_timestamp(ts *ThreadState, timestamp time_t) Value {
 		return NULL
 	}
 	if hasZone {
-		nameo = PyUnicode_DecodeLocale(ts, zone, cstr("surrogateescape"))
+		nameo = time_decode_locale(ts, zone)
 		if nameo.IsNULL() {
 			return NULL
 		}
