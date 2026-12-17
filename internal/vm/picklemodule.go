@@ -5478,12 +5478,23 @@ func do_append(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int) i
 	list := self.stack.data[x-1]
 
 	if PyList_CheckExact(list) {
-		slice := Pdata_poplist(self.stack, x)
-		if slice == nil {
-			return -1
+		// slice = Pdata_poplist(self->stack, x);
+		// ret = PyList_SetSlice(list, list_len, list_len, slice);
+		// Py_DECREF(slice);
+		// orochi: the items go from the stack to the end of the list, as
+		// PyList_SetSlice puts there those of the list Pdata_poplist
+		// makes, which C frees at once, without making that list:
+		// list_resize grows the list as list_ass_slice does, and the stack
+		// drops the items whether it succeeds or not, as it does once
+		// Pdata_poplist has taken them.
+		a := asList(list)
+		listLen := len(a.ObItem)
+		ret := list_resize(ts, a, listLen+(length-x))
+		if ret == 0 {
+			copy(a.ObItem[listLen:], self.stack.data[x:])
 		}
-		listLen := PyList_GET_SIZE(asList(list))
-		return PyList_SetSlice(ts, list, listLen, listLen, slice.value())
+		Pdata_clear(self.stack, x)
+		return ret
 	} else {
 		var extendFunc Value
 		if PyObject_GetOptionalAttr(ts, list, _Py_ID.extend.value(), &extendFunc) < 0 {
