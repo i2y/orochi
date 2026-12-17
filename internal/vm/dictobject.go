@@ -35,7 +35,10 @@
 
 package vm
 
-import "math/bits"
+import (
+	"math/bits"
+	"weak"
+)
 
 /* The distribution includes a separate file, Objects/dictnotes.txt,
    describing explorations into dictionary design and optimization.
@@ -155,13 +158,85 @@ const (
 // the per-instruction global and builtin caches validate (DESIGN.md's
 // counterpart of CPython's dk_version). Replacing the value of a key
 // already present does not change it: such a replacement cannot make a
-// previously absent global name visible.
+// previously absent global name visible. maOwner is orochi's: it is set
+// on the dict of a type (typeDictOwner).
 type DictObject struct {
 	Object
 	/* Number of items in the dictionary */
 	maUsed    int
 	maVersion uint64
 	maKeys    *PyDictKeysObject
+	maOwner   *typeDictOwner
+}
+
+// typeDictOwner is what the dict of a type knows of the type. orochi: the
+// attribute caches borrow what they find in the dicts of types while the
+// type's version holds (inlineCache), so a change of such a dict by any
+// path (a dict reached through gc.get_referents or a __classdict__ cell,
+// _abc_init's pop, Go code) first ends the version that vouches for what
+// the change drops or shadows (typeDictWrite). CPython calls
+// PyType_Modified only where it changes the dict through the type, and its
+// caches keep stale borrowed values otherwise.
+type typeDictOwner struct {
+	// heap is the heap type of the dict: its version and those of its
+	// subclasses end before the change.
+	heap weak.Pointer[TypeObject]
+	// kept is set for an interpreter's dict of a static type
+	// (staticDictOf), whose version all the interpreters share: no
+	// interpreter may change it while others read it, so the version
+	// holds, and the dict instead keeps every value it held before a
+	// change. The caches then see the old values, as CPython's do after
+	// such a change, but never freed memory. Only this interpreter changes
+	// the dict, under its lock.
+	kept map[*Object]struct{}
+}
+
+// setHeapTypeDict makes mp the dict of the heap type t for typeDictWrite.
+func setHeapTypeDict(t *TypeObject, mp *DictObject) {
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		mp.maOwner = &typeDictOwner{heap: weak.Make(t)}
+	}
+}
+
+// typeDictWrite is called before every change of mp that adds, replaces
+// or removes a value, with no Python code between it and the change.
+func typeDictWrite(mp *DictObject) {
+	if mp.maOwner != nil {
+		typeDictChanged(mp)
+	}
+}
+
+// typeDictChanged is typeDictWrite for the dict of a type: what
+// type_modified_unlocked does for a heap type, before the change; for an
+// interpreter's dict of a static type, it keeps the values.
+func typeDictChanged(mp *DictObject) {
+	o := mp.maOwner
+	if o.kept != nil {
+		dk := mp.maKeys
+		for i := 0; i < dk.dkNentries; i++ {
+			if v := dk.dkEntries[i].meValue; v.O != nil {
+				o.kept[v.O] = struct{}{}
+			}
+		}
+		return
+	}
+	if t := o.heap.Value(); t != nil {
+		heapTypeModified(t)
+	}
+}
+
+// heapTypeModified is type_modified_unlocked for a heap type, which needs
+// no thread state: the subclasses of a heap type are heap types.
+func heapTypeModified(t *TypeObject) {
+	if t.TpVersionTag == 0 {
+		return
+	}
+	for _, r := range t.tpSubclasses {
+		if s := r.Value(); s != nil {
+			heapTypeModified(s)
+		}
+	}
+	t.TpVersionTag = 0 // 0 is not a valid version tag
 }
 
 // noteDictMutation records a key-set mutation of mp for the inline caches.
@@ -971,6 +1046,7 @@ func insertdict(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, valu
 	if ix == DKIX_ERROR {
 		goto Fail
 	}
+	typeDictWrite(mp)
 
 	if old_value.IsNULL() {
 		// insert_combined_dict() will convert from non DICT_KEYS_GENERAL table
@@ -1003,6 +1079,7 @@ Fail:
 // Same as insertdict but specialized for ma_keys == Py_EMPTY_KEYS.
 // Consumes key and value references.
 func insert_to_emptydict(mp *DictObject, key Value, hash Py_hash_t, value Value) int {
+	typeDictWrite(mp)
 	unicode := PyUnicode_CheckExact(key)
 	newkeys := new_keys_object(PyDict_LOG_MINSIZE, unicode)
 
@@ -1548,6 +1625,7 @@ func _PyDict_SetItem_KnownHash(ts *ThreadState, op, key, value Value, hash Py_ha
 }
 
 func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
+	typeDictWrite(mp)
 	hashpos := lookdict_index(mp.maKeys, hash, ix)
 
 	mp.maUsed--
@@ -1661,6 +1739,7 @@ func clear_lock_held(op Value) {
 	if oldkeys == Py_EMPTY_KEYS {
 		return
 	}
+	typeDictWrite(mp)
 	/* Empty the dict... */
 	// We don't inc ref empty keys because they're immortal
 	mp.maUsed = 0
@@ -2387,6 +2466,7 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
 				USABLE_FRACTION(DK_SIZE(okeys)/2) < other.maUsed) {
 			keys := clone_combined_dict_keys(other)
 
+			typeDictWrite(mp)
 			oldkeys := mp.maKeys
 			mp.maKeys = keys
 			mp.maUsed = other.maUsed
@@ -2834,6 +2914,7 @@ func dict_setdefault_ref_lock_held(ts *ThreadState, d, key, default_value Value,
 	if ix == DKIX_EMPTY {
 		value = default_value
 
+		typeDictWrite(mp)
 		// See comment to this function in insertdict.
 		if insert_combined_dict(ts, mp, hash, key, value) < 0 {
 			if result != nil {
@@ -3029,6 +3110,7 @@ func dict_popitem_impl(ts *ThreadState, self *DictObject) Value {
 	/* Pop last item */
 	var key, value Value
 	var hash Py_hash_t
+	typeDictWrite(self)
 	if DK_IS_UNICODE(self.maKeys) {
 		ep0 := DK_UNICODE_ENTRIES(self.maKeys)
 		i = self.maKeys.dkNentries - 1

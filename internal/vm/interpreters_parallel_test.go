@@ -359,3 +359,77 @@ func TestInterpretersInParallel(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// rawTypeDictWorkload changes the dicts of a heap class and of a static
+// type through gc.get_referents while it uses their caches.
+const rawTypeDictWorkload = `
+import gc
+def raw(t):
+    return [r for r in gc.get_referents(t.__dict__) if type(r) is dict][0]
+class B:
+    x = 'b'
+class C(B):
+    pass
+def get(o):
+    return o.x
+def bl(i):
+    return i.bit_length() + len(i.zz)
+di, db = raw(int), raw(B)
+for n in range(300):
+    di['zz'] = 'z' * (n % 7)
+    db['x'] = str(n)
+    assert get(C()) == str(n)
+    bl(n)
+    if n % 50 == 0:
+        del db['x']
+        gc.collect()
+        db['x'] = 'b'
+`
+
+// TestTypeDictRawWritesInParallel runs interpreters at once that change
+// their dicts of a static type and of heap classes, while others read the
+// static types: under -race it finds shared state that the changes write.
+func TestTypeDictRawWritesInParallel(t *testing.T) {
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			src := rawTypeDictWorkload
+			if g%2 == 1 {
+				src = parallelWorkload
+			}
+			if err := runIsolatedProgram(src); err != nil {
+				errs <- fmt.Errorf("interpreter %d: %v", g, err)
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+}
+
+// TestTypeDictRawWritesShareNothing checks that an interpreter that
+// changes its dicts of the static types changes no shared state.
+func TestTypeDictRawWritesShareNothing(t *testing.T) {
+	if os.Getenv("OROCHI_RAW_TYPE_DICT_CHILD") != "" {
+		initStaticTypes()
+		before := sharedStateSnapshot()
+		if err := runIsolatedProgram(rawTypeDictWorkload); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range diffSharedState(before, sharedStateSnapshot()) {
+			t.Errorf("changed shared state: %s", d)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTypeDictRawWritesShareNothing$", "-test.v")
+	cmd.Env = append(os.Environ(), "OROCHI_RAW_TYPE_DICT_CHILD=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestTypeDictRawWritesShareNothing") {
+		t.Fatalf("child: %v\n%s", err, out)
+	}
+}

@@ -118,7 +118,11 @@ func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
 	   ((PyHeapTypeObject *)type)->ht_slots is a tuple of strings,
 	   ((PyHeapTypeObject *)type)->ht_*name are strings.
 	*/
-	visitPointer(s, t.TpDict)
+	// orochi: the dict of the interpreter (lookup_tp_dict), never the
+	// template of a static type that all the interpreters share. Only heap
+	// types are traversed (_PyObject_IS_GC), as in CPython, and their dict
+	// is the type's.
+	visitPointer(s, lookup_tp_dict(s.ts, t))
 	visitPointer(s, t.TpMro)
 	visitPointer(s, t.TpBases)
 	visitPointer(s, t.TpBase)

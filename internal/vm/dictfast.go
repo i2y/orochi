@@ -111,6 +111,11 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKey
 // insertdict is _Py_dict_lookup, then insert_combined_dict with its
 // find_empty_slot, which probe the table three times through five calls.
 func dictSetFast(mp *DictObject, key, value Value) bool {
+	if mp.maOwner != nil {
+		// orochi: the dict of a type changes through insertdict
+		// (typeDictWrite).
+		return false
+	}
 	dk := mp.maKeys
 	var hash Py_hash_t
 	if key.O == smallIntObject {

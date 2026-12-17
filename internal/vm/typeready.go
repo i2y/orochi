@@ -353,6 +353,7 @@ func type_ready_set_bases(ts *ThreadState, t *TypeObject) int {
 func type_ready_set_dict(t *TypeObject) {
 	if t.TpDict == nil {
 		t.TpDict = newDict()
+		setHeapTypeDict(t, t.TpDict)
 	}
 }
 

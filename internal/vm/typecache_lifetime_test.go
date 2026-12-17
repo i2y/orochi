@@ -1,6 +1,9 @@
 package vm
 
-import "testing"
+import (
+	"runtime/debug"
+	"testing"
+)
 
 // The inline caches that a type version guards borrow the type and what
 // they found in its MRO (inlineCache), so a class that nothing else refers
@@ -297,9 +300,9 @@ print('class assignment', bad)
 
 // _abc._abc_init pops __abc_tpflags__ from the class dict after the
 // _abc_impl assignment, which a metaclass __setattr__ can follow with loads
-// of the attribute that fill a cache. orochi modifies the type with the pop,
-// so the load after it raises; CPython does not, and its borrowed cache
-// still returns the popped value.
+// of the attribute that fill a cache. The pop modifies the type in orochi
+// (typeDictWrite), so the load after it raises; CPython does not modify it,
+// and its borrowed cache still returns the popped value.
 func TestTypeCacheAbcTpflagsPopSameAsCPython(t *testing.T) {
 	checkSameAsCPythonExcept(t, map[string]struct{ got, reason string }{
 		"after not an intnot an intnot an int": {"after AttributeError", "CPython's cache keeps the value that _abc_init popped"},
@@ -323,4 +326,141 @@ try:
 except AttributeError as e:
     print('after AttributeError')
 `)
+}
+
+// A write to the dict of a class that gc.get_referents returns modifies the
+// class in orochi (typeDictWrite); CPython's caches keep the value that the
+// write replaced.
+func TestTypeCacheRawTypeDictWriteSameAsCPython(t *testing.T) {
+	checkSameAsCPythonExcept(t, map[string]struct{ got, reason string }{
+		"abcabcabcabcabc abcabcabcabcabc": {"5 5", "CPython's caches keep the replaced value of a dict changed without PyType_Modified"},
+	}, `import gc
+class C:
+    x = ''.join(['abc'] * 5)
+def get(c): return c.x
+for _ in range(20): get(C())
+d = [r for r in gc.get_referents(C.__dict__) if type(r) is dict][0]
+d['x'] = 5
+gc.collect()
+print(get(C()), C.x)
+`)
+}
+
+// Every way to change the dict of a heap type without the type ends the
+// type's version and its subclasses' before the change (typeDictWrite): the
+// dict methods, the store fast paths of a dict (exec with the dict as
+// globals, a function's globals, an instance whose __dict__ is the dict) and
+// the __classdict__ cell of a generic class. Run under a small GOGC, a
+// cache that kept a dropped value would read freed memory. CPython crashes
+// here (its caches keep the dropped values), so the output is orochi's.
+func TestTypeCacheRawTypeDictWritePaths(t *testing.T) {
+	src := `import gc
+def raw(C):
+    return [r for r in gc.get_referents(C.__dict__) if type(r) is dict][0]
+def mk(name):
+    return type(name, (), {'x': ''.join([name] * 3)})
+def get(c): return c.x
+def iget(o): return o.x
+def warm(C):
+    o = C()
+    for _ in range(30): get(C); iget(o)
+    return o
+out = []
+# 1 setitem through get_referents
+C = mk('a'); o = warm(C); d = raw(C); d['x'] = 1; gc.collect(); out.append((get(C), iget(o)))
+# 2 del / pop / popitem / clear / update / setdefault on a shadowing subclass
+for op in ('del', 'pop', 'popitem', 'clear', 'update', 'setdefault', 'ior'):
+    B = mk('b'); C = type('C', (B,), {}); o = warm(C)
+    dc = raw(C); db = raw(B)
+    if op == 'del': del db['x']
+    elif op == 'pop': db.pop('x')
+    elif op == 'popitem':
+        while db: db.popitem()
+    elif op == 'clear': db.clear()
+    elif op == 'update': dc.update(x=2)
+    elif op == 'setdefault': dc.setdefault('x', 3)
+    elif op == 'ior': dc |= {'x': 4}
+    gc.collect()
+    try: out.append((op, get(C), iget(o)))
+    except AttributeError: out.append((op, 'AttributeError'))
+# 3 exec with the type dict as globals
+C = mk('e'); o = warm(C); d = raw(C)
+code = compile("for i in range(40):\n    x = i\n", "<s>", "exec")
+exec(code, d); gc.collect(); out.append(('exec', get(C), iget(o)))
+def g():
+    global x
+    for i in range(40): x = i * 2
+g2 = type(g)(g.__code__, d)
+g2(); gc.collect(); out.append(('global', get(C), iget(o)))
+# 4 an instance whose __dict__ is the type dict
+C = mk('f'); o = warm(C)
+class H: pass
+h = H(); h.x = 0
+def seth(h, v): h.x = v
+for i in range(30): seth(h, i)
+h.__dict__ = raw(C)
+for i in range(30): seth(h, i + 100)
+gc.collect(); out.append(('inst', get(C), iget(o)))
+# 5 __classdict__ cell (PEP 695)
+class K[T]:
+    x = ''.join(['k'] * 3)
+    def m(self) -> T: pass
+o = warm(K)
+cell = [c for c in K.m.__annotate__.__closure__ if type(c.cell_contents) is dict][0]
+cell.cell_contents['x'] = 9; gc.collect(); out.append(('classdict', get(K), iget(o)))
+for x in out: print(x)
+`
+	defer debug.SetGCPercent(debug.SetGCPercent(5))
+	got, stderr, status := runOrochi(src)
+	want := `(1, 1)
+('del', 'AttributeError')
+('pop', 'AttributeError')
+('popitem', 'AttributeError')
+('clear', 'AttributeError')
+('update', 2, 2)
+('setdefault', 3, 3)
+('ior', 4, 4)
+('exec', 39, 39)
+('global', 78, 78)
+('inst', 129, 129)
+('classdict', 9, 9)
+`
+	if got != want || stderr != "" || status != 0 {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", status, stderr, lineDiff(got, want))
+	}
+}
+
+// An interpreter's dict of a static type keeps the values that a change
+// through gc.get_referents drops (typeDictOwner): the version of a static
+// type is the interpreters' and stays, so the caches of the type and of its
+// heap subclasses return the old value, as CPython's do, and the value
+// lives. CPython crashes here: the value its caches borrow is freed.
+func TestTypeCacheStaticTypeDictRawWrite(t *testing.T) {
+	src := `import gc, weakref
+d = [r for r in gc.get_referents(int.__dict__) if type(r) is dict][0]
+def old(self): return 'old'
+d['zz'] = old
+r = weakref.ref(old)
+class I(int): pass
+def f(i): return i.zz()
+def a(i): return i.zz
+for _ in range(50): f(5); f(I(5)); a(5); a(I(5))
+d['zz'] = lambda self: 'new'
+del old
+gc.collect()
+print(f(5), f(I(5)), a(5).__func__.__name__ if hasattr(a(5), '__func__') else a(5)(), r() is not None)
+print(int.zz(5), I.zz(5))
+del d['zz']
+gc.collect()
+print(f(5), f(I(5)), r() is not None)
+`
+	defer debug.SetGCPercent(debug.SetGCPercent(5))
+	got, stderr, status := runOrochi(src)
+	want := `old old old True
+new new
+old old True
+`
+	if got != want || stderr != "" || status != 0 {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", status, stderr, lineDiff(got, want))
+	}
 }

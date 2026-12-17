@@ -93,6 +93,8 @@ func staticDictOf(ts *ThreadState, t *TypeObject) *DictObject {
 			panic("orochi: cannot copy the dict of the static type " + t.TpName + ": " + formatExceptionForPanic(ts))
 		}
 	}
+	// orochi: changes of the copy keep what it held (typeDictOwner).
+	d.maOwner = &typeDictOwner{kept: map[*Object]struct{}{}}
 	ts.interp.staticDicts[t.staticIndex-1] = d
 	return d
 }

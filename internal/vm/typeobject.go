@@ -2492,6 +2492,7 @@ func type_new_init(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
 		return nil
 	}
 	t.TpDict = dict
+	setHeapTypeDict(t, dict)
 	t.HtSlots = ctx.slots
 	ctx.slots = nil
 	return t
@@ -2927,6 +2928,7 @@ func type_setattro(ts *ThreadState, self Value, name *StrObject, value Value) in
 		// readying
 		dict = newDict()
 		t.TpDict = dict
+		setHeapTypeDict(t, dict)
 	}
 	return type_update_dict(ts, t, dict, name, value)
 }

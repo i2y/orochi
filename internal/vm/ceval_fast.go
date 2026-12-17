@@ -830,7 +830,9 @@ eval:
 				// mp_ass_subscript is dict's (defaultdict, or a class that
 				// defines neither __setitem__ nor __delitem__) stores as
 				// dict_ass_sub does for it.
-				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) {
+				// orochi: the dict of a type changes through insertdict
+				// (typeDictWrite).
+				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) || asDict(container).maOwner != nil {
 					break
 				}
 				dk := asDict(container).maKeys
@@ -2134,7 +2136,7 @@ eval:
 							// instanceDictHintEntry, written out: Go inlines nothing
 							// that large into a function this large.
 							if l := tp.layout; l.dictOffset != 0 {
-								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
+								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
 										if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() {
 											ep.meValue = value

@@ -750,6 +750,24 @@ func instanceDictHintEntry(obj Value, l *layout, index int32, name Value) *PyDic
 	return nil
 }
 
+// instanceDictHintStoreEntry is instanceDictHintEntry for a store: nil
+// also when the instance dict is the dict of a type (an instance's __dict__
+// may be assigned any dict), which changes through insertdict
+// (typeDictWrite).
+func instanceDictHintStoreEntry(obj Value, l *layout, index int32, name Value) *PyDictKeyEntry {
+	if l.dictOffset == 0 {
+		return nil
+	}
+	if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
+		if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(index) < uint(dk.dkNentries) {
+			if ep := &dk.dkEntries[index]; Is(ep.meKey, name) && !ep.meValue.IsNULL() {
+				return ep
+			}
+		}
+	}
+	return nil
+}
+
 // instanceDictHint returns the index of the attribute name among the
 // entries of the exact dict of obj, for a cacheAttrDictHint or
 // cacheStoreDictHint (specialize_dict_access_hint); otherwise -1.
@@ -1372,7 +1390,7 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 		return slotStoreCacheHit(obj, value, c)
 	}
 	if c.kind == cacheStoreDictHint {
-		ep := instanceDictHintEntry(obj, Py_TYPE(obj).layout, c.index, name.value())
+		ep := instanceDictHintStoreEntry(obj, Py_TYPE(obj).layout, c.index, name.value())
 		if ep == nil || value.IsNULL() {
 			return false
 		}
@@ -1513,7 +1531,9 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 	if PyDict_SetItem(ts, mp.value(), name, value) != 0 {
 		return -1
 	}
-	if entry, ok := dictEntryForStr(ts, mp, name); ok {
+	// orochi: no store cache for the dict of a type (namespaces of exec),
+	// which changes through insertdict (typeDictWrite).
+	if entry, ok := dictEntryForStr(ts, mp, name); ok && mp.maOwner == nil {
 		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
 		c.version = 0

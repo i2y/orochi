@@ -249,7 +249,13 @@ This section follows Ekuma's approach where Go and Python allow it.
   does not trace, compared with the object at hand and made pointers again only once the
   guard holds. The guard proves them alive: the type is the one of the object at hand, version
   tags are never reused, and while a type keeps its version the dicts of its MRO keep the
-  value (a change of a base's dict resets the versions of its subclasses). So a class that
+  value (a change of a base's dict resets the versions of its subclasses). Every change of
+  the dict of a heap type, by any path (`gc.get_referents`, a `__classdict__` cell, Go code),
+  resets the versions first (`typeDictOwner`, `typeDictWrite`), where CPython resets them
+  only for changes through the type; the store fast paths leave such a dict to `insertdict`.
+  An interpreter's dict of a static type instead keeps every value it dropped, as all the
+  interpreters share the type's version: its caches may return an old value after such a
+  change, as CPython's do, but never freed memory. So a class that
   nothing else refers to dies at gc.collect() even after its attributes were read through a
   cache. Shapes stay strong references, as they refer to no class. The other caches (names,
   module attributes, calls) hold their objects in a side record (`cacheKeep`). `STORE_NAME`

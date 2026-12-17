@@ -486,15 +486,6 @@ func _abc__abc_init(ts *ThreadState, module, self Value) Value {
 		if PyDict_Pop(ts, dict.value(), _Py_ID.__abc_tpflags__.value(), &flags) < 0 {
 			return NULL
 		}
-		if !flags.IsNULL() {
-			// orochi: the attribute caches borrow what they found in the
-			// dict while the type's version holds (inlineCache), so the
-			// version must not outlive a value removed from it. CPython
-			// does not modify the type here, and a metaclass __setattr__
-			// that reads __abc_tpflags__ after the _abc_impl assignment
-			// above leaves its cache with the popped value.
-			PyType_Modified(ts, cls)
-		}
 		if flags.IsNULL() || !PyLong_CheckExact(flags) {
 			return Py_None
 		}
