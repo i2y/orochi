@@ -60,5 +60,46 @@ Sharing one process costs eight interpreters about 3% against eight separate pro
 - **Release the lock while Go waits.** A host function that blocks should call [`t.Detach`](go-python.md#go-code-that-blocks), so that the interpreter's other threads can run.
 - **Shared process state.** The working directory, the process environment, signals and Go's heap belong to the whole process. The [Go API reference](../go-api.md#process-wide-state) lists them.
 
-!!! info "Subinterpreters from Python"
-    CPython 3.14 lets Python code create interpreters itself, with `concurrent.interpreters` and `InterpreterPoolExecutor`. orochi already has the machinery underneath, and this Python interface is being finished: see the [roadmap](../project/roadmap.md).
+## From Python code
+
+Python code can start interpreters too, with the standard library of Python 3.14 ([PEP 734](https://peps.python.org/pep-0734/)). Each one has its own lock, so they run in parallel, like the interpreters that you open from Go.
+
+The easiest way is `InterpreterPoolExecutor`, which you use like `ThreadPoolExecutor`:
+
+```python
+from concurrent.futures import InterpreterPoolExecutor
+
+def count_primes(limit):
+    count = 0
+    for n in range(2, limit):
+        if all(n % d for d in range(2, int(n ** 0.5) + 1)):
+            count += 1
+    return count
+
+if __name__ == "__main__":
+    with InterpreterPoolExecutor(max_workers=4) as pool:
+        print(list(pool.map(count_primes, [100_000] * 4)))
+```
+
+For finer control, `concurrent.interpreters` makes an interpreter, runs code in it, and passes data through queues:
+
+```python
+from concurrent import interpreters
+
+interp = interpreters.create()
+interp.exec("print('hello from another interpreter')")
+
+queue = interpreters.create_queue()
+interp.prepare_main(queue=queue)
+interp.exec("queue.put(sum(range(1_000_000)))")
+print(queue.get())  # 499999500000
+
+interp.close()
+```
+
+The limits that you set from Go hold inside these interpreters too: the [sandbox](safety.md), the step budget, the cancellation of the Run, the memory limit and the audit hook.
+
+!!! note "Not there yet"
+    - The module `_interpchannels`, the channels between interpreters that CPython's own tests use. `concurrent.interpreters` works without it.
+    - Modules that your Go program defines (`Options.Modules`) cannot be imported in these interpreters, as CPython's single-phase extension modules cannot.
+    - An interpreter that the code drops without `close()` ends when Go's garbage collector reaches it, not at once.

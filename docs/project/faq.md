@@ -21,7 +21,7 @@ An empty process takes about 35 MB, against CPython's 15 MB. Part of that is the
 
 ## Does orochi have a GIL?
 
-Yes, one per interpreter, as CPython has. Threads of one interpreter take turns. Separate interpreters run in parallel. See [Interpreters in parallel](../guide/parallel.md).
+Yes, one per interpreter, as CPython has. Threads of one interpreter take turns. Separate interpreters run in parallel, whether your Go program opens them or Python code starts them with `concurrent.interpreters`. See [Interpreters in parallel](../guide/parallel.md).
 
 ## Is the sandbox enough for hostile code?
 
