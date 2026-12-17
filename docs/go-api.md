@@ -24,8 +24,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 17 ms, and
-  CPython's about 11 ms (medians of 60 interleaved runs, 2026-12-17). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 13 ms, and
+  CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-17). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution cannot be bounded yet.** DESIGN.md's goal is cancellation through a
   `context.Context` and budgets for memory, instructions and stack depth. Neither is implemented
   (see "Cancellation and budgets").
@@ -296,7 +296,7 @@ The intended design:
 - **Start-up.** The frozen modules are marshaled code generated at build time, as CPython's are,
   and a test fails when the generated code no longer matches the compiler (`go generate
   ./internal/frozen` regenerates it). This removes the per-start compilation: `-c pass` took 109.5 ms when the
-  frozen modules were compiled from source at every start, and takes about 17 ms now
+  frozen modules were compiled from source at every start, and takes about 13 ms now
   (2026-12-17).
 
 ## Limitations

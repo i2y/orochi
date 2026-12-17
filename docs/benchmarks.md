@@ -58,7 +58,8 @@ implementations do the same work: the loop count doubles until a timed call
 takes 0.2 s, then one warm-up and five timed values, of which it takes the
 median. Each benchmark runs three times per implementation, alternating, one
 process at a time, and its time is the median of the three. The machine was
-otherwise idle.
+otherwise idle. The two start-up rows (`python_startup`, `python_startup_no_site`)
+were run again later the same day, after changes that shortened the start-up.
 
 The groups are by where a program spends its time:
 
@@ -72,7 +73,7 @@ The groups are by where a program spends its time:
 
 Of the 99 benchmarks selected, 92 ran on both implementations. The geometric
 mean of the 92 is 1.39, of the 84 that run the same code on both (all but the
-last group) 1.34, and of the 68 that run Python code (the first three groups)
+last group) 1.33, and of the 68 that run Python code (the first three groups)
 1.25. Of the 7 that failed, two need a C extension (`dask` psutil, `fastapi`
 pydantic_core), one `_ctypes` (`xdsl`), one a dependency that could not be
 installed (`crypto_pyaes`), and `gc_collect` relies on CPython's collection of
@@ -84,14 +85,14 @@ Every benchmark by group:
 - asyncio: `async_tree_cpu_io_mixed` 0.90, `async_tree_cpu_io_mixed_tg` 0.93, `async_tree_io_tg` 0.95, `async_tree_eager_io_tg` 0.98, `async_tree_eager_cpu_io_mixed_tg` 1.00, `async_tree_io` 1.02, `async_tree_memoization_tg` 1.02, `async_tree_eager_io` 1.03, `async_tree_memoization` 1.06, `async_tree_eager_cpu_io_mixed` 1.07, `async_tree_eager_memoization_tg` 1.11, `async_tree_tg` 1.16, `async_tree` 1.16, `async_tree_eager_tg` 1.25, `async_tree_eager_memoization` 1.34, `asyncio_websockets` 1.37, `asyncio_tcp` 1.65, `async_generators` 1.86, `async_tree_eager` 1.96
 - Python applications and libraries: `networkx_k_core` 1.17, `tomli_loads` 1.24, `concurrent_imap` 1.25, `sqlglot_v2_parse` 1.26, `sqlglot_v2_transpile` 1.28, `html5lib` 1.31, `argparse_subparsers` 1.31, `pathlib` 1.34, `pprint` 1.35, `networkx` 1.36, `django_template` 1.40, `networkx_connected_components` 1.46, `docutils` 1.47, `sqlglot_v2_optimize` 1.49, `argparse` 1.50, `sqlglot_v2` 1.52, `chameleon` 1.55, `regex_compile` 1.60, `2to3` 1.68, `genshi` 1.68, `sympy` 1.70, `dulwich_log` 1.80, `deepcopy` 1.84, `typing_runtime_protocols` 1.94, `logging` 1.96
 - Work in CPython's C modules and the collector: `base64` 1.19, `json_dumps` 1.36, `regex_dna` 1.42, `json_loads` 1.80, `regex_effbot` 1.81, `pickle_list` 1.84, `pickle` 1.86, `gc_traversal` 1.88, `regex_v8` 2.01, `unpickle` 2.04, `unpickle_list` 2.09, `pickle_dict` 2.19, `telco` 2.29, `sqlite_synth` 3.19
-- Start-up: `python_startup` 1.26, `python_startup_no_site` 1.66
+- Start-up: `python_startup` 1.03, `python_startup_no_site` 1.28
 - Different code on the two sides: `yaml` 1.15, `mako` 1.35, `sphinx` 1.49, `tornado_http` 1.68, `asyncio_tcp_ssl` 1.78, `sqlalchemy_declarative` 2.30, `xml_etree` 3.52, `coverage` 7.62
 
 ## Start-up and memory
 
-`orochi -I -S -c pass` takes about 17 ms, against 11 ms for CPython (medians
+`orochi -I -S -c pass` takes about 13 ms, against 12 ms for CPython (medians
 of 60 interleaved runs, 2026-12-17). An empty orochi process (`-c pass`)
-peaks at about 38 MB of resident memory, against 15 MB for CPython (medians of
+peaks at about 35 MB of resident memory, against 15 MB for CPython (medians of
 10 runs, the same day).
 
 The `orochi` command sets `GOGC=500` when the environment does not set

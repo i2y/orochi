@@ -124,10 +124,10 @@
 <circle cx="599.0" cy="274.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
 <line x1="24" y1="284.0" x2="736" y2="284.0" stroke="#e7e7e7" stroke-width="1"/>
 <text x="238.0" y="305.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Start-up</text>
-<text x="238.0" y="320.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">2 benchmarks · mean 1.44</text>
-<line x1="490.9" y1="290.0" x2="490.9" y2="324.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
-<circle cx="472.0" cy="307.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
-<circle cx="509.9" cy="298.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<text x="238.0" y="320.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">2 benchmarks · mean 1.15</text>
+<line x1="459.8" y1="290.0" x2="459.8" y2="324.0" stroke="#191919" stroke-width="2.5" stroke-linecap="round"/>
+<circle cx="444.8" cy="307.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
+<circle cx="474.8" cy="298.0" r="4" fill="#ec4647" stroke="#ffffff" stroke-width="2"/>
 <line x1="24" y1="330.0" x2="736" y2="330.0" stroke="#e7e7e7" stroke-width="1"/>
 <text x="238.0" y="351.0" font-size="12" fill="#191919" text-anchor="end" font-weight="400">Different code on the two sides</text>
 <text x="238.0" y="366.0" font-size="11.5" fill="#666666" text-anchor="end" font-weight="400">8 benchmarks · mean 2.13</text>

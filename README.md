@@ -72,7 +72,7 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.17, Python applications and libraries 1.48, work in C modules 1.87, start-up 1.44, different code on the two sides 2.13. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.17, Python applications and libraries 1.48, work in C modules 1.87, start-up 1.15, different code on the two sides 2.13. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 Each value is orochi's time divided by CPython 3.14.6's on the same machine.
@@ -85,7 +85,7 @@ Lower is faster: below 1, orochi is faster than CPython.
   time, asyncio programs at 1.17, Python applications and libraries at 1.48,
   and programs whose work is in CPython's C modules (Go translations in
   orochi) at 1.87. Over the 84 benchmarks that run the same code on both, the
-  geometric mean is 1.34. The eight in the last group run different code on
+  geometric mean is 1.33. The eight in the last group run different code on
   the two sides, such as C extensions that only CPython loads.
 
 <picture>
@@ -98,8 +98,8 @@ Lower is faster: below 1, orochi is faster than CPython.
   times the work of one with two, 3.62 times with four and 7.00 times with
   eight. Separate processes do 1.99, 3.74 and 7.30 times, so sharing a
   process costs eight interpreters 3%.
-- **Start-up and memory**: `orochi -I -S -c pass` takes about 17 ms, against
-  11 ms, and an empty process about 38 MB of memory, against 15 MB. The
+- **Start-up and memory**: `orochi -I -S -c pass` takes about 13 ms, against
+  12 ms, and an empty process about 35 MB of memory, against 15 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
 - **Slowest operations**: calls with `**kwargs` (about 3x), comprehensions of
