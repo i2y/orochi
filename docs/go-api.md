@@ -282,6 +282,19 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   function returned when `ctx` was done but the interrupt was never raised.
 - The interpreter stays usable: a later Run with another context runs normally.
 
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+defer cancel()
+err := interp.Exec(ctx, src)
+var exc *orochi.Exception
+switch {
+case errors.Is(err, context.DeadlineExceeded):
+    // The code ran out of time; errors.As(err, &exc) gives the KeyboardInterrupt and its traceback.
+case errors.As(err, &exc):
+    // The code raised exc.
+}
+```
+
 What it does not interrupt:
 
 - Go code: a host function, the function of `Thread.Detach`, a read from the `io.Reader` given as
@@ -320,6 +333,20 @@ and those that Python code raises with `sys.audit`.
   for one, or a `RuntimeError` with the message of another error. The hooks of
   `sys.addaudithook` are not called then.
 - It may run Python code through its `Thread`; the events of that code call it again.
+
+```go
+opts.Audit = func(t *orochi.Thread, event string, args []orochi.Object) error {
+    switch event {
+    case "socket.connect", "subprocess.Popen", "os.system":
+        permissionError, err := t.Eval("PermissionError")
+        if err != nil {
+            return err
+        }
+        return t.Raise(permissionError, event+" is not allowed")
+    }
+    return nil
+}
+```
 
 It lets a host log what the code it runs does, and deny it: writing files, reaching the network,
 starting processes. It is not a sandbox by itself: CPython raises no event for some operations,
