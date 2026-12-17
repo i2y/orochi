@@ -63,9 +63,12 @@ func (t *Thread) Context() context.Context {
 // wraps ErrMaxSteps (see Options.MaxSteps). 0 removes the budget, which
 // Options.MaxSteps sets at the start of each Run. A budget that ran out
 // cannot be renewed: the Run stays cancelled, as with a ctx that is done.
-// It panics if n is negative. On the Thread of a host function that a
-// thread started by Python code calls, which belongs to no Run, it does
-// nothing: those threads take no steps.
+// It panics if n is negative. On the Thread of a host function that the
+// Run's code calls in a subinterpreter that it made (concurrent.interpreters),
+// it sets the budget of the Run, whose steps in the subinterpreter count
+// against it. On the Thread of a host function that a thread started by
+// Python code calls, which belongs to no Run, it does nothing: those
+// threads take no steps.
 func (t *Thread) SetMaxSteps(n int64) {
 	t.check()
 	if n < 0 {

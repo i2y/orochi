@@ -475,6 +475,12 @@ type ThreadState struct {
 	ctx         context.Context
 	cancel      *ThreadCancel
 	cancelGrace time.Duration
+	// runHome is the thread state of the Run of the thread when the thread
+	// attached this one in its place, in another interpreter
+	// (cancel_handover), and nil for the Run's own: the home of a
+	// cancellation that this one makes (cancel_new), to which it goes
+	// back (cancel_return).
+	runHome *ThreadState
 	// cancelExc is the interrupt of the cancellation that the thread state
 	// raised, a KeyboardInterrupt of its interpreter (cancel.go).
 	cancelExc Value

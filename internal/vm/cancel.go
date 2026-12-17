@@ -137,8 +137,17 @@ func PyThreadState_Cancellation(ts *ThreadState) *ThreadCancel {
 
 // cancel_new makes the cancellation of the Run of ts, which the end of its
 // context starts when the context can be done.
+//
+// ts holds the cancellation; its home is the Run's thread state, which is
+// another one when ts is a thread state that the thread of the Run attached
+// in its place (a step budget that a host function called in a
+// subinterpreter sets, Thread.SetMaxSteps).
 func cancel_new(ts *ThreadState) *ThreadCancel {
-	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts, home: ts}
+	home := ts
+	if ts.runHome != nil {
+		home = ts.runHome
+	}
+	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts, home: home}
 	c.hub.init(ts)
 	ts.cancel = c
 	if ts.ctx.Done() != nil {
@@ -329,6 +338,15 @@ func cancel_handover(from, to *ThreadState) {
 	if from.ctx != nil {
 		to.ctx = from.ctx
 		to.cancelGrace = from.cancelGrace
+		home := from.runHome
+		if home == nil {
+			home = from
+		}
+		if to == home {
+			to.runHome = nil
+		} else {
+			to.runHome = home
+		}
 	}
 	c := from.cancel
 	if c == nil || to.cancel != nil {
