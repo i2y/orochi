@@ -628,7 +628,8 @@ This section follows Ekuma's approach where Go and Python allow it.
 - One thread runs Python code of an interpreter at a time (a GIL with an eval breaker). The
   source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
   `concurrent.interpreters` (PEP 734): the Go embedding API opens interpreters that run in
-  parallel (see below); Python code cannot make them yet.
+  parallel (see below), and Python code makes subinterpreters with GILs of their own
+  (`_interpreters`, `_interpqueues`; `_interpchannels` is not implemented).
 - A build tag that checks bytecode generation and execution, as Ekuma's `ekumavalidate` does, is
   not implemented.
 - Lifetimes: a register keeps its value until it is overwritten or the frame ends, where
@@ -1235,8 +1236,9 @@ is outside it.
   that its configuration is copied from (the caller's, or the main interpreter's when the caller
   runs none): it takes a use of it (`Sandbox.Retain`) before its first Python code and ends it
   when it is deleted (`PyInterpreterState_Delete`), and so shares its table of descriptors, as
-  the interpreters share the process's descriptors. Python code cannot make interpreters yet;
-  when `_interpreters` lands, the classification test must classify the new module.
+  the interpreters share the process's descriptors. The interpreters that Python code makes
+  (`_interpreters`) are such subinterpreters, and the classification test classifies
+  `_interpreters` and `_interpqueues`.
 - **Completeness.** `TestSandboxClasses` (`sandbox_classes_test.go`) lists every function and
   method of the built-in modules and their types in an interpreter, and fails for one without a
   class in its table; for each function of a checked class it calls it in a sandbox and expects

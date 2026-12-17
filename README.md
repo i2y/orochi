@@ -493,8 +493,8 @@ These modules of CPython 3.14 are not available:
 - `tkinter`
 - `tracemalloc` (`_tracemalloc`)
 - `cProfile` (`_lsprof`); `profile` works
-- the subinterpreter modules (`_interpreters`, `_interpqueues`,
-  `_interpchannels`)
+- `_interpchannels`, the channels between interpreters that CPython's tests
+  use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
 - `compression.zstd` (`_zstd`)
 - `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`, `_remote_debugging`
 - `_locale`: `locale` falls back to its C-locale emulation
@@ -680,9 +680,9 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   be in the Go API and in the `orochi` command, for tools that call it.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
-  stand for this direction: interpreters made with `New` run in parallel
-  today, but each takes milliseconds to start, and Python code cannot make
-  interpreters yet (`concurrent.interpreters`).
+  stand for this direction: interpreters made with `New`, and those that
+  Python code makes with `concurrent.interpreters`, run in parallel today,
+  but each takes milliseconds to start.
 - **Platforms.** Running the test suites on Windows, and adding Windows and
   linux/arm64 to continuous integration.
 - **Python 3.15.** orochi moves to CPython 3.15 once code that targets it is

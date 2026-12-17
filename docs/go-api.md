@@ -9,13 +9,16 @@ functions and modules, `Detach`, the options), the cancellation of running code 
 `Run`, the step budget of a Run (`Options.MaxSteps`), the memory limit of the process
 (`SetMemoryLimit`), the audit hook of the embedder
 (`Options.Audit`), the precompiled frozen modules, the
-embedded standard library (package `stdlib`) and the single-binary `orochi` command.
+embedded standard library (package `stdlib`), the single-binary `orochi` command, and the
+interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
+`concurrent.futures.InterpreterPoolExecutor`; see "Limitations").
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
 - The budget of stack depth, `MaxDepth`: `Options` has no such field. Memory has a limit for the
   whole process (`SetMemoryLimit`), not one for each interpreter.
-- Interpreters made from Python code: `concurrent.interpreters` (PEP 734) and its modules.
+- The module `_interpchannels` (the channels between interpreters that CPython's tests use);
+  `concurrent.interpreters` works without it.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
 
@@ -688,9 +691,17 @@ exceptions the code can handle.
 
 ## Limitations
 
-- Python code cannot make interpreters: the modules `_interpreters`, `_interpqueues` and
-  `_interpchannels`, and so `concurrent.interpreters` (PEP 734), are not implemented. A Go program
-  makes them with `New`, and each has its own GIL, as PEP 684's interpreters do.
+- Interpreters that Python code makes: `concurrent.interpreters` (PEP 734) and
+  `concurrent.futures.InterpreterPoolExecutor` work, on the modules `_interpreters` and
+  `_interpqueues`; `_interpchannels` is not implemented. Each interpreter that
+  `interpreters.create()` makes has its own GIL, as PEP 684's do, and shares the sandbox of the
+  interpreter that makes it. The steps that the thread of a Run takes in them count against the
+  Run's budget, and the Run's cancellation interrupts them. The host modules (`Options.Modules`)
+  load only in the subinterpreters that share the main interpreter's GIL (the legacy config,
+  `_interpreters.create('legacy')`), as CPython's single-phase modules do. An interpreter whose
+  last `Interpreter` object the code drops ends when Go's collector finalizes that object, not at
+  once as in CPython (see "Finalization" in DESIGN.md). As in CPython 3.14.6, `Interpreter.exec`
+  does not report a `MemoryError` that the code leaves unhandled.
 - No budget of stack depth and no memory budget for each interpreter, and Go code is neither
   interrupted by a cancellation nor counted by the step budget (see "Cancellation and budgets").
 - No sandbox on Windows: `New` fails there when `Options.Sandbox` is set.
