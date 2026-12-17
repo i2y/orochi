@@ -96,6 +96,9 @@ var sandboxClassTable = map[string]sbEntry{
 	// The state of the interpreter: tracing, recursion limit, audit hooks,
 	// threads, names of threads, interrupt_main (its own signal handlers).
 	"sys": {class: sbPure}, "_thread": {class: sbPure},
+	// Subinterpreters, which share the sandbox of the interpreter that
+	// makes them (docs/go-api.md).
+	"_interpreters": {class: sbPure},
 
 	// builtins: open is _io.open; input and print use sys.stdin and
 	// sys.stdout; __import__ reads through the checked functions.

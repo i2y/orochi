@@ -1316,6 +1316,11 @@ func _PyXI_NewExcInfo(ts *ThreadState, exc Value) *_PyXI_excinfo {
 
 // _PyXI_FreeExcInfo clears info.
 func _PyXI_FreeExcInfo(info *_PyXI_excinfo) {
+	// orochi: C clears through a NULL info, which capture_exception passes
+	// when _PyXI_NewExcInfo failed.
+	if info == nil {
+		return
+	}
 	_PyXI_excinfo_clear(info)
 }
 
