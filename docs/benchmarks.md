@@ -16,7 +16,7 @@ faster, and below 1 orochi is faster than CPython. Means are geometric.
 
 ## bench/
 
-The 21 programs of [`bench/`](../bench) are small and CPU-bound, the kind of
+The 21 programs of [`bench/`](https://github.com/i2y/orochi/tree/main/bench) are small and CPU-bound, the kind of
 program the interpreter loop was tuned on. Each times its own work with
 `time.perf_counter()` and prints the milliseconds, so start-up is not counted.
 `go run ./scripts/benchrunner -n 9` runs every program nine times on each
@@ -101,7 +101,7 @@ allocate much run faster for it, at the cost of memory.
 
 ## Interpreters in parallel
 
-[`scripts/interpscale`](../scripts/interpscale/main.go) measures how the work
+[`scripts/interpscale`](https://github.com/i2y/orochi/blob/main/scripts/interpscale/main.go) measures how the work
 grows with the number of interpreters that run at once in one process. It makes
 N interpreters with `orochi.New` and the embedded standard library, and each
 evaluates the same function, a loop of integer arithmetic (`f(6000000)`), on
