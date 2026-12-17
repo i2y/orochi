@@ -26,10 +26,29 @@ func hasKwUnpack(xs []ast.KeywordTy) bool {
 	return false
 }
 
+// validateKeywords translates codegen_validate_keywords: a keyword argument
+// that an earlier one of the call names is an error at the later one.
+func (c *compiler) validateKeywords(keywords []ast.KeywordTy) *pyerr.Exception {
+	for i, key := range keywords {
+		if key.Arg == "" {
+			continue
+		}
+		for _, other := range keywords[i+1:] {
+			if other.Arg != "" && key.Arg == other.Arg {
+				return c.error(LOC(other), "keyword argument repeated: %s", key.Arg)
+			}
+		}
+	}
+	return nil
+}
+
 // codegenCall translates codegen_call_helper. orochi: the operand run is a
 // contiguous run of registers beginning at the callable, as OpCall requires;
 // CPython's PUSH_NULL / method-or-self pair occupies B and B+1.
 func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
+	if ex := c.validateKeywords(x.Keywords); ex != nil {
+		return ex
+	}
 	if hasStarred(x.Args) || hasKwUnpack(x.Keywords) {
 		return c.codegenCallEx(x, dst)
 	}

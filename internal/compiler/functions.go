@@ -627,6 +627,9 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	call := c.u.regs.allocRun(4)
 	c.u.seq.emit(loc, bytecode.OpMove, 0, call, build, 0)
 	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+1, 0, 0)
+	if ex := c.validateKeywords(x.Keywords); ex != nil {
+		return ex
+	}
 	star := false
 	for _, xb := range x.Bases {
 		if _, ok := xb.(*ast.Starred); ok {

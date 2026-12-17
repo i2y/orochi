@@ -140,8 +140,8 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
 				}
 				if pos < end {
 					name := s[start:pos]
-					pos++
 					if name != "" {
+						pos++
 						if r, ok := pyunicode.LookupName(name, false); ok {
 							one(r)
 							continue

@@ -1301,3 +1301,34 @@ for src in ["f'\\{3}'", "f'a\\{3}b'", "f'\\z{3}'", "f'\\z'", "f'a\\n{3}\\q'",
         print('  error', e)
 `)
 }
+
+// TestCompileStaticErrors: compile() raises the SyntaxErrors of the code
+// generator for a keyword argument that a call or a class statement repeats
+// and for a star-unpacking assignment with 256 or more targets before the
+// starred one (orochi compiled the first, and made invalid bytecode of the
+// second), and the position in the message of a malformed \N{} escape ends
+// at the closing brace.
+func TestCompileStaticErrors(t *testing.T) {
+	checkSameAsCPython(t, `def t(src):
+    try:
+        compile(src, 'x', 'exec')
+        print('ok')
+    except SyntaxError as e:
+        print(e.msg, e.lineno, e.offset, e.end_lineno, e.end_offset)
+t('f(x=1, x=2)')
+t('f(a, x=1, y=2, x=3, y=4)')
+t('f(x=1, **k, x=2)')
+t('f(*a, x=1, x=2)')
+t('x.m(y=1,\n    y=2)')
+t('class A(x=1, x=2): pass')
+t('class A(*b, x=1, x=2): pass')
+t('f(x=1, y=2, **k)')
+for n in (255, 256, 300):
+    t('(' + 'a,' * n + ' *d) = x')
+    t('(*d, ' + 'a,' * n + ') = x')
+t('for (' + 'a,' * 256 + ' *d) in x: pass')
+t('[0 for (' + 'a,' * 256 + ' *d) in x]')
+for src in ["'\\N{}'", "'\\N{'", "'\\N'", "'\\N{zz}'", "'\\Nx'", "'ab\\N{}cd'", "u'''\\N{}'''", "'\\N{LATIN SMALL LETTER A}'"]:
+    t(src)
+`)
+}

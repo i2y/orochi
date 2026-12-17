@@ -3,6 +3,8 @@
 package compiler
 
 import (
+	"math"
+
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
@@ -470,7 +472,7 @@ func (c *compiler) codegenUnpack(elts []ast.ExprTy, loc location, value int32) *
 		}
 		return nil
 	}
-	if n-1 >= 65535 {
+	if star >= 1<<8 || n-star-1 >= math.MaxInt32>>8 {
 		return c.error(loc, "too many expressions in star-unpacking assignment")
 	}
 	base := c.u.regs.allocRun(n)
