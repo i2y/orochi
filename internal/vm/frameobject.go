@@ -24,6 +24,7 @@ package vm
 
 import (
 	"math"
+	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -1067,7 +1068,10 @@ func jumpRegisterState(code *PyCodeObject, frame *_PyInterpreterFrame, liveIn []
 			targetSigs = jumpFirstUseSignatures(code, instrs, target, live)
 		}
 		sig := targetSigs[int32(r)]
-		if v := frame.localsplus[r]; !v.IsNULL() && jumpCopyValueCompatible(v, sig) {
+		// Only a register live at the source holds a value of the source's
+		// state: the others hold what an earlier temporary left there,
+		// which the register compactor may give to another value.
+		if v := frame.localsplus[r]; !v.IsNULL() && jumpBitSet(sourceLive, r) && jumpCopyValueCompatible(v, sig) {
 			continue
 		}
 		src, ok := jumpCopyForMissing(code, frame, sourceLive, sourceSigs, int32(r), sig)
@@ -1280,14 +1284,55 @@ func jumpIncompatibleMessage(code *PyCodeObject, instrs []bytecode.Instr, reach 
 		return "can't jump into an 'except' block as there's no exception"
 	}
 	for _, h := range code.coExceptiontable {
-		if missing == h.Reg {
+		if missing == h.Reg && jumpHandlerValueReaches(code, instrs, h.Target, missing, target) {
 			return "can't jump into an 'except' block as there's no exception"
 		}
-		if h.Lasti && missing == h.Reg+1 {
+		if h.Lasti && missing == h.Reg+1 && jumpHandlerValueReaches(code, instrs, h.Target, missing, target) {
 			return "can't jump into a re-raising block as there's no location"
 		}
 	}
 	return "incompatible stacks"
+}
+
+// jumpHandlerValueReaches reports whether the value that the edge into the
+// handler at entry writes to the register r (the exception, or the location
+// to re-raise at) is what r holds at target: whether a path from entry
+// reaches target without writing r. The register compactor gives a
+// handler's entry registers to the body's temporaries too, such as the
+// bound exit of a with, so the register alone does not tell CPython's kind
+// of the value that the target lacks.
+func jumpHandlerValueReaches(code *PyCodeObject, instrs []bytecode.Instr, entry int32, r int32, target int) bool {
+	if entry < 0 || int(entry) >= len(instrs) || target < 0 || target >= len(instrs) {
+		return false
+	}
+	view := &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize}
+	seen := make([]bool, len(instrs))
+	seen[entry] = true
+	queue := []int{int(entry)}
+	for len(queue) != 0 {
+		pc := queue[0]
+		queue = queue[1:]
+		if pc == target {
+			return true
+		}
+		_, writes := bytecode.RegEffects(view, instrs[pc])
+		if slices.Contains(writes, r) {
+			continue
+		}
+		next := jumpNormalSuccessors(instrs, pc)
+		for _, h := range code.coExceptiontable {
+			if int(h.Start) <= pc && pc < int(h.End) && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
+				next = append(next, int(h.Target))
+			}
+		}
+		for _, x := range next {
+			if x >= 0 && x < len(instrs) && !seen[x] {
+				seen[x] = true
+				queue = append(queue, x)
+			}
+		}
+	}
+	return false
 }
 
 // frame_is_suspended reports whether frame is the frame of a suspended

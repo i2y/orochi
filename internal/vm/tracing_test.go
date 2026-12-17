@@ -209,6 +209,69 @@ print(out)
 `)
 }
 
+// Jumps into a with block and into an except block give CPython's
+// messages and leave the frame as it was, in a function and in a
+// generator, whose handler entry registers the register compactor gives to
+// the body's temporaries too. A register that the target reads but that is
+// not live at the source holds a stale value, which the jump must not take
+// for the target's.
+func TestTraceJumpIntoWithAndExceptMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+class CM:
+    def __init__(self, out, n):
+        self.out, self.n = out, n
+    def __enter__(self):
+        self.out.append(self.n)
+    def __exit__(self, *a):
+        self.out.append(-self.n)
+
+def f(out):
+    out.append(1)
+    with CM(out, 2):
+        out.append(3)
+    try:
+        out.append(5)
+    except Exception:
+        out.append(7)
+    out.append(8)
+
+def g(out):
+    out.append(1)
+    with CM(out, 2):
+        yield 3
+    try:
+        yield 5
+    except Exception:
+        out.append(7)
+    yield 8
+
+for func in (f, g):
+    firstline = func.__code__.co_firstlineno
+    for start, to in ((1, 3), (1, 7), (8, 3), (8, 7), (5, 7)):
+        msg = []
+        def tracer(frame, event, arg):
+            if frame.f_code is func.__code__ and event == 'line' and frame.f_lineno == firstline + start and not msg:
+                try:
+                    frame.f_lineno = firstline + to
+                except ValueError as e:
+                    msg.append(str(e))
+                else:
+                    msg.append('jumped')
+            return tracer
+        out = []
+        sys.settrace(tracer)
+        try:
+            r = func(out)
+            if func is g:
+                r = list(r)
+        finally:
+            sys.settrace(None)
+        print(func.__name__, start, to, msg, out, r)
+`)
+}
+
 // A trace function raising propagates its exception, as CPython does.
 func TestTraceRaisingTracerMatchCPython(t *testing.T) {
 	checkSameAsCPython(t, `
