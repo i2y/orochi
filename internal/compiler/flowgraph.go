@@ -724,39 +724,59 @@ func foldIdentityNoneJumps(instrs []bytecode.Instr, positions []bytecode.Positio
 	return nopOutInstructions(instrs, positions, handlers, remove)
 }
 
+// exitDuplicator holds what duplicateExitBlocksWithoutLineno needs while it
+// appends copies: the blocks of the original code, split once, and the
+// instructions and positions with the copies appended.
+//
+// Retargeting a jump to a copy changes only that jump's operand and adds
+// leaders at or beyond the original length, so the split of the original code
+// stays valid for the walk over trampolines: a trampoline ends in a jump, which
+// always ends its block, and a block that a retargeted jump stopped
+// delimiting could only have been merged into a block that is no trampoline.
+type exitDuplicator struct {
+	n       int
+	blocks  []lineBlock
+	blockAt []int
+	outI    []bytecode.Instr
+	outP    []bytecode.Position
+	seen    []int
+}
+
 // resolveNoLineJumpTrampoline follows a chain of blocks that contain only
 // NO_LOCATION jumps and NOPs. The structured-statement compiler creates such
 // trampolines at the end of nested if/try blocks; CPython's CFG duplication
 // sees through them when it assigns the predecessor line of a shared exit.
-func resolveNoLineJumpTrampoline(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, pc int) int {
-	blocks := splitLineBlocks(instrs, handlers)
-	blockAt := make([]int, len(instrs))
-	for bi, b := range blocks {
-		for at := b.start; at < b.end; at++ {
-			blockAt[at] = bi
-		}
-	}
-	seen := make(map[int]bool)
-	for pc >= 0 && pc < len(instrs) && !seen[pc] {
-		seen[pc] = true
-		b := blocks[blockAt[pc]]
-		trampoline := true
-		for at := b.start; at < b.end; at++ {
-			op := instrs[at].Op
-			if positions[at].Line >= 0 || (op != bytecode.OpNop && op != bytecode.OpJump && op != bytecode.OpJumpBackward) {
-				trampoline = false
-				break
+// A pc in a copy, which is never a trampoline, is returned as it is.
+func (d *exitDuplicator) resolveNoLineJumpTrampoline(pc int) int {
+	d.seen = d.seen[:0]
+walk:
+	for pc >= 0 && pc < d.n {
+		for _, s := range d.seen {
+			if s == pc {
+				break walk
 			}
 		}
-		last := instrs[b.end-1]
+		d.seen = append(d.seen, pc)
+		b := d.blocks[d.blockAt[pc]]
+		for at := b.start; at < b.end; at++ {
+			op := d.outI[at].Op
+			if d.outP[at].Line >= 0 || (op != bytecode.OpNop && op != bytecode.OpJump && op != bytecode.OpJumpBackward) {
+				return pc
+			}
+		}
+		last := d.outI[b.end-1]
 		next, ok := jumpTarget(last)
-		if !trampoline || !ok || !isUnconditionalJump(last.Op) {
+		if !ok || !isUnconditionalJump(last.Op) {
 			return pc
 		}
 		pc = int(next)
 	}
 	return pc
 }
+
+// duplicateExitBlocks is duplicateExitBlocksWithoutLineno; a test replaces it
+// to compare the pass with a simpler one.
+var duplicateExitBlocks = duplicateExitBlocksWithoutLineno
 
 // duplicateExitBlocksWithoutLineno translates the exit half of
 // duplicate_exits_without_lineno. CPython inserts each copy beside its
@@ -775,35 +795,65 @@ func duplicateExitBlocksWithoutLineno(instrs []bytecode.Instr, positions []bytec
 			blockAt[pc] = bi
 		}
 	}
-	outI := append([]bytecode.Instr(nil), instrs...)
-	outP := append([]bytecode.Position(nil), positions...)
-	origLen := len(outI)
+	d := &exitDuplicator{
+		n:       n,
+		blocks:  blocks,
+		blockAt: blockAt,
+		outI:    append([]bytecode.Instr(nil), instrs...),
+		outP:    append([]bytecode.Position(nil), positions...),
+	}
+	// A block is copied when more than one edge enters it, it has no line
+	// and it ends in a scope exit. The handlers that cover such a block are
+	// collected in one pass, in the order of the handler table, instead of
+	// one pass per copy.
+	wanted := make([]bool, len(blocks))
+	anyWanted := false
 	for bi, b := range blocks {
-		last := outI[b.end-1]
+		if b.preds > 1 && isScopeExit(instrs[b.end-1].Op) && blockHasNoLineno(positions, b) {
+			wanted[bi] = true
+			anyWanted = true
+		}
+	}
+	if !anyWanted {
+		return d.outI, d.outP, handlers
+	}
+	covering := make(map[int][]bytecode.Handler)
+	for _, h := range handlers {
+		if h.Start >= h.End || int(h.Start) >= n {
+			continue
+		}
+		for bi := blockAt[max(int(h.Start), 0)]; bi < len(blocks) && blocks[bi].start < int(h.End); bi++ {
+			if wanted[bi] {
+				covering[bi] = append(covering[bi], h)
+			}
+		}
+	}
+	for _, b := range blocks {
+		last := d.outI[b.end-1]
 		targetPC, ok := jumpTarget(last)
 		if !ok || int(targetPC) < 0 || int(targetPC) >= n {
 			continue
 		}
-		targetPC = int32(resolveNoLineJumpTrampoline(outI, outP, handlers, int(targetPC)))
+		targetPC = int32(d.resolveNoLineJumpTrampoline(int(targetPC)))
 		if int(targetPC) < 0 || int(targetPC) >= n {
 			continue
 		}
 		tb := blockAt[targetPC]
-		target := blocks[tb]
-		if target.preds <= 1 || !blockHasNoLineno(positions, target) || !isScopeExit(outI[target.end-1].Op) {
+		if !wanted[tb] {
 			continue
 		}
-		copyAt := len(outI)
+		target := blocks[tb]
+		copyAt := len(d.outI)
 		for pc := target.start; pc < target.end; pc++ {
-			outI = append(outI, outI[pc])
-			outP = append(outP, outP[pc])
+			d.outI = append(d.outI, d.outI[pc])
+			d.outP = append(d.outP, d.outP[pc])
 		}
-		outP[copyAt] = outP[b.end-1]
+		d.outP[copyAt] = d.outP[b.end-1]
 		// The copy is the same logical exit as its original, so a handler
 		// that covered the original covers the copy too: the exceptional
 		// exit of a finally inside an outer try must stay inside the outer
 		// try's protection wherever it physically stands.
-		for _, h := range handlers {
+		for _, h := range covering[tb] {
 			lo := max(int(h.Start), target.start)
 			hi := min(int(h.End), target.end)
 			if lo < hi {
@@ -818,20 +868,18 @@ func duplicateExitBlocksWithoutLineno(instrs []bytecode.Instr, positions []bytec
 		}
 		switch last.Op {
 		case bytecode.OpJump, bytecode.OpJumpBackward:
-			outI[b.end-1].A = int32(copyAt)
+			d.outI[b.end-1].A = int32(copyAt)
 		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			outI[b.end-1].B = int32(copyAt)
+			d.outI[b.end-1].B = int32(copyAt)
 		case bytecode.OpForIter, bytecode.OpSend:
-			outI[b.end-1].C = int32(copyAt)
+			d.outI[b.end-1].C = int32(copyAt)
 		}
-		_ = bi
 	}
 	// The copies are deliberately unreachable from instruction zero in the
 	// linear reachability pass unless their predecessor was retargeted above.
-	// Retargeting uses the copy's absolute pc, so appending beyond origLen is
-	// not a problem for the later compaction passes.
-	_ = origLen
-	return outI, outP, handlers
+	// Retargeting uses the copy's absolute pc, so appending beyond the
+	// original length is not a problem for the later compaction passes.
+	return d.outI, d.outP, handlers
 }
 
 // resolveExitLines is guarantee_lineno_for_exits: a block that ends in a
@@ -877,7 +925,7 @@ func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Posi
 		constTable = consts[0]
 	}
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
-	instrs, positions, handlers = duplicateExitBlocksWithoutLineno(instrs, positions, handlers)
+	instrs, positions, handlers = duplicateExitBlocks(instrs, positions, handlers)
 	propagateLineNumbers(instrs, positions, handlers)
 	foldConstantConditionalJumps(instrs, positions, handlers, constTable)
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
