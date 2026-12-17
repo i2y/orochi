@@ -19,13 +19,29 @@ import (
 func TestRunCancelSubprocess(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	src := "import subprocess\nsubprocess.run(['/bin/sh', '-c', 'echo $$ > " + pidFile + "; exec /bin/sleep 60'])\n"
-	// Cancel once the child has written its pid, so that the cancel
-	// interrupts the wait of subprocess.run.
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	waiting := filepath.Join(dir, "waiting")
+	// The code marks when subprocess.run calls communicate, inside the try
+	// statement whose handler kills the child. A cancel before that, while
+	// Popen still starts the child, leaves the child running, as
+	// KeyboardInterrupt does there in CPython.
+	src := "import subprocess\n" +
+		"class Popen(subprocess.Popen):\n" +
+		"    def communicate(self, *args, **kwargs):\n" +
+		"        open('" + waiting + "', 'w').close()\n" +
+		"        return super().communicate(*args, **kwargs)\n" +
+		"subprocess.Popen = Popen\n" +
+		"subprocess.run(['/bin/sh', '-c', 'echo $$ > " + pidFile + "; exec /bin/sleep 60'])\n"
+	// Cancel once the child has written its pid and the code waits for
+	// it, so that the cancel interrupts the wait of subprocess.run.
 	err, after := runInterruptedWhen(t, it, src, func() bool {
 		data, err := os.ReadFile(pidFile)
-		return err == nil && strings.HasSuffix(string(data), "\n")
+		if err != nil || !strings.HasSuffix(string(data), "\n") {
+			return false
+		}
+		_, err = os.Stat(waiting)
+		return err == nil
 	})
 	checkInterrupted(t, err, context.Canceled)
 	if after > 2*time.Second {
