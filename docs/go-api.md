@@ -264,8 +264,11 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - The Run's thread raises `KeyboardInterrupt`, the exception of a request to stop from outside the
   program, as a `SIGINT` handler raises it. It is raised at the thread's next check: a loop's
   backward jump, a call, a return from a builtin, the periodic check of code that runs long and
-  checks the signals (regular expressions), and a blocking wait, which the cancellation wakes as a
-  signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
+  checks the signals (regular expressions), the iterators of builtins that can run without end or
+  for very long (`itertools.count`, `repeat`, `cycle`, `product` and the other combinatoric
+  iterators, `iter(callable, sentinel)` and those of `range`), so that a loop of builtins over them
+  such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in CPython, and a
+  blocking wait, which the cancellation wakes as a signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
   `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes and sockets,
   `os.waitpid` (so `subprocess`).
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and

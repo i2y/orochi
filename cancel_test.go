@@ -126,6 +126,17 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"read", "import os\nr, w = os.pipe()\nos.read(r, 1)\n", true},
 		{"socket", "import socket\na, b = socket.socketpair()\na.recv(1)\n", true},
 		{"regex", "import re\nre.match(r'(a+)+$', 'a' * 64 + 'b')\n", false},
+		// Loops of Go code over iterators that do not end.
+		{"count", "import itertools\nsum(itertools.count())\n", false},
+		{"repeat", "import collections, itertools\ncollections.deque(itertools.repeat(0), maxlen=1)\n", false},
+		{"cycle", "import itertools\nmax(itertools.cycle([1, 2]))\n", false},
+		{"product", "import collections, itertools\ncollections.deque(itertools.product(range(10), repeat=30), maxlen=0)\n", false},
+		{"combinations", "import collections, itertools\ncollections.deque(itertools.combinations(range(1000), 20), maxlen=0)\n", false},
+		{"cwr", "import collections, itertools\ncollections.deque(itertools.combinations_with_replacement(range(1000), 20), maxlen=0)\n", false},
+		{"permutations", "import collections, itertools\ncollections.deque(itertools.permutations(range(100)), maxlen=0)\n", false},
+		{"calliter", "sum(iter(int, 1))\n", false},
+		{"range", "sum(range(1 << 62))\n", false},
+		{"longrange", "sum(range(1 << 64, 1 << 65))\n", false},
 		{"asyncio", "import asyncio\nasync def main():\n    await asyncio.sleep(60)\nasyncio.run(main())\n", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

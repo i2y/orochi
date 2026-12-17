@@ -9,9 +9,10 @@
 // handler raises it for SIGINT: at its next check of the eval breaker (a
 // backward jump, a call, a return from a builtin), in the code that checks
 // the signals while it runs long (PyErr_CheckSignals: the regular
-// expressions), and in a blocking wait, which the cancellation wakes as a
-// signal does (signalmodule_eintr.go). Go code that checks neither, such
-// as the arithmetic of big integers, runs to its end.
+// expressions), in the iterators that can run without end
+// (_PyIter_CheckBounds), and in a blocking wait, which the cancellation
+// wakes as a signal does (signalmodule_eintr.go). Go code that checks
+// none of these, such as the arithmetic of big integers, runs to its end.
 //
 // The interrupt cannot be swallowed:
 //   - The handlers of the interrupt run: except clauses, finally blocks and
@@ -191,6 +192,23 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 		}
 	}
 	return cancel_raise(ts, c)
+}
+
+// _PyIter_CheckBounds raises the interrupt of the cancellation of the Run
+// of ts, as its next check of the eval breaker would, and returns -1, or
+// returns 0. The iterators whose __next__ is Go code and that can run
+// without end, or for very long, call it (itertools' count, repeat, cycle,
+// product, combinations, combinations_with_replacement and permutations,
+// the callable iterator, and the iterators of range), so that a loop of Go
+// code over them, such as sum(itertools.count()) or
+// collections.deque(itertools.repeat(0), maxlen=1), stops as a Python loop
+// does. CPython checks nothing there, and a SIGINT does not stop such a
+// loop: the signals are left so.
+func _PyIter_CheckBounds(ts *ThreadState) int {
+	if uint32(ts.evalBreakerBits.Load())&_PY_CANCEL_BIT == 0 {
+		return 0
+	}
+	return _PyThreadState_CheckCancel(ts)
 }
 
 // _PyThreadState_CancelSwallowed is called by POP_EXCEPT when a handler of

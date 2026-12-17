@@ -638,10 +638,14 @@ type _PyRangeIterObject struct {
 // PyRangeIter_Type is range_iterator.
 var PyRangeIter_Type TypeObject
 
-// rangeiter_next returns the next int of the iterator.
+// rangeiter_next returns the next int of the iterator. orochi: it checks
+// the bounds of the Run (_PyIter_CheckBounds) once in 1024 ints.
 func rangeiter_next(ts *ThreadState, op Value) Value {
 	r := cast[_PyRangeIterObject](op.O)
 	if r.len > 0 {
+		if r.len&1023 == 0 && _PyIter_CheckBounds(ts) != 0 {
+			return NULL
+		}
 		result := r.start
 		// orochi: Go's signed addition wraps, as C's does on the
 		// platforms CPython supports.
@@ -829,6 +833,9 @@ func longrangeiter_setstate(ts *ThreadState, op, state Value) Value {
 
 // longrangeiter_next returns the next int of the iterator.
 func longrangeiter_next(ts *ThreadState, op Value) Value {
+	if _PyIter_CheckBounds(ts) != 0 {
+		return NULL
+	}
 	r := cast[longrangeiterobject](op.O)
 	if PyObject_RichCompareBool(ts, r.len, _PyLong_GetZero(), Py_GT) != 1 {
 		return NULL
