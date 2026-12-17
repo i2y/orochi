@@ -99,10 +99,14 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 	} else {
 		var r io.Reader
 		var w io.Writer
+		// orochi: the interpreters of the run read and write the
+		// stream through the locks of the run's C streams.
 		if write_mode != 0 {
 			w, _ = f.(io.Writer)
+			w = cStdioWriter(tstate.interp.runtime, w)
 		} else {
 			r, _ = f.(io.Reader)
+			r = cStdioReader(tstate.interp.runtime, r)
 		}
 		raw = newStdioRawIO(tstate, r, w)
 		if raw.IsNULL() {

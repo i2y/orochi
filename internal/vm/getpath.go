@@ -382,7 +382,7 @@ func getpath_warn(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	if runtime := ts.interp.config.runtime; runtime != nil && runtime.stderr != nil {
-		fmt.Fprintln(runtime.stderr, PyUnicode_AsUTF8(asStr(msgobj)))
+		fmt.Fprintln(cStdioWriter(runtime, runtime.stderr), PyUnicode_AsUTF8(asStr(msgobj)))
 	}
 	return Py_None
 }

@@ -41,6 +41,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -151,6 +152,66 @@ func newStdioTextStream(ts *ThreadState, r io.Reader, w io.Writer, name, encodin
 		self.writenl = "\r\n"
 	}
 	return op
+}
+
+// cStdioWriter returns w, the Go writer of the stdout or stderr of the
+// run runtime, as the run writes to it: an *os.File as it is (the system
+// orders the writes of its file descriptor), another writer behind the
+// lock of the run's output streams (stdoutLock), as the C library's
+// stdio functions take the lock of their FILE. orochi: the interpreters
+// of a run write to its writers, and those with GILs of their own at
+// once.
+func cStdioWriter(runtime *_PyRuntimeState, w io.Writer) io.Writer {
+	if _, ok := w.(*os.File); ok || w == nil {
+		return w
+	}
+	return &cStdioLockedWriter{w: w, mu: &runtime.stdoutLock}
+}
+
+// cStdioReader returns r, the Go reader of the stdin of the run runtime,
+// as the run reads it: cStdioWriter's for stdin, behind stdinLock.
+func cStdioReader(runtime *_PyRuntimeState, r io.Reader) io.Reader {
+	if _, ok := r.(*os.File); ok || r == nil {
+		return r
+	}
+	return &cStdioLockedReader{r: r, mu: &runtime.stdinLock}
+}
+
+// cStdioLockedWriter is a Go writer of a run's stdout or stderr that takes
+// the lock of the run's output streams (cStdioWriter).
+type cStdioLockedWriter struct {
+	w  io.Writer
+	mu *sync.Mutex
+}
+
+func (s *cStdioLockedWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// Flush flushes the writer when it buffers (fflush).
+func (s *cStdioLockedWriter) Flush() error {
+	f, ok := s.w.(interface{ Flush() error })
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return f.Flush()
+}
+
+// cStdioLockedReader is the Go reader of a run's stdin that takes the lock
+// of the run's input stream (cStdioReader).
+type cStdioLockedReader struct {
+	r  io.Reader
+	mu *sync.Mutex
+}
+
+func (s *cStdioLockedReader) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.r.Read(p)
 }
 
 // stdioIsatty reports whether f, an io.Reader or io.Writer given to

@@ -2689,25 +2689,26 @@ error:
 }
 
 // sysConfigStdout and sysConfigStderr return C's stdout and stderr for
-// interp: the C library's streams of its run (_PyRuntimeState), where
-// writes to a nil one (an invalid file descriptor) are lost, or the
-// process's for an interpreter made without a configuration.
+// interp: the C library's streams of its run (_PyRuntimeState), which
+// take the lock of the run's output streams (cStdioWriter), where writes
+// to a nil one (an invalid file descriptor) are lost, or the process's
+// for an interpreter made without a configuration.
 func sysConfigStdout(interp *Interpreter) io.Writer {
 	if runtime := interp.config.runtime; runtime != nil {
-		if runtime.stdout == nil {
+		if writerOrNil(runtime.stdout) == nil {
 			return io.Discard
 		}
-		return runtime.stdout
+		return cStdioWriter(runtime, runtime.stdout)
 	}
 	return os.Stdout
 }
 
 func sysConfigStderr(interp *Interpreter) io.Writer {
 	if runtime := interp.config.runtime; runtime != nil {
-		if runtime.stderr == nil {
+		if writerOrNil(runtime.stderr) == nil {
 			return io.Discard
 		}
-		return runtime.stderr
+		return cStdioWriter(runtime, runtime.stderr)
 	}
 	return os.Stderr
 }

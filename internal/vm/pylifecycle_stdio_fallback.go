@@ -56,10 +56,14 @@ func create_stdio_fallback(tstate *ThreadState, config *PyConfig, ioModule Value
 	var r io.Reader
 	var w io.Writer
 	var mode string
+	// orochi: the interpreters of the run read and write the stream
+	// through the locks of the run's C streams.
 	if write_mode != 0 {
 		w, _ = f.(io.Writer)
+		w = cStdioWriter(tstate.interp.runtime, w)
 	} else {
 		r, _ = f.(io.Reader)
+		r = cStdioReader(tstate.interp.runtime, r)
 	}
 	stream := newStdioTextStream(tstate, r, w, name, encoding, errors, newline, line_buffering, write_through)
 	if stream.IsNULL() {

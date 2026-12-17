@@ -886,14 +886,21 @@ func _PyCompilerFlags_INIT() PyCompilerFlags {
 // through it (bufio.NewReaderSize returns a *bufio.Reader that is large
 // enough). A stdin that is not open (nil) reads as an empty file.
 func cStdin(runtime *_PyRuntimeState) *bufio.Reader {
-	if runtime.cstdin == nil {
+	if r := runtime.cstdin.Load(); r != nil {
+		return r
+	}
+	// orochi: the interpreters of the run share the stream, and those
+	// with GILs of their own come here at once.
+	runtime.stdinLock.Lock()
+	defer runtime.stdinLock.Unlock()
+	if runtime.cstdin.Load() == nil {
 		var r io.Reader = strings.NewReader("")
 		if readerOrNil(runtime.stdin) != nil {
-			r = runtime.stdin
+			r = cStdioReader(runtime, runtime.stdin)
 		}
-		runtime.cstdin = bufio.NewReaderSize(r, cStdinBufsiz)
+		runtime.cstdin.Store(bufio.NewReaderSize(r, cStdinBufsiz))
 	}
-	return runtime.cstdin
+	return runtime.cstdin.Load()
 }
 
 // cStdinBufsiz is the size of the buffer of C's stdin (cStdin).
@@ -903,7 +910,11 @@ const cStdinBufsiz = 8192
 // fp == stdin.
 func isCStdin(ts *ThreadState, fp any) bool {
 	runtime := ts.interp.config.runtime
-	return runtime != nil && runtime.cstdin != nil && fp == any(runtime.cstdin)
+	if runtime == nil {
+		return false
+	}
+	cstdin := runtime.cstdin.Load()
+	return cstdin != nil && fp == any(cstdin)
 }
 
 // cStreamFile returns the file that the C stream fp reads: the run's

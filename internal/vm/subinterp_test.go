@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -45,15 +46,22 @@ func (b *lockedBuffer) String() string {
 func newSubinterpRun(t *testing.T) (*ThreadState, *lockedBuffer) {
 	t.Helper()
 	out := &lockedBuffer{}
+	return newSubinterpRunWith(t, strings.NewReader(""), out, out.String), out
+}
+
+// newSubinterpRunWith is newSubinterpRun with stdin for the standard input
+// and out for the standard output and error, whose text output returns.
+func newSubinterpRunWith(t *testing.T, stdin io.Reader, out io.Writer, output func() string) *ThreadState {
+	t.Helper()
 	var config PyConfig
 	PyConfig_InitIsolatedConfig(&config)
-	config.Stdin = strings.NewReader("")
+	config.Stdin = stdin
 	config.Stdout = out
 	config.Stderr = out
 	config.WriteBytecode = 0
 	ts, status := Py_InitializeFromConfig(&config)
 	if _PyStatus_EXCEPTION(status) {
-		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, out.String())
+		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, output())
 	}
 	t.Cleanup(func() {
 		if ts.interp.runtime.initialized != 0 {
@@ -64,10 +72,10 @@ func newSubinterpRun(t *testing.T) (*ThreadState, *lockedBuffer) {
 			Py_FinalizeEx(ts)
 		}
 		if t.Failed() {
-			t.Logf("the run's output:\n%s", out.String())
+			t.Logf("the run's output:\n%s", output())
 		}
 	})
-	return ts, out
+	return ts
 }
 
 // subinterpExec runs src in the __main__ module of the interpreter of ts,
@@ -531,6 +539,94 @@ func TestSubinterpConcurrent(t *testing.T) {
 				t.Errorf("the run's interpreters: %v", got)
 			}
 		})
+	}
+}
+
+// TestSubinterpStdio runs subinterpreters with GILs of their own at once
+// on the standard streams of a run that are Go values which are not safe
+// for concurrent use (a bytes.Buffer, a strings.Reader): each reads part
+// of the input and writes lines, through the locks of the run's C streams
+// (cStdioReader, cStdioWriter), so that no byte is read twice or lost and
+// no line is torn, and -race sees no race.
+func TestSubinterpStdio(t *testing.T) {
+	var input strings.Builder
+	for i := 0; i < 20000; i++ {
+		fmt.Fprintf(&input, "input line %d\n", i)
+	}
+	out := &bytes.Buffer{}
+	var outMu sync.Mutex // for the output of a failed test only
+	main := newSubinterpRunWith(t, strings.NewReader(input.String()), out, func() string {
+		outMu.Lock()
+		defer outMu.Unlock()
+		return out.String()
+	})
+	const n, lines = 4, 200
+	errs := make(chan string, n)
+	read := make(chan int, n)
+	_PyThreadState_Detach(main)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			caller := PyThreadState_New(main.interp)
+			var sub *ThreadState
+			config := _PyInterpreterConfig_INIT()
+			if status := Py_NewInterpreterFromConfig(caller, &sub, &config); _PyStatus_EXCEPTION(status) {
+				errs <- fmt.Sprintf("goroutine %d: %s", i, status.ErrMsg)
+				return
+			}
+			if e := subinterpExec(sub, fmt.Sprintf(`
+import sys
+nread = 0
+while chunk := sys.stdin.read(1000):
+    nread += len(chunk)
+for j in range(%d):
+    print(f"sub {%d} line {j}", flush=True)
+    print(f"sub {%d} error {j}", file=sys.stderr, flush=True)
+`, lines, i, i)); e != "" {
+				errs <- fmt.Sprintf("goroutine %d: %s", i, e)
+			} else {
+				m := PyImport_AddModuleRef(sub, "__main__")
+				nread := PyDict_GetItemString(sub, PyModule_GetDict(sub, m), "nread")
+				read <- int(PyLong_AsLong(sub, nread))
+			}
+			Py_EndInterpreter(sub)
+			_PyThreadState_Attach(caller)
+			PyThreadState_Clear(caller)
+			_PyThreadState_DeleteCurrent(caller)
+		}(i)
+	}
+	wg.Wait()
+	_PyThreadState_Attach(main)
+	close(errs)
+	close(read)
+	for e := range errs {
+		t.Error(e)
+	}
+	total := 0
+	for nread := range read {
+		total += nread
+	}
+	if total != input.Len() {
+		t.Errorf("the subinterpreters read %d bytes of the input's %d", total, input.Len())
+	}
+	seen := map[string]int{}
+	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		seen[line]++
+	}
+	for i := 0; i < n; i++ {
+		for j := 0; j < lines; j++ {
+			for _, line := range []string{fmt.Sprintf("sub %d line %d", i, j), fmt.Sprintf("sub %d error %d", i, j)} {
+				if seen[line] != 1 {
+					t.Errorf("%q is written %d times", line, seen[line])
+				}
+				delete(seen, line)
+			}
+		}
+	}
+	for line := range seen {
+		t.Errorf("a line that no subinterpreter wrote: %q", line)
 	}
 }
 
