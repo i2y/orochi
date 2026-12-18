@@ -146,8 +146,8 @@ orochi.ExecOptions{
 
 ## A process for each session
 
-!!! note "After v0.6.0"
-    This backend is on the main branch and comes with the next release.
+!!! note "Since v0.7.0"
+    The `ChildProcess` backend came in v0.7.0: `go get github.com/i2y/orochi@latest` gets it.
 
 By default the code runs inside your process. With `Backend: orochi.ChildProcess`, each session runs in a child process instead. The API and the `Result` stay the same. The child process adds three things:
 
