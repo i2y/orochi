@@ -209,3 +209,33 @@ func PyArray_SETITEM(ts *vm.ThreadState, arr *PyArrayObject, itemptr dataptr, v 
 func error_converting(ts *vm.ThreadState, x int64) bool {
 	return x == -1 && vm.PyErr_Occurred(ts) != nil
 }
+
+// NPY_MIN_INTP is the smallest npy_intp.
+const NPY_MIN_INTP npy_intp = -1 << 63
+
+// NPY_MAX_INTP is the largest npy_intp.
+const NPY_MAX_INTP npy_intp = 1<<63 - 1
+
+// PyDataType_SUBARRAY returns the subarray of a legacy descriptor, or nil.
+func PyDataType_SUBARRAY(descr *PyArray_Descr) *PyArray_ArrayDescr {
+	if !PyDataType_ISLEGACY(descr) {
+		return nil
+	}
+	return legacyDescr(descr).Subarray
+}
+
+func PyDataType_ISCOMPLEX(descr *PyArray_Descr) bool { return PyTypeNum_ISCOMPLEX(descr.TypeNum) }
+func PyDataType_ISFLOAT(descr *PyArray_Descr) bool   { return PyTypeNum_ISFLOAT(descr.TypeNum) }
+func PyDataType_ISINTEGER(descr *PyArray_Descr) bool { return PyTypeNum_ISINTEGER(descr.TypeNum) }
+func PyDataType_ISBOOL(descr *PyArray_Descr) bool    { return PyTypeNum_ISBOOL(descr.TypeNum) }
+func PyDataType_ISOBJECT(descr *PyArray_Descr) bool  { return PyTypeNum_ISOBJECT(descr.TypeNum) }
+
+func PyArray_ISDATETIME(arr *PyArrayObject) bool { return PyTypeNum_ISDATETIME(arr.Descr.TypeNum) }
+func PyArray_ISFLEXIBLE(arr *PyArrayObject) bool { return PyTypeNum_ISFLEXIBLE(arr.Descr.TypeNum) }
+
+// NPY_AUXDATA_FREE frees auxdata, if it is not nil (ndarraytypes.h).
+func NPY_AUXDATA_FREE(auxdata NpyAuxData) {
+	if f, ok := auxdata.(interface{ Free() }); ok && auxdata != nil {
+		f.Free()
+	}
+}

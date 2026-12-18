@@ -1,6 +1,12 @@
 // Translates the structures of numpy/_core/src/multiarray/array_method.h
-// of NumPy 2.5.5 that the DTypes refer to. The ArrayMethod objects
-// themselves (array_method.c) are translated with the ufuncs.
+// and the ArrayMethod typedefs of numpy/_core/include/numpy/dtype_api.h of
+// NumPy 2.5.5. The functions of array_method.c are in array_method_c.go.
+//
+// orochi:
+//   - C's `char *const *data` of a strided loop is a []dataptr, and its
+//     dimensions and strides are slices; the callbacks take the thread
+//     state, as they may raise.
+//   - Function pointers are Go func values; NULL is nil.
 
 package core
 
@@ -8,20 +14,177 @@ import (
 	"github.com/i2y/orochi/internal/vm"
 )
 
+// NPY_ARRAYMETHOD_FLAGS (dtype_api.h).
+type NPY_ARRAYMETHOD_FLAGS = int
+
+const (
+	/* Flag for whether the GIL is required */
+	NPY_METH_REQUIRES_PYAPI NPY_ARRAYMETHOD_FLAGS = 1 << 0
+	/*
+	 * Some functions cannot set floating point error flags, this flag
+	 * gives us the option (not requirement) to skip floating point error
+	 * setup/check. No function should set error flags and ignore them
+	 * since it would interfere with chaining operations (e.g. casting).
+	 */
+	NPY_METH_NO_FLOATINGPOINT_ERRORS NPY_ARRAYMETHOD_FLAGS = 1 << 1
+	/* Whether the method supports unaligned access (not runtime) */
+	NPY_METH_SUPPORTS_UNALIGNED NPY_ARRAYMETHOD_FLAGS = 1 << 2
+	/*
+	 * Used for reductions to allow reordering the operation.  At this point
+	 * assume that if set, it also applies to normal operations though!
+	 */
+	NPY_METH_IS_REORDERABLE NPY_ARRAYMETHOD_FLAGS = 1 << 3
+	/*
+	 * Private flag for now for *logic* functions.  The logical functions
+	 * `logical_or` and `logical_and` can always cast the inputs to booleans
+	 * "safely" (because that is how the cast to bool is defined).
+	 */
+	_NPY_METH_FORCE_CAST_INPUTS NPY_ARRAYMETHOD_FLAGS = 1 << 17
+
+	/* All flags which can change at runtime */
+	NPY_METH_RUNTIME_FLAGS = NPY_METH_REQUIRES_PYAPI | NPY_METH_NO_FLOATINGPOINT_ERRORS
+)
+
+// PyArrayMethod_MINIMAL_FLAGS are the flags kept only when both steps
+// have them (array_method.h).
+const PyArrayMethod_MINIMAL_FLAGS = NPY_METH_NO_FLOATINGPOINT_ERRORS
+
+// PyArrayMethod_COMBINED_FLAGS combines the flags of two steps
+// (array_method.h).
+func PyArrayMethod_COMBINED_FLAGS(flags1, flags2 NPY_ARRAYMETHOD_FLAGS) NPY_ARRAYMETHOD_FLAGS {
+	return (flags1|flags2)&^PyArrayMethod_MINIMAL_FLAGS | (flags1 & flags2)
+}
+
+// PyArrayMethod_Context (dtype_api.h).
+type PyArrayMethod_Context struct {
+	/* The caller, which is typically the original ufunc.  May be NULL */
+	Caller vm.Value
+	/* The method "self".  Currently an opaque object. */
+	Method *PyArrayMethodObject
+
+	/* Operand descriptors, filled in by resolve_descriptors */
+	Descriptors []*PyArray_Descr
+	/*
+	 * Optional flag to pass information into the inner loop
+	 * NPY_ARRAYMETHOD_CONTEXT_FLAGS
+	 */
+	Flags uint64
+	/*
+	 * Optional run-time parameters to pass to the loop (currently used in sorting).
+	 * Fixed parameters are expected to be passed via auxdata.
+	 */
+	Parameters any
+}
+
+// PyArrayMethod_ResolveDescriptors (dtype_api.h).
+type PyArrayMethod_ResolveDescriptors func(ts *vm.ThreadState,
+	/* "method" is currently opaque (necessary e.g. to wrap Python) */
+	method *PyArrayMethodObject,
+	/* DTypes the method was created for */
+	dtypes []*PyArray_DTypeMeta,
+	/* Input descriptors (instances).  Outputs may be NULL. */
+	given_descrs []*PyArray_Descr,
+	/* Exact loop descriptors to use, must not hold references on error */
+	loop_descrs []*PyArray_Descr,
+	view_offset *npy_intp) NPY_CASTING
+
+// PyArrayMethod_ResolveDescriptorsWithScalar (dtype_api.h).
+type PyArrayMethod_ResolveDescriptorsWithScalar func(ts *vm.ThreadState,
+	method *PyArrayMethodObject,
+	dtypes []*PyArray_DTypeMeta,
+	/* Unlike above, these can have any DType and we may allow NULL. */
+	given_descrs []*PyArray_Descr,
+	/*
+	 * Input scalars or NULL.  Only ever passed for python scalars.
+	 * WARNING: In some cases, a loop may be explicitly selected and the
+	 *     value passed is not available (NULL) or does not have the
+	 *     expected type.
+	 */
+	input_scalars []vm.Value,
+	loop_descrs []*PyArray_Descr,
+	view_offset *npy_intp) NPY_CASTING
+
+// PyArrayMethod_StridedLoop (dtype_api.h).
+type PyArrayMethod_StridedLoop func(ts *vm.ThreadState, context *PyArrayMethod_Context,
+	data []dataptr, dimensions []npy_intp, strides []npy_intp,
+	transferdata NpyAuxData) int
+
+// PyArrayMethod_GetLoop (dtype_api.h).
+type PyArrayMethod_GetLoop func(ts *vm.ThreadState,
+	context *PyArrayMethod_Context,
+	aligned, move_references int,
+	strides []npy_intp,
+	out_loop *PyArrayMethod_StridedLoop,
+	out_transferdata *NpyAuxData,
+	flags *NPY_ARRAYMETHOD_FLAGS) int
+
+// PyArrayMethod_GetReductionInitial (dtype_api.h): initial points to
+// memory of the descriptor's itemsize.
+type PyArrayMethod_GetReductionInitial func(ts *vm.ThreadState,
+	context *PyArrayMethod_Context, reduction_is_empty npy_bool,
+	initial dataptr) int
+
+// PyArrayMethod_TranslateGivenDescriptors (dtype_api.h).
+type PyArrayMethod_TranslateGivenDescriptors func(ts *vm.ThreadState, nin, nout int,
+	wrapped_dtypes []*PyArray_DTypeMeta,
+	given_descrs []*PyArray_Descr, new_descrs []*PyArray_Descr) int
+
+// PyArrayMethod_TranslateLoopDescriptors (dtype_api.h).
+type PyArrayMethod_TranslateLoopDescriptors func(ts *vm.ThreadState, nin, nout int,
+	new_dtypes []*PyArray_DTypeMeta, given_descrs []*PyArray_Descr,
+	original_descrs []*PyArray_Descr, loop_descrs []*PyArray_Descr) int
+
 // PyArrayMethod_GetTraverseLoop gets a loop that visits the items of a
 // descriptor (dtype_api.h): get_clear_loop and get_fill_zero_loop.
 type PyArrayMethod_GetTraverseLoop func(ts *vm.ThreadState, traverse_context any, descr *PyArray_Descr,
 	aligned int, fixed_stride npy_intp, out_loop *any, out_auxdata *NpyAuxData, flags *int) int
 
+// PyUFuncGenericFunction is the legacy inner loop of a ufunc
+// (ufuncobject.h):
+//
+//	typedef void (*PyUFuncGenericFunction)
+//	            (char **args, npy_intp const *dimensions,
+//	             npy_intp const *strides, void *innerloopdata);
+//
+// orochi: it takes the thread state, as the loops of object arrays raise.
+type PyUFuncGenericFunction func(ts *vm.ThreadState, args []dataptr, dimensions []npy_intp,
+	strides []npy_intp, innerloopdata any)
+
 // PyArrayMethodObject is an ArrayMethod (array_method.h).
 type PyArrayMethodObject struct {
 	vm.Object
-	/* Name of the ArrayMethod */
-	Name string
-	Nin  int
-	Nout int
+	Name      string
+	Nin, Nout int
 	/* Casting is normally "safe" for functions, but is important for casts */
 	Casting NPY_CASTING
 	/* default flags. The get_strided_loop function can override these */
-	Flags int
+	Flags NPY_ARRAYMETHOD_FLAGS
+	/* pointer to possible data needed inside the loop (e.g., a function pointer) */
+	StaticData any
+	/* functions to help decide which loop to call and how to prepare for it */
+	ResolveDescriptorsWithScalars PyArrayMethod_ResolveDescriptorsWithScalar
+	ResolveDescriptors            PyArrayMethod_ResolveDescriptors
+	GetStridedLoop                PyArrayMethod_GetLoop
+	GetReductionInitial           PyArrayMethod_GetReductionInitial
+	/* Typical loop functions (contiguous ones are used in current casts) */
+	StridedLoop             PyArrayMethod_StridedLoop
+	ContiguousLoop          PyArrayMethod_StridedLoop
+	UnalignedStridedLoop    PyArrayMethod_StridedLoop
+	UnalignedContiguousLoop PyArrayMethod_StridedLoop
+	ContiguousIndexedLoop   PyArrayMethod_StridedLoop
+	/* Chunk only used for wrapping array method defined in umath */
+	WrappedMeth          *PyArrayMethodObject
+	WrappedDtypes        []*PyArray_DTypeMeta
+	TranslateGivenDescrs PyArrayMethod_TranslateGivenDescriptors
+	TranslateLoopDescrs  PyArrayMethod_TranslateLoopDescriptors
+	/* Chunk reserved for use by the legacy fallback arraymethod */
+	LegacyInitial [16]byte /* initial value storage: sizeof(npy_clongdouble) */
+}
+
+// PyBoundArrayMethodObject (array_method.h): holds on to the dtypes (the
+// classes), so that the ArrayMethod does not create reference cycles.
+type PyBoundArrayMethodObject struct {
+	vm.Object
+	Dtypes []*PyArray_DTypeMeta
+	Method *PyArrayMethodObject
 }

@@ -37,12 +37,17 @@ type npy_static_pydata_struct struct {
 	default_truediv_type_tup, kwnames_is_copy, one_obj, zero_obj            vm.Value
 	dl_call_kwnames, dl_cpu_device_tuple, dl_max_version                    vm.Value
 	dlpack_dtype_registry, dlpack_export_registry                           vm.Value
+	npy_extobj_contextvar, default_extobj_capsule, zero_pyint_like_arr      vm.Value
+	cpu_dispatch_registry                                                   vm.Value
 }
 
 // npy_interp_state is the per-interpreter state of the module.
 type npy_interp_state struct {
 	Str    npy_interned_str_struct
 	Pydata npy_static_pydata_struct
+
+	// n_ops are the ufuncs of ndarray's operators (number.c's n_ops).
+	n_ops NumericOps
 
 	// optimize is sys.flags.optimize (npy_static_cdata.optimize).
 	optimize int

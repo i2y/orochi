@@ -145,3 +145,8 @@ func _npy_type_promotion(i, j int) int {
 	}
 	return j
 }
+
+// tupItem and tupSize are PyTuple_GET_ITEM and PyTuple_GET_SIZE on a
+// tuple held as a Value.
+func tupItem(t vm.Value, i int) vm.Value { return vm.ObjectOf[vm.TupleObject](t).ObItem[i] }
+func tupSize(t vm.Value) int             { return len(vm.ObjectOf[vm.TupleObject](t).ObItem) }

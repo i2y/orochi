@@ -765,12 +765,23 @@ func array_new(ts *vm.ThreadState, subtype *vm.TypeObject, args *vm.TupleObject,
 // initArrayType fills in numpy.ndarray.
 func initArrayType() {
 	PyArray_Type = vm.TypeObject{
-		TpName:      "numpy.ndarray",
-		TpBasicsize: arrayObjectSize,
-		TpRepr:      array_repr,
-		TpStr:       array_repr,
-		TpHash:      vm.PyObject_HashNotImplemented,
-		TpFlags:     vm.Py_TPFLAGS_DEFAULT | vm.Py_TPFLAGS_BASETYPE | vm.Py_TPFLAGS_SEQUENCE,
+		TpName:        "numpy.ndarray",
+		TpBasicsize:   arrayObjectSize,
+		TpRepr:        array_repr,
+		TpStr:         array_repr,
+		TpHash:        vm.PyObject_HashNotImplemented,
+		TpFlags:       vm.Py_TPFLAGS_DEFAULT | vm.Py_TPFLAGS_BASETYPE | vm.Py_TPFLAGS_SEQUENCE,
+		TpRichcompare: array_richcompare,
+		PyNumberMethods: vm.PyNumberMethods{
+			NbAdd:               array_add,
+			NbSubtract:          array_subtract,
+			NbMultiply:          array_multiply,
+			NbTrueDivide:        array_true_divide,
+			NbInplaceAdd:        array_inplace_add,
+			NbInplaceSubtract:   array_inplace_subtract,
+			NbInplaceMultiply:   array_inplace_multiply,
+			NbInplaceTrueDivide: array_inplace_true_divide,
+		},
 		PySequenceMethods: vm.PySequenceMethods{
 			SqLength:  array_length,
 			SqItem:    array_item,
@@ -810,3 +821,54 @@ func initArrayType() {
 // arrayObjectSize is sizeof(PyArrayObject_fields) on 64-bit builds
 // (ndarray.__basicsize__ of the oracle).
 const arrayObjectSize = 96
+
+func casting_parser_full(str string, casting *NPY_CASTING, can_use_same_value bool) bool {
+	if len(str) < 2 {
+		return false
+	}
+	var c byte
+	if len(str) > 2 {
+		c = str[2]
+	}
+	switch c {
+	case 0:
+		if str == "no" {
+			*casting = NPY_NO_CASTING
+			return true
+		}
+	case 'u':
+		if str == "equiv" {
+			*casting = NPY_EQUIV_CASTING
+			return true
+		}
+	case 'f':
+		if str == "safe" {
+			*casting = NPY_SAFE_CASTING
+			return true
+		}
+	case 'm':
+		if str == "same_kind" {
+			*casting = NPY_SAME_KIND_CASTING
+			return true
+		}
+		if can_use_same_value && str == "same_value" {
+			*casting = NPY_SAME_VALUE_CASTING
+			return true
+		}
+	case 's':
+		if str == "unsafe" {
+			*casting = NPY_UNSAFE_CASTING
+			return true
+		}
+	}
+	return false
+}
+
+// PyArray_CastingConverter converts any Python object, obj, to an
+// NPY_CASTING enum (conversion_utils.c).
+func PyArray_CastingConverter(ts *vm.ThreadState, obj vm.Value, casting *NPY_CASTING) int {
+	return string_converter_helper(ts, obj, func(str string) bool {
+		return casting_parser_full(str, casting, false)
+	}, "casting", "must be one of 'no', 'equiv', 'safe', "+
+		"'same_kind', 'unsafe'")
+}

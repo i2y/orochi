@@ -29,6 +29,7 @@ func init() {
 	initAbstractDTypes()
 	initBuiltinDescrs()
 	initialize_and_map_pytypes_to_dtypes()
+	initUmathTypes()
 
 	vm.PyImport_AppendInittab("numpy._core._multiarray_umath", func(ts *vm.ThreadState) vm.Value {
 		return vm.PyModule_FromDef(ts, &moduledef)
@@ -45,6 +46,8 @@ var moduledef = vm.PyModuleDef{
 		{MlName: "array", MlMeth: vm.MethVarargsKw(array_array), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
 		{MlName: "empty", MlMeth: vm.MethVarargsKw(array_empty), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
 		{MlName: "zeros", MlMeth: vm.MethVarargsKw(array_zeros), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
+		{MlName: "_make_extobj", MlMeth: vm.MethFastcallKw(extobj_make_extobj), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "_get_extobj_dict", MlMeth: vm.MethNoargs(extobj_get_extobj_dict), MlFlags: vm.METH_NOARGS},
 	},
 	MExec: _multiarray_umath_exec,
 }
@@ -117,7 +120,7 @@ func _multiarray_umath_exec(ts *vm.ThreadState, m vm.Value) int {
 			return -1
 		}
 	}
-	return 0
+	return _multiarray_umath_exec_umath(ts, m)
 }
 
 // The constants of the module (ndarraytypes.h).

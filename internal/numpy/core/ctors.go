@@ -1056,3 +1056,29 @@ func PyArray_IntTupleFromIntp(len int, vals []npy_intp) vm.Value {
 	}
 	return vm.PyTuple_Pack(items...)
 }
+
+// PyArray_FromAny makes an array from any object op, with the descriptor
+// newtype (or nil).
+func PyArray_FromAny(ts *vm.ThreadState, op vm.Value, newtype *PyArray_Descr, min_depth, max_depth, flags int, context vm.Value) vm.Value {
+	if !context.IsNULL() {
+		vm.PyErr_SetString(ts, vm.PyExc_RuntimeError, "'context' must be NULL")
+		return vm.NULL
+	}
+
+	var dt_info npy_dtype_info
+	PyArray_ExtractDTypeAndDescriptor(newtype, &dt_info.descr, &dt_info.dtype)
+
+	/*
+	 * The internal implementation treats 0 as actually wanting a zero-dimensional
+	 * array, but the API for this function has typically treated it as
+	 * "anything is fine", so convert here.
+	 * TODO: should we use another value as a placeholder instead?
+	 */
+	if max_depth == 0 || max_depth > NPY_MAXDIMS {
+		max_depth = NPY_MAXDIMS
+	}
+
+	var was_scalar bool
+	return PyArray_FromAny_int(ts, op, dt_info.descr, dt_info.dtype,
+		min_depth, max_depth, flags, &was_scalar)
+}

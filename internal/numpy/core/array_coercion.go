@@ -771,3 +771,33 @@ func _array_from_array_like(ts *vm.ThreadState, op vm.Value, requested_dtype *Py
 	}
 	return vm.Py_NotImplemented
 }
+
+// PyArray_AdaptDescriptorToArray adapts descr (or dtype's default
+// descriptor) to the array arr: a flexible requested dtype takes its size
+// from arr's contents.
+func PyArray_AdaptDescriptorToArray(ts *vm.ThreadState, arr *PyArrayObject, dtype *PyArray_DTypeMeta,
+	descr *PyArray_Descr) *PyArray_Descr {
+	/* If the requested dtype is flexible, adapt it */
+	var new_descr *PyArray_Descr
+
+	if dtype != nil && descr != nil {
+		/* descr was given and no special logic, return (call not necessary) */
+		return descr
+	}
+	if dtype == nil {
+		PyArray_ExtractDTypeAndDescriptor(descr, &new_descr, &dtype)
+		if new_descr != nil {
+			return new_descr
+		}
+	}
+
+	res := find_descriptor_from_array(ts, arr, dtype, &new_descr)
+	if res < 0 {
+		return nil
+	}
+	if new_descr == nil {
+		/* This is an object array but contained no elements, use default */
+		new_descr = NPY_DT_SLOTS(dtype).DefaultDescr(ts, dtype)
+	}
+	return new_descr
+}

@@ -174,24 +174,24 @@ func initAbstractDTypes() {
 	})
 }
 
-// npy_mark_tmp_array_if_pyscalar marks arr, made from the Python int,
-// float or complex obj, as such (abstractdtypes.h), and gives its DType,
-// when dtype is not nil, as the Python scalar's.
+// npy_mark_tmp_array_if_pyscalar tags the converted (temporary) array arr
+// when the original object obj was a Python int, float or complex, and
+// replaces *dtype, if dtype is not nil, with the abstract DType
+// (abstractdtypes.h). It reports whether obj was a Python scalar.
 func npy_mark_tmp_array_if_pyscalar(obj vm.Value, arr *PyArrayObject, dtype **PyArray_DTypeMeta) bool {
-	if vm.PyLong_CheckExact(obj) && (PyArray_ISINTEGER(arr) || PyArray_DESCR(arr).TypeNum == NPY_OBJECT) {
+	if vm.PyLong_CheckExact(obj) {
 		arr.Flags |= NPY_ARRAY_WAS_PYTHON_INT
 		if dtype != nil {
 			*dtype = &PyArray_PyLongDType
 		}
 		return true
-	} else if vm.PyFloat_CheckExact(obj) && !PyArray_IsScalar(obj, &PyDoubleArrType_Type) &&
-		PyArray_DESCR(arr).TypeNum == NPY_DOUBLE {
+	} else if vm.PyFloat_CheckExact(obj) {
 		arr.Flags |= NPY_ARRAY_WAS_PYTHON_FLOAT
 		if dtype != nil {
 			*dtype = &PyArray_PyFloatDType
 		}
 		return true
-	} else if vm.PyComplex_CheckExact(obj) && PyArray_DESCR(arr).TypeNum == NPY_CDOUBLE {
+	} else if vm.PyComplex_CheckExact(obj) {
 		arr.Flags |= NPY_ARRAY_WAS_PYTHON_COMPLEX
 		if dtype != nil {
 			*dtype = &PyArray_PyComplexDType
