@@ -38,9 +38,9 @@ VM = os.path.join(ROOT, 'internal', 'vm')
 OUT = os.path.join(CORE, 'umath_generated.go')
 GOFMT = '/opt/homebrew/bin/gofmt'
 
-COMMAND = ('env -i PATH=/usr/bin:/bin HOME=/Users/i2y '
-           '/Users/i2y/orochi-work/nporacle/nosimd/bin/python -I '
-           'internal/numpy/tools/gen_umath.py')
+COMMAND = ('env -i PATH=/usr/bin:/bin HOME=$HOME '
+           '$NOSIMD -I internal/numpy/tools/gen_umath.py  '
+           '# NOSIMD: python of NumPy 2.5.5 built without SIMD')
 
 sys.path.insert(0, CODEGEN)
 import generate_umath as gu  # noqa: E402

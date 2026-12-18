@@ -16,7 +16,9 @@
 //     interpreter that initializes the module: the DTypes and their
 //     castingimpls are shared, as the builtin descriptors are.
 
-//go:generate env -i PATH=/usr/bin:/bin HOME=/Users/i2y /Users/i2y/orochi-work/nporacle/nosimd/bin/python -I ../tools/gen_umath.py
+// NOSIMD names the python of NumPy 2.5.5 built without SIMD (the nosimd
+// oracle).
+//go:generate env -i PATH=/usr/bin:/bin HOME=$HOME $NOSIMD -I ../tools/gen_umath.py
 
 package core
 

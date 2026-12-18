@@ -2,7 +2,7 @@
 //
 // Command (from the repository root):
 //
-//	env -i PATH=/usr/bin:/bin HOME=/Users/i2y /Users/i2y/orochi-work/nporacle/nosimd/bin/python -I internal/numpy/tools/gen_umath.py
+//	env -i PATH=/usr/bin:/bin HOME=$HOME $NOSIMD -I internal/numpy/tools/gen_umath.py  # NOSIMD: python of NumPy 2.5.5 built without SIMD
 //
 // The Go translation of __umath_generated.c (generate_umath.py's make_arrays and
 // make_ufuncs) for a build with -Ddisable-optimization=true, and of the docstring
