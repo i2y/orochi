@@ -560,7 +560,8 @@ available.
   `modulefinder` finds no imports.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
-  built into the binary. Packages whose C extensions are optional install and
+  built into the binary, and NumPy's are being translated (see the
+  [roadmap](#roadmap)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
 - **Threads.** A GIL serializes Python code, as in CPython.
 - **Signals.** Go's runtime takes the signals, so orochi emulates the `EINTR`
@@ -690,6 +691,13 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 - **Compatibility.** The differences of `ssl` that `crypto/tls` lets close,
   the missing modules and `os` functions where Go allows them, and the
   remaining failures in CPython's tests.
+- **NumPy.** A Go translation of NumPy 2.5.5's C code, as the C modules of
+  the standard library are translations of CPython's, with the results of
+  NumPy built without SIMD and BLAS, bit for bit. `internal/numpy` has the
+  first pieces: the arrays, dtypes and ufuncs of
+  `numpy._core._multiarray_umath` for bool, int64 and float64, NumPy's
+  float formatting, the bit generators and distributions of `numpy.random`,
+  and the floating-point error flags. `import numpy` does not work yet.
 - **Bounded execution.** A budget for stack depth, beside the
   `context.Context` that cancels running Python code, the step budget of a
   Run (`Options.MaxSteps`) and the memory limit of the process
