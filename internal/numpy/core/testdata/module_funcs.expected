@@ -1,0 +1,118 @@
+asarray a = (True, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (24, 8)))
+asarray t = (True, ([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], '<f8', (3, 2), (8, 24)))
+asarray list = ([[1, 2], [3, 4]], '<i8', (2, 2), (16, 8))
+asarray scalar = (2.5, '<f8', (), ())
+asarray dtype = ([1.0, 2.0], '<f8', (2,), (8,))
+asarray dtype str = ([1, 2], '<i8', (2,), (8,))
+asarray dtype same = True
+asarray a[:, ::2] = ([[1.0, 3.0], [4.0, 6.0]], '<f8', (2, 2), (24, 16))
+asarray like = ([1], '<i8', (1,), (8,))
+asarray no args ! TypeError asarray() missing required argument 'a' (pos 0)
+asarray bad kw ! TypeError asarray() got an unexpected keyword argument 'foo'
+asanyarray a = (True, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (24, 8)))
+asanyarray t = (True, ([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], '<f8', (3, 2), (8, 24)))
+asanyarray list = ([[1, 2], [3, 4]], '<i8', (2, 2), (16, 8))
+asanyarray scalar = (2.5, '<f8', (), ())
+asanyarray dtype = ([1.0, 2.0], '<f8', (2,), (8,))
+asanyarray dtype str = ([1, 2], '<i8', (2,), (8,))
+asanyarray dtype same = True
+asanyarray a[:, ::2] = ([[1.0, 3.0], [4.0, 6.0]], '<f8', (2, 2), (24, 16))
+asanyarray like = ([1], '<i8', (1,), (8,))
+asanyarray no args ! TypeError asanyarray() missing required argument 'a' (pos 0)
+asanyarray bad kw ! TypeError asanyarray() got an unexpected keyword argument 'foo'
+ascontiguousarray a = (True, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (24, 8)))
+ascontiguousarray t = (False, ([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], '<f8', (3, 2), (16, 8)))
+ascontiguousarray list = ([[1, 2], [3, 4]], '<i8', (2, 2), (16, 8))
+ascontiguousarray scalar = ([2.5], '<f8', (1,), (8,))
+ascontiguousarray dtype = ([1.0, 2.0], '<f8', (2,), (8,))
+ascontiguousarray dtype str = ([1, 2], '<i8', (2,), (8,))
+ascontiguousarray dtype same = True
+ascontiguousarray a[:, ::2] = ([[1.0, 3.0], [4.0, 6.0]], '<f8', (2, 2), (16, 8))
+ascontiguousarray like = ([1], '<i8', (1,), (8,))
+ascontiguousarray no args ! TypeError ascontiguousarray() missing required argument 'a' (pos 0)
+ascontiguousarray bad kw ! TypeError ascontiguousarray() got an unexpected keyword argument 'foo'
+asfortranarray a = (False, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (8, 16)))
+asfortranarray t = (True, ([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], '<f8', (3, 2), (8, 24)))
+asfortranarray list = ([[1, 2], [3, 4]], '<i8', (2, 2), (8, 16))
+asfortranarray scalar = ([2.5], '<f8', (1,), (8,))
+asfortranarray dtype = ([1.0, 2.0], '<f8', (2,), (8,))
+asfortranarray dtype str = ([1, 2], '<i8', (2,), (8,))
+asfortranarray dtype same = False
+asfortranarray a[:, ::2] = ([[1.0, 3.0], [4.0, 6.0]], '<f8', (2, 2), (8, 16))
+asfortranarray like = ([1], '<i8', (1,), (8,))
+asfortranarray no args ! TypeError asfortranarray() missing required argument 'a' (pos 0)
+asfortranarray bad kw ! TypeError asfortranarray() got an unexpected keyword argument 'foo'
+asarray order F = (False, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (8, 16)))
+asarray order K = True
+asarray copy True = (False, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (24, 8)))
+asarray copy False = True
+asarray copy False list ! ValueError Unable to avoid copy while creating an array as requested.
+If using `np.array(obj, copy=False)` replace it with `np.asarray(obj)` to allow a copy when needed (no behavior change in NumPy 1.x).
+For more details, see https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword.
+asarray copy False cast ! ValueError Unable to avoid copy while creating an array as requested.
+If using `np.array(obj, copy=False)` replace it with `np.asarray(obj)` to allow a copy when needed (no behavior change in NumPy 1.x).
+For more details, see https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword.
+asarray device cpu = True
+asarray device bad ! ValueError Device not understood. Only "cpu" is allowed, but received: gpu
+asarray positional order = ([[1, 2]], '<i8', (1, 2), (8, 8))
+asanyarray order F = (False, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (8, 16)))
+asanyarray order K = True
+asanyarray copy True = (False, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], '<f8', (2, 3), (24, 8)))
+asanyarray copy False = True
+asanyarray copy False list ! ValueError Unable to avoid copy while creating an array as requested.
+If using `np.array(obj, copy=False)` replace it with `np.asarray(obj)` to allow a copy when needed (no behavior change in NumPy 1.x).
+For more details, see https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword.
+asanyarray copy False cast ! ValueError Unable to avoid copy while creating an array as requested.
+If using `np.array(obj, copy=False)` replace it with `np.asarray(obj)` to allow a copy when needed (no behavior change in NumPy 1.x).
+For more details, see https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword.
+asanyarray device cpu = True
+asanyarray device bad ! ValueError Device not understood. Only "cpu" is allowed, but received: gpu
+asanyarray positional order = ([[1, 2]], '<i8', (1, 2), (8, 8))
+empty_like shape = ((2, 3), (24, 8), '<f8')
+empty_like t = ((3, 2), (8, 24))
+empty_like t C = ((3, 2), (16, 8))
+empty_like strided = ((2, 2), (16, 8))
+empty_like permuted = ((3, 2, 4), (32, 96, 8))
+empty_like permuted reversed = ((2, 3, 2), (48, 16, 8))
+empty_like permuted dtype = ((4, 2, 3), (1, 12, 4))
+empty_like a F = ((2, 3), (8, 16))
+empty_like dtype = ((2, 3), '|b1')
+empty_like dtype str = ((3,), '<f8')
+empty_like shape kw = ((4,), (8,), '<f8')
+empty_like shape int = ((5,), (8,))
+empty_like shape None = (2, 3)
+empty_like list = ((1, 3), '<i8')
+empty_like scalar = ((), '<f8')
+empty_like subok = (2, 3)
+empty_like device = (2, 3)
+empty_like device bad ! ValueError Device not understood. Only "cpu" is allowed, but received: 1
+empty_like no args ! TypeError empty_like() missing required argument 'prototype' (pos 0)
+copyto same = (None, ([1.0, 2.0, 3.0], '<f8', (3,), (8,)))
+copyto bcast = (None, ([[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]], '<f8', (2, 3), (24, 8)))
+copyto scalar = (None, ([5.0, 5.0, 5.0], '<f8', (3,), (8,)))
+copyto int scalar into int = (None, ([7, 7, 7], '<i8', (3,), (8,)))
+copyto int into float = (None, ([1.0, 2.0, 3.0], '<f8', (3,), (8,)))
+copyto float into int unsafe = (None, ([1, 2, -3], '<i8', (3,), (8,)))
+copyto into bool unsafe = (None, ([False, True, False], '|b1', (3,), (1,)))
+copyto casting no = (None, ([1.0, 2.0, 3.0], '<f8', (3,), (8,)))
+copyto casting bad ! ValueError casting must be one of 'no', 'equiv', 'safe', 'same_kind', 'unsafe' (got 'bad')
+copyto list = (None, ([1.0, 2.0, 3.0], '<f8', (3,), (8,)))
+copyto bad shape ! ValueError could not broadcast input array from shape (2,) into shape (3,)
+copyto not array ! TypeError copyto() argument 1 must be a numpy.ndarray, not list
+copyto transposed = (None, ([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], '<f8', (3, 2), (16, 8)))
+copyto overlap = (None, ([1.0, 1.0, 2.0, 3.0], '<f8', (4,), (8,)))
+copyto where True = (None, ([1.0, 2.0, 3.0], '<f8', (3,), (8,)))
+copyto where False = (None, ([0.0, 0.0, 0.0], '<f8', (3,), (8,)))
+copyto nan into int = ((None, ([0, 0], '<i8', (2,), (8,))), [('RuntimeWarning', 'invalid value encountered in cast')])
+promote_types '<f8' '<i8' = <f8
+promote_types '<i8' '|b1' = <i8
+promote_types '|b1' '|b1' = |b1
+promote_types '<i8' '<i8' = <i8
+promote_types 'f8' 'i8' = <f8
+promote_types '?' 'i8' = <i8
+promote_types <class 'float'> <class 'int'> = <f8
+promote_types <class 'bool'> <class 'int'> = <i8
+promote_types '<i8' None ! TypeError did not understand one of the types
+promote_types None None ! TypeError did not understand one of the types
+promote_types one arg ! TypeError promote_types() missing required positional argument 1
+promote_types bad ! TypeError data type 'xyz' not understood

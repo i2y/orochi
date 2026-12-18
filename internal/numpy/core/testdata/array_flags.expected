@@ -1,0 +1,223 @@
+flags a attrs = [True, True, False, False, False, True, True, True, True, False, True, True, True, False, 1285]
+flags a keys = [True, False, True, True, True, True, False, True, False, False, True, True, False, False, True, True, True, True, True, True, False, False]
+flags a repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : False
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags a str = True
+flags t attrs = [False, False, True, True, False, False, True, True, True, True, True, True, False, True, 1282]
+flags t keys = [False, True, True, True, False, True, False, False, True, True, True, False, True, True, True, False, True, True, False, False, True, False]
+flags t repr =   C_CONTIGUOUS : False
+  F_CONTIGUOUS : True
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags t str = True
+flags s attrs = [False, False, False, False, False, False, True, True, True, False, False, True, False, True, 1280]
+flags s keys = [False, False, True, True, False, True, False, False, True, False, False, False, True, False, True, False, True, True, False, False, False, False]
+flags s repr =   C_CONTIGUOUS : False
+  F_CONTIGUOUS : False
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags s str = True
+flags row attrs = [True, True, True, True, False, False, True, True, True, False, True, True, True, False, 1283]
+flags row keys = [True, True, True, True, False, True, False, True, False, False, True, True, False, True, True, False, True, True, True, True, True, False]
+flags row repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags row str = True
+flags col attrs = [False, False, False, False, False, False, True, True, True, False, False, True, False, True, 1280]
+flags col keys = [False, False, True, True, False, True, False, False, True, False, False, False, True, False, True, False, True, True, False, False, False, False]
+flags col repr =   C_CONTIGUOUS : False
+  F_CONTIGUOUS : False
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags col str = True
+flags z attrs = [True, True, True, True, False, True, True, True, True, False, True, True, True, False, 1287]
+flags z keys = [True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False]
+flags z repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags z str = True
+flags e attrs = [True, True, True, True, False, True, True, True, True, False, True, True, True, False, 1287]
+flags e keys = [True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False]
+flags e repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags e str = True
+flags 0d attrs = [True, True, True, True, False, True, True, True, True, False, True, True, True, False, 1287]
+flags 0d keys = [True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False]
+flags 0d repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags 0d str = True
+flags i attrs = [True, True, True, True, False, True, True, True, True, False, True, True, True, False, 1287]
+flags i keys = [True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False]
+flags i repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags i str = True
+flags b attrs = [True, True, True, True, False, True, True, True, True, False, True, True, True, False, 1287]
+flags b keys = [True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False]
+flags b repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags b str = True
+flags ravel attrs = [True, True, True, True, False, False, True, True, True, False, True, True, True, False, 1283]
+flags ravel keys = [True, True, True, True, False, True, False, True, False, False, True, True, False, True, True, False, True, True, True, True, True, False]
+flags ravel repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags ravel str = True
+flags ravelF attrs = [True, True, True, True, False, True, True, True, True, False, True, True, True, False, 1287]
+flags ravelF keys = [True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False]
+flags ravelF repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags ravelF str = True
+flags F attrs = [False, False, True, True, False, True, True, True, True, True, True, True, False, True, 1286]
+flags F keys = [False, True, True, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, False, False, True, False]
+flags F repr =   C_CONTIGUOUS : False
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags F str = True
+flags sq attrs = [True, True, True, True, False, False, True, True, True, False, True, True, True, False, 1283]
+flags sq keys = [True, True, True, True, False, True, False, True, False, False, True, True, False, True, True, False, True, True, True, True, True, False]
+flags sq repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags sq str = True
+flags sw attrs = [False, False, True, True, False, False, True, True, True, True, True, True, False, True, 1282]
+flags sw keys = [False, True, True, True, False, True, False, False, True, True, True, False, True, True, True, False, True, True, False, False, True, False]
+flags sw repr =   C_CONTIGUOUS : False
+  F_CONTIGUOUS : True
+  OWNDATA : False
+  WRITEABLE : True
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flags sw str = True
+type name = flagsobj
+type module = numpy._core.multiarray
+new each time = False
+eq same = True
+eq copy = True
+eq view = False
+ne view = True
+eq T = False
+ne T = True
+eq other = False
+ne other = True
+lt ! TypeError '<' not supported between instances of 'numpy._core.multiarray.flagsobj' and 'numpy._core.multiarray.flagsobj'
+hash ! TypeError unhashable type: 'numpy._core.multiarray.flagsobj'
+bytes key = True
+bytes key long = False
+lower key ! KeyError 'Unknown flag'
+bad key ! KeyError 'Unknown flag'
+long key ! KeyError 'Unknown flag'
+empty key ! KeyError 'Unknown flag'
+int key ! KeyError 'Unknown flag'
+non-ascii key ! UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128)
+_warn_on_write get ! AttributeError attribute '_warn_on_write' of 'numpy._core.multiarray.flagsobj' objects is not readable
+unknown attr ! AttributeError 'numpy._core.multiarray.flagsobj' object has no attribute 'nothing'
+set contiguous ! AttributeError attribute 'contiguous' of 'numpy._core.multiarray.flagsobj' objects is not writable
+set num ! AttributeError attribute 'num' of 'numpy._core.multiarray.flagsobj' objects is not writable
+del writeable ! AttributeError Cannot delete flags writeable attribute
+del aligned ! AttributeError Cannot delete flags aligned attribute
+del writebackifcopy ! AttributeError Cannot delete flags writebackifcopy attribute
+del _warn_on_write ! AttributeError Cannot delete flags _warn_on_write attribute
+del item W ! AttributeError Cannot delete flags writeable attribute
+set item Q ! KeyError 'Unknown flag'
+set item C ! KeyError 'Unknown flag'
+set item int ! KeyError 'Unknown flag'
+set item non-ascii ! KeyError 'Unknown flag'
+clear _warn_on_write ! ValueError cannot clear '_warn_on_write', set writeable True to clear this private flag
+flagsobj() =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : False
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+flagsobj() num = 263
+flagsobj(a) = True
+flagsobj(T) = 1282
+flagsobj(1) = 263
+flagsobj(1, 2) ! TypeError flagsobj expected at most 1 argument, got 2
+scalar set writeable ! ValueError Cannot set flags on array scalars.
+scalar set aligned ! ValueError Cannot set flags on array scalars.
+scalar set writebackifcopy ! ValueError Cannot set flags on array scalars.
+scalar set item W ! ValueError Cannot set flags on array scalars.
+scalar set item A ! ValueError Cannot set flags on array scalars.
+scalar set item X ! ValueError Cannot set flags on array scalars.
+set _warn_on_write = ok
+warn repr =   C_CONTIGUOUS : True
+  F_CONTIGUOUS : True
+  OWNDATA : True
+  WRITEABLE : True  (with WARN_ON_WRITE=True)
+  ALIGNED : True
+  WRITEBACKIFCOPY : False
+
+warn num = True
+warn view keeps = True
+warn get writeable = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
+warn get behaved = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
+warn get carray = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
+warn get _writeable_no_warn = (True, [])
+warn get aligned = (True, [])
+warn key W = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
+warn key B = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
+warn key CA = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
+warn key A = (True, [])
+warn as error ! FutureWarning future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.

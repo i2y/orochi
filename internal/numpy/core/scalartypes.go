@@ -3,7 +3,8 @@
 // signedinteger, inexact, floating) and the scalar types bool, int64 and
 // float64: their type objects, str and repr, the conversions of
 // scalarmath.c.src that int(), float() and operator.index() reach, and
-// PyArray_Scalar, PyArray_DescrFromScalar and PyArray_DescrFromTypeObject.
+// PyArray_Scalar, PyArray_DescrFromScalar and PyArray_DescrFromTypeObject,
+// and the scalars' dtype attribute (gentype_typedescr_get).
 //
 // orochi: how this differs from NumPy:
 //   - np.float64 is laid out as the vm's float (vm.FloatObject), as
@@ -255,6 +256,14 @@ func PyArray_DescrFromTypeObject(ts *vm.ThreadState, typ *vm.TypeObject) *PyArra
 
 // PyArray_DescrFromScalar returns the descriptor of the NumPy scalar sc
 // (scalarapi.c).
+func gentype_typedescr_get(ts *vm.ThreadState, self vm.Value, _ any) vm.Value {
+	d := PyArray_DescrFromScalar(ts, self)
+	if d == nil {
+		return vm.NULL
+	}
+	return descrValue(d)
+}
+
 func PyArray_DescrFromScalar(ts *vm.ThreadState, sc vm.Value) *PyArray_Descr {
 	return PyArray_DescrFromTypeObject(ts, vm.Py_TYPE(sc))
 }
@@ -328,6 +337,10 @@ func initScalarTypes() {
 	PyGenericArrType_Type.TpDoc = "Base class for numpy scalar types.\n\n    Class from which most (all?) numpy scalar types are derived.  For\n    consistency, exposes the same API as `ndarray`, despite many\n    consequent attributes being either \"get-only,\" or completely irrelevant.\n    This is the class from which it is strongly suggested users should derive\n    custom scalar types.\n\n    "
 	PyGenericArrType_Type.TpNew = func(ts *vm.ThreadState, t *vm.TypeObject, args *vm.TupleObject, kwds *vm.DictObject) vm.Value {
 		return notTranslatedValue(ts, "gentype_new")
+	}
+	// orochi: of gentype_getsets, only "dtype" is translated yet.
+	PyGenericArrType_Type.TpGetset = []vm.PyGetSetDef{
+		{Name: "dtype", Get: gentype_typedescr_get},
 	}
 
 	PyBoolArrType_Type = vm.TypeObject{

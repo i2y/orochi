@@ -26,6 +26,7 @@ func init() {
 	initDescrType()
 	initScalarTypes()
 	initArrayType()
+	initArrayFlagsType()
 	initAbstractDTypes()
 	initBuiltinDescrs()
 	initialize_and_map_pytypes_to_dtypes()
@@ -48,6 +49,15 @@ var moduledef = vm.PyModuleDef{
 		{MlName: "zeros", MlMeth: vm.MethVarargsKw(array_zeros), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
 		{MlName: "_make_extobj", MlMeth: vm.MethFastcallKw(extobj_make_extobj), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 		{MlName: "_get_extobj_dict", MlMeth: vm.MethNoargs(extobj_get_extobj_dict), MlFlags: vm.METH_NOARGS},
+		{MlName: "asarray", MlMeth: vm.MethFastcallKw(array_asarray), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "asanyarray", MlMeth: vm.MethFastcallKw(array_asanyarray), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "ascontiguousarray", MlMeth: vm.MethFastcallKw(array_ascontiguousarray), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "asfortranarray", MlMeth: vm.MethFastcallKw(array_asfortranarray), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "empty_like", MlMeth: vm.MethFastcallKw(array_empty_like), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "copyto", MlMeth: vm.MethFastcallKw(array_copyto), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "can_cast", MlMeth: vm.MethFastcallKw(array_can_cast_safely), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+		{MlName: "promote_types", MlMeth: vm.MethFastcall(array_promote_types), MlFlags: vm.METH_FASTCALL},
+		{MlName: "result_type", MlMeth: vm.MethFastcall(array_result_type), MlFlags: vm.METH_FASTCALL},
 	},
 	MExec: _multiarray_umath_exec,
 }

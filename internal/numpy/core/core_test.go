@@ -197,3 +197,7 @@ func TestUfuncOverride(t *testing.T)   { runScript(t, "ufunc_override") }
 func TestUfuncOuter(t *testing.T)      { runScript(t, "ufunc_outer") }
 func TestArrayContains(t *testing.T)   { runScript(t, "array_contains") }
 func TestGoal(t *testing.T)            { runScript(t, "goal") }
+func TestArrayMethods(t *testing.T)    { runScript(t, "array_methods") }
+func TestModuleFuncs(t *testing.T)     { runScript(t, "module_funcs") }
+func TestArrayFlags(t *testing.T)      { runScript(t, "array_flags") }
+func TestCastFuncs(t *testing.T)       { runScript(t, "cast_funcs") }

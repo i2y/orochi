@@ -875,7 +875,37 @@ func PyArray_NewLikeArrayWithShape(ts *vm.ThreadState, prototype *PyArrayObject,
 		}
 		return PyArray_NewFromDescr(ts, &PyArray_Type, descr, ndim, dims, nil, nullptr, f, vm.NULL)
 	}
-	return notTranslatedValue(ts, "PyArray_NewLikeArrayWithShape (KEEPORDER of non-contiguous arrays)")
+	/* KEEPORDER needs some analysis of the strides */
+	if subok && vm.Py_TYPE(arrayValue(prototype)) != &PyArray_Type {
+		return notTranslatedValue(ts, "PyArray_NewLikeArrayWithShape (subtypes)")
+	}
+	var strides [NPY_MAXDIMS]npy_intp
+	var strideperm [NPY_MAXDIMS]npy_stride_sort_item
+
+	PyArray_CreateSortedStridePerm(ndim,
+		PyArray_STRIDES(prototype),
+		strideperm[:])
+
+	/* Build the new strides */
+	stride := npy_intp(descr.Elsize)
+	if stride == 0 && PyDataType_ISSTRING(descr) {
+		/* Special case for dtype=str or dtype=bytes. */
+		if descr.TypeNum == NPY_STRING {
+			/* dtype is bytes */
+			stride = 1
+		} else {
+			/* dtype is str (type_num is NPY_UNICODE) */
+			stride = 4
+		}
+	}
+	for idim := ndim - 1; idim >= 0; idim-- {
+		i_perm := strideperm[idim].perm
+		strides[i_perm] = stride
+		stride *= dims[i_perm]
+	}
+
+	/* Finally, allocate the array */
+	return PyArray_NewFromDescr(ts, &PyArray_Type, descr, ndim, dims, strides[:ndim], nullptr, 0, vm.NULL)
 }
 
 // PyArray_CopyInto copies an array into another, allowing for overlapping
