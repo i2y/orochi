@@ -3,6 +3,7 @@
 package orochi
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -686,7 +687,7 @@ func TestChildProcessGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid, _ := strconv.Atoi(string(data))
-	if pid <= 0 || syscall.Kill(pid, 0) != nil {
+	if pid <= 0 || !processRuns(pid) {
 		t.Fatalf("the subprocess %q does not run", data)
 	}
 	res = execute(t, e, "10 ** 10 ** 8")
@@ -695,9 +696,9 @@ func TestChildProcessGroup(t *testing.T) {
 	}
 	var alive bool
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		// The process has to be reaped by its parent, which is gone: init
-		// takes it, or it is a zombie for a moment.
-		if alive = syscall.Kill(pid, 0) == nil; !alive {
+		// The killed process is reaped by the process that inherits it,
+		// if that one reaps orphans: processRuns counts a zombie as ended.
+		if alive = processRuns(pid); !alive {
 			break
 		}
 	}
@@ -705,6 +706,26 @@ func TestChildProcessGroup(t *testing.T) {
 		syscall.Kill(pid, syscall.SIGKILL)
 		t.Errorf("the subprocess %d of the killed child still runs", pid)
 	}
+}
+
+// processRuns reports whether the process pid runs. A zombie has ended: in a
+// container whose first process does not reap the orphans that it inherits, a
+// killed subprocess stays a zombie, which kill(pid, 0) still finds.
+func processRuns(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		return true // no /proc, as on macOS, where launchd reaps orphans
+	}
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false // it ended after kill found it
+	}
+	// The state follows the command name, which is in parentheses and may
+	// contain parentheses itself.
+	i := bytes.LastIndexByte(stat, ')')
+	return i < 0 || i+2 >= len(stat) || (stat[i+2] != 'Z' && stat[i+2] != 'X')
 }
 
 // TestChildClose checks that Close of a child that does not answer is a kill,
