@@ -365,7 +365,10 @@ func TestChildProtocolViolations(t *testing.T) {
 		if res.Stop != StopCrash || !res.SessionLost || !strings.Contains(res.Stderr, c.want) || !strings.Contains(res.Hint, "new session") {
 			t.Errorf("%s:\n%s", c.name, resultJSON(res))
 		}
-		if took := time.Since(start); took > 10*time.Second {
+		// Each child sleeps for 30 seconds after its violation, which the
+		// host must not wait for. The bound leaves time for the long line,
+		// which took 13 seconds to write on a macOS runner of GitHub's.
+		if took := time.Since(start); took > 25*time.Second {
 			t.Errorf("%s took %v", c.name, took)
 		}
 		e.Close()
