@@ -3,6 +3,7 @@
 package fpstatus
 
 import (
+	"flag"
 	"fmt"
 	"math/rand"
 	"os"
@@ -134,7 +135,7 @@ func runStress(t *testing.T, locked bool, d time.Duration) *stressStats {
 	var st stressStats
 	deadline := time.Now().Add(d)
 	var wg sync.WaitGroup
-	workers := 4 * runtime.GOMAXPROCS(0)
+	workers := 2 * runtime.GOMAXPROCS(0) // more locked threads than CPUs: the OS moves them
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func(i int) {
@@ -182,11 +183,16 @@ func runStress(t *testing.T, locked bool, d time.Duration) *stressStats {
 	return &st
 }
 
+// stressFor is how long TestStressBrackets runs. It is short by default because go test
+// runs the packages' tests in parallel and the workers take every CPU, which delays the
+// tests of time limits in other packages; -fpstatus.stress=30s runs it longer.
+var stressFor = flag.Duration("fpstatus.stress", 500*time.Millisecond, "how long TestStressBrackets runs")
+
 func TestStressBrackets(t *testing.T) {
 	skipUnsupported(t)
-	d := 3 * time.Second
+	d := *stressFor
 	if testing.Short() {
-		d = time.Second
+		d = min(d, 200*time.Millisecond)
 	}
 	st := runStress(t, true, d)
 	t.Logf("%d brackets, %d lost, %d spurious", st.brackets.Load(), st.lost.Load(), st.spurious.Load())
@@ -202,6 +208,6 @@ func TestStressWithoutLockReports(t *testing.T) {
 	if testing.Short() {
 		t.Skip("control experiment")
 	}
-	st := runStress(t, false, time.Second)
+	st := runStress(t, false, 300*time.Millisecond)
 	t.Logf("without the lock: %d brackets, %d lost, %d spurious", st.brackets.Load(), st.lost.Load(), st.spurious.Load())
 }
