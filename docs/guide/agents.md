@@ -102,7 +102,8 @@ A run that raised an exception has an `exception` object, with its `type`, `mess
 | `steps` | It ran past `Limits.MaxSteps`. |
 | `tool_calls` | It called tools more often than `Limits.MaxToolCalls`. |
 | `result_size` | Its output and tool results passed `Limits.MaxResultSize`. |
-| `memory` | It ran out of memory under `orochi.SetMemoryLimit`. |
+| `memory` | It ran out of memory under `orochi.SetMemoryLimit`, or under `MemoryLimit` in a child process. |
+| `crash` | The child process of the session ended during the run (see [A process for each session](#a-process-for-each-session)). |
 
 ## Limits
 
@@ -143,9 +144,44 @@ orochi.ExecOptions{
 
 `NoSandbox: true` runs the code with every right of your process. Use it only for code that you trust.
 
+## A process for each session
+
+!!! note "After v0.6.0"
+    This backend is on the main branch and comes with the next release.
+
+By default the code runs inside your process. With `Backend: orochi.ChildProcess`, each session runs in a child process instead. The API and the `Result` stay the same. The child process adds three things:
+
+- **A memory limit of its own.** `MemoryLimit` caps the memory of the session's process. Code that passes it gets `MemoryError` (`memory`), and the session goes on.
+- **A hard stop.** Some work in Go cannot be interrupted, such as the arithmetic of a huge integer (`10 ** 10 ** 8`). If the code has not stopped when the grace after its time limit ends, the child is killed.
+- **Crash containment.** A fatal error of Go, such as a stack overflow, ends the child, not your program.
+
+```go
+e, err := orochi.NewExecutor(orochi.ExecOptions{
+	Backend:     orochi.ChildProcess,
+	MemoryLimit: 512 << 20, // 512 MiB for this session's process
+	Tools:       tools,
+})
+```
+
+The child is the `orochi` command, found in `PATH` (`go install github.com/i2y/orochi/cmd/orochi@latest`), which has its own standard library: `Stdlib` is not needed. To ship one binary instead, make your own program the child. Call `orochi.ChildMain` first in `main`, and name the program in `Command`:
+
+```go
+func main() {
+	orochi.ChildMain(stdlib.FS) // serves an Executor that started this process; returns at once otherwise
+	// ... the rest of your program
+}
+
+exe, _ := os.Executable()
+opts := orochi.ExecOptions{Backend: orochi.ChildProcess, Command: []string{exe}}
+```
+
+When the child is killed or crashes, the `Result` has `"session_lost": true`, and `stop` is `time`, `cancelled` or `crash`. The names that earlier runs defined are gone, and so is the output of that run. The `hint` tells the model so. The next run starts a new session with the same options.
+
+The tools still run in your process: the child calls them through a pipe. The child gets a minimal environment, so the secrets in yours do not reach it; the code's `os.environ` is `ExecOptions.Env`, as in process. On Linux and macOS, killing the child also ends the subprocesses that the code started. On Windows only the child is killed.
+
 ## Good to know
 
-- **Memory.** In your process, the memory limit (`orochi.SetMemoryLimit`) is shared by everything in it. A backend that runs each session in a process of its own, with its own memory limit, is planned.
+- **Memory.** In your process, the memory limit (`orochi.SetMemoryLimit`) is shared by everything in it. With `ChildProcess`, each session has its own (`MemoryLimit`).
 - **Tools are your code.** The sandbox does not check what a tool does. Check its arguments, and make it return when its `ctx` is done.
 - **Threads** that the code starts keep running between the runs of a session, as in a notebook. `Close` stops them.
 - **Windows** has no sandbox yet, so an Executor there needs `NoSandbox: true`.

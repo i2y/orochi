@@ -162,11 +162,11 @@ type ExecOptions struct {
 	// CancelGrace is the grace of the handlers of interrupted code (see
 	// Options.CancelGrace): of an Execute's code when a limit stops it, and
 	// of the threads that Close and the end of RunCode interrupt. With
-	// ChildProcess it also sets the time that the host waits for the child
-	// before it kills it: after the time limit, or after the cancellation of
-	// the ctx, the child has CancelGrace for the handlers of its code, as
-	// long for the description of the exception (at least a second), and one
-	// second more; the host kills the child then.
+	// ChildProcess it also sets how long the host waits for the child before
+	// it kills it, after the time limit or after the cancellation of the
+	// ctx: CancelGrace for the handlers of the code, CancelGrace again, and
+	// at least a second, for the description of the exception, and one
+	// second more.
 	CancelGrace time.Duration
 }
 

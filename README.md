@@ -701,9 +701,9 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   the code that an AI agent writes, in process, under the sandbox and the
   limits, and report the output, the value or the exception, and the time and
   memory used (see "Execution limits"), and `orochi --mcp` serves them to MCP
-  clients. Still ahead: a backend that runs the code in a child process with a
-  memory limit of its own, and limits on concurrent and conflicting tool
-  calls.
+  clients. The `ChildProcess` backend runs each session in a child process,
+  with a memory limit of its own and a hard kill after the grace. Still
+  ahead: limits on concurrent and conflicting tool calls.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
   stand for this direction: interpreters made with `New`, and those that

@@ -23,8 +23,7 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   `concurrent.interpreters` works without it.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
-- The child-process backend of `Executor`, and the limits of concurrent and conflicting tool
-  calls.
+- The limits of concurrent and conflicting tool calls of `Executor`.
 
 ## Constraints
 
@@ -672,11 +671,11 @@ exceptions the code can handle.
 ### Running code from AI agents: Executor and RunCode
 
 `Executor` runs the code that an AI agent writes, as CodeAct and code mode have a model write
-code instead of calling tools one at a time, in the process of the Go program and without a
-container. `RunCode` runs one program in a fresh interpreter; an `Executor` is a session, an
-interpreter whose names stay from one `Execute` to the next, as a notebook's kernel keeps them.
-The code runs under a sandbox, with limits on each call, and each call returns a `Result`, which
-encodes to JSON for the model.
+code instead of calling tools one at a time, without a container: in the process of the Go
+program, or in a child process of its own (`ChildProcess`). `RunCode` runs one program in a fresh
+interpreter; an `Executor` is a session, an interpreter whose names stay from one `Execute` to the
+next, as a notebook's kernel keeps them. The code runs under a sandbox, with limits on each call,
+and each call returns a `Result`, which encodes to JSON for the model.
 
 ```go
 tools := []orochi.Tool{{
@@ -741,9 +740,9 @@ The options (`ExecOptions`):
   `ctx` of a Run does: `KeyboardInterrupt`, with `CancelGrace` for its handlers. The call past
   `MaxToolCalls` is refused with `ToolError` as well. A session has no totals: the host adds up
   the `Result`s if it wants a budget for the whole session.
-- **The backend.** `Backend` selects where the code runs. `InProcess`, the zero value, is the only
-  one so far. A backend that runs the code in a child process, the `orochi` command, with its own
-  memory limit and killed after the grace, is planned, with the same API.
+- **The backend.** `Backend` selects where the code runs: `InProcess`, the zero value, in an
+  interpreter of the host's process, or `ChildProcess`, in a child process of its own, with the
+  same API and the same `Result` (see "The ChildProcess backend" below).
 
 The `Result` of an Execute:
 
@@ -751,7 +750,11 @@ The `Result` of an Execute:
   `sys.exit`, `exit()`, `raise SystemExit`, with `ExitCode` as the python command makes its exit
   status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
   (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
-  `tool_calls`; `result_size`.
+  `tool_calls`; `result_size`; `crash` (with `ChildProcess`: the child process ended during the
+  Execute).
+- `SessionLost` (with `ChildProcess`): the child process of the session ended during the Execute,
+  and with it the names that the earlier code defined and the output of this Execute. `Stop` is
+  `time` or `cancelled` when the host killed it after the grace, and `crash` otherwise.
 - `Stdout` and `Stderr`, up to `MaxOutput`, cut at the start of a character, and
   `OutputDropped`. The output of the session's threads between two Executes comes at the start of
   the next `Result`. `sys.stdout` is buffered and `sys.stderr` is line-buffered, as with a pipe in
@@ -779,7 +782,8 @@ The `Result` of an Execute:
 - `Duration` (wall time), `Steps` (counted only under `MaxSteps`), `ToolCalls`, `ResultSize`, and
   `ProcessMemory`: the memory in use when the Execute ended, as `SetMemoryLimit` counts it (the
   live objects of Go's heap at its last collection and the memory of the runtime beside them). It
-  is the whole process's: Go has no accounting of the memory of one interpreter.
+  is the whole process's: Go has no accounting of the memory of one interpreter. With
+  `ChildProcess` it is the child's.
 
 The threads of the code:
 
@@ -803,23 +807,91 @@ The threads of the code:
 The memory limit is the process's (`SetMemoryLimit`). An Executor does not set it: the host sets
 it once, to what the process may use, host and sessions together, and the code that passes it
 gets `MemoryError` (`Stop` is `memory`), and so does the code of every other interpreter that
-allocates then. `ProcessMemory` shows how close the process is to it.
+allocates then. `ProcessMemory` shows how close the process is to it. With `ChildProcess`,
+`ExecOptions.MemoryLimit` is the limit of the session's child process alone.
 
 What the Executor does not cover, beside what "What the sandbox does not cover" lists:
 
 - The sandbox covers the code, not the Go code of the tools, which runs with the rights of the
   process, nor amounts of resources: CPU time, memory, disk space, threads.
 - There is no sandbox on Windows: an Executor there needs `NoSandbox`.
-- The memory limit is the process's, so code that takes the memory gives `MemoryError` to the
-  code of the other sessions and to the host's interpreters. The child-process backend will give
-  each its own limit.
+- In process, the memory limit is the process's, so code that takes the memory gives
+  `MemoryError` to the code of the other sessions and to the host's interpreters. `ChildProcess`
+  gives each session its own.
 - There is no budget of stack depth. The recursion limit stops Python's recursion with
   `RecursionError`, and the passes of the compiler, `repr()`, `==`, `json`, `pickle`, `copy` and
-  `re` stop deep nesting with it, without growing Go's stack.
+  `re` stop deep nesting with it, without growing Go's stack. A fatal error of Go, such as a stack
+  overflow, ends the process: with `ChildProcess`, the child, and the session is lost.
 - Go code that runs long without checks, such as the arithmetic of big integers
   (`10 ** 10 ** 8`), is interrupted only when it returns, as `SIGINT` waits for C code in
-  CPython.
+  CPython. With `ChildProcess` the host kills the child when the grace after the limit is over.
 - The threads that the code leaves running between Executes take CPU time until `Close`.
+
+#### The ChildProcess backend
+
+`Backend: ChildProcess` runs the session in a child process. The child makes an in-process
+`Executor` from the options that the host sends it. So the code, the sandbox, the limits and
+every field of the `Result` are those of `InProcess`. A test runs the same programs in both
+backends and compares the `Result`s byte for byte, except `Duration` and `ProcessMemory`.
+
+- **The child's program.** `ExecOptions.Command` names it. When it is nil, `NewExecutor` looks for
+  the `orochi` command in `PATH`, and its error says so when the command is missing. Otherwise the
+  program must be the orochi command, or a program whose `main` calls `ChildMain` first, before it
+  reads its flags or opens anything:
+
+  ```go
+  func main() {
+      orochi.ChildMain(stdlib.FS) // serves the host and exits when an Executor started this process
+      // ...
+  }
+  ```
+
+  So a host can be its own child: `Command: []string{exe}`, with `exe` from `os.Executable`. The
+  host and the child talk JSON Lines over the child's standard input and output. The protocol has
+  a version, which `NewExecutor` checks. It is internal, so the host and the child should be the
+  same version of orochi.
+- **What the child gets.**
+  - **Descriptors.** `ChildMain` moves the protocol to descriptors that the code cannot use under
+    a sandbox and that subprocesses do not inherit. Descriptor 1 becomes a copy of descriptor 2,
+    and descriptor 0 the null device, as `orochi --mcp` does.
+  - **Environment.** It is minimal, so that the host's secrets do not reach the child: the
+    variable that marks the child, and the host's `GOGC`, `GOMAXPROCS`, `GODEBUG` and `GOTRACEBACK`
+    when they are set (and `SYSTEMROOT` on Windows). The code's `os.environ` is still `Env`.
+  - **Options that the child does not take.** `Stdlib` is ignored: the child has the standard
+    library of its program. `Sandbox.FDs` must be empty, as they are descriptors of the host.
+  - **Tools.** They run in the host, and the child calls them over the protocol.
+- **The memory limit.** `MemoryLimit` is the child's `SetMemoryLimit`: code that passes it gets
+  `MemoryError`, and the session goes on. With `InProcess`, a non-zero `MemoryLimit` is an error.
+- **The losses.**
+  - **The hard kill.** The host kills the child when its code has not stopped within a grace
+    after its time limit, or after the cancellation of the `ctx`. The grace is `CancelGrace` for
+    the handlers, `CancelGrace` again (at least a second) for the description of the exception,
+    and one second more.
+    - On Linux and macOS the kill takes the child's process group, so the subprocesses of the code
+      end too, unless they started a session of their own.
+    - The `Result` then has `SessionLost`, and `Stop` is `time` or `cancelled`.
+  - **A crash.** When the child ends by itself during an Execute (a fatal error of Go, a signal,
+    `os._exit`) or breaks the protocol, `Stop` is `crash`. `Stderr` has the end of what the child
+    wrote to its standard error, and how it ended.
+  - **What is lost.** The output of the lost Execute is gone with the child, and so are the names
+    of the session. `Hint` tells the model. The next `Execute` or `Modules` starts a new child
+    with the same options.
+  - **A child that ended between two Executes,** for example through a thread of the code: the
+    next `Execute` returns `crash` with `SessionLost` without running its code, and `Modules`
+    returns an error.
+- **Start, close and the end of the host.**
+  - **Start:** `NewExecutor` waits for the child to be ready, for a minute at most.
+  - **Close:** `Close` asks the child to close its `Executor` as `Close` does in process. It waits
+    as long as the kill of an Execute does, and then kills the child.
+  - **RunCode:** it starts a child, runs the code there with RunCode's wait for the threads, and
+    ends the child, with one more grace before the kill.
+  - **The end of the host:** the child sees the end of its input. It closes its `Executor` within
+    the same time, and exits.
+- **Sizes.** A message of the protocol is at most 64 MiB, or 8 times `MaxOutput` when that is
+  more. Code larger than about three quarters of that is an error of `Execute`, and a tool call
+  whose arguments or result are that large fails with `ToolError`.
+- **Windows.** The kill ends the child but not its subprocesses. The sandbox is not implemented
+  there either, as in process.
 
 ### Standard library and start-up
 
