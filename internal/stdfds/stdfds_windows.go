@@ -79,7 +79,7 @@ func Protect() (stdin, stdout *os.File, err error) {
 		return nil, nil, fmt.Errorf("point standard input at NUL: %w", err)
 	}
 
-	stdin = os.NewFile(uintptr(duplicatedIn), "mcp-protocol-stdin")
-	stdout = os.NewFile(uintptr(duplicatedOut), "mcp-protocol-stdout")
+	stdin = os.NewFile(uintptr(duplicatedIn), "protocol-stdin")
+	stdout = os.NewFile(uintptr(duplicatedOut), "protocol-stdout")
 	return stdin, stdout, nil
 }

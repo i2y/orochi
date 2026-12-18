@@ -47,7 +47,7 @@ func Protect() (stdin, stdout *os.File, err error) {
 	}
 	unix.Close(nullFD)
 
-	stdin = os.NewFile(uintptr(inFD), "mcp-protocol-stdin")
-	stdout = os.NewFile(uintptr(outFD), "mcp-protocol-stdout")
+	stdin = os.NewFile(uintptr(inFD), "protocol-stdin")
+	stdout = os.NewFile(uintptr(outFD), "protocol-stdout")
 	return stdin, stdout, nil
 }
