@@ -34,9 +34,15 @@ func TestFMAFlags(t *testing.T) {
 		t.Skip("this CPU has no FMA instruction: math.FMA computes in software, which raises no flags")
 	}
 	inf, nan := math.Inf(1), math.NaN()
+	// IEEE 754 leaves it to the implementation whether 0 * inf + a quiet NaN raises
+	// invalid: ARM's fused multiply-add raises it, x86's does not.
+	invalidWithNaN := FPE_INVALID
+	if runtime.GOARCH == "amd64" {
+		invalidWithNaN = 0
+	}
 	cases := []struct {
 		x, y, z float64
-		want    int // fma() of the macOS libm
+		want    int // the flags of the CPU's fused multiply-add (on arm64, those of macOS's fma())
 	}{
 		{math.MaxFloat64, 2, -math.MaxFloat64, 0}, // the product is not rounded: no overflow
 		{math.MaxFloat64, 2, 1, FPE_OVERFLOW},
@@ -45,7 +51,7 @@ func TestFMAFlags(t *testing.T) {
 		{math.MaxFloat64, math.MaxFloat64, 0, FPE_OVERFLOW},
 		{5e-324, 5e-324, 0, FPE_UNDERFLOW},
 		{inf, 0, 1, FPE_INVALID},
-		{0, inf, nan, FPE_INVALID}, // invalid even with a NaN addend
+		{0, inf, nan, invalidWithNaN},
 		{nan, 1, 1, 0},
 		{1, 2, 3, 0},
 	}

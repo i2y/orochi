@@ -34,7 +34,8 @@
 // length of the loops; a software mechanism (software_test.go) costs in every element
 // and needs a rule of its own for each operation. Where the CPU has no FMA instruction
 // (amd64 below GOAMD64=v3, on such a CPU), math.FMA computes in software and raises no
-// flags.
+// flags; and x86's FMA instruction does not raise invalid for 0 * inf + a quiet NaN,
+// which ARM's does (IEEE 754 leaves it to the implementation).
 
 package fpstatus
 
