@@ -397,7 +397,11 @@ the calls of the Go functions it offers as tools, and returns a `Result` that
 encodes to JSON: why the code stopped, its output, the `repr()` of its last
 expression, its exception with the traceback as CPython formats it, and what
 it used. `orochi.RunCode` runs one program in a fresh interpreter
-(docs/go-api.md, "Running code from AI agents").
+(docs/go-api.md, "Running code from AI agents"). `orochi --mcp` serves an
+executor to MCP clients, such as Claude Desktop and Claude Code, over its
+standard input and output (docs/guide/mcp.md). The modules in examples/agents
+give it to Eino, ADK Go, Genkit, the Microsoft Agent Framework, LangChainGo
+and the Anthropic and OpenAI SDKs as a tool (docs/guide/frameworks.md).
 
 ```go
 interp, err := orochi.New(orochi.Options{
@@ -457,7 +461,7 @@ files at run time. Building it needs Go 1.27. The state on 2026-12-16:
 | platform | state |
 |---|---|
 | macOS on Apple silicon (`darwin/arm64`) | The development platform. The Go test suite passes, and the test modules above were run here. |
-| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](#building-and-testing)). |
+| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
 | macOS on Intel (`darwin/amd64`), Windows on x86-64 (`windows/amd64`) | The binary builds, but has not been run. |
 | Other targets | Not supported. 32-bit targets and FreeBSD do not build; others were not tried. |
 
@@ -696,10 +700,10 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 - **Code from AI agents.** The Go API has it: `Executor` and `RunCode` run
   the code that an AI agent writes, in process, under the sandbox and the
   limits, and report the output, the value or the exception, and the time and
-  memory used (see "Execution limits"). Still ahead: a backend that runs the
-  code in a child process with a memory limit of its own, limits on concurrent
-  and conflicting tool calls, and the `orochi` command's interface for tools
-  that call it.
+  memory used (see "Execution limits"), and `orochi --mcp` serves them to MCP
+  clients. Still ahead: a backend that runs the code in a child process with a
+  memory limit of its own, and limits on concurrent and conflicting tool
+  calls.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
   stand for this direction: interpreters made with `New`, and those that

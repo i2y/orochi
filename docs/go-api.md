@@ -12,7 +12,8 @@ functions and modules, `Detach`, the options), the cancellation of running code 
 embedded standard library (package `stdlib`), the single-binary `orochi` command, the
 interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
 `concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), and the executor of the code
-of AI agents (`Executor`, `RunCode`), in process.
+of AI agents (`Executor`, `RunCode`), in process, with its MCP server (`orochi --mcp`, package
+`mcpserver`).
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -22,8 +23,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   `concurrent.interpreters` works without it.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
-- The child-process backend of `Executor`, the limits of concurrent and conflicting tool calls,
-  and the `orochi` command's interface to the executor.
+- The child-process backend of `Executor`, and the limits of concurrent and conflicting tool
+  calls.
 
 ## Constraints
 

@@ -8,6 +8,11 @@ Many AI agents write a short Python program instead of calling tools one at a ti
 - **Your Go functions as tools.** The code calls them as Python functions.
 - **Results for the model.** The output, the value of the last expression, the exception and the reason the code stopped, ready to send back as JSON.
 
+!!! note "Since v0.6.0"
+    `Executor` and `RunCode` came in v0.6.0: `go get github.com/i2y/orochi@latest` gets them.
+
+[Agent frameworks](frameworks.md) shows the executor as a tool of Eino, ADK Go, Genkit and others. To give Python to an MCP client, such as Claude Desktop, without writing Go, see [Use from MCP clients](mcp.md).
+
 ## Run code once
 
 ```go
@@ -145,4 +150,4 @@ orochi.ExecOptions{
 - **Threads** that the code starts keep running between the runs of a session, as in a notebook. `Close` stops them.
 - **Windows** has no sandbox yet, so an Executor there needs `NoSandbox: true`.
 
-The [Go API reference](../go-api.md) has every option.
+The [Go API reference](../go-api.md) has every option. Next: [Agent frameworks](frameworks.md) and [Use from MCP clients](mcp.md).

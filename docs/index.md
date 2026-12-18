@@ -60,9 +60,9 @@ hide:
 
     ---
 
-    Allow only the files and hosts you choose. Stop code after a time limit or a number of steps. Cap memory, and watch every sensitive operation.
+    Allow only the files and hosts you choose. Stop code after a time limit or a number of steps. Cap memory, and watch every sensitive operation. AI agents get a Python tool this way, in Go agent frameworks or through MCP.
 
-    [:lucide-arrow-right: Running untrusted code](guide/safety.md)
+    [:lucide-arrow-right: Running untrusted code](guide/safety.md) · [:lucide-arrow-right: Code from AI agents](guide/agents.md)
 
 -   :lucide-cpu: **Use every core**
 

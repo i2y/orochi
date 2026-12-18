@@ -44,6 +44,8 @@ orochi supports these options of CPython's `python3`. `orochi --help` describes 
 | `--check-hash-based-pycs` | How to check hash-based `.pyc` files |
 | `--help-env`, `--help-all` | Describe the environment variables, or everything |
 
+One option is orochi's own: `orochi --mcp`, alone or with flags of its own after it, serves Python to MCP clients. [Use from MCP clients](mcp.md) describes it.
+
 ## The interactive prompt
 
 Run `orochi` with no arguments to start the interactive prompt (the REPL). It is CPython 3.14's own prompt, translated into Go, so it looks and works the same:
