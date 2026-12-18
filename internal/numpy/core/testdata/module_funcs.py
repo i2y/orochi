@@ -97,7 +97,8 @@ show('copyto transposed', lambda: copied(mu.zeros((3, 2)), t))
 show('copyto overlap', lambda: (lambda x: (mu.copyto(x[1:], x[:-1]), arr(x)))(mu.array([1., 2., 3., 4.])))
 show('copyto where True', lambda: copied(mu.zeros(3), mu.array([1., 2., 3.]), where=True))
 show('copyto where False', lambda: copied(mu.zeros(3), mu.array([1., 2., 3.]), where=False))
-show('copyto nan into int', lambda: warned(lambda: copied(mu.zeros(2, dtype='i8'), float('nan'), casting='unsafe')))
+# [cpu]: the CPU converts NaN to an integer (see ufunc_cast.py).
+show('[cpu] copyto nan into int', lambda: warned(lambda: copied(mu.zeros(2, dtype='i8'), float('nan'), casting='unsafe')))
 
 for x, y in [(f8, i8), (i8, b1), (b1, b1), (i8, i8), ('f8', 'i8'), ('?', 'i8'), (float, int), (bool, int), (i8, None), (None, None)]:
     show('promote_types %r %r' % (getattr(x, 'str', x), getattr(y, 'str', y)), lambda: mu.promote_types(x, y).str)

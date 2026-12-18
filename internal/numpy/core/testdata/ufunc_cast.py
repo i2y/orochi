@@ -99,12 +99,14 @@ show('same_value fails', lambda: mu.add(f, f, out=mu.zeros(3, dtype='i8'), casti
 show('out 2d broadcast', lambda: into(mu.zeros((2, 3), dtype='i8'), lambda o: mu.multiply(f2, 2.0, out=o, casting='unsafe')))
 show('out transposed', lambda: into(mu.zeros((3, 2), dtype='i8').T, lambda o: mu.add(f2, i, out=o, casting='unsafe')))
 
-# Floating-point errors of casts
-show('nan to int', lambda: warned(lambda: into(mu.zeros(3, dtype='i8'),
+# Floating-point errors of casts. C leaves the conversion of NaN, an infinity or an
+# out-of-range float to an integer undefined, and NumPy gives what the CPU's conversion
+# instruction gives: the cases marked [cpu] are compared on arm64 only (core_test.go).
+show('[cpu] nan to int', lambda: warned(lambda: into(mu.zeros(3, dtype='i8'),
      lambda o: mu.add(mu.array([nan, 1.0, 2.0]), 0.0, out=o, casting='unsafe'))))
-show('inf to int', lambda: warned(lambda: into(mu.zeros(3, dtype='i8'),
+show('[cpu] inf to int', lambda: warned(lambda: into(mu.zeros(3, dtype='i8'),
      lambda o: mu.add(mu.array([inf, -inf, 2.0]), 0.0, out=o, casting='unsafe'))))
-show('big to int', lambda: warned(lambda: into(mu.zeros(2, dtype='i8'),
+show('[cpu] big to int', lambda: warned(lambda: into(mu.zeros(2, dtype='i8'),
      lambda o: mu.multiply(mu.array([1e300, -1e300]), 1.0, out=o, casting='unsafe'))))
 show('nan to bool', lambda: warned(lambda: into(mu.zeros(2, dtype='?'),
      lambda o: mu.add(mu.array([nan, 0.0]), 0.0, out=o, casting='unsafe'))))
@@ -119,7 +121,7 @@ show('setitem i8 <- f8', lambda: setitem(mu.zeros(3, dtype='i8'), slice(None), f
 show('setitem ? <- f8', lambda: setitem(mu.zeros(3, dtype='?'), slice(None), mu.array([0.0, -0.5, nan])))
 show('setitem i8 <- f8 2d', lambda: setitem(mu.zeros((2, 3), dtype='i8'), slice(None), f2))
 show('setitem f8 <- ? bcast', lambda: setitem(mu.zeros((2, 3)), slice(None), bo))
-show('setitem i8 <- nan', lambda: warned(lambda: setitem(mu.zeros(3, dtype='i8'), slice(None), mu.array([nan, 1.5, -2.5]))))
+show('[cpu] setitem i8 <- nan', lambda: warned(lambda: setitem(mu.zeros(3, dtype='i8'), slice(None), mu.array([nan, 1.5, -2.5]))))
 
 # Temporary copies of iterator operands
 x = mu.array([1., 2., 3., 4.])

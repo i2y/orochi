@@ -46,7 +46,8 @@ for name in ['negative', 'positive', 'absolute', 'square', 'reciprocal', 'logica
              'sign', 'conjugate']:
     show(name + ' f', lambda: warned(lambda: getattr(mu, name)(f)))
     show(name + ' fs', lambda: warned(lambda: getattr(mu, name)(fs)))
-    show(name + ' i', lambda: warned(lambda: getattr(mu, name)(i)))
+    # 1/0 of the int64 reciprocal is an infinity, which the CPU converts (see '[cpu]').
+    show(('[cpu] ' if name == 'reciprocal' else '') + name + ' i', lambda: warned(lambda: getattr(mu, name)(i)))
     if name in ('negative', 'positive', 'absolute', 'logical_not'):
         # (the other loops of bool inputs are those of int8, not translated yet)
         show(name + ' b', lambda: warned(lambda: getattr(mu, name)(b)))
@@ -56,7 +57,7 @@ show('sqrt i', lambda: warned(lambda: mu.sqrt(mu.array([4, 9, 2]))))
 show('invert i', lambda: warned(lambda: mu.invert(i)))
 show('invert b', lambda: warned(lambda: mu.invert(b)))
 show('invert f', lambda: warned(lambda: mu.invert(f)))
-show('reciprocal i0', lambda: warned(lambda: mu.reciprocal(mu.array([1, 2, -1, 0]))))
+show('[cpu] reciprocal i0', lambda: warned(lambda: mu.reciprocal(mu.array([1, 2, -1, 0]))))
 show('negative 2d', lambda: warned(lambda: mu.negative(f2)))
 show('absolute strided', lambda: warned(lambda: mu.absolute(x[::7])))
 show('square big', lambda: warned(lambda: mu.square(mu.array([1e200, 3.0]))))

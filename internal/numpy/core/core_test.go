@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -135,7 +136,7 @@ func runScript(t *testing.T, name string) {
 	}
 	gotLines := strings.Split(got, "\n")
 	wantLines := strings.Split(string(want), "\n")
-	bad := 0
+	bad, skipped := 0, 0
 	for i := 0; i < len(gotLines) || i < len(wantLines); i++ {
 		var g, w string
 		if i < len(gotLines) {
@@ -144,6 +145,10 @@ func runScript(t *testing.T, name string) {
 		if i < len(wantLines) {
 			w = wantLines[i]
 		}
+		if g != w && cpuDefined(g) && cpuDefined(w) && runtime.GOARCH != "arm64" {
+			skipped++
+			continue
+		}
 		if g != w {
 			t.Errorf("line %d:\n got: %s\nwant: %s", i+1, g, w)
 			if bad++; bad > 20 {
@@ -151,7 +156,17 @@ func runScript(t *testing.T, name string) {
 			}
 		}
 	}
+	if skipped > 0 {
+		t.Logf("lines of [cpu] cases that differ from NumPy's on arm64, as the CPUs' conversions do: %d", skipped)
+	}
 }
+
+// cpuDefined reports whether line is the output of a case whose label starts with
+// "[cpu]": one that converts NaN, an infinity or an out-of-range float to an integer.
+// C leaves those conversions undefined, and NumPy gives what the CPU's instruction
+// gives: arm64's saturates (NaN gives 0), amd64's gives the smallest int64. The
+// expected outputs come from NumPy on arm64, so the lines are compared there only.
+func cpuDefined(line string) bool { return strings.HasPrefix(line, "[cpu] ") }
 
 func TestCoreBasic(t *testing.T) { runScript(t, "core_basic") }
 
