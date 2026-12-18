@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package stdfds
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// protectStandardFDs duplicates the client's standard handles for the
+// Protect duplicates the process's standard handles for the
 // protocol and changes the process's standard handles: output becomes the
 // error handle and input the NUL device. Windows has no POSIX descriptors
 // to dup2, so this does what the standard library and x/sys make possible:
@@ -17,7 +17,7 @@ import (
 // handles. It cannot rewrite os.Stdin and os.Stdout, whose handles Go
 // captures when the os package starts, nor a C runtime's fd table; code
 // that uses handles captured before this point is not protected.
-func protectStandardFDs() (stdin, stdout *os.File, err error) {
+func Protect() (stdin, stdout *os.File, err error) {
 	process := windows.CurrentProcess()
 	duplicate := func(handle windows.Handle, inherit bool, name string) (windows.Handle, error) {
 		var duplicated windows.Handle

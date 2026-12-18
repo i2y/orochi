@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/stdfds"
 	"github.com/i2y/orochi/mcpserver"
 )
 
@@ -96,7 +97,7 @@ func parseMCPFlags(args []string, stderr io.Writer) (orochi.ExecOptions, error) 
 // fd 1 of the process points at stderr and fd 0 at the null device, while
 // the returned files are the client's original stdout and stdin.
 func runMCP(args []string) int {
-	protocolIn, protocolOut, err := protectStandardFDs()
+	protocolIn, protocolOut, err := stdfds.Protect()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orochi --mcp: cannot protect the protocol descriptors: %v\n", err)
 		return 2
@@ -117,7 +118,7 @@ func runMCP(args []string) int {
 		return 2
 	}
 	if runtime.GOOS != "windows" && execOpts.Sandbox != nil {
-		// protectStandardFDs has made fd 1 a copy of fd 2, so the code may
+		// stdfds.Protect has made fd 1 a copy of fd 2, so the code may
 		// use it as its standard output without reaching the protocol
 		// stream. Executor cannot grant it itself: in an ordinary host fd 1
 		// is the host's output, not a safe standard stream of the session.

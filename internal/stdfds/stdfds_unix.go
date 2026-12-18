@@ -1,6 +1,8 @@
 //go:build unix
 
-package main
+// Package stdfds protects the standard descriptors of a process that talks a
+// protocol over them, as orochi --mcp and the child process of an Executor do.
+package stdfds
 
 import (
 	"fmt"
@@ -9,12 +11,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// protectStandardFDs duplicates the client's standard input and output
+// Protect duplicates the process's standard input and output
 // for the protocol, then makes the process's own fd 0 and fd 1 harmless
 // for Python code: fd 1 is fd 2, and fd 0 is /dev/null. The protocol
 // descriptors are close-on-exec so that a subprocess does not inherit a
 // second copy of them; its fd 1 is the redirected one.
-func protectStandardFDs() (stdin, stdout *os.File, err error) {
+func Protect() (stdin, stdout *os.File, err error) {
 	outFD, err := unix.Dup(1)
 	if err != nil {
 		return nil, nil, fmt.Errorf("duplicate standard output: %w", err)
