@@ -15,6 +15,7 @@
 package core
 
 import (
+	"github.com/i2y/orochi/internal/numpy/fpstatus"
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -852,73 +853,10 @@ func PyArray_NewLikeArrayWithShape(ts *vm.ThreadState, prototype *PyArrayObject,
 	return notTranslatedValue(ts, "PyArray_NewLikeArrayWithShape (KEEPORDER of non-contiguous arrays)")
 }
 
-// PyArray_CopyInto copies src into dst, broadcasting src (array_assign).
-//
-// orochi: C goes through PyArray_AssignArray and the dtype transfer
-// functions. Until they are translated, this copies between equivalent
-// descriptors element by element with the dtype's copyswapn, broadcasting
-// src to dst's shape as PyArray_AssignArray does.
+// PyArray_CopyInto copies an array into another, allowing for overlapping
+// data and broadcasting src to dst's shape, with unsafe casting.
 func PyArray_CopyInto(ts *vm.ThreadState, dst, src *PyArrayObject) int {
-	if !PyArray_ISWRITEABLE(dst) {
-		return PyArray_FailUnlessWriteable(ts, dst, "assignment destination")
-	}
-	eq := PyArray_EquivTypes(ts, PyArray_DESCR(src), PyArray_DESCR(dst))
-	if eq < 0 {
-		return -1
-	}
-	if eq == 0 || PyDataType_REFCHK(PyArray_DESCR(dst)) {
-		return notTranslated(ts, "PyArray_AssignArray (casts)")
-	}
-	/* Broadcast src to dst */
-	nd := PyArray_NDIM(dst)
-	if PyArray_NDIM(src) > nd {
-		return notTranslated(ts, "PyArray_AssignArray (removing leading unit dimensions)")
-	}
-	src_strides := make([]npy_intp, nd)
-	if broadcast_strides(ts, nd, PyArray_DIMS(dst), PyArray_NDIM(src), PyArray_DIMS(src), PyArray_STRIDES(src),
-		"input array", src_strides) < 0 {
-		return -1
-	}
-	swap := boolInt(PyArray_ISNBO(PyArray_DESCR(src).Byteorder) != PyArray_ISNBO(PyArray_DESCR(dst).Byteorder))
-	return raw_array_copy(ts, nd, PyArray_DIMS(dst), PyArray_DESCR(dst), PyArray_DATA(dst), PyArray_STRIDES(dst),
-		PyArray_DATA(src), src_strides, swap)
-}
-
-// raw_array_copy copies the elements of the strided src to dst with the
-// dtype's copyswapn, the innermost dimension at once.
-func raw_array_copy(ts *vm.ThreadState, nd int, shape []npy_intp, descr *PyArray_Descr, dst dataptr, dst_strides []npy_intp,
-	src dataptr, src_strides []npy_intp, swap int) int {
-	f := PyDataType_GetArrFuncs(descr)
-	if nd == 0 {
-		f.Copyswapn(ts, dst, 0, src, 0, 1, swap, nil)
-		return 0
-	}
-	for _, d := range shape {
-		if d == 0 {
-			return 0
-		}
-	}
-	coord := make([]npy_intp, nd)
-	inner := shape[nd-1]
-	for {
-		f.Copyswapn(ts, dst, dst_strides[nd-1], src, src_strides[nd-1], inner, swap, nil)
-		// NPY_RAW_ITER_TWO_NEXT over the outer dimensions
-		i := nd - 2
-		for ; i >= 0; i-- {
-			coord[i]++
-			dst = dst.add(dst_strides[i])
-			src = src.add(src_strides[i])
-			if coord[i] < shape[i] {
-				break
-			}
-			coord[i] = 0
-			dst = dst.add(-shape[i] * dst_strides[i])
-			src = src.add(-shape[i] * src_strides[i])
-		}
-		if i < 0 {
-			return 0
-		}
-	}
+	return PyArray_AssignArray(ts, dst, src, nil, NPY_UNSAFE_CASTING)
 }
 
 // broadcast_strides computes the strides of the array of shape
@@ -1081,4 +1019,190 @@ func PyArray_FromAny(ts *vm.ThreadState, op vm.Value, newtype *PyArray_Descr, mi
 	var was_scalar bool
 	return PyArray_FromAny_int(ts, op, dt_info.descr, dt_info.dtype,
 		min_depth, max_depth, flags, &was_scalar)
+}
+
+/*
+ * Copies an array into another, allowing for overlapping data and
+ * broadcasting src to dst's shape, as the order the elements are
+ * visited in C order traversal of both arrays (order 'C'), F order
+ * (order 'F'), or the closest to the memory layout of the arrays
+ * (order 'A' or 'K').
+ *
+ * orochi: C's comment of PyArray_CopyAsFlat; the iteration is C's, with
+ * two unbuffered iterators.
+ */
+func PyArray_CopyAsFlat(ts *vm.ThreadState, dst, src *PyArrayObject, order NPY_ORDER) int {
+	if PyArray_FailUnlessWriteable(ts, dst, "destination array") < 0 {
+		return -1
+	}
+
+	/*
+	 * If the shapes match and a particular order is forced
+	 * for both, use the more efficient CopyInto
+	 */
+	if order != NPY_ANYORDER && order != NPY_KEEPORDER &&
+		PyArray_NDIM(dst) == PyArray_NDIM(src) &&
+		PyArray_CompareLists(PyArray_DIMS(dst), PyArray_DIMS(src),
+			PyArray_NDIM(dst)) {
+		return PyArray_CopyInto(ts, dst, src)
+	}
+
+	dst_size := PyArray_SIZE(dst)
+	src_size := PyArray_SIZE(src)
+	if dst_size != src_size {
+		vm.PyErr_Format(ts, vm.PyExc_ValueError,
+			"cannot copy from array of size %zd into an array "+
+				"of size %zd", src_size, dst_size)
+		return -1
+	}
+
+	/* Zero-sized arrays require nothing be done */
+	if dst_size == 0 {
+		return 0
+	}
+
+	baseflags := uint32(NPY_ITER_EXTERNAL_LOOP |
+		NPY_ITER_DONT_NEGATE_STRIDES |
+		NPY_ITER_REFS_OK)
+
+	/*
+	 * This copy is based on matching C-order traversals of src and dst.
+	 * By using two iterators, we can find maximal sub-chunks that
+	 * can be processed at once.
+	 */
+	dst_iter := NpyIter_New(ts, dst, NPY_ITER_WRITEONLY|baseflags,
+		order,
+		NPY_NO_CASTING,
+		nil)
+	if dst_iter == nil {
+		return -1
+	}
+	src_iter := NpyIter_New(ts, src, NPY_ITER_READONLY|baseflags,
+		order,
+		NPY_NO_CASTING,
+		nil)
+	if src_iter == nil {
+		NpyIter_Deallocate(ts, dst_iter)
+		return -1
+	}
+
+	/* Get all the values needed for the inner loop */
+	dst_iternext := NpyIter_GetIterNext(ts, dst_iter, nil)
+	dst_dataptr := NpyIter_GetDataPtrArray(dst_iter)
+	/* The inner stride is also the fixed stride for the whole iteration. */
+	dst_stride := NpyIter_GetInnerStrideArray(dst_iter)[0]
+	dst_countptr := NpyIter_GetInnerLoopSizePtr(dst_iter)
+
+	src_iternext := NpyIter_GetIterNext(ts, src_iter, nil)
+	src_dataptr := NpyIter_GetDataPtrArray(src_iter)
+	/* The inner stride is also the fixed stride for the whole iteration. */
+	src_stride := NpyIter_GetInnerStrideArray(src_iter)[0]
+	src_countptr := NpyIter_GetInnerLoopSizePtr(src_iter)
+
+	if dst_iternext == nil || src_iternext == nil {
+		NpyIter_Deallocate(ts, dst_iter)
+		NpyIter_Deallocate(ts, src_iter)
+		return -1
+	}
+
+	var cast_info NPY_cast_info
+	var flags NPY_ARRAYMETHOD_FLAGS
+	aligned := 0
+	if IsUintAligned(src) && IsAligned(src) &&
+		IsUintAligned(dst) && IsAligned(dst) {
+		aligned = 1
+	}
+	if PyArray_GetDTypeTransferFunction(ts,
+		aligned,
+		src_stride, dst_stride,
+		PyArray_DESCR(src), PyArray_DESCR(dst),
+		0,
+		&cast_info, &flags) != NPY_SUCCEED {
+		NpyIter_Deallocate(ts, dst_iter)
+		NpyIter_Deallocate(ts, src_iter)
+		return -1
+	}
+	/* No need to worry about API use in unbuffered iterator */
+	needs_api := (flags & NPY_METH_REQUIRES_PYAPI) != 0
+	var barrier fpstatus.Barrier
+	if flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
+		fpstatus.ClearFloatstatusBarrier(&barrier)
+	}
+	var threads npyThreads
+	if !needs_api {
+		threads.begin(ts)
+	}
+
+	dst_count := *dst_countptr
+	src_count := *src_countptr
+	args := []dataptr{src_dataptr[0], dst_dataptr[0]}
+	strides := []npy_intp{src_stride, dst_stride}
+
+	res := 0
+	for {
+		/* Transfer the biggest amount that fits both */
+		count := src_count
+		if dst_count < count {
+			count = dst_count
+		}
+		if cast_info.Func(ts, &cast_info.Context,
+			args, []npy_intp{count}, strides, cast_info.Auxdata) < 0 {
+			break
+		}
+
+		/* If we exhausted the dst block, refresh it */
+		if dst_count == count {
+			res = dst_iternext(ts, dst_iter)
+			if res == 0 {
+				break
+			}
+			dst_count = *dst_countptr
+			args[1] = dst_dataptr[0]
+		} else {
+			dst_count -= count
+			args[1] = args[1].add(count * dst_stride)
+		}
+
+		/* If we exhausted the src block, refresh it */
+		if src_count == count {
+			res = src_iternext(ts, src_iter)
+			if res == 0 {
+				break
+			}
+			src_count = *src_countptr
+			args[0] = src_dataptr[0]
+		} else {
+			src_count -= count
+			args[0] = args[0].add(count * src_stride)
+		}
+	}
+
+	threads.end()
+
+	NPY_cast_info_xfree(&cast_info)
+	if NpyIter_Deallocate(ts, dst_iter) != NPY_SUCCEED {
+		res = -1
+	}
+	if NpyIter_Deallocate(ts, src_iter) != NPY_SUCCEED {
+		res = -1
+	}
+
+	if res == 0 && flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
+		fpes := fpstatus.GetFloatstatusBarrier(&barrier)
+		if fpes != 0 && PyUFunc_GiveFloatingpointErrors(ts, "cast", fpes) < 0 {
+			return -1
+		}
+	}
+	barrier.Release()
+
+	return res
+}
+
+/*
+ * Copies an array into another, allowing for overlapping data and
+ * broadcasting src to dst's shape, as the order the elements are
+ * visited in C order traversal of both arrays.
+ */
+func PyArray_CopyAnyInto(ts *vm.ThreadState, dst, src *PyArrayObject) int {
+	return PyArray_CopyAsFlat(ts, dst, src, NPY_CORDER)
 }

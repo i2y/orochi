@@ -213,9 +213,19 @@ op 2 <f8 (4,3) (8,32)
 12 (8,8,8) (0,0,0) (4170778608,4170778608,-)
 final 2 1751902887
 case overlap reversed
-needs a copy
+ndim 1 itersize 10
+op 0 <f8 (10) (8)
+op 1 <f8 (10) (8)
+op 2 <f8 (10) (8)
+10 (8,8,8) (0,0,0) (1180827865,1180827865,-)
+final 2 1180827865
 case overlap shifted
-needs a copy
+ndim 1 itersize 10
+op 0 <f8 (10) (8)
+op 1 <f8 (10) (8)
+op 2 <f8 (10) (8)
+10 (8,8,8) (0,0,0) (480924027,1180827865,-)
+final 2 1180827865
 case no overlap interleaved
 ndim 1 itersize 10
 op 0 <f8 (10) (16)
@@ -224,7 +234,12 @@ op 2 <f8 (10) (16)
 10 (16,8,16) (0,0,0) (622599241,1180827865,-)
 final 2 1180827865
 case overlap broadcast input
-needs a copy
+ndim 2 itersize 12
+op 0 <f8 (3,4) (32,8)
+op 1 <f8 (4) (8)
+op 2 <f8 (3,4) (32,8)
+12 (8,8,8) (0,buf,0) (4170778608,2949272007,-)
+final 2 4170778608
 case add int64 contiguous
 ndim 1 itersize 12
 op 0 <i8 (3,4) (32,8)
@@ -3202,7 +3217,12 @@ op 2 <f8 (3,4) (32,8)
 12 (8,8,8) (0,0,0) (4170778608,4170778608,-)
 final 2 4170778608
 case add cast int64 to float64
-needs a cast
+ndim 1 itersize 12
+op 0 <i8 (3,4) (32,8)
+op 1 <f8 (3,4) (32,8)
+op 2 <f8 (3,4) (32,8)
+12 (8,8,8) (buf,0,0) (4170778608,4170778608,-)
+final 2 4170778608
 case itershape
 ndim 1 itersize 4
 op 0 <f8 (4) (8)

@@ -707,7 +707,7 @@ func PyArray_CopyObject(ts *vm.ThreadState, dest *PyArrayObject, src_object vm.V
 	if cache != nil && !cache.sequence {
 		/* The input is an array or array object, so assign directly */
 		view := asArray(cache.arr_or_sequence)
-		return PyArray_AssignArray(ts, dest, view)
+		return PyArray_AssignArray(ts, dest, view, nil, NPY_UNSAFE_CASTING)
 	}
 
 	/*
@@ -745,15 +745,7 @@ func PyArray_CopyObject(ts *vm.ThreadState, dest *PyArrayObject, src_object vm.V
 	if view == dest {
 		return 0
 	}
-	return PyArray_AssignArray(ts, dest, view)
-}
-
-// PyArray_AssignArray assigns src to dst with unsafe casting
-// (array_assign_array.c).
-//
-// orochi: only between equivalent descriptors yet (see PyArray_CopyInto).
-func PyArray_AssignArray(ts *vm.ThreadState, dst, src *PyArrayObject) int {
-	return PyArray_CopyInto(ts, dst, src)
+	return PyArray_AssignArray(ts, dest, view, nil, NPY_UNSAFE_CASTING)
 }
 
 // PyArray_CompareLists reports whether the first n values of l1 and l2

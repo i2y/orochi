@@ -6,20 +6,12 @@
 //
 // orochi: what is not translated yet (each raises NotImplementedError
 // through notTranslated with the C function's name):
-//   - casts: an operand whose dtype is not equivalent to the iterator's
-//     (npyiter_check_casting, PyArray_SafeCast and the casting rules);
-//   - buffers that are really used: an operand that must be copied into a
-//     buffer (a cast, a misaligned operand, or strides that a single
-//     stride cannot follow) raises in npyiter_allocate_transfer_functions
-//     (PyArray_GetDTypeTransferFunction);
-//   - temporary copies (NPY_ITER_COPY/UPDATEIFCOPY with a cast, and the
-//     copies of COPY_IF_OVERLAP when operands may share memory);
 //   - npyiter_get_common_dtype's PyArray_ResultType, byte-swapped
 //     operands with NPY_ITER_NBO (PyArray_DescrNewByteorder), output
 //     subtypes of ndarray subclasses (PyArray_GetPriority), and
 //     NPY_ITER_COMMON_DTYPE beyond identical dtypes.
-//   - NpyIter_New, NpyIter_MultiNew and NpyIter_Copy are left out until a
-//     caller needs them.
+//   - NpyIter_MultiNew and NpyIter_Copy are left out until a caller
+//     needs them.
 
 package core
 
@@ -370,11 +362,10 @@ func NpyIter_Deallocate(ts *vm.ThreadState, iter *NpyIter) int {
 	 */
 	for iop := 0; iop < nop; iop++ {
 		if op_itflags[iop]&NPY_OP_ITFLAG_HAS_WRITEBACK != 0 {
-			// orochi: no operand gets a writeback copy yet (the copies
-			// raise in npyiter_allocate_arrays).
-			if success == NPY_SUCCEED {
-				notTranslated(ts, "PyArray_ResolveWritebackIfCopy")
+			if success == NPY_SUCCEED && PyArray_ResolveWritebackIfCopy(ts, NIT_OPERANDS(iter)[iop]) < 0 {
 				success = NPY_FAIL
+			} else {
+				PyArray_DiscardWritebackIfCopy(NIT_OPERANDS(iter)[iop])
 			}
 		}
 	}
@@ -871,20 +862,38 @@ func npyiter_check_casting(ts *vm.ThreadState, nop int, op []*PyArrayObject,
 	op_itflags []npyiter_opitflags) bool {
 	for iop := 0; iop < nop; iop++ {
 		/* If the types aren't equivalent, a cast is necessary */
-		// orochi: PyArray_SafeCast(from, to, &view_offset, NPY_NO_CASTING, 1)
-		// && view_offset == 0 is what PyArray_EquivTypes answers; the
-		// casting rules beyond it (PyArray_CanCastArrayTo,
-		// PyArray_CanCastTypeTo) are not translated yet.
-		if op[iop] != nil {
-			equiv := PyArray_EquivTypes(ts, PyArray_DESCR(op[iop]), op_dtype[iop])
-			if equiv < 0 {
+		view_offset := NPY_MIN_INTP
+		if op[iop] != nil && !(PyArray_SafeCast(ts,
+			PyArray_DESCR(op[iop]), op_dtype[iop], &view_offset,
+			NPY_NO_CASTING, true) != 0 && view_offset == 0) {
+			/* Check read (op -> temp) casting */
+			if (op_itflags[iop]&NPY_OP_ITFLAG_READ) != 0 &&
+				!PyArray_CanCastArrayTo(ts, op[iop],
+					op_dtype[iop],
+					casting) {
+				vm.PyErr_Format(ts, vm.PyExc_TypeError,
+					"Iterator operand %d dtype could not be cast from "+
+						"%R to %R according to the rule %s",
+					iop, descrValue(PyArray_DESCR(op[iop])), descrValue(op_dtype[iop]),
+					npyiter_casting_to_string(casting))
 				return false
 			}
-			if equiv == 0 {
-				notTranslated(ts, "npyiter_check_casting (an iterator operand "+
-					"whose dtype must be cast)")
+			/* Check write (temp -> op) casting */
+			if (op_itflags[iop]&NPY_OP_ITFLAG_WRITE) != 0 &&
+				!PyArray_CanCastTypeTo(ts, op_dtype[iop],
+					PyArray_DESCR(op[iop]),
+					casting) {
+				vm.PyErr_Format(ts, vm.PyExc_TypeError,
+					"Iterator requested dtype could not be cast from "+
+						"%R to %R, the operand %d dtype, "+
+						"according to the rule %s",
+					descrValue(op_dtype[iop]), descrValue(PyArray_DESCR(op[iop])), iop,
+					npyiter_casting_to_string(casting))
 				return false
 			}
+
+			/* Indicate that this operand needs casting */
+			op_itflags[iop] |= NPY_OP_ITFLAG_CAST
 		}
 	}
 
@@ -2470,12 +2479,51 @@ func npyiter_allocate_arrays(ts *vm.ThreadState, iter *NpyIter,
 			 * 1. If casting is required and permitted, or,
 			 * 2. If force-copy is requested
 			 */
-			// orochi: the temporary copy (npyiter_new_temp_array,
-			// PyArray_CopyInto and PyArray_SetWritebackIfCopyBase with
-			// the writeback at NpyIter_Deallocate) is not translated yet.
-			notTranslated(ts, "npyiter_allocate_arrays (a temporary copy of an "+
-				"iterator operand: a cast with COPY/UPDATEIFCOPY or COPY_IF_OVERLAP)")
-			return false
+			ondim := PyArray_NDIM(op[iop])
+
+			/* Allocate the temporary array, if possible */
+			temp := npyiter_new_temp_array(ts, iter, &PyArray_Type,
+				flags, &op_itflags[iop],
+				ondim,
+				PyArray_DIMS(op[iop]),
+				op_dtype[iop],
+				op_axes_of(iop))
+			if temp == nil {
+				return false
+			}
+
+			/*
+			 * If the data will be read, copy it into temp.
+			 * TODO: It might be possible to do a view into
+			 *       op[iop]'s mask instead here.
+			 */
+			if op_itflags[iop]&NPY_OP_ITFLAG_READ != 0 {
+				if PyArray_CopyInto(ts, temp, op[iop]) != 0 {
+					return false
+				}
+			}
+			/* If the data will be written to, set WRITEBACKIFCOPY
+			   and require a context manager */
+			if op_itflags[iop]&NPY_OP_ITFLAG_WRITE != 0 {
+				if PyArray_SetWritebackIfCopyBase(ts, temp, op[iop]) < 0 {
+					return false
+				}
+				op_itflags[iop] |= NPY_OP_ITFLAG_HAS_WRITEBACK
+			}
+
+			op[iop] = temp
+
+			npyiter_sync_finalized_op_dtype(&op_dtype[iop], op[iop])
+
+			/*
+			 * Now we need to replace the pointers and strides with values
+			 * from the temporary array.
+			 */
+			npyiter_replace_axisdata(iter, iop, op[iop], ondim,
+				op_axes_of(iop))
+
+			/* The temporary copy needs no cast */
+			op_itflags[iop] &^= NPY_OP_ITFLAG_CAST
 		} else {
 			/*
 			 * Buffering must be enabled for casting/conversion if copy
@@ -2734,4 +2782,19 @@ fail:
 		NPY_cast_info_xfree(&transferinfo[iop].write)
 	}
 	return false
+}
+
+/*NUMPY_API
+ * Allocate a new iterator for one array object.
+ */
+func NpyIter_New(ts *vm.ThreadState, op *PyArrayObject, flags uint32,
+	order NPY_ORDER, casting NPY_CASTING,
+	dtype *PyArray_Descr) *NpyIter {
+	/* Split the flags into separate global and op flags */
+	op_flags := flags & NPY_ITER_PER_OP_FLAGS
+	flags &= NPY_ITER_GLOBAL_FLAGS
+
+	return NpyIter_AdvancedNew(ts, 1, []*PyArrayObject{op}, flags, order, casting,
+		[]uint32{op_flags}, []*PyArray_Descr{dtype},
+		-1, nil, nil, 0)
 }

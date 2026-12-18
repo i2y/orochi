@@ -5,7 +5,10 @@
 // "" and "_aligned", _strided_to_strided and _contig_to_contig),
 // PyArray_GetStridedCopyFn, and the "PRIMITIVE FLAT TO/FROM NDIM
 // FUNCTIONS" PyArray_TransferNDimToStrided and
-// PyArray_TransferStridedToNDim.
+// PyArray_TransferStridedToNDim, and the numeric casts
+// (_aligned_cast_@name1@_to_@name2@ and the other prefixes, with their
+// same_value checks) and PyArray_GetStridedNumericCastFn for bool, long
+// and double.
 //
 // orochi: how this differs from NumPy:
 //   - The template's repeat over @elsize@ (1, 2, 4, 8, 16) with its @type@
@@ -23,6 +26,14 @@
 //     PyArray_GetStridedCopySwapPairFn are not translated yet: only native
 //     bool, int64 and float64 exist, whose same-dtype cast never swaps.
 //   - NPY_USE_UNALIGNED_ACCESS is 0, as in C, so its branches are left out.
+//   - The numeric casts are generic over the two types (numeric_cast_elem);
+//     the four prefixes of a pair are closures of one Go function, made
+//     once into numeric_cast_table, and the repeat's @is_bool@, @name@,
+//     @type2max@ and @type2min@ are functions of the type. Only the
+//     translated types (bool, long, double) have casts; the half,
+//     unsigned, other-size and complex branches are left out. A
+//     float-to-integer conversion is Go's, which on arm64 and amd64 is the
+//     same instruction as C's and sets the same floating-point flags.
 //   - PyArray_TransferNDimToStrided and PyArray_TransferStridedToNDim keep
 //     C's *_inc arguments, which step through the axis data of the
 //     iterator in C; the Go caller passes gathered slices with an
@@ -31,6 +42,7 @@
 package core
 
 import (
+	"math"
 	"unsafe"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -612,5 +624,249 @@ func PyArray_TransferStridedToNDim(ts *vm.ThreadState, ndim npy_intp,
 			dst = dst.add(dst_stride1)
 			src = src.add(shape0 * src_stride)
 		}
+	}
+}
+
+/************* NUMERIC CASTS (the repeat over NAME1, NAME2) *************/
+
+// numeric_cast_elem is the @type1@/@type2@ of the casts translated so far:
+// npy_bool, npy_long and npy_double.
+type numeric_cast_elem interface {
+	npy_bool | int64 | float64
+}
+
+// numeric_cast_is_bool is @is_bool1@ / @is_bool2@: of the translated
+// types, npy_bool is the only one-byte type.
+func numeric_cast_is_bool[T numeric_cast_elem]() bool {
+	var x T
+	return unsafe.Sizeof(x) == 1
+}
+
+// numeric_cast_is_float is @is_float1@ || @is_double1@ (and the same
+// for 2) of the translated types.
+func numeric_cast_is_float[T numeric_cast_elem]() bool {
+	var x T
+	_, ok := any(x).(float64)
+	return ok
+}
+
+// numeric_cast_name is @name1@ / @name2@.
+func numeric_cast_name[T numeric_cast_elem]() string {
+	var x T
+	switch any(x).(type) {
+	case npy_bool:
+		return "bool"
+	case int64:
+		return "long"
+	default:
+		return "double"
+	}
+}
+
+// numeric_cast_type2max and numeric_cast_type2min are @type2max@ and
+// @type2min@, as the double that C's comparison with a value converts
+// them to. orochi: every comparison of check_same_value is made in
+// double; for a long source compared with LONG_MAX/LONG_MIN this gives
+// the same answers as C's comparison in long.
+func numeric_cast_type2max[T numeric_cast_elem]() float64 {
+	var x T
+	switch any(x).(type) {
+	case npy_bool:
+		return 0
+	case int64:
+		return float64(math.MaxInt64) // LONG_MAX
+	default:
+		return math.MaxFloat64 // DBL_MAX
+	}
+}
+
+func numeric_cast_type2min[T numeric_cast_elem]() float64 {
+	var x T
+	switch any(x).(type) {
+	case npy_bool:
+		return 0
+	case int64:
+		return float64(math.MinInt64) // LONG_MIN
+	default:
+		return -math.MaxFloat64 // -DBL_MAX
+	}
+}
+
+// _CONVERT_FN of two non-half, non-complex types: ((npy_bool)(x != 0))
+// when either is a bool, else ((_TYPE2)x).
+func _numeric_cast_convert[T1, T2 numeric_cast_elem](x T1) T2 {
+	if numeric_cast_is_bool[T1]() || numeric_cast_is_bool[T2]() {
+		if x != 0 {
+			return 1
+		}
+		return 0
+	}
+	return T2(x)
+}
+
+/*
+ * Check various modes of failure to accurately cast src_value to dst
+ */
+// _check_same_value_cast is @prefix@_check_same_value_@name1@_to_@name2@
+// (the same for every prefix), for a !@is_bool2@ destination.
+func _check_same_value_cast[T1, T2 numeric_cast_elem](ts *vm.ThreadState, src_value T1) int {
+	_RETURN_SAME_VALUE_FAILURE := func() int {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError, "could not cast 'same_value' "+
+			numeric_cast_name[T1]()+" to "+numeric_cast_name[T2]())
+		return -1
+	}
+	/* 1. NaN/Infs always work for float to float and otherwise never */
+	if numeric_cast_is_float[T1]() {
+		if f := float64(src_value); math.IsNaN(f) || math.IsInf(f, 0) {
+			if numeric_cast_is_float[T2]() {
+				return 0 /* float to float can preserve NaN/Inf */
+			}
+			return _RETURN_SAME_VALUE_FAILURE() /* cannot preserve NaN/Inf */
+		}
+	}
+	/*
+	 * 2. Check that the src does not overflow the dst.
+	 *    This is complicated by a warning that, for instance, int8 cannot
+	 *    overflow int64max
+	 */
+	if !numeric_cast_is_bool[T1]() {
+		if float64(src_value) > numeric_cast_type2max[T2]() {
+			return _RETURN_SAME_VALUE_FAILURE()
+		}
+		/* !@is_unsigned1@: none of the translated types is unsigned */
+		if float64(src_value) < numeric_cast_type2min[T2]() {
+			return _RETURN_SAME_VALUE_FAILURE()
+		}
+	}
+	/* 3. Check that the value can round trip exactly */
+	if src_value != T1(_numeric_cast_convert[T1, T2](src_value)) {
+		return _RETURN_SAME_VALUE_FAILURE()
+	}
+	return 0
+}
+
+// _numeric_cast is @prefix@_cast_@name1@_to_@name2@, the entry point, for
+// the four prefixes: _aligned (aligned, !contig), "" (!aligned, !contig),
+// _aligned_contig and _contig. orochi: the prefix's @aligned@ and @contig@
+// are arguments of the closure that numeric_cast_fn makes, so that one Go
+// function stands for the four.
+func _numeric_cast[T1, T2 numeric_cast_elem](aligned, contig bool) PyArrayMethod_StridedLoop {
+	no_same_value := _numeric_cast_loop[T1, T2](aligned, contig, false)
+	if numeric_cast_is_bool[T2]() {
+		return no_same_value
+	}
+	same_value := _numeric_cast_loop[T1, T2](aligned, contig, true)
+	return func(ts *vm.ThreadState, context *PyArrayMethod_Context,
+		args []dataptr, dimensions []npy_intp, strides []npy_intp, data NpyAuxData) int {
+		same_value_casting := (context.Flags & NPY_SAME_VALUE_CONTEXT_FLAG) == NPY_SAME_VALUE_CONTEXT_FLAG
+		if same_value_casting {
+			return same_value(ts, context, args, dimensions, strides, data)
+		}
+		return no_same_value(ts, context, args, dimensions, strides, data)
+	}
+}
+
+// _numeric_cast_loop is @prefix@_cast_@name1@_to_@name2@_@func_name@ with
+// #func_name = no_same_value,same_value#.
+func _numeric_cast_loop[T1, T2 numeric_cast_elem](aligned, contig, same_value bool) PyArrayMethod_StridedLoop {
+	var z1 T1
+	var z2 T2
+	size1, size2 := npy_intp(unsafe.Sizeof(z1)), npy_intp(unsafe.Sizeof(z2))
+	return func(ts *vm.ThreadState, context *PyArrayMethod_Context,
+		args []dataptr, dimensions []npy_intp, strides []npy_intp, _ NpyAuxData) int {
+		N := dimensions[0]
+		if N == 0 {
+			return 0
+		}
+		src_stride, dst_stride := size1, size2
+		if !contig {
+			src_stride, dst_stride = strides[0], strides[1]
+		}
+		if aligned {
+			src, dst := args[0].raw(), args[1].raw()
+			for i := 0; i < N; i++ {
+				s := (*T1)(unsafe.Add(src, i*src_stride))
+				*(*T2)(unsafe.Add(dst, i*dst_stride)) = _numeric_cast_convert[T1, T2](*s)
+				if same_value {
+					if _check_same_value_cast[T1, T2](ts, *s) < 0 {
+						return -1
+					}
+				}
+			}
+			return 0
+		}
+		src, dst := args[0], args[1]
+		var src_value T1
+		var dst_value T2
+		sv := unsafe.Slice((*byte)(unsafe.Pointer(&src_value)), size1)
+		dv := unsafe.Slice((*byte)(unsafe.Pointer(&dst_value)), size2)
+		for i := 0; i < N; i++ {
+			copy(sv, src.add(i*src_stride).bytes(size1))
+			dst_value = _numeric_cast_convert[T1, T2](src_value)
+			if same_value {
+				if _check_same_value_cast[T1, T2](ts, src_value) < 0 {
+					return -1
+				}
+			}
+			copy(dst.add(i*dst_stride).bytes(size2), dv)
+		}
+		return 0
+	}
+}
+
+// numeric_cast_fns holds, for one pair of types, the functions of the
+// four prefixes, made once (they are C's static functions).
+type numeric_cast_fns struct {
+	aligned, unaligned, aligned_contig, contig PyArrayMethod_StridedLoop
+	src_size, dst_size                         npy_intp
+}
+
+func make_numeric_cast_fns[T1, T2 numeric_cast_elem]() *numeric_cast_fns {
+	var z1 T1
+	var z2 T2
+	return &numeric_cast_fns{
+		aligned:        _numeric_cast[T1, T2](true, false),
+		unaligned:      _numeric_cast[T1, T2](false, false),
+		aligned_contig: _numeric_cast[T1, T2](true, true),
+		contig:         _numeric_cast[T1, T2](false, true),
+		src_size:       npy_intp(unsafe.Sizeof(z1)),
+		dst_size:       npy_intp(unsafe.Sizeof(z2)),
+	}
+}
+
+// numeric_cast_table is indexed by the type numbers of the translated
+// types: _cast_@name1@_to_@name2@ and its prefixes.
+var numeric_cast_table = map[[2]int]*numeric_cast_fns{
+	{NPY_BOOL, NPY_BOOL}:     make_numeric_cast_fns[npy_bool, npy_bool](),
+	{NPY_BOOL, NPY_LONG}:     make_numeric_cast_fns[npy_bool, int64](),
+	{NPY_BOOL, NPY_DOUBLE}:   make_numeric_cast_fns[npy_bool, float64](),
+	{NPY_LONG, NPY_BOOL}:     make_numeric_cast_fns[int64, npy_bool](),
+	{NPY_LONG, NPY_LONG}:     make_numeric_cast_fns[int64, int64](),
+	{NPY_LONG, NPY_DOUBLE}:   make_numeric_cast_fns[int64, float64](),
+	{NPY_DOUBLE, NPY_BOOL}:   make_numeric_cast_fns[float64, npy_bool](),
+	{NPY_DOUBLE, NPY_LONG}:   make_numeric_cast_fns[float64, int64](),
+	{NPY_DOUBLE, NPY_DOUBLE}: make_numeric_cast_fns[float64, float64](),
+}
+
+// PyArray_GetStridedNumericCastFn returns the cast function between two
+// numeric type numbers. orochi: for the translated types (bool, long and
+// double) only; NULL for the others, which no cast is registered for.
+func PyArray_GetStridedNumericCastFn(aligned int, src_stride, dst_stride npy_intp,
+	src_type_num, dst_type_num int) PyArrayMethod_StridedLoop {
+	fns := numeric_cast_table[[2]int{src_type_num, dst_type_num}]
+	if fns == nil {
+		return nil
+	}
+	if src_stride == fns.src_size &&
+		dst_stride == fns.dst_size {
+		if aligned != 0 {
+			return fns.aligned_contig
+		}
+		return fns.contig
+	} else {
+		if aligned != 0 {
+			return fns.aligned
+		}
+		return fns.unaligned
 	}
 }

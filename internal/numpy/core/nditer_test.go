@@ -231,14 +231,6 @@ func nditerRun(t *testing.T, ts *vm.ThreadState, c nditerCase) []string {
 	if iter == nil {
 		exc := vm.PyErr_GetRaisedException(ts)
 		msg := vm.PyUnicode_AsUTF8(vm.ObjectOf[vm.StrObject](vm.PyObject_Str(ts, exc)))
-		if vm.Py_TYPE(exc).TpName == "NotImplementedError" &&
-			strings.Contains(msg, "npyiter_check_casting") {
-			return append(out, "needs a cast")
-		}
-		if vm.Py_TYPE(exc).TpName == "NotImplementedError" &&
-			strings.Contains(msg, "npyiter_allocate_arrays (a temporary copy") {
-			return append(out, "needs a copy")
-		}
 		return append(out, fmt.Sprintf("error %s: %s", vm.Py_TYPE(exc).TpName, msg))
 	}
 	defer func() {
@@ -317,7 +309,7 @@ func nditerSteps(t *testing.T, ts *vm.ThreadState, c nditerCase, iter *NpyIter,
 			}
 			crcs[i] = "-"
 			if reads[i] {
-				items := nditerItems(dataptrs[i], size, strides[i], PyArray_ITEMSIZE(operands[i]))
+				items := nditerItems(dataptrs[i], size, strides[i], NpyIter_GetDescrArray(iter)[i].Elsize)
 				crcs[i] = strconv.Itoa(int(crc32.ChecksumIEEE(items)))
 			}
 		}
@@ -337,7 +329,7 @@ func nditerSteps(t *testing.T, ts *vm.ThreadState, c nditerCase, iter *NpyIter,
 				continue
 			}
 			for k := 0; k < size; k++ {
-				nditerWrite(dataptrs[i].add(k*strides[i]), PyArray_DESCR(operands[i]), reads[i], step, k)
+				nditerWrite(dataptrs[i].add(k*strides[i]), NpyIter_GetDescrArray(iter)[i], reads[i], step, k)
 			}
 		}
 		if iternext(ts, iter) == 0 {

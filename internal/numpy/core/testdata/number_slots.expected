@@ -1,0 +1,18 @@
+bool 1 = True
+bool 0-d false = False
+bool bool = False
+bool empty ! ValueError The truth value of an empty array is ambiguous. Use `array.size > 0` to check that an array is not empty.
+bool many ! ValueError The truth value of an array with more than one element is ambiguous. Use a.any() or a.all()
+if = yes
+float 0-d = 2.5
+float int 0-d = 7.0
+float 1-d ! TypeError only 0-dimensional arrays can be converted to Python scalars
+int 0-d = -3
+int bool = 1
+int 2-d ! TypeError only 0-dimensional arrays can be converted to Python scalars
+index = 20
+index float ! TypeError only integer scalar arrays can be converted to a scalar index
+index 1-d ! TypeError only integer scalar arrays can be converted to a scalar index
+operator.index = -2
+range = [0, 1, 2]
+power mod ! TypeError unsupported operand type(s) for ** or pow(): 'numpy.ndarray', 'int', 'int'

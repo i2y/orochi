@@ -246,3 +246,83 @@ func raw_array_assign_scalar(ts *vm.ThreadState, ndim int, shape []npy_intp,
 	barrier.Release()
 	return 0
 }
+
+/*
+ * Assigns a scalar value specified by 'src_dtype' and 'src_data'
+ * to elements of 'dst'.
+ *
+ * dst: The destination array.
+ * src_dtype: The data type of the source scalar.
+ * src_data: The memory element of the source scalar.
+ * wheremask: If non-NULL, a boolean mask specifying where to copy.
+ * casting: An exception is raised if the assignment violates this
+ *          casting rule.
+ *
+ * This function is implemented in array_assign_scalar.c.
+ *
+ * Returns 0 on success, -1 on failure.
+ *
+ * orochi: the static scalarbuffer is a new buffer of the destination's
+ * item size; raw_array_wheremasked_assign_scalar (where=) is not
+ * translated yet.
+ */
+func PyArray_AssignRawScalar(ts *vm.ThreadState, dst *PyArrayObject,
+	src_dtype *PyArray_Descr, src_data dataptr,
+	wheremask *PyArrayObject,
+	casting NPY_CASTING) int {
+	if PyArray_FailUnlessWriteable(ts, dst, "assignment destination") < 0 {
+		return -1
+	}
+
+	/* Check the casting rule */
+	if !PyArray_CanCastTypeTo(ts, src_dtype, PyArray_DESCR(dst), casting) {
+		npy_set_invalid_cast_error(ts,
+			src_dtype, PyArray_DESCR(dst), casting, true)
+		return -1
+	}
+
+	/*
+	 * Make a copy of the src data if it's a different dtype than 'dst'
+	 * or isn't aligned, and the destination we're copying to has
+	 * more than one element. To avoid having to manage object lifetimes,
+	 * we also skip this if 'dst' has an object dtype.
+	 */
+	equiv := PyArray_EquivTypes(ts, PyArray_DESCR(dst), src_dtype)
+	if equiv < 0 {
+		return -1
+	}
+	if (equiv == 0 ||
+		!(npy_is_aligned(src_data, npy_uint_alignment(int(src_dtype.Elsize))) &&
+			npy_is_aligned(src_data, npy_intp(src_dtype.Alignment)))) &&
+		PyArray_SIZE(dst) > 1 &&
+		!PyDataType_REFCHK(PyArray_DESCR(dst)) {
+		/*
+		 * Use a static buffer to store the aligned/cast version,
+		 * or allocate some memory if more space is needed.
+		 */
+		tmp_src_data := dataptr{npy_alloc_buffer(PyArray_ITEMSIZE(dst), false), 0}
+
+		if PyArray_CastRawArrays(ts, 1, src_data, tmp_src_data, 0, 0,
+			src_dtype, PyArray_DESCR(dst), 0) != NPY_SUCCEED {
+			return -1
+		}
+
+		/* Replace src_data/src_dtype */
+		src_data = tmp_src_data
+		src_dtype = PyArray_DESCR(dst)
+	}
+
+	if wheremask == nil {
+		/* A straightforward value assignment */
+		/* Do the assignment with raw array iteration */
+		if raw_array_assign_scalar(ts, PyArray_NDIM(dst), PyArray_DIMS(dst),
+			PyArray_DESCR(dst), PyArray_DATA(dst), PyArray_STRIDES(dst),
+			src_dtype, src_data, casting) < 0 {
+			return -1
+		}
+	} else {
+		return notTranslated(ts, "raw_array_wheremasked_assign_scalar")
+	}
+
+	return 0
+}

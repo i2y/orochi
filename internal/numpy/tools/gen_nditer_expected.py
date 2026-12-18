@@ -58,19 +58,6 @@ def run_case(case, out):
         return
     nop = len(ops)
     operands = it.operands
-    if any(o.dtype != d for o, d in zip(operands, it.dtypes)):
-        # The iterator casts an operand, which the translation does not do
-        # yet: orochi raises NotImplementedError.
-        out.append("needs a cast")
-        it.close()
-        return
-    if any(o is not None and r is not o for o, r in zip(ops, operands)):
-        # The iterator made a temporary copy of an operand (overlap or a
-        # cast with COPY/UPDATEIFCOPY), which the translation does not do
-        # yet: orochi raises NotImplementedError.
-        out.append("needs a copy")
-        it.close()
-        return
     reads = ['readonly' in f or 'readwrite' in f for f in op_flags]
     writes = ['writeonly' in f or 'readwrite' in f for f in op_flags]
     if 'delay_bufalloc' in flags:

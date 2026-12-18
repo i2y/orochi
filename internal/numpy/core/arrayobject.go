@@ -97,7 +97,7 @@ func PyArray_NewCopy(ts *vm.ThreadState, obj *PyArrayObject, order NPY_ORDER) vm
 	if ret.IsNULL() {
 		return vm.NULL
 	}
-	if PyArray_AssignArray(ts, asArray(ret), obj) < 0 {
+	if PyArray_AssignArray(ts, asArray(ret), obj, nil, NPY_UNSAFE_CASTING) < 0 {
 		return vm.NULL
 	}
 	return ret
@@ -781,6 +781,34 @@ func initArrayType() {
 			NbInplaceSubtract:   array_inplace_subtract,
 			NbInplaceMultiply:   array_inplace_multiply,
 			NbInplaceTrueDivide: array_inplace_true_divide,
+
+			NbRemainder:             array_remainder,
+			NbDivmod:                array_divmod,
+			NbPower:                 array_power,
+			NbNegative:              array_negative,
+			NbPositive:              array_positive,
+			NbAbsolute:              array_absolute,
+			NbBool:                  _array_nonzero,
+			NbInvert:                array_invert,
+			NbLshift:                array_left_shift,
+			NbRshift:                array_right_shift,
+			NbAnd:                   array_bitwise_and,
+			NbXor:                   array_bitwise_xor,
+			NbOr:                    array_bitwise_or,
+			NbInt:                   array_int,
+			NbFloat:                 array_float,
+			NbInplaceRemainder:      array_inplace_remainder,
+			NbInplacePower:          array_inplace_power,
+			NbInplaceLshift:         array_inplace_left_shift,
+			NbInplaceRshift:         array_inplace_right_shift,
+			NbInplaceAnd:            array_inplace_bitwise_and,
+			NbInplaceXor:            array_inplace_bitwise_xor,
+			NbInplaceOr:             array_inplace_bitwise_or,
+			NbFloorDivide:           array_floor_divide,
+			NbInplaceFloorDivide:    array_inplace_floor_divide,
+			NbIndex:                 array_index,
+			NbMatrixMultiply:        array_matrix_multiply,
+			NbInplaceMatrixMultiply: array_inplace_matrix_multiply,
 		},
 		PySequenceMethods: vm.PySequenceMethods{
 			SqLength:  array_length,
@@ -871,4 +899,100 @@ func PyArray_CastingConverter(ts *vm.ThreadState, obj vm.Value, casting *NPY_CAS
 		return casting_parser_full(str, casting, false)
 	}, "casting", "must be one of 'no', 'equiv', 'safe', "+
 		"'same_kind', 'unsafe'")
+}
+
+// NPY_ARRAY_WARN_ON_WRITE is a private array flag (arrayobject.h).
+const NPY_ARRAY_WARN_ON_WRITE = 1 << 31
+
+/*NUMPY_API
+ *
+ * Precondition: 'arr' is a copy of 'base' (though possibly with different
+ * strides, ordering, etc.). This function sets the WRITEBACKIFCOPY flag and the
+ * ->base pointer on 'arr', call PyArray_ResolveWritebackIfCopy to copy any
+ * changes back to 'base' before deallocating the array.
+ *
+ * Steals a reference to 'base'.
+ *
+ * Returns 0 on success, -1 on failure.
+ */
+func PyArray_SetWritebackIfCopyBase(ts *vm.ThreadState, arr, base *PyArrayObject) int {
+	if base == nil {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"Cannot WRITEBACKIFCOPY to NULL array")
+		return -1
+	}
+	if !PyArray_BASE(arr).IsNULL() {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"Cannot set array with existing base to WRITEBACKIFCOPY")
+		return -1
+	}
+	if PyArray_FailUnlessWriteable(ts, base, "WRITEBACKIFCOPY base") < 0 {
+		return -1
+	}
+
+	/*
+	 * Any writes to 'arr' will magically turn into writes to 'base', so we
+	 * should warn if necessary.
+	 */
+	if PyArray_FLAGS(base)&NPY_ARRAY_WARN_ON_WRITE != 0 {
+		PyArray_ENABLEFLAGS(arr, NPY_ARRAY_WARN_ON_WRITE)
+	}
+
+	/*
+	 * Unlike PyArray_SetBaseObject, we do not compress the chain of base
+	 * references.
+	 */
+	arr.Base = arrayValue(base)
+	PyArray_ENABLEFLAGS(arr, NPY_ARRAY_WRITEBACKIFCOPY)
+	PyArray_CLEARFLAGS(base, NPY_ARRAY_WRITEABLE)
+
+	return 0
+}
+
+/*NUMPY_API
+ *
+ * If WRITEBACKIFCOPY and self has data, reset the base WRITEABLE flag,
+ * copy the local data to base, release the local data, and set flags
+ * appropriately. Return 0 if not relevant, 1 if success, < 0 on failure
+ */
+func PyArray_ResolveWritebackIfCopy(ts *vm.ThreadState, self *PyArrayObject) int {
+	if self != nil && !self.Base.IsNULL() {
+		if self.Flags&NPY_ARRAY_WRITEBACKIFCOPY != 0 {
+			/*
+			 * WRITEBACKIFCOPY means that fa->base's data
+			 * should be updated with the contents
+			 * of self.
+			 * fa->base->flags is not WRITEABLE to protect the relationship
+			 * unlock it.
+			 */
+			base := asArray(self.Base)
+			PyArray_ENABLEFLAGS(base, NPY_ARRAY_WRITEABLE)
+			PyArray_CLEARFLAGS(self, NPY_ARRAY_WRITEBACKIFCOPY)
+			retval := PyArray_CopyAnyInto(ts, base, self)
+			self.Base = vm.NULL
+			if retval < 0 {
+				/* this should never happen, how did the two copies of data
+				 * get out of sync?
+				 */
+				return retval
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+/*NUMPY_API
+ *
+ * If WRITEBACKIFCOPY and self has data, reset the base WRITEABLE flag,
+ * and release the reference to the base, without copying the data back.
+ */
+func PyArray_DiscardWritebackIfCopy(arr *PyArrayObject) {
+	if arr != nil && !arr.Base.IsNULL() {
+		if arr.Flags&NPY_ARRAY_WRITEBACKIFCOPY != 0 {
+			PyArray_ENABLEFLAGS(asArray(arr.Base), NPY_ARRAY_WRITEABLE)
+			arr.Base = vm.NULL
+			PyArray_CLEARFLAGS(arr, NPY_ARRAY_WRITEBACKIFCOPY)
+		}
+	}
 }

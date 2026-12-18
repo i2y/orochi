@@ -70,6 +70,22 @@ func _PyArray_SetNumericOps(ts *vm.ThreadState, dict vm.Value) int {
 			*e.op = temp
 		}
 	}
+
+	// initialize static globals needed for matmul
+	i := vm.PyLong_FromLong
+	pd := &npy_state(ts).Pydata
+	pd.axes_1d_obj_kwargs = vm.PyDict_New()
+	if vm.PyDict_SetItemString(ts, pd.axes_1d_obj_kwargs, "axes", vm.PyList_Pack(
+		vm.PyTuple_Pack(i(-1)), vm.PyTuple_Pack(i(-2), i(-1)), vm.PyTuple_Pack(i(-1)))) < 0 {
+		return -1
+	}
+
+	pd.axes_2d_obj_kwargs = vm.PyDict_New()
+	if vm.PyDict_SetItemString(ts, pd.axes_2d_obj_kwargs, "axes", vm.PyList_Pack(
+		vm.PyTuple_Pack(i(-2), i(-1)), vm.PyTuple_Pack(i(-2), i(-1)), vm.PyTuple_Pack(i(-2), i(-1)))) < 0 {
+		return -1
+	}
+
 	return 0
 }
 
@@ -306,4 +322,386 @@ func array_richcompare(ts *vm.ThreadState, obj_self, other vm.Value, cmp_op int)
 		return notTranslatedValue(ts, "array_richcompare (comparison of dtypes without a loop)")
 	}
 	return result
+}
+
+// The remaining slots of array_as_number.
+
+// orochi: temporary elision (can_elide_temp_unary, try_binary_elide) needs
+// reference counts, which Go's memory does not have; it never elides.
+func can_elide_temp_unary(m1 *PyArrayObject) bool { return false }
+
+func PyArray_GenericUnaryFunction(ts *vm.ThreadState, m1 *PyArrayObject, op vm.Value) vm.Value {
+	return vm.PyObject_CallFunctionObjArgs(ts, op, arrayValue(m1))
+}
+
+func PyArray_GenericInplaceUnaryFunction(ts *vm.ThreadState, m1 *PyArrayObject, op vm.Value) vm.Value {
+	return vm.PyObject_CallFunctionObjArgs(ts, op, arrayValue(m1), arrayValue(m1))
+}
+
+func array_remainder(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbRemainder, array_remainder) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).remainder)
+}
+
+func array_divmod(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbDivmod, array_divmod) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).divmod)
+}
+
+func array_matrix_multiply(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbMatrixMultiply, array_matrix_multiply) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).matmul)
+}
+
+func array_inplace_matrix_multiply(ts *vm.ThreadState, selfv, other vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, selfv, other,
+		vm.Py_TYPE(other).NbInplaceMatrixMultiply, array_inplace_matrix_multiply) {
+		return vm.Py_NotImplemented
+	}
+	self := asArray(selfv)
+
+	args := vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(selfv, other, selfv))
+	var kwargs vm.Value
+
+	/*
+	 * Unlike `matmul(a, b, out=a)` we ensure that the result is not broadcast
+	 * if the result without `out` would have less dimensions than `a`.
+	 * Since the signature of matmul is '(n?,k),(k,m?)->(n?,m?)' this is the
+	 * case exactly when the second operand has both core dimensions.
+	 *
+	 * The error here will be confusing, but for now, we enforce this by
+	 * passing the correct `axes=`.
+	 */
+	if PyArray_NDIM(self) == 1 {
+		kwargs = npy_state(ts).Pydata.axes_1d_obj_kwargs
+	} else {
+		kwargs = npy_state(ts).Pydata.axes_2d_obj_kwargs
+	}
+	res := vm.PyObject_Call(ts, n_ops(ts).matmul, args, vm.ObjectOf[vm.DictObject](kwargs))
+
+	if res.IsNULL() {
+		/*
+		 * AxisError should indicate that the axes argument didn't work out
+		 * which should mean the second operand not being 2 dimensional.
+		 */
+		if vm.PyErr_ExceptionMatches(ts, vm.AsType(npy_state(ts).Pydata.AxisError)) {
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+				"inplace matrix multiplication requires the first operand to "+
+					"have at least one and the second at least two dimensions.")
+		}
+	}
+
+	return res
+}
+
+func fast_scalar_power(ts *vm.ThreadState, o1, o2 vm.Value, inplace bool, result *vm.Value) int {
+	var fastop vm.Value
+
+	if vm.PyLong_CheckExact(o2) {
+		exp, overflow := vm.PyLong_AsLongAndOverflow(o2)
+		if overflow != 0 {
+			return -1
+		}
+
+		if exp == -1 {
+			fastop = n_ops(ts).reciprocal
+		} else if exp == 2 {
+			fastop = n_ops(ts).square
+		} else {
+			return 1
+		}
+	} else if vm.PyFloat_CheckExact(o2) {
+		exp := vm.PyFloat_AsDouble(ts, o2)
+		if exp == 0.5 {
+			fastop = n_ops(ts).sqrt
+		} else {
+			return 1
+		}
+	} else {
+		return 1
+	}
+
+	a1 := asArray(o1)
+	if PyArray_ISOBJECT(a1) {
+		return 1
+	}
+	if !vm.Is(fastop, n_ops(ts).square) && !PyTypeNum_ISFLOAT(PyArray_TYPE(a1)) && !PyTypeNum_ISCOMPLEX(PyArray_TYPE(a1)) {
+		// we special-case squaring for any array type
+		// gh-29388
+		return 1
+	}
+
+	if inplace || can_elide_temp_unary(a1) {
+		*result = PyArray_GenericInplaceUnaryFunction(ts, a1, fastop)
+	} else {
+		*result = PyArray_GenericUnaryFunction(ts, a1, fastop)
+	}
+
+	return 0
+}
+
+func array_power(ts *vm.ThreadState, a1, o2, modulo vm.Value) vm.Value {
+	var value vm.Value
+
+	if !vm.Is(modulo, vm.Py_None) {
+		/* modular exponentiation is not implemented (gh-8804) */
+		return vm.Py_NotImplemented
+	}
+
+	if binop_give_up_if_needed(ts, a1, o2, vm.Py_TYPE(o2).NbPower, array_power) {
+		return vm.Py_NotImplemented
+	}
+	if fast_scalar_power(ts, a1, o2, false, &value) != 0 {
+		value = PyArray_GenericBinaryFunction(ts, a1, o2, n_ops(ts).power)
+	}
+	return value
+}
+
+func array_positive(ts *vm.ThreadState, m1v vm.Value) vm.Value {
+	m1 := asArray(m1v)
+	if can_elide_temp_unary(m1) {
+		return PyArray_GenericInplaceUnaryFunction(ts, m1, n_ops(ts).positive)
+	}
+	return PyArray_GenericUnaryFunction(ts, m1, n_ops(ts).positive)
+}
+
+func array_negative(ts *vm.ThreadState, m1v vm.Value) vm.Value {
+	m1 := asArray(m1v)
+	if can_elide_temp_unary(m1) {
+		return PyArray_GenericInplaceUnaryFunction(ts, m1, n_ops(ts).negative)
+	}
+	return PyArray_GenericUnaryFunction(ts, m1, n_ops(ts).negative)
+}
+
+func array_absolute(ts *vm.ThreadState, m1v vm.Value) vm.Value {
+	m1 := asArray(m1v)
+	if can_elide_temp_unary(m1) && !PyTypeNum_ISCOMPLEX(PyArray_TYPE(m1)) {
+		return PyArray_GenericInplaceUnaryFunction(ts, m1, n_ops(ts).absolute)
+	}
+	return PyArray_GenericUnaryFunction(ts, m1, n_ops(ts).absolute)
+}
+
+func array_invert(ts *vm.ThreadState, m1v vm.Value) vm.Value {
+	m1 := asArray(m1v)
+	if can_elide_temp_unary(m1) {
+		return PyArray_GenericInplaceUnaryFunction(ts, m1, n_ops(ts).invert)
+	}
+	return PyArray_GenericUnaryFunction(ts, m1, n_ops(ts).invert)
+}
+
+func array_left_shift(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbLshift, array_left_shift) {
+		return vm.Py_NotImplemented
+	}
+	if try_binary_elide(m1, m2) {
+		return vm.NULL
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).left_shift)
+}
+
+func array_right_shift(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbRshift, array_right_shift) {
+		return vm.Py_NotImplemented
+	}
+	if try_binary_elide(m1, m2) {
+		return vm.NULL
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).right_shift)
+}
+
+func array_bitwise_and(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbAnd, array_bitwise_and) {
+		return vm.Py_NotImplemented
+	}
+	if try_binary_elide(m1, m2) {
+		return vm.NULL
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).bitwise_and)
+}
+
+func array_bitwise_or(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbOr, array_bitwise_or) {
+		return vm.Py_NotImplemented
+	}
+	if try_binary_elide(m1, m2) {
+		return vm.NULL
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).bitwise_or)
+}
+
+func array_bitwise_xor(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbXor, array_bitwise_xor) {
+		return vm.Py_NotImplemented
+	}
+	if try_binary_elide(m1, m2) {
+		return vm.NULL
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).bitwise_xor)
+}
+
+func array_inplace_remainder(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceRemainder, array_inplace_remainder) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).remainder)
+}
+
+func array_inplace_power(ts *vm.ThreadState, a1, o2, modulo vm.Value) vm.Value {
+	/* modulo is ignored! */
+	var value vm.Value
+
+	if inplace_give_up_if_needed(ts, a1, o2, vm.Py_TYPE(o2).NbInplacePower, array_inplace_power) {
+		return vm.Py_NotImplemented
+	}
+
+	if fast_scalar_power(ts, a1, o2, true, &value) != 0 {
+		value = PyArray_GenericInplaceBinaryFunction(ts, a1, o2, n_ops(ts).power)
+	}
+	return value
+}
+
+func array_inplace_left_shift(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceLshift, array_inplace_left_shift) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).left_shift)
+}
+
+func array_inplace_right_shift(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceRshift, array_inplace_right_shift) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).right_shift)
+}
+
+func array_inplace_bitwise_and(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceAnd, array_inplace_bitwise_and) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).bitwise_and)
+}
+
+func array_inplace_bitwise_or(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceOr, array_inplace_bitwise_or) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).bitwise_or)
+}
+
+func array_inplace_bitwise_xor(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceXor, array_inplace_bitwise_xor) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).bitwise_xor)
+}
+
+func array_floor_divide(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if binop_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbFloorDivide, array_floor_divide) {
+		return vm.Py_NotImplemented
+	}
+	if try_binary_elide(m1, m2) {
+		return vm.NULL
+	}
+	return PyArray_GenericBinaryFunction(ts, m1, m2, n_ops(ts).floor_divide)
+}
+
+func array_inplace_floor_divide(ts *vm.ThreadState, m1, m2 vm.Value) vm.Value {
+	if inplace_give_up_if_needed(ts, m1, m2, vm.Py_TYPE(m2).NbInplaceFloorDivide, array_inplace_floor_divide) {
+		return vm.Py_NotImplemented
+	}
+	return PyArray_GenericInplaceBinaryFunction(ts, m1, m2, n_ops(ts).floor_divide)
+}
+
+func _array_nonzero(ts *vm.ThreadState, mpv vm.Value) int {
+	mp := asArray(mpv)
+
+	n := PyArray_SIZE(mp)
+	if n == 1 {
+		if vm.Py_EnterRecursiveCall(ts, " while converting array to bool") != 0 {
+			return -1
+		}
+		res := 0
+		if PyDataType_GetArrFuncs(PyArray_DESCR(mp)).Nonzero(ts, PyArray_DATA(mp), mp) {
+			res = 1
+		}
+		/* nonzero has no way to indicate an error, but one can occur */
+		if vm.PyErr_Occurred(ts) != nil {
+			res = -1
+		}
+		vm.Py_LeaveRecursiveCall(ts)
+		return res
+	} else if n == 0 {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"The truth value of an empty array is ambiguous. "+
+				"Use `array.size > 0` to check that an array is not empty.")
+		return -1
+	} else {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"The truth value of an array "+
+				"with more than one element is ambiguous. "+
+				"Use a.any() or a.all()")
+		return -1
+	}
+}
+
+// check_is_convertible_to_scalar (common.c).
+func check_is_convertible_to_scalar(ts *vm.ThreadState, v *PyArrayObject) int {
+	if PyArray_NDIM(v) == 0 {
+		return 0
+	}
+
+	vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+		"only 0-dimensional arrays can be converted to Python scalars")
+	return -1
+}
+
+// array_scalar_forward converts the array to a scalar if allowed, and
+// applies the builtin function to it. The where argument is passed onto
+// Py_EnterRecursiveCall when the array contains python objects.
+func array_scalar_forward(ts *vm.ThreadState, v *PyArrayObject,
+	builtin_func func(*vm.ThreadState, vm.Value) vm.Value,
+	where string) vm.Value {
+	if check_is_convertible_to_scalar(ts, v) < 0 {
+		return vm.NULL
+	}
+
+	scalar := PyArray_GETITEM(ts, v, PyArray_DATA(v))
+	if scalar.IsNULL() {
+		return vm.NULL
+	}
+
+	/* Need to guard against recursion if our array holds references */
+	if PyDataType_REFCHK(PyArray_DESCR(v)) {
+		if vm.Py_EnterRecursiveCall(ts, where) != 0 {
+			return vm.NULL
+		}
+		res := builtin_func(ts, scalar)
+		vm.Py_LeaveRecursiveCall(ts)
+		return res
+	}
+	return builtin_func(ts, scalar)
+}
+
+func array_float(ts *vm.ThreadState, v vm.Value) vm.Value {
+	return array_scalar_forward(ts, asArray(v), vm.PyNumber_Float, " in ndarray.__float__")
+}
+
+func array_int(ts *vm.ThreadState, v vm.Value) vm.Value {
+	return array_scalar_forward(ts, asArray(v), vm.PyNumber_Long, " in ndarray.__int__")
+}
+
+func array_index(ts *vm.ThreadState, vv vm.Value) vm.Value {
+	v := asArray(vv)
+	if !PyArray_ISINTEGER(v) || PyArray_NDIM(v) != 0 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+			"only integer scalar arrays can be converted to a scalar index")
+		return vm.NULL
+	}
+	return PyArray_GETITEM(ts, v, PyArray_DATA(v))
 }
