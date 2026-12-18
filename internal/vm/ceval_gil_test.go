@@ -203,14 +203,23 @@ func TestPendingCalls(t *testing.T) {
 	}
 
 	// A pending call that fails raises its exception in the code running.
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int {
-			PyErr_SetString(ts, PyExc_KeyboardInterrupt, "from a pending call")
-			return -1
-		}, nil)
-	}()
-	src := "try:\n    while True:\n        pass\nexcept KeyboardInterrupt as e:\n    caught = str(e)\n"
+	// The code adds it from its try statement, by calling arm: added before,
+	// it would run at the first check of the eval breaker, at the start of
+	// the code, and its exception would not be caught, in CPython too.
+	arm := &PyMethodDef{MlName: "arm", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+		go func() {
+			time.Sleep(10 * time.Millisecond)
+			Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int {
+				PyErr_SetString(ts, PyExc_KeyboardInterrupt, "from a pending call")
+				return -1
+			}, nil)
+		}()
+		return Py_None
+	})}
+	if PyDict_SetItemString(g.ts, g.globals, "arm", PyCFunction_NewEx(arm, NULL, NULL)) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	src := "try:\n    arm()\n    while True:\n        pass\nexcept KeyboardInterrupt as e:\n    caught = str(e)\n"
 	if e := g.run(g.ts, src); e != "" {
 		t.Fatal(e)
 	}
