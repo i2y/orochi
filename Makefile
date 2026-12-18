@@ -110,8 +110,10 @@ ZENSICAL ?= uvx --from zensical==0.1.6 zensical
 docs-serve: ## Preview the documentation site at http://localhost:8000.
 	$(ZENSICAL) serve
 
+# Not build --clean: Zensical keeps its cache in .cache/, where the build of
+# orochi and the reference CPython are too, and --clean deletes all of it.
 docs-build: ## Build the documentation site into site/.
-	$(ZENSICAL) build --clean
+	$(ZENSICAL) build
 
 # Releases (docs/go-api.md, "Making a release")
 
