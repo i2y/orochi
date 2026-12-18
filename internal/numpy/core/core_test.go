@@ -187,6 +187,7 @@ func TestUfuncBuffered(t *testing.T)   { runScript(t, "ufunc_buffered") }
 func TestUfuncAccumulate(t *testing.T) { runScript(t, "ufunc_accumulate") }
 func TestUfuncReduceat(t *testing.T)   { runScript(t, "ufunc_reduceat") }
 func TestUfuncCast(t *testing.T)       { runScript(t, "ufunc_cast") }
+func TestUfuncMore(t *testing.T)       { runScript(t, "ufunc_more") }
 func TestNumberSlots(t *testing.T)     { runScript(t, "number_slots") }
 func TestUfuncWhere(t *testing.T)      { runScript(t, "ufunc_where") }
 func TestUfuncSignature(t *testing.T)  { runScript(t, "ufunc_signature") }

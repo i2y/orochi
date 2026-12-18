@@ -954,3 +954,110 @@ func type_tuple_type_resolver(ts *vm.ThreadState, self *PyUFuncObject,
 
 	return -1
 }
+
+// PyUFunc_NegativeTypeResolver is the type resolver of negative.
+func PyUFunc_NegativeTypeResolver(ts *vm.ThreadState, ufunc *PyUFuncObject,
+	casting NPY_CASTING, operands []*PyArrayObject, type_tup vm.Value,
+	out_dtypes []*PyArray_Descr) int {
+	ret := PyUFunc_SimpleUniformOperationTypeResolver(ts, ufunc, casting, operands,
+		type_tup, out_dtypes)
+	if ret < 0 {
+		return ret
+	}
+
+	/* The type resolver would have upcast already */
+	if out_dtypes[0].TypeNum == NPY_BOOL {
+		vm.PyErr_Format(ts, vm.PyExc_TypeError,
+			"The numpy boolean negative, the `-` operator, is not supported, "+
+				"use the `~` operator or the logical_not function instead.")
+		return -1
+	}
+
+	return ret
+}
+
+/*
+ * The ones_like function shouldn't really be a ufunc, but while it
+ * still is, this provides type resolution that always forces UNSAFE
+ * casting.
+ */
+func PyUFunc_OnesLikeTypeResolver(ts *vm.ThreadState, ufunc *PyUFuncObject,
+	_ NPY_CASTING, operands []*PyArrayObject, type_tup vm.Value,
+	out_dtypes []*PyArray_Descr) int {
+	return PyUFunc_SimpleUniformOperationTypeResolver(ts, ufunc,
+		NPY_UNSAFE_CASTING,
+		operands, type_tup, out_dtypes)
+}
+
+/*
+ * This function applies special type resolution rules for the absolute
+ * ufunc. This ufunc converts complex -> float, so isn't covered
+ * by the simple unary type resolution.
+ *
+ * Returns 0 on success, -1 on error.
+ */
+func PyUFunc_AbsoluteTypeResolver(ts *vm.ThreadState, ufunc *PyUFuncObject,
+	casting NPY_CASTING, operands []*PyArrayObject, type_tup vm.Value,
+	out_dtypes []*PyArray_Descr) int {
+	/* Use the default for complex types, to find the loop producing float */
+	if PyTypeNum_ISCOMPLEX(PyArray_DESCR(operands[0]).TypeNum) {
+		return PyUFunc_DefaultTypeResolver(ts, ufunc, casting, operands,
+			type_tup, out_dtypes)
+	} else {
+		return PyUFunc_SimpleUniformOperationTypeResolver(ts, ufunc, casting,
+			operands, type_tup, out_dtypes)
+	}
+}
+
+// PyUFunc_RemainderTypeResolver is the type resolver of remainder.
+//
+// orochi: the timedelta branch is not translated yet.
+func PyUFunc_RemainderTypeResolver(ts *vm.ThreadState, ufunc *PyUFuncObject,
+	casting NPY_CASTING, operands []*PyArrayObject, type_tup vm.Value,
+	out_dtypes []*PyArray_Descr) int {
+	type_num1 := PyArray_DESCR(operands[0]).TypeNum
+	type_num2 := PyArray_DESCR(operands[1]).TypeNum
+
+	/* Use the default when datetime and timedelta are not involved */
+	if !PyTypeNum_ISDATETIME(type_num1) && !PyTypeNum_ISDATETIME(type_num2) {
+		return PyUFunc_DefaultTypeResolver(ts, ufunc, casting, operands,
+			type_tup, out_dtypes)
+	}
+	return notTranslated(ts, "PyUFunc_RemainderTypeResolver (timedelta)")
+}
+
+// PyUFunc_DivmodTypeResolver is the type resolver of divmod.
+//
+// orochi: the timedelta branch is not translated yet.
+func PyUFunc_DivmodTypeResolver(ts *vm.ThreadState, ufunc *PyUFuncObject,
+	casting NPY_CASTING, operands []*PyArrayObject, type_tup vm.Value,
+	out_dtypes []*PyArray_Descr) int {
+	type_num1 := PyArray_DESCR(operands[0]).TypeNum
+	type_num2 := PyArray_DESCR(operands[1]).TypeNum
+
+	/* Use the default when datetime and timedelta are not involved */
+	if !PyTypeNum_ISDATETIME(type_num1) && !PyTypeNum_ISDATETIME(type_num2) {
+		return PyUFunc_DefaultTypeResolver(ts, ufunc, casting, operands,
+			type_tup, out_dtypes)
+	}
+	return notTranslated(ts, "PyUFunc_DivmodTypeResolver (timedelta)")
+}
+
+/*
+ * This function applies special type resolution rules for the 'sign' ufunc.
+ * 'sign' converts timedelta64 to float64, so isn't covered by the simple
+ * unary type resolution.
+ *
+ * Returns 0 on success, -1 on error.
+ *
+ * orochi: the timedelta branch is not translated yet.
+ */
+func PyUFunc_SignTypeResolver(ts *vm.ThreadState, ufunc *PyUFuncObject,
+	casting NPY_CASTING, operands []*PyArrayObject, type_tup vm.Value,
+	out_dtypes []*PyArray_Descr) int {
+	if PyArray_DESCR(operands[0]).TypeNum == NPY_TIMEDELTA {
+		return notTranslated(ts, "PyUFunc_SignTypeResolver (timedelta)")
+	}
+	return PyUFunc_SimpleUniformOperationTypeResolver(ts, ufunc, casting,
+		operands, type_tup, out_dtypes)
+}

@@ -304,9 +304,29 @@ func can_cast_pyscalar_scalar_to(ts *vm.ThreadState, flags int, to *PyArray_Desc
 	 * safety.  We do so by finding the descriptor for the "scalar" (without
 	 * a value; for parametric user dtypes a value may be needed eventually).
 	 */
-	notTranslated(ts, "can_cast_pyscalar_scalar_to (non-numeric descriptors)")
-	vm.PyErr_Clear(ts)
-	return false
+	var from_DType *PyArray_DTypeMeta
+	var default_dtype *PyArray_Descr
+	if flags&NPY_ARRAY_WAS_PYTHON_INT != 0 {
+		default_dtype = PyArray_DescrFromType(ts, NPY_INTP)
+		from_DType = &PyArray_PyLongDType
+	} else if flags&NPY_ARRAY_WAS_PYTHON_FLOAT != 0 {
+		default_dtype = PyArray_DescrFromType(ts, NPY_FLOAT64)
+		from_DType = &PyArray_PyFloatDType
+	} else {
+		default_dtype = PyArray_DescrFromType(ts, NPY_COMPLEX128)
+		from_DType = &PyArray_PyComplexDType
+	}
+	if default_dtype == nil {
+		// orochi: complex128 is not translated yet.
+		notTranslated(ts, "can_cast_pyscalar_scalar_to (complex)")
+		vm.PyErr_Clear(ts)
+		return false
+	}
+
+	from := npy_find_descr_for_scalar(ts,
+		vm.NULL, default_dtype, from_DType, NPY_DTYPE(to))
+
+	return PyArray_CanCastTypeTo(ts, from, to, casting)
 }
 
 // PyArray_CanCastArrayTo reports whether arr can be cast to to under

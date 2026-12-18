@@ -120,20 +120,20 @@ var (
 	}
 
 	absolute_functions = []PyUFuncGenericFunction{
-		notTranslatedLoop("BOOL_absolute"),
+		BOOL_absolute,
 		notTranslatedLoop("BYTE_absolute"),
 		notTranslatedLoop("UBYTE_absolute"),
 		notTranslatedLoop("SHORT_absolute"),
 		notTranslatedLoop("USHORT_absolute"),
 		notTranslatedLoop("INT_absolute"),
 		notTranslatedLoop("UINT_absolute"),
-		notTranslatedLoop("LONG_absolute"),
+		LONG_absolute,
 		notTranslatedLoop("ULONG_absolute"),
 		notTranslatedLoop("LONGLONG_absolute"),
 		notTranslatedLoop("ULONGLONG_absolute"),
 		notTranslatedLoop("HALF_absolute"),
 		notTranslatedLoop("FLOAT_absolute"),
-		notTranslatedLoop("DOUBLE_absolute"),
+		DOUBLE_absolute,
 		notTranslatedLoop("LONGDOUBLE_absolute"),
 		notTranslatedLoop("TIMEDELTA_absolute"),
 		notTranslatedLoop("CFLOAT_absolute"),
@@ -265,7 +265,7 @@ var (
 		notTranslatedLoop("DOUBLE_arccos"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: arccos_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: arccos_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: arccos_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: arccos_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: arccos_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: arccos_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: arccos_functions[8] = PyUFunc_D_D;
@@ -305,7 +305,7 @@ var (
 		notTranslatedLoop("DOUBLE_arccosh"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: arccosh_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: arccosh_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: arccosh_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: arccosh_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: arccosh_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: arccosh_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: arccosh_functions[8] = PyUFunc_D_D;
@@ -345,7 +345,7 @@ var (
 		notTranslatedLoop("DOUBLE_arcsin"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: arcsin_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: arcsin_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: arcsin_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: arcsin_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: arcsin_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: arcsin_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: arcsin_functions[8] = PyUFunc_D_D;
@@ -385,7 +385,7 @@ var (
 		notTranslatedLoop("DOUBLE_arcsinh"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: arcsinh_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: arcsinh_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: arcsinh_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: arcsinh_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: arcsinh_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: arcsinh_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: arcsinh_functions[8] = PyUFunc_D_D;
@@ -425,7 +425,7 @@ var (
 		notTranslatedLoop("DOUBLE_arctan"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: arctan_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: arctan_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: arctan_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: arctan_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: arctan_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: arctan_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: arctan_functions[8] = PyUFunc_D_D;
@@ -487,7 +487,7 @@ var (
 		notTranslatedLoop("DOUBLE_arctanh"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: arctanh_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: arctanh_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: arctanh_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: arctanh_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: arctanh_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: arctanh_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: arctanh_functions[8] = PyUFunc_D_D;
@@ -529,7 +529,7 @@ var (
 		notTranslatedLoop("USHORT_bitwise_and"),
 		notTranslatedLoop("INT_bitwise_and"),
 		notTranslatedLoop("UINT_bitwise_and"),
-		notTranslatedLoop("LONG_bitwise_and"),
+		LONG_bitwise_and,
 		notTranslatedLoop("ULONG_bitwise_and"),
 		notTranslatedLoop("LONGLONG_bitwise_and"),
 		notTranslatedLoop("ULONGLONG_bitwise_and"),
@@ -612,7 +612,7 @@ var (
 		notTranslatedLoop("USHORT_bitwise_or"),
 		notTranslatedLoop("INT_bitwise_or"),
 		notTranslatedLoop("UINT_bitwise_or"),
-		notTranslatedLoop("LONG_bitwise_or"),
+		LONG_bitwise_or,
 		notTranslatedLoop("ULONG_bitwise_or"),
 		notTranslatedLoop("LONGLONG_bitwise_or"),
 		notTranslatedLoop("ULONGLONG_bitwise_or"),
@@ -655,7 +655,7 @@ var (
 		notTranslatedLoop("USHORT_bitwise_xor"),
 		notTranslatedLoop("INT_bitwise_xor"),
 		notTranslatedLoop("UINT_bitwise_xor"),
-		notTranslatedLoop("LONG_bitwise_xor"),
+		LONG_bitwise_xor,
 		notTranslatedLoop("ULONG_bitwise_xor"),
 		notTranslatedLoop("LONGLONG_bitwise_xor"),
 		notTranslatedLoop("ULONGLONG_bitwise_xor"),
@@ -696,7 +696,7 @@ var (
 		notTranslatedLoop("DOUBLE_cbrt"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: cbrt_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: cbrt_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: cbrt_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: cbrt_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: cbrt_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O_method"), // InitOperators: cbrt_functions[7] = PyUFunc_O_O_method;
 	}
@@ -737,7 +737,7 @@ var (
 		notTranslatedLoop("FLOAT_ceil"),
 		notTranslatedLoop("DOUBLE_ceil"),
 		notTranslatedLoop("PyUFunc_f_f"), // InitOperators: ceil_functions[14] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"), // InitOperators: ceil_functions[15] = PyUFunc_d_d;
+		PyUFunc_d_d,                      // InitOperators: ceil_functions[15] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"), // InitOperators: ceil_functions[16] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O"), // InitOperators: ceil_functions[17] = PyUFunc_O_O;
 	}
@@ -859,13 +859,13 @@ var (
 		notTranslatedLoop("USHORT_conjugate"),
 		notTranslatedLoop("INT_conjugate"),
 		notTranslatedLoop("UINT_conjugate"),
-		notTranslatedLoop("LONG_conjugate"),
+		LONG_conjugate,
 		notTranslatedLoop("ULONG_conjugate"),
 		notTranslatedLoop("LONGLONG_conjugate"),
 		notTranslatedLoop("ULONGLONG_conjugate"),
 		notTranslatedLoop("HALF_conjugate"),
 		notTranslatedLoop("FLOAT_conjugate"),
-		notTranslatedLoop("DOUBLE_conjugate"),
+		DOUBLE_conjugate,
 		notTranslatedLoop("LONGDOUBLE_conjugate"),
 		notTranslatedLoop("CFLOAT_conjugate"),
 		notTranslatedLoop("CDOUBLE_conjugate"),
@@ -969,7 +969,7 @@ var (
 		notTranslatedLoop("DOUBLE_cosh"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: cosh_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: cosh_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: cosh_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: cosh_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: cosh_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: cosh_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: cosh_functions[8] = PyUFunc_D_D;
@@ -1006,7 +1006,7 @@ var (
 	deg2rad_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: deg2rad_functions[0] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: deg2rad_functions[1] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: deg2rad_functions[2] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: deg2rad_functions[2] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: deg2rad_functions[3] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O_method"), // InitOperators: deg2rad_functions[4] = PyUFunc_O_O_method;
 	}
@@ -1028,7 +1028,7 @@ var (
 	degrees_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: degrees_functions[0] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: degrees_functions[1] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: degrees_functions[2] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: degrees_functions[2] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: degrees_functions[3] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O_method"), // InitOperators: degrees_functions[4] = PyUFunc_O_O_method;
 	}
@@ -1094,13 +1094,13 @@ var (
 		notTranslatedLoop("USHORT_divmod"),
 		notTranslatedLoop("INT_divmod"),
 		notTranslatedLoop("UINT_divmod"),
-		notTranslatedLoop("LONG_divmod"),
+		LONG_divmod,
 		notTranslatedLoop("ULONG_divmod"),
 		notTranslatedLoop("LONGLONG_divmod"),
 		notTranslatedLoop("ULONGLONG_divmod"),
 		notTranslatedLoop("HALF_divmod"),
 		notTranslatedLoop("FLOAT_divmod"),
-		notTranslatedLoop("DOUBLE_divmod"),
+		DOUBLE_divmod,
 		notTranslatedLoop("LONGDOUBLE_divmod"),
 		notTranslatedLoop("TIMEDELTA_mm_qm_divmod"),
 	}
@@ -1223,7 +1223,7 @@ var (
 		notTranslatedLoop("FLOAT_exp"),
 		notTranslatedLoop("DOUBLE_exp"),
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: exp_functions[3] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: exp_functions[4] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: exp_functions[4] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: exp_functions[5] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: exp_functions[6] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: exp_functions[7] = PyUFunc_D_D;
@@ -1261,7 +1261,7 @@ var (
 		notTranslatedLoop("DOUBLE_exp2"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: exp2_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: exp2_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: exp2_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: exp2_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: exp2_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: exp2_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: exp2_functions[8] = PyUFunc_D_D;
@@ -1301,7 +1301,7 @@ var (
 		notTranslatedLoop("DOUBLE_expm1"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: expm1_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: expm1_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: expm1_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: expm1_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: expm1_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: expm1_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: expm1_functions[8] = PyUFunc_D_D;
@@ -1338,14 +1338,14 @@ var (
 	fabs_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: fabs_functions[0] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: fabs_functions[1] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: fabs_functions[2] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: fabs_functions[2] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: fabs_functions[3] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O_method"), // InitOperators: fabs_functions[4] = PyUFunc_O_O_method;
 	}
 	fabs_data = []any{
 		notTranslatedData("npy_fabsf"), // InitOperators: fabs_data[0] = (void *) npy_fabsf;
 		notTranslatedData("npy_fabsf"), // InitOperators: fabs_data[1] = (void *) npy_fabsf;
-		notTranslatedData("npy_fabs"),  // InitOperators: fabs_data[2] = (void *) npy_fabs;
+		npy_fabs,                       // InitOperators: fabs_data[2] = (void *) npy_fabs;
 		notTranslatedData("npy_fabsl"), // InitOperators: fabs_data[3] = (void *) npy_fabsl;
 		"fabs",
 	}
@@ -1358,13 +1358,13 @@ var (
 	}
 
 	float_power_functions = []PyUFuncGenericFunction{
-		notTranslatedLoop("PyUFunc_dd_d"), // InitOperators: float_power_functions[0] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                      // InitOperators: float_power_functions[0] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"), // InitOperators: float_power_functions[1] = PyUFunc_gg_g;
 		notTranslatedLoop("PyUFunc_DD_D"), // InitOperators: float_power_functions[2] = PyUFunc_DD_D;
 		notTranslatedLoop("PyUFunc_GG_G"), // InitOperators: float_power_functions[3] = PyUFunc_GG_G;
 	}
 	float_power_data = []any{
-		notTranslatedData("npy_pow"),  // InitOperators: float_power_data[0] = (void *) npy_pow;
+		npy_pow,                       // InitOperators: float_power_data[0] = (void *) npy_pow;
 		notTranslatedData("npy_powl"), // InitOperators: float_power_data[1] = (void *) npy_powl;
 		notTranslatedData("nc_pow"),   // InitOperators: float_power_data[2] = (void *) nc_pow;
 		notTranslatedData("nc_powl"),  // InitOperators: float_power_data[3] = (void *) nc_powl;
@@ -1392,7 +1392,7 @@ var (
 		notTranslatedLoop("FLOAT_floor"),
 		notTranslatedLoop("DOUBLE_floor"),
 		notTranslatedLoop("PyUFunc_f_f"), // InitOperators: floor_functions[14] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"), // InitOperators: floor_functions[15] = PyUFunc_d_d;
+		PyUFunc_d_d,                      // InitOperators: floor_functions[15] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"), // InitOperators: floor_functions[16] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O"), // InitOperators: floor_functions[17] = PyUFunc_O_O;
 	}
@@ -1412,7 +1412,7 @@ var (
 		nil,
 		nil,
 		notTranslatedData("npy_floorf"),      // InitOperators: floor_data[14] = (void *) npy_floorf;
-		notTranslatedData("npy_floor"),       // InitOperators: floor_data[15] = (void *) npy_floor;
+		npy_floor,                            // InitOperators: floor_data[15] = (void *) npy_floor;
 		notTranslatedData("npy_floorl"),      // InitOperators: floor_data[16] = (void *) npy_floorl;
 		notTranslatedData("npy_ObjectFloor"), // InitOperators: floor_data[17] = (void *) npy_ObjectFloor;
 	}
@@ -1444,13 +1444,13 @@ var (
 		notTranslatedLoop("USHORT_divide"),
 		notTranslatedLoop("INT_divide"),
 		notTranslatedLoop("UINT_divide"),
-		notTranslatedLoop("LONG_divide"),
+		LONG_divide,
 		notTranslatedLoop("ULONG_divide"),
 		notTranslatedLoop("LONGLONG_divide"),
 		notTranslatedLoop("ULONGLONG_divide"),
 		notTranslatedLoop("HALF_floor_divide"),
 		notTranslatedLoop("FLOAT_floor_divide"),
-		notTranslatedLoop("DOUBLE_floor_divide"),
+		DOUBLE_floor_divide,
 		notTranslatedLoop("LONGDOUBLE_floor_divide"),
 		notTranslatedLoop("TIMEDELTA_mq_m_floor_divide"),
 		notTranslatedLoop("TIMEDELTA_md_m_floor_divide"),
@@ -1506,13 +1506,13 @@ var (
 		notTranslatedLoop("USHORT_fmax"),
 		notTranslatedLoop("INT_fmax"),
 		notTranslatedLoop("UINT_fmax"),
-		notTranslatedLoop("LONG_fmax"),
+		LONG_fmax,
 		notTranslatedLoop("ULONG_fmax"),
 		notTranslatedLoop("LONGLONG_fmax"),
 		notTranslatedLoop("ULONGLONG_fmax"),
 		notTranslatedLoop("HALF_fmax"),
 		notTranslatedLoop("FLOAT_fmax"),
-		notTranslatedLoop("DOUBLE_fmax"),
+		DOUBLE_fmax,
 		notTranslatedLoop("LONGDOUBLE_fmax"),
 		notTranslatedLoop("CFLOAT_fmax"),
 		notTranslatedLoop("CDOUBLE_fmax"),
@@ -1576,13 +1576,13 @@ var (
 		notTranslatedLoop("USHORT_fmin"),
 		notTranslatedLoop("INT_fmin"),
 		notTranslatedLoop("UINT_fmin"),
-		notTranslatedLoop("LONG_fmin"),
+		LONG_fmin,
 		notTranslatedLoop("ULONG_fmin"),
 		notTranslatedLoop("LONGLONG_fmin"),
 		notTranslatedLoop("ULONGLONG_fmin"),
 		notTranslatedLoop("HALF_fmin"),
 		notTranslatedLoop("FLOAT_fmin"),
-		notTranslatedLoop("DOUBLE_fmin"),
+		DOUBLE_fmin,
 		notTranslatedLoop("LONGDOUBLE_fmin"),
 		notTranslatedLoop("CFLOAT_fmin"),
 		notTranslatedLoop("CDOUBLE_fmin"),
@@ -1645,13 +1645,13 @@ var (
 		notTranslatedLoop("USHORT_fmod"),
 		notTranslatedLoop("INT_fmod"),
 		notTranslatedLoop("UINT_fmod"),
-		notTranslatedLoop("LONG_fmod"),
+		LONG_fmod,
 		notTranslatedLoop("ULONG_fmod"),
 		notTranslatedLoop("LONGLONG_fmod"),
 		notTranslatedLoop("ULONGLONG_fmod"),
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: fmod_functions[10] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("PyUFunc_ff_f"),         // InitOperators: fmod_functions[11] = PyUFunc_ff_f;
-		notTranslatedLoop("PyUFunc_dd_d"),         // InitOperators: fmod_functions[12] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                              // InitOperators: fmod_functions[12] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"),         // InitOperators: fmod_functions[13] = PyUFunc_gg_g;
 		notTranslatedLoop("PyUFunc_OO_O_method"),  // InitOperators: fmod_functions[14] = PyUFunc_OO_O_method;
 	}
@@ -1668,7 +1668,7 @@ var (
 		nil,
 		notTranslatedData("npy_fmodf"), // InitOperators: fmod_data[10] = (void *) npy_fmodf;
 		notTranslatedData("npy_fmodf"), // InitOperators: fmod_data[11] = (void *) npy_fmodf;
-		notTranslatedData("npy_fmod"),  // InitOperators: fmod_data[12] = (void *) npy_fmod;
+		npy_fmod,                       // InitOperators: fmod_data[12] = (void *) npy_fmod;
 		notTranslatedData("npy_fmodl"), // InitOperators: fmod_data[13] = (void *) npy_fmodl;
 		"fmod",
 	}
@@ -1910,7 +1910,7 @@ var (
 	heaviside_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: heaviside_functions[0] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("PyUFunc_ff_f"),         // InitOperators: heaviside_functions[1] = PyUFunc_ff_f;
-		notTranslatedLoop("PyUFunc_dd_d"),         // InitOperators: heaviside_functions[2] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                              // InitOperators: heaviside_functions[2] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"),         // InitOperators: heaviside_functions[3] = PyUFunc_gg_g;
 	}
 	heaviside_data = []any{
@@ -1929,7 +1929,7 @@ var (
 	hypot_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: hypot_functions[0] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("PyUFunc_ff_f"),         // InitOperators: hypot_functions[1] = PyUFunc_ff_f;
-		notTranslatedLoop("PyUFunc_dd_d"),         // InitOperators: hypot_functions[2] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                              // InitOperators: hypot_functions[2] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"),         // InitOperators: hypot_functions[3] = PyUFunc_gg_g;
 		notTranslatedLoop("PyUFunc_OO_O_method"),  // InitOperators: hypot_functions[4] = PyUFunc_OO_O_method;
 	}
@@ -1949,14 +1949,14 @@ var (
 	}
 
 	invert_functions = []PyUFuncGenericFunction{
-		notTranslatedLoop("BOOL_logical_not"),
+		BOOL_logical_not,
 		notTranslatedLoop("BYTE_invert"),
 		notTranslatedLoop("UBYTE_invert"),
 		notTranslatedLoop("SHORT_invert"),
 		notTranslatedLoop("USHORT_invert"),
 		notTranslatedLoop("INT_invert"),
 		notTranslatedLoop("UINT_invert"),
-		notTranslatedLoop("LONG_invert"),
+		LONG_invert,
 		notTranslatedLoop("ULONG_invert"),
 		notTranslatedLoop("LONGLONG_invert"),
 		notTranslatedLoop("ULONGLONG_invert"),
@@ -2283,7 +2283,7 @@ var (
 		notTranslatedLoop("USHORT_left_shift"),
 		notTranslatedLoop("INT_left_shift"),
 		notTranslatedLoop("UINT_left_shift"),
-		notTranslatedLoop("LONG_left_shift"),
+		LONG_left_shift,
 		notTranslatedLoop("ULONG_left_shift"),
 		notTranslatedLoop("LONGLONG_left_shift"),
 		notTranslatedLoop("ULONGLONG_left_shift"),
@@ -2479,7 +2479,7 @@ var (
 		notTranslatedLoop("FLOAT_log"),
 		notTranslatedLoop("DOUBLE_log"),
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: log_functions[3] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: log_functions[4] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: log_functions[4] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: log_functions[5] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: log_functions[6] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: log_functions[7] = PyUFunc_D_D;
@@ -2517,7 +2517,7 @@ var (
 		notTranslatedLoop("DOUBLE_log10"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: log10_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: log10_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: log10_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: log10_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: log10_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: log10_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: log10_functions[8] = PyUFunc_D_D;
@@ -2557,7 +2557,7 @@ var (
 		notTranslatedLoop("DOUBLE_log1p"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: log1p_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: log1p_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: log1p_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: log1p_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: log1p_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: log1p_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: log1p_functions[8] = PyUFunc_D_D;
@@ -2597,7 +2597,7 @@ var (
 		notTranslatedLoop("DOUBLE_log2"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: log2_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: log2_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: log2_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: log2_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: log2_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: log2_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: log2_functions[8] = PyUFunc_D_D;
@@ -2634,7 +2634,7 @@ var (
 	logaddexp_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: logaddexp_functions[0] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("PyUFunc_ff_f"),         // InitOperators: logaddexp_functions[1] = PyUFunc_ff_f;
-		notTranslatedLoop("PyUFunc_dd_d"),         // InitOperators: logaddexp_functions[2] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                              // InitOperators: logaddexp_functions[2] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"),         // InitOperators: logaddexp_functions[3] = PyUFunc_gg_g;
 	}
 	logaddexp_data = []any{
@@ -2653,7 +2653,7 @@ var (
 	logaddexp2_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: logaddexp2_functions[0] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("PyUFunc_ff_f"),         // InitOperators: logaddexp2_functions[1] = PyUFunc_ff_f;
-		notTranslatedLoop("PyUFunc_dd_d"),         // InitOperators: logaddexp2_functions[2] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                              // InitOperators: logaddexp2_functions[2] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"),         // InitOperators: logaddexp2_functions[3] = PyUFunc_gg_g;
 	}
 	logaddexp2_data = []any{
@@ -2677,13 +2677,13 @@ var (
 		notTranslatedLoop("USHORT_logical_and"),
 		notTranslatedLoop("INT_logical_and"),
 		notTranslatedLoop("UINT_logical_and"),
-		notTranslatedLoop("LONG_logical_and"),
+		LONG_logical_and,
 		notTranslatedLoop("ULONG_logical_and"),
 		notTranslatedLoop("LONGLONG_logical_and"),
 		notTranslatedLoop("ULONGLONG_logical_and"),
 		notTranslatedLoop("HALF_logical_and"),
 		notTranslatedLoop("FLOAT_logical_and"),
-		notTranslatedLoop("DOUBLE_logical_and"),
+		DOUBLE_logical_and,
 		notTranslatedLoop("LONGDOUBLE_logical_and"),
 		notTranslatedLoop("CFLOAT_logical_and"),
 		notTranslatedLoop("CDOUBLE_logical_and"),
@@ -2734,20 +2734,20 @@ var (
 	}
 
 	logical_not_functions = []PyUFuncGenericFunction{
-		notTranslatedLoop("BOOL_logical_not"),
+		BOOL_logical_not,
 		notTranslatedLoop("BYTE_logical_not"),
 		notTranslatedLoop("UBYTE_logical_not"),
 		notTranslatedLoop("SHORT_logical_not"),
 		notTranslatedLoop("USHORT_logical_not"),
 		notTranslatedLoop("INT_logical_not"),
 		notTranslatedLoop("UINT_logical_not"),
-		notTranslatedLoop("LONG_logical_not"),
+		LONG_logical_not,
 		notTranslatedLoop("ULONG_logical_not"),
 		notTranslatedLoop("LONGLONG_logical_not"),
 		notTranslatedLoop("ULONGLONG_logical_not"),
 		notTranslatedLoop("HALF_logical_not"),
 		notTranslatedLoop("FLOAT_logical_not"),
-		notTranslatedLoop("DOUBLE_logical_not"),
+		DOUBLE_logical_not,
 		notTranslatedLoop("LONGDOUBLE_logical_not"),
 		notTranslatedLoop("CFLOAT_logical_not"),
 		notTranslatedLoop("CDOUBLE_logical_not"),
@@ -2805,13 +2805,13 @@ var (
 		notTranslatedLoop("USHORT_logical_or"),
 		notTranslatedLoop("INT_logical_or"),
 		notTranslatedLoop("UINT_logical_or"),
-		notTranslatedLoop("LONG_logical_or"),
+		LONG_logical_or,
 		notTranslatedLoop("ULONG_logical_or"),
 		notTranslatedLoop("LONGLONG_logical_or"),
 		notTranslatedLoop("ULONGLONG_logical_or"),
 		notTranslatedLoop("HALF_logical_or"),
 		notTranslatedLoop("FLOAT_logical_or"),
-		notTranslatedLoop("DOUBLE_logical_or"),
+		DOUBLE_logical_or,
 		notTranslatedLoop("LONGDOUBLE_logical_or"),
 		notTranslatedLoop("CFLOAT_logical_or"),
 		notTranslatedLoop("CDOUBLE_logical_or"),
@@ -2869,13 +2869,13 @@ var (
 		notTranslatedLoop("USHORT_logical_xor"),
 		notTranslatedLoop("INT_logical_xor"),
 		notTranslatedLoop("UINT_logical_xor"),
-		notTranslatedLoop("LONG_logical_xor"),
+		LONG_logical_xor,
 		notTranslatedLoop("ULONG_logical_xor"),
 		notTranslatedLoop("LONGLONG_logical_xor"),
 		notTranslatedLoop("ULONGLONG_logical_xor"),
 		notTranslatedLoop("HALF_logical_xor"),
 		notTranslatedLoop("FLOAT_logical_xor"),
-		notTranslatedLoop("DOUBLE_logical_xor"),
+		DOUBLE_logical_xor,
 		notTranslatedLoop("LONGDOUBLE_logical_xor"),
 		notTranslatedLoop("CFLOAT_logical_xor"),
 		notTranslatedLoop("CDOUBLE_logical_xor"),
@@ -3061,13 +3061,13 @@ var (
 		notTranslatedLoop("USHORT_maximum"),
 		notTranslatedLoop("INT_maximum"),
 		notTranslatedLoop("UINT_maximum"),
-		notTranslatedLoop("LONG_maximum"),
+		LONG_maximum,
 		notTranslatedLoop("ULONG_maximum"),
 		notTranslatedLoop("LONGLONG_maximum"),
 		notTranslatedLoop("ULONGLONG_maximum"),
 		notTranslatedLoop("HALF_maximum"),
 		notTranslatedLoop("FLOAT_maximum"),
-		notTranslatedLoop("DOUBLE_maximum"),
+		DOUBLE_maximum,
 		notTranslatedLoop("LONGDOUBLE_maximum"),
 		notTranslatedLoop("CFLOAT_maximum"),
 		notTranslatedLoop("CDOUBLE_maximum"),
@@ -3131,13 +3131,13 @@ var (
 		notTranslatedLoop("USHORT_minimum"),
 		notTranslatedLoop("INT_minimum"),
 		notTranslatedLoop("UINT_minimum"),
-		notTranslatedLoop("LONG_minimum"),
+		LONG_minimum,
 		notTranslatedLoop("ULONG_minimum"),
 		notTranslatedLoop("LONGLONG_minimum"),
 		notTranslatedLoop("ULONGLONG_minimum"),
 		notTranslatedLoop("HALF_minimum"),
 		notTranslatedLoop("FLOAT_minimum"),
-		notTranslatedLoop("DOUBLE_minimum"),
+		DOUBLE_minimum,
 		notTranslatedLoop("LONGDOUBLE_minimum"),
 		notTranslatedLoop("CFLOAT_minimum"),
 		notTranslatedLoop("CDOUBLE_minimum"),
@@ -3295,13 +3295,13 @@ var (
 		notTranslatedLoop("USHORT_negative"),
 		notTranslatedLoop("INT_negative"),
 		notTranslatedLoop("UINT_negative"),
-		notTranslatedLoop("LONG_negative"),
+		LONG_negative,
 		notTranslatedLoop("ULONG_negative"),
 		notTranslatedLoop("LONGLONG_negative"),
 		notTranslatedLoop("ULONGLONG_negative"),
 		notTranslatedLoop("HALF_negative"),
 		notTranslatedLoop("FLOAT_negative"),
-		notTranslatedLoop("DOUBLE_negative"),
+		DOUBLE_negative,
 		notTranslatedLoop("LONGDOUBLE_negative"),
 		notTranslatedLoop("TIMEDELTA_negative"),
 		notTranslatedLoop("PyUFunc_F_F"), // InitOperators: negative_functions[15] = PyUFunc_F_F;
@@ -3457,13 +3457,13 @@ var (
 		notTranslatedLoop("USHORT_positive"),
 		notTranslatedLoop("INT_positive"),
 		notTranslatedLoop("UINT_positive"),
-		notTranslatedLoop("LONG_positive"),
+		LONG_positive,
 		notTranslatedLoop("ULONG_positive"),
 		notTranslatedLoop("LONGLONG_positive"),
 		notTranslatedLoop("ULONGLONG_positive"),
 		notTranslatedLoop("HALF_positive"),
 		notTranslatedLoop("FLOAT_positive"),
-		notTranslatedLoop("DOUBLE_positive"),
+		DOUBLE_positive,
 		notTranslatedLoop("LONGDOUBLE_positive"),
 		notTranslatedLoop("TIMEDELTA_positive"),
 		notTranslatedLoop("PyUFunc_F_F"), // InitOperators: positive_functions[15] = PyUFunc_F_F;
@@ -3521,16 +3521,16 @@ var (
 		notTranslatedLoop("USHORT_power"),
 		notTranslatedLoop("INT_power"),
 		notTranslatedLoop("UINT_power"),
-		notTranslatedLoop("LONG_power"),
+		LONG_power,
 		notTranslatedLoop("ULONG_power"),
 		notTranslatedLoop("LONGLONG_power"),
 		notTranslatedLoop("ULONGLONG_power"),
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: power_functions[10] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("FLOAT_power"),
-		notTranslatedLoop("DOUBLE_power"),
+		DOUBLE_power,
 		notTranslatedLoop("PyUFunc_ee_e_As_ff_f"), // InitOperators: power_functions[13] = PyUFunc_ee_e_As_ff_f;
 		notTranslatedLoop("PyUFunc_ff_f"),         // InitOperators: power_functions[14] = PyUFunc_ff_f;
-		notTranslatedLoop("PyUFunc_dd_d"),         // InitOperators: power_functions[15] = PyUFunc_dd_d;
+		PyUFunc_dd_d,                              // InitOperators: power_functions[15] = PyUFunc_dd_d;
 		notTranslatedLoop("PyUFunc_gg_g"),         // InitOperators: power_functions[16] = PyUFunc_gg_g;
 		notTranslatedLoop("PyUFunc_FF_F"),         // InitOperators: power_functions[17] = PyUFunc_FF_F;
 		notTranslatedLoop("PyUFunc_DD_D"),         // InitOperators: power_functions[18] = PyUFunc_DD_D;
@@ -3553,7 +3553,7 @@ var (
 		nil,
 		notTranslatedData("npy_powf"),        // InitOperators: power_data[13] = (void *) npy_powf;
 		notTranslatedData("npy_powf"),        // InitOperators: power_data[14] = (void *) npy_powf;
-		notTranslatedData("npy_pow"),         // InitOperators: power_data[15] = (void *) npy_pow;
+		npy_pow,                              // InitOperators: power_data[15] = (void *) npy_pow;
 		notTranslatedData("npy_powl"),        // InitOperators: power_data[16] = (void *) npy_powl;
 		notTranslatedData("nc_powf"),         // InitOperators: power_data[17] = (void *) nc_powf;
 		notTranslatedData("nc_pow"),          // InitOperators: power_data[18] = (void *) nc_pow;
@@ -3587,7 +3587,7 @@ var (
 	rad2deg_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: rad2deg_functions[0] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: rad2deg_functions[1] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: rad2deg_functions[2] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: rad2deg_functions[2] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: rad2deg_functions[3] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O_method"), // InitOperators: rad2deg_functions[4] = PyUFunc_O_O_method;
 	}
@@ -3609,7 +3609,7 @@ var (
 	radians_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: radians_functions[0] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: radians_functions[1] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: radians_functions[2] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: radians_functions[2] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: radians_functions[3] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O_method"), // InitOperators: radians_functions[4] = PyUFunc_O_O_method;
 	}
@@ -3635,13 +3635,13 @@ var (
 		notTranslatedLoop("USHORT_reciprocal"),
 		notTranslatedLoop("INT_reciprocal"),
 		notTranslatedLoop("UINT_reciprocal"),
-		notTranslatedLoop("LONG_reciprocal"),
+		LONG_reciprocal,
 		notTranslatedLoop("ULONG_reciprocal"),
 		notTranslatedLoop("LONGLONG_reciprocal"),
 		notTranslatedLoop("ULONGLONG_reciprocal"),
 		notTranslatedLoop("HALF_reciprocal"),
 		notTranslatedLoop("FLOAT_reciprocal"),
-		notTranslatedLoop("DOUBLE_reciprocal"),
+		DOUBLE_reciprocal,
 		notTranslatedLoop("LONGDOUBLE_reciprocal"),
 		notTranslatedLoop("CFLOAT_reciprocal"),
 		notTranslatedLoop("CDOUBLE_reciprocal"),
@@ -3696,13 +3696,13 @@ var (
 		notTranslatedLoop("USHORT_remainder"),
 		notTranslatedLoop("INT_remainder"),
 		notTranslatedLoop("UINT_remainder"),
-		notTranslatedLoop("LONG_remainder"),
+		LONG_remainder,
 		notTranslatedLoop("ULONG_remainder"),
 		notTranslatedLoop("LONGLONG_remainder"),
 		notTranslatedLoop("ULONGLONG_remainder"),
 		notTranslatedLoop("HALF_remainder"),
 		notTranslatedLoop("FLOAT_remainder"),
-		notTranslatedLoop("DOUBLE_remainder"),
+		DOUBLE_remainder,
 		notTranslatedLoop("LONGDOUBLE_remainder"),
 		notTranslatedLoop("TIMEDELTA_mm_m_remainder"),
 		notTranslatedLoop("PyUFunc_OO_O"), // InitOperators: remainder_functions[15] = PyUFunc_OO_O;
@@ -3751,7 +3751,7 @@ var (
 		notTranslatedLoop("USHORT_right_shift"),
 		notTranslatedLoop("INT_right_shift"),
 		notTranslatedLoop("UINT_right_shift"),
-		notTranslatedLoop("LONG_right_shift"),
+		LONG_right_shift,
 		notTranslatedLoop("ULONG_right_shift"),
 		notTranslatedLoop("LONGLONG_right_shift"),
 		notTranslatedLoop("ULONGLONG_right_shift"),
@@ -3789,7 +3789,7 @@ var (
 		notTranslatedLoop("FLOAT_rint"),
 		notTranslatedLoop("DOUBLE_rint"),
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: rint_functions[3] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: rint_functions[4] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: rint_functions[4] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: rint_functions[5] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: rint_functions[6] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: rint_functions[7] = PyUFunc_D_D;
@@ -3828,13 +3828,13 @@ var (
 		notTranslatedLoop("USHORT_sign"),
 		notTranslatedLoop("INT_sign"),
 		notTranslatedLoop("UINT_sign"),
-		notTranslatedLoop("LONG_sign"),
+		LONG_sign,
 		notTranslatedLoop("ULONG_sign"),
 		notTranslatedLoop("LONGLONG_sign"),
 		notTranslatedLoop("ULONGLONG_sign"),
 		notTranslatedLoop("HALF_sign"),
 		notTranslatedLoop("FLOAT_sign"),
-		notTranslatedLoop("DOUBLE_sign"),
+		DOUBLE_sign,
 		notTranslatedLoop("LONGDOUBLE_sign"),
 		notTranslatedLoop("TIMEDELTA_sign"),
 		notTranslatedLoop("CFLOAT_sign"),
@@ -3941,7 +3941,7 @@ var (
 		notTranslatedLoop("DOUBLE_sinh"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: sinh_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: sinh_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: sinh_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: sinh_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: sinh_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: sinh_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: sinh_functions[8] = PyUFunc_D_D;
@@ -3997,9 +3997,9 @@ var (
 	sqrt_functions = []PyUFuncGenericFunction{
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: sqrt_functions[0] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("FLOAT_sqrt"),
-		notTranslatedLoop("DOUBLE_sqrt"),
+		DOUBLE_sqrt,
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: sqrt_functions[3] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: sqrt_functions[4] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: sqrt_functions[4] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: sqrt_functions[5] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: sqrt_functions[6] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: sqrt_functions[7] = PyUFunc_D_D;
@@ -4011,7 +4011,7 @@ var (
 		nil,
 		nil,
 		notTranslatedData("npy_sqrtf"), // InitOperators: sqrt_data[3] = (void *) npy_sqrtf;
-		notTranslatedData("npy_sqrt"),  // InitOperators: sqrt_data[4] = (void *) npy_sqrt;
+		npy_sqrt,                       // InitOperators: sqrt_data[4] = (void *) npy_sqrt;
 		notTranslatedData("npy_sqrtl"), // InitOperators: sqrt_data[5] = (void *) npy_sqrtl;
 		notTranslatedData("nc_sqrtf"),  // InitOperators: sqrt_data[6] = (void *) nc_sqrtf;
 		notTranslatedData("nc_sqrt"),   // InitOperators: sqrt_data[7] = (void *) nc_sqrt;
@@ -4038,13 +4038,13 @@ var (
 		notTranslatedLoop("USHORT_square"),
 		notTranslatedLoop("INT_square"),
 		notTranslatedLoop("UINT_square"),
-		notTranslatedLoop("LONG_square"),
+		LONG_square,
 		notTranslatedLoop("ULONG_square"),
 		notTranslatedLoop("LONGLONG_square"),
 		notTranslatedLoop("ULONGLONG_square"),
 		notTranslatedLoop("HALF_square"),
 		notTranslatedLoop("FLOAT_square"),
-		notTranslatedLoop("DOUBLE_square"),
+		DOUBLE_square,
 		notTranslatedLoop("LONGDOUBLE_square"),
 		notTranslatedLoop("CFLOAT_square"),
 		notTranslatedLoop("CDOUBLE_square"),
@@ -4168,7 +4168,7 @@ var (
 		notTranslatedLoop("DOUBLE_tan"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: tan_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: tan_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: tan_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: tan_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: tan_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: tan_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: tan_functions[8] = PyUFunc_D_D;
@@ -4208,7 +4208,7 @@ var (
 		notTranslatedLoop("DOUBLE_tanh"),
 		notTranslatedLoop("PyUFunc_e_e_As_f_f"), // InitOperators: tanh_functions[3] = PyUFunc_e_e_As_f_f;
 		notTranslatedLoop("PyUFunc_f_f"),        // InitOperators: tanh_functions[4] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"),        // InitOperators: tanh_functions[5] = PyUFunc_d_d;
+		PyUFunc_d_d,                             // InitOperators: tanh_functions[5] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"),        // InitOperators: tanh_functions[6] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_F_F"),        // InitOperators: tanh_functions[7] = PyUFunc_F_F;
 		notTranslatedLoop("PyUFunc_D_D"),        // InitOperators: tanh_functions[8] = PyUFunc_D_D;
@@ -4258,7 +4258,7 @@ var (
 		notTranslatedLoop("FLOAT_trunc"),
 		notTranslatedLoop("DOUBLE_trunc"),
 		notTranslatedLoop("PyUFunc_f_f"), // InitOperators: trunc_functions[14] = PyUFunc_f_f;
-		notTranslatedLoop("PyUFunc_d_d"), // InitOperators: trunc_functions[15] = PyUFunc_d_d;
+		PyUFunc_d_d,                      // InitOperators: trunc_functions[15] = PyUFunc_d_d;
 		notTranslatedLoop("PyUFunc_g_g"), // InitOperators: trunc_functions[16] = PyUFunc_g_g;
 		notTranslatedLoop("PyUFunc_O_O"), // InitOperators: trunc_functions[17] = PyUFunc_O_O;
 	}
@@ -5453,7 +5453,7 @@ func InitOperators(ts *vm.ThreadState, dictionary vm.Value) int {
 	if f.IsNULL() {
 		return -1
 	}
-	vm.ObjectOf[PyUFuncObject](f).TypeResolver = notTranslatedTypeResolver("PyUFunc_OnesLikeTypeResolver")
+	vm.ObjectOf[PyUFuncObject](f).TypeResolver = PyUFunc_OnesLikeTypeResolver
 	vm.PyDict_SetItemString(ts, dictionary, "_ones_like", f)
 
 	identity = vm.NULL
@@ -5597,7 +5597,7 @@ func InitOperators(ts *vm.ThreadState, dictionary vm.Value) int {
 	if f.IsNULL() {
 		return -1
 	}
-	vm.ObjectOf[PyUFuncObject](f).TypeResolver = notTranslatedTypeResolver("PyUFunc_AbsoluteTypeResolver")
+	vm.ObjectOf[PyUFuncObject](f).TypeResolver = PyUFunc_AbsoluteTypeResolver
 	vm.ObjectOf[PyUFuncObject](f).UfuncFlags |= UFUNC_NO_FLOATINGPOINT_ERRORS
 	vm.PyDict_SetItemString(ts, dictionary, "absolute", f)
 
@@ -6306,7 +6306,7 @@ func InitOperators(ts *vm.ThreadState, dictionary vm.Value) int {
 	if f.IsNULL() {
 		return -1
 	}
-	vm.ObjectOf[PyUFuncObject](f).TypeResolver = notTranslatedTypeResolver("PyUFunc_DivmodTypeResolver")
+	vm.ObjectOf[PyUFuncObject](f).TypeResolver = PyUFunc_DivmodTypeResolver
 	vm.PyDict_SetItemString(ts, dictionary, "divmod", f)
 
 	identity = vm.Py_False
@@ -8781,7 +8781,7 @@ func InitOperators(ts *vm.ThreadState, dictionary vm.Value) int {
 	if f.IsNULL() {
 		return -1
 	}
-	vm.ObjectOf[PyUFuncObject](f).TypeResolver = notTranslatedTypeResolver("PyUFunc_NegativeTypeResolver")
+	vm.ObjectOf[PyUFuncObject](f).TypeResolver = PyUFunc_NegativeTypeResolver
 	vm.ObjectOf[PyUFuncObject](f).UfuncFlags |= UFUNC_NO_FLOATINGPOINT_ERRORS
 	vm.PyDict_SetItemString(ts, dictionary, "negative", f)
 
@@ -8886,7 +8886,7 @@ func InitOperators(ts *vm.ThreadState, dictionary vm.Value) int {
 	if f.IsNULL() {
 		return -1
 	}
-	vm.ObjectOf[PyUFuncObject](f).TypeResolver = notTranslatedTypeResolver("PyUFunc_RemainderTypeResolver")
+	vm.ObjectOf[PyUFuncObject](f).TypeResolver = PyUFunc_RemainderTypeResolver
 	vm.PyDict_SetItemString(ts, dictionary, "remainder", f)
 
 	identity = vm.NULL
@@ -8943,7 +8943,7 @@ func InitOperators(ts *vm.ThreadState, dictionary vm.Value) int {
 	if f.IsNULL() {
 		return -1
 	}
-	vm.ObjectOf[PyUFuncObject](f).TypeResolver = notTranslatedTypeResolver("PyUFunc_SignTypeResolver")
+	vm.ObjectOf[PyUFuncObject](f).TypeResolver = PyUFunc_SignTypeResolver
 	vm.ObjectOf[PyUFuncObject](f).UfuncFlags |= UFUNC_NO_FLOATINGPOINT_ERRORS
 	vm.PyDict_SetItemString(ts, dictionary, "sign", f)
 
