@@ -4,8 +4,7 @@
 // iterator loop) and the wrapping of the results.
 //
 // orochi:
-//   - Generalized ufuncs (a core signature), where=, dtype=/signature=,
-//     ufunc.outer and the __array_ufunc__ overrides of other types are not
+//   - Generalized ufuncs (a core signature) and ufunc.outer are not
 //     translated yet and raise.
 //   - The scratch space of C (NPY_ALLOC_WORKSPACE) is Go slices.
 //   - PyUFunc_FromFuncAndDataAndSignatureAndIdentity registers the legacy
@@ -1472,61 +1471,6 @@ func _is_basic_python_type(tp *vm.TypeObject) bool {
 		tp == vm.Py_TYPE(vm.Py_NotImplemented)
 }
 
-// PyUFuncOverride_GetNonDefaultArrayUfunc returns the __array_ufunc__ of
-// obj if it is not ndarray's (override.c).
-func PyUFuncOverride_GetNonDefaultArrayUfunc(ts *vm.ThreadState, obj vm.Value) vm.Value {
-	/* Fast return for ndarray */
-	if PyArray_CheckExact(obj) {
-		return vm.NULL
-	}
-	/* Fast return for numpy scalar types */
-	if is_anyscalar_exact(obj) {
-		return vm.NULL
-	}
-	/*
-	 * Does the class define __array_ufunc__? (Note that LookupSpecial has fast
-	 * return for basic python types, so no need to worry about those here)
-	 */
-	if _is_basic_python_type(vm.Py_TYPE(obj)) {
-		return vm.NULL
-	}
-	var cls_array_ufunc vm.Value
-	if vm.PyObject_GetOptionalAttr(ts, vm.TypeValue(vm.Py_TYPE(obj)),
-		npy_state(ts).Str.array_ufunc, &cls_array_ufunc) < 0 {
-		/* TODO[gh-14801]: propagate crashes during attribute access? */
-		vm.PyErr_Clear(ts)
-		return vm.NULL
-	}
-	return cls_array_ufunc
-}
-
-// PyUFunc_CheckOverride checks the inputs and outputs for
-// __array_ufunc__ overrides (override.c). orochi: an override is not
-// translated yet and raises.
-func PyUFunc_CheckOverride(ts *vm.ThreadState, ufunc *PyUFuncObject, method string,
-	in_args, out_args, wheremask_obj vm.Value, result *vm.Value) int {
-	*result = vm.NULL
-	check := func(obj vm.Value) bool {
-		return !PyUFuncOverride_GetNonDefaultArrayUfunc(ts, obj).IsNULL()
-	}
-	for i := 0; i < tupSize(in_args); i++ {
-		if check(tupItem(in_args, i)) {
-			return notTranslated(ts, "PyUFunc_CheckOverride (__array_ufunc__)")
-		}
-	}
-	if !out_args.IsNULL() {
-		for i := 0; i < tupSize(out_args); i++ {
-			if check(tupItem(out_args, i)) {
-				return notTranslated(ts, "PyUFunc_CheckOverride (__array_ufunc__)")
-			}
-		}
-	}
-	if !wheremask_obj.IsNULL() && check(wheremask_obj) {
-		return notTranslated(ts, "PyUFunc_CheckOverride (__array_ufunc__)")
-	}
-	return 0
-}
-
 // ufunc_generic_fastcall is ufunc.__call__ (and ufunc.outer).
 func ufunc_generic_fastcall(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	args []vm.Value, len_args int, kwnames *vm.TupleObject, outer bool) vm.Value {
@@ -1696,7 +1640,8 @@ func ufunc_generic_fastcall(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	/* We now have all the information required to check for Overrides */
 	var override vm.Value
 	if PyUFunc_CheckOverride(ts, ufunc, method,
-		full_args.in, full_args.out, where_obj, &override) != 0 {
+		full_args.in, full_args.out, where_obj,
+		args, len_args, kwnames, &override) != 0 {
 		return vm.NULL
 	} else if !override.IsNULL() {
 		return override

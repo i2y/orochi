@@ -378,7 +378,8 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	/* We now have all the information required to check for Overrides */
 	var override vm.Value
 	if PyUFunc_CheckOverride(ts, ufunc, _reduce_type[operation],
-		full_args.in, full_args.out, wheremask_obj, &override) != 0 {
+		full_args.in, full_args.out, wheremask_obj,
+		args, len_args, kwnames, &override) != 0 {
 		return vm.NULL
 	} else if !override.IsNULL() {
 		return override

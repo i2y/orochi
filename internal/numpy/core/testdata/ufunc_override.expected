@@ -1,0 +1,26 @@
+call = ('A', 'add', '__call__', ('A', ('ndarray', [1.0, 2.0])), {})
+call right = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), 'A'), {})
+kwargs = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), 'A'), {'casting': 'unsafe', 'out': (('ndarray', [0.0, 0.0]),), 'signature': 'dd->d'})
+out positional = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), 'A'), {'out': (('ndarray', [0.0, 0.0]),)})
+out override = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), ('ndarray', [1.0, 2.0])), {'out': ('A',)})
+out tuple = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), ('ndarray', [1.0, 2.0])), {'out': ('A',)})
+where override = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), ('ndarray', [1.0, 2.0])), {'out': (('ndarray', [0.0, 0.0]),), 'where': 'A'})
+subclass first = ('B', 'add', '__call__', ('A', 'B'), {})
+both = ('B', 'multiply', '__call__', ('B', 'A'), {})
+not implemented then A = ('A', 'add', '__call__', ('C', 'A'), {})
+reduce = ('A', 'add', 'reduce', ('A',), {})
+reduce positional = ('A', 'add', 'reduce', ('A',), {'axis': 0, 'dtype': None, 'keepdims': False})
+reduce initial = ('A', 'add', 'reduce', ('A',), {'axis': None, 'initial': 3.0, 'keepdims': True})
+accumulate = ('A', 'add', 'accumulate', ('A',), {'axis': 0, 'dtype': <class 'float'>})
+reduceat = ('A', 'add', 'reduceat', ('A', [0, 1]), {'axis': 0})
+operator = ('A', 'add', '__call__', (('ndarray', [1.0, 2.0]), 'A'), {})
+operator right = ('A', 'multiply', '__call__', ('A', ('ndarray', [1.0, 2.0])), {})
+opt out ! TypeError operand 'Opt' does not support ufuncs (__array_ufunc__=None)
+opt out operator ! TypeError Concatenation operation is not implemented for NumPy arrays, use np.concatenate() instead. Please do not rely on this error; it may not be given on all Python implementations.
+ndarray method = [2.0, 4.0]
+ndarray method reduce = 3.0
+ndarray method override = NotImplemented
+ndarray method out override = NotImplemented
+ndarray method short ! TypeError __array_ufunc__ requires at least 2 arguments
+defer ! TypeError descriptor '__array_ufunc__' for 'numpy.ndarray' objects doesn't apply to a 'NoneType' object
+is ndarray method = True

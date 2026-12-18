@@ -39,7 +39,7 @@ type npy_static_pydata_struct struct {
 	dlpack_dtype_registry, dlpack_export_registry                           vm.Value
 	npy_extobj_contextvar, default_extobj_capsule, zero_pyint_like_arr      vm.Value
 	cpu_dispatch_registry                                                   vm.Value
-	axes_1d_obj_kwargs, axes_2d_obj_kwargs                                  vm.Value
+	axes_1d_obj_kwargs, axes_2d_obj_kwargs, ndarray_array_ufunc             vm.Value
 }
 
 // npy_interp_state is the per-interpreter state of the module.

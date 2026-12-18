@@ -812,6 +812,7 @@ func initArrayType() {
 		},
 		PySequenceMethods: vm.PySequenceMethods{
 			SqLength:  array_length,
+			SqConcat:  array_concat, /* sq_concat for operator.concat */
 			SqItem:    array_item,
 			SqAssItem: array_assign_item,
 		},
@@ -824,6 +825,7 @@ func initArrayType() {
 			{MlName: "tolist", MlMeth: vm.MethNoargs(array_tolist), MlFlags: vm.METH_NOARGS},
 			{MlName: "item", MlMeth: vm.MethVarargs(array_toscalar), MlFlags: vm.METH_VARARGS},
 			{MlName: "copy", MlMeth: vm.MethVarargsKw(array_copy), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
+			{MlName: "__array_ufunc__", MlMeth: vm.MethVarargsKw(array_ufunc), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
 			{MlName: "reshape", MlMeth: vm.MethVarargsKw(array_reshape), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
 			{MlName: "transpose", MlMeth: vm.MethVarargs(array_transpose), MlFlags: vm.METH_VARARGS},
 			{MlName: "astype", MlMeth: vm.MethVarargsKw(array_astype), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
