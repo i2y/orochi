@@ -1,0 +1,335 @@
+package orochi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/i2y/orochi/internal/stdfds"
+)
+
+// ChildMain makes the process the child of an Executor, when the host
+// started it as one (ExecOptions.Backend ChildProcess): it serves the host
+// over the protocol, with the standard library stdlib for the sessions' code,
+// and then exits the process. In any other process it returns at once, and
+// does nothing. The orochi command calls it first in its main, and so must a
+// program that ExecOptions.Command names, before it reads its flags or opens
+// anything:
+//
+//	func main() {
+//		orochi.ChildMain(stdlib.FS)
+//		...
+//	}
+//
+// ChildMain unsets the environment variable that marks the child, so that the
+// subprocesses of the code do not take it for one. It then protects the
+// standard descriptors as orochi --mcp does: the protocol moves to
+// descriptors that the code cannot use under a sandbox and that subprocesses
+// do not inherit, descriptor 1 becomes a copy of descriptor 2, whose output
+// the host keeps the end of, and descriptor 0 the null device. The child
+// exits when the host closes its input, after it closes its Executor.
+func ChildMain(stdlib fs.FS) {
+	if os.Getenv(childEnvVar) != "1" {
+		return
+	}
+	os.Unsetenv(childEnvVar)
+	in, out, err := stdfds.Protect()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orochi: child process: cannot protect the protocol descriptors: %v\n", err)
+		os.Exit(2)
+	}
+	os.Exit(serveChild(in, out, stdlib))
+}
+
+// childServer is the child's side of the protocol.
+type childServer struct {
+	stdlib    fs.FS
+	lr        *lineReader
+	e         *Executor
+	killGrace time.Duration
+	lineCap   int
+	maxOutput int
+
+	wmu sync.Mutex
+	out io.Writer
+
+	mu       sync.Mutex
+	calls    map[int64]chan *childMsg
+	nextCall int64
+	running  context.CancelFunc // of the request that runs, or nil
+}
+
+func (c *childServer) write(m *childMsg) error {
+	line, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	_, err = c.out.Write(line)
+	return err
+}
+
+// die ends the child for a violation of the protocol by the host.
+func die(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "orochi: child process: "+format+"\n", args...)
+	os.Exit(2)
+}
+
+func serveChild(in io.Reader, out io.Writer, stdlib fs.FS) int {
+	c := &childServer{
+		stdlib: stdlib, out: out, calls: map[int64]chan *childMsg{},
+		lr: newLineReader(in, 1<<30),
+	}
+	line, err := c.lr.read()
+	if err != nil {
+		die("no init message: %v", err)
+	}
+	var init childMsg
+	if err := json.Unmarshal(line, &init); err != nil || init.Type != "init" || init.Init == nil {
+		die("the first message is not init")
+	}
+	if init.Version != childProtocolVersion {
+		c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Failed: true,
+			Error: bstr(fmt.Sprintf("the host speaks version %d of the protocol, this program version %d", init.Version, childProtocolVersion))})
+		return 2
+	}
+	opts := c.options(init.Init)
+	if init.Init.MemoryLimit > 0 {
+		SetMemoryLimit(init.Init.MemoryLimit)
+	}
+	c.e, err = NewExecutor(opts)
+	if err != nil {
+		c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Failed: true, Error: bstr(err.Error())})
+		return 1
+	}
+	c.killGrace = childKillGrace(cancelGrace(init.Init.CancelGrace))
+	c.maxOutput = opts.Limits.MaxOutput
+	c.lineCap = childLineCap(c.maxOutput)
+	c.lr.limit = c.lineCap
+	if err := c.write(&childMsg{Type: "ready", Version: childProtocolVersion}); err != nil {
+		return 2
+	}
+	for {
+		line, err := c.lr.read()
+		if err != nil {
+			// The host is gone, or broke the protocol.
+			c.shutdown()
+			return 0
+		}
+		var m childMsg
+		if err := json.Unmarshal(line, &m); err != nil {
+			die("a message that is not JSON of the protocol: %v", err)
+		}
+		switch m.Type {
+		case "execute":
+			c.execute(&m)
+		case "modules":
+			c.modules(&m)
+		case "cancel":
+			c.cancel()
+		case "tool_result":
+			c.mu.Lock()
+			ch := c.calls[m.Call]
+			c.mu.Unlock()
+			if ch != nil {
+				select {
+				case ch <- &m:
+				default:
+				}
+			}
+		case "close":
+			go func() {
+				err := c.e.Close()
+				reply := &childMsg{Type: "closed"}
+				if err != nil {
+					reply.Failed, reply.Error = true, bstr(err.Error())
+				}
+				c.write(reply)
+				os.Exit(0)
+			}()
+		default:
+			die("a message of the unknown type %q", m.Type)
+		}
+	}
+}
+
+// options makes the ExecOptions of the child's Executor from init.
+func (c *childServer) options(in *childInit) ExecOptions {
+	opts := ExecOptions{
+		Stdlib:      c.stdlib,
+		Path:        fromBstrs(in.Path),
+		Env:         fromBstrs(in.Env),
+		Args:        fromBstrs(in.Args),
+		Stdin:       []byte(in.Stdin),
+		ToolModule:  string(in.ToolModule),
+		Limits:      in.Limits,
+		CancelGrace: in.CancelGrace,
+	}
+	if s := in.Sandbox; s != nil {
+		opts.Sandbox = &Sandbox{Read: fromBstrs(s.Read), Write: fromBstrs(s.Write), Net: fromBstrs(s.Net), Exec: s.Exec}
+	} else {
+		opts.NoSandbox = true
+	}
+	for _, t := range in.Tools {
+		name := string(t.Name)
+		opts.Tools = append(opts.Tools, Tool{
+			Name: name, Description: string(t.Description), Params: fromBstrs(t.Params),
+			Call: func(ctx context.Context, args string) (string, error) { return c.callTool(ctx, name, args) },
+		})
+	}
+	return opts
+}
+
+// requestContext makes the context of a request of the host.
+func (c *childServer) requestContext(m *childMsg) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if m.Deadline != nil {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, time.Duration(*m.Deadline))
+		inner := cancel
+		cancel = func() { stop(); inner() }
+	}
+	c.mu.Lock()
+	if c.running != nil {
+		c.mu.Unlock()
+		die("a request while another runs")
+	}
+	c.running = cancel
+	c.mu.Unlock()
+	if m.Cancelled {
+		cancel()
+	}
+	return ctx, cancel
+}
+
+// endRequest says that the request that ran has ended.
+func (c *childServer) endRequest(cancel context.CancelFunc) {
+	cancel()
+	c.mu.Lock()
+	c.running = nil
+	c.mu.Unlock()
+}
+
+func (c *childServer) cancel() {
+	c.mu.Lock()
+	cancel := c.running
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (c *childServer) execute(m *childMsg) {
+	ctx, cancel := c.requestContext(m)
+	go func() {
+		var res *Result
+		var err error
+		if m.Once {
+			res, err = c.e.runOnce(ctx, string(m.Code))
+		} else {
+			res, err = c.e.Execute(ctx, string(m.Code))
+		}
+		c.endRequest(cancel)
+		reply := &childMsg{Type: "result", ID: m.ID}
+		if err != nil {
+			reply.Failed, reply.Error = true, bstr(err.Error())
+		} else {
+			reply.Result = resultToWire(res)
+			c.fitResult(reply)
+		}
+		c.write(reply)
+		if m.Once {
+			os.Exit(0)
+		}
+	}()
+}
+
+// fitResult cuts the exception of a result that is over the size of a line,
+// which only a message of an exception of megabytes makes.
+func (c *childServer) fitResult(m *childMsg) {
+	line, err := json.Marshal(m)
+	if err != nil || len(line) < c.lineCap || m.Result.Exception == nil {
+		return
+	}
+	x := m.Result.Exception
+	x.Type = bstr(cutPrefix(string(x.Type), 4096))
+	x.Message = bstr(cutPrefix(string(x.Message), c.maxOutput))
+	x.Traceback = bstr(cutPrefix(string(x.Traceback), c.maxOutput))
+}
+
+func cutPrefix(s string, n int) string {
+	t, _ := truncateUTF8(s, n)
+	return t
+}
+
+func (c *childServer) modules(m *childMsg) {
+	ctx, cancel := c.requestContext(m)
+	go func() {
+		names, err := c.e.Modules(ctx)
+		c.endRequest(cancel)
+		reply := &childMsg{Type: "modules_result", ID: m.ID, Names: toBstrs(names)}
+		if err != nil {
+			reply.Failed, reply.Error = true, bstr(err.Error())
+		}
+		c.write(reply)
+	}()
+}
+
+// callTool is the Call of a tool of the child: it asks the host to run the
+// tool, and waits for the answer or for ctx.
+func (c *childServer) callTool(ctx context.Context, name, args string) (string, error) {
+	if len(args)/3*4+1024 > c.lineCap {
+		return "", fmt.Errorf("the arguments of the call are %d bytes, more than the child process sends in a message", len(args))
+	}
+	ch := make(chan *childMsg, 1)
+	c.mu.Lock()
+	c.nextCall++
+	id := c.nextCall
+	c.calls[id] = ch
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.calls, id)
+		c.mu.Unlock()
+	}()
+	if err := c.write(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args)}); err != nil {
+		return "", err
+	}
+	select {
+	case m := <-ch:
+		if m.Failed {
+			return "", errors.New(string(m.Error))
+		}
+		return string(m.Out), nil
+	case <-ctx.Done():
+		c.write(&childMsg{Type: "tool_cancel", Call: id})
+		return "", ctx.Err()
+	}
+}
+
+// shutdown ends the child when the host's input ends: the requests are
+// cancelled, the Executor is closed, within the time that the host would
+// have given it, and the process exits in any case.
+func (c *childServer) shutdown() {
+	c.cancel()
+	done := make(chan struct{})
+	go func() {
+		c.e.Close()
+		close(done)
+	}()
+	timer := time.NewTimer(c.killGrace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+	os.Exit(0)
+}

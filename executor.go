@@ -22,9 +22,20 @@ type Backend int
 const (
 	// InProcess runs the code in an interpreter of the calling process,
 	// under the sandbox and the budgets of the options. It is the zero
-	// value, and the only backend so far; a backend that runs the code in a
-	// child process, with a memory limit of its own, is planned.
+	// value.
 	InProcess Backend = iota
+	// ChildProcess runs the code in a child process: the orochi command, or
+	// the program of ExecOptions.Command. The session has the same API and
+	// the same Result as in process, and the process gives it what the
+	// calling process cannot: a memory limit of its own
+	// (ExecOptions.MemoryLimit), a hard kill of code that does not stop
+	// within the grace of its limits, and containment of a crash: a fatal
+	// error of Go, or a signal, ends the child and not the host (the Result
+	// has SessionLost, and the next Execute starts a new session). The code
+	// runs under the sandbox and the limits that the options give, in the
+	// child. The tools run in the host: the child calls them over its
+	// protocol. See ExecOptions.Command, ChildMain and Result.SessionLost.
+	ChildProcess
 )
 
 // The defaults of the zero values of Limits.
@@ -96,8 +107,25 @@ type Tool struct {
 type ExecOptions struct {
 	// Backend selects where the code runs. The zero value is InProcess.
 	Backend Backend
+	// Command is the program and the arguments of the child process of
+	// ChildProcess. When it is nil, the program is the orochi command, which
+	// NewExecutor looks for in PATH; the error names it when it is missing.
+	// The program must be the orochi command, or a program whose main calls
+	// ChildMain first. The child has a minimal environment (OROCHI_EXECUTOR_CHILD
+	// and the variables GOGC, GOMAXPROCS, GODEBUG and GOTRACEBACK of the
+	// calling process, and SYSTEMROOT on Windows), so that the secrets of
+	// the host's environment do not reach it; the code's os.environ is Env.
+	// It is an error with InProcess.
+	Command []string
+	// MemoryLimit is, with ChildProcess, the memory limit of the child, in
+	// bytes: the child calls SetMemoryLimit with it, so that the code that
+	// passes it gets MemoryError (StopMemory) and the session goes on. Zero
+	// is no limit. With InProcess a non-zero MemoryLimit is an error: set the
+	// limit of the whole process with SetMemoryLimit.
+	MemoryLimit int64
 	// Stdlib is the standard library, such as stdlib.FS (see
-	// Options.Stdlib).
+	// Options.Stdlib). ChildProcess ignores it: the child has the standard
+	// library of its own program (the argument of ChildMain).
 	Stdlib fs.FS
 	// Path is the module search path before the standard library. Under
 	// a sandbox, the code can import from an entry of Path only when a
@@ -113,7 +141,9 @@ type ExecOptions struct {
 	Stdin []byte
 	// Sandbox is the allow-list of the files, hosts and subprocesses that
 	// the code may reach. When it is nil, the code may reach none of them
-	// (an empty Sandbox), unless NoSandbox is set.
+	// (an empty Sandbox), unless NoSandbox is set. With ChildProcess the
+	// sandbox is the child's, resolved in the child, and Sandbox.FDs must be
+	// empty: they are descriptors of the host, not of the child.
 	Sandbox *Sandbox
 	// NoSandbox runs the code without a sandbox, with all the rights of
 	// the process: to read and write its files, to reach the network, to
@@ -131,7 +161,12 @@ type ExecOptions struct {
 	Limits Limits
 	// CancelGrace is the grace of the handlers of interrupted code (see
 	// Options.CancelGrace): of an Execute's code when a limit stops it, and
-	// of the threads that Close and the end of RunCode interrupt.
+	// of the threads that Close and the end of RunCode interrupt. With
+	// ChildProcess it also sets the time that the host waits for the child
+	// before it kills it: after the time limit, or after the cancellation of
+	// the ctx, the child has CancelGrace for the handlers of its code, as
+	// long for the description of the exception (at least a second), and one
+	// second more; the host kills the child then.
 	CancelGrace time.Duration
 }
 
@@ -163,6 +198,12 @@ const (
 	// StopResultSize: the code's output and the results of its tool calls
 	// passed Limits.MaxResultSize.
 	StopResultSize StopReason = "result_size"
+	// StopCrash: the child process of the ChildProcess backend ended during
+	// the Execute, by a fatal error of Go, by a signal, by the code ending
+	// the process, or by a violation of the protocol. The Result has
+	// SessionLost, and Stderr has the end of what the child wrote to its
+	// standard error and how it ended.
+	StopCrash StopReason = "crash"
 )
 
 // ExceptionInfo describes the exception that ended the code of an Execute.
@@ -189,6 +230,16 @@ type ExceptionInfo struct {
 type Result struct {
 	// Stop is why the code stopped.
 	Stop StopReason `json:"stop"`
+	// SessionLost says that the child process of the session ended during
+	// the Execute (ChildProcess), and with it the names that the earlier
+	// code defined, and the output that this Execute's code had written.
+	// Stop says why: StopTime or StopCancelled when the host killed a child
+	// that did not stop within the grace of the limit or of the
+	// cancellation, and StopCrash otherwise. The next Execute or Modules
+	// starts a new child, a new session with the same options. When the
+	// child had already ended between two Executes, the Execute does not run
+	// its code and returns StopCrash with SessionLost. Hint explains it.
+	SessionLost bool `json:"session_lost,omitempty"`
 	// Stdout and Stderr are what the code wrote, up to Limits.MaxOutput
 	// together. They begin with what the session's threads wrote since
 	// the last Execute.
@@ -230,7 +281,8 @@ type Result struct {
 	// SetMemoryLimit counts it: the live objects of Go's heap at its last
 	// collection and the runtime's memory beside them. It is the whole
 	// process's, the host's and every interpreter's: Go has no accounting
-	// of the memory of one interpreter.
+	// of the memory of one interpreter. With ChildProcess it is the child's,
+	// and 0 when the child was lost.
 	ProcessMemory int64 `json:"process_memory"`
 }
 
@@ -260,6 +312,12 @@ type Executor struct {
 	// futureFlags are the __future__ features of the session's code so
 	// far, which the next Executes compile with, as the REPL's.
 	futureFlags int
+
+	// child is the session of the ChildProcess backend, which makes
+	// interp and the fields that follow it unused; it is nil in process, and
+	// between the loss of a child and the next Execute.
+	child *childSession
+	cfg   *childConfig
 
 	// path and toolModule are ExecOptions.Path and the module of the
 	// tools, for Modules.
@@ -301,9 +359,27 @@ func (x *execution) addResult(n int) {
 	}
 }
 
-// NewExecutor opens a session. Close ends it.
+// NewExecutor opens a session. Close ends it. With ChildProcess it starts
+// the child process and waits for it to be ready, for a minute at most: its
+// error is the child's own when the child cannot make the session, as for a
+// Sandbox entry that does not exist.
 func NewExecutor(opts ExecOptions) (*Executor, error) {
-	if opts.Backend != InProcess {
+	switch opts.Backend {
+	case InProcess:
+		if opts.Command != nil {
+			return nil, fmt.Errorf("orochi: ExecOptions.Command is for the ChildProcess backend")
+		}
+		if opts.MemoryLimit != 0 {
+			return nil, fmt.Errorf("orochi: ExecOptions.MemoryLimit is for the ChildProcess backend; with InProcess, set the limit of the whole process with SetMemoryLimit")
+		}
+	case ChildProcess:
+		if opts.MemoryLimit < 0 {
+			return nil, fmt.Errorf("orochi: negative MemoryLimit %d", opts.MemoryLimit)
+		}
+		if opts.Sandbox != nil && len(opts.Sandbox.FDs) != 0 {
+			return nil, fmt.Errorf("orochi: Sandbox.FDs are descriptors of the host and cannot be used by the code of a child process")
+		}
+	default:
 		return nil, fmt.Errorf("orochi: unknown backend %d", opts.Backend)
 	}
 	limits, err := normalizeLimits(opts.Limits)
@@ -321,30 +397,28 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 	if moduleName == "" {
 		moduleName = "tools"
 	}
+	if err := checkTools(opts.Tools); err != nil {
+		return nil, err
+	}
 	e := &Executor{
 		limits:     limits,
 		grace:      cancelGrace(opts.CancelGrace),
 		path:       append([]string{}, opts.Path...),
 		toolModule: moduleName,
 	}
+	if opts.Backend == ChildProcess {
+		if e.cfg, err = newChildConfig(opts, limits, sandbox, moduleName); err != nil {
+			return nil, err
+		}
+		if e.child, err = e.cfg.start(); err != nil {
+			return nil, err
+		}
+		return e, nil
+	}
 	e.sink = &outputSink{limit: limits.MaxOutput, cur: &e.cur}
 	members := Members{}
 	for k := range opts.Tools {
 		tool := &opts.Tools[k]
-		if !isIdentifier(tool.Name) {
-			return nil, fmt.Errorf("orochi: tool name %q is not a Python identifier", tool.Name)
-		}
-		if tool.Call == nil {
-			return nil, fmt.Errorf("orochi: tool %q has no Call", tool.Name)
-		}
-		if _, dup := members[tool.Name]; dup || tool.Name == "ToolError" {
-			return nil, fmt.Errorf("orochi: tool name %q is taken", tool.Name)
-		}
-		for _, p := range tool.Params {
-			if !isIdentifier(p) {
-				return nil, fmt.Errorf("orochi: parameter %q of tool %q is not a Python identifier", p, tool.Name)
-			}
-		}
 		fn := Func(tool.Name, func(t *Thread, args Args) (Object, error) {
 			return e.callTool(t, tool, args)
 		})
@@ -381,6 +455,30 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 		return nil, fmt.Errorf("orochi: executor set-up: %w", err)
 	}
 	return e, nil
+}
+
+// checkTools checks the names, the parameters and the calls of tools.
+func checkTools(tools []Tool) error {
+	taken := map[string]bool{}
+	for k := range tools {
+		tool := &tools[k]
+		if !isIdentifier(tool.Name) {
+			return fmt.Errorf("orochi: tool name %q is not a Python identifier", tool.Name)
+		}
+		if tool.Call == nil {
+			return fmt.Errorf("orochi: tool %q has no Call", tool.Name)
+		}
+		if taken[tool.Name] || tool.Name == "ToolError" {
+			return fmt.Errorf("orochi: tool name %q is taken", tool.Name)
+		}
+		taken[tool.Name] = true
+		for _, p := range tool.Params {
+			if !isIdentifier(p) {
+				return fmt.Errorf("orochi: parameter %q of tool %q is not a Python identifier", p, tool.Name)
+			}
+		}
+	}
+	return nil
 }
 
 // setup takes the objects that Execute uses, gives the threads of the code
@@ -485,7 +583,9 @@ func (e *Executor) setup(t *Thread, toolModule string, tools bool) error {
 // NewExecutor, Execute and Close. Unlike a session's Close, it then waits
 // for the threads that are not daemons, as the python command does at its
 // end, until the time limit, which interrupts them; what they and the
-// atexit functions write is in the Result.
+// atexit functions write is in the Result. With ChildProcess it starts a
+// child, runs the code once in it, with the same wait, and ends it; the host
+// kills the child as it does for an Execute, with one more grace for the end.
 func RunCode(ctx context.Context, code string, opts ExecOptions) (*Result, error) {
 	e, err := NewExecutor(opts)
 	if err != nil {
@@ -508,6 +608,9 @@ func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
 	defer e.mu.Unlock()
 	if e.closed {
 		return nil, fmt.Errorf("orochi: Executor is closed")
+	}
+	if e.cfg != nil {
+		return e.executeChild(ctx, code, false)
 	}
 	start := time.Now()
 	execCtx, cancel := e.limitContext(ctx, start)
@@ -818,7 +921,11 @@ func (e *Executor) takeOutput(res *Result) {
 // atexit functions within one more grace. A thread that still runs then,
 // or that waits, ends when it next wants the interpreter, as a daemon
 // thread does at the end of CPython. The output of this is dropped. Close
-// waits for an Execute that runs, and is idempotent.
+// waits for an Execute that runs, and is idempotent. With ChildProcess it
+// asks the child to close its Executor in the same way, waits for it to exit
+// for as long as the kill of an Execute does (see ExecOptions.CancelGrace),
+// kills it after that, and returns when the goroutines that served it have
+// ended.
 func (e *Executor) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -826,6 +933,9 @@ func (e *Executor) Close() error {
 		return nil
 	}
 	e.closed = true
+	if e.cfg != nil {
+		return e.closeChild()
+	}
 	e.cancelSession()
 	ctx, cancel := context.WithTimeout(context.Background(), e.grace)
 	defer cancel()
@@ -873,6 +983,9 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 	defer e.mu.Unlock()
 	if e.closed {
 		return nil, fmt.Errorf("orochi: Executor is closed")
+	}
+	if e.cfg != nil {
+		return e.modulesChild(ctx)
 	}
 	var names []string
 	err, _ := e.interp.runMain(ctx, 0, func(t *Thread) error {
@@ -928,6 +1041,14 @@ func (e *Executor) runOnce(ctx context.Context, code string) (*Result, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.cfg != nil {
+		e.closed = true
+		res, err := e.executeChild(ctx, code, true)
+		if e.child != nil {
+			e.closeChild()
+		}
+		return res, err
+	}
 	start := time.Now()
 	execCtx, cancel := e.limitContext(ctx, start)
 	defer cancel()

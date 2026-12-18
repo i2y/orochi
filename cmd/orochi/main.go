@@ -10,6 +10,7 @@ import (
 	"runtime/pprof"
 	"strconv"
 
+	"github.com/i2y/orochi"
 	// The built-in module _orochi_install, of python -m orochi.install.
 	_ "github.com/i2y/orochi/internal/installer"
 	"github.com/i2y/orochi/internal/vm"
@@ -17,6 +18,9 @@ import (
 )
 
 func main() {
+	// When an Executor with the ChildProcess backend started this process,
+	// ChildMain serves it and exits; otherwise it returns at once.
+	orochi.ChildMain(stdlib.FS)
 	// --mcp is orochi's own first flag; python3 rejects it, so no
 	// valid python3 command line changes meaning. Every other command line
 	// goes to Py_BytesMainWithEmbeddedStdlib below.
