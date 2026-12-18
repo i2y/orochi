@@ -172,6 +172,10 @@ const (
 	NPY_ARRAY_WAS_PYTHON_COMPLEX   = 1 << 28
 	NPY_ARRAY_WAS_PYTHON_LITERAL   = 1<<30 | 1<<29 | 1<<28
 	NPY_ARRAY_WAS_INT_AND_REPLACED = 1 << 27
+	// NPY_ARRAY_SAME_KIND_CASTING allows same kind casting, similar to
+	// NPY_ARRAY_FORCECAST. An array never has this flag set; they are only
+	// used as parameter flags to the various FromAny functions.
+	NPY_ARRAY_SAME_KIND_CASTING = 1 << 26
 	// _NPY_ARRAY_ZEROED and _NPY_ARRAY_ALLOW_EMPTY_STRING are the cflags of
 	// PyArray_NewFromDescr_int (ctors.h).
 	_NPY_ARRAY_ZEROED             = 1 << 0

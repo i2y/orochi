@@ -530,8 +530,7 @@ func convert_ufunc_arguments(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	 * Convert most arguments manually here, since it is easier to handle
 	 * the ufunc override if we first parse only to objects.
 	 */
-	if !where_obj.IsNULL() {
-		notTranslated(ts, "_wheremask_converter")
+	if !where_obj.IsNULL() && _wheremask_converter(ts, where_obj, out_wheremask) == 0 {
 		goto fail
 	}
 	if !keepdims_obj.IsNULL() {
@@ -867,17 +866,41 @@ func PyUFunc_GenericFunctionInternal(ts *vm.ThreadState, ufunc *PyUFuncObject,
 		return -1
 	}
 
+	var default_op_out_flags uint32
 	if wheremask != nil {
-		return notTranslated(ts, "PyUFunc_GenericFunctionInternal (where=)")
+		/* Set up the flags. */
+		default_op_out_flags = NPY_ITER_NO_SUBTYPE |
+			NPY_ITER_WRITEMASKED |
+			NPY_UFUNC_DEFAULT_OUTPUT_FLAGS
+		_ufunc_setup_flags(ufunc, NPY_UFUNC_DEFAULT_INPUT_FLAGS,
+			default_op_out_flags, op_flags)
+	} else {
+		/* Set up the flags. */
+		default_op_out_flags = NPY_ITER_WRITEONLY |
+			NPY_UFUNC_DEFAULT_OUTPUT_FLAGS
+		_ufunc_setup_flags(ufunc, NPY_UFUNC_DEFAULT_INPUT_FLAGS,
+			default_op_out_flags, op_flags)
 	}
-	/* Set up the flags. */
-	default_op_out_flags := uint32(NPY_ITER_WRITEONLY | NPY_UFUNC_DEFAULT_OUTPUT_FLAGS)
-	_ufunc_setup_flags(ufunc, NPY_UFUNC_DEFAULT_INPUT_FLAGS, default_op_out_flags, op_flags)
 
 	/* Final preparation of the arraymethod call */
 	context := PyArrayMethod_Context{Descriptors: operation_descrs[:nop]}
 	context.Caller = vm.ValueOf(ufunc)
 	context.Method = ufuncimpl
+
+	/* Do the ufunc loop */
+	if wheremask != nil {
+		if nop+1 > NPY_MAXARGS {
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+				"Too many operands when including where= parameter")
+			return -1
+		}
+		op[nop] = wheremask
+		operation_descrs[nop] = nil
+
+		return execute_ufunc_loop(ts, &context, true,
+			op, order, npy_intp(buffersize), casting,
+			op_flags, errormask)
+	}
 
 	/*
 	 * This checks whether a trivial loop is ok, making copies of
@@ -1733,13 +1756,17 @@ func execute_ufunc_loop(ts *vm.ThreadState, context *PyArrayMethod_Context, mask
 	NpyIter_GetInnerFixedStrideArray(iter, fixed_strides)
 	var flags NPY_ARRAYMETHOD_FLAGS
 	if masked {
-		NpyIter_Deallocate(ts, iter)
-		return notTranslated(ts, "PyArrayMethod_GetMaskedStridedLoop")
-	}
-	if context.Method.GetStridedLoop(ts, context,
-		1, 0, fixed_strides, &strided_loop, &auxdata, &flags) < 0 {
-		NpyIter_Deallocate(ts, iter)
-		return -1
+		if PyArrayMethod_GetMaskedStridedLoop(ts, context,
+			1, fixed_strides, &strided_loop, &auxdata, &flags) < 0 {
+			NpyIter_Deallocate(ts, iter)
+			return -1
+		}
+	} else {
+		if context.Method.GetStridedLoop(ts, context,
+			1, 0, fixed_strides, &strided_loop, &auxdata, &flags) < 0 {
+			NpyIter_Deallocate(ts, iter)
+			return -1
+		}
 	}
 
 	/* Get the variables needed for the loop */
@@ -1824,4 +1851,25 @@ func (t *npyThreads) end() {
 		vm.PyEval_RestoreThread(t.save)
 		t.save = nil
 	}
+}
+
+// _wheremask_converter converts the where= argument to a boolean array.
+func _wheremask_converter(ts *vm.ThreadState, obj vm.Value, wheremask **PyArrayObject) int {
+	/*
+	 * Optimization: where=True is the same as no where argument.
+	 * This lets us document True as the default.
+	 */
+	if vm.Is(obj, vm.Py_True) {
+		return NPY_SUCCEED
+	}
+	dtype := PyArray_DescrFromType(ts, NPY_BOOL)
+	if dtype == nil {
+		return NPY_FAIL
+	}
+	res := PyArray_FromAny(ts, obj, dtype, 0, 0, 0, vm.NULL)
+	if res.IsNULL() {
+		return NPY_FAIL
+	}
+	*wheremask = asArray(res)
+	return NPY_SUCCEED
 }

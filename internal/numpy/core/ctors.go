@@ -729,15 +729,22 @@ func PyArray_FromArray(ts *vm.ThreadState, arr *PyArrayObject, newtype *PyArray_
 		return notTranslatedValue(ts, "PyArray_FromArray (unsized dtypes)")
 	}
 
-	// orochi: PyArray_CanCastArrayTo and PyArray_SafeCast need the casts,
-	// which are not translated yet; between equivalent descriptors both
-	// hold with a view offset of 0.
-	eq := PyArray_EquivTypes(ts, oldtype, newtype)
-	if eq < 0 {
-		return vm.NULL
+	casting := NPY_SAFE_CASTING
+	if flags&NPY_ARRAY_SAME_KIND_CASTING != 0 {
+		casting = NPY_SAME_KIND_CASTING
 	}
-	if eq == 0 {
-		return notTranslatedValue(ts, "PyArray_FromArray (casts: PyArray_CanCastArrayTo)")
+
+	/* If the casting if forced, use the 'unsafe' casting rule */
+	if flags&NPY_ARRAY_FORCECAST != 0 {
+		casting = NPY_UNSAFE_CASTING
+	}
+
+	/* Raise an error if the casting rule isn't followed */
+	if !PyArray_CanCastArrayTo(ts, arr, newtype, casting) {
+		vm.PyErr_Clear(ts)
+		npy_set_invalid_cast_error(ts,
+			PyArray_DESCR(arr), newtype, casting, PyArray_NDIM(arr) == 0)
+		return vm.NULL
 	}
 
 	arrflags := PyArray_FLAGS(arr)
@@ -753,9 +760,10 @@ func PyArray_FromArray(ts *vm.ThreadState, arr *PyArrayObject, newtype *PyArray_
 			/* If a writeable array was requested, and arr is not */
 			(flags&NPY_ARRAY_WRITEABLE != 0 && arrflags&NPY_ARRAY_WRITEABLE == 0)
 
-	if !copyNeeded && oldtype != newtype && oldtype.Byteorder != newtype.Byteorder &&
-		!(PyArray_ISNBO(oldtype.Byteorder) && PyArray_ISNBO(newtype.Byteorder)) {
-		copyNeeded = true
+	if !copyNeeded {
+		var view_offset npy_intp
+		is_safe := PyArray_SafeCast(ts, oldtype, newtype, &view_offset, NPY_NO_CASTING, true)
+		copyNeeded = !(is_safe != 0 && view_offset != NPY_MIN_INTP)
 	}
 
 	if copyNeeded {
@@ -781,11 +789,28 @@ func PyArray_FromArray(ts *vm.ThreadState, arr *PyArrayObject, newtype *PyArray_
 		if retv.IsNULL() {
 			return vm.NULL
 		}
-		if PyArray_CopyInto(ts, asArray(retv), arr) < 0 {
+		ret := asArray(retv)
+
+		actual_ndim := PyArray_NDIM(ret)
+		actual_dtype := PyArray_DESCR(ret)
+		if actual_ndim != PyArray_NDIM(arr) {
+			ret.Nd = PyArray_NDIM(arr)
+			ret.Descr = newtype
+		}
+
+		success := PyArray_CopyInto(ts, ret, arr)
+
+		ret.Nd = actual_ndim
+		ret.Descr = actual_dtype
+
+		if success < 0 {
 			return vm.NULL
 		}
+
 		if flags&NPY_ARRAY_WRITEBACKIFCOPY != 0 {
-			return notTranslatedValue(ts, "PyArray_SetWritebackIfCopyBase")
+			if PyArray_SetWritebackIfCopyBase(ts, ret, arr) < 0 {
+				return vm.NULL
+			}
 		}
 		return retv
 	}

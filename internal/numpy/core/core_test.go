@@ -188,3 +188,4 @@ func TestUfuncAccumulate(t *testing.T) { runScript(t, "ufunc_accumulate") }
 func TestUfuncReduceat(t *testing.T)   { runScript(t, "ufunc_reduceat") }
 func TestUfuncCast(t *testing.T)       { runScript(t, "ufunc_cast") }
 func TestNumberSlots(t *testing.T)     { runScript(t, "number_slots") }
+func TestUfuncWhere(t *testing.T)      { runScript(t, "ufunc_where") }

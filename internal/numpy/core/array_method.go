@@ -188,3 +188,139 @@ type PyBoundArrayMethodObject struct {
 	Dtypes []*PyArray_DTypeMeta
 	Method *PyArrayMethodObject
 }
+
+/*
+ * Support for masked inner-strided loops.  Masked inner-strided loops are
+ * only used in the ufunc machinery.  So this special cases them.
+ * In the future it probably makes sense to create an::
+ *
+ *     Arraymethod->get_masked_strided_loop()
+ *
+ * Function which this can wrap instead.
+ */
+type _masked_stridedloop_data struct {
+	unmasked_stridedloop PyArrayMethod_StridedLoop
+	unmasked_auxdata     NpyAuxData
+	nargs                int
+	dataptrs             []dataptr
+}
+
+// Clone is not currently used (C's clone is NULL).
+func (d *_masked_stridedloop_data) Clone() NpyAuxData { return nil }
+
+// Free is _masked_stridedloop_data_free.
+func (d *_masked_stridedloop_data) Free() { NPY_AUXDATA_FREE(d.unmasked_auxdata) }
+
+// npy_memchr (common.h) returns the position after the run of size at
+// most size of bytes equal to needle (invert) or different from it (not
+// invert) starting at haystack, with the given stride; the length of the
+// run goes to psubloopsize.
+func npy_memchr(haystack dataptr, needle byte,
+	stride, size npy_intp, psubloopsize *npy_intp, invert bool) dataptr {
+	p := haystack
+	subloopsize := npy_intp(0)
+
+	// orochi: C's word-at-a-time skip of the stride 1 case finds the same
+	// run; this reads byte by byte.
+	if !invert {
+		/*
+		 * this is usually the path to determine elements to process,
+		 * performance less important here.
+		 */
+		for subloopsize < size && p.bytes(1)[0] != needle {
+			subloopsize++
+			p = p.add(stride)
+		}
+	} else {
+		/* usually find elements to skip path */
+		for subloopsize < size && p.bytes(1)[0] == needle {
+			subloopsize++
+			p = p.add(stride)
+		}
+	}
+
+	*psubloopsize = subloopsize
+
+	return p
+}
+
+/*
+ * This function wraps a regular unmasked strided-loop as a
+ * masked strided-loop, only calling the function for elements
+ * where the mask is True.
+ */
+func generic_masked_strided_loop(ts *vm.ThreadState, context *PyArrayMethod_Context,
+	data []dataptr, dimensions []npy_intp,
+	strides []npy_intp, _auxdata NpyAuxData) int {
+	auxdata := _auxdata.(*_masked_stridedloop_data)
+	nargs := auxdata.nargs
+	strided_loop := auxdata.unmasked_stridedloop
+	strided_loop_auxdata := auxdata.unmasked_auxdata
+
+	dataptrs := auxdata.dataptrs
+	copy(dataptrs, data[:nargs])
+	mask := data[nargs]
+	mask_stride := strides[nargs]
+
+	N := dimensions[0]
+	/* Process the data as runs of unmasked values */
+	for {
+		var subloopsize npy_intp
+
+		/* Skip masked values */
+		mask = npy_memchr(mask, 0, mask_stride, N, &subloopsize, true)
+		for i := 0; i < nargs; i++ {
+			dataptrs[i] = dataptrs[i].add(subloopsize * strides[i])
+		}
+		N -= subloopsize
+
+		/* Process unmasked values */
+		mask = npy_memchr(mask, 0, mask_stride, N, &subloopsize, false)
+		if subloopsize > 0 {
+			res := strided_loop(ts, context,
+				dataptrs, []npy_intp{subloopsize}, strides, strided_loop_auxdata)
+			if res != 0 {
+				return res
+			}
+			for i := 0; i < nargs; i++ {
+				dataptrs[i] = dataptrs[i].add(subloopsize * strides[i])
+			}
+			N -= subloopsize
+		}
+		if !(N > 0) {
+			break
+		}
+	}
+
+	return 0
+}
+
+// PyArrayMethod_GetMaskedStridedLoop fetches a strided-loop function that
+// supports a boolean mask as additional (last) operand to the
+// strided-loop.  It is otherwise largely identical to the
+// `get_strided_loop` method which it wraps.
+// This is the core implementation for the ufunc `where=...` keyword
+// argument.
+//
+// NOTE: This function does not support `move_references` or inner
+// dimensions.
+func PyArrayMethod_GetMaskedStridedLoop(ts *vm.ThreadState,
+	context *PyArrayMethod_Context,
+	aligned int, fixed_strides []npy_intp,
+	out_loop *PyArrayMethod_StridedLoop,
+	out_transferdata *NpyAuxData,
+	flags *NPY_ARRAYMETHOD_FLAGS) int {
+	nargs := context.Method.Nin + context.Method.Nout
+
+	/* Add working memory for the data pointers, to modify them in-place */
+	data := &_masked_stridedloop_data{nargs: nargs, dataptrs: make([]dataptr, nargs)}
+
+	if context.Method.GetStridedLoop(ts, context,
+		aligned, 0, fixed_strides,
+		&data.unmasked_stridedloop, &data.unmasked_auxdata, flags) < 0 {
+		return -1
+	}
+	*out_transferdata = data
+	*out_loop = generic_masked_strided_loop
+	return 0
+}

@@ -408,8 +408,8 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	if !keepdims_obj.IsNULL() && PyArray_PythonPyIntFromInt(ts, keepdims_obj, &keepdims) == 0 {
 		return vm.NULL
 	}
-	if !wheremask_obj.IsNULL() {
-		return notTranslatedValue(ts, "_wheremask_converter")
+	if !wheremask_obj.IsNULL() && _wheremask_converter(ts, wheremask_obj, &wheremask) == 0 {
+		return vm.NULL
 	}
 
 	/* Ensure input is an array */
@@ -1096,12 +1096,15 @@ func PyUFunc_ReduceWrapper(ts *vm.ThreadState, context *PyArrayMethod_Context,
 
 	strideptr := NpyIter_GetInnerStrideArray(iter)
 	if wheremask != nil {
-		notTranslated(ts, "PyArrayMethod_GetMaskedStridedLoop")
-		return fail()
-	}
-	if context.Method.GetStridedLoop(ts, context,
-		1, 0, strideptr, &strided_loop, &auxdata, &flags) < 0 {
-		return fail()
+		if PyArrayMethod_GetMaskedStridedLoop(ts, context,
+			1, strideptr, &strided_loop, &auxdata, &flags) < 0 {
+			return fail()
+		}
+	} else {
+		if context.Method.GetStridedLoop(ts, context,
+			1, 0, strideptr, &strided_loop, &auxdata, &flags) < 0 {
+			return fail()
+		}
 	}
 	flags = PyArrayMethod_COMBINED_FLAGS(flags, NpyIter_GetTransferFlags(iter))
 
