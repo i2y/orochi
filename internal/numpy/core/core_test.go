@@ -185,3 +185,4 @@ with open(%s, 'w') as f:
 
 func TestUfuncBuffered(t *testing.T)   { runScript(t, "ufunc_buffered") }
 func TestUfuncAccumulate(t *testing.T) { runScript(t, "ufunc_accumulate") }
+func TestUfuncReduceat(t *testing.T)   { runScript(t, "ufunc_reduceat") }

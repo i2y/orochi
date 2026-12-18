@@ -1813,6 +1813,11 @@ func (t *npyThreads) beginThresholded(ts *vm.ThreadState, loop_size npy_intp) {
 	}
 }
 
+// begin is NPY_BEGIN_THREADS.
+func (t *npyThreads) begin(ts *vm.ThreadState) {
+	t.save = vm.PyEval_SaveThread(ts)
+}
+
 // end is NPY_END_THREADS.
 func (t *npyThreads) end() {
 	if t.save != nil {

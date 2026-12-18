@@ -299,9 +299,6 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	 */
 	var otype_obj, out_obj, keepdims_obj, wheremask_obj vm.Value
 	return_scalar := true /* scalar return is disabled for out=... */
-	if operation == UFUNC_REDUCEAT {
-		return notTranslatedValue(ts, "PyUFunc_GenericReduction ("+_reduce_type[operation]+")")
-	}
 	not_NoValue := func(ts *vm.ThreadState, obj vm.Value) bool {
 		if vm.Is(obj, npy_state(ts).Pydata._NoValue) {
 			initial = vm.NULL
@@ -310,7 +307,22 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 		}
 		return true
 	}
-	if operation == UFUNC_ACCUMULATE {
+	var indices_obj vm.Value
+	var indices *PyArrayObject
+	if operation == UFUNC_REDUCEAT {
+		if npy_parse_arguments(ts, "reduceat", args, len_args, kwnames, []npy_arg_spec{
+			{"array", nil, &op},
+			{"indices", nil, &indices_obj},
+			{"|axis", nil, &axes_obj},
+			{"|dtype", nil, &otype_obj},
+			{"|out", nil, &out_obj},
+		}) < 0 {
+			return vm.NULL
+		}
+		/* Prepare inputs for PyUfunc_CheckOverride */
+		full_args.in = vm.PyTuple_Pack(op, indices_obj)
+		out_is_passed_by_position = len_args >= 5
+	} else if operation == UFUNC_ACCUMULATE {
 		if npy_parse_arguments(ts, "accumulate", args, len_args, kwnames, []npy_arg_spec{
 			{"array", nil, &op},
 			{"|axis", nil, &axes_obj},
@@ -373,6 +385,16 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	}
 
 	/* Finish parsing of all parameters (no matter which reduce-like) */
+	if !indices_obj.IsNULL() {
+		indtype := PyArray_DescrFromType(ts, NPY_INTP)
+
+		indv := PyArray_FromAny(ts, indices_obj,
+			indtype, 1, 1, NPY_ARRAY_CARRAY, vm.NULL)
+		if indv.IsNULL() {
+			return vm.NULL
+		}
+		indices = asArray(indv)
+	}
 	if !otype_obj.IsNULL() && !vm.Is(otype_obj, vm.Py_None) {
 		/* Use `_get_dtype` because `dtype` is a DType and not the instance */
 		signature[0] = _get_dtype(ts, otype_obj)
@@ -419,6 +441,17 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 			return vm.NULL
 		}
 		ret = PyUFunc_Accumulate(ts, ufunc, mp, out, axes[0], signature)
+	case UFUNC_REDUCEAT:
+		if ndim == 0 {
+			vm.PyErr_SetString(ts, vm.PyExc_TypeError, "cannot reduceat on a scalar")
+			return vm.NULL
+		}
+		if naxes != 1 {
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+				"reduceat does not allow multiple axes")
+			return vm.NULL
+		}
+		ret = PyUFunc_Reduceat(ts, ufunc, mp, indices, out, axes[0], signature)
 	}
 	if ret == nil {
 		return vm.NULL
@@ -1488,6 +1521,356 @@ finish:
 	if res == 0 && flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
 		/* NOTE: We could check float errors even when `res < 0` */
 		res = _check_ufunc_fperr(ts, errormask, "accumulate", &barrier)
+	}
+	barrier.Release()
+
+	if res < 0 {
+		return nil
+	}
+	return out
+}
+
+// PyUFunc_Reduceat is ufunc.reduceat on the array arr along axis, at the
+// indices ind (a validated one-dimensional intp array).
+//
+// This code handles reduceat, the reduction over the slices between the
+// indices, like accumulate it cannot buffer.
+func PyUFunc_Reduceat(ts *vm.ThreadState, ufunc *PyUFuncObject, arr, ind, out *PyArrayObject,
+	axis int, signature []*PyArray_DTypeMeta) *PyArrayObject {
+	var op [3]*PyArrayObject
+	var op_axes_arrays [3][NPY_MAXDIMS]int
+	op_axes := [][]int{op_axes_arrays[0][:], op_axes_arrays[1][:],
+		op_axes_arrays[2][:]}
+	var op_flags [3]uint32
+	var ndim int
+	need_outer_iterator := false
+
+	res := 0
+
+	var iter *NpyIter
+
+	var strided_loop PyArrayMethod_StridedLoop
+	var auxdata NpyAuxData
+	var barrier fpstatus.Barrier
+	var threads npyThreads
+
+	/* The reduceat indices - ind must be validated outside this call */
+	var i, ind_size, red_axis_size npy_intp
+
+	ufunc_name := ufunc_get_name_cstr(ufunc)
+	opname := "reduceat"
+
+	/* These parameters come from a TLS global */
+	var buffersize, errormask int
+
+	reduceat_data := PyArray_BYTES(ind)
+	// orochi: reduceat_ind[i] reads the intp at index i of the C
+	// contiguous ind.
+	reduceat_ind := func(i npy_intp) npy_intp {
+		return npy_intp(int64(loadUint64(reduceat_data.add(i * 8))))
+	}
+	ind_size = PyArray_DIM(ind, 0)
+	red_axis_size = PyArray_DIM(arr, axis)
+
+	/* Check for out-of-bounds values in indices array */
+	for i = 0; i < ind_size; i++ {
+		if reduceat_ind(i) < 0 || reduceat_ind(i) >= red_axis_size {
+			vm.PyErr_Format(ts, vm.PyExc_IndexError,
+				"index %d out-of-bounds in %s.%s [0, %d)",
+				reduceat_ind(i), ufunc_name, opname, red_axis_size)
+			return nil
+		}
+	}
+
+	if _get_bufsize_errmask(ts, &buffersize, &errormask) < 0 {
+		return nil
+	}
+
+	descrs := make([]*PyArray_Descr, 3)
+	ufuncimpl := reducelike_promote_and_resolve(ts, ufunc,
+		arr, out, signature, true, descrs, NPY_UNSAFE_CASTING,
+		"reduceat")
+	if ufuncimpl == nil {
+		return nil
+	}
+
+	fail := func() *PyArrayObject {
+		threads.end()
+		barrier.Release()
+		NPY_AUXDATA_FREE(auxdata)
+		NpyIter_Deallocate(ts, iter)
+		return nil
+	}
+
+	/*
+	 * The below code assumes that all descriptors are interchangeable, we
+	 * allow them to not be strictly identical (but they typically should be)
+	 */
+
+	if PyDataType_REFCHK(descrs[2]) && descrs[2].TypeNum != NPY_OBJECT {
+		/* This can be removed, but the initial element copy needs fixing */
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+			"reduceat currently only supports `object` dtype with "+
+				"references")
+		return fail()
+	}
+
+	var context PyArrayMethod_Context
+	NPY_context_init(&context, descrs)
+	context.Caller = vm.ValueOf(ufunc)
+	context.Method = ufuncimpl
+
+	ndim = PyArray_NDIM(arr)
+
+	/* Set up the op_axes for the outer loop */
+	for idim := 0; idim < ndim; idim++ {
+		/* Use the i-th iteration dimension to match up ind */
+		if idim == axis {
+			op_axes_arrays[0][idim] = axis
+			op_axes_arrays[1][idim] = -1
+			op_axes_arrays[2][idim] = 0
+		} else {
+			op_axes_arrays[0][idim] = idim
+			op_axes_arrays[1][idim] = idim
+			op_axes_arrays[2][idim] = -1
+		}
+	}
+
+	op[0] = out
+	op[1] = arr
+	op[2] = ind
+
+	if out != nil || ndim > 1 || !PyArray_ISALIGNED(arr) ||
+		PyArray_EquivTypes(ts, descrs[0], PyArray_DESCR(arr)) == 0 {
+		need_outer_iterator = true
+	}
+
+	if need_outer_iterator {
+		op_dtypes := []*PyArray_Descr{descrs[0], descrs[1], nil}
+
+		flags := uint32(NPY_ITER_ZEROSIZE_OK |
+			NPY_ITER_REFS_OK |
+			NPY_ITER_MULTI_INDEX |
+			NPY_ITER_COPY_IF_OVERLAP)
+
+		/*
+		 * The way reduceat is set up, we can't do buffering,
+		 * so make a copy instead when necessary using
+		 * the UPDATEIFCOPY flag
+		 */
+
+		/* The per-operand flags for the outer loop */
+		op_flags[0] = NPY_ITER_READWRITE |
+			NPY_ITER_NO_BROADCAST |
+			NPY_ITER_ALLOCATE |
+			NPY_ITER_NO_SUBTYPE |
+			NPY_ITER_UPDATEIFCOPY |
+			NPY_ITER_ALIGNED
+		op_flags[1] = NPY_ITER_READONLY |
+			NPY_ITER_COPY |
+			NPY_ITER_ALIGNED
+		op_flags[2] = NPY_ITER_READONLY
+
+		op_dtypes[1] = op_dtypes[0]
+
+		iter = NpyIter_AdvancedNew(ts, 3, op[:], flags,
+			NPY_KEEPORDER, NPY_UNSAFE_CASTING,
+			op_flags[:], op_dtypes,
+			ndim, op_axes, nil, 0)
+		if iter == nil {
+			return fail()
+		}
+
+		/* Remove the inner loop axis from the outer iterator */
+		if NpyIter_RemoveAxis(ts, iter, axis) != NPY_SUCCEED {
+			return fail()
+		}
+		if NpyIter_RemoveMultiIndex(ts, iter) != NPY_SUCCEED {
+			return fail()
+		}
+
+		/* In case COPY or UPDATEIFCOPY occurred */
+		op[0] = NpyIter_GetOperandArray(iter)[0]
+		op[1] = NpyIter_GetOperandArray(iter)[1]
+		op[2] = NpyIter_GetOperandArray(iter)[2]
+
+		if out == nil {
+			out = op[0]
+		}
+	} else {
+		/*
+		 * Allocate the output for when there's no outer iterator, we always
+		 * use the outer_iteration path when `out` is passed.
+		 */
+		outv := PyArray_NewFromDescr(ts,
+			&PyArray_Type, descrs[0],
+			1, []npy_intp{ind_size}, nil, dataptr{},
+			0, vm.NULL)
+		if outv.IsNULL() {
+			return fail()
+		}
+		out = asArray(outv)
+		op[0] = out
+	}
+
+	fixed_strides := make([]npy_intp, 3)
+	if need_outer_iterator {
+		NpyIter_GetInnerFixedStrideArray(iter, fixed_strides)
+	} else {
+		fixed_strides[1] = PyArray_STRIDES(op[1])[axis]
+	}
+	/* The reduce axis does not advance here in the strided-loop */
+	fixed_strides[0] = 0
+	fixed_strides[2] = 0
+
+	var flags NPY_ARRAYMETHOD_FLAGS
+	if ufuncimpl.GetStridedLoop(ts, &context,
+		1, 0, fixed_strides, &strided_loop, &auxdata, &flags) < 0 {
+		return fail()
+	}
+	if iter != nil {
+		flags = PyArrayMethod_COMBINED_FLAGS(flags, NPY_ARRAYMETHOD_FLAGS(NpyIter_GetTransferFlags(iter)))
+	}
+
+	needs_api := flags&NPY_METH_REQUIRES_PYAPI != 0
+	if flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
+		/* Start with the floating-point exception flags cleared */
+		fpstatus.ClearFloatstatusBarrier(&barrier)
+	}
+
+	// copyFirst copies the first element to start the reduction.
+	// Output (dataptr[0]) and input (dataptr[1]) may point to the same
+	// memory, e.g. np.add.reduceat(a, np.arange(len(a)), out=a).
+	copyFirst := func(dst, src dataptr, itemsize int) {
+		if descrs[2].TypeNum == NPY_OBJECT {
+			// orochi: no reference counts to adjust.
+			*dst.obj(0) = *src.obj(0)
+		} else {
+			copy(dst.bytes(itemsize), src.bytes(itemsize))
+		}
+	}
+
+	/*
+	 * If the output has zero elements, return now.
+	 */
+	if PyArray_SIZE(op[0]) == 0 {
+		goto finish
+	}
+
+	if iter != nil && NpyIter_GetIterSize(iter) != 0 {
+		var dataptr_copy [3]dataptr
+		var stride_copy [3]npy_intp
+
+		var count_m1 npy_intp
+		var stride0, stride1 npy_intp
+		stride0_ind := PyArray_STRIDE(op[0], axis)
+
+		itemsize := int(descrs[0].Elsize)
+
+		/* Get the variables needed for the loop */
+		iternext := NpyIter_GetIterNext(ts, iter, nil)
+		if iternext == nil {
+			return fail()
+		}
+		dataptr := NpyIter_GetDataPtrArray(iter)
+
+		/* Execute the loop with just the outer iterator */
+		count_m1 = PyArray_DIM(op[1], axis) - 1
+		stride0 = 0
+		stride1 = PyArray_STRIDE(op[1], axis)
+
+		stride_copy[0] = stride0
+		stride_copy[1] = stride1
+		stride_copy[2] = stride0
+
+		if !needs_api {
+			threads.beginThresholded(ts, NpyIter_GetIterSize(iter))
+		}
+
+		for {
+			for i = 0; i < ind_size; i++ {
+				start := reduceat_ind(i)
+				var end npy_intp
+				if i == ind_size-1 {
+					end = count_m1 + 1
+				} else {
+					end = reduceat_ind(i + 1)
+				}
+				count := end - start
+
+				dataptr_copy[0] = dataptr[0].add(stride0_ind * i)
+				dataptr_copy[1] = dataptr[1].add(stride1 * start)
+				dataptr_copy[2] = dataptr[0].add(stride0_ind * i)
+
+				copyFirst(dataptr_copy[0], dataptr_copy[1], itemsize)
+
+				if count > 1 {
+					/* Inner loop like REDUCE */
+					count--
+					dataptr_copy[1] = dataptr_copy[1].add(stride1)
+					res = strided_loop(ts, &context,
+						dataptr_copy[:], []npy_intp{count}, stride_copy[:], auxdata)
+				}
+			}
+			if !(res == 0 && iternext(ts, iter) != 0) {
+				break
+			}
+		}
+
+		threads.end()
+	} else if iter == nil {
+		var dataptr_copy [3]dataptr
+
+		itemsize := int(descrs[0].Elsize)
+
+		stride0_ind := PyArray_STRIDE(op[0], axis)
+		stride1 := PyArray_STRIDE(op[1], axis)
+
+		if !needs_api {
+			threads.begin(ts)
+		}
+
+		for i = 0; i < ind_size; i++ {
+			start := reduceat_ind(i)
+			var end npy_intp
+			if i == ind_size-1 {
+				end = PyArray_DIM(arr, axis)
+			} else {
+				end = reduceat_ind(i + 1)
+			}
+			count := end - start
+
+			dataptr_copy[0] = PyArray_BYTES(op[0]).add(stride0_ind * i)
+			dataptr_copy[1] = PyArray_BYTES(op[1]).add(stride1 * start)
+			dataptr_copy[2] = PyArray_BYTES(op[0]).add(stride0_ind * i)
+
+			copyFirst(dataptr_copy[0], dataptr_copy[1], itemsize)
+
+			if count > 1 {
+				/* Inner loop like REDUCE */
+				count--
+				dataptr_copy[1] = dataptr_copy[1].add(stride1)
+				res = strided_loop(ts, &context,
+					dataptr_copy[:], []npy_intp{count}, fixed_strides, auxdata)
+				if res != 0 {
+					break
+				}
+			}
+		}
+
+		threads.end()
+	}
+
+finish:
+	NPY_AUXDATA_FREE(auxdata)
+
+	if NpyIter_Deallocate(ts, iter) == 0 {
+		res = -1
+	}
+
+	if res == 0 && flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
+		/* NOTE: We could check float errors even when `res < 0` */
+		res = _check_ufunc_fperr(ts, errormask, "reduceat", &barrier)
 	}
 	barrier.Release()
 
