@@ -69,7 +69,14 @@ error:
 	return 0
 }
 
+// is_legal_capsule is C's macro, which pastes the message together at
+// compile time; here the message is built only when the check fails, so
+// that a valid capsule allocates nothing.
 func is_legal_capsule(ts *ThreadState, capsule Value, name string) int {
+	if !capsule.IsNULL() && PyCapsule_CheckExact(capsule) &&
+		_PyCapsule_CAST(capsule).pointer != nil {
+		return 1
+	}
 	return _is_legal_capsule(ts, capsule,
 		name+" called with invalid PyCapsule object")
 }
