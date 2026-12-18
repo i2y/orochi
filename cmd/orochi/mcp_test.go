@@ -238,15 +238,12 @@ func TestMCPSignalCancelsRunningCall(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	type output struct {
-		data []byte
-		err  error
+	out := bufio.NewReader(stdout)
+	// stop ends the server when the test fails before it has exited.
+	stop := func() {
+		cmd.Process.Kill()
+		cmd.Wait()
 	}
-	outputDone := make(chan output, 1)
-	go func() {
-		data, err := io.ReadAll(stdout)
-		outputDone <- output{data: data, err: err}
-	}()
 
 	initialize := map[string]any{
 		"jsonrpc": "2.0",
@@ -277,33 +274,41 @@ func TestMCPSignalCancelsRunningCall(t *testing.T) {
 			t.Fatalf("write protocol input: %v", err)
 		}
 	}
-	// Give the worker time to start the infinite loop. When it has not,
-	// the signal still drops the queued call, which is also correct.
-	time.Sleep(100 * time.Millisecond)
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("send SIGTERM: %v", err)
-	}
-	waitErr := cmd.Wait()
-	stdin.Close()
-	protocolOut := <-outputDone
-	out, readErr := protocolOut.data, protocolOut.err
-	if waitErr != nil {
-		t.Fatalf("orochi --mcp after SIGTERM: %v\nstderr:\n%s", waitErr, stderr.String())
-	}
-	if readErr != nil {
-		t.Fatalf("read protocol output: %v", readErr)
-	}
-	if ctx.Err() != nil {
-		t.Fatalf("orochi --mcp did not exit after SIGTERM\nstderr:\n%s", stderr.String())
-	}
-	lines := bytes.Split(bytes.TrimSpace(out), []byte{'\n'})
-	if len(lines) != 1 {
-		t.Fatalf("SIGTERM session produced %d stdout lines, want only initialize: %q", len(lines), out)
+	// The signal goes only after the server has answered initialize, however
+	// slowly it starts, so that the call is queued or running when it comes.
+	first, err := out.ReadBytes('\n')
+	if err != nil {
+		stop()
+		t.Fatalf("read the initialize response: %v\nstderr:\n%s", err, stderr.String())
 	}
 	var response struct {
 		ID any `json:"id"`
 	}
-	if err := json.Unmarshal(lines[0], &response); err != nil || response.ID != float64(1) {
-		t.Fatalf("the one response is not the initialize response: %q, error %v", lines[0], err)
+	if err := json.Unmarshal(first, &response); err != nil || response.ID != float64(1) {
+		stop()
+		t.Fatalf("the first response is not the initialize response: %q, error %v", first, err)
+	}
+	// Give the worker time to start the infinite loop. When it has not,
+	// the signal still drops the queued call, which is also correct.
+	time.Sleep(100 * time.Millisecond)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		stop()
+		t.Fatalf("send SIGTERM: %v", err)
+	}
+	// Read the output to its end before Wait, which closes the pipe.
+	rest, readErr := io.ReadAll(out)
+	waitErr := cmd.Wait()
+	stdin.Close()
+	if waitErr != nil {
+		t.Fatalf("orochi --mcp after SIGTERM: %v\nstderr:\n%s", waitErr, stderr.String())
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("orochi --mcp did not exit after SIGTERM\nstderr:\n%s", stderr.String())
+	}
+	if readErr != nil {
+		t.Fatalf("read protocol output: %v", readErr)
+	}
+	if len(bytes.TrimSpace(rest)) != 0 {
+		t.Fatalf("the cancelled call got a response; output after initialize: %q", rest)
 	}
 }
