@@ -64,11 +64,13 @@ jobs:
             third_party/cpython-src
             third_party/bzip2
             third_party/xz
-          key: third-party-${{ hashFiles('tools/fetch-cpython.sh', 'tools/fetch-bzip2-xz.sh') }}
+            third_party/numpy-src
+          key: third-party-${{ hashFiles('tools/fetch-cpython.sh', 'tools/fetch-bzip2-xz.sh', 'tools/fetch-numpy.sh') }}
       - name: Fetch the sources that the tests read
         run: |
           tools/fetch-cpython.sh
           tools/fetch-bzip2-xz.sh
+          tools/fetch-numpy.sh
       # The differential tests compare orochi with the CPython release it
       # follows: on Linux, setup-python's build for Ubuntu 24.04; on macOS,
       # one built as Homebrew's python@3.14 is, with the libraries whose
