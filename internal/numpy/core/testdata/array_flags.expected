@@ -221,3 +221,51 @@ warn key B = (True, [('FutureWarning', 'future versions will not create a writea
 warn key CA = (True, [('FutureWarning', 'future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.')])
 warn key A = (True, [])
 warn as error ! FutureWarning future versions will not create a writeable array from broadcast_array. Set the writable flag explicitly to avoid this warning.
+setflags none = (None, (True, True, False, True, 1285))
+setflags write False = (None, (False, True, False, True, 261))
+setflags write True = (None, (True, True, False, True, 1285))
+setflags write=0 = (None, (False, True, False, True, 261))
+setflags write=1 = (None, (True, True, False, True, 1285))
+setflags align False = (None, (True, False, False, True, 1029))
+setflags align True = (None, (True, True, False, True, 1285))
+setflags uic False = (None, (True, True, False, True, 1285))
+setflags uic True ! ValueError cannot set WRITEBACKIFCOPY flag to True
+setflags all = (None, (False, False, False, True, 5))
+setflags all back = (None, (True, True, False, True, 1285))
+setflags too many ! TypeError setflags() takes at most 3 arguments (4 given)
+setflags bad kw ! TypeError setflags() got an unexpected keyword argument 'foo'
+setflags bad write ! ZeroDivisionError bool
+setflags bad align ! ZeroDivisionError bool
+setflags bad uic ! ZeroDivisionError bool
+after bad = (True, True, False, True, 1285)
+view readonly = (None, (False, True, False, False, 256))
+view writeable again = (None, (True, True, False, False, 1280))
+view of readonly = (False, True, False, False, 259)
+view of readonly set True ! ValueError cannot set WRITEABLE flag to True of this array
+view of readonly after = (False, True, False, False, 259)
+base set True = (None, (True, True, False, True, 1285))
+view of base now = (None, (True, True, False, False, 1283))
+view of view = (None, (False, True, False, False, 259))
+chain readonly ! ValueError cannot set WRITEABLE flag to True of this array
+attr writeable False = (False, True, False, True, 261)
+assign readonly ! ValueError assignment destination is read-only
+fill readonly ! ValueError assignment destination is read-only
+copyto readonly ! ValueError assignment destination is read-only
+ufunc out readonly ! ValueError output array is read-only
+attr writeable True = ((True, True, False, True, 1285), [[7.5, 7.5, 7.5], [4.0, 5.0, 6.0]])
+item W False = (False, True, False, True, 261)
+item WRITEABLE True = (True, True, False, True, 1285)
+attr aligned False = (True, False, False, True, 1029)
+item A True = (True, True, False, True, 1285)
+attr writebackifcopy True ! ValueError cannot set WRITEBACKIFCOPY flag to True
+attr writebackifcopy False = ('ok', (True, True, False, True, 1285))
+item X True ! ValueError cannot set WRITEBACKIFCOPY flag to True
+stale flags object = (None, True, False)
+warn then setflags True = ((None, (True, True, False, True, 1287)), False)
+warn then setflags False = ((None, (False, True, False, True, 263)), False)
+warn set on readonly ! ValueError cannot set '_warn_on_write' flag when 'writable' is False
+setflags i = [(None, (False, True, False, True, 263)), (None, (True, True, False, True, 1287)), (None, (True, False, False, True, 1031)), (None, (True, True, False, True, 1287))]
+setflags b = [(None, (False, True, False, True, 263)), (None, (True, True, False, True, 1287)), (None, (True, False, False, True, 1031)), (None, (True, True, False, True, 1287))]
+setflags 0d = [(None, (False, True, False, True, 263)), (None, (True, True, False, True, 1287)), (None, (True, False, False, True, 1031)), (None, (True, True, False, True, 1287))]
+setflags e = [(None, (False, True, False, True, 263)), (None, (True, True, False, True, 1287)), (None, (True, False, False, True, 1031)), (None, (True, True, False, True, 1287))]
+setflags T = [(None, (False, True, False, False, 258)), (None, (True, True, False, False, 1282)), (None, (True, False, False, False, 1026)), (None, (True, True, False, False, 1282))]

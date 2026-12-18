@@ -124,3 +124,94 @@ def warn_error():
         warnings.simplefilter('error')
         return w.flags.writeable
 show('warn as error', warn_error)
+
+# ndarray.setflags (array_setflags) and the flags setters that call it.
+def state(x):
+    fl = x.flags
+    return (fl.writeable, fl.aligned, fl.writebackifcopy, fl.owndata, fl.num)
+
+def setflags(x, *args, **kw):
+    r = x.setflags(*args, **kw)
+    return r, state(x)
+
+def fresh():
+    return mu.array([[1., 2., 3.], [4., 5., 6.]])
+
+x = fresh()
+show('setflags none', lambda: setflags(x))
+show('setflags write False', lambda: setflags(x, False))
+show('setflags write True', lambda: setflags(x, True))
+show('setflags write=0', lambda: setflags(x, write=0))
+show('setflags write=1', lambda: setflags(x, write=1))
+show('setflags align False', lambda: setflags(x, None, False))
+show('setflags align True', lambda: setflags(x, align=True))
+show('setflags uic False', lambda: setflags(x, uic=False))
+show('setflags uic True', lambda: setflags(x, uic=True))
+show('setflags all', lambda: setflags(x, False, False, False))
+show('setflags all back', lambda: setflags(x, True, True, False))
+show('setflags too many', lambda: x.setflags(1, 2, 3, 4))
+show('setflags bad kw', lambda: x.setflags(foo=1))
+
+class Bad:
+    def __bool__(self):
+        raise ZeroDivisionError('bool')
+show('setflags bad write', lambda: setflags(x, Bad()))
+show('setflags bad align', lambda: setflags(x, None, Bad()))
+show('setflags bad uic', lambda: setflags(x, None, None, Bad()))
+show('after bad', lambda: state(x))
+
+x = fresh()
+v = x[:, 1:]
+show('view readonly', lambda: setflags(v, False))
+show('view writeable again', lambda: setflags(v, True))
+x.setflags(write=False)
+v = x[0]
+show('view of readonly', lambda: state(v))
+show('view of readonly set True', lambda: setflags(v, True))
+show('view of readonly after', lambda: state(v))
+show('base set True', lambda: setflags(x, True))
+show('view of base now', lambda: setflags(v, True))
+w = x[1]
+show('view of view', lambda: setflags(w[1:], False))
+y = fresh()
+y.setflags(write=False)
+vv = y[:]
+vv2 = vv[1:]
+show('chain readonly', lambda: setflags(vv2, True))
+
+def assign(x):
+    x[0] = 7.5
+    return x.tolist()
+
+x = fresh()
+x.flags.writeable = False
+show('attr writeable False', lambda: state(x))
+show('assign readonly', lambda: assign(x))
+show('fill readonly', lambda: x.fill(1))
+show('copyto readonly', lambda: mu.copyto(x, 1.5))
+show('ufunc out readonly', lambda: mu.add(x, 1, out=x))
+x.flags.writeable = True
+show('attr writeable True', lambda: (state(x), assign(x)))
+x.flags['W'] = False
+show('item W False', lambda: state(x))
+x.flags['WRITEABLE'] = True
+show('item WRITEABLE True', lambda: state(x))
+x.flags.aligned = False
+show('attr aligned False', lambda: state(x))
+x.flags['A'] = True
+show('item A True', lambda: state(x))
+show('attr writebackifcopy True', lambda: setattr_(x.flags, 'writebackifcopy', True))
+show('attr writebackifcopy False', lambda: (setattr_(x.flags, 'writebackifcopy', False), state(x)))
+show('item X True', lambda: setitem(x.flags, 'X', True))
+show('stale flags object', lambda: (lambda f: (x.setflags(write=False), f.writeable, x.flags.writeable))(x.flags))
+x.setflags(write=True)
+
+w = mu.zeros(3)
+w.flags._warn_on_write = True
+show('warn then setflags True', lambda: (setflags(w, True), 'WARN_ON_WRITE' in repr(w.flags)))
+w.flags._warn_on_write = True
+show('warn then setflags False', lambda: (setflags(w, False), 'WARN_ON_WRITE' in repr(w.flags)))
+show('warn set on readonly', lambda: setattr_(w.flags, '_warn_on_write', True))
+for name, x in [('i', mu.array([1, 2, 3])), ('b', mu.array([True, False])), ('0d', mu.array(1.5)),
+                ('e', mu.zeros((0, 3))), ('T', fresh().T)]:
+    show('setflags %s' % name, lambda: [setflags(x, False), setflags(x, True), setflags(x, None, False), setflags(x, None, True)])

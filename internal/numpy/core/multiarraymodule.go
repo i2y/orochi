@@ -133,8 +133,12 @@ func _multiarray_umath_exec(ts *vm.ThreadState, m vm.Value) int {
 	}
 
 	// initialize static references to ndarray.__array_*__ special methods
-	// orochi: __array_finalize__ and __array_function__ are not
-	// translated yet.
+	// orochi: __array_function__ is not translated yet.
+	st.Pydata.ndarray_array_finalize = vm.PyObject_GetAttrString(ts,
+		vm.TypeValue(&PyArray_Type), "__array_finalize__")
+	if st.Pydata.ndarray_array_finalize.IsNULL() {
+		return -1
+	}
 	st.Pydata.ndarray_array_ufunc = vm.PyObject_GetAttrString(ts,
 		vm.TypeValue(&PyArray_Type), "__array_ufunc__")
 	if st.Pydata.ndarray_array_ufunc.IsNULL() {

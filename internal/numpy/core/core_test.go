@@ -201,3 +201,4 @@ func TestArrayMethods(t *testing.T)    { runScript(t, "array_methods") }
 func TestModuleFuncs(t *testing.T)     { runScript(t, "module_funcs") }
 func TestArrayFlags(t *testing.T)      { runScript(t, "array_flags") }
 func TestCastFuncs(t *testing.T)       { runScript(t, "cast_funcs") }
+func TestArraySubclass(t *testing.T)   { runScript(t, "array_subclass") }

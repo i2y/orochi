@@ -6,8 +6,8 @@
 // np.empty and np.zeros, and the copy of an array of the same dtype.
 //
 // orochi: how this differs from NumPy:
-//   - Subtypes of ndarray (__array_finalize__), subarray dtypes, and copies
-//     that cast between dtypes are not translated yet.
+//   - Subarray dtypes and copies that cast between dtypes are not
+//     translated yet.
 //   - PyArray_CopyInto copies between arrays of equivalent dtypes with the
 //     dtype's copyswapn; C goes through the dtype transfer functions, which
 //     are not translated yet (other dtypes raise "not translated yet").
@@ -216,9 +216,6 @@ func PyArray_NewFromDescr_int(ts *vm.ThreadState, subtype *vm.TypeObject, descr 
 		}
 	}
 
-	if subtype != &PyArray_Type {
-		return notTranslatedValue(ts, "PyArray_NewFromDescr_int (subtypes of ndarray)")
-	}
 	fav := vm.PyType_GenericAlloc(ts, subtype, 0)
 	if fav.IsNULL() {
 		return vm.NULL
@@ -360,6 +357,35 @@ func PyArray_NewFromDescr_int(ts *vm.ThreadState, subtype *vm.TypeObject, descr 
 	if !base.IsNULL() {
 		if PyArray_SetBaseObject(ts, fa, base) < 0 {
 			return vm.NULL
+		}
+	}
+
+	/*
+	 * call the __array_finalize__ method if a subtype was requested.
+	 * If obj is NULL use Py_None for the Python callback.
+	 * For speed, we skip if __array_finalize__ is inherited from ndarray
+	 * (since that function does nothing), or, for backward compatibility,
+	 * if it is None.
+	 */
+	if subtype != &PyArray_Type {
+		fn := vm.PyObject_GetAttr(ts, vm.TypeValue(subtype), npy_state(ts).Str.array_finalize)
+		if fn.IsNULL() {
+			return vm.NULL
+		} else if vm.Is(fn, npy_state(ts).Pydata.ndarray_array_finalize) {
+		} else {
+			if vm.PyCapsule_CheckExact(fn) {
+				/* A C-function is stored here */
+				// orochi: no Go code stores a PyArray_FinalizeFunc yet.
+				return notTranslatedValue(ts, "PyArray_NewFromDescr_int (__array_finalize__ capsules)")
+			} else {
+				if obj.IsNULL() {
+					obj = vm.Py_None
+				}
+				res := vm.PyObject_CallFunctionObjArgs(ts, fn, fav, obj)
+				if res.IsNULL() {
+					return vm.NULL
+				}
+			}
 		}
 	}
 	return fav
@@ -820,7 +846,12 @@ func PyArray_FromArray(ts *vm.ThreadState, arr *PyArrayObject, newtype *PyArray_
 	 */
 	needview := flags&NPY_ARRAY_ENSUREARRAY != 0 && !PyArray_CheckExact(arrayValue(arr))
 	if needview {
-		return notTranslatedValue(ts, "PyArray_View (subtypes)")
+		var subtype *vm.TypeObject
+
+		if flags&NPY_ARRAY_ENSUREARRAY != 0 {
+			subtype = &PyArray_Type
+		}
+		return PyArray_View(ts, arr, nil, subtype)
 	}
 	return arrayValue(arr)
 }
@@ -864,21 +895,22 @@ func PyArray_NewLikeArrayWithShape(ts *vm.ThreadState, prototype *PyArrayObject,
 		}
 	}
 
+	// subok ? Py_TYPE(prototype) : &PyArray_Type, and
+	// subok ? (PyObject *)prototype : NULL
+	subtype, subobj := &PyArray_Type, vm.NULL
+	if subok {
+		subtype, subobj = vm.Py_TYPE(arrayValue(prototype)), arrayValue(prototype)
+	}
+
 	/* If it's not KEEPORDER, this is simple */
 	if order != NPY_KEEPORDER {
-		if subok && vm.Py_TYPE(arrayValue(prototype)) != &PyArray_Type {
-			return notTranslatedValue(ts, "PyArray_NewLikeArrayWithShape (subtypes)")
-		}
 		f := 0
 		if order == NPY_FORTRANORDER {
 			f = 1
 		}
-		return PyArray_NewFromDescr(ts, &PyArray_Type, descr, ndim, dims, nil, nullptr, f, vm.NULL)
+		return PyArray_NewFromDescr(ts, subtype, descr, ndim, dims, nil, nullptr, f, subobj)
 	}
 	/* KEEPORDER needs some analysis of the strides */
-	if subok && vm.Py_TYPE(arrayValue(prototype)) != &PyArray_Type {
-		return notTranslatedValue(ts, "PyArray_NewLikeArrayWithShape (subtypes)")
-	}
 	var strides [NPY_MAXDIMS]npy_intp
 	var strideperm [NPY_MAXDIMS]npy_stride_sort_item
 
@@ -905,7 +937,7 @@ func PyArray_NewLikeArrayWithShape(ts *vm.ThreadState, prototype *PyArrayObject,
 	}
 
 	/* Finally, allocate the array */
-	return PyArray_NewFromDescr(ts, &PyArray_Type, descr, ndim, dims, strides[:ndim], nullptr, 0, vm.NULL)
+	return PyArray_NewFromDescr(ts, subtype, descr, ndim, dims, strides[:ndim], nullptr, 0, subobj)
 }
 
 // PyArray_CopyInto copies an array into another, allowing for overlapping

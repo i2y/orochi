@@ -1,11 +1,6 @@
 // Translates numpy/_core/src/multiarray/flagsobject.c of NumPy 2.5.5: the
 // flags object (PyArrayFlags_Type, PyArray_NewFlagsObject) and ndarray's
 // `flags` attribute (array_flags_get of getset.c).
-//
-// orochi: how this differs from NumPy:
-//   - The setters (writeable, aligned, writebackifcopy) call the array's
-//     setflags method, as C does; ndarray.setflags is not translated yet, so
-//     they raise AttributeError until it is.
 
 package core
 

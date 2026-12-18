@@ -1,10 +1,12 @@
 // Translates, of NumPy 2.5.5, ndarray methods of
 // numpy/_core/src/multiarray/methods.c (array_ravel, array_flatten,
 // array_fill, array_squeeze, array_swapaxes, array_getarray,
-// array_copy_keeporder, array_deepcopy) with the functions they call:
+// array_copy_keeporder, array_deepcopy, array_view, array_setflags,
+// array_finalizearray, array_wraparray) with the functions they call:
 // PyArray_Squeeze, PyArray_SqueezeSelected, PyArray_SwapAxes and
 // PyArray_RemoveAxesInPlace of shape.c, PyArray_FillWithScalar of
-// convert.c, PyArray_ConvertMultiAxis of conversion_utils.c and
+// convert.c, PyArray_ConvertMultiAxis and PyArray_OptionalBoolConverter of
+// conversion_utils.c, _IsWriteable of common.c and
 // check_and_adjust_axis_msg of common.h.
 //
 // orochi: how this differs from NumPy:
@@ -476,4 +478,259 @@ func PyArray_FillWithScalar(ts *vm.ThreadState, arr *PyArrayObject, obj vm.Value
 		descr, value, NPY_UNSAFE_CASTING)
 
 	return retcode
+}
+
+func array_view(ts *vm.ThreadState, selfv vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+	self := asArray(selfv)
+	var out_dtype, out_type vm.Value
+	var dtype *PyArray_Descr
+
+	if npy_parse_arguments(ts, "view", args, fastcall_nargs(args, kwnames), kwnames, []npy_arg_spec{
+		{"|dtype", nil, &out_dtype},
+		{"|type", nil, &out_type},
+	}) < 0 {
+		return vm.NULL
+	}
+
+	/* If user specified a positional argument, guess whether it
+	   represents a type or a dtype for backward compatibility. */
+	if !out_dtype.IsNULL() {
+		/* type specified? */
+		if vm.PyType_Check(out_dtype) &&
+			vm.PyType_IsSubtype(vm.ObjectOf[vm.TypeObject](out_dtype),
+				&PyArray_Type) {
+			if !out_type.IsNULL() {
+				vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+					"Cannot specify output type twice.")
+				return vm.NULL
+			}
+			out_type = out_dtype
+			out_dtype = vm.NULL
+		}
+	}
+
+	if !out_type.IsNULL() && (!vm.PyType_Check(out_type) ||
+		!vm.PyType_IsSubtype(vm.ObjectOf[vm.TypeObject](out_type),
+			&PyArray_Type)) {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"Type must be a sub-type of ndarray type")
+		return vm.NULL
+	}
+
+	if !out_dtype.IsNULL() &&
+		PyArray_DescrConverter(ts, out_dtype, &dtype) == NPY_FAIL {
+		return vm.NULL
+	}
+
+	var pytype *vm.TypeObject
+	if !out_type.IsNULL() {
+		pytype = vm.ObjectOf[vm.TypeObject](out_type)
+	}
+	return PyArray_View(ts, self, dtype, pytype)
+}
+
+func array_setflags(ts *vm.ThreadState, selfv vm.Value, args *vm.TupleObject, kwds *vm.DictObject) vm.Value {
+	self := asArray(selfv)
+	kwlist := []string{"write", "align", "uic"}
+	write_flag := vm.Py_None
+	align_flag := vm.Py_None
+	uic := vm.Py_None
+	flagback := PyArray_FLAGS(self)
+
+	fa := self
+
+	if !vm.PyArg_ParseTupleAndKeywords(ts, args, kwds, "|OOO:setflags", kwlist,
+		&write_flag,
+		&align_flag,
+		&uic) {
+		return vm.NULL
+	}
+
+	if !vm.Is(align_flag, vm.Py_None) {
+		isnot := vm.PyObject_Not(ts, align_flag)
+		if isnot == -1 {
+			return vm.NULL
+		}
+		if isnot != 0 {
+			PyArray_CLEARFLAGS(self, NPY_ARRAY_ALIGNED)
+		} else if IsAligned(self) {
+			PyArray_ENABLEFLAGS(self, NPY_ARRAY_ALIGNED)
+		} else {
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+				"cannot set aligned flag of mis-"+
+					"aligned array to True")
+			return vm.NULL
+		}
+	}
+
+	if !vm.Is(uic, vm.Py_None) {
+		istrue := vm.PyObject_IsTrue(ts, uic)
+		if istrue == -1 {
+			return vm.NULL
+		}
+		if istrue != 0 {
+			fa.Flags = flagback
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+				"cannot set WRITEBACKIFCOPY "+
+					"flag to True")
+			return vm.NULL
+		} else {
+			PyArray_CLEARFLAGS(self, NPY_ARRAY_WRITEBACKIFCOPY)
+			fa.Base = vm.NULL
+		}
+	}
+
+	if !vm.Is(write_flag, vm.Py_None) {
+		istrue := vm.PyObject_IsTrue(ts, write_flag)
+		if istrue == -1 {
+			return vm.NULL
+		} else if istrue == 1 {
+			if _IsWriteable(ts, self) {
+				/*
+				 * _IsWritable (and PyArray_UpdateFlags) allows flipping this,
+				 * although the C-Api user who created the array may have
+				 * chosen to make it non-writable for a good reason, so
+				 * deprecate.
+				 */
+				if PyArray_BASE(self).IsNULL() &&
+					!PyArray_CHKFLAGS(self, NPY_ARRAY_OWNDATA) &&
+					!PyArray_CHKFLAGS(self, NPY_ARRAY_WRITEABLE) {
+					vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+						"Cannot make a non-writeable array writeable "+
+							"for arrays with a base that do not own their data.")
+					return vm.NULL
+				}
+				PyArray_ENABLEFLAGS(self, NPY_ARRAY_WRITEABLE)
+				PyArray_CLEARFLAGS(self, NPY_ARRAY_WARN_ON_WRITE)
+			} else {
+				fa.Flags = flagback
+				vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+					"cannot set WRITEABLE "+
+						"flag to True of this "+
+						"array")
+				return vm.NULL
+			}
+		} else {
+			PyArray_CLEARFLAGS(self, NPY_ARRAY_WRITEABLE)
+			PyArray_CLEARFLAGS(self, NPY_ARRAY_WARN_ON_WRITE)
+		}
+	}
+	return vm.Py_None
+}
+
+func array_finalizearray(ts *vm.ThreadState, self, obj vm.Value) vm.Value {
+	return vm.Py_None
+}
+
+// _IsWriteable reports whether the WRITEABLE flag of ap may be set
+// (common.c).
+func _IsWriteable(ts *vm.ThreadState, ap *PyArrayObject) bool {
+	base := PyArray_BASE(ap)
+	var view vm.Py_buffer
+
+	/*
+	 * C-data wrapping arrays may not own their data while not having a base;
+	 * WRITEBACKIFCOPY arrays have a base, but do own their data.
+	 */
+	if base.IsNULL() || PyArray_CHKFLAGS(ap, NPY_ARRAY_OWNDATA) {
+		/*
+		 * This is somewhat unsafe for directly wrapped non-writable C-arrays,
+		 * which do not know whether the memory area is writable or not and
+		 * do not own their data (but have no base).
+		 * It would be better if this returned PyArray_ISWRITEABLE(ap).
+		 * Since it is hard to deprecate, this is deprecated only on the Python
+		 * side, but not on in PyArray_UpdateFlags.
+		 */
+		return true
+	}
+
+	/*
+	 * Get to the final base object.
+	 * If it is a writeable array, then return True if we can
+	 * find an array object or a writeable buffer object as
+	 * the final base object.
+	 */
+	for PyArray_Check(base) {
+		ap = asArray(base)
+		base = PyArray_BASE(ap)
+
+		if PyArray_ISWRITEABLE(ap) {
+			/*
+			 * If any base is writeable, it must be OK to switch, note that
+			 * bases are typically collapsed to always point to the most
+			 * general one.
+			 */
+			return true
+		}
+
+		if base.IsNULL() || PyArray_CHKFLAGS(ap, NPY_ARRAY_OWNDATA) {
+			/* there is no further base to test the writeable flag for */
+			return false
+		}
+	}
+
+	if vm.PyObject_GetBuffer(ts, base, &view, vm.PyBUF_WRITABLE|vm.PyBUF_SIMPLE) < 0 {
+		vm.PyErr_Clear(ts)
+		return false
+	}
+	vm.PyBuffer_Release(ts, &view)
+	return true
+}
+
+// PyArray_OptionalBoolConverter (conversion_utils.c).
+func PyArray_OptionalBoolConverter(ts *vm.ThreadState, object vm.Value, addr any) int {
+	val := addr.(*int)
+	/* Leave the desired default from the caller for Py_None */
+	if vm.Is(object, vm.Py_None) {
+		return NPY_SUCCEED
+	}
+	bool_val := vm.PyObject_IsTrue(ts, object)
+	if bool_val == -1 {
+		return NPY_FAIL
+	}
+	if bool_val != 0 {
+		*val = 1
+	} else {
+		*val = 0
+	}
+	return NPY_SUCCEED
+}
+
+func array_wraparray(ts *vm.ThreadState, selfv vm.Value, args *vm.TupleObject) vm.Value {
+	self := asArray(selfv)
+	var arrv vm.Value
+	var UNUSED vm.Value /* for the context argument */
+	return_scalar := 0
+
+	if !vm.PyArg_ParseTuple(ts, args, "O!|OO&:__array_wrap__",
+		&PyArray_Type, &arrv, &UNUSED,
+		PyArray_OptionalBoolConverter, &return_scalar) {
+		return vm.NULL
+	}
+	arr := asArray(arrv)
+
+	if return_scalar != 0 && vm.Py_TYPE(selfv) == &PyArray_Type && PyArray_NDIM(arr) == 0 {
+		/* Strict scalar return here (but go via PyArray_Return anyway) */
+		return PyArray_Return(ts, arr)
+	}
+
+	/*
+	 * Return an array, but should ensure it has the type of self
+	 */
+	if vm.Py_TYPE(selfv) != vm.Py_TYPE(arrv) {
+		dtype := PyArray_DESCR(arr)
+		return PyArray_NewFromDescrAndBase(ts,
+			vm.Py_TYPE(selfv),
+			dtype,
+			PyArray_NDIM(arr),
+			PyArray_DIMS(arr),
+			PyArray_STRIDES(arr), PyArray_DATA(arr),
+			PyArray_FLAGS(arr), selfv, arrv)
+	}
+	/*
+	 * E.g. when called from Python, the type may already be correct.
+	 * Typical ufunc paths previously got here through __array_prepare__.
+	 */
+	_ = self
+	return arrv
 }

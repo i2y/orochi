@@ -1,7 +1,7 @@
 // Translates the parts of NumPy 2.5.5's numpy/_core/src/multiarray that
 // make the type numpy.ndarray for the slice: arrayobject.c (the type),
 // getset.c (shape, strides, ndim, size, itemsize, nbytes, dtype, base, T),
-// methods.c (tolist, item, copy, reshape, transpose, astype, view),
+// methods.c (tolist, item, copy, reshape, transpose, astype),
 // convert.c (PyArray_ToList, PyArray_NewCopy, PyArray_View), shape.c
 // (reshape and transpose) and conversion_utils.c (the order, shape and
 // axis converters).
@@ -111,16 +111,13 @@ func PyArray_View(ts *vm.ThreadState, self *PyArrayObject, typ *PyArray_Descr, p
 		subtype = vm.Py_TYPE(arrayValue(self))
 	}
 	flags := PyArray_FLAGS(self)
-	ret := PyArray_NewFromDescr_int(ts, subtype, PyArray_DESCR(self), PyArray_NDIM(self), PyArray_DIMS(self),
-		PyArray_STRIDES(self), PyArray_DATA(self), flags, arrayValue(self), arrayValue(self),
-		_NPY_ARRAY_ENSURE_DTYPE_IDENTITY)
-	if ret.IsNULL() {
-		return vm.NULL
-	}
 	if typ != nil {
 		return notTranslatedValue(ts, "PyArray_View (with a dtype)")
 	}
-	return ret
+	/* No dtype change. */
+	return PyArray_NewFromDescr_int(ts, subtype, PyArray_DESCR(self), PyArray_NDIM(self), PyArray_DIMS(self),
+		PyArray_STRIDES(self), PyArray_DATA(self), flags, arrayValue(self), arrayValue(self),
+		_NPY_ARRAY_ENSURE_DTYPE_IDENTITY)
 }
 
 /* shape.c */
@@ -747,13 +744,6 @@ func array_astype(ts *vm.ThreadState, selfv vm.Value, args *vm.TupleObject, kwds
 	return retv
 }
 
-func array_view(ts *vm.ThreadState, selfv vm.Value, args *vm.TupleObject) vm.Value {
-	if len(args.ObItem) != 0 {
-		return notTranslatedValue(ts, "array_view (with a dtype or type)")
-	}
-	return PyArray_View(ts, asArray(selfv), nil, nil)
-}
-
 func array_repr(ts *vm.ThreadState, self vm.Value) vm.Value {
 	return notTranslatedValue(ts, "array_repr (numpy._core.arrayprint)")
 }
@@ -830,7 +820,10 @@ func initArrayType() {
 			{MlName: "reshape", MlMeth: vm.MethVarargsKw(array_reshape), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
 			{MlName: "transpose", MlMeth: vm.MethVarargs(array_transpose), MlFlags: vm.METH_VARARGS},
 			{MlName: "astype", MlMeth: vm.MethVarargsKw(array_astype), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
-			{MlName: "view", MlMeth: vm.MethVarargs(array_view), MlFlags: vm.METH_VARARGS},
+			{MlName: "view", MlMeth: vm.MethFastcallKw(array_view), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+			{MlName: "setflags", MlMeth: vm.MethVarargsKw(array_setflags), MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS},
+			{MlName: "__array_finalize__", MlMeth: vm.MethO(array_finalizearray), MlFlags: vm.METH_O},
+			{MlName: "__array_wrap__", MlMeth: vm.MethVarargs(array_wraparray), MlFlags: vm.METH_VARARGS},
 			{MlName: "ravel", MlMeth: vm.MethFastcallKw(array_ravel), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "flatten", MlMeth: vm.MethFastcallKw(array_flatten), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "fill", MlMeth: vm.MethVarargs(array_fill), MlFlags: vm.METH_VARARGS},
