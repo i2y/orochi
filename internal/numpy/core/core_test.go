@@ -195,3 +195,5 @@ func TestUfuncWrap(t *testing.T)       { runScript(t, "ufunc_wrap") }
 func TestArrayAttr(t *testing.T)       { runScript(t, "array_attr") }
 func TestUfuncOverride(t *testing.T)   { runScript(t, "ufunc_override") }
 func TestUfuncOuter(t *testing.T)      { runScript(t, "ufunc_outer") }
+func TestArrayContains(t *testing.T)   { runScript(t, "array_contains") }
+func TestGoal(t *testing.T)            { runScript(t, "goal") }

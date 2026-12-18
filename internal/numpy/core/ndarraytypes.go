@@ -36,6 +36,10 @@ const (
 	NPY_MAXARGS = 64
 )
 
+// NPY_RAVEL_AXIS is the axis argument that means "ravel the array"
+// (NPY_MIN_INT inside NumPy 2, npy_2_compat.h).
+const NPY_RAVEL_AXIS = -1 << 31
+
 // NPY_TYPES, the type numbers of the legacy dtypes.
 const (
 	NPY_BOOL = iota

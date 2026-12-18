@@ -811,10 +811,11 @@ func initArrayType() {
 			NbInplaceMatrixMultiply: array_inplace_matrix_multiply,
 		},
 		PySequenceMethods: vm.PySequenceMethods{
-			SqLength:  array_length,
-			SqConcat:  array_concat, /* sq_concat for operator.concat */
-			SqItem:    array_item,
-			SqAssItem: array_assign_item,
+			SqLength:   array_length,
+			SqConcat:   array_concat, /* sq_concat for operator.concat */
+			SqItem:     array_item,
+			SqAssItem:  array_assign_item,
+			SqContains: array_contains,
 		},
 		PyMappingMethods: vm.PyMappingMethods{
 			MpLength:       array_length,

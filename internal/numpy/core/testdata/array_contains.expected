@@ -1,0 +1,18 @@
+float in = True
+float not in = False
+int in float = True
+row in = True
+broadcast row in = True
+int in = True
+not in = True
+bool in = True
+true in int = True
+transposed in = True
+strided in = True
+reversed in = True
+0-d in = True
+empty in = False
+nan in = False
+bad shape ! ValueError
+ravel view unchanged = (False, [[1.5, 2.0, 3.25], [4.0, 5.0, 6.0]])
+flexible = ('numpy', 'flexible', ['flexible', 'generic', 'object'])

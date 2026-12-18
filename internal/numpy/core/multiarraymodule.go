@@ -115,6 +115,7 @@ func _multiarray_umath_exec(ts *vm.ThreadState, m vm.Value) int {
 		{"signedinteger", &PySignedIntegerArrType_Type},
 		{"inexact", &PyInexactArrType_Type},
 		{"floating", &PyFloatingArrType_Type},
+		{"flexible", &PyFlexibleArrType_Type},
 	} {
 		if vm.PyDict_SetItemString(ts, d, t.name, vm.TypeValue(t.typ)) < 0 {
 			return -1

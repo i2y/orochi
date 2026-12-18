@@ -19,6 +19,8 @@
 package core
 
 import (
+	"math"
+
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -42,6 +44,7 @@ var (
 	PySignedIntegerArrType_Type vm.TypeObject
 	PyInexactArrType_Type       vm.TypeObject
 	PyFloatingArrType_Type      vm.TypeObject
+	PyFlexibleArrType_Type      vm.TypeObject
 	PyBoolArrType_Type          vm.TypeObject
 	PyLongArrType_Type          vm.TypeObject
 	PyDoubleArrType_Type        vm.TypeObject
@@ -256,6 +259,45 @@ func PyArray_DescrFromScalar(ts *vm.ThreadState, sc vm.Value) *PyArray_Descr {
 	return PyArray_DescrFromTypeObject(ts, vm.Py_TYPE(sc))
 }
 
+// PyArray_FromScalar converts the NumPy scalar scalar to a 0-d array of
+// its type (scalarapi.c).
+//
+// orochi: outcode is always NULL here (no caller passes one yet), and the
+// scalar types are those of bool, int64 and float64, whose values
+// scalar_value copies.
+func PyArray_FromScalar(ts *vm.ThreadState, scalar vm.Value, outcode *PyArray_Descr) vm.Value {
+	/* convert to 0-dim array of scalar typecode */
+	typecode := PyArray_DescrFromScalar(ts, scalar)
+	if typecode == nil {
+		return vm.NULL
+	}
+	if outcode != nil {
+		return notTranslatedValue(ts, "PyArray_FromScalar with outcode")
+	}
+	rv := PyArray_NewFromDescr(ts, &PyArray_Type,
+		typecode,
+		0, nil,
+		nil, dataptr{}, 0, vm.NULL)
+	if rv.IsNULL() {
+		return vm.NULL
+	}
+	r := asArray(rv)
+	/* the dtype used by the array may be different to the one requested */
+	typecode = PyArray_DESCR(r)
+	// memcpy(PyArray_DATA(r), scalar_value(scalar, typecode), itemsize)
+	switch typecode.TypeNum {
+	case NPY_BOOL:
+		PyArray_DATA(r).bytes(1)[0] = byte(vm.ObjectOf[PyBoolScalarObject](scalar).Obval)
+	case NPY_LONG:
+		storeInt64(PyArray_DATA(r), vm.ObjectOf[PyLongScalarObject](scalar).Obval, false)
+	case NPY_DOUBLE:
+		storeInt64(PyArray_DATA(r), int64(math.Float64bits(vm.PyFloat_AS_DOUBLE(scalar))), false)
+	default:
+		return notTranslatedValue(ts, "scalar_value for "+typecode.Typeobj.TpName)
+	}
+	return rv
+}
+
 // is_anyscalar_exact reports whether obj is a NumPy scalar of a builtin
 // scalar type.
 func is_anyscalar_exact(obj vm.Value) bool {
@@ -282,6 +324,7 @@ func initScalarTypes() {
 	abstract(&PySignedIntegerArrType_Type, "numpy.signedinteger", &PyIntegerArrType_Type)
 	abstract(&PyInexactArrType_Type, "numpy.inexact", &PyNumberArrType_Type)
 	abstract(&PyFloatingArrType_Type, "numpy.floating", &PyInexactArrType_Type)
+	abstract(&PyFlexibleArrType_Type, "numpy.flexible", &PyGenericArrType_Type)
 	PyGenericArrType_Type.TpDoc = "Base class for numpy scalar types.\n\n    Class from which most (all?) numpy scalar types are derived.  For\n    consistency, exposes the same API as `ndarray`, despite many\n    consequent attributes being either \"get-only,\" or completely irrelevant.\n    This is the class from which it is strongly suggested users should derive\n    custom scalar types.\n\n    "
 	PyGenericArrType_Type.TpNew = func(ts *vm.ThreadState, t *vm.TypeObject, args *vm.TupleObject, kwds *vm.DictObject) vm.Value {
 		return notTranslatedValue(ts, "gentype_new")
@@ -333,7 +376,7 @@ func initScalarTypes() {
 	PyArrayScalar_True = PyBoolScalarObject{Object: vm.Object{ObType: &PyBoolArrType_Type}, Obval: 1}
 
 	for _, t := range []*vm.TypeObject{&PyGenericArrType_Type, &PyNumberArrType_Type, &PyIntegerArrType_Type,
-		&PySignedIntegerArrType_Type, &PyInexactArrType_Type, &PyFloatingArrType_Type, &PyBoolArrType_Type,
+		&PySignedIntegerArrType_Type, &PyInexactArrType_Type, &PyFloatingArrType_Type, &PyFlexibleArrType_Type, &PyBoolArrType_Type,
 		&PyLongArrType_Type, &PyDoubleArrType_Type} {
 		vm.RegisterStaticType(t)
 	}
