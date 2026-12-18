@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -153,6 +154,73 @@ func nditerConvert(t *testing.T, ts *vm.ThreadState, c vm.Value) nditerCase {
 	return nc
 }
 
+// nditerItems returns the n items of itemsize bytes at p, stride apart.
+func nditerItems(p dataptr, n, stride, itemsize npy_intp) []byte {
+	var b []byte
+	for k := 0; k < n; k++ {
+		b = append(b, p.add(k*stride).bytes(itemsize)...)
+	}
+	return b
+}
+
+// nditerCBytes returns the bytes of a in C order (ndarray.tobytes).
+func nditerCBytes(a *PyArrayObject) []byte {
+	nd := PyArray_NDIM(a)
+	dims, strides := PyArray_DIMS(a), PyArray_STRIDES(a)
+	itemsize := PyArray_ITEMSIZE(a)
+	if PyArray_SIZE(a) == 0 {
+		return nil
+	}
+	var b []byte
+	idx := make([]npy_intp, nd)
+	for {
+		off := npy_intp(0)
+		for d := 0; d < nd; d++ {
+			off += idx[d] * strides[d]
+		}
+		b = append(b, PyArray_DATA(a).add(off).bytes(itemsize)...)
+		d := nd - 1
+		for ; d >= 0; d-- {
+			if idx[d]++; idx[d] < dims[d] {
+				break
+			}
+			idx[d] = 0
+		}
+		if d < 0 {
+			return b
+		}
+	}
+}
+
+// nditerWrite writes item k of the inner loop at p as the oracle script
+// does: a read-write operand gets the item plus one, a write-only one the
+// value 1000*step + k (converted to the dtype as NumPy's assignment does).
+func nditerWrite(p dataptr, descr *PyArray_Descr, readwrite bool, step, k npy_intp) {
+	ptr := p.raw()
+	switch descr.TypeNum {
+	case NPY_BOOL:
+		if readwrite || 1000*step+k != 0 {
+			*(*uint8)(ptr) = 1
+		} else {
+			*(*uint8)(ptr) = 0
+		}
+	case NPY_LONG:
+		if readwrite {
+			*(*int64)(ptr) += 1
+		} else {
+			*(*int64)(ptr) = int64(1000*step + k)
+		}
+	case NPY_DOUBLE:
+		if readwrite {
+			*(*float64)(ptr) += 1
+		} else {
+			*(*float64)(ptr) = float64(1000*step + k)
+		}
+	default:
+		panic("nditerWrite: dtype")
+	}
+}
+
 // nditerRun runs a case as np.nditer of the oracle script does and
 // returns its lines.
 func nditerRun(t *testing.T, ts *vm.ThreadState, c nditerCase) []string {
@@ -164,9 +232,8 @@ func nditerRun(t *testing.T, ts *vm.ThreadState, c nditerCase) []string {
 		exc := vm.PyErr_GetRaisedException(ts)
 		msg := vm.PyUnicode_AsUTF8(vm.ObjectOf[vm.StrObject](vm.PyObject_Str(ts, exc)))
 		if vm.Py_TYPE(exc).TpName == "NotImplementedError" &&
-			(strings.Contains(msg, "npyiter_allocate_transfer_functions") ||
-				strings.Contains(msg, "npyiter_check_casting")) {
-			return append(out, "needs a buffer")
+			strings.Contains(msg, "npyiter_check_casting") {
+			return append(out, "needs a cast")
 		}
 		if vm.Py_TYPE(exc).TpName == "NotImplementedError" &&
 			strings.Contains(msg, "npyiter_allocate_arrays (a temporary copy") {
@@ -179,21 +246,48 @@ func nditerRun(t *testing.T, ts *vm.ThreadState, c nditerCase) []string {
 			t.Errorf("%s: NpyIter_Deallocate failed", c.name)
 		}
 	}()
+	reads := make([]bool, nop)
+	writes := make([]bool, nop)
+	for i, f := range c.opFlags {
+		reads[i] = f&(NPY_ITER_READONLY|NPY_ITER_READWRITE) != 0
+		writes[i] = f&(NPY_ITER_WRITEONLY|NPY_ITER_READWRITE) != 0
+	}
+	operands := NpyIter_GetOperandArray(iter)
 	if c.flags&NPY_ITER_DELAY_BUFALLOC != 0 {
+		// An allocated operand that is read starts as zeros, which
+		// PyArray_NewFromDescr already gives (the oracle script sets them).
+		for i := range operands {
+			if c.ops[i] == nil && reads[i] {
+				for k := range PyArray_DATA(operands[i]).buf.b {
+					PyArray_DATA(operands[i]).buf.b[k] = 0
+				}
+			}
+		}
 		if NpyIter_Reset(ts, iter, nil) != NPY_SUCCEED {
 			t.Fatalf("%s: NpyIter_Reset failed", c.name)
 		}
 	}
-	operands := NpyIter_GetOperandArray(iter)
 	out = append(out, fmt.Sprintf("ndim %d itersize %d", NpyIter_GetNDim(iter), NpyIter_GetIterSize(iter)))
 	for i, o := range operands {
 		str := vm.PyObject_GetAttrString(ts, descrValue(PyArray_DESCR(o)), "str")
 		out = append(out, fmt.Sprintf("op %d %s %s %s", i, vm.PyUnicode_AsUTF8(vm.ObjectOf[vm.StrObject](str)),
 			nditerTup(PyArray_DIMS(o)), nditerTup(PyArray_STRIDES(o))))
 	}
-	if NpyIter_GetIterSize(iter) == 0 {
-		return out
+	if NpyIter_GetIterSize(iter) != 0 {
+		nditerSteps(t, ts, c, iter, operands, reads, writes, &out)
 	}
+	for i, o := range operands {
+		if writes[i] {
+			out = append(out, fmt.Sprintf("final %d %d", i, crc32.ChecksumIEEE(nditerCBytes(o))))
+		}
+	}
+	return out
+}
+
+// nditerSteps runs the external loop of a case.
+func nditerSteps(t *testing.T, ts *vm.ThreadState, c nditerCase, iter *NpyIter,
+	operands []*PyArrayObject, reads, writes []bool, out *[]string) {
+	nop := len(c.ops)
 	iternext := NpyIter_GetIterNext(ts, iter, nil)
 	if iternext == nil {
 		t.Fatalf("%s: NpyIter_GetIterNext failed", c.name)
@@ -203,26 +297,47 @@ func nditerRun(t *testing.T, ts *vm.ThreadState, c nditerCase) []string {
 	countptr := NpyIter_GetInnerLoopSizePtr(iter)
 	fixed := make([]npy_intp, nop)
 	NpyIter_GetInnerFixedStrideArray(iter, fixed)
-	// For a reduction (operand 0 allocated and read-write), NpyIter_IsFirstVisit
-	// must say whether the output elements of the inner loop are seen for the
-	// first time.
+	// For a reduction (operand 0 allocated and read-write) that is not
+	// buffered, NpyIter_IsFirstVisit must say whether the output elements of
+	// the inner loop are seen for the first time.
 	reduction := c.opFlags[0]&(NPY_ITER_READWRITE|NPY_ITER_ALLOCATE) == NPY_ITER_READWRITE|NPY_ITER_ALLOCATE
 	seen := map[npy_intp]bool{}
-	for {
-		offs := make([]npy_intp, nop)
+	for step := npy_intp(0); ; step++ {
+		size := *countptr
+		offs := make([]string, nop)
+		crcs := make([]string, nop)
 		for i := 0; i < nop; i++ {
-			offs[i] = npy_intp(dataptrs[i].addr() - PyArray_DATA(operands[i]).addr())
+			if dataptrs[i].buf == PyArray_DATA(operands[i]).buf {
+				offs[i] = strconv.Itoa(int(dataptrs[i].addr() - PyArray_DATA(operands[i]).addr()))
+			} else {
+				offs[i] = "buf"
+			}
 			if strides[i] != fixed[i] {
 				t.Errorf("%s: inner stride %d changed from %d to %d", c.name, i, fixed[i], strides[i])
 			}
-		}
-		out = append(out, fmt.Sprintf("%d %s %s", *countptr, nditerTup(strides[:nop]), nditerTup(offs)))
-		if reduction {
-			if first := NpyIter_IsFirstVisit(iter, 0); first == seen[offs[0]] {
-				t.Errorf("%s: NpyIter_IsFirstVisit is %v at output offset %d", c.name, first, offs[0])
+			crcs[i] = "-"
+			if reads[i] {
+				items := nditerItems(dataptrs[i], size, strides[i], PyArray_ITEMSIZE(operands[i]))
+				crcs[i] = strconv.Itoa(int(crc32.ChecksumIEEE(items)))
 			}
-			for k := 0; k < *countptr; k++ {
-				seen[offs[0]+k*strides[0]] = true
+		}
+		*out = append(*out, fmt.Sprintf("%d %s (%s) (%s)", size, nditerTup(strides[:nop]),
+			strings.Join(offs, ","), strings.Join(crcs, ",")))
+		if reduction && offs[0] != "buf" {
+			off0 := npy_intp(dataptrs[0].addr() - PyArray_DATA(operands[0]).addr())
+			if first := NpyIter_IsFirstVisit(iter, 0); first == seen[off0] {
+				t.Errorf("%s: NpyIter_IsFirstVisit is %v at output offset %d", c.name, first, off0)
+			}
+			for k := 0; k < size; k++ {
+				seen[off0+k*strides[0]] = true
+			}
+		}
+		for i := 0; i < nop; i++ {
+			if !writes[i] {
+				continue
+			}
+			for k := 0; k < size; k++ {
+				nditerWrite(dataptrs[i].add(k*strides[i]), PyArray_DESCR(operands[i]), reads[i], step, k)
 			}
 		}
 		if iternext(ts, iter) == 0 {
@@ -230,14 +345,14 @@ func nditerRun(t *testing.T, ts *vm.ThreadState, c nditerCase) []string {
 		}
 	}
 	if vm.PyErr_Occurred(ts) != nil {
-		t.Errorf("%s: iternext raised", c.name)
+		t.Errorf("%s: iternext raised: %v", c.name, vm.PyErr_GetRaisedException(ts))
 	}
-	return out
 }
 
 // TestNditer runs the cases of testdata/nditer_cases.py with
-// NpyIter_AdvancedNew and compares the inner loops (size, strides and
-// data pointer offsets) with what np.nditer yields under NumPy
+// NpyIter_AdvancedNew and compares the inner loops (size, strides, data
+// pointer offsets or "buf", and the CRC-32 of the items read) and the
+// written operands with what np.nditer yields under NumPy
 // (testdata/nditer_cases.expected, from ../tools/gen_nditer_expected.py).
 func TestNditer(t *testing.T) {
 	src, err := filepath.Abs("../../../third_party/numpy-src")

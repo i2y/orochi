@@ -23,10 +23,9 @@
 //     dataptrs[nop] (the index with NPY_ITFLAG_HASINDEX, which C stores as
 //     a pointer-sized integer) is a dataptr with no buffer whose offset is
 //     the index.
-//   - The transfer functions of the buffers (NPY_cast_info,
-//     NPY_traverse_info) are not translated yet: NpyIter_TransferInfo holds
-//     their slots as nil, and an operand that needs a buffer (a cast or a
-//     copy) raises in npyiter_allocate_transfer_functions.
+//   - The transfer functions of the buffers are those of dtype_transfer.go:
+//     the copy between equivalent descriptors. A cast raises earlier, in
+//     npyiter_check_casting.
 //   - The construction timing and debug tracing macros are left out.
 
 package core
@@ -208,10 +207,11 @@ type NpyIter struct {
 }
 
 // NpyIter_TransferInfo holds the transfer functions of an operand's
-// buffer. orochi: NPY_cast_info and NPY_traverse_info are not translated
-// yet; a nil slot is C's NULL func.
+// buffer (NpyIter_TransferInfo_tag).
 type NpyIter_TransferInfo struct {
-	read, write, clear any
+	read  NPY_cast_info
+	write NPY_cast_info
+	clear NPY_traverse_info
 }
 
 // NpyIter_BufferData is the buffering data (NpyIter_BufferData_tag).

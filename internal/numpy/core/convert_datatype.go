@@ -770,14 +770,41 @@ func simple_cast_resolve_descriptors(ts *vm.ThreadState,
 }
 
 // get_byteswap_loop gets the loop of a cast within one kind and size.
-// orochi: the strided copy and byte-swap functions of
-// lowlevel_strided_loops.c.src are not translated yet.
+// orochi: the byte-swapping copies (PyArray_GetStridedCopySwapFn and
+// PyArray_GetStridedCopySwapPairFn of lowlevel_strided_loops.c.src) are
+// not translated yet.
 func get_byteswap_loop(ts *vm.ThreadState,
 	context *PyArrayMethod_Context,
 	aligned, move_references int, strides []npy_intp,
 	out_loop *PyArrayMethod_StridedLoop, out_transferdata *NpyAuxData,
 	flags *NPY_ARRAYMETHOD_FLAGS) int {
-	return notTranslated(ts, "get_byteswap_loop (PyArray_GetStridedCopyFn)")
+	descrs := context.Descriptors
+
+	itemsize := descrs[0].Elsize
+	*flags = NPY_METH_NO_FLOATINGPOINT_ERRORS
+	*out_transferdata = nil
+	if descrs[0].Kind == 'c' {
+		/*
+		 * TODO: we have an issue with complex, since the below loops
+		 *       use the itemsize, the complex alignment would be too small.
+		 *       Using aligned = 0, might cause slow downs in some cases.
+		 */
+		aligned = 0
+	}
+
+	if PyDataType_ISNOTSWAPPED(descrs[0]) ==
+		PyDataType_ISNOTSWAPPED(descrs[1]) {
+		*out_loop = PyArray_GetStridedCopyFn(
+			aligned, strides[0], strides[1], itemsize)
+	} else if !PyTypeNum_ISCOMPLEX(descrs[0].TypeNum) {
+		return notTranslated(ts, "get_byteswap_loop (PyArray_GetStridedCopySwapFn)")
+	} else {
+		return notTranslated(ts, "get_byteswap_loop (PyArray_GetStridedCopySwapPairFn)")
+	}
+	if *out_loop == nil {
+		return -1
+	}
+	return 0
 }
 
 // notTranslatedNumericCastLoop stands for the loops of

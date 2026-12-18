@@ -158,3 +158,29 @@ func TestCoreBasic(t *testing.T) { runScript(t, "core_basic") }
 func TestUfuncBasic(t *testing.T) { runScript(t, "ufunc_basic") }
 
 func TestUfuncReduce(t *testing.T) { runScript(t, "ufunc_reduce") }
+
+// TestBenchUfunc runs tools/bench_ufunc.py under orochi when
+// NPCORE_BENCH_OUT names the file to write its output to (see
+// tools/bench_ufunc.sh); it is skipped otherwise.
+func TestBenchUfunc(t *testing.T) {
+	outPath := os.Getenv("NPCORE_BENCH_OUT")
+	if outPath == "" {
+		t.Skip("NPCORE_BENCH_OUT is not set")
+	}
+	src := numpySrc(t)
+	tools, err := filepath.Abs("../tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog := prelude(src) + fmt.Sprintf(`import sys
+sys.path.insert(0, %s)
+import bench_ufunc
+with open(%s, 'w') as f:
+    f.write('\n'.join(bench_ufunc.bench(mu)) + '\n')
+`, strconv.Quote(tools), strconv.Quote(outPath))
+	if out, err := runProgram(prog); err != nil {
+		t.Fatalf("%v\noutput:\n%s", err, out)
+	}
+}
+
+func TestUfuncBuffered(t *testing.T) { runScript(t, "ufunc_buffered") }

@@ -351,7 +351,17 @@ func NpyIter_Deallocate(ts *vm.ThreadState, iter *NpyIter) int {
 		} else {
 			npyiter_clear_buffers(ts, iter)
 		}
-		// orochi: the buffers and the transfer functions are Go's to free.
+
+		bufferdata := NIT_BUFFERDATA(iter)
+		// orochi: the buffers are Go's to free (PyArray_free).
+
+		transferinfo := NBF_TRANSFERINFO(bufferdata)
+		/* read bufferdata */
+		for iop := 0; iop < nop; iop++ {
+			NPY_cast_info_xfree(&transferinfo[iop].read)
+			NPY_cast_info_xfree(&transferinfo[iop].write)
+			NPY_traverse_info_xfree(&transferinfo[iop].clear)
+		}
 	}
 
 	/*
@@ -2570,33 +2580,146 @@ func npyiter_get_priority_subtype(ts *vm.ThreadState, nop int, op []*PyArrayObje
 const NPY_PRIORITY = 0.0
 
 func npyiter_allocate_transfer_functions(ts *vm.ThreadState, iter *NpyIter) bool {
-	nop := NIT_NOP(iter)
+	itflags := NIT_ITFLAGS(iter)
+	/*int ndim = NIT_NDIM(iter);*/
+	iop, nop := 0, NIT_NOP(iter)
 
 	op_itflags := NIT_OPITFLAGS(iter)
 	bufferdata := NIT_BUFFERDATA(iter)
+	axisdata := NIT_AXISDATA(iter)
+	op := NIT_OPERANDS(iter)
+	op_dtype := NIT_DTYPES(iter)
+	strides := NAD_STRIDES(axisdata)
+	var op_stride npy_intp
 	transferinfo := NBF_TRANSFERINFO(bufferdata)
+
+	reduce_axisdata := NIT_INDEX_AXISDATA(iter, int(bufferdata.outerdim))
+	reduce_strides := NAD_STRIDES(reduce_axisdata)
 
 	/* combined cast flags, the new cast flags for each cast: */
 	cflags := PyArrayMethod_MINIMAL_FLAGS
+	var nc_flags NPY_ARRAYMETHOD_FLAGS
 
-	for iop := 0; iop < nop; iop++ {
+	for iop = 0; iop < nop; iop++ {
 		flags := op_itflags[iop]
+
+		/*
+		 * Reduce operands buffer the outer stride if it is nonzero; compare
+		 * `npyiter_fill_buffercopy_params`.
+		 * (Inner strides cannot _all_ be zero if the outer is, but some.)
+		 */
+		if (op_itflags[iop]&NPY_OP_ITFLAG_REDUCE) != 0 && reduce_strides[iop] != 0 {
+			op_stride = reduce_strides[iop]
+		} else {
+			op_stride = strides[iop]
+		}
+
+		/*
+		 * RemoveMultiIndex may coalesce a size-one inner axis, changing its
+		 * zero stride.  Do not specialize for a stride that can change.
+		 */
+		if (itflags&NPY_ITFLAG_HASMULTIINDEX) != 0 &&
+			NAD_SHAPE(axisdata) == 1 && op_stride == 0 {
+			op_stride = NPY_MAX_INTP
+		}
 
 		/*
 		 * If we have determined that a buffer may be needed,
 		 * allocate the appropriate transfer functions
 		 */
 		if flags&NPY_OP_ITFLAG_BUFNEVER == 0 {
-			// orochi: the transfer functions (PyArray_GetDTypeTransferFunction,
-			// PyArray_GetMaskedDTypeTransferFunction, PyArray_GetClearFunction)
-			// and the buffer copies that use them are not translated yet.
-			notTranslated(ts, "npyiter_allocate_transfer_functions (an iterator operand "+
-				"that needs a buffer: PyArray_GetDTypeTransferFunction)")
-			return false
+			aligned := 0
+			if IsUintAligned(op[iop]) {
+				aligned = 1
+			}
+			if flags&NPY_OP_ITFLAG_READ != 0 {
+				move_references := 0
+				if PyArray_GetDTypeTransferFunction(ts,
+					aligned,
+					op_stride,
+					op_dtype[iop].Elsize,
+					PyArray_DESCR(op[iop]),
+					op_dtype[iop],
+					move_references,
+					&transferinfo[iop].read,
+					&nc_flags) != NPY_SUCCEED {
+					iop -= 1 /* This one cannot be cleaned up yet. */
+					goto fail
+				}
+				cflags = PyArrayMethod_COMBINED_FLAGS(cflags, nc_flags)
+			} else {
+				transferinfo[iop].read.Func = nil
+			}
+			if flags&NPY_OP_ITFLAG_WRITE != 0 {
+				move_references := 1
+
+				/* If the operand is WRITEMASKED, use a masked transfer fn */
+				if flags&NPY_OP_ITFLAG_WRITEMASKED != 0 {
+					maskop := NIT_MASKOP(iter)
+					mask_dtype := PyArray_DESCR(op[maskop])
+
+					/*
+					 * If the mask's stride is contiguous, use it, otherwise
+					 * the mask may or may not be buffered, so the stride
+					 * could be inconsistent.
+					 */
+					mask_stride := NPY_MAX_INTP
+					if strides[maskop] == mask_dtype.Elsize {
+						mask_stride = mask_dtype.Elsize
+					}
+					if PyArray_GetMaskedDTypeTransferFunction(ts,
+						aligned,
+						op_dtype[iop].Elsize,
+						op_stride,
+						mask_stride,
+						op_dtype[iop],
+						PyArray_DESCR(op[iop]),
+						mask_dtype,
+						move_references,
+						&transferinfo[iop].write,
+						&nc_flags) != NPY_SUCCEED {
+						goto fail
+					}
+					cflags = PyArrayMethod_COMBINED_FLAGS(cflags, nc_flags)
+				} else {
+					if PyArray_GetDTypeTransferFunction(ts,
+						aligned,
+						op_dtype[iop].Elsize,
+						op_stride,
+						op_dtype[iop],
+						PyArray_DESCR(op[iop]),
+						move_references,
+						&transferinfo[iop].write,
+						&nc_flags) != NPY_SUCCEED {
+						goto fail
+					}
+					cflags = PyArrayMethod_COMBINED_FLAGS(cflags, nc_flags)
+				}
+			} else {
+				transferinfo[iop].write.Func = nil
+			}
+
+			/* Get the decref function, used for no-writeback and on error */
+			if PyDataType_REFCHK(op_dtype[iop]) {
+				/*
+				 * By passing NULL to dst_type and setting move_references
+				 * to 1, we get back a function that just decrements the
+				 * src references.
+				 */
+				if PyArray_GetClearFunction(ts,
+					aligned,
+					op_dtype[iop].Elsize, op_dtype[iop],
+					&transferinfo[iop].clear, &nc_flags) < 0 {
+					goto fail
+				}
+				cflags = PyArrayMethod_COMBINED_FLAGS(cflags, nc_flags)
+			} else {
+				transferinfo[iop].clear.Func = nil
+			}
 		} else {
-			transferinfo[iop].read = nil
-			transferinfo[iop].write = nil
-			transferinfo[iop].clear = nil
+			transferinfo[iop].read.Func = nil
+			transferinfo[iop].write.Func = nil
+			transferinfo[iop].clear.Func = nil
 		}
 	}
 
@@ -2604,4 +2727,11 @@ func npyiter_allocate_transfer_functions(ts *vm.ThreadState, iter *NpyIter) bool
 	iter.itflags |= uint32(cflags) << NPY_ITFLAG_TRANSFERFLAGS_SHIFT
 
 	return true
+
+fail:
+	for i := 0; i < iop+1; i++ {
+		NPY_cast_info_xfree(&transferinfo[iop].read)
+		NPY_cast_info_xfree(&transferinfo[iop].write)
+	}
+	return false
 }

@@ -542,19 +542,121 @@ func npyiter_goto_iterindex(iter *NpyIter, iterindex npy_intp) {
 }
 
 /*
+ * This helper fills the bufferdata copy information for an operand.  It
+ * is very specific to copy from and to buffers.
+ *
+ * orochi: C returns pointers into the axis data (stepped through with
+ * axisdata_incr) or to op_transfersize; op_strides, op_shape and op_coords
+ * are slices gathered from the axis data instead, to be stepped through
+ * with an increment of 1. op_shape of a 1-D copy is op_transfersize as it
+ * is when the function returns, which is what C's pointer reads.
+ */
+func npyiter_fill_buffercopy_params(
+	nop, iop, ndim int, opitflags npyiter_opitflags, transfersize npy_intp,
+	bufferdata *NpyIter_BufferData,
+	iter *NpyIter,
+	outer_axisdata *NpyIter_AxisData,
+	ndim_transfer *int,
+	op_transfersize *npy_intp,
+	buf_stride *npy_intp,
+	op_strides, op_shape, op_coords *[]npy_intp) {
+	/*
+	 * Set up if we had to do the full generic copy.
+	 * NOTE: Except the transfersize itself everything here is fixed
+	 *       and we could create it once early on.
+	 */
+	*ndim_transfer = ndim
+	*op_transfersize = transfersize
+
+	if (opitflags&NPY_OP_ITFLAG_REDUCE) != 0 && (NAD_STRIDES(outer_axisdata)[iop] != 0) {
+		/*
+		 * Reduce with all inner strides ==0 (outer !=0).  We buffer the outer
+		 * stride which also means buffering only outersize items.
+		 * (If the outer stride is 0, some inner ones are guaranteed nonzero.)
+		 */
+		*ndim_transfer = 1
+		*op_transfersize = bufferdata.outersize
+		*buf_stride = NBF_REDUCE_OUTERSTRIDES(bufferdata)[iop]
+
+		*op_shape = []npy_intp{*op_transfersize}
+		*op_strides = []npy_intp{NAD_STRIDES(outer_axisdata)[iop]}
+		return
+	}
+
+	/*
+	 * The copy is now a typical copy into a contiguous buffer.
+	 * If it is a reduce, we only copy the inner part (i.e. less).
+	 * The buffer strides are now always contiguous.
+	 */
+	*buf_stride = NBF_STRIDES(bufferdata)[iop]
+
+	if opitflags&NPY_OP_ITFLAG_REDUCE != 0 {
+		/* Outer dim is reduced, so omit it from copying */
+		*ndim_transfer -= 1
+		if *op_transfersize > bufferdata.coresize {
+			*op_transfersize = bufferdata.coresize
+		}
+		/* copy setup is identical to non-reduced now. */
+	}
+
+	if opitflags&NPY_OP_ITFLAG_BUF_SINGLESTRIDE != 0 {
+		*ndim_transfer = 1
+		*op_strides = []npy_intp{NAD_STRIDES(&iter.axisdata[0])[iop]}
+		if (*op_strides)[0] == 0 && (opitflags&NPY_OP_ITFLAG_CONTIG == 0 ||
+			opitflags&NPY_OP_ITFLAG_WRITE != 0) {
+			/*
+			 * If the user didn't force contig, optimize single element.
+			 * (Unless CONTIG was requested and this is not a write/reduce!)
+			 */
+			*op_transfersize = 1
+			*buf_stride = 0
+		}
+		*op_shape = []npy_intp{*op_transfersize}
+	} else {
+		/* We do a full multi-dimensional copy */
+		*op_shape = make([]npy_intp, ndim)
+		*op_coords = make([]npy_intp, ndim)
+		*op_strides = make([]npy_intp, ndim)
+		for idim := 0; idim < ndim; idim++ {
+			ad := &iter.axisdata[idim]
+			(*op_shape)[idim] = NAD_SHAPE(ad)
+			(*op_coords)[idim] = NAD_INDEX(ad)
+			(*op_strides)[idim] = NAD_STRIDES(ad)[iop]
+		}
+	}
+}
+
+/*
  * This gets called after the buffers have been exhausted, and
  * their data needs to be written back to the arrays.  The multi-index
  * must be positioned for the beginning of the buffer.
  */
 func npyiter_copy_from_buffers(ts *vm.ThreadState, iter *NpyIter) int {
+	itflags := NIT_ITFLAGS(iter)
+	ndim := NIT_NDIM(iter)
 	nop := NIT_NOP(iter)
+	maskop := NIT_MASKOP(iter)
 
 	op_itflags := NIT_OPITFLAGS(iter)
 	bufferdata := NIT_BUFFERDATA(iter)
+	var outer_axisdata *NpyIter_AxisData
+
+	dtypes := NIT_DTYPES(iter)
+	strides := NBF_STRIDES(bufferdata)
+	transfersize := bufferdata.size
+
+	dataptrs := NIT_DATAPTRS(iter)
+	buffers := NBF_BUFFERS(bufferdata)
+	var buffer dataptr
 
 	/* If we're past the end, nothing to copy */
 	if bufferdata.size == 0 {
 		return 0
+	}
+
+	if itflags&NPY_ITFLAG_REDUCE != 0 {
+		outer_axisdata = NIT_INDEX_AXISDATA(iter, int(bufferdata.outerdim))
+		transfersize *= bufferdata.outersize
 	}
 
 	transferinfo := NBF_TRANSFERINFO(bufferdata)
@@ -563,6 +665,12 @@ func npyiter_copy_from_buffers(ts *vm.ThreadState, iter *NpyIter) int {
 			continue
 		}
 
+		/* Currently, we always trash the buffer if there are references */
+		if PyDataType_REFCHK(dtypes[iop]) {
+			NIT_OPITFLAGS(iter)[iop] &^= NPY_OP_ITFLAG_BUF_REUSABLE
+		}
+
+		buffer = buffers[iop]
 		/*
 		 * Copy the data back to the arrays.  If the type has refs,
 		 * this function moves them so the buffer's refs are released.
@@ -570,11 +678,68 @@ func npyiter_copy_from_buffers(ts *vm.ThreadState, iter *NpyIter) int {
 		 * The flag USINGBUFFER is set when the buffer was used, so
 		 * only copy back when this flag is on.
 		 */
-		// orochi: unreachable until the transfer functions are translated:
-		// npyiter_allocate_transfer_functions raises for an operand that
-		// is not BUFNEVER.
-		if transferinfo[iop].write != nil || transferinfo[iop].clear != nil {
-			return notTranslated(ts, "npyiter_copy_from_buffers (PyArray_TransferStridedToNDim)")
+		if transferinfo[iop].write.Func != nil {
+			zero := []npy_intp{0} /* used as coord for 1-D copies */
+			var ndim_transfer int
+			var op_transfersize npy_intp
+			var src_stride npy_intp
+			var dst_strides []npy_intp
+			dst_coords := zero
+			var dst_shape []npy_intp
+
+			npyiter_fill_buffercopy_params(nop, iop, ndim, op_itflags[iop],
+				transfersize, bufferdata, iter, outer_axisdata,
+				&ndim_transfer, &op_transfersize, &src_stride,
+				&dst_strides, &dst_shape, &dst_coords)
+
+			/* WRITEMASKED operand */
+			if op_itflags[iop]&NPY_OP_ITFLAG_WRITEMASKED != 0 {
+				var maskptr dataptr
+
+				/*
+				 * The mask pointer may be in the buffer or in
+				 * the array, detect which one.
+				 */
+				if op_itflags[maskop]&NPY_OP_ITFLAG_BUFNEVER != 0 {
+					maskptr = dataptrs[maskop]
+				} else {
+					maskptr = buffers[maskop]
+				}
+
+				// orochi: PyArray_TransferMaskedStridedToNDim(ndim_transfer,
+				// dataptrs[iop], dst_strides, 1, buffer, src_stride, maskptr,
+				// strides[maskop], ...) is not translated yet; nothing gets
+				// here, as PyArray_GetMaskedDTypeTransferFunction raises.
+				_, _ = maskptr, strides[maskop]
+				return notTranslated(ts, "PyArray_TransferMaskedStridedToNDim")
+			} else {
+				/* Regular operand */
+				if PyArray_TransferStridedToNDim(ts, npy_intp(ndim_transfer),
+					dataptrs[iop], dst_strides, 1,
+					buffer, src_stride,
+					dst_coords, 1,
+					dst_shape, 1,
+					op_transfersize, dtypes[iop].Elsize,
+					&transferinfo[iop].write) < 0 {
+					return -1
+				}
+			}
+		} else if transferinfo[iop].clear.Func != nil {
+			/* If there's no copy back, we may have to decrement refs.  In
+			 * this case, the transfer is instead a function which clears
+			 * (DECREFs) the single input.
+			 *
+			 * The flag USINGBUFFER is set when the buffer was used, so
+			 * only decrement refs when this flag is on.
+			 */
+			buf_stride := dtypes[iop].Elsize
+			// TODO: transfersize is too large for reductions
+			if transferinfo[iop].clear.Func(ts,
+				nil, transferinfo[iop].clear.Descr, buffer, transfersize,
+				buf_stride, transferinfo[iop].clear.Auxdata) < 0 {
+				/* Since this should only decrement, it should never error */
+				return -1
+			}
 		}
 	}
 
@@ -591,10 +756,13 @@ func npyiter_copy_from_buffers(ts *vm.ThreadState, iter *NpyIter) int {
  */
 func npyiter_copy_to_buffers(ts *vm.ThreadState, iter *NpyIter, prev_dataptrs []dataptr) int {
 	itflags := NIT_ITFLAGS(iter)
+	ndim := NIT_NDIM(iter)
 	nop := NIT_NOP(iter)
 
 	op_itflags := NIT_OPITFLAGS(iter)
 	bufferdata := NIT_BUFFERDATA(iter)
+
+	operands := NIT_OPERANDS(iter)
 
 	user_ptrs := NIT_USERPTRS(iter)
 	dataptrs := NIT_DATAPTRS(iter)
@@ -644,6 +812,7 @@ func npyiter_copy_to_buffers(ts *vm.ThreadState, iter *NpyIter, prev_dataptrs []
 		bufferdata.reduce_pos = 0
 	}
 
+	transferinfo := NBF_TRANSFERINFO(bufferdata)
 	for iop := 0; iop < nop; iop++ {
 		if op_itflags[iop]&NPY_OP_ITFLAG_BUFNEVER != 0 {
 			user_ptrs[iop] = dataptrs[iop]
@@ -681,10 +850,40 @@ func npyiter_copy_to_buffers(ts *vm.ThreadState, iter *NpyIter, prev_dataptrs []
 			NIT_OPITFLAGS(iter)[iop] &^= NPY_OP_ITFLAG_BUF_REUSABLE
 		}
 
-		// orochi: unreachable until the transfer functions are translated
-		// (see npyiter_copy_from_buffers): npyiter_fill_buffercopy_params
-		// and PyArray_TransferNDimToStrided.
-		return notTranslated(ts, "npyiter_copy_to_buffers (PyArray_TransferNDimToStrided)")
+		zero := []npy_intp{0} /* used as coord for 1-D copies */
+		var ndim_transfer int
+		var op_transfersize npy_intp
+		var dst_stride npy_intp
+		var src_strides []npy_intp
+		src_coords := zero
+		var src_shape []npy_intp
+		src_itemsize := PyArray_DESCR(operands[iop]).Elsize
+
+		npyiter_fill_buffercopy_params(nop, iop, ndim, op_itflags[iop],
+			transfersize, bufferdata, iter, outer_axisdata,
+			&ndim_transfer, &op_transfersize, &dst_stride,
+			&src_strides, &src_shape, &src_coords)
+
+		/*
+		 * Copy data to the buffers if necessary.
+		 *
+		 * We always copy if the operand has references. In that case
+		 * a "write" function must be in use that either copies or clears
+		 * the buffer.
+		 * This write from buffer call does not check for skip-transfer
+		 * so we have to assume the buffer is cleared.  For dtypes that
+		 * do not have references, we can assume that the write function
+		 * will leave the source (buffer) unmodified.
+		 */
+		if PyArray_TransferNDimToStrided(ts,
+			npy_intp(ndim_transfer), buffers[iop], dst_stride,
+			dataptrs[iop], src_strides, 1,
+			src_coords, 1,
+			src_shape, 1,
+			op_transfersize, src_itemsize,
+			&transferinfo[iop].read) < 0 {
+			return -1
+		}
 	}
 
 	return 0
@@ -697,6 +896,7 @@ func npyiter_copy_to_buffers(ts *vm.ThreadState, iter *NpyIter, prev_dataptrs []
  * @param iter Iterator
  */
 func npyiter_clear_buffers(ts *vm.ThreadState, iter *NpyIter) {
+	nop := iter.nop
 	bufferdata := NIT_BUFFERDATA(iter)
 
 	if bufferdata.size == 0 {
@@ -704,12 +904,42 @@ func npyiter_clear_buffers(ts *vm.ThreadState, iter *NpyIter) {
 		return
 	}
 
-	// orochi: no buffer holds references yet (the clear functions,
-	// PyArray_GetClearFunction, are not translated, and an operand that
-	// needs a buffer raises at construction), so there is nothing to clear.
+	/*
+	 * The iterator may be using a dtype with references (as of writing this
+	 * means Python objects, but does not need to stay that way).
+	 * In that case, further cleanup may be necessary and we clear buffers
+	 * explicitly.
+	 */
+	// orochi: PyErr_Fetch/PyErr_Restore are the raised-exception pair.
+	exc := vm.PyErr_GetRaisedException(ts)
 
+	/* Cleanup any buffers with references */
+	buffers := NBF_BUFFERS(bufferdata)
+
+	transferinfo := NBF_TRANSFERINFO(bufferdata)
+	dtypes := NIT_DTYPES(iter)
+	op_itflags := NIT_OPITFLAGS(iter)
+	for iop := 0; iop < nop; iop++ {
+		if transferinfo[iop].clear.Func == nil {
+			continue
+		}
+		if buffers[iop].isNULL() {
+			continue
+		}
+		/* Buffer cannot be re-used (not that we should ever try!) */
+		op_itflags[iop] &^= NPY_OP_ITFLAG_BUF_REUSABLE
+
+		itemsize := dtypes[iop].Elsize
+		if transferinfo[iop].clear.Func(ts, nil,
+			dtypes[iop], buffers[iop], bufferdata.size, itemsize,
+			transferinfo[iop].clear.Auxdata) < 0 {
+			/* This should never fail; if it does write it out */
+			vm.PyErr_WriteUnraisable(ts, vm.NULL)
+		}
+	}
 	/* Signal that the buffers are empty */
 	bufferdata.size = 0
+	vm.PyErr_SetRaisedException(ts, exc)
 }
 
 func npyiter_has_writeback(iter *NpyIter) bool {
