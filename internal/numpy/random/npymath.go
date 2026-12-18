@@ -9,10 +9,7 @@
 
 package random
 
-import (
-	"math"
-	"math/big"
-)
+import "math"
 
 func npy_log(x float64) float64     { return math.Log(x) }
 func npy_exp(x float64) float64     { return math.Exp(x) }
@@ -39,40 +36,29 @@ func npy_sqrtf(x float32) float32   { return float32(math.Sqrt(float64(x))) }
 
 func npy_isnan(x float64) bool { return math.IsNaN(x) }
 
-// fma32 computes a fused float32 multiply-add. Go exposes hardware-style FMA
-// only for float64, so use exact arbitrary-precision arithmetic and round once
-// to float32. This helper is used only where clang contracts a float32
-// multiplication into an addition or subtraction in the C source.
-func fma32(a, b, c float32) float32 {
-	if math.IsNaN(float64(a)) || math.IsNaN(float64(b)) || math.IsNaN(float64(c)) {
-		return float32(math.NaN())
+// fma32 is C's fmaf: x*y + z with one rounding, to float32. Go's math.FMA is for
+// float64 only. The product of two float32s is exact in float64 (24 + 24 bits), so the
+// sum p + z is the only rounding; it is made in round-to-odd (the float64 nearest the
+// exact sum, moved by one unit toward it when it is inexact and even), and float64's 53
+// bits are more than the 24 + 2 that make its rounding to float32 the correct one. It is
+// used only where clang contracts a float32 multiplication into an addition or
+// subtraction in the C source.
+func fma32(x, y, z float32) float32 {
+	p := float64(x) * float64(y) // exact
+	s := p + float64(z)
+	if s == 0 || math.IsInf(s, 0) || math.IsNaN(s) {
+		return float32(s) // exact, or an infinity or NaN as IEEE 754's fma gives it
 	}
-	// big.Float cannot represent infinities. These cases follow IEEE fused
-	// multiply-add behavior.
-	aInf, bInf, cInf := math.IsInf(float64(a), 0), math.IsInf(float64(b), 0), math.IsInf(float64(c), 0)
-	if aInf || bInf {
-		if a == 0 || b == 0 {
-			return float32(math.NaN())
+	// The error of the sum (TwoSum): the exact p + z is s + e.
+	b := s - p
+	e := (p - (s - b)) + (float64(z) - b)
+	if bits := math.Float64bits(s); e != 0 && bits&1 == 0 {
+		if (e > 0) == (s > 0) {
+			bits++ // away from zero
+		} else {
+			bits--
 		}
-		sign := 1.0
-		if math.Signbit(float64(a)) != math.Signbit(float64(b)) {
-			sign = -1
-		}
-		if cInf && math.Signbit(float64(c)) != (sign < 0) {
-			return float32(math.NaN())
-		}
-		return float32(math.Inf(int(sign)))
+		s = math.Float64frombits(bits)
 	}
-	if cInf {
-		return c
-	}
-
-	const prec = 1024
-	fa := new(big.Float).SetPrec(prec).SetFloat64(float64(a))
-	fb := new(big.Float).SetPrec(prec).SetFloat64(float64(b))
-	fc := new(big.Float).SetPrec(prec).SetFloat64(float64(c))
-	fa.Mul(fa, fb)
-	fa.Add(fa, fc)
-	out, _ := fa.Float32()
-	return out
+	return float32(s)
 }
