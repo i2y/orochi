@@ -329,6 +329,12 @@ func fakeChild(script string) ExecOptions {
 // refuses what it cannot trust.
 func TestChildProtocolViolations(t *testing.T) {
 	tool := Tool{Name: "t", Call: func(ctx context.Context, args string) (string, error) { return "ok", nil }}
+	// The child of these cases breaks the protocol before any request. The
+	// Execute starts once the host has read its messages and killed it, and
+	// finds the loss: otherwise the Execute's request could come first and
+	// the host would take a stray message for the reply to it, which is a
+	// violation too, with another description.
+	endsFirst := map[string]bool{"unasked reply": true}
 	for _, c := range []struct {
 		name, script, want string
 	}{
@@ -348,6 +354,9 @@ func TestChildProtocolViolations(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
+		}
+		if endsFirst[c.name] {
+			waitChildEnd(t, e)
 		}
 		res, err := e.Execute(context.Background(), "1")
 		if err != nil {
