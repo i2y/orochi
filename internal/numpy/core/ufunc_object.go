@@ -348,7 +348,123 @@ func _get_fixed_signature(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	if dtype_obj.IsNULL() && signature_obj.IsNULL() {
 		return 0
 	}
-	return notTranslated(ts, "_get_fixed_signature")
+
+	nin, nout := ufunc.Nin, ufunc.Nout
+	nop := nin + nout
+
+	if !dtype_obj.IsNULL() {
+		if vm.Is(dtype_obj, vm.Py_None) {
+			/* If `dtype=None` is passed, no need to do anything */
+			return 0
+		}
+		if nout == 0 {
+			/* This may be allowed (NumPy does not do this)? */
+			vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+				"Cannot provide `dtype` when a ufunc has no outputs")
+			return -1
+		}
+		dtype := _get_dtype(ts, dtype_obj)
+		if dtype == nil {
+			return -1
+		}
+		for i := nin; i < nop; i++ {
+			signature[i] = dtype
+		}
+		return 0
+	}
+
+	/* Fill in specified_types from the tuple or string (signature_obj) */
+	if vm.PyTuple_Check(signature_obj) {
+		items := vm.ObjectOf[vm.TupleObject](signature_obj).ObItem
+		n := len(items)
+		if n == 1 && nop != 1 {
+			/*
+			 * Special handling, because we deprecate this path.  The path
+			 * probably mainly existed since the `dtype=obj` was passed through
+			 * as `(obj,)` and parsed later.
+			 */
+			if vm.Is(items[0], vm.Py_None) {
+				vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+					"a single item type tuple cannot contain None.")
+				return -1
+			}
+			vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+				"Use `dtype` or  fill the tuple with more than one 'None'.")
+			return -1
+		}
+		if n != nop {
+			vm.PyErr_Format(ts, vm.PyExc_ValueError,
+				"a type-tuple must be specified of length %d for ufunc '%s'",
+				nop, ufunc_get_name_cstr(ufunc))
+			return -1
+		}
+		for i := 0; i < nop; i++ {
+			item := items[i]
+			if vm.Is(item, vm.Py_None) {
+				continue
+			}
+			signature[i] = _get_dtype(ts, item)
+			if signature[i] == nil {
+				return -1
+			} else if i < nin && NPY_DT_is_abstract(signature[i]) {
+				/*
+				 * We reject abstract input signatures for now.  These
+				 * can probably be defined by finding the common DType with
+				 * the actual input and using the result of this for the
+				 * promotion.
+				 */
+				vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+					"Input DTypes to the signature must not be "+
+						"abstract.  The behaviour may be defined in the "+
+						"future.")
+				return -1
+			}
+		}
+	} else if vm.PyBytes_Check(signature_obj) || vm.PyUnicode_Check(signature_obj) {
+		str_object := signature_obj
+		if vm.PyBytes_Check(signature_obj) {
+			var none vm.CString
+			str_object = vm.PyUnicode_FromEncodedObject(ts, signature_obj, none, none)
+			if str_object.IsNULL() {
+				return -1
+			}
+		}
+
+		str, ok := vm.PyUnicode_AsUTF8AndCheck(ts, vm.ObjectOf[vm.StrObject](str_object))
+		if !ok {
+			return -1
+		}
+		length := len(str)
+
+		if length != 1 && (length != nin+nout+2 ||
+			str[nin] != '-' || str[nin+1] != '>') {
+			vm.PyErr_Format(ts, vm.PyExc_ValueError,
+				"a type-string for %s, %d typecode(s) before and %d after "+
+					"the -> sign", ufunc_get_name_cstr(ufunc), nin, nout)
+			return -1
+		}
+		if length == 1 && nin+nout != 1 {
+			vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+				"Use `dtype` or  fill the tuple with more than one 'None'.")
+			return -1
+		}
+		for i := 0; i < nin+nout; i++ {
+			istr := i
+			if i >= nin {
+				istr = i + 2
+			}
+			descr := PyArray_DescrFromType(ts, int(str[istr]))
+			if descr == nil {
+				return -1
+			}
+			signature[i] = NPY_DTYPE(descr)
+		}
+	} else {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+			"the signature object to ufunc must be a string or a tuple.")
+		return -1
+	}
+	return 0
 }
 
 // npy_update_operand_for_scalar replaces the operand by a new array that

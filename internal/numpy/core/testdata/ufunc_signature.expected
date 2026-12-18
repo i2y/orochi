@@ -1,0 +1,30 @@
+dtype float = ([2.0, 4.0, 6.0], '<f8', (3,))
+dtype str = ([2.0, 4.0, 6.0], '<f8', (3,))
+dtype dtype = ([1, 0, 1], '<i8', (3,))
+dtype None = ([2, 4, 6], '<i8', (3,))
+dtype bool = ([True, False, True], '|b1', (3,))
+dtype int unsafe = ([2, 4, -6], '<i8', (3,))
+dtype int safe = ('UFuncTypeError', 'same_kind', '<f8', '<i8')
+signature tuple = ([2.0, 4.0, 6.0], '<f8', (3,))
+signature tuple none = ([2.5, 4.5, -0.5], '<f8', (3,))
+signature out only = ([2.0, 4.0, 6.0], '<f8', (3,))
+signature str = ([2.0, 4.0, 6.0], '<f8', (3,))
+signature str ll = ([1, 0, 1], '<i8', (3,))
+signature bytes = ([2.0, 4.0, 6.0], '<f8', (3,))
+signature less = ([True, True, False], '|b1', (3,))
+signature wrong length ! ValueError a type-tuple must be specified of length 3 for ufunc 'add'
+signature single ! TypeError Use `dtype` or  fill the tuple with more than one 'None'.
+signature single none ! TypeError a single item type tuple cannot contain None.
+signature bad str ! ValueError a type-string for add, 2 typecode(s) before and 1 after the -> sign
+signature one char ! TypeError Use `dtype` or  fill the tuple with more than one 'None'.
+signature list ! TypeError the signature object to ufunc must be a string or a tuple.
+sig and signature ! TypeError cannot specify both 'sig' and 'signature'
+signature and dtype ! TypeError cannot specify both 'signature' and 'dtype'
+sig = ([2.0, 4.0, 6.0], '<f8', (3,))
+dtype bad ! TypeError The `dtype` and `signature` arguments to ufuncs only select the general DType and not details such as the byte order or time unit. You can avoid this error by using the scalar types `np.float64` or the dtype string notation.
+dtype not a dtype ! TypeError data type 'blah' not understood
+reduce dtype float = ('float64', 6.0)
+reduce dtype bool = ('bool', True)
+reduce dtype int = ('int64', 2)
+accumulate dtype float = ([1.0, 3.0, 6.0], '<f8', (3,))
+reduceat dtype float = ([3.0, 3.0], '<f8', (2,))
