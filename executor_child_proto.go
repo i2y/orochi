@@ -27,8 +27,9 @@ import (
 //	result          child to host, answers execute: ID and Result, or Failed
 //	                with Error when the Executor could not run the code.
 //	cancel          host to child: cancel the request that runs.
-//	tool_call       child to host: Call (an identifier of the child's), Tool and
-//	                Args (the JSON object of the arguments).
+//	tool_call       child to host: Call (an identifier of the child's, greater
+//	                than the earlier ones of the process), Tool and Args (the
+//	                JSON object of the arguments).
 //	tool_result     host to child, answers tool_call: Call and Out, or Failed
 //	                with Error, the text of the tool's error.
 //	tool_cancel     child to host: the code stopped waiting for the call Call.

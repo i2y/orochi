@@ -141,10 +141,11 @@ type childSession struct {
 	queue   [][]byte
 	qclosed bool
 
-	mu      sync.Mutex
-	cur     *childExec
-	calls   map[int64]context.CancelFunc
-	failure error // the first violation of the protocol
+	mu       sync.Mutex
+	cur      *childExec
+	calls    map[int64]context.CancelFunc
+	lastCall int64 // the identifier of the latest tool call
+	failure  error // the first violation of the protocol
 
 	closing atomic.Bool // the child is asked to end: it is not killed when it does
 	reapMu  sync.Mutex
@@ -320,14 +321,19 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	}
 	s.mu.Lock()
 	x := s.cur
+	// The child numbers its calls upward, so an identifier that is not
+	// greater than the last one is a repeated call, whether or not that call
+	// still runs.
+	if m.Call <= s.lastCall {
+		s.mu.Unlock()
+		s.fail(fmt.Errorf("a tool call with the identifier %d", m.Call))
+		return false
+	}
+	s.lastCall = m.Call
 	var refusal string
 	var ctx context.Context
 	var cancel context.CancelFunc
 	switch {
-	case m.Call <= 0 || s.calls[m.Call] != nil:
-		s.mu.Unlock()
-		s.fail(fmt.Errorf("a tool call with the identifier %d", m.Call))
-		return false
 	case x == nil:
 		refusal = fmt.Sprintf("tool %s called while no Execute runs", tool.Name)
 	case x.maxCalls > 0 && x.calls >= x.maxCalls:
