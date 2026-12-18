@@ -4,13 +4,16 @@ package fpstatus
 
 import (
 	"math"
+	"runtime"
 	"testing"
+
+	"golang.org/x/sys/cpu"
 )
 
-// The design rules of the NumPy lanes put math.FMA where clang fuses a product and a
-// sum, and float64(x*y) where it does not. These tests check that the flags are the
-// ones that C's fma() (the macOS libm's, measured with clang on arm64: the table of
-// the report) and the separate operations raise.
+// internal/numpy/DESIGN.md puts math.FMA where clang fuses a product and a sum, and
+// float64(x*y) where it does not. These tests check that the flags are the ones that
+// C's fma() (macOS's libm, measured with a C program built by clang on arm64) and the
+// separate operations raise.
 
 //go:noinline
 func fma(x, y, z float64) float64 { return math.FMA(x, y, z) }
@@ -27,6 +30,9 @@ func flagsOf(f func()) int {
 
 func TestFMAFlags(t *testing.T) {
 	skipUnsupported(t)
+	if runtime.GOARCH == "amd64" && !cpu.X86.HasFMA {
+		t.Skip("this CPU has no FMA instruction: math.FMA computes in software, which raises no flags")
+	}
 	inf, nan := math.Inf(1), math.NaN()
 	cases := []struct {
 		x, y, z float64

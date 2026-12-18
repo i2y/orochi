@@ -1,5 +1,5 @@
 // A prototype of the software mechanism, kept here to measure it and to show what it
-// has to do (see the report of the lane): the loops compute the flags from their
+// has to do: the loops compute the flags from their
 // operands and results, the way the hardware would have raised them. It is not used
 // by the package.
 
@@ -108,7 +108,7 @@ func swSqrt(s *swState, out, a []float64) {
 
 // swExp: Go's math.Exp raises nothing for the overflow, so the loop must. C's libm
 // raises overflow for an infinite result of a finite argument and underflow for a
-// tiny one (macOS's does not for exp(-745), see the report).
+// tiny one (macOS's does not for exp(-745), measured with a C program).
 func swExp(s *swState, out, a []float64) {
 	for i := range out {
 		x := a[i]

@@ -27,11 +27,14 @@
 // thread a second time, and reading or releasing a closed one does nothing more than
 // read.
 //
-// orochi: the decision (internal/numpy/fpstatus, lane npfp) is hardware flags under
-// runtime.LockOSThread, because the loops of NumPy call npy_set_floatstatus_* from
-// anywhere, with no context argument, and because the flags the hardware raises are the
-// flags NumPy's own build on that platform raises. See the report of the lane for the
-// measurements and for what a software mechanism cannot do.
+// orochi: the status is the hardware's flags, read under runtime.LockOSThread,
+// because the loops of NumPy call npy_set_floatstatus_* from anywhere, with no context
+// argument, and because the flags the hardware raises are the flags NumPy's own build
+// on that platform raises. A bracket costs about 15 ns (Apple M4 Max), whatever the
+// length of the loops; a software mechanism (software_test.go) costs in every element
+// and needs a rule of its own for each operation. Where the CPU has no FMA instruction
+// (amd64 below GOAMD64=v3, on such a CPU), math.FMA computes in software and raises no
+// flags.
 
 package fpstatus
 
