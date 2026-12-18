@@ -857,7 +857,7 @@ func PyUFunc_GenericFunctionInternal(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	wheremask *PyArrayObject) int {
 	nin, nout := ufunc.Nin, ufunc.Nout
 	nop := nin + nout
-	op_flags := make([]uint32, NPY_MAXARGS)
+	op_flags := make([]uint32, nop+1) // orochi: C uses NPY_MAXARGS on the stack
 
 	/* These parameters come from a TLS global */
 	buffersize, errormask := 0, 0
@@ -907,7 +907,7 @@ func resolve_descriptors(ts *vm.ThreadState, nop int,
 	signature []*PyArray_DTypeMeta, original_DTypes []*PyArray_DTypeMeta,
 	inputs_tup vm.Value, casting NPY_CASTING) int {
 	var safety NPY_CASTING
-	original_descrs := make([]*PyArray_Descr, NPY_MAXARGS)
+	original_descrs := make([]*PyArray_Descr, nop)
 
 	if ufuncimpl.ResolveDescriptorsWithScalars != nil {
 		/*
@@ -917,7 +917,7 @@ func resolve_descriptors(ts *vm.ThreadState, nop int,
 		 *    (also because we want to avoid calling it for the scalars).
 		 */
 		nin := ufunc.Nin
-		input_scalars := make([]vm.Value, NPY_MAXARGS)
+		input_scalars := make([]vm.Value, nop)
 		for i := 0; i < nop; i++ {
 			if operands[i] == nil {
 				original_descrs[i] = nil
@@ -1729,7 +1729,7 @@ func execute_ufunc_loop(ts *vm.ThreadState, context *PyArrayMethod_Context, mask
 	 */
 	var strided_loop PyArrayMethod_StridedLoop
 	var auxdata NpyAuxData
-	fixed_strides := make([]npy_intp, NPY_MAXARGS)
+	fixed_strides := make([]npy_intp, nop+nmask)
 	NpyIter_GetInnerFixedStrideArray(iter, fixed_strides)
 	var flags NPY_ARRAYMETHOD_FLAGS
 	if masked {
