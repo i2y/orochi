@@ -1,0 +1,59 @@
+// The flags of math.FMA against the C fma() that clang's fused products stand for (NumPy 2.5.5).
+
+package fpstatus
+
+import (
+	"math"
+	"testing"
+)
+
+// The design rules of the NumPy lanes put math.FMA where clang fuses a product and a
+// sum, and float64(x*y) where it does not. These tests check that the flags are the
+// ones that C's fma() (the macOS libm's, measured with clang on arm64: the table of
+// the report) and the separate operations raise.
+
+//go:noinline
+func fma(x, y, z float64) float64 { return math.FMA(x, y, z) }
+
+//go:noinline
+func unfused(x, y, z float64) float64 { return float64(x*y) + z }
+
+func flagsOf(f func()) int {
+	var b Barrier
+	ClearFloatstatusBarrier(&b)
+	f()
+	return GetFloatstatusBarrier(&b)
+}
+
+func TestFMAFlags(t *testing.T) {
+	skipUnsupported(t)
+	inf, nan := math.Inf(1), math.NaN()
+	cases := []struct {
+		x, y, z float64
+		want    int // fma() of the macOS libm
+	}{
+		{math.MaxFloat64, 2, -math.MaxFloat64, 0}, // the product is not rounded: no overflow
+		{math.MaxFloat64, 2, 1, FPE_OVERFLOW},
+		{math.MaxFloat64, 2, inf, 0},
+		{math.MaxFloat64, 2, nan, 0},
+		{math.MaxFloat64, math.MaxFloat64, 0, FPE_OVERFLOW},
+		{5e-324, 5e-324, 0, FPE_UNDERFLOW},
+		{inf, 0, 1, FPE_INVALID},
+		{0, inf, nan, FPE_INVALID}, // invalid even with a NaN addend
+		{nan, 1, 1, 0},
+		{1, 2, 3, 0},
+	}
+	for _, c := range cases {
+		x, y, z := c.x, c.y, c.z
+		if got := flagsOf(func() { sink = fma(x, y, z) }); got != c.want {
+			t.Errorf("FMA(%g, %g, %g): flags %d, want %d", x, y, z, got, c.want)
+		}
+	}
+	// A product that feeds a sum, wrapped in float64() and so not fused: the product
+	// overflows by itself, and the sum is then inf - max.
+	if got := flagsOf(func() { sink = unfused(math.MaxFloat64, 2, -math.MaxFloat64) }); got != FPE_OVERFLOW {
+		t.Errorf("unfused: flags %d, want overflow", got)
+	}
+}
+
+var sink float64
