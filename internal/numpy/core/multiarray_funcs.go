@@ -295,21 +295,14 @@ func array_promote_types(ts *vm.ThreadState, _ vm.Value, args []vm.Value) vm.Val
 	var d1, d2 *PyArray_Descr
 	var d1_obj, d2_obj vm.Value
 
-	// orochi: npy_parse_arguments of ufunc_reduce.go does not take
-	// positional-only ("") arguments yet; its checks are written out.
-	if len(args) > 2 {
-		return vm.PyErr_Format(ts, vm.PyExc_TypeError,
-			"%s() takes %d positional arguments but %d %s given",
-			"promote_types", 2, len(args), "were")
-	}
-	if len(args) < 2 {
-		return vm.PyErr_Format(ts, vm.PyExc_TypeError,
-			"%s() missing required positional argument %d",
-			"promote_types", len(args))
-	}
-	d1_obj, d2_obj = args[0], args[1]
-	if PyArray_DescrConverter2(ts, d1_obj, &d1) == NPY_FAIL ||
-		PyArray_DescrConverter2(ts, d2_obj, &d2) == NPY_FAIL {
+	if npy_parse_arguments(ts, "promote_types", args, len(args), nil, []npy_arg_spec{
+		{"", func(ts *vm.ThreadState, obj vm.Value) bool {
+			return PyArray_DescrConverter2(ts, obj, &d1) != NPY_FAIL
+		}, &d1_obj},
+		{"", func(ts *vm.ThreadState, obj vm.Value) bool {
+			return PyArray_DescrConverter2(ts, obj, &d2) != NPY_FAIL
+		}, &d2_obj},
+	}) < 0 {
 		return vm.NULL
 	}
 

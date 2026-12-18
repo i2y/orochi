@@ -39,14 +39,21 @@ func npy_parse_arguments(ts *vm.ThreadState, funcname string, args []vm.Value, l
 	kwnames *vm.TupleObject, specs []npy_arg_spec) int {
 	npositional, nrequired, npositional_only := 0, 0, 0
 	names := make([]string, len(specs))
+	// first is C's *name: 0 at the end of the string.
+	first := func(name string) byte {
+		if name == "" {
+			return 0
+		}
+		return name[0]
+	}
 	for i, sp := range specs {
 		name := sp.name
-		if name[0] == '|' {
+		if first(name) == '|' {
 			name = name[1:]
-		} else if name[0] != '$' {
+		} else if first(name) != '$' {
 			nrequired++
 		}
-		if name[0] == '$' {
+		if first(name) == '$' {
 			name = name[1:]
 		} else {
 			npositional++

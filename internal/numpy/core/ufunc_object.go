@@ -1857,6 +1857,8 @@ func initUFuncType() {
 		TpMethods: []vm.PyMethodDef{
 			{MlName: "reduce", MlMeth: vm.MethFastcallKw(ufunc_reduce), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "outer", MlMeth: vm.MethFastcallKw(ufunc_outer), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+			{MlName: "resolve_dtypes", MlMeth: vm.MethFastcallKw(py_resolve_dtypes), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+			{MlName: "_resolve_dtypes_and_context", MlMeth: vm.MethFastcallKw(py_resolve_dtypes_and_context), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "accumulate", MlMeth: vm.MethFastcallKw(ufunc_accumulate), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "reduceat", MlMeth: vm.MethFastcallKw(ufunc_reduceat), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 		},
@@ -2198,4 +2200,272 @@ func prepare_input_arguments_for_outer(ts *vm.ThreadState, args vm.Value, ufunc 
 func PyArray_Newshape(ts *vm.ThreadState, self *PyArrayObject, newdims *PyArray_Dims,
 	order NPY_ORDER) vm.Value {
 	return _reshape_with_copy_arg(ts, self, newdims, order, NPY_COPY_IF_NEEDED)
+}
+
+// PyArray_Empty creates an uninitialized array of descr (ctors.c).
+func PyArray_Empty(ts *vm.ThreadState, nd int, dims []npy_intp, typ *PyArray_Descr, is_f_order int) vm.Value {
+	var dt_info npy_dtype_info
+
+	PyArray_ExtractDTypeAndDescriptor(typ, &dt_info.descr, &dt_info.dtype)
+
+	return PyArray_Empty_int(ts,
+		nd, dims, dt_info.descr, dt_info.dtype, is_f_order)
+}
+
+// PyArray_TupleFromItems makes a tuple of n items (common.h).
+func PyArray_TupleFromItems(n int, items []vm.Value, make_null_none bool) vm.Value {
+	tuple := vm.PyTuple_New(n)
+	for i := 0; i < n; i++ {
+		var tmp vm.Value
+		if !make_null_none || !items[i].IsNULL() {
+			tmp = items[i]
+		} else {
+			tmp = vm.Py_None
+		}
+		vm.PyTuple_SET_ITEM(tuple, i, tmp)
+	}
+	return vm.ValueOf(tuple)
+}
+
+// ufunc_call_info is the content of the context capsule of
+// ufunc._resolve_dtypes_and_context (ufunc_object.h).
+//
+// orochi: strided_loop and auxdata are left out, as _get_strided_loop
+// (their only user) is not translated.
+type ufunc_call_info struct {
+	context       *PyArrayMethod_Context
+	_full_context PyArrayMethod_Context
+}
+
+/*
+ * Python entry-point to ufunc promotion and dtype/descr resolution.
+ *
+ * This function does most of the work required to execute ufunc without
+ * actually executing it.
+ * This can be very useful for downstream libraries that reimplement NumPy
+ * functionality, such as Numba or Dask.
+ */
+func py_resolve_dtypes_generic(ts *vm.ThreadState, ufuncv vm.Value, return_context bool,
+	args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+	ufunc := vm.ObjectOf[PyUFuncObject](ufuncv)
+	var descrs_tuple, signature_obj, casting_obj, reduction_obj vm.Value
+	casting := NPY_DEFAULT_ASSIGN_CASTING
+	reduction := false
+
+	len_args := len(args)
+	if kwnames != nil {
+		len_args -= len(kwnames.ObItem)
+	}
+	if npy_parse_arguments(ts, "resolve_dtypes", args, len_args, kwnames, []npy_arg_spec{
+		{"", nil, &descrs_tuple},
+		{"$signature", nil, &signature_obj},
+		{"$casting", func(ts *vm.ThreadState, obj vm.Value) bool {
+			return PyArray_CastingConverter(ts, obj, &casting) != 0
+		}, &casting_obj},
+		{"$reduction", func(ts *vm.ThreadState, obj vm.Value) bool {
+			return PyArray_BoolConverter(ts, obj, &reduction) != 0
+		}, &reduction_obj},
+	}) < 0 {
+		return vm.NULL
+	}
+
+	if reduction && (ufunc.Nin != 2 || ufunc.Nout != 1) {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"ufunc is not compatible with reduction operations.")
+		return vm.NULL
+	}
+
+	/*
+	 * Legacy type resolvers expect NumPy arrays as input.  Until NEP 50 is
+	 * adopted, it is most convenient to ensure that we have an "array" object
+	 * before calling the type promotion.  Eventually, this hack may be moved
+	 * into the legacy type resolution code itself (probably after NumPy stops
+	 * using legacy type resolution itself for the most part).
+	 *
+	 * We make the pretty safe assumptions here that:
+	 * - Nobody will actually do anything with the array objects besides
+	 *   checking the descriptor or calling CanCast.
+	 * - No type resolver will cause weird paths that mess with our promotion
+	 *   state (or mind us messing with it).
+	 */
+	var result, result_dtype_tuple vm.Value
+
+	dummy_arrays := make([]*PyArrayObject, ufunc.Nargs)
+	DTypes := make([]*PyArray_DTypeMeta, ufunc.Nargs)
+	signature := make([]*PyArray_DTypeMeta, ufunc.Nargs)
+	operation_descrs := make([]*PyArray_Descr, ufunc.Nargs)
+
+	promoting_pyscalars := false
+
+	if _get_fixed_signature(ts, ufunc, vm.NULL, signature_obj, signature) < 0 {
+		return vm.NULL
+	}
+
+	if !vm.PyTuple_CheckExact(descrs_tuple) ||
+		len(vm.ObjectOf[vm.TupleObject](descrs_tuple).ObItem) != ufunc.Nargs {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+			"resolve_dtypes: The dtypes must be a tuple of "+
+				"`ufunc.nargs` length.")
+		return vm.NULL
+	}
+	for i := 0; i < ufunc.Nargs; i++ {
+		/*
+		 * We create dummy arrays for now.  It should be OK to make this
+		 * truly "dummy" (not even proper objects), but that is a hack better
+		 * left for the legacy_type_resolution wrapper when NEP 50 is done.
+		 */
+		descr_obj := vm.ObjectOf[vm.TupleObject](descrs_tuple).ObItem[i]
+		var descr *PyArray_Descr
+
+		if PyArray_DescrCheck(descr_obj) {
+			descr = asDescr(descr_obj)
+			a := PyArray_NewFromDescr_int(ts,
+				&PyArray_Type, descr, 0, nil, nil, nullptr,
+				0, vm.NULL, vm.NULL, _NPY_ARRAY_ENSURE_DTYPE_IDENTITY)
+			if a.IsNULL() {
+				return vm.NULL
+			}
+			dummy_arrays[i] = asArray(a)
+			DTypes[i] = NPY_DTYPE(descr)
+		} else if vm.Is(descr_obj, vm.TypeValue(&vm.PyLong_Type)) {
+			/* Explicitly allow int, float, and complex for the "weak" types. */
+			descr = PyArray_DescrFromType(ts, NPY_INTP)
+			a := PyArray_Empty(ts, 0, nil, descr, 0)
+			if a.IsNULL() {
+				return vm.NULL
+			}
+			dummy_arrays[i] = asArray(a)
+			PyArray_ENABLEFLAGS(dummy_arrays[i], NPY_ARRAY_WAS_PYTHON_INT)
+			DTypes[i] = &PyArray_PyLongDType
+			promoting_pyscalars = true
+		} else if vm.Is(descr_obj, vm.TypeValue(&vm.PyFloat_Type)) {
+			descr = PyArray_DescrFromType(ts, NPY_DOUBLE)
+			a := PyArray_Empty(ts, 0, nil, descr, 0)
+			if a.IsNULL() {
+				return vm.NULL
+			}
+			dummy_arrays[i] = asArray(a)
+			PyArray_ENABLEFLAGS(dummy_arrays[i], NPY_ARRAY_WAS_PYTHON_FLOAT)
+			DTypes[i] = &PyArray_PyFloatDType
+			promoting_pyscalars = true
+		} else if vm.Is(descr_obj, vm.TypeValue(&vm.PyComplex_Type)) {
+			descr = PyArray_DescrFromType(ts, NPY_CDOUBLE)
+			if descr == nil {
+				return vm.NULL
+			}
+			a := PyArray_Empty(ts, 0, nil, descr, 0)
+			if a.IsNULL() {
+				return vm.NULL
+			}
+			dummy_arrays[i] = asArray(a)
+			PyArray_ENABLEFLAGS(dummy_arrays[i], NPY_ARRAY_WAS_PYTHON_COMPLEX)
+			DTypes[i] = &PyArray_PyComplexDType
+			promoting_pyscalars = true
+		} else if vm.Is(descr_obj, vm.Py_None) {
+			if i < ufunc.Nin && !(reduction && i == 0) {
+				vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+					"All input dtypes must be provided "+
+						"(except the first one in reductions)")
+				return vm.NULL
+			}
+		} else {
+			vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+				"Provided dtype must be a valid NumPy dtype, "+
+					"int, float, complex, or None.")
+			return vm.NULL
+		}
+	}
+
+	var ufuncimpl *PyArrayMethodObject
+	if !reduction {
+		ufuncimpl = promote_and_get_ufuncimpl(ts, ufunc,
+			dummy_arrays, signature, DTypes, false,
+			promoting_pyscalars, false)
+		if ufuncimpl == nil {
+			return vm.NULL
+		}
+
+		/* Find the correct descriptors for the operation */
+		if resolve_descriptors(ts, ufunc.Nargs, ufunc, ufuncimpl,
+			dummy_arrays, operation_descrs, signature, DTypes,
+			vm.NULL, casting) < 0 {
+			return vm.NULL
+		}
+
+		if validate_casting(ts,
+			ufuncimpl, ufunc, dummy_arrays, operation_descrs, casting) < 0 {
+			return vm.NULL
+		}
+	} else { /* reduction */
+		if signature[2] != nil {
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+				"Reduction signature must end with None, instead pass "+
+					"the first DType in the signature.")
+			return vm.NULL
+		}
+
+		if dummy_arrays[2] != nil {
+			vm.PyErr_SetString(ts, vm.PyExc_TypeError,
+				"Output dtype must not be passed for reductions, "+
+					"pass the first input instead.")
+			return vm.NULL
+		}
+
+		ufuncimpl = reducelike_promote_and_resolve(ts, ufunc,
+			dummy_arrays[1], dummy_arrays[0], signature, false,
+			operation_descrs, casting, "resolve_dtypes")
+
+		if ufuncimpl == nil {
+			return vm.NULL
+		}
+	}
+
+	items := make([]vm.Value, ufunc.Nargs)
+	for i, d := range operation_descrs {
+		if d != nil {
+			items[i] = descrValue(d)
+		}
+	}
+	result = PyArray_TupleFromItems(
+		ufunc.Nargs, items, false)
+
+	if result.IsNULL() || !return_context {
+		return result
+	}
+	/* Result will be (dtype_tuple, call_info), so move it and clear result */
+	result_dtype_tuple = result
+
+	/* We may have to return the context: */
+	call_info := &ufunc_call_info{}
+	call_info.context = &call_info._full_context
+
+	/*
+	 * We create a capsule with NumPy 1.24 in the name to signal that it is
+	 * prone to change in version updates (it doesn't have to).
+	 * This capsule is documented in the `ufunc._resolve_dtypes_and_context`
+	 * docstring.
+	 */
+	capsule := vm.PyCapsule_New(ts,
+		call_info, vm.Cstr("numpy_1.24_ufunc_call_info"), nil)
+	if capsule.IsNULL() {
+		return vm.NULL
+	}
+
+	context := call_info.context
+
+	context.Caller = ufuncv
+	context.Method = ufuncimpl
+	context.Descriptors = make([]*PyArray_Descr, ufunc.Nargs)
+	copy(context.Descriptors, operation_descrs)
+
+	result_items := []vm.Value{result_dtype_tuple, capsule}
+	return vm.PyTuple_Pack(result_items...)
+}
+
+func py_resolve_dtypes(ts *vm.ThreadState, ufunc vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+	return py_resolve_dtypes_generic(ts, ufunc, false, args, kwnames)
+}
+
+func py_resolve_dtypes_and_context(ts *vm.ThreadState, ufunc vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+	return py_resolve_dtypes_generic(ts, ufunc, true, args, kwnames)
 }
