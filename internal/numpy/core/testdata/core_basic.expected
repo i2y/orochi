@@ -1,0 +1,124 @@
+dtype 'f8' = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype '<f8' = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype '>f8' = ('>f8', 'f', 'd', 12, 8, 8, '>', 0, False, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '>f8')])
+dtype '=f8' = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype '|f8' = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype 'd' = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype <class 'float'> = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype 'i8' = ('<i8', 'i', 'l', 7, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'int64', 'Int64DType', [('', '<i8')])
+dtype '<i8' = ('<i8', 'i', 'l', 7, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'int64', 'Int64DType', [('', '<i8')])
+dtype 'l' = ('<i8', 'i', 'l', 7, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'int64', 'Int64DType', [('', '<i8')])
+dtype <class 'int'> = ('<i8', 'i', 'l', 7, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'int64', 'Int64DType', [('', '<i8')])
+dtype '?' = ('|b1', 'b', '?', 0, 1, 1, '|', 1, True, 0, False, None, None, (), 0, None, None, 'bool', 'BoolDType', [('', '|b1')])
+dtype 'b1' = ('|b1', 'b', '?', 0, 1, 1, '|', 1, True, 0, False, None, None, (), 0, None, None, 'bool', 'BoolDType', [('', '|b1')])
+dtype <class 'bool'> = ('|b1', 'b', '?', 0, 1, 1, '|', 1, True, 0, False, None, None, (), 0, None, None, 'bool', 'BoolDType', [('', '|b1')])
+dtype None = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype b'f8' = ('<f8', 'f', 'd', 12, 8, 8, '=', 1, True, 0, False, None, None, (), 0, None, None, 'float64', 'Float64DType', [('', '<f8')])
+dtype error 'f3' ! TypeError data type 'f3' not understood
+dtype error 'x' ! TypeError data type 'x' not understood
+dtype error '' ! TypeError data type '' not understood
+dtype error 'int0' ! TypeError Alias 'int0' was removed in NumPy 2.0. Use a name without a digit at the end.
+dtype error '<' ! TypeError data type '<' not understood
+dtype error 'i9' ! TypeError data type 'i9' not understood
+dtype error 'f16' ! TypeError data type 'f16' not understood
+dtype is = (True, True, True, False)
+dtype eq = (True, False, True, True, True, False, True)
+dtype hash = (True, True, False)
+dtype newbyteorder = ('>f8', '<f8', '|b1', '>')
+dtype bool = True
+dtype class = ('Float64DType', '_FloatAbstractDType', '_IntegerAbstractDType', 'dtype', True)
+dtype base = True
+a = ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], (2, 3), (24, 8), 2, 6, 8, 48, '<f8')
+a.base = True
+ints = ([1, 2, 3], (3,), (8,), 1, 3, 8, 24, '<i8')
+bools = ([True, False], (2,), (1,), 1, 2, 1, 2, '|b1')
+mixed = ([1.0, 2.5, 1.0], (3,), (8,), 1, 3, 8, 24, '<f8')
+intbool = ([[1], [1]], (2, 1), (8, 8), 2, 2, 8, 16, '<i8')
+scalar = (3.5, (), (), 0, 1, 8, 8, '<f8')
+scalar int = (7, (), (), 0, 1, 8, 8, '<i8')
+empty list = ([], (0,), (0,), 1, 0, 8, 0, '<f8')
+nested empty = ([[], []], (2, 0), (0, 0), 2, 0, 8, 0, '<f8')
+tuple = ([1.0, 2.0], (2,), (8,), 1, 2, 8, 16, '<f8')
+dtype f8 = ([1.0, 2.0], (2,), (8,), 1, 2, 8, 16, '<f8')
+dtype i8 = ([1, 2, -3], (3,), (8,), 1, 3, 8, 24, '<i8')
+dtype ? = ([False, True, True], (3,), (1,), 1, 3, 1, 3, '|b1')
+dtype float = ([1.0, 0.0], (2,), (8,), 1, 2, 8, 16, '<f8')
+big int i8 ! OverflowError Python int too large to convert to C long
+ragged ! ValueError setting an array element with a sequence. The requested array has an inhomogeneous shape after 1 dimensions. The detected shape was (2,) + inhomogeneous part.
+seq in item ! ValueError setting an array element with a sequence. The requested array would exceed the maximum number of dimension of 1.
+ndmin = ([[[1.0, 2.0]]], (1, 1, 2), (16, 16, 8), 3, 2, 8, 16, '<f8')
+copy False ! ValueError Unable to avoid copy while creating an array as requested.
+If using `np.array(obj, copy=False)` replace it with `np.asarray(obj)` to allow a copy when needed (no behavior change in NumPy 1.x).
+For more details, see https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword.
+same = True
+copied = (False, ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], (2, 3), (24, 8), 2, 6, 8, 48, '<f8'))
+from array dtype = ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], (2, 3), (24, 8), 2, 6, 8, 48, '<f8')
+order F = ([[1, 2], [3, 4]], (2, 2), (8, 16), 2, 4, 8, 32, '<i8')
+empty = ((2, 3), (24, 8), '<f8')
+empty i8 = ((4,), (8,), '<i8')
+empty F = ((2, 3, 4), (8, 16, 48))
+zeros = ([[0.0, 0.0], [0.0, 0.0]], (2, 2), (16, 8), 2, 4, 8, 32, '<f8')
+zeros ? = ([False, False, False], (3,), (1,), 1, 3, 1, 3, '|b1')
+zeros 0 = ([], (0, 3), (0, 0), 2, 0, 8, 0, '<f8')
+zeros neg ! ValueError negative dimensions are not allowed
+zeros None ! TypeError Use () not None as shape arguments
+zeros order ! ValueError only 'C' or 'F' order is permitted
+zeros bad order ! ValueError order must be one of 'C', 'F', 'A', or 'K' (got 'Q')
+zeros device ! ValueError Device not understood. Only "cpu" is allowed, but received: gpu
+item = (5.5, 2, 5.0, 6.0, 2.0)
+item err ! ValueError can only convert an array of size 1 to a Python scalar
+item err2 ! IndexError index 6 is out of bounds for size 6
+item err3 ! ValueError incorrect number of indices for array
+scalar f8 = ('float64', 6.0, True)
+scalar i8 = ('int64', 3, 'np.int64(3)', '3', 3.0, True, 40)
+scalar ? = ('bool', 'np.True_', 'True', True, 1, True)
+scalar mro = (['float64', 'floating', 'inexact', 'number', 'generic', 'float', 'object'], ['int64', 'signedinteger', 'integer', 'number', 'generic', 'object'], ['bool', 'generic', 'object'])
+b[1] = ([4, 5, 6, 7], (4,), (8,), 1, 4, 8, 32, '<i8')
+b[-1] = ([8, 9, 10, 11], (4,), (8,), 1, 4, 8, 32, '<i8')
+b[1:] = ([[4, 5, 6, 7], [8, 9, 10, 11]], (2, 4), (32, 8), 2, 8, 8, 64, '<i8')
+b[:, 1] = ([1, 5, 9], (3,), (32,), 1, 3, 8, 24, '<i8')
+b[::2, ::-1] = ([[3, 2, 1, 0], [11, 10, 9, 8]], (2, 4), (64, -8), 2, 8, 8, 64, '<i8')
+b[..., 0] = ([0, 4, 8], (3,), (32,), 1, 3, 8, 24, '<i8')
+b[None] = ([[[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]], (1, 3, 4), (0, 32, 8), 3, 12, 8, 96, '<i8')
+b[1, None, 1:3] = ([[5, 6]], (1, 2), (0, 8), 2, 2, 8, 16, '<i8')
+b[5:] = ([], (0, 4), (32, 8), 2, 0, 8, 0, '<i8')
+b[...] = (([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]], (3, 4), (32, 8), 2, 12, 8, 96, '<i8'), False, True)
+b[1:].base = True
+b[1:][1:].base = True
+b[3] ! IndexError index 3 is out of bounds for axis 0 with size 3
+b[1, 4] ! IndexError index 4 is out of bounds for axis 1 with size 4
+b[1, 2, 3] ! IndexError too many indices for array: array is 2-dimensional, but 3 were indexed
+b[..., ...] ! IndexError an index can only have a single ellipsis ('...')
+b[1.0] ! IndexError only integers, slices (`:`), ellipsis (`...`), numpy.newaxis (`None`) and integer or boolean arrays are valid indices
+b[a] ! IndexError arrays used as indices must be of integer (or boolean) type
+0d[()] = (2.5, 'float64')
+0d[...] = (2.5, (), (), 0, 1, 8, 8, '<f8')
+len = (3, 4)
+len 0d ! TypeError len() of unsized object
+iter = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
+assign = [[1.0, 0.0, 0.0, 9.5], [2.0, 5.0, 5.0, 5.0], [3.0, 7.0, 8.0, 0.0]]
+assign i8 = [0, 3, 1, 1]
+assign err ! IndexError index 5 is out of bounds for axis 0 with size 3
+assign err2 ! ValueError could not broadcast input array from shape (2,) into shape (4,)
+assign err3 ! ValueError could not convert string to float: 'abc'
+assign view = [42, 1, 2, 3]
+view write = [[42, 1, 2, 3], [4, 100, 6, 7], [8, 9, 10, 11]]
+T = ([[1, 4], [2, 5], [3, 6]], (3, 2), (8, 24), 2, 6, 8, 48, '<i8')
+T.base = True
+transpose = (([[1, 4], [2, 5], [3, 6]], (3, 2), (8, 24), 2, 6, 8, 48, '<i8'), ([[1, 4], [2, 5], [3, 6]], (3, 2), (8, 24), 2, 6, 8, 48, '<i8'), ([[1, 4], [2, 5], [3, 6]], (3, 2), (8, 24), 2, 6, 8, 48, '<i8'))
+transpose err ! ValueError repeated axis in transpose
+transpose err2 ! ValueError axes don't match array
+transpose err3 ! AxisError axis 2 is out of bounds for array of dimension 2
+reshape = (([[1, 2], [3, 4], [5, 6]], (3, 2), (16, 8), 2, 6, 8, 48, '<i8'), ([1, 2, 3, 4, 5, 6], (6,), (8,), 1, 6, 8, 48, '<i8'), ([1, 2, 3, 4, 5, 6], (6,), (8,), 1, 6, 8, 48, '<i8'), ([[[1, 2], [3, 4], [5, 6]]], (1, 3, 2), (48, 16, 8), 3, 6, 8, 48, '<i8'))
+reshape F = ([[1, 5], [4, 3], [2, 6]], (3, 2), (8, 24), 2, 6, 8, 48, '<i8')
+reshape T = ([1, 4, 2, 5, 3, 6], (6,), (8,), 1, 6, 8, 48, '<i8')
+reshape view = True
+reshape err ! ValueError cannot reshape array of size 6 into shape (4,)
+reshape err2 ! ValueError can only specify one unknown dimension
+reshape None = ((2, 3), False, True)
+reshape K ! ValueError order 'K' is not permitted for reshaping
+copy = (([[1, 2, 3], [4, 5, 6]], (2, 3), (24, 8), 2, 6, 8, 48, '<i8'), False, True)
+copy F = ([[1, 2, 3], [4, 5, 6]], (2, 3), (8, 16), 2, 6, 8, 48, '<i8')
+copy T = ([[1, 4], [2, 5], [3, 6]], (3, 2), (16, 8), 2, 6, 8, 48, '<i8')
+astype = ([[1, 2, 3], [4, 5, 6]], (2, 3), (24, 8), 2, 6, 8, 48, '<i8')
+3d = ([[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]], (4, 2, 3), (8, 96, 32), 3, 24, 8, 192, '<f8')

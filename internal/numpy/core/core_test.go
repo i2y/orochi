@@ -1,0 +1,156 @@
+package core_test
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"testing"
+
+	_ "github.com/i2y/orochi/internal/numpy/core"
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// TestMain makes the layout of an installed Python whose standard library
+// is CPython's source tree, as the vm's tests do, so that the isolated
+// interpreters of the tests find it.
+func TestMain(m *testing.M) {
+	os.Setenv("PYTHONHASHSEED", "0")
+	root := ""
+	if lib, err := filepath.Abs("../../../third_party/cpython-src/Lib"); err == nil {
+		if r, err := os.MkdirTemp("", "orochi-pythonhome-"); err == nil {
+			if makeTestPythonhome(r, lib) == nil {
+				root = r
+				vm.PREFIX = r
+				vm.EXEC_PREFIX = r
+			} else {
+				os.RemoveAll(r)
+			}
+		}
+	}
+	status := m.Run()
+	if root != "" {
+		os.RemoveAll(root)
+	}
+	os.Exit(status)
+}
+
+// makeTestPythonhome makes root/lib/python3.14 with a symlink to each
+// entry of lib and a real lib-dynload directory.
+func makeTestPythonhome(root, lib string) error {
+	stdlib := filepath.Join(root, "lib", "python3.14")
+	if err := os.MkdirAll(filepath.Join(stdlib, "lib-dynload"), 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(lib)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == "lib-dynload" {
+			continue
+		}
+		if err := os.Symlink(filepath.Join(lib, entry.Name()), filepath.Join(stdlib, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// numpySrc returns the directory of NumPy's sources (the sdist that
+// tools/fetch-numpy.sh unpacks), or skips the test.
+func numpySrc(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.Abs("../../../third_party/numpy-src")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "numpy", "_core", "_exceptions.py")); err != nil {
+		t.Skipf("NumPy's sources are not in %s (run tools/fetch-numpy.sh): %v", dir, err)
+	}
+	return dir
+}
+
+// prelude makes the packages numpy and numpy._core stubs whose __path__
+// is NumPy's sources, so that the Python modules the extension imports
+// (numpy.exceptions, numpy._core._exceptions, ...) load without running
+// numpy/__init__.py, and binds mu to the extension.
+func prelude(src string) string {
+	return fmt.Sprintf(`import sys, types
+_np = types.ModuleType('numpy'); _np.__path__ = [%[1]s + '/numpy']; sys.modules['numpy'] = _np
+_core = types.ModuleType('numpy._core'); _core.__path__ = [%[1]s + '/numpy/_core']
+sys.modules['numpy._core'] = _core; _np._core = _core
+import numpy._core._multiarray_umath as mu
+del sys, types, _np, _core
+`, strconv.Quote(src))
+}
+
+// runProgram runs src in a new isolated interpreter and returns its output.
+func runProgram(src string) (output string, err error) {
+	var out bytes.Buffer
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+		}
+		output = out.String()
+	}()
+	var config vm.PyConfig
+	vm.PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &out
+	config.Stderr = &out
+	config.WriteBytecode = 0
+	ts, status := vm.Py_InitializeFromConfig(&config)
+	if vm.PyStatus_Exception(status) {
+		return "", fmt.Errorf("start-up: %s: %s", status.Func, status.ErrMsg)
+	}
+	rc := vm.PyRun_SimpleStringFlags(ts, []byte(src), nil)
+	if vm.Py_FinalizeEx(ts) < 0 {
+		return "", fmt.Errorf("finalization failed")
+	}
+	if rc != 0 {
+		return "", fmt.Errorf("the program raised")
+	}
+	return "", nil
+}
+
+// runScript runs testdata/<name>.py and compares its output with
+// testdata/<name>.expected, which tools/gen_expected.py writes from NumPy.
+func runScript(t *testing.T, name string) {
+	src := numpySrc(t)
+	body, err := os.ReadFile(filepath.Join("testdata", name+".py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join("testdata", name+".expected"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := runProgram(prelude(src) + string(body))
+	if err != nil {
+		t.Fatalf("%v\noutput:\n%s", err, got)
+	}
+	gotLines := strings.Split(got, "\n")
+	wantLines := strings.Split(string(want), "\n")
+	bad := 0
+	for i := 0; i < len(gotLines) || i < len(wantLines); i++ {
+		var g, w string
+		if i < len(gotLines) {
+			g = gotLines[i]
+		}
+		if i < len(wantLines) {
+			w = wantLines[i]
+		}
+		if g != w {
+			t.Errorf("line %d:\n got: %s\nwant: %s", i+1, g, w)
+			if bad++; bad > 20 {
+				t.Fatal("too many differences")
+			}
+		}
+	}
+}
+
+func TestCoreBasic(t *testing.T) { runScript(t, "core_basic") }

@@ -138,3 +138,10 @@ func Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCall(ts) }
 // FloatObjectSetValue sets the value of the float object f, an instance of
 // a float subtype that Go code allocated (C's f->ob_fval = v).
 func FloatObjectSetValue(f *FloatObject, v float64) { f.obFval = v }
+
+// CString is a C string that may be NULL (cstring): the zero value is
+// NULL.
+type CString = cstring
+
+// Cstr returns the C string s (not NULL).
+func Cstr(s string) CString { return cstr(s) }
