@@ -12,11 +12,11 @@ has the CRC-32 of each written operand's bytes in C order. TestNditer
 (nditer_test.go) runs the same cases with NpyIter_AdvancedNew under orochi
 and compares.
 
-Run it with the nosimd oracle (NumPy 2.5.5 built without SIMD), from the
-repository root:
+Run it with NOSIMD set to the python of NumPy 2.5.5 built without SIMD
+(DESIGN.md), from the repository root:
 
     env -i PATH=/usr/bin:/bin HOME=$HOME \
-        /path/to/nporacle/nosimd/bin/python -I internal/numpy/tools/gen_nditer_expected.py
+        $NOSIMD -I internal/numpy/tools/gen_nditer_expected.py
 """
 
 import os

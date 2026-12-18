@@ -1,9 +1,11 @@
 # NumPy on orochi: design of the core
 
-This note is binding for the code under `internal/numpy`. It applies the supervisor's
-rules (numpy-design.md) and the repository's DESIGN.md "Translating CPython" to NumPy
-2.5.5's C (`numpy/_core/src`), built as NumPy's CI builds "without optimizations"
-(`-Ddisable-optimization=true -Dallow-noblas=true`: no SIMD dispatch, no BLAS).
+This note is binding for the code under `internal/numpy`. It applies the repository's
+DESIGN.md "Translating CPython" to NumPy 2.5.5's C (`numpy/_core/src`), built as NumPy's
+CI builds it "without optimizations" (`-Ddisable-optimization=true -Dallow-noblas=true
+-Dblas=none -Dlapack=none`: no SIMD dispatch, no BLAS, no LAPACK). The results are to be
+that build's, bit for bit. SIMD may come later, through Go's `simd` package, only where
+it gives the same bits.
 
 ## Packages and files
 
@@ -398,7 +400,7 @@ one thread at a time per interpreter (the GIL), so the state needs no lock.
 
 ## Floating-point arithmetic
 
-- As numpy-design.md requires: where clang (`-ffp-contract=on`) fuses a product into an
+- Where clang (`-ffp-contract=on`, the reference build's) fuses a product into an
   addition or subtraction of the same C expression, the Go calls `math.FMA` the same
   way (`a*b + c*d` -> `math.FMA(a, b, float64(c*d))`); every other product that feeds an
   addition or subtraction is wrapped in `float64(...)`. The slice's loops have no such
@@ -409,7 +411,10 @@ one thread at a time per interpreter (the GIL), so the state needs no lock.
   `((r0+r1)+(r2+r3))+((r4+r5)+(r6+r7))`, blocks of `PW_BLOCKSIZE` 128, the split
   `n2 = n/2; n2 -= n2 % 8`. That is what makes `add.reduce` bit-exact.
 - Elementary functions go through `npy_math.go` (`npy_exp`, `npy_log`, ...), which calls
-  Go's `math` for now; nothing else calls `math.Exp` and the like.
+  Go's `math` for now; nothing else calls `math.Exp` and the like. Go's `math` differs from
+  macOS's libm in the last places for many arguments (on 2026-12-19: `pow` for two thirds
+  of random arguments, by up to 17 units, `exp` for a tenth, `log` for 0.2%), so which
+  library the wrappers call is still open.
 - The FP status is `internal/numpy/fpstatus`, called where NumPy calls
   `npy_clear_floatstatus_barrier` (`ClearFloatstatusBarrier(&b)`) and
   `npy_get_floatstatus_barrier` (`GetFloatstatusBarrier(&b)`, `b.Release()` on error

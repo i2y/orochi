@@ -5,11 +5,11 @@ Each script internal/numpy/core/testdata/<name>.py is run under NumPy with
 internal/numpy/core/testdata/<name>.expected. The Go tests run the same
 script under orochi and compare.
 
-Run it with the nosimd oracle (NumPy 2.5.5 built without SIMD), from the
-repository root:
+Run it with NOSIMD set to the python of NumPy 2.5.5 built without SIMD
+(DESIGN.md), from the repository root:
 
     env -i PATH=/usr/bin:/bin HOME=$HOME \
-        /path/to/nporacle/nosimd/bin/python -I internal/numpy/tools/gen_expected.py [name ...]
+        $NOSIMD -I internal/numpy/tools/gen_expected.py [name ...]
 """
 
 import contextlib
