@@ -1,0 +1,140 @@
+// The API of the vm for Go packages outside internal/vm that translate C
+// extension modules (internal/numpy/core): thin, documented wrappers of
+// vm internals, with no behavior of their own. Names that CPython spells
+// with a leading underscore (private names) are exported as X plus the C
+// name (X_Py_HashDouble); where CPython has a public name that the vm
+// spells with an underscore, the public name is exported.
+
+package vm
+
+import (
+	"reflect"
+	"unsafe"
+)
+
+// Layout says how the instances of a type are laid out in Go memory (see
+// layout in typeobject.go). A static type gets one with SetLayout.
+type Layout = layout
+
+// WeakrefList is the list of weak references to an object. A Go struct
+// whose instances can be weakly referenced has a *WeakrefList field and
+// names it to LayoutOfWeak.
+type WeakrefList = weakrefList
+
+// LayoutOf returns the layout of a type whose instances are a T, a struct
+// whose first field is Object (or a struct that starts with one).
+// dictOffset is the offset of T's own *DictObject field that holds the
+// instance's __dict__, or 0 (layoutOf).
+func LayoutOf[T any](dictOffset uintptr) *Layout { return layoutOf[T](dictOffset) }
+
+// LayoutOfWeak is LayoutOf for a T whose instances hold their weak
+// references in the field that weaklist returns the address of
+// (layoutOfWeak).
+func LayoutOfWeak[T any](dictOffset uintptr, weaklist func(*T) **WeakrefList) *Layout {
+	return layoutOfWeak(dictOffset, weaklist)
+}
+
+// TypeLayoutOf returns the layout of a metatype whose instances (types) are
+// a T: a struct whose first field is TypeObject, such as NumPy's
+// PyArray_DTypeMeta. Its dict and weak references are those of the
+// embedded TypeObject, as for type (PyType_Type's layout).
+func TypeLayoutOf[T any]() *Layout {
+	rt := reflect.TypeOf((*T)(nil)).Elem()
+	if rt.Kind() != reflect.Struct || rt.NumField() == 0 || rt.Field(0).Type != reflect.TypeOf(TypeObject{}) ||
+		rt.Field(0).Offset != 0 {
+		panic("orochi: TypeLayoutOf: " + rt.String() + " does not start with TypeObject")
+	}
+	return layoutOfWeak(unsafe.Offsetof(TypeObject{}.TpDict), func(x *T) **weakrefList {
+		return &(*TypeObject)(unsafe.Pointer(x)).tpWeaklist
+	})
+}
+
+// SetLayout gives the static type t the layout l, before t is registered.
+func SetLayout(t *TypeObject, l *Layout) { t.layout = l }
+
+// RegisterStaticType adds t to the static types that the vm readies once
+// per process, before any interpreter runs, and that interpreters share
+// (registerStaticType). Call it from an init function; a metatype is
+// registered before the types whose ObType it is.
+func RegisterStaticType(t *TypeObject) { registerStaticType(t) }
+
+// RegisterStaticTypeInit adds init to what runs once the static types are
+// ready, before they get their version tags (registerStaticTypeInit): the
+// place for process-wide objects that need a thread state to be made. init
+// returns -1 with an exception set on failure, which stops the start-up.
+func RegisterStaticTypeInit(init func(ts *ThreadState) int) { registerStaticTypeInit(init) }
+
+// ObjectOf returns the struct of the object v refers to, whose type the
+// caller has checked (cast).
+func ObjectOf[T any](v Value) *T { return cast[T](v.O) }
+
+// ValueOf returns the Value that refers to the object x, a struct that
+// starts with Object (valueOf).
+func ValueOf[T any](x *T) Value { return valueOf(x) }
+
+// TypeValue returns the Value that refers to the type t (typeValue).
+func TypeValue(t *TypeObject) Value { return typeValue(t) }
+
+// AsType returns the type v refers to, which must be a type (asType).
+func AsType(v Value) *TypeObject { return asType(v) }
+
+// The function types of PyMethodDef.MlMeth (methodobject.go).
+type (
+	MethNoargs     = methNoargs
+	MethO          = methO
+	MethVarargs    = methVarargs
+	MethVarargsKw  = methVarargsKw
+	MethFastcall   = methFastcall
+	MethFastcallKw = methFastcallKw
+	MethMethod     = methMethod
+)
+
+// The slot function types of TypeObject (object_h.go, buffer.go).
+type (
+	UnaryFunc         = unaryfunc
+	BinaryFunc        = binaryfunc
+	TernaryFunc       = ternaryfunc
+	Inquiry           = inquiry
+	LenFunc           = lenfunc
+	SsizeArgFunc      = ssizeargfunc
+	SsizeObjArgProc   = ssizeobjargproc
+	ObjObjArgProc     = objobjargproc
+	ObjObjProc        = objobjproc
+	GetattroFunc      = getattrofunc
+	SetattroFunc      = setattrofunc
+	ReprFunc          = reprfunc
+	HashFunc          = hashfunc
+	RichCmpFunc       = richcmpfunc
+	GetIterFunc       = getiterfunc
+	IterNextFunc      = iternextfunc
+	DescrGetFunc      = descrgetfunc
+	DescrSetFunc      = descrsetfunc
+	InitProc          = initproc
+	NewFunc           = newfunc
+	Destructor        = destructor
+	VectorcallFunc    = vectorcallfunc
+	GetBufferProc     = getbufferproc
+	ReleaseBufferProc = releasebufferproc
+)
+
+// SameFunc reports whether the function values a and b are the same
+// function: C's comparison of function pointers, such as a type's slot
+// with a module's slot function (isFunc).
+func SameFunc[F any](a, b F) bool { return isFunc(a, b) }
+
+// X_Py_HashDouble is CPython's _Py_HashDouble: the hash of the float v,
+// for the object inst (whose identity hashes a NaN).
+func X_Py_HashDouble(inst Value, v float64) Py_hash_t { return _Py_HashDouble(inst, v) }
+
+// Py_EnterRecursiveCall is CPython's Py_EnterRecursiveCall: it returns -1
+// with RecursionError set when the C recursion limit is reached.
+func Py_EnterRecursiveCall(ts *ThreadState, where string) int {
+	return _Py_EnterRecursiveCall(ts, where)
+}
+
+// Py_LeaveRecursiveCall is CPython's Py_LeaveRecursiveCall.
+func Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCall(ts) }
+
+// FloatObjectSetValue sets the value of the float object f, an instance of
+// a float subtype that Go code allocated (C's f->ob_fval = v).
+func FloatObjectSetValue(f *FloatObject, v float64) { f.obFval = v }

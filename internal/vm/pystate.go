@@ -60,6 +60,10 @@ type Interpreter struct {
 	decimalState *decimalState
 	pickleState  *PickleState
 
+	// extSlots are the values of the InterpSlots of extension packages
+	// outside the vm (extapi_state.go), by slot index.
+	extSlots []unsafe.Pointer
+
 	// codeVersion counts the code objects made (CPython's
 	// func_state.next_version is per function; code versions number the
 	// code objects for caches).

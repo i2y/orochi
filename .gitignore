@@ -11,3 +11,4 @@ __pycache__/
 /stdlib/bytecode/lib-pyc.zip
 # The documentation site that make docs-build writes.
 /site/
+/third_party/numpy-src/
