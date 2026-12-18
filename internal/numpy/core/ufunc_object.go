@@ -4,8 +4,8 @@
 // iterator loop) and the wrapping of the results.
 //
 // orochi:
-//   - Generalized ufuncs (a core signature) and ufunc.outer are not
-//     translated yet and raise.
+//   - Generalized ufuncs (a core signature) are not translated yet and
+//     raise.
 //   - The scratch space of C (NPY_ALLOC_WORKSPACE) is Go slices.
 //   - PyUFunc_FromFuncAndDataAndSignatureAndIdentity registers the legacy
 //     loops whose DTypes are translated (bool, int64, float64); the loops of
@@ -1658,7 +1658,12 @@ func ufunc_generic_fastcall(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	}
 
 	if outer {
-		return notTranslatedValue(ts, "prepare_input_arguments_for_outer")
+		/* Outer uses special preparation of inputs (expand dims) */
+		new_in := prepare_input_arguments_for_outer(ts, full_args.in, ufunc)
+		if new_in.IsNULL() {
+			return vm.NULL
+		}
+		full_args.in = new_in
 	}
 
 	/*
@@ -1851,6 +1856,7 @@ func initUFuncType() {
 		TpFlags:     vm.Py_TPFLAGS_DEFAULT,
 		TpMethods: []vm.PyMethodDef{
 			{MlName: "reduce", MlMeth: vm.MethFastcallKw(ufunc_reduce), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+			{MlName: "outer", MlMeth: vm.MethFastcallKw(ufunc_outer), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "accumulate", MlMeth: vm.MethFastcallKw(ufunc_accumulate), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 			{MlName: "reduceat", MlMeth: vm.MethFastcallKw(ufunc_reduceat), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 		},
@@ -2073,4 +2079,123 @@ func _wheremask_converter(ts *vm.ThreadState, obj vm.Value, wheremask **PyArrayO
 	}
 	*wheremask = asArray(res)
 	return NPY_SUCCEED
+}
+
+// ufunc_outer is ufunc.outer.
+func ufunc_outer(ts *vm.ThreadState, ufuncv vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+	ufunc := vm.ObjectOf[PyUFuncObject](ufuncv)
+	len_args := len(args)
+	if kwnames != nil {
+		len_args -= len(kwnames.ObItem)
+	}
+	if ufunc.CoreEnabled != 0 {
+		vm.PyErr_Format(ts, vm.PyExc_TypeError,
+			"method outer is not allowed in ufunc with non-trivial"+
+				" signature")
+		return vm.NULL
+	}
+
+	if ufunc.Nin != 2 {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"outer product only supported "+
+				"for binary functions")
+		return vm.NULL
+	}
+
+	if len_args != 2 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "exactly two arguments expected")
+		return vm.NULL
+	}
+
+	return ufunc_generic_fastcall(ts, ufunc, args, len_args, kwnames, true)
+}
+
+// prepare_input_arguments_for_outer reshapes the two inputs of
+// ufunc.outer so that they broadcast to the outer product.
+func prepare_input_arguments_for_outer(ts *vm.ThreadState, args vm.Value, ufunc *PyUFuncObject) vm.Value {
+	st := npy_state(ts)
+	if st.Pydata.numpy_matrix.IsNULL() {
+		// npy_cache_import_runtime
+		st.Pydata.numpy_matrix = npy_import(ts, "numpy", "matrix")
+		if st.Pydata.numpy_matrix.IsNULL() {
+			return vm.NULL
+		}
+	}
+
+	const matrix_deprecation_msg = "%s.outer() was passed a numpy matrix as %s argument. " +
+		"Special handling of matrix is removed. Convert to a " +
+		"ndarray via 'matrix.A' "
+
+	tmp := tupItem(args, 0)
+
+	var ap1 *PyArrayObject
+	if r := vm.PyObject_IsInstance(ts, tmp, st.Pydata.numpy_matrix); r != 0 {
+		// orochi: C treats an error of PyObject_IsInstance (-1) as true.
+		vm.PyErr_Format(ts, vm.PyExc_TypeError,
+			matrix_deprecation_msg, ufunc.Name, "first")
+		return vm.NULL
+	}
+	ap1v := PyArray_FromAny(ts, tmp, nil, 0, 0, 0, vm.NULL)
+	if ap1v.IsNULL() {
+		return vm.NULL
+	}
+	ap1 = asArray(ap1v)
+
+	tmp = tupItem(args, 1)
+	if r := vm.PyObject_IsInstance(ts, tmp, st.Pydata.numpy_matrix); r != 0 {
+		vm.PyErr_Format(ts, vm.PyExc_TypeError,
+			matrix_deprecation_msg, ufunc.Name, "second")
+		return vm.NULL
+	}
+	ap2v := PyArray_FromAny(ts, tmp, nil, 0, 0, 0, vm.NULL)
+	if ap2v.IsNULL() {
+		return vm.NULL
+	}
+
+	/* Construct new shape from ap1 and ap2 and then reshape */
+	ap2 := asArray(ap2v)
+	var newdims PyArray_Dims
+	newdims.Len = PyArray_NDIM(ap1) + PyArray_NDIM(ap2)
+
+	if newdims.Len > NPY_MAXDIMS {
+		vm.PyErr_Format(ts, vm.PyExc_ValueError,
+			"maximum supported dimension for an ndarray is %d, but "+
+				"`%s.outer()` result would have %d.",
+			NPY_MAXDIMS, ufunc.Name, newdims.Len)
+		return vm.NULL
+	}
+	newshape := make([]npy_intp, newdims.Len)
+	newdims.Ptr = newshape
+	copy(newshape, PyArray_DIMS(ap1)[:PyArray_NDIM(ap1)])
+	for i := PyArray_NDIM(ap1); i < newdims.Len; i++ {
+		newshape[i] = 1
+	}
+
+	ap_newv := PyArray_Newshape(ts, ap1, &newdims, NPY_CORDER)
+	if ap_newv.IsNULL() {
+		return vm.NULL
+	}
+	ap_new := asArray(ap_newv)
+	if PyArray_NDIM(ap_new) != newdims.Len ||
+		!PyArray_CompareLists(PyArray_DIMS(ap_new), newshape, newdims.Len) {
+		vm.PyErr_Format(ts, vm.PyExc_TypeError,
+			"%s.outer() called with ndarray-subclass of type '%s' "+
+				"which modified its shape after a reshape. `outer()` relies "+
+				"on reshaping the inputs and is for example not supported for "+
+				"the 'np.matrix' class (the usage of matrix is generally "+
+				"discouraged). "+
+				"To work around this issue, please convert the inputs to "+
+				"numpy arrays.",
+			ufunc.Name, vm.Py_TYPE(ap_newv).TpName)
+		return vm.NULL
+	}
+
+	return vm.PyTuple_Pack(ap_newv, ap2v)
+}
+
+// PyArray_Newshape returns a new array with the new shape from the data
+// in the old array, in the order order (shape.c).
+func PyArray_Newshape(ts *vm.ThreadState, self *PyArrayObject, newdims *PyArray_Dims,
+	order NPY_ORDER) vm.Value {
+	return _reshape_with_copy_arg(ts, self, newdims, order, NPY_COPY_IF_NEEDED)
 }

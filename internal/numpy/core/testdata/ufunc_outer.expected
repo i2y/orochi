@@ -1,0 +1,17 @@
+add outer = ([[11.0, 21.0], [12.0, 22.0], [13.0, 23.0]], '<f8', (3, 2))
+multiply outer = ([[10.0, 20.0, 30.0], [20.0, 40.0, 60.0]], '<f8', (2, 3))
+outer 2d = ([[[1, 10], [2, 20]], [[3, 30], [4, 40]]], '<i8', (2, 2, 2))
+outer lists = ([[-2.0, -3.0, -4.0], [-1.0, -2.0, -3.0]], '<f8', (2, 3))
+outer scalar = ([3.0, 4.0, 5.0], '<f8', (3,))
+outer scalars = ('int64', 5)
+less outer = ([[False, True, True], [False, False, True], [False, False, False]], '|b1', (3, 3))
+outer out = ([[11.0, 21.0], [12.0, 22.0], [13.0, 23.0]], '<f8', (3, 2))
+outer dtype = ([[4.0, 5.0], [5.0, 6.0]], '<f8', (2, 2))
+outer strided = ([[4.0, 3.0, 2.0], [6.0, 5.0, 4.0]], '<f8', (2, 3))
+outer one arg ! TypeError exactly two arguments expected
+outer three args ! TypeError exactly two arguments expected
+outer keyword args ! TypeError exactly two arguments expected
+outer too many dims ! ValueError maximum supported dimension for an ndarray is 64, but `add.outer()` result would have 70.
+outer matrix first ! TypeError add.outer() was passed a numpy matrix as first argument. Special handling of matrix is removed. Convert to a ndarray via 'matrix.A' 
+outer matrix second ! TypeError add.outer() was passed a numpy matrix as second argument. Special handling of matrix is removed. Convert to a ndarray via 'matrix.A' 
+unary outer ! ValueError outer product only supported for binary functions
