@@ -1066,7 +1066,20 @@ func npy_find_array_wrap(ts *vm.ThreadState, inputs []vm.Value, out_wrap, out_wr
 				priority = NPY_SCALAR_PRIORITY
 			}
 		} else {
-			return notTranslated(ts, "npy_find_array_wrap (__array_wrap__ of other objects)")
+			var new_wrap vm.Value
+			if PyArray_LookupSpecial_OnInstance(ts, obj, npy_state(ts).Str.array_wrap, &new_wrap) < 0 {
+				return -1
+			} else if new_wrap.IsNULL() {
+				continue
+			}
+			curr_priority := PyArray_GetPriority(ts, obj, NPY_PRIORITY)
+			if wrap.IsNULL() || priority < curr_priority ||
+				/* Prefer subclasses `__array_wrap__`: */
+				(curr_priority == NPY_PRIORITY && vm.Is(wrap, vm.Py_None)) {
+				wrap = new_wrap
+				wrap_type = vm.TypeValue(vm.Py_TYPE(obj))
+				priority = curr_priority
+			}
 		}
 	}
 	if wrap.IsNULL() {
@@ -1614,6 +1627,8 @@ func initUFuncType() {
 		TpFlags:     vm.Py_TPFLAGS_DEFAULT,
 		TpMethods: []vm.PyMethodDef{
 			{MlName: "reduce", MlMeth: vm.MethFastcallKw(ufunc_reduce), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+			{MlName: "accumulate", MlMeth: vm.MethFastcallKw(ufunc_accumulate), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
+			{MlName: "reduceat", MlMeth: vm.MethFastcallKw(ufunc_reduceat), MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS},
 		},
 		TpGetset: []vm.PyGetSetDef{
 			{Name: "__doc__", Get: ufunc_get_doc},
@@ -1629,22 +1644,6 @@ func initUFuncType() {
 	}
 	vm.SetLayout(&PyUFunc_Type, vm.LayoutOf[PyUFuncObject](0))
 	vm.RegisterStaticType(&PyUFunc_Type)
-}
-
-// ufunc_reduce is ufunc.reduce.
-func ufunc_reduce(ts *vm.ThreadState, ufunc vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
-	return PyUFunc_GenericReduction(ts, vm.ObjectOf[PyUFuncObject](ufunc), args, kwnames, UFUNC_REDUCE)
-}
-
-const (
-	UFUNC_REDUCE = iota
-	UFUNC_ACCUMULATE
-	UFUNC_REDUCEAT
-)
-
-// PyUFunc_GenericReduction is the reduce/accumulate/reduceat entry.
-func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject, args []vm.Value, kwnames *vm.TupleObject, operation int) vm.Value {
-	return notTranslatedValue(ts, "PyUFunc_GenericReduction")
 }
 
 // execute_ufunc_loop runs the ufunc loop through the iterator.

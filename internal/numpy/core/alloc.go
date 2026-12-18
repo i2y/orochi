@@ -125,3 +125,9 @@ type PyDataMem_Handler struct {
 
 // default_handler is the default memory handler.
 var default_handler = PyDataMem_Handler{Name: "default_allocator", Version: 1}
+
+// newRawBuffer returns n zeroed bytes of scratch memory (C's PyMem_Calloc
+// of a buffer that holds one item), with room for references.
+func newRawBuffer(n int) dataptr {
+	return dataptr{buf: &npyBuffer{b: make([]byte, n), objs: make([]vm.Value, (n+7)/8)}}
+}

@@ -437,12 +437,12 @@ func array_array(ts *vm.ThreadState, self vm.Value, args *vm.TupleObject, kwds *
 	return _array_fromobject_generic(ts, op, dt_info.descr, dt_info.dtype, copyMode, order, subok, ndmin, ndmax)
 }
 
-// PyArray_PythonPyIntFromInt converts a Python int (not a bool or another
-// type) to an int (conversion_utils.c).
+// PyArray_PythonPyIntFromInt converts obj to a C int, refusing floats
+// (npy_argparse.c).
 func PyArray_PythonPyIntFromInt(ts *vm.ThreadState, obj vm.Value, value *int) int {
 	/* Pythons behaviour is to check only for float explicitly... */
-	if !vm.PyLong_CheckExact(obj) {
-		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "expected an exact Python integer")
+	if vm.PyFloat_Check(obj) {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "integer argument expected, got float")
 		return NPY_FAIL
 	}
 

@@ -156,3 +156,5 @@ func runScript(t *testing.T, name string) {
 func TestCoreBasic(t *testing.T) { runScript(t, "core_basic") }
 
 func TestUfuncBasic(t *testing.T) { runScript(t, "ufunc_basic") }
+
+func TestUfuncReduce(t *testing.T) { runScript(t, "ufunc_reduce") }
