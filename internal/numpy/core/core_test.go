@@ -190,3 +190,5 @@ func TestUfuncCast(t *testing.T)       { runScript(t, "ufunc_cast") }
 func TestNumberSlots(t *testing.T)     { runScript(t, "number_slots") }
 func TestUfuncWhere(t *testing.T)      { runScript(t, "ufunc_where") }
 func TestUfuncSignature(t *testing.T)  { runScript(t, "ufunc_signature") }
+func TestUfuncWrap(t *testing.T)       { runScript(t, "ufunc_wrap") }
+func TestArrayAttr(t *testing.T)       { runScript(t, "array_attr") }

@@ -1,0 +1,13 @@
+wrap add = ('wrapped', [11.0, 22.0, 33.0], 'add', 2, 0, False)
+wrap add right = ('wrapped', [11.0, 22.0, 33.0], 'add', 2, 0, False)
+wrap 0-d = ('wrapped', 3.0, 'add', 2, 0, True)
+wrap less = ('wrapped', [False, False, False], 'less', 2, 0, False)
+wrap reduce = ('wrapped', 60.0, None, None, None, True)
+wrap accumulate = ('wrapped', [10.0, 30.0, 60.0], None, None, None, False)
+old wrapper = (('old', [2.0, 4.0, 6.0]), [('DeprecationWarning', '__array_wrap__ must accept context and return_scalar arguments (positionally) in the future. (Deprecated NumPy 2.0)')])
+ctx wrapper = (('ctx', [2.0, 4.0, 6.0], 0), [('DeprecationWarning', '__array_wrap__ must accept context and return_scalar arguments (positionally) in the future. (Deprecated NumPy 2.0)')])
+old wrapper reduce = (('old', 6.0), [('DeprecationWarning', '__array_wrap__ must accept context and return_scalar arguments (positionally) in the future. (Deprecated NumPy 2.0)')])
+priority = ('priority', [11.0, 22.0, 33.0])
+bad wrapper ! ValueError no
+out wins = (True, [11.0, 22.0, 33.0])
+subok False = [11.0, 22.0, 33.0]

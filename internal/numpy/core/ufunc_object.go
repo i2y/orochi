@@ -1235,9 +1235,36 @@ func npy_find_array_wrap(ts *vm.ThreadState, inputs []vm.Value, out_wrap, out_wr
 // NPY_SCALAR_PRIORITY is the __array_priority__ of scalars (ndarraytypes.h).
 const NPY_SCALAR_PRIORITY = -1000000.0
 
-// npy_apply_wrap applies the array wrapping to obj (arraywrap.c).
+// NpyUFuncContext is the ufunc call an __array_wrap__ is called for
+// (arraywrap.h).
+type NpyUFuncContext struct {
+	ufunc, in, out vm.Value
+	out_i          int
+}
+
+// _get_wrap_prepare_args returns the inputs and outputs of the call.
+func _get_wrap_prepare_args(ts *vm.ThreadState, context *NpyUFuncContext) vm.Value {
+	if context.out.IsNULL() {
+		return context.in
+	}
+	return vm.PySequence_Concat(ts, context.in, context.out)
+}
+
+// npy_apply_wrap applies the array wrapping to a result array
+// (arraywrap.c).
+//
+// obj is the object (should be an array) to wrap. original_out is
+// NULL/None (both valid) or an object whose wrapping method is always
+// used/preferred: for an `out=` argument we always trigger its own
+// wrapping method. wrap is the array wrap function to call, and
+// wrap_type the type belonging to it: when it matches, wrapping may be
+// short-cut. context is the ufunc context or nil, only used by normal
+// ufunc calls. return_scalar says whether to prefer a scalar return
+// (ignored when original_out is passed, as an `out` argument is never
+// scalar). If force_wrap, the wrap is always called (for subclasses),
+// because the ufunc would have mutated the content.
 func npy_apply_wrap(ts *vm.ThreadState, obj vm.Value, original_out vm.Value,
-	wrap, wrap_type vm.Value, return_scalar, force_wrap bool) vm.Value {
+	wrap, wrap_type vm.Value, context *NpyUFuncContext, return_scalar, force_wrap bool) vm.Value {
 	/* If provided, we prefer the actual out objects wrap: */
 	if !original_out.IsNULL() && !vm.Is(original_out, vm.Py_None) {
 		/*
@@ -1252,13 +1279,22 @@ func npy_apply_wrap(ts *vm.ThreadState, obj vm.Value, original_out vm.Value,
 			wrap = vm.Py_None
 			wrap_type = vm.TypeValue(&PyArray_Type)
 		} else {
-			return notTranslatedValue(ts, "npy_apply_wrap (__array_wrap__ of out)")
+			/* Replace passed wrap/wrap_type (borrowed refs) with new_wrap/type. */
+			var new_wrap vm.Value
+			if PyArray_LookupSpecial_OnInstance(ts,
+				original_out, npy_state(ts).Str.array_wrap, &new_wrap) < 0 {
+				return vm.NULL
+			} else if !new_wrap.IsNULL() {
+				wrap = new_wrap
+				wrap_type = vm.TypeValue(vm.Py_TYPE(original_out))
+			}
 		}
 	}
 
 	/*
-	 * If the result is the same subclass, and there is no wrap or the
-	 * wrap is ndarray's, we can return it directly.
+	 * If the result is the same type as the wrapping (and there is no
+	 * `original_out`, when we should be wrapping `self` probably)
+	 * we can skip wrapping, unless we need the scalar return.
 	 */
 	if !return_scalar && !force_wrap && vm.Is(vm.TypeValue(vm.Py_TYPE(obj)), wrap_type) {
 		return obj
@@ -1266,11 +1302,109 @@ func npy_apply_wrap(ts *vm.ThreadState, obj vm.Value, original_out vm.Value,
 
 	if vm.Is(wrap, vm.Py_None) {
 		if return_scalar {
+			/*
+			 * Use PyArray_Return to convert to scalar when necessary
+			 * (PyArray_Return actually checks for non-arrays).
+			 */
 			return PyArray_Return(ts, vm.ObjectOf[PyArrayObject](obj))
 		}
 		return obj
 	}
-	return notTranslatedValue(ts, "npy_apply_wrap (__array_wrap__)")
+
+	/*
+	 * We have to call array-wrap.  In some branches, input might be non-array.
+	 * (We should try to phase all of these out, though!)
+	 */
+	var py_context vm.Value
+	if context == nil {
+		py_context = vm.Py_None
+	} else {
+		/* Call the method with appropriate context */
+		args_tup := _get_wrap_prepare_args(ts, context)
+		if args_tup.IsNULL() {
+			return vm.NULL
+		}
+		py_context = vm.PyTuple_Pack(context.ufunc, args_tup, vm.PyLong_FromLong(int64(context.out_i)))
+	}
+
+	var arr vm.Value
+	if PyArray_Check(obj) {
+		arr = obj
+	} else {
+		/*
+		 * TODO: Ideally, we never end up in this branch!  But when we use
+		 *       this from Python and NumPy's (current) habit of converting
+		 *       0-d arrays to scalars means that it would be odd to convert
+		 *       back to an array in python when we may not need to wrap.
+		 */
+		arr = PyArray_FromAny(ts, obj, nil, 0, 0, 0, vm.NULL)
+		if arr.IsNULL() {
+			return vm.NULL
+		}
+	}
+
+	rs := vm.Py_False
+	if return_scalar && PyArray_NDIM(asArray(arr)) == 0 {
+		rs = vm.Py_True
+	}
+	res := vm.PyObject_CallFunctionObjArgs(ts, wrap, arr, py_context, rs)
+	if !res.IsNULL() {
+		return res
+	} else if !vm.PyErr_ExceptionMatches(ts, vm.PyExc_TypeError) {
+		return vm.NULL
+	}
+
+	/*
+	 * Retry without passing return_scalar.  If that succeeds give a
+	 * Deprecation warning.
+	 * When context is None, there is no reason to try this, though.
+	 */
+	var err vm.Value
+	if !vm.Is(py_context, vm.Py_None) {
+		err = vm.PyErr_GetRaisedException(ts)
+		res = vm.PyObject_CallFunctionObjArgs(ts, wrap, arr, py_context)
+		if res.IsNULL() {
+			if !vm.PyErr_ExceptionMatches(ts, vm.PyExc_TypeError) {
+				return vm.NULL
+			}
+		}
+	}
+
+	if res.IsNULL() {
+		/*
+		 * Retry without passing context and return_scalar parameters.
+		 * If that succeeds, we give a DeprecationWarning.
+		 */
+		err = vm.PyErr_GetRaisedException(ts)
+		res = vm.PyObject_CallFunctionObjArgs(ts, wrap, arr)
+		if res.IsNULL() {
+			return vm.NULL
+		}
+	}
+
+	/* deprecation_warning: */
+	/* If we reach here, the original error is still stored. */
+	/* Deprecated 2024-01-17, NumPy 2.0 */
+	if vm.PyErr_WarnEx(ts, vm.PyExc_DeprecationWarning,
+		"__array_wrap__ must accept context and return_scalar arguments "+
+			"(positionally) in the future. (Deprecated NumPy 2.0)", 1) < 0 {
+		npy_PyErr_ChainExceptionsCause(ts, err)
+		return vm.NULL
+	}
+	return res
+}
+
+// npy_apply_wrap_simple calls arr_of_subclass.__array_wrap__(towrap), in
+// order to make towrap have the same ndarray subclass as
+// arr_of_subclass. towrap should be a base-class ndarray.
+func npy_apply_wrap_simple(ts *vm.ThreadState, arr_of_subclass, towrap *PyArrayObject) vm.Value {
+	/*
+	 * Same as apply-wrap, but when there is only a single other array we
+	 * can  `original_out` and not worry about passing a useful wrap.
+	 */
+	return npy_apply_wrap(ts,
+		arrayValue(towrap), arrayValue(arr_of_subclass), vm.Py_None, vm.NULL,
+		nil, false, true)
 }
 
 // replace_with_wrapped_result_and_return wraps all outputs and returns
@@ -1288,8 +1422,14 @@ func replace_with_wrapped_result_and_return(ts *vm.ThreadState, ufunc *PyUFuncOb
 		return vm.NULL
 	}
 
+	/* wrap outputs */
+	context := NpyUFuncContext{
+		ufunc: vm.ValueOf(ufunc),
+		in:    full_args.in, out: full_args.out}
+
 	var items []vm.Value
 	for out_i := 0; out_i < ufunc.Nout; out_i++ {
+		context.out_i = out_i
 		var original_out vm.Value
 		if !full_args.out.IsNULL() {
 			original_out = tupItem(full_args.out, out_i)
@@ -1298,7 +1438,7 @@ func replace_with_wrapped_result_and_return(ts *vm.ThreadState, ufunc *PyUFuncOb
 		ret_i := npy_apply_wrap(ts,
 			arrayValue(result_arrays[out_i]), original_out, wrap, wrap_type,
 			/* Always try to return a scalar right now: */
-			PyArray_NDIM(result_arrays[out_i]) == 0 && return_scalar, true)
+			&context, PyArray_NDIM(result_arrays[out_i]) == 0 && return_scalar, true)
 		result_arrays[out_i] = nil
 		if ret_i.IsNULL() {
 			return vm.NULL

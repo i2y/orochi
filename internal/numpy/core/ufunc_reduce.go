@@ -464,7 +464,7 @@ func PyUFunc_GenericReduction(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	}
 
 	/* TODO: Data is mutated, so force_wrap like a normal ufunc call does */
-	return npy_apply_wrap(ts, arrayValue(ret), out_obj, wrap, wrap_type,
+	return npy_apply_wrap(ts, arrayValue(ret), out_obj, wrap, wrap_type, nil,
 		PyArray_NDIM(ret) == 0 && return_scalar, false)
 }
 

@@ -9,8 +9,9 @@
 //   - _global_pytype_to_type_dict is a Go map filled in once per process
 //     (with the static types); in C it is a dict, filled in at import.
 //   - The coercion cache is a Go linked list without C's free list.
-//   - Objects with __array__, __array_interface__ or the buffer protocol
-//     (_array_from_array_like) are not translated yet.
+//   - _array_from_array_like and PyArray_FromArrayAttr_int of ctors.c
+//     are here; objects with __array_struct__, __array_interface__ or the
+//     buffer protocol are not translated yet (they raise).
 
 package core
 
@@ -414,13 +415,23 @@ func PyArray_DiscoverDTypeAndShape_Recursive(ts *vm.ThreadState, obj vm.Value, c
 	if PyArray_Check(obj) {
 		arr = asArray(obj)
 	} else {
-		arrv := _array_from_array_like(ts, obj, nil, false, copyMode)
+		var requested_descr *PyArray_Descr
+		if *flags&DESCRIPTOR_WAS_SET != 0 {
+			/* __array__ may be passed the requested descriptor if provided */
+			requested_descr = *out_descr
+		}
+		was_copied_by__array__ := 0
+		arrv := _array_from_array_like(ts, obj,
+			requested_descr, false, copyMode, &was_copied_by__array__)
 		if arrv.IsNULL() {
 			return -1
 		} else if vm.Is(arrv, vm.Py_NotImplemented) {
 			arr = nil
 		} else {
 			arr = asArray(arrv)
+		}
+		if was_copied_by__array__ == 1 {
+			*flags |= COPY_WAS_CREATED_BY__ARRAY__
 		}
 	}
 	if arr != nil {
@@ -751,17 +762,24 @@ func npy_cast_raw_scalar_item(ts *vm.ThreadState, from_descr *PyArray_Descr, fro
 	return notTranslated(ts, "npy_cast_raw_scalar_item (PyArray_GetDTypeTransferFunction)")
 }
 
-// _array_from_array_like converts objects with __array__,
-// __array_interface__, __array_struct__ or the buffer protocol (ctors.c).
-func _array_from_array_like(ts *vm.ThreadState, op vm.Value, requested_dtype *PyArray_Descr,
-	writeable bool, copyMode int) vm.Value {
-	// orochi: the protocols are not translated yet. The objects the slice
-	// meets (lists, tuples, scalars) have none of them; an object that has
-	// one raises instead of being treated as a scalar or a sequence.
+// _array_from_array_like checks for the buffer protocol,
+// __array_struct__, __array_interface__ and __array__, and converts op
+// with the first it has (ctors.c). It returns the array, NotImplemented
+// if op is not array-like, or NULL with an error set.
+func _array_from_array_like(ts *vm.ThreadState, op vm.Value,
+	requested_dtype *PyArray_Descr, writeable bool,
+	copy int, was_copied_by__array__ *int) vm.Value {
+	/*
+	 * If op supports the PEP 3118 buffer interface.
+	 * We skip bytes and unicode since they are considered scalars. Unicode
+	 * would fail but bytes would be incorrectly converted to a uint8 array.
+	 */
+	// orochi: _array_from_buffer_3118, PyArray_FromStructInterface and
+	// PyArray_FromInterface are not translated yet; they raise.
 	if vm.PyObject_CheckBuffer(op) && !vm.PyBytes_Check(op) && !vm.PyUnicode_Check(op) {
 		return notTranslatedValue(ts, "_array_from_buffer_3118")
 	}
-	for _, name := range []string{"__array_struct__", "__array_interface__", "__array__"} {
+	for _, name := range []string{"__array_struct__", "__array_interface__"} {
 		if vm.PyObject_HasAttrWithError(ts, op, vm.ValueOf(vm.PyUnicode_InternFromString(ts, name))) == 1 {
 			return notTranslatedValue(ts, "_array_from_array_like ("+name+")")
 		}
@@ -769,7 +787,162 @@ func _array_from_array_like(ts *vm.ThreadState, op vm.Value, requested_dtype *Py
 	if vm.PyErr_Occurred(ts) != nil {
 		return vm.NULL
 	}
+
+	tmp := PyArray_FromArrayAttr_int(ts, op, requested_dtype, copy, was_copied_by__array__)
+	if tmp.IsNULL() {
+		return vm.NULL
+	}
+
+	if !vm.Is(tmp, vm.Py_NotImplemented) {
+		if writeable &&
+			PyArray_FailUnlessWriteable(ts, asArray(tmp),
+				"array interface object") < 0 {
+			return vm.NULL
+		}
+		return tmp
+	}
+
 	return vm.Py_NotImplemented
+}
+
+// check_or_clear_and_warn_error_if_due_to_copy_kwarg checks whether the
+// error of a call of __array__ came from passing copy=, and if so clears
+// it and warns (ctors.c). It returns -1 if the error is still set (or a
+// new one is), 0 if it was cleared.
+func check_or_clear_and_warn_error_if_due_to_copy_kwarg(ts *vm.ThreadState, kwnames *vm.TupleObject) int {
+	if kwnames == nil {
+		return -1 /* didn't pass kwnames, can't possibly be the reason */
+	}
+	if !vm.PyErr_ExceptionMatches(ts, vm.PyExc_TypeError) {
+		return -1
+	}
+
+	/*
+	 * In most cases, if we fail, we assume the error was unrelated to the
+	 * copy kwarg and simply restore the original one.
+	 */
+	exc := vm.PyErr_GetRaisedException(ts)
+	str_value := vm.PyObject_Str(ts, exc)
+	if str_value.IsNULL() {
+		vm.PyErr_SetRaisedException(ts, exc)
+		return -1
+	}
+	copy_kwarg_unsupported := vm.PyUnicode_Contains(ts,
+		str_value, npy_state(ts).Str.array_err_msg_substr)
+	if copy_kwarg_unsupported == -1 {
+		vm.PyErr_SetRaisedException(ts, exc)
+		return -1
+	}
+	if copy_kwarg_unsupported != 0 {
+		/*
+		 * TODO: As of now NumPy 2.0, the this warning is only triggered with
+		 *       `copy=False` allowing downstream to not notice it.
+		 */
+		if vm.PyErr_WarnEx(ts, vm.PyExc_DeprecationWarning,
+			"__array__ implementation doesn't accept a copy keyword, "+
+				"so passing copy=False failed. __array__ must implement "+
+				"'dtype' and 'copy' keyword arguments. "+
+				"To learn more, see the migration guide "+
+				"https://numpy.org/devdocs/numpy_2_0_migration_guide.html"+
+				"#adapting-to-changes-in-the-copy-keyword", 1) < 0 {
+			return -1
+		}
+		return 0
+	}
+
+	vm.PyErr_SetRaisedException(ts, exc)
+	return -1
+}
+
+// PyArray_FromArrayAttr_int checks for an __array__ attribute and calls
+// it when it exists (ctors.c).
+//
+// For copy == -1 it passes `op.__array__(copy=None)`, for copy == 0,
+// `op.__array__(copy=False)`, and for copy == 1, `op.__array__(copy=True)`.
+// was_copied_by__array__ is set to 1 if it can be assumed that a copy was
+// made by the implementor. It returns NotImplemented if `__array__` is not
+// defined or a NumPy array (or subclass), NULL on error.
+func PyArray_FromArrayAttr_int(ts *vm.ThreadState, op vm.Value, descr *PyArray_Descr, copy int,
+	was_copied_by__array__ *int) vm.Value {
+	var array_meth vm.Value
+
+	if PyArray_LookupSpecial_OnInstance(ts,
+		op, npy_state(ts).Str.array, &array_meth) < 0 {
+		return vm.NULL
+	} else if array_meth.IsNULL() {
+		return vm.Py_NotImplemented
+	}
+
+	if vm.PyType_Check(op) && vm.PyObject_HasAttrWithError(ts, array_meth,
+		vm.ValueOf(vm.PyUnicode_InternFromString(ts, "__get__"))) == 1 {
+		/*
+		 * If the input is a class `array_meth` may be a property-like object.
+		 * This cannot be interpreted as an array (called), but is a valid.
+		 * Trying `array_meth.__call__()` on this should not be useful.
+		 * (Needed due to the lookup being on the instance rather than type)
+		 */
+		return vm.Py_NotImplemented
+	}
+
+	var arguments []vm.Value
+	var kwnames *vm.TupleObject
+
+	if descr != nil {
+		arguments = append(arguments, descrValue(descr))
+	}
+	nargs := len(arguments)
+
+	/*
+	 * Only if the value of `copy` isn't the default one, we try to pass it
+	 * along; for backwards compatibility we then retry if it fails because the
+	 * signature of the __array__ method being called does not have `copy`.
+	 */
+	if copy != -1 {
+		kwnames = vm.ObjectOf[vm.TupleObject](npy_state(ts).Pydata.kwnames_is_copy)
+		if copy == 1 {
+			arguments = append(arguments, vm.Py_True)
+		} else {
+			arguments = append(arguments, vm.Py_False)
+		}
+	}
+
+	must_copy_but_copy_kwarg_unimplemented := false
+	new := vm.PyObject_Vectorcall(ts, array_meth, arguments, kwnames)
+	if new.IsNULL() {
+		if check_or_clear_and_warn_error_if_due_to_copy_kwarg(ts, kwnames) < 0 {
+			/* Error was not cleared (or a new error set) */
+			return vm.NULL
+		}
+		if copy == 0 {
+			/* Cannot possibly avoid a copy, so error out. */
+			vm.PyErr_SetString(ts, vm.PyExc_ValueError, npy_no_copy_err_msg)
+			return vm.NULL
+		}
+		/*
+		 * The error seems to have been due to passing copy.  We try to see
+		 * more precisely what the message is and may try again.
+		 */
+		must_copy_but_copy_kwarg_unimplemented = true
+		new = vm.PyObject_Vectorcall(ts, array_meth, arguments[:nargs], nil)
+		if new.IsNULL() {
+			return vm.NULL
+		}
+	}
+
+	if !PyArray_Check(new) {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError,
+			"object __array__ method not "+
+				"producing an array")
+		return vm.NULL
+	}
+	/* TODO: Remove was_copied_by__array__ argument */
+	if was_copied_by__array__ != nil && copy == 1 &&
+		!must_copy_but_copy_kwarg_unimplemented {
+		/* We can assume that a copy was made */
+		*was_copied_by__array__ = 1
+	}
+
+	return new
 }
 
 // PyArray_AdaptDescriptorToArray adapts descr (or dtype's default

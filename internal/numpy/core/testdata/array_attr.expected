@@ -1,0 +1,14 @@
+array = (([1.0, 2.0, 3.0], '<f8', (3,)), [(None, True)])
+array copy False = (([1.0, 2.0, 3.0], '<f8', (3,)), [(None, False)])
+array copy None = (([1.0, 2.0, 3.0], '<f8', (3,)), [(None, None)])
+array dtype = (([1.0, 2.0, 3.0], '<f8', (3,)), [('<f8', True)])
+array copy True is = (True, [(None, True)])
+in a list = (([[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]], '<f8', (2, 3)), [(None, None), (None, None)])
+no copy kw = ((([1.0, 2.0, 3.0], '<f8', (3,)), [('nocopy', None)]), [('DeprecationWarning', "__array__ implementation doesn't accept a copy keyword, so passing copy=False failed. __array__ must implement 'dtype' and 'copy' keyword arguments. To learn more, see the migration guide https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword")])
+no copy kw copy False ! ValueError Unable to avoid copy while creating an array as requested.
+If using `np.array(obj, copy=False)` replace it with `np.asarray(obj)` to allow a copy when needed (no behavior change in NumPy 1.x).
+For more details, see https://numpy.org/devdocs/numpy_2_0_migration_guide.html#adapting-to-changes-in-the-copy-keyword.
+no copy kw copy None = (([1.0, 2.0, 3.0], '<f8', (3,)), [('nocopy', None)])
+not an array ! ValueError object __array__ method not producing an array
+raises ! RuntimeError boom
+ufunc = (([2.0, 3.0, 4.0], '<f8', (3,)), [(None, None)])
