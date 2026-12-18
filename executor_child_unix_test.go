@@ -514,9 +514,11 @@ func TestChildHardKill(t *testing.T) {
 func TestChildCrash(t *testing.T) {
 	e := newChildExecutor(t, ExecOptions{NoSandbox: true})
 	for _, c := range []struct{ code, text string }{
-		{"import os\nprint('lost')\nos.kill(os.getpid(), 9)", "signal: killed"},
+		// A signal is delivered when the kernel and Go's runtime get to it, so
+		// the code waits for it: the process ends during the Execute.
+		{"import os, time\nprint('lost')\nos.kill(os.getpid(), 9)\ntime.sleep(60)", "signal: killed"},
 		{"import os\nos._exit(3)", "exit status 3"},
-		{"import os, signal\nos.kill(os.getpid(), signal.SIGABRT)", "SIGABRT"},
+		{"import os, signal, time\nos.kill(os.getpid(), signal.SIGABRT)\ntime.sleep(60)", "SIGABRT"},
 		{"import os, sys\nos.write(2, b'last words\\n')\nos._exit(4)", "last words"},
 	} {
 		execute(t, e, "x = 1")
@@ -534,7 +536,7 @@ func TestChildCrash(t *testing.T) {
 	// The child that ends between two Executes: the next Execute reports the
 	// loss, without running its code, and the one after runs.
 	execute(t, e, "import threading, os, signal\nthreading.Timer(0.1, lambda: os.kill(os.getpid(), signal.SIGKILL)).start()")
-	time.Sleep(600 * time.Millisecond)
+	waitChildEnd(t, e)
 	res := execute(t, e, "print('not run')")
 	if res.Stop != StopCrash || !res.SessionLost || res.Stdout != "" || !strings.Contains(res.Hint, "was not run") {
 		t.Errorf("%s", resultJSON(res))
@@ -544,12 +546,23 @@ func TestChildCrash(t *testing.T) {
 	}
 	// Modules reports the same loss as an error, and the next call starts anew.
 	execute(t, e, "import threading, os, signal\nthreading.Timer(0.1, lambda: os.kill(os.getpid(), signal.SIGKILL)).start()")
-	time.Sleep(600 * time.Millisecond)
+	waitChildEnd(t, e)
 	if _, err := e.Modules(context.Background()); err == nil || !strings.Contains(err.Error(), "signal: killed") {
 		t.Errorf("Modules of a lost child: %v", err)
 	}
 	if names, err := e.Modules(context.Background()); err != nil || len(names) < 100 {
 		t.Errorf("Modules after the loss: %d names, %v", len(names), err)
+	}
+}
+
+// waitChildEnd waits for the output of the session's child to end, as it
+// does when the child's code has killed it between two Executes.
+func waitChildEnd(t *testing.T, e *Executor) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !e.child.isDone(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child did not end")
+		}
 	}
 }
 
