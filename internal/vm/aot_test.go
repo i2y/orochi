@@ -920,9 +920,9 @@ for n in [0, 1, 5, 500, -3, m, M]:
 
 // TestAOTEntries checks which calls run compiled code: a call site
 // (CALL_PY_AOT; the first call in the driver's loop, the next ones in
-// evalFast) and a call from Go (_PyFunction_Vectorcall), and not the calls
-// that the interpreter makes itself: with f(*args) (CALL_FUNCTION_EX) and
-// with keywords.
+// evalFast), a call with f(*args) (CALL_FUNCTION_EX) and a call from Go
+// (_PyFunction_Vectorcall), and not the calls with keywords, which the
+// interpreter binds itself.
 func TestAOTEntries(t *testing.T) {
 	_, c := aotCompare(t, `
 def site(a, b):
@@ -932,8 +932,8 @@ print(next(map(aotmod.idiv, [7], [2])))
 print(aotmod.idiv(*(7, 2)), aotmod.idiv(7, b=2), aotmod.idiv(a=7, b=2))
 print(list(map(aotmod.iadd, [1, 2, 3], [4, 5, 6])))
 `)
-	if c.entries[aotIdivIdx] != 4 || c.entries[aotIaddIdx] != 3 {
-		t.Errorf("compiled idiv ran %d times, want 4; compiled iadd %d times, want 3", c.entries[aotIdivIdx], c.entries[aotIaddIdx])
+	if c.entries[aotIdivIdx] != 5 || c.entries[aotIaddIdx] != 3 {
+		t.Errorf("compiled idiv ran %d times, want 5; compiled iadd %d times, want 3", c.entries[aotIdivIdx], c.entries[aotIaddIdx])
 	}
 }
 

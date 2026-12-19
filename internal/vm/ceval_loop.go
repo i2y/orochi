@@ -2129,6 +2129,16 @@ resume:
 						if kwnames == nil {
 							code := fn.funcCode
 							if positional == code.coArgcount && code.coSimpleCall {
+								if code.coAOT != nil {
+									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
+										if res.IsNULL() {
+											goto fail
+										}
+										regs[in.A] = res
+										pc++
+										continue
+									}
+								}
 								var simpleFrame *_PyInterpreterFrame
 								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
 									if fchunk := ts.framestack; fchunk != nil {
@@ -2548,6 +2558,17 @@ resume:
 						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
+							code := pyfn.funcCode
+							if positional == code.coArgcount && code.coSimpleCall && code.coAOT != nil {
+								if res, entered := aotEnterGeneric(ts, frame, pc, pyfn, args); entered {
+									if res.IsNULL() {
+										goto fail
+									}
+									regs[in.A] = res
+									pc++
+									continue
+								}
+							}
 							if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, pyfn, args, positional, frame); ok {
 								newFrame = simpleFrame
 							}

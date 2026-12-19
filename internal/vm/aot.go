@@ -411,6 +411,27 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 	return nativeCallHit
 }
 
+// aotEnterGeneric is the entry of compiled code from the interpreter's
+// generic CALL and CALL_FUNCTION_EX paths, at pc of frame: the same entry
+// guards and C recursion count as CALL_PY_AOT's. fn's code is compiled and
+// the call is a simple positional one. entered is false when an entry guard
+// fails: nothing of the call happened, and the interpreter pushes its frame
+// as before.
+func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFunctionObject, args []Value) (res Value, entered bool) {
+	code := fn.funcCode
+	// The compiled count of the C recursion is one more than the
+	// interpreter's (see the top of the file).
+	ts.cRecursionRemaining++
+	if !aotEntryGuards(ts, code.coAOT, args) {
+		ts.cRecursionRemaining--
+		return NULL, false
+	}
+	frame.instrPtr = pc
+	res = code.coAOT.Entry(ts, fn, args)
+	ts.cRecursionRemaining--
+	return res, true
+}
+
 // aotVectorcall is the call of fn, whose code is compiled, from Go
 // (_PyFunction_Vectorcall) with the positional arguments args. ok is false
 // when an entry guard fails: the interpreter makes the call.
