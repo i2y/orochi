@@ -31,6 +31,10 @@ const (
 	// childWaitDelay bounds the wait for the standard error of a child that
 	// has ended, which a subprocess of its code may hold open.
 	childWaitDelay = time.Second
+	// childCancelReply is the time that the child waits for the host's
+	// answer to a tool call that its code stopped waiting for (see
+	// childServer.callTool).
+	childCancelReply = time.Second
 )
 
 // childConfig is what a session of the ChildProcess backend is made from,
@@ -41,6 +45,7 @@ type childConfig struct {
 	initLine  []byte // the init message, with its newline
 	tools     map[string]*Tool
 	limits    Limits // normalized
+	gate      *toolGate
 	grace     time.Duration
 	killGrace time.Duration
 	lineCap   int
@@ -79,13 +84,17 @@ func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleNam
 			c.env = append(c.env, name+"="+v)
 		}
 	}
+	// The host's gate limits the calls, which run in the host: the child's
+	// Executor has none of its own.
+	childLimits := limits
+	childLimits.MaxConcurrentToolCalls = -1
 	init := &childInit{
 		Path:        toBstrs(opts.Path),
 		Env:         toBstrs(opts.Env),
 		Args:        toBstrs(opts.Args),
 		Stdin:       bstr(opts.Stdin),
 		ToolModule:  bstr(moduleName),
-		Limits:      limits,
+		Limits:      childLimits,
 		CancelGrace: opts.CancelGrace,
 		MemoryLimit: opts.MemoryLimit,
 	}
@@ -344,6 +353,21 @@ func (s *childSession) toolCall(m *childMsg) bool {
 		s.calls[m.Call] = cancel
 	}
 	s.mu.Unlock()
+	// The keys are made here, and the call enters the gate, in the order in
+	// which the child made its calls.
+	var gc *gateCall
+	if refusal == "" {
+		keys, err := toolKeys(tool, string(m.Args))
+		if err != nil {
+			refusal = err.Error()
+			s.mu.Lock()
+			delete(s.calls, m.Call)
+			s.mu.Unlock()
+			cancel()
+		} else {
+			gc = s.cfg.gate.enter(tool, keys, x.ctx)
+		}
+	}
 	if refusal != "" {
 		s.send(&childMsg{Type: "tool_result", Call: m.Call, Failed: true, Error: bstr(refusal)})
 		return true
@@ -351,7 +375,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	s.toolWG.Add(1)
 	go func() {
 		defer s.toolWG.Done()
-		out, err := tool.Call(ctx, string(m.Args))
+		out, err := s.cfg.gate.run(ctx, tool, gc, string(m.Args))
 		cancel()
 		s.mu.Lock()
 		delete(s.calls, m.Call)

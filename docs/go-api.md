@@ -23,7 +23,6 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   `concurrent.interpreters` works without it.
 - `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
   a Go program can drive.
-- The limits of concurrent and conflicting tool calls of `Executor`.
 
 ## Constraints
 
@@ -731,20 +730,29 @@ The options (`ExecOptions`):
 - **The tools** (`Tools`, in the module `ToolModule`, `tools` by default): Go functions that the
   code calls with keyword arguments, or with the positional ones that `Params` names, or with one
   dict. The arguments go to `Call` as the JSON object that `json.dumps` makes of them (a value it
-  cannot encode is the code's `TypeError`), and the result comes back as `json.loads` reads it,
-  or as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`,
-  with the error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the
-  limits end: it should return then, as Go code cannot be interrupted. A tool can be called only
-  while an Execute runs; a thread that calls it between Executes gets `ToolError`.
+  cannot encode is the code's `TypeError`), and the result comes back as `json.loads` reads it, or
+  as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`, with
+  the error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the limits
+  end: it should return then, as Go code cannot be interrupted. A tool can be called only while an
+  Execute runs; a thread that calls it between Executes gets `ToolError`. `MaxConcurrent` limits
+  the calls of a tool at once. `Mutating` and `Keys` keep conflicting calls apart: `Keys` names,
+  from the call's JSON arguments, the state that the call touches, and a call of a mutating tool
+  runs alone among the calls that share a key with it, while the calls of tools that are not
+  mutating share keys, as reads do (a nil `Keys` is every key; an error of `Keys` is the code's
+  `ToolError`, and the tool is not called). The calls wait in the order that the code made them,
+  so that a stream of reads does not starve a write. A call that waits when the Execute ends is
+  not made: the code gets `ToolError`, and the `Result` stops as the end of the Execute says. Both
+  backends have the same limits, applied in the host.
 - **The limits of each Execute** (`Limits`; a zero field is its default): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
   budget of "Cancellation and budgets"; none by default), `MaxOutput` (the bytes of stdout and
   stderr together that the `Result` keeps, 1 MiB; the rest is dropped and counted, and the code
-  goes on; it bounds `Value` too), `MaxToolCalls` (1,000) and `MaxResultSize` (the bytes of all
-  the output and of the results of the tools, kept or not, 64 MiB). A limit stops the code as the
-  `ctx` of a Run does: `KeyboardInterrupt`, with `CancelGrace` for its handlers. The call past
-  `MaxToolCalls` is refused with `ToolError` as well. A session has no totals: the host adds up
-  the `Result`s if it wants a budget for the whole session.
+  goes on; it bounds `Value` too), `MaxToolCalls` (1,000), `MaxConcurrentToolCalls` (the tool
+  calls that run at once, 16; the others wait without the GIL; negative for no limit) and
+  `MaxResultSize` (the bytes of all the output and of the results of the tools, kept or not, 64
+  MiB). A limit stops the code as the `ctx` of a Run does: `KeyboardInterrupt`, with `CancelGrace`
+  for its handlers. The call past `MaxToolCalls` is refused with `ToolError` as well. A session
+  has no totals: the host adds up the `Result`s if it wants a budget for the whole session.
 - **The backend.** `Backend` selects where the code runs: `InProcess`, the zero value, in an
   interpreter of the host's process, or `ChildProcess`, in a child process of its own, with the
   same API and the same `Result` (see "The ChildProcess backend" below).

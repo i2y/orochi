@@ -317,14 +317,31 @@ func (c *childServer) callTool(ctx context.Context, name, args string) (string, 
 	}
 	select {
 	case m := <-ch:
-		if m.Failed {
-			return "", errors.New(string(m.Error))
-		}
-		return string(m.Out), nil
+		return callResult(m)
 	case <-ctx.Done():
-		c.write(&childMsg{Type: "tool_cancel", Call: id})
+	}
+	// The code stops waiting. The host answers a call that still waits at
+	// its gate at once, with the error that says it was not run, and a call
+	// that runs when its tool returns, which should be soon: the call's
+	// context is the Execute's. The answer is the error that the code gets,
+	// as in process; a tool that does not return is not waited for.
+	c.write(&childMsg{Type: "tool_cancel", Call: id})
+	timer := time.NewTimer(childCancelReply)
+	defer timer.Stop()
+	select {
+	case m := <-ch:
+		return callResult(m)
+	case <-timer.C:
 		return "", ctx.Err()
 	}
+}
+
+// callResult is the result of a call of a tool from the host's answer.
+func callResult(m *childMsg) (string, error) {
+	if m.Failed {
+		return "", errors.New(string(m.Error))
+	}
+	return string(m.Out), nil
 }
 
 // shutdown ends the child when the host's input ends: the requests are

@@ -33,6 +33,9 @@ import (
 //	tool_result     host to child, answers tool_call: Call and Out, or Failed
 //	                with Error, the text of the tool's error.
 //	tool_cancel     child to host: the code stopped waiting for the call Call.
+//	                The host still answers it with a tool_result (at once, for a
+//	                call that waited for the gate of the Executor and did not
+//	                run), which the child waits for, for a second at most.
 //	modules         host to child: ID, Deadline and Cancelled, as execute.
 //	modules_result  child to host: ID and Names, or Failed with Error.
 //	close           host to child: close the Executor and exit.

@@ -115,7 +115,10 @@ A run that raised an exception has an `exception` object, with its `type`, `mess
 | `MaxSteps` | none | The code is interrupted: `steps`. |
 | `MaxOutput` | 1 MiB | Further output is dropped and counted in `output_dropped`; the code goes on. |
 | `MaxToolCalls` | 1000 | The call fails with `ToolError`, and the code is interrupted: `tool_calls`. |
+| `MaxConcurrentToolCalls` | 16 | The call waits, without the GIL, until another ends (negative for no limit). |
 | `MaxResultSize` | 64 MiB | The code is interrupted: `result_size`. |
+
+A `Tool` can also set `MaxConcurrent` (the calls of that tool at once), and declare what its calls touch: `Mutating` and `Keys` keep a call that changes some state (a write) apart from the calls that touch the same keys, while calls that only read run together. The calls wait in the order that the code made them, so that a write is not starved by a stream of reads. A call that waits when the run ends is not made, and the code gets `ToolError`.
 
 ## Packages that are not there
 

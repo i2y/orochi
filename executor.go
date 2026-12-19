@@ -44,6 +44,9 @@ const (
 	DefaultMaxOutput     = 1 << 20
 	DefaultMaxToolCalls  = 1000
 	DefaultMaxResultSize = 64 << 20
+	// DefaultMaxConcurrentToolCalls is the zero value of
+	// Limits.MaxConcurrentToolCalls.
+	DefaultMaxConcurrentToolCalls = 16
 )
 
 // Limits are the budgets of each Execute of an Executor. The zero value of
@@ -70,6 +73,12 @@ type Limits struct {
 	// and the Result says StopToolCalls. Zero is DefaultMaxToolCalls; a
 	// negative value is no limit.
 	MaxToolCalls int
+	// MaxConcurrentToolCalls is the number of tool calls that may run at
+	// once, from the threads of the code: a call past it waits, without
+	// the GIL, until another ends. Calls that outlive their Execute count
+	// until they return. Zero is DefaultMaxConcurrentToolCalls; a negative
+	// value is no limit.
+	MaxConcurrentToolCalls int
 	// MaxResultSize is the size in bytes of what an Execute may produce:
 	// what its code writes to stdout and stderr, kept or dropped, and the
 	// results of its tool calls. Past it, the code is interrupted and the
@@ -101,6 +110,26 @@ type Tool struct {
 	// Call runs without the GIL, so the code's other threads run meanwhile,
 	// and calls from several of the code's threads may run at once.
 	Call func(ctx context.Context, args string) (string, error)
+	// MaxConcurrent is the number of calls of the tool that may run at
+	// once; zero is no limit of the tool's own, under
+	// Limits.MaxConcurrentToolCalls.
+	MaxConcurrent int
+	// Mutating says that the tool changes the state that its calls touch
+	// (see Keys), as a write does. A call of a mutating tool runs alone
+	// among the calls that touch any of its keys; calls of tools that are
+	// not mutating touch them together, as reads do.
+	Mutating bool
+	// Keys names the state that a call touches, from its arguments (the
+	// JSON object that Call gets): for example "file:" and a path. Two
+	// calls conflict when one of them is of a mutating tool and they share
+	// a key. A nil Keys is every key: its calls conflict with every call of
+	// a mutating tool that touches a key, and, when the tool is mutating,
+	// with every call that touches a key. An empty result is no key. An
+	// error of Keys is raised in the code as ToolError, and the tool is not
+	// called. Keys should return at once, without I/O: with ChildProcess the
+	// host calls it in the loop that reads the child's messages, so that the
+	// calls keep their order.
+	Keys func(args string) ([]string, error)
 }
 
 // ExecOptions configures an Executor or RunCode.
@@ -306,6 +335,9 @@ type Executor struct {
 	cancelSession context.CancelFunc
 
 	sink *outputSink
+	// gate limits the tool calls that run at once and keeps the conflicting
+	// ones apart, for both backends.
+	gate *toolGate
 	// cur is the Execute that runs, or nil.
 	cur atomic.Pointer[execution]
 
@@ -405,11 +437,13 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 		grace:      cancelGrace(opts.CancelGrace),
 		path:       append([]string{}, opts.Path...),
 		toolModule: moduleName,
+		gate:       newToolGate(limits.MaxConcurrentToolCalls),
 	}
 	if opts.Backend == ChildProcess {
 		if e.cfg, err = newChildConfig(opts, limits, sandbox, moduleName); err != nil {
 			return nil, err
 		}
+		e.cfg.gate = e.gate
 		if e.child, err = e.cfg.start(); err != nil {
 			return nil, err
 		}
@@ -472,6 +506,9 @@ func checkTools(tools []Tool) error {
 			return fmt.Errorf("orochi: tool name %q is taken", tool.Name)
 		}
 		taken[tool.Name] = true
+		if tool.MaxConcurrent < 0 {
+			return fmt.Errorf("orochi: negative MaxConcurrent %d of tool %q", tool.MaxConcurrent, tool.Name)
+		}
 		for _, p := range tool.Params {
 			if !isIdentifier(p) {
 				return fmt.Errorf("orochi: parameter %q of tool %q is not a Python identifier", p, tool.Name)
@@ -1141,7 +1178,7 @@ func (e *Executor) callTool(t *Thread, tool *Tool, args Args) (Object, error) {
 	var out string
 	var callErr error
 	t.Detach(func() {
-		out, callErr = tool.Call(x.ctx, argsJSON)
+		out, callErr = e.gatedCall(x.ctx, tool, argsJSON)
 	})
 	x.toolCallsMade.Add(1)
 	if callErr != nil {
@@ -1158,6 +1195,17 @@ func (e *Executor) callTool(t *Thread, tool *Tool, args Args) (Object, error) {
 		return Object{}, err
 	}
 	return value, nil
+}
+
+// gatedCall runs a call of tool with the JSON arguments args through the
+// gate, without the GIL. The error is the one that the code gets as
+// ToolError.
+func (e *Executor) gatedCall(ctx context.Context, tool *Tool, args string) (string, error) {
+	keys, err := toolKeys(tool, args)
+	if err != nil {
+		return "", err
+	}
+	return e.gate.run(ctx, tool, e.gate.enter(tool, keys, ctx), args)
 }
 
 // toolArgs makes the JSON object of the arguments of a call of tool.
@@ -1231,6 +1279,9 @@ func normalizeLimits(l Limits) (Limits, error) {
 	}
 	if l.MaxToolCalls == 0 {
 		l.MaxToolCalls = DefaultMaxToolCalls
+	}
+	if l.MaxConcurrentToolCalls == 0 {
+		l.MaxConcurrentToolCalls = DefaultMaxConcurrentToolCalls
 	}
 	if l.MaxResultSize == 0 {
 		l.MaxResultSize = DefaultMaxResultSize
