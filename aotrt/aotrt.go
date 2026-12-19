@@ -188,16 +188,21 @@ func CanCall(ts *Thread) bool { return vm.AOTCanCall(ts) }
 // Monitoring reports whether monitoring is on, which a callee can turn on.
 func Monitoring(ts *Thread) bool { return vm.AOTMonitoring(ts) }
 
-// Breaker reports whether a loop's back edge is to stop.
+// Breaker reports whether the eval breaker is set, which the entry and a
+// loop's back edge check.
 func Breaker(ts *Thread) bool { return vm.AOTBreaker(ts) }
+
+// NoEntry reports whether monitoring or a step budget is on, which a callee
+// or pending work can turn on, and at which compiled code stops.
+func NoEntry(ts *Thread) bool { return vm.AOTNoEntry(ts) }
 
 // Pending reports whether the check after a call of a builtin function has
 // work to do, which HandlePending does.
 func Pending(ts *Thread) bool { return vm.AOTPending(ts) }
 
-// HandlePending does the work of the check after the call at pc of a
-// builtin function, whose result is written. It reports false when it
-// raised.
+// HandlePending does the pending work of the check at pc (the entry, a back
+// edge, or the call of a builtin function, whose result is written), with
+// the frame's registers written. It reports false when it raised.
 func HandlePending(ts *Thread, f *Frame, pc int) bool { return vm.AOTHandlePending(ts, f, pc) }
 
 // Callee returns the function v when its code is compiled to fn, and nil
@@ -258,6 +263,26 @@ func AsFloat(v Value) (float64, bool) { return vm.AOTAsFloat(v) }
 
 // AsBool returns the bool that v is and whether v is True or False.
 func AsBool(v Value) (bool, bool) { return vm.AOTAsBool(v) }
+
+// SameInt reports whether v is an int, as AsInt takes it, of the value x:
+// a local that pending work left as the compiled code holds it.
+func SameInt(v Value, x int64) bool {
+	n, ok := vm.AOTAsInt(v)
+	return ok && n == x
+}
+
+// SameFloat reports whether v is a float of the bits of x (a NaN of the
+// same payload, a zero of the same sign).
+func SameFloat(v Value, x float64) bool {
+	y, ok := vm.AOTAsFloat(v)
+	return ok && math.Float64bits(y) == math.Float64bits(x)
+}
+
+// SameBool reports whether v is the bool b.
+func SameBool(v Value, b bool) bool {
+	y, ok := vm.AOTAsBool(v)
+	return ok && y == b
+}
 
 // Local returns register i of f, which a call may have changed when f has a
 // frame object (HasFrameObject).

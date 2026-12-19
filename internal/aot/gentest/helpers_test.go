@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -40,7 +39,7 @@ func TestMain(m *testing.M) {
 	// passed (no -run filter; on Windows TestStopsSignals, the only test
 	// of StopCallLocals, is skipped).
 	if code == 0 && flag.Lookup("test.run").Value.String() == "" && runtime.GOOS != "windows" {
-		for k := aot.StopUnbound; k <= aot.StopCallPending; k++ {
+		for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
 			if !fired[k] {
 				fmt.Fprintf(os.Stderr, "FAIL: no compiled run of the tests stopped with %s\n", k)
 				code = 1
@@ -80,6 +79,7 @@ type counts struct {
 	entries, stops, unwinds []int64
 	stopsAt, aftersAt       [][]int64
 	kinds                   [][]int64 // by function and aot.StopKind
+	pendingAt               [][]int64 // the pending work done in place
 	names                   []string
 }
 
@@ -89,13 +89,13 @@ func snapshot() counts {
 	c := newCounts(n, compiled.Names())
 	for i, x := range s {
 		c.entries[i], c.stops[i], c.unwinds[i] = x.Entries, x.Stops, x.Unwinds
-		c.stopsAt[i], c.aftersAt[i], c.kinds[i] = x.StopsAt, x.AftersAt, x.Kinds
+		c.stopsAt[i], c.aftersAt[i], c.kinds[i], c.pendingAt[i] = x.StopsAt, x.AftersAt, x.Kinds, x.PendingAt
 	}
 	return c
 }
 
 func newCounts(n int, names []string) counts {
-	return counts{make([]int64, n), make([]int64, n), make([]int64, n), make([][]int64, n), make([][]int64, n), make([][]int64, n), names}
+	return counts{make([]int64, n), make([]int64, n), make([]int64, n), make([][]int64, n), make([][]int64, n), make([][]int64, n), make([][]int64, n), names}
 }
 
 // fired are the stop kinds that the compiled runs of the tests counted, in
@@ -173,23 +173,6 @@ func runIn(dir, prog string) string {
 	}
 	out := stdout.String() + "-- stderr\n" + stderr.String() + "-- exit status " + strconv.Itoa(status) + "\n"
 	return strings.ReplaceAll(out, dir, "<dir>")
-}
-
-// withoutCollections turns Go's collector off for the rest of the test,
-// after a collection. A collection of Go's that ends during a run leaves the
-// interpreter work to do at its next check of the eval breaker: the sweep of
-// stale references in frames (_PY_FRAME_SWEEP_BIT), and the collection that
-// the cleanup of an object with weak references schedules (_Py_ScheduleGC).
-// Compiled code leaves that work to the interpreter where the interpreter
-// would do it, as at a call of a compiled function (StopCallee). A test that
-// requires a function not to stop there runs its programs with the
-// collector off. Their allocations then stay until the end of the test: the
-// two runs of TestProgramDifferential allocate about 250 MB.
-func withoutCollections(t *testing.T) {
-	t.Helper()
-	runtime.GC()
-	old := debug.SetGCPercent(-1)
-	t.Cleanup(func() { debug.SetGCPercent(old) })
 }
 
 // compiledRun is true while kernelCompare runs its program with the

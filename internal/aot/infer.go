@@ -499,6 +499,11 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 
 	switch op := ins.Op; op {
 	case bytecode.OpNop:
+		if pc == 0 {
+			// The function's entry: RESUME's check of the eval breaker,
+			// whose pending work the compiled code does.
+			res.stops = []StopKind{StopPendingLocals, StopPendingBreaker}
+		}
 		next(in)
 
 	case bytecode.OpMove:
@@ -766,7 +771,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		res.succs = append(res.succs, succ{int(ins.A), in})
 
 	case bytecode.OpJumpBackward:
-		res.stops = []StopKind{StopBreaker}
+		res.stops = []StopKind{StopPendingLocals, StopPendingBreaker}
 		res.succs = append(res.succs, succ{int(ins.A), in})
 
 	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
@@ -913,8 +918,9 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 	call.Result = resultType
 	res.call = call
 	if call.Kind != CallFunc {
-		// CALL's check of pending work after the C function returned.
-		stops = append(append([]StopKind(nil), stops...), StopCallPending)
+		// CALL's check of pending work after the C function returned,
+		// whose work the compiled code does.
+		stops = append(append([]StopKind(nil), stops...), StopPendingLocals, StopPendingBreaker)
 	}
 	res.stops = stops
 	res.result = resultType

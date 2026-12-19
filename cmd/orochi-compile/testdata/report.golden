@@ -1,63 +1,63 @@
 main.py: 14 functions, 13 accepted
-main.py:25: twice: accepted (x: int) -> int; stops: int64 overflow 1
-main.py:29: by_from: accepted (a: int, b: int) -> int; reads mul; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-main.py:33: by_alias: accepted (a: int, b: int) -> int; reads plus; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-main.py:37: by_attr: accepted (x: float, y: float) -> float; reads geom.norm2; stops: two NaN operands 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-main.py:41: by_dotted: accepted (n: int) -> int; reads deep.depth sub.level; stops: int64 overflow 1, global changed 2, module attribute changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2
-main.py:45: by_reexport: accepted (x: float) -> float; reads scale; stops: two NaN operands 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-main.py:49: by_cycle: accepted (n: int) -> int; reads cyc_a.ping; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-main.py:53: same_names: accepted (x: int) -> int; reads fb twin_a.f,g twin_b.f,g; stops: int64 overflow 5, global changed 5, module attribute changed 4, callee code replaced 5, callee raised 5, callee result of another type 5, frame locals changed during the call 5, eval breaker after the call 5
-main.py:57: raises_across: accepted (a: int, b: int) -> int; reads idiv; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
+main.py:25: twice: accepted (x: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:29: by_from: accepted (a: int, b: int) -> int; reads mul; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:33: by_alias: accepted (a: int, b: int) -> int; reads plus; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:37: by_attr: accepted (x: float, y: float) -> float; reads geom.norm2; stops: two NaN operands 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:41: by_dotted: accepted (n: int) -> int; reads deep.depth sub.level; stops: int64 overflow 1, global changed 2, module attribute changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:45: by_reexport: accepted (x: float) -> float; reads scale; stops: two NaN operands 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:49: by_cycle: accepted (n: int) -> int; reads cyc_a.ping; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:53: same_names: accepted (x: int) -> int; reads fb twin_a.f,g twin_b.f,g; stops: int64 overflow 5, global changed 5, module attribute changed 4, callee code replaced 5, callee raised 5, callee result of another type 5, frame locals changed during the call 5, eval breaker after the call 5, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:57: raises_across: accepted (a: int, b: int) -> int; reads idiv; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
 main.py:61: via_rejected: rejected [callee-rejected] line 62: calls rejects:bad, which is not accepted (global: the global len is not an accepted function, math or a supported builtin)
-main.py:65: via_back: accepted (x: int) -> int; reads back.via_main; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-main.py:69: loop_attr: accepted (n: int) -> int; reads geom.area,poke range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 3, module attribute changed 2, callee code replaced 2, eval breaker 1, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, pending work after the call 1
-main.py:76: kern_calls: accepted (a: int, x: float, p: bool) -> float; reads kern.ab,at2,eq_none,fl,hi,lo,lt_bool,lt_mixed; stops: two NaN operands 5, global changed 8, module attribute changed 8, callee code replaced 8, callee raised 8, callee result of another type 8, frame locals changed during the call 8, eval breaker after the call 8
-main.py:87: kern_here: accepted (a: int, x: float, p: bool) -> bool; stops: C recursion near the limit 4
+main.py:65: via_back: accepted (x: int) -> int; reads back.via_main; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:69: loop_attr: accepted (n: int) -> int; reads geom.area,poke range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 3, module attribute changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 3, eval breaker after pending work 3
+main.py:76: kern_calls: accepted (a: int, x: float, p: bool) -> float; reads kern.ab,at2,eq_none,fl,hi,lo,lt_bool,lt_mixed; stops: two NaN operands 5, global changed 8, module attribute changed 8, callee code replaced 8, callee raised 8, callee result of another type 8, frame locals changed during the call 8, eval breaker after the call 8, frame locals changed by pending work 1, eval breaker after pending work 1
+main.py:87: kern_here: accepted (a: int, x: float, p: bool) -> bool; stops: C recursion near the limit 4, frame locals changed by pending work 1, eval breaker after pending work 1
 back.py: 1 functions, 1 accepted
-back.py:8: via_main: accepted (x: int) -> int; reads main.twice; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
+back.py:8: via_main: accepted (x: int) -> int; reads main.twice; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
 cyc_a.py: 1 functions, 1 accepted
-cyc_a.py:7: ping: accepted (n: int) -> int; reads cyc_b.pong; stops: int64 overflow 2, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
+cyc_a.py:7: ping: accepted (n: int) -> int; reads cyc_b.pong; stops: int64 overflow 2, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
 geom.py: 4 functions, 4 accepted
-geom.py:7: norm2: accepted (x: float, y: float) -> float; reads math.sqrt; stops: math domain or range error 1, two NaN operands 1, global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
-geom.py:11: hook: accepted (x: int) -> int
-geom.py:15: poke: accepted (x: int) -> int; reads hook; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-geom.py:19: area: accepted (i: int) -> int; stops: int64 overflow 1
+geom.py:7: norm2: accepted (x: float, y: float) -> float; reads math.sqrt; stops: math domain or range error 1, two NaN operands 1, global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
+geom.py:11: hook: accepted (x: int) -> int; stops: frame locals changed by pending work 1, eval breaker after pending work 1
+geom.py:15: poke: accepted (x: int) -> int; reads hook; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+geom.py:19: area: accepted (i: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
 geom2.py: 2 functions, 2 accepted
-geom2.py:5: norm2: accepted (x: float, y: float) -> float; stops: two NaN operands 1
-geom2.py:9: area: accepted (i: int) -> int; stops: int64 overflow 1
+geom2.py:5: norm2: accepted (x: float, y: float) -> float; stops: two NaN operands 1, frame locals changed by pending work 1, eval breaker after pending work 1
+geom2.py:9: area: accepted (i: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
 kern.py: 9 functions, 9 accepted
-kern.py:7: eq_none: accepted (x: int) -> bool; stops: C recursion near the limit 1
-kern.py:11: lt_bool: accepted (p: bool, a: int) -> bool; stops: C recursion near the limit 1
-kern.py:15: lt_mixed: accepted (a: int, x: float) -> bool; stops: C recursion near the limit 1
-kern.py:19: lo: accepted (a: int, b: int) -> int; reads min; stops: global changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
-kern.py:23: hi: accepted (x: float, y: float) -> float; reads max; stops: global changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
-kern.py:27: ab: accepted (a: int) -> int; reads abs; stops: int64 overflow 1, global changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
-kern.py:31: fl: accepted (a: int) -> int; reads math.floor; stops: global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
-kern.py:35: sq: accepted (x: float) -> float; reads math.sqrt; stops: math domain or range error 1, global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
-kern.py:39: at2: accepted (x: float, y: float) -> float; reads math.atan2; stops: math domain or range error 1, global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, pending work after the call 1
+kern.py:7: eq_none: accepted (x: int) -> bool; stops: C recursion near the limit 1, frame locals changed by pending work 1, eval breaker after pending work 1
+kern.py:11: lt_bool: accepted (p: bool, a: int) -> bool; stops: C recursion near the limit 1, frame locals changed by pending work 1, eval breaker after pending work 1
+kern.py:15: lt_mixed: accepted (a: int, x: float) -> bool; stops: C recursion near the limit 1, frame locals changed by pending work 1, eval breaker after pending work 1
+kern.py:19: lo: accepted (a: int, b: int) -> int; reads min; stops: global changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
+kern.py:23: hi: accepted (x: float, y: float) -> float; reads max; stops: global changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
+kern.py:27: ab: accepted (a: int) -> int; reads abs; stops: int64 overflow 1, global changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
+kern.py:31: fl: accepted (a: int) -> int; reads math.floor; stops: global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
+kern.py:35: sq: accepted (x: float) -> float; reads math.sqrt; stops: math domain or range error 1, global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
+kern.py:39: at2: accepted (x: float, y: float) -> float; reads math.atan2; stops: math domain or range error 1, global changed 1, math attribute changed 1, C recursion near the limit 1, call cache not the hit 1, frame locals changed by pending work 2, eval breaker after pending work 2
 rejects.py: 2 functions, 0 accepted
 rejects.py:5: bad: rejected [global] line 6: the global len is not an accepted function, math or a supported builtin
 rejects.py:9: worse: rejected [callee-rejected] line 10: calls rejects:bad, which is not accepted (global: the global len is not an accepted function, math or a supported builtin)
 twin_a.py: 2 functions, 2 accepted
-twin_a.py:4: f: accepted (x: int) -> int; stops: int64 overflow 1
-twin_a.py:8: g: accepted (x: int) -> int; reads f; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
+twin_a.py:4: f: accepted (x: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
+twin_a.py:8: g: accepted (x: int) -> int; reads f; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
 twin_b.py: 2 functions, 2 accepted
-twin_b.py:4: f: accepted (x: int) -> int; stops: int64 overflow 1
-twin_b.py:8: g: accepted (x: int) -> int; reads f; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
+twin_b.py:4: f: accepted (x: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
+twin_b.py:8: g: accepted (x: int) -> int; reads f; stops: int64 overflow 1, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
 pkg/__init__.py: 0 functions, 0 accepted
 pkg/sub/__init__.py: 1 functions, 1 accepted
-pkg/sub/__init__.py:5: level: accepted (n: int) -> int; stops: int64 overflow 1
+pkg/sub/__init__.py:5: level: accepted (n: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
 pkg/sub/deep.py: 1 functions, 1 accepted
-pkg/sub/deep.py:4: depth: accepted (n: int) -> int; stops: int64 overflow 1
+pkg/sub/deep.py:4: depth: accepted (n: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
 arith.py: 3 functions, 3 accepted
-arith.py:4: add: accepted (a: int, b: int) -> int; stops: int64 overflow 1
-arith.py:8: mul: accepted (a: int, b: int) -> int; stops: int64 overflow 1
-arith.py:12: idiv: accepted (a: int, b: int) -> int; stops: int64 overflow 1, zero divisor 1
+arith.py:4: add: accepted (a: int, b: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
+arith.py:8: mul: accepted (a: int, b: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1
+arith.py:12: idiv: accepted (a: int, b: int) -> int; stops: int64 overflow 1, zero divisor 1, frame locals changed by pending work 1, eval breaker after pending work 1
 cyc_b.py: 2 functions, 2 accepted
-cyc_b.py:7: pong: accepted (n: int) -> int; reads ping; stops: int64 overflow 2, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1
-cyc_b.py:13: pong_attr: accepted (n: int) -> int; reads cyc_a.ping pong; stops: int64 overflow 1, global changed 2, module attribute changed 1, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2
+cyc_b.py:7: pong: accepted (n: int) -> int; reads ping; stops: int64 overflow 2, global changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1
+cyc_b.py:13: pong_attr: accepted (n: int) -> int; reads cyc_a.ping pong; stops: int64 overflow 1, global changed 2, module attribute changed 1, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 1, eval breaker after pending work 1
 pkg/impl.py: 1 functions, 1 accepted
-pkg/impl.py:1: scale: accepted (x: float, k: float) -> float; stops: two NaN operands 1
+pkg/impl.py:1: scale: accepted (x: float, k: float) -> float; stops: two NaN operands 1, frame locals changed by pending work 1, eval breaker after pending work 1
 unfollowed imports:
 main.py:9: __main__: import sys not followed (builtin)
 geom.py:4: geom: import math not followed (builtin)

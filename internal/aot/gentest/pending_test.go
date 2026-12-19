@@ -1,0 +1,262 @@
+package gentest_test
+
+import (
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// pendingPrelude is the start of the programs of the tests of the pending
+// work that compiled code does itself. run(probe, fn, where, action, call)
+// calls call until the handler of the signals of _aotprobe.ticker has run
+// action(frame) once in a call, where frame is the frame of the
+// function fn at a check of the eval breaker on a line that contains where:
+// the check of its entry (the def line), of a back edge (the line of its
+// last statement), or after the call of a builtin (the call's line). Then
+// it prints probe and what the call returned or raised. In the compiled
+// run, the loop goes on until the counts show what the probe is for too
+// (_aotprobe.seen). A signal that comes late, after the next run cleared
+// state, does nothing (probeTicker).
+const pendingPrelude = `
+import linecache, signal, sys, traceback
+import _aotprobe, pending
+
+state = {}
+
+def handler(sig, frame):
+    if state.get('done') or frame.f_code.co_name != state.get('fn'):
+        return
+    if state['where'] not in linecache.getline(frame.f_code.co_filename, frame.f_lineno):
+        return
+    state['done'] = True
+    state['action'](frame)
+
+signal.signal(signal.SIGWINCH, handler)
+
+def run(probe, fn, where, action, call):
+    state.clear()
+    state.update(fn=fn, where=where, action=action)
+    _aotprobe.ticker(True)
+    try:
+        while True:
+            state['done'] = False
+            try:
+                r = call()
+            except Exception as e:
+                r = ''.join(traceback.format_exception(e))
+            if _aotprobe.seen(probe, state['done']):
+                break
+    finally:
+        _aotprobe.ticker(False)
+    print(probe, r)
+
+def add(name, v):
+    def act(frame):
+        frame.f_locals[name] = frame.f_locals[name] + v
+    return act
+`
+
+// pendingSites returns the checks of the eval breaker of the functions of
+// pending.py that the tests' handlers act at: the back edge of edge, the
+// entry of callee and the calls of builtins of after.
+func pendingSites(t *testing.T) (edge, entry, calls probeCond) {
+	edgeFn, edgePCs := stopPCs(t, "pending", "edge", 0, bytecode.OpJumpBackward)
+	afterFn, callPCs := stopPCs(t, "pending", "after", 0, bytecode.OpCall)
+	return probeCond{fn: edgeFn, pcs: edgePCs}, probeCond{fn: funcIndex("pending.callee"), pcs: []int{0}}, probeCond{fn: afterFn, pcs: callPCs}
+}
+
+// at returns p, counting where.
+func (p probeCond) at(where string) probeCond {
+	p.where = where
+	return p
+}
+
+// TestPendingLocals checks the pending work that compiled code does at its
+// entry, at a back edge and after the call of a builtin, when the work
+// writes a local of the frame through f_locals: the value that the local
+// has lets the compiled code go on; another value, of the local's type or
+// not, stops the frame (StopPendingLocals), and the interpreter goes on
+// where it would after the check. Each handler adds to a local once, so the
+// results are those of the interpreter whenever it comes.
+func TestPendingLocals(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	edge, entry, calls := pendingSites(t)
+	for _, tc := range []struct {
+		label, add string
+		stops      bool
+		results    []string
+	}{
+		// edge(10**6) is 1500000, caller(10**5) 5000050000 and after(10**5)
+		// 5000150002, and the handler adds V to one of their locals.
+		{"unchanged", "0", false, []string{"edge 1500000\n", "entry 5000050000\n", "after 5000150002\n"}},
+		{"changed", "1000", true, []string{"edge 1501000\n", "entry 5000051000\n", "after 5000151002\n"}},
+		{"other type", "2**70", true, []string{"edge 1180591620717412803424\n", "entry 1180591620722411353424\n", "after 1180591620722411453426\n"}},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			where := "pending"
+			if tc.stops {
+				where = "after"
+			}
+			signalProbe = map[string][]probeCond{
+				"edge":  {edge.at(where)},
+				"entry": {entry.at(where)},
+				"after": {calls.at(where)},
+			}
+			probeDeadline = time.Now().Add(2 * time.Minute)
+			out, c := kernelCompare(t, pendingPrelude+`
+V = `+tc.add+`
+run('edge', 'edge', 'i += 1', add('s', V), lambda: pending.edge(10**6))
+run('entry', 'callee', 'def callee', add('n', V), lambda: pending.caller(10**5))
+run('after', 'after', 'abs(', add('k', V), lambda: pending.after(10**5))
+`)
+			aotCheckOutput(t, out, tc.results...)
+			for _, p := range []probeCond{edge, entry, calls} {
+				name := c.names[p.fn]
+				if !tc.stops {
+					if stopCount(c, p.fn, p.pcs, "pending") == 0 || c.kinds[p.fn][aot.StopPendingLocals] != 0 {
+						t.Errorf("%s did no pending work at %v, or stopped for its locals: %s", name, p.pcs, kindsOf(c, p.fn))
+					}
+				} else if stopCount(c, p.fn, p.pcs, "after") == 0 || c.kinds[p.fn][aot.StopPendingLocals] == 0 {
+					t.Errorf("%s did not stop for its locals at %v: %s", name, p.pcs, kindsOf(c, p.fn))
+				}
+			}
+		})
+	}
+}
+
+// TestPendingBreaker checks pending work that turns monitoring on, at the
+// entry, a back edge and after the call of a builtin: the frame continues
+// in the interpreter (StopPendingBreaker), which fires its events from
+// where it goes on. The callback of LINE prints the first event of the
+// function and turns the events off.
+func TestPendingBreaker(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	edge, entry, calls := pendingSites(t)
+	signalProbe = map[string][]probeCond{
+		"edge":  {edge.at("after")},
+		"entry": {entry.at("after")},
+		"after": {calls.at("after")},
+	}
+	probeDeadline = time.Now().Add(2 * time.Minute)
+	out, c := kernelCompare(t, pendingPrelude+`
+TOOL = 3
+events = []
+
+def on_line(code, line):
+    if code.co_name == state['fn']:
+        events.append(linecache.getline(code.co_filename, line).strip())
+        sys.monitoring.set_events(TOOL, 0)
+
+sys.monitoring.use_tool_id(TOOL, 'aotprobe')
+sys.monitoring.register_callback(TOOL, sys.monitoring.events.LINE, on_line)
+
+def monitor(frame):
+    del events[:]
+    sys.monitoring.set_events(TOOL, sys.monitoring.events.LINE)
+
+def watch(call):
+    def run_watched():
+        try:
+            return call(), events[:1]
+        finally:
+            sys.monitoring.set_events(TOOL, 0)
+    return run_watched
+
+run('edge', 'edge', 'i += 1', monitor, watch(lambda: pending.edge(10**6)))
+run('entry', 'callee', 'def callee', monitor, watch(lambda: pending.caller(10**5)))
+run('after', 'after', 'abs(', monitor, watch(lambda: pending.after(10**5)))
+`)
+	aotCheckOutput(t, out, "edge (", "['while i < n:'])\n", "entry (", "['return n + 1'])\n", "after (", "['s += min(i, 7)'])\n")
+	for _, p := range []probeCond{edge, entry, calls} {
+		if stopCount(c, p.fn, p.pcs, "after") == 0 || c.kinds[p.fn][aot.StopPendingBreaker] == 0 {
+			t.Errorf("%s did not stop for monitoring at %v: %s", c.names[p.fn], p.pcs, kindsOf(c, p.fn))
+		}
+	}
+}
+
+// TestPendingRaise checks pending work that raises, at the entry, a back
+// edge and after the call of a builtin: the frame unwinds from the check,
+// with the interpreter's traceback.
+func TestPendingRaise(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	edge, entry, calls := pendingSites(t)
+	signalProbe = map[string][]probeCond{
+		"edge":  {edge.at("unwind")},
+		"entry": {entry.at("unwind")},
+		"after": {calls.at("unwind")},
+	}
+	probeDeadline = time.Now().Add(2 * time.Minute)
+	out, c := kernelCompare(t, pendingPrelude+`
+def boom(frame):
+    raise ValueError('pending')
+
+run('edge', 'edge', 'i += 1', boom, lambda: pending.edge(10**6))
+run('entry', 'callee', 'def callee', boom, lambda: pending.caller(10**5))
+run('after', 'after', 'abs(', boom, lambda: pending.after(10**5))
+`)
+	aotCheckOutput(t, out,
+		"line 13, in edge\n    i += 1\n",
+		"line 27, in caller\n    t += callee(i)\n",
+		"line 17, in callee\n    def callee(n: int) -> int:\n",
+		"line 40, in after\n    s += abs(i - 5)\n",
+		"ValueError: pending\n")
+	for _, p := range []probeCond{edge, entry, calls} {
+		if c.unwinds[p.fn] == 0 {
+			t.Errorf("%s did not unwind: %v", c.names[p.fn], c)
+		}
+	}
+}
+
+// TestPendingCollections checks the work that a collection of Go's leaves
+// to the eval breaker, the sweep of stale references in frames
+// (_PY_FRAME_SWEEP_BIT): compiled code does it at a back edge and after the
+// call of a builtin, and goes on, without a stop. A goroutine runs Go's
+// collector over and over during both runs of the program.
+func TestPendingCollections(t *testing.T) {
+	edge := stopCase{"control", "loop_while", 0, bytecode.OpJumpBackward, "pending"}
+	_, _, calls := pendingSites(t)
+	signalProbe = map[string][]probeCond{
+		"gc": {probeOf(t, edge), calls.at("pending")},
+	}
+	probeDeadline = time.Now().Add(2 * time.Minute)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				runtime.GC()
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stop)
+		<-done
+	})
+	out, c := kernelCompare(t, `
+import _aotprobe, control, pending
+while True:
+    r = control.loop_while(10**5), pending.after(10**4)
+    if _aotprobe.seen('gc', True):
+        break
+print('gc', r)
+`)
+	aotCheckOutput(t, out, "gc (333328333350000, 50015002)\n")
+	checkStops(t, c, []stopCase{edge})
+	for _, name := range []string{"control.loop_while", "pending.after"} {
+		if i := funcIndex(name); c.stops[i] != 0 {
+			t.Errorf("%s stopped: %s: %v", name, kindsOf(c, i), c)
+		}
+	}
+}

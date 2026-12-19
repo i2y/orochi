@@ -361,9 +361,18 @@ show('idiv restored', lambda: aotmod.idiv2(7, 2))
 // sys.settrace or sys.monitoring is on, with the same events, and that
 // compiled code whose callee turns monitoring on goes on in the
 // interpreter.
+//
+// The programs record the events of their own code and of aotmod's (ours):
+// the callbacks that a collection of Go's runs, such as the callback of the
+// weak reference to a module lock of importlib._bootstrap, run when the
+// collector chooses, which differs between the runs (CPython runs it when
+// the lock's last reference goes).
 func TestKernelMonitoring(t *testing.T) {
 	_, c := kernelCompare(t, `
 import sys
+
+def ours(code):
+    return code.co_filename in ('<string>', aotmod.__file__)
 
 def name(x):
     if isinstance(x, (int, float, str)) or x is None:
@@ -383,7 +392,8 @@ def calls():
 
 events = []
 def tracer(frame, event, arg):
-    events.append((event, frame.f_code.co_name, frame.f_lineno, name(arg)))
+    if ours(frame.f_code):
+        events.append((event, frame.f_code.co_name, frame.f_lineno, name(arg)))
     return tracer
 sys.settrace(tracer)
 calls()
@@ -398,7 +408,8 @@ E = mon.events
 evs = []
 def callback(label):
     def f(code, *args):
-        evs.append((label, code.co_name) + tuple(name(a) for a in args))
+        if ours(code):
+            evs.append((label, code.co_name) + tuple(name(a) for a in args))
     return f
 for event, label in ((E.PY_START, 'PY_START'), (E.PY_RETURN, 'PY_RETURN'), (E.LINE, 'LINE'),
                      (E.CALL, 'CALL'), (E.RAISE, 'RAISE'), (E.PY_UNWIND, 'PY_UNWIND'),
@@ -420,6 +431,9 @@ mon.free_tool_id(TOOL)
 	_, c = kernelCompare(t, `
 import sys
 
+def ours(code):
+    return code.co_filename in ('<string>', aotmod.__file__)
+
 mon = sys.monitoring
 TOOL = 2
 mon.use_tool_id(TOOL, 'aot')
@@ -427,7 +441,8 @@ E = mon.events
 evs = []
 def callback(label):
     def f(code, *args):
-        evs.append((label, code.co_name, args[0]))
+        if ours(code):
+            evs.append((label, code.co_name, args[0]))
     return f
 EVENTS = (('PY_START', E.PY_START), ('PY_RETURN', E.PY_RETURN), ('LINE', E.LINE),
           ('RAISE', E.RAISE), ('PY_UNWIND', E.PY_UNWIND), ('PY_THROW', E.PY_THROW),
@@ -464,8 +479,8 @@ mon.free_tool_id(TOOL)
 }
 
 // TestKernelSignals checks a signal that comes during a compiled loop: the
-// handler runs, in the frame that the interpreter gives it, and the result
-// is the interpreter's.
+// compiled code runs the handler itself, in the frame that the interpreter
+// gives it, and goes on, and the result is the interpreter's.
 func TestKernelSignals(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no SIGUSR1 or setitimer on Windows")
@@ -475,6 +490,12 @@ import os, signal, sys, threading, time
 
 got = []
 def handler(sig, frame):
+    # The frame that the signal finds can be that of a callback that a
+    # collection of Go's runs on top of floop's, such as the callback of the
+    # weak reference to a module lock of importlib._bootstrap: the handler
+    # looks at the frame below it.
+    while frame.f_code.co_name not in ('floop', '<module>') and frame.f_back is not None:
+        frame = frame.f_back
     loc = frame.f_locals
     info = [frame.f_code.co_name, frame.f_lineno, sorted(loc)]
     if frame.f_code.co_name == 'floop':
@@ -531,8 +552,12 @@ print(r.hex(), got)
 		t.Run(test.name, func(t *testing.T) {
 			out, c := kernelCompare(t, test.prog)
 			aotCheckRan(t, c, aotFloopIdx)
-			if c.stops[aotFloopIdx] == 0 {
-				t.Errorf("the compiled loop did not stop: %v", c)
+			var pending int64
+			for _, n := range c.pendingAt[aotFloopIdx] {
+				pending += n
+			}
+			if pending == 0 || c.stops[aotFloopIdx] != 0 {
+				t.Errorf("the compiled loop did no pending work, or stopped: %v", c)
 			}
 			aotCheckOutput(t, out, "[['floop', 11, ['i', 'n', 's'], True, ('<module>',")
 		})
@@ -540,7 +565,9 @@ print(r.hex(), got)
 }
 
 // TestKernelGoAPI checks that the cancellation and the step budget of the Go
-// API stop a compiled loop as they stop an interpreted one.
+// API stop a compiled loop as they stop an interpreted one: the compiled
+// loop raises the KeyboardInterrupt of the cancellation at its back edge,
+// and under a budget the interpreter runs the function.
 func TestKernelGoAPI(t *testing.T) {
 	compiledDir, interpretedDir := testDirs(t)
 	lib, err := filepath.Abs(filepath.Join(gentest.LibDir))
@@ -617,9 +644,10 @@ func TestKernelGoAPI(t *testing.T) {
 	if !strings.Contains(got.cancelled, `aotmod.py", line 11, in floop`) {
 		t.Errorf("the interrupt is not in the loop:\n%s", got.cancelled)
 	}
-	// The cancellation stopped the compiled loop; under the budget the
+	// The compiled loop did the pending work of the cancellation and
+	// unwound its frame with the KeyboardInterrupt; under the budget the
 	// interpreter runs floop.
-	if got.counts.entries[aotFloopIdx] != 1 || got.counts.stops[aotFloopIdx] != 1 {
-		t.Errorf("the compiled loop ran %d times and stopped %d times, want once each", got.counts.entries[aotFloopIdx], got.counts.stops[aotFloopIdx])
+	if n := got.counts; n.entries[aotFloopIdx] != 1 || n.stops[aotFloopIdx] != 0 || n.unwinds[aotFloopIdx] != 1 {
+		t.Errorf("the compiled loop ran %d times, stopped %d times and unwound %d times, want once, never and once", n.entries[aotFloopIdx], n.stops[aotFloopIdx], n.unwinds[aotFloopIdx])
 	}
 }

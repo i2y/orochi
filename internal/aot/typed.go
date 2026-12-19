@@ -203,11 +203,14 @@ type Slot struct {
 // in this order, after the callee returned. At these stops the frame's
 // locals are the truth (the compiled code wrote them before the call, and
 // code that ran during it may have changed them): the compiled code writes
-// back only register A and the LiveAfter temporaries. The after-call kind
-// StopCallPending belongs to a Call of a builtin or a math function, whose
-// callee runs no Python code: at it the compiled code writes the state
-// after the call (the bound locals, register A and the LiveAfter
-// temporaries), as at a stop before the next instruction.
+// back only register A and the LiveAfter temporaries. The pending kinds
+// (StopPendingLocals, StopPendingBreaker) are tested after the pending
+// work that the compiled code does where the interpreter checks the eval
+// breaker: at the function's entry (the NOP of RESUME), at a back edge and
+// after a Call of a builtin or a math function. The compiled code wrote the
+// state before the work, and the frame's locals are the truth at them, so
+// it writes nothing more. The after-call and the pending kinds come after
+// the other kinds of an instruction (StopKind.After).
 type StopKind uint8
 
 const (
@@ -310,17 +313,11 @@ const (
 	// callable is not a function whose code is the code object compiled for
 	// the callee (its __code__ was replaced, which the LoadGlobal's identity
 	// test does not see, or the name was rebound to another object), or the
-	// interpreter would not enter compiled code now (no Python recursion
-	// left, or ts.entryBreaker(): pending work, monitoring, a step budget).
-	// The interpreter performs the call.
+	// Python recursion has no room left (aotrt.CanCall). The interpreter
+	// performs the call. Neither monitoring nor a step budget is on where
+	// compiled code runs (StopPendingBreaker, StopCallBreaker), and pending
+	// work does not stop the call: the callee does it at its entry.
 	StopCallee
-	// StopBreaker (JumpBackward): ts.entryBreaker(), any bit of the eval
-	// breaker: a pending event (GIL drop request, signal, pending call,
-	// the step budget, ...) or monitoring active. The interpreter's
-	// JumpBackward handles the pending events (ts.evalBreaker()) and fires
-	// the JUMP event of monitored code (runsGeneric), then jumps; compiled
-	// code does neither, so it stops on either.
-	StopBreaker
 	// StopCRecursion: an operation that the interpreter performs through a
 	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
 	// raises RecursionError when too little of it is left. The C count of
@@ -393,28 +390,58 @@ const (
 	// writes no local, and continues in the interpreter at the next
 	// instruction.
 	StopCallLocals
-	// StopCallBreaker (after the call): monitoring is on after the callee
-	// returned (ts.monitoringActive, aotrt.Monitoring). A callee that ran in
-	// the interpreter may have turned on monitoring or tracing, and the
-	// interpreter would fire this frame's events from then on. The compiled
-	// code writes the result into register A and continues in the
-	// interpreter at the next instruction. The other bits of the eval
+	// StopCallBreaker (after the call): monitoring or a step budget is on
+	// after the callee returned (aotrt.NoEntry). A callee that ran in the
+	// interpreter may have turned on monitoring or tracing, and the
+	// interpreter would fire this frame's events from then on, or started a
+	// step budget (Thread.SetMaxSteps from a host function), whose steps
+	// the interpreter would count from then on. The compiled code writes
+	// the result into register A and continues in the interpreter at the
+	// next instruction. The other bits of the eval
 	// breaker (signals, pending calls, a GIL drop request) are not tested
-	// here: the interpreter too handles them only at the next call
-	// (aotrt.CanCall, StopCallee), the pending check after the next call of
-	// a builtin, or the next back edge (StopBreaker).
+	// here: the interpreter too handles them only at the entry of the next
+	// frame, the pending check after the next call of a builtin, or the
+	// next back edge, where compiled code does the work (StopPendingLocals).
 	StopCallBreaker
-	// StopCallPending (after a Call of a builtin or a math function): the
-	// check that ends the interpreter's call of a C function
-	// (_CHECK_PERIODIC, aotrt.Pending) finds pending work: a signal, a
-	// pending call, a GIL drop request, a scheduled collection, ... The
-	// compiled code writes the state after the call and does that work as
-	// the interpreter does it there (aotrt.HandlePending, which may run a
-	// signal handler); if it raised, the frame unwinds from the call,
-	// otherwise the frame continues in the interpreter at the next
-	// instruction.
-	StopCallPending
+	// StopPendingLocals (the function's entry, a JumpBackward, or after a
+	// Call of a builtin or a math function): the check of the eval breaker
+	// there (RESUME's _CHECK_PERIODIC, JumpBackward's, and CALL's after a C
+	// function: aotrt.Breaker, aotrt.Pending) found pending work, a signal,
+	// a pending call, a GIL drop request, a scheduled collection, the frame
+	// sweep, ... The compiled code wrote the state (before the entry's NOP,
+	// before the JumpBackward, after the call) and did the work as the
+	// interpreter does it there (aotrt.HandlePending). An exception that it
+	// raised unwinds the frame from the instruction. The work can run
+	// Python code (a signal handler, a finalizer, another thread while the
+	// GIL is dropped), which can write the frame's locals through a frame
+	// object's f_locals, so the compiled code then compares them with the
+	// values that it holds, and stops when one differs: another value, a
+	// value of another representation, a local bound where the compiled
+	// code has it unbound or the other way. Unlike a call (StopCallLocals),
+	// it reloads none: it goes on only with its own values, so that the Go
+	// compiler's facts about them in a loop hold. The frame continues in
+	// the interpreter where the interpreter goes on after the check: after
+	// the entry's NOP, at the JumpBackward's target, after the call.
+	StopPendingLocals
+	// StopPendingBreaker (where StopPendingLocals is): monitoring or a step
+	// budget is on after the pending work (aotrt.NoEntry): a signal handler
+	// set a tool's events or a trace function, or another thread did while
+	// the GIL was dropped, or a signal handler started a step budget. The
+	// interpreter fires this frame's events, or counts its steps, from then
+	// on, so the frame continues in the interpreter, as at
+	// StopPendingLocals. Compiled code runs under neither: the interpreter
+	// and Go enter it only where both are off (the entry guards), and it
+	// tests them where they can come on, after a call of code that runs in
+	// the interpreter (StopCallBreaker) and here. So neither the back edge
+	// nor a call of compiled code (aotrt.CanCall) tests them.
+	StopPendingBreaker
+	// endStopKinds is one more than the last kind.
+	endStopKinds
 )
+
+// NumStopKinds is the number of the stop kinds and 0, the index of the
+// stops that have no kind in the counters' arrays.
+const NumStopKinds = int(endStopKinds)
 
 var stopNames = [...]string{
 	StopUnbound:          "unbound local",
@@ -432,7 +459,6 @@ var stopNames = [...]string{
 	StopMathAttr:         "math attribute changed",
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
-	StopBreaker:          "eval breaker",
 	StopCRecursion:       "C recursion near the limit",
 	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",
@@ -440,7 +466,8 @@ var stopNames = [...]string{
 	StopCallLocals:       "frame locals changed during the call",
 	StopCallBreaker:      "eval breaker after the call",
 	StopNaNOperands:      "two NaN operands",
-	StopCallPending:      "pending work after the call",
+	StopPendingLocals:    "frame locals changed by pending work",
+	StopPendingBreaker:   "eval breaker after pending work",
 }
 
 func (k StopKind) String() string {
@@ -450,10 +477,15 @@ func (k StopKind) String() string {
 	return fmt.Sprintf("StopKind(%d)", k)
 }
 
-// AfterCall reports whether k is tested after the callee of a Call
-// returned rather than before the instruction.
-func (k StopKind) AfterCall() bool {
-	return k == StopCallError || k == StopCallResult || k == StopCallLocals || k == StopCallBreaker || k == StopCallPending
+// After reports whether k is tested after the instruction's work, the
+// return of a Call's callee or the pending work of a check of the eval
+// breaker, rather than before the instruction.
+func (k StopKind) After() bool {
+	switch k {
+	case StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
+		return true
+	}
+	return false
 }
 
 // CallKind is what a Call calls.

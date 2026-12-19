@@ -113,7 +113,7 @@ func TestCorpusCovers(t *testing.T) {
 			t.Errorf("no accepted code of the corpus has %s (%s)", o.Op, o.Construct)
 		}
 	}
-	for k := aot.StopUnbound; k <= aot.StopCallPending; k++ {
+	for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
 		if !stops[k] {
 			t.Errorf("no accepted code of the corpus has the stop %s", k)
 		}

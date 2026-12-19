@@ -24,6 +24,7 @@ import (
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
 	"github.com/i2y/orochi/internal/aot/gentest/progcompiled"
+	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -56,7 +57,7 @@ func progSnapshot() counts {
 	c := newCounts(len(s), progcompiled.Names())
 	for i, x := range s {
 		c.entries[i], c.stops[i], c.unwinds[i] = x.Entries, x.Stops, x.Unwinds
-		c.stopsAt[i], c.aftersAt[i], c.kinds[i] = x.StopsAt, x.AftersAt, x.Kinds
+		c.stopsAt[i], c.aftersAt[i], c.kinds[i], c.pendingAt[i] = x.StopsAt, x.AftersAt, x.Kinds, x.PendingAt
 	}
 	return c
 }
@@ -271,7 +272,6 @@ func TestProgramPicked(t *testing.T) {
 // compiled code of every function must have run.
 func TestProgramDifferential(t *testing.T) {
 	prog, _ := theProgram(t)
-	withoutCollections(t)
 	var driver strings.Builder
 	driver.WriteString(diffPrelude)
 	for _, m := range prog.Modules {
@@ -291,8 +291,9 @@ func TestProgramDifferential(t *testing.T) {
 		}
 	}
 	// Nothing rebinds a name: no identity test of a global, an attribute
-	// or a callee stops. With the collector off, no pending work stops a
-	// call either (withoutCollections).
+	// or a callee stops. Nor does the work that a collection of Go's leaves
+	// to the eval breaker, such as the sweep of stale references in frames:
+	// compiled code does it at its checks and goes on.
 	for i, name := range c.names {
 		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopMathAttr, aot.StopModuleAttr, aot.StopCallee} {
 			if n := c.kinds[i][k]; n != 0 {
@@ -412,7 +413,6 @@ show('via_back restored', lambda: via_back(3))
 // of geom.norm2 and of main.twice go to the module objects of the globals,
 // without a stop.
 func TestProgramSysModules(t *testing.T) {
-	withoutCollections(t)
 	out, c := progCompare(t, showPrelude+`
 saved_modules = sys.modules
 real_geom = geom
@@ -522,9 +522,10 @@ for label, call in [
 // of a builtin and of a math function, which the generated code makes at
 // the Call (StopGlobal, StopMathAttr) for the LoadGlobal and the LoadMethod
 // that loaded the callable; every stop has a kind (none counts under 0).
-// The other way, a StopNaNOperands or StopCallPending in the Stops of a
-// reachable instruction is a stop of the generated code there: the picker
-// and the generator decide them alike. (Not so for every kind: the
+// The other way, a StopNaNOperands in the Stops of a reachable
+// instruction, and a StopPendingBreaker in those of the entry or of a Call,
+// is a stop of the generated code there: the picker and the generator
+// decide them alike. (Not so for every kind: the
 // generator leaves out what it knows cannot happen, as the after-call
 // stops of a callee that never returns, the code under a test of a None
 // constant, or StopWideDivide for two bools.) Every kind has a stop in
@@ -559,7 +560,7 @@ func TestProgramSites(t *testing.T) {
 				in := &fn.Instrs[pc]
 				op := fn.Code.Instrs[pc].Op.String()
 				switch {
-				case kind < aot.StopUnbound || kind > aot.StopCallPending:
+				case kind < aot.StopUnbound || int(kind) >= aot.NumStopKinds:
 					t.Errorf("%s: %s stops with kind %d at %d (%s)", pkg, name, kind, pc, op)
 				case slices.Contains(in.Stops, kind):
 				case in.Call != nil && (kind == aot.StopGlobal && in.Call.Kind == aot.CallBuiltin || kind == aot.StopMathAttr && in.Call.Kind == aot.CallMath):
@@ -573,7 +574,7 @@ func TestProgramSites(t *testing.T) {
 				}
 				op := fn.Code.Instrs[pc].Op
 				for _, kind := range in.Stops {
-					if kind != aot.StopNaNOperands && kind != aot.StopCallPending || at[[2]int{pc, int(kind)}] {
+					if kind != aot.StopNaNOperands && (kind != aot.StopPendingBreaker || pc != 0 && op != bytecode.OpCall) || at[[2]int{pc, int(kind)}] {
 						continue
 					}
 					t.Errorf("%s: %s has no stop %s at %d (%s)", pkg, name, kind, pc, op)
@@ -583,7 +584,7 @@ func TestProgramSites(t *testing.T) {
 	}
 	check("compiled", compiled.Names(), compiled.Sites)
 	check("progcompiled", progcompiled.Names(), progcompiled.Sites)
-	for k := aot.StopUnbound; k <= aot.StopCallPending; k++ {
+	for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
 		if !emitted[k] {
 			t.Errorf("the generated code has no stop %s", k)
 		}

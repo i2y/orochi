@@ -9,11 +9,13 @@ package progcompiled
 // stopped and unwound after a callee's error, its stops by instruction:
 // before the instruction (StopsAt) and after it, a call that wrote its
 // result (AftersAt), and its stops by kind (Kinds, indexed by
-// internal/aot.StopKind; every stop has one).
+// internal/aot.StopKind; every stop has one); and the pending work that it
+// did at the checks of the eval breaker, by instruction (PendingAt).
 type Counts struct {
 	Entries, Stops, Unwinds int64
 	StopsAt, AftersAt       []int64
 	Kinds                   []int64
+	PendingAt               []int64
 }
 
 // Names returns module.qualname of the compiled functions, by index.
@@ -24,12 +26,13 @@ func Snapshot() []Counts {
 	c := make([]Counts, len(aotCounts))
 	for i := range aotCounts {
 		c[i] = Counts{
-			Entries:  aotCounts[i][0].Load(),
-			Stops:    aotCounts[i][1].Load(),
-			Unwinds:  aotCounts[i][2].Load(),
-			StopsAt:  make([]int64, len(aotStopsAt[i])),
-			AftersAt: make([]int64, len(aotAftersAt[i])),
-			Kinds:    make([]int64, len(aotKinds[i])),
+			Entries:   aotCounts[i][0].Load(),
+			Stops:     aotCounts[i][1].Load(),
+			Unwinds:   aotCounts[i][2].Load(),
+			StopsAt:   make([]int64, len(aotStopsAt[i])),
+			AftersAt:  make([]int64, len(aotAftersAt[i])),
+			Kinds:     make([]int64, len(aotKinds[i])),
+			PendingAt: make([]int64, len(aotPendingAt[i])),
 		}
 		for k := range aotKinds[i] {
 			c[i].Kinds[k] = aotKinds[i][k].Load()
@@ -37,6 +40,7 @@ func Snapshot() []Counts {
 		for pc := range aotStopsAt[i] {
 			c[i].StopsAt[pc] = aotStopsAt[i][pc].Load()
 			c[i].AftersAt[pc] = aotAftersAt[i][pc].Load()
+			c[i].PendingAt[pc] = aotPendingAt[i][pc].Load()
 		}
 	}
 	return c
@@ -61,6 +65,7 @@ func Reset() {
 		for pc := range aotStopsAt[i] {
 			aotStopsAt[i][pc].Store(0)
 			aotAftersAt[i][pc].Store(0)
+			aotPendingAt[i][pc].Store(0)
 		}
 		for k := range aotKinds[i] {
 			aotKinds[i][k].Store(0)

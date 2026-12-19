@@ -25,9 +25,17 @@ package vm
 //     interpreter's cache hit, which changes no state of the interpreter
 //     (AOTSqrt).
 //   - Its code runs only while nothing needs the interpreter's own steps:
-//     no pending work, no monitoring, no step budget (ts.entryBreaker), at
-//     entry and at each call of compiled code; a loop stops at its back edge
-//     when the eval breaker is set.
+//     no monitoring and no step budget (AOTNoEntry). It enters only then,
+//     and it tests them again after the code that could have turned them
+//     on: a callee, and the pending work that it does itself (a signal, a
+//     pending call, a GIL drop request, a collection, a frame sweep), where
+//     the interpreter does it: at the frame's entry, at a back edge and
+//     after the call of a C function (_CHECK_PERIODIC), with the frame's
+//     registers written as the interpreter has them there
+//     (AOTHandlePending). The work can also write the frame's locals
+//     through a frame object's f_locals, so compiled code then reloads them;
+//     it continues the frame in the interpreter when one changed its
+//     representation, or when monitoring or a step budget is on.
 //   - The C recursion count of compiled code is one more than the
 //     interpreter's at the same point, so that a continuation, whose
 //     _PyEval_EvalFrameDefault counts one, runs at the interpreter's count:
@@ -312,14 +320,26 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 
 // The calls of compiled code.
 
+// AOTNoEntry reports whether compiled code may not run now: monitoring is
+// on (the interpreter fires the events of the frame's code, and PY_START at
+// its entry), or the thread's Run has a step budget (the interpreter counts
+// the steps of the entry and of the back edges, steps.go). Compiled code
+// tests it at its entry, and again after the code that could have turned
+// either on: a callee, and the pending work that it does. Pending work does
+// not keep compiled code out: it does the work at its entry, as the
+// interpreter does it at RESUME.
+func AOTNoEntry(ts *ThreadState) bool {
+	return ts.evalBreakerBits.Load()&(_PY_MONITORING_ACTIVE_BIT|_PY_STEPS_BIT) != 0
+}
+
 // aotEntryGuards reports whether compiled code may run the call of f with
-// args, a call whose frame the interpreter would push now: no pending work,
-// monitoring or step budget, room in both recursion counts, and arguments of
+// args, a call whose frame the interpreter would push now: no monitoring or
+// step budget (AOTNoEntry), room in both recursion counts, and arguments of
 // the representations of f's parameters. The C count is the compiled one:
 // a call from Go has the interpreter's, whose _PyEval_EvalFrameDefault
 // would count one and raise at zero, and CALL_PY_AOT has counted one back.
 func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
-	if ts.entryBreaker() || ts.pyRecursionRemaining <= 0 || ts.cRecursionRemaining <= 1 || len(args) != len(f.Args) {
+	if AOTNoEntry(ts) || ts.pyRecursionRemaining <= 0 || ts.cRecursionRemaining <= 1 || len(args) != len(f.Args) {
 		return false
 	}
 	for i, a := range f.Args {
@@ -503,27 +523,34 @@ func AOTSetPC(frame *AOTFrame, pc int) { frame.instrPtr = pc }
 
 // AOTCanCall reports whether compiled code may call compiled code now, as
 // the interpreter's inline call would enter it: the Python recursion has
-// room, and no pending work, monitoring or step budget needs the entry of
-// the interpreter.
+// room. Compiled code runs only while neither monitoring nor a step budget
+// is on: it is entered only where they are off (aotEntryGuards), and it
+// tests them where they can come on, after its pending work and after its
+// calls of code that runs in the interpreter (AOTNoEntry), where it stops.
+// So the call does not test them. The callee does pending work at its
+// entry.
 func AOTCanCall(ts *ThreadState) bool {
-	return ts.pyRecursionRemaining > 0 && !ts.entryBreaker()
+	return ts.pyRecursionRemaining > 0
 }
 
 // AOTMonitoring reports whether monitoring is on: after a call returns,
 // compiled code stops when a callee turned it on.
 func AOTMonitoring(ts *ThreadState) bool { return ts.monitoringActive }
 
-// AOTBreaker reports whether the eval breaker is set, which a loop's back
-// edge (JUMP_BACKWARD) checks.
+// AOTBreaker reports whether the eval breaker is set, which a frame's entry
+// (RESUME) and a loop's back edge (JUMP_BACKWARD) check.
 func AOTBreaker(ts *ThreadState) bool { return ts.evalBreaker() }
 
 // AOTPending reports whether the check that ends the call of a C function
 // (CALL's _CHECK_PERIODIC) has work to do.
 func AOTPending(ts *ThreadState) bool { return pendingBreaker(ts) }
 
-// AOTHandlePending does that work for the call at pc of frame, whose
-// registers are written, as the interpreter does it after the call
-// returned. It reports false when it raised.
+// AOTHandlePending does the pending work of the check at the instruction pc
+// of frame, whose registers are written: at the frame's entry, at a back
+// edge or after the call of a C function, as the interpreter does it there.
+// It reports false when it raised. There is no step budget (AOTNoEntry),
+// so the interpreter's _Py_HandlePendingStep of the entry and the back edge
+// is the _Py_HandlePending of the call.
 func AOTHandlePending(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	frame.instrPtr = pc
 	return _Py_HandlePending(ts) == 0

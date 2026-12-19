@@ -304,8 +304,8 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 			sizes[i] = fmt.Sprintf("make([]atomic.Int64, %d)", len(gf.fn.Code.Instrs))
 		}
 		fmt.Fprintf(&b, "// aotCountNames are module.qualname of the functions.\nvar aotCountNames = [%d]string{%s}\n\n", n, strings.Join(names, ", "))
-		fmt.Fprintf(&b, "// aotStopsAt and aotAftersAt are the counts of the stops of each function\n// by instruction: before it, and after it (a call, which wrote its result).\nvar (\naotStopsAt = [%d][]atomic.Int64{%s}\naotAftersAt = [%d][]atomic.Int64{%s}\n)\n\n",
-			n, strings.Join(sizes, ", "), n, strings.Join(sizes, ", "))
+		fmt.Fprintf(&b, "// aotStopsAt and aotAftersAt are the counts of the stops of each function\n// by instruction: before it, and after it (a call, which wrote its result,\n// or the pending work of a check of the eval breaker); aotPendingAt are the\n// counts of the pending work that the compiled code did, by instruction.\nvar (\naotStopsAt = [%d][]atomic.Int64{%s}\naotAftersAt = [%d][]atomic.Int64{%s}\naotPendingAt = [%d][]atomic.Int64{%s}\n)\n\n",
+			n, strings.Join(sizes, ", "), n, strings.Join(sizes, ", "), n, strings.Join(sizes, ", "))
 		fmt.Fprintf(&b, "// aotKinds are the counts of the stops of each function by kind (an\n// internal/aot.StopKind; 0 for the stops that have none).\nvar aotKinds [%d][%d]atomic.Int64\n\n", n, numStopKinds)
 		sites := make([]string, n)
 		for i, gf := range g.funcs {
@@ -340,12 +340,18 @@ func aotCountKind(i, kind int) {
 	}
 }
 
-func aotCountAfter(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value {
+func aotCountAfter(i int, ts *aotrt.Thread, f *aotrt.Frame, pc, at int) aotrt.Value {
 	if aotCounting {
 		aotCounts[i][1].Add(1)
 		aotAftersAt[i][pc].Add(1)
 	}
-	return aotrt.Continue(ts, f, pc+1)
+	return aotrt.Continue(ts, f, at)
+}
+
+func aotCountPending(i, pc int) {
+	if aotCounting {
+		aotPendingAt[i][pc].Add(1)
+	}
 }
 
 func aotCountUnwind(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value {
@@ -647,11 +653,16 @@ func (fg *funcGen) cont(pc int) string {
 
 // after is the call that continues the frame in the interpreter after the
 // call at pc, which wrote its result.
-func (fg *funcGen) after(pc int) string {
+func (fg *funcGen) after(pc int) string { return fg.afterAt(pc, pc+1) }
+
+// afterAt is the call that continues the frame in the interpreter at the
+// instruction at, after the work of the instruction pc: a call, which wrote
+// its result, or the pending work of a check of the eval breaker.
+func (fg *funcGen) afterAt(pc, at int) string {
 	if fg.g.opts.Counters {
-		return fmt.Sprintf("aotCountAfter(%d, ts, f, %d)", fg.gf.index, pc)
+		return fmt.Sprintf("aotCountAfter(%d, ts, f, %d, %d)", fg.gf.index, pc, at)
 	}
-	return fmt.Sprintf("aotrt.Continue(ts, f, %d)", pc+1)
+	return fmt.Sprintf("aotrt.Continue(ts, f, %d)", at)
 }
 
 // unwind is the call that unwinds the frame from the call at pc.
@@ -663,11 +674,11 @@ func (fg *funcGen) unwind(pc int) string {
 }
 
 // numStopKinds is the length of the counters' arrays of the kinds.
-const numStopKinds = int(StopCallPending) + 1
+const numStopKinds = NumStopKinds
 
 // gotoStop returns the jump of a stop of kind at instruction pc to label
 // (s<pc>, the stop before pc, c<pc>, the stop after the call at pc, or
-// p<pc>, the pending work after the call of a builtin at pc).
+// w<pc>, the stop after the pending work of the check at pc).
 // With counters, the jump first counts the stop under its kind. The site
 // is recorded for aotStopSites.
 func (fg *funcGen) gotoStop(kind StopKind, pc int, label string) string {
@@ -714,6 +725,15 @@ func (fg *funcGen) generate() error {
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
 	}
+	// The function's entry: the check of the eval breaker of RESUME, whose
+	// work the interpreter does before it steps over the NOP that stands
+	// for RESUME (skipInitialNop).
+	if fg.co.Instrs[0].Op != bytecode.OpNop {
+		return fmt.Errorf("the code does not start with the NOP of RESUME")
+	}
+	fg.line("if aotrt.Breaker(ts) {\ngoto p0\n}\nq0:")
+	fg.tail.WriteString("p0:\n")
+	fg.pendingWork(0, 0, 1, "q0")
 	for pc := range fg.co.Instrs {
 		if !fg.reach[pc] {
 			continue
@@ -1077,8 +1097,17 @@ func (fg *funcGen) instr(pc int) error {
 	case bytecode.OpJump:
 		fg.line("goto L%d", A)
 	case bytecode.OpJumpBackward:
-		fg.stopIf(StopBreaker, "aotrt.Breaker(ts)", pc)
+		// The check of the eval breaker of JumpBackward, whose pending
+		// work the compiled code does, then jumps. There is no step budget
+		// to count the step of (StopPendingBreaker). The work goes on at
+		// r<pc>, the jump, so that the loop's header has one back edge,
+		// the form in which the Go compiler finds the loop's induction
+		// variables (their bounds take overflow and sign tests out of the
+		// loop).
+		fg.line("if aotrt.Breaker(ts) {\ngoto p%d\n}\nr%d:", pc, pc)
 		fg.line("goto L%d", A)
+		fmt.Fprintf(&fg.tail, "p%d:\n", pc)
+		fg.pendingWork(pc, pc, A, fmt.Sprintf("r%d", pc))
 	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
 		if B == pc+1 {
 			// A jump to the next instruction.
@@ -1487,12 +1516,39 @@ func (fg *funcGen) call(pc, A, B, C int) error {
 	}
 	// The check that ends the interpreter's call of a builtin
 	// (_CHECK_PERIODIC): the work is done with the call's result written,
-	// and the interpreter goes on from the next instruction.
+	// and the code goes on at the next instruction.
+	fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\nq%d:", pc, pc)
 	fmt.Fprintf(&fg.tail, "p%d:\n", pc)
-	fg.writeState(&fg.tail, pc+1)
-	fmt.Fprintf(&fg.tail, "if !aotrt.HandlePending(ts, f, %d) {\nreturn %s\n}\nreturn %s\n", pc, fg.unwind(pc), fg.after(pc))
-	fg.line("if aotrt.Pending(ts) {\n%s\n}", fg.gotoStop(StopCallPending, pc, fmt.Sprintf("p%d", pc)))
+	fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
 	return nil
+}
+
+// pendingWork writes, at the block p<pc> of the tail, the pending work of
+// the check of the eval breaker at instruction pc, which the code has found
+// set: the state before instruction state is written, the work is done as
+// the interpreter does it at pc (aotrt.HandlePending), an exception unwinds
+// the frame from pc, and the locals are compared with the frame's when the
+// frame has a frame object, whose f_locals the work could have written.
+// When one differs (StopPendingLocals), or monitoring or a step budget is
+// on (StopPendingBreaker), the frame continues in the interpreter at the
+// instruction next (the block w<pc>); otherwise the code goes on at the
+// label resume, with the values it holds: the work assigns none of the
+// code's variables, so that what the Go compiler proves of them in a loop,
+// such as the bounds of a counter, holds on. The caller writes the label
+// p<pc>.
+func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
+	w := &fg.tail
+	stop := fmt.Sprintf("w%d", pc)
+	if fg.g.opts.Counters {
+		fmt.Fprintf(w, "aotCountPending(%d, %d)\n", fg.gf.index, pc)
+	}
+	fg.writeState(w, state)
+	fmt.Fprintf(w, "if !aotrt.HandlePending(ts, f, %d) {\nreturn %s\n}\n", pc, fg.unwind(pc))
+	if reload := fg.reloadLocals(state, -1, true, StopPendingLocals, pc, stop); reload != "" {
+		fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s}\n", reload)
+	}
+	fmt.Fprintf(w, "if aotrt.NoEntry(ts) {\n%s\n}\ngoto %s\n", fg.gotoStop(StopPendingBreaker, pc, stop), resume)
+	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
 }
 
 // callFunc writes the call of an accepted function.
@@ -1505,8 +1561,7 @@ func (fg *funcGen) callFunc(pc, A, B int, args []int, call *Call) error {
 		return fmt.Errorf("%d arguments for %d parameters", len(args), len(callee.fn.Params))
 	}
 	// StopCallee: the callable is not the function that the code was
-	// compiled for, or the interpreter would not enter compiled code now
-	// (the Python recursion, pending work, monitoring): the interpreter
+	// compiled for, or the Python recursion has no room: the interpreter
 	// makes the call, from the state before it.
 	fg.line("%s = aotrt.Callee(%s, &%s)", fg.scratch("callee"), fg.regVar(B, KindFunc), callee.funcVar())
 	fg.stopIf(StopCallee, "callee == nil || !aotrt.CanCall(ts)", pc)
@@ -1569,29 +1624,12 @@ func (fg *funcGen) callFunc(pc, A, B int, args []int, call *Call) error {
 	fmt.Fprintf(&fg.tail, "return %s\n", fg.after(pc))
 	// StopCallLocals: the locals of the frame, which code that ran
 	// during the call may have written through a frame object's f_locals.
-	var reload bytes.Buffer
-	for r := 0; r < fg.nloc; r++ {
-		if r == A {
-			continue
-		}
-		t := fg.fn.Locals[r]
-		s := fg.slot(pc, r)
-		switch {
-		case t.Kind == KindNever || s.Binding == Unset:
-			fmt.Fprintf(&reload, "if !aotrt.Local(f, %d).IsNULL() {\n%s\n}\n", r, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
-		case s.Binding == Set:
-			reload.WriteString(fg.reloadLocal(r, t.Kind, fmt.Sprintf("aotrt.Local(f, %d)", r), pc))
-		default:
-			flag := fg.use(fg.flagName(r), "bool")
-			fmt.Fprintf(&reload, "%s = aotrt.Local(f, %d)\nif %s.IsNULL() == %s {\n%s\n}\nif %s {\n%s}\n",
-				fg.scratch("v"), r, "v", flag, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)), flag, fg.reloadLocal(r, t.Kind, "v", pc))
-		}
+	if reload := fg.reloadLocals(pc, A, false, StopCallLocals, pc, fmt.Sprintf("c%d", pc)); reload != "" {
+		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
 	}
-	if reload.Len() > 0 {
-		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload.String())
-	}
-	// StopCallBreaker.
-	fg.line("if aotrt.Monitoring(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, fmt.Sprintf("c%d", pc)))
+	// StopCallBreaker: monitoring or a step budget, which the callee may
+	// have turned on.
+	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, fmt.Sprintf("c%d", pc)))
 	if res == KindNone {
 		fg.assign(A, KindNone, "")
 	} else {
@@ -1600,16 +1638,51 @@ func (fg *funcGen) callFunc(pc, A, B int, args []int, call *Call) error {
 	return nil
 }
 
+// reloadLocals returns the code that reloads from the frame the locals of
+// the state before instruction q, except register skip (-1: none), after
+// code that may have written them through a frame object's f_locals: a
+// local whose value does not have the representation of its type, or that
+// is bound where the compiled code has it unbound or the other way, goes to
+// label with a stop of kind at pc. With same, a local whose value is not
+// the one that the compiled code holds goes there too, and nothing is
+// reloaded.
+func (fg *funcGen) reloadLocals(q, skip int, same bool, kind StopKind, pc int, label string) string {
+	var reload bytes.Buffer
+	for r := 0; r < fg.nloc; r++ {
+		if r == skip {
+			continue
+		}
+		t := fg.fn.Locals[r]
+		s := fg.slot(q, r)
+		switch {
+		case t.Kind == KindNever || s.Binding == Unset:
+			fmt.Fprintf(&reload, "if !aotrt.Local(f, %d).IsNULL() {\n%s\n}\n", r, fg.gotoStop(kind, pc, label))
+		case s.Binding == Set:
+			reload.WriteString(fg.reloadLocal(r, t.Kind, fmt.Sprintf("aotrt.Local(f, %d)", r), same, kind, pc, label))
+		default:
+			flag := fg.use(fg.flagName(r), "bool")
+			fmt.Fprintf(&reload, "%s = aotrt.Local(f, %d)\nif %s.IsNULL() == %s {\n%s\n}\nif %s {\n%s}\n",
+				fg.scratch("v"), r, "v", flag, fg.gotoStop(kind, pc, label), flag, fg.reloadLocal(r, t.Kind, "v", same, kind, pc, label))
+		}
+	}
+	return reload.String()
+}
+
 // reloadLocal returns the code that takes local r, of kind k, from the
-// frame's value v after a call, and goes to the block c<pc> when v does not
-// have the representation of k.
-func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int) string {
+// frame's value v, and goes to label with a stop of kind at pc when v does
+// not have the representation of k. With same, it takes nothing: it goes to
+// label unless v is the value that the compiled code holds.
+func (fg *funcGen) reloadLocal(r int, k Kind, v string, same bool, kind StopKind, pc int, label string) string {
 	switch k {
 	case KindNone:
-		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(kind, pc, label))
 	case KindInt, KindFloat, KindBool:
+		if same {
+			is := map[Kind]string{KindInt: "SameInt", KindFloat: "SameFloat", KindBool: "SameBool"}[k]
+			return fmt.Sprintf("if !aotrt.%s(%s, %s) {\n%s\n}\n", is, v, fg.regVar(r, k), fg.gotoStop(kind, pc, label))
+		}
 		as := map[Kind]string{KindInt: "AsInt", KindFloat: "AsFloat", KindBool: "AsBool"}[k]
-		return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+		return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, fg.gotoStop(kind, pc, label))
 	}
 	panic(fmt.Sprintf("aot: a local of %s", k))
 }

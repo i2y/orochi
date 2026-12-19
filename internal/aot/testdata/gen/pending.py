@@ -1,0 +1,43 @@
+"""Functions for the pending work that compiled code does where the
+interpreter checks the eval breaker: at the function's entry, at a back
+edge and after the call of a builtin. The tests' signal handlers write
+their locals, turn monitoring on and raise there."""
+
+
+def edge(n: int) -> int:
+    # The checks: the entry and the back edge.
+    s = 0
+    i = 0
+    while i < n:
+        s += i & 3
+        i += 1
+    return s
+
+
+def callee(n: int) -> int:
+    # The check: the entry.
+    return n + 1
+
+
+def caller(n: int) -> int:
+    # The checks: the entry and the back edge, and callee's entry.
+    t = 0
+    i = 0
+    while i < n:
+        t += callee(i)
+        i += 1
+    return t
+
+
+def after(n: int) -> int:
+    # The checks: the entry, after the calls of abs and of min, and the back
+    # edge. A handler that runs after the call of abs writes k: the
+    # statement of the call stores s, which it read before the call.
+    s = 0
+    k = 0
+    i = 0
+    while i < n:
+        s += abs(i - 5)
+        s += min(i, 7)
+        i += 1
+    return s + k

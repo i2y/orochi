@@ -155,7 +155,7 @@ func checkTyped(t *testing.T, f *Function) {
 		}
 		after := false
 		for _, s := range ti.Stops {
-			if s.AfterCall() {
+			if s.After() {
 				after = true
 			} else if after {
 				t.Errorf("%s: %d: stop %s after an after-call stop", f.QualName, pc, s)
@@ -230,13 +230,13 @@ def total(n: int) -> float:
 `)
 	f := accepted(t, rep, "total", "(n: int) -> float")
 	wantLocals(t, f, map[string]Type{"n": TypeInt, "s": TypeFloat, "i": TypeInt})
-	wantStops(t, f, bytecode.OpCall, 4, StopCallPending)
+	wantStops(t, f, bytecode.OpCall, 4, StopPendingLocals, StopPendingBreaker)
 	wantStops(t, f, bytecode.OpGetIter, 4, StopLongRange)
 	wantStops(t, f, bytecode.OpForIter, 4)
 	// An int times a float has no two NaNs; s plus the product may.
 	wantStops(t, f, bytecode.OpMultiply, 5)
 	wantStops(t, f, bytecode.OpInplaceAdd, 5, StopNaNOperands)
-	wantStops(t, f, bytecode.OpJumpBackward, 5, StopBreaker)
+	wantStops(t, f, bytecode.OpJumpBackward, 5, StopPendingLocals, StopPendingBreaker)
 	call := f.Instrs[instrs(f, bytecode.OpCall, 4)[0]].Call
 	if call.Kind != CallBuiltin || call.Name != "range" || call.Result.Kind != KindRange {
 		t.Errorf("range call %+v", call)
@@ -280,7 +280,7 @@ def halve(x: float) -> float:
 	f := accepted(t, rep, "count", "(n: int) -> int")
 	wantStops(t, f, bytecode.OpInplaceAdd, 6, StopIntOverflow)
 	wantStops(t, f, bytecode.OpInplaceAdd, 7, StopIntOverflow)
-	wantStops(t, f, bytecode.OpJumpBackward, 7, StopBreaker)
+	wantStops(t, f, bytecode.OpJumpBackward, 7, StopPendingLocals, StopPendingBreaker)
 	wantLocals(t, f, map[string]Type{"i": TypeInt, "k": TypeInt})
 	f = accepted(t, rep, "first_square_above", "(n: int) -> int")
 	wantStops(t, f, bytecode.OpMultiply, 13, StopIntOverflow)
@@ -348,7 +348,7 @@ def steps(x: float, n: int) -> int:
 	f := accepted(t, rep, "hyp", "(x: float, y: float) -> float")
 	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
 	wantStops(t, f, bytecode.OpLoadMethod, 5, StopMathAttr)
-	wantStops(t, f, bytecode.OpCall, 5, StopCallCache, StopCRecursion, StopMathError, StopCallPending)
+	wantStops(t, f, bytecode.OpCall, 5, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
 	// x * x is one register twice, one NaN; the sum of the squares is two
 	// registers.
 	wantStops(t, f, bytecode.OpMultiply, 5)
@@ -368,8 +368,8 @@ def steps(x: float, n: int) -> int:
 	accepted(t, rep, "root", "(n: int) -> float")
 	f = accepted(t, rep, "steps", "(x: float, n: int) -> int")
 	pcs := instrs(f, bytecode.OpCall, 14)
-	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopCallCache, StopCRecursion, StopIntConversion, StopCallPending}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCallCache, StopCRecursion, StopCallPending}) {
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopCallCache, StopCRecursion, StopIntConversion, StopPendingLocals, StopPendingBreaker}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker}) {
 		t.Errorf("floor(float), ceil(int) stops:\n%s", f.Dump())
 	}
 }
@@ -434,7 +434,7 @@ def later(n: int) -> int:
 	wantStops(t, f, bytecode.OpAdd, 6, StopNaNOperands)
 	// The calls of compiled code have no pending check.
 	for _, pc := range pcs {
-		if slices.Contains(f.Instrs[pc].Stops, StopCallPending) {
+		if slices.Contains(f.Instrs[pc].Stops, StopPendingLocals) {
 			t.Errorf("call %d: stops %v", pc, f.Instrs[pc].Stops)
 		}
 	}
@@ -484,19 +484,19 @@ def conv(a: int, x: float, b: bool) -> float:
     return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
 `)
 	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 3, StopCallCache, StopCRecursion, StopCallPending)
+	wantStops(t, f, bytecode.OpCall, 3, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
 	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
 	var stops [][]StopKind
 	for _, pc := range instrs(f, bytecode.OpCall, 6) {
 		stops = append(stops, f.Instrs[pc].Stops)
 	}
 	want := [][]StopKind{
-		{StopCallPending},
-		{StopIntConversion, StopCallPending},
-		{StopCallCache, StopCRecursion, StopIntOverflow, StopCallPending},
-		{StopCallCache, StopCRecursion, StopCallPending},
-		{StopCallPending},
-		{StopCallPending},
+		{StopPendingLocals, StopPendingBreaker},
+		{StopIntConversion, StopPendingLocals, StopPendingBreaker},
+		{StopCallCache, StopCRecursion, StopIntOverflow, StopPendingLocals, StopPendingBreaker},
+		{StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker},
+		{StopPendingLocals, StopPendingBreaker},
+		{StopPendingLocals, StopPendingBreaker},
 	}
 	if len(stops) != len(want) {
 		t.Fatalf("calls: %v", stops)
@@ -618,7 +618,7 @@ def ranges(a: int, b: int, c: int) -> int:
 	}
 
 	f = accepted(t, rep, "root", "(x: float) -> float")
-	wantStops(t, f, bytecode.OpCall, 14, StopCallCache, StopCRecursion, StopMathError, StopCallPending)
+	wantStops(t, f, bytecode.OpCall, 14, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
 
 	// v is bound only in the loop: read after it, it may be unbound.
 	f = accepted(t, rep, "last", "(n: int) -> int")
@@ -650,7 +650,7 @@ def ranges(a: int, b: int, c: int) -> int:
 	wantStops(t, f, bytecode.OpNegative, 25, StopIntOverflow)
 
 	f = accepted(t, rep, "ranges", "(a: int, b: int, c: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 29, StopRangeZeroStep, StopCallPending)
+	wantStops(t, f, bytecode.OpCall, 29, StopRangeZeroStep, StopPendingLocals, StopPendingBreaker)
 	wantStops(t, f, bytecode.OpGetIter, 29, StopLongRange)
 }
 
@@ -904,7 +904,7 @@ def bad(n: int) -> int:
     return [n]
 `)
 	want := `t.py: 2 functions, 1 accepted
-t.py:2: fib: accepted (n: int) -> int; reads fib; stops: int64 overflow 3, global changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2
+t.py:2: fib: accepted (n: int) -> int; reads fib; stops: int64 overflow 3, global changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 1, eval breaker after pending work 1
 t.py:7: bad: rejected [container] line 8: a list display (BuildList)
 `
 	if got := rep.String(); got != want {
