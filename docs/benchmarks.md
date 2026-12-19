@@ -26,6 +26,9 @@ program. Geometric mean:
 0.60. On 2026-12-16, under `GOGC=100` instead of the
 command's default `GOGC=500`, it was 0.63 against 0.62.
 
+![Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.07 for 18_fannkuch; geometric mean 0.60. The table below has every value.](images/bench-light.svg#only-light)
+![Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.07 for 18_fannkuch; geometric mean 0.60. The table below has every value.](images/bench-dark.svg#only-dark)
+
 | program | what it does | orochi ms | CPython ms | orochi/CPython |
 |---|---|---:|---:|---:|
 | `01_loop_arithmetic` | a while loop of int arithmetic | 81.6 | 221.2 | 0.37 |
@@ -60,6 +63,9 @@ takes 0.2 s, then one warm-up and five timed values, of which it takes the
 median. Each benchmark runs three times per implementation, alternating, one
 process at a time, and its time is the median of the three. The machine was
 otherwise idle.
+
+![Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.07, asyncio 1.15, Python applications and libraries 1.42, work in C modules 1.40, start-up 1.07, different code on the two sides 1.93. The tables below list every value.](images/pyperformance-light.svg#only-light)
+![Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.07, asyncio 1.15, Python applications and libraries 1.42, work in C modules 1.40, start-up 1.07, different code on the two sides 1.93. The tables below list every value.](images/pyperformance-dark.svg#only-dark)
 
 The groups are by where a program spends its time:
 
@@ -101,12 +107,15 @@ allocate much run faster for it, at the cost of memory.
 
 ## Interpreters in parallel
 
+![Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.91 with two, 3.62 with four, 7.00 with eight. Separate processes, one interpreter each: 1.99, 3.74 and 7.30. A dashed line marks linear scaling.](images/parallel-light.svg#only-light)
+![Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.91 with two, 3.62 with four, 7.00 with eight. Separate processes, one interpreter each: 1.99, 3.74 and 7.30. A dashed line marks linear scaling.](images/parallel-dark.svg#only-dark)
+
 [`scripts/interpscale`](https://github.com/i2y/orochi/blob/main/scripts/interpscale/main.go) measures how the work
 grows with the number of interpreters that run at once in one process. It makes
 N interpreters with `orochi.New` and the embedded standard library, and each
 evaluates the same function, a loop of integer arithmetic (`f(6000000)`), on
 its own goroutine; a round ends when every interpreter has returned. The
-README's chart of interpreters in parallel draws the two tables below.
+chart above draws the two tables below.
 `go run ./scripts/interpscale -reps 8` runs each count in eight processes of
 five rounds, of which the first is a warm-up, the counts in alternating order.
 Throughput is the number of calls per second relative to one interpreter, from
