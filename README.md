@@ -103,6 +103,10 @@ Lower is faster: below 1, orochi is faster than CPython.
   times the work of one with two, 3.62 times with four and 7.00 times with
   eight. Separate processes do 1.99, 3.74 and 7.30 times, so sharing a
   process costs eight interpreters 3%.
+- **Compiled functions**: `orochi-compile` compiles numeric functions to Go.
+  Their loops of arithmetic run 11 to 24 times as fast as in the interpreter
+  and 18 to 44 times as fast as in CPython; recursive calls run 1.4 times as
+  fast ([table](docs/benchmarks.md#compiled-functions)).
 - **Start-up and memory**: `orochi -I -S -c pass` takes about 13 ms, against
   12 ms, and an empty process about 35 MB of memory, against 15 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
@@ -352,6 +356,25 @@ What it does not do:
   sees `KeyboardInterrupt`. A process killed while it moves a package into place leaves
   that package half replaced, with the replaced files beside it as
   `.~orochi-*`.
+
+### Compiled functions
+
+`orochi-compile` compiles the numeric functions of a program to Go ahead of
+time, and builds one binary of the program:
+
+    go install github.com/i2y/orochi/cmd/orochi-compile@latest
+    orochi-compile -report app.py   # which functions compile, and why the others do not
+    orochi-compile -o app app.py    # the binary
+    ./app arg1 arg2
+
+A function compiles when its parameters are annotated `int`, `float` or
+`bool`, and its body does arithmetic, comparisons, loops and calls of other
+such functions or of `math`. Its compiled code gives the interpreter's
+results, exceptions and tracebacks, and the interpreter runs the rest of the
+program. Building needs the `go` command, and the binary needs nothing.
+`orochi-compile -out kernels app.py` writes the compiled functions as a Go
+package instead, for a Go program that embeds orochi. See
+[docs/guide/compile.md](docs/guide/compile.md).
 
 ## Execution limits
 
@@ -731,6 +754,10 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   stand for this direction: interpreters made with `New`, and those that
   Python code makes with `concurrent.interpreters`, run in parallel today,
   but each takes milliseconds to start.
+- **Compiled functions.** `orochi-compile` compiles functions of int, float
+  and bool to Go. Ahead: lists and tuples of numbers, attributes of simple
+  classes, call sites that call several functions, and entering compiled code
+  in the middle of a loop that started in the interpreter.
 - **Platforms.** Running the test suites on Windows, and adding Windows and
   linux/arm64 to continuous integration.
 - **Python 3.15.** After compiled functions, orochi moves to CPython 3.15.

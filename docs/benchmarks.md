@@ -128,6 +128,21 @@ interpreters 3% of the time of a round, and the rest of what they lose against
 eight times the work of one, separate processes lose too. Across five runs,
 the throughput of four interpreters varied from 3.46 to 3.71.
 
+## Compiled functions
+
+The six programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) are numeric functions with annotated parameters, which [`orochi-compile`](guide/compile.md) compiles whole. Like those of `bench/`, each times its own work and prints the milliseconds. `01_fib` and `02_loop_arithmetic` do the work of `bench/03_fib` and `bench/01_loop_arithmetic`, in annotated functions. `go run ./scripts/benchrunner -dir bench/compiled -compiled DIR -n 9` runs each program nine times on orochi, on CPython and as the binary of it in `DIR`, alternating, and keeps the best time of each.
+
+| program | what it does | orochi ms | compiled ms | CPython ms | compiled/orochi | compiled/CPython |
+|---|---|---:|---:|---:|---:|---:|
+| `01_fib` | recursive calls (fib) | 27.5 | 19.07 | 34.6 | 0.693 | 0.551 |
+| `02_loop_arithmetic` | a while loop of int arithmetic | 55.9 | 2.35 | 103.1 | 0.042 | 0.023 |
+| `03_leibniz` | a for loop of float division (the Leibniz series) | 45.9 | 3.37 | 100.5 | 0.073 | 0.034 |
+| `04_mandelbrot` | loops of float arithmetic, with a call for each point | 61.8 | 5.02 | 89.2 | 0.081 | 0.056 |
+| `05_integrate` | Simpson's rule, with a call of `math.sin` for each step | 40.6 | 14.97 | 56.5 | 0.369 | 0.265 |
+| `06_collatz` | loops of int arithmetic, with a call for each number | 219.3 | 20.04 | 392.3 | 0.091 | 0.051 |
+
+Each time is the median of three runs of the runner on 2026-12-19, with Go 1.27.0. The three agree within 4%, except `02_loop_arithmetic` on orochi, which took 49 to 58 ms. The compiled code runs the loops of arithmetic 11 to 24 times as fast as the interpreter. It gains less where the work is calls: 1.4 times in `01_fib` and 2.7 times in `05_integrate`.
+
 ## Running them
 
     tools/fetch-cpython.sh
@@ -136,6 +151,9 @@ the throughput of four interpreters varied from 3.46 to 3.71.
     go run ./scripts/benchrunner -n 9 -out bench.md
     go run ./scripts/interpscale -reps 8
     go run ./scripts/interpscale -reps 8 -procs
+    go build -o .cache/bin/orochi-compile ./cmd/orochi-compile
+    for f in bench/compiled/*.py; do .cache/bin/orochi-compile -orochi . -o .cache/compiled/$(basename $f .py) $f; done
+    go run ./scripts/benchrunner -dir bench/compiled -compiled .cache/compiled -n 9
 
 `go generate ./stdlib` writes the compiled bytecode of the standard library,
 which a release embeds; without it, the command compiles the modules that it

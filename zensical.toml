@@ -27,6 +27,7 @@ nav = [
     { "Agent frameworks" = "guide/frameworks.md" },
     { "Use from MCP clients" = "guide/mcp.md" },
     { "Interpreters in parallel" = "guide/parallel.md" },
+    { "Compiled functions" = "guide/compile.md" },
     { "Packages and tools" = "guide/packages.md" },
     { "The standard library" = "guide/stdlib.md" },
   ] },
