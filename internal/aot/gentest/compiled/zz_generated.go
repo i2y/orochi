@@ -3760,7 +3760,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "pending",
 		Firstlineno: 46,
-		Hash:        [32]byte{0xea, 0x8e, 0x42, 0x29, 0x9d, 0x3a, 0xd7, 0x22, 0x8a, 0xcf, 0xda, 0x01, 0x52, 0xd7, 0x3d, 0x96, 0x53, 0xf6, 0x5c, 0xde, 0x97, 0x37, 0xff, 0x00, 0xc5, 0xf5, 0x65, 0xf0, 0x20, 0xcf, 0x3f, 0x98},
+		Hash:        [32]byte{0xf1, 0x72, 0x50, 0x1e, 0x32, 0xb1, 0x39, 0x4b, 0xaf, 0xb6, 0x79, 0x4a, 0xff, 0x9f, 0x29, 0x9c, 0x90, 0xc4, 0x58, 0x13, 0x87, 0xaa, 0xc8, 0xc0, 0xf9, 0x0c, 0xd4, 0xaa, 0xac, 0x38, 0xab, 0x8b},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Spending,
 	}
@@ -3768,8 +3768,8 @@ func init() {
 	aotFunc_stops_Slookup = aotrt.Func{
 		Path:        "gen/stops.py",
 		Qualname:    "lookup",
-		Firstlineno: 53,
-		Hash:        [32]byte{0xcc, 0x4d, 0x11, 0x7f, 0x88, 0x43, 0x3a, 0x9d, 0x38, 0xde, 0x68, 0xfc, 0x4e, 0xff, 0x9c, 0xea, 0x41, 0x35, 0xa4, 0x31, 0xbd, 0xb8, 0x92, 0x19, 0x8a, 0x73, 0x20, 0x60, 0x04, 0xb6, 0x51, 0x2f},
+		Firstlineno: 58,
+		Hash:        [32]byte{0xea, 0xb2, 0xcf, 0xa3, 0xe7, 0xe0, 0x22, 0x60, 0x85, 0x5c, 0xbe, 0xcf, 0xae, 0xf7, 0xb2, 0xe9, 0xf3, 0x2a, 0x28, 0xe4, 0x04, 0xce, 0xe4, 0x5c, 0xa9, 0x8e, 0x07, 0x08, 0xe9, 0xff, 0x8a, 0x9d},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Slookup,
 	}
@@ -3789,9 +3789,394 @@ var aotCountNames = [376]string{"aotmod.fib", "aotmod.floop", "aotmod.idiv", "ao
 // aotStopsAt and aotAftersAt are the counts of the stops of each function
 // by instruction: before it, and after it (a call, which wrote its result).
 var (
-	aotStopsAt  = [376][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 36), make([]atomic.Int64, 11)}
-	aotAftersAt = [376][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 36), make([]atomic.Int64, 11)}
+	aotStopsAt  = [376][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
+	aotAftersAt = [376][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
 )
+
+// aotKinds are the counts of the stops of each function by kind (an
+// internal/aot.StopKind; 0 for the stops that have none).
+var aotKinds [376][25]atomic.Int64
+
+// aotStopSites are the stops that the code of each function tests: the
+// instruction and the kind, sorted.
+var aotStopSites = [376][][2]int{
+	{{6, 13}, {9, 2}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {11, 13}, {14, 2}, {15, 16}, {15, 20}, {15, 21}, {15, 22}, {15, 23}, {16, 2}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {13, 12}, {15, 17}},
+	{{1, 2}, {1, 3}},
+	{{1, 13}, {2, 14}, {5, 12}, {6, 8}, {6, 14}, {6, 18}, {6, 19}, {6, 24}},
+	{{1, 2}},
+	{{1, 13}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 2}},
+	{{1, 13}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 2}},
+	{{6, 13}, {9, 2}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {12, 2}},
+	{{1, 13}, {4, 2}, {4, 13}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {4, 7}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{1, 13}, {4, 13}, {4, 24}},
+	{{3, 13}, {8, 9}, {8, 13}, {8, 24}, {9, 10}, {12, 2}, {17, 2}, {17, 5}, {21, 17}},
+	{{1, 13}, {4, 13}, {8, 13}, {8, 18}, {8, 19}, {8, 24}, {9, 13}, {9, 18}, {9, 19}, {9, 24}},
+	{{1, 13}, {3, 13}, {6, 13}, {6, 24}, {7, 12}, {8, 13}, {8, 18}, {8, 19}, {8, 24}, {9, 13}, {12, 12}, {13, 7}, {13, 13}, {13, 24}, {15, 13}, {19, 13}, {19, 18}, {19, 19}, {19, 24}, {21, 13}, {23, 2}, {25, 13}, {25, 18}, {25, 19}, {25, 24}},
+	{},
+	{{1, 13}, {2, 14}, {3, 13}, {6, 16}, {6, 20}, {6, 21}, {6, 22}, {6, 23}, {7, 13}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {11, 12}, {12, 8}, {12, 14}, {12, 18}, {12, 19}, {12, 24}},
+	{{7, 13}, {10, 2}, {11, 16}, {11, 20}, {11, 21}, {11, 22}, {11, 23}, {12, 2}},
+	{{6, 13}, {9, 2}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}},
+	{{6, 13}, {9, 2}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}},
+	{{5, 13}, {8, 2}, {10, 12}, {11, 16}, {11, 20}, {11, 21}, {11, 22}, {11, 23}, {12, 12}},
+	{{2, 2}, {2, 3}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {8, 2}, {9, 16}, {9, 20}, {9, 21}, {9, 22}, {9, 23}, {10, 2}},
+	{{2, 2}},
+	{{1, 13}, {3, 13}, {6, 16}, {6, 20}, {6, 21}, {6, 22}, {6, 23}, {7, 16}, {7, 20}, {7, 21}, {7, 22}, {7, 23}},
+	{{2, 2}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {8, 2}, {9, 16}, {9, 20}, {9, 21}, {9, 22}, {9, 23}},
+	{},
+	{{3, 13}, {5, 2}, {7, 13}, {7, 24}, {8, 10}, {11, 13}, {14, 16}, {14, 20}, {14, 21}, {14, 22}, {14, 23}, {17, 2}, {19, 17}},
+	{{1, 1}},
+	{{4, 13}, {7, 16}, {7, 20}, {7, 21}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {11, 13}, {13, 13}, {16, 13}, {16, 24}, {18, 16}, {18, 20}, {18, 21}, {18, 22}, {18, 23}, {19, 13}, {22, 16}, {22, 20}, {22, 21}, {22, 22}, {22, 23}, {24, 12}, {26, 17}},
+	{{2, 2}, {5, 12}, {7, 13}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {13, 12}, {15, 12}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {8, 16}, {8, 20}, {8, 21}, {8, 22}, {8, 23}, {9, 2}},
+	{{8, 2}, {9, 2}, {12, 2}, {14, 17}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {10, 2}, {12, 17}},
+	{{3, 13}, {7, 13}, {7, 24}, {8, 10}, {12, 2}, {13, 2}, {15, 17}},
+	{{3, 13}, {8, 9}, {8, 13}, {8, 24}, {9, 10}, {12, 2}, {18, 17}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {10, 12}, {13, 17}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {14, 3}, {18, 17}, {19, 2}, {21, 17}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {10, 13}, {13, 13}, {13, 24}, {14, 10}, {21, 2}, {22, 2}, {24, 17}, {25, 17}},
+	{{5, 2}, {14, 17}, {15, 2}},
+	{{1, 13}, {4, 13}, {4, 24}, {5, 10}, {8, 17}, {9, 1}},
+	{{3, 13}, {7, 13}, {7, 24}, {8, 10}, {12, 2}, {18, 17}},
+	{{3, 13}, {6, 2}, {8, 9}, {8, 13}, {8, 24}, {9, 10}, {12, 2}, {14, 17}},
+	{{3, 1}},
+	{{5, 12}, {13, 1}},
+	{{5, 1}},
+	{{3, 2}, {11, 2}},
+	{},
+	{{5, 2}, {9, 2}, {13, 2}, {17, 2}, {21, 2}, {28, 2}, {30, 17}},
+	{{7, 2}, {19, 2}, {27, 2}},
+	{{2, 2}, {10, 2}},
+	{},
+	{},
+	{},
+	{{7, 2}, {10, 2}, {12, 17}},
+	{{10, 3}, {15, 2}, {15, 3}, {19, 2}, {21, 2}, {24, 2}, {26, 17}},
+	{{2, 2}, {3, 2}, {5, 2}, {6, 2}, {8, 2}, {8, 3}, {9, 2}, {11, 2}, {12, 3}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {10, 13}, {13, 13}, {13, 24}, {14, 10}, {18, 13}, {22, 16}, {22, 20}, {22, 21}, {22, 22}, {22, 23}, {24, 2}, {26, 12}, {28, 17}, {29, 17}},
+	{{5, 13}, {8, 13}, {8, 24}, {9, 10}, {14, 12}, {15, 12}, {18, 12}, {19, 12}, {20, 12}, {25, 12}, {30, 17}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {10, 13}, {13, 13}, {13, 24}, {14, 10}, {18, 13}, {22, 3}, {24, 12}, {27, 3}, {29, 12}, {31, 16}, {31, 20}, {31, 21}, {31, 22}, {31, 23}, {32, 2}, {34, 17}, {35, 17}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 7}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 7}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}},
+	{{1, 13}, {2, 14}, {5, 12}, {6, 8}, {6, 14}, {6, 18}, {6, 19}, {6, 24}, {7, 13}, {8, 14}, {11, 8}, {11, 14}, {11, 18}, {11, 19}, {11, 24}, {12, 12}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {11, 13}, {12, 14}, {14, 8}, {14, 14}, {14, 18}, {14, 19}, {14, 24}, {15, 13}, {16, 14}, {18, 8}, {18, 14}, {18, 18}, {18, 19}, {18, 24}, {19, 12}, {20, 13}, {21, 14}, {23, 8}, {23, 14}, {23, 18}, {23, 19}, {23, 24}, {24, 12}, {25, 12}, {27, 17}},
+	{{1, 2}},
+	{},
+	{},
+	{{1, 12}},
+	{{1, 2}},
+	{{1, 2}},
+	{{1, 2}},
+	{},
+	{},
+	{{1, 2}},
+	{},
+	{},
+	{{1, 12}},
+	{{1, 2}},
+	{{1, 2}},
+	{{1, 2}},
+	{},
+	{},
+	{{1, 2}},
+	{},
+	{},
+	{{1, 12}},
+	{{1, 2}},
+	{{1, 2}},
+	{{1, 2}},
+	{},
+	{},
+	{{1, 3}, {1, 11}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}, {1, 12}},
+	{{1, 3}, {1, 11}},
+	{{1, 3}, {1, 11}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 2}, {1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}, {1, 12}},
+	{{1, 2}, {1, 3}},
+	{{1, 2}, {1, 3}},
+	{{1, 2}, {1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}, {1, 12}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 3}},
+	{{1, 2}, {1, 5}},
+	{{1, 6}},
+	{{1, 6}},
+	{{1, 6}, {1, 12}},
+	{{1, 2}, {1, 5}},
+	{{1, 2}, {1, 5}},
+	{{1, 2}, {1, 5}},
+	{{1, 6}},
+	{{1, 6}},
+	{{2, 2}},
+	{},
+	{{2, 12}},
+	{{2, 2}},
+	{},
+	{{2, 2}},
+	{},
+	{{2, 12}},
+	{{2, 2}},
+	{},
+	{{2, 2}},
+	{},
+	{{2, 12}},
+	{{2, 2}},
+	{},
+	{{2, 3}},
+	{{2, 3}, {2, 12}},
+	{{2, 3}},
+	{{2, 2}, {2, 3}},
+	{{2, 3}},
+	{{2, 3}, {2, 12}},
+	{{2, 2}, {2, 3}},
+	{{2, 3}},
+	{{2, 3}},
+	{{2, 3}},
+	{{2, 3}, {2, 12}},
+	{{2, 3}},
+	{{2, 3}},
+	{{2, 2}, {2, 5}},
+	{{2, 6}},
+	{{2, 6}, {2, 12}},
+	{{2, 2}, {2, 5}},
+	{{2, 6}},
+	{{1, 2}, {1, 4}},
+	{{1, 2}, {1, 4}},
+	{{1, 2}, {1, 4}},
+	{{1, 2}, {1, 4}},
+	{{2, 2}, {2, 4}},
+	{{1, 4}},
+	{{1, 4}},
+	{{1, 4}},
+	{{1, 4}},
+	{{2, 4}},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{{1, 2}},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{1, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{5, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{3, 18}},
+	{{5, 18}},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{{2, 18}, {4, 18}},
+	{{2, 18}, {4, 18}},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{},
+	{{2, 12}, {5, 12}, {8, 12}, {11, 12}, {13, 12}, {14, 12}, {15, 12}, {17, 12}, {19, 12}, {21, 12}},
+	{{2, 2}, {5, 2}, {6, 2}, {8, 2}, {10, 2}},
+	{},
+	{{2, 12}},
+	{{2, 12}, {4, 12}, {6, 3}, {6, 11}, {7, 12}, {8, 12}, {10, 3}, {13, 2}, {13, 3}, {16, 6}, {17, 12}},
+	{{2, 2}, {3, 2}, {5, 4}, {8, 2}, {8, 4}},
+	{{2, 2}},
+	{{2, 2}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}, {7, 13}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {11, 2}},
+	{{2, 2}},
+	{{2, 2}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}, {7, 13}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {11, 2}},
+	{{2, 2}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}, {5, 13}, {6, 14}, {8, 7}, {8, 14}, {8, 18}, {8, 19}, {8, 24}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {13, 2}, {15, 17}},
+	{{5, 13}, {8, 16}, {8, 20}, {8, 21}, {8, 22}, {8, 23}, {11, 2}, {12, 2}, {13, 13}, {16, 7}, {16, 13}, {16, 24}, {17, 2}},
+	{{4, 13}, {7, 16}, {7, 20}, {7, 21}, {7, 22}, {7, 23}, {10, 2}, {11, 1}, {12, 2}},
+	{{3, 13}, {6, 13}, {6, 24}, {7, 10}, {11, 13}, {12, 14}, {14, 8}, {14, 14}, {14, 18}, {14, 19}, {14, 24}, {15, 13}, {18, 2}, {19, 2}, {19, 13}, {19, 18}, {19, 19}, {19, 24}, {21, 13}, {25, 13}, {25, 18}, {25, 19}, {25, 24}, {27, 13}, {30, 13}, {30, 24}, {31, 12}, {32, 12}, {35, 12}, {37, 12}, {41, 6}, {41, 12}, {43, 6}, {43, 12}, {44, 12}, {46, 6}, {46, 12}, {47, 12}, {49, 6}, {49, 12}, {50, 12}, {51, 12}, {53, 17}},
+	{{1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {8, 16}, {8, 20}, {8, 21}, {8, 22}, {8, 23}, {9, 2}},
+}
 
 func aotCountEnter(i int) {
 	if aotCounting {
@@ -3805,6 +4190,12 @@ func aotCountStop(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value {
 		aotStopsAt[i][pc].Add(1)
 	}
 	return aotrt.Continue(ts, f, pc)
+}
+
+func aotCountKind(i, kind int) {
+	if aotCounting {
+		aotKinds[i][kind].Add(1)
+	}
 }
 
 func aotCountAfter(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value {
@@ -3873,17 +4264,20 @@ func aotBody_aotmod_Sfib(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) aotrt
 L6:
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
+		aotCountKind(0, 13) // global changed
 		goto s6
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.SubInt(l0_n, t3i)
 	if !ok {
+		aotCountKind(0, 2) // int64 overflow
 		goto s9
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_aotmod_Sfib)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(0, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -3892,33 +4286,40 @@ L6:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(0, 20) // callee raised
 			return aotCountUnwind(0, ts, f, 10)
 		}
+		aotCountKind(0, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(0, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(0, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(0, 23) // eval breaker after the call
 		goto c10
 	}
 	t4i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 11, 0)
 	if !ok {
+		aotCountKind(0, 13) // global changed
 		goto s11
 	}
 	t1v = v
 	t3i = 2
 	xi, ok = aotrt.SubInt(l0_n, t3i)
 	if !ok {
+		aotCountKind(0, 2) // int64 overflow
 		goto s14
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_aotmod_Sfib)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(0, 16) // callee code replaced
 		goto s15
 	}
 	aotrt.SetPC(f, 15)
@@ -3926,23 +4327,28 @@ L6:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(0, 20) // callee raised
 			return aotCountUnwind(0, ts, f, 15)
 		}
+		aotCountKind(0, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(0, ts, f, 15)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(0, 22) // frame locals changed during the call
 			goto c15
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(0, 23) // eval breaker after the call
 		goto c15
 	}
 	t1i = xi
 	xi, ok = aotrt.AddInt(t4i, t1i)
 	if !ok {
+		aotCountKind(0, 2) // int64 overflow
 		goto s16
 	}
 	t1i = xi
@@ -4048,19 +4454,23 @@ func aotBody_aotmod_Sfloop(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) aot
 	l1_s = t3f
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(1, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_n
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(1, 13) // global changed
 		goto s6
 	}
 	t3lo, t3hi, t3st = 0, t5i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(1, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t3lo, t3hi, t3st)
 	if !ok {
+		aotCountKind(1, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t3nx, t3sp, t3ln = t3lo, t3st, xi
@@ -4079,11 +4489,13 @@ L8:
 	t5f = xf
 	xf = t4f + t5f
 	if xf != xf && t4f != t4f && t5f != t5f {
+		aotCountKind(1, 12) // two NaN operands
 		goto s13
 	}
 	t4f = xf
 	l1_s = t4f
 	if aotrt.Breaker(ts) {
+		aotCountKind(1, 17) // eval breaker
 		goto s15
 	}
 	goto L8
@@ -4158,10 +4570,12 @@ func aotBody_aotmod_Sidiv(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 		xi  int64
 	)
 	if l1_b == 0 {
+		aotCountKind(2, 3) // zero divisor
 		goto s1
 	}
 	xi, ok = aotrt.FloorDivInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(2, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -4208,11 +4622,13 @@ func aotBody_aotmod_Shyp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(3, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(3, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
@@ -4222,18 +4638,30 @@ func aotBody_aotmod_Shyp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	t5f = xf
 	xf = t4f + t5f
 	if xf != xf && t4f != t4f && t5f != t5f {
+		aotCountKind(3, 12) // two NaN operands
 		goto s5
 	}
 	t4f = xf
 	if !aotrt.IsMath(t2v, aotrt.MathSqrt) {
+		aotCountKind(3, 14) // math attribute changed
+		goto s6
+	}
+	if !aotrt.MathCache(f, 6, aotrt.MathSqrt) {
+		aotCountKind(3, 19) // call cache not the hit
+		goto s6
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(3, 18) // C recursion near the limit
 		goto s6
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 6, t4f)
 	if !ok {
+		aotCountKind(3, 8) // math domain or range error
 		goto s6
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(3, 24) // pending work after the call
 		goto p6
 	}
 	if aotrt.HasFrameObject(f) {
@@ -4298,6 +4726,7 @@ func aotBody_aotmod_Siadd(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.AddInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(4, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -4348,6 +4777,7 @@ func aotBody_aotmod_Sidiv1(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(5, 13) // global changed
 		goto s1
 	}
 	t2v = v
@@ -4355,6 +4785,7 @@ func aotBody_aotmod_Sidiv1(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	t5i = l1_b
 	callee = aotrt.Callee(t2v, &aotFunc_aotmod_Sidiv)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(5, 16) // callee code replaced
 		goto s5
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -4364,26 +4795,32 @@ func aotBody_aotmod_Sidiv1(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(5, 20) // callee raised
 			return aotCountUnwind(5, ts, f, 5)
 		}
+		aotCountKind(5, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(5, ts, f, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(5, 22) // frame locals changed during the call
 			goto c5
 		}
 		if l1_b, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
+			aotCountKind(5, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(5, 23) // eval breaker after the call
 		goto c5
 	}
 	t2i = xi
 	t3i = 1
 	xi, ok = aotrt.AddInt(t2i, t3i)
 	if !ok {
+		aotCountKind(5, 2) // int64 overflow
 		goto s7
 	}
 	t2i = xi
@@ -4445,6 +4882,7 @@ func aotBody_aotmod_Sidiv2(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(6, 13) // global changed
 		goto s1
 	}
 	t2v = v
@@ -4452,6 +4890,7 @@ func aotBody_aotmod_Sidiv2(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	t5i = l1_b
 	callee = aotrt.Callee(t2v, &aotFunc_aotmod_Sidiv1)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(6, 16) // callee code replaced
 		goto s5
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -4461,26 +4900,32 @@ func aotBody_aotmod_Sidiv2(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(6, 20) // callee raised
 			return aotCountUnwind(6, ts, f, 5)
 		}
+		aotCountKind(6, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(6, ts, f, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(6, 22) // frame locals changed during the call
 			goto c5
 		}
 		if l1_b, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
+			aotCountKind(6, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(6, 23) // eval breaker after the call
 		goto c5
 	}
 	t2i = xi
 	t3i = 2
 	xi, ok = aotrt.MulInt(t2i, t3i)
 	if !ok {
+		aotCountKind(6, 2) // int64 overflow
 		goto s7
 	}
 	t2i = xi
@@ -4554,17 +4999,20 @@ func aotBody_aotmod_Srec(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) aotrt
 L6:
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
+		aotCountKind(7, 13) // global changed
 		goto s6
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.SubInt(l0_n, t3i)
 	if !ok {
+		aotCountKind(7, 2) // int64 overflow
 		goto s9
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_aotmod_Srec)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(7, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -4573,23 +5021,28 @@ L6:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(7, 20) // callee raised
 			return aotCountUnwind(7, ts, f, 10)
 		}
+		aotCountKind(7, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(7, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(7, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(7, 23) // eval breaker after the call
 		goto c10
 	}
 	t1i = xi
 	t2i = 1
 	xi, ok = aotrt.AddInt(t1i, t2i)
 	if !ok {
+		aotCountKind(7, 2) // int64 overflow
 		goto s12
 	}
 	t1i = xi
@@ -4650,19 +5103,31 @@ func aotBody_blt_Sabs__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(8, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
-	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinAbs) || !aotrt.HitO(ts, f, 4) {
+	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinAbs) {
+		aotCountKind(8, 13) // global changed
+		goto s4
+	}
+	if !aotrt.CacheO(f, 4) {
+		aotCountKind(8, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.CallRoom(ts) {
+		aotCountKind(8, 18) // C recursion near the limit
 		goto s4
 	}
 	xi, ok = aotrt.AbsInt(t3i)
 	if !ok {
+		aotCountKind(8, 2) // int64 overflow
 		goto s4
 	}
 	t1i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(8, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -4714,15 +5179,26 @@ func aotBody_blt_Sabs__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(9, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3f = l0_x
-	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinAbs) || !aotrt.HitO(ts, f, 4) {
+	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinAbs) {
+		aotCountKind(9, 13) // global changed
+		goto s4
+	}
+	if !aotrt.CacheO(f, 4) {
+		aotCountKind(9, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.CallRoom(ts) {
+		aotCountKind(9, 18) // C recursion near the limit
 		goto s4
 	}
 	t1f = math.Abs(t3f)
 	if aotrt.Pending(ts) {
+		aotCountKind(9, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -4774,15 +5250,26 @@ func aotBody_blt_Sabs__b(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool) aotrt.
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(10, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3b = l0_c
-	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinAbs) || !aotrt.HitO(ts, f, 4) {
+	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinAbs) {
+		aotCountKind(10, 13) // global changed
+		goto s4
+	}
+	if !aotrt.CacheO(f, 4) {
+		aotCountKind(10, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.CallRoom(ts) {
+		aotCountKind(10, 18) // C recursion near the limit
 		goto s4
 	}
 	t1i = aotrt.BoolInt(t3b)
 	if aotrt.Pending(ts) {
+		aotCountKind(10, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -4838,12 +5325,22 @@ func aotBody_blt_Smin__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(11, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4i = l0_a
 	t5i = l1_b
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) || !aotrt.HitFastKw(f, 5) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) {
+		aotCountKind(11, 13) // global changed
+		goto s5
+	}
+	if !aotrt.HitFastKw(f, 5) {
+		aotCountKind(11, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(11, 18) // C recursion near the limit
 		goto s5
 	}
 	xi = t4i
@@ -4852,6 +5349,7 @@ func aotBody_blt_Smin__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	}
 	t2i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(11, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -4912,12 +5410,22 @@ func aotBody_blt_Smax__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(12, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4i = l0_a
 	t5i = l1_b
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) || !aotrt.HitFastKw(f, 5) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) {
+		aotCountKind(12, 13) // global changed
+		goto s5
+	}
+	if !aotrt.HitFastKw(f, 5) {
+		aotCountKind(12, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(12, 18) // C recursion near the limit
 		goto s5
 	}
 	xi = t4i
@@ -4926,6 +5434,7 @@ func aotBody_blt_Smax__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	}
 	t2i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(12, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -4986,12 +5495,22 @@ func aotBody_blt_Smin__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(13, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4f = l0_x
 	t5f = l1_y
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) || !aotrt.HitFastKw(f, 5) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) {
+		aotCountKind(13, 13) // global changed
+		goto s5
+	}
+	if !aotrt.HitFastKw(f, 5) {
+		aotCountKind(13, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(13, 18) // C recursion near the limit
 		goto s5
 	}
 	xf = t4f
@@ -5000,6 +5519,7 @@ func aotBody_blt_Smin__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(13, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5060,12 +5580,22 @@ func aotBody_blt_Smax__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(14, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4f = l0_x
 	t5f = l1_y
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) || !aotrt.HitFastKw(f, 5) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) {
+		aotCountKind(14, 13) // global changed
+		goto s5
+	}
+	if !aotrt.HitFastKw(f, 5) {
+		aotCountKind(14, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(14, 18) // C recursion near the limit
 		goto s5
 	}
 	xf = t4f
@@ -5074,6 +5604,7 @@ func aotBody_blt_Smax__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(14, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5134,12 +5665,22 @@ func aotBody_blt_Smin__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool, l1_d 
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(15, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4b = l0_c
 	t5b = l1_d
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) || !aotrt.HitFastKw(f, 5) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) {
+		aotCountKind(15, 13) // global changed
+		goto s5
+	}
+	if !aotrt.HitFastKw(f, 5) {
+		aotCountKind(15, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(15, 18) // C recursion near the limit
 		goto s5
 	}
 	xb = t4b
@@ -5148,6 +5689,7 @@ func aotBody_blt_Smin__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool, l1_d 
 	}
 	t2b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(15, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5208,12 +5750,22 @@ func aotBody_blt_Smax__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool, l1_d 
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(16, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4b = l0_c
 	t5b = l1_d
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) || !aotrt.HitFastKw(f, 5) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) {
+		aotCountKind(16, 13) // global changed
+		goto s5
+	}
+	if !aotrt.HitFastKw(f, 5) {
+		aotCountKind(16, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(16, 18) // C recursion near the limit
 		goto s5
 	}
 	xb = t4b
@@ -5222,6 +5774,7 @@ func aotBody_blt_Smax__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool, l1_d 
 	}
 	t2b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(16, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5279,19 +5832,23 @@ func aotBody_blt_Sint__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(17, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinInt) {
+		aotCountKind(17, 13) // global changed
 		goto s4
 	}
 	xi, ok = aotrt.FloatToInt(t3f)
 	if !ok {
+		aotCountKind(17, 7) // float to int out of int64
 		goto s4
 	}
 	t1i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(17, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5343,15 +5900,18 @@ func aotBody_blt_Sint__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(18, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinInt) {
+		aotCountKind(18, 13) // global changed
 		goto s4
 	}
 	t1i = t3i
 	if aotrt.Pending(ts) {
+		aotCountKind(18, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5403,15 +5963,18 @@ func aotBody_blt_Sint__b(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool) aotrt.
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(19, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinInt) {
+		aotCountKind(19, 13) // global changed
 		goto s4
 	}
 	t1i = aotrt.BoolInt(t3b)
 	if aotrt.Pending(ts) {
+		aotCountKind(19, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5463,15 +6026,18 @@ func aotBody_blt_Sfloat__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(20, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinFloat) {
+		aotCountKind(20, 13) // global changed
 		goto s4
 	}
 	t1f = float64(t3i)
 	if aotrt.Pending(ts) {
+		aotCountKind(20, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5523,15 +6089,18 @@ func aotBody_blt_Sfloat__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) a
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(21, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinFloat) {
+		aotCountKind(21, 13) // global changed
 		goto s4
 	}
 	t1f = t3f
 	if aotrt.Pending(ts) {
+		aotCountKind(21, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5583,15 +6152,18 @@ func aotBody_blt_Sfloat__b(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool) aotr
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(22, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinFloat) {
+		aotCountKind(22, 13) // global changed
 		goto s4
 	}
 	t1f = aotrt.BoolFloat(t3b)
 	if aotrt.Pending(ts) {
+		aotCountKind(22, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5643,15 +6215,18 @@ func aotBody_blt_Sbool__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotr
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(23, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinBool) {
+		aotCountKind(23, 13) // global changed
 		goto s4
 	}
 	t1b = t3i != 0
 	if aotrt.Pending(ts) {
+		aotCountKind(23, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5703,15 +6278,18 @@ func aotBody_blt_Sbool__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) ao
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(24, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinBool) {
+		aotCountKind(24, 13) // global changed
 		goto s4
 	}
 	t1b = t3f != 0
 	if aotrt.Pending(ts) {
+		aotCountKind(24, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5763,15 +6341,18 @@ func aotBody_blt_Sbool__b(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool) aotrt
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(25, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsBuiltin(t1v, aotrt.BuiltinBool) {
+		aotCountKind(25, 13) // global changed
 		goto s4
 	}
 	t1b = t3b
 	if aotrt.Pending(ts) {
+		aotCountKind(25, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -5857,6 +6438,7 @@ func aotBody_blt_Srange__sum(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 	l2_s = t4i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(26, 13) // global changed
 		goto s3
 	}
 	t4v = v
@@ -5864,17 +6446,21 @@ func aotBody_blt_Srange__sum(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 	t7i = l1_b
 	t8i = 7
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(26, 13) // global changed
 		goto s8
 	}
 	if t8i == 0 {
+		aotCountKind(26, 9) // range step zero
 		goto s8
 	}
 	t4lo, t4hi, t4st = t6i, t7i, t8i
 	if aotrt.Pending(ts) {
+		aotCountKind(26, 24) // pending work after the call
 		goto p8
 	}
 	xi, ok = aotrt.RangeIterLength(t4lo, t4hi, t4st)
 	if !ok {
+		aotCountKind(26, 10) // range beyond the int64 iterator
 		goto s9
 	}
 	t4nx, t4sp, t4ln = t4lo, t4st, xi
@@ -5889,6 +6475,7 @@ L10:
 	l3_iok = true
 	xi, ok = aotrt.AddInt(l2_s, t5i)
 	if !ok {
+		aotCountKind(26, 2) // int64 overflow
 		goto s12
 	}
 	t5i = xi
@@ -5896,10 +6483,12 @@ L10:
 	t7i = 10
 	t6i = 9
 	if t6i < 0 {
+		aotCountKind(26, 5) // negative int exponent
 		goto s17
 	}
 	xi, ok = aotrt.PowInt(t7i, t6i)
 	if !ok {
+		aotCountKind(26, 2) // int64 overflow
 		goto s17
 	}
 	t6i = xi
@@ -5910,6 +6499,7 @@ L10:
 	goto L22
 L21:
 	if aotrt.Breaker(ts) {
+		aotCountKind(26, 17) // eval breaker
 		goto s21
 	}
 	goto L10
@@ -6019,18 +6609,29 @@ func aotBody_blt_Sclamp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_l
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(27, 13) // global changed
 		goto s1
 	}
 	t3v = v
 	t5f = l1_lo
 	v, ok = aotrt.LoadGlobal(ts, f, 4, 1)
 	if !ok {
+		aotCountKind(27, 13) // global changed
 		goto s4
 	}
 	t6v = v
 	t8f = l0_x
 	t9f = l2_hi
-	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinMin) || !aotrt.HitFastKw(f, 8) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinMin) {
+		aotCountKind(27, 13) // global changed
+		goto s8
+	}
+	if !aotrt.HitFastKw(f, 8) {
+		aotCountKind(27, 19) // call cache not the hit
+		goto s8
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(27, 18) // C recursion near the limit
 		goto s8
 	}
 	xf = t8f
@@ -6039,9 +6640,19 @@ func aotBody_blt_Sclamp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_l
 	}
 	t6f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(27, 24) // pending work after the call
 		goto p8
 	}
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinMax) || !aotrt.HitFastKw(f, 9) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinMax) {
+		aotCountKind(27, 13) // global changed
+		goto s9
+	}
+	if !aotrt.HitFastKw(f, 9) {
+		aotCountKind(27, 19) // call cache not the hit
+		goto s9
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(27, 18) // C recursion near the limit
 		goto s9
 	}
 	xf = t5f
@@ -6050,6 +6661,7 @@ func aotBody_blt_Sclamp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_l
 	}
 	t3f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(27, 24) // pending work after the call
 		goto p9
 	}
 	if aotrt.HasFrameObject(f) {
@@ -6174,66 +6786,96 @@ func aotBody_blt_Smixed(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_x f
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(28, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 1)
 	if !ok {
+		aotCountKind(28, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6i = l0_a
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
+		aotCountKind(28, 13) // global changed
 		goto s6
 	}
 	t4f = float64(t6i)
 	if aotrt.Pending(ts) {
+		aotCountKind(28, 24) // pending work after the call
 		goto p6
 	}
 	xf = t4f - l1_x
 	if xf != xf && t4f != t4f && l1_x != l1_x {
+		aotCountKind(28, 12) // two NaN operands
 		goto s7
 	}
 	t4f = xf
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinAbs) || !aotrt.HitO(ts, f, 8) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinAbs) {
+		aotCountKind(28, 13) // global changed
+		goto s8
+	}
+	if !aotrt.CacheO(f, 8) {
+		aotCountKind(28, 19) // call cache not the hit
+		goto s8
+	}
+	if !aotrt.CallRoom(ts) {
+		aotCountKind(28, 18) // C recursion near the limit
 		goto s8
 	}
 	t5f = math.Abs(t4f)
 	if aotrt.Pending(ts) {
+		aotCountKind(28, 24) // pending work after the call
 		goto p8
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 9, 2)
 	if !ok {
+		aotCountKind(28, 13) // global changed
 		goto s9
 	}
 	t2v = v
 	t4f = 0.5
 	xf = float64(l1_x * t4f)
 	if xf != xf && l1_x != l1_x && t4f != t4f {
+		aotCountKind(28, 12) // two NaN operands
 		goto s12
 	}
 	t4f = xf
 	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinInt) {
+		aotCountKind(28, 13) // global changed
 		goto s13
 	}
 	xi, ok = aotrt.FloatToInt(t4f)
 	if !ok {
+		aotCountKind(28, 7) // float to int out of int64
 		goto s13
 	}
 	t2i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(28, 24) // pending work after the call
 		goto p13
 	}
 	xf = t5f + float64(t2i)
 	t6f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 15, 3)
 	if !ok {
+		aotCountKind(28, 13) // global changed
 		goto s15
 	}
 	t2v = v
 	t4i = l0_a
 	t5i = 3
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) || !aotrt.HitFastKw(f, 19) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) {
+		aotCountKind(28, 13) // global changed
+		goto s19
+	}
+	if !aotrt.HitFastKw(f, 19) {
+		aotCountKind(28, 19) // call cache not the hit
+		goto s19
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(28, 18) // C recursion near the limit
 		goto s19
 	}
 	xi = t4i
@@ -6242,22 +6884,34 @@ func aotBody_blt_Smixed(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_x f
 	}
 	t2i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(28, 24) // pending work after the call
 		goto p19
 	}
 	xf = t6f + float64(t2i)
 	t6f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 21, 4)
 	if !ok {
+		aotCountKind(28, 13) // global changed
 		goto s21
 	}
 	t2v = v
 	xi, ok = aotrt.NegInt(l0_a)
 	if !ok {
+		aotCountKind(28, 2) // int64 overflow
 		goto s23
 	}
 	t4i = xi
 	t5i = 5
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) || !aotrt.HitFastKw(f, 25) || !aotrt.CompareRoom(ts) {
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) {
+		aotCountKind(28, 13) // global changed
+		goto s25
+	}
+	if !aotrt.HitFastKw(f, 25) {
+		aotCountKind(28, 19) // call cache not the hit
+		goto s25
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(28, 18) // C recursion near the limit
 		goto s25
 	}
 	xi = t4i
@@ -6266,6 +6920,7 @@ func aotBody_blt_Smixed(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_x f
 	}
 	t2i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(28, 24) // pending work after the call
 		goto p25
 	}
 	xf = t6f - float64(t2i)
@@ -6480,22 +7135,26 @@ func aotBody_calls_Snorm(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(30, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(30, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 2)
 	if !ok {
+		aotCountKind(30, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6f = l0_x
 	callee = aotrt.Callee(t4v, &aotFunc_calls_Ssq)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(30, 16) // callee code replaced
 		goto s6
 	}
 	aotrt.SetFloat(f, 0, l0_x)
@@ -6505,8 +7164,10 @@ func aotBody_calls_Snorm(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(30, 20) // callee raised
 			return aotCountUnwind(30, ts, f, 6)
 		}
+		aotCountKind(30, 21) // callee result of another type
 		aotrt.SetValue(f, 2, t2v)
 		aotrt.SetNull(f, 3)
 		aotrt.SetValue(f, 7, r)
@@ -6514,24 +7175,29 @@ func aotBody_calls_Snorm(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
+			aotCountKind(30, 22) // frame locals changed during the call
 			goto c6
 		}
 		if l1_y, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(30, 22) // frame locals changed during the call
 			goto c6
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(30, 23) // eval breaker after the call
 		goto c6
 	}
 	t7f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 2)
 	if !ok {
+		aotCountKind(30, 13) // global changed
 		goto s7
 	}
 	t4v = v
 	t6f = l1_y
 	callee = aotrt.Callee(t4v, &aotFunc_calls_Ssq)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(30, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetPC(f, 10)
@@ -6539,8 +7205,10 @@ func aotBody_calls_Snorm(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(30, 20) // callee raised
 			return aotCountUnwind(30, ts, f, 10)
 		}
+		aotCountKind(30, 21) // callee result of another type
 		aotrt.SetValue(f, 2, t2v)
 		aotrt.SetNull(f, 3)
 		aotrt.SetFloat(f, 7, t7f)
@@ -6549,30 +7217,45 @@ func aotBody_calls_Snorm(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
+			aotCountKind(30, 22) // frame locals changed during the call
 			goto c10
 		}
 		if l1_y, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(30, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(30, 23) // eval breaker after the call
 		goto c10
 	}
 	t4f = xf
 	xf = t7f + t4f
 	if xf != xf && t7f != t7f && t4f != t4f {
+		aotCountKind(30, 12) // two NaN operands
 		goto s11
 	}
 	t4f = xf
 	if !aotrt.IsMath(t2v, aotrt.MathSqrt) {
+		aotCountKind(30, 14) // math attribute changed
+		goto s12
+	}
+	if !aotrt.MathCache(f, 12, aotrt.MathSqrt) {
+		aotCountKind(30, 19) // call cache not the hit
+		goto s12
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(30, 18) // C recursion near the limit
 		goto s12
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 12, t4f)
 	if !ok {
+		aotCountKind(30, 8) // math domain or range error
 		goto s12
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(30, 24) // pending work after the call
 		goto p12
 	}
 	aotrt.Pop(ts, f, 13)
@@ -6692,17 +7375,20 @@ L6:
 	t4i = l0_n
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
 	if !ok {
+		aotCountKind(31, 13) // global changed
 		goto s7
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.SubInt(l0_n, t3i)
 	if !ok {
+		aotCountKind(31, 2) // int64 overflow
 		goto s10
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Srec__fact)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(31, 16) // callee code replaced
 		goto s11
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -6711,23 +7397,28 @@ L6:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(31, 20) // callee raised
 			return aotCountUnwind(31, ts, f, 11)
 		}
+		aotCountKind(31, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(31, ts, f, 11)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(31, 22) // frame locals changed during the call
 			goto c11
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(31, 23) // eval breaker after the call
 		goto c11
 	}
 	t1i = xi
 	xi, ok = aotrt.MulInt(t4i, t1i)
 	if !ok {
+		aotCountKind(31, 2) // int64 overflow
 		goto s12
 	}
 	t1i = xi
@@ -6810,17 +7501,20 @@ func aotBody_calls_Srec__even(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) 
 L6:
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
+		aotCountKind(32, 13) // global changed
 		goto s6
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.SubInt(l0_n, t3i)
 	if !ok {
+		aotCountKind(32, 2) // int64 overflow
 		goto s9
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Srec__odd)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(32, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -6829,17 +7523,21 @@ L6:
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(32, 20) // callee raised
 			return aotCountUnwind(32, ts, f, 10)
 		}
+		aotCountKind(32, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(32, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(32, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(32, 23) // eval breaker after the call
 		goto c10
 	}
 	t1b = xb
@@ -6914,17 +7612,20 @@ func aotBody_calls_Srec__odd(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) a
 L6:
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
+		aotCountKind(33, 13) // global changed
 		goto s6
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.SubInt(l0_n, t3i)
 	if !ok {
+		aotCountKind(33, 2) // int64 overflow
 		goto s9
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Srec__even)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(33, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -6933,17 +7634,21 @@ L6:
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(33, 20) // callee raised
 			return aotCountUnwind(33, ts, f, 10)
 		}
+		aotCountKind(33, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(33, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(33, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(33, 23) // eval breaker after the call
 		goto c10
 	}
 	t1b = xb
@@ -7027,23 +7732,27 @@ func aotBody_calls_Srec__sum(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64, l
 L5:
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
+		aotCountKind(34, 13) // global changed
 		goto s5
 	}
 	t2v = v
 	t4i = 1
 	xi, ok = aotrt.SubInt(l0_n, t4i)
 	if !ok {
+		aotCountKind(34, 2) // int64 overflow
 		goto s8
 	}
 	t4i = xi
 	t5f = 0.5
 	xf = float64(l1_x * t5f)
 	if xf != xf && l1_x != l1_x && t5f != t5f {
+		aotCountKind(34, 12) // two NaN operands
 		goto s10
 	}
 	t5f = xf
 	callee = aotrt.Callee(t2v, &aotFunc_calls_Srec__sum)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(34, 16) // callee code replaced
 		goto s11
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -7053,25 +7762,31 @@ L5:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(34, 20) // callee raised
 			return aotCountUnwind(34, ts, f, 11)
 		}
+		aotCountKind(34, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(34, ts, f, 11)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(34, 22) // frame locals changed during the call
 			goto c11
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(34, 22) // frame locals changed during the call
 			goto c11
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(34, 23) // eval breaker after the call
 		goto c11
 	}
 	t2f = xf
 	xf = t2f + l1_x
 	if xf != xf && t2f != t2f && l1_x != l1_x {
+		aotCountKind(34, 12) // two NaN operands
 		goto s12
 	}
 	t2f = xf
@@ -7134,10 +7849,12 @@ func aotBody_calls_Sinv(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.
 	)
 	t1i = 1000
 	if l0_a == 0 {
+		aotCountKind(35, 3) // zero divisor
 		goto s2
 	}
 	xi, ok = aotrt.FloorDivInt(t1i, l0_a)
 	if !ok {
+		aotCountKind(35, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -7188,12 +7905,14 @@ func aotBody_calls_Sinv__plus(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(36, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Sinv)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(36, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -7202,33 +7921,40 @@ func aotBody_calls_Sinv__plus(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(36, 20) // callee raised
 			return aotCountUnwind(36, ts, f, 4)
 		}
+		aotCountKind(36, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(36, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(36, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(36, 23) // eval breaker after the call
 		goto c4
 	}
 	t4i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
+		aotCountKind(36, 13) // global changed
 		goto s5
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.SubInt(l0_a, t3i)
 	if !ok {
+		aotCountKind(36, 2) // int64 overflow
 		goto s8
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Sinv)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(36, 16) // callee code replaced
 		goto s9
 	}
 	aotrt.SetPC(f, 9)
@@ -7236,23 +7962,28 @@ func aotBody_calls_Sinv__plus(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(36, 20) // callee raised
 			return aotCountUnwind(36, ts, f, 9)
 		}
+		aotCountKind(36, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(36, ts, f, 9)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(36, 22) // frame locals changed during the call
 			goto c9
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(36, 23) // eval breaker after the call
 		goto c9
 	}
 	t1i = xi
 	xi, ok = aotrt.AddInt(t4i, t1i)
 	if !ok {
+		aotCountKind(36, 2) // int64 overflow
 		goto s10
 	}
 	t1i = xi
@@ -7318,6 +8049,7 @@ func aotBody_calls_Stwice(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotr
 	t1i = 2
 	xi, ok = aotrt.MulInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(37, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -7366,17 +8098,20 @@ func aotBody_calls_Squad(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(38, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(38, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_a
 	callee = aotrt.Callee(t3v, &aotFunc_calls_Stwice)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(38, 16) // callee code replaced
 		goto s6
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -7385,8 +8120,10 @@ func aotBody_calls_Squad(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(38, 20) // callee raised
 			return aotCountUnwind(38, ts, f, 6)
 		}
+		aotCountKind(38, 21) // callee result of another type
 		aotrt.SetValue(f, 1, t1v)
 		aotrt.SetNull(f, 2)
 		aotrt.SetValue(f, 3, r)
@@ -7394,15 +8131,18 @@ func aotBody_calls_Squad(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(38, 22) // frame locals changed during the call
 			goto c6
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(38, 23) // eval breaker after the call
 		goto c6
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Stwice)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(38, 16) // callee code replaced
 		goto s7
 	}
 	aotrt.SetPC(f, 7)
@@ -7410,17 +8150,21 @@ func aotBody_calls_Squad(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(38, 20) // callee raised
 			return aotCountUnwind(38, ts, f, 7)
 		}
+		aotCountKind(38, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(38, ts, f, 7)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(38, 22) // frame locals changed during the call
 			goto c7
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(38, 23) // eval breaker after the call
 		goto c7
 	}
 	t1i = xi
@@ -7483,6 +8227,7 @@ func aotBody_calls_Snothing(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) ao
 	t2i = 1
 	xi, ok = aotrt.AddInt(l0_a, t2i)
 	if !ok {
+		aotCountKind(39, 2) // int64 overflow
 		goto s2
 	}
 	t2i = xi
@@ -7532,12 +8277,14 @@ func aotBody_calls_Scalls__nothing(ts *aotrt.Thread, fn *aotrt.Function, l0_a in
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(40, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Snothing)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(40, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -7545,49 +8292,60 @@ func aotBody_calls_Scalls__nothing(ts *aotrt.Thread, fn *aotrt.Function, l0_a in
 	r = aotBody_calls_Snothing(ts, callee, t3i)
 	if !aotrt.IsNone(r) {
 		if r.IsNULL() {
+			aotCountKind(40, 20) // callee raised
 			return aotCountUnwind(40, ts, f, 4)
 		}
+		aotCountKind(40, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(40, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(40, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(40, 23) // eval breaker after the call
 		goto c4
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
+		aotCountKind(40, 13) // global changed
 		goto s5
 	}
 	t1v = v
 	t3i = 1
 	xi, ok = aotrt.AddInt(l0_a, t3i)
 	if !ok {
+		aotCountKind(40, 2) // int64 overflow
 		goto s8
 	}
 	t3i = xi
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Snothing)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(40, 16) // callee code replaced
 		goto s9
 	}
 	aotrt.SetPC(f, 9)
 	r = aotBody_calls_Snothing(ts, callee, t3i)
 	if !aotrt.IsNone(r) {
 		if r.IsNULL() {
+			aotCountKind(40, 20) // callee raised
 			return aotCountUnwind(40, ts, f, 9)
 		}
+		aotCountKind(40, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(40, ts, f, 9)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(40, 22) // frame locals changed during the call
 			goto c9
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(40, 23) // eval breaker after the call
 		goto c9
 	}
 	aotrt.Pop(ts, f, 10)
@@ -7708,24 +8466,29 @@ func aotBody_calls_Scount__pos(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64)
 	l1_k = t3i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(42, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	xi, ok = aotrt.NegInt(l0_n)
 	if !ok {
+		aotCountKind(42, 2) // int64 overflow
 		goto s5
 	}
 	t5i = xi
 	t6i = l0_n
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(42, 13) // global changed
 		goto s7
 	}
 	t6lo, t6hi, t6st = t5i, t6i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(42, 24) // pending work after the call
 		goto p7
 	}
 	xi, ok = aotrt.RangeIterLength(t6lo, t6hi, t6st)
 	if !ok {
+		aotCountKind(42, 10) // range beyond the int64 iterator
 		goto s8
 	}
 	t6nx, t6sp, t6ln = t6lo, t6st, xi
@@ -7740,12 +8503,14 @@ L9:
 	l2_iok = true
 	v, ok = aotrt.LoadGlobal(ts, f, 11, 1)
 	if !ok {
+		aotCountKind(42, 13) // global changed
 		goto s11
 	}
 	t3v = v
 	t5i = l2_i
 	callee = aotrt.Callee(t3v, &aotFunc_calls_Sis__pos)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(42, 16) // callee code replaced
 		goto s14
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -7756,24 +8521,30 @@ L9:
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(42, 20) // callee raised
 			return aotCountUnwind(42, ts, f, 14)
 		}
+		aotCountKind(42, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 6, t6nx, t6sp, t6ln)
 		aotrt.SetValue(f, 3, r)
 		return aotCountAfter(42, ts, f, 14)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(42, 22) // frame locals changed during the call
 			goto c14
 		}
 		if l1_k, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
+			aotCountKind(42, 22) // frame locals changed during the call
 			goto c14
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
+			aotCountKind(42, 22) // frame locals changed during the call
 			goto c14
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(42, 23) // eval breaker after the call
 		goto c14
 	}
 	t3b = xb
@@ -7783,12 +8554,14 @@ L9:
 	t3i = 1
 	xi, ok = aotrt.AddInt(l1_k, t3i)
 	if !ok {
+		aotCountKind(42, 2) // int64 overflow
 		goto s17
 	}
 	t3i = xi
 	l1_k = t3i
 L19:
 	if aotrt.Breaker(ts) {
+		aotCountKind(42, 17) // eval breaker
 		goto s19
 	}
 	goto L9
@@ -7873,6 +8646,7 @@ func aotEntry_calls_Snever(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Va
 func aotBody_calls_Snever(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.Value {
 	aotCountEnter(43)
 	f := aotrt.Push(ts, fn)
+	aotCountKind(43, 1) // unbound local
 	goto s1
 s1:
 	aotrt.SetInt(f, 0, l0_a)
@@ -7917,20 +8691,24 @@ func aotBody_calls_Scalls__never(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 4, 0)
 	if !ok {
+		aotCountKind(44, 13) // global changed
 		goto s4
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Snever)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(44, 16) // callee code replaced
 		goto s7
 	}
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetPC(f, 7)
 	r = aotBody_calls_Snever(ts, callee, t3i)
 	if r.IsNULL() {
+		aotCountKind(44, 20) // callee raised
 		return aotCountUnwind(44, ts, f, 7)
 	}
+	aotCountKind(44, 21) // callee result of another type
 	aotrt.SetValue(f, 1, r)
 	return aotCountAfter(44, ts, f, 7)
 L9:
@@ -8020,19 +8798,23 @@ func aotBody_calls_Sloop__calls(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64
 	l1_s = t3f
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(45, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_n
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(45, 13) // global changed
 		goto s6
 	}
 	t8lo, t8hi, t8st = 0, t5i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(45, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t8lo, t8hi, t8st)
 	if !ok {
+		aotCountKind(45, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t8nx, t8sp, t8ln = t8lo, t8st, xi
@@ -8048,25 +8830,30 @@ L8:
 	t9f = l1_s
 	v, ok = aotrt.LoadGlobal(ts, f, 11, 1)
 	if !ok {
+		aotCountKind(45, 13) // global changed
 		goto s11
 	}
 	t3v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 13, 2)
 	if !ok {
+		aotCountKind(45, 13) // global changed
 		goto s13
 	}
 	t5v = v
 	t7i = l2_i
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinFloat) {
+		aotCountKind(45, 13) // global changed
 		goto s16
 	}
 	t5f = float64(t7i)
 	if aotrt.Pending(ts) {
+		aotCountKind(45, 24) // pending work after the call
 		goto p16
 	}
 	t6f = 1.0
 	callee = aotrt.Callee(t3v, &aotFunc_calls_Snorm)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(45, 16) // callee code replaced
 		goto s18
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -8077,8 +8864,10 @@ L8:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(45, 20) // callee raised
 			return aotCountUnwind(45, ts, f, 18)
 		}
+		aotCountKind(45, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 		aotrt.SetFloat(f, 9, t9f)
 		aotrt.SetValue(f, 6, r)
@@ -8086,27 +8875,33 @@ L8:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c18
 		}
 		if l1_s, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c18
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c18
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(45, 23) // eval breaker after the call
 		goto c18
 	}
 	t6f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 19, 3)
 	if !ok {
+		aotCountKind(45, 13) // global changed
 		goto s19
 	}
 	t3v = v
 	t5i = l2_i
 	callee = aotrt.Callee(t3v, &aotFunc_calls_Stwice)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(45, 16) // callee code replaced
 		goto s22
 	}
 	aotrt.SetPC(f, 22)
@@ -8114,8 +8909,10 @@ L8:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(45, 20) // callee raised
 			return aotCountUnwind(45, ts, f, 22)
 		}
+		aotCountKind(45, 21) // callee result of another type
 		aotrt.SetFloat(f, 6, t6f)
 		aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 		aotrt.SetFloat(f, 9, t9f)
@@ -8124,16 +8921,20 @@ L8:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c22
 		}
 		if l1_s, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c22
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c22
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(45, 23) // eval breaker after the call
 		goto c22
 	}
 	t3i = xi
@@ -8141,11 +8942,13 @@ L8:
 	t3f = xf
 	xf = t9f + t3f
 	if xf != xf && t9f != t9f && t3f != t3f {
+		aotCountKind(45, 12) // two NaN operands
 		goto s24
 	}
 	t3f = xf
 	l1_s = t3f
 	if aotrt.Breaker(ts) {
+		aotCountKind(45, 17) // eval breaker
 		goto s26
 	}
 	goto L8
@@ -8314,6 +9117,7 @@ func aotBody_calls_Skeep__locals(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	t5i = 3
 	xi, ok = aotrt.MulInt(l0_a, t5i)
 	if !ok {
+		aotCountKind(46, 2) // int64 overflow
 		goto s2
 	}
 	t5i = xi
@@ -8321,18 +9125,21 @@ func aotBody_calls_Skeep__locals(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	t5f = 1.0
 	xf = l1_x + t5f
 	if xf != xf && l1_x != l1_x && t5f != t5f {
+		aotCountKind(46, 12) // two NaN operands
 		goto s5
 	}
 	t5f = xf
 	l3_y = t5f
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
 	if !ok {
+		aotCountKind(46, 13) // global changed
 		goto s7
 	}
 	t5v = v
 	t7f = l3_y
 	callee = aotrt.Callee(t5v, &aotFunc_calls_Ssq)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(46, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -8344,29 +9151,37 @@ func aotBody_calls_Skeep__locals(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(46, 20) // callee raised
 			return aotCountUnwind(46, ts, f, 10)
 		}
+		aotCountKind(46, 21) // callee result of another type
 		aotrt.SetValue(f, 5, r)
 		return aotCountAfter(46, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c10
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c10
 		}
 		if l2_b, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c10
 		}
 		if l3_y, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c10
 		}
 		if !aotrt.Local(f, 4).IsNULL() {
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(46, 23) // eval breaker after the call
 		goto c10
 	}
 	t5f = xf
@@ -8375,6 +9190,7 @@ func aotBody_calls_Skeep__locals(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	t5f = xf
 	xf = t5f + l3_y
 	if xf != xf && t5f != t5f && l3_y != l3_y {
+		aotCountKind(46, 12) // two NaN operands
 		goto s13
 	}
 	t5f = xf
@@ -8382,6 +9198,7 @@ func aotBody_calls_Skeep__locals(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	t5f = xf
 	xf = t5f + l1_x
 	if xf != xf && t5f != t5f && l1_x != l1_x {
+		aotCountKind(46, 12) // two NaN operands
 		goto s15
 	}
 	t5f = xf
@@ -8464,12 +9281,14 @@ func aotBody_calls_Slive__across(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(47, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Stwice)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(47, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -8478,28 +9297,34 @@ func aotBody_calls_Slive__across(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(47, 20) // callee raised
 			return aotCountUnwind(47, ts, f, 4)
 		}
+		aotCountKind(47, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(47, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(47, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(47, 23) // eval breaker after the call
 		goto c4
 	}
 	t4i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 1)
 	if !ok {
+		aotCountKind(47, 13) // global changed
 		goto s5
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_calls_Srec__fact)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(47, 16) // callee code replaced
 		goto s8
 	}
 	aotrt.SetPC(f, 8)
@@ -8507,23 +9332,28 @@ func aotBody_calls_Slive__across(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(47, 20) // callee raised
 			return aotCountUnwind(47, ts, f, 8)
 		}
+		aotCountKind(47, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(47, ts, f, 8)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(47, 22) // frame locals changed during the call
 			goto c8
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(47, 23) // eval breaker after the call
 		goto c8
 	}
 	t1i = xi
 	xi, ok = aotrt.AddInt(t4i, t1i)
 	if !ok {
+		aotCountKind(47, 2) // int64 overflow
 		goto s9
 	}
 	t1i = xi
@@ -8608,11 +9438,13 @@ L5:
 	t3i = l2_s
 	xi, ok = aotrt.MulInt(l1_i, l1_i)
 	if !ok {
+		aotCountKind(48, 2) // int64 overflow
 		goto s8
 	}
 	t4i = xi
 	xi, ok = aotrt.AddInt(t3i, t4i)
 	if !ok {
+		aotCountKind(48, 2) // int64 overflow
 		goto s9
 	}
 	t3i = xi
@@ -8620,11 +9452,13 @@ L5:
 	t3i = 1
 	xi, ok = aotrt.AddInt(l1_i, t3i)
 	if !ok {
+		aotCountKind(48, 2) // int64 overflow
 		goto s12
 	}
 	t3i = xi
 	l1_i = t3i
 	if aotrt.Breaker(ts) {
+		aotCountKind(48, 17) // eval breaker
 		goto s14
 	}
 	goto L5
@@ -8709,19 +9543,23 @@ func aotBody_control_Sloop__range1(ts *aotrt.Thread, fn *aotrt.Function, l0_n in
 	l1_s = t3i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(49, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_n
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(49, 13) // global changed
 		goto s6
 	}
 	t3lo, t3hi, t3st = 0, t5i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(49, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t3lo, t3hi, t3st)
 	if !ok {
+		aotCountKind(49, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t3nx, t3sp, t3ln = t3lo, t3st, xi
@@ -8736,11 +9574,13 @@ L8:
 	l2_iok = true
 	xi, ok = aotrt.AddInt(l1_s, t4i)
 	if !ok {
+		aotCountKind(49, 2) // int64 overflow
 		goto s10
 	}
 	t4i = xi
 	l1_s = t4i
 	if aotrt.Breaker(ts) {
+		aotCountKind(49, 17) // eval breaker
 		goto s12
 	}
 	goto L8
@@ -8845,20 +9685,24 @@ func aotBody_control_Sloop__range2(ts *aotrt.Thread, fn *aotrt.Function, l0_a in
 	l2_s = t4i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(50, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6i = l0_a
 	t7i = l1_b
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(50, 13) // global changed
 		goto s7
 	}
 	t4lo, t4hi, t4st = t6i, t7i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(50, 24) // pending work after the call
 		goto p7
 	}
 	xi, ok = aotrt.RangeIterLength(t4lo, t4hi, t4st)
 	if !ok {
+		aotCountKind(50, 10) // range beyond the int64 iterator
 		goto s8
 	}
 	t4nx, t4sp, t4ln = t4lo, t4st, xi
@@ -8874,16 +9718,19 @@ L9:
 	t5i = 3
 	xi, ok = aotrt.MulInt(l2_s, t5i)
 	if !ok {
+		aotCountKind(50, 2) // int64 overflow
 		goto s12
 	}
 	t5i = xi
 	xi, ok = aotrt.AddInt(t5i, l3_i)
 	if !ok {
+		aotCountKind(50, 2) // int64 overflow
 		goto s13
 	}
 	t5i = xi
 	l2_s = t5i
 	if aotrt.Breaker(ts) {
+		aotCountKind(50, 17) // eval breaker
 		goto s15
 	}
 	goto L9
@@ -9010,6 +9857,7 @@ func aotBody_control_Sloop__range3(ts *aotrt.Thread, fn *aotrt.Function, l0_a in
 	l3_s = t5i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(51, 13) // global changed
 		goto s3
 	}
 	t5v = v
@@ -9017,17 +9865,21 @@ func aotBody_control_Sloop__range3(ts *aotrt.Thread, fn *aotrt.Function, l0_a in
 	t8i = l1_b
 	t9i = l2_c
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinRange) {
+		aotCountKind(51, 13) // global changed
 		goto s8
 	}
 	if t9i == 0 {
+		aotCountKind(51, 9) // range step zero
 		goto s8
 	}
 	t5lo, t5hi, t5st = t7i, t8i, t9i
 	if aotrt.Pending(ts) {
+		aotCountKind(51, 24) // pending work after the call
 		goto p8
 	}
 	xi, ok = aotrt.RangeIterLength(t5lo, t5hi, t5st)
 	if !ok {
+		aotCountKind(51, 10) // range beyond the int64 iterator
 		goto s9
 	}
 	t5nx, t5sp, t5ln = t5lo, t5st, xi
@@ -9042,6 +9894,7 @@ L10:
 	l4_iok = true
 	xi, ok = aotrt.AddInt(l3_s, t6i)
 	if !ok {
+		aotCountKind(51, 2) // int64 overflow
 		goto s12
 	}
 	t6i = xi
@@ -9054,6 +9907,7 @@ L10:
 	goto L19
 L18:
 	if aotrt.Breaker(ts) {
+		aotCountKind(51, 17) // eval breaker
 		goto s18
 	}
 	goto L10
@@ -9173,19 +10027,23 @@ func aotBody_control_Sloop__float(ts *aotrt.Thread, fn *aotrt.Function, l0_n int
 	l2_s = t4f
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(52, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6i = l0_n
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(52, 13) // global changed
 		goto s6
 	}
 	t4lo, t4hi, t4st = 0, t6i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(52, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t4lo, t4hi, t4st)
 	if !ok {
+		aotCountKind(52, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t4nx, t4sp, t4ln = t4lo, t4st, xi
@@ -9200,6 +10058,7 @@ L8:
 	l3_iok = true
 	xf = float64(l2_s * l1_x)
 	if xf != xf && l2_s != l2_s && l1_x != l1_x {
+		aotCountKind(52, 12) // two NaN operands
 		goto s10
 	}
 	t5f = xf
@@ -9207,6 +10066,7 @@ L8:
 	t5f = xf
 	l2_s = t5f
 	if aotrt.Breaker(ts) {
+		aotCountKind(52, 17) // eval breaker
 		goto s13
 	}
 	goto L8
@@ -9323,19 +10183,23 @@ func aotBody_control_Sloop__break(ts *aotrt.Thread, fn *aotrt.Function, l0_n int
 	l2_s = t4i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(53, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6i = l0_n
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(53, 13) // global changed
 		goto s6
 	}
 	t4lo, t4hi, t4st = 0, t6i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(53, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t4lo, t4hi, t4st)
 	if !ok {
+		aotCountKind(53, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t4nx, t4sp, t4ln = t4lo, t4st, xi
@@ -9356,6 +10220,7 @@ L8:
 L13:
 	t5i = 3
 	if t5i == 0 {
+		aotCountKind(53, 3) // zero divisor
 		goto s14
 	}
 	xi = aotrt.ModInt(l3_i, t5i)
@@ -9366,17 +10231,20 @@ L13:
 		goto L19
 	}
 	if aotrt.Breaker(ts) {
+		aotCountKind(53, 17) // eval breaker
 		goto s18
 	}
 	goto L8
 L19:
 	xi, ok = aotrt.AddInt(l2_s, l3_i)
 	if !ok {
+		aotCountKind(53, 2) // int64 overflow
 		goto s19
 	}
 	t5i = xi
 	l2_s = t5i
 	if aotrt.Breaker(ts) {
+		aotCountKind(53, 17) // eval breaker
 		goto s21
 	}
 	goto L8
@@ -9520,19 +10388,23 @@ func aotBody_control_Sloop__nested(ts *aotrt.Thread, fn *aotrt.Function, l0_n in
 	l2_s = t5i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(54, 13) // global changed
 		goto s3
 	}
 	t5v = v
 	t7i = l0_n
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinRange) {
+		aotCountKind(54, 13) // global changed
 		goto s6
 	}
 	t8lo, t8hi, t8st = 0, t7i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(54, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t8lo, t8hi, t8st)
 	if !ok {
+		aotCountKind(54, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t8nx, t8sp, t8ln = t8lo, t8st, xi
@@ -9547,19 +10419,23 @@ L8:
 	l3_iok = true
 	v, ok = aotrt.LoadGlobal(ts, f, 10, 0)
 	if !ok {
+		aotCountKind(54, 13) // global changed
 		goto s10
 	}
 	t5v = v
 	t7i = l1_m
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinRange) {
+		aotCountKind(54, 13) // global changed
 		goto s13
 	}
 	t5lo, t5hi, t5st = 0, t7i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(54, 24) // pending work after the call
 		goto p13
 	}
 	xi, ok = aotrt.RangeIterLength(t5lo, t5hi, t5st)
 	if !ok {
+		aotCountKind(54, 10) // range beyond the int64 iterator
 		goto s14
 	}
 	t5nx, t5sp, t5ln = t5lo, t5st, xi
@@ -9581,21 +10457,25 @@ L20:
 	t6i = l2_s
 	xi, ok = aotrt.MulInt(l3_i, l4_j)
 	if !ok {
+		aotCountKind(54, 2) // int64 overflow
 		goto s21
 	}
 	t7i = xi
 	xi, ok = aotrt.AddInt(t6i, t7i)
 	if !ok {
+		aotCountKind(54, 2) // int64 overflow
 		goto s22
 	}
 	t6i = xi
 	l2_s = t6i
 	if aotrt.Breaker(ts) {
+		aotCountKind(54, 17) // eval breaker
 		goto s24
 	}
 	goto L15
 L25:
 	if aotrt.Breaker(ts) {
+		aotCountKind(54, 17) // eval breaker
 		goto s25
 	}
 	goto L8
@@ -9773,6 +10653,7 @@ L3:
 	t2i = 1
 	xi, ok = aotrt.AddInt(l1_i, t2i)
 	if !ok {
+		aotCountKind(55, 2) // int64 overflow
 		goto s5
 	}
 	t2i = xi
@@ -9796,12 +10677,14 @@ L10:
 	goto L15
 L14:
 	if aotrt.Breaker(ts) {
+		aotCountKind(55, 17) // eval breaker
 		goto s14
 	}
 	goto L3
 L15:
 	xi, ok = aotrt.NegInt(l1_i)
 	if !ok {
+		aotCountKind(55, 2) // int64 overflow
 		goto s15
 	}
 	t2i = xi
@@ -9866,19 +10749,23 @@ func aotBody_control_Sloop__last(ts *aotrt.Thread, fn *aotrt.Function, l0_n int6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(56, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	t4i = l0_n
 	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinRange) {
+		aotCountKind(56, 13) // global changed
 		goto s4
 	}
 	t2lo, t2hi, t2st = 0, t4i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(56, 24) // pending work after the call
 		goto p4
 	}
 	xi, ok = aotrt.RangeIterLength(t2lo, t2hi, t2st)
 	if !ok {
+		aotCountKind(56, 10) // range beyond the int64 iterator
 		goto s5
 	}
 	t2nx, t2sp, t2ln = t2lo, t2st, xi
@@ -9892,11 +10779,13 @@ L6:
 	l1_i = t3i
 	l1_iok = true
 	if aotrt.Breaker(ts) {
+		aotCountKind(56, 17) // eval breaker
 		goto s8
 	}
 	goto L6
 L9:
 	if !l1_iok {
+		aotCountKind(56, 1) // unbound local
 		goto s9
 	}
 	if aotrt.HasFrameObject(f) {
@@ -9994,20 +10883,24 @@ func aotBody_control_Sloop__long(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 	l2_s = t4i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(57, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6i = l0_a
 	t7i = l1_b
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(57, 13) // global changed
 		goto s7
 	}
 	t4lo, t4hi, t4st = t6i, t7i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(57, 24) // pending work after the call
 		goto p7
 	}
 	xi, ok = aotrt.RangeIterLength(t4lo, t4hi, t4st)
 	if !ok {
+		aotCountKind(57, 10) // range beyond the int64 iterator
 		goto s8
 	}
 	t4nx, t4sp, t4ln = t4lo, t4st, xi
@@ -10023,6 +10916,7 @@ L9:
 	t5i = 1
 	xi, ok = aotrt.AddInt(l2_s, t5i)
 	if !ok {
+		aotCountKind(57, 2) // int64 overflow
 		goto s12
 	}
 	t5i = xi
@@ -10035,6 +10929,7 @@ L9:
 	goto L19
 L18:
 	if aotrt.Breaker(ts) {
+		aotCountKind(57, 17) // eval breaker
 		goto s18
 	}
 	goto L9
@@ -10146,28 +11041,34 @@ func aotBody_control_Sloop__neg__step(ts *aotrt.Thread, fn *aotrt.Function, l0_n
 	l1_s = t3i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(58, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_n
 	xi, ok = aotrt.NegInt(l0_n)
 	if !ok {
+		aotCountKind(58, 2) // int64 overflow
 		goto s6
 	}
 	t6i = xi
 	t7i = -3
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(58, 13) // global changed
 		goto s8
 	}
 	if t7i == 0 {
+		aotCountKind(58, 9) // range step zero
 		goto s8
 	}
 	t3lo, t3hi, t3st = t5i, t6i, t7i
 	if aotrt.Pending(ts) {
+		aotCountKind(58, 24) // pending work after the call
 		goto p8
 	}
 	xi, ok = aotrt.RangeIterLength(t3lo, t3hi, t3st)
 	if !ok {
+		aotCountKind(58, 10) // range beyond the int64 iterator
 		goto s9
 	}
 	t3nx, t3sp, t3ln = t3lo, t3st, xi
@@ -10182,11 +11083,13 @@ L10:
 	l2_iok = true
 	xi, ok = aotrt.AddInt(l1_s, t4i)
 	if !ok {
+		aotCountKind(58, 2) // int64 overflow
 		goto s12
 	}
 	t4i = xi
 	l1_s = t4i
 	if aotrt.Breaker(ts) {
+		aotCountKind(58, 17) // eval breaker
 		goto s14
 	}
 	goto L10
@@ -10276,6 +11179,7 @@ func aotBody_control_Smaybe(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1
 	l2_xok = true
 L3:
 	if !l2_xok {
+		aotCountKind(59, 1) // unbound local
 		goto s3
 	}
 	if aotrt.HasFrameObject(f) {
@@ -10335,6 +11239,7 @@ func aotBody_control_Smaybe__float(ts *aotrt.Thread, fn *aotrt.Function, l0_x fl
 	t2f = 2.0
 	xf = float64(l0_x * t2f)
 	if xf != xf && l0_x != l0_x && t2f != t2f {
+		aotCountKind(60, 12) // two NaN operands
 		goto s5
 	}
 	t2f = xf
@@ -10352,6 +11257,7 @@ L8:
 	l1_yok = true
 L13:
 	if !l1_yok {
+		aotCountKind(60, 1) // unbound local
 		goto s13
 	}
 	if aotrt.HasFrameObject(f) {
@@ -10406,6 +11312,7 @@ func aotBody_control_Sunbound(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 	aotrt.Pop(ts, f, 4)
 	return aotrt.Int(l0_a)
 L5:
+	aotCountKind(61, 1) // unbound local
 	goto s5
 s5:
 	aotrt.SetInt(f, 0, l0_a)
@@ -10451,6 +11358,7 @@ func aotBody_control_Sbranches(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64,
 	}
 	xi, ok = aotrt.SubInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(62, 2) // int64 overflow
 		goto s3
 	}
 	t3i = xi
@@ -10467,6 +11375,7 @@ L6:
 L11:
 	xi, ok = aotrt.SubInt(l1_b, l0_a)
 	if !ok {
+		aotCountKind(62, 2) // int64 overflow
 		goto s11
 	}
 	t3i = xi
@@ -10627,6 +11536,7 @@ func aotBody_control_Struthy(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 	t4i = 1
 	xi, ok = aotrt.AddInt(l3_r, t4i)
 	if !ok {
+		aotCountKind(64, 2) // int64 overflow
 		goto s5
 	}
 	t4i = xi
@@ -10638,6 +11548,7 @@ L7:
 	t4i = 2
 	xi, ok = aotrt.AddInt(l3_r, t4i)
 	if !ok {
+		aotCountKind(64, 2) // int64 overflow
 		goto s9
 	}
 	t4i = xi
@@ -10649,6 +11560,7 @@ L11:
 	t4i = 4
 	xi, ok = aotrt.AddInt(l3_r, t4i)
 	if !ok {
+		aotCountKind(64, 2) // int64 overflow
 		goto s13
 	}
 	t4i = xi
@@ -10660,6 +11572,7 @@ L15:
 	t4i = 8
 	xi, ok = aotrt.AddInt(l3_r, t4i)
 	if !ok {
+		aotCountKind(64, 2) // int64 overflow
 		goto s17
 	}
 	t4i = xi
@@ -10671,6 +11584,7 @@ L19:
 	t4i = 16
 	xi, ok = aotrt.AddInt(l3_r, t4i)
 	if !ok {
+		aotCountKind(64, 2) // int64 overflow
 		goto s21
 	}
 	t4i = xi
@@ -10687,11 +11601,13 @@ L23:
 	t4i = 32
 	xi, ok = aotrt.AddInt(l3_r, t4i)
 	if !ok {
+		aotCountKind(64, 2) // int64 overflow
 		goto s28
 	}
 	t4i = xi
 	l3_r = t4i
 	if aotrt.Breaker(ts) {
+		aotCountKind(64, 17) // eval breaker
 		goto s30
 	}
 	goto L23
@@ -10812,6 +11728,7 @@ func aotBody_control_Snone__tests(ts *aotrt.Thread, fn *aotrt.Function, l0_a int
 	t3i = 1
 	xi, ok = aotrt.AddInt(l2_r, t3i)
 	if !ok {
+		aotCountKind(65, 2) // int64 overflow
 		goto s7
 	}
 	t3i = xi
@@ -10823,6 +11740,7 @@ L17:
 	t3i = 8
 	xi, ok = aotrt.AddInt(l2_r, t3i)
 	if !ok {
+		aotCountKind(65, 2) // int64 overflow
 		goto s19
 	}
 	t3i = xi
@@ -10832,6 +11750,7 @@ L25:
 	t3i = 32
 	xi, ok = aotrt.AddInt(l2_r, t3i)
 	if !ok {
+		aotCountKind(65, 2) // int64 overflow
 		goto s27
 	}
 	t3i = xi
@@ -10901,6 +11820,7 @@ func aotBody_control_Sreturns__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a i
 	t2i = 1
 	xi, ok = aotrt.AddInt(l0_a, t2i)
 	if !ok {
+		aotCountKind(66, 2) // int64 overflow
 		goto s2
 	}
 	t2i = xi
@@ -10920,6 +11840,7 @@ L9:
 	t2i = 2
 	xi, ok = aotrt.MulInt(l1_x, t2i)
 	if !ok {
+		aotCountKind(66, 2) // int64 overflow
 		goto s10
 	}
 	t2i = xi
@@ -11070,6 +11991,7 @@ L3:
 	t2i = 1
 	xi, ok = aotrt.SubInt(l0_n, t2i)
 	if !ok {
+		aotCountKind(70, 2) // int64 overflow
 		goto s7
 	}
 	t2i = xi
@@ -11077,11 +11999,13 @@ L3:
 	t2i = 2
 	xi, ok = aotrt.AddInt(l1_k, t2i)
 	if !ok {
+		aotCountKind(70, 2) // int64 overflow
 		goto s10
 	}
 	t2i = xi
 	l1_k = t2i
 	if aotrt.Breaker(ts) {
+		aotCountKind(70, 17) // eval breaker
 		goto s12
 	}
 	goto L3
@@ -11170,6 +12094,7 @@ L3:
 	}
 	t2i = 2
 	if t2i == 0 {
+		aotCountKind(71, 3) // zero divisor
 		goto s10
 	}
 	xi = aotrt.ModInt(l0_n, t2i)
@@ -11181,10 +12106,12 @@ L3:
 	}
 	t2i = 2
 	if t2i == 0 {
+		aotCountKind(71, 3) // zero divisor
 		goto s15
 	}
 	xi, ok = aotrt.FloorDivInt(l0_n, t2i)
 	if !ok {
+		aotCountKind(71, 2) // int64 overflow
 		goto s15
 	}
 	t2i = xi
@@ -11194,12 +12121,14 @@ L18:
 	t2i = 3
 	xi, ok = aotrt.MulInt(t2i, l0_n)
 	if !ok {
+		aotCountKind(71, 2) // int64 overflow
 		goto s19
 	}
 	t3i = xi
 	t2i = 1
 	xi, ok = aotrt.AddInt(t3i, t2i)
 	if !ok {
+		aotCountKind(71, 2) // int64 overflow
 		goto s21
 	}
 	t2i = xi
@@ -11208,11 +12137,13 @@ L23:
 	t2i = 1
 	xi, ok = aotrt.AddInt(l1_steps, t2i)
 	if !ok {
+		aotCountKind(71, 2) // int64 overflow
 		goto s24
 	}
 	t2i = xi
 	l1_steps = t2i
 	if aotrt.Breaker(ts) {
+		aotCountKind(71, 17) // eval breaker
 		goto s26
 	}
 	goto L3
@@ -11293,46 +12224,55 @@ func aotBody_kernels_Seval__A(ts *aotrt.Thread, fn *aotrt.Function, l0_i int64, 
 	t2f = 1.0
 	xi, ok = aotrt.AddInt(l0_i, l1_j)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
 	xi, ok = aotrt.AddInt(l0_i, l1_j)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s3
 	}
 	t5i = xi
 	t4i = 1
 	xi, ok = aotrt.AddInt(t5i, t4i)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s5
 	}
 	t4i = xi
 	xi, ok = aotrt.MulInt(t3i, t4i)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s6
 	}
 	t3i = xi
 	t4i = 2
 	if t4i == 0 {
+		aotCountKind(72, 3) // zero divisor
 		goto s8
 	}
 	xi, ok = aotrt.FloorDivInt(t3i, t4i)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s8
 	}
 	t3i = xi
 	xi, ok = aotrt.AddInt(t3i, l0_i)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s9
 	}
 	t3i = xi
 	t4i = 1
 	xi, ok = aotrt.AddInt(t3i, t4i)
 	if !ok {
+		aotCountKind(72, 2) // int64 overflow
 		goto s11
 	}
 	t3i = xi
 	if t3i == 0 {
+		aotCountKind(72, 3) // zero divisor
 		goto s12
 	}
 	xf = t2f / float64(t3i)
@@ -11476,19 +12416,23 @@ func aotBody_kernels_Seval__A__loop(ts *aotrt.Thread, fn *aotrt.Function, l0_n i
 	l1_s = t4f
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(73, 13) // global changed
 		goto s3
 	}
 	t4v = v
 	t6i = l0_n
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(73, 13) // global changed
 		goto s6
 	}
 	t8lo, t8hi, t8st = 0, t6i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(73, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t8lo, t8hi, t8st)
 	if !ok {
+		aotCountKind(73, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t8nx, t8sp, t8ln = t8lo, t8st, xi
@@ -11503,19 +12447,23 @@ L8:
 	l2_iok = true
 	v, ok = aotrt.LoadGlobal(ts, f, 10, 0)
 	if !ok {
+		aotCountKind(73, 13) // global changed
 		goto s10
 	}
 	t4v = v
 	t6i = l0_n
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(73, 13) // global changed
 		goto s13
 	}
 	t9lo, t9hi, t9st = 0, t6i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(73, 24) // pending work after the call
 		goto p13
 	}
 	xi, ok = aotrt.RangeIterLength(t9lo, t9hi, t9st)
 	if !ok {
+		aotCountKind(73, 10) // range beyond the int64 iterator
 		goto s14
 	}
 	t9nx, t9sp, t9ln = t9lo, t9st, xi
@@ -11531,6 +12479,7 @@ L15:
 	t10f = l1_s
 	v, ok = aotrt.LoadGlobal(ts, f, 18, 1)
 	if !ok {
+		aotCountKind(73, 13) // global changed
 		goto s18
 	}
 	t4v = v
@@ -11538,6 +12487,7 @@ L15:
 	t7i = l3_j
 	callee = aotrt.Callee(t4v, &aotFunc_kernels_Seval__A)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(73, 16) // callee code replaced
 		goto s22
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -11549,8 +12499,10 @@ L15:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(73, 20) // callee raised
 			return aotCountUnwind(73, ts, f, 22)
 		}
+		aotCountKind(73, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 		aotrt.SetRangeIter(f, 9, t9nx, t9sp, t9ln)
 		aotrt.SetFloat(f, 10, t10f)
@@ -11559,25 +12511,31 @@ L15:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(73, 22) // frame locals changed during the call
 			goto c22
 		}
 		if l1_s, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
+			aotCountKind(73, 22) // frame locals changed during the call
 			goto c22
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
+			aotCountKind(73, 22) // frame locals changed during the call
 			goto c22
 		}
 		if l3_j, ok = aotrt.AsInt(aotrt.Local(f, 3)); !ok {
+			aotCountKind(73, 22) // frame locals changed during the call
 			goto c22
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(73, 23) // eval breaker after the call
 		goto c22
 	}
 	t4f = xf
 	t5i = 1
 	xi, ok = aotrt.AddInt(l3_j, t5i)
 	if !ok {
+		aotCountKind(73, 2) // int64 overflow
 		goto s24
 	}
 	t5i = xi
@@ -11585,16 +12543,19 @@ L15:
 	t4f = xf
 	xf = t10f + t4f
 	if xf != xf && t10f != t10f && t4f != t4f {
+		aotCountKind(73, 12) // two NaN operands
 		goto s26
 	}
 	t4f = xf
 	l1_s = t4f
 	if aotrt.Breaker(ts) {
+		aotCountKind(73, 17) // eval breaker
 		goto s28
 	}
 	goto L15
 L29:
 	if aotrt.Breaker(ts) {
+		aotCountKind(73, 17) // eval breaker
 		goto s29
 	}
 	goto L8
@@ -11794,19 +12755,23 @@ func aotBody_kernels_Smandel__point(ts *aotrt.Thread, fn *aotrt.Function, l0_cr 
 	l4_zi = t7f
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
+		aotCountKind(74, 13) // global changed
 		goto s5
 	}
 	t7v = v
 	t9i = l2_limit
 	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinRange) {
+		aotCountKind(74, 13) // global changed
 		goto s8
 	}
 	t7lo, t7hi, t7st = 0, t9i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(74, 24) // pending work after the call
 		goto p8
 	}
 	xi, ok = aotrt.RangeIterLength(t7lo, t7hi, t7st)
 	if !ok {
+		aotCountKind(74, 10) // range beyond the int64 iterator
 		goto s9
 	}
 	t7nx, t7sp, t7ln = t7lo, t7st, xi
@@ -11825,11 +12790,13 @@ L10:
 	t8f = xf
 	xf = t9f - t8f
 	if xf != xf && t9f != t9f && t8f != t8f {
+		aotCountKind(74, 12) // two NaN operands
 		goto s14
 	}
 	t8f = xf
 	xf = t8f + l0_cr
 	if xf != xf && t8f != t8f && l0_cr != l0_cr {
+		aotCountKind(74, 12) // two NaN operands
 		goto s15
 	}
 	t8f = xf
@@ -11838,16 +12805,19 @@ L10:
 	t8f = 2.0
 	xf = float64(t8f * l3_zr)
 	if xf != xf && t8f != t8f && l3_zr != l3_zr {
+		aotCountKind(74, 12) // two NaN operands
 		goto s18
 	}
 	t8f = xf
 	xf = float64(t8f * l4_zi)
 	if xf != xf && t8f != t8f && l4_zi != l4_zi {
+		aotCountKind(74, 12) // two NaN operands
 		goto s19
 	}
 	t8f = xf
 	xf = t8f + l1_ci
 	if xf != xf && t8f != t8f && l1_ci != l1_ci {
+		aotCountKind(74, 12) // two NaN operands
 		goto s20
 	}
 	t8f = xf
@@ -11859,6 +12829,7 @@ L10:
 	t8f = xf
 	xf = t9f + t8f
 	if xf != xf && t9f != t9f && t8f != t8f {
+		aotCountKind(74, 12) // two NaN operands
 		goto s25
 	}
 	t9f = xf
@@ -11880,6 +12851,7 @@ L10:
 	return aotrt.Int(l5_k)
 L30:
 	if aotrt.Breaker(ts) {
+		aotCountKind(74, 17) // eval breaker
 		goto s30
 	}
 	goto L10
@@ -12107,19 +13079,23 @@ func aotBody_kernels_Smandelbrot(ts *aotrt.Thread, fn *aotrt.Function, l0_w int6
 	l3_total = t6i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(75, 13) // global changed
 		goto s3
 	}
 	t6v = v
 	t8i = l1_h
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinRange) {
+		aotCountKind(75, 13) // global changed
 		goto s6
 	}
 	t11lo, t11hi, t11st = 0, t8i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(75, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t11lo, t11hi, t11st)
 	if !ok {
+		aotCountKind(75, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t11nx, t11sp, t11ln = t11lo, t11st, xi
@@ -12134,19 +13110,23 @@ L8:
 	l4_yok = true
 	v, ok = aotrt.LoadGlobal(ts, f, 10, 0)
 	if !ok {
+		aotCountKind(75, 13) // global changed
 		goto s10
 	}
 	t6v = v
 	t8i = l0_w
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinRange) {
+		aotCountKind(75, 13) // global changed
 		goto s13
 	}
 	t12lo, t12hi, t12st = 0, t8i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(75, 24) // pending work after the call
 		goto p13
 	}
 	xi, ok = aotrt.RangeIterLength(t12lo, t12hi, t12st)
 	if !ok {
+		aotCountKind(75, 10) // range beyond the int64 iterator
 		goto s14
 	}
 	t12nx, t12sp, t12ln = t12lo, t12st, xi
@@ -12162,6 +13142,7 @@ L15:
 	t13i = l3_total
 	v, ok = aotrt.LoadGlobal(ts, f, 18, 1)
 	if !ok {
+		aotCountKind(75, 13) // global changed
 		goto s18
 	}
 	t6v = v
@@ -12169,6 +13150,7 @@ L15:
 	xf = float64(t8f * float64(l5_x))
 	t8f = xf
 	if l0_w == 0 {
+		aotCountKind(75, 3) // zero divisor
 		goto s22
 	}
 	xf = t8f / float64(l0_w)
@@ -12176,6 +13158,7 @@ L15:
 	t9f = 1.5
 	xf = t8f - t9f
 	if xf != xf && t8f != t8f && t9f != t9f {
+		aotCountKind(75, 12) // two NaN operands
 		goto s24
 	}
 	t8f = xf
@@ -12183,6 +13166,7 @@ L15:
 	xf = float64(t9f * float64(l4_y))
 	t9f = xf
 	if l1_h == 0 {
+		aotCountKind(75, 3) // zero divisor
 		goto s27
 	}
 	xf = t9f / float64(l1_h)
@@ -12190,12 +13174,14 @@ L15:
 	t9f = 1.0
 	xf = t10f - t9f
 	if xf != xf && t10f != t10f && t9f != t9f {
+		aotCountKind(75, 12) // two NaN operands
 		goto s29
 	}
 	t9f = xf
 	t10i = l2_limit
 	callee = aotrt.Callee(t6v, &aotFunc_kernels_Smandel__point)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(75, 16) // callee code replaced
 		goto s31
 	}
 	aotrt.SetInt(f, 0, l0_w)
@@ -12209,8 +13195,10 @@ L15:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(75, 20) // callee raised
 			return aotCountUnwind(75, ts, f, 31)
 		}
+		aotCountKind(75, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 11, t11nx, t11sp, t11ln)
 		aotrt.SetRangeIter(f, 12, t12nx, t12sp, t12ln)
 		aotrt.SetInt(f, 13, t13i)
@@ -12219,40 +13207,50 @@ L15:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_w, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(75, 22) // frame locals changed during the call
 			goto c31
 		}
 		if l1_h, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
+			aotCountKind(75, 22) // frame locals changed during the call
 			goto c31
 		}
 		if l2_limit, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
+			aotCountKind(75, 22) // frame locals changed during the call
 			goto c31
 		}
 		if l3_total, ok = aotrt.AsInt(aotrt.Local(f, 3)); !ok {
+			aotCountKind(75, 22) // frame locals changed during the call
 			goto c31
 		}
 		if l4_y, ok = aotrt.AsInt(aotrt.Local(f, 4)); !ok {
+			aotCountKind(75, 22) // frame locals changed during the call
 			goto c31
 		}
 		if l5_x, ok = aotrt.AsInt(aotrt.Local(f, 5)); !ok {
+			aotCountKind(75, 22) // frame locals changed during the call
 			goto c31
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(75, 23) // eval breaker after the call
 		goto c31
 	}
 	t6i = xi
 	xi, ok = aotrt.AddInt(t13i, t6i)
 	if !ok {
+		aotCountKind(75, 2) // int64 overflow
 		goto s32
 	}
 	t6i = xi
 	l3_total = t6i
 	if aotrt.Breaker(ts) {
+		aotCountKind(75, 17) // eval breaker
 		goto s34
 	}
 	goto L15
 L35:
 	if aotrt.Breaker(ts) {
+		aotCountKind(75, 17) // eval breaker
 		goto s35
 	}
 	goto L8
@@ -12481,24 +13479,37 @@ func aotBody_mathfns_Sm__acos(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(76, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(76, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathAcos) {
+		aotCountKind(76, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathAcos) {
+		aotCountKind(76, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAcos) {
+		aotCountKind(76, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathAcos, t3f)
 	if !ok {
+		aotCountKind(76, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(76, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -12555,24 +13566,37 @@ func aotBody_mathfns_Sm__acosh(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(77, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(77, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathAcosh) {
+		aotCountKind(77, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathAcosh) {
+		aotCountKind(77, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAcosh) {
+		aotCountKind(77, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathAcosh, t3f)
 	if !ok {
+		aotCountKind(77, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(77, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -12629,24 +13653,37 @@ func aotBody_mathfns_Sm__asin(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(78, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(78, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathAsin) {
+		aotCountKind(78, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathAsin) {
+		aotCountKind(78, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAsin) {
+		aotCountKind(78, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathAsin, t3f)
 	if !ok {
+		aotCountKind(78, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(78, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -12703,24 +13740,37 @@ func aotBody_mathfns_Sm__asinh(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(79, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(79, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathAsinh) {
+		aotCountKind(79, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathAsinh) {
+		aotCountKind(79, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAsinh) {
+		aotCountKind(79, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathAsinh, t3f)
 	if !ok {
+		aotCountKind(79, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(79, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -12777,24 +13827,37 @@ func aotBody_mathfns_Sm__atan(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(80, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(80, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathAtan) {
+		aotCountKind(80, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathAtan) {
+		aotCountKind(80, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAtan) {
+		aotCountKind(80, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathAtan, t3f)
 	if !ok {
+		aotCountKind(80, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(80, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -12854,25 +13917,38 @@ func aotBody_mathfns_Sm__atan2(ts *aotrt.Thread, fn *aotrt.Function, l0_y float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(81, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(81, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4f = l0_y
 	t5f = l1_x
 	if !aotrt.IsMath(t2v, aotrt.MathAtan2) {
+		aotCountKind(81, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathAtan2) {
+		aotCountKind(81, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAtan2) {
+		aotCountKind(81, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathAtan2, t4f, t5f)
 	if !ok {
+		aotCountKind(81, 8) // math domain or range error
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(81, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -12935,24 +14011,37 @@ func aotBody_mathfns_Sm__atanh(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(82, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(82, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathAtanh) {
+		aotCountKind(82, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathAtanh) {
+		aotCountKind(82, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAtanh) {
+		aotCountKind(82, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathAtanh, t3f)
 	if !ok {
+		aotCountKind(82, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(82, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13009,24 +14098,37 @@ func aotBody_mathfns_Sm__cbrt(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(83, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(83, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathCbrt) {
+		aotCountKind(83, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathCbrt) {
+		aotCountKind(83, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCbrt) {
+		aotCountKind(83, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathCbrt, t3f)
 	if !ok {
+		aotCountKind(83, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(83, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13083,24 +14185,37 @@ func aotBody_mathfns_Sm__ceil(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(84, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(84, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathCeil) {
+		aotCountKind(84, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathCeil) {
+		aotCountKind(84, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCeil) {
+		aotCountKind(84, 18) // C recursion near the limit
 		goto s4
 	}
 	xi, ok = aotrt.MathToInt(ts, f, 4, aotrt.MathCeil, t3f)
 	if !ok {
+		aotCountKind(84, 7) // float to int out of int64
 		goto s4
 	}
 	t1i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(84, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13160,25 +14275,38 @@ func aotBody_mathfns_Sm__copysign(ts *aotrt.Thread, fn *aotrt.Function, l0_x flo
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(85, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(85, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4f = l0_x
 	t5f = l1_y
 	if !aotrt.IsMath(t2v, aotrt.MathCopysign) {
+		aotCountKind(85, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathCopysign) {
+		aotCountKind(85, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCopysign) {
+		aotCountKind(85, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathCopysign, t4f, t5f)
 	if !ok {
+		aotCountKind(85, 19) // call cache not the hit
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(85, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13241,24 +14369,37 @@ func aotBody_mathfns_Sm__cos(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(86, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(86, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathCos) {
+		aotCountKind(86, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathCos) {
+		aotCountKind(86, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCos) {
+		aotCountKind(86, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathCos, t3f)
 	if !ok {
+		aotCountKind(86, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(86, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13315,24 +14456,37 @@ func aotBody_mathfns_Sm__cosh(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(87, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(87, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathCosh) {
+		aotCountKind(87, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathCosh) {
+		aotCountKind(87, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCosh) {
+		aotCountKind(87, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathCosh, t3f)
 	if !ok {
+		aotCountKind(87, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(87, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13389,24 +14543,37 @@ func aotBody_mathfns_Sm__erf(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(88, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(88, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathErf) {
+		aotCountKind(88, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathErf) {
+		aotCountKind(88, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathErf) {
+		aotCountKind(88, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathErf, t3f)
 	if !ok {
+		aotCountKind(88, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(88, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13463,24 +14630,37 @@ func aotBody_mathfns_Sm__erfc(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(89, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(89, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathErfc) {
+		aotCountKind(89, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathErfc) {
+		aotCountKind(89, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathErfc) {
+		aotCountKind(89, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathErfc, t3f)
 	if !ok {
+		aotCountKind(89, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(89, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13537,24 +14717,37 @@ func aotBody_mathfns_Sm__exp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(90, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(90, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathExp) {
+		aotCountKind(90, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathExp) {
+		aotCountKind(90, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathExp) {
+		aotCountKind(90, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathExp, t3f)
 	if !ok {
+		aotCountKind(90, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(90, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13611,24 +14804,37 @@ func aotBody_mathfns_Sm__exp2(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(91, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(91, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathExp2) {
+		aotCountKind(91, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathExp2) {
+		aotCountKind(91, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathExp2) {
+		aotCountKind(91, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathExp2, t3f)
 	if !ok {
+		aotCountKind(91, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(91, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13685,24 +14891,37 @@ func aotBody_mathfns_Sm__expm1(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(92, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(92, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathExpm1) {
+		aotCountKind(92, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathExpm1) {
+		aotCountKind(92, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathExpm1) {
+		aotCountKind(92, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathExpm1, t3f)
 	if !ok {
+		aotCountKind(92, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(92, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13759,24 +14978,37 @@ func aotBody_mathfns_Sm__fabs(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(93, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(93, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathFabs) {
+		aotCountKind(93, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathFabs) {
+		aotCountKind(93, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathFabs) {
+		aotCountKind(93, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathFabs, t3f)
 	if !ok {
+		aotCountKind(93, 19) // call cache not the hit
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(93, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13833,24 +15065,37 @@ func aotBody_mathfns_Sm__floor(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(94, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(94, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathFloor) {
+		aotCountKind(94, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathFloor) {
+		aotCountKind(94, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathFloor) {
+		aotCountKind(94, 18) // C recursion near the limit
 		goto s4
 	}
 	xi, ok = aotrt.MathToInt(ts, f, 4, aotrt.MathFloor, t3f)
 	if !ok {
+		aotCountKind(94, 7) // float to int out of int64
 		goto s4
 	}
 	t1i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(94, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13910,25 +15155,38 @@ func aotBody_mathfns_Sm__fmod(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(95, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(95, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4f = l0_x
 	t5f = l1_y
 	if !aotrt.IsMath(t2v, aotrt.MathFmod) {
+		aotCountKind(95, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathFmod) {
+		aotCountKind(95, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathFmod) {
+		aotCountKind(95, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathFmod, t4f, t5f)
 	if !ok {
+		aotCountKind(95, 8) // math domain or range error
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(95, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -13991,24 +15249,37 @@ func aotBody_mathfns_Sm__isfinite(ts *aotrt.Thread, fn *aotrt.Function, l0_x flo
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(96, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(96, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathIsfinite) {
+		aotCountKind(96, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathIsfinite) {
+		aotCountKind(96, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathIsfinite) {
+		aotCountKind(96, 18) // C recursion near the limit
 		goto s4
 	}
 	xb, ok = aotrt.MathTest(ts, f, 4, aotrt.MathIsfinite, t3f)
 	if !ok {
+		aotCountKind(96, 19) // call cache not the hit
 		goto s4
 	}
 	t1b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(96, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14065,24 +15336,37 @@ func aotBody_mathfns_Sm__isinf(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(97, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(97, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathIsinf) {
+		aotCountKind(97, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathIsinf) {
+		aotCountKind(97, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathIsinf) {
+		aotCountKind(97, 18) // C recursion near the limit
 		goto s4
 	}
 	xb, ok = aotrt.MathTest(ts, f, 4, aotrt.MathIsinf, t3f)
 	if !ok {
+		aotCountKind(97, 19) // call cache not the hit
 		goto s4
 	}
 	t1b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(97, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14139,24 +15423,37 @@ func aotBody_mathfns_Sm__isnan(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(98, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(98, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathIsnan) {
+		aotCountKind(98, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathIsnan) {
+		aotCountKind(98, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathIsnan) {
+		aotCountKind(98, 18) // C recursion near the limit
 		goto s4
 	}
 	xb, ok = aotrt.MathTest(ts, f, 4, aotrt.MathIsnan, t3f)
 	if !ok {
+		aotCountKind(98, 19) // call cache not the hit
 		goto s4
 	}
 	t1b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(98, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14213,24 +15510,37 @@ func aotBody_mathfns_Sm__log(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(99, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(99, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathLog) {
+		aotCountKind(99, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog) {
+		aotCountKind(99, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog) {
+		aotCountKind(99, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathLog, t3f)
 	if !ok {
+		aotCountKind(99, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(99, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14287,24 +15597,37 @@ func aotBody_mathfns_Sm__log10(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(100, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(100, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathLog10) {
+		aotCountKind(100, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog10) {
+		aotCountKind(100, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog10) {
+		aotCountKind(100, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathLog10, t3f)
 	if !ok {
+		aotCountKind(100, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(100, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14361,24 +15684,37 @@ func aotBody_mathfns_Sm__log1p(ts *aotrt.Thread, fn *aotrt.Function, l0_x float6
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(101, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(101, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathLog1p) {
+		aotCountKind(101, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog1p) {
+		aotCountKind(101, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog1p) {
+		aotCountKind(101, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathLog1p, t3f)
 	if !ok {
+		aotCountKind(101, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(101, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14435,24 +15771,37 @@ func aotBody_mathfns_Sm__log2(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(102, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(102, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathLog2) {
+		aotCountKind(102, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog2) {
+		aotCountKind(102, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog2) {
+		aotCountKind(102, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathLog2, t3f)
 	if !ok {
+		aotCountKind(102, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(102, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14512,25 +15861,38 @@ func aotBody_mathfns_Sm__pow(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64,
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(103, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(103, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4f = l0_x
 	t5f = l1_y
 	if !aotrt.IsMath(t2v, aotrt.MathPow) {
+		aotCountKind(103, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathPow) {
+		aotCountKind(103, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathPow) {
+		aotCountKind(103, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathPow, t4f, t5f)
 	if !ok {
+		aotCountKind(103, 8) // math domain or range error
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(103, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14593,24 +15955,37 @@ func aotBody_mathfns_Sm__sin(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(104, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(104, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathSin) {
+		aotCountKind(104, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathSin) {
+		aotCountKind(104, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSin) {
+		aotCountKind(104, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathSin, t3f)
 	if !ok {
+		aotCountKind(104, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(104, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14667,24 +16042,37 @@ func aotBody_mathfns_Sm__sinh(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(105, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(105, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathSinh) {
+		aotCountKind(105, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathSinh) {
+		aotCountKind(105, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSinh) {
+		aotCountKind(105, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathSinh, t3f)
 	if !ok {
+		aotCountKind(105, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(105, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14741,24 +16129,37 @@ func aotBody_mathfns_Sm__sqrt(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(106, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(106, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathSqrt) {
+		aotCountKind(106, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathSqrt) {
+		aotCountKind(106, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(106, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 4, t3f)
 	if !ok {
+		aotCountKind(106, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(106, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14815,24 +16216,37 @@ func aotBody_mathfns_Sm__tan(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(107, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(107, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathTan) {
+		aotCountKind(107, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathTan) {
+		aotCountKind(107, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathTan) {
+		aotCountKind(107, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathTan, t3f)
 	if !ok {
+		aotCountKind(107, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(107, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14889,24 +16303,37 @@ func aotBody_mathfns_Sm__tanh(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(108, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(108, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathTanh) {
+		aotCountKind(108, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathTanh) {
+		aotCountKind(108, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathTanh) {
+		aotCountKind(108, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathTanh, t3f)
 	if !ok {
+		aotCountKind(108, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(108, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -14963,24 +16390,37 @@ func aotBody_mathfns_Smi__sqrt(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(109, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(109, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathSqrt) {
+		aotCountKind(109, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathSqrt) {
+		aotCountKind(109, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(109, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 4, float64(t3i))
 	if !ok {
+		aotCountKind(109, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(109, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15037,24 +16477,37 @@ func aotBody_mathfns_Smi__exp(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(110, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(110, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathExp) {
+		aotCountKind(110, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathExp) {
+		aotCountKind(110, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathExp) {
+		aotCountKind(110, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathExp, float64(t3i))
 	if !ok {
+		aotCountKind(110, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(110, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15111,24 +16564,37 @@ func aotBody_mathfns_Smi__log(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(111, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(111, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathLog) {
+		aotCountKind(111, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog) {
+		aotCountKind(111, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog) {
+		aotCountKind(111, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.MathLogInt(ts, f, 4, aotrt.MathLog, t3i)
 	if !ok {
+		aotCountKind(111, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(111, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15185,24 +16651,37 @@ func aotBody_mathfns_Smi__log2(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(112, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(112, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathLog2) {
+		aotCountKind(112, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog2) {
+		aotCountKind(112, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog2) {
+		aotCountKind(112, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.MathLogInt(ts, f, 4, aotrt.MathLog2, t3i)
 	if !ok {
+		aotCountKind(112, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(112, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15259,24 +16738,37 @@ func aotBody_mathfns_Smi__log10(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(113, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(113, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathLog10) {
+		aotCountKind(113, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog10) {
+		aotCountKind(113, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog10) {
+		aotCountKind(113, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.MathLogInt(ts, f, 4, aotrt.MathLog10, t3i)
 	if !ok {
+		aotCountKind(113, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(113, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15333,24 +16825,37 @@ func aotBody_mathfns_Smb__log(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool) a
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(114, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(114, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsMath(t1v, aotrt.MathLog) {
+		aotCountKind(114, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathLog) {
+		aotCountKind(114, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathLog) {
+		aotCountKind(114, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.MathLogInt(ts, f, 4, aotrt.MathLog, aotrt.BoolInt(t3b))
 	if !ok {
+		aotCountKind(114, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(114, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15406,23 +16911,32 @@ func aotBody_mathfns_Smi__floor(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(115, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(115, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathFloor) {
+		aotCountKind(115, 14) // math attribute changed
 		goto s4
 	}
-	if !aotrt.MathOfInt(ts, f, 4, aotrt.MathFloor) {
+	if !aotrt.MathCache(f, 4, aotrt.MathFloor) {
+		aotCountKind(115, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(115, 18) // C recursion near the limit
 		goto s4
 	}
 	t1i = t3i
 	if aotrt.Pending(ts) {
+		aotCountKind(115, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15478,23 +16992,32 @@ func aotBody_mathfns_Smi__ceil(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(116, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(116, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathCeil) {
+		aotCountKind(116, 14) // math attribute changed
 		goto s4
 	}
-	if !aotrt.MathOfInt(ts, f, 4, aotrt.MathCeil) {
+	if !aotrt.MathCache(f, 4, aotrt.MathCeil) {
+		aotCountKind(116, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(116, 18) // C recursion near the limit
 		goto s4
 	}
 	t1i = t3i
 	if aotrt.Pending(ts) {
+		aotCountKind(116, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15550,23 +17073,32 @@ func aotBody_mathfns_Smb__floor(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(117, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(117, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsMath(t1v, aotrt.MathFloor) {
+		aotCountKind(117, 14) // math attribute changed
 		goto s4
 	}
-	if !aotrt.MathOfInt(ts, f, 4, aotrt.MathFloor) {
+	if !aotrt.MathCache(f, 4, aotrt.MathFloor) {
+		aotCountKind(117, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(117, 18) // C recursion near the limit
 		goto s4
 	}
 	t1i = aotrt.BoolInt(t3b)
 	if aotrt.Pending(ts) {
+		aotCountKind(117, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15623,24 +17155,37 @@ func aotBody_mathfns_Smi__isnan(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(118, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(118, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3i = l0_a
 	if !aotrt.IsMath(t1v, aotrt.MathIsnan) {
+		aotCountKind(118, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathIsnan) {
+		aotCountKind(118, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathIsnan) {
+		aotCountKind(118, 18) // C recursion near the limit
 		goto s4
 	}
 	xb, ok = aotrt.MathTest(ts, f, 4, aotrt.MathIsnan, float64(t3i))
 	if !ok {
+		aotCountKind(118, 19) // call cache not the hit
 		goto s4
 	}
 	t1b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(118, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15697,24 +17242,37 @@ func aotBody_mathfns_Smb__isinf(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool)
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(119, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(119, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsMath(t1v, aotrt.MathIsinf) {
+		aotCountKind(119, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathIsinf) {
+		aotCountKind(119, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathIsinf) {
+		aotCountKind(119, 18) // C recursion near the limit
 		goto s4
 	}
 	xb, ok = aotrt.MathTest(ts, f, 4, aotrt.MathIsinf, aotrt.BoolFloat(t3b))
 	if !ok {
+		aotCountKind(119, 19) // call cache not the hit
 		goto s4
 	}
 	t1b = xb
 	if aotrt.Pending(ts) {
+		aotCountKind(119, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15774,25 +17332,38 @@ func aotBody_mathfns_Smi__atan2(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(120, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(120, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4i = l0_a
 	t5f = l1_x
 	if !aotrt.IsMath(t2v, aotrt.MathAtan2) {
+		aotCountKind(120, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathAtan2) {
+		aotCountKind(120, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAtan2) {
+		aotCountKind(120, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathAtan2, float64(t4i), t5f)
 	if !ok {
+		aotCountKind(120, 8) // math domain or range error
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(120, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15858,25 +17429,38 @@ func aotBody_mathfns_Smi__copysign(ts *aotrt.Thread, fn *aotrt.Function, l0_x fl
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(121, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(121, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4f = l0_x
 	t5i = l1_a
 	if !aotrt.IsMath(t2v, aotrt.MathCopysign) {
+		aotCountKind(121, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathCopysign) {
+		aotCountKind(121, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCopysign) {
+		aotCountKind(121, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathCopysign, t4f, float64(t5i))
 	if !ok {
+		aotCountKind(121, 19) // call cache not the hit
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(121, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -15942,25 +17526,38 @@ func aotBody_mathfns_Smi__fmod(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64,
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(122, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(122, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4i = l0_a
 	t5i = l1_b
 	if !aotrt.IsMath(t2v, aotrt.MathFmod) {
+		aotCountKind(122, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathFmod) {
+		aotCountKind(122, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathFmod) {
+		aotCountKind(122, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathFmod, float64(t4i), float64(t5i))
 	if !ok {
+		aotCountKind(122, 8) // math domain or range error
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(122, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -16026,25 +17623,38 @@ func aotBody_mathfns_Smi__pow(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, 
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(123, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(123, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
 	t4i = l0_a
 	t5f = l1_x
 	if !aotrt.IsMath(t2v, aotrt.MathPow) {
+		aotCountKind(123, 14) // math attribute changed
+		goto s5
+	}
+	if !aotrt.MathCache(f, 5, aotrt.MathPow) {
+		aotCountKind(123, 19) // call cache not the hit
+		goto s5
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathPow) {
+		aotCountKind(123, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathPow, float64(t4i), t5f)
 	if !ok {
+		aotCountKind(123, 8) // math domain or range error
 		goto s5
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(123, 24) // pending work after the call
 		goto p5
 	}
 	if aotrt.HasFrameObject(f) {
@@ -16107,24 +17717,37 @@ func aotBody_mathfns_Smb__cos(ts *aotrt.Thread, fn *aotrt.Function, l0_c bool) a
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(124, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(124, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3b = l0_c
 	if !aotrt.IsMath(t1v, aotrt.MathCos) {
+		aotCountKind(124, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathCos) {
+		aotCountKind(124, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCos) {
+		aotCountKind(124, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Math1(ts, f, 4, aotrt.MathCos, aotrt.BoolFloat(t3b))
 	if !ok {
+		aotCountKind(124, 8) // math domain or range error
 		goto s4
 	}
 	t1f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(124, 24) // pending work after the call
 		goto p4
 	}
 	if aotrt.HasFrameObject(f) {
@@ -16192,11 +17815,13 @@ func aotBody_mathfns_Sm__hyp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64,
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(125, 13) // global changed
 		goto s1
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t2v)
 	if !ok {
+		aotCountKind(125, 14) // math attribute changed
 		goto s2
 	}
 	t2v = v
@@ -16206,45 +17831,71 @@ func aotBody_mathfns_Sm__hyp(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64,
 	t4f = xf
 	xf = t5f + t4f
 	if xf != xf && t5f != t5f && t4f != t4f {
+		aotCountKind(125, 12) // two NaN operands
 		goto s5
 	}
 	t4f = xf
 	if !aotrt.IsMath(t2v, aotrt.MathSqrt) {
+		aotCountKind(125, 14) // math attribute changed
+		goto s6
+	}
+	if !aotrt.MathCache(f, 6, aotrt.MathSqrt) {
+		aotCountKind(125, 19) // call cache not the hit
+		goto s6
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(125, 18) // C recursion near the limit
 		goto s6
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 6, t4f)
 	if !ok {
+		aotCountKind(125, 8) // math domain or range error
 		goto s6
 	}
 	t6f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(125, 24) // pending work after the call
 		goto p6
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
 	if !ok {
+		aotCountKind(125, 13) // global changed
 		goto s7
 	}
 	t2v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 8, 2, t2v)
 	if !ok {
+		aotCountKind(125, 14) // math attribute changed
 		goto s8
 	}
 	t2v = v
 	t4f = l1_y
 	t5f = l0_x
 	if !aotrt.IsMath(t2v, aotrt.MathAtan2) {
+		aotCountKind(125, 14) // math attribute changed
+		goto s11
+	}
+	if !aotrt.MathCache(f, 11, aotrt.MathAtan2) {
+		aotCountKind(125, 19) // call cache not the hit
+		goto s11
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathAtan2) {
+		aotCountKind(125, 18) // C recursion near the limit
 		goto s11
 	}
 	xf, ok = aotrt.Math2(ts, f, 11, aotrt.MathAtan2, t4f, t5f)
 	if !ok {
+		aotCountKind(125, 8) // math domain or range error
 		goto s11
 	}
 	t2f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(125, 24) // pending work after the call
 		goto p11
 	}
 	xf = t6f + t2f
 	if xf != xf && t6f != t6f && t2f != t2f {
+		aotCountKind(125, 12) // two NaN operands
 		goto s12
 	}
 	t2f = xf
@@ -16388,19 +18039,23 @@ func aotBody_mathfns_Sm__loop(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) 
 	l1_s = t3f
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(126, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_n
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(126, 13) // global changed
 		goto s6
 	}
 	t6lo, t6hi, t6st = 0, t5i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(126, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t6lo, t6hi, t6st)
 	if !ok {
+		aotCountKind(126, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t6nx, t6sp, t6ln = t6lo, t6st, xi
@@ -16416,87 +18071,130 @@ L8:
 	t7f = l1_s
 	v, ok = aotrt.LoadGlobal(ts, f, 11, 1)
 	if !ok {
+		aotCountKind(126, 13) // global changed
 		goto s11
 	}
 	t3v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 12, 2, t3v)
 	if !ok {
+		aotCountKind(126, 14) // math attribute changed
 		goto s12
 	}
 	t3v = v
 	t5i = l2_i
 	if !aotrt.IsMath(t3v, aotrt.MathSin) {
+		aotCountKind(126, 14) // math attribute changed
+		goto s14
+	}
+	if !aotrt.MathCache(f, 14, aotrt.MathSin) {
+		aotCountKind(126, 19) // call cache not the hit
+		goto s14
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSin) {
+		aotCountKind(126, 18) // C recursion near the limit
 		goto s14
 	}
 	xf, ok = aotrt.Math1(ts, f, 14, aotrt.MathSin, float64(t5i))
 	if !ok {
+		aotCountKind(126, 8) // math domain or range error
 		goto s14
 	}
 	t8f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(126, 24) // pending work after the call
 		goto p14
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 15, 1)
 	if !ok {
+		aotCountKind(126, 13) // global changed
 		goto s15
 	}
 	t3v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 16, 3, t3v)
 	if !ok {
+		aotCountKind(126, 14) // math attribute changed
 		goto s16
 	}
 	t3v = v
 	t5i = l2_i
 	if !aotrt.IsMath(t3v, aotrt.MathCos) {
+		aotCountKind(126, 14) // math attribute changed
+		goto s18
+	}
+	if !aotrt.MathCache(f, 18, aotrt.MathCos) {
+		aotCountKind(126, 19) // call cache not the hit
+		goto s18
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathCos) {
+		aotCountKind(126, 18) // C recursion near the limit
 		goto s18
 	}
 	xf, ok = aotrt.Math1(ts, f, 18, aotrt.MathCos, float64(t5i))
 	if !ok {
+		aotCountKind(126, 8) // math domain or range error
 		goto s18
 	}
 	t3f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(126, 24) // pending work after the call
 		goto p18
 	}
 	xf = float64(t8f * t3f)
 	if xf != xf && t8f != t8f && t3f != t3f {
+		aotCountKind(126, 12) // two NaN operands
 		goto s19
 	}
 	t8f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 20, 1)
 	if !ok {
+		aotCountKind(126, 13) // global changed
 		goto s20
 	}
 	t3v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 21, 4, t3v)
 	if !ok {
+		aotCountKind(126, 14) // math attribute changed
 		goto s21
 	}
 	t3v = v
 	t5i = l2_i
 	if !aotrt.IsMath(t3v, aotrt.MathSqrt) {
+		aotCountKind(126, 14) // math attribute changed
+		goto s23
+	}
+	if !aotrt.MathCache(f, 23, aotrt.MathSqrt) {
+		aotCountKind(126, 19) // call cache not the hit
+		goto s23
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(126, 18) // C recursion near the limit
 		goto s23
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 23, float64(t5i))
 	if !ok {
+		aotCountKind(126, 8) // math domain or range error
 		goto s23
 	}
 	t3f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(126, 24) // pending work after the call
 		goto p23
 	}
 	xf = t8f + t3f
 	if xf != xf && t8f != t8f && t3f != t3f {
+		aotCountKind(126, 12) // two NaN operands
 		goto s24
 	}
 	t3f = xf
 	xf = t7f + t3f
 	if xf != xf && t7f != t7f && t3f != t3f {
+		aotCountKind(126, 12) // two NaN operands
 		goto s25
 	}
 	t3f = xf
 	l1_s = t3f
 	if aotrt.Breaker(ts) {
+		aotCountKind(126, 17) // eval breaker
 		goto s27
 	}
 	goto L8
@@ -16706,6 +18404,7 @@ func aotBody_ops_Sadd__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.AddInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(127, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -16800,6 +18499,7 @@ func aotBody_ops_Sadd__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 	)
 	xf = l0_a + l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(130, 12) // two NaN operands
 		goto s1
 	}
 	t2f = xf
@@ -16837,6 +18537,7 @@ func aotBody_ops_Sadd__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xi, ok = aotrt.AddInt(aotrt.BoolInt(l0_a), l1_b)
 	if !ok {
+		aotCountKind(131, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -16874,6 +18575,7 @@ func aotBody_ops_Sadd__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.AddInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(132, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -16911,6 +18613,7 @@ func aotBody_ops_Sadd__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xi, ok = aotrt.AddInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(133, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17006,6 +18709,7 @@ func aotBody_ops_Ssub__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.SubInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(136, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17100,6 +18804,7 @@ func aotBody_ops_Ssub__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 	)
 	xf = l0_a - l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(139, 12) // two NaN operands
 		goto s1
 	}
 	t2f = xf
@@ -17137,6 +18842,7 @@ func aotBody_ops_Ssub__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xi, ok = aotrt.SubInt(aotrt.BoolInt(l0_a), l1_b)
 	if !ok {
+		aotCountKind(140, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17174,6 +18880,7 @@ func aotBody_ops_Ssub__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.SubInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(141, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17211,6 +18918,7 @@ func aotBody_ops_Ssub__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xi, ok = aotrt.SubInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(142, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17306,6 +19014,7 @@ func aotBody_ops_Smul__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.MulInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(145, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17400,6 +19109,7 @@ func aotBody_ops_Smul__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 	)
 	xf = float64(l0_a * l1_b)
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(148, 12) // two NaN operands
 		goto s1
 	}
 	t2f = xf
@@ -17437,6 +19147,7 @@ func aotBody_ops_Smul__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xi, ok = aotrt.MulInt(aotrt.BoolInt(l0_a), l1_b)
 	if !ok {
+		aotCountKind(149, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17474,6 +19185,7 @@ func aotBody_ops_Smul__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xi, ok = aotrt.MulInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(150, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17511,6 +19223,7 @@ func aotBody_ops_Smul__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xi, ok = aotrt.MulInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(151, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17603,9 +19316,11 @@ func aotBody_ops_Struediv__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, 
 		t2f float64
 	)
 	if l1_b == 0 {
+		aotCountKind(154, 3) // zero divisor
 		goto s1
 	}
 	if !aotrt.Exact53(l0_a) || !aotrt.Exact53(l1_b) {
+		aotCountKind(154, 11) // int / int beyond 2**53
 		goto s1
 	}
 	t2f = float64(l0_a) / float64(l1_b)
@@ -17641,6 +19356,7 @@ func aotBody_ops_Struediv__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, 
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(155, 3) // zero divisor
 		goto s1
 	}
 	xf = float64(l0_a) / l1_b
@@ -17677,6 +19393,7 @@ func aotBody_ops_Struediv__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(156, 3) // zero divisor
 		goto s1
 	}
 	xf = l0_a / float64(l1_b)
@@ -17713,10 +19430,12 @@ func aotBody_ops_Struediv__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(157, 3) // zero divisor
 		goto s1
 	}
 	xf = l0_a / l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(157, 12) // two NaN operands
 		goto s1
 	}
 	t2f = xf
@@ -17751,9 +19470,11 @@ func aotBody_ops_Struediv__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l
 		t2f float64
 	)
 	if l1_b == 0 {
+		aotCountKind(158, 3) // zero divisor
 		goto s1
 	}
 	if !aotrt.Exact53(l1_b) {
+		aotCountKind(158, 11) // int / int beyond 2**53
 		goto s1
 	}
 	t2f = float64(aotrt.BoolInt(l0_a)) / float64(l1_b)
@@ -17788,9 +19509,11 @@ func aotBody_ops_Struediv__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, 
 		t2f float64
 	)
 	if !l1_b {
+		aotCountKind(159, 3) // zero divisor
 		goto s1
 	}
 	if !aotrt.Exact53(l0_a) {
+		aotCountKind(159, 11) // int / int beyond 2**53
 		goto s1
 	}
 	t2f = float64(l0_a) / float64(aotrt.BoolInt(l1_b))
@@ -17825,6 +19548,7 @@ func aotBody_ops_Struediv__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l
 		t2f float64
 	)
 	if !l1_b {
+		aotCountKind(160, 3) // zero divisor
 		goto s1
 	}
 	t2f = float64(aotrt.BoolInt(l0_a)) / float64(aotrt.BoolInt(l1_b))
@@ -17860,6 +19584,7 @@ func aotBody_ops_Struediv__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(161, 3) // zero divisor
 		goto s1
 	}
 	xf = aotrt.BoolFloat(l0_a) / l1_b
@@ -17896,6 +19621,7 @@ func aotBody_ops_Struediv__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		xf  float64
 	)
 	if !l1_b {
+		aotCountKind(162, 3) // zero divisor
 		goto s1
 	}
 	xf = l0_a / aotrt.BoolFloat(l1_b)
@@ -17933,10 +19659,12 @@ func aotBody_ops_Sfloordiv__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64,
 		xi  int64
 	)
 	if l1_b == 0 {
+		aotCountKind(163, 3) // zero divisor
 		goto s1
 	}
 	xi, ok = aotrt.FloorDivInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(163, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -17972,6 +19700,7 @@ func aotBody_ops_Sfloordiv__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64,
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(164, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatFloorDiv(float64(l0_a), l1_b)
@@ -18008,6 +19737,7 @@ func aotBody_ops_Sfloordiv__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float6
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(165, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatFloorDiv(l0_a, float64(l1_b))
@@ -18044,9 +19774,11 @@ func aotBody_ops_Sfloordiv__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float6
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(166, 3) // zero divisor
 		goto s1
 	}
 	if l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(166, 12) // two NaN operands
 		goto s1
 	}
 	xf, _ = aotrt.FloatFloorDiv(l0_a, l1_b)
@@ -18084,10 +19816,12 @@ func aotBody_ops_Sfloordiv__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, 
 		xi  int64
 	)
 	if l1_b == 0 {
+		aotCountKind(167, 3) // zero divisor
 		goto s1
 	}
 	xi, ok = aotrt.FloorDivInt(aotrt.BoolInt(l0_a), l1_b)
 	if !ok {
+		aotCountKind(167, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18124,10 +19858,12 @@ func aotBody_ops_Sfloordiv__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64,
 		xi  int64
 	)
 	if !l1_b {
+		aotCountKind(168, 3) // zero divisor
 		goto s1
 	}
 	xi, ok = aotrt.FloorDivInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(168, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18164,10 +19900,12 @@ func aotBody_ops_Sfloordiv__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, 
 		xi  int64
 	)
 	if !l1_b {
+		aotCountKind(169, 3) // zero divisor
 		goto s1
 	}
 	xi, ok = aotrt.FloorDivInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(169, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18203,6 +19941,7 @@ func aotBody_ops_Sfloordiv__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, 
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(170, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatFloorDiv(aotrt.BoolFloat(l0_a), l1_b)
@@ -18239,6 +19978,7 @@ func aotBody_ops_Sfloordiv__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float6
 		xf  float64
 	)
 	if !l1_b {
+		aotCountKind(171, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatFloorDiv(l0_a, aotrt.BoolFloat(l1_b))
@@ -18275,6 +20015,7 @@ func aotBody_ops_Smod__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 		xi  int64
 	)
 	if l1_b == 0 {
+		aotCountKind(172, 3) // zero divisor
 		goto s1
 	}
 	xi = aotrt.ModInt(l0_a, l1_b)
@@ -18311,6 +20052,7 @@ func aotBody_ops_Smod__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(173, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatRem(float64(l0_a), l1_b)
@@ -18347,6 +20089,7 @@ func aotBody_ops_Smod__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(174, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatRem(l0_a, float64(l1_b))
@@ -18383,9 +20126,11 @@ func aotBody_ops_Smod__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(175, 3) // zero divisor
 		goto s1
 	}
 	if l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(175, 12) // two NaN operands
 		goto s1
 	}
 	xf, _ = aotrt.FloatRem(l0_a, l1_b)
@@ -18422,6 +20167,7 @@ func aotBody_ops_Smod__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 		xi  int64
 	)
 	if l1_b == 0 {
+		aotCountKind(176, 3) // zero divisor
 		goto s1
 	}
 	xi = aotrt.ModInt(aotrt.BoolInt(l0_a), l1_b)
@@ -18458,6 +20204,7 @@ func aotBody_ops_Smod__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 		xi  int64
 	)
 	if !l1_b {
+		aotCountKind(177, 3) // zero divisor
 		goto s1
 	}
 	xi = aotrt.ModInt(l0_a, aotrt.BoolInt(l1_b))
@@ -18494,6 +20241,7 @@ func aotBody_ops_Smod__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 		xi  int64
 	)
 	if !l1_b {
+		aotCountKind(178, 3) // zero divisor
 		goto s1
 	}
 	xi = aotrt.ModInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
@@ -18530,6 +20278,7 @@ func aotBody_ops_Smod__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 		xf  float64
 	)
 	if l1_b == 0 {
+		aotCountKind(179, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatRem(aotrt.BoolFloat(l0_a), l1_b)
@@ -18566,6 +20315,7 @@ func aotBody_ops_Smod__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 		xf  float64
 	)
 	if !l1_b {
+		aotCountKind(180, 3) // zero divisor
 		goto s1
 	}
 	xf, _ = aotrt.FloatRem(l0_a, aotrt.BoolFloat(l1_b))
@@ -18603,10 +20353,12 @@ func aotBody_ops_Spow__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 		xi  int64
 	)
 	if l1_b < 0 {
+		aotCountKind(181, 5) // negative int exponent
 		goto s1
 	}
 	xi, ok = aotrt.PowInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(181, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18644,6 +20396,7 @@ func aotBody_ops_Spow__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 	)
 	xf, ok = aotrt.FloatPow(float64(l0_a), l1_b)
 	if !ok {
+		aotCountKind(182, 6) // float pow error or complex result
 		goto s1
 	}
 	t2f = xf
@@ -18681,6 +20434,7 @@ func aotBody_ops_Spow__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 	)
 	xf, ok = aotrt.FloatPow(l0_a, float64(l1_b))
 	if !ok {
+		aotCountKind(183, 6) // float pow error or complex result
 		goto s1
 	}
 	t2f = xf
@@ -18717,10 +20471,12 @@ func aotBody_ops_Spow__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 		xf  float64
 	)
 	if l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(184, 12) // two NaN operands
 		goto s1
 	}
 	xf, ok = aotrt.FloatPow(l0_a, l1_b)
 	if !ok {
+		aotCountKind(184, 6) // float pow error or complex result
 		goto s1
 	}
 	t2f = xf
@@ -18757,10 +20513,12 @@ func aotBody_ops_Spow__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 		xi  int64
 	)
 	if l1_b < 0 {
+		aotCountKind(185, 5) // negative int exponent
 		goto s1
 	}
 	xi, ok = aotrt.PowInt(aotrt.BoolInt(l0_a), l1_b)
 	if !ok {
+		aotCountKind(185, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18797,10 +20555,12 @@ func aotBody_ops_Spow__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b
 		xi  int64
 	)
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(186, 5) // negative int exponent
 		goto s1
 	}
 	xi, ok = aotrt.PowInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(186, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18837,10 +20597,12 @@ func aotBody_ops_Spow__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 		xi  int64
 	)
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(187, 5) // negative int exponent
 		goto s1
 	}
 	xi, ok = aotrt.PowInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(187, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -18878,6 +20640,7 @@ func aotBody_ops_Spow__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b 
 	)
 	xf, ok = aotrt.FloatPow(aotrt.BoolFloat(l0_a), l1_b)
 	if !ok {
+		aotCountKind(188, 6) // float pow error or complex result
 		goto s1
 	}
 	t2f = xf
@@ -18915,6 +20678,7 @@ func aotBody_ops_Spow__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1
 	)
 	xf, ok = aotrt.FloatPow(l0_a, aotrt.BoolFloat(l1_b))
 	if !ok {
+		aotCountKind(189, 6) // float pow error or complex result
 		goto s1
 	}
 	t2f = xf
@@ -18956,6 +20720,7 @@ func aotBody_ops_Siadd__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	l2_x = l0_a
 	xi, ok = aotrt.AddInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(190, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19034,6 +20799,7 @@ func aotBody_ops_Siadd__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	l2_x = l0_a
 	xf = l0_a + l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(192, 12) // two NaN operands
 		goto s2
 	}
 	t3f = xf
@@ -19078,6 +20844,7 @@ func aotBody_ops_Siadd__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	l2_x = l0_a
 	xi, ok = aotrt.AddInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(193, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19157,6 +20924,7 @@ func aotBody_ops_Sisub__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	l2_x = l0_a
 	xi, ok = aotrt.SubInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(195, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19235,6 +21003,7 @@ func aotBody_ops_Sisub__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	l2_x = l0_a
 	xf = l0_a - l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(197, 12) // two NaN operands
 		goto s2
 	}
 	t3f = xf
@@ -19279,6 +21048,7 @@ func aotBody_ops_Sisub__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	l2_x = l0_a
 	xi, ok = aotrt.SubInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(198, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19358,6 +21128,7 @@ func aotBody_ops_Simul__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	l2_x = l0_a
 	xi, ok = aotrt.MulInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(200, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19436,6 +21207,7 @@ func aotBody_ops_Simul__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	l2_x = l0_a
 	xf = float64(l0_a * l1_b)
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(202, 12) // two NaN operands
 		goto s2
 	}
 	t3f = xf
@@ -19480,6 +21252,7 @@ func aotBody_ops_Simul__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	l2_x = l0_a
 	xi, ok = aotrt.MulInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(203, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19557,6 +21330,7 @@ func aotBody_ops_Sitruediv__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float6
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(205, 3) // zero divisor
 		goto s2
 	}
 	xf = l0_a / float64(l1_b)
@@ -19600,10 +21374,12 @@ func aotBody_ops_Sitruediv__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float6
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(206, 3) // zero divisor
 		goto s2
 	}
 	xf = l0_a / l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(206, 12) // two NaN operands
 		goto s2
 	}
 	t3f = xf
@@ -19646,6 +21422,7 @@ func aotBody_ops_Sitruediv__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float6
 	)
 	l2_x = l0_a
 	if !l1_b {
+		aotCountKind(207, 3) // zero divisor
 		goto s2
 	}
 	xf = l0_a / aotrt.BoolFloat(l1_b)
@@ -19690,10 +21467,12 @@ func aotBody_ops_Sifloordiv__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(208, 3) // zero divisor
 		goto s2
 	}
 	xi, ok = aotrt.FloorDivInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(208, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19736,6 +21515,7 @@ func aotBody_ops_Sifloordiv__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(209, 3) // zero divisor
 		goto s2
 	}
 	xf, _ = aotrt.FloatFloorDiv(l0_a, float64(l1_b))
@@ -19779,9 +21559,11 @@ func aotBody_ops_Sifloordiv__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(210, 3) // zero divisor
 		goto s2
 	}
 	if l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(210, 12) // two NaN operands
 		goto s2
 	}
 	xf, _ = aotrt.FloatFloorDiv(l0_a, l1_b)
@@ -19826,10 +21608,12 @@ func aotBody_ops_Sifloordiv__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64
 	)
 	l2_x = l0_a
 	if !l1_b {
+		aotCountKind(211, 3) // zero divisor
 		goto s2
 	}
 	xi, ok = aotrt.FloorDivInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(211, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -19872,6 +21656,7 @@ func aotBody_ops_Sifloordiv__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float
 	)
 	l2_x = l0_a
 	if !l1_b {
+		aotCountKind(212, 3) // zero divisor
 		goto s2
 	}
 	xf, _ = aotrt.FloatFloorDiv(l0_a, aotrt.BoolFloat(l1_b))
@@ -19915,6 +21700,7 @@ func aotBody_ops_Simod__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(213, 3) // zero divisor
 		goto s2
 	}
 	xi = aotrt.ModInt(l0_a, l1_b)
@@ -19958,6 +21744,7 @@ func aotBody_ops_Simod__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(214, 3) // zero divisor
 		goto s2
 	}
 	xf, _ = aotrt.FloatRem(l0_a, float64(l1_b))
@@ -20001,9 +21788,11 @@ func aotBody_ops_Simod__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	)
 	l2_x = l0_a
 	if l1_b == 0 {
+		aotCountKind(215, 3) // zero divisor
 		goto s2
 	}
 	if l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(215, 12) // two NaN operands
 		goto s2
 	}
 	xf, _ = aotrt.FloatRem(l0_a, l1_b)
@@ -20047,6 +21836,7 @@ func aotBody_ops_Simod__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	)
 	l2_x = l0_a
 	if !l1_b {
+		aotCountKind(216, 3) // zero divisor
 		goto s2
 	}
 	xi = aotrt.ModInt(l0_a, aotrt.BoolInt(l1_b))
@@ -20090,6 +21880,7 @@ func aotBody_ops_Simod__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	)
 	l2_x = l0_a
 	if !l1_b {
+		aotCountKind(217, 3) // zero divisor
 		goto s2
 	}
 	xf, _ = aotrt.FloatRem(l0_a, aotrt.BoolFloat(l1_b))
@@ -20134,10 +21925,12 @@ func aotBody_ops_Sipow__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	)
 	l2_x = l0_a
 	if l1_b < 0 {
+		aotCountKind(218, 5) // negative int exponent
 		goto s2
 	}
 	xi, ok = aotrt.PowInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(218, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -20182,6 +21975,7 @@ func aotBody_ops_Sipow__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	l2_x = l0_a
 	xf, ok = aotrt.FloatPow(l0_a, float64(l1_b))
 	if !ok {
+		aotCountKind(219, 6) // float pow error or complex result
 		goto s2
 	}
 	t3f = xf
@@ -20225,10 +22019,12 @@ func aotBody_ops_Sipow__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	)
 	l2_x = l0_a
 	if l0_a != l0_a && l1_b != l1_b {
+		aotCountKind(220, 12) // two NaN operands
 		goto s2
 	}
 	xf, ok = aotrt.FloatPow(l0_a, l1_b)
 	if !ok {
+		aotCountKind(220, 6) // float pow error or complex result
 		goto s2
 	}
 	t3f = xf
@@ -20272,10 +22068,12 @@ func aotBody_ops_Sipow__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	)
 	l2_x = l0_a
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(221, 5) // negative int exponent
 		goto s2
 	}
 	xi, ok = aotrt.PowInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(221, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -20320,6 +22118,7 @@ func aotBody_ops_Sipow__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	l2_x = l0_a
 	xf, ok = aotrt.FloatPow(l0_a, aotrt.BoolFloat(l1_b))
 	if !ok {
+		aotCountKind(222, 6) // float pow error or complex result
 		goto s2
 	}
 	t3f = xf
@@ -20359,10 +22158,12 @@ func aotBody_ops_Slshift__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 		xi  int64
 	)
 	if l1_b < 0 {
+		aotCountKind(223, 4) // negative shift count
 		goto s1
 	}
 	xi, ok = aotrt.LshiftInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(223, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -20399,10 +22200,12 @@ func aotBody_ops_Slshift__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1
 		xi  int64
 	)
 	if l1_b < 0 {
+		aotCountKind(224, 4) // negative shift count
 		goto s1
 	}
 	xi, ok = aotrt.LshiftInt(aotrt.BoolInt(l0_a), l1_b)
 	if !ok {
+		aotCountKind(224, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -20439,10 +22242,12 @@ func aotBody_ops_Slshift__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 		xi  int64
 	)
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(225, 4) // negative shift count
 		goto s1
 	}
 	xi, ok = aotrt.LshiftInt(l0_a, aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(225, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -20479,10 +22284,12 @@ func aotBody_ops_Slshift__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1
 		xi  int64
 	)
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(226, 4) // negative shift count
 		goto s1
 	}
 	xi, ok = aotrt.LshiftInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
 	if !ok {
+		aotCountKind(226, 2) // int64 overflow
 		goto s1
 	}
 	t2i = xi
@@ -20523,10 +22330,12 @@ func aotBody_ops_Silshift__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, 
 	)
 	l2_x = l0_a
 	if l1_b < 0 {
+		aotCountKind(227, 4) // negative shift count
 		goto s2
 	}
 	xi, ok = aotrt.LshiftInt(l0_a, l1_b)
 	if !ok {
+		aotCountKind(227, 2) // int64 overflow
 		goto s2
 	}
 	t3i = xi
@@ -20565,6 +22374,7 @@ func aotBody_ops_Srshift__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 		xi  int64
 	)
 	if l1_b < 0 {
+		aotCountKind(228, 4) // negative shift count
 		goto s1
 	}
 	xi = aotrt.RshiftInt(l0_a, l1_b)
@@ -20601,6 +22411,7 @@ func aotBody_ops_Srshift__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1
 		xi  int64
 	)
 	if l1_b < 0 {
+		aotCountKind(229, 4) // negative shift count
 		goto s1
 	}
 	xi = aotrt.RshiftInt(aotrt.BoolInt(l0_a), l1_b)
@@ -20637,6 +22448,7 @@ func aotBody_ops_Srshift__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l
 		xi  int64
 	)
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(230, 4) // negative shift count
 		goto s1
 	}
 	xi = aotrt.RshiftInt(l0_a, aotrt.BoolInt(l1_b))
@@ -20673,6 +22485,7 @@ func aotBody_ops_Srshift__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1
 		xi  int64
 	)
 	if aotrt.BoolInt(l1_b) < 0 {
+		aotCountKind(231, 4) // negative shift count
 		goto s1
 	}
 	xi = aotrt.RshiftInt(aotrt.BoolInt(l0_a), aotrt.BoolInt(l1_b))
@@ -20713,6 +22526,7 @@ func aotBody_ops_Sirshift__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, 
 	)
 	l2_x = l0_a
 	if l1_b < 0 {
+		aotCountKind(232, 4) // negative shift count
 		goto s2
 	}
 	xi = aotrt.RshiftInt(l0_a, l1_b)
@@ -21299,6 +23113,7 @@ func aotBody_ops_Sneg__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	)
 	xi, ok = aotrt.NegInt(l0_a)
 	if !ok {
+		aotCountKind(251, 2) // int64 overflow
 		goto s1
 	}
 	t1i = xi
@@ -21620,6 +23435,7 @@ func aotBody_ops_Slt__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) < l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpGt); !ok {
+		aotCountKind(263, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -21658,6 +23474,7 @@ func aotBody_ops_Slt__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a < float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpLt); !ok {
+		aotCountKind(264, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -21719,6 +23536,7 @@ func aotBody_ops_Slt__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b i
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(266, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) < l1_b
@@ -21753,6 +23571,7 @@ func aotBody_ops_Slt__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(267, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a < aotrt.BoolInt(l1_b)
@@ -21787,6 +23606,7 @@ func aotBody_ops_Slt__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b b
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(268, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) < aotrt.BoolInt(l1_b)
@@ -21821,6 +23641,7 @@ func aotBody_ops_Slt__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b f
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(269, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolFloat(l0_a) < l1_b
@@ -21855,6 +23676,7 @@ func aotBody_ops_Slt__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(270, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a < aotrt.BoolFloat(l1_b)
@@ -21920,6 +23742,7 @@ func aotBody_ops_Sle__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) <= l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpGe); !ok {
+		aotCountKind(272, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -21958,6 +23781,7 @@ func aotBody_ops_Sle__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a <= float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpLe); !ok {
+		aotCountKind(273, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22019,6 +23843,7 @@ func aotBody_ops_Sle__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b i
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(275, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) <= l1_b
@@ -22053,6 +23878,7 @@ func aotBody_ops_Sle__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(276, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a <= aotrt.BoolInt(l1_b)
@@ -22087,6 +23913,7 @@ func aotBody_ops_Sle__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b b
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(277, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) <= aotrt.BoolInt(l1_b)
@@ -22121,6 +23948,7 @@ func aotBody_ops_Sle__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b f
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(278, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolFloat(l0_a) <= l1_b
@@ -22155,6 +23983,7 @@ func aotBody_ops_Sle__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(279, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a <= aotrt.BoolFloat(l1_b)
@@ -22220,6 +24049,7 @@ func aotBody_ops_Sgt__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) > l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpLt); !ok {
+		aotCountKind(281, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22258,6 +24088,7 @@ func aotBody_ops_Sgt__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a > float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpGt); !ok {
+		aotCountKind(282, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22319,6 +24150,7 @@ func aotBody_ops_Sgt__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b i
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(284, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) > l1_b
@@ -22353,6 +24185,7 @@ func aotBody_ops_Sgt__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(285, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a > aotrt.BoolInt(l1_b)
@@ -22387,6 +24220,7 @@ func aotBody_ops_Sgt__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b b
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(286, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) > aotrt.BoolInt(l1_b)
@@ -22421,6 +24255,7 @@ func aotBody_ops_Sgt__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b f
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(287, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolFloat(l0_a) > l1_b
@@ -22455,6 +24290,7 @@ func aotBody_ops_Sgt__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(288, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a > aotrt.BoolFloat(l1_b)
@@ -22520,6 +24356,7 @@ func aotBody_ops_Sge__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) >= l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpLe); !ok {
+		aotCountKind(290, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22558,6 +24395,7 @@ func aotBody_ops_Sge__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a >= float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpGe); !ok {
+		aotCountKind(291, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22619,6 +24457,7 @@ func aotBody_ops_Sge__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b i
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(293, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) >= l1_b
@@ -22653,6 +24492,7 @@ func aotBody_ops_Sge__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(294, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a >= aotrt.BoolInt(l1_b)
@@ -22687,6 +24527,7 @@ func aotBody_ops_Sge__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b b
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(295, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) >= aotrt.BoolInt(l1_b)
@@ -22721,6 +24562,7 @@ func aotBody_ops_Sge__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b f
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(296, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolFloat(l0_a) >= l1_b
@@ -22755,6 +24597,7 @@ func aotBody_ops_Sge__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(297, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a >= aotrt.BoolFloat(l1_b)
@@ -22820,6 +24663,7 @@ func aotBody_ops_Seq__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) == l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpEq); !ok {
+		aotCountKind(299, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22858,6 +24702,7 @@ func aotBody_ops_Seq__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a == float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpEq); !ok {
+		aotCountKind(300, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -22919,6 +24764,7 @@ func aotBody_ops_Seq__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b i
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(302, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) == l1_b
@@ -22953,6 +24799,7 @@ func aotBody_ops_Seq__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(303, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a == aotrt.BoolInt(l1_b)
@@ -22987,6 +24834,7 @@ func aotBody_ops_Seq__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b b
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(304, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) == aotrt.BoolInt(l1_b)
@@ -23021,6 +24869,7 @@ func aotBody_ops_Seq__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b f
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(305, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolFloat(l0_a) == l1_b
@@ -23055,6 +24904,7 @@ func aotBody_ops_Seq__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(306, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a == aotrt.BoolFloat(l1_b)
@@ -23120,6 +24970,7 @@ func aotBody_ops_Sne__if(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) != l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpNe); !ok {
+		aotCountKind(308, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -23158,6 +25009,7 @@ func aotBody_ops_Sne__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a != float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpNe); !ok {
+		aotCountKind(309, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -23219,6 +25071,7 @@ func aotBody_ops_Sne__bi(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b i
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(311, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) != l1_b
@@ -23253,6 +25106,7 @@ func aotBody_ops_Sne__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(312, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a != aotrt.BoolInt(l1_b)
@@ -23287,6 +25141,7 @@ func aotBody_ops_Sne__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b b
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(313, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_a) != aotrt.BoolInt(l1_b)
@@ -23321,6 +25176,7 @@ func aotBody_ops_Sne__bf(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b f
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(314, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolFloat(l0_a) != l1_b
@@ -23355,6 +25211,7 @@ func aotBody_ops_Sne__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l1_
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(315, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = l0_a != aotrt.BoolFloat(l1_b)
@@ -23390,6 +25247,7 @@ func aotBody_ops_Seq__none__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(316, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = false
@@ -23426,6 +25284,7 @@ func aotBody_ops_Seq__i__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(317, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = false
@@ -23462,6 +25321,7 @@ func aotBody_ops_Seq__none__f(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(318, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = false
@@ -23498,6 +25358,7 @@ func aotBody_ops_Seq__f__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(319, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = false
@@ -23534,6 +25395,7 @@ func aotBody_ops_Seq__none__b(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool) a
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(320, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = false
@@ -23570,6 +25432,7 @@ func aotBody_ops_Seq__b__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool) a
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(321, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = false
@@ -23608,6 +25471,7 @@ func aotBody_ops_Seq__none__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 		t3b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(322, 18) // C recursion near the limit
 		goto s5
 	}
 	t3b = true
@@ -23647,6 +25511,7 @@ func aotBody_ops_Sne__none__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(323, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = true
@@ -23683,6 +25548,7 @@ func aotBody_ops_Sne__i__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) 
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(324, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = true
@@ -23719,6 +25585,7 @@ func aotBody_ops_Sne__none__f(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(325, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = true
@@ -23755,6 +25622,7 @@ func aotBody_ops_Sne__f__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(326, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = true
@@ -23791,6 +25659,7 @@ func aotBody_ops_Sne__none__b(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool) a
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(327, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = true
@@ -23827,6 +25696,7 @@ func aotBody_ops_Sne__b__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool) a
 		t2b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(328, 18) // C recursion near the limit
 		goto s3
 	}
 	t2b = true
@@ -23865,6 +25735,7 @@ func aotBody_ops_Sne__none__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a int6
 		t3b bool
 	)
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(329, 18) // C recursion near the limit
 		goto s5
 	}
 	t3b = false
@@ -24388,6 +26259,7 @@ func aotBody_ops_Schain__fif(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64,
 	if aotrt.Small48(l1_b) || !aotrt.Finite(l0_a) {
 		xb = l0_a <= float64(l1_b)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l0_a, l1_b, aotrt.CmpLe); !ok {
+		aotCountKind(347, 18) // C recursion near the limit
 		goto s2
 	}
 	t3b = xb
@@ -24397,6 +26269,7 @@ func aotBody_ops_Schain__fif(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64,
 	if aotrt.Small48(t4i) || !aotrt.Finite(l2_c) {
 		xb = float64(t4i) < l2_c
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l2_c, t4i, aotrt.CmpGt); !ok {
+		aotCountKind(347, 18) // C recursion near the limit
 		goto s4
 	}
 	t3b = xb
@@ -24451,6 +26324,7 @@ func aotBody_ops_Schain__eq(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_b) {
 		xb = float64(l0_a) == l1_b
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_b, l0_a, aotrt.CmpEq); !ok {
+		aotCountKind(348, 18) // C recursion near the limit
 		goto s2
 	}
 	t3b = xb
@@ -24458,6 +26332,7 @@ func aotBody_ops_Schain__eq(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1
 		goto L5
 	}
 	if !aotrt.CompareRoom(ts) {
+		aotCountKind(348, 18) // C recursion near the limit
 		goto s4
 	}
 	t3b = t4f == aotrt.BoolFloat(l2_c)
@@ -24743,6 +26618,7 @@ func aotBody_ops_Sconsts__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) 
 	t5f = math.Float64frombits(0x7ff0000000000000)
 	xf = float64(l0_x * t5f)
 	if xf != xf && l0_x != l0_x && t5f != t5f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s2
 	}
 	t5f = xf
@@ -24750,6 +26626,7 @@ func aotBody_ops_Sconsts__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) 
 	t5f = math.Float64frombits(0x0000000000000001)
 	xf = l0_x + t5f
 	if xf != xf && l0_x != l0_x && t5f != t5f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s5
 	}
 	t5f = xf
@@ -24757,6 +26634,7 @@ func aotBody_ops_Sconsts__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) 
 	t5f = 0.0
 	xf = l0_x - t5f
 	if xf != xf && l0_x != l0_x && t5f != t5f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s8
 	}
 	t5f = xf
@@ -24764,40 +26642,47 @@ func aotBody_ops_Sconsts__f(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) 
 	t5f = 2.2250738585072014e-308
 	xf = float64(l0_x * t5f)
 	if xf != xf && l0_x != l0_x && t5f != t5f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s11
 	}
 	t5f = xf
 	l4_d = t5f
 	xf = l1_a + l2_b
 	if xf != xf && l1_a != l1_a && l2_b != l2_b {
+		aotCountKind(355, 12) // two NaN operands
 		goto s13
 	}
 	t5f = xf
 	xf = t5f + l3_c
 	if xf != xf && t5f != t5f && l3_c != l3_c {
+		aotCountKind(355, 12) // two NaN operands
 		goto s14
 	}
 	t5f = xf
 	xf = t5f + l4_d
 	if xf != xf && t5f != t5f && l4_d != l4_d {
+		aotCountKind(355, 12) // two NaN operands
 		goto s15
 	}
 	t6f = xf
 	t5f = 0.1
 	xf = t6f + t5f
 	if xf != xf && t6f != t6f && t5f != t5f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s17
 	}
 	t6f = xf
 	t5f = 1e+300
 	xf = t6f + t5f
 	if xf != xf && t6f != t6f && t5f != t5f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s19
 	}
 	t5f = xf
 	t6f = 12345.0
 	xf = t5f + t6f
 	if xf != xf && t5f != t5f && t6f != t6f {
+		aotCountKind(355, 12) // two NaN operands
 		goto s21
 	}
 	t5f = xf
@@ -24917,6 +26802,7 @@ func aotBody_ops_Sconsts__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) ao
 	t1i = 9223372036854775807
 	xi, ok = aotrt.AddInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(356, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -24924,23 +26810,27 @@ func aotBody_ops_Sconsts__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) ao
 	t3i = 2
 	xi, ok = aotrt.MulInt(t2i, t3i)
 	if !ok {
+		aotCountKind(356, 2) // int64 overflow
 		goto s5
 	}
 	t2i = xi
 	xi, ok = aotrt.SubInt(t1i, t2i)
 	if !ok {
+		aotCountKind(356, 2) // int64 overflow
 		goto s6
 	}
 	t1i = xi
 	t2i = 0
 	xi, ok = aotrt.AddInt(t1i, t2i)
 	if !ok {
+		aotCountKind(356, 2) // int64 overflow
 		goto s8
 	}
 	t1i = xi
 	t2i = 1
 	xi, ok = aotrt.SubInt(t1i, t2i)
 	if !ok {
+		aotCountKind(356, 2) // int64 overflow
 		goto s10
 	}
 	t1i = xi
@@ -25049,6 +26939,7 @@ func aotBody_ops_Sneg__zero(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) 
 	t1f = math.Float64frombits(0x8000000000000000)
 	xf = float64(l0_x * t1f)
 	if xf != xf && l0_x != l0_x && t1f != t1f {
+		aotCountKind(358, 12) // two NaN operands
 		goto s2
 	}
 	t1f = xf
@@ -25105,6 +26996,7 @@ func aotBody_ops_Spoly(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_a 
 	t2f = 3.0
 	xf = float64(l0_x * t2f)
 	if xf != xf && l0_x != l0_x && t2f != t2f {
+		aotCountKind(359, 12) // two NaN operands
 		goto s2
 	}
 	t2f = xf
@@ -25112,29 +27004,35 @@ func aotBody_ops_Spoly(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_a 
 	t2f = xf
 	xf = float64(t2f * l0_x)
 	if xf != xf && t2f != t2f && l0_x != l0_x {
+		aotCountKind(359, 12) // two NaN operands
 		goto s4
 	}
 	t2f = xf
 	t3i = 7
 	if t3i == 0 {
+		aotCountKind(359, 3) // zero divisor
 		goto s6
 	}
 	if !aotrt.Exact53(l1_a) || !aotrt.Exact53(t3i) {
+		aotCountKind(359, 11) // int / int beyond 2**53
 		goto s6
 	}
 	t3f = float64(l1_a) / float64(t3i)
 	xf = t2f - t3f
 	if xf != xf && t2f != t2f && t3f != t3f {
+		aotCountKind(359, 12) // two NaN operands
 		goto s7
 	}
 	t2f = xf
 	xf = float64(t2f * l0_x)
 	if xf != xf && t2f != t2f && l0_x != l0_x {
+		aotCountKind(359, 12) // two NaN operands
 		goto s8
 	}
 	t2f = xf
 	t3i = 5
 	if t3i == 0 {
+		aotCountKind(359, 3) // zero divisor
 		goto s10
 	}
 	xi = aotrt.ModInt(l1_a, t3i)
@@ -25143,10 +27041,12 @@ func aotBody_ops_Spoly(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_a 
 	t2f = xf
 	t3i = 3
 	if t3i == 0 {
+		aotCountKind(359, 3) // zero divisor
 		goto s13
 	}
 	xi, ok = aotrt.FloorDivInt(l1_a, t3i)
 	if !ok {
+		aotCountKind(359, 2) // int64 overflow
 		goto s13
 	}
 	t3i = xi
@@ -25155,11 +27055,13 @@ func aotBody_ops_Spoly(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_a 
 	t3i = 2
 	xf, ok = aotrt.FloatPow(l0_x, float64(t3i))
 	if !ok {
+		aotCountKind(359, 6) // float pow error or complex result
 		goto s16
 	}
 	t3f = xf
 	xf = t2f + t3f
 	if xf != xf && t2f != t2f && t3f != t3f {
+		aotCountKind(359, 12) // two NaN operands
 		goto s17
 	}
 	t2f = xf
@@ -25257,16 +27159,19 @@ func aotBody_ops_Sints(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b in
 	t2i = 31
 	xi, ok = aotrt.MulInt(l0_a, t2i)
 	if !ok {
+		aotCountKind(360, 2) // int64 overflow
 		goto s2
 	}
 	t2i = xi
 	xi, ok = aotrt.AddInt(t2i, l1_b)
 	if !ok {
+		aotCountKind(360, 2) // int64 overflow
 		goto s3
 	}
 	t2i = xi
 	t3i = 3
 	if t3i < 0 {
+		aotCountKind(360, 4) // negative shift count
 		goto s5
 	}
 	xi = aotrt.RshiftInt(l0_a, t3i)
@@ -25275,10 +27180,12 @@ func aotBody_ops_Sints(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b in
 	t2i = xi
 	t3i = 2
 	if t3i < 0 {
+		aotCountKind(360, 4) // negative shift count
 		goto s8
 	}
 	xi, ok = aotrt.LshiftInt(l1_b, t3i)
 	if !ok {
+		aotCountKind(360, 2) // int64 overflow
 		goto s8
 	}
 	t4i = xi
@@ -25340,6 +27247,7 @@ func aotBody_same__a_Sf(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.
 	t1i = 1
 	xi, ok = aotrt.AddInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(361, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -25377,6 +27285,7 @@ func aotBody_same__a_SF(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.
 	t1i = 10
 	xi, ok = aotrt.AddInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(362, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -25429,12 +27338,14 @@ func aotBody_same__a_Sg__h(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(363, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_same__a_Sf)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(363, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -25443,34 +27354,41 @@ func aotBody_same__a_Sg__h(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(363, 20) // callee raised
 			return aotCountUnwind(363, ts, f, 4)
 		}
+		aotCountKind(363, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(363, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(363, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(363, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
 	t2i = 100
 	xi, ok = aotrt.MulInt(t1i, t2i)
 	if !ok {
+		aotCountKind(363, 2) // int64 overflow
 		goto s6
 	}
 	t4i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 1)
 	if !ok {
+		aotCountKind(363, 13) // global changed
 		goto s7
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_same__a_SF)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(363, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetPC(f, 10)
@@ -25478,23 +27396,28 @@ func aotBody_same__a_Sg__h(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(363, 20) // callee raised
 			return aotCountUnwind(363, ts, f, 10)
 		}
+		aotCountKind(363, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(363, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(363, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(363, 23) // eval breaker after the call
 		goto c10
 	}
 	t1i = xi
 	xi, ok = aotrt.AddInt(t4i, t1i)
 	if !ok {
+		aotCountKind(363, 2) // int64 overflow
 		goto s11
 	}
 	t1i = xi
@@ -25558,6 +27481,7 @@ func aotBody_same__b_Sf(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.
 	t1i = 2
 	xi, ok = aotrt.AddInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(364, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -25595,6 +27519,7 @@ func aotBody_same__b_SF(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.
 	t1i = 20
 	xi, ok = aotrt.AddInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(365, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -25647,12 +27572,14 @@ func aotBody_same__b_Sg__h(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(366, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_same__b_Sf)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(366, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -25661,34 +27588,41 @@ func aotBody_same__b_Sg__h(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(366, 20) // callee raised
 			return aotCountUnwind(366, ts, f, 4)
 		}
+		aotCountKind(366, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(366, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(366, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(366, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
 	t2i = 1000
 	xi, ok = aotrt.MulInt(t1i, t2i)
 	if !ok {
+		aotCountKind(366, 2) // int64 overflow
 		goto s6
 	}
 	t4i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 1)
 	if !ok {
+		aotCountKind(366, 13) // global changed
 		goto s7
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_same__b_SF)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(366, 16) // callee code replaced
 		goto s10
 	}
 	aotrt.SetPC(f, 10)
@@ -25696,23 +27630,28 @@ func aotBody_same__b_Sg__h(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(366, 20) // callee raised
 			return aotCountUnwind(366, ts, f, 10)
 		}
+		aotCountKind(366, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(366, ts, f, 10)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(366, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(366, 23) // eval breaker after the call
 		goto c10
 	}
 	t1i = xi
 	xi, ok = aotrt.AddInt(t4i, t1i)
 	if !ok {
+		aotCountKind(366, 2) // int64 overflow
 		goto s11
 	}
 	t1i = xi
@@ -25776,6 +27715,7 @@ func aotBody_stops_Shook(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt
 	t1i = 1
 	xi, ok = aotrt.AddInt(l0_a, t1i)
 	if !ok {
+		aotCountKind(367, 2) // int64 overflow
 		goto s2
 	}
 	t1i = xi
@@ -25822,12 +27762,14 @@ func aotBody_stops_Sinner(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotr
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(368, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_stops_Shook)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(368, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -25836,23 +27778,28 @@ func aotBody_stops_Sinner(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotr
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(368, 20) // callee raised
 			return aotCountUnwind(368, ts, f, 4)
 		}
+		aotCountKind(368, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(368, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(368, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(368, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
 	t2i = 3
 	xi, ok = aotrt.MulInt(t1i, t2i)
 	if !ok {
+		aotCountKind(368, 2) // int64 overflow
 		goto s6
 	}
 	t1i = xi
@@ -25908,12 +27855,14 @@ func aotBody_stops_Souter(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotr
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(369, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_stops_Sinner)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(369, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -25922,23 +27871,28 @@ func aotBody_stops_Souter(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotr
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(369, 20) // callee raised
 			return aotCountUnwind(369, ts, f, 4)
 		}
+		aotCountKind(369, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(369, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(369, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(369, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
 	t2i = 1
 	xi, ok = aotrt.SubInt(t1i, t2i)
 	if !ok {
+		aotCountKind(369, 2) // int64 overflow
 		goto s6
 	}
 	t1i = xi
@@ -25997,46 +27951,72 @@ func aotBody_stops_Sroot(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(370, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 2, 1, t1v)
 	if !ok {
+		aotCountKind(370, 14) // math attribute changed
 		goto s2
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathSqrt) {
+		aotCountKind(370, 14) // math attribute changed
+		goto s4
+	}
+	if !aotrt.MathCache(f, 4, aotrt.MathSqrt) {
+		aotCountKind(370, 19) // call cache not the hit
+		goto s4
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
+		aotCountKind(370, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 4, t3f)
 	if !ok {
+		aotCountKind(370, 8) // math domain or range error
 		goto s4
 	}
 	t4f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(370, 24) // pending work after the call
 		goto p4
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
+		aotCountKind(370, 13) // global changed
 		goto s5
 	}
 	t1v = v
 	v, ok = aotrt.LoadModuleAttr(ts, f, 6, 2, t1v)
 	if !ok {
+		aotCountKind(370, 14) // math attribute changed
 		goto s6
 	}
 	t1v = v
 	t3f = l0_x
 	if !aotrt.IsMath(t1v, aotrt.MathFloor) {
+		aotCountKind(370, 14) // math attribute changed
+		goto s8
+	}
+	if !aotrt.MathCache(f, 8, aotrt.MathFloor) {
+		aotCountKind(370, 19) // call cache not the hit
+		goto s8
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathFloor) {
+		aotCountKind(370, 18) // C recursion near the limit
 		goto s8
 	}
 	xi, ok = aotrt.MathToInt(ts, f, 8, aotrt.MathFloor, t3f)
 	if !ok {
+		aotCountKind(370, 7) // float to int out of int64
 		goto s8
 	}
 	t1i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(370, 24) // pending work after the call
 		goto p8
 	}
 	xf = t4f + float64(t1i)
@@ -26143,19 +28123,23 @@ func aotBody_stops_Sspin(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) aotrt
 	l1_s = t3i
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(371, 13) // global changed
 		goto s3
 	}
 	t3v = v
 	t5i = l0_n
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+		aotCountKind(371, 13) // global changed
 		goto s6
 	}
 	t3lo, t3hi, t3st = 0, t5i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(371, 24) // pending work after the call
 		goto p6
 	}
 	xi, ok = aotrt.RangeIterLength(t3lo, t3hi, t3st)
 	if !ok {
+		aotCountKind(371, 10) // range beyond the int64 iterator
 		goto s7
 	}
 	t3nx, t3sp, t3ln = t3lo, t3st, xi
@@ -26174,11 +28158,13 @@ L8:
 	t5i = xi
 	xi, ok = aotrt.AddInt(t4i, t5i)
 	if !ok {
+		aotCountKind(371, 2) // int64 overflow
 		goto s13
 	}
 	t4i = xi
 	l1_s = t4i
 	if aotrt.Breaker(ts) {
+		aotCountKind(371, 17) // eval breaker
 		goto s15
 	}
 	goto L8
@@ -26285,12 +28271,14 @@ func aotBody_stops_Swatched(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) ao
 	l2_x = t4f
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
+		aotCountKind(372, 13) // global changed
 		goto s5
 	}
 	t4v = v
 	t6i = l0_n
 	callee = aotrt.Callee(t4v, &aotFunc_stops_Sspin)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(372, 16) // callee code replaced
 		goto s8
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -26301,26 +28289,33 @@ func aotBody_stops_Swatched(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) ao
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(372, 20) // callee raised
 			return aotCountUnwind(372, ts, f, 8)
 		}
+		aotCountKind(372, 21) // callee result of another type
 		aotrt.SetValue(f, 5, r)
 		return aotCountAfter(372, ts, f, 8)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(372, 22) // frame locals changed during the call
 			goto c8
 		}
 		if l1_k, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
+			aotCountKind(372, 22) // frame locals changed during the call
 			goto c8
 		}
 		if l2_x, ok = aotrt.AsFloat(aotrt.Local(f, 2)); !ok {
+			aotCountKind(372, 22) // frame locals changed during the call
 			goto c8
 		}
 		if !aotrt.Local(f, 3).IsNULL() {
+			aotCountKind(372, 22) // frame locals changed during the call
 			goto c8
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(372, 23) // eval breaker after the call
 		goto c8
 	}
 	t5i = xi
@@ -26328,33 +28323,40 @@ func aotBody_stops_Swatched(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) ao
 	t4i = 0
 	xi, ok = aotrt.MulInt(t5i, t4i)
 	if !ok {
+		aotCountKind(372, 2) // int64 overflow
 		goto s11
 	}
 	t4i = xi
 	xi, ok = aotrt.AddInt(t4i, l1_k)
 	if !ok {
+		aotCountKind(372, 2) // int64 overflow
 		goto s12
 	}
 	t7i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 13, 1)
 	if !ok {
+		aotCountKind(372, 13) // global changed
 		goto s13
 	}
 	t4v = v
 	t6f = l2_x
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinInt) {
+		aotCountKind(372, 13) // global changed
 		goto s16
 	}
 	xi, ok = aotrt.FloatToInt(t6f)
 	if !ok {
+		aotCountKind(372, 7) // float to int out of int64
 		goto s16
 	}
 	t4i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(372, 24) // pending work after the call
 		goto p16
 	}
 	xi, ok = aotrt.AddInt(t7i, t4i)
 	if !ok {
+		aotCountKind(372, 2) // int64 overflow
 		goto s17
 	}
 	t4i = xi
@@ -26463,12 +28465,14 @@ func aotBody_stops_Swatched__maybe(ts *aotrt.Thread, fn *aotrt.Function, l0_n in
 L4:
 	v, ok = aotrt.LoadGlobal(ts, f, 4, 0)
 	if !ok {
+		aotCountKind(373, 13) // global changed
 		goto s4
 	}
 	t4v = v
 	t6i = l0_n
 	callee = aotrt.Callee(t4v, &aotFunc_stops_Sspin)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(373, 16) // callee code replaced
 		goto s7
 	}
 	aotrt.SetInt(f, 0, l0_n)
@@ -26481,32 +28485,40 @@ L4:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(373, 20) // callee raised
 			return aotCountUnwind(373, ts, f, 7)
 		}
+		aotCountKind(373, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(373, ts, f, 7)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(373, 22) // frame locals changed during the call
 			goto c7
 		}
 		if l1_flag, ok = aotrt.AsBool(aotrt.Local(f, 1)); !ok {
+			aotCountKind(373, 22) // frame locals changed during the call
 			goto c7
 		}
 		v = aotrt.Local(f, 2)
 		if v.IsNULL() == l2_kok {
+			aotCountKind(373, 22) // frame locals changed during the call
 			goto c7
 		}
 		if l2_kok {
 			if l2_k, ok = aotrt.AsInt(v); !ok {
+				aotCountKind(373, 22) // frame locals changed during the call
 				goto c7
 			}
 		}
 		if !aotrt.Local(f, 3).IsNULL() {
+			aotCountKind(373, 22) // frame locals changed during the call
 			goto c7
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(373, 23) // eval breaker after the call
 		goto c7
 	}
 	t4i = xi
@@ -26514,14 +28526,17 @@ L4:
 	t5i = 0
 	xi, ok = aotrt.MulInt(t4i, t5i)
 	if !ok {
+		aotCountKind(373, 2) // int64 overflow
 		goto s10
 	}
 	t4i = xi
 	if !l2_kok {
+		aotCountKind(373, 1) // unbound local
 		goto s11
 	}
 	xi, ok = aotrt.AddInt(t4i, l2_k)
 	if !ok {
+		aotCountKind(373, 2) // int64 overflow
 		goto s12
 	}
 	t4i = xi
@@ -26568,41 +28583,60 @@ s12:
 // stops.pending (gen/stops.py, line 46): (n: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
-//	  2 Move A=1 B=3 C=0
-//	  3 LoadGlobal A=3 B=0 C=0
-//	  4 LoadNull A=4 B=0 C=0
-//	  5 Move A=5 B=0 C=0
-//	  6 Call A=7 B=3 C=1
-//	  7 GetIter A=7 B=7 C=0
-//	  8 ForIter A=3 B=7 C=35
-//	  9 Move A=2 B=3 C=0
-//	 10 Move A=8 B=1 C=0
-//	 11 LoadGlobal A=3 B=1 C=0
-//	 12 LoadMethod A=3 B=3 C=2
-//	 13 Move A=5 B=2 C=0
-//	 14 Call A=6 B=3 C=1
-//	 15 LoadGlobal A=3 B=3 C=0
-//	 16 LoadNull A=4 B=0 C=0
-//	 17 LoadConst A=5 B=1 C=0
-//	 18 Subtract A=5 B=2 C=5
-//	 19 Call A=3 B=3 C=1
-//	 20 Add A=9 B=6 C=3
-//	 21 LoadGlobal A=3 B=4 C=0
-//	 22 LoadNull A=4 B=0 C=0
-//	 23 Move A=5 B=2 C=0
-//	 24 LoadConst A=6 B=2 C=0
-//	 25 Call A=3 B=3 C=2
-//	 26 Add A=6 B=9 C=3
-//	 27 LoadGlobal A=3 B=5 C=0
-//	 28 LoadNull A=4 B=0 C=0
-//	 29 Move A=5 B=2 C=0
-//	 30 Call A=3 B=3 C=1
-//	 31 Add A=3 B=6 C=3
-//	 32 InplaceAdd A=3 B=8 C=3
-//	 33 Move A=1 B=3 C=0
-//	 34 JumpBackward A=8 B=0 C=0
-//	 35 Return A=1 B=0 C=0
+//	  1 LoadConst A=4 B=0 C=0
+//	  2 Move A=1 B=4 C=0
+//	  3 LoadGlobal A=4 B=0 C=0
+//	  4 LoadNull A=5 B=0 C=0
+//	  5 Move A=6 B=0 C=0
+//	  6 Call A=8 B=4 C=1
+//	  7 GetIter A=8 B=8 C=0
+//	  8 ForIter A=4 B=8 C=54
+//	  9 Move A=2 B=4 C=0
+//	 10 Move A=9 B=1 C=0
+//	 11 LoadGlobal A=4 B=1 C=0
+//	 12 LoadMethod A=4 B=4 C=2
+//	 13 Move A=6 B=2 C=0
+//	 14 Call A=7 B=4 C=1
+//	 15 LoadGlobal A=4 B=3 C=0
+//	 16 LoadNull A=5 B=0 C=0
+//	 17 LoadConst A=6 B=1 C=0
+//	 18 Subtract A=6 B=2 C=6
+//	 19 Call A=4 B=4 C=1
+//	 20 Add A=10 B=7 C=4
+//	 21 LoadGlobal A=4 B=4 C=0
+//	 22 LoadNull A=5 B=0 C=0
+//	 23 Move A=6 B=2 C=0
+//	 24 LoadConst A=7 B=2 C=0
+//	 25 Call A=4 B=4 C=2
+//	 26 Add A=7 B=10 C=4
+//	 27 LoadGlobal A=4 B=5 C=0
+//	 28 LoadNull A=5 B=0 C=0
+//	 29 Move A=6 B=2 C=0
+//	 30 Call A=4 B=4 C=1
+//	 31 Add A=4 B=7 C=4
+//	 32 InplaceAdd A=5 B=9 C=4
+//	 33 Move A=1 B=5 C=0
+//	 34 LoadConst A=4 B=3 C=0
+//	 35 Multiply A=5 B=5 C=4
+//	 36 LoadConst A=4 B=4 C=0
+//	 37 Add A=5 B=5 C=4
+//	 38 Move A=3 B=5 C=0
+//	 39 Move A=4 B=1 C=0
+//	 40 LoadConst A=6 B=5 C=0
+//	 41 Power A=5 B=5 C=6
+//	 42 LoadConst A=6 B=6 C=0
+//	 43 Power A=6 B=3 C=6
+//	 44 Add A=5 B=5 C=6
+//	 45 LoadConst A=6 B=7 C=0
+//	 46 Power A=6 B=3 C=6
+//	 47 Add A=5 B=5 C=6
+//	 48 LoadConst A=6 B=8 C=0
+//	 49 Power A=6 B=3 C=6
+//	 50 Add A=5 B=5 C=6
+//	 51 InplaceAdd A=4 B=4 C=5
+//	 52 Move A=1 B=4 C=0
+//	 53 JumpBackward A=8 B=0 C=0
+//	 54 Return A=1 B=0 C=0
 
 func aotEntry_stops_Spending(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -26616,163 +28650,303 @@ func aotBody_stops_Spending(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) ao
 		l1_s   float64
 		l2_i   int64
 		l2_iok bool
-		t3f    float64
-		t3i    int64
-		t3v    aotrt.Value
-		t5i    int64
+		l3_t   float64
+		l3_tok bool
+		t4f    float64
+		t4i    int64
+		t4v    aotrt.Value
+		t5f    float64
 		t6f    float64
 		t6i    int64
-		t7hi   int64
-		t7ln   int64
-		t7lo   int64
-		t7nx   int64
-		t7sp   int64
-		t7st   int64
-		t8f    float64
+		t7f    float64
+		t7i    int64
+		t8hi   int64
+		t8ln   int64
+		t8lo   int64
+		t8nx   int64
+		t8sp   int64
+		t8st   int64
 		t9f    float64
+		t10f   float64
 		ok     bool
 		v      aotrt.Value
 		xf     float64
 		xi     int64
 	)
-	t3f = 0.0
-	l1_s = t3f
+	t4f = 0.0
+	l1_s = t4f
 	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
 	if !ok {
+		aotCountKind(374, 13) // global changed
 		goto s3
 	}
-	t3v = v
-	t5i = l0_n
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
+	t4v = v
+	t6i = l0_n
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
+		aotCountKind(374, 13) // global changed
 		goto s6
 	}
-	t7lo, t7hi, t7st = 0, t5i, 1
+	t8lo, t8hi, t8st = 0, t6i, 1
 	if aotrt.Pending(ts) {
+		aotCountKind(374, 24) // pending work after the call
 		goto p6
 	}
-	xi, ok = aotrt.RangeIterLength(t7lo, t7hi, t7st)
+	xi, ok = aotrt.RangeIterLength(t8lo, t8hi, t8st)
 	if !ok {
+		aotCountKind(374, 10) // range beyond the int64 iterator
 		goto s7
 	}
-	t7nx, t7sp, t7ln = t7lo, t7st, xi
+	t8nx, t8sp, t8ln = t8lo, t8st, xi
 L8:
-	if t7ln <= 0 {
-		goto L35
+	if t8ln <= 0 {
+		goto L54
 	}
-	t3i = t7nx
-	t7nx += t7sp
-	t7ln--
-	l2_i = t3i
+	t4i = t8nx
+	t8nx += t8sp
+	t8ln--
+	l2_i = t4i
 	l2_iok = true
-	t8f = l1_s
+	t9f = l1_s
 	v, ok = aotrt.LoadGlobal(ts, f, 11, 1)
 	if !ok {
+		aotCountKind(374, 13) // global changed
 		goto s11
 	}
-	t3v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 12, 2, t3v)
+	t4v = v
+	v, ok = aotrt.LoadModuleAttr(ts, f, 12, 2, t4v)
 	if !ok {
+		aotCountKind(374, 14) // math attribute changed
 		goto s12
 	}
-	t3v = v
-	t5i = l2_i
-	if !aotrt.IsMath(t3v, aotrt.MathSin) {
+	t4v = v
+	t6i = l2_i
+	if !aotrt.IsMath(t4v, aotrt.MathSin) {
+		aotCountKind(374, 14) // math attribute changed
 		goto s14
 	}
-	xf, ok = aotrt.Math1(ts, f, 14, aotrt.MathSin, float64(t5i))
+	if !aotrt.MathCache(f, 14, aotrt.MathSin) {
+		aotCountKind(374, 19) // call cache not the hit
+		goto s14
+	}
+	if !aotrt.MathRoom(ts, aotrt.MathSin) {
+		aotCountKind(374, 18) // C recursion near the limit
+		goto s14
+	}
+	xf, ok = aotrt.Math1(ts, f, 14, aotrt.MathSin, float64(t6i))
 	if !ok {
+		aotCountKind(374, 8) // math domain or range error
 		goto s14
 	}
-	t6f = xf
+	t7f = xf
 	if aotrt.Pending(ts) {
+		aotCountKind(374, 24) // pending work after the call
 		goto p14
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 15, 3)
 	if !ok {
+		aotCountKind(374, 13) // global changed
 		goto s15
 	}
-	t3v = v
-	t5i = 5
-	xi, ok = aotrt.SubInt(l2_i, t5i)
+	t4v = v
+	t6i = 5
+	xi, ok = aotrt.SubInt(l2_i, t6i)
 	if !ok {
+		aotCountKind(374, 2) // int64 overflow
 		goto s18
 	}
-	t5i = xi
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinAbs) || !aotrt.HitO(ts, f, 19) {
+	t6i = xi
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinAbs) {
+		aotCountKind(374, 13) // global changed
 		goto s19
 	}
-	xi, ok = aotrt.AbsInt(t5i)
+	if !aotrt.CacheO(f, 19) {
+		aotCountKind(374, 19) // call cache not the hit
+		goto s19
+	}
+	if !aotrt.CallRoom(ts) {
+		aotCountKind(374, 18) // C recursion near the limit
+		goto s19
+	}
+	xi, ok = aotrt.AbsInt(t6i)
 	if !ok {
+		aotCountKind(374, 2) // int64 overflow
 		goto s19
 	}
-	t3i = xi
+	t4i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(374, 24) // pending work after the call
 		goto p19
 	}
-	xf = t6f + float64(t3i)
-	t9f = xf
+	xf = t7f + float64(t4i)
+	t10f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 21, 4)
 	if !ok {
+		aotCountKind(374, 13) // global changed
 		goto s21
 	}
-	t3v = v
-	t5i = l2_i
-	t6i = 7
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinMin) || !aotrt.HitFastKw(f, 25) || !aotrt.CompareRoom(ts) {
+	t4v = v
+	t6i = l2_i
+	t7i = 7
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinMin) {
+		aotCountKind(374, 13) // global changed
 		goto s25
 	}
-	xi = t5i
-	if t6i < t5i {
-		xi = t6i
+	if !aotrt.HitFastKw(f, 25) {
+		aotCountKind(374, 19) // call cache not the hit
+		goto s25
 	}
-	t3i = xi
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(374, 18) // C recursion near the limit
+		goto s25
+	}
+	xi = t6i
+	if t7i < t6i {
+		xi = t7i
+	}
+	t4i = xi
 	if aotrt.Pending(ts) {
+		aotCountKind(374, 24) // pending work after the call
 		goto p25
 	}
-	xf = t9f + float64(t3i)
-	t6f = xf
+	xf = t10f + float64(t4i)
+	t7f = xf
 	v, ok = aotrt.LoadGlobal(ts, f, 27, 5)
 	if !ok {
+		aotCountKind(374, 13) // global changed
 		goto s27
 	}
-	t3v = v
-	t5i = l2_i
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinFloat) {
+	t4v = v
+	t6i = l2_i
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
+		aotCountKind(374, 13) // global changed
 		goto s30
 	}
-	t3f = float64(t5i)
+	t4f = float64(t6i)
 	if aotrt.Pending(ts) {
+		aotCountKind(374, 24) // pending work after the call
 		goto p30
 	}
-	xf = t6f + t3f
-	if xf != xf && t6f != t6f && t3f != t3f {
+	xf = t7f + t4f
+	if xf != xf && t7f != t7f && t4f != t4f {
+		aotCountKind(374, 12) // two NaN operands
 		goto s31
 	}
-	t3f = xf
-	xf = t8f + t3f
-	if xf != xf && t8f != t8f && t3f != t3f {
+	t4f = xf
+	xf = t9f + t4f
+	if xf != xf && t9f != t9f && t4f != t4f {
+		aotCountKind(374, 12) // two NaN operands
 		goto s32
 	}
-	t3f = xf
-	l1_s = t3f
+	t5f = xf
+	l1_s = t5f
+	t4f = 1e-09
+	xf = float64(t5f * t4f)
+	if xf != xf && t5f != t5f && t4f != t4f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s35
+	}
+	t5f = xf
+	t4f = 1.0
+	xf = t5f + t4f
+	if xf != xf && t5f != t5f && t4f != t4f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s37
+	}
+	t5f = xf
+	l3_t = t5f
+	l3_tok = true
+	t4f = l1_s
+	t6f = 0.5
+	if t5f != t5f && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s41
+	}
+	xf, ok = aotrt.FloatPow(t5f, t6f)
+	if !ok {
+		aotCountKind(374, 6) // float pow error or complex result
+		goto s41
+	}
+	t5f = xf
+	t6f = 1.5
+	if l3_t != l3_t && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s43
+	}
+	xf, ok = aotrt.FloatPow(l3_t, t6f)
+	if !ok {
+		aotCountKind(374, 6) // float pow error or complex result
+		goto s43
+	}
+	t6f = xf
+	xf = t5f + t6f
+	if xf != xf && t5f != t5f && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s44
+	}
+	t5f = xf
+	t6f = 2.5
+	if l3_t != l3_t && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s46
+	}
+	xf, ok = aotrt.FloatPow(l3_t, t6f)
+	if !ok {
+		aotCountKind(374, 6) // float pow error or complex result
+		goto s46
+	}
+	t6f = xf
+	xf = t5f + t6f
+	if xf != xf && t5f != t5f && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s47
+	}
+	t5f = xf
+	t6f = 3.5
+	if l3_t != l3_t && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s49
+	}
+	xf, ok = aotrt.FloatPow(l3_t, t6f)
+	if !ok {
+		aotCountKind(374, 6) // float pow error or complex result
+		goto s49
+	}
+	t6f = xf
+	xf = t5f + t6f
+	if xf != xf && t5f != t5f && t6f != t6f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s50
+	}
+	t5f = xf
+	xf = t4f + t5f
+	if xf != xf && t4f != t4f && t5f != t5f {
+		aotCountKind(374, 12) // two NaN operands
+		goto s51
+	}
+	t4f = xf
+	l1_s = t4f
 	if aotrt.Breaker(ts) {
-		goto s34
+		aotCountKind(374, 17) // eval breaker
+		goto s53
 	}
 	goto L8
-L35:
+L54:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetInt(f, 0, l0_n)
 		aotrt.SetFloat(f, 1, l1_s)
 		if l2_iok {
 			aotrt.SetInt(f, 2, l2_i)
 		}
+		if l3_tok {
+			aotrt.SetFloat(f, 3, l3_t)
+		}
 	}
-	aotrt.Pop(ts, f, 35)
+	aotrt.Pop(ts, f, 54)
 	return aotrt.Float(l1_s)
 p6:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
-	aotrt.SetRange(ts, f, 7, t7lo, t7hi, t7st)
+	aotrt.SetRange(ts, f, 8, t8lo, t8hi, t8st)
 	if !aotrt.HandlePending(ts, f, 6) {
 		return aotCountUnwind(374, ts, f, 6)
 	}
@@ -26781,9 +28955,12 @@ p14:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	if !aotrt.HandlePending(ts, f, 14) {
 		return aotCountUnwind(374, ts, f, 14)
 	}
@@ -26792,10 +28969,13 @@ p19:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	if !aotrt.HandlePending(ts, f, 19) {
 		return aotCountUnwind(374, ts, f, 19)
 	}
@@ -26804,10 +28984,13 @@ p25:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetFloat(f, 10, t10f)
 	if !aotrt.HandlePending(ts, f, 25) {
 		return aotCountUnwind(374, ts, f, 25)
 	}
@@ -26816,10 +28999,13 @@ p30:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	if !aotrt.HandlePending(ts, f, 30) {
 		return aotCountUnwind(374, ts, f, 30)
 	}
@@ -26831,135 +29017,273 @@ s3:
 s6:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
 	return aotCountStop(374, ts, f, 6)
 s7:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
-	aotrt.SetRange(ts, f, 7, t7lo, t7hi, t7st)
+	aotrt.SetRange(ts, f, 8, t8lo, t8hi, t8st)
 	return aotCountStop(374, ts, f, 7)
 s11:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 11)
 s12:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 12)
 s14:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 14)
 s15:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 15)
 s18:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 18)
 s19:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 19)
 s21:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetFloat(f, 10, t10f)
 	return aotCountStop(374, ts, f, 21)
 s25:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetFloat(f, 10, t10f)
 	return aotCountStop(374, ts, f, 25)
 s27:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 27)
 s30:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 30)
 s31:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 31)
 s32:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	aotrt.SetFloat(f, 8, t8f)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	aotrt.SetFloat(f, 9, t9f)
 	return aotCountStop(374, ts, f, 32)
-s34:
+s35:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
-	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	return aotCountStop(374, ts, f, 34)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 35)
+s37:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	if l3_tok {
+		aotrt.SetFloat(f, 3, l3_t)
+	}
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 37)
+s41:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 41)
+s43:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 43)
+s44:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 44)
+s46:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 46)
+s47:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 47)
+s49:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 49)
+s50:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 50)
+s51:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 51)
+s53:
+	aotrt.SetInt(f, 0, l0_n)
+	aotrt.SetFloat(f, 1, l1_s)
+	aotrt.SetInt(f, 2, l2_i)
+	aotrt.SetFloat(f, 3, l3_t)
+	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
+	return aotCountStop(374, ts, f, 53)
 }
 
-// stops.lookup (gen/stops.py, line 53): (a: int) -> int
+// stops.lookup (gen/stops.py, line 58): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=1 B=0 C=0
@@ -26994,12 +29318,14 @@ func aotBody_stops_Slookup(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	)
 	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
 	if !ok {
+		aotCountKind(375, 13) // global changed
 		goto s1
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_stops_Shook)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(375, 16) // callee code replaced
 		goto s4
 	}
 	aotrt.SetInt(f, 0, l0_a)
@@ -27008,28 +29334,34 @@ func aotBody_stops_Slookup(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(375, 20) // callee raised
 			return aotCountUnwind(375, ts, f, 4)
 		}
+		aotCountKind(375, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(375, ts, f, 4)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(375, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(375, 23) // eval breaker after the call
 		goto c4
 	}
 	t4i = xi
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 1)
 	if !ok {
+		aotCountKind(375, 13) // global changed
 		goto s5
 	}
 	t1v = v
 	t3i = l0_a
 	callee = aotrt.Callee(t1v, &aotFunc_stops_Sspin)
 	if callee == nil || !aotrt.CanCall(ts) {
+		aotCountKind(375, 16) // callee code replaced
 		goto s8
 	}
 	aotrt.SetPC(f, 8)
@@ -27037,23 +29369,28 @@ func aotBody_stops_Slookup(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aot
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
+			aotCountKind(375, 20) // callee raised
 			return aotCountUnwind(375, ts, f, 8)
 		}
+		aotCountKind(375, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(375, ts, f, 8)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
+			aotCountKind(375, 22) // frame locals changed during the call
 			goto c8
 		}
 	}
 	if aotrt.Monitoring(ts) {
+		aotCountKind(375, 23) // eval breaker after the call
 		goto c8
 	}
 	t1i = xi
 	xi, ok = aotrt.AddInt(t4i, t1i)
 	if !ok {
+		aotCountKind(375, 2) // int64 overflow
 		goto s9
 	}
 	t1i = xi

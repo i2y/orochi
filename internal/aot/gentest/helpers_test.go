@@ -8,14 +8,17 @@ package gentest_test
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
 	"github.com/i2y/orochi/internal/vm"
@@ -31,7 +34,19 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	os.Setenv("PYTHONPATH", lib)
-	os.Exit(m.Run())
+	code := m.Run()
+	// Every stop kind is generated and fires: when every test ran and
+	// passed (no -run filter; on Windows TestStopsSignals, the only test
+	// of StopCallLocals, is skipped).
+	if code == 0 && flag.Lookup("test.run").Value.String() == "" && runtime.GOOS != "windows" {
+		for k := aot.StopUnbound; k <= aot.StopCallPending; k++ {
+			if !fired[k] {
+				fmt.Fprintf(os.Stderr, "FAIL: no compiled run of the tests stopped with %s\n", k)
+				code = 1
+			}
+		}
+	}
+	os.Exit(code)
 }
 
 // funcIndex returns the index of the compiled function module.qualname in
@@ -63,17 +78,38 @@ var (
 type counts struct {
 	entries, stops, unwinds []int64
 	stopsAt, aftersAt       [][]int64
+	kinds                   [][]int64 // by function and aot.StopKind
+	names                   []string
 }
 
 func snapshot() counts {
 	s := compiled.Snapshot()
 	n := len(s)
-	c := counts{make([]int64, n), make([]int64, n), make([]int64, n), make([][]int64, n), make([][]int64, n)}
+	c := newCounts(n, compiled.Names())
 	for i, x := range s {
 		c.entries[i], c.stops[i], c.unwinds[i] = x.Entries, x.Stops, x.Unwinds
-		c.stopsAt[i], c.aftersAt[i] = x.StopsAt, x.AftersAt
+		c.stopsAt[i], c.aftersAt[i], c.kinds[i] = x.StopsAt, x.AftersAt, x.Kinds
 	}
 	return c
+}
+
+func newCounts(n int, names []string) counts {
+	return counts{make([]int64, n), make([]int64, n), make([]int64, n), make([][]int64, n), make([][]int64, n), make([][]int64, n), names}
+}
+
+// fired are the stop kinds that the compiled runs of the tests counted, in
+// the code of either corpus; TestMain checks that every kind fired.
+var fired = map[aot.StopKind]bool{}
+
+// noteFired records the kinds of the stops of c.
+func noteFired(c counts) {
+	for _, ks := range c.kinds {
+		for k, n := range ks {
+			if n != 0 {
+				fired[aot.StopKind(k)] = true
+			}
+		}
+	}
 }
 
 // zero reports whether no compiled code ran.
@@ -89,7 +125,7 @@ func (c counts) zero() bool {
 // String shows the counts of the functions whose compiled code ran.
 func (c counts) String() string {
 	var b strings.Builder
-	names := compiled.Names()
+	names := c.names
 	for i := range c.entries {
 		if c.entries[i] != 0 || c.stops[i] != 0 || c.unwinds[i] != 0 {
 			fmt.Fprintf(&b, "%s: %d entries, %d stops, %d unwinds; ", names[i], c.entries[i], c.stops[i], c.unwinds[i])
@@ -138,6 +174,10 @@ func runIn(dir, prog string) string {
 	return strings.ReplaceAll(out, dir, "<dir>")
 }
 
+// compiledRun is true while kernelCompare runs its program with the
+// compiled corpus.
+var compiledRun atomic.Bool
+
 // kernelCompare runs prog with the interpreted corpus and with the compiled
 // one, fails the test when the two print anything different, when compiled
 // code ran for the interpreted corpus or when the program failed, and
@@ -151,8 +191,11 @@ func kernelCompare(t *testing.T, prog string) (string, counts) {
 		t.Errorf("compiled code ran for the interpreted corpus: %v", c)
 	}
 	compiled.Reset()
+	compiledRun.Store(true)
 	got := runIn(compiledDir, prog)
+	compiledRun.Store(false)
 	c := snapshot()
+	noteFired(c)
 	if got != want {
 		t.Errorf("the compiled corpus's run differs from the interpreted one's:\n%s", outputDiff(got, want))
 	}
@@ -192,7 +235,7 @@ func aotCheckRan(t *testing.T, c counts, funcs ...int) {
 	t.Helper()
 	for _, i := range funcs {
 		if c.entries[i] == 0 {
-			t.Errorf("the compiled code of %s did not run: %v", compiled.Names()[i], c)
+			t.Errorf("the compiled code of %s did not run: %v", c.names[i], c)
 		}
 	}
 }

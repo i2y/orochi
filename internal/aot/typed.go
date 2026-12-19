@@ -191,7 +191,7 @@ type Slot struct {
 // Slots) and the index of the instruction to frame.instrPtr, and continues
 // the frame in the interpreter.
 //
-// A stop before the instruction (every kind except the three after-call
+// A stop before the instruction (every kind except the five after-call
 // kinds) is tested before the compiled code performs the instruction;
 // when it holds, the interpreter performs the instruction itself (raising
 // the error, making the big int, handling the eval breaker, ...) and runs
@@ -203,7 +203,11 @@ type Slot struct {
 // in this order, after the callee returned. At these stops the frame's
 // locals are the truth (the compiled code wrote them before the call, and
 // code that ran during it may have changed them): the compiled code writes
-// back only register A and the LiveAfter temporaries.
+// back only register A and the LiveAfter temporaries. The after-call kind
+// StopCallPending belongs to a Call of a builtin or a math function, whose
+// callee runs no Python code: at it the compiled code writes the state
+// after the call (the bound locals, register A and the LiveAfter
+// temporaries), as at a stop before the next instruction.
 type StopKind uint8
 
 const (
@@ -261,6 +265,16 @@ const (
 	// differs from dividing the converted operands, so the interpreter
 	// computes it.
 	StopWideDivide
+	// StopNaNOperands (Add, Subtract, Multiply, TrueDivide, FloorDivide,
+	// Remainder, Power and their in-place forms, of two floats in two
+	// registers): both operands are NaNs. Which NaN the operation gives
+	// (its sign and payload) is the one that the machine code puts first,
+	// and Go may order the operands of the interpreter's a + b otherwise,
+	// so the interpreter computes it. For + - * / the test follows the
+	// operation (the result is a NaN and both operands are); for // % **
+	// it precedes the call of the interpreter's core. One register read
+	// twice (x + x) is one NaN and has no such stop.
+	StopNaNOperands
 	// StopGlobal (LoadGlobal): the name does not resolve to the object the
 	// code was compiled for (Instr.Global), which the runtime resolves once
 	// (design 3.2) and then compares by identity: for GlobalFunc the
@@ -293,9 +307,12 @@ const (
 	// interpreter then loads whatever the attribute is and makes the call.
 	StopModuleAttr
 	// StopCallee (Call of an accepted function, before the call): the
-	// function object's code is not the code object compiled for it (its
-	// __code__ was replaced, which the LoadGlobal's identity test does not
-	// see). The interpreter performs the call.
+	// callable is not a function whose code is the code object compiled for
+	// the callee (its __code__ was replaced, which the LoadGlobal's identity
+	// test does not see, or the name was rebound to another object), or the
+	// interpreter would not enter compiled code now (no Python recursion
+	// left, or ts.entryBreaker(): pending work, monitoring, a step budget).
+	// The interpreter performs the call.
 	StopCallee
 	// StopBreaker (JumpBackward): ts.entryBreaker(), any bit of the eval
 	// breaker: a pending event (GIL drop request, signal, pending call,
@@ -304,6 +321,39 @@ const (
 	// the JUMP event of monitored code (runsGeneric), then jumps; compiled
 	// code does neither, so it stops on either.
 	StopBreaker
+	// StopCRecursion: an operation that the interpreter performs through a
+	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
+	// raises RecursionError when too little of it is left. The C count of
+	// compiled code is one more than the interpreter's at the same point
+	// (design.md, the corrections of 3.3), so the runtime's tests of the
+	// room (aotrt.CompareRoom, aotrt.CallRoom, aotrt.MathRoom) are one
+	// higher than the interpreter's, and compiled code stops where the
+	// interpreter's operation would raise; the interpreter performs it and
+	// raises. The operations:
+	//   - comparisons with a bool or None operand (Lt to Ne), which go
+	//     through PyObject_RichCompare;
+	//   - comparisons of an int and a float, where float_richcompare
+	//     compares two ints for operands of one exponent;
+	//   - min and max (min_max's PyObject_RichCompareBool);
+	//   - math.floor and math.ceil of an int or a bool (the call of
+	//     int.__floor__ or int.__ceil__);
+	//   - the calls of the METH_O builtins and math functions (abs, sqrt,
+	//     floor, ...), whose cache hit (CALL_BUILTIN_O) counts the C
+	//     recursion. The picker gives it to every call of a math function;
+	//     the runtime knows which are METH_O, and aotrt.MathRoom holds for
+	//     the others.
+	StopCRecursion
+	// StopCallCache (Call of abs, min, max or a function of math): the
+	// Call's inline cache is not the hit at which the interpreter calls the
+	// function itself (CALL_BUILTIN_O, CALL_BUILTIN_FAST,
+	// CALL_BUILTIN_FAST_WITH_KEYWORDS): the instruction has not run yet, or
+	// its cache is of another kind. The interpreter's generic call counts
+	// the C recursion and raises at one less than the hit; compiled code
+	// computes only the hit's result, so it stops, and the interpreter makes
+	// the call. The calls of range, int, float and bool have no such stop:
+	// both of the interpreter's paths call the type's vectorcall, which
+	// counts no recursion.
+	StopCallCache
 	// StopCallError (after the call): the callee raised. The compiled code
 	// continues the frame in the interpreter at the Call with throwflag,
 	// which adds this frame's traceback entry and unwinds.
@@ -321,8 +371,8 @@ const (
 	// callee in the interpreter, a signal handler, another thread, a
 	// debugger) can write any local of this frame through its f_locals
 	// proxy (PEP 667; framelocalsproxy_setitem stores into localsplus, and
-	// may bind an unbound local, though it cannot unbind one). The compiled
-	// code wrote every bound local to the frame before the call; after it,
+	// may bind an unbound local, though it cannot unbind one). The frame
+	// held every bound local before the call (CallFunc); after it,
 	// it reloads them all from the frame (a new value of the same type is
 	// taken as it is), and stops when one does not have the representation
 	// of its static type or is bound where the compiled code has it
@@ -331,13 +381,27 @@ const (
 	// writes no local, and continues in the interpreter at the next
 	// instruction.
 	StopCallLocals
-	// StopCallBreaker (after the call): ts.entryBreaker() after the callee
-	// returned. A callee that ran in the interpreter may have turned on
-	// monitoring or tracing, or let other threads and signal handlers run,
-	// and the interpreter would fire this frame's events from then on. The
-	// compiled code writes the result into register A and continues in the
-	// interpreter at the next instruction.
+	// StopCallBreaker (after the call): monitoring is on after the callee
+	// returned (ts.monitoringActive, aotrt.Monitoring). A callee that ran in
+	// the interpreter may have turned on monitoring or tracing, and the
+	// interpreter would fire this frame's events from then on. The compiled
+	// code writes the result into register A and continues in the
+	// interpreter at the next instruction. The other bits of the eval
+	// breaker (signals, pending calls, a GIL drop request) are not tested
+	// here: the interpreter too handles them only at the next call
+	// (aotrt.CanCall, StopCallee), the pending check after the next call of
+	// a builtin, or the next back edge (StopBreaker).
 	StopCallBreaker
+	// StopCallPending (after a Call of a builtin or a math function): the
+	// check that ends the interpreter's call of a C function
+	// (_CHECK_PERIODIC, aotrt.Pending) finds pending work: a signal, a
+	// pending call, a GIL drop request, a scheduled collection, ... The
+	// compiled code writes the state after the call and does that work as
+	// the interpreter does it there (aotrt.HandlePending, which may run a
+	// signal handler); if it raised, the frame unwinds from the call,
+	// otherwise the frame continues in the interpreter at the next
+	// instruction.
+	StopCallPending
 )
 
 var stopNames = [...]string{
@@ -357,10 +421,14 @@ var stopNames = [...]string{
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
 	StopBreaker:          "eval breaker",
+	StopCRecursion:       "C recursion near the limit",
+	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",
 	StopCallResult:       "callee result of another type",
 	StopCallLocals:       "frame locals changed during the call",
 	StopCallBreaker:      "eval breaker after the call",
+	StopNaNOperands:      "two NaN operands",
+	StopCallPending:      "pending work after the call",
 }
 
 func (k StopKind) String() string {
@@ -373,7 +441,7 @@ func (k StopKind) String() string {
 // AfterCall reports whether k is tested after the callee of a Call
 // returned rather than before the instruction.
 func (k StopKind) AfterCall() bool {
-	return k == StopCallError || k == StopCallResult || k == StopCallLocals || k == StopCallBreaker
+	return k == StopCallError || k == StopCallResult || k == StopCallLocals || k == StopCallBreaker || k == StopCallPending
 }
 
 // CallKind is what a Call calls.
@@ -388,9 +456,10 @@ const (
 	// budget) and runs the callee in the interpreter when one fails; it
 	// pushes the callee's frame and counts it in the recursion limit as the
 	// interpreter does (design 3.3), so a RecursionError comes back as an
-	// error of the callee (StopCallError). Before the call the compiled
-	// code writes every bound local to the frame (design 3.3: all of them,
-	// since f_locals shows dead locals too).
+	// error of the callee (StopCallError). Before the call the frame holds
+	// every bound local (f_locals shows dead locals too): the compiled code
+	// writes those that it changed since it last wrote them, and the
+	// instruction's index (design.md, the corrections of 3.3).
 	CallFunc CallKind = iota + 1
 	// CallMath: a function of the module math (Call.Name).
 	CallMath
@@ -551,10 +620,10 @@ type Instr struct {
 	// in increasing order: the temporaries that a stop at this instruction
 	// writes back. Each is Set in In.
 	Live []int32
-	// LiveAfter (a Call of an accepted function) are the temporaries other
-	// than A live after the call (the Live of the next instruction), which
-	// a stop after the call writes back with their Slots in In (the call
-	// writes only A); each is Set in In.
+	// LiveAfter (a Call) are the temporaries other than A live after the
+	// call (the Live of the next instruction), which a stop after the call
+	// writes back with their Slots in In (the call writes only A); each is
+	// Set in In.
 	LiveAfter []int32
 	// Call is the target of a Call.
 	Call *Call

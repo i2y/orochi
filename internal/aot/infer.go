@@ -710,6 +710,15 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		if !ok {
 			return fail(a.reject(pc, ReasonOperandTypes, "%s of %s and %s", op, l, r))
 		}
+		if l.Kind == KindFloat && r.Kind == KindFloat && ins.B != ins.C {
+			// Two NaNs, tested where the generated code tests them: before
+			// float_pow, after the zero divisor of the others.
+			if binaryBase(op) == bytecode.OpPower {
+				stops = append([]StopKind{StopNaNOperands}, stops...)
+			} else {
+				stops = append(append([]StopKind(nil), stops...), StopNaNOperands)
+			}
+		}
 		out := clone()
 		t := Type{Kind: k}
 		if err := a.write(pc, out, ins.A, t, &res); err != nil {
@@ -742,6 +751,9 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		}
 		if !ok {
 			return fail(a.reject(pc, ReasonOperandTypes, "%s of %s and %s", op, l, r))
+		}
+		if op != bytecode.OpIs && op != bytecode.OpIsNot && compareCountsRecursion(l.Kind, r.Kind) {
+			res.stops = []StopKind{StopCRecursion}
 		}
 		out := clone()
 		if err := a.write(pc, out, ins.A, TypeBool, &res); err != nil {
@@ -877,13 +889,16 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 		}
 		call.Kind = CallMath
 		resultType = Type{Kind: mf.Result}
+		// The cache hit and the C recursion of the call (and of
+		// int.__floor__ and int.__ceil__), then the function's own stop.
+		stops = []StopKind{StopCallCache, StopCRecursion}
 		switch {
 		case mf.Stop == StopIntConversion:
 			if args[0].Kind == KindFloat {
-				stops = []StopKind{StopIntConversion}
+				stops = append(stops, StopIntConversion)
 			}
 		case mf.Stop != 0:
-			stops = []StopKind{mf.Stop}
+			stops = append(stops, mf.Stop)
 		}
 	case KindBuiltin:
 		call.Kind = CallBuiltin
@@ -897,6 +912,10 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 	}
 	call.Result = resultType
 	res.call = call
+	if call.Kind != CallFunc {
+		// CALL's check of pending work after the C function returned.
+		stops = append(append([]StopKind(nil), stops...), StopCallPending)
+	}
 	res.stops = stops
 	res.result = resultType
 	if resultType.Kind == KindNever {
@@ -914,6 +933,22 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 	return res
 }
 
+// compareCountsRecursion reports whether the interpreter's comparison of
+// operands of the kinds l and r may count the C recursion
+// (StopCRecursion): a bool or None operand (PyObject_RichCompare), or an
+// int and a float (float_richcompare, which compares two ints for operands
+// of one exponent). Two ints or two floats compare in COMPARE_OP's own
+// paths, which count nothing.
+func compareCountsRecursion(l, r Kind) bool {
+	switch {
+	case l == KindNone || r == KindNone, l == KindBool || r == KindBool:
+		return true
+	case l != r:
+		return true
+	}
+	return false
+}
+
 // builtinCall types a call of a builtin.
 func (a *analysis) builtinCall(pc int, name string, args []Type) (Type, []StopKind, *rejection) {
 	bad := func() (Type, []StopKind, *rejection) {
@@ -928,19 +963,21 @@ func (a *analysis) builtinCall(pc int, name string, args []Type) (Type, []StopKi
 		if len(args) != 1 {
 			return bad()
 		}
+		// abs is METH_O: its cache hit counts the C recursion.
 		switch args[0].Kind {
 		case KindInt:
-			return TypeInt, []StopKind{StopIntOverflow}, nil
+			return TypeInt, []StopKind{StopCallCache, StopCRecursion, StopIntOverflow}, nil
 		case KindBool:
-			return TypeInt, nil, nil
+			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, nil
 		case KindFloat:
-			return TypeFloat, nil, nil
+			return TypeFloat, []StopKind{StopCallCache, StopCRecursion}, nil
 		}
 	case "min", "max":
 		if len(args) != 2 || args[0] != args[1] || !isNum(args[0].Kind) {
 			return bad()
 		}
-		return args[0], nil, nil
+		// min_max compares the arguments with PyObject_RichCompareBool.
+		return args[0], []StopKind{StopCallCache, StopCRecursion}, nil
 	case "int":
 		if len(args) != 1 {
 			return bad()
@@ -1151,6 +1188,8 @@ func (a *analysis) check() *result {
 		}
 		if st.call != nil && st.call.Kind == CallFunc {
 			callees[st.call.Name] = true
+		}
+		if st.call != nil {
 			for _, r := range liveRegs(pc + 1) {
 				if r != co.Instrs[pc].A {
 					ti.LiveAfter = append(ti.LiveAfter, r)

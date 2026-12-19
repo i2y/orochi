@@ -3,10 +3,14 @@ package aot
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"math"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -300,6 +304,174 @@ func TestGenerateFloatLiterals(t *testing.T) {
 			if y, err := strconv.ParseFloat(lit, 64); err != nil || math.Float64bits(y) != math.Float64bits(test.x) {
 				t.Errorf("the literal %s of %v is %v", lit, test.x, y)
 			}
+		}
+	}
+}
+
+// genProgram writes the files of a program to a directory, picks it from
+// the entry main.py and returns it and the input of Generate, with
+// made-up hashes.
+func genProgram(t *testing.T, files map[string]string) (*Program, []GenModule) {
+	t.Helper()
+	root := t.TempDir()
+	for name, src := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, err := PickProgram(filepath.Join(root, "main.py"), ProgramOptions{BuiltinModules: []string{"math", "sys"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen, err := GenModules(prog, func(m *ProgramModule) (map[FuncKey][32]byte, error) {
+		hashes := make(map[FuncKey][32]byte)
+		for _, fn := range m.Report.Accepted() {
+			hashes[FuncKey{fn.QualName, fn.FirstLineNo}] = sha256.Sum256([]byte(m.Path + "\x00" + fn.QualName))
+		}
+		return hashes, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prog, gen
+}
+
+// genProgramFiles is a program whose entry calls functions of other
+// modules by a module attribute (import m, import p.q as m), by a
+// from-import, and through the entry imported under its own name; the
+// modules m and n both have an f.
+var genProgramFiles = map[string]string{
+	"main.py": "import m\nimport n\nimport p.q as pq\nfrom n import f as nf\n\n\n" +
+		"def g(x: int) -> int:\n    return m.f(x) + nf(x) + pq.h(x) + n.back(x)\n\n\n" +
+		"def own(x: int) -> int:\n    return x * 5\n",
+	"m.py":          "def f(x: int) -> int:\n    return x + 1\n",
+	"n.py":          "import main\n\n\ndef f(x: int) -> int:\n    return x + 2\n\n\ndef back(x: int) -> int:\n    return main.own(x)\n",
+	"p/__init__.py": "",
+	"p/q.py":        "def h(x: int) -> int:\n    return x + 3\n",
+}
+
+// TestGenModules checks the input of Generate for a program: one module
+// per file, in the program's order, named by its first name (the entry,
+// reached as __main__ and as main, is one module named __main__), with the
+// path in the program and the picker's report; and the errors.
+func TestGenModules(t *testing.T) {
+	prog, gen := genProgram(t, genProgramFiles)
+	if len(gen) != len(prog.Modules) {
+		t.Fatalf("GenModules gives %d modules for the %d files of the program", len(gen), len(prog.Modules))
+	}
+	var got []string
+	for i, g := range gen {
+		if g.Report != prog.Modules[i].Report || len(g.Hashes) != len(g.Report.Accepted()) {
+			t.Errorf("GenModule %s has another report, or %d hashes", g.Name, len(g.Hashes))
+		}
+		got = append(got, g.Name+"="+g.Path)
+	}
+	want := []string{"__main__=main.py", "m=m.py", "n=n.py", "p=p/__init__.py", "p.q=p/q.py"}
+	if !slices.Equal(got, want) {
+		t.Errorf("GenModules gives %v, want %v", got, want)
+	}
+	if names := prog.Modules[0].Names; !slices.Equal(names, []string{"__main__", "main"}) {
+		t.Errorf("the entry's names are %v", names)
+	}
+	// The hashes' error, and a program with a file twice.
+	if _, err := GenModules(prog, func(*ProgramModule) (map[FuncKey][32]byte, error) {
+		return nil, fmt.Errorf("no hashes")
+	}); err == nil || err.Error() != "no hashes" {
+		t.Errorf("GenModules returned %v, want the error of hashes", err)
+	}
+	twice := *prog
+	twice.Modules = append(append([]*ProgramModule(nil), prog.Modules...), &ProgramModule{Names: []string{"main"}, Path: "main.py", Report: prog.Modules[0].Report})
+	if _, err := GenModules(&twice, func(*ProgramModule) (map[FuncKey][32]byte, error) { return nil, nil }); err == nil ||
+		!strings.Contains(err.Error(), "the file main.py is two modules") {
+		t.Errorf("GenModules of a file twice returned %v", err)
+	}
+	// Generate refuses a path given twice: its functions would be
+	// registered twice, the second time under another module's name.
+	dup := append(append([]GenModule(nil), gen...), GenModule{Name: "main", Path: "main.py", Report: gen[0].Report, Hashes: gen[0].Hashes})
+	if _, err := Generate(dup, GenOptions{Package: "gen"}); err == nil || !strings.Contains(err.Error(), "the path main.py is given twice") {
+		t.Errorf("Generate of a path given twice returned %v", err)
+	}
+}
+
+// TestGenerateProgram checks the Go of the calls between the modules of a
+// program: a module attribute is loaded through the instruction's cache
+// and checked against the compiled function of the attribute's typed form
+// (StopModuleAttr), and each call is the callee's own body, found by its
+// *Function; a KindFunc's name in a Program (module:qualname) is not read.
+func TestGenerateProgram(t *testing.T) {
+	_, gen := genProgram(t, genProgramFiles)
+	src, err := Generate(gen, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := func(name string) string {
+		b := src[bytes.Index(src, []byte("func "+name+"(")):]
+		return string(b[:bytes.Index(b, []byte("\n}\n"))])
+	}
+	g := body("aotBody_____main_____Sg")
+	for _, want := range []string{
+		"aotrt.LoadModuleAttr(ts, f, ", "aotrt.Callee(v, &aotFunc_m_Sf) == nil", "r = aotBody_m_Sf(ts, callee, ",
+		"aotrt.Callee(v, &aotFunc_p_0q_Sh) == nil", "r = aotBody_p_0q_Sh(ts, callee, ",
+		"r = aotBody_n_Sf(ts, callee, ", "aotrt.Callee(v, &aotFunc_n_Sback) == nil",
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("__main__.g has no %q:\n%s", want, g)
+		}
+	}
+	if back := body("aotBody_n_Sback"); !strings.Contains(back, "aotrt.Callee(v, &aotFunc_____main_____Sown) == nil") {
+		t.Errorf("n.back does not call the entry's own through main:\n%s", back)
+	}
+	// The names of the types are not read: renaming them changes nothing.
+	for _, m := range gen {
+		for _, fn := range m.Report.Accepted() {
+			for pc := range fn.Instrs {
+				in := &fn.Instrs[pc]
+				if in.Result.Kind == KindFunc {
+					in.Result.Name = "renamed"
+				}
+				for r := range in.In {
+					if in.In[r].Type.Kind == KindFunc {
+						in.In[r].Type.Name = "renamed"
+					}
+				}
+				if in.Call != nil && in.Call.Kind == CallFunc {
+					in.Call.Name = "renamed"
+				}
+			}
+		}
+	}
+	again, err := Generate(gen, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again, src) {
+		t.Errorf("the names of the function types change the generated code")
+	}
+	// An attribute whose typed form is not a function of the program, or
+	// that has none, is an error.
+	for _, test := range []struct {
+		change func(g *Global)
+		want   string
+	}{
+		{func(g *Global) {
+			g.AttrFuncs[0] = mustPick(t, "def f(x: int) -> int:\n    return x\n").Verdict("f").Func
+		}, "m.f is not a function of the program"},
+		{func(g *Global) { g.AttrFuncs[0] = nil }, "m.f has no typed form"},
+		{func(g *Global) { g.Attrs[0] = "other" }, "no global of module m has the attribute f"},
+	} {
+		_, gen := genProgram(t, genProgramFiles)
+		fn := gen[0].Report.Verdict("g").Func
+		for i := range fn.Globals {
+			if fn.Globals[i].Name == "m" {
+				test.change(&fn.Globals[i])
+			}
+		}
+		if _, err := Generate(gen, GenOptions{Package: "gen"}); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("Generate returned %v, want an error with %q", err, test.want)
 		}
 	}
 }

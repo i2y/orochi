@@ -4,9 +4,12 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/aot/gentest/compiled"
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/vm"
 )
 
 // stopPCs returns the index of the compiled function module.name and the
@@ -248,13 +251,47 @@ mon.free_tool_id(TOOL)
 // after the call of a builtin or a math function (the pending check of
 // CALL), and after a call of compiled code during which a signal handler
 // wrote the caller's locals through f_locals.
+//
+// Where a signal is handled is a race with the code that runs when it
+// comes. stops.pending checks the eval breaker after each call of a
+// builtin and at its back edge, and the back edge sees a signal only when
+// it comes after the last call of an iteration; stops.watched stops after
+// its call of spin only when the signal comes during spin's loop, not
+// before the call (which CanCall then refuses, and the handler then runs
+// in the interpreter) or during spin's call of range. So each loop of the
+// program goes on until the counts show the stop that it is for
+// (_aotprobe.seen) as well as its own end: spin's back edge for the runs
+// whose new k has k's type (compiled watched reads it back and does not
+// stop), the stop after the call for those whose new k has another type,
+// and both stops of stops.pending. Not a number of signals: a deadline
+// ends the loops, and then the test fails on the counts. The interpreted
+// run ends each loop as it did: after a signal in spin, or after 100
+// signals in the loop of stops.pending.
 func TestStopsSignals(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no setitimer on Windows")
 	}
+	spin := stopCase{"stops", "spin", aot.StopBreaker, 0, "before"}
+	watched := stopCase{"stops", "watched", aot.StopCallLocals, 0, "after"}
+	watchedMaybe := stopCase{"stops", "watched_maybe", aot.StopCallLocals, 0, "after"}
+	pending := stopCase{"stops", "pending", aot.StopBreaker, 0, "before"}
+	fn := funcIndex("stops.pending")
+	// The stops after a call of stops.pending: at every instruction.
+	var calls []int
+	for pc := range compiled.Snapshot()[fn].AftersAt {
+		calls = append(calls, pc)
+	}
+	after := probeCond{fn: fn, pcs: calls, after: true}
+	signalProbe = map[string][]probeCond{
+		"spin":          {probeOf(t, spin)},
+		"watched":       {probeOf(t, watched)},
+		"watched_maybe": {probeOf(t, watchedMaybe)},
+		"pending":       {probeOf(t, pending), after},
+	}
+	probeDeadline = time.Now().Add(2 * time.Minute)
 	out, c := kernelCompare(t, `
 import signal, traceback
-import stops
+import _aotprobe, stops
 
 got = []
 def handler(sig, frame):
@@ -265,34 +302,37 @@ def handler(sig, frame):
                     traceback.format_stack(frame.f_back)[-1]))
 signal.signal(signal.SIGALRM, handler)
 
-def run(label, call):
+def run(label, probe, call):
     del got[:]
     signal.setitimer(signal.ITIMER_REAL, 0.0005, 0.0005)
     try:
-        while not got:
+        while True:
             try:
                 r = call()
             except Exception as e:
                 r = '%s: %s' % (type(e).__name__, e)
+            if _aotprobe.seen(probe, bool(got)):
+                break
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
     print(label, got[:1], r)
 
 VALUE = 5
-run('watched', lambda: stops.watched(10**6))
-run('watched_maybe', lambda: stops.watched_maybe(10**6, True))
+run('watched', 'spin', lambda: stops.watched(10**6))
+run('watched_maybe', 'spin', lambda: stops.watched_maybe(10**6, True))
 VALUE = 'five'
-run('watched', lambda: stops.watched(10**6))
-run('watched_maybe', lambda: stops.watched_maybe(10**6, False))
+run('watched', 'watched', lambda: stops.watched(10**6))
+run('watched_maybe', 'watched_maybe', lambda: stops.watched_maybe(10**6, False))
 VALUE = 2**70
-run('watched', lambda: stops.watched(10**6))
+run('watched', 'watched', lambda: stops.watched(10**6))
 
 ticks = []
 def tick(sig, frame):
     ticks.append(1)
 signal.signal(signal.SIGALRM, tick)
 signal.setitimer(signal.ITIMER_REAL, 0.0005, 0.0005)
-while len(ticks) < 100:
+r = stops.pending(1000)
+while not _aotprobe.seen('pending', len(ticks) >= 100):
     r = stops.pending(1000)
 signal.setitimer(signal.ITIMER_REAL, 0)
 print(r)
@@ -302,21 +342,92 @@ print(r)
 		"watched_maybe [('watched_maybe', 42, '  File \"<dir>/stops.py\", line 42, in watched_maybe\\n    r = spin(n)\\n')] 5\n",
 		"watched [('watched', 35, '  "+call+")] TypeError: unsupported operand type(s) for +: 'int' and 'str'\n",
 		"watched [('watched', 35, '  "+call+")] 1180591620717411303426\n")
-	checkStops(t, c, []stopCase{
-		{"stops", "spin", aot.StopBreaker, 0, "before"},
-		{"stops", "watched", aot.StopCallLocals, 0, "after"},
-		{"stops", "watched_maybe", aot.StopCallLocals, 0, "after"},
-		{"stops", "pending", aot.StopBreaker, 0, "before"},
-	})
+	checkStops(t, c, []stopCase{spin, watched, watchedMaybe, pending})
 	// Some signals came during the calls of the builtins and of math.sin.
-	fn := funcIndex("stops.pending")
-	var after int64
-	for _, n := range c.aftersAt[fn] {
-		after += n
+	var n int64
+	for _, k := range c.aftersAt[fn] {
+		n += k
 	}
-	if after == 0 {
+	if n == 0 {
 		t.Errorf("no signal was handled after a call of a builtin in stops.pending: %v", c)
 	}
+}
+
+// probeCond is a stop that _aotprobe.seen waits for: one at an instruction
+// pcs of the compiled function fn, before it (StopsAt) or after it
+// (AftersAt).
+type probeCond struct {
+	fn    int
+	pcs   []int
+	after bool
+}
+
+// probeOf returns the probeCond of the stopCase sc of a test, the one that
+// checkStops checks.
+func probeOf(t *testing.T, sc stopCase) probeCond {
+	fn, pcs := stopPCs(t, sc.module, sc.name, sc.kind, sc.op)
+	return probeCond{fn: fn, pcs: pcs, after: sc.where == "after"}
+}
+
+// signalProbe holds, for each name that the program of TestStopsSignals
+// gives _aotprobe.seen, the stops that end its loop in the compiled run;
+// probeDeadline is when every loop ends anyway.
+var (
+	signalProbe   map[string][]probeCond
+	probeDeadline time.Time
+)
+
+// probeSeen is _aotprobe.seen(name, done): in the interpreted run of
+// kernelCompare, done (the program's own end of the loop); in the compiled
+// run, done and whether the counts have each stop of signalProbe[name]; in
+// both, true once the deadline passed.
+func probeSeen(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
+	if len(args) != 2 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "seen(name, done)")
+		return vm.NULL
+	}
+	name, _ := vm.PyUnicode_AsGoString(args[0])
+	conds, ok := signalProbe[name]
+	if !ok {
+		vm.PyErr_SetString(ts, vm.PyExc_KeyError, name)
+		return vm.NULL
+	}
+	done := vm.PyObject_IsTrue(ts, args[1])
+	if done < 0 {
+		return vm.NULL
+	}
+	if time.Now().After(probeDeadline) {
+		return vm.Py_True
+	}
+	if !compiledRun.Load() || done == 0 {
+		return vm.PyBool_FromLong(done == 1)
+	}
+	all := true
+	for _, p := range conds {
+		var n int64
+		for _, pc := range p.pcs {
+			before, after := compiled.At(p.fn, pc)
+			if p.after {
+				n += after
+			} else {
+				n += before
+			}
+		}
+		all = all && n > 0
+	}
+	return vm.PyBool_FromLong(all)
+}
+
+func init() {
+	def := &vm.PyModuleDef{
+		MName: "_aotprobe",
+		MMethods: []vm.PyMethodDef{
+			{MlName: "seen", MlMeth: probeSeen, MlFlags: vm.METH_FASTCALL},
+		},
+	}
+	vm.PyImport_AppendInittab("_aotprobe", func(ts *vm.ThreadState) vm.Value {
+		return vm.PyModule_FromDef(ts, def)
+	})
 }
 
 // TestStopsThreads checks the stop of a compiled loop at its back edge when

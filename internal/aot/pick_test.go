@@ -230,11 +230,12 @@ def total(n: int) -> float:
 `)
 	f := accepted(t, rep, "total", "(n: int) -> float")
 	wantLocals(t, f, map[string]Type{"n": TypeInt, "s": TypeFloat, "i": TypeInt})
-	wantStops(t, f, bytecode.OpCall, 4)
+	wantStops(t, f, bytecode.OpCall, 4, StopCallPending)
 	wantStops(t, f, bytecode.OpGetIter, 4, StopLongRange)
 	wantStops(t, f, bytecode.OpForIter, 4)
+	// An int times a float has no two NaNs; s plus the product may.
 	wantStops(t, f, bytecode.OpMultiply, 5)
-	wantStops(t, f, bytecode.OpInplaceAdd, 5)
+	wantStops(t, f, bytecode.OpInplaceAdd, 5, StopNaNOperands)
 	wantStops(t, f, bytecode.OpJumpBackward, 5, StopBreaker)
 	call := f.Instrs[instrs(f, bytecode.OpCall, 4)[0]].Call
 	if call.Kind != CallBuiltin || call.Name != "range" || call.Result.Kind != KindRange {
@@ -284,7 +285,7 @@ def halve(x: float) -> float:
 	f = accepted(t, rep, "first_square_above", "(n: int) -> int")
 	wantStops(t, f, bytecode.OpMultiply, 13, StopIntOverflow)
 	f = accepted(t, rep, "halve", "(x: float) -> float")
-	wantStops(t, f, bytecode.OpInplaceTrueDivide, 20, StopZeroDivisor)
+	wantStops(t, f, bytecode.OpInplaceTrueDivide, 20, StopZeroDivisor, StopNaNOperands)
 	wantStops(t, f, bytecode.OpNegative, 22)
 }
 
@@ -347,7 +348,11 @@ def steps(x: float, n: int) -> int:
 	f := accepted(t, rep, "hyp", "(x: float, y: float) -> float")
 	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
 	wantStops(t, f, bytecode.OpLoadMethod, 5, StopMathAttr)
-	wantStops(t, f, bytecode.OpCall, 5, StopMathError)
+	wantStops(t, f, bytecode.OpCall, 5, StopCallCache, StopCRecursion, StopMathError, StopCallPending)
+	// x * x is one register twice, one NaN; the sum of the squares is two
+	// registers.
+	wantStops(t, f, bytecode.OpMultiply, 5)
+	wantStops(t, f, bytecode.OpAdd, 5, StopNaNOperands)
 	if len(f.Globals) != 1 || f.Globals[0].Kind != GlobalMath || !slices.Equal(f.Globals[0].Attrs, []string{"sqrt"}) {
 		t.Errorf("globals %+v", f.Globals)
 	}
@@ -363,7 +368,8 @@ def steps(x: float, n: int) -> int:
 	accepted(t, rep, "root", "(n: int) -> float")
 	f = accepted(t, rep, "steps", "(x: float, n: int) -> int")
 	pcs := instrs(f, bytecode.OpCall, 14)
-	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntConversion}) || len(f.Instrs[pcs[1]].Stops) != 0 {
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopCallCache, StopCRecursion, StopIntConversion, StopCallPending}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCallCache, StopCRecursion, StopCallPending}) {
 		t.Errorf("floor(float), ceil(int) stops:\n%s", f.Dump())
 	}
 }
@@ -396,7 +402,7 @@ def power(n: int):
 	// The return type comes from the fixed point: the recursive call's
 	// result is float once the base case is known.
 	f := accepted(t, rep, "power", "(n: int) -> float")
-	wantStops(t, f, bytecode.OpMultiply, 14)
+	wantStops(t, f, bytecode.OpMultiply, 14, StopNaNOperands)
 }
 
 func TestAcceptedCall(t *testing.T) {
@@ -425,7 +431,13 @@ def later(n: int) -> int:
 			t.Errorf("call %d: %+v", pc, c)
 		}
 	}
-	wantStops(t, f, bytecode.OpAdd, 6)
+	wantStops(t, f, bytecode.OpAdd, 6, StopNaNOperands)
+	// The calls of compiled code have no pending check.
+	for _, pc := range pcs {
+		if slices.Contains(f.Instrs[pc].Stops, StopCallPending) {
+			t.Errorf("call %d: stops %v", pc, f.Instrs[pc].Stops)
+		}
+	}
 	// The stop after the first call writes back its live result.
 	if after := f.Instrs[pcs[1]].LiveAfter; len(after) != 1 || f.Instrs[pcs[1]].In[after[0]] != (Slot{TypeFloat, Set}) {
 		t.Errorf("live after the second call: %v", after)
@@ -472,13 +484,20 @@ def conv(a: int, x: float, b: bool) -> float:
     return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
 `)
 	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 3)
+	wantStops(t, f, bytecode.OpCall, 3, StopCallCache, StopCRecursion, StopCallPending)
 	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
 	var stops [][]StopKind
 	for _, pc := range instrs(f, bytecode.OpCall, 6) {
 		stops = append(stops, f.Instrs[pc].Stops)
 	}
-	want := [][]StopKind{nil, {StopIntConversion}, {StopIntOverflow}, nil, nil, nil}
+	want := [][]StopKind{
+		{StopCallPending},
+		{StopIntConversion, StopCallPending},
+		{StopCallCache, StopCRecursion, StopIntOverflow, StopCallPending},
+		{StopCallCache, StopCRecursion, StopCallPending},
+		{StopCallPending},
+		{StopCallPending},
+	}
 	if len(stops) != len(want) {
 		t.Fatalf("calls: %v", stops)
 	}
@@ -486,6 +505,53 @@ def conv(a: int, x: float, b: bool) -> float:
 		if !slices.Equal(stops[i], want[i]) {
 			t.Errorf("call %d: stops %v, want %v", i, stops[i], want[i])
 		}
+	}
+}
+
+// TestCRecursionStops checks the comparisons that have StopCRecursion: those
+// with a bool or None operand and those of an int and a float, not those
+// of two ints or two floats, and not the identity test of two bools.
+func TestCRecursionStops(t *testing.T) {
+	rep := mustPick(t, `
+def cmps(a: int, b: int, x: float, y: float, p: bool, q: bool) -> int:
+    k = 0
+    if a < b:
+        k = 1
+    if x < y:
+        k = 2
+    if a < x:
+        k = 3
+    if y >= b:
+        k = 4
+    if p == q:
+        k = 5
+    if p < a:
+        k = 6
+    if x != p:
+        k = 7
+    if a == None:
+        k = 8
+    if p is q:
+        k = 9
+    return k
+`)
+	f := accepted(t, rep, "cmps", "(a: int, b: int, x: float, y: float, p: bool, q: bool) -> int")
+	var got []bool
+	for pc, in := range f.Instrs {
+		switch f.Code.Instrs[pc].Op {
+		case bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe, bytecode.OpEq, bytecode.OpNe, bytecode.OpIs, bytecode.OpIsNot:
+			if !in.Reachable {
+				continue
+			}
+			got = append(got, slices.Equal(in.Stops, []StopKind{StopCRecursion}))
+			if len(in.Stops) != 0 && !slices.Equal(in.Stops, []StopKind{StopCRecursion}) {
+				t.Errorf("instruction %d has stops %v", pc, in.Stops)
+			}
+		}
+	}
+	want := []bool{false, false, true, true, true, true, true, true, false}
+	if !slices.Equal(got, want) {
+		t.Errorf("StopCRecursion of the comparisons %v, want %v:\n%s", got, want, f.Dump())
 	}
 }
 
@@ -537,14 +603,14 @@ def ranges(a: int, b: int, c: int) -> int:
 	f = accepted(t, rep, "add", "(a: int, b: int, x: float, y: float) -> float")
 	pcs := instrs(f, bytecode.OpAdd, 8)
 	if len(pcs) != 3 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntOverflow}) ||
-		len(f.Instrs[pcs[1]].Stops) != 0 || len(f.Instrs[pcs[2]].Stops) != 0 {
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaNOperands}) || len(f.Instrs[pcs[2]].Stops) != 0 {
 		t.Errorf("add stops:\n%s", f.Dump())
 	}
 
 	f = accepted(t, rep, "power", "(a: int, b: int, x: float, y: float) -> float")
 	pcs = instrs(f, bytecode.OpPower, 11)
 	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopNegativeExponent, StopIntOverflow}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopFloatPow}) {
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaNOperands, StopFloatPow}) {
 		t.Errorf("power stops:\n%s", f.Dump())
 	}
 	if r := f.Instrs[pcs[0]].Result; r != TypeInt {
@@ -552,7 +618,7 @@ def ranges(a: int, b: int, c: int) -> int:
 	}
 
 	f = accepted(t, rep, "root", "(x: float) -> float")
-	wantStops(t, f, bytecode.OpCall, 14, StopMathError)
+	wantStops(t, f, bytecode.OpCall, 14, StopCallCache, StopCRecursion, StopMathError, StopCallPending)
 
 	// v is bound only in the loop: read after it, it may be unbound.
 	f = accepted(t, rep, "last", "(n: int) -> int")
@@ -569,10 +635,14 @@ def ranges(a: int, b: int, c: int) -> int:
 	f = accepted(t, rep, "div", "(a: int, b: int, x: float, y: float) -> float")
 	pcs = instrs(f, bytecode.OpTrueDivide, 22)
 	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopZeroDivisor, StopWideDivide}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor}) {
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor, StopNaNOperands}) {
 		t.Errorf("true divide stops:\n%s", f.Dump())
 	}
-	wantStops(t, f, bytecode.OpRemainder, 22, StopZeroDivisor)
+	pcs = instrs(f, bytecode.OpRemainder, 22)
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopZeroDivisor, StopNaNOperands}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor}) {
+		t.Errorf("remainder stops:\n%s", f.Dump())
+	}
 
 	f = accepted(t, rep, "shifts", "(a: int, b: int) -> int")
 	wantStops(t, f, bytecode.OpLshift, 25, StopNegativeShift, StopIntOverflow)
@@ -580,7 +650,7 @@ def ranges(a: int, b: int, c: int) -> int:
 	wantStops(t, f, bytecode.OpNegative, 25, StopIntOverflow)
 
 	f = accepted(t, rep, "ranges", "(a: int, b: int, c: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 29, StopRangeZeroStep)
+	wantStops(t, f, bytecode.OpCall, 29, StopRangeZeroStep, StopCallPending)
 	wantStops(t, f, bytecode.OpGetIter, 29, StopLongRange)
 }
 

@@ -1,10 +1,16 @@
-// Package gentest tests the Go that internal/aot.Generate writes. The
-// corpus is the program in ../testdata: its modules gen/*.py, whose
-// accepted functions the package compiled (in compiled/zz_generated.go,
-// which go generate writes) translates. The tests run programs that import
-// the modules from a directory gen, whose code objects bind to the Go, and
-// from a directory geni, whose code objects do not, and compare what the
-// two print.
+// Package gentest tests the Go that internal/aot.Generate writes. It has
+// two corpora in ../testdata:
+//   - the modules gen/*.py, each picked on its own (aot.Pick), whose
+//     accepted functions the package compiled (in compiled/zz_generated.go,
+//     which go generate writes) translates;
+//   - the program prog/, whose entry is prog/main.py, picked as a whole
+//     (aot.PickProgram), whose accepted functions the package progcompiled
+//     translates.
+//
+// The tests run programs that import the modules from a directory gen (the
+// program from a directory prog), whose code objects bind to the Go, and
+// from a directory geni (progi), whose code objects do not, and compare
+// what the two print.
 package gentest
 
 //go:generate go run ./regen
@@ -27,6 +33,15 @@ const (
 	CorpusDir = "gen"
 	LibDir    = "../../../third_party/cpython-src/Lib"
 	Generated = "compiled/zz_generated.go"
+
+	// ProgramDir is the directory of the program corpus in RootDir, and
+	// ProgramEntry its entry script there. The registrations of its
+	// functions have the paths ProgramDir/<path in the program>, so that
+	// the program's copy in a directory prog binds and the one in progi
+	// does not, as gen/<module>.py do for the other corpus.
+	ProgramDir       = "prog"
+	ProgramEntry     = "main.py"
+	ProgramGenerated = "progcompiled/zz_generated.go"
 )
 
 // Module is a module of the corpus.
@@ -98,6 +113,99 @@ func Golden(root, lib string) ([]byte, error) {
 		return nil, err
 	}
 	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true})
+}
+
+// ProgramOf picks the program whose entry script is entry in the directory
+// dir, as orochi-compile does: aot.PickProgram with the import system's
+// lists of the names of the builtin, frozen and standard-library modules,
+// which it takes from orochi itself (as program_integration_test.go of
+// internal/aot does), and the hashes of the code objects of each module
+// (vm.AOTModuleHashes, compiled as the module's path in the program names
+// it, as Program does for one module). The interpreter finds the standard
+// library in lib. It returns the program and the input of aot.Generate.
+func ProgramOf(dir, entry, lib string) (*aot.Program, []aot.GenModule, error) {
+	ts, err := newThreadState(lib)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer vm.Py_FinalizeEx(ts)
+	opts, err := programOptions(ts)
+	if err != nil {
+		return nil, nil, err
+	}
+	prog, err := aot.PickProgram(filepath.Join(dir, entry), opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	gen, err := aot.GenModules(prog, func(m *aot.ProgramModule) (map[aot.FuncKey][32]byte, error) {
+		src, err := os.ReadFile(filepath.Join(prog.Root, filepath.FromSlash(m.Path)))
+		if err != nil {
+			return nil, err
+		}
+		hashes, err := vm.AOTModuleHashes(ts, src, m.Path)
+		if err != nil {
+			return nil, err
+		}
+		keyed := make(map[aot.FuncKey][32]byte, len(hashes))
+		for k, h := range hashes {
+			keyed[aot.FuncKey{QualName: k.Qualname, FirstLineNo: k.Firstlineno}] = h
+		}
+		return keyed, nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return prog, gen, nil
+}
+
+// programOptions returns the lists of module names of the interpreter of
+// ts: sys.builtin_module_names, _imp._frozen_module_names() and
+// sys.stdlib_module_names.
+func programOptions(ts *vm.ThreadState) (aot.ProgramOptions, error) {
+	main := vm.PyImport_AddModuleRef(ts, "__main__")
+	if main.IsNULL() {
+		vm.PyErr_Clear(ts)
+		return aot.ProgramOptions{}, fmt.Errorf("listing the modules of the import system: no __main__")
+	}
+	globals := vm.PyModule_GetDict(ts, main)
+	var lists [3][]string
+	for i, expr := range []string{"__import__('sys').builtin_module_names", "__import__('_imp')._frozen_module_names()",
+		"__import__('sys').stdlib_module_names"} {
+		v := vm.PyRun_StringFlags(ts, []byte("'\\n'.join(sorted("+expr+"))"), vm.Py_eval_input, globals, globals, nil)
+		if v.IsNULL() {
+			vm.PyErr_Clear(ts)
+			return aot.ProgramOptions{}, fmt.Errorf("listing the modules of the import system: %s raised", expr)
+		}
+		text, ok := vm.PyUnicode_AsGoString(v)
+		if !ok {
+			return aot.ProgramOptions{}, fmt.Errorf("listing the modules of the import system: %s is not a str", expr)
+		}
+		lists[i] = strings.Split(text, "\n")
+	}
+	return aot.ProgramOptions{BuiltinModules: lists[0], FrozenModules: lists[1], StdlibModules: lists[2]}, nil
+}
+
+// TheProgram picks the program corpus in root and returns it and the input
+// of aot.Generate, with the paths of the registrations in ProgramDir.
+func TheProgram(root, lib string) (*aot.Program, []aot.GenModule, error) {
+	prog, gen, err := ProgramOf(filepath.Join(root, ProgramDir), ProgramEntry, lib)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range gen {
+		gen[i].Path = ProgramDir + "/" + gen[i].Path
+	}
+	return prog, gen, nil
+}
+
+// ProgramGolden returns the generated Go of the program corpus in root:
+// package progcompiled, with the counters.
+func ProgramGolden(root, lib string) ([]byte, error) {
+	_, gen, err := TheProgram(root, lib)
+	if err != nil {
+		return nil, err
+	}
+	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true})
 }
 
 // newThreadState starts an interpreter for the compiler: isolated, with the

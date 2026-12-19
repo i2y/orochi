@@ -1,5 +1,5 @@
-// Command regen writes the generated Go of the corpus of package gentest
-// (go generate in internal/aot/gentest runs it there).
+// Command regen writes the generated Go of the two corpora of package
+// gentest (go generate in internal/aot/gentest runs it there).
 package main
 
 import (
@@ -10,13 +10,21 @@ import (
 )
 
 func main() {
-	src, err := gentest.Golden(gentest.RootDir, gentest.LibDir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "regen:", err)
-		os.Exit(1)
-	}
-	if err := os.WriteFile(gentest.Generated, src, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "regen:", err)
-		os.Exit(1)
+	for _, out := range []struct {
+		file string
+		gen  func(root, lib string) ([]byte, error)
+	}{
+		{gentest.Generated, gentest.Golden},
+		{gentest.ProgramGenerated, gentest.ProgramGolden},
+	} {
+		src, err := out.gen(gentest.RootDir, gentest.LibDir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "regen:", err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(out.file, src, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "regen:", err)
+			os.Exit(1)
+		}
 	}
 }

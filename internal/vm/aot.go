@@ -769,9 +769,23 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 // recursion count at which the hit does not fail (the count of compiled
 // code is one more than the interpreter's).
 func AOTHitO(ts *ThreadState, frame *AOTFrame, pc int) bool {
-	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinO && ts.cRecursionRemaining > 1
+	return AOTCacheO(frame, pc) && AOTCallRoom(ts)
 }
+
+// AOTCacheO is the cache condition of AOTHitO alone: the CALL at pc of
+// frame is CALL_BUILTIN_O (generated code stops with StopCallCache where
+// it does not hold).
+func AOTCacheO(frame *AOTFrame, pc int) bool {
+	code := asCode(frame.fExecutable)
+	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinO
+}
+
+// AOTCallRoom is the recursion condition of AOTHitO alone: the call of a
+// METH_O function by CALL_BUILTIN_O's hit, which counts the C recursion,
+// does not raise RecursionError (the count of compiled code is one more
+// than the interpreter's; generated code stops with StopCRecursion where
+// it does not hold).
+func AOTCallRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 1 }
 
 // AOTHitFast is AOTHitO for CALL_BUILTIN_FAST, whose hit has no condition on
 // the recursion.
@@ -979,6 +993,30 @@ func aotMathHit(ts *ThreadState, frame *AOTFrame, pc int, e *aotMathFunc) bool {
 		return AOTHitO(ts, frame, pc)
 	}
 	return AOTHitFast(frame, pc)
+}
+
+// AOTMathCache is the cache condition of the CALL at pc of frame of the
+// math function m: CALL_BUILTIN_O for a METH_O function, CALL_BUILTIN_FAST
+// for a METH_FASTCALL one (generated code stops with StopCallCache where it
+// does not hold).
+func AOTMathCache(frame *AOTFrame, pc int, m AOTMath) bool {
+	if m == 0 || m >= aotNumMath {
+		return false
+	}
+	if aotMathTable[m].flags == METH_O {
+		return AOTCacheO(frame, pc)
+	}
+	return AOTHitFast(frame, pc)
+}
+
+// AOTMathRoom is the recursion condition of the cache hit of a call of the
+// math function m: AOTCallRoom for a METH_O function, whose hit counts the
+// C recursion; true for a METH_FASTCALL one, whose hit counts nothing.
+func AOTMathRoom(ts *ThreadState, m AOTMath) bool {
+	if m == 0 || m >= aotNumMath {
+		return false
+	}
+	return aotMathTable[m].flags != METH_O || AOTCallRoom(ts)
 }
 
 // AOTMath1 is m(x) for compiled code, of a math function of one float

@@ -286,6 +286,21 @@ func IsBuiltin(v Value, b Builtin) bool { return vm.AOTIsBuiltin(v, b) }
 // compute it.
 func HitO(ts *Thread, f *Frame, pc int) bool { return vm.AOTHitO(ts, f, pc) }
 
+// CacheO is the cache condition of HitO alone (StopCallCache).
+func CacheO(f *Frame, pc int) bool { return vm.AOTCacheO(f, pc) }
+
+// CallRoom is the C recursion condition of HitO alone (StopCRecursion).
+func CallRoom(ts *Thread) bool { return vm.AOTCallRoom(ts) }
+
+// MathCache is the cache condition of the call at pc of the math function
+// m (StopCallCache).
+func MathCache(f *Frame, pc int, m Math) bool { return vm.AOTMathCache(f, pc, m) }
+
+// MathRoom is the C recursion condition of the cache hit of a call of the
+// math function m (StopCRecursion): CallRoom for a METH_O function, true
+// for the others.
+func MathRoom(ts *Thread, m Math) bool { return vm.AOTMathRoom(ts, m) }
+
 // HitFastKw is HitO for min and max.
 func HitFastKw(f *Frame, pc int) bool { return vm.AOTHitFastKw(f, pc) }
 

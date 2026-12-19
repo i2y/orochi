@@ -63,12 +63,18 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-// TestCorpusCovers checks that the corpus has every operation of the
-// picker's table, every stop kind, every math function and builtin (range
-// with one, two and three arguments) and calls of compiled functions with
-// a result of each kind, in the code that the picker accepted.
+// TestCorpusCovers checks that the two corpora, the modules and the
+// program, have every operation of the picker's table, every stop kind,
+// every math function and builtin (range with one, two and three
+// arguments) and calls of compiled functions with a result of each kind,
+// in the code that the picker accepted. (TestProgramSites checks that the
+// generated code tests each kind, and TestMain that each one fires.)
 func TestCorpusCovers(t *testing.T) {
 	_, reports := pickCorpus(t)
+	prog, _ := theProgram(t)
+	for _, m := range prog.Modules {
+		reports = append(reports, m.Report)
+	}
 	ops := make(map[bytecode.Op]bool)
 	stops := make(map[aot.StopKind]bool)
 	calls := make(map[string]bool)
@@ -103,7 +109,7 @@ func TestCorpusCovers(t *testing.T) {
 			t.Errorf("no accepted code of the corpus has %s (%s)", o.Op, o.Construct)
 		}
 	}
-	for k := aot.StopUnbound; k <= aot.StopCallBreaker; k++ {
+	for k := aot.StopUnbound; k <= aot.StopCallPending; k++ {
 		if !stops[k] {
 			t.Errorf("no accepted code of the corpus has the stop %s", k)
 		}

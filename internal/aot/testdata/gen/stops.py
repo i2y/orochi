@@ -44,9 +44,14 @@ def watched_maybe(n: int, flag: bool) -> int:
 
 
 def pending(n: int) -> float:
+    # The float work after the calls, which has no check of the eval
+    # breaker, is most of an iteration's time: a signal that comes during
+    # it is seen at the back edge, one that comes during a call after it.
     s = 0.0
     for i in range(n):
         s += math.sin(i) + abs(i - 5) + min(i, 7) + float(i)
+        t = s * 1e-9 + 1.0
+        s += t ** 0.5 + t ** 1.5 + t ** 2.5 + t ** 3.5
     return s
 
 
