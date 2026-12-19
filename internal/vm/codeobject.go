@@ -130,6 +130,10 @@ type PyCodeObject struct {
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
 	coMonitoring *pyCodeMonitoring
+
+	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
+	// It is set when the code object is made and does not change.
+	coAOT *AOTFunc
 }
 
 // PyCode_Type is the type of code objects.
@@ -1294,6 +1298,11 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 
 	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}
 	init_code(ts, co, con)
+	// orochi: the binding of compiled code (aot.go), when a program has
+	// registered any.
+	if aotRegistry.n.Load() != 0 {
+		aotBind(co)
+	}
 	return co
 }
 

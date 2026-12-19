@@ -282,6 +282,11 @@ const (
 	cacheCallNativeMethodNoargs  // CALL_METHOD_DESCRIPTOR_NOARGS
 	cacheCallNativeMethodFast    // CALL_METHOD_DESCRIPTOR_FAST
 	cacheCallNativeMethodFastKw  // CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS
+
+	// orochi: CALL_PY_AOT, a positional call of one exact Python function
+	// object whose code is compiled to Go (aot.go). The cache is that of
+	// cacheCallPySimple, in an OpCallNative.
+	cacheCallPyAOT
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
@@ -1721,6 +1726,9 @@ func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, calla
 		interp.simpleCallCaches[key] = struct{}{}
 	}
 	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+	if fn.funcCode.coAOT != nil {
+		fillAOTCallCache(ownerCode, pc)
+	}
 }
 
 // fillGeneralCallCache publishes the guard of one positional Python call

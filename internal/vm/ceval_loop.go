@@ -148,6 +148,11 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 
 	if throwflag {
 		// support for generator.throw()
+		// orochi: and for the frame of compiled code whose callee raised
+		// (AOTContinueError, aot.go), which is no throw: the interpreter
+		// reports the error at the call, with no PY_THROW event.
+		aotError := ts.aotThrow
+		ts.aotThrow = false
 		if _Py_EnterRecursivePy(ts) {
 			_Py_LeaveRecursiveCallPy(ts)
 			dying := frame
@@ -159,7 +164,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		_, _, regs, pc = loadFrame(frame)
 		if ts.monitoringActive {
 			ensureCodeInstrumentation(ts.interp, asCode(frame.fExecutable))
-			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, pc)
+			if !aotError {
+				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, pc)
+			}
 		}
 		mode = loopError
 	} else {
@@ -2106,6 +2113,12 @@ resume:
 				}
 				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty && !runsGeneric(code, instrs) {
 					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
+					// orochi: a site that calls compiled code now
+					// (CALL_PY_AOT, aot.go) runs again, so that its first
+					// call is compiled too.
+					if code.coCaches[pc].kind == cacheCallPyAOT {
+						continue
+					}
 				}
 
 				// Check if the call can be inlined or not

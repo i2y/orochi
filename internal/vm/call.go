@@ -350,6 +350,13 @@ func _PyStack_UnpackDict(ts *ThreadState, args []Value, kwargs *DictObject) ([]V
 // _PyFunction_Vectorcall calls the Python function fn.
 func _PyFunction_Vectorcall(ts *ThreadState, fn Value, stack []Value, kwnames *TupleObject) Value {
 	f := asFunction(fn)
+	// orochi: the compiled code of the function (aot.go), when its entry
+	// guards hold.
+	if f.funcCode.coAOT != nil && kwnames == nil {
+		if res, ok := aotVectorcall(ts, f, stack); ok {
+			return res
+		}
+	}
 	nargs := len(stack)
 	if kwnames != nil {
 		nargs -= len(kwnames.ObItem)

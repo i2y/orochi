@@ -396,6 +396,11 @@ type ThreadState struct {
 	// here, so that the checks of the back edges stay one compare with zero.
 	monitoringActive bool
 
+	// aotThrow is set by AOTContinueError (aot.go) for the
+	// _PyEval_EvalFrameDefault with throwflag that it makes, which the
+	// error of a callee leads to, not a throw: it fires no PY_THROW event.
+	aotThrow bool
+
 	// sreCtype is the C library locale that _sre matches read on this
 	// thread (sre_ctype.go), nil until the first match. The locale itself is
 	// per interpreter and fixed (see the header of sre.go).

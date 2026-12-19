@@ -27,9 +27,10 @@ import (
 
 // The results of callNativeFast.
 const (
-	nativeCallHit  = iota // the call was made and its result stored (or, for a dry run, would be)
-	nativeCallMiss        // the guard failed: nothing happened
-	nativeCallFail        // the call raised: an exception is set
+	nativeCallHit     = iota // the call was made and its result stored (or, for a dry run, would be)
+	nativeCallMiss           // the guard failed: nothing happened
+	nativeCallFail           // the call raised: an exception is set
+	nativeCallRefused        // orochi: CALL_PY_AOT's guard held, its entry guards did not: the interpreter makes the call
 )
 
 // nativeCallArgs returns the register of the first argument of the
@@ -186,6 +187,12 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcallKw)(ts, self, regs[args0+1:args0+total:args0+total], nil)
+
+	case cacheCallPyAOT:
+		// orochi: CALL_PY_AOT, a call of compiled code (aot.go). Its result
+		// is a Python function's: it has neither the checks nor the
+		// _CHECK_PERIODIC below.
+		return aotCallSite(ts, frame, in, c, pc, regs, args0, total, exec)
 
 	default:
 		return nativeCallMiss
@@ -498,6 +505,10 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 			return callSiteDone
 		case nativeCallFail:
 			return callSiteFail
+		case nativeCallRefused:
+			// orochi: the interpreter makes a call that compiled code
+			// does not take (aot.go), and the cache stays.
+			return callSiteGeneric
 		}
 		noteSimpleCallMiss(code, pc)
 	}
