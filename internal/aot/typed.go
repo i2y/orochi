@@ -48,10 +48,14 @@ const (
 	// (register B+1 of the Call): the interpreter's NULL, not None.
 	KindNull
 	// KindFunc is the function object of an accepted function of the
-	// module, which LoadGlobal loaded (Type.Name: the function's qualname).
+	// program, which LoadGlobal or LoadMethod loaded (Type.Name: the
+	// function's qualname for Pick; in a Program, module:qualname).
 	KindFunc
 	// KindMathModule is the module math, which LoadGlobal loaded.
 	KindMathModule
+	// KindModule is a module of the program, which LoadGlobal loaded
+	// (Type.Name: its module name).
+	KindModule
 	// KindMathFunc is a function of the module math, which LoadMethod
 	// loaded (Type.Name: its name in math), with KindNull in the register
 	// after it.
@@ -79,6 +83,7 @@ var kindNames = [...]string{
 	KindNull:       "NULL",
 	KindFunc:       "function",
 	KindMathModule: "module math",
+	KindModule:     "module",
 	KindMathFunc:   "math function",
 	KindBuiltin:    "builtin",
 	KindRange:      "range",
@@ -98,12 +103,17 @@ func (k Kind) IsData() bool {
 }
 
 // Type is a static type: a kind and, for the kinds that name one object
-// (KindFunc, KindMathFunc and KindBuiltin), the object's name.
+// (KindFunc, KindMathFunc, KindModule and KindBuiltin), the object's name.
+// For KindFunc in a Program the name is module:qualname, so that functions
+// of one qualname in two modules are different types; for a Report made by
+// Pick it is the qualname alone. For KindModule it is the module name under
+// which the program knows the module.
 //
-// A register of an object kind (KindFunc, KindMathModule, KindMathFunc,
-// KindBuiltin) holds the object that the global (or the attribute of math)
-// held when the compiled code loaded it, at the LoadGlobal (LoadMethod)
-// whose StopGlobal (StopMathAttr) test checked that it is the object the
+// A register of an object kind (KindFunc, KindMathModule, KindModule,
+// KindMathFunc, KindBuiltin) holds the object that the global (or the
+// attribute of math or of a module of the program) held when the compiled
+// code loaded it, at the LoadGlobal (LoadMethod) whose StopGlobal
+// (StopMathAttr, StopModuleAttr) test checked that it is the object the
 // code was compiled for; the generated code keeps that Value, so that it
 // can write the register back. A register of KindRange or KindRangeIter
 // must be written back as the interpreter's range object (start, stop,
@@ -129,6 +139,8 @@ func (t Type) String() string {
 		return "function " + t.Name
 	case KindMathFunc:
 		return "math." + t.Name
+	case KindModule:
+		return "module " + t.Name
 	case KindBuiltin:
 		return "builtin " + t.Name
 	}
@@ -275,6 +287,11 @@ const (
 	// not hold the math module's own function under the name. The
 	// interpreter then loads whatever the attribute is.
 	StopMathAttr
+	// StopModuleAttr (LoadMethod of a module of the program): the module's
+	// type is not exactly ModuleType, or the attribute is not the function
+	// object of the accepted Function that the picker resolved it to. The
+	// interpreter then loads whatever the attribute is and makes the call.
+	StopModuleAttr
 	// StopCallee (Call of an accepted function, before the call): the
 	// function object's code is not the code object compiled for it (its
 	// __code__ was replaced, which the LoadGlobal's identity test does not
@@ -337,6 +354,7 @@ var stopNames = [...]string{
 	StopWideDivide:       "int / int beyond 2**53",
 	StopGlobal:           "global changed",
 	StopMathAttr:         "math attribute changed",
+	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
 	StopBreaker:          "eval breaker",
 	StopCallError:        "callee raised",
@@ -362,7 +380,7 @@ func (k StopKind) AfterCall() bool {
 type CallKind uint8
 
 const (
-	// CallFunc: an accepted function of the module (Call.Func). Its
+	// CallFunc: an accepted function of the program (Call.Func). Its
 	// arguments have exactly the types of its parameters, so the runtime's
 	// guards on the argument representations hold, and their count is the
 	// callee's parameter count. The call goes through the callee's entry,
@@ -398,8 +416,9 @@ func (k CallKind) String() string {
 // arguments are B+2 to B+1+len(Args).
 type Call struct {
 	Kind CallKind
-	// Name is the callee's qualname (CallFunc), the name of the math
-	// function (CallMath) or the builtin's name (CallBuiltin).
+	// Name is the callee's reference (CallFunc): its qualname in a Report
+	// made by Pick, module:qualname in a Program. For CallMath it is the
+	// name of the math function, for CallBuiltin the builtin's name.
 	Name string
 	// Func is the typed form of the callee (CallFunc only).
 	Func *Function
@@ -410,6 +429,10 @@ type Call struct {
 	// code never returns, in which case the instruction has no successor
 	// in compiled code), else the result of the math function or builtin.
 	Result Type
+
+	// ref is the picker's internal resolution of the callee, kept until
+	// the typed forms are linked.
+	ref *funcRef
 }
 
 // GlobalKind is what a global name read by LoadGlobal resolves to.
@@ -417,11 +440,16 @@ type GlobalKind uint8
 
 const (
 	// GlobalFunc: an accepted function defined by a def statement at the
-	// top level of the module, the only binding of the name in the module.
+	// top level of a module of the program, imported into this module by a
+	// from-import or defined in it, the only binding of the name in this
+	// module.
 	GlobalFunc GlobalKind = iota + 1
 	// GlobalMath: the module math, bound by `import math` at the module
 	// level, the only binding of the name in the module.
 	GlobalMath
+	// GlobalModule: a module of the program, bound by an import at the
+	// module level, the only binding of the name in this module.
+	GlobalModule
 	// GlobalBuiltin: a builtin, a name the module never binds.
 	GlobalBuiltin
 )
@@ -432,6 +460,8 @@ func (k GlobalKind) String() string {
 		return "function"
 	case GlobalMath:
 		return "module math"
+	case GlobalModule:
+		return "module"
 	case GlobalBuiltin:
 		return "builtin"
 	}
@@ -445,11 +475,53 @@ func (k GlobalKind) String() string {
 type Global struct {
 	Name string
 	Kind GlobalKind
-	// Func is the accepted function (GlobalFunc only).
+	// Func is the accepted function (GlobalFunc only). It belongs to the
+	// Report of its own module, which is not necessarily this one.
 	Func *Function
-	// Attrs are the functions of math that the function reads (GlobalMath
-	// only), sorted.
+	// Module is the module of the program (GlobalModule only).
+	Module *ProgramModule
+	// Attrs are the functions of math that the function reads (GlobalMath),
+	// or the attributes of Module that it reads (GlobalModule), sorted.
 	Attrs []string
+	// AttrFuncs are the typed forms of the attributes of Module, parallel
+	// to Attrs (GlobalModule only). Each belongs to the Report of Module.
+	AttrFuncs []*Function
+
+	// ref and moduleRef are the picker's internal resolution of the name,
+	// kept until the typed forms are linked.
+	ref       *funcRef
+	moduleRef *moduleRef
+	attrRefs  map[string]*funcRef
+}
+
+// ProgramModule is one source file of a program. A file reached under two
+// import names is one ProgramModule: the runtime binds the code objects of
+// every module object made from it to the same compiled functions.
+type ProgramModule struct {
+	// Names are the import names that reach the file, in the order in which
+	// discovery reached them. The entry's first name is __main__; when the
+	// entry is also imported under its own module name, that name follows.
+	Names []string
+	// Path is the file's path relative to the program's root, with '/'
+	// separators.
+	Path string
+	// Report is the picker's judgement of the file's defs.
+	Report *Report
+}
+
+// Program is the picker's judgement of a whole program.
+type Program struct {
+	// Root is the absolute path of the entry's directory.
+	Root string
+	// Entry is the entry file's path relative to Root, with '/' separators.
+	Entry string
+	// Modules are the source files that discovery followed, in discovery
+	// order (the entry first). Namespace packages have no source file and
+	// are not modules of the program, though discovery resolves through them.
+	Modules []*ProgramModule
+	// Unfollowed are the imports that discovery did not follow, in the
+	// order in which they were found.
+	Unfollowed []UnfollowedImport
 }
 
 // Instr is the typed form of one instruction of the function's code.
@@ -488,7 +560,7 @@ type Instr struct {
 	Call *Call
 	// Global is the resolution of the name of a LoadGlobal.
 	Global *Global
-	// Attr is the name of the math function of a LoadMethod.
+	// Attr is the name of the math or module function of a LoadMethod.
 	Attr string
 }
 
@@ -519,8 +591,8 @@ type Function struct {
 	Instrs []Instr
 	// Globals are the names the function reads with LoadGlobal, sorted.
 	Globals []Global
-	// Callees are the qualnames of the accepted functions it calls,
-	// sorted.
+	// Callees are the references of the accepted functions it calls,
+	// sorted: qualnames for Pick, module:qualname in a Program.
 	Callees []string
 }
 

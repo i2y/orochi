@@ -12,8 +12,6 @@ import (
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
-	"github.com/i2y/orochi/internal/compiler"
-	"github.com/i2y/orochi/internal/parser"
 )
 
 // The flags of a code object (CPython's CO_*), and of its localsplus.
@@ -38,19 +36,9 @@ const (
 // judges every def of it. The error is the SyntaxError (or other
 // exception) of the parser or the compiler.
 func Pick(filename string, src []byte) (*Report, error) {
-	flags := parser.PyCF_SOURCE_IS_UTF8
-	mod, exc := parser.ParseString(src, filename, parser.Py_file_input,
-		&parser.PyCompilerFlags{CfFlags: flags, CfFeatureVersion: parser.PY_MINOR_VERSION}, nil)
-	if exc != nil {
-		return nil, exc
-	}
-	code, exc := compiler.Compile(mod, filename, "exec", &flags, 0, nil, nil)
-	if exc != nil {
-		return nil, exc
-	}
-	m, ok := mod.(*ast.Module)
-	if !ok {
-		return nil, fmt.Errorf("aot: %s: the parser returned %T, not a module", filename, mod)
+	m, code, err := compileModuleSource(filename, src)
+	if err != nil {
+		return nil, err
 	}
 	return pick(filename, m, code), nil
 }
@@ -78,6 +66,38 @@ type candidate struct {
 	fn       *Function
 }
 
+// programPick is the whole program whose modules are analyzed together.
+type programPick struct {
+	files  []*programFile
+	byName map[string]*programFile
+	units  []*pickUnit
+}
+
+// pickUnit is one module's parsed input and the picker's work on it.
+type pickUnit struct {
+	rep   *Report
+	mi    *moduleInfo
+	defs  []*defInfo
+	cands []*candidate
+	file  *programFile // nil for a module picked by Pick
+}
+
+// funcRef is the resolution of a function object: for a module of a
+// program, key is module:qualname; for Pick, it is the qualname.
+type funcRef struct {
+	key  string
+	unit *pickUnit
+	def  *defInfo
+	cand *candidate
+}
+
+// moduleRef is the resolution of a module object of the program.
+type moduleRef struct {
+	key  string
+	file *programFile
+	unit *pickUnit
+}
+
 // moduleInfo is what the picker knows of the module's bindings.
 type moduleInfo struct {
 	filename string
@@ -98,16 +118,47 @@ type moduleInfo struct {
 	// byQual the candidates by qualname.
 	topDefs map[string][]*defInfo
 	byQual  map[string]*candidate
+
+	// prog, unit and file are the whole-program context. prog is nil for
+	// Pick, whose behavior is exactly the one-module picker's.
+	prog *programPick
+	unit *pickUnit
+	file *programFile
+	// imports are the live module-level import bindings by local name.
+	imports map[string][]*importBinding
+	// funcRefs and moduleRefs are the cross-module resolutions made during
+	// inference, by their typed-form keys.
+	funcRefs   map[string]*funcRef
+	moduleRefs map[string]*moduleRef
 }
 
 func pick(filename string, m *ast.Module, code *bytecode.Code) *Report {
+	unit := preparePickUnit(filename, m, code, nil, nil)
+	analyzePickUnits([]*pickUnit{unit})
+	finishPickUnits([]*pickUnit{unit})
+	return unit.rep
+}
+
+// preparePickUnit judges the structure of one module's defs. Its candidates
+// are analyzed only by analyzePickUnits, after every module of the program
+// has been prepared, so that a resolution can point into another module.
+func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *programPick, file *programFile) *pickUnit {
 	rep := &Report{Filename: filename, Module: code}
-	mi := scanModule(filename, code)
+	packageName := ""
+	if file != nil {
+		packageName = file.packageName()
+	}
+	mi := scanModule(filename, m, code, packageName)
+	unit := &pickUnit{rep: rep, file: file}
+	mi.prog = pp
+	mi.unit = unit
+	mi.file = file
+	unit.mi = mi
+
 	var defs []*defInfo
 	collectDefs(m.Body, "", ctxTop, &defs)
 	mi.topDefs = map[string][]*defInfo{}
 	mi.byQual = map[string]*candidate{}
-	var cands []*candidate
 	for _, d := range defs {
 		d.verdict = &Verdict{Name: d.name, QualName: d.qualname, Line: d.line, At: d.line}
 		rep.Verdicts = append(rep.Verdicts, d.verdict)
@@ -116,7 +167,7 @@ func pick(filename string, m *ast.Module, code *bytecode.Code) *Report {
 		}
 		if c := judgeStructure(mi, d); c != nil {
 			d.cand = c
-			cands = append(cands, c)
+			unit.cands = append(unit.cands, c)
 			if mi.byQual[d.qualname] == nil {
 				mi.byQual[d.qualname] = c
 			} else {
@@ -127,83 +178,114 @@ func pick(filename string, m *ast.Module, code *bytecode.Code) *Report {
 			}
 		}
 	}
-	// The fixed point over the call graph: analyze every candidate with
-	// the return types known so far, until no return type changes and no
-	// candidate is newly rejected. Return types only grow (from KindNever
-	// to one type) and rejections are final, so this ends.
+	unit.defs = defs
+	return unit
+}
+
+// analyzePickUnits runs the fixed point over the call graph of all the
+// modules: analyze every candidate with the return types known so far,
+// until no return type changes and no candidate is newly rejected. Return
+// types only grow (from KindNever to one type) and rejections are final, so
+// this ends. A rejection of a callee in one module propagates to its
+// callers in the other modules here, at the same fixed point.
+func analyzePickUnits(units []*pickUnit) {
 	for {
 		changed := false
-		for _, c := range cands {
-			if c.rejected {
-				continue
-			}
-			a := &analysis{mod: mi, cand: c, co: c.code}
-			res := a.run()
-			c.res = res
-			if res.err != nil {
-				c.rejected = true
-				c.def.verdict.Reason = res.err.reason
-				c.def.verdict.Message = res.err.msg
-				c.def.verdict.At = res.err.line
-				changed = true
-				continue
-			}
-			if res.ret != c.ret {
-				c.ret = res.ret
-				changed = true
+		for _, unit := range units {
+			for _, c := range unit.cands {
+				if c.rejected {
+					continue
+				}
+				a := &analysis{mod: unit.mi, cand: c, co: c.code}
+				res := a.run()
+				c.res = res
+				if res.err != nil {
+					c.rejected = true
+					c.def.verdict.Reason = res.err.reason
+					c.def.verdict.Message = res.err.msg
+					c.def.verdict.At = res.err.line
+					changed = true
+					continue
+				}
+				if res.ret != c.ret {
+					c.ret = res.ret
+					changed = true
+				}
 			}
 		}
 		if !changed {
 			break
 		}
 	}
-	// The typed forms of the accepted functions, linked.
-	for _, c := range cands {
-		if c.rejected {
-			continue
-		}
-		c.fn = &Function{
-			Name: c.def.name, QualName: c.def.qualname, Filename: filename,
-			FirstLineNo: c.code.FirstLineNo, Code: c.code,
-			Params: c.params, Return: c.ret, Locals: c.res.locals,
-			Instrs: c.res.instrs, Globals: c.res.globals, Callees: c.res.callees,
-		}
-		c.def.verdict.Accepted = true
-		c.def.verdict.Func = c.fn
-		c.def.verdict.At = 0
-	}
-	for _, c := range cands {
-		if c.fn == nil {
-			continue
-		}
-		f := c.fn
-		for i := range f.Globals {
-			g := &f.Globals[i]
-			if g.Kind == GlobalFunc {
-				g.Func = mi.byQual[g.Name].fn
+}
+
+// finishPickUnits makes the typed forms of every accepted function, then
+// links them across the whole program.
+func finishPickUnits(units []*pickUnit) {
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			if c.rejected {
+				continue
 			}
+			c.fn = &Function{
+				Name: c.def.name, QualName: c.def.qualname, Filename: unit.rep.Filename,
+				FirstLineNo: c.code.FirstLineNo, Code: c.code,
+				Params: c.params, Return: c.ret, Locals: c.res.locals,
+				Instrs: c.res.instrs, Globals: c.res.globals, Callees: c.res.callees,
+			}
+			c.def.verdict.Accepted = true
+			c.def.verdict.Func = c.fn
+			c.def.verdict.At = 0
 		}
-		for pc := range f.Instrs {
-			ti := &f.Instrs[pc]
-			if ti.Global != nil {
-				for i := range f.Globals {
-					if f.Globals[i].Name == ti.Global.Name {
-						ti.Global = &f.Globals[i]
+	}
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			if c.fn == nil {
+				continue
+			}
+			f := c.fn
+			for i := range f.Globals {
+				g := &f.Globals[i]
+				switch g.Kind {
+				case GlobalFunc:
+					if g.ref != nil && g.ref.cand != nil {
+						g.Func = g.ref.cand.fn
+					}
+				case GlobalModule:
+					if len(g.AttrFuncs) != len(g.Attrs) {
+						g.AttrFuncs = make([]*Function, len(g.Attrs))
+					}
+					for i, attr := range g.Attrs {
+						if ref := g.attrRefs[attr]; ref != nil && ref.cand != nil {
+							g.AttrFuncs[i] = ref.cand.fn
+						}
 					}
 				}
 			}
-			if ti.Call != nil && ti.Call.Kind == CallFunc {
-				ti.Call.Func = mi.byQual[ti.Call.Name].fn
+			for pc := range f.Instrs {
+				ti := &f.Instrs[pc]
+				if ti.Global != nil {
+					for i := range f.Globals {
+						if f.Globals[i].Name == ti.Global.Name {
+							ti.Global = &f.Globals[i]
+						}
+					}
+				}
+				if ti.Call != nil && ti.Call.Kind == CallFunc && ti.Call.ref != nil && ti.Call.ref.cand != nil {
+					ti.Call.Func = ti.Call.ref.cand.fn
+				}
 			}
 		}
 	}
-	return rep
 }
 
 // scanModule finds the bindings of the module's global names in its code
 // objects.
-func scanModule(filename string, code *bytecode.Code) *moduleInfo {
-	mi := &moduleInfo{filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1}
+func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName string) *moduleInfo {
+	mi := &moduleInfo{
+		filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1,
+		imports: scanImportBindings(m, code, packageName), funcRefs: map[string]*funcRef{}, moduleRefs: map[string]*moduleRef{},
+	}
 	for pc, in := range code.Instrs {
 		switch in.Op {
 		case bytecode.OpStoreName, bytecode.OpStoreGlobal, bytecode.OpDeleteName, bytecode.OpDeleteGlobal:
@@ -536,6 +618,178 @@ func handlerStmt(body []ast.StmtTy) (Reason, int) {
 	return "", 0
 }
 
+// functionKey is the reference by which the typed form names a function:
+// module:qualname in a program, the qualname in a module picked by Pick.
+func functionKey(file *programFile, qualname string) string {
+	if file == nil {
+		return qualname
+	}
+	return file.displayName() + ":" + qualname
+}
+
+func (mi *moduleInfo) localFuncRef(d *defInfo) *funcRef {
+	ref := &funcRef{key: functionKey(mi.file, d.qualname), unit: mi.unit, def: d, cand: d.cand}
+	mi.funcRefs[ref.key] = ref
+	return ref
+}
+
+func programFuncRef(file *programFile, d *defInfo) *funcRef {
+	return &funcRef{key: functionKey(file, d.qualname), unit: file.unit, def: d, cand: d.cand}
+}
+
+func (mi *moduleInfo) programModuleRef(local string, file *programFile) (Type, *Global) {
+	key := file.displayName()
+	mr := &moduleRef{key: key, file: file, unit: file.unit}
+	mi.moduleRefs[key] = mr
+	return Type{Kind: KindModule, Name: key}, &Global{
+		Name: local, Kind: GlobalModule, Module: file.module, moduleRef: mr,
+	}
+}
+
+// funcRefVerdict is the rejection of the function ref points to, when it
+// is known. A candidate not yet rejected has no verdict: its analysis is
+// still in progress at the fixed point.
+func funcRefVerdict(ref *funcRef) Reason {
+	if ref == nil || ref.def == nil || ref.def.verdict == nil {
+		return ""
+	}
+	if ref.cand != nil && !ref.cand.rejected {
+		return ""
+	}
+	return ref.def.verdict.Reason
+}
+
+func rejectCallee(a *analysis, pc int, ref *funcRef) *rejection {
+	reason := funcRefVerdict(ref)
+	if reason == "" {
+		return nil
+	}
+	msg := ""
+	if ref.def != nil && ref.def.verdict != nil {
+		msg = ref.def.verdict.Message
+	}
+	if msg == "" {
+		return a.reject(pc, ReasonCalleeRejected, "calls %s, which is not accepted (%s)", ref.key, reason)
+	}
+	return a.reject(pc, ReasonCalleeRejected, "calls %s, which is not accepted (%s: %s)", ref.key, reason, msg)
+}
+
+type exportState uint8
+
+const (
+	exportNone exportState = iota
+	exportFunc
+	exportAmbiguous
+)
+
+// functionExport resolves an attribute of file that may be a function: a
+// top-level def of file, or a from-import re-export of one, followed through
+// re-exports. Cycles and multiple bindings are ambiguous. A plain import of
+// a submodule is not a function re-export: `import P.Q as x` binds a module,
+// not whatever function x may name elsewhere.
+func (pp *programPick) functionExport(file *programFile, attr string, visiting map[string]bool) (*funcRef, exportState) {
+	key := file.path + "\x00" + attr
+	if visiting[key] {
+		return nil, exportAmbiguous
+	}
+	visiting[key] = true
+	defer delete(visiting, key)
+
+	mi := file.unit.mi
+	if mi.starImport {
+		return nil, exportAmbiguous
+	}
+	writes := mi.writes[attr]
+	if defs := mi.topDefs[attr]; len(defs) != 0 {
+		if len(defs) == 1 && len(writes) == 1 && !mi.otherWrites[attr] {
+			d := defs[0]
+			// A structurally rejected def is still the binding: callers of it
+			// are rejected with callee-rejected, like callers of a def whose
+			// instructions are rejected.
+			if d.cand == nil || d.cand.storePC == writes[0] {
+				return programFuncRef(file, d), exportFunc
+			}
+		}
+		return nil, exportAmbiguous
+	}
+	bindings := mi.imports[attr]
+	if len(bindings) == 0 {
+		return nil, exportNone
+	}
+	if len(bindings) != 1 || len(writes) != 1 || mi.otherWrites[attr] {
+		return nil, exportAmbiguous
+	}
+	b := bindings[0]
+	if b.kind != bindAttr {
+		return nil, exportNone
+	}
+	base := pp.byName[b.module]
+	if base == nil || base.unit == nil {
+		return nil, exportNone
+	}
+	return pp.functionExport(base, b.attr, visiting)
+}
+
+// importResolution is what a module-level import binding refers to.
+type importResolution uint8
+
+const (
+	// importExternal: the import does not refer to the program (a builtin,
+	// frozen, standard-library or missing module). The ordinary rules of
+	// math, builtins and variables apply, exactly as in Pick.
+	importExternal importResolution = iota
+	// importResolved: the import refers to a function or module of the
+	// program.
+	importResolved
+	// importUnresolved: the import is of a module of the program, but the
+	// name is not an accepted function or module (a variable, an ambiguous
+	// or cyclic re-export, a doubly-bound def, a missing attribute). The
+	// binding exists, so the name must not fall through to the rules of an
+	// unbound one.
+	importUnresolved
+)
+
+// resolveImportBinding resolves one live module-level import binding of
+// this module.
+func (mi *moduleInfo) resolveImportBinding(local string, b *importBinding) (Type, *Global, *funcRef, importResolution) {
+	if mi.prog == nil {
+		return Type{}, nil, nil, importExternal
+	}
+	switch b.kind {
+	case bindModule:
+		file := mi.prog.byName[b.module]
+		if file == nil || file.unit == nil {
+			return Type{}, nil, nil, importExternal
+		}
+		t, g := mi.programModuleRef(local, file)
+		return t, g, nil, importResolved
+	case bindAttr:
+		base := mi.prog.byName[b.module]
+		inProgram := base != nil && base.unit != nil
+		if inProgram {
+			ref, state := mi.prog.functionExport(base, b.attr, map[string]bool{})
+			if state == exportFunc {
+				mi.funcRefs[ref.key] = ref
+				return Type{Kind: KindFunc, Name: ref.key}, &Global{Name: local, Kind: GlobalFunc, ref: ref}, ref, importResolved
+			}
+			if state == exportAmbiguous {
+				return Type{}, nil, nil, importUnresolved
+			}
+		}
+		// P.x can be a module of the program whether or not P itself has
+		// a file: a namespace package has none.
+		if file := mi.prog.byName[b.module+"."+b.attr]; file != nil && file.unit != nil {
+			t, g := mi.programModuleRef(local, file)
+			return t, g, nil, importResolved
+		}
+		if inProgram {
+			return Type{}, nil, nil, importUnresolved
+		}
+		return Type{}, nil, nil, importExternal
+	}
+	return Type{}, nil, nil, importExternal
+}
+
 // resolve returns what the global name read by the LoadGlobal at pc
 // resolves to.
 func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, *rejection) {
@@ -555,16 +809,44 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 			if d.cand == nil || d.cand.storePC != writes[0] {
 				continue
 			}
-			if d.cand.rejected {
-				return Type{}, nil, a.reject(pc, ReasonCalleeRejected, "calls %s, which is not accepted (%s)", name, d.verdict.Reason)
+			ref := mi.localFuncRef(d)
+			if rej := rejectCallee(a, pc, ref); rej != nil {
+				return Type{}, nil, rej
 			}
-			return Type{Kind: KindFunc, Name: d.qualname}, &Global{Name: name, Kind: GlobalFunc}, nil
+			return Type{Kind: KindFunc, Name: ref.key}, &Global{Name: name, Kind: GlobalFunc, ref: ref}, nil
 		}
 		d := defs[0]
-		if d.verdict.Reason != "" {
-			return Type{}, nil, a.reject(pc, ReasonCalleeRejected, "calls %s, which is not accepted (%s)", name, d.verdict.Reason)
+		ref := mi.localFuncRef(d)
+		if rej := rejectCallee(a, pc, ref); rej != nil {
+			return Type{}, nil, rej
 		}
 		return Type{}, nil, a.reject(pc, ReasonGlobalRebound, "the global %s is not bound by its def", name)
+	}
+	// A live import binding can refer to a function or module of the
+	// program. It must be the name's only binding. External imports are not
+	// resolved here: they fall through, so that plain `import math` keeps
+	// its special rule and unknown imports remain ordinary variables.
+	if bindings := mi.imports[name]; len(bindings) != 0 && mi.prog != nil {
+		if len(bindings) != 1 || len(writes) != 1 || mi.otherWrites[name] {
+			n := len(writes)
+			if mi.otherWrites[name] {
+				n++
+			}
+			return Type{}, nil, a.reject(pc, ReasonGlobalRebound, "the global %s is bound %d times in the module", name, n)
+		}
+		t, g, ref, state := mi.resolveImportBinding(name, bindings[0])
+		switch state {
+		case importResolved:
+			if ref != nil {
+				if rej := rejectCallee(a, pc, ref); rej != nil {
+					return Type{}, nil, rej
+				}
+			}
+			return t, g, nil
+		case importUnresolved:
+			b := bindings[0]
+			return Type{}, nil, a.reject(pc, ReasonGlobal, "%s of %s is not an accepted function or a module of the program", b.attr, b.module)
+		}
 	}
 	if name == "math" {
 		if len(writes) == 1 && writes[0] == mi.mathPC && !mi.otherWrites[name] {

@@ -42,7 +42,7 @@ const (
 	// The instructions.
 	ReasonContainer     Reason = "container" // lists, tuples, dicts, sets, subscripts, unpacking, in
 	ReasonString        Reason = "string"    // a str or bytes constant, an f-string or a t-string
-	ReasonAttribute     Reason = "attribute" // an attribute other than math.f in a call math.f(...)
+	ReasonAttribute     Reason = "attribute" // an attribute other than math.f or G.f in a call
 	ReasonUnsupportedOp Reason = "unsupported-op"
 	ReasonGlobalWrite   Reason = "global-write" // STORE_GLOBAL or DELETE_GLOBAL in the function
 	ReasonConst         Reason = "const"        // a constant other than an int in int64, a float, a bool, None
@@ -60,8 +60,9 @@ const (
 	ReasonMathBinding    Reason = "math-binding"     // math not bound by one `import math` of the module
 	ReasonStarImport     Reason = "star-import"      // from m import * in the module
 	ReasonCalleeRejected Reason = "callee-rejected"
-	ReasonCallArgs       Reason = "call-args" // argument count or types other than the callee's parameters
-	ReasonMathAttr       Reason = "math-attr" // an attribute of math other than an accepted function, or not called
+	ReasonCallArgs       Reason = "call-args"   // argument count or types other than the callee's parameters
+	ReasonMathAttr       Reason = "math-attr"   // an attribute of math other than an accepted function, or not called
+	ReasonModuleAttr     Reason = "module-attr" // an attribute of a program module other than an accepted function
 	ReasonBuiltinCall    Reason = "builtin-call"
 	ReasonCallShape      Reason = "call-shape" // a call whose callable or self slot is not of an accepted kind
 )
@@ -135,7 +136,7 @@ func (r *Report) Format(w io.Writer) {
 			names := make([]string, len(f.Globals))
 			for i, g := range f.Globals {
 				names[i] = g.Name
-				if g.Kind == GlobalMath && len(g.Attrs) > 0 {
+				if (g.Kind == GlobalMath || g.Kind == GlobalModule) && len(g.Attrs) > 0 {
 					names[i] += "." + strings.Join(g.Attrs, ",")
 				}
 			}

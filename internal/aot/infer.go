@@ -20,7 +20,7 @@ import (
 // aval is an abstract value: a set of kinds as bits (1 << Kind), with
 // bitUnbound for a local that may be unbound (NULL) and bitConflict for two
 // different objects of the named kinds; name is the object's name for the
-// named kinds (KindFunc, KindMathFunc, KindBuiltin).
+// named kinds (KindFunc, KindMathFunc, KindModule, KindBuiltin).
 type aval struct {
 	bits uint32
 	name string
@@ -29,7 +29,7 @@ type aval struct {
 const (
 	bitUnbound  uint32 = 1 << 30
 	bitConflict uint32 = 1 << 31
-	namedBits          = 1<<KindFunc | 1<<KindMathFunc | 1<<KindBuiltin
+	namedBits          = 1<<KindFunc | 1<<KindMathFunc | 1<<KindModule | 1<<KindBuiltin
 	kindBits           = 1<<30 - 1
 )
 
@@ -109,14 +109,16 @@ type succ struct {
 
 // stepResult is what an instruction does to the abstract state.
 type stepResult struct {
-	result Type
-	ret    Type // the type a Return returns
-	stops  []StopKind
-	succs  []succ
-	call   *Call
-	global *Global
-	attr   string
-	err    *rejection
+	result    Type
+	ret       Type // the type a Return returns
+	stops     []StopKind
+	succs     []succ
+	call      *Call
+	global    *Global
+	attr      string
+	attrOwner string // the module key of a module attribute; empty for math
+	attrRef   *funcRef
+	err       *rejection
 	// writes are the locals written, with their types, for the check that
 	// every local has one type.
 	writes []localWrite
@@ -322,7 +324,6 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonContainer, "in or not in", bytecode.OpIn, bytecode.OpNotIn)
 	add(ReasonString, "an f-string", bytecode.OpBuildString, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpConvertValue)
 	add(ReasonString, "a t-string", bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate)
-	add(ReasonAttribute, "an attribute", bytecode.OpLoadAttr)
 	add(ReasonAttribute, "an attribute assignment", bytecode.OpStoreAttr)
 	add(ReasonAttribute, "an attribute deletion", bytecode.OpDeleteAttr)
 	add(ReasonAttribute, "super()", bytecode.OpLoadSuperAttr)
@@ -368,6 +369,16 @@ func (a *analysis) checkOp(pc int) *rejection {
 func (a *analysis) checkOpOnly(pc int) *rejection {
 	co := a.co
 	ins := co.Instrs[pc]
+	if ins.Op == bytecode.OpLoadAttr {
+		// LoadAttr is never accepted, but its rejection is made in step,
+		// where a module owner can be distinguished: a.b.f without an alias
+		// gets a reason that says so. check still rejects a LoadAttr that
+		// the abstract states do not reach.
+		if ins.Flags != 0 {
+			return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
+		}
+		return nil
+	}
 	if !acceptedOp[ins.Op] {
 		switch ins.Op {
 		case bytecode.OpStoreGlobal:
@@ -582,23 +593,51 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		res.stops = []StopKind{StopGlobal}
 		next(out)
 
+	case bytecode.OpLoadAttr:
+		attr := co.Names[ins.C]
+		if owner, ok := in[ins.B].single(); ok && owner.Kind == KindModule {
+			return fail(a.reject(pc, ReasonAttribute, "%s.%s is a nested module attribute: a.b.f(...) without an alias is not accepted; use import a.b as G and call G.f(...)", owner.Name, attr))
+		}
+		return fail(a.reject(pc, ReasonAttribute, "an attribute"))
+
 	case bytecode.OpLoadMethod:
 		owner, err := a.read(pc, in, ins.B)
 		if err != nil {
 			return fail(err)
 		}
 		attr := co.Names[ins.C]
-		if owner.Kind != KindMathModule {
-			return fail(a.reject(pc, ReasonAttribute, "a method call on %s (.%s)", owner, attr))
-		}
-		if mathFuncs[attr] == nil {
-			return fail(a.reject(pc, ReasonMathAttr, "math.%s is not an accepted function of math", attr))
-		}
 		if a.isLocal(ins.A) || a.isLocal(ins.A+1) {
 			return fail(a.reject(pc, ReasonUnsupportedOp, "LoadMethod into a local"))
 		}
+		var t Type
+		switch owner.Kind {
+		case KindMathModule:
+			if mathFuncs[attr] == nil {
+				return fail(a.reject(pc, ReasonMathAttr, "math.%s is not an accepted function of math", attr))
+			}
+			t = Type{Kind: KindMathFunc, Name: attr}
+			res.stops = []StopKind{StopMathAttr}
+		case KindModule:
+			mref := a.mod.moduleRefs[owner.Name]
+			if mref == nil || mref.file == nil || mref.file.unit == nil {
+				return fail(a.reject(pc, ReasonModuleAttr, "%s.%s does not resolve to a function of a module of the program", owner.Name, attr))
+			}
+			ref, state := a.mod.prog.functionExport(mref.file, attr, map[string]bool{})
+			if state != exportFunc {
+				return fail(a.reject(pc, ReasonModuleAttr, "%s.%s is not an accepted function of the module", owner.Name, attr))
+			}
+			if rej := rejectCallee(a, pc, ref); rej != nil {
+				return fail(rej)
+			}
+			a.mod.funcRefs[ref.key] = ref
+			t = Type{Kind: KindFunc, Name: ref.key}
+			res.attrOwner = mref.key
+			res.attrRef = ref
+			res.stops = []StopKind{StopModuleAttr}
+		default:
+			return fail(a.reject(pc, ReasonAttribute, "a method call on %s (.%s)", owner, attr))
+		}
 		out := clone()
-		t := Type{Kind: KindMathFunc, Name: attr}
 		if err := a.write(pc, out, ins.A, t, &res); err != nil {
 			return fail(err)
 		}
@@ -607,7 +646,6 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		}
 		res.result = t
 		res.attr = attr
-		res.stops = []StopKind{StopMathAttr}
 		next(out)
 
 	case bytecode.OpNegative, bytecode.OpIntrinsic1, bytecode.OpInvert:
@@ -805,10 +843,17 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 	var resultType Type
 	switch callee.Kind {
 	case KindFunc:
-		c := a.mod.byQual[callee.Name]
-		if c == nil || c.rejected {
+		ref := a.mod.funcRefs[callee.Name]
+		if ref == nil || ref.cand == nil || funcRefVerdict(ref) != "" {
+			if ref != nil {
+				if rej := rejectCallee(a, pc, ref); rej != nil {
+					return fail(rej)
+				}
+			}
 			return fail(a.reject(pc, ReasonCalleeRejected, "calls %s, which is not accepted", callee.Name))
 		}
+		c := ref.cand
+		call.ref = ref
 		if nargs != len(c.params) {
 			return fail(a.reject(pc, ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, nargs, len(c.params)))
 		}
@@ -1035,6 +1080,7 @@ func (a *analysis) run() *result {
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
+	reach := cfgReachable(co)
 	res := &result{instrs: make([]Instr, n)}
 	live := bytecode.LiveInRegisters(co, a.nlocal)
 	liveRegs := func(pc int) []int32 {
@@ -1061,9 +1107,14 @@ func (a *analysis) check() *result {
 	globals := map[string]*Global{}
 	callees := map[string]bool{}
 	mathAttrs := map[string]bool{}
+	moduleAttrs := map[string]map[string]*funcRef{}
 	for pc := 0; pc < n; pc++ {
 		in := a.in[pc]
 		if in == nil {
+			if reach[pc] && co.Instrs[pc].Op == bytecode.OpLoadAttr {
+				res.err = a.reject(pc, ReasonAttribute, "an attribute")
+				return res
+			}
 			continue
 		}
 		st := a.step(pc, in)
@@ -1078,7 +1129,16 @@ func (a *analysis) check() *result {
 		ti.Call = st.call
 		ti.Attr = st.attr
 		if st.attr != "" {
-			mathAttrs[st.attr] = true
+			if st.attrOwner == "" {
+				mathAttrs[st.attr] = true
+			} else {
+				attrs := moduleAttrs[st.attrOwner]
+				if attrs == nil {
+					attrs = map[string]*funcRef{}
+					moduleAttrs[st.attrOwner] = attrs
+				}
+				attrs[st.attr] = st.attrRef
+			}
 		}
 		ti.Live = liveRegs(pc)
 		if st.global != nil {
@@ -1188,11 +1248,22 @@ func (a *analysis) check() *result {
 	sort.Strings(names)
 	for _, name := range names {
 		g := *globals[name]
-		if g.Kind == GlobalMath {
+		switch g.Kind {
+		case GlobalMath:
 			for attr := range mathAttrs {
 				g.Attrs = append(g.Attrs, attr)
 			}
 			sort.Strings(g.Attrs)
+		case GlobalModule:
+			if g.moduleRef != nil {
+				attrs := moduleAttrs[g.moduleRef.key]
+				g.attrRefs = attrs
+				for attr := range attrs {
+					g.Attrs = append(g.Attrs, attr)
+				}
+				sort.Strings(g.Attrs)
+				g.AttrFuncs = make([]*Function, len(g.Attrs))
+			}
 		}
 		res.globals = append(res.globals, g)
 	}
