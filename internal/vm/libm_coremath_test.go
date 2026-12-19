@@ -26,6 +26,15 @@ func TestLibmMatchesCoremath(t *testing.T) {
 		libm, cm, ref func(float64) float64
 	}{
 		{"exp", libm_exp, coremath.Exp, ref.Exp},
+		{"exp2", libm_exp2, coremath.Exp2, ref.Exp2},
+		{"expm1", libm_expm1, coremath.Expm1, ref.Expm1},
+		{"log", libm_log, coremath.Log, ref.Log},
+		{"log2", libm_log2, coremath.Log2, ref.Log2},
+		{"log10", libm_log10, coremath.Log10, ref.Log10},
+		{"log1p", libm_log1p, coremath.Log1p, ref.Log1p},
+		{"cbrt", libm_cbrt, coremath.Cbrt, ref.Cbrt},
+		{"sin", libm_sin, coremath.Sin, ref.Sin},
+		{"cos", libm_cos, coremath.Cos, ref.Cos},
 	}
 	r := rand.New(rand.NewPCG(7, 8))
 	var random []float64
@@ -46,6 +55,8 @@ func TestLibmMatchesCoremath(t *testing.T) {
 		}
 		if bad > 0 {
 			t.Errorf("%s: %d of %d values differ", f.name, bad, len(xs))
+		} else {
+			t.Logf("%s: %d values agree", f.name, len(xs))
 		}
 	}
 }
@@ -66,10 +77,12 @@ func coremathHardCases(t *testing.T, name string) []float64 {
 		if s = strings.TrimSpace(s); s == "" {
 			continue
 		}
-		switch strings.TrimLeft(s, "+-") {
-		case "snan", "nan":
+		switch u := strings.ToLower(strings.TrimLeft(s, "+-")); {
+		case u == "snan" || u == "nan":
 			xs = append(xs, math.NaN())
 			continue
+		case strings.HasPrefix(u, "0x") && !strings.Contains(u, "p"):
+			s += "p0" // C reads 0x1 without an exponent
 		}
 		x, err := strconv.ParseFloat(s, 64)
 		if err != nil {

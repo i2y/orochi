@@ -107,7 +107,8 @@ func libm_atan2(y, x float64) float64 {
 	return math.Copysign(a.hi+a.lo, y)
 }
 
-// libm_cos is cos(x), correctly rounded.
+// libm_cos is cos(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_cos(x float64) float64 {
 	if math.IsNaN(x) {
 		return libm_quiet(math.Abs(x))
@@ -115,35 +116,11 @@ func libm_cos(x float64) float64 {
 	if math.IsInf(x, 0) {
 		return Py_NAN
 	}
-	k, r := libm_reduce_pio2(math.Abs(x))
-	var v libm_dd
-	switch k {
-	case 0:
-		v = libm_dd_cos_quick(r)
-	case 1:
-		v = libm_dd_sin_quick(r).neg()
-	case 2:
-		v = libm_dd_cos_quick(r).neg()
-	case 3:
-		v = libm_dd_sin_quick(r)
-	}
-	if libm_dd_round_certain(v) {
-		return v.hi + v.lo
-	}
-	switch k {
-	case 0:
-		v = libm_dd_cos(r)
-	case 1:
-		v = libm_dd_sin(r).neg()
-	case 2:
-		v = libm_dd_cos(r).neg()
-	case 3:
-		v = libm_dd_sin(r)
-	}
-	return v.hi + v.lo
+	return coremath.Cos(x)
 }
 
-// libm_sin is sin(x), correctly rounded.
+// libm_sin is sin(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_sin(x float64) float64 {
 	if math.IsInf(x, 0) {
 		return Py_NAN
@@ -154,32 +131,7 @@ func libm_sin(x float64) float64 {
 	if x == 0 {
 		return x
 	}
-	k, r := libm_reduce_pio2(math.Abs(x))
-	var v libm_dd
-	switch k {
-	case 0:
-		v = libm_dd_sin_quick(r)
-	case 1:
-		v = libm_dd_cos_quick(r)
-	case 2:
-		v = libm_dd_sin_quick(r).neg()
-	case 3:
-		v = libm_dd_cos_quick(r).neg()
-	}
-	if libm_dd_round_certain(v) {
-		return math.Copysign(1, x) * (v.hi + v.lo)
-	}
-	switch k {
-	case 0:
-		v = libm_dd_sin(r)
-	case 1:
-		v = libm_dd_cos(r)
-	case 2:
-		v = libm_dd_sin(r).neg()
-	case 3:
-		v = libm_dd_cos(r).neg()
-	}
-	return math.Copysign(1, x) * (v.hi + v.lo)
+	return coremath.Sin(x)
 }
 
 // libm_exp is exp(x), correctly rounded: internal/coremath's, the
@@ -192,7 +144,8 @@ func libm_exp(x float64) float64 {
 	return coremath.Exp(x)
 }
 
-// libm_log is log(x), correctly rounded.
+// libm_log is log(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_log(x float64) float64 {
 	switch {
 	case math.IsNaN(x):
@@ -204,8 +157,7 @@ func libm_log(x float64) float64 {
 	case math.IsInf(x, 1):
 		return x
 	}
-	l := libm_dd_log(x)
-	return l.hi + l.lo
+	return coremath.Log(x)
 }
 
 // libm_pow is pow(x, y), correctly rounded, with C99's special cases.
@@ -1071,67 +1023,35 @@ func libm_nextafter(x, y float64) float64 {
 	return math.Float64frombits(b)
 }
 
-// libm_cbrt is cbrt(x), correctly rounded.
+// libm_cbrt is cbrt(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_cbrt(x float64) float64 {
 	if math.IsNaN(x) || x == 0 || math.IsInf(x, 0) {
 		return x
 	}
-	a, scale := math.Abs(x), 1.0
-	if a < 0x1p-900 {
-		a, scale = a*0x1p300, 0x1p-100
-	} else if a > 0x1p900 {
-		a, scale = a*0x1p-300, 0x1p100
-	}
-	// One Newton step from math.Cbrt's (within 1 ulp): y - (y**3 - a)/(3y**2)
-	y := math.Cbrt(a)
-	ph, pl := libm_two_prod(y, y)
-	d := libm_dd{ph, pl}.mulf(y).add(libm_dd{-a, 0})
-	c := d.hi / float64(3*ph)
-	r := libm_dd{y, 0}.add(libm_dd{-c, 0})
-	return math.Copysign(float64(r.hi+r.lo)*scale, x)
+	return coremath.Cbrt(x)
 }
 
-// libm_exp2 is exp2(x), correctly rounded.
+// libm_exp2 is exp2(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_exp2(x float64) float64 {
-	switch {
-	case math.IsNaN(x):
+	if math.IsNaN(x) {
 		return libm_quiet(x)
-	case x >= 1024:
-		return math.Inf(1)
-	case x < -1080:
-		return 0
 	}
-	n := math.Round(x)
-	f := x - n
-	if f == 0 {
-		return math.Ldexp(1, int(n))
-	}
-	// 2**x = exp(f*log(2)) * 2**n, |f| <= 1/2
-	th, tl := libm_two_prod(f, libm_ln2.hi)
-	t := libm_dd{th, tl}.add(libm_dd{f * libm_ln2.lo, 0})
-	return libm_dd_ldexp(libm_dd{1, 0}.add(libm_dd_expm1_small(t)), int(n))
+	return coremath.Exp2(x)
 }
 
-// libm_expm1 is expm1(x), correctly rounded.
+// libm_expm1 is expm1(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_expm1(x float64) float64 {
-	switch {
-	case math.IsNaN(x):
+	if math.IsNaN(x) {
 		return libm_quiet(x)
-	case math.Abs(x) < 0x1p-54:
-		// x + x**2/2 rounds to x (zeros and subnormals included).
-		return x
-	case x < -38:
-		// exp(x) < 2**-54 leaves -1.
-		return -1
-	case x > 80:
-		// exp(x) > 2**115, which 1 does not change.
-		return libm_exp(x)
 	}
-	e := libm_dd_expm1(x)
-	return e.hi + e.lo
+	return coremath.Expm1(x)
 }
 
-// libm_log1p is log1p(x), correctly rounded.
+// libm_log1p is log1p(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_log1p(x float64) float64 {
 	switch {
 	case math.IsNaN(x):
@@ -1142,21 +1062,12 @@ func libm_log1p(x float64) float64 {
 		return Py_NAN
 	case math.IsInf(x, 1):
 		return x
-	case math.Abs(x) < 0x1p-54:
-		// x - x**2/2 rounds to x (zeros and subnormals included).
-		return x
 	}
-	if -0.29 <= x && x <= 0.41 {
-		dh, dl := libm_two_sum(2, x)
-		r := libm_dd_atanh2(libm_dd{x, 0}.div(libm_dd{dh, dl}))
-		return r.hi + r.lo
-	}
-	sh, sl := libm_two_sum(1, x)
-	r := libm_dd_log_dd(libm_dd{sh, sl})
-	return r.hi + r.lo
+	return coremath.Log1p(x)
 }
 
-// libm_log2 is log2(x), correctly rounded.
+// libm_log2 is log2(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_log2(x float64) float64 {
 	switch {
 	case math.IsNaN(x):
@@ -1168,14 +1079,11 @@ func libm_log2(x float64) float64 {
 	case math.IsInf(x, 1):
 		return x
 	}
-	if m, e := math.Frexp(x); m == 0.5 {
-		return float64(e - 1)
-	}
-	r := libm_dd_log(x).div(libm_ln2)
-	return r.hi + r.lo
+	return coremath.Log2(x)
 }
 
-// libm_log10 is log10(x), correctly rounded.
+// libm_log10 is log10(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_log10(x float64) float64 {
 	switch {
 	case math.IsNaN(x):
@@ -1187,8 +1095,7 @@ func libm_log10(x float64) float64 {
 	case math.IsInf(x, 1):
 		return x
 	}
-	r := libm_dd_log(x).div(libm_ln10)
-	return r.hi + r.lo
+	return coremath.Log10(x)
 }
 
 // libm_tan is tan(x), correctly rounded.
