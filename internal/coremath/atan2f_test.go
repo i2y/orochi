@@ -60,23 +60,6 @@ func atan2fPairs(r *rand.Rand, n int) (ys, xs []float32) {
 	return ys, xs
 }
 
-// atan2f_hardCases is hardCases32(t, "atan2f", 2), except that a value that is
-// not a float32 is rounded to the nearest one, as the C's strtof reads it:
-// atan2f.wc has 0x1.fffffep-127 (a subnormal's 24 bits), which rounds to
-// 2^-126, and hardCases32 refuses it.
-func atan2f_hardCases(t *testing.T) [][]float32 {
-	t.Helper()
-	cases := readWC(t, "testdata/atan2f.wc", 2)
-	if *full {
-		cases = append(cases, readWC(t, "../../third_party/core-math-src/src/binary32/atan2/atan2f.wc", 2)...)
-	}
-	cases32 := make([][]float32, len(cases))
-	for i, c := range cases {
-		cases32[i] = []float32{float32(c[0]), float32(c[1])}
-	}
-	return cases32
-}
-
 func TestAtan2f(t *testing.T) {
 	n := 200000
 	if testing.Short() {
@@ -85,7 +68,7 @@ func TestAtan2f(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	ys, xs := atan2fPairs(r, n)
 	checkBinary32(t, "Atan2f", Atan2f, ref.Atan2f, ys, xs)
-	hc := atan2f_hardCases(t) // y, x (and x, y below)
+	hc := hardCases32(t, "atan2f", 2) // y, x (and x, y below)
 	hy, hx := make([]float32, len(hc)), make([]float32, len(hc))
 	for i, c := range hc {
 		hy[i], hx[i] = c[0], c[1]
@@ -100,7 +83,7 @@ func TestAtan2fFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	ys, xs := atan2fPairs(r, 5000)
-	hc := atan2f_hardCases(t)
+	hc := hardCases32(t, "atan2f", 2)
 	for i := 0; i < len(hc); i += 4 {
 		ys = append(ys, hc[i][0])
 		xs = append(xs, hc[i][1])

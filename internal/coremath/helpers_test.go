@@ -40,7 +40,11 @@ func hardCases(t *testing.T, dir, name string, arity int) [][]float64 {
 // hardCases32 is hardCases for the float32 function name, as "powf", whose
 // hard cases CORE-MATH keeps in src/binary32/<name without its f>/<name>.wc:
 // those of testdata/<name>.wc, and with -coremath.full those of CORE-MATH's
-// file too. Each value is a float32.
+// file too. Each value is rounded to a float32, as the C's strtof reads it:
+// the files have values with more bits than a float32 has, such as the
+// subnormal 0x1.fffffep-127, which rounds to 2^-126. The float64 of a value
+// of the files is exact (none has more than 53 bits), so that its rounding to
+// float32 is the only one.
 func hardCases32(t *testing.T, name string, arity int) [][]float32 {
 	t.Helper()
 	cases := readWC(t, filepath.Join("testdata", name+".wc"), arity)
@@ -55,9 +59,7 @@ func hardCases32(t *testing.T, name string, arity int) [][]float32 {
 	for i, c := range cases {
 		cases32[i] = make([]float32, arity)
 		for j, v := range c {
-			if cases32[i][j] = float32(v); float64(cases32[i][j]) != v && !math.IsNaN(v) {
-				t.Fatalf("%s.wc: %v is not a float32", name, v)
-			}
+			cases32[i][j] = float32(v)
 		}
 	}
 	return cases32
@@ -109,6 +111,9 @@ func parseWCValue(s string) (float64, error) {
 		bits = 0x7ff8000000000000
 	case strings.HasPrefix(u, "0x") && !strings.Contains(u, "p"):
 		return strconv.ParseFloat(s+"p0", 64)
+	case strings.HasSuffix(u, "f") && (strings.Contains(u, "p") || !strings.HasPrefix(u, "0x") && u[0] >= '0' && u[0] <= '9'):
+		// A C float constant, as 0x1.03ac88p+24f of binary32/pow/powf.wc.
+		return strconv.ParseFloat(s[:len(s)-1], 64)
 	default:
 		return strconv.ParseFloat(s, 64)
 	}
