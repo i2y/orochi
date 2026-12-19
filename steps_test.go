@@ -61,8 +61,9 @@ func TestMaxStepsStops(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			budget := int64(10_000)
 			if test.name == "coroutine" {
-				// Past the start of the event loop.
-				budget = 1_000_000
+				// Far past the start of the event loop, which takes about
+				// 250 steps (each round of the loop about 16).
+				budget = 100_000
 			}
 			start := time.Now()
 			err, steps := runWithBudget(t, it, test.setup, test.src, budget)
