@@ -99,7 +99,11 @@ func TestChildDifferential(t *testing.T) {
 		once  bool // RunCode of codes[0]
 	}
 	cases := []diffCase{
-		{name: "session", codes: []string{
+		// The exception of a cell is described within a grace of
+		// CancelGrace (at least a second), which a loaded machine can
+		// exceed for the 1000 frames of the RecursionError below. The
+		// session gives it ten: no code of the session waits for the grace.
+		{name: "session", opts: ExecOptions{CancelGrace: 10 * time.Second}, codes: []string{
 			"x = 41\nprint('hi')\nx + 1", "x", "x = 5", "None", "'a' * 3",
 			"import sys\nprint('err', file=sys.stderr)\n[x, 'é']",
 			"def f():\n    return g()\ndef g():\n    raise ValueError('bad')\nf()",
