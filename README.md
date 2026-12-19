@@ -721,56 +721,33 @@ the generators are under `tools/`.
 ## Roadmap
 
 <!-- --8<-- [start:roadmap] -->
-orochi stays on Python 3.14 for now. The work ahead, roughly in order:
+Next, orochi moves to Python 3.15. From then on it follows the two latest
+versions of CPython, with a release line for each: the main line follows the
+latest, and the line of the version before it gets releases that fix crashes,
+wrong results and security problems. 3.14 stays such a line until CPython
+3.16 comes out (planned for October 2027). The version of orochi in a
+`go.mod` picks the version of Python.
 
-- **Speed.** The operations that are still slower than CPython's (instance
-  creation and attributes, calls with `**kwargs`, small tuples, exceptions,
-  generators), the Go translations of C modules that pyperformance shows
-  behind (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`), start-up time
-  and memory use.
+The other work ahead, in no fixed order:
+
+- **Speed.** Instance creation and attributes, calls with `**kwargs`, small
+  tuples, exceptions and generators, which are still slower than in CPython;
+  the Go translations of `_pickle`, `_json`, `_sre`, `_decimal` and
+  `_sqlite3`, which pyperformance shows behind; start-up time and memory use.
+- **Compiled functions.** Attributes of simple classes, and entering compiled
+  code in the middle of a loop that started in the interpreter.
+- **NumPy.** A Go translation of NumPy 2.5.5's C code that gives the results
+  of NumPy built without SIMD and BLAS, bit for bit. Its first pieces are in
+  `internal/numpy`; `import numpy` does not work yet.
 - **Compatibility.** The differences of `ssl` that `crypto/tls` lets close,
   the missing modules and `os` functions where Go allows them, and the
   remaining failures in CPython's tests.
-- **NumPy.** A Go translation of NumPy 2.5.5's C code, as the C modules of
-  the standard library are translations of CPython's, with the results of
-  NumPy built without SIMD and BLAS, bit for bit. `internal/numpy` has the
-  first pieces: the arrays, dtypes and ufuncs of
-  `numpy._core._multiarray_umath` for bool, int64 and float64, NumPy's
-  float formatting, the bit generators and distributions of `numpy.random`,
-  and the floating-point error flags. `import numpy` does not work yet.
-- **Bounded execution.** A budget for stack depth, beside the
-  `context.Context` that cancels running Python code, the step budget of a
-  Run (`Options.MaxSteps`) and the memory limit of the process
-  (`SetMemoryLimit`).
-- **Sandboxing.** `Options.Sandbox` (see "Execution limits") limits the
-  files, network hosts, processes and descriptors of an interpreter on darwin
-  and Linux. Still ahead: Windows and the files of an `fs.FS`.
-- **Code from AI agents.** The Go API has it: `Executor` and `RunCode` run the
-  code that an AI agent writes, in process, under the sandbox and the limits,
-  and report the output, the value or the exception, and the time and memory
-  used (see "Execution limits"), and `orochi --mcp` serves them to MCP
-  clients. The `ChildProcess` backend runs each session in a child process,
-  with a memory limit of its own and a hard kill after the grace, and has the
-  operating system confine the child to the sandbox (Landlock and seccomp on
-  Linux, Seatbelt on macOS). The tool calls have limits: how many run at once,
-  and which ones may not run together because they touch the same state.
-- **Parallel execution.** Interpreters that are cheap to create, many of them
-  in a process, running on many goroutines. The eight heads of the orochi
-  stand for this direction: interpreters made with `New`, and those that
-  Python code makes with `concurrent.interpreters`, run in parallel today,
-  but each takes milliseconds to start.
-- **Compiled functions.** `orochi-compile` compiles functions of int, float
-  and bool, and of lists and tuples of them, to Go. Ahead: attributes of
-  simple classes, and entering compiled code in the middle of a loop that
-  started in the interpreter.
-- **Platforms.** Running the test suites on Windows, and adding Windows and
-  linux/arm64 to continuous integration.
-- **Python 3.15.** After compiled functions, orochi moves to CPython 3.15.
-  orochi follows the two latest versions of CPython, with a release line for
-  each: the main line follows the latest, and the line of the version before
-  it gets releases that fix crashes, wrong results and security problems.
-  3.14 stays such a line until CPython 3.16 comes out (planned for October
-  2027). The version of orochi in a `go.mod` picks the version of Python.
+- **Limits.** A budget for the depth of Go's stack, and the sandbox on
+  Windows and for the files of an `fs.FS`.
+- **Parallel execution.** Interpreters that are cheap to create: each takes
+  milliseconds to start today.
+- **Platforms.** The test suites on Windows, and Windows and linux/arm64 in
+  continuous integration.
 
 <!-- --8<-- [end:roadmap] -->
 
