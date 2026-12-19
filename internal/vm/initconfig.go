@@ -615,6 +615,18 @@ type PyConfig struct {
 	EmbeddedStdlibIsFallback bool
 	EmbeddedStdlibTrusted    bool
 
+	// EmbeddedProgram is the program of a binary that orochi-compile built
+	// (AOTMain), or nil: its files, rooted at the program's root, which a
+	// second importer of the embedded standard library's kind serves at
+	// EmbeddedProgramRoot, the path of the executable (aotProgramPath), as
+	// zipimport serves the files of a zipapp at the archive's path;
+	// EmbeddedProgramEntry is the slash-separated path in it of the script
+	// that the run runs as __main__ (RunFilename is EmbeddedProgramRoot
+	// joined with it). They are orochi's, not PyConfig members.
+	EmbeddedProgram      fs.FS
+	EmbeddedProgramRoot  string
+	EmbeddedProgramEntry string
+
 	// Sandbox is the allow-list of files, hosts and subprocesses of the
 	// interpreter (orochi's; sandbox.go), or nil for none. The interpreter
 	// has it from its creation, before its first Python code runs.

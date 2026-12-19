@@ -77,6 +77,12 @@ type Interpreter struct {
 	// is set up (CPython's interp->imports.importlib), else NULL.
 	importlib Value
 
+	// embeddedProgramGlobals are the globals of the bootstrap of the
+	// importer of the program of an orochi-compile binary
+	// (installEmbeddedProgram), whose _EmbeddedFileLoader is __main__'s
+	// loader; NULL in other runs.
+	embeddedProgramGlobals Value
+
 	// interactiveSrcCount numbers the sources of interactive runs that go
 	// to linecache (CPython's _interactive_src_count).
 	interactiveSrcCount int

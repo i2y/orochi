@@ -1,0 +1,272 @@
+// Command orochi-compile compiles the functions of a Python program to Go
+// ahead of time: the code of each function that it accepts runs as Go in
+// place of orochi's interpreter, with the interpreter's results, exceptions
+// and tracebacks, and the interpreter runs the rest of the program as
+// before.
+//
+// Usage:
+//
+//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -report app.py
+//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -out dir [-pkg name] app.py
+//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -o app app.py
+//
+// The program is app.py and the modules that it imports from its directory,
+// the program's root, which is sys.path[0] when orochi runs app.py. They are
+// found by following the import statements of each module statically, in the
+// order of orochi's import system, without running any of the program's
+// code. The built-in, frozen and standard-library modules are not followed,
+// nor are the imports whose module names are not constants.
+//
+// -report prints the verdict of each function of the program, and of each
+// import that was not followed, and builds nothing: for an accepted
+// function, its signature and the stops of its compiled code by kind (the
+// places where the compiled code hands its frame back to the interpreter);
+// for a rejected one, the reason and the line, which names the callee when
+// the reason is a rejected callee.
+//
+// -out writes a Go package to the directory dir for a Go program that
+// embeds orochi (package github.com/i2y/orochi): zz_generated.go, with the
+// compiled functions, which its init registers with orochi's runtime
+// (package github.com/i2y/orochi/aotrt), and doc.go. The program imports it
+// for that effect:
+//
+//	import _ "example.com/app/kernels"
+//
+// An interpreter of that program then runs the compiled code of a function
+// when it loads the Python program's files from any directory: a function is
+// registered by the path of its file in the program (pkg/mod.py), which the
+// path of the loaded file ends in, and by its qualified name, first line,
+// arguments and a hash of its code object, so that only the code that it
+// was compiled from binds to it. The package must be built with the version
+// of github.com/i2y/orochi that orochi-compile was built from, which doc.go
+// names: aotrt has no compatibility promise.
+//
+// -o builds a binary that runs app.py as orochi app.py runs it: sys.argv is
+// its command line, which it does not parse for options, app.py runs as the
+// __main__ module, and the exit status, the signals and the tracebacks are
+// orochi's. The binary embeds every .py file under the root, but none of a
+// directory whose name starts with "." or is __pycache__, and shows them as
+// CPython shows the files of a zipapp (python app.pyz): sys.argv[0] is the
+// path that the binary was run by (./app, or the file that the search of
+// PATH found for app), the root is a read-only directory at that path made
+// absolute, so that sys.path[0] is the executable, the module pkg.mod has
+// the file <executable>/pkg/mod.py and __main__ has <executable>/app.py.
+// No path of the machine that built it is in it. The root's other files
+// are not embedded: a program that opens files of the root by paths
+// relative to __file__ cannot read them, as in a zipapp. The code of the
+// modules is compiled at each run, as a zipapp's is.
+//
+// orochi-compile builds the binary with the go command, which must be on
+// PATH, and the environment it runs in: go build -mod=mod -trimpath, in a
+// temporary module that it removes afterwards, with the generated package,
+// a main package and a go.mod that requires the version of
+// github.com/i2y/orochi that orochi-compile was built from. An
+// orochi-compile built from a checkout of orochi has no such version: give
+// the checkout's directory with -orochi.
+//
+// The flags are:
+//
+//	-report
+//		print the verdicts of the program's functions; build nothing
+//	-out dir
+//		write the package to the directory dir
+//	-pkg name
+//		the name of the package of -out (default: the base name of dir)
+//	-o file
+//		build the binary file
+//	-orochi dir
+//		build the binary with the checkout of github.com/i2y/orochi in
+//		dir, by a replace directive: the checkout that orochi-compile was
+//		built from
+//	-work
+//		keep the temporary module of -o, and print its directory
+//	-counters
+//		make the compiled code count, for each function, how often it ran,
+//		stopped and unwound after a callee's error: the package of -out
+//		has WriteCounts, which writes the counts, and the binary of -o
+//		writes them at exit to the file that the environment variable
+//		OROCHI_COMPILE_COUNTS names; for tests and diagnosis
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+)
+
+// config is what the command line asks for.
+type config struct {
+	report   bool
+	out      string // -out
+	pkg      string // -pkg
+	binary   string // -o
+	orochi   string // -orochi
+	work     bool
+	counters bool
+	entry    string // app.py
+
+	// command is the command line, for the comments of the generated
+	// files.
+	command string
+
+	// version is the version of the module github.com/i2y/orochi that the
+	// command was built from (orochiVersion), and fetchable says whether
+	// the go command can fetch the module at that version.
+	version   string
+	fetchable bool
+
+	// env is the environment of the go command (nil: the process's).
+	env []string
+
+	stdout, stderr io.Writer
+}
+
+// parseArgs reads the command line args. The flags may come before and
+// after the entry script.
+func parseArgs(args []string, stderr io.Writer) (*config, error) {
+	cfg := &config{command: commandLine(args), stderr: stderr}
+	flags := flag.NewFlagSet("orochi-compile", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "usage: orochi-compile -report app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -out dir [-pkg name] [-counters] app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -o file [-orochi dir] [-work] [-counters] app.py")
+		flags.PrintDefaults()
+	}
+	flags.BoolVar(&cfg.report, "report", false, "print the verdicts of the program's functions; build nothing")
+	flags.StringVar(&cfg.out, "out", "", "write the package to the `directory`")
+	flags.StringVar(&cfg.pkg, "pkg", "", "the `name` of the package of -out (default: the base name of its directory)")
+	flags.StringVar(&cfg.binary, "o", "", "build the binary `file`")
+	flags.StringVar(&cfg.orochi, "orochi", "", "build the binary with the checkout of github.com/i2y/orochi in `dir`")
+	flags.BoolVar(&cfg.work, "work", false, "keep the temporary module of -o and print its directory")
+	flags.BoolVar(&cfg.counters, "counters", false, "count the runs, stops and unwinds of each compiled function")
+	var positional []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, err
+		}
+		args = flags.Args()
+		if len(args) == 0 {
+			break
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+	modes := 0
+	for _, on := range []bool{cfg.report, cfg.out != "", cfg.binary != ""} {
+		if on {
+			modes++
+		}
+	}
+	switch {
+	case len(positional) != 1:
+		flags.Usage()
+		return nil, errors.New("give one Python script, the program's entry")
+	case modes != 1:
+		flags.Usage()
+		return nil, errors.New("give one of -report, -out and -o")
+	case cfg.pkg != "" && cfg.out == "":
+		return nil, errors.New("-pkg names the package of -out: give -out")
+	case (cfg.orochi != "" || cfg.work) && cfg.binary == "":
+		return nil, errors.New("-orochi and -work are for the build of -o")
+	case cfg.counters && cfg.report:
+		return nil, errors.New("-counters is for -out and -o")
+	}
+	cfg.entry = positional[0]
+	return cfg, nil
+}
+
+// shellQuote returns word as a shell word: itself if it is made of
+// letters, digits and -_./,=:+@% only, and else in single quotes, in which
+// each single quote of word becomes these four characters:
+//
+//	'\''
+func shellQuote(word string) string {
+	if word != "" && !strings.ContainsFunc(word, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./,=:+@%", r))
+	}) {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
+// commandLine returns args as the command line of orochi-compile, each
+// quoted as a shell word where it needs to be.
+func commandLine(args []string) string {
+	words := []string{"orochi-compile"}
+	for _, arg := range args {
+		words = append(words, shellQuote(arg))
+	}
+	return strings.Join(words, " ")
+}
+
+// orochiVersion returns the version of the module github.com/i2y/orochi
+// that the command was built from, and whether the go command can fetch
+// the module at that version: not for "(devel)", the version in the module
+// itself without version control information, for a version that version
+// control marks +dirty, or for a replaced module.
+func orochiVersion() (version string, fetchable bool) {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "(unknown)", false
+	}
+	mod := &info.Main
+	if mod.Path != orochiModule {
+		mod = nil
+		for _, dep := range info.Deps {
+			if dep.Path == orochiModule {
+				mod = dep
+			}
+		}
+	}
+	switch {
+	case mod == nil:
+		return "(unknown)", false
+	case mod.Replace != nil && mod.Replace.Version != "":
+		return mod.Version + " replaced by " + mod.Replace.Path + " " + mod.Replace.Version, false
+	case mod.Replace != nil:
+		return mod.Version + " replaced by a directory", false
+	}
+	return mod.Version, strings.HasPrefix(mod.Version, "v") && !strings.HasSuffix(mod.Version, "+dirty")
+}
+
+// orochiModule is the path of orochi's module.
+const orochiModule = "github.com/i2y/orochi"
+
+// run runs the command with the command line args and returns its exit
+// status.
+func run(args []string, stdout, stderr io.Writer, env []string) int {
+	cfg, err := parseArgs(args, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "orochi-compile:", err)
+		return 2
+	}
+	cfg.version, cfg.fetchable = orochiVersion()
+	cfg.stdout, cfg.env = stdout, env
+	if err := compile(cfg); err != nil {
+		fmt.Fprintln(stderr, "orochi-compile:", err)
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil))
+}
+
+// absPath returns the absolute, cleaned form of path.
+func absPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(abs), nil
+}

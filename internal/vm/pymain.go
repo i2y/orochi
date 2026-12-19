@@ -58,6 +58,11 @@ func pymain_init(runtime *_PyRuntimeState, args *_PyArgv) (*ThreadState, PyStatu
 
 	var preconfig PyPreConfig
 	PyPreConfig_InitPythonConfig(&preconfig)
+	// orochi: the command line of an orochi-compile binary is its
+	// program's, not parsed for options (AOTMain, aot_main.go).
+	if runtime.aotProgram != nil {
+		preconfig.ParseArgv = 0
+	}
 
 	status = _Py_PreInitializeFromPyArgv(runtime, &preconfig, args)
 	if _PyStatus_EXCEPTION(status) {
@@ -78,6 +83,9 @@ func pymain_init(runtime *_PyRuntimeState, args *_PyArgv) (*ThreadState, PyStatu
 	// The command's library is in its executable (stdlib.FS), so its
 	// bytecode is the executable's own (Py_BytesMainWithEmbeddedStdlib).
 	config.EmbeddedStdlibTrusted = runtime.embeddedStdlib != nil
+	if runtime.aotProgram != nil {
+		configureEmbeddedProgram(&config, runtime.aotProgram)
+	}
 
 	/* pass NULL as the config: config is read from command line arguments,
 	   environment variables, configuration files */
@@ -605,7 +613,10 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 	// at that point.
 	// assert(config->sys_path_0 == NULL);
 
-	if config.RunFilename != nil {
+	// orochi: the entry script of the program of an orochi-compile binary
+	// is a file of the program's importer, whose path hook would take it
+	// for a directory of the program (AOTMain).
+	if config.RunFilename != nil && config.EmbeddedProgram == nil {
 		/* If filename is a package (ex: directory or ZIP file) which contains
 		   __main__.py, main_importer_path is set to filename and will be
 		   prepended to sys.path.
@@ -622,6 +633,10 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 
 	if !main_importer_path.IsNULL() {
 		path0 = main_importer_path
+	} else if config.EmbeddedProgram != nil {
+		// orochi: the program's root, at the executable's path, as a
+		// zipapp's archive is main_importer_path (AOTMain).
+		path0 = PyUnicode_FromString(config.EmbeddedProgramRoot)
 	} else if config.SafePath == 0 {
 		res = _PyPathConfig_ComputeSysPath0(config.Argv, &path0)
 		if res < 0 {
@@ -656,6 +671,9 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 		*exitcode = pymain_run_module(ts, *config.RunModule, 1)
 	} else if !main_importer_path.IsNULL() {
 		*exitcode = pymain_run_module(ts, "__main__", 0)
+	} else if config.EmbeddedProgram != nil {
+		// orochi: the entry script of an orochi-compile binary (AOTMain).
+		*exitcode = pymain_run_embedded_program(ts, config)
 	} else if config.RunFilename != nil {
 		*exitcode = pymain_run_file(ts, config)
 	} else {
@@ -773,16 +791,18 @@ func UnhandledKeyboardInterrupt() bool {
 // environment environ (nil: the process's); see the top of
 // pylifecycle.go.
 func pymain_main(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string) int {
-	return pymainMainEmbedded(args, stdin, stdout, stderr, environ, nil, "")
+	return pymainMainEmbedded(args, stdin, stdout, stderr, environ, nil, "", nil)
 }
 
 // pymainMainEmbedded is pymain_main with the embedded standard library of
-// a single-binary command.
-func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string) int {
+// a single-binary command, and the program of an orochi-compile binary
+// (nil for the command: AOTMain).
+func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string, program *aotProgram) int {
 	runtime := new(_PyRuntimeState)
 	_PyRuntimeState_Init(runtime, stdin, stdout, stderr, environ)
 	runtime.embeddedStdlib = embeddedStdlib
 	runtime.embeddedStdlibCacheDir = cacheDir
+	runtime.aotProgram = program
 	return runUnwindingExit(runtime, func() int {
 		tstate, status := pymain_init(runtime, args)
 		if _PyStatus_IS_EXIT(status) {
@@ -851,7 +871,7 @@ func Py_BytesMainWithEmbeddedStdlib(args []string, stdin io.Reader, stdout, stde
 		UseBytesArgv: 1,
 		BytesArgv:    args,
 		WcharArgv:    nil}
-	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir)
+	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir, nil)
 }
 
 // py_BytesMain is Py_BytesMain with the environment environ (nil: the

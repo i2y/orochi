@@ -189,6 +189,10 @@ type _PyRuntimeState struct {
 	embeddedStdlib         fs.FS
 	embeddedStdlibCacheDir string
 
+	// aotProgram is the program of the run of a binary that orochi-compile
+	// built (AOTMain), nil in other runs.
+	aotProgram *aotProgram
+
 	// lc_ctype is the C library's LC_CTYPE locale of the run (see
 	// setlocale): its name, setlocale(LC_CTYPE, NULL), and its codeset,
 	// nl_langinfo(CODESET).
@@ -1213,6 +1217,12 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 	if ioModuleBuilt && installEmbeddedStdlib(tstate) < 0 {
 		PyErr_Print(tstate)
 		return _PyStatus_ERR("embedded standard library setup failed")
+	}
+	// orochi: the importer of the files of the program of a binary that
+	// orochi-compile built (AOTMain), of the same kind.
+	if ioModuleBuilt && installEmbeddedProgram(tstate) < 0 {
+		PyErr_Print(tstate)
+		return _PyStatus_ERR("embedded program setup failed")
 	}
 
 	// orochi: _PyFaulthandler_Init is after init_sys_streams: the

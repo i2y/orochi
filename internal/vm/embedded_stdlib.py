@@ -334,6 +334,60 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
         return code
 
 
+class _EmbeddedFileLoader(_bootstrap_external._LoaderBasics):
+    # The loader of a script of the embedded files that a run runs as the
+    # __main__ module, as a SourceFileLoader is the loader of a script on
+    # disk (set_main_loader): the run of the program of an orochi-compile
+    # binary runs its entry with one. path is the script's path at the
+    # root.
+
+    def __init__(self, fullname, path):
+        self.name = fullname
+        self.path = path
+
+    def __eq__(self, other):
+        return (self.__class__ == other.__class__ and
+                self.__dict__ == other.__dict__)
+
+    def __hash__(self):
+        return hash(self.name) ^ hash(self.path)
+
+    def _rel(self, pathname):
+        root = _embedded_root.rstrip(_embedded_sep) + _embedded_sep
+        path = str(pathname)
+        if path.startswith(root):
+            return path[len(root):].replace(_embedded_sep, '/')
+        raise OSError(0, '', path)
+
+    def get_filename(self, name=None):
+        if name is not None and name != self.name:
+            raise ImportError('loader for %s cannot handle %s' %
+                              (self.name, name), name=name)
+        return self.path
+
+    def get_data(self, path):
+        return _embedded_read(self._rel(path))
+
+    def get_source(self, fullname):
+        path = self.get_filename(fullname)
+        try:
+            data = self.get_data(path)
+        except OSError as exc:
+            raise ImportError('source not available through get_data()',
+                              name=fullname) from exc
+        return _bootstrap_external.decode_source(data)
+
+    def get_code(self, fullname):
+        source_path = self.get_filename(fullname)
+        return _bootstrap._call_with_frames_removed(
+            compile, self.get_data(source_path), source_path, 'exec',
+            dont_inherit=True)
+
+    def get_resource_reader(self, fullname):
+        rel = self._rel(self.get_filename(fullname))
+        return _EmbeddedResourceReader(_embedded_root, rel.rpartition('/')[0])
+
+
 def _embedded_path_hook(path):
     if not isinstance(path, str):
         raise ImportError('path is not in the embedded standard library')

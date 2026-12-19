@@ -1,0 +1,75 @@
+package aotrt
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"runtime"
+	"runtime/debug"
+	"runtime/pprof"
+	"strconv"
+
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// Main runs the Python program of a binary that orochi-compile built, as
+// the orochi command runs the program's entry script (orochi app.py), and
+// returns the exit status for os.Exit. lib is the standard library
+// (stdlib.FS), files are the program's files, rooted at the directory of
+// the entry script, and entry is the slash-separated path in files of the
+// script.
+//
+// The command line (os.Args) is sys.argv, which Main does not parse for
+// the command's options, with the path that the binary was run by as
+// sys.argv[0]: os.Args[0], or the file that a search of PATH finds for it
+// when it has no separator, as the kernel gives a zipapp's interpreter the
+// path of the archive. The files are shown as CPython shows the files of a
+// zipapp: the root is a read-only directory at the executable's path, which
+// is sys.path[0], and the entry script runs as __main__ with the path of
+// its file there as __file__. The process is set up as the orochi
+// command sets up its own: the signals have C's default actions, the
+// limit of open files is the inherited one, GOGC is 500 unless the
+// environment sets it, OROCHI_CPUPROFILE names a file for a CPU profile,
+// and the bytecode cache of the standard library is the command's. When a
+// KeyboardInterrupt ended the program, Main ends the process by SIGINT, as
+// the command does.
+func Main(lib, files fs.FS, entry string) int {
+	vm.UseCSignalDefaults()
+	vm.UseCFileLimit()
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(500)
+	}
+	var profile *os.File
+	if path := os.Getenv("OROCHI_CPUPROFILE"); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "orochi: cannot create CPU profile %q: %v\n", path, err)
+			return 2
+		}
+		if hz := os.Getenv("OROCHI_CPUPROFILE_HZ"); hz != "" {
+			if n, err := strconv.Atoi(hz); err == nil && n > 0 && n <= 2000 {
+				runtime.SetCPUProfileRate(n)
+			}
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			fmt.Fprintf(os.Stderr, "orochi: cannot start CPU profile %q: %v\n", path, err)
+			f.Close()
+			return 2
+		}
+		profile = f
+	}
+	cacheDir := ""
+	if userCacheDir, err := os.UserCacheDir(); err == nil {
+		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
+	}
+	status := vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry)
+	vm.PairStatsDump()
+	if profile != nil {
+		pprof.StopCPUProfile()
+		profile.Close()
+	}
+	if vm.UnhandledKeyboardInterrupt() {
+		status = vm.ExitSigint()
+	}
+	return status
+}
