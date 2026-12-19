@@ -37,6 +37,8 @@ orochi-compile -o mandelbrot mandelbrot.py
 ./mandelbrot
 ```
 
+`orochi-compile -version` prints its version, which is the version of orochi that `-o` builds the binary with.
+
 Building needs the `go` command on `PATH`: `orochi-compile` writes a Go module with the generated code and runs `go build` on it. The binary needs nothing at run time. It holds orochi, the standard library and every `.py` file under the script's directory (the program's root), so it is about as large as the [orochi command](command.md).
 
 The binary runs the script as `orochi mandelbrot.py` would. Its command line is `sys.argv`, and it does not read options from it. The exit status, the signals and the tracebacks are the interpreter's. The program's files appear as the files of a zipapp do in CPython (`python app.pyz`): the root is a read-only directory at the binary's path, which is `sys.path[0]`, so the module `pkg.mod` is `<binary>/pkg/mod.py`. The root's other files, such as data files, are not in the binary, so a program that opens files next to `__file__` cannot read them.

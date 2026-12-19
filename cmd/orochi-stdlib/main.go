@@ -80,9 +80,9 @@ import (
 	"io"
 	"log"
 	"os"
-	"path/filepath"
-	"runtime/debug"
 	"strings"
+
+	"github.com/i2y/orochi/internal/version"
 )
 
 // config is what the command line asks for.
@@ -288,33 +288,6 @@ func commandLine(args []string) string {
 	return strings.Join(words, " ")
 }
 
-// orochiVersion returns the version of the module github.com/i2y/orochi
-// that the command was built from, "(devel)" in the module itself.
-func orochiVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "(unknown)"
-	}
-	mod := &info.Main
-	if mod.Path != "github.com/i2y/orochi" {
-		mod = nil
-		for _, dep := range info.Deps {
-			if dep.Path == "github.com/i2y/orochi" {
-				mod = dep
-			}
-		}
-	}
-	switch {
-	case mod == nil:
-		return "(unknown)"
-	case mod.Replace != nil && mod.Replace.Version != "":
-		return mod.Replace.Version
-	case mod.Replace != nil:
-		return mod.Version + " replaced by " + filepath.ToSlash(mod.Replace.Path)
-	}
-	return mod.Version
-}
-
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("orochi-stdlib: ")
@@ -325,7 +298,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg.version = orochiVersion()
+	cfg.version = version.String()
 	cfg.stdin, cfg.stdout, cfg.stderr = os.Stdin, os.Stdout, os.Stderr
 	summary, err := generate(cfg)
 	if err != nil {

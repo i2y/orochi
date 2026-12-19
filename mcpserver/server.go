@@ -9,13 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"path/filepath"
-	"runtime/debug"
 	"sort"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/version"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -32,8 +31,9 @@ const instructions = "Use run_python to execute Python 3.14 code in the persiste
 // Options configures a server. Exec configures the Executor of the
 // session; its Stdlib defaults to the embedded standard library. Version
 // is the serverInfo version and defaults to the version of the orochi
-// module. Logf, when not nil, receives diagnostic messages; the command
-// sends them to stderr, never to the protocol stream.
+// module (orochi.Version). Logf, when not nil, receives diagnostic
+// messages; the command sends them to stderr, never to the protocol
+// stream.
 type Options struct {
 	Exec    orochi.ExecOptions
 	Version string
@@ -57,7 +57,7 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, opts Options)
 		opts.Exec.Stdlib = stdlib.FS
 	}
 	if opts.Version == "" {
-		opts.Version = orochiVersion()
+		opts.Version = version.String()
 	}
 	s, err := newServer(ctx, output, opts)
 	if err != nil {
@@ -124,33 +124,6 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, opts Options)
 		ret = err
 	}
 	return ret
-}
-
-// orochiVersion returns the version of the module github.com/i2y/orochi
-// that the server was built from, "(devel)" in the module itself.
-func orochiVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "(unknown)"
-	}
-	mod := &info.Main
-	if mod.Path != "github.com/i2y/orochi" {
-		mod = nil
-		for _, dep := range info.Deps {
-			if dep.Path == "github.com/i2y/orochi" {
-				mod = dep
-			}
-		}
-	}
-	switch {
-	case mod == nil:
-		return "(unknown)"
-	case mod.Replace != nil && mod.Replace.Version != "":
-		return mod.Replace.Version
-	case mod.Replace != nil:
-		return mod.Version + " replaced by " + filepath.ToSlash(mod.Replace.Path)
-	}
-	return mod.Version
 }
 
 type server struct {

@@ -9,6 +9,7 @@
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -report app.py
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -out dir [-pkg name] app.py
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -o app app.py
+//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -version
 //
 // The program is app.py and the modules that it imports from its directory,
 // the program's root, which is sys.path[0] when orochi runs app.py. They are
@@ -89,6 +90,10 @@
 //		has WriteCounts, which writes the counts, and the binary of -o
 //		writes them at exit to the file that the environment variable
 //		OROCHI_COMPILE_COUNTS names; for tests and diagnosis
+//	-version
+//		print the version of orochi-compile, which is the version of
+//		github.com/i2y/orochi that it was built from and that -o builds
+//		the binary with, and exit
 package main
 
 import (
@@ -100,6 +105,8 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+
+	"github.com/i2y/orochi/internal/version"
 )
 
 // config is what the command line asks for.
@@ -112,6 +119,9 @@ type config struct {
 	work     bool
 	counters bool
 	entry    string // app.py
+
+	// printVersion is -version: print the version and do nothing else.
+	printVersion bool
 
 	// command is the command line, for the comments of the generated
 	// files.
@@ -139,6 +149,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		fmt.Fprintln(stderr, "usage: orochi-compile -report app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -out dir [-pkg name] [-counters] app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -o file [-orochi dir] [-work] [-counters] app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -version")
 		flags.PrintDefaults()
 	}
 	flags.BoolVar(&cfg.report, "report", false, "print the verdicts of the program's functions; build nothing")
@@ -148,6 +159,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	flags.StringVar(&cfg.orochi, "orochi", "", "build the binary with the checkout of github.com/i2y/orochi in `dir`")
 	flags.BoolVar(&cfg.work, "work", false, "keep the temporary module of -o and print its directory")
 	flags.BoolVar(&cfg.counters, "counters", false, "count the runs, stops and unwinds of each compiled function")
+	flags.BoolVar(&cfg.printVersion, "version", false, "print the version of orochi-compile and exit")
 	var positional []string
 	for {
 		if err := flags.Parse(args); err != nil {
@@ -159,6 +171,12 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		}
 		positional = append(positional, args[0])
 		args = args[1:]
+	}
+	if cfg.printVersion {
+		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters {
+			return nil, errors.New("-version takes no other flags and no script")
+		}
+		return cfg, nil
 	}
 	modes := 0
 	for _, on := range []bool{cfg.report, cfg.out != "", cfg.binary != ""} {
@@ -209,37 +227,19 @@ func commandLine(args []string) string {
 }
 
 // orochiVersion returns the version of the module github.com/i2y/orochi
-// that the command was built from, and whether the go command can fetch
-// the module at that version: not for "(devel)", the version in the module
-// itself without version control information, for a version that version
-// control marks +dirty, or for a replaced module.
-func orochiVersion() (version string, fetchable bool) {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "(unknown)", false
-	}
-	mod := &info.Main
-	if mod.Path != orochiModule {
-		mod = nil
-		for _, dep := range info.Deps {
-			if dep.Path == orochiModule {
-				mod = dep
-			}
-		}
-	}
-	switch {
-	case mod == nil:
-		return "(unknown)", false
-	case mod.Replace != nil && mod.Replace.Version != "":
-		return mod.Version + " replaced by " + mod.Replace.Path + " " + mod.Replace.Version, false
-	case mod.Replace != nil:
-		return mod.Version + " replaced by a directory", false
-	}
-	return mod.Version, strings.HasPrefix(mod.Version, "v") && !strings.HasSuffix(mod.Version, "+dirty")
+// that the command was built from (version.Describe), and whether the go
+// command can fetch the module at that version: not for "(devel)", the
+// version in the module itself without version control information, for
+// a version that version control marks +dirty, or for a replaced module.
+func orochiVersion() (v string, fetchable bool) {
+	info, _ := debug.ReadBuildInfo()
+	mod := version.Find(info)
+	v = version.Describe(mod)
+	return v, mod != nil && mod.Replace == nil && strings.HasPrefix(mod.Version, "v") && !strings.HasSuffix(mod.Version, "+dirty")
 }
 
 // orochiModule is the path of orochi's module.
-const orochiModule = "github.com/i2y/orochi"
+const orochiModule = version.Module
 
 // run runs the command with the command line args and returns its exit
 // status.
@@ -253,6 +253,10 @@ func run(args []string, stdout, stderr io.Writer, env []string) int {
 		return 2
 	}
 	cfg.version, cfg.fetchable = orochiVersion()
+	if cfg.printVersion {
+		fmt.Fprintln(stdout, "orochi-compile", cfg.version)
+		return 0
+	}
 	cfg.stdout, cfg.env = stdout, env
 	if err := compile(cfg); err != nil {
 		fmt.Fprintln(stderr, "orochi-compile:", err)

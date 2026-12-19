@@ -15,6 +15,13 @@ $ orochi -V
 Python 3.14.6
 ```
 
+`-V` prints the version of Python, as `python3 -V` does. `-VV` prints orochi's version too:
+
+```console
+$ orochi -VV
+Python 3.14.6 (orochi v0.9.1) [Go go1.27.0]
+```
+
 !!! tip "One file, no dependencies"
     The binary needs nothing else on the machine it runs on. You can copy it to another computer of the same kind, a Mac to a Mac or a Linux machine to a Linux machine, and run it there.
 
@@ -37,7 +44,7 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.14.6 (orochi) [Go go1.27.0]'
+'3.14.6 (orochi v0.9.1) [Go go1.27.0]'
 >>> sys.implementation.name
 'orochi'
 ```

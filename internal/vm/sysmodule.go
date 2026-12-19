@@ -53,6 +53,8 @@ import (
 	"sync/atomic"
 	"unsafe"
 	"weak"
+
+	"github.com/i2y/orochi/internal/version"
 )
 
 // sysState holds what CPython keeps for the sys module in
@@ -3020,9 +3022,10 @@ func trimTo(s string, n int) string {
 
 // Py_GetBuildInfo describes the build. orochi: CPython gives its git
 // branch and revision and the date and time of the build; here it names
-// the implementation, as the build has no such information.
+// the implementation and the version of orochi's module in the build
+// information of the binary (internal/version), as "orochi v0.9.1".
 func Py_GetBuildInfo() string {
-	return "orochi"
+	return "orochi " + version.String()
 }
 
 // Py_GetCompiler names the compiler of the build in brackets. orochi:

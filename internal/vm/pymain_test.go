@@ -173,7 +173,7 @@ func TestPymain(t *testing.T) {
 		{name: "--version", args: []string{"--version"}},
 		{name: "-VV", args: []string{"-VV"}, structure: func(t *testing.T, got, want pymainResult) {
 			// orochi: the build information and the compiler are
-			// orochi's, "(orochi) [Go go1.x]", where CPython has its
+			// orochi's, "(orochi v0.9.1) [Go go1.x]", where CPython has its
 			// build's, e.g. "(main, Jun 10 2026, 10:03:53) [Clang 21.0.0
 			// (clang-2100.0.123.102)]".
 			g := versionLine.FindStringSubmatch(got.stdout)

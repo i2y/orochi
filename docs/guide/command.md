@@ -16,7 +16,8 @@ orochi [option] ... [-c cmd | -m mod | file | -] [arg] ...
 | Read the program from standard input | `echo 'print(1)' \| orochi -` |
 | Open the interactive prompt | `orochi` |
 | Run a script, then stay in the prompt | `orochi -i script.py` |
-| Check the version | `orochi -V` |
+| Check the version of Python | `orochi -V` |
+| Check the version of orochi too | `orochi -VV` |
 
 ## Options
 
@@ -52,7 +53,7 @@ Run `orochi` with no arguments to start the interactive prompt (the REPL). It is
 
 ```pycon
 $ orochi
-Python 3.14.6 (orochi) [Go go1.27.0] on darwin
+Python 3.14.6 (orochi v0.9.1) [Go go1.27.0] on darwin
 Type "help", "copyright", "credits" or "license" for more information.
 >>> def double(x):
 ...     return x * 2

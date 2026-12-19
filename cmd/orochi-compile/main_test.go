@@ -150,11 +150,28 @@ func TestArgs(t *testing.T) {
 		{"-report", "-orochi", ".", "a.py"},
 		{"-out", "x", "-work", "a.py"},
 		{"-report", "-counters", "a.py"},
+		{"-version", "a.py"},
+		{"-version", "-report"},
+		{"-version", "-o", "app"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if status := run(args, &stdout, &stderr, nil); status != 2 {
 			t.Errorf("%q: exit status %d, want 2\n%s", args, status, stderr.String())
 		}
+	}
+}
+
+// TestVersion checks -version, which prints the version of the module
+// github.com/i2y/orochi that the command was built from: the version of
+// the test binary, whose main module is orochi's.
+func TestVersion(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if status := run([]string{"-version"}, &stdout, &stderr, nil); status != 0 || stderr.Len() != 0 {
+		t.Fatalf("exit status %d, stderr %q", status, stderr.String())
+	}
+	v, _ := orochiVersion()
+	if got, want := stdout.String(), "orochi-compile "+v+"\n"; got != want || v == "" || v == "(unknown)" {
+		t.Errorf("stdout %q, want %q", got, want)
 	}
 }
 
