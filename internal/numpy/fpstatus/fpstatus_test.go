@@ -108,6 +108,60 @@ func TestSetClearGet(t *testing.T) {
 	}
 }
 
+// ClearFloatstatusFlags clears the flags of its argument and keeps the others.
+func TestClearFloatstatusFlags(t *testing.T) {
+	skipUnsupported(t)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	flags := []int{FPE_DIVIDEBYZERO, FPE_OVERFLOW, FPE_UNDERFLOW, FPE_INVALID}
+	set := func(f int) {
+		switch f {
+		case FPE_DIVIDEBYZERO:
+			SetFloatstatusDivbyzero()
+		case FPE_OVERFLOW:
+			SetFloatstatusOverflow()
+		case FPE_UNDERFLOW:
+			SetFloatstatusUnderflow()
+		case FPE_INVALID:
+			SetFloatstatusInvalid()
+		}
+	}
+	// every pair: set both, clear one, the other stays; and every mask
+	for _, a := range flags {
+		for _, b := range flags {
+			if a == b {
+				continue
+			}
+			ClearFloatstatus()
+			set(a)
+			set(b)
+			ClearFloatstatusFlags(a)
+			if got := GetFloatstatus(); got != b {
+				t.Errorf("set %d and %d, cleared %d: flags %d, want %d", a, b, a, got, b)
+			}
+		}
+	}
+	for mask := 0; mask < 16; mask++ {
+		ClearFloatstatus()
+		for _, f := range flags {
+			set(f)
+		}
+		ClearFloatstatusFlags(mask)
+		if got := GetFloatstatus(); got != 15&^mask {
+			t.Errorf("cleared mask %d: flags %d, want %d", mask, got, 15&^mask)
+		}
+	}
+	// clearing a flag that is not set, and the empty mask, change nothing
+	ClearFloatstatus()
+	SetFloatstatusOverflow()
+	ClearFloatstatusFlags(FPE_UNDERFLOW)
+	ClearFloatstatusFlags(0)
+	if got := GetFloatstatus(); got != FPE_OVERFLOW {
+		t.Errorf("flags %d, want %d", got, FPE_OVERFLOW)
+	}
+	ClearFloatstatus()
+}
+
 // All four set together, and the inexact flag is not reported.
 func TestAllFlags(t *testing.T) {
 	skipUnsupported(t)

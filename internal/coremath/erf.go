@@ -16,15 +16,12 @@ import "math"
 const erf_CH = 0x1.20dd750429b6dp+0
 const erf_CL = 0x1.1ae3a914fed8p-56
 
-/*
-for 1 <= i < 95, p = C[i-1] is a degree-10 polynomial approximation of
-
-	erf(i/16+1/32+x) for -1/32 <= x <= 1/32, where the coefficients of
-	degree 0 and 1 are double-double: the coefficient of degree 0 is p[0]+p[1],
-	that of degree 1 is p[2]+p[3], that of degree 2 is p[4], ..., that of
-	degree 10 is p[12].
-	Table generated with print_table(1,95,1/32,10,1,rel=true) from erf.sage.
-*/
+// for 1 <= i < 95, p = C[i-1] is a degree-10 polynomial approximation of
+// erf(i/16+1/32+x) for -1/32 <= x <= 1/32, where the coefficients of
+// degree 0 and 1 are double-double: the coefficient of degree 0 is p[0]+p[1],
+// that of degree 1 is p[2]+p[3], that of degree 2 is p[4], ..., that of
+// degree 10 is p[12].
+// Table generated with print_table(1,95,1/32,10,1,rel=true) from erf.sage.
 var erf_C = [94][13]float64{
 
 	{0x1.b0081148a873ap-4, -0x1.f0295f16ba5d8p-61, 0x1.1e565bca400d4p+0, -0x1.62d0ac26c78d3p-54, -0x1.ad8189af6013dp-4, -0x1.7712743c42914p-2, 0x1.aafd4760d7634p-5, 0x1.ba14988b4127ep-4, -0x1.1afcdb244078ap-6, -0x1.9d72ee25cf211p-6, 0x1.19502f7beca8fp-8, 0x1.3b955bfd46624p-8, -0x1.a4e2d4d32228bp-11},           /* i=1 69.005 */
@@ -123,15 +120,12 @@ var erf_C = [94][13]float64{
 	{0x1.fffffffffffffp-1, 0x1.989c6c5d51227p-55, 0x1.ccaaea71ab11p-51, 0x1.152f323a1f3b4p-107, -0x1.541a2f15eb476p-48, 0x1.49fd53e85cdf3p-46, -0x1.d9144beee6b4ap-45, 0x1.0b09b02f533a1p-43, -0x1.ee312fcf48076p-43, 0x1.812ed2f01f60ap-42, -0x1.01e6391f47ad7p-41, 0x1.2dce8f6b8c896p-41, -0x1.365d5011db0dfp-41},    /* i=94 105.705 */
 }
 
-/*
-for 1 <= i < 48, p = C2[i-1] is a degree-18 polynomial approximation of
-
-	erf(i/8+1/16+x) for -1/16 <= x <= 1/16, where the coefficients of
-	degree 0 to 7 are double-double: the coefficient of degree 0 is p[0]+p[1],
-	..., that of degree 7 is p[14]+p[15], that of degree 8 is p[16], ...,
-	that of degree 18 is p[26].
-	Table generated with print_table(1,48,1/16,18,7,rel=true) from erf.sage.
-*/
+// for 1 <= i < 48, p = C2[i-1] is a degree-18 polynomial approximation of
+// erf(i/8+1/16+x) for -1/16 <= x <= 1/16, where the coefficients of
+// degree 0 to 7 are double-double: the coefficient of degree 0 is p[0]+p[1],
+// ..., that of degree 7 is p[14]+p[15], that of degree 8 is p[16], ...,
+// that of degree 18 is p[26].
+// Table generated with print_table(1,48,1/16,18,7,rel=true) from erf.sage.
 var erf_C2 = [47][27]float64{
 
 	{0x1.ac45e37fe2526p-3, 0x1.48d48536c61e3p-57, 0x1.16e2d7093cd8cp+0, 0x1.979a52f906b4dp-54, -0x1.a254428ddb453p-3, 0x1.9c98838a77aeap-57, -0x1.59b3da8e1e176p-2, -0x1.1f650c25d97bp-59, 0x1.988648fe88219p-4, -0x1.5aecf0c7bb6c1p-58, 0x1.803427310d199p-4, -0x1.a14576e703eb2p-58, -0x1.09e7bce5592c9p-5, 0x1.eb7c7f3e76998p-60, -0x1.516b205318414p-6, -0x1.941aa998b1fa4p-61, 0x1.038d3f3a16b57p-7, 0x1.e19d52695ad59p-9, -0x1.9542e7ed01428p-10, -0x1.1f9b6e46418dcp-11, 0x1.0796a08a400f4p-12, 0x1.2610d97c70323p-14, -0x1.25d31d73f96d1p-15, -0x1.05e1fa9e02f11p-17, 0x1.1e616f979139cp-18, 0x1.9b3d54f1f222ap-21, -0x1.7ad96beea439ap-22},              /* i=1 108.83 */

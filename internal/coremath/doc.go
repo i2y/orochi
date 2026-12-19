@@ -37,6 +37,13 @@
 //     multiplication that raises the flag (raiseUnderflow). errno is not set
 //     (CORE-MATH sets it only with CORE_MATH_SUPPORT_ERRNO, which is off by
 //     default), and inexact is not checked (CORE_MATH_CHECK_INEXACT is off).
+//   - The C's functions of fenv.h (fetestexcept, feclearexcept, fegetexceptflag,
+//     fesetexceptflag, feholdexcept and feupdateenv, and the FE_* flags) are
+//     those of fenv.go, the only file that reads or writes the flags of
+//     internal/numpy/fpstatus; the translation calls them as the C's portable
+//     branch does, with fenvPass where an operation must stay on one side of the
+//     call (fenv.go says when). feraiseexcept is not among them: it stays an
+//     operation that raises the flag, as above.
 //   - The code for x86 only (intrinsics and asm) is translated as the C's
 //     portable branch, which computes the same values.
 package coremath

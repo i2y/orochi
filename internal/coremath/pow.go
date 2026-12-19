@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
-
-	"github.com/i2y/orochi/internal/numpy/fpstatus"
 )
 
 // For reference, the files in this directory were copied from the private
@@ -52,45 +50,28 @@ import (
 // (CORE_MATH_NOCHECK_UNDERFLOW is not), so the code under #ifndef FAST is
 // kept, and the code under #ifdef FAST is dropped.
 
-// FLAG_T is the C's fexcept_t of the flags inexact and underflow; here the
-// flags of fpstatus, of which only underflow is kept, as inexact is not checked
-// (doc.go). The C's code for x86 reads the same flags with _mm_getcsr.
+// FLAG_T is the C's fexcept_t, the flags inexact and underflow; here the flag
+// of underflow only, as inexact is not tracked (fenv.go). The C's code for x86
+// reads the same flags with _mm_getcsr; this is its portable code.
+type pow_FLAG_T = fexcept_t
 
-func pow_get_flag() int {
-	return fpstatus.GetFloatstatus()
+func pow_get_flag() pow_FLAG_T {
+	return fegetexceptflag(FE_UNDERFLOW) // the C's FE_INEXACT | FE_UNDERFLOW
 }
 
 // return non-zero if underflow is set, where flag is the result of get_flag()
 // without calling fegetexceptflag again
-func pow_test_underflow(flag int) bool {
-	return flag&fpstatus.FPE_UNDERFLOW != 0
+func pow_test_underflow(flag pow_FLAG_T) bool {
+	return int(flag)&FE_UNDERFLOW != 0
 }
 
 // clear underflow
 func pow_clear_underflow() {
-	// fpstatus clears the four flags together: the others are raised again.
-	if flag := fpstatus.GetFloatstatus(); flag&fpstatus.FPE_UNDERFLOW != 0 {
-		fpstatus.ClearFloatstatus()
-		if flag&fpstatus.FPE_DIVIDEBYZERO != 0 {
-			fpstatus.SetFloatstatusDivbyzero()
-		}
-		if flag&fpstatus.FPE_OVERFLOW != 0 {
-			fpstatus.SetFloatstatusOverflow()
-		}
-		if flag&fpstatus.FPE_INVALID != 0 {
-			fpstatus.SetFloatstatusInvalid()
-		}
-	}
+	feclearexcept(FE_UNDERFLOW)
 }
 
-// pow_set_flag is fesetexceptflag (&flag, FE_INEXACT | FE_UNDERFLOW): the
-// underflow flag is set back to its state in flag.
-func pow_set_flag(flag int) {
-	if pow_test_underflow(flag) {
-		fpstatus.SetFloatstatusUnderflow()
-	} else {
-		pow_clear_underflow()
-	}
+func pow_set_flag(flag pow_FLAG_T) {
+	fesetexceptflag(flag, FE_UNDERFLOW) // the C's FE_INEXACT | FE_UNDERFLOW
 }
 
 // pow_raise_divbyzero is feraiseexcept(FE_DIVBYZERO): a division of 1 by 0.

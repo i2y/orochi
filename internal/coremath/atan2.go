@@ -14,8 +14,6 @@ package coremath
 import (
 	"math"
 	"runtime"
-
-	"github.com/i2y/orochi/internal/numpy/fpstatus"
 )
 
 /* References:
@@ -181,96 +179,23 @@ var atan2_Q = [30]atan2_tint_t{
 	{h: 0xcca4b9046786937d, m: 0x233c1e691c127c1f, l: 0xf493e0b7a3de459a, ex: -26, sgn: 0},
 }
 
-// atan2_testUF is fetestexcept(FE_UNDERFLOW), which has to run after the
-// operation that t is the result of, as the compiler may move a floating-point
-// operation across a call that has no dependency on it.
-//
-//go:noinline
-func atan2_testUF(t float64) bool {
-	return fpstatus.GetFloatstatus()&fpstatus.FPE_UNDERFLOW != 0
-}
-
-// atan2_feholdexcept is feholdexcept: it returns the flags that were set, and
-// clears them; the operands pass through the call for the dependency.
-//
-//go:noinline
-func atan2_feholdexcept(y, x float64) (env int, y1, x1 float64) {
-	return fpstatus.ClearFloatstatus(), y, x
-}
-
-// atan2_setflags clears the flags and raises those of fl.
-func atan2_setflags(fl int) {
-	fpstatus.ClearFloatstatus()
-	if fl&fpstatus.FPE_DIVIDEBYZERO != 0 {
-		fpstatus.SetFloatstatusDivbyzero()
-	}
-	if fl&fpstatus.FPE_OVERFLOW != 0 {
-		fpstatus.SetFloatstatusOverflow()
-	}
-	if fl&fpstatus.FPE_UNDERFLOW != 0 {
-		fpstatus.SetFloatstatusUnderflow()
-	}
-	if fl&fpstatus.FPE_INVALID != 0 {
-		fpstatus.SetFloatstatusInvalid()
-	}
-}
-
-// atan2_feupdateenv is feclearexcept(FE_OVERFLOW) if clearOF and
-// feclearexcept(FE_UNDERFLOW) if clearUF, then feupdateenv: the flags that
-// the caller had (env) are restored, and those raised since feholdexcept are
-// raised again. res passes through the call for the dependency.
-//
-//go:noinline
-func atan2_feupdateenv(env int, clearOF, clearUF bool, res float64) float64 {
-	cur := fpstatus.GetFloatstatus()
-	if clearOF {
-		cur &^= fpstatus.FPE_OVERFLOW
-	}
-	if clearUF {
-		cur &^= fpstatus.FPE_UNDERFLOW
-	}
-	atan2_setflags(env | cur)
-	return res
-}
-
-// atan2_fegetUF is fegetexceptflag(&flag, FE_UNDERFLOW); the operand passes
-// through the call for the dependency.
-//
-//go:noinline
-func atan2_fegetUF(dh float64) (flag bool, dh1 float64) {
-	return fpstatus.GetFloatstatus()&fpstatus.FPE_UNDERFLOW != 0, dh
-}
-
-// atan2_fesetUF is fesetexceptflag(&flag, FE_UNDERFLOW); rdh passes through
-// the call for the dependency.
-//
-//go:noinline
-func atan2_fesetUF(flag bool, rdh float64) float64 {
-	cur := fpstatus.GetFloatstatus()
-	if flag {
-		cur |= fpstatus.FPE_UNDERFLOW
-	} else {
-		cur &^= fpstatus.FPE_UNDERFLOW
-	}
-	atan2_setflags(cur)
-	return rdh
-}
-
 // use a type [29,29] rational approximation of atan(z) for 0 <= z <= 1
 //
-// The C's fenv_t env, feholdexcept and feupdateenv become atan2_feholdexcept
-// and atan2_feupdateenv, which read and write the flags of the thread (the
-// goroutine is locked to it). The C reads FE_INEXACT after t = y / x, to leave
-// out of underflow the case where t is exact and below 2^-1022: here that case
-// has no flag to read, but it is the case of a subnormal t with no flag of
-// underflow (an inexact subnormal t raises it, with either rule of tininess),
-// so the test of the magnitude of t is enough, and inexact is not read.
+// The C's fenv_t env is an fenv_t, and feholdexcept(&env) is env :=
+// feholdexcept(), the other calls are those of fenv.go. The goroutine is locked
+// to its thread for the span of the environment. The C reads FE_INEXACT after
+// t = y / x, to leave out of underflow the case where t is exact and below
+// 2^-1022: inexact is not tracked (fenv.go), but that case is the case of a
+// subnormal t with no flag of underflow (an inexact subnormal t raises it, with
+// either rule of tininess), so the test of the magnitude of t is enough, and
+// inexact is not read.
 //
 //go:noinline
 func atan2_accurate(y, x float64) float64 {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	env, y, x := atan2_feholdexcept(y, x)
+	env := feholdexcept()
+	y, x = fenvPass2(y, x) // the operations on y and x are after feholdexcept
 	/* First check when t=y/x is small and exact and x > 0, since for
 	   |t| <= 0x1.d12ed0af1a27fp-27, atan(t) rounds to t (to nearest). */
 	t := y / x
@@ -279,7 +204,8 @@ func atan2_accurate(y, x float64) float64 {
 	   too, since the Taylor expansion of atan(z) is z - z^3/3 + o(z^3).
 	   If |t| < 2^-1022 and is exact, then atan(y/x) underflows, and also
 	   when |t| = 2^-1022, is exact, and rounding is toward zero. */
-	ufl := atan2_testUF(t)
+	t = fenvPass(t) // y / x is before fetestexcept
+	ufl := fetestexcept(FE_UNDERFLOW) != 0
 	u := math.Copysign(1.0, y)
 	v := math.FMA(u, -0x1p-54, u)
 	// when rounding toward zero, v != u, otherwise v = u
@@ -289,11 +215,19 @@ func atan2_accurate(y, x float64) float64 {
 
 	res, restored := atan2_accurate_body(y, x, t)
 	if restored {
-		// the C's feupdateenv before return, with no feclearexcept
-		return atan2_feupdateenv(env, false, false, res)
+		res = fenvPass(res) // the operations of res are before feupdateenv
+		feupdateenv(env)
+		return res
 	}
 	/* feholdexcept cleared the flags. feupdateenv restores caller flags. */
-	return atan2_feupdateenv(env, true, !underflow, res)
+	res = fenvPass(res) // the operations of res are before feclearexcept
+	if underflow {
+		feclearexcept(FE_OVERFLOW)
+	} else {
+		feclearexcept(FE_OVERFLOW | FE_UNDERFLOW)
+	}
+	feupdateenv(env)
+	return res
 }
 
 // atan2_accurate_body is the rest of atan2_accurate, after underflow: it
@@ -647,8 +581,10 @@ func Atan2(y0, x0 float64) float64 {
 		if math.Abs(dh) <= 0x1p1022 {
 			rdh = 1 / dh
 		} else {
-			flag, dh1 := atan2_fegetUF(dh)
-			rdh = atan2_fesetUF(flag, 1/dh1)
+			flag := fegetexceptflag(FE_UNDERFLOW)
+			dh = fenvPass(dh)      // the division is after fegetexceptflag
+			rdh = fenvPass(1 / dh) // and before fesetexceptflag
+			fesetexceptflag(flag, FE_UNDERFLOW)
 		}
 		dl += e
 		nh := float64(x * t0)

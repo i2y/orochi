@@ -112,6 +112,22 @@ func GetFloatstatus() int {
 	return GetFloatstatusBarrier(nil)
 }
 
+// ClearFloatstatusFlags is feclearexcept of C: it clears the flags of flags (FPE_*
+// values, or-ed) and leaves the others as they are. It returns nothing, as the
+// flags are not read.
+//
+// orochi: NumPy has no such function (it clears all four flags together), and
+// internal/coremath uses it for the feclearexcept, feholdexcept and
+// fesetexceptflag of CORE-MATH's code. It opens no bracket (see ClearFloatstatus).
+// As in ClearFloatstatusBarrier, the flags are tested first and cleared only if
+// one of them is set.
+func ClearFloatstatusFlags(flags int) {
+	mask := encode(flags)
+	if rawGet()&mask != 0 {
+		rawClear(mask)
+	}
+}
+
 // SetFloatstatusDivbyzero is npy_set_floatstatus_divbyzero (feraiseexcept(FE_DIVBYZERO)).
 // The four Set functions set the flag on the thread that runs them: inside a bracket,
 // that is the bracket's thread. Outside a bracket they set a flag that the next
@@ -144,4 +160,23 @@ func decode(raw uint64) int {
 		fpstatus |= FPE_INVALID
 	}
 	return fpstatus
+}
+
+// encode is the inverse of decode: NPY_FPE_* flags as the platform's flags
+// (FE_*). Bits that are not NPY_FPE_* flags are ignored.
+func encode(fpstatus int) uint64 {
+	var raw uint64
+	if fpstatus&FPE_DIVIDEBYZERO != 0 {
+		raw |= rawDivbyzero
+	}
+	if fpstatus&FPE_OVERFLOW != 0 {
+		raw |= rawOverflow
+	}
+	if fpstatus&FPE_UNDERFLOW != 0 {
+		raw |= rawUnderflow
+	}
+	if fpstatus&FPE_INVALID != 0 {
+		raw |= rawInvalid
+	}
+	return raw
 }
