@@ -91,7 +91,7 @@ func hypotInputs(n int, seed uint64) (xs, ys []float64) {
 
 func TestHypot(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	xs, ys := hypotInputs(n, 1)

@@ -40,7 +40,7 @@ func log2Inputs(n int, seed uint64) []float64 {
 
 func TestLog2(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Log2", Log2, ref.Log2, log2Inputs(n, 1))

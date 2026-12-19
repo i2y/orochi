@@ -51,7 +51,7 @@ func expm1Inputs(n int, seed uint64) []float64 {
 
 func TestExpm1(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Expm1", Expm1, ref.Expm1, expm1Inputs(n, 1))

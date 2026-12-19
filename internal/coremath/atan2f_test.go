@@ -62,7 +62,7 @@ func atan2fPairs(r *rand.Rand, n int) (ys, xs []float32) {
 
 func TestAtan2f(t *testing.T) {
 	n := 200000
-	if testing.Short() {
+	if quick() {
 		n = 20000
 	}
 	r := rand.New(rand.NewPCG(1, 2))
@@ -82,7 +82,7 @@ func TestAtan2fFlags(t *testing.T) {
 		t.Skip("no floating-point flags to read on this platform")
 	}
 	r := rand.New(rand.NewPCG(3, 4))
-	ys, xs := atan2fPairs(r, 5000)
+	ys, xs := atan2fPairs(r, count(5000, 1000))
 	hc := hardCases32(t, "atan2f", 2)
 	for i := 0; i < len(hc); i += 4 {
 		ys = append(ys, hc[i][0])

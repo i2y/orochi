@@ -43,7 +43,7 @@ var logEdges = append([]float64{
 
 func TestLog(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(11, 12))
@@ -69,7 +69,7 @@ func TestLogFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(13, 14))
 	xs := append([]float64{}, logEdges...)
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, math.Exp(-745+1455*r.Float64()), -math.Exp(-745+1455*r.Float64()),
 			math.Float64frombits(r.Uint64()), 1+0x1p-9*(2*r.Float64()-1))
 	}

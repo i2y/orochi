@@ -20,14 +20,14 @@ var cosfEdges = []float32{
 
 func TestCosf(t *testing.T) {
 	checkAll32(t, "Cosf", Cosf, Cos, ref.Cosf)
-	checkUnary32(t, "Cosf on the edges", Cosf, ref.Cosf, inputs32(5000, 1, cosfEdges))
+	checkUnary32(t, "Cosf on the edges", Cosf, ref.Cosf, inputs32(count(5000, 500), 1, cosfEdges))
 }
 
 func TestCosfFlags(t *testing.T) {
 	if !fpstatus.Supported {
 		t.Skip("no floating-point flags to read on this platform")
 	}
-	for _, x := range inputs32(20000, 3, cosfEdges) {
+	for _, x := range inputs32(count(20000, 2000), 3, cosfEdges) {
 		want := 0
 		switch {
 		case x != x:

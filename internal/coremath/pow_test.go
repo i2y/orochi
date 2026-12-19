@@ -171,7 +171,7 @@ func powInputs(seed uint64, n int) (xs, ys []float64) {
 
 func TestPow(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	xs, ys := powInputs(1, n)

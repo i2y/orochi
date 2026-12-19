@@ -31,7 +31,7 @@ var atanEdges = []float64{
 
 func TestAtan(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(1, 2))
@@ -60,7 +60,7 @@ func TestAtanFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	xs := append([]float64{}, atanEdges...)
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, math.Ldexp(2*r.Float64()-1, -r.IntN(1074)), math.Float64frombits(r.Uint64()),
 			math.Ldexp(2*r.Float64()-1, r.IntN(130)-64))
 	}

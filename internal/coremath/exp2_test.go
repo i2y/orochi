@@ -47,7 +47,7 @@ func exp2Inputs(n int, seed uint64) []float64 {
 
 func TestExp2(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Exp2", Exp2, ref.Exp2, exp2Inputs(n, 1))

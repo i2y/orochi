@@ -24,7 +24,7 @@ func init() {
 
 func TestCos(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Cos", Cos, ref.Cos, sinCosInputs(11, n))
@@ -61,7 +61,7 @@ func TestCosFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(13, 14))
 	xs := sinCosEdges()
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, math.Float64frombits(r.Uint64()), math.Ldexp(2*r.Float64()-1, -1000-r.IntN(80)))
 	}
 	for _, x := range xs {

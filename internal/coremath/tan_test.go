@@ -40,7 +40,7 @@ func tanEdges() []float64 {
 
 func TestTan(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	xs := append(tanEdges(), sinCosInputs(21, n)...)
@@ -91,7 +91,7 @@ func TestTanFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(25, 26))
 	xs := tanEdges()
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, math.Float64frombits(r.Uint64()), math.Ldexp(2*r.Float64()-1, -1000-r.IntN(80)))
 	}
 	xs = append(xs, piMultiples(r, 100)...)

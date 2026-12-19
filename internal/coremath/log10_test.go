@@ -33,7 +33,7 @@ var log10Edges = func() []float64 {
 
 func TestLog10(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(21, 22))
@@ -65,7 +65,7 @@ func TestLog10Flags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(23, 24))
 	xs := append([]float64{}, log10Edges...)
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, math.Exp(-745+1455*r.Float64()), -math.Exp(-745+1455*r.Float64()),
 			math.Float64frombits(r.Uint64()))
 	}

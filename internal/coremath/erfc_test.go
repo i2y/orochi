@@ -37,8 +37,8 @@ var erfcEdges = []float64{
 
 func TestErfc(t *testing.T) {
 	n := 8000
-	if testing.Short() {
-		n = 2000
+	if quick() {
+		n = 500
 	}
 	r := rand.New(rand.NewPCG(1, 2))
 	xs := append([]float64{}, erfcEdges...)
@@ -67,7 +67,7 @@ func TestErfcFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	xs := append([]float64{}, erfcEdges...)
-	for range 2000 {
+	for range count(2000, 100) {
 		xs = append(xs, -1+31*r.Float64(), 26.4+1.1*r.Float64(), 12*r.Float64()-6, math.Ldexp(2*r.Float64()-1, -r.IntN(1074)),
 			math.Float64frombits(r.Uint64()))
 	}

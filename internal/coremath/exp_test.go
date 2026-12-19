@@ -23,7 +23,7 @@ var expEdges = []float64{
 
 func TestExp(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(1, 2))
@@ -47,7 +47,7 @@ func TestExpFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	xs := append([]float64{}, expEdges...)
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, -760+1490*r.Float64(), 0x1.62e42fefa39fp+9*(1+0x1p-40*(2*r.Float64()-1)),
 			-0x1.6232bdd7abcd2p+9*(1+0x1p-40*(2*r.Float64()-1)))
 	}

@@ -23,14 +23,14 @@ var atanfEdges = []float32{
 
 func TestAtanf(t *testing.T) {
 	checkAll32(t, "Atanf", Atanf, Atan, ref.Atanf)
-	checkUnary32(t, "Atanf on the edges", Atanf, ref.Atanf, inputs32(5000, 1, atanfEdges))
+	checkUnary32(t, "Atanf on the edges", Atanf, ref.Atanf, inputs32(count(5000, 500), 1, atanfEdges))
 }
 
 func TestAtanfFlags(t *testing.T) {
 	if !fpstatus.Supported {
 		t.Skip("no floating-point flags to read on this platform")
 	}
-	for _, x := range inputs32(20000, 3, atanfEdges) {
+	for _, x := range inputs32(count(20000, 2000), 3, atanfEdges) {
 		want := 0
 		switch {
 		case x != x:

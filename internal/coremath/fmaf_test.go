@@ -23,7 +23,7 @@ func TestFmaf32(t *testing.T) {
 		return float32(math.Ldexp(r.Float64(), -r.IntN(160)))
 	}
 	n := 300000
-	if testing.Short() {
+	if quick() {
 		n = 30000
 	}
 	for range n {

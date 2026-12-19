@@ -59,7 +59,7 @@ func cbrtInputs(n int, seed uint64) []float64 {
 
 func TestCbrt(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Cbrt", Cbrt, ref.Cbrt, cbrtInputs(n, 1))

@@ -24,14 +24,14 @@ var asinfEdges = []float32{
 
 func TestAsinf(t *testing.T) {
 	checkAll32(t, "Asinf", Asinf, Asin, ref.Asinf)
-	checkUnary32(t, "Asinf on the edges", Asinf, ref.Asinf, inputs32(5000, 1, asinfEdges))
+	checkUnary32(t, "Asinf on the edges", Asinf, ref.Asinf, inputs32(count(5000, 500), 1, asinfEdges))
 }
 
 func TestAsinfFlags(t *testing.T) {
 	if !fpstatus.Supported {
 		t.Skip("no floating-point flags to read on this platform")
 	}
-	for _, x := range inputs32(20000, 3, asinfEdges) {
+	for _, x := range inputs32(count(20000, 2000), 3, asinfEdges) {
 		want := 0
 		switch {
 		case x != x:

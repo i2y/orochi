@@ -22,7 +22,7 @@ var coshEdges = append([]float64{
 
 func TestCosh(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Cosh", Cosh, ref.Cosh, hyperbolicInputs(coshEdges, n, 1))

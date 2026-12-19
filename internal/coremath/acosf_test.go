@@ -17,14 +17,14 @@ var acosfEdges = []float32{
 
 func TestAcosf(t *testing.T) {
 	checkAll32(t, "Acosf", Acosf, Acos, ref.Acosf)
-	checkUnary32(t, "Acosf on the edges", Acosf, ref.Acosf, inputs32(5000, 1, acosfEdges))
+	checkUnary32(t, "Acosf on the edges", Acosf, ref.Acosf, inputs32(count(5000, 500), 1, acosfEdges))
 }
 
 func TestAcosfFlags(t *testing.T) {
 	if !fpstatus.Supported {
 		t.Skip("no floating-point flags to read on this platform")
 	}
-	for _, x := range inputs32(20000, 3, acosfEdges) {
+	for _, x := range inputs32(count(20000, 2000), 3, acosfEdges) {
 		want := 0
 		switch {
 		case x != x:

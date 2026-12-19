@@ -29,7 +29,7 @@ var asinEdges = []float64{
 
 func TestAsin(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(1, 2))
@@ -58,7 +58,7 @@ func TestAsinFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	xs := append([]float64{}, asinEdges...)
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, 2*r.Float64()-1, math.Ldexp(2*r.Float64()-1, -r.IntN(1074)), math.Float64frombits(r.Uint64()),
 			1+2*r.Float64())
 	}

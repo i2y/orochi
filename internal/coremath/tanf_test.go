@@ -25,14 +25,14 @@ var tanfEdges = []float32{
 
 func TestTanf(t *testing.T) {
 	checkAll32(t, "Tanf", Tanf, Tan, ref.Tanf)
-	checkUnary32(t, "Tanf on the edges", Tanf, ref.Tanf, inputs32(5000, 1, tanfEdges))
+	checkUnary32(t, "Tanf on the edges", Tanf, ref.Tanf, inputs32(count(5000, 500), 1, tanfEdges))
 }
 
 func TestTanfFlags(t *testing.T) {
 	if !fpstatus.Supported {
 		t.Skip("no floating-point flags to read on this platform")
 	}
-	for _, x := range inputs32(20000, 3, tanfEdges) {
+	for _, x := range inputs32(count(20000, 2000), 3, tanfEdges) {
 		want := 0
 		switch {
 		case x != x:

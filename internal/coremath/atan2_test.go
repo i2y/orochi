@@ -65,7 +65,7 @@ func atan2Pairs(r *rand.Rand, n int) (ys, xs []float64) {
 
 func TestAtan2(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(1, 2))

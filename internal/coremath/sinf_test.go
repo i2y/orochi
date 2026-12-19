@@ -46,14 +46,14 @@ var sinfEdges = []float32{
 
 func TestSinf(t *testing.T) {
 	checkAll32(t, "Sinf", Sinf, Sin, ref.Sinf)
-	checkUnary32(t, "Sinf on the edges", Sinf, ref.Sinf, inputs32(5000, 1, sinfEdges))
+	checkUnary32(t, "Sinf on the edges", Sinf, ref.Sinf, inputs32(count(5000, 500), 1, sinfEdges))
 }
 
 func TestSinfFlags(t *testing.T) {
 	if !fpstatus.Supported {
 		t.Skip("no floating-point flags to read on this platform")
 	}
-	for _, x := range inputs32(20000, 3, sinfEdges) {
+	for _, x := range inputs32(count(20000, 2000), 3, sinfEdges) {
 		want := 0
 		switch {
 		case x != x:

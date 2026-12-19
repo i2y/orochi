@@ -88,7 +88,7 @@ func sinCosInputs(seed uint64, n int) []float64 {
 
 func TestSin(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Sin", Sin, ref.Sin, sinCosInputs(1, n))
@@ -126,7 +126,7 @@ func TestSinFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	xs := sinCosEdges()
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, math.Float64frombits(r.Uint64()), math.Ldexp(2*r.Float64()-1, -1000-r.IntN(80)))
 	}
 	tinyBefore := sinTininessBeforeRounding()

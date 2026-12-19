@@ -29,7 +29,7 @@ var tanhEdges = []float64{
 
 func TestTanh(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Tanh", Tanh, ref.Tanh, hyperbolicInputs(tanhEdges, n, 1))

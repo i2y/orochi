@@ -25,7 +25,7 @@ var acoshEdges = append([]float64{
 
 func TestAcosh(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	r := rand.New(rand.NewPCG(61, 62))
@@ -51,7 +51,7 @@ func TestAcoshFlags(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(63, 64))
 	xs := append([]float64{}, acoshEdges...)
-	for range 2000 {
+	for range count(2000, 300) {
 		xs = append(xs, 1+math.Ldexp(r.Float64(), -r.IntN(53)), math.Ldexp(1+r.Float64(), r.IntN(1024)),
 			math.Float64frombits(r.Uint64()), -1+2*r.Float64())
 	}

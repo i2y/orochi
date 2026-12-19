@@ -54,7 +54,7 @@ var sinhEdges = []float64{
 
 func TestSinh(t *testing.T) {
 	n := 20000
-	if testing.Short() {
+	if quick() {
 		n = 2000
 	}
 	checkUnary(t, "Sinh", Sinh, ref.Sinh, hyperbolicInputs(sinhEdges, n, 1))
