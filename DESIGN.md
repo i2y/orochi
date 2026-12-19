@@ -1012,7 +1012,7 @@ scan generation, and the scan release is a subtraction and a generation incremen
   explicit. Embedded files have no modification times, so compiled code is cached as
   checked-hash pyc files (PEP 552) under `os.UserCacheDir()/orochi/<magic>/opt-N/`. The
   `.orochi-314.pyc` files that `go generate ./stdlib` writes into the package's second zip,
-  `bytecode/lib-pyc.zip` (11.6 MB, stored uncompressed, unchecked hash-based, optimization
+  `bytecode/lib-pyc.zip` (12.4 MB in v0.8.0, stored uncompressed, unchecked hash-based, optimization
   level 0), are not committed during development: git ignores the zip and a release commit adds
   it (docs/go-api.md, "Making a release"); `stdlib.FS` serves its files over those of the
   sources' zip. Without them the importer compiles the embedded source and uses the cache, which

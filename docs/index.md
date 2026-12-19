@@ -44,7 +44,7 @@ hide:
 
     ---
 
-    Copy one file of about 58 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there. Type `orochi` alone for CPython 3.14's interactive prompt, with colors, completion and history.
+    Copy one file of about 60 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there. Type `orochi` alone for CPython 3.14's interactive prompt, with colors, completion and history.
 
     [:lucide-arrow-right: Install and run](start/install.md) · [:lucide-arrow-right: The interactive prompt](guide/command.md#the-interactive-prompt)
 

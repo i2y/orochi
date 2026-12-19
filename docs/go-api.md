@@ -954,9 +954,9 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 
 - **The standard library.** A separate package, `github.com/i2y/orochi/stdlib`, embeds CPython's
   `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter and turtledemo, and with
-  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.6 MB for 11.8 MB of files. In
+  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.6 MB for 12.3 MB of files. In
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
-  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 11.6 MB uncompressed (see "The embedded
+  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 12.2 MB uncompressed (see "The embedded
   standard library" and "Making a release").
   - Embedders who need no standard library do not pay for it in binary size, and
     `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A
@@ -1121,7 +1121,7 @@ does for all.
    named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-314.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
-   External cache entries are checked. The pyc files are 11.6 MB and change whenever the
+   External cache entries are checked. The pyc files are 12.2 MB and change whenever the
    compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and only a release
    commit holds it (see "Making a release"); other commits have a README in its
    place, which `//go:embed all:bytecode` needs. The importer does not need the bytecode:
@@ -1218,14 +1218,15 @@ The analysis cannot see these imports:
 It also chooses more than a program uses. Following the imports inside functions, which run only
 when the function is called, reaches much of the library from a few modules: `codecs.open` imports
 warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
-reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports
-nothing, or only json, which is reached anyway, the command chooses 163 of the 561 modules:
-`stdlib.zip` is 6.1 MB with bytecode and 1.1 MB without, against 14.4 MB for `stdlib.FS`'s two
-zips, and a Go program that embeds orochi and runs `print('hello')` is 37.2 MB instead of 45.6 MB
-with `stdlib.FS` (darwin/arm64, 2026-12-16). The command takes 1.4 seconds for it, and 2.4 seconds
-when it is built without the library's bytecode, which it then compiles. `-exclude` trims further,
-at the cost of a `ModuleNotFoundError` in the paths that need what it leaves out; `modules.txt`
-says what imports each module.
+reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
+or only json, which is reached anyway, the command chooses 163 of the 561 modules: `stdlib.zip` is
+6.4 MB with bytecode and 1.1 MB without, against 16.9 MB for `stdlib.FS`'s two zips in a release,
+and a Go program that makes an interpreter is 34.3 MB instead of 45.0 MB with `stdlib.FS` (v0.8.0,
+darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
+library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
+seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then
+compiles. `-exclude` trims further, at the cost of a `ModuleNotFoundError` in the paths that need
+what it leaves out; `modules.txt` says what imports each module.
 
 ## Making a release
 

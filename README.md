@@ -166,9 +166,9 @@ github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py` writes a package,
 `pystdlib`, whose `FS` holds only the modules of the standard library that
 `main.py` may import, found with Python's `ast` module, and lists them in
 `modules.txt`. It follows the imports inside functions too, so even a program
-that imports nothing gets 163 of the 561 modules (6.1 MB with bytecode, instead
-of 14.4 MB for the whole library). The flags, and the imports the analysis
-cannot see, are in
+that imports nothing gets 163 of the 561 modules (6.4 MB with bytecode,
+instead of 16.9 MB for the whole library in a release). The flags, and the
+imports the analysis cannot see, are in
 [docs/go-api.md](docs/go-api.md#a-library-of-the-modules-a-program-needs-cmdorochi-stdlib).
 
 ### Running code
@@ -203,10 +203,10 @@ Python threads run meanwhile.
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64 it is about 58 MB, of which
-about 14.4 MB is the embedded standard library (the sources compressed, the
+needs no files outside itself. On darwin/arm64, v0.8.0 is about 60 MB, of which
+about 16.9 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite and about 4 MB is `_ssl`.
-`-ldflags='-s -w'` leaves out the symbol table (about 46 MB), and
+`-ldflags='-s -w'` leaves out the symbol table (about 47 MB), and
 `-tags orochi_nosqlite` and `-tags orochi_nossl` leave `_sqlite3` and `_ssl`
 out.
 

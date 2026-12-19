@@ -39,7 +39,7 @@ func main() {
 }
 ```
 
-1. `stdlib.FS` is Python's standard library, embedded in your binary. Without it, only built-in modules can be imported.
+1. `stdlib.FS` is Python's standard library, embedded in your binary. Without it, only built-in modules can be imported. It adds about 17 MB to a program built from a release; [How much it adds to your binary](../guide/stdlib.md#how-much-it-adds-to-your-binary) has the sizes and how to make them smaller.
 2. An interpreter holds goroutines and memory until you close it.
 
 ```console
@@ -152,6 +152,10 @@ The interpreter stays usable afterwards. To limit memory, steps, files or networ
 -   [:lucide-cpu: **Interpreters in parallel**](../guide/parallel.md)
 
     Many interpreters on many goroutines.
+
+-   [:lucide-package: **The standard library**](../guide/stdlib.md)
+
+    What it adds to your binary, and how to embed only the modules your code needs.
 
 -   [:lucide-book-open: **Go API reference**](../go-api.md)
 

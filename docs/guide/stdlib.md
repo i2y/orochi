@@ -31,9 +31,24 @@ interp, err := orochi.New(orochi.Options{
 })
 ```
 
+## How much it adds to your binary
+
+orochi is a large package, and the library is large as well. A Go program that makes one interpreter is this large, built with orochi v0.8.0 and Go 1.27.0 as `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`:
+
+| `Options.Stdlib` | darwin/arm64 | linux/amd64 |
+|---|---|---|
+| none | 27.7 MB | 29.7 MB |
+| `stdlib.FS` | 45.0 MB | 46.9 MB |
+| a package from `orochi-stdlib`, for a program that imports nothing (below) | 34.3 MB | 36.3 MB |
+
+An empty `main` is 1.2 MB. A program that already uses `net/http` shares Go's network and TLS code with orochi: `net/http` alone is 5.6 MB on darwin/arm64, and with orochi and `stdlib.FS` it is 46.4 MB (48.0 MB on linux/amd64).
+
+!!! info "A release, or another commit"
+    `stdlib.FS` holds the library's sources, 4.6 MB deflated. A release (a tag such as `v0.8.0`, which `go get github.com/i2y/orochi@latest` gives you) also holds their compiled bytecode, in `stdlib/bytecode/lib-pyc.zip`: 12.4 MB, stored uncompressed so that an import reads it directly. Other commits of `main` do not have that file. A program built from one is about 12 MB smaller (32.5 MB with `stdlib.FS` on darwin/arm64), and its interpreters compile each module the first time it is imported, keeping the result in `StdlibCacheDir` if you set one.
+
 ## Only the modules a program needs
 
-The whole library adds about 14 MB to your binary. If your program runs known Python code, embed only the modules that code can import:
+If your program runs known Python code, embed only the modules that code can import:
 
 ```console
 $ go run github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py
@@ -51,17 +66,28 @@ How it chooses the modules:
 - It adds the modules that every interpreter needs to start.
 - It lists every chosen module, its size and why it was chosen in `pystdlib/modules.txt`.
 
-Even a program that imports nothing gets 163 of the 561 modules (6.1 MB with bytecode). That is because the start-up modules import others inside their functions.
+It compiles the bytecode of the modules it chooses, unless you pass `-pyc=false`. Even a program that imports nothing gets 163 of the 561 modules (6.4 MB with bytecode, 1.1 MB without), because the start-up modules import others inside their functions. That program is still 10.7 MB smaller than with `stdlib.FS` from a release: 34.3 MB instead of 45.0 MB on darwin/arm64 (the table above).
 
 !!! warning "Imports it cannot see"
-    An import whose name is computed at run time (`importlib.import_module(name)`) is invisible to the analysis. Importing a module that is not in the package raises `ModuleNotFoundError`. Add such modules with `-include json,csv` (`pkg.*` adds a whole package), or let `-run "main.py args"` run the program once and record what it imports. `-h` lists the other flags.
+    The analysis cannot see an import whose name is computed at run time, such as `importlib.import_module(name)`. Codecs are found that way too: `open(path, encoding="latin-1")` imports `encodings.latin_1`, and UTF-8 is the only codec among the start-up modules. Importing a module that is not in the package raises `ModuleNotFoundError`. Add such modules with `-include encodings.latin_1,csv` (`pkg.*` adds a whole package, `encodings.*` all the codecs). Or let `-run "main.py args"` run the program once and record what it imports; it sees only the paths that run takes. `-h` lists the other flags.
+
+!!! warning "Only for code you know when you build"
+    Do not trim the library for code that you do not know in advance: the code that an AI agent writes, which `Executor`, `RunCode` and the `mcpserver` package run (their library is `ExecOptions.Stdlib`, and in a child process the argument of `ChildMain`), or scripts that your users write. Such code may import any module, and an import of a module you left out fails with `ModuleNotFoundError`. Give it `stdlib.FS`.
 
 ## Leave out SQLite or TLS
 
-Two built-in modules are large, `_sqlite3` (about 6 MB) and `_ssl` (about 4 MB). Leave them out with build tags when your program does not need them:
+Two built-in modules are large: `_sqlite3`, with the SQLite engine, and `_ssl`, with Go's TLS code. Leave them out with build tags when your program does not need them:
 
 ```console
 $ go build -tags orochi_nosqlite,orochi_nossl ./...
 ```
 
-`import sqlite3` and `import ssl` then fail with `ModuleNotFoundError`.
+`import sqlite3` and `import ssl` then fail with `ModuleNotFoundError`. What they save, measured as in the table above:
+
+| Tags | darwin/arm64 | linux/amd64 |
+|---|---|---|
+| `orochi_nosqlite` | 4.0 MB | 4.2 MB |
+| `orochi_nossl` | 3.1 MB | 3.3 MB |
+| both | 7.2 MB | 7.5 MB |
+
+A program that already uses Go's TLS, as `net/http`'s HTTPS client does, keeps that code: there `orochi_nossl` saves 1.3 MB, and both tags 5.3 MB (5.6 MB on linux/amd64).
