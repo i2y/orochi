@@ -1,6 +1,6 @@
 """Writes the README's benchmark charts as SVG, in light and dark variants.
 
-usage: python3 -I scripts/benchcharts/charts.py [--parallel SCALE PROCS] OUTDIR PYPERF_REPORT BENCH_TABLE...
+usage: python3 -I scripts/benchcharts/charts.py [--parallel SCALE PROCS] OUTDIR [PYPERF_REPORT BENCH_TABLE...] [--compiled TABLE...]
 
 PYPERF_REPORT is the report.md that scripts/pyperfrun writes. Each BENCH_TABLE
 is a table that scripts/benchrunner writes with -out (best of -n 5 runs); a
@@ -11,10 +11,16 @@ pyperformance-{light,dark}.svg.
 --parallel names the two tables that scripts/interpscale writes, the first for
 interpreters in one process and the second (with -procs) for separate
 processes; it adds parallel-{light,dark}.svg.
+
+--compiled, last, names the tables that scripts/benchrunner writes with
+-compiled and -out (best of -n 9 runs) for bench/compiled; it adds
+compiled-{light,dark}.svg. Each time is the median over the tables, as on the
+benchmarks page. With --parallel or --compiled, OUTDIR alone draws only those.
 """
 
 import math
 import re
+import statistics
 import sys
 
 
@@ -257,6 +263,74 @@ def pyperf_chart(t, data):
     return "\n".join(out) + "\n"
 
 
+def load_compiled(tables):
+    """Returns, for each program, the interpreter's and the compiled binary's
+    time divided by CPython's, from the medians of the times over the tables."""
+    runs = []
+    for f in tables:
+        rows = {}
+        for line in open(f):
+            m = re.match(r"\| (\d\d_\w+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \|", line)
+            if m:
+                rows[m.group(1)] = (float(m.group(2)), float(m.group(3)), float(m.group(4)))
+        runs.append(rows)
+    out = {}
+    for n in runs[0]:
+        o, c, p = (statistics.median(r[n][j] for r in runs) for j in range(3))
+        out[n] = (o / p, c / p)
+    return out
+
+
+def compiled_chart(t, data, runs):
+    names = sorted(data, key=lambda n: data[n][1])
+    W, left, right = 760, 172, 40
+    top, row_h = 92, 30
+    plot_w = W - left - right
+    lo, hi = 0.015, 1.3
+    H = top + row_h * len(names) + 62
+
+    def x(v):
+        return left + (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo)) * plot_w
+    interp = [data[n][0] for n in names]
+    out = svg_open(W, H, "bench/compiled: time relative to CPython 3.14.6, in the interpreter and compiled",
+                   f"Two dots for each of the {len(names)} bench/compiled programs, on a log scale: orochi's time "
+                   "and the time of the binary that orochi-compile built, each divided by CPython 3.14.6's. "
+                   f"Compiled, from {data[names[0]][1]:.3f} for {names[0]} to {data[names[-1]][1]:.3f} for "
+                   f"{names[-1]}; in the interpreter, from {min(interp):.2g} to {max(interp):.2g}. "
+                   "The benchmarks page lists every value.", t)
+    out.append(text(24, 32, "bench/compiled: time ÷ CPython 3.14.6's time", 15, t["ink"], weight=600))
+    out.append(text(24, 52, f"{len(names)} numeric functions, best of 9 runs each, "
+                    + ("one run" if runs == 1 else f"median of {NUMBERS.get(runs, runs)} runs") + "; log scale, "
+                    "left of 1 means faster than CPython", 12, t["ink2"]))
+    out += legend([("dot", t["ink2"], "orochi's interpreter"), ("dot", t["faster"], "compiled with orochi-compile")],
+                  24, 76, t)
+    y0, y1 = top - 6, top + row_h * len(names) + 2
+    for v in (0.02, 0.05, 0.1, 0.2, 0.5, 1):
+        xv = x(v)
+        color = t["base"] if v == 1 else t["grid"]
+        out.append(f'<line x1="{xv:.1f}" y1="{y0}" x2="{xv:.1f}" y2="{y1}" stroke="{color}" stroke-width="1"/>')
+        out.append(text(xv, y1 + 16, fmt_tick(v), 12, t["ink2"], "middle",
+                        extra=' style="font-variant-numeric: tabular-nums"'))
+    out.append(text(x(1), y1 + 34, "1 = CPython's time", 12, t["ink2"], "middle"))
+    labels = []
+    for i, n in enumerate(names):
+        vi, vc = data[n]
+        yc = top + row_h * i + row_h / 2
+        out.append(text(left - 12, yc + 4, n, 12, t["ink"], "end"))
+        out.append(f'<line x1="{x(vc):.1f}" y1="{yc:.1f}" x2="{x(vi):.1f}" y2="{yc:.1f}" '
+                   f'stroke="{t["base"]}" stroke-width="2"/>')
+        for v, color in ((vi, t["ink2"]), (vc, t["faster"])):
+            out.append(f'<circle cx="{x(v):.1f}" cy="{yc:.1f}" r="4.5" fill="{color}" '
+                       f'stroke="{t["surface"]}" stroke-width="2"/>')
+        labels.append(text(x(vc) - 9, yc + 4, f"{vc:.3f}", 11.5, t["ink2"], "end",
+                           extra=' style="font-variant-numeric: tabular-nums"', halo=t["surface"]))
+        labels.append(text(x(vi) + 9, yc + 4, f"{vi:.2g}", 11.5, t["ink2"], "start",
+                           extra=' style="font-variant-numeric: tabular-nums"', halo=t["surface"]))
+    out += labels
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 def load_scale(f):
     """Returns the CPU line and the (count, throughput) rows of an interpscale table."""
     lines = open(f).read().splitlines()
@@ -325,6 +399,12 @@ def parallel_chart(t, cpus, one, procs):
 
 def main():
     args = sys.argv[1:]
+    compiled = None
+    if "--compiled" in args:
+        i = args.index("--compiled")
+        compiled, args = args[i + 1:], args[:i]
+        if not compiled:
+            sys.exit(__doc__)
     parallel = None
     if "--parallel" in args:
         i = args.index("--parallel")
@@ -332,18 +412,22 @@ def main():
         args[i:i + 3] = []
         if len(parallel) < 2:
             sys.exit(__doc__)
-    if len(args) < 3:
+    if not (len(args) >= 3 or len(args) == 1 and (parallel or compiled)):
         sys.exit(__doc__)
-    outdir, report, tables = args[0], args[1], args[2:]
-    bench = load_bench(tables)
-    pyperf = load_pyperf(report)
+    outdir, report, tables = args[0], args[1:2], args[2:]
+    bench = load_bench(tables) if tables else None
+    pyperf = load_pyperf(report[0]) if tables else None
+    comp = load_compiled(compiled) if compiled else None
     for mode, t in THEMES.items():
-        open(f"{outdir}/bench-{mode}.svg", "w").write(bench_chart(t, bench, len(tables)))
-        open(f"{outdir}/pyperformance-{mode}.svg", "w").write(pyperf_chart(t, pyperf))
+        if tables:
+            open(f"{outdir}/bench-{mode}.svg", "w").write(bench_chart(t, bench, len(tables)))
+            open(f"{outdir}/pyperformance-{mode}.svg", "w").write(pyperf_chart(t, pyperf))
         if parallel:
             cpus, one = load_scale(parallel[0])
             procs = load_scale(parallel[1])[1]
             open(f"{outdir}/parallel-{mode}.svg", "w").write(parallel_chart(t, cpus, one, procs))
+        if comp:
+            open(f"{outdir}/compiled-{mode}.svg", "w").write(compiled_chart(t, comp, len(compiled)))
 
 
 if __name__ == "__main__":

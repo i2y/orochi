@@ -80,6 +80,11 @@ func main() {
   <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.07, asyncio 1.15, Python applications and libraries 1.42, work in C modules 1.40, start-up 1.07, different code on the two sides 1.93. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compiled-dark.svg">
+  <img alt="Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.551 for 01_fib; in the interpreter, from 0.46 to 0.79. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
+</picture>
+
 Each value is orochi's time divided by CPython 3.14.6's on the same machine.
 Lower is faster: below 1, orochi is faster than CPython.
 
@@ -92,6 +97,10 @@ Lower is faster: below 1, orochi is faster than CPython.
   orochi) at 1.40. Over the 85 benchmarks that run the same code on both, the
   geometric mean is 1.24. The seven in the last group run different code on
   the two sides, such as C extensions that only CPython loads.
+- **Compiled functions**: `orochi-compile` compiles numeric functions to Go.
+  Their loops of arithmetic run 11 to 24 times as fast as in the interpreter
+  and 18 to 44 times as fast as in CPython; recursive calls run 1.4 times as
+  fast ([table](docs/benchmarks.md#compiled-functions)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/parallel-dark.svg">
@@ -103,10 +112,6 @@ Lower is faster: below 1, orochi is faster than CPython.
   times the work of one with two, 3.62 times with four and 7.00 times with
   eight. Separate processes do 1.99, 3.74 and 7.30 times, so sharing a
   process costs eight interpreters 3%.
-- **Compiled functions**: `orochi-compile` compiles numeric functions to Go.
-  Their loops of arithmetic run 11 to 24 times as fast as in the interpreter
-  and 18 to 44 times as fast as in CPython; recursive calls run 1.4 times as
-  fast ([table](docs/benchmarks.md#compiled-functions)).
 - **Start-up and memory**: `orochi -I -S -c pass` takes about 13 ms, against
   12 ms, and an empty process about 35 MB of memory, against 15 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
@@ -116,12 +121,11 @@ Lower is faster: below 1, orochi is faster than CPython.
   tuples (1.8x), and loads and stores of instance attributes (1.5 to 1.7x).
   Allocation in Go costs more than CPython's free lists.
 
-Measured on 2026-12-19 (`bench/` and pyperformance) and 2026-12-17 (the
-rest): Apple M4 Max, macOS 27.0.1, orochi built by go1.27.0 with the
-command's PGO profile, against CPython 3.14.6 from Homebrew (built with PGO
-and LTO). See
-[docs/benchmarks.md](docs/benchmarks.md) for the method, the environment and
-every result.
+Measured on 2026-12-19 (`bench/`, pyperformance and compiled functions) and
+2026-12-17 (the rest): Apple M4 Max, macOS 27.0.1, orochi built by go1.27.0
+with the command's PGO profile, against CPython 3.14.6 from Homebrew (built
+with PGO and LTO). See [docs/benchmarks.md](docs/benchmarks.md) for the
+method, the environment and every result.
 
 ## Design
 

@@ -132,6 +132,9 @@ the throughput of four interpreters varied from 3.46 to 3.71.
 
 The six programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) are numeric functions with annotated parameters, which [`orochi-compile`](guide/compile.md) compiles whole. Like those of `bench/`, each times its own work and prints the milliseconds. `01_fib` and `02_loop_arithmetic` do the work of `bench/03_fib` and `bench/01_loop_arithmetic`, in annotated functions. `go run ./scripts/benchrunner -dir bench/compiled -compiled DIR -n 9` runs each program nine times on orochi, on CPython and as the binary of it in `DIR`, alternating, and keeps the best time of each.
 
+![Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.551 for 01_fib; in the interpreter, from 0.46 to 0.79. The table below has every value.](images/compiled-light.svg#only-light)
+![Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.551 for 01_fib; in the interpreter, from 0.46 to 0.79. The table below has every value.](images/compiled-dark.svg#only-dark)
+
 | program | what it does | orochi ms | compiled ms | CPython ms | compiled/orochi | compiled/CPython |
 |---|---|---:|---:|---:|---:|---:|
 | `01_fib` | recursive calls (fib) | 27.5 | 19.07 | 34.6 | 0.693 | 0.551 |
@@ -166,4 +169,6 @@ then run `python3 -I scripts/pyperfrun/runner.py` with CPython 3.14
 the README's charts from the runner's `report.md` and benchrunner's tables.
 With `--parallel SCALE PROCS` before `docs/images`, naming the tables that
 `interpscale` and `interpscale -procs` print, saved to files, it also draws the
-chart of interpreters in parallel.
+chart of interpreters in parallel. With `--compiled TABLE...` at the end, naming
+the tables that `benchrunner -compiled` writes with `-out`, it draws the chart
+of compiled functions. With either, `docs/images` alone draws only those charts.
