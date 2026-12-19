@@ -368,8 +368,9 @@ time, and builds one binary of the program:
     ./app arg1 arg2
 
 A function compiles when its parameters are annotated `int`, `float` or
-`bool`, and its body does arithmetic, comparisons, loops and calls of other
-such functions or of `math`. Its compiled code gives the interpreter's
+`bool`, or lists and tuples of them, and its body does arithmetic,
+comparisons, loops, reads and stores of items, and calls of other such
+functions or of `math`. Its compiled code gives the interpreter's
 results, exceptions and tracebacks, and the interpreter runs the rest of the
 program. Building needs the `go` command, and the binary needs nothing.
 `orochi-compile -out kernels app.py` writes the compiled functions as a Go
@@ -755,9 +756,9 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   Python code makes with `concurrent.interpreters`, run in parallel today,
   but each takes milliseconds to start.
 - **Compiled functions.** `orochi-compile` compiles functions of int, float
-  and bool to Go. Ahead: lists and tuples of numbers, attributes of simple
-  classes, call sites that call several functions, and entering compiled code
-  in the middle of a loop that started in the interpreter.
+  and bool, and of lists and tuples of them, to Go. Ahead: attributes of
+  simple classes, and entering compiled code in the middle of a loop that
+  started in the interpreter.
 - **Platforms.** Running the test suites on Windows, and adding Windows and
   linux/arm64 to continuous integration.
 - **Python 3.15.** After compiled functions, orochi moves to CPython 3.15.

@@ -1,6 +1,6 @@
 # Compiled functions
 
-`orochi-compile` translates the numeric functions of a Python program to Go ahead of time, and builds one binary of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. The rest of the program runs in the interpreter as before. A function compiles when its parameters are annotated `int`, `float` or `bool` and its body does arithmetic, comparisons, loops and calls of other such functions or of `math`.
+`orochi-compile` translates the numeric functions of a Python program to Go ahead of time, and builds one binary of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. The rest of the program runs in the interpreter as before. A function compiles when its parameters are annotated `int`, `float` or `bool`, or lists and tuples of them, and its body does arithmetic, comparisons, loops, reads and stores of items, and calls of other such functions or of `math`.
 
 On loops of float and int arithmetic, compiled functions run 11 to 24 times as fast as in the interpreter, and 18 to 44 times as fast as in CPython 3.14. Code that is mostly calls gains less ([Speed](#speed)).
 
@@ -48,20 +48,20 @@ The binary runs the script as `orochi mandelbrot.py` would. Its command line is 
 A function compiles when everything in it is proven to behave as in the interpreter:
 
 - It is a function at the top level of a module of the program, not nested, not a method, and without decorators.
-- Its parameters are positional and annotated `int`, `float` or `bool`, without defaults, `*args` or `**kwargs`. The annotations choose the types that the code is compiled for. Python does not enforce them, so each call checks the arguments' real types; a call with other types runs in the interpreter.
+- Its parameters are positional and annotated `int`, `float` or `bool`, or `list[T]` or `tuple[T, ...]` of one of them, without defaults, `*args` or `**kwargs`. The annotations choose the types that the code is compiled for. Python does not enforce them, so each call checks the arguments' real types; a call with other types, or with an instance of a subclass of `list` or `tuple`, runs in the interpreter. The code checks each item of a list or a tuple where it reads it.
 - Every local variable keeps one type, which orochi infers from the annotations. The return type is inferred as well.
-- The body uses int, float and bool constants and variables; the arithmetic, bitwise and comparison operators; `and`, `or` and `not`; `if`, `while`, `for i in range(...)`, `break`, `continue` and `return`.
-- Its calls are of other compiled functions of the program, of the functions of the `math` module but `hypot`, `fma`, `ldexp` and `nextafter`, of `abs`, `int`, `float` and `bool`, and of `min` and `max` with two arguments. Calls between modules count: `from geom import norm`, then `norm(x, y)`, or `import geom`, then `geom.norm(x, y)`.
+- The body uses int, float and bool constants and variables; the arithmetic, bitwise and comparison operators; `and`, `or` and `not`; `if`, `while`, `for i in range(...)`, `break`, `continue` and `return`. It can also make lists and tuples of int, float or bool with a display (`[x, y]`, `(x, y)`), read and store their items by an int index (`xs[i]`, `xs[i] = x`), loop over them (`for x in xs`), unpack them (`a, b = t`), take their `len`, and pass and return them.
+- Its calls are of other compiled functions of the program, of the functions of the `math` module but `hypot`, `fma`, `ldexp` and `nextafter`, of `abs`, `int`, `float`, `bool` and `len`, and of `min` and `max` with two arguments. Calls between modules count: `from geom import norm`, then `norm(x, y)`, or `import geom`, then `geom.norm(x, y)`.
 
-Everything else runs in the interpreter: lists, dicts, strings, classes and methods, `try` and `with`, closures, generators, comprehensions and async code. A function that calls a function that runs in the interpreter runs there too.
+Everything else runs in the interpreter: dicts, strings, sets, empty or nested lists, slices, `in`, `==` and the truth of a list or a tuple, list methods such as `append`, classes and methods, `try` and `with`, closures, generators, comprehensions and async code. A function that calls a function that runs in the interpreter runs there too.
 
 `-report` prints the verdict of each function and builds nothing:
 
 ```
 $ orochi-compile -report mandelbrot.py
 mandelbrot.py: 2 functions, 2 accepted
-mandelbrot.py:2: mandel_point: accepted (cr: float, ci: float, limit: int) -> int; reads range; stops: range beyond the int64 iterator 1, two NaN operands 6, global changed 1, eval breaker 1, pending work after the call 1
-mandelbrot.py:14: mandelbrot: accepted (w: int, h: int, limit: int) -> int; reads mandel_point range; stops: int64 overflow 1, zero divisor 2, range beyond the int64 iterator 2, two NaN operands 2, global changed 3, callee code replaced 1, eval breaker 2, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, pending work after the call 2
+mandelbrot.py:2: mandel_point: accepted (cr: float, ci: float, limit: int) -> int; reads range; stops: range beyond the int64 iterator 1, two NaN operands 6, global changed 1, frame locals changed by pending work 3, eval breaker after pending work 3
+mandelbrot.py:14: mandelbrot: accepted (w: int, h: int, limit: int) -> int; reads mandel_point range; stops: int64 overflow 1, zero divisor 2, range beyond the int64 iterator 2, two NaN operands 2, global changed 3, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 5, eval breaker after pending work 5
 ```
 
 A rejected function has its reason and line, such as `rejected [missing-annotation] line 2: the parameter n has no annotation`. orochi-compile finds the program's modules by following the import statements of the script and of each module it finds, without running any of the program's code. It does not follow imports of the standard library, or imports whose module names are computed (`importlib.import_module(name)`). Their modules run in the interpreter.
@@ -73,11 +73,14 @@ Compiled code computes what the interpreter computes. When it meets a case that 
 - An int result outside 64 bits. Python's ints have no limit, so the interpreter computes it.
 - An operation that raises, such as a division by zero or `math.sqrt(-1.0)`. The interpreter raises the exception, with the same traceback.
 - A global or a callee that changed since the code was compiled. If the program assigns another function to `mandel_point`, the calls of the new one run in the interpreter.
-- A pending signal, thread switch or other periodic work of the interpreter.
+- An index outside a list or a tuple, an item of another type (Python does not enforce `list[int]`), or an unpacking of another length.
+- Periodic work of the interpreter, such as a signal handler, that assigns to a local variable of the function through `frame.f_locals`, or turns on `sys.settrace` or `sys.monitoring`.
+
+Compiled code does the interpreter's periodic work itself, where the interpreter does it: when a function starts, at the end of each pass of a loop, and after each call of a builtin or `math` function. Signal handlers run there, with the frame and the line that the interpreter gives them, other threads take their turn, and the function goes on in compiled code.
 
 The arithmetic is Python's: `//` and `%` round toward negative infinity, `/` of two ints gives a float, and floats keep NaN, the infinities and the sign of zero. A recursive function raises `RecursionError` at the depth at which the interpreter raises it.
 
-Compiled code starts at two kinds of call: a call site that calls one function with positional arguments, and a call from Go code, such as `map(f, xs)`. A call with keyword arguments, `f(*args)`, or a call site that has called several different functions runs the function in the interpreter.
+Compiled code starts at every call of the function with positional arguments, from the interpreter or from Go code, such as `map(f, xs)`. That includes `f(*args)` and a call site that calls several different functions. A call with keyword arguments runs the function in the interpreter.
 
 ## Speed
 
@@ -125,4 +128,4 @@ Each line has a function's module and qualified name, then the three counts. A f
 - **`sys.executable` is the binary.** `subprocess.run([sys.executable, ...])` runs the program again, not an interpreter. `multiprocessing` cannot start processes with `spawn` or `forkserver`, and `spawn` is the default on macOS.
 - **Every `.py` file under the root goes in.** Build from the program's own directory, not from a directory such as your home directory.
 - **The binary pins its orochi version.** An `orochi-compile` installed with `go install ...@version` builds with that version. One built from a checkout of orochi needs `-orochi <dir>`, the checkout's directory.
-- **Not compiled yet:** lists and tuples of numbers, attributes of objects, methods, and calls through a call site that calls several functions. A call that started in the interpreter cannot enter compiled code in the middle of a loop.
+- **Not compiled yet:** attributes of objects, methods, and lists and tuples of other items than int, float and bool. A call that started in the interpreter cannot enter compiled code in the middle of a loop.
