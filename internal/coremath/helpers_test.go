@@ -247,3 +247,84 @@ func flagNames(f int) string {
 	}
 	return strings.Join(s, ", ")
 }
+
+// checkAll32 compares got, a function of float32, with its correctly rounded
+// values on the float32s: all 2^32 of them with -coremath.full, and otherwise
+// 2^20 evenly spaced ones and the edges. The value of most inputs comes from
+// oracle, a float64 function whose error is far below 2^16 float64 ulps, best
+// coremath's own function of float64, which rounds correctly (Go's math.Acos,
+// for one, errs by about 2^22 ulps near 1): y = oracle(x) rounds to the same
+// float32 as the exact value when y is more than 2^16 ulps away from the
+// midpoints between that float32 and its neighbours. A NaN or an infinity
+// from oracle is the result. The other inputs, and those whose result is near
+// the end of float32's range, are given to ref, the correctly rounded
+// reference (slow). An oracle that errs more makes the check fail, not pass.
+func checkAll32(t *testing.T, what string, got func(float32) float32, oracle func(float64) float64, ref func(float32) float32) {
+	t.Helper()
+	step := uint64(1) << 12
+	if *full {
+		step = 1
+	}
+	n := (uint64(1)<<32 + step - 1) / step
+	edges := []float32{0, float32(math.Copysign(0, -1)), float32(math.Inf(1)), float32(math.Inf(-1)),
+		math.Float32frombits(0x7fc00000), math.Float32frombits(0x7fa00000), math.MaxFloat32, -math.MaxFloat32,
+		math.SmallestNonzeroFloat32, -math.SmallestNonzeroFloat32, 0x1p-126, -0x1p-126, 1, -1}
+	inputs := n + uint64(len(edges))
+	want := func(x float32) (float32, bool) {
+		y := oracle(float64(x))
+		if math.IsNaN(y) || math.IsInf(y, 0) {
+			return float32(y), false
+		}
+		if math.Abs(y) >= math.MaxFloat32 {
+			return ref(x), true
+		}
+		r := float32(y)
+		guard := 0x1p16 * (math.Nextafter(math.Abs(y), math.Inf(1)) - math.Abs(y))
+		for _, nb := range []float32{math.Nextafter32(r, float32(math.Inf(-1))), math.Nextafter32(r, float32(math.Inf(1)))} {
+			if mid := (float64(r) + float64(nb)) / 2; math.Abs(y-mid) <= guard {
+				return ref(x), true
+			}
+		}
+		return r, false
+	}
+	workers := uint64(runtime.GOMAXPROCS(0))
+	var mu sync.Mutex
+	var bad []string
+	var nbad, refCalls uint64
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			var localBad []string
+			var localN, localRef uint64
+			for i := w; i < inputs; i += workers {
+				var x float32
+				if i < n {
+					x = math.Float32frombits(uint32(i * step))
+				} else {
+					x = edges[i-n]
+				}
+				g := got(x)
+				wv, usedRef := want(x)
+				if usedRef {
+					localRef++
+				}
+				if !sameFloat32(g, wv) {
+					localN++
+					if len(localBad) < 20 {
+						localBad = append(localBad, hex32(x)+": "+hex32(g)+", want "+hex32(wv))
+					}
+				}
+			}
+			mu.Lock()
+			nbad += localN
+			refCalls += localRef
+			bad = append(bad, localBad...)
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	if nbad > 0 {
+		t.Errorf("%s: %d of %d values differ from the correctly rounded ones:\n%s", what, nbad, inputs, strings.Join(bad[:min(len(bad), 20)], "\n"))
+	}
+	t.Logf("%s: %d values compared, %d of them with the reference", what, inputs, refCalls)
+}
