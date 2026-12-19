@@ -382,9 +382,12 @@ func flagsOf2_32(f func(float32, float32) float32, x, y float32) int {
 
 // wantRangeFlags32 is wantRangeFlags for float32: overflow if v rounded to 24
 // bits, with an exponent range without bounds, is 2^128 or more in magnitude,
-// and underflow if it is below 2^-126. For inexact results only.
+// and underflow if it is below 2^-126 (CORE-MATH's rule, "underflow after
+// rounding"). For inexact results only: whether a result is exact is for the
+// caller to know, as a reference's value of finite precision cannot tell (that
+// of asinf(2^-149) at 64 bits is 2^-149).
 func wantRangeFlags32(v *big.Float) int {
-	r := new(big.Float).SetPrec(24).Abs(v)
+	r := new(big.Float).SetPrec(24).SetMode(big.ToNearestEven).Set(v)
 	switch {
 	case r.Sign() == 0:
 		return 0
@@ -394,4 +397,27 @@ func wantRangeFlags32(v *big.Float) int {
 		return fpstatus.FPE_UNDERFLOW
 	}
 	return 0
+}
+
+// tinyBeforeRounding is whether the hardware detects tininess before rounding
+// (arm64) rather than after (amd64), which IEEE 754 leaves to the
+// implementation: whether converting to float32 the float64 (1 - 2^-30) 2^-126,
+// which rounds to 2^-126, raises underflow.
+var tinyBeforeRounding = flagsOf32(func(x float32) float32 {
+	return float32(float64(x) * volatile64(1-0x1p-30))
+}, 0x1p-126)&fpstatus.FPE_UNDERFLOW != 0
+
+// wantRangeFlags32Conv is wantRangeFlags32(v) for an inexact result whose last rounding
+// is that of a float64 approximation of v to float32, by a conversion (the C's
+// return of a double as a float) or by fmaf32. Where the hardware detects
+// tininess before rounding, that rounding raises underflow when the float64 is
+// below 2^-126, even if it rounds to 2^-126: for v in [2^-126 (1 - 2^-25),
+// 2^-126), which wantRangeFlags32 (CORE-MATH's rule, after rounding) counts as
+// not tiny. The float64 is taken as v rounded to 53 bits: the C's is within a
+// few float64 ulps of v, which decides only for v within some 2^-52 of 2^-126.
+func wantRangeFlags32Conv(v *big.Float) int {
+	if d, _ := v.Float64(); tinyBeforeRounding && math.Abs(d) < 0x1p-126 && d != 0 {
+		return fpstatus.FPE_UNDERFLOW
+	}
+	return wantRangeFlags32(v)
 }

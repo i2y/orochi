@@ -320,31 +320,7 @@ func powfWantFlags(x, y float32) int {
 			return 0
 		}
 	}
-	return powfRangeFlags32(v)
-}
-
-// powfTinyBefore is whether the hardware detects tininess before rounding
-// (arm64) rather than after (amd64), which IEEE 754 leaves to the
-// implementation: whether converting to float32 the float64 (1 - 2^-30) 2^-126,
-// which rounds to 2^-126, raises underflow.
-var powfTinyBefore = flagsOf32(func(x float32) float32 {
-	return float32(float64(x) * volatile64(1-0x1p-30))
-}, 0x1p-126)&fpstatus.FPE_UNDERFLOW != 0
-
-// powfRangeFlags32 is wantRangeFlags32(v) for the inexact result v of Powf or
-// Hypotf, whose last operation converts a float64 approximation of v to
-// float32 (float res = rr.f in cr_powf and as_powf_accurate2, c = r and
-// return t.f in cr_hypotf). Where the hardware detects tininess before
-// rounding, that conversion raises underflow when the float64 is below
-// 2^-126, even if it rounds to 2^-126: for v in [2^-126 (1 - 2^-25), 2^-126),
-// which wantRangeFlags32 (CORE-MATH's rule, after rounding) counts as not
-// tiny. The float64 is taken as v rounded to 53 bits: the C's is within a few
-// float64 ulps of v, which decides only for v within some 2^-52 of 2^-126.
-func powfRangeFlags32(v *big.Float) int {
-	if d, _ := v.Float64(); powfTinyBefore && math.Abs(d) < 0x1p-126 {
-		return fpstatus.FPE_UNDERFLOW
-	}
-	return wantRangeFlags32(v)
+	return wantRangeFlags32Conv(v)
 }
 
 func TestPowfFlags(t *testing.T) {

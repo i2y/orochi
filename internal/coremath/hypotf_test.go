@@ -169,7 +169,7 @@ func hypotfWantFlags(x, y float32) int {
 			return 0
 		}
 	}
-	return powfRangeFlags32(v)
+	return wantRangeFlags32Conv(v)
 }
 
 func TestHypotfFlags(t *testing.T) {
