@@ -40,10 +40,10 @@ func Atanf(x float32) float32 {
 			if t<<1 == 0 {
 				return x
 			}
-			res := fmaf32(-x, float32(math.Abs(float64(x))), x)
+			res := Fmaf(-x, float32(math.Abs(float64(x))), x)
 			return res
 		}
-		return fmaf32(float32(-0x1.5555555555555p-2*x), float32(x*x), x)
+		return Fmaf(float32(-0x1.5555555555555p-2*x), float32(x*x), x)
 	}
 	/* now |x| >= 0x1p-13 */
 	z := float64(x)

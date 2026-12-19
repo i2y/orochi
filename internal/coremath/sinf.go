@@ -146,7 +146,7 @@ func Sinf(x float32) float32 {
 				if ax == 0 {
 					return x
 				}
-				res := fmaf32(-x, float32(math.Abs(float64(x))), x)
+				res := Fmaf(-x, float32(math.Abs(float64(x))), x)
 				return res
 			}
 			return float32(float32(-0x1.555556p-3*x)*float32(x*x)) + x

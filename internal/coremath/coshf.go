@@ -44,7 +44,7 @@ func Coshf(x float32) float32 {
 	if ax < 0x7c000000 { // |x| < 0.125
 		if ax < 0x74000000 { // |x| < 0x1p-11
 			if ax < 0x66000000 { // |x| < 0x1p-24
-				return fmaf32(float32(math.Abs(z)), 0x1p-25, 1.0)
+				return Fmaf(float32(math.Abs(z)), 0x1p-25, 1.0)
 			}
 			return float32(float32(0.5*x)*x) + 1.0
 		}

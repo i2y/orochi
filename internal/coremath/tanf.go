@@ -101,10 +101,10 @@ func Tanf(x float32) float32 {
 	if e < 127+28 { // |x| < 2^28
 		if e < 115 { // |x| < 2^-13
 			if e < 102 { // |x| < 2^-26
-				return fmaf32(x, float32(math.Abs(float64(x))), x)
+				return Fmaf(x, float32(math.Abs(float64(x))), x)
 			}
 			x2 := float32(x * x)
-			return fmaf32(x, float32(0x1.555556p-2*x2), x)
+			return Fmaf(x, float32(0x1.555556p-2*x2), x)
 		}
 		z, i = tanf_rltl(x)
 	} else if e < 0xff {

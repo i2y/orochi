@@ -421,7 +421,7 @@ var tinyBeforeRounding = flagsOf32(func(x float32) float32 {
 
 // wantRangeFlags32Conv is wantRangeFlags32(v) for an inexact result whose last rounding
 // is that of a float64 approximation of v to float32, by a conversion (the C's
-// return of a double as a float) or by fmaf32. Where the hardware detects
+// return of a double as a float) or by Fmaf. Where the hardware detects
 // tininess before rounding, that rounding raises underflow when the float64 is
 // below 2^-126, even if it rounds to 2^-126: for v in [2^-126 (1 - 2^-25),
 // 2^-126), which wantRangeFlags32 (CORE-MATH's rule, after rounding) counts as

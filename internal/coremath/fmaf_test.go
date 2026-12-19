@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestFmaf32 checks fmaf32 against math/big on values whose sum is hard: of
+// TestFmaf32 checks Fmaf against math/big on values whose sum is hard: of
 // different exponents, cancelling, subnormal, and near the midpoints.
 func TestFmaf32(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
@@ -44,8 +44,8 @@ func TestFmaf32(t *testing.T) {
 		if v.Sign() == 0 {
 			want = float32(float64(x)*float64(y) + float64(z)) // the sign of an exact zero
 		}
-		if got := fmaf32(x, y, z); !sameFloat32(got, want) {
-			t.Fatalf("fmaf32(%x, %x, %x) = %x, want %x", x, y, z, got, want)
+		if got := Fmaf(x, y, z); !sameFloat32(got, want) {
+			t.Fatalf("Fmaf(%x, %x, %x) = %x, want %x", x, y, z, got, want)
 		}
 	}
 }
@@ -57,8 +57,8 @@ func TestFmaf32Special(t *testing.T) {
 		{inf, 2, 1, inf}, {inf, -2, 1, -inf}, {2, 3, inf, inf}, {inf, 0, 1, nan}, {inf, 1, -inf, nan},
 		{nan, 1, 1, nan}, {1, 1, nan, nan}, {math.MaxFloat32, 2, 0, inf}, {math.MaxFloat32, 2, -math.MaxFloat32, math.MaxFloat32},
 	} {
-		if got := fmaf32(c.x, c.y, c.z); !sameFloat32(got, c.want) {
-			t.Errorf("fmaf32(%v, %v, %v) = %v, want %v", c.x, c.y, c.z, got, c.want)
+		if got := Fmaf(c.x, c.y, c.z); !sameFloat32(got, c.want) {
+			t.Errorf("Fmaf(%v, %v, %v) = %v, want %v", c.x, c.y, c.z, got, c.want)
 		}
 	}
 }

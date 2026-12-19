@@ -71,7 +71,7 @@ func Asinf(x float32) float32 {
 	}
 	if ax < 0x7ec29000 { // |x| < 0x1.7d83a6p+0
 		if ax < 115<<24 { // |x| < 0x1p-12
-			return fmaf32(x, 0x1p-25, x)
+			return Fmaf(x, 0x1p-25, x)
 		}
 		b := &asinf_b
 		z := xs

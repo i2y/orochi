@@ -38,37 +38,15 @@ func npy_tan(x float64) float64     { return coremath.Tan(x) }
 func npy_atan(x float64) float64    { return coremath.Atan(x) }
 func npy_asin(x float64) float64    { return coremath.Asin(x) }
 
-func npy_logf(x float32) float32    { return float32(math.Log(float64(x))) }
-func npy_expf(x float32) float32    { return float32(math.Exp(float64(x))) }
-func npy_log1pf(x float32) float32  { return float32(math.Log1p(float64(x))) }
-func npy_powf(x, y float32) float32 { return float32(math.Pow(float64(x), float64(y))) }
+func npy_logf(x float32) float32    { return coremath.Logf(x) }
+func npy_expf(x float32) float32    { return coremath.Expf(x) }
+func npy_log1pf(x float32) float32  { return coremath.Log1pf(x) }
+func npy_powf(x, y float32) float32 { return coremath.Powf(x, y) }
 func npy_sqrtf(x float32) float32   { return float32(math.Sqrt(float64(x))) }
 
 func npy_isnan(x float64) bool { return math.IsNaN(x) }
 
-// fma32 is C's fmaf: x*y + z with one rounding, to float32. Go's math.FMA is for
-// float64 only. The product of two float32s is exact in float64 (24 + 24 bits), so the
-// sum p + z is the only rounding; it is made in round-to-odd (the float64 nearest the
-// exact sum, moved by one unit toward it when it is inexact and even), and float64's 53
-// bits are more than the 24 + 2 that make its rounding to float32 the correct one. It is
-// used only where clang contracts a float32 multiplication into an addition or
-// subtraction in the C source.
-func fma32(x, y, z float32) float32 {
-	p := float64(x) * float64(y) // exact
-	s := p + float64(z)
-	if s == 0 || math.IsInf(s, 0) || math.IsNaN(s) {
-		return float32(s) // exact, or an infinity or NaN as IEEE 754's fma gives it
-	}
-	// The error of the sum (TwoSum): the exact p + z is s + e.
-	b := s - p
-	e := (p - (s - b)) + (float64(z) - b)
-	if bits := math.Float64bits(s); e != 0 && bits&1 == 0 {
-		if (e > 0) == (s > 0) {
-			bits++ // away from zero
-		} else {
-			bits--
-		}
-		s = math.Float64frombits(bits)
-	}
-	return float32(s)
-}
+// fma32 is C's fmaf: internal/coremath's Fmaf (Go's math.FMA is for float64
+// only). It is used only where clang contracts a float32 multiplication into an
+// addition or subtraction in the C source.
+func fma32(x, y, z float32) float32 { return coremath.Fmaf(x, y, z) }

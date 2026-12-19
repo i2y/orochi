@@ -94,7 +94,7 @@ func Atanhf(x float32) float32 {
 			if ax == 0 {
 				return x // x = +-0
 			}
-			return fmaf32(x, 0x1p-25, x) // |x| < 0.000352112(0x1.713744p-12)
+			return Fmaf(x, 0x1p-25, x) // |x| < 0.000352112(0x1.713744p-12)
 		}
 		// |x| < 0x1.3p-5
 		c := &atanhf_c1

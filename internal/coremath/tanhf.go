@@ -37,10 +37,10 @@ func Tanhf(x float32) float32 {
 			if ux<<1 == 0 {
 				return x
 			}
-			return fmaf32(-x, float32(math.Abs(z)), x)
+			return Fmaf(-x, float32(math.Abs(z)), x)
 		}
 		x2 := float32(x * x)
-		return fmaf32(x, float32(-0x1.555556p-2*x2), x)
+		return Fmaf(x, float32(-0x1.555556p-2*x2), x)
 	}
 	if ux<<1 > 0x41102cb3<<1 {
 		sign := ux & (1 << 31)

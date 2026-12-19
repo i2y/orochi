@@ -97,7 +97,7 @@ func Asinhf(x float32) float32 {
 			if t == 0 {
 				return x
 			}
-			return fmaf32(x, -0x1p-25, x)
+			return Fmaf(x, -0x1p-25, x)
 		}
 		c := &asinhf_c1
 		x2 := float64(xs * xs)

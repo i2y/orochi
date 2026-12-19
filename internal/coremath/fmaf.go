@@ -2,8 +2,8 @@ package coremath
 
 import "math"
 
-// fmaf32 is __builtin_fmaf: x*y + z with one rounding to float32, and the
-// flags that the hardware's fused multiply-add raises (overflow, underflow and
+// Fmaf is C's fmaf (__builtin_fmaf of the C files): x*y + z with one rounding
+// to float32, and the flags that the hardware's fused multiply-add raises (overflow, underflow and
 // invalid). Go has no float32 fused multiply-add, and the float64 one gives a
 // double rounding, so it does as follows: x*y is exact in float64 (48 bits),
 // the sum is exact as a pair (s, e) of float64s (two-sum), s is made odd when
@@ -15,7 +15,7 @@ import "math"
 // It is for finite x, y and z: an infinity or a NaN goes through the
 // operations of float64, whose results are those of float32 (a NaN is NaN, an
 // invalid operation is invalid).
-func fmaf32(x, y, z float32) float32 {
+func Fmaf(x, y, z float32) float32 {
 	p := float64(float64(x) * float64(y)) // exact
 	s := p + float64(z)
 	if math.IsInf(s, 0) || math.IsNaN(s) {

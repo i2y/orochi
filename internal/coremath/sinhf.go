@@ -46,7 +46,7 @@ func Sinhf(x float32) float32 {
 	if ux < 0x7c000000 { // |x| < 0.125
 		if ux <= 0x74250bfe { // |x| <= 0x1.250bfep-11
 			if ux < 0x66000000 { // |x| < 0x1p-24
-				return fmaf32(x, float32(math.Abs(z)), x)
+				return Fmaf(x, float32(math.Abs(z)), x)
 			}
 			if ux == 0x74250bfe {
 				sgn := float32(math.Copysign(1, z))

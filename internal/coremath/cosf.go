@@ -146,7 +146,7 @@ func Cosf(x float32) float32 {
 			   for all rounding modes. However, __builtin_fmaf (x/2, -x, 1.0f)
 			   would raise a spurious underflow for x/2, which the following
 			   formula avoids. */
-			return float32(0.5 * fmaf32(x, -x, 2.0))
+			return float32(0.5 * Fmaf(x, -x, 2.0))
 		}
 		return cosf_as_cosf_big(x) // |x| > 0x1p+26
 	}

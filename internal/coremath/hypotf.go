@@ -44,7 +44,7 @@ func Hypotf(x, y float32) float32 {
 		// yd < 0x1.fffffep127*0x1.fffffep-13=0x1.fffffc000002p+115,
 		// thus sqrt(xd^2+yd^2) < 0x1.fffffefffffcdp+127 < 2^128,
 		// thus for rounding towards zero or downwards, overflow cannot happen.
-		c = fmaf32(0x1p-13, ay, at)
+		c = Fmaf(0x1p-13, ay, at)
 		return c
 	}
 	r := math.Sqrt(r2)

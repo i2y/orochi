@@ -45,7 +45,7 @@ func Expm1f(x float32) float32 {
 			if ax == 0x0 {
 				return x // x = +-0
 			}
-			res := fmaf32(float32(math.Abs(float64(x))), 0x1p-25, x)
+			res := Fmaf(float32(math.Abs(float64(x))), 0x1p-25, x)
 			return res
 		}
 		expm1f_b := [...]float64{

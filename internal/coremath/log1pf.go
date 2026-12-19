@@ -73,7 +73,7 @@ func Log1pf(x float32) float32 {
 			if ax == 0 {
 				return x
 			}
-			res := fmaf32(x, -x, x)
+			res := Fmaf(x, -x, x)
 			return res
 		}
 		z2 := float64(z * z)
