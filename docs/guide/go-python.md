@@ -19,6 +19,7 @@ flowchart LR
 | `Thread` | Your handle while you hold the interpreter's lock, inside `Interpreter.Run`. All operations on objects are methods of `Thread`. |
 | `Object` | A Python object. Go's garbage collector frees it; there is nothing to release. |
 | `Module` | A module of Go functions and values that Python code imports. |
+| `Class` | A Python type whose objects are your Go values, which Python code reaches only through the attributes and methods you declare. |
 
 `Interpreter.Exec`, `Eval`, `Import`, `RunFile` and `RunModule` are shortcuts for one operation each. Use `Run` when you need several steps or want to work with the objects:
 
@@ -48,6 +49,8 @@ err := interp.Run(ctx, func(t *orochi.Thread) error {
 | `nil` | `None` |
 
 For single values there are direct methods, such as `t.Int(obj)`, `t.Float(obj)`, `t.String(obj)` and `t.NewStr("...")`. `t.Repr(obj)` and `t.Str(obj)` give the text that `repr()` and `str()` would.
+
+Conversion copies. A struct becomes a new `dict`, so a change that Python code makes to the dict does not change your struct until you convert it back. To give Python code the Go value itself, use a [`Class`](#go-values-as-python-objects).
 
 ## Calling Python from Go
 
@@ -144,6 +147,103 @@ fetch := orochi.Func("fetch", func(t *orochi.Thread, args orochi.Args) (orochi.O
 ```
 
 Do not touch Python objects inside the function given to `Detach`.
+
+## Go values as Python objects
+
+A `Class` is a Python type whose objects refer to your Go values, without copying them. Python code reaches a value only through the attributes and methods that the class declares, and every change it makes goes straight to your Go value. Use it when Python code works on Go data, such as a metric that a plugin transforms.
+
+Declare the class once, in a package variable:
+
+```go
+type point struct{ X, Y float64 }
+
+var pointClass = orochi.NewClass(orochi.ClassDef[*point]{
+	Name: "Point",
+	Attrs: map[string]orochi.Attr[*point]{
+		"x": {
+			Get: func(t *orochi.Thread, p *point) (orochi.Object, error) { return t.FromGo(p.X) },
+			Set: func(t *orochi.Thread, p *point, v orochi.Object) error {
+				x, err := t.Float(v)
+				if err != nil {
+					return err
+				}
+				p.X = x
+				return nil
+			},
+		},
+		// No Set: read-only.
+		"y": {Get: func(t *orochi.Thread, p *point) (orochi.Object, error) { return t.FromGo(p.Y) }},
+	},
+	Methods: map[string]orochi.Method[*point]{
+		"norm": func(t *orochi.Thread, p *point, args orochi.Args) (orochi.Object, error) {
+			return t.FromGo(math.Hypot(p.X, p.Y))
+		},
+	},
+})
+```
+
+Then give Python code a value with `Bind`, inside a `Run`:
+
+```go
+pt := &point{X: 3, Y: 4}
+err := interp.Run(ctx, func(t *orochi.Thread) error {
+	move, err := t.Eval("move") // a Python function
+	if err != nil {
+		return err
+	}
+	obj, err := pointClass.Bind(t, pt)
+	if err != nil {
+		return err
+	}
+	_, err = t.Call(move, obj)
+	return err
+})
+// pt.X is now 4.
+```
+
+```python
+def move(p):
+    p.x += 1          # sets pt.X through Set
+    print(p.norm())   # 5.656854249492381
+```
+
+`p.y = 0` would raise `AttributeError`, because `y` has no `Set`. To let Python code name the type, for `isinstance` for example, put the class in a host module: `orochi.NewModule("geo", orochi.Members{"Point": pointClass})`.
+
+### When a binding ends
+
+A binding ends when the `Run` that made it returns, or earlier, at `pointClass.Release(t, obj)`.
+
+After that, Python code that kept the object, in a global, a closure or a thread, gets `ReferenceError` when it uses it, as with a dead `weakref.proxy`. So Python code cannot reach your Go value after you are done with it. While the binding lasts, `pointClass.Value(t, obj)` gives the Go value back.
+
+Some bindings end at other times:
+
+- **Views:** a value bound inside a function of the class belongs to the object whose function bound it. An example is a `tags` attribute whose `Get` binds a view of the same metric. The view ends when that object's binding ends.
+- **Python threads:** a value bound in a host function that a Python thread calls ends when that thread ends.
+- **Executor:** a value bound during an `Execute` of an `Executor` ends at the end of the `Execute`.
+
+### Mappings
+
+With `ClassDef.Mapping`, objects behave like a `dict`: `m[key]`, `key in m`, `len(m)`, iteration, and the methods of `collections.abc.Mapping` (`get`, `keys`, `items`, `values`). When you give both `Set` and `Delete`, they also have the methods of `MutableMapping` (`pop`, `update`, `setdefault` and the rest).
+
+### What Python code can do with it
+
+Python code can do only what you declare, and that holds for sandboxed code too:
+- the objects have no `__dict__`;
+- the type cannot be subclassed;
+- copy and pickle refuse the objects;
+- Python code cannot make objects unless the class has `New`.
+
+Your functions run with the interpreter's lock held, sometimes on the goroutine of a Python thread. So do not change a bound value from another goroutine. Change it in a `Run`, in a host function, or after the binding ends.
+
+### Speed
+
+Binding costs much less than copying. Take a metric whose `tags` and `fields` attributes are views that `Get` binds, and a Python function that computes one field from two others and lowercases one tag:
+
+- In one `Run`, binding the metric, calling the function and releasing the metric takes 0.40 µs and 15 allocations.
+- Converting the metric to a `dict` with `FromGo`, the same call, and converting the result back with `ToGo` take 2.39 µs and 84 allocations.
+- With a `Run` of its own for each metric, binding and calling take 2.20 µs, most of it the cost of the `Run`. So bind the values of a batch in one `Run`.
+
+These are `BenchmarkClassBind`, `BenchmarkClassConvert` and `BenchmarkClassBindRun` in `class_test.go`, on an Apple M4 Max with Go 1.27.0.
 
 ## Output and input
 

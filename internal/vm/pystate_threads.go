@@ -681,6 +681,10 @@ func PyThreadState_Clear(tstate *ThreadState) {
 
 	/* Don't clear tstate->pyframe: it is a borrowed reference */
 
+	// orochi: the host's bindings on the thread state end with it: at the
+	// end of the Run that made it, or of its Python thread (hosttype.go).
+	PyThreadState_EndHostScope(tstate)
+
 	tstate.threadingLocalKey = NULL
 	// orochi: the thread state holds the only reference to its sentinel
 	// (see the comment on thread-local objects in threadmodule.go), so

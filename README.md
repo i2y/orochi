@@ -185,7 +185,10 @@ traceback.
 
 `Object` is a handle to a Python object. It is garbage collected, so it has no
 `Close`. `Thread.FromGo` and `Thread.ToGo` convert between Go values (numbers,
-strings, slices, maps, structs) and Python objects.
+strings, slices, maps, structs) and Python objects. `orochi.NewClass` declares
+a Python type whose objects are Go values themselves, without a copy: Python
+code reaches them only through the attributes, methods and mapping that the
+class declares, and only until the Run that bound them returns.
 
 ### Host modules
 

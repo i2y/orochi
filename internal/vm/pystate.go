@@ -517,6 +517,12 @@ type ThreadState struct {
 	// sandboxSQLite is the last refusal of the SQLite authorizer of a
 	// sandbox on this thread (sqlite3sandbox.go).
 	sandboxSQLite sandboxSQLiteDenial
+
+	// hostScope is the scope of the bindings of host instances that the
+	// host made on this thread state (hosttype.go), or nil until the first
+	// one: PyThreadState_HostScope makes it, and PyThreadState_Clear and
+	// PyThreadState_EndHostScope end it.
+	hostScope *HostScope
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

@@ -1,0 +1,790 @@
+package orochi
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// A Class is a Python type whose instances refer to Go values of type T,
+// without converting them: Python code reaches the value only through what
+// the class declares. Make one with NewClass, and instances with Bind.
+//
+// A binding ends when the Run that made it returns, or at Release. A
+// binding made in a Python thread (by a host function that a thread
+// started by Python code calls) ends when that thread ends, and one made in
+// an Execute of an Executor at the end of the Execute, after the Execute has
+// described its exception and flushed its output. After its end, every
+// use of the instance by Python code that would reach the Go value raises
+// ReferenceError, as a dead weak proxy does; Value reports false and
+// Release does nothing. The end does not drop the instance's reference to
+// the value, which Release does.
+//
+// A Bind with the Thread of a function of a class (an attribute's Get or
+// Set, a method, a function of the Mapping, or Repr) binds the new instance
+// to the instance whose function it is, its parent: an attribute's Get that
+// binds a view of the value, say, binds the view to the instance that it
+// came from. The binding of such a child ends when its parent's ends, for
+// any of the parent's reasons (the end of the parent's scope, its Release,
+// or the end of its own parent's binding), and at its own Release, which
+// ends neither its parent nor the other children. So a Python thread that
+// gets a view cannot keep it bound after the end of the instance that it
+// came from. A child refers to its parent, which stays in memory while the
+// child does. A Bind in New, where there is no instance yet, binds in the
+// scope of the thread of the call, and so does a Bind in a host function,
+// even one that Python code calls from inside a function of a class.
+//
+// The functions of the class run with the GIL held, on the goroutine of the
+// Python thread that uses the instance, which may not be the goroutine of
+// the Run that bound it. The Go code of the host must not change the value
+// without the GIL while it is bound: it changes it with a Thread of the
+// interpreter (in a Run or a host function), or after the binding's end.
+//
+// What Python code sees is what the class declares. The type's dict holds
+// the attributes (getset descriptors) and the methods (method descriptors),
+// in name order, __module__ and __doc__, __new__ only with New and
+// __repr__ only with Repr; a mapping class adds its slots, __hash__ (None)
+// and the mixin methods of collections.abc.Mapping, or of MutableMapping
+// when Set and Delete are both set, as collections.abc has them when the
+// interpreter makes the type, and is a virtual subclass of that ABC.
+// The instances have no __dict__ and no weak references. The type cannot
+// be subclassed, is immutable (so __class__ assignment is refused), and
+// cannot be instantiated by Python code without New. gc.get_referents of an
+// instance gives its type alone. copy and pickle refuse instances with
+// TypeError, as CPython refuses objects of C types that do not support
+// pickling; as for those (re.Match, say), pickle protocols 0 and 1 write an
+// instance of a class without New as a reference to the class alone, which
+// loading refuses.
+//
+// Each interpreter that uses a Class gets its own type for it at the first
+// use: Bind, Type, or the import of a host module that has the class as a
+// member. Interpreters may use one Class at once. Like a Module, a Class is
+// meant to be made once, in a package variable say: each one takes a slot
+// in every interpreter that uses classes.
+type Class[T any] struct {
+	def     ClassDef[T]
+	attrs   []string // the names of def.Attrs, sorted
+	methods []string // the names of def.Methods, sorted
+	// id is the index of the class's type in each interpreter
+	// (classTypes).
+	id int
+	// layout is the layout of the instances, an instance[T], in every
+	// type of the class. Its host data is the class (vm.HostTypeData).
+	layout *vm.Layout
+}
+
+// ClassDef declares a Class.
+type ClassDef[T any] struct {
+	Name   string // __name__ and __qualname__; required
+	Module string // __module__; the module that has the class as a member, if empty
+	Doc    string
+
+	Attrs   map[string]Attr[T]   // attributes
+	Methods map[string]Method[T] // methods
+	Mapping *Mapping[T]          // if set, instances are mappings
+
+	// New, if set, lets Python code make instances: Name(args...). The new
+	// value is bound in the scope of the thread of the call, as a Bind in
+	// New binds: New does not chain (see Class).
+	New func(t *Thread, args Args) (T, error)
+	// Repr, if set, is repr() of an instance.
+	Repr func(t *Thread, v T) (string, error)
+}
+
+// Attr is an attribute of the instances of a Class: a getset descriptor.
+// Without Set it is read-only, and del raises AttributeError either way.
+type Attr[T any] struct {
+	Get func(t *Thread, v T) (Object, error)
+	Set func(t *Thread, v T, value Object) error // nil: read-only
+	Doc string
+}
+
+// Method is a method of the instances of a Class: a method descriptor whose
+// arguments come as a host function's do.
+type Method[T any] func(t *Thread, v T, args Args) (Object, error)
+
+// Mapping makes the instances of a Class mappings. A missing key (found
+// false) raises KeyError(key); assignment without Set, and del without
+// Delete, raise TypeError, as for a mappingproxy. "in" calls Get. An
+// iterator goes over a snapshot of Keys that iter() takes, and raises
+// RuntimeError when Len changes from the snapshot's length, as a dict's
+// iterator does when the dict changes size.
+type Mapping[T any] struct {
+	Get    func(t *Thread, v T, key Object) (value Object, found bool, err error) // required
+	Len    func(t *Thread, v T) (int, error)                                      // required
+	Keys   func(t *Thread, v T) ([]Object, error)                                 // required: the keys, in order
+	Set    func(t *Thread, v T, key, value Object) error                          // nil: read-only
+	Delete func(t *Thread, v T, key Object) (found bool, err error)               // nil: no del
+}
+
+// instance is the struct of an instance of a Class[T]: one allocation for
+// Bind, of the root of a tree of chained instances too.
+type instance[T any] struct {
+	vm.Object
+	value T
+	binding
+	// tree is the record of the instance's tree when the instance is its
+	// root (binding.root is then &tree), unused otherwise.
+	tree rootBinding
+}
+
+// rootBinding is the record that the instances of a tree share: the root,
+// which a Bind outside the functions of a class bound in the host scope of
+// a thread state, and the instances chained to it, each of which a Bind in
+// a function of its parent's class bound (see Class.Bind).
+type rootBinding struct {
+	// scope is the scope of the root's binding.
+	scope *vm.HostScope
+	// gen counts the Releases in the tree: a check's cache holds within
+	// one gen. Another tree's Release leaves it alone.
+	gen uint64
+}
+
+// binding is the binding of an instance. Its fields, and those of its
+// tree's record, are read and written only with the GIL of the
+// interpreter held, as every use of an instance is, so they are plain
+// fields.
+type binding struct {
+	// root is the record of the instance's tree, nil when the instance
+	// was never bound.
+	root *rootBinding
+	// parent is the binding of the instance's parent: nil for a root, and
+	// after the end of the binding is known (released).
+	parent *binding
+	// cacheGen and cacheAlive are what the last check found of the
+	// parent's binding (whether it has not ended), which holds while
+	// cacheGen is root.gen.
+	cacheGen   uint64
+	cacheAlive bool
+	// released is set by Release, and by a check that finds the binding
+	// ended, after which every check is O(1).
+	released bool
+}
+
+// countParentHops makes parentHops count the looks at the binding of a
+// parent: one at the Bind of a child, and one for each step up of a check.
+// For the tests of the cost of a chain.
+var (
+	countParentHops atomic.Bool
+	parentHops      atomic.Int64
+)
+
+func parentHop() {
+	if countParentHops.Load() {
+		parentHops.Add(1)
+	}
+}
+
+// bindRoot binds b, the binding of an instance whose tree record is tree,
+// as the root of its tree, in the host scope of ts.
+func (b *binding) bindRoot(tree *rootBinding, ts *vm.ThreadState) {
+	tree.scope = vm.PyThreadState_HostScope(ts)
+	b.root = tree
+}
+
+// bindChild binds b to parent, in parent's tree. It does not take the
+// parent for bound: Python code that the parent's function called may have
+// released it, and then b is born ended.
+func (b *binding) bindChild(parent *binding) {
+	b.root, b.parent = parent.root, parent
+	parentHop()
+	alive := parent.bound()
+	b.cacheGen, b.cacheAlive = b.root.gen, alive
+	if !alive {
+		b.released, b.parent = true, nil
+	}
+}
+
+// release ends the binding b, and the bindings below it: the next check of
+// each instance of the tree looks at its parent again.
+func (b *binding) release() {
+	b.released, b.parent = true, nil
+	b.root.gen++
+}
+
+// bound reports whether the binding b has not ended: the instance was
+// bound and not released, the scope of its tree has not ended, and its
+// parent, if it has one, is bound. A check is O(1), but the first check of
+// a child after a Release in its tree: it goes up to the first instance
+// whose answer is known (a released one, the root, or one that a check
+// found bound since that Release), and gives that answer to the instances
+// on the way, so that each instance goes up once for each Release. It goes
+// up in a loop, which a chain of any length cannot overflow.
+func (b *binding) bound() bool {
+	r := b.root
+	if r == nil || b.released || r.scope.Ended() {
+		return false
+	}
+	if b.parent == nil {
+		return true
+	}
+	if b.cacheGen == r.gen {
+		return b.cacheAlive
+	}
+	alive := true
+	end := b.parent
+	for {
+		parentHop()
+		if end.released {
+			alive = false
+			break
+		}
+		if end.parent == nil {
+			// The root, which is bound: its scope has not ended.
+			break
+		}
+		if end.cacheGen == r.gen {
+			alive = end.cacheAlive
+			break
+		}
+		end = end.parent
+	}
+	for x := b; x != end; {
+		next := x.parent
+		x.cacheGen, x.cacheAlive = r.gen, alive
+		if !alive {
+			x.released, x.parent = true, nil
+		}
+		x = next
+	}
+	return alive
+}
+
+// classCount numbers the classes (Class.id).
+var classCount atomic.Int64
+
+// classTypes are the types of the classes in an interpreter, by Class.id.
+type classTypes struct{ types []*vm.TypeObject }
+
+// classTypesSlot holds the classTypes of each interpreter, so that a
+// subinterpreter has types of its own.
+var classTypesSlot = vm.NewInterpSlot[classTypes]()
+
+// NewClass makes a Class from def. It panics on an invalid def, as
+// NewModule and Func do: a Name that is not a Python identifier; an
+// attribute or method name that is not one, or that is a special name
+// (__x__), which the class's own slots take; a name that is both an
+// attribute and a method; an attribute without Get or a nil method; a
+// Mapping without Get, Len or Keys. NewClass copies the maps.
+func NewClass[T any](def ClassDef[T]) *Class[T] {
+	if !isIdentifier(def.Name) {
+		panic(fmt.Sprintf("orochi: NewClass name %q is not a Python identifier", def.Name))
+	}
+	c := &Class[T]{def: def}
+	c.def.Attrs = make(map[string]Attr[T], len(def.Attrs))
+	for name, a := range def.Attrs {
+		checkClassMember(def.Name, "attribute", name)
+		if a.Get == nil {
+			panic(fmt.Sprintf("orochi: NewClass %s: attribute %s has no Get", def.Name, name))
+		}
+		c.def.Attrs[name] = a
+		c.attrs = append(c.attrs, name)
+	}
+	c.def.Methods = make(map[string]Method[T], len(def.Methods))
+	for name, m := range def.Methods {
+		checkClassMember(def.Name, "method", name)
+		if m == nil {
+			panic(fmt.Sprintf("orochi: NewClass %s: method %s is nil", def.Name, name))
+		}
+		if _, ok := def.Attrs[name]; ok {
+			panic(fmt.Sprintf("orochi: NewClass %s: %s is both an attribute and a method", def.Name, name))
+		}
+		c.def.Methods[name] = m
+		c.methods = append(c.methods, name)
+	}
+	sort.Strings(c.attrs)
+	sort.Strings(c.methods)
+	if def.Mapping != nil {
+		m := *def.Mapping
+		if m.Get == nil || m.Len == nil || m.Keys == nil {
+			panic(fmt.Sprintf("orochi: NewClass %s: a Mapping needs Get, Len and Keys", def.Name))
+		}
+		c.def.Mapping = &m
+	}
+	c.id = int(classCount.Add(1) - 1)
+	c.layout = vm.NewHostLayout[instance[T]](c)
+	return c
+}
+
+func checkClassMember(class, what, name string) {
+	if !isIdentifier(name) {
+		panic(fmt.Sprintf("orochi: NewClass %s: %s name %q is not a Python identifier", class, what, name))
+	}
+	if len(name) > 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
+		panic(fmt.Sprintf("orochi: NewClass %s: %s name %s is a special name, which the class's slots take", class, what, name))
+	}
+}
+
+// Bind returns a new instance of c that refers to v. With the Thread of a
+// Run or of a host function, it binds the instance in the scope of t:
+// until the Run of t returns (or the Python thread of t ends, or the
+// Execute of t), or until Release. With the Thread of a function of a
+// class, but New, it chains: it binds the instance to the instance whose
+// function it is, until the end of that instance's binding, or until
+// Release (see Class). It makes c's type in t's interpreter on the first
+// use.
+func (c *Class[T]) Bind(t *Thread, v T) (Object, error) {
+	t.check()
+	if c == nil {
+		return Object{}, fmt.Errorf("orochi: Bind of a nil Class")
+	}
+	typ, err := c.typeOf(t)
+	if err != nil {
+		return Object{}, err
+	}
+	return t.wrap(c.bind(t.ts, typ, v, t.bindParent)), nil
+}
+
+// bind returns a new instance of typ, a type of c, that refers to v: bound
+// to parent when parent is not nil, else in the host scope of ts.
+func (c *Class[T]) bind(ts *vm.ThreadState, typ *vm.TypeObject, v T, parent *binding) vm.Value {
+	inst := &instance[T]{value: v}
+	inst.ObType = typ
+	if parent != nil {
+		inst.bindChild(parent)
+	} else {
+		inst.bindRoot(&inst.tree, ts)
+	}
+	return vm.ValueOf(inst)
+}
+
+// Release ends the binding of obj, an instance of c, and those of the
+// instances chained to it, and drops obj's reference to the Go value:
+// Python code that uses obj, or an instance chained to it, then gets
+// ReferenceError. It does not end the binding of obj's parent, nor those
+// of the other children of the parent. After the end of the binding,
+// Release does nothing. It returns an error when obj is not an instance of
+// c.
+func (c *Class[T]) Release(t *Thread, obj Object) error {
+	t.check()
+	if c == nil {
+		return fmt.Errorf("orochi: Release of a nil Class")
+	}
+	if err := t.checkObject(obj); err != nil {
+		return err
+	}
+	inst := c.of(obj.value)
+	if inst == nil {
+		return fmt.Errorf("orochi: Release of an object that is not a %s instance", c.def.Name)
+	}
+	if !inst.bound() {
+		return nil
+	}
+	var zero T
+	inst.value = zero
+	inst.release()
+	return nil
+}
+
+// Value returns the Go value of obj, and true, when obj is an instance of c
+// whose binding has not ended; otherwise the zero T and false.
+func (c *Class[T]) Value(t *Thread, obj Object) (T, bool) {
+	t.check()
+	var zero T
+	if t.checkObject(obj) != nil {
+		return zero, false
+	}
+	inst := c.live(obj.value)
+	if inst == nil {
+		return zero, false
+	}
+	return inst.value, true
+}
+
+// Type returns the type of c in the interpreter of t, which it makes on the
+// first use, for isinstance and the like.
+func (c *Class[T]) Type(t *Thread) (Object, error) {
+	t.check()
+	if c == nil {
+		return Object{}, fmt.Errorf("orochi: Type of a nil Class")
+	}
+	typ, err := c.typeOf(t)
+	if err != nil {
+		return Object{}, err
+	}
+	return t.wrap(vm.TypeValue(typ)), nil
+}
+
+// memberType is the value of c as a member of a host module: its type in
+// the interpreter of t.
+func (c *Class[T]) memberType(t *Thread) (vm.Value, error) {
+	if c == nil {
+		return vm.NULL, fmt.Errorf("nil class")
+	}
+	typ, err := c.typeOf(t)
+	if err != nil {
+		return vm.NULL, err
+	}
+	return vm.TypeValue(typ), nil
+}
+
+// classMember is a *Class[T] as a member of a host module (Members).
+type classMember interface {
+	memberType(t *Thread) (vm.Value, error)
+}
+
+// of returns obj as an instance of c's types, or nil when obj is not one.
+// The class check: obj's type must be one that c made, which the type says
+// without a look at obj's struct; only then is obj an instance[T]. A zero
+// instance, which c did not bind, has no binding: bound is false.
+func (c *Class[T]) of(obj vm.Value) *instance[T] {
+	if obj.IsNULL() {
+		return nil
+	}
+	if k, ok := vm.HostTypeData(vm.Py_TYPE(obj)).(*Class[T]); !ok || k != c {
+		return nil
+	}
+	return vm.ObjectOf[instance[T]](obj)
+}
+
+// live returns obj as a bound instance of c, or nil when it is not one: it
+// is not an instance of c's types (the class check), or c did not bind it
+// or its binding has ended (the binding check). Every function of the type
+// calls it before it calls the class's.
+func (c *Class[T]) live(obj vm.Value) *instance[T] {
+	inst := c.of(obj)
+	if inst == nil || !inst.bound() {
+		return nil
+	}
+	return inst
+}
+
+// typeOf returns c's type in the interpreter of t, which it makes on the
+// first use.
+func (c *Class[T]) typeOf(t *Thread) (*vm.TypeObject, error) {
+	ts := t.ts
+	if ct := classTypesSlot.Get(ts); ct != nil && c.id < len(ct.types) {
+		if typ := ct.types[c.id]; typ != nil {
+			return typ, nil
+		}
+	}
+	typ := vm.PyType_FromHostSpec(ts, c.spec(t.interp))
+	if typ == nil {
+		return nil, t.pyError()
+	}
+	ct := classTypesSlot.Get(ts)
+	if ct == nil {
+		ct = &classTypes{}
+		classTypesSlot.Set(ts, ct)
+	}
+	if c.id >= len(ct.types) {
+		ct.types = append(ct.types, make([]*vm.TypeObject, c.id+1-len(ct.types))...)
+	}
+	if prev := ct.types[c.id]; prev != nil {
+		// The Python code that the making of typ ran (the registration
+		// with collections.abc) made one first.
+		return prev, nil
+	}
+	ct.types[c.id] = typ
+	return typ, nil
+}
+
+// moduleName returns the __module__ of c's types in i: ClassDef.Module,
+// else the name of the first host module of i that has c as a member, else
+// "builtins".
+func (c *Class[T]) moduleName(i *Interpreter) string {
+	if c.def.Module != "" {
+		return c.def.Module
+	}
+	for _, m := range i.modules {
+		for _, x := range m.members {
+			if k, ok := x.(*Class[T]); ok && k == c {
+				return m.name
+			}
+		}
+	}
+	return "builtins"
+}
+
+// callbackThread returns the Thread of a call of a function of a class on
+// ts: of the instance whose binding is parent, which a Bind with the Thread
+// chains to, or of no instance (New) when parent is nil. The caller stores
+// false in its active when the call returns.
+func (i *Interpreter) callbackThread(ts *vm.ThreadState, parent *binding) *Thread {
+	t := &Thread{interp: i, ts: ts, bindParent: parent}
+	t.active.Store(true)
+	return t
+}
+
+// callbackResult returns the value of obj, what a function of a class
+// returned, or NULL with RuntimeError raised when obj is invalid or of
+// another interpreter.
+func (t *Thread) callbackResult(obj Object, what string) vm.Value {
+	if !obj.valid() {
+		t.setException(t.interp.runtimeError, what+" returned an invalid object without an error")
+		return vm.NULL
+	}
+	if obj.owner != nil && obj.owner != t.interp {
+		t.setException(t.interp.runtimeError, what+" returned an object of another interpreter")
+		return vm.NULL
+	}
+	return obj.value
+}
+
+// spec returns the spec of c's type in i: the descriptors and slots, each
+// of which checks its instance (live) before it calls the class's function
+// with a Thread of the call.
+func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
+	module := c.moduleName(i)
+	tpName := c.def.Name
+	if module != "builtins" {
+		tpName = module + "." + c.def.Name
+	}
+	unbound := fmt.Sprintf("'%s' object is no longer bound to a Go value", tpName)
+	raiseUnbound := func(ts *vm.ThreadState) { vm.PyErr_SetString(ts, vm.PyExc_ReferenceError, unbound) }
+	spec := &vm.HostTypeSpec{
+		Name:      c.def.Name,
+		Module:    module,
+		Doc:       c.def.Doc,
+		Basicsize: int(unsafe.Sizeof(instance[T]{})),
+		Layout:    c.layout,
+	}
+
+	for _, name := range c.attrs {
+		a := c.def.Attrs[name]
+		get, set := a.Get, a.Set
+		getWhat, setWhat := tpName+"."+name+" getter", tpName+"."+name+" setter"
+		def := vm.PyGetSetDef{Name: name, Doc: a.Doc}
+		def.Get = func(ts *vm.ThreadState, obj vm.Value, _ any) vm.Value {
+			inst := c.live(obj)
+			if inst == nil {
+				raiseUnbound(ts)
+				return vm.NULL
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			res, err := get(t, inst.value)
+			if err != nil {
+				t.raiseHostError(err, getWhat)
+				return vm.NULL
+			}
+			return t.callbackResult(res, getWhat)
+		}
+		if set != nil {
+			deleted := fmt.Sprintf("cannot delete attribute '%s' of '%s' objects", name, tpName)
+			def.Set = func(ts *vm.ThreadState, obj, value vm.Value, _ any) int {
+				inst := c.live(obj)
+				if inst == nil {
+					raiseUnbound(ts)
+					return -1
+				}
+				if value.IsNULL() {
+					vm.PyErr_SetString(ts, vm.PyExc_AttributeError, deleted)
+					return -1
+				}
+				t := i.callbackThread(ts, &inst.binding)
+				defer t.active.Store(false)
+				if err := set(t, inst.value, t.wrap(value)); err != nil {
+					t.raiseHostError(err, setWhat)
+					return -1
+				}
+				return 0
+			}
+		}
+		spec.Getset = append(spec.Getset, def)
+	}
+
+	for _, name := range c.methods {
+		m := c.def.Methods[name]
+		what := tpName + "." + name
+		spec.Methods = append(spec.Methods, vm.PyMethodDef{
+			MlName:  name,
+			MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS,
+			MlDoc:   name + "(...)\n\nHost method implemented in Go.",
+			MlMeth: vm.MethFastcallKw(func(ts *vm.ThreadState, self vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
+				inst := c.live(self)
+				if inst == nil {
+					raiseUnbound(ts)
+					return vm.NULL
+				}
+				t := i.callbackThread(ts, &inst.binding)
+				defer t.active.Store(false)
+				res, err := m(t, inst.value, Args{thread: t, values: args, kwnames: kwnames})
+				if err != nil {
+					t.raiseHostError(err, what)
+					return vm.NULL
+				}
+				return t.callbackResult(res, what)
+			}),
+		})
+	}
+
+	if m := c.def.Mapping; m != nil {
+		spec.Mapping = c.mappingSpec(i, m, tpName, raiseUnbound)
+	}
+
+	if repr := c.def.Repr; repr != nil {
+		what := tpName + " Repr"
+		spec.Repr = func(ts *vm.ThreadState, self vm.Value) vm.Value {
+			inst := c.live(self)
+			if inst == nil {
+				raiseUnbound(ts)
+				return vm.NULL
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			s, err := repr(t, inst.value)
+			if err != nil {
+				t.raiseHostError(err, what)
+				return vm.NULL
+			}
+			return vm.PyUnicode_FromString(s)
+		}
+	}
+
+	if newFn := c.def.New; newFn != nil {
+		what := tpName + " New"
+		spec.New = func(ts *vm.ThreadState, subtype *vm.TypeObject, args *vm.TupleObject, kwds *vm.DictObject) vm.Value {
+			// The class check: the types of c have no subclasses.
+			if k, _ := vm.HostTypeData(subtype).(*Class[T]); k != c {
+				vm.PyErr_SetString(ts, vm.PyExc_TypeError, fmt.Sprintf("%s.__new__(%s): not a type of the class", tpName, subtype.TpName))
+				return vm.NULL
+			}
+			t := i.callbackThread(ts, nil)
+			defer t.active.Store(false)
+			v, err := newFn(t, tupleDictArgs(t, args, kwds))
+			if err != nil {
+				t.raiseHostError(err, what)
+				return vm.NULL
+			}
+			return c.bind(ts, subtype, v, nil)
+		}
+	}
+	return spec
+}
+
+// mappingSpec returns the mapping protocol of c's type in i.
+func (c *Class[T]) mappingSpec(i *Interpreter, m *Mapping[T], tpName string, raiseUnbound func(*vm.ThreadState)) *vm.HostMapping {
+	getWhat, lenWhat, keysWhat := tpName+" Get", tpName+" Len", tpName+" Keys"
+	hm := &vm.HostMapping{
+		Get: func(ts *vm.ThreadState, self, key vm.Value) (vm.Value, int) {
+			inst := c.live(self)
+			if inst == nil {
+				raiseUnbound(ts)
+				return vm.NULL, -1
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			res, found, err := m.Get(t, inst.value, t.wrap(key))
+			if err != nil {
+				t.raiseHostError(err, getWhat)
+				return vm.NULL, -1
+			}
+			if !found {
+				return vm.NULL, 0
+			}
+			v := t.callbackResult(res, getWhat)
+			if v.IsNULL() {
+				return vm.NULL, -1
+			}
+			return v, 1
+		},
+		Len: func(ts *vm.ThreadState, self vm.Value) int {
+			inst := c.live(self)
+			if inst == nil {
+				raiseUnbound(ts)
+				return -1
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			n, err := m.Len(t, inst.value)
+			if err != nil {
+				t.raiseHostError(err, lenWhat)
+				return -1
+			}
+			if n < 0 {
+				t.setException(i.runtimeError, lenWhat+" returned a negative length")
+				return -1
+			}
+			return n
+		},
+		Keys: func(ts *vm.ThreadState, self vm.Value) ([]vm.Value, bool) {
+			inst := c.live(self)
+			if inst == nil {
+				raiseUnbound(ts)
+				return nil, false
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			keys, err := m.Keys(t, inst.value)
+			if err != nil {
+				t.raiseHostError(err, keysWhat)
+				return nil, false
+			}
+			values := make([]vm.Value, len(keys))
+			for j, key := range keys {
+				if values[j] = t.callbackResult(key, keysWhat); values[j].IsNULL() {
+					return nil, false
+				}
+			}
+			return values, true
+		},
+	}
+	if set := m.Set; set != nil {
+		what := tpName + " Set"
+		hm.Set = func(ts *vm.ThreadState, self, key, value vm.Value) int {
+			inst := c.live(self)
+			if inst == nil {
+				raiseUnbound(ts)
+				return -1
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			if err := set(t, inst.value, t.wrap(key), t.wrap(value)); err != nil {
+				t.raiseHostError(err, what)
+				return -1
+			}
+			return 0
+		}
+	}
+	if del := m.Delete; del != nil {
+		what := tpName + " Delete"
+		hm.Delete = func(ts *vm.ThreadState, self, key vm.Value) int {
+			inst := c.live(self)
+			if inst == nil {
+				raiseUnbound(ts)
+				return -1
+			}
+			t := i.callbackThread(ts, &inst.binding)
+			defer t.active.Store(false)
+			found, err := del(t, inst.value, t.wrap(key))
+			if err != nil {
+				t.raiseHostError(err, what)
+				return -1
+			}
+			if !found {
+				return 0
+			}
+			return 1
+		}
+	}
+	return hm
+}
+
+// tupleDictArgs returns the arguments of a call of tp_new, a tuple and a
+// dict, in the vectorcall layout of Args.
+func tupleDictArgs(t *Thread, args *vm.TupleObject, kwds *vm.DictObject) Args {
+	var values []vm.Value
+	if args != nil {
+		values = make([]vm.Value, vm.PyTuple_GET_SIZE(args))
+		for j := range values {
+			values[j] = vm.PyTuple_GET_ITEM(args, j)
+		}
+	}
+	var kwnames *vm.TupleObject
+	if kwds != nil && vm.PyDict_GET_SIZE(kwds) != 0 {
+		kwnames = vm.PyTuple_New(vm.PyDict_GET_SIZE(kwds))
+		var pos, j int
+		var key, value vm.Value
+		for vm.PyDict_Next(vm.ValueOf(kwds), &pos, &key, &value) {
+			vm.PyTuple_SET_ITEM(kwnames, j, key)
+			values = append(values, value)
+			j++
+		}
+	}
+	return Args{thread: t, values: values, kwnames: kwnames}
+}

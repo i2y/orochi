@@ -411,6 +411,9 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	thread.active.Store(true)
 	defer func() {
 		thread.active.Store(false)
+		// The bindings of the Run's classes end with it, while the GIL is
+		// held (PyThreadState_Clear would end them too).
+		vm.PyThreadState_EndHostScope(ts)
 		vm.PyThreadState_Clear(ts)
 		vm.PyEval_ReleaseThread(ts)
 		vm.PyThreadState_Delete(ts)
@@ -436,9 +439,12 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // (threading.main_thread(), whose threads are not daemons by default), and
 // the state of that thread stays from one call to the next. maxSteps is the
 // step budget of the call (0 for none), and steps the steps that it took.
-// Unlike Run, it leaves the tracebacks of the error unformatted. The caller
-// makes sure that no two runMains run at once.
-func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, fn func(*Thread) error) (err error, steps int64) {
+// Unlike Run, it leaves the tracebacks of the error unformatted. The
+// bindings of the main thread state (Class.Bind) end at the end of the
+// call, as a Run's do, unless keep is set: then they stay until the end of
+// a later runMain without keep. A panic of fn ends them either way. The
+// caller makes sure that no two runMains run at once.
+func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, keep bool, fn func(*Thread) error) (err error, steps int64) {
 	if err := ctx.Err(); err != nil {
 		return err, 0
 	}
@@ -458,8 +464,15 @@ func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, fn func(*Thre
 		vm.PyThreadState_SetMaxSteps(ts, maxSteps, ErrMaxSteps)
 	}
 	thread.active.Store(true)
+	returned := false
 	defer func() {
 		thread.active.Store(false)
+		// The main thread state stays, but the bindings that the call made
+		// end with it, as a Run's do, unless the caller keeps them for
+		// its next call.
+		if !keep || !returned {
+			vm.PyThreadState_EndHostScope(ts)
+		}
 		vm.PyEval_SaveThread(ts)
 	}()
 	err = fn(thread)
@@ -472,6 +485,7 @@ func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, fn func(*Thre
 		}
 	}
 	vm.PyThreadState_UnwatchContext(ts)
+	returned = true
 	return err, steps
 }
 

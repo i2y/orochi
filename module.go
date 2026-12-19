@@ -9,7 +9,8 @@ import (
 )
 
 // Members are the initial attributes of a host module. Values may be
-// *HostFunction values made by Func or FuncOf, Objects of the module's
+// *HostFunction values made by Func or FuncOf, *Class values made by
+// NewClass (the module then has the class's type), Objects of the module's
 // interpreter, or Go values that Thread.FromGo converts. NewModule copies
 // the map.
 type Members map[string]any
@@ -97,6 +98,9 @@ func (t *Thread) memberValue(x any, module vm.Value) (vm.Value, error) {
 			return vm.NULL, t.pyError()
 		}
 		return v, nil
+	}
+	if cls, ok := x.(classMember); ok {
+		return cls.memberType(t)
 	}
 	obj, err := t.FromGo(x)
 	if err != nil {

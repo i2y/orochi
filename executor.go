@@ -403,6 +403,12 @@ func (x *execution) addResult(n int) {
 	}
 }
 
+// executorTestSetup, which only the tests set, runs at the end of the
+// set-up of each session of the InProcess backend, which the child process
+// of the ChildProcess backend makes too: it gives the code of the sessions
+// of a test what ExecOptions cannot, such as host functions.
+var executorTestSetup func(t *Thread, opts *ExecOptions) error
+
 // NewExecutor opens a session. Close ends it. With ChildProcess it starts
 // the child process and waits for it to be ready, for a minute at most: its
 // error is the child's own when the child cannot make the session, as for a
@@ -495,8 +501,14 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 	}
 	e.interp = interp
 	e.session, e.cancelSession = context.WithCancel(context.Background())
-	err, _ = interp.runMain(context.Background(), 0, func(t *Thread) error {
-		return e.setup(t, moduleName, len(opts.Tools) != 0)
+	err, _ = interp.runMain(context.Background(), 0, false, func(t *Thread) error {
+		if err := e.setup(t, moduleName, len(opts.Tools) != 0); err != nil {
+			return err
+		}
+		if executorTestSetup != nil {
+			return executorTestSetup(t, &opts)
+		}
+		return nil
 	})
 	if err != nil {
 		e.cancelSession()
@@ -699,7 +711,9 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	defer e.cur.Store(nil)
 
 	res := &Result{}
-	err, steps := e.interp.runMain(runCtx, e.limits.MaxSteps, func(t *Thread) error {
+	// The bindings of the cell stay for the description of its exception,
+	// whose str() may use them, and end after it.
+	err, steps := e.interp.runMain(runCtx, e.limits.MaxSteps, true, func(t *Thread) error {
 		return e.runCell(t, code, filename, res)
 	})
 	res.Steps = steps
@@ -707,12 +721,18 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	// of their own: they run Python code (str() and the traceback module),
 	// which a limit that has passed would interrupt at once.
 	describeCtx, cancel := context.WithTimeout(context.Background(), max(e.grace, time.Second))
-	e.interp.runMain(describeCtx, 0, func(t *Thread) error {
+	described := false
+	e.interp.runMain(describeCtx, 0, false, func(t *Thread) error {
+		described = true
 		e.describe(t, err, runCtx, res)
 		e.flush(t)
 		return nil
 	})
 	cancel()
+	if !described {
+		// The bindings of the cell end before the next Execute even so.
+		e.interp.runMain(context.Background(), 0, false, func(*Thread) error { return nil })
+	}
 	res.ToolCalls = int(x.toolCallsMade.Load())
 	res.ResultSize = x.resultSize.Load()
 	res.ProcessMemory = vm.PyMem_GetMemoryInUse()
@@ -1040,7 +1060,7 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		return e.modulesChild(ctx)
 	}
 	var names []string
-	err, _ := e.interp.runMain(ctx, 0, func(t *Thread) error {
+	err, _ := e.interp.runMain(ctx, 0, false, func(t *Thread) error {
 		code, err := t.Compile(modulesSource, "<modules>", "exec")
 		if err != nil {
 			return err

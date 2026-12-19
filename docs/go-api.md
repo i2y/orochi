@@ -11,9 +11,9 @@ functions and modules, `Detach`, the options), the cancellation of running code 
 (`Options.Audit`), the precompiled frozen modules, the
 embedded standard library (package `stdlib`), the single-binary `orochi` command, the
 interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
-`concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), and the executor of the code
-of AI agents (`Executor`, `RunCode`), in process, with its MCP server (`orochi --mcp`, package
-`mcpserver`).
+`concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), the executor of the code of AI
+agents (`Executor`, `RunCode`), in process, with its MCP server (`orochi --mcp`, package
+`mcpserver`), and Go values as Python objects (`Class`).
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -21,8 +21,7 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   whole process (`SetMemoryLimit`), not one for each interpreter.
 - The module `_interpchannels` (the channels between interpreters that CPython's tests use);
   `concurrent.interpreters` works without it.
-- `Bind` (Go structs as Python types), a generic form of `FuncOf`, and an asyncio event loop that
-  a Go program can drive.
+- A generic form of `FuncOf`, and an asyncio event loop that a Go program can drive.
 
 ## Constraints
 
@@ -177,7 +176,95 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
 - A Go `error` returned from a host function is raised as `RuntimeError`, unless it is an
   `*orochi.Exception`, which is raised as itself.
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
-- Not implemented: `Bind` for Go structs as Python types, as Ramune's `Bind` does.
+- `Class` gives Python code Go values without converting them, as Ramune's `Bind` does: see
+  "Go values as Python objects: Class".
+
+### Go values as Python objects: Class
+
+```go
+var metricClass = orochi.NewClass(orochi.ClassDef[*Metric]{
+    Name: "Metric", Module: "telegraf",
+    Attrs: map[string]orochi.Attr[*Metric]{
+        "name": {Get: getName, Set: setName},
+        "tags": {Get: func(t *orochi.Thread, m *Metric) (orochi.Object, error) {
+            return tagsClass.Bind(t, m) // a view, chained to the metric
+        }},
+    },
+})
+
+obj, err := metricClass.Bind(t, m) // bound until the Run of t returns, or Release
+```
+
+A `Class[T]` is a Python type whose instances refer to Go values of type `T` without converting
+them. Python code reaches the value only through what the `ClassDef` declares:
+- `Attrs`, as getset descriptors (without `Set` an attribute is read-only, and `del` raises
+  `AttributeError` either way);
+- `Methods`, as method descriptors that take their arguments as a host function's;
+- `Mapping`, which makes the instances mappings;
+- `New`, which lets Python code make instances;
+- `Repr`.
+
+`NewClass` panics on an invalid `ClassDef`, as `NewModule` and `Func` do:
+- a `Name` that is not a Python identifier;
+- an attribute or method name that is not one, or that is a special name (`__x__`);
+- a name that is both an attribute and a method;
+- an attribute without `Get`, or a nil method;
+- a `Mapping` without `Get`, `Len` or `Keys`.
+
+Make a class once, in a package variable for example: each one takes a slot in every interpreter
+that uses classes.
+
+**Bindings.** `Bind(t, v)` returns a new instance bound to `v`.
+- **When it ends:**
+  - The binding ends when the `Run` of `t` returns.
+  - Made in a Python thread (by a host function that a thread started by Python code calls), it
+    ends when that thread ends.
+  - Made in an `Execute` of an `Executor`, it ends at the end of the `Execute`, after the cell's
+    result and exception are described.
+  - Made in a function of a class (an attribute's `Get` or `Set`, a method, a function of the
+    mapping, `Repr`), it is chained instead to the instance whose function it is, in any thread:
+    it ends when that instance's binding ends. `New` and host functions do not chain. The check of a
+    chain takes amortized constant time, however long it grows (`n = n.next` over a Go list,
+    say).
+  - `Release(t, obj)` ends a binding at once, ends the bindings chained to it, and drops the
+    instance's reference to the value. Releasing a chained instance does not end its parent.
+- **After it ends:** every use of the instance by Python code that would reach the value raises
+  `ReferenceError`, as a dead weak proxy does. `Value` reports false, and `Release` does nothing.
+- **Other functions:** `Value(t, obj)` returns the value of a bound instance. `Type(t)` returns
+  the class's type in the interpreter of `t`. A `*Class` may also be a member of a host module:
+  the module then has the type.
+
+**The type.** Each interpreter that uses a class, subinterpreters included, gets a type of its
+own at the first use: `Bind`, `Type`, or the import of a host module that has the class.
+- **Its dict:** the attributes and the methods in name order, `__module__` and `__doc__`.
+  `__new__` is there only with `New`, and `__repr__` only with `Repr`.
+- **What Python code can do:**
+  - The instances have no `__dict__` and no weak references.
+  - The type cannot be subclassed. It is immutable, so `__class__` assignment is refused.
+  - Without `New`, Python code cannot make instances.
+  - `gc.get_referents` of an instance gives its type alone.
+  - `copy` and `pickle` refuse the instances with `TypeError`, as CPython refuses objects of
+    C types that do not support pickling. As for those (`re.Match`, say), pickle protocols 0 and
+    1 write an instance of a class without `New` as a reference to its class, which loading
+    refuses.
+
+**Mappings.**
+- **Missing keys and changes:** a missing key (`found` false) raises `KeyError(key)`.
+  Assignment without `Set`, and `del` without `Delete`, raise `TypeError`, as for a
+  `mappingproxy`. `in` calls `Get`.
+- **Iteration:** an iterator goes over a snapshot of `Keys` that `iter()` takes. It raises
+  `RuntimeError` when `Len` changes from the snapshot's length, as a dict's iterator does when the
+  dict changes size.
+- **Mapping behavior:** `__hash__` is `None`, and the type has `Py_TPFLAGS_MAPPING`, so mapping
+  patterns of `match` apply.
+- **Mixins:** the dict gets the mixin methods of `collections.abc.Mapping`, or of
+  `MutableMapping` when `Set` and `Delete` are both set, as they are when the interpreter makes
+  the type. The type is a virtual subclass of that ABC.
+
+**Threads.** The functions of a class run with the GIL held, on the goroutine of the Python
+thread that uses the instance. That may not be the goroutine of the `Run` that bound it. The Go
+code of the host must not change a bound value without the GIL: it changes it with a `Thread` of
+the interpreter (in a `Run` or a host function), or after the binding's end.
 
 ### Blocking in Go code: Detach
 

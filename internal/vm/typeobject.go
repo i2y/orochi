@@ -49,6 +49,10 @@ type layout struct {
 	// extended is the layout of the instances of classes that derive from
 	// a type of this layout: extended[T] of the type's struct T.
 	extended *layout
+
+	// host is what the host keeps with the types of this layout, the host
+	// types (hosttype.go), or nil for every other type.
+	host any
 }
 
 // instExt is what instances of classes add to the struct of their solid

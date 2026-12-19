@@ -29,6 +29,10 @@ type Thread struct {
 	// when this Thread's Run began. That is possible only while the
 	// parent's thread state is detached (see Interpreter.enterRun).
 	parent *Thread
+	// bindParent is the binding of the instance whose class function
+	// received this Thread (callbackThread), nil for every other Thread: a
+	// Bind with the Thread binds the new instance to that instance.
+	bindParent *binding
 }
 
 func (t *Thread) check() {

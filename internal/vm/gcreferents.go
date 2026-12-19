@@ -79,6 +79,13 @@ func gcTraverseObject(s *gcReferentScanner, obj Value) {
 	}
 
 	tp := Py_TYPE(obj)
+	if tp.layout != nil && tp.layout.host != nil {
+		// A host instance (hosttype.go) visits its type alone: the rest of
+		// it is the host's, the Go value that it refers to among it, which
+		// the scan of the layout would enter.
+		s.visit(typeValue(tp))
+		return
+	}
 	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && tp.layout.extOffset != 0 {
 		// subtype_traverse: the slots first, then the instance dict, the
 		// heap type and the referents of the solid built-in base.
