@@ -286,10 +286,10 @@ func flagNames(f int) string {
 // coremath's own function of float64, which rounds correctly (Go's math.Acos,
 // for one, errs by about 2^22 ulps near 1): y = oracle(x) rounds to the same
 // float32 as the exact value when y is more than 2^16 ulps away from the
-// midpoints between that float32 and its neighbours. A NaN or an infinity
-// from oracle is the result. The other inputs, and those whose result is near
-// the end of float32's range, are given to ref, the correctly rounded
-// reference (slow). An oracle that errs more makes the check fail, not pass.
+// midpoints between that float32 and its neighbours, the overflow threshold
+// 2^128 - 2^103 being one. A NaN or an infinity from oracle is the result. The
+// other inputs are given to ref, the correctly rounded reference (slow). An
+// oracle that errs more makes the check fail, not pass.
 func checkAll32(t *testing.T, what string, got func(float32) float32, oracle func(float64) float64, ref func(float32) float32) {
 	t.Helper()
 	step := uint64(1) << 12
@@ -306,13 +306,25 @@ func checkAll32(t *testing.T, what string, got func(float32) float32, oracle fun
 		if math.IsNaN(y) || math.IsInf(y, 0) {
 			return float32(y), false
 		}
-		if math.Abs(y) >= math.MaxFloat32 {
-			return ref(x), true
-		}
 		r := float32(y)
 		guard := 0x1p16 * (math.Nextafter(math.Abs(y), math.Inf(1)) - math.Abs(y))
-		for _, nb := range []float32{math.Nextafter32(r, float32(math.Inf(-1))), math.Nextafter32(r, float32(math.Inf(1)))} {
-			if mid := (float64(r) + float64(nb)) / 2; math.Abs(y-mid) <= guard {
+		// The midpoints between r and its neighbours. The rounding to float32
+		// overflows from 2^128 - 2^103, the midpoint between MaxFloat32 and
+		// 2^128, which the conversion of y rounds as the other midpoints.
+		var mids [2]float64
+		if math.IsInf(float64(r), 0) {
+			mids = [2]float64{math.Copysign(0x1p128-0x1p103, y), math.Copysign(0x1p128-0x1p103, y)}
+		} else {
+			for i, sign := range []int{-1, 1} {
+				nb := float64(math.Nextafter32(r, float32(math.Inf(sign))))
+				if math.IsInf(nb, 0) {
+					nb = math.Copysign(0x1p128, nb)
+				}
+				mids[i] = (float64(r) + nb) / 2
+			}
+		}
+		for _, mid := range mids {
+			if math.Abs(y-mid) <= guard {
 				return ref(x), true
 			}
 		}
