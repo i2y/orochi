@@ -6,17 +6,19 @@
 // npy_floor_divide, npy_remainder, npy_lshiftl and npy_rshiftl.
 //
 // orochi: how this differs from NumPy:
-//   - The libm functions (sqrt, pow, fmod, floor, fabs, copysign, fmax,
-//     fmin) are Go's math functions. sqrt is one instruction in both, and
+//   - The libm functions (sqrt, fmod, floor, fabs, copysign, fmax, fmin) are
+//     Go's math functions, and pow is internal/coremath's, the translation of
+//     CORE-MATH's correctly rounded pow. sqrt is one instruction in both, and
 //     fmod, floor, fabs and copysign are exact, so their values and flags
-//     are those of macOS's libm. Go's math.Pow can differ from libm's pow by
-//     an ulp, and it raises the flags of its own operations, not those of
-//     libm: npy_pow puts back the flags that were set before the call and
-//     raises those that macOS's libm raises (measured in
-//     internal/numpy/fpstatus/libm_test.go): invalid for a NaN from non-NaN
-//     arguments, divide-by-zero for an infinity from a zero base, overflow
-//     for another infinity from finite arguments, underflow for a zero or
-//     subnormal result from finite nonzero arguments.
+//     are those of macOS's libm. macOS's pow rounds correctly for all but
+//     about 0.1% of arguments (internal/vm/libm.go), where coremath's differs
+//     from it by an ulp. coremath's pow raises the flags of IEEE 754, which
+//     differ from macOS's in places: npy_pow puts back the flags that were
+//     set before the call and raises those that macOS's libm raises
+//     (measured in internal/numpy/fpstatus/libm_test.go): invalid for a NaN
+//     from non-NaN arguments, divide-by-zero for an infinity from a zero
+//     base, overflow for another infinity from finite arguments, underflow
+//     for a zero or subnormal result from finite nonzero arguments.
 //   - IS_ARM64_CLANG && sizeof(double) == sizeof(long double) is
 //     npy_double_is_arm64_clang_longdouble: true on darwin/arm64, where
 //     long double is double and NumPy is built with clang.
@@ -27,6 +29,7 @@ import (
 	"math"
 	"runtime"
 
+	"github.com/i2y/orochi/internal/coremath"
 	"github.com/i2y/orochi/internal/numpy/fpstatus"
 )
 
@@ -73,7 +76,7 @@ func fmin(x, y float64) float64 {
 // npy_pow is libm's pow (see the header).
 func npy_pow(x, y float64) float64 {
 	before := fpstatus.GetFloatstatus()
-	r := math.Pow(x, y)
+	r := coremath.Pow(x, y)
 	fpstatus.ClearFloatstatus()
 	raise := before
 	finite := !math.IsInf(x, 0) && !npy_isnan(x) && !math.IsInf(y, 0) && !npy_isnan(y)

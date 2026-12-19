@@ -9,24 +9,34 @@
 
 package random
 
-import "math"
+import (
+	"math"
 
-func npy_log(x float64) float64     { return math.Log(x) }
-func npy_exp(x float64) float64     { return math.Exp(x) }
-func npy_log1p(x float64) float64   { return math.Log1p(x) }
-func npy_expm1(x float64) float64   { return math.Expm1(x) }
-func npy_pow(x, y float64) float64  { return math.Pow(x, y) }
+	"github.com/i2y/orochi/internal/coremath"
+)
+
+// orochi: the functions of libm are internal/coremath's, the translation of
+// CORE-MATH's correctly rounded functions, where NumPy calls the platform's
+// libm (macOS's rounds correctly for all but a small fraction of arguments:
+// internal/vm/libm.go). sqrt rounds correctly and fabs, floor, ceil and fmod
+// are exact, in Go's math as in libm.
+
+func npy_log(x float64) float64     { return coremath.Log(x) }
+func npy_exp(x float64) float64     { return coremath.Exp(x) }
+func npy_log1p(x float64) float64   { return coremath.Log1p(x) }
+func npy_expm1(x float64) float64   { return coremath.Expm1(x) }
+func npy_pow(x, y float64) float64  { return coremath.Pow(x, y) }
 func npy_sqrt(x float64) float64    { return math.Sqrt(x) }
-func npy_cos(x float64) float64     { return math.Cos(x) }
-func npy_acos(x float64) float64    { return math.Acos(x) }
+func npy_cos(x float64) float64     { return coremath.Cos(x) }
+func npy_acos(x float64) float64    { return coremath.Acos(x) }
 func npy_fabs(x float64) float64    { return math.Abs(x) }
 func npy_floor(x float64) float64   { return math.Floor(x) }
 func npy_ceil(x float64) float64    { return math.Ceil(x) }
 func npy_fmod(x, y float64) float64 { return math.Mod(x, y) }
-func npy_sin(x float64) float64     { return math.Sin(x) }
-func npy_tan(x float64) float64     { return math.Tan(x) }
-func npy_atan(x float64) float64    { return math.Atan(x) }
-func npy_asin(x float64) float64    { return math.Asin(x) }
+func npy_sin(x float64) float64     { return coremath.Sin(x) }
+func npy_tan(x float64) float64     { return coremath.Tan(x) }
+func npy_atan(x float64) float64    { return coremath.Atan(x) }
+func npy_asin(x float64) float64    { return coremath.Asin(x) }
 
 func npy_logf(x float32) float32    { return float32(math.Log(float64(x))) }
 func npy_expf(x float32) float32    { return float32(math.Exp(float64(x))) }

@@ -19,9 +19,12 @@ import (
 
 // exactFloats are the methods whose values involve no elementary function: they are
 // NumPy's bit for bit. The values of the others go through npy_math.go, which calls
-// Go's math, whose results differ from the C library's in the last places (and between
-// GOARCHes, where some of Go's math functions are written in assembly), so they are
-// compared within a relative 1e-12. Integers are always compared exactly.
+// internal/coremath, correctly rounded, where NumPy calls the C library, whose results
+// differ from the correctly rounded ones in the last place for some arguments, so they
+// are compared within a relative 1e-12. (6073 of the 6080 values of testdata are NumPy's
+// bit for bit; the others are 7 of vonmises, which takes the acos of macOS's libm,
+// not correctly rounded for about 15% of arguments. With Go's math, 5721 were.)
+// Integers are always compared exactly.
 var exactFloats = map[string]bool{
 	"random": true, "uniform": true, "triangular": true,
 	"f32:random": true, "legacy:random_sample": true,
