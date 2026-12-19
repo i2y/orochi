@@ -53,7 +53,7 @@ func TestLog1p(t *testing.T) {
 		)
 	}
 	checkUnary(t, "Log1p", Log1p, ref.Log1p, xs)
-	checkUnary(t, "Log1p on the hard cases", Log1p, ref.Log1p, logHardCases(t, "log1p"))
+	checkUnary(t, "Log1p on the hard cases", Log1p, ref.Log1p, column(hardCases(t, "binary64", "log1p", 1), 0))
 }
 
 func TestLog1pFlags(t *testing.T) {
@@ -75,8 +75,10 @@ func TestLog1pFlags(t *testing.T) {
 	for _, x := range xs {
 		want := 0
 		switch {
-		case math.IsNaN(x), math.IsInf(x, 1), x == 0:
-			// a quiet NaN, +Inf and +-0 raise nothing
+		case math.IsNaN(x):
+			want = logNaNFlags(x)
+		case math.IsInf(x, 1), x == 0:
+			// +Inf and +-0 raise nothing
 		case x < -1:
 			want = fpstatus.FPE_INVALID // also -Inf
 		case x == -1:

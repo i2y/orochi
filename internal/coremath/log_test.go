@@ -1,19 +1,22 @@
 package coremath
 
 import (
-	"bufio"
-	"errors"
-	"io/fs"
 	"math"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/coremath/ref"
 	"github.com/i2y/orochi/internal/numpy/fpstatus"
 )
+
+// logNaNFlags returns the flags of a NaN argument: invalid if it is signaling
+// (the random inputs of the tests include a few), and none if it is quiet.
+func logNaNFlags(x float64) int {
+	if math.Float64bits(x)&(1<<51) == 0 {
+		return fpstatus.FPE_INVALID
+	}
+	return 0
+}
 
 // logNeighbors returns each x with its predecessor and its successor.
 func logNeighbors(xs ...float64) []float64 {
@@ -22,50 +25,6 @@ func logNeighbors(xs ...float64) []float64 {
 		out = append(out, x, math.Nextafter(x, math.Inf(-1)), math.Nextafter(x, math.Inf(1)))
 	}
 	return out
-}
-
-// logHardCases is hardCases for a function of one argument, whose file of hard
-// cases (log.wc) may have a hexadecimal value without an exponent ("0x1"),
-// which parseWCValue, and so readWC, rejects: it appends the exponent "p0" and
-// leaves the shared helpers as they are.
-func logHardCases(t *testing.T, name string) []float64 {
-	t.Helper()
-	paths := []string{filepath.Join("testdata", name+".wc")}
-	if *full {
-		path := filepath.Join("..", "..", "third_party", "core-math-src", "src", "binary64", name, name+".wc")
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("-coremath.full needs %s (run tools/fetch-core-math.sh)", path)
-		}
-		paths = append(paths, path)
-	}
-	var xs []float64
-	for _, path := range paths {
-		f, err := os.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sc := bufio.NewScanner(f)
-		for line := 1; sc.Scan(); line++ {
-			s, _, _ := strings.Cut(sc.Text(), "#")
-			s = strings.TrimSpace(s)
-			if s == "" {
-				continue
-			}
-			if strings.Contains(s, "0x") && !strings.ContainsAny(s, "pP") {
-				s += "p0"
-			}
-			x, err := parseWCValue(s)
-			if err != nil {
-				t.Fatalf("%s:%d: %v", path, line, err)
-			}
-			xs = append(xs, x)
-		}
-		if err := sc.Err(); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
-	}
-	return xs
 }
 
 // logEdges are the inputs at the edges of Log's paths and of the range of
@@ -101,7 +60,7 @@ func TestLog(t *testing.T) {
 		)
 	}
 	checkUnary(t, "Log", Log, ref.Log, xs)
-	checkUnary(t, "Log on the hard cases", Log, ref.Log, logHardCases(t, "log"))
+	checkUnary(t, "Log on the hard cases", Log, ref.Log, column(hardCases(t, "binary64", "log", 1), 0))
 }
 
 func TestLogFlags(t *testing.T) {
@@ -118,7 +77,7 @@ func TestLogFlags(t *testing.T) {
 		want := 0
 		switch {
 		case math.IsNaN(x):
-			// a quiet NaN raises nothing
+			want = logNaNFlags(x)
 		case x < 0:
 			want = fpstatus.FPE_INVALID // also -Inf
 		case x == 0:

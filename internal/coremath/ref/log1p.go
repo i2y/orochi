@@ -42,9 +42,15 @@ func Log1pBig(x float64, prec uint) *big.Float { return log1pBig(x, prec) }
 // -1 < x <= -1/4), where its relative error 2^-(prec+128) is an absolute error
 // of the same size for log(1+x) >= 36.
 func log1pBig(x float64, prec uint) *big.Float {
+	return log1pBigF(new(big.Float).SetFloat64(x), prec)
+}
+
+// log1pBigF is log1pBig for a x > -1 of any precision, which may be a
+// computed value (as asinh and atanh do); the relative error of its result is
+// below 2^-prec when x is exact.
+func log1pBigF(xb *big.Float, prec uint) *big.Float {
 	wp := prec + 64
-	xb := new(big.Float).SetFloat64(x)
-	if math.Abs(x) >= 0.25 {
+	if xb.MantExp(nil) > -2 { // |x| >= 1/4
 		y := new(big.Float).SetPrec(wp+64).Add(xb, one)
 		return logBig(y, prec)
 	}

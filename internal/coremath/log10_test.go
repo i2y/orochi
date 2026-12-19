@@ -50,7 +50,7 @@ func TestLog10(t *testing.T) {
 		)
 	}
 	checkUnary(t, "Log10", Log10, ref.Log10, xs)
-	checkUnary(t, "Log10 on the hard cases", Log10, ref.Log10, logHardCases(t, "log10"))
+	checkUnary(t, "Log10 on the hard cases", Log10, ref.Log10, column(hardCases(t, "binary64", "log10", 1), 0))
 	// The exact results.
 	for k := 0; k <= 22; k++ {
 		if got := Log10(math.Pow10(k)); got != float64(k) {
@@ -73,7 +73,7 @@ func TestLog10Flags(t *testing.T) {
 		want := 0
 		switch {
 		case math.IsNaN(x):
-			// a quiet NaN raises nothing
+			want = logNaNFlags(x)
 		case x < 0:
 			want = fpstatus.FPE_INVALID // also -Inf
 		case x == 0:
