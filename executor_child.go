@@ -132,9 +132,24 @@ func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleNam
 
 // A childExec is the Execute that a session runs, for its tool calls.
 type childExec struct {
-	ctx      context.Context
+	ctx context.Context
+	// waits is the context of the calls that wait at the gate (their
+	// stop): it ends with ctx, or earlier at the first tool_cancel of the
+	// Execute, endWaits. The child cancels a call only when its Execute
+	// ends, whose context is the calls' context, and it may do so before
+	// the host's own context ends, whose timer may fire later than the
+	// child's: no call of the Execute that waits then starts in the slot
+	// that the cancelled call leaves.
+	waits    context.Context
+	endWaits context.CancelFunc
 	maxCalls int64
 	calls    int64 // calls accepted; under childSession.mu
+}
+
+// A childCall is a tool call of the child that runs or waits at the gate.
+type childCall struct {
+	x      *childExec
+	cancel context.CancelFunc // ends the call's context
 }
 
 // childSession is a child process and the goroutines that serve it.
@@ -167,9 +182,9 @@ type childSession struct {
 
 	mu       sync.Mutex
 	cur      *childExec
-	calls    map[int64]context.CancelFunc
-	lastCall int64 // the identifier of the latest tool call
-	failure  error // the first violation of the protocol
+	calls    map[int64]*childCall // the calls that run or wait
+	lastCall int64                // the identifier of the latest tool call
+	failure  error                // the first violation of the protocol
 
 	closing atomic.Bool // the child is asked to end: it is not killed when it does
 	reapMu  sync.Mutex
@@ -223,7 +238,7 @@ func (c *childConfig) start() (*childSession, error) {
 		cfg: c, cmd: cmd, tail: &tailBuffer{},
 		replies: make(chan *childMsg, 1),
 		done:    make(chan struct{}), exited: make(chan struct{}),
-		calls: map[int64]context.CancelFunc{},
+		calls: map[int64]*childCall{},
 	}
 	s.qcond = sync.NewCond(&s.qmu)
 	cmd.Stderr = s.tail
@@ -332,10 +347,14 @@ func (s *childSession) handle(line []byte) bool {
 		return s.toolCall(&m)
 	case "tool_cancel":
 		s.mu.Lock()
-		cancel := s.calls[m.Call]
+		c := s.calls[m.Call]
 		s.mu.Unlock()
-		if cancel != nil {
-			cancel()
+		if c != nil {
+			// The Execute's waits end before the call's context does, so
+			// that the slot that the call leaves goes to no call of the
+			// Execute that waits.
+			c.x.endWaits()
+			c.cancel()
 		}
 	default:
 		s.fail(fmt.Errorf("a message of the unknown type %q", m.Type))
@@ -374,7 +393,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	default:
 		x.calls++
 		ctx, cancel = context.WithCancel(x.ctx)
-		s.calls[m.Call] = cancel
+		s.calls[m.Call] = &childCall{x: x, cancel: cancel}
 	}
 	s.mu.Unlock()
 	// The keys are made here, and the call enters the gate, in the order in
@@ -389,7 +408,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 			s.mu.Unlock()
 			cancel()
 		} else {
-			gc = s.cfg.gate.enter(tool, keys, x.ctx)
+			gc = s.cfg.gate.enter(tool, keys, x.waits)
 		}
 	}
 	if refusal != "" {
@@ -455,8 +474,9 @@ func (s *childSession) killGroup() {
 func (s *childSession) cancelCalls() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, cancel := range s.calls {
-		cancel()
+	for _, c := range s.calls {
+		c.x.endWaits()
+		c.cancel()
 	}
 }
 
@@ -663,6 +683,8 @@ func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*R
 	execCtx, cancel := e.limitContext(ctx, start)
 	defer cancel()
 	x := &childExec{ctx: execCtx, maxCalls: int64(e.limits.MaxToolCalls)}
+	x.waits, x.endWaits = context.WithCancel(execCtx)
+	defer x.endWaits()
 	s.mu.Lock()
 	s.cur = x
 	s.mu.Unlock()

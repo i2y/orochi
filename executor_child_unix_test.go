@@ -626,6 +626,80 @@ func TestChildCancel(t *testing.T) {
 	}
 }
 
+// TestChildCancelEndsWaits checks that a tool_cancel ends the waits of its
+// Execute at the gate. The child cancels a call only when its Execute ends,
+// and it may say so before the host's own context of the Execute ends, whose
+// timer may fire later: no call of the Execute that waits may start in the
+// slot that the cancelled call leaves. The fake child makes three calls under
+// a limit of one, cancels the call that runs, and half a second later the two
+// that wait, which must not have run.
+func TestChildCancelEndsWaits(t *testing.T) {
+	var mu sync.Mutex
+	ran := 0
+	blk := Tool{Name: "blk", Call: func(ctx context.Context, args string) (string, error) {
+		mu.Lock()
+		ran++
+		mu.Unlock()
+		<-ctx.Done()
+		return "", ctx.Err()
+	}}
+	replies := filepath.Join(t.TempDir(), "replies")
+	if strings.Contains(replies, "'") {
+		t.Skipf("the path %q needs quoting", replies)
+	}
+	// "Ymxr" is blk, and "e30=" {}, in base64.
+	opts := fakeChild(`read y
+echo '{"type":"tool_call","call":1,"tool":"Ymxr","args":"e30="}'
+echo '{"type":"tool_call","call":2,"tool":"Ymxr","args":"e30="}'
+echo '{"type":"tool_call","call":3,"tool":"Ymxr","args":"e30="}'
+echo '{"type":"tool_cancel","call":1}'
+sleep 0.5
+echo '{"type":"tool_cancel","call":2}'
+echo '{"type":"tool_cancel","call":3}'
+read r1; read r2; read r3
+printf '%s\n%s\n%s\n' "$r1" "$r2" "$r3" > '` + replies + `'
+echo '{"type":"result","id":1,"result":{"stop":"finished"}}'
+sleep 30`)
+	opts.Tools = []Tool{blk}
+	opts.Limits = Limits{MaxConcurrentToolCalls: 1, Timeout: time.Minute}
+	e, err := NewExecutor(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	res, err := e.Execute(context.Background(), "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkStop(t, res, StopFinished, "")
+	mu.Lock()
+	n := ran
+	mu.Unlock()
+	if n != 1 {
+		t.Errorf("%d calls ran, want 1", n)
+	}
+	data, err := os.ReadFile(replies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notRunCalls := map[int64]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var m childMsg
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("%v: %s", err, line)
+		}
+		if m.Type == "tool_result" && m.Failed && string(m.Error) == notRun("blk") {
+			notRunCalls[m.Call] = true
+		}
+	}
+	if !notRunCalls[2] || !notRunCalls[3] || len(notRunCalls) != 2 {
+		t.Errorf("the calls that were not run: %v, want 2 and 3\n%s", notRunCalls, data)
+	}
+	if e.gate.waits() != 0 {
+		t.Errorf("waits %d", e.gate.waits())
+	}
+}
+
 // TestChildToolContext checks the context of the tools in the host: the stop
 // of the code, and the end of the Execute, cancel the calls that run.
 func TestChildToolContext(t *testing.T) {
