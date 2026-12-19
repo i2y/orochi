@@ -32,13 +32,17 @@
 //     frame unwinds from the call (ContinueError);
 //   - computes a builtin function only where the interpreter's call would
 //     be its cache hit (Sqrt), and after it does the check that ends the
-//     interpreter's call of a builtin (Pending, HandlePending); at the
-//     first run of the call, whose cache is empty, it fills the cache as
-//     the interpreter's run does (MathFill, FillO, FillFastKw), where the
-//     interpreter's generic call there raises no RecursionError
-//     (FillRoom), and then computes the call as at the hit;
-//   - stops at a loop's back edge when Breaker holds, and after a call
-//     when Monitoring holds;
+//     interpreter's call of a builtin (Pending); at the first run of the
+//     call, whose cache is empty, it fills the cache as the interpreter's
+//     run does (MathFill, FillO, FillFastKw), where the interpreter's
+//     generic call there raises no RecursionError (FillRoom), and then
+//     computes the call as at the hit;
+//   - does the interpreter's pending work where the interpreter does it,
+//     at its entry and its back edges (Breaker) and after the call of a
+//     builtin (Pending), with its registers written (DoPending), and goes
+//     on unless the work wrote a local or turned monitoring or a step
+//     budget on; after a call of compiled code, it stops when NoEntry
+//     holds;
 //   - writes its bound locals and pops its frame (Pop) at its return.
 package aotrt
 
@@ -211,10 +215,26 @@ func NoEntry(ts *Thread) bool { return vm.AOTNoEntry(ts) }
 // work to do, which HandlePending does.
 func Pending(ts *Thread) bool { return vm.AOTPending(ts) }
 
-// HandlePending does the pending work of the check at pc (the entry, a back
+// The results of DoPending.
+const (
+	// PendingGoOn: the code goes on with the values it holds.
+	PendingGoOn = vm.AOTPendingGoOn
+	// PendingRaised: the work raised; the frame unwinds from the check.
+	PendingRaised = vm.AOTPendingRaised
+	// PendingLocals: the work wrote a local through a frame object's
+	// f_locals.
+	PendingLocals = vm.AOTPendingLocals
+	// PendingBreaker: the work turned monitoring or a step budget on.
+	PendingBreaker = vm.AOTPendingBreaker
+)
+
+// DoPending does the pending work of the check at pc (the entry, a back
 // edge, or the call of a builtin function, whose result is written), with
-// the frame's registers written. It reports false when it raised.
-func HandlePending(ts *Thread, f *Frame, pc int) bool { return vm.AOTHandlePending(ts, f, pc) }
+// the frame's registers written, and reports how the code goes on; nlocals
+// is the number of the function's locals, which the work can write.
+func DoPending(ts *Thread, f *Frame, pc, nlocals int) int {
+	return vm.AOTDoPending(ts, f, pc, nlocals)
+}
 
 // Callee returns the function v when its code is compiled to fn, and nil
 // otherwise.
@@ -274,30 +294,6 @@ func AsFloat(v Value) (float64, bool) { return vm.AOTAsFloat(v) }
 
 // AsBool returns the bool that v is and whether v is True or False.
 func AsBool(v Value) (bool, bool) { return vm.AOTAsBool(v) }
-
-// SameInt reports whether v is an int, as AsInt takes it, of the value x:
-// a local that pending work left as the compiled code holds it.
-func SameInt(v Value, x int64) bool {
-	n, ok := vm.AOTAsInt(v)
-	return ok && n == x
-}
-
-// SameFloat reports whether v is a float of the bits of x (a NaN of the
-// same payload, a zero of the same sign).
-func SameFloat(v Value, x float64) bool {
-	y, ok := vm.AOTAsFloat(v)
-	return ok && math.Float64bits(y) == math.Float64bits(x)
-}
-
-// SameBool reports whether v is the bool b.
-func SameBool(v Value, b bool) bool {
-	y, ok := vm.AOTAsBool(v)
-	return ok && y == b
-}
-
-// Same reports whether v is w, the list or the tuple that the compiled code
-// holds: Python's is.
-func Same(v, w Value) bool { return vm.Is(v, w) }
 
 // Local returns register i of f, which a call may have changed when f has a
 // frame object (HasFrameObject).

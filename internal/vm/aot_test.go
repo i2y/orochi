@@ -479,7 +479,7 @@ func aotHyp(ts *aotrt.Thread, fn *aotrt.Function, x, y float64) aotrt.Value {
 	// The check that ends the call of a builtin.
 	if aotrt.Pending(ts) {
 		aotrt.SetFloat(f, 2, r)
-		if !aotrt.HandlePending(ts, f, 6) {
+		if aotrt.DoPending(ts, f, 6, 2) == aotrt.PendingRaised {
 			return aotUnwind(aotHypIdx, ts, f, 6)
 		}
 		return aotStop(aotHypIdx, ts, f, 7)

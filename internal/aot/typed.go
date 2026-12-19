@@ -476,14 +476,14 @@ const (
 	// a pending call, a GIL drop request, a scheduled collection, the frame
 	// sweep, ... The compiled code wrote the state (before the entry's NOP,
 	// before the JumpBackward, after the call) and did the work as the
-	// interpreter does it there (aotrt.HandlePending). An exception that it
+	// interpreter does it there (aotrt.DoPending). An exception that it
 	// raised unwinds the frame from the instruction. The work can run
 	// Python code (a signal handler, a finalizer, another thread while the
 	// GIL is dropped), which can write the frame's locals through a frame
-	// object's f_locals, so the compiled code then compares them with the
-	// values that it holds, and stops when one differs: another value, a
-	// value of another representation, a local bound where the compiled
-	// code has it unbound or the other way. Unlike a call (StopCallLocals),
+	// object's f_locals, so DoPending compares them with the values that
+	// they had before the work (vm.Is), and the compiled code stops when one
+	// differs: another value, a value of another representation, a local
+	// bound where the compiled code has it unbound or the other way. Unlike a call (StopCallLocals),
 	// it reloads none: it goes on only with its own values, so that the Go
 	// compiler's facts about them in a loop hold. The frame continues in
 	// the interpreter where the interpreter goes on after the check: after

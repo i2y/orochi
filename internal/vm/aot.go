@@ -31,11 +31,10 @@ package vm
 //     pending call, a GIL drop request, a collection, a frame sweep), where
 //     the interpreter does it: at the frame's entry, at a back edge and
 //     after the call of a C function (_CHECK_PERIODIC), with the frame's
-//     registers written as the interpreter has them there
-//     (AOTHandlePending). The work can also write the frame's locals
-//     through a frame object's f_locals, so compiled code then reloads them;
-//     it continues the frame in the interpreter when one changed its
-//     representation, or when monitoring or a step budget is on.
+//     registers written as the interpreter has them there (AOTDoPending).
+//     The work can also write the frame's locals through a frame object's
+//     f_locals: compiled code continues the frame in the interpreter when
+//     the work changed one, or turned monitoring or a step budget on.
 //   - The C recursion count of compiled code is one more than the
 //     interpreter's at the same point, so that a continuation, whose
 //     _PyEval_EvalFrameDefault counts one, runs at the interpreter's count:
@@ -576,15 +575,60 @@ func AOTBreaker(ts *ThreadState) bool { return ts.evalBreaker() }
 // (CALL's _CHECK_PERIODIC) has work to do.
 func AOTPending(ts *ThreadState) bool { return pendingBreaker(ts) }
 
-// AOTHandlePending does the pending work of the check at the instruction pc
-// of frame, whose registers are written: at the frame's entry, at a back
-// edge or after the call of a C function, as the interpreter does it there.
-// It reports false when it raised. There is no step budget (AOTNoEntry),
-// so the interpreter's _Py_HandlePendingStep of the entry and the back edge
-// is the _Py_HandlePending of the call.
-func AOTHandlePending(ts *ThreadState, frame *AOTFrame, pc int) bool {
+// The results of AOTDoPending, which say how compiled code goes on after
+// pending work.
+const (
+	// AOTPendingGoOn: the compiled code goes on with the values it holds.
+	AOTPendingGoOn = iota
+	// AOTPendingRaised: the work raised; the frame unwinds from the check.
+	AOTPendingRaised
+	// AOTPendingLocals: the work wrote a local of the frame through a frame
+	// object's f_locals.
+	AOTPendingLocals
+	// AOTPendingBreaker: the work turned monitoring or a step budget on.
+	AOTPendingBreaker
+)
+
+// AOTDoPending does the pending work of the check at the instruction pc of
+// frame, whose registers are written: at the frame's entry, at a back edge
+// or after the call of a C function, as the interpreter does it there.
+// There is no step budget (AOTNoEntry), so the interpreter's
+// _Py_HandlePendingStep of the entry and the back edge is the
+// _Py_HandlePending of the call. The work can run Python code (a signal
+// handler, a finalizer, another thread while the GIL is dropped), which can
+// write the frame's locals, its first nlocals registers, through a frame
+// object's f_locals, a frame object that the work itself can make (the
+// frame of a signal handler). So the locals are kept before the work, and
+// when the frame has a frame object after it, a local that is not the
+// object it was (Is) is AOTPendingLocals. Is tells apart exactly the values
+// that compiled code tells apart: every int of int64 and every float is
+// held in the Value itself, so the same int or float is the same Value, and
+// a bool, None, a list or a tuple is its object. Monitoring or a step budget
+// that is on after the work (AOTNoEntry) is AOTPendingBreaker.
+func AOTDoPending(ts *ThreadState, frame *AOTFrame, pc, nlocals int) int {
+	var buf [16]Value
+	var before []Value
+	if nlocals <= len(buf) {
+		before = buf[:nlocals]
+	} else {
+		before = make([]Value, nlocals)
+	}
+	copy(before, frame.localsplus[:nlocals])
 	frame.instrPtr = pc
-	return _Py_HandlePending(ts) == 0
+	if _Py_HandlePending(ts) != 0 {
+		return AOTPendingRaised
+	}
+	if frame.frameObj != nil {
+		for i, v := range before {
+			if !Is(v, frame.localsplus[i]) {
+				return AOTPendingLocals
+			}
+		}
+	}
+	if AOTNoEntry(ts) {
+		return AOTPendingBreaker
+	}
+	return AOTPendingGoOn
 }
 
 // AOTCallee returns the function v when it is a function whose code is
