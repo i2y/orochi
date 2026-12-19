@@ -120,26 +120,68 @@ func parallel(n int, f func(i int)) {
 // first differences.
 func checkUnary(t *testing.T, what string, got, want func(float64) float64, xs []float64) {
 	t.Helper()
+	check(t, what, len(xs), func(i int) string {
+		x := xs[i]
+		if g, w := got(x), want(x); !sameFloat(g, w) {
+			return hex64(x) + ": " + hex64(g) + ", want " + hex64(w)
+		}
+		return ""
+	})
+}
+
+// checkBinary is checkUnary for the functions of two arguments, on the pairs
+// (xs[i], ys[i]).
+func checkBinary(t *testing.T, what string, got, want func(float64, float64) float64, xs, ys []float64) {
+	t.Helper()
+	check(t, what, len(xs), func(i int) string {
+		x, y := xs[i], ys[i]
+		if g, w := got(x, y), want(x, y); !sameFloat(g, w) {
+			return hex64(x) + ", " + hex64(y) + ": " + hex64(g) + ", want " + hex64(w)
+		}
+		return ""
+	})
+}
+
+// checkUnary32 is checkUnary for float32.
+func checkUnary32(t *testing.T, what string, got, want func(float32) float32, xs []float32) {
+	t.Helper()
+	check(t, what, len(xs), func(i int) string {
+		x := xs[i]
+		if g, w := got(x), want(x); !sameFloat32(g, w) {
+			return hex32(x) + ": " + hex32(g) + ", want " + hex32(w)
+		}
+		return ""
+	})
+}
+
+// check calls diff(i) for each i < n on all the CPUs, and reports the first of
+// the differences it returns.
+func check(t *testing.T, what string, n int, diff func(i int) string) {
+	t.Helper()
 	var mu sync.Mutex
 	var bad []string
 	nbad := 0
-	parallel(len(xs), func(i int) {
-		x := xs[i]
-		g, w := got(x), want(x)
-		if !sameFloat(g, w) {
+	parallel(n, func(i int) {
+		if d := diff(i); d != "" {
 			mu.Lock()
 			nbad++
 			if len(bad) < 20 {
-				bad = append(bad, strconv.FormatFloat(x, 'x', -1, 64)+": "+strconv.FormatFloat(g, 'x', -1, 64)+
-					", want "+strconv.FormatFloat(w, 'x', -1, 64))
+				bad = append(bad, d)
 			}
 			mu.Unlock()
 		}
 	})
 	if nbad > 0 {
-		t.Errorf("%s: %d of %d values differ from the correctly rounded ones:\n%s", what, nbad, len(xs), strings.Join(bad, "\n"))
+		t.Errorf("%s: %d of %d values differ from the correctly rounded ones:\n%s", what, nbad, n, strings.Join(bad, "\n"))
 	}
-	t.Logf("%s: %d values compared", what, len(xs))
+	t.Logf("%s: %d values compared", what, n)
+}
+
+func hex64(x float64) string { return strconv.FormatFloat(x, 'x', -1, 64) }
+func hex32(x float32) string { return strconv.FormatFloat(float64(x), 'x', -1, 32) }
+
+func sameFloat32(a, b float32) bool {
+	return math.Float32bits(a) == math.Float32bits(b) || a != a && b != b
 }
 
 // flagsOf returns the flags that f(x) raises, of FPE_OVERFLOW, FPE_UNDERFLOW,
@@ -148,6 +190,24 @@ func flagsOf(f func(float64) float64, x float64) int {
 	var b fpstatus.Barrier
 	fpstatus.ClearFloatstatusBarrier(&b)
 	fenvSink = f(x)
+	return fpstatus.GetFloatstatusBarrier(&b)
+}
+
+// flagsOf2 is flagsOf for the functions of two arguments.
+func flagsOf2(f func(float64, float64) float64, x, y float64) int {
+	var b fpstatus.Barrier
+	fpstatus.ClearFloatstatusBarrier(&b)
+	fenvSink = f(x, y)
+	return fpstatus.GetFloatstatusBarrier(&b)
+}
+
+var fenvSink32 float32
+
+// flagsOf32 is flagsOf for float32.
+func flagsOf32(f func(float32) float32, x float32) int {
+	var b fpstatus.Barrier
+	fpstatus.ClearFloatstatusBarrier(&b)
+	fenvSink32 = f(x)
 	return fpstatus.GetFloatstatusBarrier(&b)
 }
 
