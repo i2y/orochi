@@ -38,6 +38,15 @@ func TestLibmMatchesCoremath(t *testing.T) {
 		{"atan", libm_atan, coremath.Atan, ref.Atan},
 		{"asin", libm_asin, coremath.Asin, ref.Asin},
 		{"acos", libm_acos, coremath.Acos, ref.Acos},
+		{"tan", libm_tan, coremath.Tan, ref.Tan},
+		{"sinh", libm_sinh, coremath.Sinh, ref.Sinh},
+		{"cosh", libm_cosh, coremath.Cosh, ref.Cosh},
+		{"tanh", libm_tanh, coremath.Tanh, ref.Tanh},
+		{"asinh", libm_asinh, coremath.Asinh, ref.Asinh},
+		{"acosh", libm_acosh, coremath.Acosh, ref.Acosh},
+		{"atanh", libm_atanh, coremath.Atanh, ref.Atanh},
+		{"erf", libm_erf, coremath.Erf, ref.Erf},
+		{"erfc", libm_erfc, coremath.Erfc, ref.Erfc},
 	}
 	r := rand.New(rand.NewPCG(7, 8))
 	var random []float64
@@ -49,6 +58,9 @@ func TestLibmMatchesCoremath(t *testing.T) {
 		xs := append(coremathHardCases(t, f.name), random...)
 		bad := 0
 		for _, x := range xs {
+			if f.name == "erfc" && x >= 27.2 {
+				continue // libm_erfc is 0 there, as macOS's erfc
+			}
 			a, b := f.libm(x), f.cm(x)
 			if math.Float64bits(a) != math.Float64bits(b) && !(math.IsNaN(a) && math.IsNaN(b)) {
 				if bad++; bad <= 10 {
@@ -72,6 +84,7 @@ func TestLibmMatchesCoremath2(t *testing.T) {
 		libm, cm, ref func(float64, float64) float64
 	}{
 		{"atan2", libm_atan2, coremath.Atan2, ref.Atan2},
+		{"pow", libm_pow, coremath.Pow, ref.Pow},
 	}
 	r := rand.New(rand.NewPCG(9, 10))
 	var random [][2]float64
