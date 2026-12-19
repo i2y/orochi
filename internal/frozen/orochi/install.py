@@ -472,11 +472,29 @@ def _download_all(todo, dirs, jobs):
     live = set()
     pool = concurrent.futures.ThreadPoolExecutor(
         max_workers=min(jobs, len(work)), thread_name_prefix="orochi.install")
+    # The main thread waits for the downloads by reading a pipe, to which each
+    # download writes a byte when it is done, and not with as_completed: a
+    # KeyboardInterrupt can come between any two instructions, and one that
+    # comes in the finally clause of threading.Condition.wait (which
+    # as_completed calls) leaves the condition's lock released, so that the
+    # clean-up fails with "RuntimeError: release unlocked lock". A
+    # KeyboardInterrupt in os.read or in this loop leaves nothing half done.
+    done_r, done_w = os.pipe()
     ok = False
     try:
-        futures = {pool.submit(_download, p, d, cancel, made, live): p for p, d in work}
-        for fut in concurrent.futures.as_completed(futures):
-            futures[fut]["download"] = fut.result()
+        futures = {}
+        for p, d in work:
+            fut = pool.submit(_download, p, d, cancel, made, live)
+            futures[fut] = p
+            fut.add_done_callback(lambda _: os.write(done_w, b"."))
+        # A future is done before its callback writes its byte, so each byte
+        # read means that at least one more future is done.
+        pending = set(futures)
+        while pending:
+            os.read(done_r, len(pending))
+            for fut in [f for f in pending if f.done()]:
+                pending.discard(fut)
+                futures[fut]["download"] = fut.result()
         ok = True
     finally:
         if not ok:
@@ -490,6 +508,10 @@ def _download_all(todo, dirs, jobs):
                 except OSError:
                     pass
         pool.shutdown(wait=True, cancel_futures=True)
+        # The callbacks have run: those of the threads before they ended,
+        # those of the cancelled futures in shutdown.
+        os.close(done_r)
+        os.close(done_w)
         if not ok:
             for f in made:
                 try:
