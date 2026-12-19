@@ -1,6 +1,8 @@
 // Command benchrunner runs every benchmark of bench/ with orochi and
 // CPython and prints their best times. A benchmark prints the milliseconds
-// it measured as a single number on stdout.
+// it measured as a single number on stdout. With -compiled, it also runs
+// the binary that orochi-compile built of each benchmark, which has the
+// benchmark's name in that directory.
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,27 +28,37 @@ var (
 	outFile  = flag.String("out", "", "write the markdown table to this file")
 	timeout  = flag.Duration("timeout", 2*time.Minute, "maximum time of one run")
 	stdlib   = flag.String("stdlib", "third_party/cpython-src/Lib", "standard library given to orochi as PYTHONPATH (empty: none)")
+	compiled = flag.String("compiled", "", "directory of the binaries that orochi-compile built of the benchmarks, one per benchmark, by its name (empty: none)")
 )
 
 type result struct {
-	name         string
-	orochi       float64
-	cpython      float64
-	orochiError  string
-	cpythonError string
+	name          string
+	orochi        float64
+	cpython       float64
+	compiled      float64
+	orochiError   string
+	cpythonError  string
+	compiledError string
 }
 
+// runOne runs the benchmark file with the interpreter exe, or, when file is
+// "", the binary exe, which has the benchmark in it.
 func runOne(ctx context.Context, exe, file string) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return 0, err
+	var args []string
+	if file != "" {
+		abs, err := filepath.Abs(file)
+		if err != nil {
+			return 0, err
+		}
+		args = []string{abs}
 	}
-	cmd := exec.CommandContext(ctx, exe, abs)
+	cmd := exec.CommandContext(ctx, exe, args...)
 	// Benchmarks must not depend on the caller's environment (GOGC, for
 	// one). orochi gets only the location of its standard library, which
-	// getpath.py cannot find next to a development build.
+	// getpath.py cannot find next to a development build. A binary of
+	// orochi-compile has the standard library in it.
 	cmd.Env = []string{}
 	if exe == *orochi && *stdlib != "" {
 		cmd.Env = []string{"PYTHONPATH=" + *stdlib}
@@ -123,6 +136,11 @@ func main() {
 			*stdlib = abs
 		}
 	}
+	if *compiled != "" {
+		if abs, err := filepath.Abs(*compiled); err == nil {
+			*compiled = abs
+		}
+	}
 
 	ctx := context.Background()
 	results := make([]result, 0, len(files))
@@ -133,23 +151,41 @@ func main() {
 		uw, uerr := best(ctx, *orochi, file)
 		cp, cerr := best(ctx, *cpython, file)
 		r := result{name: name, orochi: uw, cpython: cp, orochiError: uerr, cpythonError: cerr}
+		if *compiled != "" {
+			r.compiled, r.compiledError = best(ctx, compiledBinary(name), "")
+		}
 		results = append(results, r)
-		if uerr == "" && cerr == "" {
-			fmt.Fprintf(os.Stderr, "  orochi %.3f ms, cpython %.3f ms, ratio %.2fx\n", uw, cp, uw/cp)
-		} else {
+		if r.failed() {
 			fmt.Fprintf(os.Stderr, "  orochi error: %s\n  cpython error: %s\n", uerr, cerr)
+			if *compiled != "" {
+				fmt.Fprintf(os.Stderr, "  compiled error: %s\n", r.compiledError)
+			}
+		} else if *compiled != "" {
+			fmt.Fprintf(os.Stderr, "  orochi %.3f ms, cpython %.3f ms, compiled %.3f ms, ratios %.2fx and %.2fx\n", uw, cp, r.compiled, uw/cp, r.compiled/cp)
+		} else {
+			fmt.Fprintf(os.Stderr, "  orochi %.3f ms, cpython %.3f ms, ratio %.2fx\n", uw, cp, uw/cp)
 		}
 	}
 
 	var b strings.Builder
-	b.WriteString("| benchmark | orochi ms | CPython ms | orochi/CPython |\n")
-	b.WriteString("|---|---:|---:|---:|\n")
+	if *compiled != "" {
+		b.WriteString("| benchmark | orochi ms | compiled ms | CPython ms | orochi/CPython | compiled/CPython |\n")
+		b.WriteString("|---|---:|---:|---:|---:|---:|\n")
+	} else {
+		b.WriteString("| benchmark | orochi ms | CPython ms | orochi/CPython |\n")
+		b.WriteString("|---|---:|---:|---:|\n")
+	}
 	for _, r := range results {
-		if r.orochiError != "" || r.cpythonError != "" {
+		switch {
+		case *compiled != "" && r.failed():
+			fmt.Fprintf(&b, "| %s | error: %s | error: %s | error: %s | - | - |\n", r.name, r.orochiError, r.compiledError, r.cpythonError)
+		case *compiled != "":
+			fmt.Fprintf(&b, "| %s | %.3f | %.3f | %.3f | %.2fx | %.2fx |\n", r.name, r.orochi, r.compiled, r.cpython, r.orochi/r.cpython, r.compiled/r.cpython)
+		case r.failed():
 			fmt.Fprintf(&b, "| %s | error: %s | error: %s | - |\n", r.name, r.orochiError, r.cpythonError)
-			continue
+		default:
+			fmt.Fprintf(&b, "| %s | %.3f | %.3f | %.2fx |\n", r.name, r.orochi, r.cpython, r.orochi/r.cpython)
 		}
-		fmt.Fprintf(&b, "| %s | %.3f | %.3f | %.2fx |\n", r.name, r.orochi, r.cpython, r.orochi/r.cpython)
 	}
 	fmt.Print(b.String())
 	if *outFile != "" {
@@ -161,10 +197,24 @@ func main() {
 		}
 	}
 	for _, r := range results {
-		if r.orochiError != "" || r.cpythonError != "" {
+		if r.failed() {
 			os.Exit(1)
 		}
 	}
+}
+
+// failed reports whether a run of the benchmark failed.
+func (r result) failed() bool {
+	return r.orochiError != "" || r.cpythonError != "" || r.compiledError != ""
+}
+
+// compiledBinary returns the path of the binary of the benchmark name in
+// the directory of -compiled.
+func compiledBinary(name string) string {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(*compiled, name)
 }
 
 func fatal(err error) {
