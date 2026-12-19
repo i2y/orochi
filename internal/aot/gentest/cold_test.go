@@ -328,7 +328,27 @@ func coldState(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
 		vm.PyErr_SetString(ts, vm.PyExc_ValueError, "state(f, pc): no instruction pc of a function f")
 		return vm.NULL
 	}
+	if framestress {
+		s = sweptLen(s)
+	}
 	return vm.PyUnicode_FromString(s)
+}
+
+// sweptLen is the state s of a CALL_LEN in the framestress build, where the
+// frame sweep that runs before every eighth call drops the cache that
+// fillLenCallCache registers for it. The count of calls differs between the
+// interpreted run and the compiled one, whose compiled calls do not count,
+// so a sweep may come before the state is read in one run and not in the
+// other: the cache, filled or swept, is shown as one state.
+func sweptLen(s string) string {
+	op, cache, ok := strings.Cut(s, "; cache kind=")
+	if !ok || !strings.Contains(op, " CallLen ") && !strings.HasPrefix(op, "CallLen ") {
+		return s
+	}
+	if strings.HasPrefix(cache, "CALL_LEN ") || strings.HasPrefix(cache, "empty ") {
+		return op + "; cache kind=CALL_LEN (or swept by the framestress build)"
+	}
+	return s
 }
 
 // coldMark is _aotcold.mark(label): in the compiled run of kernelCompare it
