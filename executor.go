@@ -146,6 +146,18 @@ type ExecOptions struct {
 	// the host's environment do not reach it; the code's os.environ is Env.
 	// It is an error with InProcess.
 	Command []string
+	// Confine is how the operating system confines the child process of
+	// ChildProcess, under the Sandbox, besides orochi's own checks. With
+	// ConfineSandbox, the zero value, the child is confined to what the
+	// Sandbox allows before it runs any code, and so are the processes it
+	// starts: on Linux by Landlock and a seccomp filter that the child
+	// applies to itself, on macOS by a Seatbelt profile under
+	// /usr/bin/sandbox-exec. Where the system cannot confine it (a Linux
+	// kernel without Landlock, a macOS without sandbox-exec), NewExecutor
+	// fails rather than run without. ConfineNone leaves only orochi's own
+	// checks. With NoSandbox, Confine has no effect. It is an error with
+	// InProcess.
+	Confine Confinement
 	// MemoryLimit is, with ChildProcess, the memory limit of the child, in
 	// bytes: the child calls SetMemoryLimit with it, so that the code that
 	// passes it gets MemoryError (StopMemory) and the session goes on. Zero
@@ -396,6 +408,9 @@ func (x *execution) addResult(n int) {
 // error is the child's own when the child cannot make the session, as for a
 // Sandbox entry that does not exist.
 func NewExecutor(opts ExecOptions) (*Executor, error) {
+	if err := checkConfine(opts); err != nil {
+		return nil, err
+	}
 	switch opts.Backend {
 	case InProcess:
 		if opts.Command != nil {

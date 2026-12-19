@@ -139,4 +139,6 @@ Know the limits before you rely on them:
 !!! tip "For code that may be hostile"
     Use these controls, and also run the code in a process of its own, under the operating system's limits: a container, a separate user, `ulimit`. orochi makes the inside safe and predictable, and the process boundary contains the rest.
 
+    An [`Executor`](agents.md) with the `ChildProcess` backend does part of this for you: it confines its child process to the sandbox with the operating system (Landlock and seccomp on Linux, a Seatbelt profile on macOS), so that a bug in orochi's own checks is contained by the kernel, and the programs that the code starts are confined too. Where the system cannot do it, `NewExecutor` fails rather than run without. The kernel does not filter the hosts of `Net`: any `Net` entry lets the child reach every host as far as the kernel is concerned.
+
 The [Go API reference](../go-api.md) has the exact rules of each control.

@@ -289,11 +289,20 @@ func sbValidFd(fd int) error {
 	return unix.Fstat(fd, &st)
 }
 
+// sbSearchOnly reports whether err, of the open of a directory for reading,
+// says that it may only be searched: EACCES of its permissions, or of
+// Landlock, or EPERM of macOS's Seatbelt, under the confinement of the
+// child process of an Executor (the root package's confine_darwin.go),
+// which lets the directories above an entry be searched but not read.
+func sbSearchOnly(err error) bool {
+	return (err == unix.EACCES || err == unix.EPERM) && sbSearchFlags != 0
+}
+
 // sbOpenDirPath opens the directory at the absolute path, for the walk,
 // following its links (NewSandbox has evaluated them).
 func sbOpenDirPath(path string) (int, error) {
 	fd, err := sbOpenat(unix.AT_FDCWD, path, sbDirFlags, 0)
-	if err == unix.EACCES && sbSearchFlags != 0 {
+	if sbSearchOnly(err) {
 		fd, err = sbOpenat(unix.AT_FDCWD, path, sbSearchFlags, 0)
 	}
 	return fd, err
@@ -304,7 +313,7 @@ func sbOpenDirPath(path string) (int, error) {
 // one.
 func sbOpenDir(dirfd int, name string) (int, error) {
 	fd, err := sbOpenat(dirfd, name, sbDirFlags, 0)
-	if err == unix.EACCES && sbSearchFlags != 0 {
+	if sbSearchOnly(err) {
 		// A directory that may be searched but not read, as the kernel's
 		// own walk allows.
 		fd, err = sbOpenat(dirfd, name, sbSearchFlags, 0)

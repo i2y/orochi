@@ -152,11 +152,12 @@ orochi.ExecOptions{
 !!! note "Since v0.7.0"
     The `ChildProcess` backend came in v0.7.0: `go get github.com/i2y/orochi@latest` gets it.
 
-By default the code runs inside your process. With `Backend: orochi.ChildProcess`, each session runs in a child process instead. The API and the `Result` stay the same. The child process adds three things:
+By default the code runs inside your process. With `Backend: orochi.ChildProcess`, each session runs in a child process instead. The API and the `Result` stay the same. The child process adds four things:
 
 - **A memory limit of its own.** `MemoryLimit` caps the memory of the session's process. Code that passes it gets `MemoryError` (`memory`), and the session goes on.
 - **A hard stop.** Some work in Go cannot be interrupted, such as the arithmetic of a huge integer (`10 ** 10 ** 8`). If the code has not stopped when the grace after its time limit ends, the child is killed.
 - **Crash containment.** A fatal error of Go, such as a stack overflow, ends the child, not your program.
+- **The operating system's confinement.** The child is confined to the sandbox by the kernel too: Landlock and seccomp on Linux, a Seatbelt profile on macOS. The programs that the code starts are confined with it. Where the system cannot confine the child, `NewExecutor` fails; `Confine: orochi.ConfineNone` turns it off, for a `Command` that confines the child itself.
 
 ```go
 e, err := orochi.NewExecutor(orochi.ExecOptions{

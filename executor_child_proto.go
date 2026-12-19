@@ -19,8 +19,9 @@ import (
 // The messages, by the field Type:
 //
 //	init            host to child, first: the options (Init) and the protocol Version.
-//	ready           child to host, answers init: Version, and Failed with Error
-//	                when the child's NewExecutor failed.
+//	ready           child to host, answers init: Version, Confined when init
+//	                had Confine, and Failed with Error when the child could not
+//	                confine itself or its NewExecutor failed.
 //	execute         host to child: ID, Code, Deadline (nanoseconds left of the
 //	                ctx's deadline, when it has one), Cancelled (the ctx was
 //	                cancelled already) and Once (RunCode: run once and exit).
@@ -93,6 +94,8 @@ type childMsg struct {
 	Error   bstr   `json:"error,omitempty"`
 
 	Init *childInit `json:"init,omitempty"`
+	// Confined is the record of the child's confinement, in ready.
+	Confined *childConfined `json:"confined,omitempty"`
 
 	Code      bstr   `json:"code,omitempty"`
 	Deadline  *int64 `json:"deadline_ns,omitempty"`
@@ -122,6 +125,8 @@ type childInit struct {
 
 	CancelGrace time.Duration `json:"cancel_grace_ns"`
 	MemoryLimit int64         `json:"memory_limit,omitempty"`
+	// Confine asks the child to confine itself to Sandbox (confine.go).
+	Confine *childConfine `json:"confine,omitempty"`
 }
 
 type childSandbox struct {

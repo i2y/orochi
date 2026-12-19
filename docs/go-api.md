@@ -669,6 +669,8 @@ subinterpreters of a sandboxed interpreter share its sandbox and its descriptors
 host does not trust should still run in a process of its own under the operating system's
 isolation (containers, seccomp and Landlock on Linux, `sandbox-exec` on macOS) and its resource
 limits: they cover Go code and every descriptor, and do not depend on orochi being right. The
+`ChildProcess` backend of `Executor` does this itself: it confines its child to the sandbox with
+Landlock and seccomp, or Seatbelt (see "The ChildProcess backend"). The
 sandbox gives an embedding a narrower interpreter in its own process, whose refusals are Python
 exceptions the code can handle.
 
@@ -873,6 +875,48 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   - **Options that the child does not take.** `Stdlib` is ignored: the child has the standard
     library of its program. `Sandbox.FDs` must be empty, as they are descriptors of the host.
   - **Tools.** They run in the host, and the child calls them over the protocol.
+- **The confinement.** With a sandbox, the operating system confines the child to it as well,
+  before the child runs any code (`ExecOptions.Confine`, whose zero value is `ConfineSandbox`).
+  So a bug in orochi's own checks is contained by the kernel, and the programs that the code starts
+  with `Exec` are confined too.
+  - **Linux.** The child applies Landlock and a seccomp filter to itself, with no_new_privs, on
+    every thread. Landlock restricts only the thread that calls it (the flag of ABI 8 for all the
+    threads is not used yet), so the child confines one thread and executes itself again from it:
+    every thread of the new image inherits the confinement, and the child checks that it is in
+    effect before it runs any code.
+    Builds with and without cgo work the same way. Read entries are read-only trees, and Write
+    entries read-write trees. The filter refuses `ptrace` and `process_vm_readv`/`writev`, mounts
+    and namespaces (`unshare`, `setns`, `clone` with their flags; `clone3` gets `ENOSYS`), `bpf`,
+    `perf_event_open`, `userfaultfd`, io_uring, the keyrings, kexec and modules,
+    `open_by_handle_at`, `personality` beyond the default, `iopl`/`ioperm`, setting the clock, swap,
+    reboot and `acct`, with `EPERM`. It kills a process that makes a system call of another
+    architecture (i386, x32). Without `Exec` it refuses `execve` and signals to other processes.
+    Without `Net` and `Exec`, TCP and UDP sockets can be made, as in process, but `connect`, `bind`,
+    `listen`, `sendmsg`, `sendto` to an address and multicast joins are refused, and every other
+    socket but `socketpair`; with `Exec` and without `Net`, no IP socket can be made at all.
+    Landlock's later ABIs add TCP (ABI 4) and the scoping of abstract Unix sockets and signals (ABI
+    6). A kernel with an older ABI gets what it has, and `Executor.Unconfined` names what is
+    missing.
+  - **macOS.** The host starts the child as `/usr/bin/sandbox-exec -p <profile> -- <command>`,
+    with a profile made from the sandbox that starts from `(deny default)`.
+  - **What the child needs besides the entries** is listed in the doc comment of `Confinement`: its
+    executable (which it may execute on Linux, and then the dynamic loader and, read-only, the
+    system's libraries for a cgo build), `/dev/null` and the random devices, the time zone
+    files, the files of the information that the sandbox allows (`pwd`, `grp`, `/etc/services`),
+    with `Net` the resolver's files and the CA certificates, with `Exec` the system's programs and
+    libraries, and on macOS the system's libraries, dyld's cache, the metadata of the directories
+    above the entries and the listing of the working directory (macOS's `getcwd` reads it). The
+    child writes no cache on disk.
+  - **What only orochi checks.** The hosts of `Net`: any `Net` entry opens IP sockets to every
+    host for the kernel. A Read entry under a Write entry, on Linux: Landlock cannot make it
+    read-only (Seatbelt can). Before Landlock ABI 9, the kernel cannot check the path of an
+    `AF_UNIX` socket, so `socket(AF_UNIX)` is refused, which is narrower than orochi's rule.
+  - **Failing closed.** Where the system cannot confine the child, `NewExecutor` fails: a Linux
+    kernel without Landlock, a seccomp filter that the kernel refuses, a second stage that cannot
+    run or finds its confinement missing, a macOS without `sandbox-exec`, or a profile that it
+    rejects. A child whose program does not confine itself (an older build of orochi) is
+    refused too. `ConfineNone` leaves only orochi's own checks, for a `Command` that confines the
+    child otherwise, such as bubblewrap or a container. With `NoSandbox`, `Confine` has no effect.
 - **The memory limit.** `MemoryLimit` is the child's `SetMemoryLimit`: code that passes it gets
   `MemoryError`, and the session goes on. With `InProcess`, a non-zero `MemoryLimit` is an error.
 - **The losses.**

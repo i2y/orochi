@@ -274,8 +274,10 @@ func TestChildOptions(t *testing.T) {
 // not a child of an Executor, and that the error of the child's own
 // NewExecutor is the in-process one.
 func TestChildStartErrors(t *testing.T) {
+	// The shell is not orochi, and needs more than the Sandbox to run:
+	// it is not confined by the system.
 	shell := func(script string) ExecOptions {
-		return ExecOptions{Backend: ChildProcess, Command: []string{"/bin/sh", "-c", script}}
+		return ExecOptions{Backend: ChildProcess, Command: []string{"/bin/sh", "-c", script}, Confine: ConfineNone}
 	}
 	for _, c := range []struct {
 		name string
@@ -322,10 +324,12 @@ func TestChildStartErrors(t *testing.T) {
 }
 
 // fake is the command of a child that speaks the protocol by shell script
-// lines: it reads init and writes ready, then runs the script.
+// lines: it reads init and writes ready, then runs the script. It is not
+// confined by the system, as the shell is not orochi.
 func fakeChild(script string) ExecOptions {
 	return ExecOptions{Backend: ChildProcess, Command: []string{"/bin/sh", "-c",
-		`read init; echo '{"type":"ready","version":1}'; ` + script}, CancelGrace: 100 * time.Millisecond}
+		`read init; echo '{"type":"ready","version":1}'; ` + script}, CancelGrace: 100 * time.Millisecond,
+		Confine: ConfineNone}
 }
 
 // TestChildProtocolViolations checks that a child that breaks the protocol is

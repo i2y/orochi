@@ -714,14 +714,15 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
 - **Sandboxing.** `Options.Sandbox` (see "Execution limits") limits the
   files, network hosts, processes and descriptors of an interpreter on darwin
   and Linux. Still ahead: Windows and the files of an `fs.FS`.
-- **Code from AI agents.** The Go API has it: `Executor` and `RunCode` run
-  the code that an AI agent writes, in process, under the sandbox and the
-  limits, and report the output, the value or the exception, and the time and
-  memory used (see "Execution limits"), and `orochi --mcp` serves them to MCP
+- **Code from AI agents.** The Go API has it: `Executor` and `RunCode` run the
+  code that an AI agent writes, in process, under the sandbox and the limits,
+  and report the output, the value or the exception, and the time and memory
+  used (see "Execution limits"), and `orochi --mcp` serves them to MCP
   clients. The `ChildProcess` backend runs each session in a child process,
-  with a memory limit of its own and a hard kill after the grace. The
-  tool calls have limits: how many run at once, and which ones may not run
-  together because they touch the same state.
+  with a memory limit of its own and a hard kill after the grace, and has the
+  operating system confine the child to the sandbox (Landlock and seccomp on
+  Linux, Seatbelt on macOS). The tool calls have limits: how many run at once,
+  and which ones may not run together because they touch the same state.
 - **Parallel execution.** Interpreters that are cheap to create, many of them
   in a process, running on many goroutines. The eight heads of the orochi
   stand for this direction: interpreters made with `New`, and those that

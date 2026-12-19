@@ -1,6 +1,7 @@
 package orochi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/i2y/orochi/internal/stdfds"
@@ -39,12 +41,71 @@ func ChildMain(stdlib fs.FS) {
 		return
 	}
 	os.Unsetenv(childEnvVar)
+	// The second stage of the confinement (Linux):
+	// the protocol's descriptors and the init message come from the first.
+	carry, err := confineResumeCarry()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "orochi: child process: %v\n", err)
+		os.Exit(2)
+	}
+	if carry != nil {
+		var r childResume
+		if err := json.Unmarshal(carry.Payload, &r); err != nil {
+			fmt.Fprintf(os.Stderr, "orochi: child process: the state of the first stage: %v\n", err)
+			os.Exit(2)
+		}
+		in := os.NewFile(uintptr(r.In), "protocol-stdin")
+		out := os.NewFile(uintptr(r.Out), "protocol-stdout")
+		os.Exit(serveChild(in, out, stdlib, &r))
+	}
 	in, out, err := stdfds.Protect()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orochi: child process: cannot protect the protocol descriptors: %v\n", err)
 		os.Exit(2)
 	}
-	os.Exit(serveChild(in, out, stdlib))
+	os.Exit(serveChild(in, out, stdlib, nil))
+}
+
+// childResume is what the child carries through the re-execution of its
+// confinement: the protocol's descriptors, the init message, and what its
+// reader had read past it.
+type childResume struct {
+	In, Out  int
+	Init     []byte
+	Buffered []byte
+}
+
+// confineCarry returns the childResume of the child, for confineSelf.
+func (c *childServer) confineCarry(in io.Reader, out io.Writer, initLine []byte) (*confineCarry, error) {
+	fdOf := func(v any) (int, error) {
+		sc, ok := v.(syscall.Conn)
+		if !ok {
+			return -1, errors.New("the protocol is not on descriptors")
+		}
+		raw, err := sc.SyscallConn()
+		if err != nil {
+			return -1, err
+		}
+		fd := -1
+		if err := raw.Control(func(f uintptr) { fd = int(f) }); err != nil {
+			return -1, err
+		}
+		return fd, nil
+	}
+	inFD, err := fdOf(in)
+	if err != nil {
+		return nil, err
+	}
+	outFD, err := fdOf(out)
+	if err != nil {
+		return nil, err
+	}
+	buffered, _ := c.lr.r.Peek(c.lr.r.Buffered())
+	payload, err := json.Marshal(childResume{In: inFD, Out: outFD, Init: initLine, Buffered: buffered})
+	if err != nil {
+		return nil, err
+	}
+	return &confineCarry{Payload: payload, FDs: []int{inFD, outFD}, Env: []string{childEnvVar + "=1"}}, nil
 }
 
 // childServer is the child's side of the protocol.
@@ -88,14 +149,21 @@ func die(format string, args ...any) {
 	os.Exit(2)
 }
 
-func serveChild(in io.Reader, out io.Writer, stdlib fs.FS) int {
+func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume) int {
 	c := &childServer{
 		stdlib: stdlib, out: out, calls: map[int64]chan *childMsg{},
-		lr: newLineReader(in, 1<<30),
 	}
-	line, err := c.lr.read()
-	if err != nil {
-		die("no init message: %v", err)
+	var line []byte
+	if resumed != nil {
+		c.lr = newLineReader(io.MultiReader(bytes.NewReader(resumed.Buffered), in), 1<<30)
+		line = resumed.Init
+	} else {
+		c.lr = newLineReader(in, 1<<30)
+		var err error
+		line, err = c.lr.read()
+		if err != nil {
+			die("no init message: %v", err)
+		}
 	}
 	var init childMsg
 	if err := json.Unmarshal(line, &init); err != nil || init.Type != "init" || init.Init == nil {
@@ -107,8 +175,23 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS) int {
 		return 2
 	}
 	opts := c.options(init.Init)
+	var confined *childConfined
 	if init.Init.MemoryLimit > 0 {
 		SetMemoryLimit(init.Init.MemoryLimit)
+	}
+	// The child confines itself before its Executor runs any code, which
+	// includes the modules of opts.Path that its set-up imports.
+	var carry *confineCarry
+	var err error
+	if init.Init.Confine != nil {
+		carry, err = c.confineCarry(in, out, line)
+	}
+	if err == nil {
+		confined, err = childConfineSelf(init.Init, opts, carry)
+	}
+	if err != nil {
+		c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Failed: true, Error: bstr(err.Error())})
+		return 1
 	}
 	c.e, err = NewExecutor(opts)
 	if err != nil {
@@ -119,7 +202,7 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS) int {
 	c.maxOutput = opts.Limits.MaxOutput
 	c.lineCap = childLineCap(c.maxOutput)
 	c.lr.limit = c.lineCap
-	if err := c.write(&childMsg{Type: "ready", Version: childProtocolVersion}); err != nil {
+	if err := c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Confined: confined}); err != nil {
 		return 2
 	}
 	for {

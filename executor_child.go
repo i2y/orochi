@@ -49,6 +49,16 @@ type childConfig struct {
 	grace     time.Duration
 	killGrace time.Duration
 	lineCap   int
+
+	// wrap is the program, and its arguments, that starts the command under
+	// the system's confinement (macOS: sandbox-exec), or nil.
+	wrap []string
+	// selfConfined says that the child confines itself, and must say so in
+	// its ready message (Linux), whose record unconfined keeps.
+	selfConfined bool
+	unconfined   atomic.Pointer[[]string]
+	// confinedSystem is the record's System, for the tests.
+	confinedSystem atomic.Pointer[string]
 }
 
 func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleName string) (*childConfig, error) {
@@ -101,6 +111,11 @@ func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleNam
 	if !opts.NoSandbox {
 		init.Sandbox = &childSandbox{Read: toBstrs(sandbox.Read), Write: toBstrs(sandbox.Write),
 			Net: toBstrs(sandbox.Net), Exec: sandbox.Exec}
+	}
+	if confines(opts) {
+		if err := confineHost(c, sandbox, init); err != nil {
+			return nil, err
+		}
 	}
 	for k := range opts.Tools {
 		tool := &opts.Tools[k]
@@ -199,7 +214,8 @@ func (t *tailBuffer) since(mark int64) []byte {
 
 // start runs a child process and waits for it to be ready.
 func (c *childConfig) start() (*childSession, error) {
-	cmd := exec.Command(c.command[0], c.command[1:]...)
+	argv := append(append([]string(nil), c.wrap...), c.command...)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = c.env
 	cmd.WaitDelay = childWaitDelay
 	setChildAttrs(cmd)
@@ -242,12 +258,20 @@ func (c *childConfig) start() (*childSession, error) {
 			s.shutdown()
 			return nil, errors.New(string(m.Error))
 		default:
+			if err := c.checkConfined(m); err != nil {
+				s.shutdown()
+				return nil, err
+			}
 			return s, nil
 		}
 	case <-s.done:
 		<-s.exited
+		tail := strings.TrimSpace(string(s.tail.since(0)))
+		if err := c.wrapFailure(tail); err != nil {
+			return nil, err
+		}
 		failure = errors.New(s.endText())
-		if tail := strings.TrimSpace(string(s.tail.since(0))); tail != "" {
+		if tail != "" {
 			failure = fmt.Errorf("%w; it wrote to its standard error:\n%s", failure, tail)
 		}
 	case <-timer.C:
