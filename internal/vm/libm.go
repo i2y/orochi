@@ -83,7 +83,8 @@ func libm_hypot(x, y float64) float64 {
 	return scale * math.Sqrt(math.FMA(b, b, float64(a*a)))
 }
 
-// libm_atan2 is atan2(y, x), correctly rounded.
+// libm_atan2 is atan2(y, x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_atan2(y, x float64) float64 {
 	switch {
 	case math.IsNaN(y):
@@ -94,17 +95,7 @@ func libm_atan2(y, x float64) float64 {
 		// math.Atan2's results for these are C99's (Annex F.9.1.4).
 		return math.Atan2(y, x)
 	}
-	ay, ax := math.Abs(y), math.Abs(x)
-	var a libm_dd
-	if ay <= ax {
-		a = libm_dd_atan(libm_dd{ay, 0}.div(libm_dd{ax, 0}))
-	} else {
-		a = libm_pio2.add(libm_dd_atan(libm_dd{ax, 0}.div(libm_dd{ay, 0})).neg())
-	}
-	if x < 0 {
-		a = libm_pi.add(a.neg())
-	}
-	return math.Copysign(a.hi+a.lo, y)
+	return coremath.Atan2(y, x)
 }
 
 // libm_cos is cos(x), correctly rounded: internal/coremath's, with
@@ -1125,26 +1116,13 @@ func libm_tan(x float64) float64 {
 	return t.hi + t.lo
 }
 
-// libm_atan is atan(x), correctly rounded.
+// libm_atan is atan(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_atan(x float64) float64 {
-	switch {
-	case math.IsNaN(x):
+	if math.IsNaN(x) {
 		return libm_quiet(x)
-	case math.IsInf(x, 0):
-		return math.Copysign(libm_pio2.hi, x)
 	}
-	a := math.Abs(x)
-	if a < 0x1p-27 {
-		// x - x**3/3 rounds to x.
-		return x
-	}
-	var r libm_dd
-	if a <= 1 {
-		r = libm_dd_atan(libm_dd{a, 0})
-	} else {
-		r = libm_pio2.add(libm_dd_atan(libm_dd{1, 0}.div(libm_dd{a, 0})).neg())
-	}
-	return math.Copysign(r.hi+r.lo, x)
+	return coremath.Atan(x)
 }
 
 // libm_dd_sqrt1m2 returns sqrt(1 - a**2) = sqrt((1 - a)(1 + a)) for
@@ -1155,58 +1133,28 @@ func libm_dd_sqrt1m2(a float64) libm_dd {
 	return libm_dd{mh, ml}.mul(libm_dd{ph, pl}).sqrt()
 }
 
-// libm_asin is asin(x), correctly rounded.
+// libm_asin is asin(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_asin(x float64) float64 {
-	if math.IsNaN(x) {
-		return libm_quiet(x)
-	}
-	a := math.Abs(x)
 	switch {
-	case a > 1:
+	case math.IsNaN(x):
+		return libm_quiet(x)
+	case math.Abs(x) > 1:
 		return math.Copysign(Py_NAN, x)
-	case a == 1:
-		return math.Copysign(libm_pio2.hi, x)
-	case a < 0x1p-27:
-		// x + x**3/6 rounds to x.
-		return x
 	}
-	// asin(a) = atan(a / sqrt(1 - a**2))
-	c := libm_dd_sqrt1m2(a)
-	var r libm_dd
-	if a <= c.hi {
-		r = libm_dd_atan(libm_dd{a, 0}.div(c))
-	} else {
-		r = libm_pio2.add(libm_dd_atan(c.div(libm_dd{a, 0})).neg())
-	}
-	return math.Copysign(r.hi+r.lo, x)
+	return coremath.Asin(x)
 }
 
-// libm_acos is acos(x), correctly rounded.
+// libm_acos is acos(x), correctly rounded: internal/coremath's, with
+// the special values of macOS's libm.
 func libm_acos(x float64) float64 {
-	if math.IsNaN(x) {
-		return libm_quiet(-x)
-	}
-	a := math.Abs(x)
 	switch {
-	case a > 1:
+	case math.IsNaN(x):
+		return libm_quiet(-x)
+	case math.Abs(x) > 1:
 		return Py_NAN
-	case x == 1:
-		return 0
-	case x == -1:
-		return libm_pi.hi
 	}
-	// acos(a) = atan(sqrt(1 - a**2) / a), acos(-a) = pi - acos(a)
-	c := libm_dd_sqrt1m2(a)
-	var r libm_dd
-	if c.hi <= a {
-		r = libm_dd_atan(c.div(libm_dd{a, 0}))
-	} else {
-		r = libm_pio2.add(libm_dd_atan(libm_dd{a, 0}.div(c)).neg())
-	}
-	if x < 0 {
-		r = libm_pi.add(r.neg())
-	}
-	return r.hi + r.lo
+	return coremath.Acos(x)
 }
 
 // libm_sinh is sinh(x), correctly rounded.

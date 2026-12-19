@@ -35,6 +35,9 @@ func TestLibmMatchesCoremath(t *testing.T) {
 		{"cbrt", libm_cbrt, coremath.Cbrt, ref.Cbrt},
 		{"sin", libm_sin, coremath.Sin, ref.Sin},
 		{"cos", libm_cos, coremath.Cos, ref.Cos},
+		{"atan", libm_atan, coremath.Atan, ref.Atan},
+		{"asin", libm_asin, coremath.Asin, ref.Asin},
+		{"acos", libm_acos, coremath.Acos, ref.Acos},
 	}
 	r := rand.New(rand.NewPCG(7, 8))
 	var random []float64
@@ -61,37 +64,92 @@ func TestLibmMatchesCoremath(t *testing.T) {
 	}
 }
 
-// coremathHardCases returns the inputs of internal/coremath/testdata/<name>.wc,
-// one value a line, with comments after '#'.
+// TestLibmMatchesCoremath2 is TestLibmMatchesCoremath for the functions of two
+// arguments.
+func TestLibmMatchesCoremath2(t *testing.T) {
+	binary := []struct {
+		name          string
+		libm, cm, ref func(float64, float64) float64
+	}{
+		{"atan2", libm_atan2, coremath.Atan2, ref.Atan2},
+	}
+	r := rand.New(rand.NewPCG(9, 10))
+	var random [][2]float64
+	for range 1 << 15 {
+		random = append(random, [2]float64{math.Float64frombits(r.Uint64()), math.Float64frombits(r.Uint64())},
+			[2]float64{1e3 * (2*r.Float64() - 1), 1e3 * (2*r.Float64() - 1)})
+	}
+	for _, f := range binary {
+		cases := random
+		for _, row := range coremathHardCasesN(t, f.name, 2) {
+			cases = append(cases, [2]float64{row[0], row[1]})
+		}
+		bad := 0
+		for _, c := range cases {
+			a, b := f.libm(c[0], c[1]), f.cm(c[0], c[1])
+			if math.Float64bits(a) != math.Float64bits(b) && !(math.IsNaN(a) && math.IsNaN(b)) {
+				if bad++; bad <= 10 {
+					t.Errorf("%s(%x, %x): libm.go %x, coremath %x, correctly rounded %x", f.name, c[0], c[1], a, b, f.ref(c[0], c[1]))
+				}
+			}
+		}
+		if bad > 0 {
+			t.Errorf("%s: %d of %d values differ", f.name, bad, len(cases))
+		} else {
+			t.Logf("%s: %d values agree", f.name, len(cases))
+		}
+	}
+}
+
+// coremathHardCases returns the inputs of internal/coremath/testdata/<name>.wc
+// of a function of one argument.
 func coremathHardCases(t *testing.T, name string) []float64 {
+	t.Helper()
+	var xs []float64
+	for _, row := range coremathHardCasesN(t, name, 1) {
+		xs = append(xs, row[0])
+	}
+	return xs
+}
+
+// coremathHardCasesN returns the rows of n values of
+// internal/coremath/testdata/<name>.wc, separated by commas or spaces, with
+// comments after '#'.
+func coremathHardCasesN(t *testing.T, name string, n int) [][]float64 {
 	t.Helper()
 	f, err := os.Open(filepath.Join("..", "coremath", "testdata", name+".wc"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	var xs []float64
+	var rows [][]float64
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		s, _, _ := strings.Cut(sc.Text(), "#")
-		if s = strings.TrimSpace(s); s == "" {
+		fields := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+		if len(fields) == 0 {
 			continue
 		}
-		switch u := strings.ToLower(strings.TrimLeft(s, "+-")); {
-		case u == "snan" || u == "nan":
-			xs = append(xs, math.NaN())
-			continue
-		case strings.HasPrefix(u, "0x") && !strings.Contains(u, "p"):
-			s += "p0" // C reads 0x1 without an exponent
+		if len(fields) != n {
+			t.Fatalf("%s.wc: %q has %d values, want %d", name, s, len(fields), n)
 		}
-		x, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			t.Fatalf("%s.wc: %v", name, err)
+		row := make([]float64, n)
+		for i, v := range fields {
+			switch u := strings.ToLower(strings.TrimLeft(v, "+-")); {
+			case u == "snan" || u == "nan":
+				row[i] = math.NaN()
+				continue
+			case strings.HasPrefix(u, "0x") && !strings.Contains(u, "p"):
+				v += "p0" // C reads 0x1 without an exponent
+			}
+			if row[i], err = strconv.ParseFloat(v, 64); err != nil {
+				t.Fatalf("%s.wc: %v", name, err)
+			}
 		}
-		xs = append(xs, x)
+		rows = append(rows, row)
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
-	return xs
+	return rows
 }
