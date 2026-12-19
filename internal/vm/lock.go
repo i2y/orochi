@@ -698,6 +698,30 @@ func _PyRecursiveMutex_TryUnlock(ts *ThreadState, m *_PyRecursiveMutex) int {
 	return 0
 }
 
+// _PyRecursiveMutex_TakeBack is orochi's. The finalization of an
+// interpreter calls it once ts is the interpreter's only thread state
+// (_Py_Finalize, Py_EndInterpreter), for the locks that Python code takes
+// and gives back: the import lock and the warnings lock. When another
+// thread holds m, or the unlock of its holder handed m to a thread that
+// has not taken it yet, it unlocks m and wakes the threads that wait for
+// it. Those threads never run again: they have ended, or they hang when
+// they want the GIL (_PyThreadState_MustExit), as the woken ones do. So m
+// would stay locked, and the finalizers that ts runs from here on take
+// it: importlib's weakref callbacks and imports, and warnings. CPython
+// waits for such a lock for ever there, as when a daemon thread holds the
+// warnings lock at the end (gh-159485); for the locks of its buffered
+// files, which daemon threads can hold too, it stops waiting at the end
+// (_enter_buffered_busy).
+func _PyRecursiveMutex_TakeBack(ts *ThreadState, m *_PyRecursiveMutex) {
+	if !PyMutex_IsLocked(&m.mutex) || recursive_mutex_is_owned_by(m, ts) {
+		return
+	}
+	m.thread.Store(nil)
+	m.level = 0
+	_PyMutex_at_fork_reinit(&m.mutex)
+	_PyParkingLot_UnparkAll(unsafe.Pointer(&m.mutex._bits))
+}
+
 // orochi: _PyRWMutex and _PySeqLock: see the top of the file.
 
 /* --- Python/parking_lot.c --------------------------------------------- */

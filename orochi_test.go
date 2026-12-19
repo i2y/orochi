@@ -2071,3 +2071,147 @@ print("before Close")
 		t.Errorf("the file has %q after Close, want %q", data, "flushed by Close")
 	}
 }
+
+// TestCloseTakesBackLocks checks that Close ends when threads that can no
+// longer run hold the import lock or the warnings lock, or wait for one,
+// and the finalizers take them: a thread that ended holding a lock, and a
+// daemon thread that holds one when the finalization stops it, with three
+// that wait for it. The threads that waited end too.
+func TestCloseTakesBackLocks(t *testing.T) {
+	const finalizer = `
+class Finalizer:
+    def __del__(self):
+        _imp.acquire_lock()
+        _imp.release_lock()
+        import colorsys
+        warnings.warn("at Close")
+        print("finalized")
+finalizer = Finalizer()
+`
+	cases := []struct{ name, code string }{
+		{"import lock of an ended thread", `
+t = threading.Thread(target=_imp.acquire_lock)
+t.start()
+t.join()
+`},
+		{"warnings lock of an ended thread", `
+t = threading.Thread(target=_warnings._acquire_lock)
+t.start()
+t.join()
+`},
+		{"import lock of a daemon thread", `
+held = threading.Event()
+def hold():
+    _imp.acquire_lock()
+    held.set()
+    while True:
+        pass
+threading.Thread(target=hold, daemon=True).start()
+held.wait()
+waiting = threading.Semaphore(0)
+def wait():
+    waiting.release()
+    _imp.acquire_lock()
+for _ in range(3):
+    threading.Thread(target=wait, daemon=True).start()
+for _ in range(3):
+    waiting.acquire()
+time.sleep(0.1)
+`},
+		{"warnings lock of a daemon thread", `
+held = threading.Event()
+def hold():
+    _warnings._acquire_lock()
+    held.set()
+    while True:
+        pass
+threading.Thread(target=hold, daemon=True).start()
+held.wait()
+waiting = threading.Semaphore(0)
+def wait():
+    waiting.release()
+    _warnings._acquire_lock()
+for _ in range(3):
+    threading.Thread(target=wait, daemon=True).start()
+for _ in range(3):
+    waiting.acquire()
+time.sleep(0.1)
+`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			runtime.GC()
+			before := runtime.NumGoroutine()
+			it := startTestInterpreter(t, nil)
+			code := "import _imp, _warnings, threading, time, warnings\n" + finalizer + c.code
+			if err := it.Exec(context.Background(), code); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- it.Close() }()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("Close did not end")
+			}
+			if got := it.stdout.String(); got != "finalized\n" {
+				t.Errorf("stdout %q, want %q", got, "finalized\n")
+			}
+			if got := it.stderr.String(); !strings.Contains(got, "UserWarning: at Close") {
+				t.Errorf("stderr %q, want the warning of the finalizer", got)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for runtime.NumGoroutine() > before+2 && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if after := runtime.NumGoroutine(); after > before+2 {
+				t.Errorf("goroutines: %d before the interpreter, %d after Close", before, after)
+			}
+		})
+	}
+}
+
+// TestEndInterpreterTakesBackLocks is TestCloseTakesBackLocks for the end
+// of a subinterpreter (Py_EndInterpreter): a thread of the subinterpreter
+// ended holding its import lock, which a finalizer takes.
+func TestEndInterpreterTakesBackLocks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "finalized.txt")
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	code := `
+from concurrent import interpreters
+sub = interpreters.create()
+sub.exec("""
+import _imp, threading, warnings
+class Finalizer:
+    def __del__(self):
+        _imp.acquire_lock()
+        _imp.release_lock()
+        import colorsys
+        warnings.warn("at the end")
+        with open(` + strconv.Quote(path) + `, "w") as f:
+            f.write("finalized")
+finalizer = Finalizer()
+t = threading.Thread(target=_imp.acquire_lock)
+t.start()
+t.join()
+""")
+sub.close()
+`
+	done := make(chan error, 1)
+	go func() { done <- it.Exec(context.Background(), code) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the end of the subinterpreter did not end")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "finalized" {
+		t.Errorf("the finalizer wrote %q (%v), want %q", data, err, "finalized")
+	}
+}

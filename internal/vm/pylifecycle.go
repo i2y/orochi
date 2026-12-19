@@ -1859,6 +1859,10 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	for p := list; p != nil; p = p.next {
 		_PyThreadState_SetShuttingDown(p)
 	}
+	// orochi: tstate takes back the locks that the other threads hold or
+	// wait for (_PyRecursiveMutex_TakeBack).
+	_PyRecursiveMutex_TakeBack(tstate, &tstate.interp.importLock)
+	_PyRecursiveMutex_TakeBack(tstate, &warnings_get_state(tstate.interp).lock)
 
 	/* Clear frames of other threads to call objects destructors. Destructors
 	   will be called in the current Python thread. Since
@@ -2397,6 +2401,10 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	for p := list; p != nil; p = p.next {
 		_PyThreadState_SetShuttingDown(p)
 	}
+	// orochi: tstate takes back the locks that the other threads hold or
+	// wait for (_PyRecursiveMutex_TakeBack).
+	_PyRecursiveMutex_TakeBack(tstate, &tstate.interp.importLock)
+	_PyRecursiveMutex_TakeBack(tstate, &warnings_get_state(tstate.interp).lock)
 
 	_PyThreadState_DeleteList(list, 0 /*is_after_fork*/)
 
