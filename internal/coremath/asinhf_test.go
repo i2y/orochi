@@ -39,7 +39,7 @@ func TestAsinhfFlags(t *testing.T) {
 			return 0
 		}
 		if math.Abs(d) == 0x1p-126 && tinyBefore {
-			return fpstatus.FPE_UNDERFLOW // see hyperfTinyBefore
+			return fpstatus.FPE_UNDERFLOW // see tinyBeforeRounding
 		}
 		return wantRangeFlags32(ref.AsinhBig(d, 128))
 	}, hyperfInputs(asinhfEdges, n, 27))

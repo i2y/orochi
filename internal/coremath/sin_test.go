@@ -129,7 +129,7 @@ func TestSinFlags(t *testing.T) {
 	for range count(2000, 300) {
 		xs = append(xs, math.Float64frombits(r.Uint64()), math.Ldexp(2*r.Float64()-1, -1000-r.IntN(80)))
 	}
-	tinyBefore := sinTininessBeforeRounding()
+	tinyBefore := tinyBeforeRounding64
 	for _, x := range xs {
 		want := 0
 		switch {
@@ -159,15 +159,6 @@ func TestSinFlags(t *testing.T) {
 
 // isSignaling reports whether a NaN is signaling: its quiet bit is clear.
 func isSignaling(x float64) bool { return math.Float64bits(x)&(1<<51) == 0 }
-
-// sinTininessBeforeRounding reports whether the hardware detects tininess
-// before rounding, as arm64 does, rather than after rounding, as amd64 does:
-// whether a product whose exact value, (1 - 2^-104) 2^-1022, is below 2^-1022
-// and rounds to 2^-1022, raises underflow.
-func sinTininessBeforeRounding() bool {
-	f := func(x float64) float64 { return float64(volatile64(x) * 0x1.ffffffffffffep-1023) }
-	return flagsOf(f, 0x1.0000000000001p0)&fpstatus.FPE_UNDERFLOW != 0
-}
 
 func benchmarkUnary(b *testing.B, fs []struct {
 	name string

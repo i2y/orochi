@@ -419,6 +419,39 @@ var tinyBeforeRounding = flagsOf32(func(x float32) float32 {
 	return float32(float64(x) * volatile64(1-0x1p-30))
 }, 0x1p-126)&fpstatus.FPE_UNDERFLOW != 0
 
+// tinyBeforeRounding64 is tinyBeforeRounding for float64: whether the product
+// (1 + 2^-52) (1 - 2^-52) 2^-1022 = (1 - 2^-104) 2^-1022, which rounds to
+// 2^-1022, raises underflow.
+var tinyBeforeRounding64 = flagsOf(func(x float64) float64 {
+	return float64(volatile64(x) * 0x1.ffffffffffffep-1023)
+}, 0x1.0000000000001p0)&fpstatus.FPE_UNDERFLOW != 0
+
+// TestTininessProbes checks that the operations of tinyBeforeRounding and
+// tinyBeforeRounding64 tell where the hardware detects tininess: the exact
+// value of each is below the smallest normal number, and rounds to it even
+// with an unbounded exponent, so that it is tiny before rounding and not tiny
+// after. A value that its precision represents below the smallest normal
+// number, such as 2^-1022 (1 - 2^-53), is tiny after rounding too, and raises
+// underflow on both kinds of hardware.
+func TestTininessProbes(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		x, y     float64
+		prec     uint
+		smallest float64
+	}{
+		{"tinyBeforeRounding", 0x1p-126, 1 - 0x1p-30, 24, 0x1p-126},
+		{"tinyBeforeRounding64", 0x1.0000000000001p0, 0x1.ffffffffffffep-1023, 53, 0x1p-1022},
+	} {
+		exact := new(big.Float).SetPrec(128).Mul(big.NewFloat(c.x), big.NewFloat(c.y))
+		rounded := new(big.Float).SetPrec(c.prec).SetMode(big.ToNearestEven).Set(exact)
+		if exact.Cmp(big.NewFloat(c.smallest)) >= 0 || rounded.Cmp(big.NewFloat(c.smallest)) != 0 {
+			t.Errorf("%s: %x * %x = %s rounds to %s: not tiny before rounding and not after", c.name, c.x, c.y,
+				exact.Text('p', 0), rounded.Text('p', 0))
+		}
+	}
+}
+
 // wantRangeFlags32Conv is wantRangeFlags32(v) for an inexact result whose last rounding
 // is that of a float64 approximation of v to float32, by a conversion (the C's
 // return of a double as a float) or by Fmaf. Where the hardware detects

@@ -16,15 +16,6 @@ func init() {
 	literalExceptions["asinh.go"] = append(literalExceptions["asinh.go"], "-0x1p-1022")
 }
 
-// asinhTinyBefore reports whether the hardware detects tininess before
-// rounding (arm64) rather than after (x86), which IEEE 754 leaves to the
-// implementation. It is the flag of a product whose exact value is just below
-// 2^-1022 and rounds to 2^-1022, as fma(-2^-60, x, x) for x = 2^-1022 does in
-// asinh: tiny before rounding, not tiny after.
-func asinhTinyBefore() bool {
-	return flagsOf(func(z float64) float64 { return float64(z * volatile64(1-0x1p-53)) }, 0x1p-1022) == fpstatus.FPE_UNDERFLOW
-}
-
 // asinhNeg returns each x with its opposite.
 func asinhNeg(xs []float64) []float64 {
 	out := append([]float64{}, xs...)
@@ -86,7 +77,10 @@ func TestAsinhFlags(t *testing.T) {
 		xs = append(xs, math.Ldexp(2*r.Float64()-1, -r.IntN(1075)), math.Float64frombits(r.Uint64()),
 			math.Float64frombits(r.Uint64N(0x0010000000000000)))
 	}
-	tinyBefore := asinhTinyBefore()
+	// For |x| = 2^-1022 the C computes fma(-2^-60, x, x), whose exact value is
+	// below 2^-1022 and rounds to 2^-1022 even with an unbounded exponent: it
+	// raises underflow where the hardware detects tininess before rounding.
+	tinyBefore := tinyBeforeRounding64
 	for _, x := range xs {
 		want := 0
 		if math.IsNaN(x) {
@@ -94,7 +88,7 @@ func TestAsinhFlags(t *testing.T) {
 		} else if !math.IsInf(x, 0) && x != 0 {
 			want = wantRangeFlags(ref.AsinhBig(x, 128))
 			if math.Abs(x) == 0x1p-1022 && tinyBefore {
-				want = fpstatus.FPE_UNDERFLOW // see asinhTinyBefore
+				want = fpstatus.FPE_UNDERFLOW
 			}
 		}
 		if got := flagsOf(Asinh, x); got != want {

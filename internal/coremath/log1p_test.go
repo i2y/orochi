@@ -66,12 +66,13 @@ func TestLog1pFlags(t *testing.T) {
 		xs = append(xs, math.Ldexp(2*r.Float64()-1, -r.IntN(1075)), -1+2*r.Float64(), -1-r.Float64(),
 			math.Float64frombits(r.Uint64()), math.Float64frombits(r.Uint64N(0x0010000000000000)))
 	}
-	// For x = 2^-1022 the C computes fma(|x|, -2^-54, x), a value just below 2^-1022
-	// that rounds to 2^-1022: tiny before rounding, and not tiny after. IEEE 754 lets
-	// the hardware choose where it detects tininess (x86 after rounding, arm64
-	// before), so the flag of this x is that of a product with the same exact
-	// value, 2^-1022 (1 - 2^-53) = 2^-1022 - 2^-1075, which rounds to 2^-1022 too.
-	tinyBefore := flagsOf(func(z float64) float64 { return float64(z * volatile64(1-0x1p-53)) }, 0x1p-1022) == fpstatus.FPE_UNDERFLOW
+	// For x = 2^-1022 the C computes fma(|x|, -2^-54, x) = 2^-1022 - 2^-1076, the
+	// midpoint between 2^-1022 and the float64 below it at an unbounded exponent,
+	// which rounds to 2^-1022 (even): tiny before rounding, and not tiny after.
+	// IEEE 754 lets the hardware choose where it detects tininess (x86 after
+	// rounding, arm64 before), so the flag of this x is that of
+	// tinyBeforeRounding64.
+	tinyBefore := tinyBeforeRounding64
 	for _, x := range xs {
 		want := 0
 		switch {

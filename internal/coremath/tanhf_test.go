@@ -42,7 +42,7 @@ func TestTanhfFlags(t *testing.T) {
 			return 0 // inexact only
 		}
 		if math.Abs(d) == 0x1p-126 && tinyBefore {
-			return fpstatus.FPE_UNDERFLOW // see hyperfTinyBefore
+			return fpstatus.FPE_UNDERFLOW // see tinyBeforeRounding
 		}
 		return wantRangeFlags32(ref.TanhBig(d, 128))
 	}, hyperfInputs(tanhfEdges, n, 25))
