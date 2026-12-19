@@ -84,7 +84,7 @@ hide:
 
     ---
 
-    orochi takes 0.61 of CPython's time on small CPU-bound programs. On pyperformance's programs that run the same code on both, it takes 1.25 of it.
+    orochi takes 0.60 of CPython's time on small CPU-bound programs. On pyperformance's programs that run the same code on both, it takes 1.24 of it.
 
     [:lucide-arrow-right: Performance](benchmarks.md)
 
