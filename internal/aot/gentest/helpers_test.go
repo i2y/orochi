@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -173,6 +174,22 @@ func runIn(dir, prog string) string {
 	}
 	out := stdout.String() + "-- stderr\n" + stderr.String() + "-- exit status " + strconv.Itoa(status) + "\n"
 	return strings.ReplaceAll(out, dir, "<dir>")
+}
+
+// withoutCollections turns Go's collector off for the rest of the test.
+// After each collection, the frame sweep (python_sweep_thread_frames), the
+// pending work that a collection leaves to the interpreter, drops the
+// caches that the interpreter registers for it, a CALL_LEN's among them, in
+// the interpreted run and in the compiled one. A test that compares the
+// state of such a cache between the two runs, or that requires the compiled
+// code not to stop at it, runs its programs with the collector off: each
+// run makes its interpreter, whose sweep then never comes. Their
+// allocations stay until the end of the test.
+func withoutCollections(t *testing.T) {
+	t.Helper()
+	runtime.GC()
+	old := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(old) })
 }
 
 // compiledRun is true while kernelCompare runs its program with the

@@ -101,6 +101,9 @@ def states():
 // what the interpreter's run leaves there (the op, the cache's kind and
 // every field that the fill sets).
 func TestColdCalls(t *testing.T) {
+	// The cache of len_loop's call is a CALL_LEN, which the frame sweep
+	// after a collection drops (withoutCollections).
+	withoutCollections(t)
 	calls := coldCalls(t)
 	loops := []string{"sin_loop", "atan2_loop", "copysign_loop", "abs_loop", "absf_loop", "min_loop", "max_loop", "floor_loop", "mixed_loop", "len_loop"}
 	var prog strings.Builder
@@ -219,12 +222,7 @@ func coldDelta(t *testing.T, a, b string, i, pc int) (entries, stops, crec, at i
 // interpreter fills the cache and raises, with the interpreter's limits,
 // exception and cache.
 func TestColdRecursion(t *testing.T) {
-	calls := coldCalls(t)
-	cases := []struct {
-		label, name, args string
-		err               string // what the interpreter's generic call raises
-	}{
-		{"len", "len_first", "([1, 2],)", "while calling a Python object"},
+	coldRecursion(t, []coldRecursionCase{
 		{"abs", "abs_first", "(-5,)", "while calling a Python object"},
 		{"sqrt", "sqrt_first", "(2.0,)", "while calling a Python object"},
 		{"floor of a float", "floor_first", "(7.5,)", "while calling a Python object"},
@@ -232,7 +230,34 @@ func TestColdRecursion(t *testing.T) {
 		{"atan2", "atan2_first", "(1.0, 2.0)", "while calling a Python object"},
 		{"min", "min_first", "(3, 4)", "in comparison"},
 		{"max", "max_first", "(3.0, 4.0)", "in comparison"},
-	}
+	})
+}
+
+// TestColdRecursionLen is TestColdRecursion of len, whose cache is a
+// CALL_LEN, which the frame sweep after a collection drops: the probes
+// allocate enough for a collection to come between the fill of the cache
+// and the reading of its state in one run and not in the other, so the test
+// runs with the collector off (withoutCollections), and alone, as the other
+// functions' probes would allocate about a gigabyte more.
+func TestColdRecursionLen(t *testing.T) {
+	withoutCollections(t)
+	coldRecursion(t, []coldRecursionCase{
+		{"len", "len_first", "([1, 2],)", "while calling a Python object"},
+	})
+}
+
+// coldRecursionCase is a function of TestColdRecursion: its label, its name
+// in cold.py, its arguments, and the end of the message of the
+// RecursionError that the interpreter's generic call raises.
+type coldRecursionCase struct {
+	label, name, args string
+	err               string
+}
+
+// coldRecursion runs the probes of TestColdRecursion for cases.
+func coldRecursion(t *testing.T, cases []coldRecursionCase) {
+	t.Helper()
+	calls := coldCalls(t)
 	var names []string
 	for _, tc := range cases {
 		names = append(names, tc.name)
