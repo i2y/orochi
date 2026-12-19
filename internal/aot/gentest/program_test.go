@@ -271,6 +271,7 @@ func TestProgramPicked(t *testing.T) {
 // compiled code of every function must have run.
 func TestProgramDifferential(t *testing.T) {
 	prog, _ := theProgram(t)
+	withoutCollections(t)
 	var driver strings.Builder
 	driver.WriteString(diffPrelude)
 	for _, m := range prog.Modules {
@@ -290,7 +291,8 @@ func TestProgramDifferential(t *testing.T) {
 		}
 	}
 	// Nothing rebinds a name: no identity test of a global, an attribute
-	// or a callee stops.
+	// or a callee stops. With the collector off, no pending work stops a
+	// call either (withoutCollections).
 	for i, name := range c.names {
 		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopMathAttr, aot.StopModuleAttr, aot.StopCallee} {
 			if n := c.kinds[i][k]; n != 0 {
@@ -410,6 +412,7 @@ show('via_back restored', lambda: via_back(3))
 // of geom.norm2 and of main.twice go to the module objects of the globals,
 // without a stop.
 func TestProgramSysModules(t *testing.T) {
+	withoutCollections(t)
 	out, c := progCompare(t, showPrelude+`
 saved_modules = sys.modules
 real_geom = geom

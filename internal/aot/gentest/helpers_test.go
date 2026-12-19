@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -172,6 +173,23 @@ func runIn(dir, prog string) string {
 	}
 	out := stdout.String() + "-- stderr\n" + stderr.String() + "-- exit status " + strconv.Itoa(status) + "\n"
 	return strings.ReplaceAll(out, dir, "<dir>")
+}
+
+// withoutCollections turns Go's collector off for the rest of the test,
+// after a collection. A collection of Go's that ends during a run leaves the
+// interpreter work to do at its next check of the eval breaker: the sweep of
+// stale references in frames (_PY_FRAME_SWEEP_BIT), and the collection that
+// the cleanup of an object with weak references schedules (_Py_ScheduleGC).
+// Compiled code leaves that work to the interpreter where the interpreter
+// would do it, as at a call of a compiled function (StopCallee). A test that
+// requires a function not to stop there runs its programs with the
+// collector off. Their allocations then stay until the end of the test: the
+// two runs of TestProgramDifferential allocate about 250 MB.
+func withoutCollections(t *testing.T) {
+	t.Helper()
+	runtime.GC()
+	old := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(old) })
 }
 
 // compiledRun is true while kernelCompare runs its program with the
