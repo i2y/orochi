@@ -72,14 +72,17 @@ func readWC(t *testing.T, path string, arity int) [][]float64 {
 }
 
 // parseWCValue parses a value of a file of hard cases: a number as
-// strconv.ParseFloat reads it, or a NaN, [+-]snan or [+-]nan.
+// strconv.ParseFloat reads it, a hexadecimal one without its exponent, as C
+// reads 0x0, or a NaN, [+-]snan or [+-]nan.
 func parseWCValue(s string) (float64, error) {
 	var bits uint64
-	switch strings.ToLower(strings.TrimLeft(s, "+-")) {
-	case "snan":
+	switch u := strings.ToLower(strings.TrimLeft(s, "+-")); {
+	case u == "snan":
 		bits = 0x7ff4000000000000
-	case "nan":
+	case u == "nan":
 		bits = 0x7ff8000000000000
+	case strings.HasPrefix(u, "0x") && !strings.Contains(u, "p"):
+		return strconv.ParseFloat(s+"p0", 64)
 	default:
 		return strconv.ParseFloat(s, 64)
 	}
