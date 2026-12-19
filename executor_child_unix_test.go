@@ -696,9 +696,16 @@ func TestChildBigMessages(t *testing.T) {
 func TestChildProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
+	// The first cell must finish within the timeout, and the second one
+	// must not: under the race detector, the child takes seconds to import
+	// subprocess.
+	timeout := 500 * time.Millisecond
+	if raceEnabled {
+		timeout = 10 * time.Second
+	}
 	e := newChildExecutor(t, ExecOptions{
 		Sandbox: &Sandbox{Write: []string{dir}, Exec: true}, Env: []string{"PATH=/usr/bin:/bin"},
-		Limits: Limits{Timeout: 500 * time.Millisecond}, CancelGrace: 100 * time.Millisecond,
+		Limits: Limits{Timeout: timeout}, CancelGrace: 100 * time.Millisecond,
 	})
 	res := execute(t, e, "import subprocess\np = subprocess.Popen(['/bin/sleep', '60'])\nwith open("+pyStr(pidFile)+", 'w') as f:\n    f.write(str(p.pid))")
 	checkStop(t, res, StopFinished, "")
