@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"testing"
 	"time"
@@ -100,24 +101,45 @@ func callDown(in *Interpreter, n int) error {
 // allocating a chunk of the data stack (256 KiB) of its own.
 func TestRunChunksReused(t *testing.T) {
 	in := startRunChunks(t)
+	// A sync.Pool keeps what it is given in the pool of the P that gives
+	// it, whose private slot no other P takes from, and the collector
+	// empties the pools at each of its cycles: a Run that starts on
+	// another P than the one the last Run ended on, or after a cycle,
+	// would allocate a chunk for a reason other than the one tested. So
+	// the Runs are counted on one P, with the collector off.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	runtime.GC()
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	// Deeper than a chunk of frame structs.
 	if err := callDown(in, 100); err != nil {
 		t.Fatal(err)
 	}
+	// A Run that allocates a chunk of the data stack (256 KiB) allocates
+	// more than half of one. The rest of a Run allocates much less: under
+	// the race detector, about 50 KiB.
+	const halfChunk = 128 << 10
 	const runs = 50
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
+	allocated := 0
 	for range runs {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		if err := callDown(in, 100); err != nil {
 			t.Fatal(err)
 		}
+		runtime.ReadMemStats(&after)
+		if after.TotalAlloc-before.TotalAlloc > halfChunk {
+			allocated++
+		}
 	}
-	runtime.ReadMemStats(&after)
 	// Under the race detector sync.Pool drops a quarter of what it is
-	// given, which half a chunk leaves room for.
-	const limit = 128 << 10
-	if per := (after.TotalAlloc - before.TotalAlloc) / runs; per > limit {
-		t.Errorf("a Run that calls Python code allocated %d bytes, want at most %d", per, limit)
+	// given, so that a quarter of the Runs allocate a chunk on average:
+	// more than half do with a probability of about 3e-5.
+	limit := 0
+	if raceEnabled {
+		limit = runs / 2
+	}
+	if allocated > limit {
+		t.Errorf("%d of %d Runs that call Python code allocated a chunk of the data stack, want at most %d", allocated, runs, limit)
 	}
 }
 
