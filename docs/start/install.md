@@ -69,7 +69,7 @@ Most Python code runs unchanged. The main differences:
 
 ## Make the binary smaller
 
-The binary of v0.8.0 is about 60 MB on darwin/arm64. The standard library takes about 17 MB of it, SQLite about 6 MB and TLS about 4 MB. Leave out what you do not need:
+The binary of v0.10.0 is about 60 MB on darwin/arm64. The standard library takes about 17 MB of it, SQLite about 6 MB and TLS about 4 MB. Leave out what you do not need:
 
 ```console
 $ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 47 MB

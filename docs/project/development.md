@@ -39,7 +39,7 @@ $ make test
 
 The differential tests look for CPython in `$OROCHI_CPYTHON`, then `/opt/homebrew/bin/python3`, then `python3` on your `PATH`. They skip when they find none. `make reference-python` builds the exact CPython 3.14.6 that they expect.
 
-On an Apple M4 Max, `internal/vm` takes about six minutes, and each other package under a minute.
+On an Apple M4 Max, `internal/vm` takes about eight minutes, the root package about three, and each other package about a minute or less.
 
 ### On Linux, from a Mac
 

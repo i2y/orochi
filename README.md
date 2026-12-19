@@ -214,7 +214,7 @@ Python threads run meanwhile.
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64, v0.8.0 is about 60 MB, of which
+needs no files outside itself. On darwin/arm64, v0.10.0 is about 60 MB, of which
 about 16.9 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite and about 4 MB is `_ssl`.
 `-ldflags='-s -w'` leaves out the symbol table (about 47 MB), and
@@ -226,8 +226,8 @@ The command takes the options of CPython's `python3` command, and
 
     orochi [option] ... [-c cmd | -m mod | file | -] [arg] ...
 
-Supported options: `-b`/`-bb`, `-B`, `-c`, `-E`, `-h`, `-i`, `-I`, `-m`,
-`-O`/`-OO`, `-P`, `-q`, `-s`, `-S`, `-u`, `-v`, `-V`, `-W`, `-x`, `-X`,
+Supported options: `-b`/`-bb`, `-B`, `-c`, `-d`, `-E`, `-h`, `-i`, `-I`,
+`-m`, `-O`/`-OO`, `-P`, `-q`, `-s`, `-S`, `-u`, `-v`, `-V`, `-W`, `-x`, `-X`,
 `--check-hash-based-pycs`, `--help-env`, `--help-xoptions` and `--help-all`.
 
 With no file or `-c`, it reads a program from standard input, and starts an
@@ -428,7 +428,14 @@ under a sandbox that allows nothing unless the host gives a `Sandbox` or says
 the calls of the Go functions it offers as tools, and returns a `Result` that
 encodes to JSON: why the code stopped, its output, the `repr()` of its last
 expression, its exception with the traceback as CPython formats it, and what
-it used. `orochi.RunCode` runs one program in a fresh interpreter
+it used. The `ChildProcess` backend runs each session in a child process of
+its own, with the same API: the child has a memory limit of its own, is
+killed when the grace runs out, and is confined to the sandbox by the
+operating system before it runs any code (Landlock and seccomp on Linux,
+Seatbelt on macOS). The executor limits the tool calls that run at once
+(`Limits.MaxConcurrentToolCalls`), and keeps a call of a tool that changes state
+apart from the calls that touch the same keys (`Tool.Mutating` and
+`Tool.Keys`). `orochi.RunCode` runs one program in a fresh interpreter
 (docs/go-api.md, "Running code from AI agents"). `orochi --mcp` serves an
 executor to MCP clients, such as Claude Desktop and Claude Code, over its
 standard input and output (docs/guide/mcp.md). The modules in examples/agents
@@ -555,9 +562,8 @@ These modules of CPython 3.14 are not available:
 
 Some functions of `os` are missing too: process creation (`fork`, `forkpty`,
 the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
-`os.system` and the `exec*` functions work), `readv`, `writev`, `pread`,
-`pwrite`, `preadv`, `pwritev`,
-`sendfile`, and others. The full list is at the top of
+`os.system` and the `exec*` functions work), `readv`, `writev`, `pwrite`,
+`preadv`, `pwritev`, `sendfile`, and others. The full list is at the top of
 `internal/vm/posixmodule.go`.
 
 These accelerator modules are absent, and the pure-Python fallbacks are used:
@@ -705,8 +711,8 @@ targets, and `make` lists them. For example:
   ([`tools/linux`](tools/linux)).
 - `make bench` and `make pyperformance` take the measurements.
 
-On an Apple M4 Max, `internal/vm` takes about six minutes and the other
-packages under a minute each. GitHub Actions
+On an Apple M4 Max, `internal/vm` takes about eight minutes, the root package
+about three, and the other packages about a minute or less each. GitHub Actions
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same tests
 for every push to `main` and every pull request: on Ubuntu 24.04 (x86-64)
 against setup-python's CPython 3.14.6, and on macOS 26 (arm64) against the one
