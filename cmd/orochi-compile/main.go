@@ -62,7 +62,10 @@
 // a main package and a go.mod that requires the version of
 // github.com/i2y/orochi that orochi-compile was built from. An
 // orochi-compile built from a checkout of orochi has no such version: give
-// the checkout's directory with -orochi.
+// the checkout's directory with -orochi. The build uses the profile that
+// the orochi command is built with (cmd/orochi/default.pgo, for
+// profile-guided optimization), so that the code that runs in the
+// interpreter is as fast as in the orochi command.
 //
 // The flags are:
 //

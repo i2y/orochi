@@ -364,6 +364,7 @@ func TestBinary(t *testing.T) {
 		t.Errorf("orochi-compile did not embed the 16 files of the corpus:\n%s", stderr.String())
 	}
 	checkNoBuildPaths(t, app, repo, root)
+	checkProfile(t, app)
 
 	sep := string(os.PathSeparator)
 	// The binary run as ./app from its directory has the root
@@ -550,6 +551,19 @@ func checkNoBuildPaths(t *testing.T, app, repo, root string) {
 	}
 	if !bytes.Contains(out, []byte("-trimpath=true")) {
 		t.Errorf("the binary was not built with -trimpath:\n%s", out)
+	}
+}
+
+// checkProfile checks that the binary was built with the profile of the
+// orochi command, as default.pgo of the module of the build.
+func checkProfile(t *testing.T, app string) {
+	t.Helper()
+	out, err := exec.Command("go", "version", "-m", app).CombinedOutput()
+	if err != nil {
+		t.Fatalf("go version -m: %v\n%s", err, out)
+	}
+	if !bytes.Contains(out, []byte("\tbuild\t-pgo=default.pgo\n")) {
+		t.Errorf("the binary was not built with the profile of the orochi command:\n%s", out)
 	}
 }
 

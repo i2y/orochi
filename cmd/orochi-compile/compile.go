@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
@@ -382,6 +383,18 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	// The module is a module of its own, not one of the go.work of a
 	// workspace that the environment names.
 	env = append(slices.Clip(env), "GOWORK=off")
+	profile, err := orochiProfile(goTool, work, env, checkout, cfg.version)
+	if err != nil {
+		return err
+	}
+	if profile != nil {
+		// go build uses the default.pgo of the main package's directory
+		// (-pgo=auto), and records it as -pgo=default.pgo in the binary's
+		// build information.
+		if err := os.WriteFile(filepath.Join(work, "default.pgo"), profile, 0o644); err != nil {
+			return err
+		}
+	}
 	// With -mod=mod the go command adds to the module's go.mod and go.sum
 	// the requirements and checksums that the build needs, and only those:
 	// go mod tidy would load the tests of the dependencies as well, and
@@ -398,6 +411,41 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	}
 	fmt.Fprintf(cfg.stderr, "orochi-compile: wrote %s\n", out)
 	return nil
+}
+
+// orochiProfile returns the profile that the orochi command is built with,
+// cmd/orochi/default.pgo of the module github.com/i2y/orochi that the build
+// uses: that of the checkout of -orochi, or that of the version that the
+// go.mod of the build requires, which go mod download fetches as the build
+// would. It returns nil where the module has none.
+func orochiProfile(goTool, work string, env []string, checkout, version string) ([]byte, error) {
+	dir := checkout
+	if dir == "" {
+		cmd := exec.Command(goTool, "mod", "download", "-json", orochiModule+"@"+version)
+		cmd.Dir = work
+		cmd.Env = env
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		var mod struct{ Dir, Error string }
+		jsonErr := json.Unmarshal(out, &mod)
+		if err != nil || jsonErr != nil || mod.Dir == "" {
+			msg := strings.TrimSpace(mod.Error)
+			if msg == "" {
+				msg = strings.TrimSpace(stderr.String())
+			}
+			if msg == "" && err != nil {
+				msg = err.Error()
+			}
+			return nil, fmt.Errorf("go mod download %s@%s: %s", orochiModule, version, msg)
+		}
+		dir = mod.Dir
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "cmd", "orochi", "default.pgo"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
 }
 
 // orochiCheckout returns the absolute path of the checkout of orochi in
