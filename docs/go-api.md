@@ -566,11 +566,16 @@ Network:
 - `connect`, `connect_ex`, `sendto` and `sendmsg` to an internet address need a Net entry that
   holds the address and, if the entry has a port, the port. So does `bind`, where port 0 needs
   an entry without a port. `accept`, and `send` and `recv` on a connected socket, need nothing.
-- A name resolution reaches the network: `getaddrinfo`, `gethostbyname`, `gethostbyname_ex`
-  and the methods given a host name need a Net entry for the name (the same name in any case, or
-  `*.example.com` for the names under `example.com`). The addresses the name resolves to become
-  allowed, for the ports of its entry. A numeric host needs no resolution. `gethostbyaddr`, and
-  `getnameinfo` without `NI_NUMERICHOST`, need an entry for the address.
+- A name resolution reaches the network: `getaddrinfo`, `gethostbyname`, `gethostbyname_ex` and
+  the methods given a host name need a Net entry for the name (the same name in any case, or
+  `*.example.com` for the names under `example.com`). The global addresses the name resolves to
+  become allowed, for the ports of its entry: those whose `ipaddress` object has `is_global`
+  true and `is_multicast` false. An address of the loopback interface, or of a private,
+  link-local or other special network, needs an entry of its own (`"127.0.0.1:8080"`,
+  `"10.0.0.0/8"`), so that a name cannot lead the code to a local service, by DNS rebinding for
+  example, or to the metadata service of a cloud at 169.254.169.254. A numeric host needs no
+  resolution. `gethostbyaddr`, and `getnameinfo` without `NI_NUMERICHOST`, need an entry for the
+  address.
 - An `AF_UNIX` path needs a Write entry, as a file does: `bind` makes it, and `connect`,
   `sendto` and `sendmsg` reach the socket there, following links in the sandbox. Linux's
   abstract names are never allowed. `bind` checks the path again and binds while no sandboxed

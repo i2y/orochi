@@ -28,7 +28,13 @@ type Sandbox struct {
 	Write []string
 	// Net are the hosts that the code may reach: "host", "host:port",
 	// "*.example.com" (its subdomains), "ip", "ip:port", "[ipv6]:port",
-	// "cidr" and "cidr:port". A port restricts the entry to it.
+	// "cidr" and "cidr:port". A port restricts the entry to it. A name
+	// entry allows the addresses that the name resolves to when they are
+	// global, as Python's ipaddress says (is_global, and not
+	// is_multicast): an address of the loopback interface or of a
+	// private, link-local or other special network needs an entry of its
+	// own, such as "127.0.0.1:8080", so that a name cannot lead the code
+	// to a local service or to the metadata service of a cloud.
 	Net []string
 	// Exec allows subprocesses and exec. A child process is outside the
 	// sandbox.

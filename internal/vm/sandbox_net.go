@@ -7,15 +7,19 @@
 // ("example.com:443", "192.0.2.1:80", "[2001:db8::1]:443",
 // "10.0.0.0/8:22", "[fd00::/8]:22"). A port restricts the entry to it.
 //
-// socket's methods that take an INET or INET6 address (connect,
-// connect_ex, bind, sendto and sendmsg; the conversion getsockaddrarg) need
-// an entry that matches the address and port. A host name given to them,
-// or to getaddrinfo, gethostbyname and gethostbyname_ex, must match a name
-// entry before it is resolved, since the resolution itself reaches the
-// network; the addresses an allowed name resolves to are then allowed for
-// the ports of the entries that the name matched. Numeric hosts need no
-// resolution. gethostbyaddr and getnameinfo, which look names up, need the
-// address to be allowed. bind to port 0 needs an entry without a port.
+// socket's methods that take an INET or INET6 address (connect, connect_ex,
+// bind, sendto and sendmsg; the conversion getsockaddrarg) need an entry
+// that matches the address and port. A host name given to them, or to
+// getaddrinfo, gethostbyname and gethostbyname_ex, must match a name entry
+// before it is resolved, since the resolution itself reaches the network;
+// the addresses an allowed name resolves to are then allowed for the ports
+// of the entries that the name matched, when they are global
+// (sandboxGlobal): an address of the loopback interface, of a private or
+// link-local network or of another special range needs an address entry, so
+// that a name, through DNS rebinding for example, cannot lead the code to a
+// local service. Numeric hosts need no resolution. gethostbyaddr and
+// getnameinfo, which look names up, need the address to be allowed. bind to
+// port 0 needs an entry without a port.
 
 package vm
 
@@ -163,6 +167,66 @@ func sandboxAddr(addr netip.Addr) netip.Addr {
 	return addr.WithZone("").Unmap()
 }
 
+// The networks that are not globally reachable, as Lib/ipaddress.py lists
+// them from IANA's special-purpose address registries: _private_networks
+// and _private_networks_exceptions of _IPv4Constants and _IPv6Constants,
+// and _public_network, the shared address space of IPv4, which is neither
+// private nor global.
+var (
+	sandboxPrivate4 = sandboxPrefixes(
+		"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16",
+		"172.16.0.0/12", "192.0.0.0/24", "192.0.0.170/31", "192.0.2.0/24",
+		"192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+		"203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32")
+	sandboxPrivate4Exceptions = sandboxPrefixes("192.0.0.9/32", "192.0.0.10/32")
+	sandboxShared4            = netip.MustParsePrefix("100.64.0.0/10")
+	sandboxPrivate6           = sandboxPrefixes(
+		"::1/128", "::/128", "::ffff:0:0/96", "64:ff9b:1::/48", "100::/64",
+		"2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20", "fc00::/7",
+		"fe80::/10")
+	sandboxPrivate6Exceptions = sandboxPrefixes(
+		"2001:1::1/128", "2001:1::2/128", "2001:3::/32", "2001:4:112::/48",
+		"2001:20::/28", "2001:30::/28")
+)
+
+func sandboxPrefixes(s ...string) []netip.Prefix {
+	p := make([]netip.Prefix, len(s))
+	for i, s := range s {
+		p[i] = netip.MustParsePrefix(s)
+	}
+	return p
+}
+
+// sandboxGlobal reports whether a name may lead to addr: whether addr is a
+// global unicast address, one whose ipaddress object has is_global true
+// and is_multicast false. An IPv4-mapped IPv6 address is its IPv4 address,
+// as ipaddress takes it. The others need an address entry: the loopback
+// interface, the private and link-local networks (where the metadata
+// service of a cloud answers, at 169.254.169.254), the shared address
+// space, the reserved ranges and the multicast groups.
+func sandboxGlobal(addr netip.Addr) bool {
+	addr = sandboxAddr(addr)
+	if !addr.IsValid() || addr.IsMulticast() {
+		return false
+	}
+	private, exceptions := sandboxPrivate6, sandboxPrivate6Exceptions
+	if addr.Is4() {
+		if sandboxShared4.Contains(addr) {
+			return false
+		}
+		private, exceptions = sandboxPrivate4, sandboxPrivate4Exceptions
+	}
+	in := func(nets []netip.Prefix) bool {
+		for _, p := range nets {
+			if p.Contains(addr) {
+				return true
+			}
+		}
+		return false
+	}
+	return !in(private) || in(exceptions)
+}
+
 // AllowsAddr reports whether the sandbox allows reaching addr at port
 // (bind and connect). port 0 (bind to any port) needs an entry without a
 // port.
@@ -215,8 +279,9 @@ func (sb *Sandbox) AllowsName(name string) bool {
 	return false
 }
 
-// Learn records that the allowed name resolved to addrs: they are allowed
-// for the ports of the entries that match name.
+// Learn records that the allowed name resolved to addrs: those that are
+// global (sandboxGlobal) are allowed for the ports of the entries that
+// match name.
 func (sb *Sandbox) Learn(name string, addrs []netip.Addr) {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return
@@ -237,6 +302,9 @@ func (sb *Sandbox) Learn(name string, addrs []netip.Addr) {
 	defer n.mu.Unlock()
 	for _, a := range addrs {
 		a = sandboxAddr(a)
+		if !sandboxGlobal(a) {
+			continue
+		}
 		m := n.learned[a]
 		if m == nil {
 			m = map[int]bool{}

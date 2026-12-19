@@ -764,8 +764,9 @@ t('gethostbyname_ex denied', socket.gethostbyname_ex, 'example.com')
 t('connect name denied', conn, 'example.com', 80)
 t('resolve numeric', lambda: socket.getaddrinfo('10.1.2.3', 80, type=socket.SOCK_STREAM)[0][4])
 t('resolve allowed', lambda: '127.0.0.1' in {a[4][0] for a in socket.getaddrinfo('localhost', 1)})
-t('learned other port', conn, '127.0.0.1', OTHER)
-t('learned port', lambda: socket.socket().connect_ex(('127.0.0.1', 1)) != 0)
+t('loopback from a name', lambda: socket.socket().connect_ex(('127.0.0.1', 1)))
+t('loopback from a name, other port', conn, '127.0.0.1', OTHER)
+t('name to an address entry', conn, 'localhost', PORT)
 t('bind port 0', lambda: socket.socket(socket.AF_INET6).bind(('::1', 0)))
 t('bind port 0 needs any port', lambda: socket.socket().bind(('127.0.0.1', 0)))
 t('bind wildcard', lambda: socket.socket().bind(('', 0)))
@@ -804,8 +805,9 @@ t('gethostname', lambda: bool(socket.gethostname()))
 		connect name denied: PermissionError 13
 		resolve numeric: ok ('10.1.2.3', 80)
 		resolve allowed: ok True
-		learned other port: PermissionError 13
-		learned port: ok True
+		loopback from a name: PermissionError 13
+		loopback from a name, other port: PermissionError 13
+		name to an address entry: ok True
 		bind port 0: ok None
 		bind port 0 needs any port: PermissionError 13
 		bind wildcard: PermissionError 13

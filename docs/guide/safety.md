@@ -106,6 +106,7 @@ x = bytearray(1 << 32)   # MemoryError
 Details worth knowing:
 
 - **Paths are checked safely.** Symbolic links are resolved, as Go's `os.Root` resolves them, so a link cannot lead out of an allowed directory.
+- **Names lead only to public addresses.** A name in `Net` allows the addresses it resolves to only when they are global, as Python's `ipaddress` says. An address of the loopback interface or of a private or link-local network, such as the metadata service of a cloud at 169.254.169.254, needs an entry of its own, such as `"127.0.0.1:8080"` or `"10.0.0.0/8"`. So a name cannot lead the code to a local service.
 - **Descriptors are private.** The code can use only the descriptors that it opened itself, its standard streams, and those in `FDs`. To the code, every other descriptor of your process is closed.
 - **Process-wide changes are refused**, even with every other permission. Examples: signals to other processes, changing user ids, resource limits or the working directory.
 - **What is checked:** everything in orochi that reaches the operating system: files and directories, sockets and name lookups, TLS certificate files, SQLite databases and subprocesses.
