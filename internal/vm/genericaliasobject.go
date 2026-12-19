@@ -173,6 +173,17 @@ func tuple_extend(dst *[]Value, dstindex int, src []Value) int {
 // _Py_make_parameters returns the type variables of args, a tuple or a
 // list: the items that have __typing_subst__ and the __parameters__ of the
 // others, without duplicates, in order.
+//
+// orochi: CPython descends into the arguments here (through their
+// __parameters__, a getset that calls _Py_make_parameters again, or
+// directly into a list or tuple) with no check of its own. Its stack check
+// stops a descent through aliases at a call made at the deepest level,
+// with the message " while calling a Python object", and only the end of
+// its stack stops a descent through lists. orochi's count stands in for
+// the stack depth (see _Py_EnterRecursiveCallTstate), so each descent is
+// counted, with that message; the classes and the type variables among the
+// arguments, which need none, are not. _Py_subs_parameters counts its
+// descents in the same way.
 func _Py_make_parameters(ts *ThreadState, args Value) Value {
 	isArgsList := PyList_Check(args)
 	if isArgsList {
@@ -201,7 +212,11 @@ func _Py_make_parameters(ts *ThreadState, args Value) Value {
 			iparam += tuple_add(parameters, iparam, t)
 		} else {
 			var subparams Value
+			if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+				return NULL
+			}
 			if PyObject_GetOptionalAttr(ts, t, _Py_ID.__parameters__.value(), &subparams) < 0 {
+				_Py_LeaveRecursiveCall(ts)
 				return NULL
 			}
 			if subparams.IsNULL() && (PyTuple_Check(t) || PyList_Check(t)) {
@@ -209,9 +224,11 @@ func _Py_make_parameters(ts *ThreadState, args Value) Value {
 				// add the results to the current parameters.
 				subparams = _Py_make_parameters(ts, t)
 				if subparams.IsNULL() {
+					_Py_LeaveRecursiveCall(ts)
 					return NULL
 				}
 			}
+			_Py_LeaveRecursiveCall(ts)
 			if !subparams.IsNULL() && PyTuple_Check(subparams) {
 				len2 := PyTuple_GET_SIZE(asTuple(subparams))
 				needed := len2 - 1 - (iarg - iparam)
@@ -419,7 +436,12 @@ func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Va
 		}
 		// Recursively substitute params in lists/tuples.
 		if PyTuple_Check(arg) || PyList_Check(arg) {
+			// orochi: the descent is counted, as in _Py_make_parameters.
+			if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+				return NULL
+			}
 			subargs := _Py_subs_parameters(ts, self, arg, parameters, item)
+			_Py_LeaveRecursiveCall(ts)
 			if subargs.IsNULL() {
 				return NULL
 			}
@@ -457,7 +479,14 @@ func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Va
 			}
 			arg = PyObject_CallOneArg(ts, subst, argitems[iparam])
 		} else {
+			// orochi: subs_tvars subscripts arg, which reaches
+			// _Py_subs_parameters again: the descent is counted, as in
+			// _Py_make_parameters.
+			if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+				return NULL
+			}
 			arg = subs_tvars(ts, arg, parameters, argitems, nitems)
+			_Py_LeaveRecursiveCall(ts)
 		}
 		if arg.IsNULL() {
 			return NULL

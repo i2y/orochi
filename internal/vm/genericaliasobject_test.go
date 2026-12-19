@@ -662,3 +662,184 @@ func TestGenericAliasTypeSubscript(t *testing.T) {
 	}
 	typingDiff(t, e, "", cases)
 }
+
+// gaDeepEnv runs Python programs with one thread state and one set of
+// globals, and reads the C recursion count between them. It finalizes its
+// interpreter at the end of the test, which frees the deep aliases that the
+// test built: otherwise they stay alive with the interpreter until the end
+// of the package's tests and slow down Go's collections in the tests after
+// it.
+type gaDeepEnv struct {
+	t       *testing.T
+	ts      *ThreadState
+	globals Value
+}
+
+func newGADeepEnv(t *testing.T) *gaDeepEnv {
+	t.Helper()
+	ts := newInitializedThreadState(t)
+	t.Cleanup(func() { Py_FinalizeEx(ts) })
+	globals := PyDict_New()
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	return &gaDeepEnv{t: t, ts: ts, globals: globals}
+}
+
+func (e *gaDeepEnv) run(src string) {
+	e.t.Helper()
+	mustOK(e.t, e.ts, PyRun_StringFlags(e.ts, []byte(src), Py_file_input, e.globals, e.globals, nil))
+}
+
+func (e *gaDeepEnv) str(name string) string {
+	e.t.Helper()
+	var v Value
+	if PyDict_GetItemStringRef(e.ts, e.globals, name, &v) <= 0 {
+		e.t.Fatalf("no global %s", name)
+	}
+	return asStr(v).goString()
+}
+
+const gaDeepPrelude = `
+from typing import TypeVar
+T = TypeVar("T")
+def build(n, cache):
+    x = list[T]
+    for _ in range(n):
+        x = list[x]
+        if cache:
+            x.__parameters__
+    return x
+def nested_list(n):
+    l = T
+    for _ in range(n):
+        l = [l]
+    return l
+def outcome(f):
+    try:
+        r = f()
+    except RecursionError as e:
+        return "RecursionError: " + str(e)
+    return "ok " + repr(r == (T,) if isinstance(r, tuple) else type(r).__name__)
+`
+
+const gaDeepMsg = "RecursionError: maximum recursion depth exceeded while calling a Python object"
+
+// Deeply nested aliases raise RecursionError, as CPython does, where
+// the recursion of _Py_make_parameters and _Py_subs_parameters used to
+// end only at the limit of the Go stack. The interpreter runs on after.
+// d1 and d2 descend through lists, where CPython has no check and ends
+// at the limit of its stack; d2 reaches _Py_subs_parameters through a
+// list that changed after the parameters were computed.
+func TestGenericAliasDeepNesting(t *testing.T) {
+	for _, depth := range []string{"20_000", "50_000"} {
+		t.Run(depth, func(t *testing.T) {
+			e := newGADeepEnv(t)
+			e.run(gaDeepPrelude)
+			e.run(`
+x = build(` + depth + `, False)
+a = outcome(lambda: x.__parameters__)
+y = build(` + depth + `, True)
+b1 = outcome(lambda: y.__parameters__)
+b2 = outcome(lambda: y[int])
+xu = build(` + depth + `, False)
+c1 = outcome(lambda: (int | xu).__parameters__)
+yu = build(` + depth + `, True)
+c2 = outcome(lambda: (int | yu).__parameters__)
+c3 = outcome(lambda: (int | yu)[str])
+d1 = outcome(lambda: list[nested_list(` + depth + `)].__parameters__)
+l = [T]
+z = list[l]
+z.__parameters__
+l[0] = nested_list(` + depth + `)
+d2 = outcome(lambda: z[int])
+alive = str(sum(range(10)))
+`)
+			for name, want := range map[string]string{
+				"a": gaDeepMsg, "b1": "ok True", "b2": gaDeepMsg,
+				"c1": gaDeepMsg, "c2": "ok True", "c3": gaDeepMsg,
+				"d1": gaDeepMsg, "d2": gaDeepMsg,
+				"alive": "45",
+			} {
+				if got := e.str(name); got != want {
+					t.Errorf("%s: got %q, want %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+// The original input: 600_000 levels, no cached parameters.
+func TestGenericAliasDeepNestingOriginal(t *testing.T) {
+	e := newGADeepEnv(t)
+	e.run(gaDeepPrelude)
+	e.run(`
+a = outcome(lambda: build(600_000, False).__parameters__)
+alive = str(sum(range(10)))
+`)
+	if got := e.str("a"); got != gaDeepMsg {
+		t.Errorf("got %q, want %q", got, gaDeepMsg)
+	}
+	if got := e.str("alive"); got != "45" {
+		t.Errorf("alive: %q", got)
+	}
+}
+
+// The count of C recursion is the same before and after a computation,
+// a substitution and each RecursionError.
+func TestGenericAliasRecursionCountBalanced(t *testing.T) {
+	e := newGADeepEnv(t)
+	e.run(gaDeepPrelude)
+	e.run(`
+shallow = build(50, True)
+deepu = build(20_000, False)
+deepc = build(20_000, True)
+deepcu = int | deepc
+l = [T]
+z = list[l]
+z.__parameters__
+l[0] = nested_list(20_000)
+`)
+	steps := []string{
+		`r = shallow.__parameters__`,
+		`r = shallow[int]`,
+		`r = (int | shallow).__parameters__`,
+		`r = (int | shallow)[str]`,
+		`r = outcome(lambda: deepu.__parameters__)`,
+		`r = outcome(lambda: deepc.__parameters__)`,
+		`r = outcome(lambda: deepc[int])`,
+		`r = outcome(lambda: deepcu[str])`,
+		`r = outcome(lambda: (int | build(20_000, False)).__parameters__)`,
+		`r = outcome(lambda: list[nested_list(20_000)].__parameters__)`,
+		`r = outcome(lambda: z[int])`,
+	}
+	for _, step := range steps {
+		before := e.ts.cRecursionRemaining
+		e.run(step)
+		if after := e.ts.cRecursionRemaining; after != before {
+			t.Errorf("%s: count %d before, %d after", step, before, after)
+		}
+	}
+}
+
+// Shallow aliases and unions behave as before.
+func TestGenericAliasShallowSubstitution(t *testing.T) {
+	e := newGADeepEnv(t)
+	e.run(`
+from typing import TypeVar
+T = TypeVar("T")
+S = TypeVar("S")
+res = str([
+    list[T].__parameters__ == (T,),
+    dict[str, list[T]][int] == dict[str, list[int]],
+    (int | list[T])[str] == int | list[str],
+    (int | list[T]).__parameters__ == (T,),
+    dict[T, list[S]][str, int] == dict[str, list[int]],
+    list[[T]][str] == list[[str]],
+    list[list[list[T]]][int] == list[list[list[int]]],
+])
+`)
+	if got, want := e.str("res"), "[True, True, True, True, True, True, True]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
