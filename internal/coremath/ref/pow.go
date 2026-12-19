@@ -102,10 +102,6 @@ func PowBig(x, y float64, prec uint) (v *big.Float, exact bool) {
 	return v, exact
 }
 
-// isSignaling reports whether the NaN x is a signaling NaN: its quiet bit, the
-// most significant bit of the significand, is 0.
-func isSignaling(x float64) bool { return math.Float64bits(x)&(1<<51) == 0 }
-
 // isInt reports whether the finite x is an integer.
 func isInt(x float64) bool { return x == math.Trunc(x) }
 

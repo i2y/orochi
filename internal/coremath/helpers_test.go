@@ -37,6 +37,32 @@ func hardCases(t *testing.T, dir, name string, arity int) [][]float64 {
 	return cases
 }
 
+// hardCases32 is hardCases for the float32 function name, as "powf", whose
+// hard cases CORE-MATH keeps in src/binary32/<name without its f>/<name>.wc:
+// those of testdata/<name>.wc, and with -coremath.full those of CORE-MATH's
+// file too. Each value is a float32.
+func hardCases32(t *testing.T, name string, arity int) [][]float32 {
+	t.Helper()
+	cases := readWC(t, filepath.Join("testdata", name+".wc"), arity)
+	if *full {
+		path := filepath.Join("..", "..", "third_party", "core-math-src", "src", "binary32", strings.TrimSuffix(name, "f"), name+".wc")
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("-coremath.full needs %s (run tools/fetch-core-math.sh)", path)
+		}
+		cases = append(cases, readWC(t, path, arity)...)
+	}
+	cases32 := make([][]float32, len(cases))
+	for i, c := range cases {
+		cases32[i] = make([]float32, arity)
+		for j, v := range c {
+			if cases32[i][j] = float32(v); float64(cases32[i][j]) != v && !math.IsNaN(v) {
+				t.Fatalf("%s.wc: %v is not a float32", name, v)
+			}
+		}
+	}
+	return cases32
+}
+
 // readWC reads a file of CORE-MATH's hard cases: an entry a line, its values
 // separated by commas or spaces, and comments after '#'.
 func readWC(t *testing.T, path string, arity int) [][]float64 {

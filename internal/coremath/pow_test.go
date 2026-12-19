@@ -4,9 +4,6 @@ import (
 	"math"
 	"math/big"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/coremath/ref"
@@ -172,40 +169,6 @@ func powInputs(seed uint64, n int) (xs, ys []float64) {
 	return append(xs, ex...), append(ys, ey...)
 }
 
-// powHardCases is hardCases(t, "binary64", "pow", 2), except that with
-// -coremath.full the full file is read from a copy in which a hexadecimal
-// value with no exponent gets the exponent p0: the full pow.wc has one, the
-// integer 0x7109a7224ff4d (under "additional worst cases"), which C's strtod
-// reads, but strconv.ParseFloat (parseWCValue in helpers_test.go) does not.
-func powHardCases(t *testing.T) [][]float64 {
-	t.Helper()
-	if !*full {
-		return hardCases(t, "binary64", "pow", 2)
-	}
-	cases := readWC(t, filepath.Join("testdata", "pow.wc"), 2)
-	path := filepath.Join("..", "..", "third_party", "core-math-src", "src", "binary64", "pow", "pow.wc")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("-coremath.full needs %s (run tools/fetch-core-math.sh): %v", path, err)
-	}
-	lines := strings.Split(string(data), "\n")
-	for i, line := range lines {
-		s, _, _ := strings.Cut(line, "#")
-		fields := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
-		for j, f := range fields {
-			if l := strings.ToLower(f); strings.Contains(l, "0x") && !strings.Contains(l, "p") {
-				fields[j] = f + "p0"
-			}
-		}
-		lines[i] = strings.Join(fields, ",")
-	}
-	cp := filepath.Join(t.TempDir(), "pow.wc")
-	if err := os.WriteFile(cp, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return append(cases, readWC(t, cp, 2)...)
-}
-
 func TestPow(t *testing.T) {
 	n := 20000
 	if testing.Short() {
@@ -213,7 +176,7 @@ func TestPow(t *testing.T) {
 	}
 	xs, ys := powInputs(1, n)
 	checkBinary(t, "Pow", Pow, ref.Pow, xs, ys)
-	cases := powHardCases(t)
+	cases := hardCases(t, "binary64", "pow", 2)
 	checkBinary(t, "Pow on the hard cases", Pow, ref.Pow, column(cases, 0), column(cases, 1))
 }
 
