@@ -74,6 +74,78 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 `)
 }
 
+// The engine of a client writes its ClientHello and then waits for the
+// ServerHello. When it does both after a pass of the pump sent the output
+// there was, the pass sends the ClientHello before it reads the socket: a
+// pass that read first waited for the answer to bytes that were not sent,
+// so that both sides of a threaded handshake waited in recv for good, or
+// until their timeout. The hook holds the ClientHello of each handshake
+// until the first pass of its client's pump has sent the output there was,
+// and that pass until the engine waits for the ServerHello.
+func TestSSLSocketHandshakeOutputAfterFlushSameAsCPython(t *testing.T) {
+	type client struct {
+		once    sync.Once
+		flushed chan struct{}
+		wrote   atomic.Bool
+	}
+	var mu sync.Mutex
+	clients := map[*sslEngine]*client{}
+	clientOf := func(e *sslEngine) *client {
+		mu.Lock()
+		defer mu.Unlock()
+		c := clients[e]
+		if c == nil {
+			c = &client{flushed: make(chan struct{})}
+			clients[e] = c
+		}
+		return c
+	}
+	var raced atomic.Int32
+	hook := func(where string, e *sslEngine) {
+		if e.serverSide {
+			return
+		}
+		c := clientOf(e)
+		switch where {
+		case "write":
+			if c.wrote.Swap(true) {
+				return
+			}
+			select {
+			case <-c.flushed:
+			case <-time.After(10 * time.Second):
+			}
+		case "read":
+			c.once.Do(func() {
+				close(c.flushed)
+				for deadline := time.Now().Add(10 * time.Second); !e.inputUnchanged() && time.Now().Before(deadline); {
+					time.Sleep(100 * time.Microsecond)
+				}
+				if e.inputUnchanged() && sslBIOLen(e.transport.outbio) != 0 {
+					raced.Add(1)
+				}
+			})
+		}
+	}
+	sslTestHookPump.Store(&hook)
+	defer sslTestHookPump.Store(nil)
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    cs, ss = socket_pair(version)
+    # A pass that reads first waits for the ServerHello until this timeout.
+    cs.settimeout(5)
+    ss.settimeout(5)
+    print(version.name, 'handshake', threaded_handshake(cs, ss))
+    cs.sendall(b'ping')
+    print(version.name, ss.recv(4))
+    cs.close()
+    ss.close()
+`)
+	if n := raced.Load(); n != 2 {
+		t.Errorf("%d of 2 handshakes had the ClientHello written after the first pass sent the output", n)
+	}
+}
+
 // A read or write that times out leaves the connection as it was: its
 // version, cipher and peer certificate stay, and a write that timed out
 // completes when it is retried.

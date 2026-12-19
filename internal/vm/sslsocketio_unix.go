@@ -22,6 +22,21 @@ var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
 // thread during it.
 var sslTestHookEINTR atomic.Pointer[func(call string, fd int) bool]
 
+// sslTestHookPump, when a test sets it, is called with "write" when the
+// engine e writes to its outgoing memory BIO (on the goroutine of the
+// engine, before the write), and with "read" when a pass of the pump of e
+// that sent the engine's output is about to look whether the engine waits
+// for input from the socket (with the GIL held). A test that holds them
+// up orders the engine's writes and the pump's passes as the machine may.
+var sslTestHookPump atomic.Pointer[func(where string, e *sslEngine)]
+
+// sslTestHookPumpWrite calls sslTestHookPump with "write".
+func sslTestHookPumpWrite(e *sslEngine) {
+	if h := sslTestHookPump.Load(); h != nil {
+		(*h)("write", e)
+	}
+}
+
 func sslInterrupted(call string, sock *PySocketSockObject) bool {
 	h := sslTestHookEINTR.Load()
 	return h != nil && (*h)(call, int(get_sock_fd(sock)))
@@ -320,6 +335,9 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			}
 		default:
 		}
+		if h := sslTestHookPump.Load(); h != nil {
+			(*h)("read", e)
+		}
 
 		// inputUnchanged means the engine is blocked for input and no bytes
 		// have been added since it started waiting. If the generation changed,
@@ -343,6 +361,16 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		// non-blocking event loops (asyncore) rely on to call SSL_read again.
 		if needRead && sslBIOLen(e.transport.inbio) != 0 {
 			needRead = false
+		}
+		// The engine writes what it sends and then waits for the answer:
+		// a client writes its ClientHello and waits for the ServerHello.
+		// When it did both after flushOutput looked, its output is still
+		// here, and a read now would wait for the answer to bytes that
+		// were not sent: the pair of a threaded handshake waited in recv
+		// for good, or until its timeout. An engine that waits for input
+		// writes nothing more, so the next pass sends it all and reads.
+		if needRead && !writeBlocked && !deferred && sslBIOLen(e.transport.outbio) != 0 {
+			continue
 		}
 		feeding := false
 		if needRead {

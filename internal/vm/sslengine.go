@@ -357,6 +357,9 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 }
 
 func (t *sslMemoryTransport) Write(p []byte) (int, error) {
+	if t.engine != nil {
+		sslTestHookPumpWrite(t.engine)
+	}
 	t.outbio.mu.Lock()
 	defer t.outbio.mu.Unlock()
 	if t.outbio.eofWritten {

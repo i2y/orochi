@@ -15,6 +15,9 @@ func socket_get_state(ts *ThreadState) *socket_state { return nil }
 
 var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
 
+// sslTestHookPumpWrite has no hook to call: no pump runs here.
+func sslTestHookPumpWrite(e *sslEngine) {}
+
 // Windows does not have orochi's socket module yet, so a socket-backed SSL
 // object cannot be created there. This stub keeps _ssl itself portable.
 func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
