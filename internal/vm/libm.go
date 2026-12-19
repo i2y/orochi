@@ -8,6 +8,8 @@ import (
 	"math/big"
 	"math/bits"
 	"sync"
+
+	"github.com/i2y/orochi/internal/coremath"
 )
 
 // orochi: CPython's results are those of the platform's libm, which Go
@@ -180,17 +182,14 @@ func libm_sin(x float64) float64 {
 	return math.Copysign(1, x) * (v.hi + v.lo)
 }
 
-// libm_exp is exp(x), correctly rounded.
+// libm_exp is exp(x), correctly rounded: internal/coremath's, the
+// translation of CORE-MATH. orochi: the double-double exp that libm_pow uses
+// is 1 ulp off for some arguments (TestLibmMatchesCoremath).
 func libm_exp(x float64) float64 {
-	switch {
-	case math.IsNaN(x):
+	if math.IsNaN(x) {
 		return libm_quiet(x)
-	case x > 710:
-		return math.Inf(1)
-	case x < -746:
-		return 0
 	}
-	return libm_dd_exp_round(libm_dd{x, 0})
+	return coremath.Exp(x)
 }
 
 // libm_log is log(x), correctly rounded.
@@ -476,12 +475,6 @@ func libm_dd_exp(t libm_dd) (float64, bool) {
 	half := math.Ldexp(1, math.Ilogb(h)-53) // half an ulp of h
 	tie := math.Abs(math.Abs(l)-half) <= half*0x1p-20
 	return math.Ldexp(h, ki), tie
-}
-
-// libm_dd_exp_round is exp(t) rounded correctly.
-func libm_dd_exp_round(t libm_dd) float64 {
-	v, _ := libm_dd_exp(t)
-	return v
 }
 
 func (a libm_dd) sqrt() libm_dd {
