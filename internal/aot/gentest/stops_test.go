@@ -522,7 +522,12 @@ func init() {
 
 // TestStopsThreads checks the stop of a compiled loop at its back edge when
 // another thread asks for the GIL: the threads run in turn, with the
-// interpreter's results.
+// interpreter's results. A thread asks for the GIL when it has waited the
+// switch interval for it. On Linux, Go waits for a timer of less than a
+// millisecond in epoll, whose timeout counts milliseconds, so that the wait
+// can last a millisecond, seven times as long as a compiled call of
+// loop_while(200000) on an Apple M4 Max. Each thread calls it 20 times, so
+// that the requests come while compiled loops run.
 func TestStopsThreads(t *testing.T) {
 	_, c := kernelCompare(t, `
 import sys, threading
@@ -531,7 +536,9 @@ import control
 sys.setswitchinterval(1e-5)
 results = {}
 def work(name, n):
-    results[name] = (control.loop_while(n), control.collatz(n))
+    for _ in range(20):
+        r = control.loop_while(n)
+    results[name] = (r, control.collatz(n))
 threads = [threading.Thread(target=work, args=('t%d' % i, 200000 + i)) for i in range(3)]
 for th in threads:
     th.start()
