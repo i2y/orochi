@@ -1653,13 +1653,22 @@ func (fg *funcGen) call(pc, A, B, C int) error {
 	default:
 		return fmt.Errorf("a call of kind %s", call.Kind)
 	}
-	// The check that ends the interpreter's call of a builtin
-	// (_CHECK_PERIODIC): the work is done with the call's result written,
-	// and the code goes on at the next instruction.
+	if call.Kind == CallBuiltin && call.Name == "len" {
+		// CALL_LEN has no _CHECK_PERIODIC (bytecodes.c): callBuiltin
+		// writes the check of the first run of len, a generic CALL.
+		return nil
+	}
+	fg.pendingAfter(pc)
+	return nil
+}
+
+// pendingAfter writes the check that ends the interpreter's call of a
+// builtin at pc (_CHECK_PERIODIC): the work is done with the call's result
+// written, and the code goes on at the next instruction, at q<pc>.
+func (fg *funcGen) pendingAfter(pc int) {
 	fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\nq%d:", pc, pc)
 	fmt.Fprintf(&fg.tail, "p%d:\n", pc)
 	fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
-	return nil
 }
 
 // pendingWork writes, at the block p<pc> of the tail, the pending work of
@@ -1828,7 +1837,7 @@ func mathConst(name string) string {
 }
 
 // fillCall writes the test of cache, the cache condition of the hit of the
-// Call at pc of a builtin function (a math function, abs, min or max) whose
+// Call at pc of a builtin function (a math function, abs, min, max or len) whose
 // callable is in register B and whose arguments are in args, and the first
 // run of the Call where it does not hold. The interpreter's first run of a
 // Call whose cache is empty fills the cache and then makes the call on its
@@ -1839,17 +1848,20 @@ func mathConst(name string) string {
 // fill and its dry run read them, as the interpreter's do), fills the cache
 // with the interpreter's own code (fill), and stops where the cache is not
 // the hit after all (StopCallCache). Then the hit's tests that follow hold,
-// and the code computes the call as at the hit. Nothing else of the frame
+// and the code computes the call as at the hit, or, where first is not nil,
+// what first writes at the end of the block of the first run: the first run
+// of len computes the length and checks the eval breaker there, which its
+// hit does not. fillCall reports whether it wrote that block. Nothing else of the frame
 // is written: no Python code runs in the fill. The registers are
 // temporaries, which the code writes to the frame only here and where it
 // stops; the interpreter's run of the Call has the same values there. (A
 // Call whose registers were locals would stop at its first run.)
-func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int) {
+func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int, first func()) bool {
 	regs := append([]int{B, B + 1}, args...)
 	for _, r := range regs {
 		if r < fg.nloc {
 			fg.stopIf(StopCallCache, "!"+cache, pc)
-			return
+			return false
 		}
 	}
 	fg.line("if !%s {", cache)
@@ -1858,7 +1870,11 @@ func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int) {
 		fg.setReg(&fg.body, r, fg.slot(pc, r).Type)
 	}
 	fg.stopIf(StopCallCache, "!"+fill, pc)
+	if first != nil {
+		first()
+	}
 	fg.line("}")
+	return true
 }
 
 // callMath writes the call of a function of the math module.
@@ -1876,7 +1892,7 @@ func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
 	if intFloor {
 		depth = 2
 	}
-	fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth)
+	fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth, nil)
 	if intFloor {
 		// int.__floor__ and int.__ceil__ count the C recursion as a
 		// comparison does, after the call's own count.
@@ -1982,7 +1998,7 @@ func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
 		// register holds), CALL_BUILTIN_O's cache, or the first run of the
 		// call, and the C recursion of its hit.
 		fg.stopIf(StopGlobal, is("Abs"), pc)
-		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.CacheO(f, %d)", pc), fmt.Sprintf("aotrt.FillO(ts, f, %d)", pc), 1)
+		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.CacheO(f, %d)", pc), fmt.Sprintf("aotrt.FillO(ts, f, %d)", pc), 1, nil)
 		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
 		switch fg.kind(pc, args[0]) {
 		case KindInt:
@@ -2006,7 +2022,7 @@ func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
 		// of the call counts the C recursion in cfunction_vectorcall, and
 		// again in the comparison.
 		fg.stopIf(StopGlobal, is(name), pc)
-		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.HitFastKw(f, %d)", pc), fmt.Sprintf("aotrt.FillFastKw(ts, f, %d)", pc), 2)
+		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.HitFastKw(f, %d)", pc), fmt.Sprintf("aotrt.FillFastKw(ts, f, %d)", pc), 2, nil)
 		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
 		k := fg.kind(pc, args[0])
 		a, b := fg.data(pc, args[0]), fg.data(pc, args[1])
@@ -2018,12 +2034,29 @@ func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
 		fg.line("%s = %s\nif %s %s %s {\n%s = %s\n}", fg.scratch(x), a, cb, goOp, ca, x, b)
 		fg.assign(A, k, x)
 	case "len":
-		// CALL_LEN's cache, or the first run of the call, whose generic call
-		// counts the C recursion once; the hit counts none.
+		// CALL_LEN's cache, which compiled code refills where the frame
+		// sweep dropped it, as the interpreter does (RefillLen), or the
+		// first run of the call, whose generic call counts the C recursion
+		// once and ends with CALL's _CHECK_PERIODIC: the block of the first
+		// run computes the length, makes that check and goes on after the
+		// call, at q<pc>. The hit counts no recursion and has no such check
+		// (bytecodes.c), so it goes on without one.
 		fg.stopIf(StopGlobal, is("Len"), pc)
-		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.HitLen(f, %d, %s)", pc, callable), fmt.Sprintf("aotrt.FillLen(ts, f, %d)", pc), 1)
 		k := fg.kind(pc, args[0])
-		fg.assign(A, KindInt, fmt.Sprintf("aotrt.%sLen(%s)", seqName(k), fg.regVar(args[0], k)))
+		length := func() {
+			fg.assign(A, KindInt, fmt.Sprintf("aotrt.%sLen(%s)", seqName(k), fg.regVar(args[0], k)))
+		}
+		hit := fmt.Sprintf("(aotrt.HitLen(f, %d, %s) || aotrt.RefillLen(ts, f, %d, %s))", pc, callable, pc, callable)
+		first := fg.fillCall(pc, B, args, hit, fmt.Sprintf("aotrt.FillLen(ts, f, %d)", pc), 1, func() {
+			length()
+			fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\ngoto q%d", pc, pc)
+		})
+		length()
+		if first {
+			fg.line("q%d:", pc)
+			fmt.Fprintf(&fg.tail, "p%d:\n", pc)
+			fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
+		}
 	default:
 		return fmt.Errorf("the builtin %s", call.Name)
 	}

@@ -76,7 +76,7 @@ Compiled code computes what the interpreter computes. When it meets a case that 
 - An index outside a list or a tuple, an item of another type (Python does not enforce `list[int]`), or an unpacking of another length.
 - Periodic work of the interpreter, such as a signal handler, that assigns to a local variable of the function through `frame.f_locals`, or turns on `sys.settrace` or `sys.monitoring`.
 
-Compiled code does the interpreter's periodic work itself, where the interpreter does it: when a function starts, at the end of each pass of a loop, and after each call of a builtin or `math` function. Signal handlers run there, with the frame and the line that the interpreter gives them, other threads take their turn, and the function goes on in compiled code.
+Compiled code does the interpreter's periodic work itself, where the interpreter does it: when a function starts, at the end of each pass of a loop, and after each call of a builtin or `math` function (after a call of `len` only the first time, as in CPython). Signal handlers run there, with the frame and the line that the interpreter gives them, other threads take their turn, and the function goes on in compiled code.
 
 The arithmetic is Python's: `//` and `%` round toward negative infinity, `/` of two ints gives a float, and floats keep NaN, the infinities and the sign of zero. A recursive function raises `RecursionError` at the depth at which the interpreter raises it.
 

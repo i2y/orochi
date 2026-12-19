@@ -1809,6 +1809,18 @@ func builtinLenCallable(callable Value) bool {
 	return ok && isFunc(meth, builtin_len)
 }
 
+// callLenHit reports whether the OpCallLen in at pc of code is CALL_LEN's
+// hit: its cache holds the len that it calls, of one positional argument.
+func callLenHit(code *PyCodeObject, pc int, in *bytecode.Instr, regs []Value) bool {
+	c := &code.coCaches[pc]
+	base := int(in.B)
+	positional := int(in.C)
+	if !regs[base+1].IsNULL() {
+		positional++
+	}
+	return c.kind == cacheCallLen && c.value.is(regs[base]) && positional == 1
+}
+
 // fillLenCallCache publishes the exact-builtin guard of one len call site
 // and rewrites its instruction.
 func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, positional int) {

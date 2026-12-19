@@ -411,8 +411,11 @@ func TestThreadStatesList(t *testing.T) {
 // eval breaker (_CHECK_PERIODIC): at the RESUME that starts a frame or
 // follows a plain yield, after a CALL C does not inline and after
 // CALL_FUNCTION_EX; not after CALL_KW, not after the call of a generator
-// function (whose RETURN_GENERATOR comes before its RESUME), and not where
-// a yield from resumes (RESUME_AFTER_YIELD_FROM, JUMP_BACKWARD_NO_INTERRUPT).
+// function (whose RETURN_GENERATOR comes before its RESUME), not where
+// a yield from resumes (RESUME_AFTER_YIELD_FROM, JUMP_BACKWARD_NO_INTERRUPT),
+// and not after CALL_LEN, the hit of a call of len after its first run,
+// whether it takes the length itself (of a tuple) or calls the type's
+// length (of a set), but at the JUMP_BACKWARD of the loop.
 func TestEvalBreakerChecks(t *testing.T) {
 	g := newGILTest(t)
 	interp := g.ts.interp
@@ -504,13 +507,25 @@ try:
     step = "next"
 except KeyboardInterrupt as e:
     done.append((step, where(e)))
+s = {1}
+try:
+    for i in range(2):
+        if i:
+            add_pending_kw(x=1)
+        step = i
+        len(())
+        step = "len %d" % i
+        len(s)
+        step = "len of a set %d" % i
+except KeyboardInterrupt as e:
+    done.append((step, where(e)))
 `
 	if e := g.run(g.ts, src); e != "" {
 		t.Fatal(e)
 	}
 	got := PyUnicode_AsUTF8(asStr(PyObject_Repr(g.ts, g.get("done"))))
 	want := "[(None, ('<module>', 23)), ('call_kw', ('<module>', 30)), ('before f', ('f', 1)), " +
-		"('gen', ('<module>', 45)), ('before next', ('inner', 8))]"
+		"('gen', ('<module>', 45)), ('before next', ('inner', 8)), ('len of a set 1', ('<module>', 67))]"
 	if got != want {
 		t.Fatalf("done = %s\nwant   %s", got, want)
 	}

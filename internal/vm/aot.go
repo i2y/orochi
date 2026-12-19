@@ -1040,23 +1040,27 @@ func AOTFillFastKw(ts *ThreadState, frame *AOTFrame, pc int) bool {
 
 // The call of len. Its cache hit is CALL_LEN (OpCallLen with the cache
 // cacheCallLen of the len object that it calls), which takes the length of
-// an exact list, tuple, str or dict itself: it counts no recursion and has
-// _CHECK_PERIODIC after it, as the hits of the other builtins. The first run
-// of the CALL, whose cache is empty, fills the cache (fillEmptyCallSite,
-// whose first case is len of one argument: fillLenCallCache, which neither
-// fails nor makes a dry run) and then makes the generic call of the builtin
-// function, which counts the C recursion once (the driver's METH_O path) and
-// calls builtin_len, whose PyObject_Size of an exact list or tuple is the
-// same length. Compiled code fills the cache with the same code where
-// AOTFillRoom(ts, 1) holds, as for abs (see aotFillNativeCall), and then
-// computes the length as at the hit.
+// an exact list, tuple, str or dict itself: it counts no recursion and,
+// unlike the hits of the other builtins, has no _CHECK_PERIODIC after it
+// (bytecodes.c). The first run of the CALL, whose cache is empty, fills the
+// cache (fillEmptyCallSite, whose first case is len of one argument:
+// fillLenCallCache, which neither fails nor makes a dry run) and then makes
+// the generic call of the builtin function, which counts the C recursion
+// once (the driver's METH_O path), calls builtin_len, whose PyObject_Size of
+// an exact list or tuple is the same length, and ends with CALL's
+// _CHECK_PERIODIC. Compiled code fills the cache with the same code where
+// AOTFillRoom(ts, 1) holds, as for abs (see aotFillNativeCall), computes
+// the length as at the hit, and then does the pending work of that check.
+// The frame sweep drops the cache of a CALL_LEN (python_sweep_thread_frames)
+// and leaves the instruction; the interpreter's next run of it refills the
+// cache and is the hit, and so is compiled code's (AOTRefillLen).
 
 // AOTHitLen reports whether the CALL at pc of frame is CALL_LEN's cache hit
 // for the callable len, a builtin function (AOTIsBuiltin of AOTBuiltinLen):
 // the instruction is OpCallLen and its cache holds len. (Where it does not,
-// generated code fills the cache of a CALL that has not run, AOTFillLen, and
-// stops with StopCallCache where the cache is still not the hit: of another
-// kind, or swept, which the interpreter's run of the instruction refills.)
+// generated code refills the cache that a sweep dropped, AOTRefillLen, fills
+// the cache of a CALL that has not run, AOTFillLen, and stops with
+// StopCallCache where the cache is still not the hit: of another kind.)
 func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
 	code := asCode(frame.fExecutable)
 	c := &code.coCaches[pc]
@@ -1086,6 +1090,23 @@ func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	}
 	callable := regs[base]
 	if !builtinLenCallable(callable) {
+		return false
+	}
+	fillLenCallCache(ts, code, pc, callable, 1)
+	return AOTHitLen(frame, pc, callable)
+}
+
+// AOTRefillLen refills the cache of the CALL_LEN at pc of frame that the
+// frame sweep dropped, as the interpreter's run of the instruction refills
+// it (the case of OpCallLen whose cache is empty): the call is len of one
+// argument, and callable is len. The call is then the hit, which counts no
+// recursion and makes no pending work. It reports whether AOTHitLen holds
+// now; where it reports false, nothing changed.
+func AOTRefillLen(ts *ThreadState, frame *AOTFrame, pc int, callable Value) bool {
+	code := asCode(frame.fExecutable)
+	in := &code.code[pc]
+	c := &code.coCaches[pc]
+	if in.Op != bytecode.OpCallLen || c.kind != cacheEmpty || in.C != 1 || !builtinLenCallable(callable) {
 		return false
 	}
 	fillLenCallCache(ts, code, pc, callable, 1)

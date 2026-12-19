@@ -53,3 +53,13 @@ def grow(xs: list[int]) -> int:
         s += xs[i]
         i += 1
     return s
+
+
+def lens(xs: list[int]) -> int:
+    s = 0
+    i = 0
+    while i < 200:
+        n = len(xs)
+        s += abs(n - i)
+        i += 1
+    return s

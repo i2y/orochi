@@ -372,6 +372,13 @@ func HitLen(f *Frame, pc int, callable Value) bool { return vm.AOTHitLen(f, pc, 
 // FillLen is MathFill for len: it reports whether HitLen holds now.
 func FillLen(ts *Thread, f *Frame, pc int) bool { return vm.AOTFillLen(ts, f, pc) }
 
+// RefillLen refills the cache of the call at pc of f of len, the builtin in
+// callable, that the frame sweep dropped, as the interpreter does: it
+// reports whether HitLen holds now.
+func RefillLen(ts *Thread, f *Frame, pc int, callable Value) bool {
+	return vm.AOTRefillLen(ts, f, pc, callable)
+}
+
 // CompareRoom reports whether the interpreter's comparison of a bool or None
 // would not raise RecursionError now.
 func CompareRoom(ts *Thread) bool { return vm.AOTCompareRoom(ts) }

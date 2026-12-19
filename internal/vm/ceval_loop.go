@@ -2038,14 +2038,13 @@ resume:
 						if fastLen {
 							framestressBeforeCall(ts)
 							regs[in.A] = MakeInt(int64(n))
-							if ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
-								goto fail
-							}
+							// CALL_LEN has no _CHECK_PERIODIC (bytecodes.c).
 							pc++
 							continue
 						}
 						// A len call of another argument type is still a guard hit;
-						// the generic entry owns its protocol and error messages.
+						// the generic entry owns its protocol and error messages,
+						// and leaves out CALL's periodic check (callLenHit).
 					} else {
 						// A sweep can drop the strong builtin reference and leave
 						// the specialized instruction behind. A still-valid len
@@ -2086,8 +2085,11 @@ resume:
 				// must use the operation dispatched here, not the rewritten
 				// operation visible through in later. OpCallLen and
 				// OpCallPySimple are externally CALL: a fallback through this
-				// generic path keeps CALL's periodic check.
-				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallLen || in.Op == bytecode.OpCallNative
+				// generic path keeps CALL's periodic check, but for a hit of
+				// CALL_LEN, which has none (bytecodes.c), of an argument whose
+				// length the case of OpCallLen does not take itself.
+				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallNative ||
+					in.Op == bytecode.OpCallLen && !callLenHit(code, pc, in, regs)
 				framestressBeforeCall(ts)
 				base := int(in.B)
 				callable := regs[base]

@@ -418,8 +418,9 @@ const (
 	// the cached len), and compiled code cannot make it the
 	// hit as the interpreter's run of the instruction would: the cache is of
 	// another kind (a call of another callable filled it, or the site gave
-	// up), the instruction was specialized and its cache dropped (the frame
-	// sweep's), or the instruction has events of monitoring. The
+	// up), or the instruction has events of monitoring. (The frame sweep
+	// drops the cache of a CALL_LEN and leaves the instruction; compiled
+	// code refills it as the interpreter does, aotrt.RefillLen.) The
 	// interpreter's generic call counts the C recursion and raises at one
 	// less than the hit; compiled code computes only the hit's result, so it
 	// stops, and the interpreter makes the call. At the first run of the

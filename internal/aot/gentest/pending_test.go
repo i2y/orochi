@@ -176,6 +176,57 @@ run('grow', 'grow', 'i += 1', act, lambda: pending.grow(list(range(10**5))))
 	}
 }
 
+// TestPendingLen checks that a call of len that hits CALL_LEN's cache ends
+// with no check of the eval breaker, as CPython's CALL_LEN has none
+// (bytecodes.c), in the interpreter and in compiled code: the handler of
+// the signals of _aotprobe.ticker runs at the call of abs after it and at
+// the back edge, never on the line of len. The handler also collects, and
+// the frame sweep that follows drops the cache of the CALL_LEN: compiled
+// code refills it, as the interpreter does, and does not stop.
+func TestPendingLen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	out, c := kernelCompare(t, `
+import gc, linecache, signal, time
+import _aotprobe, pending
+
+seen = set()
+collects = 0
+
+def handler(sig, frame):
+    global collects
+    if frame.f_code.co_name != 'lens':
+        return
+    seen.add(linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip())
+    if collects < 20:
+        collects += 1
+        gc.collect()
+
+xs = [1, 2, 3]
+# The first run of the call of len, a generic CALL, ends with the check.
+pending.lens(xs)
+signal.signal(signal.SIGWINCH, handler)
+_aotprobe.ticker(True)
+deadline = time.monotonic() + 60
+try:
+    while not {'s += abs(n - i)', 'i += 1'} <= seen or collects < 20:
+        pending.lens(xs)
+        if time.monotonic() > deadline:
+            break
+finally:
+    _aotprobe.ticker(False)
+print('len line', 'n = len(xs)' in seen)
+print('abs and back edge', {'s += abs(n - i)', 'i += 1'} <= seen)
+print('collects', collects)
+`)
+	aotCheckOutput(t, out, "len line False\n", "abs and back edge True\n", "collects 20\n")
+	i := funcIndex("pending.lens")
+	if c.entries[i] == 0 || c.stops[i] != 0 {
+		t.Errorf("pending.lens: %d entries, %d stops %s; want entries and no stop", c.entries[i], c.stops[i], kindsOf(c, i))
+	}
+}
+
 // TestPendingBreaker checks pending work that turns monitoring on, at the
 // entry, a back edge and after the call of a builtin: the frame continues
 // in the interpreter (StopPendingBreaker), which fires its events from

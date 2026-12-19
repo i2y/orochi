@@ -1724,11 +1724,7 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					// pendingBreaker, open coded: a call here would leave the
-					// one call region evalFast is allowed (DESIGN.md).
-					if b := uint32(ts.evalBreakerBits.Load()); b != 0 && b != _PY_STEPS_BIT {
-						return frame, pc + 1, regs
-					}
+					// CALL_LEN has no _CHECK_PERIODIC (bytecodes.c).
 					regs[in.A] = MakeInt(int64(n))
 					pc++
 					continue
