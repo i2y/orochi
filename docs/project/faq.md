@@ -13,7 +13,7 @@ It depends on the program:
 
 ## Can I use NumPy, pandas or other packages with C code?
 
-No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md).
+No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
 
 ## Why does it use more memory than CPython?
 
