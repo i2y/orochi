@@ -508,6 +508,69 @@ def conv(a: int, x: float, b: bool) -> float:
 	}
 }
 
+// TestAcceptedLists checks the types and stops of the operations on lists
+// and tuples: the annotations, the reads and stores, len, iteration,
+// unpacking, displays, and calls that pass and return them.
+func TestAcceptedLists(t *testing.T) {
+	rep := mustPick(t, `
+def get(xs: list[int], t: tuple[float, ...], i: int) -> float:
+    return xs[i] + t[i]
+
+def store(xs: list[bool], i: int, x: float) -> int:
+    xs[i] = x
+    return len(xs)
+
+def loop(xs: list[float], t: tuple[bool, bool, bool]) -> float:
+    s = 0.0
+    for x in xs:
+        s += x
+    for b in t:
+        if b:
+            s += 1.0
+    return s
+
+def unpack(t: tuple[int, int]) -> int:
+    a, b = t
+    return a - b
+
+def build(a: int, b: int):
+    return (a > b, a < b)
+
+def make(a: int, b: int):
+    return [a, b]
+
+def call(a: int) -> float:
+    xs = make(a, a)
+    return xs[0] + get(xs, (a * 0.5,), 0)
+`)
+	f := accepted(t, rep, "get", "(xs: list[int], t: tuple[float, ...], i: int) -> float")
+	wantStops(t, f, bytecode.OpGetItem, 3, StopIndex, StopItemType)
+	f = accepted(t, rep, "store", "(xs: list[bool], i: int, x: float) -> int")
+	wantStops(t, f, bytecode.OpStoreItem, 6, StopIndex)
+	wantStops(t, f, bytecode.OpCall, 7, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	f = accepted(t, rep, "loop", "(xs: list[float], t: tuple[bool, ...]) -> float")
+	wantStops(t, f, bytecode.OpGetIter, 11)
+	wantStops(t, f, bytecode.OpForIter, 11, StopItemType)
+	wantStops(t, f, bytecode.OpForIter, 13, StopItemType)
+	for _, pc := range instrs(f, bytecode.OpForIter, 11) {
+		if r := f.Instrs[pc].Result; r != TypeFloat {
+			t.Errorf("the ForIter of a list[float] gives %s", r)
+		}
+		it := f.Instrs[pc].In[f.Code.Instrs[pc].B].Type
+		if it != (Type{Kind: KindListIter, Elem: KindFloat}) {
+			t.Errorf("the ForIter of a list[float] reads %s", it)
+		}
+	}
+	f = accepted(t, rep, "unpack", "(t: tuple[int, ...]) -> int")
+	wantStops(t, f, bytecode.OpUnpackSequence, 19, StopUnpackLength, StopItemType)
+	f = accepted(t, rep, "build", "(a: int, b: int) -> tuple[bool, ...]")
+	wantStops(t, f, bytecode.OpBuildTuple, 23)
+	f = accepted(t, rep, "make", "(a: int, b: int) -> list[int]")
+	wantStops(t, f, bytecode.OpBuildList, 26)
+	f = accepted(t, rep, "call", "(a: int) -> float")
+	wantLocals(t, f, map[string]Type{"xs": {Kind: KindList, Elem: KindInt}})
+}
+
 // TestCRecursionStops checks the comparisons that have StopCRecursion: those
 // with a bool or None operand and those of an int and a float, not those
 // of two ints or two floats, and not the identity test of two bools.
@@ -665,8 +728,28 @@ func TestRejected(t *testing.T) {
 		line   int
 	}{
 		// The constructs that are not in v1.
-		{"list", "def f(n: int) -> int:\n    xs = [n]\n    return n\n", "f", ReasonContainer, 2},
-		{"tuple", "def f(n: int):\n    return (n, n)\n", "f", ReasonContainer, 2},
+		{"list", "def f(n: int) -> int:\n    xs = []\n    return n\n", "f", ReasonContainer, 2},
+		{"tuple", "def f(n: int):\n    return (n, 1.5)\n", "f", ReasonContainer, 2},
+		{"list-mixed", "def f(n: int, b: bool) -> int:\n    xs = [n, b]\n    return n\n", "f", ReasonContainer, 2},
+		{"list-of-none", "def f(n: int) -> int:\n    xs = [None, None]\n    return n\n", "f", ReasonContainer, 2},
+		{"list-of-lists", "def f(xs: list[int]) -> int:\n    ys = [xs, xs]\n    return 1\n", "f", ReasonContainer, 2},
+		{"subscript-by-bool", "def f(xs: list[int], b: bool) -> int:\n    return xs[b]\n", "f", ReasonContainer, 2},
+		{"subscript-by-float", "def f(xs: list[int], x: float) -> int:\n    return xs[x]\n", "f", ReasonContainer, 2},
+		{"tuple-store", "def f(t: tuple[int, ...], i: int) -> int:\n    t[i] = 1\n    return i\n", "f", ReasonContainer, 2},
+		{"unpack-int", "def f(n: int) -> int:\n    a, b = n\n    return a\n", "f", ReasonContainer, 2},
+		{"slice", "def f(xs: list[int], n: int) -> int:\n    ys = xs[1:n]\n    return 1\n", "f", ReasonContainer, 2},
+		{"in-list", "def f(xs: list[int], n: int) -> bool:\n    return n in xs\n", "f", ReasonContainer, 2},
+		{"item-delete", "def f(xs: list[int]) -> int:\n    del xs[0]\n    return 1\n", "f", ReasonContainer, 2},
+		{"append", "def f(xs: list[int]) -> int:\n    xs.append(1)\n    return 1\n", "f", ReasonAttribute, 2},
+		{"list-truth", "def f(xs: list[int]) -> int:\n    if xs:\n        return 1\n    return 0\n", "f", ReasonOperandTypes, 2},
+		{"list-not", "def f(xs: list[int]) -> bool:\n    return not xs\n", "f", ReasonOperandTypes, 2},
+		{"list-eq", "def f(xs: list[int], ys: list[int]) -> bool:\n    return xs == ys\n", "f", ReasonOperandTypes, 2},
+		{"list-add", "def f(xs: list[int], ys: list[int]):\n    return xs + ys\n", "f", ReasonOperandTypes, 2},
+		{"list-bool", "def f(xs: list[int]) -> bool:\n    return bool(xs)\n", "f", ReasonBuiltinCall, 2},
+		{"len-int", "def f(n: int) -> int:\n    return len(n)\n", "f", ReasonBuiltinCall, 2},
+		{"list-elem-mixed-local", "def f(n: int) -> int:\n    xs = [n]\n    if n:\n        xs = [1.5]\n    return n\n", "f", ReasonMixedLocal, 4},
+		{"list-elem-mixed-return", "def f(n: int):\n    if n:\n        return [n]\n    return [1.5]\n", "f", ReasonMixedReturn, 4},
+		{"list-elem-mixed-read", "def f(n: int) -> int:\n    xs = [n]\n    if n:\n        xs = [True]\n    return xs[0]\n", "f", ReasonMixedLocal, 5},
 		{"tuple-const", "def f(n: int) -> int:\n    t = (1, 2)\n    return n\n", "f", ReasonContainer, 2},
 		{"dict", "def f(n: int) -> int:\n    d = {}\n    return n\n", "f", ReasonContainer, 2},
 		{"subscript", "def f(n: int) -> int:\n    return n[0]\n", "f", ReasonContainer, 2},
@@ -706,7 +789,14 @@ func TestRejected(t *testing.T) {
 		{"missing-annotation", "def f(n) -> int:\n    return 1\n", "f", ReasonMissingAnnotation, 1},
 		{"str-annotation", "def f(n: str) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
 		{"quoted-annotation", "def f(n: 'int') -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"generic-annotation", "def f(n: list[int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"generic-annotation", "def f(n: list[str]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"bare-list-annotation", "def f(n: list) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
 		{"attribute-annotation", "import builtins\ndef f(n: builtins.int) -> int:\n    return 1\n", "f", ReasonAnnotation, 2},
 		{"varargs", "def f(*args: int) -> int:\n    return 1\n", "f", ReasonVarargs, 1},
 		{"kwargs", "def f(**kw: int) -> int:\n    return 1\n", "f", ReasonKwargs, 1},
@@ -735,13 +825,14 @@ func TestRejected(t *testing.T) {
 		{"call-arg-count", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(n, n)\n", "f", ReasonCallArgs, 4},
 		{"call-keyword", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(x=n)\n", "f", ReasonCallShape, 4},
 		{"call-number", "def f(n: int) -> int:\n    return n(1)\n", "f", ReasonCallShape, 2},
-		{"callee-rejected", "def g(x: int) -> int:\n    return [x]\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
+		{"callee-rejected", "def g(x: int) -> int:\n    return {x}\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
+		{"call-list-for-tuple", "def g(t: tuple[int, ...]) -> int:\n    return 1\ndef f(xs: list[int]) -> int:\n    return g(xs)\n", "f", ReasonCallArgs, 4},
 		{"callee-unannotated", "def g(x):\n    return x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
 		{"shadowed-builtin", "abs = None\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"shadowed-by-global", "def f(n: int) -> int:\n    return max(n, n)\ndef g() -> None:\n    global max\n    max = None\n", "f", ReasonShadowed, 2},
 		{"shadowed-by-import", "from os import abs\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"builtins-rebound", "__builtins__ = {}\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
-		{"other-builtin", "def f(n: int) -> int:\n    return len(n)\n", "f", ReasonGlobal, 2},
+		{"other-builtin", "def f(n: int) -> int:\n    return hex(n)\n", "f", ReasonGlobal, 2},
 		{"builtin-three-args", "def f(a: int, b: int, c: int) -> int:\n    return min(a, b, c)\n", "f", ReasonBuiltinCall, 2},
 		{"builtin-two-types", "def f(a: int, x: float) -> float:\n    return max(a, x)\n", "f", ReasonBuiltinCall, 2},
 		{"range-float", "def f(x: float) -> int:\n    for i in range(x):\n        pass\n    return 1\n", "f", ReasonBuiltinCall, 2},
@@ -856,6 +947,11 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpGetIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
 	bytecode.OpForIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
 	bytecode.OpCall:               "def f(a: int, b: int):\n    return min(a, b)\n",
+	bytecode.OpGetItem:            "def f(xs: list[int], i: int):\n    return xs[i]\n",
+	bytecode.OpStoreItem:          "def f(xs: list[float], i: int, x: float):\n    xs[i] = x\n",
+	bytecode.OpUnpackSequence:     "def f(t: tuple[float, ...]):\n    x, y = t\n    return x * y\n",
+	bytecode.OpBuildTuple:         "def f(a: int, b: int):\n    return (a, b)\n",
+	bytecode.OpBuildList:          "def f(x: float, y: float):\n    return [x, y]\n",
 	bytecode.OpReturn:             "def f(a: int):\n    return a\n",
 }
 
@@ -901,11 +997,11 @@ def fib(n: int) -> int:
     return fib(n - 1) + fib(n - 2)
 
 def bad(n: int) -> int:
-    return [n]
+    return {n}
 `)
 	want := `t.py: 2 functions, 1 accepted
 t.py:2: fib: accepted (n: int) -> int; reads fib; stops: int64 overflow 3, global changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 1, eval breaker after pending work 1
-t.py:7: bad: rejected [container] line 8: a list display (BuildList)
+t.py:7: bad: rejected [container] line 8: a set display (BuildSet)
 `
 	if got := rep.String(); got != want {
 		t.Errorf("report:\n%s\nwant:\n%s", got, want)

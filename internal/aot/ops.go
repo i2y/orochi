@@ -78,8 +78,13 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None"},
 	{bytecode.OpJumpIfNone, "if x is not None: (over the body when x is None)", "int, float, bool, None"},
 	{bytecode.OpJumpIfNotNone, "if x is None: (over the body when x is not None)", "int, float, bool, None"},
-	{bytecode.OpGetIter, "for ... in range(...)", "range -> range iterator (StopLongRange)"},
-	{bytecode.OpForIter, "for ... in range(...)", "range iterator -> int"},
+	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator"},
+	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item"},
+	{bytecode.OpGetItem, "xs[i]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType)"},
+	{bytecode.OpStoreItem, "xs[i] = x", "list[T], int, any data type (StopIndex)"},
+	{bytecode.OpUnpackSequence, "a, b = xs", "list[T] or tuple[T, ...] -> T in each target (StopUnpackLength, StopItemType)"},
+	{bytecode.OpBuildTuple, "(a, b), a, b", "one or more of one type of int, float, bool -> tuple[T, ...]"},
+	{bytecode.OpBuildList, "[a, b]", "one or more of one type of int, float, bool -> list[T]"},
 	{bytecode.OpCall, "f(...) of an accepted function, math.f(...), a builtin", "see the call tables"},
 	{bytecode.OpReturn, "return, the end of the function", "int, float, bool, None"},
 }
@@ -173,9 +178,10 @@ var mathFuncs = func() map[string]*MathFunc {
 //	max(a, b)    as min: b if b > a else a
 //	int(x)       int -> int, bool -> int, float -> int (StopIntConversion)
 //	float(x)     int, bool, float -> float
-//	bool(x)      int, float, bool, None -> bool
+//	bool(x)      int, float, bool, None -> bool (not of a list or a tuple)
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
-var Builtins = []string{"abs", "bool", "float", "int", "max", "min", "range"}
+//	len(xs)      list, tuple -> int
+var Builtins = []string{"abs", "bool", "float", "int", "len", "max", "min", "range"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

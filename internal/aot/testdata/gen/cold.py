@@ -1,6 +1,6 @@
 """The first runs of the calls of builtin functions whose cache hits compiled
-code computes: math functions of METH_O and of METH_FASTCALL, abs, min and
-max. The tests of cold_test.go call each loop once, so that its code meets
+code computes: math functions of METH_O and of METH_FASTCALL, abs, min,
+max and len. The tests of cold_test.go call each loop once, so that its code meets
 each call with the call's cache empty and runs on with the cache filled, and
 call the other functions once each, or a new code object of the function
 each time, with arguments that raise and near the recursion limit."""
@@ -101,3 +101,16 @@ def min_first(a: int, b: int) -> int:
 
 def max_first(x: float, y: float) -> float:
     return max(x, y)
+
+
+def len_loop(n: int) -> int:
+    xs = [n, 2, 3]
+    t = (n, 1)
+    s = 0
+    for i in range(n):
+        s += len(xs) + len(t)
+    return s
+
+
+def len_first(xs: list[int]) -> int:
+    return len(xs)

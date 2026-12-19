@@ -41,3 +41,15 @@ def after(n: int) -> int:
         s += min(i, 7)
         i += 1
     return s + k
+
+
+def grow(xs: list[int]) -> int:
+    # The checks: the entry, after the call of len and the back edge. A
+    # handler at the back edge appends to xs, or binds xs to a longer list
+    # or tuple: the loop reads the new item.
+    s = 0
+    i = 0
+    while i < len(xs):
+        s += xs[i]
+        i += 1
+    return s

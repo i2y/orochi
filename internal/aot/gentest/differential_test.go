@@ -12,11 +12,13 @@ import (
 )
 
 // diffPrelude is the start of the programs of TestDifferential: the
-// pools of arguments, the formats of results (a float by its bits) and of
-// exceptions (type, message and formatted traceback, each traceback
-// printed once), and the calls: at a call site f(...) of the function's
-// own, not f(*args) (CALL_FUNCTION_EX), which does not enter compiled
-// code, and by map.
+// pools of arguments, the formats of results (a float by its bits, a list
+// or a tuple by its items) and of exceptions (type, message and formatted
+// traceback, each traceback printed once), and the calls: at a call site
+// f(...) of the function's own, not f(*args) (CALL_FUNCTION_EX), which does
+// not enter compiled code, and by map. Each call gets copies of the list
+// arguments, which are printed after it, so that the stores of the two
+// runs are compared too.
 const diffPrelude = `
 import random, struct, traceback
 
@@ -29,6 +31,8 @@ def F(bits):
 def fmt(r):
     if type(r) is float:
         return 'float ' + struct.pack('<d', r).hex()
+    if isinstance(r, (list, tuple)):
+        return type(r).__name__ + '[' + ', '.join(fmt(x) for x in r) + ']'
     return type(r).__name__ + ' ' + repr(r)
 
 tbs = {}
@@ -74,7 +78,35 @@ FLOATS += [10.0 ** rng.uniform(-320.0, 308.0) * rng.choice((1, -1)) for _ in ran
 BOOLS = [False, True]
 SMALL = [-3, -1, 0, 1, 2, 3, 5, 10, 17, 25]
 SHIFTS = [-1, 0, 1, 2, 3, 31, 32, 52, 53, 62, 63, 64, 65, 100, 1000, -64]
-POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS}
+
+# The lists and tuples: empty, of one item, of special and random values,
+# and of items of another type (a big int, a bool or a float in a list of
+# ints, an int in a list of floats), which compiled code reads by stopping;
+# an instance of a subclass, which the entry guards refuse.
+class LS(list):
+    pass
+class TS(tuple):
+    pass
+NAN, INF = F(0x7ff8000000000000), float('inf')
+LISTS_I = [[], [0], [1, 2, 3], [M, -1, m], [2**70, 1], [1, True], LS([1, 2]),
+           [5, 4, 3, 2, 1, 0, -1, -2], [7], [3, 1.5], [M - 1, 1], [-5, 10, 100], [2, 3], [0, 0, 0],
+           [1, 2**63], [rng.randrange(m, M + 1) for _ in range(5)], [rng.randrange(-100, 101) for _ in range(9)]]
+LISTS_F = [[], [0.5], [1.0, -0.0, 2.5], [NAN, INF, -INF], [1.0, 2], LS([1.0, 2.0]), [-0.0],
+           [F(0xfff8000000000000), 5e-324, -1e-310], [1e308, 1e308], [3.0, 4.0], [0.1, 0.2, 0.3, 0.4],
+           [True, 1.0], [-1.5, 2.5, -3.5, 4.5, 6.0], [2.0**63, -2.0**63], [F(0x7ff80000deadbeef), 1.0],
+           [rng.uniform(-1e6, 1e6) for _ in range(6)]]
+LISTS_B = [[], [True], [False, True], [True, True, False], [1, True], LS([True, False]), [False],
+           [True, False, True, False], [None, True], [False, False]]
+TUPLES_I = [(), (0,), (1, 2, 3), (M, -1, m), (2**70, 1), (True, 2), TS((1, 2)), (5, 4, 3), (1, 2),
+            (-7, 7), (1.5, 2), (M - 1, 1, 2), tuple(rng.randrange(-100, 101) for _ in range(7))]
+TUPLES_F = [(), (0.5,), (1.0, -0.0, 2.5), (NAN, INF, -INF), (1.0, 2), TS((1.0, 2.0)), (3.0, 4.0),
+            (1e308, 2.0, 0.5), (-0.0, 0.0), (5e-324, 1.0, -1.0), tuple(rng.uniform(-10.0, 10.0) for _ in range(3))]
+TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
+POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
+         'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
+
+def fresh(args):
+    return tuple(type(a)(a) if isinstance(a, list) else a for a in args)
 
 def arglists(kinds):
     pools = [POOLS[k] for k in kinds]
@@ -91,22 +123,33 @@ def arglists(kinds):
     return lists
 
 # Each call is made at a call site (CALL_PY_AOT) and by map
-# (_PyFunction_Vectorcall).
+# (_PyFunction_Vectorcall), on copies of the lists, which are printed after
+# the call.
 def run(name, kinds):
     f = getattr(mod, name)
     call = caller(f, len(kinds))
     for args in arglists(kinds):
-        print(name, ' '.join(fmt(a) for a in args), result(lambda: call(*args)),
-              result(lambda: next(map(f, *[[a] for a in args]))))
+        a1, a2 = fresh(args), fresh(args)
+        r1 = result(lambda: call(*a1))
+        r2 = result(lambda: next(map(f, *[[a] for a in a2])))
+        after = [fmt(a) for a in a1 + a2 if isinstance(a, list)]
+        print(name, ' '.join(fmt(a) for a in args), r1, r2, *after)
 `
 
 // diffKinds returns the pools of the arguments of fn: i, f and b for int,
 // float and bool parameters; s, small ints, for the int parameters of a
 // function with a loop or a call, which may run as often as an argument
-// says; h, shift counts and exponents, for the right operand of <<
-// and **, where the interpreter would compute ints of 2**63 bits.
+// says, or with a list or a tuple parameter, which they index; h, shift
+// counts and exponents, for the right operand of << and **, where the
+// interpreter would compute ints of 2**63 bits; L, F and B for lists of
+// ints, floats and bools, T, U and W for tuples of them.
 func diffKinds(fn *aot.Function) string {
 	small := false
+	for _, p := range fn.Params {
+		if p.Kind == aot.KindList || p.Kind == aot.KindTuple {
+			small = true
+		}
+	}
 	for pc, in := range fn.Instrs {
 		op := fn.Code.Instrs[pc].Op
 		if in.Reachable && (op == bytecode.OpJumpBackward || op == bytecode.OpCall && in.Call.Kind == aot.CallFunc) {
@@ -118,6 +161,12 @@ func diffKinds(fn *aot.Function) string {
 	var b strings.Builder
 	for i, p := range fn.Params {
 		switch {
+		case p.Kind == aot.KindList || p.Kind == aot.KindTuple:
+			letters := "LFB"
+			if p.Kind == aot.KindTuple {
+				letters = "TUW"
+			}
+			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem]])
 		case p.Kind == aot.KindFloat:
 			b.WriteByte('f')
 		case p.Kind == aot.KindBool:

@@ -70,7 +70,8 @@ func TestGolden(t *testing.T) {
 // TestCorpusCovers checks that the two corpora, the modules and the
 // program, have every operation of the picker's table, every stop kind,
 // every math function and builtin (range with one, two and three
-// arguments) and calls of compiled functions with a result of each kind,
+// arguments, len of a list and of a tuple) and calls of compiled functions
+// with a result of each kind,
 // in the code that the picker accepted. (TestProgramSites checks that the
 // generated code tests each kind, and TestMain that each one fires.)
 func TestCorpusCovers(t *testing.T) {
@@ -103,6 +104,9 @@ func TestCorpusCovers(t *testing.T) {
 						if c.Name == "range" {
 							calls[fmt.Sprintf("range/%d", len(c.Args))] = true
 						}
+						if c.Name == "len" {
+							calls["len/"+c.Args[0].Kind.String()] = true
+						}
 					}
 				}
 			}
@@ -118,12 +122,12 @@ func TestCorpusCovers(t *testing.T) {
 			t.Errorf("no accepted code of the corpus has the stop %s", k)
 		}
 	}
-	want := []string{"range/1", "range/2", "range/3"}
+	want := []string{"range/1", "range/2", "range/3", "len/list", "len/tuple"}
 	for _, m := range aot.MathFuncs {
 		want = append(want, "math."+m.Name)
 	}
 	want = append(want, aot.Builtins...)
-	for _, k := range []aot.Kind{aot.KindInt, aot.KindFloat, aot.KindBool, aot.KindNone, aot.KindNever} {
+	for _, k := range []aot.Kind{aot.KindInt, aot.KindFloat, aot.KindBool, aot.KindNone, aot.KindNever, aot.KindList, aot.KindTuple} {
 		want = append(want, "func -> "+k.String())
 	}
 	for _, c := range want {

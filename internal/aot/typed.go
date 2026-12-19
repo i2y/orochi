@@ -21,10 +21,10 @@ import (
 // Kind is the kind of a static type.
 type Kind uint8
 
-// The kinds. The data kinds (KindInt, KindFloat, KindBool and KindNone) are
-// the only ones a local, an argument or a return value has; the others are
-// held only by temporaries between the instruction that makes them and the
-// one that consumes them.
+// The kinds. The data kinds (KindInt, KindFloat, KindBool, KindNone,
+// KindList and KindTuple) are the only ones a local, an argument or a return
+// value has; the others are held only by temporaries between the
+// instruction that makes them and the one that consumes them.
 const (
 	// KindNever is no type: a register that holds no value the compiled
 	// code knows of (see Slot), or the return type of a function whose
@@ -61,7 +61,7 @@ const (
 	// after it.
 	KindMathFunc
 	// KindBuiltin is a builtin function or type, which LoadGlobal loaded
-	// (Type.Name: abs, min, max, int, float, bool or range).
+	// (Type.Name: abs, min, max, int, float, bool, range or len).
 	KindBuiltin
 	// KindRange is the range object that a Call of the builtin range made
 	// of 1 to 3 arguments of KindInt. Only GetIter reads it.
@@ -72,7 +72,37 @@ const (
 	// where range_iter would make a longrange_iterator (StopLongRange).
 	// Only ForIter reads it. Its values are those of the range, int64s.
 	KindRangeIter
+	// KindList is an exact list (Py_IS_TYPE of PyList_Type, not an instance
+	// of a subclass) whose items are meant to be of the kind Type.Elem
+	// (KindInt, KindFloat or KindBool), as its annotation list[T] or the
+	// display that made it says. Nothing makes that so: code that ran in
+	// the interpreter can store anything into the list. So the compiled
+	// code checks each item that it reads (StopItemType), and an item that
+	// it stores may be of any data kind. Generated code holds the list's
+	// Value.
+	KindList
+	// KindTuple is an exact tuple (Py_IS_TYPE of PyTuple_Type) whose items
+	// are meant to be of the kind Type.Elem, as KindList's are: from an
+	// annotation tuple[T, ...] (or tuple[T, ..., T]) or a display. Its
+	// items too are checked where they are read. Generated code holds the
+	// tuple's Value.
+	KindTuple
+	// KindListIter is the iterator of a KindList that GetIter made: the
+	// interpreter's list_iterator (_PyListIterObject). Only ForIter reads
+	// it; its items are checked as they are read, and are of the kind
+	// Type.Elem on the compiled path. Generated code holds the list's Value
+	// and the index of the next item (itIndex), -1 once the iterator is
+	// exhausted (itSeq NULL).
+	KindListIter
+	// KindTupleIter is the iterator of a KindTuple that GetIter made: the
+	// interpreter's tuple_iterator (_PyTupleIterObject), held as
+	// KindListIter is. The index -1 is the exhausted iterator, whose itSeq
+	// is NULL.
+	KindTupleIter
 )
+
+// lastKind is the last of the kinds.
+const lastKind = KindTupleIter
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -88,6 +118,10 @@ var kindNames = [...]string{
 	KindBuiltin:    "builtin",
 	KindRange:      "range",
 	KindRangeIter:  "range iterator",
+	KindList:       "list",
+	KindTuple:      "tuple",
+	KindListIter:   "list iterator",
+	KindTupleIter:  "tuple iterator",
 }
 
 func (k Kind) String() string {
@@ -97,13 +131,32 @@ func (k Kind) String() string {
 	return fmt.Sprintf("Kind(%d)", k)
 }
 
-// IsData reports whether k is a data kind: int, float, bool or None.
+// IsData reports whether k is a data kind: int, float, bool, None, list or
+// tuple.
 func (k Kind) IsData() bool {
+	return k.IsScalar() || k == KindList || k == KindTuple
+}
+
+// IsScalar reports whether k is int, float, bool or None: the data kinds
+// whose values the generated code holds as Go values of their own.
+func (k Kind) IsScalar() bool {
 	return k == KindInt || k == KindFloat || k == KindBool || k == KindNone
 }
 
+// IsSeq reports whether k is a sequence kind, list or tuple, or the
+// iterator of one: the kinds whose Type has an Elem.
+func (k Kind) IsSeq() bool {
+	return k == KindList || k == KindTuple || k == KindListIter || k == KindTupleIter
+}
+
+// IsItem reports whether k can be the Elem of a sequence: int, float or
+// bool.
+func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == KindBool }
+
 // Type is a static type: a kind and, for the kinds that name one object
-// (KindFunc, KindMathFunc, KindModule and KindBuiltin), the object's name.
+// (KindFunc, KindMathFunc, KindModule and KindBuiltin), the object's name,
+// and for the sequence kinds (KindList, KindTuple and their iterators) the
+// kind of their items, Elem: KindInt, KindFloat or KindBool.
 // For KindFunc in a Program the name is module:qualname, so that functions
 // of one qualname in two modules are different types; for a Report made by
 // Pick it is the qualname alone. For KindModule it is the module name under
@@ -119,10 +172,13 @@ func (k Kind) IsData() bool {
 // must be written back as the interpreter's range object (start, stop,
 // step and length as ints) or range iterator (PyRangeIter_Type with start
 // the next value it gives, the step, and len the count of values it has
-// not yet given).
+// not yet given). A register of KindListIter or KindTupleIter is written
+// back as the interpreter's list_iterator or tuple_iterator of the same
+// sequence at the same index (aotrt.SetListIter, aotrt.SetTupleIter).
 type Type struct {
 	Kind Kind
 	Name string
+	Elem Kind
 }
 
 // The data types.
@@ -143,6 +199,14 @@ func (t Type) String() string {
 		return "module " + t.Name
 	case KindBuiltin:
 		return "builtin " + t.Name
+	case KindList:
+		return "list[" + t.Elem.String() + "]"
+	case KindTuple:
+		return "tuple[" + t.Elem.String() + ", ...]"
+	case KindListIter:
+		return "list iterator[" + t.Elem.String() + "]"
+	case KindTupleIter:
+		return "tuple iterator[" + t.Elem.String() + "]"
 	}
 	return t.Kind.String()
 }
@@ -339,17 +403,19 @@ const (
 	//     recursion. The picker gives it to every call of a math function;
 	//     the runtime knows which are METH_O, and aotrt.MathRoom holds for
 	//     the others;
-	//   - the first run of a Call of abs, min, max or a function of math,
-	//     whose cache is empty: the interpreter fills the cache and makes
-	//     the call on its generic path, which counts the C recursion once
-	//     (twice for min and max and for floor and ceil of an int or a
+	//   - the first run of a Call of abs, min, max, len or a function of
+	//     math, whose cache is empty: the interpreter fills the cache and
+	//     makes the call on its generic path, which counts the C recursion
+	//     once (twice for min and max and for floor and ceil of an int or a
 	//     bool), and compiled code fills the cache only where that raises
-	//     nothing (aotrt.FillRoom).
+	//     nothing (aotrt.FillRoom). The cache hit of len (CALL_LEN) counts
+	//     no recursion.
 	StopCRecursion
-	// StopCallCache (Call of abs, min, max or a function of math): the
+	// StopCallCache (Call of abs, min, max, len or a function of math): the
 	// Call's inline cache is not the hit at which the interpreter calls the
 	// function itself (CALL_BUILTIN_O, CALL_BUILTIN_FAST,
-	// CALL_BUILTIN_FAST_WITH_KEYWORDS), and compiled code cannot make it the
+	// CALL_BUILTIN_FAST_WITH_KEYWORDS) or computes the length (CALL_LEN of
+	// the cached len), and compiled code cannot make it the
 	// hit as the interpreter's run of the instruction would: the cache is of
 	// another kind (a call of another callable filled it, or the site gave
 	// up), the instruction was specialized and its cache dropped (the frame
@@ -359,7 +425,7 @@ const (
 	// stops, and the interpreter makes the call. At the first run of the
 	// Call, where the interpreter fills the cache with the hit, compiled
 	// code fills it with the interpreter's code (aotrt.MathFill, FillO,
-	// FillFastKw) and goes on. The calls of range, int, float and bool have
+	// FillFastKw, FillLen) and goes on. The calls of range, int, float and bool have
 	// no such stop: both of the interpreter's paths call the type's
 	// vectorcall, which counts no recursion.
 	StopCallCache
@@ -435,6 +501,31 @@ const (
 	// the interpreter (StopCallBreaker) and here. So neither the back edge
 	// nor a call of compiled code (aotrt.CanCall) tests them.
 	StopPendingBreaker
+	// The stops of the operations on lists and tuples.
+
+	// StopIndex (GetItem of a list or a tuple, StoreItem of a list): the
+	// index, after the length is added to a negative one (as list_subscript
+	// and the interpreter's fast path of an exact list or tuple and an int
+	// add it), is outside the sequence. The interpreter raises IndexError
+	// ("list index out of range", "tuple index out of range", "list
+	// assignment index out of range"). The stop is before the instruction,
+	// which has no effect when it fails.
+	StopIndex
+	// StopItemType (GetItem, ForIter and UnpackSequence of a list or a
+	// tuple): an item that the instruction reads does not have the
+	// representation of the sequence's Elem: a big int, a bool, a float or
+	// any other object where an int is expected, an int or any other object
+	// where a float is, anything but True and False where a bool is. Nothing
+	// keeps a list[int] holding ints: the interpreter stores whatever code
+	// stores. The stop is before the instruction, whose read of an exact
+	// list or tuple has no side effects: the interpreter runs the
+	// instruction and gets the item (ForIter from the iterator that the
+	// compiled code writes back at the item's index).
+	StopItemType
+	// StopUnpackLength (UnpackSequence of a list or a tuple): the
+	// sequence's length is not the count of the targets. The interpreter
+	// raises ValueError.
+	StopUnpackLength
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -468,6 +559,9 @@ var stopNames = [...]string{
 	StopNaNOperands:      "two NaN operands",
 	StopPendingLocals:    "frame locals changed by pending work",
 	StopPendingBreaker:   "eval breaker after pending work",
+	StopIndex:            "index out of range",
+	StopItemType:         "item of another type",
+	StopUnpackLength:     "unpacking of another length",
 }
 
 func (k StopKind) String() string {
@@ -508,7 +602,7 @@ const (
 	// CallMath: a function of the module math (Call.Name).
 	CallMath
 	// CallBuiltin: a builtin (Call.Name: abs, min, max, int, float, bool,
-	// range).
+	// range, len).
 	CallBuiltin
 )
 

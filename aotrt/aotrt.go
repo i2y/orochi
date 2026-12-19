@@ -73,6 +73,8 @@ const (
 	ArgInt   = vm.AOTArgInt   // int: an int that fits in an int64, not a bool or an int subclass
 	ArgFloat = vm.AOTArgFloat // float: an exact float
 	ArgBool  = vm.AOTArgBool  // bool: True or False
+	ArgList  = vm.AOTArgList  // list[T]: an exact list, whose items are checked where they are read
+	ArgTuple = vm.AOTArgTuple // tuple[T, ...]: an exact tuple, whose items are checked where they are read
 )
 
 // Math names a function of the math module that compiled code computes.
@@ -127,6 +129,7 @@ const (
 	BuiltinMax   = vm.AOTBuiltinMax
 	BuiltinMin   = vm.AOTBuiltinMin
 	BuiltinRange = vm.AOTBuiltinRange
+	BuiltinLen   = vm.AOTBuiltinLen
 )
 
 // The comparison operators of CompareFloatInt.
@@ -178,6 +181,14 @@ func SetNull(f *Frame, i int) { vm.AOTSetValue(f, i, Value{}) }
 func SetRangeIter(f *Frame, i int, start, step, length int64) {
 	vm.AOTSetRangeIter(f, i, start, step, length)
 }
+
+// SetListIter writes to register i of f the iterator of the list seq whose
+// next item is at index, or the exhausted one for index -1.
+func SetListIter(f *Frame, i int, seq Value, index int64) { vm.AOTSetListIter(f, i, seq, index) }
+
+// SetTupleIter writes to register i of f the iterator of the tuple seq
+// whose next item is at index, or the exhausted one for index -1.
+func SetTupleIter(f *Frame, i int, seq Value, index int64) { vm.AOTSetTupleIter(f, i, seq, index) }
 
 // SetPC writes the index of the instruction that f runs, before a call.
 func SetPC(f *Frame, pc int) { vm.AOTSetPC(f, pc) }
@@ -284,6 +295,10 @@ func SameBool(v Value, b bool) bool {
 	return ok && y == b
 }
 
+// Same reports whether v is w, the list or the tuple that the compiled code
+// holds: Python's is.
+func Same(v, w Value) bool { return vm.Is(v, w) }
+
 // Local returns register i of f, which a call may have changed when f has a
 // frame object (HasFrameObject).
 func Local(f *Frame, i int) Value { return vm.AOTLocal(f, i) }
@@ -352,6 +367,14 @@ func FillO(ts *Thread, f *Frame, pc int) bool { return vm.AOTFillO(ts, f, pc) }
 // FillFastKw is MathFill for min and max: it reports whether HitFastKw
 // holds now.
 func FillFastKw(ts *Thread, f *Frame, pc int) bool { return vm.AOTFillFastKw(ts, f, pc) }
+
+// HitLen reports whether the call at pc of f of len, the builtin in
+// callable, is the interpreter's cache hit, where compiled code may compute
+// it (StopCallCache).
+func HitLen(f *Frame, pc int, callable Value) bool { return vm.AOTHitLen(f, pc, callable) }
+
+// FillLen is MathFill for len: it reports whether HitLen holds now.
+func FillLen(ts *Thread, f *Frame, pc int) bool { return vm.AOTFillLen(ts, f, pc) }
 
 // CompareRoom reports whether the interpreter's comparison of a bool or None
 // would not raise RecursionError now.
@@ -533,3 +556,48 @@ func BoolFloat(b bool) float64 {
 
 // IsNone reports whether v is None.
 func IsNone(v Value) bool { return vm.Is(v, vm.Py_None) }
+
+// The lists and tuples of compiled code: exact ones, whose items it checks
+// where it reads them.
+
+// AsList returns v and whether v is an exact list.
+func AsList(v Value) (Value, bool) { return vm.AOTAsList(v) }
+
+// AsTuple returns v and whether v is an exact tuple.
+func AsTuple(v Value) (Value, bool) { return vm.AOTAsTuple(v) }
+
+// ListLen is the length of the list v.
+func ListLen(v Value) int64 { return vm.AOTListLen(v) }
+
+// TupleLen is the length of the tuple v.
+func TupleLen(v Value) int64 { return vm.AOTTupleLen(v) }
+
+// ListItem is v[i] of the list v (a negative i counts from the end); ok is
+// false when i is out of range.
+func ListItem(v Value, i int64) (x Value, ok bool) { return vm.AOTListItem(v, i) }
+
+// TupleItem is v[i] of the tuple v; ok is false when i is out of range.
+func TupleItem(v Value, i int64) (x Value, ok bool) { return vm.AOTTupleItem(v, i) }
+
+// ListSetItem is v[i] = x of the list v; ok is false, and nothing is
+// stored, when i is out of range.
+func ListSetItem(v Value, i int64, x Value) bool { return vm.AOTListSetItem(v, i, x) }
+
+// ListAt is item i of the list v, which has more than i items.
+func ListAt(v Value, i int) Value { return vm.AOTListAt(v, i) }
+
+// TupleAt is item i of the tuple v, which has more than i items.
+func TupleAt(v Value, i int) Value { return vm.AOTTupleAt(v, i) }
+
+// ListNext is the next item of the iterator of the list v at index (-1
+// when it is exhausted); ok is false when the iterator ends.
+func ListNext(v Value, index int64) (x Value, ok bool) { return vm.AOTListNext(v, index) }
+
+// TupleNext is ListNext for the iterator of the tuple v.
+func TupleNext(v Value, index int64) (x Value, ok bool) { return vm.AOTTupleNext(v, index) }
+
+// BuildList returns the new list of items.
+func BuildList(items ...Value) Value { return vm.AOTBuildList(items...) }
+
+// BuildTuple returns the new tuple of items.
+func BuildTuple(items ...Value) Value { return vm.AOTBuildTuple(items...) }

@@ -19,24 +19,43 @@ import (
 
 // aval is an abstract value: a set of kinds as bits (1 << Kind), with
 // bitUnbound for a local that may be unbound (NULL) and bitConflict for two
-// different objects of the named kinds; name is the object's name for the
-// named kinds (KindFunc, KindMathFunc, KindModule, KindBuiltin).
+// different objects of the named kinds, or two sequences of different item
+// kinds; name is the object's name for the named kinds (KindFunc,
+// KindMathFunc, KindModule, KindBuiltin), elem the item kind for the
+// sequence kinds (KindList, KindTuple and their iterators).
 type aval struct {
 	bits uint32
 	name string
+	elem Kind
 }
 
 const (
 	bitUnbound  uint32 = 1 << 30
 	bitConflict uint32 = 1 << 31
 	namedBits          = 1<<KindFunc | 1<<KindMathFunc | 1<<KindModule | 1<<KindBuiltin
+	seqBits            = 1<<KindList | 1<<KindTuple | 1<<KindListIter | 1<<KindTupleIter
 	kindBits           = 1<<30 - 1
 )
 
-func avalOf(t Type) aval { return aval{bits: 1 << t.Kind, name: t.Name} }
+func avalOf(t Type) aval { return aval{bits: 1 << t.Kind, name: t.Name, elem: t.Elem} }
+
+// unbound returns v without its bit of an unbound local.
+func (v aval) unbound() aval { return aval{bits: v.bits &^ bitUnbound, name: v.name, elem: v.elem} }
 
 func (v aval) join(w aval) aval {
 	r := aval{bits: v.bits | w.bits}
+	vs, ws := v.bits&seqBits != 0, w.bits&seqBits != 0
+	switch {
+	case vs && ws:
+		r.elem = v.elem
+		if v.elem != w.elem {
+			r.bits |= bitConflict
+		}
+	case vs:
+		r.elem = v.elem
+	case ws:
+		r.elem = w.elem
+	}
 	vn, wn := v.bits&namedBits != 0, w.bits&namedBits != 0
 	switch {
 	case vn && wn:
@@ -55,7 +74,7 @@ func (v aval) join(w aval) aval {
 // kinds returns the kinds of v, in increasing order.
 func (v aval) kinds() []Kind {
 	var ks []Kind
-	for k := KindInt; k <= KindRangeIter; k++ {
+	for k := KindInt; k <= lastKind; k++ {
 		if v.bits&(1<<k) != 0 {
 			ks = append(ks, k)
 		}
@@ -76,12 +95,23 @@ func (v aval) single() (Type, bool) {
 	if v.bits&namedBits != 0 {
 		t.Name = v.name
 	}
+	if v.bits&seqBits != 0 {
+		t.Elem = v.elem
+	}
 	return t, true
 }
 
 func (v aval) describe() string {
 	var parts []string
 	for _, k := range v.kinds() {
+		if k.IsSeq() && v.bits&bitConflict == 0 {
+			parts = append(parts, Type{Kind: k, Elem: v.elem}.String())
+			continue
+		}
+		if k.IsSeq() {
+			parts = append(parts, k.String()+" of several item types")
+			continue
+		}
 		parts = append(parts, k.String())
 	}
 	if v.bits&bitUnbound != 0 {
@@ -193,13 +223,26 @@ func (a *analysis) read(pc int, in []aval, r int32) (Type, *rejection) {
 	return t, nil
 }
 
-// readData is read for an operand that must be int, float, bool or None.
+// readData is read for an operand that must be data: int, float, bool,
+// None, a list or a tuple.
 func (a *analysis) readData(pc int, in []aval, r int32) (Type, *rejection) {
 	t, err := a.read(pc, in, r)
 	if err != nil {
 		return t, err
 	}
 	if !t.Kind.IsData() {
+		return t, a.reject(pc, ReasonOperandTypes, "%s holds %s, not a number, a bool, None, a list or a tuple", a.regName(r), t)
+	}
+	return t, nil
+}
+
+// readScalar is read for an operand that must be int, float, bool or None.
+func (a *analysis) readScalar(pc int, in []aval, r int32) (Type, *rejection) {
+	t, err := a.read(pc, in, r)
+	if err != nil {
+		return t, err
+	}
+	if !t.Kind.IsScalar() {
 		return t, a.reject(pc, ReasonOperandTypes, "%s holds %s, not a number, a bool or None", a.regName(r), t)
 	}
 	return t, nil
@@ -311,16 +354,14 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 			m[op] = rejectedOp{reason, what}
 		}
 	}
-	add(ReasonContainer, "a list display", bytecode.OpBuildList, bytecode.OpListExtend)
-	add(ReasonContainer, "a tuple", bytecode.OpBuildTuple)
+	add(ReasonContainer, "a list display", bytecode.OpListExtend)
 	add(ReasonContainer, "a dict display", bytecode.OpBuildMap, bytecode.OpDictUpdate, bytecode.OpDictMerge)
 	add(ReasonContainer, "a set display", bytecode.OpBuildSet, bytecode.OpSetUpdate)
-	add(ReasonContainer, "a subscript", bytecode.OpGetItem, bytecode.OpGetItemConst)
-	add(ReasonContainer, "an item assignment", bytecode.OpStoreItem)
+	add(ReasonContainer, "a subscript", bytecode.OpGetItemConst)
 	add(ReasonContainer, "an item deletion", bytecode.OpDeleteItem)
 	add(ReasonContainer, "a slice", bytecode.OpBinarySlice, bytecode.OpBuildSlice)
 	add(ReasonContainer, "a slice assignment", bytecode.OpStoreSlice)
-	add(ReasonContainer, "unpacking", bytecode.OpUnpackSequence, bytecode.OpUnpackEx)
+	add(ReasonContainer, "unpacking", bytecode.OpUnpackEx)
 	add(ReasonContainer, "in or not in", bytecode.OpIn, bytecode.OpNotIn)
 	add(ReasonString, "an f-string", bytecode.OpBuildString, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpConvertValue)
 	add(ReasonString, "a t-string", bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate)
@@ -570,7 +611,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 			break
 		}
 		res.stops = []StopKind{StopUnbound}
-		bound := aval{bits: v.bits &^ bitUnbound, name: v.name}
+		bound := v.unbound()
 		if bound.bits == 0 {
 			// Unbound on every path: the compiled code always stops here.
 			break
@@ -686,7 +727,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		next(out)
 
 	case bytecode.OpNot:
-		if _, err := a.readData(pc, in, ins.B); err != nil {
+		if _, err := a.readScalar(pc, in, ins.B); err != nil {
 			return fail(err)
 		}
 		out := clone()
@@ -748,7 +789,8 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		case bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe:
 			ok = isNum(l.Kind) && isNum(r.Kind)
 		case bytecode.OpEq, bytecode.OpNe:
-			ok = true
+			// Not of a list or a tuple, whose comparison compares items.
+			ok = l.Kind.IsScalar() && r.Kind.IsScalar()
 		case bytecode.OpIs, bytecode.OpIsNot:
 			// Only identities that do not depend on how values are
 			// represented: None is a singleton, and so are True and False.
@@ -775,7 +817,13 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		res.succs = append(res.succs, succ{int(ins.A), in})
 
 	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		if _, err := a.readData(pc, in, ins.A); err != nil {
+		// The truth of a list or a tuple is its length's: not accepted.
+		// Whether one is None is known.
+		read := a.readScalar
+		if op == bytecode.OpJumpIfNone || op == bytecode.OpJumpIfNotNone {
+			read = a.readData
+		}
+		if _, err := read(pc, in, ins.A); err != nil {
 			return fail(err)
 		}
 		res.succs = append(res.succs, succ{int(ins.B), in})
@@ -786,16 +834,24 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		if err != nil {
 			return fail(err)
 		}
-		if t.Kind != KindRange {
-			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...))", t))
+		var it Type
+		switch t.Kind {
+		case KindRange:
+			it = Type{Kind: KindRangeIter}
+			res.stops = []StopKind{StopLongRange}
+		case KindList:
+			// list_iter, which neither fails nor counts the recursion.
+			it = Type{Kind: KindListIter, Elem: t.Elem}
+		case KindTuple:
+			it = Type{Kind: KindTupleIter, Elem: t.Elem}
+		default:
+			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t))
 		}
 		out := clone()
-		it := Type{Kind: KindRangeIter}
 		if err := a.write(pc, out, ins.A, it, &res); err != nil {
 			return fail(err)
 		}
 		res.result = it
-		res.stops = []StopKind{StopLongRange}
 		next(out)
 
 	case bytecode.OpForIter:
@@ -803,17 +859,121 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		if err != nil {
 			return fail(err)
 		}
-		if t.Kind != KindRangeIter {
-			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...))", t))
+		item := TypeInt
+		switch t.Kind {
+		case KindRangeIter:
+		case KindListIter, KindTupleIter:
+			item = Type{Kind: t.Elem}
+			res.stops = []StopKind{StopItemType}
+		default:
+			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t))
 		}
 		out := clone()
-		if err := a.write(pc, out, ins.A, TypeInt, &res); err != nil {
+		if err := a.write(pc, out, ins.A, item, &res); err != nil {
 			return fail(err)
 		}
-		res.result = TypeInt
+		res.result = item
 		next(out)
 		// Exhaustion jumps to C without writing A.
 		res.succs = append(res.succs, succ{int(ins.C), in})
+
+	case bytecode.OpGetItem:
+		seq, err := a.read(pc, in, ins.B)
+		if err != nil {
+			return fail(err)
+		}
+		if seq.Kind != KindList && seq.Kind != KindTuple {
+			return fail(a.reject(pc, ReasonContainer, "a subscript of %s (only of a list or a tuple)", seq))
+		}
+		index, err := a.read(pc, in, ins.C)
+		if err != nil {
+			return fail(err)
+		}
+		if index.Kind != KindInt {
+			return fail(a.reject(pc, ReasonContainer, "a subscript of %s by %s (only by an int)", seq, index))
+		}
+		item := Type{Kind: seq.Elem}
+		out := clone()
+		if err := a.write(pc, out, ins.A, item, &res); err != nil {
+			return fail(err)
+		}
+		res.result = item
+		res.stops = []StopKind{StopIndex, StopItemType}
+		next(out)
+
+	case bytecode.OpStoreItem:
+		seq, err := a.read(pc, in, ins.A)
+		if err != nil {
+			return fail(err)
+		}
+		if seq.Kind != KindList {
+			return fail(a.reject(pc, ReasonContainer, "an item assignment of %s (only of a list)", seq))
+		}
+		index, err := a.read(pc, in, ins.B)
+		if err != nil {
+			return fail(err)
+		}
+		if index.Kind != KindInt {
+			return fail(a.reject(pc, ReasonContainer, "an item assignment of %s by %s (only by an int)", seq, index))
+		}
+		if _, err := a.readData(pc, in, ins.C); err != nil {
+			return fail(err)
+		}
+		res.stops = []StopKind{StopIndex}
+		next(in)
+
+	case bytecode.OpUnpackSequence:
+		seq, err := a.read(pc, in, ins.B)
+		if err != nil {
+			return fail(err)
+		}
+		if seq.Kind != KindList && seq.Kind != KindTuple {
+			return fail(a.reject(pc, ReasonContainer, "unpacking of %s (only of a list or a tuple)", seq))
+		}
+		item := Type{Kind: seq.Elem}
+		out := clone()
+		for i := int32(0); i < ins.C; i++ {
+			if err := a.write(pc, out, ins.A+i, item, &res); err != nil {
+				return fail(err)
+			}
+		}
+		res.stops = []StopKind{StopUnpackLength}
+		if ins.C > 0 {
+			res.result = item
+			res.stops = append(res.stops, StopItemType)
+		}
+		next(out)
+
+	case bytecode.OpBuildTuple, bytecode.OpBuildList:
+		what := "a tuple"
+		kind := KindTuple
+		if op == bytecode.OpBuildList {
+			what, kind = "a list display", KindList
+		}
+		if ins.C <= 0 {
+			return fail(a.reject(pc, ReasonContainer, "an empty %s (%s)", strings.TrimPrefix(what, "a "), op))
+		}
+		var elem Kind
+		for i := int32(0); i < ins.C; i++ {
+			t, err := a.readData(pc, in, ins.B+i)
+			if err != nil {
+				return fail(err)
+			}
+			switch {
+			case !t.Kind.IsItem():
+				return fail(a.reject(pc, ReasonContainer, "%s of %s (only of int, float or bool items)", what, t))
+			case i > 0 && t.Kind != elem:
+				return fail(a.reject(pc, ReasonContainer, "%s of %s and %s (only of items of one type)", what, elem, t))
+			}
+			elem = t.Kind
+		}
+		t := Type{Kind: kind, Elem: elem}
+		out := clone()
+		if err := a.write(pc, out, ins.A, t, &res); err != nil {
+			return fail(err)
+		}
+		res.result = t
+		next(out)
 
 	case bytecode.OpCall:
 		return a.stepCall(pc, in)
@@ -875,7 +1035,9 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 			return fail(a.reject(pc, ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, nargs, len(c.params)))
 		}
 		for i, t := range args {
-			if t != c.params[i] {
+			// A list (tuple) parameter takes a list (tuple) of any item
+			// type: the callee checks the items that it reads.
+			if t != c.params[i] && !(t.Kind.IsSeq() && t.Kind == c.params[i].Kind) {
 				return fail(a.reject(pc, ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i]))
 			}
 		}
@@ -999,8 +1161,14 @@ func (a *analysis) builtinCall(pc int, name string, args []Type) (Type, []StopKi
 			return TypeFloat, nil, nil
 		}
 	case "bool":
-		if len(args) == 1 {
+		if len(args) == 1 && args[0].Kind.IsScalar() {
 			return TypeBool, nil, nil
+		}
+	case "len":
+		// CALL_LEN's hit, which counts no recursion, or the first run of
+		// the Call, whose generic call of builtin_len counts it once.
+		if len(args) == 1 && (args[0].Kind == KindList || args[0].Kind == KindTuple) {
+			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, nil
 		}
 	case "range":
 		if len(args) < 1 || len(args) > 3 {
@@ -1139,13 +1307,13 @@ func (a *analysis) check() *result {
 		return out
 	}
 	var rets aval
-	firstReturn := map[Kind]int{} // the first Return of each kind
-	// The kinds of each local and the first instruction that gave each.
+	firstReturn := map[Type]int{} // the first Return of each type
+	// The types of each local and the first instruction that gave each.
 	localKinds := make([]aval, a.nlocal)
-	firstWrite := make([]map[Kind]int, a.nlocal)
+	firstWrite := make([]map[Type]int, a.nlocal)
 	for i, t := range a.cand.params {
 		localKinds[i] = avalOf(t)
-		firstWrite[i] = map[Kind]int{t.Kind: -1}
+		firstWrite[i] = map[Type]int{t: -1}
 	}
 	globals := map[string]*Global{}
 	callees := map[string]bool{}
@@ -1203,18 +1371,18 @@ func (a *analysis) check() *result {
 			}
 		}
 		if co.Instrs[pc].Op == bytecode.OpReturn {
-			if _, ok := firstReturn[st.ret.Kind]; !ok {
-				firstReturn[st.ret.Kind] = pc
+			if _, ok := firstReturn[st.ret]; !ok {
+				firstReturn[st.ret] = pc
 			}
 			rets = rets.join(avalOf(st.ret))
 		}
 		for _, w := range st.writes {
 			localKinds[w.reg] = localKinds[w.reg].join(avalOf(w.t))
 			if firstWrite[w.reg] == nil {
-				firstWrite[w.reg] = map[Kind]int{}
+				firstWrite[w.reg] = map[Type]int{}
 			}
-			if _, ok := firstWrite[w.reg][w.t.Kind]; !ok {
-				firstWrite[w.reg][w.t.Kind] = pc
+			if _, ok := firstWrite[w.reg][w.t]; !ok {
+				firstWrite[w.reg][w.t] = pc
 			}
 		}
 		// A stop writes the live temporaries back from their types here
@@ -1231,19 +1399,18 @@ func (a *analysis) check() *result {
 	}
 	// Every local holds one type.
 	for r := 0; r < a.nlocal; r++ {
-		ks := localKinds[r].kinds()
-		if len(ks) <= 1 {
+		if _, ok := localKinds[r].single(); ok || localKinds[r].bits&kindBits == 0 {
 			continue
 		}
 		var parts []string
 		at := -1
-		for _, k := range ks {
-			pc := firstWrite[r][k]
+		for _, t := range typesByFirst(firstWrite[r]) {
+			pc := firstWrite[r][t]
 			if pc < 0 {
-				parts = append(parts, fmt.Sprintf("%s (the parameter's annotation)", k))
+				parts = append(parts, fmt.Sprintf("%s (the parameter's annotation)", t))
 				continue
 			}
-			parts = append(parts, fmt.Sprintf("%s (line %d)", k, a.line(pc)))
+			parts = append(parts, fmt.Sprintf("%s (line %d)", t, a.line(pc)))
 			if pc > at {
 				at = pc
 			}
@@ -1263,9 +1430,9 @@ func (a *analysis) check() *result {
 		if !ok {
 			var parts []string
 			at := -1
-			for _, k := range rets.kinds() {
-				pc := firstReturn[k]
-				parts = append(parts, fmt.Sprintf("%s (line %d)", k, a.line(pc)))
+			for _, t := range typesByFirst(firstReturn) {
+				pc := firstReturn[t]
+				parts = append(parts, fmt.Sprintf("%s (line %d)", t, a.line(pc)))
 				at = max(at, pc)
 			}
 			res.err = a.reject(at, ReasonMixedReturn, "the function returns %s", strings.Join(parts, " and "))
@@ -1319,10 +1486,31 @@ func (a *analysis) check() *result {
 	return res
 }
 
+// typesByFirst returns the types of first in the order of their first
+// instructions (-1, a parameter's annotation, first), the same instruction
+// by kind.
+func typesByFirst(first map[Type]int) []Type {
+	ts := make([]Type, 0, len(first))
+	for t := range first {
+		ts = append(ts, t)
+	}
+	sort.Slice(ts, func(i, j int) bool {
+		a, b := ts[i], ts[j]
+		if first[a] != first[b] {
+			return first[a] < first[b]
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return a.Elem < b.Elem
+	})
+	return ts
+}
+
 // slotOf converts an abstract value to the typed form's Slot.
 func slotOf(v aval) Slot {
 	if v.bits&bitUnbound != 0 {
-		t, ok := aval{bits: v.bits &^ bitUnbound, name: v.name}.single()
+		t, ok := v.unbound().single()
 		if ok {
 			return Slot{Type: t, Binding: MaybeSet}
 		}

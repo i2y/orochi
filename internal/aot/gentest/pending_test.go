@@ -129,6 +129,53 @@ run('after', 'after', 'abs(', add('k', V), lambda: pending.after(10**5))
 	}
 }
 
+// TestPendingLists checks the pending work of a back edge that changes the
+// list that a local holds, or binds the local to another object: compiled
+// code holds a list as the object, so it goes on when the local still holds
+// it, and reads the items that the work stored; when the local holds
+// another list or a tuple, the frame stops (StopPendingLocals) and the
+// interpreter goes on with it. Each handler adds one item, which the loop
+// reads, so the results are those of the interpreter whenever it comes.
+func TestPendingLists(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	fn, pcs := stopPCs(t, "pending", "grow", 0, bytecode.OpJumpBackward)
+	grow := probeCond{fn: fn, pcs: pcs}
+	for _, tc := range []struct {
+		label, action string
+		stops         bool
+	}{
+		{"same list", "frame.f_locals['xs'].append(1000)", false},
+		{"another list", "frame.f_locals['xs'] = frame.f_locals['xs'] + [1000]", true},
+		{"tuple", "frame.f_locals['xs'] = tuple(frame.f_locals['xs']) + (1000,)", true},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			where := "pending"
+			if tc.stops {
+				where = "after"
+			}
+			signalProbe = map[string][]probeCond{"grow": {grow.at(where)}}
+			probeDeadline = time.Now().Add(2 * time.Minute)
+			out, c := kernelCompare(t, pendingPrelude+`
+def act(frame):
+    `+tc.action+`
+
+run('grow', 'grow', 'i += 1', act, lambda: pending.grow(list(range(10**5))))
+`)
+			// sum(range(10**5)) is 4999950000.
+			aotCheckOutput(t, out, "grow 4999951000\n")
+			if !tc.stops {
+				if stopCount(c, grow.fn, grow.pcs, "pending") == 0 || c.kinds[grow.fn][aot.StopPendingLocals] != 0 {
+					t.Errorf("grow did no pending work at %v, or stopped for its locals: %s", grow.pcs, kindsOf(c, grow.fn))
+				}
+			} else if stopCount(c, grow.fn, grow.pcs, "after") == 0 || c.kinds[grow.fn][aot.StopPendingLocals] == 0 {
+				t.Errorf("grow did not stop for its locals at %v: %s", grow.pcs, kindsOf(c, grow.fn))
+			}
+		})
+	}
+}
+
 // TestPendingBreaker checks pending work that turns monitoring on, at the
 // entry, a back edge and after the call of a builtin: the frame continues
 // in the interpreter (StopPendingBreaker), which fires its events from

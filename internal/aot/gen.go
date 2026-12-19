@@ -374,6 +374,10 @@ func argRep(k Kind) string {
 		return "aotrt.ArgFloat"
 	case KindBool:
 		return "aotrt.ArgBool"
+	case KindList:
+		return "aotrt.ArgList"
+	case KindTuple:
+		return "aotrt.ArgTuple"
 	}
 	return "aotrt.ArgInt"
 }
@@ -449,7 +453,7 @@ func (fg *funcGen) use(name, typ string) string {
 // scratch returns the scratch variable of Go type typ, read.
 func (fg *funcGen) scratch(name string) string {
 	typ := map[string]string{"ok": "bool", "v": "aotrt.Value", "r": "aotrt.Value", "callee": "*aotrt.Function",
-		"xi": "int64", "xf": "float64", "xb": "bool"}[name]
+		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value"}[name]
 	return fg.use(name, typ)
 }
 
@@ -481,7 +485,8 @@ func (fg *funcGen) flagName(r int) string { return fg.localName(r) + "ok" }
 
 // tempName is the variable of temporary r holding a value of kind k, with
 // the suffix part for the kinds of several variables (a range: lo, hi and
-// st; a range iterator: nx, sp and ln).
+// st; a range iterator: nx, sp and ln; a list or tuple iterator: sq, the
+// sequence, and ix, the index of its next item or -1).
 func tempName(r int, k Kind, part string) string {
 	base := "t" + strconv.Itoa(r)
 	switch k {
@@ -491,10 +496,64 @@ func tempName(r int, k Kind, part string) string {
 		return base + "f"
 	case KindBool:
 		return base + "b"
-	case KindRange, KindRangeIter:
+	case KindRange, KindRangeIter, KindListIter, KindTupleIter:
 		return base + part
 	}
 	return base + "v"
+}
+
+// iterVars returns the variables of the list or tuple iterator in register
+// r (a temporary), read: the sequence and the index.
+func (fg *funcGen) iterVars(r int, k Kind) (seq, index string) {
+	return fg.use(tempName(r, k, "sq"), "aotrt.Value"), fg.use(tempName(r, k, "ix"), "int64")
+}
+
+// seqName is the part of the names of the functions of aotrt for a list or
+// a tuple (or its iterator): List or Tuple.
+func seqName(k Kind) string {
+	if k == KindTuple || k == KindTupleIter {
+		return "Tuple"
+	}
+	return "List"
+}
+
+// box returns the Go expression of the Value of register r before pc, as
+// the interpreter holds it in a register: an int or a float inline, True or
+// False, None, the list or tuple object.
+func (fg *funcGen) box(pc, r int) string {
+	switch k := fg.kind(pc, r); k {
+	case KindInt:
+		return "aotrt.Int(" + fg.data(pc, r) + ")"
+	case KindFloat:
+		return "aotrt.Float(" + fg.data(pc, r) + ")"
+	case KindBool:
+		return "aotrt.Bool(" + fg.data(pc, r) + ")"
+	case KindNone:
+		return "aotrt.None()"
+	case KindList, KindTuple:
+		return fg.data(pc, r)
+	default:
+		panic(fmt.Sprintf("aot: a box of r%d, %s, at %d", r, k, pc))
+	}
+}
+
+// asItem writes the test of the item v (an aotrt.Value) of a sequence whose
+// items are of kind elem, StopItemType before pc, into the scratch
+// variable x, of elem's Go type, which it returns.
+func (fg *funcGen) asItem(pc int, elem Kind, v, x string) string {
+	as := map[Kind]string{KindInt: "AsInt", KindFloat: "AsFloat", KindBool: "AsBool"}[elem]
+	if as == "" {
+		panic(fmt.Sprintf("aot: an item of kind %s at %d", elem, pc))
+	}
+	fg.line("%s, %s = aotrt.%s(%s)", fg.use(x, goType(elem)), fg.scratch("ok"), as, v)
+	fg.stopIf(StopItemType, "!ok", pc)
+	return x
+}
+
+// itemScratch is the scratch variable of an item of kind elem: xi, xf or
+// xb.
+func itemScratch(elem Kind) string {
+	return map[Kind]string{KindInt: "xi", KindFloat: "xf", KindBool: "xb"}[elem]
 }
 
 // regVar returns the variable of the value of register r, whose kind is k
@@ -565,7 +624,7 @@ func (fg *funcGen) isZero(pc, r int) string {
 // never returns have no variable.
 func (fg *funcGen) assign(r int, k Kind, expr string) {
 	switch k {
-	case KindInt, KindFloat, KindBool, KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin:
+	case KindInt, KindFloat, KindBool, KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin, KindList, KindTuple:
 		if name := fg.regName(r, k); expr != name {
 			fg.line("%s = %s", fg.declare(name, goType(k)), expr)
 		}
@@ -578,8 +637,8 @@ func (fg *funcGen) assign(r int, k Kind, expr string) {
 	}
 }
 
-// regName is the variable of register r of kind k (not a range or a range
-// iterator, which have three).
+// regName is the variable of register r of kind k (not a range or an
+// iterator, which have several).
 func (fg *funcGen) regName(r int, k Kind) string {
 	if r < fg.nloc {
 		return fg.localName(r)
@@ -601,8 +660,11 @@ func (fg *funcGen) setReg(w *bytes.Buffer, r int, t Type) {
 		fmt.Fprintf(w, "aotrt.SetNone(f, %d)\n", r)
 	case KindNull:
 		fmt.Fprintf(w, "aotrt.SetNull(f, %d)\n", r)
-	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin:
+	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin, KindList, KindTuple:
 		fmt.Fprintf(w, "aotrt.SetValue(f, %d, %s)\n", r, fg.regVar(r, t.Kind))
+	case KindListIter, KindTupleIter:
+		seq, index := fg.iterVars(r, t.Kind)
+		fmt.Fprintf(w, "aotrt.Set%sIter(f, %d, %s, %s)\n", seqName(t.Kind), r, seq, index)
 	case KindRange:
 		fmt.Fprintf(w, "aotrt.SetRange(ts, f, %d, %s, %s, %s)\n", r,
 			fg.use(tempName(r, KindRange, "lo"), "int64"), fg.use(tempName(r, KindRange, "hi"), "int64"), fg.use(tempName(r, KindRange, "st"), "int64"))
@@ -905,7 +967,7 @@ func writesA(op bytecode.Op) bool {
 	switch op {
 	case bytecode.OpNop, bytecode.OpCheckFast, bytecode.OpJump, bytecode.OpJumpBackward,
 		bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone,
-		bytecode.OpReturn:
+		bytecode.OpReturn, bytecode.OpStoreItem:
 		return false
 	}
 	return true
@@ -927,6 +989,12 @@ func (fg *funcGen) dirtyOut(pc, s int) []bool {
 	}
 	if writesA(ins.Op) && int(ins.A) < fg.nloc {
 		out[ins.A] = true
+	}
+	if ins.Op == bytecode.OpUnpackSequence {
+		// The targets A to A+C-1.
+		for r := int(ins.A); r < int(ins.A)+int(ins.C) && r < fg.nloc; r++ {
+			out[r] = true
+		}
 	}
 	return out
 }
@@ -957,6 +1025,8 @@ func (fg *funcGen) assemble() {
 			fmt.Fprintf(w, "%s, _ := aotrt.AsFloat(args[%d])\n", name, i)
 		case KindBool:
 			fmt.Fprintf(w, "%s, _ := aotrt.AsBool(args[%d])\n", name, i)
+		case KindList, KindTuple:
+			fmt.Fprintf(w, "%s := args[%d]\n", name, i)
 		}
 	}
 	fmt.Fprintf(w, "return %s(%s)\n}\n\n", gf.body(), strings.Join(append([]string{"ts", "fn"}, params...), ", "))
@@ -1129,17 +1199,48 @@ func (fg *funcGen) instr(pc int) error {
 			fg.line("goto L%d", B)
 		}
 	case bytecode.OpGetIter:
+		if k := fg.kind(pc, B); k == KindList || k == KindTuple {
+			// list_iter, tuple_iter: the iterator at the first item.
+			it := ti.Result.Kind
+			fg.line("%s, %s = %s, 0", fg.declare(tempName(A, it, "sq"), "aotrt.Value"), fg.declare(tempName(A, it, "ix"), "int64"), fg.regVar(B, k))
+			break
+		}
 		lo, hi, st := fg.use(tempName(B, KindRange, "lo"), "int64"), fg.use(tempName(B, KindRange, "hi"), "int64"), fg.use(tempName(B, KindRange, "st"), "int64")
 		fg.line("%s, %s = aotrt.RangeIterLength(%s, %s, %s)", fg.scratch("xi"), fg.scratch("ok"), lo, hi, st)
 		fg.stopIf(StopLongRange, "!ok", pc)
 		fg.line("%s, %s, %s = %s, %s, xi", fg.declare(tempName(A, KindRangeIter, "nx"), "int64"), fg.declare(tempName(A, KindRangeIter, "sp"), "int64"),
 			fg.declare(tempName(A, KindRangeIter, "ln"), "int64"), lo, st)
 	case bytecode.OpForIter:
+		if k := fg.kind(pc, B); k == KindListIter || k == KindTupleIter {
+			fg.forIterSeq(pc, A, B, C, k)
+			break
+		}
 		nx, sp, ln := fg.use(tempName(B, KindRangeIter, "nx"), "int64"), fg.use(tempName(B, KindRangeIter, "sp"), "int64"), fg.use(tempName(B, KindRangeIter, "ln"), "int64")
 		fg.line("if %s <= 0 {\ngoto L%d\n}", ln, C)
 		fg.assign(A, KindInt, nx)
 		fg.line("%s += %s", nx, sp)
 		fg.line("%s--", ln)
+	case bytecode.OpGetItem:
+		k := fg.kind(pc, B)
+		elem := fg.slot(pc, B).Type.Elem
+		fg.line("%s, %s = aotrt.%sItem(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), fg.regVar(B, k), fg.data(pc, C))
+		fg.stopIf(StopIndex, "!ok", pc)
+		fg.assign(A, elem, fg.asItem(pc, elem, "v", itemScratch(elem)))
+	case bytecode.OpStoreItem:
+		fg.line("%s = aotrt.ListSetItem(%s, %s, %s)", fg.scratch("ok"), fg.regVar(A, KindList), fg.data(pc, B), fg.box(pc, C))
+		fg.stopIf(StopIndex, "!ok", pc)
+	case bytecode.OpUnpackSequence:
+		fg.unpack(pc, A, B, C)
+	case bytecode.OpBuildTuple, bytecode.OpBuildList:
+		items := make([]string, C)
+		for i := range items {
+			items[i] = fg.box(pc, B+i)
+		}
+		name := "BuildTuple"
+		if op == bytecode.OpBuildList {
+			name = "BuildList"
+		}
+		fg.assign(A, ti.Result.Kind, fmt.Sprintf("aotrt.%s(%s)", name, strings.Join(items, ", ")))
 	case bytecode.OpCall:
 		return fg.call(pc, A, B, C)
 	case bytecode.OpReturn:
@@ -1148,6 +1249,41 @@ func (fg *funcGen) instr(pc int) error {
 		return fmt.Errorf("no code for %s", op)
 	}
 	return nil
+}
+
+// forIterSeq writes the ForIter A = next(B) of a list or tuple iterator
+// (of kind k) that jumps to C at its end: the interpreter's step of
+// list_iterator and tuple_iterator (the list's length is read at each
+// item, as the list may have changed), and the test of the item
+// (StopItemType, before the step: the iterator is written back at the
+// item, which the interpreter's ForIter then takes). At the end the
+// iterator is exhausted (index -1), as the interpreter's step leaves it.
+func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
+	seq, index := fg.iterVars(B, k)
+	elem := fg.slot(pc, B).Type.Elem
+	fg.line("%s, %s = aotrt.%sNext(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), seq, index)
+	fg.line("if !ok {\n%s = -1\ngoto L%d\n}", index, C)
+	x := fg.asItem(pc, elem, "v", itemScratch(elem))
+	fg.line("%s++", index)
+	fg.assign(A, elem, x)
+}
+
+// unpack writes the UnpackSequence A..A+C-1 = the items of B, a list or a
+// tuple: the test of the length (StopUnpackLength) and of each item
+// (StopItemType), all before the targets are written, since B may be one of
+// them and the stop writes the state before the instruction.
+func (fg *funcGen) unpack(pc, A, B, C int) {
+	k := fg.kind(pc, B)
+	elem := fg.slot(pc, B).Type.Elem
+	seq := fg.regVar(B, k)
+	fg.stopIf(StopUnpackLength, fmt.Sprintf("aotrt.%sLen(%s) != %d", seqName(k), seq, C), pc)
+	xs := make([]string, C)
+	for i := range xs {
+		xs[i] = fg.asItem(pc, elem, fmt.Sprintf("aotrt.%sAt(%s, %d)", seqName(k), seq, i), fmt.Sprintf("u%d%s", i, itemScratch(elem)[1:]))
+	}
+	for i, x := range xs {
+		fg.assign(A+i, elem, x)
+	}
 }
 
 // moduleAttr writes the LoadMethod A = B.<name C> of a module of the
@@ -1230,6 +1366,9 @@ func (fg *funcGen) move(pc, A, B int) {
 		for _, part := range []string{"nx", "sp", "ln"} {
 			fg.line("%s = %s", fg.declare(tempName(A, k, part), "int64"), fg.use(tempName(B, k, part), "int64"))
 		}
+	case KindListIter, KindTupleIter:
+		seq, index := fg.iterVars(B, k)
+		fg.line("%s, %s = %s, %s", fg.declare(tempName(A, k, "sq"), "aotrt.Value"), fg.declare(tempName(A, k, "ix"), "int64"), seq, index)
 	case KindNone, KindNull:
 		fg.assign(A, k, "")
 	default:
@@ -1606,6 +1745,10 @@ func (fg *funcGen) callFunc(pc, A, B int, args []int, call *Call) error {
 		fg.line("if !ok {\n%s\n}", failed)
 	case KindNone:
 		fg.line("if !aotrt.IsNone(r) {\n%s\n}", failed)
+	case KindList, KindTuple:
+		x = fg.scratch("xl")
+		fg.line("%s, %s = aotrt.As%s(r)", x, fg.scratch("ok"), seqName(res))
+		fg.line("if !ok {\n%s\n}", failed)
 	default:
 		return fmt.Errorf("a call that returns %s", res)
 	}
@@ -1620,6 +1763,8 @@ func (fg *funcGen) callFunc(pc, A, B int, args []int, call *Call) error {
 		fmt.Fprintf(&fg.tail, "aotrt.SetFloat(f, %d, xf)\n", A)
 	case KindBool:
 		fmt.Fprintf(&fg.tail, "aotrt.SetBool(f, %d, xb)\n", A)
+	case KindList, KindTuple:
+		fmt.Fprintf(&fg.tail, "aotrt.SetValue(f, %d, xl)\n", A)
 	}
 	fmt.Fprintf(&fg.tail, "return %s\n", fg.after(pc))
 	// StopCallLocals: the locals of the frame, which code that ran
@@ -1676,12 +1821,14 @@ func (fg *funcGen) reloadLocal(r int, k Kind, v string, same bool, kind StopKind
 	switch k {
 	case KindNone:
 		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(kind, pc, label))
-	case KindInt, KindFloat, KindBool:
+	case KindInt, KindFloat, KindBool, KindList, KindTuple:
 		if same {
-			is := map[Kind]string{KindInt: "SameInt", KindFloat: "SameFloat", KindBool: "SameBool"}[k]
+			// A list or a tuple must be the object that the compiled code
+			// holds: its items can change, and the code reads them again.
+			is := map[Kind]string{KindInt: "SameInt", KindFloat: "SameFloat", KindBool: "SameBool", KindList: "Same", KindTuple: "Same"}[k]
 			return fmt.Sprintf("if !aotrt.%s(%s, %s) {\n%s\n}\n", is, v, fg.regVar(r, k), fg.gotoStop(kind, pc, label))
 		}
-		as := map[Kind]string{KindInt: "AsInt", KindFloat: "AsFloat", KindBool: "AsBool"}[k]
+		as := map[Kind]string{KindInt: "AsInt", KindFloat: "AsFloat", KindBool: "AsBool", KindList: "AsList", KindTuple: "AsTuple"}[k]
 		return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, fg.gotoStop(kind, pc, label))
 	}
 	panic(fmt.Sprintf("aot: a local of %s", k))
@@ -1882,6 +2029,13 @@ func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
 		x := map[Kind]string{KindInt: "xi", KindFloat: "xf", KindBool: "xb"}[k]
 		fg.line("%s = %s\nif %s %s %s {\n%s = %s\n}", fg.scratch(x), a, cb, goOp, ca, x, b)
 		fg.assign(A, k, x)
+	case "len":
+		// CALL_LEN's cache, or the first run of the call, whose generic call
+		// counts the C recursion once; the hit counts none.
+		fg.stopIf(StopGlobal, is("Len"), pc)
+		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.HitLen(f, %d, %s)", pc, callable), fmt.Sprintf("aotrt.FillLen(ts, f, %d)", pc), 1)
+		k := fg.kind(pc, args[0])
+		fg.assign(A, KindInt, fmt.Sprintf("aotrt.%sLen(%s)", seqName(k), fg.regVar(args[0], k)))
 	default:
 		return fmt.Errorf("the builtin %s", call.Name)
 	}
@@ -1904,6 +2058,8 @@ func (fg *funcGen) ret(pc, A int) {
 		fg.line("return aotrt.Float(%s)", fg.data(pc, A))
 	case KindBool:
 		fg.line("return aotrt.Bool(%s)", fg.data(pc, A))
+	case KindList, KindTuple:
+		fg.line("return %s", fg.data(pc, A))
 	default:
 		fg.line("return aotrt.None()")
 	}

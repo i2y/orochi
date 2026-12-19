@@ -19,7 +19,7 @@ import (
 
 // coldCalls returns, for each function of the module cold, the instructions
 // that call a builtin function whose cache hit compiled code computes: a
-// math function, abs, min or max.
+// math function, abs, min, max or len.
 func coldCalls(t *testing.T) map[string][]int {
 	t.Helper()
 	mods, reports := pickCorpus(t)
@@ -31,7 +31,7 @@ func coldCalls(t *testing.T) map[string][]int {
 		for _, fn := range reports[i].Accepted() {
 			for pc, in := range fn.Instrs {
 				if c := in.Call; in.Reachable && c != nil &&
-					(c.Kind == aot.CallMath || c.Kind == aot.CallBuiltin && (c.Name == "abs" || c.Name == "min" || c.Name == "max")) {
+					(c.Kind == aot.CallMath || c.Kind == aot.CallBuiltin && (c.Name == "abs" || c.Name == "min" || c.Name == "max" || c.Name == "len")) {
 					calls[fn.QualName] = append(calls[fn.QualName], pc)
 				}
 			}
@@ -93,15 +93,16 @@ def states():
 // TestColdCalls checks the first run of the calls of builtin functions in
 // a loop of a function that runs once: math.sin (METH_O), math.atan2 and
 // math.copysign (METH_FASTCALL), abs of an int and of a float, min, max,
-// floor of an int (whose generic call counts the C recursion twice) and
-// ceil of a float, alone and together in one loop. The compiled code of
+// floor of an int (whose generic call counts the C recursion twice), ceil
+// of a float, alone and together in one loop, and len of a list and of a
+// tuple (CALL_LEN). The compiled code of
 // each fills the caches as the interpreter's run does and runs to its end:
 // one entry, no stop. Then the instruction and the cache of each call are
 // what the interpreter's run leaves there (the op, the cache's kind and
 // every field that the fill sets).
 func TestColdCalls(t *testing.T) {
 	calls := coldCalls(t)
-	loops := []string{"sin_loop", "atan2_loop", "copysign_loop", "abs_loop", "absf_loop", "min_loop", "max_loop", "floor_loop", "mixed_loop"}
+	loops := []string{"sin_loop", "atan2_loop", "copysign_loop", "abs_loop", "absf_loop", "min_loop", "max_loop", "floor_loop", "mixed_loop", "len_loop"}
 	var prog strings.Builder
 	fmt.Fprintf(&prog, "CALLS = %s\n%s\n", pyCalls(t, calls, loops), coldPrelude)
 	for _, name := range loops {
@@ -115,15 +116,19 @@ func TestColdCalls(t *testing.T) {
 			t.Errorf("cold.%s: %d entries, %d stops %s, %d unwinds; want 1 entry and no stop", name, c.entries[i], c.stops[i], kindsOf(c, i), c.unwinds[i])
 		}
 		// The interpreted run filled each cache: compiled code did too.
+		op, kind := "CallNative", "cache kind=CALL_BUILTIN_"
+		if name == "len_loop" {
+			op, kind = "CallLen", "cache kind=CALL_LEN "
+		}
 		for _, pc := range calls[name] {
-			prefix := fmt.Sprintf("\n%s %d CallNative ", name, pc)
+			prefix := fmt.Sprintf("\n%s %d %s ", name, pc, op)
 			at := strings.Index(out, prefix)
 			if at < 0 {
-				t.Errorf("no state of the call at %d of cold.%s, CallNative:\n%s", pc, name, out)
+				t.Errorf("no state of the call at %d of cold.%s, %s:\n%s", pc, name, op, out)
 				continue
 			}
 			line, _, _ := strings.Cut(out[at+1:], "\n")
-			if !strings.Contains(line, "cache kind=CALL_BUILTIN_") {
+			if !strings.Contains(line, kind) {
 				t.Errorf("the cache of the call at %d of cold.%s is not a builtin's: %s", pc, name, line)
 			}
 		}
@@ -206,8 +211,8 @@ func coldDelta(t *testing.T, a, b string, i, pc int) (entries, stops, crec, at i
 // whose generic call counts the C recursion, raises RecursionError: each
 // probe of the search for the limit (TestRecursionLimits's) calls a new code
 // object of the function, whose cache is empty. The generic call counts
-// once for abs, math.sqrt, math.floor of a float and math.atan2, and twice
-// for math.floor of an int (int.__floor__) and min and max (the
+// once for abs, math.sqrt, math.floor of a float, math.atan2 and len, and
+// twice for math.floor of an int (int.__floor__) and min and max (the
 // comparison). At the deepest probe that returns, the compiled code fills
 // the cache and runs to its end; at the next, where the interpreter's
 // generic call raises, the compiled code stops before the fill, and the
@@ -219,6 +224,7 @@ func TestColdRecursion(t *testing.T) {
 		label, name, args string
 		err               string // what the interpreter's generic call raises
 	}{
+		{"len", "len_first", "([1, 2],)", "while calling a Python object"},
 		{"abs", "abs_first", "(-5,)", "while calling a Python object"},
 		{"sqrt", "sqrt_first", "(2.0,)", "while calling a Python object"},
 		{"floor of a float", "floor_first", "(7.5,)", "while calling a Python object"},
@@ -285,7 +291,11 @@ def limit(label, f, args):
 	coldMarks = map[string]counts{}
 	out, c := kernelCompare(t, prog.String())
 	for _, tc := range cases {
-		aotCheckOutput(t, out, fmt.Sprintf(" RecursionError maximum recursion depth exceeded %s CallNative ", tc.err))
+		op := "CallNative"
+		if tc.name == "len_first" {
+			op = "CallLen"
+		}
+		aotCheckOutput(t, out, fmt.Sprintf(" RecursionError maximum recursion depth exceeded %s %s ", tc.err, op))
 		i := funcIndex("cold." + tc.name)
 		pc := calls[tc.name][0]
 		if e, s, _, _ := coldDelta(t, tc.label+" lo", tc.label+" lo done", i, pc); e != 1 || s != 0 {

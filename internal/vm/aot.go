@@ -73,6 +73,8 @@ const (
 	AOTArgInt   AOTArg = iota + 1 // an int held in a Value (not a bool, an int subclass or an int past int64)
 	AOTArgFloat                   // an exact float
 	AOTArgBool                    // True or False
+	AOTArgList                    // an exact list (not a subclass's instance); its items are checked where they are read
+	AOTArgTuple                   // an exact tuple; its items are checked where they are read
 )
 
 // AOTFunc is a function that orochi-compile translated to Go: the key of the
@@ -117,7 +119,7 @@ func AOTRegister(f *AOTFunc) {
 		panic("orochi: AOTRegister of an incomplete AOTFunc")
 	}
 	for _, a := range f.Args {
-		if a < AOTArgInt || a > AOTArgBool {
+		if a < AOTArgInt || a > AOTArgTuple {
 			panic("orochi: AOTRegister of an AOTFunc with an unknown AOTArg")
 		}
 	}
@@ -355,6 +357,14 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 			}
 		case AOTArgBool:
 			if v.O != Py_True.O && v.O != Py_False.O {
+				return false
+			}
+		case AOTArgList:
+			if v.O == nil || v.O.ObType != &PyList_Type {
+				return false
+			}
+		case AOTArgTuple:
+			if v.O == nil || v.O.ObType != &PyTuple_Type {
 				return false
 			}
 		default:
@@ -776,11 +786,12 @@ const (
 	AOTBuiltinMax
 	AOTBuiltinMin
 	AOTBuiltinRange
+	AOTBuiltinLen
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
 // float, bool and range, and the builtin function of the module builtins
-// for abs, min and max.
+// for abs, min, max and len.
 func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	switch b {
 	case AOTBuiltinBool:
@@ -800,6 +811,9 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinAbs:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_abs)
+	case AOTBuiltinLen:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_len)
 	case AOTBuiltinMax, AOTBuiltinMin:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
@@ -979,6 +993,194 @@ func AOTFillO(ts *ThreadState, frame *AOTFrame, pc int) bool {
 func AOTFillFastKw(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	return aotFillNativeCall(ts, frame, pc, cacheCallNativeBuiltinFastKw)
 }
+
+// The call of len. Its cache hit is CALL_LEN (OpCallLen with the cache
+// cacheCallLen of the len object that it calls), which takes the length of
+// an exact list, tuple, str or dict itself: it counts no recursion and has
+// _CHECK_PERIODIC after it, as the hits of the other builtins. The first run
+// of the CALL, whose cache is empty, fills the cache (fillEmptyCallSite,
+// whose first case is len of one argument: fillLenCallCache, which neither
+// fails nor makes a dry run) and then makes the generic call of the builtin
+// function, which counts the C recursion once (the driver's METH_O path) and
+// calls builtin_len, whose PyObject_Size of an exact list or tuple is the
+// same length. Compiled code fills the cache with the same code where
+// AOTFillRoom(ts, 1) holds, as for abs (see aotFillNativeCall), and then
+// computes the length as at the hit.
+
+// AOTHitLen reports whether the CALL at pc of frame is CALL_LEN's cache hit
+// for the callable len, a builtin function (AOTIsBuiltin of AOTBuiltinLen):
+// the instruction is OpCallLen and its cache holds len. (Where it does not,
+// generated code fills the cache of a CALL that has not run, AOTFillLen, and
+// stops with StopCallCache where the cache is still not the hit: of another
+// kind, or swept, which the interpreter's run of the instruction refills.)
+func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
+	code := asCode(frame.fExecutable)
+	c := &code.coCaches[pc]
+	return code.code[pc].Op == bytecode.OpCallLen && c.kind == cacheCallLen && c.value.is(callable)
+}
+
+// AOTFillLen fills the empty cache of the CALL at pc of frame, whose
+// registers compiled code has written (the callable, the NULL of the self
+// slot, the one argument), as the interpreter's first run of the
+// instruction fills it for len: the driver's test of the CALL for
+// fillEmptyCallSite, and fillEmptyCallSite's case of len, fillLenCallCache.
+// It reports whether AOTHitLen holds now; where it reports false, nothing
+// changed.
+func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
+	code := asCode(frame.fExecutable)
+	in := &code.code[pc]
+	c := &code.coCaches[pc]
+	// As in aotFillNativeCall: an instruction with events is not OpCall
+	// here.
+	if in.Op != bytecode.OpCall || c.kind != cacheEmpty || in.C != 1 {
+		return false
+	}
+	regs := frame.localsplus
+	base := int(in.B)
+	if !regs[base+1].IsNULL() {
+		return false
+	}
+	callable := regs[base]
+	if !builtinLenCallable(callable) {
+		return false
+	}
+	fillLenCallCache(ts, code, pc, callable, 1)
+	return AOTHitLen(frame, pc, callable)
+}
+
+// The lists and tuples of compiled code: exact lists and tuples (the entry
+// guards, AOTAsList and AOTAsTuple check the type), whose items compiled
+// code reads with the reads of the interpreter's fast paths of an exact
+// list or tuple (GetItem's and StoreItem's of an int index, ForIter's of
+// a list_iterator and a tuple_iterator, UnpackSequence's) and checks
+// itself, and which it makes as BuildList and BuildTuple make them.
+
+// AOTAsList returns v and whether v is an exact list.
+func AOTAsList(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PyList_Type }
+
+// AOTAsTuple returns v and whether v is an exact tuple.
+func AOTAsTuple(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PyTuple_Type }
+
+// AOTListLen is the length of the exact list v.
+func AOTListLen(v Value) int64 { return int64(len(asList(v).ObItem)) }
+
+// AOTTupleLen is the length of the exact tuple v.
+func AOTTupleLen(v Value) int64 { return int64(len(asTuple(v).ObItem)) }
+
+// AOTListItem is v[index] of the exact list v and an int, as GetItem's
+// fast path reads it: the item, with the length added to a negative index;
+// ok is false for an index still out of range, where the interpreter
+// raises IndexError.
+func AOTListItem(v Value, index int64) (Value, bool) {
+	items := asList(v).ObItem
+	i := int(index)
+	if i < 0 {
+		i += len(items)
+	}
+	if uint(i) < uint(len(items)) {
+		return items[i], true
+	}
+	return NULL, false
+}
+
+// AOTTupleItem is AOTListItem for the exact tuple v.
+func AOTTupleItem(v Value, index int64) (Value, bool) {
+	items := asTuple(v).ObItem
+	i := int(index)
+	if i < 0 {
+		i += len(items)
+	}
+	if uint(i) < uint(len(items)) {
+		return items[i], true
+	}
+	return NULL, false
+}
+
+// AOTListSetItem is v[index] = x of the exact list v and an int, as
+// StoreItem's fast path stores it; ok is false, and nothing is stored, for
+// an index out of range, where the interpreter raises IndexError.
+func AOTListSetItem(v Value, index int64, x Value) bool {
+	items := asList(v).ObItem
+	i := int(index)
+	if i < 0 {
+		i += len(items)
+	}
+	if uint(i) < uint(len(items)) {
+		items[i] = x
+		return true
+	}
+	return false
+}
+
+// AOTListAt is item i of the exact list v, which has more than i items
+// (UnpackSequence's fast path, after its test of the length).
+func AOTListAt(v Value, i int) Value { return asList(v).ObItem[i] }
+
+// AOTTupleAt is AOTListAt for the exact tuple v.
+func AOTTupleAt(v Value, i int) Value { return asTuple(v).ObItem[i] }
+
+// AOTListNext is ForIter's step of the list_iterator of the exact list v
+// whose index is index (-1 once it is exhausted): the item at index, or ok
+// false where the iterator is exhausted or index is not below the list's
+// length now, where ForIter exhausts the iterator (index -1, no list) and
+// jumps.
+func AOTListNext(v Value, index int64) (Value, bool) {
+	i := int(index)
+	if i < 0 {
+		return NULL, false
+	}
+	items := asList(v).ObItem
+	if !valid_index(i, len(items)) {
+		return NULL, false
+	}
+	return items[i], true
+}
+
+// AOTTupleNext is AOTListNext for the tuple_iterator of the exact tuple v.
+func AOTTupleNext(v Value, index int64) (Value, bool) {
+	i := int(index)
+	items := asTuple(v).ObItem
+	if i < 0 || i >= len(items) {
+		return NULL, false
+	}
+	return items[i], true
+}
+
+// AOTSetListIter writes to register i of frame the list_iterator of the
+// exact list seq whose next item is at index, as GetIter (list_iter) makes
+// it and ForIter advances it; index -1 is the exhausted iterator, whose
+// list ForIter has dropped.
+func AOTSetListIter(frame *AOTFrame, i int, seq Value, index int64) {
+	it := &_PyListIterObject{Object: Object{ObType: &PyListIter_Type}}
+	if index < 0 {
+		it.itIndex = -1
+	} else {
+		it.itIndex = int(index)
+		it.itSeq = asList(seq)
+	}
+	frame.localsplus[i] = valueOf(it)
+}
+
+// AOTSetTupleIter is AOTSetListIter for the tuple_iterator of the exact
+// tuple seq (tuple_iter). Its exhausted form, index -1, has no tuple and the
+// index at which ForIter found it exhausted: the tuple's length.
+func AOTSetTupleIter(frame *AOTFrame, i int, seq Value, index int64) {
+	t := asTuple(seq)
+	it := &_PyTupleIterObject{Object: Object{ObType: &PyTupleIter_Type}}
+	if index < 0 {
+		it.itIndex = len(t.ObItem)
+	} else {
+		it.itIndex = int(index)
+		it.itSeq = t
+	}
+	frame.localsplus[i] = valueOf(it)
+}
+
+// AOTBuildList is BuildList of items (listFromRegs, which copies them).
+func AOTBuildList(items ...Value) Value { return listFromRegs(items).value() }
+
+// AOTBuildTuple is BuildTuple of items (tupleFromRegs, which copies them).
+func AOTBuildTuple(items ...Value) Value { return tupleFromRegs(items).value() }
 
 // AOTCompareFloatInt is the comparison op (Py_LT, ...) of the float x and
 // the int i (float_richcompare, which the interpreter calls for an exact
@@ -1323,6 +1525,8 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 		kind = "CALL_BUILTIN_FAST"
 	case cacheCallNativeBuiltinFastKw:
 		kind = "CALL_BUILTIN_FAST_WITH_KEYWORDS"
+	case cacheCallLen:
+		kind = "CALL_LEN"
 	}
 	keep := "nil"
 	if c.keep != nil {

@@ -499,17 +499,10 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		if p.Annotation == nil {
 			return rej(ReasonMissingAnnotation, p.Lineno, "the parameter %s has no annotation", p.Arg)
 		}
-		name, ok := p.Annotation.(*ast.Name)
-		var t Type
-		switch {
-		case ok && name.Id == "int":
-			t = TypeInt
-		case ok && name.Id == "float":
-			t = TypeFloat
-		case ok && name.Id == "bool":
-			t = TypeBool
-		default:
-			return rej(ReasonAnnotation, p.Annotation.GetLoc().Lineno, "the annotation of %s is not one of the plain names int, float, bool", p.Arg)
+		t, ok := annotationType(p.Annotation)
+		if !ok {
+			return rej(ReasonAnnotation, p.Annotation.GetLoc().Lineno,
+				"the annotation of %s is not one of int, float, bool, list[T], tuple[T, ...] and tuple[T, T, ..., T] (one T throughout), with T one of int, float, bool", p.Arg)
 		}
 		params = append(params, t)
 	}
@@ -579,6 +572,71 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		return rej(ReasonHandlers, line, "the code has an exception table")
 	}
 	return &candidate{def: d, code: code, storePC: storePC, params: params}
+}
+
+// annotationType returns the type of a parameter annotated with e: the
+// plain names int, float and bool; list[T], tuple[T, ...] and tuple[T, T,
+// ..., T] with one T throughout, which is the same type as tuple[T, ...],
+// where T is one of those names. The annotation only chooses the
+// specialization: the entry guards check the arguments' representations
+// (an exact list or tuple), and the compiled code checks each item that it
+// reads.
+func annotationType(e ast.ExprTy) (Type, bool) {
+	item := func(e ast.ExprTy) (Kind, bool) {
+		name, ok := e.(*ast.Name)
+		if !ok {
+			return 0, false
+		}
+		switch name.Id {
+		case "int":
+			return KindInt, true
+		case "float":
+			return KindFloat, true
+		case "bool":
+			return KindBool, true
+		}
+		return 0, false
+	}
+	if k, ok := item(e); ok {
+		return Type{Kind: k}, true
+	}
+	sub, ok := e.(*ast.Subscript)
+	if !ok {
+		return Type{}, false
+	}
+	base, ok := sub.Value.(*ast.Name)
+	if !ok {
+		return Type{}, false
+	}
+	switch base.Id {
+	case "list":
+		k, ok := item(sub.Slice)
+		return Type{Kind: KindList, Elem: k}, ok
+	case "tuple":
+		if k, ok := item(sub.Slice); ok {
+			return Type{Kind: KindTuple, Elem: k}, true
+		}
+		elts, ok := sub.Slice.(*ast.Tuple)
+		if !ok || len(elts.Elts) == 0 {
+			return Type{}, false
+		}
+		k, ok := item(elts.Elts[0])
+		if !ok {
+			return Type{}, false
+		}
+		if len(elts.Elts) == 2 {
+			if c, isConst := elts.Elts[1].(*ast.Constant); isConst && c.Value == ast.Ellipsis {
+				return Type{Kind: KindTuple, Elem: k}, true
+			}
+		}
+		for _, x := range elts.Elts[1:] {
+			if xk, ok := item(x); !ok || xk != k {
+				return Type{}, false
+			}
+		}
+		return Type{Kind: KindTuple, Elem: k}, true
+	}
+	return Type{}, false
 }
 
 // handlerStmt returns the first try (ReasonTry) or with (ReasonWith)
