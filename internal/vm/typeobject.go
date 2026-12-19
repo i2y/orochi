@@ -3164,13 +3164,12 @@ func object_set_class(ts *ThreadState, self, value Value, closure any) int {
 		return -1
 	}
 	oldto := Py_TYPE(self)
-	// In versions of CPython prior to 3.5, the code in
-	// compatible_for_assignment was not set up to correctly check for
-	// memory layout / slot / etc. compatibility for non-HEAPTYPE classes,
-	// so we just disallowed __class__ assignment in any case that wasn't
-	// HEAPTYPE -> HEAPTYPE.
-	if !(_PyType_HasFeature(newto, Py_TPFLAGS_HEAPTYPE) && _PyType_HasFeature(oldto, Py_TPFLAGS_HEAPTYPE)) &&
-		!(PyType_IsSubtype(newto, &PyModule_Type) && PyType_IsSubtype(oldto, &PyModule_Type)) &&
+	// Only between mutable types, or between ModuleType subtypes: the
+	// interpreter assumes that an instance of an immutable type, which
+	// every static type is (PyType_Ready), keeps its class, and it interns
+	// some of them, such as small ints (bpo-24912). A heap type that is
+	// immutable, such as _asyncio.Future, is refused as well.
+	if !(PyType_IsSubtype(newto, &PyModule_Type) && PyType_IsSubtype(oldto, &PyModule_Type)) &&
 		(_PyType_HasFeature(newto, Py_TPFLAGS_IMMUTABLETYPE) || _PyType_HasFeature(oldto, Py_TPFLAGS_IMMUTABLETYPE)) {
 		PyErr_Format(ts, PyExc_TypeError, "__class__ assignment only supported for mutable types or ModuleType subclasses")
 		return -1

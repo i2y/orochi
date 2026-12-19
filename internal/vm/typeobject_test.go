@@ -253,3 +253,47 @@ class U(T):
 print(inspect.signature(U))
 `)
 }
+
+// TestSetClassImmutableType checks object.__class__'s setter: assignment
+// is refused when either class is immutable, a static type or a heap type
+// such as _asyncio.Future, and allowed between mutable classes and between
+// ModuleType subtypes, as CPython 3.14 does.
+func TestSetClassImmutableType(t *testing.T) {
+	checkSameAsCPython(t, `
+import array, asyncio, collections, functools, types
+
+def attempt(label, obj, cls):
+    try:
+        obj.__class__ = cls
+        print(label, 'assigned', type(obj).__name__)
+    except TypeError as e:
+        print(label, 'TypeError', e)
+
+class F(asyncio.Future): pass
+class G(asyncio.Future): pass
+loop = asyncio.new_event_loop()
+attempt('future to subclass', loop.create_future(), F)
+attempt('subclass to subclass', F(loop=loop), G)
+loop.close()
+
+class MyInt(int): pass
+attempt('int', 1, MyInt)
+attempt('int back', MyInt(1), int)
+
+class A: pass
+class B: pass
+attempt('mutable', A(), B)
+
+class M(types.ModuleType): pass
+attempt('module', types.ModuleType('m'), M)
+
+class D(collections.OrderedDict): pass
+attempt('OrderedDict', collections.OrderedDict(), D)
+
+class P(functools.partial): pass
+attempt('partial', functools.partial(print), P)
+
+class Arr(array.array): pass
+attempt('array', array.array('b'), Arr)
+`)
+}
