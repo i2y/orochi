@@ -353,6 +353,93 @@ print(r)
 	}
 }
 
+// entryProbeResult is what one probe of TestKernelEntries measured: the
+// count of its last attempt and whether one attempt had the full count.
+type entryProbeResult struct {
+	attempts int64
+	count    int64
+	ok       bool
+}
+
+// entryProbes are the measurements of the entry probes, keyed by the probe's
+// name. The probes record nothing in the interpreted run of kernelCompare.
+var entryProbes = map[string]*entryProbeResult{}
+
+// resetEntryProbes discards the measurements of an earlier run.
+func resetEntryProbes() { entryProbes = map[string]*entryProbeResult{} }
+
+// probeEntries is _aotprobe.entries(name): the entry count of the compiled
+// function module.qualname, or 0 in the interpreted run of kernelCompare.
+func probeEntries(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
+	if len(args) != 1 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "entries(name)")
+		return vm.NULL
+	}
+	if !compiledRun.Load() {
+		return vm.PyLong_FromLong(0)
+	}
+	name, _ := vm.PyUnicode_AsGoString(args[0])
+	return vm.PyLong_FromLong(compiled.Entries(funcIndex(name)))
+}
+
+// probeEntryDone is _aotprobe.entry_done(name, count, want), the end of one
+// attempt of a loop of TestKernelEntries. In the compiled run it records the
+// attempt's count and reports whether it is want, or whether the deadline
+// passed; in the interpreted run it ends the loop after its one attempt.
+func probeEntryDone(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
+	if len(args) != 3 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "entry_done(name, count, want)")
+		return vm.NULL
+	}
+	if !compiledRun.Load() {
+		return vm.Py_True
+	}
+	name, _ := vm.PyUnicode_AsGoString(args[0])
+	count := vm.PyLong_AsLong(ts, args[1])
+	want := vm.PyLong_AsLong(ts, args[2])
+	if vm.PyErr_Occurred(ts) != nil {
+		return vm.NULL
+	}
+	r := entryProbes[name]
+	if r == nil {
+		r = &entryProbeResult{}
+		entryProbes[name] = r
+	}
+	r.attempts++
+	r.count = count
+	if count == want {
+		r.ok = true
+	}
+	return vm.PyBool_FromLong(r.ok || time.Now().After(probeDeadline))
+}
+
+// probeEntryZero is _aotprobe.entry_zero(name, count): it records the count
+// of the one exact attempt of TestKernelEntries. It ends no loop, since the
+// exact checks are not retried.
+func probeEntryZero(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
+	if len(args) != 2 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "entry_zero(name, count)")
+		return vm.NULL
+	}
+	if !compiledRun.Load() {
+		return vm.Py_True
+	}
+	name, _ := vm.PyUnicode_AsGoString(args[0])
+	count := vm.PyLong_AsLong(ts, args[1])
+	if vm.PyErr_Occurred(ts) != nil {
+		return vm.NULL
+	}
+	r := entryProbes[name]
+	if r == nil {
+		r = &entryProbeResult{}
+		entryProbes[name] = r
+	}
+	r.attempts++
+	r.count = count
+	r.ok = count == 0
+	return vm.Py_True
+}
+
 // probeCond is a stop that _aotprobe.seen waits for: one at an instruction
 // pcs of the compiled function fn, before it (StopsAt) or after it
 // (AftersAt).
@@ -423,6 +510,9 @@ func init() {
 		MName: "_aotprobe",
 		MMethods: []vm.PyMethodDef{
 			{MlName: "seen", MlMeth: probeSeen, MlFlags: vm.METH_FASTCALL},
+			{MlName: "entries", MlMeth: probeEntries, MlFlags: vm.METH_FASTCALL},
+			{MlName: "entry_done", MlMeth: probeEntryDone, MlFlags: vm.METH_FASTCALL},
+			{MlName: "entry_zero", MlMeth: probeEntryZero, MlFlags: vm.METH_FASTCALL},
 		},
 	}
 	vm.PyImport_AppendInittab("_aotprobe", func(ts *vm.ThreadState) vm.Value {

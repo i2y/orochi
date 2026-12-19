@@ -31,10 +31,14 @@ func pickCorpus(t testing.TB) ([]gentest.Module, []*aot.Report) {
 }
 
 // TestCorpusAccepted checks that the picker accepts every def of the
-// corpus, so that the corpus is compiled code only.
+// hand-written corpus, so that it is compiled code only. The random module
+// is a corpus of its own, whose rejections TestRandomDifferential counts.
 func TestCorpusAccepted(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, r := range reports {
+		if mods[i].Name == gentest.RandomModule {
+			continue
+		}
 		for _, v := range r.Verdicts {
 			if !v.Accepted {
 				t.Errorf("%s: %s (line %d) is rejected: %s: %s (line %d)", mods[i].Path, v.QualName, v.Line, v.Reason, v.Message, v.At)

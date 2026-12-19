@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -132,8 +133,9 @@ func diffKinds(fn *aot.Function) string {
 	return b.String()
 }
 
-// TestDifferential runs every function of the corpus on arguments of its
-// parameters' types, interpreted and compiled, and compares the results,
+// TestDifferential runs every function of the hand-written corpus on
+// arguments of its parameters' types, interpreted and compiled, and
+// compares the results,
 // by repr and a float by its bits, and the exceptions, by type, message
 // and formatted traceback: special values (0, -0.0, int64's bounds, NaNs
 // of both signs with payloads, signaling NaNs, infinities, subnormals,
@@ -143,6 +145,9 @@ func diffKinds(fn *aot.Function) string {
 func TestDifferential(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, m := range mods {
+		if m.Name == gentest.RandomModule {
+			continue
+		}
 		t.Run(m.Name, func(t *testing.T) {
 			var prog strings.Builder
 			fmt.Fprintf(&prog, "import %s as mod\n%s\n", m.Name, diffPrelude)

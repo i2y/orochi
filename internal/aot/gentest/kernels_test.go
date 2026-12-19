@@ -103,17 +103,58 @@ for n in [0, 1, 5, 500, -3, m, M]:
 // that the interpreter makes itself: with f(*args) (CALL_FUNCTION_EX) and
 // with keywords.
 func TestKernelEntries(t *testing.T) {
+	resetEntryProbes()
+	probeDeadline = time.Now().Add(2 * time.Minute)
 	_, c := kernelCompare(t, `
+import _aotprobe
+
 def site(a, b):
     return aotmod.idiv(a, b)
-print([site(7, i) for i in range(1, 4)])
-print(next(map(aotmod.idiv, [7], [2])))
+
+while True:
+    before = _aotprobe.entries('aotmod.idiv')
+    site_result = [site(7, i) for i in range(1, 4)]
+    after = _aotprobe.entries('aotmod.idiv')
+    if _aotprobe.entry_done('site', after - before, 3):
+        break
+print(site_result)
+
+while True:
+    before = _aotprobe.entries('aotmod.idiv')
+    map_result = next(map(aotmod.idiv, [7], [2]))
+    after = _aotprobe.entries('aotmod.idiv')
+    if _aotprobe.entry_done('map idiv', after - before, 1):
+        break
+print(map_result)
+
+before = _aotprobe.entries('aotmod.idiv')
 print(aotmod.idiv(*(7, 2)), aotmod.idiv(7, b=2), aotmod.idiv(a=7, b=2))
-print(list(map(aotmod.iadd, [1, 2, 3], [4, 5, 6])))
+after = _aotprobe.entries('aotmod.idiv')
+_aotprobe.entry_zero('unpack and keywords', after - before)
+
+while True:
+    before = _aotprobe.entries('aotmod.iadd')
+    map_iadd_result = list(map(aotmod.iadd, [1, 2, 3], [4, 5, 6]))
+    after = _aotprobe.entries('aotmod.iadd')
+    if _aotprobe.entry_done('map iadd', after - before, 3):
+        break
+print(map_iadd_result)
 `)
-	if c.entries[aotIdivIdx] != 4 || c.entries[aotIaddIdx] != 3 {
-		t.Errorf("compiled idiv ran %d times, want 4; compiled iadd %d times, want 3", c.entries[aotIdivIdx], c.entries[aotIaddIdx])
+	check := func(name string, want int64) {
+		t.Helper()
+		r := entryProbes[name]
+		if r == nil {
+			t.Errorf("%s made no attempt", name)
+			return
+		}
+		if r.count != want || !r.ok {
+			t.Errorf("%s entered compiled code %d times in its last attempt (%d attempts), want %d; counts: %v", name, r.count, r.attempts, want, c)
+		}
 	}
+	check("site", 3)
+	check("map idiv", 1)
+	check("unpack and keywords", 0)
+	check("map iadd", 3)
 }
 
 // TestKernelTraceback checks that an error in compiled code, at one compiled

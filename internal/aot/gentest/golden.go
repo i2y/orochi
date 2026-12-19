@@ -42,6 +42,10 @@ const (
 	ProgramDir       = "prog"
 	ProgramEntry     = "main.py"
 	ProgramGenerated = "progcompiled/zz_generated.go"
+
+	// RandomModule is the module of the seeded random corpus, which may
+	// have rejected functions; the hand-written corpus is accepted in full.
+	RandomModule = "rand"
 )
 
 // Module is a module of the corpus.
