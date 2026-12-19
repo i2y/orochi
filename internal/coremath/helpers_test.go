@@ -328,3 +328,39 @@ func checkAll32(t *testing.T, what string, got func(float32) float32, oracle fun
 	}
 	t.Logf("%s: %d values compared, %d of them with the reference", what, inputs, refCalls)
 }
+
+// checkBinary32 is checkBinary for float32.
+func checkBinary32(t *testing.T, what string, got, want func(float32, float32) float32, xs, ys []float32) {
+	t.Helper()
+	check(t, what, len(xs), func(i int) string {
+		x, y := xs[i], ys[i]
+		if g, w := got(x, y), want(x, y); !sameFloat32(g, w) {
+			return hex32(x) + ", " + hex32(y) + ": " + hex32(g) + ", want " + hex32(w)
+		}
+		return ""
+	})
+}
+
+// flagsOf2_32 is flagsOf2 for float32.
+func flagsOf2_32(f func(float32, float32) float32, x, y float32) int {
+	var b fpstatus.Barrier
+	fpstatus.ClearFloatstatusBarrier(&b)
+	fenvSink32 = f(x, y)
+	return fpstatus.GetFloatstatusBarrier(&b)
+}
+
+// wantRangeFlags32 is wantRangeFlags for float32: overflow if v rounded to 24
+// bits, with an exponent range without bounds, is 2^128 or more in magnitude,
+// and underflow if it is below 2^-126. For inexact results only.
+func wantRangeFlags32(v *big.Float) int {
+	r := new(big.Float).SetPrec(24).Abs(v)
+	switch {
+	case r.Sign() == 0:
+		return 0
+	case r.MantExp(nil) > 128:
+		return fpstatus.FPE_OVERFLOW
+	case r.MantExp(nil) <= -126:
+		return fpstatus.FPE_UNDERFLOW
+	}
+	return 0
+}
