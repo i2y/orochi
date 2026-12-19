@@ -1,0 +1,305 @@
+package aot
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// genModule picks src as the module name, whose path is path, and gives
+// each accepted function a made-up hash (the tests of the package do not
+// run the VM, whose code objects the real hashes are of).
+func genModule(t *testing.T, name, path, src string) GenModule {
+	t.Helper()
+	rep := mustPick(t, src)
+	hashes := make(map[FuncKey][32]byte)
+	for _, fn := range rep.Accepted() {
+		hashes[FuncKey{fn.QualName, fn.FirstLineNo}] = sha256.Sum256([]byte(path + "\x00" + fn.QualName + "\x00" + strconv.Itoa(fn.FirstLineNo)))
+	}
+	return GenModule{Name: name, Path: path, Report: rep, Hashes: hashes}
+}
+
+// topNames returns the names of the top-level functions and variables of
+// the Go source src, which must parse.
+func topNames(t *testing.T, src []byte) []string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "gen.go", src, 0)
+	if err != nil {
+		t.Fatalf("the generated code does not parse: %v", err)
+	}
+	var names []string
+	for _, d := range file.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Name.Name != "init" {
+				names = append(names, d.Name.Name)
+			}
+		case *ast.GenDecl:
+			for _, s := range d.Specs {
+				if v, ok := s.(*ast.ValueSpec); ok {
+					for _, n := range v.Names {
+						names = append(names, n.Name)
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+const genSameNames = `
+def f(a: int) -> int:
+    return a + 1
+
+
+def F(a: int) -> int:
+    return f(a) + 2
+
+
+def a_b(x: float) -> float:
+    return x * 2.0
+`
+
+// TestGenerateIdentifiers checks the Go names of the functions of several
+// modules: distinct for functions of the same name in two modules, for
+// module names that differ only in punctuation (a_b and a.b) and for
+// function names that differ only in case (f and F), and derived from the
+// module's name and the qualname alone.
+func TestGenerateIdentifiers(t *testing.T) {
+	mods := []GenModule{
+		genModule(t, "a_b", "a_b.py", genSameNames),
+		genModule(t, "a.b", "a/b.py", genSameNames),
+		genModule(t, "__main__", "main.py", genSameNames),
+		genModule(t, "a_0b", "a_0b.py", genSameNames),
+	}
+	src, err := Generate(mods, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := topNames(t, src)
+	seen := make(map[string]bool)
+	for _, n := range names {
+		if seen[n] {
+			t.Errorf("the generated code declares %s twice", n)
+		}
+		seen[n] = true
+	}
+	for _, want := range []string{
+		"aotFunc_a__b_Sf", "aotFunc_a__b_SF", "aotFunc_a__b_Sa__b",
+		"aotFunc_a_0b_Sf", "aotFunc_a_0b_SF", "aotFunc_a_0b_Sa__b",
+		"aotFunc_____main_____Sf", "aotFunc_a__0b_Sf",
+		"aotEntry_a__b_Sf", "aotBody_a_0b_SF",
+	} {
+		if !seen[want] {
+			t.Errorf("the generated code has no %s; it has %v", want, names)
+		}
+	}
+	// Each module's F calls its own f.
+	for _, m := range []string{"a__b", "a_0b"} {
+		call := "r = aotBody_" + m + "_Sf(ts, callee, "
+		if !bytes.Contains(src, []byte(call)) || !bytes.Contains(src, []byte("aotrt.Callee(t1v, &aotFunc_"+m+"_Sf)")) {
+			t.Errorf("the F of %s does not call its own f:\n%s", m, src)
+		}
+	}
+	for _, m := range mods {
+		for _, fn := range m.Report.Accepted() {
+			if !bytes.Contains(src, []byte("Path:        "+strconv.Quote(m.Path)+",\n\t\tQualname:    "+strconv.Quote(fn.QualName))) {
+				t.Errorf("no registration of %s.%s with the path %s", m.Name, fn.QualName, m.Path)
+			}
+		}
+	}
+}
+
+// TestIdentStem checks that identStem is one-to-one on names that differ
+// in punctuation, case and the characters it escapes, and that its stems
+// are Go identifiers without "_S" at a token start.
+func TestIdentStem(t *testing.T) {
+	names := []string{"a_b", "a.b", "a__b", "a_0b", "a._b", "a_.b", "ab", "aB", "Ab", "_", "__", ".", "_0",
+		"_u61_", "a", "é", "_ue9_", "ü.x", "<lambda>", "f.<locals>.g", "x_S", "x_Sy", "S", "_S", ""}
+	stems := make(map[string]string)
+	for _, n := range names {
+		s := identStem(n)
+		if other, ok := stems[s]; ok {
+			t.Errorf("identStem(%q) = identStem(%q) = %q", n, other, s)
+		}
+		stems[s] = n
+		if n != "" && !isGoIdent("x"+s) {
+			t.Errorf("identStem(%q) = %q is not part of an identifier", n, s)
+		}
+	}
+	// A module and a qualname joined by _S: distinct pairs, distinct ids.
+	ids := make(map[string][2]string)
+	for _, m := range names {
+		for _, q := range names {
+			id := identStem(m) + "_S" + identStem(q)
+			if other, ok := ids[id]; ok {
+				t.Errorf("the ids of (%q, %q) and (%q, %q) are both %s", m, q, other[0], other[1], id)
+			}
+			ids[id] = [2]string{m, q}
+		}
+	}
+}
+
+// TestGenerateDeterministic checks that the output depends only on the
+// arguments.
+func TestGenerateDeterministic(t *testing.T) {
+	gen := func(counters bool) []byte {
+		mods := []GenModule{genModule(t, "m", "m.py", genSameNames), genModule(t, "n", "pkg/n.py", genSameNames)}
+		src, err := Generate(mods, GenOptions{Package: "gen", Counters: counters})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	for _, counters := range []bool{false, true} {
+		first := gen(counters)
+		for range 5 {
+			if !bytes.Equal(gen(counters), first) {
+				t.Fatalf("two runs of Generate (counters %v) differ", counters)
+			}
+		}
+	}
+	if bytes.Contains(gen(false), []byte("aotCount")) {
+		t.Errorf("the code without counters counts")
+	}
+}
+
+// TestGenerateErrors checks the errors of Generate's arguments.
+func TestGenerateErrors(t *testing.T) {
+	m := genModule(t, "m", "m.py", genSameNames)
+	noHash := genModule(t, "n", "n.py", genSameNames)
+	delete(noHash.Hashes, FuncKey{"F", 6})
+	for _, test := range []struct {
+		mods []GenModule
+		opts GenOptions
+		want string
+	}{
+		{[]GenModule{m}, GenOptions{Package: "1x"}, "not a Go package name"},
+		{[]GenModule{m, m}, GenOptions{Package: "gen"}, "module m is given twice"},
+		{[]GenModule{noHash}, GenOptions{Package: "gen"}, "no hash of n.F (line 6)"},
+		{[]GenModule{{Name: "x", Path: "x.py"}}, GenOptions{Package: "gen"}, "no name, path or report"},
+	} {
+		_, err := Generate(test.mods, test.opts)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("Generate returned %v, want an error with %q", err, test.want)
+		}
+	}
+	// A global or an attribute of a kind that the generator does not
+	// handle, as a newer picker may resolve one, is an error.
+	for _, test := range []struct {
+		src    string
+		change func(fn *Function, pc int)
+		want   string
+	}{
+		{genSameNames, func(fn *Function, pc int) {
+			if g := fn.Instrs[pc].Global; g != nil {
+				fn.Instrs[pc].Global = &Global{Name: g.Name, Kind: GlobalKind(9)}
+			}
+		}, "m.F: instruction 1 (LoadGlobal): the global f of kind GlobalKind(9)"},
+		{genSameNames, func(fn *Function, pc int) { fn.Instrs[pc].Global = nil }, "a global with no resolution"},
+		{"import math\n\ndef r(x: float) -> float:\n    return math.sqrt(x)\n", func(fn *Function, pc int) {
+			if fn.Instrs[pc].Attr != "" {
+				fn.Instrs[pc].In[fn.Code.Instrs[pc].B].Type.Kind = KindFunc
+			}
+		}, "m.r: instruction 2 (LoadMethod): an attribute of function"},
+	} {
+		m := genModule(t, "m", "m.py", test.src)
+		for _, fn := range m.Report.Accepted() {
+			for pc, ins := range fn.Code.Instrs {
+				if ins.Op == bytecode.OpLoadGlobal || ins.Op == bytecode.OpLoadMethod {
+					test.change(fn, pc)
+				}
+			}
+		}
+		_, err := Generate([]GenModule{m}, GenOptions{Package: "gen"})
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("Generate returned %v, want an error with %q", err, test.want)
+		}
+	}
+}
+
+// TestGenerateCalleeByFunction checks that a call's Go is the callee's of
+// Call.Func, which may be a function of another module, and not the
+// function of the callee's name in the caller's module: here g of module b
+// calls f of module a, as the picker of a program resolves `from a import
+// f`, although b has an f of its own.
+func TestGenerateCalleeByFunction(t *testing.T) {
+	a := genModule(t, "a", "a.py", "def f(x: int) -> int:\n    return x + 1\n")
+	b := genModule(t, "b", "b.py", "def f(x: int) -> int:\n    return x + 2\n\n\ndef g(x: int) -> int:\n    return f(x) * 3\n")
+	af := a.Report.Verdict("f").Func
+	g := b.Report.Verdict("g").Func
+	n := 0
+	for pc := range g.Instrs {
+		in := &g.Instrs[pc]
+		if in.Call != nil && in.Call.Kind == CallFunc {
+			in.Call.Func = af
+			n++
+		}
+		if in.Global != nil && in.Global.Kind == GlobalFunc {
+			in.Global.Func = af
+		}
+	}
+	if n != 1 {
+		t.Fatalf("g has %d calls of compiled functions, want 1", n)
+	}
+	src, err := Generate([]GenModule{a, b}, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := src[bytes.Index(src, []byte("func aotBody_b_Sg(")):]
+	body = body[:bytes.Index(body, []byte("\n}\n"))]
+	if !bytes.Contains(body, []byte("aotrt.Callee(t1v, &aotFunc_a_Sf)")) || !bytes.Contains(body, []byte("r = aotBody_a_Sf(ts, callee, ")) ||
+		bytes.Contains(body, []byte("_b_Sf")) {
+		t.Errorf("b.g does not call a.f:\n%s", body)
+	}
+	// A callee that is no function of the program is an error.
+	other := mustPick(t, "def f(x: int) -> int:\n    return x\n").Verdict("f").Func
+	for pc := range g.Instrs {
+		if c := g.Instrs[pc].Call; c != nil && c.Kind == CallFunc {
+			c.Func = other
+		}
+	}
+	if _, err := Generate([]GenModule{a, b}, GenOptions{Package: "gen"}); err == nil || !strings.Contains(err.Error(), "not a function of the program") {
+		t.Errorf("Generate of a call of a function outside the program returned %v", err)
+	}
+}
+
+// TestGenerateFloatLiterals checks the Go of float constants: decimal for
+// a positive zero and normal numbers, which convert to the constant, and
+// the bits of the others (a negative zero, subnormals, infinities, NaNs).
+func TestGenerateFloatLiterals(t *testing.T) {
+	fg := &funcGen{g: &generator{}}
+	for _, test := range []struct {
+		x    float64
+		want string
+	}{
+		{0, "0.0"},
+		{1, "1.0"},
+		{-3, "-3.0"},
+		{0.1, "0.1"},
+		{1e300, "1e+300"},
+		{math.MaxFloat64, "1.7976931348623157e+308"},
+		{0x1p-1022, "2.2250738585072014e-308"},
+		{math.Copysign(0, -1), "math.Float64frombits(0x8000000000000000)"},
+		{5e-324, "math.Float64frombits(0x0000000000000001)"},
+		{math.Inf(-1), "math.Float64frombits(0xfff0000000000000)"},
+		{math.Float64frombits(0x7ff80000deadbeef), "math.Float64frombits(0x7ff80000deadbeef)"},
+	} {
+		if got := fg.floatLit(test.x); got != test.want {
+			t.Errorf("floatLit(%v) = %s, want %s", test.x, got, test.want)
+		}
+		if lit := fg.floatLit(test.x); !strings.HasPrefix(lit, "math.") {
+			if y, err := strconv.ParseFloat(lit, 64); err != nil || math.Float64bits(y) != math.Float64bits(test.x) {
+				t.Errorf("the literal %s of %v is %v", lit, test.x, y)
+			}
+		}
+	}
+}

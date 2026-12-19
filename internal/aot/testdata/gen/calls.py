@@ -1,0 +1,99 @@
+"""Calls between compiled functions: recursion, mutual recursion, results
+of each kind, a callee that raises, one whose result is of another type
+(an int past int64), one that returns None, one that never returns, and
+calls in loops."""
+
+import math
+
+
+def sq(x: float) -> float:
+    return x * x
+
+
+def norm(x: float, y: float) -> float:
+    return math.sqrt(sq(x) + sq(y))
+
+
+def rec_fact(n: int) -> int:
+    return 1 if n <= 1 else n * rec_fact(n - 1)
+
+
+def rec_even(n: int) -> bool:
+    return True if n == 0 else rec_odd(n - 1)
+
+
+def rec_odd(n: int) -> bool:
+    return False if n == 0 else rec_even(n - 1)
+
+
+def rec_sum(n: int, x: float) -> float:
+    if n <= 0:
+        return x
+    return rec_sum(n - 1, x * 0.5) + x
+
+
+def inv(a: int) -> int:
+    return 1000 // a
+
+
+def inv_plus(a: int) -> int:
+    return inv(a) + inv(a - 1)
+
+
+def twice(a: int) -> int:
+    return a * 2
+
+
+def quad(a: int) -> int:
+    return twice(twice(a))
+
+
+def nothing(a: int) -> None:
+    b = a + 1
+
+
+def calls_nothing(a: int) -> int:
+    nothing(a)
+    nothing(a + 1)
+    return a
+
+
+def is_pos(a: int) -> bool:
+    return a > 0
+
+
+def count_pos(n: int) -> int:
+    k = 0
+    for i in range(-n, n):
+        if is_pos(i):
+            k += 1
+    return k
+
+
+def never(a: int) -> int:
+    return y
+    y = a
+
+
+def calls_never(a: int) -> int:
+    if a > 5:
+        return never(a)
+    return a
+
+
+def loop_calls(n: int) -> float:
+    s = 0.0
+    for i in range(n):
+        s += norm(float(i), 1.0) + twice(i)
+    return s
+
+
+def keep_locals(a: int, x: float) -> float:
+    b = a * 3
+    y = x + 1.0
+    z = sq(y)
+    return z + b + y + a + x
+
+
+def live_across(a: int) -> int:
+    return twice(a) + rec_fact(a)

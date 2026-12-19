@@ -38,6 +38,7 @@ package vm
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os"
 	"slices"
@@ -643,20 +644,6 @@ const (
 	AOTMathSqrt AOTMath = iota + 1
 )
 
-// AOTIsMath reports whether v is the builtin function m of the math module.
-func AOTIsMath(v Value, m AOTMath) bool {
-	if v.O == nil || v.O.ObType != &PyCFunction_Type {
-		return false
-	}
-	cf := cast[PyCFunctionObject](v.O)
-	switch m {
-	case AOTMathSqrt:
-		meth, ok := cf.mMl.MlMeth.(methO)
-		return ok && cf.mMl.MlFlags == METH_O && isFunc(meth, math_sqrt)
-	}
-	return false
-}
-
 // AOTSqrt is math.sqrt(x) for compiled code, called where the CALL at pc of
 // frame calls the builtin (AOTIsMath) with the float x: math_1 with
 // libm_sqrt, without the boxing. It computes only what the interpreter's
@@ -690,4 +677,432 @@ func AOTAsFloat(v Value) (float64, bool) { return math.Float64frombits(v.N), v.O
 // AOTAsBool returns the bool that v is, and whether v is True or False.
 func AOTAsBool(v Value) (bool, bool) {
 	return v.O == Py_True.O, v.O == Py_True.O || v.O == Py_False.O
+}
+
+// The operations of generated code beyond those of the hand-written
+// kernels: the frame's locals after a call, the builtins and the math
+// functions where the interpreter's call would be its cache hit, and the
+// cores of the float, int and range operations. Each calls the core that
+// the interpreter's own operation calls.
+
+// AOTLocal returns register i of frame, which compiled code reads after a
+// call of compiled code, when a frame object of the frame exists: code
+// that ran during the call may have written the frame's locals through its
+// f_locals (PEP 667).
+func AOTLocal(frame *AOTFrame, i int) Value { return frame.localsplus[i] }
+
+// AOTHasFrameObject reports whether frame has a frame object. Without one,
+// no f_locals proxy of the frame exists: nothing but the compiled code
+// writes its locals.
+func AOTHasFrameObject(frame *AOTFrame) bool { return frame.frameObj != nil }
+
+// AOTSetRange writes to register i of frame the range of the ints start,
+// stop and step (step not zero), as the call of range makes it
+// (make_range_object).
+func AOTSetRange(ts *ThreadState, frame *AOTFrame, i int, start, stop, step int64) {
+	frame.localsplus[i] = valueOf(make_range_object(ts, &PyRange_Type, MakeInt(start), MakeInt(stop), MakeInt(step)))
+}
+
+// AOTRangeIterLength is the length of the int64 iterator that GET_ITER
+// makes of the range of the ints start, stop and step (range_iter); ok is
+// false where it makes a longrange_iterator.
+func AOTRangeIterLength(start, stop, step int64) (int64, bool) {
+	return range_iter_length(start, stop, step)
+}
+
+// AOTBuiltin names a builtin that compiled code calls.
+type AOTBuiltin uint8
+
+// The builtins that compiled code calls.
+const (
+	AOTBuiltinAbs AOTBuiltin = iota + 1
+	AOTBuiltinBool
+	AOTBuiltinFloat
+	AOTBuiltinInt
+	AOTBuiltinMax
+	AOTBuiltinMin
+	AOTBuiltinRange
+)
+
+// AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
+// float, bool and range, and the builtin function of the module builtins
+// for abs, min and max.
+func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
+	switch b {
+	case AOTBuiltinBool:
+		return Is(v, typeValue(&PyBool_Type))
+	case AOTBuiltinFloat:
+		return Is(v, typeValue(&PyFloat_Type))
+	case AOTBuiltinInt:
+		return Is(v, typeValue(&PyLong_Type))
+	case AOTBuiltinRange:
+		return Is(v, typeValue(&PyRange_Type))
+	}
+	if v.O == nil || v.O.ObType != &PyCFunction_Type {
+		return false
+	}
+	ml := cast[PyCFunctionObject](v.O).mMl
+	switch b {
+	case AOTBuiltinAbs:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_abs)
+	case AOTBuiltinMax, AOTBuiltinMin:
+		meth, ok := ml.MlMeth.(methFastcallKw)
+		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
+			return false
+		}
+		if b == AOTBuiltinMax {
+			return isFunc(meth, builtin_max)
+		}
+		return isFunc(meth, builtin_min)
+	}
+	return false
+}
+
+// The cache hits of the CALL of a builtin function. Where the instruction
+// has not run, or its cache is of another kind, the interpreter makes the
+// generic call, which counts the C recursion and raises at one less than
+// the hit; compiled code stops there, and the interpreter makes the call.
+
+// AOTHitO reports whether the CALL at pc of frame is CALL_BUILTIN_O's cache
+// hit (callNativeRun), which calls the function itself: its cache, and a C
+// recursion count at which the hit does not fail (the count of compiled
+// code is one more than the interpreter's).
+func AOTHitO(ts *ThreadState, frame *AOTFrame, pc int) bool {
+	code := asCode(frame.fExecutable)
+	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinO && ts.cRecursionRemaining > 1
+}
+
+// AOTHitFast is AOTHitO for CALL_BUILTIN_FAST, whose hit has no condition on
+// the recursion.
+func AOTHitFast(frame *AOTFrame, pc int) bool {
+	code := asCode(frame.fExecutable)
+	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinFast
+}
+
+// AOTHitFastKw is AOTHitFast for CALL_BUILTIN_FAST_WITH_KEYWORDS (min, max).
+func AOTHitFastKw(frame *AOTFrame, pc int) bool {
+	code := asCode(frame.fExecutable)
+	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinFastKw
+}
+
+// AOTCompareRoom reports whether a comparison of the interpreter through
+// PyObject_RichCompare, which counts the C recursion once and raises
+// RecursionError at an interpreter count of 1, does not raise now: the
+// comparisons of a bool or None, the one of min and max, and those of
+// float_richcompare that compare two ints.
+func AOTCompareRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 2 }
+
+// AOTCompareFloatInt is the comparison op (Py_LT, ...) of the float x and
+// the int i (float_richcompare, which the interpreter calls for an exact
+// float and an exact int in either order, with the reflected op for i op
+// x). ok is false where float_richcompare could count the C recursion at
+// a count that raises (AOTCompareRoom).
+func AOTCompareFloatInt(ts *ThreadState, x float64, i int64, op int) (r, ok bool) {
+	if !AOTCompareRoom(ts) {
+		return false, false
+	}
+	return Is(float_richcompare(ts, MakeFloat(x), MakeInt(i), op), Py_True), true
+}
+
+// AOTFloatFloorDiv is x // y of two floats (float_floor_div without the
+// boxing); ok is false for a zero y.
+func AOTFloatFloorDiv(x, y float64) (float64, bool) {
+	if y == 0 {
+		return 0, false
+	}
+	q, _ := _float_div_mod(x, y)
+	return q, true
+}
+
+// AOTFloatRem is x % y of two floats (float_rem without the boxing); ok is
+// false for a zero y.
+func AOTFloatRem(x, y float64) (float64, bool) {
+	if y == 0 {
+		return 0, false
+	}
+	return float_rem_value(x, y), true
+}
+
+// AOTFloatPow is x ** y of two floats (float_pow without the boxing); ok is
+// false where float_pow raises or returns a complex.
+func AOTFloatPow(x, y float64) (float64, bool) {
+	r, end, _ := float_pow_value(x, y)
+	return r, end == floatPowResult
+}
+
+// AOTPowInt is x ** y of two ints, y not negative (long_pow's int64 path);
+// ok is false when the result does not fit in an int64.
+func AOTPowInt(x, y int64) (int64, bool) { return powInt64(x, y) }
+
+// AOTFloatToInt is int(x) of a float, the int of PyLong_FromDouble's cheap
+// way out; ok is false otherwise (a NaN, an infinity, or an int that the
+// interpreter makes through a big int).
+func AOTFloatToInt(x float64) (int64, bool) { return longFromDoubleSmall(x) }
+
+// The functions of the math module that compiled code computes, after
+// AOTMathSqrt.
+const (
+	AOTMathAcos AOTMath = iota + AOTMathSqrt + 1
+	AOTMathAcosh
+	AOTMathAsin
+	AOTMathAsinh
+	AOTMathAtan
+	AOTMathAtan2
+	AOTMathAtanh
+	AOTMathCbrt
+	AOTMathCeil
+	AOTMathCopysign
+	AOTMathCos
+	AOTMathCosh
+	AOTMathErf
+	AOTMathErfc
+	AOTMathExp
+	AOTMathExp2
+	AOTMathExpm1
+	AOTMathFabs
+	AOTMathFloor
+	AOTMathFmod
+	AOTMathIsfinite
+	AOTMathIsinf
+	AOTMathIsnan
+	AOTMathLog
+	AOTMathLog10
+	AOTMathLog1p
+	AOTMathLog2
+	AOTMathPow
+	AOTMathSin
+	AOTMathSinh
+	AOTMathTan
+	AOTMathTanh
+	aotNumMath
+)
+
+// How the math module computes a function of aotMathTable.
+const (
+	aotMath1     = iota + 1 // math_1 with f1
+	aotMath1a               // math_1a with f1
+	aotMathLog1             // loghelper with f1
+	aotMath2                // math_2 with f2
+	aotMathFmod             // math_fmod_impl
+	aotMathPow              // math_pow_impl
+	aotMathFloor            // math_floor
+	aotMathCeil             // math_ceil
+	aotMathTest             // math_isfinite_impl, math_isinf_impl, math_isnan_impl
+)
+
+// aotMathFunc is a function of the math module: its method (o for METH_O,
+// fast for METH_FASTCALL) and how it computes.
+type aotMathFunc struct {
+	flags int
+	o     methO
+	fast  methFastcall
+	how   int
+	f1    math_func
+	f2    func(x, y float64) float64
+	test  func(float64) bool
+}
+
+var aotMathTable [aotNumMath]aotMathFunc
+
+func init() {
+	o := func(m methO, how int, f1 math_func) aotMathFunc {
+		return aotMathFunc{flags: METH_O, o: m, how: how, f1: f1}
+	}
+	fast := func(m methFastcall, how int) aotMathFunc {
+		return aotMathFunc{flags: METH_FASTCALL, fast: m, how: how}
+	}
+	t := &aotMathTable
+	t[AOTMathSqrt] = o(math_sqrt, aotMath1, math_func_of(libm_sqrt))
+	t[AOTMathAcos] = o(math_acos, aotMath1, math_func_of(libm_acos))
+	t[AOTMathAcosh] = o(math_acosh, aotMath1, math_func_of(libm_acosh))
+	t[AOTMathAsin] = o(math_asin, aotMath1, math_func_of(libm_asin))
+	t[AOTMathAsinh] = o(math_asinh, aotMath1, math_func_of(libm_asinh))
+	t[AOTMathAtan] = o(math_atan, aotMath1, math_func_of(libm_atan))
+	t[AOTMathAtan2] = fast(math_atan2, aotMath2)
+	t[AOTMathAtan2].f2 = libm_atan2
+	t[AOTMathAtanh] = o(math_atanh, aotMath1, math_func_of(libm_atanh))
+	t[AOTMathCbrt] = o(math_cbrt, aotMath1, math_func_of(libm_cbrt))
+	t[AOTMathCeil] = o(math_ceil, aotMathCeil, nil)
+	t[AOTMathCopysign] = fast(math_copysign, aotMath2)
+	t[AOTMathCopysign].f2 = math.Copysign
+	t[AOTMathCos] = o(math_cos, aotMath1, math_cos_cached)
+	t[AOTMathCosh] = o(math_cosh, aotMath1, math_func_of(libm_cosh))
+	t[AOTMathErf] = o(math_erf, aotMath1a, math_func_of(libm_erf))
+	t[AOTMathErfc] = o(math_erfc, aotMath1a, math_func_of(libm_erfc))
+	t[AOTMathExp] = o(math_exp, aotMath1, math_func_of(libm_exp))
+	t[AOTMathExp2] = o(math_exp2, aotMath1, math_func_of(libm_exp2))
+	t[AOTMathExpm1] = o(math_expm1, aotMath1, math_func_of(libm_expm1))
+	t[AOTMathFabs] = o(math_fabs, aotMath1, math_func_of(math.Abs))
+	t[AOTMathFloor] = o(math_floor, aotMathFloor, nil)
+	t[AOTMathFmod] = fast(math_fmod, aotMathFmod)
+	t[AOTMathIsfinite] = o(math_isfinite, aotMathTest, nil)
+	t[AOTMathIsfinite].test = isfinite
+	t[AOTMathIsinf] = o(math_isinf, aotMathTest, nil)
+	t[AOTMathIsinf].test = func(x float64) bool { return math.IsInf(x, 0) }
+	t[AOTMathIsnan] = o(math_isnan, aotMathTest, nil)
+	t[AOTMathIsnan].test = math.IsNaN
+	t[AOTMathLog] = fast(math_log, aotMathLog1)
+	t[AOTMathLog].f1 = m_log
+	t[AOTMathLog10] = o(math_log10, aotMathLog1, m_log10)
+	t[AOTMathLog1p] = o(math_log1p, aotMath1, math_func_of(m_log1p))
+	t[AOTMathLog2] = o(math_log2, aotMathLog1, m_log2)
+	t[AOTMathPow] = fast(math_pow, aotMathPow)
+	t[AOTMathSin] = o(math_sin, aotMath1, math_sin_cached)
+	t[AOTMathSinh] = o(math_sinh, aotMath1, math_func_of(libm_sinh))
+	t[AOTMathTan] = o(math_tan, aotMath1, math_func_of(libm_tan))
+	t[AOTMathTanh] = o(math_tanh, aotMath1, math_func_of(libm_tanh))
+}
+
+// AOTIsMath reports whether v is the builtin function m of the math module.
+func AOTIsMath(v Value, m AOTMath) bool {
+	if v.O == nil || v.O.ObType != &PyCFunction_Type || m == 0 || m >= aotNumMath {
+		return false
+	}
+	ml := cast[PyCFunctionObject](v.O).mMl
+	e := &aotMathTable[m]
+	if ml.MlFlags != e.flags {
+		return false
+	}
+	if e.flags == METH_O {
+		meth, ok := ml.MlMeth.(methO)
+		return ok && isFunc(meth, e.o)
+	}
+	meth, ok := ml.MlMeth.(methFastcall)
+	return ok && isFunc(meth, e.fast)
+}
+
+// aotMathHit is AOTHitO or AOTHitFast for the CALL at pc of frame of the
+// math function e.
+func aotMathHit(ts *ThreadState, frame *AOTFrame, pc int, e *aotMathFunc) bool {
+	if e.flags == METH_O {
+		return AOTHitO(ts, frame, pc)
+	}
+	return AOTHitFast(frame, pc)
+}
+
+// AOTMath1 is m(x) for compiled code, of a math function of one float
+// argument and a float result, called where the CALL at pc of frame calls
+// it (AOTIsMath) with x, the double of its argument (PyFloat_AsDouble):
+// the checks of math_1 or math_1a, or loghelper's of a float, on libm.go's
+// function, without the boxing. ok is false where the call is not the cache
+// hit (AOTHitO, AOTHitFast) and where the math module raises: the
+// interpreter then makes the call.
+func AOTMath1(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (float64, bool) {
+	e := &aotMathTable[m]
+	if !aotMathHit(ts, frame, pc, e) {
+		return 0, false
+	}
+	switch e.how {
+	case aotMath1, aotMathLog1:
+		return math_1_value(ts, x, e.f1)
+	case aotMath1a:
+		return math_1a_value(ts, x, e.f1)
+	}
+	return 0, false
+}
+
+// AOTMathLogInt is AOTMath1 for log, log2 and log10 of an int i (a bool as
+// 0 or 1): loghelper's path of an int, which raises for one that is not
+// positive and otherwise computes the function of its double.
+func AOTMathLogInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, i int64) (float64, bool) {
+	e := &aotMathTable[m]
+	if e.how != aotMathLog1 || !aotMathHit(ts, frame, pc, e) || i <= 0 {
+		return 0, false
+	}
+	return e.f1(ts, float64(i)), true
+}
+
+// AOTMath2 is AOTMath1 for atan2, copysign, fmod and pow of the doubles x
+// and y: math_2, math_fmod_impl and math_pow_impl.
+func AOTMath2(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x, y float64) (float64, bool) {
+	e := &aotMathTable[m]
+	if !aotMathHit(ts, frame, pc, e) {
+		return 0, false
+	}
+	switch e.how {
+	case aotMath2:
+		return math_2_value(ts, x, y, e.f2)
+	case aotMathFmod:
+		return math_fmod_value(ts, x, y)
+	case aotMathPow:
+		return math_pow_value(ts, x, y)
+	}
+	return 0, false
+}
+
+// AOTMathTest is AOTMath1 for isfinite, isinf and isnan, which do not raise.
+func AOTMathTest(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (r, ok bool) {
+	e := &aotMathTable[m]
+	if e.how != aotMathTest || !aotMathHit(ts, frame, pc, e) {
+		return false, false
+	}
+	return e.test(x), true
+}
+
+// AOTMathToInt is AOTMath1 for floor and ceil of a float x: the int of
+// PyLong_FromDouble's cheap way out of floor(x) or ceil(x); ok is false
+// otherwise (a NaN, an infinity, or an int that the interpreter makes
+// through a big int).
+func AOTMathToInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (int64, bool) {
+	e := &aotMathTable[m]
+	if !aotMathHit(ts, frame, pc, e) {
+		return 0, false
+	}
+	switch e.how {
+	case aotMathFloor:
+		return longFromDoubleSmall(math.Floor(x))
+	case aotMathCeil:
+		return longFromDoubleSmall(math.Ceil(x))
+	}
+	return 0, false
+}
+
+// AOTMathOfInt reports whether compiled code may compute floor or ceil
+// of an int or a bool, the int itself: the call is the cache hit, and the
+// call of int.__floor__ or int.__ceil__ that math_floor and math_ceil make
+// (_PyObject_MaybeCallSpecialNoArgs, whose method descriptor counts the C
+// recursion) does not raise RecursionError.
+func AOTMathOfInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath) bool {
+	e := &aotMathTable[m]
+	return (e.how == aotMathFloor || e.how == aotMathCeil) && aotMathHit(ts, frame, pc, e) && AOTCompareRoom(ts)
+}
+
+// AOTCodeKey is the key of a code object among those of its module:
+// co_qualname and co_firstlineno.
+type AOTCodeKey struct {
+	Qualname    string
+	Firstlineno int
+}
+
+// AOTModuleHashes compiles src, the source of the module file filename,
+// with orochi's compiler, as the import system compiles a module's source,
+// and returns AOTCodeHash of each code object of the module's functions,
+// at any depth, that the hash covers, by its key: what orochi-compile
+// gives the generator (internal/aot.Generate), which does not import the
+// VM. ts is the thread state of an initialized interpreter, which holds
+// the GIL. The error is the exception of the compiler.
+func AOTModuleHashes(ts *ThreadState, src []byte, filename string) (map[AOTCodeKey][32]byte, error) {
+	co := Py_CompileStringExFlags(ts, src, filename, Py_file_input, nil, -1)
+	if co.IsNULL() {
+		err := fmt.Errorf("orochi: compiling %s: %s", filename, formatExceptionForPanic(ts))
+		PyErr_Clear(ts)
+		return nil, err
+	}
+	hashes := make(map[AOTCodeKey][32]byte)
+	var walk func(code *PyCodeObject)
+	walk = func(code *PyCodeObject) {
+		for _, c := range code.coConsts.ObItem {
+			if !PyCode_Check(c) {
+				continue
+			}
+			fc := asCode(c)
+			if hash, ok := AOTCodeHash(fc); ok {
+				hashes[AOTCodeKey{fc.coQualname.goString(), fc.coFirstlineno}] = hash
+			}
+			walk(fc)
+		}
+	}
+	walk(asCode(co))
+	return hashes, nil
 }

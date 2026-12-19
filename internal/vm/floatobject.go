@@ -529,6 +529,12 @@ func float_rem(ts *ThreadState, v, w Value) Value {
 			"division by zero")
 		return NULL
 	}
+	return PyFloat_FromDouble(float_rem_value(vx, wx))
+}
+
+// float_rem_value is float_rem of two doubles, without the boxing; wx is
+// not zero. orochi: compiled code (aot.go) calls it too.
+func float_rem_value(vx, wx float64) float64 {
 	mod := libm_fmod(vx, wx)
 	if mod != 0 {
 		// ensure the remainder has the same sign as the denominator
@@ -541,7 +547,7 @@ func float_rem(ts *ThreadState, v, w Value) Value {
 		// same sign as the denominator.
 		mod = math.Copysign(0.0, wx)
 	}
-	return PyFloat_FromDouble(mod)
+	return mod
 }
 
 // _float_div_mod returns the floor quotient and the remainder of vx and wx.
@@ -620,8 +626,6 @@ func DOUBLE_IS_ODD_INTEGER(x float64) bool { return libm_fmod(math.Abs(x), 2.0) 
 
 // float_pow is pow(float, float).
 func float_pow(ts *ThreadState, v, w, z Value) Value {
-	negate_result := false
-
 	if !Is(z, Py_None) {
 		PyErr_SetString(ts, PyExc_TypeError, "pow() 3rd argument not "+
 			"allowed unless all arguments are integers")
@@ -637,18 +641,54 @@ func float_pow(ts *ThreadState, v, w, z Value) Value {
 		return r
 	}
 
+	ix, end, errno := float_pow_value(iv, iw)
+	switch end {
+	case floatPowComplex:
+		// Negative numbers raised to fractional powers become complex.
+		return complex_pow(ts, v, w, z)
+	case floatPowZeroNegative:
+		PyErr_SetString(ts, PyExc_ZeroDivisionError,
+			"zero to a negative power")
+		return NULL
+	case floatPowErrno:
+		// We don't expect any errno value other than ERANGE, but the
+		// range of libm bugs appears unbounded.
+		exc := PyExc_ValueError
+		if errno == ERANGE {
+			exc = PyExc_OverflowError
+		}
+		return PyErr_SetFromErrno(ts, exc, errno)
+	}
+	return PyFloat_FromDouble(ix)
+}
+
+// How float_pow_value ends: with its result, or where float_pow returns a
+// complex or raises.
+const (
+	floatPowResult       = iota
+	floatPowComplex      // a negative base and a finite exponent that is not an integer
+	floatPowZeroNegative // ZeroDivisionError: zero to a negative power
+	floatPowErrno        // libm's pow set errno (ERANGE: OverflowError)
+)
+
+// float_pow_value is float_pow of two doubles, without the boxing: the
+// result when end is floatPowResult, and the errno of floatPowErrno.
+// orochi: compiled code (aot.go) calls it too.
+func float_pow_value(iv, iw float64) (ix float64, end int, errno int) {
+	negate_result := false
+
 	// Sort out special cases here instead of relying on pow()
 	if iw == 0 { // v**0 is 1, even 0**0
-		return PyFloat_FromDouble(1.0)
+		return 1.0, floatPowResult, 0
 	}
 	if math.IsNaN(iv) { // nan**w = nan, unless w == 0
-		return PyFloat_FromDouble(iv)
+		return iv, floatPowResult, 0
 	}
 	if math.IsNaN(iw) { // v**nan = nan, unless v == 1; 1**nan = 1
 		if iv == 1.0 {
-			return PyFloat_FromDouble(1.0)
+			return 1.0, floatPowResult, 0
 		}
-		return PyFloat_FromDouble(iw)
+		return iw, floatPowResult, 0
 	}
 	if math.IsInf(iw, 0) {
 		// v**inf is: 0.0 if abs(v) < 1; 1.0 if abs(v) == 1; inf if
@@ -658,11 +698,11 @@ func float_pow(ts *ThreadState, v, w, z Value) Value {
 		//     abs(v) > 1 (including case where v infinite)
 		iv = math.Abs(iv)
 		if iv == 1.0 {
-			return PyFloat_FromDouble(1.0)
+			return 1.0, floatPowResult, 0
 		} else if (iw > 0.0) == (iv > 1.0) {
-			return PyFloat_FromDouble(math.Abs(iw)) // return inf
+			return math.Abs(iw), floatPowResult, 0 // return inf
 		} else {
-			return PyFloat_FromDouble(0.0)
+			return 0.0, floatPowResult, 0
 		}
 	}
 	if math.IsInf(iv, 0) {
@@ -672,28 +712,26 @@ func float_pow(ts *ThreadState, v, w, z Value) Value {
 		iw_is_odd := DOUBLE_IS_ODD_INTEGER(iw)
 		if iw > 0.0 {
 			if iw_is_odd {
-				return PyFloat_FromDouble(iv)
+				return iv, floatPowResult, 0
 			}
-			return PyFloat_FromDouble(math.Abs(iv))
+			return math.Abs(iv), floatPowResult, 0
 		}
 		if iw_is_odd {
-			return PyFloat_FromDouble(math.Copysign(0.0, iv))
+			return math.Copysign(0.0, iv), floatPowResult, 0
 		}
-		return PyFloat_FromDouble(0.0)
+		return 0.0, floatPowResult, 0
 	}
 	if iv == 0.0 { // 0**w is: 0 for w positive, 1 for w zero (already
 		// dealt with above), and an error if w is negative.
 		iw_is_odd := DOUBLE_IS_ODD_INTEGER(iw)
 		if iw < 0.0 {
-			PyErr_SetString(ts, PyExc_ZeroDivisionError,
-				"zero to a negative power")
-			return NULL
+			return 0, floatPowZeroNegative, 0
 		}
 		// use correct sign if iw is odd
 		if iw_is_odd {
-			return PyFloat_FromDouble(iv)
+			return iv, floatPowResult, 0
 		}
-		return PyFloat_FromDouble(0.0)
+		return 0.0, floatPowResult, 0
 	}
 
 	if iv < 0.0 {
@@ -701,7 +739,7 @@ func float_pow(ts *ThreadState, v, w, z Value) Value {
 		// we have to figure it out ourselves.
 		if iw != math.Floor(iw) {
 			// Negative numbers raised to fractional powers become complex.
-			return complex_pow(ts, v, w, z)
+			return 0, floatPowComplex, 0
 		}
 		// iw is an exact integer, albeit perhaps a very large one.
 		// Replace iv by its absolute value and remember to negate the pow
@@ -720,31 +758,25 @@ func float_pow(ts *ThreadState, v, w, z Value) Value {
 		// set EDOM on pow(-1, large_int) if the int doesn't happen to be
 		// representable in a *C* integer. That's a bug.
 		if negate_result {
-			return PyFloat_FromDouble(-1.0)
+			return -1.0, floatPowResult, 0
 		}
-		return PyFloat_FromDouble(1.0)
+		return 1.0, floatPowResult, 0
 	}
 
 	// Now iv and iw are finite, iw is nonzero, and iv is positive and not
 	// equal to 1.0. We finally allow the platform pow to step in and do
 	// the rest.
-	errno := 0
-	ix := libm_pow(iv, iw)
+	errno = 0
+	ix = libm_pow(iv, iw)
 	errno = _Py_ADJUST_ERANGE1(errno, ix)
 	if negate_result {
 		ix = -ix
 	}
 
 	if errno != 0 {
-		// We don't expect any errno value other than ERANGE, but the
-		// range of libm bugs appears unbounded.
-		exc := PyExc_ValueError
-		if errno == ERANGE {
-			exc = PyExc_OverflowError
-		}
-		return PyErr_SetFromErrno(ts, exc, errno)
+		return ix, floatPowErrno, errno
 	}
-	return PyFloat_FromDouble(ix)
+	return ix, floatPowResult, 0
 }
 
 // float_neg is -float.
@@ -799,13 +831,23 @@ func float___ceil__(ts *ThreadState, self Value) Value {
 	return PyLong_FromDouble(ts, math.Ceil(x))
 }
 
+// longFromDoubleSmall is the cheap way out of PyLong_FromDouble: the C long
+// of dval, truncated, when -2**63 < dval < 2**63. orochi: compiled code
+// (aot.go) calls it too.
+func longFromDoubleSmall(dval float64) (int64, bool) {
+	const int_max = 9223372036854775808.0 // (unsigned long)LONG_MAX + 1
+	if -int_max < dval && dval < int_max {
+		return int64(dval), true
+	}
+	return 0, false
+}
+
 // PyLong_FromDouble returns int(dval), or raises for an infinity or NaN.
 // orochi: Objects/longobject.c's; here until longobject.go has it.
 func PyLong_FromDouble(ts *ThreadState, dval float64) Value {
 	// Try to get out cheap if this fits in a long.
-	const int_max = 9223372036854775808.0 // (unsigned long)LONG_MAX + 1
-	if -int_max < dval && dval < int_max {
-		return PyLong_FromLong(int64(dval))
+	if v, ok := longFromDoubleSmall(dval); ok {
+		return PyLong_FromLong(v)
 	}
 	if math.IsInf(dval, 0) {
 		PyErr_SetString(ts, PyExc_OverflowError,

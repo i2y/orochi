@@ -959,6 +959,14 @@ func math_lcm_impl(ts *ThreadState, module Value, args []Value, args_length int)
  * true (1), but may return false (0) without setting up an exception.
  */
 
+// is_error_value reports whether is_error returns true (1) for the result x
+// and the nonzero errno, without its exception. orochi: compiled code
+// (aot.go) checks the results of libm through the cores below, which read
+// it.
+func is_error_value(errno int, x float64) bool {
+	return errno != ERANGE || math.Abs(x) >= 1.5
+}
+
 func is_error(ts *ThreadState, x float64, raise_edom int) int {
 	result := 1 /* presumption of guilt */
 	if ts.errno == EDOM {
@@ -1028,17 +1036,39 @@ func is_error(ts *ThreadState, x float64, raise_edom int) int {
    care about right now.
 */
 
+// math_1_value is the computation and the checks of math_1 on the double
+// x, without the boxing: the result, and whether math_1 returns it. Where
+// ok is false math_1 raises, from x, the result and ts.errno. orochi:
+// compiled code (aot.go) calls it too.
+func math_1_value(ts *ThreadState, x float64, func_ math_func) (r float64, ok bool) {
+	ts.errno = 0
+	r = func_(ts, x)
+	if math.IsNaN(r) && !math.IsNaN(x) {
+		return r, false
+	}
+	if math.IsInf(r, 0) && isfinite(x) {
+		return r, false
+	}
+	if isfinite(r) && ts.errno != 0 && is_error_value(ts.errno, r) {
+		return r, false
+	}
+	return r, true
+}
+
 // math_1 calls func_ on arg as a double. err_msg, a format with one %s
 // for repr(x), is the message of the ValueError of a domain error ("" is
 // C's NULL: "math domain error").
 func math_1(ts *ThreadState, arg Value, func_ math_func, can_overflow int, err_msg string) Value {
 	var x, r float64
+	var ok bool
 	x = PyFloat_AsDouble(ts, arg)
 	if x == -1.0 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	ts.errno = 0
-	r = func_(ts, x)
+	r, ok = math_1_value(ts, x, func_)
+	if ok {
+		return PyFloat_FromDouble(r)
+	}
 	if math.IsNaN(r) && !math.IsNaN(x) {
 		goto domain_err /* domain error */
 	}
@@ -1051,12 +1081,9 @@ func math_1(ts *ThreadState, arg Value, func_ math_func, can_overflow int, err_m
 		}
 		return NULL
 	}
-	if isfinite(r) && ts.errno != 0 && is_error(ts, r, 1) != 0 {
-		/* this branch unnecessary on most platforms */
-		return NULL
-	}
-
-	return PyFloat_FromDouble(r)
+	/* this branch unnecessary on most platforms */
+	is_error(ts, r, 1)
+	return NULL
 
 domain_err:
 	if err_msg != "" {
@@ -1074,6 +1101,13 @@ domain_err:
    set errno properly (that is, errno = EDOM for invalid or divide-by-zero,
    errno = ERANGE for overflow). */
 
+// math_1a_value is math_1_value for math_1a.
+func math_1a_value(ts *ThreadState, x float64, func_ math_func) (r float64, ok bool) {
+	ts.errno = 0
+	r = func_(ts, x)
+	return r, ts.errno == 0 || !is_error_value(ts.errno, r)
+}
+
 // math_1a calls func_ on arg as a double; err_msg is as for math_1.
 func math_1a(ts *ThreadState, arg Value, func_ math_func, err_msg string) Value {
 	var x, r float64
@@ -1081,13 +1115,13 @@ func math_1a(ts *ThreadState, arg Value, func_ math_func, err_msg string) Value 
 	if x == -1.0 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	ts.errno = 0
-	r = func_(ts, x)
+	r, ok := math_1a_value(ts, x, func_)
 	raise_edom := 1
 	if err_msg != "" {
 		raise_edom = 0
 	}
-	if ts.errno != 0 && is_error(ts, r, raise_edom) != 0 {
+	if !ok {
+		is_error(ts, r, raise_edom)
 		if err_msg != "" && ts.errno == EDOM {
 			/* exception is not set by is_error() */
 			buf, ok := PyOS_double_to_string(ts, x, 'r', 0, Py_DTSF_ADD_DOT_0, nil)
@@ -1130,7 +1164,7 @@ func math_1a(ts *ThreadState, arg Value, func_ math_func, err_msg string) Value 
 // math_2 calls func_ on the two arguments as doubles.
 func math_2(ts *ThreadState, args []Value, func_ func(x, y float64) float64, funcname string) Value {
 	nargs := len(args)
-	var x, y, r float64
+	var x, y float64
 	if !_PyArg_CheckPositional(ts, funcname, nargs, 2, 2) {
 		return NULL
 	}
@@ -1142,6 +1176,17 @@ func math_2(ts *ThreadState, args []Value, func_ func(x, y float64) float64, fun
 	if y == -1.0 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
+	r, ok := math_2_value(ts, x, y, func_)
+	if !ok {
+		is_error(ts, r, 1)
+		return NULL
+	} else {
+		return PyFloat_FromDouble(r)
+	}
+}
+
+// math_2_value is math_1_value for math_2.
+func math_2_value(ts *ThreadState, x, y float64, func_ func(x, y float64) float64) (r float64, ok bool) {
 	ts.errno = 0
 	r = func_(x, y)
 	if math.IsNaN(r) {
@@ -1157,11 +1202,7 @@ func math_2(ts *ThreadState, args []Value, func_ func(x, y float64) float64, fun
 			ts.errno = 0
 		}
 	}
-	if ts.errno != 0 && is_error(ts, r, 1) != 0 {
-		return NULL
-	} else {
-		return PyFloat_FromDouble(r)
-	}
+	return r, ts.errno == 0 || !is_error_value(ts.errno, r)
 }
 
 // The functions that the macros FUNC1, FUNC1D, FUNC1A, FUNC1AD and FUNC2
@@ -2749,10 +2790,20 @@ x % y may differ.
 [clinic start generated code]*/
 
 func math_fmod_impl(ts *ThreadState, module Value, x, y float64) Value {
-	var r float64
+	r, ok := math_fmod_value(ts, x, y)
+	if !ok {
+		is_error(ts, r, 1)
+		return NULL
+	} else {
+		return PyFloat_FromDouble(r)
+	}
+}
+
+// math_fmod_value is math_1_value for math_fmod_impl.
+func math_fmod_value(ts *ThreadState, x, y float64) (r float64, ok bool) {
 	/* fmod(x, +/-Inf) returns x for finite x. */
 	if math.IsInf(y, 0) && isfinite(x) {
-		return PyFloat_FromDouble(x)
+		return x, true
 	}
 	ts.errno = 0
 	r = libm_fmod(x, y)
@@ -2763,11 +2814,7 @@ func math_fmod_impl(ts *ThreadState, module Value, x, y float64) Value {
 			ts.errno = 0
 		}
 	}
-	if ts.errno != 0 && is_error(ts, r, 1) != 0 {
-		return NULL
-	} else {
-		return PyFloat_FromDouble(r)
-	}
+	return r, ts.errno == 0 || !is_error_value(ts.errno, r)
 }
 
 /*
@@ -3391,7 +3438,17 @@ Return x**y (x to the power of y).
 [clinic start generated code]*/
 
 func math_pow_impl(ts *ThreadState, module Value, x, y float64) Value {
-	var r float64
+	r, ok := math_pow_value(ts, x, y)
+	if !ok {
+		is_error(ts, r, 1)
+		return NULL
+	} else {
+		return PyFloat_FromDouble(r)
+	}
+}
+
+// math_pow_value is math_1_value for math_pow_impl.
+func math_pow_value(ts *ThreadState, x, y float64) (r float64, ok bool) {
 	var odd_y bool
 
 	/* deal directly with IEEE specials, to cope with problems on various
@@ -3463,11 +3520,7 @@ func math_pow_impl(ts *ThreadState, module Value, x, y float64) Value {
 		}
 	}
 
-	if ts.errno != 0 && is_error(ts, r, 1) != 0 {
-		return NULL
-	} else {
-		return PyFloat_FromDouble(r)
-	}
+	return r, ts.errno == 0 || !is_error_value(ts.errno, r)
 }
 
 // degToRad and radToDeg are the conversion factors, rounded as C rounds

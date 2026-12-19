@@ -1,0 +1,208 @@
+package gentest_test
+
+// The runs of the tests: each test runs a program twice, with the corpus in
+// a directory gen, where the code objects of its modules bind to the
+// generated Go (package compiled, whose functions have the paths
+// gen/<module>.py), and in a directory geni, where they do not, and
+// compares what the two print.
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/aot/gentest"
+	"github.com/i2y/orochi/internal/aot/gentest/compiled"
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// TestMain fixes the hash secret, as the tests of internal/vm do, and
+// gives the programs the standard library.
+func TestMain(m *testing.M) {
+	os.Setenv("PYTHONHASHSEED", "0")
+	lib, err := filepath.Abs(gentest.LibDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	os.Setenv("PYTHONPATH", lib)
+	os.Exit(m.Run())
+}
+
+// funcIndex returns the index of the compiled function module.qualname in
+// the counts.
+func funcIndex(name string) int {
+	for i, n := range compiled.Names() {
+		if n == name {
+			return i
+		}
+	}
+	panic("gentest: no compiled function " + name)
+}
+
+// The functions of aotmod, the module of the hand-written kernels of
+// internal/vm/aot_test.go.
+var (
+	aotFibIdx   = funcIndex("aotmod.fib")
+	aotFloopIdx = funcIndex("aotmod.floop")
+	aotIdivIdx  = funcIndex("aotmod.idiv")
+	aotHypIdx   = funcIndex("aotmod.hyp")
+	aotIaddIdx  = funcIndex("aotmod.iadd")
+	aotIdiv1Idx = funcIndex("aotmod.idiv1")
+	aotIdiv2Idx = funcIndex("aotmod.idiv2")
+	aotRecIdx   = funcIndex("aotmod.rec")
+)
+
+// counts are the counts of a run, by function, and the stops by function
+// and instruction.
+type counts struct {
+	entries, stops, unwinds []int64
+	stopsAt, aftersAt       [][]int64
+}
+
+func snapshot() counts {
+	s := compiled.Snapshot()
+	n := len(s)
+	c := counts{make([]int64, n), make([]int64, n), make([]int64, n), make([][]int64, n), make([][]int64, n)}
+	for i, x := range s {
+		c.entries[i], c.stops[i], c.unwinds[i] = x.Entries, x.Stops, x.Unwinds
+		c.stopsAt[i], c.aftersAt[i] = x.StopsAt, x.AftersAt
+	}
+	return c
+}
+
+// zero reports whether no compiled code ran.
+func (c counts) zero() bool {
+	for i := range c.entries {
+		if c.entries[i] != 0 || c.stops[i] != 0 || c.unwinds[i] != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// String shows the counts of the functions whose compiled code ran.
+func (c counts) String() string {
+	var b strings.Builder
+	names := compiled.Names()
+	for i := range c.entries {
+		if c.entries[i] != 0 || c.stops[i] != 0 || c.unwinds[i] != 0 {
+			fmt.Fprintf(&b, "%s: %d entries, %d stops, %d unwinds; ", names[i], c.entries[i], c.stops[i], c.unwinds[i])
+		}
+	}
+	if b.Len() == 0 {
+		return "no compiled code ran"
+	}
+	return b.String()
+}
+
+// testDirs writes the modules of the corpus to the directories gen, whose
+// code objects bind, and geni, whose code objects do not.
+func testDirs(t testing.TB) (compiledDir, interpretedDir string) {
+	t.Helper()
+	mods, err := gentest.Corpus(gentest.RootDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, d := range []string{"gen", "geni"} {
+		dir := filepath.Join(root, d)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range mods {
+			if err := os.WriteFile(filepath.Join(dir, m.Name+".py"), m.Src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return filepath.Join(root, "gen"), filepath.Join(root, "geni")
+}
+
+// runIn runs prog in-process, as `orochi -P -s -B -c` runs a program,
+// with dir first on sys.path and aotmod imported, and returns its standard
+// output, its standard error and its exit status, with dir written <dir>.
+func runIn(dir, prog string) string {
+	src := "import sys\nsys.path.insert(0, " + strconv.Quote(dir) + ")\nimport aotmod\n" + prog
+	var stdout, stderr bytes.Buffer
+	status := vm.Py_BytesMain([]string{"orochi", "-P", "-s", "-B", "-c", src}, strings.NewReader(""), &stdout, &stderr)
+	if runtime.GOOS != "windows" {
+		status &= 0xff
+	}
+	out := stdout.String() + "-- stderr\n" + stderr.String() + "-- exit status " + strconv.Itoa(status) + "\n"
+	return strings.ReplaceAll(out, dir, "<dir>")
+}
+
+// kernelCompare runs prog with the interpreted corpus and with the compiled
+// one, fails the test when the two print anything different, when compiled
+// code ran for the interpreted corpus or when the program failed, and
+// returns the output and the counts of the compiled run.
+func kernelCompare(t *testing.T, prog string) (string, counts) {
+	t.Helper()
+	compiledDir, interpretedDir := testDirs(t)
+	compiled.Reset()
+	want := runIn(interpretedDir, prog)
+	if c := snapshot(); !c.zero() {
+		t.Errorf("compiled code ran for the interpreted corpus: %v", c)
+	}
+	compiled.Reset()
+	got := runIn(compiledDir, prog)
+	c := snapshot()
+	if got != want {
+		t.Errorf("the compiled corpus's run differs from the interpreted one's:\n%s", outputDiff(got, want))
+	}
+	if !strings.Contains(want, "-- exit status 0\n") {
+		t.Errorf("the program failed:\n%s", want)
+	}
+	return got, c
+}
+
+// outputDiff shows the first lines where got and want differ.
+func outputDiff(got, want string) string {
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	var b strings.Builder
+	shown := 0
+	for i := 0; i < len(g) || i < len(w); i++ {
+		var gl, wl string
+		if i < len(g) {
+			gl = g[i]
+		}
+		if i < len(w) {
+			wl = w[i]
+		}
+		if gl == wl {
+			continue
+		}
+		fmt.Fprintf(&b, "line %d:\n  compiled:    %s\n  interpreted: %s\n", i+1, gl, wl)
+		if shown++; shown == 10 {
+			b.WriteString("...\n")
+			break
+		}
+	}
+	return b.String()
+}
+
+// aotCheckRan fails the test unless the compiled code of each of funcs ran.
+func aotCheckRan(t *testing.T, c counts, funcs ...int) {
+	t.Helper()
+	for _, i := range funcs {
+		if c.entries[i] == 0 {
+			t.Errorf("the compiled code of %s did not run: %v", compiled.Names()[i], c)
+		}
+	}
+}
+
+// aotCheckOutput fails the test unless out has each of lines.
+func aotCheckOutput(t *testing.T, out string, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		if !strings.Contains(out, line) {
+			t.Errorf("the output has no %q:\n%s", line, out)
+		}
+	}
+}
