@@ -733,8 +733,12 @@ orochi stays on Python 3.14 for now. The work ahead, roughly in order:
   but each takes milliseconds to start.
 - **Platforms.** Running the test suites on Windows, and adding Windows and
   linux/arm64 to continuous integration.
-- **Python 3.15.** orochi moves to CPython 3.15 once code that targets it is
-  common.
+- **Python 3.15.** After compiled functions, orochi moves to CPython 3.15.
+  orochi follows the two latest versions of CPython, with a release line for
+  each: the main line follows the latest, and the line of the version before
+  it gets releases that fix crashes, wrong results and security problems.
+  3.14 stays such a line until CPython 3.16 comes out (planned for October
+  2027). The version of orochi in a `go.mod` picks the version of Python.
 
 <!-- --8<-- [end:roadmap] -->
 
