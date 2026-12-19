@@ -34,6 +34,11 @@ package vm
 //     CALL_PY_AOT counts one back around the compiled call, and a call from
 //     Go (_PyFunction_Vectorcall) does not count the frame that the
 //     interpreter would.
+//   - At the first run of the CALL of a builtin, whose cache is empty, it
+//     fills the cache with the interpreter's own code, as the interpreter's
+//     run does, where the interpreter's generic call there and the cache
+//     hit agree (aotFillNativeCall); then it computes the call as at the
+//     hit.
 
 import (
 	"crypto/sha256"
@@ -42,6 +47,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -762,7 +768,8 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 // The cache hits of the CALL of a builtin function. Where the instruction
 // has not run, or its cache is of another kind, the interpreter makes the
 // generic call, which counts the C recursion and raises at one less than
-// the hit; compiled code stops there, and the interpreter makes the call.
+// the hit; compiled code stops there, and the interpreter makes the call,
+// except at the first run of the instruction (aotFillNativeCall).
 
 // AOTHitO reports whether the CALL at pc of frame is CALL_BUILTIN_O's cache
 // hit (callNativeRun), which calls the function itself: its cache, and a C
@@ -773,8 +780,9 @@ func AOTHitO(ts *ThreadState, frame *AOTFrame, pc int) bool {
 }
 
 // AOTCacheO is the cache condition of AOTHitO alone: the CALL at pc of
-// frame is CALL_BUILTIN_O (generated code stops with StopCallCache where
-// it does not hold).
+// frame is CALL_BUILTIN_O (where it does not hold, generated code fills
+// the cache of a CALL that has not run, AOTFillO, and stops with
+// StopCallCache where the cache is still not the hit).
 func AOTCacheO(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
 	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinO
@@ -806,6 +814,123 @@ func AOTHitFastKw(frame *AOTFrame, pc int) bool {
 // comparisons of a bool or None, the one of min and max, and those of
 // float_richcompare that compare two ints.
 func AOTCompareRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 2 }
+
+// The first run of the CALL of a builtin function. The driver's CALL whose
+// cache is empty fills the cache (fillEmptyCallSite: for a builtin
+// function, fillNativeCallCache, which classifies the call, rewrites the
+// instruction to OpCallNative and proves the new guard on this call by a
+// dry run) and then makes this one call on its generic path; the runs
+// after it are the cache hit. Compiled code that meets the instruction
+// with its cache empty fills it with the same code on the same registers,
+// and then computes the call as it does at the hit (AOTMath1, ...). The
+// generic call and the hit agree for the calls of compiled code (math
+// functions of aotMathTable, abs, min and max, on ints, floats and bools):
+//
+//   - They call the same function on the same arguments (the driver's
+//     METH_O and METH_FASTCALL paths call MlMeth, as callNativeRun does;
+//     min and max go through PyObject_Vectorcall to cfunction_vectorcall,
+//     whose callMethodDefClass calls MlMeth with no keywords, as
+//     callNativeFast does). On an int, a float or a bool these run no
+//     Python code, and their result does not depend on the C recursion
+//     count; _Py_CheckFunctionResult, which the generic path always calls
+//     and the hit for a NULL result or a set exception, changes a result
+//     only in those cases.
+//   - The generic call counts the C recursion (_Py_EnterRecursiveCallTstate)
+//     n times, one inside the other: once in the driver or in
+//     callMethodDefClass, once more in min and max (PyObject_RichCompare)
+//     and in floor and ceil of an int or a bool (int.__floor__, a method
+//     descriptor's call). It raises RecursionError where the interpreter's
+//     count is n or less; the hit raises at a smaller count, or never.
+//     Compiled code fills the cache only where AOTFillRoom(ts, n) holds,
+//     and stops before the fill otherwise, so that the interpreter makes
+//     the call, and raises, with the cache as it was. Where it holds, the
+//     dry run's test of the count (CALL_BUILTIN_O's) and the hit's tests of
+//     the room that follow in compiled code hold too.
+//   - The check that ends the call (_CHECK_PERIODIC) is evalBreaker on the
+//     generic path and pendingBreaker at the hit, as in compiled code
+//     (AOTPending): they differ only where the bit of the step budget is
+//     all that is set, which _Py_HandlePending passes over.
+//   - The fill runs no Python code and reads nothing that compiled code
+//     keeps apart from the interpreter's state: the callable, the NULL of
+//     the self slot and the arguments, which compiled code writes to their
+//     registers before it (the dry run reads the callable and the self slot
+//     there), the interpreter's C recursion count (one less than compiled
+//     code's), and the instruction and its cache. So it leaves the
+//     instruction and the cache as the interpreter's first run of the
+//     instruction leaves them, and the runs after it, compiled or
+//     interpreted, are the hits that they would be.
+//
+// Where compiled code stops after the fill (a math domain error, an int
+// past int64), the interpreter runs the instruction as the hit, as after a
+// stop at any later run: with the room above, the hit's guards hold, and
+// it calls the same function on the same arguments, which raises the
+// same exception at the same instruction.
+
+// AOTFillRoom reports whether the interpreter's first run of the CALL of a
+// builtin function, whose generic call counts the C recursion n times, one
+// inside the other, raises no RecursionError now: the interpreter's count,
+// one less than compiled code's, is more than n. Generated code stops with
+// StopCRecursion, before the fill, where it does not hold.
+func AOTFillRoom(ts *ThreadState, n int) bool { return ts.cRecursionRemaining > n+1 }
+
+// aotFillNativeCall fills the empty cache of the CALL at pc of frame as the
+// interpreter's first run of the instruction fills it, for compiled code
+// that calls a builtin function there whose cache hit is kind
+// (cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast or
+// cacheCallNativeBuiltinFastKw), and has written the call's registers. It
+// reports whether the cache now holds kind (with the instruction
+// OpCallNative), where compiled code computes the call as at the hit. Where
+// it reports false, the instruction and its cache are as they were, or as
+// the failed fill of the interpreter's run of the instruction, which
+// follows the stop, leaves them again. See the comment above.
+func aotFillNativeCall(ts *ThreadState, frame *AOTFrame, pc int, kind uint8) bool {
+	code := asCode(frame.fExecutable)
+	in := &code.code[pc]
+	c := &code.coCaches[pc]
+	// The test of the driver's CALL for fillEmptyCallSite. Compiled code
+	// runs the code's own instructions, as the driver does but for an
+	// instruction with events (opMonitoring), which it runs from the
+	// generic array (runsGeneric); that one is not OpCall here.
+	if in.Op != bytecode.OpCall || c.kind != cacheEmpty {
+		return false
+	}
+	regs := frame.localsplus
+	base := int(in.B)
+	if !regs[base+1].IsNULL() {
+		return false
+	}
+	callable := regs[base]
+	args := regs[base+2 : base+2+int(in.C)]
+	// fillEmptyCallSite of a callable that is neither len (of one
+	// argument) nor a Python function is fillNativeCallCache, which fills
+	// the cache with the kind of classifyNativeCall or, when its dry run
+	// fails, leaves the instruction and the cache empty, and then a count
+	// toward giving the site up. The kind is tested first, so that a call
+	// of another kind stops with nothing changed; a fill that fails sets
+	// only what the interpreter's failed fill sets again, and the count is
+	// the interpreter's.
+	if builtinLenCallable(callable) && len(args) == 1 || classifyNativeCall(callable, args) != kind {
+		return false
+	}
+	// The dry run tests the interpreter's count of the C recursion.
+	ts.cRecursionRemaining--
+	filled := fillNativeCallCache(ts, frame, code, pc, regs, callable, args)
+	ts.cRecursionRemaining++
+	return filled && in.Op == bytecode.OpCallNative && c.kind == kind
+}
+
+// AOTFillO is aotFillNativeCall for a call whose hit is CALL_BUILTIN_O
+// (abs): AOTCacheO holds where it reports true.
+func AOTFillO(ts *ThreadState, frame *AOTFrame, pc int) bool {
+	return aotFillNativeCall(ts, frame, pc, cacheCallNativeBuiltinO)
+}
+
+// AOTFillFastKw is aotFillNativeCall for a call whose hit is
+// CALL_BUILTIN_FAST_WITH_KEYWORDS (min, max): AOTHitFastKw holds where it
+// reports true.
+func AOTFillFastKw(ts *ThreadState, frame *AOTFrame, pc int) bool {
+	return aotFillNativeCall(ts, frame, pc, cacheCallNativeBuiltinFastKw)
+}
 
 // AOTCompareFloatInt is the comparison op (Py_LT, ...) of the float x and
 // the int i (float_richcompare, which the interpreter calls for an exact
@@ -997,8 +1122,9 @@ func aotMathHit(ts *ThreadState, frame *AOTFrame, pc int, e *aotMathFunc) bool {
 
 // AOTMathCache is the cache condition of the CALL at pc of frame of the
 // math function m: CALL_BUILTIN_O for a METH_O function, CALL_BUILTIN_FAST
-// for a METH_FASTCALL one (generated code stops with StopCallCache where it
-// does not hold).
+// for a METH_FASTCALL one (where it does not hold, generated code fills
+// the cache of a CALL that has not run, AOTMathFill, and stops with
+// StopCallCache where the cache is still not the hit).
 func AOTMathCache(frame *AOTFrame, pc int, m AOTMath) bool {
 	if m == 0 || m >= aotNumMath {
 		return false
@@ -1007,6 +1133,18 @@ func AOTMathCache(frame *AOTFrame, pc int, m AOTMath) bool {
 		return AOTCacheO(frame, pc)
 	}
 	return AOTHitFast(frame, pc)
+}
+
+// AOTMathFill is aotFillNativeCall for a call of the math function m:
+// AOTMathCache holds where it reports true.
+func AOTMathFill(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath) bool {
+	if m == 0 || m >= aotNumMath {
+		return false
+	}
+	if aotMathTable[m].flags == METH_O {
+		return aotFillNativeCall(ts, frame, pc, cacheCallNativeBuiltinO)
+	}
+	return aotFillNativeCall(ts, frame, pc, cacheCallNativeBuiltinFast)
 }
 
 // AOTMathRoom is the recursion condition of the cache hit of a call of the
@@ -1104,6 +1242,47 @@ func AOTMathToInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64
 func AOTMathOfInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath) bool {
 	e := &aotMathTable[m]
 	return (e.how == aotMathFloor || e.how == aotMathCeil) && aotMathHit(ts, frame, pc, e) && AOTCompareRoom(ts)
+}
+
+// AOTInstrState describes the instruction at pc of the code of the function
+// fn and its inline cache, for the tests of compiled code, which compare
+// what a compiled run leaves there with what an interpreted one leaves: the
+// instruction, and the cache's kind, counts, versions and index, with its
+// references to objects as set or not (their addresses differ between the
+// runs). ok is false when fn is not a function or pc is not an instruction
+// of its code, and the cache is "none" when the code has not run.
+func AOTInstrState(fn Value, pc int) (state string, ok bool) {
+	if !Py_IS_TYPE(fn, &PyFunction_Type) {
+		return "", false
+	}
+	code := asFunction(fn).funcCode
+	if pc < 0 || pc >= len(code.code) {
+		return "", false
+	}
+	in := code.code[pc]
+	state = fmt.Sprintf("%s A=%d B=%d C=%d flags=%d", in.Op, in.A, in.B, in.C, in.Flags)
+	if code.coCaches == nil {
+		return state + "; cache none", true
+	}
+	c := &code.coCaches[pc]
+	kind := strconv.Itoa(int(c.kind))
+	switch c.kind {
+	case cacheEmpty:
+		kind = "empty"
+	case cacheCallNativeBuiltinO:
+		kind = "CALL_BUILTIN_O"
+	case cacheCallNativeBuiltinFast:
+		kind = "CALL_BUILTIN_FAST"
+	case cacheCallNativeBuiltinFastKw:
+		kind = "CALL_BUILTIN_FAST_WITH_KEYWORDS"
+	}
+	keep := "nil"
+	if c.keep != nil {
+		keep = fmt.Sprintf("{%t %t %t}", c.keep.owner != nil, c.keep.entry != nil, c.keep.value != nil)
+	}
+	return state + fmt.Sprintf("; cache kind=%s backoff=%d backoffShift=%d version=%d auxVersion=%d index=%d owner=%t shape=%t entry=%t value=%t keep=%s poly=%t",
+		kind, c.backoff, c.backoffShift, c.version, c.auxVersion, c.index,
+		c.owner != 0, c.shapeOrBuiltins != nil, c.entry != 0, c.value.o != 0 || c.value.n != 0, keep, c.poly != nil), true
 }
 
 // AOTCodeKey is the key of a code object among those of its module:

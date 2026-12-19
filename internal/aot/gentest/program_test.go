@@ -443,7 +443,8 @@ show('after', lambda: by_attr(3.0, 4.0))
 // interpreter raises RecursionError, the compiled code stops with
 // StopCRecursion, so that the limits and the exceptions are the
 // interpreter's; the first call of each builtin or math function, whose
-// cache is empty, stops with StopCallCache.
+// cache is empty, fills the cache as the interpreter's first run of the
+// call does and goes on, with no StopCallCache.
 func TestProgramRecursionLimits(t *testing.T) {
 	out, c := progCompare(t, `
 import sys
@@ -504,11 +505,9 @@ for label, call in [
 	for _, name := range []string{"kern.ab", "kern.sq", "kern.at2", "geom.norm2"} {
 		cases = append(cases, kindCase{name, aot.StopCRecursion, false})
 	}
-	for _, name := range []string{"kern.lo", "kern.hi", "kern.ab", "kern.fl", "kern.sq", "kern.at2", "geom.norm2"} {
-		cases = append(cases, kindCase{name, aot.StopCallCache, true})
-	}
-	// The comparisons have no cache.
-	for _, name := range []string{"kern.eq_none", "kern.lt_bool", "kern.lt_mixed", "__main__.kern_here"} {
+	// The first calls fill the caches; the comparisons have no cache.
+	for _, name := range []string{"kern.lo", "kern.hi", "kern.ab", "kern.fl", "kern.sq", "kern.at2", "geom.norm2",
+		"kern.eq_none", "kern.lt_bool", "kern.lt_mixed", "__main__.kern_here"} {
 		cases = append(cases, kindCase{name, aot.StopCallCache, false})
 	}
 	checkKinds(t, c, cases)

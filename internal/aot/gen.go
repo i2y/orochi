@@ -1619,16 +1619,56 @@ func mathConst(name string) string {
 	return "aotrt.Math" + strings.ToUpper(name[:1]) + name[1:]
 }
 
+// fillCall writes the test of cache, the cache condition of the hit of the
+// Call at pc of a builtin function (a math function, abs, min or max) whose
+// callable is in register B and whose arguments are in args, and the first
+// run of the Call where it does not hold. The interpreter's first run of a
+// Call whose cache is empty fills the cache and then makes the call on its
+// generic path, which counts the C recursion n times, one inside the other:
+// the code stops before the fill where that would raise RecursionError
+// (StopCRecursion, aotrt.FillRoom); otherwise it writes the call's
+// registers (the callable, the NULL of the self slot and the arguments: the
+// fill and its dry run read them, as the interpreter's do), fills the cache
+// with the interpreter's own code (fill), and stops where the cache is not
+// the hit after all (StopCallCache). Then the hit's tests that follow hold,
+// and the code computes the call as at the hit. Nothing else of the frame
+// is written: no Python code runs in the fill. The registers are
+// temporaries, which the code writes to the frame only here and where it
+// stops; the interpreter's run of the Call has the same values there. (A
+// Call whose registers were locals would stop at its first run.)
+func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int) {
+	regs := append([]int{B, B + 1}, args...)
+	for _, r := range regs {
+		if r < fg.nloc {
+			fg.stopIf(StopCallCache, "!"+cache, pc)
+			return
+		}
+	}
+	fg.line("if !%s {", cache)
+	fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.FillRoom(ts, %d)", n), pc)
+	for _, r := range regs {
+		fg.setReg(&fg.body, r, fg.slot(pc, r).Type)
+	}
+	fg.stopIf(StopCallCache, "!"+fill, pc)
+	fg.line("}")
+}
+
 // callMath writes the call of a function of the math module.
 func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
 	m := mathConst(call.Name)
 	// The callable (StopMathAttr: the attribute was math's function when it
 	// was loaded, but the call tests what the register holds), the cache
-	// of the CALL and the C recursion of its hit (and of int.__floor__ and
-	// int.__ceil__). The runtime's functions below test the hit again.
+	// of the CALL, or its first run, and the C recursion of its hit (and of
+	// int.__floor__ and int.__ceil__, which the generic call of the first
+	// run counts after the call's own count). The runtime's functions below
+	// test the hit again.
 	fg.stopIf(StopMathAttr, fmt.Sprintf("!aotrt.IsMath(%s, %s)", fg.regVar(B, KindMathFunc), m), pc)
-	fg.stopIf(StopCallCache, fmt.Sprintf("!aotrt.MathCache(f, %d, %s)", pc, m), pc)
 	intFloor := (call.Name == "floor" || call.Name == "ceil") && fg.kind(pc, args[0]) != KindFloat
+	depth := 1
+	if intFloor {
+		depth = 2
+	}
+	fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth)
 	if intFloor {
 		// int.__floor__ and int.__ceil__ count the C recursion as a
 		// comparison does, after the call's own count.
@@ -1731,10 +1771,10 @@ func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
 		}
 	case "abs":
 		// The callable (StopGlobal: the call tests what the global's
-		// register holds), CALL_BUILTIN_O's cache and the C recursion of
-		// its hit.
+		// register holds), CALL_BUILTIN_O's cache, or the first run of the
+		// call, and the C recursion of its hit.
 		fg.stopIf(StopGlobal, is("Abs"), pc)
-		fg.stopIf(StopCallCache, fmt.Sprintf("!aotrt.CacheO(f, %d)", pc), pc)
+		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.CacheO(f, %d)", pc), fmt.Sprintf("aotrt.FillO(ts, f, %d)", pc), 1)
 		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
 		switch fg.kind(pc, args[0]) {
 		case KindInt:
@@ -1754,9 +1794,11 @@ func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
 			name, goOp = "Max", ">"
 		}
 		// min_max: the second argument when it compares less (greater)
-		// than the first, through PyObject_RichCompareBool.
+		// than the first, through PyObject_RichCompareBool. The first run
+		// of the call counts the C recursion in cfunction_vectorcall, and
+		// again in the comparison.
 		fg.stopIf(StopGlobal, is(name), pc)
-		fg.stopIf(StopCallCache, fmt.Sprintf("!aotrt.HitFastKw(f, %d)", pc), pc)
+		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.HitFastKw(f, %d)", pc), fmt.Sprintf("aotrt.FillFastKw(ts, f, %d)", pc), 2)
 		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
 		k := fg.kind(pc, args[0])
 		a, b := fg.data(pc, args[0]), fg.data(pc, args[1])

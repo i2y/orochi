@@ -32,7 +32,11 @@
 //     frame unwinds from the call (ContinueError);
 //   - computes a builtin function only where the interpreter's call would
 //     be its cache hit (Sqrt), and after it does the check that ends the
-//     interpreter's call of a builtin (Pending, HandlePending);
+//     interpreter's call of a builtin (Pending, HandlePending); at the
+//     first run of the call, whose cache is empty, it fills the cache as
+//     the interpreter's run does (MathFill, FillO, FillFastKw), where the
+//     interpreter's generic call there raises no RecursionError
+//     (FillRoom), and then computes the call as at the hit;
 //   - stops at a loop's back edge when Breaker holds, and after a call
 //     when Monitoring holds;
 //   - writes its bound locals and pops its frame (Pop) at its return.
@@ -303,6 +307,26 @@ func MathRoom(ts *Thread, m Math) bool { return vm.AOTMathRoom(ts, m) }
 
 // HitFastKw is HitO for min and max.
 func HitFastKw(f *Frame, pc int) bool { return vm.AOTHitFastKw(f, pc) }
+
+// FillRoom reports whether the interpreter's first run of a call of a
+// builtin function, whose generic call counts the C recursion n times, one
+// inside the other (2 for min, max and floor or ceil of an int, 1 for the
+// others), raises no RecursionError now (StopCRecursion).
+func FillRoom(ts *Thread, n int) bool { return vm.AOTFillRoom(ts, n) }
+
+// MathFill fills the empty cache of the call at pc of f of the math
+// function m as the interpreter's first run of the call fills it, with the
+// registers of the call written (the callable, the NULL of the self slot,
+// the arguments), where FillRoom holds; it reports whether MathCache holds
+// now (StopCallCache).
+func MathFill(ts *Thread, f *Frame, pc int, m Math) bool { return vm.AOTMathFill(ts, f, pc, m) }
+
+// FillO is MathFill for abs: it reports whether CacheO holds now.
+func FillO(ts *Thread, f *Frame, pc int) bool { return vm.AOTFillO(ts, f, pc) }
+
+// FillFastKw is MathFill for min and max: it reports whether HitFastKw
+// holds now.
+func FillFastKw(ts *Thread, f *Frame, pc int) bool { return vm.AOTFillFastKw(ts, f, pc) }
 
 // CompareRoom reports whether the interpreter's comparison of a bool or None
 // would not raise RecursionError now.

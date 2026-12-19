@@ -1,6 +1,10 @@
 package gentest_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/aot"
+)
 
 // TestRecursionLimits checks the compiled operations that the interpreter
 // makes through a call that counts the C recursion (a comparison of a bool
@@ -8,7 +12,13 @@ import "testing"
 // METH_O, abs and min and max, whose cache hits need room; floor and ceil
 // of an int, which call int.__floor__): at the depth of calls from Go where
 // the interpreter raises RecursionError, compiled code stops, so that the
-// limits are the interpreter's, with its exceptions.
+// limits are the interpreter's, with its exceptions. Where the interpreter
+// raises in the operation (a comparison, min and max, floor of an int), the
+// compiled code stops at the limit. The cache hits of the other calls (abs,
+// the math functions of a float, log2 of an int) raise no RecursionError at
+// the count of a running frame, and their first calls, at the top of the
+// search, fill the caches as the interpreter's do: their compiled code does
+// not stop (TestColdRecursion checks a first call at the limit).
 func TestRecursionLimits(t *testing.T) {
 	out, c := kernelCompare(t, `
 import sys
@@ -73,18 +83,19 @@ for label, call in [
 		"lt_if same exponent (9997, False, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
 		"mi_floor (9997, 7, 'RecursionError', 'maximum recursion depth exceeded while calling a Python object')")
 	for _, name := range []string{"ops.eq_bb", "ops.lt_bi", "ops.ge_fb", "ops.eq_none_i", "ops.ne_f_none", "ops.lt_if", "ops.gt_fi",
-		"blt.abs_i", "blt.abs_f", "blt.min_ii", "blt.max_ff",
-		"mathfns.mi_floor", "mathfns.mb_floor", "mathfns.m_floor", "mathfns.m_sqrt", "mathfns.m_cos",
-		"mathfns.m_log", "mathfns.mi_log2", "mathfns.m_atan2", "mathfns.m_isnan"} {
-		if i := funcIndex(name); c.entries[i] == 0 || c.stops[i] == 0 {
-			t.Errorf("the compiled code of %s did not run, or did not stop at the limit: %v", name, c)
+		"blt.min_ii", "blt.max_ff", "mathfns.mi_floor", "mathfns.mb_floor"} {
+		if i := funcIndex(name); c.entries[i] == 0 || c.kinds[i][aot.StopCRecursion] == 0 {
+			t.Errorf("the compiled code of %s did not run, or did not stop at the limit: %s: %v", name, kindsOf(c, i), c)
 		}
 	}
-	// int(x), float(x) and bool(x) count nothing: their compiled code
-	// does not stop.
-	for _, name := range []string{"blt.int_f", "blt.float_i", "blt.bool_f"} {
+	// int(x), float(x) and bool(x) count nothing, and the hits of abs, of
+	// the math functions of a float and of log2 of an int raise no
+	// RecursionError here: their compiled code does not stop.
+	for _, name := range []string{"blt.int_f", "blt.float_i", "blt.bool_f",
+		"blt.abs_i", "blt.abs_f", "mathfns.m_floor", "mathfns.m_sqrt", "mathfns.m_cos",
+		"mathfns.m_log", "mathfns.mi_log2", "mathfns.m_atan2", "mathfns.m_isnan"} {
 		if i := funcIndex(name); c.entries[i] == 0 || c.stops[i] != 0 {
-			t.Errorf("the compiled code of %s did not run, or stopped: %v", name, c)
+			t.Errorf("the compiled code of %s did not run, or stopped: %s: %v", name, kindsOf(c, i), c)
 		}
 	}
 }

@@ -341,18 +341,30 @@ const (
 	//     floor, ...), whose cache hit (CALL_BUILTIN_O) counts the C
 	//     recursion. The picker gives it to every call of a math function;
 	//     the runtime knows which are METH_O, and aotrt.MathRoom holds for
-	//     the others.
+	//     the others;
+	//   - the first run of a Call of abs, min, max or a function of math,
+	//     whose cache is empty: the interpreter fills the cache and makes
+	//     the call on its generic path, which counts the C recursion once
+	//     (twice for min and max and for floor and ceil of an int or a
+	//     bool), and compiled code fills the cache only where that raises
+	//     nothing (aotrt.FillRoom).
 	StopCRecursion
 	// StopCallCache (Call of abs, min, max or a function of math): the
 	// Call's inline cache is not the hit at which the interpreter calls the
 	// function itself (CALL_BUILTIN_O, CALL_BUILTIN_FAST,
-	// CALL_BUILTIN_FAST_WITH_KEYWORDS): the instruction has not run yet, or
-	// its cache is of another kind. The interpreter's generic call counts
-	// the C recursion and raises at one less than the hit; compiled code
-	// computes only the hit's result, so it stops, and the interpreter makes
-	// the call. The calls of range, int, float and bool have no such stop:
-	// both of the interpreter's paths call the type's vectorcall, which
-	// counts no recursion.
+	// CALL_BUILTIN_FAST_WITH_KEYWORDS), and compiled code cannot make it the
+	// hit as the interpreter's run of the instruction would: the cache is of
+	// another kind (a call of another callable filled it, or the site gave
+	// up), the instruction was specialized and its cache dropped (the frame
+	// sweep's), or the instruction has events of monitoring. The
+	// interpreter's generic call counts the C recursion and raises at one
+	// less than the hit; compiled code computes only the hit's result, so it
+	// stops, and the interpreter makes the call. At the first run of the
+	// Call, where the interpreter fills the cache with the hit, compiled
+	// code fills it with the interpreter's code (aotrt.MathFill, FillO,
+	// FillFastKw) and goes on. The calls of range, int, float and bool have
+	// no such stop: both of the interpreter's paths call the type's
+	// vectorcall, which counts no recursion.
 	StopCallCache
 	// StopCallError (after the call): the callee raised. The compiled code
 	// continues the frame in the interpreter at the Call with throwflag,

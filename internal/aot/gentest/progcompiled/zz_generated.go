@@ -3406,8 +3406,17 @@ func aotBody_geom_Snorm2(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_
 		goto s6
 	}
 	if !aotrt.MathCache(f, 6, aotrt.MathSqrt) {
-		aotCountKind(15, 19) // call cache not the hit
-		goto s6
+		if !aotrt.FillRoom(ts, 1) {
+			aotCountKind(15, 18) // C recursion near the limit
+			goto s6
+		}
+		aotrt.SetValue(f, 2, t2v)
+		aotrt.SetNull(f, 3)
+		aotrt.SetFloat(f, 4, t4f)
+		if !aotrt.MathFill(ts, f, 6, aotrt.MathSqrt) {
+			aotCountKind(15, 19) // call cache not the hit
+			goto s6
+		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
 		aotCountKind(15, 18) // C recursion near the limit
@@ -3832,8 +3841,18 @@ func aotBody_kern_Slo(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_b int
 		goto s5
 	}
 	if !aotrt.HitFastKw(f, 5) {
-		aotCountKind(24, 19) // call cache not the hit
-		goto s5
+		if !aotrt.FillRoom(ts, 2) {
+			aotCountKind(24, 18) // C recursion near the limit
+			goto s5
+		}
+		aotrt.SetValue(f, 2, t2v)
+		aotrt.SetNull(f, 3)
+		aotrt.SetInt(f, 4, t4i)
+		aotrt.SetInt(f, 5, t5i)
+		if !aotrt.FillFastKw(ts, f, 5) {
+			aotCountKind(24, 19) // call cache not the hit
+			goto s5
+		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(24, 18) // C recursion near the limit
@@ -3917,8 +3936,18 @@ func aotBody_kern_Shi(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_y f
 		goto s5
 	}
 	if !aotrt.HitFastKw(f, 5) {
-		aotCountKind(25, 19) // call cache not the hit
-		goto s5
+		if !aotrt.FillRoom(ts, 2) {
+			aotCountKind(25, 18) // C recursion near the limit
+			goto s5
+		}
+		aotrt.SetValue(f, 2, t2v)
+		aotrt.SetNull(f, 3)
+		aotrt.SetFloat(f, 4, t4f)
+		aotrt.SetFloat(f, 5, t5f)
+		if !aotrt.FillFastKw(ts, f, 5) {
+			aotCountKind(25, 19) // call cache not the hit
+			goto s5
+		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(25, 18) // C recursion near the limit
@@ -3998,8 +4027,17 @@ func aotBody_kern_Sab(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.Va
 		goto s4
 	}
 	if !aotrt.CacheO(f, 4) {
-		aotCountKind(26, 19) // call cache not the hit
-		goto s4
+		if !aotrt.FillRoom(ts, 1) {
+			aotCountKind(26, 18) // C recursion near the limit
+			goto s4
+		}
+		aotrt.SetValue(f, 1, t1v)
+		aotrt.SetNull(f, 2)
+		aotrt.SetInt(f, 3, t3i)
+		if !aotrt.FillO(ts, f, 4) {
+			aotCountKind(26, 19) // call cache not the hit
+			goto s4
+		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(26, 18) // C recursion near the limit
@@ -4080,8 +4118,17 @@ func aotBody_kern_Sfl(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) aotrt.Va
 		goto s4
 	}
 	if !aotrt.MathCache(f, 4, aotrt.MathFloor) {
-		aotCountKind(27, 19) // call cache not the hit
-		goto s4
+		if !aotrt.FillRoom(ts, 2) {
+			aotCountKind(27, 18) // C recursion near the limit
+			goto s4
+		}
+		aotrt.SetValue(f, 1, t1v)
+		aotrt.SetNull(f, 2)
+		aotrt.SetInt(f, 3, t3i)
+		if !aotrt.MathFill(ts, f, 4, aotrt.MathFloor) {
+			aotCountKind(27, 19) // call cache not the hit
+			goto s4
+		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(27, 18) // C recursion near the limit
@@ -4162,8 +4209,17 @@ func aotBody_kern_Ssq(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64) aotrt.
 		goto s4
 	}
 	if !aotrt.MathCache(f, 4, aotrt.MathSqrt) {
-		aotCountKind(28, 19) // call cache not the hit
-		goto s4
+		if !aotrt.FillRoom(ts, 1) {
+			aotCountKind(28, 18) // C recursion near the limit
+			goto s4
+		}
+		aotrt.SetValue(f, 1, t1v)
+		aotrt.SetNull(f, 2)
+		aotrt.SetFloat(f, 3, t3f)
+		if !aotrt.MathFill(ts, f, 4, aotrt.MathSqrt) {
+			aotCountKind(28, 19) // call cache not the hit
+			goto s4
+		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
 		aotCountKind(28, 18) // C recursion near the limit
@@ -4253,8 +4309,18 @@ func aotBody_kern_Sat2(ts *aotrt.Thread, fn *aotrt.Function, l0_x float64, l1_y 
 		goto s5
 	}
 	if !aotrt.MathCache(f, 5, aotrt.MathAtan2) {
-		aotCountKind(29, 19) // call cache not the hit
-		goto s5
+		if !aotrt.FillRoom(ts, 1) {
+			aotCountKind(29, 18) // C recursion near the limit
+			goto s5
+		}
+		aotrt.SetValue(f, 2, t2v)
+		aotrt.SetNull(f, 3)
+		aotrt.SetFloat(f, 4, t4f)
+		aotrt.SetFloat(f, 5, t5f)
+		if !aotrt.MathFill(ts, f, 5, aotrt.MathAtan2) {
+			aotCountKind(29, 19) // call cache not the hit
+			goto s5
+		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathAtan2) {
 		aotCountKind(29, 18) // C recursion near the limit
