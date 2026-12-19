@@ -38,6 +38,10 @@ func cbrtInputs(n int, seed uint64) []float64 {
 		c := float64(k)
 		xs = append(xs, c*c*c, -c*c*c, c*c*c*0x1p-300, c*c*c*0x1p600)
 	}
+	for j := 1; j <= 1000; j++ { // subnormal and near-subnormal cubes, exact
+		c := float64(j)
+		xs = append(xs, c*c*c*0x1p-1074, -c*c*c*0x1p-1074, c*c*c*0x1p-1040, c*c*c*0x1p-1022)
+	}
 	for range n {
 		xs = append(xs,
 			math.Float64frombits(r.Uint64()),              // any float64

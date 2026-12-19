@@ -1,14 +1,8 @@
 package coremath
 
 import (
-	"bufio"
-	"errors"
-	"io/fs"
 	"math"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/coremath/ref"
@@ -73,6 +67,13 @@ func hypotInputs(n int, seed uint64) (xs, ys []float64) {
 		e := r.IntN(2046) - 1022
 		add(math.Ldexp(1+r.Float64(), e), math.Ldexp(1+r.Float64(), e-r.IntN(30)))                // any binade
 		add(math.Ldexp(1+r.Float64(), 1022-r.IntN(3)), math.Ldexp(1+r.Float64(), 1022-r.IntN(3))) // near overflow
+		// An exact hypotenuse with a subnormal y and a subnormal or a normal x:
+		// (2n+1, 2n(n+1), 2n^2+2n+1) scaled down.
+		nn := uint64(r.IntN(1<<24) + 1)
+		small, big := float64(2*nn+1), float64(2*nn*(nn+1))
+		sc := math.Ldexp(1, -1074-r.IntN(26)) // small*sc is subnormal, big*sc is subnormal or normal
+		add(small*sc, big*sc)
+		add(small*0x1p-1074, big*0x1p-1074)
 		// Pythagorean triples, whose hypotenuse is exact, and those that need one
 		// bit more than a float64 has: a midpoint.
 		m, k := uint64(r.IntN(1<<27)+1), uint64(r.IntN(1<<27)+1)
@@ -95,7 +96,7 @@ func TestHypot(t *testing.T) {
 	}
 	xs, ys := hypotInputs(n, 1)
 	checkBinary(t, "Hypot", Hypot, ref.Hypot, xs, ys)
-	cases := hypotHardCases(t)
+	cases := hardCases(t, "binary64", "hypot", 2)
 	checkBinary(t, "Hypot on the hard cases", Hypot, ref.Hypot, column(cases, 0), column(cases, 1))
 }
 
@@ -153,53 +154,4 @@ func BenchmarkHypot(b *testing.B) {
 			fenvSink = s
 		})
 	}
-}
-
-// hypotHardCases is hardCases(t, "binary64", "hypot", 2) for hypot.wc, whose
-// "check sign of 0" section writes the zeros as 0x0, 0x0 and -0x0, which
-// parseWCValue does not read (strconv.ParseFloat wants a binary exponent in a
-// hexadecimal float): it is readWC with that parse.
-func hypotHardCases(t *testing.T) [][]float64 {
-	t.Helper()
-	paths := []string{filepath.Join("testdata", "hypot.wc")}
-	if *full {
-		path := filepath.Join("..", "..", "third_party", "core-math-src", "src", "binary64", "hypot", "hypot.wc")
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("-coremath.full needs %s (run tools/fetch-core-math.sh)", path)
-		}
-		paths = append(paths, path)
-	}
-	var cases [][]float64
-	for _, path := range paths {
-		f, err := os.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sc := bufio.NewScanner(f)
-		for line := 1; sc.Scan(); line++ {
-			s, _, _ := strings.Cut(sc.Text(), "#")
-			fields := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
-			if len(fields) == 0 {
-				continue
-			}
-			if len(fields) != 2 {
-				t.Fatalf("%s:%d: %d values, want 2", path, line, len(fields))
-			}
-			c := make([]float64, 2)
-			for i, field := range fields {
-				if !strings.ContainsAny(field, "pP") && strings.Contains(strings.ToLower(field), "0x") {
-					field += "p+0"
-				}
-				if c[i], err = parseWCValue(field); err != nil {
-					t.Fatalf("%s:%d: %v", path, line, err)
-				}
-			}
-			cases = append(cases, c)
-		}
-		if err := sc.Err(); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
-	}
-	return cases
 }
