@@ -1,0 +1,77 @@
+package vm
+
+import "sync"
+
+// threadChunks keeps the chunks of the thread states that ended with no
+// frame pushed, cleared, for the thread states that come after them. Each
+// Run of the Go API makes a thread state, as each callback of a C thread
+// into PyGILState_Ensure does in CPython, and its first call would
+// otherwise allocate a chunk of 256 KiB of localsplus and one of frame
+// structs. orochi: CPython's clear_datastack frees the chunks with
+// _PyObject_VirtualFree, to the allocator whose next push_chunk reuses
+// their memory.
+var threadChunks chunkPools
+
+// chunkPools are pools of the chunks of the data stack of the standard size
+// (datastackChunkValues) and of the chunks of frame structs.
+type chunkPools struct {
+	data   sync.Pool
+	frames sync.Pool
+}
+
+// dataChunk returns a chunk of the data stack of the standard size, after
+// previous.
+func (p *chunkPools) dataChunk(previous *datastackChunk) *datastackChunk {
+	chunk, _ := p.data.Get().(*datastackChunk)
+	if chunk == nil {
+		chunk = &datastackChunk{data: make([]Value, datastackChunkValues)}
+	}
+	chunk.previous = previous
+	return chunk
+}
+
+// frameChunk returns a chunk of frame structs, after previous.
+func (p *chunkPools) frameChunk(previous *frameChunk) *frameChunk {
+	chunk, _ := p.frames.Get().(*frameChunk)
+	if chunk == nil {
+		chunk = new(frameChunk)
+	}
+	chunk.previous = previous
+	return chunk
+}
+
+// recycle gives the chunks of ts, which runs no Python code any more, back
+// to the pools when none of its frames is pushed. Every frame then has
+// ended through _PyThreadState_PopFrame, after its frame object, if it had
+// one, took a copy of it (take_ownership), so nothing outside ts points
+// into the chunks; recycle clears what they hold, so that a pooled chunk
+// keeps nothing of ts alive. The chunks of a thread state that ends with
+// frames on it (a Go panic through them) are left to Go's collector:
+// frame objects may still point at those frames.
+func (p *chunkPools) recycle(ts *ThreadState) {
+	if ts.currentFrame != nil {
+		return
+	}
+	if d := ts.datastack; d != nil && (d.previous != nil || d.top != 0) {
+		return
+	}
+	if f := ts.framestack; f != nil && (f.previous != nil || f.top != 0) {
+		return
+	}
+	for _, chunk := range [...]*datastackChunk{ts.datastack, ts.spareChunk} {
+		if chunk == nil || len(chunk.data) != datastackChunkValues {
+			continue
+		}
+		// The slots at and above dirty hold nothing (datastackChunk).
+		clear(chunk.data[:max(chunk.dirty, chunk.top)])
+		chunk.previous, chunk.top, chunk.dirty = nil, 0, 0
+		p.data.Put(chunk)
+	}
+	for chunk := ts.frameChunks; chunk != nil; {
+		next := chunk.next
+		clear(chunk.frames[:max(chunk.dirty, chunk.top)])
+		chunk.previous, chunk.next, chunk.top, chunk.dirty = nil, nil, 0, 0
+		p.frames.Put(chunk)
+		chunk = next
+	}
+}

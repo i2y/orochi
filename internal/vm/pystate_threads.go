@@ -628,6 +628,8 @@ func _PyThreadState_New(interp *Interpreter, whence int) *ThreadState {
 }
 
 func clear_datastack(tstate *ThreadState) {
+	// orochi: the chunks go back to threadChunks (C frees them).
+	threadChunks.recycle(tstate)
 	tstate.datastack = nil
 	tstate.spareChunk = nil
 	tstate.frameChunks = nil

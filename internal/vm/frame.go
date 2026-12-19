@@ -235,13 +235,13 @@ type frameChunk struct {
 func pushFrameStruct(ts *ThreadState) *_PyInterpreterFrame {
 	chunk := ts.framestack
 	if chunk == nil {
-		chunk = &frameChunk{}
+		chunk = threadChunks.frameChunk(nil)
 		ts.frameChunks = chunk
 		ts.framestack = chunk
 	} else if chunk.top == frameChunkLen {
 		next := chunk.next
 		if next == nil {
-			next = &frameChunk{previous: chunk}
+			next = threadChunks.frameChunk(chunk)
 			chunk.next = next
 		}
 		chunk = next
@@ -281,6 +281,8 @@ func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
 			ts.spareChunk = nil
 			spare.previous = chunk
 			chunk = spare
+		} else if n == datastackChunkValues {
+			chunk = threadChunks.dataChunk(chunk)
 		} else {
 			chunk = &datastackChunk{previous: chunk, data: make([]Value, n)}
 		}
