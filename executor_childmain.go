@@ -65,15 +65,20 @@ type childServer struct {
 	running  context.CancelFunc // of the request that runs, or nil
 }
 
+// write sends m to the host, as a line of JSON.
 func (c *childServer) write(m *childMsg) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	return c.writeLocked(m)
+}
+
+// writeLocked is write for a caller that holds wmu.
+func (c *childServer) writeLocked(m *childMsg) error {
 	line, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	line = append(line, '\n')
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	_, err = c.out.Write(line)
+	_, err = c.out.Write(append(line, '\n'))
 	return err
 }
 
@@ -290,17 +295,24 @@ func (c *childServer) callTool(ctx context.Context, name, args string) (string, 
 		return "", fmt.Errorf("the arguments of the call are %d bytes, more than the child process sends in a message", len(args))
 	}
 	ch := make(chan *childMsg, 1)
+	// The identifier is taken and the call written under wmu, so that the
+	// calls of the child's threads reach the host in the order of their
+	// identifiers: the host takes an identifier that is not greater than the
+	// last one for a repeated call.
+	c.wmu.Lock()
 	c.mu.Lock()
 	c.nextCall++
 	id := c.nextCall
 	c.calls[id] = ch
 	c.mu.Unlock()
+	err := c.writeLocked(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args)})
+	c.wmu.Unlock()
 	defer func() {
 		c.mu.Lock()
 		delete(c.calls, id)
 		c.mu.Unlock()
 	}()
-	if err := c.write(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args)}); err != nil {
+	if err != nil {
 		return "", err
 	}
 	select {
