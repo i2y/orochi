@@ -1,0 +1,166 @@
+package aot
+
+import (
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// Reason is the code of a rejection.
+type Reason string
+
+// The reasons.
+const (
+	// Where the def is and what it is.
+	ReasonNested    Reason = "nested"    // a def inside a function
+	ReasonMethod    Reason = "method"    // a def inside a class body
+	ReasonNotTop    Reason = "not-top"   // a def inside a compound statement of the module (if, try, ...)
+	ReasonAsync     Reason = "async"     // async def
+	ReasonDecorated Reason = "decorated" // a def with decorators
+	ReasonGeneric   Reason = "generic"   // a def with type parameters
+	ReasonReserved  Reason = "reserved"  // a def named __annotate__, as the compiler names annotation functions
+	ReasonNoCode    Reason = "no-code"   // no single code object of the def was found
+	ReasonGenerator Reason = "generator" // yield in the body
+	ReasonClosure   Reason = "closure"   // cell or free variables
+	ReasonHandlers  Reason = "handlers"  // an exception table of no construct below
+	ReasonTry       Reason = "try"       // try (an exception table)
+	ReasonWith      Reason = "with"      // with (an exception table)
+	ReasonComp      Reason = "comprehension"
+	ReasonClass     Reason = "class" // a class statement in the function
+
+	// The signature.
+	ReasonVarargs           Reason = "varargs"
+	ReasonKwargs            Reason = "kwargs"
+	ReasonKwonly            Reason = "kwonly"
+	ReasonDefaults          Reason = "defaults"
+	ReasonMissingAnnotation Reason = "missing-annotation"
+	ReasonAnnotation        Reason = "annotation" // a parameter annotation other than the plain names int, float, bool
+
+	// The instructions.
+	ReasonContainer     Reason = "container" // lists, tuples, dicts, sets, subscripts, unpacking, in
+	ReasonString        Reason = "string"    // a str or bytes constant, an f-string or a t-string
+	ReasonAttribute     Reason = "attribute" // an attribute other than math.f in a call math.f(...)
+	ReasonUnsupportedOp Reason = "unsupported-op"
+	ReasonGlobalWrite   Reason = "global-write" // STORE_GLOBAL or DELETE_GLOBAL in the function
+	ReasonConst         Reason = "const"        // a constant other than an int in int64, a float, a bool, None
+	ReasonOperandTypes  Reason = "operand-types"
+	ReasonMixedType     Reason = "mixed-type"   // a register read with values of two types
+	ReasonMixedLocal    Reason = "mixed-local"  // a local that holds values of two types
+	ReasonMixedReturn   Reason = "mixed-return" // returns of two types
+	ReasonUnboundRead   Reason = "unbound-read" // a possibly unbound local read without a check
+	ReasonWriteBack     Reason = "write-back"   // a live register without one type where the code may stop
+
+	// The globals and the calls.
+	ReasonGlobal         Reason = "global"           // a global that is not an accepted function, math or a supported builtin
+	ReasonGlobalRebound  Reason = "global-rebound"   // a function name bound elsewhere in the module too
+	ReasonShadowed       Reason = "shadowed-builtin" // a builtin name bound in the module
+	ReasonMathBinding    Reason = "math-binding"     // math not bound by one `import math` of the module
+	ReasonStarImport     Reason = "star-import"      // from m import * in the module
+	ReasonCalleeRejected Reason = "callee-rejected"
+	ReasonCallArgs       Reason = "call-args" // argument count or types other than the callee's parameters
+	ReasonMathAttr       Reason = "math-attr" // an attribute of math other than an accepted function, or not called
+	ReasonBuiltinCall    Reason = "builtin-call"
+	ReasonCallShape      Reason = "call-shape" // a call whose callable or self slot is not of an accepted kind
+)
+
+// Verdict is the picker's judgement of one def of the module.
+type Verdict struct {
+	Name     string
+	QualName string
+	// Line is the line of the def statement.
+	Line     int
+	Accepted bool
+	// Reason, Message and At (the line of the construct that the reason
+	// is about) explain a rejection.
+	Reason  Reason
+	Message string
+	At      int
+	// Func is the typed form of an accepted function.
+	Func *Function
+}
+
+// Report is the picker's judgement of every def of a module, in the
+// order of the defs in the source.
+type Report struct {
+	Filename string
+	// Module is the module's code object as compiled.
+	Module   *bytecode.Code
+	Verdicts []*Verdict
+}
+
+// Accepted returns the typed forms of the accepted functions, in source
+// order.
+func (r *Report) Accepted() []*Function {
+	var out []*Function
+	for _, v := range r.Verdicts {
+		if v.Accepted {
+			out = append(out, v.Func)
+		}
+	}
+	return out
+}
+
+// Verdict returns the verdict of the def whose qualname is qualname (the
+// first one when several defs have it), or nil.
+func (r *Report) Verdict(qualname string) *Verdict {
+	for _, v := range r.Verdicts {
+		if v.QualName == qualname {
+			return v
+		}
+	}
+	return nil
+}
+
+// Format writes the report: a line per def, with the accepted functions'
+// signatures, globals and stops, and the rejected ones' reasons.
+func (r *Report) Format(w io.Writer) {
+	accepted := 0
+	for _, v := range r.Verdicts {
+		if v.Accepted {
+			accepted++
+		}
+	}
+	fmt.Fprintf(w, "%s: %d functions, %d accepted\n", r.Filename, len(r.Verdicts), accepted)
+	for _, v := range r.Verdicts {
+		if !v.Accepted {
+			fmt.Fprintf(w, "%s:%d: %s: rejected [%s] line %d: %s\n", r.Filename, v.Line, v.QualName, v.Reason, v.At, v.Message)
+			continue
+		}
+		f := v.Func
+		fmt.Fprintf(w, "%s:%d: %s: accepted %s", r.Filename, v.Line, v.QualName, f.Signature())
+		if len(f.Globals) > 0 {
+			names := make([]string, len(f.Globals))
+			for i, g := range f.Globals {
+				names[i] = g.Name
+				if g.Kind == GlobalMath && len(g.Attrs) > 0 {
+					names[i] += "." + strings.Join(g.Attrs, ",")
+				}
+			}
+			fmt.Fprintf(w, "; reads %s", strings.Join(names, " "))
+		}
+		stops := f.NumStops()
+		if len(stops) > 0 {
+			kinds := make([]StopKind, 0, len(stops))
+			for k := range stops {
+				kinds = append(kinds, k)
+			}
+			sort.Slice(kinds, func(i, j int) bool { return kinds[i] < kinds[j] })
+			parts := make([]string, len(kinds))
+			for i, k := range kinds {
+				parts[i] = fmt.Sprintf("%s %d", k, stops[k])
+			}
+			fmt.Fprintf(w, "; stops: %s", strings.Join(parts, ", "))
+		}
+		fmt.Fprintln(w)
+	}
+}
+
+// String returns the report as Format writes it.
+func (r *Report) String() string {
+	var b strings.Builder
+	r.Format(&b)
+	return b.String()
+}

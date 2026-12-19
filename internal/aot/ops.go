@@ -1,0 +1,186 @@
+package aot
+
+import "github.com/i2y/orochi/internal/bytecode"
+
+// OpInfo is one row of the table of the operations the picker accepts.
+type OpInfo struct {
+	Op bytecode.Op
+	// Construct is the Python construct that orochi's compiler makes the
+	// operation of, read from Disassemble of small functions.
+	Construct string
+	// Types are the operand types the picker accepts and the result each
+	// gives; any other combination rejects the function.
+	Types string
+}
+
+// AcceptedOps is the table of the operations of the supported set, each
+// with the construct that orochi's compiler makes it of (the tests compile
+// one function per row and find the operation in its Disassemble). An
+// instruction of another operation rejects its function, and so does one
+// with flags (generic code has none on these operations). The compiler
+// emits OpPositive, OpToBool and OpLoadInt only outside function bodies of
+// the supported constructs (+x is OpIntrinsic1; ToBool ends a with
+// statement; LoadInt is in annotations and imports), so they are not in
+// the set. The in-place forms of the binary operations are those of
+// augmented assignments; on int, float and bool, which have no in-place
+// methods, they compute what the binary operations compute. In Types, an
+// int operand of an arithmetic operation may also be a bool (True + 1 is
+// the int 2), and "with a float" means that either operand is a float and
+// the other an int, a bool or a float.
+var AcceptedOps = []OpInfo{
+	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
+	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
+	{bytecode.OpLoadConst, "a constant", "int in int64, float, bool, None"},
+	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
+	{bytecode.OpLoadNull, "the empty self slot of a call f(...)", "NULL"},
+	{bytecode.OpCheckFast, "a read of a local that may be unbound", "stop if unbound"},
+	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin", "function, module math, builtin"},
+	{bytecode.OpLoadMethod, "math.f in math.f(...)", "module math -> math function, NULL"},
+	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
+	{bytecode.OpIntrinsic1, "+x (INTRINSIC_UNARY_POSITIVE only)", "int -> int, bool -> int, float -> float"},
+	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)"},
+	{bytecode.OpNot, "not x", "int, float, bool, None -> bool"},
+	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float"},
+	{bytecode.OpSubtract, "a - b", "int, int -> int; with a float -> float"},
+	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float"},
+	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float"},
+	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float"},
+	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float"},
+	{bytecode.OpPower, "a ** b", "int, int -> int; with a float -> float"},
+	{bytecode.OpLshift, "a << b", "int, int -> int"},
+	{bytecode.OpRshift, "a >> b", "int, int -> int"},
+	{bytecode.OpAnd, "a & b", "bool, bool -> bool; int, int -> int"},
+	{bytecode.OpOr, "a | b", "bool, bool -> bool; int, int -> int"},
+	{bytecode.OpXor, "a ^ b", "bool, bool -> bool; int, int -> int"},
+	{bytecode.OpInplaceAdd, "a += b", "as Add"},
+	{bytecode.OpInplaceSubtract, "a -= b", "as Subtract"},
+	{bytecode.OpInplaceMultiply, "a *= b", "as Multiply"},
+	{bytecode.OpInplaceTrueDivide, "a /= b", "as TrueDivide"},
+	{bytecode.OpInplaceFloorDivide, "a //= b", "as FloorDivide"},
+	{bytecode.OpInplaceRemainder, "a %= b", "as Remainder"},
+	{bytecode.OpInplacePower, "a **= b", "as Power"},
+	{bytecode.OpInplaceLshift, "a <<= b", "as Lshift"},
+	{bytecode.OpInplaceRshift, "a >>= b", "as Rshift"},
+	{bytecode.OpInplaceAnd, "a &= b", "as And"},
+	{bytecode.OpInplaceOr, "a |= b", "as Or"},
+	{bytecode.OpInplaceXor, "a ^= b", "as Xor"},
+	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly)"},
+	{bytecode.OpLe, "a <= b", "as Lt"},
+	{bytecode.OpGt, "a > b", "as Lt"},
+	{bytecode.OpGe, "a >= b", "as Lt"},
+	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None)"},
+	{bytecode.OpNe, "a != b", "as Eq"},
+	{bytecode.OpIs, "a is b", "None with any data type, or two bools -> bool"},
+	{bytecode.OpIsNot, "a is not b", "None with any data type, or two bools -> bool"},
+	{bytecode.OpJump, "if/else, break, continue, the end of a loop", "-"},
+	{bytecode.OpJumpBackward, "the end of a loop body, continue", "stop on the eval breaker"},
+	{bytecode.OpJumpIfTrue, "if, while, and, or, chained comparisons", "int, float, bool, None"},
+	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None"},
+	{bytecode.OpJumpIfNone, "if x is not None: (over the body when x is None)", "int, float, bool, None"},
+	{bytecode.OpJumpIfNotNone, "if x is None: (over the body when x is not None)", "int, float, bool, None"},
+	{bytecode.OpGetIter, "for ... in range(...)", "range -> range iterator (StopLongRange)"},
+	{bytecode.OpForIter, "for ... in range(...)", "range iterator -> int"},
+	{bytecode.OpCall, "f(...) of an accepted function, math.f(...), a builtin", "see the call tables"},
+	{bytecode.OpReturn, "return, the end of the function", "int, float, bool, None"},
+}
+
+var acceptedOp = func() map[bytecode.Op]bool {
+	m := make(map[bytecode.Op]bool, len(AcceptedOps))
+	for _, o := range AcceptedOps {
+		m[o.Op] = true
+	}
+	return m
+}()
+
+// intrinsicUnaryPositive is CPython's INTRINSIC_UNARY_POSITIVE, the only
+// OpIntrinsic1 the picker accepts.
+const intrinsicUnaryPositive = 5
+
+// MathFunc is a function of the module math that the picker accepts in a
+// call math.f(...) with the arguments converted to double (int and bool
+// arguments as PyFloat_AsDouble converts them, exactly for every int64
+// up to 2**53 and correctly rounded beyond).
+type MathFunc struct {
+	Name  string
+	NArgs int
+	// Result is the kind of the result: KindFloat, KindBool, or KindInt
+	// (floor and ceil).
+	Result Kind
+	// Stop is the stop condition of a call, or 0 when the function cannot
+	// fail on the arguments it accepts. floor and ceil have
+	// StopIntConversion only for a float argument (an int or a bool is
+	// returned as an int, as int.__floor__ does).
+	Stop StopKind
+}
+
+// MathFuncs are the accepted functions of math: the ones of design.md's
+// list that libm.go computes through the math module's checks (math_1,
+// math_1a, math_2, loghelper and the implementations of fmod and pow), and
+// sqrt, floor, ceil, fabs, isnan, isinf, isfinite, copysign. hypot (whose
+// implementation is vector_norm, not libm_hypot), fma, ldexp, nextafter
+// and the functions outside libm.go are not accepted. The stops are a
+// superset: a function marked StopMathError may never fail (atan, cbrt).
+var MathFuncs = []MathFunc{
+	{"acos", 1, KindFloat, StopMathError},
+	{"acosh", 1, KindFloat, StopMathError},
+	{"asin", 1, KindFloat, StopMathError},
+	{"asinh", 1, KindFloat, StopMathError},
+	{"atan", 1, KindFloat, StopMathError},
+	{"atan2", 2, KindFloat, StopMathError},
+	{"atanh", 1, KindFloat, StopMathError},
+	{"cbrt", 1, KindFloat, StopMathError},
+	{"ceil", 1, KindInt, StopIntConversion},
+	{"copysign", 2, KindFloat, 0},
+	{"cos", 1, KindFloat, StopMathError},
+	{"cosh", 1, KindFloat, StopMathError},
+	{"erf", 1, KindFloat, StopMathError},
+	{"erfc", 1, KindFloat, StopMathError},
+	{"exp", 1, KindFloat, StopMathError},
+	{"exp2", 1, KindFloat, StopMathError},
+	{"expm1", 1, KindFloat, StopMathError},
+	{"fabs", 1, KindFloat, 0},
+	{"floor", 1, KindInt, StopIntConversion},
+	{"fmod", 2, KindFloat, StopMathError},
+	{"isfinite", 1, KindBool, 0},
+	{"isinf", 1, KindBool, 0},
+	{"isnan", 1, KindBool, 0},
+	{"log", 1, KindFloat, StopMathError},
+	{"log10", 1, KindFloat, StopMathError},
+	{"log1p", 1, KindFloat, StopMathError},
+	{"log2", 1, KindFloat, StopMathError},
+	{"pow", 2, KindFloat, StopMathError},
+	{"sin", 1, KindFloat, StopMathError},
+	{"sinh", 1, KindFloat, StopMathError},
+	{"sqrt", 1, KindFloat, StopMathError},
+	{"tan", 1, KindFloat, StopMathError},
+	{"tanh", 1, KindFloat, StopMathError},
+}
+
+var mathFuncs = func() map[string]*MathFunc {
+	m := make(map[string]*MathFunc, len(MathFuncs))
+	for i := range MathFuncs {
+		m[MathFuncs[i].Name] = &MathFuncs[i]
+	}
+	return m
+}()
+
+// Builtins are the builtins the picker accepts, with their calls:
+//
+//	abs(x)       int -> int (StopIntOverflow), bool -> int, float -> float
+//	min(a, b)    two arguments of one type of int, float, bool -> that type:
+//	             b if b < a else a (min_max's order, so NaNs and signed
+//	             zeros follow the arguments)
+//	max(a, b)    as min: b if b > a else a
+//	int(x)       int -> int, bool -> int, float -> int (StopIntConversion)
+//	float(x)     int, bool, float -> float
+//	bool(x)      int, float, bool, None -> bool
+//	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
+var Builtins = []string{"abs", "bool", "float", "int", "max", "min", "range"}
+
+var builtinNames = func() map[string]bool {
+	m := make(map[string]bool, len(Builtins))
+	for _, b := range Builtins {
+		m[b] = true
+	}
+	return m
+}()

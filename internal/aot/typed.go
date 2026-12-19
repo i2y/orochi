@@ -1,0 +1,609 @@
+package aot
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// This file defines the typed form of an accepted function: what the Go
+// generator reads. The comments state two kinds of things: what the picker
+// proved about the compiled path (the path on which no stop condition
+// holds, so that every operation's result has the static type of the
+// analysis), and what the generated code must do to stay on it (test the
+// stop conditions, keep the values, write them back). When a stop
+// condition of an instruction holds, the compiled code leaves that path: it
+// writes the registers back to the frame and continues in the interpreter,
+// which from then on may compute values of other types (a big int after an
+// overflow); nothing below describes the interpreter's continuation.
+
+// Kind is the kind of a static type.
+type Kind uint8
+
+// The kinds. The data kinds (KindInt, KindFloat, KindBool and KindNone) are
+// the only ones a local, an argument or a return value has; the others are
+// held only by temporaries between the instruction that makes them and the
+// one that consumes them.
+const (
+	// KindNever is no type: a register that holds no value the compiled
+	// code knows of (see Slot), or the return type of a function whose
+	// compiled code never returns normally.
+	KindNever Kind = iota
+	// KindInt is an int whose value fits in int64, which the interpreter
+	// holds inline (Value with O == smallIntObject): not a bool, not an
+	// instance of a subclass of int, not a big int. Generated code holds an
+	// int64.
+	KindInt
+	// KindFloat is a float, held inline (O == floatObject). Generated code
+	// holds a float64 whose bits are the float's (NaN payloads and the sign
+	// of zero included).
+	KindFloat
+	// KindBool is True or False. Generated code holds a Go bool and boxes
+	// it to Py_True or Py_False.
+	KindBool
+	// KindNone is None.
+	KindNone
+	// KindNull is NULL, which LoadNull writes into the self slot of a call
+	// (register B+1 of the Call): the interpreter's NULL, not None.
+	KindNull
+	// KindFunc is the function object of an accepted function of the
+	// module, which LoadGlobal loaded (Type.Name: the function's qualname).
+	KindFunc
+	// KindMathModule is the module math, which LoadGlobal loaded.
+	KindMathModule
+	// KindMathFunc is a function of the module math, which LoadMethod
+	// loaded (Type.Name: its name in math), with KindNull in the register
+	// after it.
+	KindMathFunc
+	// KindBuiltin is a builtin function or type, which LoadGlobal loaded
+	// (Type.Name: abs, min, max, int, float, bool or range).
+	KindBuiltin
+	// KindRange is the range object that a Call of the builtin range made
+	// of 1 to 3 arguments of KindInt. Only GetIter reads it.
+	KindRange
+	// KindRangeIter is the iterator of a KindRange, which GetIter made: on
+	// the compiled path always the interpreter's int64 range iterator
+	// (PyRangeIter_Type, as fast_range_iter makes it), since GetIter stops
+	// where range_iter would make a longrange_iterator (StopLongRange).
+	// Only ForIter reads it. Its values are those of the range, int64s.
+	KindRangeIter
+)
+
+var kindNames = [...]string{
+	KindNever:      "never",
+	KindInt:        "int",
+	KindFloat:      "float",
+	KindBool:       "bool",
+	KindNone:       "None",
+	KindNull:       "NULL",
+	KindFunc:       "function",
+	KindMathModule: "module math",
+	KindMathFunc:   "math function",
+	KindBuiltin:    "builtin",
+	KindRange:      "range",
+	KindRangeIter:  "range iterator",
+}
+
+func (k Kind) String() string {
+	if int(k) < len(kindNames) {
+		return kindNames[k]
+	}
+	return fmt.Sprintf("Kind(%d)", k)
+}
+
+// IsData reports whether k is a data kind: int, float, bool or None.
+func (k Kind) IsData() bool {
+	return k == KindInt || k == KindFloat || k == KindBool || k == KindNone
+}
+
+// Type is a static type: a kind and, for the kinds that name one object
+// (KindFunc, KindMathFunc and KindBuiltin), the object's name.
+//
+// A register of an object kind (KindFunc, KindMathModule, KindMathFunc,
+// KindBuiltin) holds the object that the global (or the attribute of math)
+// held when the compiled code loaded it, at the LoadGlobal (LoadMethod)
+// whose StopGlobal (StopMathAttr) test checked that it is the object the
+// code was compiled for; the generated code keeps that Value, so that it
+// can write the register back. A register of KindRange or KindRangeIter
+// must be written back as the interpreter's range object (start, stop,
+// step and length as ints) or range iterator (PyRangeIter_Type with start
+// the next value it gives, the step, and len the count of values it has
+// not yet given).
+type Type struct {
+	Kind Kind
+	Name string
+}
+
+// The data types.
+var (
+	TypeInt   = Type{Kind: KindInt}
+	TypeFloat = Type{Kind: KindFloat}
+	TypeBool  = Type{Kind: KindBool}
+	TypeNone  = Type{Kind: KindNone}
+)
+
+func (t Type) String() string {
+	switch t.Kind {
+	case KindFunc:
+		return "function " + t.Name
+	case KindMathFunc:
+		return "math." + t.Name
+	case KindBuiltin:
+		return "builtin " + t.Name
+	}
+	return t.Kind.String()
+}
+
+// Binding says whether a register holds a value before an instruction.
+type Binding uint8
+
+const (
+	// Unset: the register holds no value the compiled code knows of. For a
+	// local, it is unbound (NULL in the frame) on every path to the
+	// instruction. For a temporary, no path to the instruction wrote it, or
+	// the paths wrote values of different types and no later instruction
+	// reads it before writing it; the generated code neither reads it nor
+	// writes it back.
+	Unset Binding = iota
+	// Set: the register holds a value of Slot.Type on every path to the
+	// instruction.
+	Set
+	// MaybeSet: a local that holds a value of Slot.Type on some paths to the
+	// instruction and is unbound on the others. The generated code keeps a
+	// flag of whether it is bound, which StopUnbound tests and the write-back
+	// of the locals reads (an unbound local is written back as NULL).
+	MaybeSet
+)
+
+func (b Binding) String() string {
+	switch b {
+	case Set:
+		return "set"
+	case MaybeSet:
+		return "maybe set"
+	}
+	return "unset"
+}
+
+// Slot is what the compiled code knows of one register before an
+// instruction: Type when Binding is Set or MaybeSet.
+type Slot struct {
+	Type    Type
+	Binding Binding
+}
+
+// StopKind is a condition on which the compiled code stops: it writes the
+// registers back to the frame (every local that is Set or MaybeSet and
+// bound, the temporaries of Instr.Live with their values, from their
+// Slots) and the index of the instruction to frame.instrPtr, and continues
+// the frame in the interpreter.
+//
+// A stop before the instruction (every kind except the three after-call
+// kinds) is tested before the compiled code performs the instruction;
+// when it holds, the interpreter performs the instruction itself (raising
+// the error, making the big int, handling the eval breaker, ...) and runs
+// the rest of the function. The instruction has no effect in compiled code
+// before its stop tests pass.
+//
+// The after-call kinds (StopCallError, StopCallResult, StopCallLocals,
+// StopCallBreaker) belong to a Call of an accepted function and are tested,
+// in this order, after the callee returned. At these stops the frame's
+// locals are the truth (the compiled code wrote them before the call, and
+// code that ran during it may have changed them): the compiled code writes
+// back only register A and the LiveAfter temporaries.
+type StopKind uint8
+
+const (
+	// StopUnbound (CheckFast): the local A is unbound. The interpreter
+	// raises UnboundLocalError.
+	StopUnbound StopKind = iota + 1
+	// StopIntOverflow: the exact integer result is outside int64. The
+	// interpreter makes a big int (or raises, for <<, OverflowError or
+	// MemoryError). Int operations: Add, Subtract, Multiply (and their
+	// in-place forms) of two ints; FloorDivide of the most negative int64
+	// by -1; Power with a non-negative exponent; Lshift; Negative of the
+	// most negative int64; abs() of it.
+	StopIntOverflow
+	// StopZeroDivisor: the divisor (register C of TrueDivide,
+	// FloorDivide, Remainder and their in-place forms) is zero: int 0,
+	// False, 0.0 or -0.0. The interpreter raises ZeroDivisionError.
+	StopZeroDivisor
+	// StopNegativeShift: the shift count (register C of Lshift, Rshift) is
+	// negative. The interpreter raises ValueError.
+	StopNegativeShift
+	// StopNegativeExponent: Power of two ints (bools included) whose
+	// exponent (register C) is negative. The interpreter returns a float,
+	// or raises ZeroDivisionError for a zero base.
+	StopNegativeExponent
+	// StopFloatPow: Power where an operand is a float, when the
+	// interpreter's float_pow (without the boxing) does not return a
+	// float: a negative finite base and a finite exponent that is not an
+	// integer (the result is complex), a zero base and a negative exponent
+	// (ZeroDivisionError), or a result that overflows (OverflowError).
+	StopFloatPow
+	// StopIntConversion: int(x), math.floor(x) or math.ceil(x) of a float
+	// x that is a NaN or an infinity (ValueError, OverflowError) or whose
+	// integral result is outside int64 (the interpreter makes a big int).
+	StopIntConversion
+	// StopMathError: the checks of the math function (math_1, math_1a,
+	// math_2, loghelper, math_fmod_impl, math_pow_impl, as the math module
+	// applies them to the arguments converted to double) report an error:
+	// ValueError (domain) or OverflowError (range). The interpreter calls
+	// the function again and raises it.
+	StopMathError
+	// StopRangeZeroStep: range(a, b, c) with c == 0. The interpreter raises
+	// ValueError.
+	StopRangeZeroStep
+	// StopLongRange (GetIter of a range): range_iter would make a
+	// longrange_iterator, not the int64 iterator: the range's length is
+	// above the largest int64, or start + length * step may overflow (for
+	// step > 0, stop > MaxInt64 - (step - 1); for step < 0, stop < MinInt64
+	// + (-1 - step); only when the range is not empty). The interpreter
+	// makes the iterator and runs the loop.
+	StopLongRange
+	// StopWideDivide (TrueDivide of two ints or bools): an operand is 2**53
+	// or more in magnitude. Below that, both convert to float64 exactly and
+	// float64 division is the correctly rounded quotient that
+	// long_true_divide computes; beyond it, long_true_divide's algorithm
+	// differs from dividing the converted operands, so the interpreter
+	// computes it.
+	StopWideDivide
+	// StopGlobal (LoadGlobal): the name does not resolve to the object the
+	// code was compiled for (Instr.Global), which the runtime resolves once
+	// (design 3.2) and then compares by identity: for GlobalFunc the
+	// function object that the def bound (its code the code object compiled
+	// for the def, its globals this frame's), for GlobalMath the
+	// interpreter's own module math, for GlobalBuiltin the interpreter's own
+	// builtin, found in the builtins with the name absent from the globals.
+	// It also holds when the name is not bound at all (a call before the def
+	// ran: the interpreter raises NameError), and when the frame's globals
+	// or builtins are not exact dicts (LoadGlobal would call a subclass's
+	// __getitem__). Code that ran since the function's entry (a callee that
+	// continued in the interpreter, a signal handler, another thread when
+	// the GIL was released) may have rebound the name, so the test belongs
+	// to every LoadGlobal, not only to the entry. Such code runs only during
+	// a Call of an accepted function (compiled code holds the GIL, runs no
+	// other Python code, and stops at the eval breaker), so the generated
+	// code may test a name once after the entry and once after each such
+	// call, and at the LoadGlobal only read the outcome; the same holds for
+	// StopMathAttr and StopCallee.
+	StopGlobal
+	// StopMathAttr (LoadMethod): the module's type is not exactly
+	// ModuleType (a module's __class__ can be set to a subclass, whose
+	// descriptors take precedence over the module's dict), or its dict does
+	// not hold the math module's own function under the name. The
+	// interpreter then loads whatever the attribute is.
+	StopMathAttr
+	// StopCallee (Call of an accepted function, before the call): the
+	// function object's code is not the code object compiled for it (its
+	// __code__ was replaced, which the LoadGlobal's identity test does not
+	// see). The interpreter performs the call.
+	StopCallee
+	// StopBreaker (JumpBackward): ts.entryBreaker(), any bit of the eval
+	// breaker: a pending event (GIL drop request, signal, pending call,
+	// the step budget, ...) or monitoring active. The interpreter's
+	// JumpBackward handles the pending events (ts.evalBreaker()) and fires
+	// the JUMP event of monitored code (runsGeneric), then jumps; compiled
+	// code does neither, so it stops on either.
+	StopBreaker
+	// StopCallError (after the call): the callee raised. The compiled code
+	// continues the frame in the interpreter at the Call with throwflag,
+	// which adds this frame's traceback entry and unwinds.
+	StopCallError
+	// StopCallResult (after the call): the value the callee returned does
+	// not have the representation of the Call's result type (a callee that
+	// continued in the interpreter may return a big int, a float where an
+	// int was expected, or anything after a global was rebound; any value
+	// when the result type is KindNever). The compiled code writes the
+	// value, as it is, into register A and continues in the interpreter at
+	// the next instruction.
+	StopCallResult
+	// StopCallLocals (after the call): a local of the frame no longer holds
+	// what the compiled code holds. Code that ran during the call (the
+	// callee in the interpreter, a signal handler, another thread, a
+	// debugger) can write any local of this frame through its f_locals
+	// proxy (PEP 667; framelocalsproxy_setitem stores into localsplus, and
+	// may bind an unbound local, though it cannot unbind one). The compiled
+	// code wrote every bound local to the frame before the call; after it,
+	// it reloads them all from the frame (a new value of the same type is
+	// taken as it is), and stops when one does not have the representation
+	// of its static type or is bound where the compiled code has it
+	// unbound. The frame's locals are then the truth: the compiled code
+	// writes the result into register A and the LiveAfter temporaries,
+	// writes no local, and continues in the interpreter at the next
+	// instruction.
+	StopCallLocals
+	// StopCallBreaker (after the call): ts.entryBreaker() after the callee
+	// returned. A callee that ran in the interpreter may have turned on
+	// monitoring or tracing, or let other threads and signal handlers run,
+	// and the interpreter would fire this frame's events from then on. The
+	// compiled code writes the result into register A and continues in the
+	// interpreter at the next instruction.
+	StopCallBreaker
+)
+
+var stopNames = [...]string{
+	StopUnbound:          "unbound local",
+	StopIntOverflow:      "int64 overflow",
+	StopZeroDivisor:      "zero divisor",
+	StopNegativeShift:    "negative shift count",
+	StopNegativeExponent: "negative int exponent",
+	StopFloatPow:         "float pow error or complex result",
+	StopIntConversion:    "float to int out of int64",
+	StopMathError:        "math domain or range error",
+	StopRangeZeroStep:    "range step zero",
+	StopLongRange:        "range beyond the int64 iterator",
+	StopWideDivide:       "int / int beyond 2**53",
+	StopGlobal:           "global changed",
+	StopMathAttr:         "math attribute changed",
+	StopCallee:           "callee code replaced",
+	StopBreaker:          "eval breaker",
+	StopCallError:        "callee raised",
+	StopCallResult:       "callee result of another type",
+	StopCallLocals:       "frame locals changed during the call",
+	StopCallBreaker:      "eval breaker after the call",
+}
+
+func (k StopKind) String() string {
+	if int(k) < len(stopNames) && stopNames[k] != "" {
+		return stopNames[k]
+	}
+	return fmt.Sprintf("StopKind(%d)", k)
+}
+
+// AfterCall reports whether k is tested after the callee of a Call
+// returned rather than before the instruction.
+func (k StopKind) AfterCall() bool {
+	return k == StopCallError || k == StopCallResult || k == StopCallLocals || k == StopCallBreaker
+}
+
+// CallKind is what a Call calls.
+type CallKind uint8
+
+const (
+	// CallFunc: an accepted function of the module (Call.Func). Its
+	// arguments have exactly the types of its parameters, so the runtime's
+	// guards on the argument representations hold, and their count is the
+	// callee's parameter count. The call goes through the callee's entry,
+	// which tests its other guards (design 3.2: monitoring, tracing, a step
+	// budget) and runs the callee in the interpreter when one fails; it
+	// pushes the callee's frame and counts it in the recursion limit as the
+	// interpreter does (design 3.3), so a RecursionError comes back as an
+	// error of the callee (StopCallError). Before the call the compiled
+	// code writes every bound local to the frame (design 3.3: all of them,
+	// since f_locals shows dead locals too).
+	CallFunc CallKind = iota + 1
+	// CallMath: a function of the module math (Call.Name).
+	CallMath
+	// CallBuiltin: a builtin (Call.Name: abs, min, max, int, float, bool,
+	// range).
+	CallBuiltin
+)
+
+func (k CallKind) String() string {
+	switch k {
+	case CallFunc:
+		return "function"
+	case CallMath:
+		return "math"
+	case CallBuiltin:
+		return "builtin"
+	}
+	return fmt.Sprintf("CallKind(%d)", k)
+}
+
+// Call is the target of a Call instruction: register B holds the callable
+// (of KindFunc, KindMathFunc or KindBuiltin), B+1 holds NULL, and the
+// arguments are B+2 to B+1+len(Args).
+type Call struct {
+	Kind CallKind
+	// Name is the callee's qualname (CallFunc), the name of the math
+	// function (CallMath) or the builtin's name (CallBuiltin).
+	Name string
+	// Func is the typed form of the callee (CallFunc only).
+	Func *Function
+	// Args are the static types of the arguments, in order.
+	Args []Type
+	// Result is the static type of the result written into register A:
+	// for CallFunc the callee's return type (KindNever when its compiled
+	// code never returns, in which case the instruction has no successor
+	// in compiled code), else the result of the math function or builtin.
+	Result Type
+}
+
+// GlobalKind is what a global name read by LoadGlobal resolves to.
+type GlobalKind uint8
+
+const (
+	// GlobalFunc: an accepted function defined by a def statement at the
+	// top level of the module, the only binding of the name in the module.
+	GlobalFunc GlobalKind = iota + 1
+	// GlobalMath: the module math, bound by `import math` at the module
+	// level, the only binding of the name in the module.
+	GlobalMath
+	// GlobalBuiltin: a builtin, a name the module never binds.
+	GlobalBuiltin
+)
+
+func (k GlobalKind) String() string {
+	switch k {
+	case GlobalFunc:
+		return "function"
+	case GlobalMath:
+		return "module math"
+	case GlobalBuiltin:
+		return "builtin"
+	}
+	return fmt.Sprintf("GlobalKind(%d)", k)
+}
+
+// Global is a name that a function reads with LoadGlobal and the object it
+// was compiled for. The runtime checks these identities (StopGlobal,
+// StopMathAttr); the binding of the module's names at run time is not
+// otherwise assumed.
+type Global struct {
+	Name string
+	Kind GlobalKind
+	// Func is the accepted function (GlobalFunc only).
+	Func *Function
+	// Attrs are the functions of math that the function reads (GlobalMath
+	// only), sorted.
+	Attrs []string
+}
+
+// Instr is the typed form of one instruction of the function's code.
+type Instr struct {
+	// Reachable is false for an instruction that the compiled code never
+	// runs (no path from the entry reaches it on the compiled path); its
+	// other fields are then zero and the generator emits no code for it.
+	Reachable bool
+	// In is the state of every register before the instruction, indexed by
+	// register: the localsplus (len(Code.LocalsPlusNames)) and then the
+	// temporaries (Code.NRegs). Every register the instruction reads is Set,
+	// with one static type, except the local of a CheckFast, which may be
+	// MaybeSet (the CheckFast stops when it is unbound) or Unset (unbound on
+	// every path: the CheckFast always stops and has no successor).
+	In []Slot
+	// Result is the type of the value the instruction writes into its
+	// register A, KindNever when it writes none. ForIter writes it only
+	// when the iterator gives a value; LoadMethod also writes KindNull
+	// into A+1.
+	Result Type
+	// Stops are the conditions the generated code tests (see StopKind), in
+	// the order given: the before-instruction kinds first, then the
+	// after-call kinds.
+	Stops []StopKind
+	// Live are the temporaries live before the instruction (those a later
+	// instruction may read before writing them, bytecode.LiveInRegisters),
+	// in increasing order: the temporaries that a stop at this instruction
+	// writes back. Each is Set in In.
+	Live []int32
+	// LiveAfter (a Call of an accepted function) are the temporaries other
+	// than A live after the call (the Live of the next instruction), which
+	// a stop after the call writes back with their Slots in In (the call
+	// writes only A); each is Set in In.
+	LiveAfter []int32
+	// Call is the target of a Call.
+	Call *Call
+	// Global is the resolution of the name of a LoadGlobal.
+	Global *Global
+	// Attr is the name of the math function of a LoadMethod.
+	Attr string
+}
+
+// Function is the typed form of an accepted function: a def at the top
+// level of the module whose every instruction the picker proved to behave
+// as in the interpreter on the compiled path.
+type Function struct {
+	Name, QualName string
+	Filename       string
+	FirstLineNo    int
+	// Code is the function's code object as orochi's compiler made it:
+	// generic instructions, before the specialization that the loader
+	// applies in place (which keeps the instruction indexes).
+	Code *bytecode.Code
+	// Params is the specialization: the type of each parameter, in order,
+	// from its annotation. The runtime enters the compiled code only when
+	// each argument has exactly that representation (see KindInt).
+	Params []Type
+	// Return is the static type of every value the compiled code returns,
+	// a data type, or KindNever when no return is reachable on the
+	// compiled path.
+	Return Type
+	// Locals is the static type of each local (indexed by register, the
+	// localsplus): every value the compiled code holds in local r has type
+	// Locals[r]. A local never bound on the compiled path has KindNever.
+	Locals []Type
+	// Instrs has one entry per instruction of Code.Instrs.
+	Instrs []Instr
+	// Globals are the names the function reads with LoadGlobal, sorted.
+	Globals []Global
+	// Callees are the qualnames of the accepted functions it calls,
+	// sorted.
+	Callees []string
+}
+
+// NumStops counts the stop conditions of f's instructions by kind.
+func (f *Function) NumStops() map[StopKind]int {
+	n := make(map[StopKind]int)
+	for i := range f.Instrs {
+		for _, s := range f.Instrs[i].Stops {
+			n[s]++
+		}
+	}
+	return n
+}
+
+// Signature returns f's specialization and return type, as
+// "(n: int) -> int".
+func (f *Function) Signature() string {
+	var b strings.Builder
+	b.WriteByte('(')
+	for i, p := range f.Params {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		name := "?"
+		if i < len(f.Code.LocalsPlusNames) {
+			name = f.Code.LocalsPlusNames[i]
+		}
+		fmt.Fprintf(&b, "%s: %s", name, p)
+	}
+	b.WriteString(") -> ")
+	b.WriteString(f.Return.String())
+	return b.String()
+}
+
+// Dump returns a listing of f's typed instructions: for each, the
+// instruction, the types of the registers it reads, its result and its
+// stops. Unreachable instructions are marked.
+func (f *Function) Dump() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s\n", f.QualName, f.Signature())
+	co := f.Code
+	for pc, in := range co.Instrs {
+		ti := &f.Instrs[pc]
+		line := int32(0)
+		if pc < len(co.Positions) {
+			line = co.Positions[pc].Line
+		}
+		fmt.Fprintf(&b, "%4d %-14s line %-3d", pc, in.Op, line)
+		if !ti.Reachable {
+			b.WriteString(" unreachable\n")
+			continue
+		}
+		reads, _ := bytecode.RegEffects(co, in)
+		var parts []string
+		seen := map[int32]bool{}
+		for _, r := range reads {
+			if seen[r] || int(r) >= len(ti.In) {
+				continue
+			}
+			seen[r] = true
+			s := ti.In[r]
+			t := s.Type.String()
+			if s.Binding == MaybeSet {
+				t += "?"
+			} else if s.Binding == Unset {
+				t = "unset"
+			}
+			parts = append(parts, fmt.Sprintf("r%d:%s", r, t))
+		}
+		if len(parts) > 0 {
+			b.WriteString(" " + strings.Join(parts, " "))
+		}
+		if ti.Result.Kind != KindNever {
+			fmt.Fprintf(&b, " -> %s", ti.Result)
+		}
+		if len(ti.Stops) > 0 {
+			ss := make([]string, len(ti.Stops))
+			for i, s := range ti.Stops {
+				ss[i] = s.String()
+			}
+			fmt.Fprintf(&b, " stops[%s]", strings.Join(ss, ", "))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}

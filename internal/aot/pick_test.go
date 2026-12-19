@@ -1,0 +1,851 @@
+package aot
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// mustPick picks src and checks the invariants of every accepted
+// function's typed form.
+func mustPick(t *testing.T, src string) *Report {
+	t.Helper()
+	rep, err := Pick("t.py", []byte(src))
+	if err != nil {
+		t.Fatalf("Pick: %v", err)
+	}
+	for _, f := range rep.Accepted() {
+		checkTyped(t, f)
+	}
+	return rep
+}
+
+// accepted returns the typed form of qual, which must be accepted with the
+// signature sig.
+func accepted(t *testing.T, rep *Report, qual, sig string) *Function {
+	t.Helper()
+	v := rep.Verdict(qual)
+	if v == nil {
+		t.Fatalf("%s: no verdict in\n%s", qual, rep)
+	}
+	if !v.Accepted {
+		t.Fatalf("%s: rejected [%s] line %d: %s", qual, v.Reason, v.At, v.Message)
+	}
+	if got := v.Func.Signature(); got != sig {
+		t.Errorf("%s: signature %s, want %s", qual, got, sig)
+	}
+	return v.Func
+}
+
+// rejected checks that qual is rejected for reason at line (0: any line).
+func rejected(t *testing.T, rep *Report, qual string, reason Reason, line int) {
+	t.Helper()
+	v := rep.Verdict(qual)
+	if v == nil {
+		t.Fatalf("%s: no verdict in\n%s", qual, rep)
+	}
+	if v.Accepted {
+		t.Fatalf("%s: accepted %s, want rejected [%s]\n%s", qual, v.Func.Signature(), reason, v.Func.Dump())
+	}
+	if v.Reason != reason || (line != 0 && v.At != line) {
+		t.Errorf("%s: rejected [%s] line %d: %s; want [%s] line %d", qual, v.Reason, v.At, v.Message, reason, line)
+	}
+}
+
+// instrs returns the indexes of f's reachable instructions of op on line.
+func instrs(f *Function, op bytecode.Op, line int) []int {
+	var pcs []int
+	for pc, in := range f.Code.Instrs {
+		if in.Op == op && int(f.Code.Positions[pc].Line) == line && f.Instrs[pc].Reachable {
+			pcs = append(pcs, pc)
+		}
+	}
+	return pcs
+}
+
+// wantStops checks that every reachable instruction of op on line has
+// exactly the stops want, and that there is one.
+func wantStops(t *testing.T, f *Function, op bytecode.Op, line int, want ...StopKind) {
+	t.Helper()
+	pcs := instrs(f, op, line)
+	if len(pcs) == 0 {
+		t.Fatalf("%s: no reachable %s on line %d\n%s", f.QualName, op, line, f.Dump())
+	}
+	for _, pc := range pcs {
+		if got := f.Instrs[pc].Stops; !slices.Equal(got, want) {
+			t.Errorf("%s: %d %s line %d: stops %v, want %v", f.QualName, pc, op, line, got, want)
+		}
+	}
+}
+
+// wantLocals checks the static types of f's locals by name.
+func wantLocals(t *testing.T, f *Function, want map[string]Type) {
+	t.Helper()
+	for name, typ := range want {
+		i := slices.Index(f.Code.LocalsPlusNames, name)
+		if i < 0 {
+			t.Errorf("%s: no local %s", f.QualName, name)
+			continue
+		}
+		if f.Locals[i] != typ {
+			t.Errorf("%s: local %s: %s, want %s", f.QualName, name, f.Locals[i], typ)
+		}
+	}
+}
+
+var callStops = []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}
+
+// checkTyped checks the invariants that the doc comments of the typed form
+// state: every register an instruction reads is set with one type, the
+// live temporaries at a stop are set, the stops are ordered, and the call
+// and global records are consistent.
+func checkTyped(t *testing.T, f *Function) {
+	t.Helper()
+	co := f.Code
+	nlocal := len(co.LocalsPlusNames)
+	if len(f.Instrs) != len(co.Instrs) || len(f.Locals) != nlocal {
+		t.Fatalf("%s: %d typed instructions for %d, %d locals for %d", f.QualName, len(f.Instrs), len(co.Instrs), len(f.Locals), nlocal)
+	}
+	if len(f.Params) != co.ArgCount {
+		t.Errorf("%s: %d params, code has %d arguments", f.QualName, len(f.Params), co.ArgCount)
+	}
+	for i, p := range f.Params {
+		if f.Locals[i] != p {
+			t.Errorf("%s: parameter %d: local type %s, param %s", f.QualName, i, f.Locals[i], p)
+		}
+	}
+	if f.Return.Kind != KindNever && !f.Return.Kind.IsData() {
+		t.Errorf("%s: return type %s", f.QualName, f.Return)
+	}
+	for pc, in := range co.Instrs {
+		ti := &f.Instrs[pc]
+		if !ti.Reachable {
+			continue
+		}
+		if len(ti.In) != nlocal+co.NRegs {
+			t.Fatalf("%s: %d: %d slots", f.QualName, pc, len(ti.In))
+		}
+		reads, _ := bytecode.RegEffects(co, in)
+		for _, r := range reads {
+			s := ti.In[r]
+			if in.Op == bytecode.OpCheckFast {
+				if s.Binding != Set && !slices.Equal(ti.Stops, []StopKind{StopUnbound}) {
+					t.Errorf("%s: %d CheckFast of a %s local without StopUnbound", f.QualName, pc, s.Binding)
+				}
+			} else if s.Binding != Set || s.Type.Kind == KindNever {
+				t.Errorf("%s: %d %s reads r%d: %s %s", f.QualName, pc, in.Op, r, s.Binding, s.Type)
+			}
+			if int(r) < nlocal && s.Type != f.Locals[r] {
+				t.Errorf("%s: %d reads local %s as %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
+			}
+		}
+		for r := 0; r < nlocal; r++ {
+			if s := ti.In[r]; s.Binding != Unset && s.Type != f.Locals[r] {
+				t.Errorf("%s: %d: local %s is %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
+			}
+		}
+		if len(ti.Stops) > 0 {
+			for _, r := range append(append([]int32(nil), ti.Live...), ti.LiveAfter...) {
+				if ti.In[r].Binding != Set {
+					t.Errorf("%s: %d: live temporary r%d at a stop is %s", f.QualName, pc, r, ti.In[r].Binding)
+				}
+			}
+		}
+		after := false
+		for _, s := range ti.Stops {
+			if s.AfterCall() {
+				after = true
+			} else if after {
+				t.Errorf("%s: %d: stop %s after an after-call stop", f.QualName, pc, s)
+			}
+		}
+		switch in.Op {
+		case bytecode.OpCall:
+			if ti.Call == nil {
+				t.Fatalf("%s: %d: Call without a target", f.QualName, pc)
+			}
+			if len(ti.Call.Args) != int(in.C) {
+				t.Errorf("%s: %d: %d argument types for %d arguments", f.QualName, pc, len(ti.Call.Args), in.C)
+			}
+			if ti.Call.Kind == CallFunc {
+				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !slices.Equal(ti.Call.Func.Params, ti.Call.Args) {
+					t.Errorf("%s: %d: call of %s: callee %v", f.QualName, pc, ti.Call.Name, ti.Call.Func)
+				}
+				if ti.Call.Result != ti.Call.Func.Return {
+					t.Errorf("%s: %d: result %s, callee returns %s", f.QualName, pc, ti.Call.Result, ti.Call.Func.Return)
+				}
+				if !slices.Equal(ti.Stops, callStops) {
+					t.Errorf("%s: %d: call stops %v", f.QualName, pc, ti.Stops)
+				}
+				if !slices.Contains(f.Callees, ti.Call.Name) {
+					t.Errorf("%s: %d: %s not in the callees %v", f.QualName, pc, ti.Call.Name, f.Callees)
+				}
+			}
+		case bytecode.OpLoadGlobal:
+			if ti.Global == nil || !slices.Equal(ti.Stops, []StopKind{StopGlobal}) {
+				t.Errorf("%s: %d: LoadGlobal %v stops %v", f.QualName, pc, ti.Global, ti.Stops)
+			} else if i := slices.IndexFunc(f.Globals, func(g Global) bool { return g.Name == ti.Global.Name }); i < 0 || ti.Global != &f.Globals[i] {
+				t.Errorf("%s: %d: global %s not in the function's globals", f.QualName, pc, ti.Global.Name)
+			}
+		}
+	}
+}
+
+func TestAcceptedFib(t *testing.T) {
+	rep := mustPick(t, `
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+`)
+	f := accepted(t, rep, "fib", "(n: int) -> int")
+	wantStops(t, f, bytecode.OpLt, 3)
+	wantStops(t, f, bytecode.OpSubtract, 5, StopIntOverflow)
+	wantStops(t, f, bytecode.OpAdd, 5, StopIntOverflow)
+	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
+	wantStops(t, f, bytecode.OpCall, 5, callStops...)
+	for _, pc := range instrs(f, bytecode.OpCall, 5) {
+		if c := f.Instrs[pc].Call; c.Func != f || c.Result != TypeInt {
+			t.Errorf("call %d: %+v", pc, c)
+		}
+	}
+	if len(f.Globals) != 1 || f.Globals[0].Name != "fib" || f.Globals[0].Kind != GlobalFunc || f.Globals[0].Func != f {
+		t.Errorf("globals %+v", f.Globals)
+	}
+	if !slices.Equal(f.Callees, []string{"fib"}) {
+		t.Errorf("callees %v", f.Callees)
+	}
+	wantLocals(t, f, map[string]Type{"n": TypeInt})
+}
+
+func TestAcceptedFloatLoop(t *testing.T) {
+	rep := mustPick(t, `
+def total(n: int) -> float:
+    s = 0.0
+    for i in range(n):
+        s += i * 0.5
+    return s
+`)
+	f := accepted(t, rep, "total", "(n: int) -> float")
+	wantLocals(t, f, map[string]Type{"n": TypeInt, "s": TypeFloat, "i": TypeInt})
+	wantStops(t, f, bytecode.OpCall, 4)
+	wantStops(t, f, bytecode.OpGetIter, 4, StopLongRange)
+	wantStops(t, f, bytecode.OpForIter, 4)
+	wantStops(t, f, bytecode.OpMultiply, 5)
+	wantStops(t, f, bytecode.OpInplaceAdd, 5)
+	wantStops(t, f, bytecode.OpJumpBackward, 5, StopBreaker)
+	call := f.Instrs[instrs(f, bytecode.OpCall, 4)[0]].Call
+	if call.Kind != CallBuiltin || call.Name != "range" || call.Result.Kind != KindRange {
+		t.Errorf("range call %+v", call)
+	}
+	if len(f.Globals) != 1 || f.Globals[0].Kind != GlobalBuiltin || f.Globals[0].Name != "range" {
+		t.Errorf("globals %+v", f.Globals)
+	}
+	// The iterator is live, and of one type, at the loop's stops.
+	jb := instrs(f, bytecode.OpJumpBackward, 5)[0]
+	iter := f.Code.Instrs[instrs(f, bytecode.OpForIter, 4)[0]].B
+	if !slices.Contains(f.Instrs[jb].Live, iter) || f.Instrs[jb].In[iter].Type.Kind != KindRangeIter {
+		t.Errorf("JumpBackward: live %v, iterator r%d %v", f.Instrs[jb].Live, iter, f.Instrs[jb].In[iter])
+	}
+}
+
+func TestAcceptedWhile(t *testing.T) {
+	rep := mustPick(t, `
+def count(n: int) -> int:
+    i = 0
+    k = 0
+    while i < n:
+        k += i
+        i += 1
+    return k
+
+def first_square_above(n: int) -> int:
+    i = 0
+    while True:
+        if i * i > n:
+            break
+        i += 1
+    return i
+
+def halve(x: float) -> float:
+    while x > 1.0:
+        x /= 2.0
+    else:
+        x = -x
+    return x
+`)
+	f := accepted(t, rep, "count", "(n: int) -> int")
+	wantStops(t, f, bytecode.OpInplaceAdd, 6, StopIntOverflow)
+	wantStops(t, f, bytecode.OpInplaceAdd, 7, StopIntOverflow)
+	wantStops(t, f, bytecode.OpJumpBackward, 7, StopBreaker)
+	wantLocals(t, f, map[string]Type{"i": TypeInt, "k": TypeInt})
+	f = accepted(t, rep, "first_square_above", "(n: int) -> int")
+	wantStops(t, f, bytecode.OpMultiply, 13, StopIntOverflow)
+	f = accepted(t, rep, "halve", "(x: float) -> float")
+	wantStops(t, f, bytecode.OpInplaceTrueDivide, 20, StopZeroDivisor)
+	wantStops(t, f, bytecode.OpNegative, 22)
+}
+
+func TestAcceptedComparisons(t *testing.T) {
+	rep := mustPick(t, `
+def ordered(a: int, b: int, c: int) -> bool:
+    return a < b < c
+
+def between(a: int, x: float, b: int) -> bool:
+    return a <= x < b
+
+def same(a: bool, b: int, x: float) -> bool:
+    return a == b != x
+
+def nothing(a: int) -> bool:
+    return a is None or a == None
+`)
+	accepted(t, rep, "ordered", "(a: int, b: int, c: int) -> bool")
+	accepted(t, rep, "between", "(a: int, x: float, b: int) -> bool")
+	accepted(t, rep, "same", "(a: bool, b: int, x: float) -> bool")
+	accepted(t, rep, "nothing", "(a: int) -> bool")
+}
+
+func TestAcceptedAndOr(t *testing.T) {
+	rep := mustPick(t, `
+def both(a: int, b: int) -> int:
+    return a and b
+
+def either(x: float, y: float) -> float:
+    return x or y
+
+def neither(a: bool, b: bool) -> bool:
+    return not (a or b)
+
+def pick(c: bool, a: int, b: int) -> int:
+    return a if c else b
+`)
+	accepted(t, rep, "both", "(a: int, b: int) -> int")
+	accepted(t, rep, "either", "(x: float, y: float) -> float")
+	accepted(t, rep, "neither", "(a: bool, b: bool) -> bool")
+	accepted(t, rep, "pick", "(c: bool, a: int, b: int) -> int")
+}
+
+func TestAcceptedMath(t *testing.T) {
+	rep := mustPick(t, `
+import math
+
+def hyp(x: float, y: float) -> float:
+    return math.sqrt(x * x + y * y)
+
+def wave(t: float) -> float:
+    return math.sin(t) + math.sqrt(t)
+
+def root(n: int) -> float:
+    return math.sqrt(n)
+
+def steps(x: float, n: int) -> int:
+    return math.floor(x) + math.ceil(n)
+`)
+	f := accepted(t, rep, "hyp", "(x: float, y: float) -> float")
+	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
+	wantStops(t, f, bytecode.OpLoadMethod, 5, StopMathAttr)
+	wantStops(t, f, bytecode.OpCall, 5, StopMathError)
+	if len(f.Globals) != 1 || f.Globals[0].Kind != GlobalMath || !slices.Equal(f.Globals[0].Attrs, []string{"sqrt"}) {
+		t.Errorf("globals %+v", f.Globals)
+	}
+	f = accepted(t, rep, "wave", "(t: float) -> float")
+	if len(f.Globals) != 1 || !slices.Equal(f.Globals[0].Attrs, []string{"sin", "sqrt"}) {
+		t.Errorf("globals %+v", f.Globals)
+	}
+	for _, pc := range instrs(f, bytecode.OpCall, 8) {
+		if c := f.Instrs[pc].Call; c.Kind != CallMath || c.Result != TypeFloat || !slices.Equal(c.Args, []Type{TypeFloat}) {
+			t.Errorf("call %d: %+v", pc, c)
+		}
+	}
+	accepted(t, rep, "root", "(n: int) -> float")
+	f = accepted(t, rep, "steps", "(x: float, n: int) -> int")
+	pcs := instrs(f, bytecode.OpCall, 14)
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntConversion}) || len(f.Instrs[pcs[1]].Stops) != 0 {
+		t.Errorf("floor(float), ceil(int) stops:\n%s", f.Dump())
+	}
+}
+
+func TestAcceptedMutualRecursion(t *testing.T) {
+	rep := mustPick(t, `
+def is_even(n: int) -> bool:
+    if n == 0:
+        return True
+    return is_odd(n - 1)
+
+def is_odd(n: int) -> bool:
+    if n == 0:
+        return False
+    return is_even(n - 1)
+
+def power(n: int):
+    if n > 0:
+        return power(n - 1) * 2.0
+    return 1.0
+`)
+	even := accepted(t, rep, "is_even", "(n: int) -> bool")
+	odd := accepted(t, rep, "is_odd", "(n: int) -> bool")
+	if !slices.Equal(even.Callees, []string{"is_odd"}) || !slices.Equal(odd.Callees, []string{"is_even"}) {
+		t.Errorf("callees %v %v", even.Callees, odd.Callees)
+	}
+	if c := even.Instrs[instrs(even, bytecode.OpCall, 5)[0]].Call; c.Func != odd {
+		t.Errorf("is_even calls %v", c.Func)
+	}
+	// The return type comes from the fixed point: the recursive call's
+	// result is float once the base case is known.
+	f := accepted(t, rep, "power", "(n: int) -> float")
+	wantStops(t, f, bytecode.OpMultiply, 14)
+}
+
+func TestAcceptedCall(t *testing.T) {
+	rep := mustPick(t, `
+def sq(x: float) -> float:
+    return x * x
+
+def norm2(a: float, b: float) -> float:
+    return sq(a) + sq(b)
+
+def caller(n: int) -> int:
+    return later(n) + 1
+
+def later(n: int) -> int:
+    return n * 2
+`)
+	sq := accepted(t, rep, "sq", "(x: float) -> float")
+	f := accepted(t, rep, "norm2", "(a: float, b: float) -> float")
+	pcs := instrs(f, bytecode.OpCall, 6)
+	if len(pcs) != 2 {
+		t.Fatalf("calls %v", pcs)
+	}
+	for _, pc := range pcs {
+		c := f.Instrs[pc].Call
+		if c.Kind != CallFunc || c.Func != sq || c.Result != TypeFloat || !slices.Equal(c.Args, []Type{TypeFloat}) {
+			t.Errorf("call %d: %+v", pc, c)
+		}
+	}
+	wantStops(t, f, bytecode.OpAdd, 6)
+	// The stop after the first call writes back its live result.
+	if after := f.Instrs[pcs[1]].LiveAfter; len(after) != 1 || f.Instrs[pcs[1]].In[after[0]] != (Slot{TypeFloat, Set}) {
+		t.Errorf("live after the second call: %v", after)
+	}
+	f = accepted(t, rep, "caller", "(n: int) -> int")
+	if !slices.Equal(f.Callees, []string{"later"}) {
+		t.Errorf("callees %v", f.Callees)
+	}
+}
+
+func TestAcceptedNeverReturns(t *testing.T) {
+	rep := mustPick(t, `
+def spin(n: int) -> int:
+    while True:
+        n += 1
+
+def uses_spin(n: int) -> int:
+    x = spin(n)
+    return x + 1
+
+def unbound(n: int) -> int:
+    if False:
+        y = 1
+    return y
+`)
+	accepted(t, rep, "spin", "(n: int) -> never")
+	f := accepted(t, rep, "uses_spin", "(n: int) -> never")
+	call := instrs(f, bytecode.OpCall, 7)[0]
+	if f.Instrs[call].Call.Result.Kind != KindNever || f.Instrs[call+1].Reachable {
+		t.Errorf("after a call that never returns:\n%s", f.Dump())
+	}
+	wantLocals(t, f, map[string]Type{"x": {}})
+	// y is unbound on every path: the CheckFast always stops.
+	f = accepted(t, rep, "unbound", "(n: int) -> never")
+	wantStops(t, f, bytecode.OpCheckFast, 13, StopUnbound)
+}
+
+func TestAcceptedBuiltins(t *testing.T) {
+	rep := mustPick(t, `
+def clamp(a: int, lo: int, hi: int) -> int:
+    return max(lo, min(a, hi))
+
+def conv(a: int, x: float, b: bool) -> float:
+    return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
+`)
+	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
+	wantStops(t, f, bytecode.OpCall, 3)
+	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
+	var stops [][]StopKind
+	for _, pc := range instrs(f, bytecode.OpCall, 6) {
+		stops = append(stops, f.Instrs[pc].Stops)
+	}
+	want := [][]StopKind{nil, {StopIntConversion}, {StopIntOverflow}, nil, nil, nil}
+	if len(stops) != len(want) {
+		t.Fatalf("calls: %v", stops)
+	}
+	for i := range want {
+		if !slices.Equal(stops[i], want[i]) {
+			t.Errorf("call %d: stops %v, want %v", i, stops[i], want[i])
+		}
+	}
+}
+
+func TestAcceptedDocstringPosonlyReturnAnnotation(t *testing.T) {
+	rep := mustPick(t, `
+def doc(a: int, /, b: int) -> float:
+    "The return annotation is not checked: the type comes from the returns."
+    return a + b
+`)
+	accepted(t, rep, "doc", "(a: int, b: int) -> int")
+}
+
+func TestStops(t *testing.T) {
+	rep := mustPick(t, `
+import math
+
+def floordiv(a: int, b: int) -> int:
+    return a // b
+
+def add(a: int, b: int, x: float, y: float) -> float:
+    return (a + b) + (x + y)
+
+def power(a: int, b: int, x: float, y: float) -> float:
+    return a ** b + x ** y
+
+def root(x: float) -> float:
+    return math.sqrt(x)
+
+def last(n: int) -> int:
+    for i in range(n):
+        v = i
+    return v
+
+def div(a: int, b: int, x: float, y: float) -> float:
+    return a / b + x / y + x % y + a % b
+
+def shifts(a: int, b: int) -> int:
+    return (a << b) + (a >> b) - (-a)
+
+def ranges(a: int, b: int, c: int) -> int:
+    k = 0
+    for i in range(a, b, c):
+        k = i
+    return k
+`)
+	f := accepted(t, rep, "floordiv", "(a: int, b: int) -> int")
+	wantStops(t, f, bytecode.OpFloorDivide, 5, StopZeroDivisor, StopIntOverflow)
+
+	f = accepted(t, rep, "add", "(a: int, b: int, x: float, y: float) -> float")
+	pcs := instrs(f, bytecode.OpAdd, 8)
+	if len(pcs) != 3 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntOverflow}) ||
+		len(f.Instrs[pcs[1]].Stops) != 0 || len(f.Instrs[pcs[2]].Stops) != 0 {
+		t.Errorf("add stops:\n%s", f.Dump())
+	}
+
+	f = accepted(t, rep, "power", "(a: int, b: int, x: float, y: float) -> float")
+	pcs = instrs(f, bytecode.OpPower, 11)
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopNegativeExponent, StopIntOverflow}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopFloatPow}) {
+		t.Errorf("power stops:\n%s", f.Dump())
+	}
+	if r := f.Instrs[pcs[0]].Result; r != TypeInt {
+		t.Errorf("int ** int on the compiled path: %s", r)
+	}
+
+	f = accepted(t, rep, "root", "(x: float) -> float")
+	wantStops(t, f, bytecode.OpCall, 14, StopMathError)
+
+	// v is bound only in the loop: read after it, it may be unbound.
+	f = accepted(t, rep, "last", "(n: int) -> int")
+	wantStops(t, f, bytecode.OpCheckFast, 19, StopUnbound)
+	pc := instrs(f, bytecode.OpCheckFast, 19)[0]
+	v := slices.Index(f.Code.LocalsPlusNames, "v")
+	if s := f.Instrs[pc].In[v]; s != (Slot{TypeInt, MaybeSet}) {
+		t.Errorf("v before the CheckFast: %+v", s)
+	}
+	if s := f.Instrs[pc+1].In[v]; s != (Slot{TypeInt, Set}) {
+		t.Errorf("v after the CheckFast: %+v", s)
+	}
+
+	f = accepted(t, rep, "div", "(a: int, b: int, x: float, y: float) -> float")
+	pcs = instrs(f, bytecode.OpTrueDivide, 22)
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopZeroDivisor, StopWideDivide}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor}) {
+		t.Errorf("true divide stops:\n%s", f.Dump())
+	}
+	wantStops(t, f, bytecode.OpRemainder, 22, StopZeroDivisor)
+
+	f = accepted(t, rep, "shifts", "(a: int, b: int) -> int")
+	wantStops(t, f, bytecode.OpLshift, 25, StopNegativeShift, StopIntOverflow)
+	wantStops(t, f, bytecode.OpRshift, 25, StopNegativeShift)
+	wantStops(t, f, bytecode.OpNegative, 25, StopIntOverflow)
+
+	f = accepted(t, rep, "ranges", "(a: int, b: int, c: int) -> int")
+	wantStops(t, f, bytecode.OpCall, 29, StopRangeZeroStep)
+	wantStops(t, f, bytecode.OpGetIter, 29, StopLongRange)
+}
+
+// TestRejected has one module per reason. Each rejects the function f at
+// the given line.
+func TestRejected(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		qual   string
+		reason Reason
+		line   int
+	}{
+		// The constructs that are not in v1.
+		{"list", "def f(n: int) -> int:\n    xs = [n]\n    return n\n", "f", ReasonContainer, 2},
+		{"tuple", "def f(n: int):\n    return (n, n)\n", "f", ReasonContainer, 2},
+		{"tuple-const", "def f(n: int) -> int:\n    t = (1, 2)\n    return n\n", "f", ReasonContainer, 2},
+		{"dict", "def f(n: int) -> int:\n    d = {}\n    return n\n", "f", ReasonContainer, 2},
+		{"subscript", "def f(n: int) -> int:\n    return n[0]\n", "f", ReasonContainer, 2},
+		{"in", "def f(n: int, m: int) -> bool:\n    return n in m\n", "f", ReasonContainer, 2},
+		{"string", "def f(n: int) -> int:\n    s = 'x'\n    return n\n", "f", ReasonString, 2},
+		{"f-string", "def f(n: int) -> int:\n    s = f'{n}'\n    return n\n", "f", ReasonString, 2},
+		{"attribute", "def f(x: float) -> float:\n    return x.real\n", "f", ReasonAttribute, 2},
+		{"method-call", "def f(x: float) -> float:\n    return x.conjugate()\n", "f", ReasonAttribute, 2},
+		{"math-constant", "import math\ndef f(x: float) -> float:\n    return math.pi * x\n", "f", ReasonAttribute, 3},
+		{"math-other", "import math\ndef f(x: float) -> float:\n    return math.gamma(x)\n", "f", ReasonMathAttr, 3},
+		{"math-hypot", "import math\ndef f(x: float, y: float) -> float:\n    return math.hypot(x, y)\n", "f", ReasonMathAttr, 3},
+		{"try", "def f(n: int) -> int:\n    try:\n        n += 1\n    except OverflowError:\n        pass\n    return n\n", "f", ReasonTry, 2},
+		{"try-finally", "def f(n: int) -> int:\n    if n:\n        try:\n            n += 1\n        finally:\n            n = 0\n    return n\n", "f", ReasonTry, 3},
+		{"with", "def f(n: int) -> int:\n    with n:\n        pass\n    return n\n", "f", ReasonWith, 2},
+		{"global-write", "G = 0\ndef f(n: int) -> int:\n    global G\n    G = n\n    return n\n", "f", ReasonGlobalWrite, 4},
+		{"global-delete", "G = 0\ndef f(n: int) -> int:\n    global G\n    del G\n    return n\n", "f", ReasonGlobalWrite, 4},
+		{"closure", "def f(n: int) -> int:\n    def g():\n        return n\n    return n\n", "f", ReasonClosure, 1},
+		{"nested-def", "def f(n: int) -> int:\n    def g():\n        return 1\n    return n\n", "f", ReasonNested, 2},
+		{"nested-inner", "def f(n: int) -> int:\n    def g(m: int) -> int:\n        return m\n    return n\n", "f.<locals>.g", ReasonNested, 2},
+		{"lambda", "def f(n: int) -> int:\n    g = lambda: 1\n    return n\n", "f", ReasonNested, 2},
+		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
+		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
+		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
+		{"list-comprehension", "def f(n: int) -> int:\n    k = 0\n    xs = [i for i in range(n)]\n    return n\n", "f", ReasonComp, 3},
+		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
+		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
+		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonGlobal, 4},
+		{"method", "class K:\n    def f(self, n: int) -> int:\n        return n\n", "K.f", ReasonMethod, 2},
+		{"static-method", "class K:\n    @staticmethod\n    def f(n: int) -> int:\n        return n\n", "K.f", ReasonMethod, 3},
+		{"decorated", "def d(g):\n    return g\n@d\ndef f(n: int) -> int:\n    return n\n", "f", ReasonDecorated, 3},
+		{"not-top", "if True:\n    def f(n: int) -> int:\n        return n\n", "f", ReasonNotTop, 2},
+		{"generic", "def f[T](n: int) -> int:\n    return n\n", "f", ReasonGeneric, 1},
+		{"raise", "def f(n: int) -> int:\n    if n:\n        raise n\n    return n\n", "f", ReasonUnsupportedOp, 3},
+		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
+		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
+		// The signature.
+		{"missing-annotation", "def f(n) -> int:\n    return 1\n", "f", ReasonMissingAnnotation, 1},
+		{"str-annotation", "def f(n: str) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"quoted-annotation", "def f(n: 'int') -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"generic-annotation", "def f(n: list[int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"attribute-annotation", "import builtins\ndef f(n: builtins.int) -> int:\n    return 1\n", "f", ReasonAnnotation, 2},
+		{"varargs", "def f(*args: int) -> int:\n    return 1\n", "f", ReasonVarargs, 1},
+		{"kwargs", "def f(**kw: int) -> int:\n    return 1\n", "f", ReasonKwargs, 1},
+		{"kwonly", "def f(a: int, *, b: int) -> int:\n    return a\n", "f", ReasonKwonly, 1},
+		{"defaults", "def f(a: int, b: int = 1) -> int:\n    return a\n", "f", ReasonDefaults, 1},
+		{"posonly-defaults", "def f(a: int = 1, /) -> int:\n    return a\n", "f", ReasonDefaults, 1},
+		// The types.
+		{"mixed-local", "def f(n: int) -> int:\n    x = 1\n    if n:\n        x = 1.5\n    return 1\n", "f", ReasonMixedLocal, 4},
+		{"mixed-param", "def f(n: int) -> int:\n    n = n / 2\n    return 1\n", "f", ReasonMixedLocal, 2},
+		{"and-two-types", "def f(a: int, b: float) -> float:\n    return a and b\n", "f", ReasonMixedType, 2},
+		{"or-two-types", "def f(a: int, b: bool) -> int:\n    return a or b\n", "f", ReasonMixedType, 2},
+		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return a if c else x\n", "f", ReasonMixedType, 2},
+		{"mixed-return", "def f(n: int):\n    if n:\n        return 1\n    return 1.5\n", "f", ReasonMixedReturn, 4},
+		// The implicit return None is on the line of the if whose false
+		// branch reaches it.
+		{"implicit-none", "def f(n: int):\n    if n:\n        return 1\n", "f", ReasonMixedReturn, 2},
+		{"is-ints", "def f(a: int, b: int) -> bool:\n    return a is b\n", "f", ReasonOperandTypes, 2},
+		{"invert-bool", "def f(b: bool) -> int:\n    return ~b\n", "f", ReasonOperandTypes, 2},
+		{"shift-float", "def f(x: float) -> float:\n    return x << 1\n", "f", ReasonOperandTypes, 2},
+		{"order-none", "def f(a: int) -> bool:\n    return a < None\n", "f", ReasonOperandTypes, 2},
+		{"big-int", "def f() -> int:\n    return 100000000000000000000\n", "f", ReasonConst, 2},
+		{"complex", "def f() -> float:\n    x = 1j\n    return 1.0\n", "f", ReasonConst, 2},
+		{"write-back", "def f(c: bool, a: int, x: float, b: int, d: int) -> float:\n    return (a if c else x) + b // d\n", "f", ReasonWriteBack, 2},
+		// The globals and the calls.
+		{"call-arg-types", "def g(x: float) -> float:\n    return x\ndef f(n: int) -> float:\n    return g(n)\n", "f", ReasonCallArgs, 4},
+		{"call-arg-count", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(n, n)\n", "f", ReasonCallArgs, 4},
+		{"call-keyword", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(x=n)\n", "f", ReasonCallShape, 4},
+		{"call-number", "def f(n: int) -> int:\n    return n(1)\n", "f", ReasonCallShape, 2},
+		{"callee-rejected", "def g(x: int) -> int:\n    return [x]\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
+		{"callee-unannotated", "def g(x):\n    return x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
+		{"shadowed-builtin", "abs = None\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
+		{"shadowed-by-global", "def f(n: int) -> int:\n    return max(n, n)\ndef g() -> None:\n    global max\n    max = None\n", "f", ReasonShadowed, 2},
+		{"shadowed-by-import", "from os import abs\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
+		{"builtins-rebound", "__builtins__ = {}\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
+		{"other-builtin", "def f(n: int) -> int:\n    return len(n)\n", "f", ReasonGlobal, 2},
+		{"builtin-three-args", "def f(a: int, b: int, c: int) -> int:\n    return min(a, b, c)\n", "f", ReasonBuiltinCall, 2},
+		{"builtin-two-types", "def f(a: int, x: float) -> float:\n    return max(a, x)\n", "f", ReasonBuiltinCall, 2},
+		{"range-float", "def f(x: float) -> int:\n    for i in range(x):\n        pass\n    return 1\n", "f", ReasonBuiltinCall, 2},
+		{"range-not-iterated", "def f(n: int) -> int:\n    r = range(n)\n    return n\n", "f", ReasonOperandTypes, 2},
+		{"star-import", "from math import *\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonStarImport, 3},
+		{"star-import-math", "import math\nfrom os import *\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonStarImport, 4},
+		{"math-rebound", "import math\nmath = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 4},
+		{"math-twice", "import math\nimport math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 4},
+		{"math-other-module", "import cmath as math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 3},
+		{"math-not-imported", "def f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 2},
+		{"math-global-write", "import math\ndef g() -> None:\n    global math\n    math = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 6},
+		{"math-alias", "import math as m\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 3},
+		{"from-math", "from math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
+		{"module-variable", "K = 3\ndef f(n: int) -> int:\n    return n * K\n", "f", ReasonGlobal, 3},
+		{"def-rebound", "def g(x: int) -> int:\n    return x\ng = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
+		{"def-twice", "def g(x: int) -> int:\n    return x\ndef g(x: int) -> int:\n    return -x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 6},
+		{"def-written-by-function", "def g(x: int) -> int:\n    return x\ndef h() -> None:\n    global g\n    g = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 7},
+		{"def-deleted", "def g(x: int) -> int:\n    return x\ndel g\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
+		{"def-in-loop-variable", "def g(x: int) -> int:\n    return x\nfor g in (): pass\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := mustPick(t, tt.src)
+			rejected(t, rep, tt.qual, tt.reason, tt.line)
+		})
+	}
+}
+
+// TestRejectedNested checks the verdicts of every def of a module with
+// defs at several depths.
+func TestRejectedNested(t *testing.T) {
+	rep := mustPick(t, `
+def outer(n: int) -> int:
+    def inner(m: int) -> int:
+        return m + n
+    return inner(n)
+
+class C:
+    def m(self, n: int) -> int:
+        return n
+    class D:
+        def k(self) -> None:
+            pass
+
+def top(n: int) -> int:
+    return n
+`)
+	var got []string
+	for _, v := range rep.Verdicts {
+		got = append(got, v.QualName+":"+string(v.Reason))
+	}
+	want := []string{"outer:closure", "outer.<locals>.inner:nested", "C.m:method", "C.D.k:method", "top:"}
+	if !slices.Equal(got, want) {
+		t.Errorf("verdicts %v, want %v", got, want)
+	}
+	accepted(t, rep, "top", "(n: int) -> int")
+}
+
+// The construct of each accepted operation: a function whose code has the
+// operation, from which the table AcceptedOps was built.
+var opSamples = map[bytecode.Op]string{
+	bytecode.OpNop:                "def f(a: int):\n    return a\n",
+	bytecode.OpMove:               "def f(a: int):\n    b = a\n    return b\n",
+	bytecode.OpLoadConst:          "def f():\n    return 1.5\n",
+	bytecode.OpLoadNone:           "def f(a: int):\n    a = a\n",
+	bytecode.OpLoadNull:           "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a)\n",
+	bytecode.OpCheckFast:          "def f(a: int):\n    if a:\n        b = 1\n    return b\n",
+	bytecode.OpLoadGlobal:         "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a)\n",
+	bytecode.OpLoadMethod:         "import math\ndef f(x: float):\n    return math.sqrt(x)\n",
+	bytecode.OpNegative:           "def f(a: int):\n    return -a\n",
+	bytecode.OpIntrinsic1:         "def f(x: float):\n    return +x\n",
+	bytecode.OpInvert:             "def f(a: int):\n    return ~a\n",
+	bytecode.OpNot:                "def f(a: int):\n    return not a\n",
+	bytecode.OpAdd:                "def f(a: int, b: int):\n    return a + b\n",
+	bytecode.OpSubtract:           "def f(a: int, b: int):\n    return a - b\n",
+	bytecode.OpMultiply:           "def f(a: int, b: int):\n    return a * b\n",
+	bytecode.OpTrueDivide:         "def f(a: int, b: int):\n    return a / b\n",
+	bytecode.OpFloorDivide:        "def f(a: int, b: int):\n    return a // b\n",
+	bytecode.OpRemainder:          "def f(a: int, b: int):\n    return a % b\n",
+	bytecode.OpPower:              "def f(a: int, b: int):\n    return a ** b\n",
+	bytecode.OpLshift:             "def f(a: int, b: int):\n    return a << b\n",
+	bytecode.OpRshift:             "def f(a: int, b: int):\n    return a >> b\n",
+	bytecode.OpAnd:                "def f(a: int, b: int):\n    return a & b\n",
+	bytecode.OpOr:                 "def f(a: int, b: int):\n    return a | b\n",
+	bytecode.OpXor:                "def f(a: int, b: int):\n    return a ^ b\n",
+	bytecode.OpInplaceAdd:         "def f(a: int, b: int):\n    a += b\n    return a\n",
+	bytecode.OpInplaceSubtract:    "def f(a: int, b: int):\n    a -= b\n    return a\n",
+	bytecode.OpInplaceMultiply:    "def f(a: int, b: int):\n    a *= b\n    return a\n",
+	bytecode.OpInplaceTrueDivide:  "def f(a: float, b: float):\n    a /= b\n    return a\n",
+	bytecode.OpInplaceFloorDivide: "def f(a: int, b: int):\n    a //= b\n    return a\n",
+	bytecode.OpInplaceRemainder:   "def f(a: int, b: int):\n    a %= b\n    return a\n",
+	bytecode.OpInplacePower:       "def f(a: int, b: int):\n    a **= b\n    return a\n",
+	bytecode.OpInplaceLshift:      "def f(a: int, b: int):\n    a <<= b\n    return a\n",
+	bytecode.OpInplaceRshift:      "def f(a: int, b: int):\n    a >>= b\n    return a\n",
+	bytecode.OpInplaceAnd:         "def f(a: int, b: int):\n    a &= b\n    return a\n",
+	bytecode.OpInplaceOr:          "def f(a: int, b: int):\n    a |= b\n    return a\n",
+	bytecode.OpInplaceXor:         "def f(a: int, b: int):\n    a ^= b\n    return a\n",
+	bytecode.OpLt:                 "def f(a: int, b: int, c: int):\n    return a < b < c\n",
+	bytecode.OpLe:                 "def f(a: int, b: int):\n    return a <= b\n",
+	bytecode.OpGt:                 "def f(a: int, b: int):\n    return a > b\n",
+	bytecode.OpGe:                 "def f(a: int, b: int):\n    return a >= b\n",
+	bytecode.OpEq:                 "def f(a: int, b: int):\n    return a == b\n",
+	bytecode.OpNe:                 "def f(a: int, b: int):\n    return a != b\n",
+	bytecode.OpIs:                 "def f(a: int):\n    return a is None\n",
+	bytecode.OpIsNot:              "def f(a: int):\n    return a is not None\n",
+	bytecode.OpJump:               "def f(a: int, b: int, c: bool):\n    return a if c else b\n",
+	bytecode.OpJumpBackward:       "def f(a: int):\n    while a > 0:\n        a -= 1\n    return a\n",
+	bytecode.OpJumpIfTrue:         "def f(a: int, b: int):\n    return a or b\n",
+	bytecode.OpJumpIfFalse:        "def f(a: int, b: int):\n    return a and b\n",
+	bytecode.OpJumpIfNone:         "def f(a: int):\n    x = None\n    if x is not None:\n        return 1\n    return a\n",
+	bytecode.OpJumpIfNotNone:      "def f(a: int):\n    x = None\n    if x is None:\n        return 1\n    return a\n",
+	bytecode.OpGetIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
+	bytecode.OpForIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
+	bytecode.OpCall:               "def f(a: int, b: int):\n    return min(a, b)\n",
+	bytecode.OpReturn:             "def f(a: int):\n    return a\n",
+}
+
+// TestAcceptedOps compiles the construct of each row of AcceptedOps, finds
+// the operation in the function's disassembly, and checks that the picker
+// accepts the function.
+func TestAcceptedOps(t *testing.T) {
+	seen := map[bytecode.Op]bool{}
+	for _, row := range AcceptedOps {
+		if seen[row.Op] {
+			t.Errorf("%s twice in AcceptedOps", row.Op)
+		}
+		seen[row.Op] = true
+		if row.Construct == "" || row.Types == "" {
+			t.Errorf("%s: no construct or types", row.Op)
+		}
+		src, ok := opSamples[row.Op]
+		if !ok {
+			t.Errorf("%s: no sample construct", row.Op)
+			continue
+		}
+		rep := mustPick(t, src)
+		v := rep.Verdict("f")
+		if v == nil || !v.Accepted {
+			t.Errorf("%s: sample rejected: %+v", row.Op, v)
+			continue
+		}
+		dis := v.Func.Code.Disassemble()
+		if !strings.Contains(dis, " "+row.Op.String()+" ") {
+			t.Errorf("%s: not in the sample's code:\n%s", row.Op, dis)
+		}
+	}
+	if len(opSamples) != len(AcceptedOps) {
+		t.Errorf("%d samples for %d accepted operations", len(opSamples), len(AcceptedOps))
+	}
+}
+
+func TestReportFormat(t *testing.T) {
+	rep := mustPick(t, `
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def bad(n: int) -> int:
+    return [n]
+`)
+	want := `t.py: 2 functions, 1 accepted
+t.py:2: fib: accepted (n: int) -> int; reads fib; stops: int64 overflow 3, global changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2
+t.py:7: bad: rejected [container] line 8: a list display (BuildList)
+`
+	if got := rep.String(); got != want {
+		t.Errorf("report:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestSyntaxError(t *testing.T) {
+	if _, err := Pick("t.py", []byte("def f(:\n")); err == nil {
+		t.Fatal("no error for a syntax error")
+	} else if !strings.Contains(err.Error(), "SyntaxError") && !strings.Contains(err.Error(), "invalid syntax") {
+		t.Errorf("error %v", err)
+	}
+}
