@@ -12,3 +12,5 @@ __pycache__/
 # The documentation site that make docs-build writes.
 /site/
 /third_party/numpy-src/
+# CORE-MATH, fetched by tools/fetch-core-math.sh (the C that internal/coremath translates, and its hard cases).
+/third_party/core-math-src/
