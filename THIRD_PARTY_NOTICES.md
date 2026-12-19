@@ -20,7 +20,7 @@ Which parts apply to which distribution:
 
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
-3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*
+3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy
 4. Notices that the embedded standard library carries, and packaging
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -849,6 +849,150 @@ Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.14.6.
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
+```
+
+### 3.7 CORE-MATH (internal/coremath, used by internal/vm/libm.go and internal/numpy)
+
+Go translation of CORE-MATH's correctly rounded functions, at its commit df4d068f2408344133a0963b08b80ef6b0752fd2:
+those of src/binary64 for acos, acosh, asin, asinh, atan, atan2, atanh, cbrt, cos, cosh, erf, erfc, exp, exp2,
+expm1, hypot, log, log10, log1p, log2, pow, sin, sinh, tan and tanh, and those of src/binary32 for the same
+functions but erf and erfc. SPDX: MIT. Each Go file keeps the header of the C file it translates, with its
+copyright notice; these are the notices of the translated files.
+
+```text
+Copyright (c) 2021-2022 Alexei Sibidanov.
+
+Copyright (c) 2022 CERN.
+Author: Tom Hubrecht
+
+Copyright (c) 2022, 2023 CERN and Inria
+Authors: Tom Hubrecht and Paul Zimmermann
+
+Copyright (c) 2022-2023 Alexei Sibidanov.
+
+Copyright (c) 2022-2025 Alexei Sibidanov and Paul Zimmermann
+
+Copyright (c) 2022-2025 Alexei Sibidanov.
+
+Copyright (c) 2022-2025 CERN and Inria
+Authors: Tom Hubrecht and Paul Zimmermann
+
+Copyright (c) 2022-2025 INRIA and CERN.
+Authors: Paul Zimmermann and Tom Hubrecht.
+
+Copyright (c) 2022-2025 Paul Zimmermann and Tom Hubrecht
+
+Copyright (c) 2022-2026 Alexei Sibidanov <sibid@uvic.ca>
+
+Copyright (c) 2022-2026 Alexei Sibidanov <sibid@uvic.ca> and Paul Zimmermann.
+
+Copyright (c) 2022-2026 Alexei Sibidanov <sibid@uvic.ca>.
+
+Copyright (c) 2022-2026 Alexei Sibidanov, Paul Zimmermann, Tom Hubrecht and
+Claude-Pierre Jeannerod.
+
+Copyright (c) 2022-2026 INRIA and CERN.
+Authors: Paul Zimmermann and Tom Hubrecht.
+
+Copyright (c) 2023 Alexei Sibidanov.
+
+Copyright (c) 2023-2024 Paul Zimmermann and Alexei Sibidanov
+
+Copyright (c) 2023-2025 Alexei Sibidanov <sibid@uvic.ca>
+
+Copyright (c) 2023-2025 Alexei Sibidanov <sibid@uvic.ca>.
+
+Copyright (c) 2023-2025 Alexei Sibidanov.
+
+Copyright (c) 2023-2025 Paul Zimmermann
+
+Copyright (c) 2023-2026 Alexei Sibidanov <sibid@uvic.ca>.
+
+Copyright (c) 2023-2026 Alexei Sibidanov and Paul Zimmermann.
+
+Copyright (c) 2023-2026 Alexei Sibidanov, Cyprien Peignier, Paul Zimmermann
+
+Copyright (c) 2024 Alexei Sibidanov.
+
+Copyright (c) 2024-2025 Alexei Sibidanov.
+
+Copyright (c) 2024-2026 Alexei Sibidanov <sibid@uvic.ca>.
+
+Copyright (c) 2024-2026 Paul Zimmermann and Alexei Sibidanov
+
+Copyright (c) 2026 Paul Zimmermann
+
+Copyright (c) 2026 Paul Zimmermann and Alexei Sibidanov
+
+Copyright (c) 2026 eth100tx
+```
+
+Source of the license text: internal/coremath/LICENSE, identical to the LICENSE file of CORE-MATH at that commit.
+
+```text
+The CORE-MATH code is distributed under the following license
+(MIT license, https://spdx.org/licenses/MIT).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### 3.8 NumPy 2.5.5 (internal/numpy; internal/numpy/fpstatus is used by internal/coremath)
+
+Go translation of parts of NumPy 2.5.5's C sources. internal/numpy/fpstatus, the floating-point status functions of
+numpy/_core/src/npymath/ieee754.cpp, is in every build, through internal/coremath. internal/numpy/core, dragon4 and
+random (translations of parts of numpy/_core/src, and of the C core of numpy.random) are in the source distribution
+only, as no package of the orochi command imports them yet; they keep the notices of the parts that NumPy took from
+other projects, in the headers of the Go files that translate them and in internal/numpy/random/LICENSE.md, a copy
+of numpy/random/LICENSE.md. SPDX: BSD-3-Clause. Source: internal/numpy/fpstatus/LICENSE.txt, identical to
+LICENSE.txt of NumPy 2.5.5.
+
+```text
+Copyright (c) 2005-2025, NumPy Developers.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+       copyright notice, this list of conditions and the following
+       disclaimer in the documentation and/or other materials provided
+       with the distribution.
+
+    * Neither the name of the NumPy Developers nor the names of any
+       contributors may be used to endorse or promote products derived
+       from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ---

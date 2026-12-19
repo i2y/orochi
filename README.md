@@ -586,14 +586,22 @@ available.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
     restarted (on macOS, CPython's lock wait ends either way).
-- **The C library.** orochi's `math` and `cmath` functions, local time and
-  `time.strftime` give the results of macOS's C library on every platform.
-  On Linux, CPython's come from glibc, whose results differ in the last bit
-  of some `math` results, in the signs of NaNs and in some `strftime`
-  formats. The other functions of the C library behave on Linux as in
-  CPython built on Ubuntu 24.04: name resolution, terminal attributes and
-  shared memory as in glibc 2.39, with the constants of the headers of
-  Linux 6.8.
+- **The C library.** The `math` functions that CPython takes from the C
+  library (`sin`, `exp`, `pow`, `erf` and the others) return correctly
+  rounded results in orochi, on every platform: they are CORE-MATH's
+  functions translated to Go, with the special values of macOS's C library
+  (the signs and payloads of NaNs). CPython's results are the platform's C
+  library's, which rounds most of them correctly but not all: on random
+  arguments, macOS's differ from the correctly rounded ones for 4% of `sin`
+  and `cos`, 0.1% of `exp` and `pow`, 42% of `tan` and `erf` and 34% of
+  `erfc` (by up to 5 units in the last place). `cmath`, `math.gamma` and
+  `math.lgamma` compute their results from these functions, as CPython does.
+  Local time and `time.strftime` give the results of macOS's C library on
+  every platform. On Linux, CPython's come from glibc, which differs from
+  macOS's also in the signs of some NaNs and in some `strftime` formats.
+  The other functions of the C library behave on Linux as in CPython built
+  on Ubuntu 24.04: name resolution, terminal attributes and shared memory as
+  in glibc 2.39, with the constants of the headers of Linux 6.8.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork`, `os.forkpty` and the `spawn*` and `posix_spawn*` functions are
   missing (see [Missing](#missing)); `subprocess`, `os.system` and the

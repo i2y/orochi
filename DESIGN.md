@@ -101,6 +101,19 @@ that programs can observe is translated from the C code of CPython 3.14.6
   blocking of the transform) are not translated. The arithmetic state machine,
   rounding, flags and special-value rules are bit-for-bit libmpdec's.
 
+  The functions of the C library that the `math`, `cmath` and float code call
+  come from CORE-MATH (commit df4d068, `third_party/core-math-src`), whose
+  correctly rounded functions are `internal/coremath` under `internal/vm/libm.go`;
+  `internal/numpy` calls them too. libm.go keeps what macOS's libm returns for
+  special values (NaN payloads and signs) and its `hypot`. The translation writes
+  every product as `float64(x*y)`, so that Go does not fuse some of them into
+  multiply-adds (CORE-MATH is correct with all of them fused or none), and the value
+  of every constant expression, as Go folds them exactly; `TestProductsRound` and
+  `TestLiteralsMatchC` check both. The C's floating-point exception flags are
+  `internal/numpy/fpstatus`'s. The default tests of `internal/coremath` check samples
+  of CORE-MATH's hard cases and random arguments against `math/big`; with
+  `-coremath.full`, every hard case and every float32.
+
   liblzma 5.8.5 (`third_party/xz/src/liblzma`) is `internal/lzma` under
   `internal/vm/lzmamodule.go` (`_lzma`). It covers the xz, alone and raw
   containers, concatenated streams, indexes, stream padding, memory-limited

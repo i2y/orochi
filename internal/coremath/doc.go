@@ -1,10 +1,11 @@
 // Package coremath is a translation to Go of the functions of CORE-MATH
 // (https://core-math.gitlabpages.inria.fr/), which round correctly: each returns
 // the floating-point number nearest to the exact value of the function, as IEEE
-// 754 recommends. Their results are therefore the same on every platform, and
-// the same as those of internal/vm's libm.go, which rounds correctly too but is
-// slower. The C sources are those of commit df4d068f2408344133a0963b08b80ef6b0752fd2,
-// which tools/fetch-core-math.sh fetches into third_party/core-math-src.
+// 754 recommends. Their results are therefore the same on every platform.
+// internal/vm's libm.go, the C library of the math, cmath and float code, calls
+// them, and so does internal/numpy. The C sources are those of commit
+// df4d068f2408344133a0963b08b80ef6b0752fd2, which tools/fetch-core-math.sh
+// fetches into third_party/core-math-src.
 //
 // Each Go file translates one C file of src/binary64 or src/binary32, which it
 // names, and keeps its order, its comments and the names of its functions and
