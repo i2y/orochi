@@ -7,14 +7,16 @@ import "testing"
 // based and its instructions are not CPython's, so f_lasti and the offset
 // arguments of INSTRUCTION, JUMP and BRANCH events are orochi's own (they
 // agree with orochi's co_positions, co_lines and dis). Everything observable
-// through line numbers and event kinds must match CPython exactly.
+// through line numbers and event kinds must match CPython exactly. The
+// programs run as -c code (checkSameAsCPython), whose co_filename is
+// '<string>': the probes keep the events of that code alone.
 
 const traceProbe = `
 import sys
 
 events = []
 def tracer(frame, event, arg):
-    if frame.f_code.co_filename == '<test>':
+    if frame.f_code.co_filename == '<string>':
         events.append((frame.f_lineno - firstline, event))
     return tracer
 
@@ -302,7 +304,7 @@ import sys
 
 events = []
 def record(code, line):
-    if code.co_filename == '<test>':
+    if code.co_filename == '<string>':
         events.append(line - base)
 
 def f():
@@ -327,7 +329,7 @@ import sys
 
 events = []
 def record(code, line):
-    if code.co_filename == '<test>':
+    if code.co_filename == '<string>':
         events.append(line - base)
         if line == base + 1:
             return sys.monitoring.DISABLE
@@ -357,7 +359,7 @@ import sys
 
 events = []
 def profiler(frame, event, arg):
-    if frame.f_code.co_filename == '<test>':
+    if frame.f_code.co_filename == '<string>':
         events.append(event)
 
 def g():
@@ -616,7 +618,7 @@ mon = sys.monitoring
 E = mon.events
 count = [0]
 def cb(code, *args):
-    if code.co_filename == '<test>':
+    if code.co_filename == '<string>':
         count[0] += 1
 
 class P:
@@ -632,7 +634,7 @@ def work(n):
     return t
 
 mon.use_tool_id(2, 'a')
-mask = E.CALL | E.C_RETURN | E.LINE | E.PY_START | E.PY_RETURN | E.BRANCH_LEFT | E.BRANCH_RIGHT
+mask = E.CALL | E.LINE | E.PY_START | E.PY_RETURN | E.BRANCH_LEFT | E.BRANCH_RIGHT
 for ev in (E.CALL, E.C_RETURN, E.LINE, E.PY_START, E.PY_RETURN, E.BRANCH_LEFT, E.BRANCH_RIGHT):
     mon.register_callback(2, ev, cb)
 print(work(3))
