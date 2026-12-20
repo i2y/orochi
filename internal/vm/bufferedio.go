@@ -356,7 +356,10 @@ type buffered struct {
 	absPos Py_off_t
 
 	/* A static buffer of size `buffer_size` */
-	buffer []byte
+	// orochi: hasBuffer is C's buffer != NULL, and bufferMem holds the
+	// bytes, which bufferData allocates at their first use (see there).
+	hasBuffer bool
+	bufferMem []byte
 	/* Current logical position in the buffer. */
 	pos Py_off_t
 	/* Position of the raw stream in the buffer. */
@@ -514,8 +517,26 @@ func buffered_CHECK_INITIALIZED(ts *ThreadState, self *buffered) bool {
 	return true
 }
 
+// bufferData is C's self->buffer, the bytes of the buffer, which it
+// allocates at their first use. CPython allocates them in _buffered_init
+// with PyMem_Malloc, whose pages the OS commits only once they are
+// touched; Go's heap counts a whole allocation at once, so a buffered
+// object that never reads or writes (most of the time the standard
+// streams of an interpreter) would hold its DEFAULT_BUFFER_SIZE in vain.
+// orochi: every access of the bytes goes through it, with the lock of
+// self held, or (as in C) from a fast path that runs only when the
+// buffer holds data, so after bufferData has allocated it. It returns nil
+// when the buffer does not exist (C's NULL), after a close or a failed
+// init, as the field did before it was allocated lazily.
+func (self *buffered) bufferData() []byte {
+	if self.bufferMem == nil && self.hasBuffer {
+		self.bufferMem = make([]byte, self.bufferSize)
+	}
+	return self.bufferMem
+}
+
 func IS_CLOSED(ts *ThreadState, self *buffered) int {
-	if self.buffer == nil {
+	if !self.hasBuffer {
 		return 1
 	}
 	if self.fastClosedChecks != 0 {
@@ -587,7 +608,9 @@ func _io__Buffered___sizeof__(ts *ThreadState, self Value) Value {
 
 func _io__Buffered___sizeof___impl(ts *ThreadState, self *buffered) Value {
 	res := uint(self.ObType.TpBasicsize) // _PyObject_SIZE(Py_TYPE(self))
-	if self.buffer != nil {
+	// orochi: C counts the buffer whenever it exists, allocated or not
+	// yet (see bufferData).
+	if self.hasBuffer {
 		res += uint(self.bufferSize)
 	}
 	return PyLong_FromSize_t(res)
@@ -720,8 +743,9 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 
 	res = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.close.value())
 
-	if self.buffer != nil {
-		self.buffer = nil // PyMem_Free
+	if self.hasBuffer {
+		self.hasBuffer = false
+		self.bufferMem = nil // PyMem_Free
 	}
 
 	if !exc.IsNULL() {
@@ -964,14 +988,17 @@ func _buffered_init(ts *ThreadState, self *buffered) int {
 			"buffer size must be strictly positive")
 		return -1
 	}
+	// The buffer of an earlier __init__ goes (C's PyMem_Free), and
+	// bufferData allocates the new one at its first use.
+	self.bufferMem = nil
 	// orochi: PyMem_Malloc fails past the bound of orochi's allocations
 	// (see allocTooLarge), where C's malloc fails.
 	if allocTooLarge(self.bufferSize) {
-		self.buffer = nil
+		self.hasBuffer = false
 		PyErr_NoMemory(ts)
 		return -1
 	}
-	self.buffer = make([]byte, self.bufferSize)
+	self.hasBuffer = true
 	// orochi: PyThread_free_lock of the lock of an earlier __init__: Go's
 	// collector frees it.
 	self.lock = bufferedAllocateLock()
@@ -1327,11 +1354,11 @@ func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buff
 	n = int(READAHEAD(self))
 	if n > 0 {
 		if n >= buffer.Len {
-			copy(buffer.Buf[:buffer.Len], self.buffer[self.pos:])
+			copy(buffer.Buf[:buffer.Len], self.bufferData()[self.pos:])
 			self.pos += Py_off_t(buffer.Len)
 			return PyLong_FromSsize_t(buffer.Len)
 		}
-		copy(buffer.Buf[:n], self.buffer[self.pos:])
+		copy(buffer.Buf[:n], self.bufferData()[self.pos:])
 		self.pos += Py_off_t(n)
 		written = n
 	}
@@ -1366,7 +1393,7 @@ func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buff
 					n = remaining
 				}
 				copy(buffer.Buf[written:written+n],
-					self.buffer[self.pos:])
+					self.bufferData()[self.pos:])
 				self.pos += Py_off_t(n)
 				continue /* short circuit */
 			}
@@ -1475,15 +1502,15 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 		n = limit
 	}
 	start = int(self.pos)
-	s = bytes.IndexByte(self.buffer[start:start+n], '\n') // memchr
+	s = bytes.IndexByte(self.bufferData()[start:start+n], '\n') // memchr
 	if s >= 0 {
 		s += start
-		res = PyBytes_FromStringAndSize(string(self.buffer[start : s+1]))
+		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : s+1]))
 		self.pos += Py_off_t(s - start + 1)
 		goto end_unlocked
 	}
 	if n == limit {
-		res = PyBytes_FromStringAndSize(string(self.buffer[start : start+n]))
+		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : start+n]))
 		self.pos += Py_off_t(n)
 		goto end_unlocked
 	}
@@ -1495,7 +1522,7 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 	/* Now we try to get some more from the raw stream */
 	chunks = valueOf(PyList_New(0))
 	if n > 0 {
-		res = PyBytes_FromStringAndSize(string(self.buffer[start : start+n]))
+		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : start+n]))
 		if PyList_Append(ts, chunks, res) < 0 {
 			res = NULL
 			goto end
@@ -1528,16 +1555,17 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 		start = 0
 		end = start + n
 		s = start
+		buf := self.bufferData()
 		for s < end {
-			c := self.buffer[s]
+			c := buf[s]
 			s++
 			if c == '\n' {
-				res = PyBytes_FromStringAndSize(string(self.buffer[start:s]))
+				res = PyBytes_FromStringAndSize(string(self.bufferData()[start:s]))
 				self.pos = Py_off_t(s - start)
 				goto found
 			}
 		}
-		res = PyBytes_FromStringAndSize(string(self.buffer[start : start+n]))
+		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : start+n]))
 		if n == limit {
 			self.pos = Py_off_t(n)
 			break
@@ -2051,7 +2079,7 @@ func _bufferedreader_fill_buffer(ts *ThreadState, self *buffered) int {
 		start = 0
 	}
 	len = self.bufferSize - start
-	n = _bufferedreader_raw_read(ts, self, self.buffer[start:], len)
+	n = _bufferedreader_raw_read(ts, self, self.bufferData()[start:], len)
 	if n <= 0 {
 		return n
 	}
@@ -2068,7 +2096,7 @@ func _bufferedreader_read_all(ts *ThreadState, self *buffered) Value {
 	current_size = int(READAHEAD(self))
 	if current_size != 0 {
 		data = PyBytes_FromStringAndSize(
-			string(self.buffer[self.pos : self.pos+Py_off_t(current_size)]))
+			string(self.bufferData()[self.pos : self.pos+Py_off_t(current_size)]))
 		self.pos += Py_off_t(current_size)
 	}
 	/* We're going past the buffer's bounds, flush it */
@@ -2154,7 +2182,7 @@ func _bufferedreader_read_fast(ts *ThreadState, self *buffered, n int) Value {
 	current_size = int(READAHEAD(self))
 	if n <= current_size {
 		/* Fast path: the data to read is fully buffered. */
-		res := PyBytes_FromStringAndSize(string(self.buffer[self.pos : self.pos+Py_off_t(n)]))
+		res := PyBytes_FromStringAndSize(string(self.bufferData()[self.pos : self.pos+Py_off_t(n)]))
 		self.pos += Py_off_t(n)
 		return res
 	}
@@ -2182,7 +2210,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 	remaining = n
 	written = 0
 	if current_size > 0 {
-		copy(out[:current_size], self.buffer[self.pos:])
+		copy(out[:current_size], self.bufferData()[self.pos:])
 		remaining -= current_size
 		written += current_size
 		self.pos += Py_off_t(current_size)
@@ -2235,12 +2263,12 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 			return Py_None
 		}
 		if remaining > r {
-			copy(out[written:written+r], self.buffer[self.pos:])
+			copy(out[written:written+r], self.bufferData()[self.pos:])
 			written += r
 			self.pos += Py_off_t(r)
 			remaining -= r
 		} else if remaining > 0 {
-			copy(out[written:written+remaining], self.buffer[self.pos:])
+			copy(out[written:written+remaining], self.bufferData()[self.pos:])
 			written += remaining
 			self.pos += Py_off_t(remaining)
 			remaining = 0
@@ -2267,7 +2295,7 @@ func _bufferedreader_peek_unlocked(ts *ThreadState, self *buffered) Value {
 	   Therefore, we either return `have` bytes (if > 0), or a full buffer.
 	*/
 	if have > 0 {
-		return PyBytes_FromStringAndSize(string(self.buffer[self.pos : self.pos+Py_off_t(have)]))
+		return PyBytes_FromStringAndSize(string(self.bufferData()[self.pos : self.pos+Py_off_t(have)]))
 	}
 
 	/* Fill the buffer from the raw stream, and copy it to the result. */
@@ -2280,7 +2308,7 @@ func _bufferedreader_peek_unlocked(ts *ThreadState, self *buffered) Value {
 		r = 0
 	}
 	self.pos = 0
-	return PyBytes_FromStringAndSize(string(self.buffer[:r]))
+	return PyBytes_FromStringAndSize(string(self.bufferData()[:r]))
 }
 
 /*
@@ -2443,7 +2471,7 @@ func _bufferedwriter_flush_unlocked(ts *ThreadState, self *buffered) Value {
 	}
 	for self.writePos < self.writeEnd {
 		n = Py_off_t(_bufferedwriter_raw_write(ts, self,
-			self.buffer[self.writePos:],
+			self.bufferData()[self.writePos:],
 			int(self.writeEnd-self.writePos)))
 		if n == -1 {
 			goto error
@@ -2532,7 +2560,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	}
 	avail = int(Py_off_t(self.bufferSize) - self.pos)
 	if buffer.Len <= avail && buffer.Len < self.bufferSize {
-		copy(self.buffer[self.pos:], buffer.Buf[:buffer.Len])
+		copy(self.bufferData()[self.pos:], buffer.Buf[:buffer.Len])
 		if !VALID_WRITE_BUFFER(self) || self.writePos > self.pos {
 			self.writePos = self.pos
 		}
@@ -2555,7 +2583,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 			_bufferedreader_reset_buf(self)
 		}
 		/* Make some place by shifting the buffer. */
-		copy(self.buffer, self.buffer[self.writePos:self.writeEnd]) // memmove
+		copy(self.bufferData(), self.bufferData()[self.writePos:self.writeEnd]) // memmove
 		self.writeEnd -= self.writePos
 		self.rawPos -= self.writePos
 		self.pos -= self.writePos
@@ -2564,14 +2592,14 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		if buffer.Len <= avail {
 			/* Everything can be buffered */
 			PyErr_Clear(ts)
-			copy(self.buffer[self.writeEnd:], buffer.Buf[:buffer.Len])
+			copy(self.bufferData()[self.writeEnd:], buffer.Buf[:buffer.Len])
 			self.writeEnd += Py_off_t(buffer.Len)
 			self.pos += Py_off_t(buffer.Len)
 			written = buffer.Len
 			goto end
 		}
 		/* Buffer as much as possible. */
-		copy(self.buffer[self.writeEnd:], buffer.Buf[:avail])
+		copy(self.bufferData()[self.writeEnd:], buffer.Buf[:avail])
 		self.writeEnd += Py_off_t(avail)
 		self.pos += Py_off_t(avail)
 		/* XXX Modifying the existing exception e using the pointer w
@@ -2609,7 +2637,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 			/* Write failed because raw file is non-blocking */
 			if remaining > self.bufferSize {
 				/* Can't buffer everything, still buffer as much as possible */
-				copy(self.buffer,
+				copy(self.bufferData(),
 					buffer.Buf[written:written+self.bufferSize])
 				self.rawPos = 0
 				ADJUST_POSITION(self, Py_off_t(self.bufferSize))
@@ -2635,7 +2663,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		_bufferedreader_reset_buf(self)
 	}
 	if remaining > 0 {
-		copy(self.buffer, buffer.Buf[written:written+remaining])
+		copy(self.bufferData(), buffer.Buf[written:written+remaining])
 		written += remaining
 	}
 	self.writePos = 0

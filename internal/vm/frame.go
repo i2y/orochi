@@ -201,8 +201,11 @@ func _PyFrame_MakeCellsAndFreeVars(frame *_PyInterpreterFrame, code *PyCodeObjec
 }
 
 // datastackChunkValues is the number of Values in a chunk of a thread's
-// data stack.
-const datastackChunkValues = 1 << 14
+// data stack: 2048, as CPython's chunk of _PY_DATA_STACK_CHUNK_SIZE (16
+// KiB) holds 2048 pointers. A frame bigger than that gets a chunk of its
+// own size (_PyThreadState_PushFrame), where CPython's push_chunk doubles
+// the size until the frame fits.
+const datastackChunkValues = 2048
 
 // datastackChunk is a chunk of the stack of localsplus of a thread's frames:
 // CPython's _PyStackChunk.

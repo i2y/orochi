@@ -234,9 +234,12 @@ func python_sweep_thread_frames(ts *ThreadState) {
 		if chunk.top > limit {
 			limit = chunk.top
 		}
+		// The whole Value: the sweep lowers dirty to top, so recycle
+		// clears nothing above top, and a chunk it gives back to the pool
+		// would otherwise keep the N of an int in its slots.
 		for i := chunk.top; i < limit; i++ {
-			if chunk.data[i].O != dead.O {
-				chunk.data[i].O = dead.O
+			if v := chunk.data[i]; v.O != dead.O || v.N != dead.N {
+				chunk.data[i] = dead
 			}
 		}
 		chunk.dirty = chunk.top
