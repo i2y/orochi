@@ -653,6 +653,59 @@ print(work(3), count[0])
 `)
 }
 
+// Local events, with no tool's events global, are the events of their code
+// object alone: of code that has not run yet, of code that has run, and of
+// the code that sets them, from the next line on; and they end when they
+// are set to 0, or when the tool is freed.
+func TestMonitoringLocalEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+seen = []
+def line(code, n):
+    if code.co_filename == '<string>':
+        seen.append((code.co_name, n - code.co_firstlineno))
+def start(code, offset):
+    if code.co_filename == '<string>':
+        seen.append((code.co_name, 'start'))
+
+def f(n):
+    t = 0
+    for i in range(n):
+        t += abs(i)
+    return t
+
+def g():
+    return f(1)
+
+def h():
+    mon.set_local_events(3, h.__code__, E.LINE)
+    x = 1
+    return x + 1
+
+mon.use_tool_id(3, 'local')
+mon.register_callback(3, E.LINE, line)
+mon.register_callback(3, E.PY_START, start)
+mon.set_local_events(3, f.__code__, E.LINE | E.PY_START)
+print(mon.get_events(3), mon.get_local_events(3, f.__code__) == E.LINE | E.PY_START)
+print(f(3), g(), seen)
+seen.clear()
+mon.set_local_events(3, g.__code__, E.PY_START)
+print(g(), seen)
+seen.clear()
+print(h(), seen)
+seen.clear()
+mon.set_local_events(3, f.__code__, 0)
+mon.set_local_events(3, g.__code__, 0)
+mon.set_local_events(3, h.__code__, 0)
+print(f(2), g(), seen)
+mon.set_local_events(3, f.__code__, E.LINE)
+mon.free_tool_id(3)
+print(f(2), seen, mon.get_tool(3))
+`)
+}
+
 // Jumping out of an except block by setting f_lineno leaves it as the
 // POP_EXCEPT it skips would: the exception being handled is the one before.
 func TestTraceJumpOutOfExceptBlockMatchCPython(t *testing.T) {

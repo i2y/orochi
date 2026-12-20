@@ -996,6 +996,10 @@ func monitoring_set_local_events(ts *ThreadState, module Value, args []Value) Va
 	}
 	md.localEvents[tool] = uint16(eventSet)
 	md.localVersions[tool] = ts.interp.monitoring.toolVersions[tool]
+	// The code object joins the instrumented ones, as CPython instruments
+	// it at once (force_instrument_lock_held): local events alone turn
+	// monitoring on, and they need no global event of any tool.
+	monitoringRegisterCode(ts.interp, co, md)
 	monitoringVersionChanged(ts)
 	return Py_None
 }
