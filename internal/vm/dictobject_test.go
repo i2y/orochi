@@ -1425,6 +1425,9 @@ func TestDictCAPI(t *testing.T) {
 func TestDictLookupSameHash(t *testing.T) {
 	ts := newTestThreadState(t)
 	const hash = 12345
+	// str returns a new str s whose cached hash is hash. Each s has two
+	// characters: the strs of one character are singletons of the process,
+	// which a forced hash would leave wrong for every later test.
 	str := func(s string) Value {
 		v := PyUnicode_FromString(s)
 		asStr(v).hash = hash
@@ -1432,7 +1435,7 @@ func TestDictLookupSameHash(t *testing.T) {
 	}
 	for _, mixed := range []bool{false, true} {
 		d := PyDict_New()
-		names := []string{"p", "q", "r", "s"}
+		names := []string{"kp", "kq", "kr", "ks"}
 		stored := make([]Value, len(names))
 		for i, s := range names {
 			stored[i] = str(s)
@@ -1455,14 +1458,18 @@ func TestDictLookupSameHash(t *testing.T) {
 			if i == 1 {
 				want = 0
 			}
-			for _, key := range []Value{stored[i], str(s)} {
+			equal := str(s)
+			if Is(equal, stored[i]) {
+				t.Fatalf("PyUnicode_FromString(%q) gave the stored str", s)
+			}
+			for _, key := range []Value{stored[i], equal} {
 				got := PyDict_GetItemRef(ts, d, key, &v)
 				if got != want || want == 1 && !Is(v, MakeInt(int64(i))) || want == 0 && !v.IsNULL() {
 					t.Errorf("mixed=%v: GetItemRef %q = %d, %s; want %d", mixed, s, got, reprOf(t, ts, v), want)
 				}
 			}
 		}
-		if got := PyDict_GetItemRef(ts, d, str("t"), &v); got != 0 || !v.IsNULL() {
+		if got := PyDict_GetItemRef(ts, d, str("kt"), &v); got != 0 || !v.IsNULL() {
 			t.Errorf("mixed=%v: GetItemRef of a missing key = %d, %s", mixed, got, reprOf(t, ts, v))
 		}
 		if PyErr_Occurred(ts) != nil {
