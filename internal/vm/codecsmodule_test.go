@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -595,10 +594,8 @@ for n in NAMES:
 // (_codecs_jp, ...), idna (unicodedata through stringprep), base64, hex,
 // quopri and uu (binascii), zlib and bz2.
 func TestCodecsModuleEncodings(t *testing.T) {
-	lib, err := filepath.Abs("../../third_party/cpython-src/Lib")
-	if err != nil {
-		t.Fatal(err)
-	}
+	lib := testLibDir()
+
 	it := newImportTest(t, true)
 	ts := it.ts
 	// The codecs of encodings and the modules they import come from

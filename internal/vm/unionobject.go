@@ -199,10 +199,11 @@ func unionbuilder_add_tuple(ts *ThreadState, ub *unionbuilder, tuple Value) bool
 }
 
 // is_unionable reports whether obj can be an operand of the | of types:
-// None, a type, a GenericAlias, a union or a TypeAliasType.
+// None, a type, a sentinel, a GenericAlias, a union or a TypeAliasType.
 func is_unionable(obj Value) int {
 	if Is(obj, Py_None) ||
 		PyType_Check(obj) ||
+		PySentinel_Check(obj) ||
 		_PyGenericAlias_Check(obj) ||
 		_PyUnion_Check(obj) ||
 		Py_IS_TYPE(obj, &_PyTypeAlias_Type) {

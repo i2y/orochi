@@ -647,7 +647,7 @@ eval:
 				truth = PyList_GET_SIZE(asList(cond)) != 0
 			case Py_TYPE(cond) == &PyTuple_Type:
 				truth = PyTuple_GET_SIZE(asTuple(cond)) != 0
-			case Py_TYPE(cond) == &PyDict_Type:
+			case Py_TYPE(cond) == &PyDict_Type, Py_TYPE(cond) == &PyFrozenDict_Type:
 				truth = asDict(cond).maUsed != 0
 			default:
 				return frame, pc + 1, regs
@@ -725,7 +725,7 @@ eval:
 							continue
 						}
 					}
-				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type {
 					// BINARY_OP_SUBSCR_DICT for a non-negative int, whose hash
 					// is its value, in a table of mixed keys of up to 128
 					// slots: dictProbeIndices without the calls. A miss, a key
@@ -765,7 +765,7 @@ eval:
 						}
 					}
 				}
-			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && (tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type) {
 				// BINARY_OP_SUBSCR_DICT for a str whose hash is known, in a
 				// table of str keys of up to 128 slots: unicodekeys_lookup_unicode
 				// without the calls, which compares the text of a key of the
@@ -913,7 +913,7 @@ eval:
 			// entry, decides. The driver decides on any key whose comparison
 			// needs a call, and on every other container and key.
 			key, container := regs[in.B], regs[in.C]
-			if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+			if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type {
 				// A dict subclass whose sq_contains is dict's (defaultdict,
 				// OrderedDict) answers as PyDict_Contains does for it.
 				if !slotIs(&tp.SqContains, PyDict_Contains) {
@@ -1395,7 +1395,7 @@ eval:
 			c := &code.coCaches[pc]
 			hit := false
 			var v Value
-			if Is(frame.fLocals, frame.fGlobals.value()) && Py_TYPE(frame.fLocals) == &PyDict_Type {
+			if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
@@ -1714,7 +1714,7 @@ eval:
 					n = PyTuple_GET_SIZE(asTuple(arg))
 				case &PyUnicode_Type:
 					n = PyUnicode_GET_LENGTH(asStr(arg))
-				case &PyDict_Type:
+				case &PyDict_Type, &PyFrozenDict_Type:
 					n = asDict(arg).maUsed
 				default:
 					fastLen = false
@@ -2223,7 +2223,7 @@ eval:
 				truth = PyList_GET_SIZE(asList(v)) != 0
 			case Py_TYPE(v) == &PyTuple_Type:
 				truth = PyTuple_GET_SIZE(asTuple(v)) != 0
-			case Py_TYPE(v) == &PyDict_Type:
+			case Py_TYPE(v) == &PyDict_Type, Py_TYPE(v) == &PyFrozenDict_Type:
 				truth = asDict(v).maUsed != 0
 			default:
 				fast = false
@@ -2248,7 +2248,7 @@ eval:
 				n = PyTuple_GET_SIZE(asTuple(v))
 			case &PyUnicode_Type:
 				n = PyUnicode_GET_LENGTH(asStr(v))
-			case &PyDict_Type:
+			case &PyDict_Type, &PyFrozenDict_Type:
 				n = asDict(v).maUsed
 			default:
 				fast = false

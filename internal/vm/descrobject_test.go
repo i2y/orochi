@@ -43,6 +43,12 @@ func checkDescrProgram(t *testing.T, src string) {
 	checkSameAsCPython(t, descrPrelude+src)
 }
 
+// checkDescrProgram315 is checkDescrProgram against CPython 3.15.
+func checkDescrProgram315(t *testing.T, src string) {
+	t.Helper()
+	checkSameAsCPython315(t, descrPrelude+src)
+}
+
 // TestDescrMethodDescriptor compares with CPython method descriptors
 // (method_descriptor): calls through each calling convention, their
 // errors, attributes, __get__ and __reduce__.
@@ -635,8 +641,6 @@ show("mp == {'a': 1}", lambda: mp == {'a': 1})
 show("mp != d", lambda: mp != d)
 show("mp == mp", lambda: mp == mp)
 show("mp == MP(dict(d))", lambda: mp == MP(dict(d)))
-show("mp < mp", lambda: mp < mp)
-show("mp < d", lambda: mp < d)
 show("hash(mp)", lambda: hash(mp))
 show("mp['a'] = 3", lambda: mp.__setitem__('a', 3))
 def setitem():
@@ -1127,4 +1131,28 @@ func TestDescrCAPIErrors(t *testing.T) {
 func init() {
 	registerStaticType(&descrTestType)
 	registerStaticType(&descrTestSubType)
+}
+
+// TestDescrMappingProxyOrder315 is the ordering comparison of mappingproxy
+// of 3.15: richcompare forwards only == and != to the mapping, so <, <=, >
+// and >= are the type errors of mappingproxy itself.
+func TestDescrMappingProxyOrder315(t *testing.T) {
+	checkDescrProgram315(t, `MP = type(type.__dict__)
+d = {'a': 1, 'b': 2}
+mp = MP(d)
+show("mp < mp", lambda: mp < mp)
+show("mp < d", lambda: mp < d)
+show("mp <= mp", lambda: mp <= mp)
+show("mp > mp", lambda: mp > mp)
+show("mp >= d", lambda: mp >= d)
+show("d < mp", lambda: d < mp)
+show("mp == d", lambda: mp == d)
+show("mp != d", lambda: mp != d)
+fd = frozendict(d)
+mpf = MP(fd)
+show("mpf == fd", lambda: mpf == fd)
+show("mpf == d", lambda: mpf == d)
+show("mp == fd", lambda: mp == fd)
+show("mpf < mpf", lambda: mpf < mpf)
+`)
 }

@@ -237,10 +237,8 @@ print(repr(t))
 // whose name does not start with "bad"; the first 100 with -short.
 func astCorpusFiles(t *testing.T) []string {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", "third_party", "cpython-src", "Lib"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testLibDir()
+
 	if _, err := os.Stat(root); err != nil {
 		t.Skip("CPython source not present")
 	}

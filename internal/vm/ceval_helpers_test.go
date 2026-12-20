@@ -50,6 +50,28 @@ func cevalDiff(t *testing.T, src string, cases []cevalCase) {
 	}
 }
 
+// cevalDiff315 is cevalDiff whose cases run in CPython 3.15: the error
+// messages of unpacking calls in it, which 3.15 changed deliberately.
+func cevalDiff315(t *testing.T, src string, cases []cevalCase) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(cevalPrelude)
+	b.WriteString(src)
+	for _, c := range cases {
+		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
+	}
+	out := runCPython315(t, b.String())
+	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(want) != len(cases) {
+		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
+	}
+	for i, c := range cases {
+		if got := c.fn(); got != want[i] {
+			t.Errorf("%s\n got: %s\nwant: %s", c.py, got, want[i])
+		}
+	}
+}
+
 // raisedOutcome is what r() prints for the exception being raised: the
 // name of its type and its message.
 func raisedOutcome(t *testing.T, ts *ThreadState) string {
@@ -839,7 +861,7 @@ def an1():
 	// AI's __anext__ is int: AI().__anext__() is 0, which cannot be
 	// awaited.
 	ai := newTestClass(t, ts, "AI", map[string]Value{"__anext__": intType})
-	cevalDiff(t, src, []cevalCase{
+	cevalDiff315(t, src, []cevalCase{
 		{"ck1()", func() string {
 			if _Py_Check_ArgsIterable(ts, intType, MakeInt(5)) == 0 {
 				return "no error"
@@ -848,13 +870,11 @@ def an1():
 		}},
 		{"ck2()", func() string {
 			PyErr_SetString(ts, PyExc_AttributeError, "'int' object has no attribute 'keys'")
-			_PyEval_FormatKwargsError(ts, intType, MakeInt(5))
+			_PyEval_FormatKwargsError(ts, intType, MakeInt(5), NULL)
 			return raisedOutcome(t, ts)
 		}},
 		{"ck3()", func() string {
-			key := mustOK(t, ts, PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), _Py_ID.base.value()))
-			PyErr_SetRaisedException(ts, key)
-			_PyEval_FormatKwargsError(ts, intType, newDict().value())
+			_PyEval_FormatKwargsError(ts, intType, newDict().value(), _Py_ID.base.value())
 			return raisedOutcome(t, ts)
 		}},
 		{"aw1()", func() string { return valueOutcome(t, ts, _PyEval_GetAwaitable(ts, MakeInt(5), 0)) }},

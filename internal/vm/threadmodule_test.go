@@ -151,7 +151,7 @@ module('types', GenericAlias=type(list[int]))
 func runThreadProgram(t *testing.T, src string) (string, string, int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	lib := filepath.Join("..", "..", "third_party", "cpython-src", "Lib")
+	lib := testLibDir()
 	weakrefset, err := os.ReadFile(filepath.Join(lib, "_weakrefset.py"))
 	if err != nil {
 		t.Fatal(err)

@@ -86,7 +86,7 @@ func decFlagsAsDict(ts *ThreadState, state *decimalState, flags uint32) Value {
 }
 
 func decDictAsFlags(ts *ThreadState, state *decimalState, val Value) uint32 {
-	if !PyDict_Check(val) {
+	if !PyAnyDict_Check(val) {
 		PyErr_SetString(ts, PyExc_TypeError, "argument must be a signal dict")
 		return decInvalidSignals
 	}
@@ -198,7 +198,7 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 		return Py_NotImplemented
 	}
 	sv := asSignalDict(v)
-	if sv.flags == nil || !PyDecSignalDict_Check(w) && !PyDict_Check(w) {
+	if sv.flags == nil || !PyDecSignalDict_Check(w) && !PyAnyDict_Check(w) {
 		// C only raises for a nil target or a valid comparison candidate.
 		if PyDecSignalDict_Check(w) {
 			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)

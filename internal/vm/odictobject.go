@@ -374,7 +374,7 @@ func odict_or(ts *ThreadState, left, right Value) Value {
 		type_ = Py_TYPE(right)
 		other = left
 	}
-	if !PyDict_Check(other) {
+	if !PyAnyDict_Check(other) {
 		return Py_NotImplemented
 	}
 	new := PyObject_CallOneArg(ts, typeValue(type_), left)
@@ -868,7 +868,7 @@ const odict_doc = "Dictionary that remembers insertion order"
 /* tp_richcompare */
 
 func odict_richcompare(ts *ThreadState, v, w Value, op int) Value {
-	if !PyODict_Check(v) || !PyDict_Check(w) {
+	if !PyODict_Check(v) || !PyAnyDict_Check(w) {
 		return Py_NotImplemented
 	}
 
@@ -1285,7 +1285,7 @@ func mutablemapping_add_pairs(ts *ThreadState, self, pairs Value) int {
 
 func mutablemapping_update_arg(ts *ThreadState, self, arg Value) int {
 	res := 0
-	if PyDict_CheckExact(arg) {
+	if PyAnyDict_CheckExact(arg) {
 		items := PyDict_Items(arg)
 		if items.IsNULL() {
 			return -1

@@ -133,7 +133,7 @@ func TestMarshalCPythonLibCorpus(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the corpus of CPython's Lib is long")
 	}
-	root := filepath.Join("..", "..", "third_party", "cpython-src", "Lib")
+	root := testLibDir()
 	if _, err := os.Stat(root); err != nil {
 		t.Skip("CPython source not present")
 	}

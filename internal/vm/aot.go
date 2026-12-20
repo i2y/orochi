@@ -684,8 +684,8 @@ func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, 
 // which run no Python code, and the cache entry of loadGlobalCacheMiss.
 func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Value) (Value, bool) {
 	globals, builtins := frame.fGlobals, frame.fBuiltins
-	if globals == nil || builtins == nil || !Py_IS_TYPE(globals.value(), &PyDict_Type) ||
-		!Py_IS_TYPE(builtins.value(), &PyDict_Type) || !DK_IS_UNICODE(globals.maKeys) {
+	if globals == nil || builtins == nil || !PyAnyDict_CheckExact(globals.value()) ||
+		!PyAnyDict_CheckExact(builtins.value()) || !DK_IS_UNICODE(globals.maKeys) {
 		return NULL, false
 	}
 	if entry, ok := dictEntryForStr(ts, globals, name); ok {

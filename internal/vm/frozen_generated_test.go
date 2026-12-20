@@ -2,7 +2,6 @@ package vm
 
 import (
 	"bytes"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,7 +24,7 @@ func newGeneratorThreadState(t *testing.T) *ThreadState {
 	config.UseHashSeed = 1
 	config.HashSeed = 0
 	config.ModuleSearchPathsSet = 1
-	config.ModuleSearchPaths = []string{filepath.Join("..", "..", "third_party", "cpython-src", "Lib")}
+	config.ModuleSearchPaths = []string{testLibDir()}
 	ts, status := Py_InitializeFromConfig(&config)
 	if _PyStatus_EXCEPTION(status) {
 		t.Fatalf("start-up: %s: %s\nstderr:\n%s", status.Func, status.ErrMsg, stderr.String())

@@ -837,7 +837,7 @@ for x in [0.5, 1e-300, 5e-324, 1.5, 7.0, 1e300, 1.7976931348623157e308]:
 // TestMathIEEE754 runs the examples of Lib/test/mathdata/ieee754.txt, the
 // doctest of the special values.
 func TestMathIEEE754(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "mathdata", "ieee754.txt"))
+	data, err := os.ReadFile(filepath.Join(testLibDir(), "test", "mathdata", "ieee754.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1494,7 +1494,7 @@ func TestMathLibmSpecialValues(t *testing.T) {
 func TestMathTestcases(t *testing.T) {
 	libmDarwinOnly(t)
 	cpython(t)
-	data, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "mathdata", "math_testcases.txt"))
+	data, err := os.ReadFile(filepath.Join(testLibDir(), "test", "mathdata", "math_testcases.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}

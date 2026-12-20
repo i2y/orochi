@@ -1079,11 +1079,12 @@ func builtin_eval_impl(ts *ThreadState, module, source, globals, locals Value) V
 		PyErr_SetString(ts, PyExc_TypeError, "locals must be a mapping")
 		return NULL
 	}
-	if !Is(globals, Py_None) && !PyDict_Check(globals) {
+	if !Is(globals, Py_None) && !PyAnyDict_Check(globals) {
 		if PyMapping_Check(globals) {
-			PyErr_SetString(ts, PyExc_TypeError, "globals must be a real dict; try eval(expr, {}, mapping)")
+			PyErr_SetString(ts, PyExc_TypeError, "globals must be a real dict or a frozendict; "+
+				"try eval(expr, {}, mapping)")
 		} else {
-			PyErr_SetString(ts, PyExc_TypeError, "globals must be a dict")
+			PyErr_SetString(ts, PyExc_TypeError, "globals must be a dict or a frozendict")
 		}
 		return NULL
 	}
@@ -1252,8 +1253,10 @@ func builtin_exec_impl(ts *ThreadState, module, source, globals, locals, closure
 		locals = globals
 	}
 
-	if !PyDict_Check(globals) {
-		PyErr_Format(ts, PyExc_TypeError, "exec() globals must be a dict, not %.100s", Py_TYPE(globals).TpName)
+	if !PyAnyDict_Check(globals) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"exec() globals must be a dict or a frozendict, not %T",
+			globals)
 		goto error
 	}
 	if !PyMapping_Check(locals) {
@@ -3664,6 +3667,7 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		!SETBUILTIN("enumerate", typeValue(&PyEnum_Type)) ||
 		!SETBUILTIN("filter", typeValue(&PyFilter_Type)) ||
 		!SETBUILTIN("float", typeValue(&PyFloat_Type)) ||
+		!SETBUILTIN("frozendict", typeValue(&PyFrozenDict_Type)) ||
 		!SETBUILTIN("frozenset", typeValue(&PyFrozenSet_Type)) ||
 		!SETBUILTIN("property", typeValue(&PyProperty_Type)) ||
 		!SETBUILTIN("int", typeValue(&PyLong_Type)) ||
@@ -3672,6 +3676,7 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		!SETBUILTIN("object", typeValue(&PyBaseObject_Type)) ||
 		!SETBUILTIN("range", typeValue(&PyRange_Type)) ||
 		!SETBUILTIN("reversed", typeValue(&PyReversed_Type)) ||
+		!SETBUILTIN("sentinel", typeValue(&PySentinel_Type)) ||
 		!SETBUILTIN("set", typeValue(&PySet_Type)) ||
 		!SETBUILTIN("slice", typeValue(&PySlice_Type)) ||
 		!SETBUILTIN("staticmethod", typeValue(&PyStaticMethod_Type)) ||

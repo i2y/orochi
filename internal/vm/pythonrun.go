@@ -359,8 +359,9 @@ func flush_io(ts *ThreadState) {
 // globals the interpreter's builtins as __builtins__ when it has none.
 func run_eval_code_obj(ts *ThreadState, co *PyCodeObject, globals, locals Value) Value {
 	// Set globals['__builtins__'] if it doesn't exist
-	if globals.IsNULL() || !PyDict_Check(globals) {
-		PyErr_SetString(ts, PyExc_SystemError, "globals must be a real dict")
+	if globals.IsNULL() || !PyAnyDict_Check(globals) {
+		PyErr_SetString(ts, PyExc_SystemError,
+			"globals must be a real dict or a real frozendict")
 		return NULL
 	}
 	hasBuiltins := PyDict_ContainsString(ts, globals, "__builtins__")

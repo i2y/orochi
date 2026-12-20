@@ -2485,7 +2485,7 @@ func type_new_get_slots(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) in
 }
 
 func type_new_init(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
-	d := PyDict_Copy(ts, ctx.origDict.value())
+	d := _PyDict_CopyAsDict(ts, ctx.origDict.value())
 	if d.IsNULL() {
 		return nil
 	}
@@ -2594,8 +2594,8 @@ func type_new(ts *ThreadState, metatype *TypeObject, args *TupleObject, kwds *Di
 	if !PyTuple_Check(bases) {
 		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 2 must be tuple, not %.50s", Py_TYPE(bases).TpName)
 	}
-	if !PyDict_Check(origDict) {
-		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 3 must be dict, not %.50s", Py_TYPE(origDict).TpName)
+	if !PyAnyDict_Check(origDict) {
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 3 must be dict or frozendict, not %T", origDict)
 	}
 	ctx := type_new_ctx{
 		metatype: metatype,

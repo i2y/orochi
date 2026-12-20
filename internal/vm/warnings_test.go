@@ -306,12 +306,19 @@ def step(f):
 // test where their results or what they wrote to sys.stderr differ.
 func runWarnSteps(t *testing.T, steps []warnStep) {
 	t.Helper()
+	runWarnStepsAs(t, steps, runCPython)
+}
+
+// runWarnStepsAs is runWarnSteps with the oracle of run, for the steps
+// whose behavior 3.15 changed.
+func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string) string) {
+	t.Helper()
 	var src strings.Builder
 	src.WriteString(warnPrelude)
 	for _, s := range steps {
 		src.WriteString("step(lambda: (" + s.py + "))\n")
 	}
-	out := runCPython(t, src.String())
+	out := run(t, src.String())
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(lines) != len(steps) {
 		t.Fatalf("CPython printed %d lines for %d steps:\n%s", len(lines), len(steps), out)
@@ -674,8 +681,6 @@ func TestWarningsModule(t *testing.T) {
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1 << 31)})},
 		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, registry=5)",
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"registry", MakeInt(5)})},
-		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, module_globals=5)",
-			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"module_globals", MakeInt(5)})},
 		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, None)",
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1), none})},
 		{"_warnings.warn_explicit('dep', DeprecationWarning, 'f.py', 1, '__main__')",
@@ -704,6 +709,14 @@ func TestWarningsModule(t *testing.T) {
 		{"_warnings._acquire_lock(1)", call("_acquire_lock", []arg{i(1)})},
 	}
 	runWarnSteps(t, steps)
+
+	// The module_globals validation of 3.15: the type error names "a dict
+	// or a frozendict".
+	steps315 := []warnStep{
+		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, module_globals=5)",
+			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"module_globals", MakeInt(5)})},
+	}
+	runWarnStepsAs(t, steps315, runCPython315)
 }
 
 // TestWarningsShowwarnmsg puts a module named warnings in sys.modules, as
@@ -1068,7 +1081,6 @@ show(lambda: _warnings.warn_explicit('no get_source', UserWarning, 'fake.py', 1,
                                      module_globals={'__name__': 'n', '__loader__': n, '__spec__': Spec(n)}))
 show(lambda: _warnings.warn_explicit('spec None', UserWarning, 'fake.py', 1,
                                      module_globals={'__name__': 'n', '__spec__': None}))
-show(lambda: _warnings.warn_explicit('not a dict', UserWarning, 'fake.py', 1, module_globals=5))
 `)
 }
 
@@ -1330,5 +1342,33 @@ t('for (' + 'a,' * 256 + ' *d) in x: pass')
 t('[0 for (' + 'a,' * 256 + ' *d) in x]')
 for src in ["'\\N{}'", "'\\N{'", "'\\N'", "'\\N{zz}'", "'\\Nx'", "'ab\\N{}cd'", "u'''\\N{}'''", "'\\N{LATIN SMALL LETTER A}'"]:
     t(src)
+`)
+}
+
+// TestWarningsLoaderSource315 is the module_globals validation of
+// warn_explicit of 3.15 in the loader-source setting: the type error names
+// "a dict or a frozendict", and a frozendict is a valid module_globals.
+func TestWarningsLoaderSource315(t *testing.T) {
+	checkImportProgram315(t, true, `import sys
+sys.modules['warnings'] = None
+import _warnings
+class Loader:
+    def get_source(self, name):
+        print('get_source', name)
+        return 'line one\n \t  line two  \nline three\n'
+class Spec:
+    def __init__(self, loader):
+        self.loader = loader
+def show(f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(type(e).__name__, e)
+    else:
+        print('->', r)
+g = {'__name__': 'fake', '__loader__': Loader(), '__spec__': None}
+g['__spec__'] = Spec(g['__loader__'])
+show(lambda: _warnings.warn_explicit('not a dict', UserWarning, 'fake.py', 1, module_globals=5))
+show(lambda: _warnings.warn_explicit('with source', UserWarning, 'fake.py', 2, module_globals=frozendict(g)))
 `)
 }

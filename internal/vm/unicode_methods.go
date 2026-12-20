@@ -3208,7 +3208,7 @@ func unicode_maketrans_impl(ts *ThreadState, x, y, z Value) Value {
 		}
 	} else {
 		// x must be a dict
-		if !PyDict_CheckExact(x) {
+		if !PyAnyDict_CheckExact(x) {
 			PyErr_SetString(ts, PyExc_TypeError, "if you give only one argument "+
 				"to maketrans it must be a dict")
 			return NULL // goto err

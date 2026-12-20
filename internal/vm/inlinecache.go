@@ -1618,7 +1618,7 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 
 	value := _PyEval_LoadGlobal(ts, globals, builtins, name)
 	if value.IsNULL() ||
-		!Py_IS_TYPE(globals.value(), &PyDict_Type) || !Py_IS_TYPE(builtins.value(), &PyDict_Type) {
+		!PyAnyDict_CheckExact(globals.value()) || !PyAnyDict_CheckExact(builtins.value()) {
 		return value
 	}
 

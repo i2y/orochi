@@ -2157,7 +2157,7 @@ func defdict_or(ts *ThreadState, left, right Value) Value {
 		self = right
 		other = left
 	}
-	if !PyDict_Check(other) {
+	if !PyAnyDict_Check(other) {
 		return Py_NotImplemented
 	}
 	// Like copy(), this calls the object's class.

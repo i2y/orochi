@@ -947,7 +947,8 @@ func set_iter(ts *ThreadState, so Value) Value {
 	return valueOf(si)
 }
 
-// set_update_dict_lock_held adds the keys of the exact dict other to so.
+// set_update_dict_lock_held adds the keys of the exact dict or frozendict
+// other to so.
 func set_update_dict_lock_held(ts *ThreadState, so *PySetObject, other Value) int {
 	// Do one big resize at the start, rather than
 	// incrementally resizing as we insert new keys.  Expect
@@ -995,7 +996,7 @@ func set_update_iterable_lock_held(ts *ThreadState, so *PySetObject, other Value
 func set_update_lock_held(ts *ThreadState, so *PySetObject, other Value) int {
 	if PyAnySet_Check(other) {
 		return set_merge_lock_held(ts, so, other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		return set_update_dict_lock_held(ts, so, other)
 	}
 	return set_update_iterable_lock_held(ts, so, other)
@@ -1006,7 +1007,7 @@ func set_update_lock_held(ts *ThreadState, so *PySetObject, other Value) int {
 func set_update_local(ts *ThreadState, so *PySetObject, other Value) int {
 	if PyAnySet_Check(other) {
 		return set_merge_lock_held(ts, so, other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		return set_update_dict_lock_held(ts, so, other)
 	}
 	return set_update_iterable_lock_held(ts, so, other)
@@ -1019,7 +1020,7 @@ func set_update_internal(ts *ThreadState, so *PySetObject, other Value) int {
 			return 0
 		}
 		return set_merge_lock_held(ts, so, other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		return set_update_dict_lock_held(ts, so, other)
 	} else {
 		return set_update_iterable_lock_held(ts, so, other)
@@ -1616,7 +1617,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 
 	if PyAnySet_Check(other) {
 		otherSize = PySet_GET_SIZE(other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		otherSize = PyDict_GET_SIZE(asDict(other))
 	} else {
 		return set_copy_and_difference(ts, so, other)
@@ -1633,7 +1634,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 		return NULL
 	}
 
-	if PyDict_CheckExact(other) {
+	if PyAnyDict_CheckExact(other) {
 		for set_next(so, &pos, &entry) {
 			key = entry.key
 			hash = entry.hash
@@ -1782,7 +1783,7 @@ func set_symmetric_difference_update_impl(ts *ThreadState, so *PySetObject, othe
 	}
 
 	var rv int
-	if PyDict_CheckExact(other) {
+	if PyAnyDict_CheckExact(other) {
 		rv = set_symmetric_difference_update_dict(ts, so, other)
 	} else if PyAnySet_Check(other) {
 		rv = set_symmetric_difference_update_set(ts, so, asSet(other))

@@ -48,6 +48,29 @@ func dictDiff(t *testing.T, ts *ThreadState, src string, cases []setCase) {
 	}
 }
 
+// dictDiff315 is dictDiff whose cases run in CPython 3.15: the behavior
+// of the reverse iterators after the insertion of a key, which 3.15
+// changed deliberately, compares with it.
+func dictDiff315(t *testing.T, ts *ThreadState, src string, cases []setCase) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(dictPrelude)
+	b.WriteString(src)
+	for _, c := range cases {
+		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
+	}
+	out := runCPython315(t, b.String())
+	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(want) != len(cases) {
+		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
+	}
+	for i, c := range cases {
+		if got := dictOutcome(t, ts, c.fn()); got != want[i] {
+			t.Errorf("%s\n got: %s\nwant: %s", c.py, got, want[i])
+		}
+	}
+}
+
 // dictOutcome is setOutcome followed by the notes of the exception.
 func dictOutcome(t *testing.T, ts *ThreadState, v Value) string {
 	t.Helper()
@@ -757,7 +780,7 @@ func TestDictIterators(t *testing.T) {
 	str := PyUnicode_FromString
 	hint := func(it Value) Value { return dictCall(ts, it, "__length_hint__") }
 	var d, it, rit Value
-	dictDiff(t, ts, "", []setCase{
+	dictDiff315(t, ts, "", []setCase{
 		{`do("d = dict.fromkeys(range(3)); it = iter(d)")`, func() Value {
 			if dictAssign(&d, fromkeys(3)).IsNULL() {
 				return NULL
@@ -1300,16 +1323,21 @@ func TestDictCAPI(t *testing.T) {
 	check("PyDict_Next non-dict", !PyDict_Next(i(1), new(int), &key, &value))
 	check("PyDict_Next past the end", !PyDict_Next(n, func() *int { p := 10; return &p }(), &key, &value))
 
-	// PyDict_Merge, _PyDict_MergeEx, PyDict_Update, PyDict_MergeFromSeq2.
+	// PyDict_Merge, _PyDict_MergeUniq, PyDict_Update, PyDict_MergeFromSeq2.
 	a := dictKV(t, ts, str("x"), i(1))
 	check("Merge 0", PyDict_Merge(ts, a, dictKV(t, ts, str("x"), i(2), str("y"), i(3)), 0) == 0 && repr(a) == "{'x': 1, 'y': 3}")
 	check("Merge 1", PyDict_Merge(ts, a, dictKV(t, ts, str("x"), i(2)), 1) == 0 && repr(a) == "{'x': 2, 'y': 3}")
-	check("MergeEx 2", _PyDict_MergeEx(ts, a, dictKV(t, ts, str("z"), i(0), str("y"), i(4)), 2) == -1)
-	raised("MergeEx 2", PyExc_KeyError, "'y'")
-	check("MergeEx 2 inserted before the duplicate", repr(a) == "{'x': 2, 'y': 3, 'z': 0}")
+	var dupkey Value
+	dupkey = NULL
+	check("MergeUniq", _PyDict_MergeUniq(ts, a, dictKV(t, ts, str("z"), i(0), str("y"), i(4)), &dupkey) == -2)
+	check("MergeUniq dupkey", !dupkey.IsNULL() && repr(dupkey) == "'y'")
+	check("MergeUniq no exception", PyErr_Occurred(ts) == nil)
+	check("MergeUniq inserted before the duplicate", repr(a) == "{'x': 2, 'y': 3, 'z': 0}")
 	proxy := mustOK(t, ts, PyDictProxy_New(ts, dictKV(t, ts, str("x"), i(5))))
-	check("MergeEx 2 mapping", _PyDict_MergeEx(ts, a, proxy, 2) == -1)
-	raised("MergeEx 2 mapping", PyExc_KeyError, "'x'")
+	dupkey = NULL
+	check("MergeUniq mapping", _PyDict_MergeUniq(ts, a, proxy, &dupkey) == -2)
+	check("MergeUniq mapping dupkey", !dupkey.IsNULL() && repr(dupkey) == "'x'")
+	check("MergeUniq mapping no exception", PyErr_Occurred(ts) == nil)
 	check("Merge 0 mapping", PyDict_Merge(ts, a, proxy, 0) == 0 && repr(a) == "{'x': 2, 'y': 3, 'z': 0}")
 	check("Update mapping", PyDict_Update(ts, a, proxy) == 0 && repr(a) == "{'x': 5, 'y': 3, 'z': 0}")
 	check("Merge non-dict", PyDict_Merge(ts, i(1), a, 1) == -1)

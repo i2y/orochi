@@ -170,7 +170,7 @@ func quietRichCompare(ts *ThreadState, lhs, rhs Value, op int) (res Value, handl
 	if PyTuple_CheckExact(lhs) && PyTuple_CheckExact(rhs) {
 		return tuple_richcompare(ts, lhs, rhs, op), true
 	}
-	if PyDict_CheckExact(lhs) && PyDict_CheckExact(rhs) && (op == Py_EQ || op == Py_NE) {
+	if PyAnyDict_CheckExact(lhs) && PyAnyDict_CheckExact(rhs) && (op == Py_EQ || op == Py_NE) {
 		return dict_richcompare(ts, lhs, rhs, op), true
 	}
 	return NULL, false
@@ -268,7 +268,7 @@ func quietGetItem(ts *ThreadState, container, key Value) (res Value, handled boo
 		return tuple_subscript(ts, container, key), true
 	case &PyUnicode_Type:
 		return unicode_subscript(ts, container, key), true
-	case &PyDict_Type:
+	case &PyDict_Type, &PyFrozenDict_Type:
 		return dict_subscript(ts, container, key), true
 	}
 	return NULL, false
@@ -314,7 +314,7 @@ func quietContains(ts *ThreadState, item, container Value) (res int, handled boo
 		return tuple_contains(ts, container, item), true
 	case &PyUnicode_Type:
 		return PyUnicode_Contains(ts, container, item), true
-	case &PyDict_Type:
+	case &PyDict_Type, &PyFrozenDict_Type:
 		return PyDict_Contains(ts, container, item), true
 	}
 	return 0, false

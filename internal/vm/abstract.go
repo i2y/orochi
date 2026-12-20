@@ -148,7 +148,7 @@ func PyObject_GetItem(ts *ThreadState, o, key Value) Value {
 // *result when obj has the key, 0 and sets *result to NULL when it has not
 // (KeyError), and -1 with an exception set on any other error.
 func PyMapping_GetOptionalItem(ts *ThreadState, obj, key Value, result *Value) int {
-	if PyDict_CheckExact(obj) {
+	if PyAnyDict_CheckExact(obj) {
 		return PyDict_GetItemRef(ts, obj, key, result)
 	}
 	*result = PyObject_GetItem(ts, obj, key)
@@ -1362,8 +1362,8 @@ func method_output_as_list(ts *ThreadState, o Value, meth *StrObject) Value {
 	it := PyObject_GetIter(ts, methOutput)
 	if it.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			PyErr_Format(ts, PyExc_TypeError, "%.200s.%U() returned a non-iterable (type %.200s)",
-				Py_TYPE(o).TpName, meth.value(), Py_TYPE(methOutput).TpName)
+			PyErr_Format(ts, PyExc_TypeError, "%T.%U() must return an iterable, not %T",
+				o, meth.value(), methOutput)
 		}
 		return NULL
 	}
@@ -1375,7 +1375,7 @@ func PyMapping_Keys(ts *ThreadState, o Value) Value {
 	if o.IsNULL() {
 		return null_error(ts)
 	}
-	if PyDict_CheckExact(o) {
+	if PyAnyDict_CheckExact(o) {
 		return PyDict_Keys(o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.keys)
@@ -1386,7 +1386,7 @@ func PyMapping_Items(ts *ThreadState, o Value) Value {
 	if o.IsNULL() {
 		return null_error(ts)
 	}
-	if PyDict_CheckExact(o) {
+	if PyAnyDict_CheckExact(o) {
 		return PyDict_Items(o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.items)
@@ -1397,7 +1397,7 @@ func PyMapping_Values(ts *ThreadState, o Value) Value {
 	if o.IsNULL() {
 		return null_error(ts)
 	}
-	if PyDict_CheckExact(o) {
+	if PyAnyDict_CheckExact(o) {
 		return PyDict_Values(o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.values)

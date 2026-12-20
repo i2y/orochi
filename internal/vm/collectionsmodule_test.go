@@ -58,7 +58,7 @@ func checkCollectionsProgram(t *testing.T, src string) {
 func runCollectionsProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	copyreg, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "copyreg.py"))
+	copyreg, err := os.ReadFile(filepath.Join(testLibDir(), "copyreg.py"))
 	if err != nil {
 		t.Fatal(err)
 	}

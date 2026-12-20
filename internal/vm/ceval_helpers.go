@@ -1305,52 +1305,40 @@ func _PyEval_CheckExceptStarTypeValid(ts *ThreadState, right Value) int {
 // not iterable, and returns -1; it returns 0 otherwise.
 func _Py_Check_ArgsIterable(ts *ThreadState, fn, args Value) int {
 	if Py_TYPE(args).TpIter == nil && !PySequence_Check(args) {
-		/* _Py_Check_ArgsIterable() may be called with a live exception:
-		 * clear it to prevent calling _PyObject_FunctionStr() with an
-		 * exception set. */
-		PyErr_Clear(ts)
-		funcstr := _PyObject_FunctionStr(ts, fn)
-		if !funcstr.IsNULL() {
-			PyErr_Format(ts, PyExc_TypeError,
-				"%U argument after * must be an iterable, not %.200s",
-				funcstr, Py_TYPE(args).TpName)
-		}
+		PyErr_Format(ts, PyExc_TypeError,
+			"Value after * must be an iterable, not %.200s",
+			Py_TYPE(args).TpName)
 		return -1
 	}
 	return 0
 }
 
 // _PyEval_FormatKwargsError turns the exception of merging the mapping
-// kwargs of f(**kwargs) into the TypeError of the call.
-func _PyEval_FormatKwargsError(ts *ThreadState, fn, kwargs Value) {
-	/* _PyDict_MergeEx raises attribute
+// kwargs of f(**kwargs) into the TypeError of the call; dupkey is the key
+// of a duplicated keyword argument, when _PyDict_MergeUniq found one.
+func _PyEval_FormatKwargsError(ts *ThreadState, fn, kwargs, dupkey Value) {
+	if !dupkey.IsNULL() {
+		funcstr := _PyObject_FunctionStr(ts, fn)
+		PyErr_Format(ts, PyExc_TypeError,
+			"%V got multiple values for keyword argument '%S'",
+			funcstr, "function", dupkey)
+		return
+	}
+	/* _PyDict_MergeUniq raises attribute
 	 * error (percolated from an attempt
 	 * to get 'keys' attribute) instead of
 	 * a type error if its second argument
 	 * is not a mapping.
 	 */
 	if PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-		PyErr_Clear(ts)
-		funcstr := _PyObject_FunctionStr(ts, fn)
-		if !funcstr.IsNULL() {
-			PyErr_Format(ts, PyExc_TypeError,
-				"%U argument after ** must be a mapping, not %.200s",
-				funcstr, Py_TYPE(kwargs).TpName)
-		}
-	} else if PyErr_ExceptionMatches(ts, PyExc_KeyError) {
 		exc := PyErr_GetRaisedException(ts)
-		args := PyException_GetArgs(exc)
-		if !exc.IsNULL() && PyTuple_Check(args) && PyTuple_GET_SIZE(asTuple(args)) == 1 {
-			PyErr_Clear(ts)
-			funcstr := _PyObject_FunctionStr(ts, fn)
-			if !funcstr.IsNULL() {
-				key := asTuple(args).ObItem[0]
-				PyErr_Format(ts, PyExc_TypeError,
-					"%U got multiple values for keyword argument '%S'",
-					funcstr, key)
-			}
+		hasKeys := PyObject_HasAttrWithError(ts, kwargs, _Py_ID.keys.value())
+		if hasKeys == 0 {
+			PyErr_Format(ts, PyExc_TypeError,
+				"Value after ** must be a mapping, not %T",
+				kwargs)
 		} else {
-			PyErr_SetRaisedException(ts, exc)
+			_PyErr_ChainExceptions1(ts, exc)
 		}
 	}
 }

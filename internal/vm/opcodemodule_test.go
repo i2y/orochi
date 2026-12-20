@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -13,10 +12,8 @@ import (
 // ENABLE_SPECIALIZATION_FT are not compared: they are 0 because orochi has
 // no specializing interpreter, where CPython's build has them.
 func TestOpcodeModule(t *testing.T) {
-	lib, err := filepath.Abs("../../third_party/cpython-src/Lib")
-	if err != nil {
-		t.Fatal(err)
-	}
+	lib := testLibDir()
+
 	checkSameAsCPython(t, `
 import sys
 sys.path.insert(0, `+strconv.Quote(lib)+`)

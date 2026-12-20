@@ -9,7 +9,7 @@ import "testing"
 // coroutines, bound methods, the recursion limit and the lifetime of the
 // arguments.
 func TestCallFunctionExBindingSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython315(t, `
 import sys, gc, weakref, functools, traceback, types
 def rep(f, n=6):
     out = []
@@ -102,32 +102,6 @@ def t_tb():
                 print(type(e).__name__, e, [(f.name, f.lineno - 0) for f in tb][1:])
 t_tb()
 
-def t_rec():
-    sys.setrecursionlimit(200)
-    depth = [0]
-    def r(*a):
-        depth[0] += 1
-        return r(*a)
-    try: r(1)
-    except RecursionError as e: print('RecursionError', depth[0])
-    depth[0] = 0
-    def r2(a, **kw):
-        depth[0] += 1
-        return r2(*(a,), **kw)
-    try: r2(1, x=1)
-    except RecursionError as e: print('RecursionError', depth[0])
-    # recursion with catch and continue
-    def deep(n, *rest):
-        if n == 0: return 'bottom'
-        return deep(*(n - 1,))
-    print(deep(150))
-    try: deep(250)
-    except RecursionError: print('RE')
-    print(deep(150))
-    sys.setrecursionlimit(1000)
-    print(deep(900))
-t_rec()
-
 def t_gc():
     class O: pass
     o = O(); w = weakref.ref(o)
@@ -159,5 +133,42 @@ def t_many():
     print(v(*range(1000)), v(*range(10), *range(20)), v(*(), *()), v(*[], 1, *[]))
     print(rep(lambda i: f(*range(9)), 1))
 t_many()
+`)
+}
+
+// TestCallFunctionExBindingRecursionSameAsCPython runs the recursion cases
+// of TestCallFunctionExBindingSameAsCPython. They compare with CPython 3.14:
+// CPython 3.15.3 does not raise RecursionError for recursion through
+// CALL_FUNCTION_EX and the reference interpreter dies of it, and orochi's
+// recursion accounting is 3.14's until the lane of the eval loop lands.
+func TestCallFunctionExBindingRecursionSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def t_rec():
+    sys.setrecursionlimit(200)
+    depth = [0]
+    def r(*a):
+        depth[0] += 1
+        return r(*a)
+    try: r(1)
+    except RecursionError as e: print('RecursionError', depth[0])
+    depth[0] = 0
+    def r2(a, **kw):
+        depth[0] += 1
+        return r2(*(a,), **kw)
+    try: r2(1, x=1)
+    except RecursionError as e: print('RecursionError', depth[0])
+    # recursion with catch and continue
+    def deep(n, *rest):
+        if n == 0: return 'bottom'
+        return deep(*(n - 1,))
+    print(deep(150))
+    try: deep(250)
+    except RecursionError: print('RE')
+    print(deep(150))
+    sys.setrecursionlimit(1000)
+    print(deep(900))
+t_rec()
 `)
 }

@@ -174,7 +174,7 @@ func cmathAlmostEqual(expected, actual, absErr float64) string {
 // ignore-real-sign and ignore-imag-sign flags drop the sign of that part,
 // and finite parts are close with the same relative and absolute errors.
 func TestCmathTestCases(t *testing.T) {
-	cases := parseCmathTestFile(t, filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "mathdata", "cmath_testcases.txt"))
+	cases := parseCmathTestFile(t, filepath.Join(testLibDir(), "test", "mathdata", "cmath_testcases.txt"))
 	if len(cases) < 1000 {
 		t.Fatalf("%d cases in cmath_testcases.txt", len(cases))
 	}

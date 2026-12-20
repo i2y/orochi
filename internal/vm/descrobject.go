@@ -1122,8 +1122,28 @@ func mappingproxy_repr(ts *ThreadState, self Value) Value {
 }
 
 func mappingproxy_richcompare(ts *ThreadState, self, w Value, op int) Value {
-	v := cast[mappingproxyobject](self.O)
-	return PyObject_RichCompare(ts, v.mapping, w, op)
+	if op == Py_EQ || op == Py_NE {
+		v := cast[mappingproxyobject](self.O)
+		// We have to guard the mutable `dict` instances, because it can
+		// otherwise mutate the type's `__dict__` entries and cause crashes.
+		// But, do not create copies on known types like `OrderedDict`
+		// or immutable types like `frozendict`
+		// for memory optimization. See gh-152405 for the details.
+		if PyDict_CheckExact(v.mapping) &&
+			!(PyAnyDict_CheckExact(w) ||
+				Py_IS_TYPE(w, &PyDictProxy_Type) ||
+				PyODict_CheckExact(w)) {
+			// So, instead we send a copy:
+			copy := PyDict_Copy(ts, v.mapping)
+			if copy.IsNULL() {
+				return NULL
+			}
+			return PyObject_RichCompare(ts, copy, w, op)
+		}
+		// Otherwise we are free to share the mapping directly:
+		return PyObject_RichCompare(ts, v.mapping, w, op)
+	}
+	return Py_NotImplemented
 }
 
 // mappingproxy_check_mapping raises the TypeError of a mappingproxy of

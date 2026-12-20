@@ -1402,10 +1402,11 @@ func warnings_warn_explicit_impl(ts *ThreadState, module, message,
 	}
 
 	if !module_globals.IsNULL() && !Is(module_globals, Py_None) {
-		if !PyDict_Check(module_globals) {
+		if !PyAnyDict_Check(module_globals) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"module_globals must be a dict, not '%.200s'",
-				Py_TYPE(module_globals).TpName)
+				"module_globals must be a dict or a frozendict, "+
+					"not %T",
+				module_globals)
 			return NULL
 		}
 

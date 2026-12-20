@@ -70,7 +70,7 @@ var structProgramModules = []struct {
 func runStructProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	structpy, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "struct.py"))
+	structpy, err := os.ReadFile(filepath.Join(testLibDir(), "struct.py"))
 	if err != nil {
 		t.Fatal(err)
 	}

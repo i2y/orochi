@@ -225,11 +225,23 @@ def show(f, *args, **kw):
 // standard output, standard error or exit status differ.
 func checkJsonProgram(t *testing.T, src string) {
 	t.Helper()
+	checkJsonProgramAs(t, src, cpytest.Command)
+}
+
+// checkJsonProgram315 is checkJsonProgram against CPython 3.15, for the
+// behaviors of the encoder that 3.15 changed.
+func checkJsonProgram315(t *testing.T, src string) {
+	t.Helper()
+	checkJsonProgramAs(t, src, cpytest.Command315)
+}
+
+func checkJsonProgramAs(t *testing.T, src string, command func(testing.TB, ...string) *exec.Cmd) {
+	t.Helper()
 	file := filepath.Join(t.TempDir(), "prog.py")
 	if err := os.WriteFile(file, []byte(jsonPrelude+src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := cpytest.Command(t, file)
+	cmd := command(t, file)
 	var cout, cerr bytes.Buffer
 	cmd.Stdout = &cout
 	cmd.Stderr = &cerr
@@ -1022,7 +1034,7 @@ show(dumps, {'a': d, 'b': [d, {'c': d}]})
 // make_encoder and of a bad encoder, the indent levels, gh-142831's
 // mutations, test_dump, test_default and test_fail's notes.
 func TestJsonEncode(t *testing.T) {
-	checkJsonProgram(t, `c_make_encoder = _json.make_encoder
+	checkJsonProgram315(t, `c_make_encoder = _json.make_encoder
 
 class BadBool:
     def __bool__(self):

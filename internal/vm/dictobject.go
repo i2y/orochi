@@ -240,6 +240,18 @@ func heapTypeModified(t *TypeObject) {
 	t.TpVersionTag = 0 // 0 is not a valid version tag
 }
 
+// FrozenDictObject is PyFrozenDictObject: the frozendict object, a dict
+// object plus the hash cached by frozendict_hash. The embedded DictObject
+// comes first, as in C, so that every operation on the dict storage casts
+// the object the same way for both types.
+type FrozenDictObject struct {
+	DictObject
+	maHash Py_hash_t
+}
+
+// asFrozenDict is _PyFrozenDict_CAST.
+func asFrozenDict(v Value) *FrozenDictObject { return cast[FrozenDictObject](v.O) }
+
 // noteDictMutation records a key-set mutation of mp for the inline caches.
 // Every successful insertion, deletion and clear passes through one of the
 // calls below (bulk copies note their mutation at the copy), and so does
@@ -318,6 +330,7 @@ type PyDictKeysObject struct {
 // counts.
 const (
 	sizeofPyDictObject       = 48
+	sizeofPyFrozenDictObject = 56
 	sizeofPyDictKeysObject   = 32
 	sizeofPyDictKeyEntry     = 24
 	sizeofPyDictUnicodeEntry = 16
@@ -360,6 +373,29 @@ func PyDict_Check(op Value) bool {
 
 // PyDict_CheckExact reports whether op is an exact dict.
 func PyDict_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyDict_Type) }
+
+// PyFrozenDict_Type is the frozendict type, initialized in init below.
+var PyFrozenDict_Type TypeObject
+
+// PyFrozenDict_Check reports whether op is a frozendict or an instance of
+// a subclass of it.
+func PyFrozenDict_Check(op Value) bool {
+	return PyObject_TypeCheck(op, &PyFrozenDict_Type)
+}
+
+// PyFrozenDict_CheckExact reports whether op is a frozendict.
+func PyFrozenDict_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyFrozenDict_Type) }
+
+// PyAnyDict_Check reports whether op is a dict or a frozendict, or an
+// instance of a subclass of either.
+func PyAnyDict_Check(op Value) bool {
+	return PyDict_Check(op) || PyFrozenDict_Check(op)
+}
+
+// PyAnyDict_CheckExact reports whether op is exactly a dict or a frozendict.
+func PyAnyDict_CheckExact(op Value) bool {
+	return PyDict_CheckExact(op) || PyFrozenDict_CheckExact(op)
+}
 
 // asDict returns the dict v refers to, which must be a dict.
 func asDict(v Value) *DictObject { return cast[DictObject](v.O) }
@@ -679,6 +715,15 @@ type dictKeysWith[I, E any] struct {
 // orochi: no values (split tables) and no freelist.
 func new_dict(keys *PyDictKeysObject, used int) Value {
 	mp := &DictObject{Object: Object{ObType: &PyDict_Type}}
+	mp.maKeys = keys
+	mp.maUsed = used
+	return mp.value()
+}
+
+// new_frozendict is new_dict for a frozendict: the hash starts unset.
+func new_frozendict(keys *PyDictKeysObject, used int) Value {
+	mp := &FrozenDictObject{maHash: -1}
+	mp.Object.ObType = &PyFrozenDict_Type
 	mp.maKeys = keys
 	mp.maUsed = used
 	return mp.value()
@@ -1336,7 +1381,7 @@ func _PyDict_FromItems(ts *ThreadState, keys []Value, keys_offset int,
  * even if the key is present.
  */
 func dict_getitem(ts *ThreadState, op, key Value, warnmsg string) Value {
-	if !PyDict_Check(op) {
+	if !PyAnyDict_Check(op) {
 		return NULL
 	}
 	mp := asDict(op)
@@ -1372,16 +1417,22 @@ func PyDict_GetItem(ts *ThreadState, op, key Value) Value {
 			"PyDict_GetItemRef() or PyDict_GetItemWithError()")
 }
 
-func dict_unhashable_type(ts *ThreadState, key Value) {
+func dict_unhashable_type(ts *ThreadState, op, key Value) {
 	exc := PyErr_GetRaisedException(ts)
 	if !Py_IS_TYPE(exc, PyExc_TypeError) {
 		PyErr_SetRaisedException(ts, exc)
 		return
 	}
 
-	PyErr_Format(ts, PyExc_TypeError,
-		"cannot use '%T' as a dict key (%S)",
-		key, exc)
+	if PyFrozenDict_Check(op) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"cannot use '%T' as a frozendict key (%S)",
+			key, exc)
+	} else {
+		PyErr_Format(ts, PyExc_TypeError,
+			"cannot use '%T' as a dict key (%S)",
+			key, exc)
+	}
 }
 
 // _PyDict_LookupIndex returns the index of the entry of the str key in mp,
@@ -1391,7 +1442,7 @@ func _PyDict_LookupIndex(ts *ThreadState, mp *DictObject, key Value) int {
 
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, mp.value(), key)
 		return -1
 	}
 
@@ -1407,7 +1458,7 @@ Same as PyDict_GetItemWithError() but with hash supplied by caller.
 func _PyDict_GetItem_KnownHash(ts *ThreadState, op, key Value, hash Py_hash_t) Value {
 	var value Value
 
-	if !PyDict_Check(op) {
+	if !PyAnyDict_Check(op) {
 		PyErr_BadInternalCall(ts)
 		return NULL
 	}
@@ -1460,7 +1511,7 @@ func _PyDict_GetItemRef_KnownHash(ts *ThreadState, op *DictObject, key Value, ha
 // when the key is present, 0 (and NULL) when it is missing, and -1 with an
 // exception set.
 func PyDict_GetItemRef(ts *ThreadState, op, key Value, result *Value) int {
-	if !PyDict_Check(op) {
+	if !PyAnyDict_Check(op) {
 		PyErr_BadInternalCall(ts)
 		*result = NULL
 		return -1
@@ -1468,7 +1519,7 @@ func PyDict_GetItemRef(ts *ThreadState, op, key Value, result *Value) int {
 
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, op, key)
 		*result = NULL
 		return -1
 	}
@@ -1479,7 +1530,7 @@ func PyDict_GetItemRef(ts *ThreadState, op, key Value, result *Value) int {
 func _PyDict_GetItemRef_Unicode_LockHeld(ts *ThreadState, op *DictObject, key Value, result *Value) int {
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, op.value(), key)
 		*result = NULL
 		return -1
 	}
@@ -1508,14 +1559,14 @@ func PyDict_GetItemWithError(ts *ThreadState, op, key Value) Value {
 	var hash Py_hash_t
 	var value Value
 
-	if !PyDict_Check(op) {
+	if !PyAnyDict_Check(op) {
 		PyErr_BadInternalCall(ts)
 		return NULL
 	}
 	mp := asDict(op)
 	hash = setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, op, key)
 		return NULL
 	}
 
@@ -1592,13 +1643,22 @@ func dictGetStr(ts *ThreadState, mp *DictObject, key *StrObject) Value {
 }
 
 /* Consumes references to key and value */
+// frozendict_does_not_support raises the TypeError of a mutation of a
+// frozendict attempted through the C API ("assignment" or "deletion").
+// Python code cannot produce it: the type has no mutation methods and no
+// mp_ass_subscript, so its attempts fail in abstract.c's generic message.
+func frozendict_does_not_support(ts *ThreadState, what string) {
+	PyErr_SetString(ts, PyExc_TypeError,
+		"frozendict object does not support item "+what)
+}
+
 func setitem_take2_lock_held(ts *ThreadState, mp *DictObject, key, value Value) int {
 	if dictSetFast(mp, key, value) {
 		return 0
 	}
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, mp.value(), key)
 		return -1
 	}
 
@@ -1621,7 +1681,11 @@ func _PyDict_SetItem_Take2(ts *ThreadState, mp *DictObject, key, value Value) in
  */
 func PyDict_SetItem(ts *ThreadState, op, key, value Value) int {
 	if !PyDict_Check(op) {
-		PyErr_BadInternalCall(ts)
+		if PyFrozenDict_Check(op) {
+			frozendict_does_not_support(ts, "assignment")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
 		return -1
 	}
 	return _PyDict_SetItem_Take2(ts, asDict(op), key, value)
@@ -1643,7 +1707,11 @@ func _PyDict_SetItem_KnownHash_LockHeld(ts *ThreadState, mp *DictObject, key, va
 // _PyDict_SetItem_KnownHash is PyDict_SetItem with the hash of key.
 func _PyDict_SetItem_KnownHash(ts *ThreadState, op, key, value Value, hash Py_hash_t) int {
 	if !PyDict_Check(op) {
-		PyErr_BadInternalCall(ts)
+		if PyFrozenDict_Check(op) {
+			frozendict_does_not_support(ts, "assignment")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
 		return -1
 	}
 	return _PyDict_SetItem_KnownHash_LockHeld(ts, asDict(op), key, value, hash)
@@ -1672,7 +1740,7 @@ func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
 func PyDict_DelItem(ts *ThreadState, op, key Value) int {
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, op, key)
 		return -1
 	}
 
@@ -1685,7 +1753,11 @@ func _PyDict_DelItem_KnownHash_LockHeld(ts *ThreadState, op, key Value, hash Py_
 	var old_value Value
 
 	if !PyDict_Check(op) {
-		PyErr_BadInternalCall(ts)
+		if PyFrozenDict_Check(op) {
+			frozendict_does_not_support(ts, "deletion")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
 		return -1
 	}
 
@@ -1793,7 +1865,7 @@ func _PyDict_Next(op Value, ppos *int, pkey, pvalue *Value, phash *Py_hash_t) bo
 	var key, value Value
 	var hash Py_hash_t
 
-	if !PyDict_Check(op) {
+	if !PyAnyDict_Check(op) {
 		return false
 	}
 
@@ -1900,7 +1972,11 @@ func pop_lock_held(ts *ThreadState, op, key Value, result *Value) int {
 		if result != nil {
 			*result = NULL
 		}
-		PyErr_BadInternalCall(ts)
+		if PyFrozenDict_Check(op) {
+			frozendict_does_not_support(ts, "deletion")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
 		return -1
 	}
 	dict := asDict(op)
@@ -1914,7 +1990,7 @@ func pop_lock_held(ts *ThreadState, op, key Value, result *Value) int {
 
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, op, key)
 		if result != nil {
 			*result = NULL
 		}
@@ -2006,72 +2082,94 @@ func dict_set_fromkeys(ts *ThreadState, mp *DictObject, iterable, value Value) *
 /* Internal version of dict.from_keys().  It is subclass-friendly. */
 func _PyDict_FromKeys(ts *ThreadState, cls, iterable, value Value) Value {
 	var it Value /* iter(iterable) */
-	var key Value
 	var d Value
-	var status int
+	needCopy := false
 
-	d = _PyObject_CallNoArgs(ts, cls)
+	if asType(cls) == &PyFrozenDict_Type {
+		// gh-151722: the frozendict is filled before it can be shared.
+		d = new_frozendict(Py_EMPTY_KEYS, 0)
+	} else {
+		// Dict subclass, or frozendict subclass which overrides
+		// the constructor.
+		d = _PyObject_CallNoArgs(ts, cls)
+	}
 	if d.IsNULL() {
 		return NULL
 	}
 
-	if PyDict_CheckExact(d) {
-		if PyDict_CheckExact(iterable) {
-			mp := asDict(d)
+	// gh-151722: when the constructor of cls returned a frozendict, the
+	// keys go into a copy of it, and the result is cls(that copy).
+	// orochi: there is no GC tracking to distinguish the exact-type case
+	// with; what matters is only whether cls itself produced d.
+	if PyFrozenDict_Check(d) && asType(cls) != &PyFrozenDict_Type {
+		needCopy = true
 
-			mp = dict_dict_fromkeys(ts, mp, iterable, value)
-			if mp == nil {
+		copy := new_frozendict(Py_EMPTY_KEYS, 0)
+		if dict_merge(ts, copy, d, 1, nil) < 0 {
+			return NULL
+		}
+		d = copy
+	}
+
+	done := false
+	if PyDict_CheckExact(d) || PyFrozenDict_CheckExact(d) {
+		mp := asDict(d)
+		if PyAnyDict_CheckExact(iterable) {
+			if dict_dict_fromkeys(ts, mp, iterable, value) == nil {
 				return NULL
 			}
-			return mp.value()
+			done = true
 		} else if PyAnySet_CheckExact(iterable) {
-			mp := asDict(d)
-
-			mp = dict_set_fromkeys(ts, mp, iterable, value)
-			if mp == nil {
+			if dict_set_fromkeys(ts, mp, iterable, value) == nil {
 				return NULL
 			}
-			return mp.value()
+			done = true
 		}
 	}
 
-	it = PyObject_GetIter(ts, iterable)
-	if it.IsNULL() {
-		return NULL
-	}
+	if !done {
+		it = PyObject_GetIter(ts, iterable)
+		if it.IsNULL() {
+			return NULL
+		}
 
-	if PyDict_CheckExact(d) {
-		for {
-			key = PyIter_Next(ts, it)
-			if key.IsNULL() {
-				break
+		// A dict or frozendict is filled in place: it is exact, or the
+		// frozendict copy made above, neither of which can be shared yet.
+		if PyDict_CheckExact(d) || PyFrozenDict_Check(d) {
+			for {
+				var key Value
+				status := PyIter_NextItem(ts, it, &key)
+				if status < 0 {
+					return NULL
+				}
+				if status == 0 {
+					break
+				}
+				if setitem_lock_held(ts, asDict(d), key, value) < 0 {
+					return NULL
+				}
 			}
-			status = setitem_lock_held(ts, asDict(d), key, value)
-			if status < 0 {
-				goto dict_iter_exit
+		} else {
+			for {
+				var key Value
+				status := PyIter_NextItem(ts, it, &key)
+				if status < 0 {
+					return NULL
+				}
+				if status == 0 {
+					break
+				}
+				if PyObject_SetItem(ts, d, key, value) < 0 {
+					return NULL
+				}
 			}
 		}
-	dict_iter_exit:
-	} else {
-		for {
-			key = PyIter_Next(ts, it)
-			if key.IsNULL() {
-				break
-			}
-			status = PyObject_SetItem(ts, d, key, value)
-			if status < 0 {
-				goto Fail
-			}
-		}
 	}
 
-	if PyErr_Occurred(ts) != nil {
-		goto Fail
+	if needCopy {
+		return PyObject_CallOneArg(ts, cls, d)
 	}
 	return d
-
-Fail:
-	return NULL
 }
 
 /* Methods */
@@ -2173,7 +2271,7 @@ func dict_subscript(ts *ThreadState, self, key Value) Value {
 
 	hash = setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, self, key)
 		return NULL
 	}
 	ix = _Py_dict_lookup_threadsafe(ts, mp, key, hash, &value)
@@ -2181,7 +2279,7 @@ func dict_subscript(ts *ThreadState, self, key Value) Value {
 		return NULL
 	}
 	if ix == DKIX_EMPTY || value.IsNULL() {
-		if !PyDict_CheckExact(self) {
+		if !PyAnyDict_CheckExact(self) {
 			/* Look up __missing__ method if we're a subclass. */
 			var missing, res Value
 			missing = _PyObject_LookupSpecial(ts, self, _Py_ID.__missing__)
@@ -2210,7 +2308,7 @@ func dict_ass_sub(ts *ThreadState, mp, v, w Value) int {
 // take no thread state (see PyDict_Keys), so a dict that is NULL or not a
 // dict, for which CPython raises SystemError, panics.
 func keys_lock_held(dict Value) Value {
-	if dict.IsNULL() || !PyDict_Check(dict) {
+	if dict.IsNULL() || !PyAnyDict_Check(dict) {
 		panic("PyDict_Keys: bad argument to internal function")
 	}
 	mp := asDict(dict)
@@ -2242,7 +2340,7 @@ func PyDict_Keys(dict Value) Value {
 // values_lock_held returns the list of the values of dict. orochi: see
 // keys_lock_held.
 func values_lock_held(dict Value) Value {
-	if dict.IsNULL() || !PyDict_Check(dict) {
+	if dict.IsNULL() || !PyAnyDict_Check(dict) {
 		panic("PyDict_Values: bad argument to internal function")
 	}
 	mp := asDict(dict)
@@ -2271,7 +2369,7 @@ func PyDict_Values(dict Value) Value {
 // items_lock_held returns the list of the (key, value) tuples of dict.
 // orochi: see keys_lock_held.
 func items_lock_held(dict Value) Value {
-	if dict.IsNULL() || !PyDict_Check(dict) {
+	if dict.IsNULL() || !PyAnyDict_Check(dict) {
 		panic("PyDict_Items: bad argument to internal function")
 	}
 	mp := asDict(dict)
@@ -2343,17 +2441,17 @@ func dict_fromkeys_impl(ts *ThreadState, type_ *TypeObject, iterable, value Valu
 
 /* Single-arg dict update; used by dict_update_common and operators. */
 func dict_update_arg(ts *ThreadState, self, arg Value) int {
-	if PyDict_CheckExact(arg) {
-		return PyDict_Merge(ts, self, arg, 1)
+	if PyAnyDict_CheckExact(arg) {
+		return dict_merge(ts, self, arg, 1, nil)
 	}
 	has_keys := PyObject_HasAttrWithError(ts, arg, _Py_ID.keys.value())
 	if has_keys < 0 {
 		return -1
 	}
 	if has_keys != 0 {
-		return PyDict_Merge(ts, self, arg, 1)
+		return dict_merge(ts, self, arg, 1, nil)
 	}
-	return PyDict_MergeFromSeq2(ts, self, arg, 1)
+	return dict_merge_from_seq2(ts, self, arg, 1)
 }
 
 func dict_update_common(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject,
@@ -2369,7 +2467,7 @@ func dict_update_common(ts *ThreadState, self Value, args *TupleObject, kwds *Di
 
 	if result == 0 && kwds != nil {
 		if PyArg_ValidateKeywordArguments(ts, kwds.value()) {
-			result = PyDict_Merge(ts, self, kwds.value(), 1)
+			result = dict_merge(ts, self, kwds.value(), 1, nil)
 		} else {
 			result = -1
 		}
@@ -2466,13 +2564,30 @@ Return:
 	return i
 }
 
-// PyDict_MergeFromSeq2 merges into d the (key, value) pairs of the
-// iterable seq2; with override 0 it keeps the values of keys d has.
-func PyDict_MergeFromSeq2(ts *ThreadState, d, seq2 Value, override int) int {
+// dict_merge_from_seq2 is PyDict_MergeFromSeq2 without the check of the
+// target: the constructor of a frozendict fills it through here.
+func dict_merge_from_seq2(ts *ThreadState, d, seq2 Value, override int) int {
 	return merge_from_seq2_lock_held(ts, d, seq2, override)
 }
 
-func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
+// PyDict_MergeFromSeq2 merges into d the (key, value) pairs of the
+// iterable seq2; with override 0 it keeps the values of keys d has.
+func PyDict_MergeFromSeq2(ts *ThreadState, d, seq2 Value, override int) int {
+	if !PyDict_Check(d) {
+		if PyFrozenDict_Check(d) {
+			frozendict_does_not_support(ts, "assignment")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
+		return -1
+	}
+	return dict_merge_from_seq2(ts, d, seq2, override)
+}
+
+// dict_dict_merge returns 0 on success, -1 with an exception on error,
+// and -2 without one when dupkey is not nil and other has a key mp has;
+// the key is in dupkey then.
+func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int, dupkey *Value) int {
 	if other == mp || other.maUsed == 0 {
 		/* a.update(a) or a.update({}); nothing to do */
 		return 0
@@ -2533,9 +2648,9 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
 			if err == 0 {
 				err = insertdict(ts, mp, key, hash, value)
 			} else if err > 0 {
-				if override != 0 {
-					_PyErr_SetKeyError(ts, key)
-					return -1
+				if dupkey != nil {
+					*dupkey = key
+					return -2
 				}
 				err = 0
 			}
@@ -2553,7 +2668,7 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int) int {
 	return 0
 }
 
-func dict_merge(ts *ThreadState, a, b Value, override int) int {
+func dict_merge(ts *ThreadState, a, b Value, override int, dupkey *Value) int {
 	var mp, other *DictObject
 
 	/* We accept for the argument either a concrete dictionary object,
@@ -2561,15 +2676,15 @@ func dict_merge(ts *ThreadState, a, b Value, override int) int {
 	 * things quite efficiently.  For the latter, we only require that
 	 * PyMapping_Keys() and PyObject_GetItem() be supported.
 	 */
-	if a.IsNULL() || !PyDict_Check(a) || b.IsNULL() {
+	if a.IsNULL() || b.IsNULL() {
 		PyErr_BadInternalCall(ts)
 		return -1
 	}
 	mp = asDict(a)
 	res := 0
-	if PyDict_Check(b) && isFunc(Py_TYPE(b).TpIter, getiterfunc(dict_iter)) {
+	if PyAnyDict_Check(b) && isFunc(Py_TYPE(b).TpIter, getiterfunc(dict_iter)) {
 		other = asDict(b)
-		return dict_dict_merge(ts, mp, other, override)
+		return dict_dict_merge(ts, mp, other, override, dupkey)
 	} else {
 		/* Do it the generic, slower way */
 		var keys, iter, key, value Value
@@ -2597,12 +2712,14 @@ func dict_merge(ts *ThreadState, a, b Value, override int) int {
 				status = PyDict_Contains(ts, a, key)
 				if status != 0 {
 					if status > 0 {
-						if override == 0 {
+						if dupkey == nil {
 							continue
 						}
-						_PyErr_SetKeyError(ts, key)
+						*dupkey = key
+						res = -2
+					} else {
+						res = -1
 					}
-					res = -1
 					goto slow_exit
 				}
 			}
@@ -2628,9 +2745,24 @@ func dict_merge(ts *ThreadState, a, b Value, override int) int {
 	}
 }
 
+// dict_merge_api validates the target of the public merge operations:
+// a must be a dict, and a frozendict refused with its TypeError, before
+// dict_merge, which its internal callers enter directly.
+func dict_merge_api(ts *ThreadState, a, b Value, override int, dupkey *Value) int {
+	if a.IsNULL() || !PyDict_Check(a) || b.IsNULL() {
+		if !a.IsNULL() && PyFrozenDict_Check(a) {
+			frozendict_does_not_support(ts, "assignment")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
+		return -1
+	}
+	return dict_merge(ts, a, b, override, dupkey)
+}
+
 // PyDict_Update updates a with the items of the mapping b.
 func PyDict_Update(ts *ThreadState, a, b Value) int {
-	return dict_merge(ts, a, b, 1)
+	return dict_merge_api(ts, a, b, 1, nil)
 }
 
 // PyDict_Merge merges the items of the mapping b into a; with override 0
@@ -2641,13 +2773,14 @@ func PyDict_Merge(ts *ThreadState, a, b Value, override int) int {
 	if override != 0 {
 		o = 1
 	}
-	return dict_merge(ts, a, b, o)
+	return dict_merge_api(ts, a, b, o, nil)
 }
 
-// _PyDict_MergeEx is PyDict_Merge where override 2 raises KeyError for a
-// key a has.
-func _PyDict_MergeEx(ts *ThreadState, a, b Value, override int) int {
-	return dict_merge(ts, a, b, override)
+// _PyDict_MergeUniq merges the items of the mapping b into a; it returns
+// -2 without an exception, the key in dupkey, when a already has a key of
+// b.
+func _PyDict_MergeUniq(ts *ThreadState, a, b Value, dupkey *Value) int {
+	return dict_merge_api(ts, a, b, 2, dupkey)
 }
 
 const dict_copy__doc__ = "copy($self, /)\n" +
@@ -2669,14 +2802,24 @@ func dict_copy_impl(ts *ThreadState, self *DictObject) Value {
 	return PyDict_Copy(ts, self.value())
 }
 
-func copy_lock_held(ts *ThreadState, o Value) Value {
+// copy_lock_held copies o, a dict or a frozendict; the copy is an exact
+// frozendict when asFrozendict, an exact dict otherwise. orochi: no
+// untracked copies (no cyclic GC), no split tables.
+func copy_lock_held(ts *ThreadState, o Value, asFrozendict bool) Value {
 	var copy Value
 	var mp *DictObject
+
+	newExact := func() Value {
+		if asFrozendict {
+			return new_frozendict(Py_EMPTY_KEYS, 0)
+		}
+		return PyDict_New()
+	}
 
 	mp = asDict(o)
 	if mp.maUsed == 0 {
 		/* The dict is empty; just return a new dict. */
-		return PyDict_New()
+		return newExact()
 	}
 
 	if isFunc(Py_TYPE(o).TpIter, getiterfunc(dict_iter)) &&
@@ -2701,17 +2844,33 @@ func copy_lock_held(ts *ThreadState, o Value) Value {
 			return PyErr_NoMemory(ts)
 		}
 		keys := clone_combined_dict_keys(mp)
-		new := new_dict(keys, 0)
+		var new Value
+		if asFrozendict {
+			new = new_frozendict(keys, 0)
+		} else {
+			new = new_dict(keys, 0)
+		}
 
 		asDict(new).maUsed = mp.maUsed
 		return new
 	}
 
-	copy = PyDict_New()
-	if dict_merge(ts, copy, o, 1) == 0 {
+	copy = newExact()
+	if dict_merge(ts, copy, o, 1, nil) == 0 {
 		return copy
 	}
 	return NULL
+}
+
+// anydict_copy copies o as PyDict_Copy does, but as a frozendict when o
+// is one.
+func anydict_copy(ts *ThreadState, o Value) Value {
+	return copy_lock_held(ts, o, PyFrozenDict_Check(o))
+}
+
+// _PyDict_CopyAsDict copies o, a dict or a frozendict, into a new dict.
+func _PyDict_CopyAsDict(ts *ThreadState, o Value) Value {
+	return copy_lock_held(ts, o, false)
 }
 
 // PyDict_Copy returns a new dict with the items of o.
@@ -2721,12 +2880,12 @@ func PyDict_Copy(ts *ThreadState, o Value) Value {
 		return NULL
 	}
 
-	return copy_lock_held(ts, o)
+	return copy_lock_held(ts, o, false)
 }
 
 // PyDict_Size returns the number of items of mp.
 func PyDict_Size(ts *ThreadState, mp Value) int {
-	if mp.IsNULL() || !PyDict_Check(mp) {
+	if mp.IsNULL() || !PyAnyDict_Check(mp) {
 		PyErr_BadInternalCall(ts)
 		return -1
 	}
@@ -2790,7 +2949,7 @@ func dict_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	var cmp int
 	var res Value
 
-	if !PyDict_Check(v) || !PyDict_Check(w) {
+	if !PyAnyDict_Check(v) || !PyAnyDict_Check(w) {
 		res = Py_NotImplemented
 	} else if op == Py_EQ || op == Py_NE {
 		cmp = dict_equal(ts, asDict(v), asDict(w))
@@ -2885,7 +3044,7 @@ func dict_get_impl(ts *ThreadState, self *DictObject, key, default_value Value) 
 
 	hash = setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, self.value(), key)
 		return NULL
 	}
 	ix = _Py_dict_lookup_threadsafe(ts, self, key, hash, &val)
@@ -2909,7 +3068,11 @@ func dict_setdefault_ref_lock_held(ts *ThreadState, d, key, default_value Value,
 	var ix int
 
 	if !PyDict_Check(d) {
-		PyErr_BadInternalCall(ts)
+		if PyFrozenDict_Check(d) {
+			frozendict_does_not_support(ts, "assignment")
+		} else {
+			PyErr_BadInternalCall(ts)
+		}
 		if result != nil {
 			*result = NULL
 		}
@@ -2919,7 +3082,7 @@ func dict_setdefault_ref_lock_held(ts *ThreadState, d, key, default_value Value,
 
 	hash = setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, d, key)
 		if result != nil {
 			*result = NULL
 		}
@@ -3236,10 +3399,17 @@ func dict___sizeof___impl(ts *ThreadState, self *DictObject) Value {
 }
 
 func dict_or(ts *ThreadState, self, other Value) Value {
-	if !PyDict_Check(self) || !PyDict_Check(other) {
+	return _PyDict_Or(ts, self, other)
+}
+
+// _PyDict_Or is the nb_or of dict and the shared union of the two types:
+// the copy of self, updated with other, exact dict or exact frozendict
+// after the type of self.
+func _PyDict_Or(ts *ThreadState, self, other Value) Value {
+	if !PyAnyDict_Check(self) || !PyAnyDict_Check(other) {
 		return Py_NotImplemented
 	}
-	new := PyDict_Copy(ts, self)
+	new := anydict_copy(ts, self)
 	if new.IsNULL() {
 		return NULL
 	}
@@ -3247,6 +3417,24 @@ func dict_or(ts *ThreadState, self, other Value) Value {
 		return NULL
 	}
 	return new
+}
+
+// frozendict_or is the nb_or of frozendict: the unions with an empty
+// exact frozendict operand return the other operand itself.
+func frozendict_or(ts *ThreadState, self, other Value) Value {
+	if PyFrozenDict_CheckExact(self) {
+		// frozendict() | frozendict(...) => frozendict(...)
+		if asDict(self).maUsed == 0 && PyFrozenDict_CheckExact(other) {
+			return other
+		}
+
+		// frozendict(...) | frozendict() => frozendict(...)
+		if PyAnyDict_CheckExact(other) && asDict(other).maUsed == 0 {
+			return self
+		}
+	}
+
+	return _PyDict_Or(ts, self, other)
 }
 
 func dict_ior(ts *ThreadState, self, other Value) Value {
@@ -3267,7 +3455,7 @@ const update__doc__ = "D.update([E, ]**F) -> None.  Update D from mapping/iterab
 func PyDict_Contains(ts *ThreadState, op, key Value) int {
 	hash := setHashFast(ts, key)
 	if hash == -1 {
-		dict_unhashable_type(ts, key)
+		dict_unhashable_type(ts, op, key)
 		return -1
 	}
 
@@ -3696,15 +3884,8 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 	if i < 0 {
 		goto fail
 	}
-	// orochi: when the dict was rebuilt smaller during the iteration
-	// without changing its size, di_pos can be past dk_nentries, and CPython
-	// reads past the entries array; the entries past dk_nentries are all
-	// empty, so the walk starts at the last entry, where CPython's arrives.
 	if i >= k.dkNentries {
-		i = k.dkNentries - 1
-		if i < 0 {
-			goto fail
-		}
+		goto fail
 	}
 	if DK_IS_UNICODE(k) {
 		entries := DK_UNICODE_ENTRIES(k)
@@ -3726,6 +3907,12 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 		}
 		key = entries[i].meKey
 		value = entries[i].meValue
+	}
+	// We found an element, but did not expect it
+	if di.len == 0 {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"dictionary keys changed during iteration")
+		goto fail
 	}
 	di.diPos = i - 1
 	di.len--
@@ -3835,7 +4022,7 @@ func _PyDictView_New(ts *ThreadState, dict Value, type_ *TypeObject) Value {
 		PyErr_BadInternalCall(ts)
 		return NULL
 	}
-	if !PyDict_Check(dict) {
+	if !PyAnyDict_Check(dict) {
 		/* XXX Get rid of this restriction later */
 		PyErr_Format(ts, PyExc_TypeError,
 			"%s() requires a dict argument, not '%s'",
@@ -4002,7 +4189,7 @@ func dictviews_to_set(ts *ThreadState, self Value) Value {
 	if PyDictKeys_Check(self) {
 		// PySet_New() has fast path for the dict object.
 		dict := cast[_PyDictViewObject](self.O).dvDict.value()
-		if PyDict_CheckExact(dict) {
+		if PyAnyDict_CheckExact(dict) {
 			left = dict
 		}
 	}
@@ -4118,7 +4305,7 @@ func dictviews_or(ts *ThreadState, self, other Value) Value {
 }
 
 func dictitems_xor_lock_held(ts *ThreadState, d1, d2 Value) Value {
-	temp_dict := copy_lock_held(ts, d1)
+	temp_dict := copy_lock_held(ts, d1, false)
 	if temp_dict.IsNULL() {
 		return NULL
 	}
@@ -4386,7 +4573,7 @@ func _PyDict_SetItem_LockHeld(ts *ThreadState, dict *DictObject, name, value Val
 	if value.IsNULL() {
 		hash := setHashFast(ts, name)
 		if hash == -1 {
-			dict_unhashable_type(ts, name)
+			dict_unhashable_type(ts, dict.value(), name)
 			return -1
 		}
 		return _PyDict_DelItem_KnownHash_LockHeld(ts, dict.value(), name, hash)

@@ -1712,7 +1712,7 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 		rv = encoder_listencode_list(ts, s, writer, obj, indent_level, indent_cache)
 		_Py_LeaveRecursiveCall(ts)
 		return rv
-	} else if PyDict_Check(obj) {
+	} else if PyAnyDict_Check(obj) {
 		if _Py_EnterRecursiveCall(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
@@ -1833,7 +1833,10 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 	first := true
 	var separator Value
 
-	if PyDict_GET_SIZE(asDict(dct)) == 0 {
+	// Only take the fast path for exact dicts: a subclass may keep its
+	// contents outside the dict storage, so PyDict_GET_SIZE could be 0 while
+	// the mapping is non-empty (gh-110941).
+	if PyAnyDict_CheckExact(dct) && PyDict_GET_SIZE(asDict(dct)) == 0 {
 		/* Fast path */
 		return PyUnicodeWriter_WriteASCII(ts, writer, "{}")
 	}
@@ -1869,7 +1872,7 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		}
 	}
 
-	if s.sort_keys != 0 || !PyDict_CheckExact(dct) {
+	if s.sort_keys != 0 || !PyAnyDict_CheckExact(dct) {
 		items = PyMapping_Items(ts, dct)
 		if items.IsNULL() || (s.sort_keys != 0 && PyList_Sort(ts, items) < 0) {
 			goto bail

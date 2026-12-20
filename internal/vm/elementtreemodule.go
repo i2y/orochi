@@ -331,12 +331,13 @@ func get_attrib_from_keywords(ts *ThreadState, kwds *DictObject) Value {
 		/* If attrib was found in kwds, copy its value and remove it from
 		 * kwds
 		 */
-		if !PyDict_Check(attrib) {
-			PyErr_Format(ts, PyExc_TypeError, "attrib must be dict, not %.100s",
-				Py_TYPE(attrib).TpName)
+		if !PyAnyDict_Check(attrib) {
+			PyErr_Format(ts, PyExc_TypeError,
+				"attrib must be dict or frozendict, not %T",
+				attrib)
 			return NULL
 		}
-		attrib = PyDict_Copy(ts, attrib)
+		attrib = _PyDict_CopyAsDict(ts, attrib)
 	} else {
 		attrib = PyDict_New()
 	}
@@ -358,13 +359,19 @@ func element_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 	var tag Value
 	attrib := NULL
 
-	if !PyArg_ParseTuple(ts, args, "O|O!:Element", &tag, &PyDict_Type, &attrib) {
+	if !PyArg_ParseTuple(ts, args, "O|O:Element", &tag, &attrib) {
+		return -1
+	}
+	if !attrib.IsNULL() && !PyAnyDict_Check(attrib) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"Element() argument 2 must be dict or frozendict, not %T",
+			attrib)
 		return -1
 	}
 
 	if !attrib.IsNULL() {
 		/* attrib passed as positional arg */
-		attrib = PyDict_Copy(ts, attrib)
+		attrib = _PyDict_CopyAsDict(ts, attrib)
 		if attrib.IsNULL() {
 			return -1
 		}
@@ -2050,10 +2057,10 @@ func element_attrib_setter(ts *ThreadState, op, value Value, closure any) int {
 	if !_VALIDATE_ATTR_VALUE(ts, value) {
 		return -1
 	}
-	if !PyDict_Check(value) {
+	if !PyAnyDict_Check(value) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"attrib must be dict, not %.200s",
-			Py_TYPE(value).TpName)
+			"attrib must be dict or frozendict, not %T",
+			value)
 		return -1
 	}
 	self := _Element_CAST(op)

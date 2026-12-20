@@ -676,7 +676,7 @@ def run_big(label, p, s):
 // sreGenerator's EXTRA, BEXTRA and BIG through every method of patterns,
 // matches and scanners.
 func TestSreCorpus(t *testing.T) {
-	reTests := filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "re_tests.py")
+	reTests := filepath.Join(testLibDir(), "test", "re_tests.py")
 	if _, err := os.Stat(reTests); err != nil {
 		t.Skipf("no %s: %v", reTests, err)
 	}

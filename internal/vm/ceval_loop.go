@@ -619,7 +619,7 @@ resume:
 
 			case bytecode.OpLoadName: // LOAD_NAME
 				var v Value
-				if Is(frame.fLocals, frame.fGlobals.value()) && Py_TYPE(frame.fLocals) == &PyDict_Type {
+				if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
 					// Module-level locals are the globals dict. When it is an
 					// exact dict, the first two namespaces of LOAD_NAME are one
 					// lookup, exactly the lookup LOAD_GLOBAL performs. A dict
@@ -2030,7 +2030,7 @@ resume:
 							n = PyTuple_GET_SIZE(asTuple(arg))
 						case &PyUnicode_Type:
 							n = PyUnicode_GET_LENGTH(asStr(arg))
-						case &PyDict_Type:
+						case &PyDict_Type, &PyFrozenDict_Type:
 							n = asDict(arg).maUsed
 						default:
 							fastLen = false
@@ -2797,15 +2797,22 @@ resume:
 				update := regs[in.B]
 				if PyDict_Update(ts, regs[in.A], update) < 0 {
 					if PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-						PyErr_Format(ts, PyExc_TypeError, "'%.200s' object is not a mapping", Py_TYPE(update).TpName)
+						exc := PyErr_GetRaisedException(ts)
+						hasKeys := PyObject_HasAttrWithError(ts, update, _Py_ID.keys.value())
+						if hasKeys == 0 {
+							PyErr_Format(ts, PyExc_TypeError, "'%T' object is not a mapping", update)
+						} else {
+							_PyErr_ChainExceptions1(ts, exc)
+						}
 					}
 					goto fail
 				}
 
 			case bytecode.OpDictMerge: // DICT_MERGE
 				update := regs[in.B]
-				if _PyDict_MergeEx(ts, regs[in.A], update, 2) < 0 {
-					_PyEval_FormatKwargsError(ts, regs[in.C], update)
+				var dupkey Value
+				if _PyDict_MergeUniq(ts, regs[in.A], update, &dupkey) < 0 {
+					_PyEval_FormatKwargsError(ts, regs[in.C], update, dupkey)
 					goto fail
 				}
 
@@ -3482,7 +3489,7 @@ func tupleOrListItems(v Value) ([]Value, bool) {
 // _PyEval_LoadGlobal returns the global or builtin name, raising NameError
 // when there is none (CPython's _PyEval_LoadGlobalStackRef).
 func _PyEval_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, name Value) Value {
-	if Py_IS_TYPE(globals.value(), &PyDict_Type) && Py_IS_TYPE(builtins.value(), &PyDict_Type) {
+	if PyAnyDict_CheckExact(globals.value()) && PyAnyDict_CheckExact(builtins.value()) {
 		v := _PyDict_LoadGlobal(ts, globals, builtins, name)
 		if v.IsNULL() && PyErr_Occurred(ts) == nil {
 			// _PyDict_LoadGlobal() returns NULL without raising an

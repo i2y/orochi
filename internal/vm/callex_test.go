@@ -11,7 +11,7 @@ import "testing"
 // (generators, coroutines, classes, builtins, bound methods) with CPython.
 
 func TestCallFunctionExPythonFramesSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython315(t, `
 import sys, gc, weakref, types, functools, traceback
 
 def show(label, fn):
@@ -167,22 +167,7 @@ show('deco err', lambda: target())
 show('deco err2', lambda: target(1, 2, 3))
 show('deco err3', lambda: target(1, z=3))
 
-# recursion
-def rec(n, *a, **k):
-    return rec(n + 1, *a, **k)
-show('recursion', lambda: rec(0, 1, x=2))
-def rec2(n, *a):
-    return 0 if n == 0 else 1 + rec2(n - 1, *a)
-print(rec2(500, 1, 2))
-sys.setrecursionlimit(200)
-show('recursion small', lambda: rec2(300, 1))
-print(rec2(100))
-sys.setrecursionlimit(1000)
-# deep chain of wrappers then error
-def deep(n, **k):
-    if n == 0: raise ValueError('bottom')
-    return deep(*(n - 1,), **k)
-show('deep', lambda: deep(150, z=1))
+
 
 # arguments mutated while the call runs; the tuple/dict are not shared with the callee
 lst = [1, 2, 3]
@@ -297,5 +282,39 @@ print(K3.__mro__)
 def kwonly_star(**kw): return kw
 print(kwonly_star(**{'a': 1}), kwonly_star(**{}), kwonly_star(**dm, z=1), kwonly_star(z=1, **dm))
 show('only star args', lambda: print(*[1, 2, 3], sep='-', end='!\n'))
+`)
+}
+
+// TestCallFunctionExRecursionSameAsCPython runs the recursion cases of
+// TestCallFunctionExPythonFramesSameAsCPython. They compare with CPython
+// 3.14: CPython 3.15.3 does not raise RecursionError for recursion through
+// CALL_FUNCTION_EX and the reference interpreter dies of it, and orochi's
+// recursion accounting is 3.14's until the lane of the eval loop lands.
+func TestCallFunctionExRecursionSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def show(label, fn):
+    try:
+        print(label, fn())
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+
+# recursion
+def rec(n, *a, **k):
+    return rec(n + 1, *a, **k)
+show('recursion', lambda: rec(0, 1, x=2))
+def rec2(n, *a):
+    return 0 if n == 0 else 1 + rec2(n - 1, *a)
+print(rec2(500, 1, 2))
+sys.setrecursionlimit(200)
+show('recursion small', lambda: rec2(300, 1))
+print(rec2(100))
+sys.setrecursionlimit(1000)
+# deep chain of wrappers then error
+def deep(n, **k):
+    if n == 0: raise ValueError('bottom')
+    return deep(*(n - 1,), **k)
+show('deep', lambda: deep(150, z=1))
 `)
 }

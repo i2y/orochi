@@ -213,7 +213,7 @@ func _PyEval_GetBuiltin(ts *ThreadState, name *StrObject) Value {
 // exception only on error).
 func get_globals_builtins(ts *ThreadState, globals Value) Value {
 	var builtins Value
-	if PyDict_Check(globals) {
+	if PyAnyDict_Check(globals) {
 		if PyDict_GetItemRef(ts, globals, _Py_ID.__builtins__.value(), &builtins) < 0 {
 			return NULL
 		}
@@ -233,6 +233,10 @@ func set_globals_builtins(ts *ThreadState, globals, builtins Value) int {
 		}
 	} else {
 		if PyObject_SetItem(ts, globals, _Py_ID.__builtins__.value(), builtins) < 0 {
+			if PyFrozenDict_Check(globals) {
+				PyErr_SetString(ts, PyExc_TypeError,
+					"cannot assign __builtins__ to frozendict globals")
+			}
 			return -1
 		}
 	}

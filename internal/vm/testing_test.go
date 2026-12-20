@@ -103,18 +103,34 @@ func makeTestPythonhome(root, lib, platlibdir string) error {
 	return nil
 }
 
-// setupTestPythonhome makes the layout of an installed Python whose
-// standard library is testStdlibDir. It points the getpath build
-// constants at the layout, as -ldflags -X would for an installed orochi,
-// so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
-// find the standard library. It returns the layout's root.
-func setupTestPythonhome() string {
+// testLibDir returns the standard library's source tree for the tests:
+// third_party/cpython-src/Lib, the CPython 3.14 tree of a checkout of
+// main. On the branch that moves orochi to 3.15, where that tree is
+// 3.15's, $OROCHI_CPYTHON314_LIB gives the Lib of a 3.14 tree instead,
+// until the standard library is switched.
+func testLibDir() string {
+	if lib := os.Getenv("OROCHI_CPYTHON314_LIB"); lib != "" {
+		return lib
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		return ""
 	}
 	lib, err := filepath.Abs(filepath.Join(wd, "..", "..", "third_party", "cpython-src", "Lib"))
 	if err != nil {
+		return ""
+	}
+	return lib
+}
+
+// setupTestPythonhome makes the layout of an installed Python whose
+// standard library is testStdlibDir. It points the getpath build
+// constants at the layout, as -ldflags -X would for an installed orochi,
+// so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
+// find the standard library. It returns the layout's root.
+func setupTestPythonhome() string {
+	lib := testLibDir()
+	if lib == "" {
 		return ""
 	}
 	root, err := os.MkdirTemp("", "orochi-pythonhome-")
@@ -154,6 +170,19 @@ func runCPython(t testing.TB, src string) string {
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("python3: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+// runCPython315 is runCPython with the CPython 3.15 interpreter, for the
+// behaviors that 3.15 changed deliberately.
+func runCPython315(t testing.TB, src string) string {
+	t.Helper()
+	cmd := exec.Command(cpytest.Path315(t), "-P", "-s", "-B", "-c", src)
+	cmd.Env = cpytest.Env()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("python3.15: %v\n%s", err, out)
 	}
 	return string(out)
 }

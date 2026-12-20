@@ -172,9 +172,22 @@ type bltinCase struct {
 	fn func() Value
 }
 
-// diff runs the statements src and then the cases in CPython, and compares
-// each line it prints with the outcome of the case in orochi.
+// diff runs the statements src and then the cases in CPython 3.14, and
+// compares each line it prints with the outcome of the case in orochi.
 func (b *bltinT) diff(src string, cases []bltinCase) {
+	b.t.Helper()
+	b.diffRun(src, cases, runCPython)
+}
+
+// diff315 is diff against CPython 3.15, for the behaviors that 3.15
+// changed deliberately.
+func (b *bltinT) diff315(src string, cases []bltinCase) {
+	b.t.Helper()
+	b.diffRun(src, cases, runCPython315)
+}
+
+// diffRun is diff with the CPython runner oracle.
+func (b *bltinT) diffRun(src string, cases []bltinCase, oracle func(testing.TB, string) string) {
 	b.t.Helper()
 	var sb strings.Builder
 	sb.WriteString(bltinPrelude)
@@ -182,7 +195,7 @@ func (b *bltinT) diff(src string, cases []bltinCase) {
 	for _, c := range cases {
 		fmt.Fprintf(&sb, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(b.t, sb.String())
+	out := oracle(b.t, sb.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		b.t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -351,7 +364,20 @@ func (b *bltinT) uncaught() string {
 // output.
 func bltinProgramDiff(t *testing.T, src string) {
 	t.Helper()
-	want := runCPython(t, bltinPrelude+src)
+	bltinProgramDiffRun(t, src, runCPython)
+}
+
+// bltinProgramDiff315 is bltinProgramDiff against CPython 3.15, for the
+// behaviors that 3.15 changed deliberately.
+func bltinProgramDiff315(t *testing.T, src string) {
+	t.Helper()
+	bltinProgramDiffRun(t, src, runCPython315)
+}
+
+// bltinProgramDiffRun is bltinProgramDiff with the CPython runner oracle.
+func bltinProgramDiffRun(t *testing.T, src string, oracle func(testing.TB, string) string) {
+	t.Helper()
+	want := oracle(t, bltinPrelude+src)
 	b := newBltinT(t)
 	stdout := b.setUpSys()
 	ns := b.exec(bltinPrelude + src)
@@ -657,7 +683,7 @@ func TestBuiltinFunctions(t *testing.T) {
 		{"__import__()", func() Value { return c("__import__") }},
 		{"__import__('x', None, None, (), 'a')", func() Value { return c("__import__", s("x"), none, none, tup(), s("a")) }},
 	}
-	b.diff("", cases)
+	b.diff315("", cases)
 }
 
 // TestBuiltinClasses runs class statements (__build_class__) with
@@ -862,7 +888,7 @@ r(lambda: breakpoint())
 // closures, mappings as locals and the frames they run in, and globals(),
 // locals(), vars() and dir().
 func TestBuiltinEvalExec(t *testing.T) {
-	bltinProgramDiff(t, `r(lambda: eval('a + 1', {'a': 1}))
+	bltinProgramDiff315(t, `r(lambda: eval('a + 1', {'a': 1}))
 r(lambda: eval(1))
 r(lambda: exec(1))
 ns = {}
@@ -1240,8 +1266,11 @@ r(lambda: funcs)
 for n in funcs:
     f = getattr(builtins, n)
     print(n, repr(f.__doc__), repr(f.__text_signature__), repr(f.__qualname__), repr(f.__module__), repr(f.__self__ is builtins))
+# frozendict and sentinel are excluded: they are intended additions of the
+# branch to 3.14's builtins, verified against CPython 3.15 in
+# frozendictobject_test.go and sentinelobject_test.go.
 types_ = sorted(n for n, v in vars(builtins).items()
-                if isinstance(v, type) and not issubclass(v, BaseException) and n not in ('bytearray', 'memoryview')
+                if isinstance(v, type) and not issubclass(v, BaseException) and n not in ('bytearray', 'memoryview', 'frozendict', 'sentinel')
                 and not n.startswith('__'))
 r(lambda: types_)
 for n in ['filter', 'map', 'zip', 'range', 'enumerate', 'reversed']:

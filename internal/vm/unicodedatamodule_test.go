@@ -367,7 +367,7 @@ func TestUnicodedataNormalize(t *testing.T) {
 // each line, is_normalized of the normal forms, and every code point that
 // part 1 does not list unchanged by the four forms.
 func TestUnicodedataNormalizationTest320(t *testing.T) {
-	f, err := os.Open(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "NormalizationTest-3.2.0.txt"))
+	f, err := os.Open(filepath.Join(testLibDir(), "test", "NormalizationTest-3.2.0.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
