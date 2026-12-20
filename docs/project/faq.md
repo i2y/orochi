@@ -17,7 +17,7 @@ No. orochi does not load C extension modules. Packages written in pure Python wo
 
 ## Why does it use more memory than CPython?
 
-An empty process takes about 36 MB, against CPython's 15 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
+An empty process takes about 35 MB, against CPython's 15 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
 
 ## Does orochi have a GIL?
 

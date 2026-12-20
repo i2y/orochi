@@ -85,7 +85,7 @@ geometric; each program's time is in the table under the summary.
 | | `bench/`, against CPython | Start-up | Memory |
 |---|---|---|---|
 | CPython 3.14.6 | 1 | a process: 12.0 ms | a process: 14 MiB |
-| **orochi** v0.10.1 | 0.60, from 0.33 to 1.09 | a process: 12.4 ms; in a Go program, `New` takes 4.5 ms, and the first 7.2 ms | a process: 34 MiB; in a Go program, an interpreter holds 5.4 MiB of heap |
+| **orochi** v0.10.1 | 0.60, from 0.33 to 1.09 | a process: 12.4 ms; in a Go program, `New` takes 4.5 ms, and the first 7.2 ms | a process: 33.5 MiB; in a Go program, an interpreter holds 4.6 MiB of heap[^orochi-memory] |
 | go-python v0.4.0 | 3.17, from 2.23 to 3.70 | in a Go program, `New` takes 9.4 ms, and the first 42 ms | in a Go program, an instance holds 38 MiB of heap |
 | RustPython 0.6.1 | 3.22, from 2.10 to 4.90 | a process: 23.2 ms | a process: 33 MiB |
 | Monty 1.7.0 | 1.49, from 0.52 to 4.05, over the 19 programs it runs[^monty-bench] | a session from a running pool: 0.06 ms | not measured |
@@ -93,11 +93,14 @@ geometric; each program's time is in the table under the summary.
 | Starlark | not compared: it is not Python | not measured | not measured |
 | PyPy, GraalPy, MicroPython | not measured | not measured | not measured |
 
+[^orochi-memory]: orochi's memory is that of v0.10.3, measured the same day. With v0.10.1, a process took 34 MiB and an interpreter 5.4 MiB.
+
 [^monty-bench]: Monty 1.7.0 does not run `13_generators`, which uses `yield`, nor `14_try_except`, which raises `ValueError(i)` with an integer: its exceptions take one string argument or none.
 
 After importing and using `json`, `re` and `collections`, an interpreter
-holds 8.2 MiB of heap with orochi and 52 MiB with go-python. Ten of them
-in one Go program take 126 MiB and 393 MiB of resident memory at their peak.
+holds 7.0 MiB of heap with orochi v0.10.3 and 52 MiB with go-python. Ten of
+them in one Go program take 115 MiB and 393 MiB of resident memory at their
+peak.
 A Go program that runs `print('hello')` is 57 MB with orochi and 37 MB with
 go-python, or 45 MB and 33 MB when built with `-ldflags='-s -w'`.
 
