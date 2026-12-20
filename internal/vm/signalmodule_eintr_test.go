@@ -16,10 +16,16 @@ import "testing"
 const eintrPrelude = `import threading
 class Alarm(Exception):
     pass
+armed = [0.0]
 def boom(n, f):
-    raise Alarm('alarm')
+    # The handler of raising's alarm, which comes 0.2 s after raising
+    # began. An alarm of the timer of a counting before it can come after
+    # that timer stopped, as raising begins: the handler returns for it.
+    if time.monotonic() - armed[0] >= 0.1:
+        raise Alarm('alarm')
 def raising(label, f, *args, interrupt=None):
     # The alarm's handler raises while f(*args) waits.
+    armed[0] = time.monotonic()
     signal.signal(signal.SIGALRM, boom)
     if interrupt is not None:
         signal.siginterrupt(signal.SIGALRM, interrupt)
