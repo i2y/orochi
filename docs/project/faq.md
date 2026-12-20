@@ -4,10 +4,10 @@
 
 It depends on the program:
 
-- **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.61 of CPython's time.
+- **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.59 of CPython's time.
 - **Typical pure-Python code:** a little slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.24 of CPython's time.
 - **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.41. These modules are Go translations of C, and they are being optimized.
-- **Start-up:** about the same, 13 ms against 12 ms.
+- **Start-up:** about the same, 12.4 ms against 11.6 ms.
 
 [Performance](../benchmarks.md) has every number and how they were measured.
 
