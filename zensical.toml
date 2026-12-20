@@ -35,6 +35,7 @@ nav = [
     { "Go API" = "go-api.md" },
     { "Compatibility" = "reference/compatibility.md" },
     { "Performance" = "benchmarks.md" },
+    { "Other Python interpreters" = "reference/interpreters.md" },
   ] },
   { "Project" = [
     { "How it works" = "project/how-it-works.md" },
