@@ -965,7 +965,7 @@ func marshalTestCodeDiff(ts *ThreadState, a, b *PyCodeObject) string {
 		{"co_localsplusnames", strs(a.coLocalsplusnames), strs(b.coLocalsplusnames)},
 		{"co_localspluskinds", a.coLocalspluskinds, b.coLocalspluskinds},
 		{"the instructions", a.code, b.code},
-		{"the positions", a.coPositions, b.coPositions},
+		{"the positions", a.positions(), b.positions()},
 		{"the exception table", a.coExceptiontable, b.coExceptiontable},
 		{"the number of constants", len(a.coConsts.ObItem), len(b.coConsts.ObItem)},
 	}
@@ -1307,7 +1307,9 @@ func TestMarshalCodeRejected(t *testing.T) {
 		}, "(LoadCommonConstant): bad operands"},
 		{"end of the code", "f1", func(co *PyCodeObject) bool {
 			n := len(co.code) - 1
-			co.code, co.coPositions = co.code[:n], co.coPositions[:n]
+			positions := co.positions()[:n]
+			co.code = co.code[:n]
+			co.coPositions.Store(&positions)
 			return true
 		}, "runs off the end of the code"},
 		{"NULL read", "f9", func(co *PyCodeObject) bool {
@@ -1411,7 +1413,9 @@ func TestMarshalCodeRejected(t *testing.T) {
 			return true
 		}, "code: 8388608 temporary registers"},
 		{"positions", "f1", func(co *PyCodeObject) bool {
-			co.coPositions = co.coPositions[:len(co.coPositions)-1]
+			positions := co.positions()
+			positions = positions[:len(positions)-1]
+			co.coPositions.Store(&positions)
 			return true
 		}, "linetable: 1 positions for 2 instructions"},
 		{"docstring", "f1", func(co *PyCodeObject) bool {
@@ -1704,13 +1708,13 @@ func TestMarshalCodeDebugRanges(t *testing.T) {
 	}
 	var check func(a, b *PyCodeObject)
 	check = func(a, b *PyCodeObject) {
-		for i, p := range a.coPositions {
+		for i, p := range a.positions() {
 			want := p
 			if p.Line >= 0 {
 				want = bytecode.Position{Line: p.Line, EndLine: p.Line, Col: -1, EndCol: -1}
 			}
-			if b.coPositions[i] != want {
-				t.Errorf("%s, instruction %d: %+v, want %+v", a.coQualname.goString(), i, b.coPositions[i], want)
+			if b.positions()[i] != want {
+				t.Errorf("%s, instruction %d: %+v, want %+v", a.coQualname.goString(), i, b.positions()[i], want)
 			}
 		}
 		for i, c := range a.coConsts.ObItem {

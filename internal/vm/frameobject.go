@@ -971,10 +971,11 @@ func marklines(code *PyCodeObject, length int) []int {
 	// orochi: C walks the address ranges of the line table
 	// (_PyLineTable_NextAddressRange); orochi's are the runs of
 	// instructions on one line of co_positions(), as co_lines() gives them.
+	positions := code.positions()
 	for start := 0; start < length; {
-		line := int(code.coPositions[start].Line)
+		line := int(positions[start].Line)
 		end := start + 1
-		for end < length && int(code.coPositions[end].Line) == line {
+		for end < length && int(positions[end].Line) == line {
 			end++
 		}
 		if line != lastLine && line != -1 {

@@ -488,8 +488,9 @@ func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
 		return co.coFirstlineno
 	}
 	i := addrq / 2
-	if i >= len(co.coPositions) {
+	positions := co.positions()
+	if i >= len(positions) {
 		return -1
 	}
-	return int(co.coPositions[i].Line)
+	return int(positions[i].Line)
 }
