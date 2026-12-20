@@ -1628,7 +1628,18 @@ func _PyArg_UnpackKeywordsTo(ts *ThreadState, parser *_PyArg_Parser, args []Valu
 
 // _PyArg_CheckPositional checks that a function named name (or an unpacked
 // tuple, when name is "") got between min and max positional arguments.
+// It is C's macro of that name, which tests the common case before it
+// calls the function, here _PyArg_CheckPositionalFunc. orochi: the macro
+// leaves the test out when max is PY_SSIZE_T_MAX (_Py_ANY_VARARGS), for
+// which it holds whenever nargs is at least min, where the function returns
+// true as well.
 func _PyArg_CheckPositional(ts *ThreadState, name string, nargs, min, max int) bool {
+	return min <= nargs && nargs <= max || _PyArg_CheckPositionalFunc(ts, name, nargs, min, max)
+}
+
+// _PyArg_CheckPositionalFunc is C's function _PyArg_CheckPositional, which
+// the macro calls.
+func _PyArg_CheckPositionalFunc(ts *ThreadState, name string, nargs, min, max int) bool {
 	if nargs < min {
 		how := "at least "
 		if min == max {
