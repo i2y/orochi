@@ -113,7 +113,7 @@ Lower is faster: below 1, orochi is faster than CPython.
   eight. Separate processes do 1.97, 3.67 and 7.23 times, so sharing a
   process costs eight interpreters about 4%.
 - **Start-up and memory**: `orochi -I -S -c pass` takes 12.4 ms, against
-  11.6 ms, and an empty process about 36 MB of memory, against 15 MB. The
+  11.6 ms, and an empty process about 35 MB of memory, against 15 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
 - **Slowest operations**: calls with `**kwargs` (about 2.8x), comprehensions

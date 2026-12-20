@@ -114,9 +114,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - Isolated by default, as `python -I`: no PYTHON* variables, no user site directory, an
     empty environment unless `Env` gives one, and no host paths unless `Path` names them.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.10.2`, a pseudo-version for a commit
+  program's build information: a release such as `v0.10.3`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.14.6 (orochi v0.10.2) [Go go1.27.5]`.
+  `3.14.6 (orochi v0.10.3) [Go go1.27.5]`.
 
 ### Thread
 

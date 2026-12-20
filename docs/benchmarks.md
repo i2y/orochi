@@ -98,7 +98,7 @@ Every benchmark by group:
 
 `orochi -I -S -c pass` takes 12.4 ms, against 11.6 ms for CPython (medians
 of 60 interleaved runs, 2026-12-20). An empty orochi process (`-c pass`)
-peaks at about 36 MB of resident memory, against 15 MB for CPython (medians of
+peaks at about 35 MB of resident memory, against 15 MB for CPython (medians of
 10 runs, the same day).
 
 The `orochi` command sets `GOGC=500` when the environment does not set
