@@ -254,11 +254,23 @@ func meth_get__qualname__(ts *ThreadState, self Value, closure any) Value {
 
 // meth_get__self__ is __self__ of a builtin function.
 func meth_get__self__(ts *ThreadState, self Value, closure any) Value {
-	m := cast[PyCFunctionObject](self.O)
-	if m.mSelf.IsNULL() {
-		return Py_None
+	var s Value
+
+	s = PyCFunction_GET_SELF(self)
+	if s.IsNULL() {
+		s = Py_None
 	}
-	return m.mSelf
+	return s
+}
+
+// PyCFunction_GET_SELF returns the self of the builtin function f, which
+// is NULL for a static method (METH_STATIC), whose m_self is its type.
+func PyCFunction_GET_SELF(f Value) Value {
+	fn := cast[PyCFunctionObject](f.O)
+	if fn.mMl.MlFlags&METH_STATIC != 0 {
+		return NULL
+	}
+	return fn.mSelf
 }
 
 // meth_get__doc__ is __doc__ of a builtin function.
