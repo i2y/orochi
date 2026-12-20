@@ -6,7 +6,7 @@ import "sync"
 // frame pushed, cleared, for the thread states that come after them. Each
 // Run of the Go API makes a thread state, as each callback of a C thread
 // into PyGILState_Ensure does in CPython, and its first call would
-// otherwise allocate a chunk of 256 KiB of localsplus and one of frame
+// otherwise allocate a chunk of 32 KiB of localsplus and one of frame
 // structs. orochi: CPython's clear_datastack frees the chunks with
 // _PyObject_VirtualFree, to the allocator whose next push_chunk reuses
 // their memory.
