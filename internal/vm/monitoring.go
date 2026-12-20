@@ -195,10 +195,11 @@ func monitoringGlobalTools(interp *Interpreter, event int) uint8 {
 
 // monitoringLine returns the line table entry of pc, or -1.
 func monitoringLine(co *PyCodeObject, pc int) int32 {
-	if pc < 0 || pc >= len(co.coPositions) {
+	positions := co.positions()
+	if pc < 0 || pc >= len(positions) {
 		return -1
 	}
-	return co.coPositions[pc].Line
+	return positions[pc].Line
 }
 
 // initializeMonitoringLines translates initialize_lines for orochi's

@@ -99,8 +99,16 @@ type PyCodeObject struct {
 	coFilename              *StrObject
 	coName                  *StrObject
 	coQualname              *StrObject
-	coPositions             []bytecode.Position
-	coWeakreflist           *weakrefList // to support weakrefs to code objects
+	// coPositions holds the position of each instruction once they are
+	// decoded, and coLinetable their encoding (marshal_code.go's
+	// linetable), relative to coFirstlineno, for a code object that
+	// marshal read, which decodes them at their first need (positions):
+	// most of the code that an import loads never needs them. A code
+	// object that the compiler made has its positions decoded from the
+	// start, and no coLinetable.
+	coPositions   atomic.Pointer[[]bytecode.Position]
+	coLinetable   string
+	coWeakreflist *weakrefList // to support weakrefs to code objects
 
 	// code holds the instructions. coCaches is their per-instruction
 	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
@@ -251,7 +259,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// here the positions and the exception tables that they encode, which
 	// is the same: their encoding is one-to-one (marshal_code.go), the
 	// positions' relative to co_firstlineno, compared above.
-	eq = boolToInt(slices.Equal(co.coPositions, cp.coPositions))
+	eq = boolToInt(slices.Equal(co.positions(), cp.positions()))
 	if eq <= 0 {
 		goto unequal
 	}
@@ -1125,6 +1133,11 @@ type _PyCodeConstructor struct {
 	code        []bytecode.Instr
 	firstlineno int
 	linetable   []bytecode.Position
+	// orochi: linetableEnc is the encoding of the positions (marshal_code.go's
+	// linetable), which marshal validated, when encoded is true: the code
+	// object decodes them at their first need, and linetable is nil.
+	linetableEnc string
+	encoded      bool
 
 	/* used by the code */
 	consts *TupleObject
@@ -1228,7 +1241,12 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coFlags = con.flags
 
 	co.coFirstlineno = con.firstlineno
-	co.coPositions = con.linetable
+	if con.encoded {
+		co.coLinetable = con.linetableEnc
+	} else {
+		positions := con.linetable
+		co.coPositions.Store(&positions)
+	}
 
 	co.coConsts = con.consts
 	co.coNames = con.names
@@ -1311,6 +1329,12 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 	// Compact the linetable if we are opted out of debug
 	// ranges.
 	if _Py_GetConfig(ts).CodeDebugRanges == 0 {
+		// orochi: positions that marshal read are decoded here, to be
+		// compacted, as before they were decoded at their first need.
+		if con.encoded {
+			con.linetable = marshal_decode_linetable(con.linetableEnc, len(con.code), con.firstlineno)
+			con.linetableEnc, con.encoded = "", false
+		}
 		if con.ownSlices {
 			for i := range con.linetable {
 				p := &con.linetable[i]
@@ -1552,14 +1576,15 @@ func code__varname_from_oparg(ts *ThreadState, self, arg Value) Value {
 // count in units of two, as CPython's code units.
 func code_positions(ts *ThreadState, self Value) Value {
 	co := asCode(self)
-	items := make([]Value, len(co.coPositions))
+	positions := co.positions()
+	items := make([]Value, len(positions))
 	opt := func(v int32) Value {
 		if v < 0 {
 			return Py_None
 		}
 		return MakeInt(int64(v))
 	}
-	for i, p := range co.coPositions {
+	for i, p := range positions {
 		if p.Line < 0 {
 			items[i] = tupleFromSlice([]Value{Py_None, Py_None, Py_None, Py_None}).value()
 			continue
@@ -1573,14 +1598,15 @@ func code_positions(ts *ThreadState, self Value) Value {
 // runs of instructions on one line, in bytes (two per instruction).
 func code_lines(ts *ThreadState, self Value) Value {
 	co := asCode(self)
+	positions := co.positions()
 	var items []Value
 	start := 0
-	for i := 1; i <= len(co.coPositions); i++ {
-		if i < len(co.coPositions) && co.coPositions[i].Line == co.coPositions[start].Line {
+	for i := 1; i <= len(positions); i++ {
+		if i < len(positions) && positions[i].Line == positions[start].Line {
 			continue
 		}
 		line := Py_None
-		if l := co.coPositions[start].Line; l >= 0 {
+		if l := positions[start].Line; l >= 0 {
 			line = MakeInt(int64(l))
 		}
 		items = append(items, tupleFromSlice([]Value{MakeInt(int64(2 * start)), MakeInt(int64(2 * i)), line}).value())

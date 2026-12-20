@@ -58,8 +58,8 @@ func marshalCorpusFailures(t *testing.T, ts *ThreadState, co *PyCodeObject) []st
 	if back.IsNULL() {
 		where := ""
 		if m := marshalInstructionRE.FindStringSubmatch(msg); m != nil {
-			if pc, err := strconv.Atoi(m[1]); err == nil && pc < len(co.coPositions) {
-				where = fmt.Sprintf(", the instruction is at line %d", co.coPositions[pc].Line)
+			if pc, err := strconv.Atoi(m[1]); err == nil && pc < len(co.positions()) {
+				where = fmt.Sprintf(", the instruction is at line %d", co.positions()[pc].Line)
 			}
 		}
 		return []string{fmt.Sprintf("function %s (defined at line %d%s): %s", co.coQualname.goString(), co.coFirstlineno, where, msg)}

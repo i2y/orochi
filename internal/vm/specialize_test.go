@@ -57,7 +57,7 @@ def f(n):
 			LocalsPlusNames: make([]string, co.coNlocalsplus), LocalsPlusKinds: co.coLocalspluskinds,
 			NRegs: co.coStacksize, Consts: make([]bytecode.Const, len(co.coConsts.ObItem)),
 			Names: make([]string, len(co.coNames.ObItem)), Instrs: slices.Clone(co.code),
-			Positions: co.coPositions, Handlers: co.coExceptiontable,
+			Positions: co.positions(), Handlers: co.coExceptiontable,
 		}
 		if err := bytecode.ValidateSpecialized(bc); err != nil {
 			t.Errorf("%s: specialized code does not validate: %v", co.coQualname.goString(), err)
