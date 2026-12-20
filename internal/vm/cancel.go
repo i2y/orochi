@@ -33,6 +33,17 @@
 //     unwinds its stack, running only the code of the handlers that makes
 //     no call and no loop.
 //
+// The interrupt waits while the thread holds the import lock, within the
+// grace: it is not raised, and the waits of the thread are not
+// interrupted, until the thread releases the lock. Raised between
+// _imp.acquire_lock() and the try statement whose finally block releases
+// the lock, as in importlib's _get_module_lock, the interrupt would leave
+// the lock held, and every later import of the interpreter would wait for
+// it for good: the thread state of a later Run does not own the lock.
+// (CPython has the window too, for the KeyboardInterrupt of SIGINT; but
+// that comes only to the main thread, which takes the recursive lock
+// again in its later imports.)
+//
 // The cancellation belongs to the thread of the Run: when the thread runs
 // another interpreter (a thread state that _PyThreadState_Swap attaches in
 // place of the Run's, or that new_interpreter makes, once the start-up of
@@ -302,7 +313,7 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 	case cancelNone:
 		return 0
 	case cancelSoft:
-		if cancel_handling(ts, c) {
+		if cancel_handling(ts, c) || cancel_holds_import_lock(ts) {
 			return 0
 		}
 	}
@@ -350,7 +361,8 @@ func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
 	case cancelNone:
 		return 0
 	case cancelSoft:
-		if ts.cancelExc.IsNULL() || !cancel_caused(handled, ts.cancelExc) || cancel_handling(ts, c) {
+		if ts.cancelExc.IsNULL() || !cancel_caused(handled, ts.cancelExc) || cancel_handling(ts, c) ||
+			cancel_holds_import_lock(ts) {
 			return 0
 		}
 	}
@@ -386,6 +398,12 @@ func cancel_handling(ts *ThreadState, c *ThreadCancel) bool {
 		}
 	}
 	return false
+}
+
+// cancel_holds_import_lock reports whether ts holds the import lock of its
+// interpreter, while which the interrupt waits (see the top of the file).
+func cancel_holds_import_lock(ts *ThreadState) bool {
+	return ts.interp != nil && _PyRecursiveMutex_IsLockedByCurrentThread(ts, &ts.interp.importLock)
 }
 
 // cancel_handover gives the context of the Run of from, with the grace of
@@ -467,9 +485,10 @@ func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
 	stage = c.stage.Load()
 	switch stage {
 	case cancelSoft:
-		if cancel_handling(ts, c) {
-			// A wait of a handler of the interrupt, within the grace:
-			// the end of the grace interrupts it.
+		if cancel_handling(ts, c) || cancel_holds_import_lock(ts) {
+			// A wait of a handler of the interrupt, or of a thread that
+			// holds the import lock, within the grace: the end of the
+			// grace interrupts it.
 			return c, stage, false
 		}
 		fallthrough

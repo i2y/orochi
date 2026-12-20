@@ -3,6 +3,8 @@ package orochi
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -311,4 +313,68 @@ func TestThreadContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestRunCancelImportLock checks that the interrupt waits while the thread
+// holds the import lock, within the grace, and comes once the thread
+// releases it (internal/vm/cancel.go). Raised before the try statement that
+// releases the lock, as importlib's _get_module_lock takes it, the
+// interrupt would leave the lock held, and every later import of the
+// interpreter would wait for good.
+func TestRunCancelImportLock(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 5 * time.Second })
+	held := filepath.Join(t.TempDir(), "held")
+	src := "import _imp, os, time\n" +
+		"_imp.acquire_lock()\n" +
+		"os.close(os.open('" + held + "', os.O_WRONLY | os.O_CREAT, 0o600))\n" +
+		"end = time.monotonic() + 0.3\n" +
+		"while time.monotonic() < end:\n    pass\n" +
+		"spun = True\n" +
+		"_imp.release_lock()\n" +
+		"after = True\n"
+	err, _ := runInterruptedWhen(t, it, src, func() bool {
+		_, err := os.Stat(held)
+		return err == nil
+	})
+	checkInterrupted(t, err, context.Canceled)
+	// With the lock held, Close and every import would wait for good: the
+	// interpreter is left then.
+	if got := evalString(t, it, "str(__import__('_imp').lock_held())"); got != "False" {
+		t.Fatal("the import lock is held after the Run")
+	}
+	defer closeTestInterpreter(t, it)
+	if got := evalString(t, it, "str(globals().get('spun'))"); got != "True" {
+		t.Errorf("the interrupt came while the thread held the import lock: spun is %s", got)
+	}
+	if got := evalString(t, it, "str(globals().get('after'))"); got != "None" {
+		t.Errorf("the interrupt did not come when the thread released the import lock: after is %s", got)
+	}
+	if err := it.Exec(context.Background(), "import colorsys"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRunCancelImportLockGrace checks that the end of the grace interrupts
+// a thread that holds the import lock, as it does a handler.
+func TestRunCancelImportLockGrace(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	held := filepath.Join(t.TempDir(), "held")
+	src := "import _imp, os\n" +
+		"_imp.acquire_lock()\n" +
+		"try:\n" +
+		"    os.close(os.open('" + held + "', os.O_WRONLY | os.O_CREAT, 0o600))\n" +
+		"    while True:\n        pass\n" +
+		"finally:\n    _imp.release_lock()\n"
+	err, after := runInterruptedWhen(t, it, src, func() bool {
+		_, err := os.Stat(held)
+		return err == nil
+	})
+	checkInterrupted(t, err, context.Canceled)
+	if after > 2*time.Second {
+		t.Errorf("Run returned %v after the cancel, with a grace of 100ms", after)
+	}
+	if got := evalString(t, it, "str(__import__('_imp').lock_held())"); got != "False" {
+		t.Fatal("the import lock is held after the Run")
+	}
+	closeTestInterpreter(t, it)
 }
