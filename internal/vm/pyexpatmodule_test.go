@@ -484,36 +484,48 @@ for decl in ("<?xml version='1.0' encoding='utf-8' standalone='yes'?>", "<?xml v
 }
 
 // TestPyexpatUnknownEncodingHandlerSameAsCPython exercises the successful
-// unknown-encoding path: a single-byte codec registered at runtime.
+// unknown-encoding path: a single-byte codec registered at runtime. Expat
+// accepts the map of an unknown encoding only if the ASCII characters that
+// XML gives a meaning map to themselves, so the codec changes a byte above
+// 0x7f: 0xa4 decodes to the euro sign instead of the currency sign. The
+// search function takes the name in the forms of CPython 3.15
+// ('my-single-byte') and 3.14 ('my_single_byte'), whose codec registries
+// normalize it differently.
 func TestPyexpatUnknownEncodingHandlerSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import codecs, xml.parsers.expat as expat
 
-# a single-byte encoding where byte 0x41 maps to 'X'
-class MyCodecInfo:
-    pass
 def lookup(name):
-    if name != 'my-single-byte':
+    if name not in ('my-single-byte', 'my_single_byte'):
         return None
     def decode(data, errors='strict'):
-        return (bytes(data).replace(b'A', b'X').decode('latin-1'), len(data))
-    import encodings
+        return (bytes(data).decode('latin-1').replace('\xa4', '\u20ac'), len(data))
     def encode(data, errors='strict'):
-        return (data.replace('X', 'A').encode('latin-1'), len(data))
-    class C(codecs.Codec):
-        def encode(self, input, errors='strict'):
-            return encode(input, errors)
-        def decode(self, input, errors='strict'):
-            return decode(input, errors)
+        return (data.replace('\u20ac', '\xa4').encode('latin-1'), len(data))
     return codecs.CodecInfo(encode=encode, decode=decode, name='my-single-byte')
 codecs.register(lookup)
 
-doc = b'<?xml version="1.0" encoding="my-single-byte"?><d>AAA</d>'
+doc = b'<?xml version="1.0" encoding="my-single-byte"?><d a="\xa4x">A\xa4B\xe9</d>'
 p = expat.ParserCreate()
 out = []
+p.StartElementHandler = lambda name, attrs: out.append((name, attrs))
 p.CharacterDataHandler = out.append
 p.Parse(doc, True)
-print('decoded', out)
+print('decoded', ascii(out))
+
+# A map in which an ASCII character of XML's syntax is changed is refused.
+def bad_lookup(name):
+    if name not in ('bad-single-byte', 'bad_single_byte'):
+        return None
+    def decode(data, errors='strict'):
+        return (bytes(data).replace(b'A', b'X').decode('latin-1'), len(data))
+    return codecs.CodecInfo(encode=None, decode=decode, name='bad-single-byte')
+codecs.register(bad_lookup)
+p = expat.ParserCreate()
+try:
+    p.Parse(b'<?xml version="1.0" encoding="bad-single-byte"?><d>A</d>', True)
+except expat.ExpatError as e:
+    print('refused', e.code, expat.ErrorString(e.code))
 `)
 }
 
