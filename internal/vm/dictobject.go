@@ -917,6 +917,32 @@ func unicodekeys_lookup_unicode(dk *PyDictKeysObject, key Value, hash Py_hash_t)
 	}
 }
 
+// unicodekeys_lookup_unicode_from is the probe of unicodekeys_lookup_unicode
+// for _Py_dict_lookup from slot i on, perturb being the probe's state there
+// and ix the entry of the slot, whose hash is key's and whose key is
+// another str: it compares that str with key and probes on. It sets
+// *value_addr, the value of the entry found or NULL.
+func unicodekeys_lookup_unicode_from(dk *PyDictKeysObject, key Value, hash Py_hash_t, i, perturb uint, ix int, value_addr *Value) int {
+	ep0 := DK_UNICODE_ENTRIES(dk)
+	mask := DK_MASK(dk)
+	for {
+		if ix >= 0 {
+			ep := &ep0[ix]
+			if Is(ep.meKey, key) ||
+				(unicode_get_hash(ep.meKey) == hash && unicode_eq(asStr(ep.meKey), asStr(key))) {
+				*value_addr = ep.meValue
+				return ix
+			}
+		} else if ix == DKIX_EMPTY {
+			*value_addr = NULL
+			return DKIX_EMPTY
+		}
+		perturb >>= PERTURB_SHIFT
+		i = mask & (i*5 + perturb + 1)
+		ix = dictkeys_get_index(dk, i)
+	}
+}
+
 func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
 	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
 	ep := &ep0[ix]
@@ -984,18 +1010,43 @@ _Py_dict_lookup() is general-purpose, and may return DKIX_ERROR if (and only if)
 comparison raises an exception.
 When the key isn't found a DKIX_EMPTY is returned.
 */
+// orochi: the keys that run no Python code are looked up here first. An
+// exact str in a table of str keys, the lookup of module, global and
+// instance dicts, is probed with the loop of unicodekeys_lookup_unicode
+// written out: the loop takes the key itself, as an interned name is, or
+// an empty slot, and at an entry of the same hash that is another str,
+// unicodekeys_lookup_unicode_from compares the two and probes on. So the
+// loop calls nothing, and Go spills none of the arguments for it. An int
+// held in a value, or a str in a table of mixed keys, is probed by
+// dictProbe. _Py_dict_lookup_rest does the rest.
 func _Py_dict_lookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, value_addr *Value) int {
-	var dk *PyDictKeysObject
-	var kind DictKeysKind
-	var ix int
-
-start:
-	dk = mp.maKeys
-	kind = dk.dkKind
-
-	// orochi: an int held in a value, or a str in a table of mixed keys.
-	if key.O == smallIntObject || (kind == DICT_KEYS_GENERAL && key.O.ObType == &PyUnicode_Type) {
-		if ix = dictProbe(dk, key, hash); ix != dictProbeSlow {
+	dk := mp.maKeys
+	if dk.dkKind != DICT_KEYS_GENERAL && key.O.ObType == &PyUnicode_Type {
+		ep0 := DK_UNICODE_ENTRIES(dk)
+		mask := DK_MASK(dk)
+		perturb := uint(hash)
+		i := uint(hash) & mask
+		for {
+			ix := dictkeys_get_index(dk, i)
+			if ix >= 0 {
+				ep := &ep0[ix]
+				if Is(ep.meKey, key) {
+					*value_addr = ep.meValue
+					return ix
+				}
+				if unicode_get_hash(ep.meKey) == hash {
+					return unicodekeys_lookup_unicode_from(dk, key, hash, i, perturb, ix, value_addr)
+				}
+			} else if ix == DKIX_EMPTY {
+				*value_addr = NULL
+				return DKIX_EMPTY
+			}
+			perturb >>= PERTURB_SHIFT
+			i = mask & (i*5 + perturb + 1)
+		}
+	}
+	if key.O == smallIntObject || (dk.dkKind == DICT_KEYS_GENERAL && key.O.ObType == &PyUnicode_Type) {
+		if ix := dictProbe(dk, key, hash); ix != dictProbeSlow {
 			if ix >= 0 {
 				*value_addr = dk.dkEntries[ix].meValue
 			} else {
@@ -1004,6 +1055,21 @@ start:
 			return ix
 		}
 	}
+	return _Py_dict_lookup_rest(ts, mp, key, hash, value_addr)
+}
+
+// _Py_dict_lookup_rest is _Py_dict_lookup past the probes there: a key of
+// another type, or an entry of the same hash whose key only a rich
+// comparison can compare with key. A restart after a comparison changed
+// the table takes the full lookup, which finds what the probes would.
+func _Py_dict_lookup_rest(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, value_addr *Value) int {
+	var dk *PyDictKeysObject
+	var kind DictKeysKind
+	var ix int
+
+start:
+	dk = mp.maKeys
+	kind = dk.dkKind
 
 	if kind != DICT_KEYS_GENERAL {
 		if PyUnicode_CheckExact(key) {
@@ -1551,18 +1617,16 @@ func _PyDict_GetItemRef_KnownHash_LockHeld(ts *ThreadState, op *DictObject, key 
  * Returns 1 if the key is present, 0 if the key is missing, and -1 if an
  * exception occurred.
  */
+// orochi: the lookup sets *result itself, which keeps this function small
+// enough for Go to inline: the value, or NULL when the key is missing or
+// the lookup failed (C asserts ix >= 0 || value == NULL).
 func _PyDict_GetItemRef_KnownHash(ts *ThreadState, op *DictObject, key Value, hash Py_hash_t, result *Value) int {
-	var value Value
-	ix := _Py_dict_lookup(ts, op, key, hash, &value)
-	if ix == DKIX_ERROR {
-		*result = NULL
+	if _Py_dict_lookup(ts, op, key, hash, result) == DKIX_ERROR {
 		return -1
 	}
-	if value.IsNULL() {
-		*result = NULL
+	if result.O == nil {
 		return 0 // missing key
 	}
-	*result = value
 	return 1 // key is present
 }
 

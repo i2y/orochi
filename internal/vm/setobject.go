@@ -127,15 +127,27 @@ func PySet_GET_SIZE(so Value) int { return asSet(so).used }
 func sameTable(a, b []setentry) bool { return unsafe.SliceData(a) == unsafe.SliceData(b) }
 
 // setHashFast is _PyObject_HashFast (Include/internal/pycore_object.h),
-// with which the set hashes keys: the cached hash of an exact str, else
-// PyObject_Hash. orochi: named for this file, which is its only user so
-// far.
+// with which the set and the dict hash keys: the cached hash of an exact
+// str, else PyObject_Hash. orochi: named for this file, its first user. As
+// C's static inline function, it returns the cached hash here, where Go
+// inlines it; setHashSlow does the rest. The casts are written out: asStr,
+// a generic cast, costs Go's inliner more than this function may.
 func setHashFast(ts *ThreadState, op Value) Py_hash_t {
-	if PyUnicode_CheckExact(op) {
-		return unicodeHash(asStr(op))
+	if op.O.ObType == &PyUnicode_Type && (*StrObject)(unsafe.Pointer(op.O)).hash != -1 {
+		return (*StrObject)(unsafe.Pointer(op.O)).hash
 	}
+	return setHashSlow(ts, op)
+}
+
+// setHashSlow is setHashFast past an exact str whose hash is cached: an
+// int held in a value, an exact str hashed the first time, or any other
+// object.
+func setHashSlow(ts *ThreadState, op Value) Py_hash_t {
 	if op.O == smallIntObject {
 		return longHashSmall(int64(op.N))
+	}
+	if PyUnicode_CheckExact(op) {
+		return unicodeHashCompute(asStr(op)) // setHashFast found no cached hash
 	}
 	return PyObject_Hash(ts, op)
 }

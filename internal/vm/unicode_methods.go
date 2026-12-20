@@ -1924,15 +1924,23 @@ func unicode_hash(ts *ThreadState, self Value) Py_hash_t {
 	return unicodeHash(asStr(self))
 }
 
-// unicodeHash is unicode_hash of the str self.
+// unicodeHash is unicode_hash of the str self. orochi: the cached hash is
+// returned here, where Go inlines it; unicodeHashCompute hashes the str the
+// first time.
 func unicodeHash(self *StrObject) Py_hash_t {
-	var x Py_hash_t
-
-	hash := self.hash // PyUnicode_HASH(self)
-	if hash != -1 {
-		return hash
+	if self.hash != -1 { // PyUnicode_HASH(self)
+		return self.hash
 	}
-	x = Py_HashBuffer(&_Py_HashSecret, self.data)
+	return unicodeHashCompute(self)
+}
+
+// unicodeHashCompute is unicode_hash past the cached hash: it hashes self
+// and caches the hash. It is not inlined, which would make unicodeHash too
+// big for Go to inline.
+//
+//go:noinline
+func unicodeHashCompute(self *StrObject) Py_hash_t {
+	x := Py_HashBuffer(&_Py_HashSecret, self.data)
 	self.hash = x // PyUnicode_SET_HASH(self, x)
 	return x
 }
