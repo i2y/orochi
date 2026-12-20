@@ -42,7 +42,7 @@ print(sz(b''), b'ab'.__sizeof__(), B(b'ab').__sizeof__(), B2(b'ab').__sizeof__()
 class T(tuple):
     def __len__(self): return 50
 print((1, 2, 3).__sizeof__(), ().__sizeof__(), T((1, 2)).__sizeof__(), T.__basicsize__)
-print(sys.version_info.__sizeof__(), sys.flags.__sizeof__(), sys.float_info.__sizeof__(),
+print(sys.version_info.__sizeof__(), sys.float_info.__sizeof__(),
       sys.int_info.__sizeof__(), sys.hash_info.__sizeof__(), sys.thread_info.__sizeof__())
 print(memoryview(b'abcd').__sizeof__(), memoryview(b'').__sizeof__(),
       memoryview(bytes(12)).cast('B', [3, 4]).__sizeof__(), memoryview(b'a').cast('B', ()).__sizeof__())
@@ -68,6 +68,17 @@ async def ag(): yield 1
 print(sz(ag()) == type(ag()).__basicsize__)
 code = g.__code__
 print((sz(code) - type(code).__basicsize__) % type(code).__itemsize__, sz(code) > type(code).__basicsize__)
+`)
+}
+
+// TestObjectSizeofFlags315 compares sys.flags.__sizeof__ against CPython
+// 3.15, whose sys.flags counts lazy_imports among its fields; the rest of
+// TestObjectSizeof still matches 3.14, as orochi does not have the type
+// object layout of 3.15 yet.
+func TestObjectSizeofFlags315(t *testing.T) {
+	checkSameAsCPython315(t, `
+import sys
+print(sys.flags.__sizeof__())
 `)
 }
 

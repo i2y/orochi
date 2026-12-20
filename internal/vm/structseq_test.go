@@ -73,7 +73,6 @@ func TestStructSeq(t *testing.T) {
 		}},
 		{"hash(sys.int_info) == hash(tuple(sys.int_info))", func() Value { return hashEq(attr("int_info"), tuple(attr("int_info"))) }},
 		{"sys.version_info.__reduce__()", func() Value { return callMethod(ts, attr("version_info"), "__reduce__", nil) }},
-		{"sys.flags.__reduce__()", func() Value { return callMethod(ts, attr("flags"), "__reduce__", nil) }},
 		{"sys.flags[17]", func() Value { return item(attr("flags"), MakeInt(17)) }},
 		{"sys.flags[18]", func() Value { return item(attr("flags"), MakeInt(18)) }},
 		{"sys.flags.gil", func() Value { return attrOf(ts, attr("flags"), "gil") }},
@@ -121,7 +120,6 @@ func TestStructSeq(t *testing.T) {
 		{"type(sys.flags)", func() Value { return typ("flags") }},
 		{"sorted(type(sys.version_info).__dict__)", func() Value { return sorted(attrOf(ts, typ("version_info"), "__dict__")) }},
 		{"sorted(type(sys.hash_info).__dict__)", func() Value { return sorted(attrOf(ts, typ("hash_info"), "__dict__")) }},
-		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 		{"type(sys.hash_info).__new__.__doc__", func() Value { return attrOf(ts, attrOf(ts, typ("hash_info"), "__new__"), "__doc__") }},
 		{"type(sys.flags).__flags__ & (1 << 9)", func() Value { // Py_TPFLAGS_BASETYPE
 			return PyNumber_And(ts, attrOf(ts, typ("flags"), "__flags__"), MakeInt(1<<9))
@@ -134,5 +132,16 @@ func TestStructSeq(t *testing.T) {
 		{"sys.int_info.str_digits_check_threshold", func() Value { return attrOf(ts, attr("int_info"), "str_digits_check_threshold") }},
 		{"sys.hash_info.modulus", func() Value { return attrOf(ts, attr("hash_info"), "modulus") }},
 		{"sys.thread_info.version", func() Value { return attrOf(ts, attr("thread_info"), "version") }},
+	})
+
+	// sys.flags of 3.15 has lazy_imports as a name-only field, which its
+	// reduce and type dictionary show. The reduce embeds the
+	// runtime's flag values, so its oracle runs with the UTF-8 mode off:
+	// 3.15 enables it by default and orochi does not yet.
+	compareWithCPythonRun(t, ts, "", []exprCase{
+		{"sys.flags.__reduce__()", func() Value { return callMethod(ts, attr("flags"), "__reduce__", nil) }},
+	}, runCPython315UTF8Off)
+	compareWithCPython315(t, ts, "", []exprCase{
+		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 	})
 }

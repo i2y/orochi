@@ -75,6 +75,7 @@ const usage_help = "" +
 	"Options (and corresponding environment variables):\n" +
 	"-b     : issue warnings about converting bytes/bytearray to str and comparing\n" +
 	"         bytes/bytearray with str or bytes with int. (-bb: issue errors)\n" +
+	"         deprecated since 3.15 and will become no-op in 3.17.\n" +
 	"-B     : don't write .pyc files on import; also PYTHONDONTWRITEBYTECODE=x\n" +
 	"-c cmd : program passed in as string (terminates option list)\n" +
 	"-d     : turn on parser debugging output (for experts only, only works on\n" +
@@ -139,8 +140,13 @@ const usage_xoptions = "" +
 	"         log imports of already-loaded modules; also PYTHONPROFILEIMPORTTIME\n" +
 	"-X int_max_str_digits=N: limit the size of int<->str conversions;\n" +
 	"         0 disables the limit; also PYTHONINTMAXSTRDIGITS\n" +
+	"-X lazy_imports=[all|normal]: control global lazy imports;\n" +
+	"         default is normal; also PYTHON_LAZY_IMPORTS\n" +
 	"-X no_debug_ranges: don't include extra location information in code objects;\n" +
 	"         also PYTHONNODEBUGRANGES\n" +
+	"-X pathconfig_warnings=[0|1]: if true (1) then path configuration is allowed\n" +
+	"         to log warnings into stderr; if false (0) suppress these warnings;\n" +
+	"         set to true by default; also PYTHON_PATHCONFIG_WARNINGS\n" +
 	"-X perf: support the Linux \"perf\" profiler; also PYTHONPERFSUPPORT=1\n" +
 	"-X perf_jit: support the Linux \"perf\" profiler with DWARF support;\n" +
 	"         also PYTHON_PERF_JIT_SUPPORT=1\n" +
@@ -214,6 +220,7 @@ var usage_envvars = "" +
 	"PYTHONINSPECT   : inspect interactively after running script (-i)\n" +
 	"PYTHONINTMAXSTRDIGITS: limit the size of int<->str conversions;\n" +
 	"                  0 disables the limit (-X int_max_str_digits=N)\n" +
+	"PYTHON_LAZY_IMPORTS: control global lazy imports (-X lazy_imports)\n" +
 	"PYTHONNODEBUGRANGES: don't include extra location information in code objects\n" +
 	"                  (-X no_debug_ranges)\n" +
 	"PYTHONNOUSERSITE: disable user site directory (-s)\n" +
@@ -544,6 +551,7 @@ type PyConfig struct {
 	IntMaxStrDigits       int
 	ThreadInheritContext  int
 	ContextAwareWarnings  int
+	LazyImports           int
 	UseSystemLogger       int // Apple's systems only
 
 	CpuCount int
@@ -741,6 +749,7 @@ func _PyConfig_InitCompatConfig(config *PyConfig) {
 	config.CpuCount = -1
 	config.ThreadInheritContext = 0
 	config.ContextAwareWarnings = 0
+	config.LazyImports = -1
 	if isApple {
 		config.UseSystemLogger = 0 // USE_SYSTEM_LOGGER_DEFAULT on macOS
 	}
@@ -1164,6 +1173,37 @@ func config_init_context_aware_warnings(config *PyConfig) PyStatus {
 	return _PyStatus_OK()
 }
 
+// config_init_lazy_imports reads PYTHON_LAZY_IMPORTS and -X lazy_imports.
+func config_init_lazy_imports(config *PyConfig) PyStatus {
+	lazy_imports := -1
+
+	env := config_get_env(config, "PYTHON_LAZY_IMPORTS")
+	if env != "" {
+		if env == "all" {
+			lazy_imports = 1
+		} else if env == "normal" {
+			lazy_imports = -1
+		} else {
+			return _PyStatus_ERR("PYTHON_LAZY_IMPORTS: invalid value; " +
+				"expected 'all' or 'normal'")
+		}
+		config.LazyImports = lazy_imports
+	}
+
+	if x_value, ok := config_get_xoption_value(config, "lazy_imports"); ok {
+		if x_value == "all" {
+			lazy_imports = 1
+		} else if x_value == "normal" {
+			lazy_imports = -1
+		} else {
+			return _PyStatus_ERR("-X lazy_imports: invalid value; " +
+				"expected 'all' or 'normal'")
+		}
+		config.LazyImports = lazy_imports
+	}
+	return _PyStatus_OK()
+}
+
 // config_init_tlbc reads PYTHON_TLBC and -X tlbc, which only the
 // free-threaded build has.
 func config_init_tlbc(config *PyConfig) PyStatus {
@@ -1427,6 +1467,13 @@ func config_read_complex_options(config *PyConfig) PyStatus {
 		return status
 	}
 
+	if config.LazyImports < 0 {
+		status = config_init_lazy_imports(config)
+		if _PyStatus_EXCEPTION(status) {
+			return status
+		}
+	}
+
 	status = config_init_tlbc(config)
 	if _PyStatus_EXCEPTION(status) {
 		return status
@@ -1685,6 +1732,9 @@ func config_read(config *PyConfig, compute_path_config int) PyStatus {
 	}
 	if config.Tracemalloc < 0 {
 		config.Tracemalloc = 0
+	}
+	if config.LazyImports < 0 {
+		config.LazyImports = -1 // Default is auto/unset
 	}
 	if config.PerfProfiling < 0 {
 		config.PerfProfiling = 0

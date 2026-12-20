@@ -159,15 +159,6 @@ func TestPymain(t *testing.T) {
 	}
 
 	cases := []pymainCase{
-		// The usage texts.
-		{name: "-h", args: []string{"-h"}},
-		{name: "-?", args: []string{"-?"}},
-		{name: "--help", args: []string{"--help"}},
-		{name: "--help-env", args: []string{"--help-env"}},
-		{name: "--help-xoptions", args: []string{"--help-xoptions"}},
-		{name: "--help-all", args: []string{"--help-all"}},
-		{name: "-h with others", args: []string{"-E", "-h", "-c", "pass"}},
-
 		// The version.
 		{name: "-V", args: []string{"-V"}},
 		{name: "--version", args: []string{"--version"}},
@@ -414,6 +405,19 @@ func TestPymainFinalization(t *testing.T) {
 			"print('end')"}},
 	}
 	runPymainCases(t, python, progname, cases)
+
+	// The usage texts, whose lazy imports and pathconfig warnings entries
+	// and whose -b deprecation are 3.15's.
+	python315, progname315 := pymainCPython315(t)
+	runPymainCases(t, python315, progname315, []pymainCase{
+		{name: "-h", args: []string{"-h"}},
+		{name: "-?", args: []string{"-?"}},
+		{name: "--help", args: []string{"--help"}},
+		{name: "--help-env", args: []string{"--help-env"}},
+		{name: "--help-xoptions", args: []string{"--help-xoptions"}},
+		{name: "--help-all", args: []string{"--help-all"}},
+		{name: "-h with others", args: []string{"-E", "-h", "-c", "pass"}},
+	})
 }
 
 // finalizationLine matches the messages of -v about the finalization
@@ -435,6 +439,18 @@ const noTraceback = "the traceback module, a source file of Lib/, cannot be impo
 // (sys.orig_argv[0]), and skips the test when there is no CPython 3.14.
 func pymainCPython(t *testing.T) (python, progname string) {
 	python = cpython(t)
+	out, err := exec.Command(python, "-c", "import sys; print(sys.orig_argv[0])").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return python, strings.TrimSuffix(string(out), "\n")
+}
+
+// pymainCPython315 is pymainCPython with the CPython 3.15 interpreter,
+// for the behaviors that 3.15 changed deliberately.
+func pymainCPython315(t *testing.T) (python, progname string) {
+	t.Helper()
+	python = cpytest.Path315(t)
 	out, err := exec.Command(python, "-c", "import sys; print(sys.orig_argv[0])").Output()
 	if err != nil {
 		t.Fatal(err)

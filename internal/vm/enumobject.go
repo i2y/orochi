@@ -389,7 +389,7 @@ func reversed_setstate(ts *ThreadState, op, state Value) Value {
 
 // orochi: setstate_doc is rangeobject.go's (see reduce_doc above).
 
-const reversed_new__doc__ = "reversed(sequence, /)\n" +
+const reversed_new__doc__ = "reversed(object, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return a reverse iterator over the values of the given sequence."

@@ -10,7 +10,7 @@
 //     always NULL and every _PyDict_HasSplitTable branch disappears, as do
 //     _PyDict_NewKeysForClass, _PyObject_InitInlineValues,
 //     _PyObject_MaterializeManagedDict, _PyObject_StoreInstanceAttribute,
-//     _PyObject_TryGetInstanceAttribute, _PyObject_SetManagedDict,
+//     _PyObject_SetManagedDict,
 //     PyObject_ClearManagedDict, _PyDict_DetachFromObject,
 //     _PyObject_ManagedDictValidityCheck and _PyDictKeys_StringLookupSplit;
 //   - the free-threaded build (Py_GIL_DISABLED): the _threadsafe lookups are
@@ -154,13 +154,14 @@ const (
 	PyDict_MINSIZE     = 8
 )
 
-// DictObject is PyDictObject. orochi: no _ma_watcher_tag (no watchers) and
-// no ma_values (no split tables). maVersion is the key-set version that
-// the per-instruction global and builtin caches validate (DESIGN.md's
-// counterpart of CPython's dk_version). Replacing the value of a key
-// already present does not change it: such a replacement cannot make a
-// previously absent global name visible. maOwner is orochi's: it is set
-// on the dict of a type (typeDictOwner).
+// DictObject is PyDictObject. orochi: no _ma_watcher_tag (its one watch is
+// a bit of maVersion, dictLazyWatch) and no ma_values (no split tables).
+// maVersion is the key-set version that the per-instruction global and
+// builtin caches validate (DESIGN.md's counterpart of CPython's
+// dk_version). Replacing the value of a key already present does not
+// change it: such a replacement cannot make a previously absent global
+// name visible. maOwner is orochi's: it is set on the dict of a type
+// (typeDictOwner).
 type DictObject struct {
 	Object
 	/* Number of items in the dictionary */
@@ -169,6 +170,26 @@ type DictObject struct {
 	maKeys    *PyDictKeysObject
 	maOwner   *typeDictOwner
 }
+
+// dictLazyWatch is the bit of maVersion that is orochi's counterpart of the
+// dict watch of CPython's module_dict_watcher (track_module's PyDict_Watch):
+// an instruction cache holds or may hold an entry of this dict (it is a
+// module dict, or a cache was filled against it as frame globals or
+// builtins). A lazy import object written over an existing entry of a
+// watched dict moves the dict to a copy of its keys table
+// (dictLazyStoreInvalidate), which no cache's guard survives: a cached load
+// never returns the placeholder. C keeps its watcher bits in the low bits
+// of _ma_watcher_tag, below the mutation counter; so the bit is the low bit
+// of maVersion, and the key-set version counts above it
+// (dictVersionIncrement). The watch changes the version: a cache that
+// recorded it before misses once.
+const (
+	dictLazyWatch        uint64 = 1 << 0
+	dictVersionIncrement uint64 = 1 << 1
+)
+
+// dictWatchLazy watches mp for lazy import objects (dictLazyWatch).
+func dictWatchLazy(mp *DictObject) { mp.maVersion |= dictLazyWatch }
 
 // typeDictOwner is what the dict of a type knows of the type. orochi: the
 // attribute caches borrow what they find in the dicts of types while the
@@ -261,7 +282,7 @@ func asFrozenDict(v Value) *FrozenDictObject { return cast[FrozenDictObject](v.O
 // validate only the versions, so no keys object may be replaced without a
 // bump. (new_dict and dict_new give a new dict its first keys object: no
 // cache can hold an entry of it.)
-func noteDictMutation(mp *DictObject) { mp.maVersion++ }
+func noteDictMutation(mp *DictObject) { mp.maVersion += dictVersionIncrement }
 
 // PyDictKeyEntry is an entry of a table. orochi: it is also
 // PyDictUnicodeEntry, the entry of tables of str keys, which has no me_hash:
@@ -1126,6 +1147,11 @@ func insertdict(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, valu
 	}
 
 	if !Is(old_value, value) {
+		// A lazy import object over an existing entry invalidates the
+		// caches of a watched dict: the copy keeps ix valid.
+		if dictLazyStoreMustInvalidate(mp, value) {
+			dictLazyStoreInvalidate(mp)
+		}
 		if DK_IS_UNICODE(mp.maKeys) {
 			ep := &DK_UNICODE_ENTRIES(mp.maKeys)[ix]
 			ep.meValue = value
@@ -1313,6 +1339,39 @@ func dictkeys_release(keys *PyDictKeysObject) {
 		return
 	}
 	clear(keys.dkEntries[:keys.dkNentries])
+}
+
+// dictLazyStoreInvalidate moves mp to a copy of its keys table before a
+// lazy import object replaces the value of an existing entry, so that no
+// inline cache filled against the table can hand the placeholder to a
+// cached load: the guards compare the identity of the keys object or the
+// dict's version, the entries of the old table read empty, and the copy
+// keeps every index of the entries array, so the position ix of the entry
+// stays valid in mp. CPython clears the keys version of the dict instead
+// (module_dict_watcher on PyDict_EVENT_MODIFIED with a lazy new value).
+//
+// orochi: iterators and views are undisturbed because they read the dict
+// through maKeys at each step rather than holding the table: the copy is
+// verbatim, same indices in the same order, so iteration continues over
+// the same entries in the same order.
+func dictLazyStoreInvalidate(mp *DictObject) {
+	if mp.maKeys == Py_EMPTY_KEYS {
+		return
+	}
+	oldkeys := mp.maKeys
+	mp.maKeys = clone_combined_dict_keys(mp)
+	// The entries moved to a new table: a cache that holds an entry of the
+	// old one must not outlive it, whatever the caller does next.
+	noteDictMutation(mp)
+	dictkeys_release(oldkeys)
+}
+
+// dictLazyStoreMustInvalidate reports whether storing value over an
+// existing entry of mp must invalidate the caches of mp, which the store
+// paths that write an entry directly leave to insertdict: mp is watched
+// (dictLazyWatch) and value is a lazy import object.
+func dictLazyStoreMustInvalidate(mp *DictObject, value Value) bool {
+	return mp.maVersion&dictLazyWatch != 0 && PyLazyImport_CheckExact(value)
 }
 
 func dict_new_presized(minused int, unicode bool) Value {
@@ -1608,28 +1667,31 @@ func _PyDict_GetItemStringWithError(ts *ThreadState, v Value, key string) Value 
  *
  * Returns a new reference.
  */
-func _PyDict_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, key Value) Value {
+func _PyDict_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, key Value) (Value, *DictObject) {
 	var ix int
 	var hash Py_hash_t
 	var value Value
 
 	hash = setHashFast(ts, key)
 	if hash == -1 {
-		return NULL
+		return NULL, nil
 	}
 
 	/* namespace 1: globals */
 	ix = _Py_dict_lookup_threadsafe(ts, globals, key, hash, &value)
 	if ix == DKIX_ERROR {
-		return NULL
+		return NULL, nil
 	}
 	if ix != DKIX_EMPTY && !value.IsNULL() {
-		return value
+		return value, globals
 	}
 
 	/* namespace 2: builtins */
-	_Py_dict_lookup_threadsafe(ts, builtins, key, hash, &value)
-	return value
+	ix = _Py_dict_lookup_threadsafe(ts, builtins, key, hash, &value)
+	if ix != DKIX_EMPTY && !value.IsNULL() {
+		return value, builtins
+	}
+	return value, nil
 }
 
 // dictGetStr returns the value of the exact str key in mp, or NULL when it
@@ -1822,6 +1884,32 @@ func delitemif_lock_held(ts *ThreadState, op, key Value,
 func _PyDict_DelItemIf(ts *ThreadState, op, key Value,
 	predicate func(ts *ThreadState, value Value, arg any) int, arg any) int {
 	return delitemif_lock_held(ts, op, key, predicate, arg)
+}
+
+// _PyDict_ReplaceItemIf replaces key's value with replacement only when
+// it still is expected, without looking the key up a second time: identity
+// is the test, so equality cannot run Python code. It returns 1 when it
+// replaced, 0 when the key is missing or has another value, and -1 on error.
+func _PyDict_ReplaceItemIf(ts *ThreadState, op, key, expected, replacement Value) int {
+	hash := PyObject_Hash(ts, key)
+	if hash == -1 {
+		return -1
+	}
+	mp := asDict(op)
+	var current Value
+	ix := _Py_dict_lookup(ts, mp, key, hash, &current)
+	if ix == DKIX_ERROR {
+		return -1
+	}
+	if !Is(current, expected) {
+		return 0
+	}
+	if DK_IS_UNICODE(mp.maKeys) {
+		DK_UNICODE_ENTRIES(mp.maKeys)[ix].meValue = replacement
+	} else {
+		DK_ENTRIES(mp.maKeys)[ix].meValue = replacement
+	}
+	return 1
 }
 
 func clear_lock_held(op Value) {
@@ -4580,6 +4668,23 @@ func _PyDict_SetItem_LockHeld(ts *ThreadState, dict *DictObject, name, value Val
 	} else {
 		return setitem_lock_held(ts, dict, name, value)
 	}
+}
+
+// _PyObject_TryGetInstanceAttribute reads the instance attribute name of
+// obj without callbacks or dictionary allocation. It returns false when
+// obj's attributes are not in shape storage; otherwise attr is the value,
+// or NULL when the instance does not have the attribute.
+func _PyObject_TryGetInstanceAttribute(obj Value, name *StrObject, attr *Value) bool {
+	ext, ok := instanceShapeStorage(obj)
+	if !ok {
+		return false
+	}
+	*attr = NULL
+	value, found := shapeLookup(ext, name)
+	if found {
+		*attr = value
+	}
+	return true
 }
 
 // _PyObject_IsInstanceDictEmpty reports whether obj has no instance

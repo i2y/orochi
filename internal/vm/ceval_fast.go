@@ -852,7 +852,7 @@ eval:
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == smallIntObject {
-									if ep.meKey.N == key.N {
+									if ep.meKey.N == key.N && !PyLazyImport_CheckExact(value) {
 										ep.meValue = value
 										pc++
 										continue eval
@@ -876,7 +876,7 @@ eval:
 							ix := int(indices[i])
 							if ix >= 0 {
 								ep := &ents[ix]
-								if ep.meKey.O == key.O {
+								if ep.meKey.O == key.O && !PyLazyImport_CheckExact(value) {
 									ep.meValue = value
 									pc++
 									continue eval
@@ -890,7 +890,7 @@ eval:
 									for k < n && es.data[k] == ks.data[k] {
 										k++
 									}
-									if k == n {
+									if k == n && !PyLazyImport_CheckExact(value) {
 										ep.meValue = value
 										pc++
 										continue eval
@@ -1421,7 +1421,7 @@ eval:
 			ns := frame.fLocals
 			if PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
-				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 						entry.meValue = value
 						pc++
@@ -1462,7 +1462,7 @@ eval:
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
-			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 					entry.meValue = value
 					pc++
@@ -2143,7 +2143,7 @@ eval:
 							if l := tp.layout; l.dictOffset != 0 {
 								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-										if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() {
+										if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() && !PyLazyImport_CheckExact(value) {
 											ep.meValue = value
 											stored = true
 										}

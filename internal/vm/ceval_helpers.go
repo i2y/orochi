@@ -1070,30 +1070,155 @@ func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, froml
 		PyErr_SetString(ts, PyExc_ImportError, "__import__ not found")
 		return NULL
 	}
+	// orochi: the fast path of _PyEval_ImportNameWithImport, for the
+	// default __import__, here, where it saves a call that passes seven
+	// values.
+	if _PyImport_IsDefaultImportFunc(ts.interp, importFunc) {
+		locals := frame.fLocals
+		if locals.IsNULL() {
+			locals = Py_None
+		}
+		ilevel := PyLong_AsInt(ts, level)
+		if ilevel == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		return PyImport_ImportModuleLevelObject(ts, name, frame.fGlobals.value(), locals, fromlist, ilevel)
+	}
+	return _PyEval_ImportNameWithImport(ts, importFunc,
+		frame.fGlobals.value(), frame.fLocals, name, fromlist, level)
+}
 
-	locals := frame.fLocals
+// _PyEval_ImportNameWithImport calls importFunc as __import__, with the
+// direct C implementation when it is the default one.
+func _PyEval_ImportNameWithImport(ts *ThreadState, importFunc, globals, locals,
+	name, fromlist, level Value) Value {
 	if locals.IsNULL() {
 		locals = Py_None
 	}
 
 	/* Fast path for not overloaded __import__. */
-	// orochi: _PyImport_IsDefaultImportFunc of Python/import.c inlined
-	// (import.go does not have it yet).
-	if Is(importFunc, ts.interp.importFunc) {
+	if _PyImport_IsDefaultImportFunc(ts.interp, importFunc) {
 		ilevel := PyLong_AsInt(ts, level)
 		if ilevel == -1 && PyErr_Occurred(ts) != nil {
 			return NULL
 		}
 		return PyImport_ImportModuleLevelObject(ts,
 			name,
-			frame.fGlobals.value(),
+			globals,
 			locals,
 			fromlist,
 			ilevel)
 	}
 
-	args := []Value{name, frame.fGlobals.value(), locals, fromlist, level}
-	res := vectorcallStack(ts, importFunc, args, nil)
+	args := []Value{name, globals, locals, fromlist, level}
+	return vectorcallStack(ts, importFunc, args, nil)
+}
+
+// check_lazy_import_compatibility reports whether the module __lazy_modules__
+// of globals forces the import of name to be lazy.
+func check_lazy_import_compatibility(ts *ThreadState, globals *DictObject,
+	name, level Value) int {
+	// Check if this module should be imported lazily due to
+	// the compatibility mode support via __lazy_modules__.
+	var lazyModules, absName Value
+	res := -1
+
+	if globals != nil &&
+		PyMapping_GetOptionalItem(ts, globals.value(), _Py_ID.__lazy_modules__.value(), &lazyModules) < 0 {
+		return -1
+	}
+	if lazyModules.IsNULL() {
+		return 0
+	}
+
+	ilevel := PyLong_AsInt(ts, level)
+	if ilevel == -1 && PyErr_Occurred(ts) != nil {
+		goto error
+	}
+
+	absName = _PyImport_GetAbsName(ts, name, globals.value(), ilevel)
+	if absName.IsNULL() {
+		goto error
+	}
+
+	res = PySequence_Contains(ts, lazyModules, absName)
+error:
+	return res
+}
+
+// is_lazy_import_module_level reports whether the current frame executes at
+// module level.
+func is_lazy_import_module_level(ts *ThreadState) bool {
+	frame := _PyEval_GetFrame(ts)
+	return frame != nil && frame.fGlobals != nil && Is(frame.fLocals, frame.fGlobals.value())
+}
+
+// _PyEval_LazyImportName is IMPORT_NAME when the import may be lazy: the
+// global policy, __lazy_modules__ and the lazy bit of the oparg decide, and
+// the import goes through builtins' __lazy_import__.
+func _PyEval_LazyImportName(ts *ThreadState, frame *_PyInterpreterFrame,
+	name, fromlist, level Value, lazy int) Value {
+	builtins := frame.fBuiltins.value()
+	globals := frame.fGlobals.value()
+	locals := frame.fLocals
+
+	res := NULL
+	var lazyImportFunc Value
+
+	// Check if global policy overrides the local syntax
+	switch PyImport_GetLazyImportsMode(ts) {
+	case PyImport_LAZY_ALL:
+		if lazy == 0 {
+			if is_lazy_import_module_level(ts) {
+				lazy = 1
+			}
+		}
+	case PyImport_LAZY_NORMAL:
+	}
+
+	if lazy == 0 {
+		// See if __lazy_modules__ forces this to be lazy.
+		// __lazy_modules__ only applies at module level; exec() inside
+		// functions or classes should remain eager.
+		if is_lazy_import_module_level(ts) {
+			lazy = check_lazy_import_compatibility(ts, frame.fGlobals, name, level)
+			if lazy < 0 {
+				return NULL
+			}
+		}
+	}
+
+	if lazy == 0 {
+		// Not a lazy import or lazy imports are disabled, fallback to the
+		// regular import.
+		return _PyEval_ImportName(ts, frame, name, fromlist, level)
+	}
+
+	if PyMapping_GetOptionalItem(ts, builtins, _Py_ID.__lazy_import__.value(), &lazyImportFunc) < 0 {
+		goto error
+	}
+	if lazyImportFunc.IsNULL() {
+		PyErr_SetString(ts, PyExc_ImportError, "__lazy_import__ not found")
+		goto error
+	}
+
+	if locals.IsNULL() {
+		locals = Py_None
+	}
+
+	if _PyImport_IsDefaultLazyImportFunc(ts.interp, lazyImportFunc) {
+		ilevel := PyLong_AsInt(ts, level)
+		if ilevel == -1 && PyErr_Occurred(ts) != nil {
+			goto error
+		}
+
+		res = _PyImport_LazyImportModuleLevelObject(
+			ts, name, builtins, globals, locals, fromlist, ilevel)
+		goto error
+	}
+
+	res = vectorcallStack(ts, lazyImportFunc, []Value{name, globals, locals, fromlist, level}, nil)
+error:
 	return res
 }
 
@@ -1471,23 +1596,27 @@ func _PyEval_GetAwaitable(ts *ThreadState, iterable Value, oparg int) Value {
 // builtins of frame.
 func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObject) Value {
 	var value Value
+	var namespace Value
 	if frame.fLocals.IsNULL() {
 		PyErr_SetString(ts, PyExc_SystemError,
 			"no locals found")
 		return NULL
 	}
+	namespace = frame.fLocals
 	if PyMapping_GetOptionalItem(ts, frame.fLocals, name.value(), &value) < 0 {
 		return NULL
 	}
 	if !value.IsNULL() {
-		return value
+		goto found
 	}
+	namespace = frame.fGlobals.value()
 	if PyDict_GetItemRef(ts, frame.fGlobals.value(), name.value(), &value) < 0 {
 		return NULL
 	}
 	if !value.IsNULL() {
-		return value
+		goto found
 	}
+	namespace = frame.fBuiltins.value()
 	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), name.value(), &value) < 0 {
 		return NULL
 	}
@@ -1495,6 +1624,11 @@ func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObje
 		_PyEval_FormatExcCheckArg(
 			ts, PyExc_NameError,
 			NAME_ERROR_MSG, name.value())
+		return NULL
+	}
+found:
+	if PyLazyImport_CheckExact(value) {
+		value = _PyLazyImport_Reify(ts, value, name.value(), namespace)
 	}
 	return value
 }

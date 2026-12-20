@@ -802,6 +802,39 @@ func _imp_source_hash_impl(ts *ThreadState, module Value, key int64, source *Py_
 	return PyBytes_FromStringAndSize(string(hash[:]))
 }
 
+/*[clinic input]
+_imp._set_lazy_attributes
+
+    modobj: object
+    name: unicode
+    /
+[clinic start generated code]*/
+
+func _imp__set_lazy_attributes(ts *ThreadState, module Value, args []Value) Value {
+	nargs := len(args)
+	if !_PyArg_CheckPositional(ts, "_set_lazy_attributes", nargs, 2, 2) {
+		return NULL
+	}
+	if !PyUnicode_Check(args[1]) {
+		PyErr_SetString(ts, PyExc_TypeError, "name must be a str")
+		return NULL
+	}
+	return _imp__set_lazy_attributes_impl(ts, module, args[0], args[1])
+}
+
+// _imp__set_lazy_attributes_impl removes the resolved module name from
+// sys.lazy_modules.
+func _imp__set_lazy_attributes_impl(ts *ThreadState, module, modobj, name Value) Value {
+	interp := ts.interp
+	if _PyImport_DiscardLazyModule(ts, interp, name) < 0 {
+		return NULL
+	}
+	if _PyImport_ClearLazySubmodule(ts, name, 0) < 0 {
+		return NULL
+	}
+	return Py_None
+}
+
 // doc_imp is the doc of the _imp module.
 const doc_imp = "(Extremely) low-level import machinery bits as used by importlib."
 
@@ -843,6 +876,9 @@ var imp_methods = []PyMethodDef{
 		MlDoc: _imp__fix_co_filename__doc__},
 	{MlName: "source_hash", MlMeth: methFastcallKw(_imp_source_hash), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _imp_source_hash__doc__},
+	{MlName: "_set_lazy_attributes", MlMeth: methFastcall(_imp__set_lazy_attributes), MlFlags: METH_FASTCALL,
+		MlDoc: "_set_lazy_attributes($module, modobj, name, /)\n--\n\n" +
+			"Remove the resolved module name from sys.lazy_modules."},
 }
 
 // imp_module_exec adds check_hash_based_pycs and pyc_magic_number_token

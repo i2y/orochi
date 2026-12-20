@@ -1,4 +1,4 @@
-// Translates Modules/_typesmodule.c of CPython 3.14.6: the built-in module
+// Translates Modules/_typesmodule.c of CPython 3.15.3: the built-in module
 // _types, which Lib/types.py imports its names from.
 //
 // orochi: how this differs from CPython:
@@ -29,6 +29,7 @@ func types_exec(ts *ThreadState, m Value) int {
 		{"CodeType", &PyCode_Type},
 		{"CoroutineType", &PyCoro_Type},
 		{"EllipsisType", &PyEllipsis_Type},
+		{"FrameLocalsProxyType", &PyFrameLocalsProxy_Type},
 		{"FrameType", &PyFrame_Type},
 		{"FunctionType", &PyFunction_Type},
 		{"GeneratorType", &PyGen_Type},
@@ -36,6 +37,7 @@ func types_exec(ts *ThreadState, m Value) int {
 		{"GetSetDescriptorType", &PyGetSetDescr_Type},
 		// LambdaType is the same as FunctionType
 		{"LambdaType", &PyFunction_Type},
+		{"LazyImportType", &PyLazyImport_Type},
 		{"MappingProxyType", &PyDictProxy_Type},
 		{"MemberDescriptorType", &PyMemberDescr_Type},
 		{"MethodDescriptorType", &PyMethodDescr_Type},

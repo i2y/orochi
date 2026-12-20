@@ -182,6 +182,12 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 			}
 			if found {
 				if !Is(ep.meValue, value) {
+					if PyLazyImport_CheckExact(value) {
+						// insertdict writes it: the replacement of an
+						// existing entry by a lazy import object can
+						// invalidate the dict's inline caches.
+						return false
+					}
 					ep.meValue = value
 				}
 				return true

@@ -185,6 +185,36 @@ type _import_state struct {
 		// initial one.
 		headerPrinted bool
 	}
+	// lazyImportFunc is the builtins' __lazy_import__ (CPython's
+	// interp->imports.lazy_import_func).
+	lazyImportFunc Value
+
+	// lazyImportsMode is PyImport_LAZY_NORMAL or PyImport_LAZY_ALL
+	// (interp->imports.lazy_imports_mode), or 0 before the mode is set.
+	lazyImportsMode atomic.Int32
+
+	// lazyImportsFilter is the filter sys.set_lazy_imports_filter installs,
+	// or NULL (interp->imports.lazy_imports_filter).
+	lazyImportsFilter Value
+
+	// lazyModules is sys.lazy_modules, a set used for debugging and
+	// introspection only, or NULL before sys module initialization.
+	lazyModules Value
+
+	// lazyPendingSubmodules maps a package name to the dict of its pending
+	// lazy children (interp->imports.lazy_pending_submodules), or nil.
+	lazyPendingSubmodules *DictObject
+
+	// hasLazySubmodules is set once a plain dotted lazy import takes the
+	// pending-submodule path (interp->imports.has_lazy_submodules).
+	hasLazySubmodules atomic.Int32
+
+	// lazyFindAndLoad caches whether the frozen importlib bootstrap
+	// provides _find_and_load_lazy_submodule: 0 unknown, 1 yes, 2 no.
+	// The embedded standard library can predate PEP 810; the lookup then
+	// falls back to plain _find_and_load.
+	lazyFindAndLoad atomic.Int32
+
 	// frozenCode holds the code objects of the frozen modules compiled in
 	// the interpreter, by frozen id (see unmarshal_frozen_code).
 	frozenCode   map[string]Value
@@ -194,6 +224,13 @@ type _import_state struct {
 // importsOf returns the import state of interp: CPython's interp->imports.
 func importsOf(interp *Interpreter) *_import_state {
 	return &interp.imports
+}
+
+// hasLazyWork reports whether any lazy import bookkeeping exists: the
+// cleanup after a module load has nothing to do in the common case.
+func (st *_import_state) hasLazyWork() bool {
+	return !st.lazyModules.IsNULL() && PySet_GET_SIZE(st.lazyModules) != 0 ||
+		st.lazyPendingSubmodules != nil && st.lazyPendingSubmodules.maUsed != 0
 }
 
 // _IMPORT_TIME_HEADER prints the header of the timings of -X importtime,
@@ -242,6 +279,28 @@ func _PyImport_GetModules(interp *Interpreter) Value {
 		return NULL
 	}
 	return interp.modules.value()
+}
+
+// _PyImport_InitLazyModules makes the interpreter's lazy-module containers
+// and returns sys.lazy_modules.
+func _PyImport_InitLazyModules(interp *Interpreter) Value {
+	importsOf(interp).lazyPendingSubmodules = newDict()
+	importsOf(interp).lazyModules = PySet_New(nil, NULL)
+	return importsOf(interp).lazyModules
+}
+
+// _PyImport_ClearLazyModules clears the interpreter's lazy-module containers.
+func _PyImport_ClearLazyModules(interp *Interpreter) {
+	importsOf(interp).lazyModules = NULL
+	importsOf(interp).lazyPendingSubmodules = nil
+}
+
+// _PyImport_DiscardLazyModule removes name from sys.lazy_modules.
+func _PyImport_DiscardLazyModule(ts *ThreadState, interp *Interpreter, name Value) int {
+	if importsOf(interp).lazyModules.IsNULL() {
+		return 0
+	}
+	return PySet_Discard(ts, importsOf(interp).lazyModules, name)
 }
 
 // _PyImport_GetModulesRef returns sys.modules, or None before the
@@ -352,7 +411,7 @@ done:
 			import_level*2, PyUnicode_AsUTF8(asStr(name)))
 	}
 
-	return 0
+	return rc
 }
 
 // PyImport_GetModule returns sys.modules[name] once it is initialized, or
@@ -2108,6 +2167,12 @@ func _PyImport_IsDefaultImportFunc(interp *Interpreter, fn Value) bool {
 	return Is(fn, interp.importFunc)
 }
 
+// _PyImport_IsDefaultLazyImportFunc reports whether fn is the builtins'
+// __lazy_import__ that the interpreter started with.
+func _PyImport_IsDefaultLazyImportFunc(interp *Interpreter, fn Value) bool {
+	return Is(fn, importsOf(interp).lazyImportFunc)
+}
+
 /* Import a module, either built-in, frozen, or external, and return
    its module object WITH INCREMENTED REFERENCE COUNT */
 
@@ -2336,8 +2401,11 @@ no_parent_error:
 	return NULL
 }
 
-// import_find_and_load imports the module abs_name with importlib.
-func import_find_and_load(ts *ThreadState, abs_name Value) Value {
+// import_find_and_load_with_name imports the module abs_name through the
+// importlib method findAndLoad. notFound is the sentinel the method returns
+// when it does not find the module (used by CPython's DTrace probe, which
+// orochi does not have).
+func import_find_and_load_with_name(ts *ThreadState, abs_name, findAndLoadName, notFound Value) Value {
 	var mod Value
 	interp := ts.interp
 	import_time := _PyInterpreterState_GetConfig(interp).ImportTime
@@ -2345,29 +2413,6 @@ func import_find_and_load(ts *ThreadState, abs_name Value) Value {
 
 	var t1 time.Time
 	accumulated_copy := find_and_load.accumulated
-
-	var sys_path, sys_meta_path, sys_path_hooks Value
-	if _PySys_GetOptionalAttrString(ts, "path", &sys_path) < 0 {
-		return NULL
-	}
-	if _PySys_GetOptionalAttrString(ts, "meta_path", &sys_meta_path) < 0 {
-		return NULL
-	}
-	if _PySys_GetOptionalAttrString(ts, "path_hooks", &sys_path_hooks) < 0 {
-		return NULL
-	}
-	orNone := func(v Value) Value {
-		if v.IsNULL() {
-			return Py_None
-		}
-		return v
-	}
-	if _PySys_Audit(ts, "import",
-		abs_name, Py_None, orNone(sys_path),
-		orNone(sys_meta_path),
-		orNone(sys_path_hooks)) < 0 {
-		return NULL
-	}
 
 	if interp.importlib.IsNULL() {
 		// orochi: C's call of the method of NULL below raises
@@ -2392,8 +2437,21 @@ func import_find_and_load(ts *ThreadState, abs_name Value) Value {
 		find_and_load.accumulated = 0
 	}
 
-	mod = PyObject_CallMethodObjArgs(ts, interp.importlib, _Py_ID._find_and_load.value(),
+	mod = PyObject_CallMethodObjArgs(ts, interp.importlib, findAndLoadName,
 		abs_name, interp.importFunc)
+
+	if !mod.IsNULL() && !Is(mod, Py_None) && PyErr_Occurred(ts) == nil &&
+		importsOf(interp).hasLazyWork() {
+		// importlib._bootstrap._find_and_load_unlocked of 3.15 ends with
+		// _imp._set_lazy_attributes(module, name); the frozen bootstrap
+		// here predates PEP 810, so the runtime does it. Nothing is
+		// registered in the common case, which hasLazyWork tests with two
+		// loads.
+		if _PyImport_DiscardLazyModule(ts, ts.interp, abs_name) < 0 ||
+			_PyImport_ClearLazySubmodule(ts, abs_name, 0) < 0 {
+			mod = NULL
+		}
+	}
 
 	if import_time != 0 {
 		cum := time.Since(t1)
@@ -2408,6 +2466,66 @@ func import_find_and_load(ts *ThreadState, abs_name Value) Value {
 	}
 
 	return mod
+}
+
+// import_find_and_load imports the module abs_name with importlib.
+func import_find_and_load(ts *ThreadState, abs_name Value) Value {
+	return import_find_and_load_with_name(ts, abs_name, _Py_ID._find_and_load.value(), NULL)
+}
+
+// import_lazy_find_and_load imports the module abs_name with importlib's
+// _find_and_load_lazy_submodule, which returns None instead of raising
+// when the module is missing. A bootstrap predating PEP 810 does not have
+// it; the plain _find_and_load is used then, which raises instead.
+func import_lazy_find_and_load(ts *ThreadState, abs_name Value) Value {
+	interp := ts.interp
+	cached := importsOf(interp).lazyFindAndLoad.Load()
+	if cached == 0 {
+		cached = 2
+		if !interp.importlib.IsNULL() &&
+			PyObject_HasAttrWithError(ts, interp.importlib, _Py_ID._find_and_load_lazy_submodule.value()) == 1 {
+			cached = 1
+		}
+		if PyErr_Occurred(ts) != nil {
+			PyErr_Clear(ts)
+		}
+		importsOf(interp).lazyFindAndLoad.Store(cached)
+	}
+	name := _Py_ID._find_and_load_lazy_submodule.value()
+	if cached != 2 {
+		return import_find_and_load_with_name(ts, abs_name, name, Py_None)
+	}
+	mod := import_find_and_load_with_name(ts, abs_name, _Py_ID._find_and_load.value(), Py_None)
+	if !mod.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_ModuleNotFoundError) {
+		return mod
+	}
+	// _find_and_load_lazy_submodule returns None where _find_and_load
+	// raises ModuleNotFoundError for the module itself: its parent is not
+	// a package or no finder provides it. Emulate the soft failure, but
+	// only for exactly that module; a ModuleNotFoundError raised while
+	// executing an existing module keeps propagating.
+	exc := PyErr_GetRaisedException(ts)
+	var excName Value
+	rc := PyObject_GetOptionalAttr(ts, exc, _Py_ID.name.value(), &excName)
+	if rc > 0 && PyUnicode_Check(excName) &&
+		PyUnicode_Compare(ts, excName, abs_name) == 0 {
+		return Py_None
+	}
+	PyErr_SetRaisedException(ts, exc)
+	return NULL
+}
+
+// _PyImport_GetAbsName resolves name against globals when level is not 0,
+// and rejects the empty absolute name.
+func _PyImport_GetAbsName(ts *ThreadState, name, globals Value, level int) Value {
+	if level > 0 {
+		return resolve_name(ts, name, globals, level)
+	}
+	if PyUnicode_GET_LENGTH(asStr(name)) == 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "Empty module name")
+		return NULL
+	}
+	return name
 }
 
 // import_time_us returns d in microseconds, rounded up:
@@ -2445,17 +2563,9 @@ func PyImport_ImportModuleLevelObject(ts *ThreadState, name, globals, locals, fr
 		goto error
 	}
 
-	if level > 0 {
-		abs_name = resolve_name(ts, name, globals, level)
-		if abs_name.IsNULL() {
-			goto error
-		}
-	} else { /* level == 0 */
-		if PyUnicode_GET_LENGTH(asStr(name)) == 0 {
-			PyErr_SetString(ts, PyExc_ValueError, "Empty module name")
-			goto error
-		}
-		abs_name = name
+	abs_name = _PyImport_GetAbsName(ts, name, globals, level)
+	if abs_name.IsNULL() {
+		goto error
 	}
 
 	mod = import_get_module(ts, abs_name)
@@ -2464,7 +2574,8 @@ func PyImport_ImportModuleLevelObject(ts *ThreadState, name, globals, locals, fr
 	}
 
 	if !mod.IsNULL() && !Is(mod, Py_None) {
-		if import_ensure_initialized(ts, ts.interp, mod, abs_name) < 0 {
+		initializing := import_ensure_initialized(ts, ts.interp, mod, abs_name)
+		if initializing < 0 {
 			goto error
 		}
 		/* Verify the module is still in sys.modules. Another thread may have
@@ -2482,6 +2593,10 @@ func PyImport_ImportModuleLevelObject(ts *ThreadState, name, globals, locals, fr
 			if mod.IsNULL() {
 				goto error
 			}
+		} else if initializing == 0 &&
+			importsOf(interp).hasLazySubmodules.Load() != 0 &&
+			_PyImport_ClearLazySubmodule(ts, abs_name, 1) < 0 {
+			goto error
 		}
 	} else {
 		mod = import_find_and_load(ts, abs_name)
@@ -2552,6 +2667,453 @@ error:
 		remove_importlib_frames(ts)
 	}
 	return final_mod
+}
+
+// lazy_modules_add adds name to sys.lazy_modules, unless the module is
+// already imported and fully initialized. When existingModP is not nil it
+// receives the already imported object (or NULL), for register_lazy_on_parent.
+func lazy_modules_add(ts *ThreadState, name Value, existingModP *Value) int {
+	mod := import_get_module(ts, name)
+	if mod.IsNULL() && PyErr_Occurred(ts) != nil {
+		return -1
+	}
+	loaded := !mod.IsNULL() && !Is(mod, Py_None)
+	if loaded && PyModule_Check(mod) {
+		var spec Value
+		if PyDict_GetItemRef(ts, _PyModule_GetDict(mod).value(), _Py_ID.__spec__.value(), &spec) < 0 {
+			return -1
+		}
+		loaded = spec.IsNULL() || Is(spec, Py_None)
+		if !loaded {
+			// Read the usual flag without callbacks or dictionary allocation.
+			// Unsupported spec representations stay conservatively tracked.
+			var initializing Value
+			if _PyObject_TryGetInstanceAttribute(spec, _Py_ID._initializing, &initializing) {
+				loaded = initializing.IsNULL() || Is(initializing, Py_False)
+			}
+		}
+	}
+	if existingModP != nil {
+		*existingModP = mod
+	}
+	if loaded || importsOf(ts.interp).lazyModules.IsNULL() {
+		return 0
+	}
+	return PySet_Add(ts, importsOf(ts.interp).lazyModules, name)
+}
+
+// ensure_lazy_pending_submodules ensures a dict of pending submodule names
+// exists for parent.
+func ensure_lazy_pending_submodules(ts *ThreadState, lazyModules *DictObject, parent Value) Value {
+	var lazySubmodules Value
+	err := _PyDict_GetItemRef_Unicode_LockHeld(ts, lazyModules, parent, &lazySubmodules)
+	if err == 0 {
+		lazySubmodules = PyDict_New()
+		if !lazySubmodules.IsNULL() &&
+			_PyDict_SetItem_LockHeld(ts, lazyModules, parent, lazySubmodules) < 0 {
+			lazySubmodules = NULL
+		}
+	}
+	return lazySubmodules
+}
+
+// register_lazy_on_parent records all parent-child relationships in
+// lazyPendingSubmodules for a lazily imported module name. When a parent
+// module's attribute is accessed, module_getattro checks the relationships
+// and triggers the import.
+func register_lazy_on_parent(ts *ThreadState, name, source Value) int {
+	pending := importsOf(ts.interp).lazyPendingSubmodules
+	// Finalizers can still run after finalize_modules() cleared the dict.
+	if pending == nil {
+		return 0
+	}
+	nameStr := asStr(name)
+	end := PyUnicode_GET_LENGTH(nameStr)
+	for {
+		dot := PyUnicode_FindChar(nameStr, '.', 0, end, -1)
+		if dot < 0 {
+			return 0
+		}
+		parent := PyUnicode_Substring(nameStr, 0, dot)
+		if parent == nil {
+			return -1
+		}
+		child := PyUnicode_Substring(nameStr, dot+1, end)
+		if child == nil {
+			return -1
+		}
+
+		submodules := ensure_lazy_pending_submodules(ts, pending, parent.value())
+		fullname := PyUnicode_Substring(nameStr, 0, end)
+		var cached Value
+		if fullname != nil {
+			cached = import_get_module(ts, fullname.value())
+		}
+		value := source
+		if !cached.IsNULL() && !Is(cached, Py_None) {
+			value = Py_None
+		}
+		err := -1
+		if !submodules.IsNULL() && PyErr_Occurred(ts) == nil {
+			if Is(source, Py_None) {
+				err = PyDict_SetDefaultRef(ts, submodules, child.value(), value, nil)
+			} else {
+				err = PyDict_SetItem(ts, submodules, child.value(), value)
+			}
+		}
+		if err < 0 {
+			return -1
+		}
+		end = dot
+	}
+}
+
+// register_from_lazy_on_parent registers the submodule of a lazy
+// from-import, unless it is already an attribute of its imported module.
+func register_from_lazy_on_parent(ts *ThreadState, existingModule, absName, from Value) int {
+	// IMPORT_FROM returns stored attributes directly. Their imports are
+	// already resolved or tracked by their own placeholders, so skip the alias.
+	rc := 0
+	if !existingModule.IsNULL() && PyModule_Check(existingModule) {
+		rc = PyDict_Contains(ts, _PyModule_GetDict(existingModule).value(), from)
+		if rc != 0 {
+			if rc < 0 {
+				return -1
+			}
+			return 0
+		}
+	}
+
+	fromname := PyUnicode_FromFormat(ts, "%U.%U", absName, from)
+	if fromname.IsNULL() {
+		return -1
+	}
+	rc = lazy_modules_add(ts, fromname, nil)
+	if rc == 0 {
+		rc = register_lazy_on_parent(ts, fromname, Py_None)
+	}
+	return rc
+}
+
+// _PyImport_ClearLazySubmodule releases completed declarations, retaining
+// names while their parent may fail. Cached eager imports also restore a
+// child removed after failed validation.
+func _PyImport_ClearLazySubmodule(ts *ThreadState, name Value, bind int) int {
+	lazyPending := importsOf(ts.interp).lazyPendingSubmodules
+	if lazyPending == nil || PyDict_GET_SIZE(lazyPending) == 0 {
+		return 0
+	}
+	nameStr := asStr(name)
+	end := PyUnicode_GET_LENGTH(nameStr)
+	dot := PyUnicode_FindChar(nameStr, '.', 0, end, -1)
+	if dot < 0 {
+		return 0
+	}
+	parentObj := PyUnicode_Substring(nameStr, 0, dot)
+	childObj := PyUnicode_Substring(nameStr, dot+1, end)
+	var pending Value
+	rc := -1
+	if parentObj != nil && childObj != nil {
+		parent, child := parentObj.value(), childObj.value()
+		rc = PyDict_GetItemRef(ts, lazyPending.value(), parent, &pending)
+		if rc > 0 {
+			rc = PyDict_Contains(ts, pending, child)
+		}
+		if rc > 0 {
+			loaded := import_get_module(ts, name)
+			var loadedSpec Value
+			loading := 0
+			if loaded.IsNULL() {
+				if PyErr_Occurred(ts) != nil {
+					loading = -1
+				}
+			} else {
+				loading = PyObject_GetOptionalAttr(ts, loaded, _Py_ID.__spec__.value(), &loadedSpec)
+			}
+			if loading > 0 {
+				loading = _PyModuleSpec_IsInitializing(ts, loadedSpec)
+			}
+			if loading != 0 {
+				if PyErr_ExceptionMatches(ts, PyExc_Exception) {
+					PyErr_Clear(ts)
+					loading = 1
+				}
+				if loading < 0 {
+					rc = -1
+				} else {
+					rc = 0
+				}
+				goto done
+			}
+			module := import_get_module(ts, parent)
+			var spec Value
+			initializing := 0
+			if module.IsNULL() {
+				if PyErr_Occurred(ts) != nil {
+					initializing = -1
+				}
+			} else {
+				initializing = PyObject_GetOptionalAttr(ts, module, _Py_ID.__spec__.value(), &spec)
+			}
+			if initializing > 0 {
+				initializing = _PyModuleSpec_IsInitializing(ts, spec)
+			}
+			if bind != 0 && initializing == 0 && !module.IsNULL() &&
+				PyModule_CheckExact(module) && PyDict_Contains(ts, pending, child) > 0 {
+				value := import_get_module(ts, name)
+				if !value.IsNULL() && !Is(value, Py_None) {
+					if PyDict_SetDefaultRef(ts, _PyModule_GetDict(module).value(), child, value, nil) < 0 {
+						initializing = -1
+					} else {
+						initializing = 0
+					}
+				}
+			}
+			if initializing < 0 {
+				rc = -1
+			} else if initializing != 0 {
+				rc = PyDict_SetItem(ts, pending, child, Py_None)
+			} else {
+				rc = PyDict_Pop(ts, pending, child, nil)
+			}
+		}
+	}
+done:
+	if rc < 0 {
+		return -1
+	}
+	return 0
+}
+
+// lazy_submodule_matches is the identity predicate of _PyDict_DelItemIf.
+func lazy_submodule_matches(ts *ThreadState, value Value, expected any) int {
+	if Is(value, expected.(Value)) {
+		return 1
+	}
+	return 0
+}
+
+// _PyImport_TryLoadLazySubmodule loads the pending lazy child attr_name of
+// module, when there is one. It sets recheck_dict when the module dict may
+// have changed; suppress is module_getattro's AttributeError suppression.
+func _PyImport_TryLoadLazySubmodule(ts *ThreadState, module, attrName Value,
+	suppress int, recheckDict *int) Value {
+	*recheckDict = 0
+	modDictValue := _PyModule_GetDict(module).value()
+	var modName Value
+	if PyDict_GetItemRef(ts, modDictValue, _Py_ID.__name__.value(), &modName) <= 0 {
+		return NULL
+	}
+	var mod, pendingSet, source Value
+	if !PyUnicode_Check(modName) {
+		goto done
+	}
+	{
+		lazyPending := importsOf(ts.interp).lazyPendingSubmodules
+		// orochi: an empty dict holds no pending child, and the lookup of
+		// an exact str in it runs no code, its hash being pure: C's lookup
+		// finds nothing there, as this exit does. A str subclass may hash
+		// with code of its own, which the lookup runs as C's does.
+		if lazyPending == nil ||
+			lazyPending.maUsed == 0 && PyUnicode_CheckExact(modName) ||
+			PyDict_GetItemRef(ts, lazyPending.value(), modName, &pendingSet) <= 0 {
+			goto done
+		}
+	}
+
+	*recheckDict = 1
+	if PyDict_GetItemRef(ts, pendingSet, attrName, &source) <= 0 {
+		goto done
+	}
+	{
+		fullName := PyUnicode_FromFormat(ts, "%U.%U", modName, attrName)
+		if fullName.IsNULL() {
+			goto done
+		}
+		// Match eager from-imports: accept a partial module in an import cycle.
+		if !Is(source, Py_None) && suppress == 0 &&
+			(_PyLazyImport_IsActive(source) != 0 ||
+				PyDict_Contains(ts, modDictValue, _Py_ID.__getattr__.value()) == 0) {
+			mod = _PyLazyImport_LoadChild(ts, source, fullName)
+		} else {
+			mod = PyImport_GetModule(ts, fullName)
+			if (mod.IsNULL() && PyErr_Occurred(ts) == nil) || Is(mod, Py_None) {
+				mod = import_lazy_find_and_load(ts, fullName)
+			}
+		}
+		if mod.IsNULL() {
+			exc := PyErr_GetRaisedException(ts)
+			loaded := import_get_module(ts, fullName)
+			if !loaded.IsNULL() && !Is(loaded, Py_None) {
+				_PyDict_DelItemIf(ts, modDictValue, attrName, lazy_submodule_matches, loaded)
+				PyDict_SetDefaultRef(ts, pendingSet, attrName, source, nil)
+			}
+			PyErr_SetRaisedException(ts, exc)
+			remove_importlib_frames(ts)
+		} else {
+			// Keep missing children pending: a finder may provide them later.
+			var spec Value
+			rc := 0
+			if !Is(mod, Py_None) {
+				rc = PyObject_GetOptionalAttr(ts, mod, _Py_ID.__spec__.value(), &spec)
+			}
+			initializing := rc
+			if rc > 0 {
+				initializing = _PyModuleSpec_IsInitializing(ts, spec)
+			}
+			if initializing < 0 && PyErr_ExceptionMatches(ts, PyExc_Exception) {
+				PyErr_Clear(ts)
+				initializing = 0
+			}
+			if Is(mod, Py_None) || initializing < 0 ||
+				(initializing == 0 &&
+					(PyDict_SetItem(ts, modDictValue, attrName, mod) < 0 ||
+						PyDict_Pop(ts, pendingSet, attrName, nil) < 0)) {
+				mod = NULL
+			}
+		}
+	}
+
+done:
+	return mod
+}
+
+// _PyImport_LazyImportModuleLevelObject is the lazy form of
+// PyImport_ImportModuleLevelObject: it returns a placeholder, after the
+// module-level, filter and fromlist checks, and registers its pending
+// submodules.
+func _PyImport_LazyImportModuleLevelObject(ts *ThreadState,
+	name, builtins, globals, locals, fromlist Value, level int) Value {
+	if !PyUnicode_Check(name) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"module name must be a string, got %T", name)
+		return NULL
+	}
+	if level < 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "level must be >= 0")
+		return NULL
+	}
+
+	absName := _PyImport_GetAbsName(ts, name, globals, level)
+	if absName.IsNULL() {
+		return NULL
+	}
+
+	frame := _PyEval_GetFrame(ts)
+	if frame == nil || !Is(frame.fLocals, frame.fGlobals.value()) {
+		PyErr_SetString(ts, PyExc_SyntaxError,
+			"'lazy import' is only allowed at module level")
+		return NULL
+	}
+
+	res := NULL
+	var existingModule Value
+	if !fromlist.IsNULL() && PyUnicode_Check(fromlist) {
+		fromlist = PyTuple_Pack(fromlist)
+	} else if fromlist.IsNULL() {
+		fromlist = Py_None
+	}
+
+	// Check if the filter disables the lazy import.
+	filter := PyImport_GetLazyImportsFilter(ts)
+	if !filter.IsNULL() {
+		var modname Value
+		if PyDict_GetItemRef(ts, globals, _Py_ID.__name__.value(), &modname) < 0 {
+			goto done
+		}
+		if modname.IsNULL() {
+			modname = Py_None
+		}
+		decision := vectorcallStack(ts, filter, []Value{modname, absName, fromlist}, nil)
+		if decision.IsNULL() {
+			goto done
+		}
+		isTrue := PyObject_IsTrue(ts, decision)
+		if isTrue < 0 {
+			goto done
+		}
+		if isTrue == 0 {
+			res = PyImport_ImportModuleLevelObject(ts,
+				name, globals, locals, fromlist, level)
+			goto done
+		}
+	}
+
+	// Validate the entire fromlist before registering any pending imports.
+	if PyTuple_Check(fromlist) {
+		for i := 0; i < PyTuple_GET_SIZE(asTuple(fromlist)); i++ {
+			item := PyTuple_GET_ITEM(asTuple(fromlist), i)
+			if !PyUnicode_Check(item) {
+				PyErr_Format(ts, PyExc_TypeError,
+					"Item in ``from list'' must be str, not %.200s",
+					Py_TYPE(item).TpName)
+				goto done
+			}
+		}
+	}
+	res = _PyLazyImport_New(ts, frame, builtins, absName, fromlist)
+	if res.IsNULL() {
+		goto done
+	}
+
+	if lazy_modules_add(ts, absName, &existingModule) < 0 {
+		res = NULL
+		goto done
+	}
+
+	if PyTuple_Check(fromlist) && PyTuple_GET_SIZE(asTuple(fromlist)) != 0 {
+		for i := 0; i < PyTuple_GET_SIZE(asTuple(fromlist)); i++ {
+			if register_from_lazy_on_parent(ts, existingModule, absName,
+				PyTuple_GET_ITEM(asTuple(fromlist), i)) < 0 {
+				res = NULL
+				goto done
+			}
+		}
+	} else if register_lazy_on_parent(ts, absName, res) < 0 {
+		res = NULL
+		goto done
+	}
+
+done:
+	return res
+}
+
+const (
+	// PyImport_LAZY_NORMAL respects the lazy keyword and __lazy_modules__.
+	PyImport_LAZY_NORMAL = 0
+	// PyImport_LAZY_ALL makes every import lazy unless forced eager.
+	PyImport_LAZY_ALL = 1
+)
+
+// PyImport_SetLazyImportsFilter installs filter, or clears it for None.
+func PyImport_SetLazyImportsFilter(ts *ThreadState, filter Value) int {
+	if Is(filter, Py_None) {
+		filter = NULL
+	}
+	if !filter.IsNULL() && !PyCallable_Check(filter) {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"filter provided but is not callable")
+		return -1
+	}
+	importsOf(ts.interp).lazyImportsFilter = filter
+	return 0
+}
+
+// PyImport_GetLazyImportsFilter returns the current lazy imports filter,
+// or NULL when none exists.
+func PyImport_GetLazyImportsFilter(ts *ThreadState) Value {
+	return importsOf(ts.interp).lazyImportsFilter
+}
+
+// PyImport_SetLazyImportsMode sets the interpreter's lazy imports mode.
+func PyImport_SetLazyImportsMode(ts *ThreadState, mode int) int {
+	importsOf(ts.interp).lazyImportsMode.Store(int32(mode))
+	return 0
+}
+
+// PyImport_GetLazyImportsMode returns the interpreter's lazy imports mode.
+func PyImport_GetLazyImportsMode(ts *ThreadState) int {
+	return int(importsOf(ts.interp).lazyImportsMode.Load())
 }
 
 // PyImport_ImportModuleLevel is PyImport_ImportModuleLevelObject with the
@@ -2721,6 +3283,10 @@ func _PyImport_ClearCore(interp *Interpreter) {
 	importsOf(interp).modulesByIndex = nil
 	interp.importlib = NULL
 	interp.importFunc = NULL
+	importsOf(interp).lazyImportFunc = NULL
+	importsOf(interp).lazyPendingSubmodules = nil
+	importsOf(interp).lazyModules = NULL
+	importsOf(interp).lazyImportsFilter = NULL
 	// orochi: and the code of the frozen modules (unmarshal_frozen_code).
 	importsOf(interp).frozenCodeMu.Lock()
 	importsOf(interp).frozenCode = nil

@@ -147,6 +147,10 @@ func new_module_notrack(ts *ThreadState, mt *TypeObject) *PyModuleObject {
 	m.mdWeaklist = nil
 	m.mdName = NULL
 	m.mdDict = newDict()
+	// orochi's counterpart of the module_dict_watcher's dict watch
+	// (track_module): a lazy import object stored over an existing entry
+	// of a module dict invalidates the inline caches holding its entries.
+	dictWatchLazy(m.mdDict)
 	return m
 }
 
@@ -814,25 +818,77 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 
 // _Py_module_getattro_impl looks name up on the module m, then calls the
 // module's __getattr__; with suppress it suppresses AttributeError.
+// module_get_resolved_dict_item is PyDict_GetItemRef that resolves a lazy
+// import the item is: a placeholder the caller's thread is resolving reads
+// as a missing key; any other is reified in the dict.
+func module_get_resolved_dict_item(ts *ThreadState, dict, name Value, result *Value) int {
+	rc := PyDict_GetItemRef(ts, dict, name, result)
+	if rc <= 0 || !PyLazyImport_CheckExact(*result) {
+		return rc
+	}
+	if _PyLazyImport_IsResolving(ts, *result) != 0 {
+		*result = NULL
+		return 0
+	}
+	value := _PyLazyImport_Reify(ts, *result, name, dict)
+	*result = value
+	if value.IsNULL() {
+		return -1
+	}
+	return 1
+}
+
 func _Py_module_getattro_impl(ts *ThreadState, m *PyModuleObject, name *StrObject, suppress bool) Value {
 	attr := _PyObject_GenericGetAttrWithDict(ts, valueOf(m), name, nil, suppress)
+	if attr.IsNULL() {
+		if suppress {
+			if PyErr_Occurred(ts) != nil {
+				// pass up non-AttributeError exception
+				return NULL
+			}
+		} else {
+			if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+				// pass up non-AttributeError exception
+				return NULL
+			}
+			PyErr_Clear(ts)
+		}
+		recheckDict := 0
+		suppressInt := 0
+		if suppress {
+			suppressInt = 1
+		}
+		attr = _PyImport_TryLoadLazySubmodule(ts, valueOf(m), name.value(), suppressInt, &recheckDict)
+		if !attr.IsNULL() || PyErr_Occurred(ts) != nil {
+			return attr
+		}
+		// A concurrent load may have bound the child and removed its pending
+		// registration after our initial dictionary lookup.
+		if recheckDict != 0 {
+			if Py_TYPE(valueOf(m)) != &PyModule_Type {
+				if descr := _PyType_Lookup(ts, Py_TYPE(valueOf(m)), name); !descr.IsNULL() {
+					// Preserve the fallback after a descriptor raised.
+					recheckDict = b2i(Py_TYPE(descr).TpDescrGet == nil)
+				}
+			}
+			if recheckDict != 0 &&
+				PyDict_GetItemRef(ts, m.mdDict.value(), name.value(), &attr) < 0 {
+				return NULL
+			}
+		}
+	}
 	if !attr.IsNULL() {
+		if PyLazyImport_CheckExact(attr) {
+			if suppress && _PyLazyImport_IsResolving(ts, attr) != 0 {
+				// Only direct reentry means this attribute is unavailable.
+				return NULL
+			}
+			return _PyLazyImport_Reify(ts, attr, name.value(), m.mdDict.value())
+		}
 		return attr
 	}
-	if suppress {
-		if PyErr_Occurred(ts) != nil {
-			// pass up non-AttributeError exception
-			return NULL
-		}
-	} else {
-		if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-			// pass up non-AttributeError exception
-			return NULL
-		}
-		PyErr_Clear(ts)
-	}
 	var getattr Value
-	if PyDict_GetItemRef(ts, m.mdDict.value(), _Py_ID.__getattr__.value(), &getattr) < 0 {
+	if module_get_resolved_dict_item(ts, m.mdDict.value(), _Py_ID.__getattr__.value(), &getattr) < 0 {
 		return NULL
 	}
 	if !getattr.IsNULL() {

@@ -1,0 +1,570 @@
+package vm
+
+// Differential tests of the lazy import runtime of CPython 3.15.3 (PEP 810)
+// against the reference interpreter. The programs write their modules into
+// a temporary directory and put it first on sys.path, because the embedded
+// standard library is still 3.14's and its importlib._bootstrap does not
+// know _find_and_load_lazy_submodule.
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	cppytest "github.com/i2y/orochi/internal/cpytest"
+)
+
+// lazyModSetup is the common prelude of the lazy import tests: a temporary
+// directory on sys.path with the modules the tests import lazily. Paths
+// never reach the output, so the two runs stay comparable.
+const lazyModSetup = `
+import os, sys, tempfile
+d = tempfile.mkdtemp()
+def w(name, src):
+    p = os.path.join(d, name)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, 'w') as f:
+        f.write(src)
+w('lazmod_a.py', 'print("lazmod_a executing")\nx = 42\ny = "why"\n')
+os.makedirs(os.path.join(d, 'lpkg'), exist_ok=True)
+w('lpkg/__init__.py', 'print("lpkg executing")\n')
+w('lpkg/sub.py', 'print("lpkg.sub executing")\nval = 7\n')
+w('lpkg/deep/__init__.py', 'print("lpkg.deep executing")\n')
+w('lpkg/deep/leaf.py', 'print("lpkg.deep.leaf executing")\nleafval = 9\n')
+w('raisemod.py', 'raise RuntimeError("boom")\n')
+sys.path.insert(0, d)
+`
+
+func TestPy315LazyImportBasic(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import lazmod_a
+print('1:', type(globals()['lazmod_a']).__name__)
+print('2:', 'lazmod_a' in sys.lazy_modules)
+print('3:', 'lazmod_a' in sys.modules)
+print('4:', lazmod_a.x)
+print('5:', type(globals()['lazmod_a']).__name__)
+print('6:', 'lazmod_a' in sys.lazy_modules)
+print('7:', 'lazmod_a' in sys.modules)
+def f():
+    return lazmod_a.y
+print('8:', f())
+print('9:', getattr(lazmod_a, 'x'))
+from lazmod_a import x
+print('10:', x)
+`)
+}
+
+func TestPy315LazyImportDotted(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import lpkg.deep.leaf
+print('1:', type(globals()['lpkg']).__name__)
+print('2:', sorted(m for m in sys.lazy_modules if m.startswith('lpkg')))
+print('3:', 'lpkg' in sys.modules)
+print('4:', lpkg.deep.leaf.leafval)
+print('5:', type(globals()['lpkg']).__name__)
+print('6:', sorted(m for m in sys.modules if m.startswith('lpkg')))
+`)
+}
+
+func TestPy315LazyImportFrom(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy from lpkg.sub import val
+print('1:', type(globals()['val']).__name__)
+print('2:', 'lpkg.sub' in sys.modules)
+print('3:', val)
+print('4:', type(globals()['val']).__name__)
+`)
+}
+
+func TestPy315LazyImportRelative(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+w('lpkg/reluser.py', 'lazy from . import sub\nlazy from .sub import val\ndef use():\n    return sub.val + val\n')
+import lpkg.reluser
+print('1:', sorted(m for m in sys.lazy_modules if 'reluser' in m or m.endswith('.sub')))
+print('2:', lpkg.reluser.use())
+`)
+}
+
+func TestPy315LazyModulesList(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+__lazy_modules__.append('skipme')
+print('1:', type(__lazy_modules__).__name__)
+import lazmod_a
+print('2:', type(globals()['lazmod_a']).__name__)
+__lazy_modules__.clear()
+lazy import lpkg
+print('3:', type(globals()['lpkg']).__name__)
+`)
+}
+
+func TestPy315SysSetLazyImports(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+print('1:', sys.get_lazy_imports())
+sys.set_lazy_imports('all')
+print('2:', sys.get_lazy_imports(), sys.flags.lazy_imports)
+import lazmod_a
+print('3:', type(globals()['lazmod_a']).__name__)
+sys.set_lazy_imports('none')
+print('4:', sys.get_lazy_imports())
+sys.set_lazy_imports('normal')
+print('5:', sys.get_lazy_imports())
+for bad in (1, None):
+    try:
+        sys.set_lazy_imports(bad)
+    except TypeError as e:
+        print('6:', type(e).__name__, e)
+try:
+    sys.set_lazy_imports('bogus')
+except ValueError as e:
+    print('7:', type(e).__name__, e)
+`)
+}
+
+func TestPy315LazyImportsFilter(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+calls = []
+def filt(modname, name, fromlist):
+    calls.append((modname, name, fromlist))
+    return name != 'lazmod_a'
+sys.set_lazy_imports_filter(filt)
+print('1:', sys.get_lazy_imports_filter() is filt)
+sys.set_lazy_imports('all')
+import lazmod_a
+import lpkg
+print('2:', type(globals()['lazmod_a']).__name__, type(globals()['lpkg']).__name__)
+print('3:', calls)
+sys.set_lazy_imports_filter(None)
+print('4:', sys.get_lazy_imports_filter())
+sys.set_lazy_imports('normal')
+try:
+    sys.set_lazy_imports_filter(42)
+except ValueError as e:
+    print('5:', type(e).__name__, e)
+`)
+}
+
+func TestPy315LazyImportBuiltinDirect(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+import builtins
+lz = builtins.__lazy_import__('lazmod_a')
+print('1:', type(lz).__name__)
+print('2:', lz.resolve())
+print('3:', lz.resolve().x)
+lz2 = builtins.__lazy_import__('lazmod_a', fromlist=['x'])
+print('4:', type(lz2).__name__, lz2.resolve().x)
+for args in [('lazmod_a', None), (None,), (123,)]:
+    try:
+        r = builtins.__lazy_import__(*args)
+        print('5:', args, type(r).__name__)
+    except (TypeError, ValueError) as e:
+        print('5:', args, type(e).__name__, e)
+`)
+}
+
+func TestPy315LazyImportBuiltinReplaced(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+import builtins
+seen = []
+def mine(name, gl, lo, fromlist, level):
+    seen.append((name, fromlist, level))
+    return builtins.__import__(name, gl, lo, fromlist, level)
+builtins.__lazy_import__ = mine
+lazy import lazmod_a
+print('1:', seen)
+print('2:', type(globals()['lazmod_a']).__name__)
+del builtins.__lazy_import__
+try:
+    exec("lazy import lazmod_a")
+except ImportError as e:
+    print('3:', type(e).__name__, e)
+`)
+}
+
+func TestPy315LazyImportErrorMissing(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import no_such_module_xyz
+print('1: declared')
+try:
+    no_such_module_xyz.q
+except ImportError as e:
+    print('2:', type(e).__name__, e)
+    print('3: cause:', type(e.__cause__).__name__, str(e.__cause__))
+`)
+}
+
+func TestPy315LazyImportErrorRaising(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import raisemod
+try:
+    raisemod.q
+except Exception as e:
+    print('1:', type(e).__name__, e)
+    c = e.__cause__
+    while c is not None:
+        print('cause:', type(c).__name__, str(c)[:40])
+        c = c.__cause__
+    print('2: notes:', getattr(e, '__notes__', None))
+`)
+}
+
+func TestPy315LazyImportFromMissingAttr(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy from lazmod_a import nosuchattr
+print('1: declared')
+try:
+    nosuchattr
+except ImportError as e:
+    print('2:', type(e).__name__, str(e).replace(d, 'TMP'))
+    print('3: cause:', type(e.__cause__).__name__)
+`)
+}
+
+func TestPy315LazyImportRepr(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import lazmod_a
+lz = globals()['lazmod_a']
+print('1:', repr(lz).replace(d, 'TMP'))
+print('2:', repr(type(lz)))
+lazy from lpkg.sub import val
+print('3:', repr(globals()['val']).replace(d, 'TMP'))
+try:
+    type(lz)()
+except TypeError as e:
+    print('4:', type(e).__name__, e)
+try:
+    lz.anything
+except ImportError as e:
+    print('5:', type(e).__name__, e)
+`)
+}
+
+func TestPy315LazyImportClassBodyAndComprehension(t *testing.T) {
+	// LOAD_FROM_DICT_OR_GLOBALS in a class body and the closure load of a
+	// comprehension reify the placeholder as the module level does.
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import lazmod_a
+class C:
+    ref = lazmod_a
+print('1:', type(C.ref).__name__)
+def f():
+    return [lazmod_a for _ in range(1)][0]
+print('2:', type(f()).__name__)
+`)
+}
+
+func TestPy315LazyImportThreads(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+import threading
+lazy import lazmod_a
+results = []
+lock = threading.Lock()
+def use():
+    try:
+        r = lazmod_a.x
+        with lock:
+            results.append(('ok', r))
+    except Exception as e:
+        with lock:
+            results.append(('err', type(e).__name__))
+ts = [threading.Thread(target=use) for _ in range(4)]
+for th in ts:
+    th.start()
+for th in ts:
+    th.join()
+print('1:', sorted(set(results)))
+`)
+}
+
+// The cache tests: each read loop fills an inline cache entry before the
+// lazy value is stored over the same key, and must never observe the lazy
+// object itself.
+
+func TestPy315LazyCacheLoadGlobal(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+x = 1
+def f():
+    s = 0
+    for _ in range(100):
+        s += x
+    return s
+print('1:', f())
+lazy import lazmod_a
+globals()['x'] = globals()['lazmod_a']
+try:
+    print('2:', f())
+except TypeError:
+    print('2: TypeError')
+`)
+}
+
+func TestPy315LazyCacheStoreGlobal(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+x = 1
+def setter():
+    global x
+    for _ in range(100):
+        x = x
+    x = globals()['lazmod_a']
+def f():
+    s = 0
+    for _ in range(100):
+        s += x
+    return s
+lazy import lazmod_a
+print('1:', f())
+setter()
+try:
+    print('2:', f())
+except TypeError:
+    print('2: TypeError')
+`)
+}
+
+func TestPy315LazyCacheModuleLevel(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+x = 1
+lazy import lazmod_a
+acc = 0
+for i in range(100):
+    acc += x
+print('1:', acc)
+x = globals()['lazmod_a']
+acc = 0
+try:
+    for i in range(100):
+        acc += x
+    print('2: no error', acc)
+except TypeError:
+    print('2: TypeError')
+`)
+}
+
+func TestPy315LazyCacheModuleAttr(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+import types
+mod = types.ModuleType('m')
+mod.x = 1
+def f():
+    s = 0
+    for _ in range(100):
+        s += mod.x
+    return s
+print('1:', f())
+lazy import lazmod_a
+setattr(mod, 'x', globals()['lazmod_a'])
+try:
+    print('2:', f())
+except TypeError:
+    print('2: TypeError')
+`)
+}
+
+func TestPy315LazyCacheBuiltin(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+def f():
+    return len
+for _ in range(100):
+    f()
+print('1:', type(f()).__name__)
+lazy import lazmod_a
+globals()['len'] = globals()['lazmod_a']
+print('2:', type(f()).__name__)
+`)
+}
+
+func TestPy315LazyCacheReload(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+w('xmod.py', 'xrealval = 5\n')
+w('reluser2.py', 'x = 1\ndef f():\n    s = 0\n    for _ in range(100):\n        s += x\n    return s\n')
+import reluser2
+print('1:', reluser2.f())
+with open(os.path.join(d, 'reluser2.py'), 'w') as fp:
+    fp.write('lazy import xmod as x\ndef f():\n    s = 0\n    for _ in range(100):\n        s += x\n    return s\n')
+import importlib
+try:
+    importlib.reload(reluser2)
+    reluser2.f()
+    print('2: no error')
+except TypeError:
+    print('2: TypeError')
+`)
+}
+
+func TestPy315LazyImportCycleError(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+print('1:', ImportCycleError.__mro__[1].__name__)
+print('2:', ImportCycleError.__module__)
+w('cyclic1.py', 'import sys\nm = sys.modules["__main__"]\nx = m.cyclic1\n')
+lazy import cyclic1
+try:
+    cyclic1.anything
+except ImportCycleError as e:
+    print('3:', type(e).__name__, str(e)[:60])
+except Exception as e:
+    print('3: other:', type(e).__name__, str(e)[:60])
+`)
+}
+
+func TestPy315LazyImportFromModuleAttr(t *testing.T) {
+	// A lazy submodule of a package is loaded by the attribute access on
+	// the package, through the pending-submodules machinery.
+	checkSameAsCPython315(t, lazyModSetup+`
+lazy import lpkg.sub
+print('1:', type(globals()['lpkg']).__name__)
+print('2:', 'lpkg' in sys.modules)
+m = lpkg
+print('3:', type(m).__name__)
+print('4:', m.sub.val)
+print('5:', sorted(x for x in sys.modules if x.startswith('lpkg')))
+`)
+}
+
+// runOrochiArgs runs src in-process with the given extra command-line
+// arguments, as runOrochi does.
+func runOrochiArgs(args []string, src string) (string, string, int) {
+	var stdout, stderr bytes.Buffer
+	argv := append([]string{"orochi"}, args...)
+	argv = append(argv, "-c", src)
+	status := Py_BytesMain(argv, strings.NewReader(""), &stdout, &stderr)
+	return stdout.String(), stderr.String(), processExitStatus(status)
+}
+
+// runCPython315Args runs src with the 3.15 reference and the same arguments.
+func runCPython315Args(t testing.TB, args []string, src string, env ...string) (string, string, int) {
+	t.Helper()
+	argv := append([]string{cpython315Path(t)}, args...)
+	argv = append(argv, "-c", src)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(cppytest.Env(), env...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	status := 0
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("python3.15: %v", err)
+		}
+		status = exitErr.ExitCode()
+	}
+	return stdout.String(), stderr.String(), status
+}
+
+func cpython315Path(t testing.TB) string {
+	t.Helper()
+	return cppytest.Path315(t)
+}
+
+func TestPy315LazyImportsXOption(t *testing.T) {
+	src := `import sys
+print('1:', sys.get_lazy_imports(), sys.flags.lazy_imports)
+`
+	for _, args := range [][]string{
+		{"-P", "-s", "-B", "-X", "lazy_imports=all"},
+		{"-P", "-s", "-B", "-X", "lazy_imports=normal"},
+	} {
+		gotOut, gotErr, gotStatus := runOrochiArgs(args, src)
+		wantOut, wantErr, wantStatus := runCPython315Args(t, args, src)
+		if gotOut != wantOut || gotStatus != wantStatus {
+			t.Errorf("args %v: got (%q, %d), want (%q, %d)", args, gotOut, gotStatus, wantOut, wantStatus)
+		}
+		_ = gotErr
+		_ = wantErr
+	}
+}
+
+func TestPy315LazyImportsXOptionBad(t *testing.T) {
+	// A bad -X lazy_imports value is a fatal error in both; compare only
+	// the message core, since the fatal-error framing can differ.
+	src := `pass`
+	gotOut, gotErr, _ := runOrochiArgs([]string{"-P", "-s", "-B", "-X", "lazy_imports=bogus"}, src)
+	wantOut, wantErr, _ := runCPython315Args(t, []string{"-P", "-s", "-B", "-X", "lazy_imports=bogus"}, src)
+	const core = "config_init_lazy_imports: -X lazy_imports: invalid value; expected 'all' or 'normal'"
+	if !strings.Contains(gotErr, core) {
+		t.Errorf("orochi stderr missing fatal error %q:\n%s", core, gotErr)
+	}
+	if !strings.Contains(wantErr, core) {
+		t.Fatalf("reference stderr missing fatal error %q:\n%s", core, wantErr)
+	}
+	if gotOut != wantOut {
+		t.Errorf("stdout differs: got %q want %q", gotOut, wantOut)
+	}
+}
+
+func TestPy315LazyImportsEnvVar(t *testing.T) {
+	// PYTHON_LAZY_IMPORTS is only read outside isolated mode. The in-process
+	// runs read the process environment, so the variable is set for both.
+	src := `import sys
+print('1:', sys.get_lazy_imports(), sys.flags.lazy_imports)
+`
+	t.Setenv("PYTHON_LAZY_IMPORTS", "all")
+	gotOut, _, gotStatus := runOrochiArgs([]string{}, src)
+	wantOut, _, wantStatus := runCPython315Args(t, []string{}, src, "PYTHON_LAZY_IMPORTS=all")
+	if gotOut != wantOut || gotStatus != wantStatus {
+		t.Errorf("PYTHON_LAZY_IMPORTS=all: got (%q, %d), want (%q, %d)", gotOut, gotStatus, wantOut, wantStatus)
+	}
+	if os.Getenv("PYTHON_LAZY_IMPORTS") != "all" {
+		t.Fatalf("test environment lost")
+	}
+}
+
+func TestPy315LazyImportSetLazyAttributes(t *testing.T) {
+	checkSameAsCPython315(t, lazyModSetup+`
+import _imp
+lazy import lpkg.sub
+print('1:', sorted(m for m in sys.lazy_modules if m.startswith('lpkg')))
+import lpkg
+print('2:', sorted(m for m in sys.lazy_modules if m.startswith('lpkg')))
+print('3:', _imp._set_lazy_attributes(lpkg, 'lpkg.sub'),
+      sorted(m for m in sys.lazy_modules if m.startswith('lpkg')))
+try:
+    lpkg.sub
+except AttributeError as e:
+    print('4:', type(e).__name__, str(e)[:50])
+`)
+}
+
+// TestPy315ModuleAttrMissHashesName checks the lookups of a missing module
+// attribute in the pending lazy children: the name of the module is looked
+// up and hashed as CPython 3.15 does, with no pending child as with one, so
+// a str subclass's __hash__ runs, and a module's own __getattr__ still
+// answers after them.
+func TestPy315ModuleAttrMissHashesName(t *testing.T) {
+	checkSameAsCPython315(t, `import types
+class S(str):
+    calls = 0
+    def __hash__(self):
+        S.calls += 1
+        return str.__hash__(self)
+m = types.ModuleType('m')
+m.__name__ = S('m')
+print('1:', getattr(m, 'missing', None), S.calls)
+try:
+    m.missing
+except AttributeError as e:
+    print('2:', e, S.calls)
+print('3:', hasattr(m, 'missing'), S.calls)
+m.__name__ = 'plain'
+print('4:', getattr(m, 'missing', 'default'), S.calls)
+m.__getattr__ = lambda name: 'from __getattr__ ' + name
+print('5:', m.missing, S.calls)
+del m.__name__
+print('6:', getattr(m, 'other', None))
+m.__name__ = 42
+print('7:', getattr(m, 'other2', None))
+class Bad(str):
+    def __hash__(self):
+        raise RuntimeError('no hash')
+del m.__getattr__
+m.__name__ = Bad('b')
+try:
+    getattr(m, 'missing', None)
+except RuntimeError as e:
+    print('8:', e)
+import os
+print('9:', getattr(os, '__path__', None))
+`)
+}

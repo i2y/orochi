@@ -329,6 +329,124 @@ skip_optional_pos:
 }
 
 /*[clinic input]
+__lazy_import__ as builtin___lazy_import__
+
+    name: object
+    globals: object(c_default="NULL") = None
+    locals: object(c_default="NULL") = None
+    fromlist: object(c_default="NULL") = ()
+    level: int = 0
+
+Lazily imports a module.
+[clinic start generated code]*/
+
+func builtin___lazy_import___impl(ts *ThreadState, module, name, globals, locals, fromlist Value, level int) Value {
+	if globals.IsNULL() || Is(globals, Py_None) {
+		globalsDict := PyEval_GetGlobals(ts)
+		if globalsDict == nil {
+			PyErr_SetString(ts, PyExc_TypeError,
+				"__lazy_import__() missing globals when called without a frame")
+			return NULL
+		}
+		globals = globalsDict.value()
+	}
+	if locals.IsNULL() || Is(locals, Py_None) {
+		locals = globals
+	}
+
+	if !PyDict_Check(globals) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"expect dict for globals, got %T", globals)
+		return NULL
+	}
+
+	var builtins Value
+	if PyDict_GetItemRef(ts, globals, _Py_ID.__builtins__.value(), &builtins) < 0 {
+		return NULL
+	}
+	if builtins.IsNULL() {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"unable to get builtins for lazy import")
+		return NULL
+	}
+	if PyModule_Check(builtins) {
+		builtins = PyModule_GetDict(ts, builtins)
+		if builtins.IsNULL() {
+			PyErr_SetString(ts, PyExc_AttributeError,
+				"builtins module has no dict")
+			return NULL
+		}
+	}
+
+	return _PyImport_LazyImportModuleLevelObject(
+		ts, name, builtins, globals, locals, fromlist, level)
+}
+
+const builtin___lazy_import____doc__ = "__lazy_import__($module, /, name, globals=None, locals=None,\n" +
+	"                fromlist=(), level=0)\n" +
+	"--\n" +
+	"\n" +
+	"Lazily imports a module.\n" +
+	"\n" +
+	"Returns either the module to be imported or a imp.lazy_module object\n" +
+	"which indicates the module to be lazily imported."
+
+var builtin___lazy_import___parser = _PyArg_Parser{
+	keywords: []string{"name", "globals", "locals", "fromlist", "level"},
+	fname:    "__lazy_import__",
+}
+
+// builtin___lazy_import__ is the parsing of __lazy_import__'s arguments
+// that Argument Clinic generates.
+func builtin___lazy_import__(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [5]Value
+	noptargs := len(args) - 1
+	var name Value
+	globals := NULL
+	locals := NULL
+	fromlist := NULL
+	level := 0
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &builtin___lazy_import___parser,
+		/*minpos*/ 1 /*maxpos*/, 5 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		return NULL
+	}
+	name = args[0]
+	if noptargs == 0 {
+		goto skip_optional_pos
+	}
+	if !args[1].IsNULL() {
+		globals = args[1]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	if !args[2].IsNULL() {
+		locals = args[2]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	if !args[3].IsNULL() {
+		fromlist = args[3]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	level = PyLong_AsInt(ts, args[4])
+	if level == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+skip_optional_pos:
+	return builtin___lazy_import___impl(ts, module, name, globals, locals, fromlist, level)
+}
+
+/*[clinic input]
 abs as builtin_abs
 
     x: object
@@ -341,7 +459,7 @@ func builtin_abs(ts *ThreadState, module, x Value) Value {
 	return PyNumber_Absolute(ts, x)
 }
 
-const builtin_abs__doc__ = "abs($module, x, /)\n" +
+const builtin_abs__doc__ = "abs($module, number, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the absolute value of the argument."
@@ -486,7 +604,7 @@ func builtin_bin(ts *ThreadState, module, number Value) Value {
 	return PyNumber_ToBase(ts, number, 2)
 }
 
-const builtin_bin__doc__ = "bin($module, number, /)\n" +
+const builtin_bin__doc__ = "bin($module, integer, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the binary representation of an integer.\n" +
@@ -1983,7 +2101,7 @@ func builtin_hex(ts *ThreadState, module, number Value) Value {
 	return PyNumber_ToBase(ts, number, 16)
 }
 
-const builtin_hex__doc__ = "hex($module, number, /)\n" +
+const builtin_hex__doc__ = "hex($module, integer, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the hexadecimal representation of an integer.\n" +
@@ -2070,7 +2188,7 @@ func builtin_anext_impl(ts *ThreadState, module, aiterator, default_value Value)
 	return new_awaitable
 }
 
-const builtin_anext__doc__ = "anext($module, aiterator, default=<unrepresentable>, /)\n" +
+const builtin_anext__doc__ = "anext($module, async_iterator, default=<unrepresentable>, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the next item from the async iterator.\n" +
@@ -2307,7 +2425,7 @@ func builtin_oct(ts *ThreadState, module, number Value) Value {
 	return PyNumber_ToBase(ts, number, 8)
 }
 
-const builtin_oct__doc__ = "oct($module, number, /)\n" +
+const builtin_oct__doc__ = "oct($module, integer, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the octal representation of an integer.\n" +
@@ -2506,7 +2624,7 @@ func builtin_print_impl(ts *ThreadState, module Value, args []Value, sep, end, f
 	return Py_None
 }
 
-const builtin_print__doc__ = "print($module, /, *args, sep=' ', end='\\n', file=None, flush=False)\n" +
+const builtin_print__doc__ = "print($module, /, *objects, sep=' ', end='\\n', file=None, flush=False)\n" +
 	"--\n" +
 	"\n" +
 	"Prints the values to a stream, or to sys.stdout by default.\n" +
@@ -3579,6 +3697,7 @@ func init() {
 		{MlName: "__build_class__", MlMeth: methFastcallKw(builtin___build_class__),
 			MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: build_class_doc},
 		{MlName: "__import__", MlMeth: methFastcallKw(builtin___import__), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: builtin___import____doc__},
+		{MlName: "__lazy_import__", MlMeth: methFastcallKw(builtin___lazy_import__), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: builtin___lazy_import____doc__},
 		{MlName: "abs", MlMeth: methO(builtin_abs), MlFlags: METH_O, MlDoc: builtin_abs__doc__},
 		{MlName: "all", MlMeth: methO(builtin_all), MlFlags: METH_O, MlDoc: builtin_all__doc__},
 		{MlName: "any", MlMeth: methO(builtin_any), MlFlags: METH_O, MlDoc: builtin_any__doc__},

@@ -204,13 +204,19 @@ func resultLine(t *testing.T, ts *ThreadState, v Value) string {
 // its result.
 func cpythonResultLines(t *testing.T, setup string, exprs []string) []string {
 	t.Helper()
+	return cpythonResultLinesRun(t, setup, exprs, runCPython)
+}
+
+// cpythonResultLinesRun is cpythonResultLines with the oracle oracle.
+func cpythonResultLinesRun(t *testing.T, setup string, exprs []string, oracle func(testing.TB, string) string) []string {
+	t.Helper()
 	var src strings.Builder
 	src.WriteString("import sys\n" + setup + "\n")
 	for _, e := range exprs {
 		src.WriteString("try:\n    print(repr(" + e + "))\n" +
 			"except BaseException as e:\n    print(type(e).__name__, repr(e.args))\n")
 	}
-	out := runCPython(t, src.String())
+	out := oracle(t, src.String())
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(lines) != len(exprs) {
 		t.Fatalf("CPython printed %d lines for %d expressions:\n%s", len(lines), len(exprs), out)
@@ -229,11 +235,24 @@ type exprCase struct {
 // (after setup) and reports those whose results differ.
 func compareWithCPython(t *testing.T, ts *ThreadState, setup string, cases []exprCase) {
 	t.Helper()
+	compareWithCPythonRun(t, ts, setup, cases, runCPython)
+}
+
+// compareWithCPython315 is compareWithCPython against CPython 3.15, for
+// the behaviors that 3.15 changed deliberately.
+func compareWithCPython315(t *testing.T, ts *ThreadState, setup string, cases []exprCase) {
+	t.Helper()
+	compareWithCPythonRun(t, ts, setup, cases, runCPython315)
+}
+
+// compareWithCPythonRun is compareWithCPython with the oracle oracle.
+func compareWithCPythonRun(t *testing.T, ts *ThreadState, setup string, cases []exprCase, oracle func(testing.TB, string) string) {
+	t.Helper()
 	exprs := make([]string, len(cases))
 	for i, c := range cases {
 		exprs[i] = c.py
 	}
-	want := cpythonResultLines(t, setup, exprs)
+	want := cpythonResultLinesRun(t, setup, exprs, oracle)
 	for i, c := range cases {
 		if got := resultLine(t, ts, c.eval()); got != want[i] {
 			t.Errorf("%s:\n got  %s\n want %s", c.py, got, want[i])
@@ -336,7 +355,6 @@ func TestSysAttributes(t *testing.T) {
 		{"sys._is_interned(sys.intern('xyzxyz'))", func() Value {
 			return sysCall(ts, "_is_interned", []Value{sysCall(ts, "intern", []Value{ustr("xyzxyz")})})
 		}},
-		{"sys.flags.n_fields", get(attr("flags"), "n_fields")},
 		{"sys.flags.n_sequence_fields", get(attr("flags"), "n_sequence_fields")},
 		{"sys.flags.gil", get(attr("flags"), "gil")},
 		{"sys.flags.thread_inherit_context", get(attr("flags"), "thread_inherit_context")},
@@ -369,6 +387,12 @@ func TestSysAttributes(t *testing.T) {
 		{"sys._jit.is_active()", jit("is_active")},
 		{"sys._jit.__name__", get(attr("_jit"), "__name__")},
 		{"sys.modules['sys._jit'] is sys._jit", same(item(attr("modules"), "sys._jit"), attr("_jit"))},
+	})
+
+	// 3.15 counts lazy_imports in sys.flags.n_fields (PEP 810); the rest
+	// of the flags is as 3.14's above.
+	compareWithCPython315(t, ts, "", []exprCase{
+		{"sys.flags.n_fields", get(attr("flags"), "n_fields")},
 	})
 }
 

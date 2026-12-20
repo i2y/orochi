@@ -330,6 +330,10 @@ type ThreadState struct {
 	// dict stores per-thread state (PyThreadState_GetDict), or NULL.
 	dict Value
 
+	// lazyImports is the set of lazy import placeholders this thread is
+	// resolving (CPython's lazy_imports of _PyThreadStateImpl), or NULL.
+	lazyImports Value
+
 	// asyncExc is the asynchronous exception to raise (CPython's
 	// async_exc, which _Py_atomic_exchange_ptr swaps): nil or a pointer to
 	// it (PyThreadState_SetAsyncExc).

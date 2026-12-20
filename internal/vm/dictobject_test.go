@@ -1395,9 +1395,12 @@ func TestDictCAPI(t *testing.T) {
 	// _PyDict_LoadGlobal.
 	globals := asDict(dictKV(t, ts, str("x"), i(1)))
 	builtins := asDict(dictKV(t, ts, str("x"), i(10), str("y"), i(2)))
-	check("LoadGlobal globals", Is(_PyDict_LoadGlobal(ts, globals, builtins, str("x")), i(1)))
-	check("LoadGlobal builtins", Is(_PyDict_LoadGlobal(ts, globals, builtins, str("y")), i(2)))
-	check("LoadGlobal missing", _PyDict_LoadGlobal(ts, globals, builtins, str("z")).IsNULL())
+	loadGlobal1, _ := _PyDict_LoadGlobal(ts, globals, builtins, str("x"))
+	check("LoadGlobal globals", Is(loadGlobal1, i(1)))
+	loadGlobal2, _ := _PyDict_LoadGlobal(ts, globals, builtins, str("y"))
+	check("LoadGlobal builtins", Is(loadGlobal2, i(2)))
+	loadGlobal3, _ := _PyDict_LoadGlobal(ts, globals, builtins, str("z"))
+	check("LoadGlobal missing", loadGlobal3.IsNULL())
 	noErr("LoadGlobal missing")
 
 	// _PyDict_FromItems, _PyDict_NewPresized, the sizes.

@@ -1202,6 +1202,14 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 	if !ok {
 		return false
 	}
+	if PyLazyImport_CheckExact(entry.meValue) {
+		// CPython's SPEC_FAIL_ATTR_MODULE_LAZY_VALUE: no cache holds a
+		// lazy value. Reification has replaced it in every writable exact
+		// module dict before the fill; a read-only namespace can still
+		// hold it.
+		return false
+	}
+	dictWatchLazy(dict)
 	startAttrCacheFill(c)
 	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
@@ -1399,6 +1407,11 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 		if ep == nil || value.IsNULL() {
 			return false
 		}
+		if PyLazyImport_CheckExact(value) {
+			// A lazy value takes the generic store, whose dict writes
+			// invalidate the caches of a watched dict.
+			return false
+		}
 		ep.meValue = value
 		return true
 	}
@@ -1524,7 +1537,7 @@ func planStoreShapeCache(obj Value, name *StrObject, before *instanceShape) attr
 // full dict path; the hit path is only the value store and version mutation
 // that PyDict_SetItem performs for the same state.
 func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *inlineCache) int {
-	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) {
+	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) {
 		if unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 			entry := cacheDictEntry(c)
 			if entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
@@ -1626,6 +1639,12 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		return NULL
 	}
 	if entry, ok := dictEntryForStr(ts, globals, name); ok {
+		if PyLazyImport_CheckExact(entry.meValue) {
+			// No cache is filled from a lazy value: the read-only
+			// namespace of an exec can still hold one after reification.
+			return value
+		}
+		dictWatchLazy(globals)
 		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
 		c.version = 0
@@ -1639,6 +1658,10 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		*c = inlineCache{}
 		return value
 	}
+	if PyLazyImport_CheckExact(entry.meValue) {
+		return value
+	}
+	dictWatchLazy(builtins)
 	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
 	c.version = globals.maVersion

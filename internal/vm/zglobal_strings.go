@@ -98,6 +98,8 @@ var _Py_ID struct {
 	__iter__                            *StrObject
 	__itruediv__                        *StrObject
 	__ixor__                            *StrObject
+	__lazy_import__                     *StrObject
+	__lazy_modules__                    *StrObject
 	__le__                              *StrObject
 	__len__                             *StrObject
 	__length_hint__                     *StrObject
@@ -184,6 +186,7 @@ var _Py_ID struct {
 	_filters                            *StrObject
 	_finalizing                         *StrObject
 	_find_and_load                      *StrObject
+	_find_and_load_lazy_submodule       *StrObject
 	_fix_up_module                      *StrObject
 	_get_sourcefile                     *StrObject
 	_handle_fromlist                    *StrObject
@@ -446,6 +449,8 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__iter__, "__iter__"},
 	{&_Py_ID.__itruediv__, "__itruediv__"},
 	{&_Py_ID.__ixor__, "__ixor__"},
+	{&_Py_ID.__lazy_import__, "__lazy_import__"},
+	{&_Py_ID.__lazy_modules__, "__lazy_modules__"},
 	{&_Py_ID.__le__, "__le__"},
 	{&_Py_ID.__len__, "__len__"},
 	{&_Py_ID.__length_hint__, "__length_hint__"},
@@ -532,6 +537,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID._filters, "_filters"},
 	{&_Py_ID._finalizing, "_finalizing"},
 	{&_Py_ID._find_and_load, "_find_and_load"},
+	{&_Py_ID._find_and_load_lazy_submodule, "_find_and_load_lazy_submodule"},
 	{&_Py_ID._fix_up_module, "_fix_up_module"},
 	{&_Py_ID._get_sourcefile, "_get_sourcefile"},
 	{&_Py_ID._handle_fromlist, "_handle_fromlist"},

@@ -203,6 +203,21 @@ func runCPython315(t testing.TB, src string) string {
 	return string(out)
 }
 
+// runCPython315UTF8Off is runCPython315 with PYTHONUTF8=0: 3.15 enables the
+// UTF-8 mode by default where orochi does not yet, and a comparison of
+// runtime flag values isolates the change it checks by keeping the mode off
+// in the oracle.
+func runCPython315UTF8Off(t testing.TB, src string) string {
+	t.Helper()
+	cmd := exec.Command(cpytest.Path315(t), "-P", "-s", "-B", "-c", src)
+	cmd.Env = append(cpytest.Env(), "PYTHONUTF8=0")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("python3.15: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
 // cpythonArgMax bounds the program that runCPythonChunked passes in one
 // -c argument: linux limits a single argument to MAX_ARG_STRLEN (32 pages,
 // 128 KiB with its NUL), and macOS all of them together to ARG_MAX (1 MiB).

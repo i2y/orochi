@@ -608,6 +608,11 @@ resume:
 						_PyEval_FormatExcUnbound(ts, code, int(in.C))
 						goto fail
 					}
+				} else if PyLazyImport_CheckExact(value) {
+					value = _PyLazyImport_Reify(ts, value, name, regs[in.B])
+					if value.IsNULL() {
+						goto fail
+					}
 				}
 				regs[in.A] = value
 
@@ -671,7 +676,9 @@ resume:
 				if PyDict_CheckExact(ns) && Is(ns, frame.fGlobals.value()) {
 					mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
 					stored := false
-					if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					// A lazy import object takes the generic store: the hit
+					// writes the entry without invalidating the dict's caches.
+					if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
 							entry.meValue = value
 							stored = true
@@ -754,6 +761,11 @@ resume:
 				}
 				if v.IsNULL() {
 					v = _PyEval_LoadGlobal(ts, frame.fGlobals, frame.fBuiltins, name)
+					if v.IsNULL() {
+						goto fail
+					}
+				} else if PyLazyImport_CheckExact(v) {
+					v = _PyLazyImport_Reify(ts, v, name, regs[in.B])
 					if v.IsNULL() {
 						goto fail
 					}
@@ -3155,16 +3167,26 @@ resume:
 
 			case bytecode.OpImportName: // IMPORT_NAME
 				// in.Flags is the lazy state of the import: 0, 1 (lazy) or 2
-				// (eager by force). orochi does not defer imports yet: every
-				// import is eager, an explicit lazy import included.
-				res := _PyEval_ImportName(ts, frame, code.coNames.ObItem[in.B], regs[in.C+1], regs[in.C])
+				// (eager by force), IMPORT_NAME's oparg bits 0x01 and 0x02.
+				var res Value
+				if in.Flags&0x02 == 0 {
+					res = _PyEval_LazyImportName(ts, frame, code.coNames.ObItem[in.B],
+						regs[in.C+1], regs[in.C], int(in.Flags&0x01))
+				} else {
+					res = _PyEval_ImportName(ts, frame, code.coNames.ObItem[in.B], regs[in.C+1], regs[in.C])
+				}
 				if res.IsNULL() {
 					goto fail
 				}
 				regs[in.A] = res
 
 			case bytecode.OpImportFrom: // IMPORT_FROM
-				res := _PyEval_ImportFrom(ts, regs[in.B], code.coNames.ObItem[in.C])
+				var res Value
+				if PyLazyImport_CheckExact(regs[in.B]) {
+					res = _PyEval_LazyImportFrom(ts, frame, regs[in.B], code.coNames.ObItem[in.C])
+				} else {
+					res = _PyEval_ImportFrom(ts, regs[in.B], code.coNames.ObItem[in.C])
+				}
 				if res.IsNULL() {
 					goto fail
 				}
@@ -3484,23 +3506,32 @@ func tupleOrListItems(v Value) ([]Value, bool) {
 // _PyEval_LoadGlobal returns the global or builtin name, raising NameError
 // when there is none (CPython's _PyEval_LoadGlobalStackRef).
 func _PyEval_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, name Value) Value {
+	var namespace Value
 	if PyAnyDict_CheckExact(globals.value()) && PyAnyDict_CheckExact(builtins.value()) {
-		v := _PyDict_LoadGlobal(ts, globals, builtins, name)
+		v, ns := _PyDict_LoadGlobal(ts, globals, builtins, name)
 		if v.IsNULL() && PyErr_Occurred(ts) == nil {
 			// _PyDict_LoadGlobal() returns NULL without raising an
 			// exception if the key doesn't exist
 			_PyEval_FormatExcCheckArg(ts, PyExc_NameError, NAME_ERROR_MSG, name)
+		}
+		if ns != nil {
+			namespace = ns.value()
+		}
+		if !v.IsNULL() && PyLazyImport_CheckExact(v) {
+			v = _PyLazyImport_Reify(ts, v, name, namespace)
 		}
 		return v
 	}
 	// Slow-path if globals or builtins is not a dict
 	// namespace 1: globals
 	var res Value
+	namespace = globals.value()
 	if PyMapping_GetOptionalItem(ts, globals.value(), name, &res) < 0 {
 		return NULL
 	}
 	if res.IsNULL() {
 		// namespace 2: builtins
+		namespace = builtins.value()
 		if PyMapping_GetOptionalItem(ts, builtins.value(), name, &res) < 0 {
 			return NULL
 		}
@@ -3508,6 +3539,9 @@ func _PyEval_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, name Val
 			_PyEval_FormatExcCheckArg(ts, PyExc_NameError, NAME_ERROR_MSG, name)
 			return NULL
 		}
+	}
+	if PyLazyImport_CheckExact(res) {
+		res = _PyLazyImport_Reify(ts, res, name, namespace)
 	}
 	return res
 }

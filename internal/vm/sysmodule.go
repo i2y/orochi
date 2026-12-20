@@ -1840,6 +1840,64 @@ func sys__is_gil_enabled(ts *ThreadState, module Value) Value {
 	return PyBool_FromLong(_return_value != 0)
 }
 
+// sys_set_lazy_imports_filter_impl is sys.set_lazy_imports_filter(filter):
+// installs the lazy imports filter callback.
+func sys_set_lazy_imports_filter_impl(ts *ThreadState, module, filter Value) Value {
+	if PyImport_SetLazyImportsFilter(ts, filter) < 0 {
+		return NULL
+	}
+	return Py_None
+}
+
+// sys_get_lazy_imports_filter_impl is sys.get_lazy_imports_filter():
+// returns the filter callable or None if no filter is set.
+func sys_get_lazy_imports_filter_impl(ts *ThreadState, module Value) Value {
+	filter := PyImport_GetLazyImportsFilter(ts)
+	if filter.IsNULL() {
+		return Py_None
+	}
+	return filter
+}
+
+// sys_set_lazy_imports_impl is sys.set_lazy_imports(mode): sets the lazy
+// import mode of the interpreter.
+func sys_set_lazy_imports_impl(ts *ThreadState, module, mode Value) Value {
+	var lazy_mode int
+	if !PyUnicode_Check(mode) {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"mode must be a string: 'normal' or 'all'")
+		return NULL
+	}
+	if PyUnicode_CompareWithASCIIString(asStr(mode), "normal") == 0 {
+		lazy_mode = PyImport_LAZY_NORMAL
+	} else if PyUnicode_CompareWithASCIIString(asStr(mode), "all") == 0 {
+		lazy_mode = PyImport_LAZY_ALL
+	} else {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"mode must be 'normal' or 'all'")
+		return NULL
+	}
+
+	if PyImport_SetLazyImportsMode(ts, lazy_mode) != 0 {
+		return NULL
+	}
+	return Py_None
+}
+
+// sys_get_lazy_imports_impl is sys.get_lazy_imports(): returns the lazy
+// import mode of the interpreter.
+func sys_get_lazy_imports_impl(ts *ThreadState, module Value) Value {
+	switch PyImport_GetLazyImportsMode(ts) {
+	case PyImport_LAZY_NORMAL:
+		return PyUnicode_FromString("normal")
+	case PyImport_LAZY_ALL:
+		return PyUnicode_FromString("all")
+	default:
+		PyErr_SetString(ts, PyExc_RuntimeError, "unknown lazy imports mode")
+		return NULL
+	}
+}
+
 var sys_methods = []PyMethodDef{
 	/* Might as well keep this in alphabetic order */
 	{MlName: "addaudithook", MlMeth: methFastcallKw(sys_addaudithook), MlFlags: METH_FASTCALL | METH_KEYWORDS,
@@ -1984,6 +2042,32 @@ var sys_methods = []PyMethodDef{
 	{MlName: "set_int_max_str_digits", MlMeth: methFastcallKw(sys_set_int_max_str_digits), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: "set_int_max_str_digits($module, /, maxdigits)\n--\n\n" +
 			"Set the maximum string digits limit for non-binary int<->str conversions."},
+	{MlName: "get_lazy_imports", MlMeth: methNoargs(sys_get_lazy_imports_impl), MlFlags: METH_NOARGS,
+		MlDoc: "get_lazy_imports($module, /)\n--\n\n" +
+			"Return the lazy import mode for the current interpreter.\n\n" +
+			"The mode is \"all\" if eligible module-scope imports are potentially lazy.\n" +
+			"The default mode, \"normal\", respects the 'lazy' keyword and\n" +
+			"__lazy_modules__."},
+	{MlName: "set_lazy_imports", MlMeth: methO(sys_set_lazy_imports_impl), MlFlags: METH_O,
+		MlDoc: "set_lazy_imports($module, mode, /)\n--\n\n" +
+			"Set the lazy import mode for the current interpreter.\n\n" +
+			"The mode parameter must be one of these strings:\n" +
+			"- \"all\": Make eligible module-scope imports potentially lazy.\n" +
+			"- \"normal\": Respect the 'lazy' keyword and __lazy_modules__.\n\n" +
+			"The filter from sys.set_lazy_imports_filter can force an eager import."},
+	{MlName: "get_lazy_imports_filter", MlMeth: methNoargs(sys_get_lazy_imports_filter_impl), MlFlags: METH_NOARGS,
+		MlDoc: "get_lazy_imports_filter($module, /)\n--\n\n" +
+			"Get the current lazy imports filter callback.\n\n" +
+			"Returns the filter callable or None if no filter is set."},
+	{MlName: "set_lazy_imports_filter", MlMeth: methO(sys_set_lazy_imports_filter_impl), MlFlags: METH_O,
+		MlDoc: "set_lazy_imports_filter($module, filter, /)\n--\n\n" +
+			"Set the lazy imports filter callback.\n\n" +
+			"The filter receives three positional arguments:\n\n" +
+			"(importing_module_name, resolved_imported_module_name, fromlist)\n\n" +
+			"The filter returns True to allow a lazy import, or False to force an\n" +
+			"eager import.\n" +
+			"The filter runs when the import statement executes.\n\n" +
+			"Pass None to clear the filter."},
 	{MlName: "_baserepl", MlMeth: methNoargs(sys__baserepl_impl), MlFlags: METH_NOARGS,
 		MlDoc: "_baserepl($module, /)\n--\n\nPrivate function for getting the base REPL"},
 	{MlName: "_get_cpu_count_config", MlMeth: methNoargs(sys__get_cpu_count_config), MlFlags: METH_NOARGS,
@@ -2142,6 +2226,7 @@ var flags_fields = []PyStructSequence_Field{
 	{"gil", "-X gil"},
 	{"thread_inherit_context", "-X thread_inherit_context"},
 	{"context_aware_warnings", "-X context_aware_warnings"},
+	{"lazy_imports", "-X lazy_imports"},
 }
 
 // SYS_FLAGS_INT_MAX_STR_DIGITS is the index of int_max_str_digits in
@@ -2228,6 +2313,7 @@ func set_flags_from_config(ts *ThreadState, interp *Interpreter, flags Value) in
 	SetFlagObj(PyLong_FromLong(1))
 	SetFlag(config.ThreadInheritContext)
 	SetFlag(config.ContextAwareWarnings)
+	SetFlag(config.LazyImports)
 	return 0
 }
 
@@ -2775,7 +2861,7 @@ var _jit_module = PyModuleDef{
 // sys.modules, sets interp.modules and interp.sysdict, and stores the
 // module in *sysmod_p.
 func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
-	var modules, sysmod, sysdict, monitoring, _jit Value
+	var modules, sysmod, sysdict, monitoring, _jit, lazyModules Value
 	var err int
 	var status PyStatus
 
@@ -2804,6 +2890,15 @@ func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
 	}
 
 	if PyDict_SetItemString(ts, sysdict, "modules", modules) < 0 {
+		goto error
+	}
+
+	lazyModules = _PyImport_InitLazyModules(interp) // borrowed reference
+	if lazyModules.IsNULL() {
+		goto error
+	}
+
+	if PyDict_SetItemString(ts, sysdict, "lazy_modules", lazyModules) < 0 {
 		goto error
 	}
 

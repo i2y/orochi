@@ -327,7 +327,7 @@ var (
 
 	PyExc_Exception, PyExc_TypeError, PyExc_StopAsyncIteration, PyExc_StopIteration,
 	PyExc_GeneratorExit, PyExc_SystemExit, PyExc_BaseExceptionGroup, PyExc_KeyboardInterrupt,
-	PyExc_ImportError, PyExc_ModuleNotFoundError, PyExc_OSError, PyExc_BlockingIOError,
+	PyExc_ImportError, PyExc_ModuleNotFoundError, PyExc_ImportCycleError, PyExc_OSError, PyExc_BlockingIOError,
 	PyExc_ConnectionError, PyExc_ChildProcessError, PyExc_BrokenPipeError,
 	PyExc_ConnectionAbortedError, PyExc_ConnectionRefusedError, PyExc_ConnectionResetError,
 	PyExc_FileExistsError, PyExc_FileNotFoundError, PyExc_IsADirectoryError,
@@ -2159,6 +2159,7 @@ func init() {
 		nil, ImportError_str, nil, "Import can't find module, or can't find name in module.")
 	PyExc_ModuleNotFoundError = exceptionType(PyExc_ImportError, "ModuleNotFoundError", "Module not found.")
 	PyExc_ModuleNotFoundError.TpNew = nil
+	PyExc_ImportCycleError = exceptionType(PyExc_ImportError, "ImportCycleError", "Import produces a cycle.")
 
 	PyExc_OSError = complexException(PyExc_Exception, "OSError", 112, exceptionLayout[PyOSErrorObject](),
 		OSError_init, OSError_new,
@@ -2319,7 +2320,7 @@ func init() {
 		PyExc_PermissionError, PyExc_ProcessLookupError, PyExc_TimeoutError,
 		// Level 4: Other subclasses
 		PyExc_IndentationError, PyExc_IncompleteInputError, PyExc_IndexError, PyExc_KeyError,
-		PyExc_ModuleNotFoundError, PyExc_NotImplementedError, PyExc_PythonFinalizationError,
+		PyExc_ImportCycleError, PyExc_ModuleNotFoundError, PyExc_NotImplementedError, PyExc_PythonFinalizationError,
 		PyExc_RecursionError, PyExc_UnboundLocalError, PyExc_UnicodeError,
 		// Level 5: ConnectionError(OSError) subclasses
 		PyExc_BrokenPipeError, PyExc_ConnectionAbortedError, PyExc_ConnectionRefusedError,

@@ -689,6 +689,12 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 		return NULL, false
 	}
 	if entry, ok := dictEntryForStr(ts, globals, name); ok {
+		if PyLazyImport_CheckExact(entry.meValue) {
+			// The interpreter's run of the instruction reifies it; no
+			// cache is filled from a lazy value.
+			return NULL, false
+		}
+		dictWatchLazy(globals)
 		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
 		c.version = 0
@@ -701,6 +707,10 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 	if !ok {
 		return NULL, false
 	}
+	if PyLazyImport_CheckExact(entry.meValue) {
+		return NULL, false
+	}
+	dictWatchLazy(builtins)
 	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
 	c.version = globals.maVersion
@@ -740,6 +750,10 @@ func aotLoadModuleAttrMiss(ts *ThreadState, code *PyCodeObject, c *inlineCache, 
 		return NULL, false
 	}
 	value := entry.meValue
+	if PyLazyImport_CheckExact(value) {
+		// The interpreter's run of the instruction reifies it.
+		return NULL, false
+	}
 	if (c.kind == cacheEmpty || c.kind == cacheModuleAttr) && fillModuleAttrCache(ts, module, name, c) {
 		registerPythonFunctionCache(ts, code, pc)
 		noteAttrCacheFill(c)

@@ -719,6 +719,7 @@ func PyThreadState_Clear(tstate *ThreadState) {
 	asyncioLListConcat(&tstate.interp.asyncioTasksHead, &tstate.asyncioTasksHead)
 
 	tstate.dict = NULL
+	tstate.lazyImports = NULL
 	tstate.asyncExc.Store(nil)
 
 	tstate.currentException = NULL

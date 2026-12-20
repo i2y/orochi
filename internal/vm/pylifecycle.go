@@ -927,6 +927,12 @@ func _PyImport_InitDefaultImportFunc(ts *ThreadState, interp *Interpreter) int {
 		return -1
 	}
 	interp.importFunc = import_func // IMPORT_FUNC(interp)
+
+	// Get the __lazy_import__ function
+	if PyDict_GetItemStringRef(ts, interp.builtins.value(), "__lazy_import__", &import_func) <= 0 {
+		return -1
+	}
+	importsOf(interp).lazyImportFunc = import_func // LAZY_IMPORT_FUNC(interp)
 	return 0
 }
 
@@ -1297,6 +1303,18 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 			return status
 		}
 	}
+
+	// Initialize lazy imports based on configuration. Do this after site
+	// module is imported to avoid circular imports during startup.
+	if config.LazyImports == 0 {
+		return _PyStatus_ERR("PyConfig.lazy_imports=0 is not supported")
+	}
+	if config.LazyImports == 1 {
+		if PyImport_SetLazyImportsMode(tstate, PyImport_LAZY_ALL) < 0 {
+			return _PyStatus_ERR("failed to set lazy imports mode")
+		}
+	}
+	// If config->lazy_imports == -1, use the default mode, no change needed.
 
 	if is_main_interp {
 		if !MS_WINDOWS {

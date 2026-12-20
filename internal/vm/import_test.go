@@ -366,6 +366,7 @@ var impMethodNames = []string{
 	"get_frozen_object", "is_frozen_package", "create_builtin", "init_frozen", "is_builtin",
 	"is_frozen", "_frozen_module_names", "_override_frozen_modules_for_tests",
 	"_override_multi_interp_extensions_check", "exec_builtin", "_fix_co_filename", "source_hash",
+	"_set_lazy_attributes",
 }
 
 // TestImpModuleAttributes compares the attributes of _imp and the docs and
@@ -389,7 +390,9 @@ func TestImpModuleAttributes(t *testing.T) {
 			}})
 		}
 	}
-	compareWithCPython(t, ts, impSetup, cases)
+	// The oracle is CPython 3.15, whose _imp._set_lazy_attributes is in the
+	// surface.
+	compareWithCPython315(t, ts, impSetup, cases)
 
 	// orochi: there is no dynamic loading (see impmodule.go).
 	if got := reprOf(t, ts, impCall(ts, imp, "extension_suffixes", nil)); got != "[]" {
