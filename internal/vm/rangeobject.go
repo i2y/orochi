@@ -877,16 +877,30 @@ func range_iter(ts *ThreadState, seq Value) Value {
 		PyErr_Clear(ts)
 		return range_iter_long_range(r)
 	}
-	length, ok := range_iter_length(lstart, lstop, lstep)
-	if !ok {
+	ulen := get_len_of_range(lstart, lstop, lstep)
+	if ulen > uint64(math.MaxInt64) {
 		return range_iter_long_range(r)
 	}
-	return fast_range_iter(lstart, lstop, lstep, length)
+	/* check for potential overflow of lstart + ulen * lstep */
+	if ulen != 0 {
+		if lstep > 0 {
+			if lstop > math.MaxInt64-(lstep-1) {
+				return range_iter_long_range(r)
+			}
+		} else {
+			if lstop < math.MinInt64+(-1-lstep) {
+				return range_iter_long_range(r)
+			}
+		}
+	}
+	return fast_range_iter(lstart, lstop, lstep, int64(ulen))
 }
 
 // range_iter_length is the length of range_iter's int64 iterator of the
 // range of the C longs lstart, lstop and lstep: ok is false where it makes
-// a longrange_iterator. orochi: compiled code (aot.go) calls it too.
+// a longrange_iterator. orochi: compiled code (aot.go) calls it. range_iter
+// makes the checks itself, as CPython's does: Go does not inline this
+// function, and a call of it would cost each iter of a range a call.
 func range_iter_length(lstart, lstop, lstep int64) (length int64, ok bool) {
 	ulen := get_len_of_range(lstart, lstop, lstep)
 	if ulen > uint64(math.MaxInt64) {
