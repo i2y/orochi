@@ -773,16 +773,13 @@ func TestChildBigMessages(t *testing.T) {
 func TestChildProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
-	// The first cell must finish within the timeout, and the second one
-	// must not: under the race detector, the child takes seconds to import
-	// subprocess.
-	timeout := 500 * time.Millisecond
-	if raceEnabled {
-		timeout = 10 * time.Second
-	}
+	// The first cell has the default time limit, as it must finish however
+	// long the child takes to import subprocess: seconds under the race
+	// detector, and more than half a second on a loaded CI runner. The
+	// second one must not finish before the deadline of its ctx.
 	e := newChildExecutor(t, ExecOptions{
 		Sandbox: &Sandbox{Write: []string{dir}, Exec: true}, Env: []string{"PATH=/usr/bin:/bin"},
-		Limits: Limits{Timeout: timeout}, CancelGrace: 100 * time.Millisecond,
+		CancelGrace: 100 * time.Millisecond,
 	})
 	res := execute(t, e, "import subprocess\np = subprocess.Popen(['/bin/sleep', '60'])\nwith open("+pyStr(pidFile)+", 'w') as f:\n    f.write(str(p.pid))")
 	checkStop(t, res, StopFinished, "")
@@ -794,7 +791,11 @@ func TestChildProcessGroup(t *testing.T) {
 	if pid <= 0 || !processRuns(pid) {
 		t.Fatalf("the subprocess %q does not run", data)
 	}
-	res = execute(t, e, "10 ** 10 ** 8")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if res, err = e.Execute(ctx, "10 ** 10 ** 8"); err != nil {
+		t.Fatal(err)
+	}
 	if res.Stop != StopTime || !res.SessionLost {
 		t.Fatalf("%s", resultJSON(res))
 	}
