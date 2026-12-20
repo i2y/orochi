@@ -444,12 +444,19 @@ func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *Py
 // aotVectorcall is the call of fn, whose code is compiled, from Go
 // (_PyFunction_Vectorcall) with the positional arguments args. ok is false
 // when an entry guard fails: the interpreter makes the call.
+//
+// The entry gets a copy of args, as the indirect call of vectorcallStack
+// does. It is called through a func value, which Go's escape analysis does
+// not see into: args itself would escape, and with it the argument array of
+// every Go caller of _PyFunction_Vectorcall (the []Value literals of the
+// slot wrappers, of map, of sorted's key and so on), which would then be
+// allocated on the heap whether the callee is compiled or not.
 func aotVectorcall(ts *ThreadState, fn *PyFunctionObject, args []Value) (res Value, ok bool) {
 	f := fn.funcCode.coAOT
 	if len(args) != fn.funcCode.coArgcount || !aotEntryGuards(ts, f, args) {
 		return NULL, false
 	}
-	return f.Entry(ts, fn, args), true
+	return f.Entry(ts, fn, slices.Clone(args)), true
 }
 
 // The API of the generated code (package aotrt). The functions are small, so
