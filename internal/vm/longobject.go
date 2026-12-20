@@ -1347,8 +1347,16 @@ func long_hash(ts *ThreadState, v Value) Py_hash_t {
 	return h
 }
 
-// longHashSmall is long_hash for the int x.
+// longHashSmall is long_hash for the int x. An int whose absolute value is
+// below the modulus is its own hash (-2 for -1), as long_hash returns a
+// compact int without the reduction.
 func longHashSmall(x int64) Py_hash_t {
+	if -_PyHASH_MODULUS < x && x < _PyHASH_MODULUS {
+		if x == -1 {
+			return -2
+		}
+		return Py_hash_t(x)
+	}
 	h := Py_hash_t(absUint64(x) % _PyHASH_MODULUS)
 	if x < 0 {
 		h = -h
