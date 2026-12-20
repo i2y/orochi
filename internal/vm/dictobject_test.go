@@ -1414,3 +1414,59 @@ func TestDictCAPI(t *testing.T) {
 	check("Clear empty keys untouched", Py_EMPTY_KEYS.dkNentries == 0 && Py_EMPTY_KEYS.dkUsable == 0 &&
 		slices.Equal(Py_EMPTY_KEYS.dkIndices8, []int8{-1, -1, -1, -1, -1, -1, -1, -1}))
 }
+
+// TestDictLookupSameHash checks the probes of str keys past entries of the
+// key's hash that hold other strs: strs whose cached hashes are set equal
+// take one chain of slots, so a lookup passes such entries, deleted ones
+// and equal strs that are other objects before it finds its key or an
+// empty slot. The keys of a table of str keys, and of a table of mixed
+// keys, are probed, and the strs are looked up by the stored objects and
+// by equal ones.
+func TestDictLookupSameHash(t *testing.T) {
+	ts := newTestThreadState(t)
+	const hash = 12345
+	str := func(s string) Value {
+		v := PyUnicode_FromString(s)
+		asStr(v).hash = hash
+		return v
+	}
+	for _, mixed := range []bool{false, true} {
+		d := PyDict_New()
+		names := []string{"p", "q", "r", "s"}
+		stored := make([]Value, len(names))
+		for i, s := range names {
+			stored[i] = str(s)
+			if PyDict_SetItem(ts, d, stored[i], MakeInt(int64(i))) < 0 {
+				t.Fatalf("SetItem %s: %s", s, formatExceptionForPanic(ts))
+			}
+		}
+		if mixed {
+			PyDict_SetItem(ts, d, MakeInt(hash), Py_None)
+		}
+		if k := asDict(d).maKeys.dkKind; (k == DICT_KEYS_GENERAL) != mixed {
+			t.Fatalf("mixed=%v: the table's kind is %d", mixed, k)
+		}
+		if PyDict_DelItem(ts, d, stored[1]) < 0 {
+			t.Fatalf("DelItem: %s", formatExceptionForPanic(ts))
+		}
+		var v Value
+		for i, s := range names {
+			want := 1
+			if i == 1 {
+				want = 0
+			}
+			for _, key := range []Value{stored[i], str(s)} {
+				got := PyDict_GetItemRef(ts, d, key, &v)
+				if got != want || want == 1 && !Is(v, MakeInt(int64(i))) || want == 0 && !v.IsNULL() {
+					t.Errorf("mixed=%v: GetItemRef %q = %d, %s; want %d", mixed, s, got, reprOf(t, ts, v), want)
+				}
+			}
+		}
+		if got := PyDict_GetItemRef(ts, d, str("t"), &v); got != 0 || !v.IsNULL() {
+			t.Errorf("mixed=%v: GetItemRef of a missing key = %d, %s", mixed, got, reprOf(t, ts, v))
+		}
+		if PyErr_Occurred(ts) != nil {
+			t.Errorf("mixed=%v: unexpected exception %s", mixed, formatExceptionForPanic(ts))
+		}
+	}
+}
