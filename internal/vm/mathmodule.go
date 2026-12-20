@@ -1039,7 +1039,9 @@ func is_error(ts *ThreadState, x float64, raise_edom int) int {
 // math_1_value is the computation and the checks of math_1 on the double
 // x, without the boxing: the result, and whether math_1 returns it. Where
 // ok is false math_1 raises, from x, the result and ts.errno. orochi:
-// compiled code (aot.go) calls it too.
+// compiled code (aot.go) calls it. math_1 makes the computation and the
+// checks itself, as CPython's does: Go does not inline this function, and
+// a call of it would cost each math function that math_1 wraps a call.
 func math_1_value(ts *ThreadState, x float64, func_ math_func) (r float64, ok bool) {
 	ts.errno = 0
 	r = func_(ts, x)
@@ -1060,15 +1062,12 @@ func math_1_value(ts *ThreadState, x float64, func_ math_func) (r float64, ok bo
 // C's NULL: "math domain error").
 func math_1(ts *ThreadState, arg Value, func_ math_func, can_overflow int, err_msg string) Value {
 	var x, r float64
-	var ok bool
 	x = PyFloat_AsDouble(ts, arg)
 	if x == -1.0 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	r, ok = math_1_value(ts, x, func_)
-	if ok {
-		return PyFloat_FromDouble(r)
-	}
+	ts.errno = 0
+	r = func_(ts, x)
 	if math.IsNaN(r) && !math.IsNaN(x) {
 		goto domain_err /* domain error */
 	}
@@ -1081,9 +1080,12 @@ func math_1(ts *ThreadState, arg Value, func_ math_func, can_overflow int, err_m
 		}
 		return NULL
 	}
-	/* this branch unnecessary on most platforms */
-	is_error(ts, r, 1)
-	return NULL
+	if isfinite(r) && ts.errno != 0 && is_error(ts, r, 1) != 0 {
+		/* this branch unnecessary on most platforms */
+		return NULL
+	}
+
+	return PyFloat_FromDouble(r)
 
 domain_err:
 	if err_msg != "" {
