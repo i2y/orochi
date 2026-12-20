@@ -54,6 +54,25 @@ buffered True False True
 	}
 }
 
+// TestStdioEmbeddedStartupImports checks that embedded streams do not make
+// the start-up import io: CPython's start-up without site imports neither
+// io nor _collections_abc, and io.RawIOBase knows stdioRawIO once io.py
+// registers FileIO.
+func TestStdioEmbeddedStartupImports(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	const src = `import sys
+print('io' in sys.modules, 'abc' in sys.modules, '_collections_abc' in sys.modules)
+import io
+print(isinstance(sys.stdout.buffer.raw, io.RawIOBase), issubclass(type(sys.stdin.buffer.raw), io.RawIOBase))
+`
+	status := py_BytesMain([]string{"orochi", "-I", "-S", "-B", "-c", src},
+		strings.NewReader(""), &stdout, &stderr, stdioTestEnv())
+	const want = "False False False\nTrue True\n"
+	if status != 0 || stdout.String() != want || stderr.String() != "" {
+		t.Errorf("got status %d, stdout %q, stderr %q; want 0, %q, \"\"", status, stdout.String(), stderr.String(), want)
+	}
+}
+
 // TestStdioFileStreams checks create_stdio's ordinary path: an *os.File
 // becomes io.open(fd, closefd=False), so the binary and raw streams are
 // _io.BufferedReader/Writer and _io.FileIO.

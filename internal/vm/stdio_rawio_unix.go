@@ -9,8 +9,9 @@
 // their raw stream is _io.FileIO. This type is the raw stream for
 // orochi's embedded streams, which have none. Like FileIO, it is a
 // subclass of _io._RawIOBase that implements the methods the buffered
-// and text layers use itself, and io.RawIOBase knows it by registration
-// (stdioIOModule).
+// and text layers use itself, and io.RawIOBase knows it by registration:
+// it is registered with each ABC that FileIO is registered with, so with
+// io.RawIOBase when io.py registers FileIO (abcCompanions, abcmodule.go).
 
 package vm
 
@@ -38,6 +39,10 @@ type stdioRawIO struct {
 
 // stdioRawIO_Type is the type of stdioRawIO.
 var stdioRawIO_Type TypeObject
+
+func init() {
+	abcCompanions[&PyFileIO_Type] = append(abcCompanions[&PyFileIO_Type], &stdioRawIO_Type)
+}
 
 // asStdioRawIO returns the stream op refers to.
 func asStdioRawIO(op Value) *stdioRawIO { return cast[stdioRawIO](op.O) }

@@ -13,7 +13,6 @@ var _Py_ID struct {
 	None                                *StrObject
 	NotImplemented                      *StrObject
 	PENDING                             *StrObject
-	RawIOBase                           *StrObject
 	TextIOWrapper                       *StrObject
 	True                                *StrObject
 	__IOBase_closed                     *StrObject
@@ -309,7 +308,6 @@ var _Py_ID struct {
 	readinto1                           *StrObject
 	readline                            *StrObject
 	reducer_override                    *StrObject
-	register                            *StrObject
 	release                             *StrObject
 	reload                              *StrObject
 	replace                             *StrObject
@@ -362,7 +360,6 @@ var globalStrings = [...]struct {
 	{&_Py_ID.None, "None"},
 	{&_Py_ID.NotImplemented, "NotImplemented"},
 	{&_Py_ID.PENDING, "PENDING"},
-	{&_Py_ID.RawIOBase, "RawIOBase"},
 	{&_Py_ID.TextIOWrapper, "TextIOWrapper"},
 	{&_Py_ID.True, "True"},
 	{&_Py_ID.__IOBase_closed, "__IOBase_closed"},
@@ -658,7 +655,6 @@ var globalStrings = [...]struct {
 	{&_Py_ID.readinto1, "readinto1"},
 	{&_Py_ID.readline, "readline"},
 	{&_Py_ID.reducer_override, "reducer_override"},
-	{&_Py_ID.register, "register"},
 	{&_Py_ID.release, "release"},
 	{&_Py_ID.reload, "reload"},
 	{&_Py_ID.replace, "replace"},

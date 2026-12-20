@@ -506,6 +506,16 @@ const _abc__abc_init__doc__ = "_abc_init($module, self, /)\n" +
 	"\n" +
 	"Internal ABC helper for class set-up. Should be never used outside abc module."
 
+// abcCompanions maps a type to orochi's types that _abc_register
+// registers with each ABC the type is registered with, right after it
+// (orochi). The raw stream of orochi's embedded standard streams is
+// stdioRawIO (stdio_rawio_unix.go), where CPython's is _io.FileIO, which
+// io.py registers with io.RawIOBase as it is imported: stdioRawIO is
+// FileIO's companion, so the start-up need not import io to register it,
+// as CPython's start-up does not import io. The map is filled by init
+// functions and only read afterwards.
+var abcCompanions = map[*TypeObject][]*TypeObject{}
+
 /*[clinic input]
 _abc._abc_register
 
@@ -517,6 +527,22 @@ Internal ABC helper for subclasss registration. Should be never used outside abc
 [clinic start generated code]*/
 
 func _abc__abc_register_impl(ts *ThreadState, module, self, subclass Value) Value {
+	if _abc_register_one(ts, module, self, subclass).IsNULL() {
+		return NULL
+	}
+	// orochi: abcCompanions. _abc_register_one has checked that subclass
+	// is a type.
+	for _, t := range abcCompanions[asType(subclass)] {
+		if _abc_register_one(ts, module, self, typeValue(t)).IsNULL() {
+			return NULL
+		}
+	}
+	return subclass
+}
+
+// _abc_register_one registers subclass with the ABC self: the body of
+// CPython's _abc__abc_register_impl.
+func _abc_register_one(ts *ThreadState, module, self, subclass Value) Value {
 	if !PyType_Check(subclass) {
 		PyErr_SetString(ts, PyExc_TypeError, "Can only register classes")
 		return NULL
