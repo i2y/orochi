@@ -87,13 +87,25 @@ func TestRunCancelHandlerWaits(t *testing.T) {
 		{"sleep", "time.sleep(0.3)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// The code marks when it runs the try statement whose finally
+			// block is the handler. Cancel once it does: a cancel after a
+			// fixed delay can come while the code still imports the modules
+			// (on a loaded machine the first imports of the interpreter take
+			// longer), before there is a handler to run. The mark is made
+			// with os.open, which imports nothing, so that the cancel does
+			// not land in the import system, which open enters to look up
+			// its codec.
+			inTry := filepath.Join(t.TempDir(), "in-try")
 			src := "import os, select, socket, threading, time\n" +
 				"r, w = os.pipe()\na, b = socket.socketpair()\nlock = threading.Lock(); lock.acquire()\n" +
-				"try:\n    while True:\n        pass\nfinally:\n" +
+				"try:\n    os.close(os.open('" + inTry + "', os.O_WRONLY | os.O_CREAT, 0o600))\n    while True:\n        pass\nfinally:\n" +
 				"    cpu0, wall0 = time.process_time(), time.monotonic()\n" +
 				"    " + test.wait + "\n" +
 				"    cpu, wall = time.process_time() - cpu0, time.monotonic() - wall0\n"
-			err, _ := runInterrupted(t, it, src, 100*time.Millisecond)
+			err, _ := runInterruptedWhen(t, it, src, func() bool {
+				_, err := os.Stat(inTry)
+				return err == nil
+			})
 			checkInterrupted(t, err, context.Canceled)
 			wall, err := strconv.ParseFloat(evalString(t, it, "str(wall)"), 64)
 			if err != nil {
