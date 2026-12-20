@@ -64,15 +64,20 @@ func _Py_GetErrorHandler(errors cstring) _Py_error_handler {
 	return _Py_ERROR_OTHER
 }
 
-// _Py_normalize_encoding lowercases encoding and turns each run of
-// characters other than letters, digits and dots into one underscore,
-// dropping leading ones. It returns false when the result has more than
-// maxLen bytes.
-func _Py_normalize_encoding(encoding string, maxLen int) (string, bool) {
+// _Py_normalize_encoding normalizes an encoding name like
+// encodings.normalize_encoding(): each run of characters other than ASCII
+// letters, digits and dots becomes one underscore, leading ones dropped,
+// and it lowercases the letters when to_lower is true. As C's loop, it
+// stops at a NUL. It returns false when the result has more than maxLen
+// bytes.
+func _Py_normalize_encoding(encoding string, maxLen int, to_lower bool) (string, bool) {
 	lower := make([]byte, 0, maxLen)
 	punct := false
 	for i := 0; i < len(encoding); i++ {
 		c := encoding[i]
+		if c == 0 {
+			break
+		}
 		if Py_ISALNUM(c) || c == '.' {
 			if punct && len(lower) != 0 {
 				if len(lower) == maxLen {
@@ -84,7 +89,10 @@ func _Py_normalize_encoding(encoding string, maxLen int) (string, bool) {
 			if len(lower) == maxLen {
 				return "", false
 			}
-			lower = append(lower, Py_TOLOWER(c))
+			if to_lower {
+				c = Py_TOLOWER(c)
+			}
+			lower = append(lower, c)
 		} else {
 			punct = true
 		}
@@ -137,7 +145,7 @@ func PyUnicode_AsEncodedString(ts *ThreadState, unicode Value, encoding, errors 
 
 	/* Shortcuts for common default encodings */
 	// (strlen("iso_8859_1\0") == 11, longest shortcut)
-	if lower, ok := _Py_normalize_encoding(encoding.s, 10); ok {
+	if lower, ok := _Py_normalize_encoding(encoding.s, 10, true); ok {
 		/* Fast paths */
 		if strings.HasPrefix(lower, "utf") {
 			lower = lower[3:]
@@ -631,7 +639,7 @@ func PyUnicode_Decode(ts *ThreadState, s string, encoding, errors cstring) Value
 
 	/* Shortcuts for common default encodings */
 	// (strlen("iso-8859-1\0") == 11, longest shortcut)
-	if lower, ok := _Py_normalize_encoding(encoding.s, 10); ok {
+	if lower, ok := _Py_normalize_encoding(encoding.s, 10, true); ok {
 		/* Fast paths */
 		if strings.HasPrefix(lower, "utf") {
 			lower = lower[3:]

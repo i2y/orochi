@@ -2953,6 +2953,52 @@ func _codecs_lookup_error_impl(ts *ThreadState, module Value, name string) Value
 	return PyCodec_LookupError(ts, cstr(name))
 }
 
+// _codecs__normalize_encoding__doc__ is the docstring of _normalize_encoding.
+const _codecs__normalize_encoding__doc__ = "_normalize_encoding($module, /, encoding)\n" +
+	"--\n" +
+	"\n" +
+	"Normalize an encoding name *encoding*.\n" +
+	"\n" +
+	"Used for encodings.normalize_encoding. Does not convert to lower case."
+
+// _codecs__normalize_encoding_parser describes the parameters of _normalize_encoding.
+var _codecs__normalize_encoding_parser = _PyArg_Parser{
+	keywords: []string{"encoding"},
+	fname:    "_normalize_encoding",
+}
+
+// _codecs__normalize_encoding is the parsing of _normalize_encoding's
+// arguments that Argument Clinic generates (CPython 3.15.3).
+func _codecs__normalize_encoding(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [1]Value
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_codecs__normalize_encoding_parser,
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		return NULL
+	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "_normalize_encoding", "argument 'encoding'", "str", args[0])
+		return NULL
+	}
+	return _codecs__normalize_encoding_impl(ts, module, args[0])
+}
+
+// _codecs__normalize_encoding_impl is _codecs._normalize_encoding: it
+// normalizes an encoding name as encodings.normalize_encoding does, without
+// converting it to lower case.
+func _codecs__normalize_encoding_impl(ts *ThreadState, module Value, encoding Value) Value {
+	cstr, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(encoding)) // PyUnicode_AsUTF8AndSize
+	if !ok {
+		return NULL
+	}
+	normalized, ok := _Py_normalize_encoding(cstr, len(cstr), false)
+	if !ok {
+		return NULL
+	}
+	return PyUnicode_FromString(normalized)
+}
+
 /* --- Module API --------------------------------------------------------- */
 
 // _codecs_functions are the functions of the _codecs module.
@@ -3039,6 +3085,8 @@ var _codecs_functions = []PyMethodDef{
 		MlDoc: _codecs__unregister_error__doc__},
 	{MlName: "lookup_error", MlMeth: methO(_codecs_lookup_error), MlFlags: METH_O,
 		MlDoc: _codecs_lookup_error__doc__},
+	{MlName: "_normalize_encoding", MlMeth: methFastcallKw(_codecs__normalize_encoding),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _codecs__normalize_encoding__doc__},
 }
 
 // codecsmodule is the definition of the _codecs module. orochi: its doc

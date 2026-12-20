@@ -234,8 +234,10 @@ test_codecs = {
     'test_list': [None, None, None, None],
 }
 
+# The registry passes the name lowercased, with its hyphens in CPython 3.15
+# ('test-utf8') and with underscores for them in 3.14 ('test_utf8').
 def test_search(name):
-    return test_codecs.get(name)
+    return test_codecs.get(name.replace('-', '_'))
 
 _codecs.register(test_search)
 
