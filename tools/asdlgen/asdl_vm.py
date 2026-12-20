@@ -696,6 +696,13 @@ class PyTypesVisitor(PickleVisitor):
         self.emit("// orochi: PyType_FromSpec(&AST_type_spec): ast.AST is the static", 1)
         self.emit("// type AST_Type (see python_ast.go).", 1)
         self.emit("state.AST_type = typeValue(&AST_Type)", 1)
+        self.emit("state.abstract_types = PySet_New(ts, NULL)", 1)
+        self.emit("if state.abstract_types.IsNULL() {", 1)
+        self.emit("return -1", 2)
+        self.emit("}", 1)
+        self.emit("if PySet_Add(ts, state.abstract_types, state.AST_type) < 0 {", 1)
+        self.emit("return -1", 2)
+        self.emit("}", 1)
         self.emit("if add_ast_fields(ts, state) < 0 {", 1)
         self.emit("return -1", 2)
         self.emit("}", 1)
@@ -740,6 +747,9 @@ class PyTypesVisitor(PickleVisitor):
                             (name, name, len(sum.attributes)), 1)
         else:
             self.emit("if add_attributes(ts, state, state.%s_type, nil, 0) < 0 {" % name, 1)
+        self.emit("return -1", 2)
+        self.emit("}", 1)
+        self.emit("if PySet_Add(ts, state.abstract_types, state.%s_type) < 0 {" % name, 1)
         self.emit("return -1", 2)
         self.emit("}", 1)
         self.emit_defaults(name, sum.attributes, 1)
@@ -1038,6 +1048,7 @@ def generate_module_def(mod, metadata, f):
         "%s_type" % type
         for type in metadata.types
     )
+    module_state.add("abstract_types")
 
     state_strings = sorted(state_strings)
     module_state = sorted(module_state)

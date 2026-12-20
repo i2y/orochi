@@ -163,6 +163,7 @@ type ast_state struct {
 	__module__            Value
 	_attributes           Value
 	_fields               Value
+	abstract_types        Value
 	alias_type            Value
 	annotation            Value
 	arg                   Value
@@ -417,6 +418,7 @@ func _PyAST_Fini(interp *Interpreter) {
 	state.__module__ = NULL
 	state._attributes = NULL
 	state._fields = NULL
+	state.abstract_types = NULL
 	state.alias_type = NULL
 	state.annotation = NULL
 	state.arg = NULL
@@ -4034,6 +4036,13 @@ func init_types(ts *ThreadState, arg any) int {
 	// orochi: PyType_FromSpec(&AST_type_spec): ast.AST is the static
 	// type AST_Type (see python_ast.go).
 	state.AST_type = typeValue(&AST_Type)
+	state.abstract_types = PySet_New(ts, NULL)
+	if state.abstract_types.IsNULL() {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.AST_type) < 0 {
+		return -1
+	}
 	if add_ast_fields(ts, state) < 0 {
 		return -1
 	}
@@ -4046,6 +4055,9 @@ func init_types(ts *ThreadState, arg any) int {
 		return -1
 	}
 	if add_attributes(ts, state, state.mod_type, nil, 0) < 0 {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.mod_type) < 0 {
 		return -1
 	}
 	state.Module_type = make_type(ts, state, "Module", state.mod_type, Module_fields, 2,
@@ -4101,6 +4113,9 @@ func init_types(ts *ThreadState, arg any) int {
 		return -1
 	}
 	if add_attributes(ts, state, state.stmt_type, stmt_attributes, 4) < 0 {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.stmt_type) < 0 {
 		return -1
 	}
 	if PyObject_SetAttr(ts, state.stmt_type, state.end_lineno, Py_None) == -1 {
@@ -4339,6 +4354,9 @@ func init_types(ts *ThreadState, arg any) int {
 	if add_attributes(ts, state, state.expr_type, expr_attributes, 4) < 0 {
 		return -1
 	}
+	if PySet_Add(ts, state.abstract_types, state.expr_type) < 0 {
+		return -1
+	}
 	if PyObject_SetAttr(ts, state.expr_type, state.end_lineno, Py_None) == -1 {
 		return -1
 	}
@@ -4522,6 +4540,9 @@ func init_types(ts *ThreadState, arg any) int {
 	if add_attributes(ts, state, state.expr_context_type, nil, 0) < 0 {
 		return -1
 	}
+	if PySet_Add(ts, state.abstract_types, state.expr_context_type) < 0 {
+		return -1
+	}
 	state.Load_type = make_type(ts, state, "Load", state.expr_context_type, nil, 0,
 		"Load")
 	if state.Load_type.IsNULL() {
@@ -4557,6 +4578,9 @@ func init_types(ts *ThreadState, arg any) int {
 	if add_attributes(ts, state, state.boolop_type, nil, 0) < 0 {
 		return -1
 	}
+	if PySet_Add(ts, state.abstract_types, state.boolop_type) < 0 {
+		return -1
+	}
 	state.And_type = make_type(ts, state, "And", state.boolop_type, nil, 0,
 		"And")
 	if state.And_type.IsNULL() {
@@ -4581,6 +4605,9 @@ func init_types(ts *ThreadState, arg any) int {
 		return -1
 	}
 	if add_attributes(ts, state, state.operator_type, nil, 0) < 0 {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.operator_type) < 0 {
 		return -1
 	}
 	state.Add_type = make_type(ts, state, "Add", state.operator_type, nil, 0,
@@ -4708,6 +4735,9 @@ func init_types(ts *ThreadState, arg any) int {
 	if add_attributes(ts, state, state.unaryop_type, nil, 0) < 0 {
 		return -1
 	}
+	if PySet_Add(ts, state.abstract_types, state.unaryop_type) < 0 {
+		return -1
+	}
 	state.Invert_type = make_type(ts, state, "Invert", state.unaryop_type, nil, 0,
 		"Invert")
 	if state.Invert_type.IsNULL() {
@@ -4750,6 +4780,9 @@ func init_types(ts *ThreadState, arg any) int {
 		return -1
 	}
 	if add_attributes(ts, state, state.cmpop_type, nil, 0) < 0 {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.cmpop_type) < 0 {
 		return -1
 	}
 	state.Eq_type = make_type(ts, state, "Eq", state.cmpop_type, nil, 0,
@@ -4856,6 +4889,9 @@ func init_types(ts *ThreadState, arg any) int {
 		return -1
 	}
 	if add_attributes(ts, state, state.excepthandler_type, excepthandler_attributes, 4) < 0 {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.excepthandler_type) < 0 {
 		return -1
 	}
 	if PyObject_SetAttr(ts, state.excepthandler_type, state.end_lineno, Py_None) == -1 {
@@ -4980,6 +5016,9 @@ func init_types(ts *ThreadState, arg any) int {
 	if add_attributes(ts, state, state.pattern_type, pattern_attributes, 4) < 0 {
 		return -1
 	}
+	if PySet_Add(ts, state.abstract_types, state.pattern_type) < 0 {
+		return -1
+	}
 	state.MatchValue_type = make_type(ts, state, "MatchValue", state.pattern_type, MatchValue_fields, 1,
 		"MatchValue(expr value)")
 	if state.MatchValue_type.IsNULL() {
@@ -5040,6 +5079,9 @@ func init_types(ts *ThreadState, arg any) int {
 	if add_attributes(ts, state, state.type_ignore_type, nil, 0) < 0 {
 		return -1
 	}
+	if PySet_Add(ts, state.abstract_types, state.type_ignore_type) < 0 {
+		return -1
+	}
 	state.TypeIgnore_type = make_type(ts, state, "TypeIgnore", state.type_ignore_type, TypeIgnore_fields, 2,
 		"TypeIgnore(int lineno, string tag)")
 	if state.TypeIgnore_type.IsNULL() {
@@ -5053,6 +5095,9 @@ func init_types(ts *ThreadState, arg any) int {
 		return -1
 	}
 	if add_attributes(ts, state, state.type_param_type, type_param_attributes, 4) < 0 {
+		return -1
+	}
+	if PySet_Add(ts, state.abstract_types, state.type_param_type) < 0 {
 		return -1
 	}
 	state.TypeVar_type = make_type(ts, state, "TypeVar", state.type_param_type, TypeVar_fields, 3,
