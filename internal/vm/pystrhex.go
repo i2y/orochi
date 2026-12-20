@@ -2,9 +2,10 @@
 // formatting of bytes (bytes.hex, bytearray.hex, memoryview.hex, binascii
 // and hashlib), with the declarations of Include/internal/pycore_strhex.h.
 //
-// orochi: argbuf and arglen are a []byte. bytes_per_sep_group is C's int;
-// the callers pass the values of PyLong_AsInt. Py_hexdigits is
-// bytesobject.go's (C's is in Python/codecs.c).
+// orochi: argbuf and arglen are a []byte. bytes_per_sep_group is C's
+// Py_ssize_t (an int in 3.14). Py_hexdigits is bytesobject.go's (C's is in
+// Python/codecs.c). Left out of the 3.15 port: the shufflevector SIMD
+// hexlify, which changes only speed.
 
 package vm
 
@@ -44,17 +45,17 @@ func _Py_strhex_impl(ts *ThreadState, argbuf []byte,
 	} else {
 		bytes_per_sep_group = 0
 	}
-	// _Py_ABS_CAST(unsigned int, bytes_per_sep_group)
-	var abs_bytes_per_sep uint32
+	// _Py_ABS_CAST(size_t, bytes_per_sep_group)
+	var abs_bytes_per_sep uint64
 	if bytes_per_sep_group < 0 {
-		abs_bytes_per_sep = uint32(0) - uint32(int32(bytes_per_sep_group))
+		abs_bytes_per_sep = uint64(0) - uint64(bytes_per_sep_group)
 	} else {
-		abs_bytes_per_sep = uint32(bytes_per_sep_group)
+		abs_bytes_per_sep = uint64(bytes_per_sep_group)
 	}
 	resultlen := 0
 	if bytes_per_sep_group != 0 && arglen > 0 {
 		/* How many sep characters we'll be inserting. */
-		resultlen = (arglen - 1) / int(abs_bytes_per_sep)
+		resultlen = int(uint64(arglen-1) / abs_bytes_per_sep)
 	}
 	/* Bounds checking for our Py_ssize_t indices. */
 	if arglen >= maxSsize/2-resultlen {
@@ -62,7 +63,7 @@ func _Py_strhex_impl(ts *ThreadState, argbuf []byte,
 	}
 	resultlen += arglen * 2
 
-	if uint(abs_bytes_per_sep) >= uint(arglen) {
+	if abs_bytes_per_sep >= uint64(arglen) {
 		bytes_per_sep_group = 0
 		abs_bytes_per_sep = 0
 	}
@@ -99,9 +100,9 @@ func _Py_strhex_impl(ts *ThreadState, argbuf []byte,
 		}
 	} else {
 		/* The number of complete chunk+sep periods */
-		chunks := (arglen - 1) / int(abs_bytes_per_sep)
+		chunks := int(uint64(arglen-1) / abs_bytes_per_sep)
 		var chunk int
-		var k uint32
+		var k uint64
 
 		if bytes_per_sep_group < 0 {
 			i, j = 0, 0

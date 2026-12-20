@@ -77,27 +77,13 @@ func Py_FatalError(msg string) {
 
 // _PyEval_SliceIndex stores the index v (None leaves *pi as it is) in *pi,
 // clipped to the int range. It returns false with an exception set when v
-// is not an index.
+// is not an index. CPython 3.15 shares _PyEval_SliceIndexNotNone's error,
+// without "or None".
 func _PyEval_SliceIndex(ts *ThreadState, v Value, pi *int) bool {
-	if !Is(v, Py_None) {
-		var x int
-		if v.isSmallInt() {
-			*pi = int(v.smallInt())
-			return true
-		}
-		if _PyIndex_Check(v) {
-			x = PyNumber_AsSsize_t(ts, v, nil)
-			if x == -1 && PyErr_Occurred(ts) != nil {
-				return false
-			}
-		} else {
-			PyErr_SetString(ts, PyExc_TypeError,
-				"slice indices must be integers or None or have an __index__ method")
-			return false
-		}
-		*pi = x
+	if Is(v, Py_None) {
+		return true
 	}
-	return true
+	return _PyEval_SliceIndexNotNone(ts, v, pi)
 }
 
 // _PyEval_SliceIndexNotNone is _PyEval_SliceIndex for a v that may not be

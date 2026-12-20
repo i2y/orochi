@@ -372,7 +372,7 @@ func w_float_str(ts *ThreadState, v float64, p *WFILE) {
 //     operator, so that an int or float held in a Value is the same object
 //     as an equal one (for floats, one with the same bits);
 //   - it is one of the objects that CPython makes immortal, whose count
-//     is never 1: the small ints (-5 to 256), the empty tuple, the empty
+//     is never 1: the small ints (-5 to 1024), the empty tuple, the empty
 //     bytes and the bytes of one byte, the empty str and the strs of one
 //     Latin-1 character;
 //   - it is an element of a set or frozenset, which the list of pairs of

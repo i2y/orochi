@@ -2472,6 +2472,11 @@ func int_to_bytes(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 			if ival == -1 && PyErr_Occurred(ts) != nil {
 				return NULL
 			}
+			if ival < 0 {
+				PyErr_SetString(ts, PyExc_ValueError,
+					"length cannot be negative")
+				return NULL
+			}
 			length = ival
 			noptargs--
 		}
@@ -2504,11 +2509,6 @@ func int_to_bytes_impl(ts *ThreadState, self Value, length int, byteorder Value,
 		little_endian = false
 	} else {
 		PyErr_SetString(ts, PyExc_ValueError, "byteorder must be either 'little' or 'big'")
-		return NULL
-	}
-
-	if length < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "length argument must be non-negative")
 		return NULL
 	}
 
@@ -2581,13 +2581,27 @@ func int_from_bytes_impl(ts *ThreadState, typ *TypeObject, bytes_obj, byteorder 
 		return NULL
 	}
 
-	bytes := PyObject_Bytes(ts, bytes_obj)
-	if bytes.IsNULL() {
-		return NULL
+	var long_obj Value
+	if PyBytes_CheckExact(bytes_obj) {
+		/* Fast-path exact bytes. obSval is immutable, and
+		   _PyLong_FromByteArray only reads it. */
+		long_obj = _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes_obj).obSval), little_endian, is_signed)
+	} else if PyObject_CheckBuffer(bytes_obj) {
+		/* Use buffer protocol to avoid copies. */
+		var view Py_buffer
+		if PyObject_GetBuffer(ts, bytes_obj, &view, PyBUF_SIMPLE) != 0 {
+			return NULL
+		}
+		long_obj = _PyLong_FromByteArray(ts, view.Buf[:view.Len], little_endian, is_signed)
+		PyBuffer_Release(ts, &view)
+	} else {
+		/* fallback: Construct a bytes then convert. */
+		bytes := PyObject_Bytes(ts, bytes_obj)
+		if bytes.IsNULL() {
+			return NULL
+		}
+		long_obj = _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes).obSval), little_endian, is_signed)
 	}
-
-	// obSval is immutable, and _PyLong_FromByteArray only reads it.
-	long_obj := _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes).obSval), little_endian, is_signed)
 
 	if !long_obj.IsNULL() && typ != &PyLong_Type {
 		long_obj = PyObject_CallOneArg(ts, typeValue(typ), long_obj)

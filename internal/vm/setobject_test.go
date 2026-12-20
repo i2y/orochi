@@ -38,13 +38,26 @@ def do(src):
 // compares each line it prints with the outcome of the case in orochi.
 func setDiff(t *testing.T, ts *ThreadState, src string, cases []setCase) {
 	t.Helper()
+	setDiffRun(t, ts, src, cases, runCPython)
+}
+
+// setDiff315 is setDiff against CPython 3.15, for the behaviors that
+// 3.15 changed deliberately.
+func setDiff315(t *testing.T, ts *ThreadState, src string, cases []setCase) {
+	t.Helper()
+	setDiffRun(t, ts, src, cases, runCPython315)
+}
+
+// setDiffRun is setDiff with the CPython output of run.
+func setDiffRun(t *testing.T, ts *ThreadState, src string, cases []setCase, run func(testing.TB, string) string) {
+	t.Helper()
 	var b strings.Builder
 	b.WriteString(setPrelude)
 	b.WriteString(src)
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(t, b.String())
+	out := run(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)

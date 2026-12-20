@@ -412,6 +412,8 @@ func init() {
 			{MlName: "indices", MlMeth: methO(slice_indices), MlFlags: METH_O,
 				MlDoc: "S.indices(len) -> (start, stop, stride)\n\nAssuming a sequence of length len, calculate the start and stop\nindices, and the stride length of the extended slice described by\nS. Out of bounds indices are clipped in a manner consistent with the\nhandling of normal slices."},
 			{MlName: "__reduce__", MlMeth: methNoargs(slice_reduce), MlFlags: METH_NOARGS, MlDoc: "Return state information for pickling."},
+			{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS,
+				MlDoc: "slices are generic over the types of their start, end, and step values"},
 		},
 		TpMembers: []PyMemberDef{
 			readonlyMember(objectMember[PySliceObject]("start", func(s *PySliceObject) *Value { return &s.start }, "")),

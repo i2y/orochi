@@ -884,7 +884,7 @@ func TestUnicodeSearch(t *testing.T) {
 		u.m(u.sub("abc"), "find", u.sub("c")),
 		u.m(ucS("abc"), "find", u.sub("c")),
 	)
-	u.diff(cases)
+	u.diff315(cases)
 }
 
 func TestUnicodeSplit(t *testing.T) {

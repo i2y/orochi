@@ -736,7 +736,7 @@ print(R2(b'z').__reduce_ex__(2), R2(b'z').__reduce_ex__(3))
 // attributes, and match statements, where bytearray matches itself
 // (_Py_TPFLAGS_MATCH_SELF).
 func TestByteArrayType(t *testing.T) {
-	checkSameAsCPython(t, byteArrayTestPrelude+`
+	checkSameAsCPython315(t, byteArrayTestPrelude+`
 for name in sorted(bytearray.__dict__):
     obj = bytearray.__dict__[name]
     print(name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))
@@ -877,13 +877,17 @@ func TestByteArrayWarning(t *testing.T) {
 // bytes.
 func byteArrayInvariant(v Value) string {
 	o := _PyByteArray_CAST(v)
+	wantLen := 0
+	if o.ob_alloc > 0 {
+		wantLen = o.ob_alloc + 1 // the payload, plus the trailing NUL byte
+	}
 	switch {
-	case len(o.ob_bytes) != o.ob_alloc:
-		return fmt.Sprintf("len(ob_bytes) %d != ob_alloc %d", len(o.ob_bytes), o.ob_alloc)
+	case len(o.ob_bytes) != wantLen:
+		return fmt.Sprintf("len(ob_bytes) %d != ob_alloc %d + 1", len(o.ob_bytes), o.ob_alloc)
 	case o.ob_alloc == 0 && (o.ob_size != 0 || o.ob_start != 0):
 		return fmt.Sprintf("nothing allocated for size %d, start %d", o.ob_size, o.ob_start)
-	case o.ob_alloc > 0 && o.ob_start+o.ob_size+1 > o.ob_alloc:
-		return fmt.Sprintf("start %d + size %d + 1 > alloc %d", o.ob_start, o.ob_size, o.ob_alloc)
+	case o.ob_alloc > 0 && o.ob_start+o.ob_size > o.ob_alloc:
+		return fmt.Sprintf("start %d + size %d > alloc %d", o.ob_start, o.ob_size, o.ob_alloc)
 	case o.ob_alloc > 0 && o.ob_bytes[o.ob_start+o.ob_size] != 0:
 		return "no trailing NUL"
 	}
@@ -915,7 +919,7 @@ func TestByteArrayCAPI(t *testing.T) {
 	v := PyByteArray_FromStringAndSize(ts, []byte("abcdef"), 3)
 	check("PyByteArray_FromStringAndSize(\"abcdef\", 3)", bytesResult(t, ts, v), "bytearray(b'abc')")
 	inv("PyByteArray_FromStringAndSize", v)
-	check("__alloc__", fmt.Sprint(_PyByteArray_CAST(v).ob_alloc), "4")
+	check("__alloc__", fmt.Sprint(_PyByteArray_CAST(v).ob_alloc), "3")
 	v = PyByteArray_FromStringAndSize(ts, nil, 4)
 	check("PyByteArray_FromStringAndSize(NULL, 4)", bytesResult(t, ts, v), "bytearray(b'\\x00\\x00\\x00\\x00')")
 	inv("PyByteArray_FromStringAndSize(NULL, 4)", v)
@@ -936,15 +940,15 @@ func TestByteArrayCAPI(t *testing.T) {
 		want  string
 		alloc int
 	}{
-		{5, "bytearray(b'hello')", 6},
-		{3, "bytearray(b'hel')", 6},
-		{2, "bytearray(b'he')", 3},
-		{10, "bytearray(b'he\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00')", 11},
+		{5, "bytearray(b'hello')", 5},
+		{3, "bytearray(b'hel')", 5},
+		{2, "bytearray(b'he')", 5},
+		{10, "bytearray(b'he\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00')", 10},
 		{11, "bytearray(b'he\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00')", 18},
-		{0, "bytearray(b'')", 1},
-		{-1, "ValueError: Can only resize to positive sizes, got -1", 1},
-		{math.MaxInt, "MemoryError: ", 1},
-		{1 << 40, "MemoryError: ", 1},
+		{0, "bytearray(b'')", 0},
+		{-1, "ValueError: Can only resize to positive sizes, got -1", 0},
+		{math.MaxInt, "MemoryError: ", 0},
+		{1 << 40, "MemoryError: ", 0},
 	} {
 		got := "ok"
 		if PyByteArray_Resize(ts, v, c.size) < 0 {

@@ -110,7 +110,17 @@ func type_add_method(ts *ThreadState, t *TypeObject, meth *PyMethodDef) int {
 		}
 		descr = PyDescr_NewClassMethod(ts, t, meth)
 	} else if meth.MlFlags&METH_STATIC != 0 {
-		cfunc := PyCFunction_NewEx(meth, typeValue(t), NULL)
+		mod := type_module(ts, t)
+		if mod.IsNULL() {
+			if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+				return -1
+			}
+			PyErr_Clear(ts)
+		}
+		cfunc := PyCFunction_NewEx(meth, typeValue(t), mod)
+		if cfunc.IsNULL() {
+			return -1
+		}
 		descr = PyStaticMethod_New(ts, cfunc)
 		isdescr = false // PyStaticMethod is not PyDescrObject
 	} else {

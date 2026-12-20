@@ -59,6 +59,13 @@ MyInt = type('MyInt', (int,), {})
 // in orochi.
 func longDiff(t *testing.T, ts *ThreadState, src string, cases []longCase) {
 	t.Helper()
+	longDiffRun(t, ts, src, cases, runCPython)
+}
+
+// longDiffRun is longDiff with the CPython of run, for the cases whose
+// behavior 3.15 changed deliberately.
+func longDiffRun(t *testing.T, ts *ThreadState, src string, cases []longCase, run func(testing.TB, string) string) {
+	t.Helper()
 	const batch = 1500
 	for start := 0; start < len(cases); start += batch {
 		part := cases[start:min(start+batch, len(cases))]
@@ -69,7 +76,7 @@ func longDiff(t *testing.T, ts *ThreadState, src string, cases []longCase) {
 			fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 		}
 		t.Logf("%d cases", len(part))
-		out := runCPython(t, b.String())
+		out := run(t, b.String())
 		want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 		if len(want) != len(part) {
 			t.Fatalf("CPython printed %d lines for %d cases", len(want), len(part))
@@ -886,7 +893,7 @@ func TestLongToFromBytesDiff(t *testing.T) {
 			return typeValue(Py_TYPE(h.meth(intType, "from_bytes", []Value{PyBytes_FromString(strings.Repeat("\x01", 9))})))
 		}},
 	}...)
-	longDiff(t, ts, longPyList("V", exprs), cases)
+	longDiffRun(t, ts, longPyList("V", exprs), cases, runCPython315)
 }
 
 // TestLongSubclassDiff compares the ints of a subclass of int and of bool.

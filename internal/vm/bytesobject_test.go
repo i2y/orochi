@@ -624,7 +624,7 @@ func TestBytesWarning(t *testing.T) {
 // TestBytesDocs checks the docstrings and text signatures of the
 // attributes of bytes and of its iterator, and dir() of both.
 func TestBytesDocs(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython315(t, `
 for name in sorted(bytes.__dict__):
     obj = bytes.__dict__[name]
     print(name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))

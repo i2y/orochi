@@ -1035,7 +1035,7 @@ func memory_exit(ts *ThreadState, self Value, args *TupleObject) Value {
 /****************************************************************************/
 
 // IS_BYTE_FORMAT reports whether f is a format of a byte.
-func IS_BYTE_FORMAT(f byte) bool { return f == 'b' || f == 'B' || f == 'c' }
+func IS_BYTE_FORMAT(f string) bool { return f == "b" || f == "B" || f == "c" }
 
 // cstrAt is s[i] of the C string s: the terminating NUL (0) at len(s).
 // orochi: C reads formats as C strings, which end at their first NUL;
@@ -1060,7 +1060,7 @@ var memory_SIZEOF_LONG = func() int {
 	return int(unsafe.Sizeof(uintptr(0)))
 }()
 
-func get_native_fmtchar(result *byte, fmt string) int {
+func get_native_fmtchar(result *string, fmt string) int {
 	size := -1
 
 	if cstrAt(fmt, 0) == '@' {
@@ -1090,10 +1090,22 @@ func get_native_fmtchar(result *byte, fmt string) int {
 		size = int(unsafe.Sizeof(false)) // sizeof(_Bool)
 	case 'P':
 		size = memory_SIZEOF_VOID_P // sizeof(void *)
+	case 'Z':
+		switch cstrAt(fmt, 1) {
+		case 'f':
+			size = 2 * int(unsafe.Sizeof(float32(0))) // 2*sizeof(float)
+		case 'd':
+			size = 2 * int(unsafe.Sizeof(float64(0))) // 2*sizeof(double)
+		}
+		if size > 0 && cstrAt(fmt, 2) == 0 {
+			*result = fmt[:2]
+			return size
+		}
+		return -1
 	}
 
 	if size > 0 && cstrAt(fmt, 1) == 0 {
-		*result = fmt[0]
+		*result = fmt[:1]
 		return size
 	}
 
@@ -1109,8 +1121,17 @@ func get_native_fmtstr(fmt string) string {
 		at = 1
 		fmt = fmt[1:]
 	}
-	if cstrAt(fmt, 0) == 0 || cstrAt(fmt, 1) != 0 {
+	if cstrAt(fmt, 0) == 0 {
 		return ""
+	}
+	if cstrAt(fmt, 0) == 'Z' {
+		if cstrAt(fmt, 1) == 0 || cstrAt(fmt, 2) != 0 {
+			return ""
+		}
+	} else {
+		if cstrAt(fmt, 1) != 0 {
+			return ""
+		}
 	}
 
 	RETURN := func(s string) string {
@@ -1153,6 +1174,13 @@ func get_native_fmtstr(fmt string) string {
 		return RETURN("d")
 	case 'e':
 		return RETURN("e")
+	case 'Z':
+		switch fmt[1] {
+		case 'f':
+			return RETURN("Zf")
+		case 'd':
+			return RETURN("Zd")
+		}
 	case '?':
 		return RETURN("?")
 	case 'P':
@@ -1172,7 +1200,7 @@ Cast a memoryview's data type to 'format'. The input array must be
 func cast_to_1D(ts *ThreadState, mv *PyMemoryViewObject, format Value) int {
 	view := &mv.view
 	var asciifmt Value
-	var srcchar, destchar byte
+	var srcchar, destchar string
 	var itemsize int
 	ret := -1
 
@@ -1184,8 +1212,8 @@ func cast_to_1D(ts *ThreadState, mv *PyMemoryViewObject, format Value) int {
 	itemsize = get_native_fmtchar(&destchar, PyBytes_AS_STRING(asciifmt))
 	if itemsize < 0 {
 		PyErr_SetString(ts, PyExc_ValueError,
-			"memoryview: destination format must be a native single "+
-				"character format prefixed with an optional '@'")
+			"memoryview: destination format must be a native "+
+				"format prefixed with an optional '@'")
 		goto out
 	}
 
@@ -1652,6 +1680,30 @@ func UNPACK_SINGLE[T any](ptr unsafe.Pointer) T {
 	return x
 }
 
+// unpack_single_complex is the case 'Z' of unpack_single: the complex at
+// ptr of the format Zf or Zd, and true; or false for any other format,
+// which unpack_single reports as err_format.
+func unpack_single_complex(ptr unsafe.Pointer, fmt string) (Value, bool) {
+	var d [2]float64
+
+	endian := PY_LITTLE_ENDIAN // #if PY_LITTLE_ENDIAN: 1, else 0
+
+	switch cstrAt(fmt, 1) {
+	case 'f':
+		d[0] = PyFloat_Unpack4(memSlice(ptr, 4), endian)
+		d[1] = PyFloat_Unpack4(memSlice(unsafe.Add(ptr, 4), 4), endian)
+
+	case 'd':
+		d[0] = PyFloat_Unpack8(memSlice(ptr, 8), endian)
+		d[1] = PyFloat_Unpack8(memSlice(unsafe.Add(ptr, 8), 8), endian)
+
+	default:
+		return NULL, false
+	}
+	/* convert_double_complex: */
+	return PyComplex_FromDoubles(d[0], d[1]), true
+}
+
 /*
 Unpack a single item. 'fmt' can be any native format character in struct
 
@@ -1665,7 +1717,7 @@ func unpack_single(ts *ThreadState, self *PyMemoryViewObject, ptr unsafe.Pointer
 	var lld int64
 	var ld int64
 	var zd int
-	var d float64
+	var d float64 // orochi: C's d[0]; unpack_single_complex has d[1]
 	var uc uint8
 	var p uintptr
 
@@ -1748,6 +1800,16 @@ func unpack_single(ts *ThreadState, self *PyMemoryViewObject, ptr unsafe.Pointer
 	case 'e':
 		d = PyFloat_Unpack2(memSlice(ptr, 2), endian)
 		goto convert_double
+
+	/* complexes */
+	case 'Z':
+		// orochi: in a function of its own, which keeps the frame of
+		// unpack_single, that every item of every format goes through, as
+		// small as before the complex formats.
+		if v, ok := unpack_single_complex(ptr, fmt); ok {
+			return v
+		}
+		goto err_format
 
 	/* bytes object */
 	case 'c':
@@ -1953,6 +2015,29 @@ func pack_single(ts *ThreadState, self *PyMemoryViewObject, ptr unsafe.Pointer, 
 			}
 		}
 
+	/* complexes */
+	case 'Z':
+		switch cstrAt(fmt, 1) {
+		case 'f', 'd':
+			c := PyComplex_AsCComplex(ts, item)
+			if c.real == -1.0 && PyErr_Occurred(ts) != nil {
+				goto err_occurred
+			}
+			if CHECK_RELEASED_INT_AGAIN(ts, self) {
+				return -1
+			}
+			if cstrAt(fmt, 1) == 'd' {
+				x := [2]float64{c.real, c.imag}
+				copy(memSlice(ptr, 16), memSlice(unsafe.Pointer(&x[0]), 16))
+			} else {
+				x := [2]float32{float32(c.real), float32(c.imag)}
+				copy(memSlice(ptr, 8), memSlice(unsafe.Pointer(&x[0]), 8))
+			}
+
+		default:
+			goto err_format
+		}
+
 	/* bool */
 	case '?':
 		ld = int64(PyObject_IsTrue(ts, item))
@@ -2136,7 +2221,13 @@ func adjust_fmt(ts *ThreadState, view *Py_buffer) string {
 	if cstrAt(view.Format, 0) == '@' {
 		fmt = view.Format[1:]
 	}
+	// orochi: the test of a single character first, which the common
+	// formats pass; C tests the complex formats first, and no format
+	// passes both tests.
 	if cstrAt(fmt, 0) != 0 && cstrAt(fmt, 1) == 0 {
+		return fmt
+	}
+	if cstrAt(fmt, 0) == 'Z' && cstrAt(fmt, 1) != 0 && cstrAt(fmt, 2) == 0 {
 		return fmt
 	}
 
@@ -2940,9 +3031,9 @@ func CMP_SINGLE[T comparable](p, q unsafe.Pointer) bool {
 	return x == y
 }
 
-func unpack_cmp(ts *ThreadState, p, q unsafe.Pointer, fmt byte,
+func unpack_cmp(ts *ThreadState, p, q unsafe.Pointer, fmt string,
 	unpack_p, unpack_q *unpacker) int {
-	switch fmt {
+	switch fmt[0] {
 
 	/* signed integers and fast path for 'B' */
 	case 'B':
@@ -3005,6 +3096,22 @@ func unpack_cmp(ts *ThreadState, p, q unsafe.Pointer, fmt byte,
 			return b2i(u == v)
 		}
 
+	/* complexes */
+	case 'Z':
+		switch fmt[1] {
+		case 'f':
+			var x, y [2]float32
+			copy(memSlice(unsafe.Pointer(&x[0]), 8), memSlice(p, 8))
+			copy(memSlice(unsafe.Pointer(&y[0]), 8), memSlice(q, 8))
+			return b2i(x[0] == y[0] && x[1] == y[1])
+		case 'd':
+			var x, y [2]float64
+			copy(memSlice(unsafe.Pointer(&x[0]), 16), memSlice(p, 16))
+			copy(memSlice(unsafe.Pointer(&y[0]), 16), memSlice(q, 16))
+			return b2i(x[0] == y[0] && x[1] == y[1])
+		}
+		return MV_COMPARE_EX // orochi: C's break ends in NOT REACHED
+
 	/* bytes object */
 	case 'c':
 		return b2i(*(*byte)(p) == *(*byte)(q))
@@ -3031,7 +3138,7 @@ func unpack_cmp(ts *ThreadState, p, q unsafe.Pointer, fmt byte,
 func cmp_base(ts *ThreadState, p, q unsafe.Pointer, shape []int,
 	pstrides []int, psuboffsets []int,
 	qstrides []int, qsuboffsets []int,
-	fmt byte, unpack_p, unpack_q *unpacker) int {
+	fmt string, unpack_p, unpack_q *unpacker) int {
 	var i int
 	var equal int
 
@@ -3056,7 +3163,7 @@ func cmp_rec(ts *ThreadState, p, q unsafe.Pointer,
 	ndim int, shape []int,
 	pstrides []int, psuboffsets []int,
 	qstrides []int, qsuboffsets []int,
-	fmt byte, unpack_p, unpack_q *unpacker) int {
+	fmt string, unpack_p, unpack_q *unpacker) int {
 	var i int
 	var equal int
 
@@ -3096,7 +3203,7 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	var ww *Py_buffer      // NULL
 	var unpack_v *unpacker // NULL
 	var unpack_w *unpacker // NULL
-	var vfmt, wfmt byte
+	var vfmt, wfmt string
 	equal := MV_COMPARE_NOT_IMPL
 
 	if op != Py_EQ && op != Py_NE {
@@ -3108,6 +3215,26 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 		goto result
 	}
 	vv = VIEW_ADDR(_PyMemoryView_CAST(v))
+
+	// For formats supported by the struct module a memoryview is equal to
+	// itself: there is no need to compare individual values.
+	// This is not true for float values since they can be NaN, and NaN
+	// is not equal to itself.  So only use this optimization on format known to
+	// not use floats.
+	if Is(v, w) {
+		if format := vv.Format; format != "" {
+			if format[0] == '@' {
+				format = format[1:]
+			}
+			// Include only formats known by struct, exclude float formats
+			// "d" (double), "f" (float) and "e" (16-bit float).
+			// Do not optimize "P" format.
+			if len(format) == 1 && strings.IndexByte("bBchHiIlLnNqQ?", format[0]) >= 0 {
+				equal = 1
+				goto result
+			}
+		}
+	}
 
 	if PyMemoryView_Check(w) {
 		if BASE_INACCESSIBLE(_PyMemoryView_CAST(w)) {
@@ -3131,17 +3258,17 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 
 	/* Use fast unpacking for identical primitive C type formats. */
 	if get_native_fmtchar(&vfmt, vv.Format) < 0 {
-		vfmt = '_'
+		vfmt = "_"
 	}
 	if get_native_fmtchar(&wfmt, ww.Format) < 0 {
-		wfmt = '_'
+		wfmt = "_"
 	}
-	if vfmt == '_' || wfmt == '_' || vfmt != wfmt {
+	if vfmt == "_" || wfmt == "_" || vfmt != wfmt {
 		/* Use struct module unpacking. NOTE: Even for equal format strings,
 		   memcmp() cannot be used for item comparison since it would give
 		   incorrect results in the case of NaNs or uninitialized padding
 		   bytes. */
-		vfmt = '_'
+		vfmt = "_"
 		unpack_v = struct_get_unpacker(ts, vv.Format, vv.Itemsize)
 		if unpack_v == nil {
 			equal = fix_struct_error_int(ts)
@@ -3199,7 +3326,7 @@ func memory_hash(ts *ThreadState, _self Value) Py_hash_t {
 		view := &self.view
 		mem := view.Buf
 		var ret int
-		var fmt byte
+		var fmt string
 
 		if CHECK_RELEASED_INT(ts, self) {
 			return -1
@@ -3792,9 +3919,15 @@ func memoryview_hex(ts *ThreadState, self Value, args []Value, kwnames *TupleObj
 			goto skip_optional_pos
 		}
 	}
-	bytes_per_sep = PyLong_AsInt(ts, argsbuf[1])
-	if bytes_per_sep == -1 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		ival := -1
+		if iobj := _PyNumber_Index(ts, argsbuf[1]); !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		bytes_per_sep = ival
 	}
 skip_optional_pos:
 	return_value = memoryview_hex_impl(ts, _PyMemoryView_CAST(self), sep, bytes_per_sep)

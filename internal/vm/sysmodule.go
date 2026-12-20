@@ -1554,7 +1554,7 @@ const _Py_IMMORTAL_INITIAL_REFCNT = 3 << 30
 // The range of CPython's cache of small ints, which are immortal
 // (Include/internal/pycore_runtime_structs.h).
 const (
-	_PY_NSMALLPOSINTS = 257
+	_PY_NSMALLPOSINTS = 1025
 	_PY_NSMALLNEGINTS = 5
 )
 
@@ -1564,7 +1564,7 @@ const (
 // them). This gives _Py_IMMORTAL_INITIAL_REFCNT for the objects that
 // CPython makes immortal and orochi can tell: None, True, False,
 // Ellipsis, NotImplemented, the ints of CPython's small int cache
-// (-5..256), the empty tuple, the static types and the strings interned
+// (-5..1024), the empty tuple, the static types and the strings interned
 // for good; and 2 for any other object, the count that the docstring
 // describes for an object one name refers to (its own reference and the
 // argument's). Code that compares counts sees no change.

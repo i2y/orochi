@@ -485,18 +485,39 @@ func PyBytes_FromFormatV(ts *ThreadState, format string, vargs []any) Value {
 
 /* Helpers for formatstring */
 
-func getnextarg(ts *ThreadState, args Value, arglen int, p_argidx *int) Value {
+// bytesFormatError is CPython 3.15's FORMAT_ERROR: the error of a format
+// argument, prefixed by the mapping key when there is one, by the argument
+// index when the arguments are a tuple, and by "format argument" alone for
+// a single argument.
+func bytesFormatError(ts *ThreadState, exc *TypeObject, key Value, argidx int,
+	format string, args ...any) {
+	if !key.IsNULL() {
+		args = append([]any{key}, args...)
+		PyErr_Format(ts, exc, "format argument %R: "+format, args...)
+	} else if argidx >= 0 {
+		args = append([]any{argidx}, args...)
+		PyErr_Format(ts, exc, "format argument %zd: "+format, args...)
+	} else {
+		PyErr_Format(ts, exc, "format argument: "+format, args...)
+	}
+}
+
+func getnextarg(ts *ThreadState, args Value, arglen int, p_argidx *int, allowone int) Value {
 	argidx := *p_argidx
 	if argidx < arglen {
 		*p_argidx++
-		if arglen < 0 {
-			return args
-		} else {
+		if arglen >= 0 {
 			return PyTuple_GetItem(ts, args, argidx)
+		} else if allowone != 0 {
+			return args
 		}
 	}
-	PyErr_SetString(ts, PyExc_TypeError,
-		"not enough arguments for format string")
+	got := arglen
+	if arglen < 0 {
+		got = 1
+	}
+	PyErr_Format(ts, PyExc_TypeError,
+		"not enough arguments for format string (got %zd)", got)
 	return NULL
 }
 
@@ -506,7 +527,7 @@ func getnextarg(ts *ThreadState, args Value, arglen int, p_argidx *int) Value {
 // renamed, as str has its own). With a writer, it writes the result at
 // str and returns the position after it; otherwise it stores a new bytes
 // object in *p_result and returns str. It returns -1 on error.
-func bytes_formatfloat(ts *ThreadState, v Value, flags int, prec int, typ byte,
+func bytes_formatfloat(ts *ThreadState, v Value, argidx int, key Value, flags int, prec int, typ byte,
 	p_result *Value, writer *_PyBytesWriter, str int) int {
 	var p string
 	var result Value
@@ -516,8 +537,11 @@ func bytes_formatfloat(ts *ThreadState, v Value, flags int, prec int, typ byte,
 
 	x = PyFloat_AsDouble(ts, v)
 	if x == -1.0 && PyErr_Occurred(ts) != nil {
-		PyErr_Format(ts, PyExc_TypeError, "float argument required, "+
-			"not %.200s", Py_TYPE(v).TpName)
+		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+			bytesFormatError(ts, PyExc_TypeError, key, argidx,
+				"%%%c requires a real number, not %T",
+				int(typ), v)
+		}
 		return -1
 	}
 
@@ -550,7 +574,7 @@ func bytes_formatfloat(ts *ThreadState, v Value, flags int, prec int, typ byte,
 	return str
 }
 
-func formatlong(ts *ThreadState, v Value, flags int, prec int, typ byte) Value {
+func formatlong(ts *ThreadState, v Value, argidx int, key Value, flags int, prec int, typ byte) Value {
 	var result, iobj Value
 	if PyLong_Check(v) {
 		return _PyUnicode_FormatLong(ts, v, flags&F_ALT != 0, prec, rune(typ))
@@ -574,20 +598,19 @@ func formatlong(ts *ThreadState, v Value, flags int, prec int, typ byte) Value {
 	if typ == 'o' || typ == 'x' || typ == 'X' {
 		required = "an integer"
 	}
-	PyErr_Format(ts, PyExc_TypeError,
-		"%%%c format: %s is required, not %.200s", int(typ),
-		required,
-		Py_TYPE(v).TpName)
+	bytesFormatError(ts, PyExc_TypeError, key, argidx,
+		"%%%c requires %s, not %T",
+		int(typ), required, v)
 	return NULL
 }
 
 // byte_converter stores in *p the byte that arg (an int in range(256), or
 // a bytes or bytearray object of one byte) stands for. It returns 0 with
 // an exception set on error.
-func byte_converter(ts *ThreadState, arg Value, p *byte) int {
+func byte_converter(ts *ThreadState, arg Value, argidx int, key Value, p *byte) int {
 	if PyBytes_Check(arg) {
 		if PyBytes_GET_SIZE(arg) != 1 {
-			PyErr_Format(ts, PyExc_TypeError,
+			bytesFormatError(ts, PyExc_TypeError, key, argidx,
 				"%%c requires an integer in range(256) or "+
 					"a single byte, not a bytes object of length %zd",
 				PyBytes_GET_SIZE(arg))
@@ -597,7 +620,7 @@ func byte_converter(ts *ThreadState, arg Value, p *byte) int {
 		return 1
 	} else if PyByteArray_Check(arg) {
 		if PyByteArray_GET_SIZE(arg) != 1 {
-			PyErr_Format(ts, PyExc_TypeError,
+			bytesFormatError(ts, PyExc_TypeError, key, argidx,
 				"%%c requires an integer in range(256) or "+
 					"a single byte, not a bytearray object of length %zd",
 				PyByteArray_GET_SIZE(arg))
@@ -614,14 +637,14 @@ func byte_converter(ts *ThreadState, arg Value, p *byte) int {
 		ival, _ := PyLong_AsLongAndOverflow(iobj)
 		if !(0 <= ival && ival <= 255) {
 			// this includes an overflow in converting to C long
-			PyErr_SetString(ts, PyExc_OverflowError,
-				"%c arg not in range(256)")
+			bytesFormatError(ts, PyExc_OverflowError, key, argidx,
+				"%%c argument not in range(256)%s", "")
 			return 0
 		}
 		*p = byte(ival)
 		return 1
 	}
-	PyErr_Format(ts, PyExc_TypeError,
+	bytesFormatError(ts, PyExc_TypeError, key, argidx,
 		"%%c requires an integer in range(256) or a single byte, not %T",
 		arg)
 	return 0
@@ -634,7 +657,7 @@ func byte_converter(ts *ThreadState, arg Value, p *byte) int {
 // bytearray, *pbuf is a copy of its bytes where C points into them;
 // nothing runs between this call and the copy of *pbuf into the result,
 // so the bytes are the same.
-func bytes_format_obj(ts *ThreadState, v Value, pbuf *string) Value {
+func bytes_format_obj(ts *ThreadState, v Value, argidx int, key Value, pbuf *string) Value {
 	var fn, result Value
 	// is it a bytes object?
 	if PyBytes_Check(v) {
@@ -654,12 +677,14 @@ func bytes_format_obj(ts *ThreadState, v Value, pbuf *string) Value {
 		}
 		if !PyBytes_Check(result) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"__bytes__ returned non-bytes (type %.200s)",
-				Py_TYPE(result).TpName)
+				"%T.__bytes__() must return a bytes, not %T",
+				v, result)
 			return NULL
 		}
 		*pbuf = PyBytes_AS_STRING(result)
 		return result
+	} else if PyErr_Occurred(ts) != nil {
+		return NULL
 	}
 	// does it support buffer protocol?
 	if PyObject_CheckBuffer(v) {
@@ -671,10 +696,10 @@ func bytes_format_obj(ts *ThreadState, v Value, pbuf *string) Value {
 		*pbuf = PyBytes_AS_STRING(result)
 		return result
 	}
-	PyErr_Format(ts, PyExc_TypeError,
+	bytesFormatError(ts, PyExc_TypeError, key, argidx,
 		"%%b requires a bytes-like object, "+
-			"or an object that implements __bytes__, not '%.100s'",
-		Py_TYPE(v).TpName)
+			"or an object that implements __bytes__, not %T",
+		v)
 	return NULL
 }
 
@@ -699,6 +724,7 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 	var arglen, argidx int
 	var fmtcnt int
 	var dict Value
+	var key Value
 	var writer _PyBytesWriter
 
 	// at is *(format + i).
@@ -783,15 +809,17 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 				fmtcnt--
 				continue
 			}
+			key = NULL // Py_CLEAR(key)
+			fmtstart := fmt
 			if at(fmt) == '(' {
 				var keystart int
 				var keylen int
-				var key Value
 				pcount := 1
 
 				if dict.IsNULL() {
-					PyErr_SetString(ts, PyExc_TypeError,
-						"format requires a mapping")
+					PyErr_Format(ts, PyExc_TypeError,
+						"format requires a mapping, not %T",
+						args)
 					goto error
 				}
 				fmt++
@@ -812,8 +840,10 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 				}
 				keylen = fmt - keystart - 1
 				if fmtcnt < 0 || pcount > 0 {
-					PyErr_SetString(ts, PyExc_ValueError,
-						"incomplete format key")
+					PyErr_Format(ts, PyExc_ValueError,
+						"stray %% or incomplete format key "+
+							"at position %zd",
+						fmtstart-1)
 					goto error
 				}
 				key = bytesCopy(format[keystart : keystart+keylen])
@@ -824,8 +854,16 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 				if args.IsNULL() {
 					goto error
 				}
-				arglen = -1
-				argidx = -2
+				arglen = -3
+				argidx = -4
+			} else {
+				if arglen < -1 {
+					PyErr_Format(ts, PyExc_ValueError,
+						"format requires a parenthesised mapping key "+
+							"at position %zd",
+						fmtstart-1)
+					goto error
+				}
 			}
 
 			/* Parse flags. Example: "%+i" => flags=F_SIGN. */
@@ -858,20 +896,36 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 
 			/* Parse width. Example: "%10s" => width=10 */
 			if c == '*' {
-				v = getnextarg(ts, args, arglen, &argidx)
+				if arglen < -1 {
+					PyErr_Format(ts, PyExc_ValueError,
+						"* cannot be used with a parenthesised mapping key "+
+							"at position %zd",
+						fmtstart-1)
+					goto error
+				}
+				v = getnextarg(ts, args, arglen, &argidx, 0)
 				if v.IsNULL() {
 					goto error
 				}
 				if !PyLong_Check(v) {
-					PyErr_SetString(ts, PyExc_TypeError,
-						"* wants int")
+					bytesFormatError(ts, PyExc_TypeError, key, argidx,
+						"* requires int, not %T", v)
 					goto error
 				}
 				width = PyLong_AsSsize_t(ts, v)
 				if width == -1 && PyErr_Occurred(ts) != nil {
+					if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
+						bytesFormatError(ts, PyExc_OverflowError, key, argidx,
+							"too big for width%s", "")
+					}
 					goto error
 				}
 				if width < 0 {
+					if width == math.MinInt {
+						bytesFormatError(ts, PyExc_OverflowError, key, argidx,
+							"too big for width%s", "")
+						goto error
+					}
 					flags |= F_LJUST
 					width = -width
 				}
@@ -893,9 +947,9 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 						break
 					}
 					if width > (maxSsize-(c-'0'))/10 {
-						PyErr_SetString(ts,
-							PyExc_ValueError,
-							"width too big")
+						PyErr_Format(ts, PyExc_ValueError,
+							"width too big at position %zd",
+							fmtstart-1)
 						goto error
 					}
 					width = width*10 + (c - '0')
@@ -911,18 +965,28 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 					fmt++
 				}
 				if c == '*' {
-					v = getnextarg(ts, args, arglen, &argidx)
+					if arglen < -1 {
+						PyErr_Format(ts, PyExc_ValueError,
+							"* cannot be used with a parenthesised mapping key "+
+								"at position %zd",
+							fmtstart-1)
+						goto error
+					}
+					v = getnextarg(ts, args, arglen, &argidx, 0)
 					if v.IsNULL() {
 						goto error
 					}
 					if !PyLong_Check(v) {
-						PyErr_SetString(ts,
-							PyExc_TypeError,
-							"* wants int")
+						bytesFormatError(ts, PyExc_TypeError, key, argidx,
+							"* requires int, not %T", v)
 						goto error
 					}
 					prec = PyLong_AsInt(ts, v)
 					if prec == -1 && PyErr_Occurred(ts) != nil {
+						if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
+							bytesFormatError(ts, PyExc_OverflowError, key, argidx,
+								"too big for precision%s", "")
+						}
 						goto error
 					}
 					if prec < 0 {
@@ -946,9 +1010,9 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 							break
 						}
 						if prec > (math.MaxInt32-(c-'0'))/10 {
-							PyErr_SetString(ts,
-								PyExc_ValueError,
-								"prec too big")
+							PyErr_Format(ts, PyExc_ValueError,
+								"precision too big at position %zd",
+								fmtstart-1)
 							goto error
 						}
 						prec = prec*10 + (c - '0')
@@ -965,11 +1029,12 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 				}
 			}
 			if fmtcnt < 0 {
-				PyErr_SetString(ts, PyExc_ValueError,
-					"incomplete format")
+				PyErr_Format(ts, PyExc_ValueError,
+					"stray %% at position %zd",
+					fmtstart-1)
 				goto error
 			}
-			v = getnextarg(ts, args, arglen, &argidx)
+			v = getnextarg(ts, args, arglen, &argidx, 1)
 			if v.IsNULL() {
 				goto error
 			}
@@ -996,7 +1061,7 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 
 			case 's', 'b':
 				// %s is only for 2/3 code; 3 only code should use %b
-				temp = bytes_format_obj(ts, v, &pbuf)
+				temp = bytes_format_obj(ts, v, argidx, key, &pbuf)
 				if temp.IsNULL() {
 					goto error
 				}
@@ -1042,7 +1107,7 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 					continue
 				}
 
-				temp = formatlong(ts, v, flags, prec, byte(c))
+				temp = formatlong(ts, v, argidx, key, flags, prec, byte(c))
 				if temp.IsNULL() {
 					goto error
 				}
@@ -1058,14 +1123,14 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 					flags&(F_SIGN|F_BLANK) == 0 {
 					/* Fast path */
 					writer.min_size -= 2 /* size preallocated for "%f" */
-					res = bytes_formatfloat(ts, v, flags, prec, byte(c), nil, &writer, res)
+					res = bytes_formatfloat(ts, v, argidx, key, flags, prec, byte(c), nil, &writer, res)
 					if res < 0 {
 						goto error
 					}
 					continue
 				}
 
-				if bytes_formatfloat(ts, v, flags, prec, byte(c), &temp, nil, res) < 0 {
+				if bytes_formatfloat(ts, v, argidx, key, flags, prec, byte(c), &temp, nil, res) < 0 {
 					goto error
 				}
 				pbuf = PyBytes_AS_STRING(temp)
@@ -1076,7 +1141,7 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 				}
 
 			case 'c':
-				length = byte_converter(ts, v, &onechar)
+				length = byte_converter(ts, v, argidx, key, &onechar)
 				if length == 0 {
 					goto error
 				}
@@ -1089,11 +1154,33 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 				pbuf = string([]byte{onechar}) // C's pbuf = &onechar
 
 			default:
-				PyErr_Format(ts, PyExc_ValueError,
-					"unsupported format character '%c' (0x%x) "+
-						"at index %zd",
-					c, c,
-					fmt-1)
+				if Py_ISALPHA(byte(c)) && c >= 0 {
+					PyErr_Format(ts, PyExc_ValueError,
+						"unsupported format %%%c at position %zd",
+						c, fmtstart-1)
+				} else if c == '\'' {
+					PyErr_Format(ts, PyExc_ValueError,
+						"stray %% at position %zd or unexpected "+
+							"format character \"'\" "+
+							"at position %zd",
+						fmtstart-1,
+						fmt-1)
+				} else if c >= 32 && c < 127 {
+					PyErr_Format(ts, PyExc_ValueError,
+						"stray %% at position %zd or unexpected "+
+							"format character '%c' "+
+							"at position %zd",
+						fmtstart-1,
+						c, fmt-1)
+				} else {
+					PyErr_Format(ts, PyExc_ValueError,
+						"stray %% at position %zd or unexpected "+
+							"format character with code 0x%02x "+
+							"at position %zd",
+						fmtstart-1,
+						c&0xff, // Py_CHARMASK(c)
+						fmt-1)
+				}
 				goto error
 			}
 
@@ -1202,8 +1289,16 @@ func _PyBytes_FormatEx(ts *ThreadState, format []byte, format_len int,
 	} /* until end */
 
 	if argidx < arglen && dict.IsNULL() {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"not all arguments converted during bytes formatting")
+		required := argidx
+		got := arglen
+		if arglen < 0 {
+			required = 0
+			got = 1
+		}
+		PyErr_Format(ts, PyExc_TypeError,
+			"not all arguments converted during bytes formatting "+
+				"(required %zd, got %zd)",
+			required, got)
 		goto error
 	}
 
@@ -1503,22 +1598,25 @@ func _PyBytes_ReverseFind(haystack []byte, needle []byte, offset int) int {
 // quotes.
 func PyBytes_Repr(ts *ThreadState, obj Value, smartquotes int) Value {
 	op := asBytes(obj)
+	return _Py_bytes_repr(ts, op.obSval, len(op.obSval), smartquotes, "bytes")
+}
+
+// _Py_bytes_repr is the shared bytes representation of CPython 3.15's
+// bytesobject.c. classname is for the overflow error.
+func _Py_bytes_repr[S ~string | ~[]byte](ts *ThreadState, data S, length int, smartquotes int, classname string) Value {
 	var i int
-	length := len(op.obSval)
 	var newsize, squotes, dquotes int
 	var v *StrObject
 	var quote byte
-	var s string
 	var p []byte
 	var pi int
 
 	/* Compute size of output string */
 	squotes, dquotes = 0, 0
 	newsize = 3 /* b'' */
-	s = op.obSval
 	for i = 0; i < length; i++ {
 		incr := 1
-		switch s[i] {
+		switch data[i] {
 		case '\'':
 			squotes++
 		case '"':
@@ -1526,7 +1624,7 @@ func PyBytes_Repr(ts *ThreadState, obj Value, smartquotes int) Value {
 		case '\\', '\t', '\n', '\r':
 			incr = 2 /* \C */
 		default:
-			if s[i] < ' ' || s[i] >= 0x7f {
+			if data[i] < ' ' || data[i] >= 0x7f {
 				incr = 4 /* \xHH */
 			}
 		}
@@ -1555,7 +1653,7 @@ func PyBytes_Repr(ts *ThreadState, obj Value, smartquotes int) Value {
 	p[pi], p[pi+1] = 'b', quote
 	pi += 2
 	for i = 0; i < length; i++ {
-		c := op.obSval[i]
+		c := data[i]
 		if c == quote || c == '\\' {
 			p[pi], p[pi+1] = '\\', c
 			pi += 2
@@ -1583,8 +1681,8 @@ func PyBytes_Repr(ts *ThreadState, obj Value, smartquotes int) Value {
 	return v.value()
 
 overflow:
-	PyErr_SetString(ts, PyExc_OverflowError,
-		"bytes object is too large to make repr")
+	PyErr_Format(ts, PyExc_OverflowError,
+		"%s object is too large to make repr", classname)
 	return NULL
 }
 
@@ -2664,7 +2762,7 @@ func bytes_maketrans_impl(ts *ThreadState, frm *Py_buffer, to *Py_buffer) Value 
 	return _Py_bytes_maketrans(ts, frm, to)
 }
 
-const bytes_replace__doc__ = "replace($self, old, new, count=-1, /)\n" +
+const bytes_replace__doc__ = "replace($self, old, new, /, count=-1)\n" +
 	"--\n" +
 	"\n" +
 	"Return a copy with all occurrences of substring old replaced by new.\n" +
@@ -2673,30 +2771,37 @@ const bytes_replace__doc__ = "replace($self, old, new, count=-1, /)\n" +
 	"    Maximum number of occurrences to replace.\n" +
 	"    -1 (the default value) means replace all occurrences.\n" +
 	"\n" +
-	"If the optional argument count is given, only the first count occurrences are\n" +
-	"replaced."
+	"If count is given, only the first count occurrences are replaced.\n" +
+	"If count is not specified or -1, then all occurrences are replaced."
 
-func bytes_replace(ts *ThreadState, self Value, args []Value) Value {
+var bytes_replace_parser = _PyArg_Parser{keywords: []string{"", "", "count"}, fname: "replace"}
+
+func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	var return_value Value
 	var old, new Py_buffer
 	count := -1
 	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	noptargs := len(args) - 2
+	var argsbuf [3]Value
 
-	if !_PyArg_CheckPositional(ts, "replace", nargs, 2, 3) {
+	if kwnames == nil && len(args) >= 2 && len(args) <= 3 {
+		copy(argsbuf[:], args)
+	} else if !_PyArg_UnpackKeywordsTo(ts, &bytes_replace_parser, args, nargs, nil, kwnames,
+		2, 3, 0, &argsbuf[0], &argsbuf[1], &argsbuf[2]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &old, PyBUF_SIMPLE) != 0 {
+	if PyObject_GetBuffer(ts, argsbuf[0], &old, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &new, PyBUF_SIMPLE) != 0 {
+	if PyObject_GetBuffer(ts, argsbuf[1], &new, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	if nargs < 3 {
-		goto skip_optional
-	}
-	{
+	if noptargs != 0 {
 		ival := -1
-		iobj := _PyNumber_Index(ts, args[2])
+		iobj := _PyNumber_Index(ts, argsbuf[2])
 		if !iobj.IsNULL() {
 			ival = PyLong_AsSsize_t(ts, iobj)
 		}
@@ -2705,7 +2810,6 @@ func bytes_replace(ts *ThreadState, self Value, args []Value) Value {
 		}
 		count = ival
 	}
-skip_optional:
 	return_value = bytes_replace_impl(ts, self, &old, &new, count)
 
 exit:
@@ -3070,12 +3174,12 @@ func _PyBytes_FromHex(ts *ThreadState, string Value, use_bytearray int) Value {
 		if Py_ISSPACE(at(si)) {
 			for {
 				si++
+				if si >= end {
+					goto done
+				}
 				if !Py_ISSPACE(at(si)) {
 					break
 				}
-			}
-			if si >= end {
-				break
 			}
 		}
 
@@ -3085,15 +3189,14 @@ func _PyBytes_FromHex(ts *ThreadState, string Value, use_bytearray int) Value {
 			goto error
 		}
 		si++
+		if si >= end {
+			invalid_char = -1
+			goto error
+		}
 
 		bot = uint(_PyLong_DigitValue[at(si)])
 		if bot >= 16 {
-			/* Check if we had a second digit */
-			if si >= end {
-				invalid_char = -1
-			} else {
-				invalid_char = si
-			}
+			invalid_char = si
 			goto error
 		}
 		si++
@@ -3102,6 +3205,7 @@ func _PyBytes_FromHex(ts *ThreadState, string Value, use_bytearray int) Value {
 		buf++
 	}
 
+done:
 	if !view.Obj.IsNULL() {
 		PyBuffer_Release(ts, &view)
 	}
@@ -3175,9 +3279,16 @@ func bytes_hex(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) 
 			goto skip_optional_pos
 		}
 	}
-	bytes_per_sep = PyLong_AsInt(ts, args[1])
-	if bytes_per_sep == -1 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		bytes_per_sep = ival
 	}
 skip_optional_pos:
 	return_value = bytes_hex_impl(ts, self, sep, bytes_per_sep)
@@ -3241,7 +3352,7 @@ var bytes_methods = []PyMethodDef{
 	{MlName: "lstrip", MlMeth: methFastcall(bytes_lstrip), MlFlags: METH_FASTCALL, MlDoc: bytes_lstrip__doc__},
 	{MlName: "maketrans", MlMeth: methFastcall(bytes_maketrans), MlFlags: METH_FASTCALL | METH_STATIC, MlDoc: bytes_maketrans__doc__},
 	{MlName: "partition", MlMeth: methO(bytes_partition), MlFlags: METH_O, MlDoc: bytes_partition__doc__},
-	{MlName: "replace", MlMeth: methFastcall(bytes_replace), MlFlags: METH_FASTCALL, MlDoc: bytes_replace__doc__},
+	{MlName: "replace", MlMeth: methFastcallKw(bytes_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: bytes_replace__doc__},
 	{MlName: "removeprefix", MlMeth: methO(bytes_removeprefix), MlFlags: METH_O, MlDoc: bytes_removeprefix__doc__},
 	{MlName: "removesuffix", MlMeth: methO(bytes_removesuffix), MlFlags: METH_O, MlDoc: bytes_removesuffix__doc__},
 	{MlName: "rfind", MlMeth: methFastcall(bytes_rfind), MlFlags: METH_FASTCALL, MlDoc: bytes_rfind__doc__},
@@ -3375,8 +3486,8 @@ func bytes_new_impl(ts *ThreadState, typ *TypeObject, x Value, encoding cstring,
 		}
 		if !PyBytes_Check(bytes) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"__bytes__ returned non-bytes (type %.200s)",
-				Py_TYPE(bytes).TpName)
+				"%T.__bytes__() must return a bytes, not %T",
+				x, bytes)
 			return NULL
 		}
 	} else if PyErr_Occurred(ts) != nil {
@@ -3788,8 +3899,8 @@ func PyObject_Bytes(ts *ThreadState, v Value) Value {
 		}
 		if !PyBytes_Check(result) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"__bytes__ returned non-bytes (type %.200s)",
-				Py_TYPE(result).TpName)
+				"%T.__bytes__() must return a bytes, not %T",
+				v, result)
 			return NULL
 		}
 		return result

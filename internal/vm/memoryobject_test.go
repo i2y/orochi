@@ -263,6 +263,9 @@ type memoryviewTestCase struct {
 	// CPython's: the test then fails when the outputs come to match, so
 	// that the difference is removed.
 	difference string
+	// py315, when true, compares with the 3.15 reference instead of
+	// 3.14, because 3.15 changed behavior the case exercises.
+	py315 bool
 }
 
 // checkMemoryviewTests runs each case with orochi and with CPython and
@@ -273,6 +276,9 @@ func checkMemoryviewTests(t *testing.T, cases []memoryviewTestCase) {
 		t.Run(c.name, func(t *testing.T) {
 			src := memoryviewPrelude + c.src
 			wantOut, wantErr, _ := runCPythonFull(t, src)
+			if c.py315 {
+				wantOut, wantErr, _ = runCPython315Full(t, src)
+			}
 			gotOut, gotErr := runMemoryviewProgram(t, src)
 			if c.difference != "" {
 				if gotOut == wantOut && gotErr == wantErr {
@@ -529,7 +535,7 @@ for fmt, vals in values.items():
     print(fmt, w.tolist(), w.tobytes().hex())
 `},
 	// The errors of cast().
-	{name: "cast_errors", src: `
+	{name: "cast_errors", py315: true, src: `
 m = memoryview(bytes(range(16)))
 show('x', lambda: m.cast('x'))
 show('ii', lambda: m.cast('ii'))
@@ -696,7 +702,7 @@ show('view', lambda: memoryview(z).shape)
 show('toreadonly', lambda: z.toreadonly().shape)
 `},
 	// One-dimensional slices: the views, their data and their errors.
-	{name: "slices", src: `
+	{name: "slices", py315: true, src: `
 m = memoryview(b'abcdefgh')
 for key in [slice(None), slice(1, 3), slice(None, None, 2), slice(None, None, -1),
             slice(5, 1), slice(100, None), slice(-100, None), slice(None, None, 3),
@@ -716,7 +722,7 @@ for key in [0, -1, 8, -9, 2**64, -2**64, 'a', 1.0, True, ..., (), (0,), (-1,),
     show('m[%r]' % (key,), lambda: m[key])
 `},
 	// One-dimensional assignments: items, slices and their errors.
-	{name: "assign", src: `
+	{name: "assign", py315: true, src: `
 w = writable(8)
 w[0] = 65
 w[1:3] = b'BC'
@@ -789,7 +795,7 @@ show('bad keyword', lambda: m.tobytes(ordr='C'))
 show('released', lambda: (lambda r: (r.release(), r.tobytes('F')))(memoryview(b'')))
 `},
 	// hex(sep, bytes_per_sep).
-	{name: "hex", src: `
+	{name: "hex", py315: true, src: `
 m = memoryview(b'\xb9\x01\xef\x00\xff')
 show('plain', m.hex)
 show(':', lambda: m.hex(':'))

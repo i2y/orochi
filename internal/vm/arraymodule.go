@@ -82,6 +82,7 @@ package vm
 import (
 	"math"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -99,13 +100,12 @@ module array
 // below.  That's defined later because the appropriate get and set
 // functions aren't visible yet.
 type arraydescr struct {
-	typecode byte
+	typecode string // big enough to store "Zd"
 	itemsize int
 	getitem  func(ts *ThreadState, ap *arrayobject, i int) Value
 	setitem  func(ts *ThreadState, ap *arrayobject, i int, v Value) int
 	// compareitems compares the length items of the memory lhs and rhs.
 	compareitems    func(lhs, rhs []byte, length int) int
-	formats         string
 	is_integer_type int
 	is_signed       int
 }
@@ -259,11 +259,18 @@ const (
 	UTF16_BE           machine_format_code = 19
 	UTF32_LE           machine_format_code = 20
 	UTF32_BE           machine_format_code = 21
+
+	IEEE_754_FLOAT_COMPLEX_LE  machine_format_code = 22
+	IEEE_754_FLOAT_COMPLEX_BE  machine_format_code = 23
+	IEEE_754_DOUBLE_COMPLEX_LE machine_format_code = 24
+	IEEE_754_DOUBLE_COMPLEX_BE machine_format_code = 25
+	IEEE_754_FLOAT16_LE        machine_format_code = 26
+	IEEE_754_FLOAT16_BE        machine_format_code = 27
 )
 
 const (
 	MACHINE_FORMAT_CODE_MIN = 0
-	MACHINE_FORMAT_CODE_MAX = 21
+	MACHINE_FORMAT_CODE_MAX = 27
 )
 
 // array_SIZEOF_LONG is sizeof(long) (orochi: see the header).
@@ -587,8 +594,9 @@ const array_array_byteswap__doc__ = "byteswap($self, /)\n" +
 	"\n" +
 	"Byteswap all items of the array.\n" +
 	"\n" +
-	"If the items in the array are not 1, 2, 4, or 8 bytes in size,\n" +
-	"RuntimeError is raised."
+	"If the items in the array are not 1, 2, 4, 8 or 16 bytes in size,\n" +
+	"RuntimeError is raised.  Note, that for complex types the order of\n" +
+	"components (the real part, followed by imaginary part) is preserved."
 
 func array_array_byteswap(ts *ThreadState, self Value) Value {
 	return array_array_byteswap_impl(ts, arrayobject_CAST(self))
@@ -635,6 +643,11 @@ func array_array_fromfile(ts *ThreadState, self Value, cls *TypeObject, args []V
 			ival = PyLong_AsSsize_t(ts, iobj)
 		}
 		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		if ival < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"n cannot be negative")
 			goto exit
 		}
 		n = ival
@@ -786,7 +799,7 @@ func array__array_reconstructor(ts *ThreadState, module Value, args []Value) Val
 	return_value := NULL
 	nargs := len(args)
 	var arraytype Value // PyTypeObject *
-	var typecode int
+	var typecode string
 	var mformat_code machine_format_code
 	var items Value
 
@@ -795,17 +808,20 @@ func array__array_reconstructor(ts *ThreadState, module Value, args []Value) Val
 	}
 	arraytype = args[0] // (PyTypeObject *)args[0]
 	if !PyUnicode_Check(args[1]) {
-		_PyArg_BadArgument(ts, "_array_reconstructor", "argument 2", "a unicode character", args[1])
+		_PyArg_BadArgument(ts, "_array_reconstructor", "argument 2", "str", args[1])
 		goto exit
 	}
-	if PyUnicode_GET_LENGTH(asStr(args[1])) != 1 {
-		PyErr_Format(ts, PyExc_TypeError,
-			"_array_reconstructor(): argument 2 must be a unicode character, "+
-				"not a string of length %zd",
-			PyUnicode_GET_LENGTH(asStr(args[1])))
+	{
+		var ok bool
+		typecode, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(args[1])) // PyUnicode_AsUTF8AndSize
+		if !ok {
+			goto exit
+		}
+	}
+	if strings.IndexByte(typecode, 0) >= 0 { // strlen(typecode) != (size_t)typecode_length
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 		goto exit
 	}
-	typecode = int(PyUnicode_READ_CHAR(asStr(args[1]), 0))
 	mformat_code = PyLong_AsInt(ts, args[2])
 	if mformat_code == -1 && PyErr_Occurred(ts) != nil {
 		goto exit
@@ -1367,6 +1383,28 @@ func QQ_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	return 0
 }
 
+func e_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
+	x := PyFloat_Unpack2(ap.ob_item[2*i:], PY_LITTLE_ENDIAN)
+
+	return PyFloat_FromDouble(x)
+}
+
+func e_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
+	var x float32
+	if !array_PyArg_Parse(ts, v, "f;array item must be float", &x) {
+		return -1
+	}
+
+	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
+		return -1
+	}
+
+	if i >= 0 {
+		return PyFloat_Pack2(ts, float64(x), ap.ob_item[2*i:], PY_LITTLE_ENDIAN)
+	}
+	return 0
+}
+
 func f_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 	return PyFloat_FromDouble(float64(array_items[float32](ap.ob_item)[i]))
 }
@@ -1403,6 +1441,56 @@ func d_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 
 	if i >= 0 {
 		array_items[float64](ap.ob_item)[i] = x
+	}
+	return 0
+}
+
+func cf_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
+	f := array_items[float32](ap.ob_item)[2*i:]
+
+	return PyComplex_FromDoubles(float64(f[0]), float64(f[1]))
+}
+
+func cf_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
+	var x Py_complex
+
+	if !array_PyArg_Parse(ts, v, "D;array item must be complex", &x) {
+		return -1
+	}
+
+	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
+		return -1
+	}
+
+	if i >= 0 {
+		f := array_items[float32](ap.ob_item)[2*i:]
+		f[0] = float32(x.real)
+		f[1] = float32(x.imag)
+	}
+	return 0
+}
+
+func cd_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
+	f := array_items[float64](ap.ob_item)[2*i:]
+
+	return PyComplex_FromDoubles(f[0], f[1])
+}
+
+func cd_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
+	var x Py_complex
+
+	if !array_PyArg_Parse(ts, v, "D;array item must be complex", &x) {
+		return -1
+	}
+
+	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
+		return -1
+	}
+
+	if i >= 0 {
+		f := array_items[float64](ap.ob_item)[2*i:]
+		f[0] = x.real
+		f[1] = x.imag
 	}
 	return 0
 }
@@ -1469,21 +1557,24 @@ func LL_compareitems(lhs, rhs []byte, length int) int {
 // Don't forget to update typecode_to_mformat_code() if you add a new
 // typecode.
 var descriptors = [...]arraydescr{
-	{'b', 1, b_getitem, b_setitem, b_compareitems, "b", 1, 1},
-	{'B', 1, BB_getitem, BB_setitem, BB_compareitems, "B", 1, 0},
-	{'u', array_SIZEOF_WCHAR_T, u_getitem, u_setitem, u_compareitems, "u", 0, 0},
-	{'w', 4 /* sizeof(Py_UCS4) */, w_getitem, w_setitem, w_compareitems, "w", 0, 0},
-	{'h', 2 /* sizeof(short) */, h_getitem, h_setitem, h_compareitems, "h", 1, 1},
-	{'H', 2 /* sizeof(short) */, HH_getitem, HH_setitem, HH_compareitems, "H", 1, 0},
-	{'i', 4 /* sizeof(int) */, i_getitem, i_setitem, i_compareitems, "i", 1, 1},
-	{'I', 4 /* sizeof(int) */, II_getitem, II_setitem, II_compareitems, "I", 1, 0},
-	{'l', array_SIZEOF_LONG, l_getitem, l_setitem, l_compareitems, "l", 1, 1},
-	{'L', array_SIZEOF_LONG, LL_getitem, LL_setitem, LL_compareitems, "L", 1, 0},
-	{'q', 8 /* sizeof(long long) */, q_getitem, q_setitem, q_compareitems, "q", 1, 1},
-	{'Q', 8 /* sizeof(long long) */, QQ_getitem, QQ_setitem, QQ_compareitems, "Q", 1, 0},
-	{'f', 4 /* sizeof(float) */, f_getitem, f_setitem, nil, "f", 0, 0},
-	{'d', 8 /* sizeof(double) */, d_getitem, d_setitem, nil, "d", 0, 0},
-	{'\x00', 0, nil, nil, nil, "", 0, 0}, /* Sentinel */
+	{"b", 1, b_getitem, b_setitem, b_compareitems, 1, 1},
+	{"B", 1, BB_getitem, BB_setitem, BB_compareitems, 1, 0},
+	{"u", array_SIZEOF_WCHAR_T, u_getitem, u_setitem, u_compareitems, 0, 0},
+	{"w", 4 /* sizeof(Py_UCS4) */, w_getitem, w_setitem, w_compareitems, 0, 0},
+	{"h", 2 /* sizeof(short) */, h_getitem, h_setitem, h_compareitems, 1, 1},
+	{"H", 2 /* sizeof(short) */, HH_getitem, HH_setitem, HH_compareitems, 1, 0},
+	{"i", 4 /* sizeof(int) */, i_getitem, i_setitem, i_compareitems, 1, 1},
+	{"I", 4 /* sizeof(int) */, II_getitem, II_setitem, II_compareitems, 1, 0},
+	{"l", array_SIZEOF_LONG, l_getitem, l_setitem, l_compareitems, 1, 1},
+	{"L", array_SIZEOF_LONG, LL_getitem, LL_setitem, LL_compareitems, 1, 0},
+	{"q", 8 /* sizeof(long long) */, q_getitem, q_setitem, q_compareitems, 1, 1},
+	{"Q", 8 /* sizeof(long long) */, QQ_getitem, QQ_setitem, QQ_compareitems, 1, 0},
+	{"e", 2 /* sizeof(short) */, e_getitem, e_setitem, nil, 0, 0},
+	{"f", 4 /* sizeof(float) */, f_getitem, f_setitem, nil, 0, 0},
+	{"d", 8 /* sizeof(double) */, d_getitem, d_setitem, nil, 0, 0},
+	{"Zf", 2 * 4 /* 2*sizeof(float) */, cf_getitem, cf_setitem, nil, 0, 0},
+	{"Zd", 2 * 8 /* 2*sizeof(double) */, cd_getitem, cd_setitem, nil, 0, 0},
+	{"", 0, nil, nil, nil, 0, 0}, /* Sentinel */
 }
 
 /****************************************************************************
@@ -2223,8 +2314,9 @@ array.array.byteswap
 
 Byteswap all items of the array.
 
-If the items in the array are not 1, 2, 4, or 8 bytes in size,
-RuntimeError is raised.
+If the items in the array are not 1, 2, 4, 8 or 16 bytes in size,
+RuntimeError is raised.  Note, that for complex types the order of
+components (the real part, followed by imaginary part) is preserved.
 [clinic start generated code]*/
 
 // array_array_byteswap_impl byteswaps the items. orochi: C's pointer p
@@ -2252,19 +2344,64 @@ func array_array_byteswap_impl(ts *ThreadState, self *arrayobject) Value {
 			p[3] = p0
 		}
 	case 8:
-		for p, i = self.ob_item, self.ob_size-1; i >= 0; p, i = p[8:], i-1 {
-			p0 := p[0]
-			p1 := p[1]
-			p2 := p[2]
-			p3 := p[3]
+		if self.ob_descr.typecode != "Zf" {
+			for p, i = self.ob_item, self.ob_size-1; i >= 0; p, i = p[8:], i-1 {
+				p0 := p[0]
+				p1 := p[1]
+				p2 := p[2]
+				p3 := p[3]
+				p[0] = p[7]
+				p[1] = p[6]
+				p[2] = p[5]
+				p[3] = p[4]
+				p[4] = p3
+				p[5] = p2
+				p[6] = p1
+				p[7] = p0
+			}
+		} else {
+			for p, i = self.ob_item, self.ob_size-1; i >= 0; p, i = p[8:], i-1 {
+				t0 := p[0]
+				t1 := p[1]
+				p[0] = p[3]
+				p[1] = p[2]
+				p[2] = t1
+				p[3] = t0
+				t0 = p[4]
+				t1 = p[5]
+				p[4] = p[7]
+				p[5] = p[6]
+				p[6] = t1
+				p[7] = t0
+			}
+		}
+	case 16:
+		// assert: the typecode is "Zd"
+		for p, i = self.ob_item, self.ob_size-1; i >= 0; p, i = p[16:], i-1 {
+			t0 := p[0]
+			t1 := p[1]
+			t2 := p[2]
+			t3 := p[3]
 			p[0] = p[7]
 			p[1] = p[6]
 			p[2] = p[5]
 			p[3] = p[4]
-			p[4] = p3
-			p[5] = p2
-			p[6] = p1
-			p[7] = p0
+			p[4] = t3
+			p[5] = t2
+			p[6] = t1
+			p[7] = t0
+			t0 = p[8]
+			t1 = p[9]
+			t2 = p[10]
+			t3 = p[11]
+			p[8] = p[15]
+			p[9] = p[14]
+			p[10] = p[13]
+			p[11] = p[12]
+			p[12] = t3
+			p[13] = t2
+			p[14] = t1
+			p[15] = t0
 		}
 	default:
 		PyErr_SetString(ts, PyExc_RuntimeError,
@@ -2320,10 +2457,6 @@ func array_array_fromfile_impl(ts *ThreadState, self *arrayobject, cls *TypeObje
 	var nbytes int
 	var not_enough_bytes bool
 
-	if n < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "negative count")
-		return NULL
-	}
 	if n > maxSsize/itemsize {
 		PyErr_NoMemory(ts)
 		return NULL
@@ -2551,15 +2684,15 @@ data to an array of some other type.
 [clinic start generated code]*/
 
 func array_array_fromunicode_impl(ts *ThreadState, self *arrayobject, ustr Value) Value {
-	typecode := int(self.ob_descr.typecode)
-	if typecode != 'u' && typecode != 'w' {
+	typecode := self.ob_descr.typecode
+	if typecode != "u" && typecode != "w" {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"fromunicode() may only be called on "+
 				"unicode type arrays ('u' or 'w')")
 		return NULL
 	}
 
-	if typecode == 'u' {
+	if typecode == "u" {
 		ustr_length := array_PyUnicode_AsWideChar(ts, ustr, nil, 0)
 		// assert(ustr_length > 0);
 		if ustr_length > 1 {
@@ -2609,13 +2742,13 @@ some other type.
 [clinic start generated code]*/
 
 func array_array_tounicode_impl(ts *ThreadState, self *arrayobject) Value {
-	typecode := int(self.ob_descr.typecode)
-	if typecode != 'u' && typecode != 'w' {
+	typecode := self.ob_descr.typecode
+	if typecode != "u" && typecode != "w" {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"tounicode() may only be called on unicode type arrays ('u' or 'w')")
 		return NULL
 	}
-	if typecode == 'u' {
+	if typecode == "u" {
 		return array_PyUnicode_FromWideChar(ts, self.ob_item, self.ob_size)
 	} else { // typecode == 'w'
 		byteorder := 0 // native byteorder
@@ -2645,40 +2778,47 @@ type mformatdescr struct {
 }
 
 var mformat_descriptors = [...]mformatdescr{
-	{1, 0, 0}, /* 0: UNSIGNED_INT8 */
-	{1, 1, 0}, /* 1: SIGNED_INT8 */
-	{2, 0, 0}, /* 2: UNSIGNED_INT16_LE */
-	{2, 0, 1}, /* 3: UNSIGNED_INT16_BE */
-	{2, 1, 0}, /* 4: SIGNED_INT16_LE */
-	{2, 1, 1}, /* 5: SIGNED_INT16_BE */
-	{4, 0, 0}, /* 6: UNSIGNED_INT32_LE */
-	{4, 0, 1}, /* 7: UNSIGNED_INT32_BE */
-	{4, 1, 0}, /* 8: SIGNED_INT32_LE */
-	{4, 1, 1}, /* 9: SIGNED_INT32_BE */
-	{8, 0, 0}, /* 10: UNSIGNED_INT64_LE */
-	{8, 0, 1}, /* 11: UNSIGNED_INT64_BE */
-	{8, 1, 0}, /* 12: SIGNED_INT64_LE */
-	{8, 1, 1}, /* 13: SIGNED_INT64_BE */
-	{4, 0, 0}, /* 14: IEEE_754_FLOAT_LE */
-	{4, 0, 1}, /* 15: IEEE_754_FLOAT_BE */
-	{8, 0, 0}, /* 16: IEEE_754_DOUBLE_LE */
-	{8, 0, 1}, /* 17: IEEE_754_DOUBLE_BE */
-	{4, 0, 0}, /* 18: UTF16_LE */
-	{4, 0, 1}, /* 19: UTF16_BE */
-	{8, 0, 0}, /* 20: UTF32_LE */
-	{8, 0, 1}, /* 21: UTF32_BE */
+	{1, 0, 0},  /* 0: UNSIGNED_INT8 */
+	{1, 1, 0},  /* 1: SIGNED_INT8 */
+	{2, 0, 0},  /* 2: UNSIGNED_INT16_LE */
+	{2, 0, 1},  /* 3: UNSIGNED_INT16_BE */
+	{2, 1, 0},  /* 4: SIGNED_INT16_LE */
+	{2, 1, 1},  /* 5: SIGNED_INT16_BE */
+	{4, 0, 0},  /* 6: UNSIGNED_INT32_LE */
+	{4, 0, 1},  /* 7: UNSIGNED_INT32_BE */
+	{4, 1, 0},  /* 8: SIGNED_INT32_LE */
+	{4, 1, 1},  /* 9: SIGNED_INT32_BE */
+	{8, 0, 0},  /* 10: UNSIGNED_INT64_LE */
+	{8, 0, 1},  /* 11: UNSIGNED_INT64_BE */
+	{8, 1, 0},  /* 12: SIGNED_INT64_LE */
+	{8, 1, 1},  /* 13: SIGNED_INT64_BE */
+	{4, 0, 0},  /* 14: IEEE_754_FLOAT_LE */
+	{4, 0, 1},  /* 15: IEEE_754_FLOAT_BE */
+	{8, 0, 0},  /* 16: IEEE_754_DOUBLE_LE */
+	{8, 0, 1},  /* 17: IEEE_754_DOUBLE_BE */
+	{4, 0, 0},  /* 18: UTF16_LE */
+	{4, 0, 1},  /* 19: UTF16_BE */
+	{8, 0, 0},  /* 20: UTF32_LE */
+	{8, 0, 1},  /* 21: UTF32_BE */
+	{8, 0, 0},  /* 22: IEEE_754_FLOAT_COMPLEX_LE */
+	{8, 0, 1},  /* 23: IEEE_754_FLOAT_COMPLEX_BE */
+	{16, 0, 0}, /* 24: IEEE_754_DOUBLE_COMPLEX_LE */
+	{16, 0, 1}, /* 25: IEEE_754_DOUBLE_COMPLEX_BE */
+	{2, 0, 0},  /* 26: IEEE_754_FLOAT16_LE */
+	{2, 0, 1},  /* 27: IEEE_754_FLOAT16_BE */
 }
 
 // typecode_to_mformat_code is used to find the machine format of a given
 // array type code (Internal). This returns UNKNOWN_FORMAT when the
 // machine format cannot be found.
-func typecode_to_mformat_code(typecode byte) machine_format_code {
+func typecode_to_mformat_code(typecode string) machine_format_code {
 	is_big_endian := 1 - PY_LITTLE_ENDIAN // PY_BIG_ENDIAN
+	_PY_FLOAT_BIG_ENDIAN := is_big_endian // orochi: Go's floats are IEEE 754
 
 	var intsize uint
 	var is_signed int
 
-	switch typecode {
+	switch typecode[0] {
 	case 'b':
 		return SIGNED_INT8
 	case 'B':
@@ -2696,29 +2836,41 @@ func typecode_to_mformat_code(typecode byte) machine_format_code {
 	case 'w':
 		return UTF32_LE + is_big_endian
 
-	case 'f':
-		if unsafe.Sizeof(float32(0)) == 4 {
-			y := float32(16711938.0)
-			if string(array_bytes([]float32{y})) == "\x4b\x7f\x01\x02" { // memcmp(&y, ...)
-				return IEEE_754_FLOAT_BE
-			}
-			if string(array_bytes([]float32{y})) == "\x02\x01\x7f\x4b" {
-				return IEEE_754_FLOAT_LE
-			}
+	case 'e':
+		if _PY_FLOAT_BIG_ENDIAN != 0 {
+			return IEEE_754_FLOAT16_BE
 		}
-		return UNKNOWN_FORMAT
+		return IEEE_754_FLOAT16_LE
+
+	case 'f':
+		if _PY_FLOAT_BIG_ENDIAN != 0 {
+			return IEEE_754_FLOAT_BE
+		}
+		return IEEE_754_FLOAT_LE
 
 	case 'd':
-		if unsafe.Sizeof(float64(0)) == 8 {
-			x := 9006104071832581.0
-			if string(array_bytes([]float64{x})) == "\x43\x3f\xff\x01\x02\x03\x04\x05" { // memcmp(&x, ...)
-				return IEEE_754_DOUBLE_BE
-			}
-			if string(array_bytes([]float64{x})) == "\x05\x04\x03\x02\x01\xff\x3f\x43" {
-				return IEEE_754_DOUBLE_LE
-			}
+		if _PY_FLOAT_BIG_ENDIAN != 0 {
+			return IEEE_754_DOUBLE_BE
 		}
-		return UNKNOWN_FORMAT
+		return IEEE_754_DOUBLE_LE
+
+	case 'Z':
+		switch typecode[1] {
+		case 'f':
+			if _PY_FLOAT_BIG_ENDIAN != 0 {
+				return IEEE_754_FLOAT_COMPLEX_BE
+			}
+			return IEEE_754_FLOAT_COMPLEX_LE
+
+		case 'd':
+			if _PY_FLOAT_BIG_ENDIAN != 0 {
+				return IEEE_754_DOUBLE_COMPLEX_BE
+			}
+			return IEEE_754_DOUBLE_COMPLEX_LE
+
+		default:
+			return UNKNOWN_FORMAT
+		}
 
 	/* Integers */
 	case 'h':
@@ -2769,12 +2921,12 @@ func typecode_to_mformat_code(typecode byte) machine_format_code {
 //
 // On success, this functions returns the array object created. Otherwise,
 // NULL is returned to indicate a failure.
-func make_array(ts *ThreadState, arraytype *TypeObject, typecode byte, items Value) Value {
+func make_array(ts *ThreadState, arraytype *TypeObject, typecode string, items Value) Value {
 	var new_args *TupleObject
 	var array_obj Value
 	var typecode_obj Value
 
-	typecode_obj = PyUnicode_FromOrdinal(ts, rune(typecode))
+	typecode_obj = PyUnicode_FromString(typecode)
 	if typecode_obj.IsNULL() {
 		return NULL
 	}
@@ -2810,7 +2962,7 @@ Internal. Used for pickling support.
 // array__array_reconstructor_impl rebuilds an array. orochi: arraytype is
 // the object that C casts to PyTypeObject *, which may be anything.
 func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Value,
-	typecode int,
+	typecode string,
 	mformat_code machine_format_code,
 	items Value) Value {
 	state := get_array_state(module)
@@ -2830,12 +2982,12 @@ func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Va
 			asType(arraytype).TpName, state.ArrayType.TpName)
 		return NULL
 	}
-	for descr = &descriptors[0]; descr.typecode != '\x00'; descr = array_next_descr(descr) {
-		if int(descr.typecode) == typecode {
+	for descr = &descriptors[0]; descr.typecode != ""; descr = array_next_descr(descr) {
+		if descr.typecode == typecode {
 			break
 		}
 	}
-	if descr.typecode == '\x00' {
+	if descr.typecode == "" {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"second argument must be a valid type code")
 		return NULL
@@ -2854,9 +3006,9 @@ func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Va
 	}
 
 	/* Fast path: No decoding has to be done. */
-	if mformat_code == typecode_to_mformat_code(byte(typecode)) ||
+	if mformat_code == typecode_to_mformat_code(typecode) ||
 		mformat_code == UNKNOWN_FORMAT {
-		return make_array(ts, asType(arraytype), byte(typecode), items)
+		return make_array(ts, asType(arraytype), typecode, items)
 	}
 
 	/* Slow path: Decode the byte string according to the given machine
@@ -2870,6 +3022,28 @@ func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Va
 		return NULL
 	}
 	switch mformat_code {
+	case IEEE_754_FLOAT16_LE, IEEE_754_FLOAT16_BE:
+		var i int
+		le := 0
+		if mformat_code == IEEE_754_FLOAT16_LE {
+			le = 1
+		}
+		itemcount := PyBytes_GET_SIZE(items) / 2
+		memstr := PyBytes_AS_STRING(items)
+
+		list := PyList_New(itemcount)
+		if list == nil {
+			return NULL
+		}
+		for i = 0; i < itemcount; i++ {
+			pyfloat := PyFloat_FromDouble(
+				PyFloat_Unpack2([]byte(memstr[i*2:i*2+2]), le))
+			if pyfloat.IsNULL() {
+				return NULL
+			}
+			PyList_SET_ITEM(list, i, pyfloat)
+		}
+		converted_items = list.value()
 	case IEEE_754_FLOAT_LE, IEEE_754_FLOAT_BE:
 		var i int
 		le := 0
@@ -2906,6 +3080,52 @@ func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Va
 			pyfloat := PyFloat_FromDouble(
 				PyFloat_Unpack8([]byte(memstr[i*8:i*8+8]), le))
 			PyList_SET_ITEM(list, i, pyfloat)
+		}
+		converted_items = list.value()
+	case IEEE_754_FLOAT_COMPLEX_LE, IEEE_754_FLOAT_COMPLEX_BE:
+		var i int
+		le := 0
+		if mformat_code == IEEE_754_FLOAT_COMPLEX_LE {
+			le = 1
+		}
+		itemcount := PyBytes_GET_SIZE(items) / 8
+		memstr := PyBytes_AS_STRING(items)
+
+		list := PyList_New(itemcount)
+		if list == nil {
+			return NULL
+		}
+		for i = 0; i < itemcount; i++ {
+			pycomplex := PyComplex_FromDoubles(
+				PyFloat_Unpack4([]byte(memstr[i*8:i*8+4]), le),
+				PyFloat_Unpack4([]byte(memstr[i*8+4:i*8+8]), le))
+			if pycomplex.IsNULL() {
+				return NULL
+			}
+			PyList_SET_ITEM(list, i, pycomplex)
+		}
+		converted_items = list.value()
+	case IEEE_754_DOUBLE_COMPLEX_LE, IEEE_754_DOUBLE_COMPLEX_BE:
+		var i int
+		le := 0
+		if mformat_code == IEEE_754_DOUBLE_COMPLEX_LE {
+			le = 1
+		}
+		itemcount := PyBytes_GET_SIZE(items) / 16
+		memstr := PyBytes_AS_STRING(items)
+
+		list := PyList_New(itemcount)
+		if list == nil {
+			return NULL
+		}
+		for i = 0; i < itemcount; i++ {
+			pycomplex := PyComplex_FromDoubles(
+				PyFloat_Unpack8([]byte(memstr[i*16:i*16+8]), le),
+				PyFloat_Unpack8([]byte(memstr[i*16+8:i*16+16]), le))
+			if pycomplex.IsNULL() {
+				return NULL
+			}
+			PyList_SET_ITEM(list, i, pycomplex)
 		}
 		converted_items = list.value()
 	case UTF16_LE, UTF16_BE:
@@ -2961,11 +3181,11 @@ func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Va
 		 *
 		 * XXX: Is it possible to write a unit test for this?
 		 */
-		for descr = &descriptors[0]; descr.typecode != '\x00'; descr = array_next_descr(descr) {
+		for descr = &descriptors[0]; descr.typecode != ""; descr = array_next_descr(descr) {
 			if descr.is_integer_type != 0 &&
 				uint(descr.itemsize) == mf_descr.size &&
 				descr.is_signed == mf_descr.is_signed {
-				typecode = int(descr.typecode)
+				typecode = descr.typecode
 			}
 		}
 
@@ -2997,7 +3217,7 @@ func array__array_reconstructor_impl(ts *ThreadState, module Value, arraytype Va
 		return NULL
 	}
 
-	result = make_array(ts, asType(arraytype), byte(typecode), converted_items)
+	result = make_array(ts, asType(arraytype), typecode, converted_items)
 	return result
 }
 
@@ -3022,7 +3242,7 @@ func array_array___reduce_ex___impl(ts *ThreadState, self *arrayobject, cls *Typ
 	var dict Value
 	var result Value
 	var array_str Value
-	typecode := int(self.ob_descr.typecode)
+	typecode := self.ob_descr.typecode
 	var mformat_code machine_format_code
 	var protocol int64 // long
 
@@ -3060,7 +3280,7 @@ func array_array___reduce_ex___impl(ts *ThreadState, self *arrayobject, cls *Typ
 		dict = Py_None
 	}
 
-	mformat_code = typecode_to_mformat_code(byte(typecode))
+	mformat_code = typecode_to_mformat_code(typecode)
 	if mformat_code == UNKNOWN_FORMAT || protocol < 3 {
 		/* Convert the array to a list if we got something weird
 		 * (e.g., non-IEEE floats), or we are pickling the array using
@@ -3078,10 +3298,10 @@ func array_array___reduce_ex___impl(ts *ThreadState, self *arrayobject, cls *Typ
 		if list.IsNULL() {
 			return NULL
 		}
-		// Py_BuildValue("O(CO)O", Py_TYPE(self), typecode, list, dict)
+		// Py_BuildValue("O(sO)O", Py_TYPE(self), typecode, list, dict)
 		result = PyTuple_Pack(
 			typeValue(self.ObType),
-			PyTuple_Pack(PyUnicode_FromOrdinal(ts, rune(typecode)), list),
+			PyTuple_Pack(PyUnicode_FromString(typecode), list),
 			dict)
 		return result
 	}
@@ -3091,11 +3311,11 @@ func array_array___reduce_ex___impl(ts *ThreadState, self *arrayobject, cls *Typ
 		return NULL
 	}
 
-	// Py_BuildValue("O(OCiN)O", state->array_reconstructor, Py_TYPE(self),
+	// Py_BuildValue("O(OsiN)O", state->array_reconstructor, Py_TYPE(self),
 	//     typecode, mformat_code, array_str, dict)
 	result = PyTuple_Pack(
 		state.array_reconstructor,
-		PyTuple_Pack(typeValue(self.ObType), PyUnicode_FromOrdinal(ts, rune(typecode)),
+		PyTuple_Pack(typeValue(self.ObType), PyUnicode_FromString(typecode),
 			PyLong_FromLong(int64(mformat_code)), array_str),
 		dict)
 	return result
@@ -3104,7 +3324,7 @@ func array_array___reduce_ex___impl(ts *ThreadState, self *arrayobject, cls *Typ
 func array_get_typecode(ts *ThreadState, op Value, closure any) Value {
 	a := arrayobject_CAST(op)
 	typecode := a.ob_descr.typecode
-	return PyUnicode_FromOrdinal(ts, rune(typecode))
+	return PyUnicode_FromString(typecode)
 }
 
 func array_get_itemsize(ts *ThreadState, op Value, closure any) Value {
@@ -3148,7 +3368,7 @@ var array_methods = []PyMethodDef{
 }
 
 func array_repr(ts *ThreadState, op Value) Value {
-	var typecode byte
+	var typecode string
 	var s, v Value
 	var len_ int
 	a := arrayobject_CAST(op)
@@ -3156,10 +3376,10 @@ func array_repr(ts *ThreadState, op Value) Value {
 	len_ = a.ob_size
 	typecode = a.ob_descr.typecode
 	if len_ == 0 {
-		return PyUnicode_FromFormat(ts, "%s('%c')",
-			_PyType_Name(a.ObType), int(typecode))
+		return PyUnicode_FromFormat(ts, "%s('%s')",
+			_PyType_Name(a.ObType), typecode)
 	}
-	if typecode == 'u' || typecode == 'w' {
+	if typecode == "u" || typecode == "w" {
 		v = array_array_tounicode_impl(ts, a)
 	} else {
 		v = array_array_tolist_impl(ts, a)
@@ -3168,8 +3388,8 @@ func array_repr(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 
-	s = PyUnicode_FromFormat(ts, "%s('%c', %R)",
-		_PyType_Name(a.ObType), int(typecode), v)
+	s = PyUnicode_FromFormat(ts, "%s('%s', %R)",
+		_PyType_Name(a.ObType), typecode, v)
 	return s
 }
 
@@ -3417,9 +3637,9 @@ func array_buffer_getbuf(ts *ThreadState, op Value, view *Py_buffer, flags int) 
 	view.Format = "" // NULL
 	view.Internal = nil
 	if (flags & PyBUF_FORMAT) == PyBUF_FORMAT {
-		view.Format = self.ob_descr.formats
-		if array_SIZEOF_WCHAR_T >= 4 { // #ifdef Py_UNICODE_WIDE
-			if self.ob_descr.typecode == 'u' {
+		view.Format = self.ob_descr.typecode
+		if array_SIZEOF_WCHAR_T >= 4 { // sizeof(wchar_t) >= 4
+			if self.ob_descr.typecode == "u" {
 				view.Format = "w"
 			}
 		}
@@ -3445,7 +3665,7 @@ func array_Py_SIZE(op Value) int {
 
 func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	state := find_array_state_by_type(ts, type_)
-	var c int
+	var c string
 	initial := NULL
 	it := NULL
 	var descr *arraydescr
@@ -3456,7 +3676,7 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 		return NULL
 	}
 
-	if !PyArg_ParseTuple(ts, args, "C|O:array", &c, &initial) {
+	if !PyArg_ParseTuple(ts, args, "s|O:array", &c, &initial) {
 		return NULL
 	}
 
@@ -3464,13 +3684,13 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 	if auditInitial.IsNULL() {
 		auditInitial = Py_None
 	}
-	// PySys_Audit("array.__new__", "CO", c, initial ? initial : Py_None)
+	// PySys_Audit("array.__new__", "sO", s, initial ? initial : Py_None)
 	if PySys_Audit(ts, "array.__new__",
-		PyUnicode_FromOrdinal(ts, rune(c)), auditInitial) < 0 {
+		PyUnicode_FromString(c), auditInitial) < 0 {
 		return NULL
 	}
 
-	if c == 'u' {
+	if c == "u" {
 		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
 			"The 'u' type code is deprecated and "+
 				"will be removed in Python 3.16",
@@ -3479,18 +3699,18 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 		}
 	}
 
-	is_unicode := c == 'u' || c == 'w'
+	is_unicode := c == "u" || c == "w"
 
 	if !initial.IsNULL() && !is_unicode {
 		if PyUnicode_Check(initial) {
 			PyErr_Format(ts, PyExc_TypeError, "cannot use a str to initialize "+
-				"an array with typecode '%c'", c)
+				"an array with typecode '%s'", c)
 			return NULL
 		} else if array_Check(initial, state) {
-			ic := int(arrayobject_CAST(initial).ob_descr.typecode)
-			if ic == 'u' || ic == 'w' {
+			ic := arrayobject_CAST(initial).ob_descr.typecode
+			if ic == "u" || ic == "w" {
 				PyErr_Format(ts, PyExc_TypeError, "cannot use a unicode array to "+
-					"initialize an array with typecode '%c'", c)
+					"initialize an array with typecode '%s'", c)
 				return NULL
 			}
 		}
@@ -3502,7 +3722,7 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 		PyTuple_Check(initial) ||
 		(is_unicode && PyUnicode_Check(initial)) ||
 		(array_Check(initial, state) &&
-			c == int(arrayobject_CAST(initial).ob_descr.typecode))) {
+			c == arrayobject_CAST(initial).ob_descr.typecode)) {
 		it = PyObject_GetIter(ts, initial)
 		if it.IsNULL() {
 			return NULL
@@ -3514,8 +3734,8 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 		*/
 		initial = NULL
 	}
-	for descr = &descriptors[0]; descr.typecode != '\x00'; descr = array_next_descr(descr) {
-		if int(descr.typecode) == c {
+	for descr = &descriptors[0]; descr.typecode != ""; descr = array_next_descr(descr) {
+		if descr.typecode == c {
 			var a Value
 			var len_ int
 
@@ -3553,7 +3773,7 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 					return NULL
 				}
 			} else if !initial.IsNULL() && PyUnicode_Check(initial) {
-				if c == 'u' {
+				if c == "u" {
 					var n int
 					ustr := array_PyUnicode_AsWideCharString(ts, initial, &n)
 					if ustr == nil {
@@ -3597,14 +3817,14 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 		}
 	}
 	PyErr_SetString(ts, PyExc_ValueError,
-		"bad typecode (must be b, B, u, w, h, H, i, I, l, L, q, Q, f or d)")
+		"bad typecode (must be b, B, u, w, h, H, i, I, l, L, q, Q, e, f, d, Zf or Zd)")
 	return NULL
 }
 
 // array_module_doc is C's module_doc.
 const array_module_doc = "This module defines an object type which can efficiently represent\n" +
 	"an array of basic values: characters, integers, floating-point\n" +
-	"numbers.  Arrays are sequence types and behave very much like lists,\n" +
+	"numbers, complex numbers.  Arrays are sequence types and behave very much like lists,\n" +
 	"except that the type of objects stored in them is constrained.\n"
 const arraytype_doc = "array(typecode [, initializer]) -> array\n" +
 	"\n" +
@@ -3614,13 +3834,14 @@ const arraytype_doc = "array(typecode [, initializer]) -> array\n" +
 	"\n" +
 	"Arrays represent basic values and behave very much like lists, except\n" +
 	"the type of objects stored in them is constrained. The type is specified\n" +
-	"at object creation time by using a type code, which is a single character.\n" +
+	"at object creation time by using a type code, which is a string.\n" +
 	"The following type codes are defined:\n" +
 	"\n" +
 	"    Type code   C Type             Minimum size in bytes\n" +
 	"    'b'         signed integer     1\n" +
 	"    'B'         unsigned integer   1\n" +
 	"    'u'         Unicode character  2 (see note)\n" +
+	"    'w'         Py_UCS4            4\n" +
 	"    'h'         signed integer     2\n" +
 	"    'H'         unsigned integer   2\n" +
 	"    'i'         signed integer     2\n" +
@@ -3629,8 +3850,11 @@ const arraytype_doc = "array(typecode [, initializer]) -> array\n" +
 	"    'L'         unsigned integer   4\n" +
 	"    'q'         signed integer     8 (see note)\n" +
 	"    'Q'         unsigned integer   8 (see note)\n" +
+	"    'e'         16-bit IEEE floats 2\n" +
 	"    'f'         floating-point     4\n" +
 	"    'd'         floating-point     8\n" +
+	"    'Zf'        float complex      8\n" +
+	"    'Zd'        double complex     16\n" +
 	"\n" +
 	"NOTE: The 'u' typecode corresponds to Python's unicode character. On\n" +
 	"narrow builds this is 2-bytes on wide builds this is 4-bytes.\n" +
@@ -3770,8 +3994,6 @@ func array_modexec(ts *ThreadState, m Value) int {
 	// ADD_INTERNED and CREATE_TYPE here); see the header.
 	state := array_get_state(ts)
 	PyModule_SetState(m, state)
-	var buffer [len(descriptors)]byte
-	var p int
 	var typecodes Value
 	var descr *arraydescr
 
@@ -3800,12 +4022,23 @@ func array_modexec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	p = 0 // p = buffer
-	for descr = &descriptors[0]; descr.typecode != '\x00'; descr = array_next_descr(descr) {
-		buffer[p] = descr.typecode
-		p++
+	list := PyList_New(0)
+	if list == nil {
+		return -1
 	}
-	typecodes = PyUnicode_DecodeASCII(ts, string(buffer[:p]), cstring{})
+	for descr = &descriptors[0]; descr.typecode != ""; descr = array_next_descr(descr) {
+		typecode := PyUnicode_DecodeASCII(ts, descr.typecode, cstring{})
+		if typecode.IsNULL() {
+			return -1
+		}
+		if PyList_Append(ts, list.value(), typecode) < 0 {
+			return -1
+		}
+	}
+	typecodes = PyList_AsTuple(ts, list.value())
+	if typecodes.IsNULL() {
+		return -1
+	}
 	if PyModule_Add(ts, m, "typecodes", typecodes) < 0 {
 		return -1
 	}

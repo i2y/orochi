@@ -981,11 +981,42 @@ func sm_repr(ts *ThreadState, self Value) Value {
 	return PyUnicode_FromFormat(ts, "<staticmethod(%R)>", cast[staticmethod](self.O).smCallable)
 }
 
-// PyStaticMethod_New returns staticmethod(callable).
+// pendingStaticMethodWraps are the (staticmethod, callable) pairs made
+// while the static types were being readied, whose functools_wraps
+// sm_set_callable of 3.15 runs once they all are: the attribute
+// machinery the copy needs does not work during type_ready (orochi: see
+// the copy in PyStaticMethod_New).
+var pendingStaticMethodWraps [][2]Value
+
+// wrapStaticMethods functools_wraps every pending staticmethod of a
+// static type (registerStaticTypeInit).
+func wrapStaticMethods(ts *ThreadState) int {
+	for _, pair := range pendingStaticMethodWraps {
+		if functools_wraps(ts, pair[0], pair[1]) < 0 {
+			return -1
+		}
+	}
+	pendingStaticMethodWraps = nil
+	return 0
+}
+
+// PyStaticMethod_New returns staticmethod(callable). CPython 3.15's
+// sm_set_callable functools_wraps it, copying __module__, __name__,
+// __qualname__ and __doc__ of the callable; orochi defers the copies
+// made before the static types are ready (orochi: see the type).
 func PyStaticMethod_New(ts *ThreadState, callable Value) Value {
 	smv := PyType_GenericAlloc(ts, &PyStaticMethod_Type, 0)
 	if !smv.IsNULL() {
 		cast[staticmethod](smv.O).smCallable = callable
+		if !staticTypesReady {
+			if pendingStaticMethodWraps == nil {
+				registerStaticTypeInit(wrapStaticMethods)
+				pendingStaticMethodWraps = [][2]Value{}
+			}
+			pendingStaticMethodWraps = append(pendingStaticMethodWraps, [2]Value{smv, callable})
+		} else if functools_wraps(ts, smv, callable) < 0 {
+			return NULL
+		}
 	}
 	return smv
 }

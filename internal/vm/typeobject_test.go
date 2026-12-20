@@ -13,8 +13,10 @@ import "testing"
 // and tuples (whose size is their own, whatever __len__ says), structseqs,
 // memoryviews, types, frames, generators, coroutines and code objects.
 func TestObjectSizeof(t *testing.T) {
-	checkSameAsCPython(t, `
-import sys
+	// py315: the small-int cache of 3.15 (-5 to 1024) makes the size of
+	// the ints it holds bigger (they are the immortal objects of the
+	// cache); the sizes of the int instances compare with 3.15 only.
+	checkSameAsCPython315(t, `
 def sz(x):
     return object.__sizeof__(x)
 for v in [0, 1, 5, -1, -5, -6, 256, 257, 1000, 2**30-1, 2**30, -(2**30), 2**60,
@@ -25,6 +27,13 @@ for v in [0, 5, -5, 1000, 2**30, -(2**100)]:
     print('I', v, sz(I(v)), I(v).__sizeof__())
 print(sz(int('7')), sz(int('300')), sz(2**8), sz(-(2**2)))
 print(sz(int.from_bytes(b'\x05', 'big')), sz(I(5) + 0), sz(-I(5)), sz(abs(I(-5))))
+`)
+	// The rest compares with 3.14 as before: 3.15 grew the sizes of types
+	// and of sys.flags, which change with typeobject and sysmodule.
+	checkSameAsCPython(t, `
+import sys
+def sz(x):
+    return object.__sizeof__(x)
 class B(bytes):
     def __len__(self): return 1000
 class B2(bytes):

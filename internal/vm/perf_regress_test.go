@@ -136,7 +136,7 @@ get slice(1, 3, None)
 [1, 8, 4] [1, 8, 4] [0] el (2, 3)
 [0, 0, 1, 2, 3, 4]
 must assign iterable to extended slice
-slice indices must be integers or None or have an __index__ method
+slice indices must be integers or have an __index__ method
 [0, 1, 8, 4] [0, 1, 8, 4]
 ('L', slice(1, 3, None))
 L set slice(1, 3, None) [0]
