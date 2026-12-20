@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="616" viewBox="0 0 760 616" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">bench/: orochi time relative to CPython 3.14.6</title>
-<desc id="d">Horizontal bars, one per bench/ program, from 1.0 (as fast as CPython) on a log scale. 19 of 21 programs are faster than CPython; geometric mean 0.60. The table in the README lists every value.</desc>
+<desc id="d">Horizontal bars, one per bench/ program, from 1.0 (as fast as CPython) on a log scale. 19 of 21 programs are faster than CPython; geometric mean 0.59. The table in the README lists every value.</desc>
 <rect x="0.5" y="0.5" width="759" height="615" rx="8" fill="#191919" stroke="rgba(255,255,255,0.10)"/>
 <text x="24.0" y="32.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">bench/: orochi's time ÷ CPython 3.14.6's time</text>
-<text x="24.0" y="52.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">21 small programs, best of 5 runs each, mean of two runs; log scale, left of 1 means orochi is faster</text>
+<text x="24.0" y="52.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">21 small programs, best of 9 runs each, mean of two runs; log scale, left of 1 means orochi is faster</text>
 <rect x="24.0" y="67.0" width="12" height="10" rx="2" fill="#338ced"/>
 <text x="42.0" y="76.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">orochi faster</text>
 <rect x="149.8" y="67.0" width="12" height="10" rx="2" fill="#eb6263"/>
@@ -18,68 +18,68 @@
 <text x="720.0" y="572.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">2</text>
 <text x="563.0" y="592.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">1 = CPython's time</text>
 <text x="160.0" y="107.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">10_global_builtin</text>
-<path d="M555.0,96.0 H295.4 Q291.4,96.0 291.4,100.0 V106.0 Q291.4,110.0 295.4,110.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,96.0 H297.8 Q293.8,96.0 293.8,100.0 V106.0 Q293.8,110.0 297.8,110.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="129.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">11_list_ops</text>
-<path d="M555.0,118.0 H311.1 Q307.1,118.0 307.1,122.0 V128.0 Q307.1,132.0 311.1,132.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,118.0 H312.6 Q308.6,118.0 308.6,122.0 V128.0 Q308.6,132.0 312.6,132.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="151.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">07_dict_iter</text>
-<path d="M555.0,140.0 H313.2 Q309.2,140.0 309.2,144.0 V150.0 Q309.2,154.0 313.2,154.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,140.0 H313.5 Q309.5,140.0 309.5,144.0 V150.0 Q309.5,154.0 313.5,154.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="173.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">01_loop_arithmetic</text>
-<path d="M555.0,162.0 H321.5 Q317.5,162.0 317.5,166.0 V172.0 Q317.5,176.0 321.5,176.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,162.0 H317.1 Q313.1,162.0 313.1,166.0 V172.0 Q313.1,176.0 317.1,176.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="195.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">02_function_calls</text>
-<path d="M555.0,184.0 H356.3 Q352.3,184.0 352.3,188.0 V194.0 Q352.3,198.0 356.3,198.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,184.0 H355.6 Q351.6,184.0 351.6,188.0 V194.0 Q351.6,198.0 355.6,198.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="217.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">13_generators</text>
-<path d="M555.0,206.0 H363.8 Q359.8,206.0 359.8,210.0 V216.0 Q359.8,220.0 363.8,220.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,206.0 H363.3 Q359.3,206.0 359.3,210.0 V216.0 Q359.3,220.0 363.3,220.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="239.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">09_method_calls</text>
-<path d="M555.0,228.0 H381.1 Q377.1,228.0 377.1,232.0 V238.0 Q377.1,242.0 381.1,242.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,228.0 H383.4 Q379.4,228.0 379.4,232.0 V238.0 Q379.4,242.0 383.4,242.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="261.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">05_dict_update</text>
-<path d="M555.0,250.0 H390.1 Q386.1,250.0 386.1,254.0 V260.0 Q386.1,264.0 390.1,264.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,250.0 H391.3 Q387.3,250.0 387.3,254.0 V260.0 Q387.3,264.0 391.3,264.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="283.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">12_closures</text>
-<path d="M555.0,272.0 H408.4 Q404.4,272.0 404.4,276.0 V282.0 Q404.4,286.0 408.4,286.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,272.0 H407.1 Q403.1,272.0 403.1,276.0 V282.0 Q403.1,286.0 407.1,286.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="305.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">17_spectral_norm</text>
-<path d="M555.0,294.0 H414.4 Q410.4,294.0 410.4,298.0 V304.0 Q410.4,308.0 414.4,308.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,294.0 H412.9 Q408.9,294.0 408.9,298.0 V304.0 Q408.9,308.0 412.9,308.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="327.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">16_nbody</text>
-<path d="M555.0,316.0 H440.6 Q436.6,316.0 436.6,320.0 V326.0 Q436.6,330.0 440.6,330.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,316.0 H442.8 Q438.8,316.0 438.8,320.0 V326.0 Q438.8,330.0 442.8,330.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="349.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">20_chaos</text>
-<path d="M555.0,338.0 H449.8 Q445.8,338.0 445.8,342.0 V348.0 Q445.8,352.0 449.8,352.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,338.0 H444.8 Q440.8,338.0 440.8,342.0 V348.0 Q440.8,352.0 444.8,352.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="371.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">04_object_attr</text>
-<path d="M555.0,360.0 H472.5 Q468.5,360.0 468.5,364.0 V370.0 Q468.5,374.0 472.5,374.0 H555.0 Z" fill="#338ced"/>
-<text x="160.0" y="393.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">15_str_concat_format</text>
-<path d="M555.0,382.0 H495.3 Q491.3,382.0 491.3,386.0 V392.0 Q491.3,396.0 495.3,396.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,360.0 H471.3 Q467.3,360.0 467.3,364.0 V370.0 Q467.3,374.0 471.3,374.0 H555.0 Z" fill="#338ced"/>
+<text x="160.0" y="393.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">03_fib</text>
+<path d="M555.0,382.0 H497.0 Q493.0,382.0 493.0,386.0 V392.0 Q493.0,396.0 497.0,396.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="415.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">19_float</text>
-<path d="M555.0,404.0 H500.2 Q496.2,404.0 496.2,408.0 V414.0 Q496.2,418.0 500.2,418.0 H555.0 Z" fill="#338ced"/>
-<text x="160.0" y="437.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">03_fib</text>
-<path d="M555.0,426.0 H504.0 Q500.0,426.0 500.0,430.0 V436.0 Q500.0,440.0 504.0,440.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,404.0 H498.5 Q494.5,404.0 494.5,408.0 V414.0 Q494.5,418.0 498.5,418.0 H555.0 Z" fill="#338ced"/>
+<text x="160.0" y="437.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">15_str_concat_format</text>
+<path d="M555.0,426.0 H500.4 Q496.4,426.0 496.4,430.0 V436.0 Q496.4,440.0 500.4,440.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="459.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">06_instance_method</text>
-<path d="M555.0,448.0 H505.2 Q501.2,448.0 501.2,452.0 V458.0 Q501.2,462.0 505.2,462.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,448.0 H506.7 Q502.7,448.0 502.7,452.0 V458.0 Q502.7,462.0 506.7,462.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="481.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">21_richards</text>
-<path d="M555.0,470.0 H541.3 Q537.3,470.0 537.3,474.0 V480.0 Q537.3,484.0 541.3,484.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,470.0 H538.6 Q534.6,470.0 534.6,474.0 V480.0 Q534.6,484.0 538.6,484.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="503.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">08_str_ops</text>
-<path d="M555.0,492.0 H551.1 Q547.2,492.0 547.2,495.9 V502.1 Q547.2,506.0 551.1,506.0 H555.0 Z" fill="#338ced"/>
+<path d="M555.0,492.0 H547.8 Q543.8,492.0 543.8,496.0 V502.0 Q543.8,506.0 547.8,506.0 H555.0 Z" fill="#338ced"/>
 <text x="160.0" y="525.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">14_try_except</text>
-<path d="M555.0,514.0 H557.2 Q559.3,514.0 559.3,516.1 V525.9 Q559.3,528.0 557.2,528.0 H555.0 Z" fill="#eb6263"/>
+<path d="M555.0,514.0 H558.2 Q561.4,514.0 561.4,517.2 V524.8 Q561.4,528.0 558.2,528.0 H555.0 Z" fill="#eb6263"/>
 <text x="160.0" y="547.0" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">18_fannkuch</text>
-<path d="M555.0,536.0 H567.4 Q571.4,536.0 571.4,540.0 V546.0 Q571.4,550.0 567.4,550.0 H555.0 Z" fill="#eb6263"/>
-<line x1="431.9" y1="86" x2="431.9" y2="580" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="431.9" y="592.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400">geometric mean 0.60</text>
-<text x="285.4" y="107.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.33</text>
-<text x="301.1" y="129.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.35</text>
-<text x="303.2" y="151.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.36</text>
-<text x="311.5" y="173.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.37</text>
-<text x="346.3" y="195.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.43</text>
-<text x="353.8" y="217.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.44</text>
-<text x="371.1" y="239.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.47</text>
-<text x="380.1" y="261.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.49</text>
-<text x="398.4" y="283.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.53</text>
-<text x="404.4" y="305.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.54</text>
-<text x="430.6" y="327.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.61</text>
-<text x="439.8" y="349.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.63</text>
-<text x="462.5" y="371.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.70</text>
-<text x="485.3" y="393.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.76</text>
-<text x="490.2" y="415.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.78</text>
-<text x="494.0" y="437.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.79</text>
-<text x="495.2" y="459.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.80</text>
-<text x="531.3" y="481.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.93</text>
-<text x="541.2" y="503.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.97</text>
-<text x="565.3" y="525.0" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.02</text>
-<text x="577.4" y="547.0" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.07</text>
+<path d="M555.0,536.0 H565.9 Q569.9,536.0 569.9,540.0 V546.0 Q569.9,550.0 565.9,550.0 H555.0 Z" fill="#eb6263"/>
+<line x1="431.3" y1="86" x2="431.3" y2="580" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="431.3" y="592.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400">geometric mean 0.59</text>
+<text x="287.8" y="107.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.33</text>
+<text x="302.6" y="129.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.36</text>
+<text x="303.5" y="151.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.36</text>
+<text x="307.1" y="173.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.36</text>
+<text x="345.6" y="195.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.43</text>
+<text x="353.3" y="217.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.44</text>
+<text x="373.4" y="239.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.48</text>
+<text x="381.3" y="261.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.49</text>
+<text x="397.1" y="283.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.53</text>
+<text x="402.9" y="305.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.54</text>
+<text x="432.8" y="327.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.61</text>
+<text x="434.8" y="349.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.62</text>
+<text x="461.3" y="371.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.69</text>
+<text x="487.0" y="393.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.77</text>
+<text x="488.5" y="415.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.78</text>
+<text x="490.4" y="437.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.78</text>
+<text x="496.7" y="459.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.80</text>
+<text x="528.6" y="481.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.92</text>
+<text x="537.8" y="503.0" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.95</text>
+<text x="567.4" y="525.0" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.03</text>
+<text x="575.9" y="547.0" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.06</text>
 </svg>

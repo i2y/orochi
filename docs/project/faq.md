@@ -5,8 +5,8 @@
 It depends on the program:
 
 - **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.61 of CPython's time.
-- **Typical pure-Python code:** a little slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.25 of CPython's time.
-- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.46. These modules are Go translations of C, and they are being optimized.
+- **Typical pure-Python code:** a little slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.24 of CPython's time.
+- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.41. These modules are Go translations of C, and they are being optimized.
 - **Start-up:** about the same, 13 ms against 12 ms.
 
 [Performance](../benchmarks.md) has every number and how they were measured.
@@ -17,7 +17,7 @@ No. orochi does not load C extension modules. Packages written in pure Python wo
 
 ## Why does it use more memory than CPython?
 
-An empty process takes about 35 MB, against CPython's 15 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
+An empty process takes about 36 MB, against CPython's 15 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
 
 ## Does orochi have a GIL?
 

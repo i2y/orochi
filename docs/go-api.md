@@ -31,8 +31,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes about 13 ms, and
-  CPython's about 12 ms (medians of 60 interleaved runs, 2026-12-17). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 12.4 ms, and
+  CPython's 11.6 ms (medians of 60 interleaved runs, 2026-12-20). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
   process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for

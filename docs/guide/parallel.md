@@ -41,16 +41,16 @@ wg.Wait()
 
 Each interpreter here runs a CPU-bound loop on its own goroutine, and the work done is counted against one interpreter:
 
-![Throughput against the number of interpreters: 1.91 with two, 3.62 with four, 7.00 with eight; separate processes 1.99, 3.74 and 7.30](../images/parallel-light.svg#only-light)
-![Throughput against the number of interpreters: 1.91 with two, 3.62 with four, 7.00 with eight; separate processes 1.99, 3.74 and 7.30](../images/parallel-dark.svg#only-dark)
+![Throughput against the number of interpreters: 1.94 with two, 3.51 with four, 7.00 with eight; separate processes 1.97, 3.67 and 7.23](../images/parallel-light.svg#only-light)
+![Throughput against the number of interpreters: 1.94 with two, 3.51 with four, 7.00 with eight; separate processes 1.97, 3.67 and 7.23](../images/parallel-dark.svg#only-dark)
 
 | Interpreters | In one process | In separate processes |
 |---:|---:|---:|
-| 2 | 1.91× | 1.99× |
-| 4 | 3.62× | 3.74× |
-| 8 | 7.00× | 7.30× |
+| 2 | 1.94× | 1.97× |
+| 4 | 3.51× | 3.67× |
+| 8 | 7.00× | 7.23× |
 
-Sharing one process costs eight interpreters about 3% against eight separate processes. You keep the convenience of one process: shared Go data and no inter-process communication.
+Sharing one process costs eight interpreters about 4% against eight separate processes. You keep the convenience of one process: shared Go data and no inter-process communication.
 
 ## Tips
 

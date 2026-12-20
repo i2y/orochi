@@ -3,7 +3,7 @@
 usage: python3 -I scripts/benchcharts/charts.py [--parallel SCALE PROCS] OUTDIR [PYPERF_REPORT BENCH_TABLE...] [--compiled TABLE...]
 
 PYPERF_REPORT is the report.md that scripts/pyperfrun writes. Each BENCH_TABLE
-is a table that scripts/benchrunner writes with -out (best of -n 5 runs); a
+is a table that scripts/benchrunner writes with -out (best of -n 9 runs); a
 bench/ program's ratio is orochi's mean time over the tables divided by
 CPython's. The charts go to OUTDIR as bench-{light,dark}.svg and
 pyperformance-{light,dark}.svg.
@@ -172,7 +172,7 @@ def bench_chart(t, data, runs):
                    f"{sum(v < 1 for v in data.values())} of {len(data)} programs are faster than CPython; geometric mean {gm:.2f}. "
                    "The table in the README lists every value.", t)
     out.append(text(24, 32, "bench/: orochi's time ÷ CPython 3.14.6's time", 15, t["ink"], weight=600))
-    out.append(text(24, 52, f"{len(data)} small programs, best of 5 runs each, "
+    out.append(text(24, 52, f"{len(data)} small programs, best of 9 runs each, "
                     + ("one run" if runs == 1 else f"mean of {NUMBERS.get(runs, runs)} runs") + "; log scale, "
                     "left of 1 means orochi is faster", 12, t["ink2"]))
     out += legend([("bar", t["faster"], "orochi faster"), ("bar", t["slower"], "orochi slower")], 24, 76, t)
