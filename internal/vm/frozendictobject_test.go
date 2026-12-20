@@ -1,54 +1,14 @@
 package vm
 
 import (
-	"bytes"
-	"errors"
 	"os"
-	"os/exec"
 	"testing"
-
-	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // The differential tests of frozendictobject.go run whole programs in
 // orochi and in CPython 3.15 (cpytest.Path315) and compare their standard
 // output, standard error and exit status, as programs_test.go does against
 // CPython 3.14.
-
-// runCPython315Full is runCPythonFull with the CPython 3.15 interpreter.
-func runCPython315Full(t testing.TB, src string) (string, string, int) {
-	t.Helper()
-	cmd := exec.Command(cpytest.Path315(t), "-P", "-s", "-B", "-c", src)
-	cmd.Env = cpytest.Env()
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	status := 0
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("python3.15: %v", err)
-		}
-		status = exitErr.ExitCode()
-	}
-	return stdout.String(), stderr.String(), status
-}
-
-// checkSameAsCPython315 is checkSameAsCPython against CPython 3.15.
-func checkSameAsCPython315(t *testing.T, src string) {
-	t.Helper()
-	wantOut, wantErr, wantStatus := runCPython315Full(t, src)
-	gotOut, gotErr, gotStatus := runOrochi(src)
-	if gotStatus != wantStatus {
-		t.Errorf("exit status %d, want %d\nsource:\n%s", gotStatus, wantStatus, src)
-	}
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s\nsource:\n%s", lineDiff(gotOut, wantOut), src)
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s\nsource:\n%s", lineDiff(gotErr, wantErr), src)
-	}
-}
 
 // frozendictDiff315 runs each program of programs in both interpreters,
 // each in a separate run numbered by its name.

@@ -19,6 +19,11 @@ func _PyLexer_remember_fstring_buffers(tok *State) {
 		} else {
 			mode.MultiLineStartOffset = mode.MultiLineStart - tok.BufPos
 		}
+		if mode.LastExprStart == -1 {
+			mode.LastExprStartOffset = -1
+		} else {
+			mode.LastExprStartOffset = mode.LastExprStart - tok.BufPos
+		}
 	}
 }
 
@@ -35,6 +40,11 @@ func _PyLexer_restore_fstring_buffers(tok *State) {
 			mode.MultiLineStart = -1
 		} else {
 			mode.MultiLineStart = tok.BufPos + mode.MultiLineStartOffset
+		}
+		if mode.LastExprStartOffset < 0 {
+			mode.LastExprStart = -1
+		} else {
+			mode.LastExprStart = tok.BufPos + mode.LastExprStartOffset
 		}
 	}
 }

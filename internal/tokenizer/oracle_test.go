@@ -37,9 +37,7 @@ type oracleResult struct {
 	Encoding    string       `json:"encoding"`
 }
 
-func runOracle(t *testing.T, requests []map[string]string, extra bool) []oracleResult {
-	t.Helper()
-	py := oraclePython(t)
+func runOraclePython(py string, requests []map[string]string, extra bool) ([]oracleResult, error) {
 	args := []string{"-I", "-B", "testdata/tokenize_ref.py"}
 	if extra {
 		args = append(args, "--extra")
@@ -49,7 +47,7 @@ func runOracle(t *testing.T, requests []map[string]string, extra bool) []oracleR
 	for _, req := range requests {
 		b, err := json.Marshal(req)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		input.Write(b)
 		input.WriteByte('\n')
@@ -57,19 +55,36 @@ func runOracle(t *testing.T, requests []map[string]string, extra bool) []oracleR
 	cmd.Stdin = &input
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("oracle failed: %v", err)
+		return nil, err
 	}
 	lines := bytes.Split(bytes.TrimRight(out, "\n"), []byte("\n"))
 	if len(lines) != len(requests) {
-		t.Fatalf("oracle returned %d lines for %d requests", len(lines), len(requests))
+		return nil, fmt.Errorf("oracle returned %d lines for %d requests", len(lines), len(requests))
 	}
 	results := make([]oracleResult, len(lines))
 	for i, line := range lines {
 		if err := json.Unmarshal(line, &results[i]); err != nil {
-			t.Fatalf("bad oracle JSON on line %d: %v", i, err)
+			return nil, fmt.Errorf("bad oracle JSON on line %d: %v", i, err)
 		}
 	}
+	return results, nil
+}
+
+func runOracle(t *testing.T, requests []map[string]string, extra bool) []oracleResult {
+	t.Helper()
+	results, err := runOraclePython(oraclePython(t), requests, extra)
+	if err != nil {
+		t.Fatalf("oracle failed: %v", err)
+	}
 	return results
+}
+
+func runOracle315(requests []map[string]string, extra bool) ([]oracleResult, error) {
+	py, ok := cpytest.Lookup315()
+	if !ok {
+		return nil, fmt.Errorf("no CPython 3.15 reference")
+	}
+	return runOraclePython(py, requests, extra)
 }
 
 func stringIOReadline(text string) ReadlineFunc {
@@ -169,16 +184,31 @@ func mustJSONRoundTrip(b []byte) []byte {
 	return out
 }
 
-func compareOracle(t *testing.T, label, text string, ref oracleResult, extra bool) (matched bool, tokens int) {
+func oracleComparison(t *testing.T, text string, ref oracleResult, extra bool) (gotJSON, wantJSON string, matched bool) {
 	t.Helper()
 	got := goIterResult(text, extra)
-	gotJSON := canonicalJSON(t, got)
-	wantJSON := oracleTokenErrorJSON(ref)
-	if gotJSON != wantJSON {
+	gotJSON = canonicalJSON(t, got)
+	wantJSON = oracleTokenErrorJSON(ref)
+	return gotJSON, wantJSON, gotJSON == wantJSON
+}
+
+func compareOracle(t *testing.T, label, text string, ref oracleResult, extra bool) (matched bool, tokens int) {
+	t.Helper()
+	gotJSON, wantJSON, matched := oracleComparison(t, text, ref, extra)
+	if !matched {
 		t.Errorf("%s (extra=%v) mismatch\noracle: %.2000s\ngo:     %.2000s", label, extra, wantJSON, gotJSON)
 		return false, len(ref.Tokens)
 	}
 	return true, len(ref.Tokens)
+}
+
+type oracleMismatch struct {
+	index         int
+	label         string
+	request       map[string]string
+	gotJSON       string
+	wantJSON      string
+	oracle315JSON string
 }
 
 func decodeNativeForCorpus(encoding string, data []byte) (string, bool) {
@@ -285,8 +315,36 @@ func TestErrors(t *testing.T) {
 	}
 	for _, extra := range []bool{false, true} {
 		refs := runOracle(t, requests, extra)
+		var mismatches []oracleMismatch
 		for i, ref := range refs {
-			compareOracle(t, fmt.Sprintf("case %d %q", i, cases[i]), cases[i], ref, extra)
+			label := fmt.Sprintf("case %d %q", i, cases[i])
+			gotJSON, wantJSON, matched := oracleComparison(t, cases[i], ref, extra)
+			if !matched {
+				mismatches = append(mismatches, oracleMismatch{
+					index: i, label: label, request: requests[i], gotJSON: gotJSON, wantJSON: wantJSON,
+				})
+			}
+		}
+		if len(mismatches) == 0 {
+			continue
+		}
+		fallbackReqs := make([]map[string]string, len(mismatches))
+		for i, m := range mismatches {
+			fallbackReqs[i] = m.request
+		}
+		refs315, err315 := runOracle315(fallbackReqs, extra)
+		for i, m := range mismatches {
+			if err315 == nil {
+				m.oracle315JSON = oracleTokenErrorJSON(refs315[i])
+				if m.gotJSON == m.oracle315JSON {
+					continue
+				}
+			}
+			if m.oracle315JSON != "" {
+				t.Errorf("%s (extra=%v) mismatch\noracle 3.14: %.2000s\noracle 3.15: %.2000s\ngo:          %.2000s", m.label, extra, m.wantJSON, m.oracle315JSON, m.gotJSON)
+			} else {
+				t.Errorf("%s (extra=%v) mismatch\noracle: %.2000s\ngo:     %.2000s", m.label, extra, m.wantJSON, m.gotJSON)
+			}
 		}
 	}
 }

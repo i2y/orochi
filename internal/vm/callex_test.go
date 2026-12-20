@@ -289,7 +289,7 @@ show('only star args', lambda: print(*[1, 2, 3], sep='-', end='!\n'))
 // TestCallFunctionExPythonFramesSameAsCPython. They compare with CPython
 // 3.14: CPython 3.15.3 does not raise RecursionError for recursion through
 // CALL_FUNCTION_EX and the reference interpreter dies of it, and orochi's
-// recursion accounting is 3.14's until the lane of the eval loop lands.
+// recursion accounting is still 3.14's.
 func TestCallFunctionExRecursionSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import sys

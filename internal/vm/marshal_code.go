@@ -1833,7 +1833,8 @@ func (v *marshalVerifier) precheck() error {
 			count = 4
 			ok = reg(b + 1)
 		case bytecode.OpImportName:
-			ok = reg(c + 1)
+			maxFlags = 2
+			ok = reg(c+1) && in.Flags <= 2
 		case bytecode.OpMatchClass:
 			ok = c >= 0 && run(b, 3)
 		}

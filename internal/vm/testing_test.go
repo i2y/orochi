@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -76,7 +77,8 @@ func newInitializedThreadState(t testing.TB) *ThreadState {
 }
 
 // testStdlibDir is the absolute path of the Python 3.14 standard
-// library's source tree, which the start-up tests put on PYTHONPATH.
+// library's source tree that the start-up tests put on PYTHONPATH:
+// stdlib/lib, the sources of the library that orochi embeds.
 var testStdlibDir string
 
 // makeTestPythonhome makes the layout of an installed Python whose
@@ -103,11 +105,11 @@ func makeTestPythonhome(root, lib, platlibdir string) error {
 	return nil
 }
 
-// testLibDir returns the standard library's source tree for the tests:
-// third_party/cpython-src/Lib, the CPython 3.14 tree of a checkout of
-// main. On the branch that moves orochi to 3.15, where that tree is
-// 3.15's, $OROCHI_CPYTHON314_LIB gives the Lib of a 3.14 tree instead,
-// until the standard library is switched.
+// testLibDir returns CPython's Lib for the tests that read its files,
+// such as the data of Lib/test: third_party/cpython-src/Lib, the CPython
+// 3.14 tree of a checkout of main. On the branch that moves orochi to
+// 3.15, where that tree is 3.15's, $OROCHI_CPYTHON314_LIB gives the Lib
+// of a 3.14 tree instead, until the standard library is switched.
 func testLibDir() string {
 	if lib := os.Getenv("OROCHI_CPYTHON314_LIB"); lib != "" {
 		return lib
@@ -123,13 +125,27 @@ func testLibDir() string {
 	return lib
 }
 
+// testEmbeddedLibDir returns stdlib/lib, the sources of the standard
+// library that orochi embeds, with which the tests start interpreters.
+func testEmbeddedLibDir() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	lib, err := filepath.Abs(filepath.Join(wd, "..", "..", "stdlib", "lib"))
+	if err != nil {
+		return ""
+	}
+	return lib
+}
+
 // setupTestPythonhome makes the layout of an installed Python whose
 // standard library is testStdlibDir. It points the getpath build
 // constants at the layout, as -ldflags -X would for an installed orochi,
 // so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
 // find the standard library. It returns the layout's root.
 func setupTestPythonhome() string {
-	lib := testLibDir()
+	lib := testEmbeddedLibDir()
 	if lib == "" {
 		return ""
 	}
@@ -221,6 +237,76 @@ func mustOK(t testing.TB, ts *ThreadState, v Value) Value {
 		t.Fatalf("unexpected exception: %s", formatExceptionForPanic(ts))
 	}
 	return v
+}
+
+// tryCPython315 runs src with the CPython 3.15 reference when it is
+// configured, as runCPython runs src with CPython 3.14. It reports whether
+// the reference exists.
+func tryCPython315(t testing.TB, src string) (string, bool) {
+	t.Helper()
+	python, ok := cpytest.Lookup315()
+	if !ok {
+		return "", false
+	}
+	cmd := exec.Command(python, "-P", "-s", "-B", "-c", src)
+	cmd.Env = cpytest.Env()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("CPython 3.15: %v", err)
+	}
+	return string(out), true
+}
+
+// tryCPython315Full runs src as runCPythonFull runs it, but with the
+// configured CPython 3.15 reference, and reports whether the reference
+// exists.
+func tryCPython315Full(t testing.TB, src string) (string, string, int, bool) {
+	t.Helper()
+	python, ok := cpytest.Lookup315()
+	if !ok {
+		return "", "", 0, false
+	}
+	cmd := exec.Command(python, "-P", "-s", "-B", "-c", src)
+	cmd.Env = cpytest.Env()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	status := 0
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("CPython 3.15: %v", err)
+		}
+		status = exitErr.ExitCode()
+	}
+	return stdout.String(), stderr.String(), status, true
+}
+
+// matches315Reference reports whether the outputs of src are exactly those
+// of the configured CPython 3.15 reference. During the port, behavior that
+// changed intentionally in 3.15 fails a check's comparison with the 3.14
+// oracle; the check accepts the output when it matches the reference
+// instead, so that the check still fails for output that matches neither.
+// Then it logs how the output differs from the reference's as well.
+func matches315Reference(t testing.TB, src, gotOut, gotErr string, gotStatus int) bool {
+	t.Helper()
+	refOut, refErr, refStatus, ok := tryCPython315Full(t, src)
+	if !ok {
+		return false
+	}
+	if gotOut == refOut && gotErr == refErr && gotStatus == refStatus {
+		return true
+	}
+	if gotStatus != refStatus {
+		t.Logf("against CPython 3.15: exit status %d, want %d", gotStatus, refStatus)
+	}
+	if gotOut != refOut {
+		t.Logf("against CPython 3.15: stdout differs:\n%s", lineDiff(gotOut, refOut))
+	}
+	if gotErr != refErr {
+		t.Logf("against CPython 3.15: stderr differs:\n%s", lineDiff(gotErr, refErr))
+	}
+	return false
 }
 
 // reprOf returns repr(v) as a Go string.

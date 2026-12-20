@@ -229,6 +229,7 @@ type compiler struct {
 	interactive    bool
 	src            []byte
 	warn           pyerr.WarnExplicitFunc
+	module         any
 	u              *compilerUnit
 	stack          []*compilerUnit
 	disableWarning int
@@ -269,7 +270,7 @@ func (c *compiler) warnAt(loc location, format string, args ...any) *pyerr.Excep
 		return c.err
 	}
 	msg := fmt.Sprintf(format, args...)
-	if ex := c.warn("SyntaxWarning", msg, c.filename, loc.Lineno); ex != nil {
+	if ex := c.warn("SyntaxWarning", msg, c.filename, loc.Lineno, c.module); ex != nil {
 		if ex.Type == "SyntaxWarning" {
 			/* Replace the SyntaxWarning exception with a SyntaxError
 			   to get a more accurate error report */
@@ -394,7 +395,7 @@ func (c *compiler) setQualname() {
 	}
 	parent := c.stack[len(c.stack)-1]
 	if parent.scopeType == COMPILE_SCOPE_ANNOTATIONS {
-		if len(c.stack) == 1 {
+		if len(c.stack) == 2 {
 			u.metadata.qualname = u.metadata.name
 			return
 		}
@@ -415,6 +416,9 @@ func (c *compiler) setQualname() {
 		} else if parent.scopeType != COMPILE_SCOPE_MODULE && parent.metadata.qualname != "" {
 			base = parent.metadata.qualname + "."
 		}
+	}
+	if u.ste.SteFunctionName != "" {
+		base += u.ste.SteFunctionName + "."
 	}
 	u.metadata.qualname = base + u.metadata.name
 }
@@ -997,6 +1001,14 @@ func (c *compiler) optimizeAndAssemble(addNone bool) (*bytecode.Code, *pyerr.Exc
 // SyntaxErrors (may be nil).
 func Compile(mod ast.ModTy, filename string, mode string, flags *int, optimize int, src []byte,
 	warn pyerr.WarnExplicitFunc) (*bytecode.Code, *pyerr.Exception) {
+	return CompileWithModule(mod, filename, mode, flags, optimize, src, warn, nil)
+}
+
+// CompileWithModule is Compile with the module object that warning
+// attribution receives (CPython 3.15's _PyAST_Compile module parameter).
+// The object is opaque to this package.
+func CompileWithModule(mod ast.ModTy, filename string, mode string, flags *int, optimize int, src []byte,
+	warn pyerr.WarnExplicitFunc, module any) (*bytecode.Code, *pyerr.Exception) {
 	future, ex := symtable.PyFutureFromAST(mod, filename, src)
 	if ex != nil {
 		return nil, ex
@@ -1013,14 +1025,14 @@ func Compile(mod ast.ModTy, filename string, mode string, flags *int, optimize i
 	if optimize == -1 {
 		optimize = 0
 	}
-	if ex := preprocess(mod, filename, optimize, merged, src, warn); ex != nil {
+	if ex := preprocess(mod, filename, optimize, merged, src, warn, module); ex != nil {
 		return nil, ex
 	}
 	st, ex := symtable.PySymtableBuild(mod, filename, future, src)
 	if ex != nil {
 		return nil, ex
 	}
-	c := &compiler{filename: filename, st: st, future: future, flags: merged, optimize: optimize, src: src, warn: warn}
+	c := &compiler{filename: filename, st: st, future: future, flags: merged, optimize: optimize, src: src, warn: warn, module: module}
 	if !c.enterScope("<module>", COMPILE_SCOPE_MODULE, mod, 1, "", 0, 0, 0) {
 		return nil, c.err
 	}

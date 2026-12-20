@@ -332,7 +332,7 @@ func tok_underflow_interactive(tok *State) int {
 		tok.Done = E_INTR
 	} else if len(newtok) == 0 {
 		tok.Done = E_EOF
-	} else if tok.Start != -1 {
+	} else if tok.Start != -1 || INSIDE_FSTRING(tok) {
 		curMultiLineStart := tok.MultiLineStart - tok.BufPos
 		_PyLexer_remember_fstring_buffers(tok)
 		size := len(newtok)
@@ -368,9 +368,6 @@ func tok_underflow_interactive(tok *State) int {
 		return 0
 	}
 
-	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
-		return 0
-	}
 	return 1
 }
 
@@ -415,10 +412,6 @@ func tok_underflow_file(tok *State) int {
 		tok.Inp++
 		tok.Buf[tok.Inp] = 0
 		tok.ImplicitNewline = 1
-	}
-
-	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
-		return 0
 	}
 
 	ADVANCE_LINENO(tok)

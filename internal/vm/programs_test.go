@@ -43,6 +43,16 @@ func TestPrograms(t *testing.T) {
 				}
 				return
 			}
+			if !same {
+				// Behavior that changed intentionally in 3.15 matches the
+				// reference instead of the oracle while the tree is ported.
+				if ref, ok := cpytest.Lookup315(); ok {
+					refOut, refErr, refStatus := runProgramCPython(t, ref, file)
+					if gotOut == refOut && gotErr == refErr && gotStatus == refStatus {
+						return
+					}
+				}
+			}
 			if gotStatus != wantStatus {
 				t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 			}
@@ -1089,10 +1099,18 @@ func runCPythonFull(t testing.TB, src string) (string, string, int) {
 
 // checkSameAsCPython runs src with orochi and with CPython and fails the
 // test when their standard output, standard error or exit status differ.
+// While the tree is ported to 3.15, output that matches the configured
+// 3.15 reference exactly is as good as the 3.14 oracle's.
 func checkSameAsCPython(t *testing.T, src string) {
 	t.Helper()
 	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
 	gotOut, gotErr, gotStatus := runOrochi(src)
+	if gotStatus == wantStatus && gotOut == wantOut && gotErr == wantErr {
+		return
+	}
+	if matches315Reference(t, src, gotOut, gotErr, gotStatus) {
+		return
+	}
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 	}
@@ -1101,6 +1119,41 @@ func checkSameAsCPython(t *testing.T, src string) {
 	}
 	if gotErr != wantErr {
 		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+	}
+}
+
+// runCPython315Full is runCPythonFull with the CPython 3.15 interpreter.
+func runCPython315Full(t testing.TB, src string) (string, string, int) {
+	t.Helper()
+	cmd := exec.Command(cpytest.Path315(t), "-P", "-s", "-B", "-c", src)
+	cmd.Env = cpytest.Env()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	status := 0
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("python3.15: %v", err)
+		}
+		status = exitErr.ExitCode()
+	}
+	return stdout.String(), stderr.String(), status
+}
+
+// checkSameAsCPython315 is checkSameAsCPython against CPython 3.15.
+func checkSameAsCPython315(t *testing.T, src string) {
+	t.Helper()
+	wantOut, wantErr, wantStatus := runCPython315Full(t, src)
+	gotOut, gotErr, gotStatus := runOrochi(src)
+	if gotStatus != wantStatus {
+		t.Errorf("exit status %d, want %d\nsource:\n%s", gotStatus, wantStatus, src)
+	}
+	if gotOut != wantOut {
+		t.Errorf("stdout differs:\n%s\nsource:\n%s", lineDiff(gotOut, wantOut), src)
+	}
+	if gotErr != wantErr {
+		t.Errorf("stderr differs:\n%s\nsource:\n%s", lineDiff(gotErr, wantErr), src)
 	}
 }
 

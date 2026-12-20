@@ -15,7 +15,11 @@
 
 package vm
 
-import "strconv"
+import (
+	"runtime"
+	"strconv"
+	"strings"
+)
 
 // warnings_MODULE_NAME is MODULE_NAME.
 const warnings_MODULE_NAME = "_warnings"
@@ -163,8 +167,10 @@ func _PyWarnings_InitState(ts *ThreadState) int {
 /*************************************************************************/
 
 // check_matched reports whether the message or module part obj of a filter
-// matches arg: 1 or 0, or -1 with an exception set.
-func check_matched(ts *ThreadState, interp *Interpreter, obj, arg Value) int {
+// matches arg: 1 or 0, or -1 with an exception set. In a module filter,
+// arg2 is the file name to which a regex applies when the warning has no
+// module object (CPython 3.15's arg2).
+func check_matched(ts *ThreadState, interp *Interpreter, obj, arg, arg2 Value) int {
 	var result Value
 	var rc int
 
@@ -175,6 +181,9 @@ func check_matched(ts *ThreadState, interp *Interpreter, obj, arg Value) int {
 
 	/* An internal plain text default filter must match exactly */
 	if PyUnicode_CheckExact(obj) {
+		if arg.IsNULL() {
+			return 0
+		}
 		cmp_result := PyUnicode_Compare(ts, obj, arg)
 		if cmp_result == -1 && PyErr_Occurred(ts) != nil {
 			return -1
@@ -183,13 +192,100 @@ func check_matched(ts *ThreadState, interp *Interpreter, obj, arg Value) int {
 	}
 
 	/* Otherwise assume a regex filter and call its match() method */
-	result = PyObject_CallMethodOneArg(ts, obj, _Py_ID.match.value(), arg)
+	if !arg.IsNULL() {
+		result = PyObject_CallMethodOneArg(ts, obj, _Py_ID.match.value(), arg)
+	} else {
+		return warningsMatchFilename(ts, obj, arg2)
+	}
 	if result.IsNULL() {
 		return -1
 	}
 
 	rc = PyObject_IsTrue(ts, result)
 	return rc
+}
+
+// warningsCallMatch calls pattern.match(text), or pattern.match(text, pos)
+// with pos. It returns the truth value of the result, or -1 with an
+// exception set.
+func warningsCallMatch(ts *ThreadState, pattern Value, text string, pos ...int) int {
+	args := []Value{PyUnicode_FromString(text)}
+	if len(pos) != 0 {
+		args = append(args, MakeInt(int64(pos[0])))
+	}
+	result := PyObject_CallMethodObjArgs(ts, pattern, _Py_ID.match.value(), args...)
+	if result.IsNULL() {
+		return -1
+	}
+	return PyObject_IsTrue(ts, result)
+}
+
+func warningsDropRunes(s string, n int) string {
+	r := []rune(s)
+	return string(r[:len(r)-n])
+}
+
+// warningsMatchFilename is _py_warnings._match_filename of CPython 3.15.
+// orochi still embeds the 3.14 standard library, which does not have
+// that helper, so the C implementation's import of it is translated to
+// this direct implementation until the library is switched.
+func warningsMatchFilename(ts *ThreadState, pattern, filenameValue Value) int {
+	filename := asStr(filenameValue).goString()
+	if filename == "" {
+		return warningsCallMatch(ts, pattern, "<unknown>")
+	}
+	if strings.HasPrefix(filename, "<") && strings.HasSuffix(filename, ">") {
+		return warningsCallMatch(ts, pattern, filename)
+	}
+
+	windows := runtime.GOOS == "windows"
+	isPy := strings.HasSuffix(filename, ".py")
+	if windows {
+		isPy = len(filename) >= 3 && strings.EqualFold(filename[len(filename)-3:], ".py")
+	}
+	if isPy {
+		filename = warningsDropRunes(filename, 3)
+	}
+	if rc := warningsCallMatch(ts, pattern, filename); rc != 0 {
+		return rc
+	}
+	if windows {
+		r := []rune(filename)
+		if !isPy && len(r) >= 4 && strings.EqualFold(string(r[len(r)-4:]), ".pyw") {
+			filename = warningsDropRunes(filename, 4)
+			isPy = true
+			r = []rune(filename)
+		}
+		if isPy && len(r) >= 9 {
+			suffix := strings.ToLower(string(r[len(r)-9:]))
+			if suffix == `\__init__` || suffix == "/__init__" {
+				filename = warningsDropRunes(filename, 9)
+			}
+		}
+		filename = strings.ReplaceAll(filename, `\`, "/")
+	} else if isPy && strings.HasSuffix(filename, "/__init__") {
+		filename = warningsDropRunes(filename, 9)
+	}
+	filename = strings.ReplaceAll(filename, "/", ".")
+
+	runes := []rune(filename)
+	i := 0
+	for {
+		if rc := warningsCallMatch(ts, pattern, filename, i); rc != 0 {
+			return rc
+		}
+		next := -1
+		for j := i; j < len(runes); j++ {
+			if runes[j] == '.' {
+				next = j
+				break
+			}
+		}
+		if next < 0 {
+			return 0
+		}
+		i = next + 1
+	}
 }
 
 // GET_WARNINGS_ATTR is get_warnings_attr of the attribute named ATTR.
@@ -404,7 +500,7 @@ func get_default_action(ts *ThreadState, interp *Interpreter) Value {
  * then 'matched_action' is NULL.  */
 func filter_search(ts *ThreadState, interp *Interpreter, category,
 	text Value, lineno int,
-	module Value, list_name string, filters Value,
+	module, filename Value, list_name string, filters Value,
 	item, matched_action *Value) bool {
 	result := true
 	*matched_action = NULL
@@ -440,13 +536,13 @@ func filter_search(ts *ThreadState, interp *Interpreter, category,
 			break
 		}
 
-		good_msg = check_matched(ts, interp, msg, text)
+		good_msg = check_matched(ts, interp, msg, text, NULL)
 		if good_msg == -1 {
 			result = false
 			break
 		}
 
-		good_mod = check_matched(ts, interp, mod, module)
+		good_mod = check_matched(ts, interp, mod, module, filename)
 		if good_mod == -1 {
 			result = false
 			break
@@ -477,7 +573,7 @@ func filter_search(ts *ThreadState, interp *Interpreter, category,
 /* The item is a new reference. */
 func get_filter(ts *ThreadState, interp *Interpreter, category,
 	text Value, lineno int,
-	module Value, item *Value) Value {
+	module, filename Value, item *Value) Value {
 	/* check _warning_context _filters list */
 	context_filters := get_warnings_context_filters(ts, interp)
 	if context_filters.IsNULL() {
@@ -488,7 +584,7 @@ func get_filter(ts *ThreadState, interp *Interpreter, category,
 		use_global_filters = true
 	} else {
 		var context_action Value
-		if !filter_search(ts, interp, category, text, lineno, module, "_warnings_context _filters",
+		if !filter_search(ts, interp, category, text, lineno, module, filename, "_warnings_context _filters",
 			context_filters, item, &context_action) {
 			return NULL
 		}
@@ -505,7 +601,7 @@ func get_filter(ts *ThreadState, interp *Interpreter, category,
 		if filters.IsNULL() {
 			return NULL
 		}
-		if !filter_search(ts, interp, category, text, lineno, module, "filters",
+		if !filter_search(ts, interp, category, text, lineno, module, filename, "filters",
 			filters, item, &action) {
 			return NULL
 		}
@@ -567,40 +663,6 @@ func already_warned(ts *ThreadState, interp *Interpreter, registry, key Value,
 		return PyDict_SetItem(ts, registry, key, Py_True)
 	}
 	return 0
-}
-
-/* New reference. */
-func normalize_module(ts *ThreadState, filename Value) Value {
-	var module Value
-	var kind int
-	var data string
-	var length int
-
-	// orochi: PyUnicode_GetLength(filename), which raises TypeError for a
-	// filename that is not a str.
-	if !PyUnicode_Check(filename) {
-		PyErr_BadArgument(ts)
-		return NULL
-	}
-	length = PyUnicode_GET_LENGTH(asStr(filename))
-
-	if length == 0 {
-		return PyUnicode_FromString("<unknown>")
-	}
-
-	kind = PyUnicode_KIND(asStr(filename))
-	data = asStr(filename).data
-
-	/* if filename.endswith(".py"): */
-	if length >= 3 &&
-		PyUnicode_READ(kind, data, length-3) == '.' &&
-		PyUnicode_READ(kind, data, length-2) == 'p' &&
-		PyUnicode_READ(kind, data, length-1) == 'y' {
-		module = PyUnicode_Substring(asStr(filename), 0, length-3).value()
-	} else {
-		module = filename
-	}
-	return module
 }
 
 // update_registry records (text, category), or (text, category, 0) with
@@ -696,11 +758,32 @@ error:
 // call_show_warning shows the warning with warnings._showwarnmsg, or with
 // show_warning when the warnings module cannot be imported. It returns 0,
 // or -1 with an exception set.
+// isEmbeddedWarningMessage reports whether cls is the WarningMessage class
+// of the embedded 3.14 _py_warnings module. That class predates the module
+// argument that CPython 3.15 passes; see call_show_warning.
+func isEmbeddedWarningMessage(ts *ThreadState, cls Value) bool {
+	if !PyType_Check(cls) {
+		return false
+	}
+	module := PyType_GetModuleName(ts, asType(cls))
+	if module.IsNULL() || !PyUnicode_EqualToUTF8(module, "_py_warnings") {
+		return false
+	}
+	qualname := PyObject_GetAttr(ts, cls, _Py_ID.__qualname__.value())
+	if qualname.IsNULL() {
+		PyErr_Clear(ts)
+		return false
+	}
+	return PyUnicode_EqualToUTF8(qualname, "WarningMessage")
+}
+
 func call_show_warning(ts *ThreadState, category,
 	text, message,
 	filename Value, lineno int, lineno_obj,
-	sourceline, source Value) int {
-	var show_fn, msg, res, warnmsg_cls Value
+	sourceline, source, module Value) int {
+	var show_fn, msg, res, warnmsg_cls, moduleAttr, line, sourceArg Value
+	var args []Value
+	var embedded bool
 	interp := ts.interp
 
 	/* The Python implementation is able to log the traceback where the source
@@ -729,17 +812,39 @@ func call_show_warning(ts *ThreadState, category,
 		goto error
 	}
 
-	// orochi: C's argument list ends at its first NULL, so without a
-	// source WarningMessage gets six arguments.
-	if source.IsNULL() {
-		msg = PyObject_CallFunctionObjArgs(ts, warnmsg_cls, message, category,
-			filename, lineno_obj, Py_None, Py_None)
-	} else {
-		msg = PyObject_CallFunctionObjArgs(ts, warnmsg_cls, message, category,
-			filename, lineno_obj, Py_None, Py_None, source)
+	line = sourceline
+	if line.IsNULL() {
+		line = Py_None
 	}
+	sourceArg = source
+	if sourceArg.IsNULL() {
+		sourceArg = Py_None
+	}
+	args = []Value{message, category, filename, lineno_obj, Py_None, line, sourceArg}
+
+	// CPython 3.15's WarningMessage gets module as its eighth argument
+	// when there is one. orochi still embeds the 3.14 standard library,
+	// whose WarningMessage accepts no such argument; for exactly that
+	// class orochi omits it and sets the attribute after the constructor
+	// instead. Replacement WarningMessage callables get CPython 3.15's
+	// argument list.
+	embedded = isEmbeddedWarningMessage(ts, warnmsg_cls)
+	if !module.IsNULL() && !embedded {
+		args = append(args, module)
+	}
+	msg = PyObject_CallFunctionObjArgs(ts, warnmsg_cls, args...)
 	if msg.IsNULL() {
 		goto error
+	}
+
+	if embedded {
+		moduleAttr = module
+		if moduleAttr.IsNULL() {
+			moduleAttr = Py_None
+		}
+		if PyObject_SetAttr(ts, msg, _Py_ID.module.value(), moduleAttr) < 0 {
+			goto error
+		}
 	}
 
 	res = PyObject_CallOneArg(ts, show_fn, msg)
@@ -782,14 +887,6 @@ func warn_explicit(ts *ThreadState, category, message,
 		return NULL
 	}
 
-	/* Normalize module. */
-	if module.IsNULL() {
-		module = normalize_module(ts, filename)
-		if module.IsNULL() {
-			return NULL
-		}
-	}
-
 	/* Normalize message. */
 	rc = PyObject_IsInstance(ts, message, typeValue(PyExc_Warning))
 	if rc == -1 {
@@ -828,7 +925,7 @@ func warn_explicit(ts *ThreadState, category, message,
 		/* Else this warning hasn't been generated before. */
 	}
 
-	action = get_filter(ts, interp, category, text, lineno, module, &item)
+	action = get_filter(ts, interp, category, text, lineno, module, filename, &item)
 	if action.IsNULL() {
 		goto cleanup
 	}
@@ -887,7 +984,7 @@ func warn_explicit(ts *ThreadState, category, message,
 	}
 	if rc == 0 {
 		if call_show_warning(ts, category, text, message, filename,
-			lineno, lineno_obj, sourceline, source) < 0 {
+			lineno, lineno_obj, sourceline, source, module) < 0 {
 			goto cleanup
 		}
 	} else { /* if (rc == -1) */

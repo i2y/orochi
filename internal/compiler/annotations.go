@@ -278,13 +278,13 @@ func (c *compiler) codegenAnnotationsInScope(loc location, args ast.ArgumentsTy,
 		return nil
 	}
 	if args != nil {
-		// CPython's order is args, posonlyargs, vararg, kwonlyargs, kwarg, return.
-		for _, a := range args.Args {
+		// CPython 3.15's order is posonlyargs, args, vararg, kwonlyargs, kwarg, return.
+		for _, a := range args.Posonlyargs {
 			if ex := one(a.Arg, a.Annotation); ex != nil {
 				return 0, ex
 			}
 		}
-		for _, a := range args.Posonlyargs {
+		for _, a := range args.Args {
 			if ex := one(a.Arg, a.Annotation); ex != nil {
 				return 0, ex
 			}

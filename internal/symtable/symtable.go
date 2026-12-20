@@ -38,7 +38,7 @@ const (
 	EXPR_NOT_ALLOWED_IN_TYPE_PARAMETERS = "%s cannot be used within the definition of a generic"
 
 	DUPLICATE_TYPE_PARAM = "duplicate type parameter '%s'"
-	DUPLICATE_ARGUMENT   = "duplicate argument '%s' in function definition"
+	DUPLICATE_PARAMETER  = "duplicate parameter '%s' in function definition"
 
 	ASYNC_WITH_OUTSIDE_ASYNC_FUNC = "'async with' outside async function"
 	ASYNC_FOR_OUTSIDE_ASYNC_FUNC  = "'async for' outside async function"
@@ -299,7 +299,7 @@ func analyze_name(ste *PySTEntryObject, scopes *orderedMap[int64], name string, 
 	// If we were passed classEntry and the bound name is in that set, then the
 	// name is potentially bound both by the immediately enclosing class
 	// namespace and by an outer function namespace.
-	if classEntry != nil {
+	if classEntry != nil && name != "__classdict__" {
 		classFlags := _PyST_GetSymbol(classEntry, name)
 		if classFlags&DEF_GLOBAL != 0 {
 			setScope(scopes, name, GLOBAL_EXPLICIT)
@@ -375,6 +375,12 @@ func inline_comprehension(ste, comp *PySTEntryObject, scopes *orderedMap[int64],
 			scopes.Set(k, scope)
 		} else {
 			flags := existing
+			// Propagate uses of enclosing bindings, but not class locals,
+			// which are not visible to comprehensions.
+			if scope == FREE && ste.SteType != ClassBlock && compFlags&USE != 0 && flags&USE == 0 {
+				flags |= USE
+				ste.SteSymbols.Set(k, flags)
+			}
 			if flags&DEF_BOUND != 0 && ste.SteType != ClassBlock {
 				// free vars in comprehension that are locals in outer scope can
 				// now simply be locals, unless they are free in comp children,
@@ -657,17 +663,21 @@ func symtable_enter_existing_block(st *Symtable, ste *PySTEntryObject, addToChil
 
 func symtable_enter_block(st *Symtable, name string, block PyBlockTy, key any, loc PySourceLocation) bool {
 	ste := ste_new(st, name, block, key, loc)
-	result := symtable_enter_existing_block(st, ste, true)
+	if !symtable_enter_existing_block(st, ste, true) {
+		return false
+	}
 	if block == AnnotationBlock || block == TypeVariableBlock || block == TypeAliasBlock {
 		// We need to insert code that reads this "parameter" to the function.
 		if !symtable_add_def(st, ".format", DEF_PARAM, loc) {
+			symtable_exit_block(st)
 			return false
 		}
 		if !symtable_add_def(st, ".format", USE, loc) {
+			symtable_exit_block(st)
 			return false
 		}
 	}
-	return result
+	return true
 }
 
 func symtable_lookup_entry(st *Symtable, ste *PySTEntryObject, name string) int64 {
@@ -687,7 +697,7 @@ func symtable_add_def_helper(st *Symtable, name string, flag int, ste *PySTEntry
 		val = old
 		if flag&DEF_PARAM != 0 && val&DEF_PARAM != 0 {
 			/* Is it better to use 'mangled' or 'name' here? */
-			return st.raiseSyntax(fmt.Sprintf(DUPLICATE_ARGUMENT, name), loc)
+			return st.raiseSyntax(fmt.Sprintf(DUPLICATE_PARAMETER, name), loc)
 		}
 		if flag&DEF_TYPE_PARAM != 0 && val&DEF_TYPE_PARAM != 0 {
 			return st.raiseSyntax(fmt.Sprintf(DUPLICATE_TYPE_PARAM, name), loc)
@@ -778,37 +788,41 @@ func symtable_enter_type_param_block(st *Symtable, name string, key any, hasDefa
 	if currentType == ClassBlock {
 		st.StCur.SteCanSeeClassScope = true
 		if !symtable_add_def(st, "__classdict__", USE, loc) {
-			return false
+			goto error
 		}
 	}
 	if kind == ast.ClassDef_kind {
 		// It gets "set" when we create the type params tuple and
 		// "used" when we build up the bases.
 		if !symtable_add_def(st, ".type_params", DEF_LOCAL, loc) {
-			return false
+			goto error
 		}
 		if !symtable_add_def(st, ".type_params", USE, loc) {
-			return false
+			goto error
 		}
 		// This is used for setting the generic base
 		if !symtable_add_def(st, ".generic_base", DEF_LOCAL, loc) {
-			return false
+			goto error
 		}
 		if !symtable_add_def(st, ".generic_base", USE, loc) {
-			return false
+			goto error
 		}
 	}
 	if hasDefaults {
 		if !symtable_add_def(st, ".defaults", DEF_PARAM, loc) {
-			return false
+			goto error
 		}
 	}
 	if hasKwdefaults {
 		if !symtable_add_def(st, ".kwdefaults", DEF_PARAM, loc) {
-			return false
+			goto error
 		}
 	}
 	return true
+
+error:
+	symtable_exit_block(st)
+	return false
 }
 
 func enter_conditional_block(st *Symtable) bool {
@@ -819,6 +833,31 @@ func enter_conditional_block(st *Symtable) bool {
 
 func leave_conditional_block(st *Symtable, inConditionalBlock bool) {
 	st.StCur.SteInConditionalBlock = inConditionalBlock
+}
+
+func enter_try_block(st *Symtable) bool {
+	inTryBlock := st.StCur.SteInTryBlock
+	st.StCur.SteInTryBlock = true
+	return inTryBlock
+}
+
+func leave_try_block(st *Symtable, inTryBlock bool) {
+	st.StCur.SteInTryBlock = inTryBlock
+}
+
+// check_lazy_import_context reports whether a lazy import is valid in the
+// current scope, and raises its SyntaxError when it is not.
+func check_lazy_import_context(st *Symtable, stmt ast.StmtTy, importType string) bool {
+	if st.StCur.SteInTryBlock {
+		return st.raiseSyntax(fmt.Sprintf("lazy %s not allowed inside try/except blocks", importType), LOCATION(stmt))
+	}
+	if st.StCur.SteType == FunctionBlock {
+		return st.raiseSyntax(fmt.Sprintf("lazy %s not allowed inside functions", importType), LOCATION(stmt))
+	}
+	if st.StCur.SteType == ClassBlock {
+		return st.raiseSyntax(fmt.Sprintf("lazy %s not allowed inside classes", importType), LOCATION(stmt))
+	}
+	return true
 }
 
 func symtable_record_directive(st *Symtable, name string, loc PySourceLocation) bool {
@@ -1220,6 +1259,7 @@ func symtable_visit_stmt(st *Symtable, s ast.StmtTy) bool {
 		}
 	case *ast.Try:
 		old := enter_conditional_block(st)
+		oldTry := enter_try_block(st)
 		for _, x := range s.Body {
 			if !symtable_visit_stmt(st, x) {
 				return false
@@ -1240,9 +1280,11 @@ func symtable_visit_stmt(st *Symtable, s ast.StmtTy) bool {
 				return false
 			}
 		}
+		leave_try_block(st, oldTry)
 		leave_conditional_block(st, old)
 	case *ast.TryStar:
 		old := enter_conditional_block(st)
+		oldTry := enter_try_block(st)
 		for _, x := range s.Body {
 			if !symtable_visit_stmt(st, x) {
 				return false
@@ -1263,6 +1305,7 @@ func symtable_visit_stmt(st *Symtable, s ast.StmtTy) bool {
 				return false
 			}
 		}
+		leave_try_block(st, oldTry)
 		leave_conditional_block(st, old)
 	case *ast.Assert:
 		if !symtable_visit_expr(st, s.Test) {
@@ -1274,12 +1317,25 @@ func symtable_visit_stmt(st *Symtable, s ast.StmtTy) bool {
 			}
 		}
 	case *ast.Import:
+		if s.IsLazy != 0 && !check_lazy_import_context(st, s, "import") {
+			return false
+		}
 		for _, a := range s.Names {
 			if !symtable_visit_alias(st, a) {
 				return false
 			}
 		}
 	case *ast.ImportFrom:
+		if s.IsLazy != 0 {
+			if !check_lazy_import_context(st, s, "from ... import") {
+				return false
+			}
+			for _, a := range s.Names {
+				if a.Name == "*" {
+					return st.raiseSyntax("lazy from ... import * is not allowed", LOCATION(s))
+				}
+			}
+		}
 		for _, a := range s.Names {
 			if !symtable_visit_alias(st, a) {
 				return false
@@ -1616,7 +1672,7 @@ func symtable_visit_expr(st *Symtable, e ast.ExprTy) bool {
 				}
 			}
 		}
-		if !symtable_enter_block(st, "lambda", FunctionBlock, e, LOCATION(e)) {
+		if !symtable_enter_block(st, "<lambda>", FunctionBlock, e, LOCATION(e)) {
 			return false
 		}
 		if !symtable_visit_arguments(st, e.Args) {
@@ -2079,12 +2135,12 @@ func symtable_visit_argannotations(st *Symtable, args []ast.ArgTy) bool {
 
 func symtable_visit_annotations(st *Symtable, o ast.StmtTy, a ast.ArgumentsTy, returns ast.ExprTy,
 	functionSte *PySTEntryObject) bool {
-	_ = functionSte // orochi: unused in CPython 3.14.6 too, but kept for the same signature.
 	isInClass := st.StCur.SteCanSeeClassScope
 	currentType := st.StCur.SteType
 	if !symtable_enter_block(st, "__annotate__", AnnotationBlock, a, LOCATION(o)) {
 		return false
 	}
+	st.StCur.SteFunctionName = functionSte.SteName
 	if isInClass || currentType == ClassBlock {
 		st.StCur.SteCanSeeClassScope = true
 		if !symtable_add_def(st, "__classdict__", USE, LOCATION(o)) {
@@ -2323,19 +2379,19 @@ func symtable_handle_comprehension(st *Symtable, e ast.ExprTy,
 }
 
 func symtable_visit_genexp(st *Symtable, e *ast.GeneratorExp) bool {
-	return symtable_handle_comprehension(st, e, "genexpr", e.Generators, e.Elt, nil)
+	return symtable_handle_comprehension(st, e, "<genexpr>", e.Generators, e.Elt, nil)
 }
 
 func symtable_visit_listcomp(st *Symtable, e *ast.ListComp) bool {
-	return symtable_handle_comprehension(st, e, "listcomp", e.Generators, e.Elt, nil)
+	return symtable_handle_comprehension(st, e, "<listcomp>", e.Generators, e.Elt, nil)
 }
 
 func symtable_visit_setcomp(st *Symtable, e *ast.SetComp) bool {
-	return symtable_handle_comprehension(st, e, "setcomp", e.Generators, e.Elt, nil)
+	return symtable_handle_comprehension(st, e, "<setcomp>", e.Generators, e.Elt, nil)
 }
 
 func symtable_visit_dictcomp(st *Symtable, e *ast.DictComp) bool {
-	return symtable_handle_comprehension(st, e, "dictcomp", e.Generators, e.Key, e.Value)
+	return symtable_handle_comprehension(st, e, "<dictcomp>", e.Generators, e.Key, e.Value)
 }
 
 func symtable_raise_if_annotation_block(st *Symtable, name string, e ast.ExprTy) bool {
@@ -2391,6 +2447,22 @@ func _Py_MaybeMangle(privateobj string, ste *PySTEntryObject, name string) strin
 func PyMaybeMangle(privateobj string, ste *PySTEntryObject, name string) string {
 	return _Py_MaybeMangle(privateobj, ste, name)
 }
+
+// _Py_IsPrivateName reports whether ident is a private name: it begins
+// with two underscores and does not end with two underscores.
+func _Py_IsPrivateName(ident string) bool {
+	runes := []rune(ident)
+	if len(runes) < 3 || runes[0] != '_' || runes[1] != '_' {
+		return false
+	}
+	if runes[len(runes)-1] == '_' && runes[len(runes)-2] == '_' {
+		return false
+	}
+	return true
+}
+
+// PyIsPrivateName is the exported spelling of _Py_IsPrivateName.
+func PyIsPrivateName(ident string) bool { return _Py_IsPrivateName(ident) }
 
 func _Py_Mangle(privateobj, ident string) string {
 	/* Name mangling: __private becomes _classname__private. This is

@@ -281,21 +281,52 @@ func singleComprehensionElement(e ast.ExprTy) ast.ExprTy {
 // codegen_async_comprehension_generator.
 func (c *compiler) codegenComprehensionOutput(kind int, elt, val ast.ExprTy, container int32) *pyerr.Exception {
 	eltLoc := LOC(elt)
+	starred, isStarred := elt.(*ast.Starred)
+	output := elt
+	if isStarred {
+		output = starred.Value
+	}
 	e := c.u.regs.alloc()
-	if ex := c.visitExpr(elt, e); ex != nil {
+	if ex := c.visitExpr(output, e); ex != nil {
 		return ex
 	}
 	switch kind {
 	case compGenexp:
-		if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
-			c.u.seq.emit(eltLoc, bytecode.OpIntrinsic1, 0, e, e, INTRINSIC_ASYNC_GEN_WRAP)
+		yield := func(v int32) {
+			if c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
+				c.u.seq.emit(eltLoc, bytecode.OpIntrinsic1, 0, v, v, INTRINSIC_ASYNC_GEN_WRAP)
+			}
+			c.u.seq.emit(eltLoc, bytecode.OpYield, 0, v, v, -1)
 		}
-		c.u.seq.emit(eltLoc, bytecode.OpYield, 0, e, e, -1)
+		if isStarred {
+			c.u.seq.emit(eltLoc, bytecode.OpGetIter, 0, e, e, 0)
+			start, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+			item := c.u.regs.alloc()
+			c.u.seq.useLabel(start)
+			c.u.seq.emitJump(eltLoc, bytecode.OpForIter, end, item, e)
+			yield(item)
+			c.u.seq.emitJump(noLocation, bytecode.OpJump, start, 0, 0)
+			c.u.seq.useLabel(end)
+		} else {
+			yield(e)
+		}
 	case compListcomp:
-		c.u.seq.emit(eltLoc, bytecode.OpListAppend, 0, container, e, 0)
+		if isStarred {
+			c.u.seq.emit(eltLoc, bytecode.OpListExtend, 0, container, e, 0)
+		} else {
+			c.u.seq.emit(eltLoc, bytecode.OpListAppend, 0, container, e, 0)
+		}
 	case compSetcomp:
-		c.u.seq.emit(eltLoc, bytecode.OpSetAdd, 0, container, e, 0)
+		if isStarred {
+			c.u.seq.emit(eltLoc, bytecode.OpSetUpdate, 0, container, e, 0)
+		} else {
+			c.u.seq.emit(eltLoc, bytecode.OpSetAdd, 0, container, e, 0)
+		}
 	case compDictcomp:
+		if val == nil {
+			c.u.seq.emit(eltLoc, bytecode.OpDictUpdate, 0, container, e, 0)
+			break
+		}
 		v := c.u.regs.alloc()
 		if ex := c.visitExpr(val, v); ex != nil {
 			return ex

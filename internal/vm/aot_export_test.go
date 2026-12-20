@@ -9,8 +9,8 @@ import "testing"
 // RunOrochi is runOrochi for package vm_test.
 func RunOrochi(src string) (stdout, stderr string, status int) { return runOrochi(src) }
 
-// AOTLibDir is testLibDir for package vm_test.
-func AOTLibDir() string { return testLibDir() }
+// AOTLibDir is testEmbeddedLibDir for package vm_test.
+func AOTLibDir() string { return testEmbeddedLibDir() }
 
 // AOTTestCode is the key of a code object that AOTTestFunctions compiled.
 type AOTTestCode struct {

@@ -47,6 +47,29 @@ type Exception struct {
 	Cause *Exception
 }
 
+// Matches reports whether e is of the class typ or of a subclass of it,
+// as PyErr_GivenExceptionMatches does, for the classes that the tokenizer
+// and the parser raise and test. It is false for a nil e.
+func (e *Exception) Matches(typ string) bool {
+	if e == nil {
+		return false
+	}
+	if e.Type == typ {
+		return true
+	}
+	switch typ {
+	case "SyntaxError":
+		return e.Type == "IndentationError" || e.Type == "TabError" || e.Type == "_IncompleteInputError"
+	case "UnicodeError":
+		return e.Type == "UnicodeDecodeError" || e.Type == "UnicodeEncodeError"
+	case "ValueError":
+		return e.Type == "UnicodeError" || e.Type == "UnicodeDecodeError" || e.Type == "UnicodeEncodeError"
+	case "LookupError":
+		return e.Type == "KeyError" || e.Type == "IndexError"
+	}
+	return false
+}
+
 // Error formats the exception as str() of the exception object does: a
 // SyntaxError with a location reads "msg (filename, line N)".
 func (e *Exception) Error() string {
@@ -97,7 +120,8 @@ func Newf(typ, format string, args ...any) *Exception {
 }
 
 // WarnExplicitFunc issues a warning as PyErr_WarnExplicitObject(category,
-// msg, filename, lineno, NULL, NULL) does. It returns nil, or the exception
+// msg, filename, lineno, module, NULL) does. module is opaque to the
+// parser and compiler; the caller that supplies the callback gives it a meaning. It returns nil, or the exception
 // that the warning machinery raised instead: an exception whose Type is
 // category when a filter turns the warning into an error.
-type WarnExplicitFunc func(category, msg, filename string, lineno int) *Exception
+type WarnExplicitFunc func(category, msg, filename string, lineno int, module any) *Exception

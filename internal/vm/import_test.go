@@ -949,8 +949,10 @@ func impStartInterpreter(t *testing.T) *impEndToEnd {
 	// The importers of files need the standard library on sys.path: the
 	// importlib package is a source file of Lib/ (CPython freezes only
 	// importlib._bootstrap, _bootstrap_external, util and machinery).
-	lib := testLibDir()
-
+	lib, err := filepath.Abs(filepath.Join("..", "..", "stdlib", "lib"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	config.ModuleSearchPaths = []string{lib}
 	config.ModuleSearchPathsSet = 1
 	var ts *ThreadState

@@ -4,6 +4,8 @@ package parser
 
 import (
 	"strings"
+
+	"github.com/i2y/orochi/internal/ast"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/pyerr"
@@ -11,26 +13,8 @@ import (
 )
 
 func pyErrExceptionMatches(exc *pyerr.Exception, typ string) bool {
-	if exc == nil {
-		return false
-	}
-	if exc.Type == typ {
-		return true
-	}
-	switch typ {
-	case PyExc_SyntaxError:
-		return exc.Type == PyExc_IndentationError || exc.Type == PyExc_TabError || exc.Type == PyExc_IncompleteInputError
-	case PyExc_UnicodeError:
-		return exc.Type == PyExcUnicodeDecodeErrorAlias || exc.Type == PyExc_UnicodeEncodeError
-	case PyExc_ValueError:
-		return exc.Type == PyExc_UnicodeError || exc.Type == PyExc_UnicodeDecodeError || exc.Type == PyExc_UnicodeEncodeError
-	case PyExc_LookupError:
-		return exc.Type == "KeyError" || exc.Type == "IndexError"
-	}
-	return false
+	return exc.Matches(typ)
 }
-
-const PyExcUnicodeDecodeErrorAlias = PyExc_UnicodeDecodeError
 
 func pyErrSet(p *Parser, exc *pyerr.Exception) { p.Tok.Err = exc }
 
@@ -336,6 +320,10 @@ func _Pypegen_tokenizer_error(p *Parser) int {
 }
 
 func _Pypegen_raise_decode_error(p *Parser) int {
+	return _Pypegen_raise_decode_error_known_location(p, nil)
+}
+
+func _Pypegen_raise_decode_error_known_location(p *Parser, a ast.ExprTy) int {
 	exc := PyErr_Occurred(p)
 	if exc == nil {
 		return -1
@@ -347,7 +335,11 @@ func _Pypegen_raise_decode_error(p *Parser) int {
 		errtype = "value error"
 	}
 	if errtype != "" {
-		RAISE_SYNTAX_ERROR(p, "(%s) %U", errtype, exc.Msg)
+		if a != nil {
+			RAISE_SYNTAX_ERROR_KNOWN_LOCATION(p, a, "(%s) %U", errtype, exc.Msg)
+		} else {
+			RAISE_SYNTAX_ERROR(p, "(%s) %U", errtype, exc.Msg)
+		}
 	}
 	return -1
 }
@@ -532,21 +524,4 @@ func _Pypegen_set_syntax_error(p *Parser, last_token *Token) {
 func _Pypegen_stack_overflow(p *Parser) {
 	p.ErrorIndicator = 1
 	pyErrSet(p, pyerr.New(PyExc_MemoryError, "Parser stack overflowed - Python source too complex to parse"))
-}
-
-func _PyPegen_raise_tokenizer_init_error(p *Parser, filename string) {
-	exc := p.Tok.Err
-	if exc == nil {
-		return
-	}
-	if !(pyErrExceptionMatches(exc, PyExc_LookupError) || pyErrExceptionMatches(exc, PyExc_SyntaxError) || pyErrExceptionMatches(exc, PyExc_ValueError) || pyErrExceptionMatches(exc, PyExc_UnicodeDecodeError)) {
-		return
-	}
-	if pyErrExceptionMatches(exc, PyExc_SyntaxError) {
-		if exc.Located {
-			exc.Filename = filename
-		}
-		return
-	}
-	p.Tok.Err = syntaxError(PyExc_SyntaxError, exc.Msg, filename, 0, -1, nil, 0, 0, false, false)
 }

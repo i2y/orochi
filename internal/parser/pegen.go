@@ -474,6 +474,10 @@ func _PyPegen_Parser_New(tok *tokenizer.State, startRule int, flags int, feature
 	if flags&PyPARSE_TYPE_COMMENTS != 0 {
 		tok.TypeComments = 1
 	}
+	tok.BarryAsBdfl = 0
+	if flags&PyPARSE_BARRY_AS_BDFL != 0 {
+		tok.BarryAsBdfl = 1
+	}
 	return &Parser{Tok: tok, Tokens: []*Token{{}}, Mark: 0, Fill: 0, Errcode: errcode, StartRule: startRule, Flags: flags, FeatureVersion: featureVersion, IntMaxStrDigits: 4300}
 }
 
@@ -494,6 +498,10 @@ func _is_end_of_source(p *Parser) bool {
 
 func _PyPegen_run_parser(p *Parser) any {
 	res := _PyPegen_parse(p)
+	if res != nil && PyErr_Occurred(p) != nil {
+		// Discard a result returned with an exception still pending.
+		return nil
+	}
 	if res == nil {
 		if p.Flags&PyPARSE_ALLOW_INCOMPLETE_INPUT != 0 && _is_end_of_source(p) {
 			PyErr_Clear(p)

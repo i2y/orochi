@@ -17,6 +17,19 @@ func ADVANCE_LINENO(tok *State) {
 
 /* ############## ERRORS ############## */
 
+// byteColToCharCol converts a 1-based column in bytes into a 1-based
+// column in characters. The line is UTF-8 encoded, so it is enough to
+// skip continuation bytes.
+func byteColToCharCol(line []byte, byteCol int) int {
+	charCol := 1
+	for i := 0; i < byteCol-1 && i < len(line); i++ {
+		if line[i]&0xC0 != 0x80 {
+			charCol++
+		}
+	}
+	return charCol
+}
+
 func syntaxErrorMessage(format string, args ...any) string {
 	return fmt.Sprintf(format, args...)
 }
@@ -45,11 +58,16 @@ func _syntaxerror_range(tok *State, format string, colOffset, endColOffset int, 
 	initial := tok.Buf[lineStart:cur]
 	errtext, errlen := decodeUTF8Replace(initial)
 
+	lineBytes := tok.Buf[lineStart:]
 	if colOffset == -1 {
 		colOffset = errlen
+	} else if colOffset > 0 {
+		colOffset = byteColToCharCol(lineBytes, colOffset)
 	}
 	if endColOffset == -1 {
 		endColOffset = colOffset
+	} else if endColOffset > 0 {
+		endColOffset = byteColToCharCol(lineBytes, endColOffset)
 	}
 
 	lineLen := len(initial)
@@ -117,6 +135,39 @@ func _PyTokenizer_error_ret(tok *State) int {
 	return -1 // as if it were EOF
 }
 
+// _PyTokenizer_raise_init_error converts a tokenizer initialization
+// failure to the located SyntaxError that compile() exposes, as CPython
+// 3.15's Parser/tokenizer/helpers.c does. A LookupError, ValueError or
+// UnicodeDecodeError, or an exception of a subclass of one of them, such
+// as the UnicodeEncodeError of a decoded lone surrogate, becomes
+// SyntaxError(msg) at line zero/offset -1; an existing SyntaxError only
+// gains the filename.
+func _PyTokenizer_raise_init_error(tok *State, filename string) {
+	exc := tok.Err
+	if !(exc.Matches("LookupError") || exc.Matches("SyntaxError") ||
+		exc.Matches("ValueError") || exc.Matches("UnicodeDecodeError")) {
+		return
+	}
+	if exc.Matches("SyntaxError") {
+		exc.Filename = filename
+		return
+	}
+	tok.Err = &pyerr.Exception{
+		Type:     "SyntaxError",
+		Msg:      exc.Msg,
+		Located:  true,
+		Filename: filename,
+		Lineno:   0,
+		Offset:   -1,
+	}
+}
+
+// RaiseInitError is _PyTokenizer_raise_init_error for the parser, whose
+// constructor entry points perform the same conversion in CPython.
+func RaiseInitError(tok *State, filename string) {
+	_PyTokenizer_raise_init_error(tok, filename)
+}
+
 func invalidEscapeMessageLong(c int) string {
 	return fmt.Sprintf("\"\\%c\" is an invalid escape sequence. "+
 		"Such sequences will not work in the future. "+
@@ -134,7 +185,7 @@ func _PyTokenizer_warn_invalid_escape_sequence(tok *State, firstInvalidEscapeCha
 	}
 
 	msg := invalidEscapeMessageLong(firstInvalidEscapeChar)
-	if exc := tok.Warn("SyntaxWarning", msg, tok.Filename, tok.Lineno); exc != nil {
+	if exc := tok.Warn("SyntaxWarning", msg, tok.Filename, tok.Lineno, tok.Module); exc != nil {
 		if exc.Type == "SyntaxWarning" {
 			/* Replace the SyntaxWarning exception with a SyntaxError
 			   to get a more accurate error report */
@@ -153,7 +204,7 @@ func _PyTokenizer_parser_warn(tok *State, category, format string, args ...any) 
 	}
 
 	errmsg := fmt.Sprintf(format, args...)
-	if exc := tok.Warn(category, errmsg, tok.Filename, tok.Lineno); exc != nil {
+	if exc := tok.Warn(category, errmsg, tok.Filename, tok.Lineno, tok.Module); exc != nil {
 		if exc.Type == category {
 			/* Replace the warning exception with a SyntaxError
 			   to get a more accurate error report */
@@ -727,8 +778,8 @@ func _PyTokenizer_check_coding_spec(linePos, size int, tok *State,
 	tok.DecodingState = STATE_NORMAL
 	if tok.Encoding == "" {
 		if cs != "utf-8" && setReadline(tok, cs) == 0 {
+			_PyTokenizer_raise_init_error(tok, tok.Filename)
 			_PyTokenizer_error_ret(tok)
-			tok.Err = pyerr.Newf("SyntaxError", "encoding problem: %s", cs)
 			return false
 		}
 		tok.Encoding = cs
@@ -793,7 +844,6 @@ func valid_utf8(buf []byte, pos int) int {
 
 func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
 	badchar := -1
-	colOffset := 0
 	lineStart := line
 	c := line
 	for {
@@ -806,10 +856,8 @@ func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
 			badchar = c
 			break
 		}
-		colOffset++
 		if ch == '\n' {
 			lineno++
-			colOffset = 0
 			lineStart = c + 1
 		}
 		c += length
@@ -822,8 +870,9 @@ func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
 		if tok.Filename != "" {
 			where = " in file " + tok.Filename
 		}
+		colOffset := badchar - lineStart + 1
 		_PyTokenizer_syntaxerror_known_range(tok,
-			colOffset+1, colOffset+1,
+			colOffset, colOffset,
 			"Non-UTF-8 code starting with '\\x%02x'"+
 				"%s on line %d, "+
 				"but no encoding declared; "+

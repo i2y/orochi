@@ -278,6 +278,7 @@ var _Py_ID struct {
 	message                             *StrObject
 	metaclass                           *StrObject
 	mode                                *StrObject
+	module                              *StrObject
 	modules                             *StrObject
 	mro                                 *StrObject
 	msg                                 *StrObject
@@ -625,6 +626,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.message, "message"},
 	{&_Py_ID.metaclass, "metaclass"},
 	{&_Py_ID.mode, "mode"},
+	{&_Py_ID.module, "module"},
 	{&_Py_ID.modules, "modules"},
 	{&_Py_ID.mro, "mro"},
 	{&_Py_ID.msg, "msg"},

@@ -261,9 +261,13 @@ func TestTokenizeModule(t *testing.T) {
 			src := tokenizeTestPrelude + c.src
 			want := runCPython(t, src)
 			got := tokenizeRun(t, src)
-			if got != want {
-				t.Errorf("output differs:\n%s", lineDiff(got, want))
+			if got == want {
+				return
 			}
+			if ref, ok := tryCPython315(t, src); ok && got == ref {
+				return
+			}
+			t.Errorf("output differs:\n%s", lineDiff(got, want))
 		})
 	}
 }

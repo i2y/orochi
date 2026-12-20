@@ -42,9 +42,10 @@ type pyASTPreprocessState struct {
 
 	cfFinally []controlFlowInFinallyContext /* context for PEP 765 check */
 
-	warn pyerr.WarnExplicitFunc
-	src  []byte
-	err  *pyerr.Exception
+	warn   pyerr.WarnExplicitFunc
+	module any
+	src    []byte
+	err    *pyerr.Exception
 
 	// depth is the depth of the recursion of astfold_expr, astfold_stmt
 	// and astfold_pattern (enterRecursive).
@@ -106,7 +107,7 @@ func emitSyntaxWarning(state *pyASTPreprocessState, msg string, lineno, colOffse
 	if state.warn == nil {
 		return true
 	}
-	ex := state.warn("SyntaxWarning", msg, state.filename, lineno)
+	ex := state.warn("SyntaxWarning", msg, state.filename, lineno, state.module)
 	if ex == nil {
 		return true
 	}
@@ -606,7 +607,7 @@ func astfoldExpr(node *ast.ExprTy, state *pyASTPreprocessState) bool {
 		if !astfoldExpr(&x.Key, state) {
 			return false
 		}
-		if !astfoldExpr(&x.Value, state) {
+		if x.Value != nil && !astfoldExpr(&x.Value, state) {
 			return false
 		}
 		if !astfoldComprehensionSeq(x.Generators, state) {
@@ -1083,8 +1084,14 @@ func foldConstMatchPatterns(node *ast.ExprTy, state *pyASTPreprocessState) bool 
 	}
 	switch x := (*node).(type) {
 	case *ast.UnaryOp:
-		if operand, ok := x.Operand.(*ast.Constant); ok && x.Op == ast.USub {
-			folded, ok := numberNegative(operand.Value)
+		if operand, ok := x.Operand.(*ast.Constant); ok && (x.Op == ast.USub || x.Op == ast.UAdd) {
+			var folded ast.ConstantValue
+			var ok bool
+			if x.Op == ast.USub {
+				folded, ok = numberNegative(operand.Value)
+			} else {
+				folded, ok = numberPositive(operand.Value)
+			}
 			return makeConst(node, folded, ok)
 		}
 	case *ast.BinOp:
@@ -1195,7 +1202,7 @@ func astfoldTypeParam(node ast.TypeParamTy, state *pyASTPreprocessState) bool {
 // orochi: the arena disappears; src and warn are those of Compile (see
 // pyASTPreprocessState).
 func pyASTPreprocess(mod ast.ModTy, filename string, optimize, ffFeatures int, syntaxCheckOnly, enableWarnings bool,
-	src []byte, warn pyerr.WarnExplicitFunc) *pyerr.Exception {
+	src []byte, warn pyerr.WarnExplicitFunc, module any) *pyerr.Exception {
 	state := &pyASTPreprocessState{
 		filename:        filename,
 		optimize:        optimize,
@@ -1204,6 +1211,7 @@ func pyASTPreprocess(mod ast.ModTy, filename string, optimize, ffFeatures int, s
 		enableWarnings:  enableWarnings,
 		cfFinally:       make([]controlFlowInFinallyContext, 0, 20),
 		warn:            warn,
+		module:          module,
 		src:             src,
 	}
 	if !astfoldMod(mod, state) {
@@ -1215,8 +1223,27 @@ func pyASTPreprocess(mod ast.ModTy, filename string, optimize, ffFeatures int, s
 
 // preprocess is the call of _PyAST_Preprocess in compiler_setup
 // (compile.c), which compiles: syntax_check_only 0 and enable_warnings 1.
-func preprocess(mod ast.ModTy, filename string, optimize, features int, src []byte, warn pyerr.WarnExplicitFunc) *pyerr.Exception {
-	return pyASTPreprocess(mod, filename, optimize, features, false, true, src, warn)
+func preprocess(mod ast.ModTy, filename string, optimize, features int, src []byte, warn pyerr.WarnExplicitFunc, module any) *pyerr.Exception {
+	return pyASTPreprocess(mod, filename, optimize, features, false, true, src, warn, module)
+}
+
+// numberPositive is PyNumber_Positive of the constant v when v is a
+// number (bool, int, float or complex): the value and true. For any other
+// constant C raises TypeError, which make_const clears: false.
+func numberPositive(v ast.ConstantValue) (ast.ConstantValue, bool) {
+	switch x := v.(type) {
+	case bool:
+		// bool's nb_positive is int's.
+		if x {
+			return big.NewInt(1), true
+		}
+		return new(big.Int), true
+	case *big.Int:
+		return new(big.Int).Set(x), true
+	case float64, complex128:
+		return x, true
+	}
+	return nil, false
 }
 
 // numberNegative is PyNumber_Negative of the constant v when v is a number

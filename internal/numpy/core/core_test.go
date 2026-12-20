@@ -16,12 +16,12 @@ import (
 )
 
 // TestMain makes the layout of an installed Python whose standard library
-// is CPython's source tree, as the vm's tests do, so that the isolated
-// interpreters of the tests find it.
+// is stdlib/lib, the sources of the library that orochi embeds, as the
+// vm's tests do, so that the isolated interpreters of the tests find it.
 func TestMain(m *testing.M) {
 	os.Setenv("PYTHONHASHSEED", "0")
 	root := ""
-	if lib, err := filepath.Abs("../../../third_party/cpython-src/Lib"); err == nil {
+	if lib, err := filepath.Abs("../../../stdlib/lib"); err == nil {
 		if r, err := os.MkdirTemp("", "orochi-pythonhome-"); err == nil {
 			if makeTestPythonhome(r, lib) == nil {
 				root = r

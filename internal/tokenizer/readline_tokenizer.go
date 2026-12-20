@@ -79,10 +79,6 @@ func tok_underflow_readline(tok *State) int {
 		tok.ImplicitNewline = 1
 	}
 
-	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
-		return 0
-	}
-
 	ADVANCE_LINENO(tok)
 	/* The default encoding is UTF-8, so make sure we don't have any
 	   non-UTF-8 sequences in it. */

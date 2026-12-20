@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"reflect"
 	"sort"
 	"testing"
@@ -63,8 +64,15 @@ type oracleReply struct {
 
 func oracleOne(t testing.TB, src, mode string) (*oracleReply, ast.ModTy) {
 	t.Helper()
+	return oracleOneWith(t, src, mode, cpytest.Command)
+}
+
+// oracleOneWith is oracleOne with the CPython interpreter of command:
+// cpytest.Command or cpytest.Command315.
+func oracleOneWith(t testing.TB, src, mode string, command func(testing.TB, ...string) *exec.Cmd) (*oracleReply, ast.ModTy) {
+	t.Helper()
 	req, _ := json.Marshal(oracleRequest{Source: hex.EncodeToString([]byte(src)), Filename: "<test>", Mode: mode})
-	cmd := cpytest.Command(t, "-c", cpytest.ASTJSON)
+	cmd := command(t, "-c", cpytest.ASTJSON)
 	cmd.Stdin = bytes.NewReader(append(req, '\n'))
 	out, err := cmd.Output()
 	if err != nil {
@@ -92,7 +100,7 @@ func oracleOne(t testing.TB, src, mode string) (*oracleReply, ast.ModTy) {
 		t.Fatal(err)
 	}
 	// Now compile the same source as code.
-	cmd = cpytest.Command(t, "oracle.py")
+	cmd = command(t, "oracle.py")
 	cmd.Stdin = bytes.NewReader(append(req, '\n'))
 	out, err = cmd.Output()
 	if err != nil {
@@ -338,6 +346,9 @@ func TestTypeParametersOracle(t *testing.T) {
 				t.Fatal(err)
 			}
 			diffs := diffOracle("<module>", or.Codes[0], orochiOracleCode(co))
+			if len(diffs) != 0 && oracleMatches315(t, src) {
+				return
+			}
 			for _, d := range diffs {
 				t.Log(d)
 			}

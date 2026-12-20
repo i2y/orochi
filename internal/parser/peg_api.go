@@ -34,8 +34,8 @@ type PyCompilerFlags struct {
 }
 
 // PY_MINOR_VERSION is the minor version of the Python whose grammar the
-// parser translates, 3.14.
-const PY_MINOR_VERSION = 14
+// parser translates, 3.15.
+const PY_MINOR_VERSION = 15
 
 // ParserOptions carries what CPython reads from the interpreter state.
 type ParserOptions struct {
@@ -66,6 +66,10 @@ type ParserOptions struct {
 	// interactive input of a file reads its lines (tokenizer.State
 	// PyOSReadline); PromptWriter is then not used.
 	PyOSReadline func(fp *bufio.Reader, prompt *string) ([]byte, bool)
+
+	// Module is tok->module of CPython 3.15: the module object that warning
+	// attribution receives. It is opaque to this package.
+	Module any
 }
 
 func applyParserOptions(p *Parser, opts *ParserOptions) {
@@ -73,6 +77,9 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 		return
 	}
 	p.Tok.Warn = opts.Warn
+	if opts.Module != nil {
+		p.Tok.Module = opts.Module
+	}
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
 	if opts.PromptWriter != nil {
@@ -89,8 +96,7 @@ func tokenizerInitFailed(tok *tokenizer.State, filename string) *pyerr.Exception
 	if tok.Err == nil {
 		return nil
 	}
-	p := &Parser{Tok: tok}
-	_PyPegen_raise_tokenizer_init_error(p, filename)
+	tokenizer.RaiseInitError(tok, filename)
 	return tok.Err
 }
 
@@ -154,6 +160,7 @@ func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename
 		tok.FpInteractive = 1
 	}
 	tok.Filename = filename
+	tok.Module = "__main__"
 	if exc := tokenizerInitFailed(tok, filename); exc != nil {
 		return nil, exc
 	}

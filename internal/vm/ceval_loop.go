@@ -2671,14 +2671,6 @@ resume:
 				if in.Flags&0x10 != 0 { // MAKE_FUNCTION_ANNOTATE
 					attr := regs[r]
 					fn.funcAnnotate = attr
-					if PyFunction_Check(attr) {
-						// gh-137814: Fix the qualname of __annotate__ functions
-						fixed := PyUnicode_FromFormat(ts, "%U.__annotate__", fn.funcQualname)
-						if fixed.IsNULL() {
-							goto fail
-						}
-						asFunction(attr).funcQualname = fixed
-					}
 				}
 				regs[in.A] = fv
 
@@ -3162,6 +3154,9 @@ resume:
 				regs[in.A] = res
 
 			case bytecode.OpImportName: // IMPORT_NAME
+				// in.Flags is the lazy state of the import: 0, 1 (lazy) or 2
+				// (eager by force). orochi does not defer imports yet: every
+				// import is eager, an explicit lazy import included.
 				res := _PyEval_ImportName(ts, frame, code.coNames.ObItem[in.B], regs[in.C+1], regs[in.C])
 				if res.IsNULL() {
 					goto fail

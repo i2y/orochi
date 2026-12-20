@@ -104,7 +104,7 @@ func TestCodecsDecodeAnEncodingOfItsOwn(t *testing.T) {
 	t.Run("file with an unknown encoding", func(t *testing.T) {
 		st := FromFile(strings.NewReader("# coding: nope\nx = 1\n"), "", nil, nil, &fakeCodecs{})
 		collectRawTokens(st)
-		if st.Err == nil || st.Err.Type != "SyntaxError" || st.Err.Msg != "encoding problem: nope" {
+		if st.Err == nil || st.Err.Type != "SyntaxError" || st.Err.Msg != "unknown encoding: nope" {
 			t.Fatalf("Err=%v", st.Err)
 		}
 	})

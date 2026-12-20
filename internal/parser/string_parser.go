@@ -77,7 +77,7 @@ func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape i
 	}
 	warn := p.Tok.Warn
 	if warn != nil {
-		if werr := warn(category, msg, p.Tok.Filename, lineno); werr != nil {
+		if werr := warn(category, msg, p.Tok.Filename, lineno, p.Tok.Module); werr != nil {
 			PyErr_Clear(p)
 			p.KnownErrToken = t
 			if octal {

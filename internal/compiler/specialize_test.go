@@ -106,7 +106,9 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(path, ".py") && !strings.HasPrefix(filepath.Base(path), "bad") {
+		intentionallyInvalid := strings.HasPrefix(filepath.Base(path), "bad") ||
+			strings.Contains(filepath.ToSlash(path), "/badsyntax/")
+		if !d.IsDir() && strings.HasSuffix(path, ".py") && !intentionallyInvalid {
 			files = append(files, path)
 		}
 		return nil

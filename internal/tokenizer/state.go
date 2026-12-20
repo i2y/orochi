@@ -73,11 +73,13 @@ type Mode struct {
 	StartOffset          int
 	MultiLineStartOffset int
 
-	LastExprSize   int
-	LastExprEnd    int
-	LastExprBuffer []byte
-	InDebug        int
-	InFormatSpec   int
+	// LastExprStart is the offset in State.Buf just after the opening brace
+	// of the current interpolation, or -1. State.Buf is retained while
+	// INSIDE_FSTRING(tok), as CPython 3.15 requires of tok->buf.
+	LastExprStart       int
+	LastExprStartOffset int
+	InDebug             int
+	InFormatSpec        int
 
 	StringKind int
 }
@@ -140,6 +142,7 @@ type State struct {
 	Parenlinenostack [MAXLEVEL]int
 	Parencolstack    [MAXLEVEL]int
 	Filename         string
+	Module           any
 
 	Altindstack [MAXINDENT]int
 
@@ -163,6 +166,7 @@ type State struct {
 	Underflow            func(tok *State) int
 
 	ReportWarnings int
+	BarryAsBdfl    int
 
 	TokModeStack      [MAXFSTRINGLEVEL]Mode
 	TokModeStackIndex int
@@ -230,21 +234,9 @@ func _PyTokenizer_tok_new() *State {
 	tok.TokExtraTokens = 0
 	tok.CommentNewline = 0
 	tok.ImplicitNewline = 0
-	tok.TokModeStack[0] = Mode{Kind: TOK_REGULAR_MODE, Quote: 0, QuoteSize: 0, InDebug: 0, Start: -1, MultiLineStart: -1}
+	tok.TokModeStack[0] = Mode{Kind: TOK_REGULAR_MODE, Quote: 0, QuoteSize: 0, InDebug: 0, Start: -1, MultiLineStart: -1, LastExprStart: -1}
 	tok.TokModeStackIndex = 0
 	return tok
-}
-
-func free_fstring_expressions(tok *State) {
-	for index := tok.TokModeStackIndex; index >= 0; index-- {
-		mode := &tok.TokModeStack[index]
-		if mode.LastExprBuffer != nil {
-			mode.LastExprBuffer = nil
-			mode.LastExprSize = 0
-			mode.LastExprEnd = -1
-			mode.InFormatSpec = 0
-		}
-	}
 }
 
 /*
@@ -253,7 +245,6 @@ Free a tok_state structure. Go's garbage collector owns the memory; this
 	helper is retained for readers of the C code.
 */
 func _PyTokenizer_Free(tok *State) {
-	free_fstring_expressions(tok)
 }
 
 func _PyToken_Free(token *Token) {

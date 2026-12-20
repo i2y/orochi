@@ -141,7 +141,8 @@ func TestMarshalCPythonLibCorpus(t *testing.T) {
 	marshalCorpus(t, files, func(path string) string {
 		// Sources that CPython rejects, as the other tests of the corpus
 		// leave them out: bad_coding.py, badsyntax_3131.py, ...
-		if strings.HasPrefix(filepath.Base(path), "bad") {
+		if strings.HasPrefix(filepath.Base(path), "bad") ||
+			strings.HasSuffix(filepath.Dir(path), "badsyntax") {
 			return "CPython rejects it"
 		}
 		return ""

@@ -344,8 +344,10 @@ func validate_expr(ts *ThreadState, exp ast.ExprTy, ctx ast.ExprContextTy) int {
 	case ast.DictComp_kind:
 		v := exp.(*ast.DictComp)
 		ret = b2i(validate_comprehension(ts, v.Generators) != 0 &&
-			validate_expr(ts, v.Key, ast.Load) != 0 &&
-			validate_expr(ts, v.Value, ast.Load) != 0)
+			validate_expr(ts, v.Key, ast.Load) != 0)
+		if ret != 0 && v.Value != nil {
+			ret = validate_expr(ts, v.Value, ast.Load)
+		}
 	case ast.Yield_kind:
 		v := exp.(*ast.Yield)
 		ret = b2i(v.Value == nil || validate_expr(ts, v.Value, ast.Load) != 0)
@@ -452,10 +454,10 @@ func ensure_literal_number(exp ast.ExprTy, allow_real bool, allow_imaginary bool
 		(allow_imaginary && isComplex))
 }
 
-func ensure_literal_negative(exp ast.ExprTy, allow_real bool, allow_imaginary bool) int {
+func ensure_literal_signed(exp ast.ExprTy, allow_real bool, allow_imaginary bool) int {
 	v := exp.(*ast.UnaryOp)
-	// Must be negation ...
-	if v.Op != ast.USub {
+	// Must be negation or positive ...
+	if v.Op != ast.USub && v.Op != ast.UAdd {
 		return 0
 	}
 	// ... of a constant ...
@@ -482,7 +484,7 @@ func ensure_literal_complex(exp ast.ExprTy) int {
 			return 0
 		}
 	case ast.UnaryOp_kind:
-		if ensure_literal_negative(left /*real=*/, true /*imaginary=*/, false) == 0 {
+		if ensure_literal_signed(left /*real=*/, true /*imaginary=*/, false) == 0 {
 			return 0
 		}
 	default:
@@ -525,9 +527,9 @@ func validate_pattern_match_value(ts *ThreadState, exp ast.ExprTy) int {
 		// Constants and attribute lookups are always permitted
 		return 1
 	case ast.UnaryOp_kind:
-		// Negated numbers are permitted (whether real or imaginary)
+		// Signed numbers are permitted (whether real or imaginary)
 		// Compiler will complain if AST folding doesn't create a constant
-		if ensure_literal_negative(exp /*real=*/, true /*imaginary=*/, true) != 0 {
+		if ensure_literal_signed(exp /*real=*/, true /*imaginary=*/, true) != 0 {
 			return 1
 		}
 	case ast.BinOp_kind:
@@ -723,6 +725,19 @@ func validate_nonempty_seq[T any](ts *ThreadState, seq []T, what string, owner s
 	return _validate_nonempty_seq(ts, len(seq), what, owner)
 }
 
+func validate_import_names(ts *ThreadState, seq []ast.AliasTy, what string, owner string) int {
+	if validate_nonempty_seq(ts, seq, what, owner) == 0 {
+		return 0
+	}
+	for _, alias := range seq {
+		if validate_name(ts, alias.Name) == 0 ||
+			(alias.Asname != "" && validate_name(ts, alias.Asname) == 0) {
+			return 0
+		}
+	}
+	return 1
+}
+
 func validate_assignlist(ts *ThreadState, targets []ast.ExprTy, ctx ast.ExprContextTy) int {
 	owner := "Assign"
 	if ctx == ast.Del {
@@ -749,6 +764,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 	case ast.FunctionDef_kind:
 		v := stmt.(*ast.FunctionDef)
 		ret = b2i(validate_body(ts, v.Body, "FunctionDef") != 0 &&
+			validate_name(ts, v.Name) != 0 &&
 			validate_type_params(ts, v.TypeParams) != 0 &&
 			validate_arguments(ts, v.Args) != 0 &&
 			validate_exprs(ts, v.DecoratorList, ast.Load, 0) != 0 &&
@@ -757,6 +773,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 	case ast.ClassDef_kind:
 		v := stmt.(*ast.ClassDef)
 		ret = b2i(validate_body(ts, v.Body, "ClassDef") != 0 &&
+			validate_name(ts, v.Name) != 0 &&
 			validate_type_params(ts, v.TypeParams) != 0 &&
 			validate_exprs(ts, v.Bases, ast.Load, 0) != 0 &&
 			validate_keywords(ts, v.Keywords) != 0 &&
@@ -893,6 +910,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			}
 			if (handler.Type != nil &&
 				validate_expr(ts, handler.Type, ast.Load) == 0) ||
+				(handler.Name != "" && validate_name(ts, handler.Name) == 0) ||
 				validate_body(ts, handler.Body, "ExceptHandler") == 0 {
 				return 0
 			}
@@ -920,6 +938,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if (handler.Type != nil &&
 				validate_expr(ts, handler.Type, ast.Load) == 0) ||
+				(handler.Name != "" && validate_name(ts, handler.Name) == 0) ||
 				validate_body(ts, handler.Body, "ExceptHandler") == 0 {
 				return 0
 			}
@@ -933,14 +952,14 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 		ret = b2i(validate_expr(ts, v.Test, ast.Load) != 0 &&
 			(v.Msg == nil || validate_expr(ts, v.Msg, ast.Load) != 0))
 	case ast.Import_kind:
-		ret = validate_nonempty_seq(ts, stmt.(*ast.Import).Names, "names", "Import")
+		ret = validate_import_names(ts, stmt.(*ast.Import).Names, "names", "Import")
 	case ast.ImportFrom_kind:
 		v := stmt.(*ast.ImportFrom)
 		if v.Level < 0 {
 			PyErr_SetString(ts, PyExc_ValueError, "Negative ImportFrom level")
 			return 0
 		}
-		ret = validate_nonempty_seq(ts, v.Names, "names", "ImportFrom")
+		ret = validate_import_names(ts, v.Names, "names", "ImportFrom")
 	case ast.Global_kind:
 		ret = validate_nonempty_seq(ts, stmt.(*ast.Global).Names, "names", "Global")
 	case ast.Nonlocal_kind:
@@ -950,6 +969,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 	case ast.AsyncFunctionDef_kind:
 		v := stmt.(*ast.AsyncFunctionDef)
 		ret = b2i(validate_body(ts, v.Body, "AsyncFunctionDef") != 0 &&
+			validate_name(ts, v.Name) != 0 &&
 			validate_type_params(ts, v.TypeParams) != 0 &&
 			validate_arguments(ts, v.Args) != 0 &&
 			validate_exprs(ts, v.DecoratorList, ast.Load, 0) != 0 &&

@@ -791,7 +791,7 @@ compile; if absent or false these statements do influence the
 compilation, in addition to any features explicitly specified.
 [clinic start generated code]*/
 
-func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode string, flags, dont_inherit, optimize, feature_version int) Value {
+func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode string, flags, dont_inherit, optimize int, modname Value, feature_version int) Value {
 	var source_copy Value
 	var str []byte
 	var ok bool
@@ -814,6 +814,14 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 
 	if optimize < -1 || optimize > 2 {
 		PyErr_SetString(ts, PyExc_ValueError, "compile(): invalid optimize value")
+		goto error
+	}
+	if Is(modname, Py_None) {
+		modname = NULL
+	} else if !PyUnicode_Check(modname) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"compile() argument 'module' must be str or None, not %T",
+			modname)
 		goto error
 	}
 
@@ -857,7 +865,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 			}
 			syntax_check_only := flags&PyCF_OPTIMIZED_AST == PyCF_ONLY_AST /* unoptiomized AST */
 			if _PyCompile_AstPreprocess(ts, mod, filename, &cf, optimize,
-				syntax_check_only) < 0 {
+				syntax_check_only, modname) < 0 {
 				goto error
 			}
 			result = PyAST_mod2obj(ts, mod)
@@ -873,7 +881,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 			}
 			result = NULL
 			if co := _PyAST_Compile(ts, mod, filename,
-				&cf, optimize); co != nil {
+				&cf, optimize, modname); co != nil {
 				result = co.value()
 			}
 		}
@@ -885,7 +893,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 		goto error
 	}
 
-	result = Py_CompileStringObject(ts, str, filename, start[compile_mode], &cf, optimize)
+	result = Py_CompileStringObjectWithModule(ts, str, filename, start[compile_mode], &cf, optimize, modname)
 
 	goto finally
 
@@ -896,7 +904,8 @@ finally:
 }
 
 const builtin_compile__doc__ = "compile($module, /, source, filename, mode, flags=0,\n" +
-	"        dont_inherit=False, optimize=-1, *, _feature_version=-1)\n" +
+	"        dont_inherit=False, optimize=-1, *, module=None,\n" +
+	"        _feature_version=-1)\n" +
 	"--\n" +
 	"\n" +
 	"Compile source into a code object that can be executed by exec() or eval().\n" +
@@ -914,7 +923,7 @@ const builtin_compile__doc__ = "compile($module, /, source, filename, mode, flag
 	"compilation, in addition to any features explicitly specified."
 
 var builtin_compile_parser = _PyArg_Parser{
-	keywords: []string{"source", "filename", "mode", "flags", "dont_inherit", "optimize", "_feature_version"},
+	keywords: []string{"source", "filename", "mode", "flags", "dont_inherit", "optimize", "module", "_feature_version"},
 	fname:    "compile",
 }
 
@@ -922,7 +931,7 @@ var builtin_compile_parser = _PyArg_Parser{
 // Clinic generates.
 func builtin_compile(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
 	nargs := builtinNargs(args, kwnames)
-	var argsbuf [7]Value
+	var argsbuf [8]Value
 	noptargs := len(args) - 3 // nargs + len(kwnames) - 3
 	var source Value
 	filename := NULL
@@ -931,6 +940,7 @@ func builtin_compile(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 	flags := 0
 	dont_inherit := 0
 	optimize := -1
+	modname := Py_None
 	feature_version := -1
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &builtin_compile_parser,
@@ -991,12 +1001,19 @@ skip_optional_pos:
 	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	feature_version = PyLong_AsInt(ts, args[6])
+	if !args[6].IsNULL() {
+		modname = args[6]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	feature_version = PyLong_AsInt(ts, args[7])
 	if feature_version == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 skip_optional_kwonly:
-	return builtin_compile_impl(ts, module, source, filename, mode, flags, dont_inherit, optimize, feature_version)
+	return builtin_compile_impl(ts, module, source, filename, mode, flags, dont_inherit, optimize, modname, feature_version)
 }
 
 /* AC: cannot convert yet, as needs PEP 457 group support in inspect */

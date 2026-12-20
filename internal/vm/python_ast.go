@@ -1340,11 +1340,11 @@ func astCompilableConstants(ts *ThreadState, mod ast.ModTy) int {
 // not have, and raises the exception of the compiler as _PyAST_Compile
 // does.
 func _PyCompile_AstPreprocess(ts *ThreadState, mod ast.ModTy, filename Value, cf *PyCompilerFlags,
-	optimize int, no_const_folding bool) int {
+	optimize int, no_const_folding bool, module Value) int {
 	if optimize == -1 {
 		optimize = ts.interp.config.OptimizationLevel // _Py_GetConfig()->optimization_level
 	}
-	exc := compiler.PyCompileAstPreprocess(mod, asStr(filename).goString(), cf.CfFlags, optimize, no_const_folding)
+	exc := compiler.PyCompileAstPreprocess(mod, asStr(filename).goString(), cf.CfFlags, optimize, no_const_folding, opaqueWarningModule(module))
 	if exc != nil {
 		// The SyntaxErrors of the future checks take their text from the
 		// file, as PyErr_SyntaxLocationObject does.

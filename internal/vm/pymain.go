@@ -40,6 +40,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/i2y/orochi/internal/parser"
 )
 
 const COPYRIGHT = "Type \"help\", \"copyright\", \"credits\" or \"license\" " +
@@ -890,7 +892,7 @@ func py_BytesMain(args []string, stdin io.Reader, stdout, stderr io.Writer, envi
 // (Include/cpython/compile.h): no flags, feature version
 // PY_MINOR_VERSION.
 func _PyCompilerFlags_INIT() PyCompilerFlags {
-	return PyCompilerFlags{CfFlags: 0, CfFeatureVersion: 14}
+	return PyCompilerFlags{CfFlags: 0, CfFeatureVersion: parser.PY_MINOR_VERSION}
 }
 
 // cStdin returns the C stream stdin of runtime: a reader of the run's

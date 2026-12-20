@@ -67,6 +67,29 @@ type frontEnd struct {
 
 func newFrontEnd(ts *ThreadState) *frontEnd { return &frontEnd{ts: ts} }
 
+// warningModule is the opaque representation of a Python module object in
+// the VM-independent parser and compiler packages.
+type warningModule struct{ value Value }
+
+func warningModuleValue(module any) Value {
+	switch m := module.(type) {
+	case nil:
+		return NULL
+	case warningModule:
+		return m.value
+	case string:
+		return PyUnicode_FromString(m)
+	}
+	return NULL
+}
+
+func opaqueWarningModule(module Value) any {
+	if module.IsNULL() {
+		return nil
+	}
+	return warningModule{module}
+}
+
 // parserOptions returns the options of the parser: the warnings and
 // sys.get_int_max_str_digits(), which the parser reads from the
 // interpreter in CPython.
@@ -80,19 +103,19 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 }
 
 // warn issues a warning of the parser or the compiler as
-// PyErr_WarnExplicitObject(category, msg, filename, lineno, NULL, NULL)
+// PyErr_WarnExplicitObject(category, msg, filename, lineno, module, NULL)
 // does. It returns nil, or the exception raised instead: an exception
 // whose Type is category when a filter turned the warning into an error
 // (which the caller replaces with a SyntaxError, as CPython's callers do
 // after PyErr_ExceptionMatches(category) and PyErr_Clear()), or one that
 // stands for the exception of the warnings machinery, which raise puts
 // back.
-func (fe *frontEnd) warn(category, msg, filename string, lineno int) *pyerr.Exception {
+func (fe *frontEnd) warn(category, msg, filename string, lineno int, module any) *pyerr.Exception {
 	ts := fe.ts
 	typ := builtinExceptionByName(category)
 	if typ == nil {
 		PyErr_Format(ts, PyExc_SystemError, "orochi: unknown warning category %s", category)
-	} else if PyErr_WarnExplicitObject(ts, typ, PyUnicode_FromString(msg), PyUnicode_FromString(filename), lineno, NULL, NULL) == 0 {
+	} else if PyErr_WarnExplicitObject(ts, typ, PyUnicode_FromString(msg), PyUnicode_FromString(filename), lineno, warningModuleValue(module), NULL) == 0 {
 		return nil
 	}
 	exc := PyErr_GetRaisedException(ts)
@@ -217,9 +240,11 @@ func parserFlags(flags *PyCompilerFlags) *parser.PyCompilerFlags {
 // _PyParser_ASTFromString parses the source str of the file filename from
 // the start symbol start (Parser/peg_api.c). It returns nil with an
 // exception set on error.
-func _PyParser_ASTFromString(ts *ThreadState, str []byte, filename Value, start int, flags *PyCompilerFlags) ast.ModTy {
+func _PyParser_ASTFromString(ts *ThreadState, str []byte, filename Value, start int, flags *PyCompilerFlags, module Value) ast.ModTy {
 	fe := newFrontEnd(ts)
-	mod, exc := parser.ParseString(str, asStr(filename).goString(), start, parserFlags(flags), fe.parserOptions())
+	opts := fe.parserOptions()
+	opts.Module = opaqueWarningModule(module)
+	mod, exc := parser.ParseString(str, asStr(filename).goString(), start, parserFlags(flags), opts)
 	if exc != nil {
 		fe.raise(exc, filename)
 		return nil
@@ -246,7 +271,7 @@ func _PyParser_ASTFromFile(ts *ThreadState, fp io.Reader, filename Value, start 
 // _PyAST_Compile compiles mod, the syntax tree of the file filename, to a
 // code object (Python/compile.c). It returns nil with an exception set on
 // error.
-func _PyAST_Compile(ts *ThreadState, mod ast.ModTy, filename Value, flags *PyCompilerFlags, optimize int) *PyCodeObject {
+func _PyAST_Compile(ts *ThreadState, mod ast.ModTy, filename Value, flags *PyCompilerFlags, optimize int, module Value) *PyCodeObject {
 	fe := newFrontEnd(ts)
 	mode := "exec"
 	switch mod.(type) {
@@ -264,7 +289,7 @@ func _PyAST_Compile(ts *ThreadState, mod ast.ModTy, filename Value, flags *PyCom
 	if optimize == -1 {
 		optimize = ts.interp.config.OptimizationLevel
 	}
-	code, exc := compiler.Compile(mod, asStr(filename).goString(), mode, cf, optimize, nil, fe.warn)
+	code, exc := compiler.CompileWithModule(mod, asStr(filename).goString(), mode, cf, optimize, nil, fe.warn, opaqueWarningModule(module))
 	if exc != nil {
 		// The SyntaxErrors of the compiler, the symbol table and the
 		// future checks take their text from the file, as
@@ -297,7 +322,12 @@ func _PyRun_StringFlagsWithName(ts *ThreadState, str []byte, name Value, start i
 		name = _Py_STR.anon_string.value()
 	}
 
-	mod := _PyParser_ASTFromString(ts, str, name, start, flags)
+	var module Value
+	if !globals.IsNULL() && PyDict_GetItemStringRef(ts, globals, "__name__", &module) < 0 {
+		return NULL
+	}
+
+	mod := _PyParser_ASTFromString(ts, str, name, start, flags, module)
 	if mod == nil {
 		return NULL
 	}
@@ -406,7 +436,12 @@ func run_mod(ts *ThreadState, mod ast.ModTy, filename, globals, locals Value, fl
 		}
 	}
 
-	co := _PyAST_Compile(ts, mod, interactiveFilename, flags, -1)
+	var module Value
+	if !globals.IsNULL() && PyDict_GetItemStringRef(ts, globals, "__name__", &module) < 0 {
+		return NULL
+	}
+
+	co := _PyAST_Compile(ts, mod, interactiveFilename, flags, -1, module)
 	if co == nil {
 		return NULL
 	}
@@ -438,19 +473,25 @@ func run_mod(ts *ThreadState, mod ast.ModTy, filename, globals, locals Value, fl
 // Py_CompileStringObject compiles the source str of the file filename,
 // parsed from the start symbol start, to a code object.
 func Py_CompileStringObject(ts *ThreadState, str []byte, filename Value, start int, flags *PyCompilerFlags, optimize int) Value {
-	mod := _PyParser_ASTFromString(ts, str, filename, start, flags)
+	return Py_CompileStringObjectWithModule(ts, str, filename, start, flags, optimize, NULL)
+}
+
+// Py_CompileStringObjectWithModule is Py_CompileStringObject with the
+// module object of CPython 3.15's _Py_CompileString.
+func Py_CompileStringObjectWithModule(ts *ThreadState, str []byte, filename Value, start int, flags *PyCompilerFlags, optimize int, module Value) Value {
+	mod := _PyParser_ASTFromString(ts, str, filename, start, flags, module)
 	if mod == nil {
 		return NULL
 	}
 	if flags != nil && flags.CfFlags&PyCF_ONLY_AST != 0 {
 		syntax_check_only := flags.CfFlags&PyCF_OPTIMIZED_AST == PyCF_ONLY_AST /* unoptiomized AST */
-		if _PyCompile_AstPreprocess(ts, mod, filename, flags, optimize, syntax_check_only) < 0 {
+		if _PyCompile_AstPreprocess(ts, mod, filename, flags, optimize, syntax_check_only, module) < 0 {
 			return NULL
 		}
 		result := PyAST_mod2obj(ts, mod)
 		return result
 	}
-	co := _PyAST_Compile(ts, mod, filename, flags, optimize)
+	co := _PyAST_Compile(ts, mod, filename, flags, optimize, module)
 	if co == nil {
 		return NULL
 	}

@@ -389,9 +389,16 @@ func bltinProgramDiffRun(t *testing.T, src string, oracle func(testing.TB, strin
 	if uncaught != "" {
 		t.Fatalf("uncaught exception: %s\noutput:\n%s", uncaught, lineDiff(got, want))
 	}
-	if got != want {
-		t.Errorf("output differs:\n%s", lineDiff(got, want))
+	if got == want {
+		return
 	}
+	if ref, ok := tryCPython315(t, bltinPrelude+src); ok {
+		if got == ref {
+			return
+		}
+		t.Logf("against CPython 3.15: output differs:\n%s", lineDiff(got, ref))
+	}
+	t.Errorf("output differs:\n%s", lineDiff(got, want))
 }
 
 func TestBuiltinFunctions(t *testing.T) {
@@ -1256,12 +1263,24 @@ r(lambda: len(BigLen()))
 `)
 }
 
+// TestBuiltinCompileSignature compares the docstring and the text
+// signature of compile, with the module parameter of CPython 3.15, with
+// CPython 3.15's.
+func TestBuiltinCompileSignature(t *testing.T) {
+	bltinProgramDiff315(t, `import builtins
+f = builtins.compile
+print(repr(f.__doc__), repr(f.__text_signature__), repr(f.__qualname__), repr(f.__module__), repr(f.__self__ is builtins))
+`)
+}
+
 // TestBuiltinModule compares the names of the builtins module, the
 // docstrings and text signatures of its functions and types, and the
 // sizes of the objects of its types.
 func TestBuiltinModule(t *testing.T) {
 	bltinProgramDiff(t, `import builtins
-funcs = sorted(n for n, v in vars(builtins).items() if type(v) is type(len) and n != 'open')
+# compile is excluded: CPython 3.15 gave it the module parameter, which
+# TestBuiltinCompileSignature compares with CPython 3.15.
+funcs = sorted(n for n, v in vars(builtins).items() if type(v) is type(len) and n not in ('open', 'compile'))
 r(lambda: funcs)
 for n in funcs:
     f = getattr(builtins, n)

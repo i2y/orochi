@@ -20,7 +20,7 @@ func oracleCompareDiagnostics(t *testing.T, src string) {
 		t.Fatalf("CPython does not parse: %+v", or.Error)
 	}
 	var got []string
-	warn := func(category, msg, filename string, lineno int) *pyerr.Exception {
+	warn := func(category, msg, filename string, lineno int, module any) *pyerr.Exception {
 		got = append(got, fmt.Sprintf("%s:%d: %s: %s", filename, lineno, category, msg))
 		return nil
 	}

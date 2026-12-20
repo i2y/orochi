@@ -47,7 +47,14 @@ func TestFromJSONLib(t *testing.T) {
 		files = files[:min(len(files), 200)]
 	}
 
-	cmd := cpytest.Command(t, "-c", cpytest.ASTJSON)
+	// The tree being ported to is 3.15's: where its ast differs from 3.14's
+	// (is_lazy of imports, anonymous-scope names), only the reference's dump
+	// is orochi's, and its ast.dump omits Load contexts (ast.Dump315).
+	command, dump := cpytest.Command, ast.Dump
+	if _, ok := cpytest.Lookup315(); ok {
+		command, dump = cpytest.Command315, ast.Dump315
+	}
+	cmd := command(t, "-c", cpytest.ASTJSON)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +98,7 @@ func TestFromJSONLib(t *testing.T) {
 			t.Errorf("%s: %v", f, err)
 			continue
 		}
-		if got := ast.Dump(n, true); got != r.Dump {
+		if got := dump(n, true); got != r.Dump {
 			i := 0
 			for i < len(got) && i < len(r.Dump) && got[i] == r.Dump[i] {
 				i++

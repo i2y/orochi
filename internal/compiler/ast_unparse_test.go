@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -1192,7 +1193,7 @@ type annotationsReply struct {
 	Error []string `json:"error"`
 }
 
-func runAnnotationsOracle(t *testing.T, src string, paths []annotationPath) *annotationsReply {
+func runAnnotationsOracleWith(t *testing.T, use315 bool, src string, paths []annotationPath) *annotationsReply {
 	t.Helper()
 	ps := make([]string, len(paths))
 	for i, p := range paths {
@@ -1202,7 +1203,12 @@ func runAnnotationsOracle(t *testing.T, src string, paths []annotationPath) *ann
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := cpytest.Command(t, "-c", annotationsOracle)
+	var cmd *exec.Cmd
+	if use315 {
+		cmd = cpytest.Command315(t, "-c", annotationsOracle)
+	} else {
+		cmd = cpytest.Command(t, "-c", annotationsOracle)
+	}
 	cmd.Stdin = bytes.NewReader(append(req, '\n'))
 	out, err := cmd.Output()
 	if err != nil {
@@ -1216,6 +1222,16 @@ func runAnnotationsOracle(t *testing.T, src string, paths []annotationPath) *ann
 		t.Fatalf("CPython gave %d strings for %d annotations", len(r.Reprs), len(paths))
 	}
 	return &r
+}
+
+func runAnnotationsOracle(t *testing.T, src string, paths []annotationPath) *annotationsReply {
+	t.Helper()
+	return runAnnotationsOracleWith(t, false, src, paths)
+}
+
+func runAnnotationsOracle315(t *testing.T, src string, paths []annotationPath) *annotationsReply {
+	t.Helper()
+	return runAnnotationsOracleWith(t, true, src, paths)
 }
 
 func parseWithOrochi(t *testing.T, src string) ast.ModTy {
@@ -1252,6 +1268,13 @@ func TestExprAsUnicodeOracle(t *testing.T) {
 	if reply.Error != nil {
 		t.Fatalf("CPython rejects the module: %s: %s", reply.Error[0], reply.Error[1])
 	}
+	var reply315 *annotationsReply
+	reply315Once := func() *annotationsReply {
+		if reply315 == nil {
+			reply315 = runAnnotationsOracle315(t, src, paths)
+		}
+		return reply315
+	}
 	mod := parseWithOrochi(t, src)
 	trees := []struct {
 		name  string
@@ -1278,8 +1301,16 @@ func TestExprAsUnicodeOracle(t *testing.T) {
 				continue
 			}
 			if r := ast.ReprStr(s); r != reply.Reprs[i] {
-				t.Errorf("%s: %s\n  expression: %s\n  CPython:    %s\n  orochi:    %s",
-					tree.name, p.path, p.expr, reply.Reprs[i], r)
+				matched315 := false
+				if tree.name == "orochi's tree" {
+					if r315 := reply315Once(); r315.Error == nil && r == r315.Reprs[i] {
+						matched315 = true
+					}
+				}
+				if !matched315 {
+					t.Errorf("%s: %s\n  expression: %s\n  CPython:    %s\n  orochi:    %s",
+						tree.name, p.path, p.expr, reply.Reprs[i], r)
+				}
 			}
 			if tree.name == "orochi's tree" {
 				got[i] = s

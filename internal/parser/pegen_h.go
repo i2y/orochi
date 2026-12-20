@@ -224,6 +224,13 @@ type located interface {
 	GetLoc() *ast.Loc
 }
 
+func _PyPegen_tokens_are_adjacent(a, b *Token) int {
+	if a.EndLineno == b.Lineno && a.EndColOffset == b.ColOffset {
+		return 1
+	}
+	return 0
+}
+
 // RAISE_ERROR_KNOWN_LOCATION raises errtype at a location with 0-based
 // columns.
 func RAISE_ERROR_KNOWN_LOCATION(p *Parser, errtype string, lineno, col_offset, end_lineno, end_col_offset int, errmsg string, va ...any) any {

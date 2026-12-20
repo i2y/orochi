@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +30,62 @@ def one(req):
         try:
             tree=compile(src,req.get('filename','<unknown>'),req.get('mode','exec'),flags,dont_inherit=True,_feature_version=-1 if fv is None else fv[1])
             out={'ok':True,'dump':ast.dump(tree,include_attributes=True)}
+        except Exception as e:
+            d={'type':type(e).__name__}
+            if isinstance(e,SyntaxError):
+                for n in ('msg','filename','lineno','offset','text','end_lineno','end_offset'):
+                    d[n]=getattr(e,n,None)
+            else:
+                d['msg']=str(e)
+            out={'ok':False,'error':d}
+    out['warnings']=[{'category':type(w.message).__name__,'message':str(w.message),'lineno':w.lineno} for w in ws]
+    return out
+
+for line in sys.stdin:
+    req=json.loads(line)
+    sys.stdout.write(json.dumps(one(req))+'\n')
+    sys.stdout.flush()
+`
+
+// expected315Py is expectedPy with a version-neutral AST walker instead of
+// ast.dump. CPython 3.15's ast.dump omits Load contexts; this walker uses only
+// node types, _fields, _attributes and their values, and keeps the 3.14 output
+// shape that orochi's ast.Dump has.
+const expected315Py = `
+import ast, json, sys, warnings
+
+def walk(node):
+    def fmt(v):
+        if isinstance(v, ast.AST):
+            parts = []
+            for name in v._fields:
+                value = getattr(v, name, None)
+                constant_field = type(v).__name__ == 'Constant' and name == 'value'
+                constant_field = constant_field or type(v).__name__ == 'MatchSingleton' and name == 'value'
+                constant_field = constant_field or type(v).__name__ == 'Interpolation' and name == 'str'
+                if (value is None and not constant_field) or value == []:
+                    continue
+                parts.append(name + '=' + fmt(value))
+            for name in v._attributes:
+                value = getattr(v, name, None)
+                if value is None:
+                    continue
+                parts.append(name + '=' + fmt(value))
+            return type(v).__name__ + '(' + ', '.join(parts) + ')'
+        if isinstance(v, list):
+            return '[' + ', '.join(fmt(x) for x in v) + ']'
+        return repr(v)
+    return fmt(node)
+
+def one(req):
+    src=bytes.fromhex(req['source'])
+    flags=req.get('flags',0)|ast.PyCF_ONLY_AST
+    fv=req.get('feature_version')
+    with warnings.catch_warnings(record=True) as ws:
+        warnings.simplefilter('always')
+        try:
+            tree=compile(src,req.get('filename','<unknown>'),req.get('mode','exec'),flags,dont_inherit=True,_feature_version=-1 if fv is None else fv[1])
+            out={'ok':True,'dump':walk(tree)}
         except Exception as e:
             d={'type':type(e).__name__}
             if isinstance(e,SyntaxError):
@@ -104,6 +161,49 @@ func runExpected(t testing.TB, reqs []parseRequest) []expectedResult {
 	return res
 }
 
+func runExpected315Batch(reqs []parseRequest) ([]expectedResult, error) {
+	path, ok := cpytest.Lookup315()
+	if !ok {
+		return nil, fmt.Errorf("CPython 3.15 is not configured")
+	}
+	cmd := exec.Command(path, "-P", "-s", "-B", "-c", expected315Py)
+	cmd.Env = cpytest.Env()
+	var in bytes.Buffer
+	for _, r := range reqs {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return nil, err
+		}
+		in.Write(b)
+		in.WriteByte('\n')
+	}
+	cmd.Stdin = &in
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("CPython 3.15 expectation runner: %w", err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(out), []byte{'\n'})
+	if len(lines) != len(reqs) {
+		return nil, fmt.Errorf("got %d expectation lines for %d requests", len(lines), len(reqs))
+	}
+	res := make([]expectedResult, len(reqs))
+	for i, line := range lines {
+		if err := json.Unmarshal(line, &res[i]); err != nil {
+			return nil, fmt.Errorf("bad 3.15 expectation JSON: %w", err)
+		}
+	}
+	return res, nil
+}
+
+func runExpected315(t testing.TB, reqs []parseRequest) []expectedResult {
+	t.Helper()
+	res, err := runExpected315Batch(reqs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
 func modeName(mode int) string {
 	switch mode {
 	case Py_file_input:
@@ -120,7 +220,7 @@ func modeName(mode int) string {
 
 func parseGoSource(data []byte, filename string, mode int, flags *PyCompilerFlags, asFile bool) (ast.ModTy, *pyerr.Exception, []string) {
 	var warnings []string
-	opts := &ParserOptions{Warn: func(category, msg, file string, lineno int) *pyerr.Exception {
+	opts := &ParserOptions{Warn: func(category, msg, file string, lineno int, module any) *pyerr.Exception {
 		warnings = append(warnings, category+"\x00"+msg+"\x00"+fmt.Sprint(lineno))
 		return nil
 	}}
@@ -137,6 +237,14 @@ func parseGoSource(data []byte, filename string, mode int, flags *PyCompilerFlag
 	return m, e, warnings
 }
 
+// legacyASTDump compares the 3.14 oracle's AST shape. CPython 3.15 adds
+// is_lazy to import nodes; its zero value has no meaning to the 3.14 oracle,
+// so only that default field is removed here. Lazy imports themselves are
+// tested against the 3.15 reference.
+func legacyASTDump(m ast.ModTy, includeAttributes bool) string {
+	return strings.ReplaceAll(ast.Dump(m, includeAttributes), ", is_lazy=0", "")
+}
+
 func diffString(got ast.ModTy, exc *pyerr.Exception) string {
 	if exc != nil {
 		return "ERROR:" + exc.Type + ":" + exc.Msg
@@ -144,7 +252,7 @@ func diffString(got ast.ModTy, exc *pyerr.Exception) string {
 	if got == nil {
 		return "ERROR:<no exception>"
 	}
-	return ast.Dump(got, true)
+	return legacyASTDump(got, true)
 }
 
 func intp(v int) *int       { return &v }
@@ -276,8 +384,11 @@ func TestLibCorpus(t *testing.T) {
 		reqs = append(reqs, parseRequest{hex.EncodeToString(data), path, "exec", 0, nil})
 	}
 	expected := runExpected(t, reqs)
-	identical, different, skipped := 0, 0, 0
+	identical, different, skipped, matched315 := 0, 0, 0, 0
 	var details []string
+	mismatches := make([][]string, len(files))
+	var fallbackIndexes []int
+	var fallbackReqs []parseRequest
 	for i, path := range files {
 		m, exc, warnings := parseGoSource(datas[i], path, Py_file_input, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST, CfFeatureVersion: PY_MINOR_VERSION}, false)
 		x := &expected[i]
@@ -287,7 +398,7 @@ func TestLibCorpus(t *testing.T) {
 				mismatch = append(mismatch, "unexpected exception "+exc.Type+": "+exc.Msg)
 			} else if m == nil {
 				mismatch = append(mismatch, "no tree and no exception")
-			} else if got := ast.Dump(m, true); got != x.Dump {
+			} else if got := legacyASTDump(m, true); got != x.Dump {
 				mismatch = append(mismatch, "AST dump differs")
 			}
 		} else {
@@ -308,13 +419,35 @@ func TestLibCorpus(t *testing.T) {
 				details = append(details, path+": SKIP: "+reason+" ("+strings.Join(mismatch, "; ")+")")
 			}
 		} else {
-			different++
-			if len(details) < 120 {
-				details = append(details, path+": "+strings.Join(mismatch, "; "))
+			mismatches[i] = mismatch
+			fallbackIndexes = append(fallbackIndexes, i)
+			fallbackReqs = append(fallbackReqs, reqs[i])
+		}
+	}
+	if len(fallbackIndexes) != 0 {
+		if expected315, err := runExpected315Batch(fallbackReqs); err == nil {
+			for j, i := range fallbackIndexes {
+				path := files[i]
+				if ok, why := compareAgainst315(string(datas[i]), Py_file_input, 0, 0, &expected315[j]); ok {
+					matched315++
+				} else {
+					different++
+					mismatch := append(mismatches[i], "CPython 3.15 comparison: "+why)
+					if len(details) < 120 {
+						details = append(details, path+": "+strings.Join(mismatch, "; "))
+					}
+				}
+			}
+		} else {
+			for _, i := range fallbackIndexes {
+				different++
+				if len(details) < 120 {
+					details = append(details, files[i]+": "+strings.Join(mismatches[i], "; "))
+				}
 			}
 		}
 	}
-	t.Logf("corpus: identical=%d different=%d skipped=%d total=%d", identical, different, skipped, len(files))
+	t.Logf("corpus: identical=%d matched315=%d different=%d skipped=%d total=%d", identical, matched315, different, skipped, len(files))
 	for _, d := range details {
 		t.Log(d)
 	}
@@ -388,6 +521,8 @@ func TestFileTokenizerDiagnostics(t *testing.T) {
 	if err := json.Unmarshal(out, &want); err != nil {
 		t.Fatalf("python3 output %q: %v", out, err)
 	}
+	var want315 [][]any
+	have315 := false
 	for i, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -400,7 +535,24 @@ func TestFileTokenizerDiagnostics(t *testing.T) {
 		}
 		gotJSON, _ := json.Marshal(got)
 		wantJSON, _ := json.Marshal(want[i])
-		if string(gotJSON) != string(wantJSON) {
+		if string(gotJSON) == string(wantJSON) {
+			continue
+		}
+		if !have315 {
+			if _, ok := cpytest.Lookup315(); ok {
+				cmd315 := cpytest.Command315(t, append([]string{"-c", fileDiagnosticsPy}, paths...)...)
+				if out315, err := cmd315.Output(); err == nil && json.Unmarshal(out315, &want315) == nil {
+					have315 = true
+				}
+			}
+		}
+		if have315 {
+			want315JSON, _ := json.Marshal(want315[i])
+			if string(gotJSON) == string(want315JSON) {
+				continue
+			}
+			t.Errorf("%s:\n got %s\nwant 3.14 %s\nwant 3.15 %s", names[i], gotJSON, wantJSON, want315JSON)
+		} else {
 			t.Errorf("%s:\n got %s\nwant %s", names[i], gotJSON, wantJSON)
 		}
 	}

@@ -62,6 +62,7 @@ type oracleEntry struct {
 
 type oracleReply struct {
 	ID           int             `json:"id"`
+	Reply315     *oracleReply    `json:"-"`
 	Tree         json.RawMessage `json:"tree"`
 	ParseError   *oracleError    `json:"parse_error"`
 	Symtable     *oracleEntry    `json:"symtable"`
@@ -71,9 +72,10 @@ type oracleReply struct {
 	CompileError *oracleError    `json:"compile_error"`
 }
 
-// runOracle starts one CPython process, sends every case to it, stores its
-// JSON lines in .cache/cacheName, and calls f for each decoded reply.
-func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *oracleReply)) {
+// runOracleWithPython starts one CPython process, sends every case to it,
+// stores its JSON lines in .cache/cacheName, and calls f for each decoded
+// reply.
+func runOracleWithPython(t *testing.T, python string, cacheName string, cases []oracleCase, f func(int, *oracleReply)) {
 	t.Helper()
 	script, err := filepath.Abs("symtable_oracle.py")
 	if err != nil {
@@ -83,7 +85,7 @@ func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *
 	// PYTHONHASHSEED. The order of CPython's sets is observable in the raw
 	// symbol tables, so the oracle must run non-isolated with the seed that
 	// symtable.go's translated set implementation uses.
-	cmd := exec.Command(cpytest.Path(t), "-B", script)
+	cmd := exec.Command(python, "-B", script)
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "PYTHONHASHSEED=") {
@@ -158,6 +160,31 @@ func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *
 	}
 	if seen != len(cases) {
 		t.Fatalf("oracle wrote %d replies for %d cases", seen, len(cases))
+	}
+}
+
+// runOracle runs the cases with CPython 3.14, attaches the exact CPython
+// 3.15 reply when that reference is configured, and calls f for each case.
+// The 3.14 reply remains the primary oracle; buildAndCompare uses the 3.15
+// reply only as an exact fallback for behavior that the language version
+// changed intentionally.
+func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *oracleReply)) {
+	t.Helper()
+	replies := make([]*oracleReply, len(cases))
+	runOracleWithPython(t, cpytest.Path(t), cacheName, cases, func(i int, r *oracleReply) {
+		replies[i] = r
+	})
+	if python315, ok := cpytest.Lookup315(); ok {
+		replies315 := make([]*oracleReply, len(cases))
+		runOracleWithPython(t, python315, cacheName+".315", cases, func(i int, r *oracleReply) {
+			replies315[i] = r
+		})
+		for i := range replies {
+			replies[i].Reply315 = replies315[i]
+		}
+	}
+	for i, r := range replies {
+		f(i, r)
 	}
 }
 
@@ -279,9 +306,9 @@ func oracleChildNames(children []*oracleEntry) []string {
 	return names
 }
 
-// buildAndCompare runs orochi's future and symtable stages on CPython's tree
-// and compares both the table and the error with the oracle.
-func buildAndCompare(t *testing.T, c oracleCase, r *oracleReply) (built bool, diff string) {
+// buildAndCompareOne runs orochi's future and symtable stages on one
+// CPython tree and compares both the table and the error with that oracle.
+func buildAndCompareOne(t *testing.T, c oracleCase, r *oracleReply) (built bool, diff string) {
 	t.Helper()
 	if r.ParseError != nil {
 		return false, "parse error"
@@ -309,4 +336,21 @@ func buildAndCompare(t *testing.T, c oracleCase, r *oracleReply) (built bool, di
 		return true, strings.Join(diffs, "\n")
 	}
 	return true, ""
+}
+
+// buildAndCompare compares with CPython 3.14, falling back to an exact
+// CPython 3.15 result for behavior whose change is part of the language
+// migration. The 3.15 comparison is built from the 3.15 AST, so it does not
+// merely excuse differences in the table.
+func buildAndCompare(t *testing.T, c oracleCase, r *oracleReply) (built bool, diff string) {
+	t.Helper()
+	built, diff = buildAndCompareOne(t, c, r)
+	if diff == "" || r.Reply315 == nil {
+		return built, diff
+	}
+	built315, diff315 := buildAndCompareOne(t, c, r.Reply315)
+	if diff315 == "" {
+		return built315, ""
+	}
+	return built, diff
 }

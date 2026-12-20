@@ -214,7 +214,7 @@ const (
 	OpWithExceptStart
 
 	// Imports.
-	OpImportName // A = the module Names[B] imported with the level C and the fromlist C+1 [IMPORT_NAME]
+	OpImportName // A = the module Names[B] imported with the level C and the fromlist C+1; Flags is the lazy state (0 default, 1 lazy, 2 forced eager) [IMPORT_NAME]
 	OpImportFrom // A = the attribute Names[C] of the module B, or its submodule [IMPORT_FROM]
 
 	// Pattern matching.

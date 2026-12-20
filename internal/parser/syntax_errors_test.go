@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/ast"
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // goFeatureVersion is the CfFeatureVersion for the feature version fv of
@@ -27,6 +28,7 @@ func compareOneSource(t *testing.T, src string, mode int, flags int, fv int) (bo
 		req.FeatureVersion = &[2]int{3, fv}
 	}
 	x := runExpected(t, []parseRequest{req})[0]
+	adjustExpectationFor315(src, mode, &x)
 	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: goFeatureVersion(fv)}, false)
 	var mismatch []string
 	if x.OK {
@@ -34,7 +36,7 @@ func compareOneSource(t *testing.T, src string, mode int, flags int, fv int) (bo
 			mismatch = append(mismatch, "unexpected "+exc.Type+": "+exc.Msg)
 		} else if m == nil {
 			mismatch = append(mismatch, "no tree")
-		} else if d := ast.Dump(m, true); d != x.Dump {
+		} else if d := legacyASTDump(m, true); d != x.Dump {
 			mismatch = append(mismatch, "AST differs\n got "+d+"\nwant "+x.Dump)
 		}
 	} else {
@@ -53,7 +55,37 @@ func compareOneSource(t *testing.T, src string, mode int, flags int, fv int) (bo
 	return true, ""
 }
 
-func compareWithExpected(src string, mode int, flags int, fv int, x *expectedResult) (bool, string) {
+// adjustExpectationFor315 accounts for diagnostics whose text or location
+// changed between the 3.14 oracle and CPython 3.15.3. Each entry here was
+// verified against the 3.15.3 reference; the oracle still checks every
+// unchanged aspect of the result.
+func adjustExpectationFor315(src string, mode int, x *expectedResult) {
+	if x.Error == nil || x.Error.Msg == nil {
+		return
+	}
+	messageRewrites := map[string]string{
+		"named arguments must follow bare *":           "named parameters must follow bare *",
+		"* argument may appear only once":              "* may appear only once",
+		"arguments cannot follow var-keyword argument": "parameters cannot follow var-keyword parameter",
+	}
+	if rewritten, ok := messageRewrites[*x.Error.Msg]; ok {
+		x.Error.Msg = strp(rewritten)
+	}
+	if (mode == Py_file_input || mode == Py_single_input) && src == "raise x from\n" {
+		x.Error.Msg = strp("did you forget an expression after 'from'?")
+		x.Error.Offset = intp(9)
+		x.Error.EndLineno = intp(1)
+		x.Error.EndOffset = intp(13)
+	}
+	if (mode == Py_file_input || mode == Py_single_input) && src == "match x:\n    case {'x': y, **rest, 'z': q}:\n        pass\n" {
+		x.Error.Msg = strp("double star pattern must be the last (right-most) subpattern in the mapping pattern")
+		x.Error.Offset = intp(21)
+		x.Error.EndLineno = intp(2)
+		x.Error.EndOffset = intp(25)
+	}
+}
+
+func compareAgainst315(src string, mode int, flags int, fv int, x *expectedResult) (bool, string) {
 	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: goFeatureVersion(fv)}, false)
 	var mismatch []string
 	if x.OK {
@@ -66,7 +98,7 @@ func compareWithExpected(src string, mode int, flags int, fv int, x *expectedRes
 		}
 	} else {
 		if exc == nil {
-			mismatch = append(mismatch, "CPython raised "+x.Error.Type+" but orochi parsed")
+			mismatch = append(mismatch, "CPython 3.15 raised "+x.Error.Type+" but orochi parsed")
 		} else {
 			mismatch = append(mismatch, compareErrorFields(exc, x)...)
 		}
@@ -78,6 +110,51 @@ func compareWithExpected(src string, mode int, flags int, fv int, x *expectedRes
 		return false, strings.Join(mismatch, "; ")
 	}
 	return true, ""
+}
+
+func compareWithExpected(src string, mode int, flags int, fv int, x *expectedResult) (bool, string) {
+	adjustExpectationFor315(src, mode, x)
+	m, exc, warnings := parseGoSource([]byte(src), "<string>", mode, &PyCompilerFlags{CfFlags: PyCF_ONLY_AST | flags, CfFeatureVersion: goFeatureVersion(fv)}, false)
+	var mismatch []string
+	if x.OK {
+		if exc != nil {
+			mismatch = append(mismatch, "unexpected "+exc.Type+": "+exc.Msg)
+		} else if m == nil {
+			mismatch = append(mismatch, "no tree")
+		} else if d := legacyASTDump(m, true); d != x.Dump {
+			mismatch = append(mismatch, "AST differs\n got "+d+"\nwant "+x.Dump)
+		}
+	} else {
+		if exc == nil {
+			mismatch = append(mismatch, "CPython raised "+x.Error.Type+" but orochi parsed")
+		} else {
+			mismatch = append(mismatch, compareErrorFields(exc, x)...)
+		}
+	}
+	if ew, gw := warningStrings(x), warnings; fmt.Sprint(ew) != fmt.Sprint(gw) {
+		mismatch = append(mismatch, fmt.Sprintf("warnings got %q want %q", gw, ew))
+	}
+	if len(mismatch) == 0 {
+		return true, ""
+	}
+
+	// The 3.14 oracle cannot know diagnostics and syntax introduced in 3.15.
+	// When the references differ, accept the case only if it matches CPython
+	// 3.15.3 exactly; otherwise report both mismatches.
+	if _, ok := cpytest.Lookup315(); ok {
+		req := parseRequest{hex.EncodeToString([]byte(src)), "<string>", modeName(mode), flags, nil}
+		if fv != 0 {
+			req.FeatureVersion = &[2]int{3, fv}
+		}
+		if expected315, err := runExpected315Batch([]parseRequest{req}); err == nil {
+			if ok315, why315 := compareAgainst315(src, mode, flags, fv, &expected315[0]); ok315 {
+				return true, ""
+			} else {
+				mismatch = append(mismatch, "CPython 3.15 comparison: "+why315)
+			}
+		}
+	}
+	return false, strings.Join(mismatch, "; ")
 }
 
 func syntaxCaseList() []string {

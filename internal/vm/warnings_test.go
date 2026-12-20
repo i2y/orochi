@@ -323,19 +323,39 @@ func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string)
 	if len(lines) != len(steps) {
 		t.Fatalf("CPython printed %d lines for %d steps:\n%s", len(lines), len(steps), out)
 	}
+	var lines315 []string
+	if out315, ok := tryCPython315(t, src.String()); ok {
+		lines315 = strings.Split(strings.TrimSuffix(out315, "\n"), "\n")
+		if len(lines315) != len(steps) {
+			t.Fatalf("CPython 3.15 printed %d lines for %d steps:\n%s", len(lines315), len(steps), out315)
+		}
+	}
+	decode := func(line string) (string, string, bool) {
+		fields := strings.Split(line, " ")
+		if len(fields) != 2 {
+			return "", "", false
+		}
+		r, err1 := hex.DecodeString(fields[0])
+		e, err2 := hex.DecodeString(fields[1])
+		if err1 != nil || err2 != nil {
+			return "", "", false
+		}
+		return string(r), string(e), true
+	}
 
 	w := newWarnTest(t)
 	for i, s := range steps {
-		var wantRes, wantErr string
-		if fields := strings.Split(lines[i], " "); len(fields) == 2 {
-			r, err1 := hex.DecodeString(fields[0])
-			e, err2 := hex.DecodeString(fields[1])
-			if err1 != nil || err2 != nil {
-				t.Fatalf("step %d: bad line from CPython: %q", i, lines[i])
-			}
-			wantRes, wantErr = string(r), string(e)
-		} else {
+		wantRes, wantErr, ok := decode(lines[i])
+		if !ok {
 			t.Fatalf("step %d: bad line from CPython: %q", i, lines[i])
+		}
+		var res315, err315 string
+		ok315 := false
+		if len(lines315) != 0 {
+			res315, err315, ok315 = decode(lines315[i])
+			if !ok315 {
+				t.Fatalf("step %d: bad line from CPython 3.15: %q", i, lines315[i])
+			}
 		}
 
 		w.stderr.Reset()
@@ -344,6 +364,9 @@ func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string)
 			got += " (and an exception is set: " + w.exception() + ")"
 		}
 		if got != wantRes || w.stderr.String() != wantErr {
+			if ok315 && got == res315 && w.stderr.String() == err315 {
+				continue
+			}
 			t.Errorf("step %d, %s:\n got:  %q, stderr %q\n want: %q, stderr %q",
 				i, s.py, got, w.stderr.String(), wantRes, wantErr)
 		}
