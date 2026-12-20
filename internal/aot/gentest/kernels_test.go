@@ -498,6 +498,8 @@ func TestKernelSignals(t *testing.T) {
 import os, signal, sys, threading, time
 
 got = []
+seen = []
+rearm = None
 def handler(sig, frame):
     # The frame that the signal finds can be that of a callback that a
     # collection of Go's runs on top of floop's, such as the callback of the
@@ -505,6 +507,14 @@ def handler(sig, frame):
     # looks at the frame below it.
     while frame.f_code.co_name not in ('floop', '<module>') and frame.f_back is not None:
         frame = frame.f_back
+    if seen or frame.f_code.co_name != 'floop' or 'i' not in frame.f_locals:
+        # A signal that comes before floop's loop runs: the signals come
+        # again until one comes while it runs. Or one after the signal
+        # that the handler takes, which can come while the handler runs.
+        if not seen and rearm is not None:
+            rearm()
+        return
+    seen.append(sig)
     loc = frame.f_locals
     info = [frame.f_code.co_name, frame.f_lineno, sorted(loc)]
     if frame.f_code.co_name == 'floop':
@@ -519,15 +529,19 @@ def handler(sig, frame):
     got.append(info)
 `
 	// The loops call floop until the handler has run, should the signal
-	// come late.
+	// come late. The handler takes one signal, the first that comes while
+	// floop's loop runs, and the signals come again until it has one: on a
+	// loaded CI runner, the first came before the main thread had reached
+	// the loop.
 	for _, test := range []struct{ name, prog string }{
 		{"kill from a thread", handler + `
 signal.signal(signal.SIGUSR1, handler)
 sys.setswitchinterval(1e-4)
 def send():
-    time.sleep(0.001)
-    os.kill(os.getpid(), signal.SIGUSR1)
-th = threading.Thread(target=send)
+    while not seen:
+        time.sleep(0.001)
+        os.kill(os.getpid(), signal.SIGUSR1)
+th = threading.Thread(target=send, daemon=True)
 th.start()
 while not got:
     r = aotmod.floop(10**7)
@@ -538,9 +552,10 @@ print(r.hex(), got)
 signal.signal(signal.SIGUSR1, handler)
 sys.setswitchinterval(1e-4)
 def send():
-    time.sleep(0.001)
-    signal.raise_signal(signal.SIGUSR1)
-th = threading.Thread(target=send)
+    while not seen:
+        time.sleep(0.001)
+        signal.raise_signal(signal.SIGUSR1)
+th = threading.Thread(target=send, daemon=True)
 th.start()
 while not got:
     r = aotmod.floop(10**7)
@@ -551,10 +566,13 @@ print(r.hex(), got)
 		// compiled loop runs.
 		{"timer", handler + `
 signal.signal(signal.SIGALRM, handler)
-signal.setitimer(signal.ITIMER_REAL, 0.001)
-while not got:
-    r = aotmod.floop(10**7)
-signal.setitimer(signal.ITIMER_REAL, 0)
+rearm = lambda: signal.setitimer(signal.ITIMER_REAL, 0.001)
+rearm()
+try:
+    while not got:
+        r = aotmod.floop(10**7)
+finally:
+    signal.setitimer(signal.ITIMER_REAL, 0)
 print(r.hex(), got)
 `},
 	} {
