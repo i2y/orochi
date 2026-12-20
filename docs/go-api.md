@@ -377,10 +377,14 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
+- While the code holds the import lock (`_imp.acquire_lock()`, which the import system takes for a
+  moment to find the lock of a module), the interrupt waits until the code releases it. Raised
+  before the `try` statement that releases the lock, it would leave the lock held, and every later
+  import in the interpreter would wait for good.
 - The handlers run for `Options.CancelGrace` at most (`DefaultCancelGrace`, one second, when it is
   zero: `subprocess` waits a quarter of a second for a child before it kills it). Then the
-  interrupt is raised at every check and in every wait, handlers included, and every handler that
-  ends raises it again, so the thread unwinds, running only the code of its handlers that makes no
+  interrupt is raised at every check and in every wait, handlers and holders of the import lock
+  included, and every handler that ends raises it again, so the thread unwinds, running only the code of its handlers that makes no
   call and no loop.
 - `Run` returns an error that wraps `ctx.Err()` and the Python exception, whose traceback shows
   where the code was: `errors.Is(err, context.DeadlineExceeded)` and `errors.As(err, &exc)` both
