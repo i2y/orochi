@@ -1,8 +1,8 @@
-// Package pyunicode is CPython 3.14.6's Unicode database (Unicode 16.0.0):
+// Package pyunicode is CPython 3.15.3's Unicode database (Unicode 17.0.0):
 // the character types of Objects/unicodectype.c and the unicodedata module
 // of Modules/unicodedata.c, with their tables generated from CPython's
-// headers by tools/ucdgen. Go's unicode package is newer (Unicode 17), so
-// everything that must agree with CPython uses these.
+// headers by tools/ucdgen. Everything that must agree with CPython uses
+// these rather than Go's unicode package.
 package pyunicode
 
 // IsXIDStart reports whether r has the XID_Start property. The underscore

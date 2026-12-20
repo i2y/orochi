@@ -117,7 +117,7 @@ func ensureNameResults(t testing.TB, names []string) {
 			nameResultsErr = err
 			return
 		}
-		cmd := cpytest.Command(t, "-c", nameCheckScript)
+		cmd := cpytest.Command315(t, "-c", nameCheckScript)
 		cmd.Dir = "../.."
 		out, err := cmd.CombinedOutput()
 		if err != nil {

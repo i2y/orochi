@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -52,12 +53,27 @@ func sreEnv(extra ...string) []string {
 // sys.modules itself (runSreProgram).
 func checkSreProgram(t *testing.T, src string, env []string) {
 	t.Helper()
+	checkSreProgramAs(t, src, env, cpytest.Command)
+}
+
+// checkSreProgram315 is checkSreProgram with the CPython 3.15 reference,
+// for the behavior that Unicode 17 and the _sre of CPython 3.15 changed.
+func checkSreProgram315(t *testing.T, src string, env []string) {
+	t.Helper()
+	checkSreProgramAs(t, src, env, cpytest.Command315)
+}
+
+// checkSreProgramAs runs src with orochi and with the CPython of command
+// in the environment env, and fails the test when their standard output
+// or error differ.
+func checkSreProgramAs(t *testing.T, src string, env []string, command func(testing.TB, ...string) *exec.Cmd) {
+	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "prog.py")
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := cpytest.Command(t, file)
+	cmd := command(t, file)
 	cmd.Env = env
 	var cout, cerr bytes.Buffer
 	cmd.Stdout = &cout
@@ -160,7 +176,7 @@ def show(label, f):
 // types of its objects, and their attributes, docstrings and text
 // signatures.
 func TestSreModule(t *testing.T) {
-	checkSreProgram(t, srePrelude+`
+	checkSreProgram315(t, srePrelude+`
 print(_sre.__name__, repr(_sre.__doc__))
 print([k for k in dir(_sre) if not k.startswith('__')])
 print(_sre.MAGIC, _sre.CODESIZE, _sre.MAXREPEAT, _sre.MAXGROUPS, repr(_sre.copyright))
@@ -691,7 +707,7 @@ func TestSreTestRe(t *testing.T) {
 	if defs == "" {
 		t.Skip("CPython has no test.test_re")
 	}
-	checkSreProgram(t, sreCorpusPrelude+defs, sreEnv())
+	checkSreProgram315(t, sreCorpusPrelude+defs, sreEnv())
 }
 
 // sreAPIDefs are the patterns of TestSreAPI (see sreGenerator's defs).
@@ -711,7 +727,7 @@ const sreAPIDefs = `[
 // their arguments.
 func TestSreAPI(t *testing.T) {
 	defs := sreGenerate(t, "defs", sreAPIDefs)
-	checkSreProgram(t, srePrelude+sreTemplates+defs+sreAPIProgram, sreEnv())
+	checkSreProgram315(t, srePrelude+sreTemplates+defs+sreAPIProgram, sreEnv())
 }
 
 // sreAPIProgram is the program of TestSreAPI, which follows the

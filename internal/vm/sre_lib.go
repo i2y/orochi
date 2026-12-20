@@ -1,4 +1,4 @@
-// Translates Modules/_sre/sre_lib.h of CPython 3.14.6, the matching engine
+// Translates Modules/_sre/sre_lib.h of CPython 3.15.3, the matching engine
 // of the _sre module, with the table of computed-goto targets of
 // Modules/_sre/sre_targets.h.
 //
@@ -317,16 +317,75 @@ func sre_ucs_charset_find[T ucs](state *SRE_STATE, set []SRE_CODE, data []T, ptr
 }
 
 // sre_ucs_charset_loc_ignore reports whether ch, in either case of the
-// locale, is a member of the set set (SRE(charset_loc_ignore)).
+// locale, is a member of the set set (SRE(charset_loc_ignore)). Like
+// sre_ucs_charset, but it matches both locale cases of ch against every
+// set member: testing the whole set once per case would complement it
+// before closing it under case instead of after, so that [^bc] matched
+// b'B'. BIGCHARSET and RANGE_UNI_IGNORE are not handled: they never occur
+// in a set of a bytes pattern.
 func sre_ucs_charset_loc_ignore(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
 	var lo, up SRE_CODE
+	ok := true
+
 	lo = sre_lower_locale(state, ch)
-	if sre_ucs_charset(state, set, lo) {
-		return true
+	up = sre_upper_locale(state, ch)
+	if up == lo {
+		return sre_ucs_charset(state, set, lo)
 	}
 
-	up = sre_upper_locale(state, ch)
-	return up != lo && sre_ucs_charset(state, set, up)
+	// orochi: s is C's set as an index into the code that set starts with,
+	// as in sre_ucs_charset.
+	s := 0
+	for {
+		op := set[s]
+		s++
+		switch op {
+
+		case SRE_OP_FAILURE:
+			return !ok
+
+		case SRE_OP_LITERAL:
+			/* <LITERAL> <code> */
+			if lo == set[s] || up == set[s] {
+				return ok
+			}
+			s++
+
+		case SRE_OP_CATEGORY:
+			/* <CATEGORY> <code> */
+			if sre_category(state, set[s], lo) ||
+				sre_category(state, set[s], up) {
+				return ok
+			}
+			s++
+
+		case SRE_OP_CHARSET:
+			/* <CHARSET> <bitmap> */
+			if (lo < 256 &&
+				(set[s+int(lo/SRE_CODE_BITS)]&(1<<(lo&(SRE_CODE_BITS-1)))) != 0) ||
+				(up < 256 &&
+					(set[s+int(up/SRE_CODE_BITS)]&(1<<(up&(SRE_CODE_BITS-1)))) != 0) {
+				return ok
+			}
+			s += 256 / SRE_CODE_BITS
+
+		case SRE_OP_RANGE:
+			/* <RANGE> <lower> <upper> */
+			if (set[s] <= lo && lo <= set[s+1]) ||
+				(set[s] <= up && up <= set[s+1]) {
+				return ok
+			}
+			s += 2
+
+		case SRE_OP_NEGATE:
+			ok = !ok
+
+		default:
+			/* internal error -- there's not much we can do about it
+			   here, so let's just pretend it didn't match... */
+			return false
+		}
+	}
 }
 
 // sre_ucs_count returns how many times in a row, at most maxcount, the

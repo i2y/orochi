@@ -32,7 +32,7 @@ def show(label, f):
 // orochi's parser has its own name database (internal/pyunicode).
 func TestUnicodeNameCAPI(t *testing.T) {
 	ci := newCodecsTestInterp(t)
-	checkCodecsProgramIn(t, ci, unicodeNameCAPIShow+`
+	checkCodecsProgramIn315(t, ci, unicodeNameCAPIShow+`
 print('unicodedata' in sys.modules)
 STRS = ['a\xe9', '\x00\x7f\x80\x9f\xa0\xff', '\U00000100\U000020ac\U0000ac00\U0000d7a3\U0000d7a4',
         '\U00004e00\U00009fff\U00003400\U00020000\U0002a6df\U00017000\U00018800',
@@ -90,7 +90,7 @@ for data in (b'\\N', b'\\Nx', b'\\N{', b'\\N{}', b'\\N{SPACE', b'ab\\N{SPA', b'\
 // nothing.
 func TestUnicodeNameCAPIImportFails(t *testing.T) {
 	ci := newCodecsTestInterp(t)
-	checkCodecsProgramIn(t, ci, unicodeNameCAPIShow+`
+	checkCodecsProgramIn315(t, ci, unicodeNameCAPIShow+`
 def calls():
     for data in (b'ab\\N{SPACE}cd', b'\\N', b'\\Nx', b'\\N{}', b'ab\\N{SPA', b'abc', b'\\x41\\u00e9'):
         for errors in ('strict', 'ignore', 'backslashreplace'):

@@ -1,8 +1,11 @@
 // Translates Modules/unicodedata.c and Modules/clinic/unicodedata.c.h of
-// CPython 3.14.6: the unicodedata module (lookup, name, decimal, digit,
+// CPython 3.15.3: the unicodedata module (lookup, name, decimal, digit,
 // numeric, category, bidirectional, combining, east_asian_width, mirrored,
 // decomposition, normalize and is_normalized, which are functions of the
-// module and methods of unicodedata.UCD), ucd_3_2_0 (the database of
+// module and methods of unicodedata.UCD; isxidstart, isxidcontinue, block,
+// grapheme_cluster_break, indic_conjunct_break, extended_pictographic and
+// iter_graphemes, with its Segment objects and GraphemeBreakIterator,
+// which are functions of the module only), ucd_3_2_0 (the database of
 // Unicode 3.2.0 that IDNA uses), unidata_version and the _ucnhash_CAPI
 // capsule of the name database, with the _PyUnicode_Name_CAPI structure
 // and PyUnicodeData_CAPSULE_NAME of Include/internal/pycore_ucnhash.h and
@@ -24,9 +27,27 @@
 //     __module__ nor __getattribute__ (add_operators gives a static type
 //     no slot wrapper for a slot that object has, here tp_getattro), and
 //     the module objects of all interpreters share one UCD type (each has
-//     its own ucd_3_2_0 and capsule). ucd_traverse and ucd_dealloc are
-//     left out: there is no reference counting, and Go's collector frees
-//     UCD objects. The module has no state, in CPython either (m_size 0).
+//     its own ucd_3_2_0 and capsule). ucd_traverse (which 3.15 replaces
+//     with _PyObject_VisitType) and ucd_dealloc are left out: there is no
+//     reference counting, and Go's collector frees UCD objects.
+//   - unicodedata.Segment and unicodedata.GraphemeBreakIterator are
+//     static types too, for the same reason. CPython makes them with
+//     PyType_FromModuleAndSpec and keeps them in the module state
+//     (unicodedatastate, m_size sizeof(unicodedatastate)) without adding
+//     them to the module's dict; orochi needs no module state for them
+//     (m_size 0), so unicodedata_traverse, unicodedata_clear and
+//     unicodedata_free have no counterpart, and GBI_iternext's
+//     PyType_GetModule is the static Segment type directly. Being static,
+//     their __flags__ and __dict__ differ as UCD's do, except that the
+//     slot wrappers of the slots their specs set (__repr__, __str__,
+//     __iter__ and __next__) are in their dicts (specSlots). Their
+//     dealloc and traverse functions are left out, as UCD's are.
+//   - The rearrangement of the PyMem_Resize of the canonical ordering's
+//     sortbuf and the cast of _getcode's namelen - prefixlen have no
+//     counterpart: orochi has no PyMem, and the lengths are ints already.
+//     Clinic's @permit_long_summary annotations change only how long
+//     docstrings are checked, and unicodedata_slots' _Py_ABI_SLOT nothing
+//     that orochi has.
 //   - C's char buffers are []byte, with the length C passes (buflen) passed
 //     too and a NUL ending the string in them; the names that C passes as a
 //     const char * and a length are Go strings (which may hold NULs) and
@@ -57,6 +78,7 @@ package vm
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"unsafe"
 
@@ -457,6 +479,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.category
 
     self: self
@@ -511,6 +534,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.bidirectional
 
     self: self
@@ -574,6 +598,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.combining -> int
 
     self: self
@@ -636,6 +661,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.mirrored -> int
 
     self: self
@@ -693,6 +719,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.east_asian_width
 
     self: self
@@ -762,6 +789,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.decomposition
 
     self: self
@@ -1380,6 +1408,7 @@ exit:
 }
 
 /*[clinic input]
+@permit_long_summary
 unicodedata.UCD.is_normalized
 
     self: self
@@ -1902,9 +1931,7 @@ func _getucname(self Value,
 		return 1
 	}
 
-	/* Only support CJK unified ideographs.
-	 * Support for Tangut ideographs is a new feature in 3.15. */
-	if prefixid == 1 {
+	if prefixid > 0 {
 		prefix := pyunicode.Derived_name_prefixes[prefixid]
 		// snprintf(buffer, buflen, "%s%04X", prefix, code) >= buflen
 		s := fmt.Sprintf("%s%04X", prefix, code)
@@ -2205,6 +2232,92 @@ const unicodedata_UCD_lookup__doc__ = "lookup($self, name, /)\n" +
 
 // unicodedata_UCD_lookup is the parsing of lookup's argument that Argument
 // Clinic generates.
+const unicodedata_isxidstart__doc__ = "isxidstart($module, chr, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return True if the character has the XID_Start property, else False."
+
+// unicodedata_isxidstart is the parsing of isxidstart's arguments that
+// Argument Clinic generates.
+func unicodedata_isxidstart(ts *ThreadState, module, arg Value) Value {
+	return_value := NULL
+	var chr int
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "isxidstart", "argument", "a unicode character", arg)
+		goto exit
+	}
+	if PyUnicode_GET_LENGTH(asStr(arg)) != 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"isxidstart(): argument must be a unicode character, "+
+				"not a string of length %zd",
+			PyUnicode_GET_LENGTH(asStr(arg)))
+		goto exit
+	}
+	chr = int(PyUnicode_READ_CHAR(asStr(arg), 0))
+	return_value = unicodedata_isxidstart_impl(ts, module, chr)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+unicodedata.isxidstart
+
+    chr: int(accept={str})
+    /
+
+Return True if the character has the XID_Start property, else False.
+
+[clinic start generated code]*/
+
+func unicodedata_isxidstart_impl(ts *ThreadState, module Value, chr int) Value {
+	return PyBool_FromLong(_PyUnicode_IsXidStart(rune(chr)))
+}
+
+const unicodedata_isxidcontinue__doc__ = "isxidcontinue($module, chr, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return True if the character has the XID_Continue property, else False."
+
+// unicodedata_isxidcontinue is the parsing of isxidcontinue's arguments
+// that Argument Clinic generates.
+func unicodedata_isxidcontinue(ts *ThreadState, module, arg Value) Value {
+	return_value := NULL
+	var chr int
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "isxidcontinue", "argument", "a unicode character", arg)
+		goto exit
+	}
+	if PyUnicode_GET_LENGTH(asStr(arg)) != 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"isxidcontinue(): argument must be a unicode character, "+
+				"not a string of length %zd",
+			PyUnicode_GET_LENGTH(asStr(arg)))
+		goto exit
+	}
+	chr = int(PyUnicode_READ_CHAR(asStr(arg), 0))
+	return_value = unicodedata_isxidcontinue_impl(ts, module, chr)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+unicodedata.isxidcontinue
+
+    chr: int(accept={str})
+    /
+
+Return True if the character has the XID_Continue property, else False.
+
+[clinic start generated code]*/
+
+func unicodedata_isxidcontinue_impl(ts *ThreadState, module Value, chr int) Value {
+	return PyBool_FromLong(_PyUnicode_IsXidContinue(rune(chr)))
+}
+
 func unicodedata_UCD_lookup(ts *ThreadState, self, arg Value) Value {
 	return_value := NULL
 	var name string
@@ -2266,11 +2379,590 @@ func unicodedata_UCD_lookup_impl(ts *ThreadState, self Value, name string,
 	return PyUnicode_FromOrdinal(ts, code)
 }
 
+/* Grapheme Cluster Break algorithm */
+
+// enum ExtPictState.
+const (
+	ExtPictState_Init = iota
+	// \p{Extended_Pictographic} Extend*
+	ExtPictState_Started
+	// ... ZWJ
+	ExtPictState_ZWJ
+	// ... \p{Extended_Pictographic}
+	ExtPictState_Matched
+)
+
+// enum InCBState.
+const (
+	InCBState_Init = iota
+	// \p{InCB=Consonant} \p{InCB=Extend}*
+	InCBState_Started
+	// ... \p{InCB=Linker} [ \p{InCB=Extend} \p{InCB=Linker} ]*
+	InCBState_Linker
+	// ... \p{InCB=Consonant}
+	InCBState_Matched
+)
+
+// _PyGraphemeBreak is the state of the iteration over the grapheme
+// clusters of a str.
+type _PyGraphemeBreak struct {
+	str       Value
+	start     int
+	pos       int
+	end       int
+	gcb       int
+	epState   int
+	incbState int
+	riFlag    bool
+}
+
+func update_ext_pict_state(state int, gcb int, ext_pict bool) int {
+	if ext_pict {
+		if state == ExtPictState_ZWJ {
+			return ExtPictState_Matched
+		}
+		return ExtPictState_Started
+	}
+	if state == ExtPictState_Started || state == ExtPictState_Matched {
+		if gcb == pyunicode.GCB_Extend {
+			return ExtPictState_Started
+		}
+		if gcb == pyunicode.GCB_ZWJ {
+			return ExtPictState_ZWJ
+		}
+	}
+	return ExtPictState_Init
+}
+
+func update_incb_state(state int, incb int) int {
+	if incb == pyunicode.InCB_Consonant {
+		if state == InCBState_Linker {
+			return InCBState_Matched
+		}
+		return InCBState_Started
+	}
+	if state != InCBState_Init {
+		if incb == pyunicode.InCB_Extend {
+			if state == InCBState_Linker {
+				return InCBState_Linker
+			}
+			return InCBState_Started
+		}
+		if incb == pyunicode.InCB_Linker {
+			return InCBState_Linker
+		}
+	}
+	return InCBState_Init
+}
+
+func update_ri_flag(flag bool, gcb int) bool {
+	if gcb == pyunicode.GCB_Regional_Indicator {
+		return !flag
+	} else {
+		return false
+	}
+}
+
+func grapheme_break(prev_gcb int, curr_gcb int, ep_state int,
+	ri_flag bool, incb_state int) bool {
+	/* GB3 */
+	if prev_gcb == pyunicode.GCB_CR && curr_gcb == pyunicode.GCB_LF {
+		return false
+	}
+
+	/* GB4 */
+	if prev_gcb == pyunicode.GCB_CR ||
+		prev_gcb == pyunicode.GCB_LF ||
+		prev_gcb == pyunicode.GCB_Control {
+		return true
+	}
+
+	/* GB5 */
+	if curr_gcb == pyunicode.GCB_CR ||
+		curr_gcb == pyunicode.GCB_LF ||
+		curr_gcb == pyunicode.GCB_Control {
+		return true
+	}
+
+	/* GB6 */
+	if prev_gcb == pyunicode.GCB_L &&
+		(curr_gcb == pyunicode.GCB_L ||
+			curr_gcb == pyunicode.GCB_V ||
+			curr_gcb == pyunicode.GCB_LV ||
+			curr_gcb == pyunicode.GCB_LVT) {
+		return false
+	}
+
+	/* GB7 */
+	if (prev_gcb == pyunicode.GCB_LV || prev_gcb == pyunicode.GCB_V) &&
+		(curr_gcb == pyunicode.GCB_V || curr_gcb == pyunicode.GCB_T) {
+		return false
+	}
+
+	/* GB8 */
+	if (prev_gcb == pyunicode.GCB_LVT || prev_gcb == pyunicode.GCB_T) &&
+		curr_gcb == pyunicode.GCB_T {
+		return false
+	}
+
+	/* GB9 */
+	if curr_gcb == pyunicode.GCB_Extend || curr_gcb == pyunicode.GCB_ZWJ {
+		return false
+	}
+
+	/* GB9a */
+	if curr_gcb == pyunicode.GCB_SpacingMark {
+		return false
+	}
+
+	/* GB9b */
+	if prev_gcb == pyunicode.GCB_Prepend {
+		return false
+	}
+
+	/* GB9c */
+	if incb_state == InCBState_Matched {
+		return false
+	}
+
+	/* GB11 */
+	if ep_state == ExtPictState_Matched {
+		return false
+	}
+
+	/* GB12 and GB13 */
+	if prev_gcb == pyunicode.GCB_Regional_Indicator && curr_gcb == prev_gcb {
+		return ri_flag
+	}
+
+	/* GB999 */
+	return true
+}
+
+func _Py_InitGraphemeBreak(iter *_PyGraphemeBreak, str Value, start, end int) {
+	iter.str = str
+	iter.start = start
+	iter.pos = start
+	iter.end = end
+	iter.gcb = 0
+	iter.epState = ExtPictState_Init
+	iter.riFlag = false
+	iter.incbState = InCBState_Init
+}
+
+func _Py_NextGraphemeBreak(iter *_PyGraphemeBreak) int {
+	if iter.start >= iter.end {
+		return -1
+	}
+
+	kind := PyUnicode_KIND(asStr(iter.str))
+	pstr := asStr(iter.str).data // PyUnicode_DATA(iter->str)
+	for iter.pos < iter.end {
+		chr := PyUnicode_READ(kind, pstr, iter.pos)
+		record := _getrecord_ex(chr)
+		gcb := int(record.GraphemeClusterBreak)
+		iter.epState = update_ext_pict_state(iter.epState, gcb, record.ExtPict != 0)
+		iter.riFlag = update_ri_flag(iter.riFlag, gcb)
+		iter.incbState = update_incb_state(iter.incbState, int(record.Incb))
+		prev_gcb := iter.gcb
+		iter.gcb = gcb
+		if iter.pos != iter.start &&
+			grapheme_break(prev_gcb, gcb, iter.epState, iter.riFlag,
+				iter.incbState) {
+			iter.start = iter.pos
+			pos := iter.pos
+			iter.pos++
+			return pos
+		}
+		iter.pos++
+	}
+	iter.start = iter.pos
+	return iter.pos
+}
+
+/* Text Segment object */
+
+// SegmentObject is a unicodedata.Segment: the segment of a str between
+// the code point offsets start and end.
+type SegmentObject struct {
+	Object
+	str   Value
+	start int
+	end   int
+}
+
+// orochi: Segment_dealloc and Segment_traverse have no counterpart (see
+// the header).
+
+func Segment_str(ts *ThreadState, self Value) Value {
+	s := cast[SegmentObject](self.O)
+	return PyUnicode_Substring(asStr(s.str), s.start, s.end).value()
+}
+
+func Segment_repr(ts *ThreadState, self Value) Value {
+	s := cast[SegmentObject](self.O)
+	return PyUnicode_FromFormat(ts, "<Segment %zd:%zd>", s.start, s.end)
+}
+
+// Segment_members are the members of unicodedata.Segment.
+var Segment_members = []PyMemberDef{
+	{
+		Name:     "start",
+		Get:      func(ts *ThreadState, obj Value) Value { return MakeInt(int64(cast[SegmentObject](obj.O).start)) },
+		Flags:    Py_READONLY,
+		ReadOnly: true,
+		Doc:      "grapheme start",
+	},
+	{
+		Name:     "end",
+		Get:      func(ts *ThreadState, obj Value) Value { return MakeInt(int64(cast[SegmentObject](obj.O).end)) },
+		Flags:    Py_READONLY,
+		ReadOnly: true,
+		Doc:      "grapheme end",
+	},
+}
+
+// unicodedata_SegmentType is unicodedata.Segment: C's Segment_spec with
+// Segment_slots, of which PyType_FromModuleAndSpec makes a type per module
+// object (orochi: a static type, see the header).
+var unicodedata_SegmentType TypeObject
+
+/* Grapheme Cluster iterator */
+
+// GraphemeBreakIterator is a unicodedata.GraphemeBreakIterator: the
+// iterator that iter_graphemes returns.
+type GraphemeBreakIterator struct {
+	Object
+	iter _PyGraphemeBreak
+}
+
+// orochi: GBI_dealloc and GBI_traverse have no counterpart (see the
+// header).
+
+func GBI_iternext(ts *ThreadState, self Value) Value {
+	it := cast[GraphemeBreakIterator](self.O)
+	start := it.iter.start
+	pos := _Py_NextGraphemeBreak(&it.iter)
+
+	if pos < 0 {
+		return NULL
+	}
+	// orochi: PyType_GetModule(Py_TYPE(it)) and the module state's
+	// SegmentType are the static type (see the header).
+	s := &SegmentObject{Object: Object{ObType: &unicodedata_SegmentType}} // PyObject_GC_New(SegmentObject, SegmentType)
+	s.str = it.iter.str
+	s.start = start
+	s.end = pos
+	return valueOf(s)
+}
+
+// unicodedata_GraphemeBreakIteratorType is
+// unicodedata.GraphemeBreakIterator: C's GraphemeBreakIterator_spec with
+// GraphemeBreakIterator_slots (orochi: a static type, see the header).
+var unicodedata_GraphemeBreakIteratorType TypeObject
+
+const unicodedata_iter_graphemes__doc__ = "iter_graphemes($module, unistr, start=0, end=sys.maxsize, /)\n" +
+	"--\n" +
+	"\n" +
+	"Returns an iterator to iterate over grapheme clusters.\n" +
+	"\n" +
+	"It uses extended grapheme cluster rules from TR29."
+
+// unicodedata_iter_graphemes is the parsing of iter_graphemes' arguments
+// that Argument Clinic generates.
+func unicodedata_iter_graphemes(ts *ThreadState, module Value, args []Value) Value {
+	return_value := NULL
+	nargs := len(args)
+	var unistr Value
+	start := 0
+	end := math.MaxInt // PY_SSIZE_T_MAX
+
+	if !_PyArg_CheckPositional(ts, "iter_graphemes", nargs, 1, 3) {
+		goto exit
+	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "iter_graphemes", "argument 1", "str", args[0])
+		goto exit
+	}
+	unistr = args[0]
+	if nargs < 2 {
+		goto skip_optional
+	}
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		start = ival
+	}
+	if nargs < 3 {
+		goto skip_optional
+	}
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[2])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		end = ival
+	}
+skip_optional:
+	return_value = unicodedata_iter_graphemes_impl(ts, module, unistr, start, end)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+unicodedata.iter_graphemes
+
+    unistr: unicode
+    start: Py_ssize_t = 0
+    end: Py_ssize_t(c_default="PY_SSIZE_T_MAX") = sys.maxsize
+    /
+
+Returns an iterator to iterate over grapheme clusters.
+
+It uses extended grapheme cluster rules from TR29.
+[clinic start generated code]*/
+
+func unicodedata_iter_graphemes_impl(ts *ThreadState, module Value, unistr Value,
+	start, end int) Value {
+	gbi := &GraphemeBreakIterator{Object: Object{ObType: &unicodedata_GraphemeBreakIteratorType}} // PyObject_GC_New
+
+	length := PyUnicode_GET_LENGTH(asStr(unistr))
+	// ADJUST_INDICES(start, end, len).
+	if end > length {
+		end = length
+	} else if end < 0 {
+		end += length
+		if end < 0 {
+			end = 0
+		}
+	}
+	if start < 0 {
+		start += length
+		if start < 0 {
+			start = 0
+		}
+	}
+	_Py_InitGraphemeBreak(&gbi.iter, unistr, start, end)
+	return valueOf(gbi)
+}
+
+const unicodedata_block__doc__ = "block($module, chr, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return block assigned to the character chr."
+
+// unicodedata_block is the parsing of block's arguments that Argument
+// Clinic generates.
+func unicodedata_block(ts *ThreadState, module, arg Value) Value {
+	return_value := NULL
+	var chr int
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "block", "argument", "a unicode character", arg)
+		goto exit
+	}
+	if PyUnicode_GET_LENGTH(asStr(arg)) != 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"block(): argument must be a unicode character, "+
+				"not a string of length %zd",
+			PyUnicode_GET_LENGTH(asStr(arg)))
+		goto exit
+	}
+	chr = int(PyUnicode_READ_CHAR(asStr(arg), 0))
+	return_value = unicodedata_block_impl(ts, module, chr)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+unicodedata.block
+
+    chr: int(accept={str})
+    /
+
+Return block assigned to the character chr.
+[clinic start generated code]*/
+
+func unicodedata_block_impl(ts *ThreadState, module Value, chr int) Value {
+	c := rune(chr)
+	lo, hi := 0, pyunicode.BLOCK_COUNT-1
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		if c < pyunicode.PyUnicode_Blocks[mid].Start {
+			hi = mid - 1
+		} else if c > pyunicode.PyUnicode_Blocks[mid].End {
+			lo = mid + 1
+		} else {
+			name := pyunicode.PyUnicode_Blocks[mid].Name
+			return PyUnicode_FromString(pyunicode.PyUnicode_BlockNames[name])
+		}
+	}
+	// Otherwise, return the default value per
+	// https://www.unicode.org/versions/latest/core-spec/chapter-3/#G64189
+	return PyUnicode_FromString("No_Block")
+}
+
+const unicodedata_grapheme_cluster_break__doc__ = "grapheme_cluster_break($module, chr, /)\n" +
+	"--\n" +
+	"\n" +
+	"Returns the Grapheme_Cluster_Break property assigned to the character."
+
+// unicodedata_grapheme_cluster_break is the parsing of
+// grapheme_cluster_break's arguments that Argument Clinic generates.
+func unicodedata_grapheme_cluster_break(ts *ThreadState, module, arg Value) Value {
+	return_value := NULL
+	var chr int
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "grapheme_cluster_break", "argument", "a unicode character", arg)
+		goto exit
+	}
+	if PyUnicode_GET_LENGTH(asStr(arg)) != 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"grapheme_cluster_break(): argument must be a unicode character, "+
+				"not a string of length %zd",
+			PyUnicode_GET_LENGTH(asStr(arg)))
+		goto exit
+	}
+	chr = int(PyUnicode_READ_CHAR(asStr(arg), 0))
+	return_value = unicodedata_grapheme_cluster_break_impl(ts, module, chr)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+unicodedata.grapheme_cluster_break
+
+    chr: int(accept={str})
+    /
+
+Returns the Grapheme_Cluster_Break property assigned to the character.
+[clinic start generated code]*/
+
+func unicodedata_grapheme_cluster_break_impl(ts *ThreadState, module Value, chr int) Value {
+	c := rune(chr)
+	index := int(_getrecord_ex(c).GraphemeClusterBreak)
+	return PyUnicode_FromString(pyunicode.PyUnicode_GraphemeBreakNames[index])
+}
+
+const unicodedata_indic_conjunct_break__doc__ = "indic_conjunct_break($module, chr, /)\n" +
+	"--\n" +
+	"\n" +
+	"Returns the Indic_Conjunct_Break property assigned to the character."
+
+// unicodedata_indic_conjunct_break is the parsing of
+// indic_conjunct_break's arguments that Argument Clinic generates.
+func unicodedata_indic_conjunct_break(ts *ThreadState, module, arg Value) Value {
+	return_value := NULL
+	var chr int
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "indic_conjunct_break", "argument", "a unicode character", arg)
+		goto exit
+	}
+	if PyUnicode_GET_LENGTH(asStr(arg)) != 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"indic_conjunct_break(): argument must be a unicode character, "+
+				"not a string of length %zd",
+			PyUnicode_GET_LENGTH(asStr(arg)))
+		goto exit
+	}
+	chr = int(PyUnicode_READ_CHAR(asStr(arg), 0))
+	return_value = unicodedata_indic_conjunct_break_impl(ts, module, chr)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+unicodedata.indic_conjunct_break
+
+    chr: int(accept={str})
+    /
+
+Returns the Indic_Conjunct_Break property assigned to the character.
+[clinic start generated code]*/
+
+func unicodedata_indic_conjunct_break_impl(ts *ThreadState, module Value, chr int) Value {
+	c := rune(chr)
+	index := int(_getrecord_ex(c).Incb)
+	return PyUnicode_FromString(pyunicode.PyUnicode_IndicConjunctBreakNames[index])
+}
+
+const unicodedata_extended_pictographic__doc__ = "extended_pictographic($module, chr, /)\n" +
+	"--\n" +
+	"\n" +
+	"Returns the Extended_Pictographic property assigned to the character, as boolean."
+
+// unicodedata_extended_pictographic is the parsing of
+// extended_pictographic's arguments that Argument Clinic generates.
+func unicodedata_extended_pictographic(ts *ThreadState, module, arg Value) Value {
+	return_value := NULL
+	var chr int
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "extended_pictographic", "argument", "a unicode character", arg)
+		goto exit
+	}
+	if PyUnicode_GET_LENGTH(asStr(arg)) != 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"extended_pictographic(): argument must be a unicode character, "+
+				"not a string of length %zd",
+			PyUnicode_GET_LENGTH(asStr(arg)))
+		goto exit
+	}
+	chr = int(PyUnicode_READ_CHAR(asStr(arg), 0))
+	return_value = unicodedata_extended_pictographic_impl(ts, module, chr)
+
+exit:
+	return return_value
+}
+
+/*[clinic input]
+@permit_long_summary
+unicodedata.extended_pictographic
+
+    chr: int(accept={str})
+    /
+
+Returns the Extended_Pictographic property assigned to the character, as boolean.
+[clinic start generated code]*/
+
+func unicodedata_extended_pictographic_impl(ts *ThreadState, module Value, chr int) Value {
+	c := rune(chr)
+	index := int(_getrecord_ex(c).ExtPict)
+	return PyBool_FromLong(index != 0)
+}
+
 // unicodedata_functions is the list of functions used to define module
 // functions *AND* unicodedata.UCD methods. For module functions, self is
 // the module. For UCD methods, self is an UCD instance. The UCD_Check()
 // macro is used to check if self is an UCD instance.
 var unicodedata_functions = []PyMethodDef{
+	// Module only functions.
+	{MlName: "block", MlMeth: methO(unicodedata_block), MlFlags: METH_O, MlDoc: unicodedata_block__doc__},
+	{MlName: "grapheme_cluster_break", MlMeth: methO(unicodedata_grapheme_cluster_break), MlFlags: METH_O, MlDoc: unicodedata_grapheme_cluster_break__doc__},
+	{MlName: "indic_conjunct_break", MlMeth: methO(unicodedata_indic_conjunct_break), MlFlags: METH_O, MlDoc: unicodedata_indic_conjunct_break__doc__},
+	{MlName: "extended_pictographic", MlMeth: methO(unicodedata_extended_pictographic), MlFlags: METH_O, MlDoc: unicodedata_extended_pictographic__doc__},
+	{MlName: "iter_graphemes", MlMeth: methFastcall(unicodedata_iter_graphemes), MlFlags: METH_FASTCALL, MlDoc: unicodedata_iter_graphemes__doc__},
+	{MlName: "isxidstart", MlMeth: methO(unicodedata_isxidstart), MlFlags: METH_O, MlDoc: unicodedata_isxidstart__doc__},
+	{MlName: "isxidcontinue", MlMeth: methO(unicodedata_isxidcontinue), MlFlags: METH_O, MlDoc: unicodedata_isxidcontinue__doc__},
+
+	// The following definitions are shared between the module
+	// and the UCD class. DB_methods is unicodedata_functions + 7.
 	{MlName: "decimal", MlMeth: methFastcall(unicodedata_UCD_decimal), MlFlags: METH_FASTCALL, MlDoc: unicodedata_UCD_decimal__doc__},
 	{MlName: "digit", MlMeth: methFastcall(unicodedata_UCD_digit), MlFlags: METH_FASTCALL, MlDoc: unicodedata_UCD_digit__doc__},
 	{MlName: "numeric", MlMeth: methFastcall(unicodedata_UCD_numeric), MlFlags: METH_FASTCALL, MlDoc: unicodedata_UCD_numeric__doc__},
@@ -2285,6 +2977,10 @@ var unicodedata_functions = []PyMethodDef{
 	{MlName: "is_normalized", MlMeth: methFastcall(unicodedata_UCD_is_normalized), MlFlags: METH_FASTCALL, MlDoc: unicodedata_UCD_is_normalized__doc__},
 	{MlName: "normalize", MlMeth: methFastcall(unicodedata_UCD_normalize), MlFlags: METH_FASTCALL, MlDoc: unicodedata_UCD_normalize__doc__},
 }
+
+// DB_methods is unicodedata_functions + 7: the methods of unicodedata.UCD,
+// without the seven module-only functions that start the table.
+var DB_methods = unicodedata_functions[7:]
 
 // unicodedata_UCD_Type is unicodedata.UCD: C's ucd_type_spec with
 // ucd_type_slots, of which PyType_FromSpec makes a type (orochi: a static
@@ -2353,11 +3049,41 @@ func init() {
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 		TpGetattro: PyObject_GenericGetAttr,
-		TpMethods:  unicodedata_functions,
+		TpMethods:  DB_methods,
 		TpMembers:  DB_members,
 		layout:     layoutOf[PreviousDBVersion](0),
 	}
 	registerStaticType(&unicodedata_UCD_Type)
+
+	// Segment_slots and Segment_spec, and GraphemeBreakIterator_slots and
+	// GraphemeBreakIterator_spec (orochi: static types, see the header).
+	unicodedata_SegmentType = TypeObject{
+		TpName:      "unicodedata.Segment",
+		TpBasicsize: 40, // sizeof(SegmentObject)
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+			Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
+		TpStr:     Segment_str,
+		TpRepr:    Segment_repr,
+		TpMembers: Segment_members,
+		layout:    layoutOf[SegmentObject](0),
+		// The spec sets Py_tp_str and Py_tp_repr, so the heap type has
+		// the wrappers __str__ and __repr__ in its dict.
+		specSlots: true,
+	}
+	unicodedata_GraphemeBreakIteratorType = TypeObject{
+		TpName:      "unicodedata.GraphemeBreakIterator",
+		TpBasicsize: 64, // sizeof(GraphemeBreakIterator)
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+			Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
+		TpIter:     PyObject_SelfIter,
+		TpIternext: GBI_iternext,
+		layout:     layoutOf[GraphemeBreakIterator](0),
+		// The spec sets Py_tp_iter and Py_tp_iternext, so the heap type
+		// has the wrappers __iter__ and __next__ in its dict.
+		specSlots: true,
+	}
+	registerStaticType(&unicodedata_SegmentType)
+	registerStaticType(&unicodedata_GraphemeBreakIteratorType)
 
 	PyImport_AppendInittab("unicodedata", PyInit_unicodedata)
 }

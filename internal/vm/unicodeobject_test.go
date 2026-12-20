@@ -110,6 +110,18 @@ func newUCTest(t *testing.T) *ucTest {
 // diff runs the cases in CPython and compares each line it prints with
 // the outcome of the case in orochi.
 func (u *ucTest) diff(cases []ucCase) {
+	u.diffAs(cases, runCPython)
+}
+
+// diff315 is diff with the CPython 3.15 reference, for the behavior that
+// Unicode 17 changed.
+func (u *ucTest) diff315(cases []ucCase) {
+	u.diffAs(cases, runCPython315)
+}
+
+// diffAs runs the cases with the CPython of run and compares each line it
+// prints with the outcome of the case in orochi.
+func (u *ucTest) diffAs(cases []ucCase, run func(testing.TB, string) string) {
 	t := u.t
 	t.Helper()
 	var b strings.Builder
@@ -117,7 +129,7 @@ func (u *ucTest) diff(cases []ucCase) {
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(t, b.String())
+	out := run(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -792,7 +804,7 @@ func TestUnicodeCase(t *testing.T) {
 		cases = append(cases, u.m(sub, name), u.m(u.sub(""), name))
 	}
 	cases = append(cases, u.m(ucS("abc"), "upper", ucI(1)), u.m(ucS("abc"), "lower", ucKw("x", ucI(1))))
-	u.diff(cases)
+	u.diff315(cases)
 }
 
 func TestUnicodePredicates(t *testing.T) {
@@ -808,7 +820,7 @@ func TestUnicodePredicates(t *testing.T) {
 	}
 	cases = append(cases, u.m(ucR(0xd800), "isprintable"), u.m(ucR(0xd800), "isidentifier"),
 		u.m(u.sub("abc"), "isalpha"), u.m(ucS("abc"), "isalpha", ucI(1)))
-	u.diff(cases)
+	u.diff315(cases)
 }
 
 func TestUnicodeSearch(t *testing.T) {

@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The functions of the C library that sre_isalnum, sre_tolower and
-// sre_toupper of Modules/_sre/sre.c of CPython 3.14.6 call (sre.go):
+// sre_toupper of Modules/_sre/sre.c of CPython 3.15.3 call (sre.go):
 // btowc(), iswalnum(), towlower() and towupper() of Apple's Libc on darwin
 // (USE_CTYPE_WINT_T), isalnum(), tolower() and toupper() of glibc on linux.
 // They read the C library's LC_CTYPE locale, which is the run's in orochi

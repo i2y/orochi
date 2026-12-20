@@ -1,4 +1,4 @@
-// Objects/unicodectype.c of CPython 3.14.6.
+// Objects/unicodectype.c of CPython 3.15.3.
 
 package pyunicode
 

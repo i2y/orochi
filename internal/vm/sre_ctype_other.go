@@ -1,7 +1,7 @@
 //go:build !darwin && !linux
 
 // The functions of the C library that sre_isalnum, sre_tolower and
-// sre_toupper of Modules/_sre/sre.c of CPython 3.14.6 call (sre.go), on
+// sre_toupper of Modules/_sre/sre.c of CPython 3.15.3 call (sre.go), on
 // the platforms other than darwin and linux: isalnum(), tolower() and
 // toupper() (btowc(), iswalnum(), towlower() and towupper() for
 // USE_CTYPE_WINT_T, which is defined on darwin only).

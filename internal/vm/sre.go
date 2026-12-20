@@ -1,4 +1,4 @@
-// Translates Modules/_sre/sre.c of CPython 3.14.6 with Modules/_sre/sre.h,
+// Translates Modules/_sre/sre.c of CPython 3.15.3 with Modules/_sre/sre.h,
 // Modules/_sre/sre_constants.h and Modules/_sre/clinic/sre.c.h: the
 // built-in module _sre, the regular expression engine that the re module
 // builds on. The matching engine that sre.c includes three times,
@@ -10,7 +10,7 @@
 //   - The types of the module (re.Pattern, re.Match, _sre.SRE_Scanner and
 //     _sre.SRE_Template) are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
+//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.15 makes them
 //     heap types per module object with PyType_FromModuleAndSpec, which
 //     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
 //     __module__ is not in their __dict__, and every _sre module object of
@@ -1094,6 +1094,10 @@ func pattern_error(ts *ThreadState, status int) {
 // sre_match matches the pattern at state.ptr. orochi: it puts the C
 // library's LC_CTYPE locale in the state (see the header).
 func sre_match(ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE) int {
+	/* No match if pos > endpos. */
+	if state.ptr > state.end {
+		return 0
+	}
 	state.ctype = sre_get_ctype(ts)
 	if state.charsize == 1 {
 		return sre_ucs_match[uint8](ts, state, pattern, 1)
@@ -1118,7 +1122,7 @@ func sre_search(ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE) int {
 }
 
 /*[clinic input]
-_sre.SRE_Pattern.match
+_sre.SRE_Pattern.prefixmatch
 
     cls: defining_class
     /
@@ -1129,14 +1133,14 @@ _sre.SRE_Pattern.match
 Matches zero or more characters at the beginning of the string.
 [clinic start generated code]*/
 
-const _sre_SRE_Pattern_match__doc__ = "match($self, /, string, pos=0, endpos=sys.maxsize)\n" +
+const _sre_SRE_Pattern_prefixmatch__doc__ = "prefixmatch($self, /, string, pos=0, endpos=sys.maxsize)\n" +
 	"--\n" +
 	"\n" +
 	"Matches zero or more characters at the beginning of the string."
 
-var _sre_SRE_Pattern_match_parser = _PyArg_Parser{keywords: []string{"string", "pos", "endpos"}, fname: "match"}
+var _sre_SRE_Pattern_prefixmatch_parser = _PyArg_Parser{keywords: []string{"string", "pos", "endpos"}, fname: "prefixmatch"}
 
-func _sre_SRE_Pattern_match(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+func _sre_SRE_Pattern_prefixmatch(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	nargs := builtinNargs(args, kwnames)
 	var argsbuf [3]Value
 	noptargs := len(args) - 1 // nargs + len(kwnames) - 1
@@ -1145,9 +1149,9 @@ func _sre_SRE_Pattern_match(ts *ThreadState, self Value, cls *TypeObject, args [
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
 	if kwnames == nil && len(args) == 1 {
-		return _sre_SRE_Pattern_match_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+		return _sre_SRE_Pattern_prefixmatch_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
 	}
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_match_parser,
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_prefixmatch_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
 		return NULL
@@ -1185,10 +1189,10 @@ func _sre_SRE_Pattern_match(ts *ThreadState, self Value, cls *TypeObject, args [
 		endpos = ival
 	}
 skip_optional_pos:
-	return _sre_SRE_Pattern_match_impl(ts, _PatternObject_CAST(self), cls, string_, pos, endpos)
+	return _sre_SRE_Pattern_prefixmatch_impl(ts, _PatternObject_CAST(self), cls, string_, pos, endpos)
 }
 
-func _sre_SRE_Pattern_match_impl(ts *ThreadState, self *PatternObject, cls *TypeObject,
+func _sre_SRE_Pattern_prefixmatch_impl(ts *ThreadState, self *PatternObject, cls *TypeObject,
 	string_ Value, pos int,
 	endpos int) Value {
 	module_state := get_sre_module_state_by_class(ts, cls)
@@ -1310,6 +1314,7 @@ func _sre_SRE_Pattern_fullmatch_impl(ts *ThreadState, self *PatternObject, cls *
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Pattern.search
 
     cls: defining_class
@@ -1554,6 +1559,7 @@ error:
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Pattern.finditer
 
     cls: defining_class
@@ -2095,6 +2101,7 @@ error:
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Pattern.sub
 
     cls: defining_class
@@ -2154,6 +2161,7 @@ func _sre_SRE_Pattern_sub_impl(ts *ThreadState, self *PatternObject, cls *TypeOb
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Pattern.subn
 
     cls: defining_class
@@ -3234,6 +3242,7 @@ func match_getslice(ts *ThreadState, self *MatchObject, index Value, def Value) 
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Match.expand
 
     template: object
@@ -3363,6 +3372,7 @@ func _sre_SRE_Match_groups_impl(ts *ThreadState, self *MatchObject, default_valu
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Match.groupdict
 
     default: object = None
@@ -3533,6 +3543,7 @@ func _pair(i1, i2 int) Value {
 }
 
 /*[clinic input]
+@permit_long_summary
 _sre.SRE_Match.span
 
     group: object(c_default="NULL") = 0
@@ -3626,7 +3637,7 @@ func _sre_SRE_Match___deepcopy___impl(ts *ThreadState, self *MatchObject, memo V
 	return valueOf(self)
 }
 
-const match_doc = "The result of re.match() and re.search().\n" +
+const match_doc = "The result of re.search(), re.prefixmatch(), and re.fullmatch().\n" +
 	"Match objects always have a boolean value of True."
 
 const match_group_doc = "group([group1, ...]) -> str or tuple.\n" +
@@ -3772,26 +3783,26 @@ func scanner_end(self *ScannerObject) {
 }
 
 /*[clinic input]
-_sre.SRE_Scanner.match
+_sre.SRE_Scanner.prefixmatch
 
     cls: defining_class
     /
 
 [clinic start generated code]*/
 
-const _sre_SRE_Scanner_match__doc__ = "match($self, /)\n" +
+const _sre_SRE_Scanner_prefixmatch__doc__ = "prefixmatch($self, /)\n" +
 	"--\n" +
 	"\n"
 
-func _sre_SRE_Scanner_match(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+func _sre_SRE_Scanner_prefixmatch(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	if builtinNargs(args, kwnames) != 0 || (kwnames != nil && PyTuple_GET_SIZE(kwnames) != 0) {
-		PyErr_SetString(ts, PyExc_TypeError, "match() takes no arguments")
+		PyErr_SetString(ts, PyExc_TypeError, "prefixmatch() takes no arguments")
 		return NULL
 	}
-	return _sre_SRE_Scanner_match_impl(ts, _ScannerObject_CAST(self), cls)
+	return _sre_SRE_Scanner_prefixmatch_impl(ts, _ScannerObject_CAST(self), cls)
 }
 
-func _sre_SRE_Scanner_match_impl(ts *ThreadState, self *ScannerObject, cls *TypeObject) Value {
+func _sre_SRE_Scanner_prefixmatch_impl(ts *ThreadState, self *ScannerObject, cls *TypeObject) Value {
 	module_state := get_sre_module_state_by_class(ts, cls)
 	state := &self.state
 	var match Value
@@ -4079,9 +4090,9 @@ var (
 	_SRE_UNICODE_TOLOWER_METHODDEF = PyMethodDef{MlName: "unicode_tolower",
 		MlMeth: methO(_sre_unicode_tolower), MlFlags: METH_O,
 		MlDoc: _sre_unicode_tolower__doc__}
-	_SRE_SRE_PATTERN_MATCH_METHODDEF = PyMethodDef{MlName: "match",
-		MlMeth: methMethod(_sre_SRE_Pattern_match), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
-		MlDoc: _sre_SRE_Pattern_match__doc__}
+	_SRE_SRE_PATTERN_PREFIXMATCH_METHODDEF = PyMethodDef{MlName: "prefixmatch",
+		MlMeth: methMethod(_sre_SRE_Pattern_prefixmatch), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: _sre_SRE_Pattern_prefixmatch__doc__}
 	_SRE_SRE_PATTERN_FULLMATCH_METHODDEF = PyMethodDef{MlName: "fullmatch",
 		MlMeth: methMethod(_sre_SRE_Pattern_fullmatch), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _sre_SRE_Pattern_fullmatch__doc__}
@@ -4142,16 +4153,21 @@ var (
 	_SRE_SRE_MATCH___DEEPCOPY___METHODDEF = PyMethodDef{MlName: "__deepcopy__",
 		MlMeth: methO(_sre_SRE_Match___deepcopy__), MlFlags: METH_O,
 		MlDoc: _sre_SRE_Match___deepcopy____doc__}
-	_SRE_SRE_SCANNER_MATCH_METHODDEF = PyMethodDef{MlName: "match",
-		MlMeth: methMethod(_sre_SRE_Scanner_match), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
-		MlDoc: _sre_SRE_Scanner_match__doc__}
+	_SRE_SRE_SCANNER_PREFIXMATCH_METHODDEF = PyMethodDef{MlName: "prefixmatch",
+		MlMeth: methMethod(_sre_SRE_Scanner_prefixmatch), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: _sre_SRE_Scanner_prefixmatch__doc__}
 	_SRE_SRE_SCANNER_SEARCH_METHODDEF = PyMethodDef{MlName: "search",
 		MlMeth: methMethod(_sre_SRE_Scanner_search), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _sre_SRE_Scanner_search__doc__}
 )
 
 var pattern_methods = []PyMethodDef{
-	_SRE_SRE_PATTERN_MATCH_METHODDEF,
+	_SRE_SRE_PATTERN_PREFIXMATCH_METHODDEF,
+	// "match" reuses the prefixmatch Clinic-generated parser and impl to
+	// avoid duplicating the argument parsing boilerplate code.
+	{MlName: "match",
+		MlMeth: methMethod(_sre_SRE_Pattern_prefixmatch), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: _sre_SRE_Pattern_prefixmatch__doc__},
 	_SRE_SRE_PATTERN_FULLMATCH_METHODDEF,
 	_SRE_SRE_PATTERN_SEARCH_METHODDEF,
 	_SRE_SRE_PATTERN_SUB_METHODDEF,
@@ -4245,7 +4261,12 @@ var match_members = []PyMemberDef{
    detach the associated string, if any */
 
 var scanner_methods = []PyMethodDef{
-	_SRE_SRE_SCANNER_MATCH_METHODDEF,
+	_SRE_SRE_SCANNER_PREFIXMATCH_METHODDEF,
+	// "match" reuses the prefixmatch Clinic-generated parser and impl to
+	// avoid duplicating the argument parsing boilerplate code.
+	{MlName: "match",
+		MlMeth: methMethod(_sre_SRE_Scanner_prefixmatch), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: _sre_SRE_Scanner_prefixmatch__doc__},
 	_SRE_SRE_SCANNER_SEARCH_METHODDEF,
 }
 

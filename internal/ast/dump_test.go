@@ -52,7 +52,7 @@ for i in range(20000):
     out.append('%s %s %s' % (s.encode('utf-8', 'surrogatepass').hex(), b.hex(), (repr(s) + '\x00' + repr(b)).encode('utf-8', 'surrogatepass').hex()))
 sys.stdout.write('\n'.join(out))
 `
-	out, err := cpytest.Command(t, "-c", script).Output()
+	out, err := cpytest.Command315(t, "-c", script).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
