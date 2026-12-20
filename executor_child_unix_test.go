@@ -154,8 +154,11 @@ func TestChildDifferential(t *testing.T) {
 		{name: "sandbox", codes: []string{
 			"open('/etc/hosts')", "import os\nos.listdir('/')", "import subprocess\nsubprocess.run(['true'])", "import os\nos._exit(3)",
 			"import socket\nsocket.create_connection(('127.0.0.1', 9), timeout=1)"}},
+		// The write closes its file: a file object that a program drops is
+		// closed, and its buffer written, when Go's collector finds it, not
+		// when its last reference goes, so the read could come first.
 		{name: "sandbox write", opts: ExecOptions{Sandbox: &Sandbox{Write: []string{tmp}}}, codes: []string{
-			"open(" + pyStr(filepath.Join(tmp, "f")) + ", 'w').write('data')", "open(" + pyStr(filepath.Join(tmp, "f")) + ").read()",
+			"with open(" + pyStr(filepath.Join(tmp, "f")) + ", 'w') as f:\n    n = f.write('data')\nn", "open(" + pyStr(filepath.Join(tmp, "f")) + ").read()",
 			"open('/etc/hosts')"}},
 		{name: "no sandbox", opts: ExecOptions{NoSandbox: true}, codes: []string{"import os\nos.path.exists('/etc')"}},
 		{name: "bad bytes", codes: []string{
