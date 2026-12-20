@@ -529,11 +529,25 @@ func float_rem(ts *ThreadState, v, w Value) Value {
 			"division by zero")
 		return NULL
 	}
-	return PyFloat_FromDouble(float_rem_value(vx, wx))
+	mod := libm_fmod(vx, wx)
+	if mod != 0 {
+		// ensure the remainder has the same sign as the denominator
+		if (wx < 0) != (mod < 0) {
+			mod += wx
+		}
+	} else {
+		// the remainder is zero, and in the presence of signed zeroes fmod
+		// returns different results across platforms; ensure it has the
+		// same sign as the denominator.
+		mod = math.Copysign(0.0, wx)
+	}
+	return PyFloat_FromDouble(mod)
 }
 
 // float_rem_value is float_rem of two doubles, without the boxing; wx is
-// not zero. orochi: compiled code (aot.go) calls it too.
+// not zero. orochi: compiled code (aot.go) calls it. float_rem makes the
+// computation itself, as CPython's does: Go does not inline this function,
+// and a call of it would cost each float % float a call.
 func float_rem_value(vx, wx float64) float64 {
 	mod := libm_fmod(vx, wx)
 	if mod != 0 {
@@ -626,6 +640,8 @@ func DOUBLE_IS_ODD_INTEGER(x float64) bool { return libm_fmod(math.Abs(x), 2.0) 
 
 // float_pow is pow(float, float).
 func float_pow(ts *ThreadState, v, w, z Value) Value {
+	negate_result := false
+
 	if !Is(z, Py_None) {
 		PyErr_SetString(ts, PyExc_TypeError, "pow() 3rd argument not "+
 			"allowed unless all arguments are integers")
@@ -641,16 +657,105 @@ func float_pow(ts *ThreadState, v, w, z Value) Value {
 		return r
 	}
 
-	ix, end, errno := float_pow_value(iv, iw)
-	switch end {
-	case floatPowComplex:
-		// Negative numbers raised to fractional powers become complex.
-		return complex_pow(ts, v, w, z)
-	case floatPowZeroNegative:
-		PyErr_SetString(ts, PyExc_ZeroDivisionError,
-			"zero to a negative power")
-		return NULL
-	case floatPowErrno:
+	// Sort out special cases here instead of relying on pow()
+	if iw == 0 { // v**0 is 1, even 0**0
+		return PyFloat_FromDouble(1.0)
+	}
+	if math.IsNaN(iv) { // nan**w = nan, unless w == 0
+		return PyFloat_FromDouble(iv)
+	}
+	if math.IsNaN(iw) { // v**nan = nan, unless v == 1; 1**nan = 1
+		if iv == 1.0 {
+			return PyFloat_FromDouble(1.0)
+		}
+		return PyFloat_FromDouble(iw)
+	}
+	if math.IsInf(iw, 0) {
+		// v**inf is: 0.0 if abs(v) < 1; 1.0 if abs(v) == 1; inf if
+		//     abs(v) > 1 (including case where v infinite)
+		//
+		// v**-inf is: inf if abs(v) < 1; 1.0 if abs(v) == 1; 0.0 if
+		//     abs(v) > 1 (including case where v infinite)
+		iv = math.Abs(iv)
+		if iv == 1.0 {
+			return PyFloat_FromDouble(1.0)
+		} else if (iw > 0.0) == (iv > 1.0) {
+			return PyFloat_FromDouble(math.Abs(iw)) // return inf
+		} else {
+			return PyFloat_FromDouble(0.0)
+		}
+	}
+	if math.IsInf(iv, 0) {
+		// (+-inf)**w is: inf for w positive, 0 for w negative; in both
+		//     cases, we need to add the appropriate sign if w is an odd
+		//     integer.
+		iw_is_odd := DOUBLE_IS_ODD_INTEGER(iw)
+		if iw > 0.0 {
+			if iw_is_odd {
+				return PyFloat_FromDouble(iv)
+			}
+			return PyFloat_FromDouble(math.Abs(iv))
+		}
+		if iw_is_odd {
+			return PyFloat_FromDouble(math.Copysign(0.0, iv))
+		}
+		return PyFloat_FromDouble(0.0)
+	}
+	if iv == 0.0 { // 0**w is: 0 for w positive, 1 for w zero (already
+		// dealt with above), and an error if w is negative.
+		iw_is_odd := DOUBLE_IS_ODD_INTEGER(iw)
+		if iw < 0.0 {
+			PyErr_SetString(ts, PyExc_ZeroDivisionError,
+				"zero to a negative power")
+			return NULL
+		}
+		// use correct sign if iw is odd
+		if iw_is_odd {
+			return PyFloat_FromDouble(iv)
+		}
+		return PyFloat_FromDouble(0.0)
+	}
+
+	if iv < 0.0 {
+		// Whether this is an error is a mess, and bumps into libm bugs so
+		// we have to figure it out ourselves.
+		if iw != math.Floor(iw) {
+			// Negative numbers raised to fractional powers become complex.
+			return complex_pow(ts, v, w, z)
+		}
+		// iw is an exact integer, albeit perhaps a very large one.
+		// Replace iv by its absolute value and remember to negate the pow
+		// result if iw is odd.
+		iv = -iv
+		negate_result = DOUBLE_IS_ODD_INTEGER(iw)
+	}
+
+	if iv == 1.0 { // 1**w is 1, even 1**inf and 1**nan
+		// (-1) ** large_integer also ends up here. Here's an extract from
+		// the comments for the previous implementation explaining why
+		// this special case is necessary:
+		//
+		// -1 raised to an exact integer should never be exceptional.
+		// Alas, some libms (chiefly glibc as of early 2003) return NaN and
+		// set EDOM on pow(-1, large_int) if the int doesn't happen to be
+		// representable in a *C* integer. That's a bug.
+		if negate_result {
+			return PyFloat_FromDouble(-1.0)
+		}
+		return PyFloat_FromDouble(1.0)
+	}
+
+	// Now iv and iw are finite, iw is nonzero, and iv is positive and not
+	// equal to 1.0. We finally allow the platform pow to step in and do
+	// the rest.
+	errno := 0
+	ix := libm_pow(iv, iw)
+	errno = _Py_ADJUST_ERANGE1(errno, ix)
+	if negate_result {
+		ix = -ix
+	}
+
+	if errno != 0 {
 		// We don't expect any errno value other than ERANGE, but the
 		// range of libm bugs appears unbounded.
 		exc := PyExc_ValueError
@@ -673,7 +778,9 @@ const (
 
 // float_pow_value is float_pow of two doubles, without the boxing: the
 // result when end is floatPowResult, and the errno of floatPowErrno.
-// orochi: compiled code (aot.go) calls it too.
+// orochi: compiled code (aot.go) calls it. float_pow makes the computation
+// itself, as CPython's does: Go does not inline this function, and a call
+// of it would cost each float ** float a call.
 func float_pow_value(iv, iw float64) (ix float64, end int, errno int) {
 	negate_result := false
 

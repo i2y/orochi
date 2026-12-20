@@ -1166,7 +1166,7 @@ func math_1a(ts *ThreadState, arg Value, func_ math_func, err_msg string) Value 
 // math_2 calls func_ on the two arguments as doubles.
 func math_2(ts *ThreadState, args []Value, func_ func(x, y float64) float64, funcname string) Value {
 	nargs := len(args)
-	var x, y float64
+	var x, y, r float64
 	if !_PyArg_CheckPositional(ts, funcname, nargs, 2, 2) {
 		return NULL
 	}
@@ -1178,16 +1178,31 @@ func math_2(ts *ThreadState, args []Value, func_ func(x, y float64) float64, fun
 	if y == -1.0 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	r, ok := math_2_value(ts, x, y, func_)
-	if !ok {
-		is_error(ts, r, 1)
+	ts.errno = 0
+	r = func_(x, y)
+	if math.IsNaN(r) {
+		if !math.IsNaN(x) && !math.IsNaN(y) {
+			ts.errno = EDOM
+		} else {
+			ts.errno = 0
+		}
+	} else if math.IsInf(r, 0) {
+		if isfinite(x) && isfinite(y) {
+			ts.errno = ERANGE
+		} else {
+			ts.errno = 0
+		}
+	}
+	if ts.errno != 0 && is_error(ts, r, 1) != 0 {
 		return NULL
 	} else {
 		return PyFloat_FromDouble(r)
 	}
 }
 
-// math_2_value is math_1_value for math_2.
+// math_2_value is math_1_value for math_2. orochi: compiled code (aot.go)
+// calls it; math_2 makes the computation and the checks itself, as
+// CPython's does, since Go does not inline this function.
 func math_2_value(ts *ThreadState, x, y float64, func_ func(x, y float64) float64) (r float64, ok bool) {
 	ts.errno = 0
 	r = func_(x, y)
@@ -2792,16 +2807,30 @@ x % y may differ.
 [clinic start generated code]*/
 
 func math_fmod_impl(ts *ThreadState, module Value, x, y float64) Value {
-	r, ok := math_fmod_value(ts, x, y)
-	if !ok {
-		is_error(ts, r, 1)
+	var r float64
+	/* fmod(x, +/-Inf) returns x for finite x. */
+	if math.IsInf(y, 0) && isfinite(x) {
+		return PyFloat_FromDouble(x)
+	}
+	ts.errno = 0
+	r = libm_fmod(x, y)
+	if math.IsNaN(r) {
+		if !math.IsNaN(x) && !math.IsNaN(y) {
+			ts.errno = EDOM
+		} else {
+			ts.errno = 0
+		}
+	}
+	if ts.errno != 0 && is_error(ts, r, 1) != 0 {
 		return NULL
 	} else {
 		return PyFloat_FromDouble(r)
 	}
 }
 
-// math_fmod_value is math_1_value for math_fmod_impl.
+// math_fmod_value is math_1_value for math_fmod_impl. orochi: compiled
+// code (aot.go) calls it; math_fmod_impl makes the computation and the
+// checks itself, as CPython's does, since Go does not inline this function.
 func math_fmod_value(ts *ThreadState, x, y float64) (r float64, ok bool) {
 	/* fmod(x, +/-Inf) returns x for finite x. */
 	if math.IsInf(y, 0) && isfinite(x) {
@@ -3440,16 +3469,88 @@ Return x**y (x to the power of y).
 [clinic start generated code]*/
 
 func math_pow_impl(ts *ThreadState, module Value, x, y float64) Value {
-	r, ok := math_pow_value(ts, x, y)
-	if !ok {
-		is_error(ts, r, 1)
+	var r float64
+	var odd_y bool
+
+	/* deal directly with IEEE specials, to cope with problems on various
+	   platforms whose semantics don't exactly match C99 */
+	r = 0. /* silence compiler warning */
+	if !isfinite(x) || !isfinite(y) {
+		ts.errno = 0
+		if math.IsNaN(x) {
+			if y == 0. {
+				r = 1. /* NaN**0 = 1 */
+			} else {
+				r = x
+			}
+		} else if math.IsNaN(y) {
+			if x == 1. {
+				r = 1. /* 1**NaN = 1 */
+			} else {
+				r = y
+			}
+		} else if math.IsInf(x, 0) {
+			odd_y = isfinite(y) && libm_fmod(math.Abs(y), 2.0) == 1.0
+			if y > 0. {
+				if odd_y {
+					r = x
+				} else {
+					r = math.Abs(x)
+				}
+			} else if y == 0. {
+				r = 1.
+			} else { /* y < 0. */
+				if odd_y {
+					r = math.Copysign(0., x)
+				} else {
+					r = 0.
+				}
+			}
+		} else {
+			if math.Abs(x) == 1.0 {
+				r = 1.
+			} else if y > 0. && math.Abs(x) > 1.0 {
+				r = y
+			} else if y < 0. && math.Abs(x) < 1.0 {
+				r = -y /* result is +inf */
+			} else {
+				r = 0.
+			}
+		}
+	} else {
+		/* let libm handle finite**finite */
+		ts.errno = 0
+		r = libm_pow(x, y)
+		/* a NaN result should arise only from (-ve)**(finite
+		   non-integer); in this case we want to raise ValueError. */
+		if !isfinite(r) {
+			if math.IsNaN(r) {
+				ts.errno = EDOM
+			} else if math.IsInf(r, 0) {
+				/*
+				   an infinite result here arises either from:
+				   (A) (+/-0.)**negative (-> divide-by-zero)
+				   (B) overflow of x**y with x and y finite
+				*/
+				if x == 0. {
+					ts.errno = EDOM
+				} else {
+					ts.errno = ERANGE
+				}
+			}
+		}
+	}
+
+	if ts.errno != 0 && is_error(ts, r, 1) != 0 {
 		return NULL
 	} else {
 		return PyFloat_FromDouble(r)
 	}
 }
 
-// math_pow_value is math_1_value for math_pow_impl.
+// math_pow_value is math_1_value for math_pow_impl. orochi: compiled code
+// (aot.go) calls it; math_pow_impl makes the computation and the checks
+// itself, as CPython's does, since Go does not inline this function.
 func math_pow_value(ts *ThreadState, x, y float64) (r float64, ok bool) {
 	var odd_y bool
 
