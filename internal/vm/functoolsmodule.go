@@ -430,6 +430,87 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 		return NULL
 	}
 
+	// orochi: a partial with keywords is called by a function of its own,
+	// whose stack is twice as large and whose variables the merge takes the
+	// addresses of: Go sets them all to zero in every call.
+	if PyDict_GET_SIZE(asDict(pto.kw)) != 0 {
+		return partial_vectorcall_merge(ts, pto, args, nargs, kwnames)
+	}
+
+	partial_function := pto.fn
+	pto_args := asTuple(pto.args).ObItem // _PyTuple_ITEMS(partial_args)
+	pto_nargs := len(pto_args)
+
+	/* Fast path if we're called without arguments */
+	if len(args) == 0 {
+		// orochi: __setstate__ can make a partial object that calls
+		// itself. C has no check here and runs out of its stack; so
+		// would Go, which ends the process.
+		if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+			return NULL
+		}
+		ret := PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
+		_Py_LeaveRecursiveCall(ts)
+		return ret
+	}
+
+	/* Use PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
+	 * positional argument. */
+	// orochi: no counterpart (see the header): the general path below
+	// makes that call.
+
+	/* Allocate Stack */
+	// small_stack stays on the stack, as map_next's does: vectorcallStack
+	// copies it for a callee that might keep it.
+	var small_stack [_PY_FASTCALL_SMALL_STACK]Value
+	var stack []Value
+	tot_nargskw := pto_nargs + len(args) - pto_phcount
+	if tot_nargskw <= len(small_stack) {
+		stack = small_stack[:tot_nargskw]
+	} else {
+		stack = make([]Value, tot_nargskw)
+	}
+
+	/* Copy Positionals to stack; if !pto_nkwds & nkwds, then simply append kw */
+	if pto_phcount != 0 {
+		partial_fill_placeholders(stack, pto_args, pto.placeholder, args)
+	} else {
+		copy(stack, pto_args)
+		copy(stack[pto_nargs:], args)
+	}
+
+	// tot_nargs, the number of positional arguments of the call, is
+	// len(stack) - len(kwnames) here (orochi: a vectorcall takes no
+	// count).
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 { // orochi: as above
+		return NULL
+	}
+	ret := vectorcallStack(ts, partial_function, stack, kwnames) // _PyObject_VectorcallTstate
+	_Py_LeaveRecursiveCall(ts)
+	return ret
+}
+
+// partial_fill_placeholders copies pto_args to stack, with the first
+// arguments of args in the place of the placeholders, and the rest of args
+// after them.
+func partial_fill_placeholders(stack, pto_args []Value, placeholder Value, args []Value) {
+	j := 0 // New args index
+	for i := range pto_args {
+		if Is(pto_args[i], placeholder) {
+			stack[i] = args[j]
+			j += 1
+		} else {
+			stack[i] = pto_args[i]
+		}
+	}
+	/* Add remaining args from new_args */
+	copy(stack[len(pto_args):], args[j:])
+}
+
+// partial_vectorcall_merge is the part of partial_vectorcall for a partial
+// that has keywords, which it merges with those of the call. nargs is the
+// number of positional arguments in args.
+func partial_vectorcall_merge(ts *ThreadState, pto *partialobject, args []Value, nargs int, kwnames *TupleObject) Value {
 	partial_function := pto.fn
 	partial_args := pto.args
 	partial_keywords := pto.kw
@@ -437,32 +518,8 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	pto_args := asTuple(partial_args).ObItem // _PyTuple_ITEMS(partial_args)
 	pto_nargs := PyTuple_GET_SIZE(asTuple(partial_args))
 	pto_nkwds := PyDict_GET_SIZE(asDict(partial_keywords))
-	nkwds := 0
-	if kwnames != nil {
-		nkwds = PyTuple_GET_SIZE(kwnames)
-	}
-	nargskw := nargs + nkwds
-
-	/* Special cases */
-	if pto_nkwds == 0 {
-		/* Fast path if we're called without arguments */
-		if nargskw == 0 {
-			// orochi: __setstate__ can make a partial object that calls
-			// itself. C has no check here and runs out of its stack; so
-			// would Go, which ends the process.
-			if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
-				return NULL
-			}
-			ret := PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
-			_Py_LeaveRecursiveCall(ts)
-			return ret
-		}
-
-		/* Use PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
-		 * positional argument. */
-		// orochi: no counterpart (see the header): the general path below
-		// makes that call.
-	}
+	pto_phcount := pto.phcount
+	nkwds := len(args) - nargs
 
 	/* Total sizes */
 	tot_nargs := pto_nargs + nargs - pto_phcount
@@ -477,15 +534,10 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	 * This case might have keyword arguments
 	 *  furthermore, it might use extra stack space for temporary key storage
 	 *  thus, double small_stack size is used. */
-	// small_stack stays on the stack, as map_next's does: vectorcallStack
-	// copies it for a callee that might keep it.
 	var small_stack [_PY_FASTCALL_SMALL_STACK * 2]Value
 	var stack []Value
-	init_stack_size := tot_nargskw
-	if pto_nkwds != 0 {
-		// If pto_nkwds, allocate additional space for temporary new keys
-		init_stack_size += nkwds
-	}
+	// allocate additional space for temporary new keys
+	init_stack_size := tot_nargskw + nkwds
 	if init_stack_size <= len(small_stack) {
 		stack = small_stack[:init_stack_size]
 	} else {
@@ -493,102 +545,82 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	}
 
 	/* Copy keywords to stack */
-	if pto_nkwds == 0 {
-		tot_kwnames = kwnames
-		if nkwds != 0 {
-			/* if !pto_nkwds & nkwds, then simply append kw */
-			copy(stack[tot_nargs:], args[nargs:nargs+nkwds])
-		}
-	} else {
-		/* stack is now         [<positionals>, <pto_kwds>, <kwds>, <kwds_keys>]
-		 * Will resize later to [<positionals>, <merged_kwds>] */
-		var key, val Value
+	/* stack is now         [<positionals>, <pto_kwds>, <kwds>, <kwds_keys>]
+	 * Will resize later to [<positionals>, <merged_kwds>] */
+	var key, val Value
 
-		/* Merge kw to pto_kw or add to tail (if not duplicate) */
-		n_tail := 0
-		for i := 0; i < nkwds; i++ {
-			key = PyTuple_GET_ITEM(kwnames, i)
-			val = args[nargs+i]
-			contains := PyDict_Contains(ts, partial_keywords, key)
-			if contains < 0 {
-				return NULL
-			} else if contains == 1 {
+	/* Merge kw to pto_kw or add to tail (if not duplicate) */
+	n_tail := 0
+	for i := 0; i < nkwds; i++ {
+		key = PyTuple_GET_ITEM(kwnames, i)
+		val = args[nargs+i]
+		contains := PyDict_Contains(ts, partial_keywords, key)
+		if contains < 0 {
+			return NULL
+		} else if contains == 1 {
+			if pto_kw_merged.IsNULL() {
+				pto_kw_merged = PyDict_Copy(ts, partial_keywords)
 				if pto_kw_merged.IsNULL() {
-					pto_kw_merged = PyDict_Copy(ts, partial_keywords)
-					if pto_kw_merged.IsNULL() {
-						return NULL
-					}
-				}
-				if PyDict_SetItem(ts, pto_kw_merged, key, val) < 0 {
 					return NULL
 				}
-			} else {
-				/* Copy keyword tail to stack */
-				stack[tot_nargs+pto_nkwds+n_tail] = val
-				stack[tot_nargskw+n_tail] = key
-				n_tail++
 			}
-		}
-		n_merges := nkwds - n_tail
-
-		/* Create total kwnames */
-		tot_kwnames = PyTuple_New(tot_nkwds - n_merges)
-		for i := 0; i < n_tail; i++ {
-			key = stack[tot_nargskw+i]
-			PyTuple_SET_ITEM(tot_kwnames, pto_nkwds+i, key)
-		}
-
-		/* Copy pto_keywords with overlapping call keywords merged
-		 * Note, tail is already coppied. */
-		pos, i := 0, 0
-		keyword_dict := partial_keywords
-		if n_merges != 0 {
-			keyword_dict = pto_kw_merged
-		}
-		for PyDict_Next(keyword_dict, &pos, &key, &val) {
-			// orochi: a hash or an equality of a keyword can have changed
-			// the keywords of the partial, and C writes past the stack
-			// then.
-			if i >= pto_nkwds {
-				break
+			if PyDict_SetItem(ts, pto_kw_merged, key, val) < 0 {
+				return NULL
 			}
-			PyTuple_SET_ITEM(tot_kwnames, i, key)
-			stack[tot_nargs+i] = val
-			i++
+		} else {
+			/* Copy keyword tail to stack */
+			stack[tot_nargs+pto_nkwds+n_tail] = val
+			stack[tot_nargskw+n_tail] = key
+			n_tail++
 		}
-		if i != pto_nkwds {
-			PyErr_SetString(ts, PyExc_RuntimeError, "dictionary changed size during iteration")
-			return NULL
-		}
-
-		/* orochi: the stack loses its keys here, as C's resize does. */
-		stack = stack[:tot_nargskw-n_merges]
 	}
+	n_merges := nkwds - n_tail
+
+	/* Create total kwnames */
+	tot_kwnames = PyTuple_New(tot_nkwds - n_merges)
+	for i := 0; i < n_tail; i++ {
+		key = stack[tot_nargskw+i]
+		PyTuple_SET_ITEM(tot_kwnames, pto_nkwds+i, key)
+	}
+
+	/* Copy pto_keywords with overlapping call keywords merged
+	 * Note, tail is already coppied. */
+	pos, i := 0, 0
+	keyword_dict := partial_keywords
+	if n_merges != 0 {
+		keyword_dict = pto_kw_merged
+	}
+	for PyDict_Next(keyword_dict, &pos, &key, &val) {
+		// orochi: a hash or an equality of a keyword can have changed
+		// the keywords of the partial, and C writes past the stack
+		// then.
+		if i >= pto_nkwds {
+			break
+		}
+		PyTuple_SET_ITEM(tot_kwnames, i, key)
+		stack[tot_nargs+i] = val
+		i++
+	}
+	if i != pto_nkwds {
+		PyErr_SetString(ts, PyExc_RuntimeError, "dictionary changed size during iteration")
+		return NULL
+	}
+
+	/* orochi: the stack loses its keys here, as C's resize does. */
+	stack = stack[:tot_nargskw-n_merges]
 
 	/* Copy Positionals to stack */
 	if pto_phcount != 0 {
-		j := 0 // New args index
-		for i := 0; i < pto_nargs; i++ {
-			if Is(pto_args[i], pto.placeholder) {
-				stack[i] = args[j]
-				j += 1
-			} else {
-				stack[i] = pto_args[i]
-			}
-		}
-		/* Add remaining args from new_args */
-		if nargs > pto_phcount {
-			copy(stack[pto_nargs:], args[j:nargs])
-		}
+		partial_fill_placeholders(stack, pto_args, pto.placeholder, args[:nargs])
 	} else {
-		copy(stack, pto_args[:pto_nargs])
+		copy(stack, pto_args)
 		copy(stack[pto_nargs:], args[:nargs])
 	}
 
 	// tot_nargs, the number of positional arguments of the call, is
 	// len(stack) - len(tot_kwnames) here (orochi: a vectorcall takes no
 	// count).
-	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 { // orochi: as above
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 { // orochi: as in partial_vectorcall
 		return NULL
 	}
 	ret := vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
