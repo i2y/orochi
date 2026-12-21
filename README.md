@@ -599,7 +599,8 @@ available.
   collector and then the pending finalizers. `del x` alone runs nothing. While
   the program waits (for input, a lock, a sleep), the `orochi` command
   collects after 100 ms, so a socket that was dropped is closed then. At
-  exit, every live object that has a finalizer is finalized. Code that relies
+  exit, every live object that has a finalizer is finalized, except what a
+  daemon thread still holds. Code that relies
   on prompt closing of files or on the order of `__del__` calls (for example
   `open(...).read()` in a loop) should use `with` and explicit `close()`.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a

@@ -98,6 +98,12 @@ func gcTraverseObject(s *gcReferentScanner, obj Value) {
 		if base.TpDictoffset == 0 {
 			if dictptr := _PyObject_ComputedDictPointer(obj); dictptr != nil && *dictptr != nil {
 				s.visit((*dictptr).value())
+			} else if ext, ok := instanceShapeStorage(obj); ok {
+				// _PyObject_VisitManagedDict: the attributes of an instance
+				// whose __dict__ was not made (shapeobject.go).
+				for _, v := range ext.shapeValues {
+					s.visit(v)
+				}
 			}
 		}
 		s.visit(typeValue(tp))

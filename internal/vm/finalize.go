@@ -189,6 +189,11 @@ type finalizerState struct {
 
 	// The rest is guarded by the GIL.
 
+	// daemons is the list of the thread states of the threads that still
+	// ran when the interpreter's finalization started, whose frames keep
+	// what they hold (finalizationOrder).
+	daemons *ThreadState
+
 	// registry holds a weak pointer to each object that has a finalizer,
 	// oldest first unless unsorted is set. Dead entries are dropped when it
 	// grows.
@@ -652,9 +657,11 @@ func finalizerRestoreWeakrefs(ts *ThreadState, obj Value) {
 // The order: the objects other than io objects, oldest first (CPython
 // drops the globals of a module in the order of the module's dict, and
 // collects cycles in the order the objects were made), then the io
-// objects, newest first, so that a TextIOWrapper is closed (and flushed
-// into its BufferedWriter) before the BufferedWriter and the FileIO under
-// it are.
+// objects, newest first, those with a __del__ (GzipFile) among them; but a
+// file object before what it holds, so that it is closed (and flushed into
+// the file under it) before the file under it is. What a daemon thread holds
+// or uses is left alone (finalizationOrder in finalize_order.go, which has
+// both rules).
 func finalizeLiveObjects(ts *ThreadState, after uint64) {
 	fs := &ts.interp.fin
 	done := after
@@ -684,8 +691,10 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 				runtime.SetFinalizer(o, nil)
 				e.goFinalizer = false
 			}
-			if e.kind == finIO {
-				ios = append(ios, v)
+			if e.kind == finIO || isFileObject(v) {
+				if !releasedObjects.has(v) {
+					ios = append(ios, v)
+				}
 			} else {
 				others = append(others, v)
 			}
@@ -694,11 +703,13 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 			return
 		}
 		done = last
-		for _, v := range others {
-			finalizeObject(ts, v)
+		objs := others
+		if len(ios) != 0 || fs.daemons != nil {
+			slices.Reverse(ios)
+			objs = finalizationOrder(ts, append(others, ios...))
 		}
-		for i := len(ios) - 1; i >= 0; i-- {
-			finalizeObject(ts, ios[i])
+		for _, v := range objs {
+			finalizeObject(ts, v)
 		}
 	}
 }

@@ -145,7 +145,7 @@ out.append(refs({'a': 1, 'b': 2}))
 out.append(refs(slice('a', 'b', 'c')))
 `},
 	// Objects beyond the containers. The instance dict is read before
-	// get_referents, so that CPython materializes it; see the next case.
+	// get_referents, which makes it; see also the instance attributes below.
 	{name: "get_referents objects", src: `
 def types(o):
     return [type(x).__name__ for x in gc.get_referents(o)]
@@ -210,11 +210,9 @@ def types(o):
 out.append(types(enumerate([])))
 out.append(types(zip([], [])))
 `},
-	// orochi has no inline values or managed dicts (dictobject.go): the
-	// attributes of an instance live in an ordinary dict, which is its
-	// referent where CPython visits the inline values until __dict__ is
-	// materialized. The previous case materializes it, where both agree.
-	{name: "get_referents instance dict", difference: "orochi has no inline values or managed dicts", src: `
+	// The attributes of an instance are its referents until its __dict__ is
+	// made, which then is.
+	{name: "get_referents instance attributes", src: `
 def types(o):
     return [type(x).__name__ for x in gc.get_referents(o)]
 class C:
@@ -223,6 +221,15 @@ c = C()
 c.x = 1
 c.y = 'y'
 out.append(types(c))
+c.z = []
+out.append(types(c))
+vars(c)
+out.append(types(c))
+class D:
+    __slots__ = 's', '__dict__'
+d = D()
+d.s, d.t = 1, 2.5
+out.append(types(d))
 `},
 	// gc.callbacks: the phases and the keys of the info dict.
 	{name: "callbacks", src: `

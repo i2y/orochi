@@ -766,10 +766,13 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   `Interpreter.Close`): every object that is registered and still alive is finalized, as
   CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds
   them. The objects made while the modules are alive are finalized before the modules are
-  destroyed (oldest first, but the io objects, a TextIOWrapper before the BufferedWriter and
-  FileIO under it, newest first), and what is left once the interpreter is cleared (the
-  standard streams, objects that finalizers made) after it. A file that was written and never
-  closed is flushed, and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit).
+  destroyed (oldest first, then the io objects, newest first, but a file object always before
+  the ones it holds: a BZ2File before the file that it compresses into, whichever is older), and
+  what is left once the interpreter is cleared (the standard streams, objects that finalizers
+  made) after it. A file that was written and never closed is flushed, and with `-X dev` or `-W`
+  it warns `unclosed file` (as `<sys>:0:` at exit). What a frame of a daemon thread still holds
+  is not finalized, as in CPython, where such a thread never ends, except that a file that the
+  thread holds and is not using is flushed (`internal/vm/finalize_order.go`).
   This is what finalizes an object in a reference cycle. The collections of the finalization
   (the two of `finalize_modules`, the one of `finalize_interp_clear`, and the rounds that follow
   finalizers) run Go's collector only while it can change what the program sees: while it can
