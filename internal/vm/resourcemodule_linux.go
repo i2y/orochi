@@ -1,8 +1,8 @@
 // The linux constants of the resource module: those of the #ifdef
 // blocks of resource_exec that <sys/resource.h> defines, and prlimit,
 // which linux has and darwin does not. RLIM_NLIMITS is 16
-// (<sys/resource.h>'s RLIM_NLIMITS) and RLIM_INFINITY is all ones, so
-// rlim2py reads it as -1.
+// (<sys/resource.h>'s RLIM_NLIMITS) and RLIM_INFINITY is all ones, which
+// rlim2py reads as 2**64-1.
 
 package vm
 
