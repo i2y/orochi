@@ -1,5 +1,5 @@
 // Translates parts of Objects/codeobject.c and Include/cpython/code.h of
-// CPython 3.14.6: code objects; and the constant cache of Python/compile.c
+// CPython 3.15.3: code objects; and the constant cache of Python/compile.c
 // (const_cache_insert, _PyCompile_ConstCacheMergeOne) with the merging of
 // Python/assemble.c's makecode, which orochi applies where it makes the
 // objects of the compiler's code (_PyCode_FromBytecode).

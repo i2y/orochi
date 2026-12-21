@@ -507,3 +507,48 @@ show('nlocals', lambda: types.CodeType(*base[:3], base[3] + 1, *base[4:]))
 show('keyword', lambda: types.CodeType(*base, x=1))
 `)
 }
+
+// TestCodeNoLnotabSameAsCPython checks that 3.15 has no co_lnotab (it is
+// removed from the getsets of code objects), and that the scripts that
+// _interpreters accepts, those whose code returns only None, are the same:
+// a "return", a "return None", a bare end, and the returns of a value.
+func TestCodeNoLnotabSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import warnings
+warnings.simplefilter("error")
+def f(): pass
+co = f.__code__
+print(hasattr(co, "co_lnotab"), "co_lnotab" in dir(co), "co_lnotab" in type(co).__dict__)
+try:
+    co.co_lnotab
+except AttributeError as e:
+    print(e)
+try:
+    co.replace(co_lnotab=b"")
+except TypeError as e:
+    print(e)
+
+from concurrent import interpreters
+interp = interpreters.create()
+def none0(): pass
+def none1(): return
+def none2(): return None
+def none3():
+    if len("a") > 5:
+        return None
+def val1(): return 1
+def val2():
+    if len("a") > 5:
+        return
+    return 2
+def val3(): return ()
+def raises(): raise ValueError
+for fn in (none0, none1, none2, none3, val1, val2, val3, raises):
+    try:
+        interp.exec(fn)
+    except BaseException as e:
+        print(fn.__name__, type(e).__name__, str(e).split("\n")[0])
+    else:
+        print(fn.__name__, "ok")
+`)
+}
