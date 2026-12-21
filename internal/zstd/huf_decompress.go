@@ -172,6 +172,17 @@ func HUF_rescaleStats(huffWeight []byte, rankVal *[HUF_TABLELOG_MAX + 1]uint32, 
 	return targetTableLog
 }
 
+// fillCells sets all cells to D.
+func fillCells[T uint16 | uint32](cells []T, D T) {
+	n := min(len(cells), 8)
+	for i := range cells[:n] {
+		cells[i] = D
+	}
+	for ; n < len(cells); n *= 2 {
+		copy(cells[n:], cells[:n])
+	}
+}
+
 // HUF_readDTableX1 returns the size of the table description at the start of src.
 func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 	var rankVal, rankStart [HUF_TABLELOG_MAX + 1]uint32
@@ -209,13 +220,24 @@ func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 		symbolCount := rankVal[w]
 		length := 1 << w >> 1
 		nbBits := uint16(tableLog + 1 - w)
-		for _, c := range symbols[symbol : symbol+symbolCount] {
-			D := uint16(c)<<8 | nbBits
-			cells := dt[:length]
-			for u := range cells {
-				cells[u] = D
+		syms := symbols[symbol : symbol+symbolCount]
+		switch length {
+		case 1:
+			cells := dt[:len(syms)]
+			for i, c := range syms {
+				cells[i] = uint16(c)<<8 | nbBits
 			}
-			dt = dt[length:]
+			dt = dt[len(syms):]
+		case 2:
+			for _, c := range syms {
+				*(*[2]uint16)(dt) = [2]uint16{uint16(c)<<8 | nbBits, uint16(c)<<8 | nbBits}
+				dt = dt[2:]
+			}
+		default:
+			for _, c := range syms {
+				fillCells(dt[:length], uint16(c)<<8|nbBits)
+				dt = dt[length:]
+			}
 		}
 		symbol += symbolCount
 	}
@@ -516,10 +538,7 @@ func HUF_fillDTableX2ForWeight(DTableRank []uint32, symbols []byte, nbBits, tabl
 	default:
 		for _, symbol := range symbols {
 			DElt := HUF_buildDEltX2U32(uint32(symbol), nbBits, baseSeq, level)
-			cells := DTableRank[:length]
-			for i := range cells {
-				cells[i] = DElt
-			}
+			fillCells(DTableRank[:length], DElt)
 			DTableRank = DTableRank[length:]
 		}
 	}
@@ -533,10 +552,7 @@ func HUF_fillDTableX2Level2(DTable []uint32, targetLog, consumedBits uint32, ran
 	// positions only get a single symbol because the combined weight is too large.
 	if minWeight > 1 {
 		DElt := HUF_buildDEltX2U32(baseSeq, consumedBits, 0, 1)
-		cells := DTable[:rankVal[minWeight]]
-		for i := range cells {
-			cells[i] = DElt
-		}
+		fillCells(DTable[:rankVal[minWeight]], DElt)
 	}
 
 	// Fill each of the second level symbols by weight.
