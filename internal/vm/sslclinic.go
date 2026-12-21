@@ -336,6 +336,9 @@ func _ssl__SSLContext_set_psk_server_callback(ts *ThreadState, self Value, args 
 // them, so deleting such an attribute raises PyArg_Parse's TypeError.
 
 func _ssl__SSLContext_verify_mode_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "verify_mode") {
+		return -1
+	}
 	var n int
 	if !PyArg_Parse(ts, value, "i", &n) {
 		return -1
@@ -344,6 +347,9 @@ func _ssl__SSLContext_verify_mode_set(ts *ThreadState, obj, value Value, closure
 }
 
 func _ssl__SSLContext_verify_flags_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "verify_flags") {
+		return -1
+	}
 	var newFlags uint64
 	if !PyArg_Parse(ts, value, "k", &newFlags) {
 		return -1
@@ -352,14 +358,23 @@ func _ssl__SSLContext_verify_flags_set(ts *ThreadState, obj, value Value, closur
 }
 
 func _ssl__SSLContext_minimum_version_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "minimum_version") {
+		return -1
+	}
 	return sslSetMinMaxProtoVersion(ts, obj, value, 0)
 }
 
 func _ssl__SSLContext_maximum_version_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "maximum_version") {
+		return -1
+	}
 	return sslSetMinMaxProtoVersion(ts, obj, value, 1)
 }
 
 func _ssl__SSLContext_num_tickets_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "num_tickets") {
+		return -1
+	}
 	var num int64
 	if !PyArg_Parse(ts, value, "l", &num) {
 		return -1
@@ -368,6 +383,9 @@ func _ssl__SSLContext_num_tickets_set(ts *ThreadState, obj, value Value, closure
 }
 
 func _ssl__SSLContext_options_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "options") {
+		return -1
+	}
 	var newOpts uint64
 	if !PyArg_Parse(ts, value, "O&", func(ts *ThreadState, arg Value, addr any) int {
 		return _PyLong_UnsignedLongLong_Converter(ts, arg, addr.(*uint64))
@@ -378,6 +396,9 @@ func _ssl__SSLContext_options_set(ts *ThreadState, obj, value Value, closure any
 }
 
 func _ssl__SSLContext__host_flags_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "_host_flags") {
+		return -1
+	}
 	var newFlags uint32
 	if !PyArg_Parse(ts, value, "I", &newFlags) {
 		return -1
@@ -387,6 +408,9 @@ func _ssl__SSLContext__host_flags_set(ts *ThreadState, obj, value Value, closure
 }
 
 func _ssl__SSLContext_check_hostname_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "check_hostname") {
+		return -1
+	}
 	var checkHostname int
 	if !PyArg_Parse(ts, value, "p", &checkHostname) {
 		return -1
@@ -573,4 +597,14 @@ func _ssl__SSLContext_set_server_sigalgs(ts *ThreadState, self, arg Value) Value
 		return NULL
 	}
 	return _ssl__SSLContext_set_server_sigalgs_impl(ts, self, sigalgslist)
+}
+
+// _ssl__SSLContext_set_ciphersuites is the METH_O method set_ciphersuites
+// (ciphersuites: str).
+func _ssl__SSLContext_set_ciphersuites(ts *ThreadState, self, arg Value) Value {
+	ciphersuites, ok := sslClinicStr(ts, "set_ciphersuites", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_ciphersuites_impl(ts, self, ciphersuites)
 }

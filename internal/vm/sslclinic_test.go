@@ -21,7 +21,7 @@ package vm
 // 3.6.4), and is left out of the programs:
 //   - OPENSSL_VERSION, OPENSSL_VERSION_NUMBER, OPENSSL_VERSION_INFO and
 //     _OPENSSL_API_VERSION name the library: only their types are printed.
-//   - HAS_PHA, HAS_PSK, HAS_TLSv1 and HAS_TLSv1_1 are False: crypto/tls has no
+//   - HAS_PHA, HAS_PSK, HAS_PSK_TLS13, HAS_TLSv1 and HAS_TLSv1_1 are False: crypto/tls has no
 //     post-handshake authentication, no TLS-PSK and no TLS 1.0 or 1.1. So
 //     _SSLContext.post_handshake_auth (a read-only None, as of a build without
 //     PHA) and _SSLSocket.verify_client_post_handshake are not exercised, a call
@@ -40,9 +40,6 @@ package vm
 //     none): only the refused arguments of get_channel_binding are compared.
 //   - msg_callback is stored but never called: crypto/tls has no hook for the
 //     handshake messages.
-//   - del of _SSLContext.keylog_filename and of the context, owner and session of
-//     a socket crash CPython (a NULL value reaches Py_fopen and
-//     PyObject_TypeCheck), so they are not deleted.
 
 import "testing"
 
@@ -144,14 +141,13 @@ types = {
 
 const sslIntrospectSurface = `# Values that legitimately differ from OpenSSL's are not printed.
 # OPENSSL_VERSION*, _OPENSSL_API_VERSION: version of the library.
-# HAS_PHA, HAS_PSK, HAS_TLSv1, HAS_TLSv1_1: crypto/tls has no post-handshake
+# HAS_PHA, HAS_PSK, HAS_PSK_TLS13, HAS_TLSv1, HAS_TLSv1_1: crypto/tls has no post-handshake
 # authentication, no PSK, and no TLS 1.0 or 1.1.
 VERSION_DEPENDENT = {'OPENSSL_VERSION', 'OPENSSL_VERSION_NUMBER', 'OPENSSL_VERSION_INFO',
-                     '_OPENSSL_API_VERSION', 'HAS_PHA', 'HAS_PSK', 'HAS_TLSv1', 'HAS_TLSv1_1',
+                     '_OPENSSL_API_VERSION', 'HAS_PHA', 'HAS_PSK', 'HAS_PSK_TLS13', 'HAS_TLSv1', 'HAS_TLSv1_1',
                      '__file__', '__loader__', '__spec__', '__cached__', '__builtins__'}
 
-UNSAFE_DEL = {('_SSLContext', 'keylog_filename'), ('_SSLSocket', 'context'),
-              ('_SSLSocket', 'owner'), ('_SSLSocket', 'session')}
+UNSAFE_DEL = set()
 
 out('== module')
 # __file__, __loader__, __spec__, __cached__: _ssl is a built-in module of orochi, an

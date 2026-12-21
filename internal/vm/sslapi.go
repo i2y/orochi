@@ -208,9 +208,7 @@ func sslSocketVerifyClientPostHandshake(ts *ThreadState, self Value) Value {
 
 func sslSocketSessionSet(ts *ThreadState, obj, value Value, closure any) int {
 	self := sslSocketCast(obj)
-	if value.IsNULL() {
-		// orochi: CPython dereferences the NULL of a deletion here
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if value.IsNULL() && sslCannotDelete(ts, obj, "session") {
 		return -1
 	}
 	if !Py_IS_TYPE(value, &PySSLSessionType) {
@@ -327,6 +325,9 @@ func sslContextSNICallbackGet(ts *ThreadState, obj Value, closure any) Value {
 
 // sslContextSNICallbackSet is _ssl__SSLContext_sni_callback_set_impl.
 func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "sni_callback") {
+		return -1
+	}
 	ctx := sslContextCast(obj)
 	if ctx.protocol == pySslVersionTLSClient {
 		PyErr_SetString(ts, PyExc_ValueError, "sni_callback cannot be set on TLS_CLIENT context")
@@ -356,9 +357,7 @@ func sslContextKeylogFilenameGet(ts *ThreadState, obj Value, closure any) Value 
 // sslContextKeylogFilenameSet is _PySSLContext_set_keylog_filename.
 func sslContextKeylogFilenameSet(ts *ThreadState, obj, value Value, closure any) int {
 	ctx := sslContextCast(obj)
-	if value.IsNULL() {
-		// orochi: CPython passes the NULL of a deletion to Py_fopen
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if value.IsNULL() && sslCannotDelete(ts, obj, "keylog_filename") {
 		return -1
 	}
 	// Reset variables and callback first
@@ -405,15 +404,19 @@ func sslContextMsgCallbackGet(ts *ThreadState, obj Value, closure any) Value {
 // there is nothing to call it with.
 func sslContextMsgCallbackSet(ts *ThreadState, obj, value Value, closure any) int {
 	ctx := sslContextCast(obj)
-	ctx.msgCallback = NULL
-	if !value.IsNULL() && Is(value, Py_None) {
-		return 0
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError, "attribute '_msg_callback' of '%.100s' objects cannot be deleted", Py_TYPE(obj).TpName)
+		return -1
 	}
-	// A deleted attribute (NULL) is not callable.
-	if value.IsNULL() || !PyCallable_Check(value) {
+	// A value that is not callable leaves the callback as it was.
+	if !Is(value, Py_None) && !PyCallable_Check(value) {
 		PyErr_SetString(ts, PyExc_TypeError, "not a callable object")
 		return -1
 	}
-	ctx.msgCallback = value
+	if Is(value, Py_None) {
+		ctx.msgCallback = NULL
+	} else {
+		ctx.msgCallback = value
+	}
 	return 0
 }

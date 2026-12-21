@@ -19,6 +19,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -659,4 +660,160 @@ func _ssl__SSLSocket_client_sigalg_impl(ts *ThreadState, self Value) Value {
 // name.
 func _ssl__SSLSocket_server_sigalg_impl(ts *ThreadState, self Value) Value {
 	return ssl_socket_signame_impl(ts, sslSocketCast(self), true)
+}
+
+// sslCannotDelete is the check that the generated setters of 3.15 start with:
+// deleting the attribute name is an AttributeError.
+func sslCannotDelete(ts *ThreadState, obj Value, name string) bool {
+	PyErr_Format(ts, PyExc_AttributeError, "attribute '%s' of '%.100s' objects cannot be deleted", name, Py_TYPE(obj).TpName)
+	return true
+}
+
+// _ssl__SSLSocket_uses_ktls is uses_ktls_for_send_impl and
+// uses_ktls_for_recv_impl: BIO_get_ktls_send and BIO_get_ktls_recv say 0 for
+// a connection that does not use Kernel TLS, and crypto/tls never does.
+func _ssl__SSLSocket_uses_ktls(ts *ThreadState, self Value) Value {
+	return Py_False
+}
+
+// _ssl__SSLSocket_sendfile is the METH_FASTCALL method sendfile (fd: int,
+// offset: Py_off_t, size: size_t, flags: int = 0, /).
+func _ssl__SSLSocket_sendfile(ts *ThreadState, self Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "sendfile", len(args), 3, 4) {
+		return NULL
+	}
+	fd := PyLong_AsInt(ts, args[0])
+	if fd == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	offset := PyLong_AsLong(ts, args[1])
+	if offset == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	var size uint
+	if _PyLong_Size_t_Converter(ts, args[2], &size) == 0 {
+		return NULL
+	}
+	if len(args) > 3 {
+		flags := PyLong_AsInt(ts, args[3])
+		if flags == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+	}
+	// orochi: a connection never uses Kernel TLS, and OpenSSL's SSL_sendfile
+	// then fails with SSL_R_UNINITIALIZED, which sendfile reports as an I/O
+	// error of the system call.
+	sock := sslSocketCast(self)
+	state := ssl_get_state(ts)
+	if sock.engine.setEOFError(ts, state) {
+		return NULL
+	}
+	fillAndSetSSLError(ts, state, NULL, 5, "Some I/O error occurred in sendfile()", "", "", -1, "", 2768)
+	return NULL
+}
+
+// sslSuiteInfo are the TLS 1.3 cipher suites of OpenSSL 3.6 that
+// SSL_CTX_set_ciphersuites knows by their standard names.
+var sslTLS13Suites = []sslCipherInfo{
+	{id: 0x1302, name: "TLS_AES_256_GCM_SHA384"},
+	{id: 0x1303, name: "TLS_CHACHA20_POLY1305_SHA256"},
+	{id: 0x1301, name: "TLS_AES_128_GCM_SHA256"},
+	{id: 0x1304, name: "TLS_AES_128_CCM_SHA256"},
+	{id: 0x1305, name: "TLS_AES_128_CCM_8_SHA256"},
+	{id: 0xc0b4, name: "TLS_SHA256_SHA256"},
+	{id: 0xc0b5, name: "TLS_SHA384_SHA384"},
+}
+
+// sslCipherStdNameKnown is whether ssl3_get_cipher_by_std_name finds name.
+func sslCipherStdNameKnown(name string) bool {
+	for _, c := range sslTLS13Suites {
+		if c.name == name {
+			return true
+		}
+	}
+	for i := range sslOpenSSLCiphers {
+		if sslOpenSSLCiphers[i].stdname == name {
+			return true
+		}
+	}
+	return name == "TLS_EMPTY_RENEGOTIATION_INFO_SCSV" || name == "TLS_FALLBACK_SCSV"
+}
+
+// _ssl__SSLContext_set_ciphersuites_impl is the translation of the method of
+// that name: SSL_CTX_set_ciphersuites. An empty list is accepted, an unknown
+// name is ignored, and a list in which no name is known is refused.
+//
+// orochi: crypto/tls chooses its TLS 1.3 suite itself, so the list is kept
+// for get_ciphers but does not restrict the suite of a connection. The
+// names of TLS 1.2 suites and of the signalling suites, which OpenSSL
+// keeps in the list, are not kept.
+func _ssl__SSLContext_set_ciphersuites_impl(ts *ThreadState, self Value, ciphersuites string) Value {
+	var ids []uint16
+	known := 0
+	ret := sslConfParseListNoSpace(ciphersuites, ':', func(elem string, empty bool) int {
+		if empty || len(elem) > 63 || !sslCipherStdNameKnown(elem) {
+			return 1
+		}
+		known++
+		for _, c := range sslTLS13Suites {
+			if c.name == elem {
+				ids = append(ids, c.id)
+			}
+		}
+		return 1
+	})
+	if ciphersuites != "" && (ret <= 0 || known == 0) {
+		sslSetErrorMessage(ts, "No cipher suite can be selected.", 3796)
+		return NULL
+	}
+	ctx := sslContextCast(self)
+	ctx.mu.Lock()
+	ctx.ciphersuites, ctx.ciphersuitesSet = ids, true
+	ctx.mu.Unlock()
+	return Py_None
+}
+
+// sslTLS13SuiteDict is the dict that get_ciphers makes of a TLS 1.3 suite.
+func sslTLS13SuiteDict(ts *ThreadState, id uint16) Value {
+	type suite struct {
+		name, desc, symmetric, digest string
+		strength, alg                 int
+		aead                          bool
+	}
+	suites := map[uint16]suite{
+		0x1302: {"TLS_AES_256_GCM_SHA384", "AESGCM(256)", "aes-256-gcm", "", 256, 256, true},
+		0x1303: {"TLS_CHACHA20_POLY1305_SHA256", "CHACHA20/POLY1305(256)", "chacha20-poly1305", "", 256, 256, true},
+		0x1301: {"TLS_AES_128_GCM_SHA256", "AESGCM(128)", "aes-128-gcm", "", 128, 128, true},
+		0x1304: {"TLS_AES_128_CCM_SHA256", "AESCCM(128)", "aes-128-ccm", "", 128, 128, true},
+		0x1305: {"TLS_AES_128_CCM_8_SHA256", "AESCCM8(128)", "aes-128-ccm", "", 64, 128, true},
+		0xc0b4: {"TLS_SHA256_SHA256", "None", "", "sha256", 0, 256, false},
+		0xc0b5: {"TLS_SHA384_SHA384", "None", "", "sha384", 0, 384, false},
+	}
+	c := suites[id]
+	mac := "AEAD"
+	if !c.aead {
+		mac = strings.ToUpper(c.digest)
+	}
+	d := PyDict_New()
+	set := func(k string, v Value) { PyDict_SetItemString(ts, d, k, v) }
+	set("id", MakeInt(int64(0x3000000|int(id))))
+	set("name", PyUnicode_FromString(c.name))
+	set("protocol", PyUnicode_FromString("TLSv1.3"))
+	set("description", PyUnicode_FromString(fmt.Sprintf("%-30s %-7s Kx=%-9sAu=%-6sEnc=%-23sMac=%s", c.name, "TLSv1.3", "any", "any", c.desc, mac)))
+	set("strength_bits", MakeInt(int64(c.strength)))
+	set("alg_bits", MakeInt(int64(c.alg)))
+	set("aead", PyBool_FromLong(c.aead))
+	if c.symmetric == "" {
+		set("symmetric", Py_None)
+	} else {
+		set("symmetric", PyUnicode_FromString(c.symmetric))
+	}
+	if c.digest == "" {
+		set("digest", Py_None)
+	} else {
+		set("digest", PyUnicode_FromString(c.digest))
+	}
+	set("kea", PyUnicode_FromString("kx-any"))
+	set("auth", PyUnicode_FromString("auth-any"))
+	return d
 }

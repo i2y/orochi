@@ -50,7 +50,7 @@ func certificateRepr(ts *ThreadState, op Value) Value {
 	if subject == "" {
 		// X509_NAME_print_ex printed nothing, which _x509name_print takes
 		// for a failure, with no error on OpenSSL's queue.
-		fillAndSetSSLError(ts, nil, NULL, 0, "unknown error (0x0)", "", "", -1, "", 143)
+		fillAndSetSSLError(ts, nil, NULL, 0, "unknown error (0x0)", "", "", -1, "", 144)
 		return NULL
 	}
 	return PyUnicode_FromString(fmt.Sprintf("<_ssl.Certificate '%s'>", subject))
@@ -186,9 +186,7 @@ func sslSocketContextGet(ts *ThreadState, obj Value, closure any) Value {
 }
 
 func sslSocketContextSet(ts *ThreadState, obj, value Value, closure any) int {
-	if value.IsNULL() {
-		// orochi: CPython dereferences the NULL of a deletion here
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if value.IsNULL() && sslCannotDelete(ts, obj, "context") {
 		return -1
 	}
 	if !PyObject_TypeCheck(value, &PySSLContextType) {
@@ -207,9 +205,7 @@ func sslSocketContextSet(ts *ThreadState, obj, value Value, closure any) int {
 // sslSocketOwnerSet is _ssl__SSLSocket_owner_set_impl: the owner is kept as
 // a weak reference.
 func sslSocketOwnerSet(ts *ThreadState, obj, value Value, closure any) int {
-	if value.IsNULL() {
-		// orochi: CPython dereferences the NULL of a deletion here
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if value.IsNULL() && sslCannotDelete(ts, obj, "owner") {
 		return -1
 	}
 	wr := PyWeakref_NewRef(ts, value, NULL)
@@ -311,6 +307,9 @@ func sslInitObjectTypes() {
 			{MlName: "get_channel_binding", MlMeth: methFastcallKw(_ssl__SSLSocket_get_channel_binding), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "get_channel_binding($self, /, cb_type='tls-unique')\n--\n\nGet channel binding data for current connection.\n\nRaise ValueError if the requested `cb_type` is not supported.\nReturn bytes of the data or None if the data is not available (e.g.\nbefore the handshake).\nOnly 'tls-unique' channel binding data from RFC 5929 is supported."},
 			{MlName: "cipher", MlMeth: methNoargs(sslSocketCipher), MlFlags: METH_NOARGS, MlDoc: "cipher($self, /)\n--\n\n"},
 			{MlName: "group", MlMeth: methNoargs(_ssl__SSLSocket_group_impl), MlFlags: METH_NOARGS, MlDoc: "group($self, /)\n--\n\n"},
+			{MlName: "uses_ktls_for_send", MlMeth: methNoargs(_ssl__SSLSocket_uses_ktls), MlFlags: METH_NOARGS, MlDoc: "uses_ktls_for_send($self, /)\n--\n\nCheck if the Kernel TLS data-path is used for sending."},
+			{MlName: "uses_ktls_for_recv", MlMeth: methNoargs(_ssl__SSLSocket_uses_ktls), MlFlags: METH_NOARGS, MlDoc: "uses_ktls_for_recv($self, /)\n--\n\nCheck if the Kernel TLS data-path is used for receiving."},
+			{MlName: "sendfile", MlMeth: methFastcall(_ssl__SSLSocket_sendfile), MlFlags: METH_FASTCALL, MlDoc: "sendfile($self, fd, offset, size, flags=0, /)\n--\n\nWrite size bytes from offset in the file descriptor fd to the SSL connection.\n\nThis method uses the zero-copy technique and returns the number of\nbytes written.  It should be called only when Kernel TLS is used for\nsending data in the connection.\n\nThe meaning of flags is platform dependent."},
 			{MlName: "client_sigalg", MlMeth: methNoargs(_ssl__SSLSocket_client_sigalg_impl), MlFlags: METH_NOARGS, MlDoc: "client_sigalg($self, /)\n--\n\n"},
 			{MlName: "server_sigalg", MlMeth: methNoargs(_ssl__SSLSocket_server_sigalg_impl), MlFlags: METH_NOARGS, MlDoc: "server_sigalg($self, /)\n--\n\n"},
 			{MlName: "shared_ciphers", MlMeth: methNoargs(sslSocketSharedCiphers), MlFlags: METH_NOARGS, MlDoc: "shared_ciphers($self, /)\n--\n\n"},

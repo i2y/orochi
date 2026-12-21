@@ -206,7 +206,7 @@ func (e *sslEngine) feedPumpBuf() {
 // wantWrite.
 func sslRaisePumpTimeout(ts *ThreadState, kind sslOpKind, writer, wantWrite bool) {
 	if kind == sslOpHandshake {
-		PyErr_SetString(ts, PyExc_TimeoutError, "_ssl.c:1064: The handshake operation timed out")
+		PyErr_SetString(ts, PyExc_TimeoutError, "_ssl.c:1130: The handshake operation timed out")
 		return
 	}
 	what := "read"

@@ -204,3 +204,63 @@ for sa in ['rsa_pss_rsae_sha384', 'rsa_pss_rsae_sha256:rsa_pss_rsae_sha512', 'RS
 sigtrial('client cert ecc', None, client_cert='keycertecc.pem', peers=True)
 `)
 }
+
+func TestSSLSetCiphersuitesSameAsCPython(t *testing.T) {
+	// A TLS 1.2 name or a signalling suite in the list is left out: OpenSSL keeps it in
+	// get_ciphers. crypto/tls picks the TLS 1.3 suite itself, so no handshake is compared.
+	checkSameAsCPython(t, sslGroupsPrelude+`
+def names(c):
+    return [x['name'] for x in c.get_ciphers() if x['protocol'] == 'TLSv1.3']
+c = _ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT)
+print(c.set_ciphersuites.__doc__, c.set_ciphersuites.__text_signature__)
+print(names(c))
+for s in ['', 'x', 'TLS_AES_128_GCM_SHA256', 'TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256',
+          'TLS_AES_128_GCM_SHA256:bad', 'ECDHE-RSA-AES128-GCM-SHA256', 'TLS_AES_128_CCM_SHA256',
+          'TLS_AES_128_CCM_8_SHA256:TLS_AES_128_GCM_SHA256', 'TLS_AES_256_GCM_SHA384:', ':TLS_AES_128_GCM_SHA256',
+          '!TLS_AES_128_GCM_SHA256', 'tls_aes_128_gcm_sha256', 'TLS_SHA256_SHA256', 'TLS_SHA384_SHA384',
+          'TLS_AES_128_GCM_SHA256 ', ' TLS_AES_128_GCM_SHA256', 'TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384',
+          'TLS_AES_128_GCM_SHA256 TLS_AES_256_GCM_SHA384', 'TLS_AES_128_GCM_SHA256:TLS_AES_128_GCM_SHA256',
+          'A' * 100 + ':TLS_AES_128_GCM_SHA256', 'TLS_RSA_WITH_AES_128_CBC_SHA', 'TLS_FALLBACK_SCSV']:
+    print(repr(s)[:50], run(c.set_ciphersuites, s), names(c))
+for a in [None, 1, b'x', ['x'], 'TLS_AES_128_GCM_SHA256\x00']:
+    print(repr(a), run(c.set_ciphersuites, a))
+c.set_ciphersuites('TLS_AES_128_CCM_SHA256:TLS_SHA256_SHA256:TLS_AES_128_CCM_8_SHA256:TLS_SHA384_SHA384')
+print([d for d in c.get_ciphers() if d['protocol'] == 'TLSv1.3'])
+`)
+}
+
+func TestSSLKTLSAndSendfileSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslGroupsPrelude+`
+c, s, ci, co, si, so = pair()
+print(handshake(c, s, ci, co, si, so))
+for m in ('uses_ktls_for_send', 'uses_ktls_for_recv', 'sendfile'):
+    f = getattr(c, m)
+    print(m, f.__doc__, f.__text_signature__)
+print(run(c.uses_ktls_for_send), run(c.uses_ktls_for_recv), run(c.uses_ktls_for_send, 1))
+print(run(c.sendfile, 0, 0, 10))
+print(run(c.sendfile, 0, 0, 10, 0))
+print(run(c.sendfile))
+print(run(c.sendfile, 0, 0, 1, 0, 0))
+for a in [('x', 0, 1), (0, 'x', 1), (0, 0, 'x'), (0, 0, -1), (0, 2**70, 1), (2**40, 0, 1), (0, 0, 1, 2**40), (0, 0, 1, 'x')]:
+    print(a, run(c.sendfile, *a))
+`)
+}
+
+func TestSSLDeleteAttributesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslGroupsPrelude+`
+ctx = _ssl._SSLContext(_ssl.PROTOCOL_TLS_SERVER)
+sock = ctx._wrap_bio(_ssl.MemoryBIO(), _ssl.MemoryBIO(), True)
+class C(_ssl._SSLContext): pass
+sub = C(_ssl.PROTOCOL_TLS_SERVER)
+for name in ['verify_mode', 'verify_flags', 'minimum_version', 'maximum_version', 'num_tickets', 'options',
+             '_host_flags', 'check_hostname', 'sni_callback', 'keylog_filename', '_msg_callback']:
+    def d(o=ctx, name=name): delattr(o, name)
+    print(name, run(d), run(d, sub) if False else run(lambda: delattr(sub, name)))
+for name in ['context', 'owner', 'session']:
+    print(name, run(lambda: delattr(sock, name)))
+f = lambda *a: None
+ctx._msg_callback = f
+print(run(setattr, ctx, '_msg_callback', 1), ctx._msg_callback is f)
+print(run(setattr, ctx, '_msg_callback', None), ctx._msg_callback)
+`)
+}

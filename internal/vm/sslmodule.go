@@ -455,6 +455,10 @@ type PySSLContext struct {
 
 	alpnWire     []byte
 	cipherString string
+	// ciphersuites are the TLS 1.3 suites of set_ciphersuites, by id, in
+	// order; nil until it is called.
+	ciphersuites    []uint16
+	ciphersuitesSet bool
 
 	// certSlots are the CERT_PKEY slots of the CERT, by key type;
 	// certificates are those that have a chain and a key, which
@@ -839,7 +843,7 @@ func init() {
 	PySSLMemoryBIOType = TypeObject{
 		TpName:      "_ssl.MemoryBIO",
 		TpBasicsize: 32,
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,
 		TpNew:       memoryBIONew,
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
@@ -864,6 +868,7 @@ func init() {
 			{MlName: "_wrap_socket", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_socket), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_socket($self, /, sock, server_side, server_hostname=None, *,\n             owner=None, session=None)\n--\n\n"},
 			{MlName: "_wrap_bio", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_bio), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_bio($self, /, incoming, outgoing, server_side,\n          server_hostname=None, *, owner=None, session=None)\n--\n\n"},
 			{MlName: "set_ciphers", MlMeth: methO(_ssl__SSLContext_set_ciphers), MlFlags: METH_O, MlDoc: "set_ciphers($self, cipherlist, /)\n--\n\n"},
+			{MlName: "set_ciphersuites", MlMeth: methO(_ssl__SSLContext_set_ciphersuites), MlFlags: METH_O, MlDoc: "set_ciphersuites($self, ciphersuites, /)\n--\n\n"},
 			{MlName: "set_groups", MlMeth: methO(_ssl__SSLContext_set_groups), MlFlags: METH_O, MlDoc: "set_groups($self, grouplist, /)\n--\n\n"},
 			{MlName: "set_client_sigalgs", MlMeth: methO(_ssl__SSLContext_set_client_sigalgs), MlFlags: METH_O, MlDoc: "set_client_sigalgs($self, sigalgslist, /)\n--\n\n"},
 			{MlName: "set_server_sigalgs", MlMeth: methO(_ssl__SSLContext_set_server_sigalgs), MlFlags: METH_O, MlDoc: "set_server_sigalgs($self, sigalgslist, /)\n--\n\n"},

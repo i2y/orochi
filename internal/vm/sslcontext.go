@@ -541,14 +541,14 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	}
 	certData, err := sandboxReadFile(ts, certpath)
 	if err != nil {
-		sslRaiseGoOSError(ts, err)
+		sslRaiseGoOSErrorFilename(ts, err, certpath)
 		return NULL
 	}
 	keyData := certData
 	if hasKeyfile {
 		keyData, err = sandboxReadFile(ts, keypath)
 		if err != nil {
-			sslRaiseGoOSError(ts, err)
+			sslRaiseGoOSErrorFilename(ts, err, keypath)
 			return NULL
 		}
 	}
@@ -1097,11 +1097,17 @@ func sslContextGetCiphers(ts *ThreadState, self Value) Value {
 	ctx := sslContextCast(self)
 	ctx.mu.Lock()
 	rule := ctx.cipherString
+	suites, suitesSet := ctx.ciphersuites, ctx.ciphersuitesSet
 	ctx.mu.Unlock()
 	selected := sslSelectCiphers(rule)
 	out := make([]Value, 0, len(selected)+3)
-	for _, c := range sslCipherCatalog[:3] {
-		out = append(out, sslCipherDict(ts, c))
+	if !suitesSet {
+		for _, c := range sslCipherCatalog[:3] {
+			out = append(out, sslCipherDict(ts, c))
+		}
+	}
+	for _, id := range suites {
+		out = append(out, sslTLS13SuiteDict(ts, id))
 	}
 	for _, c := range selected {
 		out = append(out, sslCipherDict(ts, c))
