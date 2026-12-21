@@ -88,8 +88,16 @@ func sslSocketGetUnverifiedChain(ts *ThreadState, self Value) Value {
 			return Py_None
 		}
 	}
-	lst := PyList_New(len(st.PeerCertificates))
-	for i, cert := range st.PeerCertificates {
+	certs := st.PeerCertificates
+	if obj.serverSide && st.DidResume {
+		// A session that a ticket resumed holds the peer certificate only,
+		// so SSL_get_peer_cert_chain is NULL and the list is the peer
+		// certificate alone, where crypto/tls keeps the chain the client
+		// sent.
+		certs = certs[:1]
+	}
+	lst := PyList_New(len(certs))
+	for i, cert := range certs {
 		PyList_SET_ITEM(lst, i, sslNewCertificate(ts, cert))
 	}
 	return lst.value()
