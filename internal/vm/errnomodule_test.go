@@ -30,3 +30,20 @@ func TestErrnoInittab(t *testing.T) {
 	}
 	t.Error("errno is not in PyImport_Inittab")
 }
+
+// TestOSErrorErrnoSubclassesSameAsCPython checks the errno values that
+// Objects/exceptions.c maps to subclasses of OSError, among them
+// ENOTCAPABLE, which it maps to PermissionError where the platform defines
+// it (macOS does, with 107).
+func TestOSErrorErrnoSubclassesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import errno
+
+names = {}
+for code in sorted(errno.errorcode):
+    names[code] = type(OSError(code, "x")).__name__
+print(names)
+print(type(OSError(107, "x")).__name__, getattr(errno, "ENOTCAPABLE", None))
+print(type(OSError(errno.EPERM, "x")).__name__, type(OSError(errno.ETIMEDOUT, "x")).__name__)
+`)
+}
