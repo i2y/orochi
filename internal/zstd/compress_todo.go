@@ -42,11 +42,10 @@ func ldm_blockCompress(*rawSeqStore, *matchState, *seqStore, *[REP_NUM]uint32, p
 	panic("ldm")
 }
 
-func fillDoubleHashTable(*matchState, int, dictTableLoadMethod, tableFillPurpose) { panic("dfast") }
-func dedicatedDictSearch_lazy_loadDictionary(*matchState, int)                    { panic("lazy") }
-func row_update(*matchState, int)                                                 { panic("lazy") }
-func insertAndFindFirstIndex(*matchState, int)                                    { panic("lazy") }
-func updateTree(*matchState, int, int)                                            { panic("opt") }
+func dedicatedDictSearch_lazy_loadDictionary(*matchState, int) { panic("lazy") }
+func row_update(*matchState, int)                              { panic("lazy") }
+func insertAndFindFirstIndex(*matchState, int)                 { panic("lazy") }
+func updateTree(*matchState, int, int)                         { panic("opt") }
 func compressBlock_btlazy2(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
 	panic("compressBlock_btlazy2")
 }
@@ -76,15 +75,6 @@ func compressBlock_btultra_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int
 }
 func compressBlock_btultra2(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
 	panic("compressBlock_btultra2")
-}
-func compressBlock_doubleFast(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_doubleFast")
-}
-func compressBlock_doubleFast_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_doubleFast_dictMatchState")
-}
-func compressBlock_doubleFast_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_doubleFast_extDict")
 }
 func compressBlock_greedy(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
 	panic("compressBlock_greedy")

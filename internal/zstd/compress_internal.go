@@ -737,6 +737,65 @@ func count_2segments(in []byte, ip int, m []byte, match int, iEnd, mEnd, iStart 
 	return matchLength + count(in, ip+matchLength, in, iStart, iEnd)
 }
 
+// segments is the part of the window that the block compressors with a
+// dictionary search: the prefix src, which goes to the end of the block, and
+// before it the segment dict, which is the extDict or the content of an attached
+// dictionary.
+type segments struct {
+	src              []byte
+	dict             []byte
+	prefixStartIndex uint32 // the indices from here on are in src
+	base             uint32 // the index of src[0]
+	dictBase         uint32 // the index of dict[0]
+	prefixStart      int    // the position of prefixStartIndex in src
+}
+
+// segment returns the segment that has the index idx, and its position there.
+func (s *segments) segment(idx uint32) ([]byte, int) {
+	if idx < s.prefixStartIndex {
+		return s.dict, int(idx - s.dictBase)
+	}
+	return s.src, int(idx - s.base)
+}
+
+// count returns the length of the match of the position ip of src and the
+// position match of one of the segments.
+func (s *segments) count(ip int, segment []byte, match int) int {
+	return count_2segments(s.src, ip, segment, match, len(s.src), len(segment), s.prefixStart)
+}
+
+// extDictSegments returns the segments of a block that ends at iend, for the
+// extDict variants. prefixStartIndex is the lowest index of the prefix to use.
+func extDictSegments(ms *matchState, iend int, prefixStartIndex uint32) segments {
+	base, dictBase := uint32(ms.window.base), uint32(ms.window.dictBase)
+	return segments{
+		src:              ms.window.prefix[:iend],
+		dict:             ms.window.ext[:int(prefixStartIndex-dictBase)],
+		prefixStartIndex: prefixStartIndex,
+		base:             base,
+		dictBase:         dictBase,
+		prefixStart:      int(prefixStartIndex - base),
+	}
+}
+
+// dictMatchStateSegments returns the segments of a block that ends at iend, for
+// the dictMatchState variants. The indices of the dictionary are those of the
+// active context: indices of the dictionary's own match state plus
+// dictIndexDelta.
+func dictMatchStateSegments(ms *matchState, iend int, prefixStartIndex uint32) (s segments, dictIndexDelta uint32) {
+	base := uint32(ms.window.base)
+	dms := &ms.dictMatchState.window
+	dictIndexDelta = prefixStartIndex - dms.end()
+	return segments{
+		src:              ms.window.prefix[:iend],
+		dict:             dms.prefix,
+		prefixStartIndex: prefixStartIndex,
+		base:             base,
+		dictBase:         uint32(dms.base) + dictIndexDelta,
+		prefixStart:      int(prefixStartIndex - base),
+	}, dictIndexDelta
+}
+
 // ---- Hashes ----
 
 const (

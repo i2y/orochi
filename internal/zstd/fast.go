@@ -369,45 +369,24 @@ func compressBlock_fast_dictMatchState(ms *matchState, seqStore *seqStore, rep *
 	hashTable := ms.hashTable[:1<<cParams.hashLog]
 	// support stepSize of 0
 	stepSize := max(int(cParams.targetLength), 1)
-	base := uint32(ms.window.base)
 	iend := istart + srcSize
-	src := ms.window.prefix[:iend]
 	ip0 := istart
 	ip1 := ip0 + stepSize
 	anchor := istart
-	prefixStartIndex := ms.window.dictLimit
-	prefixStart := int(prefixStartIndex - base)
 	ilimit := iend - HASH_READ_SIZE
 	offset_1, offset_2 := rep[0], rep[1]
+
+	prefixStartIndex := ms.window.dictLimit
+	segs, dictIndexDelta := dictMatchStateSegments(ms, iend, prefixStartIndex)
+	base, src, dict, prefixStart := segs.base, segs.src, segs.dict, segs.prefixStart
 
 	dms := ms.dictMatchState
 	dictHashTable := dms.hashTable[:1<<dms.cParams.hashLog]
 	dictStartIndex := dms.window.dictLimit
 	dictBase := uint32(dms.window.base)
-	dict := dms.window.prefix
 	dictStart := int(dictStartIndex - dictBase)
-	dictEnd := len(dict)
-	dictIndexDelta := prefixStartIndex - dms.window.end()
-	dictAndPrefixLength := istart - prefixStart + dictEnd - dictStart
+	dictAndPrefixLength := istart - prefixStart + len(dict) - dictStart
 	dictH := newMlsHash(dms.cParams.hashLog+SHORT_CACHE_TAG_BITS, cParams.minMatch)
-
-	// repMatch4 tells if the 4 bytes u are those of the index repIndex.
-	repMatch4 := func(repIndex, u uint32) bool {
-		if !index_overlap_check(prefixStartIndex, repIndex) {
-			return false
-		}
-		if repIndex < prefixStartIndex {
-			return readLE32(dict, int(repIndex-dictIndexDelta-dictBase)) == u
-		}
-		return readLE32(src, int(repIndex-base)) == u
-	}
-	// repLength returns the length of the match of ip and repIndex.
-	repLength := func(ip int, repIndex uint32) int {
-		if repIndex < prefixStartIndex {
-			return count_2segments(src, ip+4, dict, int(repIndex-dictIndexDelta-dictBase)+4, iend, dictEnd, prefixStart) + 4
-		}
-		return count(src, ip+4, src, int(repIndex-base)+4, iend) + 4
-	}
 
 	// init
 	if dictAndPrefixLength == 0 {
@@ -439,11 +418,14 @@ outer:
 			dictHashAndTag1 := dictH.hash(u1)
 			hashTable[hash0] = curr // update hash table
 
-			if repMatch4(repIndex, uint32(u0>>8)) {
-				mLength = repLength(ip0+1, repIndex)
-				ip0++
-				seqStore.storeSeq(ip0-anchor, src, anchor, REPCODE1_TO_OFFBASE, mLength)
-				break
+			if index_overlap_check(prefixStartIndex, repIndex) {
+				repBase, repMatch := segs.segment(repIndex)
+				if readLE32(repBase, repMatch) == uint32(u0>>8) {
+					ip0++
+					mLength = segs.count(ip0+4, repBase, repMatch+4) + 4
+					seqStore.storeSeq(ip0-anchor, src, anchor, REPCODE1_TO_OFFBASE, mLength)
+					break
+				}
 			}
 
 			if dictTagsMatch {
@@ -454,7 +436,7 @@ outer:
 					// To replicate extDict parse behavior, we only use dict matches when the normal matchIndex is invalid
 					if matchIndex <= prefixStartIndex {
 						offset := curr - dictMatchIndex - dictIndexDelta
-						mLength = count_2segments(src, ip0+4, dict, dictMatch+4, iend, dictEnd, prefixStart) + 4
+						mLength = segs.count(ip0+4, dict, dictMatch+4) + 4
 						for ip0 > anchor && dictMatch > dictStart && src[ip0-1] == dict[dictMatch-1] {
 							ip0--
 							dictMatch--
@@ -517,10 +499,14 @@ outer:
 			for ip0 <= ilimit {
 				current2 := uint32(ip0) + base
 				repIndex2 := current2 - offset_2
-				if !repMatch4(repIndex2, readLE32(src, ip0)) {
+				if !index_overlap_check(prefixStartIndex, repIndex2) {
 					break
 				}
-				repLength2 := repLength(ip0, repIndex2)
+				repBase, repMatch2 := segs.segment(repIndex2)
+				if readLE32(repBase, repMatch2) != readLE32(src, ip0) {
+					break
+				}
+				repLength2 := segs.count(ip0+4, repBase, repMatch2+4) + 4
 				offset_1, offset_2 = offset_2, offset_1 // swap offset_2 <=> offset_1
 				seqStore.storeSeq(0, src, anchor, REPCODE1_TO_OFFBASE, repLength2)
 				hashTable[h.hash(readLE64(src, ip0))] = current2
@@ -547,17 +533,11 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 	hashTable := ms.hashTable[:1<<cParams.hashLog]
 	// support stepSize of 0
 	stepSize := max(int(cParams.targetLength), 1) + 1
-	base := uint32(ms.window.base)
-	dictBase := uint32(ms.window.dictBase)
 	iend := istart + srcSize
-	src := ms.window.prefix[:iend]
 	anchor := istart
-	endIndex := uint32(iend) + base
-	lowLimit := getLowestMatchIndex(ms, endIndex, cParams.windowLog)
-	dictStartIndex := lowLimit
-	dictStart := int(dictStartIndex - dictBase)
-	prefixStartIndex := max(ms.window.dictLimit, lowLimit)
-	prefixStart := int(prefixStartIndex - base)
+	endIndex := uint32(iend + ms.window.base)
+	dictStartIndex := getLowestMatchIndex(ms, endIndex, cParams.windowLog)
+	prefixStartIndex := max(ms.window.dictLimit, dictStartIndex)
 	ilimit := iend - 8
 	offset_1, offset_2 := rep[0], rep[1]
 	var offsetSaved1, offsetSaved2 uint32
@@ -566,16 +546,9 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 	if prefixStartIndex == dictStartIndex {
 		return compressBlock_fast(ms, seqStore, rep, istart, srcSize)
 	}
-	dictEnd := int(prefixStartIndex - dictBase)
-	dict := ms.window.ext[:dictEnd]
-
-	// segment returns the segment that has the index idx, and its position there.
-	segment := func(idx uint32) ([]byte, int) {
-		if idx < prefixStartIndex {
-			return dict, int(idx - dictBase)
-		}
-		return src, int(idx - base)
-	}
+	segs := extDictSegments(ms, iend, prefixStartIndex)
+	base, src, prefixStart := segs.base, segs.src, segs.prefixStart
+	dictStart := int(dictStartIndex - segs.dictBase)
 
 	ip0 := istart
 	{
@@ -628,7 +601,7 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 				if prefixStartIndex-repIndex >= 4 && // intentional underflow
 					offset_1 > 0 {
 					// check repcode at ip[2]
-					matchBase, match0 = segment(repIndex)
+					matchBase, match0 = segs.segment(repIndex)
 					if readLE32(matchBase, match0) == uint32(u2) {
 						ip0 = ip2
 						mLength = 4
@@ -645,7 +618,7 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 
 			// check match at ip[0]
 			if idx >= dictStartIndex {
-				matchBase, match0 = segment(idx)
+				matchBase, match0 = segs.segment(idx)
 				if readLE32(matchBase, match0) == uint32(u0) {
 					found = true // found a match!
 					break
@@ -672,7 +645,7 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 
 			// check match at ip[0]
 			if idx >= dictStartIndex {
-				matchBase, match0 = segment(idx)
+				matchBase, match0 = segs.segment(idx)
 				if readLE32(matchBase, match0) == uint32(u0) {
 					found = true // found a match!
 					break
@@ -726,7 +699,7 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 		// match: requires ip0, match0, offcode, matchBase
 
 		// Count the forward length.
-		mLength += count_2segments(src, ip0+mLength, matchBase, match0+mLength, iend, len(matchBase), prefixStart)
+		mLength += segs.count(ip0+mLength, matchBase, match0+mLength)
 
 		seqStore.storeSeq(ip0-anchor, src, anchor, offcode, mLength)
 
@@ -749,11 +722,11 @@ func compressBlock_fast_extDict(ms *matchState, seqStore *seqStore, rep *[REP_NU
 				if !(index_overlap_check(prefixStartIndex, repIndex2) && offset_2 > 0) {
 					break
 				}
-				repBase, repMatch2 := segment(repIndex2)
+				repBase, repMatch2 := segs.segment(repIndex2)
 				if readLE32(repBase, repMatch2) != readLE32(src, ip0) {
 					break
 				}
-				repLength2 := count_2segments(src, ip0+4, repBase, repMatch2+4, iend, len(repBase), prefixStart) + 4
+				repLength2 := segs.count(ip0+4, repBase, repMatch2+4) + 4
 				offset_1, offset_2 = offset_2, offset_1 // swap offset_2 <=> offset_1
 				seqStore.storeSeq(0 /*litlen*/, src, anchor, REPCODE1_TO_OFFBASE, repLength2)
 				hashTable[h.hash(readLE64(src, ip0))] = uint32(ip0) + base

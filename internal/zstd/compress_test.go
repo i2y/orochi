@@ -344,7 +344,7 @@ var testCorpora = sync.OnceValue(func() map[string][]byte {
 var testCorpusNames = []string{"source", "words", "random", "zeros", "periodic", "few symbols", "records", "mixed"}
 
 // testLevels are the levels of the tests; the translated strategies.
-var testStrategies = []Strategy{fast}
+var testStrategies = []Strategy{fast, dfast}
 
 func strategyIsTested(s Strategy) bool { return s <= testStrategies[len(testStrategies)-1] }
 
