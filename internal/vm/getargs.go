@@ -1545,6 +1545,12 @@ func error_unexpected_keyword_arg(ts *ThreadState, kwargs *DictObject, kwnames, 
 // no argument; it returns nil with an exception set on error.
 func _PyArg_UnpackKeywords(ts *ThreadState, args []Value, nargs int, kwargs *DictObject, kwnames *TupleObject,
 	parser *_PyArg_Parser, minpos, maxpos, minkw int, varpos bool, buf []Value) []Value {
+	// The test of the macro _PyArg_UnpackKeywords (pycore_modsupport.h).
+	if minkw == 0 && kwargs == nil && kwnames == nil &&
+		minpos <= nargs && (varpos || nargs <= maxpos) && args != nil {
+		return args
+	}
+
 	reqlimit := minpos
 	if minkw != 0 {
 		reqlimit = maxpos + minkw
