@@ -11,6 +11,7 @@ package vm
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -439,31 +440,44 @@ func charbuf_bytes(b []byte) []byte {
 	return b
 }
 
-// ttyname_r behaves as the C function ttyname_r for a descriptor: the path
-// of its terminal, or an error number (EBADF for a descriptor that is not
-// open, ENOTTY for one that is not a terminal). orochi: the path is the
-// link of /proc/self/fd, accepted when it names that same terminal device;
-// the C library's search of /dev/pts and /dev when that fails is left out
-// (ENODEV).
+// ttyname_r is ttyname_r(3) for a descriptor: the path of its terminal, or
+// an error number: EBADF, ENOTTY for a file that is not a terminal, and
+// ENODEV for a terminal without a path here, such as a pseudo-terminal of
+// another mount namespace. orochi: the candidates are the name with which the
+// file was opened (/proc/self/fd, proc(5)) and the name that the kernel gives
+// the device: /dev/pts/N for the slave N of a pseudo-terminal (pts(4), with
+// the device numbers of the kernel's devices.txt), else the DEVNAME that
+// /sys/dev/char has for its number. One is taken when it is the file of fd.
 func ttyname_r(fd int) (string, int) {
-	// The terminal attributes are fetched to test for a terminal: that
-	// call gives the right errno, EBADF or ENOTTY, where isatty is silent.
 	if _, err := unix.IoctlGetTermios(fd, unix.TCGETS); err != nil {
 		return "", posix_errno(err)
 	}
-
-	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil {
+	var tty unix.Stat_t
+	if err := unix.Fstat(fd, &tty); err != nil {
 		return "", posix_errno(err)
 	}
 
-	target, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
-	if err == nil && strings.HasPrefix(target, ttyname_prefix) {
-		var st1 unix.Stat_t
-		if unix.Stat(target, &st1) == nil &&
-			st1.Ino == st.Ino && st1.Dev == st.Dev &&
-			st1.Mode&unix.S_IFMT == unix.S_IFCHR && st1.Rdev == st.Rdev {
-			return target, 0
+	var names []string
+	if name, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd)); err == nil {
+		names = append(names, name)
+	}
+	major, minor := unix.Major(tty.Rdev), unix.Minor(tty.Rdev)
+	const slave_major, slave_majors = 136, 8 // "Unix98 PTY slaves"
+	if major-slave_major < slave_majors {
+		names = append(names, fmt.Sprintf("/dev/pts/%d", (major-slave_major)<<8+minor))
+	} else if data, err := os.ReadFile(fmt.Sprintf("/sys/dev/char/%d:%d/uevent", major, minor)); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if name, ok := strings.CutPrefix(line, "DEVNAME="); ok {
+				names = append(names, ttyname_prefix+name)
+			}
+		}
+	}
+
+	for _, name := range names {
+		var st unix.Stat_t
+		if strings.HasPrefix(name, ttyname_prefix) && unix.Stat(name, &st) == nil &&
+			st.Dev == tty.Dev && st.Ino == tty.Ino {
+			return name, 0
 		}
 	}
 	return "", int(unix.ENODEV)
