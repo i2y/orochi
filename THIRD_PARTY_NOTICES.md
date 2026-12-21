@@ -20,8 +20,8 @@ Which parts apply to which distribution:
 
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
-3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, zstd
-4. Notices that the embedded standard library carries, and packaging
+3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd
+4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
 7. Benchmarks and test material (source distribution only)
@@ -30,27 +30,28 @@ Which parts apply to which distribution:
 
 ---
 
-## 1. CPython 3.14.6
+## 1. CPython 3.15.3
 
 Python Software Foundation License Version 2 (SPDX: PSF-2.0). Copyright (c) 2001 Python Software Foundation;
 All Rights Reserved. The Python license also covers files of CPython under the CNRI, BeOpen and CWI
 agreements that its LICENSE reproduces, and Zero-Clause BSD for the code in the documentation.
 
-What orochi takes from CPython 3.14.6 (https://www.python.org/ftp/python/3.14.6/Python-3.14.6.tar.xz):
+What orochi takes from CPython 3.15.3 (https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz):
 
 - Go translations of CPython's C sources (internal/vm, internal/tokenizer, internal/parser, internal/symtable,
   internal/ast, internal/pyunicode, internal/compiler in part) and of its generators (tools/, scripts/); the file
   header of a translated Go file names the C files it translates.
-- The pure-Python standard library, unmodified, in `stdlib/lib` (561 files) and `internal/frozen/lib` (the
-  frozen modules, Modules/getpath.py and Tools/freeze/flag.py), each with CPython's LICENSE (`stdlib/lib/LICENSE`,
-  `internal/frozen/lib/LICENSE`), and their compiled bytecode (`frozen_code.go`, `embedded_stdlib_code.go`,
-  and the pyc files of `stdlib/bytecode/lib-pyc.zip` that a release build embeds).
+- The pure-Python standard library, unmodified, in `stdlib/lib` (599 files, and the pip wheel of ensurepip: section
+  4.6) and `internal/frozen/lib` (the frozen modules, Modules/getpath.py and Tools/freeze/flag.py), each with
+  CPython's LICENSE (`stdlib/lib/LICENSE`, `internal/frozen/lib/LICENSE`), and their compiled bytecode
+  (`frozen_code.go`, `embedded_stdlib_code.go`, and the pyc files of `stdlib/bytecode/lib-pyc.zip` that a release
+  build embeds).
 - Tables generated from CPython's generated headers (Unicode database, CJK codec maps, opcode metadata, global
   strings, AST types).
 
 ### 1.1 Summary of the changes made to Python (PSF License Version 2, section 3)
 
-orochi is a reimplementation of Python 3.14.6 in Go, not a modified copy of CPython's C code. The C sources
+orochi is a reimplementation of Python 3.15.3 in Go, not a modified copy of CPython's C code. The C sources
 named in the header of each translated file are translated, function by function and keeping CPython's names and
 structure, into Go (no C code and no C API), with these systematic changes: reference counting, arenas and
 memory-error paths are gone (Go's garbage collector and weak pointers replace them); the bytecode is orochi's own
@@ -60,7 +61,7 @@ in the source with a comment starting `orochi:` and is described in DESIGN.md ("
 
 ### 1.2 License text
 
-Source: third_party/cpython-src/LICENSE of CPython 3.14.6, which is identical to stdlib/lib/LICENSE and
+Source: third_party/cpython-src/LICENSE of CPython 3.15.3, which is identical to stdlib/lib/LICENSE and
 internal/frozen/lib/LICENSE.
 
 ```text
@@ -347,12 +348,12 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## 2. Code of CPython's source files under other licenses, translated by orochi
 
-CPython 3.14.6 states these in Doc/license.rst ("Licenses and Acknowledgements for Incorporated Software") and in
+CPython 3.15.3 states these in Doc/license.rst ("Licenses and Acknowledgements for Incorporated Software") and in
 the headers of its source files. Each applies to the Go file that translates the C file named.
 
 ### 2.1 Mersenne Twister (Modules/_randommodule.c, translated in internal/vm/randommodule.go)
 
-Source: Doc/license.rst of CPython 3.14.6, section "Mersenne Twister". SPDX: BSD-3-Clause.
+Source: Doc/license.rst of CPython 3.15.3, section "Mersenne Twister". SPDX: BSD-3-Clause.
 
 ```text
 A C-program for MT19937, with initialization improved 2002/1/26.
@@ -399,7 +400,7 @@ email: m-mat @ math.sci.hiroshima-u.ac.jp (remove space)
 
 ### 2.2 SipHash (Python/pyhash.c, translated in internal/vm/pyhash.go; also internal/symtable/pyset.go)
 
-Source: Python/pyhash.c of CPython 3.14.6. SPDX: MIT.
+Source: Python/pyhash.c of CPython 3.15.3. SPDX: MIT.
 
 ```text
  <MIT License>
@@ -435,7 +436,7 @@ Source: Python/pyhash.c of CPython 3.14.6. SPDX: MIT.
 
 ### 2.3 strtod and dtoa (Python/dtoa.c and Python/pystrtod.c, translated in internal/vm/pystrtod.go, floatobject.go, internal/pyfmt)
 
-Source: Python/dtoa.c of CPython 3.14.6 (David M. Gay's notice). The license requires that this entire notice is
+Source: Python/dtoa.c of CPython 3.15.3 (David M. Gay's notice). The license requires that this entire notice is
 included in all copies of any software which is or includes a copy or modification of the software.
 
 ```text
@@ -457,7 +458,7 @@ included in all copies of any software which is or includes a copy or modificati
 
 ### 2.4 kqueue interface (Modules/selectmodule.c, translated in internal/vm/selectmodule_darwin.go)
 
-Source: Doc/license.rst of CPython 3.14.6, section "Select kqueue". SPDX: BSD-2-Clause.
+Source: Doc/license.rst of CPython 3.15.3, section "Select kqueue". SPDX: BSD-2-Clause.
 
 ```text
 Copyright (c) 2000 Doug White, 2006 James Knight, 2007 Christian Heimes
@@ -487,7 +488,7 @@ SUCH DAMAGE.
 
 ### 2.5 Command line option parser (Python/getopt.c, translated in internal/vm/getopt.go)
 
-Source: Python/getopt.c of CPython 3.14.6.
+Source: Python/getopt.c of CPython 3.15.3.
 
 ```text
  * Copyright 1992-1994, David Gottner
@@ -510,8 +511,8 @@ Source: Python/getopt.c of CPython 3.14.6.
 ### 2.6 pysqlite and psycopg (Modules/_sqlite/*.c, translated in internal/vm/sqlite3*.go)
 
 Source: Modules/_sqlite/cursor.c (the same text heads connection.c, module.c, statement.c, util.c, row.c and
-prepare_protocol.c; the copyright lines name Gerhard Haering, 2004-2010) and Modules/_sqlite/microprotocols.c of
-CPython 3.14.6. SPDX: Zlib.
+prepare_protocol.c; the copyright lines name Gerhard Haering, 2004-2010 or 2005-2010) and
+Modules/_sqlite/microprotocols.c of CPython 3.15.3. SPDX: Zlib.
 
 ```text
  * Copyright (C) 2004-2010 Gerhard Häring <gh@ghaering.de>
@@ -559,10 +560,11 @@ CPython 3.14.6. SPDX: Zlib.
  * 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 2.7 Secret Labs AB, Fredrik Lundh (Modules/_sre/sre.c and Objects/unicodeobject.c, translated in internal/vm/sre.go and unicodeobject*.go)
+### 2.7 Secret Labs AB, Fredrik Lundh (Modules/_sre/*.c and *.h and Objects/unicode*.c, translated in internal/vm/sre*.go, unicodeobject.go and unicode_*.go)
 
-Source: Objects/unicodeobject.c and Modules/_sre/sre.c of CPython 3.14.6. The SRE regular expression engine
-"can be redistributed under CNRI's Python 1.6 license" (the CNRI text is in section 1.2).
+Source: Objects/unicodeobject.c (the same text heads Objects/unicode_format.c and Objects/unicode_writer.c, which
+CPython 3.15 split off it) and Modules/_sre/sre.c of CPython 3.15.3. The SRE regular expression engine "can be
+redistributed under CNRI's Python 1.6 license" (the CNRI text is in section 1.2).
 
 ```text
 Unicode implementation based on original code by Fredrik Lundh,
@@ -615,7 +617,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### 2.8 CRC-32 table (Modules/binascii.c, translated in internal/vm/binasciimodule.go)
 
-Source: Modules/binascii.c of CPython 3.14.6.
+Source: Modules/binascii.c of CPython 3.15.3.
 
 ```text
  Copyright (C) 1986 Gary S. Brown.  You may use this program, or
@@ -624,13 +626,14 @@ Source: Modules/binascii.c of CPython 3.14.6.
 
 ### 2.9 BLAKE2 (Modules/blake2module.c, translated in internal/vm/blake2module.go)
 
-Source: the header that CPython 3.14.6's Modules/blake2module.c carries and internal/vm/blake2module.go keeps.
+Source: the header that CPython 3.15.3's Modules/blake2module.c carries and internal/vm/blake2module.go keeps.
 SPDX: CC0-1.0.
 
 ```text
  * Written in 2013 by Dmitry Chestnykh <dmitry@codingrobots.com>
  * Modified for CPython by Christian Heimes <christian@python.org>
  * Updated to use HACL* by Jonathan Protzenko <jonathan@protzenko.fr>
+ * Additional work by Bénédikt Tran <10796600+picnixz@users.noreply.github.com>
  *
  * To the extent possible under law, the author have dedicated all
  * copyright and related and neighboring rights to this software to
@@ -643,11 +646,13 @@ SPDX: CC0-1.0.
 The copyright holders of these CPython files licensed them to the PSF under a Contributor Agreement, so
 they are under the Python license of section 1: Modules/_multiprocessing/*.c (Copyright (c) 2006-2008, R Oudkerk;
 translated in internal/vm/multiprocessing*.go), Modules/md5module.c, sha1module.c, sha2module.c (Copyright (C)
-2005-2007 Gregory P. Smith; translated in internal/vm/md5module.go, sha1module.go, sha2module.go) and
-Modules/sha3module.c (Copyright (C) 2012-2022 Christian Heimes; translated in internal/vm/sha3module.go).
-The Go files keep these notices in their headers. Modules/_functoolsmodule.c (Copyright (c) 2004 Python
-Software Foundation), Modules/_codecsmodule.c and Modules/unicodedata.c (Copyright (c) Corporation for National
-Research Initiatives) are covered by section 1.2.
+2005-2007 Gregory P. Smith; translated in internal/vm/md5module.go, sha1module.go, sha2module.go),
+Modules/_hashopenssl.c (Copyright (C) 2005-2010 Gregory P. Smith; translated in internal/vm/hashopenssl.go),
+Modules/sha3module.c (Copyright (C) 2012-2022 Christian Heimes; translated in internal/vm/sha3module.go) and
+Modules/_elementtree.c (Copyright (c) 1999-2009 by Secret Labs AB, Copyright (c) 1999-2009 by Fredrik Lundh;
+translated in internal/vm/elementtreemodule.go). Modules/_functoolsmodule.c (Copyright (c) 2004 Python
+Software Foundation), Modules/_codecsmodule.c, Modules/unicodedata.c, Objects/unicodectype.c and Python/codecs.c
+(Copyright (c) Corporation for National Research Initiatives) are covered by section 1.2.
 
 
 ### 2.11 syslog (Modules/syslogmodule.c, translated in internal/vm/syslogmodule.go)
@@ -783,7 +788,8 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### 3.4 Expat 2.11.0 (internal/expat, used by internal/vm/pyexpatmodule.go)
 
-Go translation of xmlparse.c, xmltok*.c and xmlrole.c, as vendored by CPython 3.15.3 (Modules/expat).
+Go translation of xmlparse.c, xmltok*.c, xmlrole.c, xcs.c and entities.h, as vendored by CPython 3.15.3
+(Modules/expat). The Go files name the copyright holders of the C files they translate.
 SPDX: MIT. Source: internal/expat/COPYING, identical to Modules/expat/COPYING of CPython 3.15.3.
 
 ```text
@@ -812,7 +818,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### 3.5 libmpdec 2.5.1 and _decimal (internal/mpdec, used by internal/vm/decimal*.go)
 
-Go translation of libmpdec as vendored by CPython 3.14.6 (Modules/_decimal/libmpdec), and of
+Go translation of libmpdec as vendored by CPython 3.15.3 (Modules/_decimal/libmpdec), and of
 Modules/_decimal/_decimal.c (whose header carries the same text with Copyright (c) 2008-2012 Stefan Krah).
 SPDX: BSD-2-Clause. Source: internal/mpdec/COPYING, identical to the header of Modules/_decimal/libmpdec/mpdecimal.c.
 
@@ -846,12 +852,12 @@ SUCH DAMAGE.
 ### 3.6 HACL* (BLAKE2b and BLAKE2s: internal/vm/blake2_hacl.go)
 
 Go translation of Modules/_hacl/Hacl_Hash_Blake2b.c and Hacl_Hash_Blake2s.c with the headers they use, as vendored
-by CPython 3.14.6 (HACL* revision 8ba599b2f6c9701b3dc961db895b0856a2210f76). SPDX: MIT. The files
+by CPython 3.15.3 (HACL* revision 8ba599b2f6c9701b3dc961db895b0856a2210f76). SPDX: MIT. The files
 Hacl_Hash_SHA1/SHA2/SHA3/MD5 are not translated (orochi uses Go's crypto packages). The KaRaMeL helper headers
 (include/krml/lowstar_endianness.h, FStar_UInt128_Verified.h), which blake2_hacl.go also translates, state:
 "Copyright (c) INRIA and Microsoft Corporation. All rights reserved. Licensed under the Apache 2.0 and MIT
 Licenses."; the MIT License below is the one that orochi takes them under. Source: the header of
-Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.14.6.
+Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.15.3.
 
 ```text
 /* MIT License
@@ -1022,7 +1028,219 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 3.9 zstd 1.6.0 (internal/zstd, used by internal/vm/zstdmodule*.go)
+### 3.9 OpenSSL 3.6.4 (internal/vm/ssl*.go and scrypt.go)
+
+orochi does not contain or link the OpenSSL library: Go's crypto/tls and crypto packages take its place. These files
+of internal/vm translate parts of OpenSSL's C code to Go, or hold tables taken from it, so that `_ssl` and `_hashlib`
+accept, refuse and report what they do with OpenSSL:
+
+- sslx509.go, sslx509asn1.go, sslx509crl.go, sslx509name.go, sslx509ncons.go, sslx509pcy.go, sslx509store.go,
+  sslx509vfy.go, sslhostcheck.go, sslcert.go and sslnameprint.go: the certificate verification of crypto/x509, with
+  what it uses of crypto/asn1 and of other directories;
+- sslcipherlist.go and sslgroups.go: the cipher list language and tables of ssl/ssl_ciph.c, and the tables of
+  ssl/t1_lib.c, one of which sslengine.go has; sslcontext.go: the loading of a certificate chain of ssl/ssl_rsa.c;
+- sslx509verify_strings.go (generated by tools/opensslgen), ssl_oid_table.go and sslx509pemcipher.go: error strings,
+  object identifiers and cipher names;
+- scrypt.go: the parameter checks of crypto/evp/pbe_scrypt.c and providers/implementations/kdfs/scrypt.c.
+
+They are changed from the originals: C became Go, and the comments of each file name the C files and functions it
+translates and describe the differences. The build tag `orochi_nossl` leaves out all of them but scrypt.go.
+SPDX: Apache-2.0. The notice that heads the C files (this one is that of ssl/ssl_ciph.c; most of the others name
+The OpenSSL Project Authors only, each with its own years):
+
+```text
+ * Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+ * Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+ * Copyright 2005 Nokia. All rights reserved.
+ *
+ * Licensed under the Apache License 2.0 (the "License").  You may not use
+ * this file except in compliance with the License.  You can obtain a copy
+ * in the file LICENSE in the source distribution or at
+ * https://www.openssl.org/source/license.html
+```
+
+Source of the license text: LICENSE.txt of OpenSSL 3.6.4.
+
+```text
+                                 Apache License
+                           Version 2.0, January 2004
+                        https://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+```
+
+### 3.10 zstd 1.6.0 (internal/zstd, used by internal/vm/zstdmodule*.go)
 
 Go translation of the parts of zstd 1.6.0's lib/common, lib/compress, lib/decompress and lib/dictBuilder that
 CPython's module uses (not lib/dictBuilder/divsufsort.c, which has another license); the header of each Go file names
@@ -1066,19 +1284,21 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-## 4. Notices that the embedded standard library carries, and packaging
+## 4. Notices that the embedded standard library carries, packaging and pip
 
-The files of `stdlib/lib` and `internal/frozen/lib` are unmodified copies of CPython 3.14.6's Lib and are embedded
+The files of `stdlib/lib` and `internal/frozen/lib` are unmodified copies of CPython 3.15.3's Lib and are embedded
 as source in the binary (go:embed), so the notice that each file carries travels with it. They include, besides
-files "Licensed to PSF under a Contributor Agreement": `tomllib` (MIT, Copyright 2021 Taneli Hukkinen, SPDX
-lines in each file), `_pyrepl` (Copyright 2000-2010 Michael Hudson-Doyle and others, permission notice in each
-file), `multiprocessing` (Copyright (c) 2006-2008, R Oudkerk), `xml.etree` and `xmlrpc.client` (Fredrik Lundh,
-Secret Labs AB), `optparse` and `textwrap` (Gregory P. Ward), `unittest` (Steve Purcell), `tarfile` (Lars
-Gustaebel), `wsgiref.validate` (Ian Bicking, MIT and Apache-2.0), `profile` and `pstats` (Disney Enterprises,
-Apache-2.0), `logging` (Vinay Sajip), `trace`, `http.cookies`, `platform` (Marc-Andre Lemburg), `subprocess`
-(Peter Astrand), `sqlite3` (Gerhard Haering), `turtle` (Gregor Lingl), `urllib.robotparser`, `socketserver`,
-`ipaddress`, `numbers`, `abc`, `_collections_abc` and `concurrent.futures`. CPython's Doc/license.rst
-reproduces the following:
+files "Licensed to PSF under a Contributor Agreement": `tomllib` (MIT, Copyright 2021 Taneli Hukkinen, SPDX lines
+in each file), `_pyrepl` (Copyright 2000-2010 Michael Hudson-Doyle and others, permission notice in the file
+headers; `_pyrepl.fancycompleter` is Copyright 2010-2025 Antonio Cuni and Daniel Hahler), `multiprocessing`
+(Copyright (c) 2006-2008, R Oudkerk), `xml.etree` and `xmlrpc.client` (Fredrik Lundh, Secret Labs AB), `re` (Secret
+Labs AB; CNRI's Python 1.6 license, as in section 2.7), `optparse` and `textwrap` (Gregory P. Ward), `unittest`
+(Steve Purcell), `tarfile` (Lars Gustaebel), `wsgiref.validate` (Ian Bicking, MIT and Apache-2.0), `profile` and
+`pstats` (Disney Enterprises, Apache-2.0), `logging` and `venv` (Vinay Sajip), `trace`, `http.cookies`, `platform`
+(Marc-Andre Lemburg), `subprocess` (Peter Astrand), `sqlite3` (Gerhard Haering), `turtle` (Gregor Lingl),
+`urllib.robotparser`, `socketserver`, `ipaddress`, `numbers`, `abc`, `_collections_abc` and `concurrent.futures`.
+The third-party files that `profiling.sampling` has in CPython (`Lib/profiling/sampling/_vendor`: d3.js and
+d3-flamegraph) are not embedded. CPython's Doc/license.rst reproduces the following:
 
 ### 4.1 http.cookies
 
@@ -1231,6 +1451,48 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 4.6 pip 26.3 (MIT) and the packages it vendors
+
+`stdlib/lib/ensurepip/_bundled/pip-26.3-py3-none-any.whl` is the unmodified wheel that CPython 3.15.3 bundles; the
+binary embeds it for `ensurepip`. The wheel carries the license file of pip and of each package, in
+`pip-26.3.dist-info/licenses`. These are the packages (versions from `pip/_vendor/vendor.txt`):
+
+- Apache-2.0: CacheControl 0.14.4 (Copyright 2012-2021 Eric Larson), distro 1.9.0, msgpack 1.2.4 (Copyright (C)
+  2008-2011 INADA Naoki), requests 2.34.2;
+- Apache-2.0 OR BSD-2-Clause: packaging 26.3 (Donald Stufft and individual contributors);
+- MIT: platformdirs 4.12.4, pyproject-hooks 1.3.3 (Thomas Kluyver), rich 15.0.0 (Will McGugan), setuptools 70.3.0
+  (its pkg_resources), tomli 2.3.2 and tomli-w 1.2.0 (Taneli Hukkinen), truststore 0.10.5 (Seth Michael Larson),
+  urllib3 2.8.0 (Andrey Petrov and contributors);
+- BSD-3-Clause: idna 3.20 (Kim Davies and contributors); BSD-2-Clause: pygments 2.21.0 (its authors);
+- ISC: resolvelib 1.2.1 (Tzu-ping Chung);
+- the Python license: distlib 0.4.4;
+- MPL-2.0: certifi 2026.10.23 (Mozilla's root certificates, `pip/_vendor/certifi/cacert.pem`, in source form).
+
+pip's own license, from `pip-26.3.dist-info/licenses/LICENSE.txt` of the wheel:
+
+```text
+Copyright (c) 2008-present The pip developers (see AUTHORS.txt file)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ---
@@ -1855,10 +2117,11 @@ That's all there is to it!
 ## 6. Unicode data
 
 internal/pyunicode/zunicodedata_db.go, zunicodename_db.go and zunicodetype_db.go, internal/vm/zcjk_*.go and the
-generated tables of the standard library (encodings) contain data of the Unicode Character Database 16.0.0 (the
-version of CPython 3.14.6; UNIDATA_VERSION "16.0.0"), in the form in which CPython's generated headers
-(unicodedata_db.h, unicodename_db.h, unicodetype_db.h) hold it. SPDX: Unicode-3.0. The text of the Unicode
-License v3 follows.
+generated tables of the standard library (encodings) contain data of the Unicode Character Database 17.0.0 (the
+version of CPython 3.15.3; UNIDATA_VERSION "17.0.0"), in the form in which CPython's generated headers
+(unicodedata_db.h, unicodename_db.h, unicodetype_db.h) hold it, with the differences of version 3.2.0 (for
+unicodedata.ucd_3_2_0). SPDX: Unicode-3.0. The text of the Unicode License v3 follows; CPython 3.15.3 has it in
+Doc/license.rst, section "Unicode Character Database".
 
 ```text
 UNICODE LICENSE V3
