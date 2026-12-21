@@ -3285,6 +3285,20 @@ handle:
 			pc = int(h.Target)
 			if ts.monitoringActive {
 				if monitoringExceptionHandled(ts, frame, pc, int(h.Reg)) != 0 {
+					// orochi: CPython looks for the next handler from the
+					// instruction before this one, whatever that is: from
+					// a raise at the end of a try block it finds this
+					// handler again.
+					// The callback raised, so the handler does not start:
+					// its PUSH_EXC_INFO does not save the handled
+					// exception for the POP_EXCEPT of the handler's
+					// clean-up, which may run next.
+					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+						regs[in.A] = Py_None
+						if handled := ts.excInfo.excValue; !handled.IsNULL() {
+							regs[in.A] = handled
+						}
+					}
 					mode = loopUnwind
 					continue
 				}
