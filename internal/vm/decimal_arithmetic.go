@@ -182,10 +182,11 @@ func nmDecDivmod(ts *ThreadState, a, b Value) Value {
 	return PyTuple_Pack(PyDec_FromMpd(ts, q, nil), PyDec_FromMpd(ts, r, nil))
 }
 
+var decQuantizeParser = decParser("quantize", "exp", "rounding", "context")
+
 func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	kwlist := []string{"exp", "rounding", "context"}
 	var expv, rounding, context Value
-	if !parseObjectArgs(ts, args, kwargs, "O|OO", kwlist, &expv, &rounding, &context) {
+	if !decUnpack(ts, decQuantizeParser, args, kwargs, 1, 3, &expv, &rounding, &context) {
 		return NULL
 	}
 	if context.IsNULL() || Is(context, Py_None) {
@@ -214,11 +215,7 @@ func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *D
 	return decFinishUnary(ts, x, context, status)
 }
 
-func ctxQuantize(ts *ThreadState, self Value, args *TupleObject) Value {
-	var av, bv Value
-	if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-		return NULL
-	}
+func ctxQuantizeImpl(ts *ThreadState, self, av, bv Value) Value {
 	a := decConvertOp(ts, av, self, true)
 	if a.IsNULL() {
 		return NULL
@@ -259,12 +256,16 @@ func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
 	return decFinishUnary(ts, x, context, status)
 }
 
+var ctxPowerParser = decParser("power", "a", "b", "modulo")
+
 func ctxPower(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var av, bv Value
 	cv := Py_None
-	kwlist := []string{"a", "b", "modulo"}
-	if !parseObjectArgs(ts, args, kwargs, "OO|O", kwlist, &av, &bv, &cv) {
+	if !decUnpack(ts, ctxPowerParser, args, kwargs, 2, 3, &av, &bv, &cv) {
 		return NULL
+	}
+	if cv.IsNULL() {
+		cv = Py_None
 	}
 	a := decConvertOp(ts, av, self, true)
 	if a.IsNULL() {

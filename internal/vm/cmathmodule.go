@@ -1,4 +1,4 @@
-// Translates Modules/cmathmodule.c of CPython 3.14.6, with the argument
+// Translates Modules/cmathmodule.c of CPython 3.15.3, with the argument
 // parsing of Modules/clinic/cmathmodule.c.h before each function it parses
 // for: the built-in module cmath. Modules/_math.h's _Py_log1p is
 // mathmodule.go's m_log1p. Python/pymath.c and
@@ -1564,9 +1564,9 @@ r is the distance from 0 and phi the phase angle.
 func cmath_polar_impl(ts *ThreadState, module Value, z Py_complex) Value {
 	var r, phi float64
 
-	ts.errno = 0
 	phi = libm_atan2(z.imag, z.real) /* should not cause any exception */
-	r, ts.errno = _Py_c_abs(z)       /* sets errno to ERANGE on overflow */
+	ts.errno = 0
+	r, ts.errno = _Py_c_abs(z) /* sets errno to ERANGE on overflow */
 	if ts.errno != 0 {
 		return math_error(ts)
 	} else {

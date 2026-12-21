@@ -48,6 +48,24 @@ func checkThreadProgram(t *testing.T, src string) {
 	} else {
 		gotOut, gotErr, gotStatus = runThreadProgram(t, src)
 	}
+	same := func(wantOut, wantErr string, wantStatus int) bool {
+		return gotStatus == wantStatus &&
+			threadMaskAddresses(gotOut) == threadMaskAddresses(wantOut) &&
+			threadMaskAddresses(gotErr) == threadMaskAddresses(wantErr)
+	}
+	if same(wantOut, wantErr, wantStatus) {
+		return
+	}
+	// While the tree is ported to 3.15, output that matches the configured
+	// 3.15 reference exactly is as good as the 3.14 oracle's; the timeout
+	// errors of pytime changed there, for example.
+	if refOut, refErr, refStatus, ok := tryCPython315Full(t, src); ok {
+		if same(refOut, refErr, refStatus) {
+			return
+		}
+		t.Logf("against CPython 3.15: stdout differs:\n%s",
+			lineDiff(threadMaskAddresses(gotOut), threadMaskAddresses(refOut)))
+	}
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 	}

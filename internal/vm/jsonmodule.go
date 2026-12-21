@@ -1,4 +1,4 @@
-// Translates Modules/_json.c of CPython 3.14.6: the built-in module _json,
+// Translates Modules/_json.c of CPython 3.15.3: the built-in module _json,
 // the accelerator of the json package: scanstring (json.decoder's
 // c_scanstring), encode_basestring and encode_basestring_ascii
 // (json.encoder's c_encode_basestring and c_encode_basestring_ascii), and
@@ -10,7 +10,7 @@
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
+//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
 //     heap types per module object with PyType_FromSpec, which orochi does
 //     not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__
 //     is not in their __dict__, and every _json module object of every
@@ -50,7 +50,7 @@
 //     (PyImport_Import imports the package json too), and the error of the
 //     import (ModuleNotFoundError: No module named 'json') is raised in
 //     place of JSONDecodeError, which is what C does when the import fails.
-//   - _Py_EnterRecursiveCall counts calls (ceval.go), where CPython 3.14
+//   - _Py_EnterRecursiveCall counts calls (ceval.go), where CPython
 //     measures the C stack: a document or an object nested too deep raises
 //     RecursionError at another depth, with the message "maximum recursion
 //     depth exceeded while decoding a JSON array from a unicode string"
@@ -94,6 +94,7 @@ type PyScannerObject struct {
 	strict            int8 // signed char
 	object_hook       Value
 	object_pairs_hook Value
+	array_hook        Value
 	parse_float       Value
 	parse_int         Value
 	parse_constant    Value
@@ -119,6 +120,7 @@ var json_scanner_members = []PyMemberDef{
 	jsonCharBoolMember("strict", func(s *PyScannerObject) *int8 { return &s.strict }, "strict"),
 	readonlyMember(objectMember("object_hook", func(s *PyScannerObject) *Value { return &s.object_hook }, "object_hook")),
 	readonlyMember(objectMember("object_pairs_hook", func(s *PyScannerObject) *Value { return &s.object_pairs_hook }, "")),
+	readonlyMember(objectMember("array_hook", func(s *PyScannerObject) *Value { return &s.array_hook }, "")),
 	readonlyMember(objectMember("parse_float", func(s *PyScannerObject) *Value { return &s.parse_float }, "parse_float")),
 	readonlyMember(objectMember("parse_int", func(s *PyScannerObject) *Value { return &s.parse_int }, "parse_int")),
 	readonlyMember(objectMember("parse_constant", func(s *PyScannerObject) *Value { return &s.parse_constant }, "parse_constant")),
@@ -697,7 +699,7 @@ func scanstring_unicode(ts *ThreadState, pystr Value, end int, strict int, next_
 			c = 0
 			next++
 			end = next + 4
-			if end >= len {
+			if end > len {
 				raise_errmsg(ts, "Invalid \\uXXXX escape", pystr, next-1)
 				goto bail
 			}
@@ -767,76 +769,129 @@ bail:
 	return NULL
 }
 
-const pydoc_scanstring = "scanstring(string, end, strict=True) -> (string, end)\n" +
-	"\n" +
-	"Scan the string s for a JSON string. End is the index of the\n" +
-	"character in s after the quote that started the JSON string.\n" +
-	"Unescapes all valid JSON string escape sequences and raises ValueError\n" +
-	"on attempt to decode an invalid string. If strict is False then literal\n" +
-	"control characters are allowed in the string.\n" +
-	"\n" +
-	"Returns a tuple of the decoded string and the index of the character in s\n" +
-	"after the end quote."
+/*[clinic input]
+_json.scanstring as py_scanstring
+    pystr: unicode
+    end: Py_ssize_t
+    strict: bool = True
+    /
+*/
 
-// py_scanstring is _json.scanstring(string, end, strict=True).
-func py_scanstring(ts *ThreadState, self Value, args *TupleObject) Value {
+const py_scanstring__doc__ = "scanstring($module, pystr, end, strict=True, /)\n" +
+	"--\n" +
+	"\n" +
+	"Scan the string s for a JSON string.\n" +
+	"\n" +
+	"End is the index of the character in s after the quote that started the\n" +
+	"JSON string. Unescapes all valid JSON string escape sequences and raises\n" +
+	"ValueError on attempt to decode an invalid string. If strict is False\n" +
+	"then literal control characters are allowed in the string.\n" +
+	"\n" +
+	"Returns a tuple of the decoded string and the index of the character in\n" +
+	"s after the end quote."
+
+// py_scanstring is the parsing of _json.scanstring's arguments that
+// Argument Clinic generates.
+func py_scanstring(ts *ThreadState, module Value, args []Value) Value {
+	return_value := NULL
+	nargs := len(args)
 	var pystr Value
-	var rval Value
 	var end int
-	next_end := -1
 	strict := 1
-	if !PyArg_ParseTuple(ts, args, "On|p:scanstring", &pystr, &end, &strict) {
-		return NULL
+
+	if !_PyArg_CheckPositional(ts, "scanstring", nargs, 2, 3) {
+		goto exit
 	}
-	if PyUnicode_Check(pystr) {
-		rval = scanstring_unicode(ts, pystr, end, strict, &next_end)
-	} else {
-		PyErr_Format(ts, PyExc_TypeError,
-			"first argument must be a string, not %.80s",
-			Py_TYPE(pystr).TpName)
-		return NULL
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "scanstring", "argument 1", "str", args[0])
+		goto exit
 	}
+	pystr = args[0]
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		end = ival
+	}
+	if nargs < 3 {
+		goto skip_optional
+	}
+	strict = PyObject_IsTrue(ts, args[2])
+	if strict < 0 {
+		goto exit
+	}
+skip_optional:
+	return_value = py_scanstring_impl(ts, module, pystr, end, strict)
+
+exit:
+	return return_value
+}
+
+// py_scanstring_impl is _json.scanstring's implementation.
+func py_scanstring_impl(ts *ThreadState, module, pystr Value, end int, strict int) Value {
+	next_end := -1
+	rval := scanstring_unicode(ts, pystr, end, strict, &next_end)
 	return _build_rval_index_tuple(rval, next_end)
 }
 
-const pydoc_encode_basestring_ascii = "encode_basestring_ascii(string) -> string\n" +
+const py_encode_basestring_ascii__doc__ = "encode_basestring_ascii($module, pystr, /)\n" +
+	"--\n" +
 	"\n" +
 	"Return an ASCII-only JSON representation of a Python string"
 
-// py_encode_basestring_ascii is _json.encode_basestring_ascii(string).
-func py_encode_basestring_ascii(ts *ThreadState, self Value, pystr Value) Value {
-	var rval Value
-	/* Return an ASCII-only JSON representation of a Python string */
-	/* METH_O */
-	if PyUnicode_Check(pystr) {
-		rval = ascii_escape_unicode(ts, pystr)
-	} else {
-		PyErr_Format(ts, PyExc_TypeError,
-			"first argument must be a string, not %.80s",
-			Py_TYPE(pystr).TpName)
-		return NULL
+// py_encode_basestring_ascii is the parsing of
+// _json.encode_basestring_ascii's argument that Argument Clinic generates.
+func py_encode_basestring_ascii(ts *ThreadState, module Value, arg Value) Value {
+	return_value := NULL
+	var pystr Value
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "encode_basestring_ascii", "argument", "str", arg)
+		goto exit
 	}
-	return rval
+	pystr = arg
+	return_value = py_encode_basestring_ascii_impl(ts, module, pystr)
+
+exit:
+	return return_value
 }
 
-const pydoc_encode_basestring = "encode_basestring(string) -> string\n" +
+// py_encode_basestring_ascii_impl is _json.encode_basestring_ascii's
+// implementation.
+func py_encode_basestring_ascii_impl(ts *ThreadState, module, pystr Value) Value {
+	return ascii_escape_unicode(ts, pystr)
+}
+
+const py_encode_basestring__doc__ = "encode_basestring($module, pystr, /)\n" +
+	"--\n" +
 	"\n" +
 	"Return a JSON representation of a Python string"
 
-// py_encode_basestring is _json.encode_basestring(string).
-func py_encode_basestring(ts *ThreadState, self Value, pystr Value) Value {
-	var rval Value
-	/* Return a JSON representation of a Python string */
-	/* METH_O */
-	if PyUnicode_Check(pystr) {
-		rval = escape_unicode(ts, pystr)
-	} else {
-		PyErr_Format(ts, PyExc_TypeError,
-			"first argument must be a string, not %.80s",
-			Py_TYPE(pystr).TpName)
-		return NULL
+// py_encode_basestring is the parsing of _json.encode_basestring's
+// argument that Argument Clinic generates.
+func py_encode_basestring(ts *ThreadState, module Value, arg Value) Value {
+	return_value := NULL
+	var pystr Value
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "encode_basestring", "argument", "str", arg)
+		goto exit
 	}
-	return rval
+	pystr = arg
+	return_value = py_encode_basestring_impl(ts, module, pystr)
+
+exit:
+	return return_value
+}
+
+// py_encode_basestring_impl is _json.encode_basestring's implementation.
+func py_encode_basestring_impl(ts *ThreadState, module, pystr Value) Value {
+	return escape_unicode(ts, pystr)
 }
 
 // _parse_object_unicode returns the JSON object of pystr whose opening
@@ -1063,6 +1118,11 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pystr
 		goto bail
 	}
 	*next_idx_ptr = idx + 1
+	/* if array_hook is not None: return array_hook(rval) */
+	if !Is(s.array_hook, Py_None) {
+		val = PyObject_CallOneArg(ts, s.array_hook, rval)
+		return val
+	}
 	return rval
 bail:
 	return NULL
@@ -1368,6 +1428,31 @@ func scanner_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *Tup
 	return callTupleDict(ts, scanner_call, callable, args, kwnames)
 }
 
+// scanner_is_314_decoder reports whether the error set is an
+// AttributeError and ctx is an instance of json.decoder.JSONDecoder, the
+// class of the embedded 3.14 standard library, which has no array_hook.
+// It reads only the types of ctx's MRO and raises nothing.
+func scanner_is_314_decoder(ts *ThreadState, ctx Value) bool {
+	if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+		return false
+	}
+	mro := lookup_tp_mro(Py_TYPE(ctx))
+	if mro == nil {
+		return false
+	}
+	for i := 0; i < PyTuple_GET_SIZE(mro); i++ {
+		t := asType(PyTuple_GET_ITEM(mro, i))
+		if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || t.TpName != "JSONDecoder" {
+			continue
+		}
+		module := PyDict_GetItemString(ts, lookup_tp_dict(ts, t).value(), "__module__")
+		if !module.IsNULL() && PyUnicode_Check(module) && PyUnicode_EqualToUTF8(module, "json.decoder") {
+			return true
+		}
+	}
+	return false
+}
+
 // scanner_new is make_scanner(context): a scanner with the settings of the
 // attributes of context.
 func scanner_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
@@ -1403,6 +1488,18 @@ func scanner_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 	s.object_pairs_hook = PyObject_GetAttrString(ts, ctx, "object_pairs_hook")
 	if s.object_pairs_hook.IsNULL() {
 		goto bail
+	}
+	s.array_hook = PyObject_GetAttrString(ts, ctx, "array_hook")
+	if s.array_hook.IsNULL() {
+		// orochi: until the standard library is switched, the embedded
+		// json.decoder is 3.14's, whose JSONDecoder does not set the
+		// array_hook that 3.15's sets to None by default: a JSONDecoder
+		// without the attribute has the hook that 3.15's would have.
+		if !scanner_is_314_decoder(ts, ctx) {
+			goto bail
+		}
+		PyErr_Clear(ts)
+		s.array_hook = Py_None
 	}
 	s.parse_float = PyObject_GetAttrString(ts, ctx, "parse_float")
 	if s.parse_float.IsNULL() {
@@ -1668,8 +1765,10 @@ func encoder_write_string(ts *ThreadState, s *PyEncoderObject, writer *PyUnicode
 
 // _steal_accumulate writes stolen to writer.
 func _steal_accumulate(ts *ThreadState, writer *PyUnicodeWriter, stolen Value) int {
-	/* Append stolen and then decrement its reference count */
-	rval := PyUnicodeWriter_WriteStr(ts, writer, stolen)
+	/* Append stolen and then decrement its reference count.
+	   gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
+	   on str subclasses. */
+	rval := _PyUnicodeWriter_WriteStr(ts, writer, asStr(stolen))
 	return rval
 }
 
@@ -1802,7 +1901,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 			}
 		}
 	} else {
-		if PyUnicodeWriter_WriteStr(ts, writer, item_separator) < 0 {
+		if _PyUnicodeWriter_WriteStr(ts, writer, asStr(item_separator)) < 0 {
 			return -1
 		}
 	}
@@ -1812,7 +1911,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 	if rv < 0 {
 		return -1
 	}
-	if PyUnicodeWriter_WriteStr(ts, writer, s.key_separator) < 0 {
+	if _PyUnicodeWriter_WriteStr(ts, writer, asStr(s.key_separator)) < 0 {
 		return -1
 	}
 	if encoder_listencode_obj(ts, s, writer, value, indent_level, indent_cache) < 0 {
@@ -1943,7 +2042,7 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 	var separator Value
 
 	ident = NULL
-	s_fast = PySequence_Fast(ts, seq, "_iterencode_list needs a sequence")
+	s_fast = PySequence_Fast(ts, seq, "encoder_listencode_list needs a sequence")
 	if s_fast.IsNULL() {
 		return -1
 	}
@@ -1989,7 +2088,7 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		// gh-142831: encoder_listencode_obj() can invoke user code
 		// that mutates the sequence, invalidating this borrowed ref.
 		if i != 0 {
-			if PyUnicodeWriter_WriteStr(ts, writer, separator) < 0 {
+			if _PyUnicodeWriter_WriteStr(ts, writer, asStr(separator)) < 0 {
 				goto bail
 			}
 		}
@@ -2032,15 +2131,15 @@ var speedups_methods = []PyMethodDef{
 	{MlName: "encode_basestring_ascii",
 		MlMeth:  methO(py_encode_basestring_ascii),
 		MlFlags: METH_O,
-		MlDoc:   pydoc_encode_basestring_ascii},
+		MlDoc:   py_encode_basestring_ascii__doc__},
 	{MlName: "encode_basestring",
 		MlMeth:  methO(py_encode_basestring),
 		MlFlags: METH_O,
-		MlDoc:   pydoc_encode_basestring},
+		MlDoc:   py_encode_basestring__doc__},
 	{MlName: "scanstring",
-		MlMeth:  methVarargs(py_scanstring),
-		MlFlags: METH_VARARGS,
-		MlDoc:   pydoc_scanstring},
+		MlMeth:  methFastcall(py_scanstring),
+		MlFlags: METH_FASTCALL,
+		MlDoc:   py_scanstring__doc__},
 }
 
 // json_module_doc is C's module_doc (orochi: see the header).
@@ -2081,7 +2180,7 @@ func init() {
 	// PyScannerType_slots and PyScannerType_spec.
 	PyScannerType = TypeObject{
 		TpName:      "_json.Scanner",
-		TpBasicsize: 64, // sizeof(PyScannerObject)
+		TpBasicsize: 72, // sizeof(PyScannerObject)
 		TpDoc:       scanner_doc,
 		// Py_tp_dealloc, Py_tp_traverse and Py_tp_clear: see the header.
 		TpCall:    scanner_tp_call,

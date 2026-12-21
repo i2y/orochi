@@ -165,7 +165,7 @@ func time_clock_settime_ns(ts *ThreadState, self Value, args *TupleObject) Value
 		return sandboxForbid(ts)
 	}
 
-	if _PyTime_FromLong(ts, &t, obj) < 0 {
+	if PyLong_AsInt64(ts, obj, (*int64)(&t)) < 0 {
 		return NULL
 	}
 	if _PyTime_AsTimespec(ts, t, &tsp) == -1 {

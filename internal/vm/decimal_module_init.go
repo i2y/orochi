@@ -42,16 +42,24 @@ func ctxManagerNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Di
 	return v
 }
 
+var localcontextParser = decParser("localcontext",
+	"ctx", "prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps")
+
 func decimalLocalcontext(ts *ThreadState, module Value, args *TupleObject, kwargs *DictObject) Value {
 	// ctxmanager_new(): capture the global context at construction time,
 	// copy it and apply the optional attribute overrides.
-	kwlist := []string{"ctx", "prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps"}
 	local := Py_None
 	prec, rounding, emin, emax := Py_None, Py_None, Py_None, Py_None
 	capitals, clamp, status, traps := Py_None, Py_None, Py_None, Py_None
-	if !parseObjectArgs(ts, args, kwargs, "|OOOOOOOOO", kwlist,
+	if !decUnpack(ts, localcontextParser, args, kwargs, 0, 1,
 		&local, &prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps) {
 		return NULL
+	}
+	// decUnpack stores NULL for unset optional parameters.
+	for _, p := range []*Value{&local, &prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps} {
+		if p.IsNULL() {
+			*p = Py_None
+		}
 	}
 	global := decimalCurrentContext(ts)
 	if global.IsNULL() {
@@ -171,7 +179,7 @@ func decimal_exec(ts *ThreadState, mod Value) int {
 	if PyModule_AddObjectRef(ts, mod, "HAVE_THREADS", Py_True) < 0 {
 		return -1
 	}
-	if PyModule_AddStringConstant(ts, mod, "__version__", "1.70") < 0 {
+	if PyModule_AddStringConstant(ts, mod, "SPEC_VERSION", mpdSpecVersion) < 0 {
 		return -1
 	}
 	if PyModule_AddStringConstant(ts, mod, "__libmpdec_version__", mpdec.Version()) < 0 {
@@ -226,7 +234,30 @@ func decimalIEEEContext(ts *ThreadState, module Value, v Value) Value {
 	return context
 }
 
+// mpdSpecVersion is the highest version of the specification the module
+// complies with (C's MPD_SPEC_VERSION).
+const mpdSpecVersion = "1.70"
+
+// decimalGetattr is the __getattr__ of the _decimal module: it serves
+// the deprecated __version__ with a DeprecationWarning.
+func decimalGetattr(ts *ThreadState, module Value, args *TupleObject) Value {
+	var name Value
+	if !PyArg_UnpackTuple(ts, args, "__getattr__", 1, 1, &name) {
+		return NULL
+	}
+	if PyUnicode_Check(name) && PyUnicode_EqualToUTF8(name, "__version__") {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"'__version__' is deprecated and slated for removal in Python 3.20", 1) < 0 {
+			return NULL
+		}
+		return PyUnicode_FromString(mpdSpecVersion)
+	}
+	PyErr_Format(ts, PyExc_AttributeError, "module 'decimal' has no attribute %R", name)
+	return NULL
+}
+
 var decimal_methods = []PyMethodDef{
+	{MlName: "__getattr__", MlMeth: methVarargs(decimalGetattr), MlFlags: METH_VARARGS, MlDoc: "Module __getattr__"},
 	{MlName: "getcontext", MlMeth: methNoargs(decimalGetContext), MlFlags: METH_NOARGS, MlDoc: doc_getcontext},
 	{MlName: "setcontext", MlMeth: methO(decimalSetContext), MlFlags: METH_O, MlDoc: doc_setcontext},
 	{MlName: "localcontext", MlMeth: methVarargsKw(decimalLocalcontext), MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: doc_localcontext},

@@ -673,6 +673,7 @@ func encoder_encode_stateful(ts *ThreadState, ctx *mbEncoderCtx, unistr Value, f
 		}
 	}
 
+	origstate := *ctx.state
 	var inbuf Value
 	var origpending Value
 	if !ctx.pending.IsNULL() {
@@ -692,8 +693,11 @@ func encoder_encode_stateful(ts *ThreadState, ctx *mbEncoderCtx, unistr Value, f
 	r := multibytecodec_encode(ts, ctx.codec, ctx.state, inbuf, &inpos,
 		ctx.errors, mbencFlags(final))
 	if r.IsNULL() {
-		// recover the original pending buffer
+		// recover the original pending buffer and codec state: the
+		// discarded output may have included an escape sequence for a
+		// state change
 		*ctx.pending = origpending
+		*ctx.state = origstate
 		return NULL
 	}
 
@@ -1411,11 +1415,12 @@ func mbstreamwriter_writelines(ts *ThreadState, self Value, cls *TypeObject, arg
 
 func mbstreamwriter_reset_method(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	selfo := (*MultibyteStreamWriterObject)(mbObj(self))
-	if selfo.pending.IsNULL() {
-		return Py_None
+	pending := selfo.pending
+	if pending.IsNULL() {
+		pending = unicode_empty.value() // Py_GetConstantBorrowed(Py_CONSTANT_EMPTY_STR)
 	}
 	pwrt := multibytecodec_encode(ts, selfo.codec, &selfo.state,
-		selfo.pending, nil, selfo.errors, MBENC_FLUSH|MBENC_RESET)
+		pending, nil, selfo.errors, MBENC_FLUSH|MBENC_RESET)
 	// some pending buffer can be truncated when UnicodeEncodeError is
 	// raised on 'strict' mode. but, 'reset' method is designed to reset
 	// the pending buffer or states so failed string sequence ought to be

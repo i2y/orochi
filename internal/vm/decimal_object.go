@@ -322,10 +322,11 @@ func PyDecType_FromObjectExact(ts *ThreadState, typ *TypeObject, v Value, contex
 	return NULL
 }
 
+var decNewParser = decParser("Decimal", "value", "context")
+
 func decNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"value", "context"}
 	var v, context Value
-	if !parseObjectArgs(ts, args, kwds, "|OO", kwlist, &v, &context) {
+	if !decUnpack(ts, decNewParser, args, kwds, 0, 2, &v, &context) {
 		return NULL
 	}
 	if context.IsNULL() {
@@ -345,10 +346,20 @@ func decNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObjec
 	return PyDecType_FromObjectExact(ts, typ, v, context)
 }
 
-func ctxCreateDecimal(ts *ThreadState, self Value, args *TupleObject) Value {
-	var v Value
-	if !parseObjectArgs(ts, args, nil, "|O", nil, &v) {
+// ctxCreateDecimal is _decimal_Context_create_decimal: a fastcall method
+// without keywords, of at most one positional argument.
+func ctxCreateDecimal(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
+	if kwargs != nil && PyDict_GET_SIZE(kwargs) != 0 {
+		PyErr_SetString(ts, PyExc_TypeError, "Context.create_decimal() takes no keyword arguments")
 		return NULL
+	}
+	nargs := len(args.ObItem)
+	if !_PyArg_CheckPositional(ts, "create_decimal", nargs, 0, 1) {
+		return NULL
+	}
+	var v Value
+	if nargs == 1 {
+		v = args.ObItem[0]
 	}
 	return PyDec_FromObject(ts, v, self)
 }

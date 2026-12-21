@@ -1,4 +1,4 @@
-// Translates Modules/_functoolsmodule.c of CPython 3.14.6 with
+// Translates Modules/_functoolsmodule.c of CPython 3.15.3 with
 // Modules/clinic/_functoolsmodule.c.h: the built-in module _functools,
 // which the functools module builds on: partial and the Placeholder
 // singleton, reduce, cmp_to_key (functools.KeyWrapper) and
@@ -7,7 +7,7 @@
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
+//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
 //     heap types per module object with PyType_FromModuleAndSpec, which
 //     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE
 //     (and have the flags that PyType_Ready gives static types), their
@@ -981,7 +981,8 @@ Fail:
 	return NULL
 }
 
-const _functools_reduce__doc__ = "reduce($module, function, iterable, /, initial=<unrepresentable>)\n" +
+const _functools_reduce__doc__ = "reduce($module, function, iterable, /,\n" +
+	"       initial=functools._initial_missing)\n" +
 	"--\n" +
 	"\n" +
 	"Apply a function of two arguments cumulatively to the items of an iterable, from left to right.\n" +

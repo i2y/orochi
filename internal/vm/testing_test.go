@@ -218,6 +218,26 @@ func runCPython315UTF8Off(t testing.TB, src string) string {
 	return string(out)
 }
 
+// runCPython315Chunked is runCPythonChunked with the CPython 3.15
+// interpreter, for the behaviors that 3.15 changed deliberately.
+func runCPython315Chunked(t testing.TB, n int, program func(lo, hi int) string) []string {
+	t.Helper()
+	var lines []string
+	for lo := 0; lo < n; {
+		hi := n
+		src := program(lo, hi)
+		for len(src) > cpythonArgMax && hi-lo > 1 {
+			hi = lo + (hi-lo)/2
+			src = program(lo, hi)
+		}
+		if out := runCPython315(t, src); out != "" {
+			lines = append(lines, strings.Split(strings.TrimSuffix(out, "\n"), "\n")...)
+		}
+		lo = hi
+	}
+	return lines
+}
+
 // cpythonArgMax bounds the program that runCPythonChunked passes in one
 // -c argument: linux limits a single argument to MAX_ARG_STRLEN (32 pages,
 // 128 KiB with its NUL), and macOS all of them together to ARG_MAX (1 MiB).

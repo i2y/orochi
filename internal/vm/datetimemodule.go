@@ -1,4 +1,4 @@
-// Translates Modules/_datetimemodule.c of CPython 3.14.6 with
+// Translates Modules/_datetimemodule.c of CPython 3.15.3 with
 // Modules/clinic/_datetimemodule.c.h: the built-in module _datetime (the
 // types date, time, datetime, timedelta, tzinfo and timezone, the
 // IsoCalendarDate struct sequence, the constants MINYEAR, MAXYEAR, UTC and
@@ -47,8 +47,10 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
+	gtime "time"
 	"unicode/utf8"
 )
 
@@ -735,6 +737,10 @@ func parse_isoformat_date(dtstr string, length int, year, month, day *int) int {
 			iso_day = 1
 		}
 
+		if p != length {
+			return -1
+		}
+
 		rv := iso_to_ymd(*year, iso_week, iso_day, year, month, day)
 		if rv != 0 {
 			return -3 + rv
@@ -756,6 +762,9 @@ func parse_isoformat_date(dtstr string, length int, year, month, day *int) int {
 	}
 	p = parse_digits(dtstr, p, day, 2)
 	if p < 0 {
+		return -1
+	}
+	if p != length {
 		return -1
 	}
 	return 0
@@ -783,7 +792,15 @@ func parse_hh_mm_ss_ff(s string, tstr, tstr_end int, hour, minute, second, micro
 			has_separator = c == ':'
 		}
 
-		if p >= p_end {
+		if c == '.' || c == ',' {
+			if i < 2 {
+				return -3 // Decimal mark on hour or minute
+			}
+			if p >= p_end {
+				return -3 // Decimal mark not followed by any digit
+			}
+			break
+		} else if p >= p_end {
 			if c != 0 {
 				return 1
 			}
@@ -793,11 +810,6 @@ func parse_hh_mm_ss_ff(s string, tstr, tstr_end int, hour, minute, second, micro
 				return -4 // Malformed microsecond separator
 			}
 			continue
-		} else if c == '.' || c == ',' {
-			if i < 2 {
-				return -3 // Decimal mark on hour or minute
-			}
-			break
 		} else if !has_separator {
 			p--
 		} else {
@@ -834,7 +846,7 @@ func parse_hh_mm_ss_ff(s string, tstr, tstr_end int, hour, minute, second, micro
 	return 0
 }
 
-func parse_isoformat_time(dtstr string, dtlen int, hour, minute, second, microsecond, tzoffset, tzmicrosecond *int) int {
+func parse_isoformat_time(ts *ThreadState, dtstr string, dtlen int, hour, minute, second, microsecond, tzoffset, tzmicrosecond *int) int {
 	// Parse the time portion of a datetime.isoformat() string
 	//
 	// Return codes:
@@ -843,6 +855,7 @@ func parse_isoformat_time(dtstr string, dtlen int, hour, minute, second, microse
 	//     -3:  Failed to parse time component
 	//     -4:  Failed to parse time separator
 	//     -5:  Malformed timezone string
+	//     -6:  Timezone fields are not in range
 
 	p_end := dtlen
 
@@ -889,6 +902,11 @@ func parse_isoformat_time(dtstr string, dtlen int, hour, minute, second, microse
 	tzinfo_pos++
 	tzhour, tzminute, tzsecond := 0, 0, 0
 	rv = parse_hh_mm_ss_ff(dtstr, tzinfo_pos, p_end, &tzhour, &tzminute, &tzsecond, tzmicrosecond)
+
+	// Check if timezone fields are in range
+	if check_time_args(ts, tzhour, tzminute, tzsecond, *tzmicrosecond, 0) < 0 {
+		return -6
+	}
 
 	*tzoffset = tzsign * ((tzhour * 3600) + (tzminute * 60) + tzsecond)
 	*tzmicrosecond *= tzsign
@@ -1301,8 +1319,8 @@ func append_keyword_fold(ts *ThreadState, repr Value, fold int) Value {
 func tzinfo_from_isoformat_results(ts *ThreadState, rv, tzoffset, tz_useconds int) Value {
 	var tzinfo Value
 	if rv == 1 {
-		// Create a timezone from offset in seconds (0 returns UTC)
-		if tzoffset == 0 {
+		// Create a timezone from the offset (a zero offset returns UTC)
+		if tzoffset == 0 && tz_useconds == 0 {
 			return CONST_UTC()
 		}
 
@@ -2145,27 +2163,64 @@ func accum(ts *ThreadState, tag string, sofar, num, factor Value, leftover *floa
 	return NULL
 }
 
-var delta_new_keywords = []string{
-	"days", "seconds", "microseconds", "milliseconds",
-	"minutes", "hours", "weeks",
+/*[clinic input]
+@classmethod
+datetime.timedelta.__new__ as delta_new
+
+    days: object(c_default="NULL") = 0
+    seconds: object(c_default="NULL") = 0
+    microseconds: object(c_default="NULL") = 0
+    milliseconds: object(c_default="NULL") = 0
+    minutes: object(c_default="NULL") = 0
+    hours: object(c_default="NULL") = 0
+    weeks: object(c_default="NULL") = 0
+
+Difference between two datetime values.
+
+All arguments are optional and default to 0.
+Arguments may be integers or floats, and may be positive or negative.
+[clinic start generated code]*/
+
+const delta_new__doc__ = "timedelta(days=0, seconds=0, microseconds=0, milliseconds=0, minutes=0,\n" +
+	"          hours=0, weeks=0)\n" +
+	"--\n" +
+	"\n" +
+	"Difference between two datetime values.\n" +
+	"\n" +
+	"All arguments are optional and default to 0.\n" +
+	"Arguments may be integers or floats, and may be positive or negative."
+
+// delta_new_parser is the parser of timedelta.__new__'s arguments that
+// Argument Clinic generates.
+var delta_new_parser = _PyArg_Parser{
+	keywords: []string{"days", "seconds", "microseconds", "milliseconds", "minutes", "hours", "weeks"},
+	fname:    "timedelta",
 }
 
 func delta_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
 	st := datetime_get_state(ts)
 
 	/* Argument objects. */
+	var argsbuf [7]Value
 	var day, second, us, ms, minute, hour, week Value
 
 	var x Value /* running sum of microseconds */
 	var y Value /* temp sum of microseconds */
 	leftover_us := 0.0
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "|OOOOOOO:__new__",
-		delta_new_keywords,
-		&day, &second, &us,
-		&ms, &minute, &hour, &week) {
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kw, nil, &delta_new_parser,
+		/*minpos*/ 0 /*maxpos*/, 7 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
 		return NULL
 	}
+	fastargs = dt_args(fastargs, argsbuf[:])
+	day = fastargs[0]
+	second = fastargs[1]
+	us = fastargs[2]
+	ms = fastargs[3]
+	minute = fastargs[4]
+	hour = fastargs[5]
+	week = fastargs[6]
 
 	x = PyLong_FromLong(0)
 
@@ -2370,12 +2425,6 @@ var delta_methods = []PyMethodDef{
 		MlDoc: "__reduce__() -> (cls, state)"},
 }
 
-const delta_doc = "Difference between two datetime values.\n\n" +
-	"timedelta(days=0, seconds=0, microseconds=0, milliseconds=0, " +
-	"minutes=0, hours=0, weeks=0)\n\n" +
-	"All arguments are optional and default to 0.\n" +
-	"Arguments may be integers or floats, and may be positive or negative."
-
 var delta_as_number = PyNumberMethods{
 	NbAdd:         delta_add,
 	NbSubtract:    delta_subtract,
@@ -2428,8 +2477,6 @@ var date_getset = []PyGetSetDef{
 
 /* Constructors. */
 
-var date_kws = []string{"year", "month", "day"}
-
 func date_from_pickle(ts *ThreadState, typ *TypeObject, state Value) Value {
 	me := PyType_GenericAlloc(ts, typ, 0)
 	if !me.IsNULL() {
@@ -2473,11 +2520,32 @@ func date_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObjec
 		}
 	}
 
-	if PyArg_ParseTupleAndKeywords(ts, args, kw, "iii", date_kws,
-		&year, &month, &day) {
-		return new_date_ex(ts, year, month, day, typ)
+	var argsbuf [3]Value
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kw, nil, &datetime_date_parser,
+		/*minpos*/ 3 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
+		return NULL
 	}
-	return NULL
+	year = PyLong_AsInt(ts, fastargs[0])
+	if year == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	month = PyLong_AsInt(ts, fastargs[1])
+	if month == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	day = PyLong_AsInt(ts, fastargs[2])
+	if day == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return new_date_ex(ts, year, month, day, typ)
+}
+
+// datetime_date_parser is the parser of date.__new__'s arguments that
+// Argument Clinic generates (datetime.date.__new__).
+var datetime_date_parser = _PyArg_Parser{
+	keywords: []string{"year", "month", "day"},
+	fname:    "date",
 }
 
 func date_fromtimestamp(ts *ThreadState, cls, obj Value) Value {
@@ -2498,24 +2566,49 @@ func date_fromtimestamp(ts *ThreadState, cls, obj Value) Value {
 		cls)
 }
 
-/* Return new date from current time.
- * We say this is equivalent to fromtimestamp(time.time()), and the
- * only way to be sure of that is to *call* time.time().  That's not
- * generally the same as calling C's time.
- */
-func date_today(ts *ThreadState, cls Value) Value {
+/*[clinic input]
+@classmethod
+datetime.date.today
+
+Current date or datetime.
+
+Equivalent to fromtimestamp(time.time()).
+[clinic start generated code]*/
+
+const datetime_date_today__doc__ = "today($type, /)\n" +
+	"--\n" +
+	"\n" +
+	"Current date or datetime.\n" +
+	"\n" +
+	"Equivalent to fromtimestamp(time.time())."
+
+// datetime_date_today_impl is date.today()'s implementation
+// (datetime_date_today_impl).
+func datetime_date_today_impl(ts *ThreadState, typ Value) Value {
+	/* Use C implementation to boost performance for date type */
+	if asType(typ) == &PyDateTime_DateType {
+		var tm tm
+		t := time_t(gtime.Now().Unix())
+
+		if _PyTime_localtime(ts, t, &tm) != 0 {
+			return NULL
+		}
+
+		return new_date_ex(ts, tm.tm_year+1900,
+			tm.tm_mon+1,
+			tm.tm_mday,
+			asType(typ))
+	}
+
 	time := dt_time_time(ts)
 	if time.IsNULL() {
 		return NULL
 	}
 
-	/* Note well:  today() is a class method, so this may not call
-	 * date.fromtimestamp.  For example, it may call
-	 * datetime.fromtimestamp.  That's why we need all the accuracy
-	 * time.time() delivers; if someone were gonzo about optimization,
-	 * date.today() could get away with plain C time().
+	/* Note well: since today() is a class method, it may not call
+	 * date.fromtimestamp, e.g., it may call datetime.fromtimestamp.
 	 */
-	return dt_method(ts, cls, "fromtimestamp", time)
+	return dt_method(ts, typ, "fromtimestamp", time)
 }
 
 const datetime_date_fromtimestamp__doc__ = "fromtimestamp($type, timestamp, /)\n" +
@@ -2544,31 +2637,72 @@ func datetime_date_fromtimestamp_capi(ts *ThreadState, cls Value, args *TupleObj
 	return NULL
 }
 
-/* Return new date from proleptic Gregorian ordinal.  Raises ValueError if
- * the ordinal is out of range.
- */
-func date_fromordinal(ts *ThreadState, cls Value, args *TupleObject) Value {
-	var ordinal int
+/*[clinic input]
+@classmethod
+datetime.date.fromordinal
 
-	if PyArg_ParseTuple(ts, args, "i:fromordinal", &ordinal) {
-		var year, month, day int
+    ordinal: int
+    /
 
-		if ordinal < 1 {
-			PyErr_SetString(ts, PyExc_ValueError, "ordinal must be "+
-				">= 1")
-		} else {
-			ord_to_ymd(ordinal, &year, &month, &day)
-			return new_date_subclass_ex(ts, year, month, day, cls)
-		}
+Construct a date from a proleptic Gregorian ordinal.
+
+January 1 of year 1 is day 1.  Only the year, month and day are
+non-zero in the result.
+[clinic start generated code]*/
+
+const datetime_date_fromordinal__doc__ = "fromordinal($type, ordinal, /)\n" +
+	"--\n" +
+	"\n" +
+	"Construct a date from a proleptic Gregorian ordinal.\n" +
+	"\n" +
+	"January 1 of year 1 is day 1.  Only the year, month and day are\n" +
+	"non-zero in the result."
+
+// datetime_date_fromordinal is the parsing of date.fromordinal's argument
+// that Argument Clinic generates.
+func datetime_date_fromordinal(ts *ThreadState, typ Value, arg Value) Value {
+	return_value := NULL
+	ordinal := PyLong_AsInt(ts, arg)
+	if ordinal == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
 	}
-	return NULL
+	return_value = datetime_date_fromordinal_impl(ts, typ, ordinal)
+
+exit:
+	return return_value
+}
+
+// datetime_date_fromordinal_impl is date.fromordinal's implementation.
+func datetime_date_fromordinal_impl(ts *ThreadState, typ Value, ordinal int) Value {
+	var year, month, day int
+
+	if ordinal < 1 {
+		PyErr_SetString(ts, PyExc_ValueError, "ordinal must be >= 1")
+		return NULL
+	}
+	ord_to_ymd(ordinal, &year, &month, &day)
+	return new_date_subclass_ex(ts, year, month, day, typ)
 }
 
 /* Return the new date from a string as generated by date.isoformat() */
+/*[clinic input]
+@classmethod
+datetime.date.fromisoformat
+
+    string: unicode
+    /
+
+Construct a date from a string in ISO 8601 format.
+[clinic start generated code]*/
+
+const datetime_date_fromisoformat__doc__ = "fromisoformat($type, string, /)\n" +
+	"--\n" +
+	"\n" +
+	"Construct a date from a string in ISO 8601 format."
+
 func date_fromisoformat(ts *ThreadState, cls, dtstr Value) Value {
 	if !PyUnicode_Check(dtstr) {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"fromisoformat: argument must be str")
+		_PyArg_BadArgument(ts, "fromisoformat", "argument", "str", dtstr)
 		return NULL
 	}
 
@@ -2600,22 +2734,68 @@ invalid_string_error:
 	return NULL
 }
 
-var date_fromisocalendar_keywords = []string{
-	"year", "week", "day",
+/*[clinic input]
+@classmethod
+datetime.date.fromisocalendar
+
+    /
+    year: int
+    week: int
+    day: int
+
+Construct a date from the ISO year, week number and weekday.
+
+This is the inverse of the date.isocalendar() function.
+[clinic start generated code]*/
+
+const datetime_date_fromisocalendar__doc__ = "fromisocalendar($type, /, year, week, day)\n" +
+	"--\n" +
+	"\n" +
+	"Construct a date from the ISO year, week number and weekday.\n" +
+	"\n" +
+	"This is the inverse of the date.isocalendar() function."
+
+// datetime_date_fromisocalendar_parser is the parser of
+// date.fromisocalendar's arguments that Argument Clinic generates.
+var datetime_date_fromisocalendar_parser = _PyArg_Parser{
+	keywords: []string{"year", "week", "day"},
+	fname:    "fromisocalendar",
 }
 
-func date_fromisocalendar(ts *ThreadState, cls Value, args *TupleObject, kw *DictObject) Value {
+// datetime_date_fromisocalendar is the parsing of date.fromisocalendar's
+// arguments that Argument Clinic generates.
+func datetime_date_fromisocalendar(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [3]Value
 	var year, week, day int
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "iii:fromisocalendar",
-		date_fromisocalendar_keywords,
-		&year, &week, &day) {
-		if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
-			PyErr_Format(ts, PyExc_ValueError,
-				"ISO calendar component out of range")
-		}
-		return NULL
-	}
 
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_date_fromisocalendar_parser,
+		/*minpos*/ 3 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
+	}
+	year = PyLong_AsInt(ts, args[0])
+	if year == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	week = PyLong_AsInt(ts, args[1])
+	if week == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	day = PyLong_AsInt(ts, args[2])
+	if day == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = datetime_date_fromisocalendar_impl(ts, typ, year, week, day)
+
+exit:
+	return return_value
+}
+
+// datetime_date_fromisocalendar_impl is date.fromisocalendar's
+// implementation.
+func datetime_date_fromisocalendar_impl(ts *ThreadState, typ Value, year, week, day int) Value {
 	var month int
 	rv := iso_to_ymd(year, week, day, &year, &month, &day)
 
@@ -2636,23 +2816,65 @@ func date_fromisocalendar(ts *ThreadState, cls Value, args *TupleObject, kw *Dic
 		return NULL
 	}
 
-	return new_date_subclass_ex(ts, year, month, day, cls)
+	return new_date_subclass_ex(ts, year, month, day, typ)
 }
 
-/* Return new date from _strptime.strptime_datetime_date(). */
-func date_strptime(ts *ThreadState, cls Value, args *TupleObject) Value {
+/*[clinic input]
+@permit_long_summary
+@classmethod
+datetime.date.strptime
+
+    string: unicode
+    format: unicode
+    /
+
+Parse string according to the given date format (like time.strptime()).
+
+For a list of supported format codes, see the documentation:
+    https://docs.python.org/3/library/datetime.html#format-codes
+[clinic start generated code]*/
+
+const datetime_date_strptime__doc__ = "strptime($type, string, format, /)\n" +
+	"--\n" +
+	"\n" +
+	"Parse string according to the given date format (like time.strptime()).\n" +
+	"\n" +
+	"For a list of supported format codes, see the documentation:\n" +
+	"    https://docs.python.org/3/library/datetime.html#format-codes"
+
+// datetime_date_strptime is the parsing of date.strptime's arguments that
+// Argument Clinic generates.
+func datetime_date_strptime(ts *ThreadState, typ Value, args []Value) Value {
+	return_value := NULL
 	var str, format Value
 
-	if !PyArg_ParseTuple(ts, args, "UU:strptime", &str, &format) {
-		return NULL
+	if !_PyArg_CheckPositional(ts, "strptime", len(args), 2, 2) {
+		goto exit
 	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "strptime", "argument 1", "str", args[0])
+		goto exit
+	}
+	str = args[0]
+	if !PyUnicode_Check(args[1]) {
+		_PyArg_BadArgument(ts, "strptime", "argument 2", "str", args[1])
+		goto exit
+	}
+	format = args[1]
+	return_value = datetime_date_strptime_impl(ts, typ, str, format)
 
+exit:
+	return return_value
+}
+
+// datetime_date_strptime_impl is date.strptime's implementation.
+func datetime_date_strptime_impl(ts *ThreadState, typ, str, format Value) Value {
 	module := PyImport_Import(ts, PyUnicode_InternFromString(ts, "_strptime").value())
 	if module.IsNULL() {
 		return NULL
 	}
 	return PyObject_CallMethodObjArgs(ts, module,
-		PyUnicode_InternFromString(ts, "_strptime_datetime_date").value(), cls,
+		PyUnicode_InternFromString(ts, "_strptime_datetime_date").value(), typ,
 		str, format)
 }
 
@@ -2750,19 +2972,65 @@ func date_ctime(ts *ThreadState, self Value) Value {
 	return format_ctime(ts, self, 0, 0, 0)
 }
 
-var date_strftime_keywords = []string{"format"}
+/*[clinic input]
+datetime.date.strftime
 
-func date_strftime(ts *ThreadState, self Value, args *TupleObject, kw *DictObject) Value {
+    format: unicode
+
+Format using strftime().
+
+Example: "%d/%m/%Y, %H:%M:%S".
+
+For a list of supported format codes, see the documentation:
+    https://docs.python.org/3/library/datetime.html#format-codes
+[clinic start generated code]*/
+
+const datetime_date_strftime__doc__ = "strftime($self, /, format)\n" +
+	"--\n" +
+	"\n" +
+	"Format using strftime().\n" +
+	"\n" +
+	"Example: \"%d/%m/%Y, %H:%M:%S\".\n" +
+	"\n" +
+	"For a list of supported format codes, see the documentation:\n" +
+	"    https://docs.python.org/3/library/datetime.html#format-codes"
+
+// datetime_date_strftime_parser is the parser of date.strftime's argument
+// that Argument Clinic generates.
+var datetime_date_strftime_parser = _PyArg_Parser{
+	keywords: []string{"format"},
+	fname:    "strftime",
+}
+
+// datetime_date_strftime is the parsing of date.strftime's argument that
+// Argument Clinic generates.
+func datetime_date_strftime(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [1]Value
+	var format Value
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_date_strftime_parser,
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
+	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "strftime", "argument 'format'", "str", args[0])
+		goto exit
+	}
+	format = args[0]
+	return_value = datetime_date_strftime_impl(ts, self, format)
+
+exit:
+	return return_value
+}
+
+// datetime_date_strftime_impl is date.strftime's implementation.
+func datetime_date_strftime_impl(ts *ThreadState, self, format Value) Value {
 	/* This method can be inherited, and needs to call the
 	 * timetuple() method appropriate to self's class.
 	 */
-	var format Value
-
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "U:strftime", date_strftime_keywords,
-		&format) {
-		return NULL
-	}
-
 	tuple := PyObject_CallMethodNoArgs(ts, self, PyUnicode_InternFromString(ts, "timetuple").value())
 	if tuple.IsNULL() {
 		return NULL
@@ -2770,13 +3038,39 @@ func date_strftime(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 	return wrap_strftime(ts, self, format, tuple, self)
 }
 
-func date_format(ts *ThreadState, self Value, args *TupleObject) Value {
+/*[clinic input]
+datetime.date.__format__
+
+    format: unicode
+    /
+
+Formats self with strftime.
+[clinic start generated code]*/
+
+const datetime_date___format____doc__ = "__format__($self, format, /)\n" +
+	"--\n" +
+	"\n" +
+	"Formats self with strftime."
+
+// datetime_date___format__ is the parsing of date.__format__'s argument
+// that Argument Clinic generates.
+func datetime_date___format__(ts *ThreadState, self, arg Value) Value {
+	return_value := NULL
 	var format Value
 
-	if !PyArg_ParseTuple(ts, args, "U:__format__", &format) {
-		return NULL
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "__format__", "argument", "str", arg)
+		goto exit
 	}
+	format = arg
+	return_value = datetime_date___format___impl(ts, self, format)
 
+exit:
+	return return_value
+}
+
+// datetime_date___format___impl is date.__format__'s implementation.
+func datetime_date___format___impl(ts *ThreadState, self, format Value) Value {
 	/* if the format is zero length, return str(self) */
 	if PyUnicode_GET_LENGTH(asStr(format)) == 0 {
 		return PyObject_Str(ts, self)
@@ -3023,37 +3317,32 @@ var date_methods = []PyMethodDef{
 	{MlName: "fromtimestamp", MlMeth: datetime_date_fromtimestamp, MlFlags: METH_O | METH_CLASS,
 		MlDoc: datetime_date_fromtimestamp__doc__},
 
-	{MlName: "fromordinal", MlMeth: date_fromordinal, MlFlags: METH_VARARGS | METH_CLASS,
-		MlDoc: "int -> date corresponding to a proleptic Gregorian " +
-			"ordinal."},
+	{MlName: "fromordinal", MlMeth: datetime_date_fromordinal, MlFlags: METH_O | METH_CLASS,
+		MlDoc: datetime_date_fromordinal__doc__},
 
 	{MlName: "fromisoformat", MlMeth: date_fromisoformat, MlFlags: METH_O | METH_CLASS,
-		MlDoc: "str -> Construct a date from a string in ISO 8601 format."},
+		MlDoc: datetime_date_fromisoformat__doc__},
 
-	{MlName: "fromisocalendar", MlMeth: date_fromisocalendar,
-		MlFlags: METH_VARARGS | METH_KEYWORDS | METH_CLASS,
-		MlDoc: "int, int, int -> Construct a date from the ISO year, week " +
-			"number and weekday.\n\n" +
-			"This is the inverse of the date.isocalendar() function"},
+	{MlName: "fromisocalendar", MlMeth: methFastcallKw(datetime_date_fromisocalendar),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS | METH_CLASS,
+		MlDoc:   datetime_date_fromisocalendar__doc__},
 
-	{MlName: "strptime", MlMeth: date_strptime, MlFlags: METH_VARARGS | METH_CLASS,
-		MlDoc: "string, format -> new date parsed from a string " +
-			"(like time.strptime())."},
+	{MlName: "strptime", MlMeth: methFastcall(datetime_date_strptime), MlFlags: METH_FASTCALL | METH_CLASS,
+		MlDoc: datetime_date_strptime__doc__},
 
-	{MlName: "today", MlMeth: date_today, MlFlags: METH_NOARGS | METH_CLASS,
-		MlDoc: "Current date or datetime:  same as " +
-			"self.__class__.fromtimestamp(time.time())."},
+	{MlName: "today", MlMeth: methNoargs(datetime_date_today_impl), MlFlags: METH_NOARGS | METH_CLASS,
+		MlDoc: datetime_date_today__doc__},
 
 	/* Instance methods: */
 
 	{MlName: "ctime", MlMeth: date_ctime, MlFlags: METH_NOARGS,
 		MlDoc: "Return ctime() style string."},
 
-	{MlName: "strftime", MlMeth: date_strftime, MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "format -> strftime() style string."},
+	{MlName: "strftime", MlMeth: methFastcallKw(datetime_date_strftime), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: datetime_date_strftime__doc__},
 
-	{MlName: "__format__", MlMeth: date_format, MlFlags: METH_VARARGS,
-		MlDoc: "Formats self with strftime."},
+	{MlName: "__format__", MlMeth: methO(datetime_date___format__), MlFlags: METH_O,
+		MlDoc: datetime_date___format____doc__},
 
 	{MlName: "timetuple", MlMeth: date_timetuple, MlFlags: METH_NOARGS,
 		MlDoc: "Return time tuple, compatible with time.localtime()."},
@@ -3087,7 +3376,10 @@ var date_methods = []PyMethodDef{
 		MlDoc: "__reduce__() -> (cls, state)"},
 }
 
-const date_doc = "date(year, month, day) --> date object"
+const date_doc = "date(year, month, day)\n" +
+	"--\n" +
+	"\n" +
+	"Concrete date type."
 
 var date_as_number = PyNumberMethods{
 	NbAdd:      date_add,
@@ -3243,21 +3535,69 @@ var tzinfo_methods = []PyMethodDef{
 		MlDoc: "-> (cls, state)"},
 }
 
-const tzinfo_doc = "Abstract base class for time zone info objects."
+const tzinfo_doc = "Abstract base class for time zone info objects.\n" +
+	"\n" +
+	"Subclasses must override the tzname(), utcoffset() and dst() methods."
 
 var PyDateTime_TZInfoType TypeObject
 
-var timezone_kws = []string{"offset", "name"}
+/*[clinic input]
+@classmethod
+datetime.timezone.__new__ as timezone_new
 
+    offset: object(subclass_of="&PyDateTime_DeltaType")
+    name: unicode(c_default="NULL") = None
+
+Fixed offset from UTC implementation of tzinfo.
+[clinic start generated code]*/
+
+const timezone_new__doc__ = "timezone(offset, name=<unrepresentable>)\n" +
+	"--\n" +
+	"\n" +
+	"Fixed offset from UTC implementation of tzinfo."
+
+// timezone_new_parser is the parser of timezone.__new__'s arguments that
+// Argument Clinic generates.
+var timezone_new_parser = _PyArg_Parser{
+	keywords: []string{"offset", "name"},
+	fname:    "timezone",
+}
+
+// timezone_new is the parsing of timezone.__new__'s arguments that
+// Argument Clinic generates.
 func timezone_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
+	return_value := NULL
+	var argsbuf [2]Value
 	var offset Value
-	var name Value
-	if PyArg_ParseTupleAndKeywords(ts, args, kw, "O!|U:timezone", timezone_kws,
-		&PyDateTime_DeltaType, &offset, &name) {
-		return new_timezone(ts, offset, name)
-	}
+	name := NULL
 
-	return NULL
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kw, nil, &timezone_new_parser,
+		/*minpos*/ 1 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
+		goto exit
+	}
+	if !PyObject_TypeCheck(fastargs[0], &PyDateTime_DeltaType) {
+		_PyArg_BadArgument(ts, "timezone", "argument 'offset'", PyDateTime_DeltaType.TpName, fastargs[0])
+		goto exit
+	}
+	offset = fastargs[0]
+	fastargs = dt_args(fastargs, argsbuf[:])
+	if !fastargs[1].IsNULL() {
+		if !PyUnicode_Check(fastargs[1]) {
+			_PyArg_BadArgument(ts, "timezone", "argument 'name'", "str", fastargs[1])
+			goto exit
+		}
+		name = fastargs[1]
+	}
+	return_value = timezone_new_impl(ts, typ, offset, name)
+
+exit:
+	return return_value
+}
+
+// timezone_new_impl is timezone.__new__'s implementation.
+func timezone_new_impl(ts *ThreadState, typ *TypeObject, offset, name Value) Value {
+	return new_timezone(ts, offset, name)
 }
 
 func timezone_richcompare(ts *ThreadState, self, other Value, op int) Value {
@@ -3419,8 +3759,6 @@ var timezone_methods = []PyMethodDef{
 		MlDoc: "pickle support"},
 }
 
-const timezone_doc = "Fixed offset from UTC implementation of tzinfo."
-
 var PyDateTime_TimeZoneType TypeObject
 
 func look_up_timezone(offset, name Value) (Value, bool) {
@@ -3475,9 +3813,6 @@ var time_getset = []PyGetSetDef{
  * Constructors.
  */
 
-var time_kws = []string{"hour", "minute", "second", "microsecond",
-	"tzinfo", "fold"}
-
 const _PyDateTime_TIME_DATASIZE = 6
 
 func time_from_pickle(ts *ThreadState, typ *TypeObject, state, tzinfo Value) Value {
@@ -3510,16 +3845,10 @@ func time_from_pickle(ts *ThreadState, typ *TypeObject, state, tzinfo Value) Val
 }
 
 func time_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
-	hour := 0
-	minute := 0
-	second := 0
-	usecond := 0
-	tzinfo := Py_None
-	fold := 0
-
 	/* Check for invocation from pickle with __getstate__ state */
 	if len(args.ObItem) >= 1 && len(args.ObItem) <= 2 {
 		state := PyTuple_GET_ITEM(args, 0)
+		tzinfo := Py_None
 		if len(args.ObItem) == 2 {
 			tzinfo = PyTuple_GET_ITEM(args, 1)
 		}
@@ -3545,32 +3874,156 @@ func time_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObjec
 				return time_from_pickle(ts, typ, state, tzinfo)
 			}
 		}
-		tzinfo = Py_None
 	}
 
-	if PyArg_ParseTupleAndKeywords(ts, args, kw, "|iiiiO$i", time_kws,
-		&hour, &minute, &second, &usecond,
-		&tzinfo, &fold) {
-		return new_time_ex2(ts, hour, minute, second, usecond, tzinfo, fold,
-			typ)
-	}
-	return NULL
+	return datetime_time(ts, typ, args, kw)
 }
 
-/* Return new time from _strptime.strptime_datetime_time(). */
-func dt_time_strptime(ts *ThreadState, cls Value, args *TupleObject) Value {
+// datetime_time_parser is the parser of time.__new__'s arguments that
+// Argument Clinic generates (datetime.time.__new__).
+var datetime_time_parser = _PyArg_Parser{
+	keywords: []string{"hour", "minute", "second", "microsecond", "tzinfo", "fold"},
+	fname:    "time",
+}
+
+/*[clinic input]
+@classmethod
+datetime.time.__new__
+
+    hour: int = 0
+    minute: int = 0
+    second: int = 0
+    microsecond: int = 0
+    tzinfo: object = None
+    *
+    fold: int = 0
+
+Time with time zone.
+
+All arguments are optional. tzinfo may be None, or an instance of
+a tzinfo subclass. The remaining arguments may be ints.
+[clinic start generated code]*/
+
+// datetime_time is the parsing of time.__new__'s arguments that Argument
+// Clinic generates.
+func datetime_time(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
+	return_value := NULL
+	var argsbuf [6]Value
+	hour := 0
+	minute := 0
+	second := 0
+	microsecond := 0
+	tzinfo := Py_None
+	fold := 0
+
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kw, nil, &datetime_time_parser,
+		/*minpos*/ 0 /*maxpos*/, 5 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
+		goto exit
+	}
+	fastargs = dt_args(fastargs, argsbuf[:])
+	if !fastargs[0].IsNULL() {
+		hour = PyLong_AsInt(ts, fastargs[0])
+		if hour == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[1].IsNULL() {
+		minute = PyLong_AsInt(ts, fastargs[1])
+		if minute == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[2].IsNULL() {
+		second = PyLong_AsInt(ts, fastargs[2])
+		if second == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[3].IsNULL() {
+		microsecond = PyLong_AsInt(ts, fastargs[3])
+		if microsecond == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[4].IsNULL() {
+		tzinfo = fastargs[4]
+	}
+	if !fastargs[5].IsNULL() {
+		fold = PyLong_AsInt(ts, fastargs[5])
+		if fold == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	return_value = datetime_time_impl(ts, typ, hour, minute, second, microsecond, tzinfo, fold)
+
+exit:
+	return return_value
+}
+
+// datetime_time_impl is time.__new__'s implementation
+// (datetime_time_impl).
+func datetime_time_impl(ts *ThreadState, typ *TypeObject, hour, minute, second, microsecond int, tzinfo Value, fold int) Value {
+	return new_time_ex2(ts, hour, minute, second, microsecond, tzinfo, fold,
+		typ)
+}
+
+/*[clinic input]
+@permit_long_summary
+@classmethod
+datetime.time.strptime
+
+    string: unicode
+    format: unicode
+    /
+
+Parse string according to the given time format (like time.strptime()).
+
+For a list of supported format codes, see the documentation:
+    https://docs.python.org/3/library/datetime.html#format-codes
+[clinic start generated code]*/
+
+const datetime_time_strptime__doc__ = "strptime($type, string, format, /)\n" +
+	"--\n" +
+	"\n" +
+	"Parse string according to the given time format (like time.strptime()).\n" +
+	"\n" +
+	"For a list of supported format codes, see the documentation:\n" +
+	"    https://docs.python.org/3/library/datetime.html#format-codes"
+
+// datetime_time_strptime is the parsing of time.strptime's arguments that
+// Argument Clinic generates.
+func datetime_time_strptime(ts *ThreadState, typ Value, args []Value) Value {
+	return_value := NULL
 	var str, format Value
 
-	if !PyArg_ParseTuple(ts, args, "UU:strptime", &str, &format) {
-		return NULL
+	if !_PyArg_CheckPositional(ts, "strptime", len(args), 2, 2) {
+		goto exit
 	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "strptime", "argument 1", "str", args[0])
+		goto exit
+	}
+	str = args[0]
+	if !PyUnicode_Check(args[1]) {
+		_PyArg_BadArgument(ts, "strptime", "argument 2", "str", args[1])
+		goto exit
+	}
+	format = args[1]
+	return_value = datetime_time_strptime_impl(ts, typ, str, format)
 
+exit:
+	return return_value
+}
+
+// datetime_time_strptime_impl is time.strptime's implementation.
+func datetime_time_strptime_impl(ts *ThreadState, typ, str, format Value) Value {
 	module := PyImport_Import(ts, PyUnicode_InternFromString(ts, "_strptime").value())
 	if module.IsNULL() {
 		return NULL
 	}
 	return PyObject_CallMethodObjArgs(ts, module,
-		PyUnicode_InternFromString(ts, "_strptime_datetime_time").value(), cls,
+		PyUnicode_InternFromString(ts, "_strptime_datetime_time").value(), typ,
 		str, format)
 }
 
@@ -3626,10 +4079,77 @@ func time_str(ts *ThreadState, op Value) Value {
 	return PyObject_CallMethodNoArgs(ts, op, PyUnicode_InternFromString(ts, "isoformat").value())
 }
 
-var time_isoformat_keywords = []string{"timespec"}
+/*[clinic input]
+datetime.time.isoformat
 
-func time_isoformat(ts *ThreadState, op Value, args *TupleObject, kw *DictObject) Value {
+    timespec: str(c_default="NULL") = "auto"
+
+Return the time formatted according to ISO.
+
+The full format is 'HH:MM:SS.mmmmmm+zz:zz'. By default, the
+fractional part is omitted if self.microsecond == 0.
+
+The optional argument timespec specifies the number of additional
+terms of the time to include. Valid options are 'auto', 'hours',
+'minutes', 'seconds', 'milliseconds' and 'microseconds'.
+[clinic start generated code]*/
+
+const datetime_time_isoformat__doc__ = "isoformat($self, /, timespec='auto')\n" +
+	"--\n" +
+	"\n" +
+	"Return the time formatted according to ISO.\n" +
+	"\n" +
+	"The full format is 'HH:MM:SS.mmmmmm+zz:zz'. By default, the\n" +
+	"fractional part is omitted if self.microsecond == 0.\n" +
+	"\n" +
+	"The optional argument timespec specifies the number of additional\n" +
+	"terms of the time to include. Valid options are 'auto', 'hours',\n" +
+	"'minutes', 'seconds', 'milliseconds' and 'microseconds'."
+
+// datetime_time_isoformat_parser is the parser of time.isoformat's
+// argument that Argument Clinic generates.
+var datetime_time_isoformat_parser = _PyArg_Parser{
+	keywords: []string{"timespec"},
+	fname:    "isoformat",
+}
+
+// datetime_time_isoformat is the parsing of time.isoformat's argument
+// that Argument Clinic generates.
+func datetime_time_isoformat(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [1]Value
 	timespec := "auto" // orochi: C's NULL, which means "auto" too
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_time_isoformat_parser,
+		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
+	}
+	args = dt_args(args, argsbuf[:])
+	if !args[0].IsNULL() {
+		if !PyUnicode_Check(args[0]) {
+			_PyArg_BadArgument(ts, "isoformat", "argument 'timespec'", "str", args[0])
+			goto exit
+		}
+		var ok bool
+		timespec, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(args[0]))
+		if !ok {
+			goto exit
+		}
+		if strings.IndexByte(timespec, 0) != -1 {
+			PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+			goto exit
+		}
+	}
+	return_value = datetime_time_isoformat_impl(ts, op, timespec)
+
+exit:
+	return return_value
+}
+
+// datetime_time_isoformat_impl is time.isoformat's implementation.
+func datetime_time_isoformat_impl(ts *ThreadState, op Value, timespec string) Value {
 	self := PyTime_CAST(op)
 
 	var result Value
@@ -3638,10 +4158,6 @@ func time_isoformat(ts *ThreadState, op Value, args *TupleObject, kw *DictObject
 		"hours", "minutes", "seconds", "milliseconds", "microseconds",
 	}
 	var given_spec int
-
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "|s:isoformat", time_isoformat_keywords, &timespec) {
-		return NULL
-	}
 
 	if timespec == "auto" {
 		if us == 0 {
@@ -3693,14 +4209,57 @@ func time_isoformat(ts *ThreadState, op Value, args *TupleObject, kw *DictObject
 	return PyUnicode_Concat(ts, result, PyUnicode_FromString(buf))
 }
 
-func dt_time_strftime(ts *ThreadState, op Value, args *TupleObject, kw *DictObject) Value {
+/*[clinic input]
+datetime.time.strftime
+
+    format: unicode
+
+Format using strftime().
+
+The date part of the timestamp passed to underlying strftime should
+not be used.
+
+For a list of supported format codes, see the documentation:
+    https://docs.python.org/3/library/datetime.html#format-codes
+[clinic start generated code]*/
+
+const datetime_time_strftime__doc__ = "strftime($self, /, format)\n" +
+	"--\n" +
+	"\n" +
+	"Format using strftime().\n" +
+	"\n" +
+	"The date part of the timestamp passed to underlying strftime should\n" +
+	"not be used.\n" +
+	"\n" +
+	"For a list of supported format codes, see the documentation:\n" +
+	"    https://docs.python.org/3/library/datetime.html#format-codes"
+
+// datetime_time_strftime is the parsing of time.strftime's argument that
+// Argument Clinic generates.
+func datetime_time_strftime(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [1]Value
 	var format Value
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "U:strftime", date_strftime_keywords,
-		&format) {
-		return NULL
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_date_strftime_parser,
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
 	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "strftime", "argument 'format'", "str", args[0])
+		goto exit
+	}
+	format = args[0]
+	return_value = datetime_time_strftime_impl(ts, op, format)
 
+exit:
+	return return_value
+}
+
+// datetime_time_strftime_impl is time.strftime's implementation.
+func datetime_time_strftime_impl(ts *ThreadState, op, format Value) Value {
 	/* Python's strftime does insane things with the year part of the
 	 * timetuple.  The year is forced to (the otherwise nonsensical)
 	 * 1900 to work around that.
@@ -3893,9 +4452,24 @@ func datetime_time_replace(ts *ThreadState, self Value, args []Value, kwnames *T
 		fold, typeValue(Py_TYPE(self)))
 }
 
+/*[clinic input]
+@classmethod
+datetime.time.fromisoformat
+
+    string: unicode
+    /
+
+Construct a time from a string in ISO 8601 format.
+[clinic start generated code]*/
+
+const datetime_time_fromisoformat__doc__ = "fromisoformat($type, string, /)\n" +
+	"--\n" +
+	"\n" +
+	"Construct a time from a string in ISO 8601 format."
+
 func time_fromisoformat(ts *ThreadState, cls, tstr Value) Value {
 	if !PyUnicode_Check(tstr) {
-		PyErr_SetString(ts, PyExc_TypeError, "fromisoformat: argument must be str")
+		_PyArg_BadArgument(ts, "fromisoformat", "argument", "str", tstr)
 		return NULL
 	}
 
@@ -3914,11 +4488,14 @@ func time_fromisoformat(ts *ThreadState, cls, tstr Value) Value {
 
 		hour, minute, second, microsecond := 0, 0, 0, 0
 		tzoffset, tzimicrosecond := 0, 0
-		rv := parse_isoformat_time(p, len(p),
+		rv := parse_isoformat_time(ts, p, len(p),
 			&hour, &minute, &second, &microsecond,
 			&tzoffset, &tzimicrosecond)
 
 		if rv < 0 {
+			if rv == -6 {
+				return NULL
+			}
 			goto invalid_string_error
 		}
 
@@ -3973,44 +4550,114 @@ func time_getstate(self *PyDateTime_Time, proto int) Value {
 	return PyTuple_Pack(bs, self.tzinfo)
 }
 
-func time_reduce_ex(ts *ThreadState, op Value, args *TupleObject) Value {
-	var proto int
-	if !PyArg_ParseTuple(ts, args, "i:__reduce_ex__", &proto) {
-		return NULL
+/*[clinic input]
+datetime.time.__format__
+
+    format: unicode
+    /
+
+Formats self with strftime.
+[clinic start generated code]*/
+
+const datetime_time___format____doc__ = "__format__($self, format, /)\n" +
+	"--\n" +
+	"\n" +
+	"Formats self with strftime."
+
+// datetime_time___format__ is the parsing of time.__format__'s argument
+// that Argument Clinic generates.
+func datetime_time___format__(ts *ThreadState, self, arg Value) Value {
+	return_value := NULL
+	var format Value
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "__format__", "argument", "str", arg)
+		goto exit
+	}
+	format = arg
+	return_value = datetime_time___format___impl(ts, self, format)
+
+exit:
+	return return_value
+}
+
+// datetime_time___format___impl is time.__format__'s implementation.
+func datetime_time___format___impl(ts *ThreadState, self, format Value) Value {
+	/* if the format is zero length, return str(self) */
+	if PyUnicode_GET_LENGTH(asStr(format)) == 0 {
+		return PyObject_Str(ts, self)
 	}
 
+	return dt_method(ts, self, "strftime", format)
+}
+
+/*[clinic input]
+datetime.time.__reduce_ex__
+
+    proto: int
+    /
+[clinic start generated code]*/
+
+const datetime_time___reduce_ex____doc__ = "__reduce_ex__($self, proto, /)\n" +
+	"--\n" +
+	"\n"
+
+// datetime_time___reduce_ex__ is the parsing of time.__reduce_ex__'s
+// argument that Argument Clinic generates.
+func datetime_time___reduce_ex__(ts *ThreadState, op, arg Value) Value {
+	return_value := NULL
+	var proto int
+
+	proto = PyLong_AsInt(ts, arg)
+	if proto == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = datetime_time___reduce_ex___impl(ts, op, proto)
+
+exit:
+	return return_value
+}
+
+// datetime_time___reduce_ex___impl is time.__reduce_ex__'s implementation.
+func datetime_time___reduce_ex___impl(ts *ThreadState, op Value, proto int) Value {
 	self := PyTime_CAST(op)
 	return PyTuple_Pack(typeValue(Py_TYPE(op)), time_getstate(self, proto))
 }
 
-func time_reduce(ts *ThreadState, op Value) Value {
+/*[clinic input]
+datetime.time.__reduce__
+[clinic start generated code]*/
+
+const datetime_time___reduce____doc__ = "__reduce__($self, /)\n" +
+	"--\n" +
+	"\n"
+
+// datetime_time___reduce___impl is time.__reduce__'s implementation.
+func datetime_time___reduce___impl(ts *ThreadState, op Value) Value {
 	self := PyTime_CAST(op)
 	return PyTuple_Pack(typeValue(Py_TYPE(op)), time_getstate(self, 2))
 }
 
 var dt_time_methods = []PyMethodDef{
-	/* Class method: */
+	/* Class methods: */
 
-	{MlName: "strptime", MlMeth: dt_time_strptime,
-		MlFlags: METH_VARARGS | METH_CLASS,
-		MlDoc: "string, format -> new time parsed from a string " +
-			"(like time.strptime())."},
+	{MlName: "fromisoformat", MlMeth: time_fromisoformat, MlFlags: METH_O | METH_CLASS,
+		MlDoc: datetime_time_fromisoformat__doc__},
+
+	{MlName: "strptime", MlMeth: methFastcall(datetime_time_strptime),
+		MlFlags: METH_FASTCALL | METH_CLASS,
+		MlDoc:   datetime_time_strptime__doc__},
 
 	/* Instance methods: */
 
-	{MlName: "isoformat", MlMeth: time_isoformat, MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "Return string in ISO 8601 format, [HH[:MM[:SS[.mmm[uuu]]]]]" +
-			"[+HH:MM].\n\n" +
-			"The optional argument timespec specifies the number " +
-			"of additional terms\nof the time to include. Valid " +
-			"options are 'auto', 'hours', 'minutes',\n'seconds', " +
-			"'milliseconds' and 'microseconds'.\n"},
+	{MlName: "isoformat", MlMeth: methFastcallKw(datetime_time_isoformat), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: datetime_time_isoformat__doc__},
 
-	{MlName: "strftime", MlMeth: dt_time_strftime, MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "format -> strftime() style string."},
+	{MlName: "strftime", MlMeth: methFastcallKw(datetime_time_strftime), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: datetime_time_strftime__doc__},
 
-	{MlName: "__format__", MlMeth: date_format, MlFlags: METH_VARARGS,
-		MlDoc: "Formats self with strftime."},
+	{MlName: "__format__", MlMeth: methO(datetime_time___format__), MlFlags: METH_O,
+		MlDoc: datetime_time___format____doc__},
 
 	{MlName: "utcoffset", MlMeth: time_utcoffset, MlFlags: METH_NOARGS,
 		MlDoc: "Return self.tzinfo.utcoffset(self)."},
@@ -4027,20 +4674,20 @@ var dt_time_methods = []PyMethodDef{
 	{MlName: "__replace__", MlMeth: datetime_time_replace, MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: "__replace__($self, /, **changes)\n--\n\nThe same as replace()."},
 
-	{MlName: "fromisoformat", MlMeth: time_fromisoformat, MlFlags: METH_O | METH_CLASS,
-		MlDoc: "string -> time from a string in ISO 8601 format"},
+	{MlName: "__reduce_ex__", MlMeth: methO(datetime_time___reduce_ex__), MlFlags: METH_O,
+		MlDoc: datetime_time___reduce_ex____doc__},
 
-	{MlName: "__reduce_ex__", MlMeth: time_reduce_ex, MlFlags: METH_VARARGS,
-		MlDoc: "__reduce_ex__(proto) -> (cls, state)"},
-
-	{MlName: "__reduce__", MlMeth: time_reduce, MlFlags: METH_NOARGS,
-		MlDoc: "__reduce__() -> (cls, state)"},
+	{MlName: "__reduce__", MlMeth: methNoargs(datetime_time___reduce___impl), MlFlags: METH_NOARGS,
+		MlDoc: datetime_time___reduce____doc__},
 }
 
-const dt_time_doc = "time([hour[, minute[, second[, microsecond[, tzinfo]]]]]) --> a time object\n" +
+const dt_time_doc = "time(hour=0, minute=0, second=0, microsecond=0, tzinfo=None, *, fold=0)\n" +
+	"--\n" +
+	"\n" +
+	"Time with time zone.\n" +
 	"\n" +
 	"All arguments are optional. tzinfo may be None, or an instance of\n" +
-	"a tzinfo subclass. The remaining arguments may be ints.\n"
+	"a tzinfo subclass. The remaining arguments may be ints."
 
 var PyDateTime_TimeType TypeObject
 
@@ -4089,11 +4736,6 @@ var datetime_getset = []PyGetSetDef{
  * Constructors.
  */
 
-var datetime_kws = []string{
-	"year", "month", "day", "hour", "minute", "second",
-	"microsecond", "tzinfo", "fold",
-}
-
 const _PyDateTime_DATETIME_DATASIZE = 10
 
 func datetime_from_pickle(ts *ThreadState, typ *TypeObject, state, tzinfo Value) Value {
@@ -4126,17 +4768,10 @@ func datetime_from_pickle(ts *ThreadState, typ *TypeObject, state, tzinfo Value)
 }
 
 func datetime_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
-	var year, month, day int
-	hour := 0
-	minute := 0
-	second := 0
-	usecond := 0
-	fold := 0
-	tzinfo := Py_None
-
 	/* Check for invocation from pickle with __getstate__ state */
 	if len(args.ObItem) >= 1 && len(args.ObItem) <= 2 {
 		state := PyTuple_GET_ITEM(args, 0)
+		tzinfo := Py_None
 		if len(args.ObItem) == 2 {
 			tzinfo = PyTuple_GET_ITEM(args, 1)
 		}
@@ -4162,17 +4797,115 @@ func datetime_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictO
 				return datetime_from_pickle(ts, typ, state, tzinfo)
 			}
 		}
-		tzinfo = Py_None
 	}
 
-	if PyArg_ParseTupleAndKeywords(ts, args, kw, "iii|iiiiO$i", datetime_kws,
-		&year, &month, &day, &hour, &minute,
-		&second, &usecond, &tzinfo, &fold) {
-		return new_datetime_ex2(ts, year, month, day,
-			hour, minute, second, usecond,
-			tzinfo, fold, typ)
+	return datetime_datetime(ts, typ, args, kw)
+}
+
+// datetime_datetime_parser is the parser of datetime.__new__'s arguments
+// that Argument Clinic generates (datetime.datetime.__new__).
+var datetime_datetime_parser = _PyArg_Parser{
+	keywords: []string{"year", "month", "day", "hour", "minute", "second", "microsecond", "tzinfo", "fold"},
+	fname:    "datetime",
+}
+
+/*[clinic input]
+@classmethod
+datetime.datetime.__new__
+
+    year: int
+    month: int
+    day: int
+    hour: int = 0
+    minute: int = 0
+    second: int = 0
+    microsecond: int = 0
+    tzinfo: object = None
+    *
+    fold: int = 0
+
+A combination of a date and a time.
+
+The year, month and day arguments are required. tzinfo may be None, or
+an instance of a tzinfo subclass. The remaining arguments may be ints.
+[clinic start generated code]*/
+
+// datetime_datetime is the parsing of datetime.__new__'s arguments that
+// Argument Clinic generates.
+func datetime_datetime(ts *ThreadState, typ *TypeObject, args *TupleObject, kw *DictObject) Value {
+	return_value := NULL
+	var argsbuf [9]Value
+	var year, month, day int
+	hour := 0
+	minute := 0
+	second := 0
+	microsecond := 0
+	tzinfo := Py_None
+	fold := 0
+
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kw, nil, &datetime_datetime_parser,
+		/*minpos*/ 3 /*maxpos*/, 8 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
+		goto exit
 	}
-	return NULL
+	year = PyLong_AsInt(ts, fastargs[0])
+	if year == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	month = PyLong_AsInt(ts, fastargs[1])
+	if month == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	day = PyLong_AsInt(ts, fastargs[2])
+	if day == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	fastargs = dt_args(fastargs, argsbuf[:])
+	if !fastargs[3].IsNULL() {
+		hour = PyLong_AsInt(ts, fastargs[3])
+		if hour == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[4].IsNULL() {
+		minute = PyLong_AsInt(ts, fastargs[4])
+		if minute == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[5].IsNULL() {
+		second = PyLong_AsInt(ts, fastargs[5])
+		if second == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[6].IsNULL() {
+		microsecond = PyLong_AsInt(ts, fastargs[6])
+		if microsecond == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	if !fastargs[7].IsNULL() {
+		tzinfo = fastargs[7]
+	}
+	if !fastargs[8].IsNULL() {
+		fold = PyLong_AsInt(ts, fastargs[8])
+		if fold == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	return_value = datetime_datetime_impl(ts, typ, year, month, day, hour, minute, second, microsecond, tzinfo, fold)
+
+exit:
+	return return_value
+}
+
+// datetime_datetime_impl is datetime.__new__'s implementation
+// (datetime_datetime_impl).
+func datetime_datetime_impl(ts *ThreadState, typ *TypeObject, year, month, day, hour, minute, second, microsecond int, tzinfo Value, fold int) Value {
+	return new_datetime_ex2(ts, year, month, day,
+		hour, minute, second, microsecond,
+		tzinfo, fold, typ)
 }
 
 /* TM_FUNC is the shared type of _PyTime_localtime() and
@@ -4324,7 +5057,7 @@ func datetime_best_possible(ts *ThreadState, cls Value, islocal bool, tzinfo Val
 	var secs time_t
 	var us int
 
-	if _PyTime_AsTimevalTime_t(ts, t, &secs, &us, _PyTime_ROUND_FLOOR) < 0 {
+	if _PyTime_AsTimevalTime_t(ts, t, &secs, &us, _PyTime_ROUND_HALF_EVEN) < 0 {
 		return NULL
 	}
 
@@ -4379,8 +5112,21 @@ func datetime_datetime_now_impl(ts *ThreadState, typ Value, tz Value) Value {
 	return self
 }
 
+/*[clinic input]
+@classmethod
+datetime.datetime.utcnow
+
+Return a new datetime representing UTC day and time.
+[clinic start generated code]*/
+
+const datetime_datetime_utcnow__doc__ = "utcnow($type, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return a new datetime representing UTC day and time."
+
 /* Return best possible UTC time -- this isn't constrained by the
- * precision of a timestamp.
+ * precision of a timestamp. datetime.datetime.utcnow's implementation
+ * (datetime_datetime_utcnow_impl).
  */
 func datetime_utcnow(ts *ThreadState, cls Value) Value {
 	if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
@@ -4392,22 +5138,68 @@ func datetime_utcnow(ts *ThreadState, cls Value) Value {
 	return datetime_best_possible(ts, cls, false, Py_None)
 }
 
-var datetime_fromtimestamp_keywords = []string{"timestamp", "tz"}
+/*[clinic input]
+@classmethod
+datetime.datetime.fromtimestamp
 
-/* Return new local datetime from timestamp (Python timestamp -- a double). */
-func datetime_fromtimestamp(ts *ThreadState, cls Value, args *TupleObject, kw *DictObject) Value {
+    timestamp: object
+    tz: object = None
+
+Create a datetime from a POSIX timestamp.
+
+The timestamp is a number, e.g. created via time.time(), that is
+interpreted as local time.
+[clinic start generated code]*/
+
+const datetime_datetime_fromtimestamp__doc__ = "fromtimestamp($type, /, timestamp, tz=None)\n" +
+	"--\n" +
+	"\n" +
+	"Create a datetime from a POSIX timestamp.\n" +
+	"\n" +
+	"The timestamp is a number, e.g. created via time.time(), that is\n" +
+	"interpreted as local time."
+
+// datetime_datetime_fromtimestamp_parser is the parser of
+// datetime.fromtimestamp's arguments that Argument Clinic generates.
+var datetime_datetime_fromtimestamp_parser = _PyArg_Parser{
+	keywords: []string{"timestamp", "tz"},
+	fname:    "fromtimestamp",
+}
+
+// datetime_datetime_fromtimestamp is the parsing of
+// datetime.fromtimestamp's arguments that Argument Clinic generates.
+func datetime_datetime_fromtimestamp(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [2]Value
 	var timestamp Value
 	tzinfo := Py_None
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "O|O:fromtimestamp",
-		datetime_fromtimestamp_keywords, &timestamp, &tzinfo) {
-		return NULL
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_datetime_fromtimestamp_parser,
+		/*minpos*/ 1 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
 	}
+	timestamp = args[0]
+	args = dt_args(args, argsbuf[:])
+	if !args[1].IsNULL() {
+		tzinfo = args[1]
+	}
+	return_value = datetime_datetime_fromtimestamp_impl(ts, typ, timestamp, tzinfo)
+
+exit:
+	return return_value
+}
+
+// datetime_datetime_fromtimestamp_impl is datetime.fromtimestamp's
+// implementation.  It returns a new local datetime from a timestamp (a
+// Python timestamp -- a double).
+func datetime_datetime_fromtimestamp_impl(ts *ThreadState, typ, timestamp, tzinfo Value) Value {
 	if check_tzinfo_subclass(ts, tzinfo) < 0 {
 		return NULL
 	}
 
-	self := datetime_from_timestamp(ts, cls, Is(tzinfo, Py_None), timestamp, tzinfo)
+	self := datetime_from_timestamp(ts, typ, Is(tzinfo, Py_None), timestamp, tzinfo)
 	if !self.IsNULL() && !Is(tzinfo, Py_None) {
 		/* Convert UTC to tzinfo's zone. */
 		return dt_method(ts, tzinfo, "fromutc", self)
@@ -4415,68 +5207,171 @@ func datetime_fromtimestamp(ts *ThreadState, cls Value, args *TupleObject, kw *D
 	return self
 }
 
-/* Return new UTC datetime from timestamp (Python timestamp -- a double). */
-func datetime_utcfromtimestamp(ts *ThreadState, cls Value, args *TupleObject) Value {
+/*[clinic input]
+@classmethod
+datetime.datetime.utcfromtimestamp
+
+    timestamp: object
+    /
+
+Create a naive UTC datetime from a POSIX timestamp.
+[clinic start generated code]*/
+
+const datetime_datetime_utcfromtimestamp__doc__ = "utcfromtimestamp($type, timestamp, /)\n" +
+	"--\n" +
+	"\n" +
+	"Create a naive UTC datetime from a POSIX timestamp."
+
+// datetime_datetime_utcfromtimestamp_impl is
+// datetime.utcfromtimestamp's implementation.  It returns a new UTC
+// datetime from a timestamp (a Python timestamp -- a double).
+func datetime_datetime_utcfromtimestamp_impl(ts *ThreadState, typ, timestamp Value) Value {
 	if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
 		"datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal "+
 			"in a future version. Use timezone-aware objects to represent "+
 			"datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).", 1) != 0 {
 		return NULL
 	}
-	var timestamp Value
-
-	if PyArg_ParseTuple(ts, args, "O:utcfromtimestamp", &timestamp) {
-		return datetime_from_timestamp(ts, cls, false, timestamp, Py_None)
-	}
-	return NULL
+	return datetime_from_timestamp(ts, typ, false, timestamp, Py_None)
 }
 
-/* Return new datetime from _strptime.strptime_datetime_datetime(). */
-func datetime_strptime(ts *ThreadState, cls Value, args *TupleObject) Value {
+/*[clinic input]
+@permit_long_summary
+@classmethod
+datetime.datetime.strptime
+
+    string: unicode
+    format: unicode
+    /
+
+Parse string according to the given date and time format (like time.strptime()).
+
+For a list of supported format codes, see the documentation:
+    https://docs.python.org/3/library/datetime.html#format-codes
+[clinic start generated code]*/
+
+const datetime_datetime_strptime__doc__ = "strptime($type, string, format, /)\n" +
+	"--\n" +
+	"\n" +
+	"Parse string according to the given date and time format (like time.strptime()).\n" +
+	"\n" +
+	"For a list of supported format codes, see the documentation:\n" +
+	"    https://docs.python.org/3/library/datetime.html#format-codes"
+
+// datetime_datetime_strptime is the parsing of datetime.strptime's
+// arguments that Argument Clinic generates.
+func datetime_datetime_strptime(ts *ThreadState, typ Value, args []Value) Value {
+	return_value := NULL
 	var str, format Value
 
-	if !PyArg_ParseTuple(ts, args, "UU:strptime", &str, &format) {
-		return NULL
+	if !_PyArg_CheckPositional(ts, "strptime", len(args), 2, 2) {
+		goto exit
 	}
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "strptime", "argument 1", "str", args[0])
+		goto exit
+	}
+	str = args[0]
+	if !PyUnicode_Check(args[1]) {
+		_PyArg_BadArgument(ts, "strptime", "argument 2", "str", args[1])
+		goto exit
+	}
+	format = args[1]
+	return_value = datetime_datetime_strptime_impl(ts, typ, str, format)
 
+exit:
+	return return_value
+}
+
+// datetime_datetime_strptime_impl is datetime.strptime's implementation.
+// It returns a new datetime from _strptime.strptime_datetime_datetime().
+func datetime_datetime_strptime_impl(ts *ThreadState, typ, str, format Value) Value {
 	module := PyImport_Import(ts, PyUnicode_InternFromString(ts, "_strptime").value())
 	if module.IsNULL() {
 		return NULL
 	}
 	return PyObject_CallMethodObjArgs(ts, module,
 		PyUnicode_InternFromString(ts, "_strptime_datetime_datetime").value(),
-		cls, str, format)
+		typ, str, format)
 }
 
-var datetime_combine_keywords = []string{"date", "time", "tzinfo"}
+/*[clinic input]
+@classmethod
+datetime.datetime.combine
 
-/* Return new datetime from date/datetime and time arguments. */
-func datetime_combine(ts *ThreadState, cls Value, args *TupleObject, kw *DictObject) Value {
+    date: object(subclass_of="&PyDateTime_DateType")
+    time: object(subclass_of="&PyDateTime_TimeType")
+    tzinfo: object = NULL
+
+Construct a datetime from a given date and a given time.
+[clinic start generated code]*/
+
+const datetime_datetime_combine__doc__ = "combine($type, /, date, time, tzinfo=<unrepresentable>)\n" +
+	"--\n" +
+	"\n" +
+	"Construct a datetime from a given date and a given time."
+
+// datetime_datetime_combine_parser is the parser of datetime.combine's
+// arguments that Argument Clinic generates.
+var datetime_datetime_combine_parser = _PyArg_Parser{
+	keywords: []string{"date", "time", "tzinfo"},
+	fname:    "combine",
+}
+
+// datetime_datetime_combine is the parsing of datetime.combine's
+// arguments that Argument Clinic generates.
+func datetime_datetime_combine(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [3]Value
 	var date, time Value
-	var tzinfo Value
+	tzinfo := NULL
 
-	if PyArg_ParseTupleAndKeywords(ts, args, kw, "O!O!|O:combine", datetime_combine_keywords,
-		&PyDateTime_DateType, &date,
-		&PyDateTime_TimeType, &time, &tzinfo) {
-		if tzinfo.IsNULL() {
-			if HASTZINFO(time) {
-				tzinfo = PyTime_CAST(time).tzinfo
-			} else {
-				tzinfo = Py_None
-			}
-		}
-		return new_datetime_subclass_fold_ex(ts, GET_YEAR(date),
-			GET_MONTH(date),
-			GET_DAY(date),
-			TIME_GET_HOUR(time),
-			TIME_GET_MINUTE(time),
-			TIME_GET_SECOND(time),
-			TIME_GET_MICROSECOND(time),
-			tzinfo,
-			TIME_GET_FOLD(time),
-			cls)
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_datetime_combine_parser,
+		/*minpos*/ 2 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
 	}
-	return NULL
+	if !PyObject_TypeCheck(args[0], &PyDateTime_DateType) {
+		_PyArg_BadArgument(ts, "combine", "argument 'date'", PyDateTime_DateType.TpName, args[0])
+		goto exit
+	}
+	date = args[0]
+	if !PyObject_TypeCheck(args[1], &PyDateTime_TimeType) {
+		_PyArg_BadArgument(ts, "combine", "argument 'time'", PyDateTime_TimeType.TpName, args[1])
+		goto exit
+	}
+	time = args[1]
+	args = dt_args(args, argsbuf[:])
+	if !args[2].IsNULL() {
+		tzinfo = args[2]
+	}
+	return_value = datetime_datetime_combine_impl(ts, typ, date, time, tzinfo)
+
+exit:
+	return return_value
+}
+
+// datetime_datetime_combine_impl is datetime.combine's implementation.
+// It returns a new datetime from date/datetime and time arguments.
+func datetime_datetime_combine_impl(ts *ThreadState, typ, date, time, tzinfo Value) Value {
+	if tzinfo.IsNULL() {
+		if HASTZINFO(time) {
+			tzinfo = PyTime_CAST(time).tzinfo
+		} else {
+			tzinfo = Py_None
+		}
+	}
+	return new_datetime_subclass_fold_ex(ts, GET_YEAR(date),
+		GET_MONTH(date),
+		GET_DAY(date),
+		TIME_GET_HOUR(time),
+		TIME_GET_MINUTE(time),
+		TIME_GET_SECOND(time),
+		TIME_GET_MICROSECOND(time),
+		tzinfo,
+		TIME_GET_FOLD(time),
+		typ)
 }
 
 // _sanitize_isoformat_str returns the UTF-8 of dtstr, with a surrogate
@@ -4626,10 +5521,24 @@ func _find_isoformat_datetime_separator(dtstr string, length int) int {
 	return 8
 }
 
+/*[clinic input]
+@classmethod
+datetime.datetime.fromisoformat
+
+    string: unicode
+    /
+
+Construct a date from a string in ISO 8601 format.
+[clinic start generated code]*/
+
+const datetime_datetime_fromisoformat__doc__ = "fromisoformat($type, string, /)\n" +
+	"--\n" +
+	"\n" +
+	"Construct a date from a string in ISO 8601 format."
+
 func datetime_fromisoformat(ts *ThreadState, cls, dtstr Value) Value {
 	if !PyUnicode_Check(dtstr) {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"fromisoformat: argument must be str")
+		_PyArg_BadArgument(ts, "fromisoformat", "argument", "str", dtstr)
 		return NULL
 	}
 
@@ -4674,8 +5583,11 @@ func datetime_fromisoformat(ts *ThreadState, cls, dtstr Value) Value {
 			}
 
 			length -= p
-			rv = parse_isoformat_time(dt_ptr[min(p, len(dt_ptr)):], length, &hour, &minute, &second,
+			rv = parse_isoformat_time(ts, dt_ptr[min(p, len(dt_ptr)):], length, &hour, &minute, &second,
 				&microsecond, &tzoffset, &tzusec)
+			if rv == -6 {
+				return NULL
+			}
 		}
 		if rv < 0 {
 			goto invalid_string_error
@@ -4686,9 +5598,9 @@ func datetime_fromisoformat(ts *ThreadState, cls, dtstr Value) Value {
 			return NULL
 		}
 
-		if hour == 24 && month <= 12 {
+		if hour == 24 && (month >= 1 && month <= 12) {
 			d_in_month := days_in_month(year, month)
-			if day <= d_in_month {
+			if day >= 1 && day <= d_in_month {
 				if minute == 0 && second == 0 && microsecond == 0 {
 					// Calculate midnight of the next day
 					hour = 0
@@ -4889,11 +5801,106 @@ func datetime_str(ts *ThreadState, op Value) Value {
 	return dt_method(ts, op, "isoformat", PyUnicode_FromString(" "))
 }
 
-var datetime_isoformat_keywords = []string{"sep", "timespec"}
+/*[clinic input]
+datetime.datetime.isoformat
 
-func datetime_isoformat(ts *ThreadState, op Value, args *TupleObject, kw *DictObject) Value {
+    sep: unicode_char = 'T'
+    timespec: str(c_default="NULL") = "auto"
+
+Return the time formatted according to ISO.
+
+The full format looks like 'YYYY-MM-DD HH:MM:SS.mmmmmm'.
+By default, the fractional part is omitted if self.microsecond == 0.
+
+If self.tzinfo is not None, the UTC offset is also attached, giving
+a full format of 'YYYY-MM-DD HH:MM:SS.mmmmmm+HH:MM'.
+
+Optional argument sep specifies the separator between date and
+time, default 'T'.
+
+The optional argument timespec specifies the number of additional
+terms of the time to include. Valid options are 'auto', 'hours',
+'minutes', 'seconds', 'milliseconds' and 'microseconds'.
+[clinic start generated code]*/
+
+const datetime_datetime_isoformat__doc__ = "isoformat($self, /, sep='T', timespec='auto')\n" +
+	"--\n" +
+	"\n" +
+	"Return the time formatted according to ISO.\n" +
+	"\n" +
+	"The full format looks like 'YYYY-MM-DD HH:MM:SS.mmmmmm'.\n" +
+	"By default, the fractional part is omitted if self.microsecond == 0.\n" +
+	"\n" +
+	"If self.tzinfo is not None, the UTC offset is also attached, giving\n" +
+	"a full format of 'YYYY-MM-DD HH:MM:SS.mmmmmm+HH:MM'.\n" +
+	"\n" +
+	"Optional argument sep specifies the separator between date and\n" +
+	"time, default 'T'.\n" +
+	"\n" +
+	"The optional argument timespec specifies the number of additional\n" +
+	"terms of the time to include. Valid options are 'auto', 'hours',\n" +
+	"'minutes', 'seconds', 'milliseconds' and 'microseconds'."
+
+// datetime_datetime_isoformat_parser is the parser of
+// datetime.isoformat's arguments that Argument Clinic generates.
+var datetime_datetime_isoformat_parser = _PyArg_Parser{
+	keywords: []string{"sep", "timespec"},
+	fname:    "isoformat",
+}
+
+// datetime_datetime_isoformat is the parsing of datetime.isoformat's
+// arguments that Argument Clinic generates.
+func datetime_datetime_isoformat(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [2]Value
 	sep := int('T')
 	timespec := "auto" // orochi: C's NULL, which means "auto" too
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_datetime_isoformat_parser,
+		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
+	}
+	args = dt_args(args, argsbuf[:])
+	if !args[0].IsNULL() {
+		if !PyUnicode_Check(args[0]) {
+			_PyArg_BadArgument(ts, "isoformat", "argument 'sep'", "a unicode character", args[0])
+			goto exit
+		}
+		if PyUnicode_GET_LENGTH(asStr(args[0])) != 1 {
+			PyErr_Format(ts, PyExc_TypeError,
+				"isoformat(): argument 'sep' must be a unicode character, "+
+					"not a string of length %zd",
+				PyUnicode_GET_LENGTH(asStr(args[0])))
+			goto exit
+		}
+		sep = int(PyUnicode_READ_CHAR(asStr(args[0]), 0))
+	}
+	if !args[1].IsNULL() {
+		if !PyUnicode_Check(args[1]) {
+			_PyArg_BadArgument(ts, "isoformat", "argument 'timespec'", "str", args[1])
+			goto exit
+		}
+		var ok bool
+		timespec, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(args[1]))
+		if !ok {
+			goto exit
+		}
+		if strings.IndexByte(timespec, 0) != -1 {
+			PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+			goto exit
+		}
+	}
+	return_value = datetime_datetime_isoformat_impl(ts, op, sep, timespec)
+
+exit:
+	return return_value
+}
+
+// datetime_datetime_isoformat_impl is datetime.isoformat's
+// implementation.
+func datetime_datetime_isoformat_impl(ts *ThreadState, op Value, sep int, timespec string) Value {
 	self := PyDateTime_CAST(op)
 
 	var result Value
@@ -4906,10 +5913,6 @@ func datetime_isoformat(ts *ThreadState, op Value, args *TupleObject, kw *DictOb
 		{"microseconds", "%04d-%02d-%02d%c%02d:%02d:%02d.%06d"},
 	}
 	var given_spec int
-
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "|Cs:isoformat", datetime_isoformat_keywords, &sep, &timespec) {
-		return NULL
-	}
 
 	if timespec == "auto" {
 		if us == 0 {
@@ -5299,18 +6302,55 @@ func local_timezone_from_local(ts *ThreadState, local_dt Value) Value {
 	return local_timezone_from_timestamp(ts, timestamp)
 }
 
-var datetime_astimezone_keywords = []string{"tz"}
+/*[clinic input]
+datetime.datetime.astimezone
 
-func datetime_astimezone(ts *ThreadState, op Value, args *TupleObject, kw *DictObject) Value {
+    tz: object = None
+
+Convert to local time in new timezone tz.
+[clinic start generated code]*/
+
+const datetime_datetime_astimezone__doc__ = "astimezone($self, /, tz=None)\n" +
+	"--\n" +
+	"\n" +
+	"Convert to local time in new timezone tz."
+
+// datetime_datetime_astimezone_parser is the parser of
+// datetime.astimezone's argument that Argument Clinic generates.
+var datetime_datetime_astimezone_parser = _PyArg_Parser{
+	keywords: []string{"tz"},
+	fname:    "astimezone",
+}
+
+// datetime_datetime_astimezone is the parsing of datetime.astimezone's
+// argument that Argument Clinic generates.
+func datetime_datetime_astimezone(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [1]Value
+	tzinfo := Py_None
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &datetime_datetime_astimezone_parser,
+		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
+	}
+	args = dt_args(args, argsbuf[:])
+	if !args[0].IsNULL() {
+		tzinfo = args[0]
+	}
+	return_value = datetime_datetime_astimezone_impl(ts, op, tzinfo)
+
+exit:
+	return return_value
+}
+
+// datetime_datetime_astimezone_impl is datetime.astimezone's
+// implementation.
+func datetime_datetime_astimezone_impl(ts *ThreadState, op, tzinfo Value) Value {
 	self := PyDateTime_CAST(op)
 	var offset Value
 	var self_tzinfo Value
-	tzinfo := Py_None
-
-	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "|O:astimezone", datetime_astimezone_keywords,
-		&tzinfo) {
-		return NULL
-	}
 
 	if check_tzinfo_subclass(ts, tzinfo) == -1 {
 		return NULL
@@ -5567,17 +6607,51 @@ func datetime_getstate(self *PyDateTime_DateTime, proto int) Value {
 	return PyTuple_Pack(bs, self.tzinfo)
 }
 
-func datetime_reduce_ex(ts *ThreadState, op Value, args *TupleObject) Value {
-	var proto int
-	if !PyArg_ParseTuple(ts, args, "i:__reduce_ex__", &proto) {
-		return NULL
-	}
+/*[clinic input]
+datetime.datetime.__reduce_ex__
 
+    proto: int
+    /
+[clinic start generated code]*/
+
+const datetime_datetime___reduce_ex____doc__ = "__reduce_ex__($self, proto, /)\n" +
+	"--\n" +
+	"\n"
+
+// datetime_datetime___reduce_ex__ is the parsing of
+// datetime.__reduce_ex__'s argument that Argument Clinic generates.
+func datetime_datetime___reduce_ex__(ts *ThreadState, op, arg Value) Value {
+	return_value := NULL
+	var proto int
+
+	proto = PyLong_AsInt(ts, arg)
+	if proto == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = datetime_datetime___reduce_ex___impl(ts, op, proto)
+
+exit:
+	return return_value
+}
+
+// datetime_datetime___reduce_ex___impl is datetime.__reduce_ex__'s
+// implementation.
+func datetime_datetime___reduce_ex___impl(ts *ThreadState, op Value, proto int) Value {
 	self := PyDateTime_CAST(op)
 	return PyTuple_Pack(typeValue(Py_TYPE(op)), datetime_getstate(self, proto))
 }
 
-func datetime_reduce(ts *ThreadState, op Value) Value {
+/*[clinic input]
+datetime.datetime.__reduce__
+[clinic start generated code]*/
+
+const datetime_datetime___reduce____doc__ = "__reduce__($self, /)\n" +
+	"--\n" +
+	"\n"
+
+// datetime_datetime___reduce___impl is datetime.__reduce__'s
+// implementation.
+func datetime_datetime___reduce___impl(ts *ThreadState, op Value) Value {
 	self := PyDateTime_CAST(op)
 	return PyTuple_Pack(typeValue(Py_TYPE(op)), datetime_getstate(self, 2))
 }
@@ -5590,28 +6664,27 @@ var datetime_methods = []PyMethodDef{
 
 	{MlName: "utcnow", MlMeth: datetime_utcnow,
 		MlFlags: METH_NOARGS | METH_CLASS,
-		MlDoc:   "Return a new datetime representing UTC day and time."},
+		MlDoc:   datetime_datetime_utcnow__doc__},
 
-	{MlName: "fromtimestamp", MlMeth: datetime_fromtimestamp,
-		MlFlags: METH_VARARGS | METH_KEYWORDS | METH_CLASS,
-		MlDoc:   "timestamp[, tz] -> tz's local time from POSIX timestamp."},
+	{MlName: "fromtimestamp", MlMeth: methFastcallKw(datetime_datetime_fromtimestamp),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS | METH_CLASS,
+		MlDoc:   datetime_datetime_fromtimestamp__doc__},
 
-	{MlName: "utcfromtimestamp", MlMeth: datetime_utcfromtimestamp,
-		MlFlags: METH_VARARGS | METH_CLASS,
-		MlDoc:   "Construct a naive UTC datetime from a POSIX timestamp."},
+	{MlName: "utcfromtimestamp", MlMeth: methO(datetime_datetime_utcfromtimestamp_impl),
+		MlFlags: METH_O | METH_CLASS,
+		MlDoc:   datetime_datetime_utcfromtimestamp__doc__},
 
-	{MlName: "strptime", MlMeth: datetime_strptime,
-		MlFlags: METH_VARARGS | METH_CLASS,
-		MlDoc: "string, format -> new datetime parsed from a string " +
-			"(like time.strptime())."},
+	{MlName: "strptime", MlMeth: methFastcall(datetime_datetime_strptime),
+		MlFlags: METH_FASTCALL | METH_CLASS,
+		MlDoc:   datetime_datetime_strptime__doc__},
 
-	{MlName: "combine", MlMeth: datetime_combine,
-		MlFlags: METH_VARARGS | METH_KEYWORDS | METH_CLASS,
-		MlDoc:   "date, time -> datetime with same date and time fields"},
+	{MlName: "combine", MlMeth: methFastcallKw(datetime_datetime_combine),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS | METH_CLASS,
+		MlDoc:   datetime_datetime_combine__doc__},
 
 	{MlName: "fromisoformat", MlMeth: datetime_fromisoformat,
 		MlFlags: METH_O | METH_CLASS,
-		MlDoc:   "string -> datetime from a string in most ISO 8601 formats"},
+		MlDoc:   datetime_datetime_fromisoformat__doc__},
 
 	/* Instance methods: */
 
@@ -5636,15 +6709,8 @@ var datetime_methods = []PyMethodDef{
 	{MlName: "utctimetuple", MlMeth: datetime_utctimetuple, MlFlags: METH_NOARGS,
 		MlDoc: "Return UTC time tuple, compatible with time.localtime()."},
 
-	{MlName: "isoformat", MlMeth: datetime_isoformat, MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "[sep] -> string in ISO 8601 format, " +
-			"YYYY-MM-DDT[HH[:MM[:SS[.mmm[uuu]]]]][+HH:MM].\n" +
-			"sep is used to separate the year from the time, and " +
-			"defaults to 'T'.\n" +
-			"The optional argument timespec specifies the number " +
-			"of additional terms\nof the time to include. Valid " +
-			"options are 'auto', 'hours', 'minutes',\n'seconds', " +
-			"'milliseconds' and 'microseconds'.\n"},
+	{MlName: "isoformat", MlMeth: methFastcallKw(datetime_datetime_isoformat), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: datetime_datetime_isoformat__doc__},
 
 	{MlName: "utcoffset", MlMeth: datetime_utcoffset, MlFlags: METH_NOARGS,
 		MlDoc: "Return self.tzinfo.utcoffset(self)."},
@@ -5661,20 +6727,24 @@ var datetime_methods = []PyMethodDef{
 	{MlName: "__replace__", MlMeth: datetime_datetime_replace, MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: "__replace__($self, /, **changes)\n--\n\nThe same as replace()."},
 
-	{MlName: "astimezone", MlMeth: datetime_astimezone, MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "tz -> convert to local time in new timezone tz\n"},
+	{MlName: "astimezone", MlMeth: methFastcallKw(datetime_datetime_astimezone), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: datetime_datetime_astimezone__doc__},
 
-	{MlName: "__reduce_ex__", MlMeth: datetime_reduce_ex, MlFlags: METH_VARARGS,
-		MlDoc: "__reduce_ex__(proto) -> (cls, state)"},
+	{MlName: "__reduce_ex__", MlMeth: methO(datetime_datetime___reduce_ex__), MlFlags: METH_O,
+		MlDoc: datetime_datetime___reduce_ex____doc__},
 
-	{MlName: "__reduce__", MlMeth: datetime_reduce, MlFlags: METH_NOARGS,
-		MlDoc: "__reduce__() -> (cls, state)"},
+	{MlName: "__reduce__", MlMeth: methNoargs(datetime_datetime___reduce___impl), MlFlags: METH_NOARGS,
+		MlDoc: datetime_datetime___reduce____doc__},
 }
 
-const datetime_doc = "datetime(year, month, day[, hour[, minute[, second[, microsecond[,tzinfo]]]]])\n" +
+const datetime_doc = "datetime(year, month, day, hour=0, minute=0, second=0, microsecond=0,\n" +
+	"         tzinfo=None, *, fold=0)\n" +
+	"--\n" +
 	"\n" +
-	"The year, month and day arguments are required. tzinfo may be None, or an\n" +
-	"instance of a tzinfo subclass. The remaining arguments may be ints.\n"
+	"A combination of a date and a time.\n" +
+	"\n" +
+	"The year, month and day arguments are required. tzinfo may be None, or\n" +
+	"an instance of a tzinfo subclass. The remaining arguments may be ints."
 
 var datetime_as_number = PyNumberMethods{
 	NbAdd:      datetime_add,
@@ -5935,7 +7005,7 @@ func init() {
 		TpStr:           delta_str,
 		TpGetattro:      PyObject_GenericGetAttr,
 		TpFlags:         Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpDoc:           delta_doc,
+		TpDoc:           delta_new__doc__,
 		TpRichcompare:   delta_richcompare,
 		TpMethods:       delta_methods,
 		TpMembers:       delta_members,
@@ -5978,7 +7048,7 @@ func init() {
 		TpHash:        timezone_hash,
 		TpStr:         timezone_str,
 		TpFlags:       Py_TPFLAGS_DEFAULT,
-		TpDoc:         timezone_doc,
+		TpDoc:         timezone_new__doc__,
 		TpRichcompare: timezone_richcompare,
 		TpMethods:     timezone_methods,
 		TpBase:        &PyDateTime_TZInfoType,
@@ -6052,8 +7122,17 @@ func init() {
 	PyImport_AppendInittab("_datetime", PyInit__datetime)
 }
 
-// datetime_fromtimestamp_capi is C's datetime_fromtimestamp as the C API
-// takes it (a class, an args tuple and a kwargs dict).
+var datetime_fromtimestamp_capi_keywords = []string{"timestamp", "tz"}
+
+// datetime_fromtimestamp_capi is a wrapper for API compatibility with the
+// public C API (C's datetime_datetime_fromtimestamp_capi).
 func datetime_fromtimestamp_capi(ts *ThreadState, cls Value, args *TupleObject, kw *DictObject) Value {
-	return datetime_fromtimestamp(ts, cls, args, kw)
+	var timestamp Value
+	tzinfo := Py_None
+
+	if !PyArg_ParseTupleAndKeywords(ts, args, kw, "O|O:fromtimestamp",
+		datetime_fromtimestamp_capi_keywords, &timestamp, &tzinfo) {
+		return NULL
+	}
+	return datetime_datetime_fromtimestamp_impl(ts, cls, timestamp, tzinfo)
 }

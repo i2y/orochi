@@ -702,7 +702,9 @@ func TestInittab(t *testing.T) {
 	// exception is the platform's sysconfig data module: CPython generates
 	// it as a Python file while building, but orochi has no CPython build
 	// tree and deliberately builds the same module in (sysconfigdata_unix.go).
-	cpy := runCPython(t, "import sys, importlib.machinery, importlib.util\n"+
+	// The comparison is with CPython 3.15: orochi's table follows it, and
+	// 3.14 has no _math_integer.
+	cpy := runCPython315(t, "import sys, importlib.machinery, importlib.util\n"+
 		"for n in "+pyStrList(got)+":\n"+
 		"    spec = n not in sys.builtin_module_names and importlib.util.find_spec(n)\n"+
 		"    if spec is False or isinstance(spec and spec.loader, importlib.machinery.ExtensionFileLoader): print(n)")

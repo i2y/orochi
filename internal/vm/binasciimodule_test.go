@@ -16,13 +16,17 @@ class BadBool:
         raise ZeroDivisionError("bool")
 `
 
-// TestBinasciiModule compares the module, its functions (docstrings and
-// text signatures) and the exceptions Error and Incomplete.
+// TestBinasciiModule compares the module, its alphabet constants and
+// functions (docstrings and text signatures) and the exceptions Error and
+// Incomplete with CPython 3.15.
 func TestBinasciiModule(t *testing.T) {
-	checkStructProgram(t, binasciiPrelude+`print(sorted(n for n in dir(binascii) if not n.startswith('__')))
+	checkSameAsCPython315(t, binasciiPrelude+`print(sorted(n for n in dir(binascii) if not n.startswith('__')))
 print(binascii.__name__, repr(binascii.__doc__))
 for name in sorted(n for n in dir(binascii) if not n.startswith('_') and n not in ('Error', 'Incomplete')):
     f = getattr(binascii, name)
+    if type(f) is bytes:
+        print(name, type(f).__name__, repr(f))
+        continue
     print(name, type(f).__name__, f.__module__, f.__self__ is binascii, f.__qualname__)
     print(' ', repr(f.__doc__))
     print(' ', repr(f.__text_signature__))

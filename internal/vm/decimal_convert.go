@@ -137,7 +137,8 @@ func decimalCurrentContext(ts *ThreadState) Value {
 	}
 	if !context.IsNULL() {
 		if !PyDecContext_Check(context) {
-			PyErr_SetString(ts, PyExc_TypeError, "argument must be a context")
+			// current_context() of 3.15.
+			PyErr_Format(ts, PyExc_TypeError, "current decimal context must be a Context instance, got %T", context)
 			return NULL
 		}
 		return context

@@ -1,4 +1,4 @@
-// Translates Modules/_elementtree.c of CPython 3.14.6 with
+// Translates Modules/_elementtree.c of CPython 3.15.3 with
 // Modules/clinic/_elementtree.c.h: the built-in module _elementtree, the
 // accelerator of xml.etree.ElementTree (the Element type with its sequence
 // and mapping behaviour, its iterators, SubElement, TreeBuilder and
@@ -10,7 +10,7 @@
 //     are static types (registerStaticType), shared by all interpreters,
 //     with CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE),
 //     sizes and docstrings; see zlibmodule.go's header for what static
-//     types mean here. CPython 3.14 makes them heap types of the module
+//     types mean here. CPython makes them heap types of the module
 //     with PyType_FromModuleAndSpec. So Element_Type and the others are
 //     fixed, and Element_Check, Element_CheckExact and
 //     TreeBuilder_CheckExact take no module state, where C reaches it
@@ -1666,8 +1666,7 @@ func _elementtree_Element_remove_impl(ts *ThreadState, self *ElementObject, sube
 	}
 
 	if rc == 0 {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"Element.remove(x): element not found")
+		PyErr_Format(ts, PyExc_ValueError, "%R not in %R", subelement, self.value())
 		return NULL
 	}
 
@@ -3519,6 +3518,22 @@ func _check_xmlparser(ts *ThreadState, self *XMLParserObject) bool {
 	return true
 }
 
+/* Expat takes the length as an int, feed larger data in chunks. */
+const MAX_CHUNK_SIZE = 1 << 20
+
+// expat_parse_large feeds data to the parser in chunks of at most
+// MAX_CHUNK_SIZE bytes, the last one with final.
+func expat_parse_large(ts *ThreadState, st *elementtreestate, self *XMLParserObject, data []byte, final bool) Value {
+	for len(data) > MAX_CHUNK_SIZE {
+		res := expat_parse(ts, st, self, data[:MAX_CHUNK_SIZE], false)
+		if res.IsNULL() {
+			return NULL
+		}
+		data = data[MAX_CHUNK_SIZE:]
+	}
+	return expat_parse(ts, st, self, data, final)
+}
+
 func expat_parse(ts *ThreadState, st *elementtreestate, self *XMLParserObject, data []byte, final bool) Value {
 	ok := st.expat_capi.Parse(self.parser, data, final) == expat.XML_STATUS_OK
 
@@ -3648,25 +3663,16 @@ func _elementtree_XMLParser_feed_impl(ts *ThreadState, self *XMLParserObject, da
 		if !ok {
 			return NULL
 		}
-		if len(data_ptr) > math.MaxInt32 {
-			PyErr_SetString(ts, PyExc_OverflowError, "size does not fit in an int")
-			return NULL
-		}
 		/* Explicitly set UTF-8 encoding. Return code ignored. */
 		_ = st.expat_capi.SetEncoding(self.parser, expat.XMLString("utf-8"))
 
-		return expat_parse(ts, st, self, stringBytes(data_ptr), false)
+		return expat_parse_large(ts, st, self, stringBytes(data_ptr), false)
 	}
 	var view Py_buffer
 	if PyObject_GetBuffer(ts, data, &view, PyBUF_SIMPLE) < 0 {
 		return NULL
 	}
-	if view.Len > math.MaxInt32 {
-		PyBuffer_Release(ts, &view)
-		PyErr_SetString(ts, PyExc_OverflowError, "size does not fit in an int")
-		return NULL
-	}
-	res := expat_parse(ts, st, self, view.Buf[:view.Len], false)
+	res := expat_parse_large(ts, st, self, view.Buf[:view.Len], false)
 	PyBuffer_Release(ts, &view)
 	return res
 }
@@ -3703,6 +3709,7 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 
 	/* read from open file object */
 	st := self.state
+	first := true
 	for {
 
 		buffer = PyObject_CallOneArg(ts, reader, PyLong_FromLong(64*1024))
@@ -3717,6 +3724,11 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 			if PyUnicode_GET_LENGTH(asStr(buffer)) == 0 {
 				break
 			}
+			if first {
+				/* The text is already decoded, the encoding declared in the
+				   document does not apply to it.  Return code ignored. */
+				_ = st.expat_capi.SetEncoding(self.parser, expat.XMLString("utf-8"))
+			}
 			temp := PyUnicode_AsEncodedString(ts, buffer, cstr("utf-8"), cstr("surrogatepass"))
 			if temp.IsNULL() {
 				/* Propagate exception from PyUnicode_AsEncodedString */
@@ -3727,13 +3739,10 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 			break
 		}
 
-		if PyBytes_GET_SIZE(buffer) > math.MaxInt32 {
-			PyErr_SetString(ts, PyExc_OverflowError, "size does not fit in an int")
-			return NULL
-		}
-		res = expat_parse(ts,
+		res = expat_parse_large(ts,
 			st, self, stringBytes(PyBytes_AS_STRING(buffer)),
 			false)
+		first = false
 
 		if res.IsNULL() {
 			return NULL

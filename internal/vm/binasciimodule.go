@@ -1,4 +1,4 @@
-// Translates Modules/binascii.c of CPython 3.14.6 with
+// Translates Modules/binascii.c of CPython 3.15.3 with
 // Modules/clinic/binascii.c.h: the built-in module binascii, the
 // conversions between binary data and ASCII (uuencode, base64,
 // quoted-printable and hexadecimal) and the CRC-CCITT and CRC-32
@@ -99,8 +99,9 @@ import (
 
 // binascii_state is the state of the binascii module.
 type binascii_state struct {
-	Error      Value
-	Incomplete Value
+	Error               Value
+	Incomplete          Value
+	reverse_table_cache Value
 }
 
 // get_binascii_state returns the state of the binascii module module.
@@ -115,7 +116,7 @@ var table_a2b_base64 = [256]int8{
 	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 62, -1, -1, -1, 63,
-	52, 53, 54, 55, 56, 57, 58, 59, 60, 61, -1, -1, -1, 0, -1, -1, /* Note PAD->0 */
+	52, 53, 54, 55, 56, 57, 58, 59, 60, 61, -1, -1, -1, 64, -1, -1, /* PAD->64 detected by fast path */
 	-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
 	15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, -1, -1, -1, -1, -1,
 	-1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
@@ -407,237 +408,6 @@ func binascii_b2a_uu_impl(ts *ThreadState, module Value, data *Py_buffer, backti
 }
 
 /*[clinic input]
-binascii.a2b_base64
-
-    data: ascii_buffer
-    /
-    *
-    strict_mode: bool = False
-
-Decode a line of base64 data.
-
-  strict_mode
-    When set to True, bytes that are not part of the base64 standard are not allowed.
-    The same applies to excess data after padding (= / ==).
-[clinic start generated code]*/
-
-// binascii_a2b_base64_impl decodes a line of base64 data.
-func binascii_a2b_base64_impl(ts *ThreadState, module Value, data *Py_buffer, strict_mode int) Value {
-	ascii_data := data.Buf // const unsigned char *ascii_data
-	ascii_len := uint(data.Len)
-	var state *binascii_state
-
-	/* Allocate the buffer */
-	bin_len := int((ascii_len + 3) / 4 * 3) /* Upper bound, corrected later */
-	var writer _PyBytesWriter
-	_PyBytesWriter_Init(&writer)
-	bin_data := _PyBytesWriter_Alloc(ts, &writer, bin_len)
-	if bin_data < 0 {
-		return NULL
-	}
-	bin_data_start := bin_data
-	bin := _PyBytesWriter_AsString(&writer)
-
-	quad_pos := 0
-	var leftchar byte = 0
-	pads := 0
-	for i := uint(0); i < ascii_len; i++ {
-		this_ch := ascii_data[i]
-
-		/* Check for pad sequences and ignore
-		 ** the invalid ones.
-		 */
-		if this_ch == BASE64_PAD {
-			pads++
-			if quad_pos >= 2 && quad_pos+pads <= 4 {
-				continue
-			}
-			// See RFC 4648, section-3.3: "specifications MAY ignore the
-			// pad character, "=", treating it as non-alphabet data, if
-			// it is present before the end of the encoded data" and
-			// "the excess pad characters MAY also be ignored."
-			if strict_mode == 0 {
-				continue
-			}
-			if quad_pos == 1 {
-				/* Set an error below. */
-				break
-			}
-			state = get_binascii_state(ts, module)
-			if state != nil {
-				msg := "Excess padding not allowed"
-				if quad_pos == 0 && i == 0 {
-					msg = "Leading padding not allowed"
-				}
-				PyErr_SetString(ts, asType(state.Error), msg)
-			}
-			goto error_end
-		}
-
-		this_ch = byte(table_a2b_base64[this_ch])
-		if this_ch >= 64 {
-			// See RFC 4648, section-3.3.
-			if strict_mode != 0 {
-				state = get_binascii_state(ts, module)
-				if state != nil {
-					PyErr_SetString(ts, asType(state.Error), "Only base64 data is allowed")
-				}
-				goto error_end
-			}
-			continue
-		}
-
-		// Characters that are not '=', in the middle of the padding, are
-		// not allowed (except when they are). See RFC 4648, section-3.3.
-		if pads != 0 && strict_mode != 0 {
-			state = get_binascii_state(ts, module)
-			if state != nil {
-				msg := "Discontinuous padding not allowed"
-				if quad_pos+pads == 4 {
-					msg = "Excess data after padding"
-				}
-				PyErr_SetString(ts, asType(state.Error), msg)
-			}
-			goto error_end
-		}
-		pads = 0
-
-		switch quad_pos {
-		case 0:
-			quad_pos = 1
-			leftchar = this_ch
-		case 1:
-			quad_pos = 2
-			bin[bin_data] = (leftchar << 2) | (this_ch >> 4)
-			bin_data++
-			leftchar = this_ch & 0x0f
-		case 2:
-			quad_pos = 3
-			bin[bin_data] = (leftchar << 4) | (this_ch >> 2)
-			bin_data++
-			leftchar = this_ch & 0x03
-		case 3:
-			quad_pos = 0
-			bin[bin_data] = (leftchar << 6) | (this_ch)
-			bin_data++
-			leftchar = 0
-		}
-	}
-
-	if quad_pos == 1 {
-		/* There is exactly one extra valid, non-padding, base64 character.
-		 * * This is an invalid length, as there is no possible input that
-		 ** could encoded into such a base64 string.
-		 */
-		state = get_binascii_state(ts, module)
-		if state != nil {
-			PyErr_Format(ts, asType(state.Error),
-				"Invalid base64-encoded string: "+
-					"number of data characters (%zd) cannot be 1 more "+
-					"than a multiple of 4",
-				(bin_data-bin_data_start)/3*4+1)
-		}
-		goto error_end
-	}
-
-	if quad_pos != 0 && quad_pos+pads < 4 {
-		state = get_binascii_state(ts, module)
-		if state != nil {
-			PyErr_SetString(ts, asType(state.Error), "Incorrect padding")
-		}
-		goto error_end
-	}
-
-	return _PyBytesWriter_Finish(ts, &writer, bin_data)
-
-error_end:
-	_PyBytesWriter_Dealloc(&writer)
-	return NULL
-}
-
-/*[clinic input]
-binascii.b2a_base64
-
-    data: Py_buffer
-    /
-    *
-    newline: bool = True
-
-Base64-code line of data.
-[clinic start generated code]*/
-
-// binascii_b2a_base64_impl base64-codes a line of data.
-func binascii_b2a_base64_impl(ts *ThreadState, module Value, data *Py_buffer, newline int) Value {
-	var ascii_data int // unsigned char *ascii_data (a position in the writer's buffer)
-	var bin_data int   // const unsigned char *bin_data (a position in data.Buf)
-	leftbits := 0
-	var this_ch byte
-	var leftchar uint32 = 0
-	var bin_len, out_len int
-	var writer _PyBytesWriter
-	var state *binascii_state
-
-	bin_data = 0
-	bin_len = data.Len
-	_PyBytesWriter_Init(&writer)
-
-	if bin_len > BASE64_MAXBIN {
-		state = get_binascii_state(ts, module)
-		if state == nil {
-			return NULL
-		}
-		PyErr_SetString(ts, asType(state.Error), "Too much data for base64 line")
-		return NULL
-	}
-
-	/* We're lazy and allocate too much (fixed up later).
-	   "+2" leaves room for up to two pad characters.
-	   Note that 'b' gets encoded as 'Yg==\n' (1 in, 5 out). */
-	out_len = bin_len*2 + 2
-	if newline != 0 {
-		out_len++
-	}
-	ascii_data = _PyBytesWriter_Alloc(ts, &writer, out_len)
-	if ascii_data < 0 {
-		return NULL
-	}
-	ascii := _PyBytesWriter_AsString(&writer)
-
-	for ; bin_len > 0; bin_len, bin_data = bin_len-1, bin_data+1 {
-		/* Shift the data into our buffer */
-		leftchar = (leftchar << 8) | uint32(data.Buf[bin_data])
-		leftbits += 8
-
-		/* See if there are 6-bit groups ready */
-		for leftbits >= 6 {
-			this_ch = byte((leftchar >> (leftbits - 6)) & 0x3f)
-			leftbits -= 6
-			ascii[ascii_data] = table_b2a_base64[this_ch]
-			ascii_data++
-		}
-	}
-	if leftbits == 2 {
-		ascii[ascii_data] = table_b2a_base64[(leftchar&3)<<4]
-		ascii_data++
-		ascii[ascii_data] = BASE64_PAD
-		ascii_data++
-		ascii[ascii_data] = BASE64_PAD
-		ascii_data++
-	} else if leftbits == 4 {
-		ascii[ascii_data] = table_b2a_base64[(leftchar&0xf)<<2]
-		ascii_data++
-		ascii[ascii_data] = BASE64_PAD
-		ascii_data++
-	}
-	if newline != 0 {
-		ascii[ascii_data] = '\n' /* Append a courtesy newline */
-		ascii_data++
-	}
-
-	return _PyBytesWriter_Finish(ts, &writer, ascii_data)
-}
-
-/*[clinic input]
 binascii.crc_hqx
 
     data: Py_buffer
@@ -751,85 +521,6 @@ func binascii_hexlify_impl(ts *ThreadState, module Value, data *Py_buffer, sep V
 	bytes_per_sep int) Value {
 	return _Py_strhex_bytes_with_sep(ts, data.Buf[:data.Len],
 		sep, bytes_per_sep)
-}
-
-/*[clinic input]
-binascii.a2b_hex
-
-    hexstr: ascii_buffer
-    /
-
-Binary data of hexadecimal representation.
-
-hexstr must contain an even number of hex digits (upper or lower case).
-This function is also available as "unhexlify()".
-[clinic start generated code]*/
-
-// binascii_a2b_hex_impl is the binary data of the hexadecimal
-// representation hexstr.
-func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer) Value {
-	var argbuf []byte
-	var arglen int
-	var retval Value
-	var retbuf []byte
-	var i, j int
-	var state *binascii_state
-
-	argbuf = hexstr.Buf
-	arglen = hexstr.Len
-
-	/* XXX What should we do about strings with an odd length?  Should
-	 * we add an implicit leading zero, or a trailing zero?  For now,
-	 * raise an exception.
-	 */
-	if arglen%2 != 0 {
-		state = get_binascii_state(ts, module)
-		if state == nil {
-			return NULL
-		}
-		PyErr_SetString(ts, asType(state.Error), "Odd-length string")
-		return NULL
-	}
-
-	retval = PyBytes_FromStringAndSizeNULL(ts, (arglen / 2))
-	if retval.IsNULL() {
-		return NULL
-	}
-	retbuf = bytesData(retval)
-
-	for i, j = 0, 0; i < arglen; i += 2 {
-		top := uint(_PyLong_DigitValue[argbuf[i]])
-		bot := uint(_PyLong_DigitValue[argbuf[i+1]])
-		if top >= 16 || bot >= 16 {
-			state = get_binascii_state(ts, module)
-			if state == nil {
-				return NULL
-			}
-			PyErr_SetString(ts, asType(state.Error),
-				"Non-hexadecimal digit found")
-			goto finally
-		}
-		retbuf[j] = byte((top << 4) + bot)
-		j++
-	}
-	return retval
-
-finally:
-	return NULL
-}
-
-/*[clinic input]
-binascii.unhexlify = binascii.a2b_hex
-
-Binary data of hexadecimal representation.
-
-hexstr must contain an even number of hex digits (upper or lower case).
-[clinic start generated code]*/
-
-// binascii_unhexlify_impl is the binary data of the hexadecimal
-// representation hexstr.
-func binascii_unhexlify_impl(ts *ThreadState, module Value, hexstr *Py_buffer) Value {
-	return binascii_a2b_hex_impl(ts, module, hexstr)
 }
 
 const MAXLINESIZE = 76
@@ -1147,6 +838,12 @@ var binascii_module_methods = []PyMethodDef{
 	BINASCII_B2A_UU_METHODDEF,
 	BINASCII_A2B_BASE64_METHODDEF,
 	BINASCII_B2A_BASE64_METHODDEF,
+	BINASCII_B2A_ASCII85_METHODDEF,
+	BINASCII_A2B_ASCII85_METHODDEF,
+	BINASCII_A2B_BASE85_METHODDEF,
+	BINASCII_B2A_BASE85_METHODDEF,
+	BINASCII_A2B_BASE32_METHODDEF,
+	BINASCII_B2A_BASE32_METHODDEF,
 	BINASCII_A2B_HEX_METHODDEF,
 	BINASCII_B2A_HEX_METHODDEF,
 	BINASCII_HEXLIFY_METHODDEF,
@@ -1178,6 +875,32 @@ func binascii_exec(ts *ThreadState, module Value) int {
 
 	state.Incomplete = PyErr_NewException(ts, "binascii.Incomplete", NULL, nil)
 	if PyModule_AddObjectRef(ts, module, "Incomplete", state.Incomplete) < 0 {
+		return -1
+	}
+
+	alphabets := []struct {
+		name  string
+		value string
+	}{
+		{"BASE64_ALPHABET", table_b2a_base64},
+		{"URLSAFE_BASE64_ALPHABET", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"},
+		{"CRYPT_ALPHABET", "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"},
+		{"UU_ALPHABET", " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"},
+		{"BINHEX_ALPHABET", "!\"#$%&'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ[`abcdefhijklmpqr"},
+		{"BASE85_ALPHABET", table_b2a_base85},
+		{"ASCII85_ALPHABET", table_b2a_base85_a85},
+		{"Z85_ALPHABET", "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"},
+		{"BASE32_ALPHABET", table_b2a_base32},
+		{"BASE32HEX_ALPHABET", "0123456789ABCDEFGHIJKLMNOPQRSTUV"},
+	}
+	for _, alphabet := range alphabets {
+		if PyModule_Add(ts, module, alphabet.name, PyBytes_FromString(alphabet.value)) < 0 {
+			return -1
+		}
+	}
+
+	state.reverse_table_cache = PyDict_New()
+	if state.reverse_table_cache.IsNULL() {
 		return -1
 	}
 
@@ -1268,98 +991,6 @@ exit:
 	return return_value
 }
 
-const binascii_a2b_base64__doc__ = "a2b_base64($module, data, /, *, strict_mode=False)\n" +
-	"--\n" +
-	"\n" +
-	"Decode a line of base64 data.\n" +
-	"\n" +
-	"  strict_mode\n" +
-	"    When set to True, bytes that are not part of the base64 standard are not allowed.\n" +
-	"    The same applies to excess data after padding (= / ==)."
-
-var binascii_a2b_base64_parser = _PyArg_Parser{keywords: []string{"", "strict_mode"}, fname: "a2b_base64"}
-
-// binascii_a2b_base64 is the parsing of binascii.a2b_base64's arguments
-// that Argument Clinic generates.
-func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
-	return_value := NULL
-	nargs := builtinNargs(args, kwnames)
-	var argsbuf [2]Value
-	noptargs := len(args) - 1 // nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1
-	var data Py_buffer        // {NULL, NULL}
-	strict_mode := 0
-
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base64_parser,
-		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
-		goto exit
-	}
-	if ascii_buffer_converter(ts, args[0], &data) == 0 {
-		goto exit
-	}
-	if noptargs == 0 {
-		goto skip_optional_kwonly
-	}
-	strict_mode = PyObject_IsTrue(ts, args[1])
-	if strict_mode < 0 {
-		goto exit
-	}
-skip_optional_kwonly:
-	return_value = binascii_a2b_base64_impl(ts, module, &data, strict_mode)
-
-exit:
-	/* Cleanup for data */
-	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
-	}
-
-	return return_value
-}
-
-const binascii_b2a_base64__doc__ = "b2a_base64($module, data, /, *, newline=True)\n" +
-	"--\n" +
-	"\n" +
-	"Base64-code line of data."
-
-var binascii_b2a_base64_parser = _PyArg_Parser{keywords: []string{"", "newline"}, fname: "b2a_base64"}
-
-// binascii_b2a_base64 is the parsing of binascii.b2a_base64's arguments
-// that Argument Clinic generates.
-func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
-	return_value := NULL
-	nargs := builtinNargs(args, kwnames)
-	var argsbuf [2]Value
-	noptargs := len(args) - 1 // nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1
-	var data Py_buffer        // {NULL, NULL}
-	newline := 1
-
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base64_parser,
-		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
-		goto exit
-	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
-		goto exit
-	}
-	if noptargs == 0 {
-		goto skip_optional_kwonly
-	}
-	newline = PyObject_IsTrue(ts, args[1])
-	if newline < 0 {
-		goto exit
-	}
-skip_optional_kwonly:
-	return_value = binascii_b2a_base64_impl(ts, module, &data, newline)
-
-exit:
-	/* Cleanup for data */
-	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
-	}
-
-	return return_value
-}
-
 const binascii_crc_hqx__doc__ = "crc_hqx($module, data, crc, /)\n" +
 	"--\n" +
 	"\n" +
@@ -1379,9 +1010,22 @@ func binascii_crc_hqx(ts *ThreadState, module Value, args []Value) Value {
 	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	crc = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if crc == ^uint32(0) /* (unsigned int)-1 */ && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		var buf [4]byte // sizeof(unsigned int)
+		_bytes := PyLong_AsNativeBytes(ts, args[1], buf[:],
+			Py_ASNATIVEBYTES_NATIVE_ENDIAN|
+				Py_ASNATIVEBYTES_ALLOW_INDEX|
+				Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+		if _bytes < 0 {
+			goto exit
+		}
+		crc = uint32(nativeUint(buf[:]))
+		if _bytes > len(buf) {
+			if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+				"integer value out of range", 1) < 0 {
+				goto exit
+			}
+		}
 	}
 	return_value = binascii_crc_hqx_impl(ts, module, &data, crc)
 
@@ -1417,9 +1061,22 @@ func binascii_crc32(ts *ThreadState, module Value, args []Value) Value {
 	if nargs < 2 {
 		goto skip_optional
 	}
-	crc = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if crc == ^uint32(0) /* (unsigned int)-1 */ && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		var buf [4]byte // sizeof(unsigned int)
+		_bytes := PyLong_AsNativeBytes(ts, args[1], buf[:],
+			Py_ASNATIVEBYTES_NATIVE_ENDIAN|
+				Py_ASNATIVEBYTES_ALLOW_INDEX|
+				Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+		if _bytes < 0 {
+			goto exit
+		}
+		crc = uint32(nativeUint(buf[:]))
+		if _bytes > len(buf) {
+			if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+				"integer value out of range", 1) < 0 {
+				goto exit
+			}
+		}
 	}
 skip_optional:
 	_return_value = binascii_crc32_impl(ts, module, &data, crc)
@@ -1490,9 +1147,16 @@ func binascii_b2a_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 			goto skip_optional_pos
 		}
 	}
-	bytes_per_sep = PyLong_AsInt(ts, args[2])
-	if bytes_per_sep == -1 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[2])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		bytes_per_sep = ival
 	}
 skip_optional_pos:
 	return_value = binascii_b2a_hex_impl(ts, module, &data, sep, bytes_per_sep)
@@ -1551,9 +1215,16 @@ func binascii_hexlify(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 			goto skip_optional_pos
 		}
 	}
-	bytes_per_sep = PyLong_AsInt(ts, args[2])
-	if bytes_per_sep == -1 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[2])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		bytes_per_sep = ival
 	}
 skip_optional_pos:
 	return_value = binascii_hexlify_impl(ts, module, &data, sep, bytes_per_sep)
@@ -1562,61 +1233,6 @@ exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
-	}
-
-	return return_value
-}
-
-const binascii_a2b_hex__doc__ = "a2b_hex($module, hexstr, /)\n" +
-	"--\n" +
-	"\n" +
-	"Binary data of hexadecimal representation.\n" +
-	"\n" +
-	"hexstr must contain an even number of hex digits (upper or lower case).\n" +
-	"This function is also available as \"unhexlify()\"."
-
-// binascii_a2b_hex is binascii.a2b_hex(hexstr) as Argument Clinic
-// generates it.
-func binascii_a2b_hex(ts *ThreadState, module Value, arg Value) Value {
-	return_value := NULL
-	var hexstr Py_buffer // {NULL, NULL}
-
-	if ascii_buffer_converter(ts, arg, &hexstr) == 0 {
-		goto exit
-	}
-	return_value = binascii_a2b_hex_impl(ts, module, &hexstr)
-
-exit:
-	/* Cleanup for hexstr */
-	if !hexstr.Obj.IsNULL() {
-		PyBuffer_Release(ts, &hexstr)
-	}
-
-	return return_value
-}
-
-const binascii_unhexlify__doc__ = "unhexlify($module, hexstr, /)\n" +
-	"--\n" +
-	"\n" +
-	"Binary data of hexadecimal representation.\n" +
-	"\n" +
-	"hexstr must contain an even number of hex digits (upper or lower case)."
-
-// binascii_unhexlify is binascii.unhexlify(hexstr) as Argument Clinic
-// generates it.
-func binascii_unhexlify(ts *ThreadState, module Value, arg Value) Value {
-	return_value := NULL
-	var hexstr Py_buffer // {NULL, NULL}
-
-	if ascii_buffer_converter(ts, arg, &hexstr) == 0 {
-		goto exit
-	}
-	return_value = binascii_unhexlify_impl(ts, module, &hexstr)
-
-exit:
-	/* Cleanup for hexstr */
-	if !hexstr.Obj.IsNULL() {
-		PyBuffer_Release(ts, &hexstr)
 	}
 
 	return return_value
@@ -1745,6 +1361,18 @@ var (
 		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_a2b_base64__doc__}
 	BINASCII_B2A_BASE64_METHODDEF = PyMethodDef{MlName: "b2a_base64", MlMeth: methFastcallKw(binascii_b2a_base64),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_b2a_base64__doc__}
+	BINASCII_B2A_ASCII85_METHODDEF = PyMethodDef{MlName: "b2a_ascii85", MlMeth: methFastcallKw(binascii_b2a_ascii85),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_b2a_ascii85__doc__}
+	BINASCII_A2B_ASCII85_METHODDEF = PyMethodDef{MlName: "a2b_ascii85", MlMeth: methFastcallKw(binascii_a2b_ascii85),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_a2b_ascii85__doc__}
+	BINASCII_A2B_BASE85_METHODDEF = PyMethodDef{MlName: "a2b_base85", MlMeth: methFastcallKw(binascii_a2b_base85),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_a2b_base85__doc__}
+	BINASCII_B2A_BASE85_METHODDEF = PyMethodDef{MlName: "b2a_base85", MlMeth: methFastcallKw(binascii_b2a_base85),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_b2a_base85__doc__}
+	BINASCII_A2B_BASE32_METHODDEF = PyMethodDef{MlName: "a2b_base32", MlMeth: methFastcallKw(binascii_a2b_base32),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_a2b_base32__doc__}
+	BINASCII_B2A_BASE32_METHODDEF = PyMethodDef{MlName: "b2a_base32", MlMeth: methFastcallKw(binascii_b2a_base32),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_b2a_base32__doc__}
 	BINASCII_CRC_HQX_METHODDEF = PyMethodDef{MlName: "crc_hqx", MlMeth: methFastcall(binascii_crc_hqx),
 		MlFlags: METH_FASTCALL, MlDoc: binascii_crc_hqx__doc__}
 	BINASCII_CRC32_METHODDEF = PyMethodDef{MlName: "crc32", MlMeth: methFastcall(binascii_crc32),
@@ -1753,10 +1381,10 @@ var (
 		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_b2a_hex__doc__}
 	BINASCII_HEXLIFY_METHODDEF = PyMethodDef{MlName: "hexlify", MlMeth: methFastcallKw(binascii_hexlify),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_hexlify__doc__}
-	BINASCII_A2B_HEX_METHODDEF = PyMethodDef{MlName: "a2b_hex", MlMeth: methO(binascii_a2b_hex),
-		MlFlags: METH_O, MlDoc: binascii_a2b_hex__doc__}
-	BINASCII_UNHEXLIFY_METHODDEF = PyMethodDef{MlName: "unhexlify", MlMeth: methO(binascii_unhexlify),
-		MlFlags: METH_O, MlDoc: binascii_unhexlify__doc__}
+	BINASCII_A2B_HEX_METHODDEF = PyMethodDef{MlName: "a2b_hex", MlMeth: methFastcallKw(binascii_a2b_hex),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_a2b_hex__doc__}
+	BINASCII_UNHEXLIFY_METHODDEF = PyMethodDef{MlName: "unhexlify", MlMeth: methFastcallKw(binascii_unhexlify),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_unhexlify__doc__}
 	BINASCII_A2B_QP_METHODDEF = PyMethodDef{MlName: "a2b_qp", MlMeth: methFastcallKw(binascii_a2b_qp),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: binascii_a2b_qp__doc__}
 	BINASCII_B2A_QP_METHODDEF = PyMethodDef{MlName: "b2a_qp", MlMeth: methFastcallKw(binascii_b2a_qp),

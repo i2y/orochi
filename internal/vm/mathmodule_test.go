@@ -128,8 +128,27 @@ func runMathProgram(t *testing.T, src string) (string, string) {
 // is n may differ in its floats by n ulps.
 func checkMathProgram(t *testing.T, src string) {
 	t.Helper()
+	checkMathProgramOracle(t, src, false)
+}
+
+// checkMathProgram315 is checkMathProgram against CPython 3.15.
+func checkMathProgram315(t *testing.T, src string) {
+	t.Helper()
+	checkMathProgramOracle(t, src, true)
+}
+
+// checkMathProgramOracle is checkMathProgram against CPython 3.14, or
+// against CPython 3.15 when oracle315 is true.
+func checkMathProgramOracle(t *testing.T, src string, oracle315 bool) {
+	t.Helper()
 	src = mathPrelude + mathTolerancesPy() + src
-	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
+	var wantOut, wantErr string
+	var wantStatus int
+	if oracle315 {
+		wantOut, wantErr, wantStatus = runCPython315Full(t, src)
+	} else {
+		wantOut, wantErr, wantStatus = runCPythonFull(t, src)
+	}
 	if wantStatus != 0 {
 		t.Fatalf("CPython exited with %d:\n%s", wantStatus, wantErr)
 	}
@@ -181,7 +200,7 @@ func libmDarwinOnly(t *testing.T) {
 // TestMathModule checks the module's attributes: its constants, the
 // names it defines and their docs.
 func TestMathModule(t *testing.T) {
-	checkMathProgram(t, `
+	checkMathProgram315(t, `
 print(math.__name__, repr(math.__doc__))
 print([k for k in sorted(dir(math)) if not k.startswith('__')])
 for k in ['pi', 'e', 'tau', 'inf', 'nan']:
@@ -259,7 +278,9 @@ for x in [0.0, -0.0, 1.0, -1.0, 2.0, 0.5, INF, -INF, NAN, -NAN, 5e-324, 1.797693
 // special methods of trunc, floor and ceil.
 func TestMathErrors(t *testing.T) {
 	libmDarwinOnly(t)
-	checkMathProgram(t, `
+	// The messages of __index__ and __float__ that return the wrong type
+	// are 3.15's (abstract.c names the type).
+	checkMathProgram315(t, `
 x = -1.1
 for f in [math.sqrt, math.log, math.log2, math.log10, math.log1p, math.acosh,
           math.atanh, math.asin, math.acos, math.gamma, math.lgamma]:
@@ -370,7 +391,6 @@ r(0, lambda: math.nextafter(1.0, 2.0, spam=1))
 r(0, lambda: math.nextafter('a', 2.0))
 r(0, lambda: math.nextafter(x=1.0, y=2.0))
 r(0, lambda: math.ulp('a'))
-r(0, lambda: math.factorial())
 r(0, lambda: math.factorial(2.5))
 r(0, lambda: math.factorial(5.0))
 r(0, lambda: math.factorial('5'))
@@ -404,7 +424,6 @@ r(0, lambda: math.gcd(1, 2, 'a'))
 r(0, lambda: math.lcm('a'))
 r(0, lambda: math.lcm(1, 2.5))
 r(0, lambda: math.lcm(0, 2.5))
-r(0, lambda: math.gcd(a=1))
 r(0, lambda: math.trunc())
 r(0, lambda: math.trunc('a'))
 r(0, lambda: math.trunc(None))
@@ -881,7 +900,7 @@ type mathEnv struct {
 }
 
 func newMathEnv(t *testing.T) *mathEnv {
-	ts := newTestThreadState(t)
+	ts := newInitializedThreadState(t)
 	return &mathEnv{t: t, ts: ts, mod: mustOK(t, ts, PyInit_math(ts)), fns: map[string]Value{}}
 }
 

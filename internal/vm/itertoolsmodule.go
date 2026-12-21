@@ -1,11 +1,11 @@
 // Translates Modules/itertoolsmodule.c and Modules/clinic/itertoolsmodule.c.h
-// of CPython 3.14.6: the itertools module.
+// of CPython 3.15.3: the itertools module.
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags (without
 //     Py_TPFLAGS_HEAPTYPE) and docstrings, and their sizes for __basicsize__
-//     and __sizeof__. CPython 3.14 makes them heap types per module object
+//     and __sizeof__. CPython makes them heap types per module object
 //     with PyType_FromModuleAndSpec, which orochi does not have yet. So
 //     their __flags__ lack Py_TPFLAGS_HEAPTYPE (and have the flags that
 //     PyType_Ready gives static types), __module__ is not in their
@@ -1179,6 +1179,11 @@ func itertools_tee(ts *ThreadState, module Value, args []Value) Value {
 			goto exit
 		}
 		n = ival
+		if n < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"n cannot be negative")
+			goto exit
+		}
 	}
 skip_optional:
 	return_value = itertools_tee_impl(ts, module, iterable, n)
@@ -1190,7 +1195,7 @@ exit:
 /*[clinic input]
 itertools.tee
     iterable: object
-    n: Py_ssize_t = 2
+    n: Py_ssize_t(allow_negative=False) = 2
     /
 Returns a tuple of n independent iterators.
 [clinic start generated code]*/
@@ -1200,10 +1205,6 @@ func itertools_tee_impl(ts *ThreadState, module, iterable Value, n int) Value {
 	var it, to Value
 	var result *TupleObject
 
-	if n < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "n must be >= 0")
-		return NULL
-	}
 	// orochi: PyTuple_New with C's MemoryError (see itertools_PyTuple_New).
 	result = itertools_PyTuple_New(ts, n)
 	if result == nil {
@@ -2294,6 +2295,11 @@ func itertools_combinations(ts *ThreadState, type_ *TypeObject, args *TupleObjec
 			goto exit
 		}
 		r = ival
+		if r < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"r cannot be negative")
+			goto exit
+		}
 	}
 	return_value = itertools_combinations_impl(ts, type_, iterable, r)
 
@@ -2305,7 +2311,7 @@ exit:
 @classmethod
 itertools.combinations.__new__
     iterable: object
-    r: Py_ssize_t
+    r: Py_ssize_t(allow_negative=False)
 Return successive r-length combinations of elements in the iterable.
 
 combinations(range(4), 3) --> (0,1,2), (0,1,3), (0,2,3), (1,2,3)
@@ -2324,10 +2330,6 @@ func itertools_combinations_impl(ts *ThreadState, type_ *TypeObject, iterable Va
 		goto error
 	}
 	n = PyTuple_GET_SIZE(asTuple(pool))
-	if r < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "r must be non-negative")
-		goto error
-	}
 
 	indices = itertools_PyMem_New(r)
 	if indices == nil {
@@ -2544,6 +2546,11 @@ func itertools_combinations_with_replacement(ts *ThreadState, type_ *TypeObject,
 			goto exit
 		}
 		r = ival
+		if r < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"r cannot be negative")
+			goto exit
+		}
 	}
 	return_value = itertools_combinations_with_replacement_impl(ts, type_, iterable, r)
 
@@ -2555,7 +2562,7 @@ exit:
 @classmethod
 itertools.combinations_with_replacement.__new__
     iterable: object
-    r: Py_ssize_t
+    r: Py_ssize_t(allow_negative=False)
 Return successive r-length combinations of elements in the iterable allowing individual elements to have successive repeats.
 
 combinations_with_replacement('ABC', 2) --> ('A','A'), ('A','B'), ('A','C'), ('B','B'), ('B','C'), ('C','C')
@@ -2575,10 +2582,6 @@ func itertools_combinations_with_replacement_impl(ts *ThreadState, type_ *TypeOb
 		goto error
 	}
 	n = PyTuple_GET_SIZE(asTuple(pool))
-	if r < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "r must be non-negative")
-		goto error
-	}
 
 	indices = itertools_PyMem_New(r)
 	if indices == nil {

@@ -1,4 +1,4 @@
-// Translates Python/pystrhex.c of CPython 3.14.6: the hexadecimal
+// Translates Python/pystrhex.c of CPython 3.15.3: the hexadecimal
 // formatting of bytes (bytes.hex, bytearray.hex, memoryview.hex, binascii
 // and hashlib), with the declarations of Include/internal/pycore_strhex.h.
 //

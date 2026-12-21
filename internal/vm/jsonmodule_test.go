@@ -94,13 +94,14 @@ class Decoder:
     # json.decoder.JSONDecoder, the context of _json.make_scanner.
     def __init__(self, *, object_hook=None, parse_float=None,
             parse_int=None, parse_constant=None, strict=True,
-            object_pairs_hook=None):
+            object_pairs_hook=None, array_hook=None):
         self.object_hook = object_hook
         self.parse_float = parse_float or float
         self.parse_int = parse_int or int
         self.parse_constant = parse_constant or _CONSTANTS.__getitem__
         self.strict = strict
         self.object_pairs_hook = object_pairs_hook
+        self.array_hook = array_hook
         self.memo = {}
         self.scan_once = _json.make_scanner(self)
 
@@ -271,7 +272,7 @@ func checkJsonProgramAs(t *testing.T, src string, command func(testing.TB, ...st
 // docstrings, members (read-only), the attributes make_scanner reads from
 // its context and their order, and the errors of their arguments.
 func TestJsonModule(t *testing.T) {
-	checkJsonProgram(t, `print(_json.__name__, ascii(_json.__doc__))
+	checkJsonProgram315(t, `print(_json.__name__, ascii(_json.__doc__))
 print(sorted(n for n in dir(_json) if not n.startswith('__')))
 for f in (_json.scanstring, _json.encode_basestring_ascii, _json.encode_basestring):
     print(f.__name__, f.__module__, type(f).__name__, f.__text_signature__)
@@ -281,8 +282,8 @@ for T in (S, E):
     print(T, T.__name__, T.__qualname__, T.__module__, ascii(T.__doc__),
           T.__text_signature__, T.__basicsize__, T.__itemsize__,
           T.__dictoffset__, T.__weakrefoffset__, T.__base__)
-for name in ('strict', 'object_hook', 'object_pairs_hook', 'parse_float',
-             'parse_int', 'parse_constant'):
+for name in ('strict', 'object_hook', 'object_pairs_hook', 'array_hook',
+             'parse_float', 'parse_int', 'parse_constant'):
     d = S.__dict__[name]
     print(' ', name, type(d).__name__, ascii(d.__doc__), d.__qualname__)
 for name in ('markers', 'default', 'encoder', 'indent', 'key_separator',
@@ -335,8 +336,8 @@ class Ctx:
             return []
         return name
 s = _json.make_scanner(Ctx())
-print(s.strict, s.object_hook, s.object_pairs_hook, s.parse_float,
-      s.parse_int, s.parse_constant)
+print(s.strict, s.object_hook, s.object_pairs_hook, s.array_hook,
+      s.parse_float, s.parse_int, s.parse_constant)
 s = _json.make_scanner(context=Ctx())
 show(_json.make_scanner)
 show(_json.make_scanner, 1)
@@ -350,12 +351,12 @@ class BadBool:
 class C:
     strict = BadBool()
 show(_json.make_scanner, C())
-for name in ('object_hook', 'object_pairs_hook', 'parse_float', 'parse_int',
-             'parse_constant'):
+for name in ('object_hook', 'object_pairs_hook', 'array_hook', 'parse_float',
+             'parse_int', 'parse_constant'):
     class C:
         strict = True
-    for n in ('object_hook', 'object_pairs_hook', 'parse_float', 'parse_int',
-              'parse_constant'):
+    for n in ('object_hook', 'object_pairs_hook', 'array_hook', 'parse_float',
+              'parse_int', 'parse_constant'):
         if n == name:
             break
         setattr(C, n, None)
@@ -374,7 +375,7 @@ except ImportError:
 // characters with strict and without, the errors and their positions,
 // the arguments, every character width and big strings.
 func TestJsonScanstring(t *testing.T) {
-	checkJsonProgram(t, `scanstring = _json.scanstring
+	checkJsonProgram315(t, `scanstring = _json.scanstring
 
 # Lib/test/test_json/test_scanstring.py: test_scanstring
 for args in [
@@ -909,6 +910,7 @@ for v in (True, False):
     class Ctx:
         strict = Strict(v)
         object_hook = object_pairs_hook = None
+        array_hook = None
         parse_float = float
         parse_int = int
         parse_constant = str
@@ -925,6 +927,7 @@ class I(int):
 class Ctx:
     strict = True
     object_hook = object_pairs_hook = None
+    array_hook = None
     parse_float = F
     parse_int = I
     parse_constant = float
@@ -1328,12 +1331,36 @@ show(dumps, {'b': 1, 'a': 2, '\xe9': 3, '\u20ac': 4, '\U0001f600': 5, 'A': 6}, s
 `)
 }
 
+// TestJsonScannerOfLibraryDecoder makes scanners of the standard library's
+// JSONDecoder and of a subclass: their array_hook is None, which 3.15's
+// JSONDecoder sets and scanner_new gives the 3.14 decoder that orochi
+// embeds until the library is switched.
+func TestJsonScannerOfLibraryDecoder(t *testing.T) {
+	checkSameAsCPython315(t, `
+import json, json.decoder, _json
+s = _json.make_scanner(json.decoder.JSONDecoder())
+print(type(s).__name__, s.array_hook, s.object_hook, s.object_pairs_hook, s.strict)
+class Sub(json.decoder.JSONDecoder):
+    pass
+print(_json.make_scanner(Sub(strict=False)).array_hook)
+print(json.loads('[1, [2, {"a": [3, null]}], []]'))
+print(json.loads('{"b": [1]}', object_pairs_hook=list))
+class D:
+    strict = True
+    object_hook = object_pairs_hook = parse_float = parse_int = parse_constant = None
+try:
+    _json.make_scanner(D())
+except AttributeError as e:
+    print(type(e).__name__, e)
+`)
+}
+
 // TestJsonEncodeMarkers checks the markers of circular references while
 // default runs and after errors, a dict subclass as the markers, lists
 // and tuples that are iterated (PySequence_Fast), and str subclasses as
 // keys, values and separators.
 func TestJsonEncodeMarkers(t *testing.T) {
-	checkJsonProgram(t, `def make(markers, default, **kw):
+	checkJsonProgram315(t, `def make(markers, default, **kw):
     return _json.make_encoder(markers, default, _json.encode_basestring_ascii,
                               kw.get('indent'), ':', ',', False, False, True)
 
@@ -1505,7 +1532,7 @@ show(dumps, {'a': 1}, separators=(',', IntStr(':')))
 // encode_basestring (test_encode_basestring_ascii) on strs of every
 // width, and which encoders make_encoder calls.
 func TestJsonEncodeBasestring(t *testing.T) {
-	checkJsonProgram(t, `# Lib/test/test_json/test_encode_basestring_ascii.py
+	checkJsonProgram315(t, `# Lib/test/test_json/test_encode_basestring_ascii.py
 CASES = [
     ('/\\"\ucafe\ubabe\uab98\ufcde\ubcda\uef4a\x08\x0c\n\r\t`+"`"+`1~!@#$%^&*()_+-=[]{}|;:\',./<>?', '"/\\\\\\"\\ucafe\\ubabe\\uab98\\ufcde\\ubcda\\uef4a\\b\\f\\n\\r\\t`+"`"+`1~!@#$%^&*()_+-=[]{}|;:\',./<>?"'),
     ('\u0123\u4567\u89ab\ucdef\uabcd\uef4a', '"\\u0123\\u4567\\u89ab\\ucdef\\uabcd\\uef4a"'),

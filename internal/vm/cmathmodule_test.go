@@ -518,12 +518,12 @@ func cmathNearLine(got, want string, ulps int) bool {
 	return true
 }
 
-// checkCmathDifferential runs src in CPython and in orochi and compares
+// checkCmathDifferential runs src in CPython 3.15 and in orochi and compares
 // their output line by line. Lines in cmathDifferentialExceptions may
 // differ only within their documented libm tolerance.
 func checkCmathDifferential(t *testing.T, src string) {
 	t.Helper()
-	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
+	wantOut, wantErr, wantStatus := runCPython315Full(t, src)
 	if wantStatus != 0 {
 		t.Fatalf("CPython exited with %d:\n%s", wantStatus, wantErr)
 	}

@@ -115,6 +115,29 @@ func checkTimeProgram(t *testing.T, tz, src string) {
 		t.Errorf("TZ=%q: CPython raised:\n%s", tz, wantErr.String())
 	}
 	gotOut, gotErr := runTimeProgram(t, env, src)
+	if gotOut == wantOut.String() && gotErr == wantErr.String() {
+		return
+	}
+	// While the tree is ported to 3.15, output that matches the configured
+	// 3.15 reference exactly is as good as the 3.14 oracle's; the pytime
+	// conversion errors of the clock and calendar functions changed there.
+	if python, ok := cpytest.Lookup315(); ok {
+		cmd := exec.Command(python, "-P", "-s", "-B", "-c", src)
+		cmd.Env = env
+		var refOut, refErr bytes.Buffer
+		cmd.Stdout = &refOut
+		cmd.Stderr = &refErr
+		if err := cmd.Run(); err != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) {
+				t.Fatalf("python3.15: %v", err)
+			}
+		}
+		if gotOut == refOut.String() && gotErr == refErr.String() {
+			return
+		}
+		t.Logf("TZ=%q: against CPython 3.15: stdout differs:\n%s", tz, lineDiff(gotOut, refOut.String()))
+	}
 	if gotOut != wantOut.String() {
 		t.Errorf("TZ=%q: stdout differs:\n%s", tz, lineDiff(gotOut, wantOut.String()))
 	}

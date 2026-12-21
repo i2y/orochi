@@ -47,6 +47,23 @@ func checkZlibProgram(t *testing.T, src string) {
 	}
 }
 
+// checkZlibProgram315 is checkZlibProgram against CPython 3.15.
+func checkZlibProgram315(t *testing.T, src string) {
+	t.Helper()
+	if zlibStartupImports() {
+		checkSameAsCPython315(t, src)
+		return
+	}
+	wantOut, wantErr, _ := runCPython315Full(t, src)
+	gotOut, gotErr := runZlibProgram(t, src)
+	if gotOut != wantOut {
+		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
+	}
+	if gotErr != wantErr {
+		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+	}
+}
+
 // runZlibProgram runs src in the __main__ module of a new interpreter
 // whose sys.modules has zlib and _thread (see checkZlibProgram), and
 // returns what it wrote to the standard output and error. A panic of the
@@ -156,7 +173,7 @@ INPUTS = [
 // TestZlibModule compares the module, its constants, its types and their
 // attributes, docstrings and text signatures.
 func TestZlibModule(t *testing.T) {
-	checkZlibProgram(t, zlibPrelude+`
+	checkZlibProgram315(t, zlibPrelude+`
 print(zlib.__name__, repr(zlib.__doc__), repr(zlib.__version__))
 # orochi: zlib is a built-in module here; CPython's is an extension
 # module, which has __file__.
@@ -321,7 +338,7 @@ for name, data in (('small', TEXT[:700] + RAND[:300]), ('text', TEXT)):
 // raw deflate and auto-detection), the initial buffer sizes, and truncated
 // and corrupt input, whose zlib.error messages are zlib's.
 func TestZlibDecompress(t *testing.T) {
-	checkZlibProgram(t, zlibPrelude+`
+	checkZlibProgram315(t, zlibPrelude+`
 data = INPUTS[6][1]
 for cw, dws in ((15, (0, 15, 14, 9, 8, 32, 40, 46, 47, 31, -15, 7, 16, 48, -8, -7, -16, 1, 100)),
                 (9, (9, 8, 15, 0, 32, 41, 47, -9, 25)),
@@ -418,7 +435,7 @@ except zlib.error as e:
 // the end (unused_data), flush with each length, and errors in the
 // middle of a stream.
 func TestZlibDecompressobj(t *testing.T) {
-	checkZlibProgram(t, zlibPrelude+`
+	checkZlibProgram315(t, zlibPrelude+`
 data = INPUTS[6][1]
 z = zlib.compress(data, 6)
 d = zlib.decompressobj()
@@ -798,7 +815,7 @@ show('new bad', lambda: zlib._ZlibDecompressor.__new__(int))
 // to 32 bits) on short and long input (over 5 KiB the GIL is released),
 // in pieces, and their argument errors.
 func TestZlibChecksums(t *testing.T) {
-	checkZlibProgram(t, zlibPrelude+`
+	checkZlibProgram315(t, zlibPrelude+`
 for f, default in ((zlib.adler32, 1), (zlib.crc32, 0)):
     name = f.__name__
     for data in (b'', b'a', b'abc', b'\xff' * 7, TEXT, RAND, bytes(5120), bytes(5121), RAND * 40,
@@ -833,7 +850,7 @@ for f, default in ((zlib.adler32, 1), (zlib.crc32, 0)):
 // methods (the clinic parsers): missing, extra and keyword arguments,
 // conversions, buffers, and the descriptors' checks of self.
 func TestZlibArguments(t *testing.T) {
-	checkZlibProgram(t, zlibPrelude+`
+	checkZlibProgram315(t, zlibPrelude+`
 show('compress()', lambda: zlib.compress())
 show('compress 4 args', lambda: zlib.compress(b'', 1, 2, 3))
 show('compress data=', lambda: zlib.compress(data=b''))

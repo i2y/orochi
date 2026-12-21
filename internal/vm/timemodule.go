@@ -1,5 +1,5 @@
 // The time module: a translation of Modules/timemodule.c and
-// Modules/clinic/timemodule.c.h of CPython 3.14.6. The parts that differ by
+// Modules/clinic/timemodule.c.h of CPython 3.15.3. The parts that differ by
 // platform are in timemodule_unix.go, timemodule_darwin.go,
 // timemodule_linux.go and timemodule_windows.go; the C library's local time
 // and strftime, which the module calls, are translated in timemodule_tz.go
@@ -610,7 +610,7 @@ error:
 	return NULL
 }
 
-const strftime_doc = "strftime(format[, tuple]) -> string\n" +
+const strftime_doc = "strftime(format[, time_tuple]) -> string\n" +
 	"\n" +
 	"Convert a time tuple to a string according to a format specification.\n" +
 	"See the library reference manual for formatting codes. When the time tuple\n" +
@@ -629,7 +629,7 @@ func time_strptime(ts *ThreadState, self Value, args *TupleObject) Value {
 	return result
 }
 
-const strptime_doc = "strptime(string, format) -> struct_time\n" +
+const strptime_doc = "strptime(string[, format]) -> struct_time\n" +
 	"\n" +
 	"Parse a string to a time tuple according to a format specification.\n" +
 	"See the library reference manual for formatting codes (same as\n" +
@@ -677,7 +677,7 @@ func time_asctime(ts *ThreadState, module Value, args *TupleObject) Value {
 	return _asctime(ts, &buf)
 }
 
-const asctime_doc = "asctime([tuple]) -> string\n" +
+const asctime_doc = "asctime([time_tuple]) -> string\n" +
 	"\n" +
 	"Convert a time tuple to a string, e.g. 'Sat Jun 06 16:26:11 1998'.\n" +
 	"When the time tuple is not present, current time as returned by localtime()\n" +
@@ -695,11 +695,11 @@ func time_ctime(ts *ThreadState, self Value, args *TupleObject) Value {
 	return _asctime(ts, &buf)
 }
 
-const ctime_doc = "ctime(seconds) -> string\n" +
+const ctime_doc = "ctime([seconds]) -> string\n" +
 	"\n" +
 	"Convert a time in seconds since the Epoch to a string in local time.\n" +
-	"This is equivalent to asctime(localtime(seconds)). When the time tuple is\n" +
-	"not present, current time as returned by localtime() is used."
+	"This is equivalent to asctime(localtime(seconds)). When 'seconds' is not\n" +
+	"passed in, convert the current time instead."
 
 // HAVE_MKTIME
 
@@ -730,7 +730,7 @@ func time_mktime(ts *ThreadState, module Value, tm_tuple Value) Value {
 	return PyFloat_FromDouble(float64(tt))
 }
 
-const mktime_doc = "mktime(tuple) -> floating-point number\n" +
+const mktime_doc = "mktime(time_tuple) -> floating-point number\n" +
 	"\n" +
 	"Convert a time tuple in local time to seconds since the Epoch.\n" +
 	"Note that mktime(gmtime(0)) will not generally return zero for most\n" +
