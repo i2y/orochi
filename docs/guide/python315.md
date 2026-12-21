@@ -79,7 +79,7 @@ MISSING
 
 ## Coming from Python 3.14
 
-- **Stay on 3.14 as long as you need.** The version of orochi in your `go.mod` picks the version of Python. The releases that follow 3.14 still get fixes for crashes, wrong results and security problems.
+- **You can stay on 3.14 for now.** The version of orochi in your `go.mod` picks the version of Python. The releases that follow 3.14 get fixes for crashes, wrong results and security problems until CPython 3.16 comes out, planned for October 2027.
 - **Look at what is gone.** Python 3.15 removes some functions that were deprecated for years. CPython lists them under [Removed](https://docs.python.org/3.15/whatsnew/3.15.html#removed), with advice for each under [Porting to Python 3.15](https://docs.python.org/3.15/whatsnew/3.15.html#porting-to-python-3-15). To find the uses in your code, run its tests on the 3.14 version with `-W error::DeprecationWarning`.
 - **Nothing to clean up.** Compiled files of the two versions have different names, so both can use the same directories.
 - **The Go API is the same.**
