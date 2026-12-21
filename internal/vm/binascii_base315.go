@@ -172,67 +172,44 @@ func (w *binasciiWriter) discard() {
  * Process complete groups without loop-carried dependencies.
  */
 
-// base64_encode_trio encodes 3 bytes into 4 base64 characters.
-func base64_encode_trio(in []byte, out []byte, table *[64]byte) {
-	_ = in[2]
-	_ = out[3]
-	combined := uint32(in[0])<<16 | uint32(in[1])<<8 | uint32(in[2])
-	out[0] = table[(combined>>18)&0x3f]
-	out[1] = table[(combined>>12)&0x3f]
-	out[2] = table[(combined>>6)&0x3f]
-	out[3] = table[combined&0x3f]
-}
-
 // base64_encode_fast encodes multiple complete 3-byte groups. It returns
 // the number of input bytes processed (always a multiple of 3).
+//
+// orochi: base64_encode_trio and base64_decode_quad, static inline functions
+// that Go does not inline, are written out in the loops.
 func base64_encode_fast(in []byte, out []byte, table *[64]byte) int {
-	n_trios := len(in) / 3
-	in_end := n_trios * 3
-
-	in_pos, out_pos := 0, 0
-	for in_pos < in_end {
-		base64_encode_trio(in[in_pos:], out[out_pos:], table)
-		in_pos += 3
-		out_pos += 4
+	n := len(in)
+	for len(in) >= 3 && len(out) >= 4 {
+		// base64_encode_trio encodes 3 bytes into 4 base64 characters.
+		trio, chars := (*[3]byte)(in), (*[4]byte)(out)
+		combined := uint32(trio[0])<<16 | uint32(trio[1])<<8 | uint32(trio[2])
+		chars[0] = table[(combined>>18)&0x3f]
+		chars[1] = table[(combined>>12)&0x3f]
+		chars[2] = table[(combined>>6)&0x3f]
+		chars[3] = table[combined&0x3f]
+		in, out = in[3:], out[4:]
 	}
-
-	return n_trios * 3
-}
-
-// base64_decode_quad decodes 4 base64 characters into 3 bytes. It returns
-// true on success, false if any character is invalid.
-func base64_decode_quad(in []byte, out []byte, table *[256]byte) bool {
-	_ = in[3]
-	_ = out[2]
-	v0 := table[in[0]]
-	v1 := table[in[1]]
-	v2 := table[in[2]]
-	v3 := table[in[3]]
-
-	if (v0|v1|v2|v3)&0xc0 != 0 {
-		return false
-	}
-
-	out[0] = (v0 << 2) | (v1 >> 4)
-	out[1] = (v1 << 4) | (v2 >> 2)
-	out[2] = (v2 << 6) | v3
-	return true
+	return n - len(in)
 }
 
 // base64_decode_fast decodes multiple complete 4-character groups (no
 // padding allowed). It returns the number of input characters processed.
 // It stops at the first invalid character, padding, or incomplete group.
 func base64_decode_fast(in []byte, out []byte, table *[256]byte) int {
-	n_quads := len(in) / 4
-	var i int
-
-	for i = 0; i < n_quads; i++ {
-		if !base64_decode_quad(in[i*4:], out[i*3:], table) {
+	n := len(in)
+	for len(in) >= 4 && len(out) >= 3 {
+		// base64_decode_quad decodes 4 base64 characters into 3 bytes.
+		quad, bytes := (*[4]byte)(in), (*[3]byte)(out)
+		v0, v1, v2, v3 := table[quad[0]], table[quad[1]], table[quad[2]], table[quad[3]]
+		if (v0|v1|v2|v3)&0xc0 != 0 {
 			break
 		}
+		bytes[0] = (v0 << 2) | (v1 >> 4)
+		bytes[1] = (v1 << 4) | (v2 >> 2)
+		bytes[2] = (v2 << 6) | v3
+		in, out = in[4:], out[3:]
 	}
-
-	return i * 4
+	return n - len(in)
 }
 
 // binascii_a2b_base64_impl decodes a line of base64 data.
@@ -1362,6 +1339,9 @@ func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ign
 	if ignorechars.Len == 0 {
 		ignorechars = nil
 	}
+	if ignorechars == nil && len(ascii)%2 == 0 && len(ascii) >= 4 {
+		return binascii_a2b_hex_pairs(ts, module, ascii)
+	}
 	var ignorecache ignorecache_t
 	var out binasciiWriter
 	if !out.init(ts, len(ascii)/2) {
@@ -1407,6 +1387,33 @@ func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ign
 	return out.finish(ts)
 }
 
+// binascii_a2b_hex_pairs is binascii_a2b_hex_impl for an even number of
+// characters, all of which must be digits. orochi: the length of the result
+// is known, so the digits go in pairs right into the bytes object, with no
+// writer.
+func binascii_a2b_hex_pairs(ts *ThreadState, module Value, ascii []byte) Value {
+	result := PyBytes_FromStringAndSizeNULL(ts, len(ascii)/2)
+	if result.IsNULL() {
+		return NULL
+	}
+	bin_data := bytesData(result)
+	for i := range bin_data {
+		if len(ascii) < 2 {
+			break
+		}
+		top, bot := _PyLong_DigitValue[ascii[0]], _PyLong_DigitValue[ascii[1]]
+		if top >= 16 || bot >= 16 {
+			if state := get_binascii_state(ts, module); state != nil {
+				PyErr_SetString(ts, asType(state.Error), "Non-hexadecimal digit found")
+			}
+			return NULL
+		}
+		bin_data[i] = top<<4 | bot
+		ascii = ascii[2:]
+	}
+	return result
+}
+
 // binascii_unhexlify_impl is the binary data of the hexadecimal
 // representation hexstr.
 func binascii_unhexlify_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ignorechars *Py_buffer) Value {
@@ -1414,6 +1421,12 @@ func binascii_unhexlify_impl(ts *ThreadState, module Value, hexstr *Py_buffer, i
 }
 
 /* Modules/clinic/binascii.c.h, in the form CPython 3.15.3 generates it. */
+
+// binasciiNoBuffer is the {NULL, NULL} of an optional buffer argument that
+// is not given; nothing writes to it. orochi: a Py_buffer that an object
+// fills is allocated on the heap, so only an argument that is given has one
+// of its own.
+var binasciiNoBuffer Py_buffer
 
 func binasciiNonNullBuffer(buf *Py_buffer) {
 	if buf.Buf == nil {
@@ -1453,7 +1466,7 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 	strict_mode := -1
 	padded := 1
 	alphabet := NULL
-	var ignorechars Py_buffer
+	ignorechars := &binasciiNoBuffer
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base64_parser,
@@ -1499,10 +1512,11 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	if !args[4].IsNULL() {
-		if PyObject_GetBuffer(ts, args[4], &ignorechars, PyBUF_SIMPLE) != 0 {
+		ignorechars = new(Py_buffer)
+		if PyObject_GetBuffer(ts, args[4], ignorechars, PyBUF_SIMPLE) != 0 {
 			goto exit
 		}
-		binasciiNonNullBuffer(&ignorechars)
+		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -1513,14 +1527,14 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_base64_impl(ts, module, &data, strict_mode, padded, alphabet, &ignorechars, canonical)
+	return_value = binascii_a2b_base64_impl(ts, module, &data, strict_mode, padded, alphabet, ignorechars, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, &ignorechars)
+		PyBuffer_Release(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1547,7 +1561,7 @@ func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 	padded := 1
 	var wrapcol uint
 	newline := 1
-	var alphabet Py_buffer
+	alphabet := &binasciiNoBuffer
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base64_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -1589,19 +1603,20 @@ func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 			goto skip_optional_kwonly
 		}
 	}
-	if PyObject_GetBuffer(ts, args[4], &alphabet, PyBUF_SIMPLE) != 0 {
+	alphabet = new(Py_buffer)
+	if PyObject_GetBuffer(ts, args[4], alphabet, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	binasciiNonNullBuffer(&alphabet)
+	binasciiNonNullBuffer(alphabet)
 skip_optional_kwonly:
-	return_value = binascii_b2a_base64_impl(ts, module, &data, padded, wrapcol, newline, &alphabet)
+	return_value = binascii_b2a_base64_impl(ts, module, &data, padded, wrapcol, newline, alphabet)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !alphabet.Obj.IsNULL() {
-		PyBuffer_Release(ts, &alphabet)
+		PyBuffer_Release(ts, alphabet)
 	}
 	return return_value
 }
@@ -1627,7 +1642,7 @@ func binascii_a2b_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	var argsbuf [2]Value
 	noptargs := len(args) - 1
 	var hexstr Py_buffer
-	var ignorechars Py_buffer
+	ignorechars := &binasciiNoBuffer
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_hex_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -1640,19 +1655,20 @@ func binascii_a2b_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	if PyObject_GetBuffer(ts, args[1], &ignorechars, PyBUF_SIMPLE) != 0 {
+	ignorechars = new(Py_buffer)
+	if PyObject_GetBuffer(ts, args[1], ignorechars, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	binasciiNonNullBuffer(&ignorechars)
+	binasciiNonNullBuffer(ignorechars)
 skip_optional_kwonly:
-	return_value = binascii_a2b_hex_impl(ts, module, &hexstr, &ignorechars)
+	return_value = binascii_a2b_hex_impl(ts, module, &hexstr, ignorechars)
 
 exit:
 	if !hexstr.Obj.IsNULL() {
 		PyBuffer_Release(ts, &hexstr)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, &ignorechars)
+		PyBuffer_Release(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1677,7 +1693,7 @@ func binascii_unhexlify(ts *ThreadState, module Value, args []Value, kwnames *Tu
 	var argsbuf [2]Value
 	noptargs := len(args) - 1
 	var hexstr Py_buffer
-	var ignorechars Py_buffer
+	ignorechars := &binasciiNoBuffer
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_unhexlify_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -1690,19 +1706,20 @@ func binascii_unhexlify(ts *ThreadState, module Value, args []Value, kwnames *Tu
 	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	if PyObject_GetBuffer(ts, args[1], &ignorechars, PyBUF_SIMPLE) != 0 {
+	ignorechars = new(Py_buffer)
+	if PyObject_GetBuffer(ts, args[1], ignorechars, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	binasciiNonNullBuffer(&ignorechars)
+	binasciiNonNullBuffer(ignorechars)
 skip_optional_kwonly:
-	return_value = binascii_unhexlify_impl(ts, module, &hexstr, &ignorechars)
+	return_value = binascii_unhexlify_impl(ts, module, &hexstr, ignorechars)
 
 exit:
 	if !hexstr.Obj.IsNULL() {
 		PyBuffer_Release(ts, &hexstr)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, &ignorechars)
+		PyBuffer_Release(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1735,7 +1752,7 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 	var data Py_buffer
 	foldspaces := 0
 	adobe := 0
-	var ignorechars Py_buffer
+	ignorechars := &binasciiNoBuffer
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_ascii85_parser,
@@ -1770,10 +1787,11 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 		}
 	}
 	if !args[3].IsNULL() {
-		if PyObject_GetBuffer(ts, args[3], &ignorechars, PyBUF_SIMPLE) != 0 {
+		ignorechars = new(Py_buffer)
+		if PyObject_GetBuffer(ts, args[3], ignorechars, PyBUF_SIMPLE) != 0 {
 			goto exit
 		}
-		binasciiNonNullBuffer(&ignorechars)
+		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -1784,14 +1802,14 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_ascii85_impl(ts, module, &data, foldspaces, adobe, &ignorechars, canonical)
+	return_value = binascii_a2b_ascii85_impl(ts, module, &data, foldspaces, adobe, ignorechars, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, &ignorechars)
+		PyBuffer_Release(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1902,7 +1920,7 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 	noptargs := len(args) - 1
 	var data Py_buffer
 	alphabet := NULL
-	var ignorechars Py_buffer
+	ignorechars := &binasciiNoBuffer
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base85_parser,
@@ -1928,10 +1946,11 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	if !args[2].IsNULL() {
-		if PyObject_GetBuffer(ts, args[2], &ignorechars, PyBUF_SIMPLE) != 0 {
+		ignorechars = new(Py_buffer)
+		if PyObject_GetBuffer(ts, args[2], ignorechars, PyBUF_SIMPLE) != 0 {
 			goto exit
 		}
-		binasciiNonNullBuffer(&ignorechars)
+		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -1942,14 +1961,14 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_base85_impl(ts, module, &data, alphabet, &ignorechars, canonical)
+	return_value = binascii_a2b_base85_impl(ts, module, &data, alphabet, ignorechars, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, &ignorechars)
+		PyBuffer_Release(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1975,7 +1994,7 @@ func binascii_b2a_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 	var data Py_buffer
 	pad := 0
 	var wrapcol uint
-	var alphabet Py_buffer
+	alphabet := &binasciiNoBuffer
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base85_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -2007,19 +2026,20 @@ func binascii_b2a_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 			goto skip_optional_kwonly
 		}
 	}
-	if PyObject_GetBuffer(ts, args[3], &alphabet, PyBUF_SIMPLE) != 0 {
+	alphabet = new(Py_buffer)
+	if PyObject_GetBuffer(ts, args[3], alphabet, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	binasciiNonNullBuffer(&alphabet)
+	binasciiNonNullBuffer(alphabet)
 skip_optional_kwonly:
-	return_value = binascii_b2a_base85_impl(ts, module, &data, pad, wrapcol, &alphabet)
+	return_value = binascii_b2a_base85_impl(ts, module, &data, pad, wrapcol, alphabet)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !alphabet.Obj.IsNULL() {
-		PyBuffer_Release(ts, &alphabet)
+		PyBuffer_Release(ts, alphabet)
 	}
 	return return_value
 }
@@ -2049,7 +2069,7 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 	var data Py_buffer
 	padded := 1
 	alphabet := NULL
-	var ignorechars Py_buffer
+	ignorechars := &binasciiNoBuffer
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base32_parser,
@@ -2085,10 +2105,11 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	if !args[3].IsNULL() {
-		if PyObject_GetBuffer(ts, args[3], &ignorechars, PyBUF_SIMPLE) != 0 {
+		ignorechars = new(Py_buffer)
+		if PyObject_GetBuffer(ts, args[3], ignorechars, PyBUF_SIMPLE) != 0 {
 			goto exit
 		}
-		binasciiNonNullBuffer(&ignorechars)
+		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -2099,14 +2120,14 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_base32_impl(ts, module, &data, padded, alphabet, &ignorechars, canonical)
+	return_value = binascii_a2b_base32_impl(ts, module, &data, padded, alphabet, ignorechars, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, &ignorechars)
+		PyBuffer_Release(ts, ignorechars)
 	}
 	return return_value
 }
@@ -2132,7 +2153,7 @@ func binascii_b2a_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 	var data Py_buffer
 	padded := 1
 	var wrapcol uint
-	var alphabet Py_buffer
+	alphabet := &binasciiNoBuffer
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base32_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -2164,19 +2185,20 @@ func binascii_b2a_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 			goto skip_optional_kwonly
 		}
 	}
-	if PyObject_GetBuffer(ts, args[3], &alphabet, PyBUF_SIMPLE) != 0 {
+	alphabet = new(Py_buffer)
+	if PyObject_GetBuffer(ts, args[3], alphabet, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	binasciiNonNullBuffer(&alphabet)
+	binasciiNonNullBuffer(alphabet)
 skip_optional_kwonly:
-	return_value = binascii_b2a_base32_impl(ts, module, &data, padded, wrapcol, &alphabet)
+	return_value = binascii_b2a_base32_impl(ts, module, &data, padded, wrapcol, alphabet)
 
 exit:
 	if !data.Obj.IsNULL() {
 		PyBuffer_Release(ts, &data)
 	}
 	if !alphabet.Obj.IsNULL() {
-		PyBuffer_Release(ts, &alphabet)
+		PyBuffer_Release(ts, alphabet)
 	}
 	return return_value
 }
