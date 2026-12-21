@@ -119,7 +119,7 @@ func runCompress(cctx *CCtx, q *cRequest) (res cResult) {
 				return res
 			}
 			hints = hints*31 + r
-			if o.end == E_continue && in.Pos == len(in.Src) || o.end != E_continue && r == 0 {
+			if r == 0 {
 				break
 			}
 		}
@@ -280,6 +280,38 @@ func compareCompress(t *testing.T, ref func(*cRequest) cResult, cctx *CCtx, q *c
 			t.Fatalf("%v: op %d gives %d bytes, want %d; the first difference is at %d", q, i, len(g), len(w), d)
 		}
 	}
+	checkRoundTrip(t, q, got)
+}
+
+// checkRoundTrip decompresses the output of a request.
+func checkRoundTrip(t *testing.T, q *cRequest, res cResult) {
+	t.Helper()
+	dctx := CreateDCtx()
+	defer dctx.Free()
+	var err error
+	switch q.dictMode {
+	case dictLoad, dictCDict:
+		err = dctx.LoadDictionary(q.dict)
+	case dictPrefix:
+		err = dctx.RefPrefix(q.dict)
+	}
+	var want, out []byte
+	for _, o := range q.ops {
+		want = append(want, o.src...)
+	}
+	in := InBuffer{Src: bytes.Join(res.out, nil)}
+	buf := make([]byte, 1<<17)
+	for err == nil {
+		ob := OutBuffer{Dst: buf}
+		_, err = dctx.DecompressStream(&ob, &in)
+		out = append(out, buf[:ob.Pos]...)
+		if in.Pos == len(in.Src) && ob.Pos < len(buf) {
+			break
+		}
+	}
+	if err != nil || !bytes.Equal(out, want) {
+		t.Fatalf("%v: decompressed to %d bytes, want %d: %v", q, len(out), len(want), err)
+	}
 }
 
 // testCorpora returns data of many kinds, by name; each has 200 KB at least.
@@ -343,11 +375,6 @@ var testCorpora = sync.OnceValue(func() map[string][]byte {
 
 var testCorpusNames = []string{"source", "words", "random", "zeros", "periodic", "few symbols", "records", "mixed"}
 
-// testLevels are the levels of the tests; the translated strategies.
-var testStrategies = []Strategy{fast, dfast}
-
-func strategyIsTested(s Strategy) bool { return s <= testStrategies[len(testStrategies)-1] }
-
 // Every level gives what C gives, for sizes on both sides of the limits of the
 // tables of levels.
 func TestCompressLevels(t *testing.T) {
@@ -356,9 +383,9 @@ func TestCompressLevels(t *testing.T) {
 	for _, name := range testCorpusNames {
 		data := testCorpora()[name]
 		for _, level := range []int{-131072, -1000, -20, -5, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22} {
-			for _, size := range []int{700, 9000, 100000, 280000} {
-				if size == 280000 && level > 19 || !strategyIsTested(getCParams(level, uint64(size), 0).strategy) {
-					continue
+			for _, size := range []int{700, 9000, 40000, 140000, 280000} {
+				if size > 100000 && level > 12 && name != "mixed" {
+					continue // it takes long
 				}
 				compareCompress(t, ref, cctx, &cRequest{
 					name:    name,
@@ -379,9 +406,6 @@ func TestCompressShort(t *testing.T) {
 		data := testCorpora()[name][5000:]
 		for size := 0; size <= 300; size++ {
 			level := []int{-7, 1, 3, 5, 6, 8, 13, 16, 17, 19}[size%10]
-			if !strategyIsTested(getCParams(level, uint64(max(1, size)), 0).strategy) {
-				continue
-			}
 			compareCompress(t, ref, cctx, &cRequest{
 				name:    name,
 				params:  [][2]int{{int(C_compressionLevel), level}},
@@ -394,7 +418,7 @@ func TestCompressShort(t *testing.T) {
 
 // randomRequest makes a request of random parameters, dictionary, pieces and
 // flushes, for sources of less than 1<<maxLog bytes.
-func randomRequest(r *rand.Rand, corpora map[string][]byte, names []string, strategies []Strategy, maxLog int) *cRequest {
+func randomRequest(r *rand.Rand, corpora map[string][]byte, names []string, maxLog int) *cRequest {
 	q := &cRequest{pledged: -1}
 	param := func(p CParameter, lo, hi int) {
 		q.params = append(q.params, [2]int{int(p), lo + r.Intn(hi-lo+1)})
@@ -413,7 +437,7 @@ func randomRequest(r *rand.Rand, corpora map[string][]byte, names []string, stra
 
 	q.level = r.Intn(30) - 7
 	param(C_compressionLevel, q.level, q.level)
-	q.params = append(q.params, [2]int{int(C_strategy), int(strategies[r.Intn(len(strategies))])})
+	param(C_strategy, int(fast), int(btultra2))
 	if r.Intn(2) == 0 {
 		param(C_windowLog, 10, 18)
 	} else {
@@ -429,15 +453,18 @@ func randomRequest(r *rand.Rand, corpora map[string][]byte, names []string, stra
 	maybe(C_checksumFlag, 0, 1)
 	maybe(C_contentSizeFlag, 0, 1)
 	maybe(C_dictIDFlag, 0, 1)
+	if r.Intn(4) == 0 {
+		param(C_enableLongDistanceMatching, 0, 1)
+		maybe(C_ldmHashLog, 6, 20)
+		maybe(C_ldmMinMatch, 4, 100)
+		maybe(C_ldmBucketSizeLog, 1, 8)
+		maybe(C_ldmHashRateLog, 0, 8)
+	}
 
 	if r.Intn(2) == 0 {
 		q.dictMode = 1 + r.Intn(3)
 		if q.dict = source(min(16, maxLog)); len(q.dict) < 8 {
 			q.dictMode, q.dict = dictNone, nil
-		}
-		for q.dictMode == dictCDict && !strategyIsTested(getCParams_internal(q.level, CONTENTSIZE_UNKNOWN, len(q.dict), cpm_createCDict).strategy) {
-			q.level--
-			q.params[0][1]--
 		}
 	}
 
@@ -478,8 +505,46 @@ func TestCompressRandom(t *testing.T) {
 	ref := startReference(t)
 	cctx := CreateCCtx()
 	for seed := range 300 {
-		q := randomRequest(rand.New(rand.NewSource(int64(seed))), testCorpora(), testCorpusNames, testStrategies, 17)
+		q := randomRequest(rand.New(rand.NewSource(int64(seed))), testCorpora(), testCorpusNames, 17)
 		q.name = fmt.Sprint("seed ", seed)
 		compareCompress(t, ref, cctx, q)
+	}
+}
+
+// The indices of positions are reduced before they go beyond 32 bits. The
+// result is the same with a low limit.
+func TestCompressIndexOverflow(t *testing.T) {
+	ref := startReference(t)
+	cctx := CreateCCtx()
+	defer func(limit uint32) { CURRENT_MAX = limit }(CURRENT_MAX)
+	CURRENT_MAX = 1 << 19
+	corrections := uint32(0)
+	for seed := range 18 {
+		r := rand.New(rand.NewSource(int64(seed)))
+		var src []byte
+		for len(src) < 2<<20 {
+			b := testCorpora()[testCorpusNames[r.Intn(len(testCorpusNames))]]
+			n := 1 + r.Intn(200000)
+			src = append(src, b[r.Intn(len(b)-n):][:n]...)
+		}
+		q := &cRequest{
+			name:    fmt.Sprint("seed ", seed),
+			params:  [][2]int{{int(C_strategy), 1 + seed%9}, {int(C_windowLog), 10 + r.Intn(8)}, {int(C_chainLog), 6 + r.Intn(11)}, {int(C_searchLog), 1 + r.Intn(5)}},
+			pledged: -1,
+		}
+		if seed%3 == 0 {
+			q.params = append(q.params, [2]int{int(C_enableLongDistanceMatching), 1})
+		}
+		for len(src) > 0 {
+			n := min(len(src), 1+r.Intn(1<<20))
+			q.ops = append(q.ops, cOp{src: src[:n], end: EndDirective(r.Intn(2))})
+			src = src[n:]
+		}
+		q.ops = append(q.ops, cOp{end: E_end})
+		compareCompress(t, ref, cctx, q)
+		corrections += cctx.blockState.matchState.window.nbOverflowCorrections
+	}
+	if corrections == 0 {
+		t.Error("no correction")
 	}
 }

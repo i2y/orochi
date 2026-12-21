@@ -26,6 +26,15 @@ const (
 	FRAMEHEADERSIZE_MAX  = 18
 	SKIPPABLEHEADERSIZE  = 8
 	windowSizeMinDecoder = 1 << WINDOWLOG_ABSOLUTEMIN
+
+	// WORKSPACETOOLARGE_FACTOR defines "workspace is too large" as this number of
+	// times larger than needed.
+	WORKSPACETOOLARGE_FACTOR = 3
+	// When workspace is continuously too large during at least this number of
+	// times, context's memory usage is considered wasteful, because it's sized to
+	// handle a worst case scenario which rarely happens. In which case, resize it
+	// down to free some memory.
+	WORKSPACETOOLARGE_MAXDURATION = 128
 )
 
 func startingInputLength(f format) int { // ZSTD_FRAMEHEADERSIZE_PREFIX

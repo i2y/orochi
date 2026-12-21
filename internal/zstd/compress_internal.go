@@ -300,11 +300,10 @@ type matchState struct {
 	nextToUpdate  uint32 // index from which to continue table update
 	hashLog3      uint32 // dispatch table for matches of len==3 : larger == faster, more memory
 
-	rowHashLog      uint32                      // For row-based matchfinder: Hashlog based on nb of rows in the hashTable.
-	tagTable        []uint8                     // For row-based matchFinder: A row-based table containing the hashes and head index.
-	hashCache       [ROW_HASH_CACHE_SIZE]uint32 // For row-based matchFinder: a cache of hashes to improve speed
-	hashSalt        uint64                      // For row-based matchFinder: salts the hash for reuse of tag table
-	hashSaltEntropy uint32                      // For row-based matchFinder: collects entropy for salt generation
+	rowHashLog      uint32  // For row-based matchfinder: Hashlog based on nb of rows in the hashTable.
+	tagTable        []uint8 // For row-based matchFinder: A row-based table containing the hashes and head index.
+	hashSalt        uint64  // For row-based matchFinder: salts the hash for reuse of tag table
+	hashSaltEntropy uint32  // For row-based matchFinder: collects entropy for salt generation
 
 	hashTable  []uint32
 	hashTable3 []uint32
@@ -646,11 +645,6 @@ func (ss *seqStore) storeSeqOnly(litLength int, offBase uint32, matchLength int)
 	}
 	seq.mlBase = uint16(mlBase)
 	ss.nbSeq = n + 1
-}
-
-// copy16 copies the 16 bytes at the index j of src to the index i of dst.
-func copy16(dst []byte, i int, src []byte, j int) {
-	*(*[16]byte)(dst[i:]) = *(*[16]byte)(src[j:])
 }
 
 // storeSeq stores a sequence whose literals are the litLength bytes at the

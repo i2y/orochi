@@ -3,12 +3,9 @@
 package zstd
 
 const (
-	ZSTDMT_NBWORKERS_MAX   = 256
-	ZSTDMT_JOBSIZE_MIN     = 512 * KB
-	ZSTDMT_JOBSIZE_MAX     = 1024 * MB
-	LAZY_DDSS_BUCKET_LOG   = 2
-	ROW_HASH_TAG_BITS      = 8
-	LDM_DEFAULT_WINDOW_LOG = WINDOWLOG_LIMIT_DEFAULT
+	ZSTDMT_NBWORKERS_MAX = 256
+	ZSTDMT_JOBSIZE_MIN   = 512 * KB
+	ZSTDMT_JOBSIZE_MAX   = 1024 * MB
 )
 
 func allocTables(n int) []uint32 { return make([]uint32, n) }
@@ -29,122 +26,3 @@ func (*mtCCtx) compressStream_generic(*OutBuffer, *InBuffer, EndDirective) (int,
 }
 
 func (*CCtx) compressBlock_targetCBlockSize([]byte, int, int, bool) (int, ErrorCode) { panic("super") }
-
-func ldm_adjustParameters(*ldmParams, *compressionParameters) {}
-func ldm_getMaxNbSeq(ldmParams, int) int                      { return 0 }
-func ldm_skipRawSeqStoreBytes(*rawSeqStore, int)              {}
-func ldm_skipSequences(*rawSeqStore, int, uint32)             {}
-func ldm_fillHashTable(*ldmState, int, int, *ldmParams)       { panic("ldm") }
-func ldm_generateSequences(*ldmState, *rawSeqStore, *ldmParams, int, int) ErrorCode {
-	panic("ldm")
-}
-func ldm_blockCompress(*rawSeqStore, *matchState, *seqStore, *[REP_NUM]uint32, paramSwitch, int, int) int {
-	panic("ldm")
-}
-
-func dedicatedDictSearch_lazy_loadDictionary(*matchState, int) { panic("lazy") }
-func row_update(*matchState, int)                              { panic("lazy") }
-func insertAndFindFirstIndex(*matchState, int)                 { panic("lazy") }
-func updateTree(*matchState, int, int)                         { panic("opt") }
-func compressBlock_btlazy2(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btlazy2")
-}
-func compressBlock_btlazy2_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btlazy2_dictMatchState")
-}
-func compressBlock_btlazy2_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btlazy2_extDict")
-}
-func compressBlock_btopt(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btopt")
-}
-func compressBlock_btopt_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btopt_dictMatchState")
-}
-func compressBlock_btopt_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btopt_extDict")
-}
-func compressBlock_btultra(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btultra")
-}
-func compressBlock_btultra_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btultra_dictMatchState")
-}
-func compressBlock_btultra_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btultra_extDict")
-}
-func compressBlock_btultra2(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_btultra2")
-}
-func compressBlock_greedy(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy")
-}
-func compressBlock_greedy_dedicatedDictSearch(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_dedicatedDictSearch")
-}
-func compressBlock_greedy_dedicatedDictSearch_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_dedicatedDictSearch_row")
-}
-func compressBlock_greedy_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_dictMatchState")
-}
-func compressBlock_greedy_dictMatchState_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_dictMatchState_row")
-}
-func compressBlock_greedy_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_extDict")
-}
-func compressBlock_greedy_extDict_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_extDict_row")
-}
-func compressBlock_greedy_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_greedy_row")
-}
-func compressBlock_lazy(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy")
-}
-func compressBlock_lazy_dedicatedDictSearch(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_dedicatedDictSearch")
-}
-func compressBlock_lazy_dedicatedDictSearch_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_dedicatedDictSearch_row")
-}
-func compressBlock_lazy_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_dictMatchState")
-}
-func compressBlock_lazy_dictMatchState_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_dictMatchState_row")
-}
-func compressBlock_lazy_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_extDict")
-}
-func compressBlock_lazy_extDict_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_extDict_row")
-}
-func compressBlock_lazy_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy_row")
-}
-func compressBlock_lazy2(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2")
-}
-func compressBlock_lazy2_dedicatedDictSearch(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_dedicatedDictSearch")
-}
-func compressBlock_lazy2_dedicatedDictSearch_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_dedicatedDictSearch_row")
-}
-func compressBlock_lazy2_dictMatchState(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_dictMatchState")
-}
-func compressBlock_lazy2_dictMatchState_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_dictMatchState_row")
-}
-func compressBlock_lazy2_extDict(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_extDict")
-}
-func compressBlock_lazy2_extDict_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_extDict_row")
-}
-func compressBlock_lazy2_row(*matchState, *seqStore, *[REP_NUM]uint32, int, int) int {
-	panic("compressBlock_lazy2_row")
-}

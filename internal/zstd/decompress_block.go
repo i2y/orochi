@@ -450,6 +450,11 @@ func (dctx *DCtx) decodeSeqHeaders(src []byte) (nbSeq, size int, code ErrorCode)
 	return nbSeq, ip, 0
 }
 
+// copy16 copies 16 bytes from src[i:] to dst[o:].
+func copy16(dst []byte, o int, src []byte, i int) {
+	*(*[16]byte)(dst[o:]) = *(*[16]byte)(src[i:])
+}
+
 // copyMatch copies length bytes to b[op:] from offset bytes before, byte by byte
 // as far as the result goes. It writes nothing after them.
 func copyMatch(b []byte, op, offset, length int) {

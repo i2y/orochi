@@ -79,17 +79,6 @@ type cwksp struct {
 	oversizedRuns int // workspaceOversizedDuration
 }
 
-const (
-	// define "workspace is too large" as this number of times larger than needed
-	WORKSPACETOOLARGE_FACTOR = 3
-	// when workspace is continuously too large
-	// during at least this number of times,
-	// context's memory usage is considered wasteful,
-	// because it's sized to handle a worst case scenario which rarely happens.
-	// In which case, resize it down to free some memory
-	WORKSPACETOOLARGE_MAXDURATION = 128
-)
-
 // reserve_table takes a table of the size elements after the last one.
 func (ws *cwksp) reserve_table(size int) []uint32 {
 	start := ws.tableEnd
