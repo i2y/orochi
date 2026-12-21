@@ -1643,14 +1643,38 @@ func code_lines(ts *ThreadState, self Value) Value {
 	return PyObject_GetIter(ts, listFromSlice(items).value())
 }
 
-// code_branches is code.co_branches(): an iterator of the (src, left, right)
-// byte offsets of every conditional jump, the fall-through edge first, as
-// CPython's branch events number them. orochi's offsets are its own
-// instruction indexes times two, the same units as co_lines and f_lasti.
-func code_branches(ts *ThreadState, self Value) Value {
-	co := asCode(self)
-	var items []Value
-	for pc, in := range co.code {
+// branchesiterator is the iterator of code.co_branches(), of
+// Python/instrumentation.c.
+type branchesiterator struct {
+	Object
+	bi_code   *PyCodeObject
+	bi_offset int
+}
+
+// _PyBranchesIterator is the type of the iterator of co_branches().
+var _PyBranchesIterator TypeObject
+
+func init() {
+	_PyBranchesIterator = TypeObject{
+		TpName:      "line_iterator",
+		TpBasicsize: 32, // sizeof(branchesiterator)
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  branchesiter_next,
+		layout:      layoutOf[branchesiterator](0),
+	}
+	registerStaticType(&_PyBranchesIterator)
+}
+
+// branchesiter_next returns the (src, left, right) byte offsets of the next
+// conditional jump, the fall-through edge first, as CPython's branch events
+// number them. orochi: the offsets are its own instruction indexes times
+// two, the same units as co_lines and f_lasti.
+func branchesiter_next(ts *ThreadState, self Value) Value {
+	bi := cast[branchesiterator](self.O)
+	code := bi.bi_code.code
+	for offset := bi.bi_offset; offset < len(code); offset++ {
+		in := &code[offset]
 		var target int32
 		switch in.Op {
 		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
@@ -1660,13 +1684,22 @@ func code_branches(ts *ThreadState, self Value) Value {
 		default:
 			continue
 		}
-		items = append(items, tupleFromSlice([]Value{
-			MakeInt(int64(2 * pc)),
-			MakeInt(int64(2 * (pc + 1))),
+		bi.bi_offset = offset + 1
+		return tupleFromSlice([]Value{
+			MakeInt(int64(2 * offset)),
+			MakeInt(int64(2 * (offset + 1))),
 			MakeInt(int64(2 * target)),
-		}).value())
+		}).value()
 	}
-	return PyObject_GetIter(ts, listFromSlice(items).value())
+	bi.bi_offset = len(code)
+	return NULL
+}
+
+// code_branches is code.co_branches().
+func code_branches(ts *ThreadState, self Value) Value {
+	bi := cast[branchesiterator](PyType_GenericAlloc(ts, &_PyBranchesIterator, 0).O)
+	bi.bi_code = asCode(self)
+	return valueOf(bi)
 }
 
 // code_replace_parser is the parser of code.replace's keyword-only

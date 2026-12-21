@@ -644,3 +644,37 @@ show(c.__sizeof__, 1)
 print(c.co_varnames, c.co_cellvars, c.co_freevars)
 `)
 }
+
+// TestCodeBranchesIterator checks the type of the iterator of
+// code.co_branches(). The offsets are orochi's own, so only their kinds and
+// number are compared.
+func TestCodeBranchesIterator(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(a, b):
+    for x in a:
+        if x is None:
+            return b
+    if b:
+        return 1
+def g(): pass
+
+def show(f, *a):
+    try:
+        print('ok', f(*a))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+it = f.__code__.co_branches()
+T = type(it)
+print(T, T.__name__, T.__module__, T.__doc__, T.__bases__, iter(it) is it)
+print(sorted(T.__dict__), T.__basicsize__, hasattr(it, '__length_hint__'))
+print([(type(x), [type(y) for y in x]) for x in it])
+show(next, it)
+show(next, it)
+show(next, g.__code__.co_branches())
+show(T)
+show(T, f.__code__)
+show(lambda: type('S', (T,), {}).__mro__[1] is T)
+show(f.__code__.co_branches, 1)
+`)
+}
