@@ -182,6 +182,12 @@ func initStaticTypes() {
 				panic("orochi: cannot ready the static type " + t.TpName + ": " + formatExceptionForPanic(ts))
 			}
 		}
+		// orochi: NoneType has its comparison methods now, which call
+		// _Py_BaseObject_RichCompare. That function answers what a
+		// comparison without the slot falls back to, so the slot is taken
+		// out: a comparison with None, of which there are many, then makes no
+		// call for it.
+		_PyNone_Type.TpRichcompare = nil
 		_PyExc_InitTypes()
 		if _PyInterpolation_InitTypes(ts) < 0 {
 			panic("orochi: cannot initialize the interpolation type: " + formatExceptionForPanic(ts))
@@ -3245,6 +3251,10 @@ func object_richcompare(ts *ThreadState, self, other Value, op int) Value {
 		// By default, __ne__() delegates to __eq__() and inverts the
 		// result, unless the latter returns NotImplemented.
 		rc := Py_TYPE(self).TpRichcompare
+		if Is(self, Py_None) {
+			// orochi: initStaticTypes took the slot out of the type.
+			rc = _Py_BaseObject_RichCompare
+		}
 		if rc == nil {
 			return Py_NotImplemented
 		}

@@ -55,6 +55,20 @@ for name in '__eq__', '__ne__', '__lt__', '__le__', '__gt__', '__ge__':
     m = getattr(None, name)
     print(name, [m(x) for x in (None, 0, 'abc')], name in type(None).__dict__, m.__self__, m.__objclass__)
 print(sorted(type(None).__dict__))
+
+# The same through object's methods and the operators.
+class E:
+    def __eq__(self, other): return 'E.__eq__', other
+    def __lt__(self, other): return 'E.__lt__', other
+for x in None, 0, 'a', 1.5, [], type(None):
+    print(x, object.__eq__(None, x), object.__ne__(None, x), object.__lt__(None, x), object.__ne__(x, None))
+    print(None == x, None != x, x == None, x != None, [None] == [x], (None,) != (x,), [x].count(None))
+print(None == E(), E() == None, None > E(), E() < None)
+for f in lambda: None < None, lambda: None >= 1, lambda: sorted([None, None]), lambda: 'a' <= None:
+    try:
+        f()
+    except TypeError as e:
+        print(e)
 `)
 }
 
