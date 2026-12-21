@@ -115,7 +115,7 @@ type marshalCodeConstructor struct {
 // encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
 	buf := make([]byte, 0, 5*len(co.code))
-	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)) {
 		buf = append(buf, byte(in.Op), in.Flags)
 		buf = binary.AppendVarint(buf, int64(in.A))
 		buf = binary.AppendVarint(buf, int64(in.B))
@@ -1176,8 +1176,21 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.wr(in.C>>16, v.constKinds(v.consts[in.C&0xffff]))
 		v.wr(in.A, obj)
 
-	case bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
+	case bytecode.OpLoadInt:
 		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpLoadCommonConstant:
+		// What constKinds gives for the value: None and the empty str have
+		// kinds of their own; True, False, -1, the exception types and the
+		// built-in functions and types are other objects.
+		switch in.B {
+		case CONSTANT_NONE:
+			v.wr(in.A, avOf(mkNone))
+		case CONSTANT_EMPTY_STR:
+			v.wr(in.A, avOf(mkStr))
+		default:
+			v.wr(in.A, avOf(mkOther))
+		}
 
 	case bytecode.OpLoadNone:
 		v.wr(in.A, avOf(mkNone))

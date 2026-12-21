@@ -898,6 +898,7 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpMove:               "def f(a: int):\n    b = a\n    return b\n",
 	bytecode.OpLoadConst:          "def f():\n    return 1.5\n",
 	bytecode.OpLoadNone:           "def f(a: int):\n    a = a\n",
+	bytecode.OpLoadCommonConstant: "def f():\n    return True\n",
 	bytecode.OpLoadNull:           "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a)\n",
 	bytecode.OpCheckFast:          "def f(a: int):\n    if a:\n        b = 1\n    return b\n",
 	bytecode.OpLoadGlobal:         "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a)\n",

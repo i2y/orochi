@@ -535,11 +535,35 @@ func computeCodeFlags(c *compiler) int {
 	return flags
 }
 
+// makeLoadCommonConsts makes OpLoadCommonConstant of the OpLoadConst of
+// the empty str, True, False and -1, and OpLoadNone of an OpLoadConst of
+// None: CPython's maybe_instr_make_load_common_const, which
+// basicblock_optimize_load_const and instr_make_load_const apply to every
+// LOAD_CONST and every folded constant. orochi: OpLoadNone is the
+// LOAD_COMMON_CONSTANT of None, which the compiler makes of None itself.
+// The loads go before removeUnusedConsts, as no pass after them looks at
+// what a load of a constant loads.
+func makeLoadCommonConsts(instrs []bytecode.Instr, consts []bytecode.Const) {
+	for pc := range instrs {
+		in := &instrs[pc]
+		if in.Op != bytecode.OpLoadConst || int(in.B) < 0 || int(in.B) >= len(consts) {
+			continue
+		}
+		b, ok := bytecode.CommonConstantOf(consts[in.B])
+		switch {
+		case !ok:
+		case b == bytecode.CommonConstantNone:
+			in.Op, in.B = bytecode.OpLoadNone, 0
+		default:
+			in.Op, in.B = bytecode.OpLoadCommonConstant, b
+		}
+	}
+}
+
 // removeUnusedConsts translates flowgraph.c remove_unused_consts. Constant
-// zero is always retained because it may be the docstring. orochi: OpLoadNone
-// is a specialized operation without a constant operand, so it conservatively
-// marks the None constant used; emitLoadNone is the only producer and always
-// installs that constant in the table.
+// zero is always retained because it may be the docstring. The loads of
+// None, OpLoadNone, and the other OpLoadCommonConstant have no constant
+// operand: what only they load is not kept (makeLoadCommonConsts).
 func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []bytecode.Const {
 	n := len(consts)
 	if n == 0 {
@@ -547,17 +571,7 @@ func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []byte
 	}
 	used := make([]bool, n)
 	used[0] = true
-	noneIndex := -1
-	for i, x := range consts {
-		if x.Kind == bytecode.ConstNone {
-			noneIndex = i
-			break
-		}
-	}
 	for _, in := range instrs {
-		if in.Op == bytecode.OpLoadNone && noneIndex >= 0 {
-			used[noneIndex] = true
-		}
 		kinds := bytecode.OperandKinds[in.Op]
 		for field, kind := range kinds {
 			if kind != bytecode.OperandConst {
@@ -945,6 +959,7 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
 	resolveExitLines(instrs, positions, handlers, int32(md.firstlineno))
 
+	makeLoadCommonConsts(instrs, md.consts.order)
 	constOrder := removeUnusedConsts(instrs, md.consts.order)
 	co := &bytecode.Code{Name: md.name, QualName: md.qualname, Filename: c.filename,
 		Flags: flags, ArgCount: md.posonly + md.argcount, PosOnlyArgCount: md.posonly,

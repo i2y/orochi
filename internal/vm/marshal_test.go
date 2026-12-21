@@ -1237,9 +1237,13 @@ func TestMarshalCodeRejected(t *testing.T) {
 			return in != nil
 		}, "(Return): operand A"},
 		{"constant out of range", "f2", func(co *PyCodeObject) bool {
+			// The constants of the quickened code are co_consts and then
+			// None, the empty str, True, False and -1, which marshal writes
+			// as LOAD_COMMON_CONSTANT: the index past them is past co_consts
+			// in the marshal data.
 			in := at(co, bytecode.OpLoadConst)
 			if in != nil {
-				in.B = int32(len(co.coConsts.ObItem))
+				in.B = int32(len(co.coConsts.ObItem) + bytecode.NumCommonConstantValues)
 			}
 			return in != nil
 		}, "(LoadConst): operand B"},
@@ -1478,7 +1482,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 			t.Fatalf("%s: the code before the change does not load: %s", c.name, msg)
 		}
 		// The changes below are of the generic instructions that marshal writes, not of the code object's load-time specialized forms.
-		co.code = bytecode.Generalize(co.code)
+		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem))
 		if !c.mutate(co) {
 			t.Errorf("%s: the compiler's code of %s changed, so the change does not apply", c.name, c.qualname)
 			continue

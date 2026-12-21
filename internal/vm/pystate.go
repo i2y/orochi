@@ -10,6 +10,8 @@ import (
 	"time"
 	"unsafe"
 	"weak"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // Interpreter is an interpreter: CPython's PyInterpreterState. Interpreters
@@ -18,6 +20,13 @@ type Interpreter struct {
 	modules  *DictObject // sys.modules
 	builtins *DictObject // the dict of the builtins module
 	sysdict  *DictObject
+
+	// commonConsts are the values of LoadCommonConstant, indexed by the
+	// CONSTANT_* constants (CPython's interp->common_consts).
+	// orochi: near the start of the struct, so that the eval loop reads
+	// them at an offset that needs neither its own instruction nor a nil
+	// check of the interpreter.
+	commonConsts [NUM_COMMON_CONSTANTS]Value
 
 	// recursionLimit is sys.getrecursionlimit().
 	recursionLimit int
@@ -139,11 +148,6 @@ type Interpreter struct {
 	// _gil is the interpreter's own GIL, which ceval.gil points to
 	// (CPython's interp->_gil).
 	_gil _gil_runtime_state
-
-	// commonConsts are the values of LoadCommonConstant: AssertionError,
-	// NotImplementedError, tuple, and the builtins all and any (set when
-	// the builtins module is made).
-	commonConsts [5]Value
 
 	// warnings is the state of the warnings machinery (CPython's
 	// interp->warnings, Python/_warnings.c).
@@ -1029,11 +1033,19 @@ func (interp *Interpreter) nextCodeVersion() uint32 {
 
 // The indexes of Interpreter.commonConsts (CPython's pycore_opcode_utils.h).
 const (
-	CONSTANT_ASSERTIONERROR = iota
-	CONSTANT_NOTIMPLEMENTEDERROR
-	CONSTANT_BUILTIN_TUPLE
-	CONSTANT_BUILTIN_ALL
-	CONSTANT_BUILTIN_ANY
+	CONSTANT_ASSERTIONERROR      = bytecode.CommonConstantAssertionError
+	CONSTANT_NOTIMPLEMENTEDERROR = bytecode.CommonConstantNotImplementedError
+	CONSTANT_BUILTIN_TUPLE       = bytecode.CommonConstantBuiltinTuple
+	CONSTANT_BUILTIN_ALL         = bytecode.CommonConstantBuiltinAll
+	CONSTANT_BUILTIN_ANY         = bytecode.CommonConstantBuiltinAny
+	CONSTANT_BUILTIN_LIST        = bytecode.CommonConstantBuiltinList
+	CONSTANT_BUILTIN_SET         = bytecode.CommonConstantBuiltinSet
+	CONSTANT_NONE                = bytecode.CommonConstantNone
+	CONSTANT_EMPTY_STR           = bytecode.CommonConstantEmptyStr
+	CONSTANT_TRUE                = bytecode.CommonConstantTrue
+	CONSTANT_FALSE               = bytecode.CommonConstantFalse
+	CONSTANT_MINUS_ONE           = bytecode.CommonConstantMinusOne
+	NUM_COMMON_CONSTANTS         = bytecode.NumCommonConstants
 )
 
 // evalBreaker reports whether the interpreter loop has work to do before

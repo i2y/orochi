@@ -50,7 +50,7 @@ eval:
 			continue
 
 		case bytecode.OpLoadConst:
-			regStore(regs, in.A, code.coConsts.ObItem[in.B])
+			regStore(regs, in.A, code.consts[in.B])
 			if in.Flags&bytecode.InstrFlagFusedNext != 0 {
 				next := instrAt(instrs, pc+1)
 				if next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract {
@@ -114,7 +114,7 @@ eval:
 			continue
 
 		case bytecode.OpAddConst, bytecode.OpSubtractConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 				a, b := lhs.smallInt(), c.smallInt()
@@ -137,7 +137,7 @@ eval:
 			continue
 
 		case bytecode.OpMultiplyConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			lhs := regs[in.B]
 			if lhs.O == floatObject && c.O == floatObject {
@@ -169,7 +169,7 @@ eval:
 			continue
 
 		case bytecode.OpGetItemConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			container := regs[in.B]
 			if c.isSmallInt() && Py_TYPE(container) == &PyList_Type {
@@ -189,7 +189,7 @@ eval:
 
 		case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst,
 			bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			lhs := regs[in.B]
 			if !lhs.isSmallInt() || !c.isSmallInt() {

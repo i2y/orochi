@@ -72,6 +72,13 @@ func framestressPoisonFrame(frame *_PyInterpreterFrame) {
 	}
 }
 
+// codeStress is the framestress state of a code object (PyCodeObject embeds
+// it): the precomputed input mask of each instruction.
+type codeStress struct {
+	coStressReads [][]uint64
+	coStressOnce  sync.Once
+}
+
 // framestressReadMasks computes, once per code object, the registers each
 // instruction can read before their first write in the fused sequence that
 // starts at that instruction. Checking the mask at dispatch is what makes

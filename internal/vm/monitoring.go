@@ -318,7 +318,7 @@ func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
 		}
 		co.code[pc] = in
 	}
-	bytecode.Specialize(co.code, co.coExceptiontable)
+	bytecode.Specialize(co.code, co.coExceptiontable, len(co.coConsts.ObItem))
 	md.inPlace = false
 	md.wrappers = nil
 	md.specialized = nil
@@ -344,7 +344,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	}
 
 	restoreCodeInstructions(co, md)
-	md.generic = bytecode.Generalize(co.code)
+	md.generic = bytecode.Generalize(co.code, len(co.coConsts.ObItem))
 	if len(md.lineStarts) != len(md.generic) {
 		md.lineStarts = initializeMonitoringLines(co, md.generic)
 	}

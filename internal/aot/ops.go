@@ -32,6 +32,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
 	{bytecode.OpLoadConst, "a constant", "int in int64, float, bool, None"},
 	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
+	{bytecode.OpLoadCommonConstant, "the constants True, False and -1 (LOAD_COMMON_CONSTANT)", "bool, int"},
 	{bytecode.OpLoadNull, "the empty self slot of a call f(...)", "NULL"},
 	{bytecode.OpCheckFast, "a read of a local that may be unbound", "stop if unbound"},
 	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin", "function, module math, builtin"},

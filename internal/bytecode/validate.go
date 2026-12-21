@@ -216,8 +216,14 @@ func validate(co *Code, specialized bool) error {
 					return err
 				}
 			case OperandConst:
-				if op.v < 0 || int(op.v) >= len(co.Consts) {
-					return fmt.Errorf("bytecode: instruction %d: %s constant %d outside [0,%d)", pc, op.name, op.v, len(co.Consts))
+				limit := len(co.Consts)
+				if specialized && in.Op == OpLoadConst {
+					// The loader loads a common constant that is a value from
+					// after the constants (Specialize).
+					limit += NumCommonConstantValues
+				}
+				if op.v < 0 || int(op.v) >= limit {
+					return fmt.Errorf("bytecode: instruction %d: %s constant %d outside [0,%d)", pc, op.name, op.v, limit)
 				}
 			case OperandName:
 				if op.v < 0 || int(op.v) >= len(co.Names) {
@@ -328,7 +334,7 @@ func validateConstForms(co *Code) error {
 			return fmt.Errorf("bytecode: %s: instruction %d (%s): %s", co.Name, pc, in.Op, msg)
 		}
 		reg := in.C >> 16
-		if in.C < 0 || int(reg) >= len(co.LocalsPlusNames)+co.NRegs || int(in.C&0xffff) >= len(co.Consts) {
+		if in.C < 0 || int(reg) >= len(co.LocalsPlusNames)+co.NRegs || int(in.C&0xffff) >= len(co.Consts)+NumCommonConstantValues {
 			return bad("the constant operand is out of range")
 		}
 		if pc+1 >= n || entry[pc+1] {

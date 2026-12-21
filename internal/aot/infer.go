@@ -378,7 +378,6 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonCallShape, "a call with keyword arguments", bytecode.OpCallKw)
 	add(ReasonCallShape, "a call with * or ** arguments", bytecode.OpCallEx)
 	add(ReasonUnsupportedOp, "raise or assert", bytecode.OpRaise)
-	add(ReasonUnsupportedOp, "assert or a builtin constant", bytecode.OpLoadCommonConstant)
 	add(ReasonUnsupportedOp, "del of a local", bytecode.OpDeleteFast)
 	add(ReasonUnsupportedOp, "import", bytecode.OpImportName, bytecode.OpImportFrom)
 	add(ReasonUnsupportedOp, "@", bytecode.OpMatrixMultiply, bytecode.OpInplaceMatrixMultiply)
@@ -459,12 +458,31 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 	return nil
 }
 
-// checkConst checks the constant of a LoadConst at pc.
+// loadedConst returns the constant that the instruction ins loads, when it
+// is a LoadConst or the LoadCommonConstant of a value (None, the empty
+// str, True, False or -1).
+func loadedConst(co *bytecode.Code, ins bytecode.Instr) (bytecode.Const, bool) {
+	switch ins.Op {
+	case bytecode.OpLoadConst:
+		return co.Consts[ins.B], true
+	case bytecode.OpLoadCommonConstant:
+		return bytecode.CommonConstantValue(ins.B)
+	}
+	return bytecode.Const{}, false
+}
+
+// checkConst checks the constant of a LoadConst or a LoadCommonConstant at
+// pc.
 func (a *analysis) checkConst(pc int) *rejection {
 	co := a.co
 	ins := co.Instrs[pc]
-	if ins.Op == bytecode.OpLoadConst {
-		switch c := co.Consts[ins.B]; {
+	if ins.Op == bytecode.OpLoadCommonConstant {
+		if _, ok := bytecode.CommonConstantValue(ins.B); !ok {
+			return a.reject(pc, ReasonUnsupportedOp, "assert or a builtin constant (%s)", ins.Op)
+		}
+	}
+	if c, ok := loadedConst(co, ins); ok {
+		switch {
 		case c.Kind == bytecode.ConstInt && c.Big == nil, c.Kind == bytecode.ConstFloat,
 			c.Kind == bytecode.ConstBool, c.Kind == bytecode.ConstNone:
 		case c.Kind == bytecode.ConstStr, c.Kind == bytecode.ConstBytes:
@@ -559,9 +577,10 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		res.result = t
 		next(out)
 
-	case bytecode.OpLoadConst:
+	case bytecode.OpLoadConst, bytecode.OpLoadCommonConstant:
 		var t Type
-		switch c := co.Consts[ins.B]; c.Kind {
+		c, _ := loadedConst(co, ins)
+		switch c.Kind {
 		case bytecode.ConstInt:
 			t = TypeInt
 		case bytecode.ConstFloat:

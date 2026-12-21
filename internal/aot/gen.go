@@ -1090,6 +1090,12 @@ func (fg *funcGen) instr(pc int) error {
 		fg.move(pc, A, B)
 	case bytecode.OpLoadConst:
 		return fg.loadConst(A, fg.co.Consts[B])
+	case bytecode.OpLoadCommonConstant:
+		c, ok := bytecode.CommonConstantValue(ins.B)
+		if !ok {
+			return fmt.Errorf("the common constant %d", ins.B)
+		}
+		return fg.loadConst(A, c)
 	case bytecode.OpLoadNone:
 		fg.assign(A, KindNone, "")
 	case bytecode.OpCheckFast:

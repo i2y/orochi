@@ -869,6 +869,11 @@ func pycore_init_types(tstate *ThreadState) PyStatus {
 	interp.commonConsts[CONSTANT_ASSERTIONERROR] = typeValue(PyExc_AssertionError)
 	interp.commonConsts[CONSTANT_NOTIMPLEMENTEDERROR] = typeValue(PyExc_NotImplementedError)
 	interp.commonConsts[CONSTANT_BUILTIN_TUPLE] = typeValue(&PyTuple_Type)
+	interp.commonConsts[CONSTANT_BUILTIN_LIST] = typeValue(&PyList_Type)
+	interp.commonConsts[CONSTANT_BUILTIN_SET] = typeValue(&PySet_Type)
+	for i, v := range commonConstantValues() {
+		interp.commonConsts[CONSTANT_NONE+i] = v
+	}
 
 	return _PyStatus_OK()
 }

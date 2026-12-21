@@ -62,7 +62,13 @@ const (
 type PyCodeObject struct {
 	Object
 
-	coConsts         *TupleObject
+	coConsts *TupleObject
+	// consts are the constants that the specialized instructions load by
+	// their index: those of coConsts, followed, when a combined form of
+	// the instructions reads a common constant that is a value, by the
+	// values of CONSTANT_NONE to CONSTANT_MINUS_ONE (codeConstantPool).
+	// They are set when co is quickened.
+	consts           []Value
 	coNames          *TupleObject
 	coExceptiontable []bytecode.Handler
 	coFlags          int
@@ -112,10 +118,9 @@ type PyCodeObject struct {
 	coLiveIn     [][]uint64
 	coLiveInOnce sync.Once
 
-	// coStressReads is the framestress build's precomputed input mask of
-	// each instruction. It is unused in a normal build.
-	coStressReads [][]uint64
-	coStressOnce  sync.Once
+	// codeStress is the framestress build's state of the code object,
+	// which a normal build has no fields of (framestress_off.go).
+	codeStress
 
 	// coYieldLiveness is the atomically published suspended-Yield register
 	// liveness table (frame_liveness.go).
@@ -212,7 +217,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// their inline caches. The load-time forms of orochi's instructions
 	// likewise disappear here: their generic inverse is compared whole,
 	// operation, flags and operands.
-	coGeneric, cpGeneric = bytecode.Generalize(monitoringBaseInstructions(co)), bytecode.Generalize(monitoringBaseInstructions(cp))
+	coGeneric, cpGeneric = bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)), bytecode.Generalize(monitoringBaseInstructions(cp), len(cp.coConsts.ObItem))
 	for i := range coGeneric {
 		if coGeneric[i] != cpGeneric[i] {
 			goto unequal
@@ -314,7 +319,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	// orochi: C scrambles in the operation and the argument of each
 	// instruction (see code_richcompare); here the generic inverse's
 	// operation, flags and operands.
-	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)) {
 		SCRAMBLE_IN(uint64(in.Op))
 		SCRAMBLE_IN(uint64(in.Flags))
 		SCRAMBLE_IN(uint64(int64(in.A)))
@@ -519,7 +524,7 @@ func identify_unbound_names(ts *ThreadState, co *PyCodeObject,
 	// but for co_names.
 	var unbound co_unbound_counts
 	numdupes := 0
-	for _, inst := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+	for _, inst := range bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)) {
 		if inst.Op == bytecode.OpLoadAttr || inst.Op == bytecode.OpLoadMethod {
 			name := PyTuple_GET_ITEM(co.coNames, int(inst.C))
 			if r := PySet_Contains(ts, attrnames, name); r != 0 {
@@ -800,20 +805,19 @@ func _PyCode_CheckPureFunction(co *PyCodeObject, p_errmsg *string) bool {
  * to returning None explicitly.  Likewise a missing return statement
  * at the end of the function is turned into "return None". */
 // orochi: C's RETURN_VALUE returns what the instruction before it pushed,
-// and it ignores the returns whose instruction before is a LOAD_CONST of
-// None (C first looks for None in co_consts: without it, no instruction
-// loads None, and so any return returns a value). orochi's OpReturn
+// and it ignores the returns whose instruction before is a
+// LOAD_COMMON_CONSTANT of None or a LOAD_CONST of None. orochi's OpReturn
 // returns its register A: it ignores the returns whose instruction
-// before loads None into that register (OpLoadNone, or an OpLoadConst of
-// None), when it is a temporary register (past the localsplus), as C's
-// value stack is; a local that is set to None and then returned is a
-// LOAD_FAST in C. The instructions are the generic ones (see
-// identify_unbound_names).
+// before loads None into that register (OpLoadNone, an OpLoadCommonConstant
+// of None or an OpLoadConst of None), when it is a temporary register
+// (past the localsplus), as C's value stack is; a local that is set to
+// None and then returned is a LOAD_FAST in C. The instructions are the
+// generic ones (see identify_unbound_names).
 func code_returns_only_none(co *PyCodeObject) bool {
 	if !_PyCode_CheckPureFunction(co, nil) {
 		return false
 	}
-	instrs := bytecode.Generalize(monitoringBaseInstructions(co))
+	instrs := bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem))
 	for i, inst := range instrs {
 		if inst.Op != bytecode.OpReturn {
 			continue
@@ -822,6 +826,7 @@ func code_returns_only_none(co *PyCodeObject) bool {
 		if i > 0 && int(inst.A) >= co.coNlocalsplus {
 			prev := instrs[i-1]
 			if prev.A == inst.A && (prev.Op == bytecode.OpLoadNone ||
+				prev.Op == bytecode.OpLoadCommonConstant && prev.B == CONSTANT_NONE ||
 				prev.Op == bytecode.OpLoadConst &&
 					Is(PyTuple_GET_ITEM(co.coConsts, int(prev.B)), Py_None)) {
 				continue
@@ -949,8 +954,30 @@ func codeReady(co *PyCodeObject) {
 // co_code, marshal and code comparison see the generic instructions
 // either way (bytecode.Generalize).
 func codeQuicken(co *PyCodeObject) {
-	bytecode.Specialize(co.code, co.coExceptiontable)
+	co.consts = co.coConsts.ObItem
+	if bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)) {
+		co.consts = codeConstantPool(co.consts)
+	}
 	co.coCaches = make([]inlineCache, len(co.code))
+}
+
+// codeConstantPool returns the constants that the specialized instructions
+// of a code object with the constants consts load by their index
+// (PyCodeObject.consts) when a combined form reads a common constant from
+// CONSTANT_NONE to CONSTANT_MINUS_ONE: consts, followed by the values of
+// those.
+func codeConstantPool(consts []Value) []Value {
+	values := commonConstantValues()
+	pool := make([]Value, len(consts), len(consts)+len(values))
+	copy(pool, consts)
+	return append(pool, values[:]...)
+}
+
+// commonConstantValues returns the values of the common constants from
+// CONSTANT_NONE to CONSTANT_MINUS_ONE, in that order. orochi: they are
+// objects of the process, as C's are immortal ones.
+func commonConstantValues() [bytecode.NumCommonConstantValues]Value {
+	return [...]Value{Py_None, unicode_empty.value(), Py_True, Py_False, MakeInt(-1)}
 }
 
 // _PyCode_FromBytecode returns the code object of the compiled code c, or

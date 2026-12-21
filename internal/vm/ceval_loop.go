@@ -263,7 +263,7 @@ resume:
 				}
 
 			case bytecode.OpLoadConst:
-				regStore(regs, in.A, code.coConsts.ObItem[in.B])
+				regStore(regs, in.A, code.consts[in.B])
 				if in.Flags&bytecode.InstrFlagFusedNext != 0 {
 					next := instrAt(instrs, pc+1)
 					if next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract {
@@ -328,7 +328,7 @@ resume:
 				// here; every other operand in the Add or Subtract after it,
 				// once the constant's register is written as LoadConst
 				// writes it.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					a, b := lhs.smallInt(), c.smallInt()
@@ -351,7 +351,7 @@ resume:
 				continue
 
 			case bytecode.OpMultiplyConst:
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				lhs := regs[in.B]
 				if lhs.O == floatObject && c.O == floatObject {
@@ -383,7 +383,7 @@ resume:
 				continue
 
 			case bytecode.OpGetItemConst:
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				container := regs[in.B]
 				if c.isSmallInt() && Py_TYPE(container) == &PyList_Type {
@@ -404,7 +404,7 @@ resume:
 			case bytecode.OpLtConst:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					res := PyBool_FromLong(lhs.smallInt() < c.smallInt())
@@ -427,7 +427,7 @@ resume:
 			case bytecode.OpLeConst:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					res := PyBool_FromLong(lhs.smallInt() <= c.smallInt())
@@ -450,7 +450,7 @@ resume:
 			case bytecode.OpEqConst:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					res := PyBool_FromLong(lhs.smallInt() == c.smallInt())
@@ -473,7 +473,7 @@ resume:
 			case bytecode.OpNeConst:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					res := PyBool_FromLong(lhs.smallInt() != c.smallInt())
@@ -496,7 +496,7 @@ resume:
 			case bytecode.OpGtConst:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					res := PyBool_FromLong(lhs.smallInt() > c.smallInt())
@@ -519,7 +519,7 @@ resume:
 			case bytecode.OpGeConst:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
-				c := code.coConsts.ObItem[in.C&0xffff]
+				c := code.consts[in.C&0xffff]
 				regStore(regs, in.C>>16, c)
 				if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 					res := PyBool_FromLong(lhs.smallInt() >= c.smallInt())
@@ -2658,7 +2658,7 @@ resume:
 				regs[in.A] = bc
 
 			case bytecode.OpMakeFunction: // MAKE_FUNCTION, SET_FUNCTION_ATTRIBUTE
-				fv := PyFunction_New(ts, code.coConsts.ObItem[in.B], frame.fGlobals)
+				fv := PyFunction_New(ts, code.consts[in.B], frame.fGlobals)
 				if fv.IsNULL() {
 					goto fail
 				}

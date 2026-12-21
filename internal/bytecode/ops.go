@@ -29,7 +29,7 @@ const (
 	OpLoadInt            // A = the int B [LOAD_SMALL_INT]
 	OpLoadNone           // A = None
 	OpLoadNull           // A = NULL [PUSH_NULL]
-	OpLoadCommonConstant // A = the constant B: 0 AssertionError, 1 NotImplementedError, 2 builtins.tuple, 3 builtins.all, 4 builtins.any [LOAD_COMMON_CONSTANT]
+	OpLoadCommonConstant // A = the common constant B (CommonConstantNone and the others) [LOAD_COMMON_CONSTANT]
 
 	// Fast locals.
 	OpCheckFast  // raise UnboundLocalError for the local A when it is NULL [LOAD_FAST_CHECK]
