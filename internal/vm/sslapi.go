@@ -388,6 +388,9 @@ func sslContextKeylogFilenameSet(ts *ThreadState, obj, value Value, closure any)
 	if f == nil {
 		return -1
 	}
+	// orochi: 3.15 closes the FILE when BIO_new_fp cannot allocate its BIO
+	// ("Can't malloc memory for keylog file"); an *os.File has no BIO to
+	// allocate, so that failure cannot happen here.
 	ctx.keylogFilename = value
 	// Write a header for seekable, empty files (this excludes pipes).
 	if st, err := f.Stat(); err == nil && st.Mode().IsRegular() && st.Size() == 0 {
@@ -411,7 +414,8 @@ func sslContextMsgCallbackGet(ts *ThreadState, obj Value, closure any) Value {
 // sslContextMsgCallbackSet is _PySSLContext_set_msg_callback. The callback is
 // stored and returned by the getter, but never called: crypto/tls has no hook
 // that reports the handshake messages (OpenSSL's SSL_CTX_set_msg_callback), so
-// there is nothing to call it with.
+// there is nothing to call it with, and no exception of it for a handshake to
+// raise or chain (_PySSL_msg_callback and the SSL calls of 3.15 do).
 func sslContextMsgCallbackSet(ts *ThreadState, obj, value Value, closure any) int {
 	ctx := sslContextCast(obj)
 	if value.IsNULL() {

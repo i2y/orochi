@@ -237,8 +237,16 @@ func (w sslKeyLogWriter) Write(line []byte) (int, error) {
 	sslKeylogMu.Lock()
 	defer sslKeylogMu.Unlock()
 	if ctx.keylogFile != nil {
-		// CPython raises a failed write after the SSL call; crypto/tls
-		// would fail the handshake instead, so the line is dropped.
+		// orochi: _PySSL_keylog_callback keeps the exception of a failed
+		// BIO_printf, chains it to the one it finds pending (3.15) and
+		// raises it after the SSL call. That write goes through a buffered
+		// FILE, which fails only once its buffer is full, so the few lines
+		// of a handshake never reach it. What CPython does see is the
+		// failed flush, which BIO_flush leaves in the OpenSSL error queue:
+		// an SSL call that then returns without completing raises
+		// SSLError "[BIO] system lib" for it. Neither is reproduced: a
+		// returned error would fail the handshake here with another error,
+		// so a failed write is dropped.
 		_, _ = ctx.keylogFile.Write(line)
 	}
 	return len(line), nil
