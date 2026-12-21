@@ -1428,31 +1428,6 @@ func scanner_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *Tup
 	return callTupleDict(ts, scanner_call, callable, args, kwnames)
 }
 
-// scanner_is_314_decoder reports whether the error set is an
-// AttributeError and ctx is an instance of json.decoder.JSONDecoder, the
-// class of the embedded 3.14 standard library, which has no array_hook.
-// It reads only the types of ctx's MRO and raises nothing.
-func scanner_is_314_decoder(ts *ThreadState, ctx Value) bool {
-	if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-		return false
-	}
-	mro := lookup_tp_mro(Py_TYPE(ctx))
-	if mro == nil {
-		return false
-	}
-	for i := 0; i < PyTuple_GET_SIZE(mro); i++ {
-		t := asType(PyTuple_GET_ITEM(mro, i))
-		if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || t.TpName != "JSONDecoder" {
-			continue
-		}
-		module := PyDict_GetItemString(ts, lookup_tp_dict(ts, t).value(), "__module__")
-		if !module.IsNULL() && PyUnicode_Check(module) && PyUnicode_EqualToUTF8(module, "json.decoder") {
-			return true
-		}
-	}
-	return false
-}
-
 // scanner_new is make_scanner(context): a scanner with the settings of the
 // attributes of context.
 func scanner_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
@@ -1491,15 +1466,7 @@ func scanner_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 	}
 	s.array_hook = PyObject_GetAttrString(ts, ctx, "array_hook")
 	if s.array_hook.IsNULL() {
-		// orochi: until the standard library is switched, the embedded
-		// json.decoder is 3.14's, whose JSONDecoder does not set the
-		// array_hook that 3.15's sets to None by default: a JSONDecoder
-		// without the attribute has the hook that 3.15's would have.
-		if !scanner_is_314_decoder(ts, ctx) {
-			goto bail
-		}
-		PyErr_Clear(ts)
-		s.array_hook = Py_None
+		goto bail
 	}
 	s.parse_float = PyObject_GetAttrString(ts, ctx, "parse_float")
 	if s.parse_float.IsNULL() {

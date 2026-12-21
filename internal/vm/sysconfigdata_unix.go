@@ -52,7 +52,7 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 	}
 
 	multiarch := sysImplementationMultiarch()
-	version := "3.14"
+	version := "3.15"
 	soabi := _PySys_ImplCacheTag + "-" + multiarch
 	libdir := EXEC_PREFIX + "/" + PLATLIBDIR
 	binpythonlibdir := libdir + "/python" + version

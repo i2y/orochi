@@ -8,5 +8,5 @@ import "github.com/i2y/orochi/internal/version"
 // or "(devel)" for a build in orochi's own module without version control
 // information. When the program's go.mod replaces orochi's module, the
 // replacement follows: "v0.9.1 replaced by a directory". The interpreter's
-// sys.version names it too, as "3.14.6 (orochi v0.9.1) [Go go1.27.5]".
+// sys.version names it too, as "3.15.3 (orochi v0.9.1) [Go go1.27.5]".
 func Version() string { return version.String() }

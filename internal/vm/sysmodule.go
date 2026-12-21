@@ -2355,8 +2355,8 @@ var version_info_desc = PyStructSequence_Desc{
 // The version of Python that orochi is (Include/patchlevel.h).
 const (
 	PY_MAJOR_VERSION  = 3
-	PY_MINOR_VERSION  = 14
-	PY_MICRO_VERSION  = 6
+	PY_MINOR_VERSION  = 15
+	PY_MICRO_VERSION  = 3
 	PY_RELEASE_LEVEL  = PY_RELEASE_LEVEL_FINAL
 	PY_RELEASE_SERIAL = 0
 
@@ -2365,7 +2365,7 @@ const (
 	PY_RELEASE_LEVEL_GAMMA = 0xC
 	PY_RELEASE_LEVEL_FINAL = 0xF
 
-	PY_VERSION     = "3.14.6"
+	PY_VERSION     = "3.15.3"
 	PY_VERSION_HEX = PY_MAJOR_VERSION<<24 | PY_MINOR_VERSION<<16 | PY_MICRO_VERSION<<8 |
 		PY_RELEASE_LEVEL<<4 | PY_RELEASE_SERIAL
 
@@ -2426,10 +2426,10 @@ func make_version_info(ts *ThreadState) Value {
 const _PySys_ImplName = "orochi"
 
 // _PySys_ImplCacheTag is sys.implementation.cache_tag, which names the
-// files of __pycache__: NAME "-" MAJOR MINOR. orochi: "orochi-314",
-// where CPython has "cpython-314": orochi's pyc files hold orochi's
+// files of __pycache__: NAME "-" MAJOR MINOR. orochi: "orochi-315",
+// where CPython has "cpython-315": orochi's pyc files hold orochi's
 // bytecode (see import.go).
-const _PySys_ImplCacheTag = _PySys_ImplName + "-" + "3" + "14"
+const _PySys_ImplCacheTag = _PySys_ImplName + "-" + "3" + "15"
 
 // sysImplementationMultiarch is sys.implementation._multiarch, the
 // platform triplet that CPython's configure substitutes for
@@ -3377,47 +3377,49 @@ var _Py_stdlib_module_names = []string{
 	"_collections", "_collections_abc", "_colorize", "_compat_pickle",
 	"_contextvars", "_csv", "_ctypes", "_curses", "_curses_panel",
 	"_datetime", "_dbm", "_decimal", "_elementtree", "_frozen_importlib",
-	"_frozen_importlib_external", "_functools", "_gdbm", "_hashlib", "_heapq",
-	"_hmac", "_imp", "_interpchannels", "_interpqueues", "_interpreters",
-	"_io", "_ios_support", "_json", "_locale", "_lsprof", "_lzma",
-	"_markupbase", "_md5", "_multibytecodec", "_multiprocessing", "_opcode",
-	"_opcode_metadata", "_operator", "_osx_support", "_overlapped", "_pickle",
-	"_posixshmem", "_posixsubprocess", "_py_abc", "_py_warnings",
-	"_pydatetime", "_pydecimal", "_pyio", "_pylong", "_pyrepl", "_queue",
-	"_random", "_remote_debugging", "_scproxy", "_sha1", "_sha2", "_sha3",
-	"_signal", "_sitebuiltins", "_socket", "_sqlite3", "_sre", "_ssl",
-	"_stat", "_statistics", "_string", "_strptime", "_struct", "_suggestions",
+	"_frozen_importlib_external", "_functools", "_gdbm", "_hashlib",
+	"_heapq", "_hmac", "_imp", "_interpchannels", "_interpqueues",
+	"_interpreters", "_io", "_ios_support", "_json", "_locale", "_lsprof",
+	"_lzma", "_markupbase", "_math_integer", "_md5", "_multibytecodec",
+	"_multiprocessing", "_opcode", "_opcode_metadata", "_operator",
+	"_osx_support", "_overlapped", "_pickle", "_posixshmem",
+	"_posixsubprocess", "_py_abc", "_py_warnings", "_pydatetime",
+	"_pydecimal", "_pyio", "_pylong", "_pyrepl", "_queue", "_random",
+	"_remote_debugging", "_scproxy", "_sha1", "_sha2", "_sha3", "_signal",
+	"_sitebuiltins", "_socket", "_sqlite3", "_sre", "_ssl", "_stat",
+	"_statistics", "_string", "_strptime", "_struct", "_suggestions",
 	"_symtable", "_sysconfig", "_thread", "_threading_local", "_tkinter",
 	"_tokenize", "_tracemalloc", "_types", "_typing", "_uuid", "_warnings",
-	"_weakref", "_weakrefset", "_winapi", "_wmi", "_zoneinfo", "_zstd", "abc",
-	"annotationlib", "antigravity", "argparse", "array", "ast", "asyncio",
-	"atexit", "base64", "bdb", "binascii", "bisect", "builtins", "bz2",
-	"cProfile", "calendar", "cmath", "cmd", "code", "codecs", "codeop",
-	"collections", "colorsys", "compileall", "compression", "concurrent",
-	"configparser", "contextlib", "contextvars", "copy", "copyreg", "csv",
-	"ctypes", "curses", "dataclasses", "datetime", "dbm", "decimal",
-	"difflib", "dis", "doctest", "email", "encodings", "ensurepip", "enum",
-	"errno", "faulthandler", "fcntl", "filecmp", "fileinput", "fnmatch",
-	"fractions", "ftplib", "functools", "gc", "genericpath", "getopt",
-	"getpass", "gettext", "glob", "graphlib", "grp", "gzip", "hashlib",
-	"heapq", "hmac", "html", "http", "idlelib", "imaplib", "importlib",
-	"inspect", "io", "ipaddress", "itertools", "json", "keyword", "linecache",
-	"locale", "logging", "lzma", "mailbox", "marshal", "math", "mimetypes",
-	"mmap", "modulefinder", "msvcrt", "multiprocessing", "netrc", "nt",
-	"ntpath", "nturl2path", "numbers", "opcode", "operator", "optparse", "os",
-	"pathlib", "pdb", "pickle", "pickletools", "pkgutil", "platform",
-	"plistlib", "poplib", "posix", "posixpath", "pprint", "profile", "pstats",
-	"pty", "pwd", "py_compile", "pyclbr", "pydoc", "pydoc_data", "pyexpat",
-	"queue", "quopri", "random", "re", "readline", "reprlib", "resource",
+	"_weakref", "_weakrefset", "_winapi", "_wmi", "_zoneinfo", "_zstd",
+	"abc", "annotationlib", "antigravity", "argparse", "array", "ast",
+	"asyncio", "atexit", "base64", "bdb", "binascii", "bisect", "builtins",
+	"bz2", "cProfile", "calendar", "cmath", "cmd", "code", "codecs",
+	"codeop", "collections", "colorsys", "compileall", "compression",
+	"concurrent", "configparser", "contextlib", "contextvars", "copy",
+	"copyreg", "csv", "ctypes", "curses", "dataclasses", "datetime", "dbm",
+	"decimal", "difflib", "dis", "doctest", "email", "encodings",
+	"ensurepip", "enum", "errno", "faulthandler", "fcntl", "filecmp",
+	"fileinput", "fnmatch", "fractions", "ftplib", "functools", "gc",
+	"genericpath", "getopt", "getpass", "gettext", "glob", "graphlib",
+	"grp", "gzip", "hashlib", "heapq", "hmac", "html", "http", "idlelib",
+	"imaplib", "importlib", "inspect", "io", "ipaddress", "itertools",
+	"json", "keyword", "linecache", "locale", "logging", "lzma", "mailbox",
+	"marshal", "math", "mimetypes", "mmap", "modulefinder", "msvcrt",
+	"multiprocessing", "netrc", "nt", "ntpath", "nturl2path", "numbers",
+	"opcode", "operator", "optparse", "os", "pathlib", "pdb", "pickle",
+	"pickletools", "pkgutil", "platform", "plistlib", "poplib", "posix",
+	"posixpath", "pprint", "profile", "profiling", "pstats", "pty", "pwd",
+	"py_compile", "pyclbr", "pydoc", "pydoc_data", "pyexpat", "queue",
+	"quopri", "random", "re", "readline", "reprlib", "resource",
 	"rlcompleter", "runpy", "sched", "secrets", "select", "selectors",
 	"shelve", "shlex", "shutil", "signal", "site", "smtplib", "socket",
-	"socketserver", "sqlite3", "sre_compile", "sre_constants", "sre_parse",
-	"ssl", "stat", "statistics", "string", "stringprep", "struct",
-	"subprocess", "symtable", "sys", "sysconfig", "syslog", "tabnanny",
-	"tarfile", "tempfile", "termios", "textwrap", "this", "threading", "time",
-	"timeit", "tkinter", "token", "tokenize", "tomllib", "trace", "traceback",
-	"tracemalloc", "tty", "turtle", "turtledemo", "types", "typing",
-	"unicodedata", "unittest", "urllib", "uuid", "venv", "warnings", "wave",
-	"weakref", "webbrowser", "winreg", "winsound", "wsgiref", "xml", "xmlrpc",
-	"zipapp", "zipfile", "zipimport", "zlib", "zoneinfo",
+	"socketserver", "sqlite3", "ssl", "stat", "statistics", "string",
+	"stringprep", "struct", "subprocess", "symtable", "sys", "sysconfig",
+	"syslog", "tabnanny", "tarfile", "tempfile", "termios", "textwrap",
+	"this", "threading", "time", "timeit", "tkinter", "token", "tokenize",
+	"tomllib", "trace", "traceback", "tracemalloc", "tty", "turtle",
+	"turtledemo", "types", "typing", "unicodedata", "unittest", "urllib",
+	"uuid", "venv", "warnings", "wave", "weakref", "webbrowser", "winreg",
+	"winsound", "wsgiref", "xml", "xmlrpc", "zipapp", "zipfile",
+	"zipimport", "zlib", "zoneinfo",
 }

@@ -32,7 +32,7 @@ func embeddedFiles(t *testing.T) (sources, pycs []string) {
 		case entry.IsDir():
 		case strings.HasSuffix(name, ".py"):
 			sources = append(sources, name)
-		case strings.HasSuffix(name, ".orochi-314.pyc"):
+		case strings.HasSuffix(name, ".orochi-315.pyc"):
 			pycs = append(pycs, name)
 		}
 		return nil
@@ -182,7 +182,7 @@ func TestGeneratedPycs(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir, file := path.Split(name)
-		pycName := path.Join(dir, "__pycache__", strings.TrimSuffix(file, ".py")+".orochi-314.pyc")
+		pycName := path.Join(dir, "__pycache__", strings.TrimSuffix(file, ".py")+".orochi-315.pyc")
 		wanted[pycName] = true
 		pyc, err := fs.ReadFile(stdlib.FS, pycName)
 		if err != nil {

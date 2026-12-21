@@ -301,7 +301,7 @@ func smallFiles() []stdlibzip.File {
 		{Name: "json/decoder.py", Data: bytes.Repeat([]byte("decoder = 1\n"), 100)},
 		{Name: "LICENSE", Data: []byte("license")},
 		{Name: "json/__init__.py", Data: []byte("from .decoder import decoder\n"), Stored: true},
-		{Name: "json/__pycache__/__init__.orochi-314.pyc", Data: []byte("pyc"), Stored: true},
+		{Name: "json/__pycache__/__init__.orochi-315.pyc", Data: []byte("pyc"), Stored: true},
 		{Name: "encodings/__init__.py", Data: nil},
 		{Name: "a/b/c/d/e.py", Data: []byte("deep"), Stored: true},
 		{Name: "a/b/c.py", Data: []byte("c")},
@@ -469,7 +469,7 @@ func TestZipFSLibrary(t *testing.T) {
 	t.Run("newFS", func(t *testing.T) {
 		// The overlay's Stat answers as Open and Stat do.
 		o := newFS()
-		for _, name := range []string{"os.py", "__pycache__/os.orochi-314.pyc", "json", ".", "nonexistent", "", "os.py/", "__pycache__"} {
+		for _, name := range []string{"os.py", "__pycache__/os.orochi-315.pyc", "json", ".", "nonexistent", "", "os.py/", "__pycache__"} {
 			f, oerr := o.Open(name)
 			var want fs.FileInfo
 			if oerr == nil {

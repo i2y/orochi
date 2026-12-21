@@ -7,7 +7,7 @@
 //
 // FS may also carry orochi's compiled bytecode, stored uncompressed in
 // bytecode/lib-pyc.zip, whose files have the names of the __pycache__
-// directories (NAME.orochi-314.pyc). go generate makes it, but it is
+// directories (NAME.orochi-315.pyc). go generate makes it, but it is
 // ignored by git and committed only in a release commit: during
 // development the importer compiles the embedded sources on first import
 // and, when the embedder gives a cache directory, keeps the result there.

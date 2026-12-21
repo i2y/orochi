@@ -9,7 +9,7 @@
 //
 //   - stdlib.zip: the chosen modules' sources and CPython's LICENSE and,
 //     unless -pyc=false, their compiled bytecode, with the names and in the
-//     form of package stdlib's (json/__pycache__/__init__.orochi-314.pyc);
+//     form of package stdlib's (json/__pycache__/__init__.orochi-315.pyc);
 //   - stdlib.go: a package, named by -pkg, whose FS is a zip reader over the
 //     embedded stdlib.zip;
 //   - modules.txt: the chosen modules, with their sizes and why each was

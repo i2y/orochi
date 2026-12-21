@@ -25,6 +25,6 @@ var (
 	PYTHONPATH  = ""
 	VPATH       = ""
 	PYDEBUGEXT  = ""
-	PYWINVER    = "3.14"
+	PYWINVER    = "3.15"
 	ABI_THREAD  = ""
 )

@@ -113,11 +113,11 @@ func splitName(name string) (dir, elem string) {
 
 // CacheTag is the cache tag of orochi's pyc files
 // (sys.implementation.cache_tag).
-const CacheTag = "orochi-314"
+const CacheTag = "orochi-315"
 
 // PycName returns the name of the pyc file of the source file name, as
 // the importer looks for it at optimization level 0: "json/__init__.py"
-// has "json/__pycache__/__init__.orochi-314.pyc".
+// has "json/__pycache__/__init__.orochi-315.pyc".
 func PycName(name string) string {
 	dir, file := path.Split(name)
 	return path.Join(dir, "__pycache__", strings.TrimSuffix(file, ".py")+"."+CacheTag+".pyc")

@@ -16,7 +16,7 @@ import (
 )
 
 // embeddedStdlibRel returns the relative standard-library path of the
-// platform ("lib/python3.14" on POSIX, "Lib" on Windows), with the path
+// platform ("lib/python3.15" on POSIX, "Lib" on Windows), with the path
 // separator of the platform.
 func embeddedStdlibRel(config *PyConfig) string {
 	if MS_WINDOWS {
@@ -26,12 +26,12 @@ func embeddedStdlibRel(config *PyConfig) string {
 	if config != nil && config.Platlibdir != nil && *config.Platlibdir != "" {
 		platlibdir = *config.Platlibdir
 	}
-	return platlibdir + string(SEP) + "python3.14" + ABI_THREAD
+	return platlibdir + string(SEP) + "python3.15" + ABI_THREAD
 }
 
 // embeddedStdlibSplit splits path into the installation prefix and the
 // path inside its standard-library directory when path is under a
-// standard <prefix>/lib/python3.14 layout.
+// standard <prefix>/lib/python3.15 layout.
 func embeddedStdlibSplit(config *PyConfig, path string) (prefix, inner string, ok bool) {
 	rel := embeddedStdlibRel(config)
 	sep := string(SEP)
@@ -195,7 +195,7 @@ type embeddedPycRead struct {
 }
 
 // isEmbeddedPycName reports whether name is a file of a __pycache__
-// directory of the library, such as json/__pycache__/__init__.orochi-314.pyc.
+// directory of the library, such as json/__pycache__/__init__.orochi-315.pyc.
 func isEmbeddedPycName(name string) bool {
 	return strings.HasSuffix(name, ".pyc") && path.Base(path.Dir(name)) == "__pycache__"
 }
@@ -377,7 +377,7 @@ func embeddedStdlibRoot(config *PyConfig) string {
 	if config.StdlibDir != nil && *config.StdlibDir != "" {
 		return *config.StdlibDir
 	}
-	return filepath.Join(PREFIX, "lib", "python3.14")
+	return filepath.Join(PREFIX, "lib", "python3.15")
 }
 
 // installEmbeddedStdlib installs the fs.FS importer before the encodings

@@ -422,8 +422,8 @@ func TestImpMagicNumber(t *testing.T) {
 	if PyImport_GetMagicNumber() != n {
 		t.Errorf("PyImport_GetMagicNumber() = %#x, want %#x", PyImport_GetMagicNumber(), n)
 	}
-	if got := PyImport_GetMagicTag(); got != "orochi-314" {
-		t.Errorf("PyImport_GetMagicTag() = %q, want orochi-314", got)
+	if got := PyImport_GetMagicTag(); got != "orochi-315" {
+		t.Errorf("PyImport_GetMagicTag() = %q, want orochi-315", got)
 	}
 	out := strings.Fields(runCPython(t, "import _imp, sys\nprint(_imp.pyc_magic_number_token & 0xffff, sys.implementation.cache_tag)"))
 	cpy, err := strconv.Atoi(out[0])

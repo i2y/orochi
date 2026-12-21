@@ -20,13 +20,13 @@ func TestOverlay(t *testing.T) {
 		"both":                {Data: []byte("lower")},
 	}
 	upper := fstest.MapFS{
-		"__pycache__/a.orochi-314.pyc":       {Data: []byte("pyc of a")},
-		"pkg/__pycache__/mod.orochi-314.pyc": {Data: []byte("pyc of mod")},
+		"__pycache__/a.orochi-315.pyc":       {Data: []byte("pyc of a")},
+		"pkg/__pycache__/mod.orochi-315.pyc": {Data: []byte("pyc of mod")},
 		"both":                               {Data: []byte("upper")},
 	}
 	o := overlay{upper: upper, lower: lower}
 	if err := fstest.TestFS(o, "LICENSE", "a.py", "pkg/__init__.py", "pkg/mod.py", "pkg/sub/__init__.py", "both",
-		"__pycache__/a.orochi-314.pyc", "pkg/__pycache__/mod.orochi-314.pyc"); err != nil {
+		"__pycache__/a.orochi-315.pyc", "pkg/__pycache__/mod.orochi-315.pyc"); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := fs.ReadFile(o, "both"); err != nil || string(data) != "upper" {

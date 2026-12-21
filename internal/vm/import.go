@@ -48,7 +48,7 @@
 //   - pyc files: orochi's code objects hold orochi's bytecode, so its pyc
 //     files have a magic number of their own (PYC_MAGIC_NUMBER), and
 //     sys.implementation.cache_tag, which names the files of __pycache__, is
-//     "orochi-314" (_PySys_ImplCacheTag, sysmodule.go).
+//     "orochi-315" (_PySys_ImplCacheTag, sysmodule.go).
 //   - The table of built-in modules is the process's: its runs share it
 //     (_PyImport_Init), and its entries are added when the program starts,
 //     by the init functions of the Go files of the modules.
@@ -209,12 +209,6 @@ type _import_state struct {
 	// pending-submodule path (interp->imports.has_lazy_submodules).
 	hasLazySubmodules atomic.Int32
 
-	// lazyFindAndLoad caches whether the frozen importlib bootstrap
-	// provides _find_and_load_lazy_submodule: 0 unknown, 1 yes, 2 no.
-	// The embedded standard library can predate PEP 810; the lookup then
-	// falls back to plain _find_and_load.
-	lazyFindAndLoad atomic.Int32
-
 	// frozenCode holds the code objects of the frozen modules compiled in
 	// the interpreter, by frozen id (see unmarshal_frozen_code).
 	frozenCode   map[string]Value
@@ -224,13 +218,6 @@ type _import_state struct {
 // importsOf returns the import state of interp: CPython's interp->imports.
 func importsOf(interp *Interpreter) *_import_state {
 	return &interp.imports
-}
-
-// hasLazyWork reports whether any lazy import bookkeeping exists: the
-// cleanup after a module load has nothing to do in the common case.
-func (st *_import_state) hasLazyWork() bool {
-	return !st.lazyModules.IsNULL() && PySet_GET_SIZE(st.lazyModules) != 0 ||
-		st.lazyPendingSubmodules != nil && st.lazyPendingSubmodules.maUsed != 0
 }
 
 // _IMPORT_TIME_HEADER prints the header of the timings of -X importtime,
@@ -2441,19 +2428,6 @@ func import_find_and_load_with_name(ts *ThreadState, abs_name, findAndLoadName, 
 	mod = PyObject_CallMethodObjArgs(ts, interp.importlib, findAndLoadName,
 		abs_name, interp.importFunc)
 
-	if !mod.IsNULL() && !Is(mod, Py_None) && PyErr_Occurred(ts) == nil &&
-		importsOf(interp).hasLazyWork() {
-		// importlib._bootstrap._find_and_load_unlocked of 3.15 ends with
-		// _imp._set_lazy_attributes(module, name); the frozen bootstrap
-		// here predates PEP 810, so the runtime does it. Nothing is
-		// registered in the common case, which hasLazyWork tests with two
-		// loads.
-		if _PyImport_DiscardLazyModule(ts, ts.interp, abs_name) < 0 ||
-			_PyImport_ClearLazySubmodule(ts, abs_name, 0) < 0 {
-			mod = NULL
-		}
-	}
-
 	if import_time != 0 {
 		cum := time.Since(t1)
 
@@ -2472,48 +2446,6 @@ func import_find_and_load_with_name(ts *ThreadState, abs_name, findAndLoadName, 
 // import_find_and_load imports the module abs_name with importlib.
 func import_find_and_load(ts *ThreadState, abs_name Value) Value {
 	return import_find_and_load_with_name(ts, abs_name, _Py_ID._find_and_load.value(), NULL)
-}
-
-// import_lazy_find_and_load imports the module abs_name with importlib's
-// _find_and_load_lazy_submodule, which returns None instead of raising
-// when the module is missing. A bootstrap predating PEP 810 does not have
-// it; the plain _find_and_load is used then, which raises instead.
-func import_lazy_find_and_load(ts *ThreadState, abs_name Value) Value {
-	interp := ts.interp
-	cached := importsOf(interp).lazyFindAndLoad.Load()
-	if cached == 0 {
-		cached = 2
-		if !interp.importlib.IsNULL() &&
-			PyObject_HasAttrWithError(ts, interp.importlib, _Py_ID._find_and_load_lazy_submodule.value()) == 1 {
-			cached = 1
-		}
-		if PyErr_Occurred(ts) != nil {
-			PyErr_Clear(ts)
-		}
-		importsOf(interp).lazyFindAndLoad.Store(cached)
-	}
-	name := _Py_ID._find_and_load_lazy_submodule.value()
-	if cached != 2 {
-		return import_find_and_load_with_name(ts, abs_name, name, Py_None)
-	}
-	mod := import_find_and_load_with_name(ts, abs_name, _Py_ID._find_and_load.value(), Py_None)
-	if !mod.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_ModuleNotFoundError) {
-		return mod
-	}
-	// _find_and_load_lazy_submodule returns None where _find_and_load
-	// raises ModuleNotFoundError for the module itself: its parent is not
-	// a package or no finder provides it. Emulate the soft failure, but
-	// only for exactly that module; a ModuleNotFoundError raised while
-	// executing an existing module keeps propagating.
-	exc := PyErr_GetRaisedException(ts)
-	var excName Value
-	rc := PyObject_GetOptionalAttr(ts, exc, _Py_ID.name.value(), &excName)
-	if rc > 0 && PyUnicode_Check(excName) &&
-		PyUnicode_Compare(ts, excName, abs_name) == 0 {
-		return Py_None
-	}
-	PyErr_SetRaisedException(ts, exc)
-	return NULL
 }
 
 // _PyImport_GetAbsName resolves name against globals when level is not 0,
@@ -2939,7 +2871,7 @@ func _PyImport_TryLoadLazySubmodule(ts *ThreadState, module, attrName Value,
 		} else {
 			mod = PyImport_GetModule(ts, fullName)
 			if (mod.IsNULL() && PyErr_Occurred(ts) == nil) || Is(mod, Py_None) {
-				mod = import_lazy_find_and_load(ts, fullName)
+				mod = import_find_and_load_with_name(ts, fullName, _Py_ID._find_and_load_lazy_submodule.value(), Py_None)
 			}
 		}
 		if mod.IsNULL() {

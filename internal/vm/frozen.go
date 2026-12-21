@@ -76,6 +76,8 @@ var stdlib_modules = []_frozen{
 	{"os", "os.py", "os", false},
 	{"site", "site.py", "site", false},
 	{"stat", "stat.py", "stat", false},
+	// pythonrun - interactive
+	{"linecache", "linecache.py", "linecache", false},
 	// runpy - run module with -m
 	{"importlib.util", "importlib/util.py", "importlib.util", false},
 	{"importlib.machinery", "importlib/machinery.py", "importlib.machinery", false},

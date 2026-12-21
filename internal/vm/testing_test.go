@@ -82,11 +82,11 @@ func newInitializedThreadState(t testing.TB) *ThreadState {
 var testStdlibDir string
 
 // makeTestPythonhome makes the layout of an installed Python whose
-// standard library is lib at root's platlibdir/python3.14: the directory
+// standard library is lib at root's platlibdir/python3.15: the directory
 // has a symlink to each entry of the source tree and a real lib-dynload
 // directory (the source tree has none).
 func makeTestPythonhome(root, lib, platlibdir string) error {
-	stdlib := filepath.Join(root, platlibdir, "python3.14")
+	stdlib := filepath.Join(root, platlibdir, "python3.15")
 	if err := os.MkdirAll(filepath.Join(stdlib, "lib-dynload"), 0o755); err != nil {
 		return err
 	}

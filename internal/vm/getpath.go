@@ -516,8 +516,8 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 		!decode_to_dict(ts, dict, "VPATH", &VPATH) ||
 		!decode_to_dict_str(ts, dict, "PLATLIBDIR", PLATLIBDIR) ||
 		!decode_to_dict(ts, dict, "PYDEBUGEXT", &PYDEBUGEXT) ||
-		!decode_to_dict_int(ts, dict, "VERSION_MAJOR", 3) ||
-		!decode_to_dict_int(ts, dict, "VERSION_MINOR", 14) ||
+		!decode_to_dict_int(ts, dict, "VERSION_MAJOR", PY_MAJOR_VERSION) ||
+		!decode_to_dict_int(ts, dict, "VERSION_MINOR", PY_MINOR_VERSION) ||
 		!decode_to_dict(ts, dict, "PYWINVER", &PYWINVER) ||
 		!decode_to_dict(ts, dict, "EXE_SUFFIX", &EXE_SUFFIX) ||
 		!env_to_dict(ts, dict, config, "ENV_PATH") ||

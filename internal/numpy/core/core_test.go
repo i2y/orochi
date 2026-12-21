@@ -39,10 +39,10 @@ func TestMain(m *testing.M) {
 	os.Exit(status)
 }
 
-// makeTestPythonhome makes root/lib/python3.14 with a symlink to each
+// makeTestPythonhome makes root/lib/python3.15 with a symlink to each
 // entry of lib and a real lib-dynload directory.
 func makeTestPythonhome(root, lib string) error {
-	stdlib := filepath.Join(root, "lib", "python3.14")
+	stdlib := filepath.Join(root, "lib", "python3.15")
 	if err := os.MkdirAll(filepath.Join(stdlib, "lib-dynload"), 0o755); err != nil {
 		return err
 	}

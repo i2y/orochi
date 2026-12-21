@@ -3,8 +3,8 @@
 # Generators (tools/asdlgen, tools/pegen_go) read its Grammar/ and Parser/ files,
 # and translated Go files name the C files they come from.
 set -euo pipefail
-version=3.14.6
-sha256=143b1dddefaec3bd2e21e3b839b34a2b7fb9842272883c576420d605e9f30c63
+version=3.15.3
+sha256=56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8
 root=$(cd "$(dirname "$0")/.." && pwd)
 dest=$root/third_party/cpython-src
 if [ -f "$dest/Include/patchlevel.h" ] && grep -Eq "PY_VERSION[[:space:]]+\"$version\"" "$dest/Include/patchlevel.h"; then

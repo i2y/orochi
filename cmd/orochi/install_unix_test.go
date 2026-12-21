@@ -373,12 +373,12 @@ func TestInstallFilesScriptsAndRecord(t *testing.T) {
 		"bin/demo", "bin/demo-gui", "bin/demo-run", "bin/plain.sh",
 		"demo-2.0.dist-info/INSTALLER", "demo-2.0.dist-info/METADATA", "demo-2.0.dist-info/RECORD",
 		"demo-2.0.dist-info/REQUESTED", "demo-2.0.dist-info/WHEEL", "demo-2.0.dist-info/entry_points.txt",
-		"demo/__init__.py", "demo/__pycache__/__init__.orochi-314.pyc", "demo/__pycache__/cli.orochi-314.pyc",
+		"demo/__init__.py", "demo/__pycache__/__init__.orochi-315.pyc", "demo/__pycache__/cli.orochi-315.pyc",
 		"demo/bad_syntax.py", "demo/cli.py", "demo/tool.sh",
 		"demo_extra.py",
 		"include/python/demo/demo.h",
 		"share/demo/readme.txt",
-		"__pycache__/demo_extra.orochi-314.pyc",
+		"__pycache__/demo_extra.orochi-315.pyc",
 	}
 	sort.Strings(want)
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
@@ -655,7 +655,7 @@ func TestInstallReplacesAndRollsBack(t *testing.T) {
 	after := listTree(t, target)
 	var withoutOther []string
 	for _, f := range after {
-		if !strings.HasPrefix(f, "other") && f != "rep/mine.txt" && f != "__pycache__/other.orochi-314.pyc" {
+		if !strings.HasPrefix(f, "other") && f != "rep/mine.txt" && f != "__pycache__/other.orochi-315.pyc" {
 			withoutOther = append(withoutOther, f)
 		}
 	}
@@ -676,7 +676,7 @@ func TestInstallReplacesAndRollsBack(t *testing.T) {
 		t.Fatalf("replacing 1.0: ok=%v output %q", ok, out)
 	}
 	files := strings.Join(listTree(t, target), "\n")
-	for _, gone := range []string{"rep/old_only.py", "rep/__pycache__/old_only.orochi-314.pyc", "bin/rep-old", "rep-1.0.dist-info/RECORD"} {
+	for _, gone := range []string{"rep/old_only.py", "rep/__pycache__/old_only.orochi-315.pyc", "bin/rep-old", "rep-1.0.dist-info/RECORD"} {
 		if strings.Contains(files, gone) {
 			t.Errorf("%s of 1.0 is still installed", gone)
 		}
