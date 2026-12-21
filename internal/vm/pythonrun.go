@@ -111,9 +111,16 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int) *pyerr.Exce
 // on the file filename.
 func (fe *frontEnd) raise(e *pyerr.Exception, filename Value) {
 	exc := fe.exception(e, filename)
-	if !exc.IsNULL() {
-		PyErr_SetRaisedException(fe.ts, exc)
+	if exc.IsNULL() {
+		return
 	}
+	if _, standIn := fe.raised[e]; !standIn && PyException_GetContext(exc).IsNULL() {
+		// The parser and the compiler raise with PyErr_SetObject, which
+		// makes the exception being handled the context of the error.
+		_PyErr_SetObject(fe.ts, Py_TYPE(exc), exc)
+		return
+	}
+	PyErr_SetRaisedException(fe.ts, exc)
 }
 
 // exception returns the exception object for e, or NULL with an

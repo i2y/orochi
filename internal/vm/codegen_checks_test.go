@@ -169,77 +169,6 @@ print(events)
 `)
 }
 
-// TestInlinedCallAsyncGlobalsAndConsts checks the calls of all, any and
-// tuple that are not made inline (a generator expression of a coroutine, a
-// global or a local that is not the builtin), the short-circuit of the
-// inlined ones, and that the copies of a finally body that is compiled for
-// each exit share one code constant.
-func TestInlinedCallAsyncGlobalsAndConsts(t *testing.T) {
-	checkSameAsCPython(t, `import asyncio, builtins, dis
-async def agen(n):
-    for i in range(n):
-        yield i
-async def co(n):
-    a = all(x async for x in agen(n)) if False else None
-    b = [x async for x in agen(n)]
-    c = tuple(x for x in range(n))
-    return b, c, any(await asyncio.sleep(0, x) for x in range(3)) if False else None
-print(asyncio.run(co(3)))
-async def co2():
-    return tuple([x async for x in agen(2)]), list(x for x in range(2))
-print(asyncio.run(co2()))
-def local(y):
-    all = lambda g: 'local all'
-    return all(x for x in y)
-print(local([1]))
-def glob(y):
-    return any(x for x in y), tuple(x for x in y)
-any = lambda g: 'global any'
-print(glob([0]))
-del any
-print(glob([0]))
-builtins.tuple = lambda g: 'patched'
-print(glob([0]))
-def shortcircuit():
-    seen = []
-    def p(v):
-        seen.append(v)
-        return v
-    r = (all(p(x) for x in [1, 0, 1]), any(p(x) for x in [0, 1, 0]), seen)
-    return r
-print(shortcircuit())
-def consts(y):
-    def g(z):
-        try:
-            return all(i for i in z)
-        finally:
-            tuple(i for i in z)
-    return g
-print([type(c).__name__ for c in consts([1]).__code__.co_consts])
-def fin():
-    for i in range(2):
-        try:
-            if i: break
-            continue
-        finally:
-            q = [j for j in range(i)]
-    return q
-print(sum(1 for c in fin.__code__.co_consts if hasattr(c, 'co_code')), fin())
-def walrus(y):
-    return all((w := v) for v in y), w
-print(walrus([1, 2]))
-def clos(n):
-    return [tuple(x + n for x in range(2)), all(x < n for x in range(2))]
-print(clos(5))
-def evalerr():
-    return all(1 // x for x in [1, 0])
-try:
-    evalerr()
-except ZeroDivisionError as e:
-    import traceback; traceback.print_exc()
-`)
-}
-
 // TestCodegenNestedBlockLimit checks the number of blocks that can be
 // nested (CO_MAXBLOCKS) against CPython 3.14: loops, with, try and except,
 // async blocks, and the stop-iteration block of generators and coroutines.
@@ -390,6 +319,37 @@ print('checks', checks, 'bad', bad)
 	}
 }
 
+// TestParserErrorContext checks that the SyntaxError of the parser, the
+// symbol table and the compiler gets the exception being handled as its
+// __context__, as PyErr_SetObject does.
+func TestParserErrorContext(t *testing.T) {
+	checkSameAsCPython(t, `import ast
+def ctx(f):
+    try:
+        1/0
+    except ZeroDivisionError:
+        try:
+            f()
+        except BaseException as e:
+            print(type(e).__name__, repr(e.__context__))
+ctx(lambda: ast.literal_eval(r"'\U'"))
+ctx(lambda: compile("x = (", "s", "exec"))
+ctx(lambda: compile("'\\U'", "s", "exec"))
+ctx(lambda: ast.parse("'\\U'"))
+ctx(lambda: compile("def f(a, a): pass", "s", "exec"))
+ctx(lambda: compile("break", "s", "exec"))
+ctx(lambda: compile(ast.Module(body=[ast.Expr(value=ast.Name(id='None', ctx=ast.Load()))], type_ignores=[]), "s", "exec"))
+ctx(lambda: eval("1 +"))
+ctx(lambda: exec("x ="))
+ctx(lambda: __import__('symtable').symtable("def f(a,a): pass", "s", "exec"))
+ctx(lambda: ast.unparse(ast.Constant(value=object())) )
+ctx(lambda: ast.parse("x = 1\n\x00"))
+ctx(lambda: compile(b"\xff", "s", "exec"))
+ctx(lambda: compile("é = 1\n# coding: bogus", "s", "exec"))
+ctx(lambda: compile(b"# coding: bogus\n", "s", "exec"))
+`)
+}
+
 // TestAssertRaiseLocation checks the position of the AssertionError that
 // an assert raises: CPython 3.14 puts the RAISE_VARARGS at the test, so
 // the traceback underlines the test and not the whole statement.
@@ -467,5 +427,76 @@ for s in srcs:
         try: compile(s, '<stdin>', 'exec')
         except SyntaxError as e: print('SE', e.msg)
     print(sorted((wm.lineno, str(wm.message)) for wm in caught))
+`)
+}
+
+// TestInlinedCallAsyncGlobalsAndConsts checks the calls of all, any and
+// tuple that are not made inline (a generator expression of a coroutine, a
+// global or a local that is not the builtin), the short-circuit of the
+// inlined ones, and that the copies of a finally body that is compiled for
+// each exit share one code constant.
+func TestInlinedCallAsyncGlobalsAndConsts(t *testing.T) {
+	checkSameAsCPython(t, `import asyncio, builtins, dis
+async def agen(n):
+    for i in range(n):
+        yield i
+async def co(n):
+    a = all(x async for x in agen(n)) if False else None
+    b = [x async for x in agen(n)]
+    c = tuple(x for x in range(n))
+    return b, c, any(await asyncio.sleep(0, x) for x in range(3)) if False else None
+print(asyncio.run(co(3)))
+async def co2():
+    return tuple([x async for x in agen(2)]), list(x for x in range(2))
+print(asyncio.run(co2()))
+def local(y):
+    all = lambda g: 'local all'
+    return all(x for x in y)
+print(local([1]))
+def glob(y):
+    return any(x for x in y), tuple(x for x in y)
+any = lambda g: 'global any'
+print(glob([0]))
+del any
+print(glob([0]))
+builtins.tuple = lambda g: 'patched'
+print(glob([0]))
+def shortcircuit():
+    seen = []
+    def p(v):
+        seen.append(v)
+        return v
+    r = (all(p(x) for x in [1, 0, 1]), any(p(x) for x in [0, 1, 0]), seen)
+    return r
+print(shortcircuit())
+def consts(y):
+    def g(z):
+        try:
+            return all(i for i in z)
+        finally:
+            tuple(i for i in z)
+    return g
+print([type(c).__name__ for c in consts([1]).__code__.co_consts])
+def fin():
+    for i in range(2):
+        try:
+            if i: break
+            continue
+        finally:
+            q = [j for j in range(i)]
+    return q
+print(sum(1 for c in fin.__code__.co_consts if hasattr(c, 'co_code')), fin())
+def walrus(y):
+    return all((w := v) for v in y), w
+print(walrus([1, 2]))
+def clos(n):
+    return [tuple(x + n for x in range(2)), all(x < n for x in range(2))]
+print(clos(5))
+def evalerr():
+    return all(1 // x for x in [1, 0])
+try:
+    evalerr()
+except ZeroDivisionError as e:
+    import traceback; traceback.print_exc()
 `)
 }
