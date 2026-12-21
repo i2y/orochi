@@ -178,7 +178,7 @@ func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *Dic
 		return -1
 	}
 	if !PyObject_TypeCheck(connectionV, state.ConnectionType) {
-		PyErr_Format(ts, PyExc_TypeError, "Cursor() argument 1 must be sqlite3.Connection, not %.200s", Py_TYPE(connectionV).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "Cursor() argument 1 must be sqlite3.Connection, not %.50s", typeNameOrNone(connectionV))
 		return -1
 	}
 	self := sqliteCursorCAST(selfV)

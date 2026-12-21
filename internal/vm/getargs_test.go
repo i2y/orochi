@@ -325,3 +325,27 @@ func getargsParseString(t *testing.T, ts *ThreadState, format, name string, arg 
 	}
 	return reprOf(t, ts, result)
 }
+
+// TestNoneArgumentErrors checks argument errors that say "not None" for
+// None, as _PyArg_BadArgument and the converters of getargs.c do, where
+// other types are named by their type.
+func TestNoneArgumentErrors(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3
+def t(label, f):
+    try:
+        f()
+    except TypeError as e:
+        print(label, e)
+for v in [None, 1]:
+    t('type.__new__ 1', lambda: type.__new__(type, v, (), {}))
+    t('type.__new__ 2', lambda: type.__new__(type, 'X', v, {}))
+    t('add_note', lambda: Exception().add_note(v))
+    t('object.__format__', lambda: object().__format__(v))
+    t('Cursor', lambda: sqlite3.Cursor(v))
+    t('Row 1', lambda: sqlite3.Row(v, ()))
+    c = sqlite3.connect(':memory:')
+    t('Row 2', lambda: sqlite3.Row(c.cursor(), v))
+    c.close()
+`)
+}
