@@ -1,4 +1,4 @@
-// Translates Modules/arraymodule.c of CPython 3.14.6 with
+// Translates Modules/arraymodule.c of CPython 3.15.3 with
 // Modules/clinic/arraymodule.c.h (where arraymodule.c includes it): the
 // built-in module array (the array type with every type code, its buffer
 // protocol, its iterator, _array_reconstructor, ArrayType and typecodes),

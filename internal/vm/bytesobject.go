@@ -1,4 +1,4 @@
-// Translates Objects/bytesobject.c of CPython 3.14.6, with the Argument
+// Translates Objects/bytesobject.c of CPython 3.15.3, with the Argument
 // Clinic code of Objects/clinic/bytesobject.c.h before the functions it
 // parses for: the bytes type and its iterator, the PyBytes_* C API
 // (construction, PyBytes_FromFormat, bytes % args, PyBytes_DecodeEscape,
@@ -3527,8 +3527,12 @@ func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
 	var new Value
 	var view Py_buffer
 
+	// orochi: C 3.15.3 fills a PyBytesWriter and finishes it with
+	// PyBytes_FromStringAndSize(small_buffer, size) for a result of up to
+	// 256 bytes, so a result of one byte is the cached character, as
+	// bytesCopy returns it.
 	if PyByteArray_CheckExact(x) {
-		return bytesCopyNew(PyByteArray_AS_STRING(x))
+		return bytesCopy(PyByteArray_AS_STRING(x))
 	}
 	if PyMemoryView_Check(x) {
 		mv := _PyMemoryView_CAST(x)
@@ -3537,13 +3541,22 @@ func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
 		}
 		src := &mv.view
 		if len(src.Buf) >= src.Len && PyBuffer_IsContiguous(src, 'C') {
-			return bytesCopyNew(src.Buf[:src.Len])
+			return bytesCopy(src.Buf[:src.Len])
 		}
 	}
 	if PyObject_GetBuffer(ts, x, &view, PyBUF_FULL_RO) < 0 {
 		return NULL
 	}
 
+	if view.Len == 1 {
+		// the writer's small buffer: the result is the cached character
+		var small [1]byte
+		if PyBuffer_ToContiguous(ts, small[:], &view, 1, 'C') < 0 {
+			goto fail
+		}
+		PyBuffer_Release(ts, &view)
+		return bytesCopy(small[:])
+	}
 	new = PyBytes_FromStringAndSizeNULL(ts, view.Len)
 	if new.IsNULL() {
 		goto fail
@@ -3635,6 +3648,11 @@ func _PyBytes_FromTuple(ts *ThreadState, x Value) Value {
 			goto error
 		}
 		str[i] = byte(value)
+	}
+	if size == 1 {
+		// orochi: C 3.15.3 finishes a PyBytesWriter, whose result of one
+		// byte is the cached character.
+		return bytesCopy(str[:1])
 	}
 	return bytes
 

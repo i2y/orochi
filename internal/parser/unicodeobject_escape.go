@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Objects/unicodeobject.c:
+// Translated from CPython 3.15.3 Objects/unicodeobject.c:
 // _PyUnicode_DecodeUnicodeEscapeInternal2 (strict errors, consumed=NULL).
 
 package parser

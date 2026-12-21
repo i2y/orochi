@@ -1,16 +1,21 @@
-// Translates Modules/_decimal/_decimal.c of CPython 3.14.6: the built-in
+// Translates Modules/_decimal/_decimal.c of CPython 3.15.3: the built-in
 // module _decimal, over internal/mpdec, a Go translation of vendored
 // libmpdec 2.5.1.
 //
 // orochi: as in the other built-in modules, Decimal, Context,
 // ContextManager and SignalDictMixin are static types shared by the
-// interpreters, where CPython 3.14 makes heap types per module object.
+// interpreters, where CPython 3.15 makes heap types per module object.
 // The interpreter's exceptions, SignalDict class, context templates,
 // DecimalTuple and context variable are in decimalState (the zlib module
 // has the same pattern). Allocation-failure branches and reference
-// counting have no counterparts in Go. CPython 3.14.6 is commonly built
+// counting have no counterparts in Go. CPython 3.15.3 is commonly built
 // against system libmpdec 4.x; this translation follows the vendored
 // 2.5.1 source, as __libmpdec_version__ reports.
+//
+// orochi: gh-146011 (3.15.3) makes the signal dictionaries c.flags and
+// c.traps raise ValueError("invalid signal dict") once their context has
+// been freed. Go has no deterministic deallocation, so a signal dictionary
+// keeps its context alive and keeps working.
 package vm
 
 import (

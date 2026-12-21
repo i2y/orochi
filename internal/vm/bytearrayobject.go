@@ -1,4 +1,4 @@
-// Translates Objects/bytearrayobject.c of CPython 3.14.6, with the
+// Translates Objects/bytearrayobject.c of CPython 3.15.3, with the
 // Argument Clinic code of Objects/clinic/bytearrayobject.c.h before the
 // functions it parses for, and the bytearray API of Include/bytearrayobject.h
 // and Include/cpython/bytearrayobject.h: the bytearray type with its buffer
@@ -848,8 +848,11 @@ func bytearray_setslice(ts *ThreadState, self *PyByteArrayObject, lo int, hi int
 		bytes = vbytes.Buf
 	}
 
+	// gh-153578: __buffer__() may have resized self; re-clamp both bounds.
 	if lo < 0 {
 		lo = 0
+	} else if lo > self.ob_size {
+		lo = self.ob_size
 	}
 	if hi < lo {
 		hi = lo
@@ -2524,6 +2527,7 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 	buf_size, len := 0, 0
 	var value int
 	var buf []byte
+	stray, strayValue := -1, byte(0)
 
 	/* bytearray_setslice code only accepts something supporting PEP 3118. */
 	if PyObject_CheckBuffer(iterable_of_ints) {
@@ -2589,8 +2593,20 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 			/* Recompute the `buf' pointer, since the resizing operation may
 			   have invalidated it. */
 			buf = PyByteArray_AS_STRING(bytearray_obj)
+			if stray >= 0 && stray < len {
+				buf[stray] = strayValue
+				stray = -1
+			}
 		}
-		buf[len] = byte(value)
+		// orochi: with C 3.15.3's growth (no +1), a growth of 0 at len == 1
+		// leaves buf_size at len, so C writes this byte over the trailing
+		// NUL, which lies in the capacity of buf, and the realloc of the
+		// next resize carries it along. A resize here copies only the
+		// logical bytes, so the byte is written again after it.
+		if len == PyByteArray_GET_SIZE(bytearray_obj) {
+			stray, strayValue = len, byte(value)
+		}
+		buf[:len+1][len] = byte(value)
 		len++
 	}
 
@@ -2601,6 +2617,9 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 	/* Resize down to exact size. */
 	if bytearray_resize_lock_held(ts, bytearray_obj, len) < 0 {
 		return NULL
+	}
+	if stray >= 0 && stray < len {
+		PyByteArray_AS_STRING(bytearray_obj)[stray] = strayValue
 	}
 
 	if bytearray_setslice(ts, obj, obj.ob_size, obj.ob_size, bytearray_obj) == -1 {

@@ -1,5 +1,5 @@
 // Translates _PyUnicode_InitEncodings and its helpers of
-// Objects/unicodeobject.c of CPython 3.14.6: the initialization of the
+// Objects/unicodeobject.c of CPython 3.15.3: the initialization of the
 // codec registry, and the normalization of the filesystem and standard
 // stream encodings to the names of their Python codecs.
 //

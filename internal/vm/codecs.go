@@ -1,4 +1,4 @@
-// Translates Python/codecs.c of CPython 3.14.6: the codec registry (the
+// Translates Python/codecs.c of CPython 3.15.3: the codec registry (the
 // search functions, the cache of what they return, the lookup of a codec,
 // and encoding and decoding through it), the registry of error handlers,
 // and the built-in error handlers strict, ignore, replace,

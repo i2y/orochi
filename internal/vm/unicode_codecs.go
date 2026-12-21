@@ -1,5 +1,5 @@
 // Translates from Objects/unicodeobject.c and Objects/stringlib/codecs.h of
-// CPython 3.14.6: PyUnicode_AsEncodedString, PyUnicode_FromEncodedObject
+// CPython 3.15.3: PyUnicode_AsEncodedString, PyUnicode_FromEncodedObject
 // and PyUnicode_Decode, which run UTF-8, UTF-16, UTF-32, ASCII and Latin-1
 // directly and the other codecs through the codec registry (codecs.go);
 // the UTF-8, ASCII and Latin-1 codecs; the error handling of the codecs

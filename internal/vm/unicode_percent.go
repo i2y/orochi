@@ -1,6 +1,5 @@
 // Translates the printf-style formatting of str (str % args) of
-// Objects/unicode_format.c of CPython 3.15.3 (Objects/unicodeobject.c of
-// 3.14.6): PyUnicode_Format and its helpers, and _PyUnicode_FormatLong.
+// Objects/unicode_format.c of CPython 3.15.3: PyUnicode_Format and its helpers, and _PyUnicode_FormatLong.
 // The flags F_LJUST, F_ZERO and F_ALT of Include/internal/pycore_format.h
 // are in unicode_format.go; F_SIGN and F_BLANK are here.
 

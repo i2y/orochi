@@ -1,7 +1,7 @@
-// Translates the parts of Objects/unicodeobject.c of CPython 3.14.6 that
-// build strings: _PyUnicodeWriter (the PyUnicodeWriter API),
-// PyUnicode_FromFormat, PyUnicode_Join, PyUnicode_IsIdentifier and
-// PyObject_ASCII.
+// Translates the parts of CPython 3.15.3 that build strings: the
+// PyUnicodeWriter API (Objects/unicode_writer.c), PyUnicode_FromFormat,
+// PyUnicode_Join and PyUnicode_IsIdentifier (Objects/unicodeobject.c) and
+// PyObject_ASCII (Objects/object.c).
 //
 // orochi: PyUnicode_FromFormat takes Go values (see its comment).
 

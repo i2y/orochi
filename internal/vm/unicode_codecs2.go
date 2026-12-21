@@ -1,4 +1,4 @@
-// Translates the codecs of Objects/unicodeobject.c of CPython 3.14.6 that
+// Translates the codecs of Objects/unicodeobject.c of CPython 3.15.3 that
 // unicode_codecs.go does not have: UTF-7, UTF-32, UTF-16 (with the
 // UTF-16 and UTF-32 functions of Objects/stringlib/codecs.h),
 // unicode-escape, raw-unicode-escape and charmap (with the EncodingMap

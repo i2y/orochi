@@ -1,4 +1,4 @@
-// Translates Modules/_struct.c of CPython 3.14.6 with
+// Translates Modules/_struct.c of CPython 3.15.3 with
 // Modules/clinic/_struct.c.h: the built-in module _struct, which the
 // struct module re-exports: the format parser and its native, big-endian
 // and little-endian tables, the Struct type and its unpack iterator, the
@@ -2545,7 +2545,16 @@ func s_pack(ts *ThreadState, self Value, args []Value) Value {
 
 	/* Allocate a new string. The size is exact and known before any
 	 * packing, so the result is written in place rather than through a
-	 * bytes writer. */
+	 * bytes writer, except for a size of one byte: C finishes its writer
+	 * from the writer's small buffer, so that result is the cached
+	 * character. */
+	if soself.s_size == 1 {
+		var small [1]byte
+		if s_pack_internal(ts, soself, args, 0, small[:], state) != 0 {
+			return NULL
+		}
+		return bytesCopy(small[:])
+	}
 	result := PyBytes_FromStringAndSizeNULL(ts, soself.s_size)
 	if result.IsNULL() {
 		return NULL

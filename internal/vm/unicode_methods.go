@@ -1,5 +1,5 @@
 // Translates the methods of str of Objects/unicodeobject.c of CPython
-// 3.14.6 (from "Helpers" to the iterators), with their Argument Clinic
+// 3.15.3 (from "Helpers" to the iterators), with their Argument Clinic
 // parsing of Objects/clinic/unicodeobject.c.h: search, case operations,
 // join, padding, split, replace, strip, the predicates, the sequence and
 // mapping slots, str() and the str type, and the str iterators.

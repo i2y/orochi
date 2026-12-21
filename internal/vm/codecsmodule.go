@@ -1,5 +1,5 @@
 // Translates Modules/_codecsmodule.c and Modules/clinic/_codecsmodule.c.h
-// of CPython 3.14.6: the _codecs module, which the codecs module and the
+// of CPython 3.15.3: the _codecs module, which the codecs module and the
 // encodings package wrap. It gives access to the codec registry
 // (register, unregister, lookup, encode, decode; codecs.go), the built-in
 // codecs (the <encoding>_encode and <encoding>_decode functions and
@@ -19,8 +19,8 @@
 // Py_BuildValue("Nn", ...) and Py_BuildValue("Nni", ...) are
 // PyTuple_Pack.
 //
-// _forget_codec and _normalize_encoding, which earlier versions of
-// _codecs had, are not in CPython 3.14.6.
+// _forget_codec, which earlier versions of _codecs had, is not in CPython
+// 3.15.3.
 
 package vm
 

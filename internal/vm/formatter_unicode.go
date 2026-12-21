@@ -1,8 +1,8 @@
-// Translates Python/formatter_unicode.c of CPython 3.14.6, the built-in
-// formatters of str, int, float and complex that format(), str.format and
-// f-strings reach through __format__, with
-// _PyUnicode_InsertThousandsGrouping of Objects/unicodeobject.c and its
-// helpers of Objects/stringlib/localeutil.h, and the __format__ methods of
+// Translates Objects/unicode_formatter.c of CPython 3.15.3 (Python/
+// formatter_unicode.c of 3.14.6), the built-in formatters of str, int,
+// float and complex that format(), str.format and f-strings reach through
+// __format__, with _PyUnicode_InsertThousandsGrouping, which is in the same
+// file, and its helpers of Objects/stringlib/localeutil.h, and the __format__ methods of
 // int (Objects/longobject.c), float (Objects/floatobject.c) and complex
 // (Objects/complexobject.c) with their Argument Clinic code
 // (Objects/clinic/{longobject,floatobject,complexobject}.c.h).
@@ -993,6 +993,9 @@ func format_long_internal(ts *ThreadState, value Value, format *InternalFormatSp
 			goto done
 		}
 		tmp = asStr(PyUnicode_FromOrdinal(ts, rune(x)))
+		if tmp == nil {
+			goto done
+		}
 		inumeric_chars = 0
 		n_digits = 1
 		maxchar = max(maxchar, rune(x))

@@ -1,4 +1,4 @@
-// Translates the core of Objects/unicodeobject.c of CPython 3.14.6: the
+// Translates the core of Objects/unicodeobject.c of CPython 3.15.3: the
 // PEP 393 representation of str, creation, access, hashing, comparison,
 // concatenation and interning.
 

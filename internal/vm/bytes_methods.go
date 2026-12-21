@@ -1,4 +1,4 @@
-// Translates Objects/bytes_methods.c of CPython 3.14.6 and the byte string
+// Translates Objects/bytes_methods.c of CPython 3.15.3 and the byte string
 // instances of the stringlib templates that Objects/bytesobject.c and
 // Objects/bytearrayobject.c compile: Objects/stringlib/join.h,
 // partition.h, split.h, ctype.h and transmogrify.h (with the Argument

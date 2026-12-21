@@ -4,8 +4,10 @@
 // (json.encoder's c_encode_basestring and c_encode_basestring_ascii), and
 // the types _json.Scanner (make_scanner, json.scanner's c_make_scanner)
 // and _json.Encoder (make_encoder, json.encoder's c_make_encoder). _json.c
-// has no Argument Clinic file in 3.14.6: it parses its arguments with
-// PyArg_ParseTuple and PyArg_ParseTupleAndKeywords.
+// has an Argument Clinic file (Modules/clinic/_json.c.h) for scanstring,
+// encode_basestring_ascii and encode_basestring in 3.15.3; the other
+// functions and the types parse their arguments with PyArg_ParseTuple and
+// PyArg_ParseTupleAndKeywords.
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
@@ -27,15 +29,9 @@
 //     _json.encode_basestring_ascii and _json.encode_basestring points to
 //     (PyModule_FromDef keeps a pointer to the entry) and which are the
 //     only PyMethodDefs of those functions.
-//   - fast_encode and encoder_write_string are those of CPython's main
-//     branch, commit dec624e0afe6 (gh-135336), with the change of commit
-//     b7e1d51e6b07 (gh-148241) for subclasses of str: write_escaped_ascii
-//     and write_escaped_unicode write a string that needs no escape to the
-//     writer between its quotes, where 3.14 makes the escaped str and then
-//     writes it, which writes the same text. The text is the same in every
-//     case, no Python code is called (the characters of a subclass of str
-//     are read directly, as 3.14's ascii_escape_unicode and escape_unicode
-//     read them), and the errors are the same.
+//   - The characters of a subclass of str are read directly by
+//     write_escaped_ascii, write_escaped_unicode, ascii_escape_unicode and
+//     escape_unicode, as in C: no Python code is called for them.
 //   - PyLong_FromVoidPtr(obj), the key of obj in markers, is
 //     builtin_id_of(obj), the id() of obj, which is its address in orochi
 //     as in CPython (see bltinmodule.go).
