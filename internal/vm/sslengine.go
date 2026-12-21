@@ -748,12 +748,6 @@ func sslErrorIsFatal(err error) bool {
 	return true
 }
 
-// failedCallError raises the error of an SSL call on a connection that a
-// fatal error left in init (failed): its handshake fails at once with no
-// error queued, which SSL_get_error makes SSL_ERROR_ZERO_RETURN once
-// SSL_RECEIVED_SHUTDOWN is set and SSL_ERROR_SYSCALL, an EOF for CPython,
-// otherwise. It reports false, raising nothing, while the connection has
-// not failed.
 // getSocket is get_socket: a connection over a socket fails with
 // "Underlying socket connection gone" once the socket was collected or
 // closed (or detached). Connections over memory BIOs have none.
@@ -789,6 +783,12 @@ func (e *sslEngine) setEOFError(ts *ThreadState, state *sslmoduleState) bool {
 	return got
 }
 
+// failedCallError raises the error of an SSL call on a connection that a
+// fatal error left in init (failed): its handshake fails at once with no
+// error queued, which SSL_get_error makes SSL_ERROR_ZERO_RETURN once
+// SSL_RECEIVED_SHUTDOWN is set and SSL_ERROR_SYSCALL, an EOF for CPython,
+// otherwise. It reports false, raising nothing, while the connection has
+// not failed.
 func (e *sslEngine) failedCallError(ts *ThreadState, state *sslmoduleState, line int) bool {
 	e.stateMu.Lock()
 	failed, received := e.failed, e.receivedShutdown
@@ -1063,6 +1063,14 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	// or ECDHE cipher in common. An empty list is that case too:
 	// crypto/tls would take its defaults for it, so it gets the reserved
 	// group 0, which it does not implement.
+	//
+	// orochi: OpenSSL's server takes the first group of the client's key
+	// shares that it supports, and sends a HelloRetryRequest only when
+	// none is. crypto/tls does not report the key shares to the program:
+	// its server moves the groups that have a key share to the front of
+	// its own list, and then the post-quantum hybrids, so with several
+	// groups in common it can pick another group than OpenSSL does, and
+	// it sends a HelloRetryRequest only for the group it picked.
 	if len(groups) == 0 {
 		groups = []tls.CurveID{0}
 	}
