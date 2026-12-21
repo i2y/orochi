@@ -50,6 +50,9 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	if ex := c.validateKeywords(x.Keywords); ex != nil {
 		return ex
 	}
+	if ex := c.checkCaller(x.Func); ex != nil {
+		return ex
+	}
 	if hasStarred(x.Args) || hasKwUnpack(x.Keywords) {
 		return c.codegenCallEx(x, dst)
 	}

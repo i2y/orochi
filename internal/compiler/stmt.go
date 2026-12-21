@@ -709,6 +709,21 @@ func (c *compiler) codegenRaise(x *ast.Raise) *pyerr.Exception {
 }
 
 func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
+	/* Always emit a warning if the test is a non-zero length tuple */
+	nonEmptyTuple := false
+	switch t := x.Test.(type) {
+	case *ast.Tuple:
+		nonEmptyTuple = len(t.Elts) > 0
+	case *ast.Constant:
+		if tc, ok := t.Value.(ast.ConstTuple); ok {
+			nonEmptyTuple = len(tc) > 0
+		}
+	}
+	if nonEmptyTuple {
+		if ex := c.warnAt(LOC(x), "assertion is always true, perhaps remove parentheses?"); ex != nil {
+			return ex
+		}
+	}
 	if c.optimize != 0 {
 		return nil
 	}
@@ -732,7 +747,7 @@ func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
 	} else {
 		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 0)
 	}
-	c.u.seq.emit(loc, bytecode.OpRaise, 0, base, -1, 0)
+	c.u.seq.emit(LOC(x.Test), bytecode.OpRaise, 0, base, -1, 0)
 	c.u.seq.useLabel(end)
 	return nil
 }

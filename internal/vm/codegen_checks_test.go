@@ -8,6 +8,34 @@ import "testing"
 // with a generator expression, the limit of nested blocks, and the context
 // of the errors of the parser and the compiler.
 
+// TestCodegenWarnings checks the SyntaxWarnings of the code generator that
+// CPython 3.14 reports at compile time: an assert of a non-empty tuple, a
+// call or a subscript of a constant, and an index that is not an int or a
+// slice, with their lines, and the module filter of compile().
+func TestCodegenWarnings(t *testing.T) {
+	checkSameAsCPython(t, `import warnings
+for src in ["assert (1,2)", "assert (1,2), 'm'", "x = 1\nassert (x, 2)", "assert ()", "assert (1,)", "x is 1", "x is ()", "1 is x", "[] is x", "x is []", "x is not 'a'", "x == 1 is 1", "f'{x}' is 1", "'a' in 'b' is 'c'", "return 1", "def f():\n  try:\n    pass\n  finally:\n    return 1", "while 1:\n  try:\n    pass\n  finally:\n    break", "for i in x:\n  try:\n    pass\n  finally:\n    continue", "x = 1() ", "1[0]", "'a'[0]", "x = 1 (2)", "None()", "(1, 2)()", "[1][2]", "{}[1]", "(1)(2)", "1.5()", "...()", "f'a'()", "1 .a", "'' ''()", "x = [1][1,2]", "'a' 'b'[x]", "del x[1] if 1 else 2", "print(1)"]:
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always')
+        try:
+            compile(src, '<s>', 'exec')
+        except SyntaxError as e:
+            print(repr(src), 'SyntaxError', e.msg)
+        print(repr(src), [(x.category.__name__, str(x.message), x.lineno) for x in w])
+`)
+	checkSameAsCPython(t, `
+import warnings
+src = "x = 1()\nassert (1, 2)\n"
+warnings.filterwarnings("error", module="pkg.mod")
+for m in ("pkg.mod", "other"):
+    try:
+        compile(src, "<s>", "exec", module=m)
+        print(m, "compiled")
+    except SyntaxError as e:
+        print(m, "SyntaxError", e.msg, e.lineno)
+`)
+}
+
 // TestInlinedAllAnyTupleOfGenexp checks the inlined calls of all,
 // any and tuple with one generator expression: laziness,
 // shadowed builtins, subclasses, tracebacks, trace events, the code
@@ -360,4 +388,84 @@ print('checks', checks, 'bad', bad)
 	if want := "checks 23 bad []\n"; out != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
+}
+
+// TestAssertRaiseLocation checks the position of the AssertionError that
+// an assert raises: CPython 3.14 puts the RAISE_VARARGS at the test, so
+// the traceback underlines the test and not the whole statement.
+func TestAssertRaiseLocation(t *testing.T) {
+	checkSameAsCPython(t, `
+import traceback
+for src in ["assert None", "assert 1 > 2, 'm'", "assert (\n 1 > 2), 'x'", "assert (1 and\n 0)",
+            "def f(a):\n  assert a == 1, a + 1\nf(0)", "class C:\n  assert not 1\n"]:
+    try:
+        exec(compile(src, "<s>", "exec"))
+    except AssertionError as e:
+        print(repr(src), [(f.lineno, f.end_lineno, f.colno, f.end_colno) for f in traceback.extract_tb(e.__traceback__)][1:])
+        traceback.print_exception(e, file=__import__("sys").stdout)
+`)
+}
+
+// TestCodegenWarningsInFinally checks that the SyntaxWarnings of a finally
+// body are issued once for the copy that runs normally and not for the
+// copy that handles an exception.
+func TestCodegenWarningsInFinally(t *testing.T) {
+	checkSameAsCPython(t, `import warnings, textwrap
+srcs = ["""
+try:
+    pass
+finally:
+    1 is 1  # line 5
+    try:
+        pass
+    finally: # nested
+        1 is 1  # line 9
+""", """
+try:
+    pass
+except* ValueError:
+    pass
+finally:
+    1 is 1
+""", """
+def f():
+    for i in x:
+        try:
+            return 1
+        finally:
+            1 is 1
+            break
+""", """
+try:
+    pass
+except ValueError:
+    1 is 1
+else:
+    1 is 2
+finally:
+    1 is 3
+    assert (1, 2)
+    x = 1()
+""", """
+with a:
+    try:
+        pass
+    finally:
+        return 1 is 4
+""", """
+async def f():
+    async with a:
+        try:
+            pass
+        finally:
+            1 is 5
+            x = [1][1, 2]
+"""]
+for s in srcs:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try: compile(s, '<stdin>', 'exec')
+        except SyntaxError as e: print('SE', e.msg)
+    print(sorted((wm.lineno, str(wm.message)) for wm in caught))
+`)
 }
