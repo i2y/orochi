@@ -3678,14 +3678,18 @@ func array_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 		return NULL
 	}
 
-	auditInitial := initial
-	if auditInitial.IsNULL() {
-		auditInitial = Py_None
-	}
 	// PySys_Audit("array.__new__", "sO", s, initial ? initial : Py_None)
-	if PySys_Audit(ts, "array.__new__",
-		PyUnicode_FromString(c), auditInitial) < 0 {
-		return NULL
+	// orochi: the arguments are made only for a hook, as Py_BuildValue makes
+	// them in C.
+	if should_audit(ts.interp) != 0 {
+		auditInitial := initial
+		if auditInitial.IsNULL() {
+			auditInitial = Py_None
+		}
+		if PySys_Audit(ts, "array.__new__",
+			PyUnicode_FromString(c), auditInitial) < 0 {
+			return NULL
+		}
 	}
 
 	if c == "u" {
