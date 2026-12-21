@@ -1,4 +1,4 @@
-// Translates Objects/weakrefobject.c of CPython 3.14.6 with the inline
+// Translates Objects/weakrefobject.c of CPython 3.15.3 with the inline
 // functions of Include/weakrefobject.h, Include/cpython/weakrefobject.h and
 // Include/internal/pycore_weakref.h, and the weak reference list access of
 // Include/internal/pycore_object.h: weak references (weakref.ref, which is

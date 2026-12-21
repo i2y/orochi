@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Objects/dictobject.c: the insertion-order
+// Translated from CPython 3.15.3 Objects/dictobject.c: the insertion-order
 // behavior of the dicts that Python/symtable.c uses.
 //
 // orochi: this is only the small ordered mapping symtable.c needs, not a

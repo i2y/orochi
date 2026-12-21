@@ -1,4 +1,4 @@
-// Translates Objects/capsule.c of CPython 3.14.6 (with the declarations of
+// Translates Objects/capsule.c of CPython 3.15.3 (with the declarations of
 // Include/pycapsule.h and Include/internal/pycore_capsule.h): capsules,
 // which wrap a pointer of a module so that other modules can find it
 // through the import system.

@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Objects/setobject.c, Objects/unicodeobject.c
+// Translated from CPython 3.15.3 Objects/setobject.c, Objects/unicodeobject.c
 // (unicode_hash) and Python/pyhash.c (pysiphash): the string sets that
 // Python/symtable.c iterates during analysis.
 //

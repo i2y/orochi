@@ -342,7 +342,7 @@ out.append(log)
 out.append(refs[2]())
 out.append(refs[0].key)
 `},
-	// importlib._bootstrap's _WeakValueDictionary (of CPython 3.14.6),
+	// importlib._bootstrap's _WeakValueDictionary (of CPython 3.15.3),
 	// whose KeyedRef callbacks remove dead entries with
 	// _remove_dead_weakref, with ref's __new__ and __init__ called by name
 	// and remove set after the class statement (the next case is the

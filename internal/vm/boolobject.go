@@ -1,4 +1,4 @@
-// Translates Objects/boolobject.c of CPython 3.14.6: bool.
+// Translates Objects/boolobject.c of CPython 3.15.3: bool.
 
 package vm
 

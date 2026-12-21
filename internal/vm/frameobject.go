@@ -2156,7 +2156,7 @@ func PyFrame_GetGenerator(ts *ThreadState, frame *PyFrameObject) Value {
 	return frame_generator_get(ts, valueOf(frame), nil)
 }
 
-// The functions of Python/ceval.c of CPython 3.14.6 that return the
+// The functions of Python/ceval.c of CPython 3.15.3 that return the
 // locals, globals and builtins of the running frame.
 
 // PyEval_GetLocals returns the locals of the running frame: its locals

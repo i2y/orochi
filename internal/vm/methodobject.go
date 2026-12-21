@@ -1,5 +1,5 @@
 // Translates Include/methodobject.h and the core of Objects/methodobject.c
-// of CPython 3.14.6: functions written in Go (builtin_function_or_method).
+// of CPython 3.15.3: functions written in Go (builtin_function_or_method).
 
 package vm
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// These constants were produced by CPython 3.14.6 with PYTHONHASHSEED=0.
+// These constants were produced by CPython 3.15.3 with PYTHONHASHSEED=0.
 func TestPySetCPythonHashesAndOrder(t *testing.T) {
 	hashes := map[string]int64{
 		"":                            0,
