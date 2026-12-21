@@ -159,7 +159,7 @@ func resolve_implementation_info(ts *vm.ThreadState, ufunc *PyUFuncObject,
 	op_dtypes []*PyArray_DTypeMeta, only_promoters bool, out_info *vm.Value) int {
 	nin, nargs := ufunc.Nin, ufunc.Nargs
 	/* PyDict_Values returns a snapshot, safe against concurrent additions. */
-	loops := vm.PyDict_Values(ufunc.Loops)
+	loops := vm.PyDict_Values(ts, ufunc.Loops)
 	if loops.IsNULL() {
 		return -1
 	}

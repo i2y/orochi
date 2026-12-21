@@ -1519,7 +1519,7 @@ Return a list of all known dialect names.
 [clinic start generated code]*/
 
 func _csv_list_dialects_impl(ts *ThreadState, module Value) Value {
-	return PyDict_Keys(get_csv_state(module).dialects)
+	return PyDict_Keys(ts, get_csv_state(module).dialects)
 }
 
 func csv_register_dialect(ts *ThreadState, module Value, args *TupleObject, kwargs *DictObject) Value {

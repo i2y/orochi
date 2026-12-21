@@ -2222,7 +2222,7 @@ func _methodcaller_initialize_vectorcall(ts *ThreadState, mc *methodcallerobject
 	kwds := mc.kwds
 
 	if kwds != nil && PyDict_Size(ts, kwds.value()) != 0 {
-		values := PyDict_Values(kwds.value())
+		values := PyDict_Values(ts, kwds.value())
 		if values.IsNULL() {
 			return -1
 		}

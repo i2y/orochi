@@ -624,7 +624,7 @@ func TestWarningsModule(t *testing.T) {
 			func(w *warnTest) string {
 				var names []string
 				d := PyModule_GetDict(w.ts, w.mod)
-				for _, k := range asList(PyDict_Keys(d)).ObItem {
+				for _, k := range asList(PyDict_Keys(w.ts, d)).ObItem {
 					if name := asStr(k).goString(); !strings.HasPrefix(name, "__") {
 						names = append(names, name)
 					}

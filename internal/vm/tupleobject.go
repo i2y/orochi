@@ -852,7 +852,7 @@ func _PyTuple_Resize(ts *ThreadState, pv *Value, newsize int) int {
 	var v *TupleObject
 	var oldsize int
 
-	if pv.IsNULL() || !Py_IS_TYPE(*pv, &PyTuple_Type) {
+	if pv.IsNULL() || !Py_IS_TYPE(*pv, &PyTuple_Type) || newsize < 0 {
 		*pv = NULL
 		PyErr_BadInternalCall(ts)
 		return -1
@@ -870,20 +870,18 @@ func _PyTuple_Resize(ts *ThreadState, pv *Value, newsize int) int {
 	if oldsize == 0 {
 		/* The empty tuple is statically allocated so we never
 		   resize it in-place. */
-		if newsize < 0 {
+		// orochi: PyTuple_New has no errors; tuple_alloc has them.
+		op := tuple_alloc(ts, newsize)
+		if op == nil {
 			*pv = NULL
-			PyErr_BadInternalCall(ts)
 			return -1
 		}
-		*pv = PyTuple_New(newsize).value()
+		*pv = op.value()
 		return 0
 	}
 
-	// orochi: PyObject_GC_Resize's MemoryError for a size whose array
-	// cannot be made, which C raises after clearing the items past
-	// newsize, is raised first, as a negative newsize would clear items
-	// before the array.
-	if newsize < 0 || uint(newsize) > (uint(maxSsize)-(sizeofPyTupleObject-
+	/* Check for overflow */
+	if uint(newsize) > (uint(maxSsize)-(sizeofPyTupleObject-
 		sizeofPyObjectPtr))/uint(sizeofValue) {
 		*pv = NULL
 		PyErr_NoMemory(ts)

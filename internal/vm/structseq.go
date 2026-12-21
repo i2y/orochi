@@ -418,7 +418,7 @@ func structseq_replace(ts *ThreadState, op Value, args *TupleObject, kwargs *Dic
 		}
 		// Check if there are any unexpected fields.
 		if PyDict_GET_SIZE(kwargs) > 0 {
-			names := PyDict_Keys(kwargs.value())
+			names := PyDict_Keys(ts, kwargs.value())
 			if !names.IsNULL() {
 				PyErr_Format(ts, PyExc_TypeError, "Got unexpected field name(s): %R", names)
 			}

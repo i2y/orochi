@@ -1302,7 +1302,7 @@ func mutablemapping_add_pairs(ts *ThreadState, self, pairs Value) int {
 func mutablemapping_update_arg(ts *ThreadState, self, arg Value) int {
 	res := 0
 	if PyAnyDict_CheckExact(arg) {
-		items := PyDict_Items(arg)
+		items := PyDict_Items(ts, arg)
 		if items.IsNULL() {
 			return -1
 		}
@@ -1371,7 +1371,7 @@ func mutablemapping_update(ts *ThreadState, self Value, args *TupleObject, kwarg
 
 	// now handle kwargs
 	if kwargs != nil && PyDict_GET_SIZE(kwargs) != 0 {
-		items := PyDict_Items(kwargs.value())
+		items := PyDict_Items(ts, kwargs.value())
 		if items.IsNULL() {
 			return NULL
 		}

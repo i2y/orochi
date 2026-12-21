@@ -99,7 +99,7 @@ func namespace_repr(ts *ThreadState, ns Value) Value {
 
 	d = _PyNamespace_CAST(ns).nsDict.value()
 
-	keys = PyDict_Keys(d)
+	keys = PyDict_Keys(ts, d)
 	if keys.IsNULL() {
 		goto error
 	}

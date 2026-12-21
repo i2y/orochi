@@ -3176,7 +3176,7 @@ func merge_class_dict(ts *ThreadState, dict, aclass Value) int {
 func type___dir__(ts *ThreadState, self Value) Value {
 	dict := PyDict_New()
 	if merge_class_dict(ts, dict, self) == 0 {
-		return PyDict_Keys(dict)
+		return PyDict_Keys(ts, dict)
 	}
 	return NULL
 }
@@ -3629,7 +3629,7 @@ func object___dir__(ts *ThreadState, self Value) Value {
 	if !itsclass.IsNULL() && merge_class_dict(ts, dict, itsclass) != 0 {
 		return NULL
 	}
-	return PyDict_Keys(dict)
+	return PyDict_Keys(ts, dict)
 }
 
 // PyType_Type is type.

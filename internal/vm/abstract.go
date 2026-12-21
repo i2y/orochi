@@ -1382,7 +1382,7 @@ func PyMapping_Keys(ts *ThreadState, o Value) Value {
 		return null_error(ts)
 	}
 	if PyAnyDict_CheckExact(o) {
-		return PyDict_Keys(o)
+		return PyDict_Keys(ts, o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.keys)
 }
@@ -1393,7 +1393,7 @@ func PyMapping_Items(ts *ThreadState, o Value) Value {
 		return null_error(ts)
 	}
 	if PyAnyDict_CheckExact(o) {
-		return PyDict_Items(o)
+		return PyDict_Items(ts, o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.items)
 }
@@ -1404,7 +1404,7 @@ func PyMapping_Values(ts *ThreadState, o Value) Value {
 		return null_error(ts)
 	}
 	if PyAnyDict_CheckExact(o) {
-		return PyDict_Values(o)
+		return PyDict_Values(ts, o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.values)
 }

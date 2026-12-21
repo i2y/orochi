@@ -1547,7 +1547,7 @@ func _elementtree_Element_items_impl(ts *ThreadState, self *ElementObject) Value
 		return PyList_New(0).value()
 	}
 
-	return PyDict_Items(self.extra.attrib)
+	return PyDict_Items(ts, self.extra.attrib)
 }
 
 /*[clinic input]
@@ -1568,7 +1568,7 @@ func _elementtree_Element_keys_impl(ts *ThreadState, self *ElementObject) Value 
 		return PyList_New(0).value()
 	}
 
-	return PyDict_Keys(self.extra.attrib)
+	return PyDict_Keys(ts, self.extra.attrib)
 }
 
 func element_length(ts *ThreadState, op Value) int {

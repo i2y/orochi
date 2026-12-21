@@ -1029,7 +1029,7 @@ func module_dir(ts *ThreadState, self Value) Value {
 			if rc > 0 {
 				result = _PyObject_CallNoArgs(ts, dirfunc)
 			} else if rc == 0 {
-				result = PyDict_Keys(dict)
+				result = PyDict_Keys(ts, dict)
 			}
 		} else {
 			PyErr_Format(ts, PyExc_TypeError, "<module>.__dict__ is not a dictionary")

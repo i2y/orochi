@@ -2463,12 +2463,11 @@ func dict_ass_sub(ts *ThreadState, mp, v, w Value) int {
 	}
 }
 
-// keys_lock_held returns the list of the keys of dict. orochi: its callers
-// take no thread state (see PyDict_Keys), so a dict that is NULL or not a
-// dict, for which CPython raises SystemError, panics.
-func keys_lock_held(dict Value) Value {
+// keys_lock_held returns the list of the keys of dict.
+func keys_lock_held(ts *ThreadState, dict Value) Value {
 	if dict.IsNULL() || !PyAnyDict_Check(dict) {
-		panic("PyDict_Keys: bad argument to internal function")
+		PyErr_BadInternalCall(ts)
+		return NULL
 	}
 	mp := asDict(dict)
 	var v *ListObject
@@ -2489,18 +2488,17 @@ func keys_lock_held(dict Value) Value {
 	return v.value()
 }
 
-// PyDict_Keys returns the list of the keys of dict. orochi: it takes no
-// thread state, as its callers (abstract.go, moduleobject.go, structseq.go)
-// call it, so a non-dict argument panics instead of raising SystemError.
-func PyDict_Keys(dict Value) Value {
-	return keys_lock_held(dict)
+// PyDict_Keys returns the list of the keys of dict.
+func PyDict_Keys(ts *ThreadState, dict Value) Value {
+	return keys_lock_held(ts, dict)
 }
 
 // values_lock_held returns the list of the values of dict. orochi: see
 // keys_lock_held.
-func values_lock_held(dict Value) Value {
+func values_lock_held(ts *ThreadState, dict Value) Value {
 	if dict.IsNULL() || !PyAnyDict_Check(dict) {
-		panic("PyDict_Values: bad argument to internal function")
+		PyErr_BadInternalCall(ts)
+		return NULL
 	}
 	mp := asDict(dict)
 	var v *ListObject
@@ -2521,15 +2519,16 @@ func values_lock_held(dict Value) Value {
 
 // PyDict_Values returns the list of the values of dict. orochi: see
 // PyDict_Keys.
-func PyDict_Values(dict Value) Value {
-	return values_lock_held(dict)
+func PyDict_Values(ts *ThreadState, dict Value) Value {
+	return values_lock_held(ts, dict)
 }
 
 // items_lock_held returns the list of the (key, value) tuples of dict.
 // orochi: see keys_lock_held.
-func items_lock_held(dict Value) Value {
+func items_lock_held(ts *ThreadState, dict Value) Value {
 	if dict.IsNULL() || !PyAnyDict_Check(dict) {
-		panic("PyDict_Items: bad argument to internal function")
+		PyErr_BadInternalCall(ts)
+		return NULL
 	}
 	mp := asDict(dict)
 	var v *ListObject
@@ -2553,9 +2552,8 @@ func items_lock_held(dict Value) Value {
 }
 
 // PyDict_Items returns the list of the (key, value) tuples of dict.
-// orochi: see PyDict_Keys.
-func PyDict_Items(dict Value) Value {
-	return items_lock_held(dict)
+func PyDict_Items(ts *ThreadState, dict Value) Value {
+	return items_lock_held(ts, dict)
 }
 
 const dict_fromkeys__doc__ = "fromkeys($type, iterable, value=None, /)\n" +
@@ -3606,6 +3604,11 @@ const update__doc__ = "D.update([E, ]**F) -> None.  Update D from mapping/iterab
 
 /* Return 1 if `key` is in dict `op`, 0 if not, and -1 on error. */
 func PyDict_Contains(ts *ThreadState, op, key Value) int {
+	if !PyAnyDict_Check(op) {
+		PyErr_BadInternalCall(ts)
+		return -1
+	}
+
 	hash := setHashFast(ts, key)
 	if hash == -1 {
 		dict_unhashable_type(ts, op, key)

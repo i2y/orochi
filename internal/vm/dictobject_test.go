@@ -1323,9 +1323,15 @@ func TestDictCAPI(t *testing.T) {
 		repr(a) == "{'x': 5, 'y': 3, 'z': 0, 'w': 9}")
 
 	// PyDict_Keys, PyDict_Values, PyDict_Items, PyDict_Copy, PyDict_Size.
-	check("Keys", repr(PyDict_Keys(a)) == "['x', 'y', 'z', 'w']")
-	check("Values", repr(PyDict_Values(a)) == "[5, 3, 0, 9]")
-	check("Items", repr(PyDict_Items(a)) == "[('x', 5), ('y', 3), ('z', 0), ('w', 9)]")
+	check("Keys non-dict", PyDict_Keys(ts, setList()).IsNULL())
+	raised("Keys non-dict", PyExc_SystemError, "bad argument to internal function")
+	check("Values non-dict", PyDict_Values(ts, setList()).IsNULL())
+	raised("Values non-dict", PyExc_SystemError, "bad argument to internal function")
+	check("Items non-dict", PyDict_Items(ts, NULL).IsNULL())
+	raised("Items non-dict", PyExc_SystemError, "bad argument to internal function")
+	check("Keys", repr(PyDict_Keys(ts, a)) == "['x', 'y', 'z', 'w']")
+	check("Values", repr(PyDict_Values(ts, a)) == "[5, 3, 0, 9]")
+	check("Items", repr(PyDict_Items(ts, a)) == "[('x', 5), ('y', 3), ('z', 0), ('w', 9)]")
 	check("Copy", repr(mustOK(t, ts, PyDict_Copy(ts, a))) == repr(a))
 	check("Copy non-dict", PyDict_Copy(ts, i(1)).IsNULL())
 	raised("Copy non-dict", PyExc_SystemError, "bad argument to internal function")
@@ -1336,6 +1342,8 @@ func TestDictCAPI(t *testing.T) {
 	// PyDict_Contains, the _KnownHash functions, PyDict_DelItem.
 	h := PyObject_Hash(ts, str("y"))
 	check("Contains", PyDict_Contains(ts, a, str("y")) == 1 && PyDict_Contains(ts, a, str("q")) == 0)
+	check("Contains non-dict", PyDict_Contains(ts, setList(), str("y")) == -1)
+	raised("Contains non-dict", PyExc_SystemError, "bad argument to internal function")
 	check("Contains unhashable", PyDict_Contains(ts, a, setList()) == -1)
 	raised("Contains unhashable", PyExc_TypeError, "cannot use 'list' as a dict key (unhashable type: 'list')")
 	check("_PyDict_Contains_KnownHash", _PyDict_Contains_KnownHash(ts, a, str("y"), h) == 1)
