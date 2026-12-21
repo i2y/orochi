@@ -180,3 +180,71 @@ for E in enum.Enum, enum.IntEnum, enum.Flag, enum.IntFlag, enum.StrEnum:
         print(type(e).__name__, e, type(e.__context__))
 `)
 }
+
+// TestAsyncComprehensionStopAsyncIteration covers a StopAsyncIteration that
+// the target, a condition or the element of an asynchronous comprehension
+// raises: only that of __anext__ ends the iteration.
+func TestAsyncComprehensionStopAsyncIteration(t *testing.T) {
+	checkSameAsCPython(t, `
+import types
+class Target:
+    def __init__(self, exc): self.exc = exc
+    def __setitem__(self, key, value): raise self.exc
+class BadIter:
+    def __iter__(self): raise StopAsyncIteration(42)
+class Item:
+    def __bool__(self): raise StopAsyncIteration('bool')
+    def __hash__(self): raise StopAsyncIteration('hash')
+    def __call__(self): raise StopAsyncIteration('call')
+async def source(*items):
+    for i in items:
+        yield i
+async def one(x): return x
+class Ends:
+    'An asynchronous iterator that ends in __anext__ or in its await.'
+    def __init__(self, how): self.how = how; self.n = 0
+    def __aiter__(self): return self
+    def __anext__(self):
+        self.n += 1
+        if self.n > 2 and self.how == 'anext': raise StopAsyncIteration
+        return self.get()
+    async def get(self):
+        if self.n > 2: raise StopAsyncIteration
+        return self.n
+def run(coro):
+    try:
+        coro.send(None)
+    except StopIteration as e:
+        return e.value
+    except BaseException as e:
+        c = e.__cause__
+        return type(e).__name__, e.args, type(c).__name__, c and c.args
+stop = StopAsyncIteration(1)
+async def a1(): return [0 async for Target(stop)[0] in source(1, 2)]
+async def a2(): return {0 async for Target(ValueError(3))[0] in source(1, 2)}
+async def a3(): return [0 async for i, j in source(BadIter())]
+async def a4(): return [0 async for i in source(1, Item()) if i]
+async def a5(): return {i async for i in source(1, Item())}
+async def a6(): return {i: 1 async for i in source(1, Item())}
+async def a7(): return [i() async for i in source(int, Item())]
+async def a8(): return [j async for i in source(1, 2) async for j in source(i, i)]
+async def a9(): return [j async for i in source(1, 2) for j in BadIter()]
+async def b1(): return [x async for i in source((0 async for Target(stop)[0] in source(1))) async for x in i]
+async def b2(): return [await one(i) async for i in Ends('anext')], [i async for i in Ends('await')]
+async def b3(): return [x async for i in Ends('await') async for x in Ends('anext')]
+async def b4():
+    r = []
+    async for i in source(1, 2):
+        r.append([i async for i in source(3, 4) if i > r.__len__()])
+    return r
+async def b5():
+    try:
+        return [i() async for i in source(int, Item())]
+    except StopAsyncIteration as e:
+        return 'caught', e.args
+async def b6(): return [i() async for i in source(int, Item())], [i() async for i in source(int, Item())]
+for f in a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6:
+    for i in range(2):
+        print(f.__name__, run(f()))
+`)
+}
