@@ -30,6 +30,18 @@ type Exception struct {
 	// arguments: args stays (msg,), and the text comes from the file.
 	AttrsOnly bool
 	Filename  string
+	// FilenameNone tells that args[1][0] is None: the tokenizer raised the
+	// error while it had no filename yet, as _syntaxerror_range does with a
+	// NULL tok->filename.
+	FilenameNone bool
+	// FilenameAttr, when FilenameAttrSet is true, is set as the exception's
+	// filename attribute once it is built, as _PyTokenizer_raise_init_error
+	// does to a SyntaxError that it receives, leaving its arguments alone.
+	FilenameAttr    string
+	FilenameAttrSet bool
+	// ShortArgs tells that args[1] has four items, (filename, lineno,
+	// offset, text), and so the exception has no end location.
+	ShortArgs bool
 	Lineno    int
 	Offset    int     // 1-based, in characters (code points) of Text, as SyntaxError.offset
 	Text      *string // the source line, or nil for None

@@ -1,4 +1,4 @@
-// Translates Parser/lexer/state.c and Parser/lexer/state.h from CPython 3.14.6.
+// Translates Parser/lexer/state.c and Parser/lexer/state.h from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -142,7 +142,10 @@ type State struct {
 	Parenlinenostack [MAXLEVEL]int
 	Parencolstack    [MAXLEVEL]int
 	Filename         string
-	Module           any
+	// FilenameSet tells that Filename is set, as C's tok->filename is not
+	// NULL. A syntax error raised before it is set has None for its filename.
+	FilenameSet bool
+	Module      any
 
 	Altindstack [MAXINDENT]int
 
@@ -226,6 +229,7 @@ func _PyTokenizer_tok_new() *State {
 	tok.LineStart = -1
 	tok.MultiLineStart = -1
 	tok.Filename = ""
+	tok.FilenameSet = false
 	tok.TypeComments = 0
 	tok.InteractiveUnderflow = IUNDERFLOW_NORMAL
 	tok.Underflow = nil

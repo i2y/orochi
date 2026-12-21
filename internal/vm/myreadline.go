@@ -1,4 +1,4 @@
-// Translates Parser/myreadline.c of CPython 3.14.6: PyOS_Readline, with
+// Translates Parser/myreadline.c of CPython 3.15.3: PyOS_Readline, with
 // which the tokenizer's interactive input (tok_underflow_interactive) and
 // input() at a terminal read a line, PyOS_StdioReadline and my_fgets,
 // which read it as the C library's fgets does, and PyOS_InputHook.

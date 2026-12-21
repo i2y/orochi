@@ -1,4 +1,4 @@
-// Translates Parser/lexer/buffer.c and Parser/lexer/buffer.h from CPython 3.14.6.
+// Translates Parser/lexer/buffer.c and Parser/lexer/buffer.h from CPython 3.15.3.
 package tokenizer
 
 /*

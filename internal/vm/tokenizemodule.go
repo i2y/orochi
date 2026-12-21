@@ -1,5 +1,5 @@
 // Translates Python/Python-tokenize.c and
-// Python/clinic/Python-tokenize.c.h of CPython 3.14.6: the _tokenize
+// Python/clinic/Python-tokenize.c.h of CPython 3.15.3: the _tokenize
 // module, whose TokenizerIter the tokenize module of the standard library
 // runs over the readline of a source.
 //

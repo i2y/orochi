@@ -1,4 +1,4 @@
-// Translates Python/Python-tokenize.c from CPython 3.14.6.
+// Translates Python/Python-tokenize.c from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -43,6 +43,7 @@ func NewIter(readline ReadlineFunc, extraTokens bool, encoding ...string) *Iter 
 	it := &Iter{}
 	it.Tok = _PyTokenizer_FromReadline(readline, enc, 1, 1)
 	it.Tok.Filename = "<string>"
+	it.Tok.FilenameSet = true
 	if extraTokens {
 		it.Tok.TokExtraTokens = 1
 	}

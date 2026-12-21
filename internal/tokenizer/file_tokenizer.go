@@ -1,4 +1,4 @@
-// Translates Parser/tokenizer/file_tokenizer.c from CPython 3.14.6.
+// Translates Parser/tokenizer/file_tokenizer.c from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -493,6 +493,7 @@ func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string, codecs Code
 	} else {
 		tok.Filename = "<string>"
 	}
+	tok.FilenameSet = true
 	// Warnings are disabled here as in C to avoid recursion while the warning
 	// machinery itself tries to determine a source encoding.
 	tok.ReportWarnings = 0

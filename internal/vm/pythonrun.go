@@ -190,18 +190,27 @@ func (fe *frontEnd) exception(e *pyerr.Exception, filename Value) Value {
 		if filename.IsNULL() || asStr(filename).goString() != e.Filename {
 			fn = PyUnicode_FromString(e.Filename)
 		}
+		if e.FilenameNone {
+			fn = Py_None
+		}
 		text := Py_None
 		if e.Text != nil {
 			text = PyUnicode_FromString(*e.Text)
 		}
-		endLineno, endOffset := Py_None, Py_None
-		if e.EndLinenoSet {
-			endLineno = MakeInt(int64(e.EndLineno))
+		var loc Value
+		if e.ShortArgs {
+			// (filename, lineno, offset, text), as Py_BuildValue("(OiiO)").
+			loc = PyTuple_Pack(fn, MakeInt(int64(e.Lineno)), MakeInt(int64(e.Offset)), text)
+		} else {
+			endLineno, endOffset := Py_None, Py_None
+			if e.EndLinenoSet {
+				endLineno = MakeInt(int64(e.EndLineno))
+			}
+			if e.EndOffsetSet {
+				endOffset = MakeInt(int64(e.EndOffset))
+			}
+			loc = PyTuple_Pack(fn, MakeInt(int64(e.Lineno)), MakeInt(int64(e.Offset)), text, endLineno, endOffset)
 		}
-		if e.EndOffsetSet {
-			endOffset = MakeInt(int64(e.EndOffset))
-		}
-		loc := PyTuple_Pack(fn, MakeInt(int64(e.Lineno)), MakeInt(int64(e.Offset)), text, endLineno, endOffset)
 		args = PyTuple_Pack(PyUnicode_FromString(e.Msg), loc)
 	} else if e.Type == "KeyboardInterrupt" && e.Msg == "" {
 		args = PyTuple_Pack()
@@ -211,6 +220,15 @@ func (fe *frontEnd) exception(e *pyerr.Exception, filename Value) Value {
 	exc := PyObject_Call(ts, typeValue(typ), asTuple(args), nil)
 	if exc.IsNULL() {
 		return NULL
+	}
+	if e.FilenameAttrSet {
+		fn := filename
+		if filename.IsNULL() || asStr(filename).goString() != e.FilenameAttr {
+			fn = PyUnicode_FromString(e.FilenameAttr)
+		}
+		if PyObject_SetAttr(ts, exc, _Py_ID.filename.value(), fn) < 0 {
+			return NULL
+		}
 	}
 	if !context.IsNULL() {
 		PyException_SetContext(exc, context)

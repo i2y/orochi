@@ -123,6 +123,7 @@ func _PyPegen_run_parser_from_string(str []byte, startRule int, filename string,
 		tok = tokenizer.FromString(str, execInput != 0, false, codecs)
 	}
 	tok.Filename = filename
+	tok.FilenameSet = true
 	if exc := tokenizerInitFailed(tok, filename); exc != nil {
 		return nil, exc
 	}
@@ -160,6 +161,7 @@ func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename
 		tok.FpInteractive = 1
 	}
 	tok.Filename = filename
+	tok.FilenameSet = true
 	tok.Module = "__main__"
 	if exc := tokenizerInitFailed(tok, filename); exc != nil {
 		return nil, exc
