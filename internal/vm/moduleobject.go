@@ -11,7 +11,6 @@
 package vm
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -806,8 +805,8 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 	if sysPath0 == "" {
 		// if sys.path[0] == "", treat it as if it were the current
 		// directory
-		wd, err := os.Getwd()
-		if err != nil {
+		wd, ok := _Py_wgetcwd()
+		if !ok {
 			// If we failed to getcwd, don't raise an exception and
 			// instead let the caller proceed assuming no shadowing
 			return 0

@@ -59,7 +59,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/gutf8"
@@ -3554,10 +3553,9 @@ func _Py_isabs(path string) bool {
 }
 
 // _Py_wgetcwd returns the current directory, as getcwd() gives it
-// (Python/fileutils.c). orochi: syscall.Getwd, not os.Getwd, which
-// prefers $PWD.
+// (Python/fileutils.c). orochi: not os.Getwd, which prefers $PWD.
 func _Py_wgetcwd() (string, bool) {
-	cwd, err := syscall.Getwd()
+	cwd, err := libc_getwd()
 	if err != nil {
 		return "", false
 	}
@@ -3847,7 +3845,7 @@ func _Py_wrealpath(path string) (string, bool) {
 	}
 	cpath := *ccpath
 	if !filepath.IsAbs(cpath) {
-		cwd, err := syscall.Getwd()
+		cwd, err := libc_getwd()
 		if err != nil {
 			return "", false
 		}

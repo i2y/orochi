@@ -208,6 +208,18 @@ func getcwd(ts *ThreadState, buf []byte) []byte {
 	return []byte(charbuf_str(buf))
 }
 
+// libc_getwd returns the current working directory. orochi: syscall.Getwd
+// reports no error on darwin, as unix.Getcwd: it returned a path for a
+// directory that was removed.
+func libc_getwd() (string, error) {
+	var buf [unix.PathMax]byte
+	r1, _, errno := posix_syscallPtr(posix_getcwd_trampoline_addr, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
+	if r1 == 0 {
+		return "", errno
+	}
+	return charbuf_str(buf[:]), nil
+}
+
 // fdopendir_check is what fdopendir checks of fd besides being a
 // directory: nothing on darwin.
 func fdopendir_check(ts *ThreadState, fd int) int {
