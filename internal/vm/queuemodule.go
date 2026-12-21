@@ -203,7 +203,7 @@ func castSimpleQueue(v Value) *simplequeueobject { return cast[simplequeueobject
 // the header).
 var SimpleQueueType TypeObject
 
-const simplequeue_new__doc__ = "Simple, unbounded, reentrant FIFO queue."
+const simplequeue_new__doc__ = "SimpleQueue()\n--\n\nSimple, unbounded, reentrant FIFO queue."
 
 // simplequeue_new_impl is the implementation of _queue.SimpleQueue.
 func simplequeue_new_impl(ts *ThreadState, typ *TypeObject) Value {

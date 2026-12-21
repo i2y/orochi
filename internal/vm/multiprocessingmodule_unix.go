@@ -67,7 +67,7 @@ func multiprocessing_sem_unlink(ts *ThreadState, module Value, arg Value) Value 
 	return multiprocessing_sem_unlink_impl(ts, module, arg)
 }
 
-const multiprocessing_sem_unlink__doc__ = "sem_unlink(name, /)\n" +
+const multiprocessing_sem_unlink__doc__ = "sem_unlink($module, name, /)\n" +
 	"--\n" +
 	"\n"
 

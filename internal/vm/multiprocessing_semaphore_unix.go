@@ -411,16 +411,16 @@ func multiprocessingSemlock_exit(ts *ThreadState, self Value, args []Value) Valu
 }
 
 var multiprocessingSemlock_methods = []PyMethodDef{
-	{MlName: "acquire", MlMeth: methFastcallKw(multiprocessingSemlock_acquire), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "Acquire the semaphore/lock."},
-	{MlName: "release", MlMeth: methNoargs(multiprocessingSemlock_release), MlFlags: METH_NOARGS, MlDoc: "Release the semaphore/lock."},
-	{MlName: "__enter__", MlMeth: methNoargs(multiprocessingSemlock_enter), MlFlags: METH_NOARGS, MlDoc: "Enter the semaphore/lock."},
-	{MlName: "__exit__", MlMeth: methFastcall(multiprocessingSemlock_exit), MlFlags: METH_FASTCALL, MlDoc: "Exit the semaphore/lock."},
-	{MlName: "_count", MlMeth: methNoargs(multiprocessingSemlock_count), MlFlags: METH_NOARGS, MlDoc: "Num of `acquire()`s minus num of `release()`s for this process."},
-	{MlName: "_is_mine", MlMeth: methNoargs(multiprocessingSemlock_is_mine), MlFlags: METH_NOARGS, MlDoc: "Whether the lock is owned by this thread."},
-	{MlName: "_get_value", MlMeth: methNoargs(multiprocessingSemlock_get_value), MlFlags: METH_NOARGS, MlDoc: "Get the value of the semaphore."},
-	{MlName: "_is_zero", MlMeth: methNoargs(multiprocessingSemlock_is_zero), MlFlags: METH_NOARGS, MlDoc: "Return whether semaphore has value zero."},
-	{MlName: "_rebuild", MlMeth: methFastcall(multiprocessingSemlock_rebuild), MlFlags: METH_FASTCALL | METH_CLASS, MlDoc: ""},
-	{MlName: "_after_fork", MlMeth: methNoargs(multiprocessingSemlock_after_fork), MlFlags: METH_NOARGS, MlDoc: "Rezero the net acquisition count after fork()."},
+	{MlName: "acquire", MlMeth: methFastcallKw(multiprocessingSemlock_acquire), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "acquire($self, /, block=True, timeout=None)\n--\n\nAcquire the semaphore/lock."},
+	{MlName: "release", MlMeth: methNoargs(multiprocessingSemlock_release), MlFlags: METH_NOARGS, MlDoc: "release($self, /)\n--\n\nRelease the semaphore/lock."},
+	{MlName: "__enter__", MlMeth: methNoargs(multiprocessingSemlock_enter), MlFlags: METH_NOARGS, MlDoc: "__enter__($self, /)\n--\n\nEnter the semaphore/lock."},
+	{MlName: "__exit__", MlMeth: methFastcall(multiprocessingSemlock_exit), MlFlags: METH_FASTCALL, MlDoc: "__exit__($self, exc_type=None, exc_value=None, exc_tb=None, /)\n--\n\nExit the semaphore/lock."},
+	{MlName: "_count", MlMeth: methNoargs(multiprocessingSemlock_count), MlFlags: METH_NOARGS, MlDoc: "_count($self, /)\n--\n\nNum of `acquire()`s minus num of `release()`s for this process."},
+	{MlName: "_is_mine", MlMeth: methNoargs(multiprocessingSemlock_is_mine), MlFlags: METH_NOARGS, MlDoc: "_is_mine($self, /)\n--\n\nWhether the lock is owned by this thread."},
+	{MlName: "_get_value", MlMeth: methNoargs(multiprocessingSemlock_get_value), MlFlags: METH_NOARGS, MlDoc: "_get_value($self, /)\n--\n\nGet the value of the semaphore."},
+	{MlName: "_is_zero", MlMeth: methNoargs(multiprocessingSemlock_is_zero), MlFlags: METH_NOARGS, MlDoc: "_is_zero($self, /)\n--\n\nReturn whether semaphore has value zero."},
+	{MlName: "_rebuild", MlMeth: methFastcall(multiprocessingSemlock_rebuild), MlFlags: METH_FASTCALL | METH_CLASS, MlDoc: "_rebuild($type, handle, kind, maxvalue, name, /)\n--\n\n"},
+	{MlName: "_after_fork", MlMeth: methNoargs(multiprocessingSemlock_after_fork), MlFlags: METH_NOARGS, MlDoc: "_after_fork($self, /)\n--\n\nRezero the net acquisition count after fork()."},
 }
 
 func multiprocessingIntMember(name string, field func(*SemLockObject) *int) PyMemberDef {

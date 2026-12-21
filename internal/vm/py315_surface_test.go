@@ -7,6 +7,26 @@ def show(path, o):
     print(path, type(o).__name__, repr(getattr(o, '__doc__', None)), getattr(o, '__text_signature__', None))
 `
 
+func TestPy315PickleDocsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, surfacePrelude+`
+import _pickle, inspect, pickle
+for name in ('dump', 'dumps', 'load', 'loads', 'Pickler', 'Unpickler'):
+    show(name, getattr(_pickle, name))
+    print(inspect.signature(getattr(pickle, name)))
+for tp in (_pickle.Pickler, _pickle.Unpickler):
+    for name in ('dump', 'clear_memo', 'load', 'find_class', 'persistent_id', 'persistent_load', '__init__', '__sizeof__'):
+        if name in vars(tp): show(tp.__name__ + '.' + name, vars(tp)[name])
+`)
+}
+
+func TestPy315QueueDocsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, surfacePrelude+`
+import _queue, inspect
+show('SimpleQueue', _queue.SimpleQueue)
+print(inspect.signature(_queue.SimpleQueue))
+`)
+}
+
 // The slots that the PyType_Spec of a type gives are in the dict of the
 // type also when they are the ones of object, and a tp_new that it does not
 // give is not.
