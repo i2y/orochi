@@ -754,6 +754,20 @@ func sslErrorIsFatal(err error) bool {
 // SSL_RECEIVED_SHUTDOWN is set and SSL_ERROR_SYSCALL, an EOF for CPython,
 // otherwise. It reports false, raising nothing, while the connection has
 // not failed.
+// getSocket is get_socket: a connection over a socket fails with
+// "Underlying socket connection gone" once the socket was collected or
+// closed (or detached). Connections over memory BIOs have none.
+func (e *sslEngine) getSocket(ts *ThreadState, state *sslmoduleState, line int) bool {
+	if !e.hasSocket {
+		return true
+	}
+	if sock, ok := e.socketObject(); !ok || get_sock_fd(sock) == INVALID_SOCKET {
+		fillAndSetSSLError(ts, state, NULL, 0, "Underlying socket connection gone", "", "", -1, "", line)
+		return false
+	}
+	return true
+}
+
 // eofError is fill_and_set_sslerror for an SSLEOFError of the connection,
 // which sets got_eof_error.
 func (e *sslEngine) eofError(ts *ThreadState, state *sslmoduleState, library, reason string, line int) {
@@ -1704,7 +1718,7 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	e.handshakeStarted = true
 	e.stateMu.Unlock()
 	state := ssl_get_state(ts)
-	if e.setEOFError(ts, state) {
+	if !e.getSocket(ts, state, 1084) || e.setEOFError(ts, state) {
 		return NULL
 	}
 	if e.failedCallError(ts, state, 1148) {
@@ -1806,7 +1820,7 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		PyErr_SetString(ts, PyExc_ValueError, "size should not be negative")
 		return NULL
 	}
-	if e.setEOFError(ts, state) {
+	if !e.getSocket(ts, state, 2958) || e.setEOFError(ts, state) {
 		return NULL
 	}
 	if !hasBuffer && size == 0 {
@@ -1931,7 +1945,7 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 	obj := sslSocketCast(self)
 	e := obj.engine
 	state := ssl_get_state(ts)
-	if e.setEOFError(ts, state) {
+	if !e.getSocket(ts, state, 2813) || e.setEOFError(ts, state) {
 		return NULL
 	}
 	e.stateMu.Lock()
@@ -2020,6 +2034,9 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 	obj := sslSocketCast(self)
 	e := obj.engine
 	state := ssl_get_state(ts)
+	if !e.getSocket(ts, state, 3091) {
+		return NULL
+	}
 	if e.hasFailed() {
 		fillAndSetSSLError(ts, state, NULL, 1, "shutdown while in init", "SSL", "SHUTDOWN_WHILE_IN_INIT", -1, "", 3169)
 		return NULL

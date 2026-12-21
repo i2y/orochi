@@ -264,3 +264,27 @@ print(run(setattr, ctx, '_msg_callback', 1), ctx._msg_callback is f)
 print(run(setattr, ctx, '_msg_callback', None), ctx._msg_callback)
 `)
 }
+
+func TestSSLSocketGoneSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslGroupsPrelude+`
+import socket, gc
+def mk():
+    cc = _ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT)
+    cc.check_hostname = False
+    cc.verify_mode = _ssl.CERT_NONE
+    a, b = socket.socketpair()
+    return cc._wrap_socket(a, False, 'localhost'), a, b
+for mode in ('close', 'detach', 'gc'):
+    for op in ('do_handshake', 'read', 'write', 'shutdown', 'pending', 'getpeercert', 'cipher', 'version'):
+        s, a, b = mk()
+        if mode == 'close':
+            a.close()
+        elif mode == 'detach':
+            a.detach()
+        else:
+            del a
+            gc.collect()
+        args = {'read': (1,), 'write': (b'x',)}.get(op, ())
+        print(mode, op, run(getattr(s, op), *args))
+`)
+}
