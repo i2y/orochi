@@ -80,7 +80,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"_codecs_iso2022": {class: sbPure}, "_codecs_jp": {class: sbPure}, "_codecs_kr": {class: sbPure},
 	"_codecs_tw": {class: sbPure}, "_collections": {class: sbPure}, "_contextvars": {class: sbPure},
 	"_csv": {class: sbPure}, "_decimal": {class: sbPure}, "_functools": {class: sbPure},
-	"_hashlib": {class: sbPure}, "_heapq": {class: sbPure}, "_imp": {class: sbPure},
+	"_hashlib": {class: sbPure}, "_heapq": {class: sbPure}, "_hmac": {class: sbPure}, "_imp": {class: sbPure},
 	"_json": {class: sbPure}, "_lsprof": {class: sbPure}, "_lzma": {class: sbPure}, "_math_integer": {class: sbPure}, "_md5": {class: sbPure},
 	"_missing_stdlib_info": {class: sbPure}, "_multibytecodec": {class: sbPure}, "_opcode": {class: sbPure}, "_operator": {class: sbPure},
 	"_pickle": {class: sbPure}, "_queue": {class: sbPure}, "_random": {class: sbPure}, "_remote_debugging": {class: sbPure}, // reads no process
