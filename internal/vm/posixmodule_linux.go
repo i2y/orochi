@@ -80,22 +80,15 @@ type dev_t = uint64
 const NODEV = ^dev_t(0)
 const have_NODEV = true
 
-// dev_major, dev_minor and dev_makedev are glibc's major, minor and
-// makedev (HAVE_DEVICE_MACROS).
-func dev_major(dev dev_t) uint32 {
-	return uint32(((dev >> 8) & 0xfff) | ((dev >> 32) &^ 0xfff))
-}
-func dev_minor(dev dev_t) uint32 {
-	return uint32((dev & 0xff) | ((dev >> 12) &^ 0xff))
-}
-func dev_makedev(major, minor dev_t) dev_t {
-	ma, mi := uint32(major), uint32(minor)
-	return dev_t(mi&0xff) | dev_t(ma&0xfff)<<8 | dev_t(mi&^0xff)<<12 | dev_t(ma&^0xfff)<<32
-}
+// dev_major, dev_minor and dev_makedev are major, minor and makedev of
+// <sys/sysmacros.h> (HAVE_DEVICE_MACROS, makedev(3)).
+func dev_major(dev dev_t) uint32           { return unix.Major(dev) }
+func dev_minor(dev dev_t) uint32           { return unix.Minor(dev) }
+func dev_makedev(major, minor dev_t) dev_t { return unix.Mkdev(uint32(major), uint32(minor)) }
 
-// posix_mknod is the C library's mknod: 0, or -1 with ts.errno set. glibc
-// passes the kernel a 32-bit device number and refuses (EINVAL) one that
-// does not fit.
+// posix_mknod is the C library's mknod: 0, or -1 with ts.errno set. The
+// device number of the system call has 32 bits: a bigger one is an invalid
+// argument.
 func posix_mknod(ts *ThreadState, path string, mode uint32, dev dev_t) int {
 	if dev>>32 != 0 {
 		ts.errno = int(unix.EINVAL)
