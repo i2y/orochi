@@ -2693,9 +2693,9 @@ func _PyPreConfig_InitCompatConfig(config *PyPreConfig) {
 	/* bpo-36443: C locale coercion (PEP 538) and UTF-8 Mode (PEP 540)
 	   are disabled by default using the Compat configuration.
 
-	   Py_UTF8Mode=1 enables the UTF-8 mode. PYTHONUTF8 environment variable
+	   Py_UTF8Mode=0 disables the UTF-8 mode. PYTHONUTF8 environment variable
 	   is ignored (even if use_environment=1). */
-	config.Utf8Mode = 0
+	config.Utf8Mode = 1
 	config.CoerceCLocale = 0
 	config.CoerceCLocaleWarn = 0
 
@@ -2735,7 +2735,7 @@ func PyPreConfig_InitIsolatedConfig(config *PyPreConfig) {
 	config.ConfigureLocale = 0
 	config.Isolated = 1
 	config.UseEnvironment = 0
-	config.Utf8Mode = 0
+	config.Utf8Mode = 1
 	config.DevMode = 0
 	if MS_WINDOWS {
 		config.LegacyWindowsFsEncoding = 0
@@ -2908,21 +2908,8 @@ func preconfig_init_utf8_mode(runtime *_PyRuntimeState, config *PyPreConfig, cmd
 		return _PyStatus_OK()
 	}
 
-	if !MS_WINDOWS {
-		if config.Utf8Mode < 0 {
-			/* The C locale and the POSIX locale enable the UTF-8 Mode (PEP 540) */
-			ctype_loc := runtime.setlocale(LC_CTYPE, nil)
-			if ctype_loc != nil &&
-				(*ctype_loc == "C" ||
-					*ctype_loc == "POSIX") {
-				config.Utf8Mode = 1
-			}
-		}
-	}
-
-	if config.Utf8Mode < 0 {
-		config.Utf8Mode = 0
-	}
+	/* PEP 686: the UTF-8 Mode is on by default, whatever the locale */
+	config.Utf8Mode = 1
 	return _PyStatus_OK()
 }
 

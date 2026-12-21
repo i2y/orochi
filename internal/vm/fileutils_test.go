@@ -548,11 +548,7 @@ func TestFileutilsDeviceEncoding(t *testing.T) {
 		env := []string{"LC_ALL=" + name}
 		want := strings.Fields(fileutilsRun(t, python, env, fileutilsDeviceEncodingPy))[0]
 		var preconfig PyPreConfig
-		_PyPreConfig_InitCompatConfig(&preconfig)
-		// CPython's UTF-8 mode in the C locale.
-		if name == "C" {
-			preconfig.Utf8Mode = 1
-		}
+		_PyPreConfig_InitCompatConfig(&preconfig) // UTF-8 mode, as in CPython 3.15 (PEP 686)
 		ts := fileutilsLocaleTS(t, env, preconfig)
 		v := _Py_device_encoding(ts, m)
 		if got := asStr(mustOK(t, ts, PyObject_Str(ts, v))).goString(); got != want {
