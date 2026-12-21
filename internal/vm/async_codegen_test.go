@@ -128,3 +128,62 @@ for name in "a1 a2 a3 a4 a5 a6 f1 f2 f3 f4 c1 c2 c3 c4 w1 w2 w3 w4 y1 y2".split(
             e = e.__context__
 `)
 }
+
+// TestTopLevelAwaitSameAsCPython: with PyCF_ALLOW_TOP_LEVEL_AWAIT a module
+// may await, and eval() of its code gives a coroutine.
+func TestTopLevelAwaitSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast, asyncio, inspect
+async def src(n=3):
+    for i in range(n): yield i
+async def val(x): return x
+class With:
+    async def __aenter__(self): return "entered"
+    async def __aexit__(self, *exc): print("exit", exc[0])
+SRC = [
+    ("await val(1)", "eval"),
+    ("print(await val(2))", "exec"),
+    ("await val(3)", "single"),
+    ("x = [await val(y) for y in [1, 2]]\nprint(x)", "exec"),
+    ("print([y async for y in src()], {y async for y in src()}, {y: 1 async for y in src()})", "exec"),
+    ("[y async for y in src()]", "eval"),
+    ("async for y in src(): print(y)\nelse: print('else')", "exec"),
+    ("async with With() as w: print(w)", "exec"),
+    ("async def f(x=[await val(y) for y in [1]]): pass\nprint(f.__defaults__)", "exec"),
+    ("class C(*[await val(object) for y in [1]]): pass\nprint(C.__bases__)", "exec"),
+    ("print(f'{[await val(y) for y in [5]]}')", "exec"),
+    ("print(list(x for x in [await val(y) for y in [6]]))", "exec"),
+    ("print(1)", "exec"),
+    ("async def f(): await val(1)", "exec"),
+    ("lambda: [await x for x in y]", "exec"),
+    ("lambda: await x", "exec"),
+    ("def f():\n    await x", "exec"),
+    ("def f():\n    async for x in y: pass", "exec"),
+    ("class C:\n    await x", "exec"),
+    ("class C:\n    def f(self, x=[await y for y in z]): pass", "exec"),
+    ("type T = [await x for x in y]", "exec"),
+    ("def f():\n    async with x: pass", "exec"),
+    ("yield 1", "exec"),
+    ("async with x: pass", "exec"),
+    ("async for x in y: pass", "exec"),
+    ("[x async for x in y]", "exec"),
+]
+for flags in ast.PyCF_ALLOW_TOP_LEVEL_AWAIT, 0:
+    for src_, mode in SRC:
+        print(repr(src_), mode, flags)
+        try:
+            code = compile(src_, "t", mode, flags)
+        except SyntaxError as e:
+            print("  ", e.msg, e.lineno, e.offset, e.end_lineno, e.end_offset)
+            continue
+        coro = bool(code.co_flags & inspect.CO_COROUTINE)
+        print("  ", coro)
+        ns = dict(val=val, src=src, With=With)
+        try:
+            got = eval(code, ns)
+            if coro: got = asyncio.run(got)
+            print("  ", got)
+        except NameError as e:
+            print("  ", e)
+`)
+}

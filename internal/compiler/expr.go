@@ -278,7 +278,8 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 	case *ast.Lambda:
 		return c.codegenLambda(x, dst)
 	case *ast.Await:
-		// The symbol table has checked that await may stand here.
+		// The symbol table has refused an await outside an async function
+		// (PyCF_ALLOW_TOP_LEVEL_AWAIT allows it in a module).
 		return c.codegenAwait(x, dst)
 	case *ast.Yield:
 		if !symtable.PySTIsFunctionLike(c.u.ste) {
