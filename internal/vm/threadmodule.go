@@ -397,7 +397,7 @@ func force_done(ts *ThreadState, arg any) int {
 }
 
 func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *TupleObject,
-	kwargs *DictObject) int {
+	kwargs *DictObject, daemon int) int {
 	var boot *bootstate
 	var interp *Interpreter
 	var ident PyThread_ident_t
@@ -422,7 +422,11 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	// orochi: Go's allocator does not fail.
 	boot = &bootstate{}
 	interp = ts.interp
-	boot.tstate = _PyThreadState_New(interp, _PyThreadState_WHENCE_THREADING)
+	whence := _PyThreadState_WHENCE_THREADING
+	if daemon != 0 {
+		whence = _PyThreadState_WHENCE_THREADING_DAEMON
+	}
+	boot.tstate = _PyThreadState_New(interp, whence)
 	if boot.tstate == nil {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_NoMemory(ts)
@@ -691,6 +695,11 @@ type lockobject struct {
 
 func lockobject_CAST(op Value) *lockobject { return cast[lockobject](op.O) }
 
+// lock_acquire_parse_args stands in for the clinic wrapper of
+// lock.acquire and RLock.acquire: it parses blocking and timeout and
+// calls lock_acquire_parse_timeout.
+// orochi: C passes blocking and timeoutobj on to the impl; Go passes the
+// converted timeout, the impls differ only in the lock they take.
 func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObject,
 	timeout *PyTime_t) int {
 	kwlist := []string{"blocking", "timeout"}
@@ -700,7 +709,11 @@ func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObjec
 		&blocking, &timeout_obj) {
 		return -1
 	}
+	return lock_acquire_parse_timeout(ts, timeout_obj, blocking != 0, timeout)
+}
 
+func lock_acquire_parse_timeout(ts *ThreadState, timeout_obj Value, blocking bool,
+	timeout *PyTime_t) int {
 	// XXX Use PyThread_ParseTimeoutArg().
 
 	unset_timeout := _PyTime_FromSeconds(-1)
@@ -712,7 +725,7 @@ func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObjec
 		return -1
 	}
 
-	if blocking == 0 && *timeout != unset_timeout {
+	if !blocking && *timeout != unset_timeout {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"can't specify a timeout for a non-blocking call")
 		return -1
@@ -722,7 +735,7 @@ func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObjec
 			"timeout value must be a non-negative number")
 		return -1
 	}
-	if blocking == 0 {
+	if !blocking {
 		*timeout = 0
 	} else if *timeout != unset_timeout {
 		var microseconds PyTime_t
@@ -746,8 +759,11 @@ func lock_PyThread_acquire_lock(ts *ThreadState, op Value, args *TupleObject, kw
 	}
 
 	r := _PyMutex_LockTimed(ts, &self.lock, timeout,
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
 	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 
@@ -792,8 +808,11 @@ func lock_PyThread_release_lock(ts *ThreadState, op Value) Value {
 func lock___enter__(ts *ThreadState, op Value) Value {
 	self := lockobject_CAST(op)
 	r := _PyMutex_LockTimed(ts, &self.lock, _PyTime_FromSeconds(-1),
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
 	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 	return PyBool_FromLong(r == PY_LOCK_ACQUIRED)
@@ -943,8 +962,11 @@ func rlock_acquire(ts *ThreadState, op Value, args *TupleObject, kwds *DictObjec
 	}
 
 	r := _PyRecursiveMutex_LockTimed(ts, &self.lock, timeout,
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
 	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 
@@ -989,8 +1011,11 @@ func rlock_release(ts *ThreadState, op Value) Value {
 func rlock___enter__(ts *ThreadState, op Value) Value {
 	self := rlockobject_CAST(op)
 	r := _PyRecursiveMutex_LockTimed(ts, &self.lock, _PyTime_FromSeconds(-1),
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
 	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 	return PyBool_FromLong(r == PY_LOCK_ACQUIRED)
@@ -1710,7 +1735,7 @@ func do_start_new_thread(ts *ThreadState, state *thread_module_state, func_ Valu
 		add_to_shutdown_handles(interp, state, handle)
 	}
 
-	if ThreadHandle_start(ts, handle, func_, args, kwargs) < 0 {
+	if ThreadHandle_start(ts, handle, func_, args, kwargs, daemon) < 0 {
 		if daemon == 0 {
 			remove_from_shutdown_handles(interp, handle)
 		}
@@ -2167,9 +2192,7 @@ func thread_shutdown(ts *ThreadState, self Value) Value {
 		// Wait for the thread to finish. If we're interrupted, such
 		// as by a ctrl-c we print the error and exit early.
 		if ThreadHandle_join(ts, handle, -1) < 0 {
-			PyErr_FormatUnraisable(ts, "Exception ignored while joining a thread "+
-				"in _thread._shutdown()")
-			return Py_None
+			return NULL
 		}
 	}
 

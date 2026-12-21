@@ -1288,13 +1288,13 @@ func _asyncio_Future__asyncio_future_blocking_get(ts *ThreadState, obj Value, cl
 }
 
 func _asyncio_Future__asyncio_future_blocking_set_impl(ts *ThreadState, self *FutureObj, value Value) int {
-	if future_ensure_alive(ts, self) < 0 {
-		return -1
-	}
 	if value.IsNULL() {
 		PyErr_Format(ts, PyExc_AttributeError,
 			"attribute '_asyncio_future_blocking' of '%.100s' objects cannot be deleted",
 			Py_TYPE(valueOf(self)).TpName)
+		return -1
+	}
+	if future_ensure_alive(ts, self) < 0 {
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -1593,10 +1593,9 @@ func FutureIter_am_send_lock_held(ts *ThreadState, it *futureiterobject, result 
 	fut := it.future
 	*result = NULL
 	if fut == nil {
-		// orochi: close() and throw() clear the iterator's future. Calling
-		// am_send after them dereferences NULL in CPython 3.14.6; do not
-		// reproduce that crash.
-		PyErr_SetString(ts, PyExc_RuntimeError, "FutureIter is closed")
+		// close() and throw() clear the iterator's future: 3.15 ends the
+		// iteration.
+		PyErr_SetNone(ts, PyExc_StopIteration)
 		return PYGEN_ERROR
 	}
 	if fut.FutState == STATE_PENDING {
@@ -1837,7 +1836,8 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 	self.TaskName = name
 
 	if eagerStart != 0 {
-		res := PyObject_CallMethodNoArgs(ts, loop, state.idIsRunning)
+		// gh-154695: loop may be None here, future_init() resolved it into FutLoop.
+		res := PyObject_CallMethodNoArgs(ts, self.FutLoop, state.idIsRunning)
 		if res.IsNULL() {
 			return -1
 		}
@@ -2615,6 +2615,10 @@ func task_eager_start(ts *ThreadState, state *asyncio_state, task *TaskObj) int 
 	register_task(ts, task)
 
 	if PyContext_Enter(ts, task.TaskContext) == -1 {
+		// gh-157301: a failed enter must not leave the task current and registered
+		task.TaskLogDestroyPending = false
+		swap_current_task(ts, task.FutLoop, prevtask)
+		unregister_task(ts, task)
 		return -1
 	}
 

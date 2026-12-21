@@ -2930,6 +2930,22 @@ func Py_ExitStatusException(runtime *_PyRuntimeState, status PyStatus) int {
 	}
 }
 
+// handle_thread_shutdown_exception marks the "threading" threads as
+// daemon threads and reports the exception of threading._shutdown().
+// orochi: C stops the world; Go holds the head lock, as the other users of
+// the list of thread states do.
+func handle_thread_shutdown_exception(tstate *ThreadState) {
+	interp := tstate.interp
+	HEAD_LOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		if t.whence == _PyThreadState_WHENCE_THREADING {
+			t.whence = _PyThreadState_WHENCE_THREADING_DAEMON
+		}
+	}
+	HEAD_UNLOCK(interp)
+	PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
+}
+
 // Wait until threading._shutdown completes, provided
 // the threading module was imported in the first place.
 // The shutdown routine will wait until all non-daemon
@@ -2938,14 +2954,14 @@ func wait_for_thread_shutdown(tstate *ThreadState) {
 	threading := PyImport_GetModule(tstate, _Py_ID.threading.value())
 	if threading.IsNULL() {
 		if PyErr_Occurred(tstate) != nil {
-			PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
+			handle_thread_shutdown_exception(tstate)
 		}
 		/* else: threading not imported */
 		return
 	}
 	result := PyObject_CallMethodNoArgs(tstate, threading, _Py_ID._shutdown.value())
 	if result.IsNULL() {
-		PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
+		handle_thread_shutdown_exception(tstate)
 	}
 }
 
