@@ -75,8 +75,9 @@ var perInterpreterGILModuleSlots = []PyModuleDef_Slot{
 	{Py_mod_gil, Py_MOD_GIL_NOT_USED},
 }
 
-// suggestionsModuleSlots are the slots of the _suggestions module, which
-// does not support subinterpreters (Modules/_suggestions.c).
+// suggestionsModuleSlots are the slots of the _suggestions and _tracemalloc
+// modules, which do not support subinterpreters (Modules/_suggestions.c,
+// Modules/_tracemalloc.c).
 var suggestionsModuleSlots = []PyModuleDef_Slot{
 	{Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
 	{Py_mod_gil, Py_MOD_GIL_NOT_USED},

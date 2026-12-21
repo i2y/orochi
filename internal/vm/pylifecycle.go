@@ -35,9 +35,10 @@
 //   - What orochi does not have is neither set up nor torn down: the
 //     GILState API (PyGILState_*), the memory allocators and the objects'
 //     state (so use_main_obmalloc of an interpreter's configuration only
-//     sets its feature flag), tracemalloc, the perf trampoline, the JIT and
-//     its executors, cross-interpreter data, the code and dtoa states, the
-//     interpreter's callable cache, the watcher of the builtins' dict,
+//     sets its feature flag), the tables of tracemalloc (tracemalloc.go),
+//     the perf trampoline, the JIT and its executors, cross-interpreter
+//     data, the code and dtoa states, the interpreter's callable cache, the
+//     watcher of the builtins' dict,
 //     Py_REF_DEBUG's and Py_TRACE_REFS's reports, pymalloc's statistics,
 //     the statistics of Py_STATS and Py_HASH_STATS builds (_PyEval_Fini,
 //     _PyHash_Fini), and the streams of Android's and Apple's system logs.
@@ -811,8 +812,8 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 		return status
 	}
 
-	// orochi: _PyObject_InitState, _PyMem_init_obmalloc and
-	// _PyTraceMalloc_Init: see the top of the file.
+	// orochi: _PyObject_InitState and _PyMem_init_obmalloc: see the top of
+	// the file; _PyTraceMalloc_Init: see tracemalloc.go.
 
 	tstate := _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
 	if tstate == nil {
@@ -1247,12 +1248,18 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		}
 	}
 
-	// orochi: _PyTraceMalloc_Start and the perf trampoline: see the top
-	// of the file.
+	// orochi: the call of _PyTraceMalloc_Start is after init_sys_streams,
+	// as it can print a line; the perf trampoline: see the top of the file.
 
 	status = init_sys_streams(tstate)
 	if _PyStatus_EXCEPTION(status) {
 		return status
+	}
+
+	if is_main_interp && config.Tracemalloc != 0 {
+		if tracemalloc_start_at_init(tstate, config.Tracemalloc) < 0 {
+			return _PyStatus_ERR("can't start tracemalloc")
+		}
 	}
 
 	// orochi: not where the _io module is not built (see the top of the
@@ -1968,7 +1975,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 
 	/* Disable tracemalloc after all Python objects have been destroyed,
 	   so it is possible to use tracemalloc in objects destructor. */
-	// orochi: _PyTraceMalloc_Fini: see the top of the file.
+	// orochi: _PyTraceMalloc_Fini: see tracemalloc.go.
 
 	/* Finalize any remaining import state */
 	// XXX Move these up to where finalize_modules() is currently.

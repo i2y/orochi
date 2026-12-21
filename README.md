@@ -551,13 +551,20 @@ These modules of CPython 3.15 are not available:
 - `curses` (`_curses`)
 - `readline`
 - `tkinter`
-- `tracemalloc` (`_tracemalloc`)
 - `_interpchannels`, the channels between interpreters that CPython's tests
   use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
 - `compression.zstd` (`_zstd`)
 - `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`, `_remote_debugging`
 - `_locale`: `locale` falls back to its C-locale emulation
 - `idlelib` and `turtledemo` are not embedded
+
+`tracemalloc` is there, but it cannot trace: orochi's objects are allocated by
+the Go runtime, which has no hook that knows the Python line. `is_tracing()` is
+always False, `get_object_traceback()` returns None, and `start()` raises
+`NotImplementedError`. `-X tracemalloc` and `PYTHONTRACEMALLOC` print a line on
+stderr and the program runs without tracing. Snapshots that CPython saved can be
+loaded and compared. For the memory of the process, use the heap profile of Go
+(`runtime/pprof`) in the program that embeds orochi.
 
 Some functions of `os` are missing too: process creation (`fork`, `forkpty`,
 the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,

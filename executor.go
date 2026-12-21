@@ -1018,7 +1018,7 @@ func (e *Executor) Close() error {
 // import system finds but that fail when imported, as their C part is not
 // in orochi (TestExecutorModules checks the list).
 var unavailableModules = map[string]bool{
-	"ctypes": true, "curses": true, "tracemalloc": true, "turtle": true,
+	"ctypes": true, "curses": true, "turtle": true,
 }
 
 // modulesSource is the function of Executor.Modules.
