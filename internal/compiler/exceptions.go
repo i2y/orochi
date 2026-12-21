@@ -60,12 +60,14 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
 	c.u.seq.useLabel(finalStart)
 	finalRange := c.u.seq.protect(finalStart, finalEnd, cleanup, cleanupExc, true)
-	fb := fblockinfo{typ: fblockFinallyEnd, block: finalHandler, loc: noLocation, datum: nil, saveReg: save, ranges: []int{finalRange}}
-	c.u.fblocks = append(c.u.fblocks, fb)
+	if ex := c.pushFBlock(noLocation, fblockFinallyEnd, finalHandler, noLabel, nil, finalRange); ex != nil {
+		return ex
+	}
+	c.currentFBlock().saveReg = save
 	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	c.popFBlock(fblockFinallyEnd, finalHandler)
 	// RERAISE 0 is in the cleanup range, so POP_EXCEPT_AND_RERAISE restores
 	// the handled exception before the exception propagates.
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0)
@@ -114,7 +116,9 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	c.u.seq.useLabel(outerStart)
 	outerRange := c.u.seq.protect(outerStart, outerEnd, outerCleanup, outerExc, true)
 	c.u.seq.emit(noLocation, bytecode.OpPushExcInfo, 0, save, exc, 0)
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockExceptionHandler, block: noLabel, loc: loc})
+	if ex := c.pushFBlock(loc, fblockExceptionHandler, noLabel, noLabel, nil); ex != nil {
+		return ex
+	}
 
 	for i, h0 := range x.Handlers {
 		h := h0.(*ast.ExceptHandler)
@@ -153,7 +157,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		if ex := c.codegenStmtSeq(h.Body); ex != nil {
 			return ex
 		}
-		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+		c.popFBlock(fblockHandlerCleanup, noLabel)
 		if name != "" {
 			c.u.seq.useLabel(innerEnd) // POP_BLOCK
 		}
@@ -185,7 +189,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		}
 		c.u.seq.useLabel(next)
 	}
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	c.popFBlock(fblockExceptionHandler, noLabel)
 	// No exception type matched: RERAISE 0, in the cleanup range, whose
 	// handler restores the handled exception before the exception propagates.
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0)
@@ -522,7 +526,7 @@ func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, a
 	if ex := c.codegenWithItems(items[1:], body, async); ex != nil {
 		return ex
 	}
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	c.popFBlock(typ, start)
 	c.u.seq.useLabel(endp)
 	// Successful outcome: __exit__(None, None, None), awaiting it for async with.
 	exitres := c.u.regs.alloc()
@@ -584,7 +588,9 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 	anextStart, anextEnd := c.u.seq.newLabel(), c.u.seq.newLabel()
 	exc := c.u.regs.alloc()
 	c.u.seq.useLabel(start)
-	c.pushFBlock(loc, fblockForLoop, start, end, nil)
+	if ex := c.pushFBlock(loc, fblockForLoop, start, end, nil); ex != nil {
+		return ex
+	}
 	c.u.seq.useLabel(anextStart)
 	c.u.seq.protect(anextStart, anextEnd, except, exc, false)
 	awaitable := c.u.regs.alloc()

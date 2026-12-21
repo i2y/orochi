@@ -23,10 +23,15 @@ import (
 // pushFBlock is _PyCompile_PushFBlock. ranges are the protected ranges that
 // the block's POP_BLOCK ends (fblockinfo.ranges).
 func (c *compiler) pushFBlock(loc location, typ fblocktype, block, exit label, datum any, ranges ...int) *pyerr.Exception {
-	if len(c.u.fblocks) >= 2048 {
+	if len(c.u.fblocks) >= CO_MAXBLOCKS {
 		return c.error(loc, "too many statically nested blocks")
 	}
 	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: typ, block: block, loc: loc, exit: exit, datum: datum, ranges: ranges})
+	if typ == fblockFinallyEnd {
+		// The body of a finally is compiled twice: warnings are issued
+		// for the first copy only.
+		c.disableWarning++
+	}
 	return nil
 }
 
@@ -36,6 +41,9 @@ func (c *compiler) popFBlock(typ fblocktype, block label) {
 		return
 	}
 	c.u.fblocks = c.u.fblocks[:n-1]
+	if typ == fblockFinallyEnd {
+		c.disableWarning--
+	}
 }
 
 func (c *compiler) currentFBlock() *fblockinfo {
@@ -136,13 +144,18 @@ func (c *compiler) codegenUnwindFblockStack(loc *location, preserve bool, loop *
 		return nil
 	}
 	copyfb := *top
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	c.popFBlock(top.typ, top.block)
 	if ex := c.codegenUnwindFblock(loc, copyfb, preserve, end); ex != nil {
 		return ex
 	}
 	if ex := c.codegenUnwindFblockStack(loc, preserve, loop, end); ex != nil {
 		return ex
 	}
+	// orochi: the block is put back as it was, with its registers and
+	// ranges, where C pushes it again with _PyCompile_PushFBlock.
 	c.u.fblocks = append(c.u.fblocks, copyfb)
+	if copyfb.typ == fblockFinallyEnd {
+		c.disableWarning++
+	}
 	return nil
 }

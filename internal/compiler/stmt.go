@@ -570,7 +570,9 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 
 func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 	loop, end, orelse := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockWhileLoop, block: loop, exit: end, loc: LOC(x)})
+	if ex := c.pushFBlock(LOC(x), fblockWhileLoop, loop, end, nil); ex != nil {
+		return ex
+	}
 	c.u.seq.useLabel(loop)
 	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
 		return ex
@@ -581,7 +583,7 @@ func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
 	// The else clause is outside the loop, so that break and continue there
 	// belong to an enclosing loop: codegen_while pops the block before it.
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	c.popFBlock(fblockWhileLoop, loop)
 	c.u.seq.useLabel(orelse)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
@@ -598,7 +600,10 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	}
 	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
 	loop, end, elseStart := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockForLoop, block: loop, exit: end, loc: loc, iterReg: iter})
+	if ex := c.pushFBlock(loc, fblockForLoop, loop, end, nil); ex != nil {
+		return ex
+	}
+	c.currentFBlock().iterReg = iter
 	c.u.seq.useLabel(loop)
 	val := c.u.regs.alloc()
 	// Exhaustion enters the else clause; break jumps directly to end.
@@ -612,7 +617,7 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
 	// The else clause is outside the loop, so that break and continue there
 	// belong to an enclosing loop: codegen_for pops the block before it.
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+	c.popFBlock(fblockForLoop, loop)
 	c.u.seq.useLabel(elseStart)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex

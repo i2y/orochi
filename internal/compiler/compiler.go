@@ -169,6 +169,10 @@ type codeUnitMetadata struct {
 	firstlineno    int
 }
 
+// CO_MAXBLOCKS is the deepest static nesting of blocks within a function
+// (Include/cpython/code.h).
+const CO_MAXBLOCKS = 21
+
 type fblocktype int
 
 const (

@@ -45,14 +45,17 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 	}
 	addStop := c.u.ste.SteCoroutine || c.u.ste.SteGenerator
 	if addStop {
-		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockStopIteration, block: noLabel, loc: noLocation})
+		if ex := c.pushFBlock(noLocation, fblockStopIteration, noLabel, noLabel, nil); ex != nil {
+			c.exitScope()
+			return nil, ex
+		}
 	}
 	if ex := c.codegenStmtSeq(body[firstInstr:]); ex != nil {
 		c.exitScope()
 		return nil, ex
 	}
 	if addStop {
-		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
+		c.popFBlock(fblockStopIteration, noLabel)
 		// codegen_wrap_in_stopiteration_handler. SETUP_CLEANUP is the handler
 		// interval itself in orochi; it starts at instruction zero and ends at
 		// the implicit fall-through return.
