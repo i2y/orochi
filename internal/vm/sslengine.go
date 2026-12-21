@@ -1086,6 +1086,9 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	ctx.mu.Lock()
 	protocol := ctx.protocol
 	minv, maxv := ctx.minVersion, ctx.maxVersion
+	if protocol == pySslVersionTLS1_2 {
+		minv, maxv = pyProtoTLSv1_2, pyProtoTLSv1_2
+	}
 	options := ctx.options
 	verifyMode := ctx.verifyMode
 	checkHostname := ctx.checkHostname

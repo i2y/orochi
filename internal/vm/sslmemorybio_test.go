@@ -70,3 +70,25 @@ for lo in (None, V.MINIMUM_SUPPORTED, V.TLSv1, V.TLSv1_2, V.TLSv1_3, V.MAXIMUM_S
         print(lo, hi, c.get_groups(), c.get_groups(include_aliases=True))
 `)
 }
+
+func TestSSLFixedVersionContextSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+S2 = ssl.SSLContext(ssl.PROTOCOL_TLSv1_2); S2.load_cert_chain(base + 'keycert3.pem')
+print(S2.minimum_version, S2.maximum_version, len(S2.get_groups()))
+print(show(setattr, S2, 'minimum_version', ssl.TLSVersion.TLSv1_2))
+a, b, s, c = pair(S2)
+print(handshake(s, c)[-2:], s.version(), c.version())
+`)
+}
+
+// CPython has PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 when its OpenSSL has the
+// methods of these versions.
+func TestSSLProtocolConstants(t *testing.T) {
+	got, errout, _ := runOrochi(`
+import ssl, _ssl
+print(ssl.HAS_TLSv1, ssl.HAS_TLSv1_1, [n for m in (ssl, _ssl) for n in dir(m) if n.startswith('PROTOCOL_TLSv1')])
+`)
+	if want := "False False ['PROTOCOL_TLSv1_2', 'PROTOCOL_TLSv1_2']\n"; got != want || errout != "" {
+		t.Errorf("got %q, stderr %q, want %q", got, errout, want)
+	}
+}

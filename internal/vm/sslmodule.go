@@ -520,9 +520,8 @@ func sslContextNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Di
 	case pySslVersionTLS1_2:
 		valid, fixed = true, true
 	case pySslVersionTLS1, pySslVersionTLS1_1:
-		// crypto/tls implements TLS 1.2 and TLS 1.3 only. This is the
-		// OpenSSL-without-TLS1-method behavior: the constant exists, but the
-		// protocol cannot be instantiated.
+		// orochi: TLS 1.0 and 1.1 are not implemented, as in an OpenSSL
+		// without their methods, where the constants do not exist.
 		valid = false
 	}
 	if !valid {
@@ -564,8 +563,9 @@ func sslContextNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Di
 		self.verifyMode = pySslCertNone
 	}
 	if fixed {
-		self.minVersion = pyProtoTLSv1_2
-		self.maxVersion = pyProtoTLSv1_2
+		// TLSv1_2_method: the method fixes the version, not these limits.
+		self.minVersion = pyProtoMinimumSupported
+		self.maxVersion = pyProtoMaximumSupported
 	}
 	return objv
 }
@@ -957,7 +957,10 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 		{"CERT_NONE", pySslCertNone}, {"CERT_OPTIONAL", pySslCertOptional}, {"CERT_REQUIRED", pySslCertRequired},
 		{"PROTOCOL_SSLv23", pySslVersionTLS}, {"PROTOCOL_TLS", pySslVersionTLS},
 		{"PROTOCOL_TLS_CLIENT", pySslVersionTLSClient}, {"PROTOCOL_TLS_SERVER", pySslVersionTLSServer},
-		{"PROTOCOL_TLSv1", pySslVersionTLS1}, {"PROTOCOL_TLSv1_1", pySslVersionTLS1_1}, {"PROTOCOL_TLSv1_2", pySslVersionTLS1_2},
+		// PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 are defined unless
+		// OPENSSL_NO_TLS1 or OPENSSL_NO_TLS1_METHOD (and the ones of TLS 1.1)
+		// are, as HAS_TLSv1 and HAS_TLSv1_1 say here.
+		{"PROTOCOL_TLSv1_2", pySslVersionTLS1_2},
 		{"PROTO_MINIMUM_SUPPORTED", pyProtoMinimumSupported},
 		{"PROTO_MAXIMUM_SUPPORTED", pyProtoMaximumSupported},
 		{"PROTO_SSLv3", pyProtoSSLv3}, {"PROTO_TLSv1", pyProtoTLSv1}, {"PROTO_TLSv1_1", pyProtoTLSv1_1},

@@ -27,7 +27,7 @@ package vm
 //     PHA) and _SSLSocket.verify_client_post_handshake are not exercised, a call
 //     of set_psk_client_callback or set_psk_server_callback that gets past the
 //     argument parsing prints PARSED (the reference installs the callback), and
-//     the protocols PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 are not instantiated.
+//     PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 do not exist (TestSSLProtocolConstants).
 //   - get_ciphers and set_ciphers (the cipher tables of the library),
 //     get_default_verify_paths, set_default_verify_paths, load_verify_locations,
 //     get_ca_certs and cert_store_stats (the trust store) are not called.
@@ -155,6 +155,8 @@ out('== module')
 for name in sorted(dir(_ssl)):
     if name in ('__file__', '__loader__', '__spec__', '__cached__', '__builtins__'):
         continue
+    if name in ('PROTOCOL_TLSv1', 'PROTOCOL_TLSv1_1'):
+        continue    # as HAS_TLSv1 and HAS_TLSv1_1
     v = getattr(_ssl, name)
     if name in VERSION_DEPENDENT:
         out(name, type(v).__name__)
