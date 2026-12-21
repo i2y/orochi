@@ -435,3 +435,29 @@ match None:
     case NoneType(): print('ok')
 `)
 }
+
+// TestThreadLocalAttributeNames covers __setattr__, __delattr__ and
+// __getattribute__ of a _thread._local, and of other types, with names that
+// are not str.
+func TestThreadLocalAttributeNames(t *testing.T) {
+	checkSameAsCPython(t, `
+import _thread, types, weakref, decimal
+class Loop(_thread._local): attr = 1
+class NameCompareTrue:
+    def __eq__(self, other): return True
+class NameCompareFalse:
+    def __eq__(self, other): return False
+class NameCompareRaises:
+    def __eq__(self, other): 1/0
+class S(str): pass
+for name in NameCompareTrue(), NameCompareFalse(), NameCompareRaises(), 5, None, S('attr'), S('__dict__'), '__dict__':
+    for op in (lambda: Loop().__setattr__(name, 2), lambda: Loop().__delattr__(name), lambda: Loop().__getattribute__(name),
+               lambda: setattr(Loop(), name, 1), lambda: getattr(Loop(), name), lambda: object().__setattr__(name, 1), lambda: object().__getattribute__(name), lambda: type.__setattr__(Loop, name, 1),
+               lambda: type.__getattribute__(Loop, name), lambda: types.ModuleType('m').__getattribute__(name), lambda: super(Loop, Loop()).__getattribute__(name), lambda: types.SimpleNamespace().__setattr__(name, 1),
+               lambda: weakref.proxy(Loop).__setattr__(name, 1), lambda: list[int].__getattribute__(name), lambda: decimal.Context().__setattr__(name, 1), lambda: decimal.Context().__getattribute__(name),
+               lambda: (lambda: 0).__setattr__(name, 1), lambda: ValueError().__setattr__(name, 1), lambda: [].append.__getattribute__(name), lambda: types.MethodType(len, []).__getattribute__(name)):
+        try: r = op()
+        except Exception as e: print(type(name).__name__, type(e).__name__, str(e).split(' at 0x')[0])
+        else: print(type(name).__name__, type(r).__name__)
+`)
+}

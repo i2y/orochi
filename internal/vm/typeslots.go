@@ -408,6 +408,9 @@ func wrap_setattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe
 	if !hackcheck(ts, self, fn, "__setattr__") {
 		return NULL
 	}
+	if !PyUnicode_Check(name) && isFunc(fn, setattrofunc(local_setattro)) && !local_check_name(ts, self, name) {
+		return NULL
+	}
 	n := attrName(ts, name)
 	if n == nil {
 		return NULL
@@ -426,7 +429,11 @@ func wrap_delattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe
 	if !hackcheck(ts, self, fn, "__delattr__") {
 		return NULL
 	}
-	n := attrName(ts, args.ObItem[0])
+	name := args.ObItem[0]
+	if !PyUnicode_Check(name) && isFunc(fn, setattrofunc(local_setattro)) && !local_check_name(ts, self, name) {
+		return NULL
+	}
+	n := attrName(ts, name)
 	if n == nil {
 		return NULL
 	}
@@ -442,11 +449,20 @@ func wrap_getattro(ts *ThreadState, self Value, args *TupleObject, wrapped unsaf
 	if !check_num_args(ts, args, 1) {
 		return NULL
 	}
-	n := attrName(ts, args.ObItem[0])
+	name := args.ObItem[0]
+	fn := asFunc[getattrofunc](wrapped)
+	if !PyUnicode_Check(name) && isFunc(fn, getattrofunc(local_getattro)) {
+		if r := local_compare_name(ts, name); r < 0 {
+			return NULL
+		} else if r > 0 {
+			return _ldict(ts, localobject_CAST(self), thread_state_by_type(Py_TYPE(self)))
+		}
+	}
+	n := attrName(ts, name)
 	if n == nil {
 		return NULL
 	}
-	return asFunc[getattrofunc](wrapped)(ts, self, n)
+	return fn(ts, self, n)
 }
 
 func wrap_hashfunc(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {

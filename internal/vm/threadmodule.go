@@ -1564,6 +1564,29 @@ func _ldict(ts *ThreadState, self *localobject, state *thread_module_state) Valu
 	return ldict
 }
 
+// local_compare_name reports whether name, which is not a str, equals
+// "__dict__"; it is -1 with the exception set when the comparison raises.
+// orochi: tp_getattro and tp_setattro take a str, so the wrappers of
+// __getattribute__, __setattr__ and __delattr__ do the comparison of
+// local_getattro and local_setattro for a name of another type.
+func local_compare_name(ts *ThreadState, name Value) int {
+	return PyObject_RichCompareBool(ts, name, _Py_ID.__dict__.value(), Py_EQ)
+}
+
+// local_check_name is the check of the name in local_setattro for a name
+// that is not a str.
+func local_check_name(ts *ThreadState, op, name Value) bool {
+	switch local_compare_name(ts, name) {
+	case 0:
+		return true
+	case 1:
+		PyErr_Format(ts, PyExc_AttributeError,
+			"'%.100s' object attribute %R is read-only",
+			Py_TYPE(op).TpName, name)
+	}
+	return false
+}
+
 func local_setattro(ts *ThreadState, op Value, name *StrObject, v Value) int {
 	self := localobject_CAST(op)
 	// orochi: PyType_GetModuleByDef (see the top of the file).
