@@ -2755,7 +2755,7 @@ func os_getlogin_impl(ts *ThreadState, module Value) Value {
 	err := getlogin_r(name)
 	if err != 0 {
 		old_errno := ts.errno
-		ts.errno = -err
+		ts.errno = err
 		posix_error(ts)
 		ts.errno = old_errno
 	} else {
