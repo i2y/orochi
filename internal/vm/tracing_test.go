@@ -517,6 +517,60 @@ record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))
 record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))`)
 }
 
+// TestMonitoringCachedCallEventsMatchCPython checks the events of functions
+// with defaults, keywords, cells and free variables, which a call whose cache
+// is filled runs in a frame that it pushes itself. The caller has no event of
+// its own there, so only the callee can report the call. The set of events
+// changes between the calls, and a trace function sees the calls too.
+func TestMonitoringCachedCallEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+M = sys.monitoring
+E = M.events
+def plain(a): return len([])
+def default(a, b=2): return len([])
+def kwonly(a, *, b=1): return len([])
+def cell(a):
+    b = a
+    return lambda: b
+free = cell(3)
+class C:
+    def __init__(self, a=1): self.a = a
+    def m(self, a=1): return a
+c = C()
+def calls():
+    plain(1); default(1); default(1, b=3); kwonly(1); kwonly(1, b=2); cell(1); free(); C(); c.m(); C.m(c)
+log = []
+names = 'plain', 'default', 'kwonly', 'cell', '<lambda>', '__init__', 'm'
+M.use_tool_id(2, 'x')
+def show(what):
+    print(what)
+    for l in log: print('  ', *l)
+    log.clear()
+for n in 'PY_START', 'PY_RETURN', 'CALL':
+    M.register_callback(2, getattr(E, n), lambda code, *args, n=n: code.co_name in names and log.append((n, code.co_name)))
+for i in range(20): calls()
+S, R, L = E.PY_START, E.PY_RETURN, E.CALL
+for events in S, L, S, R, S | R, L, 0, S, S | L, R:
+    M.set_events(2, events)
+    calls(); calls()
+    M.set_events(2, 0)
+    show(events)
+M.set_events(2, 0)
+for f in default, kwonly, free, C.__init__: M.set_local_events(2, f.__code__, S | R)
+calls(); show('local')
+for f in default, kwonly, free, C.__init__: M.set_local_events(2, f.__code__, 0)
+calls(); show('off')
+def trace(frame, event, arg):
+    if frame.f_code.co_name in names: log.append((event, frame.f_code.co_name))
+for i in 1, 2:
+    sys.settrace(trace); calls(); sys.settrace(None)
+    show('trace')
+    sys.setprofile(trace); calls(); sys.setprofile(None)
+    show('profile')
+`)
+}
+
 // The events of generators: the line of the yield at PY_RESUME, yield from
 // (no JUMP event for its loop), send and list().
 func TestMonitoringGeneratorEventsMatchCPython(t *testing.T) {
