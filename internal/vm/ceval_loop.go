@@ -169,6 +169,17 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			}
 		}
 		mode = loopError
+		if pc == 0 && !aotError {
+			// A generator that has not started raises at the POP_TOP
+			// after RETURN_GENERATOR, which no handler covers, not even
+			// the one that turns StopIteration into RuntimeError.
+			// orochi: neither instruction exists; the NOP of the first
+			// RESUME, which that handler covers, stands for them here.
+			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc)
+			PyTraceBack_Here(ts, _PyFrame_GetFrameObject(frame))
+			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, pc)
+			mode = loopExitUnwind
+		}
 	} else {
 		// start_frame:
 		_, entryInstrs, r, atPC := loadFrame(frame)
