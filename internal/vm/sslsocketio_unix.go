@@ -216,11 +216,18 @@ func sslRaisePumpTimeout(ts *ThreadState, kind sslOpKind, writer, wantWrite bool
 	PyErr_SetString(ts, PyExc_TimeoutError, "The "+what+" operation timed out")
 }
 
-func sslRaiseSocketGone(ts *ThreadState, closed bool) {
+// sslRaiseSocketGone raises the SSLError of a socket that is gone before an
+// operation starts (get_socket) or closed while it waits (PySSL_select's
+// SOCKET_HAS_BEEN_CLOSED). Only the handshake wraps the text with the file
+// and line (ERRSTR at _ssl.c:1134); the other operations do not.
+func sslRaiseSocketGone(ts *ThreadState, closed bool, kind sslOpKind) {
 	state := ssl_get_state(ts)
 	msg := "Underlying socket connection gone"
 	if closed {
 		msg = "Underlying socket has been closed."
+		if kind == sslOpHandshake {
+			msg = "_ssl.c:1134: " + msg
+		}
 	}
 	if state != nil {
 		PyErr_SetString(ts, sslErrorType(state, state.PySSLErrorObject), msg)
@@ -293,7 +300,7 @@ flush:
 func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInput, writer bool) (sslOpResult, bool) {
 	sock, ok := e.socketObject()
 	if !ok {
-		sslRaiseSocketGone(ts, false)
+		sslRaiseSocketGone(ts, false, op.kind)
 		return sslOpResult{err: errSSLPumpRaised}, true
 	}
 	timeout := sock.sock_timeout
@@ -311,7 +318,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 
 	for {
 		if get_sock_fd(sock) == INVALID_SOCKET {
-			sslRaiseSocketGone(ts, true)
+			sslRaiseSocketGone(ts, true, op.kind)
 			return sslOpResult{err: errSSLPumpRaised}, true
 		}
 
