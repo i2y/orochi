@@ -866,3 +866,103 @@ os.remove(p)
 os.rmdir(d)
 `)
 }
+
+// A statement that writes and returns rows does not stay active until its
+// cursor is collected: SQLite commits nothing in autocommit mode meanwhile.
+func TestSQLiteDroppedWritingStatementSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import dbm, dbm.sqlite3, os, shelve, sqlite3, tempfile
+d = tempfile.mkdtemp()
+
+fn = os.path.join(d, 'shelf')
+s = shelve.open(fn)
+s['a'] = [1, 2]
+s.close()
+print(sorted(os.listdir(d)), os.path.getsize(fn) > 0, dbm.whichdb(fn))
+with shelve.open(fn) as s:
+    print(dict(s))
+
+# Another connection sees what the first one wrote, with the first one open.
+fn = os.path.join(d, 'db')
+db = dbm.sqlite3.open(fn, 'c')
+db[b'k'] = b'v'
+other = dbm.sqlite3.open(fn, 'w')
+print(other[b'k'])
+other.close(); db.close()
+
+fn = os.path.join(d, 'x.db')
+con = sqlite3.connect(fn, autocommit=True)
+con.execute('create table t(id integer primary key, a, b)')
+con.execute("insert into t(a) values (1), (2), (3) returning id")
+con.execute("insert into t(a) values (4) returning id").fetchone()
+con2 = sqlite3.connect(fn, timeout=0)
+print(con2.execute('select count(*) from t').fetchall())
+con2.close(); con.close()
+
+# commit() after a RETURNING whose rows nobody wanted.
+con = sqlite3.connect(':memory:')
+con.execute('create table t(id integer primary key, a, b)')
+con.execute("insert into t(a) values (1), (2) returning id")
+con.commit()
+con.executemany("insert into t(a) values (?) returning id", [(3,), (4,)])
+con.commit()
+print(con.in_transaction)
+
+# The rows, the row count and the errors of the fetches.
+cur = con.execute("""insert into t(a, b) values (null, 1), (2, 2.5), ('text', x'00ff'), ('', x'')
+                     returning id, a, b""")
+print(cur.rowcount, cur.lastrowid, [c[0] for c in cur.description])
+for i in range(6):
+    print(cur.fetchone(), cur.rowcount)
+cur = con.execute("update t set a = 1 returning id")
+print(cur.fetchmany(2), cur.rowcount, cur.fetchall(), cur.rowcount, cur.fetchall())
+cur = con.execute("delete from t where id > 6 returning id")
+print(next(cur), cur.rowcount, list(cur), cur.rowcount)
+cur = con.execute("insert into t(a) values (1), (2) returning a")
+cur.execute('select 5')
+print(cur.fetchall(), cur.rowcount)
+cur = con.execute("insert into t(a) values (1), (2) returning a")
+cur.close()
+try:
+    cur.fetchone()
+except sqlite3.Error as e:
+    print(type(e).__name__, e)
+cur = con.executemany("insert into t(a) values (?) returning a", [(8,), (9,)])
+print(cur.rowcount, cur.fetchall(), cur.rowcount)
+
+# row_factory and text_factory apply when a row is fetched.
+cur = con.execute("insert into t(a) values ('x'), ('y'), ('z'), (cast(x'ff' as text)) returning a, 7 as n")
+con.text_factory = bytes
+print(cur.fetchone())
+con.text_factory = bytearray
+print(cur.fetchone())
+con.text_factory = lambda b: ('text', b)
+cur.row_factory = lambda c, r: (c is cur, r)
+print(cur.fetchone())
+con.text_factory = str
+for i in range(2):
+    try:
+        print(cur.fetchone())
+    except sqlite3.Error as e:
+        print(type(e).__name__, e)
+con.text_factory = bytes
+print(cur.fetchone(), cur.fetchone())
+
+# Converters.
+sqlite3.register_converter('conv', lambda b: ('conv', b))
+con3 = sqlite3.connect(':memory:', detect_types=sqlite3.PARSE_COLNAMES)
+con3.execute('create table t(a, b)')
+cur = con3.execute("""insert into t values (1, 1), (null, null), ('', ''), ('ab', 'ab'), (x'', 2.5), (1.5, x'41')
+                      returning a as "a [conv]", b""")
+print(cur.description[0][0], cur.fetchall())
+print(con3.execute("pragma user_version = 3").fetchall(), con3.execute("pragma user_version").fetchall())
+print(con3.execute("pragma journal_mode = off").fetchall())
+con3.close()
+cur = con.execute("insert into t(a) values (1), (2) returning a")
+con.close()
+try:
+    cur.fetchone()
+except sqlite3.Error as e:
+    print(type(e).__name__, e)
+`)
+}
