@@ -1868,6 +1868,8 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	for p := list; p != nil; p = p.next {
 		_PyThreadState_SetShuttingDown(p)
 	}
+	// orochi: what the frames of these threads hold is not finalized.
+	tstate.interp.fin.daemons = list
 	// orochi: tstate takes back the locks that the other threads hold or
 	// wait for (_PyRecursiveMutex_TakeBack).
 	_PyRecursiveMutex_TakeBack(tstate, &tstate.interp.importLock)
@@ -2412,6 +2414,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	for p := list; p != nil; p = p.next {
 		_PyThreadState_SetShuttingDown(p)
 	}
+	// orochi: what the frames of these threads hold is not finalized.
+	tstate.interp.fin.daemons = list
 	// orochi: tstate takes back the locks that the other threads hold or
 	// wait for (_PyRecursiveMutex_TakeBack).
 	_PyRecursiveMutex_TakeBack(tstate, &tstate.interp.importLock)

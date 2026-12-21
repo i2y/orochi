@@ -586,7 +586,8 @@ available.
   moment. A finalizer runs when Go has found the object unreachable and a
   thread next reaches a safe point, or at `gc.collect()`, which runs Go's
   collector and then the pending finalizers. `del x` alone runs nothing. At
-  exit, every live object that has a finalizer is finalized. Code that relies
+  exit, every live object that has a finalizer is finalized, except what a
+  daemon thread still holds. Code that relies
   on prompt closing of files or on the order of `__del__` calls (for example
   `open(...).read()` in a loop) should use `with` and explicit `close()`.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a
