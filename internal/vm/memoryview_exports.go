@@ -363,7 +363,16 @@ func (st *memoryview_export_state) track(exporter Value) {
 	if e == nil {
 		return
 	}
-	l := st.holdExporterWeakly(e)
+	var l *memoryview_exports
+	if v := st.buffer.Obj; Py_IS_TYPE(v, &PyByteArray_Type) || Py_IS_TYPE(v, &Arraytype) {
+		// An exact bytearray or array holds no reference to an object,
+		// so no cycle can run through it, and a weak pointer to it (which
+		// costs an allocation in the runtime) would buy nothing.
+		l = e.exports(v.O)
+		st.exports = l
+	} else {
+		l = st.holdExporterWeakly(e)
+	}
 	l.mu.Lock()
 	l.insertLocked(st)
 	l.mu.Unlock()
