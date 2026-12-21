@@ -1,4 +1,4 @@
-// Translates Modules/sha1module.c of CPython 3.14.6 with
+// Translates Modules/sha1module.c of CPython 3.15.3 with
 // Modules/clinic/sha1module.c.h: the built-in module _sha1, which hashlib
 // falls back to when it has no _hashlib (hashopenssl.go).
 //
@@ -23,8 +23,6 @@
 //     bytes with the module). _PyType_GetModuleState(cls), which cannot find
 //     the module of a static type, is sha1_get_state_by_cls, which returns
 //     sha1_static_state, the state that holds the same type.
-//   - The field lock of SHA1object (a PyThread_type_lock that nothing uses)
-//     is left out; __basicsize__ keeps C's size, which counts it.
 //   - The C static update is sha1_update: md5module.c and blake2module.c
 //     have statics of the same name, and the package is one namespace.
 //   - Deallocation, GC traversal and clearing (SHA1_traverse, SHA1_dealloc,
@@ -519,7 +517,7 @@ func init() {
 	// sha1_type_slots and sha1_type_spec.
 	SHA1type = TypeObject{
 		TpName:      "_sha1.sha1",
-		TpBasicsize: 40, // sizeof(SHA1object), with its unused lock
+		TpBasicsize: 32, // sizeof(SHA1object)
 		TpMethods:   SHA1_methods,
 		TpGetset:    SHA1_getseters,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |

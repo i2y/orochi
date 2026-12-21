@@ -1,4 +1,4 @@
-// Translates Modules/_hashopenssl.c of CPython 3.14.6 with
+// Translates Modules/_hashopenssl.c of CPython 3.15.3 with
 // Modules/clinic/_hashopenssl.c.h: the built-in module _hashlib, which
 // hashlib and hmac use for its hash objects, HMAC objects, pbkdf2_hmac,
 // scrypt and compare_digest.
@@ -262,14 +262,88 @@ class _hashlib.HMAC "HMACobject *" "((_hashlibstate *)PyModule_GetState(module))
 
 /* Set an exception of given type using the given OpenSSL error. */
 
+// hashopenssl_queue_key is the key, in the dict of the thread state, of the
+// "unsupported" error that a failed EVP_MD_fetch leaves in OpenSSL's error
+// queue (raise_unsupported_algorithm_impl only peeks at it, so it stays
+// there until a function that clears the queue runs). orochi: the queue of C
+// is one per thread and holds any error; the module's messages depend only
+// on this one, so the thread keeps just that.
+const hashopenssl_queue_key = "_hashlib.error_queue_unsupported"
+
+// hashopenssl_queue_has_unsupported reports whether the queue of the thread
+// holds the "unsupported" error.
+func hashopenssl_queue_has_unsupported(ts *ThreadState) bool {
+	d := PyThreadState_GetDict(ts)
+	return !d.IsNULL() && !PyDict_GetItemString(ts, d, hashopenssl_queue_key).IsNULL()
+}
+
+// hashopenssl_queue_set_unsupported puts the "unsupported" error in the
+// queue of the thread.
+func hashopenssl_queue_set_unsupported(ts *ThreadState) {
+	if d := PyThreadState_GetDict(ts); !d.IsNULL() {
+		_ = PyDict_SetItemString(ts, d, hashopenssl_queue_key, Py_True)
+	}
+}
+
+// hashopenssl_queue_clear is ERR_clear_error(); it returns whether the
+// queue held the "unsupported" error.
+func hashopenssl_queue_clear(ts *ThreadState) bool {
+	if !hashopenssl_queue_has_unsupported(ts) {
+		return false
+	}
+	_ = PyDict_DelItemString(ts, PyThreadState_GetDict(ts), hashopenssl_queue_key)
+	return true
+}
+
 // raise_ssl_error sets an exception of the given type with what OpenSSL
 // 3's error queue held in C: msg, a "[library] reason" text, or the
-// fallback message when the queue was empty (msg is "").
+// fallback message when the queue was empty (msg is ""). Like C's, it
+// clears the queue, and it shows the error that a failed fetch left there
+// when msg is "".
 func raise_ssl_error(ts *ThreadState, exc *TypeObject, msg, fallback string) {
+	if hashopenssl_queue_clear(ts) && msg == "" {
+		msg = hashopenssl_err_unsupported
+	}
 	if msg == "" {
 		msg = fallback
 	}
 	PyErr_SetString(ts, exc, msg)
+}
+
+// raise_unsupported_algorithm_impl sets an exception of the type exc for an
+// algorithm that is not supported: text, with the library of the error that
+// is in OpenSSL's queue when there is one (the ERR_R_UNSUPPORTED case of C,
+// which leaves the queue as it is), and else alone.
+func raise_unsupported_algorithm_impl(ts *ThreadState, exc *TypeObject, text string) {
+	if hashopenssl_queue_has_unsupported(ts) {
+		PyErr_SetString(ts, exc, "[digital envelope routines] "+text)
+		return
+	}
+	PyErr_SetString(ts, exc, text)
+}
+
+// raise_unsupported_algorithm_error sets the exception for a digestmod that
+// is not supported (HASHLIB_UNSUPPORTED_ALGORITHM).
+func raise_unsupported_algorithm_error(ts *ThreadState, module, digestmod Value) {
+	state := get_hashlib_state(module)
+	text := PyObject_Str(ts, digestmod)
+	if text.IsNULL() {
+		return
+	}
+	str, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(text))
+	if !ok {
+		return
+	}
+	raise_unsupported_algorithm_impl(ts, asType(state.unsupported_digestmod_error),
+		"unsupported hash algorithm "+str)
+}
+
+// raise_unsupported_str_algorithm_error sets the exception for the name of
+// an algorithm that is not supported (HASHLIB_UNSUPPORTED_STR_ALGORITHM).
+func raise_unsupported_str_algorithm_error(ts *ThreadState, module Value, name string) {
+	state := get_hashlib_state(module)
+	raise_unsupported_algorithm_impl(ts, asType(state.unsupported_digestmod_error),
+		"unsupported hash algorithm "+name)
 }
 
 /*
@@ -280,9 +354,15 @@ func raise_ssl_error(ts *ThreadState, exc *TypeObject, msg, fallback string) {
  */
 
 // notify_ssl_error_occurred sets ValueError with the error of OpenSSL's
-// queue, msg, or "no reason supplied".
-func notify_ssl_error_occurred(ts *ThreadState, msg string) {
-	raise_ssl_error(ts, PyExc_ValueError, msg, "no reason supplied")
+// queue, or the message that the caller gives when the queue is empty.
+func notify_ssl_error_occurred(ts *ThreadState, message string) {
+	raise_ssl_error(ts, PyExc_ValueError, "", message)
+}
+
+// notify_ssl_error_occurred_in is notify_ssl_error_occurred for the failure
+// of the OpenSSL function funcname.
+func notify_ssl_error_occurred_in(ts *ThreadState, funcname string) {
+	raise_ssl_error(ts, PyExc_ValueError, "", "error in OpenSSL function "+funcname+"()")
 }
 
 // py_digest_name returns the name of the digest.
@@ -311,7 +391,6 @@ func asciiLower(s string) string {
 // exception set. (C gets an EVP_MD by name and purpose; usedforsecurity
 // changes nothing without OpenSSL's FIPS provider.)
 func py_digest_by_name(ts *ThreadState, module Value, name string) *hashopenssl_algo {
-	state := get_hashlib_state(module)
 	if entry, ok := py_hashtable[name]; ok {
 		return entry
 	}
@@ -321,8 +400,9 @@ func py_digest_by_name(ts *ThreadState, module Value, name string) *hashopenssl_
 	if entry, ok := ossl_fetch_table[asciiLower(strings.TrimRight(name, " "))]; ok {
 		return entry
 	}
-	raise_ssl_error(ts, asType(state.unsupported_digestmod_error), hashopenssl_err_unsupported,
-		"unsupported hash type "+name)
+	// The failed fetch leaves an "unsupported" error in OpenSSL's queue.
+	hashopenssl_queue_set_unsupported(ts)
+	raise_unsupported_str_algorithm_error(ts, module, name)
 	return nil
 }
 
@@ -348,9 +428,7 @@ func py_digest_by_digestmod(ts *ThreadState, module, digestmod Value) *hashopens
 	}
 	if name_obj.IsNULL() {
 		if PyErr_Occurred(ts) == nil {
-			state := get_hashlib_state(module)
-			PyErr_Format(ts, asType(state.unsupported_digestmod_error),
-				"Unsupported digestmod %R", digestmod)
+			raise_unsupported_algorithm_error(ts, module, digestmod)
 		}
 		return nil
 	}
@@ -440,7 +518,7 @@ func EVP_copy_impl(ts *ThreadState, self *EVPobject) Value {
 	}
 
 	if !locked_EVP_MD_CTX_copy(ts, newobj, self) {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_MD_CTX_copy")
 		return NULL
 	}
 	return valueOf(newobj)
@@ -477,7 +555,7 @@ func EVP_digest(ts *ThreadState, self Value) Value {
 func EVP_digest_impl(ts *ThreadState, self *EVPobject) Value {
 	digest := EVP_final(ts, self)
 	if digest == nil {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_DigestFinal")
 		return NULL
 	}
 	return bytesFromSlice(digest)
@@ -501,7 +579,7 @@ func EVP_hexdigest(ts *ThreadState, self Value) Value {
 func EVP_hexdigest_impl(ts *ThreadState, self *EVPobject) Value {
 	digest := EVP_final(ts, self)
 	if digest == nil {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_DigestFinal")
 		return NULL
 	}
 	return _Py_strhex(ts, digest)
@@ -578,7 +656,7 @@ func EVP_get_digest_size(ts *ThreadState, op Value, closure any) Value {
 func EVP_get_name(ts *ThreadState, op Value, closure any) Value {
 	self := _EVPobject_CAST(op)
 	if self.algo == nil {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred(ts, "missing EVP_MD for HASH context")
 		return NULL
 	}
 	return py_digest_name(self.algo)
@@ -626,7 +704,7 @@ var EVPtype TypeObject
 /*[clinic input]
 _hashlib.HASHXOF.digest as EVPXOF_digest
 
-  length: Py_ssize_t
+  length: Py_ssize_t(allow_negative=False)
 
 Return the digest value as a bytes object.
 [clinic start generated code]*/
@@ -664,6 +742,11 @@ func EVPXOF_digest(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 			goto exit
 		}
 		length = ival
+		if length < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"length cannot be negative")
+			goto exit
+		}
 	}
 	return_value = EVPXOF_digest_impl(ts, _EVPobject_CAST(self), length)
 
@@ -685,6 +768,10 @@ func EVPXOF_squeeze(ts *ThreadState, self *EVPobject, out []byte) bool {
 }
 
 func EVPXOF_digest_impl(ts *ThreadState, self *EVPobject, length int) Value {
+	if length == 0 {
+		return PyBytes_FromStringAndSize("")
+	}
+
 	retval := PyBytes_FromStringAndSizeNULL(ts, length)
 
 	if retval.IsNULL() {
@@ -692,7 +779,7 @@ func EVPXOF_digest_impl(ts *ThreadState, self *EVPobject, length int) Value {
 	}
 
 	if !EVPXOF_squeeze(ts, self, bytesData(retval)) {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_DigestFinalXOF")
 		return NULL
 	}
 	return retval
@@ -701,7 +788,7 @@ func EVPXOF_digest_impl(ts *ThreadState, self *EVPobject, length int) Value {
 /*[clinic input]
 _hashlib.HASHXOF.hexdigest as EVPXOF_hexdigest
 
-    length: Py_ssize_t
+    length: Py_ssize_t(allow_negative=False)
 
 Return the digest value as a string of hexadecimal digits.
 [clinic start generated code]*/
@@ -739,6 +826,11 @@ func EVPXOF_hexdigest(ts *ThreadState, self Value, args []Value, kwnames *TupleO
 			goto exit
 		}
 		length = ival
+		if length < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"length cannot be negative")
+			goto exit
+		}
 	}
 	return_value = EVPXOF_hexdigest_impl(ts, _EVPobject_CAST(self), length)
 
@@ -747,16 +839,19 @@ exit:
 }
 
 func EVPXOF_hexdigest_impl(ts *ThreadState, self *EVPobject, length int) Value {
-	// orochi: PyMem_Malloc(length) fails for a negative length (a huge
-	// size_t) and for one past what Go allocates.
-	if length < 0 || allocTooLarge(length) || allocTooLarge(2*length) {
+	if length == 0 {
+		return PyUnicode_FromString("")
+	}
+
+	// orochi: PyMem_Malloc(length) fails for one past what Go allocates.
+	if allocTooLarge(length) || allocTooLarge(2*length) {
 		return PyErr_NoMemory(ts)
 	}
 	digest := make([]byte, length) // PyMem_Malloc(length)
 
 	/* Get the raw (binary) digest value */
 	if !EVPXOF_squeeze(ts, self, digest) {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_DigestFinalXOF")
 		return NULL
 	}
 
@@ -1229,7 +1324,7 @@ func pbkdf2_hmac_impl(ts *ThreadState, module Value, hash_name string,
 
 	if digest.xof {
 		// PKCS5_PBKDF2_HMAC fails: the provider does not take a XOF.
-		notify_ssl_error_occurred(ts, hashopenssl_err_xof)
+		raise_ssl_error(ts, PyExc_ValueError, hashopenssl_err_xof, "")
 		goto end
 	}
 	if allocTooLarge(int(dklen)) {
@@ -1245,7 +1340,7 @@ func pbkdf2_hmac_impl(ts *ThreadState, module Value, hash_name string,
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 
 		if err != nil {
-			notify_ssl_error_occurred(ts, "")
+			notify_ssl_error_occurred_in(ts, "PKCS5_PBKDF2_HMAC")
 			goto end
 		}
 		key_obj = bytesFromSlice(key)
@@ -1354,34 +1449,32 @@ func _hashlib_scrypt_impl(ts *ThreadState, module Value, password, salt *Py_buff
 	n, r, p uint64, maxmem, dklen int64) Value {
 	if password.Len > hashopenssl_INT_MAX {
 		PyErr_SetString(ts, PyExc_OverflowError,
-			"password is too long.")
+			"password is too long")
 		return NULL
 	}
 
 	if salt.Len > hashopenssl_INT_MAX {
 		PyErr_SetString(ts, PyExc_OverflowError,
-			"salt is too long.")
+			"salt is too long")
 		return NULL
 	}
 
 	if n < 2 || n&(n-1) != 0 {
 		PyErr_SetString(ts, PyExc_ValueError,
-			"n must be a power of 2.")
+			"n must be a power of 2")
 		return NULL
 	}
 
 	if maxmem < 0 || maxmem > hashopenssl_INT_MAX {
-		/* OpenSSL 1.1.0 restricts maxmem to 32 MiB. It may change in the
-		   future. The maxmem constant is private to OpenSSL. */
 		PyErr_Format(ts, PyExc_ValueError,
-			"maxmem must be positive and smaller than %d",
+			"maxmem must be positive and at most %d",
 			hashopenssl_INT_MAX)
 		return NULL
 	}
 
 	if dklen < 1 || dklen > hashopenssl_INT_MAX {
 		PyErr_Format(ts, PyExc_ValueError,
-			"dklen must be greater than 0 and smaller than %d",
+			"dklen must be at least 1 and at most %d",
 			hashopenssl_INT_MAX)
 		return NULL
 	}
@@ -1390,7 +1483,7 @@ func _hashlib_scrypt_impl(ts *ThreadState, module Value, password, salt *Py_buff
 	if reason := scryptCheck(n, r, p, uint64(maxmem)); reason != "" {
 		if reason == scryptInvalid {
 			raise_ssl_error(ts, PyExc_ValueError, "",
-				"Invalid parameter combination for n, r, p, maxmem.")
+				"invalid parameter combination for n, r, p, and maxmem")
 		} else {
 			raise_ssl_error(ts, PyExc_ValueError, "[digital envelope routines] "+reason, "")
 		}
@@ -1410,7 +1503,7 @@ func _hashlib_scrypt_impl(ts *ThreadState, module Value, password, salt *Py_buff
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 
 	if err != nil {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_PBE_scrypt")
 		return NULL
 	}
 	return bytesFromSlice(key)
@@ -1494,8 +1587,8 @@ func _hashlib_hmac_singleshot_impl(ts *ThreadState, module Value, key, msg *Py_b
 		return NULL
 	}
 	if evp.xof {
-		// HMAC() fails for a XOF.
-		notify_ssl_error_occurred(ts, "")
+		// HMAC() fails for a XOF: use a better default error message.
+		raise_unsupported_algorithm_error(ts, module, digest)
 		return NULL
 	}
 
@@ -1595,9 +1688,9 @@ func _hashlib_hmac_new_impl(ts *ThreadState, module Value, key *Py_buffer, msg_o
 		return NULL
 	}
 
-	// HMAC_Init_ex fails for a XOF.
+	// HMAC_Init_ex fails for a XOF: use a better default error message.
 	if digest.xof {
-		notify_ssl_error_occurred(ts, "")
+		raise_unsupported_algorithm_error(ts, module, digestmod)
 		return NULL
 	}
 
@@ -1668,7 +1761,7 @@ func _hashlib_HMAC_copy(ts *ThreadState, self Value) Value {
 func _hashlib_HMAC_copy_impl(ts *ThreadState, self *HMACobject) Value {
 	ctx := locked_HMAC_CTX_copy(ts, self)
 	if ctx == nil {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_MAC_CTX_dup")
 		return NULL
 	}
 
@@ -1742,7 +1835,7 @@ func _hmac_digest(ts *ThreadState, self *HMACobject) []byte {
 	digest := self.h.Sum() // HMAC_Final of a copy of the context
 	LEAVE_HASHLIB(&self.hashlib_mutex)
 	if digest == nil {
-		notify_ssl_error_occurred(ts, "")
+		notify_ssl_error_occurred_in(ts, "EVP_MAC_final")
 		return nil
 	}
 	return digest
@@ -2232,7 +2325,7 @@ func init() {
 	// HMACtype_slots and HMACtype_spec.
 	HMACtype = TypeObject{
 		TpName:      "_hashlib.HMAC",
-		TpBasicsize: 32, // sizeof(HMACobject)
+		TpBasicsize: 40, // sizeof(HMACobject)
 		TpDoc:       hmactype_doc,
 		TpRepr:      _hmac_repr,
 		TpMethods:   HMAC_methods,

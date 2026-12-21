@@ -1,4 +1,4 @@
-// Translates Modules/md5module.c of CPython 3.14.6 with
+// Translates Modules/md5module.c of CPython 3.15.3 with
 // Modules/clinic/md5module.c.h: the built-in module _md5, which hashlib
 // falls back to when it has no _hashlib (hashopenssl.go).
 //
