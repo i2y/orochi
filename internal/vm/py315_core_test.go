@@ -418,3 +418,20 @@ try: target(**{Keyword('x'): 1})
 except TypeError as e: print(e)
 `)
 }
+
+// TestNoneTypeClassPattern covers class patterns with NoneType, which takes no
+// positional sub-patterns.
+func TestNoneTypeClassPattern(t *testing.T) {
+	checkSameAsCPython(t, `
+NoneType = type(None)
+def m(v):
+    match v:
+        case NoneType(x): return x
+        case _: return 'no'
+for v in (None, 1):
+    try: print(m(v))
+    except TypeError as e: print(type(e).__name__, e)
+match None:
+    case NoneType(): print('ok')
+`)
+}

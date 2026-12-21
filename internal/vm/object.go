@@ -772,7 +772,7 @@ func init() {
 		TpName:        "NoneType",
 		TpRepr:        none_repr,
 		TpHash:        none_hash,
-		TpFlags:       Py_TPFLAGS_DEFAULT | _Py_TPFLAGS_MATCH_SELF,
+		TpFlags:       Py_TPFLAGS_DEFAULT,
 		TpRichcompare: _Py_BaseObject_RichCompare,
 		TpDoc:         "The type of the None singleton.",
 		TpNew:         none_new,
