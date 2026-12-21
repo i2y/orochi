@@ -1184,6 +1184,21 @@ func write_unraisable_exc_file(ts *ThreadState, exc_type, exc_value, exc_tb, err
 		}
 	}
 
+	// Try printing the exception using the stdlib module.
+	// If this fails, then we have to use the C implementation.
+	print_exception_fn := PyImport_ImportModuleAttrString(ts, "traceback",
+		"_print_exception_bltin")
+	if !print_exception_fn.IsNULL() && PyCallable_Check(print_exception_fn) {
+		result := PyObject_Vectorcall(ts, print_exception_fn, []Value{exc_value, file}, nil)
+		ok := !result.IsNULL()
+		if ok {
+			// Nothing else to do
+			return 0
+		}
+	}
+	// traceback module failed, fall back to pure C
+	PyErr_Clear(ts)
+
 	if !exc_tb.IsNULL() && !Is(exc_tb, Py_None) {
 		if PyTraceBack_Print(ts, exc_tb, file) < 0 {
 			/* continue even if writing the traceback failed */

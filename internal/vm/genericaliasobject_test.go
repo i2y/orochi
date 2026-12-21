@@ -144,13 +144,25 @@ func newTypingEnv(t *testing.T) *typingEnv {
 // in orochi.
 func typingDiff(t *testing.T, e *typingEnv, src string, cases []typingCase) {
 	t.Helper()
+	typingDiffRun(t, e, src, cases, runCPython)
+}
+
+// typingDiff315 is typingDiff against CPython 3.15, for the behaviors
+// that the 3.15 port of genericaliasobject.go changed.
+func typingDiff315(t *testing.T, e *typingEnv, src string, cases []typingCase) {
+	t.Helper()
+	typingDiffRun(t, e, src, cases, runCPython315)
+}
+
+func typingDiffRun(t *testing.T, e *typingEnv, src string, cases []typingCase, run func(testing.TB, string) string) {
+	t.Helper()
 	var b strings.Builder
 	b.WriteString(typingPrelude)
 	b.WriteString(src)
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(t, b.String())
+	out := run(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -643,7 +655,7 @@ func TestGenericAlias(t *testing.T) {
 			return e.attr(e.call(e.typeT, e.iter(e.ga(list, intT))), "__basicsize__")
 		}},
 	}
-	typingDiff(t, e, "", cases)
+	typingDiff315(t, e, "", cases)
 }
 
 // TestGenericAliasTypeSubscript compares type[int], which PyObject_GetItem
@@ -660,7 +672,7 @@ func TestGenericAliasTypeSubscript(t *testing.T) {
 		{"type[int, str]", func() Value { return e.getitem(e.typeT, e.tup(e.intT, e.strT)) }},
 		{"str[int]", func() Value { return e.getitem(e.strT, e.intT) }},
 	}
-	typingDiff(t, e, "", cases)
+	typingDiff315(t, e, "", cases)
 }
 
 // gaDeepEnv runs Python programs with one thread state and one set of
@@ -724,13 +736,17 @@ def outcome(f):
 `
 
 const gaDeepMsg = "RecursionError: maximum recursion depth exceeded while calling a Python object"
+const gaDeepParametersMsg = "RecursionError: maximum recursion depth exceeded in __parameter__ calculation"
 
 // Deeply nested aliases raise RecursionError, as CPython does, where
 // the recursion of _Py_make_parameters and _Py_subs_parameters used to
 // end only at the limit of the Go stack. The interpreter runs on after.
-// d1 and d2 descend through lists, where CPython has no check and ends
-// at the limit of its stack; d2 reaches _Py_subs_parameters through a
-// list that changed after the parameters were computed.
+// CPython 3.15 checks the recursion of _Py_make_parameters itself, so
+// the computations of parameters (a, c1, d1) end with its message, the
+// substitutions (b2, c3, d2) with the message of the attribute access.
+// d1 and d2 descend through lists, which 3.14 did not check; d2 reaches
+// _Py_subs_parameters through a list that changed after the parameters
+// were computed.
 func TestGenericAliasDeepNesting(t *testing.T) {
 	for _, depth := range []string{"20_000", "50_000"} {
 		t.Run(depth, func(t *testing.T) {
@@ -756,9 +772,9 @@ d2 = outcome(lambda: z[int])
 alive = str(sum(range(10)))
 `)
 			for name, want := range map[string]string{
-				"a": gaDeepMsg, "b1": "ok True", "b2": gaDeepMsg,
-				"c1": gaDeepMsg, "c2": "ok True", "c3": gaDeepMsg,
-				"d1": gaDeepMsg, "d2": gaDeepMsg,
+				"a": gaDeepParametersMsg, "b1": "ok True", "b2": gaDeepMsg,
+				"c1": gaDeepParametersMsg, "c2": "ok True", "c3": gaDeepMsg,
+				"d1": gaDeepParametersMsg, "d2": gaDeepMsg,
 				"alive": "45",
 			} {
 				if got := e.str(name); got != want {
@@ -777,8 +793,8 @@ func TestGenericAliasDeepNestingOriginal(t *testing.T) {
 a = outcome(lambda: build(600_000, False).__parameters__)
 alive = str(sum(range(10)))
 `)
-	if got := e.str("a"); got != gaDeepMsg {
-		t.Errorf("got %q, want %q", got, gaDeepMsg)
+	if got := e.str("a"); got != gaDeepParametersMsg {
+		t.Errorf("got %q, want %q", got, gaDeepParametersMsg)
 	}
 	if got := e.str("alive"); got != "45" {
 		t.Errorf("alive: %q", got)

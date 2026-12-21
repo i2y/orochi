@@ -1,8 +1,8 @@
 // Translates the printf-style formatting of str (str % args) of
-// Objects/unicodeobject.c of CPython 3.14.6: PyUnicode_Format and its
-// helpers, and _PyUnicode_FormatLong. The flags F_LJUST, F_ZERO and F_ALT
-// of Include/internal/pycore_format.h are in unicode_format.go; F_SIGN and
-// F_BLANK are here.
+// Objects/unicode_format.c of CPython 3.15.3 (Objects/unicodeobject.c of
+// 3.14.6): PyUnicode_Format and its helpers, and _PyUnicode_FormatLong.
+// The flags F_LJUST, F_ZERO and F_ALT of Include/internal/pycore_format.h
+// are in unicode_format.go; F_SIGN and F_BLANK are here.
 
 package vm
 
@@ -28,11 +28,28 @@ type unicode_formatter_t struct {
 // unicode_format_arg_t is one conversion of the format. orochi: sign, a
 // C int used as a flag, is a bool.
 type unicode_format_arg_t struct {
-	ch    rune
-	flags int
-	width int
-	prec  int
-	sign  bool
+	ch       rune
+	flags    int
+	width    int
+	prec     int
+	sign     bool
+	fmtstart int
+	key      Value
+}
+
+// unicode_formatError is the FORMAT_ERROR macro of unicode_format.c: it
+// reports the failure of one conversion, naming its argument by its
+// mapping key when the conversion used one, by its 1-based position when
+// the arguments are a tuple, and not at all for one argument that is not
+// a tuple.
+func unicode_formatError(ts *ThreadState, ctx *unicode_formatter_t, arg *unicode_format_arg_t, exc *TypeObject, format string, args ...any) {
+	if !arg.key.IsNULL() {
+		PyErr_Format(ts, exc, "format argument %R: "+format, append([]any{arg.key}, args...)...)
+	} else if ctx.argidx >= 0 {
+		PyErr_Format(ts, exc, "format argument %zd: "+format, append([]any{ctx.argidx}, args...)...)
+	} else {
+		PyErr_Format(ts, exc, "format argument: "+format, args...)
+	}
 }
 
 // read returns the code point at index i of the format:
@@ -48,20 +65,27 @@ func (ctx *unicode_formatter_t) read(i int) rune {
 }
 
 // unicode_format_getnextarg returns the next argument to format.
-func unicode_format_getnextarg(ts *ThreadState, ctx *unicode_formatter_t) Value {
+// allowone is whether the single argument of "format % arg", which is
+// not a tuple, may be the argument returned: the conversion itself may
+// take it, the width and the precision of '*' may not.
+func unicode_format_getnextarg(ts *ThreadState, ctx *unicode_formatter_t, allowone bool) Value {
 	argidx := ctx.argidx
 
-	if argidx < ctx.arglen {
+	if argidx < ctx.arglen && (allowone || ctx.arglen >= 0) {
 		ctx.argidx++
-		if ctx.arglen < 0 {
-			return ctx.args
-		} else {
+		if ctx.arglen >= 0 {
 			// orochi: PyTuple_GetItem, whose checks argidx passes.
 			return asTuple(ctx.args).ObItem[argidx]
+		} else if allowone {
+			return ctx.args
 		}
 	}
-	PyErr_SetString(ts, PyExc_TypeError,
-		"not enough arguments for format string")
+	got := ctx.arglen
+	if got < 0 {
+		got = 1
+	}
+	PyErr_Format(ts, PyExc_TypeError,
+		"not enough arguments for format string (got %zd)", got)
 	return NULL
 }
 
@@ -71,7 +95,7 @@ func unicode_format_getnextarg(ts *ThreadState, ctx *unicode_formatter_t) Value 
 // or into *p_output otherwise.
 //
 // Return 0 on success, raise an exception and return -1 on error.
-func formatfloat(ts *ThreadState, v Value, arg *unicode_format_arg_t,
+func formatfloat(ts *ThreadState, v Value, ctx *unicode_formatter_t, arg *unicode_format_arg_t,
 	p_output *Value,
 	writer *PyUnicodeWriter) int {
 	var p string
@@ -82,6 +106,11 @@ func formatfloat(ts *ThreadState, v Value, arg *unicode_format_arg_t,
 
 	x = PyFloat_AsDouble(ts, v)
 	if x == -1.0 && PyErr_Occurred(ts) != nil {
+		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+			unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+				"%%%c requires a real number, not %T",
+				int(arg.ch), v)
+		}
 		return -1
 	}
 
@@ -223,7 +252,7 @@ func _PyUnicode_FormatLong(ts *ThreadState, val Value, alt bool, prec int, typ r
 // Return 1 if the number has been formatted into the writer, 0 if the
 // number has been formatted into *p_output -1 and raise an exception on
 // error
-func mainformatlong(ts *ThreadState, v Value,
+func mainformatlong(ts *ThreadState, v Value, ctx *unicode_formatter_t,
 	arg *unicode_format_arg_t,
 	p_output *Value,
 	writer *PyUnicodeWriter) int {
@@ -234,15 +263,13 @@ func mainformatlong(ts *ThreadState, v Value,
 	wrongtype := func() int {
 		switch typ {
 		case 'o', 'x', 'X':
-			PyErr_Format(ts, PyExc_TypeError,
-				"%%%c format: an integer is required, "+
-					"not %.200s",
-				int(typ), Py_TYPE(v).TpName)
+			unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+				"%%%c requires an integer, not %T",
+				int(typ), v)
 		default:
-			PyErr_Format(ts, PyExc_TypeError,
-				"%%%c format: a real number is required, "+
-					"not %.200s",
-				int(typ), Py_TYPE(v).TpName)
+			unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+				"%%%c requires a real number, not %T",
+				int(typ), v)
 		}
 		return -1
 	}
@@ -303,14 +330,14 @@ func mainformatlong(ts *ThreadState, v Value,
 
 // formatchar returns the code point of %c's argument v, or -1 with an
 // exception set.
-func formatchar(ts *ThreadState, v Value) rune {
+func formatchar(ts *ThreadState, v Value, ctx *unicode_formatter_t, arg *unicode_format_arg_t) rune {
 	// presume that the buffer is at least 3 characters long
 	if PyUnicode_Check(v) {
 		if PyUnicode_GET_LENGTH(asStr(v)) == 1 {
 			return PyUnicode_READ_CHAR(asStr(v), 0)
 		}
-		PyErr_Format(ts, PyExc_TypeError,
-			"%%c requires an int or a unicode character, "+
+		unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+			"%%c requires an integer or a unicode character, "+
 				"not a string of length %zd",
 			PyUnicode_GET_LENGTH(asStr(v)))
 		return -1
@@ -330,8 +357,9 @@ func formatchar(ts *ThreadState, v Value) rune {
 		}
 		if x == -1 && PyErr_Occurred(ts) != nil {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_Format(ts, PyExc_TypeError,
-					"%%c requires an int or a unicode character, not %T",
+				unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+					"%%c requires an integer or a unicode character, "+
+						"not %T",
 					v)
 				return -1
 			}
@@ -340,8 +368,8 @@ func formatchar(ts *ThreadState, v Value) rune {
 
 		if x < 0 || x > MAX_UNICODE {
 			// this includes an overflow in converting to C long
-			PyErr_SetString(ts, PyExc_OverflowError,
-				"%c arg not in range(0x110000)")
+			unicode_formatError(ts, ctx, arg, PyExc_OverflowError,
+				"%%c argument not in range(0x110000)")
 			return -1
 		}
 
@@ -369,8 +397,9 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 		pcount := 1
 
 		if ctx.dict.IsNULL() {
-			PyErr_SetString(ts, PyExc_TypeError,
-				"format requires a mapping")
+			PyErr_Format(ts, PyExc_TypeError,
+				"format requires a mapping, not %T",
+				ctx.args)
 			return -1
 		}
 		ctx.fmtpos++
@@ -392,18 +421,28 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 		}
 		keylen = ctx.fmtpos - keystart - 1
 		if ctx.fmtcnt < 0 || pcount > 0 {
-			PyErr_SetString(ts, PyExc_ValueError,
-				"incomplete format key")
+			PyErr_Format(ts, PyExc_ValueError,
+				"stray %% or incomplete format key at position %zd",
+				arg.fmtstart)
 			return -1
 		}
 		key = PyUnicode_Substring(ctx.fmtstr,
 			keystart, keystart+keylen)
-		ctx.args = PyObject_GetItem(ts, ctx.dict, key.value())
+		arg.key = key.value()
+		ctx.args = PyObject_GetItem(ts, ctx.dict, arg.key)
 		if ctx.args.IsNULL() {
 			return -1
 		}
-		ctx.arglen = -1
-		ctx.argidx = -2
+		ctx.arglen = -3
+		ctx.argidx = -4
+	} else {
+		if ctx.arglen < -1 {
+			PyErr_Format(ts, PyExc_ValueError,
+				"format requires a parenthesised mapping key "+
+					"at position %zd",
+				arg.fmtstart)
+			return -1
+		}
 	}
 
 	// Parse flags. Example: "%+i" => flags=F_SIGN.
@@ -436,20 +475,36 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 
 	// Parse width. Example: "%10s" => width=10
 	if arg.ch == '*' {
-		v = unicode_format_getnextarg(ts, ctx)
+		if ctx.arglen < -1 {
+			PyErr_Format(ts, PyExc_ValueError,
+				"* cannot be used with a parenthesised mapping key "+
+					"at position %zd",
+				arg.fmtstart)
+			return -1
+		}
+		v = unicode_format_getnextarg(ts, ctx, false)
 		if v.IsNULL() {
 			return -1
 		}
 		if !PyLong_Check(v) {
-			PyErr_SetString(ts, PyExc_TypeError,
-				"* wants int")
+			unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+				"* requires int, not %T", v)
 			return -1
 		}
 		arg.width = PyLong_AsSsize_t(ts, v)
 		if arg.width == -1 && PyErr_Occurred(ts) != nil {
+			if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
+				unicode_formatError(ts, ctx, arg, PyExc_OverflowError,
+					"too big for width")
+			}
 			return -1
 		}
 		if arg.width < 0 {
+			if arg.width == math.MinInt {
+				unicode_formatError(ts, ctx, arg, PyExc_OverflowError,
+					"too big for width")
+				return -1
+			}
 			arg.flags |= F_LJUST
 			arg.width = -arg.width
 		}
@@ -474,8 +529,9 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 			// unsigned, mixing signed and unsigned comparison. Since
 			// arg->ch is between '0' and '9', casting to int is safe.
 			if arg.width > (maxSsize-int(arg.ch-'0'))/10 {
-				PyErr_SetString(ts, PyExc_ValueError,
-					"width too big")
+				PyErr_Format(ts, PyExc_ValueError,
+					"width too big at position %zd",
+					arg.fmtstart)
 				return -1
 			}
 			arg.width = arg.width*10 + int(arg.ch-'0')
@@ -491,17 +547,28 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 			ctx.fmtpos++
 		}
 		if arg.ch == '*' {
-			v = unicode_format_getnextarg(ts, ctx)
+			if ctx.arglen < -1 {
+				PyErr_Format(ts, PyExc_ValueError,
+					"* cannot be used with a parenthesised mapping key "+
+						"at position %zd",
+					arg.fmtstart)
+				return -1
+			}
+			v = unicode_format_getnextarg(ts, ctx, false)
 			if v.IsNULL() {
 				return -1
 			}
 			if !PyLong_Check(v) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"* wants int")
+				unicode_formatError(ts, ctx, arg, PyExc_TypeError,
+					"* requires int, not %T", v)
 				return -1
 			}
 			arg.prec = PyLong_AsInt(ts, v)
 			if arg.prec == -1 && PyErr_Occurred(ts) != nil {
+				if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
+					unicode_formatError(ts, ctx, arg, PyExc_OverflowError,
+						"too big for precision")
+				}
 				return -1
 			}
 			if arg.prec < 0 {
@@ -525,8 +592,9 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 					break
 				}
 				if arg.prec > (math.MaxInt32-int(arg.ch-'0'))/10 {
-					PyErr_SetString(ts, PyExc_ValueError,
-						"precision too big")
+					PyErr_Format(ts, PyExc_ValueError,
+						"precision too big at position %zd",
+						arg.fmtstart)
 					return -1
 				}
 				arg.prec = arg.prec*10 + int(arg.ch-'0')
@@ -545,8 +613,8 @@ func unicode_format_arg_parse(ts *ThreadState, ctx *unicode_formatter_t,
 		}
 	}
 	if ctx.fmtcnt < 0 {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"incomplete format")
+		PyErr_Format(ts, PyExc_ValueError,
+			"stray %% at position %zd", arg.fmtstart)
 		return -1
 	}
 	return 0
@@ -576,7 +644,7 @@ func unicode_format_arg_format(ts *ThreadState, ctx *unicode_formatter_t,
 		ctx.writer.overallocate = false
 	}
 
-	v = unicode_format_getnextarg(ts, ctx)
+	v = unicode_format_getnextarg(ts, ctx, true)
 	if v.IsNULL() {
 		return -1
 	}
@@ -604,7 +672,7 @@ func unicode_format_arg_format(ts *ThreadState, ctx *unicode_formatter_t,
 		}
 
 	case 'i', 'd', 'u', 'o', 'x', 'X':
-		ret := mainformatlong(ts, v, arg, p_str, writer)
+		ret := mainformatlong(ts, v, ctx, arg, p_str, writer)
 		if ret != 0 {
 			return ret
 		}
@@ -614,19 +682,19 @@ func unicode_format_arg_format(ts *ThreadState, ctx *unicode_formatter_t,
 		if arg.width == -1 && arg.prec == -1 &&
 			arg.flags&(F_SIGN|F_BLANK) == 0 {
 			// Fast path
-			if formatfloat(ts, v, arg, nil, writer) == -1 {
+			if formatfloat(ts, v, ctx, arg, nil, writer) == -1 {
 				return -1
 			}
 			return 1
 		}
 
 		arg.sign = true
-		if formatfloat(ts, v, arg, p_str, nil) == -1 {
+		if formatfloat(ts, v, ctx, arg, p_str, nil) == -1 {
 			return -1
 		}
 
 	case 'c':
-		ch := formatchar(ts, v)
+		ch := formatchar(ts, v, ctx, arg)
 		if ch == -1 {
 			return -1
 		}
@@ -642,16 +710,34 @@ func unicode_format_arg_format(ts *ThreadState, ctx *unicode_formatter_t,
 		*p_str = PyUnicode_FromOrdinal(ts, ch)
 
 	default:
-		c := rune('?')
-		if 31 <= arg.ch && arg.ch <= 126 {
-			c = arg.ch
+		if arg.ch < 128 && Py_ISALPHA(byte(arg.ch)) {
+			PyErr_Format(ts, PyExc_ValueError,
+				"unsupported format %%%c at position %zd",
+				int(arg.ch), arg.fmtstart)
+		} else if arg.ch == '\'' {
+			PyErr_Format(ts, PyExc_ValueError,
+				"stray %% at position %zd or unexpected "+
+					"format character \"'\" at position %zd",
+				arg.fmtstart,
+				ctx.fmtpos-1)
+		} else if arg.ch >= 32 && arg.ch < 127 {
+			PyErr_Format(ts, PyExc_ValueError,
+				"stray %% at position %zd or unexpected "+
+					"format character '%c' at position %zd",
+				arg.fmtstart,
+				int(arg.ch), ctx.fmtpos-1)
+		} else if Py_UNICODE_ISPRINTABLE(arg.ch) {
+			PyErr_Format(ts, PyExc_ValueError,
+				"stray %% at position %zd or unexpected "+
+					"format character '%c' (U+%04X) at position %zd",
+				arg.fmtstart,
+				int(arg.ch), int(arg.ch), ctx.fmtpos-1)
+		} else {
+			PyErr_Format(ts, PyExc_ValueError,
+				"stray %% at position %zd or unexpected "+
+					"format character U+%04X at position %zd",
+				arg.fmtstart, int(arg.ch), ctx.fmtpos-1)
 		}
-		PyErr_Format(ts, PyExc_ValueError,
-			"unsupported format character '%c' (0x%x) "+
-				"at index %zd",
-			int(c),
-			int(arg.ch),
-			ctx.fmtpos-1)
 		return -1
 	}
 	if p_str.IsNULL() {
@@ -839,6 +925,8 @@ func unicode_format_arg(ts *ThreadState, ctx *unicode_formatter_t) int {
 	arg.width = -1
 	arg.prec = -1
 	arg.sign = false
+	arg.fmtstart = ctx.fmtpos - 1
+	arg.key = NULL
 	str = NULL
 
 	ret = unicode_format_arg_parse(ts, ctx, &arg)
@@ -941,8 +1029,16 @@ func PyUnicode_Format(ts *ThreadState, format Value, args Value) Value {
 	}
 
 	if ctx.argidx < ctx.arglen && ctx.dict.IsNULL() {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"not all arguments converted during string formatting")
+		required := 0
+		got := 1
+		if ctx.arglen >= 0 {
+			required = ctx.argidx
+			got = ctx.arglen
+		}
+		PyErr_Format(ts, PyExc_TypeError,
+			"not all arguments converted during string formatting "+
+				"(required %zd, got %zd)",
+			required, got)
 		goto onError
 	}
 

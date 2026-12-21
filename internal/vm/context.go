@@ -1,5 +1,5 @@
 // Translates Python/context.c and Python/clinic/context.c.h of CPython
-// 3.14.6, with Include/cpython/context.h and Include/internal/pycore_context.h:
+// 3.15.3, with Include/cpython/context.h and Include/internal/pycore_context.h:
 // contexts (contextvars.Context), context variables (ContextVar), their
 // tokens (Token and Token.MISSING), the C API over them (PyContext_* and
 // PyContextVar_*), and the context watchers.
@@ -241,7 +241,8 @@ func notify_context_watchers(ts *ThreadState, event PyContextEvent, ctx Value) {
 	for bits != 0 {
 		if bits&1 != 0 {
 			cb := interp.contextWatchers[i]
-			if cb(ts, event, ctx) < 0 {
+			// A previous callback may have cleared this watcher.
+			if cb != nil && cb(ts, event, ctx) < 0 {
 				PyErr_FormatUnraisable(ts,
 					"Exception ignored in %s watcher callback for %R",
 					context_event_name(event), ctx)

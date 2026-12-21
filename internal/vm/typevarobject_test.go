@@ -122,20 +122,25 @@ TF, = h.__type_params__
 // the intrinsics that CPython's compiler emits for it, through the tables
 // of intrinsics.go, and functions that return what the compiler's
 // evaluation functions return. Like those, they take the format with the
-// default 1 (VALUE): typevarobject.c calls them with no arguments.
+// default 1 (VALUE): typevarobject.c calls them with no arguments. The
+// value function of a type alias has the alias's name, as the compiler
+// names it, since 3.15 takes the alias's __qualname__ from its code.
 const typevarIntrinsics = `T1 = intrinsic2(INTRINSIC_TYPEVAR_WITH_BOUND, 'T1', lambda format=1: int)
 T2 = intrinsic2(INTRINSIC_TYPEVAR_WITH_CONSTRAINTS, 'T2', lambda format=1: (int, str))
 T3 = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_TYPEVAR, 'T3'), lambda format=1: int)
 Ts1 = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_TYPEVARTUPLE, 'Ts1'), lambda format=1: (int,))
 P1 = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_PARAMSPEC, 'P1'), lambda format=1: [int])
 X1 = intrinsic1(INTRINSIC_TYPEVAR, 'X1')
-A1 = intrinsic1(INTRINSIC_TYPEALIAS, ('A1', (X1,), lambda format=1: list[X1]))
-A2 = intrinsic1(INTRINSIC_TYPEALIAS, ('A2', None, lambda format=1: int))
+def A1(format=1): return list[X1]
+A1 = intrinsic1(INTRINSIC_TYPEALIAS, ('A1', (X1,), A1))
+def A2(format=1): return int
+A2 = intrinsic1(INTRINSIC_TYPEALIAS, ('A2', None, A2))
 Y1 = intrinsic1(INTRINSIC_TYPEVAR, 'Y1')
 Ys1 = intrinsic1(INTRINSIC_TYPEVARTUPLE, 'Ys1')
 G1 = intrinsic1(INTRINSIC_SUBSCRIPT_GENERIC, (Y1, Ys1))
 TE = intrinsic2(INTRINSIC_TYPEVAR_WITH_BOUND, 'TE', lambda format=1: undefined_name)
-AE = intrinsic1(INTRINSIC_TYPEALIAS, ('AE', None, lambda format=1: undefined2))
+def AE(format=1): return undefined2
+AE = intrinsic1(INTRINSIC_TYPEALIAS, ('AE', None, AE))
 TF = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_TYPEVAR, 'TF'), lambda format=1: undefined3)
 `
 
@@ -235,7 +240,7 @@ func typevarDiff(t *testing.T, intrinsics bool, cases []string) {
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c)
 	}
-	out := runCPython(t, b.String())
+	out := runCPython315(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -619,7 +624,7 @@ def report(f):
 func TestTypeParamsSource(t *testing.T) {
 	prelude := fmt.Sprintf(typevarSourcePrelude, typevarFakeTyping)
 	t.Run("functions", func(t *testing.T) {
-		checkSameAsCPython(t, prelude+`def f[T: int, U: (int, str), V = int, *Ts = (int,), **P = [int]](): pass
+		checkSameAsCPython315(t, prelude+`def f[T: int, U: (int, str), V = int, *Ts = (int,), **P = [int]](): pass
 T, U, V, Ts, P = f.__type_params__
 print(f.__type_params__, type(T).__name__, type(Ts).__name__, type(P).__name__)
 print(T.__bound__, U.__constraints__, V.__default__, Ts.__default__, P.__default__)
@@ -647,7 +652,7 @@ print(K.m.__type_params__, K.L, K.L.__module__, K.L.__value__)
 `)
 	})
 	t.Run("lazy evaluation", func(t *testing.T) {
-		checkSameAsCPython(t, prelude+`order = []
+		checkSameAsCPython315(t, prelude+`order = []
 def log(name, value):
     order.append(name)
     return value
@@ -671,7 +676,7 @@ report(lambda: W.evaluate_bound(1))
 `)
 	})
 	t.Run("type aliases", func(t *testing.T) {
-		checkSameAsCPython(t, prelude+`type A = int
+		checkSameAsCPython315(t, prelude+`type A = int
 type G[T, *Ts] = dict[T, Ts]
 print(A, type(A).__name__, A.__name__, A.__value__, A.__type_params__, A.__parameters__)
 print(G, G.__type_params__, G.__parameters__, G.__module__, A.__module__)
@@ -690,7 +695,7 @@ report(lambda: setattr(A, 'x', 1))
 `)
 	})
 	t.Run("generic classes", func(t *testing.T) {
-		checkSameAsCPython(t, prelude+`class C[T, *Ts]: pass
+		checkSameAsCPython315(t, prelude+`class C[T, *Ts]: pass
 class D[T = int](C): pass
 print(C.__type_params__, C.__orig_bases__, C.__mro__, C.init_subclass_args)
 print(D.__type_params__, D.__type_params__[0].__default__, D.__orig_bases__, D.__mro__)

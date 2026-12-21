@@ -1,4 +1,4 @@
-// Translates Objects/iterobject.c of CPython 3.14.6: the sequence and
+// Translates Objects/iterobject.c of CPython 3.15.3: the sequence and
 // callable iterators, and the awaitable of anext() with a default.
 
 package vm
@@ -9,7 +9,7 @@ import "math"
 // __iter__.
 type seqiterobject struct {
 	Object
-	itIndex int
+	itIndex int   // -1 when iterator is exhausted
 	itSeq   Value // set to NULL when iterator is exhausted
 }
 
@@ -29,22 +29,33 @@ func PySeqIter_New(ts *ThreadState, seq Value) Value {
 // StopIteration.
 func iter_iternext(ts *ThreadState, iterator Value) Value {
 	it := cast[seqiterobject](iterator.O)
+	index := it.itIndex
+	if index < 0 {
+		return NULL
+	}
 	seq := it.itSeq
 	if seq.IsNULL() {
 		return NULL
 	}
-	if it.itIndex == math.MaxInt {
+	if index == math.MaxInt {
 		PyErr_SetString(ts, PyExc_OverflowError, "iter index too large")
 		return NULL
 	}
-	result := PySequence_GetItem(ts, seq, it.itIndex)
+	result := PySequence_GetItem(ts, seq, index)
 	if !result.IsNULL() {
-		it.itIndex++
+		/* PySequence_GetItem() can exhaust the iterator re-entrantly.
+		 * Preserve the exhaustion sentinel if it is observed. */
+		if it.itIndex >= 0 {
+			it.itIndex = index + 1
+		}
 		return result
 	}
 	if PyErr_ExceptionMatches(ts, PyExc_IndexError) || PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
-		PyErr_Clear(ts)
+		/* Mark the iterator exhausted before anything that can run
+		 * arbitrary code. */
+		it.itIndex = -1
 		it.itSeq = NULL
+		PyErr_Clear(ts)
 	}
 	return NULL
 }
@@ -52,7 +63,8 @@ func iter_iternext(ts *ThreadState, iterator Value) Value {
 // iter_len is the iterator's __length_hint__().
 func iter_len(ts *ThreadState, op Value) Value {
 	it := cast[seqiterobject](op.O)
-	if !it.itSeq.IsNULL() {
+	index := it.itIndex
+	if index >= 0 && !it.itSeq.IsNULL() {
 		var seqsize int
 		if _PyObject_HasLen(it.itSeq) {
 			seqsize = PySequence_Size(ts, it.itSeq)
@@ -62,7 +74,7 @@ func iter_len(ts *ThreadState, op Value) Value {
 		} else {
 			return Py_NotImplemented
 		}
-		length := seqsize - it.itIndex
+		length := seqsize - index
 		if length >= 0 {
 			return MakeInt(int64(length))
 		}
@@ -79,8 +91,9 @@ func iter_reduce(ts *ThreadState, op Value) Value {
 	// _PyEval_GetBuiltin can invoke arbitrary code, call must be before
 	// access of iterator pointers. see issue #101765
 	it := cast[seqiterobject](op.O)
-	if !it.itSeq.IsNULL() {
-		return PyTuple_Pack(iter, PyTuple_Pack(it.itSeq), MakeInt(int64(it.itIndex)))
+	index := it.itIndex
+	if index >= 0 && !it.itSeq.IsNULL() {
+		return PyTuple_Pack(iter, PyTuple_Pack(it.itSeq), MakeInt(int64(index)))
 	}
 	return PyTuple_Pack(iter, PyTuple_Pack(emptyTuple.value()))
 }
@@ -91,11 +104,11 @@ func iter_setstate(ts *ThreadState, op, state Value) Value {
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
+	if index < 0 {
+		index = 0
+	}
 	it := cast[seqiterobject](op.O)
-	if !it.itSeq.IsNULL() {
-		if index < 0 {
-			index = 0
-		}
+	if !it.itSeq.IsNULL() && it.itIndex >= 0 {
 		it.itIndex = index
 	}
 	return Py_None
@@ -219,8 +232,9 @@ func anextawaitable_getiter(ts *ThreadState, obj *anextawaitableobject) Value {
 		}
 		awaitable = newAwaitable
 		if !PyIter_Check(awaitable) {
-			PyErr_SetString(ts, PyExc_TypeError,
-				"__await__ returned a non-iterable")
+			PyErr_Format(ts, PyExc_TypeError,
+				"%T.__await__() must return an iterable, not %T",
+				valueOf(obj), awaitable)
 			return NULL
 		}
 	}

@@ -1,4 +1,4 @@
-// Translates Python/errors.c of CPython 3.14.6: setting, testing and
+// Translates Python/errors.c of CPython 3.15.3: setting, testing and
 // clearing the exception of the thread state.
 
 package vm
@@ -195,13 +195,28 @@ func PyErr_GivenExceptionMatches(ts *ThreadState, err, exc Value) bool {
 		return false
 	}
 	if PyTuple_Check(exc) {
+		// orochi: _Py_ReachedRecursionLimitWithMargin(tstate, 2); the
+		// count stands in for the C stack depth (see
+		// _Py_EnterRecursiveCallTstate).
+		if ts.cRecursionRemaining <= 2 {
+			excValue := PyErr_GetRaisedException(ts)
+			PyErr_SetString(ts, PyExc_RecursionError,
+				"maximum recursion depth exceeded while "+
+					"checking exception tuple")
+			PyErr_FormatUnraisable(ts, "Exception ignored while "+
+				"checking exception tuple")
+			PyErr_SetRaisedException(ts, excValue)
+			return false
+		}
+		res := false
 		for _, item := range asTuple(exc).ObItem {
 			// Note that this function is recursive.
 			if PyErr_GivenExceptionMatches(ts, err, item) {
-				return true
+				res = true
+				break
 			}
 		}
-		return false
+		return res
 	}
 	// err might be an instance, so check its class.
 	if PyExceptionInstance_Check(err) {

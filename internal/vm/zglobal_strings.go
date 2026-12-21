@@ -6,9 +6,21 @@ package vm
 // of a field is its name, without the trailing underscore of a Go
 // keyword's field.
 var _Py_ID struct {
+	AGEN_CLOSED                         *StrObject
+	AGEN_CREATED                        *StrObject
+	AGEN_RUNNING                        *StrObject
+	AGEN_SUSPENDED                      *StrObject
 	CANCELLED                           *StrObject
+	CORO_CLOSED                         *StrObject
+	CORO_CREATED                        *StrObject
+	CORO_RUNNING                        *StrObject
+	CORO_SUSPENDED                      *StrObject
 	FINISHED                            *StrObject
 	False                               *StrObject
+	GEN_CLOSED                          *StrObject
+	GEN_CREATED                         *StrObject
+	GEN_RUNNING                         *StrObject
+	GEN_SUSPENDED                       *StrObject
 	JSONDecodeError                     *StrObject
 	None                                *StrObject
 	NotImplemented                      *StrObject
@@ -357,9 +369,21 @@ var globalStrings = [...]struct {
 	field **StrObject
 	s     string
 }{
+	{&_Py_ID.AGEN_CLOSED, "AGEN_CLOSED"},
+	{&_Py_ID.AGEN_CREATED, "AGEN_CREATED"},
+	{&_Py_ID.AGEN_RUNNING, "AGEN_RUNNING"},
+	{&_Py_ID.AGEN_SUSPENDED, "AGEN_SUSPENDED"},
 	{&_Py_ID.CANCELLED, "CANCELLED"},
+	{&_Py_ID.CORO_CLOSED, "CORO_CLOSED"},
+	{&_Py_ID.CORO_CREATED, "CORO_CREATED"},
+	{&_Py_ID.CORO_RUNNING, "CORO_RUNNING"},
+	{&_Py_ID.CORO_SUSPENDED, "CORO_SUSPENDED"},
 	{&_Py_ID.FINISHED, "FINISHED"},
 	{&_Py_ID.False, "False"},
+	{&_Py_ID.GEN_CLOSED, "GEN_CLOSED"},
+	{&_Py_ID.GEN_CREATED, "GEN_CREATED"},
+	{&_Py_ID.GEN_RUNNING, "GEN_RUNNING"},
+	{&_Py_ID.GEN_SUSPENDED, "GEN_SUSPENDED"},
 	{&_Py_ID.JSONDecodeError, "JSONDecodeError"},
 	{&_Py_ID.None, "None"},
 	{&_Py_ID.NotImplemented, "NotImplemented"},

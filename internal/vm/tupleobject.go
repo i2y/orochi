@@ -1,4 +1,4 @@
-// Translates Objects/tupleobject.c of CPython 3.14.6, with the argument
+// Translates Objects/tupleobject.c of CPython 3.15.3, with the argument
 // handling of Objects/clinic/tupleobject.c.h and the tuple API of
 // Include/cpython/tupleobject.h and Include/internal/pycore_tuple.h: tuple,
 // its iterator and the tuple C API.
@@ -361,16 +361,28 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 
 	length := len(v.ObItem)
 	item := v.ObItem
+
+	/* Hashing an item recurses back into tuple_hash() when that item is
+	   itself a tuple, so guard the descent to raise RecursionError rather
+	   than overflow the C stack on a deeply nested tuple. */
+	// orochi: the count stands in for the C stack depth (see
+	// _Py_EnterRecursiveCallTstate).
+	if _Py_EnterRecursiveCall(ts, " while hashing a tuple") != 0 {
+		return -1
+	}
+
 	acc = _PyTuple_HASH_XXPRIME_5
 	for i := 0; i < length; i++ {
 		lane := uint64(PyObject_Hash(ts, item[i]))
 		if lane == ^uint64(0) {
+			_Py_LeaveRecursiveCall(ts)
 			return -1
 		}
 		acc += lane * _PyTuple_HASH_XXPRIME_2
 		acc = _PyTuple_HASH_XXROTATE(acc)
 		acc *= _PyTuple_HASH_XXPRIME_1
 	}
+	_Py_LeaveRecursiveCall(ts)
 
 	/* Add input length, mangled to keep the historical value of hash(()). */
 	acc += uint64(length) ^ (_PyTuple_HASH_XXPRIME_5 ^ 3527539)
@@ -822,8 +834,10 @@ func tuple___getnewargs___impl(ts *ThreadState, self *TupleObject) Value {
 }
 
 const tuple_class_getitem_doc = "Tuples are generic over the types of their contents.\n\n" +
-	"For example, use ``tuple[int, str]`` for a pair whose first element is an int and second element is a string.\n\n" +
-	"Tuples also support the form ``tuple[T, ...]`` to indicate an arbitrary length tuple of elements of type T."
+	"For example, use ``tuple[int, str]`` for a pair whose first element\n" +
+	"is an int and second element is a string.\n\n" +
+	"Tuples also support the form ``tuple[T, ...]`` to indicate\n" +
+	"an arbitrary length tuple of elements of type T."
 
 /* The following function breaks the notion that tuples are immutable:
    it changes the size of a tuple.  We get away with this only if there

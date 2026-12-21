@@ -690,7 +690,7 @@ func TestUnicodeOperators(t *testing.T) {
 		u.op(ucS("%d"), "%", ucS("x")),
 		u.op(u.sub("%s!"), "%", ucS("x")),
 	}
-	u.diff(cases)
+	u.diff315(cases)
 }
 
 func TestUnicodeSubscript(t *testing.T) {

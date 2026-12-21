@@ -1,4 +1,4 @@
-// Ordered Dictionary object implementation: CPython 3.14's
+// Ordered Dictionary object implementation: CPython 3.15's
 // Objects/odictobject.c, with the argument parsing of
 // Objects/clinic/odictobject.c.h.
 //
@@ -719,9 +719,14 @@ func OrderedDict_copy_impl(ts *ThreadState, od Value) Value {
 		return NULL
 	}
 
+	/* The loop body may run arbitrary Python code which could mutate od
+	   (gh-148660); detect that the same way __eq__ does. */
+	state := odp.odState
+
 	if PyODict_CheckExact(od) {
 		for node := odp.odFirst; node != nil; node = node.next {
 			key := node.key
+			hash := node.hash
 			value := _odictnode_VALUE(ts, node, odp)
 			if value.IsNULL() {
 				if PyErr_Occurred(ts) == nil {
@@ -729,8 +734,11 @@ func OrderedDict_copy_impl(ts *ThreadState, od Value) Value {
 				}
 				return NULL
 			}
-			if _PyODict_SetItem_KnownHash_LockHeld(ts, odCopy, key, value, node.hash) != 0 {
+			if _PyODict_SetItem_KnownHash_LockHeld(ts, odCopy, key, value, hash) != 0 {
 				return NULL
+			}
+			if odp.odState != state {
+				goto mutated
 			}
 		}
 	} else {
@@ -742,9 +750,17 @@ func OrderedDict_copy_impl(ts *ThreadState, od Value) Value {
 			if PyObject_SetItem(ts, odCopy, node.key, value) != 0 {
 				return NULL
 			}
+			if odp.odState != state {
+				goto mutated
+			}
 		}
 	}
 	return odCopy
+
+mutated:
+	PyErr_SetString(ts, PyExc_RuntimeError,
+		"OrderedDict mutated during iteration")
+	return NULL
 }
 
 /* __reversed__() */
