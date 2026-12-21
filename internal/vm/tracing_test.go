@@ -517,6 +517,52 @@ record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))
 record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))`)
 }
 
+// TestMonitoringInlinedCallEventsMatchCPython checks the PY_START and
+// PY_RETURN events of the functions that an instruction other than a call
+// runs: a property getter and __getitem__, whose frames the interpreter
+// pushes itself once their caches are filled.
+func TestMonitoringInlinedCallEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+M = sys.monitoring
+E = M.events
+M.use_tool_id(2, 'x')
+log = []
+names = 'PY_START', 'PY_RETURN', 'PY_UNWIND'
+for n in names:
+    M.register_callback(2, getattr(E, n), lambda code, *args, n=n: log.append((n, code.co_name, args[1:])))
+
+class S:
+    @property
+    def p(self): return 1
+    @property
+    def bad(self): return 1 // 0
+    def __getitem__(self, i): return -i
+class B:
+    def __getitem__(self, i): raise KeyError(i)
+
+def prop(s): return s.p
+def getitem(s): return s[2]
+def nested(s): return s[s[s.p]]
+def raises(s):
+    try: s.bad
+    except ZeroDivisionError: pass
+    try: B()[1]
+    except KeyError: pass
+
+s = S()
+for f in prop, getitem, nested, raises:
+    for i in range(20): f(s)
+    M.set_events(2, E.PY_START | E.PY_RETURN | E.PY_UNWIND)
+    for i in range(3): f(s)
+    M.set_events(2, 0)
+    f(s)
+    print(f.__name__)
+    for l in log: print('  ', l[0], l[1], [repr(a) for a in l[2]])
+    log.clear()
+`)
+}
+
 // The events of generators: the line of the yield at PY_RESUME, yield from
 // (no JUMP event for its loop), send and list().
 func TestMonitoringGeneratorEventsMatchCPython(t *testing.T) {

@@ -1869,9 +1869,9 @@ func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable
 // function of one or two positional parameters, for the instruction that
 // frame.instrPtr names (CPython's _PUSH_FRAME of LOAD_ATTR_PROPERTY and
 // BINARY_OP_SUBSCR_GETITEM). It is OpCallPySimple's push. When the call
-// needs the generic protocol's calls (a full stack chunk, pending work or
-// recursion) it has no effect and returns false; otherwise ts.currentFrame
-// is the new frame.
+// needs the generic protocol's calls (a full stack chunk, pending work,
+// recursion, or the events of a tool of sys.monitoring) it has no effect and
+// returns false; otherwise ts.currentFrame is the new frame.
 //
 // The slow loop makes this push, not evalFast: a call or an inlined push in
 // evalFast grows its stack frame and register spills, which slowed every
@@ -1882,7 +1882,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if framestressBuild {
 		framestressBeforeCall(ts)
 	}
-	if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return false
 	}
 	var simpleFrame *_PyInterpreterFrame
