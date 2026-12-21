@@ -1,5 +1,14 @@
 //go:build !orochi_nossl
 
+// Parts of this file are translated to Go, with changes, from these files of
+// OpenSSL 3.6:
+//   ssl/t1_lib.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/conf/conf_mod.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // Translates the groups, signature algorithms and cipher suites of
 // Modules/_ssl.c of CPython 3.15.3: get_sigalgs, _SSLContext.set_groups,
 // _SSLContext.get_groups, the group of a connection, and the parsing of the

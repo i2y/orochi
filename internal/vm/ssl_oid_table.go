@@ -1,5 +1,11 @@
 //go:build !orochi_nossl
 
+// The data below is taken, changed to Go, from this file of OpenSSL 3.6:
+//   crypto/objects/obj_dat.h
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // Generated from CPython/OpenSSL nid2obj on OpenSSL 3.x.
 
 package vm

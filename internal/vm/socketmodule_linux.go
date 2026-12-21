@@ -459,7 +459,8 @@ func libc_inet_pton(ts *ThreadState, family int, src string, dst []byte) int {
 // inet_ntop6 is glibc's inet_ntop for AF_INET6 (resolv/inet_ntop.c, from
 // BIND): the longest run of two or more zero words, the first of equal
 // ones, is "::", and an address whose first 96 bits are zero or ::ffff ends
-// in the dotted IPv4 address (Go's netip writes only the latter so).
+// in the dotted IPv4 address (Go's netip writes only the latter so). The
+// notice of BIND's file is in section 5.10 of THIRD_PARTY_NOTICES.md.
 func inet_ntop6(src []byte) string {
 	var words [8]int
 	for i := 0; i < 16; i += 2 {

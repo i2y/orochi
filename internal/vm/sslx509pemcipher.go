@@ -1,5 +1,10 @@
 //go:build !orochi_nossl
 
+// The cipher names below are those of OpenSSL 3.6.4 (libcrypto).
+// Copyright The OpenSSL Project Authors.
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // The cipher names that PEM_get_EVP_CIPHER_INFO (crypto/pem/pem_lib.c)
 // accepts in a DEK-Info header: those EVP_get_cipherbyname
 // (crypto/evp/names.c) finds in libcrypto 3.6.4 as OpenSSL's default

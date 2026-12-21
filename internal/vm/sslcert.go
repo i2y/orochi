@@ -1,5 +1,15 @@
 //go:build !orochi_nossl
 
+// Parts of this file are translated to Go, with changes, from these files of
+// OpenSSL 3.6:
+//   crypto/asn1/asn1_lib.c
+//   crypto/asn1/a_object.c
+//   crypto/asn1/tasn_dec.c
+//   crypto/objects/obj_dat.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // Certificate decoding and ASN.1 object identifiers for _ssl.
 
 package vm

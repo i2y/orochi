@@ -1,5 +1,20 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   ssl/ssl_ciph.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+//     Copyright 2005 Nokia. All rights reserved.
+//   ssl/s3_lib.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+//     Copyright 2005 Nokia. All rights reserved.
+//   ssl/ssl_local.h
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // OpenSSL's cipher list: the TLS 1.2 and earlier ciphers of OpenSSL 3.6
 // and the rule language of SSL_CTX_set_cipher_list (ssl/ssl_ciph.c).
 

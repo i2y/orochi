@@ -4,7 +4,8 @@
 // PCG Random Number Generation for C. Copyright 2014 Melissa O'Neill
 // <oneill@pcg-random.org>; copyright 2015 Robert Kern; copyright (c)
 // 2005-2025 NumPy Developers. Distributed under the MIT license carried by
-// pcg64.h and the licenses in LICENSE.txt and LICENSE.md.
+// pcg64.h (in section 3.8 of THIRD_PARTY_NOTICES.md) and the licenses in
+// LICENSE.txt and LICENSE.md.
 
 package random
 

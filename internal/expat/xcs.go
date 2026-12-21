@@ -3,7 +3,7 @@
 // xcslen, xcscmp and xcsncmp are what Go's len, bytes.Compare and slicing
 // give directly, so only xcsnstr has a function. See COPYING.
 
-// The notice of Modules/expat/xcs.c, entities.h and hash_table.h:
+// The notice of Modules/expat/xcs.c:
 //                             __  __            _
 //                          ___\ \/ /_ __   __ _| |_
 //                         / _ \\  /| '_ \ / _` | __|

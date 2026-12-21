@@ -1,5 +1,14 @@
 //go:build !orochi_nossl
 
+// Parts of this file are translated to Go, with changes, from these files of
+// OpenSSL 3.6:
+//   ssl/t1_lib.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   ssl/ssl_err.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // The TLS engine of _ssl: crypto/tls over memory BIOs.
 //
 // TLS operations run on short-lived operation goroutines because tls.Conn is

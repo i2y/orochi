@@ -1,5 +1,16 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/v3_utl.c
+//     Copyright 1999-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   include/openssl/x509v3.h.in
+//     Copyright 1999-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/conf/conf_mod.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 package vm
 
 // A port of OpenSSL 3.6's host name and IP address matching

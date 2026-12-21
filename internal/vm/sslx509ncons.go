@@ -1,5 +1,15 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/v3_ncons.c
+//     Copyright 2003-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/punycode.c
+//   crypto/http/http_lib.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // A port of OpenSSL 3.6's name constraints checking
 // (crypto/x509/v3_ncons.c: the NAME_CONSTRAINTS and GENERAL_SUBTREE
 // templates, add_lengths, NAME_CONSTRAINTS_check, cn2dnsid,

@@ -1,5 +1,27 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/pcy_cache.c
+//     Copyright 2004-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/pcy_data.c
+//     Copyright 2004-2021 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/pcy_local.h
+//     Copyright 2004-2023 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/pcy_map.c
+//     Copyright 2004-2021 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/pcy_node.c
+//     Copyright 2004-2023 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/pcy_tree.c
+//     Copyright 2004-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/v3_cpols.c
+//   crypto/x509/v3_int.c
+//   crypto/x509/v3_pcons.c
+//   crypto/x509/v3_pmaps.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // A port of OpenSSL 3.6's certificate policy checking
 // (crypto/x509/pcy_cache.c: policy_cache_create, policy_cache_new,
 // ossl_policy_cache_set, ossl_policy_cache_find_data, policy_cache_set_int;

@@ -1,5 +1,16 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/asn1/tasn_dec.c
+//   crypto/asn1/a_bitstr.c
+//   crypto/asn1/a_int.c
+//   crypto/asn1/a_object.c
+//   crypto/asn1/a_type.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // The primitive types of OpenSSL 3.6's template decoder that the X509
 // decoders of the verifier use (crypto/asn1/tasn_dec.c:
 // asn1_d2i_ex_primitive, asn1_ex_c2i, asn1_collect and the MSTRING case of

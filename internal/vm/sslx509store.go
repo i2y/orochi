@@ -1,5 +1,22 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/x509_lu.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/by_file.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/by_dir.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_d2.c
+//   crypto/pem/pem_lib.c
+//   crypto/pem/pem_info.c
+//   crypto/evp/encode.c
+//   crypto/asn1/a_d2i_fp.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // A port of OpenSSL 3.6's certificate store and its loaders, for _ssl's
 // load_verify_locations, set_default_verify_paths, get_ca_certs and
 // cert_store_stats and for the verifier (sslx509vfy.go):

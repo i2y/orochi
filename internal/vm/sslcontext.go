@@ -1,5 +1,17 @@
 //go:build !orochi_nossl
 
+// Parts of this file are translated to Go, with changes, from these files of
+// OpenSSL 3.6:
+//   ssl/t1_lib.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   ssl/ssl_cert.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+//   ssl/ssl_rsa.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // SSLContext certificate stores, private keys and cipher configuration.
 
 package vm

@@ -11,7 +11,7 @@ Which parts apply to which distribution:
 - Source distribution (the repository or a source archive): sections 1 to 7 describe what the tree contains
   and translates. Section 7 (benchmarks, test material) concerns the source tree only.
 - Binary distribution (an `orochi` executable, or a Go program that imports `github.com/i2y/orochi`):
-  sections 1 to 6 apply to every build (the Apple Libc derived code of section 5 is built on darwin and linux
+  sections 1 to 6 apply to every build (the C library code of section 5 is built on darwin and linux
   only); section 8 (Go modules) applies as listed there, where the build tag `orochi_nosqlite` leaves out
   everything that only `modernc.org/sqlite` needs, so that only `golang.org/x/sys` remains of section 8; and
   section 9 (the Go toolchain's license) applies to every build.
@@ -22,7 +22,7 @@ Which parts apply to which distribution:
 2. Code of CPython's source files under other licenses, translated by orochi
 3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd
 4. Notices that the embedded standard library carries, packaging and pip
-5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
+5. C library code translated from Apple's Libc (FreeBSD, tzcode) and BIND, and glibc in earlier revisions
 6. Unicode data
 7. Benchmarks and test material (source distribution only)
 8. Go module dependencies (linked into the binary)
@@ -990,10 +990,12 @@ SOFTWARE.
 Go translation of parts of NumPy 2.5.5's C sources. internal/numpy/fpstatus, the floating-point status functions of
 numpy/_core/src/npymath/ieee754.cpp, is in every build, through internal/coremath. internal/numpy/core, dragon4 and
 random (translations of parts of numpy/_core/src, and of the C core of numpy.random) are in the source distribution
-only, as no package of the orochi command imports them yet; they keep the notices of the parts that NumPy took from
-other projects, in the headers of the Go files that translate them and in internal/numpy/random/LICENSE.md, a copy
-of numpy/random/LICENSE.md. SPDX: BSD-3-Clause. Source: internal/numpy/fpstatus/LICENSE.txt, identical to
-LICENSE.txt of NumPy 2.5.5.
+only, as no package of the orochi command imports them yet; the headers of their Go files name the
+other projects that NumPy took parts from, whose license texts follow NumPy's below. internal/numpy/random/LICENSE.md
+is a copy of numpy/random/LICENSE.md (Kevin Sheppard; NCSA or BSD-3-Clause). C files of numpy/_core/src that
+internal/numpy/core translates also name, under NumPy's license, Jim Hugunin (1995, 1996, 1997), Mark Wiebe (2010,
+2010-2011), Enthought, Inc. (2011) and Pauli Virtanen (2015) as copyright holders. SPDX: BSD-3-Clause.
+Source: internal/numpy/fpstatus/LICENSE.txt, identical to LICENSE.txt of NumPy 2.5.5.
 
 ```text
 Copyright (c) 2005-2025, NumPy Developers.
@@ -1028,6 +1030,254 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+internal/numpy/dragon4 (SPDX: MIT). Source: numpy/_core/src/multiarray/dragon4.c of NumPy 2.5.5.
+
+```text
+ * Copyright (c) 2014 Ryan Juckett
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+```
+
+internal/numpy/random/mt19937.go and mt19937_jump_poly.go (SPDX: MIT and BSD-3-Clause). Source:
+numpy/random/src/mt19937/LICENSE.md.
+
+```text
+# MT19937
+
+Copyright (c) 2003-2005, Jean-Sebastien Roy (js@jeannot.org)
+
+The rk_random and rk_seed functions algorithms and the original design of
+the Mersenne Twister RNG:
+
+  Copyright (C) 1997 - 2002, Makoto Matsumoto and Takuji Nishimura,
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+
+  1. Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+
+  3. The names of its contributors may not be used to endorse or promote
+  products derived from this software without specific prior written
+  permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Original algorithm for the implementation of rk_interval function from
+Richard J. Wagner's implementation of the Mersenne Twister RNG, optimised by
+Magnus Jonsson.
+
+Constants used in the rk_double implementation by Isaku Wada.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+internal/numpy/random/pcg64.go (SPDX: MIT). Source: numpy/random/src/pcg64/LICENSE.md. pcg64.c also names Robert Kern
+(Copyright 2015).
+
+```text
+# PCG64
+
+## The MIT License
+
+PCG Random Number Generation for C.
+
+Copyright 2014 Melissa O'Neill <oneill@pcg-random.org>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+internal/numpy/random/philox.go (SPDX: BSD-3-Clause). Source: numpy/random/src/philox/LICENSE.md.
+
+```text
+# PHILOX
+
+Copyright 2010-2012, D. E. Shaw Research.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions, and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions, and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+
+* Neither the name of D. E. Shaw Research nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+internal/numpy/random/sfc64.go (SPDX: MIT). Source: numpy/random/src/sfc64/LICENSE.md.
+
+```text
+# SFC64
+
+## The MIT License
+
+Adapted from a C++ implementation of Chris Doty-Humphrey's SFC PRNG.
+
+https://gist.github.com/imneme/f1f7821f07cf76504a97f6537c818083
+
+Copyright (c) 2018 Melissa E. O'Neill
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+internal/numpy/random/seedsequence.go (SPDX: MIT). Source: numpy/random/bit_generator.pyx.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Melissa E. O'Neill
+Copyright (c) 2019 NumPy Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+internal/numpy/random/distributions.go and ziggurat_constants.go: the ziggurat methods and tables (SPDX: MIT). Source:
+numpy/random/src/distributions/LICENSE.md.
+
+```text
+The ziggurat methods were derived from Julia.
+
+Copyright (c) 2009-2019: Jeff Bezanson, Stefan Karpinski, Viral B. Shah,
+and other contributors:
+
+https://github.com/JuliaLang/julia/contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+internal/numpy/random/splitmix64.go: written in 2015 by Sebastiano Vigna, who dedicated it to the public domain
+(CC0-1.0).
+
 ### 3.9 OpenSSL 3.6.4 (internal/vm/ssl*.go and scrypt.go)
 
 orochi does not contain or link the OpenSSL library: Go's crypto/tls and crypto packages take its place. These files
@@ -1035,18 +1285,22 @@ of internal/vm translate parts of OpenSSL's C code to Go, or hold tables taken f
 accept, refuse and report what they do with OpenSSL:
 
 - sslx509.go, sslx509asn1.go, sslx509crl.go, sslx509name.go, sslx509ncons.go, sslx509pcy.go, sslx509store.go,
-  sslx509vfy.go, sslhostcheck.go, sslcert.go and sslnameprint.go: the certificate verification of crypto/x509, with
-  what it uses of crypto/asn1 and of other directories;
-- sslcipherlist.go and sslgroups.go: the cipher list language and tables of ssl/ssl_ciph.c, and the tables of
-  ssl/t1_lib.c, one of which sslengine.go has; sslcontext.go: the loading of a certificate chain of ssl/ssl_rsa.c;
+  sslx509vfy.go and sslhostcheck.go: the certificate verification of crypto/x509, with what it uses of crypto/asn1 and
+  of other directories; sslcert.go: the reading of ASN.1 headers and object identifiers of crypto/asn1 and
+  crypto/objects; sslnameprint.go: the printing of names of crypto/asn1/a_strex.c;
+- sslcipherlist.go: the cipher list language of ssl/ssl_ciph.c and the cipher table of ssl/s3_lib.c; sslgroups.go: the
+  tables of groups and signature algorithms of ssl/t1_lib.c; sslcontext.go: the loading of a certificate chain of
+  ssl/ssl_rsa.c, with its security level checks; sslengine.go: the group numbers of ssl/t1_lib.c, the strings of the
+  alerts in ssl/ssl_err.c and the check of a record header;
 - sslx509verify_strings.go (generated by tools/opensslgen), ssl_oid_table.go and sslx509pemcipher.go: error strings,
   object identifiers and cipher names;
 - scrypt.go: the parameter checks of crypto/evp/pbe_scrypt.c and providers/implementations/kdfs/scrypt.c.
 
-They are changed from the originals: C became Go, and the comments of each file name the C files and functions it
-translates and describe the differences. The build tag `orochi_nossl` leaves out all of them but scrypt.go.
-SPDX: Apache-2.0. The notice that heads the C files (this one is that of ssl/ssl_ciph.c; most of the others name
-The OpenSSL Project Authors only, each with its own years):
+They are changed from the originals: C became Go. Each file names at its top the C files it takes code or data from,
+with their copyright lines, and its comments name the functions and describe the differences. The build tag
+`orochi_nossl` leaves out all of them but scrypt.go. SPDX: Apache-2.0. The notice that heads the C files (this one is
+that of ssl/ssl_ciph.c; ssl/s3_lib.c names the same holders, ssl/ssl_cert.c the first two, and the others The OpenSSL
+Project Authors only, each with its own years):
 
 ```text
  * Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
@@ -1495,13 +1749,46 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### 4.7 The uu codec (encodings.uu_codec)
+
+`stdlib/lib/encodings/uu_codec.py` has details adapted from uu.py by Lance Ellinghouse, whose notice CPython's
+Doc/license.rst has:
+
+```text
+Copyright 1994 by Lance Ellinghouse
+Cathedral City, California Republic, United States of America.
+                       All Rights Reserved
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the name of Lance Ellinghouse
+not be used in advertising or publicity pertaining to distribution
+of the software without specific, written prior permission.
+LANCE ELLINGHOUSE DISCLAIMS ALL WARRANTIES WITH REGARD TO
+THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS, IN NO EVENT SHALL LANCE ELLINGHOUSE CENTRUM BE LIABLE
+FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
+OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Modified by Jack Jansen, CWI, July 1995:
+- Use binascii module to do the actual line-by-line conversion
+  between ascii and binary. This results in a 1000-fold speedup. The C
+  version is still 5 times faster, though.
+- Arguments more compliant with Python standard
+```
+
 ---
 
-## 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc
+## 5. C library code translated from Apple's Libc (FreeBSD, tzcode) and BIND, and glibc
 
 internal/vm/timemodule_tz.go and timemodule_strftime.go (built on darwin and linux) translate the time functions
 of Apple's Libc (https://github.com/apple-oss-distributions/Libc, directories stdtime/FreeBSD and locale/FreeBSD),
-which are FreeBSD's tzcode and strftime. The texts below are those of the files in that repository.
+which are FreeBSD's tzcode and strftime (sections 5.1 to 5.4). internal/vm/fileutils.go (built on darwin and linux)
+and fileutils_darwin.go translate the UTF-8 decoder, the fopen mode parser and the lookup of an LC_CTYPE locale
+(sections 5.6 to 5.9). The texts below are those of the files in that repository.
 
 ### 5.1 localtime.c, private.h, tzfile.h (tzcode)
 
@@ -1603,8 +1890,8 @@ fcntl, ioctl, flock, select, fchmodat, getlogin_r, ttyname_r, getloadavg, dup2, 
 strsignal, clock, closefrom, the fopen mode parser, the count of online processors of sysconf, and the C library's
 lookup of an LC_CTYPE locale (setlocale with the locale archive and the locale files). Those parts of those
 revisions are under the GNU Lesser General Public License version 2.1 or later; the GNU C Library is
-Copyright (C) the Free Software Foundation, Inc. and its contributors. The current files implement the documented
-behavior of these functions independently and contain no glibc code. The text of the LGPL version 2.1 follows.
+Copyright (C) the Free Software Foundation, Inc. and its contributors. The current versions of these seven
+files implement the documented behavior of these functions independently and contain no glibc code. The text of the LGPL version 2.1 follows.
 
 ```
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -2111,6 +2398,176 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 ```
 
+### 5.6 utf8.c (Tim J. Robbins)
+
+libc_utf8_mbrtowc of internal/vm/fileutils.go translates _UTF8_mbrtowc of this file, in the form of an earlier
+revision of it.
+Source: locale/FreeBSD/utf8.c of Apple's Libc at commit 71bbe350ab79eef58113991d817ccc6165061a64.
+SPDX: BSD-2-Clause.
+
+```text
+ * Copyright (c) 2002-2004 Tim J. Robbins
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+```
+
+### 5.7 flags.c (University of California)
+
+fopen_mode of internal/vm/fileutils_darwin.go translates __sflags of this file.
+Source: stdio/FreeBSD/flags.c of Apple's Libc at commit 71bbe350ab79eef58113991d817ccc6165061a64.
+SPDX: BSD-3-Clause.
+
+```text
+ * Copyright (c) 1990, 1993
+ *	The Regents of the University of California.  All rights reserved.
+ *
+ * This code is derived from software contributed to Berkeley by
+ * Chris Torek.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 4. Neither the name of the University nor the names of its contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+```
+
+### 5.8 setlocale.c (FreeBSD Project, University of California)
+
+libc_setlocale_ctype of internal/vm/fileutils_darwin.go translates the parts of this file that set LC_CTYPE.
+Source: locale/FreeBSD/setlocale.c of Apple's Libc at commit 71bbe350ab79eef58113991d817ccc6165061a64.
+SPDX: BSD-3-Clause.
+
+```text
+ * Copyright (c) 1996 - 2002 FreeBSD Project
+ * Copyright (c) 1991, 1993
+ *	The Regents of the University of California.  All rights reserved.
+ *
+ * This code is derived from software contributed to Berkeley by
+ * Paul Borman at Krystal Technologies.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 4. Neither the name of the University nor the names of its contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+```
+
+### 5.9 setrunelocale.c (University of California)
+
+libc_setlocale_ctype and libc_cachedRuneLocale of internal/vm/fileutils_darwin.go translate __setrunelocale of this
+file, as far as they need it.
+Source: locale/FreeBSD/setrunelocale.c of Apple's Libc at commit 71bbe350ab79eef58113991d817ccc6165061a64.
+SPDX: BSD-3-Clause.
+
+```text
+ * Copyright (c) 1993
+ *	The Regents of the University of California.  All rights reserved.
+ *
+ * This code is derived from software contributed to Berkeley by
+ * Paul Borman at Krystal Technologies.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 4. Neither the name of the University nor the names of its contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+```
+
+### 5.10 inet_ntop.c of BIND (Internet Software Consortium)
+
+inet_ntop6 of internal/vm/socketmodule_linux.go (built on linux) follows inet_ntop6 of BIND's inet_ntop.c, which glibc
+has as resolv/inet_ntop.c. SPDX: ISC. Source: the notice of the ISC portions in the LICENSES file of glibc.
+
+```text
+Portions Copyright (c) 1996-1999 by Internet Software Consortium.
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND INTERNET SOFTWARE CONSORTIUM DISCLAIMS
+ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL INTERNET SOFTWARE
+CONSORTIUM BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+```
 
 ---
 

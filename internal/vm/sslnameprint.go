@@ -1,5 +1,14 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/asn1/a_strex.c
+//   crypto/asn1/a_utf8.c
+//   crypto/asn1/charmap.h
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // X509_NAME_print_ex with XN_FLAG_RFC2253, with which the repr of an
 // _ssl.Certificate prints its subject (Modules/_ssl/cert.c).
 
