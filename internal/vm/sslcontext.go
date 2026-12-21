@@ -539,6 +539,8 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	if hasKeyfile {
 		keypath = PyBytes_AS_STRING(keyfileBytes)
 	}
+	// orochi: sandboxReadFile releases the GIL, as C does around
+	// SSL_CTX_use_certificate_chain_file and SSL_CTX_use_PrivateKey_file.
 	certData, err := sandboxReadFile(ts, certpath)
 	if err != nil {
 		sslRaiseGoOSErrorFilename(ts, err, certpath)
@@ -792,13 +794,17 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 	/* load cafile or capath: SSL_CTX_load_verify_locations */
 	if hasCafile || hasCapath {
 		st := ctx.store
-		st.mu.Lock()
 		var err error
 		sb := ts.interp.sandbox
+		_save := PyEval_SaveThread(ts) // PySSL_BEGIN_ALLOW_THREADS
 		if hasCafile {
 			/* SSL_CTX_load_verify_file: X509_LOOKUP_load_file_ex */
+			var inf []*sslX509Info
+			inf, err = sslReadX509InfoFile(sb, PyBytes_AS_STRING(cafileBytes))
+			st.mu.Lock()
 			st.hasFile = true
-			_, err = st.loadCertCRLFileSandboxLocked(sb, PyBytes_AS_STRING(cafileBytes))
+			st.addX509InfoLocked(inf)
+			st.mu.Unlock()
 		}
 		if err == nil && hasCapath {
 			/* SSL_CTX_load_verify_dir: X509_LOOKUP_add_dir */
@@ -818,10 +824,12 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 				}
 			}
 			if err == nil {
+				st.mu.Lock()
 				err = st.addDirLookupLocked(PyBytes_AS_STRING(capathBytes), sb)
+				st.mu.Unlock()
 			}
 		}
-		st.mu.Unlock()
+		PyEval_RestoreThread(_save) // PySSL_END_ALLOW_THREADS
 		if err != nil {
 			if e, ok := err.(*sslOSSLErr); ok {
 				sslRaiseOSSLErr(ts, e, 4982)
@@ -839,9 +847,9 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 // SSL_CTX_set_default_verify_paths, which does not fail.
 func sslContextSetDefaultVerifyPaths(ts *ThreadState, self Value) Value {
 	st := sslContextCast(self).store
-	st.mu.Lock()
-	st.setDefaultPathsLocked()
-	st.mu.Unlock()
+	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+	st.setDefaultPaths()
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	return Py_None
 }
 

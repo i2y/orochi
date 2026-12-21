@@ -119,7 +119,9 @@ func grp_getgrgid_impl(ts *ThreadState, module, id Value) Value {
 	}
 	// HAVE_GETGRGID_R is set on darwin and linux: the platform files
 	// have the reentrant lookups.
+	_save := PyEval_SaveThread(ts)
 	p, found := posix_getgrgid_r(gid)
+	PyEval_RestoreThread(_save)
 	if !found {
 		gidObj := _PyLong_FromGid(gid)
 		if gidObj.IsNULL() {
@@ -168,6 +170,9 @@ func grp_getgrnam_impl(ts *ThreadState, module, name Value) Value {
 	var retval Value
 	var bytes Value
 	var nameChars string
+	var p *grpEntry
+	var found bool
+	var _save *ThreadState
 
 	bytes = PyUnicode_EncodeFSDefault(ts, name)
 	if bytes.IsNULL() {
@@ -178,13 +183,15 @@ func grp_getgrnam_impl(ts *ThreadState, module, name Value) Value {
 		goto out
 	}
 	// HAVE_GETGRNAM_R is set on darwin and linux.
-	if p, found := posix_getgrnam_r(nameChars); !found {
+	_save = PyEval_SaveThread(ts)
+	p, found = posix_getgrnam_r(nameChars)
+	PyEval_RestoreThread(_save)
+	if !found {
 		PyErr_Format(ts, PyExc_KeyError,
 			"getgrnam(): name not found: %R", name)
 		goto out
-	} else {
-		retval = mkgrent(ts, module, p)
 	}
+	retval = mkgrent(ts, module, p)
 out:
 	return retval
 }

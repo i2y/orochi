@@ -1170,21 +1170,38 @@ func (b *sslBIO) errnoOr(err error) error {
 // X509_FILETYPE_PEM): the number of objects added, and the error: an
 // *sslOSSLErr, or the system error of opening or reading the file.
 func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
-	return st.loadCertCRLFileSandboxLocked(nil, file)
-}
-
-// loadCertCRLFileSandboxLocked is loadCertCRLFileLocked of a file that the
-// code of an interpreter with the sandbox sb names (nil for none).
-func (st *sslX509Store) loadCertCRLFileSandboxLocked(sb *Sandbox, file string) (int, error) {
-	in, err := sslOpenFile(sb, file)
+	inf, err := sslReadX509InfoFile(nil, file)
 	if err != nil {
 		return 0, err
+	}
+	return st.addX509InfoLocked(inf), nil
+}
+
+// sslReadX509InfoFile is the part of X509_load_cert_crl_file_ex that reads
+// file, which takes no lock: the certificates and CRLs of the file, at least
+// one. sb is the sandbox of the interpreter whose code names the file (nil
+// for none).
+func sslReadX509InfoFile(sb *Sandbox, file string) ([]*sslX509Info, error) {
+	in, err := sslOpenFile(sb, file)
+	if err != nil {
+		return nil, err
 	}
 	inf, ok := sslPEMX509InfoReadBio(in)
 	in.close()
 	if !ok {
-		return 0, in.errnoOr(errX509PEMLib)
+		return nil, in.errnoOr(errX509PEMLib)
 	}
+	for _, itmp := range inf {
+		if itmp.x509 != nil || itmp.crl != nil {
+			return inf, nil
+		}
+	}
+	return nil, in.errnoOr(errX509NoCertOrCRL)
+}
+
+// addX509InfoLocked is the part of X509_load_cert_crl_file_ex that adds what
+// it read to the store, and returns the number of objects.
+func (st *sslX509Store) addX509InfoLocked(inf []*sslX509Info) int {
 	count := 0
 	for _, itmp := range inf {
 		if itmp.x509 != nil {
@@ -1196,10 +1213,7 @@ func (st *sslX509Store) loadCertCRLFileSandboxLocked(sb *Sandbox, file string) (
 			count++
 		}
 	}
-	if count == 0 {
-		return 0, in.errnoOr(errX509NoCertOrCRL)
-	}
-	return count, nil
+	return count
 }
 
 // loadCertFileLocked is X509_load_cert_file_ex(ctx, file,
@@ -1421,17 +1435,20 @@ func sslOpenSSLDefaultPaths() (string, string) {
 	return "/etc/ssl/cert.pem", "/etc/ssl/certs"
 }
 
-// setDefaultPathsLocked is X509_STORE_set_default_paths_ex: the default
-// file (or $SSL_CERT_FILE) and directory (or $SSL_CERT_DIR), errors
-// ignored.
-func (st *sslX509Store) setDefaultPathsLocked() {
+// setDefaultPaths is X509_STORE_set_default_paths_ex: the default file (or
+// $SSL_CERT_FILE) and directory (or $SSL_CERT_DIR), errors ignored. The file
+// is read without the lock of the store.
+func (st *sslX509Store) setDefaultPaths() {
 	cafile, capath := sslOpenSSLDefaultPaths()
-	st.hasFile = true
 	/* ossl_safe_getenv: a variable set to "" is used as it is */
 	if f, ok := os.LookupEnv("SSL_CERT_FILE"); ok {
 		cafile = f
 	}
-	st.loadCertCRLFileLocked(cafile)
+	inf, _ := sslReadX509InfoFile(nil, cafile)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.hasFile = true
+	st.addX509InfoLocked(inf)
 	st.hasDir = true
 	if d, ok := os.LookupEnv("SSL_CERT_DIR"); ok {
 		capath = d

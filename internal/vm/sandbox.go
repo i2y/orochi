@@ -251,9 +251,13 @@ var sandbox_at_functions = map[string]bool{
 
 // sandboxReadFile reads the file at path as os.ReadFile does, in the
 // sandbox of the interpreter of ts when it has one (a Read entry): the
-// source lines of tracebacks and SyntaxErrors, which name any file.
+// source lines of tracebacks and SyntaxErrors, which name any file. It
+// releases the GIL while it reads.
 func sandboxReadFile(ts *ThreadState, path string) ([]byte, error) {
-	if sb := ts.interp.sandbox; sb != nil {
+	sb := ts.interp.sandbox
+	_save := PyEval_SaveThread(ts)
+	defer PyEval_RestoreThread(_save)
+	if sb != nil {
 		return sb.readFile(path)
 	}
 	return os.ReadFile(path)
