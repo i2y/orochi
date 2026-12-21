@@ -92,3 +92,17 @@ print(ssl.HAS_TLSv1, ssl.HAS_TLSv1_1, [n for m in (ssl, _ssl) for n in dir(m) if
 		t.Errorf("got %q, stderr %q, want %q", got, errout, want)
 	}
 }
+
+func TestSSLLoadErrorsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+def pwd(): print('called'); return 'somepass'
+def err(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e), e.errno, e.filename, getattr(e, 'reason', None)
+# The chain is loaded before the key file is opened.
+for cert in ('ssl_key.pem', 'badcert.pem', 'ssl_cert.pem', 'nonexist'):
+    for key in ('nonexist', 'nonexist2', '', 'ssl_key.passwd.pem', 'badkey.pem'):
+        print(cert, key, err(S.load_cert_chain, base + cert, base + key, pwd))
+print(err(S.load_dh_params, base + 'keycert.pem'))
+`)
+}

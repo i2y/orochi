@@ -501,7 +501,7 @@ func sslContextLoadDHParams(ts *ThreadState, self, filepath Value) Value {
 		}
 	}
 	if !valid {
-		fillAndSetSSLError(ts, state, NULL, 0, "no start line", "PEM", "NO_START_LINE", -1, "", 5038)
+		fillAndSetSSLError(ts, state, NULL, 108, "no start line", "PEM", "NO_START_LINE", -1, "", 5038)
 		return NULL
 	}
 	return Py_None
@@ -548,14 +548,6 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 		sslRaiseGoOSErrorFilename(ts, err, certpath)
 		return NULL
 	}
-	keyData := certData
-	if hasKeyfile {
-		keyData, err = sandboxReadFile(ts, keypath)
-		if err != nil {
-			sslRaiseGoOSErrorFilename(ts, err, keypath)
-			return NULL
-		}
-	}
 	// SSL_CTX_use_certificate_chain_file sets the certificate and adds
 	// the chain before the key is read; ssl_security_cert refuses keys
 	// below the security level of the context.
@@ -567,6 +559,14 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	if e != nil {
 		sslRaiseOSSLErr(ts, e, 4680)
 		return NULL
+	}
+	keyData := certData
+	if hasKeyfile {
+		keyData, err = sandboxReadFile(ts, keypath)
+		if err != nil {
+			sslRaiseGoOSErrorFilename(ts, err, keypath)
+			return NULL
+		}
 	}
 	var passwordBytes []byte
 	if sslKeyBlocksEncrypted(sslPEMBlocks(keyData)) && !Is(password, Py_None) {
