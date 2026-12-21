@@ -238,6 +238,9 @@ type _PyRuntimeState struct {
 	// uuid is the generator of time-based UUIDs of the _uuid module
 	// (uuidmodule.go).
 	uuid uuid_time_state
+
+	// syslog is the state of the syslog module (syslogmodule.go).
+	syslog syslog_state
 }
 
 // _PyRuntimeState_Init sets runtime to the state of a run that has not

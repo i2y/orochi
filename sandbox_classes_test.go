@@ -116,8 +116,12 @@ var sandboxClassTable = map[string]sbEntry{
 	"builtins.print": {class: sbFDObject},
 
 	// Information about the system.
-	"_uuid": {class: sbInfo}, // the clock; the node is random (TestSandboxUUIDNode)
-	"grp":   {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
+	"syslog":            {class: sbPure}, // closelog closes nothing: openlog is refused
+	"syslog.openlog":    {class: sbProcess, call: "syslog.openlog('a')"},
+	"syslog.syslog":     {class: sbProcess, call: "syslog.syslog('a')"},
+	"syslog.setlogmask": {class: sbProcess, call: "syslog.setlogmask(0)"},
+	"_uuid":             {class: sbInfo}, // the clock; the node is random (TestSandboxUUIDNode)
+	"grp":               {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
 	"resource":           {class: sbInfo},
 	"resource.setrlimit": {class: sbProcess, call: "resource.setrlimit(resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
 	"resource.prlimit":   {class: sbProcess, call: "resource.prlimit(0, resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
@@ -490,7 +494,7 @@ func TestSandboxClasses(t *testing.T) {
 	var code strings.Builder
 	code.WriteString(`
 import posix, sys, _io, _socket, _ssl, _sqlite3, _thread, time, _signal, faulthandler
-import fcntl, termios, resource, _posixshmem, _multiprocessing, mmap, select
+import fcntl, termios, resource, _posixshmem, _multiprocessing, mmap, select, syslog
 try:
     import _orochi_install
 except ImportError:
