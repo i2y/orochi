@@ -31,6 +31,11 @@ var PyLazyImport_Type TypeObject
 // PyLazyImport_CheckExact reports whether op is a lazy import placeholder.
 func PyLazyImport_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyLazyImport_Type) }
 
+// lazyImportType is &PyLazyImport_Type for evalFast. orochi: the compiler keeps
+// the address of a variable that evalFast names in a register, and sets that
+// register again after each branch; a load of this variable stays where it is.
+var lazyImportType = &PyLazyImport_Type
+
 // asLazyImport returns the lazy import placeholder op refers to.
 func asLazyImport(op Value) *PyLazyImportObject { return cast[PyLazyImportObject](op.O) }
 

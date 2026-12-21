@@ -394,6 +394,8 @@ func cacheBuiltins(c *inlineCache) *DictObject {
 
 // cacheDictEntry is the dict entry of a cacheGlobal, cacheBuiltin or
 // cacheModuleAttr entry, which keep holds.
+// orochi: an entry that has a key has a value, since no table is split and
+// a deletion clears both: a hit compares the key alone.
 func cacheDictEntry(c *inlineCache) *PyDictKeyEntry { return (*PyDictKeyEntry)(c.entry.pointer()) }
 
 // attrCacheTypeValid reports whether c's exact-type and type-version guard

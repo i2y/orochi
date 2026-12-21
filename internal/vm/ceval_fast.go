@@ -766,18 +766,20 @@ eval:
 					}
 				}
 			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && (tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type) {
-				// BINARY_OP_SUBSCR_DICT for a str whose hash is known, in a
-				// table of str keys of up to 128 slots: unicodekeys_lookup_unicode
-				// without the calls, which compares the text of a key of the
-				// same hash itself when it is short (a call of memequal would
-				// cost every instruction its registers). A miss, a long key and
-				// every other table are the driver's. A dict subclass is
-				// probed as the int key's case says.
+				// BINARY_OP_SUBSCR_DICT for a str, in a table of str keys of
+				// up to 128 slots: unicodekeys_lookup_unicode without the
+				// calls, which compares the text of a key of the same hash
+				// itself when it is short (a call of memequal would cost every
+				// instruction its registers). A miss, a long key and every
+				// other table are the driver's, and so is a str with no hash
+				// yet: no key of a table has the hash -1, so the probe ends at
+				// an empty slot. A dict subclass is probed as the int key's
+				// case says.
 				if !slotIs(&tp.MpSubscript, dict_subscript) {
 					break
 				}
 				dk := asDict(container).maKeys
-				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
 					indices, ents := dk.dkIndices8, dk.dkEntries
 					mask := uint(len(indices) - 1)
 					i, perturb := uint(ks.hash)&mask, uint(ks.hash)
@@ -838,10 +840,17 @@ eval:
 				// dict_ass_sub does for it.
 				// orochi: the dict of a type changes through insertdict
 				// (typeDictWrite).
-				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) || asDict(container).maOwner != nil {
+				mp := asDict(container)
+				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) || mp.maOwner != nil {
 					break
 				}
-				dk := asDict(container).maKeys
+				// A lazy import object over an entry of a watched dict
+				// invalidates its caches (dictLazyStoreMustInvalidate): the
+				// driver's.
+				if mp.maVersion&dictLazyWatch != 0 && Py_TYPE(value) == lazyImportType {
+					break
+				}
+				dk := mp.maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
 						indices, ents := dk.dkIndices8, dk.dkEntries
@@ -852,7 +861,7 @@ eval:
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == smallIntObject {
-									if ep.meKey.N == key.N && !PyLazyImport_CheckExact(value) {
+									if ep.meKey.N == key.N {
 										ep.meValue = value
 										pc++
 										continue eval
@@ -868,7 +877,7 @@ eval:
 						}
 					}
 				} else if key.O.ObType == &PyUnicode_Type {
-					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
 						indices, ents := dk.dkIndices8, dk.dkEntries
 						mask := uint(len(indices) - 1)
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
@@ -876,7 +885,7 @@ eval:
 							ix := int(indices[i])
 							if ix >= 0 {
 								ep := &ents[ix]
-								if ep.meKey.O == key.O && !PyLazyImport_CheckExact(value) {
+								if ep.meKey.O == key.O {
 									ep.meValue = value
 									pc++
 									continue eval
@@ -890,7 +899,7 @@ eval:
 									for k < n && es.data[k] == ks.data[k] {
 										k++
 									}
-									if k == n && !PyLazyImport_CheckExact(value) {
+									if k == n {
 										ep.meValue = value
 										pc++
 										continue eval
@@ -1390,14 +1399,14 @@ eval:
 			if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 							v, hit = entry.meValue, true
 						}
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
@@ -1413,8 +1422,8 @@ eval:
 			ns := frame.fLocals
 			if PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
-				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						entry.meValue = value
 						pc++
 						continue
@@ -1429,14 +1438,14 @@ eval:
 			hit := false
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 				if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
 			} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 				cacheBuiltins(c) == frame.fBuiltins &&
 				frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					v, hit = entry.meValue, true
 				}
 			}
@@ -1454,8 +1463,8 @@ eval:
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
-			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					entry.meValue = value
 					pc++
 					continue
@@ -1894,7 +1903,7 @@ eval:
 					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && ce.owner.is(unsafe.Pointer(obj.O)) {
 						// LOAD_ATTR_MODULE
 						if mp := asModule(obj).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == ce.shapeOrBuiltins {
-							if entry := cacheDictEntry(ce); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+							if entry := cacheDictEntry(ce); entry != nil && entry.meKey.O == code.coNames.ObItem[in.C].O {
 								attr, hit = entry.meValue, true
 							}
 						}
@@ -1907,7 +1916,7 @@ eval:
 					if l := tp.layout; l.dictOffset != 0 {
 						if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
 							if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-								if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.C]) && !ep.meValue.IsNULL() {
+								if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.C].O {
 									attr, hit = ep.meValue, true
 								}
 							}
@@ -1961,7 +1970,7 @@ eval:
 			tp := Py_TYPE(owner)
 			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && c.owner.is(unsafe.Pointer(owner.O)) {
 				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == code.coNames.ObItem[in.C].O {
 						meth, hit = entry.meValue, true
 					}
 				}
@@ -2021,7 +2030,7 @@ eval:
 						if l := tp.layout; l.dictOffset != 0 {
 							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)); mp != nil {
 								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-									if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.C]) && !ep.meValue.IsNULL() {
+									if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.C].O {
 										meth, hit = ep.meValue, true
 									}
 								}
@@ -2135,7 +2144,7 @@ eval:
 							if l := tp.layout; l.dictOffset != 0 {
 								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-										if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() && !PyLazyImport_CheckExact(value) {
+										if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.B].O && (mp.maVersion&dictLazyWatch == 0 || Py_TYPE(value) != lazyImportType) {
 											ep.meValue = value
 											stored = true
 										}
