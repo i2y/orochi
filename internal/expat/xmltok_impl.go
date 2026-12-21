@@ -1626,6 +1626,35 @@ func skipS(enc *encoding, data []byte, ptr int) int {
 }
 
 func updatePosition(enc *encoding, data []byte, ptr, end int, pos *position) {
+	if enc.minBytesPerChar == 1 {
+		// The same walk over a one-byte unit, which keeps the position in
+		// locals: a whole document is walked after it was parsed in place.
+		line, col := pos.lineNumber, pos.columnNumber
+		for ptr < end {
+			bt := byteType(enc.types[data[ptr]])
+			switch bt {
+			case BT_LEAD2, BT_LEAD3, BT_LEAD4:
+				ptr += int(bt - BT_LEAD2 + 2)
+				col++
+			case BT_LF:
+				col = 0
+				line++
+				ptr++
+			case BT_CR:
+				line++
+				ptr++
+				if ptr < end && byteType(enc.types[data[ptr]]) == BT_LF {
+					ptr++
+				}
+				col = 0
+			default:
+				ptr++
+				col++
+			}
+		}
+		pos.lineNumber, pos.columnNumber = line, col
+		return
+	}
 	for hasChar(enc, ptr, end) {
 		bt := enc.byteTypeAt(data, ptr)
 		switch bt {
