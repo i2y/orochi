@@ -432,6 +432,30 @@ os.close(w)
 `)
 }
 
+// A timeout of kqueue.control that the kernel refuses is an OSError, and makes no changes; one that it takes ends with an event.
+func TestSelectKqueueLongTimeout(t *testing.T) {
+	checkSameAsCPython(t, `import os, select, threading
+if hasattr(select, 'kqueue'):
+    for timeout in (99999999, 100000000, 1e8 + 1, 1000000000, 9000000000, 9e9 + 0.5, 9223372036, 9223372037, 1e10, 2**62, 2**63):
+        for change in (False, True):
+            r, w = os.pipe()
+            kq = select.kqueue()
+            changes = [select.kevent(r)]
+            if not change:
+                kq.control(changes, 0)
+                changes = None
+            timer = threading.Timer(0.05, os.write, (w, b'x'))
+            timer.start()
+            try: print(timeout, change, len(kq.control(changes, 1, timeout)))
+            except Exception as e: print(timeout, change, type(e).__name__, e)
+            timer.join()
+            print(len(kq.control(None, 5, 0)))
+            kq.close()
+            os.close(r)
+            os.close(w)
+`)
+}
+
 // select.poll waits for whole milliseconds with poll and for the timeout itself with ppoll.
 func TestSelectPollResolution(t *testing.T) {
 	checkSameAsCPython(t, `import os, select, time

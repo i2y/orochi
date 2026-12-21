@@ -203,6 +203,13 @@ func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, n
 	if e.none() || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
 		return kevent(ts, kq, changelist, nchanges, eventlist, nevents, timeout)
 	}
+	if timeout != nil && timeout.tv_sec > 1000000000 {
+		// The kernel refuses a very long timeout (EINVAL) before it makes
+		// the changes. A call that asks for no events does not wait.
+		if n := kevent(ts, kq, nil, 0, nil, 0, timeout); n < 0 {
+			return n
+		}
+	}
 	var zero timespec
 	n := kevent(ts, kq, changelist, nchanges, eventlist, nevents, &zero)
 	if n != 0 {
