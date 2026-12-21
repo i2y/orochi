@@ -45,3 +45,59 @@ func TestUpdatePositionBulkSameAsWalk(t *testing.T) {
 		}
 	}
 }
+
+// A document parsed in chunks, valid or not, reports at each event and at the
+// error the position that the walk of XmlUpdatePosition gives for the bytes
+// before the event, for UTF-8, Latin-1 and ASCII documents. The parser only
+// updates the position up to a token that it accepted, so the fast path
+// never sees the bytes that are not valid UTF-8.
+func TestUpdatePositionParsedDocuments(t *testing.T) {
+	type spec struct {
+		name   string
+		encArg xmlString
+		enc    *encoding
+		pieces []string
+	}
+	common := []string{"a", " ", "\n", "\r", "\r\n", "\n\r", "\r\r\n", "<b/>", "<!--c\r\nd-->", "<![CDATA[x\ry\nz]]>", "<?pi q\r?>", "&amp;"}
+	specs := []spec{
+		{"utf8", nil, utf8Encoding, append([]string{"é", "€", "𐍈", "日本", "\xff", "\xc3(", "\x80", "\xe2\x82", "\xf0\x90\x8d", "\xc0\x80", "\xed\xa0\x80"}, common...)},
+		{"latin1", xmlString("iso-8859-1"), latin1Encoding, append([]string{"\xe9", "\xff", "\xa0"}, common...)},
+		{"ascii", xmlString("us-ascii"), asciiEncoding, append([]string{"\x80", "\xe9"}, common...)},
+	}
+	rng := rand.New(rand.NewSource(2))
+	for _, sp := range specs {
+		for iter := 0; iter < 1500; iter++ {
+			doc := []byte("<a>")
+			for n := rng.Intn(12); n > 0; n-- {
+				doc = append(doc, sp.pieces[rng.Intn(len(sp.pieces))]...)
+			}
+			if rng.Intn(4) != 0 {
+				doc = append(doc, "</a>"...)
+			}
+			p := ParserCreate(sp.encArg)
+			check := func(what string) {
+				bi := p.GetCurrentByteIndex()
+				want := position{lineNumber: 1}
+				updatePositionWalk(sp.enc, doc, 0, int(bi), &want)
+				got := position{lineNumber: uint64(p.GetCurrentLineNumber()), columnNumber: uint64(p.GetCurrentColumnNumber())}
+				if got != want {
+					t.Fatalf("%s %q %s at byte %d: got %v want %v", sp.name, doc, what, bi, got, want)
+				}
+			}
+			p.SetStartElementHandler(func(any, xmlString, []xmlString) { check("start") })
+			p.SetEndElementHandler(func(any, xmlString) { check("end") })
+			p.SetCharacterDataHandler(func(any, []byte) { check("chars") })
+			p.SetCommentHandler(func(any, xmlString) { check("comment") })
+			rest := doc
+			for len(rest) > 0 {
+				n := 1 + rng.Intn(len(rest))
+				chunk := rest[:n]
+				rest = rest[n:]
+				if p.Parse(chunk, len(rest) == 0) != XML_STATUS_OK {
+					check("error")
+					break
+				}
+			}
+		}
+	}
+}
