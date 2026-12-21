@@ -1,4 +1,4 @@
-// Translates the core of Objects/typeobject.c of CPython 3.14.6: type and
+// Translates the core of Objects/typeobject.c of CPython 3.15.3: type and
 // object, readying types (inheritance of slots, the MRO), attribute lookup
 // on types, instance layout and the creation of classes (type.__new__).
 // The slot machinery (slotdefs, update_slot, slot_* and wrap_*) is in

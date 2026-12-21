@@ -1,4 +1,4 @@
-// Translates Objects/genobject.c of CPython 3.14.6: generators,
+// Translates Objects/genobject.c of CPython 3.15.3: generators,
 // coroutines and the coroutine wrapper. orochi: the async generator types
 // (async_generator and its asend, athrow and value wrapper objects) are not
 // translated yet; calling an async generator function raises SystemError.

@@ -1,4 +1,4 @@
-// Translates Objects/object.c of CPython 3.14.6: the generic object
+// Translates Objects/object.c of CPython 3.15.3: the generic object
 // operations (repr, str, comparison, hashing, truth, attributes) and the
 // None and NotImplemented singletons.
 

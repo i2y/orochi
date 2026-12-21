@@ -1,4 +1,4 @@
-// Translates Objects/funcobject.c of CPython 3.14.6: functions,
+// Translates Objects/funcobject.c of CPython 3.15.3: functions,
 // classmethod and staticmethod. orochi: function watchers and the
 // function versions of the specializing interpreter are left out; a
 // function is called through _PyFunction_Vectorcall, which runs the

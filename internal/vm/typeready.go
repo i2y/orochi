@@ -1,4 +1,4 @@
-// Translates the part of Objects/typeobject.c of CPython 3.14.6 that
+// Translates the part of Objects/typeobject.c of CPython 3.15.3 that
 // readies types (PyType_Ready): the dict of descriptors, inheritance of
 // slots and flags, __hash__ and __new__; and the docstring signatures.
 

@@ -1,4 +1,4 @@
-// Translates Objects/moduleobject.c of CPython 3.14.6: modules. orochi:
+// Translates Objects/moduleobject.c of CPython 3.15.3: modules. orochi:
 // a module written in Go is described by a PyModuleDef of Go functions;
 // its exec function is MExec, and its other slots (MSlots) say whether it
 // supports subinterpreters (Py_mod_multiple_interpreters, which

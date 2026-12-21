@@ -1,4 +1,4 @@
-// Translates the slot machinery of Objects/typeobject.c of CPython 3.14.6:
+// Translates the slot machinery of Objects/typeobject.c of CPython 3.15.3:
 // the slotdefs table, the slot_* functions that call special methods of
 // classes, the wrap_* functions behind slot wrappers (int.__add__, ...),
 // the buffer wrapper of PEP 688 (_PyBufferWrapper_Type), add_operators,

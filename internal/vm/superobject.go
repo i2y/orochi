@@ -1,5 +1,5 @@
 // Translates the cooperative super of Objects/typeobject.c of CPython
-// 3.14.6.
+// 3.15.3.
 
 package vm
 

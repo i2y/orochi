@@ -1,4 +1,4 @@
-// Translates Objects/call.c of CPython 3.14.6: calling objects.
+// Translates Objects/call.c of CPython 3.15.3: calling objects.
 //
 // orochi: every callable type's tp_call takes the vectorcall convention
 // (TpCall is a vectorcallfunc), so PyVectorcall_Function is tp_call and

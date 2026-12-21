@@ -1,4 +1,4 @@
-// Translates Objects/descrobject.c of CPython 3.14.6, with its Argument
+// Translates Objects/descrobject.c of CPython 3.15.3, with its Argument
 // Clinic code (Objects/clinic/descrobject.c.h), the descriptor structs of
 // Include/descrobject.h, Include/cpython/descrobject.h and
 // Include/internal/pycore_descrobject.h, and the part of PyMember_GetOne

@@ -1,4 +1,4 @@
-// Translates Include/object.h and Include/cpython/object.h of CPython 3.14.6:
+// Translates Include/object.h and Include/cpython/object.h of CPython 3.15.3:
 // the type object, its slots and flags.
 
 package vm
