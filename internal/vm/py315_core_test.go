@@ -461,3 +461,15 @@ for name in NameCompareTrue(), NameCompareFalse(), NameCompareRaises(), 5, None,
         else: print(type(name).__name__, type(r).__name__)
 `)
 }
+
+// TestDecimalTypesOfTheCollector covers Py_TPFLAGS_HAVE_GC of the types of
+// _decimal.
+func TestDecimalTypesOfTheCollector(t *testing.T) {
+	checkSameAsCPython(t, `
+import decimal, gc
+class D(decimal.Decimal): pass
+print(gc.is_tracked(decimal.Decimal(1)), gc.is_tracked(decimal.Context()), gc.is_tracked((decimal.Decimal(1),)), bool(decimal.Decimal.__flags__ & 1 << 14))
+for t in decimal.Decimal, decimal.Context, type(decimal.localcontext()), type(decimal.Context().flags), D:
+    print(t.__name__, bool(t.__flags__ & 1 << 14))
+`)
+}

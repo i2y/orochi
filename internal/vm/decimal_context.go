@@ -434,7 +434,7 @@ func init() {
 		TpRepr:      contextRepr,
 		TpGetattro:  contextGetAttr,
 		TpSetattro:  contextSetAttr,
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
 		TpMethods: []PyMethodDef{
 			// Unary arithmetic functions
 			{MlName: "abs", MlMeth: ctxUnaryMethod("abs", mpdec.Qabs), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_abs__doc__},

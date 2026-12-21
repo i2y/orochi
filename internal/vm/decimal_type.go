@@ -297,7 +297,7 @@ func init() {
 		TpStr:         decStr,
 		TpHash:        decHash,
 		TpGetattro:    PyObject_GenericGetAttr,
-		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
 		TpRichcompare: decRichcompare,
 		TpMethods: []PyMethodDef{
 			// Unary arithmetic functions, optional context arg

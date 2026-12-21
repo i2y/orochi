@@ -178,7 +178,7 @@ func init() {
 		specSlots:   true,
 		TpBasicsize: 32,
 		TpGetattro:  PyObject_GenericGetAttr,
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_HAVE_GC,
 		TpMethods: []PyMethodDef{
 			{MlName: "__enter__", MlMeth: methNoargs(ctxManagerEnter), MlFlags: METH_NOARGS},
 			{MlName: "__exit__", MlMeth: methVarargs(ctxManagerExit), MlFlags: METH_VARARGS},

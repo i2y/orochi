@@ -262,7 +262,7 @@ func init() {
 		TpRepr:        signaldictRepr,
 		TpHash:        PyObject_HashNotImplemented,
 		TpGetattro:    PyObject_GenericGetAttr,
-		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
 		TpRichcompare: signaldictRichcompare,
 		TpIter:        signaldictIter,
 		TpMethods:     []PyMethodDef{{MlName: "copy", MlMeth: methNoargs(signaldictCopy), MlFlags: METH_NOARGS}},
