@@ -2648,7 +2648,7 @@ resume:
 
 			case bytecode.OpLoadBuildClass: // LOAD_BUILD_CLASS
 				var bc Value
-				if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), _Py_ID.__build_class__.value(), &bc) < 0 {
+				if PyMapping_GetOptionalItem(ts, builtinsValue(frame.fBuiltins), _Py_ID.__build_class__.value(), &bc) < 0 {
 					goto fail
 				}
 				if bc.IsNULL() {
@@ -3537,8 +3537,8 @@ func _PyEval_LoadGlobal(ts *ThreadState, globals, builtins *DictObject, name Val
 	}
 	if res.IsNULL() {
 		// namespace 2: builtins
-		namespace = builtins.value()
-		if PyMapping_GetOptionalItem(ts, builtins.value(), name, &res) < 0 {
+		namespace = builtinsValue(builtins)
+		if PyMapping_GetOptionalItem(ts, namespace, name, &res) < 0 {
 			return NULL
 		}
 		if res.IsNULL() {

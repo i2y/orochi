@@ -1455,7 +1455,7 @@ func module_dict_for_exec(ts *ThreadState, name Value) Value {
 	d := PyModule_GetDict(ts, m)
 	r := PyDict_Contains(ts, d, _Py_ID.__builtins__.value())
 	if r == 0 {
-		r = PyDict_SetItem(ts, d, _Py_ID.__builtins__.value(), PyEval_GetBuiltins(ts).value())
+		r = PyDict_SetItem(ts, d, _Py_ID.__builtins__.value(), PyEval_GetBuiltins(ts))
 	}
 	if r < 0 {
 		remove_module(ts, name)

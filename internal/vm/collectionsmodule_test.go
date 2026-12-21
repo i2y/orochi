@@ -100,7 +100,7 @@ func runCollectionsProgram(t *testing.T, src string) (string, string) {
 			return
 		}
 		d := PyModule_GetDict(ts, mod)
-		if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 ||
+		if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
 			PyRun_StringFlags(ts, copyreg, Py_file_input, d, d, nil).IsNULL() {
 			failure = "copyreg: " + formatExceptionForPanic(ts)
 			return

@@ -53,7 +53,7 @@ for u in "` + getargsUnits + `":
 
 	ts := newInitializedThreadState(t)
 	globals := PyDict_New()
-	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	mustOK(t, ts, PyRun_StringFlags(ts, []byte(getargsPrelude), Py_file_input, globals, globals, nil))
@@ -214,7 +214,7 @@ for u in [
 
 	ts := newInitializedThreadState(t)
 	globals := PyDict_New()
-	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	args := make([]Value, len(getargsStringArgs))

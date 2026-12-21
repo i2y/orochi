@@ -723,7 +723,7 @@ func verify_script(ts *ThreadState, co *PyCodeObject, checked, pure bool) int {
 	// Make sure it isn't a closure and (optionally) doesn't use globals.
 	var builtins Value
 	if pure {
-		builtins = _PyEval_GetBuiltins(ts).value()
+		builtins = _PyEval_GetBuiltins(ts)
 	}
 	if checked {
 		// C asserts that it is stateless.

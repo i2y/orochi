@@ -122,17 +122,17 @@ func PyEval_GetGlobals(ts *ThreadState) *DictObject { return _PyEval_GetGlobals(
 
 // _PyEval_GetBuiltins returns the builtins of the running frame, or the
 // interpreter's.
-func _PyEval_GetBuiltins(ts *ThreadState) *DictObject {
+func _PyEval_GetBuiltins(ts *ThreadState) Value {
 	frame := _PyThreadState_GetFrame(ts)
 	if frame != nil {
-		return frame.fBuiltins
+		return builtinsValue(frame.fBuiltins)
 	}
-	return ts.interp.builtins
+	return builtinsValue(ts.interp.builtins)
 }
 
 // PyEval_GetBuiltins returns the builtins of the running frame, or the
 // interpreter's.
-func PyEval_GetBuiltins(ts *ThreadState) *DictObject { return _PyEval_GetBuiltins(ts) }
+func PyEval_GetBuiltins(ts *ThreadState) Value { return _PyEval_GetBuiltins(ts) }
 
 // _PyEval_GetFrame returns the running frame, or nil.
 func _PyEval_GetFrame(ts *ThreadState) *_PyInterpreterFrame { return _PyThreadState_GetFrame(ts) }
@@ -189,7 +189,7 @@ func PyEval_MergeCompilerFlags(ts *ThreadState, cf *PyCompilerFlags) bool {
 // there is none.
 func _PyEval_GetBuiltin(ts *ThreadState, name *StrObject) Value {
 	var attr Value
-	if PyMapping_GetOptionalItem(ts, _PyEval_GetBuiltins(ts).value(), name.value(), &attr) == 0 {
+	if PyMapping_GetOptionalItem(ts, _PyEval_GetBuiltins(ts), name.value(), &attr) == 0 {
 		PyErr_SetObject(ts, PyExc_AttributeError, name.value())
 	}
 	return attr
@@ -237,11 +237,10 @@ func _PyEval_EnsureBuiltins(ts *ThreadState, globals Value, pBuiltins *Value) in
 		if PyErr_Occurred(ts) != nil {
 			return -1
 		}
-		b := _PyEval_GetBuiltins(ts)
-		if b == nil {
+		builtins = _PyEval_GetBuiltins(ts)
+		if builtins.IsNULL() {
 			return -1
 		}
-		builtins = b.value()
 		if set_globals_builtins(ts, globals, builtins) < 0 {
 			return -1
 		}

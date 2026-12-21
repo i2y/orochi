@@ -1063,7 +1063,7 @@ func PyEval_GetFuncDesc(fn Value) string {
 // fromlist, level) with the __import__ of the builtins of frame.
 func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, fromlist, level Value) Value {
 	var importFunc Value
-	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), _Py_ID.__import__.value(), &importFunc) < 0 {
+	if PyMapping_GetOptionalItem(ts, builtinsValue(frame.fBuiltins), _Py_ID.__import__.value(), &importFunc) < 0 {
 		return NULL
 	}
 	if importFunc.IsNULL() {
@@ -1158,7 +1158,7 @@ func is_lazy_import_module_level(ts *ThreadState) bool {
 // the import goes through builtins' __lazy_import__.
 func _PyEval_LazyImportName(ts *ThreadState, frame *_PyInterpreterFrame,
 	name, fromlist, level Value, lazy int) Value {
-	builtins := frame.fBuiltins.value()
+	builtins := builtinsValue(frame.fBuiltins)
 	globals := frame.fGlobals.value()
 	locals := frame.fLocals
 
@@ -1616,8 +1616,8 @@ func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObje
 	if !value.IsNULL() {
 		goto found
 	}
-	namespace = frame.fBuiltins.value()
-	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), name.value(), &value) < 0 {
+	namespace = builtinsValue(frame.fBuiltins)
+	if PyMapping_GetOptionalItem(ts, builtinsValue(frame.fBuiltins), name.value(), &value) < 0 {
 		return NULL
 	}
 	if value.IsNULL() {

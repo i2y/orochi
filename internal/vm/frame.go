@@ -39,7 +39,7 @@ type _PyInterpreterFrame struct {
 	previous    *_PyInterpreterFrame
 	fFuncobj    Value       // Only valid if not on C stack
 	fGlobals    *DictObject // Only valid if not on C stack
-	fBuiltins   *DictObject // Only valid if not on C stack
+	fBuiltins   *DictObject // Only valid if not on C stack; see builtinsValue
 	fLocals     Value       // may be NULL. Only valid if not on C stack
 	// The frame object, may be NULL. Only valid if not on C stack
 	frameObj *PyFrameObject

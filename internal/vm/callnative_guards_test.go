@@ -364,7 +364,7 @@ func (g *nativeGuardTest) shapes(label string, callable Value, mkPool func() []V
 func TestNativeCallGuardsAgree(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	globals := PyDict_New()
-	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	mustOK(t, ts, PyRun_StringFlags(ts, []byte(nativeGuardPrelude), Py_file_input, globals, globals, nil))
