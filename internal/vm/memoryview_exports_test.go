@@ -551,3 +551,43 @@ print(next(u))
 del u
 `)
 }
+
+// TestMemoryviewExportsHolderCycleThreads makes and drops cycles of a
+// bytearray and the scanner or unpack iterator over it on several threads,
+// with explicit releases racing the collector, and then checks that every
+// exporter can be resized again. It is meant for go test -race.
+func TestMemoryviewExportsHolderCycleThreads(t *testing.T) {
+	checkSameAsCPython(t, fmt.Sprintf(`
+import re, struct, gc, threading
+
+class Bytes(bytearray): pass
+
+N = %d
+errors = []
+
+def work(k):
+    try:
+        for i in range(N):
+            b = Bytes(b'abab')
+            if (i + k) %% 2:
+                b.holder = re.finditer(b'b', b)
+            else:
+                b.holder = struct.iter_unpack('>H', b)
+            it = b.holder
+            if i %% 3 == 0:
+                list(it)
+            if i %% 5 == 0:
+                gc.collect()
+            if i %% 3 == 0:
+                b.append(1)
+            del b, it
+    except BaseException as e:
+        errors.append(repr(e))
+
+ts = [threading.Thread(target=work, args=(k,)) for k in range(4)]
+for t in ts: t.start()
+for t in ts: t.join()
+gc.collect()
+print(errors)
+`, memoryviewExportIterations(60, 600)))
+}

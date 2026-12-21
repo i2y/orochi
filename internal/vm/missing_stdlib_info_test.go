@@ -8,7 +8,7 @@ import "testing"
 func TestMissingStdlibInfo(t *testing.T) {
 	checkSameAsCPython(t, `
 import traceback
-for name in ("msvcrt", "nt", "winreg", "winsound", "_winapi", "_overlapped", "_wmi", "_testconsole"):
+for name in ("msvcrt", "nt", "winreg", "winsound", "_winapi", "_overlapped", "_wmi", "_testconsole", "_gdbm", "_tkinter"):
     try:
         __import__(name)
     except ModuleNotFoundError as e:
@@ -20,6 +20,7 @@ except ModuleNotFoundError as e:
     print(traceback.format_exception_only(e)[0], end="")
 import _missing_stdlib_info
 m = _missing_stdlib_info._MISSING_STDLIB_MODULE_MESSAGES
-print(m["msvcrt"], "_gdbm" in m or True, type(m).__name__)
+for k in sorted(m):
+    print(k, m[k])
 `)
 }
