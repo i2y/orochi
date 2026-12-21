@@ -563,6 +563,56 @@ for f in prop, getitem, nested, raises:
 `)
 }
 
+// TestMonitoringResumeInYieldFromMatchCPython checks the PY_RESUME events of
+// a chain of coroutines and generators: every frame of the chain is resumed,
+// the ones that wait in an await or a yield from too.
+func TestMonitoringResumeInYieldFromMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, types
+M = sys.monitoring
+E = M.events
+M.use_tool_id(2, 'x')
+log = []
+names = 'PY_START', 'PY_RESUME', 'PY_RETURN', 'PY_YIELD', 'PY_UNWIND', 'PY_THROW'
+for n in names:
+    M.register_callback(2, getattr(E, n), lambda code, *args, n=n: log.append((n, code.co_name)))
+
+@types.coroutine
+def leaf():
+    yield 1
+    yield 2
+async def a(): await leaf()
+async def b(): await a()
+async def c():
+    await b()
+    return await b()
+def g0():
+    yield 1
+    yield 2
+def g1(): yield from g0()
+def g2():
+    r = yield from g1()
+    return r
+
+def drive(it):
+    try:
+        while True: it.send(None)
+    except StopIteration: pass
+def loop(it):
+    for x in it: pass
+def awaiting(it): drive(it)
+for make, run in (a, drive), (b, drive), (c, drive), (g1, drive), (g2, drive), (g1, loop), (g2, loop), (g2, list):
+    for i in range(20): run(make())
+    M.set_events(2, sum(getattr(E, n) for n in names))
+    run(make())
+    M.set_events(2, 0)
+    run(make())
+    print(make.__name__, run.__name__)
+    for l in log: print('  ', *l)
+    log.clear()
+`)
+}
+
 // The events of generators: the line of the yield at PY_RESUME, yield from
 // (no JUMP event for its loop), send and list().
 func TestMonitoringGeneratorEventsMatchCPython(t *testing.T) {

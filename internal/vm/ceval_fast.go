@@ -1225,20 +1225,16 @@ eval:
 						genPC++
 					}
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
-					// pending, or an instrumentation to look at, is for the
-					// driver, except for a resumption after a yield from.
+					// pending is for the driver, except for a resumption after a
+					// yield from. INSTRUMENTED_RESUME has no such exception: with
+					// a tool's events on, the driver fires PY_RESUME after every
+					// yield. (With none, the instructions are the plain ones.)
 					enter := !ts.entryBreaker()
-					if !enter {
+					if !enter && !ts.monitoringActive {
 						periodic := genPC == 0
 						if genPC > 0 {
 							prev := instrAt(genInstrs, genPC-1)
-							// instrBaseOp, open coded: a call here would leave the
-							// one call region evalFast is allowed (DESIGN.md).
-							baseOp := prev.Op
-							if baseOp == opMonitoring {
-								baseOp = genCode.coMonitoring.generic[genPC-1].Op
-							}
-							periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
+							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
 					}
@@ -1342,20 +1338,16 @@ eval:
 						genPC++
 					}
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
-					// pending, or an instrumentation to look at, is for the
-					// driver, except for a resumption after a yield from.
+					// pending is for the driver, except for a resumption after a
+					// yield from. INSTRUMENTED_RESUME has no such exception: with
+					// a tool's events on, the driver fires PY_RESUME after every
+					// yield. (With none, the instructions are the plain ones.)
 					enter := !ts.entryBreaker()
-					if !enter {
+					if !enter && !ts.monitoringActive {
 						periodic := genPC == 0
 						if genPC > 0 {
 							prev := instrAt(genInstrs, genPC-1)
-							// instrBaseOp, open coded: a call here would leave the
-							// one call region evalFast is allowed (DESIGN.md).
-							baseOp := prev.Op
-							if baseOp == opMonitoring {
-								baseOp = genCode.coMonitoring.generic[genPC-1].Op
-							}
-							periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
+							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
 					}
