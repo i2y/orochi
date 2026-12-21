@@ -400,3 +400,21 @@ for fn in an, ao:
         print(e_, [(z.name, z.lineno - fn.__code__.co_firstlineno, z.end_lineno-z.lineno, z.colno, z.end_colno) for z in traceback.extract_tb(e_.__traceback__)[1:]])
 `)
 }
+
+// TestPositionalOnlyErrorQualname covers a __qualname__ that a keyword's
+// __eq__ replaces while the error of positional-only arguments passed by
+// keyword is made.
+func TestPositionalOnlyErrorQualname(t *testing.T) {
+	checkSameAsCPython(t, `
+class Qualname(str): pass
+def target(x, /): pass
+target.__qualname__ = Qualname('original_qualname')
+class Keyword(str):
+    __hash__ = str.__hash__
+    def __eq__(self, other):
+        target.__qualname__ = 'new_qualname'
+        return True
+try: target(**{Keyword('x'): 1})
+except TypeError as e: print(e)
+`)
+}

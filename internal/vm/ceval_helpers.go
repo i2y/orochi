@@ -474,7 +474,7 @@ func too_many_positional(ts *ThreadState, co *PyCodeObject, given int, defaults 
 // passes positional-only parameters as keywords and returns 1; it returns 0
 // when the keywords name none. orochi: the gotos to fail, which only
 // released posonly_names, return 1.
-func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcount int, kwnames *TupleObject, qualname Value) int {
+func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcount int, kwnames *TupleObject, fn *PyFunctionObject) int {
 	posonlyConflicts := 0
 	posonlyNames := PyList_New(0)
 	for k := 0; k < co.coPosonlyargcount; k++ {
@@ -513,7 +513,7 @@ func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcoun
 		PyErr_Format(ts, PyExc_TypeError,
 			"%U() got some positional-only arguments passed"+
 				" as keyword arguments: '%U'",
-			qualname, errorNames)
+			fn.funcQualname, errorNames)
 		return 1
 	}
 
@@ -646,8 +646,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 
 				if co.coPosonlyargcount != 0 &&
 					positional_only_passed_as_keyword(ts, co,
-						kwcount, kwnames,
-						fn.funcQualname) != 0 {
+						kwcount, kwnames, fn) != 0 {
 					goto kw_fail
 				}
 
