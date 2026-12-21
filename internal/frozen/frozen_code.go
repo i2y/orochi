@@ -4,7 +4,7 @@ package frozen
 
 // CodeFingerprint is bytecode.FormatFingerprint of the bytecode format and
 // pyc magic for which the code objects below were marshaled.
-const CodeFingerprint = "3e36612ca6af262d6f03924e6bd77672bbae293eff49d37ef56eda62e6791937"
+const CodeFingerprint = "da7c3610c0ae8a1b90e9073212ea8d5c81cb0cf7aa3f9e6e59d18ffaae5a0e71"
 
 // marshaledCode is the marshal format 5 encoding of each
 // frozen module's code object, keyed by frozen id. It is compiled exactly as
