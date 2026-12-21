@@ -110,3 +110,36 @@ except Exception as e:
 os.close(m); os.close(s)
 `)
 }
+
+// TestTermiosReleasesTheGIL has a thread read the output that tcsetattr and
+// tcdrain wait for.
+func TestTermiosReleasesTheGIL(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, termios, threading, time
+master, slave = os.openpty()
+attrs = termios.tcgetattr(slave)
+attrs[1] &= ~termios.OPOST
+termios.tcsetattr(slave, termios.TCSANOW, attrs)
+
+def waits(f, *args):
+    os.write(slave, b'x' * 100)
+    started = threading.Event()
+    got = []
+    def reader():
+        started.set()
+        time.sleep(0.05)
+        while sum(map(len, got)) < 100:
+            got.append(os.read(master, 1000))
+    t = threading.Thread(target=reader)
+    t.start()
+    started.wait()
+    r = f(slave, *args)
+    t.join()
+    print(f.__name__, r, sum(map(len, got)))
+
+waits(termios.tcsetattr, termios.TCSADRAIN, attrs)
+waits(termios.tcdrain)
+os.close(slave)
+os.close(master)
+`)
+}
