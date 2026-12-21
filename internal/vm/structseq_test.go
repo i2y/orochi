@@ -135,12 +135,11 @@ func TestStructSeq(t *testing.T) {
 	})
 
 	// sys.flags of 3.15 has lazy_imports as a name-only field, which its
-	// reduce and type dictionary show. The reduce embeds the
-	// runtime's flag values, so its oracle runs with the UTF-8 mode off:
-	// 3.15 enables it by default and orochi does not yet.
-	compareWithCPythonRun(t, ts, "", []exprCase{
+	// reduce and type dictionary show. The reduce embeds the runtime's
+	// flag values, among them utf8_mode, which is on by default in both.
+	compareWithCPython(t, ts, "", []exprCase{
 		{"sys.flags.__reduce__()", func() Value { return callMethod(ts, attr("flags"), "__reduce__", nil) }},
-	}, runCPythonUTF8Off)
+	})
 	compareWithCPython(t, ts, "", []exprCase{
 		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 	})
