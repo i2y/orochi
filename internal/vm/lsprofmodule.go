@@ -13,9 +13,10 @@
 //   - Go's collector frees the entries and the contexts, so there is no
 //     POF_NOMEMORY for a failed allocation (newProfilerEntry sets it when
 //     the description of a built-in function cannot be made), and no
-//     deallocation: an enabled profiler is referred to by the callbacks that
-//     it has registered, so what profiler_dealloc turns off and flushes is
-//     nothing that Python code can see.
+//     deallocation. The callbacks that an enabled profiler has registered
+//     refer to it, so it can go only after someone else took its tool id
+//     (sys.monitoring.free_tool_id(2)). profiler_dealloc then also removes
+//     the function of sys.setprofile, whoever set it; orochi leaves it.
 
 package vm
 
