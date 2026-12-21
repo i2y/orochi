@@ -701,6 +701,13 @@ func lockobject_CAST(op Value) *lockobject { return cast[lockobject](op.O) }
 // converted timeout, the impls differ only in the lock they take.
 func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObject,
 	timeout *PyTime_t) int {
+	// orochi: a call with no argument takes the defaults (blocking=True,
+	// timeout=-1), which lock_acquire_parse_timeout answers with the unset
+	// timeout: the parser has nothing to parse.
+	if len(args.ObItem) == 0 && (kwds == nil || PyDict_GET_SIZE(kwds) == 0) {
+		*timeout = _PyTime_FromSeconds(-1)
+		return 0
+	}
 	kwlist := []string{"blocking", "timeout"}
 	blocking := 1
 	timeout_obj := NULL
