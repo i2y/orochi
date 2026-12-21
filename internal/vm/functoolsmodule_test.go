@@ -598,3 +598,47 @@ for maxsize in (None, 1, 2):
     print(we.cache_info())
 `)
 }
+
+// TestFunctoolsPartialReentrantMutation compares calls of a partial whose
+// keyword merge runs Python code (the hash of a keyword) that changes the
+// partial: the call goes on with the function, arguments and keywords the
+// partial had when the call started, in the vectorcall path and in the
+// merge of duplicate keywords.
+func TestFunctoolsPartialReentrantMutation(t *testing.T) {
+	checkFunctoolsProgram(t, functoolsPrelude+`
+from _functools import partial, Placeholder as PH
+
+def old_function(*args, **kwargs):
+    return "old_function", args, kwargs
+
+def new_function(*args, **kwargs):
+    return "new_function", args, kwargs
+
+class EvilKey(str):
+    armed = False
+    target = None
+    def __hash__(self):
+        if EvilKey.armed:
+            EvilKey.armed = False
+            EvilKey.target.__setstate__((new_function, ("new_arg",), {"new_keyword": None}, None))
+        return str.__hash__(self)
+
+for extra in ({}, {"old_keyword": 1}):
+    g = EvilKey.target = partial(old_function, "old_arg", old_keyword=None)
+    kwargs = {EvilKey("evil_key"): None, **extra}
+    EvilKey.armed = True
+    print(g(**kwargs))
+    print(g())
+
+    g = EvilKey.target = partial(old_function, PH, "old_arg", old_keyword=None)
+    kwargs = {EvilKey("evil_key"): None, **extra}
+    EvilKey.armed = True
+    print(g("first", **kwargs))
+    show('missing', lambda: g())
+
+# keywords of the call and of the partial, merged and in order
+p = partial(old_function, 1, a=1, b=2)
+print(p(b=3, c=4), p(7, c=5, a=6))
+print(partial(old_function, a=1)(*range(20), **{"k%d" % i: i for i in range(20)}))
+`)
+}

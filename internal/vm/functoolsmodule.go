@@ -417,26 +417,17 @@ func partial_descr_get(ts *ThreadState, self, obj, type_ Value) Value {
 	return PyMethod_New(ts, self, obj)
 }
 
-/* Merging keyword arguments using the vectorcall convention is messy, so
- * if we would need to do that, we stop using vectorcall and fall back
- * to using partial_call() instead. */
-func partial_vectorcall_fallback(ts *ThreadState, pto *partialobject, args []Value, kwnames *TupleObject) Value {
-	pto.vectorcall = nil
-	// _PyObject_MakeTpCall(tstate, (PyObject *)pto, args, nargs, kwnames)
-	return callTupleDict(ts, partial_call, valueOf(pto), args, kwnames)
-}
-
 // partial_vectorcall is the vectorcall of a partial: pto.fn called with
 // the arguments of the partial, those of the call in its placeholders and
-// after them, and the keyword arguments of the call.
+// after them, and the keyword arguments of the partial merged with those
+// of the call. It works on the function, the arguments and the keywords
+// the partial holds when the call starts, as code run by a hash or an
+// equality of a keyword can change the partial (partial.__setstate__).
 func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	pto := partialobject_CAST(self)
 	nargs := builtinNargs(args, kwnames) // PyVectorcall_NARGS(nargsf)
 
-	/* pto->kw is mutable, so need to check every time */
-	if PyDict_GET_SIZE(asDict(pto.kw)) != 0 {
-		return partial_vectorcall_fallback(ts, pto, args, kwnames)
-	}
+	/* Placeholder check */
 	pto_phcount := pto.phcount
 	if nargs < pto_phcount {
 		PyErr_Format(ts, PyExc_TypeError,
@@ -445,39 +436,134 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 		return NULL
 	}
 
-	nargskw := nargs
+	partial_function := pto.fn
+	partial_args := pto.args
+	partial_keywords := pto.kw
+
+	pto_args := asTuple(partial_args).ObItem // _PyTuple_ITEMS(partial_args)
+	pto_nargs := PyTuple_GET_SIZE(asTuple(partial_args))
+	pto_nkwds := PyDict_GET_SIZE(asDict(partial_keywords))
+	nkwds := 0
 	if kwnames != nil {
-		nargskw += PyTuple_GET_SIZE(kwnames)
+		nkwds = PyTuple_GET_SIZE(kwnames)
+	}
+	nargskw := nargs + nkwds
+
+	/* Special cases */
+	if pto_nkwds == 0 {
+		/* Fast path if we're called without arguments */
+		if nargskw == 0 {
+			return PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
+		}
+
+		/* Use PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
+		 * positional argument. */
+		// orochi: no counterpart (see the header): the general path below
+		// makes that call.
 	}
 
-	pto_args := asTuple(pto.args).ObItem // _PyTuple_ITEMS(pto->args)
-	pto_nargs := PyTuple_GET_SIZE(asTuple(pto.args))
+	/* Total sizes */
+	tot_nargs := pto_nargs + nargs - pto_phcount
+	tot_nkwds := pto_nkwds + nkwds
+	tot_nargskw := tot_nargs + tot_nkwds
 
-	/* Fast path if we're called without arguments */
-	if nargskw == 0 {
-		return PyObject_Vectorcall(ts, pto.fn, pto_args, nil) // _PyObject_VectorcallTstate
-	}
+	var pto_kw_merged Value // pto_kw with duplicates merged (if any)
+	var tot_kwnames *TupleObject
 
-	/* Fast path using PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
-	 * positional argument */
-	// orochi: no counterpart (see the header): the general path below
-	// makes that call.
-
+	/* Allocate Stack
+	 * Note, _PY_FASTCALL_SMALL_STACK is optimal for positional only
+	 * This case might have keyword arguments
+	 *  furthermore, it might use extra stack space for temporary key storage
+	 *  thus, double small_stack size is used. */
 	// small_stack stays on the stack, as map_next's does: vectorcallStack
 	// copies it for a callee that might keep it.
-	var small_stack [_PY_FASTCALL_SMALL_STACK]Value
+	var small_stack [_PY_FASTCALL_SMALL_STACK * 2]Value
 	var stack []Value
-
-	tot_nargskw := pto_nargs + nargskw - pto_phcount
-	if tot_nargskw <= len(small_stack) {
-		stack = small_stack[:tot_nargskw]
+	init_stack_size := tot_nargskw
+	if pto_nkwds != 0 {
+		// If pto_nkwds, allocate additional space for temporary new keys
+		init_stack_size += nkwds
+	}
+	if init_stack_size <= len(small_stack) {
+		stack = small_stack[:init_stack_size]
 	} else {
-		stack = make([]Value, tot_nargskw)
+		stack = make([]Value, init_stack_size)
 	}
 
-	// tot_nargs, the number of positional arguments of the call, is
-	// len(stack) - len(kwnames) here (orochi: a vectorcall takes no
-	// count).
+	/* Copy keywords to stack */
+	if pto_nkwds == 0 {
+		tot_kwnames = kwnames
+		if nkwds != 0 {
+			/* if !pto_nkwds & nkwds, then simply append kw */
+			copy(stack[tot_nargs:], args[nargs:nargs+nkwds])
+		}
+	} else {
+		/* stack is now         [<positionals>, <pto_kwds>, <kwds>, <kwds_keys>]
+		 * Will resize later to [<positionals>, <merged_kwds>] */
+		var key, val Value
+
+		/* Merge kw to pto_kw or add to tail (if not duplicate) */
+		n_tail := 0
+		for i := 0; i < nkwds; i++ {
+			key = PyTuple_GET_ITEM(kwnames, i)
+			val = args[nargs+i]
+			contains := PyDict_Contains(ts, partial_keywords, key)
+			if contains < 0 {
+				return NULL
+			} else if contains == 1 {
+				if pto_kw_merged.IsNULL() {
+					pto_kw_merged = PyDict_Copy(ts, partial_keywords)
+					if pto_kw_merged.IsNULL() {
+						return NULL
+					}
+				}
+				if PyDict_SetItem(ts, pto_kw_merged, key, val) < 0 {
+					return NULL
+				}
+			} else {
+				/* Copy keyword tail to stack */
+				stack[tot_nargs+pto_nkwds+n_tail] = val
+				stack[tot_nargskw+n_tail] = key
+				n_tail++
+			}
+		}
+		n_merges := nkwds - n_tail
+
+		/* Create total kwnames */
+		tot_kwnames = PyTuple_New(tot_nkwds - n_merges)
+		for i := 0; i < n_tail; i++ {
+			key = stack[tot_nargskw+i]
+			PyTuple_SET_ITEM(tot_kwnames, pto_nkwds+i, key)
+		}
+
+		/* Copy pto_keywords with overlapping call keywords merged
+		 * Note, tail is already coppied. */
+		pos, i := 0, 0
+		keyword_dict := partial_keywords
+		if n_merges != 0 {
+			keyword_dict = pto_kw_merged
+		}
+		for PyDict_Next(keyword_dict, &pos, &key, &val) {
+			// orochi: a hash or an equality of a keyword can have changed
+			// the keywords of the partial, and C writes past the stack
+			// then.
+			if i >= pto_nkwds {
+				break
+			}
+			PyTuple_SET_ITEM(tot_kwnames, i, key)
+			stack[tot_nargs+i] = val
+			i++
+		}
+		if i != pto_nkwds {
+			PyErr_SetString(ts, PyExc_RuntimeError, "dictionary changed size during iteration")
+			return NULL
+		}
+
+		/* orochi: the stack loses its keys here, as C's resize does. */
+		stack = stack[:tot_nargskw-n_merges]
+	}
+
+	/* Copy Positionals to stack */
 	if pto_phcount != 0 {
 		j := 0 // New args index
 		for i := 0; i < pto_nargs; i++ {
@@ -488,16 +574,19 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 				stack[i] = pto_args[i]
 			}
 		}
-		if nargskw > pto_phcount {
-			copy(stack[pto_nargs:], args[j:nargskw])
+		/* Add remaining args from new_args */
+		if nargs > pto_phcount {
+			copy(stack[pto_nargs:], args[j:nargs])
 		}
 	} else {
-		/* Copy to new stack, using borrowed references */
-		copy(stack, pto_args)
-		copy(stack[pto_nargs:], args[:nargskw])
+		copy(stack, pto_args[:pto_nargs])
+		copy(stack[pto_nargs:], args[:nargs])
 	}
-	ret := vectorcallStack(ts, pto.fn, stack, kwnames) // _PyObject_VectorcallTstate
-	return ret
+
+	// tot_nargs, the number of positional arguments of the call, is
+	// len(stack) - len(tot_kwnames) here (orochi: a vectorcall takes no
+	// count).
+	return vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
 }
 
 /* Set pto->vectorcall depending on the parameters of the partial object */
