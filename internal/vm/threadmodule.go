@@ -1564,27 +1564,47 @@ func _ldict(ts *ThreadState, self *localobject, state *thread_module_state) Valu
 	return ldict
 }
 
-// local_compare_name reports whether name, which is not a str, equals
-// "__dict__"; it is -1 with the exception set when the comparison raises.
+// local_setattro_name and local_getattro_name are local_setattro and
+// local_getattro for a name that is not a str: they return with the exception
+// set, or with the value of local_getattro.
 // orochi: tp_getattro and tp_setattro take a str, so the wrappers of
-// __getattribute__, __setattr__ and __delattr__ do the comparison of
-// local_getattro and local_setattro for a name of another type.
-func local_compare_name(ts *ThreadState, name Value) int {
-	return PyObject_RichCompareBool(ts, name, _Py_ID.__dict__.value(), Py_EQ)
-}
-
-// local_check_name is the check of the name in local_setattro for a name
-// that is not a str.
-func local_check_name(ts *ThreadState, op, name Value) bool {
-	switch local_compare_name(ts, name) {
+// __getattribute__, __setattr__ and __delattr__ call these for a name of
+// another type. The generic functions that C goes on to raise the TypeError.
+func local_setattro_name(ts *ThreadState, op, name Value) {
+	if _ldict(ts, localobject_CAST(op), thread_state_by_type(Py_TYPE(op))).IsNULL() {
+		return
+	}
+	switch PyObject_RichCompareBool(ts, name, _Py_ID.__dict__.value(), Py_EQ) {
 	case 0:
-		return true
+		attrNameError(ts, name)
 	case 1:
 		PyErr_Format(ts, PyExc_AttributeError,
 			"'%.100s' object attribute %R is read-only",
 			Py_TYPE(op).TpName, name)
 	}
-	return false
+}
+
+func local_getattro_name(ts *ThreadState, op, name Value) Value {
+	state := thread_state_by_type(Py_TYPE(op))
+	ldict := _ldict(ts, localobject_CAST(op), state)
+	if ldict.IsNULL() {
+		return NULL
+	}
+	switch PyObject_RichCompareBool(ts, name, _Py_ID.__dict__.value(), Py_EQ) {
+	case 1:
+		return ldict
+	case -1:
+		return NULL
+	}
+	if Py_IS_TYPE(op, state.local_type) {
+		/* Optimization: just look in dict ourselves */
+		var value Value
+		if PyDict_GetItemRef(ts, ldict, name, &value) != 0 {
+			// found or error
+			return value
+		}
+	}
+	return attrNameError(ts, name)
 }
 
 func local_setattro(ts *ThreadState, op Value, name *StrObject, v Value) int {

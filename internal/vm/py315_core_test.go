@@ -473,6 +473,33 @@ for name in NameCompareTrue(), NameCompareFalse(), NameCompareRaises(), 5, None,
         try: r = op()
         except Exception as e: print(type(name).__name__, type(e).__name__, str(e).split(' at 0x')[0])
         else: print(type(name).__name__, type(r).__name__)
+
+# _local itself looks the name up in the dict of the thread; a subclass and
+# the two setters do not.
+class HashedCompareFalse(NameCompareFalse): __hash__ = object.__hash__
+class InitRaises(_thread._local):
+    n = 0
+    def __init__(self):
+        InitRaises.n += 1
+        if InitRaises.n > 1: raise OSError('init')
+def ops(l, names):
+    for name in names:
+        for f in _thread._local.__getattribute__, lambda l, name: _thread._local.__setattr__(l, name, 1), _thread._local.__delattr__:
+            try: r = f(l, name)
+            except Exception as e: print(type(l).__name__, type(name).__name__, type(e).__name__, str(e).split(' at 0x')[0])
+            else: print(type(l).__name__, type(name).__name__, r)
+names = NameCompareTrue(), NameCompareFalse(), HashedCompareFalse(), NameCompareRaises(), [], 5, (1,)
+for l in _thread._local(), Loop():
+    l.__dict__[5] = 'five'
+    ops(l, names)
+l = InitRaises()
+done = _thread.allocate_lock()
+done.acquire()
+def other():
+    try: ops(l, names)
+    finally: done.release()
+_thread.start_new_thread(other, ())
+done.acquire()
 `)
 }
 
