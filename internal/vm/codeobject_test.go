@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unsafe"
 
@@ -565,5 +566,40 @@ func TestCodeObjectSizeClass(t *testing.T) {
 		t.Fatalf("PyCodeObject is %d bytes, want at most 384", n)
 	} else {
 		t.Logf("PyCodeObject is %d bytes", n)
+	}
+}
+
+// TestCodeLiveInFirstUseRace reaches the first use of the register liveness
+// of fresh code objects from many goroutines at once (under -race it fails
+// on an unsynchronized publish) and checks that all of them get the same
+// slice, so the computation ran once.
+func TestCodeLiveInFirstUseRace(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, "def f(a):\n    b = a + 1\n    return [b for _ in range(a)]\nx = f(2)\n", "<livein>")
+	var codes []*PyCodeObject
+	codePositionsWalk(co, func(c *PyCodeObject) { codes = append(codes, c) })
+	const workers = 16
+	for _, c := range codes {
+		if c.coLiveIn.Load() != nil {
+			t.Fatalf("%s: liveness made before its first use", c.coQualname.goString())
+		}
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		got := make([][][]uint64, workers)
+		for i := range got {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				got[i] = c.liveInRegisters()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		for i := 1; i < workers; i++ {
+			if len(got[i]) != len(got[0]) || (len(got[0]) > 0 && &got[i][0] != &got[0][0]) {
+				t.Fatalf("%s: goroutine %d got another slice", c.coQualname.goString(), i)
+			}
+		}
 	}
 }
