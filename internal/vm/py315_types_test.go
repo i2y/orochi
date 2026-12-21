@@ -624,3 +624,369 @@ except Exception as e:
 print('final', [t.__name__ for t in C.__mro__], C.__bases__[0].__name__)
 `)
 }
+
+// TestPy315FinalizedFlagInDel covers PyObject_CallFinalizer of 3.15, which
+// sets the finalized flag before it calls tp_finalize: gc.is_finalized
+// is true inside __del__.
+func TestPy315FinalizedFlagInDel(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+
+class A:
+    def __del__(self):
+        print('in del', gc.is_finalized(self))
+
+class B:
+    saved = None
+    def __del__(self):
+        B.saved = self
+        print('in del', gc.is_finalized(self))
+
+a = A()
+print('before', gc.is_finalized(a))
+del a
+gc.collect()
+
+b = B()
+del b
+gc.collect()
+print('resurrected', B.saved is not None, gc.is_finalized(B.saved))
+B.saved = None
+gc.collect()
+print('done')
+`)
+}
+
+// TestPy315TypeParamsSetter covers type_set_type_params, which 3.15 (as
+// 3.14) takes through check_set_special_type_attr alone: any value is
+// stored, and only a deletion or an immutable type is refused.
+func TestPy315TypeParamsSetter(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(label, f):
+    try:
+        print(label, f())
+    except Exception as e:
+        print(label, type(e).__name__ + ':', e)
+
+class A:
+    pass
+def setp(v):
+    A.__type_params__ = v
+    return A.__type_params__
+show('empty', lambda: A.__type_params__)
+show('int', lambda: setp(1))
+show('tuple', lambda: setp((int, str)))
+show('none', lambda: setp(None))
+show('list', lambda: setp([1]))
+show('in-dict', lambda: sorted(k for k in A.__dict__ if k == '__type_params__'))
+def delp():
+    del A.__type_params__
+show('del', delp)
+show('after-del', lambda: A.__type_params__)
+def setint():
+    int.__type_params__ = (1,)
+show('immutable', setint)
+def delint():
+    del int.__type_params__
+show('immutable-del', delint)
+show('type', lambda: type.__type_params__)
+def settype():
+    type.__type_params__ = 1
+show('type-set', settype)
+class M(type): pass
+class B(metaclass=M): pass
+def setb():
+    B.__type_params__ = 'x'
+    return B.__type_params__
+show('meta', setb)
+show('inherit', lambda: type('C', (B,), {}).__type_params__)
+`)
+}
+
+// TestPy315GeneratorStates covers gi_state, cr_state and ag_state, the
+// messages of an exhausted coroutine, throw() on finished generators, the
+// arguments of athrow, and the message of a frame.clear of a suspended
+// generator.
+func TestPy315GeneratorStates(t *testing.T) {
+	checkSameAsCPython(t, `
+import asyncio, gc, inspect, warnings
+warnings.simplefilter('ignore')
+
+def show(label, f):
+    try:
+        print(label, f())
+    except BaseException as e:
+        print(label, type(e).__name__ + ':', e)
+
+def g():
+    yield 1
+    return 5
+async def co():
+    return 1
+async def ag():
+    yield 1
+
+x = g()
+show('gi-new', lambda: x.gi_state)
+next(x)
+show('gi-susp', lambda: x.gi_state)
+show('gi-list', lambda: list(x))
+show('gi-done', lambda: x.gi_state)
+c = co()
+show('cr-new', lambda: c.cr_state)
+show('cr-send', lambda: c.send(None))
+show('cr-done', lambda: c.cr_state)
+show('cr-resend', lambda: c.send(None))
+show('cr-throw', lambda: c.throw(ValueError))
+show('cr-throw-bad', lambda: c.throw(5))
+show('cr-close', lambda: c.close())
+a = ag()
+show('ag-new', lambda: a.ag_state)
+show('docs', lambda: (type(a).ag_state.__doc__, type(x).gi_state.__doc__, type(c).cr_state.__doc__))
+
+def gr():
+    yield r.gi_state
+    yield r.gi_running
+r = gr()
+show('gi-running', lambda: (next(r), next(r)))
+
+x = g()
+list(x)
+show('throw-int', lambda: x.throw(5))
+show('throw-cls', lambda: x.throw(ValueError))
+show('throw-tb', lambda: x.throw(ValueError, 1, 2))
+show('throw-inst-val', lambda: x.throw(ValueError('a'), 3))
+
+def self_throw():
+    for label, f in [
+        ('int', lambda: s.throw(5)),
+        ('exc', lambda: s.throw(ValueError('q'))),
+        ('send', lambda: s.send(1)),
+        ('close', lambda: s.close()),
+    ]:
+        try:
+            f()
+        except Exception as e:
+            print('in', label, type(e).__name__, e)
+    yield 1
+s = self_throw()
+show('self', lambda: list(s))
+
+show('send-new', lambda: g().send(1))
+a = ag()
+show('athrow-none', lambda: a.athrow())
+show('athrow-4', lambda: a.athrow(1, 2, 3, 4))
+show('athrow-kw', lambda: a.athrow(typ=1))
+show('aclose-arg', lambda: a.aclose(1))
+
+async def main():
+    a = ag()
+    await a.__anext__()
+    try:
+        await a.athrow(ValueError('x'))
+    except ValueError as e:
+        print('athrow ok', e)
+    a = ag()
+    try:
+        await a.athrow(5)
+    except BaseException as e:
+        print('athrow-5', type(e).__name__, e)
+    a = ag()
+    await a.__anext__()
+    try:
+        await a.athrow(ValueError('a'), 3)
+    except BaseException as e:
+        print('athrow-val', type(e).__name__, e)
+asyncio.run(main())
+
+class Aw:
+    def __await__(self):
+        return co()
+class Aw2:
+    def __await__(self):
+        return 5
+async def m2():
+    for A in (Aw, Aw2):
+        try:
+            await A()
+        except BaseException as e:
+            print(type(e).__name__, e)
+asyncio.run(m2())
+
+def g2():
+    yield 1
+gg = g2()
+next(gg)
+show('clear-susp', lambda: gg.gi_frame.clear())
+gg = g2()
+show('clear-new', lambda: gg.gi_frame.clear())
+show('clear-new-state', lambda: (gg.gi_state, gg.gi_frame))
+show('states', lambda: (inspect.getgeneratorstate(g2()), inspect.getasyncgenstate(ag())))
+`)
+}
+
+// TestPy315FunctionAndMethodTypes covers the function attributes that
+// 3.15 turns into getsets (__doc__, __module__), the non-dict result of an
+// __annotate__, and classmethod and staticmethod, whose __new__ takes the
+// callable.
+func TestPy315FunctionAndMethodTypes(t *testing.T) {
+	checkSameAsCPython(t, `
+import types
+
+def show(label, f):
+    try:
+        print(label, f())
+    except BaseException as e:
+        print(label, type(e).__name__ + ':', e)
+
+def fn(): pass
+class CM(classmethod):
+    def __init__(self, f): pass
+class SM(staticmethod):
+    def __init__(self, f): pass
+c = CM(fn)
+s = SM(fn)
+show('cm-func', lambda: c.__func__ is fn and c.__wrapped__ is fn)
+show('sm-func', lambda: s.__func__ is fn and s.__wrapped__ is fn)
+show('cm-new-noargs', lambda: classmethod.__new__(classmethod))
+show('sm-new-noargs', lambda: staticmethod.__new__(staticmethod))
+show('cm-new-2', lambda: classmethod.__new__(classmethod, fn, 2))
+show('cm-new-kw', lambda: classmethod.__new__(classmethod, f=1))
+show('cm-noargs', lambda: classmethod())
+show('cm-2', lambda: classmethod(fn, 1))
+show('cm-kw', lambda: classmethod(f=1))
+show('sm-kw', lambda: staticmethod(f=1))
+x = classmethod(fn)
+show('cm-reinit', lambda: x.__init__(len) or x.__func__ is len)
+show('cm-init-noargs', lambda: classmethod.__init__(x))
+show('cm-init-kw', lambda: x.__init__(f=1))
+y = classmethod.__new__(classmethod, fn)
+show('cm-new-func', lambda: y.__func__ is fn)
+
+f = lambda: 1
+show('doc', lambda: f.__doc__)
+f.__doc__ = 'd'
+show('doc-set', lambda: f.__doc__)
+del f.__doc__
+show('doc-del', lambda: f.__doc__)
+f.__module__ = 'zz'
+show('module-set', lambda: f.__module__)
+del f.__module__
+show('module-del', lambda: f.__module__)
+show('type-dict', lambda: [k for k in types.FunctionType.__dict__ if k in ('__doc__', '__module__', '__dict__', '__name__', '__qualname__')])
+
+def g(): pass
+g.__annotate__ = lambda fmt: 5
+show('annotate-int', lambda: g.__annotations__)
+def a1(fmt):
+    g.__annotations__ = {'x': 1}
+    return {'y': 2}
+g.__annotate__ = a1
+show('annotate-sets', lambda: (g.__annotations__, g.__annotate__))
+def h(): pass
+def a2(fmt):
+    h.__annotate__ = None
+    return {'y': 2}
+h.__annotate__ = a2
+show('annotate-reset', lambda: (h.__annotations__, h.__annotate__))
+show('del-annotate', lambda: delattr(h, '__annotate__'))
+show('del-annotations', lambda: delattr(h, '__annotations__'))
+show('del-type-params', lambda: delattr(h, '__type_params__'))
+show('set-annotate', lambda: setattr(h, '__annotate__', 1))
+show('set-annotations', lambda: setattr(h, '__annotations__', 1))
+show('set-type-params', lambda: setattr(h, '__type_params__', 1))
+
+m = types.ModuleType('m')
+m.__annotate__ = lambda fmt: 5
+show('module-annotate', lambda: m.__annotations__)
+`)
+}
+
+// TestPy315DescriptorsAndProxies covers the repr of descriptors of object,
+// the comparisons of a mappingproxy, and the messages of weak proxies.
+func TestPy315DescriptorsAndProxies(t *testing.T) {
+	checkSameAsCPython(t, `
+import types, weakref, collections, gc
+
+def show(label, f):
+    try:
+        print(label, f())
+    except BaseException as e:
+        print(label, type(e).__name__ + ':', e)
+
+show('object-repr', lambda: repr(object.__dict__['__repr__']))
+show('object-class', lambda: repr(object.__dict__['__class__']))
+show('type-dict', lambda: repr(type.__dict__['__dict__']))
+show('int-real', lambda: repr(int.__dict__['real']))
+show('int-add', lambda: repr(int.__dict__['__add__']))
+show('frame', lambda: repr(types.FrameType.__dict__['f_lineno']))
+show('call', lambda: repr(type.__dict__['__call__']))
+
+class O(dict): pass
+d = types.MappingProxyType({1: 2})
+for op in ('<', '<=', '>', '>=', '==', '!='):
+    show('mp ' + op + ' dict', lambda: eval('d %s {1: 2}' % op))
+    show('mp ' + op + ' subclass', lambda: eval('d %s O({1: 2})' % op))
+    show('mp ' + op + ' int', lambda: eval('d %s 3' % op))
+    show('mp ' + op + ' odict', lambda: eval('d %s collections.OrderedDict({1: 2})' % op))
+    show('mp ' + op + ' proxy', lambda: eval('d %s types.MappingProxyType({1: 2})' % op))
+    show('mp ' + op + ' frozendict', lambda: eval('d %s frozendict({1: 2})' % op))
+
+class W:
+    @property
+    def __name__(self):
+        raise ValueError('boo')
+w = W()
+r = weakref.ref(w)
+show('ref-repr-name-error', lambda: repr(r))
+
+class Hold: pass
+h1 = Hold()
+p = weakref.proxy(Hold())
+q = weakref.proxy(h1)
+gc.collect()
+show('dead+1', lambda: p + 1)
+show('1+dead', lambda: 1 + p)
+show('dead==live', lambda: p == q)
+show('live==dead', lambda: q == p)
+show('pow-dead', lambda: pow(p, 2))
+show('pow-dead-exp', lambda: pow(2, p))
+show('pow-dead-mod', lambda: pow(2, 3, p))
+`)
+}
+
+// TestPy315FrameAttributes covers the messages of deleting frame
+// attributes, FrameLocalsProxy's doc, and frame.f_back.
+func TestPy315FrameAttributes(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, types
+
+def show(label, f):
+    try:
+        print(label, f())
+    except BaseException as e:
+        print(label, type(e).__name__ + ':', e)
+
+fr = sys._getframe()
+def dl(name):
+    def f():
+        delattr(fr, name)
+    return f
+show('del-lineno', dl('f_lineno'))
+show('del-opcodes', dl('f_trace_opcodes'))
+show('del-trace', lambda: (delattr(fr, 'f_trace'), fr.f_trace))
+show('set-opcodes', lambda: setattr(fr, 'f_trace_opcodes', None))
+show('set-lineno-str', lambda: setattr(fr, 'f_lineno', 'x'))
+show('doc', lambda: types.FrameLocalsProxy.__doc__)
+show('sig', lambda: types.FrameLocalsProxy.__text_signature__)
+show('ctor', lambda: types.FrameLocalsProxy(1))
+show('back-of-top', lambda: sys._getframe().f_back.f_back.f_back)
+def lp():
+    a = 1
+    b = 2
+    p = sys._getframe().f_locals
+    p['extra'] = 5
+    return sorted(p.items(), key=lambda kv: kv[0])
+show('items', lp)
+`)
+}

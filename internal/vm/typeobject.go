@@ -1204,19 +1204,15 @@ func type_get_type_params(ts *ThreadState, tp Value, closure any) Value {
 
 func type_set_type_params(ts *ThreadState, tp, value Value, closure any) int {
 	t := asType(tp)
-	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete '__type_params__' attribute")
-		return -1
-	}
-	if !PyTuple_Check(value) {
-		PyErr_Format(ts, PyExc_TypeError, "__type_params__ must be set to a tuple, not %s", Py_TYPE(value).TpName)
-		return -1
-	}
 	if !check_set_special_type_attr(ts, t, value, "__type_params__") {
 		return -1
 	}
-	PyType_Modified(ts, t)
-	return PyDict_SetItem(ts, t.TpDict.value(), _Py_ID.__type_params__.value(), value)
+	dict := lookup_tp_dict(ts, t).value()
+	result := PyDict_SetItem(ts, dict, _Py_ID.__type_params__.value(), value)
+	if result == 0 {
+		PyType_Modified(ts, t)
+	}
+	return result
 }
 
 // type___instancecheck__ is type.__instancecheck__.

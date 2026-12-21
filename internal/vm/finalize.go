@@ -539,8 +539,10 @@ func finalizeObject(ts *ThreadState, obj Value) {
 		return
 	}
 	finalizerRestoreWeakrefs(ts, obj)
-	tp.TpFinalize(ts, obj)
+	// The flag is set before tp_finalize runs, as CPython 3.15 does, so
+	// that gc.is_finalized(obj) is true inside __del__.
 	markFinalized(obj)
+	tp.TpFinalize(ts, obj)
 }
 
 // finalizerRestoreWeakrefs points the weak references to obj, which Go
