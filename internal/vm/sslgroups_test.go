@@ -288,3 +288,32 @@ for mode in ('close', 'detach', 'gc'):
         print(mode, op, run(getattr(s, op), *args))
 `)
 }
+
+func TestSSLSendfileSocketSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslGroupsPrelude+`
+import socket, gc
+cc = _ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT)
+cc.check_hostname = False
+cc.verify_mode = _ssl.CERT_NONE
+def show(label, f, *a):
+    try:
+        f(*a)
+    except BaseException as e:
+        print(label, type(e).__name__, e.args, e.errno, str(e))
+bio = cc._wrap_bio(_ssl.MemoryBIO(), _ssl.MemoryBIO(), False, 'localhost')
+show('bio', bio.sendfile, 0, 0, 10)
+for mode in ('open', 'close', 'detach', 'gc', 'timeout'):
+    a, b = socket.socketpair()
+    s = cc._wrap_socket(a, False, 'localhost')
+    if mode == 'close':
+        a.close()
+    elif mode == 'detach':
+        a.detach()
+    elif mode == 'gc':
+        del a
+        gc.collect()
+    elif mode == 'timeout':
+        a.settimeout(0.2)
+    show(mode, s.sendfile, 0, 0, 10)
+`)
+}

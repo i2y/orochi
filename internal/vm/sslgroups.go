@@ -703,12 +703,14 @@ func _ssl__SSLSocket_sendfile(ts *ThreadState, self Value, args []Value) Value {
 	// orochi: a connection never uses Kernel TLS, and OpenSSL's SSL_sendfile
 	// then fails with SSL_R_UNINITIALIZED, which sendfile reports as an I/O
 	// error of the system call.
+	// _setSSLError ignores the errcode it is given (PY_SSL_ERROR_SYSCALL)
+	// when it has a message, so the error number is 0.
 	sock := sslSocketCast(self)
 	state := ssl_get_state(ts)
-	if sock.engine.setEOFError(ts, state) {
+	if !sock.engine.getSocket(ts, state, 2681) || sock.engine.setEOFError(ts, state) {
 		return NULL
 	}
-	fillAndSetSSLError(ts, state, NULL, 5, "Some I/O error occurred in sendfile()", "", "", -1, "", 2768)
+	fillAndSetSSLError(ts, state, NULL, 0, "Some I/O error occurred in sendfile()", "", "", -1, "", 2768)
 	return NULL
 }
 
