@@ -73,7 +73,7 @@ type StrObject struct {
 
 	ascii bool
 
-	// interned is SSTATE_NOT_INTERNED or SSTATE_INTERNED_MORTAL.
+	// interned is one of the SSTATE_ states.
 	interned uint8
 
 	// cat is catNone, catResult, catSpent or catShared (unicode_concat.go):
@@ -95,11 +95,14 @@ const (
 	PyUnicode_4BYTE_KIND = 4
 )
 
-// Interning states.
+// Interning states. orochi: the strings interned at start-up, which all
+// interpreters share, are SSTATE_INTERNED_IMMORTAL_STATIC; no string is
+// SSTATE_INTERNED_IMMORTAL.
 const (
-	SSTATE_NOT_INTERNED      = 0
-	SSTATE_INTERNED_IMMORTAL = 1
-	SSTATE_INTERNED_MORTAL   = 2
+	SSTATE_NOT_INTERNED             = 0
+	SSTATE_INTERNED_MORTAL          = 1
+	SSTATE_INTERNED_IMMORTAL        = 2
+	SSTATE_INTERNED_IMMORTAL_STATIC = 3
 )
 
 // PyUnicode_Check reports whether v is a str.

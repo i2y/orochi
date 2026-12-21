@@ -230,7 +230,7 @@ func initStaticTypes() {
 			PyUnicode_InternFromString(ts, s)
 		}
 		for _, s := range interp.interned {
-			s.interned = SSTATE_INTERNED_IMMORTAL
+			s.interned = SSTATE_INTERNED_IMMORTAL_STATIC
 			unicodeHash(s)
 		}
 		staticInterned = interp.interned

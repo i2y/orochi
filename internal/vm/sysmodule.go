@@ -1593,7 +1593,7 @@ func _Py_IsImmortal(op Value) bool {
 		return PyBytes_GET_SIZE(op) <= 1
 	case PyUnicode_CheckExact(op):
 		s := asStr(op)
-		if s.interned == SSTATE_INTERNED_IMMORTAL {
+		if s.interned >= SSTATE_INTERNED_IMMORTAL {
 			return true
 		}
 		n := PyUnicode_GET_LENGTH(s)
