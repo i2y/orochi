@@ -460,16 +460,17 @@ func (c *compiler) codegenAsyncComprehensionGenerator(loc location, gens []ast.C
 	}
 	anextEnd := c.u.seq.newLabel()
 	exc := c.u.regs.alloc()
-	// SETUP_FINALLY except: only the __anext__ and its await are protected. A
-	// StopAsyncIteration of the target, of a condition or of the element goes
-	// on.
+	// SETUP_FINALLY except. The protected region is re-entered through the
+	// backward jump on every iteration, as CPython's range around GET_ANEXT is.
 	c.u.seq.protect(start, anextEnd, except, exc, false)
 	awaitable := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpGetANext, 0, awaitable, iter, 0)
 	if ex := c.emitYieldFromReady(loc, awaitable, awaitable, true); ex != nil {
 		return ex
 	}
-	c.u.seq.useLabel(anextEnd) // POP_BLOCK
+	// POP_BLOCK: a StopAsyncIteration that the target, a condition or the
+	// element raises does not end the loop.
+	c.u.seq.useLabel(anextEnd)
 	if ex := c.codegenStoreTarget(g.Target, awaitable); ex != nil {
 		return ex
 	}
