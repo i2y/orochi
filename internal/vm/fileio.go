@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/fileio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/fileio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/fileio.c.h before each function it parses
 // for: _io.FileIO, raw binary I/O over a file descriptor, on darwin and
 // linux.
@@ -70,6 +70,7 @@ type fileio struct {
 	writable   bool
 	appending  bool
 	seekable   int8 /* -1 means unknown */
+	truncate   bool
 	closefd    bool
 	finalizing bool
 	/* Stat result which was grabbed at file open, useful for optimizing common
@@ -220,6 +221,7 @@ func fileio_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictO
 	self.writable = false
 	self.appending = false
 	self.seekable = -1
+	self.truncate = false
 	self.statAtopen = nil
 	self.closefd = true
 	self.weakreflist = nil
@@ -374,6 +376,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 			}
 			rwa = 1
 			self.writable = true
+			self.truncate = true
 			flags |= unix.O_CREAT | unix.O_TRUNC
 		case 'a':
 			if rwa != 0 {
@@ -759,6 +762,9 @@ func new_buffersize(self *fileio, currentsize uint) uint {
 /*[clinic input]
 _io.FileIO.readall
 
+    cls: defining_class
+    /
+
 Read all data from the file, returned as bytes.
 
 Reads until either there is an error or read() returns size 0
@@ -770,11 +776,15 @@ EAGAIN.  If no data is available (EAGAIN is returned before bytes
 are read) returns None.
 [clinic start generated code]*/
 
-func _io_FileIO_readall(ts *ThreadState, self Value) Value {
-	return _io_FileIO_readall_impl(ts, PyFileIO_CAST(self))
+func _io_FileIO_readall(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+	if len(args) != 0 || (kwnames != nil && len(kwnames.ObItem) != 0) {
+		PyErr_SetString(ts, PyExc_TypeError, "readall() takes no arguments")
+		return NULL
+	}
+	return _io_FileIO_readall_impl(ts, PyFileIO_CAST(self), cls)
 }
 
-func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
+func _io_FileIO_readall_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value {
 	var pos, end Py_off_t
 	// orochi: result is the memory of C's bytes object, which C fills in
 	// and resizes (a bytes object is immutable here); it becomes the
@@ -786,6 +796,10 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 
 	if self.fd < 0 {
 		return err_closed(ts)
+	}
+	if !self.readable {
+		state := get_io_state_by_cls(ts, cls)
+		return err_mode(ts, state, "reading")
 	}
 	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
 		return NULL
@@ -946,7 +960,7 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 	}
 
 	if size < 0 {
-		return _io_FileIO_readall_impl(ts, self)
+		return _io_FileIO_readall_impl(ts, self, cls)
 	}
 
 	if size > _PY_READ_MAX {
@@ -1285,7 +1299,11 @@ func mode_string(self *fileio) string {
 		}
 	} else if self.readable {
 		if self.writable {
-			return "rb+"
+			if self.truncate {
+				return "wb+"
+			} else {
+				return "rb+"
+			}
 		} else {
 			return "rb"
 		}
@@ -1377,7 +1395,7 @@ func _io_FileIO_isatty_open_only(ts *ThreadState, op Value) Value {
 
 var fileio_methods = []PyMethodDef{
 	{MlName: "read", MlMeth: methMethod(_io_FileIO_read), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_read__doc__},
-	{MlName: "readall", MlMeth: methNoargs(_io_FileIO_readall), MlFlags: METH_NOARGS, MlDoc: _io_FileIO_readall__doc__},
+	{MlName: "readall", MlMeth: methMethod(_io_FileIO_readall), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_readall__doc__},
 	{MlName: "readinto", MlMeth: methMethod(_io_FileIO_readinto), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_readinto__doc__},
 	{MlName: "write", MlMeth: methMethod(_io_FileIO_write), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_write__doc__},
 	{MlName: "seek", MlMeth: methFastcall(_io_FileIO_seek), MlFlags: METH_FASTCALL, MlDoc: _io_FileIO_seek__doc__},

@@ -1,6 +1,6 @@
 //go:build !orochi_nosqlite
 
-// Translates Modules/_sqlite/blob.c of CPython 3.14.6: sqlite3.Blob.
+// Translates Modules/_sqlite/blob.c of CPython 3.15.3: sqlite3.Blob.
 // See sqlite3module.go for the translation notes.
 
 package vm
@@ -69,8 +69,8 @@ func sqliteCheckBlob(ts *ThreadState, self *sqliteBlob) bool {
 	return true
 }
 
-func sqliteBlobSetError(ts *ThreadState, self *sqliteBlob) {
-	sqliteSetErrorFromDB(ts, self.connection.state, sqliteThreadTLS(ts), self.connection.db)
+func sqliteBlobSetError(ts *ThreadState, self *sqliteBlob, rc int32) {
+	sqliteSetErrorFromCode(ts, self.connection.state, sqliteThreadTLS(ts), rc)
 }
 
 func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset int) Value {
@@ -87,7 +87,7 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	PyEval_RestoreThread(save)
 	if rc != sqlite3.SQLITE_OK {
 		libc.Xfree(tls, p)
-		sqliteBlobSetError(ts, self)
+		sqliteBlobSetError(ts, self, rc)
 		return NULL
 	}
 	s := sqliteGoStringN(p, int32(length))
@@ -154,7 +154,7 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 	PyEval_RestoreThread(save)
 	libc.Xfree(tls, p)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteBlobSetError(ts, self)
+		sqliteBlobSetError(ts, self, rc)
 		return -1
 	}
 	return 0
@@ -295,12 +295,13 @@ func sqliteBlobSubscriptSlice(ts *ThreadState, self *sqliteBlob, item Value) Val
 	if length == 0 {
 		return PyBytes_FromStringAndSize("")
 	}
+	if step < 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"Blob doesn't support slices with a negative step")
+		return NULL
+	}
 	if step == 1 {
 		return sqliteBlobReadMultiple(ts, self, length, start)
-	}
-	if stop-start < 0 {
-		PyErr_SetString(ts, PyExc_SystemError, "Negative size passed to PyBytes_FromStringAndSize")
-		return NULL
 	}
 	blob := sqliteBlobReadMultiple(ts, self, stop-start, start)
 	if blob.IsNULL() {
@@ -381,14 +382,22 @@ func sqliteBlobAssSubscriptSlice(ts *ThreadState, self *sqliteBlob, item, value 
 	if length == 0 {
 		return 0
 	}
+	if step < 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"Blob doesn't support slices with a negative step")
+		return -1
+	}
 	if step == 1 {
 		return sqliteBlobInnerWrite(ts, self, data, start)
 	}
-	if stop-start < 0 {
-		PyErr_SetString(ts, PyExc_SystemError, "Negative size passed to PyBytes_FromStringAndSize")
+	/* Read the affected region, patch it and write it back. */
+	size := stop - start
+	if size <= 0 {
+		/* start > stop for a negative step; see gh-150449. */
+		PyErr_SetString(ts, PyExc_ValueError, "size must be >= 0")
 		return -1
 	}
-	blob := sqliteBlobReadMultiple(ts, self, stop-start, start)
+	blob := sqliteBlobReadMultiple(ts, self, size, start)
 	if blob.IsNULL() {
 		return -1
 	}

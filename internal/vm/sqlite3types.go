@@ -220,8 +220,13 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 		PyErr_SetString(ts, asType(connection.state.ProgrammingError),
 			"You can only execute one statement at a time.")
 		save = PyEval_SaveThread(ts)
-		sqlite3.Xsqlite3_finalize(tls, stmt)
+		frc := sqlite3.Xsqlite3_finalize(tls, stmt)
 		PyEval_RestoreThread(save)
+		if frc != sqlite3.SQLITE_OK {
+			exc := PyErr_GetRaisedException(ts)
+			PyErr_SetString(ts, asType(connection.state.InternalError), "cannot finalize statement")
+			_PyErr_ChainExceptions1(ts, exc)
+		}
 		return nil
 	}
 
@@ -326,8 +331,13 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	s.set.remove(s)
 	tls := sqliteThreadTLS(ts)
 	save := PyEval_SaveThread(ts)
-	sqlite3.Xsqlite3_finalize(tls, st)
+	rc := sqlite3.Xsqlite3_finalize(tls, st)
 	PyEval_RestoreThread(save)
+	if rc != sqlite3.SQLITE_OK {
+		state := sqlite_get_state(ts)
+		PyErr_SetString(ts, asType(state.InternalError), "cannot finalize statement")
+		PyErr_FormatUnraisable(ts, "Exception ignored in stmt_dealloc()")
+	}
 }
 
 /* --- Row ------------------------------------------------------------------- */
@@ -460,7 +470,15 @@ func sqliteRowIter(ts *ThreadState, op Value) Value {
 
 func sqliteRowHash(ts *ThreadState, op Value) Py_hash_t {
 	self := cast[sqliteRow](op.O)
-	return PyObject_Hash(ts, self.description) ^ PyObject_Hash(ts, self.data)
+	hash_description := PyObject_Hash(ts, self.description)
+	if hash_description == -1 {
+		return -1
+	}
+	hash_data := PyObject_Hash(ts, self.data)
+	if hash_data == -1 {
+		return -1
+	}
+	return hash_description ^ hash_data
 }
 
 func sqliteRowRichcompare(ts *ThreadState, op, other Value, opid int) Value {

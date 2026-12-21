@@ -1,4 +1,4 @@
-// The functions of Modules/signalmodule.c of CPython 3.14.6 that the rest
+// The functions of Modules/signalmodule.c of CPython 3.15.3 that the rest
 // of the interpreter calls, on the systems where orochi does not build
 // the _signal module (signalmodule.go builds on darwin and linux).
 //
@@ -32,6 +32,15 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+	}
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_ASYNC_EXCEPTION_BIT) {
+		// _PyEval_RaiseAsyncExc: the asynchronous exception that
+		// PyThreadState_SetAsyncExc set is raised here too.
+		_Py_unset_eval_breaker_bit(tstate, _PY_ASYNC_EXCEPTION_BIT)
+		if exc := tstate.asyncExc.Swap(nil); exc != nil {
+			_PyErr_SetNoneValue(tstate, *exc)
+			return -1
+		}
 	}
 
 	// orochi: the memory limit (memlimit.go), a step of the budget of the

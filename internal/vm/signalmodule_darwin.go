@@ -1,6 +1,6 @@
 //go:build darwin
 
-// The darwin parts of Modules/signalmodule.c of CPython 3.14.6 (see
+// The darwin parts of Modules/signalmodule.c of CPython 3.15.3 (see
 // signalmodule.go): the constants of <sys/signal.h> and <sys/time.h>, and
 // the C library functions the module calls: sigaction, alarm, setitimer,
 // getitimer and strsignal, which golang.org/x/sys/unix does not have, are

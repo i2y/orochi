@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/bytesio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/bytesio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/bytesio.c.h before each function it parses
 // for: _io.BytesIO, buffered binary I/O over an in-memory bytes buffer,
 // and _io._BytesIOBuffer, the object whose buffer the memoryview of
@@ -162,6 +162,18 @@ func bytesio_bytes_new(ts *ThreadState, size int) Value {
 		obSval: unsafe.String(&mem[0], size)})
 }
 
+// resize_unshared_buffer_lock_held resizes the buffer of self, which is its
+// own, with _PyBytes_ResizeKeepOnError: on failure the old buffer stays, so
+// the BytesIO is not closed by it (C's _PyBytes_Resize would leave NULL).
+func resize_unshared_buffer_lock_held(ts *ThreadState, self *bytesio, size int) int {
+	old := self.buf
+	ret := bytesio_bytes_resize(ts, &self.buf, size)
+	if ret != 0 {
+		self.buf = old
+	}
+	return ret
+}
+
 // bytesio_bytes_resize is _PyBytes_Resize(pv, newsize) for the buffer of
 // bytesio, which calls it only on a buffer that is its own (see
 // SHARED_BUF): C reallocates the bytes object. orochi: the new buffer is
@@ -291,6 +303,9 @@ func resize_buffer_lock_held(ts *ThreadState, self *bytesio, size uint) int {
 		/* Major upsize; resize up to exact size */
 		alloc = size + 1
 	}
+	if alloc > uint(maxSsize) {
+		goto overflow
+	}
 
 	if SHARED_BUF(self) {
 		if unshare_buffer_lock_held(ts, self, alloc) < 0 {
@@ -299,7 +314,7 @@ func resize_buffer_lock_held(ts *ThreadState, self *bytesio, size uint) int {
 	} else {
 		// orochi: as for unshare_buffer_lock_held, the size_t becomes
 		// _PyBytes_Resize's Py_ssize_t.
-		if bytesio_bytes_resize(ts, &self.buf, int(alloc)) < 0 {
+		if resize_unshared_buffer_lock_held(ts, self, int(alloc)) < 0 {
 			return -1
 		}
 	}
@@ -522,7 +537,7 @@ func _io_BytesIO_getvalue_impl(ts *ThreadState, self *bytesio) Value {
 				return NULL
 			}
 		} else {
-			if bytesio_bytes_resize(ts, &self.buf, self.stringSize) < 0 {
+			if resize_unshared_buffer_lock_held(ts, self, self.stringSize) < 0 {
 				return NULL
 			}
 		}
@@ -886,7 +901,7 @@ func _io_BytesIO_truncate_impl(ts *ThreadState, self *bytesio, size Value) Value
 	if Is(size, Py_None) {
 		new_size = self.pos
 	} else {
-		new_size = int(PyLong_AsLong(ts, size))
+		new_size = PyNumber_AsSsize_t(ts, size, PyExc_OverflowError)
 		if new_size == -1 && PyErr_Occurred(ts) != nil {
 			return NULL
 		}
@@ -894,11 +909,19 @@ func _io_BytesIO_truncate_impl(ts *ThreadState, self *bytesio, size Value) Value
 			return PyErr_Format(ts, PyExc_ValueError,
 				"negative size value %zd", new_size)
 		}
+		if check_closed(ts, self) != 0 {
+			return NULL
+		}
+		if check_exports(ts, self) != 0 {
+			return NULL
+		}
 	}
 
 	if new_size < self.stringSize {
+		old_string_size := self.stringSize
 		self.stringSize = new_size
 		if resize_buffer_lock_held(ts, self, uint(new_size)) < 0 {
+			self.stringSize = old_string_size
 			return NULL
 		}
 	}
@@ -1283,10 +1306,6 @@ exit:
 }
 
 func _io_BytesIO___init___impl(ts *ThreadState, self *bytesio, initvalue Value) int {
-	/* In case, __init__ is called multiple times. */
-	self.stringSize = 0
-	self.pos = 0
-
 	if atomic.LoadInt64(&self.exports) > 0 {
 		// orochi: as check_exports.
 		memoryview_settle_exports(ts, &self.scanCounts, &self.views, "BytesIO")
@@ -1296,6 +1315,11 @@ func _io_BytesIO___init___impl(ts *ThreadState, self *bytesio, initvalue Value) 
 			"Existing exports of data: object cannot be re-sized")
 		return -1
 	}
+
+	/* In case, __init__ is called multiple times. */
+	self.stringSize = 0
+	self.pos = 0
+
 	if !initvalue.IsNULL() && !Is(initvalue, Py_None) {
 		if PyBytes_CheckExact(initvalue) {
 			self.buf = initvalue

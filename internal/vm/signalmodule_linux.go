@@ -1,6 +1,6 @@
 //go:build linux
 
-// The linux parts of Modules/signalmodule.c of CPython 3.14.6 (see
+// The linux parts of Modules/signalmodule.c of CPython 3.15.3 (see
 // signalmodule.go): the constants of <signal.h> and <sys/time.h> of linux,
 // the system calls the module makes, and the descriptions of strsignal.
 //

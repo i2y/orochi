@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/bufferedio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/bufferedio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/bufferedio.c.h before each function it
 // parses for: _io._BufferedIOBase, BufferedReader, BufferedWriter,
 // BufferedRWPair and BufferedRandom, and _PyIO_trap_eintr.
@@ -535,6 +535,21 @@ func (self *buffered) bufferData() []byte {
 	return self.bufferMem
 }
 
+// buffered_check_initialized is C's buffered_check_initialized: 0, or -1
+// with an exception set.
+func buffered_check_initialized(ts *ThreadState, self *buffered) int {
+	if self.ok > 0 {
+		return 0
+	}
+	if self.detached != 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "raw stream has been detached")
+	} else {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"I/O operation on uninitialized object")
+	}
+	return -1
+}
+
 func IS_CLOSED(ts *ThreadState, self *buffered) int {
 	if !self.hasBuffer {
 		return 1
@@ -547,7 +562,11 @@ func IS_CLOSED(ts *ThreadState, self *buffered) int {
 
 // buffered_CHECK_CLOSED is C's CHECK_CLOSED.
 func buffered_CHECK_CLOSED(ts *ThreadState, self *buffered, error_msg string) bool {
-	if IS_CLOSED(ts, self) != 0 && int(READAHEAD(self)) == 0 {
+	closed := IS_CLOSED(ts, self)
+	if closed < 0 {
+		return false
+	}
+	if closed != 0 && int(READAHEAD(self)) == 0 {
 		PyErr_SetString(ts, PyExc_ValueError, error_msg)
 		return false
 	}
@@ -716,7 +735,8 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 		return NULL
 	}
 
-	r = buffered_closed(ts, self)
+	/* gh-138720: Use IS_CLOSED to match flush CHECK_CLOSED. */
+	r = IS_CLOSED(ts, self)
 	if r < 0 {
 		goto end
 	}
@@ -739,6 +759,11 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 	}
 	if r < 0 {
 		exc = PyErr_GetRaisedException(ts)
+	}
+	/* flush() ran without the lock and may have detached raw. */
+	if buffered_check_initialized(ts, self) < 0 {
+		_PyErr_ChainExceptions1(ts, exc)
+		goto end
 	}
 
 	res = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.close.value())
@@ -781,10 +806,21 @@ func _io__Buffered_detach_impl(ts *ThreadState, self *buffered) Value {
 	if _PyFile_Flush(ts, valueOf(self)) < 0 {
 		return NULL
 	}
+	/* Operations on raw hold the lock, so a reentrant detach() raises
+	   instead of clearing self->raw under them. */
+	if !ENTER_BUFFERED(ts, self) {
+		return NULL
+	}
+	/* flush() may have detached raw. */
+	if buffered_check_initialized(ts, self) < 0 {
+		LEAVE_BUFFERED(self)
+		return NULL
+	}
 	raw = self.raw
 	self.raw = NULL
 	self.detached = 1
 	self.ok = 0
+	LEAVE_BUFFERED(self)
 	return raw
 }
 
@@ -2537,6 +2573,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	var written, avail, remaining int
 	var offset Py_off_t
 	var w *int
+	var r int
 
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
@@ -2548,7 +2585,11 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 
 	/* Issue #31976: Check for closed file after acquiring the lock. Another
 	   thread could be holding the lock while closing the file. */
-	if IS_CLOSED(ts, self) != 0 {
+	r = IS_CLOSED(ts, self)
+	if r < 0 {
+		goto error
+	}
+	if r > 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "write to closed file")
 		goto error
 	}
@@ -2765,21 +2806,24 @@ func _io_BufferedRWPair___init___impl(ts *ThreadState, self *rwpair, reader, wri
 
 	// orochi: C's format "On" of PyObject_CallFunction: the object and a
 	// Py_ssize_t.
-	self.reader = PyObject_CallFunctionObjArgs(ts,
+	new_reader := PyObject_CallFunctionObjArgs(ts,
 		typeValue(state.PyBufferedReader_Type),
 		reader, PyLong_FromSsize_t(buffer_size))
-	if self.reader.IsNULL() {
+	if new_reader.IsNULL() {
 		return -1
 	}
 
-	self.writer = PyObject_CallFunctionObjArgs(ts,
+	new_writer := PyObject_CallFunctionObjArgs(ts,
 		typeValue(state.PyBufferedWriter_Type),
 		writer, PyLong_FromSsize_t(buffer_size))
-	if self.writer.IsNULL() {
-		self.reader = NULL
+	if new_writer.IsNULL() {
 		return -1
 	}
 
+	/* Release a previous writer before a previous reader, see
+	   bufferedrwpair_clear(). */
+	self.writer = new_writer
+	self.reader = new_reader
 	return 0
 }
 

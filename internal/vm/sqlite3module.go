@@ -2,7 +2,7 @@
 
 // Translates Modules/_sqlite/module.c, microprotocols.c, prepare_protocol.c,
 // util.c and the generated argument parsing of Modules/_sqlite/clinic/module.c.h
-// of CPython 3.14.6: the built-in module _sqlite3, over the C API of
+// of CPython 3.15.3: the built-in module _sqlite3, over the C API of
 // modernc.org/sqlite/lib (a Go translation of SQLite 3.54.1).
 //
 // orochi: how this differs from CPython:
@@ -652,19 +652,23 @@ func sqliteRaiseException(ts *ThreadState, typ Value, errcode int32, errmsg stri
 	PyErr_SetObject(ts, asType(typ), exc)
 }
 
-func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) {
+// sqliteSetErrorFromDB is set_error_from_db: it returns the error code of
+// db, or SQLITE_OK where no exception is to be raised.
+func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) int32 {
 	errorcode := sqlite3.Xsqlite3_errcode(tls, db)
 	if ts.sandboxSQLite.err != nil && sqliteSandboxRaise(ts, errorcode) {
 		// orochi: the sandbox's authorizer refused (sqlite3sandbox.go).
-		return
+		return errorcode
 	}
 	excClass := sqliteExceptionClass(ts, state, errorcode)
 	if excClass.IsNULL() {
-		return
+		// No new exception need be raised.
+		return sqlite3.SQLITE_OK
 	}
 	extended := sqlite3.Xsqlite3_extended_errcode(tls, db)
 	errmsg := sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))
 	sqliteRaiseException(ts, excClass, extended, errmsg)
+	return errorcode
 }
 
 func sqliteSetErrorFromCode(ts *ThreadState, state *sqliteState, tls *libc.TLS, code int32) {
@@ -674,6 +678,33 @@ func sqliteSetErrorFromCode(ts *ThreadState, state *sqliteState, tls *libc.TLS, 
 	}
 	errmsg := sqliteGoString(sqlite3.Xsqlite3_errstr(tls, code))
 	sqliteRaiseException(ts, excClass, code, errmsg)
+}
+
+// sqliteAddKeywordTuple is add_keyword_tuple: SQLITE_KEYWORDS, the tuple of
+// the keywords of SQLite's SQL.
+func sqliteAddKeywordTuple(ts *ThreadState, module Value, state *sqliteState, tls *libc.TLS) int {
+	count := int(sqlite3.Xsqlite3_keyword_count(tls))
+	keywords := PyTuple_New(count)
+	if keywords == nil {
+		return -1
+	}
+	out := tls.Alloc(2 * sqlitePtrBytes)
+	defer tls.Free(2 * sqlitePtrBytes)
+	for i := 0; i < count; i++ {
+		result := sqlite3.Xsqlite3_keyword_name(tls, int32(i), out, out+uintptr(sqlitePtrBytes))
+		if result != sqlite3.SQLITE_OK {
+			sqliteSetErrorFromCode(ts, state, tls, result)
+			return -1
+		}
+		keyword := sqliteLoadPtr(out)
+		size := libc.AtomicLoadNInt32(out+uintptr(sqlitePtrBytes), 0)
+		kwd := PyUnicode_FromString(sqliteGoStringN(keyword, size))
+		if kwd.IsNULL() {
+			return -1
+		}
+		keywords.ObItem[i] = kwd
+	}
+	return PyModule_AddObjectRef(ts, module, "SQLITE_KEYWORDS", keywords.value())
 }
 
 func sqliteLongAsInt64(ts *ThreadState, v Value) int64 {
@@ -791,23 +822,19 @@ func sqlite_register_converter(ts *ThreadState, module Value, args []Value) Valu
 }
 
 // sqlite_connect calls the factory (Connection by default) with the
-// arguments unchanged, warning about deprecated positional parameters.
+// arguments unchanged.
 func sqlite_connect(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
 	state := get_sqlite_state(module)
 	factory := typeValue(state.ConnectionType)
 	nargs := builtinNargs(args, kwnames)
-	if nargs > 1 && nargs <= 8 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing more than 1 positional argument to sqlite3.connect() is deprecated. Parameters 'timeout', 'detect_types', 'isolation_level', 'check_same_thread', 'factory', 'cached_statements' and 'uri' will become keyword-only parameters in Python 3.15.", 1) != 0 {
-			return NULL
-		}
+	if nargs > 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"connect() takes at most 1 positional arguments (%zd given)", nargs)
+		return NULL
 	}
-	const factoryPos = 5
-	if nargs > factoryPos {
-		factory = args[factoryPos]
-	} else if kwnames != nil {
+	if kwnames != nil {
 		for i, item := range kwnames.ObItem {
-			if _PyUnicode_EqualToASCIIString(asStr(item), "factory") {
+			if PyUnicode_EqualToUTF8(item, "factory") {
 				factory = args[nargs+i]
 				break
 			}
@@ -819,7 +846,7 @@ func sqlite_connect(ts *ThreadState, module Value, args []Value, kwnames *TupleO
 var sqliteModuleMethods = []PyMethodDef{
 	{MlName: "adapt", MlMeth: methFastcall(sqlite_adapt), MlFlags: METH_FASTCALL, MlDoc: "adapt($module, obj, proto=PrepareProtocolType, alt=<unrepresentable>, /)\n--\n\nAdapt given object to given protocol."},
 	{MlName: "complete_statement", MlMeth: methFastcallKw(sqlite_complete_statement), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "complete_statement($module, /, statement)\n--\n\nChecks if a string contains a complete SQL statement."},
-	{MlName: "connect", MlMeth: methFastcallKw(sqlite_connect), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "connect($module, /, database, timeout=5.0, detect_types=0,\n        isolation_level='', check_same_thread=True,\n        factory=ConnectionType, cached_statements=128, uri=False, *,\n        autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)\n--\n\nOpen a connection to the SQLite database file 'database'.\n\nYou can use \":memory:\" to open a database connection to a database that\nresides in RAM instead of on disk.\n\nNote: Passing more than 1 positional argument to _sqlite3.connect() is\ndeprecated. Parameters 'timeout', 'detect_types', 'isolation_level',\n'check_same_thread', 'factory', 'cached_statements' and 'uri' will\nbecome keyword-only parameters in Python 3.15.\n"},
+	{MlName: "connect", MlMeth: methFastcallKw(sqlite_connect), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "connect($module, /, database, *, timeout=5.0, detect_types=0,\n        isolation_level='', check_same_thread=True,\n        factory=ConnectionType, cached_statements=128, uri=False,\n        autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)\n--\n\nOpen a connection to the SQLite database file 'database'.\n\nYou can use \":memory:\" to open a database connection to a database that\nresides in RAM instead of on disk."},
 	{MlName: "enable_callback_tracebacks", MlMeth: methO(sqlite_enable_callback_tracebacks), MlFlags: METH_O, MlDoc: "enable_callback_tracebacks($module, enable, /)\n--\n\nEnable or disable callback functions throwing errors to stderr."},
 	{MlName: "register_adapter", MlMeth: methFastcall(sqlite_register_adapter), MlFlags: METH_FASTCALL, MlDoc: "register_adapter($module, type, adapter, /)\n--\n\nRegister a function to adapt Python objects to SQLite values."},
 	{MlName: "register_converter", MlMeth: methFastcall(sqlite_register_converter), MlFlags: METH_FASTCALL, MlDoc: "register_converter($module, typename, converter, /)\n--\n\nRegister a function to convert SQLite values to Python objects."},
@@ -960,6 +987,10 @@ func sqlite_exec(ts *ThreadState, module Value) int {
 		if PyModule_AddIntConstant(ts, module, c.name, c.value) < 0 {
 			return -1
 		}
+	}
+
+	if sqliteAddKeywordTuple(ts, module, state, tls) < 0 {
+		return -1
 	}
 
 	if PyModule_AddStringConstant(ts, module, "sqlite_version",

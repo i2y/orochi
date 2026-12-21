@@ -1,4 +1,4 @@
-// Translates Python/crossinterp_data_lookup.h of CPython 3.14.6 with the
+// Translates Python/crossinterp_data_lookup.h of CPython 3.15.3 with the
 // declarations of Include/internal/pycore_crossinterp_data_registry.h: the
 // registry of the types whose objects make cross-interpreter data, and the
 // data of the builtin types it registers (None, int, bytes, str, bool,

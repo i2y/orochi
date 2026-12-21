@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Modules/grpmodule.c: the grp module of CPython 3.14.6, translated
+// Modules/grpmodule.c: the grp module of CPython 3.15.3, translated
 // function by function. orochi: the group database itself comes from
 // grpmodule_darwin.go (libSystem's getgr*_r) or grpmodule_linux.go
 // (/etc/group, as NSS's files source reads it), each of which has the

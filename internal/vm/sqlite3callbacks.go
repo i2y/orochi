@@ -744,16 +744,7 @@ func sqliteConnectionCreateFunction(ts *ThreadState, selfV Value, cls *TypeObjec
 		return NULL
 	}
 	unpacked = sqliteFixedArgs(unpacked, buf[:])
-	if nargs < 3 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing keyword arguments 'name', 'narg' and 'func' to "+
-				"_sqlite3.Connection.create_function() is deprecated. Parameters "+
-				"'name', 'narg' and 'func' will become positional-only in Python "+
-				"3.15.", 1) != 0 {
-			return NULL
-		}
-	}
-	name, ok := sqliteUTF8Name(ts, "create_function", unpacked[0])
+	name, ok := sqliteUTF8Name(ts, "create_function", unpacked[0], "argument 1")
 	if !ok {
 		return NULL
 	}
@@ -772,7 +763,7 @@ func sqliteConnectionCreateFunction(ts *ThreadState, selfV Value, cls *TypeObjec
 	return sqliteCreateFunctionImpl(ts, sqliteConnectionCAST(selfV), name, narg, unpacked[2], deterministic)
 }
 
-var sqliteCreateFunctionParser = _PyArg_Parser{keywords: []string{"name", "narg", "func", "deterministic"}, fname: "create_function"}
+var sqliteCreateFunctionParser = _PyArg_Parser{keywords: []string{"", "", "", "deterministic"}, fname: "create_function"}
 
 func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	var buf [3]Value
@@ -782,17 +773,8 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 		return NULL
 	}
 	unpacked = sqliteFixedArgs(unpacked, buf[:])
-	if nargs < 3 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing keyword arguments 'name', 'n_arg' and 'aggregate_class' "+
-				"to _sqlite3.Connection.create_aggregate() is deprecated. "+
-				"Parameters 'name', 'n_arg' and 'aggregate_class' will become "+
-				"positional-only in Python 3.15.", 1) != 0 {
-			return NULL
-		}
-	}
 	self := sqliteConnectionCAST(selfV)
-	name, ok := sqliteUTF8Name(ts, "create_aggregate", unpacked[0])
+	name, ok := sqliteUTF8Name(ts, "create_aggregate", unpacked[0], "argument 1")
 	if !ok {
 		return NULL
 	}
@@ -817,7 +799,7 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 	return Py_None
 }
 
-var sqliteCreateAggregateParser = _PyArg_Parser{keywords: []string{"name", "n_arg", "aggregate_class"}, fname: "create_aggregate"}
+var sqliteCreateAggregateParser = _PyArg_Parser{keywords: []string{"", "", ""}, fname: "create_aggregate"}
 
 func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	var buf [3]Value
@@ -935,15 +917,6 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 		return NULL
 	}
 	unpacked = sqliteFixedArgs(unpacked, buf[:])
-	if nargs < 1 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing keyword argument 'authorizer_callback' to "+
-				"_sqlite3.Connection.set_authorizer() is deprecated. Parameter "+
-				"'authorizer_callback' will become positional-only in Python "+
-				"3.15.", 1) != 0 {
-			return NULL
-		}
-	}
 	self := sqliteConnectionCAST(selfV)
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
@@ -986,15 +959,6 @@ func sqliteConnectionSetProgressHandler(ts *ThreadState, selfV Value, cls *TypeO
 		return NULL
 	}
 	unpacked = sqliteFixedArgs(unpacked, buf[:])
-	if nargs < 1 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing keyword argument 'progress_handler' to "+
-				"_sqlite3.Connection.set_progress_handler() is deprecated. "+
-				"Parameter 'progress_handler' will become positional-only in "+
-				"Python 3.15.", 1) != 0 {
-			return NULL
-		}
-	}
 	n := PyLong_AsInt(ts, unpacked[1])
 	if n == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
@@ -1024,15 +988,6 @@ func sqliteConnectionSetTraceCallback(ts *ThreadState, selfV Value, cls *TypeObj
 		return NULL
 	}
 	unpacked = sqliteFixedArgs(unpacked, buf[:])
-	if nargs < 1 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing keyword argument 'trace_callback' to "+
-				"_sqlite3.Connection.set_trace_callback() is deprecated. Parameter "+
-				"'trace_callback' will become positional-only in Python"+
-				" 3.15.", 1) != 0 {
-			return NULL
-		}
-	}
 	self := sqliteConnectionCAST(selfV)
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
@@ -1051,9 +1006,9 @@ func sqliteConnectionSetTraceCallback(ts *ThreadState, selfV Value, cls *TypeObj
 }
 
 var (
-	sqliteSetAuthorizerParser      = _PyArg_Parser{keywords: []string{"authorizer_callback"}, fname: "set_authorizer"}
-	sqliteSetProgressHandlerParser = _PyArg_Parser{keywords: []string{"progress_handler", "n"}, fname: "set_progress_handler"}
-	sqliteSetTraceCallbackParser   = _PyArg_Parser{keywords: []string{"trace_callback"}, fname: "set_trace_callback"}
+	sqliteSetAuthorizerParser      = _PyArg_Parser{keywords: []string{""}, fname: "set_authorizer"}
+	sqliteSetProgressHandlerParser = _PyArg_Parser{keywords: []string{"", "n"}, fname: "set_progress_handler"}
+	sqliteSetTraceCallbackParser   = _PyArg_Parser{keywords: []string{""}, fname: "set_trace_callback"}
 )
 
 var (

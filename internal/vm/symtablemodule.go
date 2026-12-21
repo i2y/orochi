@@ -1,5 +1,5 @@
 // Translates Modules/symtablemodule.c and Modules/clinic/symtablemodule.c.h
-// of CPython 3.14.6, with the PySTEntry_Type of Python/symtable.c: the
+// of CPython 3.15.3, with the PySTEntry_Type of Python/symtable.c: the
 // built-in module _symtable, whose symtable() parses and analyzes source
 // with the compiler's symbol table (internal/symtable) and returns its top
 // entry.

@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The _posixsubprocess module (Modules/_posixsubprocess.c of CPython
-// 3.14.6, with Modules/clinic/_posixsubprocess.c.h), subprocess's fork
+// 3.15.3, with Modules/clinic/_posixsubprocess.c.h), subprocess's fork
 // and exec helper.
 //
 // orochi:

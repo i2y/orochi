@@ -1,6 +1,6 @@
 //go:build !orochi_nosqlite
 
-// Translates Modules/_sqlite/cursor.c of CPython 3.14.6: the
+// Translates Modules/_sqlite/cursor.c of CPython 3.15.3: the
 // sqlite3.Cursor type, statement binding, type conversion and the execution
 // engine. See sqlite3module.go for the translation notes.
 
@@ -105,7 +105,13 @@ func sqliteCursorCollected(ts *ThreadState, rel *sqliteCursorRelease) {
 		return
 	}
 	s.ownerToken = 0
-	sqliteStmtReset(ts, s)
+	if sqliteStmtReset(ts, s) != sqlite3.SQLITE_OK {
+		// orochi: the cursor is gone, so the state of the interpreter
+		// stands for get_module_state_by_cursor.
+		state := sqlite_get_state(ts)
+		PyErr_SetString(ts, asType(state.InternalError), "cannot reset statement")
+		PyErr_FormatUnraisable(ts, "Exception ignored in cursor_clear()")
+	}
 }
 
 var sqliteCursorType TypeObject
@@ -150,6 +156,31 @@ func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 
 func sqliteCursorCAST(op Value) *sqliteCursor { return cast[sqliteCursor](op.O) }
 
+// get_module_state_by_cursor.
+func sqliteModuleStateByCursor(ts *ThreadState, cursor *sqliteCursor) *sqliteState {
+	if cursor.connection != nil && cursor.connection.state != nil {
+		return cursor.connection.state
+	}
+	return sqlite_get_state(ts)
+}
+
+// cursor_sqlite3_internal_error raises InternalError with error_message,
+// chaining the exception that is set when chain_exceptions.
+func sqliteCursorInternalError(ts *ThreadState, cursor *sqliteCursor, errorMessage string, chainExceptions bool) {
+	state := sqliteModuleStateByCursor(ts, cursor)
+	if chainExceptions {
+		exc := PyErr_GetRaisedException(ts)
+		PyErr_SetString(ts, asType(state.InternalError), errorMessage)
+		_PyErr_ChainExceptions1(ts, exc)
+	} else {
+		PyErr_SetString(ts, asType(state.InternalError), errorMessage)
+	}
+}
+
+func sqliteCursorCannotResetStmtError(ts *ThreadState, cursor *sqliteCursor, chainExceptions bool) {
+	sqliteCursorInternalError(ts, cursor, "cannot reset statement", chainExceptions)
+}
+
 func sqliteCheckCursorLocked(ts *ThreadState, cur *sqliteCursor) bool {
 	if cur.locked != 0 {
 		PyErr_SetString(ts, asType(cur.connection.state.ProgrammingError),
@@ -157,14 +188,6 @@ func sqliteCheckCursorLocked(ts *ThreadState, cur *sqliteCursor) bool {
 		return false
 	}
 	return true
-}
-
-func sqliteRegisterCursor(ts *ThreadState, connection *sqliteConnection, cursor Value) bool {
-	weakref := PyWeakref_NewRef(ts, cursor, NULL)
-	if weakref.IsNULL() {
-		return false
-	}
-	return PyList_Append(ts, connection.cursors, weakref) == 0
 }
 
 func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *DictObject) int {
@@ -200,9 +223,6 @@ func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *Dic
 	self.rowcount = -1
 	self.rowFactory = Py_None
 	if !sqliteCheckThread(ts, connection) {
-		return -1
-	}
-	if !sqliteRegisterCursor(ts, connection, selfV) {
 		return -1
 	}
 	self.initialized = 1
@@ -683,12 +703,27 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	}
 	self.locked = 1
 	var parametersIter, parametersList Value
+	// resetFailure is C's reset_failure: stmt_reset failed and no exception
+	// is set.
+	resetFailure := func() Value {
+		self.locked = 0
+		self.rowcount = -1
+		sqliteReleaseStatement(self)
+		sqliteCursorCannotResetStmtError(ts, self, false)
+		return NULL
+	}
 	retErr := func() Value {
 		self.locked = 0
 		if PyErr_Occurred(ts) != nil {
 			if self.statement != nil {
-				sqliteStatementReset(ts, self.statement)
+				sqlite3State := sqlite3.Xsqlite3_errcode(sqliteThreadTLS(ts), self.connection.db)
+				// stmt_reset() may return a previously set exception,
+				// either triggered because of Python or sqlite3.
+				rc := sqliteStatementReset(ts, self.statement)
 				sqliteReleaseStatement(self)
+				if sqlite3State == sqlite3.SQLITE_OK && rc != sqlite3.SQLITE_OK {
+					sqliteCursorCannotResetStmtError(ts, self, true)
+				}
 			}
 			self.rowcount = -1
 			return NULL
@@ -728,7 +763,10 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 
 	self.description = Py_None
 	if self.statement != nil {
-		sqliteStatementReset(ts, self.statement)
+		// Reset pending statements on this cursor.
+		if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+			return resetFailure()
+		}
 		sqliteReleaseStatement(self)
 	}
 	cached := sqliteGetStatementFromCache(ts, self, operation)
@@ -752,7 +790,9 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			"executemany() can only execute DML statements.")
 		return retErr()
 	}
-	sqliteStatementReset(ts, self.statement)
+	if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+		return resetFailure()
+	}
 	if self.statement.isDML != 0 {
 		self.rowcount = 0
 	} else {
@@ -813,7 +853,9 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			if self.statement.isDML != 0 {
 				self.rowcount += int64(sqlite3.Xsqlite3_changes(tls, self.connection.db))
 			}
-			sqliteStatementReset(ts, self.statement)
+			if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+				return resetFailure()
+			}
 		}
 	}
 
@@ -958,12 +1000,19 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 		if self.statement.isDML != 0 {
 			self.rowcount = int64(sqlite3.Xsqlite3_changes(tls, self.connection.db))
 		}
-		sqliteStatementReset(ts, self.statement)
+		rc = sqliteStatementReset(ts, self.statement)
 		sqliteReleaseStatement(self)
+		if rc != sqlite3.SQLITE_OK {
+			sqliteCursorCannotResetStmtError(ts, self, false)
+			return NULL
+		}
 	} else if rc != sqlite3.SQLITE_ROW {
-		sqliteSetErrorFromDB(ts, self.connection.state, tls, self.connection.db)
-		sqliteStatementReset(ts, self.statement)
+		rc = sqliteSetErrorFromDB(ts, self.connection.state, tls, self.connection.db)
+		resetRc := sqliteStatementReset(ts, self.statement)
 		sqliteReleaseStatement(self)
+		if rc == sqlite3.SQLITE_OK && resetRc != sqlite3.SQLITE_OK {
+			sqliteCursorCannotResetStmtError(ts, self, false)
+		}
 		return NULL
 	}
 	if !Is(self.rowFactory, Py_None) {
@@ -1057,8 +1106,15 @@ func sqliteCursorClose(ts *ThreadState, selfV Value) Value {
 		return NULL
 	}
 	if self.statement != nil {
-		sqliteStatementReset(ts, self.statement)
+		rc := sqliteStatementReset(ts, self.statement)
+		// Force self->statement to be NULL even if stmt_reset() may have
+		// failed to avoid a possible double-free if someone calls close()
+		// twice as a leak here would be better than a double-free.
 		sqliteReleaseStatement(self)
+		if rc != sqlite3.SQLITE_OK {
+			sqliteCursorCannotResetStmtError(ts, self, false)
+			return NULL
+		}
 	}
 	self.closed = 1
 	return Py_None
@@ -1069,7 +1125,18 @@ func sqliteCursorGetArraysize(ts *ThreadState, obj Value, closure any) Value {
 }
 
 func sqliteCursorSetArraysize(ts *ThreadState, obj, value Value, closure any) int {
-	return PyLong_AsUInt32(ts, value, &sqliteCursorCAST(obj).arraysize)
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute 'arraysize' of '%.100s' objects cannot be deleted",
+			Py_TYPE(obj).TpName)
+		return -1
+	}
+	var arraysize uint32
+	if PyLong_AsUInt32(ts, value, &arraysize) < 0 {
+		return -1
+	}
+	sqliteCursorCAST(obj).arraysize = arraysize
+	return 0
 }
 
 var sqliteCursorMethods = []PyMethodDef{
@@ -1095,12 +1162,30 @@ var sqliteCursorMembers = []PyMemberDef{
 	sqliteCursorObjectMember("description", func(s *sqliteCursor) *Value { return &s.description }),
 	sqliteCursorObjectMember("lastrowid", func(s *sqliteCursor) *Value { return &s.lastrowid }),
 	{Name: "rowcount", Get: func(ts *ThreadState, obj Value) Value { return MakeInt(sqliteCursorCAST(obj).rowcount) }, Flags: Py_READONLY, ReadOnly: true},
-	// row_factory is writable.
-	objectMember[sqliteCursor]("row_factory", func(s *sqliteCursor) *Value { return &s.rowFactory }, ""),
+}
+
+func sqliteCursorGetRowFactory(ts *ThreadState, obj Value, closure any) Value {
+	self := sqliteCursorCAST(obj)
+	if self.rowFactory.IsNULL() {
+		// orochi: a cursor whose __init__ has not run; C reads NULL.
+		return Py_None
+	}
+	return self.rowFactory
+}
+
+func sqliteCursorSetRowFactory(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"cannot delete row_factory attribute")
+		return -1
+	}
+	sqliteCursorCAST(obj).rowFactory = value
+	return 0
 }
 
 var sqliteCursorGetsets = []PyGetSetDef{
 	{Name: "arraysize", Get: sqliteCursorGetArraysize, Set: sqliteCursorSetArraysize},
+	{Name: "row_factory", Get: sqliteCursorGetRowFactory, Set: sqliteCursorSetRowFactory},
 }
 
 func init() {

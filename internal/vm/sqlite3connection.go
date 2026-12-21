@@ -1,6 +1,6 @@
 //go:build !orochi_nosqlite
 
-// Translates Modules/_sqlite/connection.c of CPython 3.14.6: the
+// Translates Modules/_sqlite/connection.c of CPython 3.15.3: the
 // sqlite3.Connection type. Callback registration is in sqlite3callbacks.go;
 // backup, serialize and Blob creation are here but use helpers of the other
 // sqlite3 files. See sqlite3module.go for the translation notes.
@@ -54,9 +54,7 @@ type sqliteConnection struct {
 	threadIdent          uint64
 
 	statementCache Value
-	cursors        Value
 	blobs          Value
-	createdCursors int
 
 	rowFactory  Value
 	textFactory Value
@@ -155,8 +153,11 @@ func sqliteAutocommitConverter(ts *ThreadState, val Value) (int, bool) {
 	if Is(val, Py_False) {
 		return sqliteAUTOCOMMIT_DISABLED, true
 	}
-	if PyLong_Check(val) && PyLong_AsLong(ts, val) == sqliteLEGACY_TRANSACTION_CONTROL && PyErr_Occurred(ts) == nil {
-		return sqliteAUTOCOMMIT_LEGACY, true
+	if PyLong_Check(val) {
+		value, overflow := PyLong_AsLongAndOverflow(val)
+		if overflow == 0 && value == sqliteLEGACY_TRANSACTION_CONTROL {
+			return sqliteAUTOCOMMIT_LEGACY, true
+		}
 	}
 	PyErr_SetString(ts, PyExc_ValueError,
 		"autocommit must be True, False, or sqlite3.LEGACY_TRANSACTION_CONTROL")
@@ -225,14 +226,8 @@ func sqliteConnectionInit(ts *ThreadState, selfV Value, argsT *TupleObject, kwar
 	self := sqliteConnectionCAST(selfV)
 	args := argsT.ObItem
 	nargs := len(args)
-	if nargs > 1 && nargs <= 8 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing more than 1 positional argument to _sqlite3.Connection() is deprecated. Parameters 'timeout', 'detect_types', 'isolation_level', 'check_same_thread', 'factory', 'cached_statements' and 'uri' will become keyword-only parameters in Python 3.15.", 1) != 0 {
-			return -1
-		}
-	}
 	var buf [9]Value
-	fastargs := _PyArg_UnpackKeywords(ts, args, nargs, kwargs, nil, &sqliteConnectionInitParser, 1, 8, 0, false, buf[:])
+	fastargs := _PyArg_UnpackKeywords(ts, args, nargs, kwargs, nil, &sqliteConnectionInitParser, 1, 1, 0, false, buf[:])
 	if fastargs == nil {
 		return -1
 	}
@@ -379,7 +374,6 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 		PyEval_RestoreThread(save)
 		return -1
 	}
-	cursors := PyList_New(0).value()
 	blobs := PyList_New(0).value()
 
 	self.db = db
@@ -392,9 +386,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	self.checkSameThread = checkSameThread
 	self.threadIdent = PyThread_get_thread_ident(ts)
 	self.statementCache = statementCache
-	self.cursors = cursors
 	self.blobs = blobs
-	self.createdCursors = 0
 	self.rowFactory = Py_None
 	self.textFactory = typeValue(&PyUnicode_Type)
 	self.traceCtx = nil
@@ -546,7 +538,6 @@ func sqliteConnectionCursorImpl(ts *ThreadState, self *sqliteConnection, factory
 			"factory must return a cursor, not %.100s", Py_TYPE(cursor).TpName)
 		return NULL
 	}
-	sqliteDropUnusedCursorReferences(ts, self)
 	if !Is(self.rowFactory, Py_None) {
 		cast[sqliteCursor](cursor.O).rowFactory = self.rowFactory
 	}
@@ -570,30 +561,6 @@ func sqliteConnectionCursor(ts *ThreadState, selfV Value, args []Value, kwnames 
 }
 
 var sqliteCursorFactoryParser = _PyArg_Parser{keywords: []string{"factory"}, fname: "cursor"}
-
-// sqliteDropUnusedCursorReferences is _pysqlite_drop_unused_cursor_references.
-func sqliteDropUnusedCursorReferences(ts *ThreadState, self *sqliteConnection) {
-	// we only need to do this once in a while
-	n := self.createdCursors
-	self.createdCursors++
-	if n < 200 {
-		return
-	}
-	self.createdCursors = 0
-	if self.cursors.IsNULL() {
-		return
-	}
-	newList := PyList_New(0).value()
-	for _, weakref := range asList(self.cursors).ObItem {
-		if _PyWeakref_IsDead(weakref) {
-			continue
-		}
-		if PyList_Append(ts, newList, weakref) != 0 {
-			return
-		}
-	}
-	self.cursors = newList
-}
 
 func sqliteConnectionCommitImpl(ts *ThreadState, self *sqliteConnection) Value {
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
@@ -840,6 +807,11 @@ func sqliteConnectionGetAutocommit(ts *ThreadState, obj Value, closure any) Valu
 
 func sqliteConnectionSetAutocommit(ts *ThreadState, obj, val Value, closure any) int {
 	self := sqliteConnectionCAST(obj)
+	if val.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"cannot delete autocommit attribute")
+		return -1
+	}
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return -1
 	}
@@ -955,21 +927,21 @@ var sqliteConnectionMethods = []PyMethodDef{
 	{MlName: "backup", MlMeth: methFastcallKw(sqliteConnectionBackup), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "backup($self, /, target, *, pages=-1, progress=None, name='main',\n       sleep=0.25)\n--\n\nMakes a backup of the database."},
 	{MlName: "close", MlMeth: methNoargs(sqliteConnectionCloseMethod), MlFlags: METH_NOARGS, MlDoc: "close($self, /)\n--\n\nClose the database connection.\n\nAny pending transaction is not committed implicitly."},
 	{MlName: "commit", MlMeth: methNoargs(sqliteConnectionCommit), MlFlags: METH_NOARGS, MlDoc: "commit($self, /)\n--\n\nCommit any pending transaction to the database.\n\nIf there is no open transaction, this method is a no-op."},
-	{MlName: "create_aggregate", MlMeth: methMethod(sqliteConnectionCreateAggregate), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "create_aggregate($self, /, name, n_arg, aggregate_class)\n--\n\nCreates a new aggregate.\n\nNote: Passing keyword arguments 'name', 'n_arg' and 'aggregate_class'\nto _sqlite3.Connection.create_aggregate() is deprecated. Parameters\n'name', 'n_arg' and 'aggregate_class' will become positional-only in\nPython 3.15.\n"},
+	{MlName: "create_aggregate", MlMeth: methMethod(sqliteConnectionCreateAggregate), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "create_aggregate($self, name, n_arg, aggregate_class, /)\n--\n\nCreates a new aggregate."},
 	{MlName: "create_collation", MlMeth: methMethod(sqliteConnectionCreateCollation), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "create_collation($self, name, callback, /)\n--\n\nCreates a collation function."},
-	{MlName: "create_function", MlMeth: methMethod(sqliteConnectionCreateFunction), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "create_function($self, /, name, narg, func, *, deterministic=False)\n--\n\nCreates a new function.\n\nNote: Passing keyword arguments 'name', 'narg' and 'func' to\n_sqlite3.Connection.create_function() is deprecated. Parameters\n'name', 'narg' and 'func' will become positional-only in Python 3.15.\n"},
+	{MlName: "create_function", MlMeth: methMethod(sqliteConnectionCreateFunction), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "create_function($self, name, narg, func, /, *, deterministic=False)\n--\n\nCreates a new function."},
 	{MlName: "cursor", MlMeth: methFastcallKw(sqliteConnectionCursor), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "cursor($self, /, factory=<unrepresentable>)\n--\n\nReturn a cursor for the connection."},
 	{MlName: "__enter__", MlMeth: methNoargs(sqliteConnectionEnter), MlFlags: METH_NOARGS, MlDoc: "__enter__($self, /)\n--\n\nCalled when the connection is used as a context manager.\n\nReturns itself as a convenience to the caller."},
 	{MlName: "executemany", MlMeth: methFastcall(sqliteConnectionExecutemany), MlFlags: METH_FASTCALL, MlDoc: "executemany($self, sql, parameters, /)\n--\n\nRepeatedly executes an SQL statement."},
 	{MlName: "executescript", MlMeth: methO(sqliteConnectionExecutescript), MlFlags: METH_O, MlDoc: "executescript($self, sql_script, /)\n--\n\nExecutes multiple SQL statements at once."},
-	{MlName: "execute", MlMeth: methFastcall(sqliteConnectionExecute), MlFlags: METH_FASTCALL, MlDoc: "execute($self, sql, parameters=<unrepresentable>, /)\n--\n\nExecutes an SQL statement."},
+	{MlName: "execute", MlMeth: methFastcall(sqliteConnectionExecute), MlFlags: METH_FASTCALL, MlDoc: "execute($self, sql, parameters=(), /)\n--\n\nExecutes an SQL statement."},
 	{MlName: "__exit__", MlMeth: methFastcall(sqliteConnectionExit), MlFlags: METH_FASTCALL, MlDoc: "__exit__($self, type, value, traceback, /)\n--\n\nCalled when the connection is used as a context manager.\n\nIf there was any exception, a rollback takes place; otherwise we\ncommit."},
 	{MlName: "interrupt", MlMeth: methNoargs(sqliteConnectionInterrupt), MlFlags: METH_NOARGS, MlDoc: "interrupt($self, /)\n--\n\nAbort any pending database operation."},
 	{MlName: "iterdump", MlMeth: methFastcallKw(sqliteConnectionIterdump), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "iterdump($self, /, *, filter=None)\n--\n\nReturns iterator to the dump of the database in an SQL text format.\n\n  filter\n    An optional LIKE pattern for database objects to dump"},
 	{MlName: "rollback", MlMeth: methNoargs(sqliteConnectionRollback), MlFlags: METH_NOARGS, MlDoc: "rollback($self, /)\n--\n\nRoll back to the start of any pending transaction.\n\nIf there is no open transaction, this method is a no-op."},
-	{MlName: "set_authorizer", MlMeth: methMethod(sqliteConnectionSetAuthorizer), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_authorizer($self, /, authorizer_callback)\n--\n\nSet authorizer callback.\n\nNote: Passing keyword argument 'authorizer_callback' to\n_sqlite3.Connection.set_authorizer() is deprecated. Parameter\n'authorizer_callback' will become positional-only in Python 3.15.\n"},
-	{MlName: "set_progress_handler", MlMeth: methMethod(sqliteConnectionSetProgressHandler), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_progress_handler($self, /, progress_handler, n)\n--\n\nSet progress handler callback.\n\n  progress_handler\n    A callable that takes no arguments.\n    If the callable returns non-zero, the current query is\n    terminated, and an exception is raised.\n  n\n    The number of SQLite virtual machine instructions that are\n    executed between invocations of 'progress_handler'.\n\nIf 'progress_handler' is None or 'n' is 0, the progress handler is\ndisabled.\n\nNote: Passing keyword argument 'progress_handler' to\n_sqlite3.Connection.set_progress_handler() is deprecated. Parameter\n'progress_handler' will become positional-only in Python 3.15.\n"},
-	{MlName: "set_trace_callback", MlMeth: methMethod(sqliteConnectionSetTraceCallback), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_trace_callback($self, /, trace_callback)\n--\n\nSet a trace callback called for each SQL statement (passed as unicode).\n\nNote: Passing keyword argument 'trace_callback' to\n_sqlite3.Connection.set_trace_callback() is deprecated. Parameter\n'trace_callback' will become positional-only in Python 3.15.\n"},
+	{MlName: "set_authorizer", MlMeth: methMethod(sqliteConnectionSetAuthorizer), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_authorizer($self, authorizer_callback, /)\n--\n\nSet authorizer callback."},
+	{MlName: "set_progress_handler", MlMeth: methMethod(sqliteConnectionSetProgressHandler), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_progress_handler($self, progress_handler, /, n)\n--\n\nSet progress handler callback.\n\n  progress_handler\n    A callable that takes no arguments.\n    If the callable returns non-zero, the current query is\n    terminated, and an exception is raised.\n  n\n    The number of SQLite virtual machine instructions that are\n    executed between invocations of 'progress_handler'.\n\nIf 'progress_handler' is None or 'n' is 0, the progress handler is\ndisabled."},
+	{MlName: "set_trace_callback", MlMeth: methMethod(sqliteConnectionSetTraceCallback), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_trace_callback($self, trace_callback, /)\n--\n\nSet a trace callback called for each SQL statement (passed as unicode)."},
 	{MlName: "setlimit", MlMeth: methFastcall(sqliteConnectionSetlimit), MlFlags: METH_FASTCALL, MlDoc: "setlimit($self, category, limit, /)\n--\n\nSet connection run-time limits.\n\n  category\n    The limit category to be set.\n  limit\n    The new limit. If the new limit is a negative number, the limit\n    is unchanged.\n\nAttempts to increase a limit above its hard upper bound are silently\ntruncated to the hard upper bound. Regardless of whether or not the\nlimit was changed, the prior value of the limit is returned."},
 	{MlName: "getlimit", MlMeth: methO(sqliteConnectionGetlimit), MlFlags: METH_O, MlDoc: "getlimit($self, category, /)\n--\n\nGet connection run-time limits.\n\n  category\n    The limit category to be queried."},
 	{MlName: "serialize", MlMeth: methFastcallKw(sqliteConnectionSerialize), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "serialize($self, /, *, name='main')\n--\n\nSerialize a database into a byte string.\n\n  name\n    Which database to serialize.\n\nFor an ordinary on-disk database file, the serialization is just\na copy of the disk file.  For an in-memory database or a \"temp\"\ndatabase, the serialization is the same sequence of bytes which\nwould be written to disk if that database were backed up to disk."},

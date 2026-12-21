@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/iobase.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/iobase.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/iobase.c.h before each function it parses
 // for: the abstract classes _io._IOBase and _io._RawIOBase (PEP 3116).
 //
@@ -577,8 +577,9 @@ func _io__IOBase_readline_impl(ts *ThreadState, self Value, limit int) Value {
 				n := 0
 				buf := PyBytes_AS_STRING(readahead)
 				if limit >= 0 {
+					remaining := limit - PyByteArray_GET_SIZE(buffer)
 					for {
-						if n >= PyBytes_GET_SIZE(readahead) || n >= limit {
+						if n >= PyBytes_GET_SIZE(readahead) || n >= remaining {
 							break
 						}
 						n++
@@ -884,8 +885,6 @@ func _io__RawIOBase_read_impl(ts *ThreadState, self Value, n int) Value {
 		return PyObject_CallMethodNoArgs(ts, self, _Py_ID.readall.value())
 	}
 
-	/* TODO: allocate a bytes object directly instead and manually construct
-	   a writable memoryview pointing to it. */
 	b = PyByteArray_FromStringAndSize(ts, nil, n)
 	if b.IsNULL() {
 		return NULL
@@ -893,26 +892,27 @@ func _io__RawIOBase_read_impl(ts *ThreadState, self Value, n int) Value {
 
 	res = PyObject_CallMethodObjArgs(ts, self, _Py_ID.readinto.value(), b)
 	if res.IsNULL() || Is(res, Py_None) {
-		return res
+		goto cleanup
 	}
 
-	bytes_filled := PyNumber_AsSsize_t(ts, res, PyExc_ValueError)
-	if bytes_filled == -1 && PyErr_Occurred(ts) != nil {
-		return NULL
+	{
+		bytes_filled := PyNumber_AsSsize_t(ts, res, PyExc_ValueError)
+		res = NULL // Py_CLEAR(res)
+		if bytes_filled == -1 && PyErr_Occurred(ts) != nil {
+			goto cleanup
+		}
+		if bytes_filled < 0 || bytes_filled > n {
+			PyErr_Format(ts, PyExc_ValueError,
+				"readinto returned %zd outside buffer size %zd",
+				bytes_filled, n)
+			goto cleanup
+		}
+		if PyByteArray_Resize(ts, b, bytes_filled) < 0 {
+			goto cleanup
+		}
+		res = PyObject_CallMethodNoArgs(ts, b, PyUnicode_InternFromString(ts, "take_bytes").value())
 	}
-	if bytes_filled < 0 || bytes_filled > n {
-		PyErr_Format(ts, PyExc_ValueError,
-			"readinto returned %zd outside buffer size %zd",
-			bytes_filled, n)
-		return NULL
-	}
-
-	// orochi: C copies bytes_filled bytes from the buffer of the
-	// bytearray even when readinto() made it shorter (reading past its
-	// end); here the bytes past its end are zeros.
-	data := make([]byte, bytes_filled)
-	copy(data, PyByteArray_AsString(b))
-	res = bytesFromSlice(data)
+cleanup:
 	return res
 }
 

@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The semaphore type of _multiprocessing
-// (Modules/_multiprocessing/semaphore.c of CPython 3.14.6, with
+// (Modules/_multiprocessing/semaphore.c of CPython 3.15.3, with
 // Modules/_multiprocessing/clinic/semaphore.c.h).
 //
 // orochi: the platform files provide the semaphore operations. darwin

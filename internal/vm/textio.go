@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/textio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/textio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/textio.c.h before each function it parses
 // for: _io._TextIOBase, _io.IncrementalNewlineDecoder and
 // _io.TextIOWrapper ("An implementation of Text I/O as defined by PEP 3116
@@ -43,12 +43,8 @@
 //   - Where C reads outside a str or bytes object (undefined behavior),
 //     orochi raises IndexError or keeps to the object instead: a cookie
 //     that seek() did not get from tell() can make decoded_chars_used
-//     negative (textiowrapper_get_decoded_chars, _textiowrapper_readline),
-//     and tell()'s first guess, made with the bytes-to-characters ratio of
-//     an earlier chunk (seek() keeps it), can lie past the end of the
-//     snapshot's input, which C asserts it does not
-//     (_io_TextIOWrapper_tell_impl). Where a str subclass's replace()
-//     returns something else, which C goes on to read as a str, write()
+//     negative (textiowrapper_get_decoded_chars, _textiowrapper_readline).
+//     Where a str subclass's replace() returns something else, which C goes on to read as a str, write()
 //     raises TypeError (_io_TextIOWrapper_write_impl).
 
 package vm
@@ -1025,11 +1021,53 @@ func set_newline(ts *ThreadState, self *textio, newline *string) int {
 	return 0
 }
 
+// buffer_access_safe returns self->buffer, or NULL with an exception set:
+// self->buffer can be detached (set to NULL) by any user code that is
+// called. It is checked directly but the errors match CHECK_ATTACHED, since
+// it is called during construction and finalization where self->ok == 0.
+func buffer_access_safe(ts *ThreadState, self *textio) Value {
+	if self.buffer.IsNULL() {
+		if self.ok <= 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"I/O operation on uninitialized object")
+		} else {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"underlying buffer has been detached")
+		}
+		return NULL
+	}
+	return self.buffer
+}
+
+func buffer_getattr(ts *ThreadState, self *textio, attr_name Value) Value {
+	buffer := buffer_access_safe(ts, self)
+	if buffer.IsNULL() {
+		return NULL
+	}
+	return PyObject_GetAttr(ts, buffer, attr_name)
+}
+
+func buffer_callmethod_noargs(ts *ThreadState, self *textio, name Value) Value {
+	buffer := buffer_access_safe(ts, self)
+	if buffer.IsNULL() {
+		return NULL
+	}
+	return PyObject_CallMethodNoArgs(ts, buffer, name)
+}
+
+func buffer_callmethod_onearg(ts *ThreadState, self *textio, name, arg Value) Value {
+	buffer := buffer_access_safe(ts, self)
+	if buffer.IsNULL() {
+		return NULL
+	}
+	return PyObject_CallMethodOneArg(ts, buffer, name, arg)
+}
+
 func _textiowrapper_set_decoder(ts *ThreadState, self *textio, codec_info Value, errors string) int {
 	var res Value
 	var r int
 
-	res = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.readable.value())
+	res = buffer_callmethod_noargs(ts, self, _Py_ID.readable.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -1065,6 +1103,9 @@ func _textiowrapper_set_decoder(ts *ThreadState, self *textio, codec_info Value,
 func _textiowrapper_decode(ts *ThreadState, state *_PyIO_State, decoder, bytes Value, eof int) Value {
 	var chars Value
 
+	if decoder.IsNULL() {
+		return _textio_unsupported(ts, state, "not readable")
+	}
 	if Py_IS_TYPE(decoder, state.PyIncrementalNewlineDecoder_Type) {
 		chars = _PyIncrementalNewlineDecoder_decode(ts, decoder, bytes, eof)
 	} else {
@@ -1084,7 +1125,7 @@ func _textiowrapper_set_encoder(ts *ThreadState, self *textio, codec_info Value,
 	var res Value
 	var r int
 
-	res = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.writable.value())
+	res = buffer_callmethod_noargs(ts, self, _Py_ID.writable.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -1128,8 +1169,7 @@ func _textiowrapper_fix_encoder_state(ts *ThreadState, self *textio) int {
 
 	self.encoding_start_of_stream = true
 
-	cookieObj := PyObject_CallMethodNoArgs(ts,
-		self.buffer, _Py_ID.tell.value())
+	cookieObj := buffer_callmethod_noargs(ts, self, _Py_ID.tell.value())
 	if cookieObj.IsNULL() {
 		return -1
 	}
@@ -1265,7 +1305,10 @@ _io.TextIOWrapper.__init__
 Character and line based layer over a BufferedIOBase object, buffer.
 
 encoding gives the name of the encoding that the stream will be
-decoded or encoded with. It defaults to locale.getencoding().
+decoded or encoded with. It defaults to UTF-8; if UTF-8 Mode is
+disabled, the encoding returned by locale.getencoding() is used
+instead.  See the codecs module for the list of supported
+encodings.
 
 errors determines the strictness of encoding and decoding (see
 help(codecs.Codec) or the documentation for codecs.register) and
@@ -1768,14 +1811,15 @@ _io.TextIOWrapper.detach
 
 func _io_TextIOWrapper_detach_impl(ts *ThreadState, self *textio) Value {
 	var buffer Value
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
 	if _PyFile_Flush(ts, valueOf(self)) < 0 {
 		return NULL
 	}
-	buffer = self.buffer
-	self.buffer = NULL
+	/* _PyFile_Flush could detach before returning; raise an exception. */
+	buffer = buffer_access_safe(ts, self)
+	if buffer.IsNULL() {
+		return NULL
+	}
+	self.buffer = NULL // Py_CLEAR(self->buffer)
 	self.detached = 1
 	return buffer
 }
@@ -1824,7 +1868,7 @@ func _textiowrapper_writeflush(ts *ThreadState, self *textio) int {
 
 	var ret Value
 	for {
-		ret = PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID.write.value(), b)
+		ret = buffer_callmethod_onearg(ts, self, _Py_ID.write.value(), b)
 		if !(ret.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
 			break
 		}
@@ -1958,25 +2002,27 @@ func _io_TextIOWrapper_write_impl(ts *ThreadState, self *textio, text Value) Val
 		}
 	}
 
-	if self.pending_bytes.IsNULL() {
-		self.pending_bytes = b
-	} else if !PyList_CheckExact(self.pending_bytes) {
-		list := PyList_New(2)
-		if list == nil {
-			return NULL
+	if bytes_len > 0 {
+		if self.pending_bytes.IsNULL() {
+			self.pending_bytes = b
+		} else if !PyList_CheckExact(self.pending_bytes) {
+			list := PyList_New(2)
+			if list == nil {
+				return NULL
+			}
+			// Since Python 3.12, allocating GC object won't trigger GC and release
+			// GIL. See https://github.com/python/cpython/issues/97922
+			PyList_SET_ITEM(list, 0, self.pending_bytes)
+			PyList_SET_ITEM(list, 1, b)
+			self.pending_bytes = list.value()
+		} else {
+			if PyList_Append(ts, self.pending_bytes, b) < 0 {
+				return NULL
+			}
 		}
-		// Since Python 3.12, allocating GC object won't trigger GC and release
-		// GIL. See https://github.com/python/cpython/issues/97922
-		PyList_SET_ITEM(list, 0, self.pending_bytes)
-		PyList_SET_ITEM(list, 1, b)
-		self.pending_bytes = list.value()
-	} else {
-		if PyList_Append(ts, self.pending_bytes, b) < 0 {
-			return NULL
-		}
-	}
 
-	self.pending_bytes_count += bytes_len
+		self.pending_bytes_count += bytes_len
+	}
 	if self.pending_bytes_count >= self.chunk_size || needflush ||
 		text_needflush {
 		if _textiowrapper_writeflush(ts, self) < 0 {
@@ -1985,7 +2031,11 @@ func _io_TextIOWrapper_write_impl(ts *ThreadState, self *textio, text Value) Val
 	}
 
 	if needflush {
-		if _PyFile_Flush(ts, self.buffer) < 0 {
+		buffer := buffer_access_safe(ts, self)
+		if buffer.IsNULL() {
+			return NULL
+		}
+		if _PyFile_Flush(ts, buffer) < 0 {
 			return NULL
 		}
 	}
@@ -2119,7 +2169,7 @@ func textiowrapper_read_chunk(ts *ThreadState, self *textio, size_hint int) int 
 	} else {
 		method = _Py_ID.read.value()
 	}
-	input_chunk = PyObject_CallMethodOneArg(ts, self.buffer, method, chunk_size)
+	input_chunk = buffer_callmethod_onearg(ts, self, method, chunk_size)
 	if input_chunk.IsNULL() {
 		return -1
 	}
@@ -2146,8 +2196,9 @@ func textiowrapper_read_chunk(ts *ThreadState, self *textio, size_hint int) int 
 		return -1
 	}
 
-	textiowrapper_set_decoded_chars(self, decoded_chars)
+	/* The old chunk's finalizer can clear the new chunk. */
 	nchars = PyUnicode_GET_LENGTH(asStr(decoded_chars))
+	textiowrapper_set_decoded_chars(self, decoded_chars)
 	if nchars > 0 {
 		self.b2cratio = float64(nbytes) / float64(nchars)
 	} else {
@@ -2218,7 +2269,7 @@ func _io_TextIOWrapper_read_impl(ts *ThreadState, self *textio, n int) Value {
 
 	if n < 0 {
 		/* Read everything */
-		bytes := PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.read.value())
+		bytes := buffer_callmethod_noargs(ts, self, _Py_ID.read.value())
 		var decoded Value
 		if bytes.IsNULL() {
 			return NULL
@@ -2229,15 +2280,8 @@ func _io_TextIOWrapper_read_impl(ts *ThreadState, self *textio, n int) Value {
 			return NULL
 		}
 
-		state := self.state
-		if Py_IS_TYPE(self.decoder, state.PyIncrementalNewlineDecoder_Type) {
-			decoded = _PyIncrementalNewlineDecoder_decode(ts, self.decoder,
-				bytes, 1)
-		} else {
-			decoded = PyObject_CallMethodObjArgs(ts,
-				self.decoder, _Py_ID.decode.value(), bytes, Py_True)
-		}
-		if check_decoded(ts, decoded) < 0 {
+		decoded = _textiowrapper_decode(ts, self.state, self.decoder, bytes, 1)
+		if decoded.IsNULL() {
 			return NULL
 		}
 
@@ -2868,7 +2912,11 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		}
 
 		// _PyObject_CallMethod(self->buffer, &_Py_ID(seek), "ii", 0, 2)
-		res = PyObject_CallMethodObjArgs(ts, self.buffer, _Py_ID.seek.value(),
+		buf := buffer_access_safe(ts, self)
+		if buf.IsNULL() {
+			return NULL
+		}
+		res = PyObject_CallMethodObjArgs(ts, buf, _Py_ID.seek.value(),
 			MakeInt(0), MakeInt(2))
 		if res.IsNULL() {
 			return NULL
@@ -2918,7 +2966,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 	if posobj.IsNULL() {
 		return NULL
 	}
-	res = PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID.seek.value(), posobj)
+	res = buffer_callmethod_onearg(ts, self, _Py_ID.seek.value(), posobj)
 	if res.IsNULL() {
 		return NULL
 	}
@@ -2937,7 +2985,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		/* Just like _read_chunk, feed the decoder and save a snapshot. */
 		// _PyObject_CallMethod(self->buffer, &_Py_ID(read), "i",
 		// cookie.bytes_to_feed)
-		input_chunk := PyObject_CallMethodObjArgs(ts, self.buffer, _Py_ID.read.value(),
+		input_chunk := buffer_callmethod_onearg(ts, self, _Py_ID.read.value(),
 			MakeInt(int64(cookie.bytes_to_feed)))
 		var decoded Value
 
@@ -3008,6 +3056,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	var next_input_bytes string // PyBytes_AS_STRING(next_input)
 	var chars_to_skip, chars_decoded int
 	var skip_bytes, skip_back int
+	var skip_estimate float64
 	var saved_state Value
 	var input, input_end int // orochi: indexes into next_input_bytes
 	var dec_buffer_len int
@@ -3080,7 +3129,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 		goto fail
 	}
 
-	posobj = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.tell.value())
+	posobj = buffer_callmethod_noargs(ts, self, _Py_ID.tell.value())
 	if posobj.IsNULL() {
 		goto fail
 	}
@@ -3122,15 +3171,14 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 
 	/* Fast search for an acceptable start point, close to our
 	   current pos */
-	skip_bytes = int(self.b2cratio * float64(chars_to_skip))
-	skip_back = 1
-	// orochi: C asserts that skip_bytes is at most the size of
-	// next_input; a b2cratio of an earlier chunk (seek() keeps it) can
-	// break that, and C then decodes bytes past next_input. Here the
-	// search starts at the end of next_input instead.
-	if skip_bytes > PyBytes_GET_SIZE(next_input) {
-		skip_bytes = PyBytes_GET_SIZE(next_input)
+	skip_estimate = self.b2cratio * float64(chars_to_skip)
+	if skip_estimate >= 0 &&
+		skip_estimate <= float64(PyBytes_GET_SIZE(next_input)) {
+		skip_bytes = int(skip_estimate)
+	} else {
+		skip_bytes = 0
 	}
+	skip_back = 1
 	input = 0
 	for skip_bytes > 0 {
 		/* Decode up to temptative start point */
@@ -3279,7 +3327,7 @@ func _io_TextIOWrapper_truncate_impl(ts *ThreadState, self *textio, pos Value) V
 		return NULL
 	}
 
-	return PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID.truncate.value(), pos)
+	return buffer_callmethod_onearg(ts, self, _Py_ID.truncate.value(), pos)
 }
 
 func textiowrapper_repr(ts *ThreadState, op Value) Value {
@@ -3362,10 +3410,7 @@ _io.TextIOWrapper.fileno
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_fileno_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.fileno.value())
+	return buffer_callmethod_noargs(ts, self, _Py_ID.fileno.value())
 }
 
 func _io_TextIOWrapper_seekable(ts *ThreadState, self Value) Value {
@@ -3378,10 +3423,7 @@ _io.TextIOWrapper.seekable
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_seekable_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.seekable.value())
+	return buffer_callmethod_noargs(ts, self, _Py_ID.seekable.value())
 }
 
 func _io_TextIOWrapper_readable(ts *ThreadState, self Value) Value {
@@ -3394,10 +3436,7 @@ _io.TextIOWrapper.readable
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_readable_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.readable.value())
+	return buffer_callmethod_noargs(ts, self, _Py_ID.readable.value())
 }
 
 func _io_TextIOWrapper_writable(ts *ThreadState, self Value) Value {
@@ -3410,10 +3449,7 @@ _io.TextIOWrapper.writable
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_writable_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.writable.value())
+	return buffer_callmethod_noargs(ts, self, _Py_ID.writable.value())
 }
 
 func _io_TextIOWrapper_isatty(ts *ThreadState, self Value) Value {
@@ -3426,10 +3462,7 @@ _io.TextIOWrapper.isatty
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_isatty_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.isatty.value())
+	return buffer_callmethod_noargs(ts, self, _Py_ID.isatty.value())
 }
 
 func _io_TextIOWrapper_flush(ts *ThreadState, self Value) Value {
@@ -3452,7 +3485,7 @@ func _io_TextIOWrapper_flush_impl(ts *ThreadState, self *textio) Value {
 	if _textiowrapper_writeflush(ts, self) < 0 {
 		return NULL
 	}
-	return PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.flush.value())
+	return buffer_callmethod_noargs(ts, self, _Py_ID.flush.value())
 }
 
 func _io_TextIOWrapper_close(ts *ThreadState, self Value) Value {
@@ -3489,7 +3522,7 @@ func _io_TextIOWrapper_close_impl(ts *ThreadState, self *textio) Value {
 	} else {
 		var exc Value
 		if self.finalizing {
-			res = PyObject_CallMethodOneArg(ts, self.buffer, _Py_ID._dealloc_warn.value(),
+			res = buffer_callmethod_onearg(ts, self, _Py_ID._dealloc_warn.value(),
 				valueOf(self))
 			if res.IsNULL() {
 				PyErr_Clear(ts)
@@ -3499,7 +3532,7 @@ func _io_TextIOWrapper_close_impl(ts *ThreadState, self *textio) Value {
 			exc = PyErr_GetRaisedException(ts)
 		}
 
-		res = PyObject_CallMethodNoArgs(ts, self.buffer, _Py_ID.close.value())
+		res = buffer_callmethod_noargs(ts, self, _Py_ID.close.value())
 		if !exc.IsNULL() {
 			_PyErr_ChainExceptions1(ts, exc)
 			res = NULL
@@ -3562,10 +3595,7 @@ _io.TextIOWrapper.name
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_name_get_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
-	}
-	return PyObject_GetAttr(ts, self.buffer, _Py_ID.name.value())
+	return buffer_getattr(ts, self, _Py_ID.name.value())
 }
 
 func _io_TextIOWrapper_closed_get(ts *ThreadState, self Value, context any) Value {
@@ -3579,10 +3609,17 @@ _io.TextIOWrapper.closed
 [clinic start generated code]*/
 
 func _io_TextIOWrapper_closed_get_impl(ts *ThreadState, self *textio) Value {
-	if !CHECK_ATTACHED(ts, self) {
-		return NULL
+	/* If partially constructed or deconstructed, return that the underlying
+	   buffer is closed.
+
+	   The code managing the transition is responsible for closing. The closed
+	   attribute is often called in re-initalization, as part of repr in error
+	   cases, and when the I/O stack is garbage collected. */
+	if self.ok <= 0 {
+		return Py_True
 	}
-	return PyObject_GetAttr(ts, self.buffer, _Py_ID.closed.value())
+
+	return buffer_getattr(ts, self, _Py_ID.closed.value())
 }
 
 func _io_TextIOWrapper_newlines_get(ts *ThreadState, self Value, context any) Value {
@@ -3642,6 +3679,12 @@ func _io_TextIOWrapper__CHUNK_SIZE_get_impl(ts *ThreadState, self *textio) Value
 }
 
 func _io_TextIOWrapper__CHUNK_SIZE_set(ts *ThreadState, self, value Value, context any) int {
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_CHUNK_SIZE' of '%.100s' objects cannot be deleted",
+			Py_TYPE(self).TpName)
+		return -1
+	}
 	return _io_TextIOWrapper__CHUNK_SIZE_set_impl(ts, textio_CAST(self), value)
 }
 
@@ -3656,10 +3699,6 @@ func _io_TextIOWrapper__CHUNK_SIZE_set_impl(ts *ThreadState, self *textio, value
 	if !CHECK_ATTACHED_INT(ts, self) {
 		return -1
 	}
-	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
-		return -1
-	}
 	n = PyNumber_AsSsize_t(ts, value, PyExc_ValueError)
 	if n == -1 && PyErr_Occurred(ts) != nil {
 		return -1
@@ -3671,6 +3710,24 @@ func _io_TextIOWrapper__CHUNK_SIZE_set_impl(ts *ThreadState, self *textio, value
 	}
 	self.chunk_size = n
 	return 0
+}
+
+func _io_TextIOWrapper_buffer_get(ts *ThreadState, self Value, context any) Value {
+	return _io_TextIOWrapper_buffer_get_impl(ts, textio_CAST(self))
+}
+
+/*[clinic input]
+@critical_section
+@getter
+_io.TextIOWrapper.buffer
+[clinic start generated code]*/
+
+func _io_TextIOWrapper_buffer_get_impl(ts *ThreadState, self *textio) Value {
+	/* gh-160427: None once detached, matching the former member descriptor. */
+	if self.buffer.IsNULL() {
+		return Py_None
+	}
+	return self.buffer
 }
 
 var incrementalnewlinedecoder_methods = []PyMethodDef{
@@ -3711,7 +3768,6 @@ var textiowrapper_methods = []PyMethodDef{
 // (PyType_FromSpec takes them and makes no members of them).
 var textiowrapper_members = []PyMemberDef{
 	readonlyMember(objectMember[textio]("encoding", func(o *textio) *Value { return &o.encoding }, "")),
-	readonlyMember(objectMember[textio]("buffer", func(o *textio) *Value { return &o.buffer }, "")),
 	readonlyMember(boolMember[textio]("line_buffering", func(o *textio) *bool { return &o.line_buffering }, "")),
 	readonlyMember(boolMember[textio]("write_through", func(o *textio) *bool { return &o.write_through }, "")),
 	boolMember[textio]("_finalizing", func(o *textio) *bool { return &o.finalizing }, ""),
@@ -3723,6 +3779,7 @@ var textiowrapper_getset = []PyGetSetDef{
 	{Name: "newlines", Get: _io_TextIOWrapper_newlines_get},
 	{Name: "errors", Get: _io_TextIOWrapper_errors_get},
 	{Name: "_CHUNK_SIZE", Get: _io_TextIOWrapper__CHUNK_SIZE_get, Set: _io_TextIOWrapper__CHUNK_SIZE_set},
+	{Name: "buffer", Get: _io_TextIOWrapper_buffer_get},
 }
 
 var (
@@ -3872,7 +3929,10 @@ const _io_TextIOWrapper___init____doc__ = "TextIOWrapper(buffer, encoding=None, 
 	"Character and line based layer over a BufferedIOBase object, buffer.\n" +
 	"\n" +
 	"encoding gives the name of the encoding that the stream will be\n" +
-	"decoded or encoded with. It defaults to locale.getencoding().\n" +
+	"decoded or encoded with. It defaults to UTF-8; if UTF-8 Mode is\n" +
+	"disabled, the encoding returned by locale.getencoding() is used\n" +
+	"instead.  See the codecs module for the list of supported\n" +
+	"encodings.\n" +
 	"\n" +
 	"errors determines the strictness of encoding and decoding (see\n" +
 	"help(codecs.Codec) or the documentation for codecs.register) and\n" +
