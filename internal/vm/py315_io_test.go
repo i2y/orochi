@@ -503,7 +503,11 @@ with warnings.catch_warnings(record=True) as w:
 with warnings.catch_warnings():
     warnings.simplefilter('error')
     show('pk big err', lambda: signal.pthread_kill(tid + 2**64, 0))
-show('pk neg', lambda: signal.pthread_kill(-1, 0))
+# POSIX leaves a thread id that was never created undefined: glibc dereferences
+# (pthread_t)-1 and crashes CPython, while darwin documents ESRCH. Test it only
+# where it is defined.
+if sys.platform == 'darwin':
+    show('pk neg', lambda: signal.pthread_kill(-1, 0))
 show('pk float', lambda: signal.pthread_kill(1.5, 0))
 show('pk str', lambda: signal.pthread_kill('a', 0))
 class Idx:
