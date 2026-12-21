@@ -1332,13 +1332,13 @@ func cycle_next(ts *ThreadState, op Value) Value {
 		lz.index = 0
 		lz.it = NULL // Py_CLEAR(lz->it), as the build with the GIL does
 	}
-	if PyList_GET_SIZE(asList(lz.saved)) == 0 {
+	saved := asList(lz.saved).ObItem
+	if index >= len(saved) { // only an empty list has no item for index
 		return NULL
 	}
-	item = PyList_GetItemRef(ts, lz.saved, index)
-	// assert(item)
+	item = saved[index] // PyList_GetItemRef(lz->saved, index)
 	index++
-	if index >= PyList_GET_SIZE(asList(lz.saved)) {
+	if index >= len(saved) {
 		index = 0
 	}
 	lz.index = index // FT_ATOMIC_STORE_SSIZE_RELAXED(lz->index, index)

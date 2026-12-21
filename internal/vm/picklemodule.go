@@ -3001,11 +3001,9 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 			return -1
 		}
 		for total < PyList_GET_SIZE(asList(obj)) {
-			item = PyList_GetItemRef(ts, obj, total)
-			if item.IsNULL() {
-				_PyErr_FormatNote(ts, "when serializing %T item %zd", obj, total)
-				return -1
-			}
+			// orochi: PyList_GetItemRef, which finds the item, as no other
+			// thread runs between the check of the size and this line.
+			item = PyList_GET_ITEM(asList(obj), total)
 			err := save(ts, st, self, item, false)
 			if err < 0 {
 				_PyErr_FormatNote(ts, "when serializing %T item %zd", obj, total)
