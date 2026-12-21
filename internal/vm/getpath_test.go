@@ -222,7 +222,7 @@ print(json.dumps({
 	}
 	baseExe := filepath.Join(base, "bin", "python")
 	wantPath := []any{
-		filepath.Join(base, "lib", "python314.zip"),
+		filepath.Join(base, "lib", "python315.zip"),
 		filepath.Join(base, "lib", "python3.15"),
 		filepath.Join(base, "lib", "python3.15", "lib-dynload"),
 	}

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Python/fileutils.c of CPython 3.14.6 for darwin and linux (with
+// Translates Python/fileutils.c of CPython 3.15.3 for darwin and linux (with
 // the declarations of Include/internal/pycore_fileutils.h and
 // Include/cpython/fileutils.h): the file descriptors (_Py_read, _Py_write,
 // _Py_fstat, _Py_open, _Py_dup, the inheritable and blocking flags,
@@ -1721,6 +1721,22 @@ func _Py_IsValidFD(ts *ThreadState, fd int) int {
 		return 1
 	}
 	return 0
+}
+
+// Call strerror_r(code) if available, or use strerror() otherwise. Decode the
+// result from the locale encoding using surrogateescape error handler.
+//
+// On success, return a Unicode string. On error, set an exception and return
+// NULL.
+//
+// orochi: strerror (strerror_unix.go) is a table lookup that cannot fail, is
+// safe for threads and has no buffer to grow, so the strerror_r() flavors
+// (GNU and XSI, with the ERANGE loop) and the strerror() one with its
+// "strerror() argument out of range" error are not needed.
+func _Py_strerror(ts *ThreadState, code int) Value {
+	errors := cstr("surrogateescape")
+	message := strerror(code)
+	return PyUnicode_DecodeLocale(ts, message, errors)
 }
 
 /* --- Include/internal/pycore_fileutils.h ----------------------------- */

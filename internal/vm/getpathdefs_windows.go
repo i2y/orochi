@@ -1,7 +1,7 @@
 //go:build windows
 
 // The defaults of the path configuration's build constants on Windows
-// (Modules/getpath.c of CPython 3.14.6). They are string variables
+// (Modules/getpath.c of CPython 3.15.3). They are string variables
 // initialized with constants so that a build can set them with
 // -ldflags -X, as CPython's build sets the macros of Modules/getpath.c.
 

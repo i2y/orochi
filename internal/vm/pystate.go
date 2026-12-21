@@ -1,5 +1,5 @@
 // Translates the parts of Include/cpython/pystate.h and Python/pystate.c of
-// CPython 3.14.6 that the runtime reads: the interpreter and the thread state.
+// CPython 3.15.3 that the runtime reads: the interpreter and the thread state.
 
 package vm
 
@@ -892,7 +892,7 @@ func _PyInterpreterState_IDIncref(interp *Interpreter) {
 // orochi: a thread state of interp that drops the last reference while
 // interp is being ended (interp.finalizing, which Py_EndInterpreter sets
 // first) leaves interp to the end under way, as when interp's own
-// Interpreter object is finalized at its end. CPython 3.14.6 starts a
+// Interpreter object is finalized at its end. CPython 3.15.3 starts a
 // second Py_EndInterpreter of interp there, inside the first, which hangs
 // (an interpreter whose last reference is its own, closed or left at the
 // exit); orochi's finalizers run later than CPython's (finalize.go), so

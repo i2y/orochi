@@ -1,4 +1,4 @@
-// Translates Python/import.c of CPython 3.14.6: module definition and import
+// Translates Python/import.c of CPython 3.15.3: module definition and import
 // implementation (sys.modules, the import functions that the runtime calls,
 // modules by index, built-in and frozen modules, the start-up and the
 // finalization of the import system), with the parts of Python/importdl.c
@@ -356,6 +356,23 @@ func import_get_module(ts *ThreadState, name Value) Value {
 	return m
 }
 
+// get_importtime_name returns the name of a module as -X importtime prints
+// it: UTF-8 with the surrogates and the other characters that UTF-8 cannot
+// hold written as backslash escapes, or "?" when that fails.
+func get_importtime_name(ts *ThreadState, name Value) string {
+	exc := PyErr_GetRaisedException(ts)
+	encoded := PyUnicode_AsEncodedString(ts, name, cstr("utf-8"),
+		cstr("backslashreplace"))
+	result := "?"
+	if encoded.IsNULL() {
+		PyErr_Clear(ts)
+	} else {
+		result = PyBytes_AS_STRING(encoded)
+	}
+	PyErr_SetRaisedException(ts, exc)
+	return result
+}
+
 // import_ensure_initialized waits until the module mod, which another
 // thread may be importing, is initialized.
 func import_ensure_initialized(ts *ThreadState, interp *Interpreter, mod, name Value) int {
@@ -395,7 +412,7 @@ done:
 		_IMPORT_TIME_HEADER(interp)
 		import_level := importsOf(interp).findAndLoad.importLevel
 		fmt.Fprintf(sysConfigStderr(interp), "import time: cached    | cached     | %*s\n",
-			import_level*2, PyUnicode_AsUTF8(asStr(name)))
+			import_level*2, get_importtime_name(ts, name))
 	}
 
 	return rc
@@ -2436,7 +2453,7 @@ func import_find_and_load_with_name(ts *ThreadState, abs_name, findAndLoadName, 
 		fmt.Fprintf(sysConfigStderr(interp), "import time: %9d | %10d | %*s%s\n",
 			import_time_us(cum-find_and_load.accumulated),
 			import_time_us(cum),
-			find_and_load.importLevel*2, "", PyUnicode_AsUTF8(asStr(abs_name)))
+			find_and_load.importLevel*2, "", get_importtime_name(ts, abs_name))
 
 		find_and_load.accumulated = accumulated_copy + cum
 	}

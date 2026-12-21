@@ -1,4 +1,4 @@
-// Translates Modules/getpath.c of CPython 3.14.6: the helper functions
+// Translates Modules/getpath.c of CPython 3.15.3: the helper functions
 // and the glue that evaluates the frozen Modules/getpath.py to compute
 // the path configuration. getpath.py itself is internal/frozen/lib's
 // unmodified copy. The build constants are the string variables of
@@ -381,8 +381,12 @@ func getpath_warn(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
+	msg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(msgobj))
+	if !ok {
+		return NULL
+	}
 	if runtime := ts.interp.config.runtime; runtime != nil && runtime.stderr != nil {
-		fmt.Fprintln(cStdioWriter(runtime, runtime.stderr), PyUnicode_AsUTF8(asStr(msgobj)))
+		fmt.Fprintln(cStdioWriter(runtime, runtime.stderr), msg)
 	}
 	return Py_None
 }

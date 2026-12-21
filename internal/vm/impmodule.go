@@ -1,4 +1,4 @@
-// Translates the _imp module of Python/import.c of CPython 3.14.6 (the
+// Translates the _imp module of Python/import.c of CPython 3.15.3 (the
 // part headed "the module"), with its argument parsing of
 // Python/clinic/import.c.h: the low-level import machinery that importlib
 // uses.

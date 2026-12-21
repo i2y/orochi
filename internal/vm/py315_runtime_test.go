@@ -1,6 +1,14 @@
 package vm
 
-import "testing"
+import (
+	"bytes"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
+)
 
 // runtimeShow defines show(), which prints what a call returns or raises,
 // so that the programs below compare results and error messages with
@@ -205,4 +213,160 @@ show('own', create_with, gil='own')
 show('bogus', create_with, gil='bogus')
 show('empty', create_with, gil='')
 `)
+}
+
+// importTimeLines runs src with -X importtime=2 and returns the lines of the
+// standard error that name a module whose name has a lone surrogate, with
+// their timings replaced, so that they compare.
+func importTimeLines(stderr string) string {
+	timings := regexp.MustCompile(`^import time:\s+(\d+|cached)\s+\|\s+(\d+|cached)\s+\|`)
+	var kept []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.Contains(line, "udc") || strings.Contains(line, "?") {
+			kept = append(kept, timings.ReplaceAllString(line, "import time: T | T |"))
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func TestRuntimeImportTimeSurrogateName(t *testing.T) {
+	const src = `
+import sys
+sys.modules['a\udcffb'] = type(sys)('cached')
+__import__('a\udcffb')
+try:
+    __import__('q\udcffz')
+except ImportError as e:
+    print(type(e).__name__)
+`
+	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-X", "importtime=2", "-c", src)
+	cmd.Env = cpytest.Env()
+	var wantErr, wantOut bytes.Buffer
+	cmd.Stderr = &wantErr
+	cmd.Stdout = &wantOut
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("python3: %v\n%s", err, wantErr.String())
+	}
+	var gotOut, gotErr bytes.Buffer
+	status := Py_BytesMain([]string{"orochi", "-P", "-s", "-B", "-X", "importtime=2", "-c", src},
+		strings.NewReader(""), &gotOut, &gotErr)
+	if processExitStatus(status) != 0 {
+		t.Fatalf("exit status %d\n%s", processExitStatus(status), gotErr.String())
+	}
+	want, got := importTimeLines(wantErr.String()), importTimeLines(gotErr.String())
+	if !strings.Contains(want, `a\udcffb`) || !strings.Contains(want, `q\udcffz`) {
+		t.Fatalf("CPython printed other lines:\n%s", want)
+	}
+	if got != want {
+		t.Errorf("-X importtime lines differ:\n got:\n%s\nwant:\n%s", got, want)
+	}
+	if gotOut.String() != wantOut.String() {
+		t.Errorf("stdout %q, want %q", gotOut.String(), wantOut.String())
+	}
+}
+
+func TestRuntimeGetpathWarnSurrogate(t *testing.T) {
+	ts := newTestThreadState(t)
+	// A path made of bytes that are not UTF-8 decodes to lone surrogates
+	// (surrogateescape), which the warning cannot encode.
+	msg := PyUnicode_DecodeUTF8(ts, "\xff", cstr("surrogateescape"))
+	if msg.IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	args := asTuple(PyTuple_Pack(msg))
+	if v := getpath_warn(ts, NULL, args); !v.IsNULL() {
+		t.Fatalf("getpath_warn of a lone surrogate returned %v, want an exception", v)
+	}
+	if !PyErr_ExceptionMatches(ts, PyExc_UnicodeEncodeError) {
+		t.Errorf("getpath_warn raised %s, want UnicodeEncodeError", formatExceptionForPanic(ts))
+	}
+	PyErr_Clear(ts)
+	ok := PyUnicode_FromString("fine")
+	if v := getpath_warn(ts, NULL, asTuple(PyTuple_Pack(ok))); v.IsNULL() {
+		t.Errorf("getpath_warn of an ASCII message raised %s", formatExceptionForPanic(ts))
+	}
+}
+
+func TestRuntimeStrerror(t *testing.T) {
+	ts := newTestThreadState(t)
+	for _, test := range []struct {
+		code int
+		want string
+	}{
+		{2, "No such file or directory"},
+		{13, "Permission denied"},
+	} {
+		v := _Py_strerror(ts, test.code)
+		if v.IsNULL() {
+			t.Fatalf("_Py_strerror(%d) raised %s", test.code, formatExceptionForPanic(ts))
+		}
+		if got := PyUnicode_AsUTF8(asStr(v)); got != test.want {
+			t.Errorf("_Py_strerror(%d) = %q, want %q", test.code, got, test.want)
+		}
+	}
+	// Every code gives a str, as os.strerror does for the codes that
+	// the C library does not know.
+	for _, code := range []int{0, 100000, -1} {
+		if v := _Py_strerror(ts, code); v.IsNULL() || !PyUnicode_Check(v) {
+			t.Errorf("_Py_strerror(%d) did not return a str", code)
+		}
+	}
+	checkSameAsCPython(t, runtimeShow+`
+import os
+for code in (0, 1, 2, 13, 22, 35, 60, 100000, -1):
+    show(code, os.strerror, code)
+`)
+}
+
+func TestRuntimeLockPythonLockAtFinalization(t *testing.T) {
+	ts := newTestThreadState(t)
+	var m PyMutex
+	PyMutex_Lock(nil, &m)
+	// Not finalizing: a timed wait of a lock that others hold times out.
+	if r := _PyMutex_LockTimed(ts, &m, PyTime_t(1000*1000), _PY_LOCK_PYTHONLOCK|_PY_LOCK_DETACH); r != PY_LOCK_FAILURE {
+		t.Fatalf("a timed wait of a held lock gave %d, want PY_LOCK_FAILURE", r)
+	}
+	if PyErr_Occurred(ts) != nil {
+		t.Fatalf("a timeout raised %s", formatExceptionForPanic(ts))
+	}
+	// At the finalization of the interpreter the thread that finalizes it
+	// holds the only thread state that can run, so a wait for a lock that
+	// is held would hang: it raises instead.
+	_PyRuntimeState_SetFinalizing(ts.interp.runtime, ts)
+	defer _PyRuntimeState_SetFinalizing(ts.interp.runtime, nil)
+	if r := _PyMutex_LockTimed(ts, &m, -1, _PY_LOCK_PYTHONLOCK|_PY_LOCK_DETACH); r != PY_LOCK_FAILURE {
+		t.Fatalf("a wait at finalization gave %d, want PY_LOCK_FAILURE", r)
+	}
+	if !PyErr_ExceptionMatches(ts, PyExc_PythonFinalizationError) {
+		t.Fatalf("a wait at finalization raised %s", formatExceptionForPanic(ts))
+	}
+	PyErr_Clear(ts)
+	// Without the flag nothing is raised: the lock times out.
+	if r := _PyMutex_LockTimed(ts, &m, PyTime_t(1000*1000), _PY_LOCK_DETACH); r != PY_LOCK_FAILURE || PyErr_Occurred(ts) != nil {
+		t.Errorf("a timed wait without the flag gave %d", r)
+	}
+	// The lock of a free mutex is taken at once.
+	PyMutex_Unlock(&m)
+	if r := _PyMutex_LockTimed(ts, &m, -1, _PY_LOCK_PYTHONLOCK|_PY_LOCK_DETACH); r != PY_LOCK_ACQUIRED {
+		t.Errorf("the lock of a free mutex gave %d", r)
+	}
+}
+
+func TestRuntimeTaskTransferAtDelete(t *testing.T) {
+	ts := newTestThreadState(t)
+	interp := ts.interp
+	ts2 := PyThreadState_New(interp)
+	PyThreadState_Clear(ts2)
+	// A finalizer that runs while the thread state is cleared, or after,
+	// may register a task with it: PyThreadState_Delete moves the task to
+	// the interpreter's list.
+	node := &asyncioTaskNode{}
+	asyncioLListInsertTail(&ts2.asyncioTasksHead, node)
+	PyThreadState_Delete(ts2)
+	if asyncioLListEmpty(&interp.asyncioTasksHead) || interp.asyncioTasksHead.next != node {
+		t.Errorf("the task registered after PyThreadState_Clear was not moved to the interpreter's list")
+	}
+	if !asyncioLListEmpty(&ts2.asyncioTasksHead) {
+		t.Errorf("the thread state keeps its tasks")
+	}
 }

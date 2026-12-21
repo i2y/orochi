@@ -1,4 +1,4 @@
-// Translates Python/frozen.c of CPython 3.14.6: the tables of the frozen
+// Translates Python/frozen.c of CPython 3.15.3: the tables of the frozen
 // modules and of their aliases.
 //
 // orochi: a frozen module is its source (package internal/frozen, copied

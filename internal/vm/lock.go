@@ -1,4 +1,4 @@
-// Translates Python/lock.c and Python/parking_lot.c of CPython 3.14.6, with
+// Translates Python/lock.c and Python/parking_lot.c of CPython 3.15.3, with
 // Include/cpython/lock.h, Include/internal/pycore_lock.h,
 // Include/internal/pycore_parking_lot.h, Include/internal/pycore_semaphore.h,
 // Include/internal/pycore_llist.h, the _PyOnceFlag of
@@ -52,8 +52,9 @@
 //   - Left out: _PyRWMutex and _PySeqLock (the free-threaded build and the
 //     type cache of that build use them), _PyRawMutex's own waiter list
 //     (_PyRawMutex_LockSlow, _PyRawMutex_UnlockSlow) and fork
-//     (_PyParkingLot_AfterFork); _PyMutex_at_fork_reinit stays for the
-//     _at_fork_reinit methods of _thread's locks.
+//     (_PyParkingLot_AfterFork, _PyRecursiveMutex_at_fork_reinit);
+//     _PyMutex_at_fork_reinit stays for the _at_fork_reinit methods of
+//     _thread's locks.
 
 package vm
 
@@ -178,6 +179,14 @@ const (
 
 	// Handle signals if interrupted while waiting on the lock.
 	_PY_LOCK_HANDLE_SIGNALS _PyLockFlags = 2
+
+	// Fail if interrupted by a signal while waiting on the lock.
+	_PY_FAIL_IF_INTERRUPTED _PyLockFlags = 4
+
+	// Locking & unlocking this lock requires attached thread state.
+	// If locking returns PY_LOCK_FAILURE, a Python exception *may* be raised.
+	// (Intended for use with _PY_LOCK_HANDLE_SIGNALS and _PY_LOCK_DETACH.)
+	_PY_LOCK_PYTHONLOCK _PyLockFlags = 8
 )
 
 // Lock a mutex with additional options. See _PyLockFlags for details.
@@ -438,6 +447,21 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 		if timeout == 0 {
 			return PY_LOCK_FAILURE
 		}
+		if (flags&_PY_LOCK_PYTHONLOCK) != 0 && ts != nil && Py_IsFinalizing(ts) {
+			// At this phase of runtime shutdown, only the finalization thread
+			// can have attached thread state; others hang if they try
+			// attaching. And since operations on this lock requires attached
+			// thread state (_PY_LOCK_PYTHONLOCK), the finalization thread is
+			// running this code, and no other thread can unlock.
+			// Raise rather than hang. (_PY_LOCK_PYTHONLOCK allows raising
+			// exceptons.)
+			//
+			// orochi: ts is nil for a caller without a thread state, which
+			// has no exception to raise.
+			PyErr_SetString(ts, PyExc_PythonFinalizationError,
+				"cannot acquire lock at interpreter finalization")
+			return PY_LOCK_FAILURE
+		}
 
 		newv := v
 		if (v & _Py_HAS_PARKED) == 0 {
@@ -464,6 +488,8 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 			if Py_MakePendingCalls(ts) < 0 {
 				return PY_LOCK_INTR
 			}
+		} else if ret == Py_PARK_INTR && (flags&_PY_FAIL_IF_INTERRUPTED) != 0 {
+			return PY_LOCK_INTR
 		} else if ret == Py_PARK_TIMEOUT {
 			return PY_LOCK_FAILURE
 		}
