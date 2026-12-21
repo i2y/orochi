@@ -75,12 +75,22 @@ type PySetObject struct {
 	smalltable  [PySet_MINSIZE]setentry
 	weakreflist *weakrefList // List of weak references
 
-	// orochi: gcUntracked is set on an exact frozenset that the collector
-	// does not track (_PyObject_GC_UNTRACK of _PyFrozenSet_MaybeUntrack),
-	// and cleared when PySet_Add tracks it again; there are no lists of
-	// tracked objects (see _PyObject_GC_IS_TRACKED).
-	gcUntracked bool
+	// orochi: gcTracking says whether the collector tracks an exact
+	// frozenset; there are no lists of tracked objects (see
+	// _PyObject_GC_IS_TRACKED).
+	gcTracking setTracking
 }
+
+// setTracking is the answer to gc.is_tracked for a set.
+type setTracking uint8
+
+const (
+	setIsTracked   setTracking = iota // every set but the frozensets below
+	setIsUntracked                    // _PyObject_GC_UNTRACK
+	// setMaybeUntracked: _PyFrozenSet_MaybeUntrack left the answer to the
+	// elements, which do not change (frozensetIsTracked).
+	setMaybeUntracked
+)
 
 // PySet_Type is set.
 var PySet_Type TypeObject
@@ -1117,14 +1127,25 @@ func _PyFrozenSet_MaybeUntrack(op Value) {
 		return
 	}
 	// if no elements of a frozenset are tracked by the GC, we untrack the object
+	// orochi: frozensetIsTracked looks at the elements, when it is asked:
+	// what C finds here cannot change before that.
+	asSet(op).gcTracking = setMaybeUntracked
+}
+
+// frozensetIsTracked reports whether the collector tracks the exact
+// frozenset so, with the loop of _PyFrozenSet_MaybeUntrack.
+func frozensetIsTracked(so *PySetObject) bool {
+	if so.gcTracking != setMaybeUntracked {
+		return so.gcTracking == setIsTracked
+	}
 	pos := 0
 	var entry *setentry
-	for set_next(asSet(op), &pos, &entry) {
+	for set_next(so, &pos, &entry) {
 		if _PyObject_GC_MAY_BE_TRACKED(entry.key) {
-			return
+			return true
 		}
 	}
-	asSet(op).gcUntracked = true // _PyObject_GC_UNTRACK(op)
+	return false
 }
 
 // make_new_frozenset is make_new_set for frozenset or a subclass of it;
@@ -2429,8 +2450,12 @@ func PySet_Add(ts *ThreadState, anyset, key Value) int {
 	if PyFrozenSet_Check(anyset) {
 		// Since another key is added to the set, we must track the
 		// frozenset if needed.
-		if PyFrozenSet_CheckExact(anyset) && PyObject_GC_IsTracked(anyset) == 0 && PyObject_GC_IsTracked(key) != 0 {
-			asSet(anyset).gcUntracked = false // _PyObject_GC_TRACK(anyset)
+		if PyFrozenSet_CheckExact(anyset) {
+			if PyObject_GC_IsTracked(anyset) != 0 || PyObject_GC_IsTracked(key) != 0 {
+				asSet(anyset).gcTracking = setIsTracked // _PyObject_GC_TRACK(anyset)
+			} else {
+				asSet(anyset).gcTracking = setIsUntracked
+			}
 		}
 		return set_add_key(ts, asSet(anyset), key)
 	}
