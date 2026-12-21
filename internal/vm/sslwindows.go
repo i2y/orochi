@@ -2,7 +2,7 @@
 
 // The Windows-only functions of _ssl: enum_certificates and enum_crls, a
 // translation of the `#ifdef _MSC_VER` block of Modules/_ssl.c of CPython
-// 3.14.6 (certEncodingType, parseKeyUsage, ssl_collect_certificates,
+// 3.15.3 (certEncodingType, parseKeyUsage, ssl_collect_certificates,
 // _ssl_enum_certificates_impl and _ssl_enum_crls_impl) onto the crypt32 API.
 //
 // orochi: golang.org/x/sys/windows has the certificate store calls that

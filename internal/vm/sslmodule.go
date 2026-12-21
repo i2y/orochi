@@ -1,6 +1,6 @@
 //go:build !orochi_nossl
 
-// Translates Modules/_ssl.c of CPython 3.14.6 on top of Go's crypto/tls.
+// Translates Modules/_ssl.c of CPython 3.15.3 on top of Go's crypto/tls.
 //
 // orochi: the TLS implementation is Go's crypto/tls, not OpenSSL. The
 // Python-visible objects, exceptions, constants and certificate decoding

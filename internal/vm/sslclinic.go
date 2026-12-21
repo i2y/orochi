@@ -2,7 +2,7 @@
 
 // The argument parsing of the Python-visible surface of _ssl: a translation
 // of Modules/clinic/_ssl.c.h and Modules/_ssl/clinic/cert.c.h of CPython
-// 3.14.6, and of the hand-written getters and setters of Modules/_ssl.c and
+// 3.15.3, and of the hand-written getters and setters of Modules/_ssl.c and
 // Modules/_ssl/debughelpers.c that parse their value themselves.
 //
 // Every function here parses its arguments exactly as the generated C does,
@@ -332,8 +332,8 @@ func _ssl__SSLContext_set_psk_server_callback(ts *ThreadState, self Value, args 
 /* --- _SSLContext getters and setters ---------------------------------------- */
 
 // The setters that clinic generates call PyArg_Parse(value, "i", ...) and
-// the like; CPython 3.14.6 passes the NULL value of a deletion through to
-// them, so deleting such an attribute raises PyArg_Parse's TypeError.
+// the like; since 3.15 each starts with a check that raises AttributeError
+// for the NULL value of a deletion (sslCannotDelete).
 
 func _ssl__SSLContext_verify_mode_set(ts *ThreadState, obj, value Value, closure any) int {
 	if value.IsNULL() && sslCannotDelete(ts, obj, "verify_mode") {
