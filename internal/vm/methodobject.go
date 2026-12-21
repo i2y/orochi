@@ -115,7 +115,11 @@ func PyCFunction_NewEx(ml *PyMethodDef, self Value, module Value) Value {
 // the function object.
 func cfunction_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	f := cast[PyCFunctionObject](callable.O)
-	return callMethodDefClass(ts, f.mMl, f.mSelf, f.mClass, callable, args, kwnames)
+	self := f.mSelf
+	if f.mMl.MlFlags&METH_STATIC != 0 { // PyCFunction_GET_SELF
+		self = NULL
+	}
+	return callMethodDefClass(ts, f.mMl, self, f.mClass, callable, args, kwnames)
 }
 
 // callMethodDef calls the function of ml with self and the arguments.

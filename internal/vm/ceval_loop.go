@@ -2445,6 +2445,10 @@ resume:
 					ml := cf.mMl
 					var res Value
 					fast := true
+					self := cf.mSelf // PyCFunction_GET_SELF
+					if ml.MlFlags&METH_STATIC != 0 {
+						self = NULL
+					}
 					switch ml.MlFlags & (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | METH_KEYWORDS | METH_METHOD) {
 					case METH_O:
 						if positional != 1 {
@@ -2454,7 +2458,7 @@ resume:
 						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
 							goto fail
 						}
-						res = ml.MlMeth.(methO)(ts, cf.mSelf, args[0])
+						res = ml.MlMeth.(methO)(ts, self, args[0])
 						_Py_LeaveRecursiveCallTstate(ts)
 					case METH_NOARGS:
 						if positional != 0 {
@@ -2464,13 +2468,13 @@ resume:
 						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
 							goto fail
 						}
-						res = ml.MlMeth.(methNoargs)(ts, cf.mSelf)
+						res = ml.MlMeth.(methNoargs)(ts, self)
 						_Py_LeaveRecursiveCallTstate(ts)
 					case METH_FASTCALL:
 						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
 							goto fail
 						}
-						res = ml.MlMeth.(methFastcall)(ts, cf.mSelf, args)
+						res = ml.MlMeth.(methFastcall)(ts, self, args)
 						_Py_LeaveRecursiveCallTstate(ts)
 					default:
 						fast = false
