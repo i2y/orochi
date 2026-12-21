@@ -449,8 +449,7 @@ func init() {
 func ensure_unicode(ts *ThreadState, obj Value) int {
 	if !PyUnicode_Check(obj) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"must be str, not %.100s",
-			Py_TYPE(obj).TpName)
+			"must be str, not %T", obj)
 		return -1
 	}
 	return 0

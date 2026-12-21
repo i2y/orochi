@@ -1236,3 +1236,26 @@ func TestUnicodeMemoryGuard(t *testing.T) {
 func init() {
 	registerStaticType(&ucSubType)
 }
+
+// TestMustBeStrNamesType checks that a str method names the wrong type of its
+// argument by the fully qualified name where C has %T, and by the plain name
+// elsewhere.
+func TestMustBeStrNamesType(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(f, *a, **k):
+    try:
+        print('ok', repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+Z = type('Z', (), {})
+Z.__module__ = 'm.n'
+Z.__qualname__ = 'A.Z'
+for n in ('partition', 'rpartition', 'split', 'rsplit', 'count', 'find', 'index',
+          'rfind', 'rindex', 'strip', 'lstrip', 'rstrip', 'removeprefix', 'removesuffix',
+          'join', '__contains__', '__add__', 'replace', 'translate', 'startswith', 'endswith'):
+    print(n)
+    for v in (Z(), Z, 1, None, b'b'):
+        show(getattr('abc', n), v)
+`)
+}
