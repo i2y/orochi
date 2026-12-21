@@ -603,3 +603,44 @@ func TestCodeLiveInFirstUseRace(t *testing.T) {
 		}
 	}
 }
+
+// TestCodeTypeAttributes checks the kinds, the docstrings and the errors of the
+// attributes of code.
+func TestCodeTypeAttributes(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(f, *a, **k):
+    try:
+        print('ok', repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+import types
+C = types.CodeType
+print(C.__text_signature__)
+print(repr(C.__doc__))
+print(sorted(C.__dict__))
+
+def f(a, b=1, *c):
+    d = 1
+    def g(): return a, d
+    return g
+c = f.__code__
+meth = C._varname_from_oparg
+print(meth.__text_signature__, repr(meth.__doc__))
+for k in ((0,), (1,), (), (1, 2), ('x',), (-1,), (99,), (2**31,), (2**70,), (1.5,), (True,)):
+    show(c._varname_from_oparg, *k)
+show(c._varname_from_oparg, oparg=1)
+show(c._varname_from_oparg, 1, oparg=1)
+show(c._varname_from_oparg, x=1)
+for n in ('co_code', 'co_varnames', 'co_cellvars', 'co_freevars', '_co_code_adaptive', 'co_consts', 'co_name'):
+    d = C.__dict__[n]
+    print(d, type(d).__name__, d.__doc__, d.__objclass__, d.__qualname__)
+    show(setattr, c, n, 1)
+    show(delattr, c, n)
+    show(lambda: type(d.__get__(c)))
+    show(d.__get__, 3)
+show(lambda: type(c.__sizeof__()))
+show(c.__sizeof__, 1)
+print(c.co_varnames, c.co_cellvars, c.co_freevars)
+`)
+}

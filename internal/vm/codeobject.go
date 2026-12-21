@@ -356,7 +356,7 @@ func init() {
 		TpHash:        code_hash,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT,
-		TpDoc:         "Create a code object.  Not for the faint of heart.",
+		TpDoc:         code_new__doc__,
 		TpRichcompare: code_richcompare,
 		TpNew:         code_new,
 		// offsetof(PyCodeObject, co_weakreflist)
@@ -374,8 +374,6 @@ func init() {
 			readonlyValueMember("co_filename", func(c *PyCodeObject) Value { return c.coFilename.value() }),
 			readonlyValueMember("co_name", func(c *PyCodeObject) Value { return c.coName.value() }),
 			readonlyValueMember("co_qualname", func(c *PyCodeObject) Value { return c.coQualname.value() }),
-			readonlyValueMember("co_code", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
-			readonlyValueMember("_co_code_adaptive", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
 			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return marshal_linetable(c) }),
 			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return marshal_exceptiontable(c) }),
 		},
@@ -1562,15 +1560,38 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 	return r_code_new(ts, con)
 }
 
+const code_new__doc__ = "code(argcount, posonlyargcount, kwonlyargcount, nlocals, stacksize,\n" +
+	"     flags, codestring, constants, names, varnames, filename, name,\n" +
+	"     qualname, firstlineno, linetable, exceptiontable, freevars=(),\n" +
+	"     cellvars=(), /)\n--\n\nCreate a code object.  Not for the faint of heart."
+
+const code__varname_from_oparg__doc__ = "_varname_from_oparg($self, /, oparg)\n--\n\n" +
+	"(internal-only) Return the local variable name for the given oparg.\n\n" +
+	"WARNING: this method is for internal use only and may change or go\naway."
+
+var code__varname_from_oparg_parser = &_PyArg_Parser{keywords: []string{"oparg"}, fname: "_varname_from_oparg"}
+
+// code_sizeof is code.__sizeof__. orochi: there is no co_extra, and the
+// size is that of orochi's instructions.
+func code_sizeof(ts *ThreadState, self Value) Value {
+	return object___sizeof__(ts, self)
+}
+
 // code__varname_from_oparg is code._varname_from_oparg: the internal helper
 // dis uses to resolve a localsplus operand.
-func code__varname_from_oparg(ts *ThreadState, self, arg Value) Value {
+func code__varname_from_oparg(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	co := asCode(self)
-	index := PyLong_AsLong(ts, arg)
+	var argsbuf [1]Value
+	args = _PyArg_UnpackKeywords(ts, args, builtinNargs(args, kwnames), nil, kwnames,
+		code__varname_from_oparg_parser, 1, 1, 0, false, argsbuf[:])
+	if args == nil {
+		return NULL
+	}
+	index := PyLong_AsInt(ts, args[0])
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	if index < 0 || index >= int64(len(co.coLocalsplusnames.ObItem)) {
+	if index < 0 || index >= len(co.coLocalsplusnames.ObItem) {
 		PyErr_SetString(ts, PyExc_IndexError, "tuple index out of range")
 		return NULL
 	}
@@ -1901,16 +1922,25 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 }
 
 func init() {
-	PyCode_Type.TpMembers = append(PyCode_Type.TpMembers,
-		readonlyValueMember("co_varnames", _PyCode_GetVarnames),
-		readonlyValueMember("co_cellvars", _PyCode_GetCellvars),
-		readonlyValueMember("co_freevars", _PyCode_GetFreevars),
-	)
+	// code_getsetlist
+	getset := func(name string, get func(*PyCodeObject) Value) PyGetSetDef {
+		return PyGetSetDef{Name: name, Get: func(ts *ThreadState, self Value, closure any) Value { return get(asCode(self)) }}
+	}
+	PyCode_Type.TpGetset = []PyGetSetDef{
+		getset("_co_code_adaptive", marshal_code_bytes),
+		// The following old names are kept for backward compatibility.
+		getset("co_varnames", _PyCode_GetVarnames),
+		getset("co_cellvars", _PyCode_GetCellvars),
+		getset("co_freevars", _PyCode_GetFreevars),
+		getset("co_code", marshal_code_bytes),
+	}
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
+		PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(code_sizeof), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branches), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methO(code__varname_from_oparg), MlFlags: METH_O},
+		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methFastcallKw(code__varname_from_oparg), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+			MlDoc: code__varname_from_oparg__doc__},
 		PyMethodDef{MlName: "replace", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: code_replace__doc__},
 		PyMethodDef{MlName: "__replace__", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 			MlDoc: "__replace__($self, /, **changes)\n--\n\nThe same as replace()."},
