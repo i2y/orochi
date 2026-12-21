@@ -411,8 +411,8 @@ func TestImpMagicNumber(t *testing.T) {
 	n := PyLong_AsLong(ts, tok)
 	var b [4]byte
 	binary.LittleEndian.PutUint32(b[:], uint32(n))
-	if string(b[:]) != "\x81w\r\n" {
-		t.Errorf("the magic number's bytes are %q, want %q", b[:], "\x81w\r\n")
+	if string(b[:]) != "\x82w\r\n" {
+		t.Errorf("the magic number's bytes are %q, want %q", b[:], "\x82w\r\n")
 	}
 	if PyImport_GetMagicNumber() != n {
 		t.Errorf("PyImport_GetMagicNumber() = %#x, want %#x", PyImport_GetMagicNumber(), n)
