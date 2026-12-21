@@ -285,12 +285,17 @@ func python_sweep_all_frames(ts *ThreadState) {
 // of one thread can race another thread's first use of the same code
 // object, so sync.Once publishes it.
 func (code *PyCodeObject) liveInRegisters() [][]uint64 {
-	code.coLiveInOnce.Do(func() {
-		code.coLiveIn = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
+	l := code.coLiveIn.Load()
+	if l == nil {
+		code.coLiveIn.CompareAndSwap(nil, new(codeLiveIn))
+		l = code.coLiveIn.Load()
+	}
+	l.once.Do(func() {
+		l.regs = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
 			Instrs:   monitoringBaseInstructions(code),
 			Handlers: code.coExceptiontable,
 			NRegs:    code.coStacksize,
 		}, code.coNlocalsplus)
 	})
-	return code.coLiveIn
+	return l.regs
 }

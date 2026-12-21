@@ -118,13 +118,14 @@ type PyCodeObject struct {
 	coCaches []inlineCache
 
 	// orochi: coLiveIn is the per-instruction register liveness of
-	// bytecode.LiveInRegisters, computed once on first use
-	// (frame_liveness.go) because the export conflict scan reads it.
-	// coLiveInOnce makes the lazy computation safe when threads race:
-	// the scan of one thread reads another thread's code objects while
-	// that thread may be computing its own.
-	coLiveIn     [][]uint64
-	coLiveInOnce sync.Once
+	// bytecode.LiveInRegisters (frame_liveness.go), made on first use
+	// because the export conflict scan reads it. It is behind a pointer
+	// that stays nil until then: calls and attribute reads never touch it,
+	// and its fields would take the code object past the 384-byte size
+	// class. Threads race to publish it, and the scan of one thread reads
+	// another thread's code objects while that thread may be making its
+	// own.
+	coLiveIn atomic.Pointer[codeLiveIn]
 
 	// codeStress is the framestress build's state of the code object,
 	// which a normal build has no fields of (framestress_off.go).
@@ -147,6 +148,12 @@ type PyCodeObject struct {
 	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
 	// It is set when the code object is made and does not change.
 	coAOT *AOTFunc
+}
+
+// codeLiveIn is the liveness of a code object, computed once under once.
+type codeLiveIn struct {
+	once sync.Once
+	regs [][]uint64
 }
 
 // PyCode_Type is the type of code objects.

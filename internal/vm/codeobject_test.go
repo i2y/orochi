@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/cpytest"
 )
@@ -551,4 +552,18 @@ for fn in (none0, none1, none2, none3, val1, val2, val3, raises):
     else:
         print(fn.__name__, "ok")
 `)
+}
+
+// TestCodeObjectSizeClass pins the size of PyCodeObject in a normal build to
+// the 384-byte size class of Go's allocator: a field that calls and
+// attribute reads do not use belongs behind a pointer (coLiveIn), not here.
+func TestCodeObjectSizeClass(t *testing.T) {
+	if framestressBuild {
+		t.Skip("the framestress build has more fields")
+	}
+	if n := unsafe.Sizeof(PyCodeObject{}); n > 384 {
+		t.Fatalf("PyCodeObject is %d bytes, want at most 384", n)
+	} else {
+		t.Logf("PyCodeObject is %d bytes", n)
+	}
 }
