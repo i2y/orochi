@@ -681,7 +681,9 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 		c.emitLoadNone(loc, r)
 	}
 	end := c.u.seq.newLabel()
-	if ex := c.codegenUnwindFblockStack(&loc, true, nil, end); ex != nil {
+	// A constant is loaded after the unwinding in C, which keeps no value.
+	_, isConst := x.Value.(*ast.Constant)
+	if ex := c.codegenUnwindFblockStack(&loc, x.Value != nil && !isConst, nil, end); ex != nil {
 		return ex
 	}
 	c.u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)

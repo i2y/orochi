@@ -70,8 +70,9 @@ func (c *compiler) emitExitWithNones(loc location, exitbase int32, async bool, d
 	return nil
 }
 
-// codegenUnwindFblock is codegen_unwind_fblock. preserve_tos is implicit in
-// the register discipline, as described at the top of this file. end labels
+// codegenUnwindFblock is codegen_unwind_fblock. preserve_tos keeps its value
+// in a register, as described at the top of this file, so it only makes the
+// POP_VALUE block that counts toward the limit of nested blocks. end labels
 // the end of the unwinding statement, after its return or jump: the block's
 // POP_BLOCK takes the instructions up to there out of its ranges.
 func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bool, end label) *pyerr.Exception {
@@ -89,8 +90,18 @@ func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bo
 		return nil
 	case fblockFinallyTry:
 		body, _ := fb.datum.([]ast.StmtTy)
+		// The block that holds the value being returned counts against the
+		// limit of nested blocks while the finally body is compiled.
+		if preserve {
+			if ex := c.pushFBlock(*loc, fblockPopValue, noLabel, noLabel, nil); ex != nil {
+				return ex
+			}
+		}
 		if ex := c.codegenStmtSeq(body); ex != nil {
 			return ex
+		}
+		if preserve {
+			c.popFBlock(fblockPopValue, noLabel)
 		}
 		// The finally block should appear to execute after the statement
 		// causing the unwinding, so make the unwinding instruction

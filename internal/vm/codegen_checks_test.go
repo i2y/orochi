@@ -174,8 +174,8 @@ print(events)
 // async blocks, and the stop-iteration block of generators and coroutines.
 //
 // CPython 3.14.6 crashes (label_exception_targets) when with blocks are
-// nested past the limit with more than a pass in the body, and when
-// comprehensions are: TestCodegenNestedBlockLimitWithoutOracle covers those.
+// nested past the limit with an async comprehension in the body, and when
+// comprehensions are nested: TestCodegenNestedBlockLimitWithoutOracle covers those.
 func TestCodegenNestedBlockLimit(t *testing.T) {
 	checkSameAsCPython(t, `def build(kind, n, pre, async_):
     ind = 1
@@ -209,11 +209,12 @@ def limit(kind, pre, async_=False):
     return None
 for kind in ['while', 'for', 'with', 'try', 'handler', 'handleras', 'exceptstar']:
     for pre in ['pass', 'z = [v for v in y]', 'return', 'yield', 'with y: pass']:
-        # CPython 3.14.6 crashes when with blocks past the limit hold more than a pass.
-        if kind == 'with' and pre != 'pass': continue
         print(kind, repr(pre), limit(kind, pre))
 for kind in ['asyncfor', 'asyncwith', 'for', 'while', 'with']:
-    for pre in (['pass'] if kind in ('asyncwith', 'with') else ['pass', 'z = [v async for v in y]', 'await y']):
+    for pre in ['pass', 'z = [v async for v in y]', 'await y']:
+        # CPython 3.14.6 crashes (label_exception_targets) when with blocks past
+        # the limit hold an async comprehension.
+        if kind in ('asyncwith', 'with') and 'async for' in pre: continue
         print('async', kind, repr(pre), limit(kind, pre, True))
 for n in range(1, 40):
     src = 'def f(y):\n' + ''.join(' ' * (i + 1) + 'for i%d in y:\n' % i for i in range(n)) + ' ' * (n + 1) + 'yield 1\n'
@@ -227,6 +228,50 @@ for n in range(1, 40):
     src = ''.join(' ' * (i) + 'for i%d in y:\n' % i for i in range(n)) + ' ' * (n) + 'pass\n'
     try: compile(src, 's', 'exec')
     except SyntaxError as e: print('modulefor limit', n, e.lineno); break
+`)
+}
+
+// TestCodegenNestedBlockLimitFinally checks the limit with try and finally,
+// whose body is compiled once for each way out (the normal one, the
+// exception, return, break and continue). The nesting is kept to a few
+// levels of try, as the compile time grows with every one. The finally body
+// holds the loops that reach the limit, so the blocks that a copy of it
+// holds on top of the enclosing ones decide where the error is.
+func TestCodegenNestedBlockLimitFinally(t *testing.T) {
+	checkSameAsCPython(t, `def build(k, depth, m, kind, has_except):
+    out = ['def f(x, y):']
+    ind = 1
+    for i in range(k):
+        out.append(' ' * ind + 'for a%d in x:' % i); ind += 1
+    for d in range(depth):
+        out.append(' ' * ind + 'try:'); ind += 1
+    body = {'ret': 'return y', 'brk': 'break', 'cont': 'continue', 'exc': 'pass'}[kind]
+    out.append(' ' * ind + body)
+    for d in range(depth):
+        ind -= 1
+        if has_except:
+            out.append(' ' * ind + 'except E:'); out.append(' ' * (ind + 1) + 'pass')
+        out.append(' ' * ind + 'finally:')
+        if d == depth - 1:
+            for j in range(m):
+                out.append(' ' * (ind + 1 + j) + 'for b%d in y:' % j)
+            out.append(' ' * (ind + 1 + m) + 'pass')
+        else:
+            out.append(' ' * (ind + 1) + 'pass')
+    return '\n'.join(out) + '\n'
+for kind in ['ret', 'brk', 'cont', 'exc']:
+    for depth in [1, 2, 3]:
+        for has_except in [False, True]:
+            for k in range(1, 22):
+                row = []
+                for m in range(0, 23):
+                    if kind in ('brk', 'cont') and k == 0: continue
+                    try:
+                        compile(build(k, depth, m, kind, has_except), 's', 'exec')
+                        row.append('.')
+                    except SyntaxError as e:
+                        row.append('E%d' % e.lineno if 'nested blocks' in e.msg else 'other: ' + e.msg)
+                print(kind, depth, has_except, k, ' '.join(row))
 `)
 }
 
