@@ -44,6 +44,66 @@ for st in (1, (1,), (1, 2, 3), ('x', 2), (1, 'x'), (1, 2**70), (1, -1), [1, 2], 
 `)
 }
 
+// TestPy315LockArgumentOrder checks the messages of acquire and of its
+// synonym acquire_lock, whose arguments are all checked before the truth of
+// blocking is taken, and the arguments that a subclass of RLock may take.
+func TestPy315LockArgumentOrder(t *testing.T) {
+	checkSameAsCPython(t, `
+import _thread
+def show(f, *a, **k):
+    try:
+        print(repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
+class BadBool:
+    def __bool__(self):
+        raise ZeroDivisionError('bool')
+class BadIndex:
+    def __index__(self):
+        raise ZeroDivisionError('index')
+lk = _thread.lock()
+rl = _thread.RLock()
+for f in (lk.acquire, lk.acquire_lock, rl.acquire):
+    print(f.__name__)
+    show(f, 1, 2, 3)
+    show(f, 1, 2, timeout=3)
+    show(f, blocking=1, timeout=2, other=3)
+    show(f, BadBool())
+    show(f, BadBool(), blocking=1)
+    show(f, BadBool(), other=1)
+    show(f, BadBool(), 'x')
+    show(f, 1, 'x')
+    show(f, 1, None)
+    show(f, timeout=BadIndex())
+    show(f, timeout=-1.5)
+    show(f, timeout=1e300)
+    show(f, timeout=float('nan'))
+    show(f, 0, 1)
+    show(f, blocking=False, timeout=1)
+    show(f, False, -1)
+    show(f, '', timeout=-1)
+    show(f, 0, 0)
+    if f is not rl.acquire:
+        show(f, True, 0.001)
+        show(f, timeout=0)
+        lk.release()
+    show(f, timeout=1)
+    if f is not rl.acquire:
+        lk.release()
+class Init(_thread.RLock):
+    def __init__(self, *args, **kwargs):
+        print('init', args, kwargs)
+class New(_thread.RLock):
+    pass
+for cls in (Init, New):
+    for args, kwargs in (((), {}), ((1, 2), {}), ((), {'a': 1}), ((1,), {'a': 1})):
+        try:
+            print(type(cls(*args, **kwargs)).__name__)
+        except TypeError as e:
+            print(e)
+`)
+}
+
 // TestPy315QueueSizeof checks SimpleQueue.__sizeof__, which 3.15 adds.
 func TestPy315QueueSizeof(t *testing.T) {
 	checkSameAsCPython(t, `

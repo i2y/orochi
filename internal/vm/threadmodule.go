@@ -694,28 +694,41 @@ type lockobject struct {
 
 func lockobject_CAST(op Value) *lockobject { return cast[lockobject](op.O) }
 
-// lock_acquire_parse_args stands in for the clinic wrapper of
-// lock.acquire and RLock.acquire: it parses blocking and timeout and
-// calls lock_acquire_parse_timeout.
+// lock_acquire_parse_args is the parsing of blocking and timeout that the
+// clinic wrappers of lock.acquire, lock.acquire_lock and RLock.acquire do,
+// with the lock_acquire_parse_timeout of their impls.
 // orochi: C passes blocking and timeoutobj on to the impl; Go passes the
 // converted timeout, the impls differ only in the lock they take.
-func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObject,
-	timeout *PyTime_t) int {
-	// orochi: a call with no argument takes the defaults (blocking=True,
-	// timeout=-1), which lock_acquire_parse_timeout answers with the unset
-	// timeout: the parser has nothing to parse.
-	if len(args.ObItem) == 0 && (kwds == nil || PyDict_GET_SIZE(kwds) == 0) {
-		*timeout = _PyTime_FromSeconds(-1)
-		return 0
-	}
-	kwlist := []string{"blocking", "timeout"}
-	blocking := 1
-	timeout_obj := NULL
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|pO:acquire", kwlist,
-		&blocking, &timeout_obj) {
+func lock_acquire_parse_args(ts *ThreadState, args []Value, kwnames *TupleObject,
+	parser *_PyArg_Parser, timeout *PyTime_t) int {
+	noptargs := len(args)
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [2]Value
+	blocking := true
+	timeoutobj := NULL
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, parser,
+		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
 		return -1
 	}
-	return lock_acquire_parse_timeout(ts, timeout_obj, blocking != 0, timeout)
+	if noptargs == 0 {
+		goto skip_optional_pos
+	}
+	if !args[0].IsNULL() {
+		b := PyObject_IsTrue(ts, args[0])
+		if b < 0 {
+			return -1
+		}
+		blocking = b != 0
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	timeoutobj = args[1]
+skip_optional_pos:
+	return lock_acquire_parse_timeout(ts, timeoutobj, blocking, timeout)
 }
 
 func lock_acquire_parse_timeout(ts *ThreadState, timeout_obj Value, blocking bool,
@@ -756,13 +769,38 @@ func lock_acquire_parse_timeout(ts *ThreadState, timeout_obj Value, blocking boo
 	return 0
 }
 
-func lock_PyThread_acquire_lock(ts *ThreadState, op Value, args *TupleObject, kwds *DictObject) Value {
-	self := lockobject_CAST(op)
+// _thread_lock_acquire_parser is the parser of lock.acquire and RLock.acquire,
+// whose names in the messages are the same.
+var _thread_lock_acquire_parser = _PyArg_Parser{
+	keywords: []string{"blocking", "timeout"},
+	fname:    "acquire",
+}
 
+var _thread_lock_acquire_lock_parser = _PyArg_Parser{
+	keywords: []string{"blocking", "timeout"},
+	fname:    "acquire_lock",
+}
+
+func _thread_lock_acquire(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
 	var timeout PyTime_t
-	if lock_acquire_parse_args(ts, args, kwds, &timeout) < 0 {
+	if lock_acquire_parse_args(ts, args, kwnames, &_thread_lock_acquire_parser, &timeout) < 0 {
 		return NULL
 	}
+	return lock_acquire_impl(ts, op, timeout)
+}
+
+func _thread_lock_acquire_lock(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	var timeout PyTime_t
+	if lock_acquire_parse_args(ts, args, kwnames, &_thread_lock_acquire_lock_parser, &timeout) < 0 {
+		return NULL
+	}
+	return lock_acquire_impl(ts, op, timeout)
+}
+
+// lock_acquire_impl is _thread_lock_acquire_impl after the parsing of the
+// timeout.
+func lock_acquire_impl(ts *ThreadState, op Value, timeout PyTime_t) Value {
+	self := lockobject_CAST(op)
 
 	r := _PyMutex_LockTimed(ts, &self.lock, timeout,
 		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
@@ -812,16 +850,7 @@ func lock_PyThread_release_lock(ts *ThreadState, op Value) Value {
 // lock___enter__ is _thread_lock___enter___impl (3.15): acquire with no
 // argument conversion, as a METH_NOARGS method.
 func lock___enter__(ts *ThreadState, op Value) Value {
-	self := lockobject_CAST(op)
-	r := _PyMutex_LockTimed(ts, &self.lock, _PyTime_FromSeconds(-1),
-		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
-	if r == PY_LOCK_INTR {
-		return NULL
-	}
-	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
-		return NULL
-	}
-	return PyBool_FromLong(r == PY_LOCK_ACQUIRED)
+	return lock_acquire_impl(ts, op, _PyTime_FromSeconds(-1))
 }
 
 // lock___exit__ is _thread_lock___exit___impl (3.15): exactly three
@@ -885,28 +914,26 @@ func lock__at_fork_reinit(ts *ThreadState, op Value) Value {
 }
 
 func lock_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
-	// orochi: the checks of the clinic wrapper of lock.__new__.
-	if !_PyArg_NoPositional(ts, "lock", args) {
-		goto error
-	}
-	if !_PyArg_NoKeywords(ts, "lock", kwargs) {
-		goto error
-	}
+	base_tp := &lock_type
 
-	// orochi: PyType_GetModuleByDef(type, &thread_module) cannot find the
-	// module of a static type: newlockobject takes its state (see the top of
-	// the file).
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoPositional(ts, "lock", args) {
+		return NULL
+	}
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoKeywords(ts, "lock", kwargs) {
+		return NULL
+	}
+	// orochi: lock_new_impl allocates with type->tp_alloc; lock is not a
+	// base type, so newlockobject makes the same object.
 	return newlockobject(ts, thread_state_by_type(type_))
-
-error:
-	return NULL
 }
 
 var lock_methods = []PyMethodDef{
-	{MlName: "acquire_lock", MlMeth: methVarargsKw(lock_PyThread_acquire_lock),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: acquire_lock_doc},
-	{MlName: "acquire", MlMeth: methVarargsKw(lock_PyThread_acquire_lock),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: acquire_doc},
+	{MlName: "acquire_lock", MlMeth: methFastcallKw(_thread_lock_acquire_lock),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: acquire_lock_doc},
+	{MlName: "acquire", MlMeth: methFastcallKw(_thread_lock_acquire),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: acquire_doc},
 	{MlName: "release_lock", MlMeth: methNoargs(lock_PyThread_release_lock),
 		MlFlags: METH_NOARGS, MlDoc: release_lock_doc},
 	{MlName: "release", MlMeth: methNoargs(lock_PyThread_release_lock),
@@ -959,11 +986,11 @@ func rlock_locked_impl(self *rlockobject) bool {
 	return PyMutex_IsLocked(&self.lock.mutex)
 }
 
-func rlock_acquire(ts *ThreadState, op Value, args *TupleObject, kwds *DictObject) Value {
+func rlock_acquire(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
 	self := rlockobject_CAST(op)
 	var timeout PyTime_t
 
-	if lock_acquire_parse_args(ts, args, kwds, &timeout) < 0 {
+	if lock_acquire_parse_args(ts, args, kwnames, &_thread_lock_acquire_parser, &timeout) < 0 {
 		return NULL
 	}
 
@@ -1176,11 +1203,15 @@ const rlock_is_owned_doc = "_is_owned($self, /)\n" +
 	"For internal use by `threading.Condition`."
 
 func rlock_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	// orochi: the checks of the clinic wrapper of RLock.__new__.
-	if !_PyArg_NoPositional(ts, "RLock", args) {
+	base_tp := &rlock_type
+
+	// A subclass with an __init__ of its own takes any arguments.
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoPositional(ts, "RLock", args) {
 		return NULL
 	}
-	if !_PyArg_NoKeywords(ts, "RLock", kwds) {
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoKeywords(ts, "RLock", kwds) {
 		return NULL
 	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
@@ -1223,8 +1254,8 @@ func rlock__at_fork_reinit(ts *ThreadState, op Value) Value {
 }
 
 var rlock_methods = []PyMethodDef{
-	{MlName: "acquire", MlMeth: methVarargsKw(rlock_acquire),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: rlock_acquire_doc},
+	{MlName: "acquire", MlMeth: methFastcallKw(rlock_acquire),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: rlock_acquire_doc},
 	{MlName: "release", MlMeth: methNoargs(rlock_release),
 		MlFlags: METH_NOARGS, MlDoc: rlock_release_doc},
 	{MlName: "locked", MlMeth: methNoargs(rlock_locked),
