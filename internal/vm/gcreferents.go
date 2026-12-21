@@ -385,6 +385,8 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		s.visit(cast[_PyManagedBufferObject](obj.O).master.Obj)
 	case typ == &_PyMemoryIter_Type:
 		visitPointer(s, cast[memoryiterobject](obj.O).itSeq)
+	case typ == &ProfilerType:
+		profiler_traverse(s, obj)
 	case typ == &PyCapsule_Type:
 		// capsule_traverse is already translated in capsule.go.
 		if capsule_traverse(s.ts, obj, s.visitproc, nil) != 0 && s.err == 0 {

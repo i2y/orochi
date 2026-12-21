@@ -552,7 +552,6 @@ These modules of CPython 3.15 are not available:
 - `readline`
 - `tkinter`
 - `tracemalloc` (`_tracemalloc`)
-- `cProfile` (`_lsprof`); `profile` works
 - `_interpchannels`, the channels between interpreters that CPython's tests
   use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
 - `compression.zstd` (`_zstd`)

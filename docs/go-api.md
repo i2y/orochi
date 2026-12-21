@@ -884,7 +884,7 @@ The `Result` of an Execute:
   says that they are not available and to write the code with the standard library (`csv`,
   `statistics`, `math`, `datetime`, `collections`, `json`, `sqlite3`); the exception itself is
   CPython's. Of the standard library, only the modules whose C part orochi does not have are
-  missing: `cProfile`, `ctypes`, `curses`, `readline`, `syslog`, `tkinter` and `turtle`,
+  missing: `ctypes`, `curses`, `readline`, `syslog`, `tkinter` and `turtle`,
   `tracemalloc`, and those of Windows (2026-12-18). `Executor.Modules` lists the modules that
   the code can import, without importing them, for the host to describe to the model: those of
   the standard library that work, the built-in ones, those of `Path` that the sandbox lets the
