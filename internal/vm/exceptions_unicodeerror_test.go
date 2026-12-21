@@ -51,6 +51,14 @@ func checkUnicodeErrorProgram(t *testing.T, src string) {
 		t.Fatalf("CPython: exit status %d\n%s", wantStatus, wantErr)
 	}
 	gotOut, gotErr, gotStatus := ci.run(t, src)
+	if gotStatus == wantStatus && gotOut == wantOut && gotErr == wantErr {
+		return
+	}
+	// While the tree is ported to 3.15, output that matches the 3.15
+	// reference exactly is as good as the 3.14 oracle's.
+	if matches315Reference(t, src, gotOut, gotErr, gotStatus) {
+		return
+	}
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 	}
