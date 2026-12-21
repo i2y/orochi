@@ -5,11 +5,10 @@
 // objects of the compiler's code (_PyCode_FromBytecode).
 //
 // orochi: a code object holds orochi's register bytecode
-// (internal/bytecode), not CPython's, so co_code and co_linetable differ
-// from CPython's; the line and position tables come from the
-// instructions' positions. Its co_code, co_linetable and co_exceptiontable
-// are the bytes of orochi's encoding that marshal writes
-// (marshal_code.go).
+// (internal/bytecode), not CPython's, so co_code differs from CPython's:
+// it is the bytes of orochi's encoding that marshal writes
+// (marshal_code.go). co_linetable and co_exceptiontable are CPython's
+// tables, of orochi's instructions (linetable.go).
 
 package vm
 
@@ -93,6 +92,10 @@ type PyCodeObject struct {
 	// coFirsttraceable is the index of the instruction that a frame of the
 	// code starts at (_co_firsttraceable, bytecode.FirstTraceable).
 	coFirsttraceable uint8
+	// coRawLinetable is whether coLinetable holds, in CPython's format, the
+	// line table that code() or code.replace() was given, which coPositions
+	// alone would not give back (linetable.go).
+	coRawLinetable bool
 
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
@@ -270,7 +273,8 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// here the positions and the exception tables that they encode, which
 	// is the same: their encoding is one-to-one (marshal_code.go), the
 	// positions' relative to co_firstlineno, compared above.
-	eq = boolToInt(slices.Equal(co.positions(), cp.positions()))
+	eq = boolToInt(slices.Equal(co.positions(), cp.positions()) &&
+		(!co.coRawLinetable && !cp.coRawLinetable || code_linetable(co) == code_linetable(cp)))
 	if eq <= 0 {
 		goto unequal
 	}
@@ -326,6 +330,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 		!SCRAMBLE_IN_HASH(co.coNames.value()) ||
 		!SCRAMBLE_IN_HASH(co.coLocalsplusnames.value()) ||
 		!SCRAMBLE_IN_HASH(marshal_linetable(co)) ||
+		co.coRawLinetable && !SCRAMBLE_IN_HASH(PyBytes_FromString(co.coLinetable)) ||
 		!SCRAMBLE_IN_HASH(marshal_exceptiontable(co)) {
 		return -1
 	}
@@ -378,8 +383,8 @@ func init() {
 			readonlyValueMember("co_filename", func(c *PyCodeObject) Value { return c.coFilename.value() }),
 			readonlyValueMember("co_name", func(c *PyCodeObject) Value { return c.coName.value() }),
 			readonlyValueMember("co_qualname", func(c *PyCodeObject) Value { return c.coQualname.value() }),
-			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return marshal_linetable(c) }),
-			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return marshal_exceptiontable(c) }),
+			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return PyBytes_FromString(code_linetable(c)) }),
+			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return code_exceptiontable(c) }),
 		},
 		layout: layoutOfWeak(0, func(c *PyCodeObject) **weakrefList { return &c.coWeakreflist }),
 	}
@@ -1427,10 +1432,9 @@ func validateAndCopyCodeTuple(ts *ThreadState, tup Value) Value {
 	return tupleFromSlice(items).value()
 }
 
-// code_new is types.CodeType's constructor. Its codestring, linetable and
-// exceptiontable arguments are orochi's generic encoding, as co_code and
-// marshal's are; _PyCode_New specializes the decoded instructions when it
-// creates the object.
+// code_new is types.CodeType's constructor. Its codestring argument is
+// orochi's generic encoding, as co_code and marshal's are; _PyCode_New
+// specializes the decoded instructions when it creates the object.
 func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	if kwds != nil && kwds.maUsed != 0 {
 		PyErr_SetString(ts, PyExc_TypeError, "code() takes no keyword arguments")
@@ -1555,14 +1559,7 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 		stacksize:       stacksize,
 		exceptiontable:  args.ObItem[15],
 	}
-	if r_code_validate(ts, con) < 0 {
-		return NULL
-	}
-	if nlocals != PyTuple_GET_SIZE(asTuple(varnames)) {
-		PyErr_SetString(ts, PyExc_ValueError, "code: co_nlocals != len(co_varnames)")
-		return NULL
-	}
-	return r_code_new(ts, con)
+	return codeFromTables(ts, con, nlocals, varnames)
 }
 
 const code_new__doc__ = "code(argcount, posonlyargcount, kwonlyargcount, nlocals, stacksize,\n" +
@@ -1605,66 +1602,6 @@ func code__varname_from_oparg(ts *ThreadState, self Value, args []Value, kwnames
 	return co.coLocalsplusnames.ObItem[index]
 }
 
-// lineiterator is the iterator that code.co_lines() returns. orochi: li_line
-// is the index of the next instruction, not a position in the line table.
-type lineiterator struct {
-	Object
-	li_code *PyCodeObject
-	li_line int
-}
-
-// sourceOffset is _source_offset_converter: a line or column, or None for
-// a negative one.
-func sourceOffset(v int32) Value {
-	if v < 0 {
-		return Py_None
-	}
-	return MakeInt(int64(v))
-}
-
-// lineiter_next returns the (start, end, line) of the next run of
-// instructions on one line, in bytes (two per instruction).
-func lineiter_next(ts *ThreadState, self Value) Value {
-	li := cast[lineiterator](self.O)
-	positions := li.li_code.positions()
-	start := li.li_line
-	if start >= len(positions) {
-		return NULL
-	}
-	end := start + 1
-	for end < len(positions) && positions[end].Line == positions[start].Line {
-		end++
-	}
-	li.li_line = end
-	return tupleFromSlice([]Value{MakeInt(int64(2 * start)), MakeInt(int64(2 * end)), sourceOffset(positions[start].Line)}).value()
-}
-
-// positionsiterator is the iterator that code.co_positions() returns.
-// orochi: pi_offset is the index of the next instruction.
-type positionsiterator struct {
-	Object
-	pi_code   *PyCodeObject
-	pi_offset int
-}
-
-// positionsiter_next returns the (line, end_line, column, end_column) of the
-// next instruction, with None where it has none. orochi: one entry per
-// instruction, which tb_lasti and f_lasti count in units of two, as
-// CPython's code units.
-func positionsiter_next(ts *ThreadState, self Value) Value {
-	pi := cast[positionsiterator](self.O)
-	positions := pi.pi_code.positions()
-	if pi.pi_offset >= len(positions) {
-		return NULL
-	}
-	p := positions[pi.pi_offset]
-	pi.pi_offset++
-	if p.Line < 0 {
-		return tupleFromSlice([]Value{Py_None, Py_None, Py_None, Py_None}).value()
-	}
-	return tupleFromSlice([]Value{sourceOffset(p.Line), sourceOffset(p.EndLine), sourceOffset(p.Col), sourceOffset(p.EndCol)}).value()
-}
-
 // branchesiterator is the iterator that code.co_branches() returns
 // (branchesiterator of Python/instrumentation.c, whose type is named
 // line_iterator too).
@@ -1702,29 +1639,10 @@ func branchesiter_next(ts *ThreadState, self Value) Value {
 	return NULL
 }
 
-var (
-	_PyLineIterator      TypeObject
-	_PyPositionsIterator TypeObject
-	_PyBranchesIterator  TypeObject
-)
+// _PyBranchesIterator is the type of the iterators of co_branches().
+var _PyBranchesIterator TypeObject
 
 func init() {
-	_PyLineIterator = TypeObject{
-		TpName:      "line_iterator",
-		TpBasicsize: 64, // sizeof(lineiterator)
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpIter:      PyObject_SelfIter,
-		TpIternext:  lineiter_next,
-		layout:      layoutOf[lineiterator](0),
-	}
-	_PyPositionsIterator = TypeObject{
-		TpName:      "positions_iterator",
-		TpBasicsize: 80, // sizeof(positionsiterator)
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpIter:      PyObject_SelfIter,
-		TpIternext:  positionsiter_next,
-		layout:      layoutOf[positionsiterator](0),
-	}
 	_PyBranchesIterator = TypeObject{
 		TpName:      "line_iterator",
 		TpBasicsize: 32, // sizeof(branchesiterator)
@@ -1733,21 +1651,7 @@ func init() {
 		TpIternext:  branchesiter_next,
 		layout:      layoutOf[branchesiterator](0),
 	}
-	registerStaticType(&_PyLineIterator)
-	registerStaticType(&_PyPositionsIterator)
 	registerStaticType(&_PyBranchesIterator)
-}
-
-// code_linesiterator is code.co_lines().
-func code_linesiterator(ts *ThreadState, self Value) Value {
-	li := &lineiterator{Object: Object{ObType: &_PyLineIterator}, li_code: asCode(self)}
-	return Value{O: &li.Object}
-}
-
-// code_positionsiterator is code.co_positions().
-func code_positionsiterator(ts *ThreadState, self Value) Value {
-	pi := &positionsiterator{Object: Object{ObType: &_PyPositionsIterator}, pi_code: asCode(self)}
-	return Value{O: &pi.Object}
 }
 
 // code_branchesiterator is code.co_branches().
@@ -1935,17 +1839,16 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		return NULL
 	}
 
-	// orochi: the bytes of co_code, co_linetable and co_exceptiontable are
-	// orochi's encoding (see the top of the file), so the defaults are the
-	// encodings of this code object.
+	// orochi: the bytes of co_code are orochi's encoding (see the top of the
+	// file).
 	if coCode.IsNULL() {
 		coCode = marshal_code_bytes(co)
 	}
 	if coLinetable.IsNULL() {
-		coLinetable = marshal_linetable(co)
+		coLinetable = PyBytes_FromString(code_linetable(co))
 	}
 	if coExceptiontable.IsNULL() {
-		coExceptiontable = marshal_exceptiontable(co)
+		coExceptiontable = code_exceptiontable(co)
 	}
 
 	if PySys_Audit(ts, "code.__new__", coCode, coFilename, coName,
@@ -1997,15 +1900,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		stacksize:       coStacksize,
 		exceptiontable:  coExceptiontable,
 	}
-	if r_code_validate(ts, con) < 0 {
-		return NULL
-	}
-	if coNlocals != PyTuple_GET_SIZE(asTuple(coVarnames)) {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"code: co_nlocals != len(co_varnames)")
-		return NULL
-	}
-	return r_code_new(ts, con)
+	return codeFromTables(ts, con, coNlocals, coVarnames)
 }
 
 func init() {
@@ -2023,8 +1918,8 @@ func init() {
 	}
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
 		PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(code_sizeof), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positionsiterator), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_linesiterator), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branchesiterator), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methFastcallKw(code__varname_from_oparg), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 			MlDoc: code__varname_from_oparg__doc__},

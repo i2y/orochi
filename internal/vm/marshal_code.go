@@ -127,12 +127,14 @@ func marshal_code_bytes(co *PyCodeObject) Value {
 	return PyBytes_FromString(string(buf))
 }
 
-// marshal_linetable returns the co_linetable that marshal writes of co:
+// marshal_linetable returns the linetable that marshal writes of co:
 // the positions of its instructions in orochi's encoding. orochi: the
 // positions of a code object that marshal read may not be decoded yet
 // (PyCodeObject.coLinetable); their encoding is then written again number
 // by number, which gives the bytes that encoding the decoded positions
-// would, without decoding them.
+// would, without decoding them. A line table of another code object's
+// (PyCodeObject.coRawLinetable) is written as the positions it gives, as a
+// file holds a position for each instruction.
 func marshal_linetable(co *PyCodeObject) Value {
 	p := co.coPositions.Load()
 	if p == nil {
@@ -145,9 +147,14 @@ func marshal_linetable(co *PyCodeObject) Value {
 		}
 		return PyBytes_FromString(string(buf))
 	}
-	positions := *p
+	return marshal_positions(*p, co.coFirstlineno)
+}
+
+// marshal_positions returns positions in orochi's encoding, relative to
+// firstlineno.
+func marshal_positions(positions []bytecode.Position, firstlineno int) Value {
 	buf := make([]byte, 0, 4*len(positions))
-	prev := int64(co.coFirstlineno)
+	prev := int64(firstlineno)
 	for _, p := range positions {
 		buf = binary.AppendVarint(buf, int64(p.Line)-prev)
 		buf = binary.AppendVarint(buf, int64(p.EndLine)-int64(p.Line))
@@ -158,12 +165,17 @@ func marshal_linetable(co *PyCodeObject) Value {
 	return PyBytes_FromString(string(buf))
 }
 
-// marshal_exceptiontable returns the co_exceptiontable that marshal
-// writes of co: its exception table in orochi's encoding.
+// marshal_exceptiontable returns the exceptiontable that marshal writes of
+// co: its exception table in orochi's encoding.
 func marshal_exceptiontable(co *PyCodeObject) Value {
-	buf := make([]byte, 0, 4*len(co.coExceptiontable))
+	return marshal_handlers(co.coExceptiontable)
+}
+
+// marshal_handlers returns handlers in orochi's encoding.
+func marshal_handlers(handlers []bytecode.Handler) Value {
+	buf := make([]byte, 0, 4*len(handlers))
 	prevEnd := int64(0)
-	for _, h := range co.coExceptiontable {
+	for _, h := range handlers {
 		lasti := int64(0)
 		if h.Lasti {
 			lasti = 1
