@@ -855,8 +855,7 @@ func init() {
 		// which prevents to create a subclass.
 		// So calling PyType_GetModuleState() in this file is always safe.
 		TpFlags: Py_TPFLAGS_DEFAULT |
-			Py_TPFLAGS_IMMUTABLETYPE |
-			Py_TPFLAGS_HAVE_GC,
+			Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOf[BZ2Compressor](0),
 	}
 
@@ -871,8 +870,7 @@ func init() {
 		TpNew:     _bz2_BZ2Decompressor,
 		TpDoc:     _bz2_BZ2Decompressor__doc__,
 		TpFlags: Py_TPFLAGS_DEFAULT |
-			Py_TPFLAGS_IMMUTABLETYPE |
-			Py_TPFLAGS_HAVE_GC,
+			Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOf[BZ2Decompressor](0),
 	}
 

@@ -823,6 +823,7 @@ func queue_create(ts *ThreadState, queues *_queues, maxsize int, defaults _queue
 	}
 	qid := _queues_add(queues, queue)
 	if qid < 0 {
+		queue.alive = 0
 		_queue_clear(ts, queue)
 	}
 	return qid
@@ -1119,14 +1120,54 @@ func qidarg_converter(ts *ThreadState, arg Value, ptr any) int {
 	return idarg_int64_converter(ts, arg, ptr)
 }
 
+var _interpqueues_create_parser = &_PyArg_Parser{keywords: []string{"maxsize", "unboundop", "fallback"}, fname: "create"}
+
 func queuesmod_create(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"maxsize", "unboundop", "fallback"}
+	// orochi: the parsing of the clinic wrapper of create
+	// (METH_FASTCALL|METH_KEYWORDS), of the arguments that the tuple and
+	// the dict bring. The reads of the entries of the unpacked arguments
+	// are guarded by the count of the passed optional arguments, as in the
+	// clinic wrapper.
 	var maxsize int
 	unboundarg := -1
 	fallbackarg := -1
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "n|ii:create", kwlist,
-		&maxsize, &unboundarg, &fallbackarg) {
+
+	argsbuf := make([]Value, 3)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpqueues_create_parser, 1, 3, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs - 1
+	{
+		iobj := _PyNumber_Index(ts, unpacked[0])
+		ival := -1
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		maxsize = ival
+	}
+	if noptargs != 0 {
+		if !unpacked[1].IsNULL() {
+			unboundarg = PyLong_AsInt(ts, unpacked[1])
+			if unboundarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+			noptargs--
+		}
+		if noptargs != 0 {
+			fallbackarg = PyLong_AsInt(ts, unpacked[2])
+			if fallbackarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+		}
 	}
 	var defaults _queuedefaults
 	if resolve_unboundop(ts, unboundarg, UNBOUND_REPLACE,
@@ -1202,18 +1243,47 @@ const queuesmod_list_all_doc = "list_all($module, /)\n" +
 	"\n" +
 	"Each ID triple consists of (ID, default unbound op, default fallback)."
 
+var _interpqueues_put_parser = &_PyArg_Parser{keywords: []string{"qid", "obj", "unboundop", "fallback"}, fname: "put"}
+
 func queuesmod_put(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid", "obj", "unboundop", "fallback"}
-	var qidarg qidarg_converter_data
+	// orochi: the parsing of the clinic wrapper of put, as in create.
+	var qid int64
 	var obj Value
 	unboundarg := -1
 	fallbackarg := -1
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "O&O|ii:put", kwlist,
-		qidarg_converter, &qidarg, &obj,
-		&unboundarg, &fallbackarg) {
+
+	argsbuf := make([]Value, 4)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpqueues_put_parser, 2, 4, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
 	}
-	qid := qidarg.id
+	noptargs := len(args.ObItem) + nkwargs - 2
+	var qidarg qidarg_converter_data
+	if qidarg_converter(ts, unpacked[0], &qidarg) == 0 {
+		return NULL
+	}
+	qid = qidarg.id
+	obj = unpacked[1]
+	if noptargs != 0 {
+		if !unpacked[2].IsNULL() {
+			unboundarg = PyLong_AsInt(ts, unpacked[2])
+			if unboundarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+			noptargs--
+		}
+		if noptargs != 0 {
+			fallbackarg = PyLong_AsInt(ts, unpacked[3])
+			if fallbackarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+		}
+	}
 	defaults := _queuedefaults{-1, -1}
 	if unboundarg < 0 || fallbackarg < 0 {
 		err := queue_get_defaults(_get_global_queues(ts), qid, &defaults)
@@ -1434,19 +1504,24 @@ const queuesmod__register_heap_types_doc = "_register_heap_types($module, /, que
 	"\n" +
 	"Return the number of items in the queue."
 
+var _interpqueues__register_heap_types_parser = &_PyArg_Parser{keywords: []string{"queuetype", "emptyerror", "fullerror"}, fname: "_register_heap_types"}
+
 func queuesmod__register_heap_types(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"queuetype", "emptyerror", "fullerror"}
-	var queuetype, emptyerror, fullerror Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"OOO:_register_heap_types", kwlist,
-		&queuetype, &emptyerror, &fullerror) {
+	// orochi: the parsing of the clinic wrapper of _register_heap_types,
+	// as in create.
+	argsbuf := make([]Value, 3)
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpqueues__register_heap_types_parser, 3, 3, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
 	}
-	if !PyType_Check(queuetype) {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"expected a type for 'queuetype'")
+	if !PyObject_TypeCheck(unpacked[0], &PyType_Type) {
+		_PyArg_BadArgument(ts, "_register_heap_types", "argument 'queuetype'", PyType_Type.TpName, unpacked[0])
 		return NULL
 	}
+	queuetype := unpacked[0]
+	emptyerror := unpacked[1]
+	fullerror := unpacked[2]
 	if !PyExceptionClass_Check(emptyerror) {
 		PyErr_SetString(ts, PyExc_TypeError,
 			"expected an exception type for 'emptyerror'")

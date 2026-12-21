@@ -770,11 +770,7 @@ func warn_explicit(ts *ThreadState, category, message,
 	}
 
 	/* Normalize message. */
-	rc = PyObject_IsInstance(ts, message, typeValue(PyExc_Warning))
-	if rc == -1 {
-		goto cleanup
-	}
-	if rc == 1 {
+	if PyObject_TypeCheck(message, PyExc_Warning) {
 		text = PyObject_Str(ts, message)
 		if text.IsNULL() {
 			goto cleanup

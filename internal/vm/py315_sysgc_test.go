@@ -166,3 +166,92 @@ except UserWarning:
     print('UNEXPECTED exact match')
 `)
 }
+
+// TestPy315WarningsSourceLine checks how the source line of a warning is
+// found through module_globals in 3.15: the name of __spec__ is preferred
+// to __name__, an ImportError of the loader leaves no source line, a line
+// number out of range leaves none, and the module of the warning is kept.
+func TestPy315WarningsSourceLine(t *testing.T) {
+	checkSameAsCPython(t, `
+import warnings, types, sys
+calls = []
+class Loader:
+    def __init__(self, exc=None, src='a = 1\nb = 2\nc = 3\n'):
+        self.exc = exc
+        self.src = src
+    def get_source(self, name):
+        calls.append(name)
+        if self.exc:
+            raise self.exc
+        return self.src
+def run(label, globs, lineno=2, **kw):
+    del calls[:]
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always')
+        try:
+            warnings.warn_explicit('msg', UserWarning, 'f.py', lineno,
+                                   module_globals=globs, **kw)
+        except BaseException as e:
+            print(label, 'raised', type(e).__name__, e)
+            return
+    for x in w:
+        print(label, repr(x.message), x.module, repr(x.line), x.source, calls)
+run('plain', {'__name__': 'n', '__loader__': Loader()})
+run('spec', {'__name__': '__main__', '__loader__': Loader(),
+             '__spec__': types.SimpleNamespace(name='real')})
+run('specnone', {'__name__': 'n', '__loader__': Loader(),
+                 '__spec__': types.SimpleNamespace(name=None)})
+run('specnoattr', {'__name__': 'n', '__loader__': Loader(), '__spec__': object()})
+run('specnone2', {'__name__': 'n', '__loader__': Loader(), '__spec__': None})
+run('noname', {'__loader__': Loader()})
+run('importerror', {'__name__': 'n', '__loader__': Loader(ImportError('x'))})
+run('valueerror', {'__name__': 'n', '__loader__': Loader(ValueError('x'))})
+run('keyerror', {'__name__': 'n', '__loader__': Loader(KeyError('x'))})
+run('nosource', {'__name__': 'n', '__loader__': Loader(src=None)})
+for ln in (0, -1, 1, 3, 4, 100):
+    run('lineno%d' % ln, {'__name__': 'n', '__loader__': Loader()}, lineno=ln)
+run('noloader', {'__name__': 'n'})
+run('loadernone', {'__name__': 'n', '__loader__': None})
+run('nogetsource', {'__name__': 'n', '__loader__': object()})
+run('module', {'__name__': 'n', '__loader__': Loader()}, module='mm')
+run('registry', {'__name__': 'n', '__loader__': Loader(), '__warningregistry__': {}})
+`)
+}
+
+// TestPy315WarningsCategoryEdges checks the category and message rules of
+// warn in 3.15: a Warning instance's own type wins over the category, and
+// a category that is not a type or a Warning subclass names itself.
+func TestPy315WarningsCategoryEdges(t *testing.T) {
+	checkSameAsCPython(t, `
+import warnings
+class W(Warning):
+    pass
+class Meta(type):
+    def __subclasscheck__(cls, sub):
+        return True
+class Fake(metaclass=Meta):
+    pass
+class Inst:
+    __class__ = W
+def name(o):
+    return o.__name__ if isinstance(o, type) else type(o).__name__ + ':' + str(getattr(o, 'args', o) if not isinstance(o, Inst) else 'inst')
+for msg, cat in [(W('a'), int), (W('a'), 1), (W('a'), None), ('a', W), ('a', Fake), ('a', Inst()),
+                 ('a', 'UserWarning'), ('a', [W]), (Inst(), UserWarning), ('a', type('X', (W,), {}))]:
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always')
+        try:
+            warnings.warn(msg, cat)
+            print(name(msg), name(cat), [x.category.__name__ for x in w])
+        except BaseException as e:
+            print(name(msg), name(cat), type(e).__name__, e)
+try:
+    warnings.warn_explicit('x', Fake, 'f.py', 1)
+except BaseException as e:
+    print(type(e).__name__, e)
+try:
+    warnings.warn('x', skip_file_prefixes='abc')
+except BaseException as e:
+    print(type(e).__name__, e)
+print(warnings.warn.__text_signature__)
+`)
+}

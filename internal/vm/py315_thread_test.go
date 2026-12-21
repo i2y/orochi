@@ -33,7 +33,13 @@ for make in (_thread.allocate_lock, _thread.RLock):
 show(_thread.RLock, 1)
 show(_thread.RLock, a=1)
 show(_thread.lock, 1)
-for st in (1, (1,), (1, 2, 3), ('x', 2), (1, 'x'), (1, 2**70), (1, -1)):
+class T(tuple):
+    pass
+class Idx:
+    def __index__(self):
+        return 3
+for st in (1, (1,), (1, 2, 3), ('x', 2), (1, 'x'), (1, 2**70), (1, -1), [1, 2], [1], [1, 2, 3],
+           'ab', b'ab', bytearray(b'ab'), None, T((1, 2)), (Idx(), Idx()), {1: 2, 3: 4}, range(2), (2**70, 1)):
     show(_thread.RLock()._acquire_restore, st)
 `)
 }
@@ -326,5 +332,181 @@ for make in (_thread.allocate_lock, _thread.RLock):
     with lk:
         print(lk.locked())
     print(lk.locked())
+`)
+}
+
+// TestPy315LockTypeDocs checks the docstrings and text signatures of every
+// attribute of the lock and RLock types.
+func TestPy315LockTypeDocs(t *testing.T) {
+	checkSameAsCPython(t, `
+import _thread
+for tp in (type(_thread.allocate_lock()), _thread.RLock, _thread.LockType):
+    print(tp.__module__, tp.__qualname__, tp.__doc__)
+    for name in sorted(vars(tp)):
+        if name == '__module__':
+            continue
+        v = vars(tp)[name]
+        print(name, type(v).__name__, getattr(v, '__doc__', None), getattr(v, '__text_signature__', None))
+print(_thread.allocate_lock.__doc__)
+print(_thread.RLock.__new__.__doc__, _thread.RLock.__new__.__text_signature__)
+`)
+}
+
+// TestPy315LockContention runs threads that contend for a lock and an RLock
+// through with, acquire with a timeout and a Condition (which uses the
+// RLock's _release_save and _acquire_restore), and checks the counts.
+func TestPy315LockContention(t *testing.T) {
+	checkSameAsCPython(t, `
+import threading, _thread
+lock = _thread.allocate_lock()
+rlock = _thread.RLock()
+cond = threading.Condition(rlock)
+n = [0, 0, 0]
+ready = [0]
+def worker():
+    for i in range(300):
+        with lock:
+            n[0] += 1
+        with rlock:
+            with rlock:
+                n[1] += 1
+        if lock.acquire(timeout=5):
+            n[2] += 1
+            lock.release()
+def waiter():
+    with cond:
+        while not ready[0]:
+            cond.wait(0.01)
+ts = [threading.Thread(target=worker) for _ in range(4)]
+ws = [threading.Thread(target=waiter) for _ in range(2)]
+for t in ts + ws:
+    t.start()
+for t in ts:
+    t.join()
+with cond:
+    ready[0] = 1
+    cond.notify_all()
+for t in ws:
+    t.join()
+print(n, lock.locked(), rlock._is_owned(), rlock._recursion_count())
+`)
+}
+
+// TestPy315InterpretersArguments calls every function of _interpreters and
+// _interpqueues with a matrix of wrong argument lists and keywords, and
+// compares the exceptions: the clinic wrappers of 3.15 name the missing,
+// extra, misplaced and mistyped arguments.
+func TestPy315InterpretersArguments(t *testing.T) {
+	checkSameAsCPython(t, `
+import _interpreters, _interpqueues
+class Idx:
+    def __index__(self):
+        return 77
+argsets = [(), (1,), ('x',), (None,), (1, 2), (1, 2, 3), ('a', 'b'), (1, 'x'), ([],), ({},),
+           (1, {}), (1, ()), (1, 'x', {}), (1, 'x', []), (1, print, (), {}), (1, print, [], {}),
+           (1, print, (), []), (2**70,), (-1,), (Idx(),), (1.5,), (b'x',), (1, 2, 3, 4, 5, 6, 7)]
+kwsets = [{}, {'id': 1}, {'restrict': True}, {'restrict': 'x'}, {'x': 1}, {'shared': {}},
+          {'shared': 1}, {'reqrefs': True}, {'require_ready': True}, {'args': ()}, {'kwargs': {}},
+          {'preserve_exc': True}, {'implieslink': True}, {'exc': None}, {'config': 'legacy'},
+          {'unboxed': True}, {'maxsize': 1}, {'qid': 1}, {'obj': 1}]
+skip = {'_register_heap_types', 'new_config', 'create', 'destroy', 'run_string', 'run_func',
+        'exec', 'call', 'set___main___attrs', 'incref', 'decref', 'release', 'bind', 'put',
+        'get', 'destroy', 'list_all', 'list_interpreters', 'new_config', 'capture_exception'}
+n = 0
+for mod in (_interpreters, _interpqueues):
+    for name in sorted(dir(mod)):
+        f = getattr(mod, name)
+        if type(f).__name__ != 'builtin_function_or_method' or name.startswith('__'):
+            continue
+        if name in ('create', 'destroy', 'list_all', 'new_config', 'capture_exception', 'incref',
+                    'decref', 'bind', 'release', 'put', 'get', 'set___main___attrs', 'exec',
+                    'run_string', 'run_func', 'call', '_register_heap_types'):
+            # these can act on the interpreter: only calls that fail the argument parsing
+            argsets_here = [a for a in argsets if len(a) != 1 or a[0] in ('x', None, [], {}, b'x', 1.5)]
+        else:
+            argsets_here = argsets
+        for a in argsets_here:
+            for k in kwsets:
+                if name == '_register_heap_types' and not k and not a:
+                    continue
+                try:
+                    r = f(*a, **k)
+                    out = 'ok ' + type(r).__name__
+                except BaseException as e:
+                    out = type(e).__name__ + ': ' + str(e)
+                print(mod.__name__, name, len(a), sorted(k), out)
+                n += 1
+print(n)
+`)
+}
+
+// TestPy315FaulthandlerArguments calls the functions of faulthandler with a
+// matrix of argument lists and keywords, and dumps with max_threads values
+// around the thread count, and compares errors and output.
+func TestPy315FaulthandlerArguments(t *testing.T) {
+	checkSameAsCPython(t, `
+import faulthandler, sys, threading, signal, os, tempfile
+class Idx:
+    def __index__(self):
+        return 2
+f = tempfile.TemporaryFile('w+')
+sys.stderr = tempfile.TemporaryFile('w+')
+argsets = [(), (f,), (f, True), (f, False, True), (f, 1, 2, 3), (987,), ('x',), (None,), (f, 'x'),
+           (f, True, True, 5), ([],), (987, f), (signal.SIGUSR1,), (f, 1, 2, 3, 4, 5)]
+kwsets = [{}, {'file': f}, {'all_threads': False}, {'max_threads': 1}, {'max_threads': 0},
+          {'max_threads': -1}, {'max_threads': Idx()}, {'max_threads': 2**70}, {'max_threads': 1.5},
+          {'c_stack': False}, {'repeat': True}, {'exit': False}, {'chain': True}, {'x': 1},
+          {'file': f, 'max_threads': None}, {'timeout': 1e6}, {'signum': 5}]
+names = ['dump_traceback', 'dump_c_stack', 'enable', 'disable', 'is_enabled',
+         'dump_traceback_later', 'cancel_dump_traceback_later', 'register', 'unregister']
+for name in names:
+    fn = getattr(faulthandler, name)
+    for a in argsets:
+        for k in kwsets:
+            if name in ('dump_c_stack',):
+                continue
+            if name == 'register' and len(a) and a[0] in (signal.SIGUSR1,) and not k:
+                pass
+            try:
+                r = fn(*a, **k)
+                out = 'ok ' + type(r).__name__
+            except BaseException as e:
+                out = type(e).__name__ + ': ' + str(e)
+            print(name, len(a), sorted(k), out, file=sys.__stdout__)
+            faulthandler.cancel_dump_traceback_later()
+            faulthandler.disable()
+            for s in (signal.SIGUSR1, signal.SIGUSR2, signal.SIGALRM):
+                faulthandler.unregister(s)
+f.close()
+`)
+}
+
+// TestPy315FaulthandlerMaxThreadsDump checks the output of dump_traceback
+// with max_threads below, at and above the number of threads.
+func TestPy315FaulthandlerMaxThreadsDump(t *testing.T) {
+	checkSameAsCPython(t, `
+import faulthandler, sys, threading, re
+ev = threading.Event()
+def run():
+    ev.wait()
+ts = [threading.Thread(target=run, name='w%d' % i) for i in range(4)]
+for t in ts:
+    t.start()
+def dump(**k):
+    import tempfile
+    with tempfile.TemporaryFile('w+') as f:
+        faulthandler.dump_traceback(f, **k)
+        f.seek(0)
+        text = f.read()
+    lines = [re.sub(r'(0x[0-9a-f]+|line \d+|File ".*", )', '', l) for l in text.splitlines()
+             if l.startswith(('Thread', 'Current thread', '...'))]
+    print(k, len(lines), [l.split(' ')[0] for l in lines], [l for l in lines if l.startswith('...')])
+for mt in (0, 1, 2, 4, 5, 6, 100, -1, -5):
+    dump(max_threads=mt)
+dump(all_threads=False, max_threads=1)
+dump(all_threads=False)
+ev.set()
+for t in ts:
+    t.join()
 `)
 }

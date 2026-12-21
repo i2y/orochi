@@ -80,7 +80,6 @@ package vm
 
 import (
 	"context"
-	"encoding/binary"
 	"math"
 	"runtime"
 	"strings"
@@ -1102,54 +1101,16 @@ func rlock_owner_tstate(ts *ThreadState, owner PyThread_ident_t) *ThreadState {
 }
 
 // rlock_acquire_restore is _thread_RLock__acquire_restore_impl (3.15):
-// a METH_O method whose state argument it parses itself, with the
-// messages of PyArg_Parse(state, "(nK):_acquire_restore") and the
-// deprecation warning of the K conversion for ints out of range.
+// a METH_O method whose state argument it parses itself.
 func rlock_acquire_restore(ts *ThreadState, op Value, state Value) Value {
 	self := rlockobject_CAST(op)
 	var owner PyThread_ident_t
+	var count int
 
-	if !PyTuple_Check(state) {
-		PyErr_Format(ts, PyExc_TypeError,
-			"_acquire_restore() argument must be 2-item tuple, not %T", state)
+	if !PyArg_Parse(ts, state, "(n"+Py_PARSE_THREAD_IDENT_T+"):_acquire_restore",
+		&count, &owner) {
 		return NULL
 	}
-	tup := cast[TupleObject](state.O)
-	if len(tup.ObItem) != 2 {
-		PyErr_Format(ts, PyExc_TypeError,
-			"_acquire_restore() argument must be tuple of length 2, not %zd", len(tup.ObItem))
-		return NULL
-	}
-	// count, the 'n' conversion: the index protocol, then the ssize_t
-	// conversion of the int.
-	count_index := _PyNumber_Index(ts, tup.ObItem[0])
-	if count_index.IsNULL() {
-		return NULL
-	}
-	count := PyLong_AsSsize_t(ts, count_index)
-	if count == -1 && PyErr_Occurred(ts) != nil {
-		return NULL
-	}
-	// owner, the 'K' conversion of 3.15's getargs.
-	owner_v := tup.ObItem[1]
-	if !PyIndex_Check(owner_v) {
-		PyErr_Format(ts, PyExc_TypeError,
-			"_acquire_restore() argument 2 must be int, not %T", owner_v)
-		return NULL
-	}
-	var buf [8]byte
-	n := PyLong_AsNativeBytes(ts, owner_v, buf[:],
-		Py_ASNATIVEBYTES_NATIVE_ENDIAN|Py_ASNATIVEBYTES_ALLOW_INDEX|Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
-	if n < 0 {
-		return NULL
-	}
-	if n > 8 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"integer value out of range", 1) < 0 {
-			return NULL
-		}
-	}
-	owner = binary.NativeEndian.Uint64(buf[:])
 
 	_PyRecursiveMutex_Lock(ts, &self.lock)
 	self.lock.thread.Store(rlock_owner_tstate(ts, owner))

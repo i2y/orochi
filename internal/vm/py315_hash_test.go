@@ -212,3 +212,44 @@ b2.decompress(data)
 print('bz2 post-eof:', repr(b2.unused_data), b2.eof)
 `)
 }
+
+// TestPy315LzmaBz2Attributes checks the attributes of the compressors and
+// decompressors of 3.15: unused_data is a read-only getset (the empty bytes
+// singleton before the end of the stream), and the sizes of the objects
+// follow the layout with a mutex in place of a lock pointer.
+func TestPy315LzmaBz2Attributes(t *testing.T) {
+	checkSameAsCPython(t, `
+import lzma, bz2, sys
+for cls in (lzma.LZMADecompressor, bz2.BZ2Decompressor):
+    d = cls()
+    print(cls.__name__, type(vars(cls)['unused_data']).__name__, vars(cls)['unused_data'].__doc__)
+    print(d.unused_data is b'', d.eof, d.needs_input)
+    for name in ('unused_data', 'eof', 'needs_input'):
+        try:
+            setattr(d, name, b'x')
+        except BaseException as e:
+            print(name, type(e).__name__, e)
+        try:
+            delattr(d, name)
+        except BaseException as e:
+            print(name, type(e).__name__, e)
+    print(sys.getsizeof(d))
+    try:
+        d.decompress(b'')
+    except BaseException as e:
+        print(type(e).__name__, e)
+    print(d.unused_data is b'')
+for cls in (lzma.LZMACompressor, bz2.BZ2Compressor):
+    print(cls.__name__, sys.getsizeof(cls()), cls.__basicsize__)
+for cls in (lzma.LZMADecompressor, bz2.BZ2Decompressor):
+    print(cls.__name__, cls.__basicsize__)
+d = bz2.BZ2Decompressor()
+data = bz2.compress(b'x' * 10) + b'trail'
+print(d.decompress(data, 3), d.eof, d.unused_data, d.needs_input)
+print(d.decompress(b'', 100), d.eof, d.unused_data, d.needs_input)
+try:
+    d.decompress(b'')
+except BaseException as e:
+    print(type(e).__name__, e)
+`)
+}
