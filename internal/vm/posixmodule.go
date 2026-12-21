@@ -6669,6 +6669,13 @@ type ScandirIterator struct {
 	/* POSIX */
 	dirp *posix_DIR
 	fd   int // HAVE_FDOPENDIR
+	// Sharing the iterator between threads is subject to race conditions:
+	// which entries each thread receives is unspecified.  It must not
+	// corrupt the iterator or crash.  Since we don't want close() to be
+	// held up by a blocking directory read, we set the 'closed' flag if
+	// there are reads in progress.
+	read_mutex PyMutex
+	closed     atomic.Bool
 }
 
 // ScandirIterator_CAST is C's ScandirIterator_CAST.
@@ -6683,26 +6690,30 @@ var ScandirIterator_Type TypeObject
 // ScandirIterator_is_closed reports whether the iterator's directory is
 // closed.
 func ScandirIterator_is_closed(iterator *ScandirIterator) bool {
-	return iterator.dirp == nil
+	return iterator.closed.Load()
 }
 
 // ScandirIterator_closedir closes the iterator's directory, if it is
-// open.
+// open, or leaves that to the thread that is reading it.
 func ScandirIterator_closedir(ts *ThreadState, iterator *ScandirIterator) {
-	dirp := iterator.dirp
+	var dirp *posix_DIR
 
-	if dirp == nil {
-		return
+	iterator.closed.Store(true)
+	if PyMutex_LockFast(&iterator.read_mutex) {
+		// no reads in progress, we can close dirp
+		dirp = iterator.dirp
+		iterator.dirp = nil
+		PyMutex_Unlock(&iterator.read_mutex)
 	}
 
-	iterator.dirp = nil
-	_save := PyEval_SaveThread(ts)
-	if iterator.path.is_fd { // HAVE_FDOPENDIR
-		rewinddir(dirp)
+	if dirp != nil {
+		_save := PyEval_SaveThread(ts)
+		if iterator.path.is_fd { // HAVE_FDOPENDIR
+			rewinddir(dirp)
+		}
+		closedir(ts, dirp)
+		PyEval_RestoreThread(_save)
 	}
-	closedir(ts, dirp)
-	PyEval_RestoreThread(_save)
-	return
 }
 
 // ScandirIterator_iternext returns the next DirEntry, or NULL at the end
@@ -6712,24 +6723,21 @@ func ScandirIterator_iternext(ts *ThreadState, op Value) Value {
 	var direntp *posix_dirent
 	var name_len int
 	var is_dot bool
-	var entry Value
+	found := false
+	err := 0
 
+	PyMutex_Lock(ts, &iterator.read_mutex)
 	/* Happens if the iterator is iterated twice, or closed explicitly */
-	if iterator.dirp == nil {
-		return NULL
-	}
-
-	for {
-		ts.errno = 0
+	for iterator.dirp != nil && !iterator.closed.Load() {
 		_save := PyEval_SaveThread(ts)
+		ts.errno = 0
 		direntp = readdir(ts, iterator.dirp)
+		if direntp == nil {
+			err = ts.errno
+		}
 		PyEval_RestoreThread(_save)
 
 		if direntp == nil {
-			/* Error or no more files */
-			if ts.errno != 0 {
-				path_error(ts, &iterator.path)
-			}
 			break
 		}
 
@@ -6738,19 +6746,32 @@ func ScandirIterator_iternext(ts *ThreadState, op Value) Value {
 		is_dot = direntp.d_name[0] == '.' &&
 			(name_len == 1 || (direntp.d_name[1] == '.' && name_len == 2))
 		if !is_dot {
-			module := NULL // PyType_GetModule(Py_TYPE(iterator)): see DirEntry_get_lstat
-			entry = DirEntry_from_posix_info(ts, module,
-				&iterator.path, direntp.d_name,
-				direntp.d_ino,
-				direntp.d_type, // HAVE_DIRENT_D_TYPE
-			)
-			if entry.IsNULL() {
-				break
-			}
-			return entry
+			// orochi: direntp is a copy already, so there is no namebuf.
+			found = true
+			break
 		}
 
 		/* Loop till we get a non-dot directory or finish iterating */
+	}
+	PyMutex_Unlock(&iterator.read_mutex)
+
+	if found && ScandirIterator_is_closed(iterator) {
+		ScandirIterator_closedir(ts, iterator) // deferred close
+	}
+
+	if found {
+		module := NULL // PyType_GetModule(Py_TYPE(iterator)): see DirEntry_get_lstat
+		entry := DirEntry_from_posix_info(ts, module,
+			&iterator.path, direntp.d_name,
+			direntp.d_ino,
+			direntp.d_type, // HAVE_DIRENT_D_TYPE
+		)
+		if !entry.IsNULL() {
+			return entry
+		}
+	} else if err != 0 {
+		ts.errno = err
+		path_error(ts, &iterator.path)
 	}
 
 	/* Error or no more files */
@@ -6824,6 +6845,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	ScandirIteratorType := get_posix_state(ts, module).ScandirIteratorType
 	iterator = &ScandirIterator{Object: Object{ObType: asType(ScandirIteratorType)}} // PyObject_New(ScandirIterator, ScandirIteratorType)
 
+	iterator.closed.Store(true)
 	iterator.dirp = nil
 
 	/* Move the ownership to iterator->path */
@@ -6868,6 +6890,8 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	// orochi: see ScandirIterator_cleanup.
 	runtime.AddCleanup(iterator, ScandirIterator_cleanup,
 		scandir_cleanup{dirp: iterator.dirp, rewind: iterator.path.is_fd})
+
+	iterator.closed.Store(false)
 
 	return valueOf(iterator)
 

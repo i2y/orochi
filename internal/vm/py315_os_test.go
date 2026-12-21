@@ -544,3 +544,49 @@ print(repr(mmap.mmap.__doc__))
 print(mmap.mmap.__basicsize__, mmap.mmap.__weakrefoffset__, mmap.mmap.__itemsize__)
 `)
 }
+
+// An iterator of os.scandir is shared by threads: each entry goes to one of them, and close() in one thread while another reads ends the iteration there (read_mutex and closed of ScandirIterator).
+func TestPy315ScandirThreads(t *testing.T) {
+	checkSameAsCPython(t, `import os, sys, tempfile, threading
+interval = sys.getswitchinterval()
+sys.setswitchinterval(1e-6)
+try:
+    with tempfile.TemporaryDirectory() as d:
+        names = {f'file-{i:04}' for i in range(600)}
+        for name in names:
+            os.close(os.open(os.path.join(d, name), os.O_CREAT | os.O_WRONLY))
+        dirfd = os.open(d, os.O_RDONLY)
+        for arg in (d, os.fsencode(d), dirfd):
+            for close_after in (None, 0, 5, 100):
+                bad = []
+                for repeat in range(8):
+                    it = os.scandir(arg)
+                    got = [[] for _ in range(6)]
+                    start = threading.Barrier(6)
+                    def read(mine):
+                        start.wait()
+                        try:
+                            for entry in it:
+                                mine.append(os.fsdecode(entry.name))
+                                if len(mine) == close_after:
+                                    it.close()
+                        except BaseException as e:
+                            bad.append((type(e).__name__, str(e)))
+                    threads = [threading.Thread(target=read, args=(g,)) for g in got]
+                    for th in threads: th.start()
+                    if close_after == 0:
+                        it.close()
+                    for th in threads: th.join()
+                    seen = [n for g in got for n in g]
+                    if len(seen) != len(set(seen)) or not set(seen) <= names:
+                        bad.append('names')
+                    if close_after is None and set(seen) != names:
+                        bad.append('missing')
+                    bad.extend(list(it))
+                    it.close()
+                print(type(arg).__name__, close_after, bad[:3])
+        os.close(dirfd)
+finally:
+    sys.setswitchinterval(interval)
+`)
+}
