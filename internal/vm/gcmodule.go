@@ -736,6 +736,8 @@ func _PyObject_IS_GC(obj Value) bool {
 // tracked (maybe_tracked in tupleobject.c: its type has
 // Py_TPFLAGS_HAVE_GC), and the empty tuple, the untracked singleton. A
 // tuple of NULL items, being made, is tracked, as PyTuple_New makes it.
+// An exact frozenset is untracked while its gcUntracked is set
+// (_PyFrozenSet_MaybeUntrack).
 func _PyObject_GC_IS_TRACKED(obj Value) bool {
 	if PyTuple_CheckExact(obj) {
 		for _, item := range asTuple(obj).ObItem {
@@ -744,6 +746,21 @@ func _PyObject_GC_IS_TRACKED(obj Value) bool {
 			}
 		}
 		return false
+	}
+	if PyFrozenSet_CheckExact(obj) {
+		return !asSet(obj).gcUntracked
+	}
+	return true
+}
+
+// _PyObject_GC_MAY_BE_TRACKED reports whether obj may be tracked by the
+// collector: an object of the collector that is not an untracked tuple.
+func _PyObject_GC_MAY_BE_TRACKED(obj Value) bool {
+	if !_PyObject_IS_GC(obj) {
+		return false
+	}
+	if PyTuple_CheckExact(obj) {
+		return _PyObject_GC_IS_TRACKED(obj)
 	}
 	return true
 }

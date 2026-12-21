@@ -68,3 +68,44 @@ for v in [None, 1]:
     c.close()
 `)
 }
+
+// TestPy315FrozensetGCTracking checks gh-140232: an exact frozenset whose
+// elements may not be tracked is untracked when frozenset() or
+// PyFrozenSet_New makes it, and the other ways of making one keep it
+// tracked.
+func TestPy315FrozensetGCTracking(t *testing.T) {
+	checkSameAsCPython315(t, `
+import gc, pickle, marshal
+class C:
+    pass
+class F(frozenset):
+    pass
+cases = [
+    ('empty', frozenset()),
+    ('ints', frozenset([1, 2])),
+    ('mixed atoms', frozenset(['a', b'b', 1.5, None, True, 2j])),
+    ('object', frozenset([object()])),
+    ('instance', frozenset([C()])),
+    ('tuple of ints', frozenset([(1, 2)])),
+    ('tuple of instance', frozenset([(1, C())])),
+    ('nested', frozenset([frozenset([1])])),
+    ('subclass', F([1, 2])),
+    ('from set', frozenset({1, 2})),
+    ('from frozenset', frozenset(frozenset([1]))),
+    ('union', frozenset([1]) | frozenset([2])),
+    ('copy', frozenset([1]).copy()),
+    ('union method', frozenset([1]).union([2])),
+    ('pickle', pickle.loads(pickle.dumps(frozenset([1, 2])))),
+    ('marshal', marshal.loads(marshal.dumps(frozenset([1, 2])))),
+]
+# Not compared: a frozenset of tuples that marshal reads, which CPython
+# tracks again in PySet_Add because PyTuple_New made the tuples tracked
+# until a collection; orochi's tuples are untracked from their items.
+for name, fs in cases:
+    print(name, gc.is_tracked(fs))
+def f(x):
+    return x in {1, 2, 3}
+consts = [c for c in f.__code__.co_consts if isinstance(c, frozenset)]
+print('const', [gc.is_tracked(c) for c in consts])
+`)
+}

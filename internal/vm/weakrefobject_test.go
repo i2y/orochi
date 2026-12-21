@@ -76,7 +76,14 @@ func runWeakrefTest(t *testing.T, src string) (got string) {
 // with orochi.
 func weakrefTestCPython(t *testing.T, src string) string {
 	t.Helper()
-	got := runCPython(t, "import _weakref, gc, sys\nout = []\n"+src+"\nprint('\\n'.join(map(str, out)))\n")
+	return weakrefTestReference(t, src, runCPython)
+}
+
+// weakrefTestReference runs src as weakrefTestCPython does, with the
+// CPython that run starts.
+func weakrefTestReference(t *testing.T, src string, run func(testing.TB, string) string) string {
+	t.Helper()
+	got := run(t, "import _weakref, gc, sys\nout = []\n"+src+"\nprint('\\n'.join(map(str, out)))\n")
 	return weakrefTestAddr.ReplaceAllString(strings.TrimSuffix(got, "\n"), "0xADDR")
 }
 
@@ -88,6 +95,9 @@ type weakrefTestCase struct {
 	// CPython's: the test then fails when the outputs come to match, so
 	// that the difference is removed.
 	difference string
+	// py315 compares with CPython 3.15, for a case whose output 3.15
+	// changed.
+	py315 bool
 }
 
 // checkWeakrefTests runs each case with orochi and with CPython and fails
@@ -96,7 +106,12 @@ func checkWeakrefTests(t *testing.T, cases []weakrefTestCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			want := weakrefTestCPython(t, c.src)
+			var want string
+			if c.py315 {
+				want = weakrefTestReference(t, c.src, runCPython315)
+			} else {
+				want = weakrefTestCPython(t, c.src)
+			}
 			got := runWeakrefTest(t, c.src)
 			if c.difference != "" {
 				if got == want {

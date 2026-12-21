@@ -105,7 +105,9 @@ cases = [1, 1.5, 1j, 'a', b'b', None, True, Ellipsis, (), (one, two), (one, a, n
 out.append([gc.is_tracked(x) for x in cases])
 out.append([gc.is_tracked(tuple(x for x in y)) for y in ([], [1], [[]], [C()], [1, 'a'])])
 out.append([gc.is_tracked(tuple(y)) for y in ([], [1], [[]], [C()], [1, 'a'])])
-`},
+`,
+		// 3.15 untracks a frozenset of untracked elements (gh-140232).
+		py315: true},
 	// test_get_referents of Lib/test/test_gc.py.
 	{name: "get_referents", src: `
 alist = [1, 3, 5]

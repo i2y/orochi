@@ -74,6 +74,12 @@ type PySetObject struct {
 	// entries (set_table_resize clears it), so that it keeps no keys alive.
 	smalltable  [PySet_MINSIZE]setentry
 	weakreflist *weakrefList // List of weak references
+
+	// orochi: gcUntracked is set on an exact frozenset that the collector
+	// does not track (_PyObject_GC_UNTRACK of _PyFrozenSet_MaybeUntrack),
+	// and cleared when PySet_Add tracks it again; there are no lists of
+	// tracked objects (see _PyObject_GC_IS_TRACKED).
+	gcUntracked bool
 }
 
 // PySet_Type is set.
@@ -1103,6 +1109,24 @@ func make_new_set_basetype(ts *ThreadState, t *TypeObject, iterable Value) Value
 	return make_new_set(ts, t, iterable)
 }
 
+// _PyFrozenSet_MaybeUntrack untracks op from the collector when none of
+// its elements may be tracked (gh-140232).
+func _PyFrozenSet_MaybeUntrack(op Value) {
+	// subclasses of a frozenset can generate reference cycles, so do not untrack
+	if !PyFrozenSet_CheckExact(op) {
+		return
+	}
+	// if no elements of a frozenset are tracked by the GC, we untrack the object
+	pos := 0
+	var entry *setentry
+	for set_next(asSet(op), &pos, &entry) {
+		if _PyObject_GC_MAY_BE_TRACKED(entry.key) {
+			return
+		}
+	}
+	asSet(op).gcUntracked = true // _PyObject_GC_UNTRACK(op)
+}
+
 // make_new_frozenset is make_new_set for frozenset or a subclass of it;
 // frozenset(f) of an exact frozenset f is f.
 func make_new_frozenset(ts *ThreadState, t *TypeObject, iterable Value) Value {
@@ -1114,7 +1138,11 @@ func make_new_frozenset(ts *ThreadState, t *TypeObject, iterable Value) Value {
 		// frozenset(f) is idempotent
 		return iterable
 	}
-	return make_new_set(ts, t, iterable)
+	obj := make_new_set(ts, t, iterable)
+	if !obj.IsNULL() {
+		_PyFrozenSet_MaybeUntrack(obj)
+	}
+	return obj
 }
 
 // frozenset_new is frozenset.__new__.
@@ -2333,7 +2361,11 @@ func PySet_New(ts *ThreadState, iterable Value) Value {
 // PyFrozenSet_New returns a new frozenset of the elements of iterable
 // (none when it is NULL).
 func PyFrozenSet_New(ts *ThreadState, iterable Value) Value {
-	return make_new_set(ts, &PyFrozenSet_Type, iterable)
+	result := make_new_set(ts, &PyFrozenSet_Type, iterable)
+	if !result.IsNULL() {
+		_PyFrozenSet_MaybeUntrack(result)
+	}
+	return result
 }
 
 // PySet_Size returns len(anyset), or -1 with SystemError when anyset is not
@@ -2395,6 +2427,13 @@ func PySet_Add(ts *ThreadState, anyset, key Value) int {
 		return -1
 	}
 
+	if PyFrozenSet_Check(anyset) {
+		// Since another key is added to the set, we must track the
+		// frozenset if needed.
+		if PyFrozenSet_CheckExact(anyset) && PyObject_GC_IsTracked(anyset) == 0 && PyObject_GC_IsTracked(key) != 0 {
+			asSet(anyset).gcUntracked = false // _PyObject_GC_TRACK(anyset)
+		}
+	}
 	return set_add_key(ts, asSet(anyset), key)
 }
 
