@@ -547,3 +547,23 @@ for enc in ('iso2022_jp', 'hz', 'cp932', 'big5hkscs'):
 print('\n'.join(out))
 `)
 }
+
+// TestCJKSetstateArgumentErrors checks the argument errors of setstate of
+// the incremental encoders and decoders, which are clinic's
+// (_PyArg_BadArgument) for an argument of the wrong type, and those of
+// PyArg_ParseTuple for a tuple of the wrong shape.
+func TestCJKSetstateArgumentErrors(t *testing.T) {
+	checkSameAsCPython(t, `
+import codecs
+for name in ('gb2312', 'iso2022_jp'):
+    enc = codecs.getincrementalencoder(name)()
+    dec = codecs.getincrementaldecoder(name)()
+    for f, arg in ((enc.setstate, 'x'), (enc.setstate, None), (dec.setstate, 1),
+                   (dec.setstate, None), (dec.setstate, (1,)), (dec.setstate, (b'', 'x'))):
+        try:
+            f(arg)
+            print(name, 'ok')
+        except Exception as e:
+            print(name, type(e).__name__, e)
+`)
+}

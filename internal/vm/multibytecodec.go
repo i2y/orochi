@@ -834,7 +834,7 @@ func mbiencoder_getstate(ts *ThreadState, self Value) Value {
 func mbiencoder_setstate(ts *ThreadState, self Value, statelong Value) Value {
 	selfo := (*MultibyteIncrementalEncoderObject)(mbObj(self))
 	if !PyLong_Check(statelong) {
-		PyErr_Format(ts, PyExc_TypeError, "setstate() argument 1 must be int, not %.200s", Py_TYPE(statelong).TpName)
+		_PyArg_BadArgument(ts, "setstate", "argument", "int", statelong)
 		return NULL
 	}
 	statebytes := make([]byte, 1+MAXENCPENDING*4+cjkStateSize)
@@ -1026,7 +1026,7 @@ func mbidecoder_getstate(ts *ThreadState, self Value) Value {
 func mbidecoder_setstate(ts *ThreadState, self Value, state Value) Value {
 	selfo := (*MultibyteIncrementalDecoderObject)(mbObj(self))
 	if !PyTuple_Check(state) {
-		PyErr_SetString(ts, PyExc_TypeError, "setstate(): illegal state argument")
+		_PyArg_BadArgument(ts, "setstate", "argument", "tuple", state)
 		return NULL
 	}
 	tuple := asTuple(state)
