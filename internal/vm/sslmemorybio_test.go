@@ -37,3 +37,14 @@ for i in range(3):
 print(show(c.unwrap)[0], show(s.unwrap), show(c.unwrap))
 `)
 }
+
+func TestSSLHandshakeAfterReadSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+a, b, s, c = pair()
+handshake(s, c)
+for o in (s, c):
+    # The read wants input; the handshake is done all the same.
+    print(show(o.read), show(o.do_handshake), show(o.read), show(o.do_handshake))
+c.write(b'abc'); print(s.do_handshake(), s.read(), s.do_handshake())
+`)
+}

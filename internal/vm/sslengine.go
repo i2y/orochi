@@ -162,6 +162,13 @@ func (s *sslOpSlot) collect(op *sslPendingOp) sslOpResult {
 	return op.result
 }
 
+// busyWithOther reports whether the slot has an operation of another kind.
+func (s *sslOpSlot) busyWithOther(kind sslOpKind) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.op != nil && s.op.kind != kind
+}
+
 func (s *sslOpSlot) busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1856,6 +1863,12 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	}
 	if e.failedCallError(ts, state, 1148) {
 		return NULL
+	}
+	if sslInitFinished(obj) && e.input.busyWithOther(sslOpHandshake) &&
+		(!e.hasSocket || sslBIOLen(e.transport.outbio) == 0) {
+		// SSL_do_handshake has nothing to do, also after an SSL_read that
+		// wants input.
+		return Py_None
 	}
 	res, complete := e.runInputOperation(ts, sslOpHandshake, 1148, true, func() sslOpResult {
 		err := e.handshake()
