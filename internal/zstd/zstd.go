@@ -120,7 +120,17 @@ const (
 // DParameter is ZSTD_dParameter.
 type DParameter int
 
-const D_windowLogMax DParameter = 100
+// orochi: the parameters after the first one are experimental in C and have no
+// name in Python, but the options of the _zstd module can give their numbers.
+const (
+	D_windowLogMax           DParameter = 100
+	D_format                 DParameter = 1000
+	D_stableOutBuffer        DParameter = 1001
+	D_forceIgnoreChecksum    DParameter = 1002
+	D_refMultipleDDicts      DParameter = 1003
+	D_disableHuffmanAssembly DParameter = 1004
+	D_maxBlockSize           DParameter = 1005
+)
 
 // Bounds is ZSTD_bounds without its error field, which is a value of its own
 // in Go.

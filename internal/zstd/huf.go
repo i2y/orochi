@@ -42,13 +42,13 @@ const HUF_CTABLE_SIZE_ST = HUF_SYMBOLVALUE_MAX + 2
 // bytes (HUF_DEltX1) or of four (HUF_DEltX2). Here each kind of cell has an array
 // of its own, of the size of the largest table (HUF_TABLELOG_MAX). A cell of x1
 // is byte<<8 | nbBits, one of x2 is length<<24 | nbBits<<16 | sequence, the
-// value of the C struct read as a little-endian number.
+// value of the C struct read as a little-endian number. The field maxTableLog of
+// the header is always ZSTD_HUFFDTABLE_CAPACITY_LOG, which is HUF_TABLELOG_MAX.
 type HUF_DTable struct {
-	maxTableLog uint8
-	tableType   uint8
-	tableLog    uint8
-	x1          [1 << HUF_TABLELOG_MAX]uint16
-	x2          [1 << HUF_TABLELOG_MAX]uint32
+	tableType uint8 // 0: x1, 1: x2
+	tableLog  uint8
+	x1        [1 << HUF_TABLELOG_MAX]uint16
+	x2        [1 << HUF_TABLELOG_MAX]uint32
 }
 
 // The bits of the argument flags. orochi: HUF_flags_bmi2, HUF_flags_disableAsm

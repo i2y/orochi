@@ -43,8 +43,9 @@
 //   - the assembly file huf_decompress_amd64.S, the SIMD variants of the match
 //     finders and the DYNAMIC_BMI2 variants, which give the same results as
 //     the scalar code that is translated;
-//   - the legacy formats (lib/legacy) and the deprecated functions
-//     (lib/deprecated);
+//   - the legacy formats before zstd 0.8 (lib/legacy), which the library
+//     decompresses only when it is built with ZSTD_LEGACY_SUPPORT, and the
+//     deprecated functions (lib/deprecated);
 //   - the superblock compressor (zstd_compress_superblock.c), which only the
 //     parameter ZSTD_c_targetCBlockSize selects;
 //   - the external sequence producer and the functions that take or give
