@@ -1,4 +1,4 @@
-// Translates the helper functions of Python/ceval.c of CPython 3.14.6 that
+// Translates the helper functions of Python/ceval.c of CPython 3.15.3 that
 // the interpreter loop calls: the binding of arguments to parameters
 // (initialize_locals) with its error messages, raise, except and except*,
 // unpacking, imports, the name lookups of non-optimized code, the pattern

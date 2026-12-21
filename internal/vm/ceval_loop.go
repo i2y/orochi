@@ -1,5 +1,5 @@
 // Translates the interpreter loop of Python/ceval.c and the instructions
-// of Python/bytecodes.c of CPython 3.14.6 to orochi's register bytecode
+// of Python/bytecodes.c of CPython 3.15.3 to orochi's register bytecode
 // (internal/bytecode). Each case names the CPython instruction it stands
 // for; its behavior and error messages are that instruction's.
 //

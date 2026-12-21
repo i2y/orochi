@@ -1,5 +1,5 @@
 // Translates parts of Python/ceval.c and Include/internal/pycore_ceval.h
-// of CPython 3.14.6: the recursion checks and the evaluation helpers that
+// of CPython 3.15.3: the recursion checks and the evaluation helpers that
 // the object model uses.
 
 package vm
