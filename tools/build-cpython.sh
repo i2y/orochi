@@ -3,7 +3,7 @@
 # (tools/fetch-cpython.sh), into a prefix, as the reference of the
 # differential tests: OROCHI_CPYTHON=<prefix>/bin/python3.
 #   tools/build-cpython.sh <prefix>
-# On macOS it is built as Homebrew's python@3.14 is, without its framework
+# On macOS it is built as Homebrew's python@3.15 is, without its framework
 # and optimizations: with Homebrew's OpenSSL 3, SQLite, xz, zstd and
 # mpdecimal and the system's expat and editline, which orochi's libraries
 # follow. orochi's os follows macOS 26, which has no pipe2 or dup3: on a

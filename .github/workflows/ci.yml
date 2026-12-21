@@ -73,13 +73,13 @@ jobs:
           tools/fetch-numpy.sh
       # The differential tests compare orochi with the CPython release it
       # follows: on Linux, setup-python's build for Ubuntu 24.04; on macOS,
-      # one built as Homebrew's python@3.14 is, with the libraries whose
+      # one built as Homebrew's python@3.15 is, with the libraries whose
       # results orochi's follow (tools/build-cpython.sh).
       - if: runner.os == 'Linux'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: setup-python
         with:
-          python-version: '3.14.6'
+          python-version: '3.15.3'
       - if: runner.os == 'macOS'
         name: Install the libraries of the CPython build
         id: brew

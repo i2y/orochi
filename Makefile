@@ -3,19 +3,19 @@
 # Variables, set as `make VAR=value`:
 #   RUN, PKGS   the -run pattern and the packages of test-run, race and test-linux
 #   BIN         the orochi command that build makes and the benchmarks run
-#   CPYTHON     the CPython 3.14.6 that the benchmarks compare with
+#   CPYTHON     the CPython 3.15.3 that the benchmarks compare with
 #   N           the runs of each program in bench
 #   ARCH        arm64 or amd64: the Linux image of linux-image and test-linux
 
 GO          ?= go
 PYTHON      ?= python3
 BIN         ?= .cache/bin/orochi
-CPYTHON     ?= $(or $(OROCHI_CPYTHON),$(wildcard /opt/homebrew/bin/python3),$(shell command -v python3.14 2>/dev/null),python3)
+CPYTHON     ?= $(or $(OROCHI_CPYTHON),$(wildcard /opt/homebrew/bin/python3.15),$(shell command -v python3.15 2>/dev/null),python3)
 RUN         ?= .
 PKGS        ?= ./...
 N           ?= 9
 ARCH        ?= arm64
-LINUX_IMAGE ?= orochi-linuxci:ci-$(ARCH)
+LINUX_IMAGE ?= orochi-linuxci:ci315-$(ARCH)
 
 .DEFAULT_GOAL := help
 .PHONY: help generate build install fmt fmt-check vet cross check fetch reference-python \
@@ -62,7 +62,7 @@ fetch: ## Fetch the sources that the tests read (CPython's, bzip2's and xz's) in
 	tools/fetch-cpython.sh
 	tools/fetch-bzip2-xz.sh
 
-reference-python: ## Build CPython 3.14.6, the reference of the differential tests, into .cache/cpython.
+reference-python: ## Build CPython 3.15.3, the reference of the differential tests, into .cache/cpython.
 	tools/build-cpython.sh $(CURDIR)/.cache/cpython
 	@echo "Run the tests with OROCHI_CPYTHON=$(CURDIR)/.cache/cpython/bin/python3"
 
@@ -75,7 +75,7 @@ test-run: ## Focused tests, for example: make test-run RUN=TestSandbox PKGS=.
 race: ## Focused tests under the race detector, for example: make race RUN=TestSubinterp PKGS=.
 	$(GO) test -count=1 -race -run '$(RUN)' $(PKGS)
 
-linux-image: ## Build the Docker image of test-linux: Ubuntu 24.04, Go and CPython 3.14.6 (ARCH=arm64 or amd64).
+linux-image: ## Build the Docker image of test-linux: Ubuntu 24.04, Go and CPython 3.15.3 (ARCH=arm64 or amd64).
 	docker build --platform linux/$(ARCH) -f tools/linux/Dockerfile -t $(LINUX_IMAGE) .
 
 test-linux: ## The tests on Linux, in Docker: all of them, or RUN and PKGS (make linux-image first).
