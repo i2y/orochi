@@ -6,6 +6,7 @@
 #   CPYTHON     the CPython 3.15.3 that the benchmarks compare with
 #   N           the runs of each program in bench
 #   ARCH        arm64 or amd64: the Linux image of linux-image and test-linux
+#   CPYTHON_SRC the CPython 3.15.3 source tree that linux-image builds into the image
 
 GO          ?= go
 PYTHON      ?= python3
@@ -15,6 +16,7 @@ RUN         ?= .
 PKGS        ?= ./...
 N           ?= 9
 ARCH        ?= arm64
+CPYTHON_SRC ?= third_party/cpython-src
 LINUX_IMAGE ?= orochi-linuxci:ci315-$(ARCH)
 
 .DEFAULT_GOAL := help
@@ -75,8 +77,8 @@ test-run: ## Focused tests, for example: make test-run RUN=TestSandbox PKGS=.
 race: ## Focused tests under the race detector, for example: make race RUN=TestSubinterp PKGS=.
 	$(GO) test -count=1 -race -run '$(RUN)' $(PKGS)
 
-linux-image: ## Build the Docker image of test-linux: Ubuntu 24.04, Go and CPython 3.15.3 (ARCH=arm64 or amd64).
-	docker build --platform linux/$(ARCH) -f tools/linux/Dockerfile -t $(LINUX_IMAGE) .
+linux-image: ## Build the Docker image of test-linux: Ubuntu 24.04, Go and CPython 3.15.3 built from CPYTHON_SRC (ARCH=arm64 or amd64).
+	docker build --platform linux/$(ARCH) --build-context cpython=$(CPYTHON_SRC) -f tools/linux/Dockerfile -t $(LINUX_IMAGE) .
 
 test-linux: ## The tests on Linux, in Docker: all of them, or RUN and PKGS (make linux-image first).
 	OROCHI_LINUX_ARCH=$(ARCH) OROCHI_LINUX_IMAGE=$(LINUX_IMAGE) \
