@@ -709,7 +709,12 @@ func decFormat(ts *ThreadState, self, fmtarg, override Value) Value {
 	// mpd_parse_fmt_str() reads a C string, which ends at an embedded NUL.
 	fmt = decCString(fmt)
 
-	spec, ok := mpdec.ParseFmtStr(fmt, asDecContext(context).capitals)
+	lconv := libc_localeconv_numeric(ts)
+	if lconv == nil {
+		lconv = &libc_C_numeric
+	}
+	spec, ok := mpdec.ParseFmtStr(fmt, asDecContext(context).capitals,
+		lconv.decimal_point, lconv.thousands_sep, lconv.grouping)
 	if !ok {
 		return decFormatFallback(ts, self, context, fmtarg)
 	}
@@ -734,14 +739,13 @@ func decFormat(ts *ThreadState, self, fmtarg, override Value) Value {
 			!decDictGetItemString(ts, override, "grouping", &spec.Grouping) {
 			return NULL
 		}
-		if !decValidateLconv(&spec) {
+		if !mpdec.ValidateLconv(&spec) {
 			PyErr_SetString(ts, PyExc_ValueError, "invalid override dict")
 			return NULL
 		}
+	} else if !decDotsepAsUTF8(ts, &spec.Dot) || !decDotsepAsUTF8(ts, &spec.Sep) {
+		return NULL
 	}
-	// orochi: the interpreter runs in the C locale, so the decimal point
-	// and thousands separator of the 'n' type are ASCII and need no
-	// conversion (dotsep_as_utf8).
 
 	status := uint32(0)
 	out, ok := mpdec.QformatSpec(&asDecimal(self).dec, &spec, &asDecContext(context).ctx, &status)
@@ -783,17 +787,22 @@ func decDictGetItemString(ts *ThreadState, dict Value, key string, dst *string) 
 	return true
 }
 
-// decValidateLconv is mpd_validate_lconv.
-func decValidateLconv(spec *mpdec.Spec) bool {
-	for i := 0; i < len(spec.Grouping); i++ {
-		if spec.Grouping[i] >= 0x80 { // a negative char
-			return false
-		}
+// decDotsepAsUTF8 is dotsep_as_utf8: the UTF-8 of *s, a decimal point or
+// thousands separator in the encoding of the LC_CTYPE locale. ASCII ones
+// stay as they are.
+func decDotsepAsUTF8(ts *ThreadState, s *string) bool {
+	if n := len(*s); n == 0 || n == 1 && (*s)[0] < 0x80 {
+		return true
 	}
-	if n := len(spec.Dot); n == 0 || n > 4 {
+	utf8, ok := libc_dotsep_as_utf8(ts, *s)
+	if !ok { /* Issue #7442 */
+		PyErr_SetString(ts, PyExc_ValueError,
+			"invalid decimal point or unsupported "+
+				"combination of LC_CTYPE and LC_NUMERIC")
 		return false
 	}
-	return len(spec.Sep) <= 4
+	*s = utf8
+	return true
 }
 
 func decFormatFallback(ts *ThreadState, self, context, fmtv Value) Value {

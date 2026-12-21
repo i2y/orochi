@@ -527,7 +527,7 @@ Each module run as above, on darwin/arm64 and in a linux/arm64 container
 | test_subprocess | 353 | 4 failures, 7 errors | 6 failures, 8 errors |
 | test_signal | 57 | 5 failures | 5 failures |
 | test_time | 63 | OK | OK |
-| test_locale | 43 | 3 failures, 1 error | 3 failures, 1 error |
+| test_locale | 43 | OK | 3 failures, 1 error (before `_locale` was built in) |
 | test_utf8_mode | 12 | OK | 2 failures |
 | test_c_locale_coercion | 6 | OK | OK |
 | test_pty | 6 | 2 errors | 2 errors |
@@ -535,7 +535,7 @@ Each module run as above, on darwin/arm64 and in a linux/arm64 container
 
 Most failures are in what needs a process started without `subprocess`
 (`os.fork`, `os.spawnv`, `preexec_fn`, `pty.fork`), in the timing of
-finalization, in the delivery of signals, and in the missing `_locale`. Two
+finalization, and in the delivery of signals. Two
 differences are Linux's own: with `-X utf8=0` in the C locale, the command
 line is decoded as UTF-8 instead of ASCII (`test_utf8_mode`), and a child of
 `subprocess` with `close_fds` keeps one descriptor it should not
@@ -558,7 +558,10 @@ These modules of CPython 3.15 are not available:
   `RemoteUnwinder` and the rest raise the errors of a platform where CPython
   does not support it, so `profiling.sampling` and `python -m asyncio ps` and
   `pstree` only say so. `BinaryReader` and `BinaryWriter` are absent
-- `_locale`: `locale` falls back to its C-locale emulation
+- `_locale` on Windows: `locale` falls back to its C-locale emulation there.
+  On Linux, `locale.setlocale` takes the names of the installed locales (and
+  `C.UTF-8` always), but only their encoding is used: numbers, dates and the
+  order of strings stay those of the C locale. On macOS the locales are complete
 - `idlelib` and `turtledemo` are not embedded
 
 `tracemalloc` can be imported, but it cannot trace. CPython notes the Python

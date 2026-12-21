@@ -415,10 +415,10 @@ type ThreadState struct {
 	// error of a callee leads to, not a throw: it fires no PY_THROW event.
 	aotThrow bool
 
-	// sreCtype is the C library locale that _sre matches read on this
-	// thread (sre_ctype.go), nil until the first match. The locale itself is
-	// per interpreter and fixed (see the header of sre.go).
-	sreCtype sre_ctype
+	// libcCtype is the LC_CTYPE locale of the C library that this thread
+	// uses instead of the run's, while it decodes a string of another
+	// category of the locale (libc_change_locale in libc_locale.go).
+	libcCtype sre_ctype
 
 	// sreCtxs and sreWords are the memory of the data stack of the last
 	// _sre state this thread finished (state_fini in sre.go), which the next

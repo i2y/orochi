@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"weak"
 
 	"golang.org/x/sys/unix"
 
@@ -779,12 +778,7 @@ func fileutilsCheckLibc(t *testing.T, env []string, names []string) {
 
 	ts := newTestThreadState(t)
 	setCtype := func(ctype *libc_ctype) {
-		libc_ctypes.Lock()
-		if libc_ctypes.m == nil {
-			libc_ctypes.m = make(map[weak.Pointer[Interpreter]]*libc_ctype)
-		}
-		libc_ctypes.m[weak.Make(ts.interp)] = ctype
-		libc_ctypes.Unlock()
+		ts.libcCtype = ctype
 	}
 	compared, convs := 0, 0
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {

@@ -101,6 +101,9 @@ var sandboxClassTable = map[string]sbEntry{
 	// makes them (docs/go-api.md).
 	"_interpreters": {class: sbPure},
 	"_interpqueues": {class: sbPure},
+	// _locale reads the locales that are installed on the machine, and no
+	// other file (TestSandboxLocale).
+	"_locale": {class: sbInfo},
 	// zoneinfo.ZoneInfo opens its files with io.open.
 	"_zoneinfo": {class: sbPure},
 

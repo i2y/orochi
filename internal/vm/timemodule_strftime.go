@@ -3,8 +3,8 @@
 // The strftime of the C library that Modules/timemodule.c of CPython
 // 3.14.6 calls, through wcsftime, on darwin and linux: strftime.c as
 // Apple's Libc has it (stdtime/FreeBSD/strftime.c, tzcode's strftime with
-// FreeBSD's padding flags) in the C locale, which is CPython's LC_TIME (it
-// sets LC_CTYPE only), inside Apple's wcsftime.c (locale/FreeBSD).
+// FreeBSD's padding flags) in the LC_TIME locale of the run
+// (libc_locale.go), inside Apple's wcsftime.c (locale/FreeBSD).
 //
 // orochi:
 //   - On linux, CPython's C library is glibc, whose strftime
@@ -190,7 +190,7 @@ var fmt_padding = [4][4]string{
 const YEAR_2000_NAME = "CHECK_STRFTIME_FORMATS_FOR_TWO_DIGIT_YEARS"
 
 // strftime_l formats t as format says into s, whose length is maxsize
-// (strftime_l of the C locale). It returns the number of bytes before the
+// (strftime_l of the current locale). It returns the number of bytes before the
 // terminating null it writes, or 0 when they do not fit.
 func strftime_l(ts *ThreadState, s []byte, format string, t *tm) int {
 	var p int
@@ -229,7 +229,7 @@ func strftime_l(ts *ThreadState, s []byte, format string, t *tm) int {
 // stopped. orochi: C's pointers pt and ptlim are indexes into s.
 func _fmt(ts *ThreadState, format string, t *tm, s []byte, pt, ptlim int, warnp *int) int {
 	var Ealternative, Oalternative, PadIndex int
-	tptr := &_C_time_locale
+	tptr := libc_current_locale(ts).time
 
 	for f := 0; tz_at(format, f) != 0; f++ {
 		if format[f] == '%' {

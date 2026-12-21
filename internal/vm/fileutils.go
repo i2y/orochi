@@ -73,21 +73,15 @@
 //     and the Windows branches; struct _Py_stat_struct is struct stat on
 //     darwin and linux), HAVE_NON_UNICODE_WCHAR_T_REPRESENTATION (Solaris:
 //     _Py_LocaleUsesNonUnicodeWchar, _Py_DecodeNonUnicodeWchar,
-//     _Py_EncodeNonUnicodeWchar_InPlace), and _Py_GetLocaleconvNumeric,
-//     which reads localeconv() of the LC_NUMERIC locale and switches the
-//     LC_CTYPE locale: orochi has no LC_NUMERIC locale until the _locale
-//     module is translated, and formatter_unicode.go formats numbers in
-//     the C locale.
+//     _Py_EncodeNonUnicodeWchar_InPlace). _Py_GetLocaleconvNumeric is
+//     libc_locale.go's.
 
 package vm
 
 import (
 	"os"
-	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
-	"weak"
 
 	"golang.org/x/sys/unix"
 
@@ -99,27 +93,17 @@ import (
 // orochi: the C library's LC_CTYPE locale. A C program starts in the "C"
 // locale; CPython's start-up sets LC_CTYPE with setlocale(LC_CTYPE, "")
 // from LC_ALL, LC_CTYPE and LANG (_PyPreConfig_Write, when the
-// pre-configuration's configure_locale is set), and the C library's
-// conversions (mbstowcs(), mbrtowc(), wcstombs()) and nl_langinfo(CODESET)
-// follow it. The C library's locale is the process's; orochi's is the
-// run's (a run has one interpreter, pylifecycle.go): libc_current_ctype
-// makes it the first time it is needed, as setlocale(LC_CTYPE, "") would
-// have set it from the run's environment, when the run's
-// pre-configuration has configure_locale set, and "C" otherwise (an
-// interpreter made without a configuration has no pre-configuration and
-// reads a zero one, as iomodule.go does). The run's environment is the
-// one that the start-up leaves: where it coerces the legacy C locale (PEP
-// 538, _Py_CoerceLegacyLocale in pylifecycle.go), it sets LC_CTYPE there,
-// so the locale made here is the coerced one, as the C library's is after
-// CPython's coercion (and as the start-up's own, the run's
-// _PyRuntimeState.lc_ctype, is). The platform files translate how their C
-// library finds a locale and names its codeset (libc_setlocale_ctype).
+// pre-configuration's configure_locale is set), locale.setlocale() sets it
+// later, and the C library's conversions (mbstowcs(), mbrtowc(),
+// wcstombs()) and nl_langinfo(CODESET) follow it. The C library's locale is
+// the process's; orochi's is the run's (libc_locale.go), which starts as
+// the start-up set it. The platform files translate how their C library
+// finds a locale and names its codeset (libc_setlocale_ctype).
 // The conversions below are those of the C libraries for the encodings
 // that their locales use, except the multibyte encodings other than UTF-8
-// (EUC, GB 18030, GBK, Big5, Shift JIS), which orochi does not
-// translate: in a locale of one of those, the conversions here handle
-// ASCII only (libc_enc_unsupported). Nothing sets the locale again:
-// setlocale() has no caller until the _locale module is translated.
+// (EUC, GB 18030, GBK, Big5, Shift JIS), which orochi does not translate:
+// on darwin libSystem converts them (libc_multibyte_mbrtowc), and on linux
+// the conversions here handle ASCII only (libc_enc_unsupported).
 
 // libc_encoding says how the C library converts between the multibyte
 // characters of a locale and wide characters.
@@ -147,50 +131,9 @@ type libc_ctype struct {
 	name    string        // its name: setlocale(LC_CTYPE, NULL)
 	codeset string        // nl_langinfo(CODESET)
 	enc     libc_encoding // how mbrtowc() and wcrtomb() convert
-}
-
-// libc_ctypes maps each interpreter to its C library's LC_CTYPE locale.
-var libc_ctypes struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*libc_ctype
-}
-
-// libc_current_ctype returns the C library's LC_CTYPE locale of the run of
-// ts (see above).
-func libc_current_ctype(ts *ThreadState) *libc_ctype {
-	interp := ts.interp
-	key := weak.Make(interp)
-	libc_ctypes.Lock()
-	defer libc_ctypes.Unlock()
-	if ctype := libc_ctypes.m[key]; ctype != nil {
-		return ctype
-	}
-
-	ctype := libc_C_ctype()
-	preconfig := &PyPreConfig{}
-	var environ []string
-	if rt := interp.config.runtime; rt != nil {
-		preconfig = &rt.preconfig
-		environ = rt.environ
-	}
-	if preconfig.ConfigureLocale != 0 {
-		/* Set LC_CTYPE to the user preferred locale */
-		// _Py_SetLocaleFromEnv(LC_CTYPE): setlocale(LC_CTYPE, "").
-		if loaded := libc_setlocale_ctype(environ, ""); loaded != nil {
-			ctype = loaded
-		}
-	}
-
-	if libc_ctypes.m == nil {
-		libc_ctypes.m = make(map[weak.Pointer[Interpreter]]*libc_ctype)
-	}
-	libc_ctypes.m[key] = ctype
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		libc_ctypes.Lock()
-		delete(libc_ctypes.m, key)
-		libc_ctypes.Unlock()
-	}, key)
-	return ctype
+	// classes are the classes and case maps of the bytes from 0x80 up, nil
+	// in the locales that have none (see sre_ctype.go).
+	classes *libc_ctype_classes
 }
 
 // nl_langinfo_CODESET is nl_langinfo(CODESET): the name of the codeset of
@@ -219,6 +162,11 @@ func libc_mbrtowc(ts *ThreadState, ctype *libc_ctype, pwc *rune, s string) int {
 	case libc_enc_utf8:
 		return libc_utf8_mbrtowc(ts, pwc, s)
 	default: // libc_enc_ascii, libc_enc_unsupported
+		if ctype.enc == libc_enc_unsupported {
+			if n, ok := libc_multibyte_mbrtowc(ts, ctype, pwc, s); ok {
+				return n
+			}
+		}
 		if ch&0x80 != 0 {
 			ts.errno = int(unix.EILSEQ)
 			return DECODE_ERROR
@@ -337,6 +285,11 @@ func libc_wcrtomb(ts *ThreadState, ctype *libc_ctype, b []byte, wc rune) (_ []by
 		return append(b, byte(0xfc|wc>>30), byte(0x80|(wc>>24)&0x3f), byte(0x80|(wc>>18)&0x3f),
 			byte(0x80|(wc>>12)&0x3f), byte(0x80|(wc>>6)&0x3f), byte(0x80|wc&0x3f)), true
 	default: // libc_enc_ascii, libc_enc_unsupported
+		if ctype.enc == libc_enc_unsupported {
+			if mb, valid, found := libc_multibyte_wcrtomb(ts, ctype, b, wc); found {
+				return mb, valid
+			}
+		}
 		if wc < 0 || wc > 0x7f {
 			ts.errno = int(unix.EILSEQ)
 			return b, false

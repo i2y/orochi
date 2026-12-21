@@ -46,7 +46,7 @@
 //     typeobject.go).
 //   - The C library's LC_CTYPE locale, which the pre-initialization sets
 //     and coerces (PEP 538), is emulated for each run (see setlocale), and
-//     after the start-up for each interpreter (libc_current_ctype of
+//     after the start-up for the run (libc_current_ctype of
 //     fileutils.go), as are the environment of a run that has one of its
 //     own (PyConfig.Environ, which a subinterpreter copies from the main
 //     interpreter's configuration) and the time zone of time.tzset: what
@@ -198,6 +198,10 @@ type _PyRuntimeState struct {
 	// setlocale): its name, setlocale(LC_CTYPE, NULL), and its codeset,
 	// nl_langinfo(CODESET).
 	lc_ctype struct{ name, codeset string }
+
+	// libc_locale is the C library's locale of the run once it has started
+	// (libc_locale.go).
+	libc_locale libc_locale_state
 
 	// cstdin is C's stdin as the readers of the C library's stream read
 	// it, with the buffer of what they read ahead (see cStdin in
@@ -510,26 +514,18 @@ func _Py_SetLocaleFromEnv(runtime *_PyRuntimeState, category lc_category) *strin
 	return runtime.setlocale(category, &empty)
 }
 
-// lc_category is a category of the C library's locale (<locale.h>): the
-// start-up sets LC_ALL and LC_CTYPE. orochi: the values of the C
-// libraries differ, and these are not theirs.
+// lc_category is a category of the C library's locale (<locale.h>), whose
+// values are the platform files' (libc_locale_darwin.go and the others).
 type lc_category int
-
-const (
-	LC_ALL lc_category = iota
-	LC_CTYPE
-)
 
 // setlocale is setlocale(category, locale) of the C library (locale nil:
 // NULL, to query the locale) for the run of runtime: it returns the name
 // of the locale, or nil when it cannot set it. orochi: CPython's locale
-// is the process's. orochi emulates the LC_CTYPE locale of the C library
-// (fileutils.go, setlocale_LC_CTYPE) for each run: its runtime state's
-// until its interpreter has one of its own (fileutils.go's
-// libc_current_ctype), which is set from the environment again, as
-// _PyPreConfig_Write left it. LC_ALL sets the LC_CTYPE locale (where
-// setlocale(LC_ALL, "") would fail because another category's locale is
-// not there, it sets it anyway: the other categories are not emulated),
+// is the process's. orochi emulates the locale of the C library for each
+// run: this is the LC_CTYPE locale of its start-up (fileutils.go,
+// setlocale_LC_CTYPE), which libc_locale.go's locale of the run starts
+// with. LC_ALL sets the LC_CTYPE locale (where setlocale(LC_ALL, "") would
+// fail because another category's locale is not there, it sets it anyway),
 // and only LC_CTYPE is queried.
 func (runtime *_PyRuntimeState) setlocale(category lc_category, locale *string) *string {
 	if locale == nil {

@@ -390,8 +390,9 @@ the pattern are sub-slices of it, and the computed-goto dispatch is a switch who
 cases jump to labelled statements. Performance choices:
 
 - The state of the module is a field of the interpreter, made on first use; the C
-  library locale that LOCALE matching reads is cached in the thread state. Both were
-  weak-keyed global map lookups with a mutex, which cost more than a small match.
+  library locale that LOCALE matching reads is an atomic pointer of the run's state.
+  Both were weak-keyed global map lookups with a mutex, which cost more than a small
+  match.
 - The match state must stay on the stack: the exported buffer of a bytes-like input is
   a separate allocation (`state.buffer` is a `*Py_buffer`, nil for a str), because an
   embedded buffer whose address reaches the buffer protocol puts the whole state on

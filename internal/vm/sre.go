@@ -40,11 +40,7 @@
 //     (state.ctype), so those three functions, the macros SRE_LOC_IS_ALNUM
 //     and SRE_LOC_IS_WORD and the functions sre_lower_locale,
 //     sre_upper_locale, sre_category and char_loc_ignore, which call them,
-//     take the state. sre_ctype.go says which locales are modelled. The
-//     locale is fixed for the interpreter (nothing calls setlocale() until
-//     the _locale module is translated), so each thread state reads it once
-//     (ThreadState.sreCtype); a setlocale() must reset that field in every
-//     thread state of the interpreter.
+//     take the state. sre_ctype.go says which locales are modelled.
 //   - The data stack is two Go slices and a first context embedded in the
 //     state (see SRE_STATE), which append grows;
 //     data_stack_grow counts its size in C's bytes and fails with
