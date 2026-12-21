@@ -19,6 +19,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"math"
 	"runtime"
 	"unsafe"
@@ -817,9 +818,12 @@ func select_epoll_register(ts *ThreadState, self Value, args []Value, kwnames *T
 	if noptargs == 0 {
 		goto skip_optional_pos
 	}
-	eventmask = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if eventmask == math.MaxUint32 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		var buf [4]byte
+		if !pyLong_AsNativeBytesUnsigned(ts, args[1], buf[:]) {
+			goto exit
+		}
+		eventmask = binary.NativeEndian.Uint32(buf[:])
 	}
 skip_optional_pos:
 	return_value = select_epoll_register_impl(ts, pyEpoll_Object_CAST(self), fd, eventmask)
@@ -859,9 +863,12 @@ func select_epoll_modify(ts *ThreadState, self Value, args []Value, kwnames *Tup
 	if fd < 0 {
 		goto exit
 	}
-	eventmask = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if eventmask == math.MaxUint32 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		var buf [4]byte
+		if !pyLong_AsNativeBytesUnsigned(ts, args[1], buf[:]) {
+			goto exit
+		}
+		eventmask = binary.NativeEndian.Uint32(buf[:])
 	}
 	return_value = select_epoll_modify_impl(ts, pyEpoll_Object_CAST(self), fd, eventmask)
 

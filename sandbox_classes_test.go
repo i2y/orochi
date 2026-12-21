@@ -152,6 +152,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.setregid":  {class: sbProcess, call: "posix.setregid(-1, -1)"},
 	"posix.setreuid":  {class: sbProcess, call: "posix.setreuid(-1, -1)"},
 	"posix.stat":      {class: sbPathRead, call: "posix.stat(OUT + '/secret')", fd: "posix.stat(HOST)"},
+	"posix.statx":     {class: sbPathRead, call: "posix.statx(OUT + '/secret', 0)", fd: "posix.statx(HOST, 0)"},
 	"posix.symlink":   {class: sbProcess, call: "posix.symlink(RW + '/a', RW + '/b')"},
 	"posix.system":    {class: sbExec, call: "posix.system('true')"},
 	"posix.truncate":  {class: sbPathWrite, call: "posix.truncate(OUT + '/secret', 0)", fd: "posix.truncate(HOST, 0)"},
@@ -191,7 +192,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.pipe":              {class: sbFDObject},
 	"posix.openpty":           {class: sbFDObject},
 	// The environment of the interpreter, not of the process.
-	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure},
+	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure}, "posix._clearenv": {class: sbPure},
 	// DirEntry: what the directory listing gave, and stat of a link's
 	// target in the sandbox.
 	"posix.DirEntry":         {class: sbPure},
@@ -549,7 +550,8 @@ func sandboxOtherPlatform(key string) bool {
 		"select.kqueue.control": // darwin
 		return true
 	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
-		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister": // linux
+		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister",
+		"posix.statx", "posix._clearenv": // linux
 		return true
 	}
 	return strings.HasPrefix(key, "_orochi_install.")

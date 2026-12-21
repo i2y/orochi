@@ -182,6 +182,7 @@ var socket_constants = []socket_constant{
 	{"SO_PASSSEC", unix.SO_PASSSEC},
 	{"SO_PEERSEC", unix.SO_PEERSEC},
 	{"SO_BINDTODEVICE", unix.SO_BINDTODEVICE},
+	{"SO_PASSRIGHTS", unix.SO_PASSRIGHTS},
 	{"SO_BINDTOIFINDEX", unix.SO_BINDTOIFINDEX},
 	{"SO_PRIORITY", unix.SO_PRIORITY},
 	{"SO_MARK", unix.SO_MARK},
