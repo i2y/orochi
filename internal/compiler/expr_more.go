@@ -614,8 +614,9 @@ func (c *compiler) emitYieldFromReady(loc location, iter, dst int32, await bool)
 	return nil
 }
 
-func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *pyerr.Exception {
-	loc := LOC(value)
+// codegenYieldFrom is the YieldFrom and Await cases of codegen_visit_expr,
+// for the expression at loc.
+func (c *compiler) codegenYieldFrom(loc location, value ast.ExprTy, dst int32, await bool) *pyerr.Exception {
 	iter := c.u.regs.alloc()
 	if ex := c.visitExpr(value, iter); ex != nil {
 		return ex
@@ -629,5 +630,5 @@ func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *py
 }
 
 func (c *compiler) codegenAwait(x *ast.Await, dst int32) *pyerr.Exception {
-	return c.codegenYieldFrom(x.Value, dst, true)
+	return c.codegenYieldFrom(LOC(x), x.Value, dst, true)
 }

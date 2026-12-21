@@ -304,7 +304,7 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		if c.u.scopeType == COMPILE_SCOPE_ASYNC_FUNCTION {
 			return c.error(loc, "'yield from' inside async function")
 		}
-		return c.codegenYieldFrom(x.Value, dst, false)
+		return c.codegenYieldFrom(LOC(x), x.Value, dst, false)
 	case *ast.JoinedStr:
 		return c.codegenJoinedStr(x, dst)
 	case *ast.TemplateStr:
