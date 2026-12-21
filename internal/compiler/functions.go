@@ -688,20 +688,8 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, call+2, call+2, INTRINSIC_LIST_TO_TUPLE)
 	}
 	if len(x.Keywords) != 0 {
-		c.u.seq.emit(loc, bytecode.OpBuildMap, 0, call+3, call+3, 0)
-		for _, kw := range x.Keywords {
-			v := c.u.regs.alloc()
-			if ex := c.visitExpr(kw.Value, v); ex != nil {
-				return ex
-			}
-			if kw.Arg == "" {
-				c.u.seq.emit(LOC(kw), bytecode.OpDictMerge, 0, call+3, v, call+3)
-			} else {
-				k := c.u.regs.alloc()
-				ki := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(kw.Arg)})
-				c.u.seq.emit(LOC(kw), bytecode.OpLoadConst, 0, k, int32(ki), 0)
-				c.u.seq.emit(LOC(kw), bytecode.OpMapAdd, 0, call+3, k, v)
-			}
+		if ex := c.codegenCallExKeywords(loc, x.Keywords, call+3, call); ex != nil {
+			return ex
 		}
 	} else {
 		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+3, 0, 0)

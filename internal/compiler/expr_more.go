@@ -132,31 +132,105 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 	} else if ex := c.codegenSeq(x.Args, base+2, bytecode.OpBuildTuple); ex != nil {
 		return ex
 	}
-	// Keywords: literal keys use MapAdd, ** values use DictMerge (which checks
-	// duplicates against the keys already present).
-	hasKw := len(x.Keywords) != 0
-	if hasKw {
-		c.u.seq.emit(LOC(x), bytecode.OpBuildMap, 0, base+3, base+3, 0)
-		for _, kw := range x.Keywords {
-			v := c.u.regs.alloc()
-			if ex := c.visitExpr(kw.Value, v); ex != nil {
-				return ex
-			}
-			if kw.Arg == "" {
-				// Function keys is only used for the duplicate check; passing NULL
-				// loses exactness in a few mixed cases, retained in the report.
-				c.u.seq.emit(LOC(kw), bytecode.OpDictMerge, 0, base+3, v, base)
-			} else {
-				k := c.u.regs.alloc()
-				idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(kw.Arg)})
-				c.u.seq.emit(LOC(kw), bytecode.OpLoadConst, 0, k, int32(idx), 0)
-				c.u.seq.emit(LOC(kw), bytecode.OpMapAdd, 0, base+3, k, v)
-			}
+	if len(x.Keywords) != 0 {
+		if ex := c.codegenCallExKeywords(LOC(x), x.Keywords, base+3, base); ex != nil {
+			return ex
 		}
 	} else {
 		c.u.seq.emit(LOC(x), bytecode.OpLoadNull, 0, base+3, 0, 0)
 	}
 	c.u.seq.emit(LOC(x), bytecode.OpCallEx, 0, dst, base, 0)
+	return nil
+}
+
+// codegenCallExKeywords makes in dict the dict of the keyword arguments of
+// a call with ** unpacking, as the keyword part of codegen_call_helper_impl
+// makes it, all at loc: each run of name=value keywords is a dict of its
+// own (codegenSubkwargs), and every run or ** mapping after the first one
+// is merged into the dict with DictMerge, which refuses a repeated keyword
+// and names the callable in callable when it does.
+func (c *compiler) codegenCallExKeywords(loc location, keywords []ast.KeywordTy, dict, callable int32) *pyerr.Exception {
+	haveDict := false
+	nseen := 0 // the number of name=value keywords since the last **
+	merge := func(begin, end int) *pyerr.Exception {
+		if !haveDict {
+			haveDict = true
+			return c.codegenSubkwargs(loc, keywords, begin, end, dict)
+		}
+		mark := c.u.regs.mark()
+		sub := c.u.regs.alloc()
+		if ex := c.codegenSubkwargs(loc, keywords, begin, end, sub); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpDictMerge, 0, dict, sub, callable)
+		c.u.regs.release(mark)
+		return nil
+	}
+	for i, kw := range keywords {
+		if kw.Arg != "" {
+			nseen++
+			continue
+		}
+		// A keyword argument unpacking.
+		if nseen != 0 {
+			if ex := merge(i-nseen, i); ex != nil {
+				return ex
+			}
+			nseen = 0
+		}
+		if !haveDict {
+			c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dict, dict, 0)
+			haveDict = true
+		}
+		mark := c.u.regs.mark()
+		v := c.u.regs.alloc()
+		if ex := c.visitExpr(kw.Value, v); ex != nil {
+			return ex
+		}
+		c.u.seq.emit(loc, bytecode.OpDictMerge, 0, dict, v, callable)
+		c.u.regs.release(mark)
+	}
+	if nseen != 0 {
+		// Pack up any trailing keyword arguments.
+		return merge(len(keywords)-nseen, len(keywords))
+	}
+	return nil
+}
+
+// codegenSubkwargs is codegen_subkwargs: the dict of the name=value
+// keywords begin..end-1 in dst. A run of more than _PY_STACK_USE_GUIDELINE
+// operands is built one keyword at a time with BUILD_MAP 0 and MAP_ADD, at
+// no location; a shorter one is a run of registers for one BUILD_MAP.
+func (c *compiler) codegenSubkwargs(loc location, keywords []ast.KeywordTy, begin, end int, dst int32) *pyerr.Exception {
+	n := end - begin
+	key := func(kw ast.KeywordTy, reg int32) {
+		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(kw.Arg)})
+		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, reg, int32(idx), 0)
+	}
+	if n*2 > _PY_STACK_USE_GUIDELINE {
+		c.u.seq.emit(noLocation, bytecode.OpBuildMap, 0, dst, dst, 0)
+		for _, kw := range keywords[begin:end] {
+			mark := c.u.regs.mark()
+			k, v := c.u.regs.alloc(), c.u.regs.alloc()
+			key(kw, k)
+			if ex := c.visitExpr(kw.Value, v); ex != nil {
+				return ex
+			}
+			c.u.seq.emit(noLocation, bytecode.OpMapAdd, 0, dst, k, v)
+			c.u.regs.release(mark)
+		}
+		return nil
+	}
+	mark := c.u.regs.mark()
+	run := c.u.regs.allocRun(2 * n)
+	for i, kw := range keywords[begin:end] {
+		key(kw, run+int32(2*i))
+		if ex := c.visitExpr(kw.Value, run+int32(2*i)+1); ex != nil {
+			return ex
+		}
+	}
+	c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, run, int32(n))
+	c.u.regs.release(mark)
 	return nil
 }
 
