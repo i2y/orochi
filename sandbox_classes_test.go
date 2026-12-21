@@ -87,7 +87,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"_sha1": {class: sbPure}, "_sha2": {class: sbPure}, "_sha3": {class: sbPure},
 	"_sre": {class: sbPure}, "_stat": {class: sbPure}, "_statistics": {class: sbPure},
 	"_string": {class: sbPure}, "_struct": {class: sbPure}, "_suggestions": {class: sbPure},
-	"_symtable": {class: sbPure}, "_tokenize": {class: sbPure}, "_types": {class: sbPure},
+	"_symtable": {class: sbPure}, "_sysconfig": {class: sbPure}, "_tokenize": {class: sbPure}, "_types": {class: sbPure},
 	"_typing": {class: sbPure}, "_warnings": {class: sbPure}, "_weakref": {class: sbPure},
 	"array": {class: sbPure}, "atexit": {class: sbPure}, "binascii": {class: sbPure},
 	"cmath": {class: sbPure}, "errno": {class: sbPure}, "gc": {class: sbPure},
