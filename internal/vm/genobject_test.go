@@ -105,3 +105,54 @@ for entry in log:
     print(entry)
 `)
 }
+
+// TestYieldFromSequence checks gi_yieldfrom of a yield from over the types
+// that need no iterator object: it is the sequence itself.
+func TestYieldFromSequence(t *testing.T) {
+	checkSameAsCPython(t, `
+def gen(x):
+    return (yield from x)
+
+class L(list):
+    pass
+class T(tuple):
+    pass
+class S(str):
+    pass
+class B(bytes):
+    pass
+
+values = [[1, 2], (1, 2), 'ab', '\u3042b', b'ab', bytearray(b'ab'), range(2), {1: 2}, {1},
+          L([1, 2]), T((1, 2)), S('ab'), B(b'ab'), iter([1, 2]), iter((1, 2)), iter('ab'), iter(b'ab')]
+for v in values:
+    g = gen(v)
+    print(type(v).__name__, g.gi_yieldfrom, next(g), end=' ')
+    print(type(g.gi_yieldfrom).__name__, g.gi_yieldfrom is v)
+    try:
+        g.send(3)
+    except AttributeError as e:
+        print(e, type(e.obj).__name__, e.name)
+    print(g.gi_yieldfrom)
+    g = gen(v)
+    try:
+        next(g)
+        g.throw(KeyError('k'))
+    except (KeyError, StopIteration) as e:
+        print(repr(e))
+    print(g.gi_yieldfrom)
+
+g = gen([1, 2])
+print(list(g), g.gi_yieldfrom)
+g = gen([1, 2])
+next(g)
+g.close()
+print(g.gi_yieldfrom)
+seq = [1]
+g = gen(seq)
+print(next(g))
+seq.append(2)
+print(next(g), g.gi_yieldfrom is seq)
+seq.clear()
+print(g.gi_yieldfrom, next(g, 'end'))
+`)
+}

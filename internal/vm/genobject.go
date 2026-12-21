@@ -393,9 +393,47 @@ func _PyGen_yf(gen *PyGenObject) Value {
 		frame := gen.iframe()
 		// orochi: the subiterator is in the register that the Yield the
 		// frame waits at names (CPython's top of the stack).
-		return frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].C]
+		return virtualIterable(frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].C])
 	}
 	return NULL
+}
+
+// virtualIterator is the N of the iterator that GET_YIELD_FROM_ITER puts in
+// a register for an exact list, tuple, str or bytes object.
+//
+// orochi: CPython 3.15 has no iterator object there. The types with a
+// _tp_iteritem slot stay on the stack themselves, with an index above them,
+// so gi_yieldfrom and the message of a failed send show the sequence. orochi
+// keeps the iterator object, and marks the value in the register, which
+// only SEND and _PyGen_yf read.
+const virtualIterator = 1
+
+// virtualIterable returns the sequence that iter, the value of a register
+// GET_YIELD_FROM_ITER wrote, iterates over if iter is marked as a virtual
+// iterator, and iter if not.
+func virtualIterable(iter Value) Value {
+	if iter.N != virtualIterator {
+		return iter
+	}
+	switch Py_TYPE(iter) {
+	case &PyListIter_Type:
+		if seq := cast[_PyListIterObject](iter.O).itSeq; seq != nil {
+			return seq.value()
+		}
+	case &PyTupleIter_Type:
+		if seq := cast[_PyTupleIterObject](iter.O).itSeq; seq != nil {
+			return seq.value()
+		}
+	case &_PyUnicodeASCIIIter_Type, &PyUnicodeIter_Type:
+		if seq := cast[unicodeiterobject](iter.O).it_seq; seq != nil {
+			return seq.value()
+		}
+	case &PyBytesIter_Type:
+		if seq := cast[striterobject](iter.O).itSeq; seq != nil {
+			return valueOf(seq)
+		}
+	}
+	return Value{O: iter.O}
 }
 
 // gen_close is the generator's close().

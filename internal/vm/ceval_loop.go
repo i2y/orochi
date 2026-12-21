@@ -1829,6 +1829,10 @@ resume:
 					if iter.IsNULL() {
 						goto fail
 					}
+					switch Py_TYPE(iterable) {
+					case &PyList_Type, &PyTuple_Type, &PyUnicode_Type, &PyBytes_Type:
+						iter.N = virtualIterator
+					}
 					regs[in.A] = iter
 				}
 
@@ -3055,7 +3059,7 @@ resume:
 				if Is(v, Py_None) && PyIter_Check(receiver) {
 					retval = Py_TYPE(receiver).TpIternext(ts, receiver)
 				} else {
-					retval = PyObject_CallMethodOneArg(ts, receiver, _Py_ID.send.value(), v)
+					retval = PyObject_CallMethodOneArg(ts, virtualIterable(receiver), _Py_ID.send.value(), v)
 				}
 				if retval.IsNULL() {
 					if PyErr_ExceptionMatches(ts, PyExc_StopIteration) && monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
