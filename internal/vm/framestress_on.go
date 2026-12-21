@@ -20,6 +20,13 @@ import (
 // of every eighth call; OROCHI_FRAMESTRESS_SWEEP_EVERY overrides it.
 const framestressBuild = true
 
+// codeStress is the framestress state of a code object (PyCodeObject embeds
+// it): the precomputed input mask of each instruction.
+type codeStress struct {
+	coStressReads [][]uint64
+	coStressOnce  sync.Once
+}
+
 var (
 	framestressMode         = os.Getenv("OROCHI_FRAMESTRESS")
 	framestressPoison       = framestressMode == "" || framestressMode == "both" || framestressMode == "poison"

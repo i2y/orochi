@@ -120,10 +120,9 @@ type PyCodeObject struct {
 	coLiveIn     [][]uint64
 	coLiveInOnce sync.Once
 
-	// coStressReads is the framestress build's precomputed input mask of
-	// each instruction. It is unused in a normal build.
-	coStressReads [][]uint64
-	coStressOnce  sync.Once
+	// codeStress is the framestress build's state of the code object,
+	// which is empty in a normal build (framestress_off.go).
+	codeStress
 
 	// coYieldLiveness is the atomically published suspended-Yield register
 	// liveness table (frame_liveness.go).
