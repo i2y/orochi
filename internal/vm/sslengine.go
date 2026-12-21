@@ -485,6 +485,9 @@ type sslEngine struct {
 	outputWaitCh chan struct{}
 	callbackCh   chan *sslSNICallbackRequest
 	hasSocket    bool
+	// localSigalg is the signature algorithm this endpoint last signed
+	// its handshake with (sslSigRecorder), 0 before it did.
+	localSigalg atomic.Uint32
 
 	pythonObject weak.Pointer[Object]
 	contextValue Value
@@ -960,7 +963,11 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	hostFlags := ctx.hostFlags
 	cipherRule := ctx.cipherString
 	alpn := append([]byte(nil), ctx.alpnWire...)
-	certs := append([]tls.Certificate(nil), ctx.certificates...)
+	certs := ctx.certificates
+	algs := ctx.serverSigalgs
+	if !serverSide && ctx.clientSigalgs != nil {
+		algs = ctx.clientSigalgs
+	}
 	hasCert := ctx.hasCertificate
 	groupsSet := ctx.groupsSet
 	groups := append([]tls.CurveID(nil), ctx.groups...)
@@ -971,6 +978,7 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	ticketKey := ctx.sessionTicketKey
 	ctx.mu.Unlock()
 
+	certs = sslSigalgCerts(certs, algs, &e.localSigalg)
 	e.ignoreUnexpectedEOF = options&sslOpIgnoreUnexpectedEOF != 0
 	e.noTicket = options&sslOpNoTicket != 0
 	minWire, maxWire, ok := sslEnabledVersions(minv, maxv, options)
@@ -1442,6 +1450,13 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, err error, line int
 	msg := err.Error()
 	reason := "SSL_ERROR_SSL"
 	errstr := msg
+	if strings.HasPrefix(msg, "tls: peer doesn't support") && strings.HasSuffix(msg, "signature algorithms") ||
+		msg == "tls: certificate RSA key size too small for supported signature algorithms" {
+		// tls_choose_sigalg found none that the certificate and the
+		// peer have in common.
+		errstr = "no suitable signature algorithm"
+		reason = "NO_SUITABLE_SIGNATURE_ALGORITHM"
+	}
 	if msg == "tls: client didn't provide a certificate" {
 		errstr = "peer did not return a certificate"
 		reason = "PEER_DID_NOT_RETURN_A_CERTIFICATE"
@@ -1604,7 +1619,7 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctxv Value) *tls.Config {
 	ctx := sslContextCast(ctxv)
 	ctx.mu.Lock()
-	certs := append([]tls.Certificate(nil), ctx.certificates...)
+	certs := sslSigalgCerts(ctx.certificates, ctx.serverSigalgs, &e.localSigalg)
 	hasCert := ctx.hasCertificate
 	cipherRule := ctx.cipherString
 	alpn := append([]byte(nil), ctx.alpnWire...)

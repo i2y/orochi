@@ -13,9 +13,16 @@
 package vm
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
 	"crypto/tls"
+	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // sslDefaultGroups are the groups of OpenSSL 3.6's default group list that
@@ -345,4 +352,311 @@ func _ssl__SSLSocket_group_impl(ts *ThreadState, self Value) Value {
 		return Py_None
 	}
 	return PyUnicode_FromString(name)
+}
+
+// sslSigalg is an entry of sigalg_lookup_tbl (ssl/t1_lib.c): the name of a
+// signature algorithm, its code point, and the signature and hash names that
+// the "sig+hash" form of a list takes.
+type sslSigalg struct {
+	name string
+	code tls.SignatureScheme
+	sig  string
+	hash string
+}
+
+// sslSigalgTable is the part of sigalg_lookup_tbl that OpenSSL 3.6's default
+// provider offers, in its order, so that the first entry of a "sig+hash"
+// pair is the one the table lookup finds. The names without a signature and
+// hash are those that no pair selects.
+var sslSigalgTable = []sslSigalg{
+	{"ecdsa_secp256r1_sha256", 0x0403, "ECDSA", "SHA256"},
+	{"ecdsa_secp384r1_sha384", 0x0503, "ECDSA", "SHA384"},
+	{"ecdsa_secp521r1_sha512", 0x0603, "ECDSA", "SHA512"},
+	{"ed25519", 0x0807, "", ""},
+	{"ed448", 0x0808, "", ""},
+	{"ecdsa_sha224", 0x0303, "ECDSA", "SHA224"},
+	{"ecdsa_sha1", 0x0203, "ECDSA", "SHA1"},
+	{"ecdsa_brainpoolP256r1tls13_sha256", 0x081a, "ECDSA", "SHA256"},
+	{"ecdsa_brainpoolP384r1tls13_sha384", 0x081b, "ECDSA", "SHA384"},
+	{"ecdsa_brainpoolP512r1tls13_sha512", 0x081c, "ECDSA", "SHA512"},
+	{"rsa_pss_rsae_sha256", 0x0804, "RSA-PSS", "SHA256"},
+	{"rsa_pss_rsae_sha384", 0x0805, "RSA-PSS", "SHA384"},
+	{"rsa_pss_rsae_sha512", 0x0806, "RSA-PSS", "SHA512"},
+	{"rsa_pss_pss_sha256", 0x0809, "RSA-PSS", "SHA256"},
+	{"rsa_pss_pss_sha384", 0x080a, "RSA-PSS", "SHA384"},
+	{"rsa_pss_pss_sha512", 0x080b, "RSA-PSS", "SHA512"},
+	{"rsa_pkcs1_sha256", 0x0401, "RSA", "SHA256"},
+	{"rsa_pkcs1_sha384", 0x0501, "RSA", "SHA384"},
+	{"rsa_pkcs1_sha512", 0x0601, "RSA", "SHA512"},
+	{"rsa_pkcs1_sha224", 0x0301, "RSA", "SHA224"},
+	{"rsa_pkcs1_sha1", 0x0201, "RSA", "SHA1"},
+	{"dsa_sha256", 0x0402, "DSA", "SHA256"},
+	{"dsa_sha384", 0x0502, "DSA", "SHA384"},
+	{"dsa_sha512", 0x0602, "DSA", "SHA512"},
+	{"dsa_sha224", 0x0302, "DSA", "SHA224"},
+	{"dsa_sha1", 0x0202, "DSA", "SHA1"},
+	{"mldsa44", 0x0904, "", ""},
+	{"mldsa65", 0x0905, "", ""},
+	{"mldsa87", 0x0906, "", ""},
+	{"ecdsa_brainpoolP256r1_sha256", 0x081a, "", ""},
+	{"ecdsa_brainpoolP384r1_sha384", 0x081b, "", ""},
+	{"ecdsa_brainpoolP512r1_sha512", 0x081c, "", ""},
+}
+
+// sslSigalgName is the name that SSL_get0_signature_name gives a signature
+// algorithm.
+func sslSigalgName(code tls.SignatureScheme) string {
+	for _, a := range sslSigalgTable {
+		if a.code == code {
+			return a.name
+		}
+	}
+	return ""
+}
+
+// sslSigorhash is get_sigorhash: whether a token of the "sig+hash" form
+// names a signature algorithm (sig) or a digest (hash), or neither.
+func sslSigorhash(token string) (sig, hash string) {
+	switch {
+	case strings.EqualFold(token, "RSA"):
+		return "RSA", ""
+	case strings.EqualFold(token, "RSA-PSS"), strings.EqualFold(token, "PSS"):
+		return "RSA-PSS", ""
+	case strings.EqualFold(token, "DSA"):
+		return "DSA", ""
+	case strings.EqualFold(token, "ECDSA"):
+		return "ECDSA", ""
+	}
+	// OBJ_sn2nid and OBJ_ln2nid: the short names are upper case, the long
+	// ones lower case.
+	for _, d := range []string{"SHA1", "SHA224", "SHA256", "SHA384", "SHA512"} {
+		if token == d || token == strings.ToLower(d) {
+			return "", d
+		}
+	}
+	return "", ""
+}
+
+// sslParseSigalgsList is tls1_set_sigalgs_list: the signature algorithms of
+// a list in the order given, or false for a list that
+// SSL_CTX_set1_sigalgs_list refuses. An element is the name of an algorithm
+// or a "sig+hash" pair, and a '?' before it ignores a name that is unknown.
+func sslParseSigalgsList(list string) ([]tls.SignatureScheme, bool) {
+	var out []tls.SignatureScheme
+	ret := sslConfParseListNoSpace(list, ':', func(elem string, empty bool) int {
+		if empty {
+			return 0
+		}
+		unknown := 0
+		if elem[0] == '?' {
+			unknown = 1
+			elem = elem[1:]
+		}
+		if len(elem) > 39 {
+			return 0
+		}
+		plus := strings.IndexByte(elem, '+')
+		if plus < 0 {
+			for _, a := range sslSigalgTable {
+				if strings.EqualFold(elem, a.name) {
+					out = append(out, a.code)
+					return 1
+				}
+			}
+			return unknown
+		}
+		first, second := elem[:plus], elem[plus+1:]
+		if second == "" {
+			return 0
+		}
+		var sig, hash string
+		for _, token := range []string{first, second} {
+			if s, h := sslSigorhash(token); s != "" {
+				sig = s
+			} else if h != "" {
+				hash = h
+			}
+		}
+		if sig == "" || hash == "" {
+			return unknown
+		}
+		for _, a := range sslSigalgTable {
+			if a.sig == sig && a.hash == hash {
+				out = append(out, a.code)
+				return 1
+			}
+		}
+		return unknown
+	})
+	return out, ret > 0 && len(out) > 0
+}
+
+// _ssl__SSLContext_set_client_sigalgs_impl is the translation of the method
+// of that name: SSL_CTX_set1_client_sigalgs_list.
+func _ssl__SSLContext_set_client_sigalgs_impl(ts *ThreadState, self Value, sigalgslist string) Value {
+	algs, ok := sslParseSigalgsList(sigalgslist)
+	if !ok {
+		sslSetErrorMessage(ts, "unrecognized signature algorithm", 3948)
+		return NULL
+	}
+	ctx := sslContextCast(self)
+	ctx.mu.Lock()
+	ctx.clientSigalgs = algs
+	ctx.mu.Unlock()
+	return Py_None
+}
+
+// _ssl__SSLContext_set_server_sigalgs_impl is the translation of the method
+// of that name: SSL_CTX_set1_sigalgs_list.
+func _ssl__SSLContext_set_server_sigalgs_impl(ts *ThreadState, self Value, sigalgslist string) Value {
+	algs, ok := sslParseSigalgsList(sigalgslist)
+	if !ok {
+		sslSetErrorMessage(ts, "unrecognized signature algorithm", 3973)
+		return NULL
+	}
+	ctx := sslContextCast(self)
+	ctx.mu.Lock()
+	ctx.serverSigalgs = algs
+	ctx.mu.Unlock()
+	return Py_None
+}
+
+// sslSigRecorder wraps the private key of a certificate that a connection
+// signs with, to learn which signature algorithm crypto/tls picked: its
+// ConnectionState does not say.
+type sslSigRecorder struct {
+	crypto.Signer
+	code *atomic.Uint32
+}
+
+func (r sslSigRecorder) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	sig, err := r.Signer.Sign(rand, digest, opts)
+	if err == nil {
+		r.code.Store(uint32(sslSignatureScheme(r.Public(), opts)))
+	}
+	return sig, err
+}
+
+// sslSignatureScheme is the signature algorithm of a signature that key made
+// with opts, as crypto/tls asks for it: RSA signs with PSS or PKCS #1 and the
+// hash, ECDSA names the hash (TLS 1.2 takes any hash with any curve, so the
+// curve is not what decides), and Ed25519 signs the message itself.
+func sslSignatureScheme(pub crypto.PublicKey, opts crypto.SignerOpts) tls.SignatureScheme {
+	h := opts.HashFunc()
+	switch pub.(type) {
+	case *rsa.PublicKey:
+		_, pss := opts.(*rsa.PSSOptions)
+		switch {
+		case pss && h == crypto.SHA256:
+			return tls.PSSWithSHA256
+		case pss && h == crypto.SHA384:
+			return tls.PSSWithSHA384
+		case pss && h == crypto.SHA512:
+			return tls.PSSWithSHA512
+		case h == crypto.SHA256:
+			return tls.PKCS1WithSHA256
+		case h == crypto.SHA384:
+			return tls.PKCS1WithSHA384
+		case h == crypto.SHA512:
+			return tls.PKCS1WithSHA512
+		case h == crypto.SHA1:
+			return tls.PKCS1WithSHA1
+		}
+	case *ecdsa.PublicKey:
+		switch h {
+		case crypto.SHA256:
+			return tls.ECDSAWithP256AndSHA256
+		case crypto.SHA384:
+			return tls.ECDSAWithP384AndSHA384
+		case crypto.SHA512:
+			return tls.ECDSAWithP521AndSHA512
+		case crypto.SHA1:
+			return tls.ECDSAWithSHA1
+		}
+	case ed25519.PublicKey:
+		return tls.Ed25519
+	}
+	return 0
+}
+
+// sslSigalgCerts is the certificates of a connection with the signature
+// algorithms that crypto/tls may sign with restricted to algs (all of them
+// when algs is nil), and the signatures recorded in code. OpenSSL's
+// set_server_sigalgs and set_client_sigalgs act on what the endpoint
+// advertises, which crypto/tls does not let a program change, so only what
+// this endpoint signs with can be restricted: a server's certificate by
+// set_server_sigalgs, and a client's by set_client_sigalgs (or, when that
+// was not called, set_server_sigalgs).
+func sslSigalgCerts(certs []tls.Certificate, algs []tls.SignatureScheme, code *atomic.Uint32) []tls.Certificate {
+	out := append([]tls.Certificate(nil), certs...)
+	for i := range out {
+		if signer, ok := out[i].PrivateKey.(crypto.Signer); ok {
+			out[i].PrivateKey = sslSigRecorder{signer, code}
+		}
+		if algs != nil {
+			out[i].SupportedSignatureAlgorithms = algs
+		}
+	}
+	return out
+}
+
+// sslPeerSigalg is the signature algorithm that the peer of a connection
+// signed its handshake with. OpenSSL reads it from the CertificateVerify or
+// ServerKeyExchange message, which crypto/tls does not report. It is the
+// one a peer with the default preferences chooses for its certificate:
+// RSA-PSS with SHA-256 for an RSA key, and for an ECDSA key the hash of its
+// curve.
+func sslPeerSigalg(st tls.ConnectionState) tls.SignatureScheme {
+	if len(st.PeerCertificates) == 0 || st.DidResume {
+		return 0
+	}
+	switch pub := st.PeerCertificates[0].PublicKey.(type) {
+	case *rsa.PublicKey:
+		return tls.PSSWithSHA256
+	case *ecdsa.PublicKey:
+		switch pub.Curve {
+		case elliptic.P256():
+			return tls.ECDSAWithP256AndSHA256
+		case elliptic.P384():
+			return tls.ECDSAWithP384AndSHA384
+		case elliptic.P521():
+			return tls.ECDSAWithP521AndSHA512
+		}
+	case ed25519.PublicKey:
+		return tls.Ed25519
+	}
+	return 0
+}
+
+// ssl_socket_signame_impl is the translation of the function of that name:
+// the signature algorithm of the client (self_socket_type false) or of the
+// server of the connection, the one this socket made when it is that
+// endpoint and its peer's otherwise.
+func ssl_socket_signame_impl(ts *ThreadState, sock *PySSLSocket, selfSocketType bool) Value {
+	if sock.engine == nil || !sslInitFinished(sock) {
+		return Py_None
+	}
+	var code tls.SignatureScheme
+	if sock.serverSide == selfSocketType {
+		code = tls.SignatureScheme(sock.engine.localSigalg.Load())
+	} else {
+		code = sslPeerSigalg(sslConnectionState(sock))
+	}
+	name := sslSigalgName(code)
+	if name == "" {
+		return Py_None
+	}
+	return PyUnicode_FromString(name)
+}
+
+// _ssl__SSLSocket_client_sigalg_impl is the translation of the method of that
+// name.
+func _ssl__SSLSocket_client_sigalg_impl(ts *ThreadState, self Value) Value {
+	return ssl_socket_signame_impl(ts, sslSocketCast(self), false)
+}
+
+// _ssl__SSLSocket_server_sigalg_impl is the translation of the method of that
+// name.
+func _ssl__SSLSocket_server_sigalg_impl(ts *ThreadState, self Value) Value {
+	return ssl_socket_signame_impl(ts, sslSocketCast(self), true)
 }

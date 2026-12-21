@@ -552,3 +552,25 @@ func _ssl__SSLContext_get_groups(ts *ThreadState, self Value, args []Value, kwna
 	}
 	return _ssl__SSLContext_get_groups_impl(ts, self, includeAliases)
 }
+
+/* --- signature algorithms --------------------------------------------------- */
+
+// _ssl__SSLContext_set_client_sigalgs is the METH_O method set_client_sigalgs
+// (sigalgslist: str).
+func _ssl__SSLContext_set_client_sigalgs(ts *ThreadState, self, arg Value) Value {
+	sigalgslist, ok := sslClinicStr(ts, "set_client_sigalgs", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_client_sigalgs_impl(ts, self, sigalgslist)
+}
+
+// _ssl__SSLContext_set_server_sigalgs is the METH_O method set_server_sigalgs
+// (sigalgslist: str).
+func _ssl__SSLContext_set_server_sigalgs(ts *ThreadState, self, arg Value) Value {
+	sigalgslist, ok := sslClinicStr(ts, "set_server_sigalgs", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_server_sigalgs_impl(ts, self, sigalgslist)
+}

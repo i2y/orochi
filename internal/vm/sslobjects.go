@@ -311,6 +311,8 @@ func sslInitObjectTypes() {
 			{MlName: "get_channel_binding", MlMeth: methFastcallKw(_ssl__SSLSocket_get_channel_binding), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "get_channel_binding($self, /, cb_type='tls-unique')\n--\n\nGet channel binding data for current connection.\n\nRaise ValueError if the requested `cb_type` is not supported.\nReturn bytes of the data or None if the data is not available (e.g.\nbefore the handshake).\nOnly 'tls-unique' channel binding data from RFC 5929 is supported."},
 			{MlName: "cipher", MlMeth: methNoargs(sslSocketCipher), MlFlags: METH_NOARGS, MlDoc: "cipher($self, /)\n--\n\n"},
 			{MlName: "group", MlMeth: methNoargs(_ssl__SSLSocket_group_impl), MlFlags: METH_NOARGS, MlDoc: "group($self, /)\n--\n\n"},
+			{MlName: "client_sigalg", MlMeth: methNoargs(_ssl__SSLSocket_client_sigalg_impl), MlFlags: METH_NOARGS, MlDoc: "client_sigalg($self, /)\n--\n\n"},
+			{MlName: "server_sigalg", MlMeth: methNoargs(_ssl__SSLSocket_server_sigalg_impl), MlFlags: METH_NOARGS, MlDoc: "server_sigalg($self, /)\n--\n\n"},
 			{MlName: "shared_ciphers", MlMeth: methNoargs(sslSocketSharedCiphers), MlFlags: METH_NOARGS, MlDoc: "shared_ciphers($self, /)\n--\n\n"},
 			{MlName: "version", MlMeth: methNoargs(sslSocketVersion), MlFlags: METH_NOARGS, MlDoc: "version($self, /)\n--\n\n"},
 			{MlName: "selected_alpn_protocol", MlMeth: methNoargs(sslSocketSelectedALPN), MlFlags: METH_NOARGS, MlDoc: "selected_alpn_protocol($self, /)\n--\n\n"},

@@ -139,3 +139,68 @@ trial('tls12 client', lambda cc, sc: (cc.set_groups('P-384'), setattr(cc, 'maxim
 trial('tls12 server', lambda cc, sc: (sc.set_groups('P-256'), setattr(cc, 'maximum_version', 0x303)))
 `)
 }
+
+func TestSSLSetSigalgsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslGroupsPrelude+`
+c = _ssl._SSLContext(_ssl.PROTOCOL_TLS_SERVER)
+for m in ('set_client_sigalgs', 'set_server_sigalgs'):
+    f = getattr(c, m)
+    print(m, f.__doc__, f.__text_signature__)
+    for s in ['', 'x', 'ed25519', 'ED25519', 'ed448', 'ECDSA+SHA256', 'ecdsa+sha256', 'RSA+SHA256', 'SHA256+RSA',
+              'rsa_pss_rsae_sha256', 'RSA-PSS+SHA256', 'PSS+SHA256', 'pss+sha256', 'RSA-PSS+SHA1', 'RSA-PSS+SHA224',
+              'ECDSA+SHA256:ed25519', 'ed25519:', ':ed25519', 'ed25519::ed448', 'ed25519:x', '?x', '?x:ed25519', '?ed25519',
+              '??ed25519', '?', 'x:?ed25519', 'ecdsa_secp256r1_sha256', 'ecdsa_secp256r1_sha384', 'ecdsa_secp256r1_sha256 ',
+              ' ed25519', 'ed25519 : ed448', 'ed25519 ed448', 'ECDSA+SHA1', 'ECDSA+SHA224', 'ECDSA+SHA384', 'ECDSA+SHA512',
+              'ECDSA+SHA-256', 'ECDSA+SHA3-256', 'ECDSA+MD5', 'RSA+SHA1', 'DSA+SHA1', 'DSA+SHA512', 'RSA+RIPEMD160',
+              'EdDSA+SHA256', 'ED25519+SHA256', 'ed25519+', '+SHA256', 'ECDSA+', 'RSA+SHA256+SHA1', 'ECDSA',
+              'SHA256', '0x0403', 'mldsa44', 'MLDSA65', 'mldsa87', 'gostr34102012_256', 'rsa_pkcs1_md5_sha1',
+              'rsa_pkcs1_sha1', 'rsa_pkcs1_sha224', 'rsa_pss_pss_sha384', 'ecdsa_brainpoolP256r1tls13_sha256',
+              'ecdsa_brainpoolP256r1_sha256', 'dsa_sha256', 'ecdsa_sha1', 'ecdsa_sha224', 'RSA+SHA256:RSA-PSS+SHA384',
+              'A' * 70, 'RSA+SHA256:?bogus', 'ECDSA+SHA384:?x:ed448', ':'.join(['ed25519'] * 40)]:
+        print(m, repr(s)[:40], run(f, s))
+    for a in [None, 1, b'ed25519', ['ed25519'], 'ed25519\x00', object]:
+        print(m, repr(a), run(f, a))
+    print(m, run(f))
+    print(m, run(f, 'ed25519', 'ed448'))
+    print(m, run(f, sigalgslist='ed25519'))
+`)
+}
+
+func TestSSLSigalgHandshakeSameAsCPython(t *testing.T) {
+	// The signature algorithm of the peer is read from the handshake by OpenSSL and derived
+	// from the peer's certificate here, so these use the default preferences of the peer.
+	// A server context's set_client_sigalgs and a client context's set_server_sigalgs
+	// act on what the other endpoint signs with, which crypto/tls cannot be told, so
+	// only the restrictions of the endpoint's own signature are tried.
+	checkSameAsCPython(t, sslGroupsPrelude+`
+def sigtrial(label, cfg, cert='keycert3.pem', client_cert=None, peers=False):
+    try:
+        c, s, ci, co, si, so = pair(cfg=cfg, cert=cert, client_cert=client_cert)
+        print(label, run(c.server_sigalg), run(c.client_sigalg), run(s.server_sigalg), run(s.client_sigalg))
+        ok, err = handshake(c, s, ci, co, si, so)
+        if ok and peers:
+            print(label, c.version(), run(c.server_sigalg), run(c.client_sigalg), run(s.server_sigalg), run(s.client_sigalg))
+        elif ok:
+            # what each endpoint signed with: the client's client_sigalg, the server's server_sigalg
+            print(label, c.version(), run(c.client_sigalg), run(s.server_sigalg))
+        else:
+            print(label, err)
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+
+c, s, ci, co, si, so = pair()
+print(c.client_sigalg.__doc__, c.client_sigalg.__text_signature__, run(c.client_sigalg, 1))
+print(c.server_sigalg.__doc__, c.server_sigalg.__text_signature__, run(c.server_sigalg, 1))
+sigtrial('default rsa', None, peers=True)
+sigtrial('default ecc', None, cert='keycertecc.pem', peers=True)
+for sa in ['rsa_pss_rsae_sha384', 'RSA-PSS+SHA512', 'rsa_pss_rsae_sha256:rsa_pss_rsae_sha512', 'ed25519', 'ECDSA+SHA256',
+           'rsa_pkcs1_sha256', 'ed448', 'rsa_pss_rsae_sha256']:
+    sigtrial('server ctx set_server_sigalgs, rsa server ' + sa, lambda cc, sc, sa=sa: sc.set_server_sigalgs(sa))
+    sigtrial('client ctx set_client_sigalgs, rsa server ' + sa, lambda cc, sc, sa=sa: cc.set_client_sigalgs(sa))
+sigtrial('server ecc', lambda cc, sc: sc.set_server_sigalgs('ecdsa_secp384r1_sha384'), cert='keycertecc.pem')
+for sa in ['rsa_pss_rsae_sha384', 'rsa_pss_rsae_sha256:rsa_pss_rsae_sha512', 'RSA-PSS+SHA512']:
+    sigtrial('client cert client_sigalgs ' + sa, lambda cc, sc, sa=sa: cc.set_client_sigalgs(sa), client_cert='keycert3.pem')
+    sigtrial('client cert server_sigalgs ' + sa, lambda cc, sc, sa=sa: cc.set_server_sigalgs(sa), client_cert='keycert3.pem')
+sigtrial('client cert ecc', None, client_cert='keycertecc.pem', peers=True)
+`)
+}

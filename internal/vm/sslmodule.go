@@ -467,6 +467,11 @@ type PySSLContext struct {
 	groupsSet bool
 	groups    []tls.CurveID
 
+	// serverSigalgs and clientSigalgs are the lists that
+	// set_server_sigalgs and set_client_sigalgs took, nil until then.
+	serverSigalgs []tls.SignatureScheme
+	clientSigalgs []tls.SignatureScheme
+
 	// store is the X509_STORE of the SSL_CTX (sslx509store.go), with a
 	// lock of its own; securityLevel is the sec_level of its CERT, which
 	// @SECLEVEL in the cipher string sets.
@@ -860,6 +865,8 @@ func init() {
 			{MlName: "_wrap_bio", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_bio), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_bio($self, /, incoming, outgoing, server_side,\n          server_hostname=None, *, owner=None, session=None)\n--\n\n"},
 			{MlName: "set_ciphers", MlMeth: methO(_ssl__SSLContext_set_ciphers), MlFlags: METH_O, MlDoc: "set_ciphers($self, cipherlist, /)\n--\n\n"},
 			{MlName: "set_groups", MlMeth: methO(_ssl__SSLContext_set_groups), MlFlags: METH_O, MlDoc: "set_groups($self, grouplist, /)\n--\n\n"},
+			{MlName: "set_client_sigalgs", MlMeth: methO(_ssl__SSLContext_set_client_sigalgs), MlFlags: METH_O, MlDoc: "set_client_sigalgs($self, sigalgslist, /)\n--\n\n"},
+			{MlName: "set_server_sigalgs", MlMeth: methO(_ssl__SSLContext_set_server_sigalgs), MlFlags: METH_O, MlDoc: "set_server_sigalgs($self, sigalgslist, /)\n--\n\n"},
 			{MlName: "_set_alpn_protocols", MlMeth: methO(_ssl__SSLContext__set_alpn_protocols), MlFlags: METH_O, MlDoc: "_set_alpn_protocols($self, protos, /)\n--\n\n"},
 			{MlName: "load_cert_chain", MlMeth: methFastcallKw(_ssl__SSLContext_load_cert_chain), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "load_cert_chain($self, /, certfile, keyfile=None, password=None)\n--\n\n"},
 			{MlName: "load_dh_params", MlMeth: methO(_ssl__SSLContext_load_dh_params), MlFlags: METH_O, MlDoc: "load_dh_params($self, path, /)\n--\n\n"},
