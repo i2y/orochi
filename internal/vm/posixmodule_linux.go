@@ -1194,7 +1194,7 @@ func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, fla
 	dir_fd int, follow_symlinks int) Value {
 	if path_and_dir_fd_invalid(ts, "statx", path, dir_fd) != 0 ||
 		dir_fd_and_fd_invalid(ts, "statx", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "statx", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "statx", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
@@ -1225,8 +1225,17 @@ func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, fla
 	self := statxResultCAST(v)
 
 	var err error
+	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.fd != -1 {
+	if sb != nil && path.is_fd {
+		// orochi: a descriptor of the code (sandbox_fds.go).
+		err = sb.WithFd(path.fd, func() error {
+			return unix.Statx(path.fd, "", flags|unix.AT_EMPTY_PATH, int(mask), &self.stx)
+		})
+	} else if sb != nil {
+		// orochi: a Read entry (sandbox.go).
+		err = sandboxStatx(sb, *path.narrow, follow_symlinks != 0, flags, int(mask), &self.stx)
+	} else if path.is_fd {
 		err = unix.Statx(path.fd, "", flags|unix.AT_EMPTY_PATH, int(mask), &self.stx)
 	} else {
 		err = unix.Statx(dir_fd, *path.narrow, flags, int(mask), &self.stx)
@@ -1242,6 +1251,34 @@ func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, fla
 	self.dev = unix.Mkdev(self.stx.Dev_major, self.stx.Dev_minor)
 
 	return v
+}
+
+// sandboxStatx is statx(2) of path in the sandbox, as Sandbox.Stat is
+// stat(2): a Read entry, the last component not followed by the call
+// itself.
+func sandboxStatx(sb *Sandbox, path string, follow bool, flags, mask int, stx *unix.Statx_t) error {
+	if path == sandboxDevNull {
+		return sbRetry(func() error { return unix.Statx(unix.AT_FDCWD, path, flags, mask, stx) })
+	}
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbRead); err != nil {
+			return err
+		}
+		if follow {
+			var probe unix.Statx_t
+			if err := sbRetry(func() error {
+				return unix.Statx(at.dirfd, at.name, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_TYPE, &probe)
+			}); err != nil {
+				return err
+			}
+			if probe.Mode&unix.S_IFMT == unix.S_IFLNK {
+				return sbCheckSymlink(at.dirfd, at.name, unix.ELOOP)
+			}
+		}
+		return sbRetry(func() error {
+			return unix.Statx(at.dirfd, at.name, flags|unix.AT_SYMLINK_NOFOLLOW, mask, stx)
+		})
+	})
 }
 
 const os_statx__doc__ = "statx($module, /, path, mask, *, flags=0, dir_fd=None,\n" +

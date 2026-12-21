@@ -483,3 +483,63 @@ show('recvmsg 4args', s.recvmsg, 1, 0, 0, 1)
 s.close()
 `)
 }
+
+// TestPy315PosixNegativeFd checks that a negative int given as a path is
+// a file descriptor in 3.15 (path_t.is_fd), so that every function that
+// accepts one fails with EBADF, as test_negative_fd_ebadf of CPython 3.15
+// expects, and that fd and follow_symlinks together are rejected for any
+// descriptor.
+func TestPy315PosixNegativeFd(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, sys, errno, tempfile
+def show(label, f, *args, **kw):
+    try:
+        print(label, repr(f(*args, **kw)))
+    except BaseException as e:
+        print(label, 'EXC', type(e).__name__, getattr(e, 'errno', None), str(e))
+for fd in (-1, -5):
+    tests = [(os.stat, fd)]
+    if hasattr(os, 'statx'):
+        tests.append((os.statx, fd, 0))
+    if os.chdir in os.supports_fd:
+        tests.append((os.chdir, fd))
+    if os.chmod in os.supports_fd:
+        tests.append((os.chmod, fd, 0o777))
+    if hasattr(os, 'chown') and os.chown in os.supports_fd:
+        tests.append((os.chown, fd, 0, 0))
+    if os.listdir in os.supports_fd:
+        tests.append((os.listdir, fd))
+    if os.utime in os.supports_fd:
+        tests.append((os.utime, fd, (0, 0)))
+    if hasattr(os, 'truncate') and os.truncate in os.supports_fd:
+        tests.append((os.truncate, fd, 0))
+    if os.scandir in os.supports_fd:
+        tests.append((os.scandir, fd))
+    for func, *args in tests:
+        show('%s %r' % (func.__name__, args), func, *args)
+    show('stat nofollow', os.stat, fd, follow_symlinks=False)
+    show('chown nofollow', os.chown, fd, 0, 0, follow_symlinks=False)
+    show('utime nofollow', os.utime, fd, (0, 0), follow_symlinks=False)
+d = tempfile.mkdtemp()
+dfd = os.open(d, os.O_RDONLY)
+show('stat dir_fd', os.stat, -1, dir_fd=dfd)
+show('stat fd nofollow', os.stat, dfd, follow_symlinks=False)
+show('stat fd', lambda: os.stat(dfd).st_nlink >= 2)
+os.close(dfd)
+os.rmdir(d)
+`)
+}
+
+// TestPy315PosixDocs checks the docstrings that 3.15 corrects: access,
+// getppid, _inputhook and _is_inputhook_installed, and the trackfd of the
+// mmap documentation, and the layout of mmap.mmap, whose weak reference
+// slot is at offset 64 now that trackfd moved to the end of the struct.
+func TestPy315PosixDocs(t *testing.T) {
+	checkSameAsCPython(t, `
+import posix, mmap
+for f in (posix.access, posix.getppid, posix._inputhook, posix._is_inputhook_installed):
+    print(f.__name__, repr(f.__doc__), f.__text_signature__)
+print(repr(mmap.mmap.__doc__))
+print(mmap.mmap.__basicsize__, mmap.mmap.__weakrefoffset__, mmap.mmap.__itemsize__)
+`)
+}

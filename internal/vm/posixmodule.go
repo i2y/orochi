@@ -921,9 +921,9 @@ func dir_fd_and_fd_invalid(ts *ThreadState, function_name string, dir_fd, fd int
 // fd_and_follow_symlinks_invalid raises the ValueError of
 // follow_symlinks=False given with a file descriptor, returning 1, or
 // returns 0.
-func fd_and_follow_symlinks_invalid(ts *ThreadState, function_name string, fd int,
+func fd_and_follow_symlinks_invalid(ts *ThreadState, function_name string, is_fd bool,
 	follow_symlinks int) int {
-	if (fd >= 0) && (follow_symlinks == 0) {
+	if is_fd && (follow_symlinks == 0) {
 		PyErr_Format(ts, PyExc_ValueError,
 			"%s: cannot use fd and follow_symlinks together",
 			function_name)
@@ -1442,16 +1442,16 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 
 	if path_and_dir_fd_invalid(ts, "stat", path, dir_fd) != 0 ||
 		dir_fd_and_fd_invalid(ts, "stat", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "stat", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "stat", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a descriptor of the code (sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error { return unix.Fstat(path.fd, &st) }))
-	} else if path.fd != -1 {
+	} else if path.is_fd {
 		result = posix_result(ts, unix.Fstat(path.fd, &st)) // FSTAT
 	} else if sb != nil {
 		// orochi: a Read entry (sandbox.go).
@@ -1531,14 +1531,14 @@ func os_chdir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	}
 	if ts.interp.sandbox != nil {
 		// orochi: the working directory is the whole process's.
-		if path.fd != -1 {
+		if path.is_fd {
 			return sandboxForbid(ts)
 		}
 		return sandboxRaise(ts, errSandboxForbidden, path.object)
 	}
 
 	_save := PyEval_SaveThread(ts)
-	if path.fd != -1 { // HAVE_FCHDIR
+	if path.is_fd { // HAVE_FCHDIR
 		result = posix_result(ts, unix.Fchdir(path.fd))
 	} else {
 		result = posix_result(ts, unix.Chdir(*path.narrow))
@@ -1584,7 +1584,7 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
@@ -1599,7 +1599,7 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 		fchmodat_nofollow_unsupported = result != 0 &&
 			((ts.errno == int(unix.ENOTSUP)) || (ts.errno == int(unix.EOPNOTSUPP))) &&
 			follow_symlinks == 0
-	} else if path.fd != -1 { // HAVE_FCHMOD
+	} else if path.is_fd { // HAVE_FCHMOD
 		result = posix_result(ts, unix.Fchmod(path.fd, uint32(mode)))
 	} else if HAVE_LCHMOD && (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) {
 		result = lchmod(ts, *path.narrow, uint32(mode))
@@ -1728,7 +1728,7 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 	var result int
 
 	if dir_fd_and_fd_invalid(ts, "chown", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "chown", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "chown", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
@@ -1742,7 +1742,7 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
@@ -1754,7 +1754,7 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
 		result = posix_result(ts, sb.Chown(*path.narrow, int(int32(uid)), int(int32(gid)), follow_symlinks != 0))
-	} else if path.fd != -1 { // HAVE_FCHOWN
+	} else if path.is_fd { // HAVE_FCHOWN
 		result = posix_result(ts, unix.Fchown(path.fd, int(int32(uid)), int(int32(gid))))
 	} else if (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) { // HAVE_LCHOWN
 		result = posix_result(ts, unix.Lchown(*path.narrow, int(int32(uid)), int(int32(gid))))
@@ -2064,7 +2064,7 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 	fd := -1            // HAVE_FDOPENDIR
 
 	ts.errno = 0
-	if path.fd != -1 { // HAVE_FDOPENDIR
+	if path.is_fd { // HAVE_FDOPENDIR
 		/* closedir() closes the FD, so we duplicate it */
 		fd = sandboxDupFd(ts, path.fd) // orochi: _Py_dup (sandbox_fds.go)
 		if fd == -1 {
@@ -2595,7 +2595,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 
 	if path_and_dir_fd_invalid(ts, "utime", path, dir_fd) != 0 ||
 		dir_fd_and_fd_invalid(ts, "utime", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "utime", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "utime", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
@@ -2614,7 +2614,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		if !sb.fds.use(path.fd) {
@@ -2633,7 +2633,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 		result = utime_nofollow_symlinks(ts, &utime, *path.narrow)
 	} else if (dir_fd != DEFAULT_DIR_FD) || (follow_symlinks == 0) { // HAVE_UTIMENSAT
 		result = utime_dir_fd(ts, &utime, dir_fd, *path.narrow, follow_symlinks)
-	} else if path.fd != -1 { // HAVE_FUTIMENS
+	} else if path.is_fd { // HAVE_FUTIMENS
 		result = utime_fd(ts, &utime, path.fd)
 	} else {
 		result = utime_default(ts, &utime, *path.narrow)
@@ -3560,7 +3560,7 @@ func os_ftruncate_impl(ts *ThreadState, module Value, fd int, length int64) Valu
 func os_truncate_impl(ts *ThreadState, module Value, path *path_t, length int64) Value {
 	var result int
 
-	if path.fd != -1 {
+	if path.is_fd {
 		return os_ftruncate_impl(ts, module, path.fd, length)
 	}
 
@@ -6622,7 +6622,7 @@ func DirEntry_from_posix_info(ts *ThreadState, module Value, path *path_t, name 
 	entry.stat = NULL
 	entry.lstat = NULL
 
-	if path.fd != -1 {
+	if path.is_fd {
 		entry.dir_fd = path.fd
 	} else {
 		entry.dir_fd = DEFAULT_DIR_FD
@@ -6645,7 +6645,7 @@ func DirEntry_from_posix_info(ts *ThreadState, module Value, path *path_t, name 
 		goto error
 	}
 
-	if path.fd != -1 {
+	if path.is_fd {
 		entry.path = entry.name
 	} else if entry.path.IsNULL() {
 		goto error
@@ -6695,7 +6695,7 @@ func ScandirIterator_closedir(ts *ThreadState, iterator *ScandirIterator) {
 
 	iterator.dirp = nil
 	_save := PyEval_SaveThread(ts)
-	if iterator.path.fd != -1 { // HAVE_FDOPENDIR
+	if iterator.path.is_fd { // HAVE_FDOPENDIR
 		rewinddir(dirp)
 	}
 	closedir(ts, dirp)
@@ -6830,7 +6830,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 
 	/* POSIX */
 	ts.errno = 0
-	if iterator.path.fd != -1 { // HAVE_FDOPENDIR
+	if iterator.path.is_fd { // HAVE_FDOPENDIR
 		// HAVE_FDOPENDIR_RUNTIME
 		/* closedir() closes the FD, so we duplicate it */
 		fd = sandboxDupFd(ts, iterator.path.fd) // orochi: _Py_dup (sandbox_fds.go)
@@ -6865,7 +6865,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 
 	// orochi: see ScandirIterator_cleanup.
 	runtime.AddCleanup(iterator, ScandirIterator_cleanup,
-		scandir_cleanup{dirp: iterator.dirp, rewind: iterator.path.fd != -1})
+		scandir_cleanup{dirp: iterator.dirp, rewind: iterator.path.is_fd})
 
 	return valueOf(iterator)
 
@@ -7431,8 +7431,8 @@ const os_access__doc__ = "access($module, /, path, mode, *, dir_fd=None, effecti
 	"  NotImplementedError.\n" +
 	"\n" +
 	"Note that most operations will use the effective uid/gid, therefore this\n" +
-	"  routine can be used in a suid/sgid environment to test if the invoking user\n" +
-	"  has the specified access to the path."
+	"  routine can be used in a suid/sgid environment to test if the invoking\n" +
+	"  user has the specified access to the path."
 
 const os_chdir__doc__ = "chdir($module, /, path)\n" +
 	"--\n" +
@@ -7781,7 +7781,7 @@ const os_getppid__doc__ = "getppid($module, /)\n" +
 	"Return the parent's process id.\n" +
 	"\n" +
 	"If the parent process has already exited, Windows machines will still\n" +
-	"return its id; others systems will return the id of the 'init' proces\n" +
+	"return its id; other systems will return the id of the 'init' process\n" +
 	"(1)."
 
 const os_getlogin__doc__ = "getlogin($module, /)\n" +
@@ -8181,12 +8181,12 @@ const os_waitstatus_to_exitcode__doc__ = "waitstatus_to_exitcode($module, /, sta
 const os__inputhook__doc__ = "_inputhook($module, /)\n" +
 	"--\n" +
 	"\n" +
-	"Calls PyOS_CallInputHook droppong the GIL first"
+	"Calls PyOS_InputHook dropping the GIL first"
 
 const os__is_inputhook_installed__doc__ = "_is_inputhook_installed($module, /)\n" +
 	"--\n" +
 	"\n" +
-	"Checks if PyOS_CallInputHook is set"
+	"Checks if PyOS_InputHook is set"
 
 const os__create_environ__doc__ = "_create_environ($module, /)\n" +
 	"--\n" +

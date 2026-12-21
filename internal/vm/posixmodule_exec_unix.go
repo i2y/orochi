@@ -327,19 +327,19 @@ fail_0:
 }
 
 // posix_exec replaces the process with the program of path (its fd when
-// path.fd > -1, linux's fexecve), with the arguments argv and the
+// path.is_fd, linux's fexecve), with the arguments argv and the
 // environment envp, as the C library's execve does, after giving the
 // process the state CPython's would have (see the top of the file). It
 // returns only when the exec fails, with ts.errno set and the state taken
 // back.
 func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
-	if path.fd <= -1 && path.narrow == nil {
+	if !path.is_fd && path.narrow == nil {
 		// execve(NULL, ...): C passes a NULL path, which the kernel
 		// refuses.
 		ts.errno = int(unix.EFAULT)
 		return
 	}
-	if path.fd > -1 {
+	if path.is_fd {
 		// orochi: a descriptor of the code (sandbox_fds.go).
 		if !sandboxFdHold(ts, path.fd) {
 			return
@@ -397,7 +397,7 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 	nofile_restore_process()
 
 	var errno int
-	if path.fd > -1 {
+	if path.is_fd {
 		errno = exec_fexecve(path.fd, argv, envp)
 	} else {
 		errno = posix_errno(syscall.Exec(*path.narrow, argv, envp))

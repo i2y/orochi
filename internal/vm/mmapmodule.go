@@ -1428,7 +1428,7 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 	return m_objv
 }
 
-const mmap_doc = "Windows: mmap(fileno, length[, tagname[, access[, offset]]])\n" +
+const mmap_doc = "Windows: mmap(fileno, length[, tagname[, access[, offset[, trackfd]]]])\n" +
 	"\n" +
 	"Maps length bytes from the file specified by the file handle fileno,\n" +
 	"and returns a mmap object.  If length is larger than the current size\n" +
@@ -1520,7 +1520,7 @@ func init() {
 		TpMethods:   mmap_methods(),
 		// Py_tp_members (mmap_object_members): the member
 		// __weaklistoffset__ is TpWeaklistoffset.
-		TpWeaklistoffset: 72, // offsetof(mmap_object, weakreflist)
+		TpWeaklistoffset: 64, // offsetof(mmap_object, weakreflist)
 		TpGetset:         mmap_object_getset,
 		TpNew:            new_mmap_object,
 
