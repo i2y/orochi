@@ -5,23 +5,25 @@
 
 package vm
 
-// The states of a generator's frame (CPython's PyFrameState).
+// The states of a generator's frame (CPython's PyFrameState). The free
+// threaded build of CPython holds a frame in FRAME_SUSPENDED_YIELD_FROM_LOCKED
+// while it reads gi_yieldfrom; orochi, like the default build, does not.
 const (
-	FRAME_CREATED              int8 = -3
-	FRAME_SUSPENDED            int8 = -2
-	FRAME_SUSPENDED_YIELD_FROM int8 = -1
-	FRAME_EXECUTING            int8 = 0
-	FRAME_COMPLETED            int8 = 1
-	FRAME_CLEARED              int8 = 4
+	FRAME_CREATED                     int8 = 0
+	FRAME_SUSPENDED                   int8 = 1
+	FRAME_SUSPENDED_YIELD_FROM        int8 = 2
+	FRAME_SUSPENDED_YIELD_FROM_LOCKED int8 = 3
+	FRAME_EXECUTING                   int8 = 4
+	FRAME_CLEARED                     int8 = 5
 )
 
 // FRAME_STATE_SUSPENDED reports whether s is a suspended state.
 func FRAME_STATE_SUSPENDED(s int8) bool {
-	return s == FRAME_SUSPENDED || s == FRAME_SUSPENDED_YIELD_FROM
+	return s >= FRAME_SUSPENDED && s <= FRAME_SUSPENDED_YIELD_FROM_LOCKED
 }
 
-// FRAME_STATE_FINISHED reports whether s is a state after the frame ran.
-func FRAME_STATE_FINISHED(s int8) bool { return s >= FRAME_COMPLETED }
+// FRAME_STATE_FINISHED reports whether s is the state after the frame ran.
+func FRAME_STATE_FINISHED(s int8) bool { return s == FRAME_CLEARED }
 
 const (
 	NON_INIT_CORO_MSG          = "can't send non-None value to a just-started coroutine"
@@ -665,11 +667,11 @@ func frameStateString(frameState int8, created, suspended, running, closed *StrO
 	switch frameState {
 	case FRAME_CREATED:
 		return created.value()
-	case FRAME_SUSPENDED, FRAME_SUSPENDED_YIELD_FROM:
+	case FRAME_SUSPENDED, FRAME_SUSPENDED_YIELD_FROM, FRAME_SUSPENDED_YIELD_FROM_LOCKED:
 		return suspended.value()
 	case FRAME_EXECUTING:
 		return running.value()
-	default:
+	default: // FRAME_CLEARED
 		return closed.value()
 	}
 }

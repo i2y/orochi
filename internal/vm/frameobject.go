@@ -1,5 +1,5 @@
 // Translates Objects/frameobject.c (with Objects/clinic/frameobject.c.h) of
-// CPython 3.14.6: frame objects and the FrameLocalsProxy of PEP 667, which
+// CPython 3.15.3: frame objects and the FrameLocalsProxy of PEP 667, which
 // f_locals returns for optimized frames and which writes through to their
 // fast locals; and, at the end, the functions of Python/ceval.c that return
 // the locals, globals and builtins of the running frame.

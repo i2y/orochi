@@ -1,6 +1,6 @@
 // Translates Include/internal/pycore_interpframe_structs.h,
 // Include/internal/pycore_interpframe.h, Include/internal/pycore_frame.h
-// and Python/frame.c of CPython 3.14.6: the frames of running Python code
+// and Python/frame.c of CPython 3.15.3: the frames of running Python code
 // (_PyInterpreterFrame), the frame object's struct, and the handing over of
 // a frame's data to its frame object when the frame ends.
 //
@@ -8,10 +8,11 @@
 // and _PyThreadState_PopFrame, Python/pystate.c) are here too. Left out are
 // _PyFrame_Traverse (Go's collector traces frames), the stack pointer of
 // CPython's frames (orochi's bytecode addresses registers, whose liveness
-// replaces the stack pointer), and
-// PyUnstable_ExecutableKinds (a table for debuggers that read CPython's
-// frames from another process). PyUnstable_InterpreterFrame_GetLine of
-// Python/frame.c is in genobject.go, which uses it.
+// replaces the stack pointer), and PyUnstable_ExecutableKinds and the
+// last_profiled_frame anchor of _PyThreadState_UpdateLastProfiledFrame (for
+// debuggers and profilers that read CPython's frames from another process).
+// PyUnstable_InterpreterFrame_GetLine of Python/frame.c is in genobject.go,
+// which uses it.
 
 package vm
 
@@ -21,7 +22,6 @@ const (
 	FRAME_OWNED_BY_GENERATOR    = 1
 	FRAME_OWNED_BY_FRAME_OBJECT = 2
 	FRAME_OWNED_BY_INTERPRETER  = 3
-	FRAME_OWNED_BY_CSTACK       = 4
 )
 
 // _PyInterpreterFrame is the state of a running Python function: its code,
