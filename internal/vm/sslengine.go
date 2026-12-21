@@ -241,15 +241,49 @@ func (w sslKeyLogWriter) Write(line []byte) (int, error) {
 		// BIO_printf, chains it to the one it finds pending (3.15) and
 		// raises it after the SSL call. That write goes through a buffered
 		// FILE, which fails only once its buffer is full, so the few lines
-		// of a handshake never reach it. What CPython does see is the
-		// failed flush, which BIO_flush leaves in the OpenSSL error queue:
-		// an SSL call that then returns without completing raises
-		// SSLError "[BIO] system lib" for it. Neither is reproduced: a
-		// returned error would fail the handshake here with another error,
-		// so a failed write is dropped.
-		_, _ = ctx.keylogFile.Write(line)
+		// of a handshake never reach it, and a returned error would fail
+		// the handshake here with another error, so a failed write is not
+		// returned. What CPython does see is the failed flush, which
+		// BIO_flush leaves in the OpenSSL error queue: an SSL call that
+		// then returns without completing raises SSLError "[BIO] system
+		// lib" for it (sslQueuedError).
+		if _, err := ctx.keylogFile.Write(line); err != nil {
+			if w.e.serverSide && bytes.HasPrefix(line, []byte("CLIENT_TRAFFIC_SECRET_0 ")) {
+				// A TLS 1.3 server logs this secret once it has the
+				// client's Finished, where crypto/tls does so with the
+				// rest of its flight: the handshake that completes
+				// queues it (sslSocketDoHandshake).
+				w.e.keylogDeferred.Store(true)
+			} else {
+				sslErrorQueue.Add(1)
+			}
+		}
 	}
 	return len(line), nil
+}
+
+// sslErrorQueue counts the entries of OpenSSL's error queue that a failed
+// flush of the keylog file left (ERR_raise in file_ctrl). The queue belongs
+// to a thread and every SSL object that it calls, and the next SSL call
+// that returns without completing finds an entry in SSL_get_error and
+// raises it: SSL_ERROR_SYSCALL, as the first entry is the system error,
+// with the text of the last one. Raising it empties the queue
+// (PySSL_SetError); so do a handshake that a server completes and the
+// session ticket that a TLS 1.3 client reads.
+//
+// orochi: the count is shared by all threads, where the queue is a
+// thread's: only a keylog file that fails to write puts anything in it.
+var sslErrorQueue atomic.Int32
+
+// sslQueuedError raises the error that SSL_get_error finds in the queue
+// for a call that returned without completing, and reports whether there
+// was one.
+func sslQueuedError(ts *ThreadState, state *sslmoduleState, line int) bool {
+	if sslErrorQueue.Swap(0) == 0 {
+		return false
+	}
+	fillAndSetSSLError(ts, state, NULL, 5, "system lib", "BIO", "", -1, "", line)
+	return true
 }
 
 // sslRecordHeaderError is a record header that OpenSSL's record layer
@@ -452,6 +486,8 @@ func (c *sslClientSessionCache) Get(key string) (*tls.ClientSessionState, bool) 
 func (c *sslClientSessionCache) Put(key string, cs *tls.ClientSessionState) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// The session ticket that the client reads empties the error queue.
+	sslErrorQueue.Store(0)
 	if cs == nil {
 		c.pending = nil
 		c.latest = nil
@@ -505,6 +541,10 @@ type sslEngine struct {
 	socketContext atomic.Pointer[PySSLContext]
 	serverSide    bool
 	hostname      string
+	// keylogDeferred is whether the keylog line of a TLS 1.3 server that
+	// OpenSSL writes when the handshake completes failed to write.
+	keylogDeferred  atomic.Bool
+	keylogCompleted atomic.Bool
 
 	plainMu       sync.Mutex
 	plain         []byte
@@ -595,6 +635,14 @@ func (e *sslEngine) handshake() error {
 		ctx.mu.Unlock()
 	}
 	err := e.conn.Handshake()
+	if err == nil && e.serverSide && !e.keylogCompleted.Swap(true) {
+		// A server that completes its handshake empties the error queue
+		// before the secret of the client's traffic is logged.
+		sslErrorQueue.Store(0)
+		if e.keylogDeferred.Swap(false) {
+			sslErrorQueue.Add(1)
+		}
+	}
 	st := e.conn.ConnectionState()
 	if errors.Is(err, net.ErrClosed) {
 		// The SSL object was dropped.
@@ -653,6 +701,7 @@ func (e *sslEngine) peerClosed(err error) bool {
 // an EOF come); crypto/tls's handshake has ended with it, so they raise
 // SSLZeroReturnError again.
 func (e *sslEngine) raiseError(ts *ThreadState, state *sslmoduleState, err error, line int) {
+	sslErrorQueue.Store(0)
 	if e.peerClosed(err) {
 		e.stateMu.Lock()
 		e.receivedShutdown = true
@@ -1334,10 +1383,16 @@ func sslContextWrapSocket(ts *ThreadState, self, sock Value, serverSide bool,
 }
 
 func sslRaiseWantRead(ts *ThreadState, state *sslmoduleState, line int) {
+	if sslQueuedError(ts, state, line) {
+		return
+	}
 	fillAndSetSSLError(ts, state, state.PySSLWantReadError, 2, "The operation did not complete (read)", "", "", -1, "", line)
 }
 
 func sslRaiseWantWrite(ts *ThreadState, state *sslmoduleState, line int) {
+	if sslQueuedError(ts, state, line) {
+		return
+	}
 	fillAndSetSSLError(ts, state, state.PySSLWantWriteError, 3, "The operation did not complete (write)", "", "", -1, "", line)
 }
 
