@@ -534,7 +534,13 @@ type sslEngine struct {
 	localSigalg atomic.Uint32
 
 	pythonObject weak.Pointer[Object]
-	contextValue Value
+	// contextWeak is the context the SSL object was made with (OpenSSL's
+	// session_ctx, which the SSL object keeps without the Python object of
+	// the context: the SSLContext object may be freed once the socket's
+	// context attribute has changed, as the attribute is the only
+	// reference of the socket to it, test_ssl's
+	// test_sni_callback_context_released_before_second_client_hello).
+	contextWeak weak.Pointer[Object]
 	// socketContext is the context of the SSL object, which its context
 	// attribute changes (SSL_set_SSL_CTX): sslKeyLogWriter logs through it
 	// and the servername callback and certificate are those of it.
@@ -607,6 +613,15 @@ type sslEngine struct {
 	handshakeEndCounted bool
 }
 
+// contextObject returns the context the SSL object was made with, or NULL
+// once its Python object is gone.
+func (e *sslEngine) contextObject() Value {
+	if o := e.contextWeak.Value(); o != nil {
+		return objectValue(o)
+	}
+	return NULL
+}
+
 // handshake runs the handshake for SSL_do_handshake, and for SSL_read and
 // SSL_write in init, and keeps the session statistics of the context the
 // connection was made with (session_ctx) as OpenSSL's state machine does,
@@ -620,12 +635,13 @@ func (e *sslEngine) handshake() error {
 	if err := e.checkProtocols(); err != nil {
 		return err
 	}
-	ctx := sslContextCast(e.contextValue)
+	ctxv := e.contextObject()
 	e.stateMu.Lock()
 	start := !e.handshakeCounted
 	e.handshakeCounted = true
 	e.stateMu.Unlock()
-	if start {
+	if start && !ctxv.IsNULL() {
+		ctx := sslContextCast(ctxv)
 		ctx.mu.Lock()
 		if e.serverSide {
 			ctx.sessionStats["accept"]++
@@ -658,6 +674,12 @@ func (e *sslEngine) handshake() error {
 	if !end {
 		return err
 	}
+	ctxv = e.contextObject()
+	if ctxv.IsNULL() {
+		// The context is gone, and its statistics with it.
+		return err
+	}
+	ctx := sslContextCast(ctxv)
 	offered := !e.serverSide && e.sessionCache != nil && e.sessionCache.offered()
 	ctx.mu.Lock()
 	switch {
@@ -1293,7 +1315,7 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 		callbackCh:   make(chan *sslSNICallbackRequest, 1),
 		hasSocket:    !socketv.IsNULL() && !Is(socketv, Py_None),
 		pythonObject: weak.Make(objv.O),
-		contextValue: ctxv,
+		contextWeak:  weak.Make(ctxv.O),
 		serverSide:   serverSide,
 		hostname:     hostname,
 	}
@@ -1688,15 +1710,21 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	// from a parse of the bytes that pass through the transport, would
 	// repeat its side effects without their effect on the connection.
 	pyobjPtr := e.pythonObject.Value()
-	ctxv := e.contextValue
+	ctxv := e.contextObject()
 	if pyobjPtr != nil {
 		ctxv = sslSocketCast(objectValue(pyobjPtr)).ctxValue
+	}
+	if ctxv.IsNULL() {
+		// The context the connection was made with is gone, and the
+		// socket never had another: nothing is left to call.
+		req.response <- res
+		return
 	}
 	ctx := sslContextCast(ctxv)
 	cb := ctx.sniCallback
 	if cb.IsNULL() {
 		res.err = nil
-		if ctx != sslContextCast(e.contextValue) {
+		if !Is(ctxv, e.contextObject()) {
 			res.config = e.sniConfig(req, ctx)
 		}
 		req.response <- res

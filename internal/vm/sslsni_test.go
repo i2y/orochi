@@ -106,3 +106,52 @@ A = mkctx('keycert3.pem', cbA_switch_drop); A.set_groups('P-256'); B = mkctx('ke
 scenario('HRR, A switches to B and is collected', lambda: handshake_with(A, B, cgroups='*X25519:P-256'))
 `)
 }
+
+// The SSL object keeps the context it was made with, which only counts
+// session statistics and holds the servername callback, without the object
+// of the context (SSL_new refers to the SSL_CTX, not to the SSLContext): once
+// the callback has switched the socket to another context and the program
+// drops the first, a weak reference to it clears.
+func TestSSLContextReleasedAfterSwitchSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslGroupsPrelude+`
+import gc, ssl, weakref
+
+def make_server(cb_switch, to):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(os.path.join(base, 'keycert3.pem'))
+    if cb_switch:
+        def cb(sock, name, c):
+            sock.context = to
+        ctx.sni_callback = cb
+    si, so = ssl.MemoryBIO(), ssl.MemoryBIO()
+    s = ctx.wrap_bio(si, so, server_side=True)
+    return s, si, so, weakref.ref(ctx)
+
+for name in ('by callback', 'by program'):
+    leaf = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    leaf.load_cert_chain(os.path.join(base, 'keycertecc.pem'))
+    s, si, so, ref = make_server(name == 'by callback', leaf)
+    cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    cc.check_hostname = False
+    cc.verify_mode = ssl.CERT_NONE
+    ci, co = ssl.MemoryBIO(), ssl.MemoryBIO()
+    c = cc.wrap_bio(ci, co, server_hostname='localhost')
+    if name == 'by program':
+        s.context = leaf
+    for _ in range(20):
+        for obj, outp, other in ((c, co, si), (s, so, ci)):
+            try:
+                obj.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            if outp.pending:
+                other.write(outp.read(outp.pending))
+    gc.collect(); gc.collect()
+    print(name, ref() is None, s.context is leaf, c.version())
+
+# A connection whose context stays holds it.
+s, si, so, ref = make_server(False, None)
+gc.collect()
+print(ref() is None)
+`)
+}
