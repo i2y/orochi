@@ -143,9 +143,10 @@ func normalizestring(ts *ThreadState, str string) Value {
 // _PyCodec_Lookup looks up the given encoding and returns a tuple
 // providing the codec facilities.
 //
-// The encoding string is looked up converted to all lower-case
-// characters. This makes encodings looked up through this mechanism
-// effectively case-insensitive.
+// ASCII letters in the encoding string are looked up converted to all
+// lower case. This makes encodings looked up through this mechanism
+// effectively case-insensitive. Spaces are replaced with hyphens for names
+// like "US ASCII" and "ISO 8859-1".
 //
 // If no codec is found, a LookupError is set and NULL returned.
 //
@@ -163,8 +164,8 @@ func _PyCodec_Lookup(ts *ThreadState, encoding cstring) Value {
 	}
 
 	/* Convert the encoding to a normalized Python string: all
-	   characters are converted to lower case, spaces and hyphens are
-	   replaced with underscores. */
+	   ASCII letters are converted to lower case, spaces are
+	   replaced with hyphens. */
 	v := normalizestring(ts, encoding.s)
 	if v.IsNULL() {
 		return NULL

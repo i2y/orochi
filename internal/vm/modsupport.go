@@ -1,4 +1,4 @@
-// Translates Python/modsupport.c of CPython 3.14.6, as far as orochi
+// Translates Python/modsupport.c of CPython 3.15.3, as far as orochi
 // needs it. orochi: Py_BuildValue and its format strings are not
 // translated: callers build their values with explicit calls. The
 // PyModule_Add* functions are in moduleobject.go.
@@ -24,5 +24,20 @@ func _Py_convert_optional_to_ssize_t(ts *ThreadState, obj Value, result *int) in
 		return 0
 	}
 	*result = limit
+	return 1
+}
+
+// _Py_convert_optional_to_non_negative_ssize_t is
+// _Py_convert_optional_to_ssize_t that also refuses a negative number
+// (None still leaves *result as it is). It returns 1, or 0 with an
+// exception set.
+func _Py_convert_optional_to_non_negative_ssize_t(ts *ThreadState, obj Value, result *int) int {
+	if _Py_convert_optional_to_ssize_t(ts, obj, result) == 0 {
+		return 0
+	}
+	if !Is(obj, Py_None) && *result < 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "argument cannot be negative")
+		return 0
+	}
 	return 1
 }

@@ -1,4 +1,4 @@
-// Translates the traceback object of Python/traceback.c of CPython 3.14.6.
+// Translates the traceback object of Python/traceback.c of CPython 3.15.3.
 // orochi: the printing of tracebacks in C (PyTraceBack_Print and the
 // faulthandler dumps) is left out; the traceback module prints them.
 

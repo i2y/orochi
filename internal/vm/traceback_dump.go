@@ -1,4 +1,4 @@
-// Translates the second half of Python/traceback.c of CPython 3.14.6, the
+// Translates the second half of Python/traceback.c of CPython 3.15.3, the
 // dumping of tracebacks that faulthandler and the fatal errors use
 // (_Py_DumpDecimal, _Py_DumpHexadecimal, _Py_DumpASCII, dump_frame,
 // dump_traceback, _Py_DumpTraceback, write_thread_name, write_thread_id,
@@ -46,9 +46,9 @@ const MAX_STRING_LENGTH = 500
 // writes for a thread.
 const MAX_FRAME_DEPTH = 100
 
-// MAX_NTHREADS is the greatest number of threads that
-// _Py_DumpTracebackThreads writes.
-const MAX_NTHREADS = 100
+// DEFAULT_MAX_NTHREADS is the greatest number of threads that
+// PyUnstable_DumpTracebackThreads writes when its caller gives no limit.
+const DEFAULT_MAX_NTHREADS = 100
 
 // _Py_DumpDecimal writes value, in decimal, to fd.
 func _Py_DumpDecimal(fd io.Writer, value uint64) {
@@ -273,6 +273,16 @@ func write_thread_id(fd io.Writer, tstate *ThreadState, is_current bool) {
 // (PyGILState_GetThisThreadState); a goroutine cannot, so such a dump has
 // no current thread, and needs interp.
 func _Py_DumpTracebackThreads(fd io.Writer, interp *Interpreter, current_tstate *ThreadState) string {
+	return PyUnstable_DumpTracebackThreads(fd, interp, current_tstate, 0)
+}
+
+// PyUnstable_DumpTracebackThreads is _Py_DumpTracebackThreads with a limit
+// of max_threads threads (DEFAULT_MAX_NTHREADS where it is 0): past it, the
+// dump ends with "...".
+func PyUnstable_DumpTracebackThreads(fd io.Writer, interp *Interpreter, current_tstate *ThreadState, max_threads int) string {
+	if max_threads == 0 {
+		max_threads = DEFAULT_MAX_NTHREADS
+	}
 	if interp == nil {
 		if current_tstate == nil {
 			/* We need the interpreter state to get Python threads */
@@ -288,12 +298,12 @@ func _Py_DumpTracebackThreads(fd io.Writer, interp *Interpreter, current_tstate 
 	}
 
 	/* Dump the traceback of each thread */
-	nthreads := uint(0)
+	nthreads := 0
 	for {
 		if nthreads != 0 {
 			putsNoraise(fd, "\n")
 		}
-		if nthreads >= MAX_NTHREADS {
+		if nthreads >= max_threads {
 			putsNoraise(fd, "...\n")
 			break
 		}

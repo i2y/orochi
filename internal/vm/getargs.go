@@ -1,4 +1,4 @@
-// Translates Python/getargs.c of CPython 3.14.6: parsing the arguments of
+// Translates Python/getargs.c of CPython 3.15.3: parsing the arguments of
 // built-in functions.
 //
 // orochi: C's va_list is the slice ptrs, consumed in order: a *Value for
@@ -24,6 +24,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"strings"
@@ -454,6 +455,28 @@ func convertcharerr(expected, what string, size int) string {
 // exception (C's RETURN_ERR_OCCURRED returns its message buffer).
 const errOccurred = "(error occurred)"
 
+// convertBitfield is the conversion of the units B, H, I, k and K: it stores
+// the low bits of the int arg (or of its __index__) in buf, in the machine's
+// order, and warns when the value does not fit (C does these steps inline
+// in each unit, with PyLong_AsNativeBytes). It returns false with an
+// exception set.
+func convertBitfield(ts *ThreadState, arg Value, buf []byte) bool {
+	bytes := PyLong_AsNativeBytes(ts, arg, buf,
+		Py_ASNATIVEBYTES_NATIVE_ENDIAN|
+			Py_ASNATIVEBYTES_ALLOW_INDEX|
+			Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+	if bytes < 0 {
+		return false
+	}
+	if bytes > len(buf) {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"integer value out of range", 1) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // convertsimple converts a non-tuple argument. It returns "" if conversion
 // went OK, or a string with a message describing the failure. The message
 // is formatted as "must be <desired type>, not <actual type>". When
@@ -481,12 +504,11 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		}
 	case 'B': // byte sized bitfield - both signed and unsigned values allowed
 		p := va.next().(*uint8)
-		ival := PyLong_AsUnsignedLongMask(ts, arg)
-		if ival == math.MaxUint64 && PyErr_Occurred(ts) != nil {
+		var buf [1]byte
+		if !convertBitfield(ts, arg, buf[:]) {
 			return errOccurred
-		} else {
-			*p = uint8(ival)
 		}
+		*p = buf[0]
 	case 'h': // signed short int
 		p := va.next().(*int16)
 		ival := PyLong_AsLong(ts, arg)
@@ -505,12 +527,11 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		}
 	case 'H': // short int sized bitfield, both signed and unsigned allowed
 		p := va.next().(*uint16)
-		ival := PyLong_AsUnsignedLongMask(ts, arg)
-		if ival == math.MaxUint64 && PyErr_Occurred(ts) != nil {
+		var buf [2]byte
+		if !convertBitfield(ts, arg, buf[:]) {
 			return errOccurred
-		} else {
-			*p = uint16(ival)
 		}
+		*p = binary.NativeEndian.Uint16(buf[:])
 	case 'i': // signed int
 		p := va.next().(*int)
 		ival := PyLong_AsLong(ts, arg)
@@ -529,12 +550,11 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		}
 	case 'I': // int sized bitfield, both signed and unsigned allowed
 		p := va.next().(*uint32)
-		ival := PyLong_AsUnsignedLongMask(ts, arg)
-		if ival == math.MaxUint64 && PyErr_Occurred(ts) != nil {
+		var buf [4]byte
+		if !convertBitfield(ts, arg, buf[:]) {
 			return errOccurred
-		} else {
-			*p = uint32(ival)
 		}
+		*p = binary.NativeEndian.Uint32(buf[:])
 	case 'n': // Py_ssize_t
 		p := va.next().(*int)
 		ival := -1
@@ -559,11 +579,11 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		if !PyIndex_Check(arg) {
 			return converterr("int", arg)
 		}
-		ival := PyLong_AsUnsignedLongMask(ts, arg)
-		if ival == math.MaxUint64 && PyErr_Occurred(ts) != nil {
+		var buf [8]byte
+		if !convertBitfield(ts, arg, buf[:]) {
 			return errOccurred
 		}
-		*p = ival
+		*p = binary.NativeEndian.Uint64(buf[:])
 	case 'L': // long long
 		p := va.next().(*int64)
 		ival := PyLong_AsLongLong(ts, arg)
@@ -577,11 +597,11 @@ func convertsimple(ts *ThreadState, arg Value, format string, pos *int, va *args
 		if !PyIndex_Check(arg) {
 			return converterr("int", arg)
 		}
-		ival := PyLong_AsUnsignedLongLongMask(ts, arg)
-		if ival == math.MaxUint64 && PyErr_Occurred(ts) != nil {
+		var buf [8]byte
+		if !convertBitfield(ts, arg, buf[:]) {
 			return errOccurred
 		}
-		*p = ival
+		*p = binary.NativeEndian.Uint64(buf[:])
 	case 'f': // float
 		p := va.next().(*float32)
 		dval := PyFloat_AsDouble(ts, arg)
@@ -1007,6 +1027,26 @@ func PyArg_ParseTupleAndKeywords(ts *ThreadState, args *TupleObject, kwds *DictO
 	return cleanreturn(ts, vgetargskeywords(ts, args, kwds, format, kwlist, va), va)
 }
 
+// PyArg_ParseArrayAndKeywords parses the first nargs items of args as the
+// positional arguments and the rest as the values of the keyword arguments
+// that kwnames names, as format and kwlist say (the vectorcall form of
+// PyArg_ParseTupleAndKeywords).
+func PyArg_ParseArrayAndKeywords(ts *ThreadState, args []Value, nargs int, kwnames *TupleObject, format string, kwlist []string, ptrs ...any) bool {
+	if (args == nil && nargs != 0) || format == "" || kwlist == nil {
+		PyErr_BadInternalCall(ts)
+		return false
+	}
+	va := &argsCursor{ptrs: ptrs}
+	return cleanreturn(ts, vgetargskeywords_impl(ts, args, nargs, nil, kwnames, format, kwlist, va), va)
+}
+
+// PyArg_ParseArray parses the arguments args as format says
+// (_PyArg_ParseStack under its public name).
+func PyArg_ParseArray(ts *ThreadState, args []Value, format string, ptrs ...any) bool {
+	va := &argsCursor{ptrs: ptrs}
+	return cleanreturn(ts, vgetargs1_impl(ts, NULL, args, format, va, false), va)
+}
+
 // parseObjectArgs is PyArg_ParseTupleAndKeywords(args, kwargs, format,
 // kwlist, out...), or with a nil kwlist PyArg_ParseTuple(args, format,
 // out...), for a format whose units are all O, such as "O|OO". A call
@@ -1068,9 +1108,30 @@ func parseObjectArgsParser(ts *ThreadState, args *TupleObject, kwargs *DictObjec
 // isEndOfFormat is IS_END_OF_FORMAT.
 func isEndOfFormat(c byte) bool { return c == 0 || c == ';' || c == ':' }
 
-// vgetargskeywords parses args and kwargs as format and kwlist say.
+// find_keyword_str returns the value of the keyword argument named key
+// (the values of the keyword arguments are kwstack), or NULL.
+func find_keyword_str(kwnames *TupleObject, kwstack []Value, key string) Value {
+	for i, kwname := range kwnames.ObItem {
+		if PyUnicode_EqualToUTF8(kwname, key) {
+			return kwstack[i]
+		}
+	}
+	return NULL
+}
+
+// vgetargskeywords parses the tuple args and kwargs as format and kwlist
+// say.
 func vgetargskeywords(ts *ThreadState, args *TupleObject, kwargs *DictObject, format string, kwlist []string, va *argsCursor) bool {
+	return vgetargskeywords_impl(ts, args.ObItem, len(args.ObItem), kwargs, nil, format, kwlist, va)
+}
+
+// vgetargskeywords_impl parses the first nargs items of args and the keyword
+// arguments as format and kwlist say. The keyword arguments are either the
+// dict kwargs or, when kwargs is nil, the names kwnames with their values
+// after the positional ones in args.
+func vgetargskeywords_impl(ts *ThreadState, args []Value, nargs int, kwargs *DictObject, kwnames *TupleObject, format string, kwlist []string, va *argsCursor) bool {
 	var levels [32]int
+	var kwstack []Value
 	min, max := math.MaxInt, math.MaxInt
 	skip := false
 
@@ -1097,10 +1158,12 @@ func vgetargskeywords(ts *ThreadState, args *TupleObject, kwargs *DictObject, fo
 		}
 	}
 
-	nargs := len(args.ObItem)
 	nkwargs := 0
 	if kwargs != nil {
 		nkwargs = PyDict_GET_SIZE(kwargs)
+	} else if kwnames != nil {
+		nkwargs = len(kwnames.ObItem)
+		kwstack = args[nargs:]
 	}
 	if nargs+nkwargs > l {
 		// Adding "keyword" (when nargs == 0) prevents producing wrong error
@@ -1170,10 +1233,14 @@ func vgetargskeywords(ts *ThreadState, args *TupleObject, kwargs *DictObject, fo
 		if !skip {
 			var currentArg Value
 			if i < nargs {
-				currentArg = args.ObItem[i]
+				currentArg = args[i]
 			} else if nkwargs != 0 && i >= pos {
-				if PyDict_GetItemStringRef(ts, kwargs.value(), kwlist[i], &currentArg) < 0 {
-					return false
+				if kwargs != nil {
+					if PyDict_GetItemStringRef(ts, kwargs.value(), kwlist[i], &currentArg) < 0 {
+						return false
+					}
+				} else {
+					currentArg = find_keyword_str(kwnames, kwstack, kwlist[i])
 				}
 				if !currentArg.IsNULL() {
 					nkwargs--
@@ -1238,8 +1305,12 @@ func vgetargskeywords(ts *ThreadState, args *TupleObject, kwargs *DictObject, fo
 		// make sure there are no arguments given by name and position
 		for i := pos; i < nargs; i++ {
 			var currentArg Value
-			if PyDict_GetItemStringRef(ts, kwargs.value(), kwlist[i], &currentArg) < 0 {
-				return false
+			if kwargs != nil {
+				if PyDict_GetItemStringRef(ts, kwargs.value(), kwlist[i], &currentArg) < 0 {
+					return false
+				}
+			} else {
+				currentArg = find_keyword_str(kwnames, kwstack, kwlist[i])
 			}
 			if !currentArg.IsNULL() {
 				// arg present in tuple and in dict
@@ -1251,7 +1322,18 @@ func vgetargskeywords(ts *ThreadState, args *TupleObject, kwargs *DictObject, fo
 		// make sure there are no extraneous keyword arguments
 		j := 0
 		var key Value
-		for PyDict_Next(kwargs.value(), &j, &key, nil) {
+		for {
+			if kwargs != nil {
+				if !PyDict_Next(kwargs.value(), &j, &key, nil) {
+					break
+				}
+			} else {
+				if j >= nkwargs {
+					break
+				}
+				key = kwnames.ObItem[j]
+				j++
+			}
 			if !PyUnicode_Check(key) {
 				PyErr_SetString(ts, PyExc_TypeError, "keywords must be strings")
 				return false

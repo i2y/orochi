@@ -1,4 +1,4 @@
-// Translates Python/instrumentation.c of CPython 3.14.6: sys.monitoring
+// Translates Python/instrumentation.c of CPython 3.15.3: sys.monitoring
 // (PEP 669). orochi's bytecode is register based and has no RESUME or
 // END_FOR/END_SEND instructions, so the instrumentation markers are private
 // opcode values outside the marshaled bytecode format rather than CPython's
@@ -539,15 +539,39 @@ func monitoringVersionChanged(ts *ThreadState) {
 }
 
 // monitoringToolsForLocation is the tool mask before callbacks of event at
-// pc. Exception and other non-instrumented events are global.
+// pc. The other events (the exception events, which are not tied to an
+// instruction) take the global tools and the valid local tools of the code
+// object, as get_tools_for_instruction does with active_monitors.
 func monitoringToolsForLocation(ts *ThreadState, co *PyCodeObject, event, pc int) uint8 {
 	if event < _PY_MONITORING_LOCAL_EVENTS {
 		return monitoringEventTools(co, event, pc)
 	}
+	return monitoringOtherTools(ts, co, event, pc)
+}
+
+// monitoringOtherTools is monitoringToolsForLocation for the events that are
+// not tied to an instruction.
+func monitoringOtherTools(ts *ThreadState, co *PyCodeObject, event, pc int) uint8 {
 	if event == PY_MONITORING_EVENT_C_RETURN || event == PY_MONITORING_EVENT_C_RAISE {
 		return monitoringEventTools(co, PY_MONITORING_EVENT_CALL, pc)
 	}
-	return monitoringGlobalTools(ts.interp, event)
+	tools := monitoringGlobalTools(ts.interp, event)
+	if md := co.coMonitoring; md != nil {
+		tools |= monitoringLocalTools(ts.interp, md, event)
+	}
+	return tools
+}
+
+// monitoringLocalTools returns the tools that asked for event on the code
+// object of md and still own their tool id.
+func monitoringLocalTools(interp *Interpreter, md *pyCodeMonitoring, event int) uint8 {
+	var tools uint8
+	for tool := 0; tool < PY_MONITORING_TOOL_IDS; tool++ {
+		if md.localEvents[tool]&uint16(1<<event) != 0 && md.localVersions[tool] == interp.monitoring.toolVersions[tool] {
+			tools |= 1 << tool
+		}
+	}
+	return tools
 }
 
 func monitoringOffset(pc int) Value { return MakeInt(int64(pc * 2)) }
@@ -629,19 +653,35 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 		if res < 0 {
 			return -1
 		}
-		if res > 0 {
-			if event >= _PY_MONITORING_LOCAL_EVENTS {
-				PyErr_Format(ts, PyExc_ValueError, "Cannot disable %s events. Callback removed.", monitoringEventNames[event])
-				ts.interp.monitoring.callables[tool][event] = NULL
-				return -1
-			}
-			md := co.monitoring()
-			if md.disabled == nil {
-				md.disabled = make(map[int]uint8)
-			}
-			md.disabled[pc*32+event] |= 1 << tool
+		if res > 0 && monitoringDisable(ts, co, tool, event, pc) < 0 {
+			return -1
 		}
 	}
+	return 0
+}
+
+// monitoringDisable handles a callback that returned DISABLE for event at pc
+// (call_instrumentation_vector's DISABLE branch). It returns -1 with an
+// exception set for an event that cannot be disabled.
+//
+//go:noinline
+func monitoringDisable(ts *ThreadState, co *PyCodeObject, tool, event, pc int) int {
+	if event >= _PY_MONITORING_UNGROUPED_EVENTS {
+		PyErr_Format(ts, PyExc_ValueError, "Cannot disable %s events. Callback removed.", monitoringEventNames[event])
+		ts.interp.monitoring.callables[tool][event] = NULL
+		return -1
+	}
+	md := co.monitoring()
+	if event >= _PY_MONITORING_LOCAL_EVENTS {
+		// remove_local_tool: an event that is not tied to an instruction is
+		// disabled for this tool on the code object.
+		md.localEvents[tool] &^= uint16(1 << event)
+		return 0
+	}
+	if md.disabled == nil {
+		md.disabled = make(map[int]uint8)
+	}
+	md.disabled[pc*32+event] |= 1 << tool
 	return 0
 }
 
@@ -891,16 +931,8 @@ func monitoring_get_events(ts *ThreadState, module Value, args []Value) Value {
 func monitoringCheckEventSet(ts *ThreadState, eventSet int, local bool) (int, bool) {
 	const cReturnEvents = (1 << PY_MONITORING_EVENT_C_RETURN) | (1 << PY_MONITORING_EVENT_C_RAISE)
 	const cCallEvents = (1 << PY_MONITORING_EVENT_CALL) | cReturnEvents
-	limitEvents := _PY_MONITORING_EVENTS
-	if local {
-		limitEvents = _PY_MONITORING_LOCAL_EVENTS
-	}
-	if eventSet < 0 || eventSet >= 1<<limitEvents {
-		if local {
-			PyErr_Format(ts, PyExc_ValueError, "invalid local event set 0x%x", uint32(eventSet))
-		} else {
-			PyErr_Format(ts, PyExc_ValueError, "invalid event set 0x%x", uint32(eventSet))
-		}
+	if !local && (eventSet < 0 || eventSet >= 1<<_PY_MONITORING_EVENTS) {
+		PyErr_Format(ts, PyExc_ValueError, "invalid event set 0x%x", uint32(eventSet))
 		return 0, false
 	}
 	if eventSet&cReturnEvents != 0 && eventSet&cCallEvents != cCallEvents {
@@ -911,6 +943,10 @@ func monitoringCheckEventSet(ts *ThreadState, eventSet int, local bool) (int, bo
 	if eventSet&(1<<PY_MONITORING_EVENT_BRANCH) != 0 {
 		eventSet &^= 1 << PY_MONITORING_EVENT_BRANCH
 		eventSet |= (1 << PY_MONITORING_EVENT_BRANCH_RIGHT) | (1 << PY_MONITORING_EVENT_BRANCH_LEFT)
+	}
+	if local && (eventSet < 0 || eventSet >= 1<<_PY_MONITORING_UNGROUPED_EVENTS) {
+		PyErr_Format(ts, PyExc_ValueError, "invalid local event set 0x%x", uint32(eventSet))
+		return 0, false
 	}
 	return eventSet, true
 }

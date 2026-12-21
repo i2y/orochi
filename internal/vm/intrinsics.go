@@ -1,4 +1,4 @@
-// Translates Python/intrinsics.c of CPython 3.14.6 (the functions of
+// Translates Python/intrinsics.c of CPython 3.15.3 (the functions of
 // CALL_INTRINSIC_1 and CALL_INTRINSIC_2, with the INTRINSIC_* numbers of
 // Include/internal/pycore_intrinsics.h). The except* machinery that its
 // prep_reraise_star calls (_PyExc_PrepReraiseStar) is in exceptions.go.

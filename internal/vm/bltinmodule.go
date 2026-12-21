@@ -1,5 +1,5 @@
 // Translates Python/bltinmodule.c and Python/clinic/bltinmodule.c.h of
-// CPython 3.14.6: the builtins module (its functions, the filter, map and
+// CPython 3.15.3: the builtins module (its functions, the filter, map and
 // zip types, and _PyBuiltin_Init), with _Py_SourceAsString of
 // Python/pythonrun.c, which compile(), eval() and exec() use, and
 // _PyObject_SupportedAsScript, which comes before it there.
@@ -3263,7 +3263,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 				re_sum = cs_add(re_sum, PyFloat_AS_DOUBLE(item))
 				continue
 			}
-			if PyLong_Check(item) {
+			if PyLong_CheckExact(item) {
 				value := PyLong_AsDouble(ts, item)
 				if value != -1.0 || PyErr_Occurred(ts) == nil {
 					re_sum = cs_add(re_sum, value)
@@ -3300,7 +3300,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 				im_sum = cs_add(im_sum, z.imag)
 				continue
 			}
-			if PyLong_Check(item) {
+			if PyLong_CheckExact(item) {
 				value := PyLong_AsDouble(ts, item)
 				if value != -1.0 || PyErr_Occurred(ts) == nil {
 					re_sum = cs_add(re_sum, value)
@@ -3309,7 +3309,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 					return NULL
 				}
 			}
-			if PyFloat_Check(item) {
+			if PyFloat_CheckExact(item) {
 				value := PyFloat_AS_DOUBLE(item)
 				re_sum = cs_add(re_sum, value)
 				continue
