@@ -1,10 +1,10 @@
 // Translates Modules/_opcode.c and Modules/clinic/_opcode.c.h of CPython
-// 3.14.6: the built-in module _opcode, over the opcode metadata of
+// 3.15.3: the built-in module _opcode, over the opcode metadata of
 // Include/internal/pycore_opcode_metadata.h (zopcode_metadata.go, made by
 // scripts/opcodemetagen) and the stack-effect functions of Python/flowgraph.c.
 //
 // orochi: orochi has no specializing or tier-2 interpreter, so
-// ENABLE_SPECIALIZATION and ENABLE_SPECIALIZATION_FT are 0 and get_executor
+// ENABLE_SPECIALIZATION is 0 and get_executor
 // always raises the RuntimeError of a build without executors. Py_STATS is
 // off, as in CPython's ordinary builds, so get_specialization_stats() is None.
 
@@ -832,17 +832,11 @@ var opcode_functions = []PyMethodDef{
 }
 
 // orochi: orochi has no specializing interpreter (DESIGN.md: no inline
-// caches yet), so these build constants are 0.
-const (
-	ENABLE_SPECIALIZATION    = 0
-	ENABLE_SPECIALIZATION_FT = 0
-)
+// caches yet), so this build constant is 0.
+const ENABLE_SPECIALIZATION = 0
 
 func _opcode_exec(ts *ThreadState, m Value) int {
 	if PyModule_AddIntConstant(ts, m, "ENABLE_SPECIALIZATION", ENABLE_SPECIALIZATION) < 0 {
-		return -1
-	}
-	if PyModule_AddIntConstant(ts, m, "ENABLE_SPECIALIZATION_FT", ENABLE_SPECIALIZATION_FT) < 0 {
 		return -1
 	}
 	return 0

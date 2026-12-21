@@ -1,4 +1,4 @@
-// Translates Python/crossinterp.c of CPython 3.14.6 with the declarations
+// Translates Python/crossinterp.c of CPython 3.15.3 with the declarations
 // of Include/internal/pycore_crossinterp.h: the API that isolated
 // interpreters use to work with each other. This file has the
 // cross-interpreter calls, the cross-interpreter data (with its pickle,
@@ -1546,6 +1546,12 @@ func xi_error_set_exc(ts *ThreadState, err *_PyXI_error, exc Value) cstring {
 
 func _PyXI_ApplyError(ts *ThreadState, error *_PyXI_error, failure cstring) Value {
 	if !failure.isNULL() {
+		if error.override != nil &&
+			error.override.code == _PyXI_ERR_NO_MEMORY {
+			PyErr_NoMemory(ts)
+		} else {
+			PyErr_SetString(ts, PyExc_InterpreterError, failure.s)
+		}
 		xi_error_clear(error)
 		return NULL
 	}

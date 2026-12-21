@@ -1,4 +1,4 @@
-// Translates Objects/cellobject.c of CPython 3.14.6: the cells that hold
+// Translates Objects/cellobject.c of CPython 3.15.3: the cells that hold
 // the variables of a function that inner functions use.
 
 package vm
@@ -112,7 +112,7 @@ func init() {
 		TpRepr:        cell_repr,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpDoc:         "cell([contents])\n--\n\nCreate a new cell object.\n\n  contents\n    the contents of the cell. If not specified, the cell will be empty,\n    and \n further attempts to access its cell_contents attribute will\n    raise a ValueError.",
+		TpDoc:         "cell([contents])\n--\n\nCreate a new cell object.\n\n  contents\n    the contents of the cell. If not specified, the cell will be empty,\n    and further attempts to access its cell_contents attribute will\n    raise a ValueError.",
 		TpRichcompare: cell_richcompare,
 		TpGetset: []PyGetSetDef{
 			{Name: "cell_contents", Get: cell_get_contents, Set: cell_set_contents},

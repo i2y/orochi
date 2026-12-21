@@ -117,6 +117,10 @@ type gc_generation_stats struct {
 	collected int
 	/* total number of uncollectable objects (put into gc.garbage) */
 	uncollectable int
+	/* total number of objects examined (the candidates of a collection) */
+	candidates int
+	/* total duration of the collections in seconds */
+	duration float64
 }
 
 // _gc_runtime_state is the state of the collector of an interpreter
@@ -276,8 +280,7 @@ func show_stats_each_generations(ts *ThreadState, gcstate *GCState) {
  * is starting or stopping
  */
 func invoke_gc_callback(ts *ThreadState, phase string,
-	generation int, collected int,
-	uncollectable int) {
+	generation int, stats *gc_generation_stats) {
 	/* we may get called very early */
 	gcstate := &ts.interp.gc
 	if gcstate.callbacks.IsNULL() {
@@ -288,11 +291,13 @@ func invoke_gc_callback(ts *ThreadState, phase string,
 	callbacks := asList(gcstate.callbacks)
 	info := NULL
 	if PyList_GET_SIZE(callbacks) != 0 {
-		// Py_BuildValue("{sisnsn}", ...)
+		// Py_BuildValue("{sisnsnsnsd}", ...)
 		info = PyDict_New()
 		if PyDict_SetItemString(ts, info, "generation", PyLong_FromLong(int64(generation))) < 0 ||
-			PyDict_SetItemString(ts, info, "collected", PyLong_FromSsize_t(collected)) < 0 ||
-			PyDict_SetItemString(ts, info, "uncollectable", PyLong_FromSsize_t(uncollectable)) < 0 {
+			PyDict_SetItemString(ts, info, "collected", PyLong_FromSsize_t(stats.collected)) < 0 ||
+			PyDict_SetItemString(ts, info, "uncollectable", PyLong_FromSsize_t(stats.uncollectable)) < 0 ||
+			PyDict_SetItemString(ts, info, "candidates", PyLong_FromSsize_t(stats.candidates)) < 0 ||
+			PyDict_SetItemString(ts, info, "duration", PyFloat_FromDouble(stats.duration)) < 0 {
 			PyErr_FormatUnraisable(ts, "Exception ignored on invoking gc callbacks")
 			return
 		}
@@ -373,6 +378,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	m := 0 /* # objects collected */
 	n := 0 /* # unreachable objects that couldn't be collected */
 	var t1 time.Time
+	var stats gc_generation_stats
 	gcstate := get_gc_state(ts)
 
 	if gcstate.collecting != 0 {
@@ -393,15 +399,16 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	}
 
 	if reason != _Py_GC_REASON_SHUTDOWN {
-		invoke_gc_callback(ts, "start", generation, 0, 0)
+		var start_stats gc_generation_stats
+		invoke_gc_callback(ts, "start", generation, &start_stats)
 	}
 
 	if gcstate.debug&_PyGC_DEBUG_STATS != 0 {
 		PySys_WriteStderr(ts, "gc: collecting generation %d...\n", generation)
 		show_stats_each_generations(ts, gcstate)
-		// orochi: PyTime_PerfCounterRaw is Go's monotonic clock.
-		t1 = time.Now()
 	}
+	// orochi: PyTime_PerfCounterRaw is Go's monotonic clock.
+	t1 = time.Now()
 
 	/* update collection and allocation counters */
 	if generation+1 < NUM_GENERATIONS {
@@ -433,8 +440,11 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	finalizeCollected(ts, shutdown)
 	runPendingWeakrefCallbacks(ts)
 
+	// orochi: stats.candidates stays 0 like m and n: Go does not tell
+	// how many objects its collector examined.
+	stats.duration = time.Since(t1).Seconds()
 	if gcstate.debug&_PyGC_DEBUG_STATS != 0 {
-		d := time.Since(t1).Seconds()
+		d := stats.duration
 		// orochi: PySys_WriteStderr formats with Go's fmt, where %zd is
 		// %d.
 		PySys_WriteStderr(ts,
@@ -451,13 +461,17 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	}
 
 	/* Update stats */
-	stats := &gcstate.generationStats[generation]
-	stats.collections++
-	stats.collected += m
-	stats.uncollectable += n
+	stats.collected = m
+	stats.uncollectable = n
+	cur_stats := &gcstate.generationStats[generation]
+	cur_stats.collections++
+	cur_stats.collected += stats.collected
+	cur_stats.uncollectable += stats.uncollectable
+	cur_stats.candidates += stats.candidates
+	cur_stats.duration += stats.duration
 
 	if reason != _Py_GC_REASON_SHUTDOWN {
-		invoke_gc_callback(ts, "stop", generation, m, n)
+		invoke_gc_callback(ts, "stop", generation, &stats)
 	}
 
 	gcstate.collecting = 0
@@ -1321,11 +1335,13 @@ func gc_get_stats_impl(ts *ThreadState, module Value) Value {
 
 	for i := 0; i < NUM_GENERATIONS; i++ {
 		st := &stats[i]
-		// Py_BuildValue("{snsnsn}", ...)
+		// Py_BuildValue("{snsnsnsnsd}", ...)
 		dict := PyDict_New()
 		if PyDict_SetItemString(ts, dict, "collections", PyLong_FromSsize_t(st.collections)) < 0 ||
 			PyDict_SetItemString(ts, dict, "collected", PyLong_FromSsize_t(st.collected)) < 0 ||
-			PyDict_SetItemString(ts, dict, "uncollectable", PyLong_FromSsize_t(st.uncollectable)) < 0 {
+			PyDict_SetItemString(ts, dict, "uncollectable", PyLong_FromSsize_t(st.uncollectable)) < 0 ||
+			PyDict_SetItemString(ts, dict, "candidates", PyLong_FromSsize_t(st.candidates)) < 0 ||
+			PyDict_SetItemString(ts, dict, "duration", PyFloat_FromDouble(st.duration)) < 0 {
 			return NULL
 		}
 		if PyList_Append(ts, result, dict) != 0 {

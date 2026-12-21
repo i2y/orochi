@@ -1,4 +1,4 @@
-// Translates Modules/_randommodule.c of CPython 3.14.6 with
+// Translates Modules/_randommodule.c of CPython 3.15.3 with
 // Modules/clinic/_randommodule.c.h: the built-in module _random, the
 // Mersenne Twister that the random module's Random class builds on.
 //

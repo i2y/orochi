@@ -1,4 +1,4 @@
-// Translates Objects/templateobject.c of CPython 3.14.6: the templates of
+// Translates Objects/templateobject.c of CPython 3.15.3: the templates of
 // t-strings (string.templatelib.Template) and their iterator.
 
 package vm

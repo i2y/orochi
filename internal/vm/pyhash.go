@@ -1,5 +1,5 @@
 // Translates Python/pyhash.c and the hash secret of Python/bootstrap_hash.c
-// of CPython 3.14.6: SipHash-1-3 over the bytes of str and bytes, and the
+// of CPython 3.15.3: SipHash-1-3 over the bytes of str and bytes, and the
 // hashes of numbers.
 
 package vm

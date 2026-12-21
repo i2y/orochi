@@ -1,5 +1,5 @@
 // Translates Modules/_typingmodule.c and Modules/clinic/_typingmodule.c.h
-// of CPython 3.14.6: the _typing module, the primitives in C of the typing
+// of CPython 3.15.3: the _typing module, the primitives in C of the typing
 // module (TypeVar and its kin, Generic, TypeAliasType, Union, NoDefault)
 // and _idfunc, which makes typing.NewType.__call__ faster.
 

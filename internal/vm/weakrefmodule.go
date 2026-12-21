@@ -1,5 +1,5 @@
 // Translates Modules/_weakref.c and Modules/clinic/_weakref.c.h of CPython
-// 3.14.6: the _weakref module, which the weakref module builds on.
+// 3.15.3: the _weakref module, which the weakref module builds on.
 //
 // orochi: the lists of weak references hold their weak references weakly
 // (see weakrefobject.go): getweakrefcount() and getweakrefs() count and

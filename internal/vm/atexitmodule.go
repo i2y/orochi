@@ -1,4 +1,4 @@
-// Translates Modules/atexitmodule.c of CPython 3.14.6, with struct
+// Translates Modules/atexitmodule.c of CPython 3.15.3, with struct
 // atexit_state of Include/internal/pycore_interp_structs.h: the atexit
 // module, which runs the functions that Python code registers at the end
 // of the interpreter's run, and PyUnstable_AtExit, which registers the

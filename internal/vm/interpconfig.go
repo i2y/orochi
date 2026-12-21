@@ -1,4 +1,4 @@
-// Translates Python/interpconfig.c of CPython 3.14.6, the PyInterpreterConfig
+// Translates Python/interpconfig.c of CPython 3.15.3, the PyInterpreterConfig
 // API (the dict form of the configuration of an interpreter, and the
 // configuration an interpreter runs with), with PyInterpreterConfig and its
 // presets of Include/cpython/pylifecycle.h, the feature flags of an
@@ -239,7 +239,10 @@ func _config_dict_copy_str(ts *ThreadState, dict Value, name string, buf *string
 		config_dict_invalid_type(ts, name)
 		return -1
 	}
-	s := PyUnicode_AsUTF8(asStr(item))
+	s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(item))
+	if !ok {
+		return -1
+	}
 	// orochi: strncpy(buf, s, bufsize-1) and the NUL at bufsize-1, which
 	// also ends the string at an embedded NUL.
 	if i := indexNUL(s); i >= 0 {

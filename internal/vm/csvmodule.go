@@ -1,4 +1,4 @@
-// Translates Modules/_csv.c of CPython 3.14.6 with Modules/clinic/_csv.c.h
+// Translates Modules/_csv.c of CPython 3.15.3 with Modules/clinic/_csv.c.h
 // (where _csv.c includes it): the built-in module _csv, the parser and
 // writer under Lib/csv.py: reader, writer, the dialect registry
 // (register_dialect, unregister_dialect, get_dialect, list_dialects and
@@ -558,22 +558,40 @@ func dialect_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *
 	self.lineterminator = NULL
 
 	if !dialect.IsNULL() {
-		DIALECT_GETATTR := func(v *Value, n string) {
+		// orochi: C's macro does goto err; the closure returns false for
+		// that and each use jumps.
+		DIALECT_GETATTR := func(v *Value, n string) bool {
 			if v.IsNULL() {
-				*v = PyObject_GetAttrString(ts, dialect, n)
-				if v.IsNULL() {
-					PyErr_Clear(ts)
+				if PyObject_GetOptionalAttrString(ts, dialect, n, v) < 0 {
+					return false
 				}
 			}
+			return true
 		}
-		DIALECT_GETATTR(&delimiter, "delimiter")
-		DIALECT_GETATTR(&doublequote, "doublequote")
-		DIALECT_GETATTR(&escapechar, "escapechar")
-		DIALECT_GETATTR(&lineterminator, "lineterminator")
-		DIALECT_GETATTR(&quotechar, "quotechar")
-		DIALECT_GETATTR(&quoting, "quoting")
-		DIALECT_GETATTR(&skipinitialspace, "skipinitialspace")
-		DIALECT_GETATTR(&strict, "strict")
+		if !DIALECT_GETATTR(&delimiter, "delimiter") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&doublequote, "doublequote") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&escapechar, "escapechar") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&lineterminator, "lineterminator") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&quotechar, "quotechar") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&quoting, "quoting") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&skipinitialspace, "skipinitialspace") {
+			goto err
+		}
+		if !DIALECT_GETATTR(&strict, "strict") {
+			goto err
+		}
 	}
 
 	/* check types and convert to C values */

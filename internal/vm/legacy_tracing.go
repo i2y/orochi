@@ -1,4 +1,4 @@
-// Translates Python/legacy_tracing.c of CPython 3.14.6: sys.settrace and
+// Translates Python/legacy_tracing.c of CPython 3.15.3: sys.settrace and
 // sys.setprofile as legacy events layered on sys.monitoring. CPython puts
 // small vectorcall objects in the monitoring callback table; orochi calls
 // the equivalent handlers directly for the two reserved tool ids.

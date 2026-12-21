@@ -1,4 +1,4 @@
-// Translates Modules/_collectionsmodule.c of CPython 3.14.6 with
+// Translates Modules/_collectionsmodule.c of CPython 3.15.3 with
 // Modules/clinic/_collectionsmodule.c.h: the built-in module _collections,
 // which the collections module builds on: deque and its iterators,
 // defaultdict, _count_elements (for Counter) and _tuplegetter (for
@@ -626,11 +626,9 @@ func deque_copy_impl(ts *ThreadState, deque *dequeobject) Value {
 		result = PyObject_CallOneArg(ts, typeValue(Py_TYPE(deque.value())),
 			deque.value())
 	} else {
-		// orochi: PyObject_CallFunction(type, "Oi", deque, maxlen): the
-		// format unit i reads the Py_ssize_t maxlen as a C int, which keeps
-		// its low 32 bits; so does the Go code.
+		// orochi: PyObject_CallFunction(type, "On", deque, maxlen).
 		result = PyObject_CallFunctionObjArgs(ts, typeValue(Py_TYPE(deque.value())),
-			deque.value(), MakeInt(int64(int32(old_deque.maxlen))))
+			deque.value(), MakeInt(int64(old_deque.maxlen)))
 	}
 	if !result.IsNULL() && !PyObject_TypeCheck(result, state.dequeType) {
 		PyErr_Format(ts, PyExc_TypeError,

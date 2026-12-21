@@ -1,4 +1,4 @@
-// Translates Modules/_abc.c of CPython 3.14.6 with Modules/clinic/_abc.c.h:
+// Translates Modules/_abc.c of CPython 3.15.3 with Modules/clinic/_abc.c.h:
 // the built-in module _abc, the C implementation of abc.ABCMeta's
 // machinery (abc.py uses it when it can import it, else _py_abc).
 //
@@ -621,9 +621,13 @@ func _abc__abc_instancecheck_impl(ts *ThreadState, module, self, instance Value)
 		return NULL
 	}
 
-	subclass = PyObject_GetAttr(ts, instance, _Py_ID.__class__.value())
-	if subclass.IsNULL() {
+	if PyObject_GetOptionalAttr(ts, instance, _Py_ID.__class__.value(), &subclass) < 0 {
 		return NULL
+	}
+	if subclass.IsNULL() {
+		/* Fall back to the type when the instance has no __class__, matching
+		   the behaviour of the built-in isinstance() (gh-153772). */
+		subclass = typeValue(Py_TYPE(instance))
 	}
 	/* Inline the cache checking. */
 	incache = _in_weak_set(ts, impl, &impl._abc_cache, subclass)
@@ -651,6 +655,8 @@ func _abc__abc_instancecheck_impl(ts *ThreadState, module, self, instance Value)
 			subclass)
 		goto end
 	}
+	// orochi: C takes a reference to subtype here, as __subclasscheck__
+	// can change the instance's type; Go's subtype stays valid on its own.
 	result = PyObject_CallMethodOneArg(ts, self, _Py_ID.__subclasscheck__.value(),
 		subclass)
 	if result.IsNULL() {

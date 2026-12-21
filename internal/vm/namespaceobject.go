@@ -1,4 +1,4 @@
-// Translates Objects/namespaceobject.c of CPython 3.14.6: the namespace
+// Translates Objects/namespaceobject.c of CPython 3.15.3: the namespace
 // object, types.SimpleNamespace, which sys.implementation is, and
 // _PyNamespace_New.
 //
@@ -156,7 +156,8 @@ error:
 
 // namespace_richcompare compares the dicts of two namespaces.
 func namespace_richcompare(ts *ThreadState, self, other Value, op int) Value {
-	if PyObject_TypeCheck(self, &_PyNamespace_Type) &&
+	if (op == Py_EQ || op == Py_NE) &&
+		PyObject_TypeCheck(self, &_PyNamespace_Type) &&
 		PyObject_TypeCheck(other, &_PyNamespace_Type) {
 		return PyObject_RichCompare(ts, _PyNamespace_CAST(self).nsDict.value(),
 			_PyNamespace_CAST(other).nsDict.value(), op)

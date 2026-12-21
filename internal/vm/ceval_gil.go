@@ -1,4 +1,4 @@
-// Translates Python/ceval_gil.c of CPython 3.14.6, with the structures of
+// Translates Python/ceval_gil.c of CPython 3.15.3, with the structures of
 // Include/internal/pycore_gil.h and Include/internal/pycore_ceval_state.h,
 // the pending calls of Include/internal/pycore_interp_structs.h, the eval
 // breaker bits and helpers of Include/internal/pycore_ceval.h, and the mutex

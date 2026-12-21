@@ -1,4 +1,4 @@
-// Translates the second half of Python/crossinterp.c of CPython 3.14.6
+// Translates the second half of Python/crossinterp.c of CPython 3.15.3
 // (see crossinterp.go): the shared namespaces, the sessions that switch a
 // thread to another interpreter (_PyXI_Enter, _PyXI_Exit), the lifecycle
 // of the cross-interpreter state (_PyXI_Init, _PyXI_Fini,

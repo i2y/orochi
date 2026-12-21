@@ -1,4 +1,4 @@
-// Translates Modules/_operator.c of CPython 3.14.6 with
+// Translates Modules/_operator.c of CPython 3.15.3 with
 // Modules/clinic/_operator.c.h: the built-in module _operator, which the
 // operator module builds on: the functions of Python's operators, call,
 // length_hint, _compare_digest, and the types itemgetter, attrgetter and
