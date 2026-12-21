@@ -450,14 +450,16 @@ func init() {
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE,
 		TpDoc:       super_doc,
 		TpMembers: []PyMemberDef{
-			readonlyValueMember("__thisclass__", func(su *superobject) Value { return typeOrNone(su.typ) }),
-			readonlyValueMember("__self__", func(su *superobject) Value {
+			memberDoc(readonlyValueMember("__thisclass__", func(su *superobject) Value { return typeOrNone(su.typ) }),
+				"the class invoking super()"),
+			memberDoc(readonlyValueMember("__self__", func(su *superobject) Value {
 				if su.obj.IsNULL() {
 					return Py_None
 				}
 				return su.obj
-			}),
-			readonlyValueMember("__self_class__", func(su *superobject) Value { return typeOrNone(su.objType) }),
+			}), "the instance invoking super(); may be None"),
+			memberDoc(readonlyValueMember("__self_class__", func(su *superobject) Value { return typeOrNone(su.objType) }),
+				"the type of the instance invoking super(); may be None"),
 		},
 		TpDescrGet:   super_descr_get,
 		TpInit:       super_init,

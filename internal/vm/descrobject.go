@@ -56,6 +56,12 @@ type PyMemberDef struct {
 	SlotIndex  int
 }
 
+// memberDoc returns m with the docstring doc.
+func memberDoc(m PyMemberDef, doc string) PyMemberDef {
+	m.Doc = doc
+	return m
+}
+
 // Flags of PyMemberDef.
 const (
 	Py_READONLY        = 1

@@ -353,7 +353,7 @@ func init() {
 		TpGetattro:    instancemethod_getattro,
 		TpSetattro:    PyObject_GenericSetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpDoc:         "instancemethod(function)\n--\n\nBind a function to a class.",
+		TpDoc:         "instancemethod(function, /)\n--\n\nBind a function to a class.",
 		TpRichcompare: instancemethod_richcompare,
 		TpMembers: []PyMemberDef{
 			readonlyMember(objectMember[PyInstanceMethodObject]("__func__", func(m *PyInstanceMethodObject) *Value { return &m.fn },
