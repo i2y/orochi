@@ -1,3 +1,11 @@
+// Parts of this file are translated to Go, with changes, from these files of
+// OpenSSL 3.6:
+//   crypto/evp/pbe_scrypt.c
+//   providers/implementations/kdfs/scrypt.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // scrypt (RFC 7914): the password-based key derivation function that
 // _hashlib.scrypt (hashopenssl.go) provides in place of OpenSSL's
 // EVP_PBE_scrypt. orochi: Go's standard library has no scrypt, and

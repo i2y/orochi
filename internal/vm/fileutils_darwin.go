@@ -1,5 +1,10 @@
 // What Python/fileutils.c (see fileutils.go) and the C library it calls do
-// on darwin: Apple's Libc.
+// on darwin: Apple's Libc. fopen_mode, libc_setlocale_ctype and
+// libc_cachedRuneLocale are translations of its stdio/FreeBSD/flags.c,
+// locale/FreeBSD/setlocale.c and locale/FreeBSD/setrunelocale.c (Copyright (c)
+// The Regents of the University of California, and the FreeBSD Project for
+// setlocale.c); their notices are in sections 5.7 to 5.9 of
+// THIRD_PARTY_NOTICES.md.
 
 package vm
 

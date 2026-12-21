@@ -14,6 +14,10 @@
 // fileutils_darwin.go and fileutils_linux.go hold what differs between the
 // platforms.
 //
+// libc_utf8_mbrtowc is a translation of _UTF8_mbrtowc of Apple's Libc
+// (locale/FreeBSD/utf8.c, Copyright (c) 2002-2004 Tim J. Robbins); its notice
+// is in section 5.6 of THIRD_PARTY_NOTICES.md.
+//
 // orochi: how this differs from CPython:
 //   - errno: C's errno is a variable of each thread; orochi's is the field
 //     errno of the thread state, ts.errno, since a thread state belongs to

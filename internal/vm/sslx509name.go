@@ -1,5 +1,18 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/x_name.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_cmp.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/asn1/a_strex.c
+//   crypto/asn1/a_bitstr.c
+//   crypto/asn1/a_mbstr.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // OpenSSL 3.6's X509_NAME as d2i_X509_NAME decodes it, and its canonical
 // encoding, which X509_NAME_cmp compares and X509_NAME_hash_ex hashes
 // (crypto/x509/x_name.c: the X509_NAME_ENTRY template, x509_name_ex_d2i,

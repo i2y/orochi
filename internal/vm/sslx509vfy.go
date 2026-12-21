@@ -1,5 +1,23 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/x509_vfy.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_cmp.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_trust.c
+//     Copyright 1999-2023 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/asn1/a_time.c
+//     Copyright 1999-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/o_time.c
+//     Copyright 2001-2021 The OpenSSL Project Authors. All Rights Reserved.
+//   ssl/ssl_cert.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // A port of OpenSSL 3.6's certificate chain verification
 // (crypto/x509/x509_vfy.c: X509_verify_cert, x509_verify_x509,
 // verify_chain, build_chain, get1_trusted_issuer, X509_STORE_CTX_get1_issuer,

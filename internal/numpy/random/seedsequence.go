@@ -3,7 +3,8 @@
 // SeedSequence is derived from Melissa E. O'Neill's C++11 std::seed_seq
 // implementation. Copyright (c) 2015 Melissa E. O'Neill; copyright (c) 2019
 // NumPy Developers. Distributed under the MIT license notice carried by
-// bit_generator.pyx and the licenses in LICENSE.txt and LICENSE.md.
+// bit_generator.pyx (in section 3.8 of THIRD_PARTY_NOTICES.md) and the
+// licenses in LICENSE.txt and LICENSE.md.
 
 package random
 

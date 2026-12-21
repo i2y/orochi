@@ -4,7 +4,8 @@
 //
 // Copyright (c) 2003-2005 Jean-Sebastien Roy; copyright (C) 1997-2002
 // Makoto Matsumoto and Takuji Nishimura; copyright (c) 2005-2025 NumPy
-// Developers. Distributed under the licenses in LICENSE.txt and LICENSE.md.
+// Developers. Distributed under the licenses in LICENSE.txt and LICENSE.md
+// and those of MT19937 in section 3.8 of THIRD_PARTY_NOTICES.md.
 
 package random
 

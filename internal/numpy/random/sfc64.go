@@ -3,7 +3,8 @@
 //
 // Adapted from a C++ implementation of Chris Doty-Humphrey's SFC PRNG.
 // Copyright (c) 2018 Melissa E. O'Neill; copyright (c) 2005-2025 NumPy
-// Developers. Distributed under the MIT license in LICENSE.md.
+// Developers. Distributed under the MIT license in section 3.8
+// of THIRD_PARTY_NOTICES.md.
 
 package random
 

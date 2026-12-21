@@ -2,7 +2,8 @@
 // arithmetic of numpy/random/_philox.pyx in NumPy 2.5.5.
 //
 // Copyright 2010-2012 D. E. Shaw Research; copyright (c) 2005-2025 NumPy
-// Developers. Distributed under the licenses in LICENSE.txt and LICENSE.md.
+// Developers. Distributed under the licenses in LICENSE.txt and LICENSE.md
+// and D. E. Shaw Research's in section 3.8 of THIRD_PARTY_NOTICES.md.
 
 package random
 

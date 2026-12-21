@@ -1,5 +1,28 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/v3_purp.c
+//     Copyright 1999-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_cmp.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_set.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   include/openssl/x509v3.h.in
+//     Copyright 1999-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x_x509.c
+//   crypto/x509/v3_genn.c
+//   crypto/asn1/tasn_dec.c
+//   crypto/asn1/a_int.c
+//   crypto/asn1/a_verify.c
+//   crypto/bn/bn_lib.c
+//   crypto/ec/ec_ameth.c
+//   crypto/objects/obj_xref.h
+//   crypto/rsa/rsa_lib.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // The certificate object of OpenSSL 3.6's verifier: the parts of an X509
 // that d2i_X509 (crypto/x509/x_x509.c, through the templates of
 // crypto/asn1/tasn_dec.c) decodes, the extension cache of

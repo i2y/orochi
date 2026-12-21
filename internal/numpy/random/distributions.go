@@ -3,7 +3,8 @@
 //
 // Copyright (c) 2005-2025, NumPy Developers.
 // All rights reserved. The ziggurat methods were derived from Julia and are
-// distributed under the licenses in LICENSE.txt and LICENSE.md.
+// distributed under the licenses in LICENSE.txt and LICENSE.md and Julia's in
+// section 3.8 of THIRD_PARTY_NOTICES.md.
 
 package random
 

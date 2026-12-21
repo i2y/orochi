@@ -1,5 +1,16 @@
 //go:build !orochi_nossl
 
+// This file is a translation to Go, with changes, of parts of these files of
+// OpenSSL 3.6:
+//   crypto/x509/x_crl.c
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/x509_cmp.c
+//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//   crypto/x509/v3_crld.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in section 3.9 of
+// THIRD_PARTY_NOTICES.md.
+
 // The CRL object of OpenSSL 3.6's verifier (crypto/x509/x_crl.c: the
 // X509_CRL, X509_CRL_INFO and X509_REVOKED templates, crl_cb, setup_idp,
 // crl_set_issuers, X509_REVOKED_cmp, def_crl_verify,
