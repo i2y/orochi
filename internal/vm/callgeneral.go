@@ -198,8 +198,9 @@ func generalCallGuard(c *inlineCache, callable Value, nargs int, kwnames *TupleO
 // frame, binding the arguments, the defaults, the keyword-only defaults, the
 // cells and the free variables, makes it the current frame and returns it.
 // It returns nil, with nothing changed, when the guard fails or when the call
-// needs the slow instruction: pending work, the recursion limit, or a data or
-// frame stack chunk that is full.
+// needs the slow instruction: pending work, the events of a tool of
+// sys.monitoring, the recursion limit, or a data or frame stack chunk that is
+// full.
 //
 //go:noinline
 func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache, pc int, regs []Value, callable Value, args0, nargs int, kwnames *TupleObject) *_PyInterpreterFrame {
@@ -214,7 +215,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 		frame.instrPtr = pc
 	}
 	framestressBeforeCall(ts)
-	if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return nil
 	}
 	var newFrame *_PyInterpreterFrame
