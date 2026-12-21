@@ -629,6 +629,13 @@ type path_t struct {
 	cleanup     Value
 }
 
+// nullC reports that C would pass a NULL path to the system call: the
+// argument was an int that is -1, which gives neither a descriptor nor a
+// string.
+func (path *path_t) nullC() bool {
+	return path.fd == -1 && path.narrow == nil
+}
+
 // PATH_T_INITIALIZE returns a path_t with the input fields given.
 func PATH_T_INITIALIZE(function_name, argument_name string, nullable, nonstrict,
 	make_wide, suppress_value_error, allow_fd bool) path_t {
@@ -1428,7 +1435,11 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if path.nullC() {
+		// C passes a NULL path to the system call (an int of -1 is no
+		// descriptor and no string), which the kernel refuses.
+		result = posix_result(ts, unix.EFAULT)
+	} else if sb != nil && path.fd != -1 {
 		// orochi: a descriptor of the code (sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error { return unix.Fstat(path.fd, &st) }))
 	} else if path.fd != -1 {
@@ -1518,7 +1529,11 @@ func os_chdir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	}
 
 	_save := PyEval_SaveThread(ts)
-	if path.fd != -1 { // HAVE_FCHDIR
+	if path.nullC() {
+		// C passes a NULL path to the system call (an int of -1 is no
+		// descriptor and no string), which the kernel refuses.
+		result = posix_result(ts, unix.EFAULT)
+	} else if path.fd != -1 { // HAVE_FCHDIR
 		result = posix_result(ts, unix.Fchdir(path.fd))
 	} else {
 		result = posix_result(ts, unix.Chdir(*path.narrow))
@@ -1564,7 +1579,11 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if path.nullC() {
+		// C passes a NULL path to the system call (an int of -1 is no
+		// descriptor and no string), which the kernel refuses.
+		result = posix_result(ts, unix.EFAULT)
+	} else if sb != nil && path.fd != -1 {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
@@ -1722,7 +1741,11 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if path.nullC() {
+		// C passes a NULL path to the system call (an int of -1 is no
+		// descriptor and no string), which the kernel refuses.
+		result = posix_result(ts, unix.EFAULT)
+	} else if sb != nil && path.fd != -1 {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
@@ -2594,7 +2617,11 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil && path.fd != -1 {
+	if path.nullC() {
+		// C passes a NULL path to the system call (an int of -1 is no
+		// descriptor and no string), which the kernel refuses.
+		result = posix_result(ts, unix.EFAULT)
+	} else if sb != nil && path.fd != -1 {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		if !sb.fds.use(path.fd) {
@@ -3550,7 +3577,11 @@ func os_truncate_impl(ts *ThreadState, module Value, path *path_t, length int64)
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if sb != nil {
+	if path.nullC() {
+		// C passes a NULL path to the system call (an int of -1 is no
+		// descriptor and no string), which the kernel refuses.
+		result = posix_result(ts, unix.EFAULT)
+	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
 		result = posix_result(ts, sb.Truncate(*path.narrow, length))
 	} else {
