@@ -192,3 +192,28 @@ print(c)
 show(array.array('i', [1]).count, 'x')
 `)
 }
+
+// TestArrayNaN tests that an item of an array or a memoryview that is a NaN
+// equals nothing, itself included: C makes a new float of it for each
+// comparison.
+func TestArrayNaN(t *testing.T) {
+	checkSameAsCPython(t, `import array
+nan = float('nan')
+for tc in 'efd':
+    a = array.array(tc, [1.0, nan]); b = array.array(tc, [1.0, nan])
+    print(tc, a == b, a != b, a < b, a <= b, a > b, a >= b, a == a, a != a)
+    x = a[1]
+    print(x in a, nan in a, a.count(x), a.count(1.0))
+    for f in (a.index, a.remove):
+        try: print(f(x))
+        except ValueError as e: print(e)
+    m, n = memoryview(a), memoryview(b)
+    print(m == n, m == m, m.count(x), m.count(1), m.index(1.0))
+    try: print(m.index(x))
+    except ValueError as e: print(e)
+    print(array.array('d', [nan]) == array.array('f', [nan]), array.array('d', [0.5]) == array.array('f', [0.5]))
+for tc in ('Zf', 'Zd'):
+    a = array.array(tc, [1.0, complex(nan, 0)]); b = array.array(tc, a)
+    print(tc, a == b, a != b, a[1] in a, a.count(a[1]))
+`)
+}

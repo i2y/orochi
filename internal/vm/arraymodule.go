@@ -1639,7 +1639,7 @@ func array_richcompare(ts *ThreadState, v, w Value, op int) Value {
 		if wi.IsNULL() {
 			return NULL
 		}
-		k = PyObject_RichCompareBool(ts, vi, wi, Py_EQ)
+		k = richCompareNewItem(ts, vi, wi)
 		if k == 0 {
 			break /* Keeping vi and wi alive! */
 		}
@@ -2009,7 +2009,7 @@ func array_array_count_impl(ts *ThreadState, self *arrayobject, v Value) Value {
 		if selfi.IsNULL() {
 			return NULL
 		}
-		cmp = PyObject_RichCompareBool(ts, selfi, v, Py_EQ)
+		cmp = richCompareNewItem(ts, selfi, v)
 		if cmp > 0 {
 			count++
 		} else if cmp < 0 {
@@ -2052,7 +2052,7 @@ func array_array_index_impl(ts *ThreadState, self *arrayobject, v Value, start, 
 		if selfi.IsNULL() {
 			return NULL
 		}
-		cmp = PyObject_RichCompareBool(ts, selfi, v, Py_EQ)
+		cmp = richCompareNewItem(ts, selfi, v)
 		if cmp > 0 {
 			return PyLong_FromSsize_t(i)
 		} else if cmp < 0 {
@@ -2072,7 +2072,7 @@ func array_contains(ts *ThreadState, self, v Value) int {
 		if selfi.IsNULL() {
 			return -1
 		}
-		cmp = PyObject_RichCompareBool(ts, selfi, v, Py_EQ)
+		cmp = richCompareNewItem(ts, selfi, v)
 	}
 	return cmp
 }
@@ -2097,7 +2097,7 @@ func array_array_remove_impl(ts *ThreadState, self *arrayobject, v Value) Value 
 		if selfi.IsNULL() {
 			return NULL
 		}
-		cmp = PyObject_RichCompareBool(ts, selfi, v, Py_EQ)
+		cmp = richCompareNewItem(ts, selfi, v)
 		if cmp > 0 {
 			if array_del_slice(ts, self, i, i+1) != 0 {
 				return NULL
