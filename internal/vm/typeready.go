@@ -516,7 +516,10 @@ func type_ready_set_new(ts *ThreadState, t *TypeObject) int {
 	// Heap types, of course, are under our control, so they do inherit
 	// tp_new; static extension types that specify some other built-in type
 	// as the default also inherit object.__new__.
-	if t.TpNew == nil && base == &PyBaseObject_Type && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+	//
+	// orochi: a static type that stands for a heap type of a spec
+	// (specSlots) inherits tp_new as that heap type does.
+	if t.TpNew == nil && base == &PyBaseObject_Type && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 && !t.specSlots {
 		t.TpFlags |= Py_TPFLAGS_DISALLOW_INSTANTIATION
 	}
 	if t.TpFlags&Py_TPFLAGS_DISALLOW_INSTANTIATION == 0 {

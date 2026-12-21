@@ -345,25 +345,3 @@ func decNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObjec
 	}
 	return PyDecType_FromObjectExact(ts, typ, v, context)
 }
-
-// ctxCreateDecimal is _decimal_Context_create_decimal: a fastcall method
-// without keywords, of at most one positional argument.
-func ctxCreateDecimal(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	if kwargs != nil && PyDict_GET_SIZE(kwargs) != 0 {
-		PyErr_SetString(ts, PyExc_TypeError, "Context.create_decimal() takes no keyword arguments")
-		return NULL
-	}
-	nargs := len(args.ObItem)
-	if !_PyArg_CheckPositional(ts, "create_decimal", nargs, 0, 1) {
-		return NULL
-	}
-	var v Value
-	if nargs == 1 {
-		v = args.ObItem[0]
-	}
-	return PyDec_FromObject(ts, v, self)
-}
-
-func ctxFromFloat(ts *ThreadState, self, v Value) Value {
-	return PyDecType_FromFloat(ts, &PyDec_Type, v, self)
-}

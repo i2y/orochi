@@ -234,6 +234,13 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 	return PyBool_FromLong(eq)
 }
 
+// signaldictInit is signaldict_init: the signal dict refers to no flags
+// until a context sets them.
+func signaldictInit(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
+	asSignalDict(self).flags = nil
+	return 0
+}
+
 func signaldictCopy(ts *ThreadState, self Value) Value {
 	sd := asSignalDict(self)
 	if sd.flags == nil {
@@ -246,7 +253,11 @@ func signaldictCopy(ts *ThreadState, self Value) Value {
 func init() {
 	_init_global_state()
 	PyDecSignalDictMixin_Type = TypeObject{
-		TpName:        "decimal.SignalDictMixin",
+		TpName: "decimal.SignalDictMixin",
+		// The spec of the type in C sets its slots, so the heap type has
+		// the wrapper of each of them in its dict, those that equal the
+		// slots of the base too (see specSlots).
+		specSlots:     true,
 		TpBasicsize:   24,
 		TpRepr:        signaldictRepr,
 		TpHash:        PyObject_HashNotImplemented,
@@ -255,7 +266,7 @@ func init() {
 		TpRichcompare: signaldictRichcompare,
 		TpIter:        signaldictIter,
 		TpMethods:     []PyMethodDef{{MlName: "copy", MlMeth: methNoargs(signaldictCopy), MlFlags: METH_NOARGS}},
-		TpNew:         PyType_GenericNew,
+		TpInit:        signaldictInit,
 		PyMappingMethods: PyMappingMethods{
 			MpLength:       signaldictLen,
 			MpSubscript:    signaldictGetitem,

@@ -182,53 +182,6 @@ func nmDecDivmod(ts *ThreadState, a, b Value) Value {
 	return PyTuple_Pack(PyDec_FromMpd(ts, q, nil), PyDec_FromMpd(ts, r, nil))
 }
 
-var decQuantizeParser = decParser("quantize", "exp", "rounding", "context")
-
-func decMethodQuantize(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	var expv, rounding, context Value
-	if !decUnpack(ts, decQuantizeParser, args, kwargs, 1, 3, &expv, &rounding, &context) {
-		return NULL
-	}
-	if context.IsNULL() || Is(context, Py_None) {
-		context = decimalCurrentContext(ts)
-		if context.IsNULL() {
-			return NULL
-		}
-	} else if !PyDecContext_Check(context) {
-		PyErr_SetString(ts, PyExc_TypeError, "optional argument must be a context")
-		return NULL
-	}
-	workctx := asDecContext(context).ctx
-	if !rounding.IsNULL() && !Is(rounding, Py_None) {
-		r := decGetRound(ts, asDecContext(context).state, rounding)
-		if r < 0 {
-			return NULL
-		}
-		workctx.Round = r
-	}
-	b := decConvertOp(ts, expv, context, true)
-	if b.IsNULL() {
-		return NULL
-	}
-	status := uint32(0)
-	x := mpdec.Qquantize(&asDecimal(self).dec, &asDecimal(b).dec, &workctx, &status)
-	return decFinishUnary(ts, x, context, status)
-}
-
-func ctxQuantizeImpl(ts *ThreadState, self, av, bv Value) Value {
-	a := decConvertOp(ts, av, self, true)
-	if a.IsNULL() {
-		return NULL
-	}
-	b := decConvertOp(ts, bv, self, true)
-	if b.IsNULL() {
-		return NULL
-	}
-	status := uint32(0)
-	x := mpdec.Qquantize(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx, &status)
-	return decFinishUnary(ts, x, self, status)
-}
-
 func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
 	context := decimalCurrentContext(ts)
 	if context.IsNULL() {
@@ -254,36 +207,4 @@ func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
 	status := uint32(0)
 	x := mpdec.Qpow(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
 	return decFinishUnary(ts, x, context, status)
-}
-
-var ctxPowerParser = decParser("power", "a", "b", "modulo")
-
-func ctxPower(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	var av, bv Value
-	cv := Py_None
-	if !decUnpack(ts, ctxPowerParser, args, kwargs, 2, 3, &av, &bv, &cv) {
-		return NULL
-	}
-	if cv.IsNULL() {
-		cv = Py_None
-	}
-	a := decConvertOp(ts, av, self, true)
-	if a.IsNULL() {
-		return NULL
-	}
-	b := decConvertOp(ts, bv, self, true)
-	if b.IsNULL() {
-		return NULL
-	}
-	status := uint32(0)
-	if !Is(cv, Py_None) {
-		c := decConvertOp(ts, cv, self, true)
-		if c.IsNULL() {
-			return NULL
-		}
-		x := mpdec.Qpowmod(&asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(self).ctx, &status)
-		return decFinishUnary(ts, x, self, status)
-	}
-	x := mpdec.Qpow(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx, &status)
-	return decFinishUnary(ts, x, self, status)
 }
