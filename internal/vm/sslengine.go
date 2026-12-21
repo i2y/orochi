@@ -195,6 +195,9 @@ type sslMemoryTransport struct {
 	outRecords    sslRecordScanner
 	sentHandshake atomic.Bool
 	sentCCS       atomic.Bool
+
+	// alert is the number of the next fatal alert (setAlert in sslalert.go).
+	alert atomic.Int32
 }
 
 // sslRecordScanner follows the record headers of a stream of TLS records.
@@ -413,6 +416,8 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 	defer t.outbio.mu.Unlock()
 	// BIO_write takes data also after MemoryBIO.write_eof, which only
 	// MemoryBIO.write minds.
+	written := len(p)
+	p = t.replaceAlert(p)
 	t.outbio.buf = append(t.outbio.buf, p...)
 	// The outgoing BIO can be the incoming one of the peer (wrap_bio(a, b)
 	// and wrap_bio(b, a)), whose reads wait for the signal.
@@ -432,7 +437,7 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 		default:
 		}
 	}
-	return len(p), nil
+	return written, nil
 }
 
 func (t *sslMemoryTransport) Close() error {
@@ -475,6 +480,8 @@ type sslServerVerifyPolicy struct {
 type sslSNICallbackResponse struct {
 	config *tls.Config
 	err    error
+	// alert is the number of the alert that ends the handshake with err.
+	alert int
 }
 
 type sslClientSessionCache struct {
@@ -1252,6 +1259,9 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 			if res.config != nil {
 				res.config = adjustALPN(res.config)
 			}
+			if res.err != nil {
+				e.transport.setAlert(res.alert, sslHelloTLS13(cfg, hello))
+			}
 			return res.config, res.err
 		}
 	} else {
@@ -1502,11 +1512,11 @@ func sslAutoChain(store *sslX509Store, c tls.Certificate) tls.Certificate {
 //
 // orochi: how this differs from OpenSSL:
 //   - crypto/tls answers every VerifyConnection error with a
-//     bad_certificate alert; OpenSSL picks the alert from the verify error
-//     (ssl_x509err2alert: unknown_ca, certificate_expired,
-//     certificate_revoked, unsupported_certificate, certificate_unknown,
-//     ...). The local side raises the same SSLCertVerificationError; only
-//     the peer sees a different alert.
+//     bad_certificate alert, where OpenSSL picks the alert from the verify
+//     error (ssl_x509err2alert). In a TLS 1.2 handshake the transport
+//     replaces the number (sslalert.go); in a TLS 1.3 one the alert is
+//     encrypted, so the peer sees a different alert. The local side raises
+//     the same SSLCertVerificationError.
 //   - crypto/tls parses every peer certificate with x509.ParseCertificate
 //     before this runs, so a certificate that Go's parser refuses (for
 //     example a duplicate extension or certificatePolicies OID) ends the
@@ -1541,6 +1551,9 @@ func (e *sslEngine) verifyConnection(cs tls.ConnectionState, store *sslX509Store
 	e.stateMu.Unlock()
 	if res.ok || !mustVerify {
 		return nil
+	}
+	if cs.Version < tls.VersionTLS13 {
+		e.transport.setAlert(ssl_x509err2alert(res.code), false)
 	}
 	// fill_and_set_sslerror's verify message.
 	message := X509_verify_cert_error_string(res.code)
@@ -1706,7 +1719,7 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sen
 }
 
 func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackRequest) {
-	res := sslSNICallbackResponse{err: errSNICallback}
+	res := sslSNICallbackResponse{err: errSNICallback, alert: ssl_AD_INTERNAL_ERROR}
 	// _servername_callback takes the context of the socket (ssl->ctx), not
 	// the one that installed the callback in the SSL_CTX, and calls its
 	// callback if it has one.
@@ -1775,6 +1788,7 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	result := PyObject_CallObject(ts, cb, callargs)
 	if result.IsNULL() {
 		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback %R", cb)
+		res.alert = ssl_AD_HANDSHAKE_FAILURE
 		req.response <- res
 		return
 	}
@@ -1788,8 +1802,9 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	}
 	// Any other result, an alert number included, is an error, even
 	// ALERT_DESCRIPTION_CLOSE_NOTIFY (0): SSL_TLSEXT_ERR_ALERT_FATAL.
-	PyLong_AsLongLong(ts, result)
+	res.alert = int(int32(PyLong_AsLongLong(ts, result))) // (int) PyLong_AsLong(result)
 	if PyErr_Occurred(ts) != nil {
+		res.alert = ssl_AD_INTERNAL_ERROR
 		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback (result=%R)", result)
 	}
 	req.response <- res
