@@ -21,6 +21,8 @@
 package vm
 
 import (
+	"strings"
+
 	"github.com/i2y/orochi/internal/symtable"
 )
 
@@ -212,9 +214,13 @@ func _symtable_symtable(ts *ThreadState, module Value, args []Value, kwnames *Tu
 		_PyArg_BadArgument(ts, "symtable", "argument 3", "str", args[2])
 		return NULL
 	}
-	startstr = asStr(args[2]).goString()
-	for i := 0; i < len(startstr); i++ {
-		if startstr[i] == 0 {
+	{
+		var ok bool
+		startstr, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(args[2]))
+		if !ok {
+			return NULL
+		}
+		if strings.IndexByte(startstr, 0) >= 0 {
 			PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 			return NULL
 		}

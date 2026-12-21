@@ -147,3 +147,13 @@ print(top.get_locals(), top.get_globals())
 print(symtable.SymbolTableType.MODULE, symtable.SymbolTableType.FUNCTION, symtable.SymbolTableType.CLASS)
 `)
 }
+
+// The start symbol of _symtable.symtable is converted to UTF-8 and may not have a null character.
+func TestSymtableStartArgument(t *testing.T) {
+	checkSameAsCPython(t, `import _symtable
+for start in ('exec', 'eval', 'single', 'x', '', 'ex\0ec', 'exec\0', '\ud800', 'exec\udfff\0', '\u00e9', '\U0001f600', b'exec', None):
+    for source in ('1', 'def', 3, 'x\0'):
+        try: print(ascii(start), ascii(source), type(_symtable.symtable(source, '?', start)).__name__)
+        except Exception as e: print(ascii(start), ascii(source), type(e).__name__, ascii(e.args))
+`)
+}
