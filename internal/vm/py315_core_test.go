@@ -296,7 +296,9 @@ for ret in (lambda n: None), (lambda n: 'x'), (lambda n: 1.5), (lambda n: 10**30
     except Exception as e: print(type(e).__name__, e)
 class NoReadinto:
     def read(self, n): return b''
-for f in NoReadinto(), io.BytesIO(b''), io.StringIO(''), 5:
+class ReadNone: read = None
+class ReadintoNone(NoReadinto): readinto = 5
+for f in NoReadinto(), io.BytesIO(b''), io.StringIO(''), 5, ReadNone(), ReadintoNone():
     try: print(marshal.load(f))
     except Exception as e: print(type(e).__name__, e)
 for cut in range(0, len(data), 7):

@@ -940,7 +940,7 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		if mview.IsNULL() {
 			return "", false
 		}
-		res := PyObject_CallMethodOneArg(ts, p.readable, _Py_ID.readinto.value(), mview)
+		res := r_callmethod(ts, p.readable, _Py_ID.readinto.value(), mview)
 		if !res.IsNULL() {
 			read = PyNumber_AsSsize_t(ts, res, PyExc_ValueError)
 			if read == n {
@@ -963,6 +963,23 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		return "", false
 	}
 	return buf, true
+}
+
+// r_callmethod is _PyObject_CallMethod(obj, name, format, arg) of a format
+// with one item: unlike PyObject_CallMethodOneArg, it has an error of its own
+// for an attribute that is not callable (callmethod of Objects/call.c).
+func r_callmethod(ts *ThreadState, obj, name, arg Value) Value {
+	callable := PyObject_GetAttr(ts, obj, name)
+	if callable.IsNULL() {
+		return NULL
+	}
+	if !PyCallable_Check(callable) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"attribute of type '%.200s' is not callable",
+			Py_TYPE(callable).TpName)
+		return NULL
+	}
+	return PyObject_CallOneArg(ts, callable, arg)
 }
 
 // r_fread reads up to n bytes from fp, as C's fread(p->buf, 1, n, fp),
@@ -2140,7 +2157,7 @@ func marshal_load_impl(ts *ThreadState, module, file Value, allow_code int) Valu
 	 * This can be removed if we guarantee good error handling
 	 * for r_string()
 	 */
-	data := PyObject_CallMethodOneArg(ts, file, _Py_ID.read.value(), MakeInt(0))
+	data := r_callmethod(ts, file, _Py_ID.read.value(), MakeInt(0))
 	if data.IsNULL() {
 		return NULL
 	}
