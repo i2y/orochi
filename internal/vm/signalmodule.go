@@ -116,9 +116,11 @@ type _signals_runtime_state struct {
 // interp_signals is what an interpreter keeps of the signals of its run:
 // the run's signal state, while the run is a run of the hub, for the
 // interpreter that initialized them (sighub_register), so that
-// sighub_state finds it without looking it up.
+// sighub_state finds it without looking it up, and the state that
+// _PySignal_Fini has finished (signal_state_or_finished).
 type interp_signals struct {
-	state atomic.Pointer[_signals_runtime_state]
+	state    atomic.Pointer[_signals_runtime_state]
+	finished atomic.Pointer[_signals_runtime_state]
 }
 
 // _signals_RUNTIME_INIT gives state its initial values (C's static
@@ -1102,6 +1104,21 @@ func _PySignal_Fini(tstate *ThreadState) {
 
 	state.default_handler = NULL
 	state.ignore_handler = NULL
+	// orochi: what PyErr_SetInterruptEx trips from now on
+	// (signal_state_or_finished).
+	tstate.interp.signals.finished.Store(state)
+}
+
+// signal_state_or_finished returns the signal state of the run of interp,
+// as sighub_state does, or the one that _PySignal_Fini has finished:
+// orochi's run has left the hub then, where C's _PyRuntime.signals is still
+// there. A finalizer that calls _thread.interrupt_main() trips a signal
+// that has no handler any more, which is reported.
+func signal_state_or_finished(interp *Interpreter) *_signals_runtime_state {
+	if state := sighub_state(interp); state != nil {
+		return state
+	}
+	return interp.signals.finished.Load()
 }
 
 /* Declared in pyerrors.h */
@@ -1149,7 +1166,7 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 
 /* Declared in cpython/pyerrors.h */
 func _PyErr_CheckSignalsTstate(tstate *ThreadState) int {
-	state := signal_global_state(tstate)
+	state := signal_state_or_finished(tstate.interp)
 	if state == nil {
 		return 0
 	}
@@ -1271,7 +1288,7 @@ func PyErr_SetInterruptEx(interp *Interpreter, signum int) int {
 		return -1
 	}
 
-	state := sighub_state(interp)
+	state := signal_state_or_finished(interp)
 	if state == nil {
 		return 0
 	}

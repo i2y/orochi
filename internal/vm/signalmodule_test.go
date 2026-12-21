@@ -586,6 +586,30 @@ print(wait_for(lambda: done))
 `)
 }
 
+// TestSignalInterruptMainAtExit checks that _thread.interrupt_main() in a
+// finalizer that runs after the signals are finalized is reported as a race.
+// orochi's finalizer runs while the modules are there, so its report has the
+// source line and CPython's has none: the last line is compared.
+func TestSignalInterruptMainAtExit(t *testing.T) {
+	signalChildCheck()
+	const src = `if 1:
+    import _thread
+    class Foo:
+        def __del__(self):
+            print(_thread.interrupt_main())
+    x = Foo()
+`
+	last := func(s string) string {
+		lines := strings.Split(strings.TrimSpace(s), "\n")
+		return lines[0] + "\n" + lines[len(lines)-1]
+	}
+	want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
+	got, gotErr, gotEnd := signalRunChild(t, "main", src)
+	if got != want || last(gotErr) != last(wantErr) || gotEnd != wantEnd {
+		t.Errorf("got %q, %q, %s, want %q, %q, %s", got, gotErr, gotEnd, want, wantErr, wantEnd)
+	}
+}
+
 // TestSignalKill checks the handlers of signals that posix.kill sends the
 // process, which run before kill returns.
 func TestSignalKill(t *testing.T) {
