@@ -195,7 +195,9 @@ func dump_traceback(fd io.Writer, tstate *ThreadState, write_header bool) {
 
 	frame := tstate.currentFrame
 	if frame == nil {
-		putsNoraise(fd, "  <no Python frame>\n")
+		// orochi: C writes "  <no Python frame>" for a NULL current_frame, which
+		// a thread state never has: the chain of its frames ends with base_frame,
+		// for which dump_frame writes nothing. Here the chain ends with nil.
 		return
 	}
 
