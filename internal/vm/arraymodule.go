@@ -3606,7 +3606,7 @@ func array_ass_subscr(ts *ThreadState, op, item, value Value) int {
 
 // emptybuf is the memory of the buffer of an empty array: C's "", which
 // is not NULL (orochi: an empty []byte that is not nil).
-var emptybuf = make([]byte, 0, 1)
+var emptybuf = new(alignedByte).b[:0]
 
 func array_buffer_getbuf(ts *ThreadState, op Value, view *Py_buffer, flags int) int {
 	if view == nil {

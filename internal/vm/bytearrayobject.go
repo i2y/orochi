@@ -104,7 +104,7 @@ func PyByteArray_AS_STRING(op Value) []byte {
 	if self.ob_size != 0 {
 		return self.ob_bytes[self.ob_start : self.ob_start+self.ob_size]
 	}
-	return _PyByteArray_empty_string[:0]
+	return _PyByteArray_empty_string.b[:0]
 }
 
 // PyByteArray_GET_SIZE returns the number of bytes of the bytearray op.
@@ -114,7 +114,21 @@ func PyByteArray_GET_SIZE(op Value) int {
 }
 
 /* For PyByteArray_AS_STRING(). */
-var _PyByteArray_empty_string [1]byte
+var _PyByteArray_empty_string alignedByte
+
+// alignedByte is the memory of the buffer of an empty object: one byte at
+// an address that is a multiple of 8.
+type alignedByte struct {
+	_ [0]uint64
+	b [1]byte
+}
+
+// makeAlignedBytes is make([]byte, n) at an address that is a multiple of
+// 8, as C's allocators give (gh-140557: aligned at least to size_t). Go
+// aligns a small object by its size, so the capacity is a multiple of 8.
+func makeAlignedBytes(n int) []byte {
+	return make([]byte, n, (n+7)&^7)
+}
 
 // byteAllocSizeClasses are Go's small allocation sizes. A bytearray slice
 // gets the capacity of its size class while its length stays CPython's
@@ -334,7 +348,7 @@ func PyByteArray_FromStringAndSize(ts *ThreadState, bytes []byte, size int) Valu
 		if allocTooLarge(alloc + 1) {
 			return PyErr_NoMemory(ts)
 		}
-		new.ob_bytes = make([]byte, alloc+1)
+		new.ob_bytes = makeAlignedBytes(alloc + 1)
 		if bytes != nil && size > 0 {
 			copy(new.ob_bytes, bytes[:size])
 		}
@@ -2431,7 +2445,7 @@ func bytearray_take_bytes(ts *ThreadState, self Value, args []Value) Value {
 		if allocTooLarge(remaining_length + 1) {
 			return NULL
 		}
-		backing := make([]byte, remaining_length+1)
+		backing := makeAlignedBytes(remaining_length + 1)
 		copy(backing, data[to_take:])
 		obj.ob_bytes = backing
 		obj.ob_start = 0

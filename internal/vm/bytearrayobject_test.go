@@ -1066,3 +1066,30 @@ func TestByteArrayWriter(t *testing.T) {
 		}
 	}
 }
+
+// TestBufferAlignment checks that the buffers of bytearray and array.array
+// objects start at a multiple of 8, empty ones too, as those of C's
+// allocators do (gh-140557).
+func TestBufferAlignment(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	d := PyDict_New()
+	PyDict_SetItemString(ts, d, "__builtins__", mustOK(t, ts, PyImport_ImportModule(ts, "builtins")))
+	for _, expr := range []string{
+		"[bytearray(n) for n in range(40)]",
+		"[bytearray(b'x' * n) for n in range(40)]",
+		"[bytearray(range(n)) for n in range(40)]",
+		"[__import__('array').array(c, [1] * n) for c in 'bBhHiIlLqQfd' for n in range(12)]",
+	} {
+		list := mustOK(t, ts, PyRun_StringFlags(ts, []byte(expr), Py_eval_input, d, d, nil))
+		for i, v := range asList(list).ObItem {
+			var view Py_buffer
+			if PyObject_GetBuffer(ts, v, &view, PyBUF_SIMPLE) < 0 {
+				t.Fatalf("%s: item %d has no buffer", expr, i)
+			}
+			if p := uintptr(bufStart(&view)); p == 0 || p%8 != 0 {
+				t.Errorf("%s: the buffer of item %d, of %d bytes, is at %#x", expr, i, view.Len, p)
+			}
+			PyBuffer_Release(ts, &view)
+		}
+	}
+}
