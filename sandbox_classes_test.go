@@ -82,7 +82,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"_csv": {class: sbPure}, "_decimal": {class: sbPure}, "_functools": {class: sbPure},
 	"_hashlib": {class: sbPure}, "_heapq": {class: sbPure}, "_imp": {class: sbPure},
 	"_json": {class: sbPure}, "_lzma": {class: sbPure}, "_math_integer": {class: sbPure}, "_md5": {class: sbPure},
-	"_multibytecodec": {class: sbPure}, "_opcode": {class: sbPure}, "_operator": {class: sbPure},
+	"_missing_stdlib_info": {class: sbPure}, "_multibytecodec": {class: sbPure}, "_opcode": {class: sbPure}, "_operator": {class: sbPure},
 	"_pickle": {class: sbPure}, "_queue": {class: sbPure}, "_random": {class: sbPure},
 	"_sha1": {class: sbPure}, "_sha2": {class: sbPure}, "_sha3": {class: sbPure},
 	"_sre": {class: sbPure}, "_stat": {class: sbPure}, "_statistics": {class: sbPure},

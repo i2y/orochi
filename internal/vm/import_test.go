@@ -703,7 +703,9 @@ func TestInittab(t *testing.T) {
 	// library (lib-dynload: math on macOS), which orochi links in. The one
 	// exception is the platform's sysconfig data module: CPython generates
 	// it as a Python file while building, but orochi has no CPython build
-	// tree and deliberately builds the same module in (sysconfigdata_unix.go).
+	// tree and deliberately builds the same module in (sysconfigdata_unix.go),
+	// and _missing_stdlib_info, which CPython's build also writes as a Python
+	// file (missing_stdlib_info.go).
 	// The comparison is with CPython 3.15, which orochi's table follows.
 	cpy := runCPython(t, "import sys, importlib.machinery, importlib.util\n"+
 		"for n in "+pyStrList(got)+":\n"+
@@ -718,6 +720,9 @@ func TestInittab(t *testing.T) {
 	for _, n := range got {
 		if n == sysconfigdataName {
 			sysconfigdataSeen = true
+			continue
+		}
+		if n == "_missing_stdlib_info" {
 			continue
 		}
 		if !cmodule[n] {
