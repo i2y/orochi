@@ -83,3 +83,8 @@ func mmap_add_madvise_constants(ts *ThreadState, module Value) int {
 	}
 	return 0
 }
+
+// mmap_msync is msync of size bytes at offset of data.
+func mmap_msync(data []byte, offset, size, flags int) error {
+	return unix.Msync(data[offset:offset+size], flags)
+}

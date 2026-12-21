@@ -20,6 +20,20 @@ func mmap_mremap(data []byte, new_size int) ([]byte, error) {
 	return unix.Mremap(data, new_size, unix.MREMAP_MAYMOVE)
 }
 
+// mmap_msync is msync of size bytes at offset of data. A size of 0 is one
+// for the kernel to judge by the address, where unix.Msync passes that of a
+// variable of its own (EINVAL).
+func mmap_msync(data []byte, offset, size, flags int) error {
+	if size != 0 {
+		return unix.Msync(data[offset:offset+size], flags)
+	}
+	addr := uintptr(unsafe.Pointer(unsafe.SliceData(data))) + uintptr(offset)
+	if _, _, errno := unix.Syscall(unix.SYS_MSYNC, addr, 0, uintptr(flags)); errno != 0 {
+		return errno
+	}
+	return nil
+}
+
 func mmap_fullfsync(ts *ThreadState, fd int) {}
 
 // mmap_annotate is Linux's _PyAnnotateMemoryMap: prctl(PR_SET_VMA,

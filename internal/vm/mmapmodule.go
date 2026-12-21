@@ -637,7 +637,7 @@ func mmap_mmap_flush_impl(ts *ThreadState, self *mmap_object, offset, size, flag
 	if flags == 0 {
 		flags = unix.MS_SYNC
 	}
-	if err := unix.Msync(mmap_data(self)[offset:offset+size], flags); err != nil {
+	if err := mmap_msync(mmap_data(self), offset, size, flags); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 		return NULL
 	}
