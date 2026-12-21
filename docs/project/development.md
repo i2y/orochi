@@ -30,20 +30,20 @@ Run `make` to list every target. The ones you use most:
 
 ## Tests
 
-The tests read CPython's sources, and many of them compare orochi's output with a real CPython 3.14.6:
+The tests read CPython's sources, and many of them compare orochi's output with a real CPython 3.15.3:
 
 ```console
 $ make fetch
 $ make test
 ```
 
-The differential tests look for CPython in `$OROCHI_CPYTHON`, then `/opt/homebrew/bin/python3`, then `python3` on your `PATH`. They skip when they find none. `make reference-python` builds the exact CPython 3.14.6 that they expect.
+The differential tests look for CPython in `$OROCHI_CPYTHON`, then `/opt/homebrew/bin/python3`, then `python3` on your `PATH`. They skip when they find none. `make reference-python` builds the exact CPython 3.15.3 that they expect.
 
 On an Apple M4 Max, `internal/vm` takes about eight minutes, the root package about three, and each other package about a minute or less.
 
 ### On Linux, from a Mac
 
-`tools/linux` has a Docker image with Ubuntu 24.04, Go and CPython 3.14.6:
+`tools/linux` has a Docker image with Ubuntu 24.04, Go and CPython 3.15.3:
 
 ```console
 $ make linux-image                  # once, about five minutes
@@ -57,7 +57,7 @@ $ make test-linux RUN=TestSandbox PKGS=.
 
 GitHub Actions runs the tests on every push to `main` and on every pull request:
 
-- on Ubuntu 24.04 (x86-64), against setup-python's CPython 3.14.6;
+- on Ubuntu 24.04 (x86-64), against setup-python's CPython 3.15.3;
 - on macOS 26 (arm64), against a CPython that `tools/build-cpython.sh` builds.
 
 It also checks formatting and runs `go vet` for Linux, macOS and Windows. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.

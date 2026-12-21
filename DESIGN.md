@@ -1,16 +1,16 @@
 # orochi design
 
-orochi is a Python 3.14 interpreter written in pure Go, for embedding in Go
+orochi is a Python 3.15 interpreter written in pure Go, for embedding in Go
 programs. It follows the design of [Ekuma](https://github.com/hajimehoshi/ekuma), a pure-Go
-JavaScript engine, where the two languages allow it, and CPython 3.14.6 everywhere the
+JavaScript engine, where the two languages allow it, and CPython 3.15.3 everywhere the
 language's behavior is concerned. The eight heads of the orochi stand for parallel execution on
 many cores and goroutines: one thread runs the Python code of an interpreter at a time (a GIL),
 and interpreters, each with its own GIL, run in parallel on goroutines.
 
 ## Goals
 
-- **CPython 3.14 semantics.** The language, the built-in types and the error messages behave as
-  CPython 3.14.6's do. Where they differ, the difference is recorded with its reason in this
+- **CPython 3.15 semantics.** The language, the built-in types and the error messages behave as
+  CPython 3.15.3's do. Where they differ, the difference is recorded with its reason in this
   document. The pure-Python standard library runs unmodified.
 - **Pure Go.** No cgo, no assembly. Every Go target.
 - **Cheap interpreters.** The goal is that creating an interpreter costs microseconds and tens of
@@ -53,7 +53,7 @@ file of CPython's `Lib/` (see Testing), so the parser is checked against the rea
 ## Translating CPython
 
 CPython has no specification apart from its documentation and its C code, so the behavior
-that programs can observe is translated from the C code of CPython 3.14.6
+that programs can observe is translated from the C code of CPython 3.15.3
 (`third_party/cpython-src`, fetched by `tools/fetch-cpython.sh`; never committed).
 
 - A translated Go file starts with a comment naming the C file(s) it translates and the
@@ -356,7 +356,7 @@ Performance choices of the codec and stringlib paths:
 ### The regex engine
 
 `_sre` (`internal/vm/sre.go`, `internal/vm/sre_lib.go`) translates Modules/_sre of
-CPython 3.14.6: the state, the compile step and the objects in sre.go, the matching
+CPython 3.15.3: the state, the compile step and the objects in sre.go, the matching
 engine (sre_lib.h, instantiated per character width in C) in sre_lib.go as Go generics
 over the code-unit type. Pointers into the string are code-unit indices, pointers into
 the pattern are sub-slices of it, and the computed-goto dispatch is a switch whose
@@ -869,7 +869,7 @@ neither ends a wait: the handler runs when the wait ends, as in CPython.
 ## Tracing and monitoring (PEP 669)
 
 `sys.monitoring`, `sys.settrace` and `sys.setprofile` follow Python/instrumentation.c and
-Python/legacy_tracing.c of CPython 3.14.6.
+Python/legacy_tracing.c of CPython 3.15.3.
 
 - Instrumentation is in place: when an event set makes a location interesting, the
   instruction word of the code array is replaced by `opMonitoring` and the generic
@@ -1003,9 +1003,9 @@ scan generation, and the scan release is a subtraction and a generation incremen
   naming the command, when the data differs from what the compiler produces. The same holds for
   the bootstrap of the embedded importer (`embedded_stdlib.py`, `embedded_stdlib_code.go`).
 - The standard library can come from an `fs.FS`: package `stdlib` embeds CPython's pure-Python
-  `Lib/` (561 Python files and ensurepip's pip wheel) in a deflated zip, and `internal/vm/embedded_stdlib.py` is a path hook and
+  `Lib/` (599 Python files and ensurepip's pip wheel) in a deflated zip, and `internal/vm/embedded_stdlib.py` is a path hook and
   loader modeled on `zipimport` (`get_code`, `get_source`, `get_data`, `get_filename`,
-  `is_package`, `importlib.resources`). The library sits at a virtual `<prefix>/lib/python3.14`, which getpath's
+  `is_package`, `importlib.resources`). The library sits at a virtual `<prefix>/lib/python3.15`, which getpath's
   `isfile`/`isdir` answer for when no real file does, so `sys.path`, `__file__` and `sysconfig`
   look as in an installed CPython. In the `orochi` command it is a fallback: a library found
   through `PYTHONHOME` or next to the executable wins; `Options.Stdlib` of the Go API is
@@ -1091,9 +1091,9 @@ scan generation, and the scan release is a subtraction and a generation incremen
   `encodings` package). The line of a `SyntaxError` is read back from the file for any
   `exec` parse (`_PyErr_ProgramDecodedTextObject`, `ParserOptions.ProgramText`).
 - pyc files hold orochi's bytecode, so they must never mix with CPython's: their magic number
-  is orochi's own, 0x7780 (the files start with `b"\x80w\r\n"`; no CPython version uses
-  0x7700-0x77ff, and CPython 3.14's is 3627), and `sys.implementation.cache_tag` is
-  `orochi-314` (`__pycache__/NAME.orochi-314.pyc`). Writing and reading them needs `marshal`
+  is orochi's own, between 0x7700 and 0x77ff, which no CPython version uses (CPython 3.15's is
+  3666), and `sys.implementation.cache_tag` is `orochi-315`
+  (`__pycache__/NAME.orochi-315.pyc`). Writing and reading them needs `marshal`
   for orochi's code objects.
 
 ### marshal
@@ -1261,12 +1261,12 @@ is outside it.
 
 ## Testing
 
-- **Differential tests against CPython 3.14.6** (`/opt/homebrew/bin/python3`, or
+- **Differential tests against CPython 3.15.3** (`/opt/homebrew/bin/python3`, or
   `OROCHI_CPYTHON`): token streams, `ast.dump()` output and syntax errors for every file of
   `Lib/` and for corpora of edge cases; program output for test programs. Tests skip when the
-  interpreter is missing or is not 3.14.
+  interpreter is missing or is not 3.15.
 - **CPython's own tests** (`Lib/test`), run file by file with `orochi -m unittest test.<name>`
   from the `Lib` directory of CPython's sources. The failures that
   remain come mostly from the differences from CPython described above (object lifetime in
   particular).
-- Benchmarks against CPython 3.14 on the same machine.
+- Benchmarks against CPython 3.15 on the same machine.

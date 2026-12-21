@@ -41,7 +41,7 @@ Not yet. orochi is young, and the API may change between versions until 1.0.
 
 ## Which Python version does it follow?
 
-Python 3.14, exactly CPython 3.14.6. orochi moves to 3.15 next, and from then on follows the two latest versions of CPython, with a release line for each; the version of orochi in a `go.mod` picks the version of Python. See the [roadmap](roadmap.md).
+Python 3.15, exactly CPython 3.15.3. orochi follows the two latest versions of CPython, with a release line for each: the main line is 3.15, and the 3.14 line still gets fixes for crashes, wrong results and security problems. The version of orochi in a `go.mod` picks the version of Python. See the [roadmap](roadmap.md).
 
 ## How is orochi licensed?
 

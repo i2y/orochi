@@ -185,7 +185,7 @@ func (s *server) toolDefinitions() []map[string]any {
 }
 
 func runPythonDescription(exec orochi.ExecOptions) string {
-	return "Run Python 3.14 code with its standard library; no third-party packages are installed. " +
+	return "Run Python 3.15 code with its standard library; no third-party packages are installed. " +
 		"State persists between calls as in a notebook (variables, imports and files) until reset, and the value of the last expression is returned. " +
 		toolsDescription(exec) + sandboxDescription(exec) + " " + limitsDescription(exec)
 }

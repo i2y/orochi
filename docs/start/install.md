@@ -12,14 +12,14 @@ This puts the `orochi` command in Go's `bin` directory, `$(go env GOPATH)/bin`, 
 
 ```console
 $ orochi -V
-Python 3.14.6
+Python 3.15.3
 ```
 
 `-V` prints the version of Python, as `python3 -V` does. `-VV` prints orochi's version too:
 
 ```console
 $ orochi -VV
-Python 3.14.6 (orochi v0.10.4) [Go go1.27.5]
+Python 3.15.3 (orochi v0.10.4) [Go go1.27.5]
 ```
 
 !!! tip "One file, no dependencies"
@@ -37,14 +37,14 @@ $ orochi -m http.server                           # run a module
 $ orochi                                          # start the interactive prompt
 ```
 
-The interactive prompt is the same one that CPython 3.14 has, with colors, multi-line editing, completion and history. [The interactive prompt](../guide/command.md#the-interactive-prompt) lists its keys.
+The interactive prompt is the same one that CPython 3.15 has, with colors, multi-line editing, completion and history. [The interactive prompt](../guide/command.md#the-interactive-prompt) lists its keys.
 
 You can check which Python you are talking to:
 
 ```pycon
 >>> import sys
 >>> sys.version
-'3.14.6 (orochi v0.10.4) [Go go1.27.5]'
+'3.15.3 (orochi v0.10.4) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```

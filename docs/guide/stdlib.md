@@ -1,6 +1,6 @@
 # The standard library
 
-orochi carries CPython 3.14.6's pure-Python standard library inside its binary. The C parts of CPython's library, such as `_json`, `_pickle`, `_sre` (regular expressions), `_decimal`, `_sqlite3`, `_ssl`, `_lzma` and `_bz2`, are translated to Go and built in. Ordinary imports just work:
+orochi carries CPython 3.15.3's pure-Python standard library inside its binary. The C parts of CPython's library, such as `_json`, `_pickle`, `_sre` (regular expressions), `_decimal`, `_sqlite3`, `_ssl`, `_lzma` and `_bz2`, are translated to Go and built in. Ordinary imports just work:
 
 ```python
 import json, re, sqlite3, decimal, asyncio, http.client, zipfile, ssl

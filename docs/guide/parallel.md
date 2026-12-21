@@ -62,7 +62,7 @@ Sharing one process costs eight interpreters about 4% against eight separate pro
 
 ## From Python code
 
-Python code can start interpreters too, with the standard library of Python 3.14 ([PEP 734](https://peps.python.org/pep-0734/)). Each one has its own lock, so they run in parallel, like the interpreters that you open from Go.
+Python code can start interpreters too, with the standard library of Python 3.15 ([PEP 734](https://peps.python.org/pep-0734/)). Each one has its own lock, so they run in parallel, like the interpreters that you open from Go.
 
 The easiest way is `InterpreterPoolExecutor`, which you use like `ThreadPoolExecutor`:
 

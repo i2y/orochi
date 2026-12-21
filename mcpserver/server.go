@@ -26,7 +26,7 @@ const (
 // The protocol revisions that the server supports, latest first.
 var supportedVersions = []string{latestVersion, "2025-06-18", batchVersion, "2024-11-05"}
 
-const instructions = "Use run_python to execute Python 3.14 code in the persistent session; variables, imports and files remain available across calls until reset. Inspect stdout, stderr, the final expression value and any traceback in each result, and call reset only when a fresh session is needed."
+const instructions = "Use run_python to execute Python 3.15 code in the persistent session; variables, imports and files remain available across calls until reset. Inspect stdout, stderr, the final expression value and any traceback in each result, and call reset only when a fresh session is needed."
 
 // Options configures a server. Exec configures the Executor of the
 // session; its Stdlib defaults to the embedded standard library. Version

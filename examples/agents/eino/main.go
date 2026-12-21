@@ -48,13 +48,13 @@ var lookupOrder = orochi.Tool{
 }
 
 // runPythonDescription tells the model what run_python does.
-const runPythonDescription = "Runs Python 3.14 code with the standard library. `from tools import lookup_order` " +
+const runPythonDescription = "Runs Python 3.15 code with the standard library. `from tools import lookup_order` " +
 	"gives lookup_order(order_id), which returns a dict with id, customer, total and status. " +
 	"Names stay between calls. The value of the last expression is returned, " +
 	"with the output and the exception, if any."
 
 type runPythonInput struct {
-	Code string `json:"code" jsonschema:"description=Python 3.14 code to run"`
+	Code string `json:"code" jsonschema:"description=Python 3.15 code to run"`
 }
 
 // newRunPython is the tool of the agent: it runs the model's code in a

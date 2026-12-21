@@ -49,11 +49,11 @@ One option is orochi's own: `orochi --mcp`, alone or with flags of its own after
 
 ## The interactive prompt
 
-Run `orochi` with no arguments to start the interactive prompt (the REPL). It is CPython 3.14's own prompt, translated into Go, so it looks and works the same:
+Run `orochi` with no arguments to start the interactive prompt (the REPL). It is CPython 3.15's own prompt, translated into Go, so it looks and works the same:
 
 ```pycon
 $ orochi
-Python 3.14.6 (orochi v0.10.4) [Go go1.27.5] on darwin
+Python 3.15.3 (orochi v0.10.4) [Go go1.27.5] on darwin
 Type "help", "copyright", "credits" or "license" for more information.
 >>> def double(x):
 ...     return x * 2

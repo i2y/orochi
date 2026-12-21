@@ -3,8 +3,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
 [![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)
 
-orochi is a Python 3.14 interpreter written in pure Go. It compiles Python to
-its own register bytecode and runs it without a JIT. It follows CPython 3.14.6
+orochi is a Python 3.15 interpreter written in pure Go. It compiles Python to
+its own register bytecode and runs it without a JIT. It follows CPython 3.15.3
 for the behavior of the language, the built-in types and the error messages,
 and much of its source is a direct translation of CPython's C files into Go.
 It needs no cgo and no installed Python: the standard library is embedded in
@@ -545,7 +545,7 @@ line is decoded as UTF-8 instead of ASCII (`test_utf8_mode`), and a child of
 
 ### Missing
 
-These modules of CPython 3.14 are not available:
+These modules of CPython 3.15 are not available:
 
 - `ctypes` (`_ctypes`)
 - `curses` (`_curses`)
@@ -685,22 +685,22 @@ benchmarks, none of which the profile comes from. `tools/gen-pgo.sh` makes the
 profile again, from CPython's tests of common modules and the programs of
 `bench/`. A Go program that embeds orochi gets the same optimization by
 putting such a profile in its own main package. The tests and the code generators also read CPython's sources,
-which `tools/fetch-cpython.sh` downloads (CPython 3.14.6, checked against a
+which `tools/fetch-cpython.sh` downloads (CPython 3.15.3, checked against a
 SHA-256) into `third_party/cpython-src`, and the tests of `internal/bzip2` and
 `internal/lzma` read the sample files of bzip2 1.0.8 and xz 5.8.5, which
 `tools/fetch-bzip2-xz.sh` downloads the same way into `third_party`.
-Differential tests compare orochi with a CPython 3.14 binary:
+Differential tests compare orochi with a CPython 3.15 binary:
 `$OROCHI_CPYTHON`, else `/opt/homebrew/bin/python3`, else `python3` on `PATH`.
-They skip when none is found. They expect the results of CPython 3.14.6, which
+They skip when none is found. They expect the results of CPython 3.15.3, which
 `tools/build-cpython.sh <prefix>` builds from the fetched sources (on macOS,
-linked as Homebrew's python@3.14 is, with its OpenSSL, SQLite, xz, zstd and
+linked as Homebrew's python@3.15 is, with its OpenSSL, SQLite, xz, zstd and
 mpdecimal); results that depend on the version of OpenSSL, SQLite or liblzma
 are compared only where the reference's version gives orochi's.
 
     tools/fetch-cpython.sh
     tools/fetch-bzip2-xz.sh
-    tools/build-cpython.sh ~/cpython-3.14.6    # optional
-    OROCHI_CPYTHON=~/cpython-3.14.6/bin/python3 go test ./...
+    tools/build-cpython.sh ~/cpython-3.15.3    # optional
+    OROCHI_CPYTHON=~/cpython-3.15.3/bin/python3 go test ./...
 
 The `Makefile` has these steps and the other common tasks of development as
 targets, and `make` lists them. For example:
@@ -715,7 +715,7 @@ On an Apple M4 Max, `internal/vm` takes about eight minutes, the root package
 about three, and the other packages about a minute or less each. GitHub Actions
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same tests
 for every push to `main` and every pull request: on Ubuntu 24.04 (x86-64)
-against setup-python's CPython 3.14.6, and on macOS 26 (arm64) against the one
+against setup-python's CPython 3.15.3, and on macOS 26 (arm64) against the one
 `tools/build-cpython.sh` builds. It also checks the formatting with `gofmt`,
 runs `go vet` for Linux, macOS and Windows, and builds the command for
 linux/arm64, darwin/amd64 and windows/amd64. `tools/fetch-pyperformance.sh` and
@@ -727,14 +727,13 @@ the generators are under `tools/`.
 ## Roadmap
 
 <!-- --8<-- [start:roadmap] -->
-Next, orochi moves to Python 3.15. From then on it follows the two latest
-versions of CPython, with a release line for each: the main line follows the
-latest, and the line of the version before it gets releases that fix crashes,
-wrong results and security problems. 3.14 stays such a line until CPython
-3.16 comes out (planned for October 2027). The version of orochi in a
-`go.mod` picks the version of Python.
+orochi follows the two latest versions of CPython, with a release line for
+each. The main line follows the latest, 3.15. The line of the version before
+it, 3.14, gets releases that fix crashes, wrong results and security problems
+until CPython 3.16 comes out (planned for October 2027). The version of orochi
+in a `go.mod` picks the version of Python.
 
-The other work ahead, in no fixed order:
+The work ahead, in no fixed order:
 
 - **Speed.** Instance creation and attributes, calls with `**kwargs`, small
   tuples, exceptions and generators, which are still slower than in CPython;
