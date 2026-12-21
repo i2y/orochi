@@ -9,7 +9,9 @@ package compiler
 
 import (
 	"fmt"
+	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 
@@ -102,6 +104,20 @@ func (d *indexedStrings) get(s string) (int, bool) { i, ok := d.index[s]; return
 type constTable struct {
 	index map[string]int
 	order []bytecode.Const
+	// codes holds the indexes in order of the code constants, which the
+	// merge of equal code objects compares (code_richcompare). A table that
+	// has more than maxScannedCodes of them also indexes them by name and
+	// first line in byCode, as a module with many functions would otherwise
+	// compare each new code object with all the others.
+	codes  []int
+	byCode map[codeKey][]int
+}
+
+const maxScannedCodes = 8
+
+type codeKey struct {
+	name string
+	line int
 }
 
 func newConstTable() *constTable { return &constTable{index: make(map[string]int)} }
@@ -110,10 +126,96 @@ func (t *constTable) add(c bytecode.Const) int {
 	if i, ok := t.index[key]; ok {
 		return i
 	}
+	if c.Kind == bytecode.ConstCode && c.Code != nil {
+		// CPython's constant cache merges equal code objects
+		// (code_richcompare, through _PyCode_ConstantKey): the code of a
+		// finally block that is compiled again for each of its exits, or of
+		// a generator expression that an optimized call compiles twice, is
+		// one constant.
+		//
+		// orochi: the key of a code constant is its address, so the merged
+		// object gets no key: the table does not keep it, and once it is
+		// collected another code object can be allocated at its address.
+		if i, ok := t.sameCode(c.Code); ok {
+			return i
+		}
+	}
 	i := len(t.order)
 	t.index[key] = i
 	t.order = append(t.order, c)
+	if c.Kind == bytecode.ConstCode && c.Code != nil {
+		t.codes = append(t.codes, i)
+		if t.byCode != nil {
+			ck := codeKey{c.Code.Name, c.Code.FirstLineNo}
+			t.byCode[ck] = append(t.byCode[ck], i)
+		} else if len(t.codes) > maxScannedCodes {
+			t.byCode = make(map[codeKey][]int)
+			for _, j := range t.codes {
+				o := t.order[j].Code
+				ck := codeKey{o.Name, o.FirstLineNo}
+				t.byCode[ck] = append(t.byCode[ck], j)
+			}
+		}
+	}
 	return i
+}
+
+// sameCode returns the index of the code constant that equals code.
+func (t *constTable) sameCode(code *bytecode.Code) (int, bool) {
+	if t.byCode != nil {
+		for _, i := range t.byCode[codeKey{code.Name, code.FirstLineNo}] {
+			if codeEqual(t.order[i].Code, code) {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	for _, i := range t.codes {
+		if codeEqual(t.order[i].Code, code) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// codeEqual is code_richcompare: two code objects are equal when their
+// names, flags, line, variables, constants, names, instructions, positions
+// (the line table) and exception table are. The cheap fields come first, as
+// most code objects that are added differ in them.
+func codeEqual(a, b *bytecode.Code) bool {
+	if a == b {
+		return true
+	}
+	if a.Name != b.Name || a.FirstLineNo != b.FirstLineNo || a.Flags != b.Flags ||
+		a.ArgCount != b.ArgCount || a.PosOnlyArgCount != b.PosOnlyArgCount ||
+		a.KwOnlyArgCount != b.KwOnlyArgCount || a.NRegs != b.NRegs ||
+		a.QualName != b.QualName || a.Filename != b.Filename ||
+		len(a.Instrs) != len(b.Instrs) || len(a.Consts) != len(b.Consts) {
+		return false
+	}
+	if !slices.Equal(a.LocalsPlusNames, b.LocalsPlusNames) || !slices.Equal(a.LocalsPlusKinds, b.LocalsPlusKinds) ||
+		!slices.Equal(a.Names, b.Names) || !slices.Equal(a.Instrs, b.Instrs) ||
+		!slices.Equal(a.Positions, b.Positions) || !slices.Equal(a.Handlers, b.Handlers) {
+		return false
+	}
+	return slices.EqualFunc(a.Consts, b.Consts, constEqual)
+}
+
+// constEqual compares two constants as their keys do: floats by their bits,
+// so that 0.0 and -0.0 differ and a NaN equals itself.
+func constEqual(a, b bytecode.Const) bool {
+	if a.Kind != b.Kind || a.Bool != b.Bool || a.Int != b.Int || a.Str != b.Str ||
+		math.Float64bits(a.Float) != math.Float64bits(b.Float) ||
+		math.Float64bits(a.Imag) != math.Float64bits(b.Imag) {
+		return false
+	}
+	if (a.Big == nil) != (b.Big == nil) || (a.Big != nil && a.Big.Cmp(b.Big) != 0) {
+		return false
+	}
+	if (a.Code == nil) != (b.Code == nil) || (a.Code != nil && !codeEqual(a.Code, b.Code)) {
+		return false
+	}
+	return slices.EqualFunc(a.Items, b.Items, constEqual)
 }
 
 // constKey is a structural constant key. orochi: this deliberately keeps

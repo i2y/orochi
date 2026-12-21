@@ -7,6 +7,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 func hasStarred(xs []ast.ExprTy) bool {
@@ -55,6 +56,10 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	nargs, nkw := len(x.Args), len(x.Keywords)
 	total := nargs + nkw
 	runLen := total + 2
+	// orochi: skip_normal_call is made by maybeOptimizeFunctionCall, only
+	// where the call can be inlined.
+	var end label
+	optimized := false
 	if nkw != 0 {
 		runLen++
 	}
@@ -86,6 +91,10 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
 			return ex
 		}
+		var ex *pyerr.Exception
+		if end, optimized, ex = c.maybeOptimizeFunctionCall(x, base, dst); ex != nil {
+			return ex
+		}
 		c.u.seq.emit(LOC(x.Func), bytecode.OpLoadNull, 0, base+1, 0, 0)
 	}
 	for i, a := range x.Args {
@@ -108,7 +117,107 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 		c.u.seq.emit(methLoc, bytecode.OpLoadConst, 0, base+2+int32(total), int32(idx), 0)
 		c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, int32(total))
 	}
+	if optimized {
+		c.u.seq.useLabel(end)
+	}
 	return nil
+}
+
+// The constants of LOAD_COMMON_CONSTANT (the operand B of OpLoadCommonConstant).
+const (
+	CONSTANT_BUILTIN_TUPLE = 2
+	CONSTANT_BUILTIN_ALL   = 3
+	CONSTANT_BUILTIN_ANY   = 4
+)
+
+// maybeOptimizeFunctionCall translates maybe_optimize_function_call: a call
+// of all, any or tuple with one generator expression of a scope that is not
+// a coroutine is made inline, when the name is the builtin: the generator is
+// iterated here, without the call of the builtin. fn is the register of the
+// function that the call loads; the result goes to dst, and the normal call
+// follows after the label end, to which the inlined code jumps. It reports
+// whether it emitted the inlined code, and then the label end.
+func (c *compiler) maybeOptimizeFunctionCall(e *ast.Call, fn, dst int32) (end label, optimized bool, ex *pyerr.Exception) {
+	name, ok := e.Func.(*ast.Name)
+	if !ok || len(e.Args) != 1 || len(e.Keywords) != 0 {
+		return end, false, nil
+	}
+	genexp, ok := e.Args[0].(*ast.GeneratorExp)
+	if !ok {
+		return end, false, nil
+	}
+	loc := LOC(name)
+	constOparg := int32(-1)
+	decideOp := bytecode.OpJumpIfFalse
+	switch string(name.Id) {
+	case "all":
+		constOparg = CONSTANT_BUILTIN_ALL
+	case "any":
+		constOparg = CONSTANT_BUILTIN_ANY
+		decideOp = bytecode.OpJumpIfTrue
+	case "tuple":
+		constOparg = CONSTANT_BUILTIN_TUPLE
+	}
+	if constOparg == -1 {
+		return end, false, nil
+	}
+	// orochi: the name is looked at before the symbol table entry, which only
+	// matters for the three names; the order has no other effect.
+	entry := symtable.PySymtableLookup(c.st, genexp)
+	if entry == nil {
+		return end, false, c.systemError("missing symtable entry for <genexpr>")
+	}
+	if entry.SteCoroutine {
+		return end, false, nil
+	}
+	end = c.u.seq.newLabel()
+	skip := c.u.seq.newLabel()
+	// COPY 1, LOAD_COMMON_CONSTANT, IS_OP, POP_JUMP_IF_FALSE skip_optimization
+	builtin := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, builtin, constOparg, 0)
+	same := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpIs, 0, same, fn, builtin)
+	c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, skip, same, 0)
+
+	building := constOparg == CONSTANT_BUILTIN_TUPLE
+	container := int32(-1)
+	if building {
+		container = c.u.regs.alloc()
+		c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
+	}
+	gen := c.u.regs.alloc()
+	if ex := c.visitExpr(genexp, gen); ex != nil {
+		return end, false, ex
+	}
+	loop, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel()
+	item := c.u.regs.alloc()
+	c.u.seq.useLabel(loop)
+	c.u.seq.emitJump(loc, bytecode.OpForIter, cleanup, item, gen)
+	if building {
+		c.u.seq.emit(loc, bytecode.OpListAppend, 0, container, item, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
+	} else {
+		// orochi: C continues the loop with a conditional jump backward
+		// (TO_BOOL, POP_JUMP_IF_TRUE or POP_JUMP_IF_FALSE to the loop);
+		// here the element that decides the result jumps forward, and the
+		// others jump back unconditionally.
+		decided := c.u.seq.newLabel()
+		c.u.seq.emitJump(loc, decideOp, decided, item, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
+		c.u.seq.useLabel(decided)
+		// POP_ITER; the result of an element that decides it
+		c.emitLoadConst(loc, dst, constOparg == CONSTANT_BUILTIN_ANY)
+		c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
+	}
+	c.u.seq.useLabel(cleanup)
+	if building {
+		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, dst, container, INTRINSIC_LIST_TO_TUPLE)
+	} else {
+		c.emitLoadConst(loc, dst, constOparg == CONSTANT_BUILTIN_ALL)
+	}
+	c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
+	c.u.seq.useLabel(skip)
+	return end, true, nil
 }
 
 func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {

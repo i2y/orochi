@@ -8,6 +8,210 @@ import "testing"
 // with a generator expression, the limit of nested blocks, and the context
 // of the errors of the parser and the compiler.
 
+// TestInlinedAllAnyTupleOfGenexp checks the inlined calls of all,
+// any and tuple with one generator expression: laziness,
+// shadowed builtins, subclasses, tracebacks, trace events, the code
+// constants and the comprehensions that unpack.
+func TestInlinedAllAnyTupleOfGenexp(t *testing.T) {
+	checkSameAsCPython(t, `import dis
+def f(y, z):
+    a = all(x for x in y)
+    b = any(x > 1 for x in y)
+    c = tuple(x for x in y)
+    d = list(x for x in y)
+    e = set(x for x in y)
+    g = list((x, w) for x in y for w in z)
+    h = all(x for x in y if x)
+    return a, b, c, d, e, g, h
+print([(type(c).__name__, getattr(c,'co_name',None)) for c in f.__code__.co_consts])
+y = [1, 0, 2]
+print(f(y, 'ab'))
+print(f([], []))
+print(f([1,2], [3]))
+class Sub(list): pass
+import builtins
+def run(y):
+    return (all(x for x in y), any(x for x in y), tuple(x for x in y), list(x for x in y), set(x for x in y))
+print(run([1,2,0]))
+orig = (builtins.all, builtins.any, builtins.tuple, builtins.list, builtins.set)
+builtins.all = lambda g: ('all', type(g).__name__)
+builtins.tuple = lambda g: ('tuple', type(g).__name__)
+print(run([1,2,0]))
+builtins.all, builtins.any, builtins.tuple, builtins.list, builtins.set = orig
+def sh(y):
+    set = frozenset
+    list = Sub
+    return set(x for x in y), list(x for x in y)
+print(sh([1,1,2]))
+def nested(y):
+    return all(any(c for c in w) for w in y)
+print(nested([[0,1],[1]]), nested([[0],[1]]), nested([]))
+def exc(y):
+    return list(1 // x for x in y)
+try: exc([1, 0])
+except ZeroDivisionError as e:
+    import traceback; traceback.print_exc()
+def lazy_all():
+    seen = []
+    r = all((seen.append(x), x)[1] for x in [1, 0, 2])
+    return r, seen
+print(lazy_all())
+def lazy_any():
+    seen = []
+    r = any((seen.append(x), x)[1] for x in [0, 1, 2])
+    return r, seen
+print(lazy_any())
+def withclosure(n):
+    return list(x + n for x in range(3))
+print(withclosure(10))
+def inclass():
+    class C:
+        y = list(i for i in range(3))
+        z = tuple(i * 2 for i in range(3))
+    return C.y, C.z
+print(inclass())
+async def am(y):
+    return list(x for x in y), all(x for x in y)
+import asyncio
+print(asyncio.run(am([1,2])))
+def gen_in_genexp(y):
+    return tuple((yield_ for yield_ in range(2)) for _ in y)
+print([list(g) for g in gen_in_genexp([1,2])])
+print(sum(x for x in range(4)), max(x for x in [1,3,2]), sorted(x for x in [3,1]), min((x for x in [3,1]), default=0))
+print(list(x for x in range(3)) == [0,1,2], set(x%2 for x in range(5)))
+def lam(y): return (lambda: list(x for x in y))()
+print(lam([1,2]))
+def deep(y):
+    return [list(a for a in b) for b in y]
+print(deep([[1],[2,3]]))
+def ass(y):
+    x = 0
+    r = list(x for x in y)
+    return x, r
+print(ass([5]))
+def walrus(y):
+    r = any((last := v) > 1 for v in y)
+    return r, last
+print(walrus([1, 2, 3]))
+`)
+	checkSameAsCPython(t, `import sys, dis
+# list/set of genexp inline
+def f1(y):
+    return list(x for x in y)
+def f2(y):
+    return set(x*2 for x in y)
+def f3(y):
+    return tuple(x for x in y)
+print(f1(range(3)), f2(range(3)), f3(range(3)))
+def g():
+    yield 1
+    raise ValueError("boom")
+for fn in (f1, f2, f3):
+    try: fn(g())
+    except ValueError as e: print("err", e, [l for l in __import__('traceback').format_tb(e.__traceback__)][-1].strip().split("\n")[0])
+# shadowed list
+def f4(y):
+    return list(x for x in y)
+list_orig = list
+def mylist(g): return ("mine", g.__class__.__name__)
+import builtins
+builtins.list = mylist
+print(f4(range(3)))
+builtins.list = list_orig
+class L(list): pass
+def f5(y):
+    list = L
+    return list(x for x in y)
+print(type(f5(range(2))))
+# settrace events
+events=[]
+def tr(frame, ev, arg):
+    events.append((frame.f_code.co_name, ev))
+    return tr
+sys.settrace(tr)
+f1(range(2))
+sys.settrace(None)
+print(events)
+events=[]
+sys.settrace(tr)
+f2(range(2)); f3(range(2))
+sys.settrace(None)
+print(events)
+# unhashable in set
+`)
+}
+
+// TestInlinedCallAsyncGlobalsAndConsts checks the calls of all, any and
+// tuple that are not made inline (a generator expression of a coroutine, a
+// global or a local that is not the builtin), the short-circuit of the
+// inlined ones, and that the copies of a finally body that is compiled for
+// each exit share one code constant.
+func TestInlinedCallAsyncGlobalsAndConsts(t *testing.T) {
+	checkSameAsCPython(t, `import asyncio, builtins, dis
+async def agen(n):
+    for i in range(n):
+        yield i
+async def co(n):
+    a = all(x async for x in agen(n)) if False else None
+    b = [x async for x in agen(n)]
+    c = tuple(x for x in range(n))
+    return b, c, any(await asyncio.sleep(0, x) for x in range(3)) if False else None
+print(asyncio.run(co(3)))
+async def co2():
+    return tuple([x async for x in agen(2)]), list(x for x in range(2))
+print(asyncio.run(co2()))
+def local(y):
+    all = lambda g: 'local all'
+    return all(x for x in y)
+print(local([1]))
+def glob(y):
+    return any(x for x in y), tuple(x for x in y)
+any = lambda g: 'global any'
+print(glob([0]))
+del any
+print(glob([0]))
+builtins.tuple = lambda g: 'patched'
+print(glob([0]))
+def shortcircuit():
+    seen = []
+    def p(v):
+        seen.append(v)
+        return v
+    r = (all(p(x) for x in [1, 0, 1]), any(p(x) for x in [0, 1, 0]), seen)
+    return r
+print(shortcircuit())
+def consts(y):
+    def g(z):
+        try:
+            return all(i for i in z)
+        finally:
+            tuple(i for i in z)
+    return g
+print([type(c).__name__ for c in consts([1]).__code__.co_consts])
+def fin():
+    for i in range(2):
+        try:
+            if i: break
+            continue
+        finally:
+            q = [j for j in range(i)]
+    return q
+print(sum(1 for c in fin.__code__.co_consts if hasattr(c, 'co_code')), fin())
+def walrus(y):
+    return all((w := v) for v in y), w
+print(walrus([1, 2]))
+def clos(n):
+    return [tuple(x + n for x in range(2)), all(x < n for x in range(2))]
+print(clos(5))
+def evalerr():
+    return all(1 // x for x in [1, 0])
+try:
+    evalerr()
+except ZeroDivisionError as e:
+    import traceback; traceback.print_exc()
+`)
+}
+
 // TestCodegenNestedBlockLimit checks the number of blocks that can be
 // nested (CO_MAXBLOCKS) against CPython 3.14: loops, with, try and except,
 // async blocks, and the stop-iteration block of generators and coroutines.
