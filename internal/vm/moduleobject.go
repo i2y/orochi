@@ -27,6 +27,12 @@ type PyModuleDef struct {
 	// MExec, when not nil, runs after the methods are added (CPython's
 	// Py_mod_exec slot).
 	MExec func(ts *ThreadState, module Value) int
+	// MExecLate says that MExec runs when the import system executes the
+	// module (_imp.exec_builtin), as CPython runs every Py_mod_exec slot,
+	// and not when it makes it. A module needs it whose exec function
+	// imports Python modules that import the module: they find it in
+	// sys.modules. Its functions must stand a module that was not executed.
+	MExecLate bool
 }
 
 /* --- Include/moduleobject.h -------------------------------------------- */
@@ -298,19 +304,29 @@ func module_from_def(ts *ThreadState, def *PyModuleDef) Value {
 			return NULL
 		}
 	}
-	if def.MExec != nil {
-		if def.MExec(ts, m) != 0 {
-			if PyErr_Occurred(ts) == nil {
-				PyErr_Format(ts, PyExc_SystemError, "execution of module %U failed without setting an exception", nameobj)
-			}
-			return NULL
-		}
-		if PyErr_Occurred(ts) != nil {
-			_PyErr_FormatFromCause(ts, PyExc_SystemError, "execution of module %U raised unreported exception", nameobj)
-			return NULL
-		}
+	if !def.MExecLate && PyModule_ExecDef(ts, m, def) < 0 {
+		return NULL
 	}
 	return m
+}
+
+// PyModule_ExecDef runs the exec function of def for the module m.
+func PyModule_ExecDef(ts *ThreadState, m Value, def *PyModuleDef) int {
+	if def.MExec == nil {
+		return 0
+	}
+	nameobj := PyUnicode_FromString(def.MName)
+	if def.MExec(ts, m) != 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_Format(ts, PyExc_SystemError, "execution of module %U failed without setting an exception", nameobj)
+		}
+		return -1
+	}
+	if PyErr_Occurred(ts) != nil {
+		_PyErr_FormatFromCause(ts, PyExc_SystemError, "execution of module %U raised unreported exception", nameobj)
+		return -1
+	}
+	return 0
 }
 
 // PyModule_AddFunctions adds the functions to the module m.

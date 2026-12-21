@@ -414,6 +414,30 @@ func PyType_GetModuleName(ts *ThreadState, t *TypeObject) Value {
 	return type_module(ts, t)
 }
 
+// PyType_GetModuleByDef returns the module, made from def, of the first
+// superclass of t that has one, in the order of t's MRO.
+func PyType_GetModuleByDef(ts *ThreadState, t *TypeObject, def *PyModuleDef) Value {
+	hasDef := func(module Value) bool {
+		return !module.IsNULL() && PyModule_Check(module) && asModule(module).mdDef == def
+	}
+	if hasDef(t.HtModule) {
+		return t.HtModule
+	}
+	if t.TpMro != nil {
+		// The first item in the MRO is the type itself, which we already
+		// checked above. We skip it in the loop.
+		for _, super := range t.TpMro.ObItem[1:] {
+			// Static types, which have no module, are skipped.
+			if PyType_Check(super) && hasDef(asType(super).HtModule) {
+				return asType(super).HtModule
+			}
+		}
+	}
+	return PyErr_Format(ts, PyExc_TypeError,
+		"PyType_GetModuleByDef: No superclass of '%s' has the given module",
+		t.TpName)
+}
+
 // _PyType_SetFlags replaces the flags of self that mask selects with flags.
 func _PyType_SetFlags(self *TypeObject, mask, flags uint64) {
 	type_set_flags_with_mask(self, mask, flags)

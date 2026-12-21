@@ -318,11 +318,15 @@ type asyncio_type_spec struct {
 	slots     func(t *TypeObject)
 	layout    *layout
 	base      *TypeObject
+	// weaklistoffset is the offset of the __weaklistoffset__ member of
+	// spec's members, or 0.
+	weaklistoffset int
 }
 
 // asyncio_type_from_spec returns the heap type of spec, as
 // PyType_FromMetaclass(NULL, module, spec, base) does. orochi: the steps
-// that these four specs take; see typevarobject_type_from_spec.
+// that these four specs, and that of _zoneinfo, take; see
+// typevarobject_type_from_spec.
 func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_spec) *TypeObject {
 	s := spec.name
 	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
@@ -371,7 +375,7 @@ func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_sp
 		typ.TpVectorcall = asyncioTaskVectorcall
 	}
 	typ.layout = spec.layout
-	typ.TpWeaklistoffset = 0
+	typ.TpWeaklistoffset = spec.weaklistoffset
 	typ.TpDictoffset = 0
 
 	if PyType_Ready(ts, typ) < 0 {

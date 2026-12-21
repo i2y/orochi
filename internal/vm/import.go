@@ -730,8 +730,11 @@ func exec_builtin_or_dynamic(ts *ThreadState, mod Value) int {
 	}
 
 	// orochi: PyModule_FromDef ran the definition's exec function when it
-	// made the module (create_builtin), so there is nothing left to run:
-	// CPython's PyModule_ExecDef(mod, def) is not called.
+	// made the module (create_builtin), unless the definition has
+	// MExecLate, whose exec function sets the state.
+	if def.MExecLate {
+		return PyModule_ExecDef(ts, mod, def)
+	}
 	return 0
 }
 
