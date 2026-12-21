@@ -2908,6 +2908,10 @@ func _io_BufferedRWPair___init___impl(ts *ThreadState, self *rwpair, reader, wri
 	   bufferedrwpair_clear(). */
 	self.writer = new_writer
 	self.reader = new_reader
+	// orochi: one collection finds a dropped writer and reader together, and
+	// runs the older one's finalizer first: the reader's would close a shared
+	// raw stream before the writer flushes.
+	finalizerSwap(ts, new_writer, new_reader)
 	return 0
 }
 

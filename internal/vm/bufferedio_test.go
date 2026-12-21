@@ -1813,3 +1813,37 @@ close [Errno 0] write could not complete without blocking
 		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
 	}
 }
+
+// TestBufferedRWPairInitAgain tests that __init__() of a BufferedRWPair that
+// has a reader and a writer releases the writer first, so that it flushes
+// before the reader closes a raw stream that the two share.
+func TestBufferedRWPairInitAgain(t *testing.T) {
+	checkSameAsCPython(t, `import gc, io, weakref
+
+class Raw(io.RawIOBase):
+    def __init__(self):
+        self.written = []
+    def readable(self):
+        return True
+    def writable(self):
+        return True
+    def write(self, b):
+        self.written.append(bytes(b))
+        return len(b)
+
+def init_again():
+    raw = Raw()
+    pair = io.BufferedRWPair(raw, raw)
+    pair.write(b'abc')
+    ref = weakref.ref(raw)
+    pair.__init__(Raw(), Raw())
+    gc.collect()
+    print(raw.written, raw.closed, pair.closed)
+    del raw
+    gc.collect()
+    print(ref())
+
+for i in range(5):
+    init_again()
+`)
+}

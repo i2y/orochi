@@ -392,6 +392,31 @@ func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer boo
 	}
 }
 
+// finalizerSwap gives the Go finalizers of a and b, two objects that were
+// just made and have one each, the place of the other in the order in which the
+// finalizers of one collection run: C drops a, the newer one, before b.
+func finalizerSwap(ts *ThreadState, a, b Value) {
+	fs := &ts.interp.fin
+	var ea, eb *finEntry
+	for i := len(fs.registry) - 1; i >= 0 && (ea == nil || eb == nil); i-- {
+		switch e := &fs.registry[i]; e.wp.Value() {
+		case a.O:
+			ea = e
+		case b.O:
+			eb = e
+		}
+	}
+	if ea == nil || eb == nil || !ea.goFinalizer || !eb.goFinalizer {
+		return
+	}
+	wi := interpreterWeakPointer(ts.interp)
+	aSeq, bSeq := ea.seq, eb.seq
+	runtime.SetFinalizer(a.O, nil)
+	runtime.SetFinalizer(b.O, nil)
+	runtime.SetFinalizer(a.O, func(o *Object) { finalizerEnqueue(wi, o, bSeq) })
+	runtime.SetFinalizer(b.O, func(o *Object) { finalizerEnqueue(wi, o, aSeq) })
+}
+
 // armed reports whether e's object is alive and still has a Go finalizer
 // that can run its tp_finalize: one that neither a close (finalizerRelease)
 // nor the finalization at exit (finalizeLiveObjects) took off, of an object
