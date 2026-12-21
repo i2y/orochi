@@ -515,11 +515,11 @@ func TestPyErrPrint(t *testing.T) {
 }
 
 // TestUnraisableHook compares sys.__unraisablehook__ and
-// format_unraisable with CPython's.
+// format_unraisable with CPython's, both printing with the C fallback, as
+// CPython 3.15 prints an unraisable exception with the traceback module
+// when it can.
 func TestUnraisableHook(t *testing.T) {
-	want := runCPython(t, `import sys
-sys.stderr = sys.stdout
-got = []
+	want := runCPython(t, cpythonDisplaySetup+`got = []
 sys.unraisablehook = got.append
 class C:
     def __del__(self): raise ValueError('x')

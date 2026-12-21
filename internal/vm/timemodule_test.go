@@ -85,7 +85,9 @@ func runTimeProgramWith(t *testing.T, env []string, setup func(*ThreadState), sr
 		if setup != nil {
 			setup(ts)
 		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
+		// As the -c command runs it: named <string>, with its source in
+		// linecache for the tracebacks.
+		_PyRun_SimpleStringFlagsWithName(ts, []byte(src), "<string>", nil)
 		Py_FinalizeEx(ts)
 	}()
 	if failure != "" {

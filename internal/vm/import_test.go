@@ -431,7 +431,7 @@ func TestImpMagicNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	// CPython 3.n's numbers start with 2900+50n.
-	if cpy < 3600 || cpy >= 3650 || PYC_MAGIC_NUMBER < 30464 || PYC_MAGIC_NUMBER > 30719 {
+	if cpy < 3650 || cpy >= 3700 || PYC_MAGIC_NUMBER < 30464 || PYC_MAGIC_NUMBER > 30719 {
 		t.Errorf("magic numbers: CPython's %d, orochi's %d", cpy, PYC_MAGIC_NUMBER)
 	}
 	if out[1] == PyImport_GetMagicTag() {

@@ -183,7 +183,9 @@ func runMemoryviewProgram(t *testing.T, src string) (string, string) {
 			failure = "copyreg: " + formatExceptionForPanic(ts)
 			return
 		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
+		// As the -c command runs it: named <string>, with its source in
+		// linecache for the tracebacks.
+		_PyRun_SimpleStringFlagsWithName(ts, []byte(src), "<string>", nil)
 		Py_FinalizeEx(ts)
 	}()
 	if failure != "" {
