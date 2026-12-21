@@ -175,3 +175,99 @@ t_rec()
 		"bottom\n"+
 		"bottom\n")
 }
+
+// TestCallFunctionExKeywordDuplicatesSameAsCPython checks the keyword
+// arguments of calls and class statements with ** unpacking: a name=value
+// keyword after a ** mapping that has the same key is refused, as the
+// DICT_MERGE of codegen_call_helper_impl refuses it, with the error naming
+// the callable, and the keywords are evaluated in order, at the locations
+// of C's instructions.
+func TestCallFunctionExKeywordDuplicatesSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(**k): return k
+def show(label, fn):
+    try:
+        print(label, fn())
+    except Exception as e:
+        print(label, type(e).__name__, e)
+show('dict first', lambda: f(**{'a': 2}, a=1))
+show('kw first', lambda: f(a=1, **{'a': 2}))
+show('two dicts', lambda: f(**{'a': 2}, **{'a': 3}))
+show('dict kw dict', lambda: f(**{'b': 2}, a=1, **{'a': 3}))
+show('kw dict kw', lambda: f(x=0, **{'b': 2}, a=1))
+def g(a, **k): return a, k
+show('param', lambda: g(**{'a': 2}, a=1))
+show('param kw first', lambda: g(a=1, **{'a': 2}))
+class C:
+    def m(self, **k): return k
+show('method', lambda: C().m(**{'a': 2}, a=1))
+show('dict', lambda: dict(**{'a': 2}, a=1))
+`)
+	checkSameAsCPython(t, `
+def show(label, fn):
+    try:
+        print(label, fn())
+    except Exception as e:
+        print(label, type(e).__name__, e)
+class M(type):
+    def __new__(mcls, name, bases, ns, **kw):
+        return super().__new__(mcls, name, bases, ns)
+    def __init__(cls, name, bases, ns, **kw):
+        print('kw', sorted(kw))
+def mk1():
+    class C(**{'x': 1}, x=2, metaclass=M): pass
+def mk2():
+    class C(metaclass=M, **{'metaclass': M}): pass
+def mk3():
+    class C(**{'x': 1}, y=2, metaclass=M): pass
+    return 'ok'
+def mk4():
+    class C(**{'x': 1}, **{'x': 2}, metaclass=M): pass
+show('class dict kw', mk1)
+show('class kw dict', mk2)
+show('class fine', mk3)
+show('class two dicts', mk4)
+order = []
+def v(x):
+    order.append(x); return x
+def f(**k): return k
+show('order', lambda: (f(a=v(1), **v({'b': 2}), c=v(3), d=v(4), **v({'e': 5}), g=v(6)), order))
+show('not a mapping', lambda: f(**{'a': 1}, b=2, **[1]))
+show('non-str key', lambda: f(**{'a': 1}, b=2, **{1: 2}))
+`)
+	checkSameAsCPython(t, `
+import sys, traceback
+def f(**k): return k
+def tb(fn):
+    try:
+        fn()
+    except Exception:
+        traceback.print_exc(limit=-1, file=sys.stdout)
+tb(lambda: f(**{'a': 2},
+             a=1))
+tb(lambda: f(
+    x=0,
+    **{'b': 2},
+    b=1,
+))
+events = []
+def tracer(frame, event, arg):
+    if frame.f_code.co_name == 'callit':
+        events.append((event, frame.f_lineno - callit.__code__.co_firstlineno))
+    return tracer
+def callit():
+    return f(
+        a=1,
+        **{'b': 2},
+        c=3,
+        d=4,
+    )
+sys.settrace(tracer)
+callit()
+sys.settrace(None)
+print(events)
+def big():
+    return f(**{}, k0=0, k1=1, k2=2, k3=3, k4=4, k5=5, k6=6, k7=7, k8=8, k9=9, k10=10, k11=11, k12=12, k13=13, k14=14, k15=15, k16=16)
+print(len(big()))
+`)
+}
