@@ -80,6 +80,16 @@ func Py_FatalError(msg string) {
 // is not an index. CPython 3.15 shares _PyEval_SliceIndexNotNone's error,
 // without "or None".
 func _PyEval_SliceIndex(ts *ThreadState, v Value, pi *int) bool {
+	// orochi: an int held in a value is taken here, small enough to inline.
+	if v.O == smallIntObject {
+		*pi = int(v.N)
+		return true
+	}
+	return sliceIndexOrNone(ts, v, pi)
+}
+
+// sliceIndexOrNone is _PyEval_SliceIndex without its shortcut.
+func sliceIndexOrNone(ts *ThreadState, v Value, pi *int) bool {
 	if Is(v, Py_None) {
 		return true
 	}
