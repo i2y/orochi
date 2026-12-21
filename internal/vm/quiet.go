@@ -288,10 +288,18 @@ func quietSetItem(ts *ThreadState, container, key, value Value) (res int, handle
 			}
 			if uint(i) < uint(len(lst.ObItem)) {
 				if value.IsNULL() {
+					// list_ass_item_lock_held's deletion: list_resize
+					// shrinks the allocation as 3.15's does.
 					copy(lst.ObItem[i:], lst.ObItem[i+1:])
 					last := len(lst.ObItem) - 1
-					lst.ObItem[last] = NULL
-					lst.ObItem = lst.ObItem[:last]
+					if allocated := lst.allocated; last >= allocated>>1 || allocated <= LIST_SMALL_ALLOCATED {
+						// list_resize's fast path, inline: the
+						// allocation stays.
+						lst.ObItem[last] = NULL
+						lst.ObItem = lst.ObItem[:last]
+						return 0, true
+					}
+					list_resize(ts, lst, last)
 					return 0, true
 				}
 				lst.ObItem[i] = value

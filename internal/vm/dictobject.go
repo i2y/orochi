@@ -1,5 +1,5 @@
 // Translates Objects/dictobject.c and Objects/clinic/dictobject.c.h of
-// CPython 3.14.6, with the dict parts of Include/dictobject.h,
+// CPython 3.15.3, with the dict parts of Include/dictobject.h,
 // Include/cpython/dictobject.h and Include/internal/pycore_dict.h: dict,
 // its compact table, its iterators and its views.
 //

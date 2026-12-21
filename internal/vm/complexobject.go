@@ -1,5 +1,5 @@
 // Translates Objects/complexobject.c and Objects/clinic/complexobject.c.h
-// of CPython 3.14.6: complex, and the complex arithmetic of the _Py_c_*
+// of CPython 3.15.3: complex, and the complex arithmetic of the _Py_c_*
 // functions.
 //
 // orochi: complex.__format__ and its _PyComplex_FormatAdvancedWriter are

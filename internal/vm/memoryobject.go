@@ -1,4 +1,4 @@
-// Translates Objects/memoryobject.c of CPython 3.14.6 with
+// Translates Objects/memoryobject.c of CPython 3.15.3 with
 // Objects/clinic/memoryobject.c.h and the declarations of
 // Include/memoryobject.h, Include/cpython/memoryobject.h and
 // Include/internal/pycore_memoryobject.h: the managed buffer, memoryview

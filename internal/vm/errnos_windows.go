@@ -1,4 +1,4 @@
-// The errno values that Objects/exceptions.c of CPython 3.14.6 maps to
+// The errno values that Objects/exceptions.c of CPython 3.15.3 maps to
 // subclasses of OSError on Windows: the C runtime's errno.h, with the
 // WinSock codes where it has no value, and WSAETIMEDOUT besides.
 

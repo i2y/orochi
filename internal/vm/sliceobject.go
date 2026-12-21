@@ -1,4 +1,4 @@
-// Translates Objects/sliceobject.c of CPython 3.14.6: slice and the
+// Translates Objects/sliceobject.c of CPython 3.15.3: slice and the
 // Ellipsis singleton.
 
 package vm

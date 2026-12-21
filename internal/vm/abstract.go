@@ -1,4 +1,4 @@
-// Translates Objects/abstract.c of CPython 3.14.6: the abstract object
+// Translates Objects/abstract.c of CPython 3.15.3: the abstract object
 // interface (the number, sequence, mapping and iterator protocols,
 // isinstance and issubclass).
 //

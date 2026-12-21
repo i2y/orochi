@@ -1,5 +1,5 @@
 // Translates Objects/longobject.c and Objects/clinic/longobject.c.h of
-// CPython 3.14.6: int. The conversions between ints and strings
+// CPython 3.15.3: int. The conversions between ints and strings
 // (long_to_decimal_string_internal, long_format_binary, PyLong_FromString
 // and their callers) are in longobject_format.go.
 //

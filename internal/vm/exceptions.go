@@ -2060,6 +2060,13 @@ func _PyExc_InitState(ts *ThreadState) int {
 			return -1
 		}
 	}
+	if haveENOTCAPABLE {
+		// Extension for WASI capability-based security. Process lacks
+		// capability to access a resource.
+		if PyDict_SetItem(ts, state.errnomap.value(), MakeInt(int64(ENOTCAPABLE)), typeValue(PyExc_PermissionError)) < 0 {
+			return -1
+		}
+	}
 	return 0
 }
 

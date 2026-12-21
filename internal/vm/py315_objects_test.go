@@ -242,3 +242,171 @@ print('obj-repr', re.sub(r'0x[0-9a-f]+', '0xADDR', repr(E())))
 print('obj-repr-plain', re.sub(r'0x[0-9a-f]+', '0xADDR', object.__repr__(E())))
 `)
 }
+
+// TestListDelItemShrinkSameAsCPython checks del l[i], whose size change goes
+// through list_resize in 3.15 (3.14 left the allocated size as it was): a
+// list of at most 32 allocated slots is not shrunk, a larger one is once
+// it is under half of its allocation; sys.getsizeof shows the allocation.
+func TestListDelItemShrinkSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def run(n, idx):
+    l = list(range(n))
+    sizes = [sys.getsizeof(l)]
+    while l:
+        del l[idx % len(l)]
+        sizes.append(sys.getsizeof(l))
+    return sizes
+
+for n in (1, 2, 5, 8, 16, 25, 32, 33, 40, 64, 65, 100, 257):
+    for idx in (0, -1, 7):
+        print(n, idx, run(n, idx))
+
+# the contents stay right while the list shrinks
+l = list(range(50))
+for i in range(0, 50, 3):
+    del l[min(i, len(l) - 1)]
+print(l, sys.getsizeof(l))
+
+# errors
+for f in (lambda: [].__delitem__(0), lambda: [1].__delitem__(1), lambda: [1].__delitem__(-2)):
+    try:
+        f()
+    except Exception as e:
+        print(type(e).__name__, e)
+`)
+}
+
+// TestListSmallNotShrunkSameAsCPython checks that a list whose allocation
+// is at most 32 slots keeps it however few items are left (gh-158592), and
+// grows again from the kept allocation: the growth pattern shows in
+// sys.getsizeof.
+func TestListSmallNotShrunkSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+l = []
+trace = []
+for i in range(80):
+    l.append(i)
+    trace.append(sys.getsizeof(l))
+print(trace)
+while len(l) > 1:
+    l.pop()
+    trace.append(sys.getsizeof(l))
+print(trace[80:])
+for k in range(0, 75, 5):
+    l.extend(range(k))
+    del l[1:]
+    print(k, sys.getsizeof(l))
+l = list(range(40))
+del l[3:]
+print(sys.getsizeof(l))
+l = list(range(40))
+del l[::2]
+print(sys.getsizeof(l))
+l = list(range(40))
+l[:] = [1]
+print(sys.getsizeof(l))
+l = list(range(40))
+l[5:35] = []
+print(sys.getsizeof(l))
+l = [0] * 20
+l[3:3] = [1] * 40
+print(sys.getsizeof(l), len(l))
+l.clear()
+print(sys.getsizeof(l))
+`)
+}
+
+// TestListSortRunsSameAsCPython checks the minrun of list.sort, which 3.15
+// computes with the running remainder of listlen / 2**e instead of the
+// single value of 3.14: the number and the order of the comparisons show
+// the lengths of the runs it makes.
+func TestListSortRunsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+class K:
+    count = 0
+    def __init__(self, v):
+        self.v = v
+    def __lt__(self, other):
+        K.count += 1
+        return self.v < other.v
+
+def lcg(n, mod, seed):
+    out = []
+    x = seed
+    for _ in range(n):
+        x = (x * 1103515245 + 12345) % 2147483648
+        out.append(x % mod)
+    return out
+
+for n in (0, 1, 2, 31, 63, 64, 65, 66, 100, 127, 128, 129, 130, 191, 255, 256, 257, 300, 513, 1000, 1025, 2049):
+    for mod, seed in ((n + 1, 1), (7, 2), (10 ** 6, 3)):
+        data = lcg(n, mod, seed)
+        K.count = 0
+        keys = [K(v) for v in data]
+        keys.sort()
+        ok = [k.v for k in keys] == sorted(data)
+        c1 = K.count
+        K.count = 0
+        keys = [K(v) for v in data]
+        keys.sort(reverse=True)
+        print(n, mod, ok, c1, K.count)
+
+# partly ordered input: natural runs shorter and longer than minrun
+data = list(range(100)) + list(range(50, 0, -1)) + list(range(200))
+K.count = 0
+keys = [K(v) for v in data]
+keys.sort()
+print(K.count, [k.v for k in keys] == sorted(data))
+`)
+}
+
+// TestRangeIteratorMethodsSameAsCPython checks the methods of the iterators
+// of range, which 3.15 defines with Argument Clinic: the signature of
+// __setstate__ names its parameter state, and each method has a
+// signature in its docstring.
+func TestRangeIteratorMethodsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import pickle
+
+def show(label, f):
+    try:
+        print(label, f())
+    except Exception as e:
+        print(label, type(e).__name__ + ':', e)
+
+for name, it in (("range", iter(range(5))), ("longrange", iter(range(2 ** 70, 2 ** 70 + 5)))):
+    tp = type(it)
+    print(name, tp.__name__)
+    for m in ("__length_hint__", "__reduce__", "__setstate__"):
+        f = getattr(tp, m)
+        print(name, m, repr(f.__doc__), f.__text_signature__)
+    show(name + " hint-arg", lambda: it.__length_hint__(1))
+    show(name + " reduce-arg", lambda: it.__reduce__(1))
+    show(name + " setstate-none", lambda: it.__setstate__())
+    show(name + " setstate-two", lambda: it.__setstate__(1, 2))
+    show(name + " setstate-kw", lambda: it.__setstate__(state=1))
+    show(name + " setstate-str", lambda: it.__setstate__("a"))
+    show(name + " setstate-1", lambda: (it.__setstate__(1), list(it)))
+    show(name + " pickle", lambda: list(pickle.loads(pickle.dumps(iter(range(3))))))
+`)
+}
+
+// TestOSErrorENOTCAPABLESameAsCPython checks the errno that Objects/
+// exceptions.c maps to PermissionError where the platform defines
+// ENOTCAPABLE (macOS does, with 107), besides the others of its table.
+func TestOSErrorENOTCAPABLESameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import errno
+
+names = {}
+for code in sorted(errno.errorcode):
+    names[code] = type(OSError(code, "x")).__name__
+print(names)
+print(type(OSError(107, "x")).__name__, getattr(errno, "ENOTCAPABLE", None))
+print(type(OSError(errno.EPERM, "x")).__name__, type(OSError(errno.ETIMEDOUT, "x")).__name__)
+`)
+}

@@ -1,6 +1,6 @@
 // Translates Objects/structseq.c, Objects/clinic/structseq.c.h,
 // Include/structseq.h and Include/internal/pycore_structseq.h of CPython
-// 3.14.6: struct sequences, the named tuples that C code makes
+// 3.15.3: struct sequences, the named tuples that C code makes
 // (sys.flags, sys.version_info, time.struct_time, ...).
 //
 // orochi: a struct sequence is a PyStructSequence, whose obItem holds all

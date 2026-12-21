@@ -1,4 +1,4 @@
-// Translates Objects/listobject.c of CPython 3.14.6, with the argument
+// Translates Objects/listobject.c of CPython 3.15.3, with the argument
 // handling of Objects/clinic/listobject.c.h and the list API of
 // Include/cpython/listobject.h and Include/internal/pycore_list.h: list,
 // its iterator and reverse iterator, list.sort (the timsort of
@@ -108,8 +108,10 @@ func list_resize(ts *ThreadState, self *ListObject, newsize int) int {
 	/* Bypass realloc() when a previous overallocation is large enough
 	   to accommodate the newsize.  If the newsize falls lower than half
 	   the allocated size, then proceed with the realloc() to shrink the list.
+	   gh-158592: do not shrink a small list, the realloc() cost is bigger
+	   than the memory we get back.
 	*/
-	if allocated >= newsize && newsize >= (allocated>>1) {
+	if allocated >= newsize && (newsize >= (allocated>>1) || allocated <= LIST_SMALL_ALLOCATED) {
 		// Py_SET_SIZE(self, newsize)
 		// orochi: the slots past the new size are cleared, as the list must
 		// not keep what it dropped alive; one slot, which a pop or a
@@ -634,10 +636,8 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 	   we must allocate an additional array, 'recycle', into which
 	   we temporarily copy the items that are deleted from the
 	   list. :-( */
-	// orochi: without reference counts, recycle only serves to restore
-	// the list when list_resize fails.
-	var recycle_on_stack [8]Value
-	recycle := recycle_on_stack[:] /* will allocate more if needed */
+	// orochi: without reference counts the items that are deleted need no
+	// recycle array: they are dropped.
 	var item []Value
 	var vitem []Value
 	var v_as_SF Value /* PySequence_Fast(v) */
@@ -645,7 +645,6 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 	var norig int     /* # of elements in list getting replaced */
 	var d int         /* Change in size */
 	var k int
-	var s int    // orochi: a number of items, where C counts bytes
 	result := -1 /* guilty until proved innocent */
 	if v.IsNULL() {
 		n = 0
@@ -686,26 +685,10 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 		list_clear(a)
 		return 0
 	}
-	/* recycle the items that we are about to remove. orochi: with no
-	reference counts this backup is only for restoring the list when a
-	size-changing list_resize fails; a same-length replacement never calls it. */
-	s = norig
-	/* If norig == 0, item might be NULL, in which case we may not memcpy from it. */
-	if s != 0 && d != 0 {
-		if s > len(recycle_on_stack) {
-			recycle = make([]Value, s)
-		}
-		copy(recycle, item[ilow:ilow+s])
-	}
-
 	if d < 0 { /* Delete -d items */
 		tail := len(a.ObItem) - ihigh
 		copy(item[ihigh+d:], item[ihigh:ihigh+tail])
-		if list_resize(ts, a, len(a.ObItem)+d) < 0 {
-			copy(item[ihigh:], item[ihigh+d:ihigh+d+tail])
-			copy(item[ilow:], recycle[:s])
-			goto Error
-		}
+		list_resize(ts, a, len(a.ObItem)+d) // NB: shrinking a list can't fail
 		item = a.ObItem
 	} else if d > 0 { /* Insert d items */
 		k = len(a.ObItem)
@@ -804,9 +787,7 @@ func list_ass_item_lock_held(ts *ThreadState, a *ListObject, i int, v Value) int
 		for idx := i; idx < size-1; idx++ {
 			a.ObItem[idx] = a.ObItem[idx+1]
 		}
-		// Py_SET_SIZE(a, size - 1)
-		a.ObItem[size-1] = NULL
-		a.ObItem = a.ObItem[:size-1]
+		list_resize(ts, a, size-1) // NB: shrinking a list can't fail
 	} else {
 		a.ObItem[i] = v
 	}
@@ -1173,7 +1154,6 @@ Raises IndexError if list is empty or index is out of range.
 
 func list_pop_impl(ts *ThreadState, self *ListObject, index int) Value {
 	var v Value
-	var status int
 
 	if len(self.ObItem) == 0 {
 		/* Special-case most common failure cause */
@@ -1190,24 +1170,16 @@ func list_pop_impl(ts *ThreadState, self *ListObject, index int) Value {
 
 	items := self.ObItem
 	v = items[index]
-	size_after_pop := len(self.ObItem) - 1
-	if size_after_pop == 0 {
+	if len(self.ObItem) == 1 {
 		list_clear(self)
-		status = 0
-	} else {
-		if (size_after_pop - index) > 0 {
-			copy(items[index:], items[index+1:size_after_pop+1])
-		}
-		status = list_resize(ts, self, size_after_pop)
+		return v
 	}
-	if status >= 0 {
-		return v // and v now owns the reference the list had
-	} else {
-		// list resize failed, need to restore
-		copy(items[index+1:], items[index:size_after_pop])
-		items[index] = v
-		return NULL
+	size_after_pop := len(self.ObItem) - 1
+	if index < size_after_pop {
+		copy(items[index:], items[index+1:size_after_pop+1])
 	}
+	list_resize(ts, self, size_after_pop) // NB: shrinking a list can't fail
+	return v
 }
 
 /* Reverse a slice of a list in place, from lo up to (exclusive) hi. */
@@ -1330,13 +1302,14 @@ const MAX_MERGE_PENDING = int(unsafe.Sizeof(uintptr(0))) * 8
  */
 const MIN_GALLOP = 7
 
+// LIST_SMALL_ALLOCATED is the allocated size up to which a list is not
+// shrunk (gh-158592).
+const LIST_SMALL_ALLOCATED = 32
+
 /* Avoid malloc for small temp arrays. */
 const MERGESTATE_TEMP_SIZE = 256
 
-/* The largest value of minrun. This must be a power of 2, and >= 1, so that
- * the compute_minrun() algorithm guarantees to return a result no larger than
- * this,
- */
+/* The largest value of minrun. This must be a power of 2, and >= 1 */
 const MAX_MINRUN = 64
 
 /* One MergeState exists on the stack per invocation of mergesort.  It's just
@@ -1405,6 +1378,11 @@ type MergeState struct {
 	 * of tuples. It may be set to safe_object_compare, but the idea is that hopefully
 	 * we can assume more, and use one of the special-case compares. */
 	tuple_elem_compare func(ts *ThreadState, v, w Value, ms *MergeState) int
+
+	/* Variables used for minrun computation. The "ideal" minrun length is
+	 * the infinite precision listlen / 2**e. See listsort.txt.
+	 */
+	mr_current, mr_e, mr_mask int
 }
 
 /* binarysort is the best method for sorting small arrays: it does few
@@ -1868,6 +1846,14 @@ func merge_init(ms *MergeState, list_size int, has_keyfunc bool, lo *sortslice) 
 	ms.min_gallop = MIN_GALLOP
 	ms.listlen = list_size
 	ms.basekeys = lo.off
+
+	/* State for generating minrun values. See listsort.txt. */
+	ms.mr_e = 0
+	for list_size>>ms.mr_e >= MAX_MINRUN {
+		ms.mr_e++
+	}
+	ms.mr_mask = (1 << ms.mr_e) - 1
+	ms.mr_current = 0
 }
 
 /* Free all the temp memory owned by the MergeState.  This must be called
@@ -2363,24 +2349,13 @@ func merge_force_collapse(ts *ThreadState, ms *MergeState) int {
 	return 0
 }
 
-/* Compute a good value for the minimum run length; natural runs shorter
- * than this are boosted artificially via binary insertion.
- *
- * If n < MAX_MINRUN return n (it's too small to bother with fancy stuff).
- * Else if n is an exact power of 2, return MAX_MINRUN / 2.
- * Else return an int k, MAX_MINRUN / 2 <= k <= MAX_MINRUN, such that n/k is
- * close to, but strictly less than, an exact power of 2.
- *
- * See listsort.txt for more info.
- */
-func merge_compute_minrun(n int) int {
-	r := 0 /* becomes 1 if any 1 bits are shifted off */
-
-	for n >= MAX_MINRUN {
-		r |= n & 1
-		n >>= 1
-	}
-	return n + r
+/* Return the next minrun value to use. See listsort.txt. */
+func minrun_next(ms *MergeState) int {
+	ms.mr_current += ms.listlen
+	// assert(ms.mr_current >= 0) /* no overflow */
+	result := ms.mr_current >> ms.mr_e
+	ms.mr_current &= ms.mr_mask
+	return result
 }
 
 /* Here we define custom comparison functions to optimize for the cases one commonly
@@ -2731,7 +2706,6 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 	/* March over the array once, left to right, finding natural runs,
 	 * and extending short natural runs to minrun elements.
 	 */
-	minrun = merge_compute_minrun(nremaining)
 	for {
 		/* Identify next run. */
 		n = count_run(ts, ms, &lo, nremaining)
@@ -2739,6 +2713,7 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 			goto fail
 		}
 		/* If short, extend to min(minrun, nremaining). */
+		minrun = minrun_next(ms)
 		if n < minrun {
 			force := minrun
 			if nremaining <= minrun {

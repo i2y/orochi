@@ -1,4 +1,4 @@
-// Translates the parts of Objects/fileobject.c of CPython 3.14.6 that the
+// Translates the parts of Objects/fileobject.c of CPython 3.15.3 that the
 // builtins print() and input() and the running of programs use:
 // PyFile_GetLine, PyFile_WriteObject, PyFile_WriteString,
 // PyObject_AsFileDescriptor and _PyFile_Flush.

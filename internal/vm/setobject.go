@@ -1,4 +1,4 @@
-// Translates Objects/setobject.c of CPython 3.14.6, with the argument
+// Translates Objects/setobject.c of CPython 3.15.3, with the argument
 // handling of Objects/clinic/setobject.c.h and the set API of
 // Include/setobject.h, Include/cpython/setobject.h and
 // Include/internal/pycore_setobject.h: set, frozenset, their iterator and
