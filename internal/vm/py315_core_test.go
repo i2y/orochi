@@ -248,3 +248,45 @@ for f in a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6:
         print(f.__name__, run(f()))
 `)
 }
+
+// TestMarshalLoadReadinto covers marshal.load of an object with readinto(),
+// which it calls with a memoryview of its buffer.
+func TestMarshalLoadReadinto(t *testing.T) {
+	checkSameAsCPython(t, `
+import marshal,io,sys
+class BadReader(io.BytesIO):
+    k=10**6
+    def readinto(self, buf):
+        n = super().readinto(buf)
+        if n is not None and n > 4:
+            n += self.k
+        return n
+for k in 1,10**6,-1,-3:
+  BadReader.k=k
+  for value in (1.0, 1j, b'0123456789', '0123456789','\xe9'*10,(1,2.5),10**30,{1:2.5}):
+    try: print(marshal.load(BadReader(marshal.dumps(value))))
+    except Exception as e: print(type(e).__name__, e)
+class R:
+    def __init__(self, data, ret=None): self.f = io.BytesIO(data); self.ret = ret; self.views = []
+    def read(self, n=-1): return self.f.read(n)
+    def readinto(self, buf):
+        self.views.append((buf.format, buf.readonly, buf.itemsize, buf.ndim, buf.contiguous, len(buf)))
+        n = self.f.readinto(buf)
+        return n if self.ret is None else self.ret(n)
+data = marshal.dumps((1, 2.5, 'abc', b'defg', 10**40, {'k': [None, 'long' * 100]}))
+r = R(data)
+v = marshal.load(r)
+print(v, r.views)
+for ret in (lambda n: None), (lambda n: 'x'), (lambda n: 1.5), (lambda n: 10**30), (lambda n: 1/0), (lambda n: True), (lambda n: n - 1):
+    try: print(marshal.load(R(data, ret)))
+    except Exception as e: print(type(e).__name__, e)
+class NoReadinto:
+    def read(self, n): return b''
+for f in NoReadinto(), io.BytesIO(b''), io.StringIO(''), 5:
+    try: print(marshal.load(f))
+    except Exception as e: print(type(e).__name__, e)
+for cut in range(0, len(data), 7):
+    try: print(marshal.load(io.BytesIO(data[:cut])))
+    except Exception as e: print(type(e).__name__, e)
+`)
+}

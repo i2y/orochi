@@ -887,9 +887,9 @@ type RFILE struct {
 	readable Value /* Stream-like object being read from */
 	// orochi: C's ptr and end point into the data read from: here data,
 	// with ptr and end offsets into it; ptr is -1 for C's NULL, when
-	// reading from fp or readable. C's buf and buf_size are not needed (see
-	// r_string).
+	// reading from fp or readable.
 	data       string
+	buf        []byte
 	ptr        int
 	end        int
 	refs       *ListObject /* a list */
@@ -918,23 +918,33 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		return p.data[res:p.ptr], true
 	}
 
-	// orochi: C reads into p->buf, which it grows to n bytes; here the
-	// bytes become the result, which the caller may keep.
+	// orochi: C reads into p->buf, which it grows to n bytes. The callers
+	// may keep the bytes, so they are copied out of the buffer that a
+	// readable's readinto() wrote to and may still refer to.
 	var buf string
 	if p.readable.IsNULL() {
 		buf, read = r_fread(p.fp, n)
 	} else {
-		// orochi: C calls p->readable.readinto() with a memoryview of
-		// its buffer, which orochi does not have yet: here
-		// p->readable.read(n), whose result must be bytes (the TypeError
-		// is the one of marshal_load_impl's check of read(0)).
-		res := PyObject_CallMethodOneArg(ts, p.readable, _Py_ID.read.value(), MakeInt(int64(n)))
+		if cap(p.buf) < n {
+			if allocTooLarge(n) {
+				PyErr_NoMemory(ts)
+				return "", false
+			}
+			p.buf = make([]byte, n)
+		}
+		var view Py_buffer
+		if PyBuffer_FillInfo(ts, &view, NULL, p.buf[:n:n], 0, PyBUF_CONTIG) == -1 {
+			return "", false
+		}
+		mview := PyMemoryView_FromBuffer(ts, &view)
+		if mview.IsNULL() {
+			return "", false
+		}
+		res := PyObject_CallMethodOneArg(ts, p.readable, _Py_ID.readinto.value(), mview)
 		if !res.IsNULL() {
-			if !PyBytes_Check(res) {
-				PyErr_Format(ts, PyExc_TypeError, "file.read() returned not bytes but %.100s", Py_TYPE(res).TpName)
-			} else {
-				buf = PyBytes_AS_STRING(res)
-				read = len(buf)
+			read = PyNumber_AsSsize_t(ts, res, PyExc_ValueError)
+			if read == n {
+				buf = string(p.buf[:n])
 			}
 		}
 	}
