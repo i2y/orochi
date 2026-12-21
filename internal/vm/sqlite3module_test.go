@@ -996,3 +996,21 @@ print([show(f) for f in (b.read, b.read, lambda: b.read(2), lambda: b.read(0), l
 b.close()
 `)
 }
+
+func TestSQLiteRowOfUninitializedCursor(t *testing.T) {
+	// CPython crashes here.
+	got, errout, _ := runOrochi(`
+import sqlite3
+class C(sqlite3.Cursor):
+    def __init__(self): pass
+class D(sqlite3.Cursor):
+    def __new__(cls, *args): return super().__new__(cls)
+    def __init__(self): pass
+for cu in C, D:
+    try: hash(sqlite3.Row(cu(), (1,)))
+    except sqlite3.ProgrammingError as e: print(e)
+`)
+	if want := "Base Cursor.__init__ not called.\nBase Cursor.__init__ not called.\n"; got != want || errout != "" {
+		t.Errorf("got %q, stderr %q, want %q", got, errout, want)
+	}
+}
