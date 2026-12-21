@@ -788,19 +788,24 @@ var BZ2Decompressor_members = []PyMemberDef{
 	{Name: "eof", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(_BZ2Decompressor_CAST(obj).eof != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: BZ2Decompressor_eof__doc__},
-	{Name: "unused_data", Get: func(ts *ThreadState, obj Value) Value {
-		v := _BZ2Decompressor_CAST(obj).unused_data
-		if v.IsNULL() {
-			PyErr_Format(ts, PyExc_AttributeError,
-				"'%.200s' object has no attribute '%s'",
-				Py_TYPE(obj).TpName, "unused_data")
-			return NULL
-		}
-		return v
-	}, Flags: Py_READONLY, ReadOnly: true, Doc: BZ2Decompressor_unused_data__doc__},
 	{Name: "needs_input", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(_BZ2Decompressor_CAST(obj).needs_input != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: BZ2Decompressor_needs_input_doc},
+}
+
+// BZ2Decompressor_unused_data_get is BZ2Decompressor_unused_data_get of
+// 3.15: empty bytes before the stream ends, the data after it once it does.
+func BZ2Decompressor_unused_data_get(ts *ThreadState, obj Value, closure any) Value {
+	self := _BZ2Decompressor_CAST(obj)
+	if self.eof == 0 {
+		return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
+	}
+	return self.unused_data
+}
+
+var BZ2Decompressor_getset = []PyGetSetDef{
+	{Name: "unused_data", Get: BZ2Decompressor_unused_data_get,
+		Doc: BZ2Decompressor_unused_data__doc__},
 }
 
 var BZ2Decompressor_methods = []PyMethodDef{
@@ -840,7 +845,7 @@ func init() {
 	// bz2_compressor_type_slots and bz2_compressor_type_spec.
 	BZ2CompressorType = TypeObject{
 		TpName:      "_bz2.BZ2Compressor",
-		TpBasicsize: 112, // sizeof(BZ2Compressor)
+		TpBasicsize: 104, // sizeof(BZ2Compressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: BZ2Compressor_methods,
 		TpNew:     _bz2_BZ2Compressor,
@@ -862,6 +867,7 @@ func init() {
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: BZ2Decompressor_methods,
 		TpMembers: BZ2Decompressor_members,
+		TpGetset:  BZ2Decompressor_getset,
 		TpNew:     _bz2_BZ2Decompressor,
 		TpDoc:     _bz2_BZ2Decompressor__doc__,
 		TpFlags: Py_TPFLAGS_DEFAULT |

@@ -985,16 +985,21 @@ var lzmaDecompressorMembers = []PyMemberDef{
 	{Name: "needs_input", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(lzmaDecompressor_CAST(obj).needsInput != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: "True if more input is needed before more decompressed data can be produced."},
-	{Name: "unused_data", Get: func(ts *ThreadState, obj Value) Value {
-		v := lzmaDecompressor_CAST(obj).unusedData
-		if v.IsNULL() {
-			PyErr_Format(ts, PyExc_AttributeError,
-				"'%.200s' object has no attribute '%s'",
-				Py_TYPE(obj).TpName, "unused_data")
-			return NULL
-		}
-		return v
-	}, Flags: Py_READONLY, ReadOnly: true, Doc: "Data found after the end of the compressed stream."},
+}
+
+// lzmaDecompressor_unused_data_get is Decompressor_unused_data_get of 3.15:
+// empty bytes before the stream ends, the data after it once it does.
+func lzmaDecompressor_unused_data_get(ts *ThreadState, obj Value, closure any) Value {
+	self := lzmaDecompressor_CAST(obj)
+	if self.eof == 0 {
+		return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
+	}
+	return self.unusedData
+}
+
+var lzmaDecompressorGetset = []PyGetSetDef{
+	{Name: "unused_data", Get: lzmaDecompressor_unused_data_get,
+		Doc: "Data found after the end of the compressed stream."},
 }
 
 /* Filter specifier construction. */
@@ -1227,7 +1232,7 @@ var lzmaCompressorType, lzmaDecompressorType TypeObject
 func init() {
 	lzmaCompressorType = TypeObject{
 		TpName:      "_lzma.LZMACompressor",
-		TpBasicsize: 192,
+		TpBasicsize: 184, // sizeof(LZMACompressor)
 		TpMethods:   lzmaCompressorMethods,
 		TpNew:       lzmaCompressorNew,
 		TpDoc:       lzmaCompressor_doc,
@@ -1239,6 +1244,7 @@ func init() {
 		TpBasicsize: 224,
 		TpMethods:   lzmaDecompressorMethods,
 		TpMembers:   lzmaDecompressorMembers,
+		TpGetset:    lzmaDecompressorGetset,
 		TpNew:       lzmaDecompressorNew,
 		TpDoc:       lzmaDecompressor_doc,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,
