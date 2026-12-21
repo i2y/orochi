@@ -35,6 +35,10 @@ var table_a2b_base85 = reverseAlphabetTable(table_b2a_base85, -1)
 var table_a2b_base85_a85 = reverseAlphabetTable(table_b2a_base85_a85, -1)
 var table_a2b_base32 = reverseAlphabetTable(table_b2a_base32, BASE32_PAD)
 
+// table_b2a_base32_bytes is table_b2a_base32 as the array that the
+// encoder indexes with a masked 5-bit value, without a bounds check.
+var table_b2a_base32_bytes = [32]byte([]byte(table_b2a_base32))
+
 // get_reverse_table is get_reverse_table of binascii.c: the cached reverse
 // table of alphabet, whose length must be size.
 func get_reverse_table(ts *ThreadState, module Value, alphabet Value, size int, padchar int) Value {
@@ -124,23 +128,32 @@ func wraplines(data []byte, size int, width uint) int {
 
 // binasciiWriter is the fixed-up output buffer of one of these encoders or
 // decoders: CPython 3.15's PyBytesWriter, in orochi's positions-in-a-slice
-// representation.
+// representation. The caller keeps it as a local value (var out
+// binasciiWriter) and calls init, so that a call makes no heap object for
+// it: its small buffer is part of the value, as C's is on the stack.
 type binasciiWriter struct {
 	writer _PyBytesWriter
-	data   []byte
 	pos    int
 }
 
-func newBinasciiWriter(ts *ThreadState, size int) (*binasciiWriter, bool) {
-	out := new(binasciiWriter)
-	_PyBytesWriter_Init(&out.writer)
-	pos := _PyBytesWriter_Alloc(ts, &out.writer, size)
+// init is PyBytesWriter_Create(size) and PyBytesWriter_GetData: it makes
+// the buffer of w for size bytes. It reports false with an exception set
+// when it cannot.
+func (w *binasciiWriter) init(ts *ThreadState, size int) bool {
+	_PyBytesWriter_Init(&w.writer)
+	pos := _PyBytesWriter_Alloc(ts, &w.writer, size)
 	if pos < 0 {
-		return out, false
+		return false
 	}
-	out.data = _PyBytesWriter_AsString(&out.writer)
-	out.pos = pos
-	return out, true
+	w.pos = pos
+	return true
+}
+
+// data is PyBytesWriter_GetData: the memory of the buffer, which the
+// caller keeps in a local slice (a slice of the writer kept in the writer
+// would make the writer escape to the heap).
+func (w *binasciiWriter) data() []byte {
+	return _PyBytesWriter_AsString(&w.writer)
 }
 
 func (w *binasciiWriter) finish(ts *ThreadState) Value {
@@ -151,13 +164,88 @@ func (w *binasciiWriter) discard() {
 	_PyBytesWriter_Dealloc(&w.writer)
 }
 
+/*
+ * Fast base64 encoding/decoding helpers.
+ *
+ * Process complete groups without loop-carried dependencies.
+ */
+
+// base64_encode_trio encodes 3 bytes into 4 base64 characters.
+func base64_encode_trio(in []byte, out []byte, table *[64]byte) {
+	_ = in[2]
+	_ = out[3]
+	combined := uint32(in[0])<<16 | uint32(in[1])<<8 | uint32(in[2])
+	out[0] = table[(combined>>18)&0x3f]
+	out[1] = table[(combined>>12)&0x3f]
+	out[2] = table[(combined>>6)&0x3f]
+	out[3] = table[combined&0x3f]
+}
+
+// base64_encode_fast encodes multiple complete 3-byte groups. It returns
+// the number of input bytes processed (always a multiple of 3).
+func base64_encode_fast(in []byte, out []byte, table *[64]byte) int {
+	n_trios := len(in) / 3
+	in_end := n_trios * 3
+
+	in_pos, out_pos := 0, 0
+	for in_pos < in_end {
+		base64_encode_trio(in[in_pos:], out[out_pos:], table)
+		in_pos += 3
+		out_pos += 4
+	}
+
+	return n_trios * 3
+}
+
+// base64_decode_quad decodes 4 base64 characters into 3 bytes. It returns
+// true on success, false if any character is invalid.
+func base64_decode_quad(in []byte, out []byte, table *[256]byte) bool {
+	_ = in[3]
+	_ = out[2]
+	v0 := table[in[0]]
+	v1 := table[in[1]]
+	v2 := table[in[2]]
+	v3 := table[in[3]]
+
+	if (v0|v1|v2|v3)&0xc0 != 0 {
+		return false
+	}
+
+	out[0] = (v0 << 2) | (v1 >> 4)
+	out[1] = (v1 << 4) | (v2 >> 2)
+	out[2] = (v2 << 6) | v3
+	return true
+}
+
+// base64_decode_fast decodes multiple complete 4-character groups (no
+// padding allowed). It returns the number of input characters processed.
+// It stops at the first invalid character, padding, or incomplete group.
+func base64_decode_fast(in []byte, out []byte, table *[256]byte) int {
+	n_quads := len(in) / 4
+	var i int
+
+	for i = 0; i < n_quads; i++ {
+		if !base64_decode_quad(in[i*4:], out[i*3:], table) {
+			break
+		}
+	}
+
+	return i * 4
+}
+
 // binascii_a2b_base64_impl decodes a line of base64 data.
 func binascii_a2b_base64_impl(ts *ThreadState, module Value, data *Py_buffer, strict_mode int,
 	padded int, alphabet Value, ignorechars *Py_buffer, canonical int) Value {
-	ascii := data.Buf[:data.Len]
-	asciiLen := len(ascii)
-	asciiPos := 0
-	var table_a2b []byte
+	ascii := data.Buf[:data.Len] // C's ascii_data and ascii_len
+	var state *binascii_state
+	table_a2b := &table_a2b_base64_bytes
+	var out binasciiWriter
+	var bin_data int // C's pointer into the buffer, as a position
+	var bin_data_start int
+	var quad_pos int
+	var leftchar byte
+	var pads int
+	var this_ch, v byte
 
 	if strict_mode == -1 {
 		if ignorechars.Len != 0 || ignorechars.Buf != nil {
@@ -171,463 +259,668 @@ func binascii_a2b_base64_impl(ts *ThreadState, module Value, data *Py_buffer, st
 	}
 	var ignorecache ignorecache_t
 
-	defaultTable := make([]byte, 256)
-	for i := range defaultTable {
-		defaultTable[i] = byte(table_a2b_base64[i])
-	}
-	table_a2b = defaultTable
 	if !alphabet.IsNULL() {
 		table_obj := get_reverse_table(ts, module, alphabet, 64, BASE64_PAD)
 		if table_obj.IsNULL() {
 			return NULL
 		}
-		table_a2b = []byte(PyBytes_AS_STRING(table_obj))
+		// get_reverse_table makes the table 256 bytes, or fails.
+		table_a2b = (*[256]byte)(bytesData(table_obj))
 	}
 
-	binLen := (asciiLen + 3) / 4 * 3
-	out, ok := newBinasciiWriter(ts, binLen)
-	if !ok {
+	/* Allocate the buffer */
+	bin_len := (len(ascii) + 3) / 4 * 3 /* Upper bound, corrected later */
+	if !out.init(ts, bin_len) {
 		return NULL
 	}
-	binPos := out.pos
+	buf := out.data()
+	bin_data = out.pos
+	bin_data_start = out.pos
 
-	quadPos := 0
-	var leftchar byte
-	pads := 0
-	var v byte
-	failed := false
-	for asciiLen != 0 {
-		thisCh := ascii[asciiPos]
+fastpath:
+	/* Fast path: use optimized decoder for complete quads.
+	 * This works for both strict and non-strict mode for valid input.
+	 * The fast path stops at padding, invalid chars, or incomplete groups.
+	 */
+	if len(ascii) >= 4 {
+		fast_chars := base64_decode_fast(ascii, buf[bin_data:], table_a2b)
+		if fast_chars > 0 {
+			ascii = ascii[fast_chars:]
+			bin_data += fast_chars / 4 * 3
+		}
+	}
 
-		if padded != 0 && thisCh == BASE64_PAD {
+	/* Slow path: handle remaining input (padding, invalid chars, partial groups) */
+	quad_pos = 0
+	leftchar = 0
+	pads = 0
+	for ; len(ascii) != 0; ascii = ascii[1:] {
+		this_ch = ascii[0]
+
+		/* Check for pad sequences and ignore
+		** the invalid ones.
+		 */
+		if padded != 0 && this_ch == BASE64_PAD {
 			pads++
-			if quadPos >= 2 && quadPos+pads <= 4 {
-				goto next
+			if quad_pos >= 2 && quad_pos+pads <= 4 {
+				continue
 			}
+			// See RFC 4648, section 3.3: "specifications MAY ignore the
+			// pad character, "=", treating it as non-alphabet data, if
+			// it is present before the end of the encoded data" and
+			// "the excess pad characters MAY also be ignored."
 			if strict_mode == 0 || ignorechar(BASE64_PAD, ignorechars, &ignorecache) {
-				goto next
+				continue
 			}
-			if quadPos == 1 {
+			if quad_pos == 1 {
+				/* Set an error below. */
 				break
 			}
-			if state := get_binascii_state(ts, module); state != nil {
+			state = get_binascii_state(ts, module)
+			if state != nil {
 				msg := "Excess padding not allowed"
-				if quadPos == 0 && binPos == out.pos {
+				if quad_pos == 0 && bin_data == bin_data_start {
 					msg = "Leading padding not allowed"
 				}
 				PyErr_SetString(ts, asType(state.Error), msg)
 			}
-			failed = true
-			break
+			goto error_end
 		}
 
-		v = table_a2b[thisCh]
+		v = table_a2b[this_ch]
 		if v >= 64 {
-			if strict_mode != 0 && !ignorechar(thisCh, ignorechars, &ignorecache) {
-				if state := get_binascii_state(ts, module); state != nil {
+			// See RFC 4648, section 3.3.
+			if strict_mode != 0 && !ignorechar(this_ch, ignorechars, &ignorecache) {
+				state = get_binascii_state(ts, module)
+				if state != nil {
 					msg := "Only base64 data is allowed"
-					if thisCh == BASE64_PAD {
+					if this_ch == BASE64_PAD {
 						msg = "Padding not allowed"
 					}
 					PyErr_SetString(ts, asType(state.Error), msg)
 				}
-				failed = true
-				break
+				goto error_end
 			}
-			goto next
+			continue
 		}
 
-		if pads != 0 && strict_mode != 0 && !ignorechar(BASE64_PAD, ignorechars, &ignorecache) {
-			if state := get_binascii_state(ts, module); state != nil {
+		// Characters that are not '=', in the middle of the padding, are
+		// not allowed (except when they are). See RFC 4648, section 3.3.
+		if pads != 0 && strict_mode != 0 &&
+			!ignorechar(BASE64_PAD, ignorechars, &ignorecache) {
+			state = get_binascii_state(ts, module)
+			if state != nil {
 				msg := "Discontinuous padding not allowed"
-				if quadPos+pads == 4 {
+				if quad_pos+pads == 4 {
 					msg = "Excess data after padding"
 				}
 				PyErr_SetString(ts, asType(state.Error), msg)
 			}
-			failed = true
-			break
+			goto error_end
 		}
 		pads = 0
 
-		switch quadPos {
+		switch quad_pos {
 		case 0:
-			quadPos = 1
+			quad_pos = 1
 			leftchar = v
 		case 1:
-			quadPos = 2
-			out.data[binPos] = (leftchar << 2) | (v >> 4)
-			binPos++
+			quad_pos = 2
+			buf[bin_data] = (leftchar << 2) | (v >> 4)
+			bin_data++
 			leftchar = v & 0x0f
 		case 2:
-			quadPos = 3
-			out.data[binPos] = (leftchar << 4) | (v >> 2)
-			binPos++
+			quad_pos = 3
+			buf[bin_data] = (leftchar << 4) | (v >> 2)
+			bin_data++
 			leftchar = v & 0x03
 		case 3:
-			quadPos = 0
-			out.data[binPos] = (leftchar << 6) | v
-			binPos++
+			quad_pos = 0
+			buf[bin_data] = (leftchar << 6) | v
+			bin_data++
 			leftchar = 0
+			ascii = ascii[1:]
+			goto fastpath
 		}
-	next:
-		asciiPos++
-		asciiLen--
 	}
 
-	if !failed && quadPos == 1 {
-		if state := get_binascii_state(ts, module); state != nil {
+	if quad_pos == 1 {
+		/* There is exactly one extra valid, non-padding, base64 character.
+		** This is an invalid length, as there is no possible input that
+		** could encoded into such a base64 string.
+		 */
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_Format(ts, asType(state.Error),
 				"Invalid base64-encoded string: "+
 					"number of data characters (%zd) cannot be 1 more "+
 					"than a multiple of 4",
-				(binPos-out.pos)/3*4+1)
+				(bin_data-bin_data_start)/3*4+1)
 		}
-		failed = true
+		goto error_end
 	}
 
-	if !failed && padded != 0 && quadPos != 0 && quadPos+pads < 4 {
-		if state := get_binascii_state(ts, module); state != nil {
+	if padded != 0 && quad_pos != 0 && quad_pos+pads < 4 {
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_SetString(ts, asType(state.Error), "Incorrect padding")
 		}
-		failed = true
+		goto error_end
 	}
 
-	if !failed && canonical != 0 && leftchar != 0 {
-		if state := get_binascii_state(ts, module); state != nil {
+	/* https://datatracker.ietf.org/doc/html/rfc4648.html#section-3.5
+	 * Decoders MAY reject non-zero padding bits. */
+	if canonical != 0 && leftchar != 0 {
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_SetString(ts, asType(state.Error), "Non-zero padding bits")
 		}
-		failed = true
+		goto error_end
 	}
 
-	if failed {
-		out.discard()
-		return NULL
-	}
-	out.pos = binPos
+	out.pos = bin_data
 	return out.finish(ts)
+
+error_end:
+	out.discard()
+	return NULL
 }
 
 // binascii_b2a_base64_impl base64-codes a line of data.
 func binascii_b2a_base64_impl(ts *ThreadState, module Value, data *Py_buffer, padded int,
 	wrapcol uint, newline int, alphabet *Py_buffer) Value {
-	tableB2a := table_b2a_base64
+	table_b2a := &table_b2a_base64_bytes
+	bin_data := data.Buf[:data.Len]
+	bin_len := len(bin_data)
+
 	if alphabet.Len != 0 || alphabet.Buf != nil {
 		if alphabet.Len != 64 {
 			PyErr_SetString(ts, PyExc_ValueError, "alphabet must have length 64")
 			return NULL
 		}
-		tableB2a = string(alphabet.Buf[:alphabet.Len])
+		table_b2a = (*[64]byte)(alphabet.Buf[:64])
 	}
-	input := data.Buf[:data.Len]
-	binLen := len(input)
-	outLen64 := (uint64(binLen) + 2) / 3 * 4
-	pads := (3 - binLen%3) % 3 * 4 / 3
+	/* Each group of 3 bytes (rounded up) gets encoded as 4 characters,
+	 * not counting newlines.
+	 * Note that 'b' gets encoded as 'Yg==' (1 in, 4 out).
+	 *
+	 * Use unsigned integer arithmetic to avoid signed integer overflow.
+	 */
+	out_len := (uint64(bin_len) + 2) / 3 * 4
+	pads := (3 - bin_len%3) % 3 * 4 / 3
 	if padded == 0 {
-		outLen64 -= uint64(pads)
+		out_len -= uint64(pads)
 		pads = 0
 	}
-	if wrapcol != 0 && outLen64 != 0 {
+	if wrapcol != 0 && out_len != 0 {
+		/* Each line should encode a whole number of bytes. */
 		if wrapcol < 4 {
 			wrapcol = 4
 		} else {
 			wrapcol = wrapcol / 4 * 4
 		}
-		outLen64 += (outLen64 - 1) / uint64(wrapcol)
+		out_len += (out_len - 1) / uint64(wrapcol)
 	}
 	if newline != 0 {
-		outLen64++
+		out_len++
 	}
-	if outLen64 > uint64(maxSsize) {
-		if state := get_binascii_state(ts, module); state != nil {
-			PyErr_SetString(ts, asType(state.Error), "Too much data for base64")
+	if out_len > uint64(maxSsize) {
+		state := get_binascii_state(ts, module)
+		if state == nil {
+			return NULL
 		}
+		PyErr_SetString(ts, asType(state.Error), "Too much data for base64")
 		return NULL
 	}
-	out, ok := newBinasciiWriter(ts, int(outLen64))
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, int(out_len)) {
 		return NULL
 	}
-	pos := out.pos
+	buf := out.data()
+	ascii_data := out.pos
 
-	for len(input) >= 3 {
-		combined := uint32(input[0])<<16 | uint32(input[1])<<8 | uint32(input[2])
-		out.data[pos] = tableB2a[(combined>>18)&0x3f]
-		out.data[pos+1] = tableB2a[(combined>>12)&0x3f]
-		out.data[pos+2] = tableB2a[(combined>>6)&0x3f]
-		out.data[pos+3] = tableB2a[combined&0x3f]
-		input = input[3:]
-		pos += 4
-	}
-	if len(input) == 1 {
-		val := uint32(input[0])
-		out.data[pos] = tableB2a[(val>>2)&0x3f]
-		out.data[pos+1] = tableB2a[(val<<4)&0x3f]
-		pos += 2
-	} else if len(input) == 2 {
-		val := uint32(input[0])<<8 | uint32(input[1])
-		out.data[pos] = tableB2a[(val>>10)&0x3f]
-		out.data[pos+1] = tableB2a[(val>>4)&0x3f]
-		out.data[pos+2] = tableB2a[(val<<2)&0x3f]
-		pos += 3
+	/* Use the optimized fast path for complete 3-byte groups */
+	fast_bytes := base64_encode_fast(bin_data, buf[ascii_data:], table_b2a)
+	bin_data = bin_data[fast_bytes:]
+	ascii_data += (fast_bytes / 3) * 4
+	bin_len -= fast_bytes
+
+	/* Handle remaining 0-2 bytes */
+	if bin_len == 1 {
+		/* 1 byte remaining: produces 2 base64 chars + 2 padding */
+		val := uint32(bin_data[0])
+		buf[ascii_data] = table_b2a[(val>>2)&0x3f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val<<4)&0x3f]
+		ascii_data++
+	} else if bin_len == 2 {
+		/* 2 bytes remaining: produces 3 base64 chars + 1 padding */
+		val := uint32(bin_data[0])<<8 | uint32(bin_data[1])
+		buf[ascii_data] = table_b2a[(val>>10)&0x3f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>4)&0x3f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val<<2)&0x3f]
+		ascii_data++
 	}
 	for ; pads != 0; pads-- {
-		out.data[pos] = BASE64_PAD
-		pos++
+		buf[ascii_data] = BASE64_PAD
+		ascii_data++
 	}
+
 	if wrapcol != 0 {
-		pos = wraplines(out.data, pos, wrapcol)
+		start := out.pos
+		ascii_data = start + wraplines(buf[start:], ascii_data-start, wrapcol)
 	}
 	if newline != 0 {
-		out.data[pos] = '\n'
-		pos++
+		buf[ascii_data] = '\n' /* Append a courtesy newline */
+		ascii_data++
 	}
-	out.pos = pos
+
+	out.pos = ascii_data
 	return out.finish(ts)
+}
+
+/*
+ * Fast base32 encoding/decoding helpers.
+ *
+ * Analogous to the helpers for base64.
+ */
+
+// base32_encode_quint encodes 5 bytes into 8 base32 characters.
+func base32_encode_quint(in []byte, out []byte, table *[32]byte) {
+	_ = in[4]
+	_ = out[7]
+	combined := uint64(in[0])<<32 |
+		uint64(in[1])<<24 |
+		uint64(in[2])<<16 |
+		uint64(in[3])<<8 |
+		uint64(in[4])
+	out[0] = table[(combined>>35)&0x1f]
+	out[1] = table[(combined>>30)&0x1f]
+	out[2] = table[(combined>>25)&0x1f]
+	out[3] = table[(combined>>20)&0x1f]
+	out[4] = table[(combined>>15)&0x1f]
+	out[5] = table[(combined>>10)&0x1f]
+	out[6] = table[(combined>>5)&0x1f]
+	out[7] = table[combined&0x1f]
+}
+
+// base32_encode_fast encodes multiple complete 5-byte groups. It returns
+// the number of input bytes processed (always a multiple of 5).
+func base32_encode_fast(in []byte, out []byte, table *[32]byte) int {
+	n_quints := len(in) / 5
+	in_end := n_quints * 5
+
+	in_pos, out_pos := 0, 0
+	for in_pos < in_end {
+		base32_encode_quint(in[in_pos:], out[out_pos:], table)
+		in_pos += 5
+		out_pos += 8
+	}
+
+	return n_quints * 5
+}
+
+// base32_decode_octa decodes 8 base32 characters into 5 bytes. It returns
+// true on success, false if any character is invalid.
+func base32_decode_octa(in []byte, out []byte, table *[256]byte) bool {
+	_ = in[7]
+	_ = out[4]
+	v0 := table[in[0]]
+	v1 := table[in[1]]
+	v2 := table[in[2]]
+	v3 := table[in[3]]
+	v4 := table[in[4]]
+	v5 := table[in[5]]
+	v6 := table[in[6]]
+	v7 := table[in[7]]
+
+	if (v0|v1|v2|v3|v4|v5|v6|v7)&0xe0 != 0 {
+		return false
+	}
+
+	out[0] = (v0 << 3) | (v1 >> 2)
+	out[1] = (v1 << 6) | (v2 << 1) | (v3 >> 4)
+	out[2] = (v3 << 4) | (v4 >> 1)
+	out[3] = (v4 << 7) | (v5 << 2) | (v6 >> 3)
+	out[4] = (v6 << 5) | v7
+	return true
+}
+
+// base32_decode_fast decodes multiple complete 8-character groups (no
+// padding allowed). It returns the number of input characters processed.
+// It stops at the first invalid character, padding, or incomplete group.
+func base32_decode_fast(in []byte, out []byte, table *[256]byte) int {
+	n_quints := len(in) / 8
+	var i int
+
+	for i = 0; i < n_quints; i++ {
+		if !base32_decode_octa(in[i*8:], out[i*5:], table) {
+			break
+		}
+	}
+
+	return i * 8
 }
 
 // binascii_a2b_base32_impl decodes a line of base32 data.
 func binascii_a2b_base32_impl(ts *ThreadState, module Value, data *Py_buffer, padded int,
 	alphabet Value, ignorechars *Py_buffer, canonical int) Value {
-	ascii := data.Buf[:data.Len]
-	asciiLen := len(ascii)
-	asciiPos := 0
-	tableA2B := table_a2b_base32[:]
+	ascii := data.Buf[:data.Len] // C's ascii_data and ascii_len
+	var state *binascii_state
+	table_a2b := &table_a2b_base32
+	var out binasciiWriter
+	var bin_data int // C's pointer into the buffer, as a position
+	var bin_data_start int
+	var leftchar byte
+	var octa_pos int
+	var pads int
+	var this_ch, v byte
+
 	if !alphabet.IsNULL() {
-		tableObj := get_reverse_table(ts, module, alphabet, 32, BASE32_PAD)
-		if tableObj.IsNULL() {
+		table_obj := get_reverse_table(ts, module, alphabet, 32, BASE32_PAD)
+		if table_obj.IsNULL() {
 			return NULL
 		}
-		tableA2B = []byte(PyBytes_AS_STRING(tableObj))
+		// get_reverse_table makes the table 256 bytes, or fails.
+		table_a2b = (*[256]byte)(bytesData(table_obj))
 	}
+
 	if ignorechars.Len == 0 {
 		ignorechars = nil
 	}
 	var ignorecache ignorecache_t
 
-	out, ok := newBinasciiWriter(ts, (asciiLen+7)/8*5)
-	if !ok {
+	/* Allocate output buffer. */
+	bin_len := (len(ascii) + 7) / 8 * 5
+	if !out.init(ts, bin_len) {
 		return NULL
 	}
-	binPos := out.pos
-	var leftchar byte
-	octaPos := 0
-	pads := 0
-	var v byte
-	failed := false
-	for asciiLen != 0 {
-		thisCh := ascii[asciiPos]
+	buf := out.data()
+	bin_data = out.pos
+	bin_data_start = out.pos
 
-		if padded != 0 && thisCh == BASE32_PAD {
+fastpath:
+	/*
+	 * Fast path: use optimized decoder for complete octas (groups of 8 bytes).
+	 * The fast path stops at padding, invalid chars, or incomplete octas.
+	 */
+	if len(ascii) >= 8 {
+		fast_chars := base32_decode_fast(ascii, buf[bin_data:], table_a2b)
+		if fast_chars > 0 {
+			ascii = ascii[fast_chars:]
+			bin_data += fast_chars / 8 * 5
+		}
+	}
+
+	/* Slow path: handle remaining input (padding, invalid chars, incomplete octas). */
+	leftchar = 0
+	octa_pos = 0
+	pads = 0
+	for ; len(ascii) != 0; ascii = ascii[1:] {
+		this_ch = ascii[0]
+
+		/* Check for pad sequences. They may only occur at certain positions. */
+		if padded != 0 && this_ch == BASE32_PAD {
 			pads++
-			if (octaPos == 2 || octaPos == 4 || octaPos == 5 || octaPos == 7) && octaPos+pads <= 8 {
-				goto next32
+
+			if (octa_pos == 2 || octa_pos == 4 || octa_pos == 5 || octa_pos == 7) &&
+				octa_pos+pads <= 8 {
+				continue
 			}
+			// See RFC 4648, section 3.3: "specifications MAY ignore the
+			// pad character, "=", treating it as non-alphabet data, if
+			// it is present before the end of the encoded data" and
+			// "the excess pad characters MAY also be ignored."
 			if ignorechar(BASE32_PAD, ignorechars, &ignorecache) {
-				goto next32
+				continue
 			}
-			if octaPos == 1 || octaPos == 3 || octaPos == 6 {
+			if octa_pos == 1 || octa_pos == 3 || octa_pos == 6 {
+				/* Set an error below. */
 				break
 			}
-			if state := get_binascii_state(ts, module); state != nil {
+			state = get_binascii_state(ts, module)
+			if state != nil {
 				msg := "Excess padding not allowed"
-				if octaPos == 0 && binPos == out.pos {
+				if octa_pos == 0 && bin_data == bin_data_start {
 					msg = "Leading padding not allowed"
 				}
 				PyErr_SetString(ts, asType(state.Error), msg)
 			}
-			failed = true
-			break
+			goto error
 		}
 
-		v = tableA2B[thisCh]
+		v = table_a2b[this_ch]
 		if v >= 32 {
-			if !ignorechar(thisCh, ignorechars, &ignorecache) {
-				if state := get_binascii_state(ts, module); state != nil {
+			// See RFC 4648, section 3.3.
+			if !ignorechar(this_ch, ignorechars, &ignorecache) {
+				state = get_binascii_state(ts, module)
+				if state != nil {
 					msg := "Only base32 data is allowed"
-					if thisCh == BASE32_PAD {
+					if this_ch == BASE32_PAD {
 						msg = "Padding not allowed"
 					}
 					PyErr_SetString(ts, asType(state.Error), msg)
 				}
-				failed = true
-				break
+				goto error
 			}
-			goto next32
+			continue
 		}
 
+		// Characters that are not '=', in the middle of the padding, are
+		// not allowed (except when they are). See RFC 4648, section 3.3.
 		if pads != 0 && !ignorechar(BASE32_PAD, ignorechars, &ignorecache) {
-			if state := get_binascii_state(ts, module); state != nil {
+			state = get_binascii_state(ts, module)
+			if state != nil {
 				msg := "Discontinuous padding not allowed"
-				if octaPos+pads == 8 {
+				if octa_pos+pads == 8 {
 					msg = "Excess data after padding"
 				}
 				PyErr_SetString(ts, asType(state.Error), msg)
 			}
-			failed = true
-			break
+			goto error
 		}
 
-		switch octaPos {
+		switch octa_pos {
 		case 0:
-			octaPos = 1
+			octa_pos = 1
 			leftchar = v
 		case 1:
-			octaPos = 2
-			out.data[binPos] = (leftchar << 3) | (v >> 2)
-			binPos++
+			octa_pos = 2
+			buf[bin_data] = (leftchar << 3) | (v >> 2)
+			bin_data++
 			leftchar = v & 0x03
 		case 2:
-			octaPos = 3
+			octa_pos = 3
 			leftchar = (leftchar << 5) | v
 		case 3:
-			octaPos = 4
-			out.data[binPos] = (leftchar << 1) | (v >> 4)
-			binPos++
+			octa_pos = 4
+			buf[bin_data] = (leftchar << 1) | (v >> 4)
+			bin_data++
 			leftchar = v & 0x0f
 		case 4:
-			octaPos = 5
-			out.data[binPos] = (leftchar << 4) | (v >> 1)
-			binPos++
+			octa_pos = 5
+			buf[bin_data] = (leftchar << 4) | (v >> 1)
+			bin_data++
 			leftchar = v & 0x01
 		case 5:
-			octaPos = 6
+			octa_pos = 6
 			leftchar = (leftchar << 5) | v
 		case 6:
-			octaPos = 7
-			out.data[binPos] = (leftchar << 2) | (v >> 3)
-			binPos++
+			octa_pos = 7
+			buf[bin_data] = (leftchar << 2) | (v >> 3)
+			bin_data++
 			leftchar = v & 0x07
 		case 7:
-			octaPos = 0
-			out.data[binPos] = (leftchar << 5) | v
-			binPos++
+			octa_pos = 0
+			buf[bin_data] = (leftchar << 5) | v
+			bin_data++
 			leftchar = 0
-			// C returns to its fast path here; falling through it
-			// initializes the state of the next octet, pads included.
-			pads = 0
+			ascii = ascii[1:]
+			goto fastpath
 		}
-	next32:
-		asciiPos++
-		asciiLen--
 	}
 
-	if !failed && (octaPos == 1 || octaPos == 3 || octaPos == 6) {
-		if state := get_binascii_state(ts, module); state != nil {
+	if octa_pos == 1 || octa_pos == 3 || octa_pos == 6 {
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_Format(ts, asType(state.Error),
 				"Invalid base32-encoded string: "+
 					"number of data characters (%zd) "+
 					"cannot be 1, 3, or 6 more than a multiple of 8",
-				(binPos-out.pos)/5*8+octaPos)
+				(bin_data-bin_data_start)/5*8+octa_pos)
 		}
-		failed = true
+		goto error
 	}
-	if !failed && padded != 0 && octaPos != 0 && octaPos+pads < 8 {
-		if state := get_binascii_state(ts, module); state != nil {
+
+	if padded != 0 && octa_pos != 0 && octa_pos+pads < 8 {
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_SetString(ts, asType(state.Error), "Incorrect padding")
 		}
-		failed = true
+		goto error
 	}
-	if !failed && canonical != 0 && leftchar != 0 {
-		if state := get_binascii_state(ts, module); state != nil {
+
+	/* https://datatracker.ietf.org/doc/html/rfc4648.html#section-3.5
+	 * Decoders MAY reject non-zero padding bits. */
+	if canonical != 0 && leftchar != 0 {
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_SetString(ts, asType(state.Error), "Non-zero padding bits")
 		}
-		failed = true
+		goto error
 	}
-	if failed {
-		out.discard()
-		return NULL
-	}
-	out.pos = binPos
+
+	out.pos = bin_data
 	return out.finish(ts)
+
+error:
+	out.discard()
+	return NULL
 }
 
 // binascii_b2a_base32_impl base32-codes a line of data.
 func binascii_b2a_base32_impl(ts *ThreadState, module Value, data *Py_buffer, padded int,
 	wrapcol uint, alphabet *Py_buffer) Value {
-	tableB2a := table_b2a_base32
+	table_b2a := &table_b2a_base32_bytes
+	bin_data := data.Buf[:data.Len]
+	bin_len := len(bin_data)
+	var state *binascii_state
+
 	if alphabet.Len != 0 || alphabet.Buf != nil {
 		if alphabet.Len != 32 {
 			PyErr_SetString(ts, PyExc_ValueError, "alphabet must have length 32")
 			return NULL
 		}
-		tableB2a = string(alphabet.Buf[:alphabet.Len])
+		table_b2a = (*[32]byte)(alphabet.Buf[:32])
 	}
-	input := data.Buf[:data.Len]
-	binLen := len(input)
-	asciiLen64 := (uint64(binLen) + 4) / 5 * 8
-	pads := (5 - binLen%5) % 5 * 8 / 5
+
+	/*
+	 * Each group of 5 bytes (rounded up) gets encoded as 8 characters.
+	 * Use unsigned integer arithmetic to avoid signed integer overflow.
+	 */
+	ascii_len := (uint64(bin_len) + 4) / 5 * 8
+	pads := (5 - bin_len%5) % 5 * 8 / 5
 	if padded == 0 {
-		asciiLen64 -= uint64(pads)
+		ascii_len -= uint64(pads)
 		pads = 0
 	}
-	if wrapcol != 0 && asciiLen64 != 0 {
+	if wrapcol != 0 && ascii_len != 0 {
+		/* Each line should encode a whole number of bytes. */
 		if wrapcol < 8 {
 			wrapcol = 8
 		} else {
 			wrapcol = wrapcol / 8 * 8
 		}
-		asciiLen64 += (asciiLen64 - 1) / uint64(wrapcol)
+		ascii_len += (ascii_len - 1) / uint64(wrapcol)
 	}
-	if asciiLen64 > uint64(maxSsize) {
-		if state := get_binascii_state(ts, module); state != nil {
+	if ascii_len > uint64(maxSsize) {
+		state = get_binascii_state(ts, module)
+		if state != nil {
 			PyErr_SetString(ts, asType(state.Error), "Too much data for base32")
 		}
 		return NULL
 	}
-	out, ok := newBinasciiWriter(ts, int(asciiLen64))
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, int(ascii_len)) {
 		return NULL
 	}
-	pos := out.pos
+	buf := out.data()
+	ascii_data := out.pos
 
-	for len(input) >= 5 {
-		combined := uint64(input[0])<<32 | uint64(input[1])<<24 | uint64(input[2])<<16 | uint64(input[3])<<8 | uint64(input[4])
-		for i := 0; i < 8; i++ {
-			out.data[pos+i] = tableB2a[(combined>>uint(35-5*i))&0x1f]
-		}
-		input = input[5:]
-		pos += 8
-	}
-	if len(input) == 1 {
-		val := uint32(input[0])
-		out.data[pos] = tableB2a[(val>>3)&0x1f]
-		out.data[pos+1] = tableB2a[(val<<2)&0x1f]
-		pos += 2
-	} else if len(input) == 2 {
-		val := uint32(input[0])<<8 | uint32(input[1])
-		out.data[pos] = tableB2a[(val>>11)&0x1f]
-		out.data[pos+1] = tableB2a[(val>>6)&0x1f]
-		out.data[pos+2] = tableB2a[(val>>1)&0x1f]
-		out.data[pos+3] = tableB2a[(val<<4)&0x1f]
-		pos += 4
-	} else if len(input) == 3 {
-		val := uint32(input[0])<<16 | uint32(input[1])<<8 | uint32(input[2])
-		out.data[pos] = tableB2a[(val>>19)&0x1f]
-		out.data[pos+1] = tableB2a[(val>>14)&0x1f]
-		out.data[pos+2] = tableB2a[(val>>9)&0x1f]
-		out.data[pos+3] = tableB2a[(val>>4)&0x1f]
-		out.data[pos+4] = tableB2a[(val<<1)&0x1f]
-		pos += 5
-	} else if len(input) == 4 {
-		val := uint32(input[0])<<24 | uint32(input[1])<<16 | uint32(input[2])<<8 | uint32(input[3])
-		out.data[pos] = tableB2a[(val>>27)&0x1f]
-		out.data[pos+1] = tableB2a[(val>>22)&0x1f]
-		out.data[pos+2] = tableB2a[(val>>17)&0x1f]
-		out.data[pos+3] = tableB2a[(val>>12)&0x1f]
-		out.data[pos+4] = tableB2a[(val>>7)&0x1f]
-		out.data[pos+5] = tableB2a[(val>>2)&0x1f]
-		out.data[pos+6] = tableB2a[(val<<3)&0x1f]
-		pos += 7
+	/* Use the optimized fast path for complete 5-byte groups. */
+	fast_bytes := base32_encode_fast(bin_data, buf[ascii_data:], table_b2a)
+	bin_data = bin_data[fast_bytes:]
+	ascii_data += (fast_bytes / 5) * 8
+	bin_len -= fast_bytes
+
+	/* Handle the remaining 0-4 bytes. */
+	if bin_len == 1 {
+		/* 1 byte remaining: produces 2 encoded + 6 padding chars. */
+		val := uint32(bin_data[0])
+		buf[ascii_data] = table_b2a[(val>>3)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val<<2)&0x1f]
+		ascii_data++
+	} else if bin_len == 2 {
+		/* 2 bytes remaining: produces 4 encoded + 4 padding chars. */
+		val := uint32(bin_data[0])<<8 | uint32(bin_data[1])
+		buf[ascii_data] = table_b2a[(val>>11)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>6)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>1)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val<<4)&0x1f]
+		ascii_data++
+	} else if bin_len == 3 {
+		/* 3 bytes remaining: produces 5 encoded + 3 padding chars. */
+		val := uint32(bin_data[0])<<16 |
+			uint32(bin_data[1])<<8 |
+			uint32(bin_data[2])
+		buf[ascii_data] = table_b2a[(val>>19)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>14)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>9)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>4)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val<<1)&0x1f]
+		ascii_data++
+	} else if bin_len == 4 {
+		/* 4 bytes remaining: produces 7 encoded + 1 padding chars. */
+		val := uint32(bin_data[0])<<24 |
+			uint32(bin_data[1])<<16 |
+			uint32(bin_data[2])<<8 |
+			uint32(bin_data[3])
+		buf[ascii_data] = table_b2a[(val>>27)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>22)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>17)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>12)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>7)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val>>2)&0x1f]
+		ascii_data++
+		buf[ascii_data] = table_b2a[(val<<3)&0x1f]
+		ascii_data++
 	}
 	for ; pads != 0; pads-- {
-		out.data[pos] = BASE32_PAD
-		pos++
+		buf[ascii_data] = BASE32_PAD
+		ascii_data++
 	}
-	if wrapcol != 0 {
-		pos = wraplines(out.data, pos, wrapcol)
+
+	if wrapcol != 0 && ascii_len != 0 {
+		start := out.pos
+		ascii_data = start + wraplines(buf[start:], ascii_data-start, wrapcol)
 	}
-	out.pos = pos
+
+	out.pos = ascii_data
 	return out.finish(ts)
 }
 
@@ -669,10 +962,11 @@ func binascii_a2b_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 		return NULL
 	}
 	binLen64 += uint64(countYZ) * 4
-	out, ok := newBinasciiWriter(ts, int(binLen64))
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, int(binLen64)) {
 		return NULL
 	}
+	buf := out.data()
 	binPos := out.pos
 
 	var leftchar uint32
@@ -741,7 +1035,7 @@ func binascii_a2b_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 			break
 		}
 		for i := 0; i < chunkLen; i++ {
-			out.data[binPos] = byte(leftchar >> (24 - 8*i))
+			buf[binPos] = byte(leftchar >> (24 - 8*i))
 			binPos++
 		}
 
@@ -807,29 +1101,30 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 		}
 		return NULL
 	}
-	out, ok := newBinasciiWriter(ts, int(outLen64))
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, int(outLen64)) {
 		return NULL
 	}
+	buf := out.data()
 	pos := out.pos
 
 	if adobe != 0 {
-		out.data[pos] = BASE85_A85_PREFIX
-		out.data[pos+1] = BASE85_A85_AFFIX
+		buf[pos] = BASE85_A85_PREFIX
+		buf[pos+1] = BASE85_A85_AFFIX
 		pos += 2
 	}
 
 	for len(input) >= 4 {
 		leftchar := uint32(input[0])<<24 | uint32(input[1])<<16 | uint32(input[2])<<8 | uint32(input[3])
 		if leftchar == BASE85_A85_Z {
-			out.data[pos] = 'z'
+			buf[pos] = 'z'
 			pos++
 		} else if foldspaces != 0 && leftchar == BASE85_A85_Y {
-			out.data[pos] = 'y'
+			buf[pos] = 'y'
 			pos++
 		} else {
 			for i := 4; i >= 0; i-- {
-				out.data[pos+i] = table_b2a_base85_a85[leftchar%85]
+				buf[pos+i] = table_b2a_base85_a85[leftchar%85]
 				leftchar /= 85
 			}
 			pos += 5
@@ -846,7 +1141,7 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 			}
 		}
 		if pad != 0 && leftchar == BASE85_A85_Z {
-			out.data[pos] = 'z'
+			buf[pos] = 'z'
 			pos++
 		} else {
 			groupLen := len(input) + 1
@@ -855,7 +1150,7 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 			}
 			for i := 4; i >= 0; i-- {
 				if i < groupLen {
-					out.data[pos+i] = table_b2a_base85_a85[leftchar%85]
+					buf[pos+i] = table_b2a_base85_a85[leftchar%85]
 				}
 				leftchar /= 85
 			}
@@ -864,15 +1159,15 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 	}
 
 	if adobe != 0 {
-		out.data[pos] = BASE85_A85_AFFIX
-		out.data[pos+1] = BASE85_A85_SUFFIX
+		buf[pos] = BASE85_A85_AFFIX
+		buf[pos+1] = BASE85_A85_SUFFIX
 		pos += 2
 	}
 	if wrapcol != 0 && outLen64 != 0 {
-		pos = wraplines(out.data, pos, wrapcol)
-		if adobe != 0 && out.data[pos-2] == '\n' {
-			out.data[pos-3] = '\n'
-			out.data[pos-2] = BASE85_A85_AFFIX
+		pos = wraplines(buf, pos, wrapcol)
+		if adobe != 0 && buf[pos-2] == '\n' {
+			buf[pos-3] = '\n'
+			buf[pos-2] = BASE85_A85_AFFIX
 		}
 	}
 	out.pos = pos
@@ -898,10 +1193,11 @@ func binascii_a2b_base85_impl(ts *ThreadState, module Value, data *Py_buffer,
 	}
 	var ignorecache ignorecache_t
 
-	out, ok := newBinasciiWriter(ts, (asciiLen+4)/5*4)
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, (asciiLen+4)/5*4) {
 		return NULL
 	}
+	buf := out.data()
 	binPos := out.pos
 	var leftchar uint32
 	groupPos := 0
@@ -953,7 +1249,7 @@ func binascii_a2b_base85_impl(ts *ThreadState, module Value, data *Py_buffer,
 			break
 		}
 		for i := 0; i < chunkLen; i++ {
-			out.data[binPos] = byte(leftchar >> (24 - 8*i))
+			buf[binPos] = byte(leftchar >> (24 - 8*i))
 			binPos++
 		}
 
@@ -1014,16 +1310,17 @@ func binascii_b2a_base85_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 		}
 		return NULL
 	}
-	out, ok := newBinasciiWriter(ts, int(outLen64))
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, int(outLen64)) {
 		return NULL
 	}
+	buf := out.data()
 	pos := out.pos
 
 	for len(input) >= 4 {
 		leftchar := uint32(input[0])<<24 | uint32(input[1])<<16 | uint32(input[2])<<8 | uint32(input[3])
 		for i := 4; i >= 0; i-- {
-			out.data[pos+i] = tableB2a[leftchar%85]
+			buf[pos+i] = tableB2a[leftchar%85]
 			leftchar /= 85
 		}
 		pos += 5
@@ -1043,14 +1340,14 @@ func binascii_b2a_base85_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 		}
 		for i := 4; i >= 0; i-- {
 			if i < groupLen {
-				out.data[pos+i] = tableB2a[leftchar%85]
+				buf[pos+i] = tableB2a[leftchar%85]
 			}
 			leftchar /= 85
 		}
 		pos += groupLen
 	}
 	if wrapcol != 0 && outLen64 != 0 {
-		pos = wraplines(out.data, pos, wrapcol)
+		pos = wraplines(buf, pos, wrapcol)
 	}
 	out.pos = pos
 	return out.finish(ts)
@@ -1064,10 +1361,11 @@ func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ign
 		ignorechars = nil
 	}
 	var ignorecache ignorecache_t
-	out, ok := newBinasciiWriter(ts, len(ascii)/2)
-	if !ok {
+	var out binasciiWriter
+	if !out.init(ts, len(ascii)/2) {
 		return NULL
 	}
+	buf := out.data()
 	binPos := out.pos
 	pairPos := 0
 	var leftchar byte
@@ -1089,7 +1387,7 @@ func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ign
 			leftchar = thisDigit
 		} else {
 			pairPos = 0
-			out.data[binPos] = (leftchar << 4) | thisDigit
+			buf[binPos] = (leftchar << 4) | thisDigit
 			binPos++
 		}
 	}

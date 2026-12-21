@@ -29,8 +29,9 @@
 //     the bytes object is a copy of the bytes written
 //     (PyBytes_FromStringAndSize).
 //   - table_a2b_base64 is a table of int8, so that it reads as C's, whose
-//     -1 entries C stores as the unsigned char 255; the code converts an
-//     entry to a byte, as C reads it.
+//     -1 entries C stores as the unsigned char 255. The decoder of
+//     a2b_base64 reads table_a2b_base64_bytes, the same table as bytes that
+//     is made once when the package is initialized.
 //   - Py_BEGIN_ALLOW_THREADS and Py_END_ALLOW_THREADS are PyEval_SaveThread
 //     and PyEval_RestoreThread (ceval_gil.go).
 //   - The code of Modules/clinic/binascii.c.h, which binascii.c includes
@@ -132,12 +133,28 @@ var table_a2b_base64 = [256]int8{
 	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 }
 
+// table_a2b_base64_bytes is table_a2b_base64 as bytes, made once when the
+// package is initialized: the decoder of a2b_base64 reads it, as C reads
+// its table, without a copy on each call.
+var table_a2b_base64_bytes = makeTableA2bBase64Bytes()
+
+func makeTableA2bBase64Bytes() (t [256]byte) {
+	for i, v := range table_a2b_base64 {
+		t[i] = byte(v)
+	}
+	return t
+}
+
 const BASE64_PAD = '='
 
 /* Max binary chunk size; limited only by available memory */
 const BASE64_MAXBIN = ((maxSsize - 3) / 2)
 
 const table_b2a_base64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// table_b2a_base64_bytes is table_b2a_base64 as the array that the encoder
+// indexes with a masked 6-bit value, without a bounds check.
+var table_b2a_base64_bytes = [64]byte([]byte(table_b2a_base64))
 
 // crctab_hqx is the table of CRC-CCITT.
 var crctab_hqx = [256]uint16{
