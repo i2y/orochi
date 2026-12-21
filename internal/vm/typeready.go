@@ -315,8 +315,13 @@ func inherit_slots(ts *ThreadState, t, base *TypeObject) int {
 
 const COLLECTION_FLAGS = Py_TPFLAGS_SEQUENCE | Py_TPFLAGS_MAPPING
 
+// tp_name_is_null reports whether C's t->tp_name would be NULL. orochi: a Go
+// string has no NULL, and type(”, (), {}) makes a type whose name is empty;
+// such a heap type has its ht_name.
+func tp_name_is_null(t *TypeObject) bool { return t.TpName == "" && t.HtName == nil }
+
 func type_ready_pre_checks(ts *ThreadState, t *TypeObject) int {
-	if t.TpName == "" {
+	if tp_name_is_null(t) {
 		PyErr_Format(ts, PyExc_SystemError, "Type does not define the tp_name field.")
 		return -1
 	}

@@ -587,7 +587,10 @@ func type_set_name(ts *ThreadState, tp, value Value, closure any) int {
 			t.TpName, Py_TYPE(value).TpName)
 		return -1
 	}
-	tpName := PyUnicode_AsUTF8(asStr(value))
+	tpName, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(value))
+	if !ok {
+		return -1
+	}
 	if strings.IndexByte(tpName, 0) >= 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "type name must not contain null characters")
 		return -1
@@ -1236,7 +1239,7 @@ func type___subclasscheck__(ts *ThreadState, self, subclass Value) Value {
 // type_repr is repr(type).
 func type_repr(ts *ThreadState, self Value) Value {
 	t := asType(self)
-	if t.TpName == "" {
+	if tp_name_is_null(t) {
 		// type_repr() called before the type is fully initialized by
 		// PyType_Ready().
 		return PyUnicode_FromFormat(ts, "<class at %p>", self)
@@ -2213,7 +2216,10 @@ func type_new_alloc(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
 }
 
 func type_new_set_name(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
-	t.TpName = PyUnicode_AsUTF8(ctx.name)
+	var ok bool
+	if t.TpName, ok = PyUnicode_AsUTF8AndCheck(ts, ctx.name); !ok {
+		return -1
+	}
 	if strings.IndexByte(t.TpName, 0) >= 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "type name must not contain null characters")
 		return -1
@@ -2278,7 +2284,10 @@ func type_new_set_doc(ts *ThreadState, t *TypeObject, dict *DictObject) int {
 		// ignore non-string __doc__
 		return 0
 	}
-	docStr := PyUnicode_AsUTF8(asStr(doc))
+	docStr, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(doc))
+	if !ok {
+		return -1
+	}
 	// Silently truncate the docstring if it contains a null byte
 	if i := strings.IndexByte(docStr, 0); i >= 0 {
 		docStr = docStr[:i]
@@ -3253,6 +3262,13 @@ func object_richcompare(ts *ThreadState, self, other Value, op int) Value {
 		return res
 	}
 	return Py_NotImplemented
+}
+
+// _Py_BaseObject_RichCompare is object_richcompare as the tp_richcompare of
+// a type whose comparison is object's: the slot is not the one of object, so
+// the comparison methods get their wrappers in the type's dict.
+func _Py_BaseObject_RichCompare(ts *ThreadState, self, other Value, op int) Value {
+	return object_richcompare(ts, self, other, op)
 }
 
 // object_get_class is object.__class__.

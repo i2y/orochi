@@ -769,12 +769,13 @@ var (
 
 func init() {
 	_PyNone_Type = TypeObject{
-		TpName:  "NoneType",
-		TpRepr:  none_repr,
-		TpHash:  none_hash,
-		TpFlags: Py_TPFLAGS_DEFAULT | _Py_TPFLAGS_MATCH_SELF,
-		TpDoc:   "The type of the None singleton.",
-		TpNew:   none_new,
+		TpName:        "NoneType",
+		TpRepr:        none_repr,
+		TpHash:        none_hash,
+		TpFlags:       Py_TPFLAGS_DEFAULT | _Py_TPFLAGS_MATCH_SELF,
+		TpRichcompare: _Py_BaseObject_RichCompare,
+		TpDoc:         "The type of the None singleton.",
+		TpNew:         none_new,
 		PyNumberMethods: PyNumberMethods{
 			NbBool: none_bool,
 		},

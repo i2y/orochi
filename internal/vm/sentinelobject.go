@@ -124,14 +124,6 @@ func sentinel_new_impl(ts *ThreadState, t *TypeObject, name, repr Value) Value {
 	return sentinel_new_with_module(t, name, module, repr)
 }
 
-// sentinel_richcompare is _Py_BaseObject_RichCompare of the C:
-// object_richcompare under an entry point of its own, so that the slots of
-// the type are not the ones of object and the comparison methods get
-// their wrappers in the type's dict.
-func sentinel_richcompare(ts *ThreadState, self, other Value, op int) Value {
-	return object_richcompare(ts, self, other, op)
-}
-
 // sentinel_repr is repr(sentinel): the custom repr, or the name.
 func sentinel_repr(ts *ThreadState, op Value) Value {
 	self := asSentinel(op)
@@ -162,7 +154,7 @@ func init() {
 		TpHash:          PyObject_GenericHash,
 		TpGetattro:      PyObject_GenericGetAttr,
 		TpFlags:         Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
-		TpRichcompare:   sentinel_richcompare,
+		TpRichcompare:   _Py_BaseObject_RichCompare,
 		TpDoc:           sentinel_doc,
 		TpMethods: []PyMethodDef{
 			{MlName: "__copy__", MlMeth: methNoargs(sentinel_copy), MlFlags: METH_NOARGS},
