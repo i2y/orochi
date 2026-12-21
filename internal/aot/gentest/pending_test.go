@@ -196,7 +196,10 @@ collects = 0
 
 def handler(sig, frame):
     global collects
-    if frame.f_code.co_name != 'lens':
+    # A tick sent just before the ticker stops can be handled as late as
+    # the flush of sys.stdout at exit, which checks for signals after each
+    # write (_bufferedwriter_flush_unlocked), with no frame.
+    if frame is None or frame.f_code.co_name != 'lens':
         return
     seen.add(linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip())
     if collects < 20:
