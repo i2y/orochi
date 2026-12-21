@@ -46,9 +46,6 @@ func TestSSLServernameCallbackAlert(t *testing.T) {
 	checkSameAsCPython(t, sslAlertPrelude+`
 for version in V2, V3:
     for result in list(range(0, 130)) + [255, 256, 296, -1, 2**32 + 49, 2**70, True, 'text', 1.5, KeyError('x')]:
-        # OpenSSL reads a fatal close_notify as a warning in TLS 1.2 only.
-        if result is not True and result == 0:
-            continue
         print(version.name, repr(result))
         cc, sc = contexts(version)
         def callback(sock, name, ctx):

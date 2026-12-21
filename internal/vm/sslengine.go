@@ -358,7 +358,18 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 		t.inbio.mu.Lock()
 		pending := sslBIOPendingLocked(t.inbio)
 		if !t.firstChecked && pending != 0 {
-			if pending >= 5 {
+			// The first record of a server can be the alert that ends the
+			// handshake, which is looked at whole.
+			need := 5
+			if t.engine != nil && !t.engine.serverSide && t.inbio.buf[t.inbio.off] == 21 {
+				need = 7
+			}
+			if pending >= need {
+				if err := sslCloseNotifyFatal(t.inbio.buf[t.inbio.off : t.inbio.off+need]); err != nil {
+					t.inbio.mu.Unlock()
+					t.headerErr = err
+					return 0, err
+				}
 				t.firstChecked = true
 				hdr := t.inbio.buf[t.inbio.off : t.inbio.off+5]
 				serverSide := t.engine != nil && t.engine.serverSide
