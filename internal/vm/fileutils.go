@@ -1175,8 +1175,11 @@ func _Py_open_impl(ts *ThreadState, pathname string, flags int, gil_held int) in
 		}
 
 		for {
+			// orochi: open blocks on a FIFO until the other end is open; a
+			// signal interrupts it (intr_call), as EINTR does in C.
+			e := eintr_start_open(ts)
 			_save := PyEval_SaveThread(ts)
-			fd = libc_open(ts, pathname, flags)
+			fd = intr_call(ts, e, intr_again, func() int { return libc_open(ts, pathname, flags) })
 			PyEval_RestoreThread(_save)
 			if !(fd < 0 && ts.errno == EINTR) {
 				break
@@ -1402,10 +1405,14 @@ func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
 
 // write_intr is libc_write for a write that e interrupts: it waits until
 // fd is writable first (fd_wait_intr), and fails with EINTR when a signal
-// interrupts the wait. A write that the kernel has begun is not
-// interrupted: one larger than the room of a pipe or a socket blocks there
-// until it is done.
+// interrupts the wait. A write of more than PIPE_BUF bytes may block in the
+// kernel though fd is writable, when the pipe or the socket has less room:
+// the signal interrupts the write itself then (intr_call), which returns
+// the count of the bytes written when it wrote some.
 func write_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
+	if len(buf) > PIPE_BUF {
+		return intr_call(ts, e, intr_partial, func() int { return libc_write(ts, fd, buf) })
+	}
 	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
 		return -1
 	}

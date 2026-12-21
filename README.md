@@ -623,18 +623,14 @@ available.
   `epoll` and `kqueue` (so `selectors` and `asyncio`'s loop) and the sockets
   with a timeout. It interrupts the reads and writes of files, pipes and
   blocking sockets (`os.read`, `os.write`, `input()`, `recv`, `send`,
-  `accept`) and `os.waitpid` too, unless `signal.siginterrupt(sig, False)`
-  gave its action `SA_RESTART`, as in C. The differences:
+  `accept`, `connect`), the open of a FIFO, `fcntl.flock`, `fcntl.lockf` and
+  `os.waitpid` too, unless `signal.siginterrupt(sig, False)` gave its action
+  `SA_RESTART`, as in C. The differences:
   - Only the main thread is interrupted, as signals reach it in CPython.
   - A goroutine of orochi passes each signal on to its handler, where the C
     handler of CPython marks it at once, so the Python handler runs a little
     later. On a busy machine, a signal that came just before
     `signal.signal()` replaced the handler can run the new handler.
-  - A write that the kernel has begun (larger than the room of a pipe) is not
-    interrupted; on macOS, neither is a send of a datagram, or with ancillary
-    data or flags such as `MSG_OOB`, larger than the room of the socket, once
-    it is in the kernel.
-  - `connect` is not interrupted: the handler runs when it returns.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
     restarted (on macOS, CPython's lock wait ends either way).

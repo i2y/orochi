@@ -448,6 +448,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 				var nfd int
 				var e error
 				sb := ts.interp.sandbox
+				intr := eintr_start_open(ts)
 				_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 				if sb != nil {
 					// orochi: a Read entry, or a Write entry for the modes
@@ -460,7 +461,15 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 						defer sb.fds.done(nfd)
 					}
 				} else {
-					nfd, e = unix.Open(name, flags, 0666)
+					// orochi: a signal interrupts the open of a FIFO
+					// (intr_call), as EINTR does in C.
+					intr_call(ts, intr, intr_again, func() int {
+						if nfd, e = unix.Open(name, flags, 0666); e != nil {
+							ts.errno = posix_errno(e)
+							return -1
+						}
+						return nfd
+					})
 				}
 				if e != nil {
 					nfd = -1

@@ -37,3 +37,10 @@ TEXT signal_memcpy_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	signal_libc_memcpy(SB)
 GLOBL	·signal_memcpy_trampoline_addr(SB), RODATA, $8
 DATA	·signal_memcpy_trampoline_addr(SB)/8, $signal_memcpy_trampoline<>(SB)
+
+// The handler of intr_signal (signalmodule_eintr.go), which does nothing:
+// the signal ends the system call of its thread.
+TEXT signal_intr_handler<>(SB),NOSPLIT|NOFRAME,$0-0
+	RET
+GLOBL	·signal_intr_handler_addr(SB), RODATA, $8
+DATA	·signal_intr_handler_addr(SB)/8, $signal_intr_handler<>(SB)

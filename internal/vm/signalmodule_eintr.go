@@ -52,7 +52,10 @@
 //     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
 //     input()). It does not wait for a descriptor that is ready or in
 //     non-blocking mode, nor for a regular file of FileIO, which is always
-//     ready. The calls of the blocking sockets wait so too
+//     ready. A write of more than PIPE_BUF bytes may block once it has
+//     begun, so it is made as intr_call makes a call: the trip interrupts
+//     the kernel's call itself, with a signal sent to its thread. The
+//     calls of the blocking sockets wait too
 //     (socketmodule_eintr.go), and the sockets with a timeout poll with
 //     poll_intr (internal_select).
 //   - os.waitpid waits for a helper goroutine that waits for the change of
@@ -78,8 +81,11 @@
 package vm
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -132,6 +138,17 @@ func eintr_start_restartable(ts *ThreadState) eintr {
 		e = eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m}
 	}
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	return e
+}
+
+// eintr_start_open is eintr_start_restartable for open, which waits for
+// the other end of a FIFO: darwin's fails with EINTR for a signal whose
+// action has SA_RESTART too, as a C program shows.
+func eintr_start_open(ts *ThreadState) eintr {
+	e := eintr_start_restartable(ts)
+	if !open_restarts {
+		e = e.every()
+	}
 	return e
 }
 
@@ -228,12 +245,15 @@ func (id fd_identity) is(fd int) bool {
 // there is none), the identity of each, and the count of trips (of a run),
 // or the stage (of a cancellation), when the read end was last drained,
 // which mu guards. A run's and a cancellation's are made when a wait first
-// needs them.
+// needs them. A thread that blocks in a system call rather than in a wait
+// has the call here instead.
 type intrPipe struct {
 	mu      sync.Mutex
 	fd      [2]int
 	id      [2]fd_identity
 	drained uint64
+	// call is the system call that the next write interrupts (intr_call).
+	call *intrCall
 }
 
 // intr_fds are the ends of the interrupt fds of the process, by their
@@ -351,10 +371,14 @@ func (state *_signals_runtime_state) intr_write() {
 	state.intr.write()
 }
 
-// write writes a byte to the interrupt fd p (see intr_write).
+// write writes a byte to the interrupt fd p (see intr_write), and
+// interrupts the system call of intr_call.
 func (p *intrPipe) write() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.call != nil {
+		p.call.interrupt()
+	}
 	fd := p.fd[1]
 	if fd < 0 || !p.id[1].is(fd) {
 		return
@@ -387,6 +411,144 @@ func (p *intrPipe) forget() {
 		}
 	}
 	p.fd = [2]int{-1, -1}
+}
+
+/* --- the calls that block in the kernel --------------------------------- */
+
+// intrMode says what a system call of intr_call does when a signal
+// interrupts it.
+type intrMode int
+
+const (
+	// intr_again: nothing, so that it can be made again (open, flock).
+	intr_again intrMode = iota
+	// intr_partial: it returns what it did so far when it did something,
+	// the count of the bytes written, for a signal whose action has
+	// SA_RESTART too.
+	intr_partial
+	// intr_once: it goes on without the caller, which must not make it
+	// again (connect).
+	intr_once
+)
+
+// intr_call_mask is the mask of the thread of an intr_partial call: the
+// signals of sigfillset but intr_signal and those of a fault, which end the
+// process when they are blocked.
+var intr_call_mask = func() sigset_t {
+	mask := sigfillset_mask()
+	for _, sig := range []syscall.Signal{syscall.Signal(intr_signal), unix.SIGILL, unix.SIGTRAP,
+		unix.SIGABRT, unix.SIGFPE, unix.SIGBUS, unix.SIGSEGV, unix.SIGSYS} {
+		mask.del(int(sig))
+	}
+	return mask
+}()
+
+// intrCall is a system call that a thread makes and that a trip interrupts
+// (intr_call): its interruption and mode, the thread, whether the call is
+// over, and whether a goroutine interrupts it already. mu guards the last
+// two.
+type intrCall struct {
+	mu           sync.Mutex
+	e            eintr
+	mode         intrMode
+	thread       uintptr
+	done         bool
+	interrupting bool
+}
+
+// intr_call makes call, a system call that blocks in the kernel and that e
+// interrupts, for a call that no wait on a descriptor can precede (its
+// descriptor is ready, or it has none, and it blocks all the same). It
+// returns what call returns: -1 with ts.errno set to EINTR when a signal
+// interrupted it, or its partial result, as the call does in C (mode). A
+// zero eintr makes the call alone.
+//
+// Go's runtime installs its signal handlers with SA_RESTART and takes most
+// signals on another thread, so none interrupts the call. The trip, which
+// comes once the hub has the signal, sends the thread of the call a signal
+// that nothing else uses (intr_signal), whose handler does nothing and has
+// no SA_RESTART: the kernel then ends the call as it ends one that a signal
+// of the program interrupts. The signal may come just before the thread
+// enters the kernel, where it interrupts nothing, so it is sent again until
+// the call is over.
+//
+// A signal of Go's runtime (SIGURG, with which it preempts goroutines) can
+// end the call too: one that did nothing is made again. One with a partial
+// result would return less than the signals of the program let it, so the
+// thread blocks the other signals while it makes it.
+func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
+	if e.none() {
+		return call()
+	}
+	p, _ := e.pipe()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	for {
+		c := &intrCall{e: e, mode: mode, thread: intr_thread_self()}
+		p.mu.Lock()
+		p.call = c
+		p.mu.Unlock()
+		n := -1
+		switch {
+		case e.interrupted():
+			ts.errno = EINTR
+		case mode == intr_partial:
+			var old exec_thread_sigset
+			exec_thread_setmask(intr_call_mask, &old)
+			n = call()
+			exec_thread_setmask_back(&old)
+		default:
+			n = call()
+		}
+		c.mu.Lock()
+		c.done = true
+		c.mu.Unlock()
+		p.mu.Lock()
+		p.call = nil
+		p.mu.Unlock()
+		if n < 0 && ts.errno == EINTR && mode != intr_once && !e.interrupted() {
+			continue
+		}
+		return n
+	}
+}
+
+// interrupt starts to interrupt the call c, if the trip that has come is
+// one that interrupts it. The caller holds the mutex of the interrupt fd.
+func (c *intrCall) interrupt() {
+	if c.mode != intr_partial && !c.e.interrupted() {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.done || c.interrupting {
+		return
+	}
+	c.interrupting = true
+	go c.interrupt_run()
+}
+
+// interrupt_run sends intr_signal to the thread of the call c until the
+// call is over.
+func (c *intrCall) interrupt_run() {
+	if !sighub_intr_begin() {
+		return
+	}
+	// The signals that the thread was sent are delivered by then: it left
+	// the kernel after the last one.
+	defer sighub_intr_end()
+	for wait := 50 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
+		c.mu.Lock()
+		done := c.done
+		if !done {
+			intr_thread_kill(c.thread, intr_signal)
+		}
+		c.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(wait)
+	}
 }
 
 /* --- the waits on file descriptors ------------------------------------- */

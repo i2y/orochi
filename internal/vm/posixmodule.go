@@ -3077,15 +3077,22 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 
 	sb := ts.interp.sandbox
 	for {
+		// orochi: a signal interrupts the open of a FIFO (intr_call), as
+		// EINTR does in C.
+		e := eintr_start_open(ts)
 		_save := PyEval_SaveThread(ts)
 		if sb != nil {
 			// orochi: a Read entry, or a Write entry for the flags that
 			// write or create (sandbox.go).
 			fd = posix_result_n[int](ts)(sb.Open(*path.narrow, flags, uint32(mode)))
 		} else if dir_fd != DEFAULT_DIR_FD { // HAVE_OPENAT
-			fd = posix_result_n[int](ts)(unix.Openat(dir_fd, *path.narrow, flags, uint32(mode)))
+			fd = intr_call(ts, e, intr_again, func() int {
+				return posix_result_n[int](ts)(unix.Openat(dir_fd, *path.narrow, flags, uint32(mode)))
+			})
 		} else {
-			fd = posix_result_n[int](ts)(unix.Open(*path.narrow, flags, uint32(mode)))
+			fd = intr_call(ts, e, intr_again, func() int {
+				return posix_result_n[int](ts)(unix.Open(*path.narrow, flags, uint32(mode)))
+			})
 		}
 		PyEval_RestoreThread(_save)
 		if !(fd < 0 && ts.errno == EINTR) {

@@ -356,3 +356,29 @@ func intr_marked(fd int) bool {
 // darwin's does not watch devices (poll(2): POLLNVAL), so the waits of
 // signalmodule_eintr.go use select (fd_poll).
 const poll_handles_devices = false
+
+// intr_signal is the signal that interrupts a system call of a thread
+// (intr_call in signalmodule_eintr.go): SIGEMT, which nothing sends on
+// darwin's machines.
+const intr_signal = int(unix.SIGEMT)
+
+// signal_intr_handler_addr is the handler of intr_signal, which does
+// nothing (signalmodule_darwin.s).
+var signal_intr_handler_addr uintptr
+
+// intr_thread_self returns the thread that runs the calling goroutine,
+// which is locked to it, for intr_thread_kill.
+func intr_thread_self() uintptr {
+	self, _, _ := posix_syscall(posix_exec_pthread_self_trampoline_addr, 0, 0, 0)
+	return self
+}
+
+// intr_thread_kill sends sig to thread, which has not ended.
+func intr_thread_kill(thread uintptr, sig int) {
+	posix_syscall(posix_exec_pthread_kill_trampoline_addr, thread, uintptr(sig), 0)
+}
+
+// open_restarts says whether an open that waits for the other end of a FIFO
+// is restarted after a signal whose action has SA_RESTART
+// (eintr_start_open).
+const open_restarts = false

@@ -73,7 +73,10 @@
 //     asyncio's loop) and of the sockets with a timeout, which watch an
 //     interrupt fd of the run, and the reads and writes of _Py_read and
 //     _Py_write, the calls of the blocking sockets and os.waitpid, which
-//     wait for their descriptor or child first. The trips that interrupt
+//     wait for their descriptor or child first. A call that blocks in the
+//     kernel all the same (a large write, open, flock, connect) is
+//     interrupted there, by a signal that the hub sends its thread
+//     (intr_call). The trips that interrupt
 //     them are those of the signals that reach the main thread
 //     (signal_handler_trip): one sent to the process, or to the main
 //     thread; PyErr_SetInterruptEx sends none. The hub keeps the SA_RESTART
@@ -443,6 +446,11 @@ var sighub struct {
 	// run takes over (UseCSignalDefaults, sighub_inherit).
 	command   bool
 	inherited sigset_t
+	// intrCount counts the interruptions of system calls that are going on
+	// (sighub_intr_begin); intrSaved is the action of intr_signal that the
+	// first of them replaced.
+	intrCount int
+	intrSaved sigaction_t
 }
 
 // sighub_action returns the action that the handler of a sigaction is:
@@ -980,6 +988,41 @@ func sighub_setrestart(sig int, flag bool) {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
 	sighub.restart[sig] = flag
+}
+
+// sighub_intr_begin gives intr_signal, the signal that interrupts the
+// system calls that block (intr_call), the handler that does nothing,
+// without SA_RESTART, until as many calls of sighub_intr_end. It reports
+// whether it could. The rest of the action is that of Go's handler of
+// SIGURG: SA_ONSTACK, as the runtime needs of every handler, and linux's
+// sa_restorer.
+func sighub_intr_begin() bool {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	if sighub.intrCount == 0 {
+		var act sigaction_t
+		var errno int
+		if sigaction(int(unix.SIGURG), nil, &act, &errno) < 0 {
+			return false
+		}
+		act.sa_handler = signal_intr_handler_addr
+		sigaction_restart(&act, false)
+		if sigaction(intr_signal, &act, &sighub.intrSaved, &errno) < 0 {
+			return false
+		}
+	}
+	sighub.intrCount++
+	return true
+}
+
+// sighub_intr_end ends what sighub_intr_begin began.
+func sighub_intr_end() {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	if sighub.intrCount--; sighub.intrCount == 0 {
+		var errno int
+		sigaction(intr_signal, &sighub.intrSaved, nil, &errno)
+	}
 }
 
 /* --- the run's event ---------------------------------------------------- */

@@ -603,3 +603,26 @@ func intr_marked(fd int) bool {
 // poll_handles_devices says that poll watches every kind of descriptor, so
 // that the waits of signalmodule_eintr.go use it (fd_poll).
 const poll_handles_devices = true
+
+// intr_signal is the signal that interrupts a system call of a thread
+// (intr_call in signalmodule_eintr.go): SIGSTKFLT, which signal(7) lists as
+// unused.
+const intr_signal = int(unix.SIGSTKFLT)
+
+// signal_intr_handler_addr is the handler of intr_signal, which does
+// nothing (signalmodule_linux.s).
+var signal_intr_handler_addr uintptr
+
+// intr_thread_self returns the thread that runs the calling goroutine,
+// which is locked to it, for intr_thread_kill.
+func intr_thread_self() uintptr { return uintptr(unix.Gettid()) }
+
+// intr_thread_kill sends sig to thread, which has not ended.
+func intr_thread_kill(thread uintptr, sig int) {
+	unix.Tgkill(unix.Getpid(), int(thread), syscall.Signal(sig))
+}
+
+// open_restarts says whether an open that waits for the other end of a FIFO
+// is restarted after a signal whose action has SA_RESTART
+// (eintr_start_open), as signal(7) says of an open that can block.
+const open_restarts = true

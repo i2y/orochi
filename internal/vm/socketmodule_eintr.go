@@ -14,7 +14,7 @@
 //     and is made again. EAGAIN is reported only when the descriptor is in
 //     non-blocking mode, as C's call reports it. A receive with
 //     MSG_WAITALL waits until the socket is readable, then blocks in the
-//     kernel for the rest, uninterrupted.
+//     kernel for the rest, where the signal interrupts it (intr_call).
 //   - accept waits until the socket is readable, then accepts: when another
 //     process takes the connection first, it blocks in the kernel,
 //     uninterrupted. A socket that does not listen is never readable: when
@@ -37,11 +37,16 @@
 //     would split, and which AF_UNIX fails with ENOBUFS rather than block;
 //     sends with ancillary data or flags such as MSG_OOB; a send whose
 //     room is not known) wait until the socket is writable, then block in
-//     the kernel when it has too little room, uninterrupted. A stream
+//     the kernel when it has too little room, where the signal interrupts
+//     them (intr_call). A stream
 //     socket that is not connected is never writable, and its send is made
 //     at once, which fails with ENOTCONN (sock_send_fails_now).
-//   - connect is not interrupted: a blocking socket connects in the
-//     kernel.
+//   - connect blocks in the kernel, where the signal interrupts it
+//     (intr_call): the connection goes on, and internal_connect waits for
+//     it (sock_call_ex), as in C. darwin's connect fails with EINTR for a
+//     signal whose action has SA_RESTART too, as a C program shows; linux's
+//     is restarted, as signal(7) says of the socket calls without a
+//     timeout (sock_connect_restarts).
 //   - SO_RCVTIMEO and SO_SNDTIMEO bound the waits as they bound the calls:
 //     when the time is up, the call fails with EAGAIN, or returns the bytes
 //     it sent. Each wait of a send has the whole of SO_SNDTIMEO where the
@@ -168,7 +173,7 @@ func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags
 		if !fd_ready_now(ts, fd, unix.POLLIN) && w.blocks() && w.wait() < 0 {
 			return -1
 		}
-		return call(flags)
+		return intr_call(ts, e, intr_partial, func() int { return call(flags) })
 	}
 	for {
 		n := call(flags | unix.MSG_DONTWAIT)
@@ -271,7 +276,7 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 		if !fd_ready_now(ts, fd, unix.POLLOUT) && !sock_send_fails_now(fd) && w.blocks() && w.wait() < 0 {
 			return -1
 		}
-		return call(0, size, flags)
+		return intr_call(ts, e, intr_partial, func() int { return call(0, size, flags) })
 	}
 	// A writable socket has room for SO_SNDLOWAT bytes, so that a send of
 	// no more does not block; a larger one is capped at the room of the

@@ -418,6 +418,124 @@ for interrupt in (None, True, False):
 `)
 }
 
+// TestSignalInterruptsKernelCalls checks the calls that block in the kernel
+// though no wait on a descriptor can tell it (intr_call): the writes that
+// are larger than the room of a pipe or socket, which a signal ends with the
+// count of the bytes written, whatever the SA_RESTART of its action; the
+// open of a FIFO, flock, connect, a receive with MSG_WAITALL and a send with
+// ancillary data.
+func TestSignalInterruptsKernelCalls(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, fcntl, socket, tempfile, shutil
+r, w = os.pipe()
+big = b'x' * (1 << 20)
+def drain(fd=r):
+    # The number of the bytes in the pipe.
+    n = 0
+    os.set_blocking(fd, False)
+    try:
+        while data := os.read(fd, 1 << 16):
+            n += len(data)
+    except BlockingIOError:
+        pass
+    os.set_blocking(fd, True)
+    return n
+f = open(w, 'wb', buffering=0, closefd=False)
+b = open(w, 'wb', closefd=False)
+t = open(w, 'w', encoding='ascii', closefd=False)
+for interrupt in (None, True, False):
+    print('siginterrupt', interrupt)
+    raising('os.write', os.write, w, big, interrupt=interrupt)
+    print(drain())
+    counting('os.write', os.write, w, big, interrupt=interrupt)
+    print(drain())
+    counting('FileIO.write', f.write, big, interrupt=interrupt)
+    print(drain())
+    raising('BufferedWriter.write', b.write, big, interrupt=interrupt)
+    print(drain())
+    raising('TextIOWrapper.write', t.write, big.decode(), interrupt=interrupt)
+    print(drain())
+# A write that fits, and one that goes on until it is done.
+print(os.write(w, big[:20000]), drain())
+def reader(n):
+    while n > 0:
+        n -= len(os.read(r, 1 << 16))
+rd = soon(reader, len(big))
+counting('BufferedWriter.write', b.write, big)
+b.flush()
+rd.join()
+print(drain())
+
+d = tempfile.mkdtemp()
+try:
+    path = os.path.join(d, 'fifo')
+    os.system('mkfifo ' + path)
+    raising('os.open', os.open, path, os.O_RDONLY)
+    raising('open', open, path, 'rb')
+    raising('open write', open, path, 'wb')
+    del seen[:]
+    # The writer keeps the FIFO open until the reader has opened it: an open
+    # that a signal interrupts as the writer comes is made again.
+    opened = threading.Event()
+    def other(flags):
+        fd = os.open(path, flags)
+        opened.wait()
+        os.close(fd)
+    def reads(open, *args):
+        open(path, *args)
+        opened.set()
+    for interrupt in (None, False):
+        opened.clear()
+        t2 = soon(other, os.O_WRONLY)
+        counting('os.open', reads, os.open, os.O_RDONLY, interrupt=interrupt)
+        t2.join()
+        opened.clear()
+        t2 = soon(other, os.O_WRONLY)
+        counting('open', reads, open, 'rb', interrupt=interrupt)
+        t2.join()
+    print(seen)
+
+    fd1 = os.open(os.path.join(d, 'lock'), os.O_CREAT | os.O_RDWR)
+    fd2 = os.open(os.path.join(d, 'lock'), os.O_RDWR)
+    fcntl.flock(fd1, fcntl.LOCK_EX)
+    raising('flock', fcntl.flock, fd2, fcntl.LOCK_EX)
+    del seen[:]
+    t2 = soon(fcntl.flock, fd1, fcntl.LOCK_UN)
+    counting('flock', fcntl.flock, fd2, fcntl.LOCK_EX)
+    t2.join()
+    print(seen)
+finally:
+    shutil.rmtree(d)
+
+one, two = socket.socketpair()
+raising('os.write socket', os.write, one.fileno(), big)
+print(0 < drain(two.fileno()) < len(big))
+rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, r.to_bytes(4, sys.byteorder))]
+raising('sendmsg', one.sendmsg, [big], rights)
+print(0 < drain(two.fileno()) < len(big))
+one.send(b'abc')
+raising('MSG_WAITALL', two.recv, 10, socket.MSG_WAITALL)
+
+if sys.platform == 'darwin':
+    # An address of the loopback network that no interface has.
+    addr = ('127.0.0.2', 9)
+else:
+    # A server whose queue is full answers no more connections.
+    server = socket.create_server(('127.0.0.1', 0), backlog=1)
+    addr = server.getsockname()
+    clients = []
+    for i in range(30):
+        c = socket.socket()
+        c.setblocking(False)
+        c.connect_ex(addr)
+        clients.append(c)
+    time.sleep(0.2)
+c = socket.socket()
+raising('connect', c.connect, addr)
+`)
+}
+
 // TestSignalInterruptsSockets checks the calls of the blocking sockets
 // (socketmodule_eintr.go) and the waits of the sockets with a timeout. A
 // signal whose action has SA_RESTART (siginterrupt False) does not

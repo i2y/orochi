@@ -931,8 +931,18 @@ with its exception or waits again with the time that remains (PEP 475):
   regular file is always ready: a file object whose file was a regular file when it was opened
   does not wait, and `os.read` and `os.write` check with a poll that does not wait (`select` on
   darwin, whose `poll` does not watch devices). A descriptor in non-blocking mode is not waited
-  for. A write that the kernel has begun is not interrupted: one larger than the room of a pipe
-  blocks there until it is done.
+  for.
+- A call that blocks in the kernel where no such wait can precede it (`intr_call`): a write of
+  more than `PIPE_BUF` bytes, which fills the room of a pipe and then blocks, the open of a
+  FIFO, `flock`, `lockf`, `connect`, a receive with `MSG_WAITALL`, and darwin's sends that block
+  in the kernel (below). The trip sends the thread of the call a signal that nothing else uses
+  (`SIGEMT` on darwin, `SIGSTKFLT` on linux), whose handler, a return, has no `SA_RESTART`, so
+  that the kernel ends the call as it ends one that a signal of a C program interrupts: with
+  `EINTR`, or with the count of the bytes written. The thread may not have entered the kernel
+  yet when the signal comes, so it is sent again until the call is over. The handler is there
+  only while a call is interrupted. A signal of Go's runtime (`SIGURG`) can end such a call too:
+  one that did nothing is made again, except `connect`, which goes on without its caller, and the
+  thread blocks the other signals while it makes a call that can return part of its work.
 - The calls of a blocking socket (`internal/vm/socketmodule_eintr.go`): a receive is made with
   `MSG_DONTWAIT` and waits until the socket is readable when it has nothing; `accept` waits
   until the socket is readable. On linux, a send is made with `MSG_DONTWAIT` and sends the rest
@@ -946,11 +956,11 @@ with its exception or waits again with the time that remains (PEP 475):
   do not tell the room: an `AF_UNIX` stream queues its data at the peer, and the room of TCP
   counts the mbufs of small writes. darwin's other sends (datagrams, which a chunk would split,
   and which `AF_UNIX` fails with `ENOBUFS` rather than block; ancillary data; flags such as
-  `MSG_OOB`) wait until the socket is writable and then block in the kernel: one larger than the
-  room is not interrupted once it is there. `SO_RCVTIMEO` and `SO_SNDTIMEO` bound the waits as
+  `MSG_OOB`) wait until the socket is writable and then block in the kernel, where `intr_call`
+  interrupts them. `SO_RCVTIMEO` and `SO_SNDTIMEO` bound the waits as
   they bound the calls: each wait of a send has the whole timeout where the kernel takes it
   again for each wait (darwin's `sbwait`) or each buffer (linux's `AF_UNIX` stream), and the
-  waits of linux's other sends share it. `connect` is not interrupted. The poll of a socket with
+  waits of linux's other sends share it. The poll of a socket with
   a timeout (`internal_select`) watches the interrupt fd as the select module does.
 - `os.waitpid` without `WNOHANG`: a helper goroutine waits for the change of state with `waitid`
   and `WNOWAIT`, which reaps nothing, while the call waits on the helper and the run's event;
