@@ -327,12 +327,41 @@ func _ssl__SSLContext_set_groups_impl(ts *ThreadState, self Value, grouplist str
 	return Py_None
 }
 
+// sslGroupVersions returns the first and the last TLS version (mintls and
+// maxtls of TLS_GROUP_INFO; 0: no limit) of the implemented group name, as
+// OpenSSL's default provider gives them (param_group_list).
+func sslGroupVersions(name string) (mintls, maxtls int) {
+	switch name {
+	case "secp256r1", "P-256", "secp384r1", "P-384", "secp521r1", "P-521", "x25519", "x448":
+		return pyProtoTLSv1, 0
+	}
+	if strings.HasSuffix(name, "tls13") || strings.HasPrefix(name, "ffdhe") || strings.Contains(name, "MLKEM") {
+		return pyProtoTLSv1_3, 0
+	}
+	return pyProtoTLSv1, pyProtoTLSv1_2
+}
+
 // _ssl__SSLContext_get_groups_impl is the translation of the method of that
-// name: SSL_CTX_get0_implemented_groups, which OpenSSL 3.5 added.
+// name: SSL_CTX_get0_implemented_groups, which OpenSSL 3.5 added, and its
+// tls1_get0_implemented_groups, which leaves out the groups that no version
+// between the lowest and the highest one of the context can use.
 func _ssl__SSLContext_get_groups_impl(ts *ThreadState, self Value, includeAliases bool) Value {
-	groups := sslImplementedGroups
+	implemented := sslImplementedGroups
 	if includeAliases {
-		groups = sslImplementedGroupsAliases
+		implemented = sslImplementedGroupsAliases
+	}
+	ctx := sslContextCast(self)
+	groups := make([]string, 0, len(implemented))
+	for _, name := range implemented {
+		mintls, maxtls := sslGroupVersions(name)
+		// The two special values are negative.
+		if ctx.maxVersion > 0 && mintls > ctx.maxVersion {
+			continue
+		}
+		if maxtls > 0 && ctx.minVersion > 0 && maxtls < ctx.minVersion {
+			continue
+		}
+		groups = append(groups, name)
 	}
 	lst := PyList_New(len(groups))
 	for i, name := range groups {

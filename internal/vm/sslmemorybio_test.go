@@ -58,3 +58,15 @@ print(a.eof, show(a.write, b'x'))
 print(show(c.write, b'abc'), show(s.read), a.pending, a.eof)
 `)
 }
+
+func TestSSLGetGroupsVersionsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+V = ssl.TLSVersion
+for lo in (None, V.MINIMUM_SUPPORTED, V.TLSv1, V.TLSv1_2, V.TLSv1_3, V.MAXIMUM_SUPPORTED):
+    for hi in (None, V.MINIMUM_SUPPORTED, V.TLSv1_1, V.TLSv1_2, V.TLSv1_3, V.MAXIMUM_SUPPORTED):
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS)
+        if lo is not None: c.minimum_version = lo
+        if hi is not None: c.maximum_version = hi
+        print(lo, hi, c.get_groups(), c.get_groups(include_aliases=True))
+`)
+}
