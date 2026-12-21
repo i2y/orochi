@@ -1,7 +1,7 @@
 package vm
 
 // Tests of memoryobject.go: Python programs that use memoryview run with
-// orochi and with CPython 3.14, whose outputs must be the same, and tests
+// orochi and with CPython 3.15, whose outputs must be the same, and tests
 // of the C API that no Python code reaches.
 
 import (
@@ -265,9 +265,6 @@ type memoryviewTestCase struct {
 	// CPython's: the test then fails when the outputs come to match, so
 	// that the difference is removed.
 	difference string
-	// py315, when true, compares with the 3.15 reference instead of
-	// 3.14, because 3.15 changed behavior the case exercises.
-	py315 bool
 }
 
 // checkMemoryviewTests runs each case with orochi and with CPython and
@@ -278,9 +275,6 @@ func checkMemoryviewTests(t *testing.T, cases []memoryviewTestCase) {
 		t.Run(c.name, func(t *testing.T) {
 			src := memoryviewPrelude + c.src
 			wantOut, wantErr, _ := runCPythonFull(t, src)
-			if c.py315 {
-				wantOut, wantErr, _ = runCPython315Full(t, src)
-			}
 			gotOut, gotErr := runMemoryviewProgram(t, src)
 			if c.difference != "" {
 				if gotOut == wantOut && gotErr == wantErr {
@@ -537,7 +531,7 @@ for fmt, vals in values.items():
     print(fmt, w.tolist(), w.tobytes().hex())
 `},
 	// The errors of cast().
-	{name: "cast_errors", py315: true, src: `
+	{name: "cast_errors", src: `
 m = memoryview(bytes(range(16)))
 show('x', lambda: m.cast('x'))
 show('ii', lambda: m.cast('ii'))
@@ -704,7 +698,7 @@ show('view', lambda: memoryview(z).shape)
 show('toreadonly', lambda: z.toreadonly().shape)
 `},
 	// One-dimensional slices: the views, their data and their errors.
-	{name: "slices", py315: true, src: `
+	{name: "slices", src: `
 m = memoryview(b'abcdefgh')
 for key in [slice(None), slice(1, 3), slice(None, None, 2), slice(None, None, -1),
             slice(5, 1), slice(100, None), slice(-100, None), slice(None, None, 3),
@@ -724,7 +718,7 @@ for key in [0, -1, 8, -9, 2**64, -2**64, 'a', 1.0, True, ..., (), (0,), (-1,),
     show('m[%r]' % (key,), lambda: m[key])
 `},
 	// One-dimensional assignments: items, slices and their errors.
-	{name: "assign", py315: true, src: `
+	{name: "assign", src: `
 w = writable(8)
 w[0] = 65
 w[1:3] = b'BC'
@@ -797,7 +791,7 @@ show('bad keyword', lambda: m.tobytes(ordr='C'))
 show('released', lambda: (lambda r: (r.release(), r.tobytes('F')))(memoryview(b'')))
 `},
 	// hex(sep, bytes_per_sep).
-	{name: "hex", py315: true, src: `
+	{name: "hex", src: `
 m = memoryview(b'\xb9\x01\xef\x00\xff')
 show('plain', m.hex)
 show(':', lambda: m.hex(':'))
@@ -1244,7 +1238,7 @@ show('wrong self release', lambda: memoryview.__release_buffer__(b'x', m))
 	// A class with __buffer__ and __release_buffer__: the buffers it
 	// exports (through slot_bf_getbuffer and a _buffer_wrapper) and their
 	// release.
-	{name: "pep688_class", py315: true, src: `
+	{name: "pep688_class", src: `
 class C:
     def __init__(self, data=b'abc'):
         self.data = data
@@ -1314,10 +1308,8 @@ show('writable', lambda: memoryview._from_flags(F(), 1))
 mf.release()
 `},
 	// A __release_buffer__ that raises: the unraisable hook reports the
-	// error. The case compares with 3.14 until the standard library is
-	// switched: 3.15's hook prints through traceback._print_exception_bltin,
-	// which takes the file only in 3.15's traceback, and the C printer it
-	// falls back to shows no source lines of -c code.
+	// error. 3.15's hook prints through traceback._print_exception_bltin,
+	// and the C printer it falls back to shows no source lines of -c code.
 	{name: "pep688_release_error", src: `
 class W:
     def __buffer__(self, flags):

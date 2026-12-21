@@ -1,7 +1,7 @@
 package vm
 
 // Tests of hashopenssl.go (_hashlib) and scrypt.go: Python programs that use
-// _hashlib run with orochi and with CPython 3.14 (built with OpenSSL 3),
+// _hashlib run with orochi and with CPython 3.15 (built with OpenSSL 3),
 // whose outputs must be the same. The programs use only the digests that
 // both have (the digests of CPython's OpenSSL that Go lacks are not
 // compared).
@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// checkHashopensslProgram runs src with orochi and with CPython 3.14 and
+// checkHashopensslProgram runs src with orochi and with CPython 3.15 and
 // fails the test when their standard output or error differ. src may use
 // REF_OPENSSL, the version of the reference's OpenSSL (refLibsPrelude).
 func checkHashopensslProgram(t *testing.T, src string) {

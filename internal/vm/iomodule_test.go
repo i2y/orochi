@@ -6,7 +6,7 @@ package vm
 // open(), text_encoding(), open_code()).
 //
 // The tests are differential: a Python program runs with orochi and with
-// CPython 3.14, which must print the same (ioCheckProgram). Its prelude
+// CPython 3.15, which must print the same (ioCheckProgram). Its prelude
 // (ioPrelude) imports _io and defines show(label, f), which prints the
 // repr of f() or the type and message of the exception it raises, with
 // the addresses masked.
@@ -66,7 +66,7 @@ var ioStartupImports = sync.OnceValue(func() bool {
 })
 
 // ioCheckProgram runs ioPrelude followed by src with orochi and with
-// CPython 3.14 and fails the test when their standard output, standard
+// CPython 3.15 and fails the test when their standard output, standard
 // error or exit status differ.
 func ioCheckProgram(t *testing.T, src string) {
 	t.Helper()

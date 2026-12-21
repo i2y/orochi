@@ -41,10 +41,10 @@ var unicodedataStartupImports = sync.OnceValue(func() bool {
 func checkUnicodedataProgram(t *testing.T, src string) {
 	t.Helper()
 	if unicodedataStartupImports() {
-		checkSameAsCPython315(t, src)
+		checkSameAsCPython(t, src)
 		return
 	}
-	wantOut, wantErr, _ := runCPython315Full(t, src)
+	wantOut, wantErr, _ := runCPythonFull(t, src)
 	gotOut, gotErr := runUnicodedataProgram(t, src)
 	if gotOut != wantOut {
 		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
@@ -360,7 +360,7 @@ func TestUnicodedataNames(t *testing.T) {
 // with_alias_and_seq.
 func unicodedataAliasNames(t *testing.T) []string {
 	t.Helper()
-	out := runCPython315(t, `
+	out := runCPython(t, `
 for cp in range(0xF0000, 0xF0400):
     b = chr(cp).encode('ascii', 'namereplace')
     if b.startswith(b'\\N{'):

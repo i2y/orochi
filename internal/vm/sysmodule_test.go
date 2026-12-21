@@ -238,13 +238,6 @@ func compareWithCPython(t *testing.T, ts *ThreadState, setup string, cases []exp
 	compareWithCPythonRun(t, ts, setup, cases, runCPython)
 }
 
-// compareWithCPython315 is compareWithCPython against CPython 3.15, for
-// the behaviors that 3.15 changed deliberately.
-func compareWithCPython315(t *testing.T, ts *ThreadState, setup string, cases []exprCase) {
-	t.Helper()
-	compareWithCPythonRun(t, ts, setup, cases, runCPython315)
-}
-
 // compareWithCPythonRun is compareWithCPython with the oracle oracle.
 func compareWithCPythonRun(t *testing.T, ts *ThreadState, setup string, cases []exprCase, oracle func(testing.TB, string) string) {
 	t.Helper()
@@ -390,8 +383,8 @@ func TestSysAttributes(t *testing.T) {
 	})
 
 	// 3.15 counts lazy_imports in sys.flags.n_fields (PEP 810); the rest
-	// of the flags is as 3.14's above.
-	compareWithCPython315(t, ts, "", []exprCase{
+	// of the flags is as above.
+	compareWithCPython(t, ts, "", []exprCase{
 		{"sys.flags.n_fields", get(attr("flags"), "n_fields")},
 	})
 }

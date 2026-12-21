@@ -1,7 +1,7 @@
 package vm
 
 // Tests of collectionsmodule.go: Python programs that use the _collections
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same.
 
 import (
@@ -24,7 +24,7 @@ var collectionsStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkCollectionsProgram runs src, which imports _collections, with
-// orochi and with CPython 3.14 and fails the test when their standard
+// orochi and with CPython 3.15 and fails the test when their standard
 // output or error differ.
 //
 // orochi: the start-up does not install the import system yet (see the

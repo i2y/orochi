@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Tests of the _symtable module (symtablemodule.go), whose programs run
-// with orochi and with CPython 3.14 (checkSameAsCPython), which must
+// with orochi and with CPython 3.15 (checkSameAsCPython), which must
 // print the same. The ids of the entries are pointers in CPython and
 // synthetic keys in orochi, both arbitrary integers: they are printed
 // only in relation to one another.

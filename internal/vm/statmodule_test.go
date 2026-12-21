@@ -1,6 +1,6 @@
 package vm
 
-// Tests of statmodule.go: the _stat module of orochi and of CPython 3.14
+// Tests of statmodule.go: the _stat module of orochi and of CPython 3.15
 // must define the same names and values, and their functions must give the
 // same results and errors (the runner is timemodule_test.go's).
 

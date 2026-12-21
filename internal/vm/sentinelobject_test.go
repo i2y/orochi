@@ -8,7 +8,7 @@ import (
 // The differential tests of sentinelobject.go, against CPython 3.15.
 
 func TestSentinelBasics(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"repr_name": `
 s = sentinel("X")
 print(repr(s), str(s), s.__name__, s.__module__)
@@ -162,7 +162,7 @@ print(repr(s3), len(s3.__name__))
 }
 
 func TestSentinelErrors(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"constructor_errors": `
 for f in [lambda: sentinel(), lambda: sentinel(1), lambda: sentinel("a", "b"),
           lambda: sentinel("a", repr=5), lambda: sentinel("a", x=1),
@@ -198,7 +198,7 @@ print(repr(s), type(s.__name__).__name__)
 }
 
 func TestSentinelCopyPickle(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"copy": `
 import copy
 s = sentinel("X")
@@ -246,5 +246,5 @@ func TestSentinelStdlibCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkSameAsCPython315(t, string(src))
+	checkSameAsCPython(t, string(src))
 }

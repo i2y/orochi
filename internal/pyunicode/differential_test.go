@@ -146,7 +146,7 @@ func ensureFixture(t testing.TB) []byte {
 			fixtureErr = err
 			return
 		}
-		cmd := cpytest.Command315(t, "-c", fixtureScript)
+		cmd := cpytest.Command(t, "-c", fixtureScript)
 		cmd.Dir = "../.."
 		out, err := cmd.CombinedOutput()
 		if err != nil {

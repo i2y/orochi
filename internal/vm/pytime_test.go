@@ -129,7 +129,7 @@ func TestPyTimeConversions(t *testing.T) {
 		cases = append(cases, pytimeCase{"_PyTime_FromSeconds", a, -1})
 	}
 
-	want := runCPython315Chunked(t, len(cases), func(lo, hi int) string {
+	want := runCPythonChunked(t, len(cases), func(lo, hi int) string {
 		js, err := json.Marshal(cases[lo:hi])
 		if err != nil {
 			t.Fatal(err)

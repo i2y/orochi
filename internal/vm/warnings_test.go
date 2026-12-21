@@ -1,7 +1,7 @@
 package vm
 
 // Tests of warnings.go: the warnings C API and the _warnings module,
-// compared with CPython 3.14.
+// compared with CPython 3.15.
 //
 // CPython shows a warning with the warnings module of the standard library
 // (warnings._showwarnmsg), which orochi cannot import yet (there is no
@@ -323,13 +323,6 @@ func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string)
 	if len(lines) != len(steps) {
 		t.Fatalf("CPython printed %d lines for %d steps:\n%s", len(lines), len(steps), out)
 	}
-	var lines315 []string
-	if out315, ok := tryCPython315(t, src.String()); ok {
-		lines315 = strings.Split(strings.TrimSuffix(out315, "\n"), "\n")
-		if len(lines315) != len(steps) {
-			t.Fatalf("CPython 3.15 printed %d lines for %d steps:\n%s", len(lines315), len(steps), out315)
-		}
-	}
 	decode := func(line string) (string, string, bool) {
 		fields := strings.Split(line, " ")
 		if len(fields) != 2 {
@@ -349,14 +342,6 @@ func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string)
 		if !ok {
 			t.Fatalf("step %d: bad line from CPython: %q", i, lines[i])
 		}
-		var res315, err315 string
-		ok315 := false
-		if len(lines315) != 0 {
-			res315, err315, ok315 = decode(lines315[i])
-			if !ok315 {
-				t.Fatalf("step %d: bad line from CPython 3.15: %q", i, lines315[i])
-			}
-		}
 
 		w.stderr.Reset()
 		got := s.do(w)
@@ -364,9 +349,6 @@ func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string)
 			got += " (and an exception is set: " + w.exception() + ")"
 		}
 		if got != wantRes || w.stderr.String() != wantErr {
-			if ok315 && got == res315 && w.stderr.String() == err315 {
-				continue
-			}
 			t.Errorf("step %d, %s:\n got:  %q, stderr %q\n want: %q, stderr %q",
 				i, s.py, got, w.stderr.String(), wantRes, wantErr)
 		}
@@ -739,7 +721,7 @@ func TestWarningsModule(t *testing.T) {
 		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, module_globals=5)",
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"module_globals", MakeInt(5)})},
 	}
-	runWarnStepsAs(t, steps315, runCPython315)
+	runWarnStepsAs(t, steps315, runCPython)
 }
 
 // TestWarningsShowwarnmsg puts a module named warnings in sys.modules, as
@@ -1372,7 +1354,7 @@ for src in ["'\\N{}'", "'\\N{'", "'\\N'", "'\\N{zz}'", "'\\Nx'", "'ab\\N{}cd'", 
 // warn_explicit of 3.15 in the loader-source setting: the type error names
 // "a dict or a frozendict", and a frozendict is a valid module_globals.
 func TestWarningsLoaderSource315(t *testing.T) {
-	checkImportProgram315(t, true, `import sys
+	checkImportProgram(t, true, `import sys
 sys.modules['warnings'] = None
 import _warnings
 class Loader:

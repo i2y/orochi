@@ -11,7 +11,7 @@ import "testing"
 // (generators, coroutines, classes, builtins, bound methods) with CPython.
 
 func TestCallFunctionExPythonFramesSameAsCPython(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys, gc, weakref, types, functools, traceback
 
 def show(label, fn):

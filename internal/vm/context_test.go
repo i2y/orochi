@@ -1,7 +1,7 @@
 package vm
 
 // Tests of context.go and contextvarsmodule.go: Python programs that use
-// the _contextvars module run with orochi and with CPython 3.14, whose
+// the _contextvars module run with orochi and with CPython 3.15, whose
 // outputs must be the same. hamt_test.go tests hamt.go with the runner of
 // this file.
 
@@ -24,7 +24,7 @@ var contextStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkContextProgram runs src, which imports _contextvars and maybe
-// _thread, _weakref, gc and sys, with orochi and with CPython 3.14 and
+// _thread, _weakref, gc and sys, with orochi and with CPython 3.15 and
 // fails the test when their standard output or error differ.
 //
 // orochi: the start-up does not install the import system yet (see the

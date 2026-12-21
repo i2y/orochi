@@ -147,13 +147,6 @@ func typingDiff(t *testing.T, e *typingEnv, src string, cases []typingCase) {
 	typingDiffRun(t, e, src, cases, runCPython)
 }
 
-// typingDiff315 is typingDiff against CPython 3.15, for the behaviors
-// that the 3.15 port of genericaliasobject.go changed.
-func typingDiff315(t *testing.T, e *typingEnv, src string, cases []typingCase) {
-	t.Helper()
-	typingDiffRun(t, e, src, cases, runCPython315)
-}
-
 func typingDiffRun(t *testing.T, e *typingEnv, src string, cases []typingCase, run func(testing.TB, string) string) {
 	t.Helper()
 	var b strings.Builder
@@ -655,7 +648,7 @@ func TestGenericAlias(t *testing.T) {
 			return e.attr(e.call(e.typeT, e.iter(e.ga(list, intT))), "__basicsize__")
 		}},
 	}
-	typingDiff315(t, e, "", cases)
+	typingDiff(t, e, "", cases)
 }
 
 // TestGenericAliasTypeSubscript compares type[int], which PyObject_GetItem
@@ -672,7 +665,7 @@ func TestGenericAliasTypeSubscript(t *testing.T) {
 		{"type[int, str]", func() Value { return e.getitem(e.typeT, e.tup(e.intT, e.strT)) }},
 		{"str[int]", func() Value { return e.getitem(e.strT, e.intT) }},
 	}
-	typingDiff315(t, e, "", cases)
+	typingDiff(t, e, "", cases)
 }
 
 // gaDeepEnv runs Python programs with one thread state and one set of

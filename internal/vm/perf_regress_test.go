@@ -9,7 +9,7 @@ import (
 
 // Regression tests of the performance work (inline caches, shapes,
 // quiet exact-type paths, fused instructions). Each program is differential:
-// it runs in CPython 3.14 and in orochi and the outputs must match. The
+// it runs in CPython 3.15 and in orochi and the outputs must match. The
 // expected output is also written out, so the test checks the same thing
 // where CPython is not installed.
 

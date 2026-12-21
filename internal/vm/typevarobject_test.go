@@ -240,7 +240,7 @@ func typevarDiff(t *testing.T, intrinsics bool, cases []string) {
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c)
 	}
-	out := runCPython315(t, b.String())
+	out := runCPython(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -624,7 +624,7 @@ def report(f):
 func TestTypeParamsSource(t *testing.T) {
 	prelude := fmt.Sprintf(typevarSourcePrelude, typevarFakeTyping)
 	t.Run("functions", func(t *testing.T) {
-		checkSameAsCPython315(t, prelude+`def f[T: int, U: (int, str), V = int, *Ts = (int,), **P = [int]](): pass
+		checkSameAsCPython(t, prelude+`def f[T: int, U: (int, str), V = int, *Ts = (int,), **P = [int]](): pass
 T, U, V, Ts, P = f.__type_params__
 print(f.__type_params__, type(T).__name__, type(Ts).__name__, type(P).__name__)
 print(T.__bound__, U.__constraints__, V.__default__, Ts.__default__, P.__default__)
@@ -652,7 +652,7 @@ print(K.m.__type_params__, K.L, K.L.__module__, K.L.__value__)
 `)
 	})
 	t.Run("lazy evaluation", func(t *testing.T) {
-		checkSameAsCPython315(t, prelude+`order = []
+		checkSameAsCPython(t, prelude+`order = []
 def log(name, value):
     order.append(name)
     return value
@@ -676,7 +676,7 @@ report(lambda: W.evaluate_bound(1))
 `)
 	})
 	t.Run("type aliases", func(t *testing.T) {
-		checkSameAsCPython315(t, prelude+`type A = int
+		checkSameAsCPython(t, prelude+`type A = int
 type G[T, *Ts] = dict[T, Ts]
 print(A, type(A).__name__, A.__name__, A.__value__, A.__type_params__, A.__parameters__)
 print(G, G.__type_params__, G.__parameters__, G.__module__, A.__module__)
@@ -695,7 +695,7 @@ report(lambda: setattr(A, 'x', 1))
 `)
 	})
 	t.Run("generic classes", func(t *testing.T) {
-		checkSameAsCPython315(t, prelude+`class C[T, *Ts]: pass
+		checkSameAsCPython(t, prelude+`class C[T, *Ts]: pass
 class D[T = int](C): pass
 print(C.__type_params__, C.__orig_bases__, C.__mro__, C.init_subclass_args)
 print(D.__type_params__, D.__type_params__[0].__default__, D.__orig_bases__, D.__mro__)

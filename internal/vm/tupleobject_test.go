@@ -287,7 +287,7 @@ func TestTupleTypeAndIterator(t *testing.T) {
 			setCase{`tuple.` + m + `.__doc__`, attr(m, "__doc__")},
 			setCase{`tuple.` + m + `.__text_signature__`, attr(m, "__text_signature__")})
 	}
-	setDiff315(t, ts, "u = (1, 2, 3)\nT = type('T', (tuple,), {})\n", cases)
+	setDiff(t, ts, "u = (1, 2, 3)\nT = type('T', (tuple,), {})\n", cases)
 }
 
 // TestTupleCAPI checks the tuple C API that Python code cannot reach.

@@ -4,7 +4,7 @@ import "testing"
 
 // Differential tests of frame objects and the locals of frames
 // (frameobject.go, frame.go): each script runs with orochi and with
-// CPython 3.14 (checkSameAsCPython), which must print the same.
+// CPython 3.15 (checkSameAsCPython), which must print the same.
 //
 // f_lasti is left out: it counts orochi's instructions, which are not
 // CPython's. So is the line of a generator's frame before it starts

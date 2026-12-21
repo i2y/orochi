@@ -156,18 +156,6 @@ func checkSignalProgram(t *testing.T, mode, src string) {
 	if gotEnd == wantEnd && got == want && gotErr == wantErr {
 		return
 	}
-	// While the tree is ported to 3.15, output that matches the configured
-	// 3.15 reference exactly is as good as the 3.14 oracle's; the timeout
-	// errors of pytime changed there, for example.
-	if _, ok := cpytest.Lookup315(); ok {
-		ref, refErr, refEnd := signalRun(t, cpytest.Command315(t, "-c", src))
-		if gotEnd == refEnd && got == ref && gotErr == refErr {
-			return
-		}
-		if got != ref {
-			t.Logf("against CPython 3.15: stdout differs:\n%s", lineDiff(got, ref))
-		}
-	}
 	if gotEnd != wantEnd {
 		t.Errorf("%s, want %s", gotEnd, wantEnd)
 	}

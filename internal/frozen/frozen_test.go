@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestSourcesMatchCPython checks that the copies are CPython 3.14.6's files,
+// TestSourcesMatchCPython checks that the copies are CPython 3.15.3's files,
 // when the CPython source is fetched.
 func TestSourcesMatchCPython(t *testing.T) {
 	src := filepath.Join("..", "..", "third_party", "cpython-src")

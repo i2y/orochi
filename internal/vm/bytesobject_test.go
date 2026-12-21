@@ -1,6 +1,6 @@
 // Tests of bytesobject.go: the bytes type, its iterator, bytes % args and
 // the PyBytes_* C API. The Python programs run with orochi and with
-// CPython 3.14 (checkSameAsCPython), which must print the same; the C API
+// CPython 3.15 (checkSameAsCPython), which must print the same; the C API
 // tests compare with the results of CPython's own tests or of the
 // functions of CPython that call the same C code.
 
@@ -624,7 +624,7 @@ func TestBytesWarning(t *testing.T) {
 // TestBytesDocs checks the docstrings and text signatures of the
 // attributes of bytes and of its iterator, and dir() of both.
 func TestBytesDocs(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 for name in sorted(bytes.__dict__):
     obj = bytes.__dict__[name]
     print(name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))

@@ -8,7 +8,7 @@ import (
 )
 
 // The differential tests of ceval_helpers.go and intrinsics.go run Python
-// code in CPython 3.14 (runCPython) that reaches each helper through the
+// code in CPython 3.15 (runCPython) that reaches each helper through the
 // statement or call that uses it, and call the helper itself in orochi on
 // the same values, comparing the lines both print.
 
@@ -39,28 +39,6 @@ func cevalDiff(t *testing.T, src string, cases []cevalCase) {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
 	out := runCPython(t, b.String())
-	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(want) != len(cases) {
-		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
-	}
-	for i, c := range cases {
-		if got := c.fn(); got != want[i] {
-			t.Errorf("%s\n got: %s\nwant: %s", c.py, got, want[i])
-		}
-	}
-}
-
-// cevalDiff315 is cevalDiff whose cases run in CPython 3.15: the error
-// messages of unpacking calls in it, which 3.15 changed deliberately.
-func cevalDiff315(t *testing.T, src string, cases []cevalCase) {
-	t.Helper()
-	var b strings.Builder
-	b.WriteString(cevalPrelude)
-	b.WriteString(src)
-	for _, c := range cases {
-		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
-	}
-	out := runCPython315(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -861,7 +839,7 @@ def an1():
 	// AI's __anext__ is int: AI().__anext__() is 0, which cannot be
 	// awaited.
 	ai := newTestClass(t, ts, "AI", map[string]Value{"__anext__": intType})
-	cevalDiff315(t, src, []cevalCase{
+	cevalDiff(t, src, []cevalCase{
 		{"ck1()", func() string {
 			if _Py_Check_ArgsIterable(ts, intType, MakeInt(5)) == 0 {
 				return "no error"

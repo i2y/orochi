@@ -3,14 +3,14 @@ package vm
 import "testing"
 
 // Differential tests of the CPython 3.15 behavior of funcobject.c, run
-// against the 3.15 reference through checkSameAsCPython315
+// against CPython 3.15 through checkSameAsCPython
 // (internal/vm/programs_test.go).
 
 // TestPy315FuncDocModuleGetsets covers the move of function __doc__ and
 // __module__ from members to getset descriptors of 3.15: the descriptor
 // types change, and reading after deletion gives None.
 func TestPy315FuncDocModuleGetsets(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -52,7 +52,7 @@ print('doc-reset', h.__doc__)
 // __new__ without the callable is a TypeError, and __new__ with it makes
 // an initialized object.
 func TestPy315ClassmethodNew(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -106,7 +106,7 @@ print('sm-reinit', sm.__func__.__name__)
 // funcobject.c: the __annotate__ result validation and the reentrancy of
 // the annotations computation.
 func TestPy315FuncAnnotate(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())

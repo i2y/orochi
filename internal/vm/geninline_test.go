@@ -3,7 +3,7 @@ package vm
 import "testing"
 
 // Differential tests of the inline execution of exact generator and
-// coroutine frames by SEND and FOR_ITER (ceval_loop.go). CPython 3.14 must
+// coroutine frames by SEND and FOR_ITER (ceval_loop.go). CPython 3.15 must
 // print the same: values and returns, running/suspended state, yield-from
 // and await links, frame chains, exception state, close/throw, and errors.
 func TestInlineSendSameAsCPython(t *testing.T) {

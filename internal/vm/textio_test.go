@@ -4,7 +4,7 @@ package vm
 
 // Differential tests of textio.go: _TextIOBase and TextIOWrapper (the
 // IncrementalNewlineDecoder's are in stringio_test.go). Each program runs
-// with orochi and with CPython 3.14, which must print the same.
+// with orochi and with CPython 3.15, which must print the same.
 //
 // TextIOWrapper needs codecs, and orochi cannot import the encodings
 // package yet, so the programs bring their own: textioPrelude defines test
@@ -332,7 +332,7 @@ T = _io.TextIOWrapper
 `
 
 // textioCheckProgram runs ioPrelude, textioPrelude, src and finish() with
-// orochi (textioRunProgram) and with CPython 3.14 and fails the test when
+// orochi (textioRunProgram) and with CPython 3.15 and fails the test when
 // their standard output, standard error or exit status differ.
 func textioCheckProgram(t *testing.T, src string) {
 	t.Helper()

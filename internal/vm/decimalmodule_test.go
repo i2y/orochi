@@ -1,7 +1,7 @@
 package vm
 
 // Tests of the _decimal module: Python programs that use decimal run
-// with orochi and with CPython 3.14, whose outputs must be the same.
+// with orochi and with CPython 3.15, whose outputs must be the same.
 // (A copy of zlibmodule_test.go's harness.)
 
 import (
@@ -21,7 +21,7 @@ var decimalStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkDecimalProgram runs src, which imports decimal, with orochi and
-// with CPython 3.14 and fails the test when their standard output or
+// with CPython 3.15 and fails the test when their standard output or
 // error differ.
 func checkDecimalProgram(t *testing.T, src string) {
 	t.Helper()

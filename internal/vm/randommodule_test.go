@@ -1,7 +1,7 @@
 package vm
 
 // Tests of randommodule.go: Python programs that use the _random module
-// run with orochi and with CPython 3.14, whose outputs must be the same.
+// run with orochi and with CPython 3.15, whose outputs must be the same.
 // This file also has the runner of the programs of bisectmodule_test.go and
 // heapqmodule_test.go.
 
@@ -23,7 +23,7 @@ var randBisectHeapqStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkRandBisectHeapqProgram runs src, which imports _random, _bisect or
-// _heapq, with orochi and with CPython 3.14 and fails the test when their
+// _heapq, with orochi and with CPython 3.15 and fails the test when their
 // standard output or error differ.
 //
 // orochi: the start-up does not install the import system yet (see the

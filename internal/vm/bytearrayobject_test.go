@@ -2,7 +2,7 @@
 // bytearray % args, the bytearray branches of other files (bytes %
 // formatting, the stringlib padding, ord, sum, compile, int, float) and
 // the PyByteArray_* C API. The Python programs run with orochi and with
-// CPython 3.14 (checkSameAsCPython), which must print the same; the C API
+// CPython 3.15 (checkSameAsCPython), which must print the same; the C API
 // tests compare with the results of the C functions.
 
 package vm
@@ -736,7 +736,7 @@ print(R2(b'z').__reduce_ex__(2), R2(b'z').__reduce_ex__(3))
 // attributes, and match statements, where bytearray matches itself
 // (_Py_TPFLAGS_MATCH_SELF).
 func TestByteArrayType(t *testing.T) {
-	checkSameAsCPython315(t, byteArrayTestPrelude+`
+	checkSameAsCPython(t, byteArrayTestPrelude+`
 for name in sorted(bytearray.__dict__):
     obj = bytearray.__dict__[name]
     print(name, type(obj).__name__, repr(getattr(obj, '__doc__', None)), repr(getattr(obj, '__text_signature__', None)))

@@ -7,7 +7,7 @@ import "testing"
 
 // A modifier above U+FFFF of a pair is not truncated to 16 bits: big5hkscs, the JIS X 0213 codecs and ISO-2022-JP-3 and -2004 (_codecs_hk.c, cjkcodecs.h and _codecs_iso2022.c), with every error handler and incremental encoders.
 func TestPy315CJKNonBMPModifier(t *testing.T) {
-	checkSameAsCPython315(t, `import codecs, io
+	checkSameAsCPython(t, `import codecs, io
 def t(label, f):
     try: print(label, 'OK', repr(f()))
     except BaseException as e: print(label, type(e).__name__, e)
@@ -28,7 +28,7 @@ for enc, s in [('big5hkscs','Ê\U00010304'),('big5hkscs','Ê\U00020000'),('big5h
 
 // An escape sequence designates a charset only to a plane that the codec has it in, and ASCII only to G0 (iso2022processesc).
 func TestPy315CJKISO2022Designation(t *testing.T) {
-	checkSameAsCPython315(t, `import codecs, io
+	checkSameAsCPython(t, `import codecs, io
 def t(label, f):
     try: print(label, 'OK', repr(f()))
     except BaseException as e: print(label, type(e).__name__, e)
@@ -45,7 +45,7 @@ for enc in ['iso2022_jp','iso2022_jp_1','iso2022_jp_2','iso2022_jp_2004','iso202
 
 // The reset functions of the ISO-2022 and HZ codecs call the init functions: getstate() after reset() or a final flush, and the stream reader and writer.
 func TestPy315CJKISO2022Reset(t *testing.T) {
-	checkSameAsCPython315(t, `import codecs, io
+	checkSameAsCPython(t, `import codecs, io
 def t(label, f):
     try: print(label, 'OK', repr(f()))
     except BaseException as e: print(label, type(e).__name__, e)
@@ -77,7 +77,7 @@ for enc in ['iso2022_jp','iso2022_jp_2','iso2022_jp_3','iso2022_kr','iso2022_jp_
 
 // MAXDECPENDING is 16: escape sequences of 9 to 15 bytes are held, and setstate() of a corrupt ISO-2022 state does not trust a designation.
 func TestPy315CJKMaxDecPending(t *testing.T) {
-	checkSameAsCPython315(t, `import codecs, io
+	checkSameAsCPython(t, `import codecs, io
 def t(label, f):
     try: print(label, 'OK', repr(f()))
     except BaseException as e: print(label, type(e).__name__, e)
@@ -98,7 +98,7 @@ for enc in ['iso2022_jp','iso2022_jp_2','iso2022_jp_2004','iso2022_jp_ext','iso2
 
 // The HZ encoder writes "~~" for "~" in one step and the decoder asks for two bytes before it reads the second.
 func TestPy315CJKHZ(t *testing.T) {
-	checkSameAsCPython315(t, `import codecs, io
+	checkSameAsCPython(t, `import codecs, io
 def t(label, f):
     try: print(label, 'OK', repr(f()))
     except BaseException as e: print(label, type(e).__name__, e)
@@ -117,7 +117,7 @@ for enc in ['hz']:
 
 // The errors of the arguments of the methods of the incremental encoders and decoders: the clinic code of multibytecodec.c.h, including setstate(None).
 func TestPy315CJKIncrementalArgs(t *testing.T) {
-	checkSameAsCPython315(t, `import codecs, _multibytecodec as m
+	checkSameAsCPython(t, `import codecs, _multibytecodec as m
 def t(label, f):
     try:
         r = f()
@@ -161,7 +161,7 @@ for name in ['iso2022_jp','euc_jp','hz','big5hkscs']:
 
 // A return value of ExternalEntityRef and NotStandalone handlers that is no int gets the note of invalid_expat_handler_rv; method docstrings are those of 3.15.
 func TestPy315PyexpatHandlerReturn(t *testing.T) {
-	checkSameAsCPython315(t, `import pyexpat
+	checkSameAsCPython(t, `import pyexpat
 p = pyexpat.ParserCreate()
 for n in sorted(dir(p)):
     if n.startswith('_'): continue
@@ -201,7 +201,7 @@ for rv in [None, 'x', 1.5, 2**80, object(), 1, True, 0]:
 
 // The order of the checks of pyexpat.c handlers in 3.15: Parse and ParseFile from a handler, the default handler cleared in a callback, the intern dict that clears a handler while the arguments are built, buffer_text.
 func TestPy315PyexpatHandlers(t *testing.T) {
-	checkSameAsCPython315(t, `import pyexpat
+	checkSameAsCPython(t, `import pyexpat
 def tb(f):
     try: return ('ok', f())
     except BaseException as e: return (type(e).__name__, str(e), getattr(e,'__notes__',None))

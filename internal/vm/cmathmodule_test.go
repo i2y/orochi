@@ -13,7 +13,7 @@ import (
 // The tests of cmathmodule.go. TestCmathTestCases runs the test data of
 // CPython's Lib/test/mathdata/cmath_testcases.txt as test_cmath.py's
 // test_specific_values does. TestCmathDifferential runs Python programs in
-// orochi and in CPython 3.14 and compares what they print.
+// orochi and in CPython 3.15 and compares what they print.
 
 // cmathTestCase is one line of cmath_testcases.txt.
 type cmathTestCase struct {
@@ -523,7 +523,7 @@ func cmathNearLine(got, want string, ulps int) bool {
 // differ only within their documented libm tolerance.
 func checkCmathDifferential(t *testing.T, src string) {
 	t.Helper()
-	wantOut, wantErr, wantStatus := runCPython315Full(t, src)
+	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
 	if wantStatus != 0 {
 		t.Fatalf("CPython exited with %d:\n%s", wantStatus, wantErr)
 	}

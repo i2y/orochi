@@ -9,7 +9,7 @@ import "testing"
 // coroutines, bound methods, the recursion limit and the lifetime of the
 // arguments.
 func TestCallFunctionExBindingSameAsCPython(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys, gc, weakref, functools, traceback, types
 def rep(f, n=6):
     out = []

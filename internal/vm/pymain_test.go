@@ -24,7 +24,7 @@ import (
 
 // Tests of the start-up and of the python command (getopt.go,
 // initconfig.go, pylifecycle.go, pymain.go): each case runs a command line
-// in-process with py_BytesMain and with CPython 3.14 as a process, with
+// in-process with py_BytesMain and with CPython 3.15 as a process, with
 // the same arguments, standard input and environment (cpytest.Env() plus
 // the case's variables), and compares their standard output, standard
 // error and exit status. CPython's program name (sys.orig_argv[0], the
@@ -406,10 +406,8 @@ func TestPymainFinalization(t *testing.T) {
 	}
 	runPymainCases(t, python, progname, cases)
 
-	// The usage texts, whose lazy imports and pathconfig warnings entries
-	// and whose -b deprecation are 3.15's.
-	python315, progname315 := pymainCPython315(t)
-	runPymainCases(t, python315, progname315, []pymainCase{
+	// The usage texts.
+	runPymainCases(t, python, progname, []pymainCase{
 		{name: "-h", args: []string{"-h"}},
 		{name: "-?", args: []string{"-?"}},
 		{name: "--help", args: []string{"--help"}},
@@ -435,22 +433,10 @@ var finalizationLine = regexp.MustCompile(`^# (clear |restore |cleanup\[[23]\] (
 // "import sys; sys.modules['traceback'] = None; exec('1 +')"` shows.
 const noTraceback = "the traceback module, a source file of Lib/, cannot be imported: the import system has no importers of files yet"
 
-// pymainCPython returns the path of CPython 3.14 and its program name
-// (sys.orig_argv[0]), and skips the test when there is no CPython 3.14.
+// pymainCPython returns the path of CPython 3.15 and its program name
+// (sys.orig_argv[0]), and skips the test when there is no CPython 3.15.
 func pymainCPython(t *testing.T) (python, progname string) {
 	python = cpython(t)
-	out, err := exec.Command(python, "-c", "import sys; print(sys.orig_argv[0])").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return python, strings.TrimSuffix(string(out), "\n")
-}
-
-// pymainCPython315 is pymainCPython with the CPython 3.15 interpreter,
-// for the behaviors that 3.15 changed deliberately.
-func pymainCPython315(t *testing.T) (python, progname string) {
-	t.Helper()
-	python = cpytest.Path315(t)
 	out, err := exec.Command(python, "-c", "import sys; print(sys.orig_argv[0])").Output()
 	if err != nil {
 		t.Fatal(err)

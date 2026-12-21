@@ -10,7 +10,7 @@ import (
 )
 
 // The differential tests of longobject.go and longobject_format.go run the
-// same operations in CPython 3.14 (runCPython) and in orochi and compare
+// same operations in CPython 3.15 (runCPython) and in orochi and compare
 // what they print: the repr of the result, or the type and message of the
 // exception raised. The C API functions without a Python name are compared
 // through CPython's _testcapi and _testlimitedcapi modules.
@@ -893,7 +893,7 @@ func TestLongToFromBytesDiff(t *testing.T) {
 			return typeValue(Py_TYPE(h.meth(intType, "from_bytes", []Value{PyBytes_FromString(strings.Repeat("\x01", 9))})))
 		}},
 	}...)
-	longDiffRun(t, ts, longPyList("V", exprs), cases, runCPython315)
+	longDiffRun(t, ts, longPyList("V", exprs), cases, runCPython)
 }
 
 // TestLongSubclassDiff compares the ints of a subclass of int and of bool.

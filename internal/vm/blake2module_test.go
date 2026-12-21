@@ -1,7 +1,7 @@
 package vm
 
 // Tests of blake2module.go: Python programs that use _blake2 run with
-// orochi and with CPython 3.14, whose outputs must be the same
+// orochi and with CPython 3.15, whose outputs must be the same
 // (checkHashlibProgram of hashlib_test.go): the digests for every parameter
 // up to its maximum and for combinations of them, and every error of the
 // parameters. hashlib_test.go tests what BLAKE2 shares with the other

@@ -1,7 +1,7 @@
 package vm
 
 // Tests of abcmodule.go: Python programs that use the _abc module through
-// the ABCMeta of Lib/abc.py run with orochi and with CPython 3.14, whose
+// the ABCMeta of Lib/abc.py run with orochi and with CPython 3.15, whose
 // outputs must be the same (checkFunctoolsProgram, in
 // functoolsmodule_test.go).
 

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Differential tests of the pwd and grp modules against CPython 3.14.6.
+// Differential tests of the pwd and grp modules against CPython 3.15.3.
 
 package vm
 

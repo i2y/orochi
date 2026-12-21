@@ -1,7 +1,7 @@
 package vm
 
 // Tests of bz2module.go: Python programs that use the bz2 module run
-// with orochi and with CPython 3.14, whose outputs must be the same.
+// with orochi and with CPython 3.15, whose outputs must be the same.
 // (After zlibmodule_test.go, whose harness is the same without the
 // start-up fallback: the start-up imports bz2.)
 

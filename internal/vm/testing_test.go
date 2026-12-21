@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -76,7 +75,7 @@ func newInitializedThreadState(t testing.TB) *ThreadState {
 	return ts
 }
 
-// testStdlibDir is the absolute path of the Python 3.14 standard
+// testStdlibDir is the absolute path of the Python 3.15 standard
 // library's source tree that the start-up tests put on PYTHONPATH:
 // stdlib/lib, the sources of the library that orochi embeds.
 var testStdlibDir string
@@ -107,13 +106,8 @@ func makeTestPythonhome(root, lib, platlibdir string) error {
 
 // testLibDir returns CPython's Lib for the tests that read its files,
 // such as the data of Lib/test: third_party/cpython-src/Lib, the CPython
-// 3.14 tree of a checkout of main. On the branch that moves orochi to
-// 3.15, where that tree is 3.15's, $OROCHI_CPYTHON314_LIB gives the Lib
-// of a 3.14 tree instead, until the standard library is switched.
+// 3.15 tree.
 func testLibDir() string {
-	if lib := os.Getenv("OROCHI_CPYTHON314_LIB"); lib != "" {
-		return lib
-	}
 	wd, err := os.Getwd()
 	if err != nil {
 		return ""
@@ -169,14 +163,14 @@ func testPythonpathEnv() string {
 	return "PYTHONPATH=" + testStdlibDir
 }
 
-// cpython returns the path of CPython 3.14 (see package cpytest),
+// cpython returns the path of CPython 3.15 (see package cpytest),
 // skipping the test when there is none.
 func cpython(t testing.TB) string {
 	t.Helper()
 	return cpytest.Path(t)
 }
 
-// runCPython runs the Python source src with CPython 3.14 and returns its
+// runCPython runs the Python source src with CPython 3.15 and returns its
 // standard output.
 func runCPython(t testing.TB, src string) string {
 	t.Helper()
@@ -190,26 +184,13 @@ func runCPython(t testing.TB, src string) string {
 	return string(out)
 }
 
-// runCPython315 is runCPython with the CPython 3.15 interpreter, for the
-// behaviors that 3.15 changed deliberately.
-func runCPython315(t testing.TB, src string) string {
-	t.Helper()
-	cmd := exec.Command(cpytest.Path315(t), "-P", "-s", "-B", "-c", src)
-	cmd.Env = cpytest.Env()
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("python3.15: %v\n%s", err, out)
-	}
-	return string(out)
-}
-
-// runCPython315UTF8Off is runCPython315 with PYTHONUTF8=0: 3.15 enables the
+// runCPythonUTF8Off is runCPython with PYTHONUTF8=0: 3.15 enables the
 // UTF-8 mode by default where orochi does not yet, and a comparison of
 // runtime flag values isolates the change it checks by keeping the mode off
 // in the oracle.
-func runCPython315UTF8Off(t testing.TB, src string) string {
+func runCPythonUTF8Off(t testing.TB, src string) string {
 	t.Helper()
-	cmd := exec.Command(cpytest.Path315(t), "-P", "-s", "-B", "-c", src)
+	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = append(cpytest.Env(), "PYTHONUTF8=0")
 	out, err := cmd.Output()
 	if err != nil {
@@ -218,32 +199,12 @@ func runCPython315UTF8Off(t testing.TB, src string) string {
 	return string(out)
 }
 
-// runCPython315Chunked is runCPythonChunked with the CPython 3.15
-// interpreter, for the behaviors that 3.15 changed deliberately.
-func runCPython315Chunked(t testing.TB, n int, program func(lo, hi int) string) []string {
-	t.Helper()
-	var lines []string
-	for lo := 0; lo < n; {
-		hi := n
-		src := program(lo, hi)
-		for len(src) > cpythonArgMax && hi-lo > 1 {
-			hi = lo + (hi-lo)/2
-			src = program(lo, hi)
-		}
-		if out := runCPython315(t, src); out != "" {
-			lines = append(lines, strings.Split(strings.TrimSuffix(out, "\n"), "\n")...)
-		}
-		lo = hi
-	}
-	return lines
-}
-
 // cpythonArgMax bounds the program that runCPythonChunked passes in one
 // -c argument: linux limits a single argument to MAX_ARG_STRLEN (32 pages,
 // 128 KiB with its NUL), and macOS all of them together to ARG_MAX (1 MiB).
 const cpythonArgMax = 120 << 10
 
-// runCPythonChunked runs with CPython 3.14 the programs that program makes
+// runCPythonChunked runs with CPython 3.15 the programs that program makes
 // of the cases lo to hi-1, for consecutive runs of the n cases that keep each
 // program within cpythonArgMax bytes, and returns the lines of their
 // standard outputs in order. The cases must not depend on one another.
@@ -272,76 +233,6 @@ func mustOK(t testing.TB, ts *ThreadState, v Value) Value {
 		t.Fatalf("unexpected exception: %s", formatExceptionForPanic(ts))
 	}
 	return v
-}
-
-// tryCPython315 runs src with the CPython 3.15 reference when it is
-// configured, as runCPython runs src with CPython 3.14. It reports whether
-// the reference exists.
-func tryCPython315(t testing.TB, src string) (string, bool) {
-	t.Helper()
-	python, ok := cpytest.Lookup315()
-	if !ok {
-		return "", false
-	}
-	cmd := exec.Command(python, "-P", "-s", "-B", "-c", src)
-	cmd.Env = cpytest.Env()
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("CPython 3.15: %v", err)
-	}
-	return string(out), true
-}
-
-// tryCPython315Full runs src as runCPythonFull runs it, but with the
-// configured CPython 3.15 reference, and reports whether the reference
-// exists.
-func tryCPython315Full(t testing.TB, src string) (string, string, int, bool) {
-	t.Helper()
-	python, ok := cpytest.Lookup315()
-	if !ok {
-		return "", "", 0, false
-	}
-	cmd := exec.Command(python, "-P", "-s", "-B", "-c", src)
-	cmd.Env = cpytest.Env()
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	status := 0
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("CPython 3.15: %v", err)
-		}
-		status = exitErr.ExitCode()
-	}
-	return stdout.String(), stderr.String(), status, true
-}
-
-// matches315Reference reports whether the outputs of src are exactly those
-// of the configured CPython 3.15 reference. During the port, behavior that
-// changed intentionally in 3.15 fails a check's comparison with the 3.14
-// oracle; the check accepts the output when it matches the reference
-// instead, so that the check still fails for output that matches neither.
-// Then it logs how the output differs from the reference's as well.
-func matches315Reference(t testing.TB, src, gotOut, gotErr string, gotStatus int) bool {
-	t.Helper()
-	refOut, refErr, refStatus, ok := tryCPython315Full(t, src)
-	if !ok {
-		return false
-	}
-	if gotOut == refOut && gotErr == refErr && gotStatus == refStatus {
-		return true
-	}
-	if gotStatus != refStatus {
-		t.Logf("against CPython 3.15: exit status %d, want %d", gotStatus, refStatus)
-	}
-	if gotOut != refOut {
-		t.Logf("against CPython 3.15: stdout differs:\n%s", lineDiff(gotOut, refOut))
-	}
-	if gotErr != refErr {
-		t.Logf("against CPython 3.15: stderr differs:\n%s", lineDiff(gotErr, refErr))
-	}
-	return false
 }
 
 // reprOf returns repr(v) as a Go string.

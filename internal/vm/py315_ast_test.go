@@ -8,7 +8,7 @@ package vm
 import "testing"
 
 func TestPy315ASTConstructorMissingFields(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import ast
 
 def show(label, f):
@@ -27,7 +27,7 @@ show('three', lambda: ast.BinOp())
 }
 
 func TestPy315ASTConstructorKeywords(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import ast
 
 def show(label, f):
@@ -48,7 +48,7 @@ for cls in (ast.Name, MyName):
 }
 
 func TestPy315ASTConstructorFieldTypes(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import ast
 
 class Typed(ast.AST):
@@ -65,7 +65,7 @@ else:
 }
 
 func TestPy315ASTAbstractTypes(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _ast
 import ast
 import warnings
@@ -96,7 +96,7 @@ print('none', _ast._is_abstract(None))
 }
 
 func TestPy315ASTCopyReplace(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import ast
 import copy
 
@@ -118,7 +118,7 @@ show('missing given', lambda: sorted((k, repr(v)) for k, v in vars(copy.replace(
 }
 
 func TestPy315ASTPickleAndDeepcopy(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import ast
 import copy
 import pickle
@@ -151,7 +151,7 @@ for label, node in nodes:
 }
 
 func TestPy315ASTCompileFuncType(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _ast
 import ast
 
@@ -173,7 +173,7 @@ show('wrong node', lambda: compile(ast.Module([], []), '<t>', 'func_type', _ast.
 }
 
 func TestPy315ASTReprMissingFieldsAttribute(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import ast
 
 class M(type):

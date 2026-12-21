@@ -1,6 +1,6 @@
 // Differential tests of smaller changes of CPython 3.15 and of argument
 // errors that name None as CPython does. Every program runs with orochi
-// and with the CPython 3.15 reference; standard output, standard error and
+// and with CPython 3.15; standard output, standard error and
 // exit status must match.
 
 package vm
@@ -11,7 +11,7 @@ import "testing"
 // names: 3.15's method.__reduce__ mangles the name with the class of
 // __self__ (or __self__ itself, for a class), so that getattr finds it.
 func TestPy315MethodReducePrivateName(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle
 class Outer:
     def __m(self): return 'm'
@@ -49,7 +49,7 @@ print(m.__reduce__()[1][1])
 // None, as _PyArg_BadArgument and the converters of getargs.c do, where
 // other types are named by their type.
 func TestNoneArgumentErrors(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sqlite3
 def t(label, f):
     try:
@@ -74,7 +74,7 @@ for v in [None, 1]:
 // PyFrozenSet_New makes it, and the other ways of making one keep it
 // tracked.
 func TestPy315FrozensetGCTracking(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import gc, pickle, marshal
 class C:
     pass

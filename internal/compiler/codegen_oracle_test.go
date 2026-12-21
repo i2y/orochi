@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/bytecode"
-	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // oracleCompare compiles src with orochi and with CPython and fails the
@@ -23,43 +22,12 @@ func oracleCompare(t *testing.T, src string) {
 		t.Fatal(err)
 	}
 	diffs := diffOracle("<module>", or.Codes[0], orochiOracleCode(co))
-	if len(diffs) != 0 && oracleMatches315(t, src) {
-		return
-	}
 	for _, d := range diffs {
 		t.Log(d)
 	}
 	if len(diffs) != 0 {
 		t.Errorf("%d oracle differences", len(diffs))
 	}
-}
-
-// oracleMatches315 reports whether orochi compiles src exactly as the
-// configured CPython 3.15 reference does. While the tree is ported to
-// 3.15, code that 3.15 compiles differently on purpose, such as the
-// qualnames of annotation scopes, differs from the 3.14 oracle's; a check
-// accepts it when it matches the reference instead, and logs how it
-// differs from the reference's otherwise.
-func oracleMatches315(t *testing.T, src string) bool {
-	t.Helper()
-	if _, ok := cpytest.Lookup315(); !ok {
-		return false
-	}
-	or, mod := oracleOneWith(t, src, "exec", cpytest.Command315)
-	if or.Error != nil {
-		t.Logf("CPython 3.15 rejects: %+v", or.Error)
-		return false
-	}
-	co, ex := Compile(mod, "<test>", "exec", nil, 0, []byte(src), nil)
-	if ex != nil {
-		t.Logf("compile error with the tree of CPython 3.15: %s: %s", ex.Type, ex.Msg)
-		return false
-	}
-	diffs := diffOracle("<module>", or.Codes[0], orochiOracleCode(co))
-	for _, d := range diffs {
-		t.Logf("against CPython 3.15: %s", d)
-	}
-	return len(diffs) == 0
 }
 
 // TestAddopNameOracle checks that the names of ADDOP_NAME instructions are

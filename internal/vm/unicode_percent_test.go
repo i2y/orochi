@@ -15,7 +15,7 @@ func fmtPct(ts *ThreadState, format, pyArgs string, args Value) fmtCase {
 
 func TestUnicodePercentStr(t *testing.T) {
 	ts := newTestThreadState(t)
-	fmtDiff315(t, ts, []fmtCase{
+	fmtDiff(t, ts, []fmtCase{
 		fmtPct(ts, "", "()", fmtT()),
 		fmtPct(ts, "abc", "()", fmtT()),
 		fmtPct(ts, "%s", "'abc'", fmtS("abc")),
@@ -67,7 +67,7 @@ func TestUnicodePercentStr(t *testing.T) {
 
 func TestUnicodePercentInt(t *testing.T) {
 	ts := newTestThreadState(t)
-	fmtDiff315(t, ts, []fmtCase{
+	fmtDiff(t, ts, []fmtCase{
 		fmtPct(ts, "%d", "42", fmtI(42)),
 		fmtPct(ts, "%i", "-42", fmtI(-42)),
 		fmtPct(ts, "%u", "7", fmtI(7)),
@@ -149,7 +149,7 @@ func TestUnicodePercentInt(t *testing.T) {
 func TestUnicodePercentFloat(t *testing.T) {
 	ts := newTestThreadState(t)
 	pi := fmtF(3.14159)
-	fmtDiff315(t, ts, []fmtCase{
+	fmtDiff(t, ts, []fmtCase{
 		fmtPct(ts, "%f", "1.5", fmtF(1.5)),
 		fmtPct(ts, "%.2f", "3.14159", pi),
 		fmtPct(ts, "%e", "12345.678", fmtF(12345.678)),
@@ -195,7 +195,7 @@ func TestUnicodePercentFloat(t *testing.T) {
 
 func TestUnicodePercentChar(t *testing.T) {
 	ts := newTestThreadState(t)
-	fmtDiff315(t, ts, []fmtCase{
+	fmtDiff(t, ts, []fmtCase{
 		fmtPct(ts, "%c", "65", fmtI(65)),
 		fmtPct(ts, "%c", "'x'", fmtS("x")),
 		fmtPct(ts, "%c", "'\\xe9'", fmtS("é")),
@@ -227,7 +227,7 @@ func TestUnicodePercentMapping(t *testing.T) {
 	ts := newTestThreadState(t)
 	d := func(kv ...Value) Value { return fmtD(t, ts, kv...) }
 	a, b := fmtS("a"), fmtS("b")
-	fmtDiff315(t, ts, []fmtCase{
+	fmtDiff(t, ts, []fmtCase{
 		fmtPct(ts, "%(a)s", "{'a': 1}", d(a, fmtI(1))),
 		fmtPct(ts, "%(a)s %(b)d", "{'a': 'x', 'b': 2}", d(a, fmtS("x"), b, fmtI(2))),
 		fmtPct(ts, "%(a)5.1f|", "{'a': 2.25}", d(a, fmtF(2.25))),
@@ -259,7 +259,7 @@ func TestUnicodePercentMapping(t *testing.T) {
 func TestUnicodePercentArgs(t *testing.T) {
 	ts := newTestThreadState(t)
 	pi := fmtF(3.14159)
-	fmtDiff315(t, ts, []fmtCase{
+	fmtDiff(t, ts, []fmtCase{
 		fmtPct(ts, "%*d", "(5, 42)", fmtT(fmtI(5), fmtI(42))),
 		fmtPct(ts, "%-*d|", "(5, 42)", fmtT(fmtI(5), fmtI(42))),
 		fmtPct(ts, "%*d|", "(-5, 42)", fmtT(fmtI(-5), fmtI(42))),

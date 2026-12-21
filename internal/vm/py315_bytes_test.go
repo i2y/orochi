@@ -1,5 +1,4 @@
-// Differential tests of the bytes-like object behavior of CPython 3.15,
-// while most of the tree still compares with CPython 3.14.
+// Differential tests of the bytes-like object behavior of CPython 3.15.
 
 package vm
 
@@ -27,7 +26,7 @@ class I:
 // __index__, exports, subclasses, identity of one-byte results and the
 // allocation that remains.
 func TestPy315ByteArrayTakeBytes(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 xbyte = b'x'
 for n in [None, 0, 1, 3, 6, 7, -1, -6, -7]:
     b = bytearray(b'abcdef')
@@ -82,7 +81,7 @@ for size, n in [(1, None), (1, 0), (1, 1), (2, 1), (3, 1), (3, 2), (10, 4), (10,
 // TestPy315ByteArrayReprAndAllocation checks the bytes-style smart-quote
 // repr, the 3.15 backing-storage sizes, clearing and failed re-initialization.
 func TestPy315ByteArrayReprAndAllocation(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 for data in [b'', b"'", b'"', b"'\"", b"\\'\n\x00\x7f"]:
     print('repr', repr(bytearray(data)), repr(data))
 class BA(bytearray): pass
@@ -117,7 +116,7 @@ for values in [[65, 300], [300], (65, -1), [65, 'x']]:
 // TestPy315BytesReplaceKeyword checks the keyword count of bytes.replace
 // and bytearray.replace, including positional-only old/new and duplicates.
 func TestPy315BytesReplaceKeyword(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 print('sig', bytes.replace.__text_signature__, bytearray.replace.__text_signature__)
 show('bytes-count', b'aaaa'.replace, b'a', b'b', count=2)
 show('bytes-count-index', b'aaaa'.replace, b'a', b'b', count=I(1))
@@ -135,7 +134,7 @@ show('huge-count', b'aaaa'.replace, b'a', b'b', count=2**100)
 // TestPy315FromHexAndHexWidth checks the fromhex end-of-input fixes and
 // Py_ssize_t conversion of bytes_per_sep in bytes.hex and bytearray.hex.
 func TestPy315FromHexAndHexWidth(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 for s in ['', ' ', '0', '0 ', '00 ', '00  ', '0 0', '0\\t', '0\\nx', 'ab cd  ', 'ab c']:
     show(('fromhex', repr(s)), bytes.fromhex, s)
     show(('ba-fromhex', repr(s)), bytearray.fromhex, s)
@@ -151,7 +150,7 @@ show('hex-index', lambda: b'abcdef'.hex(':', I(-2)))
 // argument positions, mapping-key errors, width and precision overflow and
 // conversion diagnostics of bytes % args (and thereby bytearray % args).
 func TestPy315BytesPercentDiagnostics(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 for fmtargs in [
     (b'%d', ()), (b'%d', (1, 2)), (b'%s', (b'a', b'b')),
     (b'%d', (b'x',)), (b'%x', (1.2,)), (b'%f', ('x',)),
@@ -190,7 +189,7 @@ show('ba-percent', lambda: bytearray(b'%d') % (1,))
 // TestPy315IntSmallCache checks the visible edges of the -5..1024 small
 // int cache through sys.getrefcount's immortality, and int identity.
 func TestPy315IntSmallCache(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import sys
 big = 3 << 30
 for n in [-6, -5, 0, 255, 256, 257, 1023, 1024, 1025, 5000]:
@@ -208,7 +207,7 @@ print('identity-2000-type', type(x is y).__name__)
 // clinic conversion, the huge-length overflow errors and the byteorder and
 // signed edges.
 func TestPy315IntToBytesEdges(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 for n in [-1, -2**63, 0, 1, 2]:
     show(('tobytes-len', n), lambda n=n: (255).to_bytes(n, 'big'))
 show('tobytes-huge', lambda: (1).to_bytes(2**63 - 1, 'big'))
@@ -231,7 +230,7 @@ show('tobytes-length-str', lambda: (1).to_bytes('x', 'big'))
 // protocol: non-contiguous buffers fail, contiguous ones and bytes-like
 // objects work, and __bytes__ is only a fallback.
 func TestPy315IntFromBytesBuffer(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 m = memoryview(b'\\x01\\x02\\x03\\x04')
 show('noncontig', lambda: int.from_bytes(m[::2], 'big'))
 show('contig', lambda: int.from_bytes(m[1:3], 'big'))
@@ -260,7 +259,7 @@ show('nomemory', lambda: int.from_bytes(memoryview(b'abcd').cast('i'), 'big'))
 
 // TestPy315SliceClassGetitem checks slice.__class_getitem__.
 func TestPy315SliceClassGetitem(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 for expr, f in [
     ('one', lambda: slice[int]),
     ('two', lambda: slice[int, bytes]),
@@ -277,7 +276,7 @@ for expr, f in [
 // TestPy315MemoryviewComplex checks the complex formats Zf and Zd of
 // memoryview: casting, reading, writing, equality and the error messages.
 func TestPy315MemoryviewComplex(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import array
 show('cast-zf', lambda: memoryview(b'\\x00'*8).cast('Zf').tolist())
 show('cast-zd', lambda: memoryview(b'\\x00'*16).cast('Zd').tolist())
@@ -323,7 +322,7 @@ show('hex-zf', lambda: memoryview(array.array('Zf', [1+2j])).hex())
 
 // TestPy315MemoryviewE checks the half-float format e of memoryview.
 func TestPy315MemoryviewE(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import array
 def arrmv(fmt, vals):
     a = array.array(fmt, vals)
@@ -348,7 +347,7 @@ show('eq-e-e', lambda: memoryview(array.array('e', [1.5])) == memoryview(array.a
 // TestPy315ArrayNewTypecodes checks array's typecodes e, Zf and Zd, the
 // tuple type of array.typecodes and the constructor validation.
 func TestPy315ArrayNewTypecodes(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import array
 show('typecodes', lambda: array.typecodes)
 show('typecodes-type', lambda: type(array.typecodes).__name__)
@@ -410,7 +409,7 @@ show('zf-repeat', lambda: (array.array('Zf', [1+2j]) * 2).tolist())
 // TestPy315ArrayPickle checks pickling and the array reconstructor of the
 // new typecodes.
 func TestPy315ArrayPickle(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import array, pickle
 from array import _array_reconstructor
 for proto in range(0, 6):
@@ -433,7 +432,7 @@ show('recon-e-empty', lambda: _array_reconstructor(array.array, 'e', 26, b'').to
 // TestPy315StructComplex checks the Zf and Zd formats of struct in every
 // byte order.
 func TestPy315StructComplex(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import struct
 for fmt in ['Zf', 'Zd', '@Zf', '@Zd', '=Zf', '=Zd', '<Zf', '<Zd', '>Zf', '>Zd', '!Zf', '!Zd']:
     show(('pack', fmt), lambda fmt=fmt: struct.pack(fmt, 1.5+2.5j).hex())
@@ -496,7 +495,7 @@ show('struct-obj-unpack', lambda: s.unpack(s.pack(1+2j)))
 // TestPy315StructHalfInit checks the checks of a half-initialized Struct
 // and the deprecation warnings of its construction.
 func TestPy315StructHalfInit(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import warnings, struct
 def showc(label, f):
     with warnings.catch_warnings(record=True) as ws:
@@ -583,7 +582,7 @@ showc('struct-repr-zf', lambda: repr(struct.Struct('Zf')))
 // TestPy315StructPackIntoArgs checks the argument errors of pack_into,
 // which the clinic conversion of 3.15 changed.
 func TestPy315StructPackIntoArgs(t *testing.T) {
-	checkSameAsCPython315(t, py315BytesPrelude+`
+	checkSameAsCPython(t, py315BytesPrelude+`
 import struct
 s = struct.Struct('i')
 show('missing-both', lambda: s.pack_into())

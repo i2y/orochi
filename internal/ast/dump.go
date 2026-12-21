@@ -18,25 +18,17 @@ import (
 var IsPrintable = pyunicode.IsPrintable
 
 // Dump formats n as ast.dump(n, include_attributes=includeAttributes) does in
-// CPython 3.14 (annotate_fields=True, indent=None, show_empty=False).
+// CPython 3.15 (annotate_fields=True, indent=None, show_empty=False), which
+// omits a field of type expr_context whose value is Load().
 func Dump(n Node, includeAttributes bool) string {
 	var b strings.Builder
 	dumpValue(&b, reflect.ValueOf(n), dumpOptions{attrs: includeAttributes})
 	return b.String()
 }
 
-// Dump315 is Dump as ast.dump does it in CPython 3.15, which also omits a
-// field of type expr_context whose value is Load().
-func Dump315(n Node, includeAttributes bool) string {
-	var b strings.Builder
-	dumpValue(&b, reflect.ValueOf(n), dumpOptions{attrs: includeAttributes, omitLoad: true})
-	return b.String()
-}
-
-// dumpOptions are the options of a dump: attrs is include_attributes, and
-// omitLoad omits the Load context of expressions, as CPython 3.15 does.
+// dumpOptions are the options of a dump: attrs is include_attributes.
 type dumpOptions struct {
-	attrs, omitLoad bool
+	attrs bool
 }
 
 var (
@@ -129,7 +121,7 @@ func dumpNode(b *strings.Builder, v reflect.Value, opts dumpOptions) {
 				continue
 			}
 		}
-		if opts.omitLoad && fv.Type() == exprContextType && fv.Interface().(ExprContextTy) == Load {
+		if fv.Type() == exprContextType && fv.Interface().(ExprContextTy) == Load {
 			continue
 		}
 		sep()

@@ -3,7 +3,7 @@
 // longer block the exporter's resize once the running code does not hold
 // the view, as CPython's reference counts do, and the decision does not
 // depend on how fast Go's cleanup goroutine runs. The Python programs run
-// with orochi and with CPython 3.14 (checkSameAsCPython), which must print
+// with orochi and with CPython 3.15 (checkSameAsCPython), which must print
 // the same.
 
 package vm

@@ -79,14 +79,6 @@ func runOracle(t *testing.T, requests []map[string]string, extra bool) []oracleR
 	return results
 }
 
-func runOracle315(requests []map[string]string, extra bool) ([]oracleResult, error) {
-	py, ok := cpytest.Lookup315()
-	if !ok {
-		return nil, fmt.Errorf("no CPython 3.15 reference")
-	}
-	return runOraclePython(py, requests, extra)
-}
-
 func stringIOReadline(text string) ReadlineFunc {
 	pos := 0
 	return func() ([]byte, error) {
@@ -203,12 +195,11 @@ func compareOracle(t *testing.T, label, text string, ref oracleResult, extra boo
 }
 
 type oracleMismatch struct {
-	index         int
-	label         string
-	request       map[string]string
-	gotJSON       string
-	wantJSON      string
-	oracle315JSON string
+	index    int
+	label    string
+	request  map[string]string
+	gotJSON  string
+	wantJSON string
 }
 
 func decodeNativeForCorpus(encoding string, data []byte) (string, bool) {
@@ -325,26 +316,8 @@ func TestErrors(t *testing.T) {
 				})
 			}
 		}
-		if len(mismatches) == 0 {
-			continue
-		}
-		fallbackReqs := make([]map[string]string, len(mismatches))
-		for i, m := range mismatches {
-			fallbackReqs[i] = m.request
-		}
-		refs315, err315 := runOracle315(fallbackReqs, extra)
-		for i, m := range mismatches {
-			if err315 == nil {
-				m.oracle315JSON = oracleTokenErrorJSON(refs315[i])
-				if m.gotJSON == m.oracle315JSON {
-					continue
-				}
-			}
-			if m.oracle315JSON != "" {
-				t.Errorf("%s (extra=%v) mismatch\noracle 3.14: %.2000s\noracle 3.15: %.2000s\ngo:          %.2000s", m.label, extra, m.wantJSON, m.oracle315JSON, m.gotJSON)
-			} else {
-				t.Errorf("%s (extra=%v) mismatch\noracle: %.2000s\ngo:     %.2000s", m.label, extra, m.wantJSON, m.gotJSON)
-			}
+		for _, m := range mismatches {
+			t.Errorf("%s (extra=%v) mismatch\noracle: %.2000s\ngo:     %.2000s", m.label, extra, m.wantJSON, m.gotJSON)
 		}
 	}
 }

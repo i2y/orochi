@@ -229,13 +229,6 @@ func checkJsonProgram(t *testing.T, src string) {
 	checkJsonProgramAs(t, src, cpytest.Command)
 }
 
-// checkJsonProgram315 is checkJsonProgram against CPython 3.15, for the
-// behaviors of the encoder that 3.15 changed.
-func checkJsonProgram315(t *testing.T, src string) {
-	t.Helper()
-	checkJsonProgramAs(t, src, cpytest.Command315)
-}
-
 func checkJsonProgramAs(t *testing.T, src string, command func(testing.TB, ...string) *exec.Cmd) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "prog.py")
@@ -272,7 +265,7 @@ func checkJsonProgramAs(t *testing.T, src string, command func(testing.TB, ...st
 // docstrings, members (read-only), the attributes make_scanner reads from
 // its context and their order, and the errors of their arguments.
 func TestJsonModule(t *testing.T) {
-	checkJsonProgram315(t, `print(_json.__name__, ascii(_json.__doc__))
+	checkJsonProgram(t, `print(_json.__name__, ascii(_json.__doc__))
 print(sorted(n for n in dir(_json) if not n.startswith('__')))
 for f in (_json.scanstring, _json.encode_basestring_ascii, _json.encode_basestring):
     print(f.__name__, f.__module__, type(f).__name__, f.__text_signature__)
@@ -375,7 +368,7 @@ except ImportError:
 // characters with strict and without, the errors and their positions,
 // the arguments, every character width and big strings.
 func TestJsonScanstring(t *testing.T) {
-	checkJsonProgram315(t, `scanstring = _json.scanstring
+	checkJsonProgram(t, `scanstring = _json.scanstring
 
 # Lib/test/test_json/test_scanstring.py: test_scanstring
 for args in [
@@ -1037,7 +1030,7 @@ show(dumps, {'a': d, 'b': [d, {'c': d}]})
 // make_encoder and of a bad encoder, the indent levels, gh-142831's
 // mutations, test_dump, test_default and test_fail's notes.
 func TestJsonEncode(t *testing.T) {
-	checkJsonProgram315(t, `c_make_encoder = _json.make_encoder
+	checkJsonProgram(t, `c_make_encoder = _json.make_encoder
 
 class BadBool:
     def __bool__(self):
@@ -1336,7 +1329,7 @@ show(dumps, {'b': 1, 'a': 2, '\xe9': 3, '\u20ac': 4, '\U0001f600': 5, 'A': 6}, s
 // JSONDecoder sets and scanner_new gives the 3.14 decoder that orochi
 // embeds until the library is switched.
 func TestJsonScannerOfLibraryDecoder(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import json, json.decoder, _json
 s = _json.make_scanner(json.decoder.JSONDecoder())
 print(type(s).__name__, s.array_hook, s.object_hook, s.object_pairs_hook, s.strict)
@@ -1360,7 +1353,7 @@ except AttributeError as e:
 // and tuples that are iterated (PySequence_Fast), and str subclasses as
 // keys, values and separators.
 func TestJsonEncodeMarkers(t *testing.T) {
-	checkJsonProgram315(t, `def make(markers, default, **kw):
+	checkJsonProgram(t, `def make(markers, default, **kw):
     return _json.make_encoder(markers, default, _json.encode_basestring_ascii,
                               kw.get('indent'), ':', ',', False, False, True)
 
@@ -1532,7 +1525,7 @@ show(dumps, {'a': 1}, separators=(',', IntStr(':')))
 // encode_basestring (test_encode_basestring_ascii) on strs of every
 // width, and which encoders make_encoder calls.
 func TestJsonEncodeBasestring(t *testing.T) {
-	checkJsonProgram315(t, `# Lib/test/test_json/test_encode_basestring_ascii.py
+	checkJsonProgram(t, `# Lib/test/test_json/test_encode_basestring_ascii.py
 CASES = [
     ('/\\"\ucafe\ubabe\uab98\ufcde\ubcda\uef4a\x08\x0c\n\r\t`+"`"+`1~!@#$%^&*()_+-=[]{}|;:\',./<>?', '"/\\\\\\"\\ucafe\\ubabe\\uab98\\ufcde\\ubcda\\uef4a\\b\\f\\n\\r\\t`+"`"+`1~!@#$%^&*()_+-=[]{}|;:\',./<>?"'),
     ('\u0123\u4567\u89ab\ucdef\uabcd\uef4a', '"\\u0123\\u4567\\u89ab\\ucdef\\uabcd\\uef4a"'),

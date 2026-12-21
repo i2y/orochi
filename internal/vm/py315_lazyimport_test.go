@@ -1,10 +1,8 @@
 package vm
 
 // Differential tests of the lazy import runtime of CPython 3.15.3 (PEP 810)
-// against the reference interpreter. The programs write their modules into
-// a temporary directory and put it first on sys.path, because the embedded
-// standard library is still 3.14's and its importlib._bootstrap does not
-// know _find_and_load_lazy_submodule.
+// against CPython 3.15. The programs write their modules into a temporary
+// directory and put it first on sys.path.
 
 import (
 	"bytes"
@@ -39,7 +37,7 @@ sys.path.insert(0, d)
 `
 
 func TestPy315LazyImportBasic(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import lazmod_a
 print('1:', type(globals()['lazmod_a']).__name__)
 print('2:', 'lazmod_a' in sys.lazy_modules)
@@ -58,7 +56,7 @@ print('10:', x)
 }
 
 func TestPy315LazyImportDotted(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import lpkg.deep.leaf
 print('1:', type(globals()['lpkg']).__name__)
 print('2:', sorted(m for m in sys.lazy_modules if m.startswith('lpkg')))
@@ -70,7 +68,7 @@ print('6:', sorted(m for m in sys.modules if m.startswith('lpkg')))
 }
 
 func TestPy315LazyImportFrom(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy from lpkg.sub import val
 print('1:', type(globals()['val']).__name__)
 print('2:', 'lpkg.sub' in sys.modules)
@@ -80,7 +78,7 @@ print('4:', type(globals()['val']).__name__)
 }
 
 func TestPy315LazyImportRelative(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 w('lpkg/reluser.py', 'lazy from . import sub\nlazy from .sub import val\ndef use():\n    return sub.val + val\n')
 import lpkg.reluser
 print('1:', sorted(m for m in sys.lazy_modules if 'reluser' in m or m.endswith('.sub')))
@@ -89,7 +87,7 @@ print('2:', lpkg.reluser.use())
 }
 
 func TestPy315LazyModulesList(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 __lazy_modules__.append('skipme')
 print('1:', type(__lazy_modules__).__name__)
 import lazmod_a
@@ -101,7 +99,7 @@ print('3:', type(globals()['lpkg']).__name__)
 }
 
 func TestPy315SysSetLazyImports(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 print('1:', sys.get_lazy_imports())
 sys.set_lazy_imports('all')
 print('2:', sys.get_lazy_imports(), sys.flags.lazy_imports)
@@ -124,7 +122,7 @@ except ValueError as e:
 }
 
 func TestPy315LazyImportsFilter(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 calls = []
 def filt(modname, name, fromlist):
     calls.append((modname, name, fromlist))
@@ -147,7 +145,7 @@ except ValueError as e:
 }
 
 func TestPy315LazyImportBuiltinDirect(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 import builtins
 lz = builtins.__lazy_import__('lazmod_a')
 print('1:', type(lz).__name__)
@@ -165,7 +163,7 @@ for args in [('lazmod_a', None), (None,), (123,)]:
 }
 
 func TestPy315LazyImportBuiltinReplaced(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 import builtins
 seen = []
 def mine(name, gl, lo, fromlist, level):
@@ -184,7 +182,7 @@ except ImportError as e:
 }
 
 func TestPy315LazyImportErrorMissing(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import no_such_module_xyz
 print('1: declared')
 try:
@@ -196,7 +194,7 @@ except ImportError as e:
 }
 
 func TestPy315LazyImportErrorRaising(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import raisemod
 try:
     raisemod.q
@@ -211,7 +209,7 @@ except Exception as e:
 }
 
 func TestPy315LazyImportFromMissingAttr(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy from lazmod_a import nosuchattr
 print('1: declared')
 try:
@@ -223,7 +221,7 @@ except ImportError as e:
 }
 
 func TestPy315LazyImportRepr(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import lazmod_a
 lz = globals()['lazmod_a']
 print('1:', repr(lz).replace(d, 'TMP'))
@@ -244,7 +242,7 @@ except ImportError as e:
 func TestPy315LazyImportClassBodyAndComprehension(t *testing.T) {
 	// LOAD_FROM_DICT_OR_GLOBALS in a class body and the closure load of a
 	// comprehension reify the placeholder as the module level does.
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import lazmod_a
 class C:
     ref = lazmod_a
@@ -256,7 +254,7 @@ print('2:', type(f()).__name__)
 }
 
 func TestPy315LazyImportThreads(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 import threading
 lazy import lazmod_a
 results = []
@@ -283,7 +281,7 @@ print('1:', sorted(set(results)))
 // object itself.
 
 func TestPy315LazyCacheLoadGlobal(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 x = 1
 def f():
     s = 0
@@ -301,7 +299,7 @@ except TypeError:
 }
 
 func TestPy315LazyCacheStoreGlobal(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 x = 1
 def setter():
     global x
@@ -324,7 +322,7 @@ except TypeError:
 }
 
 func TestPy315LazyCacheModuleLevel(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 x = 1
 lazy import lazmod_a
 acc = 0
@@ -343,7 +341,7 @@ except TypeError:
 }
 
 func TestPy315LazyCacheModuleAttr(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 import types
 mod = types.ModuleType('m')
 mod.x = 1
@@ -363,7 +361,7 @@ except TypeError:
 }
 
 func TestPy315LazyCacheBuiltin(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 def f():
     return len
 for _ in range(100):
@@ -376,7 +374,7 @@ print('2:', type(f()).__name__)
 }
 
 func TestPy315LazyCacheReload(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 w('xmod.py', 'xrealval = 5\n')
 w('reluser2.py', 'x = 1\ndef f():\n    s = 0\n    for _ in range(100):\n        s += x\n    return s\n')
 import reluser2
@@ -394,7 +392,7 @@ except TypeError:
 }
 
 func TestPy315LazyImportCycleError(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 print('1:', ImportCycleError.__mro__[1].__name__)
 print('2:', ImportCycleError.__module__)
 w('cyclic1.py', 'import sys\nm = sys.modules["__main__"]\nx = m.cyclic1\n')
@@ -411,7 +409,7 @@ except Exception as e:
 func TestPy315LazyImportFromModuleAttr(t *testing.T) {
 	// A lazy submodule of a package is loaded by the attribute access on
 	// the package, through the pending-submodules machinery.
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 lazy import lpkg.sub
 print('1:', type(globals()['lpkg']).__name__)
 print('2:', 'lpkg' in sys.modules)
@@ -432,10 +430,10 @@ func runOrochiArgs(args []string, src string) (string, string, int) {
 	return stdout.String(), stderr.String(), processExitStatus(status)
 }
 
-// runCPython315Args runs src with the 3.15 reference and the same arguments.
-func runCPython315Args(t testing.TB, args []string, src string, env ...string) (string, string, int) {
+// runCPythonArgs runs src with CPython 3.15 and the same arguments.
+func runCPythonArgs(t testing.TB, args []string, src string, env ...string) (string, string, int) {
 	t.Helper()
-	argv := append([]string{cpython315Path(t)}, args...)
+	argv := append([]string{cpython(t)}, args...)
 	argv = append(argv, "-c", src)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = append(cppytest.Env(), env...)
@@ -453,11 +451,6 @@ func runCPython315Args(t testing.TB, args []string, src string, env ...string) (
 	return stdout.String(), stderr.String(), status
 }
 
-func cpython315Path(t testing.TB) string {
-	t.Helper()
-	return cppytest.Path315(t)
-}
-
 func TestPy315LazyImportsXOption(t *testing.T) {
 	src := `import sys
 print('1:', sys.get_lazy_imports(), sys.flags.lazy_imports)
@@ -467,7 +460,7 @@ print('1:', sys.get_lazy_imports(), sys.flags.lazy_imports)
 		{"-P", "-s", "-B", "-X", "lazy_imports=normal"},
 	} {
 		gotOut, gotErr, gotStatus := runOrochiArgs(args, src)
-		wantOut, wantErr, wantStatus := runCPython315Args(t, args, src)
+		wantOut, wantErr, wantStatus := runCPythonArgs(t, args, src)
 		if gotOut != wantOut || gotStatus != wantStatus {
 			t.Errorf("args %v: got (%q, %d), want (%q, %d)", args, gotOut, gotStatus, wantOut, wantStatus)
 		}
@@ -481,7 +474,7 @@ func TestPy315LazyImportsXOptionBad(t *testing.T) {
 	// the message core, since the fatal-error framing can differ.
 	src := `pass`
 	gotOut, gotErr, _ := runOrochiArgs([]string{"-P", "-s", "-B", "-X", "lazy_imports=bogus"}, src)
-	wantOut, wantErr, _ := runCPython315Args(t, []string{"-P", "-s", "-B", "-X", "lazy_imports=bogus"}, src)
+	wantOut, wantErr, _ := runCPythonArgs(t, []string{"-P", "-s", "-B", "-X", "lazy_imports=bogus"}, src)
 	const core = "config_init_lazy_imports: -X lazy_imports: invalid value; expected 'all' or 'normal'"
 	if !strings.Contains(gotErr, core) {
 		t.Errorf("orochi stderr missing fatal error %q:\n%s", core, gotErr)
@@ -502,7 +495,7 @@ print('1:', sys.get_lazy_imports(), sys.flags.lazy_imports)
 `
 	t.Setenv("PYTHON_LAZY_IMPORTS", "all")
 	gotOut, _, gotStatus := runOrochiArgs([]string{}, src)
-	wantOut, _, wantStatus := runCPython315Args(t, []string{}, src, "PYTHON_LAZY_IMPORTS=all")
+	wantOut, _, wantStatus := runCPythonArgs(t, []string{}, src, "PYTHON_LAZY_IMPORTS=all")
 	if gotOut != wantOut || gotStatus != wantStatus {
 		t.Errorf("PYTHON_LAZY_IMPORTS=all: got (%q, %d), want (%q, %d)", gotOut, gotStatus, wantOut, wantStatus)
 	}
@@ -512,7 +505,7 @@ print('1:', sys.get_lazy_imports(), sys.flags.lazy_imports)
 }
 
 func TestPy315LazyImportSetLazyAttributes(t *testing.T) {
-	checkSameAsCPython315(t, lazyModSetup+`
+	checkSameAsCPython(t, lazyModSetup+`
 import _imp
 lazy import lpkg.sub
 print('1:', sorted(m for m in sys.lazy_modules if m.startswith('lpkg')))
@@ -533,7 +526,7 @@ except AttributeError as e:
 // a str subclass's __hash__ runs, and a module's own __getattr__ still
 // answers after them.
 func TestPy315ModuleAttrMissHashesName(t *testing.T) {
-	checkSameAsCPython315(t, `import types
+	checkSameAsCPython(t, `import types
 class S(str):
     calls = 0
     def __hash__(self):

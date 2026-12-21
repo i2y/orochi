@@ -3,7 +3,7 @@
 package vm
 
 // Differential tests of stringio.go and of the IncrementalNewlineDecoder
-// of textio.go: each program runs with orochi and with CPython 3.14
+// of textio.go: each program runs with orochi and with CPython 3.15
 // (ioCheckProgram), which must print the same. stringioPrelude adds
 // ashow(label, f), show() with ascii() in place of repr(), for text that
 // is not ASCII.

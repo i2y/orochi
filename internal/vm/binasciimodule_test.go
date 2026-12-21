@@ -1,7 +1,7 @@
 package vm
 
 // Tests of binasciimodule.go: Python programs that use the binascii module
-// run with orochi and with CPython 3.14 (checkStructProgram of
+// run with orochi and with CPython 3.15 (checkStructProgram of
 // structmodule_test.go), whose outputs must be the same.
 
 import "testing"
@@ -20,7 +20,7 @@ class BadBool:
 // functions (docstrings and text signatures) and the exceptions Error and
 // Incomplete with CPython 3.15.
 func TestBinasciiModule(t *testing.T) {
-	checkSameAsCPython315(t, binasciiPrelude+`print(sorted(n for n in dir(binascii) if not n.startswith('__')))
+	checkSameAsCPython(t, binasciiPrelude+`print(sorted(n for n in dir(binascii) if not n.startswith('__')))
 print(binascii.__name__, repr(binascii.__doc__))
 for name in sorted(n for n in dir(binascii) if not n.startswith('_') and n not in ('Error', 'Incomplete')):
     f = getattr(binascii, name)

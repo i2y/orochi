@@ -3,7 +3,7 @@ package vm
 // Tests of hamt.go through _testinternalcapi.hamt(), the hamt type that
 // CPython's tests use: Python programs run with orochi (by
 // runContextProgram of context_test.go, whose _testinternalcapi has hamt)
-// and with CPython 3.14, whose outputs must be the same. The keys hash to
+// and with CPython 3.15, whose outputs must be the same. The keys hash to
 // fixed values (ints and objects with a fixed __hash__), so the shapes of
 // the trees, and with them the orders of iteration, are CPython's.
 

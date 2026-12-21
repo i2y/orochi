@@ -1,7 +1,7 @@
 package vm
 
 // Tests of typesmodule.go: Python programs that use the _types module run
-// with orochi and with CPython 3.14, whose outputs must be the same.
+// with orochi and with CPython 3.15, whose outputs must be the same.
 
 import "testing"
 

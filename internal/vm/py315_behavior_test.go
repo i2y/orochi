@@ -5,13 +5,12 @@ package vm
 // exception-handler table fixes and lazy imports.
 // Every program runs with orochi and with CPython 3.15 and their standard
 // output, standard error and exit status must be the same; the tests skip
-// when OROCHI_CPYTHON315 has no 3.15 interpreter. The programs' syntax is
-// a syntax error in 3.14, so there is no 3.14 oracle for them.
+// when OROCHI_CPYTHON has no 3.15 interpreter.
 
 import "testing"
 
 func TestPy315Pep798Unpacking(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def s(label, it):
     print('eval', label)
     return it
@@ -42,7 +41,7 @@ print(r, order)
 }
 
 func TestPy315Pep798Errors(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 # unpacking a non-iterable element of the comprehension fails when the
 # comprehension executes, with the same type and message
 try:
@@ -62,7 +61,7 @@ print({**x for x in [{'a': 1}, {'a': 2}]})
 }
 
 func TestPy315UnaryPlusPatterns(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 # gh-135090: unary plus of a numeric literal folds in patterns
 def probe(v):
     match v:
@@ -85,7 +84,7 @@ print(+0.5, +True, type(+True).__name__)
 }
 
 func TestPy315ExceptHandlerCoverage(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 # gh-137288: the exception handler must not cover the instructions that
 # evaluate the condition of the loop the exception escapes through
 def f():
@@ -126,7 +125,7 @@ h()
 }
 
 func TestPy315LazyImportBinds(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 # orochi compiles lazy imports but still executes them eagerly; for
 # already-imported or side-effect-free modules the binding results are the
 # same as the reference's

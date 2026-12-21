@@ -3,7 +3,7 @@
 package vm
 
 // Tests of the faulthandler module (faulthandlermodule.go) that run a
-// program with orochi and with CPython 3.14 (checkSameAsCPython) and
+// program with orochi and with CPython 3.15 (checkSameAsCPython) and
 // compare what they print: the dumps of the traceback of the threads
 // (_Py_DumpTracebackThreads, dump_traceback of traceback_dump.go), the
 // errors of the arguments, the watchdog thread of dump_traceback_later and

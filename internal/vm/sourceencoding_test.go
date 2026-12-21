@@ -6,8 +6,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // sourceEncodingCases are sources whose coding cookie names an encoding
@@ -163,12 +161,6 @@ func TestSourceEncodingScriptsSameAsCPython(t *testing.T) {
 			gotOut, gotErr, gotStatus := runProgramOrochi(file)
 			if gotOut == wantOut && gotErr == wantErr && gotStatus == wantStatus {
 				return
-			}
-			if ref, ok := cpytest.Lookup315(); ok {
-				refOut, refErr, refStatus := runProgramCPython(t, ref, file)
-				if gotOut == refOut && gotErr == refErr && gotStatus == refStatus {
-					return
-				}
 			}
 			if gotStatus != wantStatus {
 				t.Errorf("exit status %d, want %d", gotStatus, wantStatus)

@@ -3,14 +3,14 @@ package vm
 import "testing"
 
 // Differential tests of the CPython 3.15 behavior of the type machinery,
-// functions, code objects and frames, run against the 3.15 reference
-// through checkSameAsCPython315 (internal/vm/programs_test.go).
+// functions, code objects and frames, run against CPython 3.15
+// through checkSameAsCPython (internal/vm/programs_test.go).
 
 // TestPy315BoolSlotMessages covers the messages of the type slots of
 // 3.15's typeobject.c: __bool__ must return a bool, and the validation
 // of the __len__ fallback of bool().
 func TestPy315BoolSlotMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -69,7 +69,7 @@ show('bool-is-none', lambda: bool(BN()))
 // compare the type itself with the new base, and lookups see the new
 // bases at once.
 func TestPy315SetBasesWidened(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -251,7 +251,7 @@ print('cache-back', j.m())
 // TestPy315SetBasesMessages covers the messages of setattr and delattr
 // of the special attributes of types.
 func TestPy315SetBasesMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -276,7 +276,7 @@ show('set-bases-nontype', lambda: setattr(H, '__bases__', (1,)))
 // TestPy315MroMessages covers the messages of mro() checks of 3.15,
 // prefixed with the name of the type.
 func TestPy315MroMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -323,7 +323,7 @@ except TypeError as e:
 // types: tuple subclasses may have slots in 3.15, other variable-size
 // bases may not.
 func TestPy315SlotsVarsize(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -460,7 +460,7 @@ print('member', type(TT.__dict__['x']).__name__, TT.__dict__['x'].__objclass__._
 // __weakref__ descriptors of 3.15: one per interpreter, created for
 // object, in the dict of every class that uses them.
 func TestPy315SharedDictDescriptors(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 class C1:
     pass
 class C2:
@@ -509,7 +509,7 @@ print('inst-weakref', weakref.ref(c)() is c, type(c.__weakref__).__name__)
 // TestPy315TypeAnnotateMessages covers the message of a non-dict
 // __annotate__ result of a type.
 func TestPy315TypeAnnotateMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -543,7 +543,7 @@ show('annotate-int', lambda: B.__annotations__)
 // lazy_import instance can exist; what is left to observe is the type
 // itself: its name, doc, methods, and its refusals.
 func TestPy315LazyImportType(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import types
 T = types.LazyImportType
 print(repr(T), T.__module__, T.__qualname__, T.__name__)
@@ -577,7 +577,7 @@ print('kind', type(T.__dict__['__repr__']).__name__, type(T.__dict__['__getattri
 // TestPy315BufferSlotMessage covers slot_bf_getbuffer's validation of a
 // Python-defined __buffer__: 3.15 rewords the non-memoryview error.
 func TestPy315BufferSlotMessage(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 class B:
     def __buffer__(self, flags):
         return 42
@@ -603,7 +603,7 @@ except TypeError as e:
 // type_set_bases: assigning __bases__ of a class whose metaclass mro()
 // reenters the assignment is rejected differently than in 3.14.
 func TestPy315SetBasesReentrance(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 class A: pass
 class B: pass
 class EvilMeta(type):

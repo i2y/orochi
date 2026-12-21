@@ -1,7 +1,7 @@
 package vm
 
 // Tests of descrobject.go. The first ones run Python programs that use the
-// descriptor types with orochi and with CPython 3.14, whose outputs must be
+// descriptor types with orochi and with CPython 3.15, whose outputs must be
 // the same; the last ones call the descriptors of a type defined here
 // through the C API.
 
@@ -41,12 +41,6 @@ def show(label, f):
 func checkDescrProgram(t *testing.T, src string) {
 	t.Helper()
 	checkSameAsCPython(t, descrPrelude+src)
-}
-
-// checkDescrProgram315 is checkDescrProgram against CPython 3.15.
-func checkDescrProgram315(t *testing.T, src string) {
-	t.Helper()
-	checkSameAsCPython315(t, descrPrelude+src)
 }
 
 // TestDescrMethodDescriptor compares with CPython method descriptors
@@ -1141,7 +1135,7 @@ func init() {
 // of 3.15: richcompare forwards only == and != to the mapping, so <, <=, >
 // and >= are the type errors of mappingproxy itself.
 func TestDescrMappingProxyOrder315(t *testing.T) {
-	checkDescrProgram315(t, `MP = type(type.__dict__)
+	checkDescrProgram(t, `MP = type(type.__dict__)
 d = {'a': 1, 'b': 2}
 mp = MP(d)
 show("mp < mp", lambda: mp < mp)

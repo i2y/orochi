@@ -17,7 +17,7 @@ import (
 
 // Tests of the interactive loop (pythonrun_interactive.go). TestInteractive
 // runs command lines that reach the loop, with their input as standard
-// input, in-process with py_BytesMain and with CPython 3.14 as a process
+// input, in-process with py_BytesMain and with CPython 3.15 as a process
 // (runPymainCases): standard input is not a terminal for either, so both
 // run the basic REPL, which reads with PyOS_StdioReadline in CPython.
 // TestInteractiveAPI calls PyRun_InteractiveOneFlags,

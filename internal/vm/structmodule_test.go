@@ -1,7 +1,7 @@
 package vm
 
 // Tests of structmodule.go: Python programs that use the _struct module
-// (and Lib/struct.py over it) run with orochi and with CPython 3.14, whose
+// (and Lib/struct.py over it) run with orochi and with CPython 3.15, whose
 // outputs must be the same. binasciimodule_test.go runs its programs with
 // the helpers of this file.
 
@@ -25,7 +25,7 @@ var structStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkStructProgram runs src, which imports _struct or struct, with
-// orochi and with CPython 3.14 and fails the test when their standard
+// orochi and with CPython 3.15 and fails the test when their standard
 // output or error differ.
 //
 // orochi: the start-up does not install the import system yet (see the

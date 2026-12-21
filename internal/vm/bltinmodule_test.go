@@ -10,7 +10,7 @@ import (
 
 // The differential tests of bltinmodule.go, rangeobject.go, enumobject.go
 // and fileobject.go. bltinT.diff calls the builtins from Go with arguments
-// made in Go and compares the outcome of each call with what CPython 3.14
+// made in Go and compares the outcome of each call with what CPython 3.15
 // prints for the same Python expression; bltinProgramDiff runs Python
 // statements with the exec() of the builtins module, printing through its
 // print() to a sys.stdout written in Python, and compares what they print
@@ -172,18 +172,11 @@ type bltinCase struct {
 	fn func() Value
 }
 
-// diff runs the statements src and then the cases in CPython 3.14, and
+// diff runs the statements src and then the cases in CPython 3.15, and
 // compares each line it prints with the outcome of the case in orochi.
 func (b *bltinT) diff(src string, cases []bltinCase) {
 	b.t.Helper()
 	b.diffRun(src, cases, runCPython)
-}
-
-// diff315 is diff against CPython 3.15, for the behaviors that 3.15
-// changed deliberately.
-func (b *bltinT) diff315(src string, cases []bltinCase) {
-	b.t.Helper()
-	b.diffRun(src, cases, runCPython315)
 }
 
 // diffRun is diff with the CPython runner oracle.
@@ -371,13 +364,6 @@ func bltinProgramDiff(t *testing.T, src string) {
 	bltinProgramDiffRun(t, src, runCPython)
 }
 
-// bltinProgramDiff315 is bltinProgramDiff against CPython 3.15, for the
-// behaviors that 3.15 changed deliberately.
-func bltinProgramDiff315(t *testing.T, src string) {
-	t.Helper()
-	bltinProgramDiffRun(t, src, runCPython315)
-}
-
 // bltinProgramDiffRun is bltinProgramDiff with the CPython runner oracle.
 func bltinProgramDiffRun(t *testing.T, src string, oracle func(testing.TB, string) string) {
 	t.Helper()
@@ -395,12 +381,6 @@ func bltinProgramDiffRun(t *testing.T, src string, oracle func(testing.TB, strin
 	}
 	if got == want {
 		return
-	}
-	if ref, ok := tryCPython315(t, bltinPrelude+src); ok {
-		if got == ref {
-			return
-		}
-		t.Logf("against CPython 3.15: output differs:\n%s", lineDiff(got, ref))
 	}
 	t.Errorf("output differs:\n%s", lineDiff(got, want))
 }
@@ -694,7 +674,7 @@ func TestBuiltinFunctions(t *testing.T) {
 		{"__import__()", func() Value { return c("__import__") }},
 		{"__import__('x', None, None, (), 'a')", func() Value { return c("__import__", s("x"), none, none, tup(), s("a")) }},
 	}
-	b.diff315("", cases)
+	b.diff("", cases)
 }
 
 // TestBuiltinClasses runs class statements (__build_class__) with
@@ -899,7 +879,7 @@ r(lambda: breakpoint())
 // closures, mappings as locals and the frames they run in, and globals(),
 // locals(), vars() and dir().
 func TestBuiltinEvalExec(t *testing.T) {
-	bltinProgramDiff315(t, `r(lambda: eval('a + 1', {'a': 1}))
+	bltinProgramDiff(t, `r(lambda: eval('a + 1', {'a': 1}))
 r(lambda: eval(1))
 r(lambda: exec(1))
 ns = {}
@@ -1271,7 +1251,7 @@ r(lambda: len(BigLen()))
 // signature of compile, with the module parameter of CPython 3.15, with
 // CPython 3.15's.
 func TestBuiltinCompileSignature(t *testing.T) {
-	bltinProgramDiff315(t, `import builtins
+	bltinProgramDiff(t, `import builtins
 f = builtins.compile
 print(repr(f.__doc__), repr(f.__text_signature__), repr(f.__qualname__), repr(f.__module__), repr(f.__self__ is builtins))
 `)
@@ -1290,7 +1270,7 @@ for n in funcs:
     f = getattr(builtins, n)
     print(n, repr(f.__doc__), repr(f.__text_signature__), repr(f.__qualname__), repr(f.__module__), repr(f.__self__ is builtins))
 # frozendict and sentinel are excluded: they are intended additions of the
-# branch to 3.14's builtins, verified against CPython 3.15 in
+# branch to builtins, verified against CPython 3.15 in
 # frozendictobject_test.go and sentinelobject_test.go.
 types_ = sorted(n for n, v in vars(builtins).items()
                 if isinstance(v, type) and not issubclass(v, BaseException) and n not in ('bytearray', 'memoryview', 'frozendict', 'sentinel')
@@ -1380,7 +1360,7 @@ func TestFileObject(t *testing.T) {
 	}
 	sel := func(py string) string { return "select.select([" + py + "], [], [], 0)" }
 	// 3.15 names the types in the messages of fileno() and readline().
-	b.diff315("import select\nclass F:\n    def __init__(self, v):\n        self.v = v\n    def fileno(self):\n        return self.v\n", []bltinCase{
+	b.diff("import select\nclass F:\n    def __init__(self, v):\n        self.v = v\n    def fileno(self):\n        return self.v\n", []bltinCase{
 		{sel("-1"), func() Value { return fd(MakeInt(-1)) }},
 		{sel("'x'"), func() Value { return fd(bltinStr("x")) }},
 		{sel("F('x')"), func() Value { return fd(newF(bltinStr("x"))) }},

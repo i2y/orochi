@@ -3,14 +3,14 @@ package vm
 import "testing"
 
 // Differential tests of the CPython 3.15 behavior of object.c, abstract.c,
-// descrobject.c and weakrefobject.c, run against the 3.15 reference
-// through checkSameAsCPython315 (internal/vm/programs_test.go).
+// descrobject.c and weakrefobject.c, run against CPython 3.15
+// through checkSameAsCPython (internal/vm/programs_test.go).
 
 // TestPy315ConversionMessages covers the "%T.meth() must return" messages
 // of 3.15's object.c and abstract.c: repr, str, bytes, format,
 // length_hint, index, int, float, iter.
 func TestPy315ConversionMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import warnings, operator
 
 def show(label, f):
@@ -101,7 +101,7 @@ show('index-nested', lambda: operator.index(Outer.Inner()))
 // TestPy315KeysNonIterable covers the "%T.keys() must return an iterable"
 // message of method_output_as_list (PyMapping_Keys and the ** unpacking).
 func TestPy315KeysNonIterable(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -130,7 +130,7 @@ show('keys-noniter2', lambda: dict(**{}) if False else {**M2()})
 // PyNumber_InPlaceMultiply: a left operand whose sequence type has no
 // repeat slots no longer blocks the right operand's repeat.
 func TestPy315InPlaceMultiplySequence(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -160,7 +160,7 @@ show('rmul-right', lambda: [1, 2] * SeqNoRep())
 // mappingproxy in 3.15: equality forwards to the mapping, ordering is
 // NotImplemented.
 func TestPy315MappingProxyCompare(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, f())
@@ -199,7 +199,7 @@ print('plain-proxy-eq', mp2 == {'a': 1, 'b': 2}, mp2 == {'a': 1})
 // TestPy315WeakrefReprError covers the error propagation of weakref_repr:
 // a __name__ lookup that raises propagates instead of being swallowed.
 func TestPy315WeakrefReprError(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import weakref
 
 def show(label, f):
@@ -234,7 +234,7 @@ print('weakref-repr-name', re.sub(r'0x[0-9a-f]+', '0xADDR', repr(wf)))
 // TestPy315ObjectFallbacks covers the generic object behavior of object.c
 // that did not change: the default repr keeps the module-qualified name.
 func TestPy315ObjectFallbacks(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import re
 class E:
     pass

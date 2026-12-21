@@ -264,9 +264,6 @@ func TestTokenizeModule(t *testing.T) {
 			if got == want {
 				return
 			}
-			if ref, ok := tryCPython315(t, src); ok && got == ref {
-				return
-			}
 			t.Errorf("output differs:\n%s", lineDiff(got, want))
 		})
 	}

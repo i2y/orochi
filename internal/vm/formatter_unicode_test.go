@@ -9,7 +9,7 @@ import (
 )
 
 // The differential tests of formatter_unicode.go, unicode_percent.go and
-// unicode_format_string.go run the same formatting in CPython 3.14
+// unicode_format_string.go run the same formatting in CPython 3.15
 // (runCPython) and in orochi, calling the formatters directly, and
 // compare what they print: the result, with the code points of each str
 // escaped (show), or the type and message of the exception raised.
@@ -62,13 +62,6 @@ def r(f):
 func fmtDiff(t *testing.T, ts *ThreadState, cases []fmtCase) {
 	t.Helper()
 	fmtDiffRun(t, ts, cases, runCPython)
-}
-
-// fmtDiff315 is fmtDiff against CPython 3.15, for the behaviors that
-// 3.15 changed deliberately (the messages of printf-style formatting).
-func fmtDiff315(t *testing.T, ts *ThreadState, cases []fmtCase) {
-	t.Helper()
-	fmtDiffRun(t, ts, cases, runCPython315)
 }
 
 // fmtDiffRun is fmtDiff with the CPython output of run.

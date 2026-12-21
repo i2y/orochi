@@ -9,7 +9,7 @@ import (
 )
 
 // The differential tests of setobject.go run the same operations in
-// CPython 3.14 with PYTHONHASHSEED=0 (runCPython) and in orochi, whose hash
+// CPython 3.15 with PYTHONHASHSEED=0 (runCPython) and in orochi, whose hash
 // secret TestMain fixes the same way, and compare what they print. Sets
 // iterate in CPython's order only when the hash table is CPython's, so the
 // reprs check the probing, resizing, dummies and pop's finger.
@@ -39,13 +39,6 @@ def do(src):
 func setDiff(t *testing.T, ts *ThreadState, src string, cases []setCase) {
 	t.Helper()
 	setDiffRun(t, ts, src, cases, runCPython)
-}
-
-// setDiff315 is setDiff against CPython 3.15, for the behaviors that
-// 3.15 changed deliberately.
-func setDiff315(t *testing.T, ts *ThreadState, src string, cases []setCase) {
-	t.Helper()
-	setDiffRun(t, ts, src, cases, runCPython315)
 }
 
 // setDiffRun is setDiff with the CPython output of run.

@@ -16,7 +16,7 @@ func TestObjectSizeof(t *testing.T) {
 	// py315: the small-int cache of 3.15 (-5 to 1024) makes the size of
 	// the ints it holds bigger (they are the immortal objects of the
 	// cache); the sizes of the int instances compare with 3.15 only.
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def sz(x):
     return object.__sizeof__(x)
 for v in [0, 1, 5, -1, -5, -6, 256, 257, 1000, 2**30-1, 2**30, -(2**30), 2**60,
@@ -30,7 +30,7 @@ print(sz(int.from_bytes(b'\x05', 'big')), sz(I(5) + 0), sz(-I(5)), sz(abs(I(-5))
 `)
 	// The rest compares with 3.15 too: 3.15's PyTypeObject has
 	// _tp_iteritem, so the type objects are 8 bytes bigger.
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 def sz(x):
     return object.__sizeof__(x)
@@ -74,7 +74,7 @@ print((sz(code) - type(code).__basicsize__) % type(code).__itemsize__, sz(code) 
 // TestObjectSizeofFlags315 compares sys.flags.__sizeof__ against CPython
 // 3.15, whose sys.flags counts lazy_imports among its fields.
 func TestObjectSizeofFlags315(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 print(sys.flags.__sizeof__())
 `)
@@ -148,7 +148,7 @@ func TestObjectSizeofHamt(t *testing.T) {
 // differs: CPython adds the _PyDict_KeysSize of ht_cached_keys, which has
 // no counterpart in orochi (typeobject.go's type___sizeof__).
 func TestTypeSizeof(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 print(type.__sizeof__(int), type.__sizeof__(type), type.__sizeof__(str), type.__sizeof__(bytes),
       type.__sizeof__(tuple), type.__sizeof__(list), type.__sizeof__(dict))

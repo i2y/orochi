@@ -1,4 +1,4 @@
-// Differential tests of the CJK codecs against CPython 3.14.6.
+// Differential tests of the CJK codecs against CPython 3.15.3.
 
 package vm
 

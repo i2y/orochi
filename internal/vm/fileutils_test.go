@@ -42,7 +42,7 @@ func fileutilsExc(t *testing.T, ts *ThreadState) string {
 	return _PyType_Name(Py_TYPE(exc)) + ": " + asStr(s).goString()
 }
 
-// fileutilsPython returns CPython 3.14 when there is one, else the
+// fileutilsPython returns CPython 3.15 when there is one, else the
 // python3 of PATH, for probes of the C library that only need ctypes.
 func fileutilsPython(t *testing.T) string {
 	t.Helper()
@@ -190,7 +190,7 @@ print(os.get_blocking(r2))
 print(os.sysconf("SC_CLK_TCK"))
 `
 
-// fileutilsHaveCPython reports whether cpython(t) finds CPython 3.14,
+// fileutilsHaveCPython reports whether cpython(t) finds CPython 3.15,
 // without skipping the test.
 func fileutilsHaveCPython(t *testing.T) bool {
 	_, ok := cpytest.Lookup()
@@ -198,7 +198,7 @@ func fileutilsHaveCPython(t *testing.T) bool {
 }
 
 func TestFileutilsErrors(t *testing.T) {
-	// The comparison with CPython needs CPython 3.14; the rest does not.
+	// The comparison with CPython needs CPython 3.15; the rest does not.
 	want := ""
 	haveCPython := fileutilsHaveCPython(t)
 	if haveCPython {

@@ -103,7 +103,7 @@ for label, kw in [
 
 // TestPosixsubprocessDifferential compares subprocess, including its
 // error-pipe failures, timeouts, large pipes and asyncio's use of it,
-// with CPython 3.14.
+// with CPython 3.15.
 func TestPosixsubprocessDifferential(t *testing.T) {
 	checkSameAsCPython(t, subprocessTestProgram(cpython(t)))
 }

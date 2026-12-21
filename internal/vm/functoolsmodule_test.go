@@ -1,7 +1,7 @@
 package vm
 
 // Tests of functoolsmodule.go: Python programs that use the _functools
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same. The runner (checkFunctoolsProgram) and the prelude
 // (functoolsPrelude) also serve the tests of operatormodule.go and
 // abcmodule.go.
@@ -24,7 +24,7 @@ var functoolsStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkFunctoolsProgram runs src, which imports _functools, _operator or
-// _abc, with orochi and with CPython 3.14 and fails the test when their
+// _abc, with orochi and with CPython 3.15 and fails the test when their
 // standard output or error differ.
 //
 // orochi: the start-up does not install the import system yet (see the

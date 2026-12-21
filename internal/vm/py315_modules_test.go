@@ -5,7 +5,7 @@ package vm
 import "testing"
 
 func TestPy315MathFloatFunctions(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import math, struct
 
 def bits(x):
@@ -58,7 +58,7 @@ for name in ('fmax', 'fmin', 'signbit', 'isnormal', 'issubnormal'):
 }
 
 func TestPy315MathIntegerNamespace(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import math, sys
 
 def show(label, f):
@@ -94,7 +94,7 @@ for expr in [
 }
 
 func TestPy315MathLogHugeIndex(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import math
 
 def show(label, f):
@@ -138,7 +138,7 @@ except Exception as e:
 }
 
 func TestPy315MathIsqrtIntSubclassCompare(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import math
 
 class Lie(int):
@@ -161,12 +161,12 @@ for cls in (Lie, Boom):
 }
 
 func TestPy315MathIntegerImportForms(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import math.integer as mi
 import math, sys
 print(mi is math.integer, sys.modules.get('math.integer') is mi, sys.modules.get('_math_integer') is mi)
 `)
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _math_integer as mi
 import sys
 print(mi.__name__, sys.modules.get('math.integer'), sys.modules.get('_math_integer') is mi, 'math' in sys.modules)
@@ -174,7 +174,7 @@ print(mi.__name__, sys.modules.get('math.integer'), sys.modules.get('_math_integ
 }
 
 func TestPy315BinasciiAlphabetsAndDocs(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 for name in sorted(x for x in dir(binascii) if x.endswith('ALPHABET')):
@@ -187,7 +187,7 @@ for name in ('b2a_base64', 'a2b_base64', 'b2a_base32', 'a2b_base32', 'b2a_base85
 }
 
 func TestPy315BinasciiBase64(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def show(label, f):
@@ -232,7 +232,7 @@ for expr in [
 }
 
 func TestPy315BinasciiBase32(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def show(label, f):
@@ -268,7 +268,7 @@ for expr in [
 }
 
 func TestPy315BinasciiAscii85(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def show(label, f):
@@ -301,7 +301,7 @@ for expr in [
 }
 
 func TestPy315BinasciiBase85(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def show(label, f):
@@ -334,7 +334,7 @@ for expr in [
 }
 
 func TestPy315BinasciiHex(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def show(label, f):
@@ -359,7 +359,7 @@ for expr in [
 }
 
 func TestPy315BinasciiCPythonEdges(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def out(v):
@@ -458,7 +458,7 @@ for n in (255, 256, 511, 512, 513, 1024, 4096):
 }
 
 func TestPy315BinasciiPaddingMatrix(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def show(label, f):
@@ -508,7 +508,7 @@ for data in wraps:
 }
 
 func TestPy315ZlibCombine(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import zlib, warnings
 
 def show(label, f):
@@ -561,7 +561,7 @@ for x in (I(2), Idx()):
 }
 
 func TestPy315ZlibModuleGetattr(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import zlib, warnings
 
 def show(label, f):
@@ -586,7 +586,7 @@ print('ga attrs', zlib.__getattr__.__name__, zlib.__getattr__.__module__, repr(z
 }
 
 func TestPy315ZlibNegativeAndFlush(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import zlib
 
 def show(label, f):
@@ -623,7 +623,7 @@ for n in (1, 5, 11):
 }
 
 func TestPy315ZlibDecompressorType(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import zlib
 
 def mask(s):
@@ -669,7 +669,7 @@ for tp in (type(zlib.compressobj()), type(zlib.decompressobj()), zlib._ZlibDecom
 }
 
 func TestPy315MultibyteStatefulErrors(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import codecs, io
 
 text = '\u4e16\u4e16'
@@ -716,7 +716,7 @@ print('writer-after-error', stream.getvalue())
 }
 
 func TestPy315FunctoolsPartialKeywords(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import functools
 
 def show(label, f):
@@ -754,7 +754,7 @@ print('reduce-doc', repr(functools.reduce.__doc__), repr(functools.reduce.__text
 }
 
 func TestPy315ItertoolsNegativeArgs(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import itertools
 
 def show(label, f):
@@ -788,7 +788,7 @@ show('cwr-index-neg', lambda: itertools.combinations_with_replacement(range(3), 
 }
 
 func TestPy315JsonScanstringClinic(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _json
 
 def show(label, f):
@@ -842,7 +842,7 @@ show('eba-kwarg', lambda: _json.encode_basestring_ascii(pystr='a'))
 }
 
 func TestPy315JsonScanstringUnicodeEscapeEnd(t *testing.T) {
-	checkSameAsCPython315(t, jsonPrelude+`
+	checkSameAsCPython(t, jsonPrelude+`
 # The end of a \\uXXXX escape at the end of the input is not the invalid
 # escape of 3.14: the string is unterminated.
 show(_json.scanstring, '"\\u0041', 1)
@@ -861,7 +861,7 @@ show(loads, '"\\u0041"')
 }
 
 func TestPy315JsonArrayHook(t *testing.T) {
-	checkSameAsCPython315(t, jsonPrelude+`
+	checkSameAsCPython(t, jsonPrelude+`
 show(loads, '[]', array_hook=tuple)
 show(loads, '[1, 2]', array_hook=tuple)
 show(loads, '[[1], [2, [3]]]', array_hook=tuple)
@@ -907,7 +907,7 @@ print('scanner-made', type(sc).__name__, sc.array_hook)
 }
 
 func TestPy315ElementTree(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import xml.etree.ElementTree as ET
 import _elementtree
 
@@ -966,7 +966,7 @@ show('feed-split', lambda: (p3.feed(buf[:half]), p3.feed(buf[half:]), len(p3.clo
 }
 
 func TestPy315ElementTreeReadfileEncoding(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import xml.etree.ElementTree as ET
 import io
 
@@ -999,7 +999,7 @@ show('str-then-str', lambda: ET.parse(mixed2).getroot().text)
 }
 
 func TestPy315PyexpatReentrantParse(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import xml.parsers.expat as expat
 
 def show(label, f):
@@ -1057,7 +1057,7 @@ show('normal-after', t5)
 }
 
 func TestPy315DatetimeClinic(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import datetime
 
 def show(label, f):
@@ -1203,7 +1203,7 @@ show('tz-ts', lambda: datetime.timezone.__text_signature__)
 }
 
 func TestPy315DatetimeIsoParse(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import datetime
 
 def show(label, f):
@@ -1257,7 +1257,7 @@ for x in ['2020-01-01x', '2020-01-010', '2020-01-01 ', '20200101x',
 // memo keys of 3.15's _pickle: sparse keys no longer allocate huge memo
 // arrays, memo gets migrate entries to the array, memo clear resets it.
 func TestPy315PickleMemoDict(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle, io
 
 def show(label, f):
@@ -1298,7 +1298,7 @@ show('memo-assign-quirk', lambda: u2.memo.copy())
 // 3.15's _pickle adds: a read may not cross the end of its frame, a frame
 // may not begin inside another, and both raise UnpicklingError.
 func TestPy315PickleFrames(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle, io
 
 def show(label, f):
@@ -1355,7 +1355,7 @@ show('two-in-stream', twoobjs)
 // the chunks double, and a truncated huge payload no longer allocates its
 // declared size.
 func TestPy315PickleChunkedReads(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle, io
 
 def show(label, f):
@@ -1402,7 +1402,7 @@ show('huge-mem', lambda: pickle.loads(b'\x80\x04\x8e' + (2**40).to_bytes(8, 'lit
 // MARK, exact multiples of BATCHSIZE no longer write a trailing empty
 // batch, and a mutation of the serialized container raises RuntimeError.
 func TestPy315PickleBatches(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle
 
 def show(label, f):
@@ -1474,7 +1474,7 @@ show('mut-set', mutate_set)
 // changes of 3.15's _pickle: only "00" and "01" unpickle as bools, and an
 // empty APPENDS/SETITEMS/ADDITEMS batch no longer returns early.
 func TestPy315PickleStrictness(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle
 
 def show(label, f):
@@ -1502,7 +1502,7 @@ show('setitems-odd', lambda: pickle.loads(b'}(I1\nu.'))
 // a private name in a dotted path is mangled with its parent, as the
 // compiler mangles it, and __mp_main__ is rejected like __main__.
 func TestPy315PickleMangle(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import pickle, types, sys
 
 def show(label, f):
@@ -1545,7 +1545,7 @@ show('plain', lambda: pickle.loads(pickle.dumps(Plain)) is Plain)
 // localcontext, and the special non-clinic shapes of create_decimal and
 // divmod.
 func TestPy315DecimalClinic(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _decimal
 from _decimal import Decimal, Context, localcontext
 def showv(label, f):
@@ -1650,7 +1650,7 @@ showv('lc-nonctx', lambda: localcontext(5))
 // TestPy315DecimalModule checks SPEC_VERSION and the deprecated
 // __version__ module attribute of 3.15's _decimal.
 func TestPy315DecimalModule(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _decimal, warnings
 print('spec', _decimal.SPEC_VERSION)
 print('spec-type', type(_decimal.SPEC_VERSION).__name__)
@@ -1678,7 +1678,7 @@ print('lc-ts', getattr(decimal.localcontext, '__text_signature__', None))
 // _decimal against 3.15 after the clinic conversion, including signed
 // zeros, NaNs, infinities, huge exponents, rounding modes and pickles.
 func TestPy315DecimalBehavior(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from _decimal import Decimal, Context
 import pickle
 vals = ['0', '-0', '1.5', '2.25', 'NaN', '-NaN', 'sNaN', 'Inf', '-Inf', '1E+999999', '1E-999999', '123456789012345678901234567890']

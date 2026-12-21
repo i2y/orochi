@@ -3,7 +3,7 @@
 package vm
 
 // Differential tests of bufferedio.go: each program runs with orochi and
-// with CPython 3.14 (bufferedCheckProgram), which must print the same. The
+// with CPython 3.15 (bufferedCheckProgram), which must print the same. The
 // raw streams are instances of Raw (bufferedPrelude), a Python class that
 // records the calls the buffered object makes in its log, and FileIO over
 // temporary files. TestBufferedLockContention, which needs a second
@@ -219,7 +219,7 @@ var bufferedStartupImports = sync.OnceValue(func() bool {
 })
 
 // bufferedCheckProgram runs bufferedPrelude followed by src with orochi
-// and with CPython 3.14 and fails the test when their standard output,
+// and with CPython 3.15 and fails the test when their standard output,
 // standard error or exit status differ.
 //
 // orochi: the start-up does not install the import system yet (see the

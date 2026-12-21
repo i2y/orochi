@@ -9,7 +9,7 @@ import "testing"
 // position, every option, custom alphabets, the messages of the failures,
 // and round trips of bytes from a fixed generator.
 func TestPy315BinasciiFastPaths(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import binascii
 
 def r(f, *a, **k):

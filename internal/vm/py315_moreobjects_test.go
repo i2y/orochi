@@ -3,13 +3,13 @@ package vm
 // Differential tests of what CPython 3.15 changed in generators,
 // coroutines, type parameters, exceptions, iterators, tuples,
 // OrderedDict, float and printf-style formatting. Every program runs with
-// orochi and with the CPython 3.15 reference; standard output, standard
+// orochi and with CPython 3.15; standard output, standard
 // error and exit status must match.
 
 import "testing"
 
 func TestPy315GeneratorStateAndClose(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, 'ok', repr(f()))
@@ -83,7 +83,7 @@ print('reentrant state', z.gi_state)
 }
 
 func TestPy315CoroutineAndAsyncGeneratorState(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, 'ok', repr(f()))
@@ -124,7 +124,7 @@ print('agen closed', a.ag_state, a.ag_running, a.ag_suspended, a.ag_frame is Non
 }
 
 func TestPy315ThrowValidationOrder(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import warnings
 warnings.simplefilter('ignore', DeprecationWarning)
 
@@ -199,7 +199,7 @@ for label, args in cases:
 }
 
 func TestPy315AwaitErrorMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import asyncio
 
 def factory():
@@ -244,7 +244,7 @@ asyncio.run(main())
 }
 
 func TestPy315AsyncGenAThrowValidationTiming(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import warnings
 warnings.simplefilter('ignore', DeprecationWarning)
 
@@ -291,7 +291,7 @@ print('bad exception state', a.ag_state)
 }
 
 func TestPy315TypeVarTupleVarianceAndBound(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from typing import TypeVarTuple
 
 def show(label, f):
@@ -350,7 +350,7 @@ print('syntax attrs', repr(p), p.__bound__, p.__covariant__, p.__contravariant__
 }
 
 func TestPy315ParamSpecBoundAndVariance(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from typing import ParamSpec
 
 def show(label, f):
@@ -389,7 +389,7 @@ print('syntax attrs', repr(p), p.__bound__, p.__covariant__, p.__contravariant__
 }
 
 func TestPy315TypeAliasQualnameAndModule(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from typing import TypeAliasType
 
 def show(label, f):
@@ -440,7 +440,7 @@ print('generic', attrs(g))
 }
 
 func TestPy315GenericAlias315SubstitutionAndParameters(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from types import GenericAlias
 from typing import TypeVar, TypeVarTuple, Unpack
 
@@ -485,7 +485,7 @@ print('doc', GenericAlias.__doc__)
 }
 
 func TestPy315ImportErrorRepr(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, 'ok', repr(f()))
@@ -519,7 +519,7 @@ print('path-only-after-delete', repr(e))
 }
 
 func TestPy315BaseExceptionGroupReprArgs(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, f):
     try:
         print(label, 'ok', repr(f()))
@@ -546,7 +546,7 @@ show('str-after-args0', lambda: str(g))
 }
 
 func TestPy315SeqIterReentrancyAndExhaustion(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 items = list('abcdefgh')
 state = {'consumed': False}
 holder = {}
@@ -592,7 +592,7 @@ except BaseException as e:
 }
 
 func TestPy315TupleHashRecursion(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def build(n):
     t = ()
     for _ in range(n):
@@ -609,7 +609,7 @@ print('after', hash((1, 2)) == hash((1, 2)))
 }
 
 func TestPy315ODictCopyMutation(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from collections import OrderedDict
 
 class Evil(OrderedDict):
@@ -659,7 +659,7 @@ print('clean copy', c2 == o2, type(c2).__name__)
 }
 
 func TestPy315FloatDunderMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import warnings, math
 
 def factory():
@@ -700,7 +700,7 @@ print('getformat-double', float.__getformat__('double'))
 }
 
 func TestPy315PercentFormatMessages(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 def show(label, fmt, args):
     try:
         r = fmt % args

@@ -1,7 +1,7 @@
 package vm
 
 // Tests of operatormodule.go: Python programs that use the _operator
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same (checkFunctoolsProgram, in functoolsmodule_test.go).
 
 import "testing"

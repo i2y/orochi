@@ -9,7 +9,7 @@ import (
 )
 
 // The differential tests of dictobject.go run the same operations in
-// CPython 3.14 (runCPython) and in orochi and compare what they print, as
+// CPython 3.15 (runCPython) and in orochi and compare what they print, as
 // setobject_test.go does (they share its setCase type and its helpers).
 // Dicts iterate in insertion order whatever the hashes, so the reprs and
 // lists check the compact table (deletions, resizes, popitem, the
@@ -37,29 +37,6 @@ func dictDiff(t *testing.T, ts *ThreadState, src string, cases []setCase) {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
 	out := runCPython(t, b.String())
-	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(want) != len(cases) {
-		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
-	}
-	for i, c := range cases {
-		if got := dictOutcome(t, ts, c.fn()); got != want[i] {
-			t.Errorf("%s\n got: %s\nwant: %s", c.py, got, want[i])
-		}
-	}
-}
-
-// dictDiff315 is dictDiff whose cases run in CPython 3.15: the behavior
-// of the reverse iterators after the insertion of a key, which 3.15
-// changed deliberately, compares with it.
-func dictDiff315(t *testing.T, ts *ThreadState, src string, cases []setCase) {
-	t.Helper()
-	var b strings.Builder
-	b.WriteString(dictPrelude)
-	b.WriteString(src)
-	for _, c := range cases {
-		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
-	}
-	out := runCPython315(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -780,7 +757,7 @@ func TestDictIterators(t *testing.T) {
 	str := PyUnicode_FromString
 	hint := func(it Value) Value { return dictCall(ts, it, "__length_hint__") }
 	var d, it, rit Value
-	dictDiff315(t, ts, "", []setCase{
+	dictDiff(t, ts, "", []setCase{
 		{`do("d = dict.fromkeys(range(3)); it = iter(d)")`, func() Value {
 			if dictAssign(&d, fromkeys(3)).IsNULL() {
 				return NULL

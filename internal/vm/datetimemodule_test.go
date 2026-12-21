@@ -7,7 +7,7 @@ package vm
 import "testing"
 
 func TestDatetimeIsTheCModule(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import datetime, _datetime
 print(datetime.datetime is _datetime.datetime)
 print(datetime.date is _datetime.date, datetime.time is _datetime.time)
@@ -22,7 +22,7 @@ print(sorted(n for n in dir(_datetime) if not n.startswith('__')))
 }
 
 func TestDatetimeTimedelta(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from datetime import timedelta as td
 import math
 print(repr(td()), repr(td(1)), repr(td(0, 1)), repr(td(0, 0, 1)), repr(td(-1, 86399, 999999)))
@@ -73,7 +73,7 @@ print(repr(td(days=0, microseconds=-1)), td(seconds=1e-7), td(seconds=-1e-7), td
 }
 
 func TestDatetimeDate(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from datetime import date, timedelta as td, datetime
 import pickle, copy, time, os
 d = date(2026, 12, 17)
@@ -138,7 +138,7 @@ print(date.__dict__['year'].__doc__, date.min.__class__)
 }
 
 func TestDatetimeTimeAndTimezone(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from datetime import time, timedelta as td, timezone, tzinfo, datetime, date
 import pickle, copy
 class Tz(tzinfo):
@@ -225,7 +225,7 @@ func TestDatetimeDatetime(t *testing.T) {
 	// orochi: compares with CPython 3.15: the messages of the argument
 	// errors of fromisoformat and of its timezone field range checks are
 	// its clinic's.
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from datetime import datetime, date, time, timedelta as td, timezone, tzinfo
 import pickle, copy, os, time as _time
 os.environ['TZ'] = 'UTC'
@@ -313,7 +313,7 @@ print(datetime.today().tzinfo, datetime.now().tzinfo, datetime.min.year, datetim
 // import of datetime; CPython's _PyDateTime_InitTypes has put min, max and
 // resolution in their dicts by then.
 func TestDatetimeValuesOfTypesBeforeImport(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 assert 'datetime' not in sys.modules and '_datetime' not in sys.modules
 def sub(name):
@@ -331,7 +331,7 @@ print(datetime.timezone.utc is datetime.UTC, datetime.date is date, datetime.dat
 
 // timedelta objects reached before the import work as CPython's do.
 func TestDatetimeTimedeltaBeforeImport(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 td = [c for c in object.__subclasses__() if c.__name__ == 'timedelta' and c.__module__ == 'datetime'][0]
 print(td(1, 2, 3).total_seconds(), td(hours=1.5, milliseconds=7), td.max.total_seconds(), td.min / td.resolution)

@@ -3,14 +3,14 @@ package vm
 import "testing"
 
 // Differential tests of the CPython 3.15 behavior of frameobject.c and
-// the frame-locals proxy, run against the 3.15 reference through
-// checkSameAsCPython315 (internal/vm/programs_test.go).
+// the frame-locals proxy, run against CPython 3.15 through
+// checkSameAsCPython (internal/vm/programs_test.go).
 
 // TestPy315FrameClear covers the frame.clear() messages of 3.15, which
 // delegates generator frames to _PyGen_ClearFrame: the suspended message
 // is "cannot clear an suspended frame".
 func TestPy315FrameClear(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import warnings
 
 def show(label, f):
@@ -62,7 +62,7 @@ with warnings.catch_warnings(record=True) as ws:
 // 3.15: f_lineno cannot be deleted (with the fully spelled-out message),
 // f_trace can.
 func TestPy315FrameAttrDeletion(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 
 def probe_lineno_del():
@@ -125,7 +125,7 @@ print('set-f-lineno-str', probe_lineno_set_str())
 // TestPy315FrameLocalsProxyType covers the frame-locals proxy of 3.15:
 // the type has a docstring and is exported from the _types module.
 func TestPy315FrameLocalsProxyType(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import sys
 def f():
     return sys._getframe()

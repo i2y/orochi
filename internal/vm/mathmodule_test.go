@@ -21,7 +21,7 @@ import (
 
 // The tests of mathmodule.go and of the functions it added to libm.go.
 // Most are differential: a Python program that uses the math module runs
-// in CPython 3.14 and in a orochi interpreter whose sys.modules has the
+// in CPython 3.15 and in a orochi interpreter whose sys.modules has the
 // module (runMathProgram), and they must print the same. A line that
 // starts with a number n other than 0 holds a result of the platform's
 // libm, which orochi rounds correctly and macOS's libm may not: its
@@ -128,27 +128,8 @@ func runMathProgram(t *testing.T, src string) (string, string) {
 // is n may differ in its floats by n ulps.
 func checkMathProgram(t *testing.T, src string) {
 	t.Helper()
-	checkMathProgramOracle(t, src, false)
-}
-
-// checkMathProgram315 is checkMathProgram against CPython 3.15.
-func checkMathProgram315(t *testing.T, src string) {
-	t.Helper()
-	checkMathProgramOracle(t, src, true)
-}
-
-// checkMathProgramOracle is checkMathProgram against CPython 3.14, or
-// against CPython 3.15 when oracle315 is true.
-func checkMathProgramOracle(t *testing.T, src string, oracle315 bool) {
-	t.Helper()
 	src = mathPrelude + mathTolerancesPy() + src
-	var wantOut, wantErr string
-	var wantStatus int
-	if oracle315 {
-		wantOut, wantErr, wantStatus = runCPython315Full(t, src)
-	} else {
-		wantOut, wantErr, wantStatus = runCPythonFull(t, src)
-	}
+	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
 	if wantStatus != 0 {
 		t.Fatalf("CPython exited with %d:\n%s", wantStatus, wantErr)
 	}
@@ -200,7 +181,7 @@ func libmDarwinOnly(t *testing.T) {
 // TestMathModule checks the module's attributes: its constants, the
 // names it defines and their docs.
 func TestMathModule(t *testing.T) {
-	checkMathProgram315(t, `
+	checkMathProgram(t, `
 print(math.__name__, repr(math.__doc__))
 print([k for k in sorted(dir(math)) if not k.startswith('__')])
 for k in ['pi', 'e', 'tau', 'inf', 'nan']:
@@ -280,7 +261,7 @@ func TestMathErrors(t *testing.T) {
 	libmDarwinOnly(t)
 	// The messages of __index__ and __float__ that return the wrong type
 	// are 3.15's (abstract.c names the type).
-	checkMathProgram315(t, `
+	checkMathProgram(t, `
 x = -1.1
 for f in [math.sqrt, math.log, math.log2, math.log10, math.log1p, math.acosh,
           math.atanh, math.asin, math.acos, math.gamma, math.lgamma]:
@@ -930,7 +911,7 @@ func (e *mathEnv) call(name string, args ...float64) (uint64, string) {
 	return math.Float64bits(PyFloat_AS_DOUBLE(v)), ""
 }
 
-// runCPythonInput runs src with CPython 3.14 with input as its standard
+// runCPythonInput runs src with CPython 3.15 with input as its standard
 // input and returns its standard output.
 func runCPythonInput(t *testing.T, src, input string) string {
 	t.Helper()

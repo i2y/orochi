@@ -379,7 +379,7 @@ func checkSameAsCPythonExcept(t *testing.T, differences map[string]struct{ got, 
 }
 
 // runWithArgs runs src as the -c command, with the command line options
-// args before it, with orochi and with CPython 3.14, and fails the test
+// args before it, with orochi and with CPython 3.15, and fails the test
 // when their output or exit status differ.
 func runWithArgs(t *testing.T, args []string, src string) {
 	t.Helper()

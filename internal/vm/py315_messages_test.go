@@ -1,7 +1,7 @@
 package vm
 
 // Tests of the error messages that CPython 3.15 changed: each program runs
-// with orochi and with CPython 3.15 (checkSameAsCPython315), whose standard
+// with orochi and with CPython 3.15 (checkSameAsCPython), whose standard
 // output, standard error and exit status must be the same. The programs use
 // types of a module other than __main__, as %T names such a type with its
 // module ("mod.Foo") and leaves the module out of a type of __main__.
@@ -26,7 +26,7 @@ Foo.__module__ = "mod"
 // PyObject_AsFileDescriptor (select.select asks the object for its
 // fileno()).
 func TestMessageFileReadlineAndFileno(t *testing.T) {
-	checkSameAsCPython315(t, messagesPrelude+`
+	checkSameAsCPython(t, messagesPrelude+`
 class BadReadline:
     def readline(self, *args): return Foo()
 class BadReadline2:
@@ -55,7 +55,7 @@ for cls in (BadFileno, BadFileno2):
 // TestMessageModuleAnnotate covers moduleobject.c: module.__annotations__
 // with an __annotate__ that returns what is not a dict.
 func TestMessageModuleAnnotate(t *testing.T) {
-	checkSameAsCPython315(t, messagesPrelude+`
+	checkSameAsCPython(t, messagesPrelude+`
 import types
 for result in (1, Foo(), None, [], "s"):
     m = types.ModuleType("m")
@@ -67,7 +67,7 @@ for result in (1, Foo(), None, [], "s"):
 // TestMessageBisectLoNegative covers _bisectmodule.c, whose clinic wrappers
 // reject a negative lo.
 func TestMessageBisectLoNegative(t *testing.T) {
-	checkSameAsCPython315(t, messagesPrelude+`
+	checkSameAsCPython(t, messagesPrelude+`
 import bisect
 for f in (bisect.bisect_left, bisect.bisect_right, bisect.bisect, bisect.insort_left, bisect.insort_right, bisect.insort):
     t(f.__name__ + " positional", lambda: f([1, 2, 3], 2, -1))
@@ -80,7 +80,7 @@ for f in (bisect.bisect_left, bisect.bisect_right, bisect.bisect, bisect.insort_
 // TestMessageStructFormatType covers _struct.c: Struct() with a format that
 // is neither a str nor a bytes object names the type with %T.
 func TestMessageStructFormatType(t *testing.T) {
-	checkSameAsCPython315(t, messagesPrelude+`
+	checkSameAsCPython(t, messagesPrelude+`
 import struct
 for v in (Foo(), 1, None, 1.5, [], bytearray(b"i")):
     t("Struct " + type(v).__name__, lambda: struct.Struct(v))
@@ -90,7 +90,7 @@ for v in (Foo(), 1, None, 1.5, [], bytearray(b"i")):
 // TestMessageImpCreateBuiltin covers import.c: _imp.create_builtin rejects
 // a spec whose name is empty.
 func TestMessageImpCreateBuiltin(t *testing.T) {
-	checkSameAsCPython315(t, messagesPrelude+`
+	checkSameAsCPython(t, messagesPrelude+`
 import _imp
 class Spec:
     def __init__(self, name): self.name = name
@@ -105,7 +105,7 @@ t("unknown", lambda: _imp.create_builtin(Spec("no_such_builtin_module")))
 // raises RecursionError when little stack is left, so that importlib can
 // still release the lock.
 func TestMessageImpAcquireLockRecursion(t *testing.T) {
-	checkSameAsCPython315(t, `import _imp, sys
+	checkSameAsCPython(t, `import _imp, sys
 sys.setrecursionlimit(100000)
 msgs = set()
 class R:
@@ -128,7 +128,7 @@ print(sorted(msgs))
 // TestMessageSetAddNotASet covers bytecodes.c: SET_ADD tests that its
 // target is a set, as user code can rebind __conditional_annotations__.
 func TestMessageSetAddNotASet(t *testing.T) {
-	checkSameAsCPython315(t, messagesPrelude+`
+	checkSameAsCPython(t, messagesPrelude+`
 import sys
 __conditional_annotations__ = Foo()
 if sys.argv:

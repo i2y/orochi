@@ -30,14 +30,6 @@ func checkCodecsProgram(t *testing.T, src string) {
 	checkCodecsProgramIn(t, newCodecsInterp(t), src)
 }
 
-// checkCodecsProgram315 is checkCodecsProgram against CPython 3.15, for
-// the codec registry that 3.15 changed: the names it passes to the search
-// functions, and _codecs._normalize_encoding.
-func checkCodecsProgram315(t *testing.T, src string) {
-	t.Helper()
-	checkCodecsProgramIn315(t, newCodecsInterp(t), src)
-}
-
 // codecsPrelude is the start of the programs of the tests: show prints
 // what a call returns or the exception it raises, with the attributes of
 // a UnicodeError; HANDLERS are the error handlers the codecs are run with:
@@ -297,7 +289,7 @@ show(_codecs.charmap_encode, 'abc')
 // against CPython 3.15, whose normalizestring only lowercases the name and
 // turns spaces into hyphens.
 func TestCodecsModuleRegistry(t *testing.T) {
-	checkCodecsProgram315(t, codecsPrelude+`
+	checkCodecsProgram(t, codecsPrelude+`
 def enc(s, errors='strict'):
     print('    enc', ascii(s), errors)
     if not isinstance(s, str):
@@ -563,7 +555,7 @@ show(_codecs.unicode_escape_decode, b'ab' + b'\\xzc', 'test.setobj', True)
 // functions: types, counts, NUL characters, the buffer protocol. It runs
 // against CPython 3.15, whose _codecs has _normalize_encoding.
 func TestCodecsModuleArguments(t *testing.T) {
-	checkCodecsProgram315(t, codecsPrelude+`
+	checkCodecsProgram(t, codecsPrelude+`
 NAMES = sorted(n for n in dir(_codecs) if not n.startswith('__'))
 print(NAMES)
 for n in NAMES:

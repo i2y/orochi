@@ -1,5 +1,5 @@
 // Differential tests of the static methods of static types in CPython
-// 3.15, while most of the tree still compares with CPython 3.14.
+// 3.15.
 
 package vm
 
@@ -11,7 +11,7 @@ import "testing"
 // and __doc__ of the function into the staticmethod, as staticmethod()
 // does for a Python function.
 func TestPy315StaticMethodOfStaticType(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import array
 for tp in (bytes, bytearray, str):
     sm = tp.__dict__['maketrans']

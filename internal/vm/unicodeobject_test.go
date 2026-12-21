@@ -9,7 +9,7 @@ import (
 
 // The differential tests of str (unicodeobject.go, unicode_methods.go,
 // stringlib.go, unicode_codecs.go, unicode_format.go). Each case is a
-// Python expression, which CPython 3.14 evaluates (runCPython), and the
+// Python expression, which CPython 3.15 evaluates (runCPython), and the
 // same computation in orochi through the slots and the methods of
 // PyUnicode_Type (see ucTest.callMethod). What they give must print the
 // same: the result, with its type and the code points of each str escaped
@@ -111,12 +111,6 @@ func newUCTest(t *testing.T) *ucTest {
 // the outcome of the case in orochi.
 func (u *ucTest) diff(cases []ucCase) {
 	u.diffAs(cases, runCPython)
-}
-
-// diff315 is diff with the CPython 3.15 reference, for the behavior that
-// Unicode 17 changed.
-func (u *ucTest) diff315(cases []ucCase) {
-	u.diffAs(cases, runCPython315)
 }
 
 // diffAs runs the cases with the CPython of run and compares each line it
@@ -690,7 +684,7 @@ func TestUnicodeOperators(t *testing.T) {
 		u.op(ucS("%d"), "%", ucS("x")),
 		u.op(u.sub("%s!"), "%", ucS("x")),
 	}
-	u.diff315(cases)
+	u.diff(cases)
 }
 
 func TestUnicodeSubscript(t *testing.T) {
@@ -804,7 +798,7 @@ func TestUnicodeCase(t *testing.T) {
 		cases = append(cases, u.m(sub, name), u.m(u.sub(""), name))
 	}
 	cases = append(cases, u.m(ucS("abc"), "upper", ucI(1)), u.m(ucS("abc"), "lower", ucKw("x", ucI(1))))
-	u.diff315(cases)
+	u.diff(cases)
 }
 
 func TestUnicodePredicates(t *testing.T) {
@@ -820,7 +814,7 @@ func TestUnicodePredicates(t *testing.T) {
 	}
 	cases = append(cases, u.m(ucR(0xd800), "isprintable"), u.m(ucR(0xd800), "isidentifier"),
 		u.m(u.sub("abc"), "isalpha"), u.m(ucS("abc"), "isalpha", ucI(1)))
-	u.diff315(cases)
+	u.diff(cases)
 }
 
 func TestUnicodeSearch(t *testing.T) {
@@ -884,7 +878,7 @@ func TestUnicodeSearch(t *testing.T) {
 		u.m(u.sub("abc"), "find", u.sub("c")),
 		u.m(ucS("abc"), "find", u.sub("c")),
 	)
-	u.diff315(cases)
+	u.diff(cases)
 }
 
 func TestUnicodeSplit(t *testing.T) {

@@ -1,5 +1,5 @@
 // Tests of itertoolsmodule.go: each program runs with orochi and with
-// CPython 3.14, whose output, errors and exit status must be the same.
+// CPython 3.15, whose output, errors and exit status must be the same.
 
 package vm
 

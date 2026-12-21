@@ -1,7 +1,7 @@
 package vm
 
 // Tests of threadmodule.go: Python programs that use the _thread and
-// threading modules, run with orochi and with CPython 3.14, whose outputs
+// threading modules, run with orochi and with CPython 3.15, whose outputs
 // must be the same.
 
 import (
@@ -28,7 +28,7 @@ var threadStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkThreadProgram runs src, which imports _thread or threading, with
-// orochi and with CPython 3.14 and fails the test when their standard
+// orochi and with CPython 3.15 and fails the test when their standard
 // output, standard error or exit status differ, once the addresses in
 // them (" at 0x...") are masked.
 //
@@ -56,16 +56,6 @@ func checkThreadProgram(t *testing.T, src string) {
 	if same(wantOut, wantErr, wantStatus) {
 		return
 	}
-	// While the tree is ported to 3.15, output that matches the configured
-	// 3.15 reference exactly is as good as the 3.14 oracle's; the timeout
-	// errors of pytime changed there, for example.
-	if refOut, refErr, refStatus, ok := tryCPython315Full(t, src); ok {
-		if same(refOut, refErr, refStatus) {
-			return
-		}
-		t.Logf("against CPython 3.15: stdout differs:\n%s",
-			lineDiff(threadMaskAddresses(gotOut), threadMaskAddresses(refOut)))
-	}
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 	}
@@ -89,7 +79,7 @@ func threadMaskAddresses(s string) string {
 var cpythonThreadingFiles sync.Map
 
 // cpythonThreadingFile returns the file name of the threading module of
-// CPython 3.14 (cpython), which the threading module of runThreadProgram
+// CPython 3.15 (cpython), which the threading module of runThreadProgram
 // takes, so that the frames of tracebacks name the same file.
 func cpythonThreadingFile(t *testing.T) string {
 	t.Helper()

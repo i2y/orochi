@@ -10,7 +10,7 @@ import (
 )
 
 // The tests of weakrefobject.go, weakrefmodule.go and gcmodule.go run
-// Python sources with orochi and with CPython 3.14 and compare what each
+// Python sources with orochi and with CPython 3.15 and compare what each
 // appends to the list out. CPython frees an object as soon as nothing refers
 // to it, orochi when Go's collector finds it unreachable: the sources drop
 // referents in functions that return (so that no variable of a running
@@ -72,7 +72,7 @@ func runWeakrefTest(t *testing.T, src string) (got string) {
 	return weakrefTestAddr.ReplaceAllString(strings.Join(lines, "\n"), "0xADDR")
 }
 
-// weakrefTestCPython runs src with CPython 3.14 as runWeakrefTest runs it
+// weakrefTestCPython runs src with CPython 3.15 as runWeakrefTest runs it
 // with orochi.
 func weakrefTestCPython(t *testing.T, src string) string {
 	t.Helper()
@@ -95,9 +95,6 @@ type weakrefTestCase struct {
 	// CPython's: the test then fails when the outputs come to match, so
 	// that the difference is removed.
 	difference string
-	// py315 compares with CPython 3.15, for a case whose output 3.15
-	// changed.
-	py315 bool
 }
 
 // checkWeakrefTests runs each case with orochi and with CPython and fails
@@ -106,12 +103,7 @@ func checkWeakrefTests(t *testing.T, cases []weakrefTestCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var want string
-			if c.py315 {
-				want = weakrefTestReference(t, c.src, runCPython315)
-			} else {
-				want = weakrefTestCPython(t, c.src)
-			}
+			want := weakrefTestCPython(t, c.src)
 			got := runWeakrefTest(t, c.src)
 			if c.difference != "" {
 				if got == want {

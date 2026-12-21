@@ -5,7 +5,7 @@ import "testing"
 // Differential tests of the methods of _decimal against CPython 3.15, whose
 // clinic wrappers (clinic/_decimal.c.h) give 114 of them the calling
 // convention METH_METHOD | METH_FASTCALL | METH_KEYWORDS. The module is
-// imported directly: orochi's decimal.py is the one of 3.14.
+// imported directly.
 
 // TestPy315DecimalMethodTables compares, for every method of Decimal and
 // Context, the type of the bound method (a builtin_method for the methods
@@ -13,7 +13,7 @@ import "testing"
 // its __text_signature__, unbound and bound, then the module functions and
 // the docstrings of the types of the module.
 func TestPy315DecimalMethodTables(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _decimal
 from _decimal import Decimal, Context
 
@@ -47,7 +47,7 @@ for t in (Decimal, Context, type(_decimal.localcontext())):
 // arguments, unbound and with another self, and the clinic keyword forms,
 // the class methods, __format__, __round__, divmod and create_decimal.
 func TestPy315DecimalMethodCalls(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _decimal
 from _decimal import Decimal, Context
 
@@ -182,7 +182,7 @@ show('create_decimal big', lambda: cx.create_decimal('123456789012345'))
 // is_finite, is_infinite, is_nan, is_qnan, is_snan, is_signed, is_zero and
 // the other is_ methods with Decimals, ints and wrong types.
 func TestPy315DecimalContextPredicates(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from _decimal import Decimal, Context
 import _decimal
 
@@ -225,7 +225,7 @@ for name in ('is_finite', 'is_infinite', 'is_nan', 'is_qnan', 'is_snan', 'is_sig
 // Argument Clinic's Py_ssize_t converter does: __index__ is used, anything
 // else is a TypeError of the converter.
 func TestPy315DecimalIEEEContext(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from _decimal import Decimal, Context
 import _decimal
 
@@ -262,7 +262,7 @@ show('IEEEContext repr', lambda: repr(_decimal.IEEEContext(64)))
 // TestPy315DecimalContextCopyReduce checks the messages of Context.copy,
 // __copy__ and __reduce__ for positional and keyword arguments.
 func TestPy315DecimalContextCopyReduce(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 from _decimal import Decimal, Context
 import _decimal
 
@@ -299,7 +299,7 @@ show('reduce value', lambda: repr(cc.__reduce__()))
 // not __new__, a bare instance is an invalid signal dict, and __init__
 // detaches the flags of a context.
 func TestPy315DecimalSignalDictMixin(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import decimal
 S = type(decimal.getcontext().flags).__mro__[1]
 print(S.__name__, sorted(S.__dict__))
@@ -323,7 +323,7 @@ print(c.traps[decimal.InvalidOperation])
 // TestPy315DecimalContextManagerType checks that the type of
 // localcontext() cannot be instantiated, as its spec says.
 func TestPy315DecimalContextManagerType(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import decimal
 M = type(decimal.localcontext())
 print(M.__name__, sorted(M.__dict__))

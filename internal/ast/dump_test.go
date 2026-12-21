@@ -30,7 +30,7 @@ func TestDump(t *testing.T) {
 	// None in a list, an empty optional, Constant(value=None), kind='u'.
 	u := "u"
 	d := PyAST_Dict([]ExprTy{nil, PyAST_Constant(None, &u, 1, 0, 1, 1)}, []ExprTy{PyAST_Name("a", Load, 1, 0, 1, 1), PyAST_Constant(Ellipsis, nil, 1, 0, 1, 1)}, 1, 0, 1, 1)
-	want = "Expression(body=Dict(keys=[None, Constant(value=None, kind='u')], values=[Name(id='a', ctx=Load()), Constant(value=Ellipsis)]))"
+	want = "Expression(body=Dict(keys=[None, Constant(value=None, kind='u')], values=[Name(id='a'), Constant(value=Ellipsis)]))"
 	if got := Dump(PyAST_Expression(d), false); got != want {
 		t.Errorf("Dump:\n got %s\nwant %s", got, want)
 	}
@@ -52,7 +52,7 @@ for i in range(20000):
     out.append('%s %s %s' % (s.encode('utf-8', 'surrogatepass').hex(), b.hex(), (repr(s) + '\x00' + repr(b)).encode('utf-8', 'surrogatepass').hex()))
 sys.stdout.write('\n'.join(out))
 `
-	out, err := cpytest.Command315(t, "-c", script).Output()
+	out, err := cpytest.Command(t, "-c", script).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

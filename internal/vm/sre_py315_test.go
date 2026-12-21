@@ -20,7 +20,7 @@ import "testing"
 // answers from the function the methods share; orochi's answers from the
 // method definitions, which are two (see the report).
 func TestSrePy315Prefixmatch(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import re
 
 def show(label, f):
@@ -112,7 +112,7 @@ show('sc empty', lambda: [sc4.prefixmatch(), sc4.match(), sc4.match()])
 // [a-ce]), a charset bitmap ([^bmx], [bdfh-x]), a range ([^b-e]) and a
 // category ([^\w], [^\sxyz]).
 func TestSrePy315CharsetLocIgnore(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import re
 
 def bitmap(p):

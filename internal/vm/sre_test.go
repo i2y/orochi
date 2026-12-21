@@ -1,7 +1,7 @@
 package vm
 
 // Tests of sre.go and sre_lib.go: Python programs that use the _sre module
-// run with orochi and with CPython 3.14, whose outputs must be the same.
+// run with orochi and with CPython 3.15, whose outputs must be the same.
 // The programs do not import re (whose modules orochi cannot import yet):
 // a generator run with CPython (sreGenerator) compiles the patterns with
 // re._parser and re._compiler into the arguments of _sre.compile, as
@@ -44,7 +44,7 @@ func sreEnv(extra ...string) []string {
 }
 
 // checkSreProgram runs the program src, which imports _sre, with orochi
-// and with CPython 3.14 in the environment env (sreEnv), and fails the
+// and with CPython 3.15 in the environment env (sreEnv), and fails the
 // test when their standard output or error differ. orochi runs it as
 // CPython does, from the command line (py_BytesMain), when the start-up
 // installs the import system (sreStartupImports); where it does not, an
@@ -54,13 +54,6 @@ func sreEnv(extra ...string) []string {
 func checkSreProgram(t *testing.T, src string, env []string) {
 	t.Helper()
 	checkSreProgramAs(t, src, env, cpytest.Command)
-}
-
-// checkSreProgram315 is checkSreProgram with the CPython 3.15 reference,
-// for the behavior that Unicode 17 and the _sre of CPython 3.15 changed.
-func checkSreProgram315(t *testing.T, src string, env []string) {
-	t.Helper()
-	checkSreProgramAs(t, src, env, cpytest.Command315)
 }
 
 // checkSreProgramAs runs src with orochi and with the CPython of command
@@ -176,7 +169,7 @@ def show(label, f):
 // types of its objects, and their attributes, docstrings and text
 // signatures.
 func TestSreModule(t *testing.T) {
-	checkSreProgram315(t, srePrelude+`
+	checkSreProgram(t, srePrelude+`
 print(_sre.__name__, repr(_sre.__doc__))
 print([k for k in dir(_sre) if not k.startswith('__')])
 print(_sre.MAGIC, _sre.CODESIZE, _sre.MAXREPEAT, _sre.MAXGROUPS, repr(_sre.copyright))
@@ -707,7 +700,7 @@ func TestSreTestRe(t *testing.T) {
 	if defs == "" {
 		t.Skip("CPython has no test.test_re")
 	}
-	checkSreProgram315(t, sreCorpusPrelude+defs, sreEnv())
+	checkSreProgram(t, sreCorpusPrelude+defs, sreEnv())
 }
 
 // sreAPIDefs are the patterns of TestSreAPI (see sreGenerator's defs).
@@ -727,7 +720,7 @@ const sreAPIDefs = `[
 // their arguments.
 func TestSreAPI(t *testing.T) {
 	defs := sreGenerate(t, "defs", sreAPIDefs)
-	checkSreProgram315(t, srePrelude+sreTemplates+defs+sreAPIProgram, sreEnv())
+	checkSreProgram(t, srePrelude+sreTemplates+defs+sreAPIProgram, sreEnv())
 }
 
 // sreAPIProgram is the program of TestSreAPI, which follows the

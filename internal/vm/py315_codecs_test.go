@@ -7,7 +7,7 @@ package vm
 import "testing"
 
 func TestPy315CodecsNormalizeEncoding(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import _codecs
 
 def show(label, f):
@@ -37,7 +37,7 @@ print(ascii(f.__text_signature__))
 }
 
 func TestPy315CodecsLookupNormalizesName(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import codecs
 
 seen = []

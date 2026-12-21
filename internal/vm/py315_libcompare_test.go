@@ -23,11 +23,11 @@ func runOrochiScriptArgs(script string, args ...string) (string, string, int) {
 	return stdout.String(), stderr.String(), processExitStatus(status)
 }
 
-// runCPython315Script runs script with the CPython 3.15 reference and the
+// runCPythonScript runs script with CPython 3.15 and the
 // arguments args after it.
-func runCPython315Script(t testing.TB, script string, args ...string) (string, string, int) {
+func runCPythonScript(t testing.TB, script string, args ...string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command(cpytest.Path315(t), append([]string{"-P", "-s", "-B", script}, args...)...)
+	cmd := exec.Command(cpytest.Path(t), append([]string{"-P", "-s", "-B", script}, args...)...)
 	cmd.Env = cpytest.Env()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -51,7 +51,7 @@ func comparePy315Lib(t *testing.T, parts string) {
 	root := "../../third_party/cpython-src/Lib"
 	script := "testdata/py315_lib_compare.py"
 	gotOut, gotErr, gotStatus := runOrochiScriptArgs(script, root, parts)
-	wantOut, wantErr, wantStatus := runCPython315Script(t, script, root, parts)
+	wantOut, wantErr, wantStatus := runCPythonScript(t, script, root, parts)
 	if gotStatus != wantStatus {
 		t.Errorf("orochi exit status %d, CPython 3.15 exit status %d", gotStatus, wantStatus)
 	}

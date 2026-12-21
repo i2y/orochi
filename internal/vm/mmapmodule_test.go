@@ -6,7 +6,7 @@ import "testing"
 
 // TestMmapDifferential exercises the Unix mmap type as a file mapping,
 // anonymous mapping, sequence and buffer, including its error paths, and
-// compares every printed result with CPython 3.14.
+// compares every printed result with CPython 3.15.
 func TestMmapDifferential(t *testing.T) {
 	checkSameAsCPython(t, `import mmap, os, sys
 print('constants', mmap.ACCESS_READ, mmap.ACCESS_WRITE, mmap.ACCESS_COPY, mmap.PROT_READ, mmap.PROT_WRITE, mmap.MAP_SHARED, mmap.MAP_PRIVATE, hasattr(mmap, 'MAP_ANON'), hasattr(mmap, 'MADV_NORMAL'))

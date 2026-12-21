@@ -1,7 +1,7 @@
 package vm
 
 // Tests of sha3module.go: Python programs that use _sha3 run with orochi
-// and with CPython 3.14, whose outputs must be the same (checkHashlibProgram
+// and with CPython 3.15, whose outputs must be the same (checkHashlibProgram
 // of hashlib_test.go). hashlib_test.go tests what the SHA-3 and SHAKE types
 // share with the other hashes.
 

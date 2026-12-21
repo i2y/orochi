@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Differential tests of the termios module against CPython 3.14.6 on a
+// Differential tests of the termios module against CPython 3.15.3 on a
 // pty from posix.openpty.
 
 package vm

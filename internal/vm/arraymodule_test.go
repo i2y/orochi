@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Tests of the array module (arraymodule.go), whose programs run with
-// orochi and with CPython 3.14 (checkSameAsCPython), which must print
+// orochi and with CPython 3.15 (checkSameAsCPython), which must print
 // the same.
 
 package vm

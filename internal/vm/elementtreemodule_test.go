@@ -404,7 +404,7 @@ print('ok', n)
 // attrib of 3.15 (PyAnyDict_Check of _elementtree.c): the constructor and
 // its attrib keyword copy it into a dict, the setter keeps it.
 func TestElementTreeFrozenDictAttrib(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 import xml.etree.ElementTree as ET
 e = ET.Element("a")
 fd = frozendict(x="1")

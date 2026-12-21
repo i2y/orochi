@@ -17,7 +17,7 @@ for cp in range(0x110000):
     out[cp] = (c != '_' and c.isidentifier()) | (('a' + c).isidentifier() << 1) | (c.isprintable() << 2)
 sys.stdout.buffer.write(out)
 `
-	out, err := cpytest.Command315(t, "-c", script).Output()
+	out, err := cpytest.Command(t, "-c", script).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

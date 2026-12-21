@@ -2,7 +2,7 @@ package vm
 
 // Tests of python_ast.go and zpython_ast.go (the _ast module), of
 // ast_validate.go and of compile()'s AST objects: Python programs that use
-// _ast run with orochi and with CPython 3.14, whose outputs must be the
+// _ast run with orochi and with CPython 3.15, whose outputs must be the
 // same.
 
 import (
@@ -34,7 +34,7 @@ var astStartupOpen = sync.OnceValue(func() bool {
 })
 
 // checkASTProgram runs src, which imports _ast, with orochi and with
-// CPython 3.14 and fails the test when their standard output or error
+// CPython 3.15 and fails the test when their standard output or error
 // differ.
 //
 // orochi: the test is checkSameAsCPython's when the start-up installs the
@@ -48,12 +48,9 @@ func checkASTProgram(t *testing.T, src string) {
 		checkSameAsCPython(t, src)
 		return
 	}
-	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
+	wantOut, wantErr, _ := runCPythonFull(t, src)
 	gotOut, gotErr := runASTProgram(t, src)
 	if gotOut == wantOut && gotErr == wantErr {
-		return
-	}
-	if matches315Reference(t, src, gotOut, gotErr, wantStatus) {
 		return
 	}
 	if gotOut != wantOut {
@@ -366,18 +363,8 @@ func runASTCorpus(t *testing.T, body string, check func(file, got, want string))
 			t.Errorf("orochi, files %d to %d: %s", i, i+len(chunk), gotErr)
 		}
 		got, want := astCorpusBlocks(gotOut), astCorpusBlocks(wantOut)
-		// Behavior that changed intentionally in 3.15 matches the reference
-		// instead of the oracle while the tree is ported.
-		var ref map[string]string
-		if refOut, refErr, _, ok := tryCPython315Full(t, src); ok && refErr == "" {
-			ref = astCorpusBlocks(refOut)
-		}
 		for _, f := range chunk {
-			w := want[f]
-			if got[f] != w && ref != nil && got[f] == ref[f] {
-				w = got[f]
-			}
-			check(f, got[f], w)
+			check(f, got[f], want[f])
 		}
 	}
 	return len(files)

@@ -8,7 +8,7 @@ import (
 )
 
 // The differential tests of listobject.go run the same operations in
-// CPython 3.14 (runCPython) and in orochi, through setDiff of
+// CPython 3.15 (runCPython) and in orochi, through setDiff of
 // setobject_test.go, and compare what they print: the repr of each result,
 // or the type and message of the exception it raises. The sorts log every
 // comparison their keys make, so that the tests check timsort's order of
@@ -737,7 +737,7 @@ func TestListSubscript(t *testing.T) {
 	i := MakeInt
 	big := listBig(ts, 100)
 	nbig := listNeg(ts, big)
-	setDiff315(t, ts, "a = list(range(10))\n", []setCase{
+	setDiff(t, ts, "a = list(range(10))\n", []setCase{
 		{`a[3]`, func() Value { return get(i(3)) }},
 		{`a[-1]`, func() Value { return get(i(-1)) }},
 		{`a[-10]`, func() Value { return get(i(-10)) }},

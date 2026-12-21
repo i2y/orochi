@@ -20,7 +20,7 @@ import "testing"
 // of their range or named sequences, whose compile errors must be
 // the same, positions included.
 func TestUnicodeNameEscapes315(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 print(ascii("\N{TANGUT IDEOGRAPH-17000}"))
 print(ascii("\N{TANGUT IDEOGRAPH-18D08}"))
 print(ascii("\N{TANGUT IDEOGRAPH-18D09}"))
@@ -92,7 +92,7 @@ for src in (
 // and XID_Continue, alone and in combinations that exercise the
 // first-character and continue rules.
 func TestUnicodeIsidentifier315(t *testing.T) {
-	checkSameAsCPython315(t, `
+	checkSameAsCPython(t, `
 chars = [chr(c) for c in (
     0x61, 0x5f, 0x31, 0x300, 0x200d, 0x200c,
     0x11380, 0x11bf0, 0x105c0, 0x10940, 0x116d0, 0x18b00, 0x1b170,

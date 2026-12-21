@@ -1,6 +1,6 @@
 // Tests of bytes_methods.go: the methods that bytes shares with bytearray
 // (Objects/bytes_methods.c and the bytes instances of the stringlib
-// templates), through the methods of bytes, with CPython 3.14 printing
+// templates), through the methods of bytes, with CPython 3.15 printing
 // the same (checkSameAsCPython). The programs use bytesTestPrelude
 // (bytesobject_test.go).
 

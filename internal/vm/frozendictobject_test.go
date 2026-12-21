@@ -6,23 +6,23 @@ import (
 )
 
 // The differential tests of frozendictobject.go run whole programs in
-// orochi and in CPython 3.15 (cpytest.Path315) and compare their standard
+// orochi and in CPython 3.15 (cpytest.Path) and compare their standard
 // output, standard error and exit status, as programs_test.go does against
-// CPython 3.14.
+// CPython 3.15.
 
-// frozendictDiff315 runs each program of programs in both interpreters,
+// frozendictDiff runs each program of programs in both interpreters,
 // each in a separate run numbered by its name.
-func frozendictDiff315(t *testing.T, programs map[string]string) {
+func frozendictDiff(t *testing.T, programs map[string]string) {
 	t.Helper()
 	for name, src := range programs {
 		t.Run(name, func(t *testing.T) {
-			checkSameAsCPython315(t, src)
+			checkSameAsCPython(t, src)
 		})
 	}
 }
 
 func TestFrozenDictConstruct(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"empty": `
 fd = frozendict()
 print(repr(fd), len(fd), list(fd))
@@ -88,7 +88,7 @@ except TypeError as e:
 }
 
 func TestFrozenDictRepr(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"basic": `
 print(repr(frozendict()))
 print(repr(frozendict(a=1)))
@@ -116,7 +116,7 @@ print(repr(fd))
 }
 
 func TestFrozenDictHash(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"order_independent": `
 a = frozendict(x=1, y=2, z=3)
 b = frozendict(z=3, y=2, x=1)
@@ -163,7 +163,7 @@ print(len({fd: 1, frozendict(a=1): 2}))
 }
 
 func TestFrozenDictEqual(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"basic": `
 fd = frozendict(a=1, b=2)
 print(fd == {'a': 1, 'b': 2})
@@ -210,7 +210,7 @@ print(frozendict(a=1) == {'a': 1.0})
 }
 
 func TestFrozenDictOr(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"types": `
 fd = frozendict(a=1)
 d = {'b': 2}
@@ -265,7 +265,7 @@ for expr in ["fd | 1", "1 | fd", "fd | [('b', 2)]", "fd | 'ab'"]:
 }
 
 func TestFrozenDictCopyFromkeys(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"copy": `
 fd = frozendict(a=1)
 print(fd.copy() is fd)
@@ -304,7 +304,7 @@ except TypeError as e:
 }
 
 func TestFrozenDictViews(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"basic": `
 fd = frozendict(a=1, b=2)
 print(repr(fd.keys()), repr(fd.items()), repr(fd.values()))
@@ -353,7 +353,7 @@ print(operator.length_hint(iter(fd.keys())))
 }
 
 func TestFrozenDictMutationRefused(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"item_access": `
 fd = frozendict(a=1)
 try:
@@ -396,7 +396,7 @@ print(fd)
 }
 
 func TestFrozenDictSubclass(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"basic": `
 class F(frozendict): pass
 f = F(a=1)
@@ -447,7 +447,7 @@ except TypeError as ex:
 }
 
 func TestFrozenDictPickle(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"roundtrip": `
 import pickle
 fd = frozendict(a=1, b=(2, 3))
@@ -488,7 +488,7 @@ print(type(copy.deepcopy(f)).__name__)
 }
 
 func TestFrozenDictMisc(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"builtin_registration": `
 import builtins
 print('frozendict' in dir(builtins))
@@ -571,11 +571,11 @@ func TestFrozenDictStdlibCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkSameAsCPython315(t, string(src))
+	checkSameAsCPython(t, string(src))
 }
 
 func TestFrozenDictEdgeCases(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"view_equality": `
 fd = frozendict(a=1)
 d = {'a': 1}
@@ -688,7 +688,7 @@ print(repr(s | d), repr(d | s))
 // specialize subscript, contains and len, whose read fast paths admit an
 // exact frozendict, and checks the results against CPython 3.15.
 func TestFrozenDictFastPaths(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"hot_subscr": `
 fd = frozendict({i: i * 2 for i in range(40)})
 s = 0
@@ -797,7 +797,7 @@ print(fm.get("zz", "g"), fm.get("a", "g"))
 // raise the TypeError of the generic path, and the frozendict must be
 // unchanged.
 func TestFrozenDictNeverMutated(t *testing.T) {
-	frozendictDiff315(t, map[string]string{
+	frozendictDiff(t, map[string]string{
 		"store_subscr_hot": `
 d = {"aa": 1}
 for rep in range(300):

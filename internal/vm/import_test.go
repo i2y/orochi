@@ -295,7 +295,7 @@ func TestImpBuiltin(t *testing.T) {
 	)
 	// 3.15 raises ModuleNotFoundError for a name that is not a built-in
 	// module, where 3.14 gave None: compare with 3.15.
-	compareWithCPython315(t, ts, impSetup, cases)
+	compareWithCPython(t, ts, impSetup, cases)
 }
 
 // TestImpCoreModules checks that create_builtin does not make sys and
@@ -394,7 +394,7 @@ func TestImpModuleAttributes(t *testing.T) {
 	}
 	// The oracle is CPython 3.15, whose _imp._set_lazy_attributes is in the
 	// surface.
-	compareWithCPython315(t, ts, impSetup, cases)
+	compareWithCPython(t, ts, impSetup, cases)
 
 	// orochi: there is no dynamic loading (see impmodule.go).
 	if got := reprOf(t, ts, impCall(ts, imp, "extension_suffixes", nil)); got != "[]" {
@@ -704,9 +704,8 @@ func TestInittab(t *testing.T) {
 	// exception is the platform's sysconfig data module: CPython generates
 	// it as a Python file while building, but orochi has no CPython build
 	// tree and deliberately builds the same module in (sysconfigdata_unix.go).
-	// The comparison is with CPython 3.15: orochi's table follows it, and
-	// 3.14 has no _math_integer.
-	cpy := runCPython315(t, "import sys, importlib.machinery, importlib.util\n"+
+	// The comparison is with CPython 3.15, which orochi's table follows.
+	cpy := runCPython(t, "import sys, importlib.machinery, importlib.util\n"+
 		"for n in "+pyStrList(got)+":\n"+
 		"    spec = n not in sys.builtin_module_names and importlib.util.find_spec(n)\n"+
 		"    if spec is False or isinstance(spec and spec.loader, importlib.machinery.ExtensionFileLoader): print(n)")
@@ -1087,12 +1086,6 @@ func (it *impEndToEnd) run(t *testing.T, src string) (string, string) {
 func checkImportProgram(t *testing.T, external bool, src string) {
 	t.Helper()
 	checkImportProgramAs(t, external, src, runCPythonFull)
-}
-
-// checkImportProgram315 is checkImportProgram against CPython 3.15.
-func checkImportProgram315(t *testing.T, external bool, src string) {
-	t.Helper()
-	checkImportProgramAs(t, external, src, runCPython315Full)
 }
 
 func checkImportProgramAs(t *testing.T, external bool, src string, runFull func(testing.TB, string) (string, string, int)) {

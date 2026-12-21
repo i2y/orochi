@@ -92,14 +92,3 @@ func Env() []string {
 //
 //go:embed astjson.py
 var ASTJSON string
-
-// Lookup315, Path315 and Command315 are Lookup, Path and Command, for the
-// tests that compared orochi with CPython 3.15 while Path was CPython 3.14.
-// They go away with their callers.
-func Lookup315() (string, bool) { return Lookup() }
-
-// Path315 is Path.
-func Path315(t testing.TB) string { t.Helper(); return Path(t) }
-
-// Command315 is Command.
-func Command315(t testing.TB, args ...string) *exec.Cmd { t.Helper(); return Command(t, args...) }

@@ -7,7 +7,7 @@ import (
 
 // The differential tests of rangeobject.go: range objects, their methods,
 // and the iterators of both kinds (C longs and Python ints), compared with
-// CPython 3.14 through bltinT.diff (bltinmodule_test.go).
+// CPython 3.15 through bltinT.diff (bltinmodule_test.go).
 
 func TestRange(t *testing.T) {
 	b := newBltinT(t)

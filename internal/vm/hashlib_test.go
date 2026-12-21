@@ -3,7 +3,7 @@ package vm
 // Tests of the built-in hash modules (md5module.go, sha1module.go,
 // sha2module.go, sha3module.go, blake2module.go, with hashlib.go and
 // blake2_hacl.go): Python programs that use _md5, _sha1, _sha2, _sha3 and
-// _blake2 run with orochi and with CPython 3.14, whose outputs must be the
+// _blake2 run with orochi and with CPython 3.15, whose outputs must be the
 // same. The programs import the built-in modules themselves: CPython's
 // hashlib would use _hashlib (hashopenssl.go) instead.
 // sha3module_test.go and blake2module_test.go test what is particular to
@@ -27,7 +27,7 @@ var hashlibStartupImports = sync.OnceValue(func() bool {
 })
 
 // checkHashlibProgram runs src, which imports the hash modules, with
-// orochi and with CPython 3.14 and fails the test when their standard
+// orochi and with CPython 3.15 and fails the test when their standard
 // output or error differ. (A copy of checkCollectionsProgram of
 // collectionsmodule_test.go, with other modules.)
 //

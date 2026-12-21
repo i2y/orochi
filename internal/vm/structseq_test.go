@@ -140,8 +140,8 @@ func TestStructSeq(t *testing.T) {
 	// 3.15 enables it by default and orochi does not yet.
 	compareWithCPythonRun(t, ts, "", []exprCase{
 		{"sys.flags.__reduce__()", func() Value { return callMethod(ts, attr("flags"), "__reduce__", nil) }},
-	}, runCPython315UTF8Off)
-	compareWithCPython315(t, ts, "", []exprCase{
+	}, runCPythonUTF8Off)
+	compareWithCPython(t, ts, "", []exprCase{
 		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 	})
 }
