@@ -352,7 +352,6 @@ var sandboxClassTable = map[string]sbEntry{
 	"faulthandler._sigsegv":              {class: sbProcess, call: "faulthandler._sigsegv()"},
 	"faulthandler._sigabrt":              {class: sbProcess, call: "faulthandler._sigabrt()"},
 	"faulthandler._sigfpe":               {class: sbProcess, call: "faulthandler._sigfpe()"},
-	"faulthandler._read_null":            {class: sbProcess, call: "faulthandler._read_null()"},
 	"faulthandler._stack_overflow":       {class: sbProcess, call: "faulthandler._stack_overflow()"},
 	"faulthandler._fatal_error_c_thread": {class: sbProcess, call: "faulthandler._fatal_error_c_thread()"},
 
