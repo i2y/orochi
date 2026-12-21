@@ -55,6 +55,8 @@
 package vm
 
 import (
+	"encoding/binary"
+	"math"
 	"strings"
 	"sync/atomic"
 	"unsafe"
@@ -91,28 +93,77 @@ type sqliteCursor struct {
 }
 
 // sqlitePendingRows is what is left to fetch of a statement that writes and
-// returns rows, and that has already run to its end.
+// returns rows, and that has already run to its end. It does not refer to
+// the statement, which the cursor has released: closing the connection
+// finalizes it.
 type sqlitePendingRows struct {
-	// statement gives the names of the columns.
-	statement *sqliteStatement
-	// rows holds the rows in the order of the fetches; next is the index of
-	// the first one that is not fetched.
-	rows [][]sqliteColumn
-	next int
-	// changes is sqlite3_changes() after the last step, which the cursor's
-	// rowcount takes when the last row is fetched.
+	// names holds the names of the columns, for the error of a text that is
+	// not UTF-8.
+	names []string
+	// chunks holds the rows in the order of the fetches, encoded by
+	// sqliteAppendColumn; a chunk has whole rows only, so that a fetched
+	// chunk is freed. pos is the start of the next row in chunks[0].
+	chunks [][]byte
+	pos    int
+	// left is the number of rows that are not fetched.
+	left int
+	// isDML and changes are those of the statement: changes is
+	// sqlite3_changes() after the last step, which the cursor's rowcount
+	// takes when the last row is fetched.
+	isDML   bool
 	changes int64
 }
 
-// sqliteColumn is one column of a row in sqlitePendingRows: its type, and
-// its value in the field of that type. text holds the bytes of a text or a
-// BLOB, and also those of any other type when the column has a converter,
-// which takes sqlite3_column_blob().
-type sqliteColumn struct {
-	typ     int32
-	integer int64
-	float   float64
-	text    string
+// sqlitePendingChunk is the size from which sqliteCursorBufferRows starts
+// another chunk.
+const sqlitePendingChunk = 64 << 10
+
+// sqliteColumnHasBlob is set in the type byte of an encoded column that has
+// a converter: the bytes of sqlite3_column_blob(), which the converter
+// takes, follow the value.
+const sqliteColumnHasBlob = 0x80
+
+// sqliteAppendColumn appends column i of the current row of st to b: a byte
+// with its type, then an integer as a varint, a float as its 8 bytes, or a
+// text or BLOB as its length and bytes. It returns nil when SQLite is out of
+// memory.
+func sqliteAppendColumn(tls *libc.TLS, db, st uintptr, i int32, converter bool, b []byte) []byte {
+	typ := sqlite3.Xsqlite3_column_type(tls, st, i)
+	at := len(b)
+	b = append(b, byte(typ))
+	appendBytes := func(p uintptr) bool {
+		if p == 0 {
+			if sqlite3.Xsqlite3_errcode(tls, db) == sqlite3.SQLITE_NOMEM {
+				return false
+			}
+			b = binary.AppendUvarint(b, 0)
+			return true
+		}
+		n := int(sqlite3.Xsqlite3_column_bytes(tls, st, i))
+		b = binary.AppendUvarint(b, uint64(n))
+		b = append(b, libc.GoBytes(p, n)...)
+		return true
+	}
+	ok := true
+	switch typ {
+	case sqlite3.SQLITE_NULL:
+	case sqlite3.SQLITE_INTEGER:
+		b = binary.AppendVarint(b, sqlite3.Xsqlite3_column_int64(tls, st, i))
+	case sqlite3.SQLITE_FLOAT:
+		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(sqlite3.Xsqlite3_column_double(tls, st, i)))
+	case sqlite3.SQLITE_TEXT:
+		ok = appendBytes(sqlite3.Xsqlite3_column_text(tls, st, i))
+	default:
+		ok = appendBytes(sqlite3.Xsqlite3_column_blob(tls, st, i))
+	}
+	if ok && converter && typ != sqlite3.SQLITE_NULL {
+		b[at] |= sqliteColumnHasBlob
+		ok = appendBytes(sqlite3.Xsqlite3_column_blob(tls, st, i))
+	}
+	if !ok {
+		return nil
+	}
+	return b
 }
 
 // sqliteCursorRelease is the statement that a cursor uses and the cursor's
@@ -650,7 +701,9 @@ func sqliteFetchOneRow(ts *ThreadState, self *sqliteCursor) Value {
 					return NULL
 				}
 				nbytes := sqlite3.Xsqlite3_column_bytes(tls, self.statement.st, int32(i))
-				converted = sqliteConvertText(ts, self, self.statement, i, sqliteGoStringN(textPtr, nbytes))
+				converted = sqliteConvertText(ts, self, sqliteGoStringN(textPtr, nbytes), func() string {
+					return sqliteGoString(sqlite3.Xsqlite3_column_name(tls, self.statement.st, int32(i)))
+				})
 			default:
 				blobPtr := sqlite3.Xsqlite3_column_blob(tls, self.statement.st, int32(i))
 				if blobPtr == 0 && sqlite3.Xsqlite3_errcode(tls, db) == sqlite3.SQLITE_NOMEM {
@@ -680,17 +733,16 @@ func sqliteColumnConverter(self *sqliteCursor, i int) Value {
 	return Py_None
 }
 
-// sqliteConvertText makes the object of a text in column i of statement with
-// the connection's text_factory: the SQLITE_TEXT case of
-// _pysqlite_fetch_one_row.
-func sqliteConvertText(ts *ThreadState, self *sqliteCursor, statement *sqliteStatement, i int, text string) Value {
+// sqliteConvertText makes the object of a text of a row with the connection's
+// text_factory: the SQLITE_TEXT case of _pysqlite_fetch_one_row. colname
+// returns the name of the text's column.
+func sqliteConvertText(ts *ThreadState, self *sqliteCursor, text string, colname func() string) Value {
 	factory := self.connection.textFactory
 	if Is(factory, typeValue(&PyUnicode_Type)) {
 		converted := PyUnicode_DecodeUTF8(ts, text, cstring{})
 		if converted.IsNULL() && PyErr_ExceptionMatches(ts, PyExc_UnicodeDecodeError) {
 			PyErr_Clear(ts)
-			colname := sqliteGoString(sqlite3.Xsqlite3_column_name(sqliteThreadTLS(ts), statement.st, int32(i)))
-			msg := sqliteUTF8DecodeErrorMessage(colname, text)
+			msg := sqliteUTF8DecodeErrorMessage(colname(), text)
 			PyErr_SetObject(ts, asType(self.connection.OperationalError), PyUnicode_FromString(sqliteASCIIReplace(msg)))
 		}
 		return converted
@@ -713,112 +765,141 @@ func sqliteConvertText(ts *ThreadState, self *sqliteCursor, statement *sqliteSta
 // active until a collection: SQLite commits nothing in autocommit mode while
 // one is, so that `con.execute("PRAGMA journal_mode = wal")`, which dbm.sqlite3
 // runs, kept every later write of the connection out of the database, and
-// commit() fails with "SQL statements in progress". Such a statement does all
-// its writes in the first step (RETURNING) or has one row (PRAGMA), so only
-// the time of its last step differs. It returns -1 with an exception set.
+// commit() failed with "SQL statements in progress". Such a statement does all
+// its writes in its first step (RETURNING) or has one row (PRAGMA), so that
+// only the time of its last step differs, with one exception: each step of
+// PRAGMA incremental_vacuum frees a page, and here all of them run even if
+// nobody fetches its (empty) rows. What a program can see while rows are left:
+//   - total_changes and changes() count the statement's changes already, as
+//     they do in C once the last row is fetched; rowcount does not;
+//   - commit(), VACUUM and DROP TABLE of the table work, where C fails with
+//     "SQL statements in progress" or "database table is locked";
+//   - an error of the last step (a "database is locked" of the commit in
+//     autocommit mode, an interrupt) is raised by execute(), not by a fetch.
+//
+// It returns -1 with an exception set.
 func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 	tls := sqliteThreadTLS(ts)
-	st := self.statement.st
-	pending := &sqlitePendingRows{statement: self.statement}
+	db, st := self.connection.db, self.statement.st
+	pending := &sqlitePendingRows{isDML: self.statement.isDML != 0}
+	ncols := sqlite3.Xsqlite3_data_count(tls, st)
+	converters := make([]bool, ncols)
+	for i := range converters {
+		converters[i] = !Is(sqliteColumnConverter(self, i), Py_None)
+		pending.names = append(pending.names, sqliteGoString(sqlite3.Xsqlite3_column_name(tls, st, int32(i))))
+	}
+	var chunk []byte
 	rc := int32(sqlite3.SQLITE_ROW)
 	for rc == sqlite3.SQLITE_ROW {
-		row := make([]sqliteColumn, sqlite3.Xsqlite3_data_count(tls, st))
-		for i := range row {
-			c := &row[i]
-			c.typ = sqlite3.Xsqlite3_column_type(tls, st, int32(i))
-			converter := !Is(sqliteColumnConverter(self, i), Py_None)
-			if !converter {
-				switch c.typ {
-				case sqlite3.SQLITE_NULL:
-					continue
-				case sqlite3.SQLITE_INTEGER:
-					c.integer = sqlite3.Xsqlite3_column_int64(tls, st, int32(i))
-					continue
-				case sqlite3.SQLITE_FLOAT:
-					c.float = sqlite3.Xsqlite3_column_double(tls, st, int32(i))
-					continue
-				}
-			}
-			var p uintptr
-			if c.typ == sqlite3.SQLITE_TEXT && !converter {
-				p = sqlite3.Xsqlite3_column_text(tls, st, int32(i))
-			} else {
-				p = sqlite3.Xsqlite3_column_blob(tls, st, int32(i))
-			}
-			if p == 0 {
-				if sqlite3.Xsqlite3_errcode(tls, self.connection.db) == sqlite3.SQLITE_NOMEM {
-					PyErr_NoMemory(ts)
-					return -1
-				}
-				if converter {
-					// A NULL or an empty value, which is None and does not
-					// reach the converter.
-					c.typ = sqlite3.SQLITE_NULL
-				}
-				continue
-			}
-			c.text = sqliteGoStringN(p, sqlite3.Xsqlite3_column_bytes(tls, st, int32(i)))
+		if len(chunk) >= sqlitePendingChunk {
+			pending.chunks = append(pending.chunks, chunk)
+			chunk = make([]byte, 0, len(chunk)+len(chunk)/8)
 		}
-		pending.rows = append(pending.rows, row)
-		rc = sqliteStmtStep(ts, self.connection.db, st)
+		for i := range ncols {
+			if chunk = sqliteAppendColumn(tls, db, st, i, converters[i], chunk); chunk == nil {
+				PyErr_NoMemory(ts)
+				return -1
+			}
+		}
+		pending.left++
+		rc = sqliteStmtStep(ts, db, st)
 	}
 	if rc != sqlite3.SQLITE_DONE {
 		if PyErr_Occurred(ts) != nil {
 			sqlitePrintOrClearCallbackError(ts, self.connection.state)
 		}
-		sqliteSetErrorFromDB(ts, self.connection.state, tls, self.connection.db)
+		sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
 		return -1
 	}
-	pending.changes = int64(sqlite3.Xsqlite3_changes(tls, self.connection.db))
+	pending.chunks = append(pending.chunks, chunk)
+	pending.changes = int64(sqlite3.Xsqlite3_changes(tls, db))
 	self.pending = pending
 	return 0
 }
 
 // sqliteFetchPendingRow is _pysqlite_fetch_one_row for the rows of
-// sqliteCursorBufferRows.
-func sqliteFetchPendingRow(ts *ThreadState, self *sqliteCursor, pending *sqlitePendingRows) Value {
-	columns := pending.rows[pending.next]
-	rowT := PyTuple_New(len(columns))
-	for i := range columns {
-		c := &columns[i]
+// sqliteCursorBufferRows. It returns the row and the position after it.
+func sqliteFetchPendingRow(ts *ThreadState, self *sqliteCursor, pending *sqlitePendingRows) (Value, int) {
+	b := pending.chunks[0][pending.pos:]
+	takeBytes := func() string {
+		n, w := binary.Uvarint(b)
+		text := string(b[w : w+int(n)])
+		b = b[w+int(n):]
+		return text
+	}
+	rowT := PyTuple_New(len(pending.names))
+	for i := range pending.names {
+		typ := b[0]
+		b = b[1:]
+		var integer int64
+		var float float64
+		var text string
+		switch typ &^ sqliteColumnHasBlob {
+		case sqlite3.SQLITE_NULL:
+		case sqlite3.SQLITE_INTEGER:
+			v, w := binary.Varint(b)
+			integer = v
+			b = b[w:]
+		case sqlite3.SQLITE_FLOAT:
+			float = math.Float64frombits(binary.LittleEndian.Uint64(b))
+			b = b[8:]
+		default:
+			text = takeBytes()
+		}
+		var blob string
+		if typ&sqliteColumnHasBlob != 0 {
+			typ &^= sqliteColumnHasBlob
+			blob = takeBytes()
+		}
 		converter := sqliteColumnConverter(self, i)
 		var converted Value
 		switch {
-		case c.typ == sqlite3.SQLITE_NULL:
-			converted = Py_None
 		case !Is(converter, Py_None):
-			converted = PyObject_CallOneArg(ts, converter, PyBytes_FromStringAndSize(c.text))
-		case c.typ == sqlite3.SQLITE_INTEGER:
-			converted = MakeInt(c.integer)
-		case c.typ == sqlite3.SQLITE_FLOAT:
-			converted = MakeFloat(c.float)
-		case c.typ == sqlite3.SQLITE_TEXT:
-			converted = sqliteConvertText(ts, self, pending.statement, i, c.text)
+			// sqlite3_column_blob() is NULL for a NULL and for an empty
+			// value.
+			if blob == "" {
+				converted = Py_None
+			} else {
+				converted = PyObject_CallOneArg(ts, converter, PyBytes_FromStringAndSize(blob))
+			}
+		case typ == sqlite3.SQLITE_NULL:
+			converted = Py_None
+		case typ == sqlite3.SQLITE_INTEGER:
+			converted = MakeInt(integer)
+		case typ == sqlite3.SQLITE_FLOAT:
+			converted = MakeFloat(float)
+		case typ == sqlite3.SQLITE_TEXT:
+			converted = sqliteConvertText(ts, self, text, func() string { return pending.names[i] })
 		default:
-			converted = PyBytes_FromStringAndSize(c.text)
+			converted = PyBytes_FromStringAndSize(text)
 		}
 		if converted.IsNULL() {
-			return NULL
+			return NULL, 0
 		}
 		PyTuple_SET_ITEM(rowT, i, converted)
 	}
-	return rowT.value()
+	return rowT.value(), len(pending.chunks[0]) - len(b)
 }
 
 // sqliteCursorNextPending is the part of pysqlite_cursor_iternext that
 // fetches a row and steps, for the rows of sqliteCursorBufferRows.
 func sqliteCursorNextPending(ts *ThreadState, self *sqliteCursor) Value {
 	pending := self.pending
-	self.locked = 1
-	row := sqliteFetchPendingRow(ts, self, pending)
+	self.locked = 1 // GH-80254: Prevent recursive use of cursors.
+	row, pos := sqliteFetchPendingRow(ts, self, pending)
 	self.locked = 0
 	if row.IsNULL() {
 		return NULL
 	}
-	pending.rows[pending.next] = nil
-	pending.next++
-	if pending.next == len(pending.rows) {
-		if pending.statement.isDML != 0 {
+	pending.pos = pos
+	if pos == len(pending.chunks[0]) && len(pending.chunks) > 1 {
+		pending.chunks[0] = nil
+		pending.chunks = pending.chunks[1:]
+		pending.pos = 0
+	}
+	pending.left--
+	if pending.left == 0 {
+		if pending.isDML {
 			self.rowcount = pending.changes
 		}
 		self.pending = nil

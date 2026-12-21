@@ -1024,3 +1024,78 @@ except sqlite3.Error as e:
     print(type(e).__name__, e)
 `)
 }
+
+// The rows that execute() keeps do not depend on their statement, which the
+// connection finalizes when it is closed or initialized again, and there may
+// be many of them.
+func TestSQLitePendingRowsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3
+def show(f):
+    try:
+        print(f())
+    except sqlite3.Error as e:
+        print(type(e).__name__, e)
+
+# The name of the column of a text that is not UTF-8.
+con = sqlite3.connect(':memory:')
+con.execute('create table t(a)')
+cur = con.execute("insert into t(a) values (cast(x'ff' as text)) returning a as named")
+con.__init__(':memory:')
+show(cur.fetchall)
+show(cur.fetchall)
+
+# A connection that no longer has converters gives the values themselves.
+sqlite3.register_converter('pending', lambda b: ('converted', b))
+con = sqlite3.connect(':memory:', detect_types=sqlite3.PARSE_COLNAMES)
+con.execute('create table t(a)')
+cur = con.execute("""insert into t(a) values (41), (42), (4.5), ('s'), (x'00'), (null), ('')
+                     returning a as 'a [pending]'""")
+show(cur.fetchone)
+con.__init__(':memory:')
+show(cur.fetchall)
+
+# Many rows, some of them long.
+con = sqlite3.connect(':memory:')
+con.execute('create table t(id integer primary key, a, b)')
+values = [(i * 10 ** (i % 19), 'x' * (i % 700) if i % 3 else i / 7) for i in range(3000)]
+con.executemany('insert into t(a, b) values (?, ?)', values)
+cur = con.execute('update t set id = id returning a, b')
+first = cur.fetchmany(1000)
+print(cur.rowcount, first + cur.fetchall() == values, cur.rowcount, cur.fetchone())
+cur = con.execute('update t set b = zeroblob(100000) where id < 5 returning b, id')
+print([(len(b), i) for b, i in cur])
+
+# A converter that uses the connection, and one that fails: its row stays.
+con = sqlite3.connect(':memory:', detect_types=sqlite3.PARSE_COLNAMES)
+con.execute('create table t(a)')
+cur = con.cursor()
+sqlite3.register_converter('reenter', lambda b: cur.fetchone())
+cur.execute("insert into t(a) values (1), (2) returning a as 'a [reenter]'")
+show(cur.fetchone)
+show(cur.close)
+sqlite3.register_converter('other', lambda b: con.execute("insert into t values (3), (4) returning a").fetchall())
+cur.execute("insert into t(a) values (1), (2) returning a as 'a [other]'")
+show(cur.fetchall)
+fail = [True]
+def once(b):
+    if fail.pop():
+        fail.append(False)
+        raise sqlite3.DataError('once')
+    fail.append(False)
+    return b
+sqlite3.register_converter('once', once)
+cur.execute("insert into t(a) values (1), (2) returning a as 'a [once]', a")
+show(cur.fetchone)
+show(cur.fetchall)
+
+# Rows without columns.
+con = sqlite3.connect(':memory:')
+con.execute('pragma auto_vacuum = 2')
+con.execute('create table t(a)')
+con.execute('insert into t values (zeroblob(100000))')
+con.execute('delete from t')
+con.commit()
+print(con.execute('pragma incremental_vacuum(3)').fetchall())
+`)
+}
