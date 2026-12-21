@@ -78,6 +78,10 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	if length == 0 {
 		return PyBytes_FromStringAndSize("")
 	}
+	if length < 0 { // PyBytesWriter_Create
+		PyErr_SetString(ts, PyExc_ValueError, "size must be >= 0")
+		return NULL
+	}
 	p := libc.Xmalloc(tls, typesSizeT(length))
 	if p == 0 {
 		return PyErr_NoMemory(ts)

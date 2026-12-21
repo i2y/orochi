@@ -988,5 +988,11 @@ th = threading.Thread(target=lambda: res.append(show(cu.execute, 'select 9')[0])
 print(res, show(cu.fetchall), cu.rowcount)
 cu = cn.execute('insert into t values(4)'); cu2 = cn.execute('select x from t'); cn.close()
 print(show(cu.execute, 'select 1'), cu.rowcount, show(cu2.execute, 'select 1'), cu2.rowcount, show(cu2.fetchone))
+
+# a blob whose row has changed
+cn = con(); b = cn.blobopen('b', 'd', 1); b.seek(3)
+cn.execute("update b set d = x'00'")
+print([show(f) for f in (b.read, b.read, lambda: b.read(2), lambda: b.read(0), lambda: b[0], b.tell, b.__len__)])
+b.close()
 `)
 }
