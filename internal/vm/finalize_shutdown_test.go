@@ -114,6 +114,9 @@ for _ in range(3): gc.collect()
 func entryArmed(t *testing.T, ts *ThreadState, obj Value) bool {
 	t.Helper()
 	fs := &ts.interp.fin
+	// A generator is registered at its first collection, which
+	// shutdownCollectionFinds prepares too.
+	fs.demote(ts)
 	found := false
 	for i := range fs.registry {
 		if fs.registry[i].wp.Value() != obj.O {

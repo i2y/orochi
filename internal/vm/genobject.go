@@ -931,9 +931,10 @@ func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
 		gen = &PyGenObject{}
 		gen.giIframe.localsplus = make([]Value, framesize)
 	}
+	// orochi: C fills the fields that its deallocator needs if binding the
+	// arguments fails; the others are zero here.
 	gen.Object = Object{ObType: t}
 	gen.giFrameState = FRAME_CLEARED
-	gen.giIframe.fExecutable = Py_None
 	gen.giName = fn.funcName
 	gen.giQualname = fn.funcQualname
 	return gen
@@ -947,19 +948,12 @@ func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
 		return valueOf(make_gen(&PyGen_Type, fn))
 	}
 	if coroFlags == CO_ASYNC_GENERATOR {
-		ag := make_gen(&PyAsyncGen_Type, fn)
-		ag.giOriginOrFinalizer = NULL
-		ag.giClosed = false
-		ag.giHooksInited = false
-		ag.giRunningAsync = false
-		return valueOf(ag)
+		return valueOf(make_gen(&PyAsyncGen_Type, fn))
 	}
 
 	coro := make_gen(&PyCoro_Type, fn)
 	originDepth := ts.coroutineOriginTrackingDepth
-	if originDepth == 0 {
-		coro.giOriginOrFinalizer = NULL
-	} else {
+	if originDepth != 0 {
 		// orochi: the call makes the coroutine before its frame exists,
 		// so the frame running is the caller's (CPython's
 		// RETURN_GENERATOR runs in the coroutine's frame and starts from
@@ -994,16 +988,20 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 		return NULL
 	}
 	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)
-	genFrame.localsplus = localsplus
 	_PyFrame_MakeCellsAndFreeVars(genFrame, code, fn)
 	framestressPoisonFrame(genFrame)
 	gen.giFrameState = FRAME_CREATED
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	genFrame.gen = gen
-	// orochi: an async generator is registered when its hooks are
-	// initialized (async_gen_init_hooks).
-	if code.coFlags&CO_ASYNC_GENERATOR == 0 && codeGenFinalizable(code) {
-		finalizerAllocatedGen(ts, genv)
+	// orochi: tracked for finalization (finalize_asyncio.go). An async
+	// generator is registered when its hooks are initialized
+	// (async_gen_init_hooks).
+	if code.coFlags&CO_COROUTINE != 0 {
+		if codeGenFinalizable(code) || !awaitedAtOnce(ts) {
+			coroutineCreated(ts, gen, fn)
+		}
+	} else if code.coFlags&CO_ASYNC_GENERATOR == 0 && codeGenFinalizable(code) {
+		ts.interp.fin.trackYoung(ts, gen)
 	}
 	return genv
 }
@@ -1361,7 +1359,7 @@ func async_gen_anext(ts *ThreadState, self Value) Value {
 	if async_gen_init_hooks(ts, ag) != 0 {
 		return NULL
 	}
-	return async_gen_asend_new(ag, NULL)
+	return trackAwaitable(ts, async_gen_asend_new(ag, NULL))
 }
 
 func async_gen_asend(ts *ThreadState, op, arg Value) Value {
@@ -1369,7 +1367,7 @@ func async_gen_asend(ts *ThreadState, op, arg Value) Value {
 	if async_gen_init_hooks(ts, o) != 0 {
 		return NULL
 	}
-	return async_gen_asend_new(o, arg)
+	return trackAwaitable(ts, async_gen_asend_new(o, arg))
 }
 
 func async_gen_aclose(ts *ThreadState, op Value) Value {
@@ -1377,7 +1375,7 @@ func async_gen_aclose(ts *ThreadState, op Value) Value {
 	if async_gen_init_hooks(ts, o) != 0 {
 		return NULL
 	}
-	return async_gen_athrow_new(ts, o, nil)
+	return trackAwaitable(ts, async_gen_athrow_new(ts, o, nil))
 }
 
 func async_gen_athrow(ts *ThreadState, op Value, args *TupleObject) Value {
@@ -1392,7 +1390,7 @@ func async_gen_athrow(ts *ThreadState, op Value, args *TupleObject) Value {
 	if async_gen_init_hooks(ts, o) != 0 {
 		return NULL
 	}
-	return async_gen_athrow_new(ts, o, args)
+	return trackAwaitable(ts, async_gen_athrow_new(ts, o, args))
 }
 
 func ag_getframe(ts *ThreadState, ag Value, closure any) Value {

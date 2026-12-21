@@ -70,8 +70,12 @@
 //     itself still returns it; CPython's returns None.
 //   - An object whose type gets a finalizer after the object was made
 //     (`C.__del__ = f`) is not registered, so its finalizer never runs.
-//   - Futures and tasks of asyncio (FutureObj_finalize, TaskObj_finalize)
-//     are not registered.
+//
+// The reports about coroutines that were never awaited, pending tasks and
+// exceptions that nobody retrieved are in finalize_asyncio.go. Futures and
+// tasks (FutureObj_finalize, TaskObj_finalize) have no Go finalizer, and
+// generators and coroutines get theirs at the first collection they are
+// alive at.
 
 package vm
 
@@ -93,8 +97,8 @@ import (
 type finKind uint8
 
 const (
-	// finNone is an object whose finalizer is not run (the asyncio futures
-	// and tasks, whose reports orochi does not make).
+	// finNone is an object that is not registered (the asyncio futures and
+	// tasks, which finalize_asyncio.go tracks).
 	finNone finKind = iota
 	// finDel is an object of a type with a `__del__` (slot_tp_finalize).
 	finDel
@@ -161,6 +165,9 @@ type finQueued struct {
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
+	// collected is set, and the rest empty, for the note that a collection
+	// of Go's has ended (gcSentinel).
+	collected bool
 }
 
 // finalizerState is the state of the finalizers of an interpreter
@@ -183,8 +190,10 @@ type finalizerState struct {
 	// The rest is guarded by the GIL.
 
 	// registry holds a weak pointer to each object that has a finalizer,
-	// oldest first. Dead entries are dropped when it grows.
+	// oldest first unless unsorted is set. Dead entries are dropped when it
+	// grows.
 	registry []finEntry
+	unsorted bool
 	nextSeq  uint64
 	// stdioSeq is the last sequence number made before the standard
 	// streams were made: finalizeLiveObjects leaves what has a number up
@@ -195,6 +204,8 @@ type finalizerState struct {
 	// (finalizerReleaseRegistered) that their objects' cleanups have not
 	// queued yet. A cleanup may decrement it on a goroutine of Go's.
 	releases atomic.Int64
+
+	asyncReports
 }
 
 // objectSet is a set of objects that does not keep them alive (the keys are
@@ -272,15 +283,16 @@ func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
 // is called; it is registered when its hooks are initialized, at its first
 // __anext__, asend, athrow or aclose (async_gen_init_hooks). (CPython
 // finalizes every generator, but closing one that is not inside a handler
-// only frees it, and a coroutine that was never awaited is not found: see
-// DESIGN.md.)
+// only frees it. A coroutine that was never awaited is found apart from this:
+// see coroutineCreated.)
 func codeGenFinalizable(code *PyCodeObject) bool {
-	switch code.coGenFinalize.Load() {
-	case 1:
-		return false
-	case 2:
-		return true
-	}
+	known := code.coGenFinalize.Load()
+	return known != 1 && (known == 2 || codeGenFinalizableSlow(code))
+}
+
+// codeGenFinalizableSlow finds the result of codeGenFinalizable and keeps it
+// in code.
+func codeGenFinalizableSlow(code *PyCodeObject) bool {
 	yes := code.coFlags&CO_ASYNC_GENERATOR != 0
 	for pc := range code.code {
 		if yes {
@@ -378,16 +390,25 @@ func genFinishedForFinalizer(o *Object) bool {
 // interpreter's exit, if it is then alive.
 func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer bool) {
 	fs := &ts.interp.fin
+	fs.nextSeq++
+	fs.register(ts, obj, kind, goFinalizer, fs.nextSeq)
+}
+
+// register is registerFinalizer for an object with the number seq in the
+// order of creation, which the generators and coroutines got when they were
+// made (trackYoung).
+func (fs *finalizerState) register(ts *ThreadState, obj Value, kind finKind, goFinalizer bool, seq uint64) {
 	if len(fs.registry) == cap(fs.registry) && len(fs.registry) >= 64 {
 		fs.compactRegistry()
 	}
-	fs.nextSeq++
+	if n := len(fs.registry); n > 0 && fs.registry[n-1].seq > seq {
+		fs.unsorted = true
+	}
 	fs.registry = append(fs.registry, finEntry{
-		wp: weak.Make(obj.O), seq: fs.nextSeq, kind: kind, goFinalizer: goFinalizer,
+		wp: weak.Make(obj.O), seq: seq, kind: kind, goFinalizer: goFinalizer,
 	})
 	if goFinalizer {
 		wi := interpreterWeakPointer(ts.interp)
-		seq := fs.nextSeq
 		runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
 	}
 }
@@ -430,6 +451,9 @@ func (e *finEntry) armed() bool {
 	o := e.wp.Value()
 	if o == nil || genFinishedForFinalizer(o) {
 		return false
+	}
+	if o.ObType == &PyCoro_Type && !genNeedsFinalizer(cast[PyGenObject](o)) {
+		return false // it has started since (dropStartedFinalizer)
 	}
 	v := Value{O: o}
 	return !isFinalizedObject(v) && !releasedObjects.has(v)
@@ -546,6 +570,10 @@ func runPendingFinalizers(ts *ThreadState) int {
 		slices.SortStableFunc(batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
 		for i, q := range batch {
 			batch[i] = finQueued{}
+			if q.collected {
+				fs.afterCollection(ts)
+				continue
+			}
 			if q.action != nil {
 				q.action(ts)
 			} else {
@@ -611,6 +639,11 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 	done := after
 	for round := 0; round < 100; round++ {
 		runPendingFinalizers(ts)
+		fs.finalizeAsyncObjects(ts)
+		if fs.unsorted {
+			slices.SortStableFunc(fs.registry, func(a, b finEntry) int { return cmp.Compare(a.seq, b.seq) })
+			fs.unsorted = false
+		}
 		var others, ios []Value
 		last := done
 		for i := range fs.registry {
@@ -661,7 +694,9 @@ func (fs *finalizerState) finalizerQueueLen() int { return int(fs.nqueued.Load()
 // At the finalization of the interpreter (shutdown), a round collects again
 // only when the collection can find something (shutdownCollectionFinds).
 func finalizeCollected(ts *ThreadState, shutdown bool) {
+	fs := &ts.interp.fin
 	for round := 0; round < 50; round++ {
+		fs.queueDeadReports(ts)
 		if runPendingFinalizers(ts) == 0 {
 			return
 		}
@@ -672,6 +707,7 @@ func finalizeCollected(ts *ThreadState, shutdown bool) {
 			shutdownGoCollections.Add(1)
 		}
 		python_sweep_all_frames(ts)
+		fs.demote(ts)
 		collectGoGarbage()
 	}
 }

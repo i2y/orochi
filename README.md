@@ -685,10 +685,14 @@ available.
   `ssl.OPENSSL_VERSION` is `OpenSSL 3.6.4 compatible (Go crypto/tls)`.
 - **Not implemented.** The modules listed above, and some `sys` facilities
   (for example `sys._settraceallthreads`).
-- **Asyncio.** Futures and tasks are not finalizers, so
-  `Task was destroyed but it is pending!` is not reported, and
-  `coroutine ... was never awaited` is reported only for some coroutines
-  (DESIGN.md, Finalization).
+- **Asyncio.** `coroutine ... was never awaited`,
+  `Task was destroyed but it is pending!` and
+  `Task exception was never retrieved` are reported at the next garbage
+  collection or at exit, not when the last reference goes (a statement `f()`
+  that drops its coroutine is reported at once). A pending task whose coroutine
+  waits inside a `try` or `with` is reported only at exit. The task, future and
+  exception that an exception handler of the event loop gets can be copies
+  without callbacks and local variables (DESIGN.md, Finalization).
 
 <!-- --8<-- [end:status] -->
 

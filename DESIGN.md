@@ -758,12 +758,40 @@ generators, but only those with a yield that a handler other than the generator'
 `try`, a `with`, an `except`: closing the generator runs code there), and every async
 generator, as its finalizer hook (`sys.set_asyncgen_hooks`) is called, once its first
 `__anext__`, `asend`, `athrow` or `aclose` initializes its hooks (before that it has not started
-and has no hook, and finalizing it does nothing). Not registered: other
-generators; other coroutines, so `RuntimeWarning: coroutine ... was never awaited` is made only
-for a coroutine whose code awaits inside a handler (registering every coroutine slows the
-`coroutines` benchmark 2.8 times and the asyncio tree benchmarks by 9 to 16 percent); a generator or coroutine suspended in a `yield from` or `await` of an object that
-is not a generator (an iterator with a `close()`), whose `close()` CPython calls; asyncio
-futures and tasks (so no `Task was destroyed but it is pending!`); `select.kqueue` objects.
+and has no hook, and finalizing it does nothing). Generators and coroutines are registered at
+the first collection that they are alive at, and until then a list holds them (see "Reports about
+asynchronous objects" below). Not registered: other generators, and other coroutines once they
+have started; a generator or coroutine suspended in a `yield from` or `await` of an object that
+is not a generator (an iterator with a `close()`), whose `close()` CPython calls;
+`select.kqueue` objects.
+Reports about asynchronous objects (`internal/vm/finalize_asyncio.go`): `coroutine ... was never
+awaited` (also for the `asend()`, `athrow()` and `aclose()` of async generators),
+`Task was destroyed but it is pending!` and `Future exception was never retrieved`. A Go finalizer
+for every coroutine slows the `coroutines` benchmark 2.8 times, so the objects are tracked in two
+steps:
+- A new object is young: a list holds it with an ordinary pointer, which costs a store. A
+  coroutine that the next instruction awaits is not listed at all, and a task leaves the list when
+  it finishes.
+- A collection of Go's, or `gc.collect()`, ends the youth of the objects that are unfinished. A
+  coroutine or awaitable that has not started gets a Go finalizer. A task or future gets a weak
+  pointer and a record of what the message shows, without the references that lead back to it: a
+  waiting task is always part of a cycle (its future calls it back), and Go never frees a cycle
+  that contains a finalizer. When the weak pointer is cleared the message is made with a stand-in,
+  an object built from the record. A step of the task makes it young again, so a record is never
+  out of date. At most 256 futures keep a record, the newest ones.
+- A coroutine that an expression statement makes and drops (`f()` for `await f()`) is reported at
+  that statement, as CPython does: the instructions after the call show that nothing reads its
+  result.
+- What is alive at exit is finalized itself, without stand-ins.
+The differences that a program sees: the report comes at a collection or at exit; a stand-in has
+another identity, no callbacks, no context, and frames without local variables; and a pending task
+whose coroutine waits inside a `try` or `with` (`asyncio.sleep()`, `Queue.get()`) is reported only
+at exit, as that coroutine has a Go finalizer and is part of the task's cycle.
+Cost, in instructions of whole programs without collections (2026-12-22): creating and awaiting
+tasks 2% fewer than before the reports, a tree of `gather()` 2% fewer, `asyncio.sleep(0)` in tasks
+6% fewer and `contextlib.contextmanager` 18% fewer (their generators had a Go finalizer each),
+`await f()` the same. A coroutine that is stored first (`c = f(); await c`) costs 1.4% more, the
+store into the list; CPython links each coroutine into its collector's list there.
 Releases without a finalizer: an object whose `tp_dealloc` frees a resource but which has no
 `tp_finalize` (the statements, cursors and Blobs of `_sqlite3`) gets a Go cleanup
 (`runtime.AddCleanup`) over a cell that holds the resource and not the object, so the object
@@ -773,7 +801,7 @@ it runs with the GIL after the finalizers of its batch; a sqlite3 Connection has
 How this differs from CPython:
 - An object with a finalizer that is part of a reference cycle (a `__del__` instance that
   refers to itself, a generator whose frame refers to an object that refers to the generator, a
-  pending task and its coroutine) is never freed by Go (`runtime.SetFinalizer`: "a cycle that
+  pending task and its coroutine that waits inside a `try`) is never freed by Go (`runtime.SetFinalizer`: "a cycle that
   includes a block with a finalizer is not collected"), so its finalizer does not run before
   the end of the run, where the exit pass finalizes it, and its memory stays until then. CPython
   3.4 and later finalize and free such cycles. `runtime.AddCleanup` over state kept apart from
@@ -817,9 +845,7 @@ How this differs from CPython:
   orochi finalizes them oldest first. A program that depends on the order of two `__del__`
   at exit can differ.
 - Registering costs a weak pointer, a Go finalizer and a registry entry: about 330 ns in Go's
-  benchmark, and 150 to 230 ns to make a generator or coroutine in the interpreter (a generator
-  with a `try` goes from 160 to 310 ns to make and exhaust; `asyncio.sleep` is such a
-  coroutine, as it awaits inside a `try`). The fast paths of the evaluator are untouched; the
+  benchmark. A generator or coroutine pays it only if a collection finds it unfinished. The fast paths of the evaluator are untouched; the
   benchmarks of `bench/` do not change.
 What is left of this in the CPython suites: the
 `check_free_after_iterating` tests pass in test_str, test_bytes, test_tuple, test_userlist,

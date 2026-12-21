@@ -292,6 +292,16 @@ func resize[T any](s []T, n int) []T {
 	return s[:n]
 }
 
+// AppendRegEffects appends to read and write the registers of RegEffects, so
+// that a caller can give it buffers of its own.
+func AppendRegEffects(read, write []int32, in Instr) ([]int32, []int32) {
+	return appendRegEffects(read, write, nil, in)
+}
+
+// ControlFlow is controlFlow: the target of the jump ins, or -1, and whether
+// the next instruction may follow it.
+func ControlFlow(ins *Instr) (target int, fall bool) { return controlFlow(ins) }
+
 // controlFlow returns where ins may continue other than into the next
 // instruction: the target of a jump, or -1, and whether the next instruction
 // follows it.

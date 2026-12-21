@@ -435,6 +435,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 		if shutdown {
 			shutdownGoCollections.Add(1)
 		}
+		ts.interp.fin.demote(ts)
 		collectGoGarbage()
 	}
 	finalizeCollected(ts, shutdown)
@@ -495,6 +496,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 // orochi's gc.garbage is not filled by it.
 func shutdownCollectionFinds(ts *ThreadState) bool {
 	interp := ts.interp
+	interp.fin.demote(ts) // registers the generators that have a finalizer
 	if interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 ||
 		should_audit(interp) != 0 || _PyInterpreterState_GetConfig(interp).Verbose != 0 {
 		return true

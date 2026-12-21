@@ -1541,7 +1541,13 @@ func _PyEval_GetANext(ts *ThreadState, aiter Value) Value {
 	var nextIter Value
 	typ := Py_TYPE(aiter)
 	if PyAsyncGen_CheckExact(aiter) {
-		return typ.AmAnext(ts, aiter)
+		// orochi: async_gen_anext without its tracking: the SEND that
+		// follows awaits the result.
+		ag := _PyGen_CAST(aiter)
+		if async_gen_init_hooks(ts, ag) != 0 {
+			return NULL
+		}
+		return async_gen_asend_new(ag, NULL)
 	}
 	// orochi: tp_as_async is part of the type object.
 	getter = typ.AmAnext

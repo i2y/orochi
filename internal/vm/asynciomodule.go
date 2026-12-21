@@ -5,14 +5,13 @@
 //   - Reference counting, the free list of future iterators, critical
 //     sections (orochi has a GIL), the deallocators and the GC traversal
 //     and clearing functions disappear. Go's collector owns the objects.
-//     tp_finalize is translated and assigned, but never runs: finalize.go
-//     does not register futures and tasks (DESIGN.md, "Finalization"), so
-//     "Task was destroyed but it is pending!" and the "exception was
-//     never retrieved" log are not made.
+//     finalize_asyncio.go finds the tasks that died pending and the
+//     futures that died with an exception nobody retrieved, for which
+//     CPython's deallocators call tp_finalize.
 //   - CPython's llist_node of a task is a separate node here. The
-//     per-thread list heads refer to nodes strongly, but a node refers to
-//     its task weakly: an embedded node would otherwise make every
-//     registered task immortal, where CPython's list holds borrowed
+//     per-thread list heads refer to nodes strongly. A node refers to its
+//     task strongly until the first collection of Go's, and then weakly
+//     (finalize_asyncio.go), where CPython's list holds borrowed
 //     references. Nodes are reused per interpreter.
 //   - The debug offsets of the free-threaded build and the stop-the-world
 //     pauses are left out. The GIL serializes the task lists.
@@ -61,6 +60,9 @@ type FutureObj struct {
 	FutAwaitedByIsSet bool
 	FutLogTb          bool
 	FutBlocking       bool
+	// FutRecorded is set while finalizerState.futures has the future
+	// (orochi's).
+	FutRecorded bool
 
 	dict        *DictObject
 	weakreflist *weakrefList
@@ -238,12 +240,23 @@ func get_asyncio_state_by_def(ts *ThreadState, self Value) *asyncio_state {
 
 /* ----- per-thread task lists (pycore_llist.h, over orochi's nodes) */
 
-// asyncioTaskNode is a node of a per-thread task list. task is weak so
-// that registration itself does not keep a task alive (see the header).
+// asyncioTaskNode is a node of a per-thread task list. It refers to its task
+// with young until a collection of Go's ends the task's youth, and then with
+// task and report (finalize_asyncio.go), which do not keep the task alive.
 type asyncioTaskNode struct {
-	next *asyncioTaskNode
-	prev *asyncioTaskNode
-	task weak.Pointer[Object]
+	next   *asyncioTaskNode
+	prev   *asyncioTaskNode
+	young  *Object
+	task   weak.Pointer[Object]
+	report *taskReport
+}
+
+// object returns the task of node, or nil when Go has collected it.
+func (node *asyncioTaskNode) object() *Object {
+	if node.young != nil {
+		return node.young
+	}
+	return node.task.Value()
 }
 
 func asyncioLListInit(head *asyncioTaskNode) {
@@ -296,13 +309,16 @@ func asyncioTaskNodeFor(ts *ThreadState, obj *Object) *asyncioTaskNode {
 	} else {
 		node = &asyncioTaskNode{}
 	}
-	node.task = weak.Make(obj)
+	node.young = obj
+	ts.interp.fin.armSentinel(ts)
 	return node
 }
 
 // asyncioTaskNodeRelease returns node to the interpreter's free list.
 func asyncioTaskNodeRelease(ts *ThreadState, node *asyncioTaskNode) {
+	node.young = nil
 	node.task = weak.Pointer[Object]{}
+	node.report = nil
 	node.prev = nil
 	node.next = ts.interp.asyncioTaskNodeFree
 	ts.interp.asyncioTaskNodeFree = node
@@ -513,6 +529,21 @@ func register_task(ts *ThreadState, task *TaskObj) {
 	task.TaskNode = node
 }
 
+// track_unscheduled_task tracks task, which is pending and never runs, for
+// the message of its finalizer (finalize_asyncio.go), without registering it.
+func track_unscheduled_task(ts *ThreadState, task *TaskObj) {
+	if task.TaskNode != nil {
+		return
+	}
+	head := &ts.interp.fin.unscheduled
+	if head.next == nil {
+		asyncioLListInit(head)
+	}
+	node := asyncioTaskNodeFor(ts, valueOf(task).O)
+	asyncioLListInsertTail(head, node)
+	task.TaskNode = node
+}
+
 func unregister_task_safe(ts *ThreadState, task *TaskObj) {
 	node := task.TaskNode
 	if node == nil {
@@ -527,25 +558,6 @@ func unregister_task(ts *ThreadState, task *TaskObj) {
 	// orochi: the GIL serializes the list; there is no free-threaded
 	// stop-the-world case.
 	unregister_task_safe(ts, task)
-}
-
-// prune_dead_task_nodes removes nodes whose tasks Go has collected. It is
-// orochi's counterpart of the nodes disappearing with their borrowed task.
-// The nodes are unlinked, not put back on the free list: Go clears a weak
-// pointer before a finalizer could resurrect its object, and a resurrected
-// task would release its node (TaskNode) a second time. Only tasks dropped
-// while pending get here; finished tasks unregister themselves.
-func prune_dead_task_nodes(ts *ThreadState, head *asyncioTaskNode) {
-	if head.next == nil {
-		return
-	}
-	for node := head.next; node != head; {
-		next := node.next
-		if node.task.Value() == nil {
-			asyncioLListRemove(node)
-		}
-		node = next
-	}
 }
 
 func future_schedule_callbacks(ts *ThreadState, state *asyncio_state, fut *FutureObj) int {
@@ -734,7 +746,7 @@ func future_set_exception(ts *ThreadState, state *asyncio_state, fut *FutureObj,
 	if future_schedule_callbacks(ts, state, fut) == -1 {
 		return NULL
 	}
-	fut.FutLogTb = true
+	futureExceptionSet(ts, fut)
 	return Py_None
 }
 
@@ -770,7 +782,7 @@ func future_get_result(ts *ThreadState, state *asyncio_state, fut *FutureObj, re
 		PyErr_SetString(ts, asType(state.asyncioInvalidStateError), "Result is not set.")
 		return -1
 	}
-	fut.FutLogTb = false
+	futureExceptionRetrieved(ts, fut)
 	if !fut.FutException.IsNULL() {
 		tb := fut.FutExceptionTb
 		if tb.IsNULL() {
@@ -816,7 +828,7 @@ func future_add_done_callback(ts *ThreadState, state *asyncio_state, fut *Future
 }
 
 func future_cancel(ts *ThreadState, state *asyncio_state, fut *FutureObj, msg Value) Value {
-	fut.FutLogTb = false
+	futureExceptionRetrieved(ts, fut)
 	if fut.FutState != STATE_PENDING {
 		return Py_False
 	}
@@ -960,7 +972,7 @@ func _asyncio_Future_exception_impl(ts *ThreadState, self *FutureObj, cls *TypeO
 		return NULL
 	}
 	if !self.FutException.IsNULL() {
-		self.FutLogTb = false
+		futureExceptionRetrieved(ts, self)
 		return self.FutException
 	}
 	return Py_None
@@ -1344,7 +1356,7 @@ func _asyncio_Future__log_traceback_set_impl(ts *ThreadState, self *FutureObj, v
 		PyErr_SetString(ts, PyExc_ValueError, "_log_traceback can only be set to False")
 		return -1
 	}
-	self.FutLogTb = false
+	futureExceptionRetrieved(ts, self)
 	return 0
 }
 
@@ -1519,14 +1531,19 @@ func _asyncio_Future__make_cancelled_error(ts *ThreadState, self Value) Value {
 	return _asyncio_Future__make_cancelled_error_impl(ts, castFuture(self))
 }
 
-// FutureObj_finalize is Future's tp_finalize. orochi does not register
-// futures for finalization (DESIGN.md, "Finalization"); it is translated
-// for the type, as the other finalizers are.
+// FutureObj_finalize is Future's tp_finalize. orochi: finalize_asyncio.go
+// says when it runs.
 func FutureObj_finalize(ts *ThreadState, op Value) {
-	fut := castFuture(op)
+	future_report_exception(ts, castFuture(op), _PyType_Name(Py_TYPE(op)))
+}
+
+// future_report_exception is the body of FutureObj_finalize, for a future
+// whose message names the type typeName.
+func future_report_exception(ts *ThreadState, fut *FutureObj, typeName string) {
 	if !fut.FutLogTb {
 		return
 	}
+	op := valueOf(fut)
 	fut.FutLogTb = false
 
 	exc := PyErr_GetRaisedException(ts)
@@ -1535,7 +1552,7 @@ func FutureObj_finalize(ts *ThreadState, op Value) {
 		goto finally
 	}
 	{
-		message := PyUnicode_FromFormat(ts, "%s exception was never retrieved", _PyType_Name(Py_TYPE(op)))
+		message := PyUnicode_FromFormat(ts, "%s exception was never retrieved", typeName)
 		if message.IsNULL() {
 			goto finally
 		}
@@ -1855,6 +1872,8 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 	}
 
 	if task_call_step_soon(ts, state, self, NULL) != 0 {
+		// orochi: the task is pending, which its deallocator reports.
+		track_unscheduled_task(ts, self)
 		return -1
 	}
 	register_task(ts, self)
@@ -1939,6 +1958,7 @@ func _asyncio_Task__log_destroy_pending_set_impl(ts *ThreadState, self *TaskObj,
 		return -1
 	}
 	self.TaskLogDestroyPending = isTrue != 0
+	task_touch(self)
 	return 0
 }
 
@@ -2027,11 +2047,12 @@ const _asyncio_Task_cancel__doc__ = "cancel($self, /, msg=None)\n" +
 var _asyncio_Task_cancel_parser = _PyArg_Parser{keywords: []string{"msg"}, fname: "cancel"}
 
 func _asyncio_Task_cancel_impl(ts *ThreadState, self *TaskObj, msg Value) Value {
-	self.FutLogTb = false
+	futureExceptionRetrieved(ts, taskAsFuture(self))
 	if self.FutState != STATE_PENDING {
 		return Py_False
 	}
 	self.TaskNumCancelsRequested++
+	task_touch(self)
 	if !self.TaskFutWaiter.IsNULL() {
 		res := PyObject_CallMethodOneArg(ts, self.TaskFutWaiter, _Py_ID.cancel.value(), msg)
 		if res.IsNULL() {
@@ -2091,6 +2112,7 @@ const _asyncio_Task_uncancel__doc__ = "uncancel($self, /)\n" +
 func _asyncio_Task_uncancel_impl(self *TaskObj) Value {
 	if self.TaskNumCancelsRequested > 0 {
 		self.TaskNumCancelsRequested--
+		task_touch(self)
 		if self.TaskNumCancelsRequested == 0 {
 			self.TaskMustCancel = false
 		}
@@ -2264,6 +2286,7 @@ func _asyncio_Task_set_name_impl(ts *ThreadState, self *TaskObj, value Value) Va
 		}
 	}
 	self.TaskName = value
+	task_touch(self)
 	return Py_None
 }
 
@@ -2271,8 +2294,8 @@ func _asyncio_Task_set_name(ts *ThreadState, self, value Value) Value {
 	return _asyncio_Task_set_name_impl(ts, castTask(self), value)
 }
 
-// TaskObj_finalize is Task's tp_finalize. orochi never calls tp_finalize
-// yet; see FutureObj_finalize and the report.
+// TaskObj_finalize is Task's tp_finalize. orochi: finalize_asyncio.go says
+// when it runs.
 func TaskObj_finalize(ts *ThreadState, op Value) {
 	task := castTask(op)
 	if task.FutState == STATE_PENDING && task.TaskLogDestroyPending {
@@ -2375,6 +2398,7 @@ func task_step_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Va
 	}
 
 	task.TaskFutWaiter = NULL // Py_CLEAR
+	task_touch(task)
 
 	coro := task.TaskCoro
 	if coro.IsNULL() {
@@ -3226,13 +3250,13 @@ func add_one_task(ts *ThreadState, state *asyncio_state, tasks, task, loop Value
 }
 
 func add_tasks_llist(ts *ThreadState, head *asyncioTaskNode, tasks *ListObject) int {
-	prune_dead_task_nodes(ts, head)
 	if head.next == nil {
 		return 0
 	}
 	for node := head.next; node != head; node = node.next {
-		obj := node.task.Value()
+		obj := node.object()
 		if obj == nil {
+			// Its death has not been reported yet (queueDeadReports).
 			continue
 		}
 		if PyList_Append(ts, tasks.value(), objectValue(obj)) < 0 {
