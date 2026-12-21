@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/socketmodule.c and Modules/socketmodule.h of CPython
-// 3.14.6 with Modules/clinic/socketmodule.c.h: the built-in module
+// 3.15.3 with Modules/clinic/socketmodule.c.h: the built-in module
 // _socket, which the socket module wraps: the socket type, socket
 // addresses, the timeouts (sock_call_ex), the module functions (name
 // resolution, conversions of addresses and byte orders, interface names,

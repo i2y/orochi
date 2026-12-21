@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// The functions of Modules/posixmodule.c of CPython 3.14.6 that replace
+// The functions of Modules/posixmodule.c of CPython 3.15.3 that replace
 // the process or wait for its children: os.execv and os.execve (with
 // free_string_array, fsconvert_strdup, parse_envlist and parse_arglist),
 // os.system, and os.wait, os.wait3, os.wait4 and os.waitid (with

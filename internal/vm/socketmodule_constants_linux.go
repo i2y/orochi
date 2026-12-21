@@ -1,7 +1,7 @@
 //go:build linux
 
 // Translates the constants of socket_exec in Modules/socketmodule.c of
-// CPython 3.14.6 for linux (see socketmodule_funcs.go).
+// CPython 3.15.3 for linux (see socketmodule_funcs.go).
 
 package vm
 

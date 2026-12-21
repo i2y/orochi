@@ -1,6 +1,6 @@
 // The darwin parts of selectmodule.go: the kqueue and kevent objects
 // (HAVE_KQUEUE) and the check of poll (__APPLE__) of Modules/selectmodule.c
-// and Modules/clinic/selectmodule.c.h of CPython 3.14.6; the constants
+// and Modules/clinic/selectmodule.c.h of CPython 3.15.3; the constants
 // that _select_exec adds, from the headers of darwin (<sys/syslimits.h>,
 // <poll.h>, <sys/event.h> of the macOS SDK); and the C library's select
 // and kevent, called through trampolines (selectmodule_darwin.s), as

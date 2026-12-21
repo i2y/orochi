@@ -1,4 +1,4 @@
-// Translates Modules/errnomodule.c of CPython 3.14.6: the errno module, the
+// Translates Modules/errnomodule.c of CPython 3.15.3: the errno module, the
 // errno symbols of the platform and errorcode, the dict that maps their
 // values to their names.
 //

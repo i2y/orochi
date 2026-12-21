@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/fcntlmodule.c and Modules/clinic/fcntlmodule.c.h of
-// CPython 3.14.6: the fcntl module. fcntlmodule_darwin.go and
+// CPython 3.15.3: the fcntl module. fcntlmodule_darwin.go and
 // fcntlmodule_linux.go hold what the platforms' headers and C libraries
 // give it: the constants of all_ins and the C library's fcntl and ioctl.
 //

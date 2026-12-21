@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/mmapmodule.c and Modules/clinic/mmapmodule.c.h of
-// CPython 3.14.6 on Unix: the mmap module and its mmap type. The platform
+// CPython 3.15.3 on Unix: the mmap module and its mmap type. The platform
 // constants, mremap and macOS's F_FULLFSYNC are in mmapmodule_darwin.go and
 // mmapmodule_linux.go.
 //

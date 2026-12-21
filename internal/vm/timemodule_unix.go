@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The parts of Modules/timemodule.c and Modules/clinic/timemodule.c.h of
-// CPython 3.14.6 (see timemodule.go) that darwin and linux share: the
+// CPython 3.15.3 (see timemodule.go) that darwin and linux share: the
 // clock_* functions (HAVE_CLOCK_GETTIME, HAVE_CLOCK_SETTIME,
 // HAVE_CLOCK_GETRES), tzset (HAVE_WORKING_TZSET), and the process and
 // thread clocks of clock_gettime, getrusage and times.

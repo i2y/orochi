@@ -1,4 +1,4 @@
-// The Windows parts of Modules/timemodule.c of CPython 3.14.6 (see
+// The Windows parts of Modules/timemodule.c of CPython 3.15.3 (see
 // timemodule.go): the process and thread clocks of GetProcessTimes() and
 // GetThreadTimes(), pysleep with a waitable timer, init_timezone's names of
 // GetTimeZoneInformation() (HAVE_DECL_TZNAME), and the functions of the C

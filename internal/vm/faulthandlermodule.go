@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/faulthandler.c of CPython 3.14.6: the built-in module
+// Translates Modules/faulthandler.c of CPython 3.15.3: the built-in module
 // faulthandler (enable, disable, is_enabled, dump_traceback,
 // dump_c_stack, dump_traceback_later, cancel_dump_traceback_later,
 // register, unregister and the private functions of Lib/test/test_faulthandler.py),

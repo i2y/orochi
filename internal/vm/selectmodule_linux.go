@@ -1,6 +1,6 @@
 // The linux parts of selectmodule.go: the epoll objects (HAVE_EPOLL, with
 // HAVE_EPOLL_CREATE1) of Modules/selectmodule.c and
-// Modules/clinic/selectmodule.c.h of CPython 3.14.6; the constants that
+// Modules/clinic/selectmodule.c.h of CPython 3.15.3; the constants that
 // _select_exec adds, from the headers of linux (<limits.h>, <poll.h> and
 // <sys/epoll.h> with _GNU_SOURCE), the same on x86-64 and arm64; and the
 // C library's select, which here is written from the description of

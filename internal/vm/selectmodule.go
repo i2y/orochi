@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/selectmodule.c and Modules/clinic/selectmodule.c.h of
-// CPython 3.14.6: the select module, with select() and poll objects here,
+// CPython 3.15.3: the select module, with select() and poll objects here,
 // kqueue and kevent objects (HAVE_KQUEUE) in selectmodule_darwin.go, epoll
 // objects (HAVE_EPOLL) in selectmodule_linux.go. Those files also hold
 // what the platforms' headers and C libraries give the module: the

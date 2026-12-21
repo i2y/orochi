@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// The resource module (Modules/resource.c of CPython 3.14.6, with
+// The resource module (Modules/resource.c of CPython 3.15.3, with
 // Modules/clinic/resource.c.h). orochi:
 //
 //   - getrlimit, setrlimit, getrusage and prlimit are the raw syscalls

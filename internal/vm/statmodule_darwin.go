@@ -1,5 +1,5 @@
 // The macros of darwin's <sys/stat.h> that Modules/_stat.c of CPython
-// 3.14.6 reads (see statmodule.go), with _stat.c's defaults for the ones
+// 3.15.3 reads (see statmodule.go), with _stat.c's defaults for the ones
 // that the header does not define: S_IFDOOR, S_IFPORT, UF_NOUNLINK and
 // SF_SNAPSHOT (commented out in the header), and S_ISDOOR and S_ISPORT.
 

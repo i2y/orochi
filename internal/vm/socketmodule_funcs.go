@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates the module functions and initialization of
-// Modules/socketmodule.c of CPython 3.14.6 with
+// Modules/socketmodule.c of CPython 3.15.3 with
 // Modules/clinic/socketmodule.c.h (see socketmodule.go).
 //
 // orochi: the module state is the interpreter state of socketmodule.go

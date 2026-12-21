@@ -1,5 +1,5 @@
 // The darwin parts of posixmodule.go and bootstrap_hash.go: what CPython
-// 3.14.6's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
+// 3.15.3's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
 // configuration (pyconfig.h) and the headers of darwin, and the C library
 // functions they call that golang.org/x/sys/unix does not provide (or
 // provides differently), translated from Apple's Libc or called through

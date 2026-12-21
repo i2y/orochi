@@ -50,7 +50,7 @@ func posixshmem_shm_open_impl(ts *ThreadState, module Value, path Value, flags i
 }
 
 // posixshmem_shm_open is the clinic wrapper of shm_open (METH_VARARGS |
-// METH_KEYWORDS, which CPython 3.14.6 parses with PyArg_ParseTupleAndKeywords).
+// METH_KEYWORDS, which CPython 3.15.3 parses with PyArg_ParseTupleAndKeywords).
 func posixshmem_shm_open(ts *ThreadState, module Value, args *TupleObject, kwargs *DictObject) Value {
 	var path Value
 	var flags int

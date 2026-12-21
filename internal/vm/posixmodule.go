@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates the parts of Modules/posixmodule.c and
-// Modules/clinic/posixmodule.c.h of CPython 3.14.6 that the import system
+// Modules/clinic/posixmodule.c.h of CPython 3.15.3 that the import system
 // (importlib._bootstrap_external), os, posixpath, genericpath, stat,
 // shutil, tempfile, pathlib, glob, fnmatch and site use on darwin and
 // linux, as the built-in module posix; with _PyLong_FileDescriptor_Converter

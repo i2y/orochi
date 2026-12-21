@@ -1,4 +1,4 @@
-// The darwin parts of Modules/timemodule.c of CPython 3.14.6 (see
+// The darwin parts of Modules/timemodule.c of CPython 3.15.3 (see
 // timemodule.go): the CLOCK_* constants of <time.h>, pysleep with
 // nanosleep() (HAVE_NANOSLEEP; darwin has no clock_nanosleep, so
 // HAVE_CLOCK_NANOSLEEP is not defined), and the C library functions the

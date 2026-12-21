@@ -1,4 +1,4 @@
-// Translates Modules/_stat.c of CPython 3.14.6: the _stat module, the
+// Translates Modules/_stat.c of CPython 3.15.3: the _stat module, the
 // constants and functions of <sys/stat.h> that the stat module imports.
 //
 // orochi: the values of the macros of <sys/stat.h> (and of <windows.h> for

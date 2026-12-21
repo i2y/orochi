@@ -1,4 +1,4 @@
-// The linux parts of Modules/timemodule.c of CPython 3.14.6 (see
+// The linux parts of Modules/timemodule.c of CPython 3.15.3 (see
 // timemodule.go): the CLOCK_* constants of <time.h>, pysleep with
 // clock_nanosleep() (HAVE_CLOCK_NANOSLEEP), and the C library functions the
 // module calls: clock_settime, times and clock.

@@ -1,6 +1,6 @@
 //go:build !darwin && !linux
 
-// The functions of Modules/faulthandler.c of CPython 3.14.6 that the rest
+// The functions of Modules/faulthandler.c of CPython 3.15.3 that the rest
 // of the interpreter calls, on the systems where orochi does not build the
 // faulthandler module (faulthandlermodule.go builds on darwin and linux):
 // the module needs file descriptors, thread names and signals, which these

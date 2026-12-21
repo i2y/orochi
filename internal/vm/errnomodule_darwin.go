@@ -1,5 +1,5 @@
 // The errno macros of darwin's <errno.h> (<sys/errno.h> of the macOS SDK)
-// that Modules/errnomodule.c of CPython 3.14.6 tests (see errnomodule.go).
+// that Modules/errnomodule.c of CPython 3.15.3 tests (see errnomodule.go).
 
 package vm
 

@@ -1,4 +1,4 @@
-// The macros of the Windows headers that Modules/_stat.c of CPython 3.14.6
+// The macros of the Windows headers that Modules/_stat.c of CPython 3.15.3
 // reads (see statmodule.go): the file types and permission bits of the C
 // runtime's <sys/stat.h> (S_IFMT, S_IFDIR, S_IFCHR, S_IFREG, S_IREAD,
 // S_IWRITE and S_IEXEC), the FILE_ATTRIBUTE_* and IO_REPARSE_TAG_*

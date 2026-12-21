@@ -4,7 +4,7 @@
 // functions of libSystem, called through the trampolines of
 // socketmodule_darwin.s as golang.org/x/sys/unix calls the C library; the
 // platform's address families (PF_SYSTEM/SYSPROTO_CONTROL); and the
-// configuration of Modules/socketmodule.c of CPython 3.14.6 on macOS.
+// configuration of Modules/socketmodule.c of CPython 3.15.3 on macOS.
 //
 // orochi: the memory that libSystem returns (the addrinfo list, the
 // hostent, servent and protoent structures and the if_nameindex array) is
