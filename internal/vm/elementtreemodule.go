@@ -4091,6 +4091,7 @@ func init() {
 	// element_spec and element_slots.
 	ElementType = TypeObject{
 		TpName:           "xml.etree.ElementTree.Element",
+		specSlots:        true,
 		TpBasicsize:      sizeofElementObject,
 		TpRepr:           element_repr,
 		TpGetattro:       PyObject_GenericGetAttr,

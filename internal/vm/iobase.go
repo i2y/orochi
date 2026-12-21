@@ -989,6 +989,7 @@ var PyRawIOBase_Type TypeObject
 func init() {
 	PyIOBase_Type = TypeObject{
 		TpName:      "_io._IOBase",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(iobase)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -1000,13 +1001,7 @@ func init() {
 		TpFinalize:       iobase_finalize,
 		TpDictoffset:     16, // offsetof(iobase, dict)
 		TpWeaklistoffset: 24, // offsetof(iobase, weakreflist)
-		// orochi: a heap type made from a spec inherits object's tp_new;
-		// a static type whose base is object would get
-		// Py_TPFLAGS_DISALLOW_INSTANTIATION instead (type_ready_set_new),
-		// so the type names object_new itself (which adds __new__ to its
-		// __dict__, where CPython's has none).
-		TpNew:  object_new,
-		layout: layoutOfWeak(unsafe.Offsetof(iobase{}.dict), func(o *iobase) **weakrefList { return &o.weakreflist }),
+		layout:           layoutOfWeak(unsafe.Offsetof(iobase{}.dict), func(o *iobase) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&PyIOBase_Type)
 

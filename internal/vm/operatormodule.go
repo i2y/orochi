@@ -2500,6 +2500,7 @@ func init() {
 	// itemgetter_type_slots and itemgetter_type_spec.
 	itemgetter_type = TypeObject{
 		TpName:      "operator.itemgetter",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(itemgetterobject)
 		TpDoc:       itemgetter_doc,
 		TpCall:      itemgetter_tp_call,
@@ -2517,6 +2518,7 @@ func init() {
 	// attrgetter_type_slots and attrgetter_type_spec.
 	attrgetter_type = TypeObject{
 		TpName:      "operator.attrgetter",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(attrgetterobject)
 		TpDoc:       attrgetter_doc,
 		TpCall:      attrgetter_tp_call,
@@ -2534,6 +2536,7 @@ func init() {
 	// methodcaller_type_slots and methodcaller_type_spec.
 	methodcaller_type = TypeObject{
 		TpName:      "operator.methodcaller",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(methodcallerobject)
 		TpDoc:       methodcaller_doc,
 		TpCall:      methodcaller_tp_call,

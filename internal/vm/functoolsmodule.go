@@ -1863,6 +1863,7 @@ func init() {
 	// partial_type_slots and partial_type_spec.
 	partial_type = TypeObject{
 		TpName:           "functools.partial",
+		specSlots:        true,
 		TpBasicsize:      80, // sizeof(partialobject)
 		TpRepr:           partial_repr,
 		TpCall:           partial_tp_call,

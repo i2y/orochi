@@ -1379,6 +1379,7 @@ var sqliteCursorGetsets = []PyGetSetDef{
 func init() {
 	sqliteCursorType = TypeObject{
 		TpName:           "sqlite3.Cursor",
+		specSlots:        true,
 		TpBasicsize:      104,
 		TpDoc:            "SQLite database cursor class.",
 		TpIter:           PyObject_SelfIter,
@@ -1387,7 +1388,6 @@ func init() {
 		TpMembers:        sqliteCursorMembers,
 		TpGetset:         sqliteCursorGetsets,
 		TpInit:           sqliteCursorInit,
-		TpNew:            PyType_GenericNew,
 		TpWeaklistoffset: 96,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,

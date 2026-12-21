@@ -456,7 +456,8 @@ var multiprocessingSemLockType = TypeObject{
 	TpDoc:       "Semaphore/Mutex type",
 	TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 		Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
-	layout: layoutOf[SemLockObject](0),
+	layout:    layoutOf[SemLockObject](0),
+	specSlots: true,
 }
 
 func init() {

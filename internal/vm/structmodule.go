@@ -3449,6 +3449,7 @@ func init() {
 	// PyStructType_slots and PyStructType_spec.
 	PyStructType = TypeObject{
 		TpName:      "_struct.Struct",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(PyStructObject)
 		// Py_tp_dealloc, Py_tp_traverse, Py_tp_clear and Py_tp_free: see
 		// the header.

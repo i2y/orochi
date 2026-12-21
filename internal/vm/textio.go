@@ -3803,6 +3803,7 @@ func init() {
 
 	PyIncrementalNewlineDecoder_Type = TypeObject{
 		TpName:      "_io.IncrementalNewlineDecoder",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(nldecoder_object)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3810,13 +3811,7 @@ func init() {
 		TpMethods: incrementalnewlinedecoder_methods,
 		TpGetset:  incrementalnewlinedecoder_getset,
 		TpInit:    _io_IncrementalNewlineDecoder___init__,
-		// orochi: a heap type made from a spec inherits object's tp_new;
-		// a static type whose base is object would get
-		// Py_TPFLAGS_DISALLOW_INSTANTIATION instead (type_ready_set_new),
-		// so the type names object_new itself (which adds __new__ to its
-		// __dict__, where CPython's has none).
-		TpNew:  object_new,
-		layout: layoutOf[nldecoder_object](0),
+		layout:    layoutOf[nldecoder_object](0),
 	}
 	registerStaticType(&PyIncrementalNewlineDecoder_Type)
 

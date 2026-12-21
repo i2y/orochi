@@ -2973,6 +2973,7 @@ func init() {
 	// deque_slots and deque_spec.
 	deque_type = TypeObject{
 		TpName:      "collections.deque",
+		specSlots:   true,
 		TpBasicsize: 216, // sizeof(dequeobject)
 		TpRepr:      deque_repr,
 		TpHash:      PyObject_HashNotImplemented,
@@ -3008,6 +3009,7 @@ func init() {
 	// dequeiter_slots and dequeiter_spec.
 	dequeiter_type = TypeObject{
 		TpName:      "collections._deque_iterator",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(dequeiterobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpIter:      PyObject_SelfIter,
@@ -3022,6 +3024,7 @@ func init() {
 	// dequereviter_slots and dequereviter_spec.
 	dequereviter_type = TypeObject{
 		TpName:      "collections._deque_reverse_iterator",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(dequeiterobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpIter:      PyObject_SelfIter,
@@ -3037,6 +3040,7 @@ func init() {
 	// ADD_TYPE. orochi: Py_tp_token has no counterpart (see the header).
 	defdict_type = TypeObject{
 		TpName:      "collections.defaultdict",
+		specSlots:   true,
 		TpBasicsize: sizeofPyDictObject + 8, // sizeof(defdictobject)
 		TpRepr:      defdict_repr,
 		PyNumberMethods: PyNumberMethods{

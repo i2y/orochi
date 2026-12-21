@@ -516,17 +516,12 @@ var sqliteRowMethods = []PyMethodDef{
 func init() {
 	sqlitePrepareProtocolType = TypeObject{
 		TpName:      "sqlite3.PrepareProtocol",
+		specSlots:   true,
 		TpBasicsize: 16,
 		TpInit:      sqlitePrepareProtocolInit,
-		// orochi: a heap type made from a spec inherits object's tp_new;
-		// a static type whose base is object would get
-		// Py_TPFLAGS_DISALLOW_INSTANTIATION instead (type_ready_set_new),
-		// so the type names object_new itself (which adds __new__ to its
-		// __dict__, where CPython's has none), as io's _IOBase does.
-		TpNew:   object_new,
-		TpDoc:   "PEP 246 style object adaption protocol type.",
-		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
-		layout:  layoutOf[sqlitePrepareProtocol](0),
+		TpDoc:       "PEP 246 style object adaption protocol type.",
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
+		layout:      layoutOf[sqlitePrepareProtocol](0),
 	}
 	sqliteStatementType = TypeObject{
 		TpName:      "sqlite3.Statement",

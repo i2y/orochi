@@ -956,13 +956,13 @@ func init() {
 	registerFinalizerKind(sqliteConnectionFinalize, finOther)
 	sqliteConnectionType = TypeObject{
 		TpName:      "sqlite3.Connection",
+		specSlots:   true,
 		TpBasicsize: 224,
 		TpDoc:       "SQLite database connection object.",
 		TpMethods:   sqliteConnectionMethods,
 		TpMembers:   sqliteConnectionMembers,
 		TpGetset:    sqliteConnectionGetsets,
 		TpInit:      sqliteConnectionInit,
-		TpNew:       PyType_GenericNew,
 		TpCall:      sqliteConnectionCall,
 		TpFinalize:  sqliteConnectionFinalize,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
