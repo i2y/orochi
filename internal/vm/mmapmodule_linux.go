@@ -7,6 +7,7 @@ package vm
 
 import (
 	"runtime"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -20,6 +21,22 @@ func mmap_mremap(data []byte, new_size int) ([]byte, error) {
 }
 
 func mmap_fullfsync(ts *ThreadState, fd int) {}
+
+// mmap_annotate is Linux's _PyAnnotateMemoryMap: prctl(PR_SET_VMA,
+// PR_SET_VMA_ANON_NAME, addr, size, name) in development mode.
+func mmap_annotate(ts *ThreadState, data []byte, name string) int {
+	if ts == nil || ts.interp == nil || ts.interp.config.DevMode == 0 || len(data) == 0 {
+		return 0
+	}
+	n := append([]byte(name), 0)
+	err := unix.PrctlArg5Ptr(unix.PR_SET_VMA, unix.PR_SET_VMA_ANON_NAME,
+		uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), unsafe.Pointer(&n[0]))
+	if err != nil {
+		ts.errno = posix_errno(err)
+		return -1
+	}
+	return 0
+}
 
 func mmap_add_platform_constants(ts *ThreadState, module Value) int {
 	constants := []struct {

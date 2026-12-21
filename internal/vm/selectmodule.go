@@ -289,8 +289,9 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 		if _PyTime_FromSecondsObject(ts, &timeout, timeout_obj,
 			_PyTime_ROUND_TIMEOUT) < 0 {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"timeout must be a float or None")
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					timeout_obj)
 			}
 			return NULL
 		}
@@ -596,16 +597,19 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 		if _PyTime_FromMillisecondsObject(ts, &timeout, timeout_obj,
 			_PyTime_ROUND_TIMEOUT) < 0 {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"timeout must be an integer or None")
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					timeout_obj)
 			}
 			return NULL
 		}
 
 		ms = _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_TIMEOUT)
-		if ms < INT_MIN || ms > INT_MAX {
-			PyErr_SetString(ts, PyExc_OverflowError, "timeout is too large")
-			return NULL
+		if !HAVE_PPOLL {
+			if ms < INT_MIN || ms > INT_MAX {
+				PyErr_SetString(ts, PyExc_OverflowError, "timeout is too large")
+				return NULL
+			}
 		}
 
 		if timeout >= 0 {
@@ -755,7 +759,7 @@ const select_select__doc__ = "select($module, rlist, wlist, xlist, timeout=None,
 	"gotten from a fileno() method call on one of those.\n" +
 	"\n" +
 	"The optional 4th argument specifies a timeout in seconds; it may be\n" +
-	"a floating-point number to specify fractions of seconds.  If it is absent\n" +
+	"a non-integer to specify fractions of seconds.  If it is absent\n" +
 	"or None, the call will never time out.\n" +
 	"\n" +
 	"The return value is a tuple of three lists corresponding to the first\n" +

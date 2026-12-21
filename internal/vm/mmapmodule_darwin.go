@@ -26,6 +26,10 @@ func mmap_fullfsync(ts *ThreadState, fd int) {
 	}
 }
 
+// mmap_annotate is _PyAnnotateMemoryMap where PR_SET_VMA_ANON_NAME does
+// not exist: it does nothing.
+func mmap_annotate(ts *ThreadState, data []byte, name string) int { return 0 }
+
 func mmap_add_platform_constants(ts *ThreadState, module Value) int {
 	constants := []struct {
 		name  string

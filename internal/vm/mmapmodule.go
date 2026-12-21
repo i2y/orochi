@@ -33,6 +33,7 @@ import (
 	"bytes"
 	"math"
 	"runtime"
+	"strings"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
@@ -283,8 +284,6 @@ func mmap_gfind_lock_held(ts *ThreadState, self *mmap_object, view *Py_buffer, s
 	}
 	if start < 0 {
 		start = 0
-	} else if start > self.size {
-		start = self.size
 	}
 
 	if end < 0 {
@@ -508,11 +507,19 @@ func mmap_mmap_size_impl(ts *ThreadState, self *mmap_object) Value {
 	if !mmap_check_valid(ts, self) {
 		return NULL
 	}
-	var status _Py_stat_struct
-	if _Py_fstat(ts, self.resource.fd, &status) == -1 {
-		return NULL
+	if self.resource.fd != -1 {
+		var status _Py_stat_struct
+		if _Py_fstat(ts, self.resource.fd, &status) == -1 {
+			return NULL
+		}
+		return PyLong_FromLongLong(status.Size)
 	}
-	return PyLong_FromLongLong(status.Size)
+	if self.trackfd {
+		return PyLong_FromSsize_t(self.size)
+	}
+	PyErr_SetString(ts, PyExc_ValueError,
+		"can't get size with trackfd=False")
+	return NULL
 }
 
 const mmap_mmap_size__doc__ = "size($self, /)\n--\n\n"
@@ -549,7 +556,7 @@ func mmap_mmap_resize_impl(ts *ThreadState, self *mmap_object, new_size int) Val
 
 	if runtime.GOOS == "linux" && self.resource.fd == -1 && self.flags&unix.MAP_PRIVATE == 0 && new_size > self.size {
 		PyErr_Format(ts, PyExc_ValueError,
-			"mmap: can't expand a shared anonymous mapping on Linux")
+			"mmap: can't expand a shared anonymous mapping")
 		return NULL
 	}
 	if self.resource.fd != -1 {
@@ -610,17 +617,12 @@ mmap.mmap.flush
     /
 [clinic start generated code]*/
 
-func mmap_mmap_flush_impl(ts *ThreadState, self *mmap_object, offset int, size_obj Value) Value {
-	size := self.size
+func mmap_mmap_flush_impl(ts *ThreadState, self *mmap_object, offset, size, flags int) Value {
 	if !mmap_check_valid(ts, self) {
 		return NULL
 	}
-
-	if !Is(size_obj, Py_None) {
-		size = _As_Py_ssize_t(ts, size_obj)
-		if size == -1 && PyErr_Occurred(ts) != nil {
-			return NULL
-		}
+	if size == -1 {
+		size = self.size - offset
 	}
 
 	if size < 0 || offset < 0 || self.size-offset < size {
@@ -632,32 +634,100 @@ func mmap_mmap_flush_impl(ts *ThreadState, self *mmap_object, offset int, size_o
 		return Py_None
 	}
 
-	/* XXX flags for msync? */
-	if err := unix.Msync(mmap_data(self)[offset:offset+size], unix.MS_SYNC); err != nil {
+	if flags == 0 {
+		flags = unix.MS_SYNC
+	}
+	if err := unix.Msync(mmap_data(self)[offset:offset+size], flags); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 		return NULL
 	}
 	return Py_None
 }
 
-const mmap_mmap_flush__doc__ = "flush($self, offset=0, size=None, /)\n--\n\n"
+const mmap_mmap_flush__doc__ = "flush($self, offset=0, size=-1, /, *, flags=0)\n--\n\n"
 
-func mmap_mmap_flush(ts *ThreadState, self Value, args []Value) Value {
+var mmap_mmap_flush_parser = _PyArg_Parser{keywords: []string{"", "", "flags"}, fname: "flush"}
+
+func mmap_mmap_flush(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	return_value := NULL
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [3]Value
+	noptargs := len(args)
 	offset := 0
-	size_obj := Py_None
-	if !_PyArg_CheckPositional(ts, "flush", len(args), 0, 2) {
-		return NULL
+	size := -1
+	flags := 0
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &mmap_mmap_flush_parser,
+		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
 	}
-	if len(args) >= 1 {
+	if nargs >= 1 {
+		noptargs--
 		offset = _As_Py_ssize_t(ts, args[0])
 		if offset == -1 && PyErr_Occurred(ts) != nil {
-			return NULL
+			goto exit
 		}
 	}
-	if len(args) >= 2 {
-		size_obj = args[1]
+	if nargs >= 2 {
+		noptargs--
+		size = _As_Py_ssize_t(ts, args[1])
+		if size == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
 	}
-	return mmap_mmap_flush_impl(ts, mmap_object_CAST(self), offset, size_obj)
+	if noptargs != 0 {
+		flags = PyLong_AsInt(ts, args[2])
+		if flags == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+	}
+	return_value = mmap_mmap_flush_impl(ts, mmap_object_CAST(self), offset, size, flags)
+
+exit:
+	return return_value
+}
+
+// mmap_mmap_set_name_impl is mmap.mmap.set_name.
+func mmap_mmap_set_name_impl(ts *ThreadState, self *mmap_object, name string) Value {
+	if runtime.GOOS == "linux" {
+		prefix := "cpython:mmap:"
+		if len(name)+len(prefix) > 79 {
+			PyErr_SetString(ts, PyExc_ValueError, "name is too long")
+			return NULL
+		}
+		if self.flags&unix.MAP_ANONYMOUS != 0 {
+			if mmap_annotate(ts, mmap_data(self), prefix+name) < 0 {
+				PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+				return NULL
+			}
+			return Py_None
+		}
+		PyErr_SetString(ts, PyExc_ValueError,
+			"Cannot set annotation on non-anonymous mappings")
+		return NULL
+	}
+	PyErr_SetString(ts, PyExc_NotImplementedError,
+		"Annotation of mmap is not supported on this platform")
+	return NULL
+}
+
+const mmap_mmap_set_name__doc__ = "set_name($self, name, /)\n--\n\n"
+
+func mmap_mmap_set_name(ts *ThreadState, self, arg Value) Value {
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "set_name", "argument", "str", arg)
+		return NULL
+	}
+	name, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg))
+	if !ok {
+		return NULL
+	}
+	if strings.IndexByte(name, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+		return NULL
+	}
+	return mmap_mmap_set_name_impl(ts, mmap_object_CAST(self), name)
 }
 
 /*[clinic input]
@@ -953,7 +1023,7 @@ var mmap_object_methods = []PyMethodDef{
 	{MlName: "close", MlMeth: methNoargs(mmap_mmap_close), MlFlags: METH_NOARGS, MlDoc: mmap_mmap_close__doc__},
 	{MlName: "find", MlMeth: methFastcall(mmap_mmap_find), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_find__doc__},
 	{MlName: "rfind", MlMeth: methFastcall(mmap_mmap_rfind), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_rfind__doc__},
-	{MlName: "flush", MlMeth: methFastcall(mmap_mmap_flush), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_flush__doc__},
+	{MlName: "flush", MlMeth: methFastcallKw(mmap_mmap_flush), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: mmap_mmap_flush__doc__},
 	{MlName: "madvise", MlMeth: methFastcall(mmap_mmap_madvise), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_madvise__doc__},
 	{MlName: "move", MlMeth: methFastcall(mmap_mmap_move), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_move__doc__},
 	{MlName: "read", MlMeth: methFastcall(mmap_mmap_read), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_read__doc__},
@@ -962,6 +1032,7 @@ var mmap_object_methods = []PyMethodDef{
 	{MlName: "resize", MlMeth: methO(mmap_mmap_resize), MlFlags: METH_O, MlDoc: mmap_mmap_resize__doc__},
 	{MlName: "seek", MlMeth: methFastcall(mmap_mmap_seek), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap_seek__doc__},
 	{MlName: "seekable", MlMeth: methNoargs(mmap_mmap_seekable), MlFlags: METH_NOARGS, MlDoc: mmap_mmap_seekable__doc__},
+	{MlName: "set_name", MlMeth: methO(mmap_mmap_set_name), MlFlags: METH_O, MlDoc: mmap_mmap_set_name__doc__},
 	{MlName: "size", MlMeth: methNoargs(mmap_mmap_size), MlFlags: METH_NOARGS, MlDoc: mmap_mmap_size__doc__},
 	{MlName: "tell", MlMeth: methNoargs(mmap_mmap_tell), MlFlags: METH_NOARGS, MlDoc: mmap_mmap_tell__doc__},
 	{MlName: "write", MlMeth: methO(mmap_mmap_write), MlFlags: METH_O, MlDoc: mmap_mmap_write__doc__},
@@ -969,6 +1040,21 @@ var mmap_object_methods = []PyMethodDef{
 	{MlName: "__enter__", MlMeth: methNoargs(mmap_mmap___enter__), MlFlags: METH_NOARGS, MlDoc: mmap_mmap___enter____doc__},
 	{MlName: "__exit__", MlMeth: methFastcall(mmap_mmap___exit__), MlFlags: METH_FASTCALL, MlDoc: mmap_mmap___exit____doc__},
 	// __sizeof__ and _protect are Windows-only (orochi: see the header).
+}
+
+// mmap_methods is mmap_object_methods without resize where HAVE_MREMAP is
+// false: CPython 3.15 does not define the method there.
+func mmap_methods() []PyMethodDef {
+	if mmap_HAVE_MREMAP {
+		return mmap_object_methods
+	}
+	methods := make([]PyMethodDef, 0, len(mmap_object_methods)-1)
+	for _, method := range mmap_object_methods {
+		if method.MlName != "resize" {
+			methods = append(methods, method)
+		}
+	}
+	return methods
 }
 
 var mmap_object_getset = []PyGetSetDef{
@@ -1099,9 +1185,6 @@ func mmap_ass_item(ts *ThreadState, op Value, i int, v Value) int {
 
 func mmap_ass_subscript(ts *ThreadState, op, item, value Value) int {
 	self := mmap_object_CAST(op)
-	if !mmap_check_valid(ts, self) {
-		return -1
-	}
 
 	if !is_writable(ts, self) {
 		return -1
@@ -1111,14 +1194,6 @@ func mmap_ass_subscript(ts *ThreadState, op, item, value Value) int {
 		i := PyNumber_AsSsize_t(ts, item, PyExc_IndexError)
 
 		if i == -1 && PyErr_Occurred(ts) != nil {
-			return -1
-		}
-		if i < 0 {
-			i += self.size
-		}
-		if i < 0 || i >= self.size {
-			PyErr_SetString(ts, PyExc_IndexError,
-				"mmap index out of range")
 			return -1
 		}
 		if value.IsNULL() {
@@ -1140,7 +1215,18 @@ func mmap_ass_subscript(ts *ThreadState, op, item, value Value) int {
 				"mmap item value must be in range(0, 256)")
 			return -1
 		}
+
+		// Converting item or value above may have run arbitrary code that
+		// resized or closed the mmap, so bounds are checked now.
 		if !mmap_check_valid(ts, self) {
+			return -1
+		}
+		if i < 0 {
+			i += self.size
+		}
+		if i < 0 || i >= self.size {
+			PyErr_SetString(ts, PyExc_IndexError,
+				"mmap index out of range")
 			return -1
 		}
 		mmap_data(self)[i] = byte(v)
@@ -1152,7 +1238,6 @@ func mmap_ass_subscript(ts *ThreadState, op, item, value Value) int {
 		if PySlice_Unpack(ts, item, &start, &stop, &step) < 0 {
 			return -1
 		}
-		slicelen := PySlice_AdjustIndices(self.size, &start, &stop, step)
 		if value.IsNULL() {
 			PyErr_SetString(ts, PyExc_TypeError,
 				"mmap object doesn't support slice deletion")
@@ -1162,15 +1247,19 @@ func mmap_ass_subscript(ts *ThreadState, op, item, value Value) int {
 			return -1
 		}
 		defer PyBuffer_Release(ts, &vbuf)
+
+		// Acquiring the buffer above may have run arbitrary code that
+		// resized or closed this mmap, so the slice bounds are computed now.
+		if !mmap_check_valid(ts, self) {
+			return -1
+		}
+		slicelen := PySlice_AdjustIndices(self.size, &start, &stop, step)
 		if vbuf.Len != slicelen {
 			PyErr_SetString(ts, PyExc_IndexError,
 				"mmap slice assignment is wrong size")
 			return -1
 		}
 
-		if !mmap_check_valid(ts, self) {
-			return -1
-		}
 		if slicelen == 0 {
 		} else if step == 1 {
 			copy(mmap_data(self)[start:start+slicelen], vbuf.Buf[:vbuf.Len])
@@ -1329,6 +1418,9 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 		return NULL
 	}
 	m_obj.resource.data = data
+	if m_obj.flags&unix.MAP_ANONYMOUS != 0 {
+		_ = mmap_annotate(ts, data, "cpython:mmap")
+	}
 	m_obj.access = access_mode(access)
 
 	// orochi: see mmap_cleanup.
@@ -1390,6 +1482,15 @@ func mmap_exec(ts *ThreadState, module Value) int {
 	if PyModule_AddIntConstant(ts, module, "ACCESS_COPY", int64(ACCESS_COPY)) < 0 {
 		return -1
 	}
+	if PyModule_AddIntConstant(ts, module, "MS_INVALIDATE", int64(unix.MS_INVALIDATE)) < 0 {
+		return -1
+	}
+	if PyModule_AddIntConstant(ts, module, "MS_ASYNC", int64(unix.MS_ASYNC)) < 0 {
+		return -1
+	}
+	if PyModule_AddIntConstant(ts, module, "MS_SYNC", int64(unix.MS_SYNC)) < 0 {
+		return -1
+	}
 	if mmap_add_madvise_constants(ts, module) < 0 {
 		return -1
 	}
@@ -1412,11 +1513,11 @@ func PyInit_mmap(ts *ThreadState) Value {
 func init() {
 	mmap_object_type = TypeObject{
 		TpName:      "mmap.mmap",
-		TpBasicsize: 88, // sizeof(mmap_object)
+		TpBasicsize: 80, // sizeof(mmap_object)
 		TpRepr:      mmap__repr__method,
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpDoc:       mmap_doc,
-		TpMethods:   mmap_object_methods,
+		TpMethods:   mmap_methods(),
 		// Py_tp_members (mmap_object_members): the member
 		// __weaklistoffset__ is TpWeaklistoffset.
 		TpWeaklistoffset: 72, // offsetof(mmap_object, weakreflist)

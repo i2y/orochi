@@ -49,6 +49,9 @@ const PIPE_BUF = 512
 // INFTIM is <poll.h>'s: an infinite timeout of poll().
 const INFTIM = -1
 
+// HAVE_PPOLL: macOS has no ppoll(2); select.poll.poll keeps the poll path.
+const HAVE_PPOLL = false
+
 // The macros of <poll.h>.
 const (
 	POLLIN     = 0x0001 /* any readable data available */
@@ -937,8 +940,9 @@ Further operations on the kqueue object will raise an exception.
 [clinic start generated code]*/
 
 func select_kqueue_close_impl(ts *ThreadState, self *kqueue_queue_Object) Value {
-	ts.errno = kqueue_queue_internal_close(ts, self)
-	if ts.errno < 0 {
+	err := kqueue_queue_internal_close(ts, self)
+	if err != 0 {
+		ts.errno = err
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL
 	}
@@ -992,7 +996,7 @@ select.kqueue.control
         The maximum number of events that the kernel will return.
     timeout as otimeout: object = None
         The maximum time to wait in seconds, or else None to wait forever.
-        This accepts floats for smaller timeouts, too.
+        This accepts non-integers for smaller timeouts, too.
     /
 
 Calls the kernel kevent function.
@@ -1028,10 +1032,11 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 	} else {
 		if _PyTime_FromSecondsObject(ts, &timeout,
 			otimeout, _PyTime_ROUND_TIMEOUT) < 0 {
-			PyErr_Format(ts, PyExc_TypeError,
-				"timeout argument must be a number "+
-					"or None, got %.200s",
-				_PyType_Name(Py_TYPE(otimeout)))
+			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					otimeout)
+			}
 			return NULL
 		}
 
@@ -1244,7 +1249,7 @@ const select_kqueue_control__doc__ = "control($self, changelist, maxevents, time
 	"    The maximum number of events that the kernel will return.\n" +
 	"  timeout\n" +
 	"    The maximum time to wait in seconds, or else None to wait forever.\n" +
-	"    This accepts floats for smaller timeouts, too."
+	"    This accepts non-integers for smaller timeouts, too."
 
 func select_kqueue_control(ts *ThreadState, self Value, args []Value) Value {
 	return_value := NULL

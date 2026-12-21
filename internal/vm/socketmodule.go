@@ -356,7 +356,7 @@ func set_error(ts *ThreadState) Value {
 
 // set_herror raises socket.herror for the h_errno h_error.
 func set_herror(ts *ThreadState, state *socket_state, h_error int) Value {
-	v := PyTuple_Pack(PyLong_FromLong(int64(h_error)), PyUnicode_FromString(hstrerror(h_error)))
+	v := PyTuple_Pack(PyLong_FromLong(int64(h_error)), PyUnicode_DecodeLocale(ts, hstrerror(h_error), cstr("surrogateescape")))
 	if !v.IsNULL() {
 		PyErr_SetObject(ts, asType(state.socket_herror), v)
 	}
@@ -370,7 +370,7 @@ func set_gaierror(ts *ThreadState, state *socket_state, error int) Value {
 		return set_error(ts)
 	}
 
-	v := PyTuple_Pack(PyLong_FromLong(int64(error)), PyUnicode_FromString(gai_strerror(error)))
+	v := PyTuple_Pack(PyLong_FromLong(int64(error)), PyUnicode_DecodeLocale(ts, gai_strerror(error), cstr("surrogateescape")))
 	if !v.IsNULL() {
 		PyErr_SetObject(ts, asType(state.socket_gaierror), v)
 	}

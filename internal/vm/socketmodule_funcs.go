@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"unsafe"
 
@@ -614,6 +615,11 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 			"getaddrinfo() argument 1 must be string or None")
 		return NULL
 	}
+	if !hptr.isNULL() && strings.IndexByte(hptr.s, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"getaddrinfo() host must not contain null characters")
+		goto err
+	}
 	if PyIndex_Check(pobj) {
 		pstr = PyNumber_Index(ts, pobj)
 		if pstr.IsNULL() {
@@ -640,6 +646,11 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 		pptr = cstring{}
 	} else {
 		PyErr_SetString(ts, PyExc_OSError, "Int or String expected")
+		goto err
+	}
+	if !pptr.isNULL() && strings.IndexByte(pptr.s, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"getaddrinfo() port must not contain null characters")
 		goto err
 	}
 	if runtime.GOOS == "darwin" && flags&AI_NUMERICSERV != 0 &&

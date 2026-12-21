@@ -27,6 +27,8 @@ const (
 	HAVE_PIPE2    = false
 	HAVE_GETLOGIN = true // with HAVE_GETLOGIN_R and HAVE_MAXLOGNAME
 	HAVE_OPENPTY  = true
+	HAVE_CLEARENV = false
+	HAVE_STATX    = false
 )
 
 // The random functions of the C library (pyconfig.h), for
@@ -454,6 +456,7 @@ var all_ins_constants = []posix_int_constant{
 	{"RTLD_LOCAL", 4},
 	{"RTLD_NODELETE", 128},
 	{"RTLD_NOLOAD", 16},
+	{"NODEV", -1},
 	{"_COPYFILE_DATA", 8},
 	{"_COPYFILE_STAT", 2},
 	{"_COPYFILE_ACL", 1},
@@ -530,3 +533,9 @@ func waitid(idtype int, id int, options int) int {
 		uintptr(unsafe.Pointer(&info[0])), uintptr(options), 0, 0)
 	return int(e)
 }
+
+// posix_add_statx is without effect where HAVE_STATX is false.
+func posix_add_statx(ts *ThreadState, m Value, state *_posixstate, newState bool) int { return 0 }
+
+// OS_STATX_METHODDEF is empty where HAVE_STATX is false.
+var OS_STATX_METHODDEF PyMethodDef

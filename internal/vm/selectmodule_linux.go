@@ -34,6 +34,13 @@ const PIPE_BUF = 4096
 // select_poll_poll_impl takes the -1 of the #else branch.
 const INFTIM = -1
 
+// HAVE_PPOLL: linux has ppoll(2), so 3.15's select.poll.poll takes the
+// ppoll path: no int range check of the milliseconds, and the wait is of
+// the full timeout. (orochi's wait is still in whole milliseconds: unix.Poll
+// makes the system call with a timespec of them; the difference is below
+// the resolution of the scheduler.)
+const HAVE_PPOLL = true
+
 // The macros of <poll.h>.
 const (
 	// events that a caller can ask for, and that revents reports
@@ -379,8 +386,9 @@ Further operations on the epoll object will raise an exception.
 [clinic start generated code]*/
 
 func select_epoll_close_impl(ts *ThreadState, self *pyEpoll_Object) Value {
-	ts.errno = pyepoll_internal_close(ts, self)
-	if ts.errno < 0 {
+	err := pyepoll_internal_close(ts, self)
+	if err != 0 {
+		ts.errno = err
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL
 	}
@@ -506,7 +514,7 @@ func select_epoll_unregister_impl(ts *ThreadState, self *pyEpoll_Object, fd int)
 select.epoll.poll
 
     timeout as timeout_obj: object = None
-      the maximum time to wait in seconds (as float);
+      the maximum time to wait in seconds (with fractions);
       a timeout of None or -1 makes poll wait indefinitely
     maxevents: int = -1
       the maximum number of events returned; -1 means no limit
@@ -535,8 +543,9 @@ func select_epoll_poll_impl(ts *ThreadState, self *pyEpoll_Object, timeout_obj V
 		if _PyTime_FromSecondsObject(ts, &timeout, timeout_obj,
 			_PyTime_ROUND_TIMEOUT) < 0 {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"timeout must be an integer or None")
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					timeout_obj)
 			}
 			return NULL
 		}
@@ -900,7 +909,7 @@ const select_epoll_poll__doc__ = "poll($self, /, timeout=None, maxevents=-1)\n" 
 	"Wait for events on the epoll file descriptor.\n" +
 	"\n" +
 	"  timeout\n" +
-	"    the maximum time to wait in seconds (as float);\n" +
+	"    the maximum time to wait in seconds (with fractions);\n" +
 	"    a timeout of None or -1 makes poll wait indefinitely\n" +
 	"  maxevents\n" +
 	"    the maximum number of events returned; -1 means no limit\n" +

@@ -395,6 +395,17 @@ func resource_exec(ts *ThreadState, module Value) int {
 	if PyModule_Add(ts, module, "RLIM_INFINITY", rlim2py(ts, RLIM_INFINITY_u64)) < 0 {
 		return -1
 	}
+
+	// RLIM_SAVED_CUR and RLIM_SAVED_MAX are RLIM_INFINITY on darwin and
+	// linux.
+	if PyModule_Add(ts, module, "RLIM_SAVED_CUR", rlim2py(ts, RLIM_INFINITY_u64)) < 0 {
+		return -1
+	}
+
+	if PyModule_Add(ts, module, "RLIM_SAVED_MAX", rlim2py(ts, RLIM_INFINITY_u64)) < 0 {
+		return -1
+	}
+
 	return 0
 }
 

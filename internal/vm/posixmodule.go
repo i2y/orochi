@@ -450,6 +450,7 @@ type _posixstate struct {
 	statresult_new_orig newfunc
 	StatResultType      Value
 	StatVFSResultType   Value
+	StatxResultType     Value
 	TerminalSizeType    Value
 	TimesResultType     Value
 	UnameResultType     Value
@@ -1043,6 +1044,25 @@ func posix_unsetenv(ts *ThreadState, name string) int {
 		return 0
 	}
 	return posix_result(ts, os.Unsetenv(name))
+}
+
+// posix_clearenv is clearenv() on the environment of the interpreter of
+// ts (see posix_environ): 0, or -1 with ts.errno set. orochi: see
+// posix_setenv.
+func posix_clearenv(ts *ThreadState) int {
+	if ts.interp.config.Environ == nil && ts.interp.sandbox != nil {
+		// orochi: see posix_setenv.
+		ts.interp.config.Environ = os.Environ()
+	}
+	if ts.interp.config.Environ != nil {
+		// orochi: see posix_setenv.
+		ts.interp.configMu.Lock()
+		ts.interp.config.Environ = ts.interp.config.Environ[:0]
+		ts.interp.configMu.Unlock()
+		return 0
+	}
+	os.Clearenv()
+	return 0
 }
 
 /* Set a POSIX-specific error from errno, and return NULL */
@@ -2541,7 +2561,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 		if !PyTuple_CheckExact(times) || (PyTuple_Size(ts, times) != 2) {
 			PyErr_SetString(ts, PyExc_TypeError,
 				"utime: 'times' must be either"+
-					" a tuple of two ints or None")
+					" a tuple of two numbers or None")
 			return NULL
 		}
 		utime.now = 0
@@ -3598,6 +3618,25 @@ func os_unsetenv_impl(ts *ThreadState, module Value, name Value) Value {
 	return Py_None
 }
 
+// os__clearenv_impl is os._clearenv (HAVE_CLEARENV).
+func os__clearenv_impl(ts *ThreadState, module Value) Value {
+	if PySys_Audit(ts, "os._clearenv") < 0 {
+		return NULL
+	}
+	if posix_clearenv(ts) != 0 {
+		return posix_error(ts)
+	}
+	return Py_None
+}
+
+const os__clearenv__doc__ = "_clearenv($module, /)\n--\n\n"
+
+func os__clearenv(ts *ThreadState, module Value) Value {
+	return os__clearenv_impl(ts, module)
+}
+
+var OS__CLEARENV_METHODDEF = PyMethodDef{MlName: "_clearenv", MlMeth: methNoargs(os__clearenv), MlFlags: METH_NOARGS, MlDoc: os__clearenv__doc__}
+
 // os_strerror_impl is os.strerror.
 func os_strerror_impl(ts *ThreadState, module Value, code int) Value {
 	// orochi: strerror (strerror_unix.go) never fails, as the C
@@ -4622,27 +4661,18 @@ exit:
 	return return_value
 }
 
-var os__path_splitroot_ex_parser = _PyArg_Parser{keywords: []string{"p"}, fname: "_path_splitroot_ex"}
-
-// os__path_splitroot_ex parses the arguments of _path_splitroot_ex (Argument Clinic).
-func os__path_splitroot_ex(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
-	nargs := builtinNargs(args, kwnames)
+// os__path_splitroot_ex parses the argument of _path_splitroot_ex (Argument Clinic).
+func os__path_splitroot_ex(ts *ThreadState, module Value, arg Value) Value {
 	var return_value Value
-
-	var argsbuf [1]Value
 	path := PATH_T_INITIALIZE("_path_splitroot_ex", "path", false, true, true, false, false)
 
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &os__path_splitroot_ex_parser,
-		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
-		goto exit
-	}
-	if path_converter(ts, args[0], &path) == 0 {
+	if path_converter(ts, arg, &path) == 0 {
 		goto exit
 	}
 	return_value = os__path_splitroot_ex_impl(ts, module, &path)
 
 exit:
+	path_cleanup(&path)
 	return return_value
 }
 
@@ -6089,6 +6119,11 @@ func os_urandom(ts *ThreadState, module Value, arg Value) Value {
 			goto exit
 		}
 		size = ival
+		if size < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"size cannot be negative")
+			goto exit
+		}
 	}
 	return_value = os_urandom_impl(ts, module, size)
 
@@ -6464,7 +6499,7 @@ var OS_GETCWD_METHODDEF = PyMethodDef{MlName: "getcwd", MlMeth: methNoargs(os_ge
 var OS_GETCWDB_METHODDEF = PyMethodDef{MlName: "getcwdb", MlMeth: methNoargs(os_getcwdb), MlFlags: METH_NOARGS, MlDoc: os_getcwdb__doc__}
 var OS_LINK_METHODDEF = PyMethodDef{MlName: "link", MlMeth: methFastcallKw(os_link), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_link__doc__}
 var OS_LISTDIR_METHODDEF = PyMethodDef{MlName: "listdir", MlMeth: methFastcallKw(os_listdir), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_listdir__doc__}
-var OS__PATH_SPLITROOT_EX_METHODDEF = PyMethodDef{MlName: "_path_splitroot_ex", MlMeth: methFastcallKw(os__path_splitroot_ex), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os__path_splitroot_ex__doc__}
+var OS__PATH_SPLITROOT_EX_METHODDEF = PyMethodDef{MlName: "_path_splitroot_ex", MlMeth: methO(os__path_splitroot_ex), MlFlags: METH_O, MlDoc: os__path_splitroot_ex__doc__}
 var OS__PATH_NORMPATH_METHODDEF = PyMethodDef{MlName: "_path_normpath", MlMeth: methFastcallKw(os__path_normpath), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os__path_normpath__doc__}
 var OS_MKDIR_METHODDEF = PyMethodDef{MlName: "mkdir", MlMeth: methFastcallKw(os_mkdir), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_mkdir__doc__}
 var OS_RENAME_METHODDEF = PyMethodDef{MlName: "rename", MlMeth: methFastcallKw(os_rename), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_rename__doc__}
@@ -6999,6 +7034,7 @@ var OS_OPENPTY_METHODDEF = PyMethodDef{MlName: "openpty", MlMeth: methNoargs(os_
 // left out are listed in the header).
 var posix_methods = posix_methods_of(
 	OS_STAT_METHODDEF,
+	ifdef(HAVE_STATX, OS_STATX_METHODDEF),
 	OS_ACCESS_METHODDEF,
 	OS_CHDIR_METHODDEF,
 	OS_CHMOD_METHODDEF,
@@ -7064,6 +7100,7 @@ var posix_methods = posix_methods_of(
 	OS_TRUNCATE_METHODDEF,
 	OS_PUTENV_METHODDEF,
 	OS_UNSETENV_METHODDEF,
+	ifdef(HAVE_CLEARENV, OS__CLEARENV_METHODDEF),
 	OS_STRERROR_METHODDEF,
 	OS_FCHDIR_METHODDEF,
 	OS_FSYNC_METHODDEF,
@@ -7187,6 +7224,10 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		state.StatVFSResultType = typeValueOrNULL(PyStructSequence_NewType(ts, &statvfs_result_desc))
 	}
 	if PyModule_AddObjectRef(ts, m, "statvfs_result", state.StatVFSResultType) < 0 {
+		return -1
+	}
+
+	if posix_add_statx(ts, m, state, new_state) < 0 {
 		return -1
 	}
 
@@ -7562,7 +7603,7 @@ const os_listdir__doc__ = "listdir($module, /, path=None)\n" +
 	"The list is in arbitrary order.  It does not include the special\n" +
 	"entries '.' and '..' even if they are present in the directory."
 
-const os__path_splitroot_ex__doc__ = "_path_splitroot_ex($module, /, p)\n" +
+const os__path_splitroot_ex__doc__ = "_path_splitroot_ex($module, path, /)\n" +
 	"--\n" +
 	"\n" +
 	"Split a pathname into drive, root and tail.\n" +
