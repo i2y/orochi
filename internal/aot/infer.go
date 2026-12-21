@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -594,11 +595,6 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 
 	switch op := ins.Op; op {
 	case bytecode.OpNop:
-		if pc == 0 {
-			// The function's entry: RESUME's check of the eval breaker,
-			// whose pending work the compiled code does.
-			res.stops = []StopKind{StopPendingLocals, StopPendingBreaker}
-		}
 		next(in)
 
 	case bytecode.OpMove:
@@ -1399,6 +1395,13 @@ func (a *analysis) check() *result {
 		ti.Reachable = true
 		ti.Result = st.result
 		ti.Stops = st.stops
+		if pc == 0 {
+			// The function's entry: RESUME's check of the eval breaker,
+			// whose pending work the compiled code does before the first
+			// instruction, which is the NOP that stands for RESUME, or the
+			// body's own when the body is on the line of the def.
+			ti.Stops = append(slices.Clone(st.stops), StopPendingLocals, StopPendingBreaker)
+		}
 		ti.Call = st.call
 		ti.Attr = st.attr
 		if st.attr != "" {

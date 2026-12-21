@@ -59,6 +59,12 @@ def add(name, v):
     return act
 `
 
+// onelineSite is the check of the entry of oneline of pending.py, whose
+// body is on the line of the def, so that its code has no NOP for RESUME.
+func onelineSite() probeCond {
+	return probeCond{fn: funcIndex("pending.oneline"), pcs: []int{0}}
+}
+
 // pendingSites returns the checks of the eval breaker of the functions of
 // pending.py that the tests' handlers act at: the back edge of edge, the
 // entry of callee and the calls of builtins of after.
@@ -86,16 +92,17 @@ func TestPendingLocals(t *testing.T) {
 		t.Skip("no SIGWINCH on Windows")
 	}
 	edge, entry, calls := pendingSites(t)
+	oneline := onelineSite()
 	for _, tc := range []struct {
 		label, add string
 		stops      bool
 		results    []string
 	}{
-		// edge(10**6) is 1500000, caller(10**5) 5000050000 and after(10**5)
-		// 5000150002, and the handler adds V to one of their locals.
-		{"unchanged", "0", false, []string{"edge 1500000\n", "entry 5000050000\n", "after 5000150002\n"}},
-		{"changed", "1000", true, []string{"edge 1501000\n", "entry 5000051000\n", "after 5000151002\n"}},
-		{"other type", "2**70", true, []string{"edge 1180591620717412803424\n", "entry 1180591620722411353424\n", "after 1180591620722411453426\n"}},
+		// edge(10**6) is 1500000, caller(10**5) 5000050000, as
+		// lines(10**5), and after(10**5) 5000150002, and the handler adds V to one of their locals.
+		{"unchanged", "0", false, []string{"edge 1500000\n", "entry 5000050000\n", "after 5000150002\n", "oneline 5000050000\n", "onecall 1\n"}},
+		{"changed", "1000", true, []string{"edge 1501000\n", "entry 5000051000\n", "after 5000151002\n", "oneline 5000051000\n"}},
+		{"other type", "2**70", true, []string{"edge 1180591620717412803424\n", "entry 1180591620722411353424\n", "after 1180591620722411453426\n", "oneline 1180591620722411353424\n"}},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			where := "pending"
@@ -103,9 +110,10 @@ func TestPendingLocals(t *testing.T) {
 				where = "after"
 			}
 			signalProbe = map[string][]probeCond{
-				"edge":  {edge.at(where)},
-				"entry": {entry.at(where)},
-				"after": {calls.at(where)},
+				"edge":    {edge.at(where)},
+				"entry":   {entry.at(where)},
+				"after":   {calls.at(where)},
+				"oneline": {oneline.at(where)},
 			}
 			probeDeadline = time.Now().Add(2 * time.Minute)
 			out, c := kernelCompare(t, pendingPrelude+`
@@ -113,9 +121,11 @@ V = `+tc.add+`
 run('edge', 'edge', 'i += 1', add('s', V), lambda: pending.edge(10**6))
 run('entry', 'callee', 'def callee', add('n', V), lambda: pending.caller(10**5))
 run('after', 'after', 'abs(', add('k', V), lambda: pending.after(10**5))
+run('oneline', 'oneline', 'def oneline', add('n', V), lambda: pending.lines(10**5))
+print('onecall', pending.onecall(-3))
 `)
 			aotCheckOutput(t, out, tc.results...)
-			for _, p := range []probeCond{edge, entry, calls} {
+			for _, p := range []probeCond{edge, entry, calls, oneline} {
 				name := c.names[p.fn]
 				if !tc.stops {
 					if stopCount(c, p.fn, p.pcs, "pending") == 0 || c.kinds[p.fn][aot.StopPendingLocals] != 0 {
@@ -290,10 +300,12 @@ func TestPendingRaise(t *testing.T) {
 		t.Skip("no SIGWINCH on Windows")
 	}
 	edge, entry, calls := pendingSites(t)
+	oneline := onelineSite()
 	signalProbe = map[string][]probeCond{
-		"edge":  {edge.at("unwind")},
-		"entry": {entry.at("unwind")},
-		"after": {calls.at("unwind")},
+		"edge":    {edge.at("unwind")},
+		"entry":   {entry.at("unwind")},
+		"after":   {calls.at("unwind")},
+		"oneline": {oneline.at("unwind")},
 	}
 	probeDeadline = time.Now().Add(2 * time.Minute)
 	out, c := kernelCompare(t, pendingPrelude+`
@@ -303,14 +315,16 @@ def boom(frame):
 run('edge', 'edge', 'i += 1', boom, lambda: pending.edge(10**6))
 run('entry', 'callee', 'def callee', boom, lambda: pending.caller(10**5))
 run('after', 'after', 'abs(', boom, lambda: pending.after(10**5))
+run('oneline', 'oneline', 'def oneline', boom, lambda: pending.lines(10**5))
 `)
 	aotCheckOutput(t, out,
 		"line 13, in edge\n    i += 1\n",
 		"line 27, in caller\n    t += callee(i)\n",
 		"line 17, in callee\n    def callee(n: int) -> int:\n",
 		"line 40, in after\n    s += abs(i - 5)\n",
+		"in oneline\n    def oneline(n: int) -> int: return n + 1\n",
 		"ValueError: pending\n")
-	for _, p := range []probeCond{edge, entry, calls} {
+	for _, p := range []probeCond{edge, entry, calls, oneline} {
 		if c.unwinds[p.fn] == 0 {
 			t.Errorf("%s did not unwind: %v", c.names[p.fn], c)
 		}

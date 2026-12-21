@@ -789,13 +789,15 @@ func (fg *funcGen) generate() error {
 	}
 	// The function's entry: the check of the eval breaker of RESUME, whose
 	// work the interpreter does before it steps over the NOP that stands
-	// for RESUME (skipInitialNop).
-	if fg.co.Instrs[0].Op != bytecode.OpNop {
-		return fmt.Errorf("the code does not start with the NOP of RESUME")
+	// for RESUME (skipInitialNop). A function whose body is on the line of
+	// the def has no NOP: its frame goes on with the first instruction.
+	first := 0
+	if fg.co.Instrs[0].Op == bytecode.OpNop {
+		first = 1
 	}
 	fg.line("if aotrt.Breaker(ts) {\ngoto p0\n}\nq0:")
 	fg.tail.WriteString("p0:\n")
-	fg.pendingWork(0, 0, 1, "q0")
+	fg.pendingWork(0, 0, first, "q0")
 	for pc := range fg.co.Instrs {
 		if !fg.reach[pc] {
 			continue
