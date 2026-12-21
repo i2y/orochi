@@ -774,7 +774,7 @@ func init() {
 		TpHash:        none_hash,
 		TpFlags:       Py_TPFLAGS_DEFAULT,
 		TpRichcompare: _Py_BaseObject_RichCompare,
-		TpDoc:         "The type of the None singleton.",
+		TpDoc:         "NoneType()\n--\n\nThe type of the None singleton.",
 		TpNew:         none_new,
 		PyNumberMethods: PyNumberMethods{
 			NbBool: none_bool,
@@ -784,7 +784,7 @@ func init() {
 		TpName:  "NotImplementedType",
 		TpRepr:  notimplemented_repr,
 		TpFlags: Py_TPFLAGS_DEFAULT,
-		TpDoc:   "The type of the NotImplemented singleton.",
+		TpDoc:   "NotImplementedType()\n--\n\nThe type of the NotImplemented singleton.",
 		TpMethods: []PyMethodDef{
 			{MlName: "__reduce__", MlMeth: notimplemented_reduce, MlFlags: METH_NOARGS},
 		},
