@@ -98,3 +98,66 @@ server('self-signed', 'keycert2.pem', 'pycacert.pem')
 server('no crl', 'keycert3.pem', 'pycacert.pem', ssl.VERIFY_CRL_CHECK_LEAF)
 `)
 }
+
+// TestSSLFirstAlert tests an alert that is the first record a client reads:
+// over sockets, and from a memory BIO that gets it in pieces or cut off.
+func TestSSLFirstAlert(t *testing.T) {
+	checkSameAsCPython(t, sslAlertPrelude+`
+import socket, threading
+def over_socket(label, cc, sc):
+    a, b = socket.socketpair()
+    a.settimeout(60)
+    b.settimeout(60)
+    errors = []
+    def server():
+        try:
+            sc.wrap_socket(b, server_side=True).close()
+        except ssl.SSLError as e:
+            errors.append(e.reason)
+        b.close()
+    t = threading.Thread(target=server)
+    t.start()
+    try:
+        cc.wrap_socket(a, server_hostname='localhost').close()
+        r = 'ok'
+    except OSError as e:
+        r = type(e).__name__, e.args[0], e.reason, str(e).split(' (_ssl')[0]
+    t.join()
+    a.close()
+    print(label, r, errors)
+
+for version in V2, V3:
+    cc, sc = contexts(version)
+    cc.set_ecdh_curve('prime256v1')
+    sc.set_ecdh_curve('secp384r1')
+    over_socket('curves', cc, sc)
+    for result in 0, 256, ssl.ALERT_DESCRIPTION_CLOSE_NOTIFY, ssl.ALERT_DESCRIPTION_UNRECOGNIZED_NAME, None:
+        cc, sc = contexts(version)
+        sc.sni_callback = lambda sock, name, ctx: result
+        over_socket(result, cc, sc)
+
+for alert in b'\x15\x03\x03\0\2\2\0', b'\x15\x03\x03\0\2\2\x28', b'\x15\x03\x03\0\2\1\0', b'\x15\x03\x01\0\2\2\x46':
+    for size in 1, 2, 5, 6, 7:
+        for end in 7, 6, 5, 4:
+            cc, sc = contexts(V3)
+            i, o = ssl.MemoryBIO(), ssl.MemoryBIO()
+            c = cc.wrap_bio(i, o, server_hostname='localhost')
+            results = []
+            def step():
+                try:
+                    c.do_handshake()
+                except ssl.SSLWantReadError:
+                    results.append('want read')
+                except ssl.SSLError as e:
+                    results.append((type(e).__name__, e.args[0], e.reason))
+                    return True
+            step()
+            for n in range(0, end, size):
+                i.write(alert[n:min(n + size, end)])
+                if step(): break
+            else:
+                i.write_eof()
+                step()
+            print(alert, size, end, results)
+`)
+}

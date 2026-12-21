@@ -129,12 +129,15 @@ func sslHelloTLS13(cfg *tls.Config, hello *tls.ClientHelloInfo) bool {
 		slices.Contains(hello.SupportedVersions, tls.VersionTLS13)
 }
 
+// sslAlertRecordSize is the size of a record in the clear with one alert.
+const sslAlertRecordSize = 7
+
 // sslCloseNotifyFatal returns the error of a record in the clear that is an
 // alert close_notify of the level fatal, or nil. OpenSSL takes it for an error
 // without a name (SSL_AD_REASON_OFFSET), where crypto/tls takes a close_notify
 // of any level for the end of the connection.
 func sslCloseNotifyFatal(record []byte) error {
-	if len(record) != 7 || record[0] != 21 || record[3] != 0 || record[4] != 2 || record[5] != 2 || record[6] != 0 {
+	if len(record) != sslAlertRecordSize || record[0] != 21 || record[3] != 0 || record[4] != 2 || record[5] != 2 || record[6] != 0 {
 		return nil
 	}
 	return &sslRecordHeaderError{text: "unknown error (0xa0003e8)"}

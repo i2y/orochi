@@ -187,7 +187,11 @@ type sslMemoryTransport struct {
 	// firstChecked is set once the header of the first record has been
 	// checked; headerErr is the error of a header that failed the check.
 	firstChecked bool
-	headerErr    error
+	// held is the first record of a server when that is an alert, which is
+	// being read while holding is set.
+	held      []byte
+	holding   bool
+	headerErr error
 
 	// outRecords follows the records written to the outgoing BIO;
 	// sentHandshake is set once one was a handshake record and sentCCS
@@ -358,18 +362,7 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 		t.inbio.mu.Lock()
 		pending := sslBIOPendingLocked(t.inbio)
 		if !t.firstChecked && pending != 0 {
-			// The first record of a server can be the alert that ends the
-			// handshake, which is looked at whole.
-			need := 5
-			if t.engine != nil && !t.engine.serverSide && t.inbio.buf[t.inbio.off] == 21 {
-				need = 7
-			}
-			if pending >= need {
-				if err := sslCloseNotifyFatal(t.inbio.buf[t.inbio.off : t.inbio.off+need]); err != nil {
-					t.inbio.mu.Unlock()
-					t.headerErr = err
-					return 0, err
-				}
+			if pending >= 5 {
 				t.firstChecked = true
 				hdr := t.inbio.buf[t.inbio.off : t.inbio.off+5]
 				serverSide := t.engine != nil && t.engine.serverSide
@@ -381,10 +374,34 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 					}
 					return 0, err
 				}
+				// An alert is held until it is complete, for
+				// sslCloseNotifyFatal. The bytes leave the BIO, because the
+				// engine reads the body only once the header was consumed.
+				t.holding = !serverSide && hdr[0] == 21
 			} else if !t.inbio.eofWritten {
 				// Wait for the whole header of the first record.
 				pending = 0
 			}
+		}
+		if t.holding {
+			n := min(sslAlertRecordSize-len(t.held), pending)
+			t.held = append(t.held, t.inbio.buf[t.inbio.off:t.inbio.off+n]...)
+			sslBIOConsumeLocked(t.inbio, n)
+			pending = 0
+			if len(t.held) == sslAlertRecordSize || t.inbio.eofWritten {
+				t.holding = false
+				if err := sslCloseNotifyFatal(t.held); err != nil {
+					t.inbio.mu.Unlock()
+					t.headerErr = err
+					return 0, err
+				}
+			}
+		}
+		if !t.holding && len(t.held) != 0 {
+			n := copy(p, t.held)
+			t.held = t.held[n:]
+			t.inbio.mu.Unlock()
+			return n, nil
 		}
 		if pending != 0 {
 			n := copy(p, t.inbio.buf[t.inbio.off:])
