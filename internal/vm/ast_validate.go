@@ -1,4 +1,4 @@
-// Translates Python/ast.c of CPython 3.14.6: _PyAST_Validate, which checks
+// Translates Python/ast.c of CPython 3.15.3: _PyAST_Validate, which checks
 // the integrity of a syntax tree that compile() gets as an AST object
 // (potentially constructed manually).
 //
