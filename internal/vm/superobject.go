@@ -209,7 +209,7 @@ func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *byteco
 		if !class.IsNULL() && !self.IsNULL() && PyType_Check(class) {
 			var method int
 			var methodP *int
-			if flags&1 != 0 {
+			if flags&1 != 0 && isFunc(Py_TYPE(self).TpGetattro, PyObject_GenericGetAttr) {
 				methodP = &method
 			}
 			res := _PySuper_Lookup(ts, asType(class), self, name, methodP)
