@@ -862,10 +862,6 @@ func sqlitePrintOrClearCallbackError(ts *ThreadState, state *sqliteState) {
 }
 
 func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, operation, secondArgument Value) Value {
-	if !sqliteCheckCursor(ts, self) {
-		return NULL
-	}
-	self.locked = 1
 	var parametersIter, parametersList Value
 	// resetFailure is C's reset_failure: stmt_reset failed and no exception
 	// is set.
@@ -901,6 +897,16 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		}
 		return valueOf(self)
 	}
+
+	if !sqliteCheckCursor(ts, self) {
+		if self.locked != 0 {
+			// orochi: C unlocks the cursor and drops the statement that the
+			// outer call is still running, which can crash it.
+			return NULL
+		}
+		return retErr()
+	}
+	self.locked = 1
 
 	if multiple {
 		if PyIter_Check(secondArgument) {
