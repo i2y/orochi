@@ -411,9 +411,8 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 	}
 	t.outbio.mu.Lock()
 	defer t.outbio.mu.Unlock()
-	if t.outbio.eofWritten {
-		return 0, io.ErrClosedPipe
-	}
+	// BIO_write takes data also after MemoryBIO.write_eof, which only
+	// MemoryBIO.write minds.
 	t.outbio.buf = append(t.outbio.buf, p...)
 	// The outgoing BIO can be the incoming one of the peer (wrap_bio(a, b)
 	// and wrap_bio(b, a)), whose reads wait for the signal.

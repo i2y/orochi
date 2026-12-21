@@ -48,3 +48,13 @@ for o in (s, c):
 c.write(b'abc'); print(s.do_handshake(), s.read(), s.do_handshake())
 `)
 }
+
+func TestSSLWriteAfterWriteEOFSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+a, b, s, c = pair()
+handshake(s, c)
+a.write_eof()
+print(a.eof, show(a.write, b'x'))
+print(show(c.write, b'abc'), show(s.read), a.pending, a.eof)
+`)
+}
