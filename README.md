@@ -558,13 +558,16 @@ These modules of CPython 3.15 are not available:
 - `_locale`: `locale` falls back to its C-locale emulation
 - `idlelib` and `turtledemo` are not embedded
 
-`tracemalloc` is there, but it cannot trace: orochi's objects are allocated by
-the Go runtime, which has no hook that knows the Python line. `is_tracing()` is
-always False, `get_object_traceback()` returns None, and `start()` raises
-`NotImplementedError`. `-X tracemalloc` and `PYTHONTRACEMALLOC` print a line on
-stderr and the program runs without tracing. Snapshots that CPython saved can be
-loaded and compared. For the memory of the process, use the heap profile of Go
-(`runtime/pprof`) in the program that embeds orochi.
+`tracemalloc` can be imported, but it cannot trace. CPython notes the Python
+line of an allocation in its own memory allocator; in orochi the Go runtime
+allocates the objects, and it does not know the line. So `tracemalloc.start()`
+raises `NotImplementedError`, `is_tracing()` is always False,
+`get_object_traceback()` returns None, and a ResourceWarning does not say where
+its object was allocated. With `-X tracemalloc` or `PYTHONTRACEMALLOC`,
+`orochi` prints a line on stderr that says so and runs the program without
+tracing. Snapshots that CPython saved can be loaded and compared. To see what
+uses the memory of a Go program that embeds orochi, take a heap profile with
+Go's `runtime/pprof`; it shows Go functions, not Python lines.
 
 Some functions of `os` are missing too: process creation (`fork`, `forkpty`,
 the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
