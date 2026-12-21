@@ -1,15 +1,15 @@
-// Translates parts of Python/pythonrun.c of CPython 3.14.6: compiling
+// Translates parts of Python/pythonrun.c of CPython 3.15.3: compiling
 // source to a code object and running source files and strings. The
 // display of uncaught exceptions is in pythonrun_display.go.
 //
 // orochi: the parser (internal/parser) and the compiler raise their
 // exceptions as *pyerr.Exception values, which frontEnd turns into
-// exception objects; .pyc files and the interactive loop are not
-// supported yet.
+// exception objects.
 
 package vm
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -331,13 +331,27 @@ func _PyAST_Compile(ts *ThreadState, mod ast.ModTy, filename Value, flags *PyCom
 	return _PyCode_FromBytecode(ts, code, asStr(filename))
 }
 
-// _PyRun_StringFlagsWithName runs str as the code of the file name (or
+// check_start validates the start symbol of the grammar.
+func check_start(ts *ThreadState, start int) int {
+	if start == Py_single_input || start == Py_file_input ||
+		start == Py_eval_input || start == Py_func_type_input {
+		return 0
+	}
+	PyErr_SetString(ts, PyExc_ValueError, "invalid start argument")
+	return -1
+}
+
+// _PyRun_String runs str as the code of the file name (or
 // "<string>" when name is NULL), parsed from the start symbol start, with
 // the globals and locals.
 // orochi: the source of a named string goes to linecache with the
 // interactive filename, which needs the importers of files of the import
 // system (linecache is a source file of Lib/).
-func _PyRun_StringFlagsWithName(ts *ThreadState, str []byte, name Value, start int, globals, locals Value, flags *PyCompilerFlags, generateNewSource bool) Value {
+func _PyRun_String(ts *ThreadState, str []byte, name Value, start int, globals, locals Value, flags *PyCompilerFlags, generateNewSource bool) Value {
+	if check_start(ts, start) < 0 {
+		return NULL
+	}
+
 	var source Value
 	if !name.IsNULL() {
 		if importlibExternal(ts) {
@@ -362,12 +376,16 @@ func _PyRun_StringFlagsWithName(ts *ThreadState, str []byte, name Value, start i
 // PyRun_StringFlags runs str, parsed from the start symbol start, with
 // the globals and locals.
 func PyRun_StringFlags(ts *ThreadState, str []byte, start int, globals, locals Value, flags *PyCompilerFlags) Value {
-	return _PyRun_StringFlagsWithName(ts, str, NULL, start, globals, locals, flags, false)
+	return _PyRun_String(ts, str, NULL, start, globals, locals, flags, false)
 }
 
-// pyrun_file runs the file fp, named filename, parsed from the start
+// _PyRun_File runs the file fp, named filename, parsed from the start
 // symbol start, with the globals and locals.
-func pyrun_file(ts *ThreadState, fp io.Reader, filename Value, start int, globals, locals Value, closeit bool, flags *PyCompilerFlags) Value {
+func _PyRun_File(ts *ThreadState, fp io.Reader, filename Value, start int, globals, locals Value, closeit bool, flags *PyCompilerFlags) Value {
+	if check_start(ts, start) < 0 {
+		return NULL
+	}
+
 	mod := _PyParser_ASTFromFile(ts, fp, filename, start, flags)
 
 	if closeit {
@@ -385,7 +403,7 @@ func pyrun_file(ts *ThreadState, fp io.Reader, filename Value, start int, global
 // PyRun_FileExFlags runs the file fp, named filename, parsed from the
 // start symbol start, with the globals and locals.
 func PyRun_FileExFlags(ts *ThreadState, fp io.Reader, filename string, start int, globals, locals Value, closeit bool, flags *PyCompilerFlags) Value {
-	return pyrun_file(ts, fp, PyUnicode_FromString(filename), start, globals, locals, closeit, flags)
+	return _PyRun_File(ts, fp, PyUnicode_FromString(filename), start, globals, locals, closeit, flags)
 }
 
 // flush_io_stream flushes the stream sys.<name>, ignoring errors.
@@ -504,6 +522,10 @@ func Py_CompileStringObject(ts *ThreadState, str []byte, filename Value, start i
 // Py_CompileStringObjectWithModule is Py_CompileStringObject with the
 // module object of CPython 3.15's _Py_CompileString.
 func Py_CompileStringObjectWithModule(ts *ThreadState, str []byte, filename Value, start int, flags *PyCompilerFlags, optimize int, module Value) Value {
+	if check_start(ts, start) < 0 {
+		return NULL
+	}
+
 	mod := _PyParser_ASTFromString(ts, str, filename, start, flags, module)
 	if mod == nil {
 		return NULL
@@ -536,85 +558,94 @@ func maybe_pyc_file(filename Value) bool {
 	return PyUnicode_Check(filename) && strings.HasSuffix(asStr(filename).goString(), ".pyc")
 }
 
-// _PyRun_SimpleFileObject runs the file fp, named filename, as the
-// __main__ module, and prints the exception that ends it. It returns 0,
-// or -1 when the code raised an exception.
+// _PyRun_SimpleFile runs the file fp, named filename, as the __main__
+// module. It returns the result of the module, or NULL when the code
+// raised an exception; the caller prints it.
 // orochi: __main__.__loader__ is set only once the import system is set
 // up.
-func _PyRun_SimpleFileObject(ts *ThreadState, fp io.Reader, filename Value, closeit bool, flags *PyCompilerFlags) int {
-	ret := -1
+func _PyRun_SimpleFile(ts *ThreadState, fp io.Reader, filename Value, closeit bool, flags *PyCompilerFlags) Value {
+	res := NULL
+	setFileName := false
+	var dict, v Value
 
 	mainModule := PyImport_AddModuleRef(ts, "__main__")
 	if mainModule.IsNULL() {
-		return -1
-	}
-	dict := PyModule_GetDict(ts, mainModule)
-
-	setFileName := false
-	var v Value
-	hasFile := PyDict_ContainsString(ts, dict, "__file__")
-	if hasFile < 0 {
 		goto done
 	}
-	if hasFile == 0 {
-		if PyDict_SetItemString(ts, dict, "__file__", filename) < 0 {
-			goto done
-		}
-		if PyDict_SetItemString(ts, dict, "__cached__", Py_None) < 0 {
-			goto done
-		}
-		setFileName = true
-	}
+	{
+		dict = PyModule_GetDict(ts, mainModule)
 
-	if maybe_pyc_file(filename) {
-		// Try to run a pyc file. First, re-open in binary
-		if closeit {
-			if c, ok := fp.(io.Closer); ok {
-				c.Close()
+		hasFile := PyDict_ContainsString(ts, dict, "__file__")
+		if hasFile < 0 {
+			goto done
+		}
+		if hasFile == 0 {
+			if PyDict_SetItemString(ts, dict, "__file__", filename) < 0 {
+				fmt.Fprintf(sysConfigStderr(ts.interp), "python: failed to set __main__.__file__\n")
+				goto done
 			}
+			setFileName = true
 		}
 
-		pycFp, _ := Py_fopen(ts, filename, "rb")
-		if pycFp == nil {
-			writeStderr("python: Can't reopen .pyc file\n")
-			goto done
-		}
+		if maybe_pyc_file(filename) {
+			// Try to run a pyc file. First, re-open in binary
+			if closeit {
+				if c, ok := fp.(io.Closer); ok {
+					c.Close()
+				}
+			}
 
-		if importlibExternal(ts) && set_main_loader(ts, dict, filename, "SourcelessFileLoader") < 0 {
-			writeStderr("python: failed to set __main__.__loader__\n")
-			ret = -1
-			pycFp.Close()
-			goto done
+			pycFp, _ := Py_fopen(ts, filename, "rb")
+			if pycFp == nil {
+				fmt.Fprintf(sysConfigStderr(ts.interp), "python: Can't reopen .pyc file\n")
+				goto done
+			}
+
+			if importlibExternal(ts) && set_main_loader(ts, dict, filename, "SourcelessFileLoader") < 0 {
+				fmt.Fprintf(sysConfigStderr(ts.interp), "python: failed to set __main__.__loader__\n")
+				pycFp.Close()
+				goto done
+			}
+			v = run_pyc_file(ts, pycFp, dict, dict, flags)
+		} else {
+			// When running from stdin, leave __main__.__loader__ alone
+			if (!PyUnicode_Check(filename) || !PyUnicode_EqualToUTF8(filename, "<stdin>")) &&
+				importlibExternal(ts) &&
+				set_main_loader(ts, dict, filename, "SourceFileLoader") < 0 {
+				fmt.Fprintf(sysConfigStderr(ts.interp), "python: failed to set __main__.__loader__\n")
+				goto done
+			}
+			v = _PyRun_File(ts, fp, filename, Py_file_input, dict, dict, closeit, flags)
 		}
-		v = run_pyc_file(ts, pycFp, dict, dict, flags)
-	} else {
-		// When running from stdin, leave __main__.__loader__ alone
-		if (!PyUnicode_Check(filename) || !PyUnicode_EqualToUTF8(filename, "<stdin>")) &&
-			importlibExternal(ts) &&
-			set_main_loader(ts, dict, filename, "SourceFileLoader") < 0 {
-			writeStderr("python: failed to set __main__.__loader__\n")
-			ret = -1
-			goto done
-		}
-		v = pyrun_file(ts, fp, filename, Py_file_input, dict, dict, closeit, flags)
 	}
 	flush_io(ts)
-	if v.IsNULL() {
-		PyErr_Print(ts)
-		goto done
-	}
-	ret = 0
+	res = v
 
 done:
-	if setFileName {
+	if setFileName && !dict.IsNULL() {
 		if PyDict_PopString(ts, dict, "__file__", nil) < 0 {
-			PyErr_Print(ts)
-		}
-		if PyDict_PopString(ts, dict, "__cached__", nil) < 0 {
-			PyErr_Print(ts)
+			fmt.Fprintf(sysConfigStderr(ts.interp), "python: failed to delete __main__.__file__\n")
+			res = NULL
 		}
 	}
-	return ret
+	return res
+}
+
+// PyRun_SimpleFileExFlags runs the file fp, named filename, as the
+// __main__ module, printing the exception that ends it. It returns 0, or
+// -1 when the file could not be decoded or the code raised an exception.
+func PyRun_SimpleFileExFlags(ts *ThreadState, fp io.Reader, filename string, closeit bool, flags *PyCompilerFlags) int {
+	filenameObj := PyUnicode_DecodeFSDefault(ts, filename)
+	if filenameObj.IsNULL() {
+		PyErr_Print(ts)
+		return -1
+	}
+	result := _PyRun_SimpleFile(ts, fp, filenameObj, closeit, flags)
+	if result.IsNULL() {
+		PyErr_Print(ts)
+		return -1
+	}
+	return 0
 }
 
 // run_pyc_file runs the marshalled code object of the .pyc file fp with
@@ -676,36 +707,30 @@ func set_main_loader(ts *ThreadState, d, filename Value, loaderName string) int 
 	return 0
 }
 
-// _PyRun_SimpleStringFlagsWithName runs command as the code of the
-// __main__ module, named name (or "<string>" when name is ""), and prints
-// the exception that ends it. It returns 0, or -1 when the code raised an
-// exception.
-func _PyRun_SimpleStringFlagsWithName(ts *ThreadState, command []byte, name string, flags *PyCompilerFlags) int {
+// _PyRun_SimpleString runs command as the code of the __main__ module,
+// named name (or "<string>" when name is NULL). It returns the result of
+// the module, or NULL when the code raised an exception; the caller
+// prints it.
+func _PyRun_SimpleString(ts *ThreadState, command []byte, name Value, flags *PyCompilerFlags) Value {
 	mainModule := PyImport_AddModuleRef(ts, "__main__")
 	if mainModule.IsNULL() {
-		return -1
+		return NULL
 	}
 	dict := PyModule_GetDict(ts, mainModule)
 
-	var res Value
-	if name == "" {
-		res = PyRun_StringFlags(ts, command, Py_file_input, dict, dict, flags)
-	} else {
-		theName := PyUnicode_FromString(name)
-		res = _PyRun_StringFlagsWithName(ts, command, theName, Py_file_input, dict, dict, flags, false)
-	}
-	if res.IsNULL() {
-		PyErr_Print(ts)
-		return -1
-	}
-	return 0
+	return _PyRun_String(ts, command, name, Py_file_input, dict, dict, flags, false)
 }
 
 // PyRun_SimpleStringFlags runs command as the code of the __main__
 // module, and prints the exception that ends it. It returns 0, or -1 when
 // the code raised an exception.
 func PyRun_SimpleStringFlags(ts *ThreadState, command []byte, flags *PyCompilerFlags) int {
-	return _PyRun_SimpleStringFlagsWithName(ts, command, "", flags)
+	res := _PyRun_SimpleString(ts, command, NULL, flags)
+	if res.IsNULL() {
+		PyErr_Print(ts)
+		return -1
+	}
+	return 0
 }
 
 // importlibExternal reports whether the import system of the interpreter

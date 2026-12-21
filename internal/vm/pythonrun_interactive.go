@@ -1,8 +1,8 @@
-// Translates the interactive loop of Python/pythonrun.c of CPython 3.14.6:
-// _PyRun_InteractiveLoopObject, PyRun_InteractiveLoopFlags,
-// pyrun_one_parse_ast, PyRun_InteractiveOneObjectEx,
+// Translates the interactive loop of Python/pythonrun.c of CPython 3.15.3:
+// _PyRun_InteractiveLoop, PyRun_InteractiveLoopFlags,
+// pyrun_one_parse_ast, _PyRun_InteractiveOne,
 // PyRun_InteractiveOneObject and PyRun_InteractiveOneFlags, the basic REPL
-// that _PyRun_AnyFileObject (pymain.go) runs for an interactive file; with
+// that _PyRun_AnyFile (pymain.go) runs for an interactive file; with
 // the half of _PyParser_InteractiveASTFromFile of Parser/peg_api.c that
 // has Python objects.
 //
@@ -38,12 +38,12 @@ import (
 	"github.com/i2y/orochi/internal/tokenizer"
 )
 
-// _PyRun_InteractiveLoopObject runs the statements of the interactive file
-// fp, named filename, one at a time, until the end of the input, printing
-// the exceptions they raise; it sets sys.ps1 and sys.ps2 to ">>> " and
-// "... " when they are not set. It returns 0, or -1 after more than 16
-// MemoryErrors in a row.
-func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value, flags *PyCompilerFlags) int {
+// _PyRun_InteractiveLoop runs the statements of the interactive file fp,
+// named filename, one at a time, until the end of the input, printing the
+// exceptions they raise except a SystemExit that ends the loop; it sets
+// sys.ps1 and sys.ps2 to ">>> " and "... " when they are not set. It
+// returns Py_None, or NULL with the exception that ended the loop.
+func _PyRun_InteractiveLoop(ts *ThreadState, fp io.Reader, filename Value, flags *PyCompilerFlags) Value {
 	local_flags := _PyCompilerFlags_INIT()
 	if flags == nil {
 		flags = &local_flags
@@ -51,8 +51,7 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 
 	var v Value
 	if _PySys_GetOptionalAttr(ts, _Py_ID.ps1.value(), &v) < 0 {
-		PyErr_Print(ts)
-		return -1
+		return NULL
 	}
 	if v.IsNULL() {
 		v = PyUnicode_FromString(">>> ")
@@ -64,8 +63,7 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 		}
 	}
 	if _PySys_GetOptionalAttr(ts, _Py_ID.ps2.value(), &v) < 0 {
-		PyErr_Print(ts)
-		return -1
+		return NULL
 	}
 	if v.IsNULL() {
 		v = PyUnicode_FromString("... ")
@@ -77,11 +75,10 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 		}
 	}
 
-	err := 0
 	var ret int
 	nomem_count := 0
 	for {
-		ret = PyRun_InteractiveOneObjectEx(ts, fp, filename, flags)
+		ret = _PyRun_InteractiveOne(ts, fp, filename, flags)
 		if ret == -1 && PyErr_Occurred(ts) != nil {
 			/* Prevent an endless loop after multiple consecutive MemoryErrors
 			 * while still allowing an interactive command to fail with a
@@ -89,15 +86,18 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 			if PyErr_ExceptionMatches(ts, PyExc_MemoryError) {
 				nomem_count++
 				if nomem_count > 16 {
-					PyErr_Clear(ts)
-					err = -1
-					break
+					return NULL
 				}
 			} else {
 				nomem_count = 0
 			}
+
+			inspect := _Py_GetConfig(ts).Inspect
+			if inspect == 0 && PyErr_ExceptionMatches(ts, PyExc_SystemExit) {
+				return NULL
+			}
+
 			PyErr_Print(ts)
-			flush_io(ts)
 		} else {
 			nomem_count = 0
 		}
@@ -105,11 +105,12 @@ func _PyRun_InteractiveLoopObject(ts *ThreadState, fp io.Reader, filename Value,
 			break
 		}
 	}
-	return err
+	return Py_None
 }
 
-// PyRun_InteractiveLoopFlags is _PyRun_InteractiveLoopObject with the
-// filename bytes of the file system's encoding.
+// PyRun_InteractiveLoopFlags is _PyRun_InteractiveLoop with the filename
+// bytes of the file system's encoding, printing the exception that ends
+// it. It returns 0, or -1 when the loop raised an exception.
 func PyRun_InteractiveLoopFlags(ts *ThreadState, fp io.Reader, filename string, flags *PyCompilerFlags) int {
 	filename_obj := PyUnicode_DecodeFSDefault(ts, filename)
 	if filename_obj.IsNULL() {
@@ -117,8 +118,12 @@ func PyRun_InteractiveLoopFlags(ts *ThreadState, fp io.Reader, filename string, 
 		return -1
 	}
 
-	err := _PyRun_InteractiveLoopObject(ts, fp, filename_obj, flags)
-	return err
+	result := _PyRun_InteractiveLoop(ts, fp, filename_obj, flags)
+	if result.IsNULL() {
+		PyErr_Print(ts)
+		return -1
+	}
+	return 0
 }
 
 // Call _PyParser_ASTFromFile() with sys.stdin.encoding, sys.ps1 and sys.ps2
@@ -197,8 +202,13 @@ func pyrun_one_parse_ast(ts *ThreadState, fp io.Reader, filename Value,
 
 /* A PyRun_InteractiveOneObject() auxiliary function that does not print the
  * error on failure. */
-func PyRun_InteractiveOneObjectEx(ts *ThreadState, fp io.Reader, filename Value,
+func _PyRun_InteractiveOne(ts *ThreadState, fp io.Reader, filename Value,
 	flags *PyCompilerFlags) int {
+	if !PyUnicode_Check(filename) {
+		PyErr_Format(ts, PyExc_TypeError, "expect str for filename, got %T", filename)
+		return -1
+	}
+
 	var mod ast.ModTy
 	var interactive_src Value
 	parse_res := pyrun_one_parse_ast(ts, fp, filename, flags, &mod, &interactive_src)
@@ -249,7 +259,7 @@ func PyRun_InteractiveOneObjectEx(ts *ThreadState, fp io.Reader, filename Value,
 func PyRun_InteractiveOneObject(ts *ThreadState, fp io.Reader, filename Value, flags *PyCompilerFlags) int {
 	var res int
 
-	res = PyRun_InteractiveOneObjectEx(ts, fp, filename, flags)
+	res = _PyRun_InteractiveOne(ts, fp, filename, flags)
 	if res == -1 {
 		PyErr_Print(ts)
 		flush_io(ts)

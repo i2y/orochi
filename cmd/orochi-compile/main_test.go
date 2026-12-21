@@ -474,7 +474,7 @@ print('@deep', pkg.sub.deep.__file__)
 print('@loader', type(__loader__).__name__)
 print('@arith_loader', type(arith.__loader__).__name__)
 print('argv', sys.argv[1:])
-print('main', __name__, __spec__, __cached__, __package__)
+print('main', __name__, __spec__, '__cached__' in globals(), __package__)
 print('flags', sys.flags.isolated, sys.flags.dev_mode, sys.flags.safe_path)
 print('origin', arith.__spec__.origin.replace(sys.path[0], '<path0>'))
 import pkgutil, pkg.sub

@@ -3838,6 +3838,9 @@ func _Py_wreadlink(path string) (string, int) {
 // segments in order as realpath() does; on macOS, realpath() also gives
 // each name the case it has on disk, which this does not.
 func _Py_wrealpath(path string) (string, bool) {
+	if path == "" {
+		return "", false // errno = ENOENT
+	}
 	ccpath := Py_EncodeLocale(path, nil) // _Py_EncodeLocaleRaw(path, NULL)
 	if ccpath == nil {
 		return "", false // errno = EINVAL

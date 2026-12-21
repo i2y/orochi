@@ -729,7 +729,7 @@ func TestPymainPycFile(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "script.py")
 	pyc := filepath.Join(dir, "script.pyc")
-	if err := os.WriteFile(source, []byte("import sys\nprint('ran', __name__, type(__loader__).__name__, __file__ == sys.argv[0], __cached__ is None)\n"), 0o644); err != nil {
+	if err := os.WriteFile(source, []byte("import sys\nprint('ran', __name__, type(__loader__).__name__, __file__ == sys.argv[0], '__cached__' in globals())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := append(cpytest.Env(), testPythonpathEnv())

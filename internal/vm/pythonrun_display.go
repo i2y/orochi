@@ -1,4 +1,4 @@
-// Translates the printing of exceptions of CPython 3.14.6: from
+// Translates the printing of exceptions of CPython 3.15.3: from
 // Python/pythonrun.c, parse_exit_code, _Py_HandleSystemExitAndKeyboardInterrupt,
 // handle_system_exit, _PyErr_PrintEx, _PyErr_Print, PyErr_PrintEx,
 // PyErr_Print and the C fallback that prints an exception when the
@@ -509,6 +509,12 @@ func _PyErr_Display(ts *ThreadState, file, unused, value, tb Value) {
 		if cur_tb.IsNULL() {
 			PyException_SetTraceback(ts, value, tb)
 		}
+	}
+
+	// gh-161863: the interpreter can be not fully initialized when this
+	// function is called; it may not be safe to call the import then.
+	if ts.interp.importlib.IsNULL() {
+		goto fallback
 	}
 
 	// Try first with the stdlib traceback module

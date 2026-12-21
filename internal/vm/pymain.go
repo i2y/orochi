@@ -1,6 +1,6 @@
-// Translates Modules/main.c of CPython 3.14.6, the main program of the
+// Translates Modules/main.c of CPython 3.15.3, the main program of the
 // python command, with the functions of other files that only it calls:
-// _PyRun_AnyFileObject and PyRun_AnyFileExFlags of Python/pythonrun.c, and
+// _PyRun_AnyFile and PyRun_AnyFileExFlags of Python/pythonrun.c, and
 // Py_fopen of Python/fileutils.c.
 //
 // orochi: how this differs from CPython, and what is left out:
@@ -13,8 +13,8 @@
 //     CPython. There is no readline module (Modules/readline.c wraps GNU
 //     readline or libedit), so site.register_readline keeps the history
 //     with _pyrepl.readline, as CPython does without one. The basic REPL
-//     (_PyRun_InteractiveLoopObject of Python/pythonrun.c,
-//     pythonrun_interactive.go) is what _PyRun_AnyFileObject runs for an
+//     (_PyRun_InteractiveLoop of Python/pythonrun.c,
+//     pythonrun_interactive.go) is what _PyRun_AnyFile runs for an
 //     interactive file (PYTHON_BASIC_REPL, or -i with stdin not a
 //     terminal), and what sys._baserepl runs when _pyrepl cannot drive the
 //     terminal.
@@ -113,6 +113,11 @@ done:
 
 /* --- pymain_run_python() ---------------------------------------- */
 
+// pymain_check_signals calls pending calls like signal handlers (SIGINT).
+func pymain_check_signals(ts *ThreadState) int {
+	return Py_MakePendingCalls(ts)
+}
+
 // Non-zero if filename, command (-c) or module (-m) is set
 // on the command line
 func config_run_code(config *PyConfig) bool {
@@ -192,6 +197,10 @@ func pymain_sys_path_add_path0(ts *ThreadState, interp *Interpreter, path0 Value
 		return -1
 	}
 
+	if PyDict_SetItemString(ts, sysdict.value(), "_path0", path0) < 0 {
+		return -1
+	}
+
 	if PyList_Insert(ts, sys_path, 0, path0) != 0 {
 		return -1
 	}
@@ -219,15 +228,19 @@ func pymain_header(ts *ThreadState, config *PyConfig) {
 
 // pymain_import_readline imports readline and rlcompleter when the
 // interactive loop will read a terminal.
-func pymain_import_readline(ts *ThreadState, config *PyConfig) {
+func pymain_import_readline(ts *ThreadState, config *PyConfig) int {
+	if pymain_check_signals(ts) < 0 {
+		return -1
+	}
+
 	if config.Isolated != 0 {
-		return
+		return 0
 	}
 	if config.Inspect == 0 && config_run_code(config) {
-		return
+		return 0
 	}
 	if !stdioIsatty(config.runtime.stdin) {
-		return
+		return 0
 	}
 
 	mod := PyImport_ImportModule(ts, "readline")
@@ -238,13 +251,13 @@ func pymain_import_readline(ts *ThreadState, config *PyConfig) {
 	if mod.IsNULL() {
 		PyErr_Clear(ts)
 	}
+	return 0
 }
 
 // pymain_run_command runs command, the argument of -c, as the __main__
 // module, and returns the exit status.
 func pymain_run_command(ts *ThreadState, command string) int {
 	var unicode, bytes Value
-	var ret int
 	var cf PyCompilerFlags
 
 	unicode = PyUnicode_FromString(command) // PyUnicode_FromWideChar(command, -1)
@@ -268,58 +281,62 @@ func pymain_run_command(ts *ThreadState, command string) int {
 
 	cf = _PyCompilerFlags_INIT()
 	cf.CfFlags |= PyCF_IGNORE_COOKIE
-	ret = _PyRun_SimpleStringFlagsWithName(ts, []byte(PyBytes_AS_STRING(bytes)), "<string>", &cf)
-	return b2i(ret != 0)
+	{
+		result := NULL
+		stringObj := PyUnicode_FromString("<string>")
+		if !stringObj.IsNULL() {
+			result = _PyRun_SimpleString(ts, []byte(PyBytes_AS_STRING(bytes)), stringObj, &cf)
+		}
+		if result.IsNULL() {
+			return pymain_exit_err_print(ts)
+		}
+	}
+	return 0
 
 error:
 	PySys_WriteStderr(ts, "Unable to decode the command from the command line:\n")
 	return pymain_exit_err_print(ts)
 }
 
-// pymain_start_pyrepl runs the REPL of _pyrepl and returns the exit
+// pymain_run_pyrepl runs the REPL of _pyrepl and returns the exit
 // status; pythonstartup says whether it runs PYTHONSTARTUP.
-func pymain_start_pyrepl(ts *ThreadState, pythonstartup int) int {
-	res := 0
-	var console, kwargs, console_result, main_module Value
-	var empty_tuple *TupleObject
+func pymain_run_pyrepl(ts *ThreadState, pythonstartup int) int {
+	var console, kwargs, consoleResult, mainModule Value
+	var emptyTuple *TupleObject
 	stderr := sysConfigStderr(ts.interp)
 
 	pyrepl := PyImport_ImportModule(ts, "_pyrepl.main")
 	if pyrepl.IsNULL() {
 		fmt.Fprintf(stderr, "Could not import _pyrepl.main\n")
-		res = pymain_exit_err_print(ts)
-		goto done
+		return pymain_exit_err_print(ts)
 	}
 	console = PyObject_GetAttrString(ts, pyrepl, "interactive_console")
 	if console.IsNULL() {
 		fmt.Fprintf(stderr, "Could not access _pyrepl.main.interactive_console\n")
-		res = pymain_exit_err_print(ts)
-		goto done
+		return pymain_exit_err_print(ts)
 	}
-	empty_tuple = PyTuple_New(0)
-	if empty_tuple == nil {
-		res = pymain_exit_err_print(ts)
-		goto done
+	emptyTuple = PyTuple_New(0)
+	if emptyTuple == nil {
+		return pymain_exit_err_print(ts)
 	}
 	kwargs = PyDict_New()
 	if kwargs.IsNULL() {
-		res = pymain_exit_err_print(ts)
-		goto done
+		return pymain_exit_err_print(ts)
 	}
-	main_module = PyImport_AddModuleRef(ts, "__main__")
-	if main_module.IsNULL() {
-		res = pymain_exit_err_print(ts)
-		goto done
+	mainModule = PyImport_AddModuleRef(ts, "__main__")
+	if mainModule.IsNULL() {
+		return pymain_exit_err_print(ts)
 	}
-	if PyDict_SetItemString(ts, kwargs, "mainmodule", main_module) == 0 &&
-		PyDict_SetItemString(ts, kwargs, "pythonstartup", PyBool_FromLong(pythonstartup != 0)) == 0 {
-		console_result = PyObject_Call(ts, console, empty_tuple, asDict(kwargs))
-		if console_result.IsNULL() {
-			res = pymain_exit_err_print(ts)
-		}
+	value := PyBool_FromLong(pythonstartup != 0)
+	if PyDict_SetItemString(ts, kwargs, "mainmodule", mainModule) != 0 ||
+		PyDict_SetItemString(ts, kwargs, "pythonstartup", value) != 0 {
+		return pymain_exit_err_print(ts)
 	}
-done:
-	return res
+	consoleResult = PyObject_Call(ts, console, emptyTuple, asDict(kwargs))
+	if consoleResult.IsNULL() {
+		return pymain_exit_err_print(ts)
+	}
+	return 0
 }
 
 // pymain_run_module runs the module modname as __main__ with
@@ -405,16 +422,18 @@ func pymain_run_file_obj(ts *ThreadState, program_name, filename Value,
 		return 1
 	}
 
-	// Call pending calls like signal handlers (SIGINT)
-	if Py_MakePendingCalls(ts) == -1 {
+	if pymain_check_signals(ts) < 0 {
 		fp.Close()
 		return pymain_exit_err_print(ts)
 	}
 
-	/* PyRun_AnyFileExFlags(closeit=1) calls fclose(fp) before running code */
+	/* _PyRun_AnyFile(closeit=1) calls fclose(fp) before running code */
 	cf := _PyCompilerFlags_INIT()
-	run := _PyRun_AnyFileObject(ts, stream, filename, 1, &cf)
-	return b2i(run != 0)
+	result := _PyRun_AnyFile(ts, stream, filename, 1, &cf)
+	if result.IsNULL() {
+		return pymain_exit_err_print(ts)
+	}
+	return 0
 }
 
 // pymain_run_file runs the file of the command line (config's
@@ -422,18 +441,16 @@ func pymain_run_file_obj(ts *ThreadState, program_name, filename Value,
 func pymain_run_file(ts *ThreadState, config *PyConfig) int {
 	filename := PyUnicode_FromString(*config.RunFilename) // PyUnicode_FromWideChar
 	if filename.IsNULL() {
-		PyErr_Print(ts)
-		return -1
+		return pymain_exit_err_print(ts)
 	}
 	program_name := PyUnicode_FromString(*config.ProgramName) // PyUnicode_FromWideChar
 	if program_name.IsNULL() {
-		PyErr_Print(ts)
-		return -1
+		return pymain_exit_err_print(ts)
 	}
 
-	res := pymain_run_file_obj(ts, program_name, filename,
+	exitcode := pymain_run_file_obj(ts, program_name, filename,
 		config.SkipSourceFirstLine)
-	return res
+	return exitcode
 }
 
 // pymain_run_startup runs the file that PYTHONSTARTUP names, before the
@@ -472,9 +489,13 @@ func pymain_run_startup(ts *ThreadState, config *PyConfig, exitcode *int) int {
 	}
 
 	cf = _PyCompilerFlags_INIT()
-	_PyRun_SimpleFileObject(ts, fp, startup, false, &cf)
-	PyErr_Clear(ts)
-	fp.Close()
+	{
+		result := _PyRun_SimpleFile(ts, fp, startup, false, &cf)
+		fp.Close()
+		if result.IsNULL() {
+			goto error
+		}
+	}
 	ret = 0
 
 done:
@@ -488,16 +509,12 @@ error:
 // Write an exitcode into *exitcode and return 1 if we have to exit Python.
 // Return 0 otherwise.
 func pymain_run_interactive_hook(ts *ThreadState, exitcode *int) int {
-	var result Value
-	hook := PyImport_ImportModuleAttrString(ts, "sys",
-		"__interactivehook__")
-	if hook.IsNULL() {
-		if PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-			// no sys.__interactivehook__ attribute
-			PyErr_Clear(ts)
-			return 0
-		}
+	var hook, result Value
+	if _PySys_GetOptionalAttrString(ts, "__interactivehook__", &hook) < 0 {
 		goto error
+	}
+	if hook.IsNULL() {
+		return 0
 	}
 
 	if PySys_Audit(ts, "cpython.run_interactivehook", hook) < 0 {
@@ -516,11 +533,78 @@ error:
 	return pymain_err_print(ts, exitcode)
 }
 
-// pymain_set_inspect sets -i's flag (config's inspect).
-// orochi: there is no global Py_InspectFlag to set as well (the legacy
-// global configuration variables are not translated).
-func pymain_set_inspect(config *PyConfig, inspect int) {
-	config.Inspect = inspect
+// pymain_set_inspect sets -i's flag (config's inspect). In CPython it
+// goes through PyConfig_Set("inspect", value), which raises the
+// cpython.PyConfig_Set audit event and updates sys.flags.inspect with
+// the configuration. orochi does not expose the public PyConfig_Set API
+// (see initconfig.go), so this is its effect for the one option here.
+func pymain_set_inspect(ts *ThreadState, config *PyConfig, inspect int) {
+	value := PyLong_FromLong(int64(inspect))
+	if value.IsNULL() || pymain_config_set_inspect(ts, config, value) < 0 {
+		fmt.Fprintf(sysConfigStderr(ts.interp), "Could not set the inspect flag\n")
+		PyErr_Print(ts)
+	}
+}
+
+// pymain_config_set_inspect is the inspect case of PyConfig_Set: audit,
+// then set sys.flags.inspect and config.Inspect. The option is boolean,
+// whose nonzero values normalize to 1 in sys.flags and the configuration.
+func pymain_config_set_inspect(ts *ThreadState, config *PyConfig, value Value) int {
+	if PySys_Audit(ts, "cpython.PyConfig_Set", "inspect", value) < 0 {
+		return -1
+	}
+	intValue := int(PyLong_AsInt(ts, value))
+	if intValue == -1 && PyErr_Occurred(ts) != nil {
+		return -1
+	}
+	if intValue != 0 {
+		intValue = 1
+	}
+	flag := PyLong_FromLong(int64(intValue))
+	if flag.IsNULL() {
+		return -1
+	}
+	if _PySys_SetFlagObj(ts, 1, flag) < 0 {
+		return -1
+	}
+	config.Inspect = intValue
+	return 0
+}
+
+// _pymain_run_repl runs the interactive loop on the standard input:
+// _pyrepl when it is available on a terminal, else the basic loop.
+func _pymain_run_repl(ts *ThreadState, config *PyConfig, startup int) int {
+	if pymain_check_signals(ts) < 0 {
+		return pymain_exit_err_print(ts)
+	}
+
+	if PySys_Audit(ts, "cpython.run_stdin") < 0 {
+		return pymain_exit_err_print(ts)
+	}
+
+	if stdioIsatty(config.runtime.stdin) &&
+		_Py_GetEnv(config.Environ, config.UseEnvironment, "PYTHON_BASIC_REPL") == "" {
+		pyrepl := PyImport_ImportModule(ts, "_pyrepl")
+		if !pyrepl.IsNULL() {
+			return pymain_run_pyrepl(ts, startup)
+		}
+		if !PyErr_ExceptionMatches(ts, PyExc_ModuleNotFoundError) {
+			fmt.Fprintf(sysConfigStderr(ts.interp), "Could not import _pyrepl.main\n")
+			return pymain_exit_err_print(ts)
+		}
+		PyErr_Clear(ts)
+	}
+
+	cf := _PyCompilerFlags_INIT()
+	result := NULL
+	stdinObj := PyUnicode_FromString("<stdin>")
+	if !stdinObj.IsNULL() {
+		result = _PyRun_AnyFile(ts, cStdin(config.runtime), stdinObj, 0, &cf)
+	}
+	if result.IsNULL() {
+		return pymain_exit_err_print(ts)
+	}
+	return 0
 }
 
 // pymain_run_stdin runs the standard input as the __main__ module: as a
@@ -528,7 +612,7 @@ func pymain_set_inspect(config *PyConfig, inspect int) {
 func pymain_run_stdin(ts *ThreadState, config *PyConfig) int {
 	if stdin_is_interactive(config) {
 		// do exit on SystemExit
-		pymain_set_inspect(config, 0)
+		pymain_set_inspect(ts, config, 0)
 
 		var exitcode int
 		if pymain_run_startup(ts, config, &exitcode) != 0 {
@@ -540,22 +624,7 @@ func pymain_run_stdin(ts *ThreadState, config *PyConfig) int {
 		}
 	}
 
-	/* call pending calls like signal handlers (SIGINT) */
-	if Py_MakePendingCalls(ts) == -1 {
-		return pymain_exit_err_print(ts)
-	}
-
-	if PySys_Audit(ts, "cpython.run_stdin") < 0 {
-		return pymain_exit_err_print(ts)
-	}
-
-	if !stdioIsatty(config.runtime.stdin) ||
-		_Py_GetEnv(config.Environ, config.UseEnvironment, "PYTHON_BASIC_REPL") != "" {
-		cf := _PyCompilerFlags_INIT()
-		run := PyRun_AnyFileExFlags(ts, cStdin(config.runtime), "<stdin>", 0, &cf)
-		return b2i(run != 0)
-	}
-	return pymain_start_pyrepl(ts, 0)
+	return _pymain_run_repl(ts, config, 0)
 }
 
 // pymain_repl runs the interactive loop after the program when -i or
@@ -566,47 +635,37 @@ func pymain_repl(ts *ThreadState, config *PyConfig, exitcode *int) {
 	// orochi: a program changes the environment that the run reads only
 	// when it is the process's (config's Environ is nil).
 	if config.Inspect == 0 && _Py_GetEnv(config.Environ, config.UseEnvironment, "PYTHONINSPECT") != "" {
-		pymain_set_inspect(config, 1)
+		pymain_set_inspect(ts, config, 1)
 	}
 
 	if !(config.Inspect != 0 && stdin_is_interactive(config) && config_run_code(config)) {
 		return
 	}
 
-	pymain_set_inspect(config, 0)
+	pymain_set_inspect(ts, config, 0)
 	if pymain_run_interactive_hook(ts, exitcode) != 0 {
 		return
 	}
 
-	if PySys_Audit(ts, "cpython.run_stdin") < 0 {
-		return
-	}
-
-	if !stdioIsatty(config.runtime.stdin) ||
-		_Py_GetEnv(config.Environ, config.UseEnvironment, "PYTHON_BASIC_REPL") != "" {
-		cf := _PyCompilerFlags_INIT()
-		run := PyRun_AnyFileExFlags(ts, cStdin(config.runtime), "<stdin>", 0, &cf)
-		*exitcode = b2i(run != 0)
-		return
-	}
-	run := pymain_start_pyrepl(ts, 1)
-	*exitcode = b2i(run != 0)
-	return
+	*exitcode = _pymain_run_repl(ts, config, 1)
 }
 
 // pymain_run_python runs what the command line asks for (a command, a
 // module, a file or the standard input), then the interactive loop if
 // asked for, and stores the exit status in *exitcode.
 func pymain_run_python(ts *ThreadState, exitcode *int) {
+	setRunningMain := false
 	var main_importer_path Value
 	interp := ts.interp
-	/* pymain_run_stdin() modify the config */
+	/* pymain_repl() and pymain_run_stdin() modify the config */
 	config := _PyInterpreterState_GetConfig(interp)
 	var path0 Value
 	var res int
 
 	/* ensure path config is written into global variables */
-	if _PyStatus_EXCEPTION(_PyPathConfig_UpdateGlobal(config)) {
+	status := _PyPathConfig_UpdateGlobal(config)
+	if _PyStatus_EXCEPTION(status) {
+		_PyErr_SetFromPyStatus(ts, status)
 		goto error
 	}
 
@@ -631,7 +690,9 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 	}
 
 	// import readline and rlcompleter before script dir is added to sys.path
-	pymain_import_readline(ts, config)
+	if pymain_import_readline(ts, config) < 0 {
+		goto error
+	}
 
 	if !main_importer_path.IsNULL() {
 		path0 = main_importer_path
@@ -664,8 +725,17 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 
 	pymain_header(ts, config)
 
-	_PyInterpreterState_SetRunningMain(ts, interp)
+	// CPython ignores the result here: Py_Main() is the process's one
+	// program, so the failure cases do not occur. orochi's helper returns
+	// one for its embedders; reaching it here would be the same impossible
+	// reentry, while setRunningMain must still scope SetNotRunningMain.
+	_ = _PyInterpreterState_SetRunningMain(ts, interp)
+	setRunningMain = true
 	// assert(!PyErr_Occurred());
+
+	if pymain_check_signals(ts) < 0 {
+		goto error
+	}
 
 	if config.RunCommand != nil {
 		*exitcode = pymain_run_command(ts, *config.RunCommand)
@@ -682,6 +752,10 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 		*exitcode = pymain_run_stdin(ts, config)
 	}
 
+	if pymain_check_signals(ts) < 0 {
+		goto error
+	}
+
 	pymain_repl(ts, config, exitcode)
 	goto done
 
@@ -689,7 +763,9 @@ error:
 	*exitcode = pymain_exit_err_print(ts)
 
 done:
-	_PyInterpreterState_SetNotRunningMain(interp)
+	if setRunningMain {
+		_PyInterpreterState_SetNotRunningMain(interp)
+	}
 }
 
 /* --- pymain_main() ---------------------------------------------- */
@@ -949,37 +1025,36 @@ func cStreamFile(ts *ThreadState, fp any) any {
 	return fp
 }
 
-// _PyRun_AnyFileObject runs the file fp, named filename (NULL: "???"),
-// in the interactive loop when it is interactive (_Py_FdIsInteractive),
-// else as the __main__ module; with closeit it closes fp. It returns 0,
-// or -1 when the code raised an exception.
-func _PyRun_AnyFileObject(ts *ThreadState, fp io.Reader, filename Value, closeit int,
-	flags *PyCompilerFlags) int {
+// _PyRun_AnyFile runs the file fp, named filename (NULL: "???"), in the
+// interactive loop when it is interactive (_Py_FdIsInteractive), else as
+// the __main__ module; with closeit it closes fp. It returns the result,
+// or NULL when the code raised an exception; the caller prints it.
+func _PyRun_AnyFile(ts *ThreadState, fp io.Reader, filename Value, closeit int,
+	flags *PyCompilerFlags) Value {
 	if filename.IsNULL() {
 		filename = PyUnicode_FromString("???")
 		if filename.IsNULL() {
-			PyErr_Print(ts)
-			return -1
+			return NULL
 		}
 	}
 
-	var res int
+	var result Value
 	if _Py_FdIsInteractive(ts, fp, filename) != 0 {
-		res = _PyRun_InteractiveLoopObject(ts, fp, filename, flags)
+		result = _PyRun_InteractiveLoop(ts, fp, filename, flags)
 		if closeit != 0 {
 			if c, ok := fp.(io.Closer); ok { // fclose(fp)
 				c.Close()
 			}
 		}
 	} else {
-		res = _PyRun_SimpleFileObject(ts, fp, filename, closeit != 0, flags)
+		result = _PyRun_SimpleFile(ts, fp, filename, closeit != 0, flags)
 	}
 
-	return res
+	return result
 }
 
-// PyRun_AnyFileExFlags is _PyRun_AnyFileObject with filename bytes of the
-// file system's encoding ("" for NULL).
+// PyRun_AnyFileExFlags is _PyRun_AnyFile with filename bytes of the file
+// system's encoding ("" for NULL), printing the exception that ends it.
 func PyRun_AnyFileExFlags(ts *ThreadState, fp io.Reader, filename string, closeit int,
 	flags *PyCompilerFlags) int {
 	var filename_obj Value
@@ -990,8 +1065,12 @@ func PyRun_AnyFileExFlags(ts *ThreadState, fp io.Reader, filename string, closei
 			return -1
 		}
 	}
-	res := _PyRun_AnyFileObject(ts, fp, filename_obj, closeit, flags)
-	return res
+	result := _PyRun_AnyFile(ts, fp, filename_obj, closeit, flags)
+	if result.IsNULL() {
+		PyErr_Print(ts)
+		return -1
+	}
+	return 0
 }
 
 /* --- Python/fileutils.c ----------------------------------------- */

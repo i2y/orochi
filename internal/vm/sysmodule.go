@@ -2642,6 +2642,10 @@ func _PySys_InitCore(ts *ThreadState, sysdict *DictObject) PyStatus {
 		goto err_occurred
 	}
 
+	if !SET_SYS("_path0", Py_None) {
+		goto err_occurred
+	}
+
 	if PyErr_Occurred(ts) != nil {
 		goto err_occurred
 	}

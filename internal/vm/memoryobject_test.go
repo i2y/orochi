@@ -185,7 +185,9 @@ func runMemoryviewProgram(t *testing.T, src string) (string, string) {
 		}
 		// As the -c command runs it: named <string>, with its source in
 		// linecache for the tracebacks.
-		_PyRun_SimpleStringFlagsWithName(ts, []byte(src), "<string>", nil)
+		if res := _PyRun_SimpleString(ts, []byte(src), PyUnicode_FromString("<string>"), nil); res.IsNULL() {
+			PyErr_Print(ts)
+		}
 		Py_FinalizeEx(ts)
 	}()
 	if failure != "" {
