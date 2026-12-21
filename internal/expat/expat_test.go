@@ -501,13 +501,13 @@ func TestNamespaceUnknownEncodingColon(t *testing.T) {
 	}
 }
 
-// The first buffer expat allocates is 2048 bytes (C doubles
-// INIT_BUFFER_SIZE at least once).
+// The first buffer expat allocates is INIT_BUFFER_SIZE, 1024 bytes: since
+// expat 2.8 the buffer doubles only while it is smaller than needed.
 func TestGetBufferFirstSize(t *testing.T) {
 	p := ParserCreate(nil)
 	buf := p.GetBuffer(10)
-	if len(buf) != 10 || p.bufferLim != 2048 {
-		t.Errorf("len=%d bufferLim=%d want 10 and 2048", len(buf), p.bufferLim)
+	if len(buf) != 10 || p.bufferLim != 1024 {
+		t.Errorf("len=%d bufferLim=%d want 10 and 1024", len(buf), p.bufferLim)
 	}
 }
 

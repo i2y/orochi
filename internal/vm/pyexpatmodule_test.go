@@ -831,3 +831,74 @@ for decl in (b"", b"<?xml version='1.0' encoding='ISO-8859-1'?>", b"<?xml versio
                     print(decl[-12:], tail, ns, dflt, dexp, mode, go(decl + b"<r>x</r>" + tail, ns, dflt, dexp, mode))
 `)
 }
+
+// TestPyexpatFirstChunkSameAsCPython feeds documents in pieces, so that the
+// first piece is parsed where it lies and the position and the byte index
+// of the events, of the end of each piece and of the errors depend on what
+// expat keeps of it. It also feeds a long token in pieces of several sizes,
+// where the sizes of expat's buffers decide when a partial token is
+// scanned again.
+func TestPyexpatFirstChunkSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+from xml.parsers import expat
+
+def feed(pieces, ns=None, deferral=True, dflt=False):
+    p = expat.ParserCreate(None, ns)
+    p.buffer_text = False
+    ev = []
+    def pos():
+        return (p.CurrentLineNumber, p.CurrentColumnNumber, p.CurrentByteIndex)
+    p.StartElementHandler = lambda n, a: ev.append(("S", n, pos()))
+    p.EndElementHandler = lambda n: ev.append(("E", n, pos()))
+    p.CharacterDataHandler = lambda d: ev.append(("C", len(d), pos()))
+    p.CommentHandler = lambda d: ev.append(("#", d, pos()))
+    p.ProcessingInstructionHandler = lambda t, d: ev.append(("P", t, pos()))
+    p.EntityDeclHandler = lambda *a: ev.append(("ENT", a[0], pos()))
+    if dflt:
+        p.DefaultHandler = lambda d: ev.append(("D", len(d), pos()))
+    if not deferral:
+        p.SetReparseDeferralEnabled(False)
+    ends = []
+    r = "ok"
+    try:
+        for i, piece in enumerate(pieces):
+            p.Parse(piece, i == len(pieces) - 1)
+            ends.append((len(ev), pos()))
+    except expat.ExpatError as e:
+        r = (e.code, e.lineno, e.offset)
+        ends.append(("err", r, p.ErrorLineNumber, p.ErrorColumnNumber, p.ErrorByteIndex, pos()))
+    return r, ends, ev
+
+docs = [
+    b"<?xml version='1.0'?>\n<!DOCTYPE a [<!ENTITY e 'v&#65;w'>]>\r\n<a x='1'>t<!--c--><?pi d?>&e;\r<b/>\n\xc3\xa9</a>\n",
+    b"<a>\r\n\r\n<b>text</b>\r\n</a>\r",
+    b"<a><b></a>",
+    b"<a>\xc3\xa9\xff</a>",
+    b"<a>&nope;</a>",
+    b"<a x='1' x='2'/>",
+    b"<a>t</a><b/>",
+    b"<a>\n  <b>\n  </c>\n</a>",
+]
+for d in docs:
+    for ns in (None, " "):
+        for cut in range(len(d) + 1):
+            for dflt in (False, True):
+                print(d[:8], ns, cut, dflt, feed([d[:cut], d[cut:]], ns, True, dflt))
+        for cut in range(1, len(d), 5):
+            print(d[:8], ns, "three", cut, feed([d[:cut], d[cut:cut + 3], d[cut + 3:]], ns))
+        print(d[:8], ns, "bytes", feed([d[i:i + 1] for i in range(len(d))], ns))
+
+# Long tokens in pieces of several sizes, with deferral on and off.
+big = [
+    b"<a>" + b"x" * 5000 + b"</a>",
+    b"<a>" + b"<b>" + b"y" * 3000 + b"</b>" * 1 + b"<!--" + b"z" * 2500 + b"--></a>",
+    b"<a x='" + b"v" * 4000 + b"'>t</a>",
+    b"<!-- " + b"c" * 1500 + b" --><a/>",
+]
+for d in big:
+    for size in (1, 7, 100, 513, 1000, 1024, 1025, 2000, 2047, 2048, 2049, 3000, 4096):
+        for deferral in (True, False):
+            pieces = [d[i:i + size] for i in range(0, len(d), size)]
+            print(len(d), size, deferral, feed(pieces, None, deferral))
+`)
+}

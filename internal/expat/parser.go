@@ -413,6 +413,12 @@ func (p *Parser) GetBuffer(length int) []byte {
 		return nil
 	}
 	p.lastBufferRequestSize = length
+	return p.internalGetBuffer(length)
+}
+
+// internalGetBuffer is internalGetBuffer64: GetBuffer without the status
+// checks and without recording the request size.
+func (p *Parser) internalGetBuffer(length int) []byte {
 	if length > p.bufferLim-p.bufferEnd || p.buffer == nil {
 		neededSize := length + (p.bufferEnd - p.bufferPtr)
 		keep := p.bufferPtr
@@ -432,12 +438,8 @@ func (p *Parser) GetBuffer(length int) []byte {
 			if bufferSize == 0 {
 				bufferSize = initBufferSize
 			}
-			// C's do-while doubles at least once, even a fresh buffer.
-			for {
+			for bufferSize < neededSize {
 				bufferSize *= 2
-				if bufferSize >= neededSize {
-					break
-				}
 			}
 			newBuf := make([]byte, bufferSize)
 			if p.buffer != nil {
@@ -479,12 +481,117 @@ func (p *Parser) Parse(s []byte, isFinal bool) XMLStatus {
 	default:
 		p.parsingStatus.parsing = XML_PARSING
 	}
+	if p.parseEndByteIndex == 0 {
+		return p.parseFirst(s, isFinal)
+	}
 	buf := p.GetBuffer(len(s))
 	if buf == nil && len(s) != 0 {
 		return XML_STATUS_ERROR
 	}
 	copy(buf, s)
 	return p.ParseBuffer(len(s), isFinal)
+}
+
+// parseFirst is the branch of XML_Parse64 that parses the first chunk of a
+// document in place, without copying it into the parser's buffer: only the
+// unparsed rest and the context bytes are copied afterwards. Positions are
+// offsets in s while it runs, as the parser's buffer is then s itself.
+func (p *Parser) parseFirst(s []byte, isFinal bool) XMLStatus {
+	if s == nil {
+		s = []byte{}
+	}
+	n := len(s)
+	p.lastBufferRequestSize = n
+	p.parseEndByteIndex += int64(n)
+	p.positionPtr = 0
+	p.parsingStatus.finalBuffer = isFinal
+
+	bufferBackup, bufferPtrBackup, bufferEndBackup, bufferLimBackup := p.buffer, p.bufferPtr, p.bufferEnd, p.bufferLim
+	p.buffer, p.bufferPtr, p.bufferEnd, p.bufferLim = s, 0, n, n
+	p.parseEndPtr = n
+	end, errCode := p.callProcessor(s, 0, n)
+	p.errorCode = errCode
+	p.buffer, p.bufferPtr, p.bufferEnd, p.bufferLim = bufferBackup, bufferPtrBackup, bufferEndBackup, bufferLimBackup
+
+	if p.errorCode != XML_ERROR_NONE {
+		// eventPtr cannot keep pointing into s, which the caller may reuse.
+		if p.eventPtr >= 0 && p.eventPtr <= n {
+			rewindBy := n - p.eventPtr
+			if p.encoding != nil && p.positionPtr >= 0 {
+				updatePosition(p.encoding, s, p.positionPtr, p.eventPtr, &p.position)
+			}
+			p.positionPtr = p.eventPtr
+			if p.buffer == nil {
+				code := p.errorCode
+				if p.internalGetBuffer(1) == nil {
+					p.errorCode = code
+					p.eventPtr, p.eventEndPtr = -1, -1
+					p.processor = errorProcessor
+					return XML_STATUS_ERROR
+				}
+			}
+			p.eventPtr, p.eventEndPtr = p.bufferPtr, p.bufferPtr
+			p.positionPtr = p.eventPtr
+			p.parseEndPtr = p.eventPtr
+			p.parseEndByteIndex -= int64(rewindBy)
+		} else {
+			p.eventPtr, p.eventEndPtr = -1, -1
+			p.positionPtr = -1
+		}
+		p.processor = errorProcessor
+		return XML_STATUS_ERROR
+	}
+
+	eventContextSize, eventLen := 0, 0
+	if p.isInsideEntity() && p.eventPtr >= 0 && p.eventPtr <= end {
+		eventContextSize = end - p.eventPtr
+		if p.eventEndPtr >= 0 {
+			eventLen = p.eventEndPtr - p.eventPtr
+		}
+	}
+
+	result := XML_STATUS_OK
+	switch p.parsingStatus.parsing {
+	case XML_SUSPENDED:
+		result = XML_STATUS_SUSPENDED
+	case XML_INITIALIZED, XML_PARSING:
+		if isFinal {
+			p.parsingStatus.parsing = XML_FINISHED
+		}
+	}
+
+	if p.encoding != nil {
+		updatePosition(p.encoding, s, p.positionPtr, end, &p.position)
+	}
+	p.positionPtr = end
+
+	nLeftOver := n - end
+	contextSize := max(xmlContextBytes, eventContextSize)
+	bytesToCopy := contextSize + nLeftOver
+	if contextSize > n-nLeftOver {
+		bytesToCopy = n
+	}
+	if bytesToCopy > 0 {
+		if p.internalGetBuffer(bytesToCopy) == nil {
+			p.eventPtr, p.eventEndPtr = -1, -1
+			p.processor = errorProcessor
+			return XML_STATUS_ERROR
+		}
+		copy(p.buffer, s[n-bytesToCopy:])
+	} else if p.buffer == nil {
+		if p.internalGetBuffer(1) == nil {
+			p.eventPtr, p.eventEndPtr = -1, -1
+			p.processor = errorProcessor
+			return XML_STATUS_ERROR
+		}
+	}
+	p.bufferPtr = bytesToCopy - nLeftOver
+	p.bufferEnd = bytesToCopy
+	p.positionPtr = p.bufferPtr
+	p.parseEndPtr = p.bufferEnd
+	p.eventPtr = p.bufferPtr - eventContextSize
+	p.eventEndPtr = p.eventPtr + eventLen
+	return result
 }
 
 func (p *Parser) ParseBuffer(length int, isFinal bool) XMLStatus {
