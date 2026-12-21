@@ -2391,7 +2391,7 @@ resume:
 						// orochi applies this fast path without CPython's adaptive
 						// specialization, so it keeps the unspecialized CALL's
 						// periodic check. CALL_STR_1 has one in CPython too.
-						if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, instrs, pc) != 0 {
 							goto fail
 						}
 						pc++
@@ -2408,7 +2408,7 @@ resume:
 						goto fail
 					}
 					regs[in.A] = res
-					if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+					if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, instrs, pc) != 0 {
 						goto fail
 					}
 					pc++
@@ -2425,7 +2425,7 @@ resume:
 							goto fail
 						}
 						regs[in.A] = res
-						if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, instrs, pc) != 0 {
 							goto fail
 						}
 						pc++
@@ -2481,7 +2481,7 @@ resume:
 							goto fail
 						}
 						regs[in.A] = res
-						if plainCall && ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+						if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, instrs, pc) != 0 {
 							goto fail
 						}
 						pc++
@@ -2523,7 +2523,7 @@ resume:
 				if plainCall && ts.evalBreaker() &&
 					!(Py_IS_TYPE(callable, &PyFunction_Type) &&
 						isFunc(asFunction(callable).vectorcall, _PyFunction_Vectorcall)) {
-					if _Py_HandlePending(ts) != 0 {
+					if check_periodics_at_end(ts, instrs, pc) != 0 {
 						goto fail
 					}
 				}

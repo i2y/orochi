@@ -56,6 +56,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 /* --- Include/internal/pycore_condvar.h and Python/condvar.h --------- */
@@ -1147,6 +1149,19 @@ func _PyEval_InitState(interp *Interpreter) {
 	// orochi: the static initializers of CPython.
 	interp.ceval.pending.max = MAXPENDINGCALLS
 	interp.ceval.pending.maxloop = MAXPENDINGCALLSLOOP
+}
+
+// check_periodics_at_end is what the periodic check at the end of the CALL at
+// pc of instrs does when the eval breaker is set (check_periodics_at_end of
+// Python/ceval_macros.h).
+//
+//go:noinline
+func check_periodics_at_end(ts *ThreadState, instrs []bytecode.Instr, pc int) int {
+	// Do not handle pending interrupts if the previous instruction was LOAD_SPECIAL
+	if pc > 0 && instrs[pc-1].Op == bytecode.OpLoadSpecial {
+		return 0
+	}
+	return _Py_HandlePending(ts)
 }
 
 /* Do periodic things, like check for signals and async I/0.

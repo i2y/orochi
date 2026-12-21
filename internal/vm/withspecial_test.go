@@ -136,3 +136,61 @@ for k in range(3):
         print(k, a, b)
 `)
 }
+
+// TestWithInterruptDuringEnter checks an interrupt that comes while
+// __enter__, a C function, runs: it is raised in the body of the with
+// statement, or by the first call of it, so that __exit__ is called
+// (check_periodics_at_end), and not between the return of __enter__ and the
+// body, as after any other call.
+func TestWithInterruptDuringEnter(t *testing.T) {
+	checkSameAsCPython(t, `
+import _thread, signal
+signal.signal(signal.SIGINT, signal.default_int_handler)
+
+def body(): pass
+
+class CM:
+    __enter__ = staticmethod(_thread.interrupt_main)
+    def __exit__(self, *args):
+        print('exit', args[0] and args[0].__name__)
+
+class Suppress(CM):
+    def __exit__(self, *args):
+        super().__exit__(*args)
+        return True
+
+def direct():
+    with CM():
+        body()
+        print('not reached')
+
+def loop():
+    with CM():
+        while True: pass
+
+def target():
+    with CM() as v:
+        for i in range(10): len([])
+
+def two():
+    with CM(), CM():
+        print('not reached')
+
+def suppressed():
+    with Suppress():
+        body()
+        print('not reached')
+    print('after')
+
+def plain():
+    _thread.interrupt_main()
+    print('not reached')
+
+for f in (direct, loop, target, two, suppressed, plain):
+    for i in range(20):  # the call of __enter__ is specialized
+        try:
+            f()
+        except KeyboardInterrupt:
+            print(f.__name__, 'interrupted')
+`)
+}
