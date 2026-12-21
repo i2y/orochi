@@ -96,7 +96,7 @@ func normalizePublicID(publicID xmlString) xmlString {
 
 func defineAttribute(typ *elementType, attID *attributeID, isCdata, isID bool, value xmlString, p *Parser) bool {
 	if value != nil || isID {
-		if typ.defaultAttsMap[xkey(attID.name)] {
+		if _, found := typ.defaultAttsMap[xkey(attID.name)]; found {
 			return true
 		}
 		if isID && typ.idAtt == nil && !attID.xmlns {
@@ -110,7 +110,12 @@ func defineAttribute(typ *elementType, attID *attributeID, isCdata, isID bool, v
 	if !isCdata {
 		attID.maybeTokenized = true
 	}
-	typ.defaultAttsMap[xkey(attID.name)] = true
+	// The XML 1.0r4 spec says: "When more than one definition is provided for
+	// the same attribute of a given element type, the first declaration is
+	// binding and later declarations are ignored."
+	if _, initialized := typ.defaultAttsMap[xkey(attID.name)]; !initialized {
+		typ.defaultAttsMap[xkey(attID.name)] = typ.nDefaultAtts
+	}
 	typ.nDefaultAtts++
 	return true
 }
@@ -182,7 +187,7 @@ func (p *Parser) storeEntityValue(enc *encoding, data []byte, entityTextPtr, ent
 						dtd.paramEntityRead = false
 						ent.open = true
 						entityTrackingOnOpen(p, ent)
-						if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+						if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 							entityTrackingOnClose(p, ent)
 							ent.open = false
 							result = XML_ERROR_EXTERNAL_ENTITY_HANDLING

@@ -151,7 +151,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			}
 			p.setEventEndPtr(enc, end)
 			if p.characterDataHandler != nil {
-				p.characterDataHandler(p.handlerArg, []byte{0x0a})
+				p.reportCharacterData([]byte{0x0a})
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, end)
 			}
@@ -196,7 +196,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				// ignores the result.
 				accountingDiffTolerated(p, tok, 1, XML_ACCOUNT_ENTITY_EXPANSION)
 				if p.characterDataHandler != nil {
-					p.characterDataHandler(p.handlerArg, []byte{ch})
+					p.reportCharacterData([]byte{ch})
 				} else if p.defaultHandler != nil {
 					p.reportDefault(enc, data, s, next)
 				}
@@ -215,7 +215,9 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				}
 			} else if ent == nil {
 				if p.skippedEntityHandler != nil {
+					p.beforeHandler()
 					p.skippedEntityHandler(p.handlerArg, name, 0)
+					p.afterHandler()
 				} else if p.defaultHandler != nil {
 					p.reportDefault(enc, data, s, next)
 				}
@@ -230,7 +232,9 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			if ent.textPtr != nil {
 				if !p.defaultExpandInternalEntities {
 					if p.skippedEntityHandler != nil {
+						p.beforeHandler()
 						p.skippedEntityHandler(p.handlerArg, ent.name, 0)
+						p.afterHandler()
 					} else if p.defaultHandler != nil {
 						p.reportDefault(enc, data, s, next)
 					}
@@ -246,7 +250,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				if context == nil {
 					return next, XML_ERROR_NO_MEMORY
 				}
-				if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, context, ent.base, ent.systemID, ent.publicID) == 0 {
+				if p.callExternalEntityRefHandler(context, ent.base, ent.systemID, ent.publicID) == 0 {
 					return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
 				}
 				p.tempPool.discard()
@@ -282,7 +286,9 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				return next, result
 			}
 			if p.startElementHandler != nil {
+				p.beforeHandler()
 				p.startElementHandler(p.handlerArg, tg.name.str, p.appAtts)
+				p.afterHandler()
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
@@ -303,14 +309,18 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				return next, result
 			}
 			if p.startElementHandler != nil {
+				p.beforeHandler()
 				p.startElementHandler(p.handlerArg, name.str, p.appAtts)
+				p.afterHandler()
 				noElmHandlers = false
 			}
 			if p.endElementHandler != nil {
 				if p.startElementHandler != nil {
 					p.setEventPtr(enc, next)
 				}
+				p.beforeHandler()
 				p.endElementHandler(p.handlerArg, name.str)
+				p.afterHandler()
 				noElmHandlers = false
 			}
 			if noElmHandlers && p.defaultHandler != nil {
@@ -351,14 +361,18 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 					}
 					tg.name.str = xmlString(uri)
 				}
+				p.beforeHandler()
 				p.endElementHandler(p.handlerArg, tg.name.str)
+				p.afterHandler()
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
 			for tg.bindings != nil {
 				b := tg.bindings
 				if p.endNamespaceDeclHandler != nil {
+					p.beforeHandler()
 					p.endNamespaceDeclHandler(p.handlerArg, b.prefix.name)
+					p.afterHandler()
 				}
 				tg.bindings = tg.bindings.nextTagBinding
 				b.nextTagBinding = p.freeBindingList
@@ -381,7 +395,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			if p.characterDataHandler != nil {
 				var buf [4]byte
 				ln := xmlUTF8Encode(n, buf[:])
-				p.characterDataHandler(p.handlerArg, buf[:ln])
+				p.reportCharacterData(buf[:ln])
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
@@ -390,14 +404,16 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			return next, XML_ERROR_MISPLACED_XML_PI
 		case XML_TOK_DATA_NEWLINE:
 			if p.characterDataHandler != nil {
-				p.characterDataHandler(p.handlerArg, []byte{0x0a})
+				p.reportCharacterData([]byte{0x0a})
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
 
 		case XML_TOK_CDATA_SECT_OPEN:
 			if p.startCdataSectionHandler != nil {
+				p.beforeHandler()
 				p.startCdataSectionHandler(p.handlerArg)
+				p.afterHandler()
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
@@ -419,9 +435,9 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			if p.characterDataHandler != nil {
 				if !enc.isUtf8 {
 					out := convertUTF8All(enc, data, s, end)
-					p.characterDataHandler(p.handlerArg, out)
+					p.reportCharacterData(out)
 				} else {
-					p.characterDataHandler(p.handlerArg, data[s:end])
+					p.reportCharacterData(data[s:end])
 				}
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, end)
@@ -443,7 +459,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 					for {
 						from, to, res := enc.utf8Convert(data, pos, next, p.dataBuf, 0)
 						p.setEventEndPtr(enc, from)
-						p.characterDataHandler(p.handlerArg, p.dataBuf[:to])
+						p.reportCharacterData(p.dataBuf[:to])
 						pos = from
 						if res == XML_CONVERT_COMPLETED || res == XML_CONVERT_INPUT_INCOMPLETE {
 							break
@@ -451,7 +467,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 						p.setEventPtr(enc, pos)
 					}
 				} else {
-					p.characterDataHandler(p.handlerArg, data[s:next])
+					p.reportCharacterData(data[s:next])
 				}
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
@@ -494,7 +510,9 @@ func (p *Parser) freeBindings(bindings *binding) {
 	for bindings != nil {
 		b := bindings
 		if p.endNamespaceDeclHandler != nil {
+			p.beforeHandler()
 			p.endNamespaceDeclHandler(p.handlerArg, b.prefix.name)
+			p.afterHandler()
 		}
 		bindings = bindings.nextTagBinding
 		b.nextTagBinding = p.freeBindingList
@@ -535,7 +553,9 @@ func doCdataSection(p *Parser, enc *encoding, data []byte, s, end int, haveMore 
 		switch tok {
 		case XML_TOK_CDATA_SECT_CLOSE:
 			if p.endCdataSectionHandler != nil {
+				p.beforeHandler()
 				p.endCdataSectionHandler(p.handlerArg)
+				p.afterHandler()
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
@@ -545,7 +565,7 @@ func doCdataSection(p *Parser, enc *encoding, data []byte, s, end int, haveMore 
 			return next, true, next, XML_ERROR_NONE
 		case XML_TOK_DATA_NEWLINE:
 			if p.characterDataHandler != nil {
-				p.characterDataHandler(p.handlerArg, []byte{0x0a})
+				p.reportCharacterData([]byte{0x0a})
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
@@ -556,7 +576,7 @@ func doCdataSection(p *Parser, enc *encoding, data []byte, s, end int, haveMore 
 					for {
 						from, to, res := enc.utf8Convert(data, pos, next, p.dataBuf, 0)
 						p.setEventEndPtr(enc, next)
-						p.characterDataHandler(p.handlerArg, p.dataBuf[:to])
+						p.reportCharacterData(p.dataBuf[:to])
 						pos = from
 						if res == XML_CONVERT_COMPLETED || res == XML_CONVERT_INPUT_INCOMPLETE {
 							break
@@ -564,7 +584,7 @@ func doCdataSection(p *Parser, enc *encoding, data []byte, s, end int, haveMore 
 						p.setEventPtr(enc, pos)
 					}
 				} else {
-					p.characterDataHandler(p.handlerArg, data[s:next])
+					p.reportCharacterData(data[s:next])
 				}
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)

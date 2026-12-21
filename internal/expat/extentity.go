@@ -121,6 +121,7 @@ func copyEntityTable(p *Parser, newTable *map[string]*entity, newPool *stringPoo
 			}
 			newE.textPtr = tem
 			newE.textLen = oldE.textLen
+			newE.scanPtr = 0
 		}
 		newE.isParam = oldE.isParam
 		newE.isInternal = oldE.isInternal
@@ -194,7 +195,9 @@ func dtdCopy(oldParser *Parser, newDtd *dtd, oldDtd *dtd) bool {
 				}
 			}
 			newE.defaultAtts = append(newE.defaultAtts, nd)
-			newE.defaultAttsMap[xkey(nd.id.name)] = true
+			if _, initialized := newE.defaultAttsMap[xkey(nd.id.name)]; !initialized {
+				newE.defaultAttsMap[xkey(nd.id.name)] = i
+			}
 		}
 	}
 
@@ -339,6 +342,10 @@ func externalEntityInitProcessor2(p *Parser, data []byte, start, end int) (int, 
 		}
 		p.eventPtr = start
 		return next, XML_ERROR_PARTIAL_CHAR
+	case XML_TOK_NONE:
+		// C sets *endPtr = start when the buffer is not final; with a final
+		// buffer *endPtr keeps its value, which is start here too.
+		return start, XML_ERROR_NONE
 	}
 	p.processor = externalEntityInitProcessor3
 	return externalEntityInitProcessor3(p, data, start, end)

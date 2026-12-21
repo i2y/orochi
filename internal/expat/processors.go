@@ -103,21 +103,49 @@ func (p *Parser) handleUnknownEncoding(encodingName xmlString) XMLError {
 		for i := range info.Map {
 			info.Map[i] = -1
 		}
-		if p.unknownEncodingHandler(p.unknownEncodingHandlerData, encodingName, info) != 0 {
-			enc := xmlInitUnknownEncoding(info.Map, info.Convert, info.Data, p.ns)
+		p.beforeHandler()
+		status := p.unknownEncodingHandler(p.unknownEncodingHandlerData, encodingName, info)
+		p.afterHandler()
+
+		p.unknownEncodingRelease = info.Release
+		p.unknownEncodingData = info.Data
+
+		if status != 0 {
+			// The application's convert callback runs as a handler.
+			var convert unknownConverter
+			if info.Convert != nil {
+				infoConvert := info.Convert
+				convert = func(_ any, b []byte, pos int) int {
+					p.beforeHandler()
+					result := infoConvert(p.unknownEncodingData, b, pos)
+					p.afterHandler()
+					return result
+				}
+			}
+			enc := xmlInitUnknownEncoding(info.Map, convert, p.unknownEncodingData, p.ns)
 			if enc != nil {
 				p.unknownEncodingMem = enc
-				p.unknownEncodingData = info.Data
-				p.unknownEncodingRelease = info.Release
 				p.encoding = enc
 				return XML_ERROR_NONE
 			}
 		}
-		if info.Release != nil {
-			info.Release(info.Data)
+		if p.unknownEncodingRelease != nil {
+			p.callUnknownEncodingRelease()
+		} else {
+			p.unknownEncodingData = nil
 		}
 	}
 	return XML_ERROR_UNKNOWN_ENCODING
+}
+
+// callUnknownEncodingRelease is callUnknownEncodingRelease: the
+// application-defined release callback runs as a handler.
+func (p *Parser) callUnknownEncodingRelease() {
+	p.beforeHandler()
+	p.unknownEncodingRelease(p.unknownEncodingData)
+	p.afterHandler()
+	p.unknownEncodingRelease = nil
+	p.unknownEncodingData = nil
 }
 
 func processXmlDecl(p *Parser, isGeneralTextEntity bool, data []byte, s, next int) XMLError {
@@ -163,7 +191,9 @@ func processXmlDecl(p *Parser, isGeneralTextEntity bool, data []byte, s, next in
 				return XML_ERROR_NO_MEMORY
 			}
 		}
+		p.beforeHandler()
 		p.xmlDeclHandler(p.handlerArg, storedVersion, storedEncName, standalone)
+		p.afterHandler()
 	} else if p.defaultHandler != nil {
 		p.reportDefault(enc, data, s, next)
 	}

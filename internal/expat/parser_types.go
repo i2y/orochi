@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmlparse.c (data types).
+// Go translation of CPython 3.15.3 Modules/expat/xmlparse.c (data types).
 // Memory ownership and reference counting are Go's; strings are UTF-8 byte
 // slices without C's terminating NUL. A nil xmlString is C's NULL. See COPYING.
 
@@ -138,6 +138,20 @@ type entity struct {
 	hasMore    bool
 	isParam    bool
 	isInternal bool
+
+	// expandedSize is the indirect accounting bytes charged when this entity
+	// is expanded: 1 per text character, plus each reference's "&name;" or
+	// "%name;" token length and its own expansion. Matches
+	// XML_ACCOUNT_ENTITY_EXPANSION, so it is not the replacement-text size.
+	// 0 means "not computed yet" (an empty entity is 0 too, told apart by
+	// textLen == 0).
+	expandedSize uint64
+	// beingAnalyzed is set while the entity is on the
+	// resolveEntityClosureExpandedSize depth-first search stack, for cycle
+	// detection.
+	beingAnalyzed bool
+	// scanPtr is the cursor into textPtr (0..textLen) of the size scan.
+	scanPtr int
 }
 
 type contentScaffold struct {
@@ -176,7 +190,7 @@ type elementType struct {
 	idAtt          *attributeID
 	nDefaultAtts   int
 	defaultAtts    []defaultAttribute
-	defaultAttsMap map[string]bool
+	defaultAttsMap map[string]int // attribute name -> index of its first declaration in defaultAtts (NAME_AND_DEFAULT_ATTRIBUTE)
 }
 
 type dtd struct {
@@ -381,6 +395,7 @@ type Parser struct {
 	attsSize                      int
 	nSpecifiedAtts                int
 	idAttIndex                    int
+	handlerCallDepth              int
 	atts                          []xmlAttribute
 	appAtts                       []xmlString
 	nsAtts                        []nsAtt

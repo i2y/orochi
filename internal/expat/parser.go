@@ -329,6 +329,7 @@ func (p *Parser) init(encodingName xmlString) {
 	p.tagStack = nil
 	p.inheritedBindings = nil
 	p.nSpecifiedAtts = 0
+	p.idAttIndex = -1
 	p.unknownEncodingMem = nil
 	p.unknownEncodingRelease = nil
 	p.unknownEncodingData = nil
@@ -396,6 +397,9 @@ func (p *Parser) callProcessor(data []byte, start, end int) (int, XMLError) {
 // GetBuffer is XML_GetBuffer. The returned slice must be filled before
 // ParseBuffer(len, isFinal) is called.
 func (p *Parser) GetBuffer(length int) []byte {
+	if p.isCalledFromInsideHandler() {
+		return nil
+	}
 	if length < 0 {
 		p.errorCode = XML_ERROR_NO_MEMORY
 		return nil
@@ -452,6 +456,9 @@ func (p *Parser) GetBuffer(length int) []byte {
 }
 
 func (p *Parser) Parse(s []byte, isFinal bool) XMLStatus {
+	if p.isCalledFromInsideHandler() {
+		return XML_STATUS_ERROR
+	}
 	if s == nil && len(s) != 0 {
 		p.errorCode = XML_ERROR_INVALID_ARGUMENT
 		return XML_STATUS_ERROR
@@ -482,6 +489,9 @@ func (p *Parser) Parse(s []byte, isFinal bool) XMLStatus {
 
 func (p *Parser) ParseBuffer(length int, isFinal bool) XMLStatus {
 	result := XML_STATUS_OK
+	if p.isCalledFromInsideHandler() {
+		return XML_STATUS_ERROR
+	}
 	if length < 0 {
 		p.errorCode = XML_ERROR_INVALID_ARGUMENT
 		return XML_STATUS_ERROR
@@ -505,6 +515,11 @@ func (p *Parser) ParseBuffer(length int, isFinal bool) XMLStatus {
 		fallthrough
 	default:
 		p.parsingStatus.parsing = XML_PARSING
+	}
+
+	if length > p.bufferLim-p.bufferEnd {
+		p.errorCode = XML_ERROR_INVALID_ARGUMENT
+		return XML_STATUS_ERROR
 	}
 
 	start := p.bufferPtr
@@ -535,7 +550,31 @@ func (p *Parser) ParseBuffer(length int, isFinal bool) XMLStatus {
 		updatePosition(p.encoding, p.buffer, p.positionPtr, p.bufferPtr, &p.position)
 	}
 	p.positionPtr = p.bufferPtr
+	p.advanceEventPtr()
 	return result
+}
+
+// isInsideEntity is isInsideEntity: an internal entity, an attribute value
+// entity or an entity value is open.
+func (p *Parser) isInsideEntity() bool {
+	return p.openInternalEntities != nil || p.openAttributeEntities != nil || p.openValueEntities != nil
+}
+
+// advanceEventPtr is advanceEventPtr: it advances or sets eventPtr if (a) it
+// is NULL or (b) it points into the parse buffer but behind bufferPtr.
+func (p *Parser) advanceEventPtr() {
+	if p.buffer == nil {
+		return
+	}
+	if p.isInsideEntity() {
+		return
+	}
+	if p.eventPtr < 0 || (p.eventPtr >= 0 && p.eventPtr < p.bufferPtr) {
+		p.eventPtr = p.bufferPtr
+		if p.eventEndPtr >= 0 && p.eventEndPtr < p.eventPtr {
+			p.eventEndPtr = p.bufferPtr
+		}
+	}
 }
 
 func (p *Parser) StopParser(resumable bool) XMLStatus {
@@ -568,6 +607,9 @@ func (p *Parser) StopParser(resumable bool) XMLStatus {
 
 func (p *Parser) ResumeParser() XMLStatus {
 	result := XML_STATUS_OK
+	if p.isCalledFromInsideHandler() {
+		return XML_STATUS_ERROR
+	}
 	if p.parsingStatus.parsing != XML_SUSPENDED {
 		p.errorCode = XML_ERROR_NOT_SUSPENDED
 		return XML_STATUS_ERROR
@@ -592,6 +634,7 @@ func (p *Parser) ResumeParser() XMLStatus {
 		updatePosition(p.encoding, p.buffer, p.positionPtr, p.bufferPtr, &p.position)
 	}
 	p.positionPtr = p.bufferPtr
+	p.advanceEventPtr()
 	return result
 }
 
@@ -628,41 +671,190 @@ func (p *Parser) GetCurrentColumnNumber() uint64 {
 	return p.position.columnNumber
 }
 
-func (p *Parser) SetBillionLaughsAttackProtectionMaximumAmplification(v float32) bool {
-	if p.parentParser != nil || v != v || v < 1.0 {
-		return false
+func (p *Parser) setBillionLaughsAttackProtectionMaximumAmplification(v float32) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	if p.parentParser != nil {
+		return XML_PROP_ERROR_PARSER_NOT_ROOT
+	}
+	if v != v || v < 1.0 {
+		return XML_PROP_ERROR_INVALID_VALUE
 	}
 	p.accounting.maximumAmplificationFactor = v
-	return true
+	return XML_PROP_ERROR_NONE
+}
+
+func (p *Parser) setBillionLaughsAttackProtectionActivationThreshold(v uint64) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	if p.parentParser != nil {
+		return XML_PROP_ERROR_PARSER_NOT_ROOT
+	}
+	p.accounting.activationThresholdBytes = v
+	return XML_PROP_ERROR_NONE
+}
+
+func (p *Parser) setAllocTrackerMaximumAmplification(v float32) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	if p.parentParser != nil {
+		return XML_PROP_ERROR_PARSER_NOT_ROOT
+	}
+	if v != v || v < 1.0 {
+		return XML_PROP_ERROR_INVALID_VALUE
+	}
+	p.allocTracker.maximumAmplificationFactor = v
+	return XML_PROP_ERROR_NONE
+}
+
+func (p *Parser) setAllocTrackerActivationThreshold(v uint64) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	if p.parentParser != nil {
+		return XML_PROP_ERROR_PARSER_NOT_ROOT
+	}
+	p.allocTracker.activationThresholdBytes = v
+	return XML_PROP_ERROR_NONE
+}
+
+func (p *Parser) setReparseDeferralEnabled(enabled bool) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	// C's XML_SetReparseDeferralEnabled accepts the change at any time,
+	// mid-parse included; only the argument validation can fail (a value
+	// other than XML_TRUE or XML_FALSE, which a Go bool cannot hold).
+	p.reparseDeferralEnabled = enabled
+	return XML_PROP_ERROR_NONE
+}
+
+func (p *Parser) SetBillionLaughsAttackProtectionMaximumAmplification(v float32) bool {
+	return p.setBillionLaughsAttackProtectionMaximumAmplification(v) == XML_PROP_ERROR_NONE
 }
 
 func (p *Parser) SetBillionLaughsAttackProtectionActivationThreshold(v uint64) bool {
-	if p.parentParser != nil {
-		return false
-	}
-	p.accounting.activationThresholdBytes = v
-	return true
+	return p.setBillionLaughsAttackProtectionActivationThreshold(v) == XML_PROP_ERROR_NONE
 }
 
 func (p *Parser) SetAllocTrackerMaximumAmplification(v float32) bool {
-	if p.parentParser != nil || v != v || v < 1.0 {
-		return false
-	}
-	p.allocTracker.maximumAmplificationFactor = v
-	return true
+	return p.setAllocTrackerMaximumAmplification(v) == XML_PROP_ERROR_NONE
 }
 
 func (p *Parser) SetAllocTrackerActivationThreshold(v uint64) bool {
-	if p.parentParser != nil {
-		return false
-	}
-	p.allocTracker.activationThresholdBytes = v
-	return true
+	return p.setAllocTrackerActivationThreshold(v) == XML_PROP_ERROR_NONE
 }
 
 func (p *Parser) SetReparseDeferralEnabled(enabled bool) bool {
-	// C's XML_SetReparseDeferralEnabled accepts the change at any time,
-	// mid-parse included; only the argument validation can fail.
-	p.reparseDeferralEnabled = enabled
-	return true
+	return p.setReparseDeferralEnabled(enabled) == XML_PROP_ERROR_NONE
+}
+
+// SetPropertyBool is XML_SetPropertyBool.
+func (p *Parser) SetPropertyBool(property XMLParserProperty, value bool) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	switch property {
+	case XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD,
+		XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION,
+		XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD,
+		XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION:
+		return XML_PROP_ERROR_INVALID_TYPE
+	case XML_PROP_REPARSE_DEFERRAL_ENABLED:
+		return p.setReparseDeferralEnabled(value)
+	}
+	return XML_PROP_ERROR_INVALID_KEY
+}
+
+// SetPropertyDouble is XML_SetPropertyDouble.
+func (p *Parser) SetPropertyDouble(property XMLParserProperty, value float64) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	switch property {
+	case XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION:
+		return p.setAllocTrackerMaximumAmplification(float32(value))
+	case XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION:
+		return p.setBillionLaughsAttackProtectionMaximumAmplification(float32(value))
+	case XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD,
+		XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD,
+		XML_PROP_REPARSE_DEFERRAL_ENABLED:
+		return XML_PROP_ERROR_INVALID_TYPE
+	}
+	return XML_PROP_ERROR_INVALID_KEY
+}
+
+// SetPropertyUInt64 is XML_SetPropertyUInt64.
+func (p *Parser) SetPropertyUInt64(property XMLParserProperty, value uint64) XMLPropError {
+	if p == nil {
+		return XML_PROP_ERROR_PARSER_NULL
+	}
+	switch property {
+	case XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD:
+		return p.setAllocTrackerActivationThreshold(value)
+	case XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD:
+		return p.setBillionLaughsAttackProtectionActivationThreshold(value)
+	case XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION,
+		XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION,
+		XML_PROP_REPARSE_DEFERRAL_ENABLED:
+		return XML_PROP_ERROR_INVALID_TYPE
+	}
+	return XML_PROP_ERROR_INVALID_KEY
+}
+
+// GetPropertyBool is XML_GetPropertyBool. orochi: the C out-pointer value
+// (whose NULL gives XML_PROP_ERROR_INVALID_VALUE) is the first result.
+func (p *Parser) GetPropertyBool(property XMLParserProperty) (bool, XMLPropError) {
+	if p == nil {
+		return false, XML_PROP_ERROR_PARSER_NULL
+	}
+	switch property {
+	case XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD,
+		XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION,
+		XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD,
+		XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION:
+		return false, XML_PROP_ERROR_INVALID_TYPE
+	case XML_PROP_REPARSE_DEFERRAL_ENABLED:
+		return p.reparseDeferralEnabled, XML_PROP_ERROR_NONE
+	}
+	return false, XML_PROP_ERROR_INVALID_KEY
+}
+
+// GetPropertyDouble is XML_GetPropertyDouble.
+func (p *Parser) GetPropertyDouble(property XMLParserProperty) (float64, XMLPropError) {
+	if p == nil {
+		return 0, XML_PROP_ERROR_PARSER_NULL
+	}
+	switch property {
+	case XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION:
+		return float64(p.accounting.maximumAmplificationFactor), XML_PROP_ERROR_NONE
+	case XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION:
+		return float64(p.allocTracker.maximumAmplificationFactor), XML_PROP_ERROR_NONE
+	case XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD,
+		XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD,
+		XML_PROP_REPARSE_DEFERRAL_ENABLED:
+		return 0, XML_PROP_ERROR_INVALID_TYPE
+	}
+	return 0, XML_PROP_ERROR_INVALID_KEY
+}
+
+// GetPropertyUInt64 is XML_GetPropertyUInt64.
+func (p *Parser) GetPropertyUInt64(property XMLParserProperty) (uint64, XMLPropError) {
+	if p == nil {
+		return 0, XML_PROP_ERROR_PARSER_NULL
+	}
+	switch property {
+	case XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD:
+		return p.accounting.activationThresholdBytes, XML_PROP_ERROR_NONE
+	case XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD:
+		return p.allocTracker.activationThresholdBytes, XML_PROP_ERROR_NONE
+	case XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION,
+		XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION,
+		XML_PROP_REPARSE_DEFERRAL_ENABLED:
+		return 0, XML_PROP_ERROR_INVALID_TYPE
+	}
+	return 0, XML_PROP_ERROR_INVALID_KEY
 }

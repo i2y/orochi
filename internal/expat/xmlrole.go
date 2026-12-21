@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmlrole.c and xmlrole.h.
+// Go translation of CPython 3.15.3 Modules/expat/xmlrole.c and xmlrole.h.
 // Input pointers are offsets in data. See COPYING.
 
 // The notice of Modules/expat/xmlrole.c:

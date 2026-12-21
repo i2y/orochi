@@ -754,10 +754,10 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 3.4 Expat 2.8.1 (internal/expat, used by internal/vm/pyexpatmodule.go)
+### 3.4 Expat 2.11.0 (internal/expat, used by internal/vm/pyexpatmodule.go)
 
-Go translation of xmlparse.c, xmltok*.c and xmlrole.c, as vendored by CPython 3.14.6 (Modules/expat).
-SPDX: MIT. Source: internal/expat/COPYING, identical to Modules/expat/COPYING of CPython 3.14.6.
+Go translation of xmlparse.c, xmltok*.c and xmlrole.c, as vendored by CPython 3.15.3 (Modules/expat).
+SPDX: MIT. Source: internal/expat/COPYING, identical to Modules/expat/COPYING of CPython 3.15.3.
 
 ```text
 Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper

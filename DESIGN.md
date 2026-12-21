@@ -74,7 +74,7 @@ that programs can observe is translated from the C code of CPython 3.14.6
   `pyerr.WarnExplicitFunc`.
 - The C libraries CPython vendors translate the same way, one Go package per library, with
   the library's license file: zlib is `internal/zlib` under `internal/vm/zlibmodule.go`, and
-  expat 2.8.1 (`Modules/expat`: xmlparse.c, xmltok*.c, xmlrole.c) is `internal/expat` under
+  expat 2.11.0 (`Modules/expat`: xmlparse.c, xmltok*.c, xmlrole.c) is `internal/expat` under
   `internal/vm/pyexpatmodule.go` (`pyexpat`). The tokenizer's byte-type tables, the prolog
   role machine, the error codes, messages and positions and the amplification protection are
   bit-for-bit expat's; the open-addressed hash tables of named entities become Go maps, and

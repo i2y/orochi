@@ -183,7 +183,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 
 		case XML_ROLE_DOCTYPE_INTERNAL_SUBSET:
 			if p.startDoctypeDeclHandler != nil {
+				p.beforeHandler()
 				p.startDoctypeDeclHandler(p.handlerArg, p.doctypeName, p.doctypeSysid, p.doctypePubid, 1)
+				p.afterHandler()
 				p.doctypeName = nil
 				p.tempPool.discard()
 				handleDefault = false
@@ -244,8 +246,10 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				// Must not close doctype from within expanded parameter entities
 				return next, XML_ERROR_INVALID_TOKEN
 			}
-			if p.doctypeName != nil {
+			if p.doctypeName != nil && p.startDoctypeDeclHandler != nil {
+				p.beforeHandler()
 				p.startDoctypeDeclHandler(p.handlerArg, p.doctypeName, p.doctypeSysid, p.doctypePubid, 0)
+				p.afterHandler()
 				p.tempPool.discard()
 				handleDefault = false
 			}
@@ -262,11 +266,11 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 						ent.base = p.curBase
 					}
 					dtd.paramEntityRead = false
-					if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+					if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 						return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
 					}
 					if dtd.paramEntityRead {
-						if !dtd.standalone && p.notStandaloneHandler != nil && p.notStandaloneHandler(p.handlerArg) == 0 {
+						if !dtd.standalone && p.notStandaloneHandler != nil && p.callNotStandaloneHandler() == 0 {
 							return next, XML_ERROR_NOT_STANDALONE
 						}
 					} else if p.doctypeSysid == nil {
@@ -277,7 +281,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.useForeignDTD = false
 			}
 			if p.endDoctypeDeclHandler != nil {
+				p.beforeHandler()
 				p.endDoctypeDeclHandler(p.handlerArg)
+				p.afterHandler()
 				handleDefault = false
 			}
 
@@ -294,11 +300,11 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					}
 					ent.base = p.curBase
 					dtd.paramEntityRead = false
-					if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+					if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 						return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
 					}
 					if dtd.paramEntityRead {
-						if !dtd.standalone && p.notStandaloneHandler != nil && p.notStandaloneHandler(p.handlerArg) == 0 {
+						if !dtd.standalone && p.notStandaloneHandler != nil && p.callNotStandaloneHandler() == 0 {
 							return next, XML_ERROR_NOT_STANDALONE
 						}
 					} else {
@@ -401,7 +407,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					if role == XML_ROLE_REQUIRED_ATTRIBUTE_VALUE {
 						isreq = 1
 					}
+					p.beforeHandler()
 					p.attlistDeclHandler(p.handlerArg, p.declElementType.name, p.declAttributeID.name, p.declAttributeType, nil, isreq)
+					p.afterHandler()
 					handleDefault = false
 				}
 			}
@@ -430,7 +438,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					if role == XML_ROLE_FIXED_ATTRIBUTE_VALUE {
 						isreq = 1
 					}
+					p.beforeHandler()
 					p.attlistDeclHandler(p.handlerArg, p.declElementType.name, p.declAttributeID.name, p.declAttributeType, attVal, isreq)
+					p.afterHandler()
 					p.tempPool.discard()
 					handleDefault = false
 				}
@@ -440,9 +450,14 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 			if dtd.keepProcessing {
 				// This will store the given replacement text in declEntity.textPtr.
 				result := p.callStoreEntityValue(enc, data, s+enc.minBytesPerChar, next-enc.minBytesPerChar, XML_ACCOUNT_NONE)
+				if result != XML_ERROR_NONE {
+					dtd.entityValuePool.discard()
+					return next, result
+				}
 				if p.declEntity != nil {
 					p.declEntity.textPtr = dtd.entityValuePool.start()
 					p.declEntity.textLen = dtd.entityValuePool.length()
+					p.declEntity.scanPtr = 0
 					dtd.entityValuePool.finish()
 					if p.entityDeclHandler != nil {
 						setEventEnd(s)
@@ -450,14 +465,13 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 						if p.declEntity.isParam {
 							isp = 1
 						}
+						p.beforeHandler()
 						p.entityDeclHandler(p.handlerArg, p.declEntity.name, isp, p.declEntity.textPtr, p.curBase, nil, nil, nil)
+						p.afterHandler()
 						handleDefault = false
 					}
 				} else {
 					dtd.entityValuePool.discard()
-				}
-				if result != XML_ERROR_NONE {
-					return next, result
 				}
 			}
 
@@ -479,7 +493,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 			if !dtd.standalone &&
 				p.paramEntityParsing == XML_PARAM_ENTITY_PARSING_NEVER &&
 				p.notStandaloneHandler != nil &&
-				p.notStandaloneHandler(p.handlerArg) == 0 {
+				p.callNotStandaloneHandler() == 0 {
 				return next, XML_ERROR_NOT_STANDALONE
 			}
 			if p.declEntity == nil {
@@ -513,7 +527,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				if p.declEntity.isParam {
 					isp = 1
 				}
+				p.beforeHandler()
 				p.entityDeclHandler(p.handlerArg, p.declEntity.name, isp, nil, p.declEntity.base, p.declEntity.systemID, p.declEntity.publicID, nil)
+				p.afterHandler()
 				handleDefault = false
 			}
 
@@ -526,11 +542,15 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				dtd.pool.finish()
 				if p.unparsedEntityDeclHandler != nil {
 					setEventEnd(s)
+					p.beforeHandler()
 					p.unparsedEntityDeclHandler(p.handlerArg, p.declEntity.name, p.declEntity.base, p.declEntity.systemID, p.declEntity.publicID, p.declEntity.notation)
+					p.afterHandler()
 					handleDefault = false
 				} else if p.entityDeclHandler != nil {
 					setEventEnd(s)
+					p.beforeHandler()
 					p.entityDeclHandler(p.handlerArg, p.declEntity.name, 0, nil, p.declEntity.base, p.declEntity.systemID, p.declEntity.publicID, p.declEntity.notation)
+					p.afterHandler()
 					handleDefault = false
 				}
 			}
@@ -610,7 +630,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					return next, XML_ERROR_NO_MEMORY
 				}
 				setEventEnd(s)
+				p.beforeHandler()
 				p.notationDeclHandler(p.handlerArg, p.declNotationName, p.curBase, systemID, p.declNotationPublicID)
+				p.afterHandler()
 				handleDefault = false
 			}
 			p.tempPool.discard()
@@ -618,7 +640,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 		case XML_ROLE_NOTATION_NO_SYSTEM_ID:
 			if p.declNotationPublicID != nil && p.notationDeclHandler != nil {
 				setEventEnd(s)
+				p.beforeHandler()
 				p.notationDeclHandler(p.handlerArg, p.declNotationName, p.curBase, nil, p.declNotationPublicID)
+				p.afterHandler()
 				handleDefault = false
 			}
 			p.tempPool.discard()
@@ -729,7 +753,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					dtd.keepProcessing = dtd.standalone
 					// cannot report skipped entities in declarations
 					if role == XML_ROLE_PARAM_ENTITY_REF && p.skippedEntityHandler != nil {
+						p.beforeHandler()
 						p.skippedEntityHandler(p.handlerArg, name, 1)
+						p.afterHandler()
 						handleDefault = false
 					}
 					break
@@ -749,7 +775,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					dtd.paramEntityRead = false
 					ent.open = true
 					entityTrackingOnOpen(p, ent)
-					if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+					if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 						entityTrackingOnClose(p, ent)
 						ent.open = false
 						return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
@@ -766,7 +792,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					break
 				}
 			}
-			if !dtd.standalone && p.notStandaloneHandler != nil && p.notStandaloneHandler(p.handlerArg) == 0 {
+			if !dtd.standalone && p.notStandaloneHandler != nil && p.callNotStandaloneHandler() == 0 {
 				return next, XML_ERROR_NOT_STANDALONE
 			}
 
@@ -795,7 +821,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 						content.Type = XML_CTYPE_EMPTY
 					}
 					setEventEnd(s)
+					p.beforeHandler()
 					p.elementDeclHandler(p.handlerArg, p.declElementType.name, content)
+					p.afterHandler()
 					handleDefault = false
 				}
 				dtd.in_eldecl = false
@@ -866,7 +894,9 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 							return next, XML_ERROR_NO_MEMORY
 						}
 						setEventEnd(s)
+						p.beforeHandler()
 						p.elementDeclHandler(p.handlerArg, p.declElementType.name, model)
+						p.afterHandler()
 					}
 					dtd.in_eldecl = false
 					dtd.contentStringLen = 0

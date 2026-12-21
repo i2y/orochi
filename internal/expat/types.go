@@ -1,5 +1,5 @@
-// Go translation of CPython 3.14.6 Modules/expat/expat.h, xmltok.h and
-// xmltok_impl.h (the public constants and small data types of expat 2.8.1).
+// Go translation of CPython 3.15.3 Modules/expat/expat.h, xmltok.h and
+// xmltok_impl.h (the public constants and small data types of expat 2.11.0).
 // See COPYING.
 
 // The notice of Modules/expat/expat.h:
@@ -250,13 +250,39 @@ const (
 
 const (
 	XML_MAJOR_VERSION = 2
-	XML_MINOR_VERSION = 8
-	XML_MICRO_VERSION = 1
+	XML_MINOR_VERSION = 11
+	XML_MICRO_VERSION = 0
 )
 
-// Expat version numbers of the vendored expat 2.8.1.
+// Expat version numbers of the vendored expat 2.11.0.
 const (
 	XMLMajorVersion = 2
-	XMLMinorVersion = 8
-	XMLMicroVersion = 1
+	XMLMinorVersion = 11
+	XMLMicroVersion = 0
+)
+
+// XMLPropError is enum XML_Prop_Error: the result of the XML_Get/SetProperty*
+// functions (added in expat 2.9.0).
+type XMLPropError int
+
+const (
+	XML_PROP_ERROR_NONE XMLPropError = 0 // i.e. success
+
+	XML_PROP_ERROR_INVALID_KEY   XMLPropError = 1 // i.e. the property is not known at all
+	XML_PROP_ERROR_INVALID_TYPE  XMLPropError = 2 // i.e. the property is known but expects a different type
+	XML_PROP_ERROR_INVALID_VALUE XMLPropError = 3 // i.e. the value is invalid (with a setter function)
+
+	XML_PROP_ERROR_PARSER_NULL     XMLPropError = 4 // i.e. the parser argument is nil
+	XML_PROP_ERROR_PARSER_NOT_ROOT XMLPropError = 5 // i.e. the parser is a subparser, not a root parser
+)
+
+// XMLParserProperty is enum XML_Parser_Property (added in expat 2.9.0).
+type XMLParserProperty int
+
+const (
+	XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD   XMLParserProperty = 1 // of type uint64
+	XML_PROP_ALLOC_TRACKER_MAXIMUM_AMPLIFICATION  XMLParserProperty = 2 // of type double
+	XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD  XMLParserProperty = 3 // of type uint64
+	XML_PROP_BILLION_LAUGHS_MAXIMUM_AMPLIFICATION XMLParserProperty = 4 // of type double
+	XML_PROP_REPARSE_DEFERRAL_ENABLED             XMLParserProperty = 5 // of type bool
 )

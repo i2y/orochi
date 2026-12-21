@@ -209,7 +209,9 @@ func (p *Parser) addBinding(prefix *prefixT, attID *attributeID, uri xmlString, 
 		if prefix.binding != nil {
 			reportURI = uri
 		}
+		p.beforeHandler()
 		p.startNamespaceDeclHandler(p.handlerArg, prefix.name, reportURI)
+		p.afterHandler()
 	}
 	return XML_ERROR_NONE
 }
@@ -380,7 +382,7 @@ func (p *Parser) appendAttributeValue(enc *encoding, isCdata bool, data []byte, 
 }
 
 func newElementType(name xmlString) *elementType {
-	return &elementType{name: name, defaultAttsMap: make(map[string]bool)}
+	return &elementType{name: name, defaultAttsMap: make(map[string]int)}
 }
 
 func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *tagName, bindingsPtr **binding, account xmlAccount) XMLError {
@@ -433,11 +435,8 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 		if !curr.normalized {
 			isCdata := true
 			if attID.maybeTokenized {
-				for j := 0; j < nDefaultAtts; j++ {
-					if attID == elementType.defaultAtts[j].id {
-						isCdata = elementType.defaultAtts[j].isCdata
-						break
-					}
+				if attIndex, found := elementType.defaultAttsMap[xkey(attID.name)]; found {
+					isCdata = elementType.defaultAtts[attIndex].isCdata
 				}
 			}
 			p.tempPool.discard()

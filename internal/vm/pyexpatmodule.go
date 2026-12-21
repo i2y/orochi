@@ -3,7 +3,7 @@
 // ErrorString, the xmlparser type with its methods, handler attributes and
 // attribute getters, pyexpat.errors, pyexpat.model, the constants,
 // EXPAT_VERSION and version_info, expat_CAPI and xml.parsers.expat.ExpatError),
-// over internal/expat, a Go translation of the expat 2.8.1 that CPython
+// over internal/expat, a Go translation of the expat 2.11.0 that CPython
 // vendors.
 //
 // orochi: how this differs from CPython:
@@ -2196,7 +2196,7 @@ func pyexpatAddModelModule(ts *ThreadState, mod Value) int {
 }
 
 // pyexpatAddFeatures is add_features: the XML_Feature list of expat
-// 2.8.1 built with CPython's configuration.
+// 2.11.0 built with CPython's configuration.
 func pyexpatAddFeatures(ts *ThreadState, mod Value) int {
 	list := PyList_New(0)
 	for _, f := range []struct {

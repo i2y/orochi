@@ -250,6 +250,9 @@ func (p *Parser) SetEncoding(encodingName xmlString) XMLStatus {
 // Offsets are meaningless unless XML_CONTEXT_BYTES retention applies; with the
 // Go translation the whole unfed buffer tail is retained as in C.
 func (p *Parser) GetInputContext() (buf []byte, offset, size int) {
+	if !p.isCalledFromInsideHandler() {
+		return nil, 0, 0
+	}
 	if p.eventPtr >= 0 && p.buffer != nil {
 		return p.buffer, p.eventPtr, p.bufferEnd
 	}
@@ -262,9 +265,12 @@ func (p *Parser) GetIdAttributeIndex() int        { return p.idAttIndex }
 // DefaultCurrent is XML_DefaultCurrent: it invokes the default handler for
 // the inner text of the current open entity.
 func (p *Parser) DefaultCurrent() {
+	if !p.isCalledFromInsideHandler() {
+		return
+	}
 	if p.defaultHandler != nil && p.openInternalEntities != nil {
 		o := p.openInternalEntities
-		p.defaultHandler(p.handlerArg, o.entity.textPtr[o.entity.processed:o.entity.textLen])
+		p.callDefaultHandler(o.entity.textPtr[o.entity.processed:o.entity.textLen])
 	}
 }
 

@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmltok.c (the encoding
+// Go translation of CPython 3.15.3 Modules/expat/xmltok.c (the encoding
 // conversion and unknown-encoding functions). See COPYING.
 
 // The notice of Modules/expat/xmltok.c:
@@ -227,13 +227,17 @@ func (e *encoding) utf8Convert(src []byte, from, fromLim int, dst []byte, to int
 			n := int(u8[0])
 			var seq []byte
 			if n == 0 {
+				readLen := int(e.types[src[from]]) - (int(BT_LEAD2) - 2)
+				if readLen > fromLim-from {
+					return from, to, XML_CONVERT_INPUT_INCOMPLETE
+				}
 				c := e.unknownConvert(e.unknownUserData, src, from)
 				n = xmlUTF8Encode(c, buf[:])
 				if n > len(dst)-to {
 					return from, to, XML_CONVERT_OUTPUT_EXHAUSTED
 				}
 				seq = buf[:n]
-				from += int(e.types[src[from]]) - (int(BT_LEAD2) - 2)
+				from += readLen
 			} else {
 				if n > len(dst)-to {
 					return from, to, XML_CONVERT_OUTPUT_EXHAUSTED

@@ -529,3 +529,455 @@ func TestPredefinedEntityAccountingNotChecked(t *testing.T) {
 		t.Errorf("got=%q byte=%d want [\"more \" \"&\"] byte 13", got, p.GetCurrentByteIndex())
 	}
 }
+
+// ---- Behavior of expat 2.11.0 (bundled by CPython 3.15.3) ----
+
+func TestVersion2_11_0(t *testing.T) {
+	if XML_MAJOR_VERSION != 2 || XML_MINOR_VERSION != 11 || XML_MICRO_VERSION != 0 {
+		t.Errorf("XML_*_VERSION = %d.%d.%d, want 2.11.0", XML_MAJOR_VERSION, XML_MINOR_VERSION, XML_MICRO_VERSION)
+	}
+	if XMLMajorVersion != 2 || XMLMinorVersion != 11 || XMLMicroVersion != 0 {
+		t.Errorf("XML*Version = %d.%d.%d, want 2.11.0", XMLMajorVersion, XMLMinorVersion, XMLMicroVersion)
+	}
+	if got := XMLExpatVersion(); got != "expat_2.11.0" {
+		t.Errorf("XMLExpatVersion() = %q, want expat_2.11.0", got)
+	}
+}
+
+// parseNameDoc parses `<NAME/>` and returns the error code.
+func parseNameDoc(doc []byte) XMLError {
+	p := ParserCreate(nil)
+	if p.Parse(doc, true) == XML_STATUS_OK {
+		return XML_ERROR_NONE
+	}
+	return p.GetErrorCode()
+}
+
+func isNameStartChar5e(c rune) bool {
+	switch {
+	case c == ':' || c == '_' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z',
+		0xC0 <= c && c <= 0xD6, 0xD8 <= c && c <= 0xF6, 0xF8 <= c && c <= 0x2FF,
+		0x370 <= c && c <= 0x37D, 0x37F <= c && c <= 0x1FFF, 0x200C <= c && c <= 0x200D,
+		0x2070 <= c && c <= 0x218F, 0x2C00 <= c && c <= 0x2FEF, 0x3001 <= c && c <= 0xD7FF,
+		0xF900 <= c && c <= 0xFDCF, 0xFDF0 <= c && c <= 0xFFFD, 0x10000 <= c && c <= 0xEFFFF:
+		return true
+	}
+	return false
+}
+
+func isNameChar5e(c rune) bool {
+	return isNameStartChar5e(c) || c == '-' || c == '.' || '0' <= c && c <= '9' ||
+		c == 0xB7 || 0x300 <= c && c <= 0x36F || 0x203F <= c && c <= 0x2040
+}
+
+// The name tables follow the XML 1.0 Fifth Edition NameStartChar and
+// NameChar productions (expat 2.11.0), for every code point of the Basic
+// Multilingual Plane in UTF-8 and, for the two-byte range, in UTF-16.
+func TestNameCharsXML10Fifth(t *testing.T) {
+	for c := rune(0x80); c <= 0xFFFF; c++ {
+		if 0xD800 <= c && c <= 0xDFFF {
+			continue
+		}
+		s := string(c)
+		gotStart := parseNameDoc([]byte("<"+s+"/>")) == XML_ERROR_NONE
+		if gotStart != isNameStartChar5e(c) {
+			t.Fatalf("U+%04X as a name start char: accepted=%v want %v", c, gotStart, isNameStartChar5e(c))
+		}
+		gotName := parseNameDoc([]byte("<a"+s+"/>")) == XML_ERROR_NONE
+		if gotName != isNameChar5e(c) {
+			t.Fatalf("U+%04X as a name char: accepted=%v want %v", c, gotName, isNameChar5e(c))
+		}
+	}
+}
+
+func utf16Doc(s string, bigEndian bool) []byte {
+	var b []byte
+	if bigEndian {
+		b = []byte{0xfe, 0xff}
+	} else {
+		b = []byte{0xff, 0xfe}
+	}
+	for _, u := range utf16Units(s) {
+		if bigEndian {
+			b = append(b, byte(u>>8), byte(u))
+		} else {
+			b = append(b, byte(u), byte(u>>8))
+		}
+	}
+	return b
+}
+
+func utf16Units(s string) []uint16 {
+	var out []uint16
+	for _, r := range s {
+		if r >= 0x10000 {
+			r -= 0x10000
+			out = append(out, uint16(0xD800+(r>>10)), uint16(0xDC00+(r&0x3FF)))
+		} else {
+			out = append(out, uint16(r))
+		}
+	}
+	return out
+}
+
+// Names with characters beyond the Basic Multilingual Plane (U+10000 to
+// U+EFFFF) are valid in UTF-8 and in UTF-16, where they are surrogate pairs.
+func TestNameCharsSupplementaryPlanes(t *testing.T) {
+	cases := []struct {
+		c     rune
+		start bool
+	}{
+		{0x10000, true}, {0x1F600, true}, {0xEFFFF, true}, {0xF0000, false}, {0x10FFFF, false},
+	}
+	for _, c := range cases {
+		s := string(c.c)
+		for _, doc := range []string{"<" + s + "/>", "<a" + s + "/>", `<a ` + s + `="1"/>`, `<a ` + s + `x="1"></a>`} {
+			want := XML_ERROR_NONE
+			if !c.start {
+				want = XML_ERROR_INVALID_TOKEN
+			}
+			if strings.HasSuffix(doc, "></a>") {
+				// the end tag does not repeat the name: only the attribute
+				// name is under test
+				want = XML_ERROR_NONE
+				if !c.start {
+					want = XML_ERROR_INVALID_TOKEN
+				}
+			}
+			if got := parseNameDoc([]byte(doc)); got != want {
+				t.Errorf("UTF-8 %+q: error %d, want %d", doc, got, want)
+			}
+			for _, be := range []bool{false, true} {
+				if got := parseNameDoc(utf16Doc(doc, be)); got != want {
+					t.Errorf("UTF-16 (big endian %v) %+q: error %d, want %d", be, doc, got, want)
+				}
+			}
+		}
+	}
+}
+
+// A four-byte UTF-16 character whose second unit is not a low surrogate is
+// invalid, in names and in character data.
+func TestUTF16SurrogateNotFollowedByLowSurrogate(t *testing.T) {
+	for _, be := range []bool{false, true} {
+		unit := func(u uint16) []byte {
+			if be {
+				return []byte{byte(u >> 8), byte(u)}
+			}
+			return []byte{byte(u), byte(u >> 8)}
+		}
+		docs := map[string][][]byte{
+			"in a name": {utf16Doc("<a", be)[2:], unit(0xD800), unit('x'), utf16Doc("/>", be)[2:]},
+			"in data":   {utf16Doc("<a>", be)[2:], unit(0xD800), unit('x'), utf16Doc("</a>", be)[2:]},
+		}
+		for what, parts := range docs {
+			doc := utf16Doc("", be)
+			for _, part := range parts {
+				doc = append(doc, part...)
+			}
+			if got := parseNameDoc(doc); got != XML_ERROR_INVALID_TOKEN {
+				t.Errorf("UTF-16 (big endian %v) lone high surrogate %s: error %d, want %d", be, what, got, XML_ERROR_INVALID_TOKEN)
+			}
+		}
+	}
+}
+
+// The Latin-1 characters U+00AA, U+00B5 and U+00BA are not name characters
+// in XML 1.0 Fifth Edition (they are outside NameStartChar and NameChar).
+func TestLatin1NotNameChars(t *testing.T) {
+	for _, b := range []byte{0xAA, 0xB5, 0xBA} {
+		decl := "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>"
+		for _, doc := range []string{decl + "<" + string([]byte{b}) + "/>", decl + "<a" + string([]byte{b}) + "/>"} {
+			if got := parseNameDoc([]byte(doc)); got != XML_ERROR_INVALID_TOKEN {
+				t.Errorf("%+q: error %d, want %d", doc, got, XML_ERROR_INVALID_TOKEN)
+			}
+		}
+	}
+	// U+00B7 is still a NameChar; U+00C0 a NameStartChar.
+	decl := "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>"
+	for _, doc := range []string{decl + "<a\xb7/>", decl + "<\xc0/>"} {
+		if got := parseNameDoc([]byte(doc)); got != XML_ERROR_NONE {
+			t.Errorf("%+q: error %d, want none", doc, got)
+		}
+	}
+}
+
+// The version pseudo-attribute must match "1." followed by digits.
+func TestXMLDeclVersionNum(t *testing.T) {
+	cases := []struct {
+		version string
+		ok      bool
+	}{
+		{"1.0", true}, {"1.1", true}, {"1.10", true}, {"1.0123456789", true},
+		{"", false}, {"1", false}, {"1.", false}, {"1.x", false}, {"1.0x", false},
+		{"2.0", false}, {"0.9", false}, {"10.0", false}, {" 1.0", false}, {"1.0 ", false},
+		{"1,0", false},
+	}
+	for _, c := range cases {
+		doc := "<?xml version='" + c.version + "'?><a/>"
+		docs := map[string][]byte{
+			"UTF-8":    []byte(doc),
+			"UTF-16LE": utf16Doc(doc, false),
+			"UTF-16BE": utf16Doc(doc, true),
+		}
+		for enc, data := range docs {
+			got := parseNameDoc(data)
+			if c.ok && got != XML_ERROR_NONE {
+				t.Errorf("%s version=%q: error %d, want none", enc, c.version, got)
+			}
+			if !c.ok && got != XML_ERROR_XML_DECL {
+				t.Errorf("%s version=%q: error %d, want %d", enc, c.version, got, XML_ERROR_XML_DECL)
+			}
+		}
+	}
+	// The error is reported at the start of the value.
+	p := ParserCreate(nil)
+	if p.Parse([]byte("<?xml version='2.0'?><a/>"), true) != XML_STATUS_ERROR {
+		t.Fatal("version 2.0 accepted")
+	}
+	if line, col := p.GetCurrentLineNumber(), p.GetCurrentColumnNumber(); line != 1 || col != 15 {
+		t.Errorf("position %d:%d, want 1:15", line, col)
+	}
+}
+
+// A text declaration is checked the same way.
+func TestTextDeclVersionNum(t *testing.T) {
+	for _, c := range []struct {
+		decl string
+		ok   bool
+	}{
+		{"<?xml version='1.0' encoding='UTF-8'?>", true},
+		{"<?xml version='1.1' encoding='UTF-8'?>", true},
+		{"<?xml version='2.0' encoding='UTF-8'?>", false},
+		{"<?xml version='' encoding='UTF-8'?>", false},
+	} {
+		doc := `<!DOCTYPE d [<!ENTITY ext SYSTEM "foo.xml">]><d>&ext;</d>`
+		p := ParserCreate(nil)
+		var subErr XMLError
+		p.SetExternalEntityRefHandler(func(parser *Parser, context, base, systemID, publicID xmlString) int {
+			sub := parser.ExternalEntityParserCreate(context, nil)
+			if sub.Parse([]byte(c.decl+"<s/>"), true) != XML_STATUS_OK {
+				subErr = sub.GetErrorCode()
+				return 0
+			}
+			return 1
+		})
+		st := p.Parse([]byte(doc), true)
+		if c.ok && (st != XML_STATUS_OK || subErr != XML_ERROR_NONE) {
+			t.Errorf("%q: status %v, sub error %d, want success", c.decl, st, subErr)
+		}
+		if !c.ok && subErr != XML_ERROR_TEXT_DECL {
+			t.Errorf("%q: sub error %d, want %d", c.decl, subErr, XML_ERROR_TEXT_DECL)
+		}
+	}
+}
+
+// An unknown encoding's multi-byte character cut off by the end of the
+// input is reported as incomplete, without calling the converter.
+func TestUnknownEncodingConvertIncompleteInput(t *testing.T) {
+	calls := 0
+	var table [256]int
+	for i := range table {
+		table[i] = i
+	}
+	table[0xA1] = -2 // lead byte of a two-byte character
+	enc := xmlInitUnknownEncoding(table, func(userData any, p []byte, pos int) int {
+		calls++
+		return 0x4e00
+	}, nil, false)
+	dst := make([]byte, 16)
+	from, to, res := enc.utf8Convert([]byte{'a', 0xA1}, 0, 2, dst, 0)
+	if res != XML_CONVERT_INPUT_INCOMPLETE || from != 1 || to != 1 || calls != 0 || dst[0] != 'a' {
+		t.Errorf("from=%d to=%d res=%d calls=%d, want 1, 1, %d, 0", from, to, res, calls, XML_CONVERT_INPUT_INCOMPLETE)
+	}
+	from, to, res = enc.utf8Convert([]byte{0xA1, 0x41}, 0, 2, dst, 0)
+	if res != XML_CONVERT_COMPLETED || from != 2 || to != 3 || calls != 1 {
+		t.Errorf("complete character: from=%d to=%d res=%d calls=%d", from, to, res, calls)
+	}
+}
+
+// The expanded size of an entity is checked when the entity is opened: a
+// document that amplifies is rejected before any of its text is delivered.
+func TestEntityAmplificationRejectedAtOpen(t *testing.T) {
+	doc := `<!DOCTYPE d [
+<!ENTITY a "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
+<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">
+<!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">
+<!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">
+]><d>&d;</d>`
+	p := ParserCreate(nil)
+	p.SetBillionLaughsAttackProtectionActivationThreshold(1)
+	var chars int
+	p.SetCharacterDataHandler(func(userData any, data []byte) { chars += len(data) })
+	if p.Parse([]byte(doc), true) != XML_STATUS_ERROR || p.GetErrorCode() != XML_ERROR_AMPLIFICATION_LIMIT_BREACH {
+		t.Fatalf("error %d, want amplification limit breach", p.GetErrorCode())
+	}
+	if chars != 0 {
+		t.Errorf("%d bytes of character data delivered before the rejection", chars)
+	}
+	want := int64(strings.Index(doc, "&d;"))
+	if got := p.GetCurrentByteIndex(); got != want {
+		t.Errorf("error byte index %d, want %d (the reference to d)", got, want)
+	}
+}
+
+// The check also covers the parameter entities and entity values.
+func TestParameterEntityAmplificationRejectedAtOpen(t *testing.T) {
+	dtd := `<!ENTITY % a "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">
+<!ENTITY % b "%a;%a;%a;%a;%a;%a;%a;%a;%a;%a;">
+<!ENTITY % c "%b;%b;%b;%b;%b;%b;%b;%b;%b;%b;">
+%c;
+`
+	p := ParserCreate(nil)
+	p.SetBillionLaughsAttackProtectionActivationThreshold(1)
+	p.SetBillionLaughsAttackProtectionMaximumAmplification(2)
+	st, subErr := parseWithDTD(p, dtd)
+	if st != XML_STATUS_ERROR || subErr != XML_ERROR_AMPLIFICATION_LIMIT_BREACH {
+		t.Fatalf("status %v, sub error %d, want amplification limit breach", st, subErr)
+	}
+}
+
+// A cycle that is declared but never expanded is accepted; expanding it is
+// a recursive entity reference.
+func TestEntityCycleOnlyRejectedWhenExpanded(t *testing.T) {
+	decl := `<!DOCTYPE d [<!ENTITY r1 "&r2;"><!ENTITY r2 "&r1;">]>`
+	p := ParserCreate(nil)
+	if p.Parse([]byte(decl+"<d/>"), true) != XML_STATUS_OK {
+		t.Errorf("unreferenced cycle: error %d", p.GetErrorCode())
+	}
+	p = ParserCreate(nil)
+	if p.Parse([]byte(decl+"<d>&r1;</d>"), true) != XML_STATUS_ERROR || p.GetErrorCode() != XML_ERROR_RECURSIVE_ENTITY_REF {
+		t.Errorf("expanded cycle: error %d, want %d", p.GetErrorCode(), XML_ERROR_RECURSIVE_ENTITY_REF)
+	}
+}
+
+// An error in an entity value is reported without declaring the entity.
+func TestEntityValueErrorNotDeclared(t *testing.T) {
+	p := ParserCreate(nil)
+	declared := 0
+	p.SetEntityDeclHandler(func(userData any, name xmlString, isParam int, value []byte, base, systemID, publicID, notation xmlString) {
+		declared++
+	})
+	doc := `<!DOCTYPE d [<!ENTITY e "a&#x110000;b">]><d/>`
+	if p.Parse([]byte(doc), true) != XML_STATUS_ERROR || p.GetErrorCode() != XML_ERROR_BAD_CHAR_REF {
+		t.Fatalf("error %d, want %d", p.GetErrorCode(), XML_ERROR_BAD_CHAR_REF)
+	}
+	if declared != 0 {
+		t.Errorf("entity declaration handler called %d times, want 0", declared)
+	}
+}
+
+// After a chunk is parsed, the current event position moves to the end of
+// the parsed input (the event pointer is advanced when it is unset or
+// behind the parse position).
+func TestEventPositionAfterChunk(t *testing.T) {
+	p := ParserCreate(nil)
+	if p.Parse(nil, false) != XML_STATUS_OK {
+		t.Fatalf("empty chunk: error %d", p.GetErrorCode())
+	}
+	if got := p.GetCurrentByteIndex(); got != 0 {
+		t.Errorf("after an empty chunk: byte index %d, want 0", got)
+	}
+	p = ParserCreate(nil)
+	if p.Parse([]byte("<a><b/>"), false) != XML_STATUS_OK {
+		t.Fatalf("chunk: error %d", p.GetErrorCode())
+	}
+	if got := p.GetCurrentByteIndex(); got != 7 {
+		t.Errorf("after <a><b/>: byte index %d, want 7", got)
+	}
+	if got := p.GetCurrentByteCount(); got != 0 {
+		t.Errorf("after <a><b/>: byte count %d, want 0", got)
+	}
+	if line, col := p.GetCurrentLineNumber(), p.GetCurrentColumnNumber(); line != 1 || col != 7 {
+		t.Errorf("after <a><b/>: position %d:%d, want 1:7", line, col)
+	}
+	// The next chunk continues from there.
+	if p.Parse([]byte("</a>"), true) != XML_STATUS_OK {
+		t.Fatalf("second chunk: error %d", p.GetErrorCode())
+	}
+	if got := p.GetCurrentByteIndex(); got != 11 {
+		t.Errorf("after the final chunk: byte index %d, want 11", got)
+	}
+}
+
+// Parse, ParseBuffer, GetBuffer and ResumeParser fail without an error code,
+// and GetInputContext and DefaultCurrent work only, from inside a handler.
+func TestCalledFromInsideHandler(t *testing.T) {
+	p := ParserCreate(nil)
+	var inner struct {
+		parse, parseBuffer, resume XMLStatus
+		getBuffer                  []byte
+		code                       XMLError
+		ctx                        []byte
+		defaults                   int
+	}
+	p.SetDefaultHandler(func(userData any, data []byte) { inner.defaults++ })
+	p.SetStartElementHandler(func(userData any, name xmlString, atts []xmlString) {
+		inner.parse = p.Parse([]byte("<x/>"), false)
+		inner.parseBuffer = p.ParseBuffer(0, false)
+		inner.getBuffer = p.GetBuffer(10)
+		inner.resume = p.ResumeParser()
+		inner.code = p.GetErrorCode()
+		inner.ctx, _, _ = p.GetInputContext()
+	})
+	if p.Parse([]byte("<a/>"), true) != XML_STATUS_OK {
+		t.Fatalf("error %d", p.GetErrorCode())
+	}
+	if inner.parse != XML_STATUS_ERROR || inner.parseBuffer != XML_STATUS_ERROR || inner.resume != XML_STATUS_ERROR || inner.getBuffer != nil {
+		t.Errorf("inside a handler: Parse %v, ParseBuffer %v, ResumeParser %v, GetBuffer %v; want failures", inner.parse, inner.parseBuffer, inner.resume, inner.getBuffer)
+	}
+	if inner.code != XML_ERROR_NONE {
+		t.Errorf("the failed calls set error code %d", inner.code)
+	}
+	if inner.ctx == nil {
+		t.Error("GetInputContext inside a handler returned nothing")
+	}
+	if buf, _, _ := p.GetInputContext(); buf != nil {
+		t.Error("GetInputContext outside a handler returned a buffer")
+	}
+	p.DefaultCurrent() // outside a handler: no effect
+	if inner.defaults != 0 {
+		t.Errorf("default handler called %d times", inner.defaults)
+	}
+}
+
+// An external entity parser fed an empty first chunk still reads the text
+// declaration of the next one.
+func TestExternalEntityEmptyFirstChunk(t *testing.T) {
+	doc := `<!DOCTYPE d [<!ENTITY ext SYSTEM "foo.xml">]><d>&ext;</d>`
+	p := ParserCreate(nil)
+	var subErr XMLError
+	var chars []string
+	p.SetExternalEntityRefHandler(func(parser *Parser, context, base, systemID, publicID xmlString) int {
+		sub := parser.ExternalEntityParserCreate(context, nil)
+		sub.SetCharacterDataHandler(func(userData any, data []byte) { chars = append(chars, string(data)) })
+		if sub.Parse(nil, false) != XML_STATUS_OK || sub.Parse([]byte("<?xml version='1.0' encoding='UTF-8'?>text"), true) != XML_STATUS_OK {
+			subErr = sub.GetErrorCode()
+			return 0
+		}
+		return 1
+	})
+	if p.Parse([]byte(doc), true) != XML_STATUS_OK || subErr != XML_ERROR_NONE {
+		t.Fatalf("error %d, sub error %d", p.GetErrorCode(), subErr)
+	}
+	if strings.Join(chars, "") != "text" {
+		t.Errorf("chars %q", chars)
+	}
+}
+
+// The first declaration of an attribute is binding: it decides how the
+// attribute value is normalized.
+func TestAttlistFirstDeclarationBinding(t *testing.T) {
+	doc := `<!DOCTYPE d [<!ATTLIST d a NMTOKENS #IMPLIED><!ATTLIST d a CDATA #IMPLIED><!ATTLIST d b CDATA #IMPLIED><!ATTLIST d b NMTOKENS #IMPLIED>]><d a="  x   y " b="  x   y "/>`
+	p := ParserCreate(nil)
+	got := map[string]string{}
+	p.SetStartElementHandler(func(userData any, name xmlString, atts []xmlString) {
+		for i := 0; atts[i] != nil; i += 2 {
+			got[string(atts[i])] = string(atts[i+1])
+		}
+	})
+	parseDoc(t, p, doc)
+	if got["a"] != "x y" || got["b"] != "  x   y " {
+		t.Errorf("attribute values %q", got)
+	}
+}

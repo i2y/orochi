@@ -194,7 +194,7 @@ print(expat.errors.XML_ERROR_SYNTAX, expat.errors.XML_ERROR_TAG_MISMATCH)
 print(expat.errors.codes['syntax error'], expat.errors.messages[7])
 print(sorted(x for x in dir(expat.model) if x.startswith('XML_C')))
 # The features of the expat that CPython links depend on its version and
-# build (orochi's is the vendored 2.8.1): compare the stable ones.
+# build (orochi's is the vendored 2.11.0): compare the stable ones.
 print(sorted(k for k, v in expat.features if k in ('XML_DTD', 'XML_NS', 'XML_CONTEXT_BYTES')))
 print(sorted((k, v) for k, v in vars(expat.model).items() if not k.startswith('_')))
 `)

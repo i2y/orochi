@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmltok_impl.c.
+// Go translation of CPython 3.15.3 Modules/expat/xmltok_impl.c.
 // C pointers into the input are offsets in data; nextTokPtr is the returned
 // next offset (-1 when C does not set it). See COPYING.
 
