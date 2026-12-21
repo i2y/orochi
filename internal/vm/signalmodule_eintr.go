@@ -347,16 +347,22 @@ func (p *intrPipe) forget() {
 // when a signal tripped since the wait started and no descriptor of fds is
 // ready. timeout is in milliseconds, negative for none.
 func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
+	return ppoll_intr(ts, e, fds, PyTime_t(timeout)*1000000)
+}
+
+// ppoll_intr is poll_intr with the timeout in nanoseconds, which linux waits
+// for with ppoll (poll_time).
+func ppoll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout PyTime_t) int {
 	if e.none() || timeout == 0 {
-		return poll(ts, fds, timeout)
+		return poll_time(ts, fds, timeout)
 	}
 	rfd := e.intr_fd()
 	if rfd < 0 {
-		return poll(ts, fds, timeout)
+		return poll_time(ts, fds, timeout)
 	}
 	var deadline PyTime_t
 	if timeout > 0 {
-		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
+		deadline = _PyDeadline_Init(timeout)
 	}
 	all := make([]unix.PollFd, len(fds)+1)
 	for {
@@ -371,7 +377,7 @@ func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
 		}
 		copy(all, fds)
 		all[len(fds)] = unix.PollFd{Fd: int32(rfd), Events: unix.POLLIN}
-		n := poll(ts, all, timeout)
+		n := poll_time(ts, all, timeout)
 		if n < 0 && ts.errno != EINTR {
 			return -1
 		}
@@ -401,10 +407,10 @@ func poll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
 			if left <= 0 {
 				return 0
 			}
-			timeout = int(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING))
+			timeout = left
 		}
 		if rfd = e.intr_fd(); rfd < 0 {
-			return poll(ts, fds, timeout)
+			return poll_time(ts, fds, timeout)
 		}
 	}
 }

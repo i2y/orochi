@@ -37,10 +37,24 @@ const INFTIM = -1
 
 // HAVE_PPOLL: linux has ppoll(2), so 3.15's select.poll.poll takes the
 // ppoll path: no int range check of the milliseconds, and the wait is of
-// the full timeout. (orochi's wait is still in whole milliseconds: unix.Poll
-// makes the system call with a timespec of them; the difference is below
-// the resolution of the scheduler.)
+// the full timeout, in nanoseconds (poll_time).
 const HAVE_PPOLL = true
+
+// poll_time is the C library's ppoll without a signal mask: poll with the
+// timeout in nanoseconds, negative for none.
+func poll_time(ts *ThreadState, fds []unix.PollFd, timeout PyTime_t) int {
+	var tsp *unix.Timespec
+	if timeout >= 0 {
+		t := unix.NsecToTimespec(int64(timeout))
+		tsp = &t
+	}
+	n, err := unix.Ppoll(fds, tsp, nil)
+	if err != nil {
+		ts.errno = posix_errno(err)
+		return -1
+	}
+	return n
+}
 
 // The macros of <poll.h>.
 const (

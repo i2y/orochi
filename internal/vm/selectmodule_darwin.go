@@ -52,6 +52,15 @@ const INFTIM = -1
 // HAVE_PPOLL: macOS has no ppoll(2); select.poll.poll keeps the poll path.
 const HAVE_PPOLL = false
 
+// poll_time is poll with the timeout in nanoseconds, rounded up to the
+// milliseconds of poll, negative for none.
+func poll_time(ts *ThreadState, fds []unix.PollFd, timeout PyTime_t) int {
+	if timeout < 0 {
+		return poll(ts, fds, INFTIM)
+	}
+	return poll(ts, fds, int(min(_PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING), INT_MAX)))
+}
+
 // The macros of <poll.h>.
 const (
 	POLLIN     = 0x0001 /* any readable data available */

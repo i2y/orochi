@@ -431,3 +431,24 @@ os.close(r)
 os.close(w)
 `)
 }
+
+// select.poll waits for whole milliseconds with poll and for the timeout itself with ppoll.
+func TestSelectPollResolution(t *testing.T) {
+	checkSameAsCPython(t, `import os, select, time
+p = select.poll()
+def wait(timeout):
+    start = time.perf_counter()
+    p.poll(timeout)
+    return time.perf_counter() - start
+print(min(wait(0.01) for _ in range(50)) < 0.0005)
+print(min(wait(1.5) for _ in range(5)) >= 0.0015)
+r, w = os.pipe()
+p.register(r)
+os.write(w, b'x')
+for timeout in (0, 0.0001, 1, 2**31 - 1, 2**31, 2**40, -0.0001, -1, -2**31, -2**31 - 1, -2**40, 2**63 // 10**6, 2**63, None):
+    try: print(timeout, p.poll(timeout) == [(r, select.POLLIN)])
+    except Exception as e: print(timeout, type(e).__name__, e)
+os.close(r)
+os.close(w)
+`)
+}

@@ -590,7 +590,7 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 	var poll_result, i, j int
 	var value *TupleObject
 	var num Value
-	var timeout, ms, deadline PyTime_t = -1, -1, 0
+	var timeout, wait, deadline PyTime_t = -1, -1, 0
 	async_err := 0
 
 	if !Is(timeout_obj, Py_None) {
@@ -604,12 +604,16 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 			return NULL
 		}
 
-		ms = _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_TIMEOUT)
+		// orochi: wait is what ppoll_intr waits for, in nanoseconds: the
+		// timeout itself for ppoll, whole milliseconds for poll.
+		wait = timeout
 		if !HAVE_PPOLL {
+			ms := _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_TIMEOUT)
 			if ms < INT_MIN || ms > INT_MAX {
 				PyErr_SetString(ts, PyExc_OverflowError, "timeout is too large")
 				return NULL
 			}
+			wait = ms * 1000000
 		}
 
 		if timeout >= 0 {
@@ -620,9 +624,7 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 	/* On some OSes, typically BSD-based ones, the timeout parameter of the
 	   poll() syscall, when negative, must be exactly INFTIM, where defined,
 	   or -1. See issue 31334. */
-	if ms < 0 {
-		ms = INFTIM
-	}
+	// orochi: poll_time does that.
 
 	/* Avoid concurrent poll() invocation, issue 8865 */
 	if self.poll_running != 0 {
@@ -649,9 +651,9 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 		ts.errno = 0
 		if ts.interp.sandbox != nil {
 			// orochi: sandbox_fds.go.
-			poll_result = sandbox_poll(ts, e, self.ufds[:self.ufd_len], int(ms))
+			poll_result = sandbox_poll(ts, e, self.ufds[:self.ufd_len], wait)
 		} else {
-			poll_result = poll_intr(ts, e, self.ufds[:self.ufd_len], int(ms))
+			poll_result = ppoll_intr(ts, e, self.ufds[:self.ufd_len], wait)
 		}
 		PyEval_RestoreThread(_save)
 
@@ -671,8 +673,8 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 				poll_result = 0
 				break
 			}
-			ms = _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING)
-			/* retry poll() with the recomputed timeout */
+			wait = timeout
+			/* retry poll()/ppoll() with the recomputed timeout */
 		}
 	}
 
@@ -1036,11 +1038,11 @@ func init() {
 	PyImport_AppendInittab("select", PyInit_select)
 }
 
-// sandbox_poll is poll_intr for the code of a sandbox (sandbox_fds.go): a
+// sandbox_poll is ppoll_intr for the code of a sandbox (sandbox_fds.go): a
 // number that is not the code's is not polled and has the event POLLNVAL,
 // as the kernel reports a descriptor that is not open (and poll then does
 // not wait); the code's descriptors are held during the wait.
-func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
+func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout PyTime_t) int {
 	sb := ts.interp.sandbox
 	var held, bad []int
 	numbers := make([]int32, len(fds))
@@ -1060,7 +1062,7 @@ func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int 
 	if len(bad) > 0 {
 		timeout = 0
 	}
-	n := poll_intr(ts, e, fds, timeout)
+	n := ppoll_intr(ts, e, fds, timeout)
 	for _, fd := range held {
 		sb.fds.done(fd)
 	}
