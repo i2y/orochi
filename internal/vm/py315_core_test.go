@@ -514,6 +514,10 @@ class D(decimal.Decimal): pass
 print(gc.is_tracked(decimal.Decimal(1)), gc.is_tracked(decimal.Context()), gc.is_tracked((decimal.Decimal(1),)), bool(decimal.Decimal.__flags__ & 1 << 14))
 for t in decimal.Decimal, decimal.Context, type(decimal.localcontext()), type(decimal.Context().flags), D:
     print(t.__name__, bool(t.__flags__ & 1 << 14))
+# The objects that the traversals visit.
+class C(decimal.Context): pass
+for o in decimal.Decimal(1), D(1), decimal.Context(), C(), decimal.localcontext(), decimal.Context().flags:
+    print(type(o).__name__, [r if isinstance(r, type) else type(r) for r in gc.get_referents(o)])
 `)
 }
 

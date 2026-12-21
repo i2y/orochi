@@ -392,8 +392,32 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		if capsule_traverse(s.ts, obj, s.visitproc, nil) != 0 && s.err == 0 {
 			s.err = -1
 		}
+	case typ == &PyDec_Type || typ == &PyDecSignalDictMixin_Type:
+		// dec_traverse and signaldict_traverse: the type alone.
+		s.visitStaticHeapType(obj, typ)
+	case typ == &PyDecContext_Type:
+		// context_traverse, without the state of the module.
+		self := cast[PyDecContextObject](obj.O)
+		s.visitStaticHeapType(obj, typ)
+		s.visit(self.traps)
+		s.visit(self.flags)
+	case typ == &PyDecContextManager_Type:
+		// ctxmanager_traverse.
+		self := cast[PyDecContextManagerObject](obj.O)
+		s.visitStaticHeapType(obj, typ)
+		s.visit(self.local)
+		s.visit(self.global)
 	default:
 		gcReflectTraverse(s, obj, typ)
+	}
+}
+
+// visitStaticHeapType visits the type of obj for the traversal of typ, a
+// heap type in C and a static one here, whose tp_traverse visits it.
+// gcTraverseObject has done so for the instance of a class derived from typ.
+func (s *gcReferentScanner) visitStaticHeapType(obj Value, typ *TypeObject) {
+	if Py_IS_TYPE(obj, typ) {
+		s.visit(typeValue(typ))
 	}
 }
 
