@@ -93,13 +93,29 @@ func dev_makedev(major, minor dev_t) dev_t {
 	return dev_t(mi&0xff) | dev_t(ma&0xfff)<<8 | dev_t(mi&^0xff)<<12 | dev_t(ma&^0xfff)<<32
 }
 
+// posix_mknod is the C library's mknod: 0, or -1 with ts.errno set. glibc
+// passes the kernel a 32-bit device number and refuses (EINVAL) one that
+// does not fit.
+func posix_mknod(ts *ThreadState, path string, mode uint32, dev dev_t) int {
+	if dev>>32 != 0 {
+		ts.errno = int(unix.EINVAL)
+		return -1
+	}
+	return posix_result(ts, unix.Mknod(path, mode, int(dev)))
+}
+
 // posix_mkfifoat is the C library's mkfifoat: 0, or -1 with ts.errno set.
 func posix_mkfifoat(ts *ThreadState, dirfd int, path string, mode uint32) int {
 	return posix_result(ts, unix.Mkfifoat(dirfd, path, mode))
 }
 
-// posix_mknodat is the C library's mknodat: 0, or -1 with ts.errno set.
+// posix_mknodat is the C library's mknodat: 0, or -1 with ts.errno set
+// (EINVAL for a device number of more than 32 bits, as glibc has it).
 func posix_mknodat(ts *ThreadState, dirfd int, path string, mode uint32, dev dev_t) int {
+	if dev>>32 != 0 {
+		ts.errno = int(unix.EINVAL)
+		return -1
+	}
 	return posix_result(ts, unix.Mknodat(dirfd, path, mode, int(dev)))
 }
 

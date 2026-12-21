@@ -92,7 +92,7 @@ func os_mknod_impl(ts *ThreadState, module Value, path *path_t, mode int, device
 		if dir_fd != DEFAULT_DIR_FD { // HAVE_MKNODAT
 			result = posix_mknodat(ts, dir_fd, *path.narrow, uint32(mode), device)
 		} else {
-			result = posix_result(ts, unix.Mknod(*path.narrow, uint32(mode), int(device)))
+			result = posix_mknod(ts, *path.narrow, uint32(mode), device)
 		}
 		PyEval_RestoreThread(_save)
 		if !(result != 0 && ts.errno == EINTR) {

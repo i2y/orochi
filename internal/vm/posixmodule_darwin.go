@@ -181,6 +181,11 @@ func lchmod(ts *ThreadState, path string, mode uint32) int {
 	return 0
 }
 
+// posix_mknod is the C library's mknod: 0, or -1 with ts.errno set.
+func posix_mknod(ts *ThreadState, path string, mode uint32, dev dev_t) int {
+	return posix_result(ts, unix.Mknod(path, mode, int(dev)))
+}
+
 // posix_mkfifoat is the C library's mkfifoat: 0, or -1 with ts.errno set.
 func posix_mkfifoat(ts *ThreadState, dirfd int, path string, mode uint32) int {
 	p, err := unix.BytePtrFromString(path)
