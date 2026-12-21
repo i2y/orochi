@@ -2700,10 +2700,10 @@ func type_new(ts *ThreadState, metatype *TypeObject, args *TupleObject, kwds *Di
 	}
 	name, bases, origDict := args.ObItem[0], args.ObItem[1], args.ObItem[2]
 	if !PyUnicode_Check(name) {
-		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 1 must be str, not %.50s", Py_TYPE(name).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 1 must be str, not %.50s", typeNameOrNone(name))
 	}
 	if !PyTuple_Check(bases) {
-		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 2 must be tuple, not %.50s", Py_TYPE(bases).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 2 must be tuple, not %.50s", typeNameOrNone(bases))
 	}
 	if !PyAnyDict_Check(origDict) {
 		return PyErr_Format(ts, PyExc_TypeError, "type.__new__() argument 3 must be dict or frozendict, not %T", origDict)
@@ -3430,7 +3430,8 @@ func object_init_subclass(ts *ThreadState, cls Value) Value {
 // spec.
 func object___format__(ts *ThreadState, self, formatSpec Value) Value {
 	if !PyUnicode_Check(formatSpec) {
-		return PyErr_Format(ts, PyExc_TypeError, "__format__() argument must be str, not %.50s", Py_TYPE(formatSpec).TpName)
+		_PyArg_BadArgument(ts, "__format__", "argument", "str", formatSpec)
+		return NULL
 	}
 	// Issue 7994: If we're converting to a string, we should reject format
 	// specifications

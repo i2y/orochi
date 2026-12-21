@@ -351,11 +351,11 @@ func sqliteRowNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Dic
 		return NULL
 	}
 	if !PyObject_TypeCheck(cursor, state.CursorType) {
-		PyErr_Format(ts, PyExc_TypeError, "Row() argument 1 must be sqlite3.Cursor, not %.200s", Py_TYPE(cursor).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "Row() argument 1 must be sqlite3.Cursor, not %.50s", typeNameOrNone(cursor))
 		return NULL
 	}
 	if !PyTuple_Check(data) {
-		PyErr_Format(ts, PyExc_TypeError, "Row() argument 2 must be tuple, not %.200s", Py_TYPE(data).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "Row() argument 2 must be tuple, not %.50s", typeNameOrNone(data))
 		return NULL
 	}
 	v := PyType_GenericAlloc(ts, typ, 0)

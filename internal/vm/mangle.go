@@ -1,9 +1,30 @@
-// Translates _Py_Mangle of Python/symtable.c of CPython 3.14.6: the name
-// mangling of private names, which __slots__ also applies.
+// Translates _Py_IsPrivateName and _Py_Mangle of Python/symtable.c of
+// CPython 3.15.3: the name mangling of private names, which __slots__,
+// pickle and the __reduce__ of methods also apply.
 
 package vm
 
 import "math"
+
+// _Py_IsPrivateName reports whether ident is a private name: it starts
+// with two underscores but does not end with two.
+func _Py_IsPrivateName(ident Value) bool {
+	if !PyUnicode_Check(ident) {
+		return false
+	}
+	id := asStr(ident)
+	nlen := PyUnicode_GET_LENGTH(id)
+	if nlen < 3 ||
+		PyUnicode_READ_CHAR(id, 0) != '_' ||
+		PyUnicode_READ_CHAR(id, 1) != '_' {
+		return false
+	}
+	if PyUnicode_READ_CHAR(id, nlen-1) == '_' &&
+		PyUnicode_READ_CHAR(id, nlen-2) == '_' {
+		return false /* Don't mangle __whatever__ */
+	}
+	return true
+}
 
 // _Py_Mangle mangles the private name ident in the class privateobj:
 // __private becomes _classname__private.

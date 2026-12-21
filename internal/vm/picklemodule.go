@@ -1850,26 +1850,6 @@ func join_dotted_path(ts *ThreadState, dottedPath Value) Value {
 	return PyUnicode_Join(ts, latin1['.'].value(), dottedPath)
 }
 
-// _Py_IsPrivateName reports whether ident is a private name: it starts
-// with two underscores but does not end with two.
-func _Py_IsPrivateName(ident Value) bool {
-	if !PyUnicode_Check(ident) {
-		return false
-	}
-	id := asStr(ident)
-	nlen := PyUnicode_GET_LENGTH(id)
-	if nlen < 3 ||
-		PyUnicode_READ_CHAR(id, 0) != '_' ||
-		PyUnicode_READ_CHAR(id, 1) != '_' {
-		return false
-	}
-	if PyUnicode_READ_CHAR(id, nlen-1) == '_' &&
-		PyUnicode_READ_CHAR(id, nlen-2) == '_' {
-		return false /* Don't mangle __whatever__ */
-	}
-	return true
-}
-
 /* Returns -1 (with an exception set) on error, 0 if there were no changes,
  * 1 if some names were mangled. */
 

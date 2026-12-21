@@ -1,4 +1,4 @@
-// Translates Objects/classobject.c of CPython 3.14.6: bound methods and
+// Translates Objects/classobject.c of CPython 3.15.3: bound methods and
 // instancemethod.
 
 package vm
@@ -71,6 +71,21 @@ func method___reduce__(ts *ThreadState, self Value) Value {
 	funcname := PyObject_GetAttr(ts, fn, _Py_ID.__name__.value())
 	if funcname.IsNULL() {
 		return NULL
+	}
+	if _Py_IsPrivateName(funcname) {
+		var classname Value
+		if PyType_Check(funcself) {
+			classname = PyType_GetName(ts, asType(funcself))
+		} else {
+			classname = PyType_GetName(ts, Py_TYPE(funcself))
+		}
+		if classname.IsNULL() {
+			return NULL
+		}
+		funcname = _Py_Mangle(ts, classname, funcname)
+		if funcname.IsNULL() {
+			return NULL
+		}
 	}
 	getattr := _PyEval_GetBuiltin(ts, _Py_ID.getattr)
 	if getattr.IsNULL() {

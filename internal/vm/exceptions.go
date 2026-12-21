@@ -166,7 +166,8 @@ func BaseException_with_traceback(ts *ThreadState, self, tb Value) Value {
 // BaseException_add_note adds a note to the exception.
 func BaseException_add_note(ts *ThreadState, self, note Value) Value {
 	if !PyUnicode_Check(note) {
-		return PyErr_Format(ts, PyExc_TypeError, "add_note() argument must be str, not %.50s", Py_TYPE(note).TpName)
+		_PyArg_BadArgument(ts, "add_note", "argument", "str", note)
+		return NULL
 	}
 	var notes Value
 	if PyObject_GetOptionalAttr(ts, self, _Py_ID.__notes__.value(), &notes) < 0 {
