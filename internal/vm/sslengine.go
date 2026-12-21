@@ -408,6 +408,10 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	t.outbio.buf = append(t.outbio.buf, p...)
+	// The outgoing BIO can be the incoming one of the peer (wrap_bio(a, b)
+	// and wrap_bio(b, a)), whose reads wait for the signal.
+	t.outbio.generation++
+	sslMemoryBIOSignal(t.outbio)
 	t.outRecords.scan(p, func(typ byte) {
 		switch typ {
 		case 20:
