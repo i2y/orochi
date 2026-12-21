@@ -777,7 +777,7 @@ func sslContextSetECDHCurve(ts *ThreadState, self, nameV Value) Value {
 		return NULL
 	}
 	if _, ok := sslTLSGroups[name]; !ok {
-		fillAndSetSSLError(ts, ssl_get_state(ts), NULL, 0, "unknown error (0x0)", "", "", -1, "", 4659)
+		fillAndSetSSLError(ts, ssl_get_state(ts), NULL, 0, "unknown error (0x0)", "", "", -1, "", 5225)
 		return NULL
 	}
 	ctx := sslContextCast(self)

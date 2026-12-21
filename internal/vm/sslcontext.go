@@ -499,7 +499,7 @@ func sslContextLoadDHParams(ts *ThreadState, self, filepath Value) Value {
 		}
 	}
 	if !valid {
-		fillAndSetSSLError(ts, state, NULL, 0, "no start line", "PEM", "NO_START_LINE", -1, "", 4472)
+		fillAndSetSSLError(ts, state, NULL, 0, "no start line", "PEM", "NO_START_LINE", -1, "", 5038)
 		return NULL
 	}
 	return Py_None
@@ -561,7 +561,7 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	ctx0.mu.Unlock()
 	certDERs, e := sslUseCertificateChainSecurity(certData, secLevel)
 	if e != nil {
-		sslRaiseOSSLErr(ts, e, 4163)
+		sslRaiseOSSLErr(ts, e, 4680)
 		return NULL
 	}
 	var passwordBytes []byte
@@ -575,25 +575,25 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	ctx := sslContextCast(self)
 	state := ssl_get_state(ts)
 	if len(certDERs) == 0 {
-		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4701)
 		return NULL
 	}
 	leaf, err := x509.ParseCertificate(certDERs[0])
 	if err != nil {
-		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4701)
 		return NULL
 	}
 	key, err := sslLoadPrivateKey(keyData, passwordBytes)
 	if err != nil {
-		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4701)
 		return NULL
 	}
 	switch ctx.useCertificateAndKey(certDERs, leaf, key) {
 	case "KEY_VALUES_MISMATCH":
-		fillAndSetSSLError(ts, state, NULL, 116, "key values mismatch", "X509", "KEY_VALUES_MISMATCH", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 116, "key values mismatch", "X509", "KEY_VALUES_MISMATCH", -1, "", 4701)
 		return NULL
 	case "NO_CERTIFICATE_ASSIGNED":
-		fillAndSetSSLError(ts, state, NULL, 177, "no certificate assigned", "SSL", "NO_CERTIFICATE_ASSIGNED", -1, "", 4192)
+		fillAndSetSSLError(ts, state, NULL, 177, "no certificate assigned", "SSL", "NO_CERTIFICATE_ASSIGNED", -1, "", 4710)
 		return NULL
 	}
 	return Py_None
@@ -730,10 +730,10 @@ func sslAddCACerts(ts *ThreadState, ctx *PySSLContext, data []byte, pem bool) in
 	}
 	if e.msg != "" {
 		state := ssl_get_state(ts)
-		fillAndSetSSLError(ts, state, NULL, 0, e.msg, "", "", -1, "", 4282)
+		fillAndSetSSLError(ts, state, NULL, 0, e.msg, "", "", -1, "", 4848)
 		return -1
 	}
-	sslRaiseOSSLErr(ts, e.last, 4295)
+	sslRaiseOSSLErr(ts, e.last, 4861)
 	return -1
 }
 
@@ -824,7 +824,7 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 		st.mu.Unlock()
 		if err != nil {
 			if e, ok := err.(*sslOSSLErr); ok {
-				sslRaiseOSSLErr(ts, e, 4416)
+				sslRaiseOSSLErr(ts, e, 4982)
 			} else {
 				sslRaiseGoOSError(ts, err)
 			}
