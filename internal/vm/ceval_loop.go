@@ -2711,7 +2711,7 @@ resume:
 					goto fail
 				}
 				for _, item := range regs[in.B : in.B+in.C] {
-					if PySet_Add(ts, set, item) != 0 {
+					if set_add_key(ts, asSet(set), item) != 0 { // _PySet_AddTakeRef
 						goto fail
 					}
 				}
@@ -2775,7 +2775,7 @@ resume:
 						"'%T' object is not a set", regs[in.A])
 					goto fail
 				}
-				if PySet_Add(ts, regs[in.A], regs[in.B]) != 0 {
+				if set_add_key(ts, asSet(regs[in.A]), regs[in.B]) != 0 { // _PySet_AddTakeRef
 					goto fail
 				}
 

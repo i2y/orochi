@@ -2422,9 +2422,8 @@ func PySet_Add(ts *ThreadState, anyset, key Value) int {
 	// be filled (_PyObject_IsUniquelyReferenced); without reference counts
 	// that cannot be known, so any frozenset is filled, and the callers
 	// fill only the frozensets they have just made.
-	if !PySet_Check(anyset) && !PyFrozenSet_Check(anyset) {
-		PyErr_BadInternalCall(ts)
-		return -1
+	if PySet_Check(anyset) {
+		return set_add_key(ts, asSet(anyset), key)
 	}
 
 	if PyFrozenSet_Check(anyset) {
@@ -2433,8 +2432,11 @@ func PySet_Add(ts *ThreadState, anyset, key Value) int {
 		if PyFrozenSet_CheckExact(anyset) && PyObject_GC_IsTracked(anyset) == 0 && PyObject_GC_IsTracked(key) != 0 {
 			asSet(anyset).gcUntracked = false // _PyObject_GC_TRACK(anyset)
 		}
+		return set_add_key(ts, asSet(anyset), key)
 	}
-	return set_add_key(ts, asSet(anyset), key)
+
+	PyErr_BadInternalCall(ts)
+	return -1
 }
 
 // _PySet_NextEntry stores the next element of the set or frozenset set
