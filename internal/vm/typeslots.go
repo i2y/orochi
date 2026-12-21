@@ -395,6 +395,17 @@ func attrNameError(ts *ThreadState, name Value) Value {
 	return PyErr_Format(ts, PyExc_TypeError, "attribute name must be string, not '%.200s'", Py_TYPE(name).TpName)
 }
 
+// setattrNameError is attrNameError for the name of an attribute to set or
+// delete. orochi: tp_setattro takes the name as a *StrObject, so the refusal
+// of an immutable type, which type_setattro raises before it looks at the
+// name, is here for a name that is not a str.
+func setattrNameError(ts *ThreadState, self, name Value) Value {
+	if PyType_Check(self) && asType(self).TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
+		return PyErr_Format(ts, PyExc_TypeError, "cannot set %R attribute of immutable type '%s'", name, asType(self).TpName)
+	}
+	return attrNameError(ts, name)
+}
+
 func wrap_setattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
 	var name, value Value
 	if !PyArg_UnpackTuple(ts, args, "__setattr__", 2, 2, &name, &value) {
@@ -408,7 +419,7 @@ func wrap_setattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe
 		if isFunc(fn, setattrofunc(local_setattro)) {
 			local_setattro_name(ts, self, name)
 		} else {
-			attrNameError(ts, name)
+			setattrNameError(ts, self, name)
 		}
 		return NULL
 	}
@@ -431,7 +442,7 @@ func wrap_delattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe
 		if isFunc(fn, setattrofunc(local_setattro)) {
 			local_setattro_name(ts, self, name)
 		} else {
-			attrNameError(ts, name)
+			setattrNameError(ts, self, name)
 		}
 		return NULL
 	}

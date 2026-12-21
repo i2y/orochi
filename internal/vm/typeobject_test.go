@@ -315,3 +315,31 @@ class Arr(array.array): pass
 attempt('array', array.array('b'), Arr)
 `)
 }
+
+// TestTypeSetattrNameNotStr checks that type.__setattr__ and __delattr__
+// refuse an immutable type before they look at the name.
+func TestTypeSetattrNameNotStr(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(f, *a, **k):
+    try:
+        print('ok', repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+class K: pass
+class BadRepr:
+    def __repr__(self): return 3
+class S(str): pass
+
+for o in (int, str, type, BaseException, type(len), K):
+    for n in (1, None, 'zz', b'x', K, BadRepr(), S('q'), ()):
+        show(type.__setattr__, o, n, 1)
+        show(type.__delattr__, o, n)
+for o in (K(), 5, 'a'):
+    for n in (1, None, 'zz'):
+        show(object.__setattr__, o, n, 1)
+        show(object.__delattr__, o, n)
+show(type.__setattr__, int, 1)
+show(type.__delattr__, int)
+`)
+}
