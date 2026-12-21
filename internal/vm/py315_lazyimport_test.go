@@ -420,6 +420,49 @@ print('5:', sorted(x for x in sys.modules if x.startswith('lpkg')))
 `)
 }
 
+func TestPy315LazyModuleDir(t *testing.T) {
+	// __dir__ of a module resolves a lazy import, as __getattr__ does.
+	checkSameAsCPython(t, lazyModSetup+`
+import types
+w('dirs.py', 'print("dirs executing")\ndef f(): return ["z", "k"]\nn = 3\n')
+w('lazydir.py', 'lazy from dirs import f as __dir__\n')
+w('baddir.py', 'lazy from dirs import missing as __dir__\n')
+w('intdir.py', 'lazy from dirs import n as __dir__\n')
+w('selfdir.py', '''
+def f():
+    return ['own']
+lazy from selfdir import g as __dir__
+def __getattr__(name):
+    print('getattr', name, dir(sys.modules['selfdir'])[:3])
+    return f
+import sys
+''')
+def show(name):
+    m = __import__(name)
+    for _ in range(2):
+        try:
+            print(name, dir(m), type(m.__dict__['__dir__']).__name__)
+        except Exception as e:
+            print(name, type(e).__name__, str(e).replace(d, 'D'), type(m.__dict__['__dir__']).__name__)
+for name in ('lazydir', 'baddir', 'intdir', 'selfdir'):
+    show(name)
+
+class Sub(types.ModuleType):
+    pass
+import lazydir
+s = Sub('s')
+print(dir(s)[:2])
+lazy from dirs import f as lazyf
+s.__dict__['__dir__'] = globals()['lazyf']
+print(dir(s))
+class Other(types.ModuleType):
+    @property
+    def __dict__(self):
+        return {'__dir__': lambda: ['other']}
+print(dir(Other('o')))
+`)
+}
+
 // runOrochiArgs runs src in-process with the given extra command-line
 // arguments, as runOrochi does.
 func runOrochiArgs(args []string, src string) (string, string, int) {

@@ -780,8 +780,9 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 		return 0
 	}
 	// root = os.path.dirname(origin.removesuffix(os.sep + "__init__.py"))
-	root, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(origin))
-	if !ok {
+	root := PyUnicode_AsUTF8(asStr(origin)) // PyUnicode_AsWideCharString(origin, NULL)
+	if strings.IndexByte(root, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 		return -1
 	}
 	sep := strings.LastIndexByte(root, filepath.Separator)
@@ -999,13 +1000,19 @@ func _Py_module_getattro(ts *ThreadState, self Value, name *StrObject) Value {
 // keys of its dict.
 func module_dir(ts *ThreadState, self Value) Value {
 	var result Value
-	dict := PyObject_GetAttr(ts, self, _Py_ID.__dict__.value())
+	var dict Value
+	if PyModule_CheckExact(self) {
+		dict = asModule(self).mdDict.value()
+	} else {
+		dict = PyObject_GetAttr(ts, self, _Py_ID.__dict__.value())
+	}
 	if !dict.IsNULL() {
 		if PyDict_Check(dict) {
-			dirfunc := PyDict_GetItemWithError(ts, dict, _Py_ID.__dir__.value())
-			if !dirfunc.IsNULL() {
+			var dirfunc Value
+			rc := module_get_resolved_dict_item(ts, dict, _Py_ID.__dir__.value(), &dirfunc)
+			if rc > 0 {
 				result = _PyObject_CallNoArgs(ts, dirfunc)
-			} else if PyErr_Occurred(ts) == nil {
+			} else if rc == 0 {
 				result = PyDict_Keys(dict)
 			}
 		} else {
