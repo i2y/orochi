@@ -11,7 +11,6 @@ package vm
 import (
 	"bytes"
 	"encoding/binary"
-	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -1060,27 +1059,8 @@ func statxGetNsec(mask uint32, field func(*unix.Statx_t) *unix.StatxTimestamp) f
 			return Py_None
 		}
 		t := field(&self.stx)
-		return statx_nanosecond_timestamp(ts, t.Sec, uint64(t.Nsec))
+		return stat_nanosecond_timestamp(ts, get_posix_state(ts, NULL), t.Sec, uint64(t.Nsec))
 	}
-}
-
-// statx_nanosecond_timestamp is stat_nanosecond_timestamp: the int of
-// sec seconds and nsec nanoseconds in nanoseconds.
-func statx_nanosecond_timestamp(ts *ThreadState, sec int64, nsec uint64) Value {
-	// orochi: time_t is 64 bits where orochi runs (SIZEOF_TIME_T != 4).
-	if (math.MinInt64/1000000000) <= sec && sec <= (math.MaxInt64/1000000000-1) {
-		return PyLong_FromLongLong(sec*1000000000 + int64(nsec))
-	}
-	s := _PyLong_FromTime_t(sec)
-	ns_fractional := PyLong_FromUnsignedLong(nsec)
-	if s.IsNULL() || ns_fractional.IsNULL() {
-		return NULL
-	}
-	s_in_ns := PyNumber_Multiply(ts, s, get_posix_state(ts, NULL).billion)
-	if s_in_ns.IsNULL() {
-		return NULL
-	}
-	return PyNumber_Add(ts, s_in_ns, ns_fractional)
 }
 
 // pystatx_result_get_stx_mode is the getter of stx_mode, which is valid

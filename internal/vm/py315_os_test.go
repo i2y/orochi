@@ -590,3 +590,19 @@ finally:
     sys.setswitchinterval(interval)
 `)
 }
+
+// The times of os.stat_result at the limits of the nanoseconds of a 64-bit integer, before and after 1970.
+func TestPy315StatTimes(t *testing.T) {
+	checkSameAsCPython(t, `import os, tempfile
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, 'f')
+    open(p, 'w').close()
+    for sec in (0, 1, -1, -2, 2**31 - 1, 2**31, 2**32, 2**33, -2**31 - 1, 9223372034, 9223372035, 9223372036, 9223372037, 2**34 - 1, -9223372035, -9223372036, -9223372037, -2**40):
+        for nsec in (0, 1, 999999999, 123456789, 500000000):
+            ns = sec * 10**9 + nsec
+            try: os.utime(p, ns=(ns, ns + 1))
+            except (OSError, OverflowError) as e: print(sec, nsec, type(e).__name__, e); continue
+            st = os.stat(p)
+            print(sec, nsec, st[7], st[8], st.st_atime.hex(), st.st_mtime.hex(), st.st_atime_ns, st.st_mtime_ns, type(st.st_mtime_ns).__name__)
+`)
+}

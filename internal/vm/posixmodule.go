@@ -69,6 +69,7 @@ package vm
 
 import (
 	"errors"
+	"math"
 	"os"
 	"runtime"
 	"strings"
@@ -1292,59 +1293,67 @@ func statresult_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *D
 // orochi: _posix_clear, _posix_traverse and _posix_free are left out:
 // the garbage collector of Go frees the module state.
 
+// stat_nanosecond_timestamp returns the int of sec seconds and nsec
+// nanoseconds in nanoseconds.
+func stat_nanosecond_timestamp(ts *ThreadState, state *_posixstate, sec time_t, nsec uint64) Value {
+	const SEC_TO_NS = 1000000000
+	// orochi: time_t is 64 bits where orochi runs (SIZEOF_TIME_T != 4).
+	/* 1677-09-21 00:12:44 to 2262-04-11 23:47:15 UTC inclusive */
+	if math.MinInt64/SEC_TO_NS <= sec && sec <= math.MaxInt64/SEC_TO_NS-1 {
+		return PyLong_FromLongLong(int64(sec)*SEC_TO_NS + int64(nsec))
+	}
+	s := _PyLong_FromTime_t(sec)
+	ns_fractional := PyLong_FromUnsignedLong(nsec)
+	if s.IsNULL() || ns_fractional.IsNULL() {
+		return NULL
+	}
+	s_in_ns := PyNumber_Multiply(ts, s, state.billion)
+	if s_in_ns.IsNULL() {
+		return NULL
+	}
+	return PyNumber_Add(ts, s_in_ns, ns_fractional)
+}
+
 // fill_time stores the time sec + nsec nanoseconds in the fields of v at
 // s_index (the int), f_index (the float) and ns_index (the int of
 // nanoseconds), each when it is not negative, returning 0, or -1 with an
 // exception.
-func fill_time(ts *ThreadState, module Value, v Value, s_index, f_index, ns_index int, sec time_t, nsec uint64) int {
-	res := -1
-	var s_in_ns, ns_total, float_s Value
-
-	s := _PyLong_FromTime_t(sec)
-	ns_fractional := PyLong_FromUnsignedLong(nsec)
-	if !(!s.IsNULL() && !ns_fractional.IsNULL()) {
-		goto exit
-	}
-
-	s_in_ns = PyNumber_Multiply(ts, s, get_posix_state(ts, module).billion)
-	if s_in_ns.IsNULL() {
-		goto exit
-	}
-
-	ns_total = PyNumber_Add(ts, s_in_ns, ns_fractional)
-	if ns_total.IsNULL() {
-		goto exit
-	}
-
-	// orochi: Go fuses the multiplication and the addition of
-	// sec + 1e-9*nsec into one instruction where the processor has one
-	// (arm64), as clang fuses C's by default, so that darwin's results are
-	// CPython's; gcc does not fuse them in the -std=c11 that CPython's
-	// configure gives it, so on linux the conversion of the product rounds
-	// it first, as C's multiplication does.
-	if __APPLE__ {
-		float_s = PyFloat_FromDouble(float64(sec) + 1e-9*float64(nsec))
-	} else {
-		float_s = PyFloat_FromDouble(float64(sec) + float64(1e-9*float64(nsec)))
-	}
-	if float_s.IsNULL() {
-		goto exit
-	}
-
+func fill_time(ts *ThreadState, state *_posixstate, v Value, s_index, f_index, ns_index int, sec time_t, nsec uint64) int {
 	if s_index >= 0 {
+		s := _PyLong_FromTime_t(sec)
+		if s.IsNULL() {
+			return -1
+		}
 		PyStructSequence_SET_ITEM(v, s_index, s)
 	}
+
 	if f_index >= 0 {
+		var float_s Value
+		// orochi: Go fuses the multiplication and the addition of
+		// sec + 1e-9*nsec into one instruction where the processor has one
+		// (arm64), as clang fuses C's by default, so that darwin's results
+		// are CPython's; gcc does not fuse them in the -std=c11 that
+		// CPython's configure gives it, so on linux the conversion of the
+		// product rounds it first, as C's multiplication does.
+		if __APPLE__ {
+			float_s = PyFloat_FromDouble(float64(sec) + 1e-9*float64(nsec))
+		} else {
+			float_s = PyFloat_FromDouble(float64(sec) + float64(1e-9*float64(nsec)))
+		}
+		if float_s.IsNULL() {
+			return -1
+		}
 		PyStructSequence_SET_ITEM(v, f_index, float_s)
 	}
+
 	if ns_index >= 0 {
+		ns_total := stat_nanosecond_timestamp(ts, state, sec, nsec)
+		if ns_total.IsNULL() {
+			return -1
+		}
 		PyStructSequence_SET_ITEM(v, ns_index, ns_total)
 	}
-
-	res = 0
-
-exit:
-	return res
+	return 0
 }
 
 /* pack a system stat C structure into the Python stat tuple
@@ -1353,7 +1362,8 @@ exit:
 // _pystat_fromstructstat returns the stat_result of st, or NULL with an
 // exception.
 func _pystat_fromstructstat(ts *ThreadState, module Value, st *STRUCT_STAT) Value {
-	StatResultType := get_posix_state(ts, module).StatResultType
+	state := get_posix_state(ts, module)
+	StatResultType := state.StatResultType
 	v := PyStructSequence_New(ts, asType(StatResultType))
 	if v.IsNULL() {
 		return NULL
@@ -1387,13 +1397,13 @@ func _pystat_fromstructstat(ts *ThreadState, module Value, st *STRUCT_STAT) Valu
 	ansec = uint64(st.Atim.Nsec)
 	mnsec = uint64(st.Mtim.Nsec)
 	cnsec = uint64(st.Ctim.Nsec)
-	if fill_time(ts, module, v, 7, 10, 13, time_t(st.Atim.Sec), ansec) < 0 {
+	if fill_time(ts, state, v, 7, 10, 13, time_t(st.Atim.Sec), ansec) < 0 {
 		goto error
 	}
-	if fill_time(ts, module, v, 8, 11, 14, time_t(st.Mtim.Sec), mnsec) < 0 {
+	if fill_time(ts, state, v, 8, 11, 14, time_t(st.Mtim.Sec), mnsec) < 0 {
 		goto error
 	}
-	if fill_time(ts, module, v, 9, 12, 15, time_t(st.Ctim.Sec), cnsec) < 0 {
+	if fill_time(ts, state, v, 9, 12, 15, time_t(st.Ctim.Sec), cnsec) < 0 {
 		goto error
 	}
 
