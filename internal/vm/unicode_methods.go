@@ -1915,7 +1915,11 @@ func unicode_getitem(ts *ThreadState, self Value, index int) Value {
 	kind = PyUnicode_KIND(s)
 	data = s.data
 	ch = PyUnicode_READ(kind, data, index)
-	return unicode_char(ch).value()
+	char := unicode_char(ts, ch)
+	if char == nil {
+		return NULL
+	}
+	return char.value()
 }
 
 // Believe it or not, this produces the same value for ASCII strings
@@ -4196,7 +4200,11 @@ func unicodeiter_next(ts *ThreadState, op Value) Value {
 		data := seq.data
 		chr := PyUnicode_READ(kind, data, it.it_index)
 		it.it_index++
-		return unicode_char(chr).value()
+		char := unicode_char(ts, chr)
+		if char == nil {
+			return NULL
+		}
+		return char.value()
 	}
 
 	it.it_seq = nil

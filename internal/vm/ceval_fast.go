@@ -719,7 +719,7 @@ eval:
 						default:
 							chr = rune(*(*uint32)(unsafe.Add(data, 4*i)))
 						}
-						if chr < 256 {
+						if uint32(chr) < 256 {
 							regs[in.A] = latin1[chr].value()
 							pc++
 							continue
@@ -1131,7 +1131,7 @@ eval:
 					default:
 						chr = rune(*(*uint32)(unsafe.Add(data, 4*index)))
 					}
-					if chr < 256 {
+					if uint32(chr) < 256 {
 						it.it_index = index + 1
 						next = latin1[chr].value()
 					} else {

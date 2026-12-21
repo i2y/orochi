@@ -775,7 +775,7 @@ func get_locale_info(ts *ThreadState, typ LocaleType, frac_type LocaleType,
 		// and whose thousands_sep and grouping are "".
 		lc := libc_localeconv_numeric(ts)
 		if lc == nil {
-			locale_info.decimal_point = unicode_char('.')
+			locale_info.decimal_point = unicode_char(ts, '.')
 			locale_info.thousands_sep = unicode_empty
 			locale_info.grouping = ""
 			break

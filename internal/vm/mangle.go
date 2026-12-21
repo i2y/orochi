@@ -67,7 +67,7 @@ func _Py_Mangle(ts *ThreadState, privateobj, ident Value) Value {
 		return NULL
 	}
 	// ident = "_" + priv[ipriv:] + ident
-	return unicodeJoin([]*StrObject{unicode_char('_'), PyUnicode_Substring(priv, ipriv, plen), id}).value()
+	return unicodeJoin([]*StrObject{latin1['_'], PyUnicode_Substring(priv, ipriv, plen), id}).value()
 }
 
 // findChar returns the index of the first ch in s[start:end], or -1.

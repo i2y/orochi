@@ -244,7 +244,7 @@ func write_str(ts *ThreadState, self *stringio, obj Value) int {
 	}
 	if !self.writenl.IsNULL() {
 		translated := PyUnicode_Replace(ts,
-			decoded, unicode_char('\n').value(), self.writenl, -1) // _Py_LATIN1_CHR('\n')
+			decoded, latin1['\n'].value(), self.writenl, -1) // _Py_LATIN1_CHR('\n')
 		decoded = translated
 	}
 	if decoded.IsNULL() {
