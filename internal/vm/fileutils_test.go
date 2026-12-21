@@ -544,15 +544,32 @@ func TestFileutilsDeviceEncoding(t *testing.T) {
 		t.Skip(err)
 	}
 	defer unix.Close(m)
+	// The UTF-8 mode is on by default (PEP 686), where device_encoding is
+	// "utf-8" in every locale; -X utf8=0 turns it off, where it is the
+	// codeset of the locale ("US-ASCII" in C, "UTF-8" in en_US.UTF-8).
+	// Both are compared with CPython, so that the locale path stays tested.
 	for _, name := range []string{"C", "en_US.UTF-8"} {
-		env := []string{"LC_ALL=" + name}
-		want := strings.Fields(fileutilsRun(t, python, env, fileutilsDeviceEncodingPy))[0]
-		var preconfig PyPreConfig
-		_PyPreConfig_InitCompatConfig(&preconfig) // UTF-8 mode, as in CPython 3.15 (PEP 686)
-		ts := fileutilsLocaleTS(t, env, preconfig)
-		v := _Py_device_encoding(ts, m)
-		if got := asStr(mustOK(t, ts, PyObject_Str(ts, v))).goString(); got != want {
-			t.Errorf("LC_ALL=%s: %s, want %s", name, got, want)
+		for _, utf8off := range []bool{false, true} {
+			env := []string{"LC_ALL=" + name}
+			flags := []string{"-I"}
+			var preconfig PyPreConfig
+			_PyPreConfig_InitCompatConfig(&preconfig) // UTF-8 mode, as in CPython 3.15
+			if utf8off {
+				flags = append(flags, "-X", "utf8=0")
+				preconfig.Utf8Mode = 0
+			}
+			cmd := exec.Command(python, append(flags, "-c", fileutilsDeviceEncodingPy)...)
+			cmd.Env = env
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", python, err, out)
+			}
+			want := strings.Fields(string(out))[0]
+			ts := fileutilsLocaleTS(t, env, preconfig)
+			v := _Py_device_encoding(ts, m)
+			if got := asStr(mustOK(t, ts, PyObject_Str(ts, v))).goString(); got != want {
+				t.Errorf("LC_ALL=%s utf8off=%v: %s, want %s", name, utf8off, got, want)
+			}
 		}
 	}
 }

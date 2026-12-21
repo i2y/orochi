@@ -366,13 +366,10 @@ func _Py_LegacyLocaleDetected(runtime *_PyRuntimeState, warn int) int {
 			}
 		}
 
-		/* On non-Windows systems, the C locale is considered a legacy locale */
-		/* XXX (ncoghlan): some platforms (notably Mac OS X) don't appear to treat
-		 *                 the POSIX locale as a simple alias for the C locale, so
-		 *                 we may also want to check for that explicitly.
-		 */
+		/* On non-Windows systems, the C and POSIX locales are considered
+		   legacy locales */
 		ctype_loc := runtime.setlocale(LC_CTYPE, nil)
-		if ctype_loc != nil && *ctype_loc == "C" {
+		if ctype_loc != nil && (*ctype_loc == "C" || *ctype_loc == "POSIX") {
 			return 1
 		}
 		return 0

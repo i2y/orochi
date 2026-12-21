@@ -502,12 +502,12 @@ func withoutLocale(env []string) []string {
 // LC_CTYPE, LANG, PYTHONCOERCECLOCALE and PYTHONUTF8: the C library's
 // LC_CTYPE locale, which the pre-initialization sets from the environment
 // and coerces when it is the legacy C locale (PEP 538), chooses the UTF-8
-// Mode and the error handlers of the standard streams, and
-// PYTHONCOERCECLOCALE=warn warns about it.
+// Mode, the encodings (when the UTF-8 Mode is off) and the error handlers of
+// the standard streams, and PYTHONCOERCECLOCALE=warn warns about it.
 func TestPymainLocale(t *testing.T) {
 	python, progname := pymainCPython(t)
 
-	const src = "import sys; print(sys.flags.utf8_mode, sys.stdin.errors, sys.stdout.errors, sys.stderr.errors)"
+	const src = "import sys; print(sys.flags.utf8_mode, sys.stdin.encoding, sys.stdout.encoding, sys.stderr.encoding, sys.stdin.errors, sys.stdout.errors, sys.stderr.errors)"
 	cases := []pymainCase{
 		{name: "-E PYTHONCOERCECLOCALE=warn", args: []string{"-E", "-c", src},
 			env: []string{"PYTHONCOERCECLOCALE=warn"}},

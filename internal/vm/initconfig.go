@@ -1,5 +1,5 @@
 // Translates the parts of Python/initconfig.c and Python/preconfig.c of
-// CPython 3.14.6 (with the types of Include/cpython/initconfig.h and
+// CPython 3.15.3 (with the types of Include/cpython/initconfig.h and
 // Include/internal/pycore_initconfig.h) that a run of the command line
 // needs: PyStatus, PyConfig and PyPreConfig, the parsing of the command
 // line and its usage texts, and the environment variables.
@@ -26,12 +26,13 @@
 //     environment and the file names as UTF-8 (CPython does so on macOS,
 //     in the UTF-8 Mode and in UTF-8 locales). The UTF-8 Mode (PEP 540)
 //     is still read, with its errors, for sys.flags.utf8_mode and the
-//     error handler of the standard streams, but does not change the
-//     encodings, and neither does the locale: the encoding of the locale
-//     that the standard streams take (config_get_locale_encoding) is
-//     UTF-8. The C library's LC_CTYPE locale, which the pre-initialization
-//     sets and coerces (PEP 538), and which chooses the UTF-8 Mode and the
-//     error handler of the standard streams, is emulated for each run
+//     error handler of the standard streams. It does not change the
+//     encodings of the command line, the environment or the file names;
+//     when it is off, the encoding of the standard streams is the
+//     emulated locale's (config_get_locale_encoding). The C library's
+//     LC_CTYPE locale, which the pre-initialization sets and coerces
+//     (PEP 538), and which chooses the error handler of the standard
+//     streams, is emulated for each run
 //     (pylifecycle.go's setlocale, over fileutils.go's C library on darwin
 //     and linux: see initconfig_unix.go).
 //   - The memory allocators: PYTHONMALLOC is checked, with its error, but
@@ -66,103 +67,224 @@ import (
 
 /* --- Command line options --------------------------------------- */
 
-/* Short usage message (with %s for argv0) */
-const usage_line = "usage: %ls [option] ... [-c cmd | -m mod | file | -] [arg] ...\n"
+/*
+ * Help text markup (matching Lib/_colorize.py Argparse theme).
+ *
+ * Color spans, #X{...}  where "}" resets to default color:
+ *   #b{...}  label              bold yellow
+ *   #B{...}  summary label      yellow
+ *   #E{...}  env var (primary)  bold cyan
+ *   #e{...}  env var reference  cyan
+ *   #h{...}  heading            bold blue
+ *   #L{...}  long option        bold cyan
+ *   #s{...}  short option       bold green
+ *   #S{...}  summary short opt  green
+ *
+ * Runtime substitutions (no "{" follows):
+ *   #P  program name (bold magenta)
+ *   #D  path separator (DELIM)
+ *   #H  PYTHONHOMEHELP default search path
+ *
+ * fprint_help walks the string, expanding color codes only when colorize=1
+ * and substituting runtime values regardless.
+ */
+
+// _Py_can_colorize reports whether the help written to f can have ANSI
+// color codes (Lib/_colorize.py:can_colorize). orochi: f is the run's Go
+// writer; the Windows console mode check is left out with the Windows
+// console.
+func _Py_can_colorize(config *PyConfig, f io.Writer) int {
+	env := _Py_GetEnv(config.Environ, config.UseEnvironment, "PYTHON_COLORS")
+	if env != "" {
+		if env == "0" {
+			return 0
+		}
+		if env == "1" {
+			return 1
+		}
+	}
+	if _, ok := getenv(config.Environ, "NO_COLOR"); ok {
+		return 0
+	}
+	if _, ok := getenv(config.Environ, "FORCE_COLOR"); ok {
+		return 1
+	}
+	if env, ok := getenv(config.Environ, "TERM"); ok && env == "dumb" {
+		return 0
+	}
+	return b2i(stdioIsatty(f))
+}
+
+// fprint_help walks help text, expanding markup:
+//
+//   - #X{...}: color span (only emitted when colorize is set; '}' resets)
+//   - #X: runtime substitution (program name, DELIM, PYTHONHOMEHELP)
+//
+// See the markup table above.
+func fprint_help(f io.Writer, text string, colorize int, program *string) {
+	for i := 0; i < len(text); {
+		if text[i] == '#' && i+1 < len(text) {
+			code := text[i+1]
+			if i+2 < len(text) && text[i+2] == '{' {
+				/* Color span open */
+				var seq string
+				switch code {
+				case 'h': // heading
+					seq = "\x1b[1;34m"
+				case 'E': // env var primary
+					seq = "\x1b[1;36m"
+				case 'e': // env var reference
+					seq = "\x1b[36m"
+				case 'L': // long option
+					seq = "\x1b[1;36m"
+				case 'b': // label
+					seq = "\x1b[1;33m"
+				case 'B': // summary label
+					seq = "\x1b[33m"
+				case 's': // short option
+					seq = "\x1b[1;32m"
+				case 'S': // summary short option
+					seq = "\x1b[32m"
+				}
+				if colorize != 0 && seq != "" {
+					cfputs(seq, f)
+				}
+				i += 3 // skip "#X{"
+				continue
+			}
+			/* Runtime substitution */
+			switch code {
+			case 'P': // program name with bold magenta
+				if colorize != 0 {
+					cfputs("\x1b[1;35m", f)
+				}
+				if program != nil {
+					if str := Py_EncodeLocale(*program, nil); str != nil {
+						cfputs(*str, f)
+					}
+				}
+				if colorize != 0 {
+					cfputs("\x1b[0m", f)
+				}
+			case 'D':
+				cfputs(string(DELIM), f)
+			case 'H':
+				cfputs(PYTHONHOMEHELP, f)
+			default: // unknown: emit literally
+				cfputs("#"+string(code), f)
+			}
+			i += 2 // skip "#X"
+			continue
+		}
+		if text[i] == '}' {
+			if colorize != 0 {
+				cfputs("\x1b[0m", f)
+			}
+			i++
+			continue
+		}
+		cfputs(text[i:i+1], f)
+		i++
+	}
+}
+
+/* Short usage message */
+const usage_line = "#h{usage:} #P [#S{option}] #S{...} " +
+	"[#S{-c} #B{cmd} | #S{-m} #B{mod} | #S{file} | #S{-}] " +
+	"[#S{arg}] #S{...}\n"
 
 /* Long help message */
-/* Lines sorted by option name; keep in sync with usage_envvars* below */
-const usage_help = "" +
-	"Options (and corresponding environment variables):\n" +
-	"-b     : issue warnings about converting bytes/bytearray to str and comparing\n" +
-	"         bytes/bytearray with str or bytes with int. (-bb: issue errors)\n" +
+/* Lines sorted by option name; keep in sync with usage_envvars below */
+const usage_help = "#h{Options (and corresponding environment variables):}\n" +
+	"#s{-b}     : issue warnings about converting bytes/bytearray to str and comparing\n" +
+	"         bytes/bytearray with str or bytes with int. (#S{-bb}: issue errors)\n" +
 	"         deprecated since 3.15 and will become no-op in 3.17.\n" +
-	"-B     : don't write .pyc files on import; also PYTHONDONTWRITEBYTECODE=x\n" +
-	"-c cmd : program passed in as string (terminates option list)\n" +
-	"-d     : turn on parser debugging output (for experts only, only works on\n" +
-	"         debug builds); also PYTHONDEBUG=x\n" +
-	"-E     : ignore PYTHON* environment variables (such as PYTHONPATH)\n" +
-	"-h     : print this help message and exit (also -? or --help)\n" +
-	"-i     : inspect interactively after running script; forces a prompt even\n" +
-	"         if stdin does not appear to be a terminal; also PYTHONINSPECT=x\n" +
-	"-I     : isolate Python from the user's environment (implies -E, -P and -s)\n" +
-	"-m mod : run library module as a script (terminates option list)\n" +
-	"-O     : remove assert and __debug__-dependent statements; add .opt-1 before\n" +
-	"         .pyc extension; also PYTHONOPTIMIZE=x\n" +
-	"-OO    : do -O changes and also discard docstrings; add .opt-2 before\n" +
+	"#s{-B}     : don't write .pyc files on import; also #e{PYTHONDONTWRITEBYTECODE}#B{=x}\n" +
+	"#s{-c} #b{cmd} : program passed in as string (terminates option list)\n" +
+	"#s{-d}     : turn on parser debugging output (for experts only, only works on\n" +
+	"         debug builds); also #e{PYTHONDEBUG}#B{=x}\n" +
+	"#s{-E}     : ignore #e{PYTHON*} environment variables (such as #e{PYTHONPATH})\n" +
+	"#s{-h}     : print this help message and exit (also #S{-?} or #e{--help})\n" +
+	"#s{-i}     : inspect interactively after running script; forces a prompt even\n" +
+	"         if stdin does not appear to be a terminal; also #e{PYTHONINSPECT}#B{=x}\n" +
+	"#s{-I}     : isolate Python from the user's environment (implies #S{-E}, #S{-P} and #S{-s})\n" +
+	"#s{-m} #b{mod} : run library module as a script (terminates option list)\n" +
+	"#s{-O}     : remove assert and __debug__-dependent statements; add .opt-1 before\n" +
+	"         .pyc extension; also #e{PYTHONOPTIMIZE}#B{=x}\n" +
+	"#s{-OO}    : do #S{-O} changes and also discard docstrings; add .opt-2 before\n" +
 	"         .pyc extension\n" +
-	"-P     : don't prepend a potentially unsafe path to sys.path; also\n" +
-	"         PYTHONSAFEPATH\n" +
-	"-q     : don't print version and copyright messages on interactive startup\n" +
-	"-s     : don't add user site directory to sys.path; also PYTHONNOUSERSITE=x\n" +
-	"-S     : don't imply 'import site' on initialization\n" +
-	"-u     : force the stdout and stderr streams to be unbuffered;\n" +
-	"         this option has no effect on stdin; also PYTHONUNBUFFERED=x\n" +
-	"-v     : verbose (trace import statements); also PYTHONVERBOSE=x\n" +
+	"#s{-P}     : don't prepend a potentially unsafe path to sys.path; also\n" +
+	"         #e{PYTHONSAFEPATH}\n" +
+	"#s{-q}     : don't print version and copyright messages on interactive startup\n" +
+	"#s{-s}     : don't add user site directory to sys.path; also #e{PYTHONNOUSERSITE}#B{=x}\n" +
+	"#s{-S}     : don't imply 'import site' on initialization\n" +
+	"#s{-u}     : force the stdout and stderr streams to be unbuffered;\n" +
+	"         this option has no effect on stdin; also #e{PYTHONUNBUFFERED}#B{=x}\n" +
+	"#s{-v}     : verbose (trace import statements); also #e{PYTHONVERBOSE}#B{=x}\n" +
 	"         can be supplied multiple times to increase verbosity\n" +
-	"-V     : print the Python version number and exit (also --version)\n" +
+	"#s{-V}     : print the Python version number and exit (also #e{--version})\n" +
 	"         when given twice, print more information about the build\n" +
-	"-W arg : warning control; arg is action:message:category:module:lineno\n" +
-	"         also PYTHONWARNINGS=arg\n" +
-	"-x     : skip first line of source, allowing use of non-Unix forms of #!cmd\n" +
-	"-X opt : set implementation-specific option\n" +
-	"--check-hash-based-pycs always|default|never:\n" +
+	"#s{-W} #b{arg} : warning control; #B{arg} is action:message:category:module:lineno\n" +
+	"         also #e{PYTHONWARNINGS}#B{=arg}\n" +
+	"#s{-x}     : skip first line of source, allowing use of non-Unix forms of #!cmd\n" +
+	"#s{-X} #b{opt} : set implementation-specific option\n" +
+	"#L{--check-hash-based-pycs} #b{always|default|never}:\n" +
 	"         control how Python invalidates hash-based .pyc files\n" +
-	"--help-env: print help about Python environment variables and exit\n" +
-	"--help-xoptions: print help about implementation-specific -X options and exit\n" +
-	"--help-all: print complete help information and exit\n" +
+	"#L{--help-env}: print help about Python environment variables and exit\n" +
+	"#L{--help-xoptions}: print help about implementation-specific #S{-X} options and exit\n" +
+	"#L{--help-all}: print complete help information and exit\n" +
 	"\n" +
-	"Arguments:\n" +
-	"file   : program read from script file\n" +
-	"-      : program read from stdin (default; interactive mode if a tty)\n" +
-	"arg ...: arguments passed to program in sys.argv[1:]\n"
+	"#h{Arguments:}\n" +
+	"#s{file}   : program read from script file\n" +
+	"#s{-}      : program read from stdin (default; interactive mode if a tty)\n" +
+	"#s{arg} #b{...}: arguments passed to program in sys.argv[1:]\n"
 
 // usage_xoptions is the help of the -X options. orochi: the lines of
 // -X gil, -X presite, -X pystats and -X tlbc, which only free-threaded,
 // debug and Py_STATS builds have, are left out, as in CPython's default
 // build.
-const usage_xoptions = "" +
-	"The following implementation-specific options are available:\n" +
-	"-X context_aware_warnings=[0|1]: if true (1) then the warnings module will\n" +
-	"         use a context variables; if false (0) then the warnings module will\n" +
+const usage_xoptions = "#h{The following implementation-specific options are available:}\n" +
+	"#s{-X} #L{context_aware_warnings}#b{=[0|1]}: if true (#B{1}) then the warnings module will\n" +
+	"         use a context variables; if false (#B{0}) then the warnings module will\n" +
 	"         use module globals, which is not concurrent-safe; set to true for\n" +
 	"         free-threaded builds and false otherwise; also\n" +
-	"         PYTHON_CONTEXT_AWARE_WARNINGS\n" +
-	"-X cpu_count=N: override the return value of os.cpu_count();\n" +
-	"         -X cpu_count=default cancels overriding; also PYTHON_CPU_COUNT\n" +
-	"-X dev : enable Python Development Mode; also PYTHONDEVMODE\n" +
-	"-X disable-remote-debug: disable remote debugging; also PYTHON_DISABLE_REMOTE_DEBUG\n" +
-	"-X faulthandler: dump the Python traceback on fatal errors;\n" +
-	"         also PYTHONFAULTHANDLER\n" +
-	"-X frozen_modules=[on|off]: whether to use frozen modules; the default is \"on\"\n" +
-	"         for installed Python and \"off\" for a local build;\n" +
-	"         also PYTHON_FROZEN_MODULES\n" +
-	"-X importtime[=2]: show how long each import takes; use -X importtime=2 to\n" +
-	"         log imports of already-loaded modules; also PYTHONPROFILEIMPORTTIME\n" +
-	"-X int_max_str_digits=N: limit the size of int<->str conversions;\n" +
-	"         0 disables the limit; also PYTHONINTMAXSTRDIGITS\n" +
-	"-X lazy_imports=[all|normal]: control global lazy imports;\n" +
-	"         default is normal; also PYTHON_LAZY_IMPORTS\n" +
-	"-X no_debug_ranges: don't include extra location information in code objects;\n" +
-	"         also PYTHONNODEBUGRANGES\n" +
-	"-X pathconfig_warnings=[0|1]: if true (1) then path configuration is allowed\n" +
-	"         to log warnings into stderr; if false (0) suppress these warnings;\n" +
-	"         set to true by default; also PYTHON_PATHCONFIG_WARNINGS\n" +
-	"-X perf: support the Linux \"perf\" profiler; also PYTHONPERFSUPPORT=1\n" +
-	"-X perf_jit: support the Linux \"perf\" profiler with DWARF support;\n" +
-	"         also PYTHON_PERF_JIT_SUPPORT=1\n" +
-	"-X pycache_prefix=PATH: write .pyc files to a parallel tree instead of to the\n" +
-	"         code tree; also PYTHONPYCACHEPREFIX\n" +
-	"-X showrefcount: output the total reference count and number of used\n" +
+	"         #e{PYTHON_CONTEXT_AWARE_WARNINGS}\n" +
+	"#s{-X} #L{cpu_count}#b{=N}: override the return value of os.cpu_count();\n" +
+	"         #S{-X} #e{cpu_count}#B{=default} cancels overriding; also #e{PYTHON_CPU_COUNT}\n" +
+	"#s{-X} #L{dev} : enable Python Development Mode; also #e{PYTHONDEVMODE}\n" +
+	"#s{-X} #L{disable-remote-debug}: disable remote debugging; also #e{PYTHON_DISABLE_REMOTE_DEBUG}\n" +
+	"#s{-X} #L{faulthandler}: dump the Python traceback on fatal errors;\n" +
+	"         also #e{PYTHONFAULTHANDLER}\n" +
+	"#s{-X} #L{frozen_modules}#b{=[on|off]}: whether to use frozen modules; the default is \"#B{on}\"\n" +
+	"         for installed Python and \"#B{off}\" for a local build;\n" +
+	"         also #e{PYTHON_FROZEN_MODULES}\n" +
+	"#s{-X} #L{importtime}#b{[=2]}: show how long each import takes; use #S{-X} #e{importtime}#B{=2} to\n" +
+	"         log imports of already-loaded modules; also #e{PYTHONPROFILEIMPORTTIME}\n" +
+	"#s{-X} #L{int_max_str_digits}#b{=N}: limit the size of int<->str conversions;\n" +
+	"         0 disables the limit; also #e{PYTHONINTMAXSTRDIGITS}\n" +
+	"#s{-X} #L{lazy_imports}#b{=[all|normal]}: control global lazy imports;\n" +
+	"         default is #B{normal}; also #e{PYTHON_LAZY_IMPORTS}\n" +
+	"#s{-X} #L{no_debug_ranges}: don't include extra location information in code objects;\n" +
+	"         also #e{PYTHONNODEBUGRANGES}\n" +
+	"#s{-X} #L{pathconfig_warnings}#b{=[0|1]}: if true (#B{1}) then path configuration is allowed\n" +
+	"         to log warnings into stderr; if false (#B{0}) suppress these warnings;\n" +
+	"         set to true by default; also #e{PYTHON_PATHCONFIG_WARNINGS}\n" +
+	"#s{-X} #L{perf}: support the Linux \"perf\" profiler; also #e{PYTHONPERFSUPPORT}#B{=1}\n" +
+	"#s{-X} #L{perf_jit}: support the Linux \"perf\" profiler with DWARF support;\n" +
+	"         also #e{PYTHON_PERF_JIT_SUPPORT}#B{=1}\n" +
+	"#s{-X} #L{pycache_prefix}#b{=PATH}: write .pyc files to a parallel tree instead of to the\n" +
+	"         code tree; also #e{PYTHONPYCACHEPREFIX}\n" +
+	"#s{-X} #L{showrefcount}: output the total reference count and number of used\n" +
 	"         memory blocks when the program finishes or after each statement in\n" +
 	"         the interactive interpreter; only works on debug builds\n" +
-	"-X thread_inherit_context=[0|1]: enable (1) or disable (0) threads inheriting\n" +
+	"#s{-X} #L{thread_inherit_context}#b{=[0|1]}: enable (#B{1}) or disable (#B{0}) threads inheriting\n" +
 	"         context vars by default; enabled by default in the free-threaded\n" +
-	"         build and disabled otherwise; also PYTHON_THREAD_INHERIT_CONTEXT\n" +
-	"-X tracemalloc[=N]: trace Python memory allocations; N sets a traceback limit\n" +
-	"         of N frames (default: 1); also PYTHONTRACEMALLOC=N\n" +
-	"-X utf8[=0|1]: enable (1) or disable (0) UTF-8 mode; also PYTHONUTF8\n" +
-	"-X warn_default_encoding: enable opt-in EncodingWarning for 'encoding=None';\n" +
-	"         also PYTHONWARNDEFAULTENCODING"
+	"         build and disabled otherwise; also #e{PYTHON_THREAD_INHERIT_CONTEXT}\n" +
+	"#s{-X} #L{tracemalloc}#b{[=N]}: trace Python memory allocations; N sets a traceback limit\n" +
+	"         of #B{N} frames (default: #B{1}); also #e{PYTHONTRACEMALLOC}#B{=N}\n" +
+	"#s{-X} #L{utf8}#b{[=0|1]}: enable (#B{1}) or disable (#B{0}) UTF-8 mode; also #e{PYTHONUTF8}\n" +
+	"#s{-X} #L{warn_default_encoding}: enable opt-in EncodingWarning for 'encoding=None';\n" +
+	"         also #e{PYTHONWARNDEFAULTENCODING}\n"
 
 /* Envvars that don't have equivalent command-line options are listed first */
 // orochi: the lines of PYTHONDUMPREFS, PYTHONDUMPREFSFILE, PYTHON_GIL,
@@ -170,77 +292,76 @@ const usage_xoptions = "" +
 // free-threaded, debug and Py_STATS builds have, are left out, as in
 // CPython's default build; the lines of macOS and Windows are in on those
 // systems only (isApple, MS_WINDOWS).
-var usage_envvars = "" +
-	"Environment variables that change behavior:\n" +
-	"PYTHONASYNCIODEBUG: enable asyncio debug mode\n" +
-	"PYTHON_BASIC_REPL: use the traditional parser-based REPL\n" +
-	"PYTHONBREAKPOINT: if this variable is set to 0, it disables the default\n" +
+var usage_envvars = "#h{Environment variables that change behavior:}\n" +
+	"#E{PYTHONASYNCIODEBUG}: enable asyncio debug mode\n" +
+	"#E{PYTHON_BASIC_REPL}: use the traditional parser-based REPL\n" +
+	"#E{PYTHONBREAKPOINT}: if this variable is set to #B{0}, it disables the default\n" +
 	"                  debugger.  It can be set to the callable of your debugger of\n" +
 	"                  choice.\n" +
-	"PYTHONCASEOK    : ignore case in 'import' statements (Windows)\n" +
-	"PYTHONCOERCECLOCALE: if this variable is set to 0, it disables the locale\n" +
-	"                  coercion behavior.  Use PYTHONCOERCECLOCALE=warn to request\n" +
+	"#E{PYTHONCASEOK}    : ignore case in 'import' statements (Windows)\n" +
+	"#E{PYTHONCOERCECLOCALE}: if this variable is set to #B{0}, it disables the locale\n" +
+	"                  coercion behavior.  Use #e{PYTHONCOERCECLOCALE}#B{=warn} to request\n" +
 	"                  display of locale coercion and locale compatibility warnings\n" +
 	"                  on stderr.\n" +
-	"PYTHON_COLORS   : if this variable is set to 1, the interpreter will colorize\n" +
-	"                  various kinds of output.  Setting it to 0 deactivates\n" +
+	"#E{PYTHON_COLORS}   : if this variable is set to #B{1}, the interpreter will colorize\n" +
+	"                  various kinds of output.  Setting it to #B{0} deactivates\n" +
 	"                  this behavior.\n" +
-	ifString(isApple, "PYTHONEXECUTABLE: set sys.argv[0] to this value (macOS only)\n") +
-	"PYTHONHASHSEED  : if this variable is set to 'random', a random value is used\n" +
+	ifString(isApple, "#E{PYTHONEXECUTABLE}: set sys.argv[0] to this value (macOS only)\n") +
+	"#E{PYTHONHASHSEED}  : if this variable is set to 'random', a random value is used\n" +
 	"                  to seed the hashes of str and bytes objects.  It can also be\n" +
 	"                  set to an integer in the range [0,4294967295] to get hash\n" +
 	"                  values with a predictable seed.\n" +
-	"PYTHON_HISTORY  : the location of a .python_history file.\n" +
-	"PYTHONHOME      : alternate <prefix> directory (or <prefix>%lc<exec_prefix>).\n" +
-	"                  The default module search path uses %s.\n" +
-	"PYTHONIOENCODING: encoding[:errors] used for stdin/stdout/stderr\n" +
-	ifString(MS_WINDOWS, "PYTHONLEGACYWINDOWSFSENCODING: use legacy \"mbcs\" encoding for file system\n"+
-		"PYTHONLEGACYWINDOWSSTDIO: use legacy Windows stdio\n") +
-	"PYTHONMALLOC    : set the Python memory allocators and/or install debug hooks\n" +
-	"                  on Python memory allocators.  Use PYTHONMALLOC=debug to\n" +
+	"#E{PYTHON_HISTORY}  : the location of a .python_history file.\n" +
+	"#E{PYTHONHOME}      : alternate <prefix> directory (or <prefix>#D<exec_prefix>).\n" +
+	"                  The default module search path uses #H.\n" +
+	"#E{PYTHONIOENCODING}: encoding[:errors] used for stdin/stdout/stderr\n" +
+	ifString(MS_WINDOWS, "#E{PYTHONLEGACYWINDOWSFSENCODING}: use legacy \"mbcs\" encoding for file system\n"+
+		"#E{PYTHONLEGACYWINDOWSSTDIO}: use legacy Windows stdio\n") +
+	"#E{PYTHONMALLOC}    : set the Python memory allocators and/or install debug hooks\n" +
+	"                  on Python memory allocators.  Use #e{PYTHONMALLOC}#B{=debug} to\n" +
 	"                  install debug hooks.\n" +
-	"PYTHONMALLOCSTATS: print memory allocator statistics\n" +
-	"PYTHONPATH      : '%lc'-separated list of directories prefixed to the\n" +
+	"#E{PYTHONMALLOCSTATS}: print memory allocator statistics\n" +
+	"#E{PYTHONPATH}      : '#D'-separated list of directories prefixed to the\n" +
 	"                  default module search path.  The result is sys.path.\n" +
-	"PYTHONPLATLIBDIR: override sys.platlibdir\n" +
-	"PYTHONSTARTUP   : file executed on interactive startup (no default)\n" +
-	"PYTHONUSERBASE  : defines the user base directory (site.USER_BASE)\n" +
+	"#E{PYTHONPLATLIBDIR}: override sys.platlibdir\n" +
+	"#E{PYTHONSTARTUP}   : file executed on interactive startup (no default)\n" +
+	"#E{PYTHONUSERBASE}  : defines the user base directory (site.USER_BASE)\n" +
 	"\n" +
-	"These variables have equivalent command-line options (see --help for details):\n" +
-	"PYTHON_CONTEXT_AWARE_WARNINGS: if true (1), enable thread-safe warnings\n" +
-	"                  module behaviour (-X context_aware_warnings)\n" +
-	"PYTHON_CPU_COUNT: override the return value of os.cpu_count() (-X cpu_count)\n" +
-	"PYTHONDEBUG     : enable parser debug mode (-d)\n" +
-	"PYTHONDEVMODE   : enable Python Development Mode (-X dev)\n" +
-	"PYTHONDONTWRITEBYTECODE: don't write .pyc files (-B)\n" +
-	"PYTHONFAULTHANDLER: dump the Python traceback on fatal errors (-X faulthandler)\n" +
-	"PYTHON_FROZEN_MODULES: whether to use frozen modules; the default is \"on\"\n" +
-	"                  for installed Python and \"off\" for a local build\n" +
-	"                  (-X frozen_modules)\n" +
-	"PYTHONINSPECT   : inspect interactively after running script (-i)\n" +
-	"PYTHONINTMAXSTRDIGITS: limit the size of int<->str conversions;\n" +
-	"                  0 disables the limit (-X int_max_str_digits=N)\n" +
-	"PYTHON_LAZY_IMPORTS: control global lazy imports (-X lazy_imports)\n" +
-	"PYTHONNODEBUGRANGES: don't include extra location information in code objects\n" +
-	"                  (-X no_debug_ranges)\n" +
-	"PYTHONNOUSERSITE: disable user site directory (-s)\n" +
-	"PYTHONOPTIMIZE  : enable level 1 optimizations (-O)\n" +
-	"PYTHON_PERF_JIT_SUPPORT: enable Linux \"perf\" profiler support with JIT\n" +
-	"                  (-X perf_jit)\n" +
-	"PYTHONPERFSUPPORT: support the Linux \"perf\" profiler (-X perf)\n" +
-	"PYTHONPROFILEIMPORTTIME: show how long each import takes (-X importtime)\n" +
-	"PYTHONPYCACHEPREFIX: root directory for bytecode cache (pyc) files\n" +
-	"                  (-X pycache_prefix)\n" +
-	"PYTHONSAFEPATH  : don't prepend a potentially unsafe path to sys.path.\n" +
-	"PYTHON_THREAD_INHERIT_CONTEXT: if true (1), threads inherit context vars\n" +
-	"                  (-X thread_inherit_context)\n" +
-	"PYTHONTRACEMALLOC: trace Python memory allocations (-X tracemalloc)\n" +
-	"PYTHONUNBUFFERED: disable stdout/stderr buffering (-u)\n" +
-	"PYTHONUTF8      : control the UTF-8 mode (-X utf8)\n" +
-	"PYTHONVERBOSE   : trace import statements (-v)\n" +
-	"PYTHONWARNDEFAULTENCODING: enable opt-in EncodingWarning for 'encoding=None'\n" +
-	"                  (-X warn_default_encoding)\n" +
-	"PYTHONWARNINGS  : warning control (-W)\n"
+	"#h{These variables have equivalent command-line options (see }#e{--help} for details):\n" +
+	"#E{PYTHON_CONTEXT_AWARE_WARNINGS}: if true (#B{1}), enable thread-safe warnings\n" +
+	"                  module behaviour (#S{-X} #e{context_aware_warnings})\n" +
+	"#E{PYTHON_CPU_COUNT}: override the return value of os.cpu_count() (#S{-X} #e{cpu_count})\n" +
+	"#E{PYTHONDEBUG}     : enable parser debug mode (#S{-d})\n" +
+	"#E{PYTHONDEVMODE}   : enable Python Development Mode (#S{-X} #e{dev})\n" +
+	"#E{PYTHONDONTWRITEBYTECODE}: don't write .pyc files (#S{-B})\n" +
+	"#E{PYTHONFAULTHANDLER}: dump the Python traceback on fatal errors (#S{-X} #e{faulthandler})\n" +
+	"#E{PYTHON_FROZEN_MODULES}: whether to use frozen modules; the default is \"#B{on}\"\n" +
+	"                  for installed Python and \"#B{off}\" for a local build\n" +
+	"                  (#S{-X} #e{frozen_modules})\n" +
+	"#E{PYTHONINSPECT}   : inspect interactively after running script (#S{-i})\n" +
+	"#E{PYTHONINTMAXSTRDIGITS}: limit the size of int<->str conversions;\n" +
+	"                  0 disables the limit (#S{-X} #e{int_max_str_digits}#B{=N})\n" +
+	"#E{PYTHON_LAZY_IMPORTS}: control global lazy imports (#S{-X} #e{lazy_imports})\n" +
+	"#E{PYTHONNODEBUGRANGES}: don't include extra location information in code objects\n" +
+	"                  (#S{-X} #e{no_debug_ranges})\n" +
+	"#E{PYTHONNOUSERSITE}: disable user site directory (#S{-s})\n" +
+	"#E{PYTHONOPTIMIZE}  : enable level 1 optimizations (#S{-O})\n" +
+	"#E{PYTHON_PERF_JIT_SUPPORT}: enable Linux \"perf\" profiler support with JIT\n" +
+	"                  (#S{-X} #e{perf_jit})\n" +
+	"#E{PYTHONPERFSUPPORT}: support the Linux \"perf\" profiler (#S{-X} #e{perf})\n" +
+	"#E{PYTHONPROFILEIMPORTTIME}: show how long each import takes (#S{-X} #e{importtime})\n" +
+	"#E{PYTHONPYCACHEPREFIX}: root directory for bytecode cache (pyc) files\n" +
+	"                  (#S{-X} #e{pycache_prefix})\n" +
+	"#E{PYTHONSAFEPATH}  : don't prepend a potentially unsafe path to sys.path.\n" +
+	"#E{PYTHON_THREAD_INHERIT_CONTEXT}: if true (#B{1}), threads inherit context vars\n" +
+	"                  (#S{-X} #e{thread_inherit_context})\n" +
+	"#E{PYTHONTRACEMALLOC}: trace Python memory allocations (#S{-X} #e{tracemalloc})\n" +
+	"#E{PYTHONUNBUFFERED}: disable stdout/stderr buffering (#S{-u})\n" +
+	"#E{PYTHONUTF8}      : control the UTF-8 mode (#S{-X} #e{utf8})\n" +
+	"#E{PYTHONVERBOSE}   : trace import statements (#S{-v})\n" +
+	"#E{PYTHONWARNDEFAULTENCODING}: enable opt-in EncodingWarning for 'encoding=None'\n" +
+	"                  (#S{-X} #e{warn_default_encoding})\n" +
+	"#E{PYTHONWARNINGS}  : warning control (#S{-W})\n"
 
 // PYTHONHOMEHELP is the default module search path that the help of
 // PYTHONHOME names.
@@ -521,6 +642,7 @@ type PyConfig struct {
 	DumpRefs              int
 	DumpRefsFile          *string
 	MallocStats           int
+	PymallocHugepages     int
 	FilesystemEncoding    *string
 	FilesystemErrors      *string
 	PycachePrefix         *string
@@ -1045,6 +1167,15 @@ func config_read_env_vars(config *PyConfig) PyStatus {
 	if config_get_env(config, "PYTHONMALLOCSTATS") != "" {
 		config.MallocStats = 1
 	}
+	if env := _Py_GetEnv(environ, use_env, "PYTHON_PYMALLOC_HUGEPAGES"); env != "" {
+		var value int
+		if _Py_str_to_int(env, &value) < 0 || value < 0 {
+			/* PYTHON_PYMALLOC_HUGEPAGES=text or negative
+			   behaves as PYTHON_PYMALLOC_HUGEPAGES=1 */
+			value = 1
+		}
+		config.PymallocHugepages = b2i(value > 0)
+	}
 
 	if config.DumpRefsFile == nil {
 		status = CONFIG_GET_ENV_DUP(config, &config.DumpRefsFile, "PYTHONDUMPREFSFILE")
@@ -1200,6 +1331,30 @@ func config_init_lazy_imports(config *PyConfig) PyStatus {
 				"expected 'all' or 'normal'")
 		}
 		config.LazyImports = lazy_imports
+	}
+	return _PyStatus_OK()
+}
+
+// config_init_pathconfig_warnings reads PYTHON_PATHCONFIG_WARNINGS and
+// -X pathconfig_warnings.
+func config_init_pathconfig_warnings(config *PyConfig) PyStatus {
+	if env := config_get_env(config, "PYTHON_PATHCONFIG_WARNINGS"); env != "" {
+		var enabled int
+		if _Py_str_to_int(env, &enabled) < 0 || (enabled < 0) || (enabled > 1) {
+			return _PyStatus_ERR(
+				"PYTHON_PATHCONFIG_WARNINGS=N: N is missing or invalid")
+		}
+		config.PathconfigWarnings = enabled
+	}
+
+	if xoption, ok := config_get_xoption(config, "pathconfig_warnings"); ok {
+		var enabled int
+		sep := strings.IndexByte(xoption, '=')
+		if sep < 0 || (config_wstr_to_int(xoption[sep+1:], &enabled) < 0) || (enabled < 0) || (enabled > 1) {
+			return _PyStatus_ERR(
+				"-X pathconfig_warnings=n: n is missing or invalid")
+		}
+		config.PathconfigWarnings = enabled
 	}
 	return _PyStatus_OK()
 }
@@ -1479,6 +1634,11 @@ func config_read_complex_options(config *PyConfig) PyStatus {
 		return status
 	}
 
+	status = config_init_pathconfig_warnings(config)
+	if _PyStatus_EXCEPTION(status) {
+		return status
+	}
+
 	return _PyStatus_OK()
 }
 
@@ -1514,9 +1674,20 @@ func config_get_stdio_errors(config *PyConfig, preconfig *PyPreConfig) string {
 
 // config_get_locale_encoding stores the encoding of the locale in
 // *locale_encoding.
-// orochi: always "utf-8" (see the top of the file).
 func config_get_locale_encoding(config *PyConfig, preconfig *PyPreConfig, locale_encoding **string) PyStatus {
-	encoding := "utf-8"
+	var encoding string
+	if preconfig.Utf8Mode != 0 {
+		encoding = "utf-8"
+	} else {
+		// _Py_GetLocaleEncoding(): the codeset of the run's LC_CTYPE
+		// locale. It is an ASCII codeset name, which needs no decoding.
+		encoding = config.runtime.nl_langinfo_CODESET()
+		if encoding == "" {
+			// Use UTF-8 if nl_langinfo() returns an empty string. It can
+			// happen on macOS if the LC_CTYPE locale is not supported.
+			encoding = "utf-8"
+		}
+	}
 	return PyConfig_SetString(config, locale_encoding, &encoding)
 }
 
@@ -1819,26 +1990,26 @@ func config_usage(config *PyConfig, error int, program string) {
 	if error != 0 {
 		f = config.Stderr
 	}
+	colorize := _Py_can_colorize(config, f)
 
-	cfprintf_ls(f, usage_line, program)
+	fprint_help(f, usage_line, colorize, &program)
 	if error != 0 {
 		cfputs("Try `python -h' for more information.\n", f)
 	} else {
-		cfputs(usage_help, f)
+		fprint_help(f, usage_help, colorize, nil)
 	}
 }
 
 // config_envvars_usage writes the help of the environment variables.
 func config_envvars_usage(config *PyConfig) {
-	s := strings.Replace(usage_envvars, "%lc", string(DELIM), 1)
-	s = strings.Replace(s, "%s", PYTHONHOMEHELP, 1)
-	s = strings.Replace(s, "%lc", string(DELIM), 1)
-	cfputs(s, config.Stdout)
+	colorize := _Py_can_colorize(config, config.Stdout)
+	fprint_help(config.Stdout, usage_envvars, colorize, nil)
 }
 
 // config_xoptions_usage writes the help of the -X options.
 func config_xoptions_usage(config *PyConfig) {
-	cfputs(usage_xoptions+"\n", config.Stdout)
+	colorize := _Py_can_colorize(config, config.Stdout)
+	fprint_help(config.Stdout, usage_xoptions, colorize, nil)
 }
 
 // config_complete_usage writes the help of the options, the environment
@@ -2644,15 +2815,13 @@ type PyPreConfig struct {
 
 	/* Enable UTF-8 mode? (PEP 540)
 
-	   Disabled by default (equals to 0).
+	   If equal to 1, use the UTF-8 encoding and use "surrogateescape" for the
+	   stdin & stdout error handlers.
 
-	   Set to 1 by "-X utf8" and "-X utf8=1" command line options.
-	   Set to 1 by PYTHONUTF8=1 environment variable.
+	   Enabled by default (equal to 1; PEP 686), or if Py_UTF8Mode=1,
+	   or if "-X utf8=1" or PYTHONUTF8=1.
 
-	   Set to 0 by "-X utf8=0" and PYTHONUTF8=0.
-
-	   If equals to -1, it is set to 1 if the LC_CTYPE locale is "C" or
-	   "POSIX", otherwise it is set to 0. Inherit Py_UTF8Mode value value. */
+	   Set to 0 by "-X utf8=0" or PYTHONUTF8=0. */
 	Utf8Mode int
 
 	/* If non-zero, enable the Python Development Mode.
@@ -2690,8 +2859,8 @@ func _PyPreConfig_InitCompatConfig(config *PyPreConfig) {
 	config.UseEnvironment = -1
 	config.ConfigureLocale = 1
 
-	/* bpo-36443: C locale coercion (PEP 538) and UTF-8 Mode (PEP 540)
-	   are disabled by default using the Compat configuration.
+	/* gh-80624: C locale coercion (PEP 538) is disabled by default using
+	   the Compat configuration.
 
 	   Py_UTF8Mode=0 disables the UTF-8 mode. PYTHONUTF8 environment variable
 	   is ignored (even if use_environment=1). */
@@ -2715,8 +2884,8 @@ func PyPreConfig_InitPythonConfig(config *PyPreConfig) {
 	config.Isolated = 0
 	config.ParseArgv = 1
 	config.UseEnvironment = 1
-	/* Set to -1 to enable C locale coercion (PEP 538) and UTF-8 Mode (PEP 540)
-	   depending on the LC_CTYPE locale, PYTHONUTF8 and PYTHONCOERCECLOCALE
+	/* Set to -1 to enable C locale coercion (PEP 538) depending on
+	   the LC_CTYPE locale, PYTHONUTF8 and PYTHONCOERCECLOCALE
 	   environment variables. */
 	config.CoerceCLocale = -1
 	config.CoerceCLocaleWarn = -1
@@ -2865,9 +3034,9 @@ func _Py_get_xoption(xoptions []string, name string) (string, bool) {
 	return "", false
 }
 
-// preconfig_init_utf8_mode reads -X utf8, PYTHONUTF8 and the locale into
-// config's utf8_mode. orochi: with the runtime state, whose LC_CTYPE
-// locale it reads.
+// preconfig_init_utf8_mode reads -X utf8 and PYTHONUTF8 into config's
+// utf8_mode, which defaults to 1. orochi: with the runtime state, whose
+// LC_CTYPE locale it no longer reads.
 func preconfig_init_utf8_mode(runtime *_PyRuntimeState, config *PyPreConfig, cmdline *_PyPreCmdline) PyStatus {
 	if MS_WINDOWS {
 		if config.LegacyWindowsFsEncoding != 0 {
@@ -2908,7 +3077,6 @@ func preconfig_init_utf8_mode(runtime *_PyRuntimeState, config *PyPreConfig, cmd
 		return _PyStatus_OK()
 	}
 
-	/* PEP 686: the UTF-8 Mode is on by default, whatever the locale */
 	config.Utf8Mode = 1
 	return _PyStatus_OK()
 }
