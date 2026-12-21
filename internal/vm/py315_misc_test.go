@@ -109,3 +109,25 @@ consts = [c for c in f.__code__.co_consts if isinstance(c, frozenset)]
 print('const', [gc.is_tracked(c) for c in consts])
 `)
 }
+
+// TestPy315ImportFrozendictGlobals checks that a relative import takes a
+// frozendict for its globals, as resolve_name of CPython 3.15.3 does.
+func TestPy315ImportFrozendictGlobals(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(label, f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(label, 'raises', type(e).__name__, e)
+    else:
+        print(label, 'returns', r)
+g = frozendict({'__name__': 'nopkg_q.mod', '__package__': 'nopkg_q'})
+show('frozendict', lambda: __import__('x', g, None, None, 1))
+show('frozendict no package', lambda: __import__('x', frozendict({'__name__': 'nopkg_q'}), None, None, 1))
+show('empty frozendict', lambda: __import__('x', frozendict(), None, None, 1))
+show('dict', lambda: __import__('x', dict(g), None, None, 1))
+show('int', lambda: __import__('x', 1, None, None, 1))
+show('list', lambda: __import__('x', [], None, None, 1))
+show('level 0', lambda: __import__('os', frozendict(), None, None, 0).__name__)
+`)
+}

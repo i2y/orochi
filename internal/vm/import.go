@@ -2279,8 +2279,9 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 		PyErr_SetString(ts, PyExc_KeyError, "'__name__' not in globals")
 		return NULL
 	}
-	if !PyDict_Check(globals) {
-		PyErr_SetString(ts, PyExc_TypeError, "globals must be a dict")
+	if !PyAnyDict_Check(globals) {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"globals must be a dict or a frozendict")
 		return NULL
 	}
 	if PyDict_GetItemRef(ts, globals, _Py_ID.__package__.value(), &pkg) < 0 {

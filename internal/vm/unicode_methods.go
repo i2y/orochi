@@ -4584,8 +4584,8 @@ const unicode_replace__doc__ = "replace($self, old, new, /, count=-1)\n" +
 	"    Maximum number of occurrences to replace.\n" +
 	"    -1 (the default value) means replace all occurrences.\n" +
 	"\n" +
-	"If the optional argument count is given, only the first count occurrences are\n" +
-	"replaced."
+	"If count is given, only the first count occurrences are replaced.\n" +
+	"If count is not specified or -1, then all occurrences are replaced."
 
 const unicode_removeprefix__doc__ = "removeprefix($self, prefix, /)\n" +
 	"--\n" +

@@ -1240,10 +1240,9 @@ func itertools_tee_impl(ts *ThreadState, module, iterable Value, n int) Value {
 // cycleobject is a cycle.
 type cycleobject struct {
 	Object
-	it        Value
-	saved     Value
-	index     int
-	firstpass int
+	it    Value
+	saved Value
+	index int
 }
 
 // cycleobject_CAST returns the cycle op refers to.
@@ -1300,8 +1299,7 @@ func itertools_cycle_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Va
 	lz = cycleobject_CAST(op)
 	lz.it = it
 	lz.saved = saved
-	lz.index = 0
-	lz.firstpass = 0
+	lz.index = -1
 
 	return op
 }
@@ -1314,12 +1312,11 @@ func cycle_next(ts *ThreadState, op Value) Value {
 	lz := cycleobject_CAST(op)
 	var item Value
 
-	if !lz.it.IsNULL() {
+	index := lz.index // FT_ATOMIC_LOAD_SSIZE_RELAXED(lz->index)
+
+	if index < 0 {
 		item = PyIter_Next(ts, lz.it)
 		if !item.IsNULL() {
-			if lz.firstpass != 0 {
-				return item
-			}
 			if PyList_Append(ts, lz.saved, item) != 0 {
 				return NULL
 			}
@@ -1329,23 +1326,27 @@ func cycle_next(ts *ThreadState, op Value) Value {
 		if PyErr_Occurred(ts) != nil {
 			return NULL
 		}
-		lz.it = NULL
+		index = 0
+		lz.index = 0
+		lz.it = NULL // Py_CLEAR(lz->it), as the build with the GIL does
 	}
 	if PyList_GET_SIZE(asList(lz.saved)) == 0 {
 		return NULL
 	}
-	item = PyList_GET_ITEM(asList(lz.saved), lz.index)
-	lz.index++
-	if lz.index >= PyList_GET_SIZE(asList(lz.saved)) {
-		lz.index = 0
+	item = PyList_GetItemRef(ts, lz.saved, index)
+	// assert(item)
+	index++
+	if index >= PyList_GET_SIZE(asList(lz.saved)) {
+		index = 0
 	}
+	lz.index = index // FT_ATOMIC_STORE_SSIZE_RELAXED(lz->index, index)
 	return item
 }
 
 func init() {
 	cycle_type = TypeObject{
 		TpName:      "itertools.cycle",
-		TpBasicsize: 48, // sizeof(cycleobject)
+		TpBasicsize: 40, // sizeof(cycleobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE,

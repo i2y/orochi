@@ -222,7 +222,7 @@ func match_class_attr(ts *ThreadState, subject, typ, name, seen Value) Value {
 // not... that's our caller's problem. All we know is that the match failed.
 func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs Value) Value {
 	if !PyType_Check(typ) {
-		e := "called match pattern must be a class"
+		e := "class pattern must refer to a class"
 		PyErr_Format(ts, PyExc_TypeError, e)
 		return NULL
 	}
