@@ -74,15 +74,15 @@ func libFiles(t *testing.T) map[string][]byte {
 	return files
 }
 
-// TestSources checks that stdlib.FS holds the 561 sources and CPython's
+// TestSources checks that stdlib.FS holds the 599 sources and CPython's
 // license, which are committed, and that lib.zip, which the package embeds,
 // holds the files of lib/: the same names and the same bytes. The zips
 // themselves are not compared, since compress/flate's output may change
 // from one Go version to another.
 func TestSources(t *testing.T) {
 	sources, _ := embeddedFiles(t)
-	if len(sources) != 561 {
-		t.Fatalf("stdlib.FS has %d Python sources, want 561; run tools/gen-stdlib.sh", len(sources))
+	if len(sources) != 599 {
+		t.Fatalf("stdlib.FS has %d Python sources, want 599; run tools/gen-stdlib.sh", len(sources))
 	}
 	want := libFiles(t)
 	got := 0
