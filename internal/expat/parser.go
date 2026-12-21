@@ -372,7 +372,11 @@ func (p *Parser) callProcessor(data []byte, start, end int) (int, XMLError) {
 	endPtr := start
 	var ret XMLError
 	for {
+		p.errorEndPtr = endPtr
 		endPtr, ret = p.processor(p, data, endPtr, end)
+		if ret != XML_ERROR_NONE {
+			endPtr = p.errorEndPtr
+		}
 		if p.parsingStatus.parsing != XML_PARSING {
 			p.reenter = false
 		}
@@ -392,6 +396,21 @@ func (p *Parser) callProcessor(data []byte, start, end int) (int, XMLError) {
 		}
 	}
 	return endPtr, ret
+}
+
+// setErrorEndPtr records that C has set the processor's *endPtr to pos, which
+// is an offset in the text of enc.
+//
+// orochi: C's processors write the end of what they have consumed through a
+// pointer, and mostly not when they fail: the parser then stays where it was
+// before the call. A Go processor returns the end together with the error, so
+// the few writes that C does before an error are recorded here, and
+// callProcessor uses them. While an internal entity is processed, C's pointer
+// is that of a local variable.
+func (p *Parser) setErrorEndPtr(enc *encoding, pos int) {
+	if enc == p.encoding {
+		p.errorEndPtr = pos
+	}
 }
 
 // GetBuffer is XML_GetBuffer. The returned slice must be filled before
@@ -501,6 +520,9 @@ func (p *Parser) parseFirst(s []byte, isFinal bool) XMLStatus {
 		s = []byte{}
 	}
 	n := len(s)
+	// orochi: a position of an earlier call is not one in s. C compares the
+	// pointers with s, and finds that they are not.
+	p.eventPtr, p.eventEndPtr = -1, -1
 	p.lastBufferRequestSize = n
 	p.parseEndByteIndex += int64(n)
 	p.positionPtr = 0

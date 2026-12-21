@@ -559,6 +559,7 @@ func doCdataSection(p *Parser, enc *encoding, data []byte, s, end int, haveMore 
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
+			p.setErrorEndPtr(enc, next)
 			if p.parsingStatus.parsing == XML_FINISHED {
 				return next, true, next, XML_ERROR_ABORTED
 			}

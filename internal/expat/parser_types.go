@@ -318,6 +318,7 @@ type Parser struct {
 	parseEndByteIndex       int64
 	parseEndPtr             int
 	partialTokenBytesBefore int
+	errorEndPtr             int // orochi: see setErrorEndPtr.
 	reparseDeferralEnabled  bool
 	lastBufferRequestSize   int
 	dataBuf                 []byte

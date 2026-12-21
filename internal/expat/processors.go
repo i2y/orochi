@@ -269,7 +269,7 @@ func entityValueInitProcessor(p *Parser, data []byte, s, end int) (int, XMLError
 				return next, XML_ERROR_PARTIAL_CHAR
 			}
 			_, err := p.storeEntityValue(p.encoding, data, s, end, XML_ACCOUNT_DIRECT)
-			return end, err
+			return s, err
 		} else if tok == XML_TOK_XML_DECL {
 			if result := processXmlDecl(p, false, data, start, next); result != XML_ERROR_NONE {
 				return next, result
@@ -277,14 +277,17 @@ func entityValueInitProcessor(p *Parser, data []byte, s, end int) (int, XMLError
 			if p.parsingStatus.parsing == XML_FINISHED {
 				return next, XML_ERROR_ABORTED
 			}
+			p.errorEndPtr = next
 			p.processor = entityValueProcessor
 			return entityValueProcessor(p, data, next, end)
 		} else if tok == XML_TOK_BOM {
 			if !accountingDiffTolerated(p, tok, next-s, XML_ACCOUNT_DIRECT) {
 				return next, XML_ERROR_AMPLIFICATION_LIMIT_BREACH
 			}
+			p.errorEndPtr = next
 			s = next
 		} else if tok == XML_TOK_INSTANCE_START {
+			p.errorEndPtr = next
 			return next, XML_ERROR_SYNTAX
 		}
 		start = next
@@ -346,8 +349,9 @@ func entityValueProcessor(p *Parser, data []byte, s, end int) (int, XMLError) {
 				return next, XML_ERROR_PARTIAL_CHAR
 			}
 			_, err := p.storeEntityValue(enc, data, s, end, XML_ACCOUNT_DIRECT)
-			return end, err
+			return s, err
 		} else if tok == XML_TOK_INSTANCE_START {
+			p.errorEndPtr = next
 			return next, XML_ERROR_SYNTAX
 		}
 		start = next
