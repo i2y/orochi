@@ -156,7 +156,7 @@ with warnings.catch_warnings():
 
 for fn in ("enable", "disable", "is_enabled", "dump_traceback", "dump_c_stack",
            "dump_traceback_later", "cancel_dump_traceback_later", "register",
-           "unregister", "_read_null", "_sigsegv", "_fatal_error_c_thread",
+           "unregister", "_sigsegv", "_fatal_error_c_thread",
            "_sigabrt", "_sigfpe", "_stack_overflow"):
     o = getattr(faulthandler, fn)
     print(fn, repr(o.__doc__), o.__text_signature__, o.__module__, type(o).__name__)
@@ -351,8 +351,6 @@ var faulthandlerCrashPrograms = []struct {
 		signal: syscall.SIGSEGV},
 	{name: "no_c_stack", src: "import faulthandler\nfaulthandler.enable(c_stack=False)\nfaulthandler._sigsegv()\n",
 		signal: syscall.SIGSEGV},
-	{name: "read_null", src: "import faulthandler\nfaulthandler.enable()\nfaulthandler._read_null()\n",
-		signal: syscall.SIGSEGV, goPanic: true},
 	{name: "fatal_error_c_thread", src: "import faulthandler\nfaulthandler.enable()\nfaulthandler._fatal_error_c_thread()\n",
 		signal: syscall.SIGABRT, noCStack: true, anySig: true},
 	{name: "dump_traceback_later_exit", src: "import faulthandler, time\nfaulthandler.dump_traceback_later(0.2, exit=True)\ntime.sleep(10)\n",

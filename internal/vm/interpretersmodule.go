@@ -653,7 +653,8 @@ func interp_new_config(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return _PyNamespace_New(ts, dict)
 }
 
-const new_config_doc = "new_config(name='isolated', /, **overrides) -> type.SimpleNamespace\n" +
+const new_config_doc = "new_config($module, name='isolated', /, **overrides)\n" +
+	"--\n" +
 	"\n" +
 	"Return a representation of a new PyInterpreterConfig.\n" +
 	"\n" +
@@ -663,13 +664,37 @@ const new_config_doc = "new_config(name='isolated', /, **overrides) -> type.Simp
 	"Any keyword arguments are set on the corresponding config fields,\n" +
 	"overriding the initial values."
 
+var _interpreters_create_parser = &_PyArg_Parser{keywords: []string{"config", "reqrefs"}, fname: "create"}
+
 func interp_create(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"config", "reqrefs"}
+	// orochi: the parsing of the clinic wrapper of create
+	// (METH_FASTCALL|METH_KEYWORDS), of the arguments that the tuple and
+	// the dict bring.  The reads of the entries of the unpacked arguments
+	// are guarded by the count of the passed optional arguments, as in
+	// the clinic wrapper.
 	var configobj Value
 	reqrefs := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|O$p:create", kwlist,
-		&configobj, &reqrefs) {
+
+	argsbuf := make([]Value, 2)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_create_parser, 0, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs
+	if noptargs != 0 && !unpacked[0].IsNULL() {
+		configobj = unpacked[0]
+		noptargs--
+	}
+	if noptargs != 0 && !unpacked[1].IsNULL() {
+		reqrefs = PyObject_IsTrue(ts, unpacked[1])
+		if reqrefs < 0 {
+			return NULL
+		}
 	}
 
 	var config PyInterpreterConfig
@@ -701,27 +726,44 @@ func interp_create(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return idobj
 }
 
-const create_doc = "create([config], *, reqrefs=False) -> ID\n" +
+const create_doc = "create($module, /, config='isolated', *, reqrefs=False)\n" +
+	"--\n" +
 	"\n" +
 	"Create a new interpreter and return a unique generated ID.\n" +
 	"\n" +
 	"The caller is responsible for destroying the interpreter before exiting,\n" +
-	"typically by using _interpreters.destroy().  This can be managed \n" +
+	"typically by using _interpreters.destroy().  This can be managed\n" +
 	"automatically by passing \"reqrefs=True\" and then using _incref() and\n" +
 	"_decref() appropriately.\n" +
 	"\n" +
 	"\"config\" must be a valid interpreter config or the name of a\n" +
-	"predefined config (\"isolated\" or \"legacy\").  The default\n" +
-	"is \"isolated\"."
+	"predefined config ('isolated' or 'legacy').  The default\n" +
+	"is 'isolated'."
+
+var _interpreters_destroy_parser = &_PyArg_Parser{keywords: []string{"id", "restrict"}, fname: "destroy"}
 
 func interp_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"id", "restrict"}
+	// orochi: the parsing of the clinic wrapper of destroy, as in create.
 	var id Value
 	restricted := 0
-	// XXX Use "L" for id?
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O|$p:destroy", kwlist, &id, &restricted) {
+
+	argsbuf := make([]Value, 2)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_destroy_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	id = unpacked[0]
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 && !unpacked[1].IsNULL() {
+		restricted = PyObject_IsTrue(ts, unpacked[1])
+		if restricted < 0 {
+			return NULL
+		}
 	}
 
 	// Look up the interpreter.
@@ -753,20 +795,36 @@ func interp_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	return Py_None
 }
 
-const destroy_doc = "destroy(id, *, restrict=False)\n" +
+const destroy_doc = "destroy($module, /, id, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Destroy the identified interpreter.\n" +
 	"\n" +
 	"Attempting to destroy the current interpreter raises InterpreterError.\n" +
 	"So does an unrecognized ID."
 
+var _interpreters_list_all_parser = &_PyArg_Parser{keywords: []string{"require_ready"}, fname: "list_all"}
+
 func interp_list_all(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	kwlist := []string{"require_ready"}
+	// orochi: the parsing of the clinic wrapper of list_all, as in create.
 	reqready := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"|$p:"+_interpreters_MODULE_NAME_STR+".list_all",
-		kwlist, &reqready) {
+
+	argsbuf := make([]Value, 1)
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil,
+		_interpreters_list_all_parser, 0, 0, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs
+	if noptargs != 0 && !unpacked[0].IsNULL() {
+		reqready = PyObject_IsTrue(ts, unpacked[0])
+		if reqready < 0 {
+			return NULL
+		}
 	}
 
 	ids := PyList_New(0).value()
@@ -791,7 +849,8 @@ func interp_list_all(ts *ThreadState, self Value, args *TupleObject, kwargs *Dic
 	return ids
 }
 
-const list_all_doc = "list_all() -> [(ID, whence)]\n" +
+const list_all_doc = "list_all($module, /, *, require_ready=False)\n" +
+	"--\n" +
 	"\n" +
 	"Return a list containing the ID of every existing interpreter."
 
@@ -803,27 +862,51 @@ func interp_get_current(ts *ThreadState, self Value) Value {
 	return get_summary(interp)
 }
 
-const get_current_doc = "get_current() -> (ID, whence)\n" +
+const get_current_doc = "get_current($module, /)\n" +
+	"--\n" +
 	"\n" +
-	"Return the ID of current interpreter."
+	"Return (ID, whence) of the current interpreter."
 
 func interp_get_main(ts *ThreadState, self Value) Value {
 	interp := _PyInterpreterState_Main(ts.interp.runtime)
 	return get_summary(interp)
 }
 
-const get_main_doc = "get_main() -> (ID, whence)\n" +
+const get_main_doc = "get_main($module, /)\n" +
+	"--\n" +
 	"\n" +
-	"Return the ID of main interpreter."
+	"Return (ID, whence) of the main interpreter."
+
+var _interpreters_set___main___attrs_parser = &_PyArg_Parser{keywords: []string{"id", "updates", "restrict"}, fname: "set___main___attrs"}
 
 func interp_set___main___attrs(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	kwlist := []string{"id", "updates", "restrict"}
+	// orochi: the parsing of the clinic wrapper of set___main___attrs,
+	// as in create.
 	var id, updates Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"OO!|$p:"+_interpreters_MODULE_NAME_STR+".set___main___attrs",
-		kwlist, &id, &PyDict_Type, &updates, &restricted) {
+
+	argsbuf := make([]Value, 3)
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil,
+		_interpreters_set___main___attrs_parser, 2, 2, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	id = unpacked[0]
+	if !PyDict_Check(unpacked[1]) {
+		_PyArg_BadArgument(ts, "set___main___attrs", "argument 'updates'", "dict", unpacked[1])
+		return NULL
+	}
+	updates = unpacked[1]
+	noptargs := len(args.ObItem) + nkwargs - 2
+	if noptargs != 0 && !unpacked[2].IsNULL() {
+		restricted = PyObject_IsTrue(ts, unpacked[2])
+		if restricted < 0 {
+			return NULL
+		}
 	}
 
 	// Look up the interpreter.
@@ -866,7 +949,8 @@ func interp_set___main___attrs(ts *ThreadState, self Value, args *TupleObject, k
 	return Py_None
 }
 
-const set___main___attrs_doc = "set___main___attrs(id, ns, *, restrict=False)\n" +
+const set___main___attrs_doc = "set___main___attrs($module, /, id, updates, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Bind the given attributes in the interpreter's __main__ module."
 
@@ -877,16 +961,60 @@ func _handle_script_error(runres *run_result) Value {
 	return runres.excinfo
 }
 
+var _interpreters_exec_parser = &_PyArg_Parser{keywords: []string{"id", "code", "shared", "restrict"}, fname: "exec"}
+
+// interp_execfamily_unpack parses the arguments of the clinic wrappers
+// of exec, run_string and run_func (METH_FASTCALL|METH_KEYWORDS), of the
+// arguments that the tuple and the dict bring: two positional arguments,
+// the optional positional-or-keyword shared, the keyword-only restrict.
+// The reads of the entries of the unpacked arguments are guarded by the
+// count of the passed optional arguments, as in the clinic wrappers.
+// arg2name, when not empty, is the name of the second parameter of a
+// wrapper that converts it with unicode, as in run_string.
+func interp_execfamily_unpack(ts *ThreadState, args *TupleObject, kwds *DictObject, parser *_PyArg_Parser, fname, arg2name string,
+	id, arg2, shared *Value, restricted *int) bool {
+	argsbuf := make([]Value, 4)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		parser, 2, 3, 0, false, argsbuf)
+	if unpacked == nil {
+		return false
+	}
+	*id = unpacked[0]
+	if arg2name != "" && !PyUnicode_Check(unpacked[1]) {
+		_PyArg_BadArgument(ts, fname, "argument '"+arg2name+"'", "str", unpacked[1])
+		return false
+	}
+	*arg2 = unpacked[1]
+	noptargs := len(args.ObItem) + nkwargs - 2
+	if noptargs != 0 {
+		if !unpacked[2].IsNULL() {
+			if !PyDict_Check(unpacked[2]) {
+				_PyArg_BadArgument(ts, fname, "argument 'shared'", "dict", unpacked[2])
+				return false
+			}
+			*shared = unpacked[2]
+			noptargs--
+		}
+	}
+	if noptargs != 0 && !unpacked[3].IsNULL() {
+		*restricted = PyObject_IsTrue(ts, unpacked[3])
+		if *restricted < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func interp_exec(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	const FUNCNAME = _interpreters_MODULE_NAME_STR + ".exec"
-	kwlist := []string{"id", "code", "shared", "restrict"}
 	var id, code Value
 	var shared Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"OO|O!$p:"+FUNCNAME, kwlist,
-		&id, &code, &PyDict_Type, &shared,
-		&restricted) {
+	if !interp_execfamily_unpack(ts, args, kwds, _interpreters_exec_parser, "exec", "",
+		&id, &code, &shared, &restricted) {
 		return NULL
 	}
 
@@ -914,9 +1042,11 @@ func interp_exec(ts *ThreadState, self Value, args *TupleObject, kwds *DictObjec
 	return Py_None
 }
 
-const exec_doc = "exec(id, code, shared=None, *, restrict=False)\n" +
+const exec_doc = "exec($module, /, id, code, shared={}, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Execute the provided code in the identified interpreter.\n" +
+	"\n" +
 	"This is equivalent to running the builtin exec() under the target\n" +
 	"interpreter, using the __dict__ of its __main__ module as both\n" +
 	"globals and locals.\n" +
@@ -930,16 +1060,15 @@ const exec_doc = "exec(id, code, shared=None, *, restrict=False)\n" +
 	"If a function is provided, its code object is used and all its state\n" +
 	"is ignored, including its __globals__ dict."
 
+var _interpreters_run_string_parser = &_PyArg_Parser{keywords: []string{"id", "script", "shared", "restrict"}, fname: "run_string"}
+
 func interp_run_string(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
 	const FUNCNAME = _interpreters_MODULE_NAME_STR + ".run_string"
-	kwlist := []string{"id", "script", "shared", "restrict"}
 	var id, script Value
 	var shared Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"OU|O!$p:"+FUNCNAME, kwlist,
-		&id, &script, &PyDict_Type, &shared,
-		&restricted) {
+	if !interp_execfamily_unpack(ts, args, kwds, _interpreters_run_string_parser, "run_string", "script",
+		&id, &script, &shared, &restricted) {
 		return NULL
 	}
 
@@ -970,22 +1099,22 @@ func interp_run_string(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_None
 }
 
-const run_string_doc = "run_string(id, script, shared=None, *, restrict=False)\n" +
+const run_string_doc = "run_string($module, /, id, script, shared={}, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Execute the provided string in the identified interpreter.\n" +
 	"\n" +
-	"(See " + _interpreters_MODULE_NAME_STR + ".exec()."
+	"(See _interpreters.exec().)"
+
+var _interpreters_run_func_parser = &_PyArg_Parser{keywords: []string{"id", "func", "shared", "restrict"}, fname: "run_func"}
 
 func interp_run_func(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
 	const FUNCNAME = _interpreters_MODULE_NAME_STR + ".run_func"
-	kwlist := []string{"id", "func", "shared", "restrict"}
 	var id, fn Value
 	var shared Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"OO|O!$p:"+FUNCNAME, kwlist,
-		&id, &fn, &PyDict_Type, &shared,
-		&restricted) {
+	if !interp_execfamily_unpack(ts, args, kwds, _interpreters_run_func_parser, "run_func", "",
+		&id, &fn, &shared, &restricted) {
 		return NULL
 	}
 
@@ -1023,30 +1152,77 @@ func interp_run_func(ts *ThreadState, self Value, args *TupleObject, kwds *DictO
 	return Py_None
 }
 
-const run_func_doc = "run_func(id, func, shared=None, *, restrict=False)\n" +
+const run_func_doc = "run_func($module, /, id, func, shared={}, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Execute the body of the provided function in the identified interpreter.\n" +
-	"Code objects are also supported.  In both cases, closures and args\n" +
-	"are not supported.  Methods and other callables are not supported either.\n" +
 	"\n" +
-	"(See " + _interpreters_MODULE_NAME_STR + ".exec()."
+	"Code objects are also supported.  In both cases, closures and args\n" +
+	"are not supported.  Methods and other callables are not supported\n" +
+	"either.\n" +
+	"\n" +
+	"(See _interpreters.exec().)"
+
+var _interpreters_call_parser = &_PyArg_Parser{keywords: []string{"id", "callable", "args", "kwargs",
+	"preserve_exc", "restrict"}, fname: "call"}
 
 func interp_call_(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	const FUNCNAME = _interpreters_MODULE_NAME_STR + ".call"
-	kwlist := []string{"id", "callable", "args", "kwargs",
-		"preserve_exc", "restrict"}
+	// orochi: the parsing of the clinic wrapper of call, as in create.
 	var id, callable Value
 	var args_obj Value
 	var kwargs_obj Value
 	preserve_exc := 0
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"OO|O!O!$pp:"+FUNCNAME, kwlist,
-		&id, &callable,
-		&PyTuple_Type, &args_obj,
-		&PyDict_Type, &kwargs_obj,
-		&preserve_exc, &restricted) {
+
+	argsbuf := make([]Value, 6)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_call_parser, 2, 4, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	id = unpacked[0]
+	callable = unpacked[1]
+	noptargs := len(args.ObItem) + nkwargs - 2
+	if noptargs != 0 {
+		if !unpacked[2].IsNULL() {
+			if !PyTuple_Check(unpacked[2]) {
+				_PyArg_BadArgument(ts, "call", "argument 'args'", "tuple", unpacked[2])
+				return NULL
+			}
+			args_obj = unpacked[2]
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[3].IsNULL() {
+			if !PyDict_Check(unpacked[3]) {
+				_PyArg_BadArgument(ts, "call", "argument 'kwargs'", "dict", unpacked[3])
+				return NULL
+			}
+			kwargs_obj = unpacked[3]
+			noptargs--
+		}
+	}
+skipOptionalPos:
+	if noptargs != 0 {
+		if !unpacked[4].IsNULL() {
+			preserve_exc = PyObject_IsTrue(ts, unpacked[4])
+			if preserve_exc < 0 {
+				return NULL
+			}
+			noptargs--
+		}
+		if noptargs != 0 && !unpacked[5].IsNULL() {
+			restricted = PyObject_IsTrue(ts, unpacked[5])
+			if restricted < 0 {
+				return NULL
+			}
+		}
 	}
 
 	reqready := true
@@ -1077,18 +1253,28 @@ finally:
 	return res_and_exc
 }
 
-const call_doc = "call(id, callable, args=None, kwargs=None, *, restrict=False)\n" +
+const call_doc = "call($module, /, id, callable, args=(), kwargs={}, *,\n" +
+	"     preserve_exc=False, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Call the provided object in the identified interpreter.\n" +
+	"\n" +
 	"Pass the given args and kwargs, if possible."
 
+var _interpreters_is_shareable_parser = &_PyArg_Parser{keywords: []string{"obj"}, fname: "is_shareable"}
+
 func object_is_shareable(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"obj"}
+	// orochi: the parsing of the clinic wrapper of is_shareable, as in
+	// create.
 	var obj Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O:is_shareable", kwlist, &obj) {
+
+	argsbuf := make([]Value, 1)
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_is_shareable_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
 	}
+	obj = unpacked[0]
 
 	if _PyObject_CheckXIData(ts, obj) == 0 {
 		return Py_True
@@ -1097,19 +1283,35 @@ func object_is_shareable(ts *ThreadState, self Value, args *TupleObject, kwds *D
 	return Py_False
 }
 
-const is_shareable_doc = "is_shareable(obj) -> bool\n" +
+const is_shareable_doc = "is_shareable($module, /, obj)\n" +
+	"--\n" +
 	"\n" +
-	"Return True if the object's data may be shared between interpreters and\n" +
-	"False otherwise."
+	"Return True if the object's data may be shared between interpreters and False otherwise."
+
+var _interpreters_is_running_parser = &_PyArg_Parser{keywords: []string{"id", "restrict"}, fname: "is_running"}
 
 func interp_is_running(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"id", "restrict"}
+	// orochi: the parsing of the clinic wrapper of is_running, as in create.
 	var id Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O|$p:is_running", kwlist,
-		&id, &restricted) {
+
+	argsbuf := make([]Value, 2)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_is_running_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	id = unpacked[0]
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 && !unpacked[1].IsNULL() {
+		restricted = PyObject_IsTrue(ts, unpacked[1])
+		if restricted < 0 {
+			return NULL
+		}
 	}
 
 	reqready := true
@@ -1124,18 +1326,36 @@ func interp_is_running(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_False
 }
 
-const is_running_doc = "is_running(id, *, restrict=False) -> bool\n" +
+const is_running_doc = "is_running($module, /, id, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Return whether or not the identified interpreter is running."
 
+var _interpreters_get_config_parser = &_PyArg_Parser{keywords: []string{"id", "restrict"}, fname: "get_config"}
+
 func interp_get_config(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"id", "restrict"}
+	// orochi: the parsing of the clinic wrapper of get_config, as in
+	// create.
 	var idobj Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O|$p:get_config", kwlist,
-		&idobj, &restricted) {
+
+	argsbuf := make([]Value, 2)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_get_config_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	idobj = unpacked[0]
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 && !unpacked[1].IsNULL() {
+		restricted = PyObject_IsTrue(ts, unpacked[1])
+		if restricted < 0 {
+			return NULL
+		}
 	}
 	if Is(idobj, Py_None) {
 		idobj = NULL
@@ -1159,17 +1379,24 @@ func interp_get_config(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return _PyNamespace_New(ts, dict)
 }
 
-const get_config_doc = "get_config(id, *, restrict=False) -> types.SimpleNamespace\n" +
+const get_config_doc = "get_config($module, /, id, *, restrict=False)\n" +
+	"--\n" +
 	"\n" +
 	"Return a representation of the config used to initialize the interpreter."
 
+var _interpreters_whence_parser = &_PyArg_Parser{keywords: []string{"id"}, fname: "whence"}
+
 func interp_whence(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"id"}
+	// orochi: the parsing of the clinic wrapper of whence, as in create.
 	var id Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O:whence", kwlist, &id) {
+
+	argsbuf := make([]Value, 1)
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_whence_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
 	}
+	id = unpacked[0]
 
 	interp := look_up_interp(ts, id)
 	if interp == nil {
@@ -1180,19 +1407,43 @@ func interp_whence(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return PyLong_FromLong(int64(whence))
 }
 
-const whence_doc = "whence(id) -> int\n" +
+const whence_doc = "whence($module, /, id)\n" +
+	"--\n" +
 	"\n" +
 	"Return an identifier for where the interpreter was created."
 
+var _interpreters_incref_parser = &_PyArg_Parser{keywords: []string{"id", "implieslink", "restrict"}, fname: "incref"}
+
 func interp_incref(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"id", "implieslink", "restrict"}
+	// orochi: the parsing of the clinic wrapper of incref, as in create.
 	var id Value
 	implieslink := 0
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O|$pp:incref", kwlist,
-		&id, &implieslink, &restricted) {
+
+	argsbuf := make([]Value, 3)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_incref_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	id = unpacked[0]
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 && !unpacked[1].IsNULL() {
+		implieslink = PyObject_IsTrue(ts, unpacked[1])
+		if implieslink < 0 {
+			return NULL
+		}
+		noptargs--
+	}
+	if noptargs != 0 && !unpacked[2].IsNULL() {
+		restricted = PyObject_IsTrue(ts, unpacked[2])
+		if restricted < 0 {
+			return NULL
+		}
 	}
 
 	reqready := true
@@ -1210,13 +1461,30 @@ func interp_incref(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return Py_None
 }
 
+var _interpreters_decref_parser = &_PyArg_Parser{keywords: []string{"id", "restrict"}, fname: "decref"}
+
 func interp_decref(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"id", "restrict"}
+	// orochi: the parsing of the clinic wrapper of decref, as in create.
 	var id Value
 	restricted := 0
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O|$p:decref", kwlist, &id, &restricted) {
+
+	argsbuf := make([]Value, 2)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_decref_parser, 1, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	id = unpacked[0]
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 && !unpacked[1].IsNULL() {
+		restricted = PyObject_IsTrue(ts, unpacked[1])
+		if restricted < 0 {
+			return NULL
+		}
 	}
 
 	reqready := true
@@ -1230,13 +1498,26 @@ func interp_decref(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return Py_None
 }
 
+var _interpreters_capture_exception_parser = &_PyArg_Parser{keywords: []string{"exc"}, fname: "capture_exception"}
+
 func capture_exception(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"exc"}
+	// orochi: the parsing of the clinic wrapper of capture_exception, as
+	// in create.
 	var exc_arg Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"|O:capture_exception", kwlist,
-		&exc_arg) {
+
+	argsbuf := make([]Value, 1)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpreters_capture_exception_parser, 0, 1, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs
+	if noptargs != 0 {
+		exc_arg = unpacked[0]
 	}
 
 	exc := exc_arg
@@ -1284,12 +1565,14 @@ finally:
 	return captured
 }
 
-const capture_exception_doc = "capture_exception(exc=None) -> types.SimpleNamespace\n" +
+const capture_exception_doc = "capture_exception($module, /, exc=None)\n" +
+	"--\n" +
 	"\n" +
-	"Return a snapshot of an exception.  If \"exc\" is None\n" +
-	"then the current exception, if any, is used (but not cleared).\n" +
+	"Return a snapshot of an exception.\n" +
 	"\n" +
-	"The returned snapshot is the same as what _interpreters.exec() returns."
+	"If \"exc\" is None then the current exception, if any, is used (but not\n" +
+	"cleared).  The returned snapshot is the same as what\n" +
+	"_interpreters.exec() returns."
 
 var interpreters_module_functions = []PyMethodDef{
 	{MlName: "new_config", MlMeth: methVarargsKw(interp_new_config),
@@ -1325,9 +1608,11 @@ var interpreters_module_functions = []PyMethodDef{
 		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: set___main___attrs_doc},
 
 	{MlName: "incref", MlMeth: methVarargsKw(interp_incref),
-		MlFlags: METH_VARARGS | METH_KEYWORDS},
+		MlFlags: METH_VARARGS | METH_KEYWORDS,
+		MlDoc:   "incref($module, /, id, *, implieslink=False, restrict=False)\n--\n\n"},
 	{MlName: "decref", MlMeth: methVarargsKw(interp_decref),
-		MlFlags: METH_VARARGS | METH_KEYWORDS},
+		MlFlags: METH_VARARGS | METH_KEYWORDS,
+		MlDoc:   "decref($module, /, id, *, restrict=False)\n--\n\n"},
 
 	{MlName: "is_shareable", MlMeth: methVarargsKw(object_is_shareable),
 		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: is_shareable_doc},

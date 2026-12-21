@@ -2873,7 +2873,9 @@ func fatal_error_tstate(runtime *_PyRuntimeState, tstate *ThreadState, interp *I
 	   This function already did its best to display a traceback.
 	   Disable faulthandler to prevent writing a second traceback
 	   on abort(). */
-	_PyFaulthandler_Fini(interp)
+	if has_tstate_and_gil {
+		_PyFaulthandler_Fini(interp)
+	}
 
 	/* Check if the current Python thread hold the GIL */
 	if has_tstate_and_gil {

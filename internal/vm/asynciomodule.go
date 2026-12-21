@@ -585,6 +585,11 @@ func future_schedule_callbacks(ts *ThreadState, state *asyncio_state, fut *Futur
 }
 
 func future_init(ts *ThreadState, fut *FutureObj, loop Value) int {
+	if !fut.FutLoop.IsNULL() {
+		PyErr_Format(ts, PyExc_RuntimeError, "%T object is already initialized", valueOf(fut))
+		return -1
+	}
+
 	fut.FutLoop = NULL
 	fut.FutCallback0 = NULL
 	fut.FutContext0 = NULL
@@ -1287,7 +1292,9 @@ func _asyncio_Future__asyncio_future_blocking_set_impl(ts *ThreadState, self *Fu
 		return -1
 	}
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_asyncio_future_blocking' of '%.100s' objects cannot be deleted",
+			Py_TYPE(valueOf(self)).TpName)
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -1320,7 +1327,9 @@ func _asyncio_Future__log_traceback_get(ts *ThreadState, obj Value, closure any)
 
 func _asyncio_Future__log_traceback_set_impl(ts *ThreadState, self *FutureObj, value Value) int {
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_log_traceback' of '%.100s' objects cannot be deleted",
+			Py_TYPE(valueOf(self)).TpName)
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -1450,7 +1459,9 @@ func _asyncio_Future__cancel_message_set_impl(self *FutureObj, value Value) int 
 func _asyncio_Future__cancel_message_set(ts *ThreadState, obj, value Value, closure any) int {
 	self := castFuture(obj)
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_cancel_message' of '%.100s' objects cannot be deleted",
+			Py_TYPE(obj).TpName)
 		return -1
 	}
 	self.FutCancelMsg = value
@@ -1797,6 +1808,13 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 		if self.TaskContext.IsNULL() {
 			return -1
 		}
+	} else if !PyContext_CheckExact(context) {
+		// gh-157301: the passed value must be a contextvars.Context
+		self.TaskLogDestroyPending = false
+		PyErr_Format(ts, PyExc_TypeError,
+			"a contextvars.Context was expected, got %T",
+			context)
+		return -1
 	} else {
 		self.TaskContext = context
 	}
@@ -1907,7 +1925,9 @@ func _asyncio_Task__log_destroy_pending_get(ts *ThreadState, obj Value, closure 
 
 func _asyncio_Task__log_destroy_pending_set_impl(ts *ThreadState, self *TaskObj, value Value) int {
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_log_destroy_pending' of '%.100s' objects cannot be deleted",
+			Py_TYPE(valueOf(self)).TpName)
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -3344,6 +3364,18 @@ var asyncioMethods = []PyMethodDef{
 	{MlName: "all_tasks", MlMeth: methFastcallKw(_asyncio_all_tasks), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _asyncio_all_tasks__doc__},
 	{MlName: "future_add_to_awaited_by", MlMeth: methFastcall(_asyncio_future_add_to_awaited_by), MlFlags: METH_FASTCALL, MlDoc: _asyncio_future_add_to_awaited_by__doc__},
 	{MlName: "future_discard_from_awaited_by", MlMeth: methFastcall(_asyncio_future_discard_from_awaited_by), MlFlags: METH_FASTCALL, MlDoc: _asyncio_future_discard_from_awaited_by__doc__},
+	{MlName: "_clear_caches", MlMeth: methNoargs(_asyncio__clear_caches), MlFlags: METH_NOARGS, MlDoc: _asyncio__clear_caches__doc__},
+}
+
+const _asyncio__clear_caches__doc__ = "_clear_caches($module, /)\n--\n\n" +
+	"Clear internal caches. Used for internal tests."
+
+func _asyncio__clear_caches(ts *ThreadState, module Value) Value {
+	state := get_asyncio_state(ts, module)
+	if PySet_Clear(ts, state.iscoroutineTypecache) < 0 {
+		return NULL
+	}
+	return Py_None
 }
 
 func asyncioInitIDs(ts *ThreadState, state *asyncio_state) {

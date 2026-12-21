@@ -550,6 +550,24 @@ func _queue_SimpleQueue_qsize_impl(self *simplequeueobject) int {
 	return self.buf.RingBuf_Len()
 }
 
+const _queue_SimpleQueue___sizeof____doc__ = "__sizeof__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Returns size in memory, in bytes."
+
+// _queue_SimpleQueue___sizeof___impl is the implementation of
+// SimpleQueue.__sizeof__. orochi: the sizes are CPython's on a 64-bit
+// POSIX system: sizeof(simplequeueobject) is 72 and a PyObject* is 8.
+func _queue_SimpleQueue___sizeof___impl(self *simplequeueobject) int {
+	return 72 + self.buf.itemsCap()*8
+}
+
+// _queue_SimpleQueue___sizeof__ is the clinic wrapper of
+// SimpleQueue.__sizeof__ (METH_NOARGS).
+func _queue_SimpleQueue___sizeof__(ts *ThreadState, self Value) Value {
+	return PyLong_FromSsize_t(_queue_SimpleQueue___sizeof___impl(castSimpleQueue(self)))
+}
+
 // _queue_SimpleQueue_qsize is the clinic wrapper of SimpleQueue.qsize
 // (METH_NOARGS).
 func _queue_SimpleQueue_qsize(ts *ThreadState, self Value) Value {
@@ -567,6 +585,7 @@ var (
 	_QUEUE_SIMPLEQUEUE_PUT_METHODDEF        = PyMethodDef{MlName: "put", MlMeth: methFastcallKw(_queue_SimpleQueue_put), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _queue_SimpleQueue_put__doc__}
 	_QUEUE_SIMPLEQUEUE_PUT_NOWAIT_METHODDEF = PyMethodDef{MlName: "put_nowait", MlMeth: methFastcallKw(_queue_SimpleQueue_put_nowait), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _queue_SimpleQueue_put_nowait__doc__}
 	_QUEUE_SIMPLEQUEUE_QSIZE_METHODDEF      = PyMethodDef{MlName: "qsize", MlMeth: methNoargs(_queue_SimpleQueue_qsize), MlFlags: METH_NOARGS, MlDoc: _queue_SimpleQueue_qsize__doc__}
+	_QUEUE_SIMPLEQUEUE___SIZEOF___METHODDEF = PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(_queue_SimpleQueue___sizeof__), MlFlags: METH_NOARGS, MlDoc: _queue_SimpleQueue___sizeof____doc__}
 )
 
 var simplequeue_methods = []PyMethodDef{
@@ -576,6 +595,7 @@ var simplequeue_methods = []PyMethodDef{
 	_QUEUE_SIMPLEQUEUE_PUT_METHODDEF,
 	_QUEUE_SIMPLEQUEUE_PUT_NOWAIT_METHODDEF,
 	_QUEUE_SIMPLEQUEUE_QSIZE_METHODDEF,
+	_QUEUE_SIMPLEQUEUE___SIZEOF___METHODDEF,
 	{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS, MlDoc: "SimpleQueues are generic over the type of their contents"},
 }
 

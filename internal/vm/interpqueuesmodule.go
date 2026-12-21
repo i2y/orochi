@@ -1148,11 +1148,12 @@ func queuesmod_create(ts *ThreadState, self Value, args *TupleObject, kwds *Dict
 	return PyLong_FromLongLong(qid)
 }
 
-const queuesmod_create_doc = "create(maxsize, unboundop, fallback) -> qid\n" +
+const queuesmod_create_doc = "create($module, /, maxsize, unboundop=-1, fallback=-1)\n" +
+	"--\n" +
 	"\n" +
 	"Create a new cross-interpreter queue and return its unique generated ID.\n" +
-	"It is a new reference as though bind() had been called on the queue.\n" +
 	"\n" +
+	"It is a new reference as though bind() had been called on the queue.\n" +
 	"The caller is responsible for calling destroy() for the new queue\n" +
 	"before the runtime is finalized."
 
@@ -1172,10 +1173,13 @@ func queuesmod_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_None
 }
 
-const queuesmod_destroy_doc = "destroy(qid)\n" +
+const queuesmod_destroy_doc = "destroy($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
-	"Clear and destroy the queue.  Afterward attempts to use the queue\n" +
-	"will behave as though it never existed."
+	"Clear and destroy the queue.\n" +
+	"\n" +
+	"Afterward attempts to use the queue will behave as though it never\n" +
+	"existed."
 
 func queuesmod_list_all(ts *ThreadState, self Value) Value {
 	var count int64
@@ -1191,10 +1195,12 @@ func queuesmod_list_all(ts *ThreadState, self Value) Value {
 	return ids.value()
 }
 
-const queuesmod_list_all_doc = "list_all() -> [(qid, unboundop, fallback)]\n" +
+const queuesmod_list_all_doc = "list_all($module, /)\n" +
+	"--\n" +
 	"\n" +
-	"Return the list of IDs for all queues.\n" +
-	"Each corresponding default unbound op and fallback is also included."
+	"Return the list of ID triples for all queues.\n" +
+	"\n" +
+	"Each ID triple consists of (ID, default unbound op, default fallback)."
 
 func queuesmod_put(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
 	kwlist := []string{"qid", "obj", "unboundop", "fallback"}
@@ -1234,7 +1240,8 @@ func queuesmod_put(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return Py_None
 }
 
-const queuesmod_put_doc = "put(qid, obj)\n" +
+const queuesmod_put_doc = "put($module, /, qid, obj, unboundop=-1, fallback=-1)\n" +
+	"--\n" +
 	"\n" +
 	"Add the object's data to the queue."
 
@@ -1261,10 +1268,10 @@ func queuesmod_get(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return PyTuple_Pack(obj, Py_None)
 }
 
-const queuesmod_get_doc = "get(qid) -> (obj, unboundop)\n" +
+const queuesmod_get_doc = "get($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
-	"Return a new object from the data at the front of the queue.\n" +
-	"The unbound op is also returned.\n" +
+	"Return the (object, unbound op) from the front of the queue.\n" +
 	"\n" +
 	"If there is nothing to receive then raise QueueEmpty."
 
@@ -1289,9 +1296,11 @@ func queuesmod_bind(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	return Py_None
 }
 
-const queuesmod_bind_doc = "bind(qid)\n" +
+const queuesmod_bind_doc = "bind($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Take a reference to the identified queue.\n" +
+	"\n" +
 	"The queue is not destroyed until there are no references left."
 
 func queuesmod_release(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
@@ -1316,9 +1325,11 @@ func queuesmod_release(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_None
 }
 
-const queuesmod_release_doc = "release(qid)\n" +
+const queuesmod_release_doc = "release($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Release a reference to the queue.\n" +
+	"\n" +
 	"The queue is destroyed once there are no references left."
 
 func queuesmod_get_maxsize(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
@@ -1339,7 +1350,8 @@ func queuesmod_get_maxsize(ts *ThreadState, self Value, args *TupleObject, kwds 
 	return PyLong_FromLongLong(int64(maxsize))
 }
 
-const queuesmod_get_maxsize_doc = "get_maxsize(qid)\n" +
+const queuesmod_get_maxsize_doc = "get_maxsize($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return the maximum number of items in the queue."
 
@@ -1363,7 +1375,8 @@ func queuesmod_get_queue_defaults(ts *ThreadState, self Value, args *TupleObject
 		PyLong_FromLong(int64(defaults.fallback)))
 }
 
-const queuesmod_get_queue_defaults_doc = "get_queue_defaults(qid)\n" +
+const queuesmod_get_queue_defaults_doc = "get_queue_defaults($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return the queue's default values, set when it was created."
 
@@ -1388,7 +1401,8 @@ func queuesmod_is_full(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_False
 }
 
-const queuesmod_is_full_doc = "is_full(qid)\n" +
+const queuesmod_is_full_doc = "is_full($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return true if the queue has a maxsize and has reached it."
 
@@ -1410,7 +1424,13 @@ func queuesmod_get_count(ts *ThreadState, self Value, args *TupleObject, kwds *D
 	return PyLong_FromSsize_t(count)
 }
 
-const queuesmod_get_count_doc = "get_count(qid)\n" +
+const queuesmod_get_count_doc = "get_count($module, /, qid)\n" +
+	"--\n" +
+	"\n" +
+	"Return the number of items in the queue."
+
+const queuesmod__register_heap_types_doc = "_register_heap_types($module, /, queuetype, emptyerror, fullerror)\n" +
+	"--\n" +
 	"\n" +
 	"Return the number of items in the queue."
 
@@ -1474,7 +1494,7 @@ var interpqueues_module_functions = []PyMethodDef{
 	{MlName: "get_count", MlMeth: methVarargsKw(queuesmod_get_count),
 		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: queuesmod_get_count_doc},
 	{MlName: "_register_heap_types", MlMeth: methVarargsKw(queuesmod__register_heap_types),
-		MlFlags: METH_VARARGS | METH_KEYWORDS},
+		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: queuesmod__register_heap_types_doc},
 }
 
 /* initialization function */

@@ -117,6 +117,7 @@ type faulthandler_user_signal struct {
 	chain       bool
 	interp      *Interpreter
 	previous    sighub_sigaction
+	max_threads int
 }
 
 // faulthandler_thread is the watchdog thread of dump_traceback_later.
@@ -131,6 +132,8 @@ type faulthandler_thread struct {
 	cancel   chan struct{} // closed to cancel
 	done     chan struct{} // closed when the thread ends
 	finished bool
+
+	max_threads int
 }
 
 // faulthandlerState is the state of the module (CPython's
@@ -151,6 +154,7 @@ type faulthandlerState struct {
 		enabled     bool
 		interp      *Interpreter
 		c_stack     bool
+		max_threads int
 	}
 	handlers [5]fault_handler_t
 
@@ -287,7 +291,7 @@ func fh_main_thread(interp *Interpreter) *ThreadState {
 }
 
 func faulthandler_dump_traceback(fh *faulthandlerState, fd io.Writer, all_threads bool,
-	interp *Interpreter, tstate *ThreadState) {
+	interp *Interpreter, tstate *ThreadState, max_threads int) {
 	fh.mu.Lock()
 	if fh.dumping {
 		fh.mu.Unlock()
@@ -309,7 +313,7 @@ func faulthandler_dump_traceback(fh *faulthandlerState, fd io.Writer, all_thread
 
 	fh_safe(func() {
 		if all_threads {
-			_Py_DumpTracebackThreads(fd, interp, tstate)
+			PyUnstable_DumpTracebackThreads(fd, interp, tstate, max_threads)
 		} else if tstate != nil {
 			_Py_DumpTraceback(fd, tstate)
 		}
@@ -336,16 +340,65 @@ func faulthandler_dump_c_stack(fh *faulthandlerState, fd io.Writer, c_stack bool
 	}
 }
 
-var faulthandler_dump_traceback_kwlist = []string{"file", "all_threads"}
+// faulthandler_ssize is the conversion of the max_threads parameter of
+// the clinic wrappers: the index protocol, then the ssize_t conversion
+// of the int.
+func faulthandler_ssize(ts *ThreadState, v Value) int {
+	iobj := _PyNumber_Index(ts, v)
+	if iobj.IsNULL() {
+		return -1
+	}
+	return PyLong_AsSsize_t(ts, iobj)
+}
+
+var faulthandler_dump_traceback_parser = &_PyArg_Parser{keywords: []string{"file", "all_threads", "max_threads"}, fname: "dump_traceback"}
 
 func faulthandler_dump_traceback_py(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
+	// orochi: the parsing of the clinic wrapper of dump_traceback
+	// (METH_FASTCALL|METH_KEYWORDS), of the arguments that the tuple and
+	// the dict bring.
 	file := NULL
 	all_threads := 1
+	max_threads := 100
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"|Op:dump_traceback", faulthandler_dump_traceback_kwlist,
-		&file, &all_threads) {
+	// orochi: the fast path of _PyArg_UnpackKeywords returns the arguments
+	// themselves, which has no entries for the optional parameters that
+	// the call did not pass, so the reads of the entries are guarded by
+	// the count of the passed optional arguments, as in the clinic
+	// wrapper.
+	argsbuf := make([]Value, 3)
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil,
+		faulthandler_dump_traceback_parser, 0, 2, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs
+	if noptargs != 0 {
+		if !unpacked[0].IsNULL() {
+			file = unpacked[0]
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[1].IsNULL() {
+			all_threads = PyObject_IsTrue(ts, unpacked[1])
+			if all_threads < 0 {
+				return NULL
+			}
+			noptargs--
+		}
+	}
+skipOptionalPos:
+	if noptargs != 0 && !unpacked[2].IsNULL() {
+		max_threads = faulthandler_ssize(ts, unpacked[2])
+		if max_threads == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
 	}
 
 	fd := faulthandler_get_fileno(ts, &file)
@@ -366,7 +419,7 @@ func faulthandler_dump_traceback_py(ts *ThreadState, self Value, args *TupleObje
 		// gh-128400: Accessing other thread states while they're running
 		// isn't safe if those threads are running: the GIL, which this
 		// thread holds, keeps the others from running Python code.
-		errmsg := _Py_DumpTracebackThreads(fdWriter(fd), nil, tstate)
+		errmsg := PyUnstable_DumpTracebackThreads(fdWriter(fd), nil, tstate, max_threads)
 		if errmsg != "" {
 			PyErr_SetString(ts, PyExc_RuntimeError, errmsg)
 			return NULL
@@ -483,7 +536,7 @@ func faulthandler_report_fatal_error(fh *faulthandlerState, fd io.Writer, found 
 		putsNoraise(fd, "\n\n")
 	}
 
-	faulthandler_dump_traceback(fh, fd, all_threads, interp, tstate)
+	faulthandler_dump_traceback(fh, fd, all_threads, interp, tstate, fh.fatal_error.max_threads)
 	faulthandler_dump_c_stack(fh, fd, c_stack)
 
 	fh_safe(func() { _Py_DumpExtensionModules(fd, interp) })
@@ -572,16 +625,62 @@ func faulthandler_enable(ts *ThreadState, fh *faulthandlerState) int {
 	return 0
 }
 
-var faulthandler_py_enable_kwlist = []string{"file", "all_threads", "c_stack"}
+var faulthandler_py_enable_parser = &_PyArg_Parser{keywords: []string{"file", "all_threads", "c_stack", "max_threads"}, fname: "enable"}
 
 func faulthandler_py_enable(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
+	// orochi: the parsing of the clinic wrapper of enable, as in
+	// dump_traceback.
 	file := NULL
 	all_threads := 1
 	c_stack := 1
+	max_threads := 100
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"|Opp:enable", faulthandler_py_enable_kwlist, &file, &all_threads, &c_stack) {
+	// orochi: the reads of the entries of the unpacked arguments are
+	// guarded by the count of the passed optional arguments, as in the
+	// clinic wrapper (see dump_traceback).
+	argsbuf := make([]Value, 4)
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil,
+		faulthandler_py_enable_parser, 0, 3, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs
+	if noptargs != 0 {
+		if !unpacked[0].IsNULL() {
+			file = unpacked[0]
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[1].IsNULL() {
+			all_threads = PyObject_IsTrue(ts, unpacked[1])
+			if all_threads < 0 {
+				return NULL
+			}
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[2].IsNULL() {
+			c_stack = PyObject_IsTrue(ts, unpacked[2])
+			if c_stack < 0 {
+				return NULL
+			}
+			noptargs--
+		}
+	}
+skipOptionalPos:
+	if noptargs != 0 && !unpacked[3].IsNULL() {
+		max_threads = faulthandler_ssize(ts, unpacked[3])
+		if max_threads == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
 	}
 	if ts.interp.sandbox != nil {
 		// orochi: the actions of the fatal signals are the whole
@@ -594,12 +693,12 @@ func faulthandler_py_enable(ts *ThreadState, self Value, args *TupleObject, kwar
 		return NULL
 	}
 
-	return faulthandler_enable_to(ts, file, fdWriter(fd), all_threads != 0, c_stack != 0)
+	return faulthandler_enable_to(ts, file, fdWriter(fd), all_threads != 0, c_stack != 0, max_threads)
 }
 
 // faulthandler_enable_to enables the handler of the fatal signals, which
 // writes to out, and keeps file (the file of enable(), nil for none) alive.
-func faulthandler_enable_to(ts *ThreadState, file Value, out io.Writer, all_threads, c_stack bool) Value {
+func faulthandler_enable_to(ts *ThreadState, file Value, out io.Writer, all_threads, c_stack bool, max_threads int) Value {
 	tstate := ts
 
 	fh := faulthandler_get_state(ts.interp)
@@ -610,6 +709,7 @@ func faulthandler_enable_to(ts *ThreadState, file Value, out io.Writer, all_thre
 	fh.fatal_error.all_threads = all_threads
 	fh.fatal_error.interp = PyThreadState_GetInterpreter(tstate)
 	fh.fatal_error.c_stack = c_stack
+	fh.fatal_error.max_threads = max_threads
 
 	if faulthandler_enable(ts, fh) < 0 {
 		return NULL
@@ -668,7 +768,7 @@ func faulthandler_thread_run(fh *faulthandlerState, th *faulthandler_thread) {
 			putsNoraise(fd, th.header)
 
 			errmsg := ""
-			fh_safe(func() { errmsg = _Py_DumpTracebackThreads(fd, th.interp, nil) })
+			fh_safe(func() { errmsg = PyUnstable_DumpTracebackThreads(fd, th.interp, nil, th.max_threads) })
 			ok = errmsg == ""
 			if sb != nil {
 				sb.fds.done(th.fd)
@@ -719,7 +819,7 @@ func format_timeout(us PyTime_t) string {
 	return fmt.Sprintf("Timeout (%d:%02d:%02d)!\n", hour, min, sec)
 }
 
-var faulthandler_dump_traceback_later_kwlist = []string{"timeout", "repeat", "file", "exit"}
+var faulthandler_dump_traceback_later_parser = &_PyArg_Parser{keywords: []string{"timeout", "repeat", "file", "exit", "max_threads"}, fname: "dump_traceback_later"}
 
 func faulthandler_dump_traceback_later(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	var timeout_obj Value
@@ -728,10 +828,54 @@ func faulthandler_dump_traceback_later(ts *ThreadState, self Value, args *TupleO
 	file := NULL
 	exit := 0
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"O|iOi:dump_traceback_later", faulthandler_dump_traceback_later_kwlist,
-		&timeout_obj, &repeat, &file, &exit) {
+	// orochi: the reads of the entries of the unpacked arguments are
+	// guarded by the count of the passed optional arguments, as in the
+	// clinic wrapper (see dump_traceback).
+	argsbuf := make([]Value, 5)
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil,
+		faulthandler_dump_traceback_later_parser, 1, 4, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	timeout_obj = unpacked[0]
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 {
+		if !unpacked[1].IsNULL() {
+			repeat = PyObject_IsTrue(ts, unpacked[1])
+			if repeat < 0 {
+				return NULL
+			}
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[2].IsNULL() {
+			file = unpacked[2]
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[3].IsNULL() {
+			exit = PyObject_IsTrue(ts, unpacked[3])
+			if exit < 0 {
+				return NULL
+			}
+			noptargs--
+		}
+	}
+skipOptionalPos:
+	max_threads := 100
+	if noptargs != 0 && !unpacked[4].IsNULL() {
+		max_threads = faulthandler_ssize(ts, unpacked[4])
+		if max_threads == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
 	}
 	if exit != 0 && ts.interp.sandbox != nil {
 		// orochi: exit=True ends the whole process (sandbox.go).
@@ -771,15 +915,16 @@ func faulthandler_dump_traceback_later(ts *ThreadState, self Value, args *TupleO
 	cancel_dump_traceback_later(fh)
 
 	th := &faulthandler_thread{
-		file:    file,
-		fd:      fd,
-		timeout: time.Duration(timeout_us) * time.Microsecond,
-		repeat:  repeat != 0,
-		interp:  PyThreadState_GetInterpreter(tstate),
-		exit:    exit != 0,
-		header:  header,
-		cancel:  make(chan struct{}),
-		done:    make(chan struct{}),
+		file:        file,
+		fd:          fd,
+		timeout:     time.Duration(timeout_us) * time.Microsecond,
+		repeat:      repeat != 0,
+		interp:      PyThreadState_GetInterpreter(tstate),
+		exit:        exit != 0,
+		header:      header,
+		cancel:      make(chan struct{}),
+		done:        make(chan struct{}),
+		max_threads: max_threads,
 	}
 	fh.thread = th
 
@@ -815,9 +960,10 @@ func faulthandler_user(fh *faulthandlerState, signum int, tstate *ThreadState) {
 		return
 	}
 	fd, all_threads, interp, chain, previous := user.fd, user.all_threads, user.interp, user.chain, user.previous
+	max_threads := user.max_threads
 	fh.mu.Unlock()
 
-	faulthandler_dump_traceback(fh, fdWriter(fd), all_threads, interp, tstate)
+	faulthandler_dump_traceback(fh, fdWriter(fd), all_threads, interp, tstate, max_threads)
 
 	if chain {
 		faulthandler_set_action(signum, previous)
@@ -853,18 +999,67 @@ func check_signum(ts *ThreadState, fh *faulthandlerState, signum int) bool {
 	return true
 }
 
-var faulthandler_register_kwlist = []string{"signum", "file", "all_threads", "chain"}
+var faulthandler_register_parser = &_PyArg_Parser{keywords: []string{"signum", "file", "all_threads", "chain", "max_threads"}, fname: "register"}
 
 func faulthandler_register_py(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
+	// orochi: the parsing of the clinic wrapper of register, as in
+	// dump_traceback.
 	var signum int
 	file := NULL
 	all_threads := 1
 	chain := 0
+	max_threads := 100
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"i|Opp:register", faulthandler_register_kwlist,
-		&signum, &file, &all_threads, &chain) {
+	argsbuf := make([]Value, 5)
+	nkwargs := 0
+	if kwargs != nil {
+		nkwargs = PyDict_GET_SIZE(kwargs)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil,
+		faulthandler_register_parser, 1, 4, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	signum = PyLong_AsInt(ts, unpacked[0])
+	if signum == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	// orochi: the reads of the entries of the unpacked arguments are
+	// guarded by the count of the passed optional arguments, as in the
+	// clinic wrapper (see dump_traceback).
+	noptargs := len(args.ObItem) + nkwargs - 1
+	if noptargs != 0 {
+		if !unpacked[1].IsNULL() {
+			file = unpacked[1]
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[2].IsNULL() {
+			all_threads = PyObject_IsTrue(ts, unpacked[2])
+			if all_threads < 0 {
+				return NULL
+			}
+			noptargs--
+			if noptargs == 0 {
+				goto skipOptionalPos
+			}
+		}
+		if !unpacked[3].IsNULL() {
+			chain = PyObject_IsTrue(ts, unpacked[3])
+			if chain < 0 {
+				return NULL
+			}
+			noptargs--
+		}
+	}
+skipOptionalPos:
+	if noptargs != 0 && !unpacked[4].IsNULL() {
+		max_threads = faulthandler_ssize(ts, unpacked[4])
+		if max_threads == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
 	}
 	if ts.interp.sandbox != nil {
 		// orochi: the action of a signal is the whole process's
@@ -910,6 +1105,7 @@ func faulthandler_register_py(ts *ThreadState, self Value, args *TupleObject, kw
 	user.all_threads = all_threads != 0
 	user.chain = chain != 0
 	user.interp = PyThreadState_GetInterpreter(tstate)
+	user.max_threads = max_threads
 	user.enabled = true
 
 	return Py_None
@@ -926,10 +1122,11 @@ func faulthandler_unregister(user *faulthandler_user_signal, signum int) bool {
 	return true
 }
 
-func faulthandler_unregister_py(ts *ThreadState, self Value, args *TupleObject) Value {
-	var signum int
-
-	if !PyArg_ParseTuple(ts, args, "i:unregister", &signum) {
+func faulthandler_unregister_py(ts *ThreadState, self Value, arg Value) Value {
+	// orochi: the conversion of the clinic wrapper of unregister
+	// (METH_O).
+	signum := PyLong_AsInt(ts, arg)
+	if signum == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 
@@ -962,31 +1159,24 @@ func faulthandler_suppress_crash_report() {
 	}
 }
 
-// faulthandlerNull is the pointer that _read_null reads.
-var faulthandlerNull *int32
-
-func faulthandler_read_null(ts *ThreadState, self Value) Value {
-	if ts.interp.sandbox != nil {
-		// orochi: the crashes of test_faulthandler end the whole
-		// process, and change its core dump limit (sandbox.go).
-		return sandboxForbid(ts)
-	}
-	faulthandler_suppress_crash_report()
-	// A fault of the process: Go's runtime turns it into a panic (see the
-	// top of the file).
-	y := *faulthandlerNull
-	return PyLong_FromLong(int64(y))
-}
-
 func faulthandler_raise_sigsegv(ts *ThreadState) {
 	faulthandler_suppress_crash_report()
 	raise(ts, int(unix.SIGSEGV))
 }
 
-func faulthandler_sigsegv(ts *ThreadState, self Value, args *TupleObject) Value {
+func faulthandler_sigsegv(ts *ThreadState, self Value, args []Value) Value {
+	// orochi: the parsing of the clinic wrapper of _sigsegv
+	// (METH_FASTCALL, positional-only).
 	release_gil := 0
-	if !PyArg_ParseTuple(ts, args, "|i:_sigsegv", &release_gil) {
+	nargs := len(args)
+	if !_PyArg_CheckPositional(ts, "_sigsegv", nargs, 0, 1) {
 		return NULL
+	}
+	if nargs != 0 {
+		release_gil = PyObject_IsTrue(ts, args[0])
+		if release_gil < 0 {
+			return NULL
+		}
 	}
 	if ts.interp.sandbox != nil {
 		// orochi: see faulthandler_read_null.
@@ -1110,7 +1300,8 @@ const faulthandler_module_doc = "faulthandler module."
 
 var faulthandler_methods = []PyMethodDef{
 	{MlName: "enable", MlMeth: methVarargsKw(faulthandler_py_enable), MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "enable($module, /, file=sys.stderr, all_threads=True)\n--\n\n" +
+		MlDoc: "enable($module, /, file=sys.stderr, all_threads=True, c_stack=True, *,\n" +
+			"       max_threads=100)\n--\n\n" +
 			"Enable the fault handler."},
 	{MlName: "disable", MlMeth: methNoargs(faulthandler_disable_py), MlFlags: METH_NOARGS,
 		MlDoc: "disable($module, /)\n--\n\n" +
@@ -1119,34 +1310,39 @@ var faulthandler_methods = []PyMethodDef{
 		MlDoc: "is_enabled($module, /)\n--\n\n" +
 			"Check if the handler is enabled."},
 	{MlName: "dump_traceback", MlMeth: methVarargsKw(faulthandler_dump_traceback_py), MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "dump_traceback($module, /, file=sys.stderr, all_threads=True)\n--\n\n" +
-			"Dump the traceback of the current thread, or of all threads " +
-			"if all_threads is True, into file."},
+		MlDoc: "dump_traceback($module, /, file=sys.stderr, all_threads=True, *,\n" +
+			"               max_threads=100)\n--\n\n" +
+			"Dump the traceback of the current thread into file.\n" +
+			"\n" +
+			"Dump the traceback of all threads if all_threads is true. max_threads\n" +
+			"caps the number of threads dumped."},
 	{MlName: "dump_c_stack", MlMeth: methVarargsKw(faulthandler_dump_c_stack_py), MlFlags: METH_VARARGS | METH_KEYWORDS,
 		MlDoc: "dump_c_stack($module, /, file=sys.stderr)\n--\n\n" +
 			"Dump the C stack of the current thread."},
 	{MlName: "dump_traceback_later", MlMeth: methVarargsKw(faulthandler_dump_traceback_later), MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "dump_traceback_later($module, /, timeout, repeat=False, file=sys.stderr, exit=False)\n--\n\n" +
-			"Dump the traceback of all threads in timeout seconds,\n" +
-			"or each timeout seconds if repeat is True. If exit is True, " +
-			"call _exit(1) which is not safe."},
+		MlDoc: "dump_traceback_later($module, /, timeout, repeat=False,\n" +
+			"                     file=sys.stderr, exit=False, *, max_threads=100)\n--\n\n" +
+			"Dump the traceback of all threads in timeout seconds.\n" +
+			"\n" +
+			"If repeat is true, the tracebacks of all threads are dumped every\n" +
+			"timeout seconds.  If exit is true, call _exit(1) which is not safe.\n" +
+			"max_threads caps the number of threads dumped."},
 	{MlName: "cancel_dump_traceback_later", MlMeth: methNoargs(faulthandler_cancel_dump_traceback_later_py), MlFlags: METH_NOARGS,
 		MlDoc: "cancel_dump_traceback_later($module, /)\n--\n\n" +
 			"Cancel the previous call to dump_traceback_later()."},
 	{MlName: "register", MlMeth: methVarargsKw(faulthandler_register_py), MlFlags: METH_VARARGS | METH_KEYWORDS,
-		MlDoc: "register($module, /, signum, file=sys.stderr, all_threads=True, chain=False)\n--\n\n" +
-			"Register a handler for the signal 'signum': dump the " +
-			"traceback of the current thread, or of all threads if " +
-			"all_threads is True, into file."},
-	{MlName: "unregister", MlMeth: methVarargs(faulthandler_unregister_py), MlFlags: METH_VARARGS,
+		MlDoc: "register($module, /, signum, file=sys.stderr, all_threads=True,\n" +
+			"         chain=False, *, max_threads=100)\n--\n\n" +
+			"Register a handler for the signal 'signum'.\n" +
+			"\n" +
+			"Dump the traceback of the current thread, or of all threads if\n" +
+			"all_threads is True, into file. max_threads caps the number of threads\n" +
+			"dumped."},
+	{MlName: "unregister", MlMeth: methO(faulthandler_unregister_py), MlFlags: METH_O,
 		MlDoc: "unregister($module, signum, /)\n--\n\n" +
 			"Unregister the handler of the signal " +
 			"'signum' registered by register()."},
-	{MlName: "_read_null", MlMeth: methNoargs(faulthandler_read_null), MlFlags: METH_NOARGS,
-		MlDoc: "_read_null($module, /)\n--\n\n" +
-			"Read from NULL, raise " +
-			"a SIGSEGV or SIGBUS signal depending on the platform."},
-	{MlName: "_sigsegv", MlMeth: methVarargs(faulthandler_sigsegv), MlFlags: METH_VARARGS,
+	{MlName: "_sigsegv", MlMeth: methFastcall(faulthandler_sigsegv), MlFlags: METH_FASTCALL,
 		MlDoc: "_sigsegv($module, release_gil=False, /)\n--\n\n" +
 			"Raise a SIGSEGV signal."},
 	{MlName: "_fatal_error_c_thread", MlMeth: methNoargs(faulthandler_fatal_error_c_thread), MlFlags: METH_NOARGS,
@@ -1201,12 +1397,12 @@ func faulthandler_init_enable(ts *ThreadState) int {
 		if runtime := ts.interp.config.runtime; runtime != nil && runtime.stderr != nil {
 			out = runtime.stderr
 		}
-		if faulthandler_enable_to(ts, NULL, out, true, true).IsNULL() {
+		if faulthandler_enable_to(ts, NULL, out, true, true, 100).IsNULL() {
 			return -1
 		}
 		return 0
 	}
-	if faulthandler_enable_to(ts, file, fdWriter(fd), true, true).IsNULL() {
+	if faulthandler_enable_to(ts, file, fdWriter(fd), true, true, 100).IsNULL() {
 		return -1
 	}
 	return 0

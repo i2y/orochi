@@ -80,6 +80,7 @@ package vm
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 	"runtime"
 	"strings"
@@ -756,8 +757,10 @@ func lock_PyThread_acquire_lock(ts *ThreadState, op Value, args *TupleObject, kw
 const acquire_doc = "acquire($self, /, blocking=True, timeout=-1)\n" +
 	"--\n" +
 	"\n" +
-	"Lock the lock.  Without argument, this blocks if the lock is already\n" +
-	"locked (even by the same thread), waiting for another thread to release\n" +
+	"Lock the lock.\n" +
+	"\n" +
+	"Without argument, this blocks if the lock is already locked\n" +
+	"(even by the same thread), waiting for another thread to release\n" +
 	"the lock, and return True once the lock is acquired.\n" +
 	"With an argument, this will only block if the argument is true,\n" +
 	"and the return value reflects whether the lock is acquired.\n" +
@@ -784,17 +787,33 @@ func lock_PyThread_release_lock(ts *ThreadState, op Value) Value {
 	return Py_None
 }
 
-// lock_PyThread_release_lock_varargs is lock_PyThread_release_lock as
-// __exit__ (METH_VARARGS), which ignores its arguments. orochi: C calls
-// the same function with the tuple as its unused second argument.
-func lock_PyThread_release_lock_varargs(ts *ThreadState, op Value, args *TupleObject) Value {
+// lock___enter__ is _thread_lock___enter___impl (3.15): acquire with no
+// argument conversion, as a METH_NOARGS method.
+func lock___enter__(ts *ThreadState, op Value) Value {
+	self := lockobject_CAST(op)
+	r := _PyMutex_LockTimed(ts, &self.lock, _PyTime_FromSeconds(-1),
+		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	return PyBool_FromLong(r == PY_LOCK_ACQUIRED)
+}
+
+// lock___exit__ is _thread_lock___exit___impl (3.15): exactly three
+// positional arguments, checked before the release.
+func lock___exit__(ts *ThreadState, op Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "__exit__", len(args), 3, 3) {
+		return NULL
+	}
 	return lock_PyThread_release_lock(ts, op)
 }
 
 const release_doc = "release($self, /)\n" +
 	"--\n" +
 	"\n" +
-	"Release the lock, allowing another thread that is blocked waiting for\n" +
+	"Release the lock.\n" +
+	"\n" +
+	"Allows another thread that is blocked waiting for\n" +
 	"the lock to acquire the lock.  The lock must be in the locked state,\n" +
 	"but it needn't be locked by the same thread that unlocks it."
 
@@ -803,7 +822,7 @@ const release_lock_doc = "release_lock($self, /)\n" +
 	"\n" +
 	"An obsolete synonym of release()."
 
-const lock_exit_doc = "__exit__($self, /, *exc_info)\n" +
+const lock_exit_doc = "__exit__($self, exc_type, exc_value, exc_tb, /)\n" +
 	"--\n" +
 	"\n" +
 	"Release the lock."
@@ -841,11 +860,11 @@ func lock__at_fork_reinit(ts *ThreadState, op Value) Value {
 }
 
 func lock_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
-	// convert to AC?
-	if !_PyArg_NoKeywords(ts, "lock", kwargs) {
+	// orochi: the checks of the clinic wrapper of lock.__new__.
+	if !_PyArg_NoPositional(ts, "lock", args) {
 		goto error
 	}
-	if !_PyArg_CheckPositional(ts, "lock", len(args.ObItem), 0, 0) {
+	if !_PyArg_NoKeywords(ts, "lock", kwargs) {
 		goto error
 	}
 
@@ -871,10 +890,10 @@ var lock_methods = []PyMethodDef{
 		MlFlags: METH_NOARGS, MlDoc: locked_lock_doc},
 	{MlName: "locked", MlMeth: methNoargs(lock_locked_lock),
 		MlFlags: METH_NOARGS, MlDoc: locked_doc},
-	{MlName: "__enter__", MlMeth: methVarargsKw(lock_PyThread_acquire_lock),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: enter_doc},
-	{MlName: "__exit__", MlMeth: methVarargs(lock_PyThread_release_lock_varargs),
-		MlFlags: METH_VARARGS, MlDoc: lock_exit_doc},
+	{MlName: "__enter__", MlMeth: methNoargs(lock___enter__),
+		MlFlags: METH_NOARGS, MlDoc: enter_doc},
+	{MlName: "__exit__", MlMeth: methFastcall(lock___exit__),
+		MlFlags: METH_FASTCALL, MlDoc: lock_exit_doc},
 	// HAVE_FORK (the last entry, which init drops on Windows)
 	{MlName: "_at_fork_reinit", MlMeth: methNoargs(lock__at_fork_reinit),
 		MlFlags: METH_NOARGS},
@@ -935,7 +954,9 @@ func rlock_acquire(ts *ThreadState, op Value, args *TupleObject, kwds *DictObjec
 const rlock_acquire_doc = "acquire($self, /, blocking=True, timeout=-1)\n" +
 	"--\n" +
 	"\n" +
-	"Lock the lock.  `blocking` indicates whether we should wait\n" +
+	"Lock the lock.\n" +
+	"\n" +
+	"`blocking` indicates whether we should wait\n" +
 	"for the lock to be available or not.  If `blocking` is False\n" +
 	"and another thread holds the lock, the method will return False\n" +
 	"immediately.  If `blocking` is True and another thread holds\n" +
@@ -963,26 +984,42 @@ func rlock_release(ts *ThreadState, op Value) Value {
 	return Py_None
 }
 
-// rlock_release_varargs is rlock_release as __exit__ (METH_VARARGS), which
-// ignores its arguments. orochi: C calls the same function with the tuple
-// as its unused second argument.
-func rlock_release_varargs(ts *ThreadState, op Value, args *TupleObject) Value {
+// rlock___enter__ is _thread_RLock___enter___impl (3.15): acquire with no
+// argument conversion, as a METH_NOARGS method.
+func rlock___enter__(ts *ThreadState, op Value) Value {
+	self := rlockobject_CAST(op)
+	r := _PyRecursiveMutex_LockTimed(ts, &self.lock, _PyTime_FromSeconds(-1),
+		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	return PyBool_FromLong(r == PY_LOCK_ACQUIRED)
+}
+
+// rlock___exit__ is _thread_RLock___exit___impl (3.15): exactly three
+// positional arguments, checked before the release.
+func rlock___exit__(ts *ThreadState, op Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "__exit__", len(args), 3, 3) {
+		return NULL
+	}
 	return rlock_release(ts, op)
 }
 
 const rlock_release_doc = "release($self, /)\n" +
 	"--\n" +
 	"\n" +
-	"Release the lock, allowing another thread that is blocked waiting for\n" +
-	"the lock to acquire the lock.  The lock must be in the locked state,\n" +
+	"Release the lock.\n" +
+	"\n" +
+	"Allows another thread that is blocked waiting for the lock\n" +
+	"to acquire the lock.  The lock must be in the locked state,\n" +
 	"and must be locked by the same thread that unlocks it; otherwise a\n" +
 	"`RuntimeError` is raised.\n" +
 	"\n" +
-	"Do note that if the lock was acquire()d several times in a row by the\n" +
-	"current thread, release() needs to be called as many times for the lock\n" +
-	"to be available for other threads."
+	"Do note that if the lock was acquire()d several times in a row by\n" +
+	"the current thread, release() needs to be called as many times for\n" +
+	"the lock to be available for other threads."
 
-const rlock_exit_doc = "__exit__($self, /, *exc_info)\n" +
+const rlock_exit_doc = "__exit__($self, exc_type, exc_value, exc_tb, /)\n" +
 	"--\n" +
 	"\n" +
 	"Release the lock."
@@ -993,7 +1030,8 @@ func rlock_locked(ts *ThreadState, op Value) Value {
 	return PyBool_FromLong(is_locked)
 }
 
-const rlock_locked_doc = "locked()\n" +
+const rlock_locked_doc = "locked($self, /)\n" +
+	"--\n" +
 	"\n" +
 	"Return a boolean indicating whether this object is locked right now."
 
@@ -1038,15 +1076,55 @@ func rlock_owner_tstate(ts *ThreadState, owner PyThread_ident_t) *ThreadState {
 	return found
 }
 
-func rlock_acquire_restore(ts *ThreadState, op Value, args *TupleObject) Value {
+// rlock_acquire_restore is _thread_RLock__acquire_restore_impl (3.15):
+// a METH_O method whose state argument it parses itself, with the
+// messages of PyArg_Parse(state, "(nK):_acquire_restore") and the
+// deprecation warning of the K conversion for ints out of range.
+func rlock_acquire_restore(ts *ThreadState, op Value, state Value) Value {
 	self := rlockobject_CAST(op)
 	var owner PyThread_ident_t
-	var count int
 
-	if !PyArg_ParseTuple(ts, args, "(n"+Py_PARSE_THREAD_IDENT_T+"):_acquire_restore",
-		&count, &owner) {
+	if !PyTuple_Check(state) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"_acquire_restore() argument must be 2-item tuple, not %T", state)
 		return NULL
 	}
+	tup := cast[TupleObject](state.O)
+	if len(tup.ObItem) != 2 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"_acquire_restore() argument must be tuple of length 2, not %zd", len(tup.ObItem))
+		return NULL
+	}
+	// count, the 'n' conversion: the index protocol, then the ssize_t
+	// conversion of the int.
+	count_index := _PyNumber_Index(ts, tup.ObItem[0])
+	if count_index.IsNULL() {
+		return NULL
+	}
+	count := PyLong_AsSsize_t(ts, count_index)
+	if count == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	// owner, the 'K' conversion of 3.15's getargs.
+	owner_v := tup.ObItem[1]
+	if !PyIndex_Check(owner_v) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"_acquire_restore() argument 2 must be int, not %T", owner_v)
+		return NULL
+	}
+	var buf [8]byte
+	n := PyLong_AsNativeBytes(ts, owner_v, buf[:],
+		Py_ASNATIVEBYTES_NATIVE_ENDIAN|Py_ASNATIVEBYTES_ALLOW_INDEX|Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+	if n < 0 {
+		return NULL
+	}
+	if n > 8 {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"integer value out of range", 1) < 0 {
+			return NULL
+		}
+	}
+	owner = binary.NativeEndian.Uint64(buf[:])
 
 	_PyRecursiveMutex_Lock(ts, &self.lock)
 	self.lock.thread.Store(rlock_owner_tstate(ts, owner))
@@ -1105,6 +1183,13 @@ const rlock_is_owned_doc = "_is_owned($self, /)\n" +
 	"For internal use by `threading.Condition`."
 
 func rlock_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	// orochi: the checks of the clinic wrapper of RLock.__new__.
+	if !_PyArg_NoPositional(ts, "RLock", args) {
+		return NULL
+	}
+	if !_PyArg_NoKeywords(ts, "RLock", kwds) {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	if op.IsNULL() {
 		return NULL
@@ -1153,16 +1238,16 @@ var rlock_methods = []PyMethodDef{
 		MlFlags: METH_NOARGS, MlDoc: rlock_locked_doc},
 	{MlName: "_is_owned", MlMeth: methNoargs(rlock_is_owned),
 		MlFlags: METH_NOARGS, MlDoc: rlock_is_owned_doc},
-	{MlName: "_acquire_restore", MlMeth: methVarargs(rlock_acquire_restore),
-		MlFlags: METH_VARARGS, MlDoc: rlock_acquire_restore_doc},
+	{MlName: "_acquire_restore", MlMeth: methO(rlock_acquire_restore),
+		MlFlags: METH_O, MlDoc: rlock_acquire_restore_doc},
 	{MlName: "_release_save", MlMeth: methNoargs(rlock_release_save),
 		MlFlags: METH_NOARGS, MlDoc: rlock_release_save_doc},
 	{MlName: "_recursion_count", MlMeth: methNoargs(rlock_recursion_count),
 		MlFlags: METH_NOARGS, MlDoc: rlock_recursion_count_doc},
-	{MlName: "__enter__", MlMeth: methVarargsKw(rlock_acquire),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: rlock_enter_doc},
-	{MlName: "__exit__", MlMeth: methVarargs(rlock_release_varargs),
-		MlFlags: METH_VARARGS, MlDoc: rlock_exit_doc},
+	{MlName: "__enter__", MlMeth: methNoargs(rlock___enter__),
+		MlFlags: METH_NOARGS, MlDoc: rlock_enter_doc},
+	{MlName: "__exit__", MlMeth: methFastcall(rlock___exit__),
+		MlFlags: METH_FASTCALL, MlDoc: rlock_exit_doc},
 	// HAVE_FORK (the last entry, which init drops on Windows)
 	{MlName: "_at_fork_reinit", MlMeth: methNoargs(rlock__at_fork_reinit),
 		MlFlags: METH_NOARGS},
