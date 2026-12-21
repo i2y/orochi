@@ -2881,11 +2881,11 @@ func memoryview_count_impl(ts *ThreadState, self *PyMemoryViewObject, value Valu
 		if item.IsNULL() {
 			return NULL
 		}
-		if Is(item, value) {
+		if Is(item, value) && !item.isInlineFloat() {
 			count++ // no overflow since count <= len(mv) <= PY_SSIZE_T_MAX
 			continue
 		}
-		contained := PyObject_RichCompareBool(ts, item, value, Py_EQ)
+		contained := richCompareNewItem(ts, item, value)
 		if contained > 0 { // more likely than 'contained < 0'
 			count++ // no overflow since count <= len(mv) <= PY_SSIZE_T_MAX
 		} else if contained < 0 {
@@ -2950,10 +2950,10 @@ func memoryview_index_impl(ts *ThreadState, self *PyMemoryViewObject, value Valu
 			if item.IsNULL() {
 				return NULL
 			}
-			if Is(item, value) {
+			if Is(item, value) && !item.isInlineFloat() {
 				return PyLong_FromSsize_t(index)
 			}
-			contained := PyObject_RichCompareBool(ts, item, value, Py_EQ)
+			contained := richCompareNewItem(ts, item, value)
 			if contained > 0 { // more likely than 'contained < 0'
 				return PyLong_FromSsize_t(index)
 			} else if contained < 0 {
@@ -3011,7 +3011,7 @@ func struct_unpack_cmp(ts *ThreadState, p, q unsafe.Pointer,
 	}
 
 	/* MV_COMPARE_EX == -1: exceptions are preserved */
-	ret = PyObject_RichCompareBool(ts, v, w, Py_EQ)
+	ret = richCompareNewItem(ts, v, w)
 
 	return ret
 }

@@ -154,6 +154,20 @@ func PyObject_RichCompareBool(ts *ThreadState, v, w Value, op int) int {
 	return PyObject_IsTrue(ts, res)
 }
 
+// richCompareNewItem is PyObject_RichCompareBool(item, w, Py_EQ) for an item
+// that the caller has just made. orochi: a float of C's is a new object there,
+// so it is never identical to w and a NaN equals nothing, where two inline
+// floats with the same bits are identical.
+func richCompareNewItem(ts *ThreadState, item, w Value) int {
+	if item.isInlineFloat() && w.isInlineFloat() {
+		if item.inlineFloat() == w.inlineFloat() {
+			return 1
+		}
+		return 0
+	}
+	return PyObject_RichCompareBool(ts, item, w, Py_EQ)
+}
+
 // PyObject_HashNotImplemented raises the TypeError of an unhashable object.
 func PyObject_HashNotImplemented(ts *ThreadState, v Value) Py_hash_t {
 	PyErr_Format(ts, PyExc_TypeError, "unhashable type: '%.200s'", Py_TYPE(v).TpName)
