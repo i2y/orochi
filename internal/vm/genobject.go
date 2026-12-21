@@ -345,7 +345,30 @@ func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value) P
 	}
 	frame.instrPtr++
 	gen.giFrameState = FRAME_EXECUTING
-	return gen_send_ex2(ts, gen, frame, arg, presult, false)
+
+	// orochi: gen_send_ex2 without an exception, written out, as the C
+	// compiler inlines it here and Go does not.
+	prevExcInfo := ts.excInfo
+	gen.giExcState.previous = prevExcInfo
+	ts.excInfo = &gen.giExcState
+
+	result := _PyEval_EvalFrame(ts, frame, false)
+
+	if !result.IsNULL() {
+		if FRAME_STATE_SUSPENDED(gen.giFrameState) {
+			*presult = result
+			return PYGEN_NEXT
+		}
+		if Is(result, Py_None) && !PyAsyncGen_CheckExact(valueOf(gen)) && arg.IsNULL() {
+			// Return NULL if called by gen_iternext()
+			result = NULL
+		}
+	}
+	*presult = result
+	if result.IsNULL() {
+		return PYGEN_ERROR
+	}
+	return PYGEN_RETURN
 }
 
 // PyGen_am_send is the am_send of generators and coroutines.
