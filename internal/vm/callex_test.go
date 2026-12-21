@@ -290,6 +290,50 @@ show('only star args', lambda: print(*[1, 2, 3], sep='-', end='!\n'))
 // 3.14: CPython 3.15.3 does not raise RecursionError for recursion through
 // CALL_FUNCTION_EX and the reference interpreter dies of it, and orochi's
 // recursion accounting is still 3.14's.
+// checkRecursionLimitProgram runs src with orochi and fails the test when
+// its output is not want, with nothing on stderr and status 0. It is for
+// recursion through calls with *args or **kwargs, where CPython 3.15.3 is no
+// oracle: once such a call is specialized as CALL_EX_PY, it pushes the frame
+// without _CHECK_RECURSION_REMAINING, so the recursion grows without a
+// RecursionError until memory runs out. want is the output of CPython 3.14.6,
+// and of 3.15.3 before the call is specialized.
+func checkRecursionLimitProgram(t *testing.T, src, want string) {
+	t.Helper()
+	gotOut, gotErr, gotStatus := runOrochi(src)
+	if gotStatus != 0 || gotErr != "" {
+		t.Errorf("exit status %d, stderr:\n%s", gotStatus, gotErr)
+	}
+	if gotOut != want {
+		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, want))
+	}
+}
+
+// TestCallFunctionExRecursionLimit checks that recursion through calls with
+// *args and **kwargs reaches the recursion limit.
+func TestCallFunctionExRecursionLimit(t *testing.T) {
+	checkRecursionLimitProgram(t, `
+import sys
+
+def show(label, fn):
+    try:
+        print(label, fn())
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+
+def rec(n, *a, **k):
+    return rec(n + 1, *a, **k)
+show('recursion', lambda: rec(0, 1, x=2))
+def rec2(n, *a):
+    return 0 if n == 0 else 1 + rec2(n - 1, *a)
+sys.setrecursionlimit(200)
+show('recursion small', lambda: rec2(300, 1))
+print(rec2(100))
+sys.setrecursionlimit(1000)
+`, "recursion RecursionError maximum recursion depth exceeded\n"+
+		"recursion small RecursionError maximum recursion depth exceeded\n"+
+		"100\n")
+}
+
 func TestCallFunctionExRecursionSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import sys
@@ -300,15 +344,12 @@ def show(label, fn):
     except BaseException as e:
         print(label, type(e).__name__, e)
 
-# recursion
-def rec(n, *a, **k):
-    return rec(n + 1, *a, **k)
-show('recursion', lambda: rec(0, 1, x=2))
+# recursion that stays under the limit (TestCallFunctionExRecursionLimit
+# reaches it)
 def rec2(n, *a):
     return 0 if n == 0 else 1 + rec2(n - 1, *a)
 print(rec2(500, 1, 2))
 sys.setrecursionlimit(200)
-show('recursion small', lambda: rec2(300, 1))
 print(rec2(100))
 sys.setrecursionlimit(1000)
 # deep chain of wrappers then error

@@ -136,13 +136,11 @@ t_many()
 `)
 }
 
-// TestCallFunctionExBindingRecursionSameAsCPython runs the recursion cases
-// of TestCallFunctionExBindingSameAsCPython. They compare with CPython 3.14:
-// CPython 3.15.3 does not raise RecursionError for recursion through
-// CALL_FUNCTION_EX and the reference interpreter dies of it, and orochi's
-// recursion accounting is still 3.14's.
-func TestCallFunctionExBindingRecursionSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
+// TestCallFunctionExBindingRecursionLimit runs the recursion cases of
+// TestCallFunctionExBindingSameAsCPython, against the output of CPython
+// 3.14.6 (see checkRecursionLimitProgram).
+func TestCallFunctionExBindingRecursionLimit(t *testing.T) {
+	checkRecursionLimitProgram(t, `
 import sys
 
 def t_rec():
@@ -170,5 +168,10 @@ def t_rec():
     sys.setrecursionlimit(1000)
     print(deep(900))
 t_rec()
-`)
+`, "RecursionError 198\n"+
+		"RecursionError 198\n"+
+		"bottom\n"+
+		"RE\n"+
+		"bottom\n"+
+		"bottom\n")
 }
