@@ -69,9 +69,10 @@ func python_clear_dead_frame_registers_at(frame *_PyInterpreterFrame, pc int, pr
 // instead raise at the Yield itself, so the registers live into a handler
 // covering the Yield stay live too. preserve is the yield-from iterator
 // register, which close() and throw() can use even when ordinary dataflow
-// no longer reads it.
-func python_compute_suspended_yield_live_registers(code *PyCodeObject, yieldPC int, preserve int32) []uint64 {
-	liveIn := code.liveInRegisters()
+// no longer reads it. liveIn is bytecode.LiveInRegisters of the code: no Go
+// code holds a slice of the registers of a suspended frame, so the outputs
+// of the instruction that runs next (liveInRegisters) are not live in it.
+func python_compute_suspended_yield_live_registers(code *PyCodeObject, liveIn [][]uint64, yieldPC int, preserve int32) []uint64 {
 	pc := yieldPC + 1
 	if pc < 0 || pc >= len(liveIn) {
 		return nil
@@ -133,7 +134,13 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		live: make([][]uint64, len(code.code)),
 		dead: make([][]int32, len(code.code)),
 	}
-	for pc, in := range monitoringBaseInstructions(code) {
+	base := monitoringBaseInstructions(code)
+	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
+		Instrs:   base,
+		Handlers: code.coExceptiontable,
+		NRegs:    code.coStacksize,
+	}, code.coNlocalsplus)
+	for pc, in := range base {
 		if in.Op != bytecode.OpYield {
 			continue
 		}
@@ -141,7 +148,7 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		if in.Flags&1 != 0 {
 			preserve = in.C
 		}
-		y.live[pc] = python_compute_suspended_yield_live_registers(code, pc, preserve)
+		y.live[pc] = python_compute_suspended_yield_live_registers(code, liveIn, pc, preserve)
 		for r := code.coNlocalsplus; r < code.coFramesize; r++ {
 			word := uint(r) / 64
 			if int(word) >= len(y.live[pc]) || y.live[pc][word]&(uint64(1)<<(uint(r)%64)) == 0 {
