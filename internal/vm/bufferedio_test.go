@@ -1539,3 +1539,57 @@ func TestBufferedLockContention(t *testing.T) {
 		t.Errorf("getvalue -> %s, want b'abc'", got)
 	}
 }
+
+// A method of the raw stream that runs __init__ of the buffered object above
+// it replaces the lock that the interrupted operation holds. CPython 3.15.3
+// aborts then ("PyMutex_Unlock: unlocking mutex that is not locked"); orochi
+// finishes the operation on the new raw stream.
+func TestBufferedInitInsideOperation(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io
+class Raw(io.BytesIO):
+    def __init__(self, data=b''):
+        super().__init__(data)
+        self.todo = None
+    def _run(self):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+    def truncate(self, pos=None):
+        self._run()
+        return super().truncate(pos)
+    def readinto(self, b):
+        self._run()
+        return super().readinto(b)
+    def write(self, b):
+        self._run()
+        return super().write(b)
+    def seek(self, *a):
+        self._run()
+        return super().seek(*a)
+for name, op in [('truncate', lambda f: f.truncate(2)), ('read', lambda f: f.read(3)), ('readline', lambda f: f.readline()),
+                 ('peek', lambda f: f.peek()), ('write', lambda f: (f.write(b'abc'), f.flush())), ('seek', lambda f: f.seek(4)),
+                 ('readinto', lambda f: f.readinto(bytearray(3))), ('big write', lambda f: f.write(b'z' * 40))]:
+    raw = Raw(b'0123456789' * 4)
+    f = io.BufferedRandom(raw, 8)
+    raw.todo = lambda: f.__init__(Raw(b'new'), 16)
+    try:
+        r = op(f)
+    except Exception as e:
+        r = type(e).__name__
+    print(name, r, f.closed, raw.todo)
+    f.close()
+`)
+	want := `truncate 2 False None
+read b'new' False None
+readline b'new' False None
+peek b'new' False None
+write (3, None) False None
+seek 4 False None
+readinto 3 False None
+big write 40 False None
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}

@@ -447,8 +447,12 @@ func bufferedAcquireLock(lock *bufferedLock, waitflag int) int {
 	return int(bufferedAcquireLockTimed(lock, microseconds))
 }
 
-// bufferedReleaseLock is PyThread_release_lock.
-func bufferedReleaseLock(lock *bufferedLock) { PyMutex_Unlock(&lock.mu) }
+// bufferedReleaseLock is PyThread_release_lock. orochi: a raw stream whose
+// method runs __init__ of the buffered object above it gives that object a
+// new lock, which nobody holds when the interrupted operation releases it.
+// C aborts then (PyMutex_Unlock's fatal error); here the lock stays
+// unlocked.
+func bufferedReleaseLock(lock *bufferedLock) { _PyMutex_TryUnlock(&lock.mu) }
 
 /* These macros protect the buffered object against concurrent operations. */
 
