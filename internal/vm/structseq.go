@@ -741,7 +741,7 @@ func structseq_type_from_spec(ts *ThreadState, specName, specDoc string, specBas
 	}
 
 	// Calculate best base, and check that all bases are type objects
-	base := best_base(ts, bases)
+	base := find_best_base(ts, bases)
 	if base == nil {
 		return nil
 	}

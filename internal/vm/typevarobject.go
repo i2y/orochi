@@ -126,6 +126,13 @@ type _Py_interp_cached_objects struct {
 	paramspecargsType   *TypeObject
 	paramspeckwargsType *TypeObject
 	constevaluatorType  *TypeObject
+
+	// dictDescriptor and weakrefDescriptor are the shared __dict__ and
+	// __weakref__ descriptors of the classes of the interpreter
+	// (CPython's interp->cached_objects.dict_descriptor and
+	// .weakref_descriptor).
+	dictDescriptor    Value
+	weakrefDescriptor Value
 }
 
 /* The parsing of the arguments that Argument Clinic generates
@@ -2439,7 +2446,7 @@ func typevarobject_type_from_spec(ts *ThreadState, spec *typevarobject_type_spec
 	}
 
 	// Calculate best base, and check that all bases are type objects
-	base := best_base(ts, bases)
+	base := find_best_base(ts, bases)
 	if base == nil {
 		return nil
 	}

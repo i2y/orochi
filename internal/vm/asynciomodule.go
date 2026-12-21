@@ -340,7 +340,7 @@ func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_sp
 	if metaclass == nil {
 		return nil
 	}
-	base := best_base(ts, bases)
+	base := find_best_base(ts, bases)
 	if base == nil {
 		return nil
 	}

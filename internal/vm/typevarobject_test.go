@@ -744,7 +744,9 @@ func TestGenericTypesPerInterpreter(t *testing.T) {
 		}
 	}
 	_Py_clear_generic_types(ts2.interp)
-	if *c2 != (_Py_interp_cached_objects{}) {
+	if c2.genericType != nil || c2.typevarType != nil || c2.typevartupleType != nil ||
+		c2.paramspecType != nil || c2.paramspecargsType != nil || c2.paramspeckwargsType != nil ||
+		c2.constevaluatorType != nil {
 		t.Errorf("_Py_clear_generic_types left %+v", *c2)
 	}
 }

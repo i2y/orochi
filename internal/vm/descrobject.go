@@ -123,33 +123,36 @@ func descr_name(descr *PyDescrObject) Value {
 	return NULL
 }
 
-// descr_repr formats the repr of descr with format, which takes its name
-// (%V) and the name of its type.
-func descr_repr(ts *ThreadState, descr *PyDescrObject, format string) Value {
+// descr_repr formats the repr of descr: "<kind 'name'>" when its type is
+// object, "<kind 'name' of 'type' objects>" otherwise.
+func descr_repr(ts *ThreadState, descr *PyDescrObject, kind string) Value {
 	var name Value
 	if descr.dName != nil && PyUnicode_Check(descr.dName.value()) {
 		name = descr.dName.value()
 	}
-	return PyUnicode_FromFormat(ts, format, name, "?", descr.dType.TpName)
+	if descr.dType == &PyBaseObject_Type {
+		return PyUnicode_FromFormat(ts, "<%s '%V'>", kind, name, "?")
+	}
+	return PyUnicode_FromFormat(ts, "<%s '%V' of '%s' objects>", kind, name, "?", descr.dType.TpName)
 }
 
 // methoddescr_repr is repr(method_descriptor). orochi: the static
 // functions of descrobject.c whose names classobject.c also has take the
 // prefix methoddescr_ (method_repr, method_get_doc).
 func methoddescr_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<method '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "method")
 }
 
 func member_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<member '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "member")
 }
 
 func getset_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<attribute '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "attribute")
 }
 
 func wrapperdescr_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<slot wrapper '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "slot wrapper")
 }
 
 // descr_check raises the TypeError of a descriptor used on an object that

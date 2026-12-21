@@ -934,10 +934,7 @@ frame.f_trace_opcodes as frame_trace_opcodes
 // the frame's code (_PyEval_SetOpcodeTrace of Python/legacy_tracing.c);
 // tracing is not translated, so there is nothing to turn on or off.
 func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
-	// orochi: C dereferences a NULL value (del frame.f_trace_opcodes
-	// crashes CPython 3.14.6); orochi raises the TypeError of a value
-	// that is not a bool.
-	if value.IsNULL() || !PyBool_Check(value) {
+	if !PyBool_Check(value) {
 		PyErr_SetString(ts, PyExc_TypeError,
 			"attribute value type must be bool")
 		return -1
@@ -955,6 +952,11 @@ func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Va
 }
 
 func frame_trace_opcodes_set(ts *ThreadState, self, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"attribute 'f_trace_opcodes' of 'frame' objects cannot be deleted")
+		return -1
+	}
 	return frame_trace_opcodes_set_impl(ts, asFrame(self), value)
 }
 
@@ -1367,10 +1369,6 @@ frame.f_lineno as frame_lineno
 
 func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
 	code := _PyFrame_GetCode(self.fFrame)
-	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
-		return -1
-	}
 	/* f_lineno must be an integer. */
 	if !PyLong_CheckExact(value) {
 		PyErr_SetString(ts, PyExc_ValueError,
@@ -1613,6 +1611,11 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 }
 
 func frame_lineno_set(ts *ThreadState, self, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"attribute 'f_lineno' of 'frame' objects cannot be deleted")
+		return -1
+	}
 	return frame_lineno_set_impl(ts, asFrame(self), value)
 }
 
@@ -1709,27 +1712,17 @@ Clear all references held by the frame.
 func frame_clear_impl(ts *ThreadState, self *PyFrameObject) Value {
 	if self.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
 		gen := _PyGen_GetGeneratorFromFrame(self.fFrame)
-		if gen.giFrameState == FRAME_EXECUTING {
-			goto running
+		if _PyGen_ClearFrame(ts, gen) < 0 {
+			return NULL
 		}
-		if FRAME_STATE_SUSPENDED(gen.giFrameState) {
-			goto suspended
-		}
-		_PyGen_Finalize(ts, valueOf(gen))
 	} else if self.fFrame.owner == FRAME_OWNED_BY_THREAD {
-		goto running
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"cannot clear an executing frame")
+		return NULL
 	} else {
 		frame_tp_clear(ts, valueOf(self))
 	}
 	return Py_None
-running:
-	PyErr_SetString(ts, PyExc_RuntimeError,
-		"cannot clear an executing frame")
-	return NULL
-suspended:
-	PyErr_SetString(ts, PyExc_RuntimeError,
-		"cannot clear a suspended frame")
-	return NULL
 }
 
 func frame_clear(ts *ThreadState, self Value) Value {
@@ -1787,9 +1780,16 @@ func init() {
 			MpSubscript:    framelocalsproxy_getitem,
 			MpAssSubscript: framelocalsproxy_setitem,
 		},
-		TpGetattro:    PyObject_GenericGetAttr,
-		TpSetattro:    PyObject_GenericSetAttr,
-		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MAPPING,
+		TpGetattro: PyObject_GenericGetAttr,
+		TpSetattro: PyObject_GenericSetAttr,
+		TpFlags:    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MAPPING,
+		TpDoc: "FrameLocalsProxy($frame)\n" +
+			"--\n" +
+			"\n" +
+			"Create a write-through view of the locals dictionary for a frame.\n" +
+			"\n" +
+			"  frame\n" +
+			"    the frame object to wrap.",
 		TpRichcompare: framelocalsproxy_richcompare,
 		TpIter:        framelocalsproxy_iter,
 		TpMethods: []PyMethodDef{

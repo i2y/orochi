@@ -130,6 +130,29 @@ func _PyGen_Finalize(ts *ThreadState, self Value) {
 	PyErr_SetRaisedException(ts, exc)
 }
 
+// _PyGen_ClearFrame clears the frame of gen unless it finished, raising
+// for an executing or suspended one (CPython 3.15's _PyGen_ClearFrame,
+// which frame.clear delegates to).
+func _PyGen_ClearFrame(ts *ThreadState, gen *PyGenObject) int {
+	frameState := gen.giFrameState
+	if FRAME_STATE_FINISHED(frameState) {
+		return 0
+	} else if frameState == FRAME_EXECUTING {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"cannot clear an executing frame")
+		return -1
+	} else if FRAME_STATE_SUSPENDED(frameState) {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"cannot clear an suspended frame")
+		return -1
+	}
+	if _PyGen_GetCode(gen).coFlags&CO_COROUTINE != 0 {
+		_PyErr_WarnUnawaitedCoroutine(ts, valueOf(gen))
+	}
+	gen_clear_frame(ts, gen)
+	return 0
+}
+
 // gen_clear_frame clears the frame of gen, which did not finish running.
 func gen_clear_frame(ts *ThreadState, gen *PyGenObject) {
 	if gen.giFrameState == FRAME_CLEARED {

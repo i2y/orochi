@@ -1242,7 +1242,7 @@ show('wrong self release', lambda: memoryview.__release_buffer__(b'x', m))
 	// A class with __buffer__ and __release_buffer__: the buffers it
 	// exports (through slot_bf_getbuffer and a _buffer_wrapper) and their
 	// release.
-	{name: "pep688_class", src: `
+	{name: "pep688_class", py315: true, src: `
 class C:
     def __init__(self, data=b'abc'):
         self.data = data
@@ -1301,15 +1301,6 @@ class E:
         raise KeyError('k')
 show('raises', lambda: memoryview(E()))
 show('raises bytes', lambda: bytes(E()))
-class W:
-    def __buffer__(self, flags):
-        return memoryview(b'w')
-    def __release_buffer__(self, view):
-        raise KeyError('release')
-mw = memoryview(W())
-print(mw.tolist())
-mw.release()
-print('after release error', mask(repr(mw)))
 class F:
     def __buffer__(self, flags):
         return memoryview(b'abc').cast('c')
@@ -1319,6 +1310,22 @@ mf = memoryview(F())
 print(mf.format, mf.tolist())
 show('writable', lambda: memoryview._from_flags(F(), 1))
 mf.release()
+`},
+	// A __release_buffer__ that raises: the unraisable hook reports the
+	// error. The case compares with 3.14 until the standard library is
+	// switched: 3.15's hook prints through traceback._print_exception_bltin,
+	// which takes the file only in 3.15's traceback, and the C printer it
+	// falls back to shows no source lines of -c code.
+	{name: "pep688_release_error", src: `
+class W:
+    def __buffer__(self, flags):
+        return memoryview(b'w')
+    def __release_buffer__(self, view):
+        raise KeyError('release')
+mw = memoryview(W())
+print(mw.tolist())
+mw.release()
+print('after release error', mask(repr(mw)))
 `},
 	// The view that __release_buffer__ gets when the buffer comes from a C
 	// bf_getbuffer (a bytes subclass): a restricted memoryview, released

@@ -41,7 +41,7 @@ func PyObject_Repr(ts *ThreadState, v Value) Value {
 	}
 	if !PyUnicode_Check(res) {
 		return PyErr_Format(ts, PyExc_TypeError,
-			"__repr__ returned non-string (type %.200s)", Py_TYPE(res).TpName)
+			"%T.__repr__() must return a str, not %T", v, res)
 	}
 	return res
 }
@@ -69,7 +69,7 @@ func PyObject_Str(ts *ThreadState, v Value) Value {
 	}
 	if !PyUnicode_Check(res) {
 		return PyErr_Format(ts, PyExc_TypeError,
-			"__str__ returned non-string (type %.200s)", Py_TYPE(res).TpName)
+			"%T.__str__() must return a str, not %T", v, res)
 	}
 	return res
 }
@@ -341,6 +341,14 @@ func PyObject_HasAttrWithError(ts *ThreadState, v Value, name Value) int {
 // PyObject_SetAttr sets (or, when value is NULL, deletes) the attribute
 // name of v.
 func PyObject_SetAttr(ts *ThreadState, v Value, name Value, value Value) int {
+	if value.IsNULL() && PyErr_Occurred(ts) != nil {
+		exc := PyErr_GetRaisedException(ts)
+		PyErr_SetString(ts, PyExc_SystemError,
+			"PyObject_SetAttr() must not be called with NULL value "+
+				"and an exception set")
+		_PyErr_ChainExceptions1(ts, exc)
+		return -1
+	}
 	tp := Py_TYPE(v)
 	if !PyUnicode_Check(name) {
 		PyErr_Format(ts, PyExc_TypeError,

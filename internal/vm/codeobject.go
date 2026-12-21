@@ -180,7 +180,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	cp = asCode(other)
 
 	eq = PyObject_RichCompareBool(ts, co.coName.value(), cp.coName.value(), Py_EQ)
-	if eq == 0 {
+	if eq <= 0 {
 		goto unequal
 	}
 	eq = boolToInt(co.coArgcount == cp.coArgcount)

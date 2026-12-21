@@ -186,7 +186,7 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 	if metaclass == nil {
 		return nil
 	}
-	base := best_base(ts, bases)
+	base := find_best_base(ts, bases)
 	if base == nil {
 		return nil
 	}

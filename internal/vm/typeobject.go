@@ -536,12 +536,12 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 // check_set_special_type_attr checks that the special attribute name of
 // type can be set to value.
 func check_set_special_type_attr(ts *ThreadState, t *TypeObject, value Value, name string) bool {
-	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
-		PyErr_Format(ts, PyExc_TypeError, "cannot set '%s' attribute of immutable type '%s'", name, t.TpName)
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_TypeError, "cannot delete '%s' attribute of type '%s'", name, t.TpName)
 		return false
 	}
-	if value.IsNULL() {
-		PyErr_Format(ts, PyExc_TypeError, "cannot delete '%s' attribute of immutable type '%s'", name, t.TpName)
+	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
+		PyErr_Format(ts, PyExc_TypeError, "cannot set '%s' attribute of immutable type '%s'", name, t.TpName)
 		return false
 	}
 	if PySys_Audit(ts, "object.__setattr__", typeValue(t), name, value) < 0 {
@@ -773,11 +773,10 @@ func mro_hierarchy_for_complete_type(ts *ThreadState, t *TypeObject, temp *[]mro
 	return res
 }
 
-// type_set_bases is the setter of type.__bases__ (CPython's
-// type_set_bases_unlocked).
-func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
-	t := asType(tp)
-	// Check arguments
+// type_check_new_bases checks the new __bases__ value of type: the
+// checks that do not depend on mutable type state (CPython's
+// type_check_new_bases).
+func type_check_new_bases(ts *ThreadState, t *TypeObject, newBasesV Value) int {
 	if !check_set_special_type_attr(ts, t, newBasesV, "__bases__") {
 		return -1
 	}
@@ -798,6 +797,53 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 			return -1
 		}
 		base := asType(ob)
+		if !_PyType_IsReady(base) {
+			if PyType_Ready(ts, base) < 0 {
+				return -1
+			}
+		}
+		if !_PyType_HasFeature(base, Py_TPFLAGS_BASETYPE) {
+			PyErr_Format(ts, PyExc_TypeError, "type '%.100s' is not an acceptable base type", base.TpName)
+			return -1
+		}
+	}
+	return 0
+}
+
+// The results of type_validate_new_bases (CPython's new_bases_check_t).
+const (
+	NEW_BASES_OK = iota
+	NEW_BASES_CYCLE
+	NEW_BASES_LAYOUT_CONFLICT
+	NEW_BASES_LAYOUT_DIFFERS
+)
+
+// update_best_base updates the best base candidate base (with solid base
+// winner) for the next base baseI: false when the instance layouts
+// conflict. It does not raise (CPython's update_best_base).
+func update_best_base(baseI *TypeObject, base, winner **TypeObject) bool {
+	candidate := solid_base(baseI)
+	if *winner == nil {
+		*winner = candidate
+		*base = baseI
+	} else if PyType_IsSubtype(*winner, candidate) {
+	} else if PyType_IsSubtype(candidate, *winner) {
+		*winner = candidate
+		*base = baseI
+	} else {
+		return false
+	}
+	return true
+}
+
+// type_validate_new_bases checks the new __bases__ value of type: the
+// checks that depend on the current state of the type hierarchy
+// (inheritance cycles, layout compatibility). It does not raise; on
+// success bestBase is the new tp_base (CPython's
+// type_validate_new_bases).
+func type_validate_new_bases(ts *ThreadState, t *TypeObject, newBases *TupleObject, bestBase **TypeObject) int {
+	for _, ob := range newBases.ObItem {
+		base := asType(ob)
 		if is_subtype_with_mro(lookup_tp_mro(base), base, t) ||
 			// In case of reentering here again through a custom mro() the
 			// above check is not enough since it relies on base's MRO which
@@ -809,24 +855,59 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 			// TpBase chain. And this is definitely not what you want to
 			// ever happen.
 			(lookup_tp_mro(base) != nil && type_is_subtype_base_chain(base, t)) {
-			PyErr_SetString(ts, PyExc_TypeError, "a __bases__ item causes an inheritance cycle")
-			return -1
+			return NEW_BASES_CYCLE
 		}
 	}
 
-	// Compute the new MRO and the new base class
-	newBase := best_base(ts, newBases)
-	if newBase == nil {
-		return -1
-	}
-	if !compatible_for_assignment(ts, t.TpBase, newBase, "__bases__") {
-		return -1
+	// Compute the new base class. The bases are known to be ready and
+	// acceptable as base types (see type_check_new_bases).
+	var winner *TypeObject
+	*bestBase = nil
+	for _, ob := range newBases.ObItem {
+		if !update_best_base(asType(ob), bestBase, &winner) {
+			return NEW_BASES_LAYOUT_CONFLICT
+		}
 	}
 
+	if !compatible_layout(t, *bestBase, false) {
+		return NEW_BASES_LAYOUT_DIFFERS
+	}
+	return NEW_BASES_OK
+}
+
+// raise_new_bases_error raises the error for a failed
+// type_validate_new_bases check; oldBase is the tp_base of the type when
+// the check was done (CPython's raise_new_bases_error).
+func raise_new_bases_error(ts *ThreadState, check int, bestBase, oldBase *TypeObject) {
+	switch check {
+	case NEW_BASES_CYCLE:
+		PyErr_SetString(ts, PyExc_TypeError, "a __bases__ item causes an inheritance cycle")
+	case NEW_BASES_LAYOUT_CONFLICT:
+		PyErr_SetString(ts, PyExc_TypeError, "multiple bases have instance lay-out conflict")
+	case NEW_BASES_LAYOUT_DIFFERS:
+		raise_layout_differs(ts, "__bases__", bestBase, oldBase)
+	}
+}
+
+// type_set_bases is the setter of type.__bases__ (CPython's
+// type_set_bases and type_set_bases_unlocked).
+func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
+	t := asType(tp)
+	if type_check_new_bases(ts, t, newBasesV) < 0 {
+		return -1
+	}
+	newBases := asTuple(newBasesV)
+
+	var bestBase *TypeObject
 	oldBases := lookup_tp_bases(t)
 	oldBase := t.TpBase
+	check := type_validate_new_bases(ts, t, newBases, &bestBase)
+	if check != NEW_BASES_OK {
+		raise_new_bases_error(ts, check, bestBase, oldBase)
+		return -1
+	}
 	t.TpBases = newBases
-	t.TpBase = newBase
+	t.TpBase = bestBase
 
 	var temp []mroUndo
 	if mro_hierarchy_for_complete_type(ts, t, &temp) < 0 {
@@ -859,6 +940,8 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 		// new_bases
 		remove_all_subclasses(ts, t, oldBases)
 		res = add_all_subclasses(ts, t, newBases)
+		// This also clears the VALID_VERSION flag of 'type' and all its
+		// subclasses.
 		update_all_slots(ts, t)
 	}
 	return res
@@ -1026,8 +1109,8 @@ func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
 				return NULL
 			}
 			if !PyDict_Check(annotations) {
-				PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
-					Py_TYPE(annotations).TpName)
+				PyErr_Format(ts, PyExc_TypeError, "__annotate__() must return a dict, not %T",
+					annotations)
 				return NULL
 			}
 		} else {
@@ -1691,12 +1774,12 @@ func mro_check(ts *ThreadState, t *TypeObject, mro *TupleObject) int {
 	solid := solid_base(t)
 	for _, obj := range mro.ObItem {
 		if !PyType_Check(obj) {
-			PyErr_Format(ts, PyExc_TypeError, "mro() returned a non-class ('%.500s')", Py_TYPE(obj).TpName)
+			PyErr_Format(ts, PyExc_TypeError, "%N.mro() returned a non-class ('%T')", t, obj)
 			return -1
 		}
 		base := asType(obj)
 		if !is_subtype_with_mro(solid.TpMro, solid, solid_base(base)) {
-			PyErr_Format(ts, PyExc_TypeError, "mro() returned base with unsuitable layout ('%.500s')", base.TpName)
+			PyErr_Format(ts, PyExc_TypeError, "%N.mro() returned base with unsuitable layout ('%N')", t, base)
 			return -1
 		}
 	}
@@ -1757,12 +1840,13 @@ func mro_internal(ts *ThreadState, t *TypeObject, pOldMro **TupleObject) int {
 	return 1
 }
 
-// best_base returns the base of bases on the path to the solid base.
-func best_base(ts *ThreadState, bases *TupleObject) *TypeObject {
+// find_best_base returns the base of bases on the path to the solid
+// base.
+func find_best_base(ts *ThreadState, bases *TupleObject) *TypeObject {
 	var base, winner *TypeObject
 	for _, baseProto := range bases.ObItem {
 		if !PyType_Check(baseProto) {
-			PyErr_SetString(ts, PyExc_TypeError, "bases must be types")
+			PyErr_Format(ts, PyExc_TypeError, "bases must be types; got '%T'", baseProto)
 			return nil
 		}
 		baseI := asType(baseProto)
@@ -1909,17 +1993,14 @@ func subtype_getweakref(ts *ThreadState, obj Value, context any) Value {
 	return result
 }
 
-// Three variants on the subtype_getsets list.
+// The getset definitions of the common descriptors (CPython's
+// subtype_getset_dict and subtype_getset_weakref).
 var (
-	subtype_getsets_full = []PyGetSetDef{
-		{Name: "__dict__", Get: subtype_dict, Set: subtype_setdict, Doc: "dictionary for instance variables"},
-		{Name: "__weakref__", Get: subtype_getweakref, Doc: "list of weak references to the object"},
+	subtype_getset_dict = PyGetSetDef{
+		Name: "__dict__", Get: subtype_dict, Set: subtype_setdict, Doc: "dictionary for instance variables",
 	}
-	subtype_getsets_dict_only = []PyGetSetDef{
-		{Name: "__dict__", Get: subtype_dict, Set: subtype_setdict, Doc: "dictionary for instance variables"},
-	}
-	subtype_getsets_weakref_only = []PyGetSetDef{
-		{Name: "__weakref__", Get: subtype_getweakref, Doc: "list of weak references to the object"},
+	subtype_getset_weakref = PyGetSetDef{
+		Name: "__weakref__", Get: subtype_getweakref, Doc: "list of weak references to the object",
 	}
 )
 
@@ -2081,11 +2162,6 @@ func type_new_slots_bases(ctx *type_new_ctx) {
 }
 
 func type_new_slots_impl(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) int {
-	// Are slots allowed?
-	if ctx.nslot > 0 && ctx.base.TpItemsize != 0 {
-		PyErr_Format(ts, PyExc_TypeError, "nonempty __slots__ not supported for subtype of '%s'", ctx.base.TpName)
-		return -1
-	}
 	if type_new_visit_slots(ts, ctx) < 0 {
 		return -1
 	}
@@ -2105,12 +2181,12 @@ func type_new_slots(ts *ThreadState, ctx *type_new_ctx, dict *DictObject) int {
 	ctx.addDict = 0
 	ctx.addWeak = 0
 	ctx.mayAddDict = ctx.base.TpDictoffset == 0
-	ctx.mayAddWeak = ctx.base.TpWeaklistoffset == 0 && ctx.base.TpItemsize == 0
+	ctx.mayAddWeak = ctx.base.TpWeaklistoffset == 0
 	if ctx.slots == nil {
 		if ctx.mayAddDict {
 			ctx.addDict++
 		}
-		if ctx.mayAddWeak {
+		if ctx.mayAddWeak && ctx.base.TpItemsize == 0 {
 			ctx.addWeak++
 		}
 	} else {
@@ -2251,6 +2327,24 @@ func type_new_classmethod(ts *ThreadState, dict *DictObject, attr Value) int {
 	return PyDict_SetItem(ts, dict.value(), attr, method)
 }
 
+// type_add_common_descriptor adds the shared __dict__ or __weakref__
+// descriptor to the dict of a new class, creating it for the interpreter
+// the first time (CPython's type_add_common_descriptor).
+func type_add_common_descriptor(ts *ThreadState, cache *Value, getsetDef *PyGetSetDef, dict *DictObject) int {
+	descr := *cache
+	if descr.IsNULL() {
+		descr = PyDescr_NewGetSet(ts, &PyBaseObject_Type, getsetDef)
+		if descr.IsNULL() {
+			return -1
+		}
+		*cache = descr
+	}
+	if PyDict_SetDefaultRef(ts, dict.value(), asDescr(descr).dName.value(), descr, nil) < 0 {
+		return -1
+	}
+	return 0
+}
+
 // type_new_descriptors adds descriptors for custom slots from __slots__,
 // or for __dict__.
 func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int {
@@ -2261,6 +2355,10 @@ func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int
 	}
 	var members []PyMemberDef
 	if t.HtSlots != nil {
+		if ctx.base.TpItemsize != 0 && ctx.base.TpFlags&Py_TPFLAGS_TUPLE_SUBCLASS == 0 {
+			PyErr_Format(ts, PyExc_TypeError, "arbitrary __slots__ not supported for subtype of '%s'", ctx.base.TpName)
+			return -1
+		}
 		for i, name := range t.HtSlots.ObItem {
 			index := baseSlots + i
 			n := PyUnicode_AsUTF8(asStr(name))
@@ -2317,6 +2415,18 @@ func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int
 		l.weaklistOffset = 0
 	}
 	t.layout = &l
+
+	dict := t.TpDict
+	if t.TpDictoffset != 0 {
+		if type_add_common_descriptor(ts, &ts.interp.cachedObjects.dictDescriptor, &subtype_getset_dict, dict) < 0 {
+			return -1
+		}
+	}
+	if t.TpWeaklistoffset != 0 {
+		if type_add_common_descriptor(ts, &ts.interp.cachedObjects.weakrefDescriptor, &subtype_getset_weakref, dict) < 0 {
+			return -1
+		}
+	}
 	return 0
 }
 
@@ -2360,16 +2470,7 @@ func slotMemberSet(name string, index int) func(ts *ThreadState, obj, value Valu
 }
 
 func type_new_set_slots(ctx *type_new_ctx, t *TypeObject) {
-	switch {
-	case t.TpWeaklistoffset != 0 && t.TpDictoffset != 0:
-		t.TpGetset = subtype_getsets_full
-	case t.TpWeaklistoffset != 0 && t.TpDictoffset == 0:
-		t.TpGetset = subtype_getsets_weakref_only
-	case t.TpWeaklistoffset == 0 && t.TpDictoffset != 0:
-		t.TpGetset = subtype_getsets_dict_only
-	default:
-		t.TpGetset = nil
-	}
+	t.TpGetset = nil
 	// Special case some slots
 	if t.TpDictoffset != 0 || ctx.nslot > 0 {
 		base := ctx.base
@@ -2502,8 +2603,13 @@ func type_new_init(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
 	}
 	t.TpDict = dict
 	setHeapTypeDict(t, dict)
-	t.HtSlots = ctx.slots
-	ctx.slots = nil
+	if ctx.slots != nil && len(ctx.slots.ObItem) != 0 {
+		t.HtSlots = ctx.slots
+		ctx.slots = nil
+	} else {
+		t.HtSlots = nil
+		ctx.slots = nil
+	}
 	return t
 }
 
@@ -2563,6 +2669,11 @@ func type_new_get_bases(ts *ThreadState, ctx *type_new_ctx, typ *Value) int {
 	}
 	if winner != ctx.metatype {
 		if !isFunc(winner.TpNew, type_new) {
+			// Check if tp_new is NULL (cannot instantiate this type)
+			if winner.TpNew == nil {
+				PyErr_Format(ts, PyExc_TypeError, "cannot create '%.400s' instances", winner.TpName)
+				return -1
+			}
 			// Pass it to the winner
 			*typ = winner.TpNew(ts, winner, ctx.args, ctx.kwds)
 			if typ.IsNULL() {
@@ -2573,7 +2684,7 @@ func type_new_get_bases(ts *ThreadState, ctx *type_new_ctx, typ *Value) int {
 		ctx.metatype = winner
 	}
 	// Calculate best base, and check that all bases are type objects
-	base := best_base(ts, ctx.bases)
+	base := find_best_base(ts, ctx.bases)
 	if base == nil {
 		return -1
 	}
@@ -3178,7 +3289,7 @@ func object_set_class(ts *ThreadState, self, value Value, closure any) int {
 		PyErr_Format(ts, PyExc_TypeError, "__class__ assignment only supported for mutable types or ModuleType subclasses")
 		return -1
 	}
-	if !compatible_for_assignment(ts, oldto, newto, "__class__") {
+	if !compatible_for_assignment(ts, oldto, newto, "__class__", true) {
 		return -1
 	}
 	// orochi: the instance keeps its Go struct; compatible_for_assignment
@@ -3191,9 +3302,7 @@ func object_set_class(ts *ThreadState, self, value Value, closure any) int {
 // of its base.
 func compatible_with_tp_base(child *TypeObject) bool {
 	parent := child.TpBase
-	return parent != nil && child.TpBasicsize == parent.TpBasicsize && child.TpItemsize == parent.TpItemsize &&
-		child.TpDictoffset == parent.TpDictoffset && child.TpWeaklistoffset == parent.TpWeaklistoffset &&
-		(child.TpFlags&Py_TPFLAGS_HAVE_GC) == (parent.TpFlags&Py_TPFLAGS_HAVE_GC)
+	return parent != nil && child.TpBasicsize == parent.TpBasicsize && child.TpItemsize == parent.TpItemsize
 }
 
 // same_slots_added reports whether a and b add the same __slots__ to the
@@ -3229,10 +3338,40 @@ func same_slots_added(a, b *TypeObject) bool {
 	return size == a.TpBasicsize && size == b.TpBasicsize
 }
 
-// compatible_for_assignment checks that instances of oldto can become
-// instances of newto (assignment to __class__ or __bases__).
-func compatible_for_assignment(ts *ThreadState, oldto, newto *TypeObject, attr string) bool {
-	// orochi: no deallocators to compare.
+// compatible_flags checks the layout flags of origto and newto
+// (CPython's compatible_flags). For __class__ assignment the flags should
+// be the same; for __bases__ assignment the new base flags can only be
+// set if the original class flags are set.
+func compatible_flags(setclass bool, origto, newto *TypeObject, flags uint64) bool {
+	if setclass {
+		return (origto.TpFlags & flags) == (newto.TpFlags & flags)
+	}
+	return (^(origto.TpFlags & flags) & (newto.TpFlags & flags)) == 0
+}
+
+// compatible_layout reports whether the object layout of newto is
+// compatible with origto (for __class__ assignment) or with the base of
+// origto (for __bases__ assignment). It does not raise (CPython's
+// compatible_layout).
+func compatible_layout(origto, newto *TypeObject, setclass bool) bool {
+	oldto := origto
+	if !setclass {
+		oldto = origto.TpBase
+	}
+	if !compatible_flags(setclass, origto, newto,
+		Py_TPFLAGS_HAVE_GC|Py_TPFLAGS_INLINE_VALUES|Py_TPFLAGS_PREHEADER) {
+		return false
+	}
+	// For __class__ assignment, tp_dictoffset and tp_weaklistoffset should
+	// be the same for old and new types. For __bases__ assignment, they
+	// can only be set in the new base if they are set in the original
+	// class with the same value.
+	if (setclass || newto.TpDictoffset != 0) && origto.TpDictoffset != newto.TpDictoffset {
+		return false
+	}
+	if (setclass || newto.TpWeaklistoffset != 0) && origto.TpWeaklistoffset != newto.TpWeaklistoffset {
+		return false
+	}
 	// It's tricky to tell if two arbitrary types are sufficiently
 	// compatible as to be interchangeable; e.g., even if they have the
 	// same tp_basicsize, they might have totally different struct fields.
@@ -3251,18 +3390,30 @@ func compatible_for_assignment(ts *ThreadState, oldto, newto *TypeObject, attr s
 		oldbase = oldbase.TpBase
 	}
 	if newbase != oldbase && (newbase.TpBase != oldbase.TpBase || !same_slots_added(newbase, oldbase)) {
-		goto differs
+		return false
 	}
-	if (oldto.TpFlags & Py_TPFLAGS_INLINE_VALUES) != (newto.TpFlags & Py_TPFLAGS_INLINE_VALUES) {
-		goto differs
-	}
-	// The above does not check for the preheader
-	if (oldto.TpFlags & Py_TPFLAGS_PREHEADER) == (newto.TpFlags & Py_TPFLAGS_PREHEADER) {
-		return true
-	}
-differs:
+	return true
+}
+
+// raise_layout_differs raises the layout incompatibility error of
+// __class__ or __bases__ assignment (CPython's raise_layout_differs).
+func raise_layout_differs(ts *ThreadState, attr string, newto, oldto *TypeObject) {
 	PyErr_Format(ts, PyExc_TypeError, "%s assignment: '%s' object layout differs from '%s'", attr, newto.TpName, oldto.TpName)
-	return false
+}
+
+// compatible_for_assignment checks that instances of origto can become
+// instances of newto (assignment to __class__ or __bases__).
+func compatible_for_assignment(ts *ThreadState, origto, newto *TypeObject, attr string, setclass bool) bool {
+	// orochi: no deallocators to compare.
+	oldto := origto
+	if !setclass {
+		oldto = origto.TpBase
+	}
+	if !compatible_layout(origto, newto, setclass) {
+		raise_layout_differs(ts, attr, newto, oldto)
+		return false
+	}
+	return true
 }
 
 // object_subclasshook is object.__subclasshook__: NotImplemented.

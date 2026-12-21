@@ -679,11 +679,9 @@ func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc uns
 	return Py_NotImplemented
 }
 
-func slot_sq_length(ts *ThreadState, self Value) int {
-	res := vectorcall_method(ts, _Py_ID.__len__, []Value{self})
-	if res.IsNULL() {
-		return -1
-	}
+// len_result_as_ssize_t converts the result of a __len__ call to a
+// Py_ssize_t, checking it as len() does (CPython's len_result_as_ssize_t).
+func len_result_as_ssize_t(ts *ThreadState, res Value) int {
 	res = _PyNumber_Index(ts, res)
 	if res.IsNULL() {
 		return -1
@@ -693,6 +691,14 @@ func slot_sq_length(ts *ThreadState, self Value) int {
 		return -1
 	}
 	return PyNumber_AsSsize_t(ts, res, PyExc_OverflowError)
+}
+
+func slot_sq_length(ts *ThreadState, self Value) int {
+	res := vectorcall_method(ts, _Py_ID.__len__, []Value{self})
+	if res.IsNULL() {
+		return -1
+	}
+	return len_result_as_ssize_t(ts, res)
 }
 
 func slot_sq_item(ts *ThreadState, self Value, i int) Value {
@@ -805,7 +811,6 @@ func slot_nb_positive(ts *ThreadState, self Value) Value { return slot0(ts, self
 func slot_nb_absolute(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__abs__) }
 
 func slot_nb_bool(ts *ThreadState, self Value) int {
-	usingLen := false
 	attrIsNone := false
 	value := maybe_call_special_no_args(ts, self, _Py_ID.__bool__, &attrIsNone)
 	if attrIsNone {
@@ -813,21 +818,28 @@ func slot_nb_bool(ts *ThreadState, self Value) int {
 		return -1
 	} else if value.IsNULL() && PyErr_Occurred(ts) == nil {
 		value = _PyObject_MaybeCallSpecialNoArgs(ts, self, _Py_ID.__len__)
-		if value.IsNULL() && PyErr_Occurred(ts) == nil {
+		if value.IsNULL() {
+			if PyErr_Occurred(ts) != nil {
+				return -1
+			}
 			return 1
 		}
-		usingLen = true
+		len := len_result_as_ssize_t(ts, value)
+		if len < 0 {
+			return -1
+		}
+		if len > 0 {
+			return 1
+		}
+		return 0
 	}
 	if value.IsNULL() {
 		return -1
 	}
-	if usingLen {
-		// bool type enforced by slot_nb_len
-		return PyObject_IsTrue(ts, value)
-	} else if PyBool_Check(value) {
+	if PyBool_Check(value) {
 		return PyObject_IsTrue(ts, value)
 	}
-	PyErr_Format(ts, PyExc_TypeError, "__bool__ should return bool, returned %s", Py_TYPE(value).TpName)
+	PyErr_Format(ts, PyExc_TypeError, "%T.__bool__() must return a bool, not %T", self, value)
 	return -1
 }
 
@@ -1237,7 +1249,7 @@ func slot_bf_getbuffer(ts *ThreadState, self Value, buffer *Py_buffer, flags int
 	}
 	if !PyMemoryView_Check(ret) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"__buffer__ returned non-memoryview object")
+			"%T.__buffer__() must return a memoryview, not %T", self, ret)
 		goto fail
 	}
 

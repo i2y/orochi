@@ -92,8 +92,8 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 		return defaultvalue
 	}
 	if !PyLong_Check(result) {
-		PyErr_Format(ts, PyExc_TypeError, "__length_hint__ must be an integer, not %.100s",
-			Py_TYPE(result).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "%T.__length_hint__() must return an int, not %T",
+			o, result)
 		return -1
 	}
 	res := PyLong_AsSsize_t(ts, result)
@@ -101,7 +101,7 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 		return -1
 	}
 	if res < 0 {
-		PyErr_Format(ts, PyExc_ValueError, "__length_hint__() should return >= 0")
+		PyErr_Format(ts, PyExc_ValueError, "%T.__length_hint__() must return a non-negative int", o)
 		return -1
 	}
 	return res
@@ -263,8 +263,8 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 	// And call it.
 	result := PyObject_CallOneArg(ts, meth, formatSpec)
 	if !result.IsNULL() && !PyUnicode_Check(result) {
-		return PyErr_Format(ts, PyExc_TypeError, "__format__ must return a str, not %.200s",
-			Py_TYPE(result).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__format__() must return a str, not %T",
+			obj, result)
 	}
 	return result
 }
@@ -612,7 +612,8 @@ func PyNumber_InPlaceMultiply(ts *ThreadState, v, w Value) Value {
 			if f != nil {
 				return sequence_repeat(ts, f, v, w)
 			}
-		} else if hasSequenceMethods(tw) {
+		}
+		if hasSequenceMethods(tw) {
 			// Note that the right hand operand should not be mutated in
 			// this case so sq_inplace_repeat is not used.
 			if tw.SqRepeat != nil {
@@ -692,15 +693,15 @@ func _PyNumber_Index(ts *ThreadState, item Value) Value {
 		return result
 	}
 	if !PyLong_Check(result) {
-		return PyErr_Format(ts, PyExc_TypeError, "__index__ returned non-int (type %.200s)",
-			Py_TYPE(result).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__index__() must return an int, not %T",
+			item, result)
 	}
 	// Issue #17576: warn if 'result' not of exact type int.
 	if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-		"__index__ returned non-int (type %.200s).  "+
+		"%T.__index__() must return an int, not %T.  "+
 			"The ability to return an instance of a strict subclass of int "+
 			"is deprecated, and may be removed in a future version of Python.",
-		Py_TYPE(result).TpName) != 0 {
+		item, result) != 0 {
 		return NULL
 	}
 	return result
@@ -773,15 +774,15 @@ func PyNumber_Long(ts *ThreadState, o Value) Value {
 			return result
 		}
 		if !PyLong_Check(result) {
-			return PyErr_Format(ts, PyExc_TypeError, "__int__ returned non-int (type %.200s)",
-				Py_TYPE(result).TpName)
+			return PyErr_Format(ts, PyExc_TypeError, "%T.__int__() must return an int, not %T",
+				o, result)
 		}
 		// Issue #17576: warn if 'result' not of exact type int.
 		if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-			"__int__ returned non-int (type %.200s).  "+
+			"%T.__int__() must return an int, not %T.  "+
 				"The ability to return an instance of a strict subclass of int "+
 				"is deprecated, and may be removed in a future version of Python.",
-			Py_TYPE(result).TpName) != 0 {
+			o, result) != 0 {
 			return NULL
 		}
 		return _PyLong_Copy(result)
@@ -835,15 +836,15 @@ func PyNumber_Float(ts *ThreadState, o Value) Value {
 			return res
 		}
 		if !PyFloat_Check(res) {
-			return PyErr_Format(ts, PyExc_TypeError, "%.50s.__float__ returned non-float (type %.50s)",
-				t.TpName, Py_TYPE(res).TpName)
+			return PyErr_Format(ts, PyExc_TypeError, "%T.__float__() must return a float, not %T",
+				o, res)
 		}
 		// Issue #26983: warn if 'res' not of exact type float.
 		if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-			"%.50s.__float__ returned non-float (type %.50s).  "+
+			"%T.__float__() must return a float, not %T.  "+
 				"The ability to return an instance of a strict subclass of float "+
 				"is deprecated, and may be removed in a future version of Python.",
-			t.TpName, Py_TYPE(res).TpName) != 0 {
+			o, res) != 0 {
 			return NULL
 		}
 		return PyFloat_FromDouble(PyFloat_AS_DOUBLE(res))
@@ -1673,8 +1674,8 @@ func PyObject_GetIter(ts *ThreadState, o Value) Value {
 	}
 	res := f(ts, o)
 	if !res.IsNULL() && !PyIter_Check(res) {
-		return PyErr_Format(ts, PyExc_TypeError, "iter() returned non-iterator of type '%.100s'",
-			Py_TYPE(res).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__iter__() must return an iterator, not %T",
+			o, res)
 	}
 	return res
 }
@@ -1687,8 +1688,8 @@ func PyObject_GetAIter(ts *ThreadState, o Value) Value {
 	}
 	it := t.AmAiter(ts, o)
 	if !it.IsNULL() && !PyAIter_Check(it) {
-		return PyErr_Format(ts, PyExc_TypeError, "aiter() returned not an async iterator of type '%.100s'",
-			Py_TYPE(it).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__aiter__() must return an async iterator, not %T",
+			o, it)
 	}
 	return it
 }
