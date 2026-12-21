@@ -1677,8 +1677,16 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	// session_ctx, and resets the callback when the _SSLContext dies. Here
 	// a context is reached through Go references, so nothing dangles. The
 	// second call that OpenSSL makes for the ClientHello that follows a
-	// HelloRetryRequest has no counterpart: crypto/tls calls
-	// GetConfigForClient once for a connection.
+	// HelloRetryRequest cannot be made, for two reasons in crypto/tls:
+	// serverHandshakeStateTLS13.doHelloRetryRequest reads that ClientHello
+	// itself and calls no callback of the Config for it (GetConfigForClient
+	// and GetCertificate ran for the first), so the program never sees the
+	// message; and the Config that the first call returned is the one the
+	// connection keeps, so whatever the second call would do to the socket,
+	// a context with another certificate, store or ALPN list, or an alert,
+	// could not reach the rest of the handshake. Running the callback alone,
+	// from a parse of the bytes that pass through the transport, would
+	// repeat its side effects without their effect on the connection.
 	pyobjPtr := e.pythonObject.Value()
 	ctxv := e.contextValue
 	if pyobjPtr != nil {
