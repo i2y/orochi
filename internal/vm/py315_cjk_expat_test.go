@@ -294,3 +294,20 @@ p7.Parse('<a>' + 'xy'*5 + '<![CDATA[abcdefghij]]>' + 'z'*9 + '</a>', True)
 print(out)
 `)
 }
+
+// With the empty namespace separator, a NUL, the name that expat gives with namespace_prefixes ends before the prefix: C's strings end at the NUL.
+func TestPy315PyexpatNulSeparator(t *testing.T) {
+	checkSameAsCPython(t, `import pyexpat
+for sep in ('', ' ', 'x', None):
+    for prefixes in (False, True):
+        p = pyexpat.ParserCreate(None, sep)
+        p.namespace_prefixes = prefixes
+        for h in ('StartElementHandler', 'EndElementHandler', 'StartNamespaceDeclHandler', 'EndNamespaceDeclHandler', 'AttlistDeclHandler'):
+            setattr(p, h, lambda *a, h=h: print(sep, prefixes, h, a))
+        p.Parse(b'<!DOCTYPE p:a [<!ATTLIST p:a p:z CDATA "d">]><p:a xmlns:p="u" p:x="1" y="2" xml:lang="e"><b xmlns="v" p:k="2"/><p:c/></p:a>', True)
+        print(sorted(map(str, p.intern)))
+    p = pyexpat.ParserCreate(None, sep)
+    try: p.Parse(b'<a xmlns:p="u" xmlns:q="u" p:x="" q:x=""/>', True)
+    except pyexpat.ExpatError as e: print(sep, e)
+`)
+}

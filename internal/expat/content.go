@@ -355,7 +355,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				if p.ns && tg.name.localPart != nil {
 					uri := append([]byte(nil), tg.name.str[:tg.name.uriLen]...)
 					uri = append(uri, tg.name.localPart...)
-					if p.nsTriplets && tg.name.prefix != nil {
+					if p.nsTriplets && p.namespaceSeparator != 0 && tg.name.prefix != nil {
 						uri = append(uri, p.namespaceSeparator)
 						uri = append(uri, tg.name.prefix...)
 					}

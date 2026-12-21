@@ -537,7 +537,7 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 			}
 			seen[expandedCore] = true
 			expanded := xmlString(expandedCore)
-			if p.nsTriplets {
+			if p.nsTriplets && p.namespaceSeparator != 0 {
 				expanded = append(append(append([]byte(nil), expanded...), p.namespaceSeparator), id.prefix.name...)
 			}
 			p.appAtts[i] = xdup(expanded)
@@ -588,7 +588,8 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 	expanded := make([]byte, 0, binding.uriLen+len(localPart)+tagNamePtr.prefixLen+1)
 	expanded = append(expanded, binding.uri[:binding.uriLen]...)
 	expanded = append(expanded, localPart...)
-	if p.nsTriplets && binding.prefix.name != nil {
+	// orochi: after a NUL separator, C's string ends before the prefix.
+	if p.nsTriplets && p.namespaceSeparator != 0 && binding.prefix.name != nil {
 		expanded = append(expanded, p.namespaceSeparator)
 		expanded = append(expanded, binding.prefix.name...)
 	}
