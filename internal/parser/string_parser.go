@@ -97,7 +97,7 @@ func _PyPegen_decode_string(p *Parser, raw int, s string, t *Token) (ast.Str, *p
 	if raw != 0 {
 		return ast.Str(s), nil
 	}
-	r := _PyUnicode_DecodeUnicodeEscapeInternal2(s)
+	r := _PyUnicode_DecodeUnicodeEscapeInternal2(s, p.UcnhashCAPI)
 	if r.err != nil {
 		return "", r.err
 	}

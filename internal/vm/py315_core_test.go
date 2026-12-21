@@ -290,3 +290,26 @@ for cut in range(0, len(data), 7):
     except Exception as e: print(type(e).__name__, e)
 `)
 }
+
+// TestNamedEscapeImportsUnicodedata covers the \N escape in a string literal,
+// which imports unicodedata, and its SyntaxError when the import fails.
+func TestNamedEscapeImportsUnicodedata(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def run(s):
+    try: print(ascii(eval(s)))
+    except Exception as e: print(type(e).__name__, ascii(e.args), type(e.__context__))
+print('unicodedata' in sys.modules)
+run(r"'\x41\u0042'")
+print('unicodedata' in sys.modules)
+sys.modules['unicodedata'] = None
+for s in r"'\N{SOFT HYPHEN}'", r"f'\N{SOFT HYPHEN}'", r"'\N'", r"'a' '\N{x}'", r"b'\N{x}'", r"r'\N{x}'", r"t'\N{BULLET}'":
+    run(s)
+del sys.modules['unicodedata']
+run(r"'\N{SOFT HYPHEN}'")
+print('unicodedata' in sys.modules)
+sys.modules['unicodedata'] = None
+run(r"'\N{BULLET}' '\N{none}'")
+run(r"'\N{BULLET}'")
+`)
+}

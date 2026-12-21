@@ -42,7 +42,7 @@ func hexval(c byte) int {
 
 func appendGUTF8(out []byte, r rune) []byte { return gutf8.AppendRune(out, r) }
 
-func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
+func _PyUnicode_DecodeUnicodeEscapeInternal2(s string, ucnhashCAPI func() *pyerr.Exception) unicodeEscapeResult {
 	res := unicodeEscapeResult{firstInvalidEscapeChar: -1, firstInvalidEscapePos: -1}
 	out := make([]byte, 0, len(s))
 	pos, end := 0, len(s)
@@ -131,6 +131,11 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
 			}
 			one(rune(ch))
 		case 'N':
+			if ucnhashCAPI != nil {
+				if res.err = ucnhashCAPI(); res.err != nil {
+					return res
+				}
+			}
 			message := "malformed \\N character escape"
 			if pos < end && s[pos] == '{' {
 				pos++

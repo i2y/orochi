@@ -67,6 +67,12 @@ type ParserOptions struct {
 	// PyOSReadline); PromptWriter is then not used.
 	PyOSReadline func(fp *bufio.Reader, prompt *string) ([]byte, bool)
 
+	// UcnhashCAPI is _PyUnicode_GetNameCAPI as the \N escape of a string
+	// calls it: it imports the unicodedata module the first time, and
+	// returns the UnicodeError that the decoder raises when that fails. The
+	// names themselves are read from pyunicode. nil: no import.
+	UcnhashCAPI func() *pyerr.Exception
+
 	// Module is tok->module of CPython 3.15: the module object that warning
 	// attribution receives. It is opaque to this package.
 	Module any
@@ -82,6 +88,7 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 	}
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
+	p.UcnhashCAPI = opts.UcnhashCAPI
 	if opts.PromptWriter != nil {
 		p.Tok.PromptWriter = opts.PromptWriter
 	}

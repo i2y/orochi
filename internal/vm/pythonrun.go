@@ -99,7 +99,18 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 		// No limit: the parser takes zero for the default.
 		digits = -1
 	}
-	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, Codecs: fe, ProgramText: fe.programText}
+	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, Codecs: fe,
+		ProgramText: fe.programText, UcnhashCAPI: fe.ucnhashCAPI}
+}
+
+// ucnhashCAPI imports unicodedata for the \N escape of a string literal
+// (parser.ParserOptions.UcnhashCAPI).
+func (fe *frontEnd) ucnhashCAPI() *pyerr.Exception {
+	if _PyUnicode_GetNameCAPI(fe.ts) == nil {
+		PyErr_Clear(fe.ts)
+		return pyerr.New("UnicodeError", "\\N escapes not supported (can't load unicodedata module)")
+	}
+	return nil
 }
 
 // warn issues a warning of the parser or the compiler as

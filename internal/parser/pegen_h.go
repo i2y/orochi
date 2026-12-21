@@ -135,6 +135,7 @@ type Parser struct {
 	// orochi: the integer digit limit of the interpreter, carried here
 	// because parsenumber reads it in CPython.
 	IntMaxStrDigits int
+	UcnhashCAPI     func() *pyerr.Exception // see ParserOptions
 	// ProgramText: see ParserOptions.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
 }
