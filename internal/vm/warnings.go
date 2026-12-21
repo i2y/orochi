@@ -1072,28 +1072,25 @@ handle_error:
 // when it is a Warning, else category (None or NULL: UserWarning), which
 // must be a subclass of Warning.
 func get_category(ts *ThreadState, message, category Value) Value {
-	var rc int
-
 	/* Get category. */
-	rc = PyObject_IsInstance(ts, message, typeValue(PyExc_Warning))
-	if rc == -1 {
-		return NULL
+	if PyObject_TypeCheck(message, PyExc_Warning) {
+		return typeValue(Py_TYPE(message))
 	}
-
-	if rc == 1 {
-		category = typeValue(Py_TYPE(message))
-	} else if category.IsNULL() || Is(category, Py_None) {
-		category = typeValue(PyExc_UserWarning)
+	if category.IsNULL() || Is(category, Py_None) {
+		return typeValue(PyExc_UserWarning)
 	}
 
 	/* Validate category. */
-	rc = PyObject_IsSubclass(ts, category, typeValue(PyExc_Warning))
-	/* category is not a subclass of PyExc_Warning or
-	   PyObject_IsSubclass raised an error */
-	if rc == -1 || rc == 0 {
+	if !PyType_Check(category) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"category must be a Warning subclass, not '%s'",
-			Py_TYPE(category).TpName)
+			"category must be a Warning subclass, not '%T'",
+			category)
+		return NULL
+	}
+	if !PyType_IsSubtype(asType(category), PyExc_Warning) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"category must be a Warning subclass, not class '%N'",
+			category)
 		return NULL
 	}
 
@@ -1125,7 +1122,7 @@ func do_warn(ts *ThreadState, message, category Value, stack_level int,
 }
 
 const warnings_warn__doc__ = "warn($module, /, message, category=None, stacklevel=1, source=None, *,\n" +
-	"     skip_file_prefixes=<unrepresentable>)\n" +
+	"     skip_file_prefixes=())\n" +
 	"--\n" +
 	"\n" +
 	"Issue a warning, or maybe ignore it or raise an exception.\n" +
@@ -1256,10 +1253,28 @@ func get_source_line(ts *ThreadState, interp *Interpreter, module_globals Value,
 		return NULL
 	}
 
-	rc := PyDict_GetItemRef(ts, module_globals, _Py_ID.__name__.value(),
-		&module_name)
-	if rc < 0 || rc == 0 {
+	/* Prefer __spec__.name: __name__ is "__main__" for the module executed
+	   as a script, but the loader can only handle its own module name. */
+	var spec Value
+	if PyDict_GetItemRef(ts, module_globals, _Py_ID.__spec__.value(), &spec) < 0 {
 		return NULL
+	}
+	module_name = NULL
+	if !spec.IsNULL() {
+		rc := PyObject_GetOptionalAttr(ts, spec, _Py_ID.name.value(), &module_name)
+		if rc < 0 {
+			return NULL
+		}
+		if Is(module_name, Py_None) {
+			module_name = NULL
+		}
+	}
+	if module_name.IsNULL() {
+		rc := PyDict_GetItemRef(ts, module_globals, _Py_ID.__name__.value(),
+			&module_name)
+		if rc <= 0 { // not found or error
+			return NULL
+		}
 	}
 
 	/* Make sure the loader implements the optional get_source() method. */
@@ -1270,6 +1285,11 @@ func get_source_line(ts *ThreadState, interp *Interpreter, module_globals Value,
 	/* Call get_source() to get the source code. */
 	source = PyObject_CallOneArg(ts, get_source, module_name)
 	if source.IsNULL() {
+		/* The source line is optional: the loader can be unable to provide
+		   the source of the module, for example if it is not its loader. */
+		if PyErr_ExceptionMatches(ts, PyExc_ImportError) {
+			PyErr_Clear(ts)
+		}
 		return NULL
 	}
 	if Is(source, Py_None) {
@@ -1283,7 +1303,10 @@ func get_source_line(ts *ThreadState, interp *Interpreter, module_globals Value,
 	}
 
 	/* Get the source line. */
-	source_line = PyList_GetItem(ts, source_list, lineno-1)
+	if lineno < 1 || lineno > PyList_GET_SIZE(asList(source_list)) {
+		return NULL
+	}
+	source_line = PyList_GET_ITEM(asList(source_list), lineno-1)
 	return source_line
 }
 

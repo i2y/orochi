@@ -1795,43 +1795,6 @@ func sys__get_cpu_count_config(ts *ThreadState, module Value) Value {
 	return PyLong_FromLong(int64(_return_value))
 }
 
-// sys__clear_type_descriptors is the parsing of
-// sys._clear_type_descriptors's argument that Argument Clinic generates.
-func sys__clear_type_descriptors(ts *ThreadState, module, arg Value) Value {
-	if !PyObject_TypeCheck(arg, &PyType_Type) {
-		_PyArg_BadArgument(ts, "_clear_type_descriptors", "argument", PyType_Type.TpName, arg)
-		return NULL
-	}
-	typ := arg
-	return sys__clear_type_descriptors_impl(ts, module, typ)
-}
-
-// sys__clear_type_descriptors_impl is sys._clear_type_descriptors(type):
-// removes __dict__ and __weakref__ from the dict of the type.
-func sys__clear_type_descriptors_impl(ts *ThreadState, module, typ Value) Value {
-	typeobj := asType(typ)
-	if _PyType_HasFeature(typeobj, Py_TPFLAGS_IMMUTABLETYPE) {
-		PyErr_SetString(ts, PyExc_TypeError, "argument is immutable")
-		return NULL
-	}
-	dict := _PyType_GetDict(ts, typeobj).value()
-	var dunder_dict Value
-	if PyDict_Pop(ts, dict, _Py_ID.__dict__.value(), &dunder_dict) < 0 {
-		return NULL
-	}
-	var dunder_weakref Value
-	if PyDict_Pop(ts, dict, _Py_ID.__weakref__.value(), &dunder_weakref) < 0 {
-		PyType_Modified(ts, typeobj)
-		return NULL
-	}
-	PyType_Modified(ts, typeobj)
-	// We try to hold onto a reference to these until after we call
-	// PyType_Modified(), in case their deallocation triggers somer user code
-	// that tries to do something to the type.
-	_, _ = dunder_dict, dunder_weakref
-	return Py_None
-}
-
 // sys__is_gil_enabled is sys._is_gil_enabled(): returns True if the GIL
 // is currently enabled. orochi: the answer of CPython's default build,
 // which has a GIL: True.
@@ -2072,10 +2035,6 @@ var sys_methods = []PyMethodDef{
 		MlDoc: "_baserepl($module, /)\n--\n\nPrivate function for getting the base REPL"},
 	{MlName: "_get_cpu_count_config", MlMeth: methNoargs(sys__get_cpu_count_config), MlFlags: METH_NOARGS,
 		MlDoc: "_get_cpu_count_config($module, /)\n--\n\nPrivate function for getting PyConfig.cpu_count"},
-	{MlName: "_clear_type_descriptors", MlMeth: methO(sys__clear_type_descriptors), MlFlags: METH_O,
-		MlDoc: "_clear_type_descriptors($module, type, /)\n--\n\n" +
-			"Private function for clearing certain descriptors from a type's dictionary.\n\n" +
-			"See gh-135228 for context."},
 	{MlName: "_is_gil_enabled", MlMeth: methNoargs(sys__is_gil_enabled), MlFlags: METH_NOARGS,
 		MlDoc: "_is_gil_enabled($module, /)\n--\n\nReturn True if the GIL is currently enabled and False otherwise."},
 }
@@ -2156,6 +2115,7 @@ const sys_doc = "This module provides access to some objects used or maintained 
 	"\n" +
 	"Static objects:\n" +
 	"\n" +
+	"abi_info -- Python ABI information.\n" +
 	"builtin_module_names -- tuple of module names built into this interpreter\n" +
 	"copyright -- copyright notice pertaining to this interpreter\n" +
 	"exec_prefix -- prefix used to find the machine-specific Python library\n" +
@@ -2509,6 +2469,32 @@ func make_impl_info(ts *ThreadState, version_info Value) Value {
 	return ns
 }
 
+// make_abi_info returns sys.abi_info of CPython 3.15.3, a
+// types.SimpleNamespace. orochi is not free-threaded (the GIL is never
+// disabled) and is not a debug build.
+func make_abi_info(ts *ThreadState) Value {
+	abi_info := PyDict_New()
+	// sizeof(void *) * 8 of the platform.
+	pointerBits := int64(32 << (^uintptr(0) >> 63))
+	if PyDict_SetItemString(ts, abi_info, "pointer_bits", PyLong_FromLong(pointerBits)) < 0 {
+		return NULL
+	}
+	if PyDict_SetItemString(ts, abi_info, "free_threaded", Py_False) < 0 {
+		return NULL
+	}
+	if PyDict_SetItemString(ts, abi_info, "debug", Py_False) < 0 {
+		return NULL
+	}
+	byteorder := "little"
+	if binary.NativeEndian.Uint16([]byte{1, 0}) != 1 {
+		byteorder = "big"
+	}
+	if PyDict_SetItemString(ts, abi_info, "byteorder", PyUnicode_FromString(byteorder)) < 0 {
+		return NULL
+	}
+	return _PyNamespace_New(ts, abi_info)
+}
+
 // sysmodule is the definition of the sys module.
 var sysmodule = PyModuleDef{
 	MName:    "sys",
@@ -2627,6 +2613,10 @@ func _PySys_InitCore(ts *ThreadState, sysdict *DictObject) PyStatus {
 	}
 
 	if !SET_SYS("thread_info", PyThread_GetInfo(ts)) {
+		goto err_occurred
+	}
+
+	if !SET_SYS("abi_info", make_abi_info(ts)) {
 		goto err_occurred
 	}
 
@@ -3340,14 +3330,9 @@ func PyThread_GetInfo(ts *ThreadState) Value {
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	pos++
 
-	switch runtime.GOOS {
-	case "windows":
-		value = Py_None
-	case "linux": // USE_SEMAPHORES
-		value = PyUnicode_FromString("semaphore")
-	default: // _POSIX_THREADS
-		value = PyUnicode_FromString("mutex+cond")
-	}
+	// 3.15's locks are PyMutex everywhere, whatever the thread library
+	// (HAVE_PTHREAD_STUBS is not defined here).
+	value = PyUnicode_FromString("pymutex")
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	pos++
 

@@ -444,6 +444,15 @@ func TestSysErrors(t *testing.T) {
 	callKwArgs := func(name string, args []Value, kwnames ...string) func() Value {
 		return func() Value { return sysCall(ts, name, args, kwnames...) }
 	}
+	// callAttr calls sys.<name>(*args), reading the attribute as Python
+	// code does (sysCall's reads a required attribute, which says "lost").
+	callAttr := func(name string, args ...Value) Value {
+		fn := attrOf(ts, PyImport_ImportModule(ts, "sys"), name)
+		if fn.IsNULL() {
+			return NULL
+		}
+		return callKw(ts, fn, args)
+	}
 	big70 := PyLong_FromBig(new(big.Int).Lsh(big.NewInt(1), 70))
 	rangeOf := func(n int64) Value { return st.call(t, typeValue(&PyRange_Type), MakeInt(n)) }
 	compareWithCPython(t, ts, "import warnings; warnings.simplefilter('ignore')", []exprCase{
@@ -497,8 +506,13 @@ func TestSysErrors(t *testing.T) {
 		{"sys.unraisablehook(1)", call("unraisablehook", MakeInt(1))},
 		{"sys.displayhook()", call("displayhook")},
 		{"sys.displayhook(None)", call("displayhook", Py_None)},
-		{"sys._clear_type_descriptors(int)", call("_clear_type_descriptors", typeValue(&PyLong_Type))},
-		{"sys._clear_type_descriptors(1)", call("_clear_type_descriptors", MakeInt(1))},
+		// 3.15 has no sys._clear_type_descriptors: the attribute access fails.
+		{"sys._clear_type_descriptors(int)", func() Value {
+			return callAttr("_clear_type_descriptors", typeValue(&PyLong_Type))
+		}},
+		{"sys._clear_type_descriptors(1)", func() Value {
+			return callAttr("_clear_type_descriptors", MakeInt(1))
+		}},
 		{"sys._getframemodulename(depth='x')", callKwArgs("_getframemodulename", []Value{ustr("x")}, "depth")},
 		{"sys._getframemodulename(1, 2)", call("_getframemodulename", MakeInt(1), MakeInt(2))},
 		{"sys.exc_info(1)", call("exc_info", MakeInt(1))},
