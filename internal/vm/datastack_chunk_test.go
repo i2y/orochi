@@ -59,13 +59,13 @@ func TestDatastackChunkSize(t *testing.T) {
 	}
 }
 
-// TestDatastackChunksSameAsCPython runs code whose frames fill many chunks
-// of the data stack: recursion up to the recursion limit, frames bigger
-// than a chunk, generators and coroutines that suspend across chunks, and
-// threads, each with a data stack of its own.
-func TestDatastackChunksSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
-import sys, threading
+// TestDatastackChunksRecursionLimit runs the recursion of
+// TestDatastackChunksSameAsCPython past the recursion limit, against the
+// output of CPython 3.14.6: depth recurses through a call with *pad, which
+// CPython 3.15.3 is no oracle for (see checkRecursionLimitProgram).
+func TestDatastackChunksRecursionLimit(t *testing.T) {
+	checkRecursionLimitProgram(t, `
+import sys
 
 def depth(n, *pad):
     a = b = c = d = e = f = g = h = n
@@ -80,6 +80,29 @@ try:
     depth(limit + 10)
 except RecursionError as e:
     print('RecursionError', e)
+`, "950\n"+
+		"950\n"+
+		"RecursionError maximum recursion depth exceeded\n")
+}
+
+// TestDatastackChunksSameAsCPython runs code whose frames fill many chunks
+// of the data stack: recursion up to just under the recursion limit
+// (TestDatastackChunksRecursionLimit goes past it), frames bigger than a
+// chunk, generators and coroutines that suspend across chunks, and
+// threads, each with a data stack of its own.
+func TestDatastackChunksSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, threading
+
+def depth(n, *pad):
+    a = b = c = d = e = f = g = h = n
+    if n == 0:
+        return 0
+    return 1 + depth(n - 1, *pad)
+
+limit = sys.getrecursionlimit()
+print(depth(limit - 50))
+print(depth(limit - 50, *range(200)))
 
 # A frame of more than 2048 locals, bigger than a chunk, called from deep
 # frames and calling into deep ones.
