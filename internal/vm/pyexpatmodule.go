@@ -1033,7 +1033,10 @@ func pyexpatGetParseResult(ts *ThreadState, state *pyexpatState, self *xmlparseo
 }
 
 const pyexpat_Parse__doc__ = "Parse($self, data, isfinal=False, /)\n--\n\n" +
-	"Parse XML data.\n\n'isfinal' should be true at end of input."
+	"Parse XML data.\n\n" +
+	"'data' can be a bytes-like object or a string.  If it is a string,\n" +
+	"the encoding declaration in the XML data is ignored.\n" +
+	"'isfinal' should be true at end of input."
 
 func pyexpatParse(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	nargs := builtinNargs(args, kwnames)
@@ -1140,7 +1143,8 @@ func pyexpatReadinst(ts *ThreadState, buf []byte, meth Value) int {
 }
 
 const pyexpat_ParseFile__doc__ = "ParseFile($self, file, /)\n--\n\n" +
-	"Parse XML data from file-like object."
+	"Parse XML data from a binary file-like object.\n\n" +
+	"Its read() method should return bytes."
 
 var pyexpatParseFileParser = _PyArg_Parser{
 	keywords: []string{""},
@@ -1381,31 +1385,36 @@ func pyexpatUseForeignDTD(ts *ThreadState, selfV Value, cls *TypeObject, args []
 
 const pyexpat_SetBillionLaughsAttackProtectionActivationThreshold__doc__ = "SetBillionLaughsAttackProtectionActivationThreshold($self, threshold, /)\n--\n\n" +
 	"Sets the number of output bytes needed to activate protection against billion laughs attacks.\n\n" +
-	"The number of output bytes includes amplification from entity expansion\n" +
-	"and reading DTD files.\n\n" +
-	"Parser objects usually have a protection activation threshold of 8 MiB,\n" +
-	"but the actual default value depends on the underlying Expat library.\n\n" +
-	"Activation thresholds below 4 MiB are known to break support for DITA 1.3\n" +
-	"payload and are hence not recommended."
+	"The number of output bytes includes amplification from entity\n" +
+	"expansion and reading DTD files.\n\n" +
+	"Parser objects usually have a protection activation threshold of\n" +
+	"8 MiB, but the actual default value depends on the underlying Expat\n" +
+	"library.\n\n" +
+	"Activation thresholds below 4 MiB are known to break support for\n" +
+	"DITA 1.3 payload and are hence not recommended."
 
 const pyexpat_SetBillionLaughsAttackProtectionMaximumAmplification__doc__ = "SetBillionLaughsAttackProtectionMaximumAmplification($self, max_factor,\n" +
 	"                                                     /)\n--\n\n" +
 	"Sets the maximum tolerated amplification factor for protection against billion laughs attacks.\n\n" +
-	"The amplification factor is calculated as \"(direct + indirect) / direct\"\n" +
-	"while parsing, where \"direct\" is the number of bytes read from the primary\n" +
-	"document in parsing and \"indirect\" is the number of bytes added by expanding\n" +
-	"entities and reading external DTD files, combined.\n\n" +
-	"The 'max_factor' value must be a non-NaN floating point value greater than\n" +
-	"or equal to 1.0. Amplification factors greater than 30,000 can be observed\n" +
-	"in the middle of parsing even with benign files in practice. In particular,\n" +
-	"the activation threshold should be carefully chosen to avoid false positives.\n\n" +
+	"The amplification factor is calculated as \"(direct + indirect) /\n" +
+	"direct\" while parsing, where \"direct\" is the number of bytes read\n" +
+	"from the primary document in parsing and \"indirect\" is the number of\n" +
+	"bytes added by expanding entities and reading external DTD files,\n" +
+	"combined.\n\n" +
+	"The 'max_factor' value must be a non-NaN floating point value\n" +
+	"greater than or equal to 1.0.  Amplification factors greater than\n" +
+	"30,000 can be observed in the middle of parsing even with benign\n" +
+	"files in practice.  In particular, the activation threshold should\n" +
+	"be carefully chosen to avoid false positives.\n\n" +
 	"Parser objects usually have a maximum amplification factor of 100,\n" +
-	"but the actual default value depends on the underlying Expat library."
+	"but the actual default value depends on the underlying Expat\n" +
+	"library."
 
 const pyexpat_SetAllocTrackerActivationThreshold__doc__ = "SetAllocTrackerActivationThreshold($self, threshold, /)\n--\n\n" +
 	"Sets the number of allocated bytes of dynamic memory needed to activate protection against disproportionate use of RAM.\n\n" +
-	"Parser objects usually have an allocation activation threshold of 64 MiB,\n" +
-	"but the actual default value depends on the underlying Expat library."
+	"Parser objects usually have an allocation activation threshold of\n" +
+	"64 MiB, but the actual default value depends on the underlying Expat\n" +
+	"library."
 
 const pyexpat_SetAllocTrackerMaximumAmplification__doc__ = "SetAllocTrackerMaximumAmplification($self, max_factor, /)\n--\n\n" +
 	"Sets the maximum amplification factor between direct input and bytes of dynamic memory allocated.\n\n" +
@@ -1419,7 +1428,8 @@ const pyexpat_SetAllocTrackerMaximumAmplification__doc__ = "SetAllocTrackerMaxim
 	"files in practice.  In particular, the activation threshold should\n" +
 	"be carefully chosen to avoid false positives.\n\n" +
 	"Parser objects usually have a maximum amplification factor of 100,\n" +
-	"but the actual default value depends on the underlying Expat library."
+	"but the actual default value depends on the underlying Expat\n" +
+	"library."
 
 // pyexpatThresholdParser and pyexpatMaxFactorParser are the parsers of
 // the four setters (one positional-only argument).

@@ -351,3 +351,12 @@ for sub in (b'<![IGNORE[ x ]]>\n<!ENTITY e "&#x;">', b'<![IGNORE[ x ]]><!ENTITY 
             except pyexpat.ExpatError as e: print(e)
 `)
 }
+
+// The docstrings of the parser's methods.
+func TestPy315PyexpatDocstrings(t *testing.T) {
+	checkSameAsCPython(t, `import pyexpat
+for name, value in sorted(vars(pyexpat.XMLParserType).items()):
+    if callable(value) and not name.startswith('_'):
+        print(name, value.__text_signature__, value.__doc__)
+`)
+}
