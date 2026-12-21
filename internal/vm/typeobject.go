@@ -3119,15 +3119,15 @@ func type___sizeof__(ts *ThreadState, self Value) Value {
 	t := asType(self)
 	size := 0
 	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
-		size = 936 // sizeof(PyHeapTypeObject)
+		size = 944 // sizeof(PyHeapTypeObject)
 		// orochi: ht_cached_keys has no counterpart: orochi's instance
 		// attribute dicts do not share their keys through the type, so
 		// there is no _PyDict_KeysSize to add. CPython therefore reports
-		// more for a class whose instances have a dict (1704 where orochi
-		// reports 936); a class with __slots__, whose keys CPython does not
+		// more for a class whose instances have a dict (1712 where orochi
+		// reports 944); a class with __slots__, whose keys CPython does not
 		// cache either, reports the same in both.
 	} else {
-		size = 416 // sizeof(PyTypeObject)
+		size = 424 // sizeof(PyTypeObject)
 	}
 	return MakeInt(int64(size))
 }
@@ -3559,7 +3559,7 @@ const object_doc = "object()\n--\n\n" +
 func init() {
 	PyType_Type = TypeObject{
 		TpName:           "type",
-		TpBasicsize:      936,
+		TpBasicsize:      944, // sizeof(PyHeapTypeObject)
 		TpItemsize:       40,
 		TpRepr:           type_repr,
 		TpCall:           type_tp_call,

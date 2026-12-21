@@ -1,6 +1,6 @@
 // Tests of object.__sizeof__ (typeobject.go), which counts the items of a
 // variable-size object as C does, with Py_SIZE. The Python programs run
-// with orochi and with CPython 3.14, which must print the same; the
+// with orochi and with CPython, which must print the same; the
 // nodes of a hamt, which Python code cannot reach, are compared with the
 // sizes C gives them.
 
@@ -28,9 +28,9 @@ for v in [0, 5, -5, 1000, 2**30, -(2**100)]:
 print(sz(int('7')), sz(int('300')), sz(2**8), sz(-(2**2)))
 print(sz(int.from_bytes(b'\x05', 'big')), sz(I(5) + 0), sz(-I(5)), sz(abs(I(-5))))
 `)
-	// The rest compares with 3.14 as before: 3.15 grew the sizes of types
-	// and of sys.flags, which change with typeobject and sysmodule.
-	checkSameAsCPython(t, `
+	// The rest compares with 3.15 too: 3.15's PyTypeObject has
+	// _tp_iteritem, so the type objects are 8 bytes bigger.
+	checkSameAsCPython315(t, `
 import sys
 def sz(x):
     return object.__sizeof__(x)
@@ -72,9 +72,7 @@ print((sz(code) - type(code).__basicsize__) % type(code).__itemsize__, sz(code) 
 }
 
 // TestObjectSizeofFlags315 compares sys.flags.__sizeof__ against CPython
-// 3.15, whose sys.flags counts lazy_imports among its fields; the rest of
-// TestObjectSizeof still matches 3.14, as orochi does not have the type
-// object layout of 3.15 yet.
+// 3.15, whose sys.flags counts lazy_imports among its fields.
 func TestObjectSizeofFlags315(t *testing.T) {
 	checkSameAsCPython315(t, `
 import sys
@@ -150,7 +148,7 @@ func TestObjectSizeofHamt(t *testing.T) {
 // differs: CPython adds the _PyDict_KeysSize of ht_cached_keys, which has
 // no counterpart in orochi (typeobject.go's type___sizeof__).
 func TestTypeSizeof(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkSameAsCPython315(t, `
 import sys
 print(type.__sizeof__(int), type.__sizeof__(type), type.__sizeof__(str), type.__sizeof__(bytes),
       type.__sizeof__(tuple), type.__sizeof__(list), type.__sizeof__(dict))
@@ -163,7 +161,7 @@ print(type.__sizeof__(int) == type.__sizeof__(type) == type.__sizeof__(Sl) - (ty
 # so only that orochi's size is C's without the keys is checked here.
 class NoSl: pass
 sz = type.__sizeof__(NoSl)
-print(sz in (936, 1704), type.__sizeof__(Sl) <= sz <= type.__sizeof__(Sl) + 900)
+print(sz in (944, 1712), type.__sizeof__(Sl) <= sz <= type.__sizeof__(Sl) + 900)
 `)
 }
 
