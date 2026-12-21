@@ -520,3 +520,35 @@ func _ssl__SSLSocket_get_channel_binding(ts *ThreadState, self Value, args []Val
 	}
 	return sslSocketGetChannelBinding(ts, self, cbType)
 }
+
+/* --- groups --------------------------------------------------------------- */
+
+// _ssl__SSLContext_set_groups is the METH_O method set_groups (grouplist: str).
+func _ssl__SSLContext_set_groups(ts *ThreadState, self, arg Value) Value {
+	grouplist, ok := sslClinicStr(ts, "set_groups", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_groups_impl(ts, self, grouplist)
+}
+
+var _ssl__SSLContext_get_groups_parser = _PyArg_Parser{keywords: []string{"include_aliases"}, fname: "get_groups"}
+
+// _ssl__SSLContext_get_groups is the METH_FASTCALL|METH_KEYWORDS method
+// get_groups (*, include_aliases: bool = False).
+func _ssl__SSLContext_get_groups(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	var buf [1]Value
+	unpacked := sslUnpackKeywords(ts, args, kwnames, &_ssl__SSLContext_get_groups_parser, 0, 0, 0, buf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	includeAliases := false
+	if !unpacked[0].IsNULL() {
+		truth := PyObject_IsTrue(ts, unpacked[0])
+		if truth < 0 {
+			return NULL
+		}
+		includeAliases = truth != 0
+	}
+	return _ssl__SSLContext_get_groups_impl(ts, self, includeAliases)
+}

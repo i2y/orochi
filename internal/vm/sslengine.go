@@ -915,7 +915,8 @@ func sslHasECDHESuite(ids []uint16) bool {
 // sslGoGroup reports whether crypto/tls implements the group.
 func sslGoGroup(id tls.CurveID) bool {
 	switch id {
-	case tls.CurveP256, tls.CurveP384, tls.CurveP521, tls.X25519:
+	case tls.CurveP256, tls.CurveP384, tls.CurveP521, tls.X25519,
+		tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024:
 		return true
 	}
 	return false
@@ -961,7 +962,8 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	alpn := append([]byte(nil), ctx.alpnWire...)
 	certs := append([]tls.Certificate(nil), ctx.certificates...)
 	hasCert := ctx.hasCertificate
-	ecdhCurve := ctx.ecdhCurve
+	groupsSet := ctx.groupsSet
+	groups := append([]tls.CurveID(nil), ctx.groups...)
 	store := ctx.store
 	verifyFlags := ctx.verifyFlags
 	secLevel := ctx.securityLevel
@@ -999,17 +1001,27 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 			return &c, nil
 		}
 	}
-	if id, ok := sslTLSGroups[ecdhCurve]; ok {
-		// set_ecdh_curve made it the only group (SSL_CTX_set1_groups).
-		// crypto/tls leaves out a group it does not implement, as OpenSSL
-		// does one that no provider offers (tls_valid_group), so it then
-		// has none: a client fails before its ClientHello, unless it would
-		// send no supported_groups (tls_construct_ctos_supported_groups),
-		// and a server finds no group or ECDHE cipher in common.
-		cfg.CurvePreferences = []tls.CurveID{id}
-		if !serverSide && !sslGoGroup(id) && (maxWire >= tls.VersionTLS13 || sslHasECDHESuite(cfg.CipherSuites)) {
-			e.noGroups = true
-		}
+	if !groupsSet {
+		// The groups of OpenSSL's default list, in its order: crypto/tls
+		// would also take the P-256 and P-384 hybrids, which OpenSSL's
+		// server does not.
+		groups = sslDefaultGroups
+	}
+	// set_ecdh_curve and set_groups made groups the only ones
+	// (SSL_CTX_set1_groups). crypto/tls leaves out a group it does not
+	// implement, as OpenSSL does one that no provider offers
+	// (tls_valid_group), so it may then have none: a client fails before
+	// its ClientHello, unless it would send no supported_groups
+	// (tls_construct_ctos_supported_groups), and a server finds no group
+	// or ECDHE cipher in common. An empty list is that case too:
+	// crypto/tls would take its defaults for it, so it gets the reserved
+	// group 0, which it does not implement.
+	if len(groups) == 0 {
+		groups = []tls.CurveID{0}
+	}
+	cfg.CurvePreferences = groups
+	if !serverSide && !slices.ContainsFunc(groups, sslGoGroup) && (maxWire >= tls.VersionTLS13 || sslHasECDHESuite(cfg.CipherSuites)) {
+		e.noGroups = true
 	}
 	if serverSide {
 		e.setServerCipherIDs(cfg.CipherSuites)

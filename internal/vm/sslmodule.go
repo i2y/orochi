@@ -462,7 +462,10 @@ type PySSLContext struct {
 	certSlots      []*sslCertSlot
 	certificates   []tls.Certificate
 	hasCertificate bool
-	ecdhCurve      string
+	// groupsSet is whether set_ecdh_curve or set_groups replaced the
+	// default groups of the context with groups (SSL_CTX_set1_groups).
+	groupsSet bool
+	groups    []tls.CurveID
 
 	// store is the X509_STORE of the SSL_CTX (sslx509store.go), with a
 	// lock of its own; securityLevel is the sec_level of its CERT, which
@@ -774,7 +777,7 @@ func sslContextSetECDHCurve(ts *ThreadState, self, nameV Value) Value {
 	}
 	ctx := sslContextCast(self)
 	ctx.mu.Lock()
-	ctx.ecdhCurve = name
+	ctx.groupsSet, ctx.groups = true, []tls.CurveID{sslTLSGroups[name]}
 	ctx.mu.Unlock()
 	return Py_None
 }
@@ -856,6 +859,7 @@ func init() {
 			{MlName: "_wrap_socket", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_socket), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_socket($self, /, sock, server_side, server_hostname=None, *,\n             owner=None, session=None)\n--\n\n"},
 			{MlName: "_wrap_bio", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_bio), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_bio($self, /, incoming, outgoing, server_side,\n          server_hostname=None, *, owner=None, session=None)\n--\n\n"},
 			{MlName: "set_ciphers", MlMeth: methO(_ssl__SSLContext_set_ciphers), MlFlags: METH_O, MlDoc: "set_ciphers($self, cipherlist, /)\n--\n\n"},
+			{MlName: "set_groups", MlMeth: methO(_ssl__SSLContext_set_groups), MlFlags: METH_O, MlDoc: "set_groups($self, grouplist, /)\n--\n\n"},
 			{MlName: "_set_alpn_protocols", MlMeth: methO(_ssl__SSLContext__set_alpn_protocols), MlFlags: METH_O, MlDoc: "_set_alpn_protocols($self, protos, /)\n--\n\n"},
 			{MlName: "load_cert_chain", MlMeth: methFastcallKw(_ssl__SSLContext_load_cert_chain), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "load_cert_chain($self, /, certfile, keyfile=None, password=None)\n--\n\n"},
 			{MlName: "load_dh_params", MlMeth: methO(_ssl__SSLContext_load_dh_params), MlFlags: METH_O, MlDoc: "load_dh_params($self, path, /)\n--\n\n"},
@@ -866,6 +870,7 @@ func init() {
 			{MlName: "cert_store_stats", MlMeth: methNoargs(sslContextCertStoreStats), MlFlags: METH_NOARGS, MlDoc: "cert_store_stats($self, /)\n--\n\nReturns quantities of loaded X.509 certificates.\n\nX.509 certificates with a CA extension and certificate revocation\nlists inside the context's cert store.\n\nNOTE: Certificates in a capath directory aren't loaded unless they\nhave been used at least once."},
 			{MlName: "get_ca_certs", MlMeth: methFastcallKw(_ssl__SSLContext_get_ca_certs), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "get_ca_certs($self, /, binary_form=False)\n--\n\nReturns a list of dicts with information of loaded CA certs.\n\nIf the optional argument is True, returns a DER-encoded copy of the\nCA certificate.\n\nNOTE: Certificates in a capath directory aren't loaded unless they\nhave been used at least once."},
 			{MlName: "get_ciphers", MlMeth: methNoargs(sslContextGetCiphers), MlFlags: METH_NOARGS, MlDoc: "get_ciphers($self, /)\n--\n\n"},
+			{MlName: "get_groups", MlMeth: methFastcallKw(_ssl__SSLContext_get_groups), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "get_groups($self, /, *, include_aliases=False)\n--\n\n"},
 			{MlName: "set_psk_client_callback", MlMeth: methFastcallKw(_ssl__SSLContext_set_psk_client_callback), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_psk_client_callback($self, /, callback)\n--\n\n"},
 			{MlName: "set_psk_server_callback", MlMeth: methFastcallKw(_ssl__SSLContext_set_psk_server_callback), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_psk_server_callback($self, /, callback, identity_hint=None)\n--\n\n"},
 		},
@@ -990,7 +995,7 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 		{"HAS_SNI", true}, {"HAS_TLS_UNIQUE", true}, {"HAS_ECDH", true}, {"HAS_ALPN", true},
 		{"HAS_NPN", false}, {"HAS_SSLv2", false}, {"HAS_SSLv3", false},
 		{"HAS_TLSv1", false}, {"HAS_TLSv1_1", false}, {"HAS_TLSv1_2", true}, {"HAS_TLSv1_3", true},
-		{"HAS_PSK", false}, {"HAS_PHA", false},
+		{"HAS_PSK", false}, {"HAS_PSK_TLS13", false}, {"HAS_PHA", false},
 	}
 	for _, ent := range boolConstants {
 		v := Py_False
@@ -1024,6 +1029,7 @@ func sslBuildModuleMethods() []PyMethodDef {
 		{MlName: "RAND_bytes", MlMeth: methO(_ssl_RAND_bytes), MlFlags: METH_O, MlDoc: "RAND_bytes($module, n, /)\n--\n\nGenerate n cryptographically strong pseudo-random bytes."},
 		{MlName: "RAND_status", MlMeth: methNoargs(sslRANDStatus), MlFlags: METH_NOARGS, MlDoc: "RAND_status($module, /)\n--\n\nReturns True if the OpenSSL PRNG has been seeded with enough data and False if not.\n\nIt is necessary to seed the PRNG with RAND_add() on some platforms\nbefore using the ssl() function."},
 		{MlName: "get_default_verify_paths", MlMeth: methNoargs(sslGetDefaultVerifyPaths), MlFlags: METH_NOARGS, MlDoc: "get_default_verify_paths($module, /)\n--\n\nReturn search paths and environment vars that are used by SSLContext's set_default_verify_paths() to load default CAs.\n\nThe values are 'cert_file_env', 'cert_file', 'cert_dir_env', 'cert_dir'."},
+		{MlName: "get_sigalgs", MlMeth: methNoargs(_ssl_get_sigalgs), MlFlags: METH_NOARGS, MlDoc: "get_sigalgs($module, /)\n--\n\n"},
 	}
 	methods = append(methods, sslPlatformMethods()...)
 	return append(methods,
