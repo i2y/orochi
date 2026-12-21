@@ -360,3 +360,16 @@ for name, value in sorted(vars(pyexpat.XMLParserType).items()):
         print(name, value.__text_signature__, value.__doc__)
 `)
 }
+
+// The docstrings and signatures of _multibytecodec.
+func TestPy315MultibyteCodecDocstrings(t *testing.T) {
+	checkSameAsCPython(t, `import _multibytecodec, _codecs_jp
+objs = [_multibytecodec, type(_codecs_jp.getcodec('cp932'))] + [getattr(_multibytecodec, n) for n in sorted(dir(_multibytecodec)) if n.startswith('Multibyte')]
+for obj in objs:
+    print(obj.__name__, obj.__doc__)
+    for name in sorted(vars(obj)):
+        value = getattr(obj, name)
+        if callable(value) and (not name.startswith('__') or name == '__create_codec'):
+            print(name, repr(value.__doc__), value.__text_signature__)
+`)
+}

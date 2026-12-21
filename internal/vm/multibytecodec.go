@@ -590,10 +590,10 @@ func multibytecodec_Decode_impl(ts *ThreadState, selfV Value, input Value, error
 var multibytecodec_methods = []PyMethodDef{
 	{MlName: "encode", MlMeth: methFastcallKw(multibytecodec_encode_method),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "encode(input, errors=None)\n--\n\nReturn an encoded string version of 'input'.\n\n'errors' may be given to set a different error handling scheme.\nDefault is 'strict' meaning that encoding errors raise\na UnicodeEncodeError.  Other possible values are 'ignore', 'replace'\nand 'xmlcharrefreplace' as well as any other name registered with\ncodecs.register_error that can handle UnicodeEncodeErrors."},
+		MlDoc:   "encode($self, /, input, errors=None)\n--\n\nReturn an encoded string version of 'input'.\n\n'errors' may be given to set a different error handling scheme.\nDefault is 'strict' meaning that encoding errors raise\na UnicodeEncodeError.  Other possible values are 'ignore', 'replace'\nand 'xmlcharrefreplace' as well as any other name registered with\ncodecs.register_error that can handle UnicodeEncodeErrors."},
 	{MlName: "decode", MlMeth: methFastcallKw(multibytecodec_decode_method),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "decode(input, errors=None)\n--\n\nDecodes 'input'.\n\n'errors' may be given to set a different error handling scheme.\nDefault is 'strict' meaning that encoding errors raise\na UnicodeDecodeError.  Other possible values are 'ignore' and\n'replace' as well as any other name registered with\ncodecs.register_error that is able to handle UnicodeDecodeErrors."},
+		MlDoc:   "decode($self, /, input, errors=None)\n--\n\nDecodes 'input'.\n\n'errors' may be given to set a different error handling scheme.\nDefault is 'strict' meaning that encoding errors raise\na UnicodeDecodeError.  Other possible values are 'ignore' and\n'replace' as well as any other name registered with\ncodecs.register_error that is able to handle UnicodeDecodeErrors.\""},
 }
 
 // MultibyteCodecObject is MultibyteCodecObject of multibytecodec.h.
@@ -880,13 +880,13 @@ func mbiencoder_noargs_encode(ts *ThreadState, self Value, method func(*ThreadSt
 var mbiencoder_methods = []PyMethodDef{
 	{MlName: "encode", MlMeth: methFastcallKw(mbiencoder_encode_method),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "encode(input, final=False)\n--\n\n"},
+		MlDoc:   "encode($self, /, input, final=False)\n--\n\n"},
 	{MlName: "getstate", MlMeth: methNoargs(mbiencoder_getstate), MlFlags: METH_NOARGS,
-		MlDoc: "getstate()\n--\n\n"},
+		MlDoc: "getstate($self, /)\n--\n\n"},
 	{MlName: "setstate", MlMeth: methO(mbiencoder_setstate), MlFlags: METH_O,
-		MlDoc: "setstate(state, /)\n--\n\n"},
+		MlDoc: "setstate($self, state, /)\n--\n\n"},
 	{MlName: "reset", MlMeth: methNoargs(mbiencoder_reset), MlFlags: METH_NOARGS,
-		MlDoc: "reset()\n--\n\n"},
+		MlDoc: "reset($self, /)\n--\n\n"},
 }
 
 // mbObj casts a Value to its base struct pointer. orochi: instances of
@@ -1083,13 +1083,13 @@ func mbidecoder_reset(ts *ThreadState, self Value) Value {
 var mbidecoder_methods = []PyMethodDef{
 	{MlName: "decode", MlMeth: methFastcallKw(mbidecoder_decode_method),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "decode(input, final=False)\n--\n\n"},
+		MlDoc:   "decode($self, /, input, final=False)\n--\n\n"},
 	{MlName: "getstate", MlMeth: methNoargs(mbidecoder_getstate), MlFlags: METH_NOARGS,
-		MlDoc: "getstate()\n--\n\n"},
+		MlDoc: "getstate($self, /)\n--\n\n"},
 	{MlName: "setstate", MlMeth: methO(mbidecoder_setstate), MlFlags: METH_O,
-		MlDoc: "setstate(state, /)\n--\n\n"},
+		MlDoc: "setstate($self, state, /)\n--\n\n"},
 	{MlName: "reset", MlMeth: methNoargs(mbidecoder_reset), MlFlags: METH_NOARGS,
-		MlDoc: "reset()\n--\n\n"},
+		MlDoc: "reset($self, /)\n--\n\n"},
 }
 
 // mbidecoder_new is mbidecoder_new.
@@ -1297,13 +1297,13 @@ func mbstreamreader_reset(ts *ThreadState, self Value) Value {
 
 var mbstreamreader_methods = []PyMethodDef{
 	{MlName: "read", MlMeth: methVarargs(mbstreamreader_read), MlFlags: METH_VARARGS,
-		MlDoc: "read(sizeobj=None, /)\n--\n\n"},
+		MlDoc: "read($self, sizeobj=None, /)\n--\n\n"},
 	{MlName: "readline", MlMeth: methVarargs(mbstreamreader_readline), MlFlags: METH_VARARGS,
-		MlDoc: "readline(sizeobj=None, /)\n--\n\n"},
+		MlDoc: "readline($self, sizeobj=None, /)\n--\n\n"},
 	{MlName: "readlines", MlMeth: methVarargs(mbstreamreader_readlines), MlFlags: METH_VARARGS,
-		MlDoc: "readlines(sizehintobj=None, /)\n--\n\n"},
+		MlDoc: "readlines($self, sizehintobj=None, /)\n--\n\n"},
 	{MlName: "reset", MlMeth: methNoargs(mbstreamreader_reset), MlFlags: METH_NOARGS,
-		MlDoc: "reset()\n--\n\n"},
+		MlDoc: "reset($self, /)\n--\n\n"},
 }
 
 var mbstreamreader_members = []PyMemberDef{
@@ -1441,13 +1441,13 @@ func mbstreamwriter_reset_method(ts *ThreadState, self Value, cls *TypeObject, a
 var mbstreamwriter_methods = []PyMethodDef{
 	{MlName: "write", MlMeth: methMethod(mbstreamwriter_write),
 		MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "write(strobj, /)\n--\n\n"},
+		MlDoc:   "write($self, strobj, /)\n--\n\n"},
 	{MlName: "writelines", MlMeth: methMethod(mbstreamwriter_writelines),
 		MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "writelines(lines, /)\n--\n\n"},
+		MlDoc:   "writelines($self, lines, /)\n--\n\n"},
 	{MlName: "reset", MlMeth: methMethod(mbstreamwriter_reset_method),
 		MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
-		MlDoc:   "reset()\n--\n\n"},
+		MlDoc:   "reset($self, /)\n--\n\n"},
 }
 
 var mbstreamwriter_members = []PyMemberDef{
@@ -1524,7 +1524,7 @@ func _multibytecodec___create_codec(ts *ThreadState, module, arg Value) Value {
 
 var _multibytecodec_methods = []PyMethodDef{
 	{MlName: "__create_codec", MlMeth: methO(_multibytecodec___create_codec),
-		MlFlags: METH_O, MlDoc: ""},
+		MlFlags: METH_O, MlDoc: "__create_codec($module, arg, /)\n--\n\n"},
 }
 
 func _multibytecodec_exec(ts *ThreadState, mod Value) int {
