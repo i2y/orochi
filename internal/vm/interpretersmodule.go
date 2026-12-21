@@ -1,4 +1,4 @@
-// The _interpreters module: CPython 3.14.6's Modules/_interpretersmodule.c,
+// The _interpreters module: CPython 3.15.3's Modules/_interpretersmodule.c,
 // the low-level access to interpreter primitives that
 // concurrent.interpreters uses.
 //

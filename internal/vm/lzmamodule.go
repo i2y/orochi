@@ -1,4 +1,4 @@
-// Translates Modules/_lzmamodule.c of CPython 3.14.6 with
+// Translates Modules/_lzmamodule.c of CPython 3.15.3 with
 // Modules/clinic/_lzmamodule.c.h: the built-in module _lzma
 // (LZMACompressor, LZMADecompressor, is_check_supported,
 // _encode_filter_properties, _decode_filter_properties, LZMAError and the

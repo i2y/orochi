@@ -1,4 +1,4 @@
-// Translates Modules/_bz2module.c of CPython 3.14.6 with
+// Translates Modules/_bz2module.c of CPython 3.15.3 with
 // Modules/clinic/_bz2module.c.h: the built-in module _bz2 (BZ2Compressor
 // and BZ2Decompressor, which Lib/bz2.py uses), over internal/bzip2, a Go
 // translation of bzip2 1.0.8. The blocks output buffer of

@@ -1,5 +1,5 @@
 // Modules/_asynciomodule.c and Modules/clinic/_asynciomodule.c.h of
-// CPython 3.14.6: the _asyncio module, translated function by function.
+// CPython 3.15.3: the _asyncio module, translated function by function.
 //
 // orochi: how this differs from CPython:
 //   - Reference counting, the free list of future iterators, critical

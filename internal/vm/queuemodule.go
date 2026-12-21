@@ -1,4 +1,4 @@
-// Modules/_queuemodule.c: the _queue module of CPython 3.14.6,
+// Modules/_queuemodule.c: the _queue module of CPython 3.15.3,
 // translated function by function. orochi:
 //
 //   - C creates SimpleQueueType per module with PyType_FromModuleAndSpec

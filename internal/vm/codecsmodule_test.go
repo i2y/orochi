@@ -588,7 +588,7 @@ for n in NAMES:
 }
 
 // TestCodecsModuleEncodings imports the encodings package (Lib/encodings
-// of CPython 3.14.6) through importlib, as _PyCodec_InitRegistry does at
+// of CPython 3.15.3) through importlib, as _PyCodec_InitRegistry does at
 // start-up, and compares the codecs that it registers: the text codecs of
 // Python modules (charmap tables, cp*, iso8859_*, mac_*, utf_8_sig,
 // punycode, ...), the aliases and the non-text codec rot13, with str

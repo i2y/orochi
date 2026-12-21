@@ -9,7 +9,7 @@
 //   - The types Dialect, Reader and Writer (_csv.Dialect, _csv.reader and
 //     _csv.writer) are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
+//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
 //     heap types per module object with PyType_FromModuleAndSpec, which
 //     orochi does not have yet. So their __flags__ lack
 //     Py_TPFLAGS_HEAPTYPE (and have _Py_TPFLAGS_STATIC_BUILTIN), __module__

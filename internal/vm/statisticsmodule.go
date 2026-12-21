@@ -1,4 +1,4 @@
-// Translates Modules/_statisticsmodule.c of CPython 3.14.6 with
+// Translates Modules/_statisticsmodule.c of CPython 3.15.3 with
 // Modules/clinic/_statisticsmodule.c.h: the built-in module _statistics,
 // the accelerators of the statistics module.
 //

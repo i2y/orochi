@@ -17,7 +17,7 @@
 //     Modules/_io/winconsoleio.c, and the start-up keeps the standard
 //     streams of stdio.go.
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType). CPython 3.14 makes them heap types per module
+//     (registerStaticType). CPython makes them heap types per module
 //     object with PyType_FromModuleAndSpec, which orochi does not have.
 //     So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is not in
 //     their __dict__, and every _io module object of every interpreter
@@ -38,7 +38,7 @@
 //     CPython's _PyRuntime.open_code_hook).
 //   - iomodule_traverse, iomodule_clear and iomodule_free are left out:
 //     there is no reference counting, and Go's collector frees the state.
-//   - _PyIO_ConvertSsize_t of earlier versions is not in CPython 3.14.6:
+//   - _PyIO_ConvertSsize_t of earlier versions is not in CPython 3.15.3:
 //     the clinic code of the io modules converts the optional sizes with
 //     _Py_convert_optional_to_ssize_t (modsupport.go).
 //   - winconsoleio.c (the Windows console) is left out, and with it

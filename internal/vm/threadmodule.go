@@ -1,4 +1,4 @@
-// Translates Modules/_threadmodule.c of CPython 3.14.6 with
+// Translates Modules/_threadmodule.c of CPython 3.15.3 with
 // Modules/clinic/_threadmodule.c.h: the built-in module _thread, which the
 // threading module builds on: threads (start_new_thread,
 // start_joinable_thread and _ThreadHandle), lock, RLock, thread-local data
@@ -13,7 +13,7 @@
 //   - The types lock, RLock, _local, _localdummy and _ThreadHandle are static
 //     types, shared by all interpreters (registerStaticType), with CPython's
 //     names, slots, flags (without Py_TPFLAGS_HEAPTYPE), sizes and docs.
-//     CPython 3.14 makes them heap types per module object with
+//     CPython makes them heap types per module object with
 //     PyType_FromSpec and PyType_FromModuleAndSpec, which orochi does not
 //     have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is
 //     not in their __dict__, and every _thread module object of every

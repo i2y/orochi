@@ -1,4 +1,4 @@
-// The _interpqueues module: CPython 3.14.6's Modules/_interpqueuesmodule.c,
+// The _interpqueues module: CPython 3.15.3's Modules/_interpqueuesmodule.c,
 // the queues that pass objects between interpreters, which
 // concurrent.interpreters._queues wraps.
 //

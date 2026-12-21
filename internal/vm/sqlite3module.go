@@ -13,7 +13,7 @@
 //     built with SQLITE_OMIT_LOAD_EXTENSION.
 //   - The types (sqlite3.Connection, sqlite3.Cursor, sqlite3.Row,
 //     sqlite3.Blob and sqlite3.PrepareProtocol) are static types shared by
-//     all interpreters, as zlib's are (zlibmodule.go). CPython 3.14 makes
+//     all interpreters, as zlib's are (zlibmodule.go). CPython makes
 //     them heap types per module object with PyType_FromModuleAndSpec,
 //     which orochi does not have. So their __flags__ lack
 //     Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__, and every

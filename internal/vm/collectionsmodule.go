@@ -7,7 +7,7 @@
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
+//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
 //     heap types per module object with PyType_FromMetaclass, which orochi
 //     does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, their
 //     __dict__ has neither __module__ nor the __getattribute__ wrapper of

@@ -5,7 +5,7 @@
 // orochi: how this differs from CPython:
 //   - The type Random is a static type, shared by all interpreters
 //     (registerStaticType), with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), size and docstring. CPython 3.14 makes it a heap
+//     Py_TPFLAGS_HEAPTYPE), size and docstring. CPython makes it a heap
 //     type per module object with PyType_FromModuleAndSpec, which orochi
 //     does not have yet. So its __flags__ lack Py_TPFLAGS_HEAPTYPE and have
 //     the flags that PyType_Ready gives static types (among them

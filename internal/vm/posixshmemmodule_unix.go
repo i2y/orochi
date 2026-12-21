@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The _posixshmem module (Modules/_multiprocessing/posixshmem.c of
-// CPython 3.14.6, with Modules/_multiprocessing/clinic/posixshmem.c.h):
+// CPython 3.15.3, with Modules/_multiprocessing/clinic/posixshmem.c.h):
 // POSIX shm_open and shm_unlink.
 //
 // orochi: the platform files say how the C library/kernel operation is
