@@ -516,3 +516,21 @@ for t in decimal.Decimal, decimal.Context, type(decimal.localcontext()), type(de
     print(t.__name__, bool(t.__flags__ & 1 << 14))
 `)
 }
+
+// TestStringLiteralEscapePositions covers the positions in the errors for
+// escapes of a string literal with characters that are not ASCII, which the
+// parser counts in the form in which it decodes them.
+func TestStringLiteralEscapePositions(t *testing.T) {
+	checkSameAsCPython(t, `
+import warnings
+for s in [r"'é\x1'", r"'é\u12'", r"'é\UFFFFFFFF'", r"'éa\N{é}'", r"'é\N{NOPE é}x'", r"'é\N'", r"'\é\x1'", r"'\\é\xg'",
+          r"'é\q'", r"'\q'", r"'aé\q\w'", "'''é\n\\q'''", "'''é\n é\\q'''", r"'é\400'", r"'\477é'", r"f'é\q{1}'", r"f'é\x1{1}'",
+          r"f'{1}é\x1'", r"'€\x1'", r"'😀\x1'", r"'😀\q'", r"'é' '\x1'", r"f'é\{1}'", r"'\é'", "'é\\\né\\x'", r"'é\n\\é\t'", r"'\é\é\\'"]:
+    for action in 'ignore', 'error', 'always':
+        with warnings.catch_warnings(record=action == 'always') as w:
+            warnings.simplefilter(action)
+            try: print(ascii(s), action, ascii(eval(s)))
+            except SyntaxError as e: print(ascii(s), action, ascii(e.msg), e.lineno, e.offset, e.end_lineno, e.end_offset, ascii(e.text))
+            if w: print([(str(x.message), x.lineno) for x in w])
+`)
+}

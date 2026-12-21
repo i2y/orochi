@@ -3,9 +3,11 @@
 package parser
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
+	"github.com/i2y/orochi/internal/gutf8"
 	"github.com/i2y/orochi/internal/pyerr"
 	"github.com/i2y/orochi/internal/tokenizer"
 )
@@ -96,6 +98,44 @@ func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape i
 func _PyPegen_decode_string(p *Parser, raw int, s string, t *Token) (ast.Str, *pyerr.Exception) {
 	if raw != 0 {
 		return ast.Str(s), nil
+	}
+	return decode_unicode_with_escapes(p, s, t)
+}
+
+// decode_unicode_with_escapes decodes the escapes of s. Like C, it first
+// writes the characters that are not ASCII as \UXXXXXXXX, so the positions
+// of an error and of a warning count ten bytes for each. orochi: only when
+// there are any.
+func decode_unicode_with_escapes(p *Parser, s string, t *Token) (ast.Str, *pyerr.Exception) {
+	nonASCII := false
+	for i := 0; i < len(s) && !nonASCII; i++ {
+		nonASCII = s[i]&0x80 != 0
+	}
+	if nonASCII {
+		// "ä" (2 bytes) may become "\U000000E4" (10 bytes), or 1:5
+		// "\ä" (3 bytes) may become "\u005c\U000000E4" (16 bytes), or ~1:6
+		buf := make([]byte, 0, len(s)*6)
+		for i := 0; i < len(s); {
+			if s[i] == '\\' {
+				buf = append(buf, s[i])
+				i++
+				if i >= len(s) || s[i]&0x80 != 0 {
+					buf = append(buf, "u005c"...)
+					if i >= len(s) {
+						break
+					}
+				}
+			}
+			if s[i]&0x80 != 0 {
+				chr, size := gutf8.DecodeRuneInString(s[i:])
+				buf = fmt.Appendf(buf, "\\U%08x", chr)
+				i += size
+			} else {
+				buf = append(buf, s[i])
+				i++
+			}
+		}
+		s = string(buf)
 	}
 	r := _PyUnicode_DecodeUnicodeEscapeInternal2(s, p.UcnhashCAPI)
 	if r.err != nil {
