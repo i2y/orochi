@@ -1,4 +1,4 @@
-// Translates Modules/cjkcodecs/_codecs_iso2022.c of CPython 3.14.6: the
+// Translates Modules/cjkcodecs/_codecs_iso2022.c of CPython 3.15.3: the
 // ISO-2022 codecs iso2022_kr, iso2022_jp, iso2022_jp_1, iso2022_jp_2,
 // iso2022_jp_2004, iso2022_jp_3 and iso2022_jp_ext.
 //
@@ -122,9 +122,8 @@ func iso2022_encode_reset(state *MultibyteCodec_State, codec *MultibyteCodec, ou
 		out.outbyte(1, '(')
 		out.outbyte(2, 'B')
 		out.advance(3)
-		state.c[0] = CHARSET_ASCII
 	}
-	return 0
+	return iso2022_encode_init(state, codec)
 }
 
 func iso2022_encode(state *MultibyteCodec_State, codec *MultibyteCodec, kind int, data string, inpos *int, inlen int, out *cjkOut, flags int) int {
@@ -298,9 +297,7 @@ func iso2022_decode_init(state *MultibyteCodec_State, codec *MultibyteCodec) int
 }
 
 func iso2022_decode_reset(state *MultibyteCodec_State, codec *MultibyteCodec) int {
-	state.c[0] = CHARSET_ASCII
-	state.c[4] &^= F_SHIFTED
-	return 0
+	return iso2022_decode_init(state, codec)
 }
 
 // iso2022processesc is iso2022processesc. It returns 0 when the escape
@@ -368,11 +365,12 @@ func iso2022processesc(codec *MultibyteCodec, state *MultibyteCodec_State,
 		return esclen
 	}
 
-	// raise error when the charset is not designated for this encoding
+	// raise error when the charset is not designated to this plane for
+	// this encoding (ASCII is only ever designated to G0)
 	if charset != CHARSET_ASCII {
 		found := false
 		for _, dsg := range config.designations {
-			if dsg.mark == charset {
+			if dsg.mark == charset && dsg.plane == designation {
 				found = true
 				break
 			}
@@ -380,6 +378,8 @@ func iso2022processesc(codec *MultibyteCodec, state *MultibyteCodec_State,
 		if !found {
 			return esclen
 		}
+	} else if designation != 0 {
+		return esclen
 	}
 
 	state.c[designation] = charset
@@ -746,7 +746,7 @@ func jisx0213_encoder(data []rune, length *int, is2000 bool) DBCHAR {
 
 	case 2: // second character of unicode pair
 		if data[1] != 0 { // Don't consume null char as part of pair
-			coded := find_pairencmap(ucs2_t(data[0]), ucs2_t(data[1]), jisx0213_pair_encmap[:])
+			coded := find_pairencmap(ucs2_t(data[0]), data[1], jisx0213_pair_encmap[:])
 			if coded != DBCINV {
 				return coded
 			}

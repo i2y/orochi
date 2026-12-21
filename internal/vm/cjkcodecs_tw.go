@@ -1,4 +1,4 @@
-// Translates Modules/cjkcodecs/_codecs_tw.c of CPython 3.14.6: the
+// Translates Modules/cjkcodecs/_codecs_tw.c of CPython 3.15.3: the
 // Taiwan codecs big5 and cp950.
 
 package vm

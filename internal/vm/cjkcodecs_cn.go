@@ -1,4 +1,4 @@
-// Translates Modules/cjkcodecs/_codecs_cn.c of CPython 3.14.6: the
+// Translates Modules/cjkcodecs/_codecs_cn.c of CPython 3.15.3: the
 // Mainland Chinese codecs gb2312, gbk, gb18030 and hz.
 
 package vm
@@ -334,17 +334,19 @@ func hz_encode(state *MultibyteCodec_State, codec *MultibyteCodec, kind int, dat
 				out.advance(2)
 				state.c[CN_STATE_OFFSET] = 0
 			}
-			if !out.require(1) {
-				return MBERR_TOOSMALL
-			}
-			out.outbyte(0, int(c))
-			cjk_next(inpos, out, 1, 1)
 			if c == '~' {
-				if !out.require(1) {
+				if !out.require(2) {
 					return MBERR_TOOSMALL
 				}
 				out.outbyte(0, '~')
-				out.advance(1)
+				out.outbyte(1, '~')
+				cjk_next(inpos, out, 1, 2)
+			} else {
+				if !out.require(1) {
+					return MBERR_TOOSMALL
+				}
+				out.outbyte(0, int(c))
+				cjk_next(inpos, out, 1, 1)
 			}
 			continue
 		}

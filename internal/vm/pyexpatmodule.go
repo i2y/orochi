@@ -1,4 +1,4 @@
-// Translates Modules/pyexpat.c of CPython 3.14.6 with
+// Translates Modules/pyexpat.c of CPython 3.15.3 with
 // Modules/clinic/pyexpat.c.h: the built-in module pyexpat (ParserCreate,
 // ErrorString, the xmlparser type with its methods, handler attributes and
 // attribute getters, pyexpat.errors, pyexpat.model, the constants,
@@ -299,28 +299,28 @@ func pyexpatFlagError(self *xmlparseobject) {
 // builds it on macOS. The traceback of an exception of a handler shows it
 // as a line of pyexpat.c.
 var pyexpatHandlerLines = [xhNumHandlers][2]int{ // {GCC, Clang}
-	{490, 490}, // StartElement
-	{554, 556}, // EndElement
-	{558, 562}, // ProcessingInstruction
-	{355, 355}, // CharacterData
-	{564, 574}, // UnparsedEntityDecl
-	{706, 714}, // NotationDecl
-	{716, 721}, // StartNamespaceDecl
-	{723, 726}, // EndNamespaceDecl
-	{728, 730}, // Comment
-	{732, 734}, // StartCdataSection
-	{736, 738}, // EndCdataSection
-	{740, 742}, // Default
-	{744, 746}, // DefaultHandlerExpand
-	{749, 751}, // NotStandalone
-	{753, 765}, // ExternalEntityRef
-	{769, 775}, // StartDoctypeDecl
-	{777, 777}, // EndDoctypeDecl
-	{576, 591}, // EntityDecl
-	{593, 601}, // XmlDecl
-	{669, 669}, // ElementDecl
-	{684, 695}, // AttlistDecl
-	{698, 703}, // SkippedEntity
+	{524, 524}, // StartElement
+	{621, 623}, // EndElement
+	{625, 629}, // ProcessingInstruction
+	{384, 384}, // CharacterData
+	{631, 641}, // UnparsedEntityDecl
+	{776, 784}, // NotationDecl
+	{786, 791}, // StartNamespaceDecl
+	{793, 796}, // EndNamespaceDecl
+	{798, 800}, // Comment
+	{802, 804}, // StartCdataSection
+	{806, 808}, // EndCdataSection
+	{810, 812}, // Default
+	{814, 816}, // DefaultHandlerExpand
+	{819, 821}, // NotStandalone
+	{823, 835}, // ExternalEntityRef
+	{839, 845}, // StartDoctypeDecl
+	{847, 847}, // EndDoctypeDecl
+	{643, 658}, // EntityDecl
+	{660, 668}, // XmlDecl
+	{739, 739}, // ElementDecl
+	{754, 765}, // AttlistDecl
+	{768, 773}, // SkippedEntity
 }
 
 // pyexpatCompiler is the column of pyexpatHandlerLines of the compiler
@@ -392,14 +392,20 @@ func pyexpatCallCharacterHandler(self *xmlparseobject, data []byte) int {
 	}
 	args := PyTuple_New(1)
 	args.ObItem[0] = temp
+	if !pyexpatHaveHandler(self, xhCharacterData) {
+		return 0
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, xhCharacterData, args, self)
-	self.inCallback = 0
 	if rv.IsNULL() {
+		self.inCallback = 0
 		pyexpatFlagError(self)
 		self.itself.SetCharacterDataHandler(noopCharacterDataHandler)
 		return -1
 	}
+	/* Releasing the result can run arbitrary code, which must still be
+	   treated as being within the callback by the handler setter. */
+	self.inCallback = 0
 	return 0
 }
 
@@ -502,6 +508,9 @@ func myStartElementHandler(userData any, name expat.XMLString, atts []expat.XMLS
 	args := PyTuple_New(2)
 	args.ObItem[0] = nameObj
 	args.ObItem[1] = container
+	if !pyexpatHaveHandler(self, xhStartElement) {
+		return
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, xhStartElement, args, self)
 	self.inCallback = 0
@@ -525,34 +534,24 @@ func pyexpatBuildArgs(items []Value) *TupleObject {
 	return args
 }
 
-// voidTrampoline is the shared shape of pyexpat.c's VOID_HANDLER: flush
-// the character buffer, build the arguments and call the Python handler.
-func pyexpatVoidHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value) {
-	if !pyexpatHaveHandler(self, typ) {
+// invalid_expat_handler_rv adds the note that tells which handler returned
+// a value that cannot be converted, to the exception that is set.
+func pyexpatInvalidHandlerRV(ts *ThreadState, name string) {
+	exc := PyErr_GetRaisedException(ts)
+	note := PyUnicode_FromString("invalid '" + name + "' event handler return value")
+	if !note.IsNULL() && _PyException_AddNote(ts, exc, note) >= 0 {
+		PyErr_SetRaisedException(ts, exc)
 		return
 	}
-	ts := pyexpatTS(self)
-	if PyErr_Occurred(ts) != nil {
-		return
-	}
-	if pyexpatFlushCharacterBuffer(self) < 0 {
-		return
-	}
-	args := pyexpatBuildArgs(buildArgs(ts))
-	if args == nil {
-		pyexpatFlagError(self)
-		return
-	}
-	self.inCallback = 1
-	rv := pyexpatCallWithFrame(ts, typ, args, self)
-	self.inCallback = 0
-	if rv.IsNULL() {
-		pyexpatFlagError(self)
-		return
-	}
+	PyErr_Clear(ts)
+	PyErr_SetRaisedException(ts, exc)
 }
 
-func pyexpatIntHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value) int {
+// pyexpatRCHandler is RC_HANDLER of pyexpat.c: flush the character buffer,
+// build the arguments, call the Python handler and, for an INT_HANDLER,
+// convert its result to the C int that is returned (conv is nil for a
+// VOID_HANDLER).
+func pyexpatRCHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value, conv func(ts *ThreadState, rv Value) int) int {
 	rc := 0
 	if !pyexpatHaveHandler(self, typ) {
 		return rc
@@ -569,14 +568,40 @@ func pyexpatIntHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadS
 		pyexpatFlagError(self)
 		return rc
 	}
+	if !pyexpatHaveHandler(self, typ) {
+		return rc
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, typ, args, self)
-	self.inCallback = 0
 	if rv.IsNULL() {
+		self.inCallback = 0
 		pyexpatFlagError(self)
 		return rc
 	}
-	return int(PyLong_AsLong(ts, rv))
+	if conv != nil {
+		rc = conv(ts, rv)
+	}
+	/* Releasing the result can run arbitrary code, which must still be
+	   treated as being within the callback by the handler setter. */
+	self.inCallback = 0
+	if PyErr_Occurred(ts) != nil {
+		pyexpatInvalidHandlerRV(ts, strings.TrimSuffix(pyexpatHandlerNames[typ], "Handler"))
+	}
+	return rc
+}
+
+// pyexpatVoidHandler is VOID_HANDLER of pyexpat.c.
+func pyexpatVoidHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value) {
+	pyexpatRCHandler(self, typ, buildArgs, nil)
+}
+
+// pyexpatIntHandler is INT_HANDLER of pyexpat.c, and the RC_HANDLER of
+// ExternalEntityRef: the result of the handler is converted by
+// PyLong_AsLong.
+func pyexpatIntHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadState) []Value) int {
+	return pyexpatRCHandler(self, typ, buildArgs, func(ts *ThreadState, rv Value) int {
+		return int(PyLong_AsLong(ts, rv))
+	})
 }
 
 func tuple1(v Value) []Value { return []Value{v} }
@@ -693,6 +718,9 @@ func myElementDeclHandler(userData any, name expat.XMLString, model *expat.XMLCo
 	args := PyTuple_New(2)
 	args.ObItem[0] = nameObj
 	args.ObItem[1] = modelObj
+	if !pyexpatHaveHandler(self, xhElementDecl) {
+		return
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, xhElementDecl, args, self)
 	self.inCallback = 0

@@ -1,4 +1,4 @@
-// Translates Modules/cjkcodecs/_codecs_hk.c of CPython 3.14.6: Hong
+// Translates Modules/cjkcodecs/_codecs_hk.c of CPython 3.15.3: Hong
 // Kong's big5hkscs codec. orochi: the big5 maps that C imports from
 // _codecs_tw are the static tables of cjkcodecs_tw.go.
 
@@ -40,7 +40,7 @@ func big5hkscs_encode(state *MultibyteCodec_State, codec *MultibyteCodec, kind i
 					} else {
 						c2 = 0
 					}
-					if inlen-*inpos >= 2 && (c&0xffdf) == 0x00ca && (c2&0xfff7) == 0x0304 {
+					if inlen-*inpos >= 2 && c2 <= 0xffff && (c&0xffdf) == 0x00ca && (c2&0xfff7) == 0x0304 {
 						code = big5hkscs_pairenc_table[((c>>4)|(c2>>3))&3]
 						insize = 2
 					} else if inlen-*inpos < 2 && flags&MBENC_FLUSH == 0 {
