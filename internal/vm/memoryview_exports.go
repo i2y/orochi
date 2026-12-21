@@ -11,18 +11,22 @@
 //     register live at the frame's instruction, or in the namespace of
 //     module-level code is the reference whose absence CPython cannot
 //     prove either: the export stays, and the operation raises BufferError;
+//   - so does one that an object in such a place holds, up to three
+//     references away and within a fixed number of objects
+//     (memoryview_scan.near): an attribute of self, an item of a local list, a
+//     variable of a suspended generator or of a closure;
 //   - otherwise the exports of the exporter's memoryviews are all released
 //     at once. A memoryview whose export this releases becomes a released
 //     memoryview, exactly as if memoryview.release() had run, so its later
 //     use raises ValueError.
 //
 // This deliberately differs from CPython when the only references to the
-// view are objects rather than the running code: a list, dict, attribute,
-// global of a module whose frame is not running, closure of a suspended
-// frame, or suspended generator or coroutine. CPython keeps the export and
-// raises BufferError at the resize; orochi cannot distinguish that object
-// graph from garbage without a heap collection, so it releases the export,
-// proceeds, and the view fails when it is next used. Correct programs are
+// view are objects farther from the running code: a deep structure, a long
+// list, a global of a module whose frame is not running, or any of them in a
+// program where a thousand conflicts in a row have found none. CPython keeps the
+// export and raises BufferError at the resize; orochi cannot distinguish that
+// object graph from garbage without a heap collection, so it releases the
+// export, proceeds, and the view fails when it is next used. Correct programs are
 // unaffected in CPython's terms because CPython raises in exactly those
 // cases. mmap and shared memory do not use this rule: releasing a mapping
 // under a live view would crash, so they keep the exact collection below.
@@ -490,26 +494,58 @@ func memoryview_release_dead_exports(ts *ThreadState, l *memoryview_exports) {
 	}
 }
 
-// memoryview_scan_value reports whether v is a memoryview or another
+// memoryview_scan is one scan of the running code. It looks for the exports
+// of an exporter, given by its counters and its list l, or, when view is not
+// nil, for a reference to that memoryview.
+type memoryview_scan struct {
+	counters *memoryview_counters
+	l        *memoryview_exports
+	view     *PyMemoryViewObject
+
+	// budget is how many more values the scan of the objects near the
+	// running code may look at, and seen[:nseen] are the containers and
+	// instances that it has looked into.
+	budget int
+	seen   [16]*Object
+	nseen  int
+}
+
+const (
+	// memoryviewScanBudget bounds the values that memoryview_scan.near
+	// looks at, and memoryviewScanItems those of one container: a conflict
+	// costs less than a microsecond more, however large the program's data.
+	memoryviewScanBudget = 128
+	memoryviewScanItems  = 16
+	// memoryviewScanDepth is how many references from a variable it follows.
+	memoryviewScanDepth = 3
+	// memoryviewScanNear is how many conflicts in a row may look at the
+	// objects near the running code of an interpreter and find nothing: a
+	// program that has had so many is one that reads its buffers through
+	// temporary views, and does not pay for the search at each of them.
+	memoryviewScanNear = 1000
+)
+
+// value reports whether v is a memoryview or another
 // object-held export of the exporter the scan is for. A cell counts as its
 // contents, because a cell or free variable is the variable the frame
 // holds, and so does the callable iterator that finditer() returns, through
-// its bound search method to its scanner. The scan deliberately does not
-// traverse containers or other object attributes: those references are the
-// object-graph cases of the deliberate difference described at the top of
-// this file.
+// its bound search method to its scanner. It does not look into containers
+// and instances, which near does.
 //
 // For the scan mode a memoryview counts when its managed buffer was
 // stamped with the exporter's counters and the stamp is current: an older
 // stamp means the scan release has already given the export back, and a
 // released managed buffer's export is gone, so neither blocks.
-func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview_exports) bool {
+func (s *memoryview_scan) value(v Value) bool {
 	for depth := 0; depth < 16; depth++ {
 		if v.IsNULL() {
 			return false
 		}
 		if PyMemoryView_Check(v) {
 			mv := _PyMemoryView_CAST(v)
+			if s.view != nil {
+				return mv == s.view
+			}
 			if mv.flags&_Py_MEMORYVIEW_RELEASED != 0 || mv.mbuf == nil {
 				return false
 			}
@@ -519,22 +555,19 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 			// goroutine while the scan runs.
 			mbuf.mu.Lock()
 			released := mbuf.flags&_Py_MANAGED_BUFFER_RELEASED != 0
-			held := mbuf.genSource == counters && mbuf.genSet == counters.gen
+			held := s.counters != nil && mbuf.genSource == s.counters && mbuf.genSet == s.counters.gen
 			mbuf.mu.Unlock()
-			if released || counters == nil {
-				return false
-			}
-			return held
+			return held && !released
 		}
 		if PyCell_Check(v) {
 			v = PyCell_GET(asCell(v))
 			continue
 		}
 		if Py_IS_TYPE(v, &unpackiter_type) {
-			return memoryview_scan_state(unpackiterobject_CAST(v).exportState, l)
+			return memoryview_scan_state(unpackiterobject_CAST(v).exportState, s.l)
 		}
 		if Py_IS_TYPE(v, &Scanner_Type) {
-			return memoryview_scan_state(_ScannerObject_CAST(v).exportState, l)
+			return memoryview_scan_state(_ScannerObject_CAST(v).exportState, s.l)
 		}
 		// finditer() returns iter(scanner.search, None): the callable
 		// iterator holds the bound method, which holds the scanner. These
@@ -545,7 +578,7 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 			v = cast[calliterobject](v.O).itCallable
 			continue
 		}
-		if PyCFunction_Check(v) {
+		if Py_IS_TYPE(v, &PyCFunction_Type) || Py_IS_TYPE(v, &PyCMethod_Type) {
 			v = cast[PyCFunctionObject](v.O).mSelf
 			continue
 		}
@@ -557,17 +590,138 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 // memoryview_scan_state reports whether st is an unreleased export of the
 // exporter whose list is l.
 func memoryview_scan_state(st *memoryview_export_state, l *memoryview_exports) bool {
-	return st != nil && st.exportsList() == l && !st.released.Load()
+	return st != nil && l != nil && st.exportsList() == l && !st.released.Load()
 }
 
-// memoryview_scan_frame reports whether frame holds an export of the
-// exporter in one of the places whose reference CPython would still hold:
-// every fast local (whether or not it is read again), the cells and free
-// variables in the same part of localsplus, the temporaries live at the
-// current instruction, and, for module-level code, the values of the
-// module namespace. The temporary test uses the code object's cached
-// dataflow result; it does not clear or mutate the frame.
-func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_counters, l *memoryview_exports) bool {
+// near reports whether an object that holds others refers to an export: an
+// item of a tuple, list or dict, an attribute of an instance of a class, a
+// variable of a suspended generator or of a function's closure, or with a
+// depth above 1 one that is a reference of one of those. It looks at the
+// first items of a container only, and at no object twice.
+func (s *memoryview_scan) near(v Value, depth int) bool {
+	if !v.IsNULL() && PyCell_Check(v) {
+		v = PyCell_GET(asCell(v))
+	}
+	if v.IsNULL() || v.isSmallInt() || v.isInlineFloat() {
+		return false
+	}
+	tp := Py_TYPE(v)
+	isInstance := tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && tp.layout.extOffset != 0
+	isGenerator := tp == &PyGen_Type || tp == &PyCoro_Type || tp == &PyAsyncGen_Type
+	if !isInstance && !isGenerator && !PyTuple_Check(v) && !PyList_Check(v) &&
+		!PyDict_Check(v) && !PyFunction_Check(v) || PyType_Check(v) {
+		return false
+	}
+	for _, o := range s.seen[:s.nseen] {
+		if o == v.O {
+			return false
+		}
+	}
+	if s.nseen == len(s.seen) || s.budget <= 0 {
+		return false
+	}
+	s.seen[s.nseen] = v.O
+	s.nseen++
+
+	if PyTuple_Check(v) {
+		if s.items(asTuple(v).ObItem, depth) {
+			return true
+		}
+	} else if PyList_Check(v) {
+		if s.items(asList(v).ObItem, depth) {
+			return true
+		}
+	} else if PyDict_Check(v) {
+		if s.dict(asDict(v), depth) {
+			return true
+		}
+	}
+	if PyFunction_Check(v) {
+		closure := asFunction(v).funcClosure
+		return closure != nil && s.items(closure.ObItem, depth)
+	}
+	if isGenerator {
+		gen := _PyGen_CAST(v)
+		if gen.giFrameState == FRAME_CLEARED || gen.giIframe.fExecutable.IsNULL() {
+			return false
+		}
+		// Its variables: the temporaries of a suspended generator are not
+		// looked at.
+		vars := gen.giIframe.localsplus
+		return s.items(vars[:min(len(vars), _PyFrame_GetCode(&gen.giIframe).coNlocalsplus)], depth)
+	}
+	if isInstance {
+		ext := instExtOf(v, tp.layout)
+		if s.items(ext.slots, depth) || s.items(ext.shapeValues, depth) {
+			return true
+		}
+		if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
+			return s.dict(*dictptr, depth)
+		}
+	}
+	return false
+}
+
+// items is near for the values of a tuple, a list or an instance.
+func (s *memoryview_scan) items(items []Value, depth int) bool {
+	items = items[:min(len(items), memoryviewScanItems)]
+	for _, item := range items {
+		s.budget--
+		if s.value(item) {
+			return true
+		}
+	}
+	if depth > 1 {
+		for _, item := range items {
+			if s.near(item, depth-1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dict is near for the values of a dict.
+func (s *memoryview_scan) dict(d *DictObject, depth int) bool {
+	if d.maKeys == nil {
+		return false
+	}
+	entries := DK_ENTRIES(d.maKeys)
+	entries = entries[:min(len(entries), d.maKeys.dkNentries, memoryviewScanItems)]
+	for i := range entries {
+		s.budget--
+		if s.value(entries[i].meValue) {
+			return true
+		}
+	}
+	if depth > 1 {
+		for i := range entries {
+			if s.near(entries[i].meValue, depth-1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// variable is value for a variable or temporary of a frame, or near for it
+// with a depth of memoryviewScanDepth.
+func (s *memoryview_scan) variable(v Value, near bool) bool {
+	if near {
+		return s.near(v, memoryviewScanDepth)
+	}
+	return s.value(v)
+}
+
+// frame reports whether frame holds an export of the exporter in one of the
+// places whose reference CPython would still hold: every fast local (whether
+// or not it is read again), the cells and free variables in the same part of
+// localsplus, the temporaries live at the current instruction, and, for
+// module-level code, the values of the module namespace. With near it looks
+// into the containers and instances in those places instead. The temporary
+// test uses the code object's cached dataflow result; it does not clear or
+// mutate the frame.
+func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 	if frame.fExecutable.IsNULL() {
 		return false
 	}
@@ -577,7 +731,7 @@ func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_coun
 		nlocals = len(frame.localsplus)
 	}
 	for i := 0; i < nlocals; i++ {
-		if memoryview_scan_value(frame.localsplus[i], counters, l) {
+		if s.variable(frame.localsplus[i], near) {
 			return true
 		}
 	}
@@ -589,7 +743,7 @@ func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_coun
 		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
 			word := uint(r) / 64
 			if int(word) < len(live) && live[word]&(uint64(1)<<(uint(r)%64)) != 0 &&
-				memoryview_scan_value(frame.localsplus[r], counters, l) {
+				s.variable(frame.localsplus[r], near) {
 				return true
 			}
 		}
@@ -604,7 +758,7 @@ func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_coun
 		if d.maKeys != nil {
 			entries := DK_ENTRIES(d.maKeys)
 			for i := 0; i < d.maKeys.dkNentries && i < len(entries); i++ {
-				if memoryview_scan_value(entries[i].meValue, counters, l) {
+				if s.variable(entries[i].meValue, near) {
 					return true
 				}
 			}
@@ -613,19 +767,22 @@ func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_coun
 	return false
 }
 
-// memoryview_scan_thread scans frame's chain, innermost to outermost.
-func memoryview_scan_thread(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports) bool {
+// thread scans frame's chain, innermost to outermost.
+func (s *memoryview_scan) thread(ts *ThreadState, near bool) bool {
 	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
-		if memoryview_scan_frame(frame, counters, l) {
+		if s.frame(frame, near) {
 			return true
+		}
+		if near && (s.budget <= 0 || s.nseen == len(s.seen)) {
+			return false
 		}
 	}
 	return false
 }
 
-// memoryview_frames_hold_export scans the frames of the interpreter's
-// threads and reports whether the running code holds an export of the
-// exporter.
+// run scans the frames of the interpreter's threads, and then the objects
+// near the frames of the calling thread, and reports whether the running code
+// holds an export of the exporter.
 //
 // Safety: the caller holds the interpreter's GIL. A Python thread cannot
 // mutate its frames while it is waiting in take_gil or while it is
@@ -635,12 +792,13 @@ func memoryview_scan_thread(ts *ThreadState, counters *memoryview_counters, l *m
 // HEAD_LOCK, which sys._current_frames uses for the same reason, keeps the
 // thread-state list itself from changing during the scan; thread creation
 // and removal do not execute Python frame code while holding it. The scan
-// only reads registers, cells and the entries of module dictionaries and
-// calls no Python code, so it cannot re-enter either lock.
-func memoryview_frames_hold_export(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports) bool {
+// only reads registers, cells, containers, attributes and the entries of
+// module dictionaries and calls no Python code, so it cannot re-enter either
+// lock.
+func (s *memoryview_scan) run(ts *ThreadState) bool {
 	interp := ts.interp
 	if interp == nil {
-		return memoryview_scan_thread(ts, counters, l)
+		return s.thread(ts, false)
 	}
 	found := false
 	seen := false
@@ -649,16 +807,42 @@ func memoryview_frames_hold_export(ts *ThreadState, counters *memoryview_counter
 		if thread == ts {
 			seen = true
 		}
-		if memoryview_scan_thread(thread, counters, l) {
+		if s.thread(thread, false) {
 			found = true
 			break
 		}
 	}
 	if !found && !seen {
-		found = memoryview_scan_thread(ts, counters, l)
+		found = s.thread(ts, false)
 	}
 	HEAD_UNLOCK(interp)
-	return found
+	if found {
+		return true
+	}
+	if s.view != nil {
+		return s.thread(ts, true)
+	}
+	if interp.memoryviewNearMisses >= memoryviewScanNear {
+		return false
+	}
+	s.budget = memoryviewScanBudget
+	if s.thread(ts, true) {
+		interp.memoryviewNearMisses = 0
+		return true
+	}
+	interp.memoryviewNearMisses++
+	return false
+}
+
+// memoryview_dropped reports whether nothing that the running code can still
+// use refers to view, the memoryview that the method __buffer__ of exporter
+// returned: C's reference count of it is 1 where its last buffer is released.
+func memoryview_dropped(ts *ThreadState, view *PyMemoryViewObject, exporter Value) bool {
+	if view.exports != 0 {
+		return false
+	}
+	s := memoryview_scan{view: view, budget: memoryviewScanBudget}
+	return !s.near(exporter, memoryviewScanDepth) && !s.run(ts)
 }
 
 // memoryview_settle_exports is what an exporter calls when it finds
@@ -704,7 +888,8 @@ func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l
 	if counters.mvExports == 0 && !anyHolders {
 		return
 	}
-	if memoryview_frames_hold_export(ts, counters, l) {
+	scan := memoryview_scan{counters: counters, l: l}
+	if scan.run(ts) {
 		return
 	}
 	if n := counters.mvExports; n != 0 {

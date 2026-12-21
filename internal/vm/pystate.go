@@ -270,6 +270,11 @@ type Interpreter struct {
 
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
+
+	// memoryviewNearMisses counts the searches of the objects near the
+	// running code that found no memoryview, since the last one that did
+	// (memoryviewScanNear in memoryview_exports.go).
+	memoryviewNearMisses int
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:

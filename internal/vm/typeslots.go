@@ -1240,6 +1240,15 @@ func bufferwrapper_releasebuf(ts *ThreadState, self Value, view *Py_buffer) {
 
 	bw.mv = NULL
 	bw.obj = NULL
+
+	// orochi: C's Py_CLEAR(bw->mv) frees the memoryview unless __buffer__
+	// kept it, and with it goes the buffer of obj that super().__buffer__()
+	// exported: the exports of other memoryviews wait until something needs
+	// them back (memoryview_exports.go), but this one may have to call the
+	// method __release_buffer__ of obj.
+	if view := _PyMemoryView_CAST(mv); Is(view.view.Obj, obj) && memoryview_dropped(ts, view, obj) {
+		memory_dealloc(ts, mv)
+	}
 }
 
 // _PyBufferWrapper_Type is the type of the objects of the buffers that

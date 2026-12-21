@@ -1009,13 +1009,17 @@ reference counts, and a full collection per resize costs microseconds that grow 
 heap. `internal/vm/memoryview_exports.go` decides instead, at the moment an in-memory
 exporter (bytearray, array.array, io.BytesIO) refuses an operation because exports exist,
 whether the running code still holds a view: it scans the frames of the interpreter's
-threads — every fast local, the cell and free variables, the temporaries live at the
-current instruction, the module namespace of module-level code — and the exports of the
+threads (every fast local, the cell and free variables, the temporaries live at the
+current instruction, the module namespace of module-level code) and then the objects near
+the calling thread's frames, up to three references away and within a fixed number of
+values: the items of containers, the attributes of instances, the variables of suspended
+generators and of closures (until a thousand such searches in a row have found nothing, so
+that a program that reads its buffers through temporary views does not pay for them at
+each one). The exports of the
 views it does not find are released at once, so the operation proceeds. This deliberately
-differs from CPython when the only reference to a view is an object's: a list, dict,
-attribute, another module's global, a suspended generator or coroutine, or the closure of
-a frame that is not running. CPython keeps the export and raises BufferError at the
-resize; orochi cannot tell that object graph from garbage without a collection, so the
+differs from CPython when the only reference to a view is farther away: in a deep
+structure, past the first items of a long list, in a global of another module. CPython
+keeps the export and raises BufferError at the resize; orochi cannot tell that object graph from garbage without a collection, so the
 operation proceeds, the view becomes a released view, and using it raises ValueError with
 an explanation that names the resized object. Correct programs are unaffected, because
 CPython raises in exactly those cases. `-X dev` restores CPython's behavior exactly (with

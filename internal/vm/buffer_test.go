@@ -576,3 +576,105 @@ print(calls)
 func init() {
 	registerStaticType(&bufferTestExporterType)
 }
+
+// TestReleaseBufferOfBuiltinSubclass tests when a class that derives from a
+// type with a buffer of its own, and passes __buffer__ on to it, gets
+// __release_buffer__ called: with the end of the last view of the buffer.
+func TestReleaseBufferOfBuiltinSubclass(t *testing.T) {
+	checkSameAsCPython(t, `import mmap
+
+def show(label, fn):
+    try:
+        r = fn()
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+    else:
+        print(label, 'ok', r)
+
+class B(bytearray):
+    def __buffer__(self, flags):
+        print('buffer', flags)
+        return super().__buffer__(flags)
+    def __release_buffer__(self, view):
+        print('release', view.tobytes())
+        super().__release_buffer__(view)
+
+b = B(b'hello')
+with memoryview(b) as mv:
+    print(mv.tobytes())
+print('after with')
+bytes(b)
+b.append(33)
+print(bytes(mv := memoryview(b)))
+show('append', lambda: b.append(34))
+mv.release()
+show('append', lambda: b.append(34))
+v = memoryview(b)
+s = v[1:3]
+v.release()
+print('slice', s.tobytes())
+s.release()
+print('slice released')
+show('append', lambda: b.append(35))
+
+class Releaser:
+    def __release_buffer__(self, buffer):
+        self.buffer = buffer
+
+class C(Releaser, bytearray):
+    def __buffer__(self, flags):
+        return super().__buffer__(flags)
+
+c = C(b'hello C')
+with memoryview(c) as mv:
+    print(mv.tobytes())
+show('clear', c.clear)
+show('buffer', lambda: c.buffer.tobytes())
+
+class Cached(bytearray):
+    view = None
+    def __buffer__(self, flags):
+        if self.view is None:
+            self.view = super().__buffer__(flags)
+        return self.view
+    def __release_buffer__(self, view):
+        print('release', view is self.view, view.tobytes())
+        super().__release_buffer__(view)
+
+k = Cached(b'cached')
+for i in range(2):
+    with memoryview(k) as mv:
+        print(mv.tobytes())
+show('cached view', lambda: k.view.tobytes())
+show('cached append', lambda: k.append(1))
+
+show('cached release', lambda: k.view.release())
+show('cached append', lambda: k.append(1))
+
+ba = bytearray(b'hello')
+class D:
+    def __buffer__(self, flags):
+        return memoryview(ba)
+    def __release_buffer__(self, buffer):
+        self.buffer = buffer
+d = D()
+with memoryview(d) as mv:
+    print(mv.tobytes())
+show('saved', lambda: d.buffer.tobytes())
+show('clear', ba.clear)
+d.buffer.release()
+show('clear', ba.clear)
+
+class M(mmap.mmap):
+    def __buffer__(self, flags):
+        return super().__buffer__(flags)
+    def __release_buffer__(self, view):
+        print('mmap release', view[:2].tobytes())
+        super().__release_buffer__(view)
+m = M(-1, 10)
+m.write(b'0123456789')
+with memoryview(m) as mv:
+    print(mv.tobytes())
+show('close', m.close)
+`)
+}
