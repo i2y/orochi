@@ -313,9 +313,12 @@ func PyByteArray_FromStringAndSize(ts *ThreadState, bytes []byte, size int) Valu
 		return NULL
 	}
 
-	/* Prevent buffer overflow when setting alloc to size+1. */
-	if size == maxSsize {
-		return PyErr_NoMemory(ts)
+	// The check of PyBytes_FromStringAndSize, which makes the memory of
+	// CPython 3.15's bytearray.
+	if size > pyByteArraySizeMax {
+		PyErr_SetString(ts, PyExc_OverflowError,
+			"byte string is too large")
+		return NULL
 	}
 
 	new = &PyByteArrayObject{Object: Object{ObType: &PyByteArray_Type}} // PyObject_New

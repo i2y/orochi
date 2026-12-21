@@ -3891,6 +3891,13 @@ func _PyBytes_Resize(ts *ThreadState, pv *Value, newsize int) int {
 		return 0
 	}
 
+	if newsize > maxSsize-PyBytesObject_SIZE {
+		*pv = NULL
+		PyErr_SetString(ts, PyExc_OverflowError,
+			"byte string is too large")
+		return -1
+	}
+
 	// PyObject_Realloc(v, PyBytesObject_SIZE + newsize)
 	if allocTooLarge(PyBytesObject_SIZE + newsize) {
 		*pv = NULL

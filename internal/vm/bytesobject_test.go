@@ -855,6 +855,7 @@ func TestBytesCAPI(t *testing.T) {
 		{"abc", 0, "b''"},
 		{"abc", -1, "SystemError"},
 		{"abc", 1 << 40, "MemoryError: "},
+		{"abc", math.MaxInt, "OverflowError: byte string is too large"},
 	} {
 		v := b(c.s)
 		rc := _PyBytes_Resize(ts, &v, c.size)

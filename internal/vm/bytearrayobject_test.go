@@ -928,7 +928,7 @@ func TestByteArrayCAPI(t *testing.T) {
 		t.Errorf("PyByteArray_FromStringAndSize(NULL, 0): ob_bytes %v, ob_alloc %d", o.ob_bytes, o.ob_alloc)
 	}
 	check("PyByteArray_FromStringAndSize(NULL, -1)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, -1)), "SystemError: Negative size passed to PyByteArray_FromStringAndSize")
-	check("PyByteArray_FromStringAndSize(NULL, PY_SSIZE_T_MAX)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, math.MaxInt)), "MemoryError: ")
+	check("PyByteArray_FromStringAndSize(NULL, PY_SSIZE_T_MAX)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, math.MaxInt)), "OverflowError: byte string is too large")
 	check("PyByteArray_FromStringAndSize(NULL, 1 << 40)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, 1<<40)), "MemoryError: ")
 
 	v = PyByteArray_FromStringAndSize(ts, []byte("hello"), 5)
