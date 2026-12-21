@@ -88,10 +88,7 @@ func signalStart() *ThreadState {
 // python3 -c runs it, and exits with its status.
 func signalChild(src string) {
 	ts := signalStart()
-	exitcode := 0
-	if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
-		exitcode = 1
-	}
+	exitcode := pymain_run_command(ts, src)
 	if Py_FinalizeEx(ts) < 0 {
 		exitcode = 120
 	}
