@@ -410,8 +410,15 @@ func PyFrozenDict_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyFrozenDic
 // PyAnyDict_Check reports whether op is a dict or a frozendict, or an
 // instance of a subclass of either.
 func PyAnyDict_Check(op Value) bool {
-	return PyDict_Check(op) || PyFrozenDict_Check(op)
+	return Py_TYPE(op).TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || frozenDictCheckCall(op)
 }
+
+// frozenDictCheckCall is PyFrozenDict_Check as a call, which with the test
+// of PyDict_Check written out keeps PyAnyDict_Check small enough to inline:
+// the check of a dict makes no call.
+//
+//go:noinline
+func frozenDictCheckCall(op Value) bool { return PyFrozenDict_Check(op) }
 
 // PyAnyDict_CheckExact reports whether op is exactly a dict or a frozendict.
 func PyAnyDict_CheckExact(op Value) bool {
