@@ -3942,7 +3942,9 @@ func scanner_release_export(ts *ThreadState, self *ScannerObject) {
 		self.state.buffer.Obj = NULL
 	}
 	if memoryview_export_withdraw(st) {
-		PyBuffer_Release(ts, &st.buffer)
+		if buf := st.releaseBuffer(); buf != nil {
+			PyBuffer_Release(ts, buf)
+		}
 	}
 }
 

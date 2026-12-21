@@ -2414,7 +2414,9 @@ func unpackiter_release_export(ts *ThreadState, self *unpackiterobject) {
 	}
 	self.buf.Obj = NULL
 	if memoryview_export_withdraw(st) {
-		PyBuffer_Release(ts, &st.buffer)
+		if buf := st.releaseBuffer(); buf != nil {
+			PyBuffer_Release(ts, buf)
+		}
 	}
 }
 

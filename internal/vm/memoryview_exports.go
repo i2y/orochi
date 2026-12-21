@@ -177,6 +177,20 @@ type memoryview_export_state struct {
 	exports *memoryview_exports
 	cleanup runtime.Cleanup
 
+	// exporter, exporterN and exportsOf are the holders' (the scanner's
+	// and the unpack iterator's) replacement for buffer.Obj and exports:
+	// the Go cleanup of a holder keeps its state reachable, so a state
+	// that referred to the exporter, or to the list in it, would keep the
+	// exporter alive for as long as the holder lives, and a holder and its
+	// exporter that refer to each other (a bytearray with the iterator of
+	// a re.finditer() over it as an attribute) would never be collected.
+	// They hold the exporter through a weak pointer; once the exporter is
+	// gone there is no export to give back. exportsOf is nil for a state
+	// that holds them directly.
+	exporter  weak.Pointer[Object]
+	exporterN uint64
+	exportsOf func(obj *Object) *memoryview_exports
+
 	prev   *memoryview_export_state
 	next   *memoryview_export_state
 	linked bool
@@ -194,6 +208,46 @@ func (st *memoryview_export_state) alive() bool {
 		return st.scanner.Value() != nil
 	}
 	return false
+}
+
+// exportsList returns the exporter's list of tracked states that st is in,
+// or nil when it is in none or its exporter is gone.
+func (st *memoryview_export_state) exportsList() *memoryview_exports {
+	if st.exportsOf == nil {
+		return st.exports
+	}
+	if obj := st.exporter.Value(); obj != nil {
+		return st.exportsOf(obj)
+	}
+	return nil
+}
+
+// releaseBuffer returns the buffer whose export st gives back, or nil when
+// the exporter is gone and with it the export. Only the first releaser
+// calls it.
+func (st *memoryview_export_state) releaseBuffer() *Py_buffer {
+	if st.exportsOf != nil {
+		obj := st.exporter.Value()
+		if obj == nil {
+			return nil
+		}
+		st.buffer.Obj = Value{O: obj, N: st.exporterN}
+	}
+	return &st.buffer
+}
+
+// holdExporterWeakly makes st, the state of a holder of the buffer of an
+// exporter that the tracker accepts, refer to the exporter and to its list
+// only through a weak pointer (see exportsOf), and returns its list.
+func (st *memoryview_export_state) holdExporterWeakly(e *memoryview_exporter) *memoryview_exports {
+	obj := st.buffer.Obj
+	l := e.exports(obj.O)
+	st.exporter = weak.Make(obj.O)
+	st.exporterN = obj.N
+	st.exportsOf = e.exports
+	st.exports = nil
+	st.buffer.Obj = NULL
+	return l
 }
 
 func (l *memoryview_exports) insertLocked(st *memoryview_export_state) {
@@ -277,14 +331,9 @@ func memoryview_track_unpackiter(it *unpackiterobject) {
 		kind:       memoryviewExportUnpackIter,
 		unpackiter: weak.Make(it),
 		buffer:     memoryview_copy_export(&it.buf),
-		exports:    memoryview_exports_for_object(it.buf.Obj),
 	}
 	it.exportState = st
-	if st.exports != nil {
-		st.exports.mu.Lock()
-		st.exports.insertLocked(st)
-		st.exports.mu.Unlock()
-	}
+	st.track(it.buf.Obj)
 	st.cleanup = runtime.AddCleanup(it, memoryview_unpackiter_cleanup, st)
 }
 
@@ -299,15 +348,25 @@ func memoryview_track_scanner(scanner *ScannerObject) {
 		kind:    memoryviewExportSREScanner,
 		scanner: weak.Make(scanner),
 		buffer:  memoryview_copy_export(buffer),
-		exports: memoryview_exports_for_object(buffer.Obj),
 	}
 	scanner.exportState = st
-	if st.exports != nil {
-		st.exports.mu.Lock()
-		st.exports.insertLocked(st)
-		st.exports.mu.Unlock()
-	}
+	st.track(buffer.Obj)
 	st.cleanup = runtime.AddCleanup(scanner, memoryview_scanner_cleanup, st)
+}
+
+// track links the state of a holder into the list of its exporter, when
+// the exporter is one the tracker accepts, and then refers to the exporter
+// only weakly. Another exporter keeps its reference, which its holder's
+// cleanup then keeps alive (see exportsOf).
+func (st *memoryview_export_state) track(exporter Value) {
+	e := memoryview_exporter_for(exporter)
+	if e == nil {
+		return
+	}
+	l := st.holdExporterWeakly(e)
+	l.mu.Lock()
+	l.insertLocked(st)
+	l.mu.Unlock()
 }
 
 // memoryview_copy_export copies a buffer for an export state. The shape
@@ -338,7 +397,7 @@ func memoryview_copy_export(buf *Py_buffer) Py_buffer {
 // at it. removeLocked is idempotent under the list lock.
 func memoryview_export_withdraw(st *memoryview_export_state) bool {
 	winner := !st.released.Swap(true)
-	if l := st.exports; l != nil {
+	if l := st.exportsList(); l != nil {
 		l.mu.Lock()
 		l.removeLocked(st)
 		l.mu.Unlock()
@@ -375,7 +434,9 @@ func memoryview_release_export_state(ts *ThreadState, st *memoryview_export_stat
 			}
 		}
 	}
-	PyBuffer_Release(ts, &st.buffer)
+	if buf := st.releaseBuffer(); buf != nil {
+		PyBuffer_Release(ts, buf)
+	}
 }
 
 func memoryview_view_cleanup(st *memoryview_export_state) {
@@ -487,7 +548,7 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 // memoryview_scan_state reports whether st is an unreleased export of the
 // exporter whose list is l.
 func memoryview_scan_state(st *memoryview_export_state, l *memoryview_exports) bool {
-	return st != nil && st.exports == l && !st.released.Load()
+	return st != nil && st.exportsList() == l && !st.released.Load()
 }
 
 // memoryview_scan_frame reports whether frame holds an export of the
