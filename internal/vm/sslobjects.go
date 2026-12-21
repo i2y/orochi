@@ -197,7 +197,7 @@ func sslSocketContextSet(ts *ThreadState, obj, value Value, closure any) int {
 	self.ctxValue = value
 	if self.engine != nil {
 		// SSL_set_SSL_CTX: secrets are logged through the new context.
-		self.engine.keylogContext.Store(sslContextCast(value))
+		self.engine.socketContext.Store(sslContextCast(value))
 	}
 	return 0
 }

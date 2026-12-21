@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"weak"
 )
 
@@ -482,7 +483,11 @@ type PySSLContext struct {
 	store         *sslX509Store
 	securityLevel int
 
-	sniCallback    Value
+	sniCallback Value
+	// sniSet is whether sniCallback is set: OpenSSL's servername callback
+	// is installed on the SSL_CTX, which a handshake reads without the
+	// interpreter lock.
+	sniSet         atomic.Bool
 	keylogFilename Value
 	msgCallback    Value
 	keylogFile     *os.File

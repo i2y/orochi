@@ -344,6 +344,7 @@ func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) in
 	// A deleted attribute (NULL) is not callable, and not None.
 	if value.IsNULL() || !PyCallable_Check(value) {
 		ctx.sniCallback = NULL
+		ctx.sniSet.Store(false)
 		if value.IsNULL() || !Is(value, Py_None) {
 			PyErr_SetString(ts, PyExc_TypeError, "not a callable object")
 			return -1
@@ -351,6 +352,7 @@ func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) in
 		return 0
 	}
 	ctx.sniCallback = value
+	ctx.sniSet.Store(true)
 	return 0
 }
 

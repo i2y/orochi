@@ -230,7 +230,7 @@ var sslKeylogMu sync.Mutex
 type sslKeyLogWriter struct{ e *sslEngine }
 
 func (w sslKeyLogWriter) Write(line []byte) (int, error) {
-	ctx := w.e.keylogContext.Load()
+	ctx := w.e.socketContext.Load()
 	if ctx == nil {
 		return len(line), nil
 	}
@@ -491,9 +491,10 @@ type sslEngine struct {
 
 	pythonObject weak.Pointer[Object]
 	contextValue Value
-	// keylogContext is the context of the SSL object, which its context
-	// attribute changes, for sslKeyLogWriter.
-	keylogContext atomic.Pointer[PySSLContext]
+	// socketContext is the context of the SSL object, which its context
+	// attribute changes (SSL_set_SSL_CTX): sslKeyLogWriter logs through it
+	// and the servername callback and certificate are those of it.
+	socketContext atomic.Pointer[PySSLContext]
 	serverSide    bool
 	hostname      string
 
@@ -1013,7 +1014,6 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 	store := ctx.store
 	verifyFlags := ctx.verifyFlags
 	secLevel := ctx.securityLevel
-	sni := ctx.sniCallback
 	ticketKey := ctx.sessionTicketKey
 	ctx.mu.Unlock()
 
@@ -1126,7 +1126,13 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 				clone.NextProtos = nil
 				return clone
 			}
-			if sni.IsNULL() {
+			// final_server_name runs the callback of the context the
+			// socket has now, which SSL_set_SSL_CTX may have changed
+			// since SSL_new, and the certificate is that context's: the
+			// Python thread decides (handleSNICallback) unless the
+			// socket still has its first context, which has no callback.
+			cur := e.socketContext.Load()
+			if cur == nil || cur == sslContextCast(ctxv) && !cur.sniSet.Load() {
 				return adjustALPN(cfg), nil
 			}
 			req := &sslSNICallbackRequest{
@@ -1234,7 +1240,7 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 		serverSide:   serverSide,
 		hostname:     hostname,
 	}
-	e.keylogContext.Store(ctx)
+	e.socketContext.Store(ctx)
 	transport := &sslMemoryTransport{inbio: inbio, outbio: outbio, engine: e, closed: make(chan struct{})}
 	e.transport = transport
 	cfg := sslBuildTLSConfig(ts, e, ctxv, serverSide, hostname)
@@ -1598,16 +1604,33 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sen
 
 func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackRequest) {
 	res := sslSNICallbackResponse{err: errSNICallback}
+	// _servername_callback takes the context of the socket (ssl->ctx), not
+	// the one that installed the callback in the SSL_CTX, and calls its
+	// callback if it has one.
+	//
+	// orochi: the C code needs this because the servername argument of the
+	// SSL_CTX is a borrowed pointer to the _SSLContext that installed the
+	// callback, which may be gone when OpenSSL reaches the callback through
+	// session_ctx, and resets the callback when the _SSLContext dies. Here
+	// a context is reached through Go references, so nothing dangles. The
+	// second call that OpenSSL makes for the ClientHello that follows a
+	// HelloRetryRequest has no counterpart: crypto/tls calls
+	// GetConfigForClient once for a connection.
+	pyobjPtr := e.pythonObject.Value()
 	ctxv := e.contextValue
+	if pyobjPtr != nil {
+		ctxv = sslSocketCast(objectValue(pyobjPtr)).ctxValue
+	}
 	ctx := sslContextCast(ctxv)
 	cb := ctx.sniCallback
 	if cb.IsNULL() {
-		res.config = nil
 		res.err = nil
+		if ctx != sslContextCast(e.contextValue) {
+			res.config = e.sniConfig(req, ctx)
+		}
 		req.response <- res
 		return
 	}
-	pyobjPtr := e.pythonObject.Value()
 	if pyobjPtr == nil {
 		req.response <- res
 		return
@@ -1641,7 +1664,7 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	if Is(result, Py_None) {
 		// The callback customarily assigns sslobj.context. Use the context now
 		// associated with the socket for the rest of the handshake.
-		res.config = e.sniConfig(req, obj.ctxValue)
+		res.config = e.sniConfig(req, sslContextCast(obj.ctxValue))
 		res.err = nil
 		req.response <- res
 		return
@@ -1656,15 +1679,14 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 }
 
 // sniConfig is the configuration for the rest of a server handshake whose
-// servername callback has run, ctxv being the context now set on the
+// servername callback has run, ctx being the context now set on the
 // socket. SSL_set_SSL_CTX replaces only the connection's CERT, so the
 // certificate and key and the security level, and its SSL_CTX, whose
 // store verifies the client's certificate and whose cipher list and ALPN
 // callback apply. What SSL_new copied from the original context stays:
 // the verify mode and parameters, the options and protocol versions, the
 // groups, and the session and ticket settings (s->session_ctx).
-func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctxv Value) *tls.Config {
-	ctx := sslContextCast(ctxv)
+func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctx *PySSLContext) *tls.Config {
 	ctx.mu.Lock()
 	certs := sslSigalgCerts(ctx.certificates, ctx.serverSigalgs, &e.localSigalg)
 	hasCert := ctx.hasCertificate
