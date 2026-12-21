@@ -44,7 +44,6 @@
 package vm
 
 import (
-	"bytes"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -817,8 +816,9 @@ type UnpicklerObject struct {
 	spare     *unpicklerSpare
 	numMarks  int /* Number of marks in the mark stack. */
 	marksSize int /* Current allocated size of the mark stack. */
-	// inputLineSize is the size of input_line, 0 for none (see
-	// setInputLineSize).
+	// inputLineSize is the size of the copy of the last line that C keeps in
+	// input_line, for __sizeof__, or 0. orochi: C takes its strlen, which is
+	// less when the line has a null character.
 	inputLineSize int
 	proto         int  /* Protocol of the pickle loaded. */
 	fixImports    bool /* Indicate whether Unpickler should fix
@@ -1451,7 +1451,7 @@ rescan:
 			lineStart := self.inputBuffer[self.nextReadIdx:]
 			numRead := i - self.nextReadIdx + 1
 			self.nextReadIdx = i + 1
-			self.setInputLineSize(lineStart[:numRead])
+			self.inputLineSize = numRead + 1
 			return lineStart[:numRead], numRead
 		}
 	}
@@ -1475,17 +1475,8 @@ rescan:
 		return nil, bad_readline(ts, st)
 	}
 	self.nextReadIdx = numRead
-	self.setInputLineSize(self.inputBuffer[:numRead])
+	self.inputLineSize = numRead + 1
 	return self.inputBuffer[:numRead], numRead
-}
-
-// setInputLineSize keeps the size of the copy that _Unpickler_CopyLine would
-// make of line, for Unpickler.__sizeof__, which takes its strlen.
-func (self *UnpicklerObject) setInputLineSize(line []byte) {
-	if i := bytes.IndexByte(line, 0); i >= 0 {
-		line = line[:i]
-	}
-	self.inputLineSize = len(line) + 1
 }
 
 /* Returns -1 (with an exception set) on failure, 0 on success. The memo array
@@ -4779,7 +4770,7 @@ func load_long(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		/* C writes a NUL over the 'L'; orochi: s is the input itself, which
 		   it must not change, so the NUL is the end of the slice. */
 		line = s[:length-2]
-		self.setInputLineSize(line)
+		self.inputLineSize = len(line) + 1
 	}
 	value, _ := PyLong_FromString(ts, string(cstringOf(line)), 10)
 	if value.IsNULL() {
