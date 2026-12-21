@@ -7,13 +7,6 @@ import (
 	"github.com/i2y/orochi/internal/symtable"
 )
 
-func (c *compiler) refType(name string) int64 {
-	if c.u.scopeType == COMPILE_SCOPE_CLASS && (name == "__classdict__" || name == "__conditional_annotations__") {
-		return symtable.CELL
-	}
-	return symtable.PySTGetScope(c.u.ste, name)
-}
-
 func (c *compiler) fastReg(name string) int32 {
 	i := c.u.metadata.varnames.add(name)
 	return int32(i)
@@ -29,9 +22,21 @@ func (c *compiler) cellOperand(name string) int32 {
 	return -1
 }
 
+// loadClassdictFreevar is the operand of codegen_load_classdict_freevar's
+// LOAD_DEREF: the free variable __classdict__, which ADDOP_N adds to the
+// free variables when the symbol table has no such name (a class body that
+// assigns __classdict__ makes the name of its scopes global).
+func (c *compiler) loadClassdictFreevar() int32 {
+	return c.addFreevar("__classdict__")
+}
+
 func (c *compiler) nameScope(name string) (optype int, arg int32) {
 	mangled := c.maybeMangle(name)
-	scope := c.refType(mangled)
+	// codegen_nameop: the scope of the name in the symbol table. The
+	// implicit cells of a class (__classdict__ and
+	// __conditional_annotations__) are not names of its code: the class
+	// body's own uses of those names are those of other names.
+	scope := symtable.PySTGetScope(c.u.ste, mangled)
 	switch scope {
 	case symtable.FREE:
 		// _PyCompile_ResolveNameop: the scope chooses the dict. A name can be
@@ -79,7 +84,7 @@ func (c *compiler) loadName(loc location, name string, dst int32) {
 		}
 	case 1: // global
 		if c.u.ste.SteCanSeeClassScope && symtable.PySTGetScope(c.u.ste, mangled) == symtable.GLOBAL_IMPLICIT {
-			cd := c.cellOperand("__classdict__")
+			cd := c.loadClassdictFreevar()
 			m := c.u.regs.alloc()
 			c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, m, cd, 0)
 			c.u.seq.emit(loc, bytecode.OpLoadFromDictOrGlobals, 0, dst, m, arg)
@@ -92,7 +97,7 @@ func (c *compiler) loadName(loc location, name string, dst int32) {
 			c.u.seq.emit(loc, bytecode.OpLoadLocals, 0, m, 0, 0)
 			c.u.seq.emit(loc, bytecode.OpLoadFromDictOrDeref, 0, dst, m, arg)
 		} else if c.u.ste.SteCanSeeClassScope {
-			cd := c.cellOperand("__classdict__")
+			cd := c.loadClassdictFreevar()
 			m := c.u.regs.alloc()
 			c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, m, cd, 0)
 			c.u.seq.emit(loc, bytecode.OpLoadFromDictOrDeref, 0, dst, m, arg)
