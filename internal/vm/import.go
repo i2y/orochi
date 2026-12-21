@@ -1213,7 +1213,8 @@ func create_builtin(ts *ThreadState, name, spec Value) Value {
 	}
 	if found == nil {
 		// not found
-		return Py_None
+		_PyErr_SetModuleNotFoundError(ts, name)
+		return NULL
 	}
 
 	p0 := found.initfunc

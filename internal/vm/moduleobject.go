@@ -1103,8 +1103,9 @@ func module_get_annotations(ts *ThreadState, self Value, closure any) Value {
 				return NULL
 			}
 			if !PyDict_Check(annotations) {
-				return PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
-					Py_TYPE(annotations).TpName)
+				return PyErr_Format(ts, PyExc_TypeError,
+					"__annotate__() must return a dict, not %T",
+					annotations)
 			}
 		} else {
 			annotations = PyDict_New()

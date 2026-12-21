@@ -2770,6 +2770,12 @@ resume:
 				}
 
 			case bytecode.OpSetAdd: // SET_ADD
+				// gh-154902: user code can rebind __conditional_annotations__
+				if !PySet_CheckExact(regs[in.A]) {
+					PyErr_Format(ts, PyExc_TypeError,
+						"'%T' object is not a set", regs[in.A])
+					goto fail
+				}
 				if PySet_Add(ts, regs[in.A], regs[in.B]) != 0 {
 					goto fail
 				}

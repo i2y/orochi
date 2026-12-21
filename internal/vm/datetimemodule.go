@@ -6384,8 +6384,8 @@ func datetime_datetime_astimezone_impl(ts *ThreadState, op, tzinfo Value) Value 
 		break
 	}
 	if !PyDelta_Check(offset) {
-		PyErr_Format(ts, PyExc_TypeError, "utcoffset() returned %.200s,"+
-			" expected timedelta or None", Py_TYPE(offset).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "utcoffset() returned %T,"+
+			" expected timedelta or None", offset)
 		return NULL
 	}
 	/* result = self - offset */

@@ -1943,8 +1943,8 @@ func set_format(ts *ThreadState, self *PyStructObject, format Value) int {
 	} else {
 		PyErr_Format(ts, PyExc_TypeError,
 			"Struct() argument 1 must be a str or bytes object, "+
-				"not %.200s",
-			_PyType_Name(Py_TYPE(format)))
+				"not %T",
+			format)
 		return -1
 	}
 	if prepare_s(ts, self, format) != 0 {

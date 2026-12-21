@@ -383,6 +383,14 @@ func PyObject_SetAttr(ts *ThreadState, v Value, name Value, value Value) int {
 // PyObject_SetAttrString is PyObject_SetAttr with a name given as a Go
 // string.
 func PyObject_SetAttrString(ts *ThreadState, v Value, name string, value Value) int {
+	if value.IsNULL() && PyErr_Occurred(ts) != nil {
+		exc := PyErr_GetRaisedException(ts)
+		PyErr_SetString(ts, PyExc_SystemError,
+			"PyObject_SetAttrString() must not be called with NULL value "+
+				"and an exception set")
+		_PyErr_ChainExceptions1(ts, exc)
+		return -1
+	}
 	return PyObject_SetAttr(ts, v, PyUnicode_InternFromString(ts, name).value(), value)
 }
 

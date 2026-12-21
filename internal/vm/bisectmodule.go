@@ -1,4 +1,4 @@
-// Translates Modules/_bisectmodule.c of CPython 3.14.6 with
+// Translates Modules/_bisectmodule.c of CPython 3.15.3 with
 // Modules/clinic/_bisectmodule.c.h: the built-in module _bisect, the C
 // implementation of the bisection functions of the bisect module.
 //
@@ -66,10 +66,6 @@ func internal_bisect_right(ts *ThreadState, list, item Value, lo, hi int, key Va
 	var tp *TypeObject
 	var compare richcmpfunc
 
-	if lo < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "lo must be non-negative")
-		return -1
-	}
 	if hi == -1 {
 		hi = PySequence_Size(ts, list)
 		if hi < 0 {
@@ -202,6 +198,11 @@ func _bisect_bisect_right(ts *ThreadState, module Value, args []Value, kwnames *
 				goto exit
 			}
 			lo = ival
+			if lo < 0 {
+				PyErr_SetString(ts, PyExc_ValueError,
+					"lo cannot be negative")
+				goto exit
+			}
 		}
 		noptargs--
 		if noptargs == 0 {
@@ -335,6 +336,11 @@ func _bisect_insort_right(ts *ThreadState, module Value, args []Value, kwnames *
 				goto exit
 			}
 			lo = ival
+			if lo < 0 {
+				PyErr_SetString(ts, PyExc_ValueError,
+					"lo cannot be negative")
+				goto exit
+			}
 		}
 		noptargs--
 		if noptargs == 0 {
@@ -421,10 +427,6 @@ func internal_bisect_left(ts *ThreadState, list, item Value, lo, hi int, key Val
 	var tp *TypeObject
 	var compare richcmpfunc
 
-	if lo < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "lo must be non-negative")
-		return -1
-	}
 	if hi == -1 {
 		hi = PySequence_Size(ts, list)
 		if hi < 0 {
@@ -557,6 +559,11 @@ func _bisect_bisect_left(ts *ThreadState, module Value, args []Value, kwnames *T
 				goto exit
 			}
 			lo = ival
+			if lo < 0 {
+				PyErr_SetString(ts, PyExc_ValueError,
+					"lo cannot be negative")
+				goto exit
+			}
 		}
 		noptargs--
 		if noptargs == 0 {
@@ -666,6 +673,11 @@ func _bisect_insort_left(ts *ThreadState, module Value, args []Value, kwnames *T
 				goto exit
 			}
 			lo = ival
+			if lo < 0 {
+				PyErr_SetString(ts, PyExc_ValueError,
+					"lo cannot be negative")
+				goto exit
+			}
 		}
 		noptargs--
 		if noptargs == 0 {

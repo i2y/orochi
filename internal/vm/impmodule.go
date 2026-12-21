@@ -83,6 +83,15 @@ nothing.
 
 func _imp_acquire_lock_impl(ts *ThreadState, module Value) Value {
 	interp := ts.interp
+	// Leave enough stack for importlib to release the lock.
+	// orochi: _Py_ReachedRecursionLimitWithMargin(tstate, 2); the count
+	// stands in for the C stack depth, as in PyErr_GivenExceptionMatches.
+	if ts.cRecursionRemaining <= 2 {
+		PyErr_SetString(ts, PyExc_RecursionError,
+			"maximum recursion depth exceeded while "+
+				"acquiring the import lock")
+		return NULL
+	}
 	_PyImport_AcquireLock(ts, interp)
 	return Py_None
 }
@@ -202,6 +211,11 @@ func _imp_create_builtin(ts *ThreadState, module, spec Value) Value {
 		PyErr_Format(ts, PyExc_TypeError,
 			"name must be string, not %.200s",
 			Py_TYPE(name).TpName)
+		return NULL
+	}
+
+	if PyUnicode_GET_LENGTH(asStr(name)) == 0 {
+		PyErr_Format(ts, PyExc_ValueError, "name must not be empty")
 		return NULL
 	}
 

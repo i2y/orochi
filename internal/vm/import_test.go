@@ -241,7 +241,7 @@ func TestImpFrozenCode(t *testing.T) {
 }
 
 // TestImpBuiltin compares is_builtin, create_builtin and exec_builtin with
-// CPython's.
+// CPython 3.15's.
 func TestImpBuiltin(t *testing.T) {
 	ts, imp := newImpTestState(t)
 	var cases []exprCase
@@ -293,7 +293,9 @@ func TestImpBuiltin(t *testing.T) {
 			return impCall(ts, imp, "_override_multi_interp_extensions_check", []Value{ustr("x")})
 		}},
 	)
-	compareWithCPython(t, ts, impSetup, cases)
+	// 3.15 raises ModuleNotFoundError for a name that is not a built-in
+	// module, where 3.14 gave None: compare with 3.15.
+	compareWithCPython315(t, ts, impSetup, cases)
 }
 
 // TestImpCoreModules checks that create_builtin does not make sys and

@@ -255,7 +255,11 @@ func (b *bltinT) seq(fns ...func() Value) Value {
 func (b *bltinT) newObject(name string, attrs ...any) Value {
 	b.t.Helper()
 	ts := b.ts
-	cls := mustOK(b.t, ts, PyObject_Vectorcall(ts, typeValue(&PyType_Type), []Value{bltinStr(name), b.tuple(), b.dict()}, nil))
+	// A class that Python code makes in __main__ has __module__ "__main__"
+	// (the harness has no globals for type() to take it from); %T of its
+	// instances needs it.
+	ns := b.dict("__module__", bltinStr("__main__"))
+	cls := mustOK(b.t, ts, PyObject_Vectorcall(ts, typeValue(&PyType_Type), []Value{bltinStr(name), b.tuple(), ns}, nil))
 	obj := mustOK(b.t, ts, PyObject_CallNoArgs(ts, cls))
 	for i := 0; i < len(attrs); i += 2 {
 		if PyObject_SetAttrString(ts, obj, attrs[i].(string), attrs[i+1].(Value)) < 0 {
@@ -1375,7 +1379,8 @@ func TestFileObject(t *testing.T) {
 		return MakeInt(int64(n))
 	}
 	sel := func(py string) string { return "select.select([" + py + "], [], [], 0)" }
-	b.diff("import select\nclass F:\n    def __init__(self, v):\n        self.v = v\n    def fileno(self):\n        return self.v\n", []bltinCase{
+	// 3.15 names the types in the messages of fileno() and readline().
+	b.diff315("import select\nclass F:\n    def __init__(self, v):\n        self.v = v\n    def fileno(self):\n        return self.v\n", []bltinCase{
 		{sel("-1"), func() Value { return fd(MakeInt(-1)) }},
 		{sel("'x'"), func() Value { return fd(bltinStr("x")) }},
 		{sel("F('x')"), func() Value { return fd(newF(bltinStr("x"))) }},
@@ -1406,7 +1411,7 @@ func TestFileObject(t *testing.T) {
 		{-1, "b'de'"},
 		{-1, "'fg'"},
 		{-1, "'xy'"},
-		{-1, "TypeError: object.readline() returned non-string"},
+		{-1, "TypeError: Lines.readline() must return a str, not int"},
 		{0, "''"}, // no EOFError without a negative size
 		{-1, "EOFError: EOF when reading a line"},
 	} {

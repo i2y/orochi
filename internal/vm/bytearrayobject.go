@@ -2271,11 +2271,6 @@ func bytearray_insert_impl(ts *ThreadState, self Value, index int, item int) Val
 	n := PyByteArray_GET_SIZE(self)
 	var buf []byte
 
-	if n == maxSsize {
-		PyErr_SetString(ts, PyExc_OverflowError,
-			"cannot add more objects to bytearray")
-		return NULL
-	}
 	if bytearray_resize_lock_held(ts, self, n+1) < 0 {
 		return NULL
 	}

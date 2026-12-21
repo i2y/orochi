@@ -38,8 +38,9 @@ func PyFile_GetLine(ts *ThreadState, f Value, n int) Value {
 		result = PyObject_CallMethodOneArg(ts, f, _Py_ID.readline.value(), PyLong_FromLong(int64(n)))
 	}
 	if !result.IsNULL() && !PyBytes_Check(result) && !PyUnicode_Check(result) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"%T.readline() must return a str, not %T", f, result)
 		result = NULL
-		PyErr_SetString(ts, PyExc_TypeError, "object.readline() returned non-string")
 	}
 
 	if n < 0 && !result.IsNULL() && PyBytes_Check(result) {
@@ -147,7 +148,8 @@ func PyObject_AsFileDescriptor(ts *ThreadState, o Value) int {
 		if PyLong_Check(fno) {
 			fd = PyLong_AsInt(ts, fno)
 		} else {
-			PyErr_SetString(ts, PyExc_TypeError, "fileno() returned a non-integer")
+			PyErr_Format(ts, PyExc_TypeError,
+				"%T.fileno() must return an int, not %T", o, fno)
 			return -1
 		}
 	} else {
