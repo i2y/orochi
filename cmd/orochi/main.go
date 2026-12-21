@@ -1,5 +1,5 @@
 // Command orochi runs Python programs as the python3 command does
-// (Programs/python.c of CPython 3.14.6).
+// (Programs/python.c of CPython 3.15.3).
 package main
 
 import (

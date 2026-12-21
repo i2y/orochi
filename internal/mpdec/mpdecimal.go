@@ -27,7 +27,7 @@
  */
 
 // Translates Modules/_decimal/libmpdec/mpdecimal.h, mpdecimal.c,
-// basearith.c and constants.c of CPython 3.14.6's vendored libmpdec 2.5.1:
+// basearith.c and constants.c of CPython 3.15.3's vendored libmpdec 2.5.1:
 // decimal arithmetic in the CONFIG_64 configuration (MPD_RADIX = 10**19).
 //
 // orochi: the coefficient is not a mutable vector of base-10**19 words.

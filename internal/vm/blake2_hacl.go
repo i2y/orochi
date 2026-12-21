@@ -1,5 +1,5 @@
 // Translates Modules/_hacl/Hacl_Hash_Blake2b.c and
-// Modules/_hacl/Hacl_Hash_Blake2s.c of CPython 3.14.6, HACL*'s portable
+// Modules/_hacl/Hacl_Hash_Blake2s.c of CPython 3.15.3, HACL*'s portable
 // BLAKE2b and BLAKE2s (C that KaRaMeL generates from verified F* code), with
 // the parts of the headers they use: Hacl_Hash_Blake2b.h,
 // Hacl_Hash_Blake2s.h, internal/Hacl_Hash_Blake2b.h,

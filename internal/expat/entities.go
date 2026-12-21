@@ -3,7 +3,7 @@
 // isCDataCommentOrPIStart, scanEntityText and
 // resolveEntityClosureExpandedSize. See COPYING.
 
-// The notice of Modules/expat/xcs.c, entities.h and hash_table.h:
+// The notice of Modules/expat/entities.h:
 //                             __  __            _
 //                          ___\ \/ /_ __   __ _| |_
 //                         / _ \\  /| '_ \ / _` | __|
@@ -11,7 +11,7 @@
 //                         \___/_/\_\ .__/ \__,_|\__|
 //                                  |_| XML parser
 //
-//    Copyright (c) 2022-2026 Sebastian Pipping <sebastian@pipping.org>
+//    Copyright (c) 2026 Sebastian Pipping <sebastian@pipping.org>
 //    Licensed under the MIT license: see COPYING.
 //    SPDX-License-Identifier: MIT
 
