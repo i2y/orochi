@@ -93,7 +93,7 @@ var posixKnownMissing = []string{
 	"fstatvfs", "getgrouplist", "getpgid", "getpgrp", "getpriority",
 	"getrandom", "getresgid", "getresuid", "getsid", "getxattr", "grantpt",
 	"initgroups", "killpg", "lchflags", "listxattr", "lockf", "login_tty",
-	"major", "makedev", "memfd_create", "minor", "mkfifo", "mknod", "nice",
+	"memfd_create", "nice",
 	"pathconf", "pathconf_names", "pidfd_open", "posix_fadvise",
 	"posix_fallocate", "posix_openpt", "posix_spawn", "posix_spawnp",
 	"preadv", "ptsname", "pwrite", "pwritev", "readv",
@@ -114,7 +114,7 @@ var posixKnownMissing = []string{
 // _have_functions that orochi's leaves out.
 var posixKnownMissingFunctions = []string{
 	"HAVE_EVENTFD", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
-	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE", "HAVE_MKFIFOAT", "HAVE_MKNODAT",
+	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE",
 	"HAVE_PTSNAME_R", "HAVE_TIMERFD_CREATE",
 }
 

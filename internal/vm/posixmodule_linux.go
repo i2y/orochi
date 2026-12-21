@@ -76,6 +76,33 @@ func st_birthtimespec(st *STRUCT_STAT) unix.Timespec { return unix.Timespec{} }
 // dev_t is <sys/types.h>'s dev_t.
 type dev_t = uint64
 
+// NODEV: linux has none (have_NODEV is false, NODEV is not used).
+const NODEV = dev_t(0)
+const have_NODEV = false
+
+// dev_major, dev_minor and dev_makedev are glibc's major, minor and
+// makedev (HAVE_DEVICE_MACROS).
+func dev_major(dev dev_t) uint32 {
+	return uint32(((dev >> 8) & 0xfff) | ((dev >> 32) &^ 0xfff))
+}
+func dev_minor(dev dev_t) uint32 {
+	return uint32((dev & 0xff) | ((dev >> 12) &^ 0xff))
+}
+func dev_makedev(major, minor dev_t) dev_t {
+	ma, mi := uint32(major), uint32(minor)
+	return dev_t(mi&0xff) | dev_t(ma&0xfff)<<8 | dev_t(mi&^0xff)<<12 | dev_t(ma&^0xfff)<<32
+}
+
+// posix_mkfifoat is the C library's mkfifoat: 0, or -1 with ts.errno set.
+func posix_mkfifoat(ts *ThreadState, dirfd int, path string, mode uint32) int {
+	return posix_result(ts, unix.Mkfifoat(dirfd, path, mode))
+}
+
+// posix_mknodat is the C library's mknodat: 0, or -1 with ts.errno set.
+func posix_mknodat(ts *ThreadState, dirfd int, path string, mode uint32, dev dev_t) int {
+	return posix_result(ts, unix.Mknodat(dirfd, path, mode, int(dev)))
+}
+
 // _PyLong_FromDev returns the int of the device number dev (linux has no
 // NODEV).
 func _PyLong_FromDev(dev dev_t) Value {
@@ -853,8 +880,8 @@ var all_ins_constants = []posix_int_constant{
 
 // have_functions are the HAVE_* names of linux that _have_functions
 // lists. orochi: CPython also lists HAVE_EVENTFD, HAVE_TIMERFD_CREATE,
-// HAVE_FPATHCONF, HAVE_FSTATVFS, HAVE_MEMFD_CREATE,
-// HAVE_MKFIFOAT, HAVE_MKNODAT and HAVE_PTSNAME_R, whose functions are left
+// HAVE_FPATHCONF, HAVE_FSTATVFS, HAVE_MEMFD_CREATE
+// and HAVE_PTSNAME_R, whose functions are left
 // out (see the header). HAVE_FUTIMES, HAVE_FUTIMESAT and HAVE_LUTIMES
 // stand for os.utime with a file descriptor, with dir_fd and with
 // follow_symlinks=False, which futimens and utimensat provide.
@@ -877,6 +904,8 @@ var have_functions = []have_function{
 	{"HAVE_LSTAT"},
 	{"HAVE_LUTIMES"},
 	{"HAVE_MKDIRAT"},
+	{"HAVE_MKFIFOAT"},
+	{"HAVE_MKNODAT"},
 	{"HAVE_OPENAT"},
 	{"HAVE_READLINKAT"},
 	{"HAVE_RENAMEAT"},

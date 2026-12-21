@@ -25,8 +25,7 @@
 //     the timerfd functions; login_tty, posix_openpt, grantpt,
 //     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
-//     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
-//     minor and makedev; readv, writev, pwrite, preadv
+//     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; readv, writev, pwrite, preadv
 //     and pwritev (the modules above do not use them); lockf,
 //     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
 //     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
@@ -7044,6 +7043,11 @@ var posix_methods = posix_methods_of(
 	OS_LISTDIR_METHODDEF,
 	OS_LSTAT_METHODDEF,
 	OS_MKDIR_METHODDEF,
+	OS_MKFIFO_METHODDEF,
+	OS_MKNOD_METHODDEF,
+	OS_MAJOR_METHODDEF,
+	OS_MINOR_METHODDEF,
+	OS_MAKEDEV_METHODDEF,
 	OS_READLINK_METHODDEF,
 	OS_RENAME_METHODDEF,
 	OS_REPLACE_METHODDEF,
