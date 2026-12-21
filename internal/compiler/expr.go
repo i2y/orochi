@@ -278,12 +278,6 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 	case *ast.Lambda:
 		return c.codegenLambda(x, dst)
 	case *ast.Await:
-		if !symtable.PySTIsFunctionLike(c.u.ste) {
-			return c.error(loc, "'await' outside function")
-		}
-		if !c.u.ste.SteCoroutine {
-			return c.error(loc, "'await' outside async function")
-		}
 		return c.codegenAwait(x, dst)
 	case *ast.Yield:
 		if !symtable.PySTIsFunctionLike(c.u.ste) {

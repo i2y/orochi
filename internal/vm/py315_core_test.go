@@ -84,3 +84,46 @@ for doc in 'x', '\xc4', 'x\0y', 'x\udcdcy', b'x', 42, None:
     show(lambda: A.__doc__)
 `)
 }
+
+// TestTopLevelAwait covers await in code compiled with
+// PyCF_ALLOW_TOP_LEVEL_AWAIT, and the errors of await and yield in every place
+// where they are not allowed.
+func TestTopLevelAwait(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast, types
+f = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+samples = [
+    'a = await sleep(0, result=1)', 'await x', 'a = [await sleep(0, x) async for x in arange(2)][1]',
+    'a = [await sleep(0, 1) for _ in [0]][0]', 'a = {await sleep(0, 1) for _ in [0]}.pop()',
+    'a = {0: await sleep(0, 1) for _ in [0]}[0]', 'a = (lambda x=[await sleep(0, 1) for _ in [0]]: x)()[0]',
+    'a = await sleep(0, 1) if await sleep(0, 1) else 0', 'x: int = await sleep(0, 3); a = x',
+    'assert not await sleep(0); a = 1', 'async for x in arange(3): a = x', 'def f(): await x',
+    'async def f(): return await x\na = f', 'class A: await x', 'class A:\n  a = [await x for y in z]',
+    'def f(): [await x for y in z]', 'lambda: await x', 'a = (await sleep(0, i) for i in (1, 2))',
+    'def f(a=await sleep(0, 5)): return a\na = f()', '@(await sleep(0, lambda f: 6))\ndef a(): pass',
+    'yield 1', 'yield from x', 'async def f(): yield from x', 'await x; yield 1',
+]
+async def sleep(delay, result=None): return result
+async def arange(n):
+    for i in range(n): yield i
+for flags in (0, f):
+    for mode in ('exec', 'single', 'eval'):
+        for s in samples:
+            for tree in (0, ast.PyCF_ONLY_AST):
+                try:
+                    c = compile(s, '?', mode, flags=flags | tree)
+                    if tree:
+                        c = compile(c, '?', mode, flags=flags)
+                except SyntaxError as e:
+                    print(flags, mode, s.encode(), e, e.offset, e.end_offset)
+                    continue
+                ns = {'sleep': sleep, 'arange': arange}
+                try:
+                    r = eval(c, ns)
+                    if isinstance(r, types.CoroutineType): r.send(None)
+                except StopIteration: pass
+                except NameError as e: print(e)
+                a = ns.get('a')
+                print(flags, mode, s.encode(), c.co_flags, a if isinstance(a, (int, list)) else type(a))
+`)
+}
