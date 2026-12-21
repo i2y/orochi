@@ -3267,8 +3267,19 @@ func object_richcompare(ts *ThreadState, self, other Value, op int) Value {
 // _Py_BaseObject_RichCompare is object_richcompare as the tp_richcompare of
 // a type whose comparison is object's: the slot is not the one of object, so
 // the comparison methods get their wrappers in the type's dict.
+// orochi: the types that have it take no subclasses, so the == that
+// object_richcompare inverts for != is this function's, and the two are
+// answered here without the calls.
 func _Py_BaseObject_RichCompare(ts *ThreadState, self, other Value, op int) Value {
-	return object_richcompare(ts, self, other, op)
+	if Is(self, other) {
+		switch op {
+		case Py_EQ:
+			return Py_True
+		case Py_NE:
+			return Py_False
+		}
+	}
+	return Py_NotImplemented
 }
 
 // object_get_class is object.__class__.
