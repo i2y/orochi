@@ -1430,3 +1430,54 @@ func TestBuiltinPrintNoArgs(t *testing.T) {
 		t.Errorf("print() wrote %q, want a newline", got)
 	}
 }
+
+// compile() with PyCF_ALLOW_TOP_LEVEL_AWAIT makes the code of a coroutine of a
+// module that awaits, as python -m asyncio runs what is typed.
+func TestCompileTopLevelAwaitSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast, asyncio, inspect, re, sys, types
+F = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+def show(v):
+    return re.sub(' at 0x[0-9a-f]+', '', repr(v))
+sys.displayhook = lambda v: print('shown', show(v))
+
+async def f(x=5):
+    await asyncio.sleep(0)
+    return x
+async def agen(n):
+    for i in range(n):
+        yield i
+class CM:
+    async def __aenter__(self): print('enter'); return self
+    async def __aexit__(self, *exc): print('exit', exc[0])
+
+def run(src, mode, flags=F, how='eval'):
+    ns = {'f': f, 'agen': agen, 'CM': CM}
+    try:
+        code = compile(src, '<top>', mode, flags)
+        r = eval(code, ns) if how == 'eval' else types.FunctionType(code, ns)()
+        print(mode, hex(code.co_flags), type(r).__name__, end=' ')
+        if inspect.iscoroutine(r):
+            r = asyncio.run(r)
+        print(show(r), {k: v for k, v in ns.items() if k in 'abxy'})
+    except BaseException as e:
+        print(mode, type(e).__name__, e, getattr(e, 'text', None))
+
+for src in ('await f()', 'f', '[await f(i) for i in range(2)]', '[i async for i in agen(3)]',
+            '{i: await f(i) async for i in agen(2)}', '(i async for i in agen(3))',
+            'await f(await f(2)) + 1', 'lambda: await f()', 'yield 1'):
+    for mode in ('eval', 'exec', 'single'):
+        run(src, mode)
+        run(src, mode, how='call')
+    run(src, 'eval', 0)
+for src in ('a = await f()', 'async for x in agen(3): y = x', 'async with CM() as c: b = 1; await f()',
+            'async with CM(): 1/0', 'assert not await f(0); a = 1', 'def g(): await f()',
+            'class C: await f()', 'if 0: await f()\na = 1', 'raise StopIteration(3)',
+            'await f(); raise StopIteration(3)', 'return await f()',
+            'import asyncio\nx = await asyncio.gather(f(1), f(2))', 'x: int = await f()',
+            'async def h(): yield 1\na = [i async for i in h()]', 'try:\n  await f()\nfinally:\n  a = 2'):
+    run(src, 'exec')
+    run(src, 'exec', how='call')
+    run(src, 'exec', 0)
+`)
+}
