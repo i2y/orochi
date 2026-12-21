@@ -313,3 +313,90 @@ run(r"'\N{BULLET}' '\N{none}'")
 run(r"'\N{BULLET}'")
 `)
 }
+
+// TestForLocations covers the locations of GET_ITER, FOR_ITER and GET_AITER,
+// the iterator expression, in tracebacks and in the line events of for
+// statements of several lines.
+func TestForLocations(t *testing.T) {
+	checkSameAsCPython(t, `
+import traceback
+class BrokenIter:
+    def __init__(self, init_raises=False, next_raises=False, iter_raises=False):
+        if init_raises: 1/0
+        self.next_raises=next_raises; self.iter_raises=iter_raises
+    def __next__(self):
+        if self.next_raises: 1/0
+    def __iter__(self):
+        if self.iter_raises: 1/0
+        return self
+def a():
+    for x in BrokenIter(init_raises=True):
+        pass
+def b():
+    for x in BrokenIter(next_raises=True):
+        pass
+def c():
+    for x in BrokenIter(iter_raises=True):
+        pass
+def d():
+    return [x for x in BrokenIter(next_raises=True)]
+def e():
+    return [x for x in BrokenIter(iter_raises=True)]
+def f():
+    return list(x for x in BrokenIter(next_raises=True))
+def g():
+    return {y for x in (1,)
+        for y in BrokenIter(next_raises=True)}
+def h():
+    for x in [1, 2]: pass
+    for x, y in BrokenIter(): pass
+def i():
+    return next(x for x in
+       BrokenIter(next_raises=True))
+def j():
+    a, *b = BrokenIter(next_raises=True)
+def k():
+    return [*BrokenIter(next_raises=True)]
+def l():
+    return any(x for x in
+         BrokenIter(next_raises=True) if x)
+for fn in a,b,c,d,e,f,g,h,i,j,k,l:
+    for n in range(2):
+        try: fn()
+        except Exception as e_:
+            t=traceback.extract_tb(e_.__traceback__)[1:]
+            print(fn.__name__,[(z.name,z.lineno-fn.__code__.co_firstlineno,z.end_lineno-z.lineno,z.colno,z.end_colno) for z in t])
+import sys
+def lines(src):
+    ev = []
+    code = compile(src, 'loop', 'exec')
+    def tr(frame, event, arg):
+        if frame.f_code.co_filename == 'loop':
+            ev.append((event, frame.f_lineno))
+            return tr
+    old = sys.gettrace()
+    sys.settrace(tr)
+    try:
+        exec(code, {})
+    except Exception as e:
+        ev.append(type(e).__name__)
+    finally:
+        sys.settrace(old)
+    print(src.encode(), ev)
+for src in ('for x in (1, 2): pass', 'for x in (1, 2):\n  pass', 'for x in (\n 1,\n 2):\n  pass\nelse:\n  y = 1',
+            'for (\n x) in (1, 2):\n  y = x', 'for x \\\n in \\\n (1, 2): y = x', 'for (x,\n  y) in (\n (1, 2),\n (3, 4)):\n  pass',
+            'for x in (1, 2):\n  if x: continue\n  break', 'for x in 5:\n  pass', 'for x in\\\n 5:\n  pass',
+            'r = {}\nfor r[0] \\\n in (1, 2):\n  pass', 'for x in ():\n  pass\nz = 1',
+            'def f():\n  for (\n    x) in (\n    1,):\n    y = x\n  return y\nf()'):
+    lines(src)
+async def an():
+    async for x in BrokenIter(): pass
+async def ao():
+    async for x in (
+        5): pass
+for fn in an, ao:
+    try: fn().send(None)
+    except TypeError as e_:
+        print(e_, [(z.name, z.lineno - fn.__code__.co_firstlineno, z.end_lineno-z.lineno, z.colno, z.end_colno) for z in traceback.extract_tb(e_.__traceback__)[1:]])
+`)
+}

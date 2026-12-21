@@ -598,7 +598,8 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	if ex := c.visitExpr(x.Iter, iter); ex != nil {
 		return ex
 	}
-	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
+	iterLoc := LOC(x.Iter)
+	c.u.seq.emit(iterLoc, bytecode.OpGetIter, 0, iter, iter, 0)
 	loop, end, elseStart := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 	if ex := c.pushFBlock(loc, fblockForLoop, loop, end, nil); ex != nil {
 		return ex
@@ -607,7 +608,10 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	c.u.seq.useLabel(loop)
 	val := c.u.regs.alloc()
 	// Exhaustion enters the else clause; break jumps directly to end.
-	c.u.seq.emitJump(loc, bytecode.OpForIter, elseStart, val, iter)
+	c.u.seq.emitJump(iterLoc, bytecode.OpForIter, elseStart, val, iter)
+	// A NOP for the line of the target of a for statement of several lines;
+	// it is removed later when it is redundant.
+	c.u.seq.emit(LOC(x.Target), bytecode.OpNop, 0, 0, 0, 0)
 	if ex := c.codegenStoreTarget(x.Target, val); ex != nil {
 		return ex
 	}

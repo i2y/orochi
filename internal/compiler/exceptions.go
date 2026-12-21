@@ -583,7 +583,7 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 	if ex := c.visitExpr(x.Iter, iter); ex != nil {
 		return ex
 	}
-	c.u.seq.emit(loc, bytecode.OpGetAIter, 0, iter, iter, 0)
+	c.u.seq.emit(LOC(x.Iter), bytecode.OpGetAIter, 0, iter, iter, 0)
 	start, end, except := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 	anextStart, anextEnd := c.u.seq.newLabel(), c.u.seq.newLabel()
 	exc := c.u.regs.alloc()
