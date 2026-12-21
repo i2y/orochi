@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: expression code generation.
+// Translated from CPython 3.15.3 Python/codegen.c: expression code generation.
 //
 // orochi: CPython's visitors leave one value on the stack. Here every visitor
 // is given the destination register for that value. Evaluation order is the
@@ -556,6 +556,61 @@ func inferType(e ast.ExprTy) string {
 	return ""
 }
 
+// checkCaller is check_caller: a call of a literal or of a display warns
+// that the object is not callable.
+func (c *compiler) checkCaller(e ast.ExprTy) *pyerr.Exception {
+	switch e.(type) {
+	case *ast.Constant, *ast.Tuple, *ast.List, *ast.ListComp, *ast.Dict, *ast.DictComp,
+		*ast.Set, *ast.SetComp, *ast.GeneratorExp, *ast.JoinedStr, *ast.TemplateStr,
+		*ast.FormattedValue, *ast.Interpolation:
+		return c.warnAt(LOC(e), "'%.200s' object is not callable; perhaps you missed a comma?", inferType(e))
+	}
+	return nil
+}
+
+// checkSubscripter is check_subscripter: a subscript of an object that has
+// no __getitem__ warns.
+func (c *compiler) checkSubscripter(e ast.ExprTy) *pyerr.Exception {
+	switch x := e.(type) {
+	case *ast.Constant:
+		// PyLong_Check and PyFloat_Check include bool, PyAnySet_Check a
+		// frozenset.
+		switch x.Value.(type) {
+		case ast.NoneType, ast.EllipsisType, bool, *big.Int, float64, complex128, ast.ConstFrozenSet:
+		default:
+			return nil
+		}
+	case *ast.Set, *ast.SetComp, *ast.GeneratorExp, *ast.TemplateStr, *ast.Interpolation, *ast.Lambda:
+	default:
+		return nil
+	}
+	return c.warnAt(LOC(e), "'%.200s' object is not subscriptable; perhaps you missed a comma?", inferType(e))
+}
+
+// checkIndex is check_index: the subscript of a str, a bytes, a tuple, a list
+// or an f-string with an index that is not an int or a slice warns.
+func (c *compiler) checkIndex(e, s ast.ExprTy) *pyerr.Exception {
+	indexType := inferType(s)
+	// PyType_FastSubclass(index_type, Py_TPFLAGS_LONG_SUBCLASS): int and
+	// bool. A slice has no type of infer_type.
+	if indexType == "" || indexType == "int" || indexType == "bool" {
+		return nil
+	}
+	switch x := e.(type) {
+	case *ast.Constant:
+		switch x.Value.(type) {
+		case ast.Str, ast.Bytes, ast.ConstTuple:
+		default:
+			return nil
+		}
+	case *ast.Tuple, *ast.List, *ast.ListComp, *ast.JoinedStr, *ast.FormattedValue:
+	default:
+		return nil
+	}
+	return c.warnAt(LOC(e), "%.200s indices must be integers or slices, not %.200s; perhaps you missed a comma?",
+		inferType(e), indexType)
+}
+
 // codegenCheckCompare is codegen_check_compare: it checks the operands of
 // identity checks ("is" and "is not") and warns if any operand is a constant
 // except named singletons.
@@ -806,6 +861,14 @@ func (c *compiler) codegenSliceTwoParts(s *ast.Slice) (int32, *pyerr.Exception) 
 
 func (c *compiler) visitSubscript(x *ast.Subscript, dst int32) *pyerr.Exception {
 	loc := LOC(x)
+	if x.Ctx == ast.Load {
+		if ex := c.checkSubscripter(x.Value); ex != nil {
+			return ex
+		}
+		if ex := c.checkIndex(x.Value, x.Slice); ex != nil {
+			return ex
+		}
+	}
 	obj := c.u.regs.alloc()
 	if ex := c.visitExpr(x.Value, obj); ex != nil {
 		return ex

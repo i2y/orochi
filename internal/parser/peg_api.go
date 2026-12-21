@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/peg_api.c and the compiler-flag
+// Translated from CPython 3.15.3 Parser/peg_api.c and the compiler-flag
 // definitions of Include/cpython/compile.h.
 
 package parser

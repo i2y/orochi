@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/pegen_errors.c.
+// Translated from CPython 3.15.3 Parser/pegen_errors.c.
 
 package parser
 

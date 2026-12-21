@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/string_parser.c and string_parser.h.
+// Translated from CPython 3.15.3 Parser/string_parser.c and string_parser.h.
 
 package parser
 

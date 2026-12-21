@@ -1,4 +1,4 @@
-// Translates Python/ast_preprocess.c of CPython 3.14.6: the preprocessing of
+// Translates Python/ast_preprocess.c of CPython 3.15.3: the preprocessing of
 // the tree before the symbol table is built. It removes docstrings at
 // optimization level 2, folds __debug__ and the numbers of patterns into
 // constants, turns simple %-formats of str into f-strings and warns about

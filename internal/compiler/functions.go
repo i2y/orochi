@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: function and class scopes.
+// Translated from CPython 3.15.3 Python/codegen.c: function and class scopes.
 
 package compiler
 
@@ -45,7 +45,10 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 	}
 	addStop := c.u.ste.SteCoroutine || c.u.ste.SteGenerator
 	if addStop {
-		c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockStopIteration, block: noLabel, loc: noLocation})
+		if ex := c.pushFBlock(noLocation, fblockStopIteration, noLabel, noLabel, nil); ex != nil {
+			c.exitScope()
+			return nil, ex
+		}
 	}
 	if ex := c.codegenStmtSeq(body[firstInstr:]); ex != nil {
 		c.exitScope()

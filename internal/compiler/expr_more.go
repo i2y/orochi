@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: calls, formatted strings,
+// Translated from CPython 3.15.3 Python/codegen.c: calls, formatted strings,
 // await and yield-from lowering.
 
 package compiler
@@ -7,6 +7,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 func hasStarred(xs []ast.ExprTy) bool {
@@ -49,12 +50,17 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	if ex := c.validateKeywords(x.Keywords); ex != nil {
 		return ex
 	}
+	if ex := c.checkCaller(x.Func); ex != nil {
+		return ex
+	}
 	if hasStarred(x.Args) || hasKwUnpack(x.Keywords) {
 		return c.codegenCallEx(x, dst)
 	}
 	nargs, nkw := len(x.Args), len(x.Keywords)
 	total := nargs + nkw
 	runLen := total + 2
+	end := c.u.seq.newLabel()
+	optimized := false
 	if nkw != 0 {
 		runLen++
 	}
@@ -86,6 +92,10 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
 			return ex
 		}
+		var ex *pyerr.Exception
+		if optimized, ex = c.maybeOptimizeFunctionCall(x, base, dst, end); ex != nil {
+			return ex
+		}
 		c.u.seq.emit(LOC(x.Func), bytecode.OpLoadNull, 0, base+1, 0, 0)
 	}
 	for i, a := range x.Args {
@@ -108,7 +118,114 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 		c.u.seq.emit(methLoc, bytecode.OpLoadConst, 0, base+2+int32(total), int32(idx), 0)
 		c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, int32(total))
 	}
+	if optimized {
+		c.u.seq.useLabel(end)
+	}
 	return nil
+}
+
+// maybeOptimizeFunctionCall translates maybe_optimize_function_call: a call
+// of all, any, tuple, list or set with one generator expression of the
+// function's own scope is made inline, when the name is the builtin: the
+// generator is iterated here, without the call of the builtin. fn is the
+// register of the function that the call loads; the result goes to dst, and
+// the normal call follows after the label end, to which the inlined code
+// jumps. It reports whether it emitted the inlined code.
+func (c *compiler) maybeOptimizeFunctionCall(e *ast.Call, fn, dst int32, end label) (bool, *pyerr.Exception) {
+	name, ok := e.Func.(*ast.Name)
+	if !ok || len(e.Args) != 1 || len(e.Keywords) != 0 {
+		return false, nil
+	}
+	genexp, ok := e.Args[0].(*ast.GeneratorExp)
+	if !ok {
+		return false, nil
+	}
+	entry := symtable.PySymtableLookup(c.st, genexp)
+	if entry == nil {
+		return false, c.systemError("missing symtable entry for <genexpr>")
+	}
+	if entry.SteCoroutine {
+		return false, nil
+	}
+	loc := LOC(name)
+	constOparg := int32(-1)
+	decideOp := bytecode.OpJumpIfFalse
+	switch string(name.Id) {
+	case "all":
+		constOparg = bytecode.CommonConstantBuiltinAll
+	case "any":
+		constOparg = bytecode.CommonConstantBuiltinAny
+		decideOp = bytecode.OpJumpIfTrue
+	case "tuple":
+		constOparg = bytecode.CommonConstantBuiltinTuple
+	case "list":
+		constOparg = bytecode.CommonConstantBuiltinList
+	case "set":
+		constOparg = bytecode.CommonConstantBuiltinSet
+	}
+	if constOparg == -1 {
+		return false, nil
+	}
+	skip := c.u.seq.newLabel()
+	// COPY 1, LOAD_COMMON_CONSTANT, IS_OP, POP_JUMP_IF_FALSE skip_optimization
+	builtin := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, builtin, constOparg, 0)
+	same := c.u.regs.alloc()
+	c.u.seq.emit(loc, bytecode.OpIs, 0, same, fn, builtin)
+	c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, skip, same, 0)
+
+	building := constOparg == bytecode.CommonConstantBuiltinTuple ||
+		constOparg == bytecode.CommonConstantBuiltinList ||
+		constOparg == bytecode.CommonConstantBuiltinSet
+	container := int32(-1)
+	if building {
+		container = c.u.regs.alloc()
+		if constOparg == bytecode.CommonConstantBuiltinSet {
+			c.u.seq.emit(loc, bytecode.OpBuildSet, 0, container, container, 0)
+		} else {
+			c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
+		}
+	}
+	gen := c.u.regs.alloc()
+	if ex := c.visitExpr(genexp, gen); ex != nil {
+		return false, ex
+	}
+	loop, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel()
+	item := c.u.regs.alloc()
+	c.u.seq.useLabel(loop)
+	c.u.seq.emitJump(loc, bytecode.OpForIter, cleanup, item, gen)
+	switch {
+	case constOparg == bytecode.CommonConstantBuiltinSet:
+		c.u.seq.emit(loc, bytecode.OpSetAdd, 0, container, item, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
+	case building:
+		c.u.seq.emit(loc, bytecode.OpListAppend, 0, container, item, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
+	default:
+		// orochi: C continues the loop with a conditional jump backward
+		// (TO_BOOL, POP_JUMP_IF_TRUE or POP_JUMP_IF_FALSE to the loop);
+		// here the element that decides the result jumps forward, and the
+		// others jump back unconditionally.
+		decided := c.u.seq.newLabel()
+		c.u.seq.emitJump(loc, decideOp, decided, item, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
+		c.u.seq.useLabel(decided)
+		// POP_ITER; the result of an element that decides it
+		c.emitLoadConst(loc, dst, constOparg == bytecode.CommonConstantBuiltinAny)
+		c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
+	}
+	c.u.seq.useLabel(cleanup)
+	switch {
+	case constOparg == bytecode.CommonConstantBuiltinTuple:
+		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, dst, container, INTRINSIC_LIST_TO_TUPLE)
+	case building:
+		c.u.seq.emit(loc, bytecode.OpMove, 0, dst, container, 0)
+	default:
+		c.emitLoadConst(loc, dst, constOparg == bytecode.CommonConstantBuiltinAll)
+	}
+	c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
+	c.u.seq.useLabel(skip)
+	return true, nil
 }
 
 func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {

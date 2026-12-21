@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: import statements and the
+// Translated from CPython 3.15.3 Python/codegen.c: import statements and the
 // simple statement part of annotation handling. PEP 649 deferred annotation
 // functions are incomplete; see .cache/report.md when produced.
 

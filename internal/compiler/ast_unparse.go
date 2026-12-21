@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/ast_unparse.c: the limited unparser
+// Translated from CPython 3.15.3 Python/ast_unparse.c: the limited unparser
 // that turns an annotation back into a string at compile time, for
 // `from __future__ import annotations` (codegen_visit_annexpr).
 //
@@ -530,12 +530,17 @@ func append_ast_setcomp(writer *strings.Builder, e *ast.SetComp) *pyerr.Exceptio
 
 func append_ast_dictcomp(writer *strings.Builder, e *ast.DictComp) *pyerr.Exception {
 	append_char(writer, '{')
+	if e.Value == nil {
+		append_charp(writer, "**")
+	}
 	if ex := append_ast_expr(writer, e.Key, PR_TEST); ex != nil {
 		return ex
 	}
-	append_charp(writer, ": ")
-	if ex := append_ast_expr(writer, e.Value, PR_TEST); ex != nil {
-		return ex
+	if e.Value != nil {
+		append_charp(writer, ": ")
+		if ex := append_ast_expr(writer, e.Value, PR_TEST); ex != nil {
+			return ex
+		}
 	}
 	if ex := append_ast_comprehensions(writer, e.Generators); ex != nil {
 		return ex

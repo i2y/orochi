@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: PEP 634 structural
+// Translated from CPython 3.15.3 Python/codegen.c: PEP 634 structural
 // pattern matching (codegen_pattern_* and codegen_match).
 //
 // orochi: C's pattern code works on the value stack; here the subject of

@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: name resolution and access.
+// Translated from CPython 3.15.3 Python/codegen.c: name resolution and access.
 
 package compiler
 

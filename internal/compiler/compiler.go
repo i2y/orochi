@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/compile.c: the compiler state, scope
+// Translated from CPython 3.15.3 Python/compile.c: the compiler state, scope
 // metadata, constants, names, qualnames and final code-object assembly.
 //
 // orochi: reference counting, arenas and CPython's bytes-level assembly are
@@ -10,6 +10,7 @@ package compiler
 import (
 	"fmt"
 	"math/big"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -102,6 +103,7 @@ func (d *indexedStrings) get(s string) (int, bool) { i, ok := d.index[s]; return
 type constTable struct {
 	index map[string]int
 	order []bytecode.Const
+	codes []int // the indexes in order of the code constants
 }
 
 func newConstTable() *constTable { return &constTable{index: make(map[string]int)} }
@@ -110,9 +112,29 @@ func (t *constTable) add(c bytecode.Const) int {
 	if i, ok := t.index[key]; ok {
 		return i
 	}
+	if c.Kind == bytecode.ConstCode && c.Code != nil {
+		// CPython's constant cache merges equal code objects
+		// (code_richcompare, through _PyCode_ConstantKey): the code of a
+		// finally block that is compiled again for each of its exits, or of
+		// a generator expression that an optimized call compiles twice, is
+		// one constant.
+		//
+		// orochi: the key of a code constant is its address, so the merged
+		// object gets no key: the table does not keep it, and once it is
+		// collected another code object can be allocated at its address.
+		for _, i := range t.codes {
+			o := t.order[i].Code
+			if o.Name == c.Code.Name && o.FirstLineNo == c.Code.FirstLineNo && reflect.DeepEqual(o, c.Code) {
+				return i
+			}
+		}
+	}
 	i := len(t.order)
 	t.index[key] = i
 	t.order = append(t.order, c)
+	if c.Kind == bytecode.ConstCode && c.Code != nil {
+		t.codes = append(t.codes, i)
+	}
 	return i
 }
 
@@ -169,6 +191,9 @@ type codeUnitMetadata struct {
 	firstlineno    int
 }
 
+// CO_MAXBLOCKS is the deepest static nesting of blocks within a function.
+const CO_MAXBLOCKS = 21
+
 type fblocktype int
 
 const (
@@ -184,6 +209,7 @@ const (
 	fblockExceptionHandler
 	fblockExceptionGroupHandler
 	fblockAsyncComprehensionGenerator
+	fblockInlinedComprehension
 	fblockStopIteration
 )
 

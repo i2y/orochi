@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: PEP 695/696 type
+// Translated from CPython 3.15.3 Python/codegen.c: PEP 695/696 type
 // parameters, their lazy bounds and defaults, generic classes/functions and
 // type aliases.
 

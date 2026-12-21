@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: PEP 649/749 annotation
+// Translated from CPython 3.15.3 Python/codegen.c: PEP 649/749 annotation
 // scopes, deferred module and class annotations, and function annotations.
 //
 // orochi: CPython's visitors leave values on the stack. Here the value that

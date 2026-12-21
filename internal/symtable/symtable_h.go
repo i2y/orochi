@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Include/internal/pycore_symtable.h: the
+// Translated from CPython 3.15.3 Include/internal/pycore_symtable.h: the
 // symbol-table types, block and scope constants, flags and macros.
 
 package symtable

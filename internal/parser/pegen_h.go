@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/pegen.h: the parser's types, and its
+// Translated from CPython 3.15.3 Parser/pegen.h: the parser's types, and its
 // macros and inline functions as functions.
 
 package parser

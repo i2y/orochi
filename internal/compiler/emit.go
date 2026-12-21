@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c, Python/compile.c,
+// Translated from CPython 3.15.3 Python/codegen.c, Python/compile.c,
 // Python/flowgraph.c and Python/assemble.c: instruction construction.
 //
 // orochi: CPython first emits a stack-machine instruction sequence and only

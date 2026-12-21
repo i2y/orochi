@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/action_helpers.c.
+// Translated from CPython 3.15.3 Parser/action_helpers.c.
 
 package parser
 

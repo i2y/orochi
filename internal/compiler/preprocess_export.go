@@ -1,4 +1,4 @@
-// Translates _PyCompile_AstPreprocess of Python/compile.c of CPython 3.14.6,
+// Translates _PyCompile_AstPreprocess of Python/compile.c of CPython 3.15.3,
 // which the VM runs for compile() with PyCF_ONLY_AST and for the trees that
 // compile() is given (internal/vm's _PyCompile_AstPreprocess, python_ast.go).
 

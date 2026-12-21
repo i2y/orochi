@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/symtable.c: building the symbol
+// Translated from CPython 3.15.3 Python/symtable.c: building the symbol
 // tables, scope analysis, entry lookup and private-name mangling.
 
 package symtable

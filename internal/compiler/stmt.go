@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: statement code generation.
+// Translated from CPython 3.15.3 Python/codegen.c: statement code generation.
 
 package compiler
 
@@ -570,7 +570,9 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 
 func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 	loop, end, orelse := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockWhileLoop, block: loop, exit: end, loc: LOC(x)})
+	if ex := c.pushFBlock(LOC(x), fblockWhileLoop, loop, end, nil); ex != nil {
+		return ex
+	}
 	c.u.seq.useLabel(loop)
 	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
 		return ex
@@ -598,7 +600,10 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	}
 	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
 	loop, end, elseStart := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
-	c.u.fblocks = append(c.u.fblocks, fblockinfo{typ: fblockForLoop, block: loop, exit: end, loc: loc, iterReg: iter})
+	if ex := c.pushFBlock(loc, fblockForLoop, loop, end, nil); ex != nil {
+		return ex
+	}
+	c.currentFBlock().iterReg = iter
 	c.u.seq.useLabel(loop)
 	val := c.u.regs.alloc()
 	// Exhaustion enters the else clause; break jumps directly to end.
@@ -704,6 +709,21 @@ func (c *compiler) codegenRaise(x *ast.Raise) *pyerr.Exception {
 }
 
 func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
+	/* Always emit a warning if the test is a non-zero length tuple */
+	nonEmptyTuple := false
+	switch t := x.Test.(type) {
+	case *ast.Tuple:
+		nonEmptyTuple = len(t.Elts) > 0
+	case *ast.Constant:
+		if tc, ok := t.Value.(ast.ConstTuple); ok {
+			nonEmptyTuple = len(tc) > 0
+		}
+	}
+	if nonEmptyTuple {
+		if ex := c.warnAt(LOC(x), "assertion is always true, perhaps remove parentheses?"); ex != nil {
+			return ex
+		}
+	}
 	if c.optimize != 0 {
 		return nil
 	}
@@ -727,7 +747,7 @@ func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
 	} else {
 		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 0)
 	}
-	c.u.seq.emit(loc, bytecode.OpRaise, 0, base, -1, 0)
+	c.u.seq.emit(LOC(x.Test), bytecode.OpRaise, 0, base, -1, 0)
 	c.u.seq.useLabel(end)
 	return nil
 }
