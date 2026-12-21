@@ -1,4 +1,4 @@
-// Translates the parts of CPython 3.14.6 that marshal uses to read and
+// Translates the parts of CPython 3.15.3 that marshal uses to read and
 // write code objects (Python/marshal.c's TYPE_CODE, with _PyCode_Validate
 // of Objects/codeobject.c, whose _PyCode_New is codeobject.go's), with
 // orochi's encoding of its bytecode and the validation of what it reads.
@@ -33,7 +33,7 @@
 // The format has no version number of its own. The pyc files that hold it
 // start with PYC_MAGIC_NUMBER (import.go), which is orochi's and changes
 // whenever this format or the meaning of the instructions does, as
-// CPython's magic number changes with its bytecode; marshal.version (5)
+// CPython's magic number changes with its bytecode; marshal.version (6)
 // says nothing about code objects in CPython either.
 //
 // Reading validates a code object completely before it makes one

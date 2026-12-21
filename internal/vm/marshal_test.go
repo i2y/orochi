@@ -423,9 +423,8 @@ for _ in range(7):
     except Exception as e:
         print(type(e).__name__ + ':', e)
 print(len(f.written), g.pos == len(g.data))
-# A bytes object read is a new one, but for the empty one, as
-# PyBytes_FromStringAndSize(NULL, n) makes it; a str of one Latin-1
-# character is the singleton.
+# Bytes objects of zero or one byte are the singletons of
+# PyBytes_FromStringAndSize; a str of one Latin-1 character is a singleton.
 data = [bytes.fromhex(h) for h in ('7301000000ff', '7302000000abcd', '7300000000',
                                    '7a0161', 'da0162', '7502000000c3a9', '7a00')]
 print([marshal.loads(d) is marshal.loads(d) for d in data])
