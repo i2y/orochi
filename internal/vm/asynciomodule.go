@@ -2776,7 +2776,7 @@ var taskTypeGetset = []PyGetSetDef{
 
 var futureTypeSpec = asyncio_type_spec{
 	name:      "_asyncio.Future",
-	basicsize: int(unsafe.Sizeof(FutureObj{})),
+	basicsize: 112, // sizeof(FutureObj)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
 		Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_DICT |
 		Py_TPFLAGS_MANAGED_WEAKREF,
@@ -2797,7 +2797,7 @@ var futureTypeSpec = asyncio_type_spec{
 
 var taskTypeSpec = asyncio_type_spec{
 	name:      "_asyncio.Task",
-	basicsize: int(unsafe.Sizeof(TaskObj{})),
+	basicsize: 168, // sizeof(TaskObj)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
 		Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_DICT |
 		Py_TPFLAGS_MANAGED_WEAKREF,
@@ -2818,7 +2818,7 @@ var taskTypeSpec = asyncio_type_spec{
 
 var futureIterTypeSpec = asyncio_type_spec{
 	name:      "_asyncio.FutureIter",
-	basicsize: int(unsafe.Sizeof(futureiterobject{})),
+	basicsize: 24, // sizeof(futureiterobject)
 	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 	slots: func(t *TypeObject) {
 		t.TpGetattro = PyObject_GenericGetAttr
@@ -2832,7 +2832,7 @@ var futureIterTypeSpec = asyncio_type_spec{
 
 var taskStepMethWrapperTypeSpec = asyncio_type_spec{
 	name:      "_asyncio.TaskStepMethWrapper",
-	basicsize: int(unsafe.Sizeof(TaskStepMethWrapper{})),
+	basicsize: 32, // sizeof(TaskStepMethWrapper)
 	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 	slots: func(t *TypeObject) {
 		t.TpGetset = taskStepMethWrapperGetset

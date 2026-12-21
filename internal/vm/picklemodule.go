@@ -44,6 +44,7 @@
 package vm
 
 import (
+	"bytes"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -813,11 +814,14 @@ type UnpicklerObject struct {
 	   objects. */
 	// spare is the unpicklerSpare whose memory the unpickler of load or
 	// loads took.
-	spare      *unpicklerSpare
-	numMarks   int  /* Number of marks in the mark stack. */
-	marksSize  int  /* Current allocated size of the mark stack. */
-	proto      int  /* Protocol of the pickle loaded. */
-	fixImports bool /* Indicate whether Unpickler should fix
+	spare     *unpicklerSpare
+	numMarks  int /* Number of marks in the mark stack. */
+	marksSize int /* Current allocated size of the mark stack. */
+	// inputLineSize is the size of input_line, 0 for none (see
+	// setInputLineSize).
+	inputLineSize int
+	proto         int  /* Protocol of the pickle loaded. */
+	fixImports    bool /* Indicate whether Unpickler should fix
 	   the name of globals pickled by Python 2.x. */
 	running bool /* True when a method of Unpickler is executing. */
 }
@@ -1447,6 +1451,7 @@ rescan:
 			lineStart := self.inputBuffer[self.nextReadIdx:]
 			numRead := i - self.nextReadIdx + 1
 			self.nextReadIdx = i + 1
+			self.setInputLineSize(lineStart[:numRead])
 			return lineStart[:numRead], numRead
 		}
 	}
@@ -1470,7 +1475,17 @@ rescan:
 		return nil, bad_readline(ts, st)
 	}
 	self.nextReadIdx = numRead
+	self.setInputLineSize(self.inputBuffer[:numRead])
 	return self.inputBuffer[:numRead], numRead
+}
+
+// setInputLineSize keeps the size of the copy that _Unpickler_CopyLine would
+// make of line, for Unpickler.__sizeof__, which takes its strlen.
+func (self *UnpicklerObject) setInputLineSize(line []byte) {
+	if i := bytes.IndexByte(line, 0); i >= 0 {
+		line = line[:i]
+	}
+	self.inputLineSize = len(line) + 1
 }
 
 /* Returns -1 (with an exception set) on failure, 0 on success. The memo array
@@ -4764,6 +4779,7 @@ func load_long(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		/* C writes a NUL over the 'L'; orochi: s is the input itself, which
 		   it must not change, so the NUL is the end of the slice. */
 		line = s[:length-2]
+		self.setInputLineSize(line)
 	}
 	value, _ := PyLong_FromString(ts, string(cstringOf(line)), 10)
 	if value.IsNULL() {
@@ -6633,14 +6649,15 @@ Returns size in memory, in bytes.
 
 // _pickle_Pickler___sizeof___impl is Pickler.__sizeof__().
 func _pickle_Pickler___sizeof___impl(ts *ThreadState, self *PicklerObject) int64 {
-	res := int64(unsafe.Sizeof(PicklerObject{}))
+	res := int64(self.ObType.TpBasicsize) // _PyObject_SIZE(Py_TYPE(self))
 	if self.memo != nil {
-		res += int64(unsafe.Sizeof(PyMemoTable{}))
-		res += int64(self.memo.mtAllocated) * int64(unsafe.Sizeof(PyMemoEntry{}))
+		res += 32                                // sizeof(PyMemoTable)
+		res += int64(self.memo.mtAllocated) * 16 // sizeof(PyMemoEntry)
 	}
 	if self.outputBuffer != nil {
-		// orochi: the output buffer is a []byte, not a bytes object.
-		res += int64(cap(self.outputBuffer))
+		// orochi: the output buffer is a []byte, not a bytes object, whose
+		// size sys.getsizeof gives as 33 bytes and its length.
+		res += 33 + int64(self.maxOutputLen)
 	}
 	return res
 }
@@ -7363,15 +7380,15 @@ Returns size in memory, in bytes.
 
 // _pickle_Unpickler___sizeof___impl is Unpickler.__sizeof__().
 func _pickle_Unpickler___sizeof___impl(ts *ThreadState, self *UnpicklerObject) int64 {
-	res := int64(unsafe.Sizeof(UnpicklerObject{}))
+	res := int64(self.ObType.TpBasicsize) // _PyObject_SIZE(Py_TYPE(self))
 	if self.memo != nil {
-		res += int64(self.memoSize) * int64(unsafe.Sizeof(NULL))
+		res += int64(self.memoSize) * 8 // sizeof(PyObject *)
 	}
 	if self.marks != nil {
-		res += int64(len(self.marks)) * int64(unsafe.Sizeof(int(0)))
+		res += int64(len(self.marks)) * 8 // sizeof(Py_ssize_t)
 	}
-	// orochi: there is no input_line buffer; count its NUL terminator.
-	res += 1
+	// orochi: there is no input_line buffer; its size is kept.
+	res += int64(self.inputLineSize)
 	res += int64(len(self.encoding) + 1)
 	res += int64(len(self.errors) + 1)
 	return res
@@ -8153,7 +8170,7 @@ func init() {
 	// pickler_type_slots and pickler_type_spec.
 	PyPickler_Type = TypeObject{
 		TpName:      "_pickle.Pickler",
-		TpBasicsize: int(unsafe.Sizeof(PicklerObject{})),
+		TpBasicsize: 152, // sizeof(PicklerObject)
 		// Py_tp_dealloc, Py_tp_clear, Py_tp_traverse, Py_tp_alloc and
 		// Py_tp_free: see the header.
 		TpGetattro: Pickler_getattr,
@@ -8172,7 +8189,7 @@ func init() {
 	// unpickler_type_slots and unpickler_type_spec.
 	PyUnpickler_Type = TypeObject{
 		TpName:      "_pickle.Unpickler",
-		TpBasicsize: int(unsafe.Sizeof(UnpicklerObject{})),
+		TpBasicsize: 304, // sizeof(UnpicklerObject)
 		TpGetattro:  Unpickler_getattr,
 		TpSetattro:  Unpickler_setattr,
 		TpMethods:   Unpickler_methods,

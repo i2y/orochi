@@ -21,8 +21,6 @@
 package vm
 
 import (
-	"unsafe"
-
 	"github.com/i2y/orochi/internal/symtable"
 )
 
@@ -287,7 +285,7 @@ func PyInit__symtable(ts *ThreadState) Value {
 func init() {
 	PySTEntry_Type = TypeObject{
 		TpName:      "symtable entry",
-		TpBasicsize: int(unsafe.Sizeof(stEntry{})),
+		TpBasicsize: 152, // sizeof(PySTEntryObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpRepr:      ste_repr,
 		TpFlags:     Py_TPFLAGS_DEFAULT,

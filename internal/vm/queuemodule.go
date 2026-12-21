@@ -604,13 +604,14 @@ func init() {
 	// the __weaklistoffset__ member is the weakreflist of the layout.
 	SimpleQueueType = TypeObject{
 		TpName:      "_queue.SimpleQueue",
-		TpBasicsize: int(unsafe.Sizeof(simplequeueobject{})),
+		TpBasicsize: 72, // sizeof(simplequeueobject)
 		TpDoc:       simplequeue_new__doc__,
 		TpMethods:   simplequeue_methods,
 		TpNew:       simplequeue_new,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
-			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_WEAKREF,
-		layout: layoutOfWeak(0, func(o *simplequeueobject) **weakrefList { return &o.weakreflist }),
+			Py_TPFLAGS_IMMUTABLETYPE,
+		TpWeaklistoffset: 64, // offsetof(simplequeueobject, weakreflist)
+		layout:           layoutOfWeak(0, func(o *simplequeueobject) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&SimpleQueueType)
 

@@ -7094,7 +7094,7 @@ func init() {
 
 	isocal_type = TypeObject{
 		TpName:      "datetime.IsoCalendarDate",
-		TpBasicsize: 48, // sizeof(PyDateTime_IsoCalendarDate)
+		TpBasicsize: 40, // sizeof(PyDateTime_IsoCalendarDate)
 		TpRepr:      iso_calendar_date_repr,
 		TpDoc:       iso_calendar_date__doc__,
 		TpMethods:   iso_calendar_date_methods,

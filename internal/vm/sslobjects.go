@@ -265,7 +265,7 @@ func sslSocketSessionGet(ts *ThreadState, obj Value, closure any) Value {
 func sslInitObjectTypes() {
 	PySSLCertificateType = TypeObject{
 		TpName:        "_ssl.Certificate",
-		TpBasicsize:   24,
+		TpBasicsize:   32, // sizeof(PySSLCertificate)
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
 		TpRepr:        certificateRepr,
 		TpHash:        certificateHash,
@@ -279,7 +279,7 @@ func sslInitObjectTypes() {
 	}
 	PySSLSessionType = TypeObject{
 		TpName:        "_ssl.SSLSession",
-		TpBasicsize:   56,
+		TpBasicsize:   32, // sizeof(PySSLSession)
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpHash:        PyObject_HashNotImplemented,
@@ -295,7 +295,7 @@ func sslInitObjectTypes() {
 	}
 	PySSLSocketType = TypeObject{
 		TpName:      "_ssl._SSLSocket",
-		TpBasicsize: 112,
+		TpBasicsize: 72, // sizeof(PySSLSocket)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{

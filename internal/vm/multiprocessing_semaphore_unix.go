@@ -447,7 +447,7 @@ var multiprocessingSemlock_members = []PyMemberDef{
 // multiprocessingSemLockType is _PyMp_SemLockType_spec.
 var multiprocessingSemLockType = TypeObject{
 	TpName:      "_multiprocessing.SemLock",
-	TpBasicsize: int(unsafe.Sizeof(SemLockObject{})),
+	TpBasicsize: 56, // sizeof(SemLockObject)
 	TpGetattro:  PyObject_GenericGetAttr,
 	TpSetattro:  PyObject_GenericSetAttr,
 	TpMethods:   multiprocessingSemlock_methods,

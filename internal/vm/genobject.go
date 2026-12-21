@@ -1240,7 +1240,7 @@ func init() {
 	}
 	_PyAsyncGenAThrow_Type = TypeObject{
 		TpName:         "async_generator_athrow",
-		TpBasicsize:    40,
+		TpBasicsize:    56, // sizeof(PyAsyncGenAThrow)
 		PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter},
 		TpGetattro:     PyObject_GenericGetAttr,
 		TpFlags:        Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,

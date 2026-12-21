@@ -1127,7 +1127,7 @@ func _PyStaticMethod_GetFunc(self Value) Value { return cast[staticmethod](self.
 func init() {
 	PyFunction_Type = TypeObject{
 		TpName:      "function",
-		TpBasicsize: 160,
+		TpBasicsize: 152, // sizeof(PyFunctionObject)
 		TpRepr:      func_repr,
 		TpCall:      func_vectorcall,
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -1170,7 +1170,7 @@ func init() {
 				Doc: "Get the declared type parameters for a function."},
 		},
 		TpDescrGet:   func_descr_get,
-		TpDictoffset: 80,
+		TpDictoffset: 88,
 		TpNew:        func_new,
 		layout:       layoutOfWeak(unsafeOffsetofFuncDict, func(o *PyFunctionObject) **weakrefList { return &o.funcWeakreflist }),
 	}

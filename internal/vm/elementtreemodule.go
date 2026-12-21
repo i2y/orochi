@@ -4080,7 +4080,7 @@ func init() {
 		/* Using the module's name since the pure-Python implementation does not
 		   have such a type. */
 		TpName:      "_elementtree._element_iterator",
-		TpBasicsize: 56, // sizeof(ElementIterObject)
+		TpBasicsize: 64, // sizeof(ElementIterObject)
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  elementiter_next,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
@@ -4132,7 +4132,7 @@ func init() {
 	// xmlparser_spec and xmlparser_slots.
 	XMLParserType = TypeObject{
 		TpName:      "xml.etree.ElementTree.XMLParser",
-		TpBasicsize: 152, // sizeof(XMLParserObject)
+		TpBasicsize: 136, // sizeof(XMLParserObject)
 		TpMethods:   xmlparser_methods,
 		TpMembers:   xmlparser_members,
 		TpGetset:    xmlparser_getsetlist,

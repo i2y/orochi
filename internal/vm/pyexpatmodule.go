@@ -2236,7 +2236,7 @@ const pyexpat_module_documentation = "Python wrapper for Expat parser."
 // header).
 var xmlparseType = TypeObject{
 	TpName:      "pyexpat.xmlparser",
-	TpBasicsize: 144, // sizeof(xmlparseobject)
+	TpBasicsize: 88, // sizeof(xmlparseobject)
 	TpDoc:       "XML parser",
 	TpFlags: Py_TPFLAGS_DEFAULT |
 		Py_TPFLAGS_HAVE_GC |

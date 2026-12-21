@@ -1214,7 +1214,7 @@ func PyModule_AddType(ts *ThreadState, module Value, t *TypeObject) int {
 func init() {
 	PyModule_Type = TypeObject{
 		TpName:      "module",
-		TpBasicsize: 56,
+		TpBasicsize: 104, // sizeof(PyModuleObject)
 		TpRepr:      module_repr,
 		TpGetattro:  _Py_module_getattro,
 		TpSetattro:  PyObject_GenericSetAttr,
@@ -1222,7 +1222,7 @@ func init() {
 		TpDoc: "module(name, doc=None)\n--\n\n" +
 			"Create a module object.\n\n" +
 			"The name must be a string; the optional doc argument can have any type.",
-		TpWeaklistoffset: 40,
+		TpWeaklistoffset: 32,
 		TpMethods: []PyMethodDef{
 			{MlName: "__dir__", MlMeth: methNoargs(module_dir), MlFlags: METH_NOARGS,
 				MlDoc: "__dir__() -> list\nspecialized dir() implementation"},

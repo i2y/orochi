@@ -873,7 +873,7 @@ func init() {
 
 	PySSLContextType = TypeObject{
 		TpName:      "_ssl._SSLContext",
-		TpBasicsize: 72,
+		TpBasicsize: 120, // sizeof(PySSLContext)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 		TpNew:       sslContextNew,
 		TpGetattro:  PyObject_GenericGetAttr,

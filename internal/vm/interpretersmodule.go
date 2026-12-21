@@ -1682,7 +1682,7 @@ func init() {
 	// XIBufferViewType_spec. orochi: the type is static (see the header).
 	XIBufferViewType = TypeObject{
 		TpName:      _interpreters_MODULE_NAME_STR + ".CrossInterpreterBufferView",
-		TpBasicsize: int(unsafe.Sizeof(xibufferview{})),
+		TpBasicsize: 32, // sizeof(xibufferview)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
 		// We don't bother with Py_bf_releasebuffer since we don't need it.

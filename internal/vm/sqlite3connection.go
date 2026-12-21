@@ -957,7 +957,7 @@ func init() {
 	sqliteConnectionType = TypeObject{
 		TpName:      "sqlite3.Connection",
 		specSlots:   true,
-		TpBasicsize: 224,
+		TpBasicsize: 208, // sizeof(pysqlite_Connection)
 		TpDoc:       "SQLite database connection object.",
 		TpMethods:   sqliteConnectionMethods,
 		TpMembers:   sqliteConnectionMembers,
