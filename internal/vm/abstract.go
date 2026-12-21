@@ -225,9 +225,13 @@ func PyObject_DelItemString(ts *ThreadState, o Value, key string) int {
 
 // hasSequenceMethods reports whether t has any slot of the sequence suite:
 // whether C's tp_as_sequence is set. orochi: every type here has the
-// suite; a type has it in C when any of its slots is filled (a static type
-// that lacks one gets its base's, which this also answers).
+// suite; a static type has it in C when any of its slots is filled (one that
+// lacks it gets its base's, which this also answers), and a heap type
+// always (type_new_alloc, type_from_slots_or_spec).
 func hasSequenceMethods(t *TypeObject) bool {
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		return true
+	}
 	s := &t.PySequenceMethods
 	return s.SqLength != nil || s.SqConcat != nil || s.SqRepeat != nil || s.SqItem != nil ||
 		s.SqAssItem != nil || s.SqContains != nil || s.SqInplaceConcat != nil || s.SqInplaceRepeat != nil
