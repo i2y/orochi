@@ -93,10 +93,10 @@ func TestVenvInstallsPip(t *testing.T) {
 		}
 		return string(out)
 	}
-	if got := runPython("-m", "pip", "--version"); !strings.HasPrefix(got, "pip 26.1.2 from ") {
-		t.Errorf("python -m pip --version printed %q, want pip 26.1.2", got)
+	if got := runPython("-m", "pip", "--version"); !strings.HasPrefix(got, "pip 26.3 from ") {
+		t.Errorf("python -m pip --version printed %q, want pip 26.3", got)
 	}
-	if got := runPython("-m", "pip", "list", "--format=freeze"); !strings.Contains(got, "pip==26.1.2\n") {
-		t.Errorf("python -m pip list printed %q, want pip==26.1.2", got)
+	if got := runPython("-m", "pip", "list", "--format=freeze"); !strings.Contains(got, "pip==26.3\n") {
+		t.Errorf("python -m pip list printed %q, want pip==26.3", got)
 	}
 }

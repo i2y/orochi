@@ -200,6 +200,10 @@ func TestMultiprocessingSpawnDifferential(t *testing.T) {
 		"    os.environ['PYTHONHOME'] = " + strconvQuote(home) + "\n" +
 		"    multiprocessing.spawn.set_executable(" + strconvQuote(bin) + ")\n"
 	program := writeProgram("mpdiff_orochi.py", prelude)
+	// The program runs in this process, and its os.environ is this
+	// process's environment: without this, the interpreters of the later
+	// tests would get the PYTHONHOME of a removed directory.
+	t.Setenv("PYTHONHOME", "")
 	gotOut, gotErr, gotStatus := runProgramOrochi(program)
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d; stderr:\n%s", gotStatus, wantStatus, gotErr)
