@@ -121,6 +121,8 @@ def short(text):
     """The first line of an error, without what differs from test to test."""
     lines = [x for x in text.strip().splitlines() if x.strip()]
     line = lines[0] if lines else ''
+    if 'SchemaError' in line:
+        line = 'SchemaError: ' + re.sub(r'^\W*(\w+\.)*SchemaError: ', '', lines[-1])  # the innermost one
     return re.sub(r'0x[0-9a-f]+', '0x..', line)[:160]
 
 

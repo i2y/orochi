@@ -37,7 +37,7 @@ runpy.run_path(program, run_name='__main__')
 
 
 def run(command, zone, folder, home):
-    env = {'PATH': '/usr/bin:/bin', 'HOME': home, 'TZ': zone, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1'}
+    env = {'PATH': '/usr/bin:/bin', 'HOME': home, 'TZ': zone, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1', 'PYTHONPATH': str(TESTDATA / 'site')}  # typing_extensions; -I ignores it
     p = subprocess.run(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     if p.returncode != 0:
         # Without the error text, a program that ends early would look like a difference only.
