@@ -4,6 +4,7 @@
 package pydantic
 
 import (
+	"bytes"
 	"math"
 	"strconv"
 	"strings"
@@ -231,7 +232,37 @@ func rustFloatText(f float64) string {
 	case math.IsInf(f, -1):
 		return "-inf"
 	}
-	return strconv.FormatFloat(f, 'f', -1, 64)
+	text := strconv.FormatFloat(f, 'f', -1, 64)
+	if !halfWayUp(f) {
+		return text
+	}
+	// The last digit that is not 0 is even, so this never carries.
+	b := []byte(text)
+	b[strings.LastIndexAny(text, "123456789")]++
+	return string(b)
+}
+
+// halfWayUp reports whether f is just half way between its shortest digits in
+// strconv and the next ones, such as 786611940535865.25, of which both ...5.2
+// and ...5.3 give f back. strconv then takes the even digit, and Rust the one
+// that is further from zero.
+func halfWayUp(f float64) bool {
+	var buf [32]byte
+	short := strconv.AppendFloat(buf[:0], f, 'e', -1, 64)
+	digits := bytes.IndexByte(short, 'e')
+	if digits < 16 {
+		return false // With so few digits no other text of that size gives f.
+	}
+	// One digit more is fast and rules out most floats.
+	var more [32]byte
+	next := strconv.AppendFloat(more[:0], f, 'e', digits-bytes.IndexByte(short, '.'), 64)
+	if next[digits] != '5' {
+		return false
+	}
+	var long [1100]byte
+	exact := strconv.AppendFloat(long[:0], f, 'e', 800, 64)
+	exact = exact[:bytes.IndexByte(exact, 'e')]
+	return bytes.HasPrefix(exact, short[:digits]) && exact[digits] == '5' && len(bytes.TrimRight(exact[digits+1:], "0")) == 0
 }
 
 /* ----- Decimal and Fraction */

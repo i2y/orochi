@@ -286,6 +286,96 @@ json '100000000000000000000.5'
   float: 'float 1e+20' =
   str: 'string_type () 1e+20' =
   str of numbers: "str '100000000000000000000'" 'string_type () 1e+20'
+json '786611940535865.25'
+  bool: 'bool_type () 786611940535865.2' =
+  int: 'int_from_float () 786611940535865.2' 'int_type () 786611940535865.2'
+  float: 'float 786611940535865.2' =
+  str: 'string_type () 786611940535865.2' =
+  str of numbers: "str '786611940535865.3'" 'string_type () 786611940535865.2'
+json '-786611940535865.25'
+  bool: 'bool_type () -786611940535865.2' =
+  int: 'int_from_float () -786611940535865.2' 'int_type () -786611940535865.2'
+  float: 'float -786611940535865.2' =
+  str: 'string_type () -786611940535865.2' =
+  str of numbers: "str '-786611940535865.3'" 'string_type () -786611940535865.2'
+json '3821040342435.65625'
+  bool: 'bool_type () 3821040342435.6562' =
+  int: 'int_from_float () 3821040342435.6562' 'int_type () 3821040342435.6562'
+  float: 'float 3821040342435.6562' =
+  str: 'string_type () 3821040342435.6562' =
+  str of numbers: "str '3821040342435.6563'" 'string_type () 3821040342435.6562'
+json '91974838567405.125'
+  bool: 'bool_type () 91974838567405.12' =
+  int: 'int_from_float () 91974838567405.12' 'int_type () 91974838567405.12'
+  float: 'float 91974838567405.12' =
+  str: 'string_type () 91974838567405.12' =
+  str of numbers: "str '91974838567405.13'" 'string_type () 91974838567405.12'
+json '249309588090764.625'
+  bool: 'bool_type () 249309588090764.62' =
+  int: 'int_from_float () 249309588090764.62' 'int_type () 249309588090764.62'
+  float: 'float 249309588090764.62' =
+  str: 'string_type () 249309588090764.62' =
+  str of numbers: "str '249309588090764.63'" 'string_type () 249309588090764.62'
+json '786611940535865.75'
+  bool: 'bool_type () 786611940535865.8' =
+  int: 'int_from_float () 786611940535865.8' 'int_type () 786611940535865.8'
+  float: 'float 786611940535865.8' =
+  str: 'string_type () 786611940535865.8' =
+  str of numbers: "str '786611940535865.8'" 'string_type () 786611940535865.8'
+json '1125899906842624.125'
+  bool: 'bool_parsing () 1125899906842624.0' 'bool_type () 1125899906842624.0'
+  int: 'int 1125899906842624' 'int_type () 1125899906842624.0'
+  float: 'float 1125899906842624.0' =
+  str: 'string_type () 1125899906842624.0' =
+  str of numbers: "str '1125899906842624'" 'string_type () 1125899906842624.0'
+json '2251799813685248.25'
+  bool: 'bool_parsing () 2251799813685248.0' 'bool_type () 2251799813685248.0'
+  int: 'int 2251799813685248' 'int_type () 2251799813685248.0'
+  float: 'float 2251799813685248.0' =
+  str: 'string_type () 2251799813685248.0' =
+  str of numbers: "str '2251799813685248'" 'string_type () 2251799813685248.0'
+json '4503599627370497.5'
+  bool: 'bool_parsing () 4503599627370498.0' 'bool_type () 4503599627370498.0'
+  int: 'int 4503599627370498' 'int_type () 4503599627370498.0'
+  float: 'float 4503599627370498.0' =
+  str: 'string_type () 4503599627370498.0' =
+  str of numbers: "str '4503599627370498'" 'string_type () 4503599627370498.0'
+json '9007199254740993.0'
+  bool: 'bool_parsing () 9007199254740992.0' 'bool_type () 9007199254740992.0'
+  int: 'int 9007199254740992' 'int_type () 9007199254740992.0'
+  float: 'float 9007199254740992.0' =
+  str: 'string_type () 9007199254740992.0' =
+  str of numbers: "str '9007199254740992'" 'string_type () 9007199254740992.0'
+json '5e-324'
+  bool: 'bool_type () 5e-324' =
+  int: 'int_from_float () 5e-324' 'int_type () 5e-324'
+  float: 'float 5e-324' =
+  str: 'string_type () 5e-324' =
+  str of numbers: "str '0.0000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000005'" (334) 'string_type () 5e-324'
+json '9007199254740992.0'
+  bool: 'bool_parsing () 9007199254740992.0' 'bool_type () 9007199254740992.0'
+  int: 'int 9007199254740992' 'int_type () 9007199254740992.0'
+  float: 'float 9007199254740992.0' =
+  str: 'string_type () 9007199254740992.0' =
+  str of numbers: "str '9007199254740992'" 'string_type () 9007199254740992.0'
+json '36028797018963972.0'
+  bool: 'bool_parsing () 3.602879701896397e+16' 'bool_type () 3.602879701896397e+16'
+  int: 'int 36028797018963968' 'int_type () 3.602879701896397e+16'
+  float: 'float 3.602879701896397e+16' =
+  str: 'string_type () 3.602879701896397e+16' =
+  str of numbers: "str '36028797018963970'" 'string_type () 3.602879701896397e+16'
+json '1152921504606847000.0'
+  bool: 'bool_parsing () 1.152921504606847e+18' 'bool_type () 1.152921504606847e+18'
+  int: 'int 1152921504606846976' 'int_type () 1.152921504606847e+18'
+  float: 'float 1.152921504606847e+18' =
+  str: 'string_type () 1.152921504606847e+18' =
+  str of numbers: "str '1152921504606847000'" 'string_type () 1.152921504606847e+18'
+json '2.0000000000000005e-300'
+  bool: 'bool_type () 2.0000000000000004e-300' =
+  int: 'int_from_float () 2.0000000000000004e-300' 'int_type () 2.0000000000000004e-300'
+  float: 'float 2.0000000000000004e-300' =
+  str: 'string_type () 2.0000000000000004e-300' =
+  str of numbers: "str '0.0000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000020000000000000004'" (326) 'string_type () 2.0000000000000004e-300'
 json '""'
   bool: "bool_parsing () ''" "bool_type () ''"
   int: "int_parsing () ''" "int_type () ''"
