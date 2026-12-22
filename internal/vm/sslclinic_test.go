@@ -608,6 +608,7 @@ sk.close()
 `
 
 func TestSSLSurfaceSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslIntrospectPrelude+sslIntrospectSurface)
 }
 

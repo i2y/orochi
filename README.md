@@ -829,9 +829,9 @@ targets, and `make` lists them. For example:
 On an Apple M4 Max, `internal/vm` takes about eight minutes, the root package
 about three, and the other packages about a minute or less each. GitHub Actions
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same tests
-for every push to `main` and every pull request: on Ubuntu 24.04 (x86-64)
-against setup-python's CPython 3.15.3, and on macOS 26 (arm64) against the one
-`tools/build-cpython.sh` builds. It also checks the formatting with `gofmt`,
+for every push to `main` and every pull request, on Ubuntu 24.04 (x86-64) and
+on macOS 26 (arm64), against a CPython that `tools/build-cpython.sh` builds
+there. It also checks the formatting with `gofmt`,
 runs `go vet` for Linux, macOS and Windows, and builds the command for
 linux/arm64, darwin/amd64 and windows/amd64. `tools/fetch-pyperformance.sh` and
 `tools/fetch-pyperformance-deps.sh` fetch what the pyperformance harness

@@ -60,6 +60,7 @@ print(show(c.write, b'abc'), show(s.read), a.pending, a.eof)
 }
 
 func TestSSLGetGroupsVersionsSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslMemoryBIOPrelude+`
 V = ssl.TLSVersion
 for lo in (None, V.MINIMUM_SUPPORTED, V.TLSv1, V.TLSv1_2, V.TLSv1_3, V.MAXIMUM_SUPPORTED):
@@ -72,6 +73,7 @@ for lo in (None, V.MINIMUM_SUPPORTED, V.TLSv1, V.TLSv1_2, V.TLSv1_3, V.MAXIMUM_S
 }
 
 func TestSSLFixedVersionContextSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslMemoryBIOPrelude+`
 S2 = ssl.SSLContext(ssl.PROTOCOL_TLSv1_2); S2.load_cert_chain(base + 'keycert3.pem')
 print(S2.minimum_version, S2.maximum_version, len(S2.get_groups()))

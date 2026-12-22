@@ -1,11 +1,24 @@
 package vm
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
+)
+
+// needsHmacBlake2 skips a test of HMAC with BLAKE2 where CPython has none: on
+// x86-64 its _hmac asks for the vectorized variants, which its build leaves out
+// of Hacl_Streaming_HMAC.c, and raises ValueError.
+func needsHmacBlake2(t *testing.T) {
+	t.Helper()
+	cpytest.Needs(t, "import _hmac; _hmac.new(b'k', digestmod='blake2s'); _hmac.new(b'k', digestmod='blake2b')", "HMAC with BLAKE2")
+}
 
 // TestHmacModule compares the module _hmac (hmacmodule.go) with CPython's:
 // every digest over keys and messages around the block sizes, the streaming
 // interface, its copies, and the errors of the arguments.
 func TestHmacModule(t *testing.T) {
+	needsHmacBlake2(t)
 	checkSameAsCPython(t, `
 import _hmac, array
 
@@ -118,6 +131,7 @@ print([n for n in dir(_hmac) if not n.startswith('__')])
 // TestHmacWithoutHashlib runs hmac and its use of _hmac: BLAKE2, which it
 // asks _hmac for, and every digest once _hashlib is missing.
 func TestHmacWithoutHashlib(t *testing.T) {
+	needsHmacBlake2(t)
 	checkSameAsCPython(t, `
 import sys
 import hashlib, hmac
@@ -142,6 +156,7 @@ for name in ('md5', 'sha1', 'sha256', 'sha3_512', 'blake2b', 'sha512_256', 'shak
 // TestHmacModuleThreads updates one object from threads, with messages for
 // which update releases the GIL.
 func TestHmacModuleThreads(t *testing.T) {
+	needsHmacBlake2(t)
 	checkSameAsCPython(t, `
 import _hmac, threading
 h = _hmac.new(b'k', digestmod='blake2b')
